@@ -648,7 +648,7 @@ int func_800F9800(void) {
         workspace = (copy_to_native.REPO / r"Native\Game\src\Battle\Ai\PlanningWorkspaceLive.cpp").read_text(
             encoding="utf-8")
         self.assertIn("EnumerateLiveActionCandidates(&state_, threshold);", live)
-        self.assertIn("BuildLiveActorActionPlan(&plan);", workspace)
+        self.assertIn("BuildLiveActorActionPlan(Frame(), &plan);", workspace)
         self.assertNotIn("Battle_Ai_BuildActorActionPlan(", workspace)
         self.assertIn("ReconcileLiveCompletedActionPlan(request_);", workspace)
         self.assertNotIn("Battle_Ai_ReconcileCompletedActionPlan(", workspace)
@@ -1161,7 +1161,7 @@ int func_800F9800(void) {
         self.assertIn("auto* destination = state;", source)
         self.assertIn("destination->scripted_target_xz = target;", source)
         self.assertIn("VS::Battle::Ai::FreeLiveActorNavigationOverride(route_->actor_id)", source)
-        self.assertIn("SaveLiveMovementRandomState();", source)
+        self.assertIn("SaveLiveMovementRandomState(Frame());", source)
         self.assertNotIn("actor[3]", source)
 
     def test_route_availability_keeps_original_shift_mutation_and_native_bounds(self):
@@ -4726,11 +4726,11 @@ VS::Core::Memory::CopyAlignedWords(s1, VS::Field::gimmickInstances[arg0->dataAdd
         # The owned creation binding (F01818) sits inside VS::Battle::Ai.
         creation = (root / "Native/Game/src/Battle/Ai/ActorCreationLive.cpp").read_text(encoding="utf-8")
         self.assertNotIn("Battle_Ai_IssueActorCommand(", creation)
-        self.assertIn("IssueLiveActorCommand(&state, static_cast<int>(intent));", creation)
+        self.assertIn("IssueLiveActorCommand(Frame(), &state, static_cast<int>(intent));", creation)
         self.assertIn('#include "Battle/Ai/ActorCommandsLive.hpp"', creation)
         for name in ("TargetApproachLive.cpp", "BossOrbitLive.cpp"):
             text = (root / "Native/Game/src/Battle/Ai" / name).read_text(encoding="utf-8")
-            self.assertIn("IssueLiveActorCommand(&state_, static_cast<int>(intent));", text, name)
+            self.assertIn("IssueLiveActorCommand(Frame(), &state_, static_cast<int>(intent));", text, name)
             self.assertIn('#include "Battle/Ai/ActorCommandsLive.hpp"', text, name)
         table = (root / r"Native\Game\src\Boot\ModulePointers.cpp").read_text(encoding="utf-8")
         self.assertNotIn("0x800DEEFCu", table)
