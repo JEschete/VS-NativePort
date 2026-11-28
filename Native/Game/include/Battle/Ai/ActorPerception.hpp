@@ -9,6 +9,7 @@
 
 #include "Battle/Ai/BlockedMovement.hpp"
 #include "Core/Math/Distance.hpp"
+#include "Field/TerrainHeight.hpp"
 
 // AI perception: how an actor sees each battle actor (line of sight, view
 // cone, range, occlusion and hostility decay), and the per-frame pass that
@@ -132,6 +133,45 @@ class TargetPerceptionWorld {
   // The battle actor list in order.
   [[nodiscard]] virtual std::vector<ListedPerceptionActor> ListedActors()
       const = 0;
+};
+
+using PerceptionGrid = std::array<Field::TerrainRow, Field::kTerrainGridSide>;
+
+struct TargetPerceptionInputs {
+  std::array<std::optional<PerceivedModel>, kPerceptionSlots> models{};
+  std::optional<ObserverPose> observer;
+  std::array<std::optional<PerceptionShape>, kPerceptionSlots> ai_shapes{};
+  std::array<std::optional<PerceptionShape>, kPerceptionSlots> frame_shapes{};
+  std::array<bool, kPerceptionSlots> gimmicks{};
+  std::optional<PerceptionGrid> tile_flags;
+  std::optional<PerceptionGrid> terrain;
+  std::vector<ListedPerceptionActor> listed;
+};
+
+class TargetPerceptionContext final : public TargetPerceptionWorld {
+ public:
+  explicit TargetPerceptionContext(TargetPerceptionInputs inputs);
+
+  [[nodiscard]] std::optional<PerceivedModel> Model(int target) const override;
+  [[nodiscard]] std::optional<ObserverPose> ObserverModel() const override;
+  [[nodiscard]] std::optional<PerceptionShape> AiStateShape(
+      int target) const override;
+  [[nodiscard]] std::optional<PerceptionShape> FrameShape(
+      int target) const override;
+  [[nodiscard]] bool HasGimmick(int target) const override;
+  [[nodiscard]] std::optional<bool> IsMarkedTile(
+      Core::Math::TileCoordinate tile) const override;
+  [[nodiscard]] bool IsTerrainSegmentBlocked(Core::Math::Position3 from,
+                                             Core::Math::Position3 to,
+                                             int from_height,
+                                             int to_height) const override;
+  [[nodiscard]] std::vector<ListedPerceptionActor> ListedActors()
+      const override {
+    return inputs_.listed;
+  }
+
+ private:
+  TargetPerceptionInputs inputs_;
 };
 
 // decomp: checkExtent (src/BATTLE/BATTLE.PRG/6FC00.c:146), inlined in

@@ -2,9 +2,12 @@
 // Live binding for AI perception (ActorPerception.cpp).
 #include "Battle/Ai/ActorPerceptionLive.hpp"
 
+#include <array>
+#include <bit>
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
+#include <cstring>
 #include <iterator>
 #include <optional>
 #include <utility>
@@ -18,7 +21,6 @@
 #include "Battle/Ai/ActorPerception.hpp"
 #include "Battle/Ai/ActorState.hpp"
 #include "Battle/Ai/AiViews.hpp"
-#include "Battle/Ai/CurrentTerrain.hpp"
 #include "Battle/Ai/EngagementLive.hpp"
 #include "Battle/Ai/FrameUpdateLive.hpp"
 #include "Battle/Ai/LiveRequire.hpp"
@@ -40,7 +42,6 @@ using ObserverView = VS::Battle::Ai::PerceptionView;
 using UpdateView = VS::Battle::Ai::PerceptionUpdateView;
 
 constexpr int kBattleActorSlots = static_cast<int>(std::size(Battle::actors));
-constexpr std::uint16_t kMarkedTileFlag = 0x2000;
 constexpr std::uint8_t kCommandFlagBits = 3;
 constexpr int kByteShift = 8;
 constexpr int kHalfShift = 16;
@@ -97,29 +98,29 @@ static_assert(offsetof(UpdateView, recovery_frames) ==
               offsetof(AiState, recovery_frames));
 static_assert(offsetof(UpdateView, relations) == offsetof(AiState, relations));
 
+std::uint32_t PackTile(std::uint8_t x, std::uint8_t layer, std::uint8_t z,
+                       std::uint8_t spare) {
+  return static_cast<std::uint32_t>(x) |
+         (static_cast<std::uint32_t>(layer) << kByteShift) |
+         (static_cast<std::uint32_t>(z) << kHalfShift) |
+         (static_cast<std::uint32_t>(spare) << kTopByteShift);
+}
+
 std::uint32_t CurrentTileWord(const VS::Actors::ModelInstance& instance) {
-  return static_cast<std::uint32_t>(instance.current_tile_x) |
-         (static_cast<std::uint32_t>(instance.current_tile_layer)
-          << kByteShift) |
-         (static_cast<std::uint32_t>(instance.current_tile_z) << kHalfShift) |
-         (static_cast<std::uint32_t>(instance.current_tile_spare)
-          << kTopByteShift);
+  return PackTile(instance.current_tile_x, instance.current_tile_layer,
+                  instance.current_tile_z, instance.current_tile_spare);
 }
 
 std::uint32_t PreviousTileWord(const VS::Actors::ModelInstance& instance) {
-  return static_cast<std::uint32_t>(instance.previous_tile_x) |
-         (static_cast<std::uint32_t>(instance.previous_tile_layer)
-          << kByteShift) |
-         (static_cast<std::uint32_t>(instance.previous_tile_z) << kHalfShift) |
-         (static_cast<std::uint32_t>(instance.previous_tile_spare)
-          << kTopByteShift);
+  return PackTile(instance.previous_tile_x, instance.previous_tile_layer,
+                  instance.previous_tile_z, instance.previous_tile_spare);
 }
 
 // The battle actor list in order; aborts on a list longer than the table.
 template <typename Visit>
-void WalkBattleActors(Visit visit) {
+void WalkBattleActors(VS::Battle::Actor* head, Visit visit) {
   int walked = 0;
-  for (VS::Battle::Actor* actor = VS::Battle::actors[0]; actor != nullptr;
+  for (VS::Battle::Actor* actor = head; actor != nullptr;
        actor = VS::Actors::ResolveLiveActorInstance(actor->next)) {
     Require(++walked <= kBattleActorSlots,
             "AI perception found a battle actor list longer than its table");
@@ -164,79 +165,97 @@ void StoreObserver(const PerceivingObserver& observer, ObserverView& view) {
   }
 }
 
-// The battle actors' models, the AI state table, the frame context's actors
-// and tile flags, the gimmicks and the room terrain.
-class LiveTargetPerceptionWorld final : public TargetPerceptionWorld {
- public:
-  explicit LiveTargetPerceptionWorld(const ObserverView& view) : view_(view) {}
-
-  [[nodiscard]] std::optional<PerceivedModel> Model(int target) const override {
-    const VS::Battle::Actor* actor = VS::Battle::actors[target];
-    if (actor == nullptr || actor->model == nullptr) return std::nullopt;
-    const VS::Actors::ModelInstance& model = *actor->model;
-    return PerceivedModel{.position = Core::Math::PositionOf(model.position),
-                          .tile = CurrentTileWord(model),
-                          .last_tile = PreviousTileWord(model),
-                          .locomoting = model.locomotion_state != 0};
-  }
-  [[nodiscard]] std::optional<ObserverPose> ObserverModel() const override {
-    const auto* model =
-        reinterpret_cast<const VS::Actors::ModelInstance*>(view_.model);
-    if (model == nullptr) return std::nullopt;
-    return ObserverPose{.position = Core::Math::PositionOf(model->position),
-                        .facing = model->facing,
-                        .look_yaw = static_cast<std::int16_t>(model->look_yaw)};
-  }
-  [[nodiscard]] std::optional<PerceptionShape> AiStateShape(
-      int target) const override {
-    const AiState* state = VS::Battle::Ai::actorAiStates[target];
-    if (state == nullptr) return std::nullopt;
-    return ShapeOf(*state);
-  }
-  [[nodiscard]] std::optional<PerceptionShape> FrameShape(
-      int target) const override {
-    const AiState* state = LiveFrameContext().actors[target];
-    if (state == nullptr) return std::nullopt;
-    return ShapeOf(*state);
-  }
-  [[nodiscard]] bool HasGimmick(int target) const override {
-    return VS::Field::gimmickInstances[target] != nullptr;
-  }
-  [[nodiscard]] std::optional<bool> IsMarkedTile(
-      Core::Math::TileCoordinate tile) const override {
-    const FrameContext& frame = LiveFrameContext();
-    if (frame.tileFlags == nullptr || tile.x >= kNavigationGridSide ||
-        tile.z >= kNavigationGridSide) {
-      return std::nullopt;
-    }
-    return (frame.tileFlags[tile.z][tile.x] & kMarkedTileFlag) != 0;
-  }
-  [[nodiscard]] bool IsTerrainSegmentBlocked(Core::Math::Position3 from,
-                                             Core::Math::Position3 to,
-                                             int from_height,
-                                             int to_height) const override {
-    return Field::IsTerrainSegmentBlocked(CurrentTerrain(), from, to,
-                                          from_height, to_height);
-  }
-  [[nodiscard]] std::vector<ListedPerceptionActor> ListedActors()
-      const override {
-    std::vector<ListedPerceptionActor> listed;
-    WalkBattleActors([&](const VS::Battle::Actor& actor) {
-      ListedPerceptionActor entry{.id = actor.id, .position = std::nullopt};
-      if (actor.model != nullptr) {
-        entry.position = Core::Math::PositionOf(actor.model->position);
-      }
-      listed.push_back(entry);
-    });
-    return listed;
-  }
-
- private:
-  const ObserverView& view_;
+struct CapturedPerceptionModel {
+  PerceivedModel model;
+  ObserverPose pose;
 };
 
+CapturedPerceptionModel ModelInputs(const VS::Actors::ModelInstance& model) {
+  const auto position = Core::Math::PositionOf(model.position);
+  return {{.position = position,
+           .tile = CurrentTileWord(model),
+           .last_tile = PreviousTileWord(model),
+           .locomoting = model.locomotion_state != 0},
+          {.position = position,
+           .facing = model.facing,
+           .look_yaw = std::bit_cast<std::int16_t>(model.look_yaw)}};
+}
+
+CapturedPerceptionModel GimmickModelInputs(
+    const VS::Field::GimmickInstance& gimmick) {
+  const Core::Math::Position3 position{.x = gimmick.position_x,
+                                       .y = gimmick.position_y,
+                                       .z = gimmick.position_z};
+  return {{.position = position,
+           .tile = PackTile(static_cast<std::uint8_t>(gimmick.tile_x),
+                            static_cast<std::uint8_t>(gimmick.tile_layer),
+                            static_cast<std::uint8_t>(gimmick.tile_z),
+                            static_cast<std::uint8_t>(gimmick.tile_extra)),
+           .last_tile = static_cast<std::uint32_t>(gimmick.saved_tile),
+           .locomoting = gimmick.reserved_a_bits3 != 0},
+          {.position = position,
+           .facing = std::bit_cast<std::int16_t>(gimmick.rotation_y),
+           .look_yaw = std::bit_cast<std::int16_t>(
+               static_cast<std::uint16_t>(gimmick.reserved14))}};
+}
+
+struct CapturedPerceptionSlot {
+  VS::Battle::Actor* actor = nullptr;
+  std::optional<CapturedPerceptionModel> model;
+  const AiState* ai = nullptr;
+  const AiState* frame_ai = nullptr;
+  bool gimmick = false;
+  bool owned = false;
+};
+
+CapturedPerceptionSlot CaptureSlot(std::size_t slot,
+                                   const FrameContext& frame) {
+  CapturedPerceptionSlot result;
+  result.gimmick = VS::Field::gimmickInstances[slot] != nullptr;
+  const auto identity = VS::Actors::LiveActorIdentityAt(slot);
+  result.owned = identity != VS::Actors::SpawnedActor::kNone;
+  if (!result.owned) {
+    result.actor = VS::Battle::actors[slot];
+    result.ai = VS::Battle::Ai::actorAiStates[slot];
+    result.frame_ai = frame.actors[slot];
+    if (result.actor != nullptr && result.actor->model != nullptr) {
+      result.model = ModelInputs(*result.actor->model);
+    }
+    return result;
+  }
+  result.actor = VS::Actors::ResolveLiveActorInstance(identity);
+  const auto components = Required(
+      VS::Actors::LiveActorComponents(identity),
+      "AI perception requires a published actor's expected components");
+  const auto definition =
+      Required(VS::Actors::LiveActorDefinition(identity),
+               "AI perception requires a published actor's definition");
+  const auto resources = definition.Resources();
+  result.gimmick = false;
+  if (resources.gimmick) {
+    result.gimmick = components.gimmick != nullptr;
+    if (components.gimmick != nullptr) {
+      result.model = GimmickModelInputs(*components.gimmick);
+    }
+  } else if (resources.model && components.body != nullptr) {
+    result.model = ModelInputs(components.body->instance);
+  }
+  result.ai = VS::Actors::LiveActorAiState(identity);
+  result.frame_ai = result.ai;
+  return result;
+}
+
+std::optional<PerceptionGrid> CaptureGrid(
+    const std::uint16_t (*source)[kNavigationGridSide]) {
+  static_assert(kNavigationGridSide == Field::kTerrainGridSide);
+  if (source == nullptr) return std::nullopt;
+  PerceptionGrid result{};
+  std::memcpy(result.data(), source, result.size() * sizeof(*source));
+  return result;
+}
+
 bool TryUpdateLiveTargetPerception(ObserverView& view, int target) {
-  LiveTargetPerceptionWorld world(view);
+  TargetPerceptionContext world(CaptureLiveTargetPerceptionInputs(view));
   PerceivingObserver observer = LoadObserver(view);
   const bool updated = UpdateTargetPerception(world, observer, target);
   StoreObserver(observer, view);
@@ -391,6 +410,7 @@ class LiveActorPerceptionWorld final : public ActorPerceptionWorld {
   [[nodiscard]] std::vector<int> ListedActorIds() const override {
     std::vector<int> ids;
     WalkBattleActors(
+        VS::Battle::actors[0],
         [&](const VS::Battle::Actor& actor) { ids.push_back(actor.id); });
     return ids;
   }
@@ -504,6 +524,53 @@ void UpdateListedActor(VS::Battle::Actor& battle) {
 }
 }  // namespace
 
+TargetPerceptionInputs CaptureLiveTargetPerceptionInputs(
+    const PerceptionView& observer) {
+  const auto& frame = LiveFrameContext();
+  TargetPerceptionInputs inputs;
+  inputs.tile_flags = CaptureGrid(frame.tileFlags);
+  inputs.terrain = CaptureGrid(frame.heightMap);
+  std::array<CapturedPerceptionSlot, kPerceptionSlots> slots{};
+  for (std::size_t slot = 0; slot < slots.size(); ++slot) {
+    auto& captured = slots[slot];
+    captured = CaptureSlot(slot, frame);
+    if (captured.model) inputs.models[slot] = captured.model->model;
+    if (captured.ai != nullptr) inputs.ai_shapes[slot] = ShapeOf(*captured.ai);
+    if (captured.frame_ai != nullptr) {
+      inputs.frame_shapes[slot] = ShapeOf(*captured.frame_ai);
+    }
+    inputs.gimmicks[slot] = captured.gimmick;
+  }
+  if (observer.actor_id < slots.size() && slots[observer.actor_id].owned) {
+    const auto& model = slots[observer.actor_id].model;
+    if (model) inputs.observer = model->pose;
+  } else if (observer.model != nullptr) {
+    inputs.observer =
+        ModelInputs(
+            *reinterpret_cast<const VS::Actors::ModelInstance*>(observer.model))
+            .pose;
+  }
+  WalkBattleActors(slots[0].actor, [&](const VS::Battle::Actor& actor) {
+    const auto identity = VS::Actors::LiveActorIdentity(&actor);
+    const int id =
+        identity == VS::Actors::SpawnedActor::kNone
+            ? actor.id
+            : static_cast<int>(Required(
+                  VS::Actors::LiveActorSlot(identity),
+                  "AI perception requires a listed actor's identity slot"));
+    ListedPerceptionActor listed{.id = id, .position = std::nullopt};
+    if (id >= 0 && id < kPerceptionSlots && slots[id].actor == &actor) {
+      if (const auto& model = inputs.models[id]) {
+        listed.position = model->position;
+      }
+    } else if (actor.model != nullptr) {
+      listed.position = Core::Math::PositionOf(actor.model->position);
+    }
+    inputs.listed.push_back(listed);
+  });
+  return inputs;
+}
+
 // decomp: func_800D87E8 (src/BATTLE/BATTLE.PRG/6FC00.c:162).
 void UpdateLiveTargetPerception(VS::Battle::Ai::PerceptionView* state,
                                 int target) {
@@ -526,6 +593,6 @@ void UpdateLiveActorPerception() {
   VS::Battle::Ai::candidateEngagedThisUpdate = typed.candidate_engaged;
   room->approach_moves = typed.approach_moves;
   room->readiness_level = typed.readiness_level;
-  WalkBattleActors(UpdateListedActor);
+  WalkBattleActors(VS::Battle::actors[0], UpdateListedActor);
 }
 }  // namespace VS::Battle::Ai

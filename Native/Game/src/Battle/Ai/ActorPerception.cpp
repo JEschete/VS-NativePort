@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <cstdlib>
 #include <optional>
+#include <utility>
 
 #include "Battle/Ai/BlockedMovement.hpp"
 #include "Battle/Ai/MovementBehavior.hpp"
@@ -12,6 +13,52 @@
 #include "Core/Math/ScalarMath.hpp"
 
 namespace VS::Battle::Ai {
+TargetPerceptionContext::TargetPerceptionContext(TargetPerceptionInputs inputs)
+    : inputs_(std::move(inputs)) {}
+
+std::optional<PerceivedModel> TargetPerceptionContext::Model(int target) const {
+  return inputs_.models.at(target);
+}
+
+std::optional<ObserverPose> TargetPerceptionContext::ObserverModel() const {
+  return inputs_.observer;
+}
+
+std::optional<PerceptionShape> TargetPerceptionContext::AiStateShape(
+    int target) const {
+  return inputs_.ai_shapes.at(target);
+}
+
+std::optional<PerceptionShape> TargetPerceptionContext::FrameShape(
+    int target) const {
+  return inputs_.frame_shapes.at(target);
+}
+
+bool TargetPerceptionContext::HasGimmick(int target) const {
+  return inputs_.gimmicks.at(target);
+}
+
+std::optional<bool> TargetPerceptionContext::IsMarkedTile(
+    Core::Math::TileCoordinate tile) const {
+  constexpr std::uint16_t kMarkedTileFlag = 0x2000;
+  if (!inputs_.tile_flags ||
+      static_cast<unsigned>(tile.x) >= Field::kTerrainGridSide ||
+      static_cast<unsigned>(tile.z) >= Field::kTerrainGridSide) {
+    return std::nullopt;
+  }
+  return ((*inputs_.tile_flags)[tile.z][tile.x] & kMarkedTileFlag) != 0;
+}
+
+bool TargetPerceptionContext::IsTerrainSegmentBlocked(
+    Core::Math::Position3 from, Core::Math::Position3 to, int from_height,
+    int to_height) const {
+  const Field::TerrainGrid terrain = inputs_.terrain
+                                         ? Field::TerrainGrid{*inputs_.terrain}
+                                         : Field::TerrainGrid{};
+  return Field::IsTerrainSegmentBlocked(terrain, from, to, from_height,
+                                        to_height);
+}
+
 namespace {
 using Core::Math::Position3;
 

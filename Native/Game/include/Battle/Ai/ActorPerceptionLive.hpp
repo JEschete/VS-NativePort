@@ -1,6 +1,8 @@
 #pragma once
 // Hand-maintained (tools/port/owned.csv).
 
+#include "Battle/Ai/ActorPerception.hpp"
+
 namespace VS::Battle::Ai {
 struct PerceptionView;
 }  // namespace VS::Battle::Ai
@@ -11,6 +13,9 @@ struct PerceptionView;
 // Each aborts with a diagnostic when the typed routine refuses its input; the
 // original read through a missing pointer or past a table there.
 namespace VS::Battle::Ai {
+[[nodiscard]] TargetPerceptionInputs CaptureLiveTargetPerceptionInputs(
+    const PerceptionView& observer);
+
 // func_800D87E8.
 void UpdateLiveTargetPerception(VS::Battle::Ai::PerceptionView* state,
                                 int target);

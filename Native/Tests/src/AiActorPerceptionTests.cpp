@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <iterator>
 #include <optional>
 #include <span>
 #include <utility>
@@ -11,6 +12,8 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include "Actors/ActorRecord.hpp"
+#include "Actors/ActorSpawningLive.hpp"
 #include "Battle/Actor.hpp"
 #include "Battle/Ai/ActorPerception.hpp"
 #include "Battle/Ai/ActorPerceptionLive.hpp"
@@ -21,6 +24,7 @@
 #include "Battle/Damage.hpp"
 #include "Content/ModuleData.hpp"
 #include "Core/Math/Distance.hpp"
+#include "Field/Gimmicks.hpp"
 
 namespace {
 namespace ai = VS::Battle::Ai;
@@ -164,6 +168,237 @@ TEST_CASE("Actor perception relation words keep every bit",
   CHECK(expected == relation);
   CHECK(ai::DecodePerceivedRelation(1U << 31).marked);
   CHECK(ai::DecodePerceivedRelation(1U << 4).reserved4);
+}
+
+namespace {
+struct CapturedPerceptionFixture {
+  decltype(VS::Battle::actors) saved_actors = VS::Battle::actors;
+  decltype(VS::Actors::actorRecords) saved_records = VS::Actors::actorRecords;
+  decltype(ai::actorAiStates) saved_states = ai::actorAiStates;
+  decltype(VS::Field::gimmickInstances) saved_gimmicks =
+      VS::Field::gimmickInstances;
+  ai::FrameContext saved_frame = ai::LiveFrameContext();
+  std::array<VS::Battle::Actor, 4> actors{};
+  std::array<VS::Battle::ActorStats, 4> stats{};
+  std::array<VS::Actors::ActorRecord, 4> models{};
+  std::array<ai::ActorAiState, 4> states{};
+  std::array<VS::Actors::SpawnedActor, 4> identities{};
+  ai::PerceptionGrid flags{};
+  ai::PerceptionGrid heights{};
+
+  CapturedPerceptionFixture() {
+    VS::Actors::ResetLiveActorHandles();
+    VS::Battle::actors.fill(nullptr);
+    VS::Actors::actorRecords.fill(nullptr);
+    ai::actorAiStates.fill(nullptr);
+    VS::Field::gimmickInstances.fill(nullptr);
+    auto& frame = ai::LiveFrameContext();
+    frame = {};
+    frame.tileFlags = flags.data();
+    frame.heightMap = heights.data();
+    for (const int slot : {kObserver, kTarget, kBlocker}) {
+      auto& actor = actors[slot];
+      actor.id = slot;
+      actor.stats = &stats[slot];
+      actor.model = &models[slot].instance;
+      stats[slot].actor_id = slot;
+      VS::Battle::actors[slot] = &actor;
+      VS::Actors::actorRecords[slot] = &models[slot];
+      ai::actorAiStates[slot] = &states[slot];
+      frame.actors[slot] = &states[slot];
+      states[slot].actor_id = slot;
+      states[slot].model =
+          reinterpret_cast<ai::ModelStatePrefix*>(&models[slot]);
+      states[slot].point_height = 64;
+      states[slot].body_height = 64;
+      states[slot].radius = 64;
+    }
+    models[kTarget].instance.position.vz = 256;
+    models[kTarget].instance.current_tile_z = 2;
+    View().view_cosine = kAlwaysInView;
+  }
+  ~CapturedPerceptionFixture() {
+    for (std::size_t slot = 0; slot < identities.size(); ++slot) {
+      const auto identity = identities[slot];
+      if (identity == VS::Actors::SpawnedActor::kNone) continue;
+      CHECK(VS::Actors::UnbindLiveActorAiState(identity, &states[slot]));
+      VS::Actors::InvalidateLiveActorHandle(slot, &actors[slot]);
+    }
+    VS::Battle::actors = saved_actors;
+    VS::Actors::actorRecords = saved_records;
+    ai::actorAiStates = saved_states;
+    VS::Field::gimmickInstances = saved_gimmicks;
+    ai::LiveFrameContext() = saved_frame;
+  }
+  ai::PerceptionView& View() {
+    return reinterpret_cast<ai::PerceptionView&>(states[kObserver]);
+  }
+  void Publish(int slot, VS::Actors::ActorShape shape =
+                             VS::Actors::ActorShape::kEquipped) {
+    VS::Battle::actors[slot] = nullptr;
+    identities[slot] =
+        VS::Actors::InstallLiveActorInstance(slot, &actors[slot], shape);
+    REQUIRE(identities[slot] != VS::Actors::SpawnedActor::kNone);
+    REQUIRE(VS::Actors::BindLiveActorAiState(identities[slot], &states[slot]));
+  }
+};
+
+ai::PerceivingObserver CapturedObserver() {
+  ai::PerceivingObserver observer;
+  observer.actor_id = kObserver;
+  observer.point_height = 64;
+  observer.body_height = 64;
+  observer.view_cosine = kAlwaysInView;
+  return observer;
+}
+
+std::pair<ai::TargetPerceptionInputs, ai::TargetPerceptionInputs>
+DistinctPerceptionInputs() {
+  CapturedPerceptionFixture fixture;
+  auto first = ai::CaptureLiveTargetPerceptionInputs(fixture.View());
+  fixture.models[kTarget].instance.position.vz = 512;
+  fixture.states[kTarget].point_height = 32;
+  fixture.states[kTarget].body_height = 32;
+  fixture.flags[2][0] = 0x2000;
+  for (auto& row : fixture.heights) {
+    std::fill(std::begin(row), std::end(row), 0x3FF);
+  }
+  return {std::move(first),
+          ai::CaptureLiveTargetPerceptionInputs(fixture.View())};
+}
+}  // namespace
+
+TEST_CASE(
+    "Target perception owns interleaved room and actor inputs after teardown",
+    "[ai][actor-perception][query-context][issue-57]") {
+  auto inputs = DistinctPerceptionInputs();
+  ai::TargetPerceptionContext first(std::move(inputs.first));
+  ai::TargetPerceptionContext second(std::move(inputs.second));
+  auto first_observer = CapturedObserver();
+  auto second_observer = first_observer;
+  REQUIRE(ai::UpdateTargetPerception(first, first_observer, kTarget));
+  REQUIRE(ai::UpdateTargetPerception(second, second_observer, kTarget));
+  CHECK(first_observer.distances_squared[kTarget] == 65536);
+  CHECK(first_observer.distances_squared[kTarget] !=
+        second_observer.distances_squared[kTarget]);
+  CHECK(first_observer.relations[kTarget].clear_at_body_height);
+  CHECK_FALSE(second_observer.relations[kTarget].clear_at_body_height);
+  CHECK_FALSE(first_observer.relations[kTarget].marked);
+  CHECK(second_observer.relations[kTarget].marked);
+}
+
+TEST_CASE(
+    "An unavailable perception context does not replace another query's work",
+    "[ai][actor-perception][query-context][issue-57]") {
+  auto inputs = DistinctPerceptionInputs();
+  ai::TargetPerceptionContext first(std::move(inputs.first));
+  ai::TargetPerceptionContext second(std::move(inputs.second));
+  ai::TargetPerceptionContext unavailable({});
+  auto observer = CapturedObserver();
+  REQUIRE(ai::UpdateTargetPerception(first, observer, kTarget));
+  auto second_observer = CapturedObserver();
+  REQUIRE(ai::UpdateTargetPerception(second, second_observer, kTarget));
+  auto refused = CapturedObserver();
+  CHECK_FALSE(ai::UpdateTargetPerception(unavailable, refused, kTarget));
+  CHECK(refused == CapturedObserver());
+  REQUIRE(ai::UpdateTargetPerception(first, observer, kTarget));
+  CHECK(observer.phase == 2);
+  CHECK(observer.relations[kTarget].clear_at_point_height);
+}
+
+TEST_CASE("Owned perception refuses missing flags and out-of-room target tiles",
+          "[ai][actor-perception][query-context][issue-57]") {
+  auto inputs = DistinctPerceptionInputs();
+  SECTION("The captured room has no flag grid") {
+    inputs.first.tile_flags.reset();
+  }
+  SECTION("The target tile is beyond the captured grid") {
+    Present(inputs.first.models[kTarget]).tile = Tile(32, 0);
+  }
+  ai::TargetPerceptionContext context(std::move(inputs.first));
+  auto observer = CapturedObserver();
+  CHECK_FALSE(ai::UpdateTargetPerception(context, observer, kTarget));
+}
+
+TEST_CASE("Perception owns ordered actor occluders and their stable identities",
+          "[ai][actor-perception][query-context][issue-57]") {
+  CapturedPerceptionFixture fixture;
+  fixture.Publish(kBlocker);
+  VS::Battle::actors[0] = &fixture.actors[kObserver];
+  fixture.actors[kObserver].next = fixture.identities[kBlocker];
+  fixture.actors[kBlocker].id = 15;
+  fixture.models[kBlocker].instance.position.vz = 128;
+  ai::TargetPerceptionContext first(
+      ai::CaptureLiveTargetPerceptionInputs(fixture.View()));
+  fixture.models[kBlocker].instance.position.vx = 1024;
+  fixture.actors[kObserver].next = VS::Actors::SpawnedActor::kNone;
+  ai::TargetPerceptionContext second(
+      ai::CaptureLiveTargetPerceptionInputs(fixture.View()));
+  auto first_observer = CapturedObserver();
+  first_observer.distances_squared[kBlocker] = 128 * 128;
+  first_observer.distances_squared[15] = kFar;
+  auto second_observer = first_observer;
+  REQUIRE(ai::UpdateTargetPerception(first, first_observer, kTarget));
+  REQUIRE(ai::UpdateTargetPerception(second, second_observer, kTarget));
+  CHECK(first_observer.relations[kTarget].blocked);
+  CHECK_FALSE(second_observer.relations[kTarget].blocked);
+}
+
+TEST_CASE(
+    "Live perception reads retained models and shapes instead of foreign "
+    "mirrors",
+    "[ai][actor-perception][query-context][issue-57]") {
+  CapturedPerceptionFixture fixture;
+  fixture.Publish(kTarget);
+  for (auto& row : fixture.heights) {
+    std::fill(std::begin(row), std::end(row), 0x3FF);
+  }
+  ai::TargetPerceptionContext expected(
+      ai::CaptureLiveTargetPerceptionInputs(fixture.View()));
+  auto observer = CapturedObserver();
+  REQUIRE(ai::UpdateTargetPerception(expected, observer, kTarget));
+  VS::Actors::ActorRecord foreign_model{};
+  foreign_model.instance.position.vx = 1024;
+  ai::ActorAiState foreign_state{};
+  VS::Field::GimmickInstance foreign_gimmick{};
+  fixture.actors[kTarget].model = &foreign_model.instance;
+  VS::Actors::actorRecords[kTarget] = &foreign_model;
+  ai::actorAiStates[kTarget] = &foreign_state;
+  ai::LiveFrameContext().actors[kTarget] = &foreign_state;
+  VS::Field::gimmickInstances[kTarget] = &foreign_gimmick;
+  ai::UpdateLiveTargetPerception(&fixture.View(), kTarget);
+  CHECK(fixture.View().distances_squared[kTarget] ==
+        observer.distances_squared[kTarget]);
+  CHECK(fixture.View().phase == observer.phase);
+  CHECK(ai::DecodePerceivedRelation(fixture.View().relations[kTarget].word) ==
+        observer.relations[kTarget]);
+}
+
+TEST_CASE("Perception captures the retained auxiliary gimmick's model fields",
+          "[ai][actor-perception][query-context][issue-57]") {
+  VS::Field::GimmickInstance gimmick{};
+  CapturedPerceptionFixture fixture;
+  gimmick.position_z = 256;
+  gimmick.tile_z = 2;
+  gimmick.rotation_y = 32768;
+  fixture.actors[kTarget].model =
+      reinterpret_cast<VS::Actors::ModelInstance*>(&gimmick);
+  VS::Field::gimmickInstances[kTarget] = &gimmick;
+  fixture.Publish(kTarget, VS::Actors::ActorShape::kAuxiliary);
+  ai::TargetPerceptionContext expected(
+      ai::CaptureLiveTargetPerceptionInputs(fixture.View()));
+  auto observer = CapturedObserver();
+  REQUIRE(ai::UpdateTargetPerception(expected, observer, kTarget));
+  VS::Field::GimmickInstance foreign{};
+  foreign.position_x = 1024;
+  fixture.actors[kTarget].model =
+      reinterpret_cast<VS::Actors::ModelInstance*>(&foreign);
+  VS::Field::gimmickInstances[kTarget] = &foreign;
+  ai::UpdateLiveTargetPerception(&fixture.View(), kTarget);
+  CHECK(fixture.View().distances_squared[kTarget] ==
+        observer.distances_squared[kTarget]);
+  CHECK(ai::DecodePerceivedRelation(fixture.View().relations[kTarget].word) ==
+        observer.relations[kTarget]);
 }
 
 TEST_CASE("Actor perception tests terrain at body and point heights",
