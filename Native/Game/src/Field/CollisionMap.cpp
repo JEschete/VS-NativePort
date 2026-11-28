@@ -82,6 +82,11 @@ std::uint8_t SampleCode(std::span<const std::byte> map, std::int32_t sample_x,
                                    sample_z, layer);
 }
 
+std::uint8_t SampleCode(const CollisionHeightMap& map, std::int32_t sample_x,
+                        std::int32_t sample_z, int layer) {
+  return map.Sample(static_cast<std::uint32_t>(sample_x), sample_z, layer);
+}
+
 bool TileInGrid(const CollisionMapHeader& map, std::int32_t world_x,
                 std::int32_t world_z) {
   return static_cast<std::uint32_t>(world_x >> kTileShift) <
@@ -119,14 +124,67 @@ std::uint32_t CellWord(const CollisionCells& cells, CollisionCellRef cell) {
 
 // A neighbouring sample's height, or `base` when the neighbour is off the
 // grid or more than a step away.
-std::int32_t SmoothedNeighbor(std::span<const std::byte> map,
-                              const CollisionMapHeader& header,
+template <class Map>
+std::int32_t SmoothedNeighbor(const Map& map, const CollisionMapHeader& header,
                               std::int32_t base, bool in_grid,
                               std::int32_t sample_x, std::int32_t sample_z) {
   if (!in_grid) return base;
   const std::int32_t height = DecodedHeight(
       header.height_origin, SampleCode(map, sample_x, sample_z, 0));
   return std::abs(height - base) >= kNeighborSmoothingLimit ? base : height;
+}
+
+template <class Map>
+std::int16_t SmoothedFloorHeight(
+    const Map& map, const std::optional<CollisionMapHeader>& header,
+    std::int32_t world_x, std::int32_t world_z) {
+  if (!header) return kMissingFloorHeight;
+  const std::int32_t offset_x = world_x & kSampleOffsetMask;
+  const std::int32_t offset_z = world_z & kSampleOffsetMask;
+  const std::int32_t sample_x = world_x >> kSampleShift;
+  const std::int32_t sample_z = world_z >> kSampleShift;
+  const std::uint32_t width = GridExtent(header->width);
+  const std::uint32_t height = GridExtent(header->height);
+  if (static_cast<std::uint32_t>(sample_x >> kSamplesPerTileShift) >= width ||
+      static_cast<std::uint32_t>(sample_z >> kSamplesPerTileShift) >= height) {
+    return kMissingFloorHeight;
+  }
+  const std::uint8_t code = SampleCode(map, sample_x, sample_z, 0);
+  std::int32_t base = DecodedHeight(header->height_origin, code);
+  const std::int32_t neighbor_x =
+      offset_x < kSampleCenter ? sample_x - 1 : sample_x + 1;
+  const std::int32_t neighbor_z =
+      offset_z >= kSampleCenter ? sample_z + 1 : sample_z - 1;
+  const std::int32_t height_x = SmoothedNeighbor(
+      map, *header, base,
+      static_cast<std::uint32_t>(neighbor_x >> kSamplesPerTileShift) < width,
+      neighbor_x, sample_z);
+  const std::int32_t height_z = SmoothedNeighbor(
+      map, *header, base,
+      static_cast<std::uint32_t>(neighbor_z >> kSamplesPerTileShift) < height,
+      sample_x, neighbor_z);
+  const std::int32_t weight_x =
+      kWeightPerOffset * std::abs(offset_x - kSampleCenter);
+  const std::int32_t weight_z =
+      kWeightPerOffset * std::abs(offset_z - kSampleCenter);
+  const std::int32_t weight_center = kWeightTotal - weight_x - weight_z;
+  if (weight_center >= 0) {
+    base = ((height_z * weight_z) + (height_x * weight_x) +
+            (base * weight_center)) /
+           kWeightTotal;
+  }
+  return PackHeight(base, code);
+}
+
+template <class Map>
+std::int16_t SampledCeilingHeight(
+    const Map& map, const std::optional<CollisionMapHeader>& header,
+    std::int32_t world_x, std::int32_t world_z) {
+  if (!header || !TileInGrid(*header, world_x, world_z)) return 0;
+  const std::uint8_t code =
+      SampleCode(map, world_x >> kSampleShift, world_z >> kSampleShift, 1);
+  const std::int32_t ceiling = DecodedHeight(header->height_origin, code);
+  return ceiling > 0 ? kCeilingBelowOrigin : PackHeight(ceiling, code);
 }
 
 bool InPlatformReach(const PlatformContact& platform, std::int32_t world_x,
@@ -269,43 +327,13 @@ std::optional<CollisionCellRef> FindCollisionCellAtPosition(
 std::int16_t InterpolatedFloorHeight(std::span<const std::byte> collision_map,
                                      std::int32_t world_x,
                                      std::int32_t world_z) {
-  const auto header = ReadCollisionMapHeader(collision_map);
-  if (!header) return kMissingFloorHeight;
-  const std::int32_t offset_x = world_x & kSampleOffsetMask;
-  const std::int32_t offset_z = world_z & kSampleOffsetMask;
-  const std::int32_t sample_x = world_x >> kSampleShift;
-  const std::int32_t sample_z = world_z >> kSampleShift;
-  const std::uint32_t width = GridExtent(header->width);
-  const std::uint32_t height = GridExtent(header->height);
-  if (static_cast<std::uint32_t>(sample_x >> kSamplesPerTileShift) >= width ||
-      static_cast<std::uint32_t>(sample_z >> kSamplesPerTileShift) >= height) {
-    return kMissingFloorHeight;
-  }
-  const std::uint8_t code = SampleCode(collision_map, sample_x, sample_z, 0);
-  std::int32_t base = DecodedHeight(header->height_origin, code);
-  const std::int32_t neighbor_x =
-      offset_x < kSampleCenter ? sample_x - 1 : sample_x + 1;
-  const std::int32_t neighbor_z =
-      offset_z >= kSampleCenter ? sample_z + 1 : sample_z - 1;
-  const std::int32_t height_x = SmoothedNeighbor(
-      collision_map, *header, base,
-      static_cast<std::uint32_t>(neighbor_x >> kSamplesPerTileShift) < width,
-      neighbor_x, sample_z);
-  const std::int32_t height_z = SmoothedNeighbor(
-      collision_map, *header, base,
-      static_cast<std::uint32_t>(neighbor_z >> kSamplesPerTileShift) < height,
-      sample_x, neighbor_z);
-  const std::int32_t weight_x =
-      kWeightPerOffset * std::abs(offset_x - kSampleCenter);
-  const std::int32_t weight_z =
-      kWeightPerOffset * std::abs(offset_z - kSampleCenter);
-  const std::int32_t weight_center = kWeightTotal - weight_x - weight_z;
-  if (weight_center >= 0) {
-    base = ((height_z * weight_z) + (height_x * weight_x) +
-            (base * weight_center)) /
-           kWeightTotal;
-  }
-  return PackHeight(base, code);
+  return SmoothedFloorHeight(
+      collision_map, ReadCollisionMapHeader(collision_map), world_x, world_z);
+}
+
+std::int16_t CollisionHeightMap::SmoothFloorHeight(std::int32_t world_x,
+                                                   std::int32_t world_z) const {
+  return SmoothedFloorHeight(*this, header_, world_x, world_z);
 }
 
 // decomp: BATTLE.PRG func_8008DC7C (src/BATTLE/BATTLE.PRG/146C.c:16957)
@@ -329,12 +357,13 @@ std::int16_t CollisionHeightMap::FloorHeight(std::int32_t world_x,
 // decomp: BATTLE.PRG func_8008DD0C (src/BATTLE/BATTLE.PRG/146C.c:16971)
 std::int16_t CeilingHeightAt(std::span<const std::byte> collision_map,
                              std::int32_t world_x, std::int32_t world_z) {
-  const auto header = ReadCollisionMapHeader(collision_map);
-  if (!header || !TileInGrid(*header, world_x, world_z)) return 0;
-  const std::uint8_t code = SampleCode(collision_map, world_x >> kSampleShift,
-                                       world_z >> kSampleShift, 1);
-  const std::int32_t ceiling = DecodedHeight(header->height_origin, code);
-  return ceiling > 0 ? kCeilingBelowOrigin : PackHeight(ceiling, code);
+  return SampledCeilingHeight(
+      collision_map, ReadCollisionMapHeader(collision_map), world_x, world_z);
+}
+
+std::int16_t CollisionHeightMap::CeilingHeight(std::int32_t world_x,
+                                               std::int32_t world_z) const {
+  return SampledCeilingHeight(*this, header_, world_x, world_z);
 }
 
 // decomp: BATTLE.PRG func_8008DDA8 (src/BATTLE/BATTLE.PRG/146C.c:16992)
@@ -349,19 +378,31 @@ FloorAndCeiling FloorAndCeilingHeightsAt(
   return heights;
 }
 
+std::int32_t ResolveRoomCeilingHeight(std::int16_t packed) {
+  return packed == 0 ? 0 : UnpackHeight(packed);
+}
+
 // decomp: BATTLE.PRG func_800A3BC4 (src/BATTLE/BATTLE.PRG/3A1A0.c:640)
 std::int32_t RoomCeilingHeight(std::span<const std::byte> collision_map,
                                std::int32_t world_x, std::int32_t world_z) {
-  const std::int16_t packed = CeilingHeightAt(collision_map, world_x, world_z);
-  return packed == 0 ? 0 : UnpackHeight(packed);
+  return ResolveRoomCeilingHeight(
+      CeilingHeightAt(collision_map, world_x, world_z));
 }
 
 // decomp: BATTLE.PRG func_800A3500 (src/BATTLE/BATTLE.PRG/3A1A0.c:394)
 std::int32_t ActorSupportHeight(std::span<const std::byte> collision_map,
                                 GimmickSlots gimmicks, std::int32_t world_x,
                                 std::int32_t world_z) {
-  std::int32_t height =
-      UnpackHeight(InterpolatedFloorHeight(collision_map, world_x, world_z));
+  return ResolveActorSupportHeight(
+      InterpolatedFloorHeight(collision_map, world_x, world_z), gimmicks,
+      world_x, world_z);
+}
+
+std::int32_t ResolveActorSupportHeight(std::int16_t packed_floor,
+                                       GimmickSlots gimmicks,
+                                       std::int32_t world_x,
+                                       std::int32_t world_z) {
+  std::int32_t height = UnpackHeight(packed_floor);
   for (const auto& gimmick : gimmicks) {
     if (gimmick && gimmick->x == world_x && gimmick->z == world_z &&
         gimmick->y - kGimmickTopOffset < height) {

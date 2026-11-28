@@ -1,23 +1,30 @@
 // Hand-maintained (tools/port/owned.csv).
 #include "Field/ActorCollisionLive.hpp"
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
+#include <expected>
 #include <iterator>
 #include <optional>
+#include <span>
+#include <string>
+#include <utility>
+#include <vector>
 
 #include "Actors/ActorMotionLive.hpp"
 #include "Actors/ActorMovementLive.hpp"
 #include "Actors/ActorRecord.hpp"
+#include "Actors/ActorSpawningLive.hpp"
 #include "Actors/ModelInstance.hpp"
 #include "Core/Log.hpp"
 #include "Core/Math/ScalarMath.hpp"
 #include "Field/ActorCollision.hpp"
-#include "Field/Collision.hpp"
 #include "Field/CollisionMap.hpp"
 #include "Field/CollisionMapLive.hpp"
 #include "Field/Gimmicks.hpp"
+#include "Field/InteractionTargetLive.hpp"
 #include "Field/PlatformPlacement.hpp"
 #include "Legacy/Psx.hpp"
 
@@ -41,20 +48,14 @@ Value& Required(Value* value, const char* what) {
   return *value;
 }
 
-std::int32_t TableIndex(const VS::Actors::ActorRecord* record) {
-  for (std::size_t index = 0; index < kActorSlots; ++index) {
-    if (VS::Actors::actorRecords[index] == record) {
-      return static_cast<std::int32_t>(index);
-    }
+template <typename Value>
+const Value& RequiredInput(const std::expected<Value, std::string>& input) {
+  if (!input) {
+    VS::Core::LogError("field.collision", "Actor collision input: {}",
+                       input.error());
+    std::abort();
   }
-  return -1;
-}
-
-VS::Actors::ActorRecord* TableRecord(std::int32_t index) {
-  if (index < 0 || static_cast<std::size_t>(index) >= kActorSlots) {
-    return nullptr;
-  }
-  return VS::Actors::actorRecords[index];
+  return *input;
 }
 
 CollisionActor LoadRecord(const VS::Actors::ActorRecord& record,
@@ -136,185 +137,376 @@ SupportSample ToSupportSample(int mode) {
   }
 }
 
-// The room and actor table the bindings run against. The probe position and
-// sector are loaded from the generated globals and mirrored back when the
-// binding returns, so the movement rules that still read them see each call.
-class LiveActorCollisionHost final : public ActorCollisionHost {
- public:
-  LiveActorCollisionHost() {
-    CollisionProbe& probe = LiveCollisionProbe();
-    probe.position = LiveMotionVector(collisionProbePosition);
-    probe.direction = collisionProbeDirection;
-  }
-  LiveActorCollisionHost(const LiveActorCollisionHost&) = delete;
-  LiveActorCollisionHost& operator=(const LiveActorCollisionHost&) = delete;
-  LiveActorCollisionHost(LiveActorCollisionHost&&) = delete;
-  LiveActorCollisionHost& operator=(LiveActorCollisionHost&&) = delete;
-  ~LiveActorCollisionHost() override {
-    const CollisionProbe& probe = LiveCollisionProbe();
-    collisionProbePosition = LiveSvector(probe.position);
-    collisionProbeDirection = probe.direction;
-  }
-
-  [[nodiscard]] std::optional<CollisionCellRef> CellAt(
-      std::int16_t world_x, std::int16_t world_z,
-      std::int32_t layer) const override {
-    return LiveCollisionCellRefAtPosition(world_x, world_z, layer);
-  }
-  [[nodiscard]] std::optional<std::uint32_t> CellWord(
-      CollisionCellRef cell) const override {
-    return LiveCollisionCellWord(cell);
-  }
-  [[nodiscard]] std::int16_t FloorHeight(std::int32_t world_x,
-                                         std::int32_t world_z) const override {
-    return LiveFloorHeightAt(world_x, world_z);
-  }
-  [[nodiscard]] std::int16_t InterpolatedFloorHeight(
-      std::int32_t world_x, std::int32_t world_z) const override {
-    return LiveInterpolatedFloorHeight(world_x, world_z);
-  }
-  [[nodiscard]] std::int16_t CeilingHeight(
-      std::int32_t world_x, std::int32_t world_z) const override {
-    return LiveCeilingHeightAt(world_x, world_z);
-  }
-  GimmickSupport SupportingGimmick(std::int32_t tile_x,
-                                   std::int32_t tile_z) override {
-    return LiveGimmickSupport(tile_x, tile_z);
-  }
-  [[nodiscard]] std::int32_t GimmickSupportBelow(
-      std::int32_t tile_x, std::int32_t tile_z,
-      std::int32_t reference_height) const override {
-    return LiveGimmickSupportHeightBelow(tile_x, tile_z, reference_height);
-  }
-  PlatformContactHeight PlatformContactAt(PlatformProbe probe) override {
-    return LiveMovingPlatformContact(probe, 0);
-  }
-  [[nodiscard]] std::optional<PlatformContact> VisiblePlatform(
-      std::int32_t support_layer) const override {
-    return LiveVisiblePlatform(support_layer);
-  }
-  [[nodiscard]] std::uint8_t TileSurfaceId(
-      std::uint32_t surface) const override {
-    if (surface >= std::size(tileSurfaceIds)) return 0;
-    return tileSurfaceIds[surface];
-  }
-
-  [[nodiscard]] std::optional<CollisionActor> Actor(
-      std::size_t index) const override {
-    const VS::Actors::ActorRecord* record =
-        TableRecord(static_cast<std::int32_t>(index));
-    if (record == nullptr) return std::nullopt;
-    return LoadRecord(*record, static_cast<std::int32_t>(index));
-  }
-  void StoreActor(const CollisionActor& actor) override {
-    VS::Actors::ActorRecord* record = TableRecord(actor.table_index);
-    if (record == nullptr) {
-      VS::Core::LogWarn("field.collision",
-                        "Actor collision store refused slot {}",
-                        actor.table_index);
-      return;
-    }
-    StoreRecord(actor, *record);
-  }
-  [[nodiscard]] std::optional<GimmickTile> SupportGimmickTile(
-      std::uint8_t slot) const override {
-    if (slot >= std::size(VS::Field::gimmickInstances)) return std::nullopt;
-    const VS::Field::GimmickInstance* gimmick =
-        VS::Field::gimmickInstances[slot];
-    if (gimmick == nullptr) return std::nullopt;
-    return GimmickTile{.x = static_cast<std::int8_t>(gimmick->tile_x),
-                       .z = static_cast<std::int8_t>(gimmick->tile_z)};
-  }
-  // Actor movement (row 21).
-  void UpdatePlatformContact(std::int32_t actor_index,
-                             std::int32_t mode) override {
-    VS::Actors::ActorRecord* record = TableRecord(actor_index);
-    if (record == nullptr) {
-      VS::Core::LogWarn("field.collision",
-                        "Platform contact update refused slot {}", actor_index);
-      return;
-    }
-    Actors::UpdateLiveActorPlatformContact(record, mode);
-  }
-
-  CollisionSamples& Samples() override { return LiveCollisionSamples(); }
-  CollisionProbe& Probe() override { return LiveCollisionProbe(); }
-};
-
-// An actor a binding names, loaded with its table slot.
-CollisionActor LoadNamed(const VS::Actors::ActorRecord& record) {
-  return LoadRecord(record, TableIndex(&record));
-}
 }  // namespace
 
-CollisionProbe& LiveCollisionProbe() {
-  static CollisionProbe probe;
-  return probe;
+ActorCollisionContext::ActorCollisionContext(CollisionRoomInputs room,
+                                             CollisionActorBindings actors)
+    : room_(std::move(room)), bindings_(std::move(actors)) {
+  RefreshActorInputs();
 }
 
-CollisionSamples& LiveCollisionSamples() {
-  static CollisionSamples samples;
-  return samples;
+bool ActorCollisionContext::SameRoom() const {
+  return bindings_.room_generation == LiveInteractionTargetDomain().generation;
 }
 
-std::uint32_t LiveCollisionProbeCellWord() {
-  const std::optional<CollisionCellRef> cell = LiveCollisionProbe().cell;
-  if (!cell) return kAbsentCellWord;
-  return LiveCollisionCellWord(*cell).value_or(kAbsentCellWord);
+std::int32_t ActorCollisionContext::TableIndex(
+    const Actors::ActorRecord* record) const {
+  for (std::size_t index = 0; index < bindings_.actors.size(); ++index) {
+    if (bindings_.actors[index].record == record) {
+      return static_cast<std::int32_t>(index);
+    }
+  }
+  return -1;
 }
 
-VS::Actors::ActorRecord* LiveFindActorOccupyingTile(int tile_x, int tile_z,
+Actors::ActorRecord* ActorCollisionContext::BoundRecord(
+    std::int32_t index) const {
+  if (index < 0 || static_cast<std::size_t>(index) >= bindings_.actors.size()) {
+    return nullptr;
+  }
+  const auto& binding = bindings_.actors[static_cast<std::size_t>(index)];
+  if (binding.record == nullptr) return nullptr;
+  if (!SameRoom()) {
+    VS::Core::LogWarn("field.collision",
+                      "Actor collision binding belongs to a retired room");
+    return nullptr;
+  }
+  if (binding.identity != Actors::SpawnedActor::kNone) {
+    const auto components = Actors::LiveActorComponents(binding.identity);
+    if (Actors::ResolveLiveActorInstance(binding.identity) == nullptr ||
+        !components ||
+        (components->body != binding.record &&
+         components->second_body != binding.record)) {
+      VS::Core::LogWarn("field.collision",
+                        "Actor collision binding lost its owner in slot {}",
+                        index);
+      return nullptr;
+    }
+  }
+  return binding.record;
+}
+
+void ActorCollisionContext::RefreshActorInputs() {
+  if (!SameRoom()) {
+    VS::Core::LogError("field.collision",
+                       "Cannot refresh actor collision after room teardown");
+    std::abort();
+  }
+  for (std::size_t index = 0; index < actors_.size(); ++index) {
+    const auto* record = BoundRecord(static_cast<std::int32_t>(index));
+    actors_[index] = record == nullptr
+                         ? std::nullopt
+                         : std::optional<CollisionActor>{LoadRecord(
+                               *record, static_cast<std::int32_t>(index))};
+  }
+}
+
+bool ActorCollisionContext::IsCurrentActor(
+    const Actors::ActorRecord* record) const {
+  if (record == nullptr || !SameRoom()) return false;
+  const auto index = TableIndex(record);
+  return index < 0 || BoundRecord(index) == record;
+}
+
+void ActorCollisionContext::RefreshRoomInputs(CollisionRoomInputs room) {
+  if (!SameRoom()) {
+    VS::Core::LogError("field.collision",
+                       "Cannot refresh collision inputs after room teardown");
+    std::abort();
+  }
+  room_ = std::move(room);
+}
+
+std::optional<GimmickSupportState> ActorCollisionContext::GimmickState(
+    std::int32_t slot) const {
+  if (slot < 0 || static_cast<std::size_t>(slot) >= room_.gimmicks.size()) {
+    return std::nullopt;
+  }
+  return room_.gimmicks[static_cast<std::size_t>(slot)];
+}
+
+std::optional<CollisionCellRef> ActorCollisionContext::CellAt(
+    std::int16_t world_x, std::int16_t world_z, std::int32_t layer) const {
+  const auto& cells = RequiredInput(room_.cells);
+  std::span<const std::uint32_t> platforms;
+  if (!cells.empty() && layer >= kPlatformCollisionLayer) {
+    platforms = RequiredInput(room_.platform_cells);
+  }
+  return FindCollisionCellAtPosition(
+      {.map = room_.map, .room = cells, .platforms = platforms}, world_x,
+      world_z, layer);
+}
+
+std::optional<std::uint32_t> ActorCollisionContext::CellWord(
+    CollisionCellRef cell) const {
+  const auto& cells = RequiredInput(cell.source == CollisionCellSource::kRoom
+                                        ? room_.cells
+                                        : room_.platform_cells);
+  if (cell.index >= cells.size()) return std::nullopt;
+  return cells[cell.index];
+}
+
+std::int16_t ActorCollisionContext::FloorHeight(std::int32_t x,
+                                                std::int32_t z) const {
+  return RequiredInput(room_.heights).FloorHeight(x, z);
+}
+
+std::int16_t ActorCollisionContext::InterpolatedFloorHeight(
+    std::int32_t x, std::int32_t z) const {
+  return RequiredInput(room_.heights).SmoothFloorHeight(x, z);
+}
+
+std::int16_t ActorCollisionContext::CeilingHeight(std::int32_t x,
+                                                  std::int32_t z) const {
+  return RequiredInput(room_.heights).CeilingHeight(x, z);
+}
+
+GimmickSupport ActorCollisionContext::SupportingGimmick(std::int32_t tile_x,
+                                                        std::int32_t tile_z) {
+  const auto support = GimmickSupportHeight(room_.gimmicks, tile_x, tile_z);
+  support_gimmick_ = support.gimmick_index;
+  return support;
+}
+
+std::int32_t ActorCollisionContext::GimmickSupportBelow(
+    std::int32_t tile_x, std::int32_t tile_z,
+    std::int32_t reference_height) const {
+  return GimmickSupportHeightBelow(room_.gimmicks, tile_x, tile_z,
+                                   reference_height);
+}
+
+PlatformContactHeight ActorCollisionContext::PlatformContactAt(
+    PlatformProbe probe) {
+  return QueryPlatformContact(probe, 0);
+}
+
+PlatformContactHeight ActorCollisionContext::QueryPlatformContact(
+    PlatformProbe probe, std::int32_t mode) {
+  support_platform_ = MovingPlatformContactHeight(VisiblePlatforms(), probe,
+                                                  mode, search_depth_);
+  return support_platform_;
+}
+
+std::optional<PlatformContact> ActorCollisionContext::VisiblePlatform(
+    std::int32_t support_layer) const {
+  return FindMovingPlatformById(RequiredInput(room_.platforms).View(),
+                                support_layer);
+}
+
+std::vector<PlatformContact> ActorCollisionContext::VisiblePlatforms() const {
+  const auto& inputs = RequiredInput(room_.platforms);
+  std::vector<PlatformContact> contacts;
+  for (std::size_t index = 0; index < inputs.platforms.size(); ++index) {
+    if (const auto contact = FindMovingPlatformById(
+            inputs.View(), static_cast<int>(index) + kPlatformCollisionLayer)) {
+      contacts.push_back(*contact);
+    }
+  }
+  return contacts;
+}
+
+std::uint8_t ActorCollisionContext::TileSurfaceId(std::uint32_t surface) const {
+  return surface < room_.surface_ids.size() ? room_.surface_ids[surface] : 0;
+}
+
+std::optional<CollisionActor> ActorCollisionContext::Actor(
+    std::size_t index) const {
+  return actors_.at(index);
+}
+
+void ActorCollisionContext::StoreActor(const CollisionActor& actor) {
+  auto* record = BoundRecord(actor.table_index);
+  if (record == nullptr) {
+    VS::Core::LogWarn("field.collision",
+                      "Actor collision store refused slot {}",
+                      actor.table_index);
+    return;
+  }
+  StoreNamed(actor, *record);
+}
+
+CollisionActor ActorCollisionContext::LoadNamed(
+    const Actors::ActorRecord& actor) const {
+  const auto index = TableIndex(&actor);
+  if (!SameRoom() || (index >= 0 && BoundRecord(index) != &actor)) {
+    VS::Core::LogError("field.collision",
+                       "Named collision actor lost its binding");
+    std::abort();
+  }
+  return LoadRecord(actor, index);
+}
+
+void ActorCollisionContext::StoreNamed(const CollisionActor& actor,
+                                       Actors::ActorRecord& record) {
+  const auto index = TableIndex(&record);
+  if (!SameRoom() || (index >= 0 && BoundRecord(index) != &record)) {
+    VS::Core::LogError("field.collision",
+                       "Named collision store lost its binding");
+    std::abort();
+  }
+  StoreRecord(actor, record);
+  if (index >= 0) actors_.at(static_cast<std::size_t>(index)) = actor;
+}
+
+std::optional<GimmickTile> ActorCollisionContext::SupportGimmickTile(
+    std::uint8_t slot) const {
+  if (slot >= room_.gimmicks.size()) return std::nullopt;
+  const auto& gimmick = room_.gimmicks[slot];
+  if (!gimmick) return std::nullopt;
+  return GimmickTile{.x = static_cast<std::int8_t>(gimmick->tile_x),
+                     .z = static_cast<std::int8_t>(gimmick->tile_z)};
+}
+
+void ActorCollisionContext::UpdatePlatformContact(std::int32_t actor_index,
+                                                  std::int32_t mode) {
+  auto* record = BoundRecord(actor_index);
+  if (record == nullptr) {
+    VS::Core::LogWarn("field.collision",
+                      "Platform contact update refused slot {}", actor_index);
+    return;
+  }
+  Actors::UpdateActorPlatformContactWithContext(*this, record, mode);
+  RefreshActorInputs();
+}
+
+std::uint32_t ActorCollisionContext::ProbeCellWord() const {
+  return probe_.cell ? CellWord(*probe_.cell).value_or(kAbsentCellWord)
+                     : kAbsentCellWord;
+}
+
+std::int32_t ActorCollisionContext::TileSupportHeight(std::int32_t x,
+                                                      std::int32_t z) const {
+  return ResolveActorSupportHeight(InterpolatedFloorHeight(x, z),
+                                   room_.gimmicks, x, z);
+}
+
+std::int32_t ActorCollisionContext::PlatformCount() const {
+  return static_cast<std::int32_t>(RequiredInput(room_.platform_cells).size());
+}
+
+std::int32_t ActorCollisionContext::PlatformBounceFrame(
+    std::int32_t index) const {
+  const auto& platforms = RequiredInput(room_.platforms).platforms;
+  if (index < 0 || index >= PlatformCount() ||
+      static_cast<std::size_t>(index) >= platforms.size()) {
+    VS::Core::LogWarn("field.collision", "Bounce frame refused for platform {}",
+                      index);
+    return 0;
+  }
+  return platforms[static_cast<std::size_t>(index)].bounce_frame;
+}
+
+bool ActorCollisionContext::IsPointOnPlatform(std::int32_t layer,
+                                              MotionVector point) const {
+  return IsPointOnMovingPlatform(VisiblePlatforms(), layer, point.x, point.z);
+}
+
+ActorCollisionContext CaptureLiveActorCollisionContext() {
+  CollisionActorBindings bindings;
+  bindings.room_generation = LiveInteractionTargetDomain().generation;
+  std::array<bool, kCollisionActorSlots> owned{};
+  for (std::size_t slot = 0; slot < Actors::kSpawnActorSlots; ++slot) {
+    const auto identity = Actors::LiveActorIdentityAt(slot);
+    if (identity == Actors::SpawnedActor::kNone) continue;
+    const auto components = Actors::LiveActorComponents(identity);
+    const auto definition = Actors::LiveActorDefinition(identity);
+    if (!components || !definition) {
+      VS::Core::LogError("field.collision",
+                         "Published actor {} has no collision components",
+                         slot);
+      std::abort();
+    }
+    const auto bind = [&](Actors::ActorRecordPart part,
+                          Actors::ActorRecord* record) {
+      const auto index = Actors::ActorPartRecordSlot(slot, part);
+      if (index >= bindings.actors.size()) {
+        if (record == nullptr) return;
+        VS::Core::LogError(
+            "field.collision",
+            "Actor {} collision component exceeds the model slots", slot);
+        std::abort();
+      }
+      owned[index] = true;
+      if (record == nullptr) return;
+      auto& target = bindings.actors[index];
+      if (target.record != nullptr) {
+        VS::Core::LogError("field.collision",
+                           "Multiple actor components claim collision slot {}",
+                           index);
+        std::abort();
+      }
+      target = {.record = record, .identity = identity};
+    };
+    const auto resources = definition->Resources();
+    if (resources.model) bind(Actors::ActorRecordPart::kBody, components->body);
+    if (resources.second_model) {
+      bind(Actors::ActorRecordPart::kSecondBody, components->second_body);
+    }
+  }
+  for (std::size_t slot = 0; slot < bindings.actors.size(); ++slot) {
+    if (!owned[slot]) bindings.actors[slot].record = Actors::actorRecords[slot];
+  }
+  return ActorCollisionContext(CaptureLiveCollisionRoomInputs(),
+                               std::move(bindings));
+}
+
+VS::Actors::ActorRecord* LiveFindActorOccupyingTile(ActorCollisionContext& host,
+                                                    int tile_x, int tile_z,
                                                     int minimum_height,
                                                     int mode) {
-  const LiveActorCollisionHost host;
+  host.RefreshActorInputs();
   const std::optional<std::size_t> index =
       FindActorOccupyingTile(host, {.tile_x = tile_x,
                                     .tile_z = tile_z,
                                     .minimum_height = minimum_height,
                                     .mode = mode});
-  return index ? VS::Actors::actorRecords[*index] : nullptr;
+  return index ? host.BoundRecord(static_cast<std::int32_t>(*index)) : nullptr;
 }
 
-int LiveCheckPlatformActorObstruction(int layer, SVECTOR* point) {
-  LiveActorCollisionHost host;
+int LiveCheckPlatformActorObstruction(ActorCollisionContext& host, int layer,
+                                      SVECTOR* point) {
+  host.RefreshActorInputs();
   const MotionVector typed =
       LiveMotionVector(Required(point, "a platform point"));
   return CheckPlatformActorObstruction(host, layer, typed) ? 1 : 0;
 }
 
-int LiveCanActorHangFromLedge(VS::Actors::ActorRecord* actor, SVECTOR* offset,
+int LiveCanActorHangFromLedge(ActorCollisionContext& host,
+                              VS::Actors::ActorRecord* actor, SVECTOR* offset,
                               SVECTOR* motion) {
-  LiveActorCollisionHost host;
+  host.RefreshActorInputs();
   VS::Actors::ActorRecord& record = Required(actor, "an actor");
-  CollisionActor typed = LoadNamed(record);
+  CollisionActor typed = host.LoadNamed(record);
   MotionVector typed_offset =
       LiveMotionVector(Required(offset, "a ledge offset"));
   MotionVector typed_motion = LiveMotionVector(Required(motion, "a motion"));
   const bool valid =
       CanActorHangFromLedge(host, typed, typed_offset, typed_motion);
-  StoreRecord(typed, record);
+  host.StoreNamed(typed, record);
   *offset = LiveSvector(typed_offset);
   *motion = LiveSvector(typed_motion);
   return valid ? 1 : 0;
 }
 
-int LiveHasActorLedgeSideSupport(VS::Actors::ActorRecord* actor) {
-  LiveActorCollisionHost host;
-  const CollisionActor typed = LoadNamed(Required(actor, "an actor"));
+int LiveHasActorLedgeSideSupport(ActorCollisionContext& host,
+                                 VS::Actors::ActorRecord* actor) {
+  host.RefreshActorInputs();
+  const CollisionActor typed = host.LoadNamed(Required(actor, "an actor"));
   return HasActorLedgeSideSupport(host, typed) ? 1 : 0;
 }
 
-int LiveSampleActorSupportHeight(const SVECTOR* origin, int offset_x,
+int LiveSampleActorSupportHeight(ActorCollisionContext& host,
+                                 const SVECTOR* origin, int offset_x,
                                  int offset_z, int mode) {
-  LiveActorCollisionHost host;
+  host.RefreshActorInputs();
   return SampleActorSupportHeight(
       host, LiveMotionVector(Required(origin, "an origin")), offset_x, offset_z,
       ToSupportSample(mode));
 }
 
-int LiveSampleSupportHeightAt(int x, int y, int z, int offset_x, int offset_z,
-                              int mode) {
-  LiveActorCollisionHost host;
+int LiveSampleSupportHeightAt(ActorCollisionContext& host, int x, int y, int z,
+                              int offset_x, int offset_z, int mode) {
+  host.RefreshActorInputs();
   const MotionVector origin{.x = Core::Math::WrapSigned16(x),
                             .y = Core::Math::WrapSigned16(y),
                             .z = Core::Math::WrapSigned16(z)};
@@ -322,50 +514,55 @@ int LiveSampleSupportHeightAt(int x, int y, int z, int offset_x, int offset_z,
                                   ToSupportSample(mode));
 }
 
-void LiveSampleActorCollisionPerimeter(VS::Actors::ActorRecord* actor,
+void LiveSampleActorCollisionPerimeter(ActorCollisionContext& host,
+                                       VS::Actors::ActorRecord* actor,
                                        int diagonal) {
-  LiveActorCollisionHost host;
+  host.RefreshActorInputs();
   VS::Actors::ActorRecord& record = Required(actor, "an actor");
-  CollisionActor typed = LoadNamed(record);
+  CollisionActor typed = host.LoadNamed(record);
   SampleActorCollisionPerimeter(host, typed, diagonal);
-  StoreRecord(typed, record);
+  host.StoreNamed(typed, record);
 }
 
 // The motion may be the actor's own root motion, so it is stored last.
-void LiveApplyActorWallRepulsion(VS::Actors::ActorRecord* actor,
+void LiveApplyActorWallRepulsion(ActorCollisionContext& host,
+                                 VS::Actors::ActorRecord* actor,
                                  SVECTOR* motion) {
+  host.RefreshActorInputs();
   VS::Actors::ActorRecord& record = Required(actor, "an actor");
-  CollisionActor typed = LoadNamed(record);
+  CollisionActor typed = host.LoadNamed(record);
   MotionVector typed_motion = LiveMotionVector(Required(motion, "a motion"));
-  ApplyActorWallRepulsion(LiveCollisionSamples(), typed, typed_motion);
-  StoreRecord(typed, record);
+  ApplyActorWallRepulsion(host.Samples(), typed, typed_motion);
+  host.StoreNamed(typed, record);
   *motion = LiveSvector(typed_motion);
 }
 
-int LiveResolveActorTerrainMotion(VS::Actors::ActorRecord* actor,
+int LiveResolveActorTerrainMotion(ActorCollisionContext& host,
+                                  VS::Actors::ActorRecord* actor,
                                   SVECTOR* motion, int* result,
                                   int probe_only) {
-  LiveActorCollisionHost host;
+  host.RefreshActorInputs();
   VS::Actors::ActorRecord& record = Required(actor, "an actor");
   int& climb = Required(result, "a result");
-  CollisionActor typed = LoadNamed(record);
+  CollisionActor typed = host.LoadNamed(record);
   MotionVector typed_motion = LiveMotionVector(Required(motion, "a motion"));
   const TerrainMotionResult resolved =
       ResolveActorTerrainMotion(host, typed, typed_motion, probe_only != 0);
-  StoreRecord(typed, record);
+  host.StoreNamed(typed, record);
   *motion = LiveSvector(typed_motion);
   if (resolved.climb) climb = *resolved.climb;
   return static_cast<int>(resolved.motion);
 }
 
-int LiveCalcActorLedgeOffset(VS::Actors::ActorRecord* actor, SVECTOR* offset) {
-  LiveActorCollisionHost host;
+int LiveCalcActorLedgeOffset(ActorCollisionContext& host,
+                             VS::Actors::ActorRecord* actor, SVECTOR* offset) {
+  host.RefreshActorInputs();
   VS::Actors::ActorRecord& record = Required(actor, "an actor");
-  CollisionActor typed = LoadNamed(record);
+  CollisionActor typed = host.LoadNamed(record);
   MotionVector typed_offset =
       LiveMotionVector(Required(offset, "a ledge offset"));
   const bool valid = CalcActorLedgeOffset(host, typed, typed_offset);
-  StoreRecord(typed, record);
+  host.StoreNamed(typed, record);
   *offset = LiveSvector(typed_offset);
   return valid ? 1 : 0;
 }

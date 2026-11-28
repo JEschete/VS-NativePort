@@ -73,6 +73,30 @@ void CheckSamples(const VS::Field::CollisionHeightMap& decoded,
   }
 }
 
+void CheckWorldHeights(const VS::Field::CollisionHeightMap& decoded,
+                       std::span<const std::byte> source) {
+  constexpr std::array<std::array<std::int32_t, 2>, 10> kPoints{
+      {{0, 0},
+       {15, 15},
+       {16, 16},
+       {33, 31},
+       {127, 127},
+       {128, 0},
+       {176, 48},
+       {255, 127},
+       {-1, 0},
+       {INT32_MAX, INT32_MIN}}};
+  for (const auto& point : kPoints) {
+    CAPTURE(point);
+    CHECK(decoded.FloorHeight(point[0], point[1]) ==
+          VS::Field::FloorHeightAt(source, point[0], point[1]));
+    CHECK(decoded.SmoothFloorHeight(point[0], point[1]) ==
+          VS::Field::InterpolatedFloorHeight(source, point[0], point[1]));
+    CHECK(decoded.CeilingHeight(point[0], point[1]) ==
+          VS::Field::CeilingHeightAt(source, point[0], point[1]));
+  }
+}
+
 std::span<std::byte> CollisionSection(std::span<std::byte> file) {
   const auto layout = VS::Field::DecodeRoomFile(file);
   if (!layout) FAIL("Room file must have bounded section ranges");
@@ -178,6 +202,26 @@ TEST_CASE(
   CHECK(decoded.FloorHeight(176, 48) ==
         VS::Field::FloorHeightAt(source.bytes, 176, 48));
   CHECK(decoded.Sample(0, 0, 2) == VS::Field::kCollisionHeightInvalid);
+}
+
+TEST_CASE("Owned smoothing and ceiling queries preserve packed height rules",
+          "[collision][collision-sampling][query-context][issue-57]") {
+  const OneTileMap single;
+  const PaddedTileMap padded;
+  CheckWorldHeights(Import(single.bytes), single.bytes);
+  CheckWorldHeights(Import(padded.bytes), padded.bytes);
+  const auto absent = Import({});
+  CHECK(absent.SmoothFloorHeight(0, 0) == VS::Field::kMissingFloorHeight);
+  CHECK(absent.CeilingHeight(0, 0) == 0);
+}
+
+TEST_CASE("Owned interpolated heights survive loss of their source bytes",
+          "[collision][collision-sampling][query-context][issue-57]") {
+  OneTileMap source;
+  const auto decoded = Import(source.bytes);
+  source.bytes.fill(std::byte{});
+  CHECK(decoded.SmoothFloorHeight(33, 31) == 32746);
+  CHECK(decoded.CeilingHeight(0, 0) == 32560);
 }
 
 TEST_CASE("Collision height import distinguishes absent and malformed rooms",

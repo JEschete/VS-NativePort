@@ -18,8 +18,6 @@ MovementTable<kSoftLandingAnimationsBytes> softLandingAnimations;
 MovementTable<kHardLandingAnimationsBytes> hardLandingAnimations;
 MovementTable<kLandingRecoveryAnimationsBytes> landingRecoveryAnimations;
 
-std::uint16_t supportingPlatformLayer;
-std::uint8_t supportingGimmickIndex;
 char isActorUpdateComplete;
 std::uint8_t pushedGimmickIndex;
 

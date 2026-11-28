@@ -169,15 +169,18 @@ class LiveShadowGround final : public ShadowGround {
   explicit LiveShadowGround(SVECTOR& position) : position_(position) {}
 
   std::int32_t SupportHeight(std::int32_t dx, std::int32_t dz) override {
-    return VS::Field::LiveSampleActorSupportHeight(&position_, dx, dz,
+    return VS::Field::LiveSampleActorSupportHeight(queries_, &position_, dx, dz,
                                                    kShadowSupportMode);
   }
   [[nodiscard]] bool OnPlatform() const override {
-    return static_cast<std::int8_t>(VS::Actors::supportingPlatformLayer) > 0;
+    return static_cast<std::int8_t>(
+               queries_.SupportingPlatform().supporting_layer) > 0;
   }
 
  private:
   SVECTOR& position_;
+  VS::Field::ActorCollisionContext queries_ =
+      VS::Field::CaptureLiveActorCollisionContext();
 };
 
 [[nodiscard]] ModelSurface WorkspaceSurface() {

@@ -619,8 +619,8 @@ class LiveMotionLookHost final : public MotionLookHost {
   }
   void FinishLocomotion() override { actor_.animation_set = kReinitializeSet; }
   void SettleOnTile(int tile_x, int tile_z) override {
-    static_cast<void>(Field::LiveGimmickSupportHeight(tile_x, tile_z));
-    actor_.support_gimmick = VS::Actors::supportingGimmickIndex;
+    actor_.support_gimmick =
+        Field::LiveGimmickSupport(tile_x, tile_z).gimmick_index;
   }
   void TransformRootOffset() override { TransformLiveActorRootOffset(&actor_); }
   void SaveGroundedTransform() override {

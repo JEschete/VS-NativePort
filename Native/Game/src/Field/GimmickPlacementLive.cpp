@@ -148,23 +148,24 @@ class LiveGimmickOrientationHost final
 
 class LiveGimmickPointHost final : public VS::Field::GimmickPointHost {
  public:
-  LiveGimmickPointHost()
-      : generation_(VS::Field::LiveInteractionTargetDomain().generation) {}
+  explicit LiveGimmickPointHost(VS::Field::ActorCollisionContext& queries)
+      : generation_(VS::Field::LiveInteractionTargetDomain().generation),
+        queries_(queries) {}
   std::int32_t SupportHeight(
       const VS::Field::GimmickPlacementPoint& point) override {
     SVECTOR origin{};
-    return VS::Field::LiveSampleActorSupportHeight(&origin, point.x, point.z,
-                                                   1);
+    return VS::Field::LiveSampleActorSupportHeight(queries_, &origin, point.x,
+                                                   point.z, 1);
   }
   std::uint32_t LastProbeWord() const override {
     if (!Valid()) return UINT32_MAX;
-    return VS::Field::LiveCollisionProbeCellWord();
+    return queries_.ProbeCellWord();
   }
   bool ActorOccupies(const VS::Field::GimmickOccupancyQuery& query) override {
     if (!Valid()) return true;
     return VS::Field::LiveFindActorOccupyingTile(
-               query.tile.tile_x, query.tile.tile_z, query.minimum_height, 1) !=
-           nullptr;
+               queries_, query.tile.tile_x, query.tile.tile_z,
+               query.minimum_height, 1) != nullptr;
   }
 
  private:
@@ -172,6 +173,7 @@ class LiveGimmickPointHost final : public VS::Field::GimmickPointHost {
     return generation_ == VS::Field::LiveInteractionTargetDomain().generation;
   }
   std::uint64_t generation_;
+  VS::Field::ActorCollisionContext& queries_;
 };
 
 class LiveGimmickStackDropHost final : public VS::Field::GimmickStackDropHost {
@@ -180,8 +182,6 @@ class LiveGimmickStackDropHost final : public VS::Field::GimmickStackDropHost {
       : generation_(VS::Field::LiveInteractionTargetDomain().generation) {
     std::copy_n(VS::Field::gimmickInstances.begin(), gimmicks_.size(),
                 gimmicks_.begin());
-    std::copy_n(VS::Actors::actorRecords.begin(), actors_.size(),
-                actors_.begin());
   }
   std::optional<VS::Field::GimmickStackState> Gimmick(
       std::size_t slot) override {
@@ -213,12 +213,13 @@ class LiveGimmickStackDropHost final : public VS::Field::GimmickStackDropHost {
       std::int32_t first_actor) override {
     if (!Valid()) return std::nullopt;
     auto* actor = VS::Field::LiveFindActorOccupyingTile(
-        static_cast<std::uint8_t>(support.tile_word),
+        queries_, static_cast<std::uint8_t>(support.tile_word),
         static_cast<std::uint8_t>(support.tile_word >> kTileZShift),
         support.position_y, first_actor);
     if (actor == nullptr || !Valid()) return std::nullopt;
-    for (std::size_t index = 0; index < actors_.size(); ++index) {
-      if (actors_[index] == actor && VS::Actors::actorRecords[index] == actor) {
+    for (std::size_t index = 0; index < VS::Field::kCollisionActorSlots;
+         ++index) {
+      if (queries_.BoundRecord(static_cast<std::int32_t>(index)) == actor) {
         return VS::Field::GimmickSupportedActor{
             index, VS::Actors::LoadLiveMovementActor(*actor)};
       }
@@ -227,12 +228,14 @@ class LiveGimmickStackDropHost final : public VS::Field::GimmickStackDropHost {
   }
   bool StoreActor(const VS::Field::GimmickSupportedActor& actor) override {
     const auto index = actor.table_index;
-    if (!Valid() || index >= actors_.size() || actors_[index] == nullptr ||
-        VS::Actors::actorRecords[index] != actors_[index]) {
+    if (!Valid() || index >= VS::Field::kCollisionActorSlots) {
       return false;
     }
-    VS::Actors::StoreLiveMovementActor(actor.state, *actors_[index]);
-    return Valid() && VS::Actors::actorRecords[index] == actors_[index];
+    auto* record = queries_.BoundRecord(static_cast<std::int32_t>(index));
+    if (record == nullptr) return false;
+    VS::Actors::StoreLiveMovementActor(actor.state, *record);
+    return Valid() &&
+           queries_.BoundRecord(static_cast<std::int32_t>(index)) == record;
   }
 
  private:
@@ -247,7 +250,8 @@ class LiveGimmickStackDropHost final : public VS::Field::GimmickStackDropHost {
   std::uint64_t generation_;
   std::array<VS::Field::GimmickInstance*, VS::Field::kGimmickQuerySlots>
       gimmicks_{};
-  decltype(VS::Actors::actorRecords) actors_{};
+  VS::Field::ActorCollisionContext queries_ =
+      VS::Field::CaptureLiveActorCollisionContext();
 };
 
 class LiveGimmickPlacementHost final : public VS::Field::GimmickPlacementHost {
@@ -284,9 +288,14 @@ class LiveGimmickPlacementHost final : public VS::Field::GimmickPlacementHost {
 
   std::int32_t SupportHeight(
       const VS::Field::GimmickPlacementState& state) override {
-    return VS::Field::LiveSampleSupportHeightAt(
-        state.position_x, state.position_y, state.position_z, 0, 0, 0);
+    return VS::Field::LiveSampleSupportHeightAt(queries_, state.position_x,
+                                                state.position_y,
+                                                state.position_z, 0, 0, 0);
   }
+
+ private:
+  VS::Field::ActorCollisionContext queries_ =
+      VS::Field::CaptureLiveActorCollisionContext();
 };
 
 class LiveGimmickInteractionQueryHost final
@@ -294,21 +303,22 @@ class LiveGimmickInteractionQueryHost final
  public:
   explicit LiveGimmickInteractionQueryHost(std::size_t actor_slot)
       : actor_slot_(actor_slot),
-        actor_(VS::Actors::actorRecords[actor_slot]),
         generation_(VS::Field::LiveInteractionTargetDomain().generation) {
     std::copy_n(VS::Field::gimmickInstances.begin(), gimmicks_.size(),
                 gimmicks_.begin());
   }
   bool Valid() const {
-    return actor_ != nullptr &&
-           VS::Actors::actorRecords[actor_slot_] == actor_ &&
-           generation_ == VS::Field::LiveInteractionTargetDomain().generation;
+    return generation_ == VS::Field::LiveInteractionTargetDomain().generation &&
+           queries_.BoundRecord(static_cast<std::int32_t>(actor_slot_)) !=
+               nullptr;
   }
   std::optional<VS::Actors::MovementActor> Actor(std::int32_t slot) override {
     if (!Valid() || slot != static_cast<std::int32_t>(actor_slot_)) {
       return std::nullopt;
     }
-    return VS::Actors::LoadLiveMovementActor(*actor_);
+    const auto* record = queries_.BoundRecord(slot);
+    if (record == nullptr) return std::nullopt;
+    return VS::Actors::LoadLiveMovementActor(*record);
   }
   bool StoreDirection(std::uint8_t direction) override {
     if (!Valid()) return false;
@@ -333,18 +343,21 @@ class LiveGimmickInteractionQueryHost final
     return VS::Field::FindTopGimmickAtTile(states, tile, false);
   }
   bool PointAllowed(const VS::Field::GimmickPlacementPoint& point) override {
-    return Valid() && VS::Field::CanPlaceLiveGimmickAtPoint(point) && Valid();
+    return Valid() &&
+           VS::Field::CanPlaceGimmickAtPointWithContext(queries_, point) &&
+           Valid();
   }
   std::int32_t CeilingHeight(
       const VS::Field::GimmickWorldPoint& point) override {
     if (!Valid()) return INT32_MAX;
-    const auto height = VS::Field::LiveRoomCeilingHeight(point.x, point.z);
+    const auto height = VS::Field::ResolveRoomCeilingHeight(
+        queries_.CeilingHeight(point.x, point.z));
     return Valid() ? height : INT32_MAX;
   }
   bool ActorAbove(const VS::Field::GimmickQueryState& support) override {
     if (!Valid()) return true;
     const auto* actor = VS::Field::LiveFindActorOccupyingTile(
-        static_cast<std::uint8_t>(support.tile_word),
+        queries_, static_cast<std::uint8_t>(support.tile_word),
         static_cast<std::uint8_t>(support.tile_word >> kTileZShift),
         support.position_y, 1);
     return actor != nullptr || !Valid();
@@ -352,10 +365,11 @@ class LiveGimmickInteractionQueryHost final
 
  private:
   std::size_t actor_slot_;
-  VS::Actors::ActorRecord* actor_;
   std::uint64_t generation_;
   std::array<VS::Field::GimmickInstance*, VS::Field::kGimmickQuerySlots>
       gimmicks_{};
+  VS::Field::ActorCollisionContext queries_ =
+      VS::Field::CaptureLiveActorCollisionContext();
 };
 
 class LiveGimmickInteractionStartHost final
@@ -696,7 +710,13 @@ bool DropLiveUnsupportedGimmickStack(std::int32_t slot) {
 }
 
 bool CanPlaceLiveGimmickAtPoint(const GimmickPlacementPoint& point) {
-  LiveGimmickPointHost host;
+  auto queries = CaptureLiveActorCollisionContext();
+  return CanPlaceGimmickAtPointWithContext(queries, point);
+}
+
+bool CanPlaceGimmickAtPointWithContext(ActorCollisionContext& queries,
+                                       const GimmickPlacementPoint& point) {
+  LiveGimmickPointHost host(queries);
   return CanPlaceGimmickAtPoint(point, host);
 }
 

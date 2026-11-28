@@ -314,8 +314,9 @@ class LiveGimmickCreationHost final : public VS::Field::GimmickCreationHost {
   std::optional<std::int32_t> SupportHeight(
       const VS::Field::GimmickCreationState& state) override {
     if (!Valid(slot_)) return std::nullopt;
-    const auto height = VS::Field::LiveSampleSupportHeightAt(state.x, state.y,
-                                                             state.z, 0, 0, 1);
+    auto queries = VS::Field::CaptureLiveActorCollisionContext();
+    const auto height = VS::Field::LiveSampleSupportHeightAt(
+        queries, state.x, state.y, state.z, 0, 0, 1);
     return Valid(slot_) ? std::optional<std::int32_t>{height} : std::nullopt;
   }
   bool Orient(std::size_t slot, std::uint8_t material) override {

@@ -52,6 +52,10 @@ class CollisionHeightMap {
   // Packed floor height at world coordinates; INT16_MIN off the map.
   [[nodiscard]] std::int16_t FloorHeight(std::int32_t world_x,
                                          std::int32_t world_z) const;
+  [[nodiscard]] std::int16_t SmoothFloorHeight(std::int32_t world_x,
+                                               std::int32_t world_z) const;
+  [[nodiscard]] std::int16_t CeilingHeight(std::int32_t world_x,
+                                           std::int32_t world_z) const;
 
  private:
   std::optional<CollisionMapHeader> header_;

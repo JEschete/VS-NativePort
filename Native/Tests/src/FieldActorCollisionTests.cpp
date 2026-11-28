@@ -4,6 +4,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <iterator>
 #include <map>
 #include <optional>
@@ -14,12 +15,19 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include "Actors/ActorRecord.hpp"
+#include "Actors/ActorSpawningLive.hpp"
+#include "Battle/Actor.hpp"
+#include "Battle/Damage.hpp"
 #include "Content/ModuleData.hpp"
 #include "Field/ActorCollision.hpp"
 #include "Field/ActorCollisionLive.hpp"
 #include "Field/Collision.hpp"
 #include "Field/CollisionMap.hpp"
+#include "Field/CollisionMapLive.hpp"
+#include "Field/GimmickPlacementLive.hpp"
 #include "Field/Gimmicks.hpp"
+#include "Field/InteractionTargetLive.hpp"
+#include "Field/Mpd.hpp"
 #include "Legacy/Psx.hpp"
 
 using VS::Core::Gte::SVECTOR;
@@ -925,12 +933,8 @@ TEST_CASE("A wall at the edge refuses the ledge offset",
 }
 
 namespace {
-// Saves the live collision state the bindings touch.
+// Saves the source bindings; each query owns its probe and samples.
 struct LiveCollisionFixture {
-  CollisionProbe saved_probe = VS::Field::LiveCollisionProbe();
-  CollisionSamples saved_samples = VS::Field::LiveCollisionSamples();
-  SVECTOR saved_position = VS::Field::collisionProbePosition;
-  std::uint8_t saved_direction = VS::Field::collisionProbeDirection;
   VS::Field::RoomDataRecord saved_room = VS::Field::roomData;
   decltype(VS::Actors::actorRecords) saved_records = VS::Actors::actorRecords;
 
@@ -940,10 +944,6 @@ struct LiveCollisionFixture {
               std::end(VS::Actors::actorRecords), nullptr);
   }
   ~LiveCollisionFixture() {
-    VS::Field::LiveCollisionProbe() = saved_probe;
-    VS::Field::LiveCollisionSamples() = saved_samples;
-    VS::Field::collisionProbePosition = saved_position;
-    VS::Field::collisionProbeDirection = saved_direction;
     VS::Field::roomData = saved_room;
     std::copy(saved_records.begin(), saved_records.end(),
               std::begin(VS::Actors::actorRecords));
@@ -953,34 +953,316 @@ struct LiveCollisionFixture {
   LiveCollisionFixture(LiveCollisionFixture&&) = delete;
   LiveCollisionFixture& operator=(LiveCollisionFixture&&) = delete;
 };
+
+struct OwnedRoomCollisionFixture : LiveCollisionFixture {
+  decltype(VS::Field::gimmickInstances) saved_gimmicks =
+      VS::Field::gimmickInstances;
+  struct Terrain {
+    VS::Field::MpdCollisionHeader header{
+        .width = 2, .height = 1, .height_origin = 0, .cell_count = 2};
+    std::array<std::uint16_t, 4> descriptors{};
+    std::array<std::uint8_t, 16> samples{};
+  } terrain;
+  std::array<VS::Field::MpdTileCell, 2> cells{};
+
+  OwnedRoomCollisionFixture() {
+    VS::Field::gimmickInstances.fill(nullptr);
+    terrain.samples.fill(1);
+    VS::Field::roomData.collision_map = &terrain.header;
+    VS::Field::roomData.header.collision_map_length = sizeof(terrain);
+    VS::Field::roomData.tile_cells = cells.data();
+    VS::Field::roomData.header.tile_cells_length = sizeof(cells);
+  }
+  ~OwnedRoomCollisionFixture() { VS::Field::gimmickInstances = saved_gimmicks; }
+};
+
+struct OwnedCollisionActorFixture : LiveCollisionFixture {
+  static constexpr std::size_t kSlot = 2;
+  decltype(VS::Battle::actors) saved_actors = VS::Battle::actors;
+  VS::Battle::Actor actor{};
+  VS::Battle::ActorStats stats{};
+  VS::Actors::ActorRecord model{};
+
+  OwnedCollisionActorFixture() {
+    VS::Actors::ResetLiveActorHandles();
+    VS::Battle::actors.fill(nullptr);
+    VS::Actors::actorRecords[kSlot] = &model;
+    actor.id = kSlot;
+    actor.stats = &stats;
+    actor.model = &model.instance;
+    stats.actor_id = kSlot;
+    Install();
+  }
+  ~OwnedCollisionActorFixture() {
+    VS::Actors::InvalidateLiveActorHandle(kSlot, &actor);
+    VS::Battle::actors = saved_actors;
+  }
+  void Install(
+      VS::Actors::ActorShape shape = VS::Actors::ActorShape::kEquipped) {
+    const auto identity =
+        VS::Actors::InstallLiveActorInstance(kSlot, &actor, shape);
+    if (identity == VS::Actors::SpawnedActor::kNone) {
+      FAIL("install collision actor");
+    }
+  }
+};
 }  // namespace
 
-TEST_CASE("Collision bindings load the probe from the movement globals",
-          "[field-actor-collision][field][live-binding]") {
+TEST_CASE(
+    "Interleaved live collision contexts retain all seventeen actor slots",
+    "[field-actor-collision][field][query-context][issue-57]") {
   const LiveCollisionFixture fixture;
-  VS::Field::collisionProbePosition = SVECTOR{11, 22, 33, 44};
-  VS::Field::collisionProbeDirection = 5;
-  VS::Field::LiveCollisionProbe().position = {.x = 1, .y = 1, .z = 1};
-  VS::Field::LiveCollisionProbe().cell = Room(1, 2);
+  VS::Actors::ActorRecord first_actor{};
+  first_actor.instance.current_tile_x = 1;
+  VS::Actors::actorRecords.back() = &first_actor;
+  auto first = VS::Field::CaptureLiveActorCollisionContext();
+  VS::Actors::ActorRecord second_actor{};
+  VS::Actors::actorRecords.back() = &second_actor;
+  auto second = VS::Field::CaptureLiveActorCollisionContext();
+  first_actor.instance.current_tile_x = 2;
+  CHECK(VS::Field::LiveFindActorOccupyingTile(first, 2, 0, 0, 0) ==
+        &first_actor);
+  CHECK(VS::Field::LiveFindActorOccupyingTile(second, 0, 0, 0, 0) ==
+        &second_actor);
+  CHECK(VS::Field::LiveFindActorOccupyingTile(first, 0, 0, 0, 0) == nullptr);
+  CHECK(VS::Field::LiveFindActorOccupyingTile(second, 2, 0, 0, 0) == nullptr);
+}
 
-  CHECK(VS::Field::LiveSampleSupportHeightAt(0, 0, 0, 0, 0, 1) ==
+TEST_CASE(
+    "Collision contexts own room heights and cells across source replacement",
+    "[field-actor-collision][field][query-context][issue-57]") {
+  OwnedRoomCollisionFixture fixture;
+  auto first = VS::Field::CaptureLiveActorCollisionContext();
+  fixture.terrain.samples.fill(3);
+  constexpr std::uint32_t kRejectedGimmickCell = 1U << 20;
+  std::memcpy(&fixture.cells[0], &kRejectedGimmickCell,
+              sizeof(kRejectedGimmickCell));
+  auto second = VS::Field::CaptureLiveActorCollisionContext();
+  VS::Field::roomData = {};
+  fixture.terrain.samples.fill(7);
+  CHECK(VS::Field::LiveSampleSupportHeightAt(first, 64, 0, 64, 0, 0, 1) == -16);
+  CHECK(VS::Field::LiveSampleSupportHeightAt(second, 64, 0, 64, 0, 0, 1) ==
+        -48);
+  CHECK(first.ProbeCellWord() == 0);
+  CHECK(second.ProbeCellWord() == kRejectedGimmickCell);
+  VS::Field::InvalidateLiveInteractionTargets();
+  CHECK(VS::Field::SampleActorSupportHeight(first, {.x = 64, .z = 64}, 0, 0,
+                                            SupportSample::kInterpolated) ==
+        -16);
+  auto next_room = VS::Field::CaptureLiveActorCollisionContext();
+  CHECK(next_room.Probe() == CollisionProbe{});
+  CHECK(next_room.Samples() == CollisionSamples{});
+}
+
+TEST_CASE("Refreshing moved gimmicks preserves operation-local collision work",
+          "[field-actor-collision][field][query-context][issue-57]") {
+  OwnedRoomCollisionFixture fixture;
+  auto queries = VS::Field::CaptureLiveActorCollisionContext();
+  CHECK(VS::Field::LiveSampleSupportHeightAt(queries, 64, 0, 64, 0, 0, 1) ==
+        -16);
+  queries.Probe().direction = 4;
+  queries.Samples().blocked[2] = 1;
+  VS::Field::GimmickInstance object{};
+  object.position_x = object.position_z = 64;
+  object.position_y = -128;
+  VS::Field::gimmickInstances[3] = &object;
+  queries.RefreshRoomInputs(VS::Field::CaptureLiveCollisionRoomInputs());
+  CHECK(queries.Probe().direction == 4);
+  CHECK(queries.Probe().cell ==
+        CollisionCellRef{CollisionCellSource::kRoom, 0});
+  CHECK(queries.Samples().blocked[2] == 1);
+  CHECK(VS::Field::LiveSampleSupportHeightAt(queries, 64, 0, 64, 0, 0, 1) ==
+        -256);
+  CHECK(queries.SupportingGimmickIndex() == 3);
+}
+
+TEST_CASE("A replaced collision actor cannot receive an old context's stores",
+          "[field-actor-collision][field][query-context][issue-57]") {
+  OwnedCollisionActorFixture fixture;
+  auto first = VS::Field::CaptureLiveActorCollisionContext();
+  auto captured = first.Actor(OwnedCollisionActorFixture::kSlot);
+  if (!captured) FAIL("captured collision actor");
+  VS::Actors::InvalidateLiveActorHandle(OwnedCollisionActorFixture::kSlot,
+                                        &fixture.actor);
+  VS::Battle::actors[OwnedCollisionActorFixture::kSlot] = nullptr;
+  fixture.model.platform_offset_x = 4;
+  fixture.Install();
+  auto second = VS::Field::CaptureLiveActorCollisionContext();
+  captured->platform_offset_x = 9;
+  first.StoreActor(*captured);
+  CHECK(first.BoundRecord(OwnedCollisionActorFixture::kSlot) == nullptr);
+  CHECK(fixture.model.platform_offset_x == 4);
+  CHECK(second.BoundRecord(OwnedCollisionActorFixture::kSlot) ==
+        &fixture.model);
+  VS::Field::InvalidateLiveInteractionTargets();
+  CHECK_FALSE(second.IsCurrentActor(&fixture.model));
+  second.StoreActor(*captured);
+  CHECK(fixture.model.platform_offset_x == 4);
+}
+
+TEST_CASE(
+    "Collision capture uses published components instead of foreign mirrors",
+    "[field-actor-collision][field][query-context][issue-57]") {
+  OwnedCollisionActorFixture fixture;
+  fixture.model.platform_offset_x = 4;
+  const LiveCollisionFixture restore_bindings;
+  VS::Actors::ActorRecord foreign{};
+  foreign.platform_offset_x = 8;
+  VS::Actors::actorRecords[OwnedCollisionActorFixture::kSlot] = &foreign;
+  auto queries = VS::Field::CaptureLiveActorCollisionContext();
+  const auto captured = queries.Actor(OwnedCollisionActorFixture::kSlot);
+  if (!captured) FAIL("published actor must have collision inputs");
+  CHECK(captured->platform_offset_x == 4);
+  CHECK(queries.BoundRecord(OwnedCollisionActorFixture::kSlot) ==
+        &fixture.model);
+}
+
+TEST_CASE("Actor occupancy does not consume malformed room sections",
+          "[field-actor-collision][field][query-context][issue-57]") {
+  const LiveCollisionFixture fixture;
+  VS::Actors::ActorRecord actor{};
+  VS::Actors::actorRecords[2] = &actor;
+  VS::Field::roomData.header.collision_map_length = 8;
+  VS::Field::roomData.header.tile_cells_length = 3;
+  auto inputs = VS::Field::CaptureLiveCollisionRoomInputs();
+  CHECK_FALSE(inputs.heights);
+  CHECK_FALSE(inputs.cells);
+  auto queries = VS::Field::CaptureLiveActorCollisionContext();
+  CHECK(VS::Field::LiveFindActorOccupyingTile(queries, 0, 0, 0, 0) == &actor);
+}
+
+TEST_CASE("Collision capture binds the owner's secondary model slot",
+          "[field-actor-collision][field][query-context][issue-57]") {
+  VS::Actors::ActorRecord second_body{};
+  second_body.platform_offset_x = 12;
+  OwnedCollisionActorFixture fixture;
+  VS::Actors::InvalidateLiveActorHandle(OwnedCollisionActorFixture::kSlot,
+                                        &fixture.actor);
+  VS::Battle::actors[OwnedCollisionActorFixture::kSlot] = nullptr;
+  fixture.actor.second_body = &second_body;
+  fixture.Install(VS::Actors::ActorShape::kSecondaryBody);
+  constexpr std::size_t kSecondSlot = OwnedCollisionActorFixture::kSlot + 4;
+  VS::Actors::actorRecords[kSecondSlot] = &second_body;
+  const LiveCollisionFixture restore_bindings;
+  VS::Actors::ActorRecord foreign{};
+  VS::Actors::actorRecords[kSecondSlot] = &foreign;
+  auto queries = VS::Field::CaptureLiveActorCollisionContext();
+  const auto captured = queries.Actor(kSecondSlot);
+  if (!captured) FAIL("secondary body must have collision inputs");
+  CHECK(captured->platform_offset_x == 12);
+  CHECK(queries.BoundRecord(kSecondSlot) == &second_body);
+}
+
+TEST_CASE("Room support capture retains a published gimmick component",
+          "[field-actor-collision][field][query-context][issue-57]") {
+  VS::Field::GimmickInstance object{};
+  object.position_y = -128;
+  const OwnedRoomCollisionFixture room;
+  OwnedCollisionActorFixture fixture;
+  VS::Actors::InvalidateLiveActorHandle(OwnedCollisionActorFixture::kSlot,
+                                        &fixture.actor);
+  VS::Battle::actors[OwnedCollisionActorFixture::kSlot] = nullptr;
+  fixture.actor.model = reinterpret_cast<VS::Actors::ModelInstance*>(&object);
+  fixture.Install(VS::Actors::ActorShape::kAuxiliary);
+  VS::Field::gimmickInstances[OwnedCollisionActorFixture::kSlot] = &object;
+  const OwnedRoomCollisionFixture restore_bindings;
+  VS::Field::GimmickInstance foreign{};
+  foreign.position_y = -384;
+  VS::Field::gimmickInstances[OwnedCollisionActorFixture::kSlot] = &foreign;
+  const auto inputs = VS::Field::CaptureLiveCollisionRoomInputs();
+  CHECK(VS::Field::GimmickSupportHeight(inputs.gimmicks, 0, 0) ==
+        GimmickSupport{.height = -256, .gimmick_index = 2});
+}
+
+TEST_CASE("Stack drop commits to the collision context's published body",
+          "[field-actor-collision][field][query-context][issue-57]") {
+  std::array<VS::Field::GimmickInstance, 2> objects{};
+  const OwnedRoomCollisionFixture room;
+  OwnedCollisionActorFixture fixture;
+  for (auto& object : objects) {
+    object.parent = 255;
+    object.object_info.carrier = 255;
+  }
+  objects[0].position_y = 256;
+  objects[1].position_y = 128;
+  objects[1].object_info.stack_state = 2;
+  VS::Field::gimmickInstances[3] = &objects[0];
+  VS::Field::gimmickInstances[1] = &objects[1];
+  fixture.model.instance.slot = OwnedCollisionActorFixture::kSlot;
+  fixture.model.instance.position.vy = 256;
+  const LiveCollisionFixture restore_bindings;
+  VS::Actors::ActorRecord foreign{};
+  VS::Actors::actorRecords[OwnedCollisionActorFixture::kSlot] = &foreign;
+  CHECK(VS::Field::DropLiveUnsupportedGimmickStack(3));
+  CHECK(fixture.model.instance.movement_mode == 3);
+  CHECK(foreign.instance.movement_mode == 0);
+}
+
+TEST_CASE(
+    "Platform searches keep depth and support results within their context",
+    "[field-actor-collision][field][query-context][issue-57]") {
+  VS::Field::CollisionRoomInputs room;
+  room.platforms = VS::Field::MovingPlatformQueryInputs{
+      .platforms = {{.x = 64 * 4096, .y = 64 * 4096, .z = 64 * 4096}},
+      .bounce_offsets = {0}};
+  room.platform_cells = std::vector<std::uint32_t>{0};
+  const VS::Field::CollisionActorBindings bindings{
+      .room_generation = VS::Field::LiveInteractionTargetDomain().generation};
+  VS::Field::ActorCollisionContext first(room, bindings);
+  VS::Field::ActorCollisionContext second(std::move(room), bindings);
+  first.SetContactSearchDepth(65568);
+  second.SetContactSearchDepth(128);
+  CHECK(first.QueryPlatformContact({64, 0, 64}, 3).height == 0);
+  CHECK(second.QueryPlatformContact({64, 0, 64}, 3).height == 32);
+  CHECK(second.QueryPlatformContact({64, 0, 64}, 0) ==
+        PlatformContactHeight{.height = -64, .supporting_layer = 2});
+  CHECK(first.SupportingPlatform() == PlatformContactHeight{});
+}
+
+TEST_CASE(
+    "A platform lookup does not consume another platform's invalid bounce",
+    "[field-actor-collision][field][query-context][issue-57]") {
+  VS::Field::CollisionRoomInputs room;
+  room.platforms = VS::Field::MovingPlatformQueryInputs{
+      .platforms = {{.y = 64 * 4096}, {.bounce_frame = 2}},
+      .bounce_offsets = {0}};
+  VS::Field::ActorCollisionContext queries(
+      std::move(room),
+      {.room_generation = VS::Field::LiveInteractionTargetDomain().generation});
+  const auto contact = queries.VisiblePlatform(2);
+  if (!contact) FAIL("valid platform must remain queryable");
+  CHECK(contact->height == -64);
+  CHECK_FALSE(queries.VisiblePlatform(3));
+}
+
+TEST_CASE("Collision contexts keep probe work across related samples only",
+          "[field-actor-collision][field][live-binding][query-context]") {
+  const LiveCollisionFixture fixture;
+  auto first = VS::Field::CaptureLiveActorCollisionContext();
+  first.Probe().position = {.x = 11, .y = 22, .z = 33, .w = 44};
+  first.Probe().direction = 5;
+  first.Probe().cell = Room(1, 2);
+  auto second = VS::Field::CaptureLiveActorCollisionContext();
+
+  CHECK(VS::Field::LiveSampleSupportHeightAt(first, 0, 0, 0, 0, 0, 1) ==
         VS::Field::kNoSupportHeight);
-  CHECK(VS::Field::LiveCollisionProbe().position ==
+  CHECK(VS::Field::LiveSampleSupportHeightAt(second, 0, 0, 0, 0, 0, 1) ==
+        VS::Field::kNoSupportHeight);
+  CHECK(first.Probe().position ==
         MotionVector{.x = 11, .y = 22, .z = 33, .w = 44});
-  CHECK(VS::Field::LiveCollisionProbe().direction == 5);
-  CHECK(VS::Field::LiveCollisionProbe().cell == Room(1, 2));
-  CHECK(VS::Field::collisionProbePosition.vx == 11);
-  CHECK(VS::Field::collisionProbePosition.pad == 44);
-  CHECK(VS::Field::collisionProbeDirection == 5);
+  CHECK(first.Probe().direction == 5);
+  CHECK(first.Probe().cell == Room(1, 2));
+  CHECK(second.Probe() == CollisionProbe{});
 }
 
 TEST_CASE("The probe cell word reads a missing or stale cell as absent",
           "[field-actor-collision][field][live-binding][issue-288]") {
   const LiveCollisionFixture fixture;
-  VS::Field::LiveCollisionProbe().cell = std::nullopt;
-  CHECK(VS::Field::LiveCollisionProbeCellWord() == VS::Field::kAbsentCellWord);
-  VS::Field::LiveCollisionProbe().cell = Room(3, 3);
-  CHECK(VS::Field::LiveCollisionProbeCellWord() == VS::Field::kAbsentCellWord);
+  auto queries = VS::Field::CaptureLiveActorCollisionContext();
+  queries.Probe().cell = std::nullopt;
+  CHECK(queries.ProbeCellWord() == VS::Field::kAbsentCellWord);
+  queries.Probe().cell = Room(3, 3);
+  CHECK(queries.ProbeCellWord() == VS::Field::kAbsentCellWord);
   CHECK(((VS::Field::kAbsentCellWord >> 5) & 1U) == 0);
   CHECK(((VS::Field::kAbsentCellWord >> 20) & 1U) == 0);
 }
@@ -992,9 +1274,13 @@ TEST_CASE("Wall repulsion of an actor's own root motion keeps the push",
   record.wall_contact = 1;
   record.platform_offset_x = 4;
   record.instance.root_motion = SVECTOR{10, 5, 7, 9};
-  VS::Field::LiveCollisionSamples().blocked = {0, 0, 0, 0, 0, 0, 1, 0};
+  auto queries = VS::Field::CaptureLiveActorCollisionContext();
+  queries.Samples().blocked = {0, 0, 0, 0, 0, 0, 1, 0};
+  auto interleaved = VS::Field::CaptureLiveActorCollisionContext();
+  interleaved.Samples().blocked[6] = 0;
 
-  VS::Field::LiveApplyActorWallRepulsion(&record, &record.instance.root_motion);
+  VS::Field::LiveApplyActorWallRepulsion(queries, &record,
+                                         &record.instance.root_motion);
   CHECK(record.instance.root_motion.vx == -16);
   CHECK(record.instance.root_motion.vy == 5);
   CHECK(record.instance.root_motion.vz == 7);
@@ -1014,8 +1300,10 @@ TEST_CASE("Terrain motion blocked by an overlap leaves the result unwritten",
   VS::Actors::actorRecords[2] = &other;
   SVECTOR motion{8, 0, 0, 0};
   int result = 77;
+  auto queries = VS::Field::CaptureLiveActorCollisionContext();
 
-  CHECK(VS::Field::LiveResolveActorTerrainMotion(&mover, &motion, &result, 0) ==
+  CHECK(VS::Field::LiveResolveActorTerrainMotion(queries, &mover, &motion,
+                                                 &result, 0) ==
         static_cast<int>(TerrainMotion::kBlocked));
   CHECK(result == 77);
   CHECK(motion.vx == 8);
@@ -1024,10 +1312,11 @@ TEST_CASE("Terrain motion blocked by an overlap leaves the result unwritten",
 TEST_CASE("Row 21 and 23 actor collision module entries are retired",
           "[field-actor-collision][field][redirect-binding]") {
   const auto symbols = VS::Content::ModuleSymbols();
-  constexpr std::array<std::uint32_t, 14> kRetired{
+  constexpr std::array<std::uint32_t, 20> kRetired{
       0x800A3C34U, 0x800A4494U, 0x800A46A4U, 0x800A6798U, 0x800A69B4U,
       0x800A6EE8U, 0x800A70DCU, 0x800A7524U, 0x800A76BCU, 0x800A8B34U,
-      0x800A8E84U, 0x800A8FD4U, 0x800A9530U, 0x800F49F0U};
+      0x800A8E84U, 0x800A8FD4U, 0x800A9530U, 0x800F49F0U, 0x800F49F4U,
+      0x800F49F8U, 0x800F49F9U, 0x800F4B00U, 0x800F4B08U, 0x800F4B0AU};
   for (const std::uint32_t address : kRetired) {
     CAPTURE(address);
     CHECK(VS::Content::ResolveModuleAddress(symbols, "BATTLE/BATTLE.PRG",

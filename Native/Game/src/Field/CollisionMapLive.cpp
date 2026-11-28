@@ -5,13 +5,18 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <cstdlib>
 #include <cstring>
+#include <expected>
 #include <optional>
 #include <span>
+#include <string>
 #include <type_traits>
+#include <utility>
 #include <vector>
 
 #include "Actors/ActorRecord.hpp"
+#include "Actors/ActorSpawningLive.hpp"
 #include "Actors/ModelInstance.hpp"
 #include "Actors/Movement.hpp"
 #include "Core/Log.hpp"
@@ -116,6 +121,18 @@ GimmickStates LiveGimmicks() {
   for (std::size_t slot = 0; slot < kGimmickSlotCount; ++slot) {
     const VS::Field::GimmickInstance* gimmick =
         VS::Field::gimmickInstances[slot];
+    const auto identity = VS::Actors::LiveActorIdentityAt(slot);
+    if (identity != VS::Actors::SpawnedActor::kNone) {
+      const auto definition = VS::Actors::LiveActorDefinition(identity);
+      const auto components = VS::Actors::LiveActorComponents(identity);
+      if (!definition || !components) {
+        VS::Core::LogError("field.collision",
+                           "Published actor {} has no support components",
+                           slot);
+        std::abort();
+      }
+      if (definition->Resources().gimmick) gimmick = components->gimmick;
+    }
     if (gimmick == nullptr) continue;
     states.at(slot) = GimmickSupportState{
         .skipped = gimmick->is_skipped != 0,
@@ -126,7 +143,9 @@ GimmickStates LiveGimmicks() {
         .mode = gimmick->mode,
         .x = gimmick->position_x,
         .y = gimmick->position_y,
-        .z = gimmick->position_z};
+        .z = gimmick->position_z,
+        .motion_frame = gimmick->object_info.motion_frame,
+        .bone_count = static_cast<std::uint8_t>(gimmick->bone_count)};
   }
   return states;
 }
@@ -164,20 +183,49 @@ class LiveActorCollisionFlags final : public VS::Field::ActorCollisionFlags {
   VS::Actors::ActorRecord* actor_;
 };
 
-// Cross-slice calls: retarget when those rows are promoted.
-// The platform and gimmick an actor stands on (Actors movement state). The
-// original stores the layer as a word over the halfword and its padding.
-void RecordSupportingPlatformLayer(std::int32_t layer) {
-  VS::Actors::supportingPlatformLayer = static_cast<std::uint16_t>(layer);
-}
-
-void RecordSupportingGimmick(std::uint8_t slot) {
-  VS::Actors::supportingGimmickIndex = slot;
-}
-// End of cross-slice calls.
 }  // namespace
 
 namespace VS::Field {
+CollisionRoomInputs CaptureLiveCollisionRoomInputs() {
+  CollisionRoomInputs inputs;
+  const auto bytes = LiveRoomCollisionMap();
+  inputs.map = ReadCollisionMapHeader(bytes);
+  inputs.heights = roomData.collision_map == nullptr &&
+                           roomData.header.collision_map_length != 0
+                       ? std::unexpected("collision height section is missing")
+                       : CollisionHeightMap::ImportLegacy(bytes);
+  const auto cells = LiveRoomCells();
+  if (cells.size_bytes() != roomData.header.tile_cells_length) {
+    inputs.cells =
+        std::unexpected("room collision cells are missing or incomplete");
+  } else {
+    inputs.cells->resize(cells.size());
+    if (!cells.empty()) {
+      std::memcpy(inputs.cells->data(), cells.data(), cells.size_bytes());
+    }
+  }
+  const auto records = LivePlatformRecords();
+  auto platforms = CaptureLiveMovingPlatformQueryInputs();
+  if (!platforms ||
+      records.size_bytes() != roomData.header.moving_platforms_length) {
+    inputs.platform_cells = std::unexpected(
+        "platform collision cells are missing or exceed their capacity");
+    inputs.platforms =
+        std::unexpected(platforms ? "platform contacts exceed their capacity"
+                                  : platforms.error());
+  } else {
+    inputs.platform_cells->resize(records.size());
+    for (std::size_t index = 0; index < records.size(); ++index) {
+      std::memcpy(&inputs.platform_cells->at(index), &records[index].tile_cell,
+                  sizeof(std::uint32_t));
+    }
+    inputs.platforms = std::move(platforms);
+  }
+  inputs.gimmicks = LiveGimmicks();
+  inputs.surface_ids.assign(tileSurfaceIds.begin(), tileSurfaceIds.end());
+  return inputs;
+}
+
 VS::Field::MpdTileCell* LiveRoomCollisionCells() {
   PlatformWords words{};
   if (RoomCollisionCells(LiveCells(words)).empty()) return nullptr;
@@ -342,13 +390,6 @@ int LiveMovingPlatformCount() {
   return static_cast<int>(LivePlatformRecords().size());
 }
 
-int LiveMovingPlatformContactHeight(int world_x, int world_y, int world_z,
-                                    int search_mode) {
-  return LiveMovingPlatformContact({.x = world_x, .y = world_y, .z = world_z},
-                                   search_mode)
-      .height;
-}
-
 void SetLiveActorCollisionBypass(int actor_index, int flags) {
   LiveActorCollisionFlags actors(
       LiveActor(actor_index, "SetLiveActorCollisionBypass"));
@@ -361,46 +402,8 @@ int LiveActorCollisionBypass(int actor_index) {
   return ActorCollisionBypass(actors, actor_index);
 }
 
-std::optional<CollisionCellRef> LiveCollisionCellRefAtPosition(
-    std::int16_t world_x, std::int16_t world_z, int layer) {
-  PlatformWords words{};
-  return FindCollisionCellAtPosition(LiveCells(words), world_x, world_z, layer);
-}
-
-std::optional<std::uint32_t> LiveCollisionCellWord(CollisionCellRef cell) {
-  const VS::Field::MpdTileCell* source = nullptr;
-  if (cell.source == CollisionCellSource::kRoom) {
-    const auto room = LiveRoomCells();
-    if (cell.index < room.size()) source = &room[cell.index];
-  } else {
-    const auto platforms = LivePlatformRecords();
-    if (cell.index < platforms.size()) {
-      source = &platforms[cell.index].tile_cell;
-    }
-  }
-  if (source == nullptr) return std::nullopt;
-  std::uint32_t word = 0;
-  std::memcpy(&word, source, sizeof word);
-  return word;
-}
-
 GimmickSupport LiveGimmickSupport(int tile_x, int tile_z) {
   const GimmickStates gimmicks = LiveGimmicks();
-  const GimmickSupport support = GimmickSupportHeight(gimmicks, tile_x, tile_z);
-  RecordSupportingGimmick(support.gimmick_index);
-  return support;
-}
-
-PlatformContactHeight LiveMovingPlatformContact(PlatformProbe probe,
-                                                int search_mode) {
-  const auto platforms = LiveVisiblePlatforms();
-  const PlatformContactHeight contact = MovingPlatformContactHeight(
-      platforms, probe, search_mode, platformContactSearchDepth);
-  RecordSupportingPlatformLayer(contact.supporting_layer);
-  return contact;
-}
-
-std::optional<PlatformContact> LiveVisiblePlatform(int support_layer) {
-  return FindLiveMovingPlatformById(support_layer);
+  return GimmickSupportHeight(gimmicks, tile_x, tile_z);
 }
 }  // namespace VS::Field

@@ -78,10 +78,6 @@ extern MovementTable<kSoftLandingAnimationsBytes> softLandingAnimations;
 extern MovementTable<kHardLandingAnimationsBytes> hardLandingAnimations;
 // decomp: D_800E9300 (D_800E9300@BATTLE/BATTLE.PRG)
 extern MovementTable<kLandingRecoveryAnimationsBytes> landingRecoveryAnimations;
-// decomp: D_800F49F4 (src/BATTLE/BATTLE.PRG/3A1A0.h:62)
-extern std::uint16_t supportingPlatformLayer;
-// decomp: D_800F49F8 (src/BATTLE/BATTLE.PRG/3A1A0.h:63)
-extern std::uint8_t supportingGimmickIndex;
 // decomp: D_800F4B18 (src/BATTLE/BATTLE.PRG/3A1A0.h:65)
 extern char isActorUpdateComplete;
 // decomp: D_800F4B19 (src/BATTLE/BATTLE.PRG/44F14.c:61)

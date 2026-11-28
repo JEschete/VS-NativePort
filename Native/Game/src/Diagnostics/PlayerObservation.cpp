@@ -531,8 +531,7 @@ int NavigationSupportHeight(int x, int z) {
   constexpr int kTileSize = 128, kInactiveMode = 0xFE;
   constexpr int kNoSupport = 3000, kHeightMask = 0x7FFF;
   int support = kNoSupport;
-  // VS::Field::LiveGimmickSupportHeight, original 40564.c:317. Do not call that
-  // gameplay query here: it writes VS::Actors::supportingGimmickIndex.
+  // Match the resting-gimmick selection in original 40564.c:317.
   for (const auto* object : VS::Field::gimmickInstances) {
     if (object != nullptr && !object->is_skipped && !object->motion_state &&
         object->mode != kInactiveMode && object->tile_x == x / kTileSize &&
@@ -790,8 +789,8 @@ nlohmann::json EncodeRoomTiles() {
 }
 
 // Live VS::Field::gimmickInstances (D_800F45E0). Reads fields only: the
-// gameplay queries Field_FindInteractableGimmickAhead (func_800A39F8) and
-// VS::Field::LiveGimmickSupportHeight write interaction/support globals.
+// gameplay query Field_FindInteractableGimmickAhead (func_800A39F8) writes
+// interaction globals.
 nlohmann::json EncodePlayerGimmicks() {
   auto gimmicks = nlohmann::json::array();
   const auto* ashley = VS::Actors::actorRecords[0];

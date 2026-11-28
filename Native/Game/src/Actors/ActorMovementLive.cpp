@@ -68,7 +68,8 @@ void CopyTable(const std::array<std::uint8_t, SourceSize>& source,
 // them once more when the run ends.
 class MovementRegistry {
  public:
-  MovementRegistry() = default;
+  explicit MovementRegistry(Field::ActorCollisionContext& queries)
+      : queries_(queries) {}
   MovementRegistry(const MovementRegistry&) = delete;
   MovementRegistry& operator=(const MovementRegistry&) = delete;
   MovementRegistry(MovementRegistry&&) = delete;
@@ -76,6 +77,10 @@ class MovementRegistry {
   ~MovementRegistry() { StoreAll(); }
 
   MovementActor& Attach(VS::Actors::ActorRecord& record) {
+    if (!queries_.IsCurrentActor(&record)) {
+      VS::Core::LogError("actors", "Actor movement refused an expired binding");
+      std::abort();
+    }
     for (std::size_t index = 0; index < count_; ++index) {
       if (entries_.at(index).record == &record) {
         return entries_.at(index).actor;
@@ -96,6 +101,11 @@ class MovementRegistry {
   VS::Actors::ActorRecord& RecordOf(const MovementActor& actor) {
     for (std::size_t index = 0; index < count_; ++index) {
       if (&entries_.at(index).actor == &actor) {
+        if (!queries_.IsCurrentActor(entries_.at(index).record)) {
+          VS::Core::LogError("actors",
+                             "Actor movement callback lost its binding");
+          std::abort();
+        }
         return *entries_.at(index).record;
       }
     }
@@ -106,6 +116,11 @@ class MovementRegistry {
 
   void StoreAll() {
     for (std::size_t index = 0; index < count_; ++index) {
+      if (!queries_.IsCurrentActor(entries_.at(index).record)) {
+        VS::Core::LogWarn("actors",
+                          "Actor movement store refused an expired binding");
+        continue;
+      }
       StoreLiveMovementActor(entries_.at(index).actor,
                              *entries_.at(index).record);
     }
@@ -113,12 +128,18 @@ class MovementRegistry {
 
   void ReloadAll() {
     for (std::size_t index = 0; index < count_; ++index) {
+      if (!queries_.IsCurrentActor(entries_.at(index).record)) {
+        VS::Core::LogWarn("actors",
+                          "Actor movement reload refused an expired binding");
+        continue;
+      }
       entries_.at(index).actor =
           LoadLiveMovementActor(*entries_.at(index).record);
     }
   }
 
  private:
+  Field::ActorCollisionContext& queries_;
   struct Entry {
     VS::Actors::ActorRecord* record = nullptr;
     MovementActor actor;
@@ -145,44 +166,51 @@ class Synced {
 // The support samples read the actor table, so they also run synced.
 class LiveMovementTerrain final : public MotionTerrainHost {
  public:
-  explicit LiveMovementTerrain(MovementRegistry& registry)
-      : registry_(registry) {}
+  LiveMovementTerrain(MovementRegistry& registry,
+                      Field::ActorCollisionContext& queries)
+      : registry_(registry), queries_(queries) {}
 
   int SupportHeight(const MotionVector& origin, SupportProbe probe) override {
     const SVECTOR point = LiveSvector(origin);
     const Synced synced(registry_);
-    return VS::Field::LiveSampleActorSupportHeight(&point, 0, 0,
+    return VS::Field::LiveSampleActorSupportHeight(queries_, &point, 0, 0,
                                                    static_cast<int>(probe));
   }
   int InterpolatedFloorHeight(int x, int z) override {
     const Synced synced(registry_);
-    return VS::Field::LiveInterpolatedFloorHeight(x, z);
+    return queries_.InterpolatedFloorHeight(x, z);
   }
   int GimmickSupportHeight(int tile_x, int tile_z) override {
     const Synced synced(registry_);
-    return VS::Field::LiveGimmickSupportHeight(tile_x, tile_z);
+    return queries_.SupportingGimmick(tile_x, tile_z).height;
   }
 
  private:
   MovementRegistry& registry_;
+  Field::ActorCollisionContext& queries_;
 };
 
-MovementGimmick GimmickOf(const VS::Field::GimmickInstance& gimmick) {
+MovementGimmick GimmickOf(const VS::Field::GimmickSupportState& gimmick) {
   return {.mode = gimmick.mode,
-          .position_y = gimmick.position_y,
-          .motion_frame = gimmick.object_info.motion_frame,
-          .bone_count = static_cast<std::uint8_t>(gimmick.bone_count)};
+          .position_y = gimmick.y,
+          .motion_frame = gimmick.motion_frame,
+          .bone_count = gimmick.bone_count};
 }
 
 std::optional<MovementGimmick> OptionalGimmick(
-    const VS::Field::GimmickInstance* gimmick) {
-  if (gimmick == nullptr) return std::nullopt;
+    std::optional<VS::Field::GimmickSupportState> gimmick) {
+  if (!gimmick) return std::nullopt;
   return GimmickOf(*gimmick);
 }
 
 class LiveMovementHost final : public MovementHost {
  public:
-  LiveMovementHost() : tables_(LiveMovementTables()), terrain_(registry_) {}
+  explicit LiveMovementHost(Field::ActorCollisionContext& queries)
+      : queries_(queries),
+        tables_(LiveMovementTables()),
+        registry_(queries),
+        terrain_(registry_, queries),
+        tick_speed_(VS::State::tickSpeed) {}
 
   MovementActor& Attach(VS::Actors::ActorRecord& record) {
     return registry_.Attach(record);
@@ -190,11 +218,11 @@ class LiveMovementHost final : public MovementHost {
 
   MovementActor* Actor(int id) override {
     if (id < 0 || static_cast<std::size_t>(id) >= kActorSlots) return nullptr;
-    VS::Actors::ActorRecord* record = VS::Actors::actorRecords[id];
+    VS::Actors::ActorRecord* record = queries_.BoundRecord(id);
     return record != nullptr ? &registry_.Attach(*record) : nullptr;
   }
   const MovementTables& Tables() override { return tables_; }
-  int TickSpeed() override { return VS::State::tickSpeed; }
+  int TickSpeed() override { return tick_speed_; }
   MotionTerrainHost& Terrain() override { return terrain_; }
 
   // Cross-slice calls into the typed actor animation controls (row 20b).
@@ -242,66 +270,53 @@ class LiveMovementHost final : public MovementHost {
                           int offset_z, int mode) override {
     const SVECTOR point = LiveSvector(origin);
     const Synced synced(registry_);
-    return VS::Field::LiveSampleActorSupportHeight(&point, offset_x, offset_z,
-                                                   mode);
+    return VS::Field::LiveSampleActorSupportHeight(queries_, &point, offset_x,
+                                                   offset_z, mode);
   }
   int TileSupportHeight(int x, int z) override {
     const Synced synced(registry_);
-    return VS::Field::LiveActorSupportHeight(x, z);
+    return queries_.TileSupportHeight(x, z);
   }
   bool HasCollisionCell(const MotionVector& position, int layer) override {
-    const SVECTOR point = LiveSvector(position);
-    return VS::Field::FindLiveCollisionCellAtPosition(&point, layer) != nullptr;
+    return queries_.CellAt(position.x, position.z, layer).has_value();
   }
   int PlatformContactHeight(int x, int y, int z, int mode) override {
     const Synced synced(registry_);
-    return VS::Field::LiveMovingPlatformContactHeight(x, y, z, mode);
+    return queries_.QueryPlatformContact({x, y, z}, mode).height;
   }
   SupportContact CurrentSupport() override {
-    return {.layer = VS::Actors::supportingPlatformLayer,
-            .gimmick = VS::Actors::supportingGimmickIndex};
+    return {.layer = static_cast<std::uint16_t>(
+                queries_.SupportingPlatform().supporting_layer),
+            .gimmick = queries_.SupportingGimmickIndex()};
   }
-  void ClearSupportLayer() override { VS::Actors::supportingPlatformLayer = 0; }
+  void ClearSupportLayer() override { queries_.ClearSupportLayer(); }
   void SetContactSearchDepth(int depth) override {
-    VS::Field::platformContactSearchDepth = static_cast<std::int16_t>(depth);
+    queries_.SetContactSearchDepth(depth);
   }
   int CeilingHeight(int x, int z) override {
-    return VS::Field::LiveCeilingHeightAt(x, z);
+    return queries_.CeilingHeight(x, z);
   }
   std::optional<PlatformPoint> MovingPlatform(int layer) override {
-    const auto contact = VS::Field::FindLiveMovingPlatformById(layer);
+    const auto contact = queries_.VisiblePlatform(layer);
     if (!contact) return std::nullopt;
     return PlatformPoint{
         .x = contact->x, .height = contact->height, .z = contact->z};
   }
   bool IsPointOnMovingPlatform(int layer,
                                const MotionVector& position) override {
-    const SVECTOR point = LiveSvector(position);
-    return VS::Field::LiveIsPointOnMovingPlatform(layer, &point) != 0;
+    return queries_.IsPointOnPlatform(layer, position);
   }
-  int MovingPlatformCount() override {
-    return VS::Field::LiveMovingPlatformCount();
-  }
+  int MovingPlatformCount() override { return queries_.PlatformCount(); }
   // #293: the bounce frames start at the first platform.
   int PlatformBounceFrame(int platform) override {
-    if (platform < 0 || platform >= MovingPlatformCount() ||
-        static_cast<std::size_t>(platform) >=
-            std::size(VS::Field::platformBounceFrames)) {
-      VS::Core::LogWarn(
-          "actors", "Platform bounce frame refused for platform {}", platform);
-      return 0;
-    }
-    return VS::Field::platformBounceFrames[platform];
+    return queries_.PlatformBounceFrame(platform);
   }
   void SetPlatformRider(int platform, int rider) override {
     VS::Field::SetMovingPlatformActorEntry(platform, rider);
+    queries_.RefreshRoomInputs(Field::CaptureLiveCollisionRoomInputs());
   }
   int TileSurfaceId(int index) override {
-    if (index < 0 || static_cast<std::size_t>(index) >=
-                         std::size(VS::Field::tileSurfaceIds)) {
-      return 0;
-    }
-    return VS::Field::tileSurfaceIds[index];
+    return queries_.TileSurfaceId(static_cast<std::uint32_t>(index));
   }
 
   TerrainResolve ResolveTerrainMotion(MovementActor& actor,
@@ -313,15 +328,15 @@ class LiveMovementHost final : public MovementHost {
     {
       const Synced synced(registry_);
       resolve.status = VS::Field::LiveResolveActorTerrainMotion(
-          &record, &live_motion, &resolve.climb, probe_only ? 1 : 0);
+          queries_, &record, &live_motion, &resolve.climb, probe_only ? 1 : 0);
     }
     motion = LiveMotionVector(live_motion);
     return resolve;
   }
   MovementProbe Probe() override {
-    return {.position = LiveMotionVector(VS::Field::collisionProbePosition),
-            .direction = VS::Field::collisionProbeDirection,
-            .cell_word = VS::Field::LiveCollisionProbeCellWord()};
+    return {.position = queries_.Probe().position,
+            .direction = queries_.Probe().direction,
+            .cell_word = queries_.ProbeCellWord()};
   }
   bool CanHangFromLedge(MovementActor& actor, MotionVector& offset,
                         MotionVector& motion) override {
@@ -331,8 +346,8 @@ class LiveMovementHost final : public MovementHost {
     bool hangs = false;
     {
       const Synced synced(registry_);
-      hangs = VS::Field::LiveCanActorHangFromLedge(&record, &live_offset,
-                                                   &live_motion) != 0;
+      hangs = VS::Field::LiveCanActorHangFromLedge(
+                  queries_, &record, &live_offset, &live_motion) != 0;
     }
     offset = LiveMotionVector(live_offset);
     motion = LiveMotionVector(live_motion);
@@ -344,7 +359,8 @@ class LiveMovementHost final : public MovementHost {
     bool found = false;
     {
       const Synced synced(registry_);
-      found = VS::Field::LiveCalcActorLedgeOffset(&record, &live_offset) != 0;
+      found = VS::Field::LiveCalcActorLedgeOffset(queries_, &record,
+                                                  &live_offset) != 0;
     }
     offset = LiveMotionVector(live_offset);
     return found;
@@ -352,18 +368,14 @@ class LiveMovementHost final : public MovementHost {
   bool HasLedgeSideSupport(MovementActor& actor) override {
     VS::Actors::ActorRecord& record = registry_.RecordOf(actor);
     const Synced synced(registry_);
-    return VS::Field::LiveHasActorLedgeSideSupport(&record) != 0;
+    return VS::Field::LiveHasActorLedgeSideSupport(queries_, &record) != 0;
   }
 
   std::optional<MovementGimmick> Gimmick(int index) override {
-    if (index < 0 || static_cast<std::size_t>(index) >=
-                         std::size(VS::Field::gimmickInstances)) {
-      return std::nullopt;
-    }
-    return OptionalGimmick(VS::Field::gimmickInstances[index]);
+    return OptionalGimmick(queries_.GimmickState(index));
   }
   std::optional<MovementGimmick> GimmickForActorSlot(int slot) override {
-    return OptionalGimmick(VS::Field::FindGimmickForActorSlot(slot));
+    return OptionalGimmick(queries_.GimmickState(slot));
   }
   void UpdateGimmickMotion(int slot, int) override {
     VS::Field::GimmickInstance* gimmick =
@@ -371,6 +383,7 @@ class LiveMovementHost final : public MovementHost {
     if (gimmick == nullptr) return;
     const Synced synced(registry_);
     static_cast<void>(VS::Field::UpdateLiveGimmickMotion(gimmick));
+    queries_.RefreshRoomInputs(Field::CaptureLiveCollisionRoomInputs());
   }
 
   void SetAiContactOccupancy(int layer) override {
@@ -407,20 +420,33 @@ class LiveMovementHost final : public MovementHost {
   }
 
  private:
+  Field::ActorCollisionContext& queries_;
   MovementTables tables_;
   MovementRegistry registry_;
   LiveMovementTerrain terrain_;
+  int tick_speed_;
 };
 
 // Runs `rule` over the actor `actor` names; a null record is refused.
+template <typename Rule>
+void WithPointer(Field::ActorCollisionContext& queries,
+                 VS::Actors::ActorRecord* actor, const char* name, Rule rule) {
+  if (actor == nullptr) {
+    VS::Core::LogWarn("actors", "{} refused: no actor record", name);
+    return;
+  }
+  LiveMovementHost host(queries);
+  rule(host, host.Attach(*actor));
+}
+
 template <typename Rule>
 void WithPointer(VS::Actors::ActorRecord* actor, const char* name, Rule rule) {
   if (actor == nullptr) {
     VS::Core::LogWarn("actors", "{} refused: no actor record", name);
     return;
   }
-  LiveMovementHost host;
-  rule(host, host.Attach(*actor));
+  auto queries = Field::CaptureLiveActorCollisionContext();
+  WithPointer(queries, actor, name, rule);
 }
 }  // namespace
 
@@ -555,19 +581,26 @@ void CancelLiveActorTeleportTransition(VS::Actors::ActorRecord* actor) {
 
 // decomp: BATTLE.PRG func_800A48CC (src/BATTLE/BATTLE.PRG/3A1A0.c:1048)
 void BeginLiveActorJumpMovement(int actor_id, int direction, int distance) {
-  LiveMovementHost host;
+  auto queries = Field::CaptureLiveActorCollisionContext();
+  LiveMovementHost host(queries);
   BeginActorJumpMovement(host, actor_id, direction, distance);
 }
 
 // decomp: BATTLE.PRG func_800A4A88 (src/BATTLE/BATTLE.PRG/3A1A0.c:1107)
 void UpdateLiveActorPlatformContact(VS::Actors::ActorRecord* actor, int mode) {
+  auto queries = Field::CaptureLiveActorCollisionContext();
+  UpdateActorPlatformContactWithContext(queries, actor, mode);
+}
+
+void UpdateActorPlatformContactWithContext(
+    Field::ActorCollisionContext& queries, ActorRecord* actor, int mode) {
   if (mode < 0 || mode > kLastContactMode) {
     VS::Core::LogWarn("actors",
                       "Platform contact refused: mode {} is not 0 to {}", mode,
                       kLastContactMode);
     return;
   }
-  WithPointer(actor, "Platform contact",
+  WithPointer(queries, actor, "Platform contact",
               [mode](LiveMovementHost& host, MovementActor& moving) {
                 UpdateActorPlatformContact(host, moving,
                                            static_cast<ContactPhase>(mode));
@@ -576,19 +609,27 @@ void UpdateLiveActorPlatformContact(VS::Actors::ActorRecord* actor, int mode) {
 
 // decomp: BATTLE.PRG func_800A4D8C (src/BATTLE/BATTLE.PRG/3A1A0.c:1182)
 void UpdateLiveRoomActorMovement() {
-  LiveMovementHost host;
+  auto queries = Field::CaptureLiveActorCollisionContext();
+  LiveMovementHost host(queries);
   UpdateRoomActorMovement(host);
 }
 
 // decomp: BATTLE.PRG func_800A4E68 (src/BATTLE/BATTLE.PRG/3A1A0.c:1199)
 void UpdateLiveActorMovement(int actor_id) {
-  LiveMovementHost host;
+  auto queries = Field::CaptureLiveActorCollisionContext();
+  LiveMovementHost host(queries);
   UpdateActorMovement(host, actor_id);
 }
 
 // decomp: BATTLE.PRG func_800AC690 (src/BATTLE/BATTLE.PRG/40564.c:1981)
 void UpdateLiveActorJumpAndFall(int actor_id, VS::Actors::ActorRecord* actor) {
-  WithPointer(actor, "Actor jump and fall",
+  auto queries = Field::CaptureLiveActorCollisionContext();
+  UpdateActorJumpAndFallWithContext(queries, actor_id, actor);
+}
+
+void UpdateActorJumpAndFallWithContext(Field::ActorCollisionContext& queries,
+                                       int actor_id, ActorRecord* actor) {
+  WithPointer(queries, actor, "Actor jump and fall",
               [actor_id](LiveMovementHost& host, MovementActor& moving) {
                 UpdateActorJumpAndFall(host, actor_id, moving);
               });

@@ -8,6 +8,9 @@
 namespace VS::Actors {
 struct ActorRecord;
 }
+namespace VS::Field {
+class ActorCollisionContext;
+}
 
 // Binding from the actor table and the original arguments to the typed actor
 // movement rules (ActorMovement.hpp). Each adapter keeps the original argument
@@ -31,8 +34,12 @@ void BeginLiveActorJumpMovement(int actor_id, int direction, int distance);
 // Modes outside 0 to 2 are refused with a warning; the original read an
 // unset platform contact for them.
 void UpdateLiveActorPlatformContact(VS::Actors::ActorRecord* actor, int mode);
+void UpdateActorPlatformContactWithContext(
+    Field::ActorCollisionContext& queries, ActorRecord* actor, int mode);
 void UpdateLiveRoomActorMovement();
 void UpdateLiveActorMovement(int actor_id);
 // Runs the arc of `actor`, which the generated callers pass alongside its id.
 void UpdateLiveActorJumpAndFall(int actor_id, VS::Actors::ActorRecord* actor);
+void UpdateActorJumpAndFallWithContext(Field::ActorCollisionContext& queries,
+                                       int actor_id, ActorRecord* actor);
 }  // namespace VS::Actors

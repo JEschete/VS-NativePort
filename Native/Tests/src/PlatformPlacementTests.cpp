@@ -1924,7 +1924,8 @@ TEST_CASE("Ledge probe on a hidden platform reports no ledge unchanged",
   actor.move_facing = 123;
   const auto before = actor;
   SVECTOR offset{1, 2, 3, 4};
-  CHECK(VS::Field::LiveCalcActorLedgeOffset(&actor, &offset) == 0);
+  auto queries = VS::Field::CaptureLiveActorCollisionContext();
+  CHECK(VS::Field::LiveCalcActorLedgeOffset(queries, &actor, &offset) == 0);
   CHECK(Same(actor, before));
   CHECK(offset.vx == 1);
   CHECK(offset.vy == 2);

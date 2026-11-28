@@ -1485,8 +1485,10 @@ VS::Field::GimmickSnapshot SentinelSnapshot() {
 }
 
 std::uint8_t ExpectedHeight(const VS::Field::GimmickInstance& object) {
+  auto queries = VS::Field::CaptureLiveActorCollisionContext();
   const auto support = VS::Field::LiveSampleSupportHeightAt(
-      object.position_x, object.position_y, object.position_z, 0, 0, 0);
+      queries, object.position_x, object.position_y, object.position_z, 0, 0,
+      0);
   const auto difference =
       static_cast<std::int64_t>(support) - object.position_y;
   const auto wrapped =
@@ -6919,8 +6921,6 @@ namespace {
 struct GimmickPointLiveFixture : GimmickResourcesLiveFixture {
   decltype(VS::Field::roomData) saved_room = VS::Field::roomData;
   decltype(VS::Actors::actorRecords) saved_actors = VS::Actors::actorRecords;
-  VS::Field::CollisionProbe saved_probe = VS::Field::LiveCollisionProbe();
-  VS::Field::CollisionSamples saved_samples = VS::Field::LiveCollisionSamples();
   struct CollisionStorage {
     VS::Field::MpdCollisionHeader header{
         .width = 2, .height = 2, .height_origin = 0, .cell_count = 4};
@@ -6943,8 +6943,6 @@ struct GimmickPointLiveFixture : GimmickResourcesLiveFixture {
     VS::Field::roomData = saved_room;
     std::copy(saved_actors.begin(), saved_actors.end(),
               VS::Actors::actorRecords.begin());
-    VS::Field::LiveCollisionProbe() = saved_probe;
-    VS::Field::LiveCollisionSamples() = saved_samples;
   }
 };
 }  // namespace
@@ -6953,11 +6951,15 @@ TEST_CASE(
     "Native gimmick point placement samples actual support before occupancy",
     "[gimmick-placeability-live][field]") {
   GimmickPointLiveFixture fixture;
-  const auto result = VS::Field::CanPlaceGimmickAtPointEntry(64, 64, 0);
+  auto queries = VS::Field::CaptureLiveActorCollisionContext();
+  const auto result =
+      VS::Field::CanPlaceGimmickAtPointWithContext(queries, {64, 64, 0});
   SVECTOR origin{};
-  CHECK(VS::Field::LiveSampleActorSupportHeight(&origin, 64, 64, 1) >= 0);
-  CHECK((VS::Field::LiveCollisionProbeCellWord() & (1u << 20)) == 0);
+  CHECK(VS::Field::LiveSampleActorSupportHeight(queries, &origin, 64, 64, 1) >=
+        0);
+  CHECK((queries.ProbeCellWord() & (1u << 20)) == 0);
   CHECK(result == 1);
+  CHECK(VS::Field::CanPlaceGimmickAtPointEntry(64, 64, 0) == 1);
   CHECK(VS::Field::CanPlaceGimmickAtPointEntry(64, 64, 1) == 0);
   VS::Actors::actorRecords[2] = &fixture.actor;
   fixture.actor.instance.current_tile_x = 0;
@@ -6971,8 +6973,11 @@ TEST_CASE("Native gimmick point placement rejects actual probe bit twenty",
   const auto original = std::bit_cast<std::uint32_t>(fixture.cells[0]);
   fixture.cells[0] =
       std::bit_cast<VS::Field::MpdTileCell>(original | (1u << 20));
+  auto queries = VS::Field::CaptureLiveActorCollisionContext();
+  CHECK_FALSE(
+      VS::Field::CanPlaceGimmickAtPointWithContext(queries, {64, 64, 0}));
   CHECK(VS::Field::CanPlaceGimmickAtPointEntry(64, 64, 0) == 0);
-  CHECK((VS::Field::LiveCollisionProbeCellWord() & (1u << 20)) != 0);
+  CHECK((queries.ProbeCellWord() & (1u << 20)) != 0);
 }
 
 TEST_CASE(
@@ -6981,6 +6986,8 @@ TEST_CASE(
   GimmickPointLiveFixture fixture;
   CHECK(VS::Field::CanPlaceGimmickAtPointEntry(INT32_MAX, INT32_MIN, 0) == 0);
   VS::Field::roomData.collision_map = nullptr;
+  CHECK_FALSE(VS::Field::CaptureLiveCollisionRoomInputs().heights);
+  VS::Field::roomData.header.collision_map_length = 0;
   CHECK(VS::Field::CanPlaceGimmickAtPointEntry(64, 64, 0) == 0);
 }
 
@@ -7708,14 +7715,15 @@ TEST_CASE(
   support.tile_x = std::bit_cast<char>(std::uint8_t{255});
   support.tile_z = std::bit_cast<char>(std::uint8_t{254});
   support.position_y = -128;
+  auto queries = VS::Field::CaptureLiveActorCollisionContext();
   for (const auto mode : {0, 1, 2}) {
     CHECK(VS::Field::LiveFindActorOccupyingTile(
-              static_cast<std::uint8_t>(support.tile_x),
+              queries, static_cast<std::uint8_t>(support.tile_x),
               static_cast<std::uint8_t>(support.tile_z), support.position_y,
               mode) == &fixture.actor);
   }
-  CHECK(VS::Field::LiveFindActorOccupyingTile(-1, -2, support.position_y, 1) ==
-        nullptr);
+  CHECK(VS::Field::LiveFindActorOccupyingTile(
+            queries, -1, -2, support.position_y, 1) == nullptr);
 }
 
 namespace {
@@ -7977,8 +7985,6 @@ struct GimmickCreationLiveFixture : GimmickReleaseLiveFixture {
   decltype(VS::Field::gimmickPaletteParameters) saved_uv =
       VS::Field::gimmickPaletteParameters;
   decltype(VS::Field::roomData) saved_room = VS::Field::roomData;
-  VS::Field::CollisionProbe saved_probe = VS::Field::LiveCollisionProbe();
-  VS::Field::CollisionSamples saved_samples = VS::Field::LiveCollisionSamples();
   VS::Render::PaletteAnimation saved_animation =
       VS::Render::LivePaletteAnimation();
   std::vector<std::byte> arena = std::vector<std::byte>(65536);
@@ -8001,8 +8007,6 @@ struct GimmickCreationLiveFixture : GimmickReleaseLiveFixture {
     std::copy(saved_uv.begin(), saved_uv.end(),
               VS::Field::gimmickPaletteParameters.begin());
     VS::Field::roomData = saved_room;
-    VS::Field::LiveCollisionProbe() = saved_probe;
-    VS::Field::LiveCollisionSamples() = saved_samples;
     const_cast<VS::Render::PaletteAnimation&>(
         VS::Render::LivePaletteAnimation()) = saved_animation;
   }
@@ -8452,8 +8456,9 @@ TEST_CASE(
   request.sub_kind = 3;
   request.variant = std::bit_cast<char>(std::uint8_t{255});
   request.placement = 0x77FE00FF;
-  CHECK(VS::Field::LiveSampleSupportHeightAt(32704, 0, 32576, 0, 0, 1) ==
-        VS::Field::kNoSupportHeight);
+  auto queries = VS::Field::CaptureLiveActorCollisionContext();
+  CHECK(VS::Field::LiveSampleSupportHeightAt(queries, 32704, 0, 32576, 0, 0,
+                                             1) == VS::Field::kNoSupportHeight);
   REQUIRE(VS::Field::CreateGimmickInstanceEntry(&request) == 0);
   CHECK(fixture.instances[1].position_x == 32704);
   CHECK(fixture.instances[1].position_z == 32576);

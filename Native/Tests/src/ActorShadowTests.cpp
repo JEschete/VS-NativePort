@@ -48,10 +48,6 @@ struct ActorShadowFixture {
   VS::Field::RoomDataRecord saved_room = VS::Field::roomData;
   int saved_framebuffer = VS::Render::frameBuf;
   void* saved_buffer = VS::Render::legacyPrimitiveBuffers[0];
-  std::uint16_t saved_platform = VS::Actors::supportingPlatformLayer;
-  VS::Field::CollisionProbe saved_probe = VS::Field::LiveCollisionProbe();
-  decltype(VS::Actors::supportingGimmickIndex) saved_gimmick_index =
-      VS::Actors::supportingGimmickIndex;
   decltype(VS::Field::gimmickInstances) saved_gimmicks =
       VS::Field::gimmickInstances;
   std::array<unsigned int, 18> saved_vertices{};
@@ -73,7 +69,6 @@ struct ActorShadowFixture {
                 saved_faces.begin());
     SetMesh();
     VS::Field::roomData = {};
-    VS::Actors::supportingPlatformLayer = 0;
     VS::Render::frameBuf = 0;
     VS::Render::legacyPrimitiveBuffers[0] = storage.data() + 1;
     VS::Render::FrameScratchpad() = {};
@@ -115,9 +110,6 @@ struct ActorShadowFixture {
     std::copy(saved_faces.begin(), saved_faces.end(),
               VS::Content::battleShadowFaces);
     VS::Field::roomData = saved_room;
-    VS::Actors::supportingPlatformLayer = saved_platform;
-    VS::Actors::supportingGimmickIndex = saved_gimmick_index;
-    VS::Field::LiveCollisionProbe() = saved_probe;
     std::copy(saved_gimmicks.begin(), saved_gimmicks.end(),
               VS::Field::gimmickInstances.begin());
     VS::Render::FrameScratchpad() = saved_frame;
@@ -427,8 +419,9 @@ TEST_CASE("Actor shadows follow actual interpolated terrain on both axes",
   ActorShadowFixture fixture;
   const bool along_z = GENERATE(false, true);
   fixture.SetTerrain(along_z, false);
+  auto queries = VS::Field::CaptureLiveActorCollisionContext();
   CHECK(VS::Field::LiveSampleActorSupportHeight(
-            &fixture.actor.instance.position, 0, 0, 3) == 56);
+            queries, &fixture.actor.instance.position, 0, 0, 3) == 56);
   fixture.Draw();
   REQUIRE(fixture.PacketCount() == 24);
   CHECK(fixture.actor.sound_position.vz == 1080);
@@ -445,8 +438,9 @@ TEST_CASE("Actor shadows flatten source-rejected steep terrain",
   ActorShadowFixture fixture;
   const bool along_z = GENERATE(false, true);
   fixture.SetTerrain(along_z, true);
+  auto queries = VS::Field::CaptureLiveActorCollisionContext();
   CHECK(VS::Field::LiveSampleActorSupportHeight(
-            &fixture.actor.instance.position, 0, 0, 3) == 64);
+            queries, &fixture.actor.instance.position, 0, 0, 3) == 64);
   fixture.Draw();
   REQUIRE(fixture.PacketCount() == 24);
   CHECK(fixture.actor.sound_position.vz == 1088);

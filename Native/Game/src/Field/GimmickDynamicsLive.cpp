@@ -13,6 +13,7 @@
 #include "Battle/Ai/NavigationPrimitivesLive.hpp"
 #include "Core/Math/ScalarMath.hpp"
 #include "Field/ActorCollisionLive.hpp"
+#include "Field/CollisionMapLive.hpp"
 #include "Field/GimmickDynamics.hpp"
 #include "Field/GimmickPlacementLive.hpp"
 #include "Field/GimmickReactionsLive.hpp"
@@ -123,18 +124,22 @@ class LiveDynamicsHost final : public VS::Field::GimmickDynamicsHost {
     return VS::Field::UpdateLiveGimmickReactionAnimation(record_);
   }
   bool PointAllowed(const VS::Field::GimmickPlacementPoint& point) override {
-    return Valid() && VS::Field::CanPlaceLiveGimmickAtPoint(point) && Valid();
+    if (!Valid()) return false;
+    queries_.RefreshRoomInputs(VS::Field::CaptureLiveCollisionRoomInputs());
+    return VS::Field::CanPlaceGimmickAtPointWithContext(queries_, point) &&
+           Valid();
   }
   std::optional<std::int32_t> SupportHeight(
       const std::array<std::int16_t, VS::Field::kGimmickReactionAxes>& position,
       std::int32_t mode) override {
     if (!Valid()) return std::nullopt;
+    queries_.RefreshRoomInputs(VS::Field::CaptureLiveCollisionRoomInputs());
     SVECTOR origin{};
     origin.vx = position[0];
     origin.vy = position[1];
     origin.vz = position[2];
     const auto height =
-        VS::Field::LiveSampleActorSupportHeight(&origin, 0, 0, mode);
+        VS::Field::LiveSampleActorSupportHeight(queries_, &origin, 0, 0, mode);
     return Valid() ? std::optional<std::int32_t>{height} : std::nullopt;
   }
   std::optional<std::uint8_t> TopKind(
@@ -219,6 +224,8 @@ class LiveDynamicsHost final : public VS::Field::GimmickDynamicsHost {
   std::uint64_t generation_;
   std::optional<std::size_t> table_slot_;
   std::array<Record*, VS::Field::kGimmickQuerySlots> records_{};
+  VS::Field::ActorCollisionContext queries_ =
+      VS::Field::CaptureLiveActorCollisionContext();
 };
 }  // namespace
 

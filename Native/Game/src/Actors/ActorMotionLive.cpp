@@ -32,16 +32,6 @@ constexpr int kRouteBlendFrames = 8;
 // Row 23 (Field collision) is the typed ActorCollision and CollisionMap Live
 // layer. Row 20 (Animation): the actor animation. Row 19 (actor state): the
 // battle actor table.
-int LiveSupportHeight(SVECTOR& origin, SupportProbe probe) {
-  return VS::Field::LiveSampleActorSupportHeight(&origin, 0, 0,
-                                                 static_cast<int>(probe));
-}
-int LiveInterpolatedFloorHeight(int x, int z) {
-  return VS::Field::LiveInterpolatedFloorHeight(x, z);
-}
-int LiveGimmickSupportHeight(int tile_x, int tile_z) {
-  return VS::Field::LiveGimmickSupportHeight(tile_x, tile_z);
-}
 int LiveCollisionBypass(int actor_id) {
   return VS::Field::LiveActorCollisionBypass(actor_id);
 }
@@ -127,14 +117,19 @@ class LiveMotionTerrain final : public MotionTerrainHost {
  public:
   int SupportHeight(const MotionVector& origin, SupportProbe probe) override {
     SVECTOR point = LiveSvector(origin);
-    return LiveSupportHeight(point, probe);
+    return VS::Field::LiveSampleActorSupportHeight(queries_, &point, 0, 0,
+                                                   static_cast<int>(probe));
   }
   int InterpolatedFloorHeight(int x, int z) override {
-    return LiveInterpolatedFloorHeight(x, z);
+    return queries_.InterpolatedFloorHeight(x, z);
   }
   int GimmickSupportHeight(int tile_x, int tile_z) override {
-    return LiveGimmickSupportHeight(tile_x, tile_z);
+    return queries_.SupportingGimmick(tile_x, tile_z).height;
   }
+
+ private:
+  Field::ActorCollisionContext queries_ =
+      Field::CaptureLiveActorCollisionContext();
 };
 
 class LiveScriptedPath final : public ScriptedPathHost {

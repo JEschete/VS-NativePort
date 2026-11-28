@@ -20,7 +20,10 @@ std::optional<std::size_t> FindLiveTopGimmickAtTile(
     const GimmickTileQuery& query, bool require_idle_mode);
 bool AreLiveGimmicksMoving();
 bool SetLiveGimmickOrientation(std::int32_t slot, std::int32_t orientation);
+class ActorCollisionContext;
 bool CanPlaceLiveGimmickAtPoint(const GimmickPlacementPoint& point);
+bool CanPlaceGimmickAtPointWithContext(ActorCollisionContext& queries,
+                                       const GimmickPlacementPoint& point);
 bool DropLiveUnsupportedGimmickStack(std::int32_t slot);
 std::optional<std::size_t> FindLiveInteractableGimmickAhead(
     std::int32_t actor_slot);

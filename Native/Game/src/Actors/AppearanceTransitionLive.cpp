@@ -232,14 +232,15 @@ class LiveActorAppearance final : public ActorAppearance {
   }
 
   void SettleDeathMotion() override {
+    auto queries = VS::Field::CaptureLiveActorCollisionContext();
     const int diagonal = VS::Core::Math::Sine(kCollisionDiagonalAngle) *
                          actor_.collision_radius / kFixedOne;
-    VS::Field::LiveSampleActorCollisionPerimeter(&actor_, diagonal);
-    VS::Field::LiveApplyActorWallRepulsion(&actor_,
+    VS::Field::LiveSampleActorCollisionPerimeter(queries, &actor_, diagonal);
+    VS::Field::LiveApplyActorWallRepulsion(queries, &actor_,
                                            &actor_.instance.root_motion);
     actor_.instance.root_motion.vx /= 2;
     actor_.instance.root_motion.vz /= 2;
-    UpdateLiveActorJumpAndFall(actor_.instance.slot, &actor_);
+    UpdateActorJumpAndFallWithContext(queries, actor_.instance.slot, &actor_);
   }
 
   void PlayFallingDeathAnimation() override {

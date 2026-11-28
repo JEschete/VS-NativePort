@@ -4,8 +4,11 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <expected>
 #include <optional>
 #include <span>
+#include <string>
+#include <vector>
 
 #include "Field/CollisionSampling.hpp"
 #include "Field/PlatformPlacement.hpp"
@@ -142,6 +145,7 @@ struct FloorAndCeiling {
 [[nodiscard]] std::int32_t RoomCeilingHeight(
     std::span<const std::byte> collision_map, std::int32_t world_x,
     std::int32_t world_z);
+[[nodiscard]] std::int32_t ResolveRoomCeilingHeight(std::int16_t packed);
 
 // One room gimmick slot's state the support rules read.
 struct GimmickSupportState {
@@ -154,16 +158,32 @@ struct GimmickSupportState {
   std::int16_t x = 0;
   std::int16_t y = 0;
   std::int16_t z = 0;
+  std::uint8_t motion_frame = 0;
+  std::uint8_t bone_count = 0;
 };
 inline constexpr std::size_t kGimmickSlotCount = 16;
 inline constexpr std::int16_t kRemovedGimmickMode = 0xFE;
 using GimmickSlots = std::span<const std::optional<GimmickSupportState>>;
+
+struct CollisionRoomInputs {
+  std::optional<CollisionMapHeader> map;
+  std::expected<CollisionHeightMap, std::string> heights;
+  std::expected<std::vector<std::uint32_t>, std::string> cells;
+  std::expected<std::vector<std::uint32_t>, std::string> platform_cells;
+  std::expected<MovingPlatformQueryInputs, std::string> platforms;
+  std::array<std::optional<GimmickSupportState>, kGimmickSlotCount> gimmicks{};
+  std::vector<std::uint8_t> surface_ids;
+};
 
 // The interpolated floor height at a world position, raised to stand on any
 // gimmick placed exactly there (128 units above its origin).
 [[nodiscard]] std::int32_t ActorSupportHeight(
     std::span<const std::byte> collision_map, GimmickSlots gimmicks,
     std::int32_t world_x, std::int32_t world_z);
+[[nodiscard]] std::int32_t ResolveActorSupportHeight(std::int16_t packed_floor,
+                                                     GimmickSlots gimmicks,
+                                                     std::int32_t world_x,
+                                                     std::int32_t world_z);
 
 // An actor slot SnapRoomActorsToSupport may move.
 struct RoomActorSupport {

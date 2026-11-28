@@ -393,10 +393,11 @@ class LivePlatformUpdateHost final
     if (candidate.platform_index < 0) return std::nullopt;
     const auto index = static_cast<std::size_t>(candidate.platform_index);
     if (!StorePlatform(index, state)) return std::nullopt;
+    auto queries = VS::Field::CaptureLiveActorCollisionContext();
     SVECTOR point{candidate.x, candidate.height, candidate.z, 0};
     const bool blocked =
         VS::Field::LiveCheckPlatformActorObstruction(
-            candidate.platform_index + VS::Field::kFirstPlatformLayer,
+            queries, candidate.platform_index + VS::Field::kFirstPlatformLayer,
             &point) != 0;
     if (!Valid()) return std::nullopt;
     state = MotionStateOf(records_[index], index);

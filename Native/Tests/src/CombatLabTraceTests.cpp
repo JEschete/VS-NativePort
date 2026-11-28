@@ -31,6 +31,7 @@
 #include "Diagnostics/PlayerObservation.hpp"
 #include "Diagnostics/SceneTrace.hpp"
 #include "Event/ScriptVmLiveState.hpp"
+#include "Field/ActorCollisionLive.hpp"
 #include "Field/CameraLiveState.hpp"
 #include "Field/Collision.hpp"
 #include "Field/Gimmicks.hpp"
@@ -1636,13 +1637,14 @@ TEST_CASE("Navigation observes bounded runtime terrain without changing it",
           "[player][diagnostics][inspection]") {
   NavigationInspectionFixture fixture;
   const auto random = VS::Core::BiosRand().State();
-  const auto probe = VS::Field::collisionProbePosition;
+  auto queries = VS::Field::CaptureLiveActorCollisionContext();
+  queries.Probe().position = {.x = 77, .y = -88, .z = 99, .w = 42};
+  const auto probe = queries.Probe();
   const auto state =
       VS::Game::InspectPlayerObservation(VS::Game::InspectGameplay());
   CheckNavigationGeometry(state);
   CHECK(VS::Core::BiosRand().State() == random);
-  CHECK(VS::Field::collisionProbePosition.vx == probe.vx);
-  CHECK(VS::Field::collisionProbePosition.vz == probe.vz);
+  CHECK(queries.Probe() == probe);
   TraceScope scope;
   const auto data =
       FlushedFrame(scope, state, true).at("data").at("navigation");
@@ -1670,11 +1672,12 @@ TEST_CASE("Navigation observes stacked support without mutating contact state",
   upper.position_y = -128;
   VS::Field::gimmickInstances[0] = &lower;
   VS::Field::gimmickInstances[1] = &upper;
-  const auto contact = VS::Actors::supportingGimmickIndex;
+  auto queries = VS::Field::CaptureLiveActorCollisionContext();
+  const auto contact = queries.SupportingGimmick(1, 1);
   const auto state =
       VS::Game::InspectPlayerObservation(VS::Game::InspectGameplay());
   CHECK(state.navigation.samples[21] == std::array<int, 3>{32512, 30736, 5});
-  CHECK(VS::Actors::supportingGimmickIndex == contact);
+  CHECK(queries.SupportingGimmickIndex() == contact.gimmick_index);
   upper.motion_state = 1;
   const auto moving =
       VS::Game::InspectPlayerObservation(VS::Game::InspectGameplay());
