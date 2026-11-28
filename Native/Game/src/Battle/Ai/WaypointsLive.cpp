@@ -9,7 +9,9 @@
 #include <span>
 
 #include "Battle/Ai/AiViews.hpp"
+#include "Battle/Ai/CurrentTerrain.hpp"
 #include "Battle/Ai/DecisionPrimitivesLive.hpp"
+#include "Battle/Ai/FrameUpdateLive.hpp"
 #include "Battle/Ai/GroundNavigationLive.hpp"
 #include "Battle/Ai/LiveRequire.hpp"
 #include "Battle/Ai/Movement.hpp"
@@ -38,17 +40,12 @@ static_assert(offsetof(VS::Battle::Ai::PatrolView, destination) ==
 static_assert(offsetof(VS::Battle::Ai::WaypointSearchView, x) ==
               offsetof(AiState, position));
 
-Field::TerrainGrid LiveSpecialHeights() {
-  if (VS::Battle::Ai::specialTerrainHeights == nullptr) return {};
-  return Field::TerrainGrid{
-      std::span<const Field::TerrainRow, Field::kTerrainGridSide>(
-          VS::Battle::Ai::specialTerrainHeights, Field::kTerrainGridSide)};
-}
-
-class LivePatrolRandom final : public PatrolRandom {
+class LivePatrolRandom final : public LiveFrameWorld<PatrolRandom> {
  public:
+  using LiveFrameWorld::LiveFrameWorld;
+
   int NextMasked(int range) override {
-    return NextLiveActorRandomMasked(range);
+    return NextLiveActorRandomMasked(Frame(), range);
   }
 };
 }  // namespace
@@ -60,6 +57,7 @@ std::span<const std::uint16_t> LivePatrolRoutes() {
 }
 
 void FindLiveNearestActiveWaypoint(
+    VS::Battle::Ai::FrameContext& frame,
     VS::Battle::Ai::WaypointSearchView* state,
     VS::Battle::Ai::WaypointTileRecord* destination) {
   Require(state != nullptr && destination != nullptr,
@@ -71,21 +69,22 @@ void FindLiveNearestActiveWaypoint(
   const auto search =
       Required(FindNearestActiveWaypoint(
                    waypoints, {.x = state->x, .y = state->y, .z = state->z},
-                   LiveSpecialHeights()),
+                   CurrentTerrain(frame)),
                "AI waypoint search refused the room's special terrain");
   if (!search.nearest) return;
   destination->x = search.nearest->tile.x;
   destination->z = search.nearest->tile.z;
 }
 
-void UpdateLiveWaypointPatrol(VS::Battle::Ai::PatrolView* state) {
+void UpdateLiveWaypointPatrol(VS::Battle::Ai::FrameContext& frame,
+                              VS::Battle::Ai::PatrolView* state) {
   Require(state != nullptr, "AI patrol requires an AI state");
   PatrolCursor cursor{.index = state->index,
                       .row = state->row,
                       .rate = state->rate,
                       .direction = state->direction,
                       .cooldown = state->cooldown};
-  LivePatrolRandom random;
+  LivePatrolRandom random(frame);
   const auto target =
       Required(UpdateWaypointPatrol(
                    cursor, LivePatrolRoutes(),
@@ -100,6 +99,6 @@ void UpdateLiveWaypointPatrol(VS::Battle::Ai::PatrolView* state) {
   state->cooldown = cursor.cooldown;
   state->destination.tile.tile_x = target.x;
   state->destination.tile.tile_z = target.z;
-  DispatchLiveAiLocomotionMode(state, 0, 0);
+  DispatchLiveAiLocomotionMode(frame, state, 0, 0);
 }
 }  // namespace VS::Battle::Ai

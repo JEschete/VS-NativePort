@@ -267,18 +267,16 @@ std::optional<ActorRoster> LiveBattleActors() {
   return roster;
 }
 
-class LiveMovementHost final : public MovementHost {
+class LiveMovementHost final : public LiveFrameWorld<MovementHost> {
  public:
-  explicit LiveMovementHost(VS::Battle::Ai::ActorAiState& state)
-      : state_(state) {}
+  LiveMovementHost(FrameContext& frame, VS::Battle::Ai::ActorAiState& state)
+      : LiveFrameWorld(frame), state_(state) {}
 
   [[nodiscard]] std::span<const std::uint16_t> PatrolRoutes() const override {
     return LivePatrolRoutes();
   }
   [[nodiscard]] bool HasFrameActor(int actor_id) const override {
-    const FrameContext* frame = &LiveFrameContext();
-    Require(frame != nullptr, "AI movement requires the frame state");
-    return frame->actors[static_cast<std::size_t>(actor_id)] != nullptr;
+    return Frame().Actor(static_cast<std::size_t>(actor_id)) != nullptr;
   }
   [[nodiscard]] std::optional<TargetPlacement> Placement(
       int actor_id) const override {
@@ -306,7 +304,7 @@ class LiveMovementHost final : public MovementHost {
     const auto waypoint = Field::LiveMovingPlatformTargetWaypoint(group);
     if (!waypoint) return std::nullopt;
     const auto end =
-        FindLiveNearestRouteGateEnd(group, waypoint->x, waypoint->z);
+        FindLiveNearestRouteGateEnd(Frame(), group, waypoint->x, waypoint->z);
     if (!end) return std::nullopt;
     return RouteGate{.x = end->x, .z = end->z};
   }
@@ -315,7 +313,7 @@ class LiveMovementHost final : public MovementHost {
   }
   [[nodiscard]] std::int32_t TileHeight(std::uint32_t tile) const override {
     return Field::GroundHeightAtPackedTile(
-        CurrentTerrain(), Core::Math::UnpackTileCoordinate(tile));
+        CurrentTerrain(Frame()), Core::Math::UnpackTileCoordinate(tile));
   }
   [[nodiscard]] bool RunsPatrolCombatBehavior() const override {
     return Settings().decision_callback == UpdateLivePatrolCombatBehavior;
@@ -334,7 +332,7 @@ class LiveMovementHost final : public MovementHost {
   int UpdateTargetApproach(MovementState& state, int option) override {
     StoreMovementState(state, state_);
     const int moved =
-        UpdateLiveTargetApproachMovement(&Approach(state_), option);
+        UpdateLiveTargetApproachMovement(Frame(), &Approach(state_), option);
     state = LoadMovementState(state_);
     return moved;
   }
@@ -342,18 +340,20 @@ class LiveMovementHost final : public MovementHost {
                     std::uint32_t range) override {
     StoreMovementState(state, state_);
     UpdateLiveWanderMovement(
-        reinterpret_cast<VS::Battle::Ai::WanderView*>(&state_), tile, range);
+        Frame(), reinterpret_cast<VS::Battle::Ai::WanderView*>(&state_), tile,
+        range);
     state = LoadMovementState(state_);
   }
   void UpdateWaypointPatrol(MovementState& state) override {
     StoreMovementState(state, state_);
     UpdateLiveWaypointPatrol(
-        reinterpret_cast<VS::Battle::Ai::PatrolView*>(&state_));
+        Frame(), reinterpret_cast<VS::Battle::Ai::PatrolView*>(&state_));
     state = LoadMovementState(state_);
   }
   int UpdateTargetFacing(MovementState& state, int target) override {
     StoreMovementState(state, state_);
     const int turned = UpdateLiveTargetFacing(
+        Frame(),
         reinterpret_cast<VS::Battle::Ai::MovementDecisionView*>(&state_),
         target);
     state = LoadMovementState(state_);
@@ -361,23 +361,23 @@ class LiveMovementHost final : public MovementHost {
   }
   void BeginMovementTowardPoint(MovementState& state, int kind) override {
     StoreMovementState(state, state_);
-    BeginLiveAiMovementTowardPoint(&state_, kind);
+    BeginLiveAiMovementTowardPoint(Frame(), &state_, kind);
     state = LoadMovementState(state_);
   }
   void IssueCommand(MovementState& state, int command) override {
     StoreMovementState(state, state_);
-    IssueLiveActorCommand(&state_, command);
+    IssueLiveActorCommand(Frame(), &state_, command);
     state = LoadMovementState(state_);
   }
   void DispatchLocomotion(MovementState& state) override {
     StoreMovementState(state, state_);
-    DispatchLiveAiLocomotionMode(&state_, 0, 0);
+    DispatchLiveAiLocomotionMode(Frame(), &state_, 0, 0);
     state = LoadMovementState(state_);
   }
   void FindNearestActiveWaypoint(MovementState& state) override {
     StoreMovementState(state, state_);
     FindLiveNearestActiveWaypoint(
-        reinterpret_cast<VS::Battle::Ai::WaypointSearchView*>(&state_),
+        Frame(), reinterpret_cast<VS::Battle::Ai::WaypointSearchView*>(&state_),
         reinterpret_cast<VS::Battle::Ai::WaypointTileRecord*>(
             &state_.planned_tile));
     state = LoadMovementState(state_);
@@ -391,12 +391,14 @@ class LiveMovementHost final : public MovementHost {
   VS::Battle::Ai::ActorAiState& state_;
 };
 
-class LiveRelationshipChanges final : public RelationshipChangeHost {
+class LiveRelationshipChanges final
+    : public LiveFrameWorld<RelationshipChangeHost> {
  public:
-  explicit LiveRelationshipChanges(VS::Battle::Ai::ReactionRecord* record)
-      : record_(record) {}
-  explicit LiveRelationshipChanges(const CombatActionResult& result)
-      : record_(nullptr), combat_(&result) {}
+  LiveRelationshipChanges(FrameContext& frame,
+                          VS::Battle::Ai::ReactionRecord* record)
+      : LiveFrameWorld(frame), record_(record) {}
+  LiveRelationshipChanges(FrameContext& frame, const CombatActionResult& result)
+      : LiveFrameWorld(frame), record_(nullptr), combat_(&result) {}
 
   [[nodiscard]] std::optional<ActorRoster> BattleActors() const override {
     return LiveBattleActors();
@@ -407,16 +409,16 @@ class LiveRelationshipChanges final : public RelationshipChangeHost {
   }
   void ApplyActionReaction(int actor_id) override {
     if (combat_ != nullptr) {
-      ApplyLiveCombatActorReaction(ReactionState(actor_id), *combat_);
+      ApplyLiveCombatActorReaction(Frame(), ReactionState(actor_id), *combat_);
       return;
     }
     // The original passes the completed action as actionStatApplication.
     ApplyLiveActorActionReaction(
-        ReactionState(actor_id),
+        Frame(), ReactionState(actor_id),
         reinterpret_cast<const ActionRequestRecord*>(record_));
   }
   void PropagateRelationships(int actor_id) override {
-    PropagateLiveActorRelationships(ReactionState(actor_id));
+    PropagateLiveActorRelationships(Frame(), ReactionState(actor_id));
   }
 
  private:
@@ -431,9 +433,10 @@ class LiveRelationshipChanges final : public RelationshipChangeHost {
 
 // Runs a movement behaviour on a live actor state and stores its changes.
 template <typename Behaviour>
-auto RunMovement(VS::Battle::Ai::ActorAiState& live, Behaviour behaviour) {
+auto RunMovement(FrameContext& frame, VS::Battle::Ai::ActorAiState& live,
+                 Behaviour behaviour) {
   MovementState state = LoadMovementState(live);
-  LiveMovementHost host(live);
+  LiveMovementHost host(frame, live);
   auto result = behaviour(state, host);
   StoreMovementState(state, live);
   return result;
@@ -444,10 +447,10 @@ int RequireResult(const std::optional<int>& result, const char* message) {
   return *result;
 }
 
-int FindRelatedActor(VS::Battle::Ai::ActorAiState& live, std::uint32_t* tile,
-                     int relation) {
+int FindRelatedActor(FrameContext& frame, VS::Battle::Ai::ActorAiState& live,
+                     std::uint32_t* tile, int relation) {
   const MovementState state = LoadMovementState(live);
-  const LiveMovementHost host(live);
+  const LiveMovementHost host(frame, live);
   const std::optional<RelatedActor> related =
       FindActorByRelationship(state, host, relation, tile != nullptr);
   if (!related.has_value()) {
@@ -460,9 +463,11 @@ int FindRelatedActor(VS::Battle::Ai::ActorAiState& live, std::uint32_t* tile,
 }
 }  // namespace
 
-int SetLiveMovementBehavior(VS::Battle::Ai::ActorAiState* state, int mode) {
+int SetLiveMovementBehavior(VS::Battle::Ai::FrameContext& frame,
+                            VS::Battle::Ai::ActorAiState* state, int mode) {
   return RunMovement(
-      StateOf(state), [mode](MovementState& movement, LiveMovementHost& host) {
+      frame, StateOf(state),
+      [mode](MovementState& movement, LiveMovementHost& host) {
         return RequireResult(
             SetMovementBehavior(movement, host.PatrolRoutes(), mode),
             "AI movement requires a valid behaviour mode and patrol row");
@@ -475,22 +480,27 @@ void RefreshLiveAiMovementCooldown(VS::Battle::Ai::TerrainMoveView* state) {
                                                     live.movement_enabled != 0);
 }
 
-int ApproachLiveActor(VS::Battle::Ai::ActorAiState* state, int target,
+int ApproachLiveActor(VS::Battle::Ai::FrameContext& frame,
+                      VS::Battle::Ai::ActorAiState* state, int target,
                       int distance, int option) {
-  return RunMovement(StateOf(state), [=](MovementState& movement,
-                                         LiveMovementHost& host) {
-    return RequireResult(
-        ApproachActor(
-            movement, host,
-            {.target = target, .distance = distance, .option = option}),
-        "AI approach requires a target in the actor slots, its model and its "
-        "platform's route gate");
-  });
+  return RunMovement(
+      frame, StateOf(state),
+      [=](MovementState& movement, LiveMovementHost& host) {
+        return RequireResult(
+            ApproachActor(
+                movement, host,
+                {.target = target, .distance = distance, .option = option}),
+            "AI approach requires a target in the actor slots, its model and "
+            "its "
+            "platform's route gate");
+      });
 }
 
-void RefreshLiveAiTargetTile(VS::Battle::Ai::TargetApproachView* state) {
+void RefreshLiveAiTargetTile(VS::Battle::Ai::FrameContext& frame,
+                             VS::Battle::Ai::TargetApproachView* state) {
   RunMovement(
-      StateOf(state), [](MovementState& movement, LiveMovementHost& host) {
+      frame, StateOf(state),
+      [](MovementState& movement, LiveMovementHost& host) {
         Require(RefreshAiTargetTile(movement, host),
                 "AI target refresh requires a target in the actor slots, its "
                 "model and its platform's route gate");
@@ -499,9 +509,11 @@ void RefreshLiveAiTargetTile(VS::Battle::Ai::TargetApproachView* state) {
 }
 
 void RefreshLiveAiTargetTileWhenTracking(
+    VS::Battle::Ai::FrameContext& frame,
     VS::Battle::Ai::PerceptionUpdateView* state) {
   RunMovement(
-      StateOf(state), [](MovementState& movement, LiveMovementHost& host) {
+      frame, StateOf(state),
+      [](MovementState& movement, LiveMovementHost& host) {
         Require(RefreshAiTargetTileWhenTracking(movement, host),
                 "AI target refresh requires a target in the actor slots, its "
                 "model and its platform's route gate");
@@ -509,45 +521,52 @@ void RefreshLiveAiTargetTileWhenTracking(
       });
 }
 
-void WanderAroundLiveSavedCenter(VS::Battle::Ai::ActorAiState* state) {
-  RunMovement(StateOf(state),
+void WanderAroundLiveSavedCenter(VS::Battle::Ai::FrameContext& frame,
+                                 VS::Battle::Ai::ActorAiState* state) {
+  RunMovement(frame, StateOf(state),
               [](MovementState& movement, LiveMovementHost& host) {
                 WanderAroundSavedCenter(movement, host);
                 return 0;
               });
 }
 
-void WanderAroundLiveTile(VS::Battle::Ai::CandidateMovementView* state,
+void WanderAroundLiveTile(VS::Battle::Ai::FrameContext& frame,
+                          VS::Battle::Ai::CandidateMovementView* state,
                           std::uint32_t tile, int radius) {
-  RunMovement(StateOf(state),
+  RunMovement(frame, StateOf(state),
               [=](MovementState& movement, LiveMovementHost& host) {
                 WanderAroundTile(movement, host, tile, radius);
                 return 0;
               });
 }
 
-void MoveLiveActorToTile(VS::Battle::Ai::CandidateMovementView* state,
+void MoveLiveActorToTile(VS::Battle::Ai::FrameContext& frame,
+                         VS::Battle::Ai::CandidateMovementView* state,
                          std::uint32_t tile, int radius) {
-  RunMovement(StateOf(state),
+  RunMovement(frame, StateOf(state),
               [=](MovementState& movement, LiveMovementHost& host) {
                 MoveToTile(movement, host, tile, radius);
                 return 0;
               });
 }
 
-void PatrolLiveWaypoints(VS::Battle::Ai::ActorAiState* state) {
-  RunMovement(
-      StateOf(state), [](MovementState& movement, LiveMovementHost& host) {
-        Require(PatrolWaypoints(movement, host),
-                "AI patrol requires a patrol row inside the room's routes");
-        return 0;
-      });
+void PatrolLiveWaypoints(VS::Battle::Ai::FrameContext& frame,
+                         VS::Battle::Ai::ActorAiState* state) {
+  RunMovement(frame, StateOf(state),
+              [](MovementState& movement, LiveMovementHost& host) {
+                Require(
+                    PatrolWaypoints(movement, host),
+                    "AI patrol requires a patrol row inside the room's routes");
+                return 0;
+              });
 }
 
-int FleeLiveVisibleEnemies(VS::Battle::Ai::CandidateMovementView* state,
+int FleeLiveVisibleEnemies(VS::Battle::Ai::FrameContext& frame,
+                           VS::Battle::Ai::CandidateMovementView* state,
                            int kind) {
   return RunMovement(
-      StateOf(state), [kind](MovementState& movement, LiveMovementHost& host) {
+      frame, StateOf(state),
+      [kind](MovementState& movement, LiveMovementHost& host) {
         return RequireResult(
             FleeVisibleEnemies(movement, host, kind),
             "AI flight requires a valid battle actor list and each visible "
@@ -555,25 +574,29 @@ int FleeLiveVisibleEnemies(VS::Battle::Ai::CandidateMovementView* state,
       });
 }
 
-int TrackLiveActorPosition(VS::Battle::Ai::ActorAiState* state, int target) {
-  return RunMovement(StateOf(state), [target](MovementState& movement,
-                                              LiveMovementHost& host) {
-    return RequireResult(
-        TrackActorPosition(movement, host, target),
-        "AI facing requires a target in the actor slots and its model");
-  });
+int TrackLiveActorPosition(VS::Battle::Ai::FrameContext& frame,
+                           VS::Battle::Ai::ActorAiState* state, int target) {
+  return RunMovement(
+      frame, StateOf(state),
+      [target](MovementState& movement, LiveMovementHost& host) {
+        return RequireResult(
+            TrackActorPosition(movement, host, target),
+            "AI facing requires a target in the actor slots and its model");
+      });
 }
 
-int FindLiveActorByRelationship(VS::Battle::Ai::EscortView* state,
+int FindLiveActorByRelationship(VS::Battle::Ai::FrameContext& frame,
+                                VS::Battle::Ai::EscortView* state,
                                 VS::Battle::Ai::GuardTileWord* tile,
                                 int relation) {
-  return FindRelatedActor(StateOf(state),
+  return FindRelatedActor(frame, StateOf(state),
                           tile != nullptr ? &tile->word : nullptr, relation);
 }
 
-int FindLiveActorByRelationship(VS::Battle::Ai::ActorAiState* state,
+int FindLiveActorByRelationship(VS::Battle::Ai::FrameContext& frame,
+                                VS::Battle::Ai::ActorAiState* state,
                                 std::uint32_t* tile, int relation) {
-  return FindRelatedActor(StateOf(state), tile, relation);
+  return FindRelatedActor(frame, StateOf(state), tile, relation);
 }
 
 int LiveTargetFacingCosine(const SVECTOR* from, const SVECTOR* to, int angle,
@@ -585,24 +608,28 @@ int LiveTargetFacingCosine(const SVECTOR* from, const SVECTOR* to, int angle,
 }
 
 void SelectLiveActionMovementMode(
+    VS::Battle::Ai::FrameContext& frame,
     VS::Battle::Ai::CandidateReadinessView* state) {
-  RunMovement(
-      StateOf(state), [](MovementState& movement, LiveMovementHost& host) {
-        Require(SelectActionMovementMode(movement, host),
-                "AI action movement selection requires its best candidate");
-        return 0;
-      });
+  RunMovement(frame, StateOf(state),
+              [](MovementState& movement, LiveMovementHost& host) {
+                Require(
+                    SelectActionMovementMode(movement, host),
+                    "AI action movement selection requires its best candidate");
+                return 0;
+              });
 }
 
 void ApplyLiveActionRelationshipChanges(
+    VS::Battle::Ai::FrameContext& frame,
     VS::Battle::Ai::ReactionRecord* record) {
-  LiveRelationshipChanges host(record);
+  LiveRelationshipChanges host(frame, record);
   Require(ApplyActionRelationshipChanges(host),
           "AI relationship changes require a valid battle actor list");
 }
 
-void ApplyLiveCombatRelationshipChanges(const CombatActionResult& result) {
-  LiveRelationshipChanges host(result);
+void ApplyLiveCombatRelationshipChanges(VS::Battle::Ai::FrameContext& frame,
+                                        const CombatActionResult& result) {
+  LiveRelationshipChanges host(frame, result);
   Require(ApplyActionRelationshipChanges(host),
           "Combat relationship changes require a valid battle actor list");
 }

@@ -24,30 +24,30 @@
 #include "Render/Palette.hpp"
 
 namespace VS::Battle::Ai {
-Field::TerrainGrid CurrentTerrain() noexcept {
-  const auto* frame = &LiveFrameContext();
-  if (frame->heightMap == nullptr) return {};
+Field::TerrainGrid CurrentTerrain(
+    VS::Battle::Ai::FrameContext& frame) noexcept {
+  if (frame.heightMap == nullptr) return {};
   return Field::TerrainGrid{
       std::span<const Field::TerrainRow, Field::kTerrainGridSide>(
-          frame->heightMap, Field::kTerrainGridSide)};
+          frame.heightMap, Field::kTerrainGridSide)};
 }
 
 FlightNeighborhood ActorFlightNeighborhood(
-    VS::Battle::Ai::ActorAiState& state) {
+    VS::Battle::Ai::FrameContext& frame, VS::Battle::Ai::ActorAiState& state) {
   FlightNeighborhood neighborhood;
-  neighborhood.terrain = CurrentTerrain();
+  neighborhood.terrain = CurrentTerrain(frame);
   neighborhood.origin = {state.tile.tile.tile_x, state.tile.tile.tile_z};
-  const auto* deltas = reinterpret_cast<const VS::Battle::Ai::DirectionDelta*>(
-      LiveFrameContext().directions);
+  const auto* deltas =
+      reinterpret_cast<const VS::Battle::Ai::DirectionDelta*>(frame.directions);
   for (std::size_t direction = 0; direction < neighborhood.steps.size();
        ++direction) {
     neighborhood.steps[direction] = {deltas[direction].dx,
                                      deltas[direction].dz};
   }
-  // The flight test caches its answers in the room's AI frame.
+  // The returned callback borrows this operation's frame and actor state.
   auto* actor = &state;
-  neighborhood.can_fly = [actor](int direction) {
-    return CanLiveActorFlyInDirection(actor, direction) != 0;
+  neighborhood.can_fly = [&frame, actor](int direction) {
+    return CanLiveActorFlyInDirection(frame, actor, direction) != 0;
   };
   // std::function keeps its small target inline; NRVO or the move rebinds it.
   // NOLINTNEXTLINE(clang-analyzer-core.StackAddressEscape)

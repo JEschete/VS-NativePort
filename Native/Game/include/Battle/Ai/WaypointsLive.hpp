@@ -7,6 +7,7 @@
 #include "Battle/Ai/Waypoints.hpp"
 
 namespace VS::Battle::Ai {
+struct FrameContext;
 struct PatrolView;
 struct WaypointSearchView;
 struct WaypointTileRecord;
@@ -24,10 +25,12 @@ namespace VS::Battle::Ai {
 // func_800DD7CC. Writes the nearest active waypoint's x and z bytes to the
 // destination; leaves it alone when no waypoint is active.
 void FindLiveNearestActiveWaypoint(
+    VS::Battle::Ai::FrameContext& frame,
     VS::Battle::Ai::WaypointSearchView* state,
     VS::Battle::Ai::WaypointTileRecord* destination);
 
 // func_800E23AC. Moves the patrol cursor, writes the destination tile and
 // dispatches the actor's locomotion.
-void UpdateLiveWaypointPatrol(VS::Battle::Ai::PatrolView* state);
+void UpdateLiveWaypointPatrol(VS::Battle::Ai::FrameContext& frame,
+                              VS::Battle::Ai::PatrolView* state);
 }  // namespace VS::Battle::Ai

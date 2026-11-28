@@ -7,6 +7,7 @@ namespace VS::Battle {
 struct ActionDefinition;
 }  // namespace VS::Battle
 namespace VS::Battle::Ai {
+struct FrameContext;
 struct ActionCandidateRecord;
 struct ActionPlanView;
 struct ActorAiState;
@@ -41,7 +42,7 @@ void CacheLiveFallbackActionCandidate(
 // Promotes one of the first `count` ranked candidates.
 void PromoteLiveRandomizedActionCandidate(VS::Battle::Ai::ActionPlanView* state,
                                           int count);
-int NextLiveActorRandomMasked(int range);
+int NextLiveActorRandomMasked(VS::Battle::Ai::FrameContext& frame, int range);
 // `view` is an actor AI state; the original ignores `range`.
 [[nodiscard]] bool IsLiveAiTargetBeyondNearRadius(const void* view, int target,
                                                   int range);

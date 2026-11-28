@@ -105,7 +105,8 @@ struct ScriptedOverrideFixture : NavigationOverrideFixture {
   decltype(VS::Battle::actors) saved_actors = VS::Battle::actors;
   decltype(VS::Battle::actorMarkers) saved_markers = VS::Battle::actorMarkers;
   VS::Battle::Ai::RoomAiState* saved_room = VS::Battle::Ai::roomAiState;
-  VS::Battle::Ai::FrameContext saved_frame = VS::Battle::Ai::LiveFrameContext();
+  VS::Battle::Ai::FrameContinuation saved_frame =
+      VS::Battle::Ai::CaptureLiveFrameContinuation();
   decltype(VS::Battle::Ai::specialTerrainHeights) saved_heights =
       VS::Battle::Ai::specialTerrainHeights;
   void* saved_auxiliary = VS::Battle::Ai::roomAuxiliaryData;
@@ -153,6 +154,7 @@ struct ScriptedOverrideFixture : NavigationOverrideFixture {
     source.run_step = 64;
     source.locomotion_flags = 0x42;
     VS::Battle::Ai::actorAiStates[1] = &source;
+    REQUIRE(VS::Actors::BindLiveActorAiState(actors[0].next, &source));
     VS::Battle::Ai::roomAiState = &room;
     VS::Battle::Ai::StoreEngagedMask(room, 0);
     room.engaged_count = 0;
@@ -181,7 +183,9 @@ struct ScriptedOverrideFixture : NavigationOverrideFixture {
     VS::Battle::Ai::roomAuxiliaryData = saved_auxiliary;
     VS::Battle::Ai::specialTerrainHeights = saved_heights;
     VS::Battle::Ai::savedMovementRandomState = saved_movement_random;
-    VS::Battle::Ai::LiveFrameContext() = saved_frame;
+    saved_frame.room_generation =
+        VS::Battle::Ai::CaptureLiveFrameContinuation().room_generation;
+    CHECK(VS::Battle::Ai::CommitLiveFrameContinuation(saved_frame));
   }
 
   VS::Battle::Ai::ActorAiState* ActiveRoute() {
@@ -933,16 +937,19 @@ TEST_CASE(
   record->route_gate = 1;
   fixture.model.instance.current_tile_layer = 1;
   fixture.grid[8][8] = 0xAB;
-  auto& frame = VS::Battle::Ai::LiveFrameContext();
-  frame.walk_valid = frame.walk_passable = 0xFF;
-  frame.blocker_valid = frame.reserved_cache = 0xFF;
+  auto continuation = VS::Battle::Ai::CaptureLiveFrameContinuation();
+  auto& work = continuation.work;
+  work.walk_valid = work.walk_passable = 0xFF;
+  work.blocker_valid = work.reserved_cache = 0xFF;
   constexpr std::array<std::uint8_t, 8> kBlockers{0x78, 0x56, 0x34, 0x12,
                                                   0xD8, 0xC7, 0xB6, 0xA5};
-  std::ranges::copy(kBlockers, std::begin(frame.blocker_actor));
+  std::ranges::copy(kBlockers, std::begin(work.blocker_actor));
+  REQUIRE(VS::Battle::Ai::CommitLiveFrameContinuation(continuation));
   VS::Battle::Ai::UpdateLiveActorNavigationOverrides();
   fixture.CheckPreparedRoute();
   fixture.CheckPreparedFlags();
   fixture.CheckCopiedCoordinates();
+  const auto frame = VS::Battle::Ai::CaptureLiveFrameContinuation().work;
   CHECK(frame.walk_valid == 0);
   CHECK(frame.walk_passable == 0);
   CHECK(frame.blocker_valid == 0);
@@ -958,11 +965,16 @@ TEST_CASE("Scripted route updates skip suspended and missing-AI actors safely",
   fixture.AllocateCopiedRoute(1088u | (1088u << 16));
   const auto before = Snapshot(*fixture.ActiveRoute());
   fixture.actors[1].command_state = static_cast<std::uint8_t>(flags);
-  VS::Battle::Ai::LiveFrameContext().lastBudgetTick = 0x1234;
+  auto continuation = VS::Battle::Ai::CaptureLiveFrameContinuation();
+  continuation.work.lastBudgetTick = 0x1234;
+  REQUIRE(VS::Battle::Ai::CommitLiveFrameContinuation(continuation));
   VS::Battle::Ai::UpdateLiveActorNavigationOverrides();
   CHECK(Snapshot(*fixture.ActiveRoute()) == before);
-  CHECK(VS::Battle::Ai::LiveFrameContext().lastBudgetTick == 0x1234);
+  CHECK(VS::Battle::Ai::CaptureLiveFrameContinuation().work.lastBudgetTick ==
+        0x1234);
   fixture.actors[1].command_state = 0;
+  REQUIRE(VS::Actors::UnbindLiveActorAiState(
+      VS::Actors::LiveActorIdentity(&fixture.actors[1]), &fixture.source));
   VS::Battle::Ai::actorAiStates[1] = nullptr;
   VS::Battle::Ai::UpdateLiveActorNavigationOverrides();
   CHECK(Snapshot(*fixture.ActiveRoute()) == before);

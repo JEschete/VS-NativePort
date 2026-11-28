@@ -853,14 +853,13 @@ TEST_CASE("Area routing keeps its original module entries",
 
 namespace {
 struct LiveRouteFixture {
-  VS::Battle::Ai::FrameContext saved = VS::Battle::Ai::LiveFrameContext();
+  VS::Battle::Ai::FrameContext frame{};
   std::array<std::uint32_t, 256> routes{};
   std::uint16_t flags[32][32]{};
   std::uint16_t heights[32][32]{};
   VS::Battle::Ai::ActorAiState state{};
 
   LiveRouteFixture() {
-    auto& frame = VS::Battle::Ai::LiveFrameContext();
     frame.roomData = routes.data();
     frame.tileFlags = flags;
     frame.heightMap = heights;
@@ -868,13 +867,12 @@ struct LiveRouteFixture {
     state.reserved154_area = 1;
     state.destination.word = Tile(1, 1);
   }
-  ~LiveRouteFixture() { VS::Battle::Ai::LiveFrameContext() = saved; }
   LiveRouteFixture(const LiveRouteFixture&) = delete;
   LiveRouteFixture& operator=(const LiveRouteFixture&) = delete;
 
   int Resolve() {
     return ai::ResolveLiveNavigationAreaRoute(
-        reinterpret_cast<VS::Battle::Ai::AreaRouteView*>(&state), kIndex,
+        frame, reinterpret_cast<VS::Battle::Ai::AreaRouteView*>(&state), kIndex,
         kArea);
   }
 };

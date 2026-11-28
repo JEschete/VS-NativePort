@@ -306,7 +306,10 @@ TEST_CASE("AI decision behaviour slots stay within the nine-entry table",
 }
 
 namespace {
-int TestDecisionBehavior(VS::Battle::Ai::ActorAiState* /*state*/) { return 1; }
+int TestDecisionBehavior(VS::Battle::Ai::FrameContext&,
+                         VS::Battle::Ai::ActorAiState*) {
+  return 1;
+}
 }  // namespace
 
 TEST_CASE("AI live behaviour selection refuses indices past the table",

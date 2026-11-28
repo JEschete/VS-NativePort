@@ -44,8 +44,6 @@ static_assert(offsetof(VS::Battle::Ai::TargetApproachView, target_id) ==
               offsetof(AiState, actor_id) + kApproachTargetOffset -
                   kActorIdOffset);
 
-FrameContext& Frame() { return LiveFrameContext(); }
-
 FlightMover Load(const AiState& state) {
   const auto* model = state.model;
   const auto& approach =
@@ -87,12 +85,13 @@ void Store(const FlightMover& mover, AiState& state) {
 // The room's AI frame, the battle actors, the moving platforms and the
 // actor's movement code. Each call taking the mover stores it into the AI
 // state first and reloads it after.
-class LiveFlightWorld final : public FlightMovementWorld {
+class LiveFlightWorld final : public LiveFrameWorld<FlightMovementWorld> {
  public:
-  explicit LiveFlightWorld(AiState& state) : state_(state) {}
+  LiveFlightWorld(FrameContext& frame, AiState& state)
+      : LiveFrameWorld(frame), state_(state) {}
 
   [[nodiscard]] NavigationDirectionCodes DirectionCodes() const override {
-    return LiveDirectionCodes();
+    return LiveDirectionCodes(Frame());
   }
   [[nodiscard]] FlightDirectionCache DirectionCache() const override {
     const auto& frame = Frame();
@@ -128,7 +127,7 @@ class LiveFlightWorld final : public FlightMovementWorld {
     if (actor_id < 0 || std::cmp_greater_equal(actor_id, kFrameActorSlots)) {
       return std::nullopt;
     }
-    const auto* other = Frame().actors[actor_id];
+    const auto* other = Frame().Actor(static_cast<std::size_t>(actor_id));
     if (other == nullptr) return std::nullopt;
     FlightObstacle obstacle{.actor_id = other->actor_id,
                             .radius = other->radius,
@@ -145,10 +144,10 @@ class LiveFlightWorld final : public FlightMovementWorld {
     return obstacle;
   }
   [[nodiscard]] std::optional<FlightRoom> Room() const override {
-    const auto bounds = LiveRoomTileBounds();
+    const auto bounds = LiveRoomTileBounds(Frame());
     if (!bounds) return std::nullopt;
     return FlightRoom{.bounds = *bounds,
-                      .ceiling = VS::Battle::Ai::roomAiState->flight_ceiling};
+                      .ceiling = Frame().room->flight_ceiling};
   }
   [[nodiscard]] std::optional<std::uint16_t> TileFlags(int x,
                                                        int z) const override {
@@ -160,7 +159,7 @@ class LiveFlightWorld final : public FlightMovementWorld {
     return frame.tileFlags[z][x];
   }
   [[nodiscard]] Field::TerrainGrid Terrain() const override {
-    return CurrentTerrain();
+    return CurrentTerrain(Frame());
   }
   [[nodiscard]] std::optional<FlightTargetRecord> TargetRecord(
       int actor_id) const override {
@@ -188,7 +187,8 @@ class LiveFlightWorld final : public FlightMovementWorld {
   }
   [[nodiscard]] int ResolveDirectionalMovement(FlightMover& mover, int angle,
                                                int mode) override {
-    Run(mover, [&] { ResolveLiveDirectionalMovement(&state_, angle, mode); });
+    Run(mover,
+        [&] { ResolveLiveDirectionalMovement(Frame(), &state_, angle, mode); });
     return Frame().movementResult;
   }
   [[nodiscard]] int DestinationOccupancy(FlightMover& mover,
@@ -196,30 +196,32 @@ class LiveFlightWorld final : public FlightMovementWorld {
     int occupancy = 0;
     Run(mover, [&] {
       occupancy = LiveDestinationOccupancy(
-          reinterpret_cast<VS::Battle::Ai::MoveTargetView*>(&state_), tile);
+          Frame(), reinterpret_cast<VS::Battle::Ai::MoveTargetView*>(&state_),
+          tile);
     });
     return occupancy;
   }
   void IssueCommand(FlightMover& mover, int intent) override {
-    Run(mover, [&] { IssueLiveActorCommand(&state_, intent); });
+    Run(mover, [&] { IssueLiveActorCommand(Frame(), &state_, intent); });
   }
   void Recover(FlightMover& mover) override {
-    Run(mover, [&] { RecoverLiveMovement(&state_); });
+    Run(mover, [&] { RecoverLiveMovement(Frame(), &state_); });
   }
   void ReleaseReservations(FlightMover& mover) override {
     Run(mover, [&] { ReleaseLiveActorAiReservations(&state_); });
   }
   void BeginTerrainMovement(FlightMover& mover) override {
-    Run(mover, [&] { BeginLiveAiTerrainMovement(&state_); });
+    Run(mover, [&] { BeginLiveAiTerrainMovement(Frame(), &state_); });
   }
   void BeginAlternateTerrainMovement(FlightMover& mover) override {
-    Run(mover, [&] { BeginLiveAiAlternateTerrainMovement(&state_); });
+    Run(mover, [&] { BeginLiveAiAlternateTerrainMovement(Frame(), &state_); });
   }
   void MoveTowardDestinationTile(FlightMover& mover, int angle) override {
-    Run(mover, [&] { MoveLiveActorTowardDestinationTile(&state_, angle); });
+    Run(mover,
+        [&] { MoveLiveActorTowardDestinationTile(Frame(), &state_, angle); });
   }
   void BeginGroundMovement(FlightMover& mover, int angle) override {
-    Run(mover, [&] { BeginLiveAiGroundMovement(&state_, angle); });
+    Run(mover, [&] { BeginLiveAiGroundMovement(Frame(), &state_, angle); });
   }
 
  private:
@@ -241,8 +243,8 @@ AiState& RequireState(AiState* state) {
 
 // Runs a typed routine over the state's mover and stores it back.
 template <typename Routine>
-auto Update(AiState& state, Routine routine) {
-  LiveFlightWorld world(state);
+auto Update(FrameContext& frame, AiState& state, Routine routine) {
+  LiveFlightWorld world(frame, state);
   auto mover = Load(state);
   const auto result = routine(world, mover);
   Store(mover, state);
@@ -250,10 +252,11 @@ auto Update(AiState& state, Routine routine) {
 }
 }  // namespace
 
-int IsLiveFlightDirectionObstructed(VS::Battle::Ai::ActorAiState* state,
+int IsLiveFlightDirectionObstructed(VS::Battle::Ai::FrameContext& frame,
+                                    VS::Battle::Ai::ActorAiState* state,
                                     int direction, int ahead) {
   auto& live = RequireState(state);
-  LiveFlightWorld world(live);
+  LiveFlightWorld world(frame, live);
   const auto answer =
       FlightDirectionObstruction(world, Load(live), direction, ahead != 0);
   Require(answer.has_value(),
@@ -261,19 +264,22 @@ int IsLiveFlightDirectionObstructed(VS::Battle::Ai::ActorAiState* state,
   return *answer;
 }
 
-int CanLiveActorFlyInDirection(VS::Battle::Ai::ActorAiState* state,
+int CanLiveActorFlyInDirection(VS::Battle::Ai::FrameContext& frame,
+                               VS::Battle::Ai::ActorAiState* state,
                                int direction) {
   auto& live = RequireState(state);
-  LiveFlightWorld world(live);
+  LiveFlightWorld world(frame, live);
   const auto open = CanFlyInDirection(world, Load(live), direction);
   Require(open.has_value(), "AI flight test refused its direction or room");
   return *open ? 1 : 0;
 }
 
-int UpdateLiveFlightGroundTransition(VS::Battle::Ai::ActorAiState* state,
+int UpdateLiveFlightGroundTransition(VS::Battle::Ai::FrameContext& frame,
+                                     VS::Battle::Ai::ActorAiState* state,
                                      int angle, int mode) {
   const auto changed = Update(
-      RequireState(state), [&](FlightMovementWorld& world, FlightMover& mover) {
+      frame, RequireState(state),
+      [&](FlightMovementWorld& world, FlightMover& mover) {
         return UpdateFlightGroundTransition(world, mover, angle, mode != 0);
       });
   Require(changed.has_value(),
@@ -281,20 +287,23 @@ int UpdateLiveFlightGroundTransition(VS::Battle::Ai::ActorAiState* state,
   return *changed ? 1 : 0;
 }
 
-void UpdateLiveFlightMovement(VS::Battle::Ai::ActorAiState* state, int angle) {
-  const bool done = Update(RequireState(state),
+void UpdateLiveFlightMovement(VS::Battle::Ai::FrameContext& frame,
+                              VS::Battle::Ai::ActorAiState* state, int angle) {
+  const bool done = Update(frame, RequireState(state),
                            [&](FlightMovementWorld& world, FlightMover& mover) {
                              return UpdateFlightMovement(world, mover, angle);
                            });
   Require(done, "AI flight movement refused its room, actors or model");
 }
 
-void UpdateLiveFlightDirectionalMovement(VS::Battle::Ai::ActorAiState* state,
+void UpdateLiveFlightDirectionalMovement(VS::Battle::Ai::FrameContext& frame,
+                                         VS::Battle::Ai::ActorAiState* state,
                                          int angle) {
-  const bool done = Update(
-      RequireState(state), [&](FlightMovementWorld& world, FlightMover& mover) {
-        return UpdateFlightDirectionalMovement(world, mover, angle);
-      });
+  const bool done =
+      Update(frame, RequireState(state),
+             [&](FlightMovementWorld& world, FlightMover& mover) {
+               return UpdateFlightDirectionalMovement(world, mover, angle);
+             });
   Require(done, "AI flight movement refused its room, actors or model");
 }
 }  // namespace VS::Battle::Ai

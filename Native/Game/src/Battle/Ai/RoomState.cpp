@@ -67,9 +67,9 @@ struct RoomAiStorage {
                        [VS::Battle::Ai::kRoomGridSide];
 };
 
-void ClearRoomAiBindings() {
-  memset(&VS::Battle::Ai::LiveFrameContext(), 0,
-         sizeof VS::Battle::Ai::LiveFrameContext());
+void ClearRoomAiBindings();
+
+void ClearRoomAiTables() {
   VS::Battle::Ai::roomAiState = nullptr;
   VS::Battle::Ai::tileFlagMap = nullptr;
   VS::Battle::Ai::specialTerrainHeights = nullptr;
@@ -104,6 +104,29 @@ std::optional<VS::Battle::Ai::RoomFloorTrigger> FloorTrigger(
 // bindings publish the map to the generated AI code that still reads them.
 class BattleRuntime final : public VS::Battle::Ai::RoomAiRuntime {
  public:
+  [[nodiscard]] VS::Battle::Ai::FrameContinuation FrameContinuation() const {
+    return continuation_;
+  }
+
+  [[nodiscard]] bool CommitFrameContinuation(
+      const VS::Battle::Ai::FrameContinuation& continuation) {
+    if (continuation.room_generation != continuation_.room_generation) {
+      VS::Core::Warnf("ai", "Discarding AI work from a retired room");
+      return false;
+    }
+    continuation_.work = continuation.work;
+    return true;
+  }
+
+  void ClearFrameContinuation() {
+    continuation_.work = {};
+    ++continuation_.room_generation;
+  }
+
+  void RestoreMovementRandomState(std::uint32_t state) {
+    continuation_.work.randomState = state;
+  }
+
   [[nodiscard]] RoomAiSource CurrentRoom() const override {
     RoomAiSource source;
     if (const VS::Field::MpdCollisionHeader* extent =
@@ -156,6 +179,7 @@ class BattleRuntime final : public VS::Battle::Ai::RoomAiRuntime {
         storage->heights[z][x] = grid.heights[z][x];
       }
     }
+    ClearFrameContinuation();
     VS::Battle::Ai::roomAiState = &storage->state;
     VS::Battle::Ai::tileFlagMap = storage->flags;
     VS::Battle::Ai::specialTerrainHeights = storage->heights;
@@ -198,7 +222,8 @@ class BattleRuntime final : public VS::Battle::Ai::RoomAiRuntime {
   }
 
   void RefreshDerivedRoomState() override {
-    VS::Battle::Ai::CacheLiveActorAiWorkingState();
+    VS::Battle::Ai::LiveFrameOperation frame;
+    VS::Battle::Ai::CacheLiveActorAiWorkingState(frame);
     VS::Battle::Ai::BuildLiveAiTerrainHeightsWithWorkspace();
     VS::Battle::Ai::UpdateLiveRouteGateAvailability();
   }
@@ -213,12 +238,26 @@ class BattleRuntime final : public VS::Battle::Ai::RoomAiRuntime {
   }
 
   void ReleaseRoomAiMap() override {
-    if (VS::Battle::Ai::roomAiState != nullptr) {
-      VS::Core::Memory::FreeLiveFromLowEnd(VS::Battle::Ai::roomAiState);
-    }
+    auto* state = VS::Battle::Ai::roomAiState;
     ClearRoomAiBindings();
+    if (state != nullptr) {
+      VS::Core::Memory::FreeLiveFromLowEnd(state);
+    }
   }
+
+ private:
+  VS::Battle::Ai::FrameContinuation continuation_{.room_generation = 1};
 };
+
+BattleRuntime& Runtime() {
+  static BattleRuntime runtime;
+  return runtime;
+}
+
+void ClearRoomAiBindings() {
+  Runtime().ClearFrameContinuation();
+  ClearRoomAiTables();
+}
 
 class BattleReactionDelays final : public VS::Battle::Ai::ActorReactionDelays {
  public:
@@ -238,8 +277,22 @@ class BattleReactionDelays final : public VS::Battle::Ai::ActorReactionDelays {
 }  // namespace
 
 VS::Battle::Ai::RoomAiRuntime& VS::Battle::Ai::BattleRoomAiRuntime() {
-  static BattleRuntime runtime;
-  return runtime;
+  return Runtime();
+}
+
+VS::Battle::Ai::FrameContinuation
+VS::Battle::Ai::CaptureLiveFrameContinuation() {
+  return Runtime().FrameContinuation();
+}
+
+bool VS::Battle::Ai::CommitLiveFrameContinuation(
+    const FrameContinuation& continuation) {
+  return Runtime().CommitFrameContinuation(continuation);
+}
+
+void VS::Battle::Ai::RestoreLiveMovementRandomState(std::uint32_t state) {
+  VS::Battle::Ai::savedMovementRandomState = static_cast<int>(state);
+  Runtime().RestoreMovementRandomState(state);
 }
 
 VS::Battle::Ai::ActorReactionDelays&

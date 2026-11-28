@@ -32,7 +32,7 @@ struct AuxiliaryPerceptionFixture {
       VS::Field::gimmickInstances;
   decltype(VS::Battle::Ai::actorAiStates) saved_states =
       VS::Battle::Ai::actorAiStates;
-  VS::Battle::Ai::FrameContext saved_frame = VS::Battle::Ai::LiveFrameContext();
+  VS::Battle::Ai::FrameContext frame{};
   std::array<VS::Actors::ActorRecord, 2> records{};
   std::array<VS::Battle::Actor, 3> actors{};
   VS::Battle::Ai::ActorAiState owner{};
@@ -50,7 +50,6 @@ struct AuxiliaryPerceptionFixture {
                 nullptr);
     std::fill_n(VS::Battle::Ai::actorAiStates.begin(), saved_states.size(),
                 nullptr);
-    auto& frame = VS::Battle::Ai::LiveFrameContext();
     frame = {};
     frame.tileFlags = flags;
     frame.actors[0] = VS::Battle::Ai::actorAiStates[0] = &owner;
@@ -63,6 +62,14 @@ struct AuxiliaryPerceptionFixture {
     actors[0].model = &records[0].instance;
     actors[1].id = 2;
     actors[1].model = &records[1].instance;
+    if (auxiliary_target) {
+      SetAuxiliary(2, records[1].instance.position);
+      actors[1].model =
+          reinterpret_cast<VS::Actors::ModelInstance*>(&auxiliary);
+      actors[1].kind = 0x10;
+      actors[1].model_id = 0xFE;
+      VS::Actors::actorRecords[2] = nullptr;
+    }
     REQUIRE(VS::Actors::InstallLiveActorInstance(
                 0, &actors[0], VS::Actors::ActorShape::kEquipped) !=
             VS::Actors::SpawnedActor::kNone);
@@ -81,13 +88,11 @@ struct AuxiliaryPerceptionFixture {
     TargetView().point_height = -96;
     TargetView().body_height = 128;
     TargetView().radius = 16;
-    if (auxiliary_target) {
-      SetAuxiliary(2, records[1].instance.position);
-      actors[1].model =
-          reinterpret_cast<VS::Actors::ModelInstance*>(&auxiliary);
-      actors[1].kind = 0x10;
-      actors[1].model_id = 0xFE;
-      VS::Actors::actorRecords[2] = nullptr;
+    target.actor_id = 2;
+    REQUIRE(VS::Actors::BindLiveActorAiState(
+        VS::Actors::LiveActorIdentity(&actors[0]), &owner));
+    if (target_ai) {
+      REQUIRE(VS::Actors::BindLiveActorAiState(actors[0].next, &target));
     }
   }
 
@@ -101,7 +106,6 @@ struct AuxiliaryPerceptionFixture {
               VS::Field::gimmickInstances.begin());
     std::copy(saved_states.begin(), saved_states.end(),
               VS::Battle::Ai::actorAiStates.begin());
-    VS::Battle::Ai::LiveFrameContext() = saved_frame;
     VS::Core::Gte::Reset();
   }
 
@@ -128,7 +132,9 @@ struct AuxiliaryPerceptionFixture {
     REQUIRE(actors[1].next != VS::Actors::SpawnedActor::kNone);
     View().distances_squared[3] = blocking ? 48 * 48 : 96 * 96 + 48 * 48;
   }
-  void Update() { VS::Battle::Ai::UpdateLiveTargetPerception(&View(), 2); }
+  void Update() {
+    VS::Battle::Ai::UpdateLiveTargetPerception(frame, &View(), 2);
+  }
 };
 }  // namespace
 

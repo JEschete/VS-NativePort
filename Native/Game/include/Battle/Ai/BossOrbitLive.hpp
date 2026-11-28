@@ -2,6 +2,7 @@
 // Hand-maintained (tools/port/owned.csv).
 
 namespace VS::Battle::Ai {
+struct FrameContext;
 struct ActorAiState;
 struct OrbitTrackingView;
 struct RadialRetreatView;
@@ -14,14 +15,18 @@ struct RadialRetreatView;
 // input; the original read through the missing pointer.
 namespace VS::Battle::Ai {
 // func_800E7698.
-int UpdateLiveBossRadialRetreat(VS::Battle::Ai::RadialRetreatView* state);
+int UpdateLiveBossRadialRetreat(VS::Battle::Ai::FrameContext& frame,
+                                VS::Battle::Ai::RadialRetreatView* state);
 
 // func_800E78F4.
-int IsLiveBossActionReady(VS::Battle::Ai::ActorAiState* state);
+int IsLiveBossActionReady(VS::Battle::Ai::FrameContext& frame,
+                          VS::Battle::Ai::ActorAiState* state);
 
 // func_800E7960.
-void UpdateLiveBossOrbitTracking(VS::Battle::Ai::OrbitTrackingView* state);
+void UpdateLiveBossOrbitTracking(VS::Battle::Ai::FrameContext& frame,
+                                 VS::Battle::Ai::OrbitTrackingView* state);
 
 // func_800E7F8C: the boss's decision callback; always 1.
-int UpdateLiveOrbitingBossBehavior(VS::Battle::Ai::ActorAiState* state);
+int UpdateLiveOrbitingBossBehavior(VS::Battle::Ai::FrameContext& frame,
+                                   VS::Battle::Ai::ActorAiState* state);
 }  // namespace VS::Battle::Ai

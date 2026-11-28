@@ -9,6 +9,7 @@ namespace VS::Battle {
 struct Actor;
 }  // namespace VS::Battle
 namespace VS::Battle::Ai {
+struct FrameContext;
 struct ActorAiState;
 struct PerceptionUpdateView;
 struct ReactionView;
@@ -31,8 +32,10 @@ void FreeLiveActorInstanceAi(
     ActorAiTeardown teardown = ActorAiTeardown::kRoomExit);
 void AllocateLiveOrbitingBossState(VS::Battle::Ai::SettingsView* state);
 void SetLiveActorAiReactionWithDelay(
+    VS::Battle::Ai::FrameContext& frame,
     VS::Battle::Ai::PerceptionUpdateView* state, int value, int range);
-void MakeLiveTargetHostile(VS::Battle::Ai::ReactionView* state, int target);
+void MakeLiveTargetHostile(VS::Battle::Ai::FrameContext& frame,
+                           VS::Battle::Ai::ReactionView* state, int target);
 void RefreshLiveActorAiReservations(int actor_id);
 // The battle module's pointer table stores this binding (0x800E6EB0).
 void ReleaseLiveActorAiContactOccupancy(int actor_id);

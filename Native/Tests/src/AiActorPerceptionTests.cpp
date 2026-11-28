@@ -177,7 +177,7 @@ struct CapturedPerceptionFixture {
   decltype(ai::actorAiStates) saved_states = ai::actorAiStates;
   decltype(VS::Field::gimmickInstances) saved_gimmicks =
       VS::Field::gimmickInstances;
-  ai::FrameContext saved_frame = ai::LiveFrameContext();
+  ai::FrameContext frame{};
   std::array<VS::Battle::Actor, 4> actors{};
   std::array<VS::Battle::ActorStats, 4> stats{};
   std::array<VS::Actors::ActorRecord, 4> models{};
@@ -192,7 +192,6 @@ struct CapturedPerceptionFixture {
     VS::Actors::actorRecords.fill(nullptr);
     ai::actorAiStates.fill(nullptr);
     VS::Field::gimmickInstances.fill(nullptr);
-    auto& frame = ai::LiveFrameContext();
     frame = {};
     frame.tileFlags = flags.data();
     frame.heightMap = heights.data();
@@ -228,7 +227,6 @@ struct CapturedPerceptionFixture {
     VS::Actors::actorRecords = saved_records;
     ai::actorAiStates = saved_states;
     VS::Field::gimmickInstances = saved_gimmicks;
-    ai::LiveFrameContext() = saved_frame;
   }
   ai::PerceptionView& View() {
     return reinterpret_cast<ai::PerceptionView&>(states[kObserver]);
@@ -255,7 +253,8 @@ ai::PerceivingObserver CapturedObserver() {
 std::pair<ai::TargetPerceptionInputs, ai::TargetPerceptionInputs>
 DistinctPerceptionInputs() {
   CapturedPerceptionFixture fixture;
-  auto first = ai::CaptureLiveTargetPerceptionInputs(fixture.View());
+  auto first =
+      ai::CaptureLiveTargetPerceptionInputs(fixture.frame, fixture.View());
   fixture.models[kTarget].instance.position.vz = 512;
   fixture.states[kTarget].point_height = 32;
   fixture.states[kTarget].body_height = 32;
@@ -264,7 +263,7 @@ DistinctPerceptionInputs() {
     std::fill(std::begin(row), std::end(row), 0x3FF);
   }
   return {std::move(first),
-          ai::CaptureLiveTargetPerceptionInputs(fixture.View())};
+          ai::CaptureLiveTargetPerceptionInputs(fixture.frame, fixture.View())};
 }
 }  // namespace
 
@@ -329,11 +328,11 @@ TEST_CASE("Perception owns ordered actor occluders and their stable identities",
   fixture.actors[kBlocker].id = 15;
   fixture.models[kBlocker].instance.position.vz = 128;
   ai::TargetPerceptionContext first(
-      ai::CaptureLiveTargetPerceptionInputs(fixture.View()));
+      ai::CaptureLiveTargetPerceptionInputs(fixture.frame, fixture.View()));
   fixture.models[kBlocker].instance.position.vx = 1024;
   fixture.actors[kObserver].next = VS::Actors::SpawnedActor::kNone;
   ai::TargetPerceptionContext second(
-      ai::CaptureLiveTargetPerceptionInputs(fixture.View()));
+      ai::CaptureLiveTargetPerceptionInputs(fixture.frame, fixture.View()));
   auto first_observer = CapturedObserver();
   first_observer.distances_squared[kBlocker] = 128 * 128;
   first_observer.distances_squared[15] = kFar;
@@ -354,7 +353,7 @@ TEST_CASE(
     std::fill(std::begin(row), std::end(row), 0x3FF);
   }
   ai::TargetPerceptionContext expected(
-      ai::CaptureLiveTargetPerceptionInputs(fixture.View()));
+      ai::CaptureLiveTargetPerceptionInputs(fixture.frame, fixture.View()));
   auto observer = CapturedObserver();
   REQUIRE(ai::UpdateTargetPerception(expected, observer, kTarget));
   VS::Actors::ActorRecord foreign_model{};
@@ -364,9 +363,9 @@ TEST_CASE(
   fixture.actors[kTarget].model = &foreign_model.instance;
   VS::Actors::actorRecords[kTarget] = &foreign_model;
   ai::actorAiStates[kTarget] = &foreign_state;
-  ai::LiveFrameContext().actors[kTarget] = &foreign_state;
+  fixture.frame.actors[kTarget] = &foreign_state;
   VS::Field::gimmickInstances[kTarget] = &foreign_gimmick;
-  ai::UpdateLiveTargetPerception(&fixture.View(), kTarget);
+  ai::UpdateLiveTargetPerception(fixture.frame, &fixture.View(), kTarget);
   CHECK(fixture.View().distances_squared[kTarget] ==
         observer.distances_squared[kTarget]);
   CHECK(fixture.View().phase == observer.phase);
@@ -386,7 +385,7 @@ TEST_CASE("Perception captures the retained auxiliary gimmick's model fields",
   VS::Field::gimmickInstances[kTarget] = &gimmick;
   fixture.Publish(kTarget, VS::Actors::ActorShape::kAuxiliary);
   ai::TargetPerceptionContext expected(
-      ai::CaptureLiveTargetPerceptionInputs(fixture.View()));
+      ai::CaptureLiveTargetPerceptionInputs(fixture.frame, fixture.View()));
   auto observer = CapturedObserver();
   REQUIRE(ai::UpdateTargetPerception(expected, observer, kTarget));
   VS::Field::GimmickInstance foreign{};
@@ -394,7 +393,7 @@ TEST_CASE("Perception captures the retained auxiliary gimmick's model fields",
   fixture.actors[kTarget].model =
       reinterpret_cast<VS::Actors::ModelInstance*>(&foreign);
   VS::Field::gimmickInstances[kTarget] = &foreign;
-  ai::UpdateLiveTargetPerception(&fixture.View(), kTarget);
+  ai::UpdateLiveTargetPerception(fixture.frame, &fixture.View(), kTarget);
   CHECK(fixture.View().distances_squared[kTarget] ==
         observer.distances_squared[kTarget]);
   CHECK(ai::DecodePerceivedRelation(fixture.View().relations[kTarget].word) ==
@@ -1557,7 +1556,7 @@ TEST_CASE("Actor perception pass refuses a remembered record past its end",
 namespace {
 struct LivePerceptionFixture {
   decltype(VS::Battle::actors) saved_actors = VS::Battle::actors;
-  VS::Battle::Ai::FrameContext saved_frame = VS::Battle::Ai::LiveFrameContext();
+  VS::Battle::Ai::FrameContext frame{};
   decltype(VS::Battle::Ai::roomAiState) saved_room =
       VS::Battle::Ai::roomAiState;
   int saved_engaged = VS::Battle::Ai::candidateEngagedThisUpdate;
@@ -1568,15 +1567,14 @@ struct LivePerceptionFixture {
 
   LivePerceptionFixture() {
     std::fill_n(VS::Battle::actors.begin(), saved_actors.size(), nullptr);
-    auto& frame = VS::Battle::Ai::LiveFrameContext();
     std::fill_n(frame.actors, VS::Battle::Ai::kFrameActorSlots, nullptr);
     VS::Battle::Ai::roomAiState = &room;
+    frame.room = &room;
   }
 
   ~LivePerceptionFixture() {
     std::copy(saved_actors.begin(), saved_actors.end(),
               VS::Battle::actors.begin());
-    VS::Battle::Ai::LiveFrameContext() = saved_frame;
     VS::Battle::Ai::roomAiState = saved_room;
     VS::Battle::Ai::candidateEngagedThisUpdate = saved_engaged;
   }
@@ -1589,7 +1587,7 @@ TEST_CASE("Actor perception Live pass resets the room without actors",
   fixture.room.readiness_level = 5;
   fixture.room.approach_moves = 9;
   VS::Battle::Ai::candidateEngagedThisUpdate = 1;
-  ai::UpdateLiveActorPerception();
+  ai::UpdateLiveActorPerception(fixture.frame);
   CHECK(fixture.room.readiness_level == 6);
   CHECK(fixture.room.approach_moves == 0);
   CHECK(VS::Battle::Ai::candidateEngagedThisUpdate == 0);
@@ -1610,10 +1608,10 @@ TEST_CASE("Actor perception Live pass keeps the AI state's other fields",
   fixture.actor.stats = &fixture.stats;
   fixture.stats.action_recovery_timer = 77;
   VS::Battle::actors[0] = &fixture.actor;
-  VS::Battle::Ai::LiveFrameContext().actors[kTarget] = &state;
+  fixture.frame.actors[kTarget] = &state;
   const VS::Battle::Ai::ActorAiState before = state;
 
-  ai::UpdateLiveActorPerception();
+  ai::UpdateLiveActorPerception(fixture.frame);
   CHECK(fixture.actor.command_flags == 0xFC);
   CHECK(state.action_delay == 77);
   const auto& view =

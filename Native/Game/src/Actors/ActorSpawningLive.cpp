@@ -1223,6 +1223,14 @@ Battle::Ai::ActorAiState* LiveActorAiState(SpawnedActor actor) {
   return LiveActorHandles().AiState(actor);
 }
 
+std::optional<ActorAiBinding> CaptureLiveActorAiBinding(SpawnedActor actor) {
+  return LiveActorHandles().AiBinding(actor);
+}
+
+Battle::Ai::ActorAiState* ResolveLiveActorAiBinding(ActorAiBinding binding) {
+  return LiveActorHandles().ResolveAiBinding(binding);
+}
+
 bool BindLiveActorAiState(SpawnedActor actor, Battle::Ai::ActorAiState* state) {
   if (!LiveActorHandles().BindAiState(actor, state)) {
     WarnActorRefused("BindActorAiState",

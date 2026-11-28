@@ -87,15 +87,6 @@ AiState& State(void* view) {
   return *static_cast<AiState*>(view);
 }
 
-FrameContext& Frame() { return LiveFrameContext(); }
-
-std::optional<std::array<RouteGateEnd, kRouteGateEndCount>> LiveGateEnds() {
-  if (VS::Battle::Ai::routeGates == nullptr) return std::nullopt;
-  return DecodeRouteGateEnds(
-      std::span<const RouteGateEndRecord, kRouteGateEndCount>(
-          VS::Battle::Ai::routeGates, kRouteGateEndCount));
-}
-
 AreaRouteActor Load(const AiState& state) {
   std::uint32_t exit = 0;
   std::memcpy(&exit, state.route_exit_bytes.data(), sizeof(exit));
@@ -141,9 +132,10 @@ void Store(const AreaRouteActor& actor, AiState& state) {
 
 // The room's AI frame, route table and platforms, and the actor's state for
 // the occupancy query.
-class LiveAreaRouteWorld final : public AreaRouteWorld {
+class LiveAreaRouteWorld final : public LiveFrameWorld<AreaRouteWorld> {
  public:
-  explicit LiveAreaRouteWorld(AiState& state) : state_(state) {}
+  LiveAreaRouteWorld(FrameContext& frame, AiState& state)
+      : LiveFrameWorld(frame), state_(state) {}
 
   [[nodiscard]] std::optional<AreaRouteEndpoints> Route(
       int index) const override {
@@ -165,17 +157,17 @@ class LiveAreaRouteWorld final : public AreaRouteWorld {
   }
   [[nodiscard]] std::optional<std::uint8_t> TerrainRegionCell(
       int x, int z) const override {
-    return LiveTerrainRegionCell(x, z);
+    return LiveTerrainRegionCell(Frame(), x, z);
   }
   [[nodiscard]] NavigationDirectionCodes DirectionCodes() const override {
-    return LiveDirectionCodes();
+    return LiveDirectionCodes(Frame());
   }
   [[nodiscard]] std::uint8_t RouteStepDirection(int kind) const override {
     return VS::Battle::Ai::routeStepDirections[static_cast<std::size_t>(kind)];
   }
   [[nodiscard]] std::optional<std::array<RouteGateEnd, kRouteGateEndCount>>
   RouteGateEnds() const override {
-    return LiveGateEnds();
+    return Frame().route_gate_ends;
   }
   [[nodiscard]] std::vector<Field::PlatformContact> PlatformPositions()
       const override {
@@ -194,15 +186,16 @@ class LiveAreaRouteWorld final : public AreaRouteWorld {
       const AreaRouteActor& actor, std::uint32_t tile) override {
     Store(actor, state_);
     return LiveDestinationOccupancy(
-        reinterpret_cast<VS::Battle::Ai::MoveTargetView*>(&state_), tile);
+        Frame(), reinterpret_cast<VS::Battle::Ai::MoveTargetView*>(&state_),
+        tile);
   }
   [[nodiscard]] bool HasActor(int slot) const override {
-    return Frame().actors[slot] != nullptr;
+    return Frame().Actor(static_cast<std::size_t>(slot)) != nullptr;
   }
   [[nodiscard]] std::optional<AreaRoutePoint> ActorPosition(
       int slot) const override {
-    const auto* position =
-        static_cast<const SVECTOR*>(Frame().actors[slot]->native_pointer60);
+    const auto* position = static_cast<const SVECTOR*>(
+        Frame().Actor(static_cast<std::size_t>(slot))->native_pointer60);
     if (position == nullptr) return std::nullopt;
     return AreaRoutePoint{.x = position->vx, .z = position->vz};
   }
@@ -212,30 +205,32 @@ class LiveAreaRouteWorld final : public AreaRouteWorld {
 };
 
 // The room's terrain regions and the actor's directional movement.
-class LiveHeightFilteredMoveWorld final : public HeightFilteredMoveWorld {
+class LiveHeightFilteredMoveWorld final
+    : public LiveFrameWorld<HeightFilteredMoveWorld> {
  public:
-  explicit LiveHeightFilteredMoveWorld(AiState& state) : state_(state) {}
+  LiveHeightFilteredMoveWorld(FrameContext& frame, AiState& state)
+      : LiveFrameWorld(frame), state_(state) {}
 
   [[nodiscard]] std::optional<std::uint8_t> TerrainRegionCell(
       int x, int z) const override {
-    return LiveTerrainRegionCell(x, z);
+    return LiveTerrainRegionCell(Frame(), x, z);
   }
   void SetTerrainRegionCell(int x, int z, std::uint8_t value) override {
     std::uint8_t* cell = Frame().terrainRegions != nullptr
-                             ? FindTerrainRegionCell(x, z)
+                             ? FindTerrainRegionCell(Frame(), x, z)
                              : nullptr;
     Require(cell != nullptr, "AI height filter writes outside the regions");
     *cell = value;
   }
   [[nodiscard]] NavigationDirectionCodes DirectionCodes() const override {
-    return LiveDirectionCodes();
+    return LiveDirectionCodes(Frame());
   }
   [[nodiscard]] Field::TerrainGrid Terrain() const override {
-    return CurrentTerrain();
+    return CurrentTerrain(Frame());
   }
   [[nodiscard]] std::optional<DirectionalMoveOutcome> MoveInDirection(
       int angle) override {
-    ResolveLiveDirectionalMovement(&state_, angle, 0);
+    ResolveLiveDirectionalMovement(Frame(), &state_, angle, 0);
     return DirectionalMoveOutcome{
         .movement_result = Frame().movementResult,
         .heading = static_cast<std::uint16_t>(state_.heading)};
@@ -254,28 +249,30 @@ std::uint32_t TileWord(const VS::Battle::Ai::RouteGateTile* tile) {
 }
 }  // namespace
 
-std::optional<RouteGateEnd> FindLiveNearestRouteGateEnd(int platform,
-                                                        std::int32_t world_x,
-                                                        std::int32_t world_z) {
-  const auto ends = LiveGateEnds();
+std::optional<RouteGateEnd> FindLiveNearestRouteGateEnd(
+    VS::Battle::Ai::FrameContext& frame, int platform, std::int32_t world_x,
+    std::int32_t world_z) {
+  const auto& ends = frame.route_gate_ends;
   if (!ends) return std::nullopt;
   return FindNearestRouteGateEntry(*ends, platform, world_x, world_z);
 }
 
-std::optional<int> FindLiveRouteGateLink(std::uint32_t tile,
+std::optional<int> FindLiveRouteGateLink(VS::Battle::Ai::FrameContext& frame,
+                                         std::uint32_t tile,
                                          bool match_entry_end) {
-  const auto ends = LiveGateEnds();
+  const auto& ends = frame.route_gate_ends;
   if (!ends) return std::nullopt;
   const auto positions = Field::CollectLiveMovingPlatformPositions();
   return FindRouteGateAtTile(*ends, positions, tile, match_entry_end);
 }
 
-void ResolveLiveRouteGateExit(VS::Battle::Ai::RouteGateTile* entry_tile,
+void ResolveLiveRouteGateExit(VS::Battle::Ai::FrameContext& frame,
+                              VS::Battle::Ai::RouteGateTile* entry_tile,
                               VS::Battle::Ai::RouteGateTile* exit_tile) {
   Require(exit_tile != nullptr, "AI route link exit requires a tile");
   const auto entry = TileWord(entry_tile);
-  const auto ends =
-      Required(LiveGateEnds(), "AI route link exit requires the room's links");
+  const auto ends = Required(frame.route_gate_ends,
+                             "AI route link exit requires the room's links");
   const auto exit = ResolveRouteGateExit(ends, entry);
   if (!exit) {
     std::memcpy(exit_tile, &entry, sizeof(entry));
@@ -286,26 +283,29 @@ void ResolveLiveRouteGateExit(VS::Battle::Ai::RouteGateTile* entry_tile,
   exit_tile->opaque2 = exit->z;
 }
 
-void FindLiveNearestRouteGateEntry(int platform, int world_x, int world_z,
+void FindLiveNearestRouteGateEntry(VS::Battle::Ai::FrameContext& frame,
+                                   int platform, int world_x, int world_z,
                                    VS::Battle::Ai::RouteGateTile* entry_tile) {
   Require(entry_tile != nullptr, "AI route link entry requires a tile");
   const auto end =
-      Required(FindLiveNearestRouteGateEnd(platform, world_x, world_z),
+      Required(FindLiveNearestRouteGateEnd(frame, platform, world_x, world_z),
                "AI route link entry refused its platform or room");
   entry_tile->opaque0 = end.x;
   entry_tile->opaque2 = end.z;
 }
 
-int FindLiveRouteGateAtTile(std::intptr_t /*state*/, unsigned int tile,
+int FindLiveRouteGateAtTile(VS::Battle::Ai::FrameContext& frame,
+                            std::intptr_t /*state*/, unsigned int tile,
                             int match_entry_end) {
-  return Required(FindLiveRouteGateLink(tile, match_entry_end != 0),
+  return Required(FindLiveRouteGateLink(frame, tile, match_entry_end != 0),
                   "AI route link lookup refused its room or platforms");
 }
 
-int ResolveLiveNavigationAreaRoute(VS::Battle::Ai::AreaRouteView* view,
+int ResolveLiveNavigationAreaRoute(VS::Battle::Ai::FrameContext& frame,
+                                   VS::Battle::Ai::AreaRouteView* view,
                                    int index, int area) {
   auto& state = State(view);
-  LiveAreaRouteWorld world(state);
+  LiveAreaRouteWorld world(frame, state);
   auto actor = Load(state);
   const auto intent = ResolveNavigationAreaRoute(world, actor, index, area);
   Store(actor, state);
@@ -313,9 +313,10 @@ int ResolveLiveNavigationAreaRoute(VS::Battle::Ai::AreaRouteView* view,
       Required(intent, "AI area route refused its room or actor"));
 }
 
-void UpdateLiveNavigationAreaMovement(VS::Battle::Ai::TerrainMoveView* view) {
+void UpdateLiveNavigationAreaMovement(VS::Battle::Ai::FrameContext& frame,
+                                      VS::Battle::Ai::TerrainMoveView* view) {
   auto& state = State(view);
-  LiveAreaRouteWorld world(state);
+  LiveAreaRouteWorld world(frame, state);
   AreaMovementActor actor{.route = Load(state),
                           .is_stuck = state.is_stuck,
                           .near_target_detour = state.allows_detours,
@@ -329,40 +330,41 @@ void UpdateLiveNavigationAreaMovement(VS::Battle::Ai::TerrainMoveView* view) {
       Required(step, "AI area movement refused its room or actor");
   switch (movement.action) {
     case AreaMovementAction::kHeightFilteredDirections:
-      MoveLiveWithHeightFilteredDirections(view);
+      MoveLiveWithHeightFilteredDirections(frame, view);
       return;
     case AreaMovementAction::kGroundMovement:
       RefreshLiveAiMovementCooldown(view);
-      BeginLiveAiGroundMovement(&state, movement.value);
+      BeginLiveAiGroundMovement(frame, &state, movement.value);
       return;
     case AreaMovementAction::kCommand:
       RefreshLiveAiMovementCooldown(view);
-      IssueLiveActorCommand(&state, movement.value);
+      IssueLiveActorCommand(frame, &state, movement.value);
       return;
     case AreaMovementAction::kDirectionalMovement:
       // The original cleared only the first cache byte, 0x1F8003D0.
-      if (movement.clear_direction_cache) Frame().walk_valid = 0;
-      ResolveLiveDirectionalMovement(&state, movement.value, 0);
+      if (movement.clear_direction_cache) frame.walk_valid = 0;
+      ResolveLiveDirectionalMovement(frame, &state, movement.value, 0);
       return;
   }
   Require(false, "AI area movement chose no movement");
 }
 
-unsigned char FilterLiveDirectionsByGroundHeight(unsigned char mask,
-                                                 unsigned int tile,
-                                                 int maximum_height) {
-  return Required(
-      FilterDirectionsByGroundHeight(mask, tile, maximum_height,
-                                     LiveDirectionCodes(), CurrentTerrain()),
-      "AI height filter refused its terrain");
+unsigned char FilterLiveDirectionsByGroundHeight(
+    VS::Battle::Ai::FrameContext& frame, unsigned char mask, unsigned int tile,
+    int maximum_height) {
+  return Required(FilterDirectionsByGroundHeight(mask, tile, maximum_height,
+                                                 LiveDirectionCodes(frame),
+                                                 CurrentTerrain(frame)),
+                  "AI height filter refused its terrain");
 }
 
 void MoveLiveWithHeightFilteredDirections(
+    VS::Battle::Ai::FrameContext& frame,
     VS::Battle::Ai::TerrainMoveView* view) {
   auto& state = State(view);
   // The original named the actor before the move, which may replace it.
   auto* actor = view->actor;
-  LiveHeightFilteredMoveWorld world(state);
+  LiveHeightFilteredMoveWorld world(frame, state);
   const auto move = Required(
       MoveWithHeightFilteredDirections(world, {.tile = state.tile.word,
                                                .x = state.position.vx,

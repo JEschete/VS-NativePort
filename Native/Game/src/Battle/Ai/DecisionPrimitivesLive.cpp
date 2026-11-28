@@ -287,15 +287,13 @@ void PromoteLiveRandomizedActionCandidate(VS::Battle::Ai::ActionPlanView* state,
   ranking.Apply();
 }
 
-int NextLiveActorRandomMasked(int range) {
-  FrameContext* frame = &LiveFrameContext();
-  Require(frame != nullptr, "AI random draw requires the frame state");
-  ActorRandomState random{.accumulator = frame->randomState,
-                          .step = frame->lastBudgetTick};
+int NextLiveActorRandomMasked(VS::Battle::Ai::FrameContext& frame, int range) {
+  ActorRandomState random{.accumulator = frame.randomState,
+                          .step = frame.lastBudgetTick};
   const std::optional<int> value = NextActorRandomMasked(random, range);
   Require(value.has_value(),
           "AI random draw requires a positive range and a bounded sum");
-  frame->randomState = random.accumulator;
+  frame.randomState = random.accumulator;
   return *value;
 }
 

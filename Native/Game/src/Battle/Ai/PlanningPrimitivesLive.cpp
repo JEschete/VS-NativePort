@@ -31,6 +31,7 @@
 #include "Battle/Ai/AiViews.hpp"
 #include "Battle/Ai/ConditionSnapshotBinding.hpp"
 #include "Battle/Ai/DecisionPrimitivesLive.hpp"
+#include "Battle/Ai/FrameUpdateLive.hpp"
 #include "Battle/Ai/LiveRequire.hpp"
 #include "Battle/Ai/MovementBehaviorLive.hpp"
 #include "Battle/Ai/OrbitingBoss.hpp"
@@ -457,10 +458,13 @@ class LiveCandidateList final : public CandidateList {
   VS::Battle::Ai::ActorAiState& state_;
 };
 
-class LiveActorActionPlan final : public ActorActionPlanHost {
+class LiveActorActionPlan final : public LiveFrameWorld<ActorActionPlanHost> {
  public:
-  explicit LiveActorActionPlan(VS::Battle::Ai::ActorAiState& state)
-      : state_(state), initial_stats_(state.stats), list_(state) {}
+  LiveActorActionPlan(FrameContext& frame, VS::Battle::Ai::ActorAiState& state)
+      : LiveFrameWorld(frame),
+        state_(state),
+        initial_stats_(state.stats),
+        list_(state) {}
 
   CandidateList& Candidates() override { return list_; }
   void ResetFallbackCache() override {
@@ -566,12 +570,13 @@ class LiveActorActionPlan final : public ActorActionPlanHost {
   }
   int Random() override { return VS::Core::NextBiosRand(); }
   void RefreshReadiness() override {
-    Require(RefreshLiveActionCandidateReadiness(&state_).has_value(),
+    Require(RefreshLiveActionCandidateReadiness(Frame(), &state_).has_value(),
             "Action plan requires valid candidate readiness");
   }
   void SetPlanMode(std::uint8_t mode) override { state_.plan_mode = mode; }
   void SelectMovement() override {
     SelectLiveActionMovementMode(
+        Frame(),
         reinterpret_cast<VS::Battle::Ai::CandidateReadinessView*>(&state_));
   }
   bool BeginArenaAdjustment() override {
@@ -1070,10 +1075,14 @@ class LiveCandidateEnumeration final : public CandidateEnumerationHost {
   std::size_t visited_ = 0;
 };
 
-class LiveCandidateReadiness final : public CandidateReadinessHost {
+class LiveCandidateReadiness final
+    : public LiveFrameWorld<CandidateReadinessHost> {
  public:
-  explicit LiveCandidateReadiness(VS::Battle::Ai::ActorAiState& state)
-      : state_(state), room_(VS::Battle::Ai::roomAiState) {
+  LiveCandidateReadiness(FrameContext& frame,
+                         VS::Battle::Ai::ActorAiState& state)
+      : LiveFrameWorld(frame),
+        state_(state),
+        room_(VS::Battle::Ai::roomAiState) {
     for (std::size_t index = 0;
          index < std::size(VS::Battle::Ai::actorAiStates); ++index) {
       if (VS::Battle::Ai::actorAiStates[index] == &state_) slot_ = index;
@@ -1138,6 +1147,7 @@ class LiveCandidateReadiness final : public CandidateReadinessHost {
       return false;
     }
     SelectLiveActionMovementMode(
+        Frame(),
         reinterpret_cast<VS::Battle::Ai::CandidateReadinessView*>(&state_));
     return Valid();
   }
@@ -1317,7 +1327,7 @@ int LiveActorEquipmentDpRatio(const VS::Battle::Ai::ActionTiming* rows,
 }
 
 std::optional<bool> RefreshLiveActionCandidateReadiness(
-    VS::Battle::Ai::ActorAiState* state) {
+    VS::Battle::Ai::FrameContext& frame, VS::Battle::Ai::ActorAiState* state) {
   if (!ReadablePlanningRecord(state) ||
       state->actor_id >= kCandidateTargetSlots || state->candidate_count < 0 ||
       state->candidate_count > static_cast<int>(kCandidateCapacity) ||
@@ -1326,7 +1336,7 @@ std::optional<bool> RefreshLiveActionCandidateReadiness(
     VS::Core::Debugf("ai", "AI readiness state/count/room is unavailable");
     return std::nullopt;
   }
-  LiveCandidateReadiness host(*state);
+  LiveCandidateReadiness host(frame, *state);
   return RefreshActionCandidateReadiness(host);
 }
 
@@ -1475,10 +1485,11 @@ void RestoreLivePlanningActorStats() {
   InvalidateLivePlanningStatsSnapshot();
 }
 
-void BuildLiveActorActionPlan(VS::Battle::Ai::ActorAiState* state) {
+void BuildLiveActorActionPlan(VS::Battle::Ai::FrameContext& frame,
+                              VS::Battle::Ai::ActorAiState* state) {
   Require(ReadablePlanningRecord(state),
           "Action planning requires a complete deciding actor state");
-  LiveActorActionPlan host(*state);
+  LiveActorActionPlan host(frame, *state);
   Require(BuildActorActionPlan(host),
           "Actor action planning refused invalid inputs");
 }
@@ -1594,8 +1605,10 @@ void BuildLiveAiActionMetadata(VS::Battle::Ai::ActorAiState* state) {
 
 int VS::Battle::Ai::RefreshActionCandidateReadinessEntry(
     VS::Battle::Ai::CandidateReadinessView* state) {
+  LiveFrameOperation frame;
+  CaptureLiveActorAiQueryInputs(frame);
   return VS::Battle::Ai::RefreshLiveActionCandidateReadiness(
-             reinterpret_cast<VS::Battle::Ai::ActorAiState*>(state))
+             frame, reinterpret_cast<VS::Battle::Ai::ActorAiState*>(state))
       .value_or(false);
 }
 
@@ -1663,7 +1676,9 @@ void VS::Battle::Ai::EnumerateActionCandidatesEntry(
 
 void VS::Battle::Ai::BuildActorActionPlanEntry(
     VS::Battle::Ai::ActorAiState* state) {
-  VS::Battle::Ai::BuildLiveActorActionPlan(state);
+  LiveFrameOperation frame;
+  CaptureLiveActorAiQueryInputs(frame);
+  VS::Battle::Ai::BuildLiveActorActionPlan(frame, state);
 }
 
 void VS::Battle::Ai::ReconcileCompletedActionPlanEntry(

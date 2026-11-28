@@ -4,6 +4,7 @@
 #include "Battle/Ai/ActorPerception.hpp"
 
 namespace VS::Battle::Ai {
+struct FrameContext;
 struct PerceptionView;
 }  // namespace VS::Battle::Ai
 
@@ -14,12 +15,13 @@ struct PerceptionView;
 // original read through a missing pointer or past a table there.
 namespace VS::Battle::Ai {
 [[nodiscard]] TargetPerceptionInputs CaptureLiveTargetPerceptionInputs(
-    const PerceptionView& observer);
+    VS::Battle::Ai::FrameContext& frame, const PerceptionView& observer);
 
 // func_800D87E8.
-void UpdateLiveTargetPerception(VS::Battle::Ai::PerceptionView* state,
+void UpdateLiveTargetPerception(VS::Battle::Ai::FrameContext& frame,
+                                VS::Battle::Ai::PerceptionView* state,
                                 int target);
 
 // func_800D8EF4: the frame's perception pass over the battle actor list.
-void UpdateLiveActorPerception();
+void UpdateLiveActorPerception(VS::Battle::Ai::FrameContext& frame);
 }  // namespace VS::Battle::Ai

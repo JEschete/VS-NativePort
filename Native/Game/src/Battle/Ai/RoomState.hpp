@@ -8,6 +8,7 @@
 #include "Actors/ShpModel.hpp"
 #include "Battle/Actor.hpp"
 #include "Battle/Ai/AiState.hpp"
+#include "Battle/Ai/FrameUpdateLive.hpp"
 #include "Battle/Ai/Navigation.hpp"
 #include "Battle/Ai/Perception.hpp"
 #include "Field/Gimmicks.hpp"

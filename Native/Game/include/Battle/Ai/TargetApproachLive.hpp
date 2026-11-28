@@ -2,6 +2,7 @@
 // Hand-maintained (tools/port/owned.csv).
 
 namespace VS::Battle::Ai {
+struct FrameContext;
 struct MovementDecisionView;
 struct TargetApproachView;
 }  // namespace VS::Battle::Ai
@@ -13,10 +14,12 @@ struct TargetApproachView;
 // the actor tables.
 namespace VS::Battle::Ai {
 // func_800E24EC.
-int UpdateLiveTargetApproachMovement(VS::Battle::Ai::TargetApproachView* state,
+int UpdateLiveTargetApproachMovement(VS::Battle::Ai::FrameContext& frame,
+                                     VS::Battle::Ai::TargetApproachView* state,
                                      int option);
 
 // func_800E2B2C.
-int UpdateLiveTargetFacing(VS::Battle::Ai::MovementDecisionView* state,
+int UpdateLiveTargetFacing(VS::Battle::Ai::FrameContext& frame,
+                           VS::Battle::Ai::MovementDecisionView* state,
                            int target);
 }  // namespace VS::Battle::Ai

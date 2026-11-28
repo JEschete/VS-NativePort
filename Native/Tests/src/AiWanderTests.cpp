@@ -1015,14 +1015,13 @@ TEST_CASE("Wander movement refuses missing room bounds or tile flags",
 
 namespace {
 struct LiveFrameFixture {
-  VS::Battle::Ai::FrameContext saved = VS::Battle::Ai::LiveFrameContext();
+  VS::Battle::Ai::FrameContext frame{};
   std::uint16_t flags[32][32]{};
   std::uint16_t heights[32][32]{};
   std::array<std::uint8_t, std::size_t{32} * 32U> regions{};
   int room_data = 0;
 
   LiveFrameFixture() {
-    auto& frame = VS::Battle::Ai::LiveFrameContext();
     for (auto& row : flags) {
       for (auto& cell : row) cell = 1;
     }
@@ -1034,7 +1033,6 @@ struct LiveFrameFixture {
     frame.roomBounds = 32U | (32U << 8);
     frame.roomData = &room_data;
   }
-  ~LiveFrameFixture() { VS::Battle::Ai::LiveFrameContext() = saved; }
   LiveFrameFixture(const LiveFrameFixture&) = delete;
   LiveFrameFixture& operator=(const LiveFrameFixture&) = delete;
 };
@@ -1045,10 +1043,10 @@ TEST_CASE("Live height filtering reads the frame's codes and terrain",
   LiveFrameFixture fixture;
   fixture.heights[9][10] = kHeight192;
   fixture.heights[10][9] = kHeight128;
-  CHECK(ai::FilterLiveDirectionsByGroundHeight(0x05, Tile(10, 10), 128) ==
-        0x04);
-  CHECK(ai::FilterLiveDirectionsByGroundHeight(0x05, Tile(10, 10), 127) ==
-        0x00);
+  CHECK(ai::FilterLiveDirectionsByGroundHeight(fixture.frame, 0x05,
+                                               Tile(10, 10), 128) == 0x04);
+  CHECK(ai::FilterLiveDirectionsByGroundHeight(fixture.frame, 0x05,
+                                               Tile(10, 10), 127) == 0x00);
 }
 
 TEST_CASE("Live wander choices write the chain back to the AI state",
@@ -1062,12 +1060,14 @@ TEST_CASE("Live wander choices write the chain back to the AI state",
   view->goal.word = Tile(1, 1);
   view->wander_heading = -1;
   view->x = 0x1234;
-  CHECK(ai::ChooseNextLiveWanderTile(view, Tile(10, 10), 3, 0) == 0);
+  CHECK(ai::ChooseNextLiveWanderTile(fixture.frame, view, Tile(10, 10), 3, 0) ==
+        0);
   CHECK(view->goal.word == Tile(11, 10));
   CHECK(view->wander_heading == 6);
   CHECK(view->count == 1);
   CHECK(view->x == 0x1234);
-  CHECK(ai::ChooseNextLiveWanderTile(view, Tile(10, 10), 0, 0) == -1);
+  CHECK(ai::ChooseNextLiveWanderTile(fixture.frame, view, Tile(10, 10), 0, 0) ==
+        -1);
 }
 
 TEST_CASE("Live held wanderers only count the hold",
@@ -1079,11 +1079,11 @@ TEST_CASE("Live held wanderers only count the hold",
   view->model = &record;
   view->behavior_mode = 1;
   view->wander_timer = 5;
-  VS::Battle::Ai::LiveFrameContext().walk_valid = 1;
-  ai::UpdateLiveWanderMovement(view, Tile(10, 10), 3);
+  fixture.frame.walk_valid = 1;
+  ai::UpdateLiveWanderMovement(fixture.frame, view, Tile(10, 10), 3);
   CHECK(view->wander_timer == 6);
   CHECK(view->is_stuck == 0);
-  CHECK(VS::Battle::Ai::LiveFrameContext().walk_valid == 1);
+  CHECK(fixture.frame.walk_valid == 1);
 }
 
 TEST_CASE("Height filtering and wander keep their original module entries",

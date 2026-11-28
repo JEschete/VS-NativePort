@@ -17,6 +17,7 @@
 #include "Battle/Ai/BossOrbit.hpp"
 #include "Battle/Ai/DecisionPrimitivesLive.hpp"
 #include "Battle/Ai/EngagementLive.hpp"
+#include "Battle/Ai/FrameUpdateLive.hpp"
 #include "Battle/Ai/LiveRequire.hpp"
 #include "Battle/Ai/Movement.hpp"
 #include "Battle/Ai/OrbitingBoss.hpp"
@@ -153,10 +154,10 @@ VS::Battle::Ai::ArenaOrbitState& LiveOrbit() {
 // The retreat path, the player's record, the plan, the battle actor and the
 // actor's movement code. Each call taking the boss stores the boss and the
 // orbit in progress first and reloads both after.
-class LiveBossOrbitWorld final : public BossOrbitWorld {
+class LiveBossOrbitWorld final : public LiveFrameWorld<BossOrbitWorld> {
  public:
-  LiveBossOrbitWorld(AiState& state, ArenaOrbit* orbit)
-      : state_(state), orbit_(orbit) {}
+  LiveBossOrbitWorld(FrameContext& frame, AiState& state, ArenaOrbit* orbit)
+      : LiveFrameWorld(frame), state_(state), orbit_(orbit) {}
 
   [[nodiscard]] std::optional<RetreatStep> RetreatPathStep(
       int step) const override {
@@ -206,11 +207,12 @@ class LiveBossOrbitWorld final : public BossOrbitWorld {
     Run(boss, [&] { DisengageLiveActor(&state_); });
   }
   void IssueCommand(OrbitingBoss& boss, CommandIntent intent) override {
-    Run(boss,
-        [&] { IssueLiveActorCommand(&state_, static_cast<int>(intent)); });
+    Run(boss, [&] {
+      IssueLiveActorCommand(Frame(), &state_, static_cast<int>(intent));
+    });
   }
   void RecoverMovement(OrbitingBoss& boss) override {
-    Run(boss, [&] { RecoverLiveMovement(&state_); });
+    Run(boss, [&] { RecoverLiveMovement(Frame(), &state_); });
   }
   [[nodiscard]] std::uint8_t Progress() const override {
     return State::LiveScriptFlag(kArenaProgressFlag);
@@ -267,9 +269,10 @@ AiState& StateOf(void* state) {
 // Runs a typed routine over the state's boss and the arena orbit, stores
 // both back and aborts when the routine refused.
 template <typename Routine>
-bool UpdateWithOrbit(AiState& state, const char* refusal, Routine routine) {
+bool UpdateWithOrbit(FrameContext& frame, AiState& state, const char* refusal,
+                     Routine routine) {
   ArenaOrbit orbit = LoadOrbit(LiveOrbit());
-  LiveBossOrbitWorld world(state, &orbit);
+  LiveBossOrbitWorld world(frame, state, &orbit);
   OrbitingBoss boss = Load(state);
   const std::optional<bool> result = routine(world, boss, orbit);
   Store(boss, state);
@@ -283,9 +286,10 @@ std::optional<bool> Succeeded(bool done) {
 }
 }  // namespace
 
-int UpdateLiveBossRadialRetreat(VS::Battle::Ai::RadialRetreatView* state) {
+int UpdateLiveBossRadialRetreat(VS::Battle::Ai::FrameContext& frame,
+                                VS::Battle::Ai::RadialRetreatView* state) {
   return UpdateWithOrbit(
-             StateOf(state),
+             frame, StateOf(state),
              "AI boss retreat requires a model and a path step "
              "inside the retreat path",
              [](BossOrbitWorld& world, OrbitingBoss& boss, ArenaOrbit& orbit) {
@@ -295,9 +299,10 @@ int UpdateLiveBossRadialRetreat(VS::Battle::Ai::RadialRetreatView* state) {
              : 0;
 }
 
-int IsLiveBossActionReady(VS::Battle::Ai::ActorAiState* state) {
+int IsLiveBossActionReady(VS::Battle::Ai::FrameContext& frame,
+                          VS::Battle::Ai::ActorAiState* state) {
   AiState& actor = StateOf(state);
-  LiveBossOrbitWorld world(actor, nullptr);
+  LiveBossOrbitWorld world(frame, actor, nullptr);
   OrbitingBoss boss = Load(actor);
   const std::optional<bool> ready = IsBossActionReady(world, boss);
   Store(boss, actor);
@@ -306,9 +311,10 @@ int IsLiveBossActionReady(VS::Battle::Ai::ActorAiState* state) {
   return *ready ? 1 : 0;
 }
 
-void UpdateLiveBossOrbitTracking(VS::Battle::Ai::OrbitTrackingView* state) {
+void UpdateLiveBossOrbitTracking(VS::Battle::Ai::FrameContext& frame,
+                                 VS::Battle::Ai::OrbitTrackingView* state) {
   (void)UpdateWithOrbit(
-      StateOf(state),
+      frame, StateOf(state),
       "AI boss orbit requires a model, stats, the player's record, its first "
       "candidate and the room state",
       [](BossOrbitWorld& world, OrbitingBoss& boss, ArenaOrbit& orbit) {
@@ -316,9 +322,10 @@ void UpdateLiveBossOrbitTracking(VS::Battle::Ai::OrbitTrackingView* state) {
       });
 }
 
-int UpdateLiveOrbitingBossBehavior(VS::Battle::Ai::ActorAiState* state) {
+int UpdateLiveOrbitingBossBehavior(VS::Battle::Ai::FrameContext& frame,
+                                   VS::Battle::Ai::ActorAiState* state) {
   (void)UpdateWithOrbit(
-      StateOf(state),
+      frame, StateOf(state),
       "AI orbiting boss refused its model, stats, path step, player's record, "
       "first candidate, room state or battle actor",
       [](BossOrbitWorld& world, OrbitingBoss& boss, ArenaOrbit& orbit) {

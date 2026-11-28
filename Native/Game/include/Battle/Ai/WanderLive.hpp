@@ -4,6 +4,7 @@
 #include "Battle/Ai/Wander.hpp"
 
 namespace VS::Battle::Ai {
+struct FrameContext;
 struct WanderView;
 }  // namespace VS::Battle::Ai
 
@@ -13,10 +14,12 @@ struct WanderView;
 // input; the original read past the room's maps.
 namespace VS::Battle::Ai {
 // func_800E1BB8. The fourth argument is unused, as in the original.
-int ChooseNextLiveWanderTile(VS::Battle::Ai::WanderView* state,
+int ChooseNextLiveWanderTile(VS::Battle::Ai::FrameContext& frame,
+                             VS::Battle::Ai::WanderView* state,
                              unsigned int tile, unsigned int range, int unused);
 
 // func_800E1EAC.
-void UpdateLiveWanderMovement(VS::Battle::Ai::WanderView* state,
+void UpdateLiveWanderMovement(VS::Battle::Ai::FrameContext& frame,
+                              VS::Battle::Ai::WanderView* state,
                               unsigned int tile, unsigned int range);
 }  // namespace VS::Battle::Ai

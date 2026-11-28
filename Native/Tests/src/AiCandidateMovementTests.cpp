@@ -18,6 +18,7 @@
 #include "Battle/Ai/AiViews.hpp"
 #include "Battle/Ai/CandidateMovement.hpp"
 #include "Battle/Ai/CandidateMovementLive.hpp"
+#include "Battle/Ai/FrameUpdateLive.hpp"
 #include "Content/ModuleData.hpp"
 
 namespace {
@@ -797,12 +798,14 @@ TEST_CASE(
     "Candidate movement live empty path does not require a candidate or alter "
     "state",
     "[candidate-movement][live]") {
+  ai::FrameContext frame;
   VS::Battle::Ai::ActorAiState state{};
   state.run_requested = 8;
   state.guarding = 9;
   state.guard_delay = 10;
   state.movement_target = 7;
   CHECK(ai::MoveLiveForActionCandidate(
+            frame,
             reinterpret_cast<VS::Battle::Ai::CandidateMovementView*>(&state),
             nullptr) == 0);
   CHECK(state.run_requested == 8);

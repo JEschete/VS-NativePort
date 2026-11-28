@@ -18,6 +18,7 @@
 #include <catch2/generators/catch_generators_range.hpp>
 
 #include "Battle/Ai/AiState.hpp"
+#include "Battle/Ai/FrameUpdateLive.hpp"
 #include "Battle/Ai/MovementBehavior.hpp"
 #include "Battle/Ai/MovementBehaviorLive.hpp"
 #include "Legacy/Psx.hpp"
@@ -953,6 +954,7 @@ TEST_CASE("Live facing cosine matches the core", "[ai][movement]") {
 }
 
 TEST_CASE("Live movement entry stores the wander reset", "[ai][movement]") {
+  ai::FrameContext frame;
   auto live = std::make_unique<VS::Battle::Ai::ActorAiState>();
   live->current_movement_mode = 0;
   live->requested_movement_mode = 0;
@@ -962,7 +964,7 @@ TEST_CASE("Live movement entry stores the wander reset", "[ai][movement]") {
   live->wander_cooldown = 4;
   std::fill(std::begin(live->movement_mode_counters),
             std::end(live->movement_mode_counters), 0x5A);
-  CHECK(ai::SetLiveMovementBehavior(live.get(), 3) == 6);
+  CHECK(ai::SetLiveMovementBehavior(frame, live.get(), 3) == 6);
   CHECK(live->current_movement_mode == 3);
   CHECK(live->requested_movement_mode == 3);
   CHECK(live->wander_phase == 0);
@@ -970,7 +972,7 @@ TEST_CASE("Live movement entry stores the wander reset", "[ai][movement]") {
   CHECK(live->navigation_flags == 0xFFFFF3DEu);
   CHECK(live->movement_mode_counters[6] == 0);
   CHECK(live->movement_mode_counters[5] == 0x5A);
-  CHECK(ai::SetLiveMovementBehavior(live.get(), 3) == 3);
+  CHECK(ai::SetLiveMovementBehavior(frame, live.get(), 3) == 3);
 }
 
 TEST_CASE("Action movement selection moves in place for patrol combat",

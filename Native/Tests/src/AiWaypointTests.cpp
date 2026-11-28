@@ -11,6 +11,7 @@
 #include <catch2/generators/catch_generators.hpp>
 
 #include "Battle/Ai/AiViews.hpp"
+#include "Battle/Ai/FrameUpdateLive.hpp"
 #include "Battle/Ai/Navigation.hpp"
 #include "Battle/Ai/Waypoints.hpp"
 #include "Battle/Ai/WaypointsLive.hpp"
@@ -313,6 +314,8 @@ TEST_CASE("Live waypoint search writes only the nearest active tile",
   auto* const saved_heights = VS::Battle::Ai::specialTerrainHeights;
   Waypoints waypoints{};
   std::uint16_t heights[32][32]{};
+  ai::FrameContext frame;
+  frame.heightMap = heights;
   VS::Battle::Ai::roomWaypoints = waypoints.data();
   VS::Battle::Ai::specialTerrainHeights = heights;
   VS::Battle::Ai::ActorAiState state{};
@@ -324,13 +327,13 @@ TEST_CASE("Live waypoint search writes only the nearest active tile",
       reinterpret_cast<VS::Battle::Ai::WaypointSearchView*>(&state);
 
   waypoints[1] = Waypoint(9, 9, false);
-  ai::FindLiveNearestActiveWaypoint(view, &destination);
+  ai::FindLiveNearestActiveWaypoint(frame, view, &destination);
   CHECK(destination.x == 0xAA);
   CHECK(destination.z == 0xBB);
 
   waypoints[3] = Waypoint(6, 4);
   waypoints[5] = Waypoint(4, 5);
-  ai::FindLiveNearestActiveWaypoint(view, &destination);
+  ai::FindLiveNearestActiveWaypoint(frame, view, &destination);
   CHECK(destination.x == 4);
   CHECK(destination.reserved1 == 0x11);
   CHECK(destination.z == 5);

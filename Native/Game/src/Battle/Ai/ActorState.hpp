@@ -10,6 +10,7 @@
 
 namespace VS::Battle::Ai {
 struct ActorAiState;
+struct FrameContext;
 struct RoomAiState;
 
 // One wander setting's move period, rest period and rate.
@@ -24,7 +25,7 @@ inline constexpr std::size_t kWanderTimingBytes = 0x6;
 static_assert(sizeof(WanderTiming) == kWanderTimingBytes,
               "WanderTiming must keep its PS1 layout");
 
-using DecisionCallback = int (*)(ActorAiState*);
+using DecisionCallback = int (*)(FrameContext&, ActorAiState*);
 
 inline constexpr std::size_t kTerrainRejectMaskBytes = 1284;
 inline constexpr std::size_t kPerceptionRangeTableWords = 320;

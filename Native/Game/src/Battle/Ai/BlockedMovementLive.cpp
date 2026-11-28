@@ -91,26 +91,28 @@ void Store(const BlockedMover& mover, AiState& state) {
 
 // The actor's movement primitives; the state they see is the one the
 // routine reads, which they do not change.
-class LiveAdjacentDestinationWorld final : public AdjacentDestinationWorld {
+class LiveAdjacentDestinationWorld final
+    : public LiveFrameWorld<AdjacentDestinationWorld> {
  public:
-  explicit LiveAdjacentDestinationWorld(VS::Battle::Ai::MoveTargetView& state)
-      : state_(state) {}
+  LiveAdjacentDestinationWorld(FrameContext& frame,
+                               VS::Battle::Ai::MoveTargetView& state)
+      : LiveFrameWorld(frame), state_(state) {}
 
   [[nodiscard]] NavigationDirectionCodes DirectionCodes() const override {
-    return LiveDirectionCodes();
+    return LiveDirectionCodes(Frame());
   }
   [[nodiscard]] std::optional<int> CanTraverseTileEdge(std::uint32_t from,
                                                        std::uint32_t to,
                                                        int direction) override {
-    return CanTraverseLiveTileEdge(&state_, from, to, direction);
+    return CanTraverseLiveTileEdge(Frame(), &state_, from, to, direction);
   }
   [[nodiscard]] std::optional<int> DestinationOccupancy(
       std::uint32_t tile) override {
-    return LiveDestinationOccupancy(&state_, tile);
+    return LiveDestinationOccupancy(Frame(), &state_, tile);
   }
   [[nodiscard]] std::optional<std::uint32_t> FindGapLandingTile(
       std::uint32_t tile, int direction, std::uint32_t from) override {
-    return FindLiveGapLandingTile(&state_, tile, direction, from);
+    return FindLiveGapLandingTile(Frame(), &state_, tile, direction, from);
   }
 
  private:
@@ -119,24 +121,26 @@ class LiveAdjacentDestinationWorld final : public AdjacentDestinationWorld {
 
 // The room's AI frame and the actor's movement code. Each call taking the
 // mover stores it into the AI state first and reloads it after.
-class LiveBlockedMovementWorld final : public BlockedMovementWorld {
+class LiveBlockedMovementWorld final
+    : public LiveFrameWorld<BlockedMovementWorld> {
  public:
-  explicit LiveBlockedMovementWorld(AiState& state) : state_(state) {}
+  LiveBlockedMovementWorld(FrameContext& frame, AiState& state)
+      : LiveFrameWorld(frame), state_(state) {}
 
   [[nodiscard]] NavigationDirectionCodes DirectionCodes() const override {
-    return LiveDirectionCodes();
+    return LiveDirectionCodes(Frame());
   }
   [[nodiscard]] bool HasArenaOrbit() const override {
     return VS::Battle::Ai::arenaOrbit != nullptr;
   }
   [[nodiscard]] int NextRandomMasked(int range) override {
-    return NextLiveActorRandomMasked(range);
+    return NextLiveActorRandomMasked(Frame(), range);
   }
   [[nodiscard]] std::optional<int> DestinationOccupancy(
       BlockedMover& mover, std::uint32_t tile) override {
     int occupancy = 0;
     Run(mover, [&] {
-      occupancy = LiveDestinationOccupancy(MoveTarget(state_), tile);
+      occupancy = LiveDestinationOccupancy(Frame(), MoveTarget(state_), tile);
     });
     return occupancy;
   }
@@ -144,7 +148,7 @@ class LiveBlockedMovementWorld final : public BlockedMovementWorld {
     Run(mover, [&] { ForgetLiveAiActionTarget(&state_); });
   }
   void DispatchLocomotion(BlockedMover& mover) override {
-    Run(mover, [&] { DispatchLiveAiLocomotionMode(&state_, 0, 0); });
+    Run(mover, [&] { DispatchLiveAiLocomotionMode(Frame(), &state_, 0, 0); });
   }
 
  private:
@@ -160,10 +164,10 @@ class LiveBlockedMovementWorld final : public BlockedMovementWorld {
 }  // namespace
 
 unsigned int FindLiveAdjacentMovementDestination(
-    VS::Battle::Ai::MoveTargetView* state, int first, int second,
-    unsigned int direction) {
+    VS::Battle::Ai::FrameContext& frame, VS::Battle::Ai::MoveTargetView* state,
+    int first, int second, unsigned int direction) {
   Require(state != nullptr, "AI adjacent destination requires an AI state");
-  LiveAdjacentDestinationWorld world(*state);
+  LiveAdjacentDestinationWorld world(frame, *state);
   const auto destination = FindAdjacentMovementDestination(
       world,
       {.movement_disabled = state->movement_disabled != 0,
@@ -185,18 +189,23 @@ int IsLiveMovementHistoryStalled(VS::Battle::Ai::PerceptionUpdateView* state) {
   return IsMovementHistoryStalled(history) ? 1 : 0;
 }
 
-void SaveLiveMovementRandomState() {
+void SaveLiveMovementRandomState(VS::Battle::Ai::FrameContext& frame) {
+  if (!frame.RoomBindingIsCurrent()) {
+    Core::Errorf("ai", "Cannot save movement RNG from a retired room query");
+    return;
+  }
   MovementRandomStates states{
-      .frame = LiveFrameContext().randomState,
+      .frame = frame.randomState,
       .saved = VS::Battle::Ai::savedMovementRandomState};
   SaveMovementRandomState(states);
   VS::Battle::Ai::savedMovementRandomState = states.saved;
 }
 
-int TryRecoverLiveBlockedMovement(VS::Battle::Ai::BlockedRecoveryView* state) {
+int TryRecoverLiveBlockedMovement(VS::Battle::Ai::FrameContext& frame,
+                                  VS::Battle::Ai::BlockedRecoveryView* state) {
   Require(state != nullptr, "AI blocked movement requires an AI state");
   auto& ai_state = *reinterpret_cast<AiState*>(state);
-  LiveBlockedMovementWorld world(ai_state);
+  LiveBlockedMovementWorld world(frame, ai_state);
   auto mover = Load(ai_state);
   const auto recovered = TryRecoverBlockedMovement(world, mover);
   Store(mover, ai_state);

@@ -22,7 +22,7 @@ namespace {
 struct PursuitFixture {
   decltype(VS::Actors::actorRecords) saved_models = VS::Actors::actorRecords;
   decltype(VS::Battle::actors) saved_actors = VS::Battle::actors;
-  VS::Battle::Ai::FrameContext saved_frame = VS::Battle::Ai::LiveFrameContext();
+  VS::Battle::Ai::FrameContext frame{};
   decltype(VS::Field::roomData.moving_platforms) saved_platforms =
       VS::Field::roomData.moving_platforms;
   decltype(VS::Field::roomData.header.moving_platforms_length)
@@ -37,12 +37,11 @@ struct PursuitFixture {
   PursuitFixture() {
     std::fill_n(VS::Actors::actorRecords.begin(), saved_models.size(), nullptr);
     std::fill_n(VS::Battle::actors.begin(), saved_actors.size(), nullptr);
-    std::fill_n(VS::Battle::Ai::LiveFrameContext().actors,
-                VS::Battle::Ai::kFrameActorSlots, nullptr);
+    std::fill_n(frame.actors, VS::Battle::Ai::kFrameActorSlots, nullptr);
     for (unsigned index = 0; index < states.size(); ++index) {
       VS::Actors::actorRecords[index] = &models[index];
       VS::Battle::actors[index] = &actors[index];
-      VS::Battle::Ai::LiveFrameContext().actors[index] = &states[index];
+      frame.actors[index] = &states[index];
       actors[index].id = static_cast<int>(index);
       states[index].actor_id = static_cast<std::uint8_t>(index);
       states[index].actor =
@@ -72,7 +71,6 @@ struct PursuitFixture {
               VS::Actors::actorRecords.begin());
     std::copy(saved_actors.begin(), saved_actors.end(),
               VS::Battle::actors.begin());
-    VS::Battle::Ai::LiveFrameContext() = saved_frame;
     VS::Field::roomData.moving_platforms = saved_platforms;
     VS::Field::roomData.header.moving_platforms_length = saved_platform_bytes;
     VS::Battle::Ai::routeGates = saved_gates;
@@ -95,6 +93,7 @@ struct PursuitFixture {
     gates[group * 4 + 3].tile_z = 6;
     gates[group * 4 + 2].tile_x = static_cast<std::uint8_t>(12 + group);
     gates[group * 4 + 2].tile_z = static_cast<std::uint8_t>(9 + group);
+    frame.route_gate_ends = VS::Battle::Ai::DecodeRouteGateEnds(gates);
   }
 };
 }  // namespace
@@ -106,7 +105,7 @@ TEST_CASE("Pursuit refresh reads signed position halfwords in subtile units",
   fixture.models[1].instance.movement_mode = planned ? 1 : 0;
   fixture.Approach().reserved_f5[0] = 0x55;
   fixture.Approach().reserved_f7[0] = 0x66;
-  VS::Battle::Ai::RefreshLiveAiTargetTile(&fixture.Approach());
+  VS::Battle::Ai::RefreshLiveAiTargetTile(fixture.frame, &fixture.Approach());
   CHECK(fixture.Approach().target_tile_x == (planned ? 254 : 19));
   CHECK(fixture.Approach().target_tile_z == (planned ? 3 : 253));
   CHECK(fixture.Approach().reserved_f5[0] == 0x55);
@@ -119,9 +118,9 @@ TEST_CASE(
   PursuitFixture fixture;
   fixture.Approach().target_tile_x = 17;
   fixture.Approach().target_tile_z = 18;
-  VS::Battle::Ai::LiveFrameContext().actors[1] = nullptr;
+  fixture.frame.actors[1] = nullptr;
   VS::Actors::actorRecords[1] = nullptr;
-  VS::Battle::Ai::RefreshLiveAiTargetTile(&fixture.Approach());
+  VS::Battle::Ai::RefreshLiveAiTargetTile(fixture.frame, &fixture.Approach());
   CHECK(fixture.Approach().target_tile_x == 17);
   CHECK(fixture.Approach().target_tile_z == 18);
 }
@@ -135,8 +134,8 @@ TEST_CASE("Conditional target refresh tests the requested movement mode",
   fixture.Approach().target_tile_x = 17;
   fixture.Approach().target_tile_z = 18;
   VS::Battle::Ai::RefreshLiveAiTargetTileWhenTracking(
-      reinterpret_cast<VS::Battle::Ai::PerceptionUpdateView*>(
-          &fixture.states[0]));
+      fixture.frame, reinterpret_cast<VS::Battle::Ai::PerceptionUpdateView*>(
+                         &fixture.states[0]));
   CHECK(fixture.Approach().target_tile_x == (mode == 1 ? 19 : 17));
   CHECK(fixture.Approach().target_tile_z == (mode == 1 ? 253 : 18));
 }
@@ -151,7 +150,7 @@ TEST_CASE("Pursuit refresh resolves current and planned moving-platform gates",
   model.movement_mode = planned ? 1 : 0;
   model.current_tile_layer = model.previous_tile_layer =
       static_cast<std::uint8_t>(group + 2);
-  VS::Battle::Ai::RefreshLiveAiTargetTile(&fixture.Approach());
+  VS::Battle::Ai::RefreshLiveAiTargetTile(fixture.frame, &fixture.Approach());
   CHECK(fixture.Approach().target_tile_x == (12 + group) * 2);
   CHECK(fixture.Approach().target_tile_z == (9 + group) * 2);
 }
@@ -160,12 +159,13 @@ TEST_CASE("Approach retains the original missing-cache target-zero distinction",
           "[ai][pursuit-targets]") {
   const int target = GENERATE(0, 1);
   PursuitFixture fixture;
-  VS::Battle::Ai::LiveFrameContext().actors[target] = nullptr;
+  fixture.frame.actors[target] = nullptr;
   VS::Actors::actorRecords[target] = nullptr;
   fixture.states[0].requested_movement_mode = 3;
   fixture.states[0].current_movement_mode = 2;
-  CHECK(VS::Battle::Ai::ApproachLiveActor(&fixture.states[0], target, 640, 1) ==
-        (target == 0 ? 0 : 3));
+  CHECK(VS::Battle::Ai::ApproachLiveActor(fixture.frame, &fixture.states[0],
+                                          target, 640,
+                                          1) == (target == 0 ? 0 : 3));
   CHECK(fixture.states[0].requested_movement_mode == (target == 0 ? 3 : 1));
   CHECK(fixture.states[0].current_movement_mode == (target == 0 ? 2 : 1));
 }
@@ -176,7 +176,8 @@ TEST_CASE("Approach preserves the full current or planned destination word",
   PursuitFixture fixture;
   fixture.UseVisibleInactiveTarget();
   fixture.models[1].instance.movement_mode = planned ? 1 : 0;
-  CHECK(VS::Battle::Ai::ApproachLiveActor(&fixture.states[0], 1, 640, 1) == 0);
+  CHECK(VS::Battle::Ai::ApproachLiveActor(fixture.frame, &fixture.states[0], 1,
+                                          640, 1) == 0);
   CHECK(fixture.states[0].destination.word ==
         (planned ? 0x330A0009u : 0x22060004u));
   CHECK(fixture.Approach().target_id == 1);
@@ -191,8 +192,8 @@ TEST_CASE("Approach hands a successful real consumer into the movement mode",
   const int mode = GENERATE(0, 1);
   PursuitFixture fixture;
   fixture.states[0].current_movement_mode = static_cast<std::uint8_t>(mode);
-  CHECK(VS::Battle::Ai::ApproachLiveActor(&fixture.states[0], 0, 640, 0) ==
-        (mode == 0 ? 3 : 1));
+  CHECK(VS::Battle::Ai::ApproachLiveActor(fixture.frame, &fixture.states[0], 0,
+                                          640, 0) == (mode == 0 ? 3 : 1));
   CHECK(fixture.actors[0].command_opcode == 2);
   CHECK(fixture.actors[0].command_state == 0x80);
   CHECK(fixture.states[0].requested_movement_mode == 1);
@@ -211,7 +212,8 @@ TEST_CASE("Approach platform selection preserves the original other tile bytes",
   fixture.states[0].routes_by_area = branch == 1 ? 1 : 0;
   fixture.states[0].movement_flags = branch == 2 ? 8 : 0;
   fixture.states[0].destination.word = 0xAABBCCDD;
-  CHECK(VS::Battle::Ai::ApproachLiveActor(&fixture.states[0], 1, 640, 1) == 0);
+  CHECK(VS::Battle::Ai::ApproachLiveActor(fixture.frame, &fixture.states[0], 1,
+                                          640, 1) == 0);
   const unsigned expected = branch == 0 ? 0x3309020C : 0xAA09CC0C;
   CHECK(fixture.states[0].destination.word == expected);
   CHECK(fixture.Approach().cached_destination.word == expected);

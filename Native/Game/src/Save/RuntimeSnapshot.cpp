@@ -1700,9 +1700,7 @@ std::expected<void, std::string> FinishResume() {
   std::copy(state.random.shuffle.begin(), state.random.shuffle.end(),
             VS::Core::randomShuffleTable);
   VS::Core::randomShuffleIndex = static_cast<int>(state.random.shuffle_index);
-  VS::Battle::Ai::savedMovementRandomState =
-      std::bit_cast<int>(state.random.movement_state);
-  VS::Battle::Ai::LiveFrameContext().randomState = state.random.movement_state;
+  VS::Battle::Ai::RestoreLiveMovementRandomState(state.random.movement_state);
   pending.reset();
   return {};
 }

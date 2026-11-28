@@ -285,9 +285,10 @@ VS::Battle::Ai::MovementPathView* PathView(
   return reinterpret_cast<VS::Battle::Ai::MovementPathView*>(&state);
 }
 
-int FlightTest(VS::Battle::Ai::MovementPathView* view, int direction) {
+int FlightTest(FrameContext& frame, VS::Battle::Ai::MovementPathView* view,
+               int direction) {
   return CanLiveActorFlyInDirection(
-      reinterpret_cast<VS::Battle::Ai::ActorAiState*>(view), direction);
+      frame, reinterpret_cast<VS::Battle::Ai::ActorAiState*>(view), direction);
 }
 
 const VS::Actors::ActorRecord* Model(int actor_id) {
@@ -300,11 +301,13 @@ const VS::Actors::ActorRecord* Model(int actor_id) {
 // The room's AI frame, its maps and caches.
 class LiveGroundRoom : public LiveRoomRegions<GroundNavigationWorld> {
  public:
+  using LiveRoomRegions::LiveRoomRegions;
+
   [[nodiscard]] std::uint32_t RoomBounds() const override {
     return Frame().roomBounds;
   }
   [[nodiscard]] std::optional<RoomTileBounds> RoomTileLimits() const override {
-    return LiveRoomTileBounds();
+    return LiveRoomTileBounds(Frame());
   }
   [[nodiscard]] bool HasTileMaps() const override {
     return Frame().tileFlags != nullptr && Frame().heightMap != nullptr;
@@ -313,7 +316,7 @@ class LiveGroundRoom : public LiveRoomRegions<GroundNavigationWorld> {
     return Frame().tileFlags[z][x];
   }
   [[nodiscard]] Field::TerrainGrid Terrain() const override {
-    return CurrentTerrain();
+    return CurrentTerrain(Frame());
   }
 
   [[nodiscard]] std::uint8_t WalkValid() const override {
@@ -353,7 +356,7 @@ class LiveGroundRoom : public LiveRoomRegions<GroundNavigationWorld> {
       int actor_id) const override {
     const auto* model = Model(actor_id);
     if (model == nullptr) return std::nullopt;
-    const auto* ai = Frame().actors[actor_id];
+    const auto* ai = Frame().Actor(static_cast<std::size_t>(actor_id));
     GroundCollisionActor actor{
         .has_ai_state = ai != nullptr,
         .model_moving = model->instance.movement_mode != 0 ||
@@ -400,7 +403,7 @@ class LiveGroundRoom : public LiveRoomRegions<GroundNavigationWorld> {
   }
 
   int NextRandomMasked(int range) override {
-    return NextLiveActorRandomMasked(range);
+    return NextLiveActorRandomMasked(Frame(), range);
   }
   [[nodiscard]] std::uint8_t HesitationLength(int kind) const override {
     if (kind < 0 || kind >= static_cast<int>(kHesitationKinds)) return 0;
@@ -410,13 +413,13 @@ class LiveGroundRoom : public LiveRoomRegions<GroundNavigationWorld> {
   }
 
   [[nodiscard]] bool HasRoomAiState() const override {
-    return VS::Battle::Ai::roomAiState != nullptr;
+    return Frame().room != nullptr;
   }
   [[nodiscard]] std::uint8_t ContactMask() const override {
-    return VS::Battle::Ai::roomAiState->reserved_e_prefix[0];
+    return Frame().room->reserved_e_prefix[0];
   }
   void SetContactMask(std::uint8_t mask) override {
-    VS::Battle::Ai::roomAiState->reserved_e_prefix[0] = mask;
+    Frame().room->reserved_e_prefix[0] = mask;
   }
 
   [[nodiscard]] bool HasRouteGates() const override {
@@ -429,15 +432,12 @@ class LiveGroundRoom : public LiveRoomRegions<GroundNavigationWorld> {
     return {.x = end.tile_x, .z = end.tile_z};
   }
 
- protected:
-  static FrameContext& Frame() { return LiveFrameContext(); }
-
  private:
-  static VS::Battle::Ai::ActorAiState* OtherState(int actor_id) {
+  VS::Battle::Ai::ActorAiState* OtherState(int actor_id) const {
     if (actor_id < 0 || std::cmp_greater_equal(actor_id, kFrameActorSlots)) {
       return nullptr;
     }
-    return Frame().actors[actor_id];
+    return Frame().Actor(static_cast<std::size_t>(actor_id));
   }
 
   VS::Actors::SpawnedActor cursor_ = VS::Actors::SpawnedActor::kNone;
@@ -447,55 +447,55 @@ class LiveGroundRoom : public LiveRoomRegions<GroundNavigationWorld> {
 // operation stores the navigator, runs the movement code and reloads it.
 class LiveGroundWorld final : public LiveGroundRoom {
  public:
-  explicit LiveGroundWorld(VS::Battle::Ai::ActorAiState* state)
-      : state_(state) {}
+  LiveGroundWorld(FrameContext& frame, VS::Battle::Ai::ActorAiState* state)
+      : LiveGroundRoom(frame), state_(state) {}
 
   // The original passed the actor state, which the lookup ignores.
   int FindRouteGateAtTile(GroundNavigator& /*navigator*/,
                           std::uint32_t tile) override {
-    return Required(FindLiveRouteGateLink(tile, false),
+    return Required(FindLiveRouteGateLink(Frame(), tile, false),
                     "AI route link lookup refused its room or platforms");
   }
 
   void Recover(GroundNavigator& navigator) override {
-    Run(navigator, [](VS::Battle::Ai::ActorAiState& state) {
-      RecoverLiveMovement(&state);
+    Run(navigator, [this](VS::Battle::Ai::ActorAiState& state) {
+      RecoverLiveMovement(Frame(), &state);
     });
   }
   void IssueCommand(GroundNavigator& navigator, int intent) override {
-    Run(navigator, [intent](VS::Battle::Ai::ActorAiState& state) {
-      IssueLiveActorCommand(&state, intent);
+    Run(navigator, [this, intent](VS::Battle::Ai::ActorAiState& state) {
+      IssueLiveActorCommand(Frame(), &state, intent);
     });
   }
   void UpdateNavigationAreaMovement(GroundNavigator& navigator) override {
-    Run(navigator, [](VS::Battle::Ai::ActorAiState& state) {
-      UpdateLiveNavigationAreaMovement(TerrainView(state));
+    Run(navigator, [this](VS::Battle::Ai::ActorAiState& state) {
+      UpdateLiveNavigationAreaMovement(Frame(), TerrainView(state));
     });
   }
   void MoveWithHeightFilteredDirections(GroundNavigator& navigator) override {
-    Run(navigator, [](VS::Battle::Ai::ActorAiState& state) {
-      MoveLiveWithHeightFilteredDirections(TerrainView(state));
+    Run(navigator, [this](VS::Battle::Ai::ActorAiState& state) {
+      MoveLiveWithHeightFilteredDirections(Frame(), TerrainView(state));
     });
   }
   void UpdateFlightMovement(GroundNavigator& navigator, int angle) override {
-    Run(navigator, [angle](VS::Battle::Ai::ActorAiState& state) {
-      UpdateLiveFlightMovement(&state, angle);
+    Run(navigator, [this, angle](VS::Battle::Ai::ActorAiState& state) {
+      UpdateLiveFlightMovement(Frame(), &state, angle);
     });
   }
   void UpdateFlightDirectionalMovement(GroundNavigator& navigator,
                                        int angle) override {
-    Run(navigator, [angle](VS::Battle::Ai::ActorAiState& state) {
-      UpdateLiveFlightDirectionalMovement(&state, angle);
+    Run(navigator, [this, angle](VS::Battle::Ai::ActorAiState& state) {
+      UpdateLiveFlightDirectionalMovement(Frame(), &state, angle);
     });
   }
   void MoveToRadialDestination(GroundNavigator& navigator, int angle) override {
-    Run(navigator, [angle](VS::Battle::Ai::ActorAiState& state) {
-      MoveLiveToRadialDestination(&state, angle);
+    Run(navigator, [this, angle](VS::Battle::Ai::ActorAiState& state) {
+      MoveLiveToRadialDestination(Frame(), &state, angle);
     });
   }
   void MoveAwayFromReference(GroundNavigator& navigator, int angle) override {
-    Run(navigator, [angle](VS::Battle::Ai::ActorAiState& state) {
-      MoveLiveAwayFromReference(&state, angle);
+    Run(navigator, [this, angle](VS::Battle::Ai::ActorAiState& state) {
+      MoveLiveAwayFromReference(Frame(), &state, angle);
     });
   }
   void RefreshMovementCooldown(GroundNavigator& navigator) override {
@@ -509,15 +509,15 @@ class LiveGroundWorld final : public LiveGroundRoom {
     std::uint32_t tile = 0;
     Run(navigator, [&](VS::Battle::Ai::ActorAiState& state) {
       tile = FindLiveAdjacentMovementDestination(
-          reinterpret_cast<VS::Battle::Ai::MoveTargetView*>(&state), first,
-          second, angle);
+          Frame(), reinterpret_cast<VS::Battle::Ai::MoveTargetView*>(&state),
+          first, second, angle);
     });
     return tile;
   }
   int CanFlyInDirection(GroundNavigator& navigator, int direction) override {
     int passable = 0;
     Run(navigator, [&](VS::Battle::Ai::ActorAiState& state) {
-      passable = FlightTest(PathView(state), direction);
+      passable = FlightTest(Frame(), PathView(state), direction);
     });
     return passable;
   }
@@ -540,16 +540,17 @@ class LiveGroundWorld final : public LiveGroundRoom {
 };
 
 // A C path test over the actor AI state, run as a direction probe.
-class LivePathProbe final : public GroundDirectionProbe {
+class LivePathProbe final : public LiveFrameWorld<GroundDirectionProbe> {
  public:
-  LivePathProbe(VS::Battle::Ai::ActorAiState& state, PathTest test)
-      : state_(state), test_(test) {
+  LivePathProbe(FrameContext& frame, VS::Battle::Ai::ActorAiState& state,
+                PathTest test)
+      : LiveFrameWorld(frame), state_(state), test_(test) {
     Require(test != nullptr, "AI path probe requires a native callback");
   }
   [[nodiscard]] std::optional<int> Probe(GroundNavigator& navigator,
                                          int direction) override {
     Store(navigator, state_);
-    const int result = test_(PathView(state_), direction);
+    const int result = test_(Frame(), PathView(state_), direction);
     navigator = Load(state_);
     return result;
   }
@@ -561,8 +562,9 @@ class LivePathProbe final : public GroundDirectionProbe {
 
 // Runs a mutating core routine over the state's navigator and stores it back.
 template <typename Routine>
-auto Update(VS::Battle::Ai::ActorAiState& state, Routine routine) {
-  LiveGroundWorld world(&state);
+auto Update(FrameContext& frame, VS::Battle::Ai::ActorAiState& state,
+            Routine routine) {
+  LiveGroundWorld world(frame, &state);
   auto navigator = Load(state);
   auto result = routine(world, navigator);
   Store(navigator, state);
@@ -570,45 +572,50 @@ auto Update(VS::Battle::Ai::ActorAiState& state, Routine routine) {
 }
 }  // namespace
 
-int LiveDestinationOccupancy(VS::Battle::Ai::MoveTargetView* view,
+int LiveDestinationOccupancy(VS::Battle::Ai::FrameContext& frame,
+                             VS::Battle::Ai::MoveTargetView* view,
                              unsigned int tile) {
   auto& state = State(view);
-  LiveGroundWorld world(&state);
+  LiveGroundWorld world(frame, &state);
   return Required(DestinationOccupancy(world, Load(state), tile),
                   "AI destination occupancy refused its room or actors");
 }
 
-int CanTraverseLiveTileEdge(VS::Battle::Ai::MoveTargetView* view,
+int CanTraverseLiveTileEdge(VS::Battle::Ai::FrameContext& frame,
+                            VS::Battle::Ai::MoveTargetView* view,
                             unsigned int from, unsigned int to, int direction) {
   auto& state = State(view);
-  LiveGroundWorld world(&state);
+  LiveGroundWorld world(frame, &state);
   return Required(CanTraverseTileEdge(world, Load(state), from, to, direction),
                   "AI tile edge query refused its direction or room");
 }
 
-int LiveDirectionalBlockingActor(VS::Battle::Ai::MovementPathView* view,
+int LiveDirectionalBlockingActor(VS::Battle::Ai::FrameContext& frame,
+                                 VS::Battle::Ai::MovementPathView* view,
                                  int direction) {
   auto& state = State(view);
-  LiveGroundWorld world(&state);
+  LiveGroundWorld world(frame, &state);
   return Required(DirectionalBlockingActor(world, Load(state), direction),
                   "AI blocker query refused its direction or room");
 }
 
-int CanLiveActorWalkInDirection(VS::Battle::Ai::WanderView* view,
+int CanLiveActorWalkInDirection(VS::Battle::Ai::FrameContext& frame,
+                                VS::Battle::Ai::WanderView* view,
                                 int direction) {
   auto& state = State(view);
-  LiveGroundWorld world(&state);
+  LiveGroundWorld world(frame, &state);
   return Required(CanWalkInDirection(world, Load(state), direction),
                   "AI walk probe refused its direction or room")
              ? 1
              : 0;
 }
 
-unsigned int FindLiveGapLandingTile(VS::Battle::Ai::MoveTargetView* view,
+unsigned int FindLiveGapLandingTile(VS::Battle::Ai::FrameContext& frame,
+                                    VS::Battle::Ai::MoveTargetView* view,
                                     unsigned int tile, int direction,
                                     unsigned int from) {
   auto& state = State(view);
-  LiveGroundWorld world(&state);
+  LiveGroundWorld world(frame, &state);
   return Required(FindGapLandingTile(world, Load(state), tile, direction, from),
                   "AI gap landing query refused its direction or room");
 }
@@ -620,28 +627,31 @@ void SetLiveDetourBoundary(VS::Battle::Ai::ActorAiState* view) {
   Store(navigator, state);
 }
 
-unsigned int RefreshLiveDetourProgress(VS::Battle::Ai::ActorAiState* view,
+unsigned int RefreshLiveDetourProgress(VS::Battle::Ai::FrameContext& frame,
+                                       VS::Battle::Ai::ActorAiState* view,
                                        unsigned int flags) {
-  return Update(State(view), [flags](auto& world, auto& navigator) {
+  return Update(frame, State(view), [flags](auto& world, auto& navigator) {
     return RefreshDetourProgress(world, navigator, flags);
   });
 }
 
-int LiveCardinalPassabilityMask(VS::Battle::Ai::MovementPathView* view,
+int LiveCardinalPassabilityMask(VS::Battle::Ai::FrameContext& frame,
+                                VS::Battle::Ai::MovementPathView* view,
                                 PathTest test) {
   auto& state = State(view);
-  LivePathProbe probe(state, test);
+  LivePathProbe probe(frame, state, test);
   auto navigator = Load(state);
   const auto mask = CardinalPassabilityMask(navigator, probe);
   Store(navigator, state);
   return Required(mask, "AI cardinal passability probe refused");
 }
 
-unsigned int InitializeLiveObstacleDetour(VS::Battle::Ai::ActorAiState* view,
+unsigned int InitializeLiveObstacleDetour(VS::Battle::Ai::FrameContext& frame,
+                                          VS::Battle::Ai::ActorAiState* view,
                                           unsigned int flags, PathTest test) {
   auto& state = State(view);
-  LivePathProbe probe(state, test);
-  return Required(Update(state,
+  LivePathProbe probe(frame, state, test);
+  return Required(Update(frame, state,
                          [&](auto& world, auto& navigator) {
                            return InitializeObstacleDetour(world, navigator,
                                                            flags, probe);
@@ -649,11 +659,12 @@ unsigned int InitializeLiveObstacleDetour(VS::Battle::Ai::ActorAiState* view,
                   "AI obstacle detour refused its probe or hesitation");
 }
 
-int FollowLiveObstacleDetour(VS::Battle::Ai::MovementPathView* view,
+int FollowLiveObstacleDetour(VS::Battle::Ai::FrameContext& frame,
+                             VS::Battle::Ai::MovementPathView* view,
                              PathTest test, int blocked_flag_bit) {
   auto& state = State(view);
-  LivePathProbe probe(state, test);
-  return Required(Update(state,
+  LivePathProbe probe(frame, state, test);
+  return Required(Update(frame, state,
                          [&](auto& world, auto& navigator) {
                            return FollowObstacleDetour(world, navigator, probe,
                                                        blocked_flag_bit);
@@ -661,8 +672,9 @@ int FollowLiveObstacleDetour(VS::Battle::Ai::MovementPathView* view,
                   "AI obstacle detour refused its probe, room or blocker");
 }
 
-int UpdateLiveHesitationTurn(void* view, int chance, int kind, int slot) {
-  return Required(Update(State(view),
+int UpdateLiveHesitationTurn(VS::Battle::Ai::FrameContext& frame, void* view,
+                             int chance, int kind, int slot) {
+  return Required(Update(frame, State(view),
                          [&](auto& world, auto& navigator) {
                            return UpdateHesitationTurn(world, navigator, chance,
                                                        kind, slot);
@@ -683,76 +695,88 @@ int SelectLiveActorVerticalMovementStep(VS::Battle::Ai::ActorAiState* view,
   return 1;
 }
 
-int IsTileBehindLiveActorTarget(VS::Battle::Ai::ActorAiState* view,
+int IsTileBehindLiveActorTarget(VS::Battle::Ai::FrameContext& frame,
+                                VS::Battle::Ai::ActorAiState* view,
                                 unsigned int tile) {
   auto& state = State(view);
-  const LiveGroundWorld world(&state);
+  const LiveGroundWorld world(frame, &state);
   return Required(IsTileBehindActorTarget(world, Load(state), tile),
                   "AI facing query requires actor and target models")
              ? 1
              : 0;
 }
 
-unsigned int FindLiveAiDescentTile(VS::Battle::Ai::ActorAiState* view,
+unsigned int FindLiveAiDescentTile(VS::Battle::Ai::FrameContext& frame,
+                                   VS::Battle::Ai::ActorAiState* view,
                                    unsigned int tile, int direction,
                                    int steps) {
   auto& state = State(view);
-  LiveGroundWorld world(&state);
+  LiveGroundWorld world(frame, &state);
   return Required(FindAiDescentTile(world, Load(state), tile, direction, steps),
                   "AI descent scan refused its direction or room");
 }
 
 void ClearLiveAiContactOccupancy(int bit) {
-  LiveGroundWorld world(nullptr);
+  FrameContext frame;
+  frame.room = VS::Battle::Ai::roomAiState;
+  LiveGroundWorld world(frame, nullptr);
   ClearAiContactOccupancy(world, bit);
 }
 
 void SetLiveAiContactOccupancy(int bit) {
-  LiveGroundWorld world(nullptr);
+  FrameContext frame;
+  frame.room = VS::Battle::Ai::roomAiState;
+  LiveGroundWorld world(frame, nullptr);
   SetAiContactOccupancy(world, bit);
 }
 
-void BeginLiveAiTerrainMovement(void* view) {
-  Update(State(view), [](auto& world, auto& navigator) {
+void BeginLiveAiTerrainMovement(VS::Battle::Ai::FrameContext& frame,
+                                void* view) {
+  Update(frame, State(view), [](auto& world, auto& navigator) {
     BeginAiTerrainMovement(world, navigator);
     return true;
   });
 }
 
-void BeginLiveAiAlternateTerrainMovement(VS::Battle::Ai::ActorAiState* view) {
-  Update(State(view), [](auto& world, auto& navigator) {
+void BeginLiveAiAlternateTerrainMovement(VS::Battle::Ai::FrameContext& frame,
+                                         VS::Battle::Ai::ActorAiState* view) {
+  Update(frame, State(view), [](auto& world, auto& navigator) {
     BeginAiAlternateTerrainMovement(world, navigator);
     return true;
   });
 }
 
-void MoveLiveActorTowardDestinationTile(void* view, int /*angle*/) {
-  Require(Update(State(view),
+void MoveLiveActorTowardDestinationTile(VS::Battle::Ai::FrameContext& frame,
+                                        void* view, int /*angle*/) {
+  Require(Update(frame, State(view),
                  [](auto& world, auto& navigator) {
                    return MoveActorTowardDestinationTile(world, navigator);
                  }),
           "AI destination move refused its route link or room");
 }
 
-void BeginLiveAiGroundMovement(void* view, int angle) {
-  Require(Update(State(view),
+void BeginLiveAiGroundMovement(VS::Battle::Ai::FrameContext& frame, void* view,
+                               int angle) {
+  Require(Update(frame, State(view),
                  [angle](auto& world, auto& navigator) {
                    return BeginAiGroundMovement(world, navigator, angle);
                  }),
           "AI ground movement refused its route link, room or probe");
 }
 
-void BeginLiveAiMovementTowardPoint(VS::Battle::Ai::ActorAiState* view,
+void BeginLiveAiMovementTowardPoint(VS::Battle::Ai::FrameContext& frame,
+                                    VS::Battle::Ai::ActorAiState* view,
                                     int kind) {
-  Require(Update(State(view),
+  Require(Update(frame, State(view),
                  [kind](auto& world, auto& navigator) {
                    return BeginAiMovementTowardPoint(world, navigator, kind);
                  }),
           "AI point movement refused its locomotion mode");
 }
 
-void DispatchLiveAiLocomotionMode(void* view, int kind, int angle) {
-  Require(Update(State(view),
+void DispatchLiveAiLocomotionMode(VS::Battle::Ai::FrameContext& frame,
+                                  void* view, int kind, int angle) {
+  Require(Update(frame, State(view),
                  [kind, angle](auto& world, auto& navigator) {
                    return DispatchAiLocomotionMode(world, navigator, kind,
                                                    angle);
@@ -760,9 +784,10 @@ void DispatchLiveAiLocomotionMode(void* view, int kind, int angle) {
           "AI locomotion dispatch has an invalid mode or request");
 }
 
-void ResolveLiveDirectionalMovement(VS::Battle::Ai::ActorAiState* view,
+void ResolveLiveDirectionalMovement(VS::Battle::Ai::FrameContext& frame,
+                                    VS::Battle::Ai::ActorAiState* view,
                                     int angle, int mode) {
-  Require(Update(State(view),
+  Require(Update(frame, State(view),
                  [angle, mode](auto& world, auto& navigator) {
                    return ResolveDirectionalMovement(world, navigator, angle,
                                                      mode);

@@ -217,7 +217,7 @@ CapturedPerceptionSlot CaptureSlot(std::size_t slot,
   if (!result.owned) {
     result.actor = VS::Battle::actors[slot];
     result.ai = VS::Battle::Ai::actorAiStates[slot];
-    result.frame_ai = frame.actors[slot];
+    result.frame_ai = frame.Actor(slot);
     if (result.actor != nullptr && result.actor->model != nullptr) {
       result.model = ModelInputs(*result.actor->model);
     }
@@ -254,8 +254,9 @@ std::optional<PerceptionGrid> CaptureGrid(
   return result;
 }
 
-bool TryUpdateLiveTargetPerception(ObserverView& view, int target) {
-  TargetPerceptionContext world(CaptureLiveTargetPerceptionInputs(view));
+bool TryUpdateLiveTargetPerception(VS::Battle::Ai::FrameContext& frame,
+                                   ObserverView& view, int target) {
+  TargetPerceptionContext world(CaptureLiveTargetPerceptionInputs(frame, view));
   PerceivingObserver observer = LoadObserver(view);
   const bool updated = UpdateTargetPerception(world, observer, target);
   StoreObserver(observer, view);
@@ -372,10 +373,12 @@ void Store(const PerceivingActor& actor, VS::Battle::Actor& battle,
 // actor list, the actor records and the AI routines. Each call taking the
 // actor stores it into the AI state and the battle actor first and reloads
 // it after.
-class LiveActorPerceptionWorld final : public ActorPerceptionWorld {
+class LiveActorPerceptionWorld final
+    : public LiveFrameWorld<ActorPerceptionWorld> {
  public:
-  LiveActorPerceptionWorld(VS::Battle::Actor& battle, UpdateView& view)
-      : battle_(battle), view_(view) {}
+  LiveActorPerceptionWorld(FrameContext& frame, VS::Battle::Actor& battle,
+                           UpdateView& view)
+      : LiveFrameWorld(frame), battle_(battle), view_(view) {}
 
   [[nodiscard]] std::optional<PerceiverModel> Model() const override {
     // The AI state's model is the actor's record.
@@ -429,7 +432,7 @@ class LiveActorPerceptionWorld final : public ActorPerceptionWorld {
     return Core::ElapsedFrameCounterTicks();
   }
   void SetLastBudgetTick(std::int32_t tick) override {
-    LiveFrameContext().lastBudgetTick = tick;
+    Frame().lastBudgetTick = tick;
   }
 
   void Disengage(PerceivingActor& actor) override {
@@ -458,23 +461,24 @@ class LiveActorPerceptionWorld final : public ActorPerceptionWorld {
     bool updated = false;
     Run(actor, [&] {
       updated = TryUpdateLiveTargetPerception(
-          *reinterpret_cast<ObserverView*>(&view_), target);
+          Frame(), *reinterpret_cast<ObserverView*>(&view_), target);
     });
     return updated;
   }
   void RefreshTargetTileWhenTracking(PerceivingActor& actor) override {
-    Run(actor, [&] { RefreshLiveAiTargetTileWhenTracking(&view_); });
+    Run(actor, [&] { RefreshLiveAiTargetTileWhenTracking(Frame(), &view_); });
   }
   void RecoverMovement(PerceivingActor& actor) override {
-    Run(actor, [&] { RecoverLiveMovement(State()); });
+    Run(actor, [&] { RecoverLiveMovement(Frame(), State()); });
   }
   void ForgetActionTarget(PerceivingActor& actor) override {
     Run(actor, [&] { ForgetLiveAiActionTarget(State()); });
   }
   void SetReactionWithDelay(PerceivingActor& actor, int reaction,
                             int delay) override {
-    Run(actor,
-        [&] { SetLiveActorAiReactionWithDelay(&view_, reaction, delay); });
+    Run(actor, [&] {
+      SetLiveActorAiReactionWithDelay(Frame(), &view_, reaction, delay);
+    });
   }
   void RefreshResourceRestrictions(PerceivingActor& actor) override {
     Run(actor, [&] { RefreshLiveAiResourceRestrictions(State()); });
@@ -483,8 +487,10 @@ class LiveActorPerceptionWorld final : public ActorPerceptionWorld {
       PerceivingActor& actor) override {
     int ready = 0;
     Run(actor, [&] {
-      ready = RefreshActionCandidateReadinessEntry(
-          reinterpret_cast<VS::Battle::Ai::CandidateReadinessView*>(&view_));
+      ready = Required(RefreshLiveActionCandidateReadiness(Frame(), State()),
+                       "AI perception requires valid candidate readiness")
+                  ? 1
+                  : 0;
     });
     return ready != 0;
   }
@@ -505,15 +511,15 @@ class LiveActorPerceptionWorld final : public ActorPerceptionWorld {
   UpdateView& view_;
 };
 
-void UpdateListedActor(VS::Battle::Actor& battle) {
+void UpdateListedActor(FrameContext& frame, VS::Battle::Actor& battle) {
   Require(battle.id >= 0 && std::cmp_less(battle.id, kFrameActorSlots),
           "AI perception requires a listed actor inside the AI state table");
-  auto* view =
-      reinterpret_cast<UpdateView*>(LiveFrameContext().actors[battle.id]);
+  auto* view = reinterpret_cast<UpdateView*>(
+      frame.Actor(static_cast<std::size_t>(battle.id)));
   Require(view != nullptr, "AI perception requires a listed actor's AI state");
   Require(battle.stats != nullptr,
           "AI perception requires a listed actor's stats");
-  LiveActorPerceptionWorld world(battle, *view);
+  LiveActorPerceptionWorld world(frame, battle, *view);
   PerceivingActor actor = Load(battle, *view);
   const bool updated = UpdatePerceivingActor(world, actor);
   Store(actor, battle, *view);
@@ -525,8 +531,7 @@ void UpdateListedActor(VS::Battle::Actor& battle) {
 }  // namespace
 
 TargetPerceptionInputs CaptureLiveTargetPerceptionInputs(
-    const PerceptionView& observer) {
-  const auto& frame = LiveFrameContext();
+    VS::Battle::Ai::FrameContext& frame, const PerceptionView& observer) {
   TargetPerceptionInputs inputs;
   inputs.tile_flags = CaptureGrid(frame.tileFlags);
   inputs.terrain = CaptureGrid(frame.heightMap);
@@ -572,18 +577,19 @@ TargetPerceptionInputs CaptureLiveTargetPerceptionInputs(
 }
 
 // decomp: func_800D87E8 (src/BATTLE/BATTLE.PRG/6FC00.c:162).
-void UpdateLiveTargetPerception(VS::Battle::Ai::PerceptionView* state,
+void UpdateLiveTargetPerception(VS::Battle::Ai::FrameContext& frame,
+                                VS::Battle::Ai::PerceptionView* state,
                                 int target) {
   Require(state != nullptr, "AI target perception requires an AI state");
-  Require(TryUpdateLiveTargetPerception(*state, target),
+  Require(TryUpdateLiveTargetPerception(frame, *state, target),
           "AI target perception requires a target inside the AI state table, "
           "both models, the frame's tile flags and listed actors inside the "
           "table with models");
 }
 
 // decomp: func_800D8EF4 (src/BATTLE/BATTLE.PRG/6FC00.c:324).
-void UpdateLiveActorPerception() {
-  VS::Battle::Ai::RoomAiState* room = VS::Battle::Ai::roomAiState;
+void UpdateLiveActorPerception(VS::Battle::Ai::FrameContext& frame) {
+  VS::Battle::Ai::RoomAiState* room = frame.room;
   Require(room != nullptr, "AI perception requires the room AI state");
   PerceptionRoom typed{
       .readiness_level = room->readiness_level,
@@ -593,6 +599,8 @@ void UpdateLiveActorPerception() {
   VS::Battle::Ai::candidateEngagedThisUpdate = typed.candidate_engaged;
   room->approach_moves = typed.approach_moves;
   room->readiness_level = typed.readiness_level;
-  WalkBattleActors(VS::Battle::actors[0], UpdateListedActor);
+  WalkBattleActors(VS::Battle::actors[0], [&](VS::Battle::Actor& actor) {
+    UpdateListedActor(frame, actor);
+  });
 }
 }  // namespace VS::Battle::Ai

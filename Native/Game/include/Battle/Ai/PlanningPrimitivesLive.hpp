@@ -14,6 +14,7 @@ struct ActionRequestRecord;
 struct CombatActionResult;
 }  // namespace VS::Battle
 namespace VS::Battle::Ai {
+struct FrameContext;
 void ReconcileLiveCompletedCombatAction(const CombatActionResult& result);
 struct ActionCandidateRecord;
 struct ActionPlanView;
@@ -30,7 +31,7 @@ struct ReactionRecord;
 // required legacy contracts abort; fallible planning operations report failure.
 namespace VS::Battle::Ai {
 std::optional<bool> RefreshLiveActionCandidateReadiness(
-    VS::Battle::Ai::ActorAiState* state);
+    VS::Battle::Ai::FrameContext& frame, VS::Battle::Ai::ActorAiState* state);
 bool ApplyLiveSimulatedActionResults(
     std::span<VS::Battle::Ai::ActionTiming, kBattleActorSlotCount> rows);
 bool SimulateLiveActionCandidate(
@@ -90,7 +91,8 @@ void AppendLiveActionCandidate(
     VS::Battle::Ai::ActorAiState* state,
     const VS::Battle::Ai::ActionCandidateRecord* candidate);
 void SortLiveActionCandidates(VS::Battle::Ai::ActionPlanView* state);
-void BuildLiveActorActionPlan(VS::Battle::Ai::ActorAiState* state);
+void BuildLiveActorActionPlan(VS::Battle::Ai::FrameContext& frame,
+                              VS::Battle::Ai::ActorAiState* state);
 // A null request is a no-op, as in the original.
 void ReconcileLiveCompletedActionPlan(
     const VS::Battle::ActionRequestRecord* request);

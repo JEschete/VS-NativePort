@@ -1,7 +1,7 @@
 """Rebase selected runtime views by exposing pointers otherwise hidden in PS1 padding.
 
 These are in-memory objects, never file layouts. Each family uses the same pointer slots;
-letting the C compiler align those slots preserves native pointers without packing or handles.
+letting the C++ compiler align those slots preserves native pointers without packing or handles.
 Existing semantic fields and decomp provenance remain in the generated declarations.
 """
 from __future__ import annotations
@@ -162,7 +162,7 @@ def rebase(tid: str, text: str, fields: list[tuple[str, dict]]) -> str:
             padding,
             "union {\n"
             "        char reserved6C[40];\n"
-            "        int (*savedDecisionCallback)(Battle_Ai_ActorAiState*);\n"
+            "        VS::Battle::Ai::DecisionCallback savedDecisionCallback;\n"
             "    };",
         )
     if tid == 'T00532':

@@ -38,8 +38,7 @@ int DirectionComponent(int value) {
   return value > 1 ? value - kComponentModulus : value;
 }
 
-unsigned DirectionForOffset(int dx, int dz) {
-  const auto& frame = LiveFrameContext();
+unsigned DirectionForOffset(const FrameContext& frame, int dx, int dz) {
   for (unsigned index = 0; index < std::size(frame.directions); ++index) {
     const auto packed = frame.directions[index];
     if (DirectionComponent(packed & kComponentMask) == dx &&
@@ -53,22 +52,24 @@ unsigned DirectionForOffset(int dx, int dz) {
   std::abort();
 }
 
-class LiveActorCommandRoom final : public ActorCommandRoom {
+class LiveActorCommandRoom final : public LiveFrameWorld<ActorCommandRoom> {
  public:
-  LiveActorCommandRoom(const VS::Battle::Ai::ActorAiState& state,
+  LiveActorCommandRoom(FrameContext& frame,
+                       const VS::Battle::Ai::ActorAiState& state,
                        const VS::Battle::Actor& actor)
-      : state_(state), actor_(actor) {}
+      : LiveFrameWorld(frame), state_(state), actor_(actor) {}
 
   [[nodiscard]] Field::TerrainGrid Terrain() const override {
-    return CurrentTerrain();
+    return CurrentTerrain(Frame());
   }
 
   [[nodiscard]] bool IsCornerBlocked(std::uint32_t tile, int dx,
                                      int dz) const override {
-    const unsigned direction = DirectionForOffset(dx, dz);
-    const auto& frame = LiveFrameContext();
+    const unsigned direction = DirectionForOffset(Frame(), dx, dz);
+    const auto& frame = Frame();
     if (frame.roomData == nullptr) {
-      return IsLiveAdjacentTileStepBlocked(tile, static_cast<int>(direction));
+      return IsLiveAdjacentTileStepBlocked(Frame(), tile,
+                                           static_cast<int>(direction));
     }
     Require(frame.terrainRegions != nullptr && frame.heightMap != nullptr,
             "AI regional movement requires terrain grids");
@@ -86,7 +87,7 @@ class LiveActorCommandRoom final : public ActorCommandRoom {
         (frame.heightMap[z][x] >> kTerrainLayerShift) & kTerrainLayerMask;
     const auto next = (frame.heightMap[z + dz][x + dx] >> kTerrainLayerShift) &
                       kTerrainLayerMask;
-    const std::uint8_t* cell = FindTerrainRegionCell(x, z);
+    const std::uint8_t* cell = FindTerrainRegionCell(Frame(), x, z);
     Require(cell != nullptr, "AI regional movement leaves the terrain regions");
     return ((*cell >> direction) & 1u) != 0 || current < next;
   }
@@ -178,7 +179,8 @@ void StoreBack(const ActorCommandState& snapshot,
 
 // decomp: func_800DEEFC (src/BATTLE/BATTLE.PRG/766FC.s:6); the typed
 // dispatcher is VS::Battle::Ai::IssueActorCommand.
-void IssueLiveActorCommand(VS::Battle::Ai::ActorAiState* state, int action) {
+void IssueLiveActorCommand(VS::Battle::Ai::FrameContext& frame,
+                           VS::Battle::Ai::ActorAiState* state, int action) {
   Require(state != nullptr && action >= 0 && action < kCommandIntentCount,
           "AI actor command intent is out of bounds");
   Require(state->actor_id < std::size(VS::Battle::actors),
@@ -187,14 +189,14 @@ void IssueLiveActorCommand(VS::Battle::Ai::ActorAiState* state, int action) {
   Require(actor != nullptr &&
               static_cast<void*>(actor) == static_cast<void*>(state->actor),
           "AI actor command identity does not match the actor table");
-  LiveFrameContext().movementResult = action;
+  frame.movementResult = action;
   actor->command_state = kCommandPending;
   actor->command_target = state->movement_target;
   ActorCommandPacket packet{static_cast<CommandOpcode>(actor->command_opcode),
                             actor->command_arg0, actor->command_arg1.word,
                             actor->command_arg2};
   ActorCommandState snapshot = Snapshot(*state, *actor);
-  LiveActorCommandRoom room(*state, *actor);
+  LiveActorCommandRoom room(frame, *state, *actor);
   IssueActorCommand(room, snapshot, packet, static_cast<CommandIntent>(action));
   StoreBack(snapshot, *state);
   actor->command_opcode = static_cast<std::uint8_t>(packet.opcode);

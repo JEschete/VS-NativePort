@@ -36,6 +36,11 @@ inline constexpr std::size_t kSecondBodySlotOffset = 4;
 // This token never contains the actor's address.
 enum class SpawnedActor : std::uint64_t { kNone = 0 };
 
+struct ActorAiBinding {
+  SpawnedActor actor = SpawnedActor::kNone;
+  std::uint64_t generation = 0;
+};
+
 enum class ActorShape : std::uint8_t {
   // A gimmick actor: the actor, its stats and its model (allocation kind 0).
   kAuxiliary,
@@ -179,6 +184,22 @@ class ActorInstanceTable {
     return entry != nullptr ? entry->ai_state : nullptr;
   }
 
+  [[nodiscard]] std::optional<ActorAiBinding> AiBinding(
+      SpawnedActor actor) const {
+    const Entry* entry = Find(actor);
+    return entry != nullptr
+               ? std::optional(ActorAiBinding{actor, entry->ai_generation})
+               : std::nullopt;
+  }
+
+  [[nodiscard]] Battle::Ai::ActorAiState* ResolveAiBinding(
+      ActorAiBinding binding) const {
+    const Entry* entry = Find(binding.actor);
+    return entry != nullptr && entry->ai_generation == binding.generation
+               ? entry->ai_state
+               : nullptr;
+  }
+
   [[nodiscard]] bool BindAiState(SpawnedActor actor,
                                  Battle::Ai::ActorAiState* state) {
     Entry* entry = Find(actor);
@@ -187,6 +208,7 @@ class ActorInstanceTable {
       return false;
     }
     entry->ai_state = state;
+    ++entry->ai_generation;
     return true;
   }
 
@@ -290,6 +312,7 @@ class ActorInstanceTable {
     bool owns_storage = false;
     ActorInstanceComponents components;
     Battle::Ai::ActorAiState* ai_state = nullptr;
+    std::uint64_t ai_generation = 0;
   };
 
   [[nodiscard]] static constexpr SpawnedActor Encode(std::size_t slot,

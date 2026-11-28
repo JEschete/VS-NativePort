@@ -30,6 +30,7 @@
 #include "Battle/Ai/ActorState.hpp"
 #include "Battle/Ai/AiState.hpp"
 #include "Battle/Ai/AiViews.hpp"
+#include "Battle/Ai/FrameUpdateLive.hpp"
 #include "Battle/Ai/PlanningPrimitivesLive.hpp"
 #include "Battle/Ai/RelationsLive.hpp"
 #include "Battle/CombatAction.hpp"
@@ -1340,6 +1341,7 @@ TEST_CASE("Physical preview availability uses its owned resource snapshot",
 
 TEST_CASE("Completed native actions use owned hits for AI reactions",
           "[combat-live][ai][alliance-action][issue-56]") {
+  b::Ai::FrameContext frame;
   NativeCombatAiFixture f;
   const auto resolved = f.Execute();
   auto& target = f.states.back();
@@ -1355,7 +1357,7 @@ TEST_CASE("Completed native actions use owned hits for AI reactions",
     f.Register(slot);
   }
   b::Ai::ApplyLiveCombatActorReaction(
-      reinterpret_cast<b::Ai::ReactionView*>(&target), resolved.result);
+      frame, reinterpret_cast<b::Ai::ReactionView*>(&target), resolved.result);
   CHECK(target.relations[0].classification == (retired < 0 ? 3 : 1));
   CHECK(target.relations[0].timer == (retired < 0 ? 28 : 0));
 }

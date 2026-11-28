@@ -139,7 +139,8 @@ void Store(const CandidateMover& mover, State& state) {
 class LiveCandidateMovementWorld final
     : public LiveDecisionList<CandidateMovementWorld> {
  public:
-  explicit LiveCandidateMovementWorld(State& state) : state_(state) {}
+  LiveCandidateMovementWorld(FrameContext& frame, State& state)
+      : LiveDecisionList(frame), state_(state) {}
 
   std::optional<std::size_t> Handle(
       VS::Battle::Ai::ActionCandidateRecord* candidate) const {
@@ -163,7 +164,8 @@ class LiveCandidateMovementWorld final
         std::bit_cast<ActionCandidate::Words>(*candidates_.at(handle)));
   }
   [[nodiscard]] bool HasFrameActor(int target) const override {
-    return ValidTarget(target) && LiveFrameContext().actors[target] != nullptr;
+    return ValidTarget(target) &&
+           Frame().Actor(static_cast<std::size_t>(target)) != nullptr;
   }
   [[nodiscard]] std::optional<PursuitTarget> TargetModel(
       int target) const override {
@@ -194,7 +196,9 @@ class LiveCandidateMovementWorld final
   [[nodiscard]] std::optional<std::uint32_t> FrameDistance(
       int observer, int target) const override {
     if (!HasFrameActor(observer) || !ValidTarget(target)) return std::nullopt;
-    return LiveFrameContext().actors[observer]->distances_squared[target];
+    return Frame()
+        .Actor(static_cast<std::size_t>(observer))
+        ->distances_squared[target];
   }
   [[nodiscard]] std::optional<ActorRoster> BattleActors() const override {
     ActorRoster roster;
@@ -208,7 +212,7 @@ class LiveCandidateMovementWorld final
     return roster;
   }
   [[nodiscard]] int GroundHeight(int x, int z) const override {
-    return Field::GroundHeightAtWorldPosition(CurrentTerrain(), x, z);
+    return Field::GroundHeightAtWorldPosition(CurrentTerrain(Frame()), x, z);
   }
   [[nodiscard]] std::uint16_t ReadinessLevel() const override {
     Require(VS::Battle::Ai::roomAiState != nullptr,
@@ -241,27 +245,32 @@ class LiveCandidateMovementWorld final
   }
   int Approach(CandidateMover& mover, const ApproachRequest& request) override {
     return Call(mover, [&] {
-      return ApproachLiveActor(&state_, request.target, request.distance,
-                               request.option);
+      return ApproachLiveActor(Frame(), &state_, request.target,
+                               request.distance, request.option);
     });
   }
   int Track(CandidateMover& mover, int target) override {
-    return Call(mover, [&] { return TrackLiveActorPosition(&state_, target); });
+    return Call(mover, [&] {
+      return TrackLiveActorPosition(Frame(), &state_, target);
+    });
   }
   int Flee(CandidateMover& mover, int kind) override {
     return Call(mover, [&] {
-      return FleeLiveVisibleEnemies(reinterpret_cast<Movement*>(&state_), kind);
+      return FleeLiveVisibleEnemies(Frame(),
+                                    reinterpret_cast<Movement*>(&state_), kind);
     });
   }
   void Wander(CandidateMover& mover, std::uint32_t tile, int radius) override {
     Call(mover, [&] {
-      WanderAroundLiveTile(reinterpret_cast<Movement*>(&state_), tile, radius);
+      WanderAroundLiveTile(Frame(), reinterpret_cast<Movement*>(&state_), tile,
+                           radius);
     });
   }
   void MoveToTile(CandidateMover& mover, std::uint32_t tile,
                   int radius) override {
     Call(mover, [&] {
-      MoveLiveActorToTile(reinterpret_cast<Movement*>(&state_), tile, radius);
+      MoveLiveActorToTile(Frame(), reinterpret_cast<Movement*>(&state_), tile,
+                          radius);
     });
   }
   RelatedActor FindRelated(CandidateMover& mover, int relation,
@@ -269,7 +278,7 @@ class LiveCandidateMovementWorld final
     return Call(mover, [&] {
       RelatedActor found;
       found.actor_id = FindLiveActorByRelationship(
-          &state_, want_tile ? &found.tile : nullptr, relation);
+          Frame(), &state_, want_tile ? &found.tile : nullptr, relation);
       return found;
     });
   }
@@ -277,21 +286,23 @@ class LiveCandidateMovementWorld final
     Call(mover, [&] { ReleaseLiveActorAiReservations(&state_); });
   }
   void Recover(CandidateMover& mover) override {
-    Call(mover, [&] { RecoverLiveMovement(&state_); });
+    Call(mover, [&] { RecoverLiveMovement(Frame(), &state_); });
   }
   void ProjectRadial(CandidateMover& mover, std::uint32_t tile, int angle,
                      std::uint32_t distance) override {
     Call(mover, [&] {
       VS::Battle::Ai::TilePosition source{};
       source.word = tile;
-      ProjectLiveClearRadialDestination(&state_, source, angle, distance);
+      ProjectLiveClearRadialDestination(Frame(), &state_, source, angle,
+                                        distance);
     });
   }
   void DispatchLocomotion(CandidateMover& mover, int kind, int angle) override {
-    Call(mover, [&] { DispatchLiveAiLocomotionMode(&state_, kind, angle); });
+    Call(mover,
+         [&] { DispatchLiveAiLocomotionMode(Frame(), &state_, kind, angle); });
   }
   [[nodiscard]] int RandomMasked(int mask) override {
-    return NextLiveActorRandomMasked(mask);
+    return NextLiveActorRandomMasked(Frame(), mask);
   }
   void SetAwareness(CandidateMover& mover, int marker, int frames) override {
     Call(mover,
@@ -317,9 +328,9 @@ class LiveCandidateMovementWorld final
 };
 
 template <typename Operation>
-int Run(State* state, Operation operation) {
+int Run(FrameContext& frame, State* state, Operation operation) {
   State& actor = StateOf(state);
-  LiveCandidateMovementWorld world(actor);
+  LiveCandidateMovementWorld world(frame, actor);
   auto mover = Load(actor);
   const auto result = operation(world, mover);
   Store(mover, actor);
@@ -327,25 +338,29 @@ int Run(State* state, Operation operation) {
 }
 }  // namespace
 
-int MoveLiveForActionCandidate(VS::Battle::Ai::CandidateMovementView* state,
+int MoveLiveForActionCandidate(VS::Battle::Ai::FrameContext& frame,
+                               VS::Battle::Ai::CandidateMovementView* state,
                                VS::Battle::Ai::CandidateEntryView* candidate) {
-  return Run(reinterpret_cast<State*>(state), [&](auto& world, auto& mover) {
-    if (mover.candidate_count == 0) return std::optional<int>{0};
-    const auto handle = world.Handle(
-        reinterpret_cast<VS::Battle::Ai::ActionCandidateRecord*>(candidate));
-    return MoveForActionCandidate(
-        world, mover,
-        RequireValue(handle, "AI movement requires an action candidate"));
-  });
+  return Run(
+      frame, reinterpret_cast<State*>(state), [&](auto& world, auto& mover) {
+        if (mover.candidate_count == 0) return std::optional<int>{0};
+        const auto handle = world.Handle(
+            reinterpret_cast<VS::Battle::Ai::ActionCandidateRecord*>(
+                candidate));
+        return MoveForActionCandidate(
+            world, mover,
+            RequireValue(handle, "AI movement requires an action candidate"));
+      });
 }
 
-int UpdateLiveCombatPursuit(State* state) {
-  return Run(state, UpdateCombatPursuit);
+int UpdateLiveCombatPursuit(VS::Battle::Ai::FrameContext& frame, State* state) {
+  return Run(frame, state, UpdateCombatPursuit);
 }
 
 int TryApproachLivePlannedTarget(
-    State* state, VS::Battle::Ai::ActionCandidateRecord* candidate) {
-  return Run(state, [&](auto& world, auto& mover) {
+    VS::Battle::Ai::FrameContext& frame, State* state,
+    VS::Battle::Ai::ActionCandidateRecord* candidate) {
+  return Run(frame, state, [&](auto& world, auto& mover) {
     const auto handle = world.Handle(candidate);
     return TryApproachPlannedTarget(
         world, mover,
@@ -353,19 +368,26 @@ int TryApproachLivePlannedTarget(
   });
 }
 
-int UpdateLiveCloseFollowBehavior(Escort* state) {
-  return Run(reinterpret_cast<State*>(state), UpdateCloseFollowBehavior);
+int UpdateLiveCloseFollowBehavior(VS::Battle::Ai::FrameContext& frame,
+                                  Escort* state) {
+  return Run(frame, reinterpret_cast<State*>(state), UpdateCloseFollowBehavior);
 }
 
-int UpdateLiveEnemyPursuitBehavior(Escort* state) {
-  return Run(reinterpret_cast<State*>(state), UpdateEnemyPursuitBehavior);
+int UpdateLiveEnemyPursuitBehavior(VS::Battle::Ai::FrameContext& frame,
+                                   Escort* state) {
+  return Run(frame, reinterpret_cast<State*>(state),
+             UpdateEnemyPursuitBehavior);
 }
 
-int UpdateLiveGuardMovementBehavior(Escort* state) {
-  return Run(reinterpret_cast<State*>(state), UpdateGuardMovementBehavior);
+int UpdateLiveGuardMovementBehavior(VS::Battle::Ai::FrameContext& frame,
+                                    Escort* state) {
+  return Run(frame, reinterpret_cast<State*>(state),
+             UpdateGuardMovementBehavior);
 }
 
-int UpdateLiveEscortCombatBehavior(Escort* state) {
-  return Run(reinterpret_cast<State*>(state), UpdateEscortCombatBehavior);
+int UpdateLiveEscortCombatBehavior(VS::Battle::Ai::FrameContext& frame,
+                                   Escort* state) {
+  return Run(frame, reinterpret_cast<State*>(state),
+             UpdateEscortCombatBehavior);
 }
 }  // namespace VS::Battle::Ai

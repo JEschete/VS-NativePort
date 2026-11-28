@@ -194,30 +194,36 @@ static_assert(sizeof(VS::Battle::Ai::ActorAiState) % 4 == 0,
               "AI clear requires whole words");
 #undef SAME_FIELD
 
-static int TestDecision(VS::Battle::Ai::ActorAiState* state) {
+static int TestDecision(VS::Battle::Ai::FrameContext&,
+                        VS::Battle::Ai::ActorAiState* state) {
   return state->actor_id;
 }
 
-static int TestMovementDecision(VS::Battle::Ai::ActorAiState* state) {
+static int TestMovementDecision(VS::Battle::Ai::FrameContext& frame,
+                                VS::Battle::Ai::ActorAiState* state) {
   ++state->guard_delay;
+  ++frame.movementResult;
   return 1;
 }
 
 int Tests_AiMovementDispatch(void) {
+  VS::Battle::Ai::FrameContext frame;
   VS::Battle::Ai::ActorAiState state = {};
   VS::Battle::Ai::SettingsView* settings =
       reinterpret_cast<VS::Battle::Ai::SettingsView*>(&state);
   state.previous_tile = -1;
   settings->decision_callback = TestMovementDecision;
   VS::Battle::Ai::DispatchLiveMovementBehavior(
-      reinterpret_cast<VS::Battle::Ai::DecisionDispatchView*>(&state));
-  const int passed = state.guard_delay == 1 && state.detour_step == 0;
+      frame, reinterpret_cast<VS::Battle::Ai::DecisionDispatchView*>(&state));
+  const int passed = state.guard_delay == 1 && state.detour_step == 0 &&
+                     frame.movementResult == 1;
   VS::Battle::Ai::UpdateLiveActorLocomotionMode(
-      reinterpret_cast<VS::Battle::Ai::DecisionDispatchView*>(&state));
+      frame, reinterpret_cast<VS::Battle::Ai::DecisionDispatchView*>(&state));
   return passed && state.behavior_mode == 0;
 }
 
 int Tests_AiRelations(void) {
+  VS::Battle::Ai::FrameContext frame;
   VS::Battle::Actor actors[3] = {};
   VS::Battle::Ai::ActorAiState states[3] = {};
   const unsigned ids[3] = {0, 2, 5};
@@ -258,7 +264,7 @@ int Tests_AiRelations(void) {
   states[1].relations[0].active = 1;
   states[1].relations[0].visible = 1;
   states[1].relations[0].counter = 37;
-  VS::Battle::Ai::ApplyLiveSavedActorAiRelations();
+  VS::Battle::Ai::ApplyLiveSavedActorAiRelations(frame);
   passed =
       passed && states[1].relations[0].classification == ((0x1234 >> 1) & 3) &&
       states[1].relations[0].previous_classification == ((0x1234 >> 3) & 3) &&
@@ -332,8 +338,7 @@ int Tests_TargetSphereViews(void) {
 }
 
 int Tests_AiFrameStages(void) {
-  const VS::Battle::Ai::FrameContext savedFrame =
-      VS::Battle::Ai::LiveFrameContext();
+  const auto saved_work = VS::Battle::Ai::CaptureLiveFrameContinuation();
   const auto saved_actors = VS::Battle::actors;
   const auto saved_states = VS::Battle::Ai::actorAiStates;
   VS::Battle::Ai::RoomAiState* saved_room = VS::Battle::Ai::roomAiState;
@@ -380,7 +385,6 @@ int Tests_AiFrameStages(void) {
            VS::Battle::Ai::secondPerceptionTarget == 0 &&
            VS::Battle::Ai::savedMovementRandomState == 0x12345678 &&
            view->opaque14 == 1;
-  VS::Battle::Ai::LiveFrameContext() = savedFrame;
   VS::Actors::ResetLiveActorHandles();
   VS::Battle::actors = saved_actors;
   VS::Battle::Ai::actorAiStates = saved_states;
@@ -389,12 +393,11 @@ int Tests_AiFrameStages(void) {
   VS::Battle::Ai::secondPerceptionTarget = saved_target;
   VS::Battle::Ai::attributeActorMask = saved_mask;
   VS::Battle::Ai::savedMovementRandomState = saved_random;
-  return passed;
+  return VS::Battle::Ai::CommitLiveFrameContinuation(saved_work) && passed;
 }
 
 int Tests_AiFrameCache(void) {
-  const VS::Battle::Ai::FrameContext savedFrame =
-      VS::Battle::Ai::LiveFrameContext();
+  VS::Battle::Ai::FrameContext context;
   const auto saved_actors = VS::Battle::Ai::actorAiStates;
   VS::Battle::Ai::RoomAiState* saved_room = VS::Battle::Ai::roomAiState;
   std::uint16_t (*saved_flags)[32] = VS::Battle::Ai::tileFlagMap;
@@ -418,9 +421,8 @@ int Tests_AiFrameCache(void) {
   VS::Battle::Ai::roomAuxiliaryData = auxiliary;
   VS::Field::roomData.header.ai_navigation_length = sizeof auxiliary;
   VS::Battle::Ai::savedMovementRandomState = 0x12345678;
-  const int returned = VS::Battle::Ai::CacheLiveActorAiWorkingState();
-  const VS::Battle::Ai::FrameContext* frame =
-      &VS::Battle::Ai::LiveFrameContext();
+  const int returned = VS::Battle::Ai::CacheLiveActorAiWorkingState(context);
+  const VS::Battle::Ai::FrameContext* frame = &context;
   int passed = returned == static_cast<int>(bounds) &&
                frame->actors[15] == &actor && frame->actors[0] == nullptr &&
                frame->room == &room && frame->tileFlags == flags &&
@@ -430,7 +432,6 @@ int Tests_AiFrameCache(void) {
                frame->randomState == 0x12345678 &&
                memcmp(frame->directions, VS::Battle::Ai::directionDeltas.data(),
                       sizeof frame->directions) == 0;
-  VS::Battle::Ai::LiveFrameContext() = savedFrame;
   VS::Battle::Ai::actorAiStates = saved_actors;
   VS::Battle::Ai::roomAiState = saved_room;
   VS::Battle::Ai::tileFlagMap = saved_flags;
@@ -605,6 +606,7 @@ int Tests_AiViewsRoundTrip(void) {
   creation->tile_source = &model_view->tile.word;
   creation->radius = 61;
   creation->collision_radius = 62;
+  VS::Battle::Ai::FrameContext frame;
   settings->decision_callback = TestDecision;
   settings->far_distance_squared = 0x240000;
   planning->candidate_order[15] =
@@ -620,7 +622,7 @@ int Tests_AiViewsRoundTrip(void) {
              creation->position_source &&
          reinterpret_cast<void*>(update->tile_source) ==
              creation->tile_source &&
-         settings->decision_callback(&guarded.state) == 2 &&
+         settings->decision_callback(frame, &guarded.state) == 2 &&
          guarded.state.candidate_count == 16 &&
          guarded.state.candidate_order[15] == &guarded.state.candidates[15] &&
          guarded.before == guard_pattern && guarded.after == guard_pattern;

@@ -34,7 +34,7 @@ unsigned Tile(int x, int z) {
 }
 
 struct GroundFixture {
-  VS::Battle::Ai::FrameContext saved = VS::Battle::Ai::LiveFrameContext();
+  VS::Battle::Ai::FrameContext frame{};
   decltype(VS::Actors::actorRecords) saved_models = VS::Actors::actorRecords;
   decltype(VS::Battle::actors) saved_actors = VS::Battle::actors;
   decltype(VS::Battle::Ai::actorAiStates) saved_states =
@@ -54,7 +54,6 @@ struct GroundFixture {
 
   GroundFixture() {
     VS::Actors::ResetLiveActorHandles();
-    auto& frame = VS::Battle::Ai::LiveFrameContext();
     std::memset(room.engaged_mask_bytes.data(), 0,
                 sizeof room.engaged_mask_bytes);
     room.engaged_count = 0;
@@ -114,7 +113,6 @@ struct GroundFixture {
 
   ~GroundFixture() {
     VS::Actors::ResetLiveActorHandles();
-    VS::Battle::Ai::LiveFrameContext() = saved;
     std::copy(saved_models.begin(), saved_models.end(),
               VS::Actors::actorRecords.begin());
     std::copy(saved_actors.begin(), saved_actors.end(),
@@ -127,7 +125,6 @@ struct GroundFixture {
   }
 
   void ClearCache() {
-    auto& frame = VS::Battle::Ai::LiveFrameContext();
     frame.ClearDirectionTests();
     std::fill(std::begin(frame.blocker_actor), std::end(frame.blocker_actor),
               0);
@@ -135,30 +132,32 @@ struct GroundFixture {
 
   int Occupancy(unsigned tile) {
     return VS::Battle::Ai::LiveDestinationOccupancy(
-        reinterpret_cast<VS::Battle::Ai::MoveTargetView*>(&states[0]), tile);
+        frame, reinterpret_cast<VS::Battle::Ai::MoveTargetView*>(&states[0]),
+        tile);
   }
 
   int Blocker(int direction) {
     return VS::Battle::Ai::LiveDirectionalBlockingActor(
-        reinterpret_cast<VS::Battle::Ai::MovementPathView*>(&states[0]),
+        frame, reinterpret_cast<VS::Battle::Ai::MovementPathView*>(&states[0]),
         direction);
   }
 
   int Walk(int direction) {
     return VS::Battle::Ai::CanLiveActorWalkInDirection(
-        reinterpret_cast<VS::Battle::Ai::WanderView*>(&states[0]), direction);
+        frame, reinterpret_cast<VS::Battle::Ai::WanderView*>(&states[0]),
+        direction);
   }
 
   int Step(unsigned to, int direction) {
     return VS::Battle::Ai::CanTraverseLiveTileEdge(
-        reinterpret_cast<VS::Battle::Ai::MoveTargetView*>(&states[0]),
+        frame, reinterpret_cast<VS::Battle::Ai::MoveTargetView*>(&states[0]),
         states[0].tile.word, to, direction);
   }
 
   unsigned Gap(unsigned tile, int direction) {
     return VS::Battle::Ai::FindLiveGapLandingTile(
-        reinterpret_cast<VS::Battle::Ai::MoveTargetView*>(&states[0]), tile,
-        direction, states[0].tile.word);
+        frame, reinterpret_cast<VS::Battle::Ai::MoveTargetView*>(&states[0]),
+        tile, direction, states[0].tile.word);
   }
 };
 }  // namespace
@@ -197,12 +196,14 @@ TEST_CASE("Flight ground queries use tile coordinates and reject room edges",
   state.previous_tile = -1;
   fixture.heights[13][9] = 1023;
   CHECK(VS::Battle::Ai::LowestReachableGroundHeight(
-            VS::Battle::Ai::ActorFlightNeighborhood(state), 6 << 9) == -64);
+            VS::Battle::Ai::ActorFlightNeighborhood(fixture.frame, state),
+            6 << 9) == -64);
 
   state.tile.word = Tile(31, 13) | 0x40000000u;
   fixture.ClearCache();
   CHECK(VS::Battle::Ai::LowestReachableGroundHeight(
-            VS::Battle::Ai::ActorFlightNeighborhood(state), 6 << 9) == 0);
+            VS::Battle::Ai::ActorFlightNeighborhood(fixture.frame, state),
+            6 << 9) == 0);
 }
 
 TEST_CASE("Flight terrain helpers preserve sampled heights and room ceiling",
@@ -210,8 +211,8 @@ TEST_CASE("Flight terrain helpers preserve sampled heights and room ceiling",
   GroundFixture fixture;
   fixture.heights[13][9] = 1023;
   CHECK(VS::Battle::Ai::MinimumAiGroundHeightAlongSegment(
-            VS::Battle::Ai::CurrentTerrain(), 8 * 128 + 64, 13 * 128 + 64,
-            10 * 128 + 64, 13 * 128 + 64) == -64);
+            VS::Battle::Ai::CurrentTerrain(fixture.frame), 8 * 128 + 64,
+            13 * 128 + 64, 10 * 128 + 64, 13 * 128 + 64) == -64);
 
   fixture.room.flight_ceiling = 512;
   auto& runtime = VS::Battle::Ai::BattleRoomAiRuntime();
@@ -242,7 +243,7 @@ TEST_CASE("Ground occupancy reads planned positions and native non-AI volumes",
   fixture.states[1].next_position.vx = 1216;
   fixture.states[1].next_position.vz = 1088;
   CHECK(fixture.Occupancy(Tile(9, 8)) == -1);
-  VS::Battle::Ai::LiveFrameContext().actors[1] = nullptr;
+  fixture.frame.actors[1] = nullptr;
   CHECK(fixture.Occupancy(Tile(9, 8)) == 1);
   fixture.models[1].instance.position.vx = 1264;
   fixture.models[1].instance.position.vz = 1088;
@@ -259,7 +260,7 @@ TEST_CASE("Directional actor blockers are forward-only and cached by direction",
   fixture.models[1].instance.position.vx = 1216;
   fixture.models[1].instance.position.vz = 1088;
   CHECK(fixture.Blocker(6) == 2);
-  CHECK(VS::Battle::Ai::LiveFrameContext().blocker_valid == 0x40);
+  CHECK(fixture.frame.blocker_valid == 0x40);
   fixture.models[1].instance.position.vx = 3000;
   CHECK(fixture.Blocker(6) == 2);
   fixture.ClearCache();
@@ -274,8 +275,7 @@ TEST_CASE("Ground walking covers every direction and closes room boundaries",
   const int direction = GENERATE(0, 1, 2, 3, 4, 5, 6, 7);
   GroundFixture fixture;
   CHECK(fixture.Walk(direction) == 1);
-  CHECK((VS::Battle::Ai::LiveFrameContext().walk_valid & (1u << direction)) !=
-        0);
+  CHECK((fixture.frame.walk_valid & (1u << direction)) != 0);
   fixture.states[0].tile.word = Tile(0, 8);
   fixture.states[0].position.vx = 32;
   fixture.states[0].fine_x = 0;
@@ -308,7 +308,7 @@ TEST_CASE("Ground walk respects area exceptions and higher terrain layers",
   fixture.ClearCache();
   CHECK(fixture.Walk(6) == 1);
   fixture.flags[8][9] = 0;
-  VS::Battle::Ai::LiveFrameContext().roomData = fixture.regions.data();
+  fixture.frame.roomData = fixture.regions.data();
   fixture.heights[8][9] = 0x400;
   fixture.ClearCache();
   CHECK(fixture.Walk(6) == 0);
@@ -384,64 +384,70 @@ TEST_CASE("Detour progress detects five repeated tiles and preserves RNG order",
   std::memcpy(fixture.states[0].detour_tile_bytes.data(), &tile, sizeof(tile));
   fixture.states[0].detour_repeats = 4;
   fixture.states[0].movement_wait = 15;
-  CHECK(VS::Battle::Ai::RefreshLiveDetourProgress(&fixture.states[0],
-                                                  0x12345678) ==
+  CHECK(VS::Battle::Ai::RefreshLiveDetourProgress(
+            fixture.frame, &fixture.states[0], 0x12345678) ==
         ((0x12345678u & 0xFFFFF01Fu) | (126u << 5)));
   CHECK(fixture.states[0].recovery_frames == 120);
   CHECK(fixture.states[0].detour_repeats == 0);
   CHECK(fixture.states[0].movement_wait == 0);
-  CHECK(VS::Battle::Ai::LiveFrameContext().randomState == 40);
+  CHECK(fixture.frame.randomState == 40);
 }
 
 TEST_CASE("Non-enabled detour progress draws once and retains the short plan",
           "[ai][ground-motion]") {
   GroundFixture fixture;
-  VS::Battle::Ai::LiveFrameContext().randomState = 3;
-  const unsigned result =
-      VS::Battle::Ai::RefreshLiveDetourProgress(&fixture.states[0], 0);
+  fixture.frame.randomState = 3;
+  const unsigned result = VS::Battle::Ai::RefreshLiveDetourProgress(
+      fixture.frame, &fixture.states[0], 0);
   CHECK(((result >> 5) & 127) == 31);
-  CHECK(VS::Battle::Ai::LiveFrameContext().randomState == 4);
+  CHECK(fixture.frame.randomState == 4);
 }
 
 TEST_CASE("Cardinal passability visits exactly four ordered callbacks",
           "[ai][ground-motion]") {
   GroundFixture fixture;
   fixture.states[0].candidate_count = 0;
-  auto callback = [](VS::Battle::Ai::MovementPathView* view,
+  auto callback = [](VS::Battle::Ai::FrameContext& frame,
+                     VS::Battle::Ai::MovementPathView* view,
                      int direction) -> int {
     auto& state = *reinterpret_cast<VS::Battle::Ai::ActorAiState*>(view);
     state.candidate_count = state.candidate_count * 10 + direction + 1;
+    frame.movementResult |= 1 << direction;
     return direction == 0 || direction == 4;
   };
   CHECK(VS::Battle::Ai::LiveCardinalPassabilityMask(
+            fixture.frame,
             reinterpret_cast<VS::Battle::Ai::MovementPathView*>(
                 &fixture.states[0]),
             callback) == 10);
   CHECK(fixture.states[0].candidate_count == 1357);
+  CHECK(fixture.frame.movementResult == 0x55);
 }
 
 TEST_CASE("Existing detour initialization does not consume random draws",
           "[ai][ground-motion]") {
   GroundFixture fixture;
   fixture.states[0].run_requested = 1;
-  auto passable = [](VS::Battle::Ai::MovementPathView*, int) { return 1; };
+  auto passable = [](VS::Battle::Ai::FrameContext&,
+                     VS::Battle::Ai::MovementPathView*, int) { return 1; };
   CHECK(VS::Battle::Ai::InitializeLiveObstacleDetour(
-            &fixture.states[0], 0x20, passable) == (0x20u | (15u << 18)));
+            fixture.frame, &fixture.states[0], 0x20, passable) ==
+        (0x20u | (15u << 18)));
   CHECK(fixture.states[0].detour_run == 1);
-  CHECK(VS::Battle::Ai::LiveFrameContext().randomState == 40);
+  CHECK(fixture.frame.randomState == 40);
 }
 
 TEST_CASE("Hesitation only draws for a fresh non-poll request",
           "[ai][ground-motion]") {
   GroundFixture fixture;
-  CHECK(VS::Battle::Ai::UpdateLiveHesitationTurn(&fixture.states[0], 0, 3, 1) ==
-        0);
-  CHECK(VS::Battle::Ai::LiveFrameContext().randomState == 40);
-  CHECK(VS::Battle::Ai::UpdateLiveHesitationTurn(&fixture.states[0], 0, 1, 1) ==
-        0);
-  CHECK(VS::Battle::Ai::LiveFrameContext().randomState == 41);
-  CHECK(VS::Battle::Ai::UpdateLiveHesitationTurn(&fixture.states[0], 128, 1,
-                                                 6) == 1);
+  CHECK(VS::Battle::Ai::UpdateLiveHesitationTurn(
+            fixture.frame, &fixture.states[0], 0, 3, 1) == 0);
+  CHECK(fixture.frame.randomState == 40);
+  CHECK(VS::Battle::Ai::UpdateLiveHesitationTurn(
+            fixture.frame, &fixture.states[0], 0, 1, 1) == 0);
+  CHECK(fixture.frame.randomState == 41);
+  CHECK(VS::Battle::Ai::UpdateLiveHesitationTurn(
+            fixture.frame, &fixture.states[0], 128, 1, 6) == 1);
   CHECK(fixture.states[0].movement_mode_counters[12] == 1);
   CHECK(fixture.states[0].facing_hesitation_count == 69);
 }
@@ -453,8 +459,8 @@ TEST_CASE("Hesitation phase thresholds execute the actual timed-turn consumer",
   fixture.states[0].movement_mode_counters[2] = 1;
   fixture.states[0].movement_mode_counters[3] =
       static_cast<std::uint8_t>(count);
-  CHECK(VS::Battle::Ai::UpdateLiveHesitationTurn(&fixture.states[0], 128, 1,
-                                                 1) == (count >= 2));
+  CHECK(VS::Battle::Ai::UpdateLiveHesitationTurn(
+            fixture.frame, &fixture.states[0], 128, 1, 1) == (count >= 2));
   CHECK(fixture.states[0].movement_mode_counters[3] == count - 1);
   CHECK(fixture.states[0].heading == (count >= 53   ? 0x320
                                       : count >= 18 ? -0x320
@@ -498,7 +504,8 @@ TEST_CASE(
     "[ai][ground-motion]") {
   GroundFixture fixture;
   fixture.states[0].destination.word = Tile(10, 8);
-  VS::Battle::Ai::DispatchLiveAiLocomotionMode(&fixture.states[0], 1, 3072);
+  VS::Battle::Ai::DispatchLiveAiLocomotionMode(fixture.frame,
+                                               &fixture.states[0], 1, 3072);
   CHECK(fixture.states[0].is_stuck == 1);
   CHECK(fixture.actors[0].command_opcode == 9);
   CHECK(fixture.actors[0].command_state == 0x80);
@@ -509,7 +516,8 @@ TEST_CASE("Gate release precedes movement when the actor is off its link tile",
   GroundFixture fixture;
   fixture.states[0].route_gate = 3;
   fixture.room.reserved_e_prefix[0] = 0xFF;
-  VS::Battle::Ai::MoveLiveActorTowardDestinationTile(&fixture.states[0], 0);
+  VS::Battle::Ai::MoveLiveActorTowardDestinationTile(fixture.frame,
+                                                     &fixture.states[0], 0);
   CHECK(fixture.states[0].route_gate == 0);
   CHECK(fixture.room.reserved_e_prefix[0] == 0xF7);
   unsigned exit;
@@ -522,6 +530,7 @@ TEST_CASE("Tile goals inside their radius stop through the real command API",
           "[ai][behavior-continuation]") {
   GroundFixture fixture;
   VS::Battle::Ai::MoveLiveActorToTile(
+      fixture.frame,
       reinterpret_cast<VS::Battle::Ai::CandidateMovementView*>(
           &fixture.states[0]),
       Tile(8, 8), 64);
@@ -536,6 +545,7 @@ TEST_CASE("Fleeing remembers a hostile position without changing enemy health",
   fixture.states[0].relations[1].visible = 1;
   fixture.states[0].relations[1].classification = 3;
   CHECK(VS::Battle::Ai::FleeLiveVisibleEnemies(
+            fixture.frame,
             reinterpret_cast<VS::Battle::Ai::CandidateMovementView*>(
                 &fixture.states[0]),
             1) == -1);
@@ -551,6 +561,7 @@ TEST_CASE("Flee memory expires without issuing a new movement packet",
   fixture.states[0].flee_timer = 1;
   fixture.states[0].current_movement_mode = 4;
   CHECK(VS::Battle::Ai::FleeLiveVisibleEnemies(
+            fixture.frame,
             reinterpret_cast<VS::Battle::Ai::CandidateMovementView*>(
                 &fixture.states[0]),
             1) == 0);
@@ -565,11 +576,11 @@ TEST_CASE("Relationship queries retain list order and optional native tiles",
   fixture.models[1].instance.current_tile_x = 9;
   fixture.models[1].instance.current_tile_z = 10;
   unsigned tile = 0;
-  CHECK(VS::Battle::Ai::FindLiveActorByRelationship(&fixture.states[0], &tile,
-                                                    2) == 1);
+  CHECK(VS::Battle::Ai::FindLiveActorByRelationship(
+            fixture.frame, &fixture.states[0], &tile, 2) == 1);
   CHECK(tile == Tile(9, 10));
-  CHECK(VS::Battle::Ai::FindLiveActorByRelationship(&fixture.states[0], nullptr,
-                                                    3) == -1);
+  CHECK(VS::Battle::Ai::FindLiveActorByRelationship(
+            fixture.frame, &fixture.states[0], nullptr, 3) == -1);
 }
 
 TEST_CASE(
@@ -592,7 +603,7 @@ TEST_CASE("Creation-time null action contexts still propagate relationships",
           "[ai][behavior-continuation]") {
   GroundFixture fixture;
   fixture.states[1].temporary_ashley_alliance = 1;
-  VS::Battle::Ai::ApplyLiveActionRelationshipChanges(nullptr);
+  VS::Battle::Ai::ApplyLiveActionRelationshipChanges(fixture.frame, nullptr);
   CHECK(fixture.states[1].relations[0].classification == 2);
   CHECK(fixture.states[1].relations[1].classification == 2);
 }
@@ -710,7 +721,7 @@ TEST_CASE("Live patrols store the cursor and walk to the next waypoint",
   state.patrol_rate = 3;
   state.patrol_direction = 1;
   VS::Battle::Ai::UpdateLiveWaypointPatrol(
-      reinterpret_cast<VS::Battle::Ai::PatrolView*>(&state));
+      fixture.frame, reinterpret_cast<VS::Battle::Ai::PatrolView*>(&state));
   VS::Battle::Ai::patrolRoutes = saved_routes;
   CHECK(state.patrol_index == 1);
   CHECK(state.patrol_row == 1);
@@ -732,12 +743,13 @@ TEST_CASE("Live area movement clears one cache byte when the actor is stuck",
   state.allows_detours = 5;
   state.move_x = 1344;
   state.move_z = 1088;
-  auto& frame = VS::Battle::Ai::LiveFrameContext();
+  auto& frame = fixture.frame;
   frame.walk_valid = 0xFF;
   frame.walk_passable = 0xFF;
   frame.blocker_valid = 0xFF;
   frame.reserved_cache = 0x5A;
   VS::Battle::Ai::UpdateLiveNavigationAreaMovement(
+      fixture.frame,
       reinterpret_cast<VS::Battle::Ai::TerrainMoveView*>(&state));
   CHECK(state.allows_detours == 0);
   CHECK(state.approach_only_edges == 1);

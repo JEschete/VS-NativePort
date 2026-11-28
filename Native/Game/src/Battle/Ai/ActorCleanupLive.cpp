@@ -250,8 +250,6 @@ class LiveCleanupHost final : public ActorCleanupHost {
     if (VS::Battle::Ai::actorAiStates[slot] == state) {
       VS::Battle::Ai::actorAiStates[slot] = nullptr;
     }
-    auto& frame = LiveFrameContext();
-    if (frame.actors[slot] == state) frame.actors[slot] = nullptr;
     VS::Core::Memory::FreeLiveFromLowEnd(state);
   }
   void FreeOrbitingBossState() override {
@@ -286,13 +284,14 @@ class LiveCleanupHost final : public ActorCleanupHost {
   ActorAiState* owner_state_ = nullptr;
 };
 
-class LiveReactionDelay final : public ReactionDelayHost {
+class LiveReactionDelay final : public LiveFrameWorld<ReactionDelayHost> {
  public:
-  explicit LiveReactionDelay(const VS::Battle::Ai::ActorAiState& state)
-      : state_(state) {}
+  LiveReactionDelay(FrameContext& frame,
+                    const VS::Battle::Ai::ActorAiState& state)
+      : LiveFrameWorld(frame), state_(state) {}
 
   int NextRandomMasked(int range) override {
-    return NextLiveActorRandomMasked(range);
+    return NextLiveActorRandomMasked(Frame(), range);
   }
   // The original writes through the AI state's actor pointer (0x54), which
   // always names the battle actor in the state's slot.
@@ -325,9 +324,10 @@ void StoreHostility(const HostilityState& state,
   }
 }
 
-class LiveHostility final : public HostilityHost {
+class LiveHostility final : public LiveFrameWorld<HostilityHost> {
  public:
-  explicit LiveHostility(VS::Battle::Ai::ActorAiState& state) : state_(state) {}
+  LiveHostility(FrameContext& frame, VS::Battle::Ai::ActorAiState& state)
+      : LiveFrameWorld(frame), state_(state) {}
 
   void DrawBiosRandom() override { (void)VS::Core::NextBiosRand(); }
   void ShowAwarenessIndicator(HostilityState& state, int indicator,
@@ -339,6 +339,7 @@ class LiveHostility final : public HostilityHost {
   void RequestReaction(HostilityState& state, int value, int range) override {
     StoreHostility(state, state_);
     SetLiveActorAiReactionWithDelay(
+        Frame(),
         reinterpret_cast<VS::Battle::Ai::PerceptionUpdateView*>(&state_), value,
         range);
     state = LoadHostility(state_);
@@ -409,23 +410,25 @@ void AllocateLiveOrbitingBossState(VS::Battle::Ai::SettingsView* /*state*/) {
 }
 
 void SetLiveActorAiReactionWithDelay(
+    VS::Battle::Ai::FrameContext& frame,
     VS::Battle::Ai::PerceptionUpdateView* state, int value, int range) {
   Require(state != nullptr, "AI reaction request requires state");
   auto& live = *reinterpret_cast<VS::Battle::Ai::ActorAiState*>(state);
   ReactionDelayState delay{
       .has_navigation_override = live.native_pointer_18c != nullptr,
       .decision_delay = live.decision_delay};
-  LiveReactionDelay host(live);
+  LiveReactionDelay host(frame, live);
   if (SetActorAiReactionWithDelay(delay, host, value, range)) {
     live.decision_delay = delay.decision_delay;
   }
 }
 
-void MakeLiveTargetHostile(VS::Battle::Ai::ReactionView* state, int target) {
+void MakeLiveTargetHostile(VS::Battle::Ai::FrameContext& frame,
+                           VS::Battle::Ai::ReactionView* state, int target) {
   Require(state != nullptr, "AI hostility request requires state");
   auto& live = *reinterpret_cast<VS::Battle::Ai::ActorAiState*>(state);
   HostilityState hostility = LoadHostility(live);
-  LiveHostility host(live);
+  LiveHostility host(frame, live);
   Require(MakeTargetHostile(hostility, host, target),
           "AI hostility target is outside the AI slots");
   StoreHostility(hostility, live);

@@ -40,7 +40,7 @@ const T& Required(const std::optional<T>& value) {
 }
 
 struct CommandFixture {
-  VS::Battle::Ai::FrameContext saved_frame = VS::Battle::Ai::LiveFrameContext();
+  VS::Battle::Ai::FrameContext frame{};
   decltype(VS::Battle::Ai::tileFlagMap) saved_flags =
       VS::Battle::Ai::tileFlagMap;
   VS::Battle::Actor* saved_actor = VS::Battle::actors[2];
@@ -87,18 +87,16 @@ struct CommandFixture {
     candidate.height_offset = 13;
     state.action_slots[2][1].kind = 1;
     target.instance.position = {100, 200, 300, 0};
-    auto* frame = &VS::Battle::Ai::LiveFrameContext();
-    frame->roomData = nullptr;
-    frame->heightMap = heights;
-    frame->tileFlags = flags;
+    frame.roomData = nullptr;
+    frame.heightMap = heights;
+    frame.tileFlags = flags;
     const std::array<std::uint8_t, 8> directions{0x30, 0x33, 0x03, 0x13,
                                                  0x10, 0x11, 0x01, 0x31};
-    std::copy(directions.begin(), directions.end(), frame->directions);
+    std::copy(directions.begin(), directions.end(), frame.directions);
     VS::Battle::Ai::tileFlagMap = flags;
   }
 
   ~CommandFixture() {
-    VS::Battle::Ai::LiveFrameContext() = saved_frame;
     VS::Battle::Ai::tileFlagMap = saved_flags;
     VS::Battle::actors[2] = saved_actor;
     VS::Actors::actorRecords[3] = saved_target;
@@ -113,11 +111,11 @@ TEST_CASE("AI dispatch covers all eighteen actor command intents",
   const std::array<int, 18> opcodes{2,  1,  20, 3,  4,  9,  9,  9, 19,
                                     16, 17, 21, 22, 23, 11, 24, 6, 8};
   CommandFixture fixture;
-  VS::Battle::Ai::IssueLiveActorCommand(&fixture.state, intent);
+  VS::Battle::Ai::IssueLiveActorCommand(fixture.frame, &fixture.state, intent);
   CHECK(fixture.actor.command_state == 0x80);
   CHECK(fixture.actor.command_opcode == opcodes[intent]);
   CHECK(fixture.actor.command_target == 3);
-  CHECK(VS::Battle::Ai::LiveFrameContext().movementResult == intent);
+  CHECK(fixture.frame.movementResult == intent);
 }
 
 TEST_CASE(
@@ -126,7 +124,7 @@ TEST_CASE(
   const auto intent = GENERATE(3, 8, 9, 10, 16);
   CommandFixture fixture;
   fixture.state.heading = 0x2345;
-  VS::Battle::Ai::IssueLiveActorCommand(&fixture.state, intent);
+  VS::Battle::Ai::IssueLiveActorCommand(fixture.frame, &fixture.state, intent);
   if (intent == 3) {
     CHECK(fixture.actor.command_arg0 == 0x00070345);
   } else if (intent == 8) {
@@ -149,7 +147,7 @@ TEST_CASE("AI turning keeps strict rate boundaries and upper-body selection",
   CommandFixture fixture;
   fixture.state.angle = static_cast<int16_t>(target);
   fixture.state.has_tagged_bone3 = static_cast<char>(upper_body);
-  VS::Battle::Ai::IssueLiveActorCommand(&fixture.state, 4);
+  VS::Battle::Ai::IssueLiveActorCommand(fixture.frame, &fixture.state, 4);
   const bool reached = target == 0 || target == 31 || target == 4095;
   CHECK(fixture.actor.command_opcode == (reached ? 4 : (upper_body ? 7 : 3)));
   CHECK((static_cast<uint32_t>(fixture.actor.command_arg0) >> 16) == 32);
@@ -160,14 +158,14 @@ TEST_CASE(
     "AI tile commands stage native positions and reserve only their target",
     "[ai][actor-commands]") {
   CommandFixture fixture;
-  VS::Battle::Ai::IssueLiveActorCommand(&fixture.state, 13);
+  VS::Battle::Ai::IssueLiveActorCommand(fixture.frame, &fixture.state, 13);
   CHECK(fixture.state.next_position.vx == 448);
   CHECK(fixture.state.next_position.vy == 0);
   CHECK(fixture.state.next_position.vz == 448);
   CHECK(fixture.state.next_position.pad == 0x5555);
   CHECK(fixture.actor.command_arg0 == 0x00030003);
   CHECK(fixture.flags[3][3] == 0x80);
-  VS::Battle::Ai::IssueLiveActorCommand(&fixture.state, 12);
+  VS::Battle::Ai::IssueLiveActorCommand(fixture.frame, &fixture.state, 12);
   CHECK(fixture.actor.command_arg0 == 0x001001C0);
   CHECK((fixture.actor.command_arg1.word & 0xFFFF) == 448);
 }
@@ -182,7 +180,7 @@ TEST_CASE(
   std::memcpy(fixture.state.step_height_bytes.data(), &threshold,
               sizeof(threshold));
   fixture.state.movement_flags = static_cast<std::uint16_t>(flags);
-  VS::Battle::Ai::IssueLiveActorCommand(&fixture.state, 14);
+  VS::Battle::Ai::IssueLiveActorCommand(fixture.frame, &fixture.state, 14);
   const auto expected =
       flags == 8 ? 23 : (flags == 0x30 ? 18 : (flags == 0xC0 ? 14 : 11));
   CHECK(fixture.actor.command_opcode == expected);
@@ -197,7 +195,7 @@ TEST_CASE(
   const auto kind = GENERATE(0, 1, 2, 3);
   CommandFixture fixture;
   fixture.state.action_slots[2][1].kind = kind;
-  VS::Battle::Ai::IssueLiveActorCommand(&fixture.state, 15);
+  VS::Battle::Ai::IssueLiveActorCommand(fixture.frame, &fixture.state, 15);
   CHECK(fixture.actor.command_opcode == 24);
   CHECK(fixture.actor.command_arg0 == 0x00010002);
   if (kind == 1 || kind == 2) {
@@ -217,11 +215,11 @@ TEST_CASE(
   fixture.state.position.vx = 264;
   fixture.state.heading = 1024;
   fixture.heights[2][1] = 1;
-  VS::Battle::Ai::IssueLiveActorCommand(&fixture.state, 7);
+  VS::Battle::Ai::IssueLiveActorCommand(fixture.frame, &fixture.state, 7);
   CHECK(fixture.actor.command_opcode == 13);
   CHECK(fixture.actor.command_arg0 == 32768);
   CHECK(fixture.actor.command_arg1.word == 192512);
-  VS::Battle::Ai::IssueLiveActorCommand(&fixture.state, 7);
+  VS::Battle::Ai::IssueLiveActorCommand(fixture.frame, &fixture.state, 7);
   CHECK(fixture.actor.command_opcode == 9);
 }
 
@@ -263,7 +261,7 @@ struct RoomCommandFixture : CommandFixture {
     VS::Battle::Ai::routeGates = nullptr;
     VS::Field::roomData = {};
     VS::Field::roomData.collision_map = &dimensions;
-    VS::Battle::Ai::LiveFrameContext() = {};
+    frame = {};
     state.next_tile.word = 0x00010001;
     VS::Battle::Ai::savedMovementRandomState = 0x12345678;
   }
@@ -313,14 +311,15 @@ TEST_CASE(
   }
   for (int entry = 0; entry < 2; ++entry) {
     VS::Battle::Ai::InitializeLiveRoomNavigation();
+    VS::Battle::Ai::LiveFrameOperation frame;
+    VS::Battle::Ai::CaptureLiveActorAiQueryInputs(frame);
     REQUIRE(VS::Battle::Ai::specialTerrainHeights != nullptr);
     CHECK(VS::Battle::Ai::tileFlagMap[1][1] == 0x20);
     CHECK(VS::Battle::Ai::specialTerrainHeights[1][1] == 0x2002);
     CHECK(VS::Battle::Ai::specialTerrainHeights[0][0] == 2);
-    CHECK(VS::Battle::Ai::LiveFrameContext().heightMap ==
-          VS::Battle::Ai::specialTerrainHeights);
+    CHECK(frame.heightMap == VS::Battle::Ai::specialTerrainHeights);
     VS::Battle::Ai::FreeRoomAiState(VS::Battle::Ai::BattleRoomAiRuntime());
-    CHECK(VS::Battle::Ai::LiveFrameContext().heightMap == nullptr);
+    CHECK_FALSE(frame.RoomBindingIsCurrent());
     CHECK(VS::Battle::Ai::specialTerrainHeights == nullptr);
   }
 }
@@ -329,39 +328,42 @@ TEST_CASE("Room terrain supports hover before the first AI update",
           "[ai][actor-commands][room-context]") {
   RoomCommandFixture fixture;
   VS::Battle::Ai::InitializeRoomAiMap(VS::Battle::Ai::BattleRoomAiRuntime());
-  auto* frame = &VS::Battle::Ai::LiveFrameContext();
-  REQUIRE(frame->heightMap != nullptr);
-  CHECK(frame->heightMap == VS::Battle::Ai::specialTerrainHeights);
-  CHECK(frame->tileFlags == VS::Battle::Ai::tileFlagMap);
-  CHECK(frame->room == VS::Battle::Ai::roomAiState);
-  frame->heightMap[1][1] = 2;
-  frame->randomState = 0x87654321;
-  VS::Battle::Ai::IssueLiveActorCommand(&fixture.state, 12);
+  VS::Battle::Ai::LiveFrameOperation frame;
+  VS::Battle::Ai::CaptureLiveActorAiQueryInputs(frame);
+  REQUIRE(frame.heightMap != nullptr);
+  CHECK(frame.heightMap == VS::Battle::Ai::specialTerrainHeights);
+  CHECK(frame.tileFlags == VS::Battle::Ai::tileFlagMap);
+  CHECK(frame.room == VS::Battle::Ai::roomAiState);
+  frame.heightMap[1][1] = 2;
+  frame.randomState = 0x87654321;
+  VS::Battle::Ai::IssueLiveActorCommand(frame, &fixture.state, 12);
   CHECK(fixture.actor.command_arg0 == (144 << 16 | 192));
   CHECK((fixture.actor.command_arg1.word & 0xFFFF) == 192);
-  CHECK(frame->randomState == 0x87654321);
+  CHECK(frame.randomState == 0x87654321);
   CHECK(VS::Battle::Ai::savedMovementRandomState == 0x12345678);
 }
 
-TEST_CASE("Room teardown retires frame pointers before another room",
+TEST_CASE("Room teardown retires query bindings before another room",
           "[ai][actor-commands][room-context]") {
   RoomCommandFixture fixture;
   for (int world = 1; world <= 2; ++world) {
     VS::Battle::Ai::InitializeRoomAiMap(VS::Battle::Ai::BattleRoomAiRuntime());
-    auto* frame = &VS::Battle::Ai::LiveFrameContext();
-    REQUIRE(frame->heightMap == VS::Battle::Ai::specialTerrainHeights);
-    REQUIRE(frame->heightMap != nullptr);
-    CHECK(frame->randomState == 0x12345678);
-    frame->heightMap[1][1] = static_cast<std::uint16_t>(world);
-    VS::Battle::Ai::IssueLiveActorCommand(&fixture.state, 12);
+    VS::Battle::Ai::LiveFrameOperation frame;
+    VS::Battle::Ai::CaptureLiveActorAiQueryInputs(frame);
+    REQUIRE(frame.heightMap == VS::Battle::Ai::specialTerrainHeights);
+    REQUIRE(frame.heightMap != nullptr);
+    CHECK(frame.randomState == 0x12345678);
+    frame.heightMap[1][1] = static_cast<std::uint16_t>(world);
+    VS::Battle::Ai::IssueLiveActorCommand(frame, &fixture.state, 12);
     CHECK((fixture.actor.command_arg0 >> 16) == world * 64 + 16);
-    frame->actors[0] = &fixture.state;
-    frame->walk_valid = 1;
+    frame.actors[0] = &fixture.state;
+    frame.walk_valid = 1;
     VS::Battle::Ai::FreeRoomAiState(VS::Battle::Ai::BattleRoomAiRuntime());
+    const auto continuation = VS::Battle::Ai::CaptureLiveFrameContinuation();
     const std::array retired{
-        frame->heightMap == nullptr, frame->tileFlags == nullptr,
-        frame->room == nullptr, frame->actors[0] == nullptr,
-        frame->walk_valid == 0};
+        !frame.RoomBindingIsCurrent(), frame.Actor(0) == nullptr,
+        continuation.room_generation != frame.room_generation,
+        continuation.work.walk_valid == 0, frame.walk_valid == 1};
     const std::array expected_retired{true, true, true, true, true};
     CHECK(retired == expected_retired);
     CHECK(VS::Battle::Ai::savedMovementRandomState == 0x12345678);
@@ -390,8 +392,9 @@ TEST_CASE("Original cutscene rooms allow shorter AI direction payloads",
 }
 
 namespace {
-void CheckMissingDirectionCell(int x, int z) {
-  CHECK(VS::Battle::Ai::FindTerrainRegionCell(x, z) == nullptr);
+void CheckMissingDirectionCell(VS::Battle::Ai::FrameContext& frame, int x,
+                               int z) {
+  CHECK(VS::Battle::Ai::FindTerrainRegionCell(frame, x, z) == nullptr);
 }
 }  // namespace
 
@@ -402,25 +405,25 @@ TEST_CASE(
   std::array<std::uint8_t, 310> guarded{};
   guarded.front() = 0xA5;
   guarded.back() = 0x5A;
-  auto& frame = VS::Battle::Ai::LiveFrameContext();
+  auto& frame = fixture.frame;
   frame.terrainRegions = guarded.data() + 1;
   frame.terrain_region_count = 308;
   frame.roomBounds = GENERATE(0x2020u, 0x190Du);
   const int width = static_cast<int>(frame.roomBounds & 0xFFu);
-  std::uint8_t* cell =
-      VS::Battle::Ai::FindTerrainRegionCell(307 % width, 307 / width);
+  std::uint8_t* cell = VS::Battle::Ai::FindTerrainRegionCell(
+      fixture.frame, 307 % width, 307 / width);
   CHECK(cell == guarded.data() + 308);
   REQUIRE(cell != nullptr);
   *cell = 0xD2;
-  CHECK(*VS::Battle::Ai::FindTerrainRegionCell(307 % width, 307 / width) ==
-        0xD2);
-  CheckMissingDirectionCell(308 % width, 308 / width);
-  CheckMissingDirectionCell(-1, 0);
-  CheckMissingDirectionCell(width, 0);
-  CheckMissingDirectionCell(0, -1);
-  CheckMissingDirectionCell(0, 32);
+  CHECK(*VS::Battle::Ai::FindTerrainRegionCell(fixture.frame, 307 % width,
+                                               307 / width) == 0xD2);
+  CheckMissingDirectionCell(frame, 308 % width, 308 / width);
+  CheckMissingDirectionCell(frame, -1, 0);
+  CheckMissingDirectionCell(frame, width, 0);
+  CheckMissingDirectionCell(frame, 0, -1);
+  CheckMissingDirectionCell(frame, 0, 32);
   frame.terrainRegions = nullptr;
-  CheckMissingDirectionCell(0, 0);
+  CheckMissingDirectionCell(frame, 0, 0);
   CHECK(guarded.front() == 0xA5);
   CHECK(guarded.back() == 0x5A);
 }

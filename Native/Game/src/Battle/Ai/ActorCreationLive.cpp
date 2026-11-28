@@ -23,6 +23,7 @@
 #include "Battle/Ai/ActorSettingsLive.hpp"
 #include "Battle/Ai/ActorState.hpp"
 #include "Battle/Ai/AiViews.hpp"
+#include "Battle/Ai/FrameUpdateLive.hpp"
 #include "Battle/Ai/LiveRequire.hpp"
 #include "Battle/Ai/Navigation.hpp"
 #include "Battle/Ai/PlanningWorkspaceLive.hpp"
@@ -285,9 +286,10 @@ AiState& StateOf(Actors::SpawnedActor actor) {
   return *state;
 }
 
-class LiveCreationHost final : public ActorCreationHost {
+class LiveCreationHost final : public LiveFrameWorld<ActorCreationHost> {
  public:
-  explicit LiveCreationHost(Actors::SpawnedActor owner) : owner_(owner) {}
+  LiveCreationHost(FrameContext& frame, Actors::SpawnedActor owner)
+      : LiveFrameWorld(frame), owner_(owner) {}
 
   [[nodiscard]] std::uint32_t AttributeActorMask() const override {
     return std::bit_cast<std::uint32_t>(VS::Battle::Ai::attributeActorMask);
@@ -427,12 +429,12 @@ class LiveCreationHost final : public ActorCreationHost {
   }
   void IssueCommand(CreatedAiState& created, CommandIntent intent) override {
     AiState& state = StoreState(created);
-    IssueLiveActorCommand(&state, static_cast<int>(intent));
+    IssueLiveActorCommand(Frame(), &state, static_cast<int>(intent));
     created = Load(state);
   }
   void ApplySavedRelations(CreatedAiState& created) override {
     AiState& state = StoreState(created);
-    ApplyLiveSavedActorAiRelations();
+    ApplyLiveSavedActorAiRelations(Frame());
     created = Load(state);
   }
   [[nodiscard]] bool RebuildActionPlans(CreatedAiState& created) override {
@@ -477,7 +479,9 @@ int CreateLiveActorInstanceAi(Actors::SpawnedActor identity, int options) {
           std::bit_cast<std::uint32_t>(actor->spawn_ai_settings)),
       .settings = std::bit_cast<std::uint32_t>(actor->ai_settings),
       .shape = VS::Actors::LiveActorShape(actor)};
-  LiveCreationHost host(identity);
+  LiveFrameOperation frame;
+  CaptureLiveActorAiQueryInputs(frame);
+  LiveCreationHost host(frame, identity);
   const std::optional<bool> remembered_idle =
       CreateActorAiState(host, creation, static_cast<std::int16_t>(options));
   Require(remembered_idle.has_value(), "AI creation refused the actor");

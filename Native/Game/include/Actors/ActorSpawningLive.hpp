@@ -43,6 +43,10 @@ void ReleaseLiveActorRecord(SpawnedActor actor, ActorRecordPart part);
 [[nodiscard]] SpawnedActor LiveActorIdentityAt(std::size_t slot);
 [[nodiscard]] std::optional<std::size_t> LiveActorSlot(SpawnedActor actor);
 [[nodiscard]] Battle::Ai::ActorAiState* LiveActorAiState(SpawnedActor actor);
+[[nodiscard]] std::optional<ActorAiBinding> CaptureLiveActorAiBinding(
+    SpawnedActor actor);
+[[nodiscard]] Battle::Ai::ActorAiState* ResolveLiveActorAiBinding(
+    ActorAiBinding binding);
 [[nodiscard]] bool BindLiveActorAiState(SpawnedActor actor,
                                         Battle::Ai::ActorAiState* state);
 [[nodiscard]] bool UnbindLiveActorAiState(SpawnedActor actor,

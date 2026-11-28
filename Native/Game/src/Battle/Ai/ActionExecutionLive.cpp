@@ -42,9 +42,10 @@ static_assert(std::is_same_v<decltype(State::current_candidate),
 static_assert(std::size(VS::Battle::Ai::actorAiStates) ==
               kCandidateTargetSlots);
 
-class LiveExecution final : public ActionExecutionWorld {
+class LiveExecution final : public LiveFrameWorld<ActionExecutionWorld> {
  public:
-  explicit LiveExecution(State& state) : state_(state) {}
+  LiveExecution(FrameContext& frame, State& state)
+      : LiveFrameWorld(frame), state_(state) {}
   std::optional<std::size_t> Handle(
       VS::Battle::Ai::ActionCandidateRecord* candidate) const {
     if (candidate == nullptr) return std::nullopt;
@@ -88,10 +89,10 @@ class LiveExecution final : public ActionExecutionWorld {
            VS::Actors::actorRecords[target]->instance.locomotion_state != 0;
   }
   int RandomMasked(int mask) override {
-    return NextLiveActorRandomMasked(mask);
+    return NextLiveActorRandomMasked(Frame(), mask);
   }
   void IssueCommand(int command) override {
-    IssueLiveActorCommand(&state_, command);
+    IssueLiveActorCommand(Frame(), &state_, command);
   }
   bool RequiresCooldown(std::size_t handle) override {
     return DoesLiveActionRequireCooldown(&state_, candidates_.at(handle));
@@ -135,9 +136,11 @@ class LiveExecution final : public ActionExecutionWorld {
 
 class LiveDecisions final : public LiveDecisionList<DecisionUpdateWorld> {
  public:
+  using LiveDecisionList::LiveDecisionList;
+
   bool SelectActor(int id) override {
     if (id < 0 || id >= kCandidateTargetSlots) return false;
-    state_ = LiveFrameContext().actors[id];
+    state_ = Frame().Actor(static_cast<std::size_t>(id));
     return state_ != nullptr;
   }
   DecisionDispatchState State() const override {
@@ -150,11 +153,9 @@ class LiveDecisions final : public LiveDecisionList<DecisionUpdateWorld> {
   }
   int ElapsedTicks() override { return Core::ElapsedFrameCounterTicks(); }
   int TickBudget() const override { return VS::Battle::Ai::frameTickBudget; }
-  void CacheTick(int tick) override {
-    LiveFrameContext().lastBudgetTick = tick;
-  }
+  void CacheTick(int tick) override { Frame().lastBudgetTick = tick; }
   void IssueCommand(int command) override {
-    IssueLiveActorCommand(state_, command);
+    IssueLiveActorCommand(Frame(), state_, command);
   }
   std::optional<DecisionPlayer> Player() const override {
     const auto* ai = VS::Battle::Ai::actorAiStates[0];
@@ -178,11 +179,11 @@ class LiveDecisions final : public LiveDecisionList<DecisionUpdateWorld> {
     state_->distances_squared[0] = distance;
   }
   std::optional<int> ExecutePlannedActions() override {
-    return TryExecuteCheckedLivePlannedActions(state_);
+    return TryExecuteCheckedLivePlannedActions(Frame(), state_);
   }
   std::optional<std::uint16_t> TileFlags(unsigned x,
                                          unsigned z) const override {
-    const auto* flags = LiveFrameContext().tileFlags;
+    const auto* flags = Frame().tileFlags;
     if (flags == nullptr || x >= kNavigationGridSide ||
         z >= kNavigationGridSide) {
       return std::nullopt;
@@ -192,15 +193,15 @@ class LiveDecisions final : public LiveDecisionList<DecisionUpdateWorld> {
   void ResetMovement(std::uint8_t area) override {
     ResetLiveDecisionMovement(*state_, area);
   }
-  void ClearFirstDirectionWord() override {
-    LiveFrameContext().ClearDirectionTests();
-  }
+  void ClearFirstDirectionWord() override { Frame().ClearDirectionTests(); }
   void DispatchMovement() override {
     DispatchLiveMovementBehavior(
+        Frame(),
         reinterpret_cast<VS::Battle::Ai::DecisionDispatchView*>(state_));
   }
   void UpdateLocomotion() override {
     UpdateLiveActorLocomotionMode(
+        Frame(),
         reinterpret_cast<VS::Battle::Ai::DecisionDispatchView*>(state_));
   }
 
@@ -245,45 +246,49 @@ void ResetLiveDecisionMovement(State& state, std::uint8_t area) {
 }
 
 std::optional<int> TryExecuteCheckedLiveActionCandidate(
-    State* state, VS::Battle::Ai::ActionCandidateRecord* candidate) {
+    VS::Battle::Ai::FrameContext& frame, State* state,
+    VS::Battle::Ai::ActionCandidateRecord* candidate) {
   if (state == nullptr || candidate == nullptr) {
     VS::Core::Debugf("ai", "AI action execution requires state and candidate");
     return std::nullopt;
   }
-  LiveExecution world(*state);
+  LiveExecution world(frame, *state);
   const auto handle = world.Handle(candidate);
   if (!handle) return std::nullopt;
   return TryExecuteActionCandidate(world, handle.value());
 }
 
-std::optional<int> TryExecuteCheckedLivePlannedActions(State* state) {
+std::optional<int> TryExecuteCheckedLivePlannedActions(
+    VS::Battle::Ai::FrameContext& frame, State* state) {
   if (state == nullptr) {
     VS::Core::Debugf("ai", "AI planned execution requires an actor state");
     return std::nullopt;
   }
-  LiveExecution world(*state);
+  LiveExecution world(frame, *state);
   return TryExecutePlannedActions(world);
 }
 
 int TryExecuteLiveActionCandidate(
-    State* state, VS::Battle::Ai::ActionCandidateRecord* candidate) {
+    VS::Battle::Ai::FrameContext& frame, State* state,
+    VS::Battle::Ai::ActionCandidateRecord* candidate) {
   return RequireDecisionValue(
-      TryExecuteCheckedLiveActionCandidate(state, candidate),
+      TryExecuteCheckedLiveActionCandidate(frame, state, candidate),
       "AI candidate execution refused its inputs");
 }
 
-int TryExecuteLivePlannedActions(State* state) {
-  return RequireDecisionValue(TryExecuteCheckedLivePlannedActions(state),
+int TryExecuteLivePlannedActions(VS::Battle::Ai::FrameContext& frame,
+                                 State* state) {
+  return RequireDecisionValue(TryExecuteCheckedLivePlannedActions(frame, state),
                               "AI planned execution refused its inputs");
 }
 
-bool UpdateCheckedLiveActorDecisions() {
-  LiveDecisions world;
+bool UpdateCheckedLiveActorDecisions(VS::Battle::Ai::FrameContext& frame) {
+  LiveDecisions world(frame);
   return UpdateActorDecisions(world);
 }
 
-void UpdateLiveActorDecisions() {
-  Require(UpdateCheckedLiveActorDecisions(),
+void UpdateLiveActorDecisions(VS::Battle::Ai::FrameContext& frame) {
+  Require(UpdateCheckedLiveActorDecisions(frame),
           "AI decision update refused its inputs");
 }
 }  // namespace VS::Battle::Ai

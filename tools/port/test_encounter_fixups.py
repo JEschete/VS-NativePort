@@ -1271,7 +1271,7 @@ int func_800F9800(void) {
         settings = native_views.rebase("T00392", "    char reserved6C[40];\n", [])
         self.assertIn("char reserved6C[40];", settings)
         self.assertIn(
-            "int (*savedDecisionCallback)(Battle_Ai_ActorAiState*);", settings
+            "VS::Battle::Ai::DecisionCallback savedDecisionCallback;", settings
         )
         with self.assertRaisesRegex(ValueError, "reaction counter storage"):
             native_views.rebase("T00373", "unsigned char usesRoomActionDelay;\n", [])

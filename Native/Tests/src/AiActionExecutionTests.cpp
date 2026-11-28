@@ -179,7 +179,7 @@ class Decisions final : public ai::DecisionUpdateWorld {
 };
 
 struct LiveDecisionFixture {
-  VS::Battle::Ai::FrameContext old_frame = VS::Battle::Ai::LiveFrameContext();
+  VS::Battle::Ai::FrameContext frame{};
   decltype(VS::Battle::actors) old_actors = VS::Battle::actors;
   VS::Battle::Ai::ActorAiState* old_player = VS::Battle::Ai::actorAiStates[0];
   VS::Actors::ActorRecord* old_record = VS::Actors::actorRecords[0];
@@ -201,14 +201,13 @@ struct LiveDecisionFixture {
     head.next = VS::Actors::InstallLiveActorInstance(
         1, &actor, VS::Actors::ActorShape::kEquipped);
     REQUIRE(head.next != VS::Actors::SpawnedActor::kNone);
-    VS::Battle::Ai::LiveFrameContext().actors[1] = &state;
+    frame.actors[1] = &state;
     VS::Battle::Ai::actorAiStates[0] = &player;
     VS::Actors::actorRecords[0] = &record;
     VS::Battle::Ai::frameTickBudget = std::numeric_limits<int>::max();
   }
   ~LiveDecisionFixture() {
     VS::Actors::ResetLiveActorHandles();
-    VS::Battle::Ai::LiveFrameContext() = old_frame;
     VS::Battle::actors = old_actors;
     VS::Battle::Ai::actorAiStates[0] = old_player;
     VS::Actors::actorRecords[0] = old_record;
@@ -239,7 +238,8 @@ struct LiveSpecialTargetFixture : LiveDecisionFixture {
 TEST_CASE("AI fallback targets do not follow same-address actor replacement",
           "[action-execution][actor-resource-identity]") {
   LiveSpecialTargetFixture fixture;
-  REQUIRE(ai::TryExecuteCheckedLivePlannedActions(&fixture.state) == 0);
+  REQUIRE(ai::TryExecuteCheckedLivePlannedActions(fixture.frame,
+                                                  &fixture.state) == 0);
   CHECK(fixture.state.current_choice.target_id == 1);
   VS::Actors::InvalidateLiveActorHandle(1, &fixture.actor);
   VS::Battle::actors[1] = nullptr;
@@ -247,7 +247,8 @@ TEST_CASE("AI fallback targets do not follow same-address actor replacement",
               1, &fixture.actor, VS::Actors::ActorShape::kEquipped) !=
           VS::Actors::SpawnedActor::kNone);
   fixture.state.current_choice.target_id = 12;
-  CHECK(ai::TryExecuteCheckedLivePlannedActions(&fixture.state) == 0);
+  CHECK(ai::TryExecuteCheckedLivePlannedActions(fixture.frame,
+                                                &fixture.state) == 0);
   CHECK(fixture.state.current_choice.target_id == 12);
 }
 
@@ -311,14 +312,16 @@ TEST_CASE("Action cooldown uses post-callback actor mode",
 
 TEST_CASE("Execution missing inputs refuse rather than default",
           "[action-execution][F01657]") {
+  ai::FrameContext frame;
   Execution world;
   CHECK_FALSE(ai::TryExecuteActionCandidate(world, 9));
   world.room = false;
   CHECK_FALSE(ai::TryExecuteActionCandidate(world, 0));
   CHECK(world.delay == 7);
-  CHECK_FALSE(ai::TryExecuteCheckedLiveActionCandidate(nullptr, nullptr));
+  CHECK_FALSE(
+      ai::TryExecuteCheckedLiveActionCandidate(frame, nullptr, nullptr));
   VS::Battle::Ai::ActorAiState state{};
-  CHECK_FALSE(ai::TryExecuteCheckedLiveActionCandidate(&state, nullptr));
+  CHECK_FALSE(ai::TryExecuteCheckedLiveActionCandidate(frame, &state, nullptr));
 }
 
 TEST_CASE("Ranked execution rereads count after a rejected candidate",
@@ -392,7 +395,8 @@ TEST_CASE("Planned execution validates counts ranks room and gimmicks",
   world.room = true;
   world.special.at(0) = 1;
   CHECK_FALSE(ai::TryExecutePlannedActions(world));
-  CHECK_FALSE(ai::TryExecuteCheckedLivePlannedActions(nullptr));
+  ai::FrameContext frame;
+  CHECK_FALSE(ai::TryExecuteCheckedLivePlannedActions(frame, nullptr));
 }
 
 TEST_CASE("Decision budget is signed strict and cached only within budget",
@@ -532,30 +536,30 @@ TEST_CASE("Live partial decisions keep player record and battle model distinct",
   fixture.record.instance.locomotion_state = 1;
   fixture.player.body_height = 30;
   fixture.player.point_height = 77;
-  CHECK(ai::UpdateCheckedLiveActorDecisions());
+  CHECK(ai::UpdateCheckedLiveActorDecisions(fixture.frame));
   CHECK(fixture.state.distances_squared[0] == 11000);
   fixture.record.instance.position.vy = 0;
-  CHECK(ai::UpdateCheckedLiveActorDecisions());
+  CHECK(ai::UpdateCheckedLiveActorDecisions(fixture.frame));
   CHECK(fixture.state.distances_squared[0] == 20309);
   VS::Battle::Ai::actorAiStates[0] = nullptr;
   VS::Actors::actorRecords[0] = nullptr;
-  CHECK(ai::UpdateCheckedLiveActorDecisions());
+  CHECK(ai::UpdateCheckedLiveActorDecisions(fixture.frame));
   CHECK(fixture.state.distances_squared[0] == 12836);
 }
 
 TEST_CASE("Live decisions diagnose missing listed states and player records",
           "[action-execution][F01659][live]") {
   LiveDecisionFixture fixture;
-  VS::Battle::Ai::LiveFrameContext().actors[1] = nullptr;
-  CHECK_FALSE(ai::UpdateCheckedLiveActorDecisions());
-  VS::Battle::Ai::LiveFrameContext().actors[1] = &fixture.state;
+  fixture.frame.actors[1] = nullptr;
+  CHECK_FALSE(ai::UpdateCheckedLiveActorDecisions(fixture.frame));
+  fixture.frame.actors[1] = &fixture.state;
   VS::Actors::actorRecords[0] = nullptr;
-  CHECK_FALSE(ai::UpdateCheckedLiveActorDecisions());
+  CHECK_FALSE(ai::UpdateCheckedLiveActorDecisions(fixture.frame));
   VS::Actors::actorRecords[0] = &fixture.record;
   fixture.head.model = nullptr;
-  CHECK_FALSE(ai::UpdateCheckedLiveActorDecisions());
+  CHECK_FALSE(ai::UpdateCheckedLiveActorDecisions(fixture.frame));
   fixture.actor.id = 16;
-  CHECK_FALSE(ai::UpdateCheckedLiveActorDecisions());
+  CHECK_FALSE(ai::UpdateCheckedLiveActorDecisions(fixture.frame));
   VS::Battle::actors[0] = nullptr;
-  CHECK_FALSE(ai::UpdateCheckedLiveActorDecisions());
+  CHECK_FALSE(ai::UpdateCheckedLiveActorDecisions(fixture.frame));
 }

@@ -608,7 +608,8 @@ struct LiveCreationFixture {
   decltype(VS::Battle::Ai::tileFlagMap) saved_flags =
       VS::Battle::Ai::tileFlagMap;
   void* saved_has_waypoints = VS::Battle::Ai::roomAuxiliaryData;
-  VS::Battle::Ai::FrameContext saved_frame = VS::Battle::Ai::LiveFrameContext();
+  VS::Battle::Ai::FrameContinuation saved_frame =
+      VS::Battle::Ai::CaptureLiveFrameContinuation();
   int saved_attribute = VS::Battle::Ai::attributeActorMask;
   alignas(VS::Core::Memory::kHeapUnitBytes)
       std::array<std::byte, VS::Core::Memory::kHeapUnitBytes * 3072> arena{};
@@ -647,7 +648,9 @@ struct LiveCreationFixture {
     VS::Battle::Ai::roomAiState = saved_room;
     VS::Battle::Ai::tileFlagMap = saved_flags;
     VS::Battle::Ai::roomAuxiliaryData = saved_has_waypoints;
-    VS::Battle::Ai::LiveFrameContext() = saved_frame;
+    saved_frame.room_generation =
+        VS::Battle::Ai::CaptureLiveFrameContinuation().room_generation;
+    CHECK(VS::Battle::Ai::CommitLiveFrameContinuation(saved_frame));
     VS::Battle::Ai::attributeActorMask = saved_attribute;
   }
 

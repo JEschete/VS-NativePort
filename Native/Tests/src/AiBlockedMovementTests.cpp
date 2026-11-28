@@ -287,17 +287,13 @@ TEST_CASE("Movement saves the frame's random state", "[ai][blocked-movement]") {
 
 TEST_CASE("The live random state save copies the AI frame's state",
           "[ai][blocked-movement][blocked-movement-live]") {
-  auto& frame = VS::Battle::Ai::LiveFrameContext();
+  VS::Battle::Ai::FrameContext frame;
   struct Restore {
-    std::uint32_t random;
     int saved;
-    ~Restore() {
-      VS::Battle::Ai::LiveFrameContext().randomState = random;
-      VS::Battle::Ai::savedMovementRandomState = saved;
-    }
-  } restore{frame.randomState, VS::Battle::Ai::savedMovementRandomState};
+    ~Restore() { VS::Battle::Ai::savedMovementRandomState = saved; }
+  } restore{VS::Battle::Ai::savedMovementRandomState};
   frame.randomState = 0xFEDCBA98U;
-  VS::Battle::Ai::SaveLiveMovementRandomState();
+  VS::Battle::Ai::SaveLiveMovementRandomState(frame);
   CHECK(VS::Battle::Ai::savedMovementRandomState ==
         static_cast<int>(0xFEDCBA98U));
 }

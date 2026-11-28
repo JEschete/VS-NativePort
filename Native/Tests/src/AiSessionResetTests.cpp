@@ -9,6 +9,8 @@
 #include "Battle/Actor.hpp"
 #include "Battle/Ai/ActionPlanning.hpp"
 #include "Battle/Ai/ActorState.hpp"
+#include "Battle/Ai/BlockedMovementLive.hpp"
+#include "Battle/Ai/DecisionPrimitivesLive.hpp"
 #include "Battle/Ai/FrameUpdateLive.hpp"
 #include "Battle/Ai/Navigation.hpp"
 #include "Battle/Ai/OrbitingBoss.hpp"
@@ -32,7 +34,8 @@ struct SessionBindingSnapshot {
       VS::Battle::Ai::actorAiStates;
   decltype(VS::Battle::Ai::decisionCallbacks) callbacks =
       VS::Battle::Ai::decisionCallbacks;
-  VS::Battle::Ai::FrameContext frame = VS::Battle::Ai::LiveFrameContext();
+  VS::Battle::Ai::FrameContinuation continuation =
+      VS::Battle::Ai::CaptureLiveFrameContinuation();
   decltype(VS::Battle::Ai::roomAiState) room = VS::Battle::Ai::roomAiState;
   decltype(VS::Battle::Ai::tileFlagMap) flags = VS::Battle::Ai::tileFlagMap;
   decltype(VS::Battle::Ai::specialTerrainHeights) heights =
@@ -59,6 +62,7 @@ struct SessionBindingSnapshot {
   int count = VS::Battle::Ai::fallbackCandidateCount;
   int plan_counter = VS::Battle::Ai::fallbackSlotMask;
   int engaged = VS::Battle::Ai::candidateEngagedThisUpdate;
+  int movement_random = VS::Battle::Ai::savedMovementRandomState;
 
   ~SessionBindingSnapshot() {
     std::copy(battle_actors.begin(), battle_actors.end(),
@@ -67,7 +71,9 @@ struct SessionBindingSnapshot {
               VS::Battle::Ai::actorAiStates.begin());
     std::copy(callbacks.begin(), callbacks.end(),
               VS::Battle::Ai::decisionCallbacks.begin());
-    VS::Battle::Ai::LiveFrameContext() = frame;
+    continuation.room_generation =
+        VS::Battle::Ai::CaptureLiveFrameContinuation().room_generation;
+    CHECK(VS::Battle::Ai::CommitLiveFrameContinuation(continuation));
     VS::Battle::Ai::roomAiState = room;
     VS::Battle::Ai::tileFlagMap = flags;
     VS::Battle::Ai::specialTerrainHeights = heights;
@@ -86,6 +92,7 @@ struct SessionBindingSnapshot {
     VS::Battle::Ai::fallbackCandidateCount = count;
     VS::Battle::Ai::fallbackSlotMask = plan_counter;
     VS::Battle::Ai::candidateEngagedThisUpdate = engaged;
+    VS::Battle::Ai::savedMovementRandomState = movement_random;
   }
 };
 
@@ -121,8 +128,9 @@ void SeedInvalidatedPlanningBindings() {
       InvalidatedBinding<decltype(VS::Battle::Ai::fallbackCandidates)>();
 }
 
-void SeedInvalidatedFrameBindings() {
-  auto& frame = VS::Battle::Ai::LiveFrameContext();
+void SeedInvalidatedFrameBindings(VS::Battle::Ai::FrameContext& frame) {
+  frame.room_generation =
+      VS::Battle::Ai::CaptureLiveFrameContinuation().room_generation;
   std::fill_n(frame.actors, std::size(frame.actors),
               InvalidatedBinding<VS::Battle::Ai::ActorAiState*>());
   frame.room = InvalidatedBinding<decltype(frame.room)>();
@@ -130,6 +138,10 @@ void SeedInvalidatedFrameBindings() {
   frame.tileFlags = InvalidatedBinding<decltype(frame.tileFlags)>();
   frame.roomData = InvalidatedBinding<decltype(frame.roomData)>();
   frame.terrainRegions = InvalidatedBinding<decltype(frame.terrainRegions)>();
+  frame.walk_valid = 0xFF;
+  frame.randomState = 0x1234;
+  CHECK(VS::Battle::Ai::CommitLiveFrameContinuation(
+      {.work = frame, .room_generation = frame.room_generation}));
 }
 
 void CheckInvalidatedRoomBindings() {
@@ -151,13 +163,13 @@ void CheckInvalidatedPlanningBindings() {
   CHECK(VS::Battle::Ai::fallbackCandidates == nullptr);
 }
 
-void CheckInvalidatedMembership() {
+void CheckInvalidatedMembership(const VS::Battle::Ai::FrameContext& frame) {
   CHECK(
       std::ranges::all_of(VS::Battle::Ai::actorAiStates,
                           [](const auto* state) { return state == nullptr; }));
-  CHECK(
-      std::ranges::all_of(VS::Battle::Ai::LiveFrameContext().actors,
-                          [](const auto* state) { return state == nullptr; }));
+  for (std::size_t slot = 0; slot < VS::Battle::Ai::kFrameActorSlots; ++slot) {
+    CHECK(frame.Actor(slot) == nullptr);
+  }
   CHECK(VS::Battle::Ai::attributeActorMask == 0);
   CHECK(VS::Battle::Ai::secondPerceptionTarget == 0);
   CHECK(VS::Battle::Ai::fallbackCandidateCount == 0);
@@ -165,13 +177,14 @@ void CheckInvalidatedMembership() {
   CHECK(VS::Battle::Ai::candidateEngagedThisUpdate == 0);
 }
 
-void CheckInvalidatedFrameBindings() {
-  const auto& frame = VS::Battle::Ai::LiveFrameContext();
-  CHECK(frame.room == nullptr);
-  CHECK(frame.heightMap == nullptr);
-  CHECK(frame.tileFlags == nullptr);
-  CHECK(frame.roomData == nullptr);
-  CHECK(frame.terrainRegions == nullptr);
+void CheckInvalidatedFrameBindings(const VS::Battle::Ai::FrameContext& frame) {
+  CHECK_FALSE(frame.RoomBindingIsCurrent());
+  const auto current = VS::Battle::Ai::CaptureLiveFrameContinuation();
+  CHECK(current.room_generation != frame.room_generation);
+  CHECK(current.work.walk_valid == 0);
+  CHECK(current.work.randomState == 0);
+  CHECK_FALSE(VS::Battle::Ai::CommitLiveFrameContinuation(
+      {.work = frame, .room_generation = frame.room_generation}));
 }
 }  // namespace
 
@@ -204,9 +217,10 @@ TEST_CASE(
 TEST_CASE("AI session invalidation never touches reclaimed allocation storage",
           "[ai][session-reset]") {
   SessionBindingSnapshot saved;
+  VS::Battle::Ai::FrameContext frame;
   SeedInvalidatedRoomBindings();
   SeedInvalidatedPlanningBindings();
-  SeedInvalidatedFrameBindings();
+  SeedInvalidatedFrameBindings(frame);
   auto* dead = InvalidatedBinding<VS::Battle::Ai::ActorAiState*>();
   std::fill_n(VS::Battle::Ai::actorAiStates.begin(), saved.actors.size(), dead);
   VS::Battle::Ai::attributeActorMask = 0x1D;
@@ -217,9 +231,56 @@ TEST_CASE("AI session invalidation never touches reclaimed allocation storage",
   VS::Battle::Ai::InvalidateSessionBindings();
   CheckInvalidatedRoomBindings();
   CheckInvalidatedPlanningBindings();
-  CheckInvalidatedFrameBindings();
-  CheckInvalidatedMembership();
+  CheckInvalidatedFrameBindings(frame);
+  CheckInvalidatedMembership(frame);
   CHECK(VS::Battle::Ai::decisionCallbacks == saved.callbacks);
   VS::Battle::Ai::InvalidateSessionBindings();
-  CheckInvalidatedMembership();
+  CheckInvalidatedMembership(frame);
+}
+
+TEST_CASE("AI frame work remains independent across interleaved operations",
+          "[ai][query-context][frame-work][issue-57]") {
+  SessionBindingSnapshot saved;
+  auto seed = VS::Battle::Ai::CaptureLiveFrameContinuation();
+  seed.work = {.walk_valid = 0xFF, .randomState = 0x7FFF, .lastBudgetTick = 2};
+  REQUIRE(VS::Battle::Ai::CommitLiveFrameContinuation(seed));
+  {
+    VS::Battle::Ai::LiveFrameOperation first;
+    {
+      VS::Battle::Ai::LiveFrameOperation second;
+      CHECK(VS::Battle::Ai::NextLiveActorRandomMasked(second, 128) == 1);
+      second.lastBudgetTick = 7;
+      CHECK(VS::Battle::Ai::NextLiveActorRandomMasked(second, 128) == 8);
+      second.ClearDirectionTests();
+    }
+    CHECK(first.randomState == 0x7FFF);
+    CHECK(first.walk_valid == 0xFF);
+    CHECK(VS::Battle::Ai::NextLiveActorRandomMasked(first, 128) == 1);
+  }
+  const auto continued = VS::Battle::Ai::CaptureLiveFrameContinuation().work;
+  CHECK(continued.randomState == 0x8001);
+  CHECK(continued.lastBudgetTick == 2);
+  CHECK(continued.walk_valid == 0xFF);
+}
+
+TEST_CASE("Retired AI operations cannot publish work or saved movement RNG",
+          "[ai][query-context][frame-work][session-reset][issue-57]") {
+  SessionBindingSnapshot saved;
+  VS::Battle::Ai::savedMovementRandomState = 41;
+  {
+    VS::Battle::Ai::LiveFrameOperation retired;
+    retired.randomState = 0xFEDCBA98;
+    retired.lastBudgetTick = 27;
+    VS::Battle::Ai::InvalidateSessionBindings();
+    auto replacement = VS::Battle::Ai::CaptureLiveFrameContinuation();
+    replacement.work = {.randomState = 0x1234, .lastBudgetTick = 3};
+    REQUIRE(VS::Battle::Ai::CommitLiveFrameContinuation(replacement));
+    CHECK_FALSE(retired.RoomBindingIsCurrent());
+    VS::Battle::Ai::SaveLiveMovementRandomState(retired);
+    CHECK(VS::Battle::Ai::savedMovementRandomState == 41);
+  }
+  VS::Battle::Ai::LiveFrameOperation next;
+  CHECK(next.randomState == 0x1234);
+  CHECK(next.lastBudgetTick == 3);
+  CHECK(VS::Battle::Ai::NextLiveActorRandomMasked(next, 128) == 0x37);
 }

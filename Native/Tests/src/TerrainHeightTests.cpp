@@ -21,7 +21,7 @@ using VS::Core::Gte::SVECTOR;
 
 namespace {
 struct TerrainFixture {
-  VS::Battle::Ai::FrameContext saved = VS::Battle::Ai::LiveFrameContext();
+  VS::Battle::Ai::FrameContext frame{};
   decltype(VS::Battle::Ai::tileFlagMap) saved_flags =
       VS::Battle::Ai::tileFlagMap;
   std::uint16_t heights[VS::Battle::Ai::kNavigationGridSide]
@@ -30,22 +30,20 @@ struct TerrainFixture {
                      [VS::Battle::Ai::kNavigationGridSide]{};
 
   TerrainFixture() {
-    auto* frame = &VS::Battle::Ai::LiveFrameContext();
-    frame->heightMap = heights;
-    frame->tileFlags = flags;
+    frame.heightMap = heights;
+    frame.tileFlags = flags;
     const std::array<std::uint8_t, 8> directions{0x30, 0x33, 0x03, 0x13,
                                                  0x10, 0x11, 0x01, 0x31};
-    std::copy(directions.begin(), directions.end(), frame->directions);
+    std::copy(directions.begin(), directions.end(), frame.directions);
     VS::Battle::Ai::tileFlagMap = flags;
   }
 
-  ~TerrainFixture() {
-    VS::Battle::Ai::LiveFrameContext() = saved;
-    VS::Battle::Ai::tileFlagMap = saved_flags;
+  ~TerrainFixture() { VS::Battle::Ai::tileFlagMap = saved_flags; }
+
+  VS::Field::TerrainGrid Grid() {
+    return VS::Battle::Ai::CurrentTerrain(frame);
   }
 };
-
-VS::Field::TerrainGrid Grid() { return VS::Battle::Ai::CurrentTerrain(); }
 
 std::pair<int, int> ReferenceHeights(unsigned cell) {
   const int low = static_cast<int>(cell % 1024);
@@ -65,8 +63,8 @@ TEST_CASE("Tile height decoding covers every 16-bit cell value",
     fixture.heights[9][17] = static_cast<std::uint16_t>(cell);
     const auto [raw, ground] = ReferenceHeights(cell);
     CAPTURE(cell);
-    CHECK(VS::Field::GroundHeightFlagsAtTile(Grid(), 17, 9) == raw);
-    CHECK(VS::Field::GroundHeightAtTile(Grid(), 17, 9) == ground);
+    CHECK(VS::Field::GroundHeightFlagsAtTile(fixture.Grid(), 17, 9) == raw);
+    CHECK(VS::Field::GroundHeightAtTile(fixture.Grid(), 17, 9) == ground);
   }
 }
 
@@ -78,10 +76,11 @@ TEST_CASE("Packed height decoding ignores both non-coordinate bytes",
     const auto [raw, ground] = ReferenceHeights(cell);
     CAPTURE(cell);
     CHECK(VS::Field::GroundHeightFlagsAtPackedTile(
-              Grid(), VS::Core::Math::UnpackTileCoordinate(0xAB09CD11)) == raw);
+              fixture.Grid(),
+              VS::Core::Math::UnpackTileCoordinate(0xAB09CD11)) == raw);
     CHECK(VS::Field::GroundHeightAtPackedTile(
-              Grid(), VS::Core::Math::UnpackTileCoordinate(0xAB09CD11)) ==
-          ground);
+              fixture.Grid(),
+              VS::Core::Math::UnpackTileCoordinate(0xAB09CD11)) == ground);
   }
 }
 
@@ -92,7 +91,7 @@ TEST_CASE("Original terrain occlusion blocks equality and below-ground rays",
   SVECTOR from{64, static_cast<std::int16_t>(height), 64, 0};
   SVECTOR to{576, static_cast<std::int16_t>(height), 64, 0};
   CHECK(VS::Field::IsTerrainSegmentBlocked(
-            Grid(), VS::Core::Math::PositionOf(from),
+            fixture.Grid(), VS::Core::Math::PositionOf(from),
             VS::Core::Math::PositionOf(to), 0, 0) == (height >= 0));
 }
 
@@ -107,11 +106,11 @@ TEST_CASE("Original terrain occlusion detects every one of sixteen samples",
   SVECTOR from{64, -128, 64, 0};
   SVECTOR to{2112, -128, 64, 0};
   CHECK(VS::Field::IsTerrainSegmentBlocked(
-            Grid(), VS::Core::Math::PositionOf(from),
+            fixture.Grid(), VS::Core::Math::PositionOf(from),
             VS::Core::Math::PositionOf(to), 0, 0) == 0);
   fixture.heights[0][blocked] = 1022;
   CHECK(VS::Field::IsTerrainSegmentBlocked(
-            Grid(), VS::Core::Math::PositionOf(from),
+            fixture.Grid(), VS::Core::Math::PositionOf(from),
             VS::Core::Math::PositionOf(to), 0, 0) == 1);
 }
 
@@ -121,13 +120,13 @@ TEST_CASE("Original terrain ray adjusts extents before testing the surface",
   SVECTOR from{64, 64, 64, 0};
   SVECTOR to{576, 64, 64, 0};
   CHECK(VS::Field::IsTerrainSegmentBlocked(
-            Grid(), VS::Core::Math::PositionOf(from),
+            fixture.Grid(), VS::Core::Math::PositionOf(from),
             VS::Core::Math::PositionOf(to), 128, 128) == 0);
   CHECK(VS::Field::IsTerrainSegmentBlocked(
-            Grid(), VS::Core::Math::PositionOf(from),
+            fixture.Grid(), VS::Core::Math::PositionOf(from),
             VS::Core::Math::PositionOf(to), 128, 0) == 1);
   CHECK(VS::Field::IsTerrainSegmentBlocked(
-            Grid(), VS::Core::Math::PositionOf(from),
+            fixture.Grid(), VS::Core::Math::PositionOf(from),
             VS::Core::Math::PositionOf(to), 0, 128) == 1);
 }
 
@@ -139,11 +138,12 @@ TEST_CASE("Original above-ground comparison covers every encoded terrain cell",
     const int decoded = ReferenceHeights(cell).second;
     const int ground = (cell & 0x2000) != 0 ? 0 : decoded;
     CAPTURE(cell);
-    CHECK(VS::Field::IsPositionAboveGround(Grid(), 2240, ground - 1, 1216) ==
-          1);
-    CHECK(VS::Field::IsPositionAboveGround(Grid(), 2240, ground, 1216) == 0);
-    CHECK(VS::Field::IsPositionAboveGround(Grid(), 2240, ground + 1, 1216) ==
-          0);
+    CHECK(VS::Field::IsPositionAboveGround(fixture.Grid(), 2240, ground - 1,
+                                           1216) == 1);
+    CHECK(VS::Field::IsPositionAboveGround(fixture.Grid(), 2240, ground,
+                                           1216) == 0);
+    CHECK(VS::Field::IsPositionAboveGround(fixture.Grid(), 2240, ground + 1,
+                                           1216) == 0);
   }
 }
 
@@ -157,11 +157,11 @@ TEST_CASE("Terrain ray preserves the original zero-ground flag semantics",
   SVECTOR to{576, -128, 64, 0};
   fixture.heights[0][2] = 1021;
   CHECK(VS::Field::IsTerrainSegmentBlocked(
-            Grid(), VS::Core::Math::PositionOf(from),
+            fixture.Grid(), VS::Core::Math::PositionOf(from),
             VS::Core::Math::PositionOf(to), 0, 0) == 1);
   fixture.heights[0][2] |= 0x2000;
   CHECK(VS::Field::IsTerrainSegmentBlocked(
-            Grid(), VS::Core::Math::PositionOf(from),
+            fixture.Grid(), VS::Core::Math::PositionOf(from),
             VS::Core::Math::PositionOf(to), 0, 0) == 0);
 }
 
@@ -176,12 +176,12 @@ TEST_CASE(
   SVECTOR from{256, -128, 64, 0};
   SVECTOR to{241, -128, 64, 0};
   CHECK(VS::Field::IsTerrainSegmentBlocked(
-            Grid(), VS::Core::Math::PositionOf(from),
+            fixture.Grid(), VS::Core::Math::PositionOf(from),
             VS::Core::Math::PositionOf(to), 0, 0) == 1);
   from.vx = 127;
   to.vx = 142;
   CHECK(VS::Field::IsTerrainSegmentBlocked(
-            Grid(), VS::Core::Math::PositionOf(from),
+            fixture.Grid(), VS::Core::Math::PositionOf(from),
             VS::Core::Math::PositionOf(to), 0, 0) == 0);
 }
 
@@ -191,7 +191,7 @@ TEST_CASE("Terrain ray advances before testing its first point",
   SVECTOR from{64, 1, 64, 0};
   SVECTOR to{64, -1023, 64, 0};
   CHECK(VS::Field::IsTerrainSegmentBlocked(
-            Grid(), VS::Core::Math::PositionOf(from),
+            fixture.Grid(), VS::Core::Math::PositionOf(from),
             VS::Core::Math::PositionOf(to), 0, 0) == 0);
 }
 
@@ -202,9 +202,10 @@ TEST_CASE("World height decoding selects the tile before decoding its cell",
     fixture.heights[9][17] = static_cast<std::uint16_t>(cell);
     const auto [raw, ground] = ReferenceHeights(cell);
     CAPTURE(cell);
-    CHECK(VS::Field::GroundHeightFlagsAtWorldPosition(Grid(), 2303, 1155) ==
-          raw);
-    CHECK(VS::Field::GroundHeightAtWorldPosition(Grid(), 2303, 1155) == ground);
+    CHECK(VS::Field::GroundHeightFlagsAtWorldPosition(fixture.Grid(), 2303,
+                                                      1155) == raw);
+    CHECK(VS::Field::GroundHeightAtWorldPosition(fixture.Grid(), 2303, 1155) ==
+          ground);
   }
 }
 
@@ -213,13 +214,16 @@ TEST_CASE(
     "[ai][terrain]") {
   TerrainFixture fixture;
   fixture.heights[9][17] = 1023;
-  CHECK(VS::Field::TryGroundHeightAtTile(Grid(), 17, 9) == -64);
-  CHECK_FALSE(VS::Field::TryGroundHeightAtTile(Grid(), -1, 9).has_value());
-  CHECK_FALSE(VS::Field::TryGroundHeightAtTile(Grid(), 32, 9).has_value());
+  CHECK(VS::Field::TryGroundHeightAtTile(fixture.Grid(), 17, 9) == -64);
+  CHECK_FALSE(
+      VS::Field::TryGroundHeightAtTile(fixture.Grid(), -1, 9).has_value());
+  CHECK_FALSE(
+      VS::Field::TryGroundHeightAtTile(fixture.Grid(), 32, 9).has_value());
 
-  VS::Battle::Ai::LiveFrameContext().heightMap = nullptr;
-  CHECK(Grid().Empty());
-  CHECK_FALSE(VS::Field::TryGroundHeightAtTile(Grid(), 17, 9).has_value());
+  fixture.frame.heightMap = nullptr;
+  CHECK(fixture.Grid().Empty());
+  CHECK_FALSE(
+      VS::Field::TryGroundHeightAtTile(fixture.Grid(), 17, 9).has_value());
 }
 
 TEST_CASE("Terrain queries read only the grid they are given",
@@ -290,9 +294,9 @@ TEST_CASE("Terrain lookup preserves full grid row stride and final cell bounds",
   for (int z = 0; z < VS::Battle::Ai::kNavigationGridSide; ++z) {
     for (int x = 0; x < VS::Battle::Ai::kNavigationGridSide; ++x) {
       const auto [raw, ground] = ReferenceHeights(fixture.heights[z][x]);
-      CHECK(VS::Field::GroundHeightFlagsAtTile(Grid(), x, z) == raw);
-      CHECK(VS::Field::GroundHeightAtWorldPosition(Grid(), x * 128 + 127,
-                                                   z * 128 + 127) == ground);
+      CHECK(VS::Field::GroundHeightFlagsAtTile(fixture.Grid(), x, z) == raw);
+      CHECK(VS::Field::GroundHeightAtWorldPosition(
+                fixture.Grid(), x * 128 + 127, z * 128 + 127) == ground);
     }
   }
 }
@@ -323,18 +327,24 @@ TEST_CASE(
   TerrainFixture fixture;
   fixture.heights[15 + dz[direction]][15 + dx[direction]] =
       static_cast<std::uint16_t>(cell);
-  CHECK(VS::Battle::Ai::IsLiveAdjacentTileStepBlocked(0x000F000F, direction) ==
-        (cell != 0));
+  CHECK(VS::Battle::Ai::IsLiveAdjacentTileStepBlocked(
+            fixture.frame, 0x000F000F, direction) == (cell != 0));
 }
 
 TEST_CASE(
     "AI adjacent steps treat grid exits as blocked without out-of-range reads",
     "[ai][terrain]") {
   TerrainFixture fixture;
-  CHECK(VS::Battle::Ai::IsLiveAdjacentTileStepBlocked(0, 0) == 1);
-  CHECK(VS::Battle::Ai::IsLiveAdjacentTileStepBlocked(0, 2) == 1);
-  CHECK(VS::Battle::Ai::IsLiveAdjacentTileStepBlocked(0, 4) == 0);
-  CHECK(VS::Battle::Ai::IsLiveAdjacentTileStepBlocked(0, 6) == 0);
-  CHECK(VS::Battle::Ai::IsLiveAdjacentTileStepBlocked(0x001F001F, 4) == 1);
-  CHECK(VS::Battle::Ai::IsLiveAdjacentTileStepBlocked(0x001F001F, 6) == 1);
+  CHECK(VS::Battle::Ai::IsLiveAdjacentTileStepBlocked(fixture.frame, 0, 0) ==
+        1);
+  CHECK(VS::Battle::Ai::IsLiveAdjacentTileStepBlocked(fixture.frame, 0, 2) ==
+        1);
+  CHECK(VS::Battle::Ai::IsLiveAdjacentTileStepBlocked(fixture.frame, 0, 4) ==
+        0);
+  CHECK(VS::Battle::Ai::IsLiveAdjacentTileStepBlocked(fixture.frame, 0, 6) ==
+        0);
+  CHECK(VS::Battle::Ai::IsLiveAdjacentTileStepBlocked(fixture.frame, 0x001F001F,
+                                                      4) == 1);
+  CHECK(VS::Battle::Ai::IsLiveAdjacentTileStepBlocked(fixture.frame, 0x001F001F,
+                                                      6) == 1);
 }

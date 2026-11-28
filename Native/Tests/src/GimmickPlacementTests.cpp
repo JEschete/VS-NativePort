@@ -8061,7 +8061,8 @@ struct AuxiliaryActorLiveFixture : GimmickCreationLiveFixture {
       VS::Battle::Ai::actorAiStates;
   decltype(VS::Battle::actorMarkers) saved_markers = VS::Battle::actorMarkers;
   VS::Battle::Ai::RoomAiState* saved_ai_room = VS::Battle::Ai::roomAiState;
-  VS::Battle::Ai::FrameContext saved_frame = VS::Battle::Ai::LiveFrameContext();
+  VS::Battle::Ai::FrameContinuation saved_frame =
+      VS::Battle::Ai::CaptureLiveFrameContinuation();
   VS::Battle::Ai::RoomAiState ai_room{};
   VS::State::PlayTime saved_time = VS::State::playTime;
 
@@ -8070,7 +8071,8 @@ struct AuxiliaryActorLiveFixture : GimmickCreationLiveFixture {
     VS::Actors::actorRecords.fill(nullptr);
     VS::Battle::Ai::actorAiStates.fill(nullptr);
     VS::Battle::Ai::roomAiState = &ai_room;
-    VS::Battle::Ai::LiveFrameContext() = {};
+    CHECK(VS::Battle::Ai::CommitLiveFrameContinuation(
+        {.work = {}, .room_generation = saved_frame.room_generation}));
     VS::Actors::ResetLiveActorHandles();
     VS::Content::ClearLiveActorAssetQueue();
     Template();
@@ -8088,7 +8090,9 @@ struct AuxiliaryActorLiveFixture : GimmickCreationLiveFixture {
     VS::Battle::Ai::actorAiStates = saved_ai;
     VS::Battle::actorMarkers = saved_markers;
     VS::Battle::Ai::roomAiState = saved_ai_room;
-    VS::Battle::Ai::LiveFrameContext() = saved_frame;
+    saved_frame.room_generation =
+        VS::Battle::Ai::CaptureLiveFrameContinuation().room_generation;
+    CHECK(VS::Battle::Ai::CommitLiveFrameContinuation(saved_frame));
     VS::State::playTime = saved_time;
   }
   VS::Battle::Actor* Spawn(int slot, int kind = 1) {

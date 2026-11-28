@@ -5,7 +5,10 @@
 #include <cstdint>
 #include <optional>
 
+#include "Battle/Ai/FrameUpdateLive.hpp"
+
 namespace VS::Battle::Ai {
+struct FrameContext;
 struct ActorAiState;
 struct ActionCandidateRecord;
 
@@ -22,8 +25,10 @@ std::optional<int> LiveDecisionListId(std::size_t node);
 std::size_t LiveDecisionListNext(std::size_t node);
 
 template <typename World>
-class LiveDecisionList : public World {
+class LiveDecisionList : public LiveFrameWorld<World> {
  public:
+  using LiveFrameWorld<World>::LiveFrameWorld;
+
   std::size_t ActorHead() const override { return LiveDecisionListHead(); }
   std::optional<int> ActorId(std::size_t node) const override {
     return LiveDecisionListId(node);
@@ -34,16 +39,17 @@ class LiveDecisionList : public World {
 };
 
 std::optional<int> TryExecuteCheckedLiveActionCandidate(
-    VS::Battle::Ai::ActorAiState* state,
+    VS::Battle::Ai::FrameContext& frame, VS::Battle::Ai::ActorAiState* state,
     VS::Battle::Ai::ActionCandidateRecord* candidate);
 std::optional<int> TryExecuteCheckedLivePlannedActions(
-    VS::Battle::Ai::ActorAiState* state);
+    VS::Battle::Ai::FrameContext& frame, VS::Battle::Ai::ActorAiState* state);
 int TryExecuteLiveActionCandidate(
-    VS::Battle::Ai::ActorAiState* state,
+    VS::Battle::Ai::FrameContext& frame, VS::Battle::Ai::ActorAiState* state,
     VS::Battle::Ai::ActionCandidateRecord* candidate);
-int TryExecuteLivePlannedActions(VS::Battle::Ai::ActorAiState* state);
-bool UpdateCheckedLiveActorDecisions();
-void UpdateLiveActorDecisions();
+int TryExecuteLivePlannedActions(VS::Battle::Ai::FrameContext& frame,
+                                 VS::Battle::Ai::ActorAiState* state);
+bool UpdateCheckedLiveActorDecisions(VS::Battle::Ai::FrameContext& frame);
+void UpdateLiveActorDecisions(VS::Battle::Ai::FrameContext& frame);
 void ResetLiveDecisionMovement(VS::Battle::Ai::ActorAiState& state,
                                std::uint8_t area);
 }  // namespace VS::Battle::Ai

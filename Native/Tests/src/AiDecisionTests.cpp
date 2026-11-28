@@ -42,7 +42,7 @@ struct DecisionFixture {
       VS::Actors::actorRecords;
   std::array<VS::Field::GimmickInstance*, 16> saved_gimmicks =
       VS::Field::gimmickInstances;
-  VS::Battle::Ai::FrameContext saved_frame = VS::Battle::Ai::LiveFrameContext();
+  VS::Battle::Ai::FrameContext frame{};
   VS::Battle::Ai::RoomAiState room{};
   VS::Battle::Ai::ActorAiState state{};
   std::array<VS::Battle::Actor, 3> actors{};
@@ -63,10 +63,11 @@ struct DecisionFixture {
       const int id = index == 0 ? 0 : static_cast<int>(index + 1);
       actors[index].id = id;
       actors[index].stats = &stats[index];
+      actors[index].model = &records[index].instance;
+      VS::Actors::actorRecords[id] = &records[index];
       REQUIRE(VS::Actors::InstallLiveActorInstance(
                   id, &actors[index], VS::Actors::ActorShape::kEquipped) !=
               VS::Actors::SpawnedActor::kNone);
-      VS::Actors::actorRecords[id] = &records[index];
     }
     for (std::size_t index = 1; index < actors.size(); ++index) {
       actors[index - 1].next = VS::Actors::LiveActorIdentity(&actors[index]);
@@ -100,7 +101,6 @@ struct DecisionFixture {
               VS::Actors::actorRecords.begin());
     std::copy(saved_gimmicks.begin(), saved_gimmicks.end(),
               VS::Field::gimmickInstances.begin());
-    VS::Battle::Ai::LiveFrameContext() = saved_frame;
   }
 };
 }  // namespace
@@ -254,12 +254,12 @@ TEST_CASE(
 TEST_CASE("AI actor RNG sign-extends the old halfword before adding its step",
           "[ai][decisions]") {
   DecisionFixture fixture;
-  auto* frame = &VS::Battle::Ai::LiveFrameContext();
+  auto* frame = &fixture.frame;
   frame->randomState = 0x7FFF;
   frame->lastBudgetTick = 2;
-  CHECK(VS::Battle::Ai::NextLiveActorRandomMasked(128) == 1);
+  CHECK(VS::Battle::Ai::NextLiveActorRandomMasked(fixture.frame, 128) == 1);
   CHECK(frame->randomState == 0x8001);
-  CHECK(VS::Battle::Ai::NextLiveActorRandomMasked(128) == 3);
+  CHECK(VS::Battle::Ai::NextLiveActorRandomMasked(fixture.frame, 128) == 3);
   CHECK(frame->randomState == 0xFFFF8003);
 }
 
@@ -407,13 +407,14 @@ struct PerceptionFixture : DecisionFixture {
   PerceptionFixture() {
     std::fill_n(VS::Battle::Ai::actorAiStates.begin(), saved_states.size(),
                 nullptr);
-    auto& frame = VS::Battle::Ai::LiveFrameContext();
     std::fill_n(frame.actors, VS::Battle::Ai::kFrameActorSlots, nullptr);
     frame.actors[0] = VS::Battle::Ai::actorAiStates[0] = &player;
     frame.actors[2] = VS::Battle::Ai::actorAiStates[2] = &state;
+    REQUIRE(VS::Actors::BindLiveActorAiState(
+        VS::Actors::LiveActorIdentity(&actors[0]), &player));
+    REQUIRE(VS::Actors::BindLiveActorAiState(
+        VS::Actors::LiveActorIdentity(&actors[1]), &state));
     frame.tileFlags = flags;
-    actors[0].model = &records[0].instance;
-    actors[1].model = &records[1].instance;
     actors[1].next = VS::Actors::SpawnedActor::kNone;
     state.model = reinterpret_cast<VS::Battle::Ai::ModelStatePrefix*>(
         &records[1].instance);
@@ -440,7 +441,9 @@ struct PerceptionFixture : DecisionFixture {
         state.relations[0]);
   }
 
-  void Update() { VS::Battle::Ai::UpdateLiveTargetPerception(&View(), 0); }
+  void Update() {
+    VS::Battle::Ai::UpdateLiveTargetPerception(frame, &View(), 0);
+  }
 
   int CanExecute() {
     return VS::Battle::Ai::CanExecuteLiveActionCandidate(&state, &candidate);

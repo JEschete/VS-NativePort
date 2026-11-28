@@ -7,6 +7,7 @@
 #include <cstdint>
 
 #include "Battle/Ai/ActionRecords.hpp"
+#include "Battle/Ai/ActorState.hpp"
 #include "Battle/Ai/AiState.hpp"
 #include "Battle/Ai/Navigation.hpp"
 #include "Battle/Ai/Perception.hpp"
@@ -573,10 +574,10 @@ struct SettingsView {
   void* native_pointer_5c;  // PS1 pointer slot 0x5C
   void* native_pointer60;   // PS1 pointer slot 0x60
   void* native_pointer64;   // PS1 pointer slot 0x64
-  std::int32_t (*decision_callback)(ActorAiState*);
+  DecisionCallback decision_callback;
   union {
     std::array<std::uint8_t, kSettingsViewReserved6cBytes> reserved_6c;
-    std::int32_t (*saved_decision_callback)(ActorAiState*);
+    DecisionCallback saved_decision_callback;
   };
   std::uint16_t collision_radius;
   std::array<std::uint8_t, kSettingsViewReserved96Bytes> reserved96;

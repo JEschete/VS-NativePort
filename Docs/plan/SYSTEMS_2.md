@@ -129,8 +129,8 @@ lists the owners as built; `GameState` as one owned object (§6.8 `State`) is st
 |---|---|---|---|
 | Persistent | across saves | `State::stateFlags` (typed `StateFlags`), read and written by id through `State::ScriptFlags` (`LiveScriptFlag`, `SetLiveScriptFlag`); `State::scoreData`, `artsStatus`, `roomVisitProgress`, `learnedActionFlags`, `playTime`, `recentRoomEnemyStates`; `Items::inventory` and `inventoryIndices` (the original's misnamed `Audio_Seq_unused*` storage); `Input::settings` | New Game (`Title::InitializeNewGameData`); `Game::Save::Capture` and its restore in `Save/RuntimeSnapshot.cpp` |
 | Session | from one title entry to the next | `Boot::SessionState`, `SoftResetState`, the save resume, and the workspaces that replaced the PS1 scratchpad: `Event::LiveEventCameraScratch()` (shake envelope and offsets), `Effects::EmitterWorkspace()` (emitter flags carried between emissions) and `Battle::LiveSphereWorkspace()` (sphere bases, sine samples, staged volumes) | `Boot::ResetLiveSessionState()`, called by every `ResetNativeSession` (`InitializeTitleSession`, `ResetToTitle`, the title transfer's preparation in `Boot::RunSession`, and the session's end); the jump into the game loop keeps them |
-| Scene | one room or battle | `Field::RoomVisitState`, `Event::cameraWorkspace`, `Battle::targetSphere`, the AI room state and its borrowed bindings | room load; the AI session invalidation (`Battle/Ai/RoomState.cpp`) |
-| Temporary | one frame or one call | `Render::FrameScratchpad()` (the frame setup rewrites it every frame), owned `Field::SegmentCollisionContext`, `Field::ActorCollisionContext` and `Battle::Ai::TargetPerceptionContext` inputs/work, the AI `PlanningWorkspace` (one per call), `Render` model workspaces, event frame locals | none |
+| Scene | one room or battle | `Field::RoomVisitState`, `Event::cameraWorkspace`, `Battle::targetSphere`, the AI room state, its borrowed input bindings and values-only frame continuation | room load; the AI session invalidation (`Battle/Ai/RoomState.cpp`) |
+| Temporary | one frame or one call | `Render::FrameScratchpad()` (the frame setup rewrites it every frame), owned `Field::SegmentCollisionContext`, `Field::ActorCollisionContext` and `Battle::Ai::TargetPerceptionContext` inputs/work, explicit `Battle::Ai::FrameContext` work, the AI `PlanningWorkspace` (one per call), `Render` model workspaces, event frame locals | none |
 
 Rules:
 - A soft reset must not leak session state into the next run. The PS1 kept scratchpad values across a soft reset
@@ -144,7 +144,10 @@ Segment traces and movement support/collision queries use owned actor/platform/d
 probe/support work through immediate callbacks; captured actor mutations require their original room and component
 generations. Dynamic platform/gimmick refresh preserves that work. Target-perception queries own model, shape,
 room-grid and ordered-roster values; their bounded capture uses published expected components and stable roster
-identities rather than replaceable mirrors.
-Open work: #57 (navigation and the wider actor-perception frame still share query state; the planner still publishes its call-local workspace
-through globals and simulates against live stats), #488 (the overlay arena keeps the original's overlapping slot
-offsets, EC-05).
+identities rather than replaceable mirrors. Navigation, perception and planning callers pass operation-local frame
+work through their path/decision callbacks. The native room retains only continuation values; room retirement
+rejects stale work/RNG publication, and checked AI bindings reject component replacement at the same address.
+Cache entry restarts movement RNG while preserving its budget/probe continuation.
+Open work: [#57](https://github.com/JEschete/VS-NativePort/issues/57) (frame input ownership and post-callback mutation
+lifetimes; the planner still publishes its call-local workspace through globals and simulates against live stats),
+#488 (the overlay arena keeps the original's overlapping slot offsets, EC-05).

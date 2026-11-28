@@ -4,6 +4,7 @@
 #include "Battle/Ai/NavigationPrimitives.hpp"
 
 namespace VS::Battle::Ai {
+struct FrameContext;
 struct ActorAiState;
 }  // namespace VS::Battle::Ai
 namespace VS::Field {
@@ -20,7 +21,8 @@ void MarkLiveAiTileDynamicObstacle(int x, int z);
 void AddLiveAiTileOccupant(const VS::Field::GimmickInstance* gimmick);
 void RemoveLiveAiTileOccupant(const VS::Field::GimmickInstance* gimmick);
 // Packed tile: x in bits 0-7, z in bits 16-23.
-int IsLiveAdjacentTileStepBlocked(unsigned int tile, int direction);
+int IsLiveAdjacentTileStepBlocked(VS::Battle::Ai::FrameContext& frame,
+                                  unsigned int tile, int direction);
 void BuildLiveAiTerrainHeightsWithWorkspace();
 void UpdateLiveRouteGateAvailability();
 int HasLiveActorNavigationState(int actor_id);

@@ -59,8 +59,6 @@ static_assert(offsetof(View, movement_flags) ==
               offsetof(AiState, movement_flags));
 static_assert(offsetof(View, destination) == offsetof(AiState, destination));
 
-FrameContext& Frame() { return LiveFrameContext(); }
-
 WanderActor Load(const View& view) {
   return {
       .is_stuck = view.is_stuck,
@@ -119,7 +117,8 @@ bool InGrid(int x, int z) {
 // actor stores it into the AI state first and reloads it after.
 class LiveWanderWorld final : public LiveRoomRegions<WanderWorld> {
  public:
-  explicit LiveWanderWorld(View& view) : view_(view) {}
+  LiveWanderWorld(FrameContext& frame, View& view)
+      : LiveRoomRegions(frame), view_(view) {}
 
   [[nodiscard]] std::optional<std::uint16_t> TileFlags(int x,
                                                        int z) const override {
@@ -127,36 +126,38 @@ class LiveWanderWorld final : public LiveRoomRegions<WanderWorld> {
     return Frame().tileFlags[z][x];
   }
   [[nodiscard]] std::optional<WanderRoomBounds> RoomBounds() const override {
-    return LiveRoomTileBounds();
+    return LiveRoomTileBounds(Frame());
   }
   int NextRandomMasked(int range) override {
-    return NextLiveActorRandomMasked(range);
+    return NextLiveActorRandomMasked(Frame(), range);
   }
   [[nodiscard]] bool IsAdjacentStepBlocked(std::uint32_t tile,
                                            int direction) override {
-    return IsLiveAdjacentTileStepBlocked(tile, direction) != 0;
+    return IsLiveAdjacentTileStepBlocked(Frame(), tile, direction) != 0;
   }
   [[nodiscard]] bool CanTraverseEdge(WanderActor& actor, std::uint32_t from,
                                      std::uint32_t to, int direction) override {
     bool traversable = false;
     Run(actor, [&] {
-      traversable =
-          CanTraverseLiveTileEdge(MoveTarget(), from, to, direction) != 0;
+      traversable = CanTraverseLiveTileEdge(Frame(), MoveTarget(), from, to,
+                                            direction) != 0;
     });
     return traversable;
   }
   [[nodiscard]] bool CanFlyInDirection(WanderActor& actor,
                                        int direction) override {
     bool open = false;
-    Run(actor,
-        [&] { open = CanLiveActorFlyInDirection(State(), direction) != 0; });
+    Run(actor, [&] {
+      open = CanLiveActorFlyInDirection(Frame(), State(), direction) != 0;
+    });
     return open;
   }
   [[nodiscard]] bool CanWalkInDirection(WanderActor& actor,
                                         int direction) override {
     bool open = false;
-    Run(actor,
-        [&] { open = CanLiveActorWalkInDirection(&view_, direction) != 0; });
+    Run(actor, [&] {
+      open = CanLiveActorWalkInDirection(Frame(), &view_, direction) != 0;
+    });
     return open;
   }
   void ClearDirectionCache() override {
@@ -169,14 +170,16 @@ class LiveWanderWorld final : public LiveRoomRegions<WanderWorld> {
     Run(actor, [&] {
       VS::Battle::Ai::TilePosition position{};
       position.word = source;
-      ProjectLiveClearRadialDestination(State(), position, angle, distance);
+      ProjectLiveClearRadialDestination(Frame(), State(), position, angle,
+                                        distance);
     });
   }
   void DispatchLocomotion(WanderActor& actor, int kind, int angle) override {
-    Run(actor, [&] { DispatchLiveAiLocomotionMode(&view_, kind, angle); });
+    Run(actor,
+        [&] { DispatchLiveAiLocomotionMode(Frame(), &view_, kind, angle); });
   }
   void RecoverMovement(WanderActor& actor) override {
-    Run(actor, [&] { RecoverLiveMovement(State()); });
+    Run(actor, [&] { RecoverLiveMovement(Frame(), State()); });
   }
 
  private:
@@ -195,11 +198,12 @@ class LiveWanderWorld final : public LiveRoomRegions<WanderWorld> {
 };
 }  // namespace
 
-int ChooseNextLiveWanderTile(VS::Battle::Ai::WanderView* view,
+int ChooseNextLiveWanderTile(VS::Battle::Ai::FrameContext& frame,
+                             VS::Battle::Ai::WanderView* view,
                              unsigned int tile, unsigned int range,
                              int /*unused*/) {
   Require(view != nullptr, "AI wander requires an AI state");
-  LiveWanderWorld world(*view);
+  LiveWanderWorld world(frame, *view);
   auto actor = Load(*view);
   const auto choice = ChooseNextWanderTile(world, actor, tile, range);
   Store(actor, *view);
@@ -207,11 +211,12 @@ int ChooseNextLiveWanderTile(VS::Battle::Ai::WanderView* view,
       Required(choice, "AI wander tile choice refused its room"));
 }
 
-void UpdateLiveWanderMovement(VS::Battle::Ai::WanderView* view,
+void UpdateLiveWanderMovement(VS::Battle::Ai::FrameContext& frame,
+                              VS::Battle::Ai::WanderView* view,
                               unsigned int tile, unsigned int range) {
   Require(view != nullptr && view->model != nullptr,
           "AI wander requires an AI state and a model");
-  LiveWanderWorld world(*view);
+  LiveWanderWorld world(frame, *view);
   auto actor = Load(*view);
   const bool updated = UpdateWanderMovement(world, actor, tile, range);
   Store(actor, *view);

@@ -301,10 +301,12 @@ void StoreRouteRecord(const ScriptedRoute& route,
   state.destination.word = route.destination;
 }
 
-class LiveScriptedRouteHost final : public ScriptedRouteHost {
+class LiveScriptedRouteHost final : public LiveFrameWorld<ScriptedRouteHost> {
  public:
+  using LiveFrameWorld::LiveFrameWorld;
+
   void BeginUpdate() override {
-    CacheLiveActorAiWorkingState();
+    CacheLiveActorAiWorkingState(Frame());
     next_ = VS::Actors::LiveActorIdentityAt(0);
   }
   [[nodiscard]] std::optional<ScriptedRouteActor> NextActor() override {
@@ -316,11 +318,10 @@ class LiveScriptedRouteHost final : public ScriptedRouteHost {
         .suspended = (actor->command_state & kSuspendedActorCommands) != 0};
   }
   void StampBudgetTick() override {
-    LiveFrameContext().lastBudgetTick = VS::Core::ElapsedFrameCounterTicks();
+    Frame().lastBudgetTick = VS::Core::ElapsedFrameCounterTicks();
   }
   [[nodiscard]] std::optional<ScriptedRoute> Route(int actor_id) override {
-    const auto* base =
-        LiveFrameContext().actors[static_cast<std::size_t>(actor_id)];
+    const auto* base = Frame().Actor(static_cast<std::size_t>(actor_id));
     route_ = base != nullptr ? static_cast<VS::Battle::Ai::ActorAiState*>(
                                    base->native_pointer_18c)
                              : nullptr;
@@ -331,7 +332,7 @@ class LiveScriptedRouteHost final : public ScriptedRouteHost {
       int actor_id) const override {
     const auto* model =
         VS::Actors::actorRecords[static_cast<std::size_t>(actor_id)];
-    if (model == nullptr || LiveFrameContext().tileFlags == nullptr) {
+    if (model == nullptr || Frame().tileFlags == nullptr) {
       return std::nullopt;
     }
     const auto& instance = model->instance;
@@ -345,37 +346,37 @@ class LiveScriptedRouteHost final : public ScriptedRouteHost {
                                .position_pad = instance.position.pad};
   }
   [[nodiscard]] std::uint16_t TileFlags(int x, int z) const override {
-    return LiveFrameContext().tileFlags[z][x];
+    return Frame().tileFlags[z][x];
   }
   void StoreRoute(const ScriptedRoute& route) override {
     StoreRouteRecord(route, *route_);
   }
-  void ClearDirectionCache() override {
-    LiveFrameContext().ClearDirectionTests();
-  }
+  void ClearDirectionCache() override { Frame().ClearDirectionTests(); }
   void MoveTowardDestinationTile(ScriptedRoute& route) override {
     StoreRouteRecord(route, *route_);
-    MoveLiveActorTowardDestinationTile(route_, 0);
+    MoveLiveActorTowardDestinationTile(Frame(), route_, 0);
     route = LoadRoute(*route_);
   }
   void UpdateNavigationAreaMovement(ScriptedRoute& route) override {
     StoreRouteRecord(route, *route_);
     UpdateLiveNavigationAreaMovement(
-        reinterpret_cast<VS::Battle::Ai::TerrainMoveView*>(route_));
+        Frame(), reinterpret_cast<VS::Battle::Ai::TerrainMoveView*>(route_));
     route = LoadRoute(*route_);
   }
   void DispatchTileMovement(ScriptedRoute& route) override {
     StoreRouteRecord(route, *route_);
-    DispatchLiveAiLocomotionMode(route_, 0, 0);
+    DispatchLiveAiLocomotionMode(Frame(), route_, 0, 0);
     route = LoadRoute(*route_);
   }
   void FinishRoute(ScriptedRoute& route) override {
     StoreRouteRecord(route, *route_);
-    IssueLiveActorCommand(route_, 0);
+    IssueLiveActorCommand(Frame(), route_, 0);
     VS::Battle::Ai::FreeLiveActorNavigationOverride(route_->actor_id);
     route_ = nullptr;
   }
-  void SaveMovementRandomState() override { SaveLiveMovementRandomState(); }
+  void SaveMovementRandomState() override {
+    SaveLiveMovementRandomState(Frame());
+  }
 
  private:
   VS::Actors::SpawnedActor next_ = VS::Actors::SpawnedActor::kNone;
@@ -407,13 +408,13 @@ void RemoveLiveAiTileOccupant(const VS::Field::GimmickInstance* gimmick) {
           "Gimmick occupancy placement is invalid");
 }
 
-int IsLiveAdjacentTileStepBlocked(unsigned int tile, int direction) {
+int IsLiveAdjacentTileStepBlocked(VS::Battle::Ai::FrameContext& frame,
+                                  unsigned int tile, int direction) {
   NavigationDirectionCodes directions{};
-  const auto& frame = LiveFrameContext();
   std::copy(std::begin(frame.directions), std::end(frame.directions),
             directions.begin());
   const auto blocked = IsAdjacentTileStepBlocked(
-      CurrentTerrain(), directions, static_cast<int>(tile & kTileMask),
+      CurrentTerrain(frame), directions, static_cast<int>(tile & kTileMask),
       static_cast<int>((tile >> kTileZShift) & kTileMask), direction);
   Require(blocked.has_value(), "AI neighbor step query is invalid");
   return *blocked ? 1 : 0;
@@ -482,7 +483,8 @@ void SetLiveActorNavigationOverride(int actor_id, int x, int z) {
 }
 
 void UpdateLiveActorNavigationOverrides() {
-  LiveScriptedRouteHost host;
+  LiveFrameOperation frame;
+  LiveScriptedRouteHost host(frame);
   Require(UpdateActorNavigationOverrides(host),
           "Scripted navigation update is invalid");
 }

@@ -4,6 +4,7 @@
 #include "Battle/Ai/ActorCommands.hpp"
 
 namespace VS::Battle::Ai {
+struct FrameContext;
 struct ActorAiState;
 }  // namespace VS::Battle::Ai
 
@@ -14,5 +15,6 @@ namespace VS::Battle::Ai {
 // frame's movement result, then dispatches through the frame terrain, actor
 // model, selected candidate and destination reservations. Aborts with a
 // diagnostic when the intent, actor slot or identity is invalid.
-void IssueLiveActorCommand(VS::Battle::Ai::ActorAiState* state, int action);
+void IssueLiveActorCommand(VS::Battle::Ai::FrameContext& frame,
+                           VS::Battle::Ai::ActorAiState* state, int action);
 }  // namespace VS::Battle::Ai

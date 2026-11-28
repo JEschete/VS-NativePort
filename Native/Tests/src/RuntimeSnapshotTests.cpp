@@ -267,7 +267,8 @@ struct RuntimeFixture {
   unsigned interface_random = VS::Core::interfaceRandomState;
   int shuffle_index = VS::Core::randomShuffleIndex;
   int movement_random = VS::Battle::Ai::savedMovementRandomState;
-  unsigned frame_random = VS::Battle::Ai::LiveFrameContext().randomState;
+  unsigned frame_random =
+      VS::Battle::Ai::CaptureLiveFrameContinuation().work.randomState;
   int current_cache = VS::State::currentRoomStateSlot;
   int gameplay = VS::Boot::isGameplayActive;
   int clear_pending = VS::Boot::isClearSavePending;
@@ -647,7 +648,9 @@ struct RuntimeFixture {
     VS::Core::interfaceRandomState = interface_random;
     VS::Core::randomShuffleIndex = shuffle_index;
     VS::Battle::Ai::savedMovementRandomState = movement_random;
-    VS::Battle::Ai::LiveFrameContext().randomState = frame_random;
+    auto continuation = VS::Battle::Ai::CaptureLiveFrameContinuation();
+    continuation.work.randomState = frame_random;
+    CHECK(VS::Battle::Ai::CommitLiveFrameContinuation(continuation));
     VS::State::currentRoomStateSlot = current_cache;
     VS::Boot::isGameplayActive = gameplay;
     VS::Render::nearClip = near_clip;
@@ -713,7 +716,8 @@ std::vector<std::uint8_t> LiveFingerprint(const RuntimeFixture& fixture) {
   Append(bytes, VS::Core::randomShuffleTable);
   Append(bytes, VS::Core::randomShuffleIndex);
   Append(bytes, VS::Battle::Ai::savedMovementRandomState);
-  Append(bytes, VS::Battle::Ai::LiveFrameContext().randomState);
+  Append(bytes,
+         VS::Battle::Ai::CaptureLiveFrameContinuation().work.randomState);
   Append(bytes, VS::Audio::Driver::controlLatches.mix_behavior);
   return bytes;
 }
@@ -1434,8 +1438,7 @@ void SimulateRoomEntryWork(RuntimeFixture& fixture) {
   VS::Core::interfaceRandomState = 1;
   std::fill_n(VS::Core::randomShuffleTable, 97, 0);
   VS::Core::randomShuffleIndex = 0;
-  VS::Battle::Ai::savedMovementRandomState = 1;
-  VS::Battle::Ai::LiveFrameContext().randomState = 1;
+  VS::Battle::Ai::RestoreLiveMovementRandomState(1);
   VS::State::SetLiveScriptFlag(64, 0);
   VS::State::recentRoomEnemyStates[0].next_slot = 3;
 }
@@ -1471,7 +1474,8 @@ void CheckRestoredRandom(const Save::Snapshot& state) {
   CHECK(std::equal(state.random.shuffle.begin(), state.random.shuffle.end(),
                    VS::Core::randomShuffleTable));
   CHECK(VS::Core::randomShuffleIndex == 96);
-  CHECK(VS::Battle::Ai::LiveFrameContext().randomState == 0xFEDCBA98);
+  CHECK(VS::Battle::Ai::CaptureLiveFrameContinuation().work.randomState ==
+        0xFEDCBA98);
   CHECK(std::bit_cast<unsigned>(VS::Battle::Ai::savedMovementRandomState) ==
         0xFEDCBA98);
 }

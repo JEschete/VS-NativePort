@@ -40,10 +40,11 @@ VS::Battle::Ai::ActorAiState& StateOf(
   return StateOf(reinterpret_cast<VS::Battle::Ai::ActorAiState*>(view));
 }
 
-class LiveDecisionActor final : public DecisionActor {
+class LiveDecisionActor final : public LiveFrameWorld<DecisionActor> {
  public:
-  explicit LiveDecisionActor(VS::Battle::Ai::ActorAiState& state)
-      : state_(state),
+  LiveDecisionActor(FrameContext& frame, VS::Battle::Ai::ActorAiState& state)
+      : LiveFrameWorld(frame),
+        state_(state),
         settings_(*reinterpret_cast<VS::Battle::Ai::SettingsView*>(&state)) {}
 
   [[nodiscard]] bool Fleeing() const override {
@@ -54,16 +55,17 @@ class LiveDecisionActor final : public DecisionActor {
   }
   int FleeVisibleEnemies() override {
     return FleeLiveVisibleEnemies(
+        Frame(),
         reinterpret_cast<VS::Battle::Ai::CandidateMovementView*>(&state_),
         kFleeVisibleMode);
   }
   void WanderAroundSavedCenter() override {
-    WanderAroundLiveSavedCenter(&state_);
+    WanderAroundLiveSavedCenter(Frame(), &state_);
   }
   int UpdateCombatPursuit() override {
-    return UpdateLiveCombatPursuit(&state_);
+    return UpdateLiveCombatPursuit(Frame(), &state_);
   }
-  void PatrolWaypoints() override { PatrolLiveWaypoints(&state_); }
+  void PatrolWaypoints() override { PatrolLiveWaypoints(Frame(), &state_); }
   [[nodiscard]] std::optional<PursuitCandidate> BestCandidate() const override {
     const VS::Battle::Ai::ActionCandidateRecord* candidate =
         state_.candidate_order[0];
@@ -76,15 +78,15 @@ class LiveDecisionActor final : public DecisionActor {
                             .extended_reach = state_.model->flies != 0};
   }
   int ApproachActor(int target, int distance) override {
-    return ApproachLiveActor(&state_, target, distance, 0);
+    return ApproachLiveActor(Frame(), &state_, target, distance, 0);
   }
   int TrackActorPosition(int target) override {
-    return TrackLiveActorPosition(&state_, target);
+    return TrackLiveActorPosition(Frame(), &state_, target);
   }
   std::optional<SupportTarget> FindSupportTarget() override {
     std::uint32_t tile = 0;
     const int target =
-        FindLiveActorByRelationship(&state_, &tile, kAllyRelationship);
+        FindLiveActorByRelationship(Frame(), &state_, &tile, kAllyRelationship);
     if (target < 0 || static_cast<std::size_t>(target) >=
                           std::size(state_.distances_squared)) {
       return std::nullopt;
@@ -96,11 +98,13 @@ class LiveDecisionActor final : public DecisionActor {
   }
   void MoveToTile(unsigned tile) override {
     MoveLiveActorToTile(
+        Frame(),
         reinterpret_cast<VS::Battle::Ai::CandidateMovementView*>(&state_), tile,
         0);
   }
   void WanderAroundTile(unsigned tile, int radius) override {
     WanderAroundLiveTile(
+        Frame(),
         reinterpret_cast<VS::Battle::Ai::CandidateMovementView*>(&state_), tile,
         radius);
   }
@@ -121,19 +125,19 @@ class LiveDecisionActor final : public DecisionActor {
     ReleaseLiveActorAiReservations(&state_);
   }
   void IssueCommand(int command) override {
-    IssueLiveActorCommand(&state_, command);
+    IssueLiveActorCommand(Frame(), &state_, command);
   }
   bool TryExecutePlannedActions() override {
-    return TryExecuteLivePlannedActions(&state_) != 0;
+    return TryExecuteLivePlannedActions(Frame(), &state_) != 0;
   }
   bool TryRecoverBlockedMovement() override {
     return TryRecoverLiveBlockedMovement(
-               reinterpret_cast<VS::Battle::Ai::BlockedRecoveryView*>(
-                   &state_)) != 0;
+               Frame(), reinterpret_cast<VS::Battle::Ai::BlockedRecoveryView*>(
+                            &state_)) != 0;
   }
   bool RunDecisionBehavior() override {
     return settings_.decision_callback != nullptr &&
-           settings_.decision_callback(&state_) != 0;
+           settings_.decision_callback(Frame(), &state_) != 0;
   }
 
  private:
@@ -142,39 +146,47 @@ class LiveDecisionActor final : public DecisionActor {
 };
 
 template <typename Behavior>
-int RunBehavior(VS::Battle::Ai::ActorAiState* state, Behavior behavior) {
-  LiveDecisionActor actor(StateOf(state));
+int RunBehavior(FrameContext& frame, VS::Battle::Ai::ActorAiState* state,
+                Behavior behavior) {
+  LiveDecisionActor actor(frame, StateOf(state));
   return behavior(actor);
 }
 }  // namespace
 
-int UpdateLivePatrolCombatBehavior(VS::Battle::Ai::ActorAiState* state) {
-  return RunBehavior(state, UpdatePatrolCombatBehavior);
+int UpdateLivePatrolCombatBehavior(VS::Battle::Ai::FrameContext& frame,
+                                   VS::Battle::Ai::ActorAiState* state) {
+  return RunBehavior(frame, state, UpdatePatrolCombatBehavior);
 }
 
-int UpdateLiveFleeOrWanderBehavior(VS::Battle::Ai::ActorAiState* state) {
-  return RunBehavior(state, UpdateFleeOrWanderBehavior);
+int UpdateLiveFleeOrWanderBehavior(VS::Battle::Ai::FrameContext& frame,
+                                   VS::Battle::Ai::ActorAiState* state) {
+  return RunBehavior(frame, state, UpdateFleeOrWanderBehavior);
 }
 
-int UpdateLiveAdaptivePursuitBehavior(VS::Battle::Ai::ActorAiState* state) {
-  return RunBehavior(state, UpdateAdaptivePursuitBehavior);
+int UpdateLiveAdaptivePursuitBehavior(VS::Battle::Ai::FrameContext& frame,
+                                      VS::Battle::Ai::ActorAiState* state) {
+  return RunBehavior(frame, state, UpdateAdaptivePursuitBehavior);
 }
 
-int UpdateLiveSupportFollowBehavior(VS::Battle::Ai::ActorAiState* state) {
-  return RunBehavior(state, UpdateSupportFollowBehavior);
+int UpdateLiveSupportFollowBehavior(VS::Battle::Ai::FrameContext& frame,
+                                    VS::Battle::Ai::ActorAiState* state) {
+  return RunBehavior(frame, state, UpdateSupportFollowBehavior);
 }
 
-int UpdateLiveEngagementApproachBehavior(VS::Battle::Ai::ActorAiState* state) {
-  return RunBehavior(state, UpdateEngagementApproachBehavior);
+int UpdateLiveEngagementApproachBehavior(VS::Battle::Ai::FrameContext& frame,
+                                         VS::Battle::Ai::ActorAiState* state) {
+  return RunBehavior(frame, state, UpdateEngagementApproachBehavior);
 }
 
-void UpdateLiveActorLocomotionMode(VS::Battle::Ai::DecisionDispatchView* view) {
-  LiveDecisionActor actor(StateOf(view));
+void UpdateLiveActorLocomotionMode(VS::Battle::Ai::FrameContext& frame,
+                                   VS::Battle::Ai::DecisionDispatchView* view) {
+  LiveDecisionActor actor(frame, StateOf(view));
   UpdateActorLocomotionMode(actor);
 }
 
-void DispatchLiveMovementBehavior(VS::Battle::Ai::DecisionDispatchView* view) {
-  LiveDecisionActor actor(StateOf(view));
+void DispatchLiveMovementBehavior(VS::Battle::Ai::FrameContext& frame,
+                                  VS::Battle::Ai::DecisionDispatchView* view) {
+  LiveDecisionActor actor(frame, StateOf(view));
   DispatchMovementBehavior(actor);
 }
 

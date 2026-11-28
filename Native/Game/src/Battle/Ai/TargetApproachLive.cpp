@@ -215,9 +215,11 @@ void Store(const TargetApproacher& approacher, AiState& state) {
 // The actor models, the battle actor and the actor's movement code. Each call
 // taking the approacher stores it into the AI state first and reloads it
 // after.
-class LiveTargetApproachWorld final : public TargetApproachWorld {
+class LiveTargetApproachWorld final
+    : public LiveFrameWorld<TargetApproachWorld> {
  public:
-  explicit LiveTargetApproachWorld(AiState& state) : state_(state) {}
+  LiveTargetApproachWorld(FrameContext& frame, AiState& state)
+      : LiveFrameWorld(frame), state_(state) {}
 
   [[nodiscard]] std::optional<ApproachTargetModel> TargetModel(
       int actor_id) const override {
@@ -241,8 +243,9 @@ class LiveTargetApproachWorld final : public TargetApproachWorld {
   }
   void IssueCommand(TargetApproacher& approacher,
                     CommandIntent intent) override {
-    Run(approacher,
-        [&] { IssueLiveActorCommand(&state_, static_cast<int>(intent)); });
+    Run(approacher, [&] {
+      IssueLiveActorCommand(Frame(), &state_, static_cast<int>(intent));
+    });
   }
   void ProjectClearRadialDestination(TargetApproacher& approacher,
                                      std::uint32_t source, int angle,
@@ -250,16 +253,17 @@ class LiveTargetApproachWorld final : public TargetApproachWorld {
     Run(approacher, [&] {
       VS::Battle::Ai::TilePosition position{};
       position.word = source;
-      ProjectLiveClearRadialDestination(&state_, position, angle, distance);
+      ProjectLiveClearRadialDestination(Frame(), &state_, position, angle,
+                                        distance);
     });
   }
   void DispatchLocomotion(TargetApproacher& approacher, int kind,
                           int angle) override {
     Run(approacher,
-        [&] { DispatchLiveAiLocomotionMode(&state_, kind, angle); });
+        [&] { DispatchLiveAiLocomotionMode(Frame(), &state_, kind, angle); });
   }
   void RecoverMovement(TargetApproacher& approacher) override {
-    Run(approacher, [&] { RecoverLiveMovement(&state_); });
+    Run(approacher, [&] { RecoverLiveMovement(Frame(), &state_); });
   }
   void SetTemporaryAwareness(TargetApproacher& approacher, int marker,
                              int frames) override {
@@ -270,16 +274,18 @@ class LiveTargetApproachWorld final : public TargetApproachWorld {
                                    int kind, int slot) override {
     int hesitating = 0;
     Run(approacher, [&] {
-      hesitating = UpdateLiveHesitationTurn(&state_, chance, kind, slot);
+      hesitating =
+          UpdateLiveHesitationTurn(Frame(), &state_, chance, kind, slot);
     });
     return hesitating;
   }
   void ClearWalkTests() override {
     // The original cleared only the first cache byte, 0x1F8003D0.
-    LiveFrameContext().walk_valid = 0;
+    Frame().walk_valid = 0;
   }
   void RefreshTargetTile(TargetApproacher& approacher) override {
-    Run(approacher, [&] { RefreshLiveAiTargetTile(&ApproachOf(state_)); });
+    Run(approacher,
+        [&] { RefreshLiveAiTargetTile(Frame(), &ApproachOf(state_)); });
   }
 
  private:
@@ -296,8 +302,9 @@ class LiveTargetApproachWorld final : public TargetApproachWorld {
 // Runs a typed routine over the state's approacher, stores it back and aborts
 // when the routine refused.
 template <typename Routine>
-int Update(AiState& state, const char* refusal, Routine routine) {
-  LiveTargetApproachWorld world(state);
+int Update(FrameContext& frame, AiState& state, const char* refusal,
+           Routine routine) {
+  LiveTargetApproachWorld world(frame, state);
   auto approacher = Load(state);
   const std::optional<bool> result = routine(world, approacher);
   Store(approacher, state);
@@ -313,9 +320,10 @@ AiState& StateWithModel(void* state) {
 }
 }  // namespace
 
-int UpdateLiveTargetApproachMovement(VS::Battle::Ai::TargetApproachView* state,
+int UpdateLiveTargetApproachMovement(VS::Battle::Ai::FrameContext& frame,
+                                     VS::Battle::Ai::TargetApproachView* state,
                                      int option) {
-  return Update(StateWithModel(state),
+  return Update(frame, StateWithModel(state),
                 "AI target approach refused its target or battle actor",
                 [&](TargetApproachWorld& world, TargetApproacher& approacher) {
                   return UpdateTargetApproachMovement(world, approacher,
@@ -323,9 +331,11 @@ int UpdateLiveTargetApproachMovement(VS::Battle::Ai::TargetApproachView* state,
                 });
 }
 
-int UpdateLiveTargetFacing(VS::Battle::Ai::MovementDecisionView* state,
+int UpdateLiveTargetFacing(VS::Battle::Ai::FrameContext& frame,
+                           VS::Battle::Ai::MovementDecisionView* state,
                            int target) {
-  return Update(StateWithModel(state), "AI target facing refused its target",
+  return Update(frame, StateWithModel(state),
+                "AI target facing refused its target",
                 [&](TargetApproachWorld& world, TargetApproacher& approacher) {
                   return UpdateTargetFacing(world, approacher, target);
                 });

@@ -4,6 +4,7 @@
 #include "Battle/Ai/Navigation.hpp"
 
 namespace VS::Battle::Ai {
+struct FrameContext;
 struct ActorAiState;
 }  // namespace VS::Battle::Ai
 
@@ -14,17 +15,21 @@ struct ActorAiState;
 // list.
 namespace VS::Battle::Ai {
 // func_800E1388.
-void ProjectLiveClearRadialDestination(VS::Battle::Ai::ActorAiState* state,
+void ProjectLiveClearRadialDestination(VS::Battle::Ai::FrameContext& frame,
+                                       VS::Battle::Ai::ActorAiState* state,
                                        VS::Battle::Ai::TilePosition source,
                                        int angle, unsigned int distance);
 
 // func_800E153C. The angle is unused, as in the original.
-void MoveLiveToRadialDestination(VS::Battle::Ai::ActorAiState* state,
+void MoveLiveToRadialDestination(VS::Battle::Ai::FrameContext& frame,
+                                 VS::Battle::Ai::ActorAiState* state,
                                  int unused);
 
 // func_800E1764.
-void MoveLiveAwayFromReference(VS::Battle::Ai::ActorAiState* state, int angle);
+void MoveLiveAwayFromReference(VS::Battle::Ai::FrameContext& frame,
+                               VS::Battle::Ai::ActorAiState* state, int angle);
 
 // func_800E2CCC.
-void RecoverLiveMovement(VS::Battle::Ai::ActorAiState* state);
+void RecoverLiveMovement(VS::Battle::Ai::FrameContext& frame,
+                         VS::Battle::Ai::ActorAiState* state);
 }  // namespace VS::Battle::Ai

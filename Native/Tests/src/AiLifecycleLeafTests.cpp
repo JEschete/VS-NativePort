@@ -57,7 +57,7 @@ struct AiLifecycleFixture {
 
 struct HostilityFixture {
   unsigned saved_random = VS::Core::BiosRand().State();
-  VS::Battle::Ai::FrameContext saved_frame = VS::Battle::Ai::LiveFrameContext();
+  VS::Battle::Ai::FrameContext frame{};
   VS::Battle::Actor* saved_actor = VS::Battle::actors[3];
   VS::Battle::Ai::ActorAiState state{};
   VS::Battle::Actor actor{};
@@ -69,7 +69,6 @@ struct HostilityFixture {
 
   ~HostilityFixture() {
     VS::Core::SeedBiosRand(saved_random);
-    VS::Battle::Ai::LiveFrameContext() = saved_frame;
     VS::Battle::actors[3] = saved_actor;
   }
 
@@ -79,7 +78,7 @@ struct HostilityFixture {
 
   void MakeHostile(int target) {
     VS::Battle::Ai::MakeLiveTargetHostile(
-        reinterpret_cast<VS::Battle::Ai::ReactionView*>(&state), target);
+        frame, reinterpret_cast<VS::Battle::Ai::ReactionView*>(&state), target);
   }
 
   void CheckInitialReaction(unsigned busy) const {
@@ -93,7 +92,10 @@ struct HostilityFixture {
   }
 };
 
-int AshleyAllianceTestCallback(VS::Battle::Ai::ActorAiState*) { return 0x5A; }
+int AshleyAllianceTestCallback(VS::Battle::Ai::FrameContext&,
+                               VS::Battle::Ai::ActorAiState*) {
+  return 0x5A;
+}
 
 template <std::size_t Size>
 void RegisterActorRoster(std::array<VS::Battle::Actor, Size>& actors,
@@ -113,7 +115,7 @@ void RegisterActorRoster(std::array<VS::Battle::Actor, Size>& actors,
 struct AshleyAllianceFixture {
   decltype(VS::Battle::Ai::actorAiStates) saved_ai_states =
       VS::Battle::Ai::actorAiStates;
-  VS::Battle::Ai::FrameContext saved_frame = VS::Battle::Ai::LiveFrameContext();
+  VS::Battle::Ai::FrameContext frame{};
   unsigned saved_random = VS::Core::BiosRand().State();
   VS::Battle::Actor* saved_actor0 = VS::Battle::actors[0];
   VS::Battle::Actor* saved_actor1 = VS::Battle::actors[1];
@@ -145,7 +147,6 @@ struct AshleyAllianceFixture {
     VS::Actors::ResetLiveActorHandles();
     std::copy(saved_ai_states.begin(), saved_ai_states.end(),
               VS::Battle::Ai::actorAiStates.begin());
-    VS::Battle::Ai::LiveFrameContext() = saved_frame;
     VS::Core::SeedBiosRand(saved_random);
     VS::Battle::actors[0] = saved_actor0;
     VS::Battle::actors[1] = saved_actor1;
@@ -160,7 +161,7 @@ struct AshleyAllianceFixture {
     return reinterpret_cast<VS::Battle::Ai::SettingsView*>(&state);
   }
 
-  void CheckRestored(int (*callback)(VS::Battle::Ai::ActorAiState*)) {
+  void CheckRestored(VS::Battle::Ai::DecisionCallback callback) {
     CHECK(Reaction()->temporary_ashley_alliance == 0);
     CHECK(Reaction()->alliance_reaction_count == 0);
     CHECK(Settings()->saved_decision_callback == nullptr);
@@ -168,7 +169,7 @@ struct AshleyAllianceFixture {
   }
 
   void CheckEntered(unsigned count,
-                    int (*saved_callback)(VS::Battle::Ai::ActorAiState*)) {
+                    VS::Battle::Ai::DecisionCallback saved_callback) {
     CHECK(Reaction()->alliance_reaction_count == count);
     CHECK(Reaction()->temporary_ashley_alliance == 1);
     CHECK(Settings()->saved_decision_callback == saved_callback);
@@ -180,8 +181,7 @@ struct AshleyAllianceFixture {
   void CheckRecovery(int settings_bit, int busy, unsigned random) {
     CHECK(state.awareness_marker == (settings_bit ? 0x71 : 6));
     CHECK(state.awareness_frames_remaining == (settings_bit ? 0x72 : 40));
-    CHECK(VS::Battle::Ai::LiveFrameContext().randomState ==
-          (settings_bit ? 0x2000 : 0x2002));
+    CHECK(frame.randomState == (settings_bit ? 0x2000 : 0x2002));
     CHECK(VS::Core::BiosRand().State() == random);
     CHECK(state.decision_delay ==
           (busy == 1 ? 3 : (!settings_bit && busy == 0 ? 30 : 0)));
@@ -194,7 +194,7 @@ struct AshleyAllianceFixture {
     CHECK(state.awareness_marker == 6);
     CHECK(state.awareness_frames_remaining == 0x28);
     CHECK(state.decision_delay == 1);
-    CHECK(VS::Battle::Ai::LiveFrameContext().randomState == 0x2002);
+    CHECK(frame.randomState == 0x2002);
   }
 };
 
@@ -250,7 +250,7 @@ struct AshleyActionFixture : AshleyAllianceFixture {
   void Apply(std::uint16_t flags) {
     VS::Battle::actionDefinitions[42].ai_flags =
         std::bit_cast<VS::Battle::ActionAiFlags>(flags);
-    VS::Battle::Ai::ApplyLiveActorActionReaction(Reaction(), &request);
+    VS::Battle::Ai::ApplyLiveActorActionReaction(frame, Reaction(), &request);
   }
 };
 
@@ -378,7 +378,7 @@ TEST_CASE("AI hostility preserves relation bits and both original RNG streams",
     std::memcpy(&expected.relations[target], &hostile, sizeof(hostile));
     VS::Core::SeedBiosRand(1234);
     VS::Core::Rand15 expected_random(1234);
-    auto& frame = VS::Battle::Ai::LiveFrameContext();
+    auto& frame = fixture.frame;
     frame.randomState = 0xFFFF8001u;
     frame.lastBudgetTick = 7;
     if (classification != 3) {
@@ -409,7 +409,7 @@ TEST_CASE(
   VS::Core::SeedBiosRand(1234);
   VS::Core::Rand15 expected_random(1234);
   expected_random.Next();
-  auto& frame = VS::Battle::Ai::LiveFrameContext();
+  auto& frame = fixture.frame;
   frame.randomState = 5;
   frame.lastBudgetTick = 11;
   fixture.MakeHostile(7);
@@ -445,20 +445,22 @@ TEST_CASE(
   const auto [seed, after_first, after_second] = TwoFavorableAllianceRolls();
   VS::Core::SeedBiosRand(seed);
 
-  VS::Battle::Ai::TryBeginLiveAshleyAlliance(fixture.Reaction(), 0);
+  VS::Battle::Ai::TryBeginLiveAshleyAlliance(fixture.frame, fixture.Reaction(),
+                                             0);
   CHECK(fixture.Reaction()->alliance_reaction_count == 1);
   CHECK(fixture.Reaction()->temporary_ashley_alliance == 0);
   CHECK(settings->decision_callback == AshleyAllianceTestCallback);
   CHECK(VS::Core::BiosRand().State() == after_first);
 
-  VS::Battle::Ai::TryBeginLiveAshleyAlliance(fixture.Reaction(), 0);
+  VS::Battle::Ai::TryBeginLiveAshleyAlliance(fixture.frame, fixture.Reaction(),
+                                             0);
   fixture.CheckEntered(2, AshleyAllianceTestCallback);
   CHECK(VS::Core::BiosRand().State() == after_second);
 
-  auto& frame = VS::Battle::Ai::LiveFrameContext();
+  auto& frame = fixture.frame;
   frame.randomState = 0x2000;
   frame.lastBudgetTick = 2;
-  VS::Battle::Ai::EndLiveAshleyAlliance(fixture.Reaction());
+  VS::Battle::Ai::EndLiveAshleyAlliance(fixture.frame, fixture.Reaction());
 
   fixture.CheckRestored(AshleyAllianceTestCallback);
   fixture.CheckDeferredRecovery();
@@ -487,7 +489,8 @@ TEST_CASE(
   REQUIRE(seed != 0);
   VS::Core::SeedBiosRand(seed);
 
-  VS::Battle::Ai::TryBeginLiveAshleyAlliance(fixture.Reaction(), 0);
+  VS::Battle::Ai::TryBeginLiveAshleyAlliance(fixture.frame, fixture.Reaction(),
+                                             0);
 
   CHECK(fixture.Reaction()->alliance_reaction_count == 1);
   CHECK(fixture.Reaction()->temporary_ashley_alliance == 0);
@@ -505,17 +508,18 @@ TEST_CASE(
   fixture.Reaction()->alliance_reaction_count = 9;
   VS::Battle::actorMarkers[1] = 0x05;
 
-  VS::Battle::Ai::EndLiveAshleyAlliance(fixture.Reaction());
+  VS::Battle::Ai::EndLiveAshleyAlliance(fixture.frame, fixture.Reaction());
   fixture.CheckRestored(nullptr);
   CHECK(VS::Battle::actorMarkers[1] == 0x05);
 
   fixture.state.settings_bit25 = 1;
   const unsigned random_before = VS::Core::BiosRand().State();
-  VS::Battle::Ai::TryBeginLiveAshleyAlliance(fixture.Reaction(), 1);
+  VS::Battle::Ai::TryBeginLiveAshleyAlliance(fixture.frame, fixture.Reaction(),
+                                             1);
   CHECK(VS::Core::BiosRand().State() == random_before);
   fixture.CheckEntered(0, nullptr);
 
-  VS::Battle::Ai::EndLiveAshleyAlliance(fixture.Reaction());
+  VS::Battle::Ai::EndLiveAshleyAlliance(fixture.frame, fixture.Reaction());
   fixture.CheckRestored(VS::Battle::Ai::UpdateLiveEngagementApproachBehavior);
   CHECK(VS::Battle::actorMarkers[1] == 0x05);
 }
@@ -527,7 +531,8 @@ TEST_CASE("AI Ashley alliance compares before truncating the reaction count",
   VS::Core::SeedBiosRand(seeds[0]);
   fixture.Reaction()->alliance_reaction_count = 255;
   fixture.Settings()->decision_callback = AshleyAllianceTestCallback;
-  VS::Battle::Ai::TryBeginLiveAshleyAlliance(fixture.Reaction(), 0);
+  VS::Battle::Ai::TryBeginLiveAshleyAlliance(fixture.frame, fixture.Reaction(),
+                                             0);
   CHECK(fixture.Reaction()->alliance_reaction_count == 0);
   CHECK(fixture.Reaction()->temporary_ashley_alliance == 1);
   CHECK(fixture.Settings()->saved_decision_callback ==
@@ -552,7 +557,8 @@ TEST_CASE("AI Ashley alliance covers every masked roll and byte counter",
       VS::Core::SeedBiosRand(seeds[roll]);
       VS::Core::Rand15 expected_random(seeds[roll]);
       REQUIRE((expected_random.Next() & 0x7F) == static_cast<int>(roll));
-      VS::Battle::Ai::TryBeginLiveAshleyAlliance(fixture.Reaction(), 0);
+      VS::Battle::Ai::TryBeginLiveAshleyAlliance(fixture.frame,
+                                                 fixture.Reaction(), 0);
       const bool favorable = roll < 0x4C;
       const bool entered = favorable && counter + 1 >= 2;
       CHECK(fixture.Reaction()->alliance_reaction_count ==
@@ -598,7 +604,7 @@ TEST_CASE("AI saved relations force Ashley alliance without consuming BIOS RNG",
   const auto random = VS::Core::BiosRand().State();
   for (int cycle = 0; cycle < 2; ++cycle) {
     fixture.state.saved_relation_options = 0x1235;
-    VS::Battle::Ai::ApplyLiveSavedActorAiRelations();
+    VS::Battle::Ai::ApplyLiveSavedActorAiRelations(fixture.frame);
     REQUIRE(fixture.Reaction()->temporary_ashley_alliance == 1);
     CHECK(fixture.Reaction()->alliance_reaction_count == 0);
     CHECK(fixture.Settings()->saved_decision_callback ==
@@ -607,7 +613,7 @@ TEST_CASE("AI saved relations force Ashley alliance without consuming BIOS RNG",
     CHECK(fixture.state.relations[0].classification_timer ==
           ((0x1235 >> 6) & 127));
     CHECK(VS::Core::BiosRand().State() == random);
-    VS::Battle::Ai::EndLiveAshleyAlliance(fixture.Reaction());
+    VS::Battle::Ai::EndLiveAshleyAlliance(fixture.frame, fixture.Reaction());
     CHECK(fixture.Settings()->decision_callback == AshleyAllianceTestCallback);
   }
 }
@@ -620,18 +626,18 @@ TEST_CASE("Inactive Ashley alliance exit only resets the favorable counter",
       VS::Battle::Ai::UpdateLiveEngagementApproachBehavior;
   VS::Battle::actorMarkers[1] = static_cast<char>(0xA5);
   const auto random = VS::Core::BiosRand().State();
-  const auto frame_random = VS::Battle::Ai::LiveFrameContext().randomState;
+  const auto frame_random = fixture.frame.randomState;
   for (unsigned count = 0; count < 256; ++count) {
     fixture.Reaction()->alliance_reaction_count =
         static_cast<std::uint8_t>(count);
     auto expected = fixture.state;
     reinterpret_cast<VS::Battle::Ai::ReactionView*>(&expected)
         ->alliance_reaction_count = 0;
-    VS::Battle::Ai::EndLiveAshleyAlliance(fixture.Reaction());
+    VS::Battle::Ai::EndLiveAshleyAlliance(fixture.frame, fixture.Reaction());
     CHECK(StateBytes(fixture.state) == StateBytes(expected));
     CHECK(static_cast<unsigned char>(VS::Battle::actorMarkers[1]) == 0xA5);
     CHECK(VS::Core::BiosRand().State() == random);
-    CHECK(VS::Battle::Ai::LiveFrameContext().randomState == frame_random);
+    CHECK(fixture.frame.randomState == frame_random);
   }
 }
 
@@ -656,10 +662,10 @@ TEST_CASE("Ashley alliance recovery preserves callback and native busy gates",
   VS::Battle::actorMarkers[1] = static_cast<char>(0xA5);
   fixture.actors[1].command_flags = 0x5A;
   const auto random = VS::Core::BiosRand().State();
-  auto& frame = VS::Battle::Ai::LiveFrameContext();
+  auto& frame = fixture.frame;
   frame.randomState = 0x2000;
   frame.lastBudgetTick = 2;
-  VS::Battle::Ai::EndLiveAshleyAlliance(fixture.Reaction());
+  VS::Battle::Ai::EndLiveAshleyAlliance(fixture.frame, fixture.Reaction());
   fixture.CheckRestored(
       saved_callback ? AshleyAllianceTestCallback
                      : VS::Battle::Ai::UpdateLiveEngagementApproachBehavior);
