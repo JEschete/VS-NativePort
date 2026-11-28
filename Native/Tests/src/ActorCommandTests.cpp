@@ -343,7 +343,7 @@ TEST_CASE("Room terrain supports hover before the first AI update",
   CHECK(VS::Battle::Ai::savedMovementRandomState == 0x12345678);
 }
 
-TEST_CASE("Room teardown retires query bindings before another room",
+TEST_CASE("Room teardown retires frame pointers before another room",
           "[ai][actor-commands][room-context]") {
   RoomCommandFixture fixture;
   for (int world = 1; world <= 2; ++world) {
