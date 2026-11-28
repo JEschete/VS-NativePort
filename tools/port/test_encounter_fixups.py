@@ -3480,21 +3480,24 @@ int func_800F9800(void) {
         )
 
     def test_perception_uses_owned_model_prefixes_for_auxiliary_targets(self):
-        # F01640's live binding keeps the old copy fixup: the target and its occluders resolve through their
-        # battle actor's model, since valid auxiliary AI targets own model prefixes without an actor-record entry.
+        # Auxiliary targets and occluders need model prefixes, not actor-record
+        # table entries. Published actors capture their retained components.
         self.assertNotIn("F01640", copy_fixups.FIXES)
         ai = copy_to_native.REPO / r"Native\Game\src\Battle\Ai"
         live = (ai / "ActorPerceptionLive.cpp").read_text(encoding="utf-8")
-        world = live[live.index("class LiveTargetPerceptionWorld"):]
-        model = world[world.index("std::optional<PerceivedModel> Model("):]
-        model = model[:model.index("\n  }\n")]
-        self.assertIn("VS::Battle::actors[target]", model)
-        self.assertIn("*actor->model", model)
+        model = live[live.index("struct CapturedPerceptionModel"):live.index("bool TryUpdateLiveTargetPerception")]
+        self.assertIn("VS::Battle::actors[slot]", model)
+        self.assertIn("ModelInputs(*result.actor->model)", model)
+        self.assertIn("GimmickModelInputs(*components.gimmick)", model)
+        self.assertIn("ModelInputs(components.body->instance)", model)
+        self.assertIn("VS::Actors::LiveActorComponents(identity)", model)
         self.assertIn("Core::Math::PositionOf(model.position)", model)
-        listed = world[world.index("std::vector<ListedPerceptionActor> ListedActors()"):]
-        listed = listed[:listed.index("\n  }\n")]
+        listed = live[live.index("TargetPerceptionInputs CaptureLiveTargetPerceptionInputs"):]
+        listed = listed[:listed.index("// decomp: func_800D87E8")]
+        self.assertIn("listed.position = model->position", listed)
         self.assertIn("Core::Math::PositionOf(actor.model->position)", listed)
         self.assertNotIn("VS::Actors::actorRecords", model + listed)
+        self.assertIn("TargetPerceptionContext world(", live)
         self.assertNotIn("(short*)", (ai / "ActorPerception.cpp").read_text(encoding="utf-8"))
 
     def test_optional_actor_wrappers_diagnose_and_return_before_dereferencing(self):
