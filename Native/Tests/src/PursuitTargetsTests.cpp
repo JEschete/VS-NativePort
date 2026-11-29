@@ -1,6 +1,7 @@
 #include <algorithm>
 #include <array>
 #include <cstdint>
+#include <memory>
 
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
@@ -65,6 +66,7 @@ struct PursuitFixture {
     model.grounded_xy = 0x1234FFBF;
     model.grounded_z = 193;
     Approach().target_id = 1;
+    CaptureModels();
   }
 
   ~PursuitFixture() {
@@ -86,6 +88,10 @@ struct PursuitFixture {
     Approach().relations[1].visible = 1;
   }
 
+  void CaptureModels() {
+    frame.models = VS::Battle::Ai::CaptureLiveFrameModelInputs();
+  }
+
   void SetPlatform(unsigned group) {
     platforms[group].current_waypoint = 3;
     platforms[group].waypoints[3].vx = 4 << 19;
@@ -105,6 +111,7 @@ TEST_CASE("Pursuit refresh reads signed position halfwords in subtile units",
   const bool planned = GENERATE(false, true);
   PursuitFixture fixture;
   fixture.models[1].instance.movement_mode = planned ? 1 : 0;
+  fixture.CaptureModels();
   fixture.Approach().reserved_f5[0] = 0x55;
   fixture.Approach().reserved_f7[0] = 0x66;
   VS::Battle::Ai::RefreshLiveAiTargetTile(fixture.frame, &fixture.Approach());
@@ -112,6 +119,33 @@ TEST_CASE("Pursuit refresh reads signed position halfwords in subtile units",
   CHECK(fixture.Approach().target_tile_z == (planned ? 3 : 253));
   CHECK(fixture.Approach().reserved_f5[0] == 0x55);
   CHECK(fixture.Approach().reserved_f7[0] == 0x66);
+}
+
+TEST_CASE("Pursuit model captures stay independent after source destruction",
+          "[ai][pursuit-targets][frame-model][issue-57]") {
+  PursuitFixture fixture;
+  std::array<VS::Battle::Ai::FrameContext, 2> frames{fixture.frame,
+                                                     fixture.frame};
+  {
+    auto source = std::make_unique<VS::Actors::ActorRecord>();
+    VS::Actors::actorRecords[1] = source.get();
+    source->instance.position = {-129, 0, 193, 0};
+    frames[0].models = VS::Battle::Ai::CaptureLiveFrameModelInputs();
+    source->instance.movement_mode = 1;
+    source->instance.grounded_xy = 0x1234FFC0;
+    source->instance.grounded_z = -65;
+    frames[1].models = VS::Battle::Ai::CaptureLiveFrameModelInputs();
+    VS::Actors::actorRecords[1] = nullptr;
+  }
+  VS::Battle::Ai::RefreshLiveAiTargetTile(frames[0], &fixture.Approach());
+  CHECK(fixture.Approach().target_tile_x == 253);
+  CHECK(fixture.Approach().target_tile_z == 3);
+  VS::Battle::Ai::RefreshLiveAiTargetTile(frames[1], &fixture.Approach());
+  CHECK(fixture.Approach().target_tile_x == 255);
+  CHECK(fixture.Approach().target_tile_z == 254);
+  VS::Battle::Ai::RefreshLiveAiTargetTile(frames[0], &fixture.Approach());
+  CHECK(fixture.Approach().target_tile_x == 253);
+  CHECK(fixture.Approach().target_tile_z == 3);
 }
 
 TEST_CASE(
@@ -153,6 +187,7 @@ TEST_CASE("Pursuit refresh resolves current and planned moving-platform gates",
   model.movement_mode = planned ? 1 : 0;
   model.current_tile_layer = model.previous_tile_layer =
       static_cast<std::uint8_t>(group + 2);
+  fixture.CaptureModels();
   VS::Battle::Ai::RefreshLiveAiTargetTile(fixture.frame, &fixture.Approach());
   CHECK(fixture.Approach().target_tile_x == (12 + group) * 2);
   CHECK(fixture.Approach().target_tile_z == (9 + group) * 2);
@@ -179,6 +214,7 @@ TEST_CASE("Approach preserves the full current or planned destination word",
   PursuitFixture fixture;
   fixture.UseVisibleInactiveTarget();
   fixture.models[1].instance.movement_mode = planned ? 1 : 0;
+  fixture.CaptureModels();
   CHECK(VS::Battle::Ai::ApproachLiveActor(fixture.frame, &fixture.states[0], 1,
                                           640, 1) == 0);
   CHECK(fixture.states[0].destination.word ==
@@ -216,6 +252,7 @@ TEST_CASE("Approach platform selection preserves the original other tile bytes",
   fixture.states[0].routes_by_area = branch == 1 ? 1 : 0;
   fixture.states[0].movement_flags = branch == 2 ? 8 : 0;
   fixture.states[0].destination.word = 0xAABBCCDD;
+  fixture.CaptureModels();
   CHECK(VS::Battle::Ai::ApproachLiveActor(fixture.frame, &fixture.states[0], 1,
                                           640, 1) == 0);
   const unsigned expected = branch == 0 ? 0x3309020C : 0xAA09CC0C;

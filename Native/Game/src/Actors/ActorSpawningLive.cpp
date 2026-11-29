@@ -7,6 +7,7 @@
 #include <cinttypes>
 #include <cstddef>
 #include <cstdint>
+#include <cstdlib>
 #include <cstring>
 #include <iterator>
 #include <limits>
@@ -1288,6 +1289,49 @@ std::optional<ActorDefinition> LiveActorDefinition(SpawnedActor actor) {
 
 std::optional<ActorInstanceComponents> LiveActorComponents(SpawnedActor actor) {
   return LiveActorHandles().Components(actor);
+}
+
+ActorModelBindings CaptureLiveActorModelBindings() {
+  ActorModelBindings bindings{};
+  std::array<bool, kActorTableSlots> owned{};
+  for (std::size_t slot = 0; slot < kSpawnActorSlots; ++slot) {
+    const auto identity = LiveActorIdentityAt(slot);
+    if (identity == SpawnedActor::kNone) continue;
+    const auto components = LiveActorComponents(identity);
+    const auto definition = LiveActorDefinition(identity);
+    if (!components || !definition) {
+      Core::Errorf("actors",
+                   "Published actor has no model components: slot=%zu", slot);
+      std::abort();
+    }
+    const auto bind = [&](ActorRecordPart part, ActorRecord* record) {
+      const auto index = ActorPartRecordSlot(slot, part);
+      if (index >= bindings.size()) {
+        if (record == nullptr) return;
+        Core::Errorf("actors", "Actor model component exceeds slots: slot=%zu",
+                     slot);
+        std::abort();
+      }
+      owned[index] = true;
+      if (record == nullptr) return;
+      auto& target = bindings[index];
+      if (target.record != nullptr) {
+        Core::Errorf("actors", "Multiple actor components claim model slot=%zu",
+                     index);
+        std::abort();
+      }
+      target = {.record = record, .identity = identity};
+    };
+    const auto resources = definition->Resources();
+    if (resources.model) bind(ActorRecordPart::kBody, components->body);
+    if (resources.second_model) {
+      bind(ActorRecordPart::kSecondBody, components->second_body);
+    }
+  }
+  for (std::size_t slot = 0; slot < bindings.size(); ++slot) {
+    if (!owned[slot]) bindings[slot].record = actorRecords[slot];
+  }
+  return bindings;
 }
 
 void ReleaseLiveActorRecord(SpawnedActor actor, ActorRecordPart part) {

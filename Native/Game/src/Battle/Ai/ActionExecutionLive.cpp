@@ -84,9 +84,9 @@ class LiveExecution final : public LiveFrameWorld<ActionExecutionWorld> {
     VS::Battle::Ai::candidateEngagedThisUpdate = 1;
   }
   bool TargetMoving(unsigned target) const override {
-    return target < std::size(VS::Actors::actorRecords) &&
-           VS::Actors::actorRecords[target] != nullptr &&
-           VS::Actors::actorRecords[target]->instance.locomotion_state != 0;
+    if (target >= Frame().models.size()) return false;
+    const auto* model = Frame().Model(static_cast<int>(target));
+    return model != nullptr && model->locomotion_state != 0;
   }
   int RandomMasked(int mask) override {
     return NextLiveActorRandomMasked(Frame(), mask);
@@ -160,11 +160,11 @@ class LiveDecisions final : public LiveDecisionList<DecisionUpdateWorld> {
   std::optional<DecisionPlayer> Player() const override {
     const auto* ai = VS::Battle::Ai::actorAiStates[0];
     if (ai == nullptr) return DecisionPlayer{};
-    const auto* record = VS::Actors::actorRecords[0];
+    const auto* record = Frame().Model(0);
     if (record == nullptr) return std::nullopt;
     return DecisionPlayer{.has_ai = true,
-                          .moving = record->instance.locomotion_state != 0,
-                          .y = record->instance.position.vy,
+                          .moving = record->locomotion_state != 0,
+                          .y = record->position.y,
                           .point_height = ai->point_height,
                           .body_height = ai->body_height};
   }

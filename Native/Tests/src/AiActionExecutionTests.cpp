@@ -213,6 +213,12 @@ struct LiveDecisionFixture {
     VS::Actors::actorRecords[0] = old_record;
     VS::Battle::Ai::frameTickBudget = old_budget;
   }
+
+  bool UpdateDecisions() {
+    // This synthetic context intentionally supplies a distinct slot model.
+    frame.models[0] = ai::CaptureFrameModelInputs(VS::Actors::actorRecords[0]);
+    return ai::UpdateCheckedLiveActorDecisions(frame);
+  }
 };
 
 struct LiveSpecialTargetFixture : LiveDecisionFixture {
@@ -536,14 +542,14 @@ TEST_CASE("Live partial decisions keep player record and battle model distinct",
   fixture.record.instance.locomotion_state = 1;
   fixture.player.body_height = 30;
   fixture.player.point_height = 77;
-  CHECK(ai::UpdateCheckedLiveActorDecisions(fixture.frame));
+  CHECK(fixture.UpdateDecisions());
   CHECK(fixture.state.distances_squared[0] == 11000);
   fixture.record.instance.position.vy = 0;
-  CHECK(ai::UpdateCheckedLiveActorDecisions(fixture.frame));
+  CHECK(fixture.UpdateDecisions());
   CHECK(fixture.state.distances_squared[0] == 20309);
   VS::Battle::Ai::actorAiStates[0] = nullptr;
   VS::Actors::actorRecords[0] = nullptr;
-  CHECK(ai::UpdateCheckedLiveActorDecisions(fixture.frame));
+  CHECK(fixture.UpdateDecisions());
   CHECK(fixture.state.distances_squared[0] == 12836);
 }
 
@@ -551,15 +557,15 @@ TEST_CASE("Live decisions diagnose missing listed states and player records",
           "[action-execution][F01659][live]") {
   LiveDecisionFixture fixture;
   fixture.frame.actors[1] = nullptr;
-  CHECK_FALSE(ai::UpdateCheckedLiveActorDecisions(fixture.frame));
+  CHECK_FALSE(fixture.UpdateDecisions());
   fixture.frame.actors[1] = &fixture.state;
   VS::Actors::actorRecords[0] = nullptr;
-  CHECK_FALSE(ai::UpdateCheckedLiveActorDecisions(fixture.frame));
+  CHECK_FALSE(fixture.UpdateDecisions());
   VS::Actors::actorRecords[0] = &fixture.record;
   fixture.head.model = nullptr;
-  CHECK_FALSE(ai::UpdateCheckedLiveActorDecisions(fixture.frame));
+  CHECK_FALSE(fixture.UpdateDecisions());
   fixture.actor.id = 16;
-  CHECK_FALSE(ai::UpdateCheckedLiveActorDecisions(fixture.frame));
+  CHECK_FALSE(fixture.UpdateDecisions());
   VS::Battle::actors[0] = nullptr;
-  CHECK_FALSE(ai::UpdateCheckedLiveActorDecisions(fixture.frame));
+  CHECK_FALSE(fixture.UpdateDecisions());
 }

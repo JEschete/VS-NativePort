@@ -17,6 +17,7 @@
 #include "Actors/ActorRecord.hpp"
 #include "Actors/ActorSpawningLive.hpp"
 #include "Battle/Actor.hpp"
+#include "Battle/Ai/FrameUpdateLive.hpp"
 #include "Battle/Damage.hpp"
 #include "Content/ModuleData.hpp"
 #include "Field/ActorCollision.hpp"
@@ -1016,9 +1017,11 @@ TEST_CASE(
   first_actor.instance.current_tile_x = 1;
   VS::Actors::actorRecords.back() = &first_actor;
   auto first = VS::Field::CaptureLiveActorCollisionContext();
+  const auto first_models = VS::Battle::Ai::CaptureLiveFrameModelInputs();
   VS::Actors::ActorRecord second_actor{};
   VS::Actors::actorRecords.back() = &second_actor;
   auto second = VS::Field::CaptureLiveActorCollisionContext();
+  const auto second_models = VS::Battle::Ai::CaptureLiveFrameModelInputs();
   first_actor.instance.current_tile_x = 2;
   CHECK(VS::Field::LiveFindActorOccupyingTile(first, 2, 0, 0, 0) ==
         &first_actor);
@@ -1026,6 +1029,11 @@ TEST_CASE(
         &second_actor);
   CHECK(VS::Field::LiveFindActorOccupyingTile(first, 0, 0, 0, 0) == nullptr);
   CHECK(VS::Field::LiveFindActorOccupyingTile(second, 2, 0, 0, 0) == nullptr);
+  if (!first_models.back() || !second_models.back()) {
+    FAIL("navigation capture must retain the seventeenth model slot");
+  }
+  CHECK(first_models.back()->current_tile.x == 1);
+  CHECK(second_models.back()->current_tile.x == 0);
 }
 
 TEST_CASE(
@@ -1105,9 +1113,11 @@ TEST_CASE(
     "[field-actor-collision][field][query-context][issue-57]") {
   OwnedCollisionActorFixture fixture;
   fixture.model.platform_offset_x = 4;
+  fixture.model.occupancy_radius = 123;
   const LiveCollisionFixture restore_bindings;
   VS::Actors::ActorRecord foreign{};
   foreign.platform_offset_x = 8;
+  foreign.occupancy_radius = 999;
   VS::Actors::actorRecords[OwnedCollisionActorFixture::kSlot] = &foreign;
   auto queries = VS::Field::CaptureLiveActorCollisionContext();
   const auto captured = queries.Actor(OwnedCollisionActorFixture::kSlot);
@@ -1115,6 +1125,25 @@ TEST_CASE(
   CHECK(captured->platform_offset_x == 4);
   CHECK(queries.BoundRecord(OwnedCollisionActorFixture::kSlot) ==
         &fixture.model);
+  const auto models = VS::Battle::Ai::CaptureLiveFrameModelInputs();
+  const auto& model = models[OwnedCollisionActorFixture::kSlot];
+  if (!model) FAIL("published actor must have navigation model inputs");
+  CHECK(model->occupancy_radius == 123);
+}
+
+TEST_CASE("Missing owned models never borrow a foreign slot for navigation",
+          "[field-actor-collision][frame-model][issue-57]") {
+  OwnedCollisionActorFixture fixture;
+  VS::Actors::InvalidateLiveActorHandle(OwnedCollisionActorFixture::kSlot,
+                                        &fixture.actor);
+  VS::Battle::actors[OwnedCollisionActorFixture::kSlot] = nullptr;
+  fixture.actor.model = nullptr;
+  fixture.Install();
+  VS::Actors::actorRecords[OwnedCollisionActorFixture::kSlot] = &fixture.model;
+  const auto models = VS::Battle::Ai::CaptureLiveFrameModelInputs();
+  CHECK_FALSE(models[OwnedCollisionActorFixture::kSlot]);
+  const auto collision = VS::Field::CaptureLiveActorCollisionContext();
+  CHECK_FALSE(collision.Actor(OwnedCollisionActorFixture::kSlot));
 }
 
 TEST_CASE("Actor occupancy does not consume malformed room sections",
@@ -1135,6 +1164,7 @@ TEST_CASE("Collision capture binds the owner's secondary model slot",
           "[field-actor-collision][field][query-context][issue-57]") {
   VS::Actors::ActorRecord second_body{};
   second_body.platform_offset_x = 12;
+  second_body.occupancy_radius = 321;
   OwnedCollisionActorFixture fixture;
   VS::Actors::InvalidateLiveActorHandle(OwnedCollisionActorFixture::kSlot,
                                         &fixture.actor);
@@ -1151,6 +1181,10 @@ TEST_CASE("Collision capture binds the owner's secondary model slot",
   if (!captured) FAIL("secondary body must have collision inputs");
   CHECK(captured->platform_offset_x == 12);
   CHECK(queries.BoundRecord(kSecondSlot) == &second_body);
+  const auto models = VS::Battle::Ai::CaptureLiveFrameModelInputs();
+  const auto& model = models[kSecondSlot];
+  if (!model) FAIL("secondary body must have navigation model inputs");
+  CHECK(model->occupancy_radius == 321);
 }
 
 TEST_CASE("Room support capture retains a published gimmick component",

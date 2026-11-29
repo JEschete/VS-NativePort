@@ -72,7 +72,7 @@ a6762b2e0e6f,CAPACITY,medium,pattern,,BattleLoot,Native/Game/include/Items/ItemR
 a68801f38d4a,CAPACITY,medium,pattern,,EnemyDrops,Native/Game/include/Items/Loot.hpp,36,EnemyDrops.guaranteed_items[kGuaranteedDropCount],58,15,open,
 ea6cd897af4c,CAPACITY,medium,pattern,,LootInventoryText,Native/Game/include/Menu/Inventory/InventoryTerminal.hpp,26,LootInventoryText.bytes[kLootInventoryTextBytes],60,34,open,
 12d96aa54bff,CAPACITY,medium,pattern,,InventoryNavigationState,Native/Game/include/Menu/Inventory/InventoryTerminal.hpp,137,InventoryNavigationState.actions[kInventoryActionSlots],60,34,open,
-4d160a2f65a6,CAPACITY,medium,pattern,,actorRecords,Native/Game/src/Actors/ActorRecord.hpp,225,actorRecords[kActorTableSlots],55,14,open,
+4d160a2f65a6,CAPACITY,medium,pattern,,actorRecords,Native/Game/src/Actors/ActorRecord.hpp,224,actorRecords[kActorTableSlots],55,14,open,
 1f67a5a4c900,CAPACITY,medium,pattern,,weaponModels,Native/Game/src/Actors/SkeletonLiveState.hpp,25,weaponModels[kWeaponModelCount],55,14,open,
 d05a9859fc87,CAPACITY,medium,pattern,,actorAiStates,Native/Game/src/Battle/Ai/ActorState.hpp,58,actorAiStates[kActorAiStateSlots],57,23,open,
 a8d3fd050cf6,CAPACITY,medium,pattern,,actors,Native/Game/src/Battle/Damage.hpp,32,actors[kBattleActorSlotCount],56,24,open,

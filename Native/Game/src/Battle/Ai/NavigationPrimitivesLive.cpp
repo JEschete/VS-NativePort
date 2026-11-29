@@ -331,20 +331,19 @@ class LiveScriptedRouteHost final : public LiveFrameWorld<ScriptedRouteHost> {
   }
   [[nodiscard]] std::optional<RouteModelPlacement> Placement(
       int actor_id) const override {
-    const auto* model =
-        VS::Actors::actorRecords[static_cast<std::size_t>(actor_id)];
+    const auto* model = Frame().Model(actor_id);
     if (model == nullptr || !Frame().tileFlags) {
       return std::nullopt;
     }
-    const auto& instance = model->instance;
-    return RouteModelPlacement{.tile_x = instance.current_tile_x,
-                               .tile_layer = instance.current_tile_layer,
-                               .tile_z = instance.current_tile_z,
-                               .tile_status = instance.current_tile_spare,
-                               .x = instance.position.vx,
-                               .y = instance.position.vy,
-                               .z = instance.position.vz,
-                               .position_pad = instance.position.pad};
+    const auto& instance = *model;
+    return RouteModelPlacement{.tile_x = instance.current_tile.x,
+                               .tile_layer = instance.current_tile.layer,
+                               .tile_z = instance.current_tile.z,
+                               .tile_status = instance.current_tile.spare,
+                               .x = instance.position.x,
+                               .y = instance.position.y,
+                               .z = instance.position.z,
+                               .position_pad = instance.position.w};
   }
   [[nodiscard]] std::uint16_t TileFlags(int x, int z) const override {
     return Frame().TileFlagsAt(x, z);

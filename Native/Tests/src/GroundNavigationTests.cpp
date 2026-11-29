@@ -78,6 +78,7 @@ struct GroundFixture {
       frame.actors[index] = &states[index];
       VS::Battle::Ai::actorAiStates[index] = &states[index];
       VS::Actors::actorRecords[index] = &models[index];
+      actors[index].model = &models[index].instance;
       REQUIRE(VS::Actors::InstallLiveActorInstance(
                   index, &actors[index], VS::Actors::ActorShape::kEquipped) !=
               VS::Actors::SpawnedActor::kNone);
@@ -105,6 +106,7 @@ struct GroundFixture {
     models[0].instance.position = states[0].position;
     states[0].movement_target = 16;
     models[1].instance.position.vx = models[1].instance.position.vz = 3000;
+    CaptureModels();
   }
 
   ~GroundFixture() {
@@ -126,25 +128,33 @@ struct GroundFixture {
               0);
   }
 
+  void CaptureModels() {
+    frame.models = VS::Battle::Ai::CaptureLiveFrameModelInputs();
+  }
+
   int Occupancy(unsigned tile) {
+    CaptureModels();
     return VS::Battle::Ai::LiveDestinationOccupancy(
         frame, reinterpret_cast<VS::Battle::Ai::MoveTargetView*>(&states[0]),
         tile);
   }
 
   int Blocker(int direction) {
+    CaptureModels();
     return VS::Battle::Ai::LiveDirectionalBlockingActor(
         frame, reinterpret_cast<VS::Battle::Ai::MovementPathView*>(&states[0]),
         direction);
   }
 
   int Walk(int direction) {
+    CaptureModels();
     return VS::Battle::Ai::CanLiveActorWalkInDirection(
         frame, reinterpret_cast<VS::Battle::Ai::WanderView*>(&states[0]),
         direction);
   }
 
   int Step(unsigned to, int direction) {
+    CaptureModels();
     return VS::Battle::Ai::CanTraverseLiveTileEdge(
         frame, reinterpret_cast<VS::Battle::Ai::MoveTargetView*>(&states[0]),
         states[0].tile.word, to, direction);
@@ -602,6 +612,7 @@ TEST_CASE("Relationship queries retain list order and optional native tiles",
   fixture.states[0].relations[1].classification = 2;
   fixture.models[1].instance.current_tile_x = 9;
   fixture.models[1].instance.current_tile_z = 10;
+  fixture.CaptureModels();
   unsigned tile = 0;
   CHECK(VS::Battle::Ai::FindLiveActorByRelationship(
             fixture.frame, &fixture.states[0], &tile, 2) == 1);

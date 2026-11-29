@@ -291,11 +291,11 @@ int FlightTest(FrameContext& frame, VS::Battle::Ai::MovementPathView* view,
       frame, reinterpret_cast<VS::Battle::Ai::ActorAiState*>(view), direction);
 }
 
-const VS::Actors::ActorRecord* Model(int actor_id) {
+const FrameModelInputs* Model(const FrameContext& frame, int actor_id) {
   if (actor_id < 0 || std::cmp_greater_equal(actor_id, kFrameActorSlots)) {
     return nullptr;
   }
-  return VS::Actors::actorRecords[actor_id];
+  return frame.Model(actor_id);
 }
 
 // The room's AI frame, its maps and caches.
@@ -354,18 +354,17 @@ class LiveGroundRoom : public LiveRoomRegions<GroundNavigationWorld> {
   }
   [[nodiscard]] std::optional<GroundCollisionActor> CollisionActor(
       int actor_id) const override {
-    const auto* model = Model(actor_id);
+    const auto* model = Model(Frame(), actor_id);
     if (model == nullptr) return std::nullopt;
     const auto* ai = Frame().Actor(static_cast<std::size_t>(actor_id));
-    GroundCollisionActor actor{
-        .has_ai_state = ai != nullptr,
-        .model_moving = model->instance.movement_mode != 0 ||
-                        model->instance.locomotion_state != 0,
-        .model_x = model->instance.position.vx,
-        .model_y = model->instance.position.vy,
-        .model_z = model->instance.position.vz,
-        .model_radius = model->occupancy_radius,
-        .model_height = model->occupancy_height};
+    GroundCollisionActor actor{.has_ai_state = ai != nullptr,
+                               .model_moving = model->movement_mode != 0 ||
+                                               model->locomotion_state != 0,
+                               .model_x = model->position.x,
+                               .model_y = model->position.y,
+                               .model_z = model->position.z,
+                               .model_radius = model->occupancy_radius,
+                               .model_height = model->occupancy_height};
     if (ai != nullptr) {
       actor.planned_x = ai->next_position.vx;
       actor.planned_y = ai->next_position.vy;
@@ -378,16 +377,15 @@ class LiveGroundRoom : public LiveRoomRegions<GroundNavigationWorld> {
   }
   [[nodiscard]] std::optional<std::int16_t> ModelFacing(
       int actor_id) const override {
-    const auto* model = Model(actor_id);
+    const auto* model = Model(Frame(), actor_id);
     if (model == nullptr) return std::nullopt;
-    return model->instance.facing;
+    return model->facing;
   }
   [[nodiscard]] std::optional<GroundPoint> ModelPosition(
       int actor_id) const override {
-    const auto* model = Model(actor_id);
+    const auto* model = Model(Frame(), actor_id);
     if (model == nullptr) return std::nullopt;
-    return GroundPoint{.x = model->instance.position.vx,
-                       .z = model->instance.position.vz};
+    return GroundPoint{.x = model->position.x, .z = model->position.z};
   }
   [[nodiscard]] std::optional<ActorDetourWait> OtherActorDetourWait(
       int actor_id) const override {

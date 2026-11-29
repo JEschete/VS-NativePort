@@ -15,10 +15,7 @@ struct ActorRecord;
 }
 
 namespace VS::Field {
-struct CollisionActorBinding {
-  Actors::ActorRecord* record = nullptr;
-  Actors::SpawnedActor identity = Actors::SpawnedActor::kNone;
-};
+using CollisionActorBinding = Actors::ActorModelBinding;
 
 struct CollisionActorBindings {
   std::array<CollisionActorBinding, kCollisionActorSlots> actors{};

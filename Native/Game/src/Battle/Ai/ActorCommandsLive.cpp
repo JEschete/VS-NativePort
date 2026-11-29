@@ -115,13 +115,12 @@ class LiveActorCommandRoom final : public LiveFrameWorld<ActorCommandRoom> {
 
   [[nodiscard]] CommandPosition TargetPosition(
       unsigned target_id) const override {
-    Require(target_id < std::size(VS::Actors::actorRecords),
+    Require(target_id < Frame().models.size(),
             "AI positional attack target is out of bounds");
-    const auto* target = VS::Actors::actorRecords[target_id];
+    const auto* target = Frame().Model(static_cast<int>(target_id));
     Require(target != nullptr, "AI positional attack requires a target model");
-    return CommandPosition{target->instance.position.vx,
-                           target->instance.position.vy,
-                           target->instance.position.vz};
+    return CommandPosition{target->position.x, target->position.y,
+                           target->position.z};
   }
 
   void ReserveTile(int x, int z) override {

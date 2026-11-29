@@ -166,13 +166,13 @@ class LiveBossOrbitWorld final : public LiveFrameWorld<BossOrbitWorld> {
     return RetreatStep{.distance = entry[0], .height = entry[1]};
   }
   [[nodiscard]] std::optional<BossPlayer> Player() const override {
-    const VS::Actors::ActorRecord* record = VS::Actors::actorRecords[0];
+    const auto* record = Frame().Model(0);
     if (record == nullptr) return std::nullopt;
-    const auto& instance = record->instance;
+    const auto& instance = *record;
     return BossPlayer{.moving = instance.movement_mode != 0,
-                      .x = instance.position.vx,
-                      .y = instance.position.vy,
-                      .z = instance.position.vz,
+                      .x = instance.position.x,
+                      .y = instance.position.y,
+                      .z = instance.position.z,
                       .collision_height = record->collision_height};
   }
   [[nodiscard]] std::optional<bool> IsFirstCandidateCooldownReady(

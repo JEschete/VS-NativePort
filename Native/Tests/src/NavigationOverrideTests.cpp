@@ -124,6 +124,8 @@ struct ScriptedOverrideFixture : NavigationOverrideFixture {
   ScriptedOverrideFixture() {
     VS::Actors::ResetLiveActorHandles();
     std::fill_n(VS::Battle::actors.begin(), saved_actors.size(), nullptr);
+    actors[0].model = &ashley_model.instance;
+    actors[1].model = &model.instance;
     REQUIRE(VS::Actors::InstallLiveActorInstance(
                 0, &actors[0], VS::Actors::ActorShape::kEquipped) !=
             VS::Actors::SpawnedActor::kNone);
@@ -131,13 +133,11 @@ struct ScriptedOverrideFixture : NavigationOverrideFixture {
         1, &actors[1], VS::Actors::ActorShape::kEquipped);
     REQUIRE(actors[0].next != VS::Actors::SpawnedActor::kNone);
     actors[0].command_state = 0xC0;
-    actors[0].model = &ashley_model.instance;
     ashley_model.instance.position = {3000, -64, 3000, 0};
     ashley_model.occupancy_radius = 16;
     ashley_model.occupancy_height = 128;
     VS::Actors::actorRecords[0] = &ashley_model;
     actors[1].id = 1;
-    actors[1].model = &model.instance;
     model.instance.slot = 1;
     model.instance.position = {1088, -64, 1088, 0x55AA};
     model.instance.current_tile_x = model.instance.current_tile_z = 8;

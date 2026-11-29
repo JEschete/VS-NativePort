@@ -223,17 +223,17 @@ class LiveTargetApproachWorld final
 
   [[nodiscard]] std::optional<ApproachTargetModel> TargetModel(
       int actor_id) const override {
-    if (actor_id < 0 || static_cast<std::size_t>(actor_id) >=
-                            std::size(VS::Actors::actorRecords)) {
+    if (actor_id < 0 ||
+        static_cast<std::size_t>(actor_id) >= Frame().models.size()) {
       return std::nullopt;
     }
-    const auto* record = VS::Actors::actorRecords[actor_id];
+    const auto* record = Frame().Model(actor_id);
     if (record == nullptr) return std::nullopt;
-    const auto& instance = record->instance;
+    const auto& instance = *record;
     return ApproachTargetModel{
         .moving = instance.movement_mode != 0 || instance.locomotion_state != 0,
-        .x = instance.position.vx,
-        .z = instance.position.vz};
+        .x = instance.position.x,
+        .z = instance.position.z};
   }
   [[nodiscard]] std::optional<std::uint8_t> CommandOpcode() const override {
     const auto* actor =

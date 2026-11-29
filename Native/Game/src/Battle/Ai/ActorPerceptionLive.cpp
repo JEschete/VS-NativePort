@@ -409,9 +409,9 @@ class LiveActorPerceptionWorld final
     return ids;
   }
   [[nodiscard]] std::optional<std::uint32_t> RecordTile(int id) const override {
-    const VS::Actors::ActorRecord* record = VS::Actors::actorRecords[id];
+    const auto* record = Frame().Model(id);
     if (record == nullptr) return std::nullopt;
-    return CurrentTileWord(record->instance);
+    return std::bit_cast<std::uint32_t>(record->current_tile);
   }
   [[nodiscard]] std::int32_t FrameTickBudget() const override {
     return VS::Battle::Ai::frameTickBudget;

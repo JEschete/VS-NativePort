@@ -28,6 +28,7 @@ struct ActorRecord;
 struct ActorModelSlot;
 // The slots room actors, scripted actors and gimmicks use.
 inline constexpr std::size_t kSpawnActorSlots = 16;
+inline constexpr int kActorTableSlots = 17;
 // The second body's model takes model slot actor + 4.
 inline constexpr std::size_t kSecondBodySlotOffset = 4;
 
@@ -40,6 +41,13 @@ struct ActorAiBinding {
   SpawnedActor actor = SpawnedActor::kNone;
   std::uint64_t generation = 0;
 };
+
+struct ActorModelBinding {
+  ActorRecord* record = nullptr;
+  SpawnedActor identity = SpawnedActor::kNone;
+};
+
+using ActorModelBindings = std::array<ActorModelBinding, kActorTableSlots>;
 
 enum class ActorShape : std::uint8_t {
   // A gimmick actor: the actor, its stats and its model (allocation kind 0).

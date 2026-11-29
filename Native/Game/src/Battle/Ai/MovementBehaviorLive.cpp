@@ -279,24 +279,18 @@ class LiveMovementHost final : public LiveFrameWorld<MovementHost> {
   }
   [[nodiscard]] std::optional<TargetPlacement> Placement(
       int actor_id) const override {
-    const VS::Actors::ActorRecord* record =
-        VS::Actors::actorRecords[static_cast<std::size_t>(actor_id)];
+    const auto* record = Frame().Model(actor_id);
     if (record == nullptr) return std::nullopt;
-    const VS::Actors::ModelInstance& model = record->instance;
+    const auto& model = *record;
     return TargetPlacement{
         .planned_move = model.movement_mode != 0 || model.locomotion_state != 0,
         .support_layer = model.support_layer,
-        .x = model.position.vx,
-        .z = model.position.vz,
-        .planned_x = std::bit_cast<std::int16_t>(
-            static_cast<std::uint16_t>(model.grounded_xy)),
+        .x = model.position.x,
+        .z = model.position.z,
+        .planned_x = model.grounded_x,
         .planned_z = model.grounded_z,
-        .current_tile =
-            PackBytes(model.current_tile_x, model.current_tile_layer,
-                      model.current_tile_z, model.current_tile_spare),
-        .planned_tile =
-            PackBytes(model.previous_tile_x, model.previous_tile_layer,
-                      model.previous_tile_z, model.previous_tile_spare)};
+        .current_tile = std::bit_cast<std::uint32_t>(model.current_tile),
+        .planned_tile = std::bit_cast<std::uint32_t>(model.previous_tile)};
   }
   [[nodiscard]] std::optional<RouteGate> PlatformRouteGate(
       int group) const override {

@@ -162,15 +162,15 @@ class LiveFlightWorld final : public LiveFrameWorld<FlightMovementWorld> {
   }
   [[nodiscard]] std::optional<FlightTargetRecord> TargetRecord(
       int actor_id) const override {
-    if (actor_id < 0 || static_cast<std::size_t>(actor_id) >=
-                            std::size(VS::Actors::actorRecords)) {
+    if (actor_id < 0 ||
+        static_cast<std::size_t>(actor_id) >= Frame().models.size()) {
       return std::nullopt;
     }
-    const auto* record = VS::Actors::actorRecords[actor_id];
+    const auto* record = Frame().Model(actor_id);
     if (record == nullptr) return std::nullopt;
-    return FlightTargetRecord{.y = record->instance.position.vy,
-                              .tile_x = record->instance.current_tile_x,
-                              .tile_z = record->instance.current_tile_z,
+    return FlightTargetRecord{.y = record->position.y,
+                              .tile_x = record->current_tile.x,
+                              .tile_z = record->current_tile.z,
                               .collision_height = record->collision_height};
   }
   [[nodiscard]] std::optional<FlightStep> SelectVerticalStep(

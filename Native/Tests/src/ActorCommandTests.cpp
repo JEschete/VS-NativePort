@@ -100,6 +100,7 @@ struct CommandFixture {
                                                  0x10, 0x11, 0x01, 0x31};
     std::copy(directions.begin(), directions.end(), frame.directions);
     VS::Battle::Ai::tileFlagMap = flags.data();
+    frame.models = VS::Battle::Ai::CaptureLiveFrameModelInputs();
   }
 
   ~CommandFixture() {
@@ -227,6 +228,24 @@ TEST_CASE(
   CHECK(fixture.actor.command_arg1.word == 192512);
   VS::Battle::Ai::IssueLiveActorCommand(fixture.frame, &fixture.state, 7);
   CHECK(fixture.actor.command_opcode == 9);
+}
+
+TEST_CASE("AI positional attacks retain signed model values after teardown",
+          "[ai][actor-commands][frame-model][issue-57]") {
+  CommandFixture fixture;
+  {
+    VS::Actors::ActorRecord last{};
+    last.instance.position = {-1, -64, 256, 0};
+    VS::Actors::actorRecords[3] = &last;
+    fixture.frame.models = VS::Battle::Ai::CaptureLiveFrameModelInputs();
+    VS::Actors::actorRecords[3] = nullptr;
+  }
+  fixture.state.action_slots[2][1].kind = 0;
+  VS::Battle::Ai::IssueLiveActorCommand(fixture.frame, &fixture.state, 15);
+  CHECK(fixture.actor.command_opcode == 24);
+  CHECK(std::bit_cast<std::uint32_t>(fixture.actor.command_arg1.word) ==
+        0xFFB3FFFFu);
+  CHECK(fixture.actor.command_arg2 == 0x66770100);
 }
 
 namespace {

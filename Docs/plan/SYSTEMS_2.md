@@ -151,7 +151,10 @@ Cache entry restarts movement RNG while preserving its budget/probe continuation
 special heights, bounded direction payloads, room bounds/ceiling/contact values, decoded area routes, route-step
 codes, gate ends, eight waypoints, four patrol rows and platform poses/bounce/target/dwell values. Navigation
 queries read those captured values; malformed platform imports retain a deferred error, and target/dwell/route
-queries preserve their distinct source capacities. Checked room mutation bindings remain separate.
+queries preserve their distinct source capacities. Navigation slot-model inputs own position, tile, movement and
+collision values for all seventeen model slots, distinct from the sixteen AI slots. Collision and frame capture
+share published body/second-body bindings; a missing owned body cannot borrow a foreign table mirror.
+Slot models remain distinct from AI model links and battle models. Checked mutation bindings remain separate.
 Contact producers merge with current room writes and refresh only their
 own room projection. Reservation release also refreshes that frame's flags. Height-filtered direction edits
 remain query-local, and derived room construction refreshes inputs without restarting RNG.

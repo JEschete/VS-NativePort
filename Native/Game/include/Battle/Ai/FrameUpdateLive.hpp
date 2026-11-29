@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "Actors/ActorInstances.hpp"
+#include "Actors/MotionRequests.hpp"
 #include "Battle/Ai/AreaRoute.hpp"
 #include "Battle/Ai/FrameUpdate.hpp"
 #include "Battle/Ai/NavigationPrimitives.hpp"
@@ -35,6 +36,29 @@ struct FrameRoomInputs {
 
 [[nodiscard]] std::optional<FrameRoomInputs> CaptureFrameRoomInputs(
     const RoomAiState* source);
+
+struct FrameModelInputs {
+  Actors::MotionVector position{};
+  Actors::PackedTile current_tile{};
+  Actors::PackedTile previous_tile{};
+  std::uint8_t movement_mode = 0;
+  std::uint8_t locomotion_state = 0;
+  std::uint8_t support_layer = 0;
+  std::int16_t grounded_x = 0;
+  std::int16_t grounded_z = 0;
+  std::int16_t facing = 0;
+  std::uint16_t look_yaw = 0;
+  std::uint16_t occupancy_radius = 0;
+  std::uint16_t occupancy_height = 0;
+  std::uint16_t collision_height = 0;
+};
+
+using FrameModelSlot = std::optional<FrameModelInputs>;
+using FrameModels = std::array<FrameModelSlot, Actors::kActorTableSlots>;
+
+[[nodiscard]] FrameModelSlot CaptureFrameModelInputs(
+    const Actors::ActorRecord* source);
+[[nodiscard]] FrameModels CaptureLiveFrameModelInputs();
 
 struct FrameWork {
   int movementResult = 0;
@@ -81,6 +105,7 @@ struct FrameContext : FrameWork {
   std::optional<std::array<std::uint16_t, kRoomWaypointCount>> waypoints;
   std::array<std::uint8_t, kAreaRouteStepDirections> route_step_directions{};
   std::expected<Field::MovingPlatformQueryInputs, std::string> moving_platforms;
+  FrameModels models{};
   std::uint32_t roomBounds = 0;
   std::uint8_t directions[kNavigationDirections]{};
   std::uint64_t room_generation = 0;
@@ -88,6 +113,7 @@ struct FrameContext : FrameWork {
   [[nodiscard]] bool RoomBindingIsCurrent() const;
   [[nodiscard]] RoomAiState* RoomForMutation() const;
   [[nodiscard]] ActorAiState* Actor(std::size_t slot) const;
+  [[nodiscard]] const FrameModelInputs* Model(int slot) const;
   [[nodiscard]] std::uint16_t TileFlagsAt(int x, int z) const;
   [[nodiscard]] const Field::MovingPlatformQueryInputs& PlatformInputs() const;
 };

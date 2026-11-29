@@ -404,48 +404,7 @@ bool ActorCollisionContext::IsPointOnPlatform(std::int32_t layer,
 ActorCollisionContext CaptureLiveActorCollisionContext() {
   CollisionActorBindings bindings;
   bindings.room_generation = LiveInteractionTargetDomain().generation;
-  std::array<bool, kCollisionActorSlots> owned{};
-  for (std::size_t slot = 0; slot < Actors::kSpawnActorSlots; ++slot) {
-    const auto identity = Actors::LiveActorIdentityAt(slot);
-    if (identity == Actors::SpawnedActor::kNone) continue;
-    const auto components = Actors::LiveActorComponents(identity);
-    const auto definition = Actors::LiveActorDefinition(identity);
-    if (!components || !definition) {
-      VS::Core::LogError("field.collision",
-                         "Published actor {} has no collision components",
-                         slot);
-      std::abort();
-    }
-    const auto bind = [&](Actors::ActorRecordPart part,
-                          Actors::ActorRecord* record) {
-      const auto index = Actors::ActorPartRecordSlot(slot, part);
-      if (index >= bindings.actors.size()) {
-        if (record == nullptr) return;
-        VS::Core::LogError(
-            "field.collision",
-            "Actor {} collision component exceeds the model slots", slot);
-        std::abort();
-      }
-      owned[index] = true;
-      if (record == nullptr) return;
-      auto& target = bindings.actors[index];
-      if (target.record != nullptr) {
-        VS::Core::LogError("field.collision",
-                           "Multiple actor components claim collision slot {}",
-                           index);
-        std::abort();
-      }
-      target = {.record = record, .identity = identity};
-    };
-    const auto resources = definition->Resources();
-    if (resources.model) bind(Actors::ActorRecordPart::kBody, components->body);
-    if (resources.second_model) {
-      bind(Actors::ActorRecordPart::kSecondBody, components->second_body);
-    }
-  }
-  for (std::size_t slot = 0; slot < bindings.actors.size(); ++slot) {
-    if (!owned[slot]) bindings.actors[slot].record = Actors::actorRecords[slot];
-  }
+  bindings.actors = Actors::CaptureLiveActorModelBindings();
   return ActorCollisionContext(CaptureLiveCollisionRoomInputs(),
                                std::move(bindings));
 }

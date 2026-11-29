@@ -4,12 +4,14 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cstdlib>
 #include <cstring>
 #include <optional>
 #include <span>
 
 #include "Actors/ActorAllocation.hpp"
+#include "Actors/ActorMotionLive.hpp"
 #include "Actors/ActorRecord.hpp"
 #include "Actors/ActorSpawningLive.hpp"
 #include "Actors/Animation.hpp"
@@ -133,6 +135,37 @@ std::optional<FrameRoomInputs> CaptureFrameRoomInputs(
                          .contact_mask = source->reserved_e_prefix[0]};
 }
 
+FrameModelSlot CaptureFrameModelInputs(const Actors::ActorRecord* source) {
+  if (source == nullptr) return std::nullopt;
+  const auto& model = source->instance;
+  return FrameModelInputs{
+      .position = Actors::LiveMotionVector(model.position),
+      .current_tile = {model.current_tile_x, model.current_tile_layer,
+                       model.current_tile_z, model.current_tile_spare},
+      .previous_tile = {model.previous_tile_x, model.previous_tile_layer,
+                        model.previous_tile_z, model.previous_tile_spare},
+      .movement_mode = model.movement_mode,
+      .locomotion_state = model.locomotion_state,
+      .support_layer = model.support_layer,
+      .grounded_x = std::bit_cast<std::int16_t>(
+          static_cast<std::uint16_t>(model.grounded_xy)),
+      .grounded_z = model.grounded_z,
+      .facing = model.facing,
+      .look_yaw = model.look_yaw,
+      .occupancy_radius = source->occupancy_radius,
+      .occupancy_height = source->occupancy_height,
+      .collision_height = source->collision_height};
+}
+
+FrameModels CaptureLiveFrameModelInputs() {
+  FrameModels models;
+  const auto bindings = Actors::CaptureLiveActorModelBindings();
+  for (std::size_t slot = 0; slot < models.size(); ++slot) {
+    models[slot] = CaptureFrameModelInputs(bindings[slot].record);
+  }
+  return models;
+}
+
 bool FrameContext::RoomBindingIsCurrent() const {
   return room_generation == 0 ||
          room_generation == CaptureLiveFrameContinuation().room_generation;
@@ -164,6 +197,15 @@ const Field::MovingPlatformQueryInputs& FrameContext::PlatformInputs() const {
     std::abort();
   }
   return *moving_platforms;
+}
+
+const FrameModelInputs* FrameContext::Model(int slot) const {
+  if (slot < 0 || static_cast<std::size_t>(slot) >= models.size()) {
+    Core::Errorf("ai", "AI model input slot is out of bounds: slot=%d", slot);
+    return nullptr;
+  }
+  const auto& model = models[static_cast<std::size_t>(slot)];
+  return model ? &*model : nullptr;
 }
 
 ActorAiState* FrameContext::Actor(std::size_t slot) const {
@@ -282,6 +324,7 @@ int CaptureLiveActorAiQueryInputs(FrameContext& frame) {
               frame.route_step_directions.size(),
               frame.route_step_directions.begin());
   frame.moving_platforms = Field::CaptureLiveMovingPlatformQueryInputs();
+  frame.models = CaptureLiveFrameModelInputs();
   frame.roomBounds = window->room_bounds;
   return static_cast<int>(frame.roomBounds);
 }

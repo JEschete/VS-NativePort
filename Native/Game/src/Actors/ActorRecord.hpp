@@ -8,6 +8,7 @@
 #include <cstddef>
 #include <cstdint>
 
+#include "Actors/ActorInstances.hpp"
 #include "Actors/Animation.hpp"
 #include "Actors/ModelInstance.hpp"
 #include "Actors/Movement.hpp"
@@ -217,8 +218,6 @@ struct ActorRecord {
   std::uint16_t previous_target_z;
   std::uint32_t model_data_size;
 };
-
-inline constexpr int kActorTableSlots = 17;
 
 // decomp: D_800F4538 (src/BATTLE/BATTLE.PRG/entity.h:524). Ashley, the room
 // actors and their companion models; ActorRecord.cpp defines it.

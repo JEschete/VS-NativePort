@@ -169,21 +169,14 @@ class LiveCandidateMovementWorld final
   }
   [[nodiscard]] std::optional<PursuitTarget> TargetModel(
       int target) const override {
-    if (!ValidTarget(target) || VS::Actors::actorRecords[target] == nullptr) {
-      return std::nullopt;
-    }
-    const auto& model = VS::Actors::actorRecords[target]->instance;
-    constexpr int kLayerShift = 8;
-    constexpr int kZShift = 16;
-    constexpr int kStatusShift = 24;
+    if (!ValidTarget(target)) return std::nullopt;
+    const auto* model = Frame().Model(target);
+    if (model == nullptr) return std::nullopt;
     return PursuitTarget{
-        .position = Core::Math::PositionOf(model.position),
-        .tile = static_cast<std::uint32_t>(model.current_tile_x) |
-                (static_cast<std::uint32_t>(model.current_tile_layer)
-                 << kLayerShift) |
-                (static_cast<std::uint32_t>(model.current_tile_z) << kZShift) |
-                (static_cast<std::uint32_t>(model.current_tile_spare)
-                 << kStatusShift)};
+        .position = {.x = model->position.x,
+                     .y = model->position.y,
+                     .z = model->position.z},
+        .tile = std::bit_cast<std::uint32_t>(model->current_tile)};
   }
   [[nodiscard]] std::optional<std::int16_t> TargetHeight(
       int target) const override {

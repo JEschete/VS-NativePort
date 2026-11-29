@@ -121,14 +121,13 @@ class LiveRadialWorld final : public LiveFrameWorld<RadialMovementWorld> {
   }
   [[nodiscard]] std::optional<RadialPoint> ActorPosition(
       int actor_id) const override {
-    if (actor_id < 0 || static_cast<std::size_t>(actor_id) >=
-                            std::size(VS::Actors::actorRecords)) {
+    if (actor_id < 0 ||
+        static_cast<std::size_t>(actor_id) >= Frame().models.size()) {
       return std::nullopt;
     }
-    const auto* record = VS::Actors::actorRecords[actor_id];
+    const auto* record = Frame().Model(actor_id);
     if (record == nullptr) return std::nullopt;
-    return RadialPoint{record->instance.position.vx,
-                       record->instance.position.vz};
+    return RadialPoint{record->position.x, record->position.z};
   }
   void IssueCommand(RadialMover& mover, CommandIntent intent) override {
     Run(mover, [&] {

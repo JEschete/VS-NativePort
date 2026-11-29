@@ -35,6 +35,9 @@ void DiscardLiveActorInstance(SpawnedActor actor);
     SpawnedActor actor);
 [[nodiscard]] std::optional<ActorInstanceComponents> LiveActorComponents(
     SpawnedActor actor);
+// Expected body/second-body components win over compatibility-table mirrors.
+// Unowned slots retain their caller-managed records.
+[[nodiscard]] ActorModelBindings CaptureLiveActorModelBindings();
 // Releases a component's owned binding without touching a foreign occupant.
 void ReleaseLiveActorRecord(SpawnedActor actor, ActorRecordPart part);
 // Convert a current, borrowed actor pointer at a call boundary. Retain the

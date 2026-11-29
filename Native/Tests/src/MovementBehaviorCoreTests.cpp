@@ -965,10 +965,10 @@ TEST_CASE("Live movement entry stores the wander reset", "[ai][movement]") {
   std::fill(std::begin(live->movement_mode_counters),
             std::end(live->movement_mode_counters), 0x5A);
   CHECK(ai::SetLiveMovementBehavior(frame, live.get(), 3) == 6);
-  CHECK(live->current_movement_mode == 3);
-  CHECK(live->requested_movement_mode == 3);
-  CHECK(live->wander_phase == 0);
-  CHECK(live->wander_cooldown == 0);
+  const std::array<int, 4> reset{live->current_movement_mode,
+                                 live->requested_movement_mode,
+                                 live->wander_phase, live->wander_cooldown};
+  CHECK(reset == std::array{3, 3, 0, 0});
   CHECK(live->navigation_flags == 0xFFFFF3DEu);
   CHECK(live->movement_mode_counters[6] == 0);
   CHECK(live->movement_mode_counters[5] == 0x5A);

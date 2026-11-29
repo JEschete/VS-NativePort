@@ -86,6 +86,7 @@ struct DecisionFixture {
     candidate.weight = 40;
     candidate.threshold = 5;
     candidate.distance_squared = 25;
+    frame.models = VS::Battle::Ai::CaptureLiveFrameModelInputs();
   }
 
   ~DecisionFixture() {
