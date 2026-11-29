@@ -183,8 +183,8 @@ struct CapturedPerceptionFixture {
   std::array<VS::Actors::ActorRecord, 4> models{};
   std::array<ai::ActorAiState, 4> states{};
   std::array<VS::Actors::SpawnedActor, 4> identities{};
-  ai::PerceptionGrid flags{};
-  ai::PerceptionGrid heights{};
+  ai::PerceptionGrid& flags = frame.tileFlags.emplace();
+  ai::PerceptionGrid& heights = frame.heightMap.emplace();
 
   CapturedPerceptionFixture() {
     VS::Actors::ResetLiveActorHandles();
@@ -192,9 +192,6 @@ struct CapturedPerceptionFixture {
     VS::Actors::actorRecords.fill(nullptr);
     ai::actorAiStates.fill(nullptr);
     VS::Field::gimmickInstances.fill(nullptr);
-    frame = {};
-    frame.tileFlags = flags.data();
-    frame.heightMap = heights.data();
     for (const int slot : {kObserver, kTarget, kBlocker}) {
       auto& actor = actors[slot];
       actor.id = slot;

@@ -183,12 +183,11 @@ class LiveDecisions final : public LiveDecisionList<DecisionUpdateWorld> {
   }
   std::optional<std::uint16_t> TileFlags(unsigned x,
                                          unsigned z) const override {
-    const auto* flags = Frame().tileFlags;
-    if (flags == nullptr || x >= kNavigationGridSide ||
+    if (!Frame().tileFlags || x >= kNavigationGridSide ||
         z >= kNavigationGridSide) {
       return std::nullopt;
     }
-    return flags[z][x];
+    return Frame().TileFlagsAt(static_cast<int>(x), static_cast<int>(z));
   }
   void ResetMovement(std::uint8_t area) override {
     ResetLiveDecisionMovement(*state_, area);

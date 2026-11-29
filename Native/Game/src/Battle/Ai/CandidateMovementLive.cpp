@@ -283,7 +283,7 @@ class LiveCandidateMovementWorld final
     });
   }
   void ReleaseReservations(CandidateMover& mover) override {
-    Call(mover, [&] { ReleaseLiveActorAiReservations(&state_); });
+    Call(mover, [&] { ReleaseLiveActorAiReservations(Frame(), &state_); });
   }
   void Recover(CandidateMover& mover) override {
     Call(mover, [&] { RecoverLiveMovement(Frame(), &state_); });

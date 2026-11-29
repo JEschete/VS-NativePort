@@ -2,6 +2,7 @@
 #include <array>
 #include <cstdint>
 #include <cstring>
+#include <vector>
 
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
@@ -48,24 +49,20 @@ struct GroundFixture {
   std::array<VS::Actors::ActorRecord, 2> models{};
   std::array<VS::Battle::Actor, 2> actors{};
   std::array<VS::Battle::Ai::ActorAiState, 2> states{};
-  std::uint16_t heights[32][32]{};
-  std::uint16_t flags[32][32]{};
-  std::array<std::uint8_t, 1024> regions{};
+  VS::Field::TerrainCells& heights = frame.heightMap.emplace();
+  VS::Field::TerrainCells& flags = frame.tileFlags.emplace();
+  std::vector<std::uint8_t>& regions = frame.terrainRegions.emplace(1024);
 
   GroundFixture() {
     VS::Actors::ResetLiveActorHandles();
     std::memset(room.engaged_mask_bytes.data(), 0,
                 sizeof room.engaged_mask_bytes);
     room.engaged_count = 0;
-    frame.heightMap = heights;
-    frame.tileFlags = flags;
     frame.roomBounds = 0x2020;
     frame.roomData = nullptr;
-    frame.terrainRegions = regions.data();
-    frame.terrain_region_count = regions.size();
     frame.room = &room;
     VS::Battle::Ai::roomAiState = &room;
-    VS::Battle::Ai::tileFlagMap = flags;
+    VS::Battle::Ai::tileFlagMap = flags.data();
     VS::Content::battleAiHesitationLengths[0] = 0x01184614;
     frame.randomState = 40;
     frame.lastBudgetTick = 1;
@@ -219,6 +216,35 @@ TEST_CASE("Flight terrain helpers preserve sampled heights and room ceiling",
   CHECK(VS::Battle::Ai::RoomNavigationCeilingHeight(runtime) == 512);
   VS::Battle::Ai::roomAiState = nullptr;
   CHECK(VS::Battle::Ai::RoomNavigationCeilingHeight(runtime) == 0);
+}
+
+TEST_CASE(
+    "Height-filtered live movement uses and restores its private directions",
+    "[ai][frame-terrain][ground-query][area-route][issue-57]") {
+  GroundFixture fixture;
+  fixture.regions[8 * 32 + 8] = 0xFF;
+  auto source = fixture.regions;
+  fixture.frame.roomData = source.data();
+  const auto independent = fixture.frame;
+  for (int x = 9; x < 32; ++x) fixture.heights[8][x] = 1;
+  auto& state = fixture.states[0];
+  state.move_x = state.position.vx + 128;
+  state.move_z = state.position.vz;
+  CHECK(fixture.Walk(6) == 0);
+  fixture.ClearCache();
+
+  VS::Battle::Ai::MoveLiveWithHeightFilteredDirections(
+      fixture.frame,
+      reinterpret_cast<VS::Battle::Ai::TerrainMoveView*>(&state));
+  CHECK((fixture.frame.walk_passable & 0x40) != 0);
+  const std::array actual{fixture.frame.movementResult,
+                          static_cast<int>(fixture.actors[0].command_opcode),
+                          fixture.actors[0].command_arg0 & 0xFFFF};
+  const std::array expected{7, 9, 6 << 9};
+  CHECK(actual == expected);
+  CHECK(fixture.regions[8 * 32 + 8] == 0xFF);
+  CHECK(source[8 * 32 + 8] == 0xFF);
+  CHECK(independent.terrainRegions == fixture.frame.terrainRegions);
 }
 
 TEST_CASE(

@@ -368,9 +368,10 @@ void ForceReleaseLiveActorAiReservations(int actor_id) {
           "room range inside the tile grid");
 }
 
-void ReleaseLiveActorAiReservations(VS::Battle::Ai::ActorAiState* state) {
-  Require(state != nullptr && VS::Battle::Ai::roomAiState != nullptr,
-          "AI reservation release requires actor and room state");
+void ReleaseLiveActorAiReservations(FrameContext& frame, ActorAiState* state) {
+  Require(state != nullptr && VS::Battle::Ai::roomAiState != nullptr &&
+              frame.RoomBindingIsCurrent(),
+          "AI reservation release requires actor and current room state");
   ReservationState reservations = LoadReservations(*state);
   CleanupRoom room = LoadRoom(*VS::Battle::Ai::roomAiState);
   Require(ReleaseActorAiReservations(reservations, room, LiveTileFlags()),
@@ -378,6 +379,7 @@ void ReleaseLiveActorAiReservations(VS::Battle::Ai::ActorAiState* state) {
           "grid");
   state->on_moving_platform = reservations.navigation_reset;
   StoreRoomFields(room, *VS::Battle::Ai::roomAiState);
+  RefreshLiveFrameTileFlags(frame);
 }
 
 void FreeLiveActorAiState(VS::Battle::Actor* actor) {

@@ -315,7 +315,7 @@ TEST_CASE("Live waypoint search writes only the nearest active tile",
   Waypoints waypoints{};
   std::uint16_t heights[32][32]{};
   ai::FrameContext frame;
-  frame.heightMap = heights;
+  frame.heightMap = VS::Field::CaptureTerrainCells(heights);
   VS::Battle::Ai::roomWaypoints = waypoints.data();
   VS::Battle::Ai::specialTerrainHeights = heights;
   VS::Battle::Ai::ActorAiState state{};

@@ -147,13 +147,13 @@ class LiveAreaRouteWorld final : public LiveFrameWorld<AreaRouteWorld> {
         static_cast<std::uint16_t>(word >> kHalfwordShift)};
   }
   [[nodiscard]] bool HasTileMaps() const override {
-    return Frame().tileFlags != nullptr && Frame().heightMap != nullptr;
+    return Frame().tileFlags.has_value() && Frame().heightMap.has_value();
   }
   [[nodiscard]] std::uint16_t TileFlags(int x, int z) const override {
-    return Frame().tileFlags[z][x];
+    return Frame().TileFlagsAt(x, z);
   }
   [[nodiscard]] std::uint16_t TileHeight(int x, int z) const override {
-    return Frame().heightMap[z][x];
+    return CurrentTerrain(Frame()).Cell(x, z);
   }
   [[nodiscard]] std::optional<std::uint8_t> TerrainRegionCell(
       int x, int z) const override {
@@ -216,9 +216,8 @@ class LiveHeightFilteredMoveWorld final
     return LiveTerrainRegionCell(Frame(), x, z);
   }
   void SetTerrainRegionCell(int x, int z, std::uint8_t value) override {
-    std::uint8_t* cell = Frame().terrainRegions != nullptr
-                             ? FindTerrainRegionCell(Frame(), x, z)
-                             : nullptr;
+    std::uint8_t* cell =
+        Frame().terrainRegions ? FindTerrainRegionCell(Frame(), x, z) : nullptr;
     Require(cell != nullptr, "AI height filter writes outside the regions");
     *cell = value;
   }

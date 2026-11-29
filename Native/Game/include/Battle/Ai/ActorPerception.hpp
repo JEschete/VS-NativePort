@@ -135,7 +135,7 @@ class TargetPerceptionWorld {
       const = 0;
 };
 
-using PerceptionGrid = std::array<Field::TerrainRow, Field::kTerrainGridSide>;
+using PerceptionGrid = Field::TerrainCells;
 
 struct TargetPerceptionInputs {
   std::array<std::optional<PerceivedModel>, kPerceptionSlots> models{};

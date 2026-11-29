@@ -38,7 +38,7 @@ struct AuxiliaryPerceptionFixture {
   VS::Battle::Ai::ActorAiState owner{};
   VS::Battle::Ai::ActorAiState target{};
   VS::Field::GimmickInstance auxiliary{};
-  std::uint16_t flags[32][32]{};
+  VS::Field::TerrainCells& flags = frame.tileFlags.emplace();
 
   explicit AuxiliaryPerceptionFixture(bool auxiliary_target,
                                       bool target_ai = true) {
@@ -50,8 +50,6 @@ struct AuxiliaryPerceptionFixture {
                 nullptr);
     std::fill_n(VS::Battle::Ai::actorAiStates.begin(), saved_states.size(),
                 nullptr);
-    frame = {};
-    frame.tileFlags = flags;
     frame.actors[0] = VS::Battle::Ai::actorAiStates[0] = &owner;
     if (target_ai) frame.actors[2] = VS::Battle::Ai::actorAiStates[2] = &target;
     records[0].instance.position = {16, 0, 16, 0};

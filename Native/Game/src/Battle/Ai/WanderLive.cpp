@@ -122,8 +122,8 @@ class LiveWanderWorld final : public LiveRoomRegions<WanderWorld> {
 
   [[nodiscard]] std::optional<std::uint16_t> TileFlags(int x,
                                                        int z) const override {
-    if (Frame().tileFlags == nullptr || !InGrid(x, z)) return std::nullopt;
-    return Frame().tileFlags[z][x];
+    if (!Frame().tileFlags || !InGrid(x, z)) return std::nullopt;
+    return Frame().TileFlagsAt(x, z);
   }
   [[nodiscard]] std::optional<WanderRoomBounds> RoomBounds() const override {
     return LiveRoomTileBounds(Frame());

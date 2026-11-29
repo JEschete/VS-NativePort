@@ -310,10 +310,10 @@ class LiveGroundRoom : public LiveRoomRegions<GroundNavigationWorld> {
     return LiveRoomTileBounds(Frame());
   }
   [[nodiscard]] bool HasTileMaps() const override {
-    return Frame().tileFlags != nullptr && Frame().heightMap != nullptr;
+    return Frame().tileFlags.has_value() && Frame().heightMap.has_value();
   }
   [[nodiscard]] std::uint16_t TileFlags(int x, int z) const override {
-    return Frame().tileFlags[z][x];
+    return Frame().TileFlagsAt(x, z);
   }
   [[nodiscard]] Field::TerrainGrid Terrain() const override {
     return CurrentTerrain(Frame());

@@ -402,7 +402,7 @@ struct PerceptionFixture : DecisionFixture {
   decltype(VS::Battle::Ai::actorAiStates) saved_states =
       VS::Battle::Ai::actorAiStates;
   VS::Battle::Ai::ActorAiState player{};
-  std::uint16_t flags[32][32]{};
+  VS::Field::TerrainCells& flags = frame.tileFlags.emplace();
 
   PerceptionFixture() {
     std::fill_n(VS::Battle::Ai::actorAiStates.begin(), saved_states.size(),
@@ -414,7 +414,6 @@ struct PerceptionFixture : DecisionFixture {
         VS::Actors::LiveActorIdentity(&actors[0]), &player));
     REQUIRE(VS::Actors::BindLiveActorAiState(
         VS::Actors::LiveActorIdentity(&actors[1]), &state));
-    frame.tileFlags = flags;
     actors[1].next = VS::Actors::SpawnedActor::kNone;
     state.model = reinterpret_cast<VS::Battle::Ai::ModelStatePrefix*>(
         &records[1].instance);

@@ -1016,9 +1016,9 @@ TEST_CASE("Wander movement refuses missing room bounds or tile flags",
 namespace {
 struct LiveFrameFixture {
   VS::Battle::Ai::FrameContext frame{};
-  std::uint16_t flags[32][32]{};
-  std::uint16_t heights[32][32]{};
-  std::array<std::uint8_t, std::size_t{32} * 32U> regions{};
+  VS::Field::TerrainCells& flags = frame.tileFlags.emplace();
+  VS::Field::TerrainCells& heights = frame.heightMap.emplace();
+  std::vector<std::uint8_t>& regions = frame.terrainRegions.emplace(1024);
   int room_data = 0;
 
   LiveFrameFixture() {
@@ -1026,10 +1026,6 @@ struct LiveFrameFixture {
       for (auto& cell : row) cell = 1;
     }
     std::copy(kCodes.begin(), kCodes.end(), std::begin(frame.directions));
-    frame.tileFlags = flags;
-    frame.heightMap = heights;
-    frame.terrainRegions = regions.data();
-    frame.terrain_region_count = regions.size();
     frame.roomBounds = 32U | (32U << 8);
     frame.roomData = &room_data;
   }

@@ -25,7 +25,7 @@ namespace VS::Battle::Ai {
 void ReleaseLiveAiDestinationTile(int x, int z);
 void FreeLiveActorNavigationOverride(int actor_id);
 void ForceReleaseLiveActorAiReservations(int actor_id);
-void ReleaseLiveActorAiReservations(VS::Battle::Ai::ActorAiState* state);
+void ReleaseLiveActorAiReservations(FrameContext& frame, ActorAiState* state);
 void FreeLiveActorAiState(VS::Battle::Actor* actor);
 void FreeLiveActorInstanceAi(
     Actors::SpawnedActor actor,

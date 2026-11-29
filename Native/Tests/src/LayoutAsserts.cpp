@@ -411,6 +411,9 @@ int Tests_AiFrameCache(void) {
   std::uint16_t flags[32][32] = {{0}};
   std::uint16_t heights[32][32] = {{0}};
   std::uint8_t auxiliary[0x898] = {0};
+  flags[0][0] = 0x1234;
+  heights[0][0] = 0x5678;
+  auxiliary[0x498] = 0x7B;
   const std::uint32_t bounds = 0x01021F1Eu;
   memcpy(room.collision_extent.data(), &bounds, sizeof bounds);
   VS::Battle::Ai::actorAiStates.fill(nullptr);
@@ -422,13 +425,17 @@ int Tests_AiFrameCache(void) {
   VS::Field::roomData.header.ai_navigation_length = sizeof auxiliary;
   VS::Battle::Ai::savedMovementRandomState = 0x12345678;
   const int returned = VS::Battle::Ai::CacheLiveActorAiWorkingState(context);
+  flags[0][0] = 0;
+  heights[0][0] = 0;
+  auxiliary[0x498] = 0;
   const VS::Battle::Ai::FrameContext* frame = &context;
   int passed = returned == static_cast<int>(bounds) &&
                frame->actors[15] == &actor && frame->actors[0] == nullptr &&
-               frame->room == &room && frame->tileFlags == flags &&
-               frame->heightMap == heights && frame->roomData == auxiliary &&
-               frame->terrainRegions == auxiliary + 0x498 &&
-               frame->terrain_region_count == sizeof auxiliary - 0x498 &&
+               frame->room == &room && frame->TileFlagsAt(0, 0) == 0x1234 &&
+               frame->heightMap && (*frame->heightMap)[0][0] == 0x5678 &&
+               frame->roomData == auxiliary && frame->terrainRegions &&
+               frame->terrainRegions->size() == sizeof auxiliary - 0x498 &&
+               frame->terrainRegions->front() == 0x7B &&
                frame->randomState == 0x12345678 &&
                memcmp(frame->directions, VS::Battle::Ai::directionDeltas.data(),
                       sizeof frame->directions) == 0;

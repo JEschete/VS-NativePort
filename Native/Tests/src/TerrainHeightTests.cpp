@@ -24,18 +24,14 @@ struct TerrainFixture {
   VS::Battle::Ai::FrameContext frame{};
   decltype(VS::Battle::Ai::tileFlagMap) saved_flags =
       VS::Battle::Ai::tileFlagMap;
-  std::uint16_t heights[VS::Battle::Ai::kNavigationGridSide]
-                       [VS::Battle::Ai::kNavigationGridSide]{};
-  std::uint16_t flags[VS::Battle::Ai::kNavigationGridSide]
-                     [VS::Battle::Ai::kNavigationGridSide]{};
+  VS::Field::TerrainCells& heights = frame.heightMap.emplace();
+  VS::Field::TerrainCells& flags = frame.tileFlags.emplace();
 
   TerrainFixture() {
-    frame.heightMap = heights;
-    frame.tileFlags = flags;
     const std::array<std::uint8_t, 8> directions{0x30, 0x33, 0x03, 0x13,
                                                  0x10, 0x11, 0x01, 0x31};
     std::copy(directions.begin(), directions.end(), frame.directions);
-    VS::Battle::Ai::tileFlagMap = flags;
+    VS::Battle::Ai::tileFlagMap = flags.data();
   }
 
   ~TerrainFixture() { VS::Battle::Ai::tileFlagMap = saved_flags; }
@@ -220,7 +216,7 @@ TEST_CASE(
   CHECK_FALSE(
       VS::Field::TryGroundHeightAtTile(fixture.Grid(), 32, 9).has_value());
 
-  fixture.frame.heightMap = nullptr;
+  fixture.frame.heightMap.reset();
   CHECK(fixture.Grid().Empty());
   CHECK_FALSE(
       VS::Field::TryGroundHeightAtTile(fixture.Grid(), 17, 9).has_value());

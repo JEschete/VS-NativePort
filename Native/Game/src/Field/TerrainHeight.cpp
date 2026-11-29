@@ -7,6 +7,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
+#include <cstring>
 #include <optional>
 #include <utility>
 
@@ -47,6 +48,13 @@ int CheckedCoordinate(std::int64_t value) {
   return static_cast<int>(value);
 }
 }  // namespace
+
+std::optional<TerrainCells> CaptureTerrainCells(const TerrainRow* source) {
+  if (source == nullptr) return std::nullopt;
+  TerrainCells cells{};
+  std::memcpy(cells.data(), source, cells.size() * sizeof(*source));
+  return cells;
+}
 
 std::uint16_t TerrainGrid::Cell(int x, int z) const {
   if (!Contains(x, z)) {

@@ -226,6 +226,7 @@ class BattleRuntime final : public VS::Battle::Ai::RoomAiRuntime {
     VS::Battle::Ai::CacheLiveActorAiWorkingState(frame);
     VS::Battle::Ai::BuildLiveAiTerrainHeightsWithWorkspace();
     VS::Battle::Ai::UpdateLiveRouteGateAvailability();
+    VS::Battle::Ai::CaptureLiveActorAiQueryInputs(frame);
   }
 
   void FreeActorAiStates() override {

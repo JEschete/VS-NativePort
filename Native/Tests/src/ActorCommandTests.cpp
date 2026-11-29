@@ -5,7 +5,9 @@
 #include <cstdint>
 #include <cstring>
 #include <optional>
+#include <span>
 #include <stdexcept>
+#include <vector>
 
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
@@ -13,9 +15,11 @@
 #include "Actors/ActorRecord.hpp"
 #include "Actors/Movement.hpp"
 #include "Battle/Actor.hpp"
+#include "Battle/Ai/ActorCleanupLive.hpp"
 #include "Battle/Ai/ActorCommandsLive.hpp"
 #include "Battle/Ai/ActorState.hpp"
 #include "Battle/Ai/AiState.hpp"
+#include "Battle/Ai/CurrentTerrain.hpp"
 #include "Battle/Ai/FrameUpdateLive.hpp"
 #include "Battle/Ai/Movement.hpp"
 #include "Battle/Ai/Navigation.hpp"
@@ -31,7 +35,7 @@ namespace {
 // Catch2's REQUIRE throws, but clang-tidy cannot see that; the explicit throw
 // lets bugprone-unchecked-optional-access prove the access below.
 template <typename T>
-const T& Required(const std::optional<T>& value) {
+auto& Required(T& value) {
   REQUIRE(value);
   if (!value) {
     throw std::logic_error("REQUIRE did not stop the test");
@@ -50,8 +54,8 @@ struct CommandFixture {
   VS::Actors::ActorRecord target{};
   VS::Battle::Ai::ActorAiState state{};
   VS::Battle::Ai::ActionCandidateRecord candidate{};
-  std::uint16_t heights[32][32]{};
-  std::uint16_t flags[32][32]{};
+  VS::Field::TerrainCells& heights = frame.heightMap.emplace();
+  VS::Field::TerrainCells& flags = frame.tileFlags.emplace();
 
   CommandFixture() {
     VS::Battle::actors[2] = &actor;
@@ -88,12 +92,10 @@ struct CommandFixture {
     state.action_slots[2][1].kind = 1;
     target.instance.position = {100, 200, 300, 0};
     frame.roomData = nullptr;
-    frame.heightMap = heights;
-    frame.tileFlags = flags;
     const std::array<std::uint8_t, 8> directions{0x30, 0x33, 0x03, 0x13,
                                                  0x10, 0x11, 0x01, 0x31};
     std::copy(directions.begin(), directions.end(), frame.directions);
-    VS::Battle::Ai::tileFlagMap = flags;
+    VS::Battle::Ai::tileFlagMap = flags.data();
   }
 
   ~CommandFixture() {
@@ -261,9 +263,15 @@ struct RoomCommandFixture : CommandFixture {
     VS::Battle::Ai::routeGates = nullptr;
     VS::Field::roomData = {};
     VS::Field::roomData.collision_map = &dimensions;
-    frame = {};
     state.next_tile.word = 0x00010001;
     VS::Battle::Ai::savedMovementRandomState = 0x12345678;
+  }
+
+  void InitializeRoom(std::span<std::uint8_t> auxiliary) {
+    VS::Field::roomData.ai_navigation = auxiliary.data();
+    VS::Field::roomData.header.ai_navigation_length =
+        static_cast<std::uint32_t>(auxiliary.size());
+    VS::Battle::Ai::InitializeRoomAiMap(VS::Battle::Ai::BattleRoomAiRuntime());
   }
 
   ~RoomCommandFixture() {
@@ -314,10 +322,12 @@ TEST_CASE(
     VS::Battle::Ai::LiveFrameOperation frame;
     VS::Battle::Ai::CaptureLiveActorAiQueryInputs(frame);
     REQUIRE(VS::Battle::Ai::specialTerrainHeights != nullptr);
-    CHECK(VS::Battle::Ai::tileFlagMap[1][1] == 0x20);
-    CHECK(VS::Battle::Ai::specialTerrainHeights[1][1] == 0x2002);
-    CHECK(VS::Battle::Ai::specialTerrainHeights[0][0] == 2);
-    CHECK(frame.heightMap == VS::Battle::Ai::specialTerrainHeights);
+    const std::array captured{VS::Battle::Ai::tileFlagMap[1][1],
+                              VS::Battle::Ai::specialTerrainHeights[1][1],
+                              VS::Battle::Ai::specialTerrainHeights[0][0],
+                              Required(frame.heightMap)[1][1]};
+    const std::array<std::uint16_t, 4> expected{0x20, 0x2002, 2, 0x2002};
+    CHECK(captured == expected);
     VS::Battle::Ai::FreeRoomAiState(VS::Battle::Ai::BattleRoomAiRuntime());
     CHECK_FALSE(frame.RoomBindingIsCurrent());
     CHECK(VS::Battle::Ai::specialTerrainHeights == nullptr);
@@ -330,11 +340,11 @@ TEST_CASE("Room terrain supports hover before the first AI update",
   VS::Battle::Ai::InitializeRoomAiMap(VS::Battle::Ai::BattleRoomAiRuntime());
   VS::Battle::Ai::LiveFrameOperation frame;
   VS::Battle::Ai::CaptureLiveActorAiQueryInputs(frame);
-  REQUIRE(frame.heightMap != nullptr);
-  CHECK(frame.heightMap == VS::Battle::Ai::specialTerrainHeights);
-  CHECK(frame.tileFlags == VS::Battle::Ai::tileFlagMap);
+  auto& heights = Required(frame.heightMap);
+  CHECK(heights[1][1] == VS::Battle::Ai::specialTerrainHeights[1][1]);
+  CHECK(frame.TileFlagsAt(1, 1) == VS::Battle::Ai::tileFlagMap[1][1]);
   CHECK(frame.room == VS::Battle::Ai::roomAiState);
-  frame.heightMap[1][1] = 2;
+  heights[1][1] = 2;
   frame.randomState = 0x87654321;
   VS::Battle::Ai::IssueLiveActorCommand(frame, &fixture.state, 12);
   CHECK(fixture.actor.command_arg0 == (144 << 16 | 192));
@@ -350,10 +360,10 @@ TEST_CASE("Room teardown retires frame pointers before another room",
     VS::Battle::Ai::InitializeRoomAiMap(VS::Battle::Ai::BattleRoomAiRuntime());
     VS::Battle::Ai::LiveFrameOperation frame;
     VS::Battle::Ai::CaptureLiveActorAiQueryInputs(frame);
-    REQUIRE(frame.heightMap == VS::Battle::Ai::specialTerrainHeights);
-    REQUIRE(frame.heightMap != nullptr);
+    auto& heights = Required(frame.heightMap);
+    CHECK(heights[1][1] == VS::Battle::Ai::specialTerrainHeights[1][1]);
     CHECK(frame.randomState == 0x12345678);
-    frame.heightMap[1][1] = static_cast<std::uint16_t>(world);
+    heights[1][1] = static_cast<std::uint16_t>(world);
     VS::Battle::Ai::IssueLiveActorCommand(frame, &fixture.state, 12);
     CHECK((fixture.actor.command_arg0 >> 16) == world * 64 + 16);
     frame.actors[0] = &fixture.state;
@@ -391,6 +401,80 @@ TEST_CASE("Original cutscene rooms allow shorter AI direction payloads",
   CHECK(auxiliary == original);
 }
 
+TEST_CASE("AI terrain captures survive their room and remain independent",
+          "[ai][frame-terrain][room-context][issue-57]") {
+  VS::Battle::Ai::FrameContext first;
+  VS::Battle::Ai::FrameContext second;
+  {
+    RoomCommandFixture fixture;
+    std::array<std::uint8_t, VS::Battle::Ai::kTerrainRegionOffset + 4>
+        auxiliary{};
+    fixture.InitializeRoom(auxiliary);
+    VS::Battle::Ai::specialTerrainHeights[1][1] = 3;
+    VS::Battle::Ai::tileFlagMap[1][1] = 0x24;
+    auxiliary.back() = 0x20;
+    VS::Battle::Ai::CaptureLiveActorAiQueryInputs(first);
+    VS::Battle::Ai::specialTerrainHeights[1][1] = 7;
+    VS::Battle::Ai::tileFlagMap[1][1] = 0x81;
+    auxiliary.back() = 0x08;
+    VS::Battle::Ai::CaptureLiveActorAiQueryInputs(second);
+  }
+  CHECK(VS::Field::GroundHeightFlagsAtTile(
+            VS::Battle::Ai::CurrentTerrain(first), 1, 1) == 192);
+  CHECK(VS::Field::GroundHeightFlagsAtTile(
+            VS::Battle::Ai::CurrentTerrain(second), 1, 1) == 448);
+  CHECK(first.TileFlagsAt(1, 1) == 0x24);
+  CHECK(second.TileFlagsAt(1, 1) == 0x81);
+  CHECK(VS::Battle::Ai::LiveTerrainRegionCell(first, 1, 1) == 0x20);
+  CHECK(VS::Battle::Ai::LiveTerrainRegionCell(second, 1, 1) == 0x08);
+}
+
+TEST_CASE("Live reservations refresh only their frame's tile flags",
+          "[ai][frame-terrain][room-context][actor-commands][issue-57]") {
+  RoomCommandFixture fixture;
+  fixture.InitializeRoom({});
+  VS::Battle::Ai::tileFlagMap[1][1] = 0;
+  VS::Battle::Ai::FrameContext frame;
+  VS::Battle::Ai::CaptureLiveActorAiQueryInputs(frame);
+  const auto independent = frame;
+  Required(frame.heightMap)[1][1] = 6;
+  frame.terrainRegions.emplace(4, 0x5A);
+  frame.randomState = 0x1234;
+  frame.walk_valid = 0x55;
+  VS::Battle::Ai::IssueLiveActorCommand(frame, &fixture.state, 13);
+  const std::array reserved{VS::Battle::Ai::tileFlagMap[1][1],
+                            frame.TileFlagsAt(1, 1),
+                            independent.TileFlagsAt(1, 1)};
+  const std::array<std::uint16_t, 3> expected{0x80, 0x80, 0};
+  CHECK(reserved == expected);
+  VS::Battle::Ai::ReleaseLiveActorAiReservations(frame, &fixture.state);
+  CHECK(VS::Battle::Ai::tileFlagMap[1][1] == 0);
+  CHECK(frame.TileFlagsAt(1, 1) == 0);
+  CHECK(VS::Field::GroundHeightFlagsAtTile(
+            VS::Battle::Ai::CurrentTerrain(frame), 1, 1) == 384);
+  CHECK(VS::Battle::Ai::LiveTerrainRegionCell(frame, 1, 1) == 0x5A);
+  CHECK(frame.randomState == 0x1234);
+  CHECK(frame.walk_valid == 0x55);
+}
+
+TEST_CASE("AI direction captures preserve short payloads and bound long ones",
+          "[ai][frame-terrain][room-map169][issue-57]") {
+  const std::size_t bytes = GENERATE(0U, 3U, 1025U);
+  std::vector<std::uint8_t> auxiliary(VS::Battle::Ai::kTerrainRegionOffset +
+                                      bytes);
+  std::fill(auxiliary.begin() + VS::Battle::Ai::kTerrainRegionOffset,
+            auxiliary.end(), 0x40);
+  RoomCommandFixture fixture;
+  fixture.InitializeRoom(auxiliary);
+  VS::Battle::Ai::FrameContext frame;
+  VS::Battle::Ai::CaptureLiveActorAiQueryInputs(frame);
+  CHECK(Required(frame.terrainRegions).size() ==
+        std::min<std::size_t>(bytes, 1024));
+  const auto expected =
+      bytes >= 4 ? std::optional<std::uint8_t>(0x40) : std::nullopt;
+  CHECK(VS::Battle::Ai::LiveTerrainRegionCell(frame, 1, 1) == expected);
+}
+
 namespace {
 void CheckMissingDirectionCell(VS::Battle::Ai::FrameContext& frame, int x,
                                int z) {
@@ -406,15 +490,16 @@ TEST_CASE(
   guarded.front() = 0xA5;
   guarded.back() = 0x5A;
   auto& frame = fixture.frame;
-  frame.terrainRegions = guarded.data() + 1;
-  frame.terrain_region_count = 308;
+  auto& regions =
+      frame.terrainRegions.emplace(guarded.begin() + 1, guarded.end() - 1);
   frame.roomBounds = GENERATE(0x2020u, 0x190Du);
   const int width = static_cast<int>(frame.roomBounds & 0xFFu);
   std::uint8_t* cell = VS::Battle::Ai::FindTerrainRegionCell(
       fixture.frame, 307 % width, 307 / width);
-  CHECK(cell == guarded.data() + 308);
+  CHECK(cell == regions.data() + 307);
   REQUIRE(cell != nullptr);
   *cell = 0xD2;
+  CHECK(guarded[308] == 0);
   CHECK(*VS::Battle::Ai::FindTerrainRegionCell(fixture.frame, 307 % width,
                                                307 / width) == 0xD2);
   CheckMissingDirectionCell(frame, 308 % width, 308 / width);
@@ -422,7 +507,7 @@ TEST_CASE(
   CheckMissingDirectionCell(frame, width, 0);
   CheckMissingDirectionCell(frame, 0, -1);
   CheckMissingDirectionCell(frame, 0, 32);
-  frame.terrainRegions = nullptr;
+  frame.terrainRegions.reset();
   CheckMissingDirectionCell(frame, 0, 0);
   CHECK(guarded.front() == 0xA5);
   CHECK(guarded.back() == 0x5A);

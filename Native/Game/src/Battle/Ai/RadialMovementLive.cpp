@@ -140,7 +140,7 @@ class LiveRadialWorld final : public LiveFrameWorld<RadialMovementWorld> {
         [&] { MoveLiveActorTowardDestinationTile(Frame(), &state_, angle); });
   }
   void ReleaseReservations(RadialMover& mover) override {
-    Run(mover, [&] { ReleaseLiveActorAiReservations(&state_); });
+    Run(mover, [&] { ReleaseLiveActorAiReservations(Frame(), &state_); });
   }
   void BeginTerrainMovement(RadialMover& mover) override {
     Run(mover, [&] { BeginLiveAiTerrainMovement(Frame(), &state_); });

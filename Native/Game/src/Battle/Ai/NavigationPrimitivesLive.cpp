@@ -332,7 +332,7 @@ class LiveScriptedRouteHost final : public LiveFrameWorld<ScriptedRouteHost> {
       int actor_id) const override {
     const auto* model =
         VS::Actors::actorRecords[static_cast<std::size_t>(actor_id)];
-    if (model == nullptr || Frame().tileFlags == nullptr) {
+    if (model == nullptr || !Frame().tileFlags) {
       return std::nullopt;
     }
     const auto& instance = model->instance;
@@ -346,7 +346,7 @@ class LiveScriptedRouteHost final : public LiveFrameWorld<ScriptedRouteHost> {
                                .position_pad = instance.position.pad};
   }
   [[nodiscard]] std::uint16_t TileFlags(int x, int z) const override {
-    return Frame().tileFlags[z][x];
+    return Frame().TileFlagsAt(x, z);
   }
   void StoreRoute(const ScriptedRoute& route) override {
     StoreRouteRecord(route, *route_);

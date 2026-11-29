@@ -152,11 +152,11 @@ class LiveFlightWorld final : public LiveFrameWorld<FlightMovementWorld> {
   [[nodiscard]] std::optional<std::uint16_t> TileFlags(int x,
                                                        int z) const override {
     const auto& frame = Frame();
-    if (frame.tileFlags == nullptr || x < 0 || z < 0 ||
-        x >= kNavigationGridSide || z >= kNavigationGridSide) {
+    if (!frame.tileFlags || x < 0 || z < 0 || x >= kNavigationGridSide ||
+        z >= kNavigationGridSide) {
       return std::nullopt;
     }
-    return frame.tileFlags[z][x];
+    return frame.TileFlagsAt(x, z);
   }
   [[nodiscard]] Field::TerrainGrid Terrain() const override {
     return CurrentTerrain(Frame());
@@ -208,7 +208,7 @@ class LiveFlightWorld final : public LiveFrameWorld<FlightMovementWorld> {
     Run(mover, [&] { RecoverLiveMovement(Frame(), &state_); });
   }
   void ReleaseReservations(FlightMover& mover) override {
-    Run(mover, [&] { ReleaseLiveActorAiReservations(&state_); });
+    Run(mover, [&] { ReleaseLiveActorAiReservations(Frame(), &state_); });
   }
   void BeginTerrainMovement(FlightMover& mover) override {
     Run(mover, [&] { BeginLiveAiTerrainMovement(Frame(), &state_); });

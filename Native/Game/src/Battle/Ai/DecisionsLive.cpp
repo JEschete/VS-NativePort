@@ -122,7 +122,7 @@ class LiveDecisionActor final : public LiveFrameWorld<DecisionActor> {
     return actor->command_opcode < kFirstNonLocomotionCommand;
   }
   void ReleaseReservations() override {
-    ReleaseLiveActorAiReservations(&state_);
+    ReleaseLiveActorAiReservations(Frame(), &state_);
   }
   void IssueCommand(int command) override {
     IssueLiveActorCommand(Frame(), &state_, command);

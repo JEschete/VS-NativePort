@@ -2,6 +2,7 @@
 // Live binding for the typed frame update (FrameUpdate.cpp).
 #include "Battle/Ai/FrameUpdateLive.hpp"
 
+#include <algorithm>
 #include <array>
 #include <cstdlib>
 #include <cstring>
@@ -53,8 +54,8 @@ std::uint8_t* VS::Battle::Ai::FindTerrainRegionCell(FrameContext& frame,
                                                     int tile_x, int tile_z) {
   const unsigned width = frame.roomBounds & 0xFFu;
   const unsigned height = (frame.roomBounds >> 8) & 0xFFu;
-  if (frame.terrainRegions == nullptr || width == 0 ||
-      width > kNavigationGridSide || height == 0 ||
+  auto& regions = frame.terrainRegions;
+  if (!regions || width == 0 || width > kNavigationGridSide || height == 0 ||
       height > kNavigationGridSide || static_cast<unsigned>(tile_x) >= width ||
       static_cast<unsigned>(tile_z) >= height) {
     VS::Core::Errorf("ai", "Invalid AI direction cell: tile=%d,%d grid=%u,%u",
@@ -63,14 +64,14 @@ std::uint8_t* VS::Battle::Ai::FindTerrainRegionCell(FrameContext& frame,
   }
   const size_t index =
       static_cast<size_t>(tile_z) * width + static_cast<unsigned>(tile_x);
-  if (index >= frame.terrain_region_count) {
+  if (index >= regions->size()) {
     VS::Core::Errorf("ai",
                      "AI direction cell exceeds source payload: tile=%d,%d "
                      "index=%zu bytes=%zu",
-                     tile_x, tile_z, index, frame.terrain_region_count);
+                     tile_x, tile_z, index, regions->size());
     return nullptr;
   }
-  return frame.terrainRegions + index;
+  return regions->data() + index;
 }
 
 namespace {
@@ -123,6 +124,16 @@ bool FrameContext::RoomBindingIsCurrent() const {
          room_generation == CaptureLiveFrameContinuation().room_generation;
 }
 
+std::uint16_t FrameContext::TileFlagsAt(int x, int z) const {
+  if (!tileFlags || static_cast<unsigned>(x) >= kNavigationGridSide ||
+      static_cast<unsigned>(z) >= kNavigationGridSide) {
+    Core::Errorf("ai", "AI tile flags require a map and valid tile (%d,%d)", x,
+                 z);
+    std::abort();
+  }
+  return (*tileFlags)[static_cast<std::size_t>(z)][static_cast<std::size_t>(x)];
+}
+
 ActorAiState* FrameContext::Actor(std::size_t slot) const {
   if (slot >= kFrameActorSlots) {
     Core::Errorf("ai", "AI query actor slot is out of bounds: slot=%zu", slot);
@@ -143,9 +154,18 @@ ActorAiState* FrameContext::Actor(std::size_t slot) const {
   return actors[slot];
 }
 
+void RefreshLiveFrameTileFlags(FrameContext& frame) {
+  if (!frame.RoomBindingIsCurrent()) {
+    Core::Errorf("ai", "AI tile flags cannot refresh a retired room context");
+    std::abort();
+  }
+  frame.tileFlags = Field::CaptureTerrainCells(VS::Battle::Ai::tileFlagMap);
+}
+
 int CaptureLiveActorAiQueryInputs(FrameContext& frame) {
   static_assert(std::size(frame.actors) == kFrameActorSlots);
   static_assert(std::size(VS::Battle::Ai::actorAiStates) == kFrameActorSlots);
+  static_assert(kNavigationGridSide == Field::kTerrainGridSide);
   const auto generation = CaptureLiveFrameContinuation().room_generation;
   if (frame.room_generation != 0 && frame.room_generation != generation) {
     Core::Errorf("ai", "AI query capture cannot reuse a retired room context");
@@ -165,8 +185,9 @@ int CaptureLiveActorAiQueryInputs(FrameContext& frame) {
                                  : VS::Battle::Ai::actorAiStates[slot];
   }
   frame.room = VS::Battle::Ai::roomAiState;
-  frame.heightMap = VS::Battle::Ai::specialTerrainHeights;
-  frame.tileFlags = VS::Battle::Ai::tileFlagMap;
+  frame.heightMap =
+      Field::CaptureTerrainCells(VS::Battle::Ai::specialTerrainHeights);
+  RefreshLiveFrameTileFlags(frame);
   frame.roomData = VS::Battle::Ai::roomAuxiliaryData;
   WorkingStateSource source;
   source.has_room_data = frame.roomData != nullptr;
@@ -184,12 +205,14 @@ int CaptureLiveActorAiQueryInputs(FrameContext& frame) {
                      source.auxiliary_bytes);
     abort();
   }
-  frame.terrainRegions = nullptr;
-  frame.terrain_region_count = 0;
+  frame.terrainRegions.reset();
   if (window->terrain_regions) {
-    frame.terrainRegions = static_cast<std::uint8_t*>(frame.roomData) +
-                           window->terrain_regions->offset;
-    frame.terrain_region_count = window->terrain_regions->count;
+    const auto* regions = static_cast<const std::uint8_t*>(frame.roomData) +
+                          window->terrain_regions->offset;
+    const auto count = std::min<std::size_t>(
+        window->terrain_regions->count,
+        static_cast<std::size_t>(kNavigationGridSide) * kNavigationGridSide);
+    frame.terrainRegions.emplace(regions, regions + count);
   }
   frame.route_gate_ends.reset();
   if (VS::Battle::Ai::routeGates != nullptr) {
@@ -270,7 +293,7 @@ bool LiveHasRoomData(const FrameContext& frame) {
 
 std::optional<std::uint8_t> LiveTerrainRegionCell(FrameContext& frame, int x,
                                                   int z) {
-  if (frame.terrainRegions == nullptr) return std::nullopt;
+  if (!frame.terrainRegions) return std::nullopt;
   const std::uint8_t* cell = FindTerrainRegionCell(frame, x, z);
   if (cell == nullptr) return std::nullopt;
   return *cell;

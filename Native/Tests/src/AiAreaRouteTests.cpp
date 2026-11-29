@@ -855,14 +855,12 @@ namespace {
 struct LiveRouteFixture {
   VS::Battle::Ai::FrameContext frame{};
   std::array<std::uint32_t, 256> routes{};
-  std::uint16_t flags[32][32]{};
-  std::uint16_t heights[32][32]{};
+  VS::Field::TerrainCells& flags = frame.tileFlags.emplace();
+  VS::Field::TerrainCells& heights = frame.heightMap.emplace();
   VS::Battle::Ai::ActorAiState state{};
 
   LiveRouteFixture() {
     frame.roomData = routes.data();
-    frame.tileFlags = flags;
-    frame.heightMap = heights;
     state.tile.word = Tile(10, 10, 0x5A000700);
     state.reserved154_area = 1;
     state.destination.word = Tile(1, 1);

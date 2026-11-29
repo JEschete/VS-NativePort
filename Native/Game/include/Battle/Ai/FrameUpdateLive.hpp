@@ -5,10 +5,12 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <vector>
 
 #include "Actors/ActorInstances.hpp"
 #include "Battle/Ai/FrameUpdate.hpp"
 #include "Battle/Ai/NavigationPrimitives.hpp"
+#include "Field/TerrainHeight.hpp"
 
 namespace VS::Battle::Ai {
 struct ActorAiState;
@@ -56,10 +58,9 @@ struct FrameContext : FrameWork {
   std::array<std::optional<Actors::ActorAiBinding>, kFrameActorSlots>
       actor_bindings{};
   VS::Battle::Ai::RoomAiState* room = nullptr;
-  std::uint16_t (*heightMap)[kNavigationGridSide] = nullptr;
-  std::uint16_t (*tileFlags)[kNavigationGridSide] = nullptr;
-  std::uint8_t* terrainRegions = nullptr;
-  std::size_t terrain_region_count = 0;
+  std::optional<Field::TerrainCells> heightMap;
+  std::optional<Field::TerrainCells> tileFlags;
+  std::optional<std::vector<std::uint8_t>> terrainRegions;
   std::optional<std::array<RouteGateEnd, kRouteGateEndCount>> route_gate_ends;
   std::uint32_t roomBounds = 0;
   std::uint8_t directions[kNavigationDirections]{};
@@ -68,6 +69,7 @@ struct FrameContext : FrameWork {
 
   [[nodiscard]] bool RoomBindingIsCurrent() const;
   [[nodiscard]] ActorAiState* Actor(std::size_t slot) const;
+  [[nodiscard]] std::uint16_t TileFlagsAt(int x, int z) const;
 };
 
 class LiveFrameOperation final : public FrameContext {
@@ -80,17 +82,18 @@ class LiveFrameOperation final : public FrameContext {
   LiveFrameOperation& operator=(LiveFrameOperation&&) = delete;
 };
 
-// The tile's blocked-direction byte in the room's terrain regions; nullptr,
-// with a diagnostic, outside the room or its regions.
+// The frame-owned blocked-direction byte; temporary edits never touch the
+// imported room payload. Refuses coordinates outside the room or its payload.
 [[nodiscard]] std::uint8_t* FindTerrainRegionCell(FrameContext& frame,
                                                   int tile_x, int tile_z);
 
-// Caches the actor and room tables into the frame context; returns the packed
-// room bounds. A room whose auxiliary section cannot hold the terrain region
-// header aborts with a diagnostic.
+// Captures actor/room bindings and owned terrain inputs; returns packed room
+// bounds. An auxiliary section shorter than the region header is refused.
 int CacheLiveActorAiWorkingState(FrameContext& frame);
 // Captures bindings without restarting the movement random stream.
 int CaptureLiveActorAiQueryInputs(FrameContext& frame);
+// Refreshes only the flags changed by a live reservation producer.
+void RefreshLiveFrameTileFlags(FrameContext& frame);
 void RestoreLiveMovementRandomState(std::uint32_t state);
 // Runs the frame's AI stages; a frame with a room map but no room state or
 // linked actor list aborts with a diagnostic.

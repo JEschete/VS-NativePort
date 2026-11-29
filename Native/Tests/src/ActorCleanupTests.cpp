@@ -278,14 +278,14 @@ TEST_CASE(
   auto* state = fixture.AllocateState(1);
   fixture.flags[7][4] = 0xFFFF;
   state->on_moving_platform = 7;
-  VS::Battle::Ai::ReleaseLiveActorAiReservations(state);
+  VS::Battle::Ai::ReleaseLiveActorAiReservations(fixture.frame, state);
   CHECK(state->on_moving_platform == 0);
   CHECK(fixture.flags[7][4] == 0xFF7F);
   VS::Battle::Ai::ForceReleaseLiveActorAiReservations(2);
   CHECK(state->on_moving_platform == 1);
   fixture.room.max_tile_z = 5;
   fixture.flags[7][4] = 0xFFFF;
-  VS::Battle::Ai::ReleaseLiveActorAiReservations(state);
+  VS::Battle::Ai::ReleaseLiveActorAiReservations(fixture.frame, state);
   CHECK(fixture.flags[7][4] == 0xFFFF);
   VS::Battle::Ai::FreeLiveActorAiState(&fixture.actors[1]);
 }

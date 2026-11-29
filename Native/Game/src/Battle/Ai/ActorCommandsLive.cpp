@@ -71,7 +71,8 @@ class LiveActorCommandRoom final : public LiveFrameWorld<ActorCommandRoom> {
       return IsLiveAdjacentTileStepBlocked(Frame(), tile,
                                            static_cast<int>(direction));
     }
-    Require(frame.terrainRegions != nullptr && frame.heightMap != nullptr,
+    const auto terrain = CurrentTerrain(Frame());
+    Require(frame.terrainRegions.has_value() && !terrain.Empty(),
             "AI regional movement requires terrain grids");
     const int x = static_cast<int>(tile & kTileMask);
     const int z = static_cast<int>((tile >> kTileZShift) & kTileMask);
@@ -84,8 +85,8 @@ class LiveActorCommandRoom final : public LiveFrameWorld<ActorCommandRoom> {
       return true;
     }
     const auto current =
-        (frame.heightMap[z][x] >> kTerrainLayerShift) & kTerrainLayerMask;
-    const auto next = (frame.heightMap[z + dz][x + dx] >> kTerrainLayerShift) &
+        (terrain.Cell(x, z) >> kTerrainLayerShift) & kTerrainLayerMask;
+    const auto next = (terrain.Cell(x + dx, z + dz) >> kTerrainLayerShift) &
                       kTerrainLayerMask;
     const std::uint8_t* cell = FindTerrainRegionCell(Frame(), x, z);
     Require(cell != nullptr, "AI regional movement leaves the terrain regions");
@@ -124,7 +125,10 @@ class LiveActorCommandRoom final : public LiveFrameWorld<ActorCommandRoom> {
   }
 
   void ReserveTile(int x, int z) override {
+    Require(Frame().RoomBindingIsCurrent(),
+            "AI tile reservation requires the captured room");
     ReserveLiveAiDestinationTile(x, z);
+    RefreshLiveFrameTileFlags(Frame());
   }
 
  private:

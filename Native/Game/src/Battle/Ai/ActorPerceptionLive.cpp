@@ -245,15 +245,6 @@ CapturedPerceptionSlot CaptureSlot(std::size_t slot,
   return result;
 }
 
-std::optional<PerceptionGrid> CaptureGrid(
-    const std::uint16_t (*source)[kNavigationGridSide]) {
-  static_assert(kNavigationGridSide == Field::kTerrainGridSide);
-  if (source == nullptr) return std::nullopt;
-  PerceptionGrid result{};
-  std::memcpy(result.data(), source, result.size() * sizeof(*source));
-  return result;
-}
-
 bool TryUpdateLiveTargetPerception(VS::Battle::Ai::FrameContext& frame,
                                    ObserverView& view, int target) {
   TargetPerceptionContext world(CaptureLiveTargetPerceptionInputs(frame, view));
@@ -533,8 +524,8 @@ void UpdateListedActor(FrameContext& frame, VS::Battle::Actor& battle) {
 TargetPerceptionInputs CaptureLiveTargetPerceptionInputs(
     VS::Battle::Ai::FrameContext& frame, const PerceptionView& observer) {
   TargetPerceptionInputs inputs;
-  inputs.tile_flags = CaptureGrid(frame.tileFlags);
-  inputs.terrain = CaptureGrid(frame.heightMap);
+  inputs.tile_flags = frame.tileFlags;
+  inputs.terrain = frame.heightMap;
   std::array<CapturedPerceptionSlot, kPerceptionSlots> slots{};
   for (std::size_t slot = 0; slot < slots.size(); ++slot) {
     auto& captured = slots[slot];

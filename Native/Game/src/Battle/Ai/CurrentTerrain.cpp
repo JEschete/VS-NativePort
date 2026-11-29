@@ -26,10 +26,10 @@
 namespace VS::Battle::Ai {
 Field::TerrainGrid CurrentTerrain(
     VS::Battle::Ai::FrameContext& frame) noexcept {
-  if (frame.heightMap == nullptr) return {};
+  if (!frame.heightMap) return {};
   return Field::TerrainGrid{
       std::span<const Field::TerrainRow, Field::kTerrainGridSide>(
-          frame.heightMap, Field::kTerrainGridSide)};
+          *frame.heightMap)};
 }
 
 FlightNeighborhood ActorFlightNeighborhood(

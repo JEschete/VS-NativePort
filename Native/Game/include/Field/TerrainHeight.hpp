@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -14,6 +15,11 @@
 namespace VS::Field {
 inline constexpr int kTerrainGridSide = 32;
 using TerrainRow = std::uint16_t[kTerrainGridSide];
+using TerrainCells = std::array<TerrainRow, kTerrainGridSide>;
+
+// Copies a full-size source grid while it is alive; a null source has no map.
+[[nodiscard]] std::optional<TerrainCells> CaptureTerrainCells(
+    const TerrainRow* source);
 
 // Read-only view of a room's 32x32 terrain cells, indexed [z][x]. Each cell
 // packs a signed height (bits 0-9, in 64-unit steps), a slope layer (bits

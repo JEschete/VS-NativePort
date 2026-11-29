@@ -19,6 +19,7 @@
 #include "Battle/Ai/ActorCleanupLive.hpp"
 #include "Battle/Ai/ActorState.hpp"
 #include "Battle/Ai/AiState.hpp"
+#include "Battle/Ai/FrameUpdateLive.hpp"
 #include "Battle/Ai/Navigation.hpp"
 #include "Legacy/Psx.hpp"
 
@@ -782,7 +783,8 @@ TEST_CASE("Live reservation release reads the room's tile range bytes",
   state->next_tile.word = static_cast<std::uint32_t>(x | (z << 16));
   VS::Battle::Ai::tileFlagMap = flags;
   VS::Battle::Ai::roomAiState = &room;
-  ai::ReleaseLiveActorAiReservations(state.get());
+  ai::FrameContext frame;
+  ai::ReleaseLiveActorAiReservations(frame, state.get());
   VS::Battle::Ai::tileFlagMap = saved_flags;
   VS::Battle::Ai::roomAiState = saved_room;
   CHECK(flags[z][x] == (released ? 0xFF7F : 0xFFFF));
