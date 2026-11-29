@@ -136,6 +136,11 @@ struct GroundFixture {
               0);
   }
 
+  void BindAiState(std::size_t index) {
+    REQUIRE(VS::Actors::BindLiveActorAiState(
+        VS::Actors::LiveActorIdentity(&actors[index]), &states[index]));
+  }
+
   void CaptureActors() {
     frame.models = VS::Battle::Ai::CaptureLiveFrameModelInputs();
     frame.roster = VS::Battle::Ai::CaptureLiveFrameRoster();
@@ -1220,6 +1225,7 @@ TEST_CASE("Near target gating preserves the actual strict hundred cutoff",
 TEST_CASE("Actor contact release clears the reserved moving-platform bit",
           "[ai][contact-release][occupancy-red]") {
   GroundFixture fixture;
+  fixture.BindAiState(1);
   fixture.actors[1].command_opcode = 11;
   fixture.states[1].next_tile.word = 2u << 8;
   fixture.models[1].instance.support_layer = 0;
@@ -1256,6 +1262,7 @@ TEST_CASE(
     "Actor contact release retains every command contact and support gate",
     "[ai][contact-release]") {
   GroundFixture fixture;
+  fixture.BindAiState(1);
   for (unsigned command = 0; command < 256; ++command) {
     fixture.actors[1].command_opcode = static_cast<std::uint8_t>(command);
     for (unsigned layer = 0; layer < 16; ++layer) {
@@ -1270,6 +1277,9 @@ TEST_CASE(
 TEST_CASE("Actor contact release preserves source no-state and no-room gates",
           "[ai][contact-release]") {
   GroundFixture fixture;
+  fixture.BindAiState(1);
+  const auto identity = VS::Actors::LiveActorIdentity(&fixture.actors[1]);
+  REQUIRE(VS::Actors::UnbindLiveActorAiState(identity, &fixture.states[1]));
   VS::Battle::actors[1] = nullptr;
   VS::Battle::Ai::actorAiStates[1] = nullptr;
   fixture.room.reserved_e_prefix[0] = 0xA5;
@@ -1277,6 +1287,7 @@ TEST_CASE("Actor contact release preserves source no-state and no-room gates",
   CHECK(fixture.room.reserved_e_prefix[0] == 0xA5);
   VS::Battle::actors[1] = &fixture.actors[1];
   VS::Battle::Ai::actorAiStates[1] = &fixture.states[1];
+  REQUIRE(VS::Actors::BindLiveActorAiState(identity, &fixture.states[1]));
   fixture.actors[1].command_opcode = 11;
   fixture.states[1].next_tile.word = 0x200;
   VS::Battle::Ai::roomAiState = nullptr;
