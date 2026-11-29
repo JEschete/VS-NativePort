@@ -2,9 +2,11 @@
 
 ## Current state
 
-Source revision: `d46baf6b8159af5ec09912b47a871605758cd963`.
+Source revision: `9703e412ca75777e400391fcced298bd9f7da271`.
 
 [#57](https://github.com/JEschete/VS-NativePort/issues/57) remains open. The planner's explicit-workspace path and captured-frame candidate scoring/readiness have advanced: candidate scores consume captured conditions and classifications; readiness consumes captured action-usability inputs and validates room generation and roster actor identity before using captured hostile state. Frame-driven candidate simulation now passes its captured frame into action preview; actor, weapon-drawn and spawn queries resolve through captured planning bindings and refuse retired or mismatched actors.
+
+Frame-driven candidate simulation and action preview now share one checked resolver for captured planning-actor bindings. It rejects stale room-bound contexts, invalid or duplicate actor IDs, retired bindings and actor-table replacements rather than selecting another actor.
 
 ## Work in progress
 
@@ -21,6 +23,6 @@ Source revision: `d46baf6b8159af5ec09912b47a871605758cd963`.
 
 ## Open limits
 
-Frame capture is not yet end-to-end query ownership. `LiveCandidateSimulation` still reads actor records globally; frame-aware `LiveWorld` validates its captured binding against the live actor table and still uses global model/pose and collision callbacks. The original module entrypoints remain on the compatibility overloads. This slice does not establish full preview/hit parity, interleaved context ownership, full combat behavior, or issue completion.
+Frame capture is not yet end-to-end query ownership. The legacy unframed `LiveCandidateSimulation` path still reads actor records globally; frame-driven candidate positions use captured model inputs but still validate against the live actor table. Frame-aware `LiveWorld` still uses global model/pose and collision callbacks. The original module entrypoints remain on the compatibility overloads. This slice does not establish full preview/hit parity, interleaved context ownership, full combat behavior, or issue completion.
 
 Keep `resources\rood-reverse` read-only and disc-derived captures, data, dumps and BIOS files out of commits or issue attachments. Evidence belongs on the issue, not in this handoff.
