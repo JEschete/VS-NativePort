@@ -24,9 +24,9 @@ namespace VS::Battle::Ai {
 [[nodiscard]] bool IsLiveActionCooldownReady(
     const VS::Battle::Ai::ActorAiState* state,
     const VS::Battle::Ai::ActionCandidateRecord* candidate);
-// Whether a hostile actor stands next to gimmick `target`; the original
-// returns zero in that case.
-[[nodiscard]] bool HasLiveNearbyEnemy(const VS::Battle::Ai::ActorAiState* state,
+// Whether a hostile actor stands next to captured gimmick `target`.
+[[nodiscard]] bool HasLiveNearbyEnemy(const VS::Battle::Ai::FrameContext& frame,
+                                      const VS::Battle::Ai::ActorAiState* state,
                                       int target);
 [[nodiscard]] bool CanExecuteLiveActionCandidate(
     const VS::Battle::Ai::FrameContext& frame,

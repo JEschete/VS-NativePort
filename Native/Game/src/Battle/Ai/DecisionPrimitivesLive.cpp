@@ -13,8 +13,6 @@
 #include <span>
 #include <type_traits>
 
-#include "Actors/ActorRecord.hpp"
-#include "Actors/ActorSpawningLive.hpp"
 #include "Battle/Action.hpp"
 #include "Battle/ActionTable.hpp"
 #include "Battle/Actor.hpp"
@@ -84,36 +82,6 @@ std::int16_t SignedHalf(int value) {
   return std::bit_cast<std::int16_t>(static_cast<std::uint16_t>(value));
 }
 
-// The battle actor list as the gimmick proximity check reads it.
-class LiveActorProximity {
- public:
-  explicit LiveActorProximity(const VS::Battle::Ai::ActorAiState& state) {
-    for (const VS::Battle::Actor* actor = VS::Battle::actors[0];
-         actor != nullptr;
-         actor = VS::Actors::ResolveLiveActorInstance(actor->next)) {
-      Require(count_ < actors_.size() && actor->id >= 0 &&
-                  actor->id < kCandidateTargetSlots,
-              "AI proximity check requires a bounded battle actor list");
-      const auto id = static_cast<std::size_t>(actor->id);
-      ActorProximity& entry = actors_.at(count_++);
-      entry.classification = state.relations[id].classification;
-      if (const VS::Actors::ActorRecord* record =
-              VS::Actors::actorRecords[id]) {
-        entry.tile = GridTile{.x = record->instance.current_tile_x,
-                              .z = record->instance.current_tile_z};
-      }
-    }
-  }
-
-  [[nodiscard]] std::span<const ActorProximity> Actors() const {
-    return std::span(actors_).first(count_);
-  }
-
- private:
-  std::array<ActorProximity, kCandidateTargetSlots> actors_{};
-  std::size_t count_ = 0;
-};
-
 class FrameActorProximity {
  public:
   FrameActorProximity(const VS::Battle::Ai::FrameContext& frame,
@@ -139,18 +107,6 @@ class FrameActorProximity {
   std::array<ActorProximity, kCandidateTargetSlots> actors_{};
   std::size_t count_ = 0;
 };
-
-std::optional<bool> LiveHostileNear(const VS::Battle::Ai::ActorAiState& state,
-                                    unsigned target) {
-  const VS::Field::GimmickInstance* gimmick =
-      VS::Field::gimmickInstances[target];
-  Require(gimmick != nullptr, "AI proximity check requires a target gimmick");
-  const LiveActorProximity actors(state);
-  return HasNearbyEnemy(
-      GridTile{.x = static_cast<std::uint8_t>(gimmick->tile_x),
-               .z = static_cast<std::uint8_t>(gimmick->tile_z)},
-      actors.Actors());
-}
 
 std::optional<bool> FrameHostileNear(const VS::Battle::Ai::FrameContext& frame,
                                      const VS::Battle::Ai::ActorAiState& state,
@@ -268,11 +224,12 @@ bool IsLiveActionCooldownReady(
                                HasGimmick(typed.TargetId()));
 }
 
-bool HasLiveNearbyEnemy(const VS::Battle::Ai::ActorAiState* state, int target) {
+bool HasLiveNearbyEnemy(const VS::Battle::Ai::FrameContext& frame,
+                        const VS::Battle::Ai::ActorAiState* state, int target) {
   Require(target >= 0 && target < kCandidateTargetSlots,
           "AI proximity check requires a target in the gimmick table");
   const std::optional<bool> hostile_near =
-      LiveHostileNear(StateOf(state), static_cast<unsigned>(target));
+      FrameHostileNear(frame, StateOf(state), static_cast<unsigned>(target));
   Require(hostile_near.has_value(),
           "AI proximity check requires each hostile actor's model");
   return *hostile_near;
