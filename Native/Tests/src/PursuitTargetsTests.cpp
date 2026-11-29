@@ -15,6 +15,7 @@
 #include "Battle/Damage.hpp"
 #include "Field/Gimmicks.hpp"
 #include "Field/Mpd.hpp"
+#include "Field/PlatformPlacementLive.hpp"
 #include "Field/Room.hpp"
 #include "Legacy/Psx.hpp"
 
@@ -94,6 +95,7 @@ struct PursuitFixture {
     gates[group * 4 + 2].tile_x = static_cast<std::uint8_t>(12 + group);
     gates[group * 4 + 2].tile_z = static_cast<std::uint8_t>(9 + group);
     frame.route_gate_ends = VS::Battle::Ai::DecodeRouteGateEnds(gates);
+    frame.moving_platforms = VS::Field::CaptureLiveMovingPlatformQueryInputs();
   }
 };
 }  // namespace
@@ -146,6 +148,7 @@ TEST_CASE("Pursuit refresh resolves current and planned moving-platform gates",
   const unsigned group = GENERATE(0u, 3u);
   PursuitFixture fixture;
   fixture.SetPlatform(group);
+  VS::Field::roomData.moving_platforms = nullptr;
   auto& model = fixture.models[1].instance;
   model.movement_mode = planned ? 1 : 0;
   model.current_tile_layer = model.previous_tile_layer =
@@ -206,6 +209,7 @@ TEST_CASE("Approach platform selection preserves the original other tile bytes",
   PursuitFixture fixture;
   fixture.UseVisibleInactiveTarget();
   fixture.SetPlatform(0);
+  VS::Field::roomData.moving_platforms = nullptr;
   fixture.models[1].instance.movement_mode = branch == 1 ? 0 : 1;
   fixture.models[1].instance.previous_tile_layer = 2;
   fixture.models[1].instance.support_layer = 2;

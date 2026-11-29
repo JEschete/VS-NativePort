@@ -21,7 +21,6 @@
 #include "Battle/Ai/MovementBehaviorLive.hpp"
 #include "Battle/Ai/Navigation.hpp"
 #include "Core/Diagnostics.hpp"
-#include "Field/PlatformPlacementLive.hpp"
 #include "Legacy/Psx.hpp"
 
 using VS::Core::Gte::SVECTOR;
@@ -168,11 +167,12 @@ class LiveAreaRouteWorld final : public LiveFrameWorld<AreaRouteWorld> {
   }
   [[nodiscard]] std::vector<Field::PlatformContact> PlatformPositions()
       const override {
-    return Field::CollectLiveMovingPlatformPositions();
+    return Field::CollectMovingPlatformPositions(
+        Frame().PlatformInputs().View());
   }
   [[nodiscard]] std::optional<std::uint16_t> PlatformDwellTicks(
       int platform) const override {
-    return Field::LiveMovingPlatformDwellTicks(platform);
+    return Frame().PlatformInputs().DwellTicks(platform);
   }
   [[nodiscard]] std::optional<std::uint8_t> ClosedGates() const override {
     if (!Frame().room) return std::nullopt;
@@ -260,7 +260,8 @@ std::optional<int> FindLiveRouteGateLink(VS::Battle::Ai::FrameContext& frame,
                                          bool match_entry_end) {
   const auto& ends = frame.route_gate_ends;
   if (!ends) return std::nullopt;
-  const auto positions = Field::CollectLiveMovingPlatformPositions();
+  const auto positions =
+      Field::CollectMovingPlatformPositions(frame.PlatformInputs().View());
   return FindRouteGateAtTile(*ends, positions, tile, match_entry_end);
 }
 

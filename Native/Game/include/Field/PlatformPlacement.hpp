@@ -36,6 +36,15 @@ struct PlatformContact {
                          const PlatformContact&) = default;
 };
 
+struct MovingPlatformWaypoint {
+  std::int32_t x = 0;
+  std::int32_t y = 0;
+  std::int32_t z = 0;
+  std::int32_t dwell_ticks = 0;
+  friend bool operator==(const MovingPlatformWaypoint&,
+                         const MovingPlatformWaypoint&) = default;
+};
+
 struct MovingPlatformRoom {
   std::span<const MovingPlatformPose> platforms;
   std::span<const std::int16_t> bounce_offsets;
@@ -44,9 +53,27 @@ struct MovingPlatformRoom {
 struct MovingPlatformQueryInputs {
   std::vector<MovingPlatformPose> platforms;
   std::vector<std::int16_t> bounce_offsets;
+  std::vector<std::optional<MovingPlatformWaypoint>> target_waypoints{};
+  std::vector<std::optional<std::uint16_t>> dwell_ticks{};
 
   [[nodiscard]] MovingPlatformRoom View() const {
     return {.platforms = platforms, .bounce_offsets = bounce_offsets};
+  }
+
+  [[nodiscard]] std::optional<MovingPlatformWaypoint> TargetWaypoint(
+      int index) const {
+    if (index < 0 ||
+        static_cast<std::size_t>(index) >= target_waypoints.size()) {
+      return std::nullopt;
+    }
+    return target_waypoints[static_cast<std::size_t>(index)];
+  }
+
+  [[nodiscard]] std::optional<std::uint16_t> DwellTicks(int index) const {
+    if (index < 0 || static_cast<std::size_t>(index) >= dwell_ticks.size()) {
+      return std::nullopt;
+    }
+    return dwell_ticks[static_cast<std::size_t>(index)];
   }
 };
 
@@ -145,15 +172,6 @@ MovingPlatformInitialization InitializeMovingPlatforms(
     const MovingPlatformRoom& room, std::uint16_t entrance_flags);
 std::vector<PlatformContact> CollectMovingPlatformPositions(
     const MovingPlatformRoom& room);
-
-struct MovingPlatformWaypoint {
-  std::int32_t x = 0;
-  std::int32_t y = 0;
-  std::int32_t z = 0;
-  std::int32_t dwell_ticks = 0;
-  friend bool operator==(const MovingPlatformWaypoint&,
-                         const MovingPlatformWaypoint&) = default;
-};
 
 struct MovingPlatformWaypointSelection {
   std::size_t index = 0;

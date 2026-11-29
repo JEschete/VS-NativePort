@@ -149,8 +149,10 @@ work through their path/decision callbacks. The native room retains only continu
 rejects stale work/RNG publication, and checked AI bindings reject component replacement at the same address.
 Cache entry restarts movement RNG while preserving its budget/probe continuation. Frames own tile flags,
 special heights, bounded direction payloads, room bounds/ceiling/contact values, decoded area routes, route-step
-codes, gate ends, eight waypoints and four patrol rows. Navigation queries read those captured values; checked
-room mutation bindings remain separate. Contact producers merge with current room writes and refresh only their
+codes, gate ends, eight waypoints, four patrol rows and platform poses/bounce/target/dwell values. Navigation
+queries read those captured values; malformed platform imports retain a deferred error, and target/dwell/route
+queries preserve their distinct source capacities. Checked room mutation bindings remain separate.
+Contact producers merge with current room writes and refresh only their
 own room projection. Reservation release also refreshes that frame's flags. Height-filtered direction edits
 remain query-local, and derived room construction refreshes inputs without restarting RNG.
 Open work: [#57](https://github.com/JEschete/VS-NativePort/issues/57) (remaining frame input ownership and post-callback mutation

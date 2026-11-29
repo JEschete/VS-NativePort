@@ -548,6 +548,14 @@ CaptureLiveMovingPlatformQueryInputs() {
   static_cast<void>(LivePlatforms(inputs.platforms));
   inputs.bounce_offsets.assign(kPlatformBounceOffsets.begin(),
                                kPlatformBounceOffsets.end());
+  inputs.target_waypoints.reserve(records.size());
+  inputs.dwell_ticks.reserve(records.size());
+  for (std::size_t index = 0; index < records.size(); ++index) {
+    inputs.target_waypoints.push_back(
+        LiveMovingPlatformTargetWaypoint(static_cast<int>(index)));
+    inputs.dwell_ticks.push_back(
+        LiveMovingPlatformDwellTicks(static_cast<int>(index)));
+  }
   return inputs;
 }
 

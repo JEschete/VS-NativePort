@@ -34,6 +34,7 @@
 #include "Battle/Damage.hpp"
 #include "Core/Diagnostics.hpp"
 #include "Field/Gimmicks.hpp"
+#include "Field/PlatformPlacementLive.hpp"
 #include "Field/Room.hpp"
 #include "Items/ItemRecords.hpp"
 #include "Legacy/Psx.hpp"
@@ -156,6 +157,15 @@ std::uint16_t FrameContext::TileFlagsAt(int x, int z) const {
   return (*tileFlags)[static_cast<std::size_t>(z)][static_cast<std::size_t>(x)];
 }
 
+const Field::MovingPlatformQueryInputs& FrameContext::PlatformInputs() const {
+  if (!moving_platforms) {
+    Core::Errorf("ai", "AI platform query refused its captured inputs: %s",
+                 moving_platforms.error().c_str());
+    std::abort();
+  }
+  return *moving_platforms;
+}
+
 ActorAiState* FrameContext::Actor(std::size_t slot) const {
   if (slot >= kFrameActorSlots) {
     Core::Errorf("ai", "AI query actor slot is out of bounds: slot=%zu", slot);
@@ -271,6 +281,7 @@ int CaptureLiveActorAiQueryInputs(FrameContext& frame) {
   std::copy_n(VS::Battle::Ai::routeStepDirections.begin(),
               frame.route_step_directions.size(),
               frame.route_step_directions.begin());
+  frame.moving_platforms = Field::CaptureLiveMovingPlatformQueryInputs();
   frame.roomBounds = window->room_bounds;
   return static_cast<int>(frame.roomBounds);
 }

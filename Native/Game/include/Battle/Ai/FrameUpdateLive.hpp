@@ -4,7 +4,9 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <expected>
 #include <optional>
+#include <string>
 #include <vector>
 
 #include "Actors/ActorInstances.hpp"
@@ -12,6 +14,7 @@
 #include "Battle/Ai/FrameUpdate.hpp"
 #include "Battle/Ai/NavigationPrimitives.hpp"
 #include "Battle/Ai/Waypoints.hpp"
+#include "Field/PlatformPlacement.hpp"
 #include "Field/TerrainHeight.hpp"
 
 namespace VS::Battle::Ai {
@@ -77,6 +80,7 @@ struct FrameContext : FrameWork {
   std::optional<RoomPatrolRoutes> patrol_routes;
   std::optional<std::array<std::uint16_t, kRoomWaypointCount>> waypoints;
   std::array<std::uint8_t, kAreaRouteStepDirections> route_step_directions{};
+  std::expected<Field::MovingPlatformQueryInputs, std::string> moving_platforms;
   std::uint32_t roomBounds = 0;
   std::uint8_t directions[kNavigationDirections]{};
   std::uint64_t room_generation = 0;
@@ -85,6 +89,7 @@ struct FrameContext : FrameWork {
   [[nodiscard]] RoomAiState* RoomForMutation() const;
   [[nodiscard]] ActorAiState* Actor(std::size_t slot) const;
   [[nodiscard]] std::uint16_t TileFlagsAt(int x, int z) const;
+  [[nodiscard]] const Field::MovingPlatformQueryInputs& PlatformInputs() const;
 };
 
 class LiveFrameOperation final : public FrameContext {

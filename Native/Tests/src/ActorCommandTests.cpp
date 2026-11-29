@@ -20,6 +20,7 @@
 #include "Battle/Ai/ActorState.hpp"
 #include "Battle/Ai/AiState.hpp"
 #include "Battle/Ai/AiViews.hpp"
+#include "Battle/Ai/AreaRouteLive.hpp"
 #include "Battle/Ai/CurrentTerrain.hpp"
 #include "Battle/Ai/FrameUpdateLive.hpp"
 #include "Battle/Ai/GroundNavigationLive.hpp"
@@ -31,6 +32,7 @@
 #include "Battle/Damage.hpp"
 #include "Core/Memory/HeapLive.hpp"
 #include "Field/Gimmicks.hpp"
+#include "Field/PlatformPlacementLive.hpp"
 #include "Field/RoomLoadingLiveState.hpp"
 #include "Legacy/Psx.hpp"
 
@@ -248,6 +250,10 @@ struct RoomCommandFixture : CommandFixture {
       VS::Battle::Ai::directionDeltas;
   decltype(VS::Battle::Ai::routeStepDirections) saved_route_steps =
       VS::Battle::Ai::routeStepDirections;
+  decltype(VS::Field::platformBounceFrames) saved_platform_bounce =
+      VS::Field::platformBounceFrames;
+  decltype(VS::Field::platformFreezeFrames) saved_platform_freeze =
+      VS::Field::platformFreezeFrames;
   VS::Field::MpdCollisionHeader dimensions{2, 2, 0, 4};
   alignas(VS::Core::Memory::kHeapUnitBytes)
       std::array<std::byte, VS::Core::Memory::kHeapUnitBytes * 3072> arena{};
@@ -295,6 +301,8 @@ struct RoomCommandFixture : CommandFixture {
     std::copy(saved_directions.begin(), saved_directions.end(),
               VS::Battle::Ai::directionDeltas.begin());
     VS::Battle::Ai::routeStepDirections = saved_route_steps;
+    VS::Field::platformBounceFrames = saved_platform_bounce;
+    VS::Field::platformFreezeFrames = saved_platform_freeze;
   }
 };
 }  // namespace
@@ -594,6 +602,114 @@ TEST_CASE("AI direction captures preserve short payloads and bound long ones",
   const auto expected =
       bytes >= 4 ? std::optional<std::uint8_t>(0x40) : std::nullopt;
   CHECK(VS::Battle::Ai::LiveTerrainRegionCell(frame, 1, 1) == expected);
+}
+
+namespace {
+void CaptureIndependentPlatformFrames(VS::Battle::Ai::FrameContext& first,
+                                      VS::Battle::Ai::FrameContext& second) {
+  std::array<VS::Field::MpdMovingPlatform, 1> platforms{};
+  std::array<std::uint8_t, VS::Battle::Ai::kTerrainRegionOffset + 4>
+      auxiliary{};
+  RoomCommandFixture fixture;
+  fixture.InitializeRoom(auxiliary);
+  VS::Field::roomData.moving_platforms = platforms.data();
+  VS::Field::roomData.header.moving_platforms_length = sizeof(platforms);
+  VS::Field::platformBounceFrames[0] = 7;
+  VS::Field::platformFreezeFrames = 0;
+  auto& platform = platforms[0];
+  platform.position_x = 2 << 19;
+  platform.position_z = 1 << 19;
+  platform.waypoints[0].vx = 200;
+  platform.waypoints[1].vx = 500;
+  platform.is_waiting = 1;
+  platform.motion_ticks = 41;
+  VS::Battle::Ai::routeGates[0].tile_x = 1;
+  VS::Battle::Ai::routeGates[0].tile_z = 1;
+  VS::Battle::Ai::routeGates[1].tile_x = 2;
+  VS::Battle::Ai::routeGates[1].tile_z = 1;
+  VS::Battle::Ai::CaptureLiveActorAiQueryInputs(first);
+  REQUIRE(VS::Field::SetLiveMovingPlatformActor(0, 1));
+  platform.position_x = 5 << 19;
+  platform.current_waypoint = 1;
+  platform.is_waiting = 0;
+  VS::Battle::Ai::CaptureLiveActorAiQueryInputs(second);
+}
+}  // namespace
+
+TEST_CASE("AI platform queries keep independent inputs after room teardown",
+          "[ai][frame-platform][room-context][issue-57]") {
+  VS::Battle::Ai::FrameContext first;
+  VS::Battle::Ai::FrameContext second;
+  CaptureIndependentPlatformFrames(first, second);
+  const auto& first_inputs = first.PlatformInputs();
+  const auto& second_inputs = second.PlatformInputs();
+  CHECK(VS::Field::CollectMovingPlatformPositions(first_inputs.View()) ==
+        std::vector<VS::Field::PlatformContact>{{256, 0, 128, 0}});
+  CHECK(VS::Field::CollectMovingPlatformPositions(second_inputs.View()) ==
+        std::vector<VS::Field::PlatformContact>{{640, 8, 128, 0}});
+  CHECK(first_inputs.TargetWaypoint(0) ==
+        VS::Field::MovingPlatformWaypoint{200, 0, 0, 0});
+  CHECK(second_inputs.TargetWaypoint(0) ==
+        VS::Field::MovingPlatformWaypoint{500, 0, 0, 0});
+  CHECK(first_inputs.DwellTicks(0) == 41);
+  CHECK_FALSE(second_inputs.DwellTicks(0));
+  CHECK(VS::Battle::Ai::FindLiveRouteGateLink(first, 0x00010001, true) == 0);
+  CHECK(VS::Battle::Ai::FindLiveRouteGateLink(second, 0x00010001, true) == -1);
+}
+
+TEST_CASE("AI platform captures preserve distinct consumer capacities",
+          "[ai][frame-platform][room-context][issue-57]") {
+  const std::size_t count =
+      GENERATE(std::size_t{4}, std::size_t{13},
+               std::size(VS::Field::platformBounceFrames));
+  std::vector<VS::Field::MpdMovingPlatform> platforms(count);
+  RoomCommandFixture fixture;
+  fixture.InitializeRoom({});
+  VS::Field::roomData.moving_platforms = platforms.data();
+  VS::Field::roomData.header.moving_platforms_length =
+      static_cast<std::uint32_t>(count * sizeof(platforms.front()));
+  std::fill(VS::Field::platformBounceFrames.begin(),
+            VS::Field::platformBounceFrames.end(), 7);
+  for (auto& platform : platforms) {
+    platform.is_waiting = 1;
+    platform.motion_ticks = 33;
+    platform.waypoints[0].vx = 123;
+  }
+  VS::Battle::Ai::FrameContext frame;
+  VS::Battle::Ai::CaptureLiveActorAiQueryInputs(frame);
+  frame.route_gate_ends.emplace();
+  const auto& inputs = frame.PlatformInputs();
+  CHECK(VS::Field::CollectMovingPlatformPositions(inputs.View()).size() ==
+        count);
+  CHECK(inputs.TargetWaypoint(static_cast<int>(count - 1)) ==
+        VS::Field::MovingPlatformWaypoint{123, 0, 0, 0});
+  const auto dwell =
+      count == 4 ? std::optional<std::uint16_t>(33) : std::nullopt;
+  CHECK(inputs.DwellTicks(0) == dwell);
+  const auto link = count == 4 ? std::optional<int>(0) : std::nullopt;
+  CHECK(VS::Battle::Ai::FindLiveRouteGateLink(frame, 0, true) == link);
+}
+
+TEST_CASE("AI capture retains malformed platform errors without eager use",
+          "[ai][frame-platform][room-context][issue-57]") {
+  const int malformed = GENERATE(0, 1, 2);
+  std::vector<VS::Field::MpdMovingPlatform> platforms(
+      std::size(VS::Field::platformBounceFrames) + 1);
+  RoomCommandFixture fixture;
+  fixture.InitializeRoom({});
+  VS::Field::roomData.moving_platforms =
+      malformed == 2 ? nullptr : platforms.data();
+  VS::Field::roomData.header.moving_platforms_length =
+      static_cast<std::uint32_t>(
+          malformed == 0
+              ? sizeof(platforms.front()) - 1
+              : (malformed == 1 ? platforms.size() * sizeof(platforms.front())
+                                : sizeof(platforms.front())));
+  VS::Battle::Ai::FrameContext frame;
+  VS::Battle::Ai::CaptureLiveActorAiQueryInputs(frame);
+  CHECK_FALSE(frame.moving_platforms);
+  CHECK(frame.TileFlagsAt(1, 1) == VS::Battle::Ai::tileFlagMap[1][1]);
+  CHECK_FALSE(VS::Battle::Ai::FindLiveRouteGateLink(frame, 0, true));
 }
 
 namespace {

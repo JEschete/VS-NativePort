@@ -36,7 +36,6 @@
 #include "Core/Diagnostics.hpp"
 #include "Core/Math/Distance.hpp"
 #include "Field/Gimmicks.hpp"
-#include "Field/PlatformPlacementLive.hpp"
 
 using VS::Core::Gte::SVECTOR;
 
@@ -301,7 +300,7 @@ class LiveMovementHost final : public LiveFrameWorld<MovementHost> {
   }
   [[nodiscard]] std::optional<RouteGate> PlatformRouteGate(
       int group) const override {
-    const auto waypoint = Field::LiveMovingPlatformTargetWaypoint(group);
+    const auto waypoint = Frame().PlatformInputs().TargetWaypoint(group);
     if (!waypoint) return std::nullopt;
     const auto end =
         FindLiveNearestRouteGateEnd(Frame(), group, waypoint->x, waypoint->z);

@@ -27,7 +27,6 @@
 #include "Battle/Ai/RadialMovementLive.hpp"
 #include "Battle/Damage.hpp"
 #include "Core/Diagnostics.hpp"
-#include "Field/PlatformPlacementLive.hpp"
 #include "Legacy/Psx.hpp"
 
 namespace VS::Battle::Ai {
@@ -112,7 +111,8 @@ class LiveFlightWorld final : public LiveFrameWorld<FlightMovementWorld> {
   }
   [[nodiscard]] std::vector<Field::PlatformContact> PlatformPositions()
       const override {
-    return Field::CollectLiveMovingPlatformPositions();
+    return Field::CollectMovingPlatformPositions(
+        Frame().PlatformInputs().View());
   }
   void RewindActors() override { cursor_ = VS::Actors::LiveActorIdentityAt(0); }
   [[nodiscard]] std::optional<int> NextActor() override {
