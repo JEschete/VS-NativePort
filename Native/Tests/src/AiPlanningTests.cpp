@@ -1051,21 +1051,40 @@ TEST_CASE("Candidate evaluation uses the captured actor conditions",
 TEST_CASE("Aimed candidate target positions come from the captured frame model",
           "[ai][planning][candidate-evaluation-live]") {
   decltype(VS::Actors::actorRecords) saved_models = VS::Actors::actorRecords;
+  decltype(VS::Battle::actors) saved_actors = VS::Battle::actors;
   struct RestoreModels {
     decltype(VS::Actors::actorRecords)& table;
     decltype(VS::Actors::actorRecords) saved;
-    ~RestoreModels() { table = saved; }
-  } restore{VS::Actors::actorRecords, saved_models};
+    decltype(VS::Battle::actors)& actors;
+    decltype(VS::Battle::actors) saved_actors;
+    ~RestoreModels() {
+      table = saved;
+      actors = saved_actors;
+    }
+  } restore{VS::Actors::actorRecords, saved_models, VS::Battle::actors,
+            saved_actors};
   VS::Actors::actorRecords.fill(nullptr);
+  std::fill(std::begin(VS::Battle::actors), std::end(VS::Battle::actors),
+            nullptr);
   VS::Actors::ActorRecord live_target{};
   live_target.instance.position.vx = 90;
   live_target.instance.position.vy = 91;
   live_target.instance.position.vz = 92;
   VS::Actors::actorRecords[3] = &live_target;
+  VS::Battle::Actor captured_actor{};
+  VS::Battle::Actor replacement_actor{};
+  VS::Battle::ActorStats stats{};
+  captured_actor.id = replacement_actor.id = 3;
+  captured_actor.stats = replacement_actor.stats = &stats;
+  VS::Battle::actors[3] = &captured_actor;
 
   VS::Battle::Ai::FrameContext frame;
   frame.room_generation =
       VS::Battle::Ai::CaptureLiveFrameContinuation().room_generation;
+  VS::Battle::Ai::FramePlanningActors planning{};
+  planning.entries[0] = {.binding = {.actor = &captured_actor}, .actor_id = 3};
+  planning.count = 1;
+  frame.planning_actors = planning;
   VS::Battle::Ai::FrameModelInputs snapshot{};
   snapshot.position.x = 10;
   snapshot.position.y = 20;
@@ -1073,6 +1092,8 @@ TEST_CASE("Aimed candidate target positions come from the captured frame model",
   frame.models[3] = snapshot;
   CHECK((VS::Battle::Ai::CaptureLiveCandidateTargetPosition(frame, 3) ==
          VS::Battle::TargetPoint{10, 20, 30, 0}));
+  VS::Battle::actors[3] = &replacement_actor;
+  CHECK_FALSE(VS::Battle::Ai::CaptureLiveCandidateTargetPosition(frame, 3));
   CHECK_FALSE(VS::Battle::Ai::CaptureLiveCandidateTargetPosition(frame, 16));
   ++frame.room_generation;
   CHECK_FALSE(VS::Battle::Ai::CaptureLiveCandidateTargetPosition(frame, 3));
