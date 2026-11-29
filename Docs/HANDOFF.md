@@ -2,31 +2,25 @@
 
 ## Current state
 
-On source revision `5a48df956912c3bd267ab8502f068b4059adc586`, the high-level planner keeps projected simulation stats in its call-local workspace across repeated steps. Restrictions and action-slot usability read projected values without mutating live `ActorStats`; legacy no-workspace entrypoints retain their compatibility behavior. Candidate scoring now consumes actor conditions, target classifications and action-cost flags from its captured frame roster. Verification and exact-head CI evidence are recorded in [#57's latest progress comment](https://github.com/JEschete/VS-NativePort/issues/57#issuecomment-7262999286). Keep #57 open.
+Source revision: `aafd361af44a977ce6a197037dacfeba519ef934`.
 
-Earlier #57 work remains: frame-owned engaged-list links use actor IDs and validate membership before publication; frame-driven joins, perception unlink, engagement animation, room readiness, scheduler/perception inputs, special-actor identities, and engagement values use captured inputs and checked bindings. Frames own bounded actor order, command state, AI dimensions, staged positions and distance rows. Target perception owns models, poses, shapes, grids and occluders. Movement, motion, death settling, shadows, platforms and gimmicks use local collision inputs/work; retired probe/support globals remain retired.
+[#57](https://github.com/JEschete/VS-NativePort/issues/57) remains open. The planner's explicit-workspace path and captured-frame candidate scoring/readiness have advanced: candidate scores consume captured conditions and classifications; readiness consumes captured action-usability inputs and validates room generation and roster actor identity before using captured hostile state. The latest evidence is on [#57](https://github.com/JEschete/VS-NativePort/issues/57#issuecomment-7263436229).
 
 ## Work in progress
 
-[#57](https://github.com/JEschete/VS-NativePort/issues/57) remains open:
-
-- The high-level planner no longer publishes its non-result arrays or stats snapshot through globals. Explicit-workspace tests cover null legacy bindings, failure/retry, repeated entry, overlapping snapshots and interleaved local projections.
-- Other-AI and decision/planner stats inputs, remaining preview/hit/readiness consumers, cleanup paths and mutating roster consumers still need explicit ownership and bindings; candidate scoring is the latest migrated consumer.
-- Complete producer-to-consumer-to-reset/cleanup verification, including interleaved queries and repeated entry, remains outstanding.
-- Controller-driven movement/target/damage evidence is required before closure.
-
-The initial `63f5a157e` quality run exposed behavior-ledger references tied to three test names. Those names were restored in `5db325022`; the exact-head source-quality workflow passes.
+- Candidate preview/hit paths still resolve actors, model positions and collision through live tables and `LiveWorld`.
+- Other planner and AI consumers still need typed inputs and checked bindings; do not extend global compatibility bridges as the destination.
+- Complete producer-to-consumer-to-reset/cleanup verification, independent/interleaved queries, failure and repeated-entry coverage remain outstanding.
+- Genuine controller-driven movement, target and damage evidence is still required.
 
 ## Next
 
-1. Continue #57 only; trace and migrate remaining AI readers, preview/hit/readiness consumers and mutating roster consumers through checked room and actor-generation bindings.
-2. Verify interleaved, failure, reset and repeated-entry paths in Debug and Release across the selected producer/consumer/cleanup slice.
-3. Gather genuine controller-driven movement/target/damage evidence; post it on #57 and close only when every acceptance criterion is verified. Do not proceed to #58 first.
+1. Continue #57 only. Trace the candidate simulation and action-preview path from its frame-aware producer through `LiveWorld`, collision callbacks and result publication; migrate a complete bounded slice without silently falling back to global inputs.
+2. Verify the selected slice's Debug/Release behavior, stale-binding failures, interleaving and reset/repeated-entry paths.
+3. Use a genuine controller sequence in the full prologue/combat flow to establish movement, target and damage behavior. Post concrete evidence on #57 and close only after every acceptance criterion passes; do not proceed to #58 first.
 
 ## Open limits
 
-The latest controlled replay completed without engine errors and its captures and non-offset frame fields agree, but strict comparison still differs only on the previously observed [cross-region script-offset diagnostic](https://github.com/JEschete/VS-NativePort/issues/59#issuecomment-7238503115). This is not a VM-execution failure or a passing strict comparison. Retain the field and gate; do not repeat a run seeking a favorable allocation layout. Controller comparisons use opt-in stepped AI budgets and recorded dialogue edges with physical input disabled; default wall-clock determinism and accelerated audio fidelity remain uncertified.
+Frame capture is not yet end-to-end query ownership. `LiveCandidateSimulation` still reads actor records and battle actors globally, and `ActionPreviewLive::LiveWorld` still uses global actor, model and collision callbacks. The current readiness migration does not establish preview/hit parity, full combat behavior, or issue completion.
 
-The adopted action path remains limited to normal single-hit physical action 1; other action families retain their compatibility route. Equipment/assets and effect retirement remain under [#58](https://github.com/JEschete/VS-NativePort/issues/58) and [#61](https://github.com/JEschete/VS-NativePort/issues/61); this is not full combat or M8 completion. Unchanged image-conversion test tidy findings remain tracked in [#531](https://github.com/JEschete/VS-NativePort/issues/531); no quality baseline was refreshed.
-
-Keep `resources\rood-reverse` read-only and disc-derived captures, data, dumps and BIOS files out of commits or issue attachments. Evidence remains on the issues, not in this handoff.
+Keep `resources\rood-reverse` read-only and disc-derived captures, data, dumps and BIOS files out of commits or issue attachments. Evidence belongs on the issue, not in this handoff.
