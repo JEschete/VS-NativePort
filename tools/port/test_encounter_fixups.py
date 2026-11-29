@@ -1672,7 +1672,14 @@ int func_800F9800(void) {
         binding = (ai / "ActionExecutionLive.cpp").read_text(encoding="utf-8")
         self.assertIn("Core::Math::SquaredDistanceWithHeightOffsets(", execution)
         self.assertIn("state.position, position.value(), state.point_height, height", execution)
-        self.assertIn("Core::Math::PositionOf(VS::Battle::actors[0]->model->position)", binding)
+        self.assertIn("return Frame().player_battle_position;", binding)
+        self.assertNotIn("VS::Battle::actors[0]", binding)
+        frame = (ai / "FrameUpdateLive.cpp").read_text(encoding="utf-8")
+        capture = frame.split("CaptureLivePlayerBattlePosition() {", 1)[1].split("\n}", 1)[0]
+        self.assertIn("Actors::CaptureLiveActorInstanceBindings()[0]", capture)
+        self.assertIn("reinterpret_cast<const Actors::ModelInstance*>(components.body)", capture)
+        self.assertIn("Core::Math::PositionOf(model->position)", capture)
+        self.assertIn("frame.player_battle_position = CaptureLivePlayerBattlePosition();", frame)
         self.assertNotIn("(short*)", execution)
         # Navigation.cpp's distance users (F01710, F01740), Movement.cpp's
         # (F01748, F01749) and OrbitingBoss.cpp's (F01848) moved to typed cores.
