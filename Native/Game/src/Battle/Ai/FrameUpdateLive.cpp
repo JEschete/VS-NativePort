@@ -9,6 +9,7 @@
 #include <cstring>
 #include <optional>
 #include <span>
+#include <string>
 #include <type_traits>
 
 #include "Actors/ActorAllocation.hpp"
@@ -260,6 +261,65 @@ FrameActorGeometryInputs CaptureFrameActorGeometryInputs(
           .tile = CaptureLinkedValue<std::uint32_t>(source->native_pointer64)};
 }
 
+namespace {
+void CaptureFrameRosterActorConditions(FrameRosterInputs& roster,
+                                       std::size_t actor_id,
+                                       const VS::Battle::ActorStats& stats) {
+  roster.enemy_classes[actor_id] = static_cast<std::uint8_t>(stats.enemy_class);
+  roster.target_conditions[actor_id] =
+      ActorCondition{stats.current_hp,
+                     stats.max_hp,
+                     stats.current_mp,
+                     stats.max_mp,
+                     static_cast<std::uint32_t>(stats.statuses),
+                     static_cast<std::int16_t>(stats.weapon.current_dp),
+                     static_cast<std::int16_t>(stats.weapon.max_dp),
+                     static_cast<std::int16_t>(stats.shield.current_dp),
+                     static_cast<std::int16_t>(stats.shield.max_dp)};
+  std::array<std::int16_t, kLimbActionRows> limb_max_hp{};
+  for (std::size_t limb = 0; limb < limb_max_hp.size(); ++limb) {
+    limb_max_hp[limb] = stats.limbs[limb].max_hp;
+  }
+  roster.target_limb_max_hp[actor_id] = limb_max_hp;
+}
+
+FrameRosterInputs::ActionUsability CaptureFrameActionUsability(
+    const VS::Battle::ActorStats& stats) {
+  FrameRosterInputs::ActionUsability inputs;
+  for (std::size_t limb = 0; limb < inputs.limb_hp.size(); ++limb) {
+    inputs.limb_hp[limb] = stats.limbs[limb].hp;
+    for (std::size_t column = 0; column < inputs.slot_actions[limb].size();
+         ++column) {
+      inputs.slot_actions[limb][column] =
+          stats.limb_actions[limb][column].action_id;
+    }
+  }
+  inputs.resources = {.hp = static_cast<std::uint16_t>(stats.current_hp),
+                      .max_hp = static_cast<std::uint16_t>(stats.max_hp),
+                      .mp = static_cast<std::uint16_t>(stats.current_mp),
+                      .max_mp = static_cast<std::uint16_t>(stats.max_mp),
+                      .weapon_pp = stats.weapon.current_pp,
+                      .statuses = static_cast<std::uint32_t>(stats.statuses)};
+  return inputs;
+}
+
+std::expected<void, std::string> CaptureFrameRosterActorInputs(
+    FrameRosterInputs& roster, const VS::Battle::Actor* actor) {
+  if (actor == nullptr) return {};
+  if (actor->id < 0 ||
+      static_cast<std::size_t>(actor->id) >= kFrameActorSlots) {
+    return std::unexpected("AI roster has an invalid actor ID");
+  }
+  if (actor->stats == nullptr) return {};
+
+  const auto actor_id = static_cast<std::size_t>(actor->id);
+  CaptureFrameRosterActorConditions(roster, actor_id, *actor->stats);
+  roster.target_action_usability[actor_id] =
+      CaptureFrameActionUsability(*actor->stats);
+  return {};
+}
+}  // namespace
+
 FrameRosterCapture CaptureLiveFrameRoster() {
   static_assert(Actors::kSpawnActorSlots == kFrameActorSlots);
   static_assert(kFrameActorSlots == kBattleActorSlotCount);
@@ -269,33 +329,9 @@ FrameRosterCapture CaptureLiveFrameRoster() {
   std::array<bool, kFrameActorSlots> seen{};
   const auto sources = Actors::CaptureLiveActorInstanceBindings();
   for (std::size_t slot = 0; slot < roster.enemy_classes.size(); ++slot) {
-    const auto* actor = VS::Battle::actors[slot];
-    if (actor != nullptr) {
-      if (actor->id < 0 ||
-          static_cast<std::size_t>(actor->id) >= kFrameActorSlots) {
-        return std::unexpected("AI roster has an invalid actor ID");
-      }
-    }
-    if (actor != nullptr && actor->stats != nullptr) {
-      const auto actor_id = static_cast<std::size_t>(actor->id);
-      roster.enemy_classes[actor_id] =
-          static_cast<std::uint8_t>(actor->stats->enemy_class);
-      roster.target_conditions[actor_id] = ActorCondition{
-          actor->stats->current_hp,
-          actor->stats->max_hp,
-          actor->stats->current_mp,
-          actor->stats->max_mp,
-          static_cast<std::uint32_t>(actor->stats->statuses),
-          static_cast<std::int16_t>(actor->stats->weapon.current_dp),
-          static_cast<std::int16_t>(actor->stats->weapon.max_dp),
-          static_cast<std::int16_t>(actor->stats->shield.current_dp),
-          static_cast<std::int16_t>(actor->stats->shield.max_dp)};
-      std::array<std::int16_t, kLimbActionRows> limb_max_hp{};
-      for (std::size_t limb = 0; limb < limb_max_hp.size(); ++limb) {
-        limb_max_hp[limb] = actor->stats->limbs[limb].max_hp;
-      }
-      roster.target_limb_max_hp[actor_id] = limb_max_hp;
-    }
+    const auto captured =
+        CaptureFrameRosterActorInputs(roster, VS::Battle::actors[slot]);
+    if (!captured) return std::unexpected(captured.error());
     if (const auto* state = VS::Battle::Ai::actorAiStates[slot]) {
       FrameRosterInputs::TargetAi target;
       target.is_dead = state->is_dead;

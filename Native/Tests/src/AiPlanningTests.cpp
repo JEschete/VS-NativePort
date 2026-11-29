@@ -1699,7 +1699,7 @@ TEST_CASE("Native candidate readiness clears only weight and exhausted count",
 
 TEST_CASE("Native candidate readiness refreshes actual action slot usability",
           "[ai][planning][candidate-readiness-live]") {
-  ReadinessFixture fixture;
+  CandidateFrameFixture fixture;
   auto candidate = VS::Battle::Ai::ActionCandidate(
       std::bit_cast<VS::Battle::Ai::ActionCandidate::Words>(
           fixture.state.candidates[0]));
@@ -1714,12 +1714,14 @@ TEST_CASE("Native candidate readiness refreshes actual action slot usability",
           std::uint16_t{0x8000});
   fixture.CaptureRoster();
   fixture.state.relations[3].classification = 1;
+  fixture.stats.limbs[2].hp = 0;
+  fixture.stats.statuses = 0x2000;
   CHECK(VS::Battle::Ai::RefreshLiveActionCandidateReadiness(
             fixture.frame, &fixture.state) == false);
   CHECK(fixture.state.candidates[0].weight == 17);
   CHECK(fixture.state.action_slots[2][1].usable == 1);
   CHECK(fixture.state.action_status == 0);
-  fixture.actor.stats = nullptr;
+  fixture.frame.roster->inputs.target_action_usability[1].reset();
   fixture.state.action_status = 9;
   CHECK_FALSE(VS::Battle::Ai::RefreshLiveActionCandidateReadiness(
       fixture.frame, &fixture.state));

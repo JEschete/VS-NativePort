@@ -970,6 +970,30 @@ class LiveActionUsability final : public ActionUsabilityHost {
   const PlanningSimulationStats* simulated_;
 };
 
+class FrameActionUsability final : public ActionUsabilityHost {
+ public:
+  FrameActionUsability(VS::Battle::Ai::ActorAiState& state,
+                       const FrameRosterInputs::ActionUsability& inputs)
+      : state_(state), inputs_(inputs) {}
+
+  unsigned SlotAction(int row, int column) const override {
+    return inputs_.slot_actions[row][column];
+  }
+  ActionCost Action(unsigned action_id) const override {
+    const ActionDefinition& action = VS::Battle::actionDefinitions[action_id];
+    return {.type = action.type, .cost = action.cost};
+  }
+  std::int16_t LimbHp(int row) const override { return inputs_.limb_hp[row]; }
+  ActorResources Resources() const override { return inputs_.resources; }
+  void SetSlotUsable(int row, int column, bool usable) override {
+    state_.action_slots[row][column].usable = usable ? 1u : 0u;
+  }
+
+ private:
+  VS::Battle::Ai::ActorAiState& state_;
+  const FrameRosterInputs::ActionUsability& inputs_;
+};
+
 class LiveActionMetadata final : public ActionMetadataHost {
  public:
   explicit LiveActionMetadata(VS::Battle::Ai::ActorAiState& state)
@@ -1438,11 +1462,15 @@ class LiveCandidateReadiness final
     return Valid() ? result : std::nullopt;
   }
   std::optional<bool> RefreshUsability(unsigned row, unsigned column) override {
-    if (!Valid() || !ReadablePlanningRecord(state_.actor) ||
-        !ReadablePlanningRecord(state_.actor->stats)) {
+    if (!Valid() || state_.actor_id >= kCandidateTargetSlots) {
       return std::nullopt;
     }
-    LiveActionUsability host(state_, *state_.actor->stats);
+    const auto& inputs =
+        Frame()
+            .RosterInputs()
+            .target_action_usability[static_cast<std::size_t>(state_.actor_id)];
+    if (!inputs) return std::nullopt;
+    FrameActionUsability host(state_, *inputs);
     const auto result = RefreshAiActionUsability(host, static_cast<int>(row),
                                                  static_cast<int>(column));
     return Valid() ? result : std::nullopt;
