@@ -130,6 +130,7 @@ class FrameEngagedList final : public EngagedList {
     auto& state = StateAt(actor_id);
     state.engagement_phase = phase.phase;
     state.engagement_phase_step = phase.step;
+    state_dirty_ = true;
   }
   void SetPose(int actor_id, unsigned pose) override {
     CheckActorId(actor_id);
@@ -146,6 +147,7 @@ class FrameEngagedList final : public EngagedList {
                                     ((pose << kPoseShift) & kPoseMask));
       frame_.roster->inputs.command_flags[static_cast<std::size_t>(actor_id)] =
           actor->command_flags;
+      state_dirty_ = true;
       return;
     }
     Require(false, "AI engagement pose requires its actor in the roster");
@@ -154,12 +156,7 @@ class FrameEngagedList final : public EngagedList {
     return StateAt(actor_id).relations[0].classification;
   }
 
-  void Commit() {
-    if (!head_dirty_ && !tail_dirty_ &&
-        std::none_of(next_dirty_.begin(), next_dirty_.end(),
-                     [](bool dirty) { return dirty; })) {
-      return;
-    }
+  void Validate() const {
     auto* room = frame_.RoomForMutation();
     Require(room != nullptr, "AI engaged-list update lost its room");
     Require(
@@ -188,6 +185,17 @@ class FrameEngagedList final : public EngagedList {
               "AI engaged-list update conflicts with a changed member");
       node = EngagedLinkId(expected);
     }
+  }
+
+  void Commit() {
+    if (!state_dirty_ && !head_dirty_ && !tail_dirty_ &&
+        std::none_of(next_dirty_.begin(), next_dirty_.end(),
+                     [](bool dirty) { return dirty; })) {
+      return;
+    }
+    Validate();
+    auto* room = frame_.RoomForMutation();
+    Require(room != nullptr, "AI engaged-list update lost its room");
 
     std::array<VS::Battle::Ai::ActorAiState*, kFrameActorSlots>
         changed_states{};
@@ -251,6 +259,7 @@ class FrameEngagedList final : public EngagedList {
   FrameEngagedListInputs original_{};
   FrameEngagedListInputs inputs_{};
   std::array<bool, kFrameActorSlots> next_dirty_{};
+  bool state_dirty_ = false;
   bool head_dirty_ = false;
   bool tail_dirty_ = false;
 };
@@ -267,6 +276,7 @@ void LinkFrameEngagedActor(VS::Battle::Ai::FrameContext& frame, int actor_id) {
 void UnlinkFrameEngagedActor(VS::Battle::Ai::FrameContext& frame,
                              int actor_id) {
   FrameEngagedList list(frame);
+  list.Validate();
   Require(UnlinkEngagedActor(list, actor_id),
           "AI engaged-list removal requires a list without repeats");
   list.Commit();
@@ -704,6 +714,7 @@ void AnimateLiveEngagementPhaseInFrame(VS::Battle::Ai::FrameContext& frame) {
   Require(frame.engaged_list.has_value(),
           "AI engagement animation requires captured link inputs");
   FrameEngagedList list(frame);
+  list.Validate();
   Require(AnimateEngagementPhase(list),
           "AI engagement animation requires a list without repeats");
   list.Commit();
