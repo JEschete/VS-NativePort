@@ -26,6 +26,7 @@ struct PlanningWorkspace {
   VS::Battle::Ai::CandidateEntryView fallback[kCandidates]{};
   std::int32_t fallback_candidate_count = 0;
   std::int32_t fallback_slot_mask = 0;
+  PlanningStatsSnapshot stats_snapshot{};
 };
 
 // Reads the queued action's primary target actor (+0x04, lbu) and its

@@ -198,7 +198,8 @@ bool RefusePlanning(const char* message) {
 }
 
 std::optional<std::span<const PlanningActorStats>> ReadPlanningStatsRows(
-    std::array<PlanningActorStats, kBattleActorSlotCount>& rows) {
+    std::array<PlanningActorStats, kBattleActorSlotCount>& rows,
+    const PlanningStatsSnapshot& snapshot) {
   std::size_t count = 0;
   for (const auto* actor = VS::Battle::actors[0]; actor != nullptr;
        actor = VS::Actors::ResolveLiveActorInstance(actor->next)) {
@@ -210,8 +211,8 @@ std::optional<std::span<const PlanningActorStats>> ReadPlanningStatsRows(
     auto bytes = std::as_writable_bytes(
         std::span<VS::Battle::ActorStats, 1>(actor->stats, 1));
     if (OverlappingPlanningBytes(bytes.data(), bytes.size(),
-                                 liveStatsSnapshot.bytes.data(),
-                                 liveStatsSnapshot.bytes.size())) {
+                                 snapshot.bytes.data(),
+                                 snapshot.bytes.size())) {
       return std::nullopt;
     }
     rows[count++] = {.slot = static_cast<std::size_t>(actor->id),
@@ -519,8 +520,19 @@ class LiveActorActionPlan final : public LiveFrameWorld<ActorActionPlanHost> {
     return true;
   }
   std::uint8_t ActorId() const override { return state_.actor_id; }
-  bool SnapshotStats() override { return SnapshotLivePlanningActorStats(); }
-  void RestoreStats() noexcept override { RestoreLivePlanningActorStats(); }
+  bool SnapshotStats() override {
+    if (workspace_ != nullptr) {
+      return SnapshotLivePlanningActorStats(workspace_->stats_snapshot);
+    }
+    return SnapshotLivePlanningActorStats();
+  }
+  void RestoreStats() noexcept override {
+    if (workspace_ != nullptr) {
+      RestoreLivePlanningActorStats(workspace_->stats_snapshot);
+      return;
+    }
+    RestoreLivePlanningActorStats();
+  }
   void ResetReadiness() noexcept override {
     auto* room = Frame().RoomForMutation();
     Require(room != nullptr,
@@ -1661,40 +1673,56 @@ bool SnapshotLivePlanningActorStats() {
       VS::Battle::Ai::planningStatsSnapshot != nullptr) {
     return RefusePlanning("AI stat capture is already active");
   }
+  if (!SnapshotLivePlanningActorStats(liveStatsSnapshot)) return false;
+  VS::Battle::Ai::planningStatsSnapshot =
+      reinterpret_cast<VS::Battle::ActorStats*>(liveStatsSnapshot.bytes.data());
+  return true;
+}
+
+bool SnapshotLivePlanningActorStats(PlanningStatsSnapshot& snapshot) {
+  if (!snapshot.bytes.empty()) {
+    return RefusePlanning("AI stat capture is already active");
+  }
   auto* storage = static_cast<std::byte*>(
       Core::Memory::AllocateLiveFromHighEnd(kPlanningStatsTableBytes));
   if (storage == nullptr) {
     return RefusePlanning("AI stat capture has no snapshot storage");
   }
-  liveStatsSnapshot = {
-      .bytes = std::span<std::byte>(storage, kPlanningStatsTableBytes)};
-  VS::Battle::Ai::planningStatsSnapshot =
-      reinterpret_cast<VS::Battle::ActorStats*>(storage);
+  snapshot = {.bytes = std::span<std::byte>(storage, kPlanningStatsTableBytes)};
   std::array<PlanningActorStats, kBattleActorSlotCount> rows{};
-  const auto actors = ReadPlanningStatsRows(rows);
-  if (actors && SnapshotPlanningActorStats(liveStatsSnapshot, *actors)) {
+  const auto actors = ReadPlanningStatsRows(rows, snapshot);
+  if (actors && SnapshotPlanningActorStats(snapshot, *actors)) {
     return true;
   }
   Core::Memory::FreeLiveFromHighEnd(storage);
-  InvalidateLivePlanningStatsSnapshot();
+  snapshot = {};
   return RefusePlanning("AI stat capture requires a valid disjoint actor list");
 }
 
 void RestoreLivePlanningActorStats() {
   const auto storage = liveStatsSnapshot.bytes;
-  const auto allocation = Core::Memory::LivePayloadContaining(storage.data());
-  Require(allocation.has_value() && allocation->data() == storage.data() &&
-              allocation->size() >= kPlanningStatsTableBytes &&
+  Require(!storage.empty() &&
               reinterpret_cast<std::byte*>(
                   VS::Battle::Ai::planningStatsSnapshot) == storage.data(),
           "AI stat restore requires its live snapshot allocation");
+  RestoreLivePlanningActorStats(liveStatsSnapshot);
+  VS::Battle::Ai::planningStatsSnapshot = nullptr;
+}
+
+void RestoreLivePlanningActorStats(PlanningStatsSnapshot& snapshot) {
+  const auto storage = snapshot.bytes;
+  const auto allocation = Core::Memory::LivePayloadContaining(storage.data());
+  Require(!storage.empty() && allocation.has_value() &&
+              allocation->data() == storage.data() &&
+              allocation->size() >= kPlanningStatsTableBytes &&
+              storage.size() == kPlanningStatsTableBytes,
+          "AI stat restore requires its live snapshot allocation");
   std::array<PlanningActorStats, kBattleActorSlotCount> rows{};
-  const auto actors = ReadPlanningStatsRows(rows);
-  Require(actors.has_value() &&
-              RestorePlanningActorStats(liveStatsSnapshot, *actors),
+  const auto actors = ReadPlanningStatsRows(rows, snapshot);
+  Require(actors.has_value() && RestorePlanningActorStats(snapshot, *actors),
           "AI stat restore requires a valid captured actor list");
   Core::Memory::FreeLiveFromHighEnd(storage.data());
-  InvalidateLivePlanningStatsSnapshot();
+  snapshot = {};
 }
 
 void BuildLiveActorActionPlan(VS::Battle::Ai::FrameContext& frame,

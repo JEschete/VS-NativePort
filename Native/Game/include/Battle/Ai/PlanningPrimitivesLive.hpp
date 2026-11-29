@@ -141,7 +141,11 @@ void ReconcileLiveCompletedActionPlan(
 void CopyLivePlanningActorStats(const VS::Battle::ActorStats* source,
                                 VS::Battle::ActorStats* destination);
 bool SnapshotLivePlanningActorStats();
+bool SnapshotLivePlanningActorStats(
+    VS::Battle::Ai::PlanningStatsSnapshot& snapshot);
 void RestoreLivePlanningActorStats();
+void RestoreLivePlanningActorStats(
+    VS::Battle::Ai::PlanningStatsSnapshot& snapshot);
 // The game arena is already reset; forget bindings without dereferencing them.
 void InvalidateLivePlanningStatsSnapshot();
 [[nodiscard]] bool CanLiveAiActionAffectActor(

@@ -1169,8 +1169,9 @@ TEST_CASE("Native actor plan retains its original module address",
             &VS::Battle::Ai::BuildActorActionPlanEntry));
 }
 
-TEST_CASE("Live actor plan uses its workspace before the zero actor exit",
-          "[ai][planning][actor-plan-live]") {
+TEST_CASE(
+    "Native actor plan clears configured exclusions before the zero actor exit",
+    "[ai][planning][actor-plan-live]") {
   ActorPlanFixture fixture;
   ScopedPlannerWorkspaceGlobals globals;
   VS::Battle::Ai::PlanningWorkspace workspace;
@@ -1197,26 +1198,102 @@ TEST_CASE(
     "Native actor plan restores projected stats and releases its snapshot",
     "[ai][planning][actor-plan-live]") {
   ActorPlanFixture fixture;
+  VS::Battle::Ai::PlanningWorkspace workspace;
+  auto* legacy_snapshot = &fixture.stats;
+  VS::Battle::Ai::planningStatsSnapshot = legacy_snapshot;
   fixture.stats.limb_actions[2][1].action_id = 0;
   using StatsBytes = std::array<std::byte, sizeof(fixture.target_stats)>;
   const auto before = std::bit_cast<StatsBytes>(fixture.target_stats);
-  VS::Battle::Ai::BuildLiveActorActionPlan(fixture.frame, &fixture.state);
+  VS::Battle::Ai::BuildLiveActorActionPlan(fixture.frame, &fixture.state,
+                                           workspace);
   CHECK(std::bit_cast<StatsBytes>(fixture.target_stats) == before);
-  CHECK(VS::Battle::Ai::planningStatsSnapshot == nullptr);
+  CHECK(VS::Battle::Ai::planningStatsSnapshot == legacy_snapshot);
+  CHECK(workspace.stats_snapshot.bytes.empty());
   CHECK(fixture.room.readiness_level == 0);
   CHECK(fixture.state.candidate_count == 0);
   CHECK(fixture.state.plan_mode == 7);
   CHECK(VS::Core::BiosRand().State() == 1);
 }
 
+TEST_CASE("Live stats snapshots reject invalid actor rows",
+          "[ai][planning][actor-plan-live]") {
+  ActorPlanFixture fixture;
+  VS::Battle::Ai::PlanningWorkspace workspace;
+  fixture.battle_actor.next = VS::Actors::SpawnedActor::kNone;
+  VS::Battle::actors[0] = &fixture.battle_actor;
+  fixture.battle_actor.id = -1;
+  CHECK(!VS::Battle::Ai::SnapshotLivePlanningActorStats(
+      workspace.stats_snapshot));
+  CHECK(workspace.stats_snapshot.bytes.empty());
+  fixture.battle_actor.id = 1;
+  REQUIRE(
+      VS::Battle::Ai::SnapshotLivePlanningActorStats(workspace.stats_snapshot));
+  CHECK(VS::Battle::Ai::planningStatsSnapshot == nullptr);
+  VS::Battle::Ai::RestoreLivePlanningActorStats(workspace.stats_snapshot);
+  CHECK(workspace.stats_snapshot.bytes.empty());
+}
+
+TEST_CASE("Live stats snapshots restore and can be reused",
+          "[ai][planning][actor-plan-live]") {
+  ActorPlanFixture fixture;
+  VS::Battle::Ai::PlanningWorkspace workspace;
+  fixture.battle_actor.next = VS::Actors::SpawnedActor::kNone;
+  VS::Battle::actors[0] = &fixture.battle_actor;
+  const auto original_hp = fixture.target_stats.current_hp;
+
+  REQUIRE(
+      VS::Battle::Ai::SnapshotLivePlanningActorStats(workspace.stats_snapshot));
+  CHECK(VS::Battle::Ai::planningStatsSnapshot == nullptr);
+  CHECK(!VS::Battle::Ai::SnapshotLivePlanningActorStats(
+      workspace.stats_snapshot));
+  fixture.target_stats.current_hp = 25;
+  VS::Battle::Ai::RestoreLivePlanningActorStats(workspace.stats_snapshot);
+  CHECK(fixture.target_stats.current_hp == original_hp);
+  CHECK(workspace.stats_snapshot.bytes.empty());
+  REQUIRE(
+      VS::Battle::Ai::SnapshotLivePlanningActorStats(workspace.stats_snapshot));
+  VS::Battle::Ai::RestoreLivePlanningActorStats(workspace.stats_snapshot);
+  CHECK(workspace.stats_snapshot.bytes.empty());
+}
+
+TEST_CASE("Live stats snapshots remain independent across workspaces",
+          "[ai][planning][actor-plan-live]") {
+  ActorPlanFixture fixture;
+  std::array<std::byte, 131072> arena{};
+  VS::Core::Memory::ScopedLiveGameHeap heap{arena};
+  VS::Battle::Ai::PlanningWorkspace first;
+  VS::Battle::Ai::PlanningWorkspace second;
+  fixture.battle_actor.next = VS::Actors::SpawnedActor::kNone;
+  VS::Battle::actors[0] = &fixture.battle_actor;
+  const auto original_hp = fixture.target_stats.current_hp;
+
+  REQUIRE(VS::Battle::Ai::SnapshotLivePlanningActorStats(first.stats_snapshot));
+  fixture.target_stats.current_hp = 80;
+  REQUIRE(
+      VS::Battle::Ai::SnapshotLivePlanningActorStats(second.stats_snapshot));
+  fixture.target_stats.current_hp = 25;
+  VS::Battle::Ai::RestoreLivePlanningActorStats(second.stats_snapshot);
+  CHECK(fixture.target_stats.current_hp == 80);
+  fixture.target_stats.current_hp = 12;
+  VS::Battle::Ai::RestoreLivePlanningActorStats(first.stats_snapshot);
+
+  CHECK(fixture.target_stats.current_hp == original_hp);
+  CHECK(first.stats_snapshot.bytes.empty());
+  CHECK(second.stats_snapshot.bytes.empty());
+  CHECK(VS::Battle::Ai::planningStatsSnapshot == nullptr);
+}
+
 TEST_CASE(
     "Native actor plan retains the no-snapshot path without changing the clock",
     "[ai][planning][actor-plan-live]") {
   ActorPlanFixture fixture;
+  VS::Battle::Ai::PlanningWorkspace workspace;
   auto* reserved = VS::Core::Memory::AllocateLiveFromHighEnd(60000);
   REQUIRE(reserved != nullptr);
-  VS::Battle::Ai::BuildLiveActorActionPlan(fixture.frame, &fixture.state);
+  VS::Battle::Ai::BuildLiveActorActionPlan(fixture.frame, &fixture.state,
+                                           workspace);
   CHECK(VS::Battle::Ai::planningStatsSnapshot == nullptr);
+  CHECK(workspace.stats_snapshot.bytes.empty());
   CHECK(fixture.room.readiness_level == 100);
   CHECK(fixture.state.candidate_count == 0);
   CHECK(fixture.state.plan_mode == 7);
