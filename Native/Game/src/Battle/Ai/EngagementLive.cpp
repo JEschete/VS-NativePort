@@ -318,10 +318,9 @@ class LiveEngagementHost final : public EngagementBuildupHost {
     UnlinkLiveEngagedActor(&state_);
   }
   [[nodiscard]] std::optional<bool> HasSingleOpponent() const override {
-    const VS::Battle::Actor* first = VS::Battle::actors[0];
-    if (first == nullptr) return std::nullopt;
-    const auto* second = VS::Actors::ResolveLiveActorInstance(first->next);
-    return second != nullptr && second->next == VS::Actors::SpawnedActor::kNone;
+    const auto& order = frame_.RosterInputs().order;
+    if (order.count == 0) return std::nullopt;
+    return order.count == 2;
   }
   void RememberActionTarget() override { RememberLiveAiActionTarget(&state_); }
 

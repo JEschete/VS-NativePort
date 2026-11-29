@@ -257,8 +257,7 @@ TEST_CASE("AI frame engagement animation uses captured actor bindings",
 TEST_CASE("AI engagement reads and updates its captured room roster",
           "[ai][engagement][query-context][issue-57]") {
   EngagementFixture fixture;
-  VS::Battle::Ai::FrameContext frame;
-  frame.room = VS::Battle::Ai::CaptureFrameRoomInputs(&fixture.room);
+  auto frame = fixture.CaptureFrame();
   fixture.room.engagement_limit = 0;
   REQUIRE(VS::Battle::Ai::TryEngageLiveActor(frame, &fixture.states[1]));
   CHECK(RoomInputs(frame).engagement.limit == 1);
@@ -335,8 +334,12 @@ TEST_CASE(
   const bool two_actors = GENERATE(false, true);
   EngagementFixture fixture;
   if (two_actors) fixture.actors[1].next = VS::Actors::SpawnedActor::kNone;
-  REQUIRE(VS::Battle::Ai::TryEngageLiveActor(&fixture.states[1]));
-  VS::Battle::Ai::DisengageLiveActor(&fixture.states[1]);
+  auto frame = fixture.CaptureFrame();
+  REQUIRE(VS::Battle::Ai::TryEngageLiveActor(frame, &fixture.states[1]));
+  if (two_actors) {
+    fixture.actors[1].next = VS::Actors::LiveActorIdentity(&fixture.actors[2]);
+  }
+  VS::Battle::Ai::DisengageLiveActorInFrame(frame, &fixture.states[1]);
   CHECK(fixture.states[1].engagement_frames == 0);
   CHECK(fixture.states[1].engagement_cooldown_frames == (two_actors ? 0 : 48));
   CHECK(fixture.states[1].reengagement_grace_frames == 90);
