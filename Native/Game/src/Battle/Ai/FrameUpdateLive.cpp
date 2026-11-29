@@ -262,6 +262,7 @@ FrameActorGeometryInputs CaptureFrameActorGeometryInputs(
 
 FrameRosterCapture CaptureLiveFrameRoster() {
   static_assert(Actors::kSpawnActorSlots == kFrameActorSlots);
+  static_assert(kFrameActorSlots == kBattleActorSlotCount);
   static_assert(std::size(VS::Battle::actors) >= kFrameActorSlots);
   FrameRosterSnapshot snapshot;
   auto& roster = snapshot.inputs;
@@ -311,6 +312,37 @@ FrameRosterCapture CaptureLiveFrameRoster() {
     actor = Actors::ResolveLiveActorAllocation(identity);
     if (actor == nullptr) {
       return std::unexpected("AI roster has a retired successor");
+    }
+  }
+  return snapshot;
+}
+
+FramePlanningCapture CaptureLiveFramePlanningActors() {
+  FramePlanningActors snapshot;
+  std::array<bool, kFrameActorSlots> seen{};
+  const auto sources = Actors::CaptureLiveActorInstanceBindings();
+  auto* actor = VS::Battle::actors[0];
+  while (actor != nullptr) {
+    if (snapshot.count >= snapshot.entries.size() || actor->id < 0 ||
+        actor->id >= kBattleActorSlotCount || seen[actor->id]) {
+      return std::unexpected(
+          "planning simulation actor list is invalid or repeated");
+    }
+    seen[actor->id] = true;
+    Actors::ActorInstanceBinding binding{.actor = actor};
+    for (const auto& source : sources) {
+      if (source.actor == actor) {
+        binding = source;
+        break;
+      }
+    }
+    snapshot.entries[snapshot.count++] = {
+        .binding = binding, .actor_id = static_cast<std::uint8_t>(actor->id)};
+    if (actor->next == Actors::SpawnedActor::kNone) break;
+    actor = Actors::ResolveLiveActorInstance(actor->next);
+    if (actor == nullptr) {
+      return std::unexpected(
+          "planning simulation actor list has a retired successor");
     }
   }
   return snapshot;
@@ -782,6 +814,7 @@ int CaptureLiveActorAiQueryInputs(FrameContext& frame) {
   frame.gimmicks = CaptureLiveFrameGimmickInputs();
   frame.player_battle_position = CaptureLivePlayerBattlePosition();
   frame.roster = CaptureLiveFrameRoster();
+  frame.planning_actors = CaptureLiveFramePlanningActors();
   CaptureLiveEngagedListInputs(frame);
   frame.roomBounds = window->room_bounds;
   return static_cast<int>(frame.roomBounds);

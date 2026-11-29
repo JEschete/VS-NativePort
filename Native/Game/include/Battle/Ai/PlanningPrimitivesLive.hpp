@@ -78,6 +78,8 @@ void RememberLiveAiActionTarget(VS::Battle::Ai::ActorAiState* state);
 void ForgetLiveAiActionTarget(VS::Battle::Ai::ActorAiState* state);
 void SelectLiveFallbackAction(VS::Battle::Ai::ActorAiState* state);
 void AdvanceLivePlanningSimulation(std::int32_t time_step);
+void AdvanceLivePlanningSimulation(VS::Battle::Ai::FrameContext& frame,
+                                   std::int32_t time_step);
 void EnumerateLiveActionCandidates(VS::Battle::Ai::ActorAiState* state,
                                    std::int32_t readiness_threshold);
 void EnumerateLiveActionCandidates(VS::Battle::Ai::FrameContext& frame,

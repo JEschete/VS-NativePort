@@ -169,6 +169,21 @@ struct FrameRosterSnapshot {
   Actors::ActorBindings bindings{};
 };
 
+// Planning simulation uses Actor::stats, independently of actor components.
+struct FramePlanningActor {
+  Actors::ActorInstanceBinding binding{};
+  std::uint8_t actor_id = 0;
+};
+
+struct FramePlanningActors {
+  std::array<FramePlanningActor, kFrameActorSlots> entries{};
+  std::size_t count = 0;
+};
+
+using FramePlanningCapture = std::expected<FramePlanningActors, std::string>;
+
+[[nodiscard]] FramePlanningCapture CaptureLiveFramePlanningActors();
+
 // A frame stores list membership as IDs, never the room's live state pointers.
 struct FrameEngagedActorLink {
   enum class Kind : std::uint8_t { kNull, kActor, kUnmapped };
@@ -238,6 +253,7 @@ struct FrameContext : FrameWork {
   std::expected<Field::MovingPlatformQueryInputs, std::string> moving_platforms;
   FrameModels models{};
   std::optional<Core::Math::Position3> player_battle_position;
+  FramePlanningCapture planning_actors;
   FrameActors actor_inputs{};
   FrameGeometries actor_geometry{};
   FrameRosterCapture roster;

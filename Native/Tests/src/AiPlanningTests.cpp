@@ -582,7 +582,13 @@ TEST_CASE("Native planning simulation updates only the original stat fields",
   auto expected = fixture.stats;
   expected.statuses = 0;
   for (auto& limb : expected.limbs) limb.hp = 2;
-  VS::Battle::Ai::AdvanceLivePlanningSimulation(1);
+  VS::Battle::Ai::FrameContext frame;
+  frame.room_generation =
+      VS::Battle::Ai::CaptureLiveFrameContinuation().room_generation;
+  frame.room = VS::Battle::Ai::CaptureFrameRoomInputs(&fixture.room);
+  VS::Battle::Ai::CaptureLiveFrameActorBindings(frame);
+  frame.planning_actors = VS::Battle::Ai::CaptureLiveFramePlanningActors();
+  VS::Battle::Ai::AdvanceLivePlanningSimulation(frame, 1);
   CHECK(fixture.room.readiness_level == 2881);
   CHECK(std::memcmp(&fixture.stats, &expected, sizeof(expected)) == 0);
   CHECK(fixture.state.resource_status_restricted == 0);

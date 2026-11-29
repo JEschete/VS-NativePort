@@ -510,7 +510,7 @@ class LiveActorActionPlan final : public LiveFrameWorld<ActorActionPlanHost> {
                             state_.stats->action_recovery_timer};
   }
   void AdvanceSimulation(int step) override {
-    AdvanceLivePlanningSimulation(step);
+    AdvanceLivePlanningSimulation(Frame(), step);
   }
   void Enumerate(std::uint16_t threshold) override {
     Frame().roster = VS::Battle::Ai::CaptureLiveFrameRoster();
@@ -885,24 +885,42 @@ class LiveFallbackActionSelection final : public FallbackActionHost {
 
 class LivePlanningSimulation final : public PlanningSimulationHost {
  public:
-  explicit LivePlanningSimulation(VS::Battle::Ai::RoomAiState& room)
-      : room_(room) {
-    for (auto* actor = VS::Battle::actors[0]; actor != nullptr;
-         actor = VS::Actors::ResolveLiveActorInstance(actor->next)) {
-      Require(count_ < actors_.size() && ReadablePlanningRecord(actor) &&
-                  actor->id >= 0 && actor->id < kBattleActorSlotCount,
-              "Planning simulation requires a bounded valid actor list");
-      actors_[count_++] = actor;
+  explicit LivePlanningSimulation(VS::Battle::Ai::FrameContext& frame)
+      : frame_(frame) {
+    if (!frame_.planning_actors) {
+      VS::Core::Errorf("ai", "Planning simulation requires captured actors: %s",
+                       frame_.planning_actors.error().c_str());
+      std::abort();
+    }
+    const auto& actors = *frame_.planning_actors;
+    Require(actors.count <= actors.entries.size(),
+            "Planning simulation actor list exceeds its capacity");
+    count_ = actors.count;
+    for (std::size_t index = 0; index < count_; ++index) {
+      const auto& actor = actors.entries[index];
+      actor_ids_[index] = actor.actor_id;
+      actor_bindings_[index] = actor.binding;
+      if (auto* state = VS::Battle::Ai::actorAiStates[actor.actor_id]) {
+        actor_states_[index].emplace(frame_, state);
+      }
     }
   }
-  std::uint16_t Readiness() const override { return room_.readiness_level; }
+  std::uint16_t Readiness() const override {
+    return Required(frame_.room,
+                    "Planning simulation requires captured room inputs")
+        .readiness_level;
+  }
   void SetReadiness(std::uint16_t value) override {
-    room_.readiness_level = value;
+    auto* room = frame_.RoomForMutation();
+    Require(room != nullptr, "Planning simulation requires its captured room");
+    room->readiness_level = value;
+    RefreshLiveFrameRoomInputs(frame_);
   }
   std::size_t ActorCount() const override { return count_; }
   std::optional<PlanningSimulationStats> ReadActor(
       std::size_t index) const override {
-    const auto* stats = actors_[index]->stats;
+    if (index >= count_) return std::nullopt;
+    const auto* stats = ActorAt(index).stats;
     if (!ReadablePlanningRecord(stats)) return std::nullopt;
     PlanningSimulationStats result{
         .hp = {stats->current_hp, stats->max_hp},
@@ -919,7 +937,10 @@ class LivePlanningSimulation final : public PlanningSimulationHost {
   }
   void WriteActor(std::size_t index,
                   const PlanningSimulationStats& result) override {
-    auto& stats = *actors_[index]->stats;
+    auto& actor = ActorAt(index);
+    Require(ReadablePlanningRecord(actor.stats),
+            "Planning simulation requires writable captured actor stats");
+    auto& stats = *actor.stats;
     stats.current_hp = result.hp.value;
     stats.current_mp = result.mp.value;
     stats.statuses = std::bit_cast<std::int32_t>(result.statuses);
@@ -928,7 +949,10 @@ class LivePlanningSimulation final : public PlanningSimulationHost {
     }
   }
   bool RefreshRestrictions(std::size_t index) override {
-    state_ = VS::Battle::Ai::actorAiStates[actors_[index]->id];
+    if (index >= count_) return false;
+    auto& binding = actor_states_[index];
+    if (!binding) return false;
+    state_ = &binding->RequireCurrent();
     if (!ReadablePlanningRecord(state_) ||
         !ReadablePlanningRecord(state_->actor) ||
         !ReadablePlanningRecord(state_->actor->stats)) {
@@ -943,8 +967,29 @@ class LivePlanningSimulation final : public PlanningSimulationHost {
   }
 
  private:
-  VS::Battle::Ai::RoomAiState& room_;
-  std::array<VS::Battle::Actor*, kBattleActorSlotCount> actors_{};
+  VS::Battle::Actor& ActorAt(std::size_t index) const {
+    Require(index < count_,
+            "Planning simulation requires a captured actor index");
+    const auto& binding = actor_bindings_[index];
+    auto* actor = binding.actor;
+    if (binding.identity != VS::Actors::SpawnedActor::kNone) {
+      auto* current = VS::Actors::ResolveLiveActorInstance(binding.identity);
+      Require(current == actor,
+              "Planning simulation actor binding has retired");
+    }
+    Require(actor != nullptr,
+            "Planning simulation requires its captured battle actor");
+    Require(actor->id == actor_ids_[index],
+            "Planning simulation actor ID changed after capture");
+    return *actor;
+  }
+
+  VS::Battle::Ai::FrameContext& frame_;
+  std::array<std::uint8_t, kBattleActorSlotCount> actor_ids_{};
+  VS::Actors::ActorBindings actor_bindings_{};
+  std::array<std::optional<VS::Battle::Ai::FrameActorBinding>,
+             kBattleActorSlotCount>
+      actor_states_{};
   std::size_t count_ = 0;
   VS::Battle::Ai::ActorAiState* state_ = nullptr;
 };
@@ -1612,9 +1657,21 @@ void EnumerateLiveActionCandidates(VS::Battle::Ai::FrameContext& frame,
 }
 
 void AdvanceLivePlanningSimulation(std::int32_t time_step) {
-  Require(ReadablePlanningRecord(VS::Battle::Ai::roomAiState),
-          "Planning simulation requires a valid room AI state");
-  LivePlanningSimulation host(*VS::Battle::Ai::roomAiState);
+  VS::Battle::Ai::FrameContext frame;
+  frame.room_generation =
+      VS::Battle::Ai::CaptureLiveFrameContinuation().room_generation;
+  frame.room =
+      VS::Battle::Ai::CaptureFrameRoomInputs(VS::Battle::Ai::roomAiState);
+  VS::Battle::Ai::CaptureLiveFrameActorBindings(frame);
+  frame.planning_actors = VS::Battle::Ai::CaptureLiveFramePlanningActors();
+  AdvanceLivePlanningSimulation(frame, time_step);
+}
+
+void AdvanceLivePlanningSimulation(VS::Battle::Ai::FrameContext& frame,
+                                   std::int32_t time_step) {
+  Require(frame.room.has_value(),
+          "Planning simulation requires captured room inputs");
+  LivePlanningSimulation host(frame);
   PlanningSimulationRules rules{
       .poison_interval = RequireLiveStatusCatalog().timings.poison_interval,
       .regeneration_interval =
