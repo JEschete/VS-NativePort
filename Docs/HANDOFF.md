@@ -2,7 +2,7 @@
 
 ## Current state
 
-Source revision `51e261661ff569dc579c5a5798a2c9ff2d9618e3` adopts checked primary linked actors/stats in perception and standalone resource/usability entry points, and checked direct stats and command recipients in boss behavior. [#57](https://github.com/JEschete/VS-NativePort/issues/57) records verification and remaining acceptance, including the strict trace-comparison limit below.
+Source revision `d4fcc4ca994aa7f502a59c30dea463e73fb7355e` adds owned room readiness and default action delay to AI frame inputs. Candidate execution, pursuit and boss readiness checks, and cooldown delay read the captured values; perception and planning reset producers refresh the snapshot, and planning resets require the current room binding. Earlier checked primary linked actors/stats in perception/resource entry points and checked direct boss stats/command recipients remain in place. [#57](https://github.com/JEschete/VS-NativePort/issues/57) records the remaining acceptance, including the strict trace-comparison limit below.
 
 Installed query inputs ignore replaced compatibility mirrors and retain allocation/component identities. Pending allocations reserve their model, AI and target slots against foreign rows. Their own model records may publish before actor installation and retain native lifetime ownership; pending actors do not yet become perception targets. Model-table publication still supplies that availability boundary. Perception preserves native roster order and refuses a retired successor instead of silently truncating the list.
 
@@ -22,13 +22,13 @@ Target perception owns models, poses, shapes, grids and occluders. Movement, mot
 
 [#57](https://github.com/JEschete/VS-NativePort/issues/57) remains open:
 
-- Remaining decision/planner stats readers, other-AI and room readiness/engagement inputs still need ownership adoption. Remaining mutating roster consumers need checked bindings.
+- Remaining decision/planner stats readers, other-AI inputs, room engagement/special-actor state, and tick-budget/perception-target globals still need ownership adoption. Remaining mutating roster consumers need checked bindings.
 - Planner execution publishes temporary buffers globally and modifies live simulated stats. Local storage plus global pointer publication is not independent simulation.
 - Complete producer-to-consumer-to-cleanup acceptance, including independent/interleaved and repeated-entry paths, is not yet established for the remaining slice.
 
 ## Next
 
-Finish room readiness, delay, special-actor, engagement and budget inputs plus the other-actor readers and mutation bindings. Preserve direct stats, linked stats, primary AI models, battle models, slot models and named links as distinct inputs. Refresh only at actual producers without resetting unrelated inputs/work; perception's callback-interval invalidation is not a general frame refresh contract.
+Finish room engagement/special-actor and tick-budget/perception-target inputs plus the other-actor readers and mutation bindings. Preserve direct stats, linked stats, primary AI models, battle models, slot models and named links as distinct inputs. Refresh only at actual producers without resetting unrelated inputs/work; perception's callback-interval invalidation is not a general frame refresh contract.
 
 Isolate planner simulation and its real preview, hit-calculation, readiness and enumeration consumers. Preserve fresh-per-pass roster timing, RNG and callbacks. Do not shallow-copy pointer-bearing AI state/engaged links or replace global publication with another temporary-global swap.
 
