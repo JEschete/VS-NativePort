@@ -2,13 +2,13 @@
 
 ## Current state
 
-Source revision: `aa77efa776bd9f6e257880af673f5ab176cd337d`.
+Source revision: `d46baf6b8159af5ec09912b47a871605758cd963`.
 
-[#57](https://github.com/JEschete/VS-NativePort/issues/57) remains open. The planner's explicit-workspace path and captured-frame candidate scoring/readiness have advanced: candidate scores consume captured conditions and classifications; readiness consumes captured action-usability inputs and validates room generation and roster actor identity before using captured hostile state. Frame-driven aimed simulation reads the target model position only when its captured battle-actor binding is current and still matches the preview adapter's actor table. The latest issue evidence is on [#57](https://github.com/JEschete/VS-NativePort/issues/57#issuecomment-7263961610).
+[#57](https://github.com/JEschete/VS-NativePort/issues/57) remains open. The planner's explicit-workspace path and captured-frame candidate scoring/readiness have advanced: candidate scores consume captured conditions and classifications; readiness consumes captured action-usability inputs and validates room generation and roster actor identity before using captured hostile state. Frame-driven candidate simulation now passes its captured frame into action preview; actor, weapon-drawn and spawn queries resolve through captured planning bindings and refuse retired or mismatched actors.
 
 ## Work in progress
 
-- The candidate path now validates captured planner actor bindings, but `ActionPreviewLive::LiveWorld` still resolves preview/hit actors and collision through global-backed callbacks; limb-level geometry still uses live model state.
+- `ActionPreviewLive::LiveWorld` uses captured actor bindings for frame-driven preview, but still requires the live actor table to match and uses live pose/limb geometry and collision callbacks.
 - Other planner and AI consumers still need typed inputs and checked bindings; do not extend global compatibility bridges as the destination.
 - Complete producer-to-consumer-to-reset/cleanup verification, independent/interleaved queries, failure and repeated-entry coverage remain outstanding.
 - Genuine controller-driven movement, target and damage evidence is still required.
@@ -21,6 +21,6 @@ Source revision: `aa77efa776bd9f6e257880af673f5ab176cd337d`.
 
 ## Open limits
 
-Frame capture is not yet end-to-end query ownership. `LiveCandidateSimulation` still reads actor records globally and the checked binding must match the table used by preview; `ActionPreviewLive::LiveWorld` still uses global actor, model and collision callbacks for preview/hit resolution. Binding the aimed model position does not establish preview/hit parity, full combat behavior, or issue completion.
+Frame capture is not yet end-to-end query ownership. `LiveCandidateSimulation` still reads actor records globally; frame-aware `LiveWorld` validates its captured binding against the live actor table and still uses global model/pose and collision callbacks. The original module entrypoints remain on the compatibility overloads. This slice does not establish full preview/hit parity, interleaved context ownership, full combat behavior, or issue completion.
 
 Keep `resources\rood-reverse` read-only and disc-derived captures, data, dumps and BIOS files out of commits or issue attachments. Evidence belongs on the issue, not in this handoff.
