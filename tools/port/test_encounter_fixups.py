@@ -3485,12 +3485,15 @@ int func_800F9800(void) {
 
     def test_perception_uses_owned_model_prefixes_for_auxiliary_targets(self):
         # Auxiliary targets and occluders need model prefixes, not actor-record
-        # table entries. Published actors capture their retained components.
+        # table entries. Canonical bindings retain the native actor components.
         self.assertNotIn("F01640", copy_fixups.FIXES)
         ai = copy_to_native.REPO / r"Native\Game\src\Battle\Ai"
         live = (ai / "ActorPerceptionLive.cpp").read_text(encoding="utf-8")
         model = live[live.index("struct CapturedPerceptionModel"):live.index("bool TryUpdateLiveTargetPerception")]
-        self.assertIn("VS::Battle::actors[slot]", model)
+        self.assertIn("const Actors::ActorInstanceBinding& source", model)
+        self.assertIn("result.actor = source.actor", model)
+        self.assertIn("const auto identity = source.identity", model)
+        self.assertNotIn("VS::Battle::actors[slot]", model)
         self.assertIn("ModelInputs(*result.actor->model)", model)
         self.assertIn("GimmickModelInputs(*components.gimmick)", model)
         self.assertIn("ModelInputs(components.body->instance)", model)
@@ -3498,6 +3501,8 @@ int func_800F9800(void) {
         self.assertIn("Core::Math::PositionOf(model.position)", model)
         listed = live[live.index("TargetPerceptionInputs CaptureLiveTargetPerceptionInputs"):]
         listed = listed[:listed.index("// decomp: func_800D87E8")]
+        self.assertIn("Actors::CaptureLiveActorInstanceBindings()", listed)
+        self.assertIn("CaptureSlot(slot, sources[slot], frame)", listed)
         self.assertIn("listed.position = model->position", listed)
         self.assertIn("Core::Math::PositionOf(actor.model->position)", listed)
         self.assertNotIn("VS::Actors::actorRecords", model + listed)
