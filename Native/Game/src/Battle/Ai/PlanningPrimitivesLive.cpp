@@ -254,26 +254,6 @@ VS::Battle::Ai::ActionCandidateRecord RecordOf(
       candidate.RawWords());
 }
 
-VS::Battle::Actor* FindFramePlanningActor(const FrameContext& frame,
-                                          unsigned actor_id) {
-  if (actor_id >= kBattleActorSlotCount ||
-      actor_id >= std::size(VS::Battle::actors) || !frame.planning_actors) {
-    return nullptr;
-  }
-  const auto& planning = *frame.planning_actors;
-  if (planning.count > planning.entries.size()) return nullptr;
-  const FramePlanningActor* captured = nullptr;
-  for (std::size_t index = 0; index < planning.count; ++index) {
-    const auto& entry = planning.entries[index];
-    if (entry.actor_id != actor_id) continue;
-    if (captured != nullptr) return nullptr;
-    captured = &entry;
-  }
-  auto* actor =
-      captured != nullptr ? ResolveLiveFramePlanningActor(*captured) : nullptr;
-  return actor == VS::Battle::actors[actor_id] ? actor : nullptr;
-}
-
 class LiveCandidateSimulation final : public CandidateSimulationHost {
  public:
   LiveCandidateSimulation(
@@ -356,7 +336,7 @@ class LiveCandidateSimulation final : public CandidateSimulationHost {
                  ? VS::Battle::actors[actor_id]
                  : nullptr;
     }
-    return FindFramePlanningActor(*frame_, actor_id);
+    return ResolveLiveFramePlanningActor(*frame_, actor_id);
   }
 
   const FrameContext* frame_;
@@ -1672,7 +1652,7 @@ bool ApplyLiveSimulatedActionResults(
 std::optional<TargetPoint> CaptureLiveCandidateTargetPosition(
     const FrameContext& frame, unsigned target) {
   if (target >= VS::Actors::kActorTableSlots || !frame.RoomBindingIsCurrent() ||
-      FindFramePlanningActor(frame, target) == nullptr) {
+      ResolveLiveFramePlanningActor(frame, target) == nullptr) {
     return std::nullopt;
   }
   const auto* model = frame.Model(static_cast<int>(target));

@@ -418,6 +418,27 @@ bool FrameContext::RoomBindingIsCurrent() const {
          room_generation == CaptureLiveFrameContinuation().room_generation;
 }
 
+VS::Battle::Actor* ResolveLiveFramePlanningActor(const FrameContext& frame,
+                                                 unsigned actor_id) {
+  if (actor_id >= kBattleActorSlotCount ||
+      actor_id >= std::size(VS::Battle::actors) ||
+      !frame.RoomBindingIsCurrent() || !frame.planning_actors) {
+    return nullptr;
+  }
+  const auto& planning = *frame.planning_actors;
+  if (planning.count > planning.entries.size()) return nullptr;
+  const FramePlanningActor* captured = nullptr;
+  for (std::size_t index = 0; index < planning.count; ++index) {
+    const auto& entry = planning.entries[index];
+    if (entry.actor_id != actor_id) continue;
+    if (captured != nullptr) return nullptr;
+    captured = &entry;
+  }
+  auto* actor =
+      captured != nullptr ? ResolveLiveFramePlanningActor(*captured) : nullptr;
+  return actor == VS::Battle::actors[actor_id] ? actor : nullptr;
+}
+
 RoomAiState* FrameContext::RoomForMutation() const {
   if (!room || !RoomBindingIsCurrent() ||
       VS::Battle::Ai::roomAiState == nullptr) {

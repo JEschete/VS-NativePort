@@ -65,27 +65,6 @@ VS::Battle::Actor* ActorAt(int slot) {
              ? VS::Battle::actors[slot]
              : nullptr;
 }
-VS::Battle::Actor* FrameActorAt(const VS::Battle::Ai::FrameContext& frame,
-                                int slot) {
-  if (slot < 0 || slot >= VS::Battle::Ai::kBattleActorSlotCount ||
-      static_cast<std::size_t>(slot) >= std::size(VS::Battle::actors) ||
-      !frame.RoomBindingIsCurrent() || !frame.planning_actors) {
-    return nullptr;
-  }
-  const auto& planning = *frame.planning_actors;
-  if (planning.count > planning.entries.size()) return nullptr;
-  const VS::Battle::Ai::FramePlanningActor* captured = nullptr;
-  for (std::size_t index = 0; index < planning.count; ++index) {
-    const auto& entry = planning.entries[index];
-    if (entry.actor_id != slot) continue;
-    if (captured != nullptr) return nullptr;
-    captured = &entry;
-  }
-  auto* actor = captured != nullptr
-                    ? VS::Battle::Ai::ResolveLiveFramePlanningActor(*captured)
-                    : nullptr;
-  return actor == VS::Battle::actors[slot] ? actor : nullptr;
-}
 void ResolveLiveCompatibilityActionTargetsInContext(
     int action, ActionRequestRecord* result, ActionRequestRecord* source,
     int execute, const VS::Battle::Ai::FrameContext* frame);
@@ -317,7 +296,9 @@ class LiveWorld final : public ActionPreviewWorld {
 
  private:
   VS::Battle::Actor* BoundActor(int slot) const {
-    return frame_ != nullptr ? FrameActorAt(*frame_, slot) : ActorAt(slot);
+    return frame_ != nullptr
+               ? VS::Battle::Ai::ResolveLiveFramePlanningActor(*frame_, slot)
+               : ActorAt(slot);
   }
 
   // Legacy callbacks can touch either request through globals. Publish all
