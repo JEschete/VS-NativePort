@@ -3245,11 +3245,16 @@ const VS::Content::ModuleSymbol VS::Content::kModuleSymbols[] = {
      reinterpret_cast<void*>(&VS::Battle::ResolveLiveActionTargets), 0u, 0u,
      0u},
     {"BATTLE/BATTLE.PRG", 0x8008631Cu, 0u,
-     reinterpret_cast<void*>(&VS::Battle::PreviewLiveActionAgainstLimb), 0u, 0u,
-     0u},
+     reinterpret_cast<void*>(static_cast<int (*)(int, int, int, int, void*)>(
+         &VS::Battle::PreviewLiveActionAgainstLimb)),
+     0u, 0u, 0u},
     {"BATTLE/BATTLE.PRG", 0x800863A4u, 0u,
-     reinterpret_cast<void*>(&VS::Battle::PreviewLiveActionAgainstActor), 0u,
-     0u, 0u},
+     reinterpret_cast<void*>(
+         static_cast<int (*)(int, int, int, int, VS::Core::Gte::SVECTOR*,
+                             VS::Core::Gte::SVECTOR*,
+                             VS::Battle::ActionRequestRecord*)>(
+             &VS::Battle::PreviewLiveActionAgainstActor)),
+     0u, 0u, 0u},
     {"BATTLE/BATTLE.PRG", 0x800847F0u, 0u,
      reinterpret_cast<void*>(&VS::Battle::QueueLiveDarkAffinityRecovery), 0u,
      0u, 0u},

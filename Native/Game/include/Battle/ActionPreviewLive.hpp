@@ -7,6 +7,9 @@ namespace VS::Battle {
 struct ActionRequestRecord;
 struct HitResult;
 }  // namespace VS::Battle
+namespace VS::Battle::Ai {
+struct FrameContext;
+}  // namespace VS::Battle::Ai
 
 namespace VS::Battle {
 
@@ -25,7 +28,15 @@ void ResolveLiveCompatibilityActionTargets(int action,
                                            int execute);
 int PreviewLiveActionAgainstLimb(int action, int source, int target, int limb,
                                  void* result);
+int PreviewLiveActionAgainstLimb(const VS::Battle::Ai::FrameContext& frame,
+                                 int action, int source, int target, int limb,
+                                 void* result);
 int PreviewLiveActionAgainstActor(int action, int source, int target, int limb,
+                                  VS::Core::Gte::SVECTOR* source_position,
+                                  VS::Core::Gte::SVECTOR* target_position,
+                                  VS::Battle::ActionRequestRecord* result);
+int PreviewLiveActionAgainstActor(const VS::Battle::Ai::FrameContext& frame,
+                                  int action, int source, int target, int limb,
                                   VS::Core::Gte::SVECTOR* source_position,
                                   VS::Core::Gte::SVECTOR* target_position,
                                   VS::Battle::ActionRequestRecord* result);

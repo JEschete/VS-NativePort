@@ -706,6 +706,31 @@ TEST_CASE("Live previews preserve unused null stats and real no-resource cost",
   CHECK(result.target_count == 0);
 }
 
+TEST_CASE("Framed action previews resolve captured battle actors",
+          "[action-preview][issue-57]") {
+  PreviewFixture f;
+  VS::Battle::actionDefinitions[0] = {};
+  f.actors[0].id = 0;
+  f.actors[1].id = 1;
+  VS::Battle::Ai::FrameContext frame;
+  frame.room_generation =
+      VS::Battle::Ai::CaptureLiveFrameContinuation().room_generation;
+  VS::Battle::Ai::FramePlanningActors captured{};
+  captured.entries[0] = {.binding = {.actor = &f.actors[0]}, .actor_id = 0};
+  captured.entries[1] = {.binding = {.actor = &f.actors[1]}, .actor_id = 1};
+  captured.count = 2;
+  frame.planning_actors = captured;
+  ActionRequestRecord output{};
+
+  CHECK(b::PreviewLiveActionAgainstLimb(frame, 0, 0, 1, 0, &output) ==
+        0x01000000);
+  CHECK(output.target_count == 1);
+  ActionRequestRecord aimed{};
+  CHECK(b::PreviewLiveActionAgainstActor(frame, 0, 0, 1, 0, nullptr, nullptr,
+                                         &aimed) == 0x01000000);
+  CHECK(aimed.target_count == 0);
+}
+
 namespace {
 class CombatRandom final : public VS::Items::ItemRandom {
  public:

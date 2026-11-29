@@ -22,6 +22,7 @@
 #include "Battle/ActionResolution.hpp"
 #include "Battle/ActionTable.hpp"
 #include "Battle/Actor.hpp"
+#include "Battle/Ai/FrameUpdateLive.hpp"
 #include "Battle/AttackPrerequisitesLive.hpp"
 #include "Battle/CombatActionLive.hpp"
 #include "Battle/Damage.hpp"
@@ -64,6 +65,30 @@ VS::Battle::Actor* ActorAt(int slot) {
              ? VS::Battle::actors[slot]
              : nullptr;
 }
+VS::Battle::Actor* FrameActorAt(const VS::Battle::Ai::FrameContext& frame,
+                                int slot) {
+  if (slot < 0 || slot >= VS::Battle::Ai::kBattleActorSlotCount ||
+      static_cast<std::size_t>(slot) >= std::size(VS::Battle::actors) ||
+      !frame.RoomBindingIsCurrent() || !frame.planning_actors) {
+    return nullptr;
+  }
+  const auto& planning = *frame.planning_actors;
+  if (planning.count > planning.entries.size()) return nullptr;
+  const VS::Battle::Ai::FramePlanningActor* captured = nullptr;
+  for (std::size_t index = 0; index < planning.count; ++index) {
+    const auto& entry = planning.entries[index];
+    if (entry.actor_id != slot) continue;
+    if (captured != nullptr) return nullptr;
+    captured = &entry;
+  }
+  auto* actor = captured != nullptr
+                    ? VS::Battle::Ai::ResolveLiveFramePlanningActor(*captured)
+                    : nullptr;
+  return actor == VS::Battle::actors[slot] ? actor : nullptr;
+}
+void ResolveLiveCompatibilityActionTargetsInContext(
+    int action, ActionRequestRecord* result, ActionRequestRecord* source,
+    int execute, const VS::Battle::Ai::FrameContext* frame);
 struct LiveActor final : ResolutionActor {
   explicit LiveActor(VS::Battle::ActorStats& value) : stats(value) {}
   VS::Battle::ActorStats& stats;
@@ -114,12 +139,16 @@ struct LiveDefinition final : ResolutionDefinition {
 class LiveWorld final : public ActionPreviewWorld {
  public:
   LiveWorld() = default;
+  explicit LiveWorld(const VS::Battle::Ai::FrameContext& frame)
+      : frame_(&frame) {}
   LiveWorld(ActionRequest& result, ActionRequest& source,
-            ActionRequestRecord& live_result, ActionRequestRecord& live_source)
+            ActionRequestRecord& live_result, ActionRequestRecord& live_source,
+            const VS::Battle::Ai::FrameContext* frame = nullptr)
       : result_(&result),
         source_(&source),
         live_result_(&live_result),
-        live_source_(&live_source) {}
+        live_source_(&live_source),
+        frame_(frame) {}
   const SVECTOR* source_position{};
   const SVECTOR* target_position{};
   ActionRequestRecord* preview_result{};
@@ -130,7 +159,7 @@ class LiveWorld final : public ActionPreviewWorld {
     return &definition.value();
   }
   std::optional<ResolutionActor*> Actor(int slot) override {
-    auto* actor = ActorAt(slot);
+    auto* actor = BoundActor(slot);
     if (actor == nullptr) return std::nullopt;
     if (actor->stats == nullptr) return nullptr;
     for (auto& owner : owners_) {
@@ -140,13 +169,13 @@ class LiveWorld final : public ActionPreviewWorld {
         .get();
   }
   std::optional<std::uint32_t> WeaponDrawn(int slot) override {
-    const auto* actor = ActorAt(slot);
+    const auto* actor = BoundActor(slot);
     return actor
                ? std::optional{static_cast<std::uint32_t>(actor->weapon_drawn)}
                : std::nullopt;
   }
   std::optional<std::uint8_t> SpawnId(int slot) override {
-    const auto* actor = ActorAt(slot);
+    const auto* actor = BoundActor(slot);
     return actor ? std::optional{actor->room_spawn_index} : std::nullopt;
   }
   std::optional<ActionPoint> SourceOrigin(int slot) override {
@@ -264,8 +293,9 @@ class LiveWorld final : public ActionPreviewWorld {
     }
     native_availability_ = *native;
     if (!native_availability_) {
-      ResolveLiveCompatibilityActionTargets(
-          std::bit_cast<int>(action), preview_result, &live_source, execute);
+      ResolveLiveCompatibilityActionTargetsInContext(
+          std::bit_cast<int>(action), preview_result, &live_source, execute,
+          frame_);
     }
     result = std::bit_cast<ActionRequest>(*preview_result);
     source = std::bit_cast<ActionRequest>(live_source);
@@ -286,6 +316,10 @@ class LiveWorld final : public ActionPreviewWorld {
   }
 
  private:
+  VS::Battle::Actor* BoundActor(int slot) const {
+    return frame_ != nullptr ? FrameActorAt(*frame_, slot) : ActorAt(slot);
+  }
+
   // Legacy callbacks can touch either request through globals. Publish all
   // native writes before entry, then reload the complete native-capacity
   // records, retaining only the explicitly cached definition/stats owners.
@@ -316,12 +350,29 @@ class LiveWorld final : public ActionPreviewWorld {
   ActionRequest* source_{};
   ActionRequestRecord* live_result_{};
   ActionRequestRecord* live_source_{};
+  const VS::Battle::Ai::FrameContext* frame_{};
   std::array<std::optional<LiveDefinition>,
              std::size(VS::Battle::actionDefinitions)>
       definitions_{};
   std::vector<std::unique_ptr<LiveActor>> owners_;
   std::optional<std::uint32_t> native_availability_;
 };
+void ResolveLiveCompatibilityActionTargetsInContext(
+    int action, ActionRequestRecord* result, ActionRequestRecord* source,
+    int execute, const VS::Battle::Ai::FrameContext* frame) {
+  if (result == nullptr || source == nullptr) Refuse();
+  ForgetLiveCombatRequest(*result);
+  ActionRequest native_result{};
+  ActionRequest native_source{};
+  if (result != source) native_source = std::bit_cast<ActionRequest>(*source);
+  auto& input = result == source ? native_result : native_source;
+  LiveWorld world(native_result, input, *result, *source, frame);
+  if (!ResolveActionTargets(static_cast<std::uint32_t>(action), native_result,
+                            input, execute, world)) {
+    Refuse();
+  }
+  world.Publish();
+}
 }  // namespace
 // decomp: func_800856F8 (src/BATTLE/BATTLE.PRG/146C.c:12896).
 void ClearLiveActionRequest(void* request) {
@@ -363,24 +414,25 @@ void ResolveLiveCompatibilityActionTargets(int action,
                                            ActionRequestRecord* result,
                                            ActionRequestRecord* source,
                                            int execute) {
-  if (result == nullptr || source == nullptr) Refuse();
-  ForgetLiveCombatRequest(*result);
-  ActionRequest native_result{};
-  ActionRequest native_source{};
-  if (result != source) native_source = std::bit_cast<ActionRequest>(*source);
-  auto& input = result == source ? native_result : native_source;
-  LiveWorld world(native_result, input, *result, *source);
-  if (!ResolveActionTargets(static_cast<std::uint32_t>(action), native_result,
-                            input, execute, world)) {
-    Refuse();
-  }
-  world.Publish();
+  ResolveLiveCompatibilityActionTargetsInContext(action, result, source,
+                                                 execute, nullptr);
 }
 // decomp: func_8008631C (src/BATTLE/BATTLE.PRG/146C.c:13285).
 int PreviewLiveActionAgainstLimb(int action, int source, int target, int limb,
                                  void* result) {
   if (result == nullptr) Refuse();
   LiveWorld world;
+  world.preview_result = static_cast<ActionRequestRecord*>(result);
+  ActionRequest output{};
+  return std::bit_cast<int>(
+      Checked(PreviewActionAgainstLimb(static_cast<std::uint32_t>(action),
+                                       source, target, limb, output, world)));
+}
+int PreviewLiveActionAgainstLimb(const VS::Battle::Ai::FrameContext& frame,
+                                 int action, int source, int target, int limb,
+                                 void* result) {
+  if (result == nullptr) Refuse();
+  LiveWorld world(frame);
   world.preview_result = static_cast<ActionRequestRecord*>(result);
   ActionRequest output{};
   return std::bit_cast<int>(
@@ -394,6 +446,21 @@ int PreviewLiveActionAgainstActor(int action, int source, int target, int limb,
                                   ActionRequestRecord* result) {
   if (result == nullptr) Refuse();
   LiveWorld world;
+  world.preview_result = result;
+  world.source_position = source_position;
+  world.target_position = target_position;
+  ActionRequest output{};
+  return std::bit_cast<int>(
+      Checked(PreviewActionAgainstActor(static_cast<std::uint32_t>(action),
+                                        source, target, limb, output, world)));
+}
+int PreviewLiveActionAgainstActor(const VS::Battle::Ai::FrameContext& frame,
+                                  int action, int source, int target, int limb,
+                                  SVECTOR* source_position,
+                                  SVECTOR* target_position,
+                                  ActionRequestRecord* result) {
+  if (result == nullptr) Refuse();
+  LiveWorld world(frame);
   world.preview_result = result;
   world.source_position = source_position;
   world.target_position = target_position;

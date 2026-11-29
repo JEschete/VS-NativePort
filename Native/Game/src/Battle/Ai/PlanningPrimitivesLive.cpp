@@ -298,11 +298,15 @@ class LiveCandidateSimulation final : public CandidateSimulationHost {
 
   std::optional<bool> PreviewLimb(const ActionCandidate& candidate) override {
     if (!Ready(candidate)) return std::nullopt;
-    return PreviewLiveActionAgainstLimb(
-               static_cast<int>(candidate.Action()), state_.actor_id,
-               static_cast<int>(candidate.TargetId()),
-               static_cast<int>(candidate.TargetLimb()),
-               result_workspace_) != 0;
+    const auto action = static_cast<int>(candidate.Action());
+    const auto target = static_cast<int>(candidate.TargetId());
+    const auto limb = static_cast<int>(candidate.TargetLimb());
+    return frame_ != nullptr
+               ? PreviewLiveActionAgainstLimb(*frame_, action, state_.actor_id,
+                                              target, limb,
+                                              result_workspace_) != 0
+               : PreviewLiveActionAgainstLimb(action, state_.actor_id, target,
+                                              limb, result_workspace_) != 0;
   }
 
   std::optional<bool> PreviewAimed(const ActionCandidate& candidate,
@@ -311,11 +315,16 @@ class LiveCandidateSimulation final : public CandidateSimulationHost {
     if (!Ready(candidate)) return std::nullopt;
     SVECTOR source_position{source.x, source.y, source.z, source.pad};
     SVECTOR target_position{target.x, target.y, target.z, target.pad};
-    return PreviewLiveActionAgainstActor(
-               static_cast<int>(candidate.Action()), state_.actor_id,
-               static_cast<int>(candidate.TargetId()),
-               static_cast<int>(candidate.TargetLimb()), &source_position,
-               &target_position, result_workspace_) != 0;
+    const auto action = static_cast<int>(candidate.Action());
+    const auto target_id = static_cast<int>(candidate.TargetId());
+    const auto limb = static_cast<int>(candidate.TargetLimb());
+    return frame_ != nullptr
+               ? PreviewLiveActionAgainstActor(
+                     *frame_, action, state_.actor_id, target_id, limb,
+                     &source_position, &target_position, result_workspace_) != 0
+               : PreviewLiveActionAgainstActor(
+                     action, state_.actor_id, target_id, limb, &source_position,
+                     &target_position, result_workspace_) != 0;
   }
 
   bool ApplyResults() override {
