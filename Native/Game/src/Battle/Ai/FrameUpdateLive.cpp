@@ -332,6 +332,26 @@ FrameBattleActorBinding::FrameBattleActorBinding(const FrameContext& frame,
   source_ = frame.Roster().bindings[slot];
 }
 
+namespace {
+VS::Battle::Actor* ResolveBattleActorSource(
+    const Actors::ActorInstanceBinding& source, std::size_t slot) {
+  if (source.identity != Actors::SpawnedActor::kNone) {
+    const auto* current = Actors::ResolveLiveActorAllocation(source.identity);
+    if (current == nullptr || current != source.actor) {
+      Core::Debugf("ai", "AI battle actor binding has retired: slot=%zu", slot);
+      return nullptr;
+    }
+    const auto components = Actors::LiveActorComponents(source.identity);
+    if (!components || current->stats != components->stats) {
+      Core::Debugf("ai", "AI battle actor lost its expected stats: slot=%zu",
+                   slot);
+      return nullptr;
+    }
+  }
+  return source.actor;
+}
+}  // namespace
+
 VS::Battle::Actor* FrameBattleActorBinding::Get() const {
   if (room_generation_ != 0 &&
       room_generation_ != CaptureLiveFrameContinuation().room_generation) {
@@ -339,21 +359,7 @@ VS::Battle::Actor* FrameBattleActorBinding::Get() const {
                  slot_);
     return nullptr;
   }
-  if (source_.identity != Actors::SpawnedActor::kNone) {
-    const auto* current = Actors::ResolveLiveActorAllocation(source_.identity);
-    if (current == nullptr || current != source_.actor) {
-      Core::Debugf("ai", "AI battle actor binding has retired: slot=%zu",
-                   slot_);
-      return nullptr;
-    }
-    const auto components = Actors::LiveActorComponents(source_.identity);
-    if (!components || current->stats != components->stats) {
-      Core::Debugf("ai", "AI battle actor lost its expected stats: slot=%zu",
-                   slot_);
-      return nullptr;
-    }
-  }
-  return source_.actor;
+  return ResolveBattleActorSource(source_, slot_);
 }
 
 VS::Battle::Actor& FrameBattleActorBinding::RequireCurrent() const {
@@ -394,15 +400,26 @@ std::optional<Actors::ActorAiBinding> CaptureSourceOwner(
 }
 }  // namespace
 
+FrameActorBinding::FrameActorBinding(ActorAiState* source)
+    : FrameActorBinding(nullptr, source) {}
+
 FrameActorBinding::FrameActorBinding(const FrameContext& frame,
                                      ActorAiState* source)
-    : room_generation_(frame.room_generation),
+    : FrameActorBinding(&frame, source) {}
+
+FrameActorBinding::FrameActorBinding(const FrameContext* frame,
+                                     ActorAiState* source)
+    : room_generation_(frame != nullptr
+                           ? frame->room_generation
+                           : CaptureLiveFrameContinuation().room_generation),
       source_(source),
       owner_source_(source) {
   if (source == nullptr) return;
   override_ = CaptureLiveNavigationOverrideBinding(source);
   if (override_) owner_source_ = override_->parent;
-  owner_ = CaptureSourceOwner(frame, owner_source_);
+  owner_ = frame != nullptr
+               ? CaptureSourceOwner(*frame, owner_source_)
+               : Actors::CaptureLiveActorAiBindingForState(owner_source_);
 }
 
 ActorAiState* FrameActorBinding::Get() const {
@@ -491,10 +508,39 @@ std::optional<std::uint32_t> FrameActorBinding::CaptureTileLink() const {
   return CaptureLinkedValue<std::uint32_t>(SourceForCapture().native_pointer64);
 }
 
+const VS::Battle::ActorStats* FrameActorBinding::DirectStatsForCapture() const {
+  const auto* stats = SourceForCapture().stats;
+  if (stats != nullptr && owner_) {
+    const auto components = Required(Actors::LiveActorComponents(owner_->actor),
+                                     "AI direct stats capture lost its actor");
+    Require(stats == components.stats,
+            "AI direct stats are not its published component");
+  }
+  return stats;
+}
+
+const VS::Battle::Actor* FrameActorBinding::BattleActorForCapture() const {
+  auto* actor = reinterpret_cast<VS::Battle::Actor*>(SourceForCapture().actor);
+  if (actor != nullptr && owner_) {
+    const auto slot = Required(Actors::LiveActorSlot(owner_->actor),
+                               "AI primary battle actor lost its slot");
+    actor = ResolveBattleActorSource({actor, owner_->actor}, slot);
+    Require(actor != nullptr,
+            "AI primary battle actor is not its published source");
+  }
+  return actor;
+}
+
 Actors::ActorRecord* FrameActorBinding::ModelForMutation() const {
   auto& source = RequireCurrent();
   static_cast<void>(ModelForCapture());
   return reinterpret_cast<Actors::ActorRecord*>(source.model);
+}
+
+VS::Battle::Actor* FrameActorBinding::BattleActorForMutation() const {
+  auto& source = RequireCurrent();
+  static_cast<void>(BattleActorForCapture());
+  return reinterpret_cast<VS::Battle::Actor*>(source.actor);
 }
 
 const FrameActorInputs* FrameContext::ActorInputs(std::size_t slot) const {

@@ -64,13 +64,14 @@ static_assert(offsetof(Tracking, move_z) == offsetof(AiState, move_z));
 static_assert(offsetof(Tracking, move_y) == offsetof(AiState, move_y));
 
 // The position and stats are only read.
-OrbitingBoss Load(const AiState& state, std::optional<bool> model_flag) {
+OrbitingBoss Load(const AiState& state, std::optional<bool> model_flag,
+                  const VS::Battle::ActorStats* stats) {
   OrbitingBoss boss;
   boss.x = state.position.vx;
   boss.y = state.position.vy;
   boss.z = state.position.vz;
   boss.model_flag = model_flag;
-  if (const VS::Battle::ActorStats* stats = state.stats) {
+  if (stats != nullptr) {
     boss.stats = BossStats{.current_hp = stats->current_hp,
                            .max_hp = stats->max_hp,
                            .core_hp = stats->limbs[kCoreLimb].hp};
@@ -158,9 +159,10 @@ class LiveBossOrbitWorld final : public LiveFrameWorld<BossOrbitWorld> {
   [[nodiscard]] OrbitingBoss CaptureBoss() const {
     const auto& state = StateForMutation();
     const auto* model = binding_.ModelForMutation();
-    return Load(state, model != nullptr
-                           ? std::optional(model->root_key_pinned != 0)
-                           : std::nullopt);
+    return Load(state,
+                model != nullptr ? std::optional(model->root_key_pinned != 0)
+                                 : std::nullopt,
+                binding_.DirectStatsForCapture());
   }
 
   void StoreBoss(const OrbitingBoss& boss) const {
@@ -235,7 +237,7 @@ class LiveBossOrbitWorld final : public LiveFrameWorld<BossOrbitWorld> {
   }
   [[nodiscard]] int Random() override { return VS::Core::NextBiosRand(); }
   [[nodiscard]] std::optional<BossBattleActor> BattleActor() const override {
-    const VS::Battle::Actor* actor = Actor();
+    const auto* actor = binding_.BattleActorForCapture();
     if (actor == nullptr || actor->stats == nullptr) return std::nullopt;
     return BossBattleActor{
         .core_hp = actor->stats->limbs[kCoreLimb].hp,
@@ -245,7 +247,7 @@ class LiveBossOrbitWorld final : public LiveFrameWorld<BossOrbitWorld> {
                     .arg2 = actor->command_arg2}};
   }
   void QueueBattleCommand(const ActorCommandPacket& packet) override {
-    VS::Battle::Actor* actor = Actor();
+    auto* actor = binding_.BattleActorForMutation();
     Require(actor != nullptr, "AI orbiting boss attack requires its actor");
     actor->command_arg0 = packet.arg0;
     actor->command_arg1.word = packet.arg1;
@@ -255,11 +257,6 @@ class LiveBossOrbitWorld final : public LiveFrameWorld<BossOrbitWorld> {
   }
 
  private:
-  // The AI state's actor is the battle actor.
-  [[nodiscard]] VS::Battle::Actor* Actor() const {
-    return reinterpret_cast<VS::Battle::Actor*>(StateForMutation().actor);
-  }
-
   template <typename Call>
   void Run(OrbitingBoss& boss, Call&& call) {
     StoreBoss(boss);

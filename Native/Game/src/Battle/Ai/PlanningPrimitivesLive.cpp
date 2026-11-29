@@ -373,11 +373,12 @@ class LiveCandidateEvaluation final : public CandidateEvaluationHost {
   std::vector<SimulatedActorEffect> hits_;
 };
 
-const VS::Battle::ActorStats& StatsOf(
-    const VS::Battle::Ai::ActorAiState& state) {
-  Require(state.actor != nullptr && state.actor->stats != nullptr,
+const VS::Battle::ActorStats& StatsOf(VS::Battle::Ai::ActorAiState& state) {
+  const FrameActorBinding binding(&state);
+  const auto* actor = binding.BattleActorForCapture();
+  Require(actor != nullptr && actor->stats != nullptr,
           "AI planning requires the actor's stats");
-  return *state.actor->stats;
+  return *actor->stats;
 }
 
 std::uint16_t Half(int value) { return static_cast<std::uint16_t>(value); }

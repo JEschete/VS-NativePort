@@ -33,6 +33,7 @@
 #include "Battle/Damage.hpp"
 #include "Legacy/Psx.hpp"
 #include "Platform/CrashHandler.hpp"
+#include "State/ScriptFlagsLive.hpp"
 
 using VS::Core::Gte::SVECTOR;
 
@@ -204,6 +205,49 @@ struct BossRetreatFixture : GroundFixture {
     return VS::Battle::Ai::UpdateLiveBossRadialRetreat(
         frame,
         reinterpret_cast<VS::Battle::Ai::RadialRetreatView*>(&states[1]));
+  }
+};
+
+struct BossStatsFixture : BossRetreatFixture {
+  VS::Battle::ActorStats stats{};
+  std::int32_t saved_velocity = VS::Battle::Ai::orbitAngularVelocity;
+  std::int32_t saved_offset = VS::Battle::Ai::orbitHeightOffset;
+  std::uint8_t saved_progress = VS::State::LiveScriptFlag(0xA6);
+
+  BossStatsFixture() {
+    VS::Actors::InvalidateLiveActorHandle(1, &actors[1]);
+    VS::Battle::actors[1] = nullptr;
+    actors[1].stats = &stats;
+    const auto identity = VS::Actors::InstallLiveActorInstance(
+        1, &actors[1], VS::Actors::ActorShape::kEquipped);
+    REQUIRE(identity != VS::Actors::SpawnedActor::kNone);
+    REQUIRE(VS::Actors::BindLiveActorAiState(identity, &states[1]));
+    actors[0].next = identity;
+    states[1].stats = &stats;
+    stats.current_hp = 80;
+    stats.max_hp = 100;
+    stats.limbs[4].hp = 2;
+    VS::Battle::Ai::orbitAngularVelocity = 0;
+    VS::Battle::Ai::orbitHeightOffset = 0;
+    CaptureActors();
+  }
+
+  ~BossStatsFixture() {
+    VS::Battle::Ai::orbitAngularVelocity = saved_velocity;
+    VS::Battle::Ai::orbitHeightOffset = saved_offset;
+    VS::State::SetLiveScriptFlag(0xA6, saved_progress);
+  }
+
+  void Track() {
+    VS::Battle::Ai::UpdateLiveBossOrbitTracking(
+        frame,
+        reinterpret_cast<VS::Battle::Ai::OrbitTrackingView*>(&states[1]));
+  }
+
+  int FinishOrbitRetreat() {
+    VS::State::SetLiveScriptFlag(0xA6, 4);
+    orbit.attacks_after_retreat = 1;
+    return VS::Battle::Ai::UpdateLiveOrbitingBossBehavior(frame, &states[1]);
   }
 };
 
@@ -425,6 +469,83 @@ TEST_CASE("Live boss retreat clears only its bound model's root-key pin",
   CHECK(fixture.models[1].root_key_pinned == 0);
   CHECK(fixture.models[0].root_key_pinned == 1);
   CHECK(fixture.orbit.phase == 0);
+}
+
+TEST_CASE("Live boss tracking evaluates its direct stats",
+          "[ai][boss-orbit][primary-stats-inputs][issue-57]") {
+  BossStatsFixture fixture;
+  fixture.Track();
+  CHECK(fixture.orbit.health_phase == 0);
+  fixture.stats.current_hp = 20;
+  fixture.Track();
+  CHECK(fixture.orbit.health_phase == 1);
+}
+
+TEST_CASE("Live boss tracking keeps caller-managed direct stats distinct",
+          "[ai][boss-orbit][primary-stats-inputs][issue-57]") {
+  BossStatsFixture fixture;
+  REQUIRE(VS::Actors::UnbindLiveActorAiState(fixture.actors[0].next,
+                                             &fixture.states[1]));
+  VS::Battle::ActorStats direct{};
+  direct.current_hp = 20;
+  direct.max_hp = 100;
+  fixture.states[1].stats = &direct;
+  fixture.Track();
+  CHECK(fixture.orbit.health_phase == 1);
+}
+
+TEST_CASE("Live boss tracking refuses a foreign direct stats component",
+          "[.ai-boss-primary-stats-mismatch]") {
+  VS::Platform::InstallCrashHandler();
+  BossStatsFixture fixture;
+  VS::Battle::ActorStats foreign{};
+  foreign.current_hp = 20;
+  foreign.max_hp = 100;
+  fixture.states[1].stats = &foreign;
+  fixture.Track();
+  CAPTURE(fixture.orbit.health_phase);
+  FAIL("Boss tracking accepted another actor's stats through its native AI");
+}
+
+TEST_CASE("Live boss retreat queues the closing attack on its linked actor",
+          "[ai][boss-orbit][primary-stats-inputs][issue-57]") {
+  BossStatsFixture fixture;
+  CHECK(fixture.FinishOrbitRetreat() == 1);
+  CHECK(fixture.actors[1].command_opcode ==
+        static_cast<std::uint8_t>(VS::Battle::Ai::CommandOpcode::kAttack));
+  CHECK(fixture.actors[1].command_state == 0x80);
+}
+
+TEST_CASE("Live boss closing attacks use the caller-managed linked core",
+          "[ai][boss-orbit][primary-stats-inputs][issue-57]") {
+  BossStatsFixture fixture;
+  REQUIRE(VS::Actors::UnbindLiveActorAiState(fixture.actors[0].next,
+                                             &fixture.states[1]));
+  fixture.stats.limbs[4].hp = 0;
+  VS::Battle::Actor linked{};
+  VS::Battle::ActorStats linked_stats{};
+  linked_stats.limbs[4].hp = 2;
+  linked.stats = &linked_stats;
+  fixture.states[1].actor =
+      reinterpret_cast<VS::Battle::Ai::EngagementData*>(&linked);
+  CHECK(fixture.FinishOrbitRetreat() == 1);
+  CHECK(linked.command_opcode ==
+        static_cast<std::uint8_t>(VS::Battle::Ai::CommandOpcode::kAttack));
+}
+
+TEST_CASE("Live boss retreat refuses a foreign linked command recipient",
+          "[.ai-boss-linked-actor-mismatch]") {
+  VS::Platform::InstallCrashHandler();
+  BossStatsFixture fixture;
+  VS::Battle::Actor foreign{};
+  VS::Battle::ActorStats foreign_stats{};
+  foreign_stats.limbs[4].hp = 2;
+  foreign.stats = &foreign_stats;
+  fixture.states[1].actor =
+      reinterpret_cast<VS::Battle::Ai::EngagementData*>(&foreign);
+  CHECK(fixture.FinishOrbitRetreat() == 1);
+  CAPTURE(foreign.command_opcode, static_cast<unsigned>(foreign.command_state));
+  FAIL("Boss retreat queued its attack on another actor through native AI");
 }
 
 TEST_CASE("Ground queries own planned actor positions after source teardown",

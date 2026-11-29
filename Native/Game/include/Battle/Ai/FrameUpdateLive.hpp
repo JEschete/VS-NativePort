@@ -23,6 +23,7 @@
 
 namespace VS::Battle {
 struct Actor;
+struct ActorStats;
 }  // namespace VS::Battle
 
 namespace VS::Battle::Ai {
@@ -226,6 +227,7 @@ class FrameBattleActorBinding {
 // Caller-managed sources must remain alive until the operation returns.
 class FrameActorBinding {
  public:
+  explicit FrameActorBinding(ActorAiState* source);
   FrameActorBinding(const FrameContext& frame, ActorAiState* source);
   [[nodiscard]] ActorAiState* Get() const;
   [[nodiscard]] ActorAiState& RequireCurrent() const;
@@ -238,9 +240,13 @@ class FrameActorBinding {
   [[nodiscard]] FrameAiModelCapture CaptureModel() const;
   [[nodiscard]] std::optional<Actors::MotionVector> CapturePositionLink() const;
   [[nodiscard]] std::optional<std::uint32_t> CaptureTileLink() const;
+  [[nodiscard]] const VS::Battle::ActorStats* DirectStatsForCapture() const;
+  [[nodiscard]] const VS::Battle::Actor* BattleActorForCapture() const;
   [[nodiscard]] Actors::ActorRecord* ModelForMutation() const;
+  [[nodiscard]] VS::Battle::Actor* BattleActorForMutation() const;
 
  private:
+  FrameActorBinding(const FrameContext* frame, ActorAiState* source);
   [[nodiscard]] ActorAiState* ResolveSource() const;
   [[nodiscard]] std::optional<const Actors::ActorRecord*> ExpectedBody() const;
   [[nodiscard]] const ModelStatePrefix* ModelForCapture() const;

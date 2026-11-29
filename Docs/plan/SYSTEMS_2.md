@@ -156,7 +156,9 @@ return. Source-only capture may use retired room inputs; mutation/publication st
 Primary flight/wander flags and radial/approach facing capture check the supplied source's expected body, not a
 substituted AI row, while preserving twelve-byte prefixes and bare model instances. Perception demands model and
 named-link inputs only when consumed, then invalidates private captures after callbacks; command gates do not read
-unused pointers. Boss root-key access also requires the checked model binding.
+unused pointers. Alert HP and standalone resource/usability entry points check the linked actor and expected stats.
+Boss capture checks direct stats independently; closing commands use the checked linked actor. Caller-managed direct/linked
+sources may differ. Boss root-key access also requires the checked model binding.
 
 Frame room snapshots own tile flags, special heights, bounded directions, bounds/ceiling/contact values, area
 routes/steps, gate ends, eight waypoints, four patrol rows and platform poses/bounce/target/dwell values. Consumers

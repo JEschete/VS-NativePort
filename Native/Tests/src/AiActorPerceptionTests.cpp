@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <cstring>
 #include <iterator>
+#include <limits>
 #include <optional>
 #include <span>
 #include <utility>
@@ -1704,6 +1705,56 @@ struct OwnedLivePerceptionFixture : LivePerceptionFixture {
     frame.actors[kTarget] = &second_state;
   }
 };
+
+struct LivePerceptionHpFixture : OwnedLivePerceptionFixture {
+  decltype(ai::actorAiStates) saved_states = ai::actorAiStates;
+  decltype(VS::Actors::actorRecords) saved_models = VS::Actors::actorRecords;
+  std::int32_t saved_budget = ai::frameTickBudget;
+  std::int32_t saved_second = ai::secondPerceptionTarget;
+  std::array<VS::Actors::ActorRecord, 2> models{};
+
+  LivePerceptionHpFixture() {
+    std::fill_n(ai::actorAiStates.begin(), saved_states.size(), nullptr);
+    std::fill_n(VS::Actors::actorRecords.begin(), saved_models.size(), nullptr);
+    ai::frameTickBudget = std::numeric_limits<std::int32_t>::max();
+    ai::secondPerceptionTarget = 0;
+    VS::Actors::InvalidateLiveActorHandle(0, &actor);
+    VS::Battle::actors[0] = nullptr;
+    actor.model = &models[0].instance;
+    const auto player = VS::Actors::InstallLiveActorInstance(
+        0, &actor, VS::Actors::ActorShape::kEquipped);
+    REQUIRE(player != VS::Actors::SpawnedActor::kNone);
+    REQUIRE(VS::Actors::BindLiveActorAiState(player, &state));
+    second_actor.model = &models[1].instance;
+    AddSecondActor();
+    REQUIRE(VS::Actors::BindLiveActorAiState(actor.next, &second_state));
+    second_actor.command_state = 0;
+    second_stats.current_hp = 80;
+    second_stats.max_hp = 100;
+    second_state.actor = reinterpret_cast<ai::EngagementData*>(&second_actor);
+    second_state.stats = &second_stats;
+    second_state.model =
+        reinterpret_cast<ai::ModelStatePrefix*>(&models[1].instance);
+    second_state.native_pointer60 = &second_state.position;
+    second_state.native_pointer64 = &second_state.tile;
+    second_state.previous_tile = -1;
+    reinterpret_cast<ai::PerceptionUpdateView*>(&second_state)->alert_rule = 1;
+    frame.models[0] = ai::CaptureFrameModelInputs(&models[0]);
+    frame.models[kTarget] = ai::CaptureFrameModelInputs(&models[1]);
+    frame.heightMap.emplace();
+    frame.tileFlags.emplace();
+    frame.roster = ai::CaptureLiveFrameRoster();
+  }
+
+  ~LivePerceptionHpFixture() {
+    std::copy(saved_states.begin(), saved_states.end(),
+              ai::actorAiStates.begin());
+    std::copy(saved_models.begin(), saved_models.end(),
+              VS::Actors::actorRecords.begin());
+    ai::frameTickBudget = saved_budget;
+    ai::secondPerceptionTarget = saved_second;
+  }
+};
 }  // namespace
 
 TEST_CASE("Actor perception Live pass resets the room without actors",
@@ -1864,4 +1915,54 @@ TEST_CASE("Captured battle sources retain their original room generation",
       ai::CaptureLiveFrameContinuation().room_generation;
   CHECK(original.Get() == nullptr);
   CHECK(original_ai.Get() == nullptr);
+}
+
+TEST_CASE("Live perception evaluates its linked HP after the real callbacks",
+          "[ai][actor-perception][primary-hp-inputs][issue-57]") {
+  LivePerceptionHpFixture fixture;
+  ai::UpdateLiveActorPerception(fixture.frame);
+  CHECK(fixture.second_state.should_flee == 0);
+  fixture.second_stats.current_hp = 20;
+  ai::UpdateLiveActorPerception(fixture.frame);
+  CHECK(fixture.second_state.should_flee == 1);
+}
+
+TEST_CASE("Live perception preserves caller-managed linked HP",
+          "[ai][actor-perception][primary-hp-inputs][issue-57]") {
+  LivePerceptionHpFixture fixture;
+  REQUIRE(VS::Actors::UnbindLiveActorAiState(fixture.actor.next,
+                                             &fixture.second_state));
+  VS::Battle::Actor foreign{};
+  VS::Battle::ActorStats foreign_stats{};
+  foreign_stats.current_hp = 20;
+  foreign_stats.max_hp = 100;
+  foreign.stats = &foreign_stats;
+  fixture.second_state.actor = reinterpret_cast<ai::EngagementData*>(&foreign);
+  ai::UpdateLiveActorPerception(fixture.frame);
+  CHECK(fixture.second_state.should_flee == 1);
+}
+
+TEST_CASE("Held perception does not capture unused linked HP",
+          "[ai][actor-perception][primary-hp-inputs][issue-57]") {
+  LivePerceptionHpFixture fixture;
+  fixture.second_actor.command_state = 0x80;
+  fixture.second_state.actor =
+      reinterpret_cast<ai::EngagementData*>(std::uintptr_t{1});
+  ai::UpdateLiveActorPerception(fixture.frame);
+  CHECK(fixture.second_state.perception_skipped == 1);
+}
+
+TEST_CASE("Live perception refuses a foreign linked battle actor",
+          "[.ai-primary-linked-actor-mismatch]") {
+  VS::Platform::InstallCrashHandler();
+  LivePerceptionHpFixture fixture;
+  VS::Battle::Actor foreign{};
+  VS::Battle::ActorStats foreign_stats{};
+  foreign_stats.current_hp = 20;
+  foreign_stats.max_hp = 100;
+  foreign.stats = &foreign_stats;
+  fixture.second_state.actor = reinterpret_cast<ai::EngagementData*>(&foreign);
+  ai::UpdateLiveActorPerception(fixture.frame);
+  CAPTURE(fixture.second_state.should_flee);
+  FAIL("Perception accepted another actor's HP through its native AI source");
 }

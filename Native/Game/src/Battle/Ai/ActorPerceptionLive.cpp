@@ -445,7 +445,7 @@ class LiveActorPerceptionWorld final
         .pad = position->w};
   }
   [[nodiscard]] std::optional<PerceivedHp> Hp() const override {
-    const VS::Battle::Actor* actor = view_.actor;
+    const auto* actor = binding_.BattleActorForCapture();
     if (actor == nullptr || actor->stats == nullptr) return std::nullopt;
     return PerceivedHp{
         .current = static_cast<std::uint16_t>(actor->stats->current_hp),
