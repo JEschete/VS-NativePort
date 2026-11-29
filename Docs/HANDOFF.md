@@ -2,7 +2,7 @@
 
 ## Current state
 
-Source revision `2a75d7a7acf14a2dcf3116397f7cff04b079d1ab` adopts canonical native sources in frame AI capture, shared model capture, collision validation and target-perception producers. [#57](https://github.com/JEschete/VS-NativePort/issues/57) records verification and remaining acceptance.
+Source revision `d201df63139223902834d161ca4725f86b99a8a5` gives partial decisions an owned player battle position, independent of slot-model height and AI height inputs. Native capture uses the original expected body rather than mutable actor/model mirrors and needs only a `ModelInstance`. [#57](https://github.com/JEschete/VS-NativePort/issues/57) records verification and remaining acceptance.
 
 Installed query inputs ignore replaced compatibility mirrors and retain allocation/component identities. Pending allocations reserve their model, AI and target slots against foreign rows. Their own model records may publish before actor installation and retain native lifetime ownership; pending actors do not yet become perception targets. Model-table publication still supplies that availability boundary. Perception preserves native roster order and refuses a retired successor instead of silently truncating the list.
 
@@ -22,13 +22,13 @@ Target perception owns models, poses, shapes, grids and occluders. Movement, mot
 
 [#57](https://github.com/JEschete/VS-NativePort/issues/57) remains open:
 
-- Battle-model, linked HP/stats, other-AI and room readiness/engagement inputs still need ownership adoption. Remaining mutating roster consumers need checked bindings.
+- Linked HP/stats, other-AI and room readiness/engagement inputs still need ownership adoption. Remaining mutating roster consumers need checked bindings.
 - Planner execution publishes temporary buffers globally and modifies live simulated stats. Local storage plus global pointer publication is not independent simulation.
 - Complete producer-to-consumer-to-cleanup acceptance, including independent/interleaved and repeated-entry paths, is not yet established for the remaining slice.
 
 ## Next
 
-Finish the remaining frame/actor/room inputs and their real consumers. Preserve primary AI models, battle models, slot models and named links as distinct inputs. Refresh geometry only at actual producers without resetting unrelated inputs/work; perception's callback-interval invalidation is not a general frame refresh contract.
+Finish the remaining frame/actor/room inputs and their real consumers, starting with checked primary stats and linked battle actors. Preserve direct stats, linked stats, primary AI models, battle models, slot models and named links as distinct inputs. Refresh only at actual producers without resetting unrelated inputs/work; perception's callback-interval invalidation is not a general frame refresh contract. Keep its HP read demand-gated by the applicable alert rules.
 
 Isolate planner simulation and its real preview, hit-calculation, readiness and enumeration consumers. Preserve fresh-per-pass roster timing, RNG and callbacks. Do not shallow-copy pointer-bearing AI state/engaged links or replace global publication with another temporary-global swap.
 
