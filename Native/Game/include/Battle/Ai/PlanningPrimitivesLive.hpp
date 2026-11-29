@@ -38,7 +38,16 @@ bool ApplyLiveSimulatedActionResults(
 bool ApplyLiveSimulatedActionResults(
     VS::Battle::ActionRequestRecord* result_workspace,
     std::span<VS::Battle::Ai::ActionTiming, kBattleActorSlotCount> rows);
+std::optional<TargetPoint> CaptureLiveCandidateTargetPosition(
+    const VS::Battle::Ai::FrameContext& frame, unsigned target);
 bool SimulateLiveActionCandidate(
+    VS::Battle::Ai::ActorAiState* state,
+    std::span<VS::Battle::Ai::ActionTiming, kBattleActorSlotCount> rows,
+    const VS::Battle::Ai::ActionCandidateRecord* candidate,
+    CandidateSimulationMode mode);
+bool SimulateLiveActionCandidate(
+    VS::Battle::Ai::FrameContext& frame,
+    VS::Battle::ActionRequestRecord* result_workspace,
     VS::Battle::Ai::ActorAiState* state,
     std::span<VS::Battle::Ai::ActionTiming, kBattleActorSlotCount> rows,
     const VS::Battle::Ai::ActionCandidateRecord* candidate,

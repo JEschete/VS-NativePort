@@ -1026,6 +1026,36 @@ TEST_CASE("Candidate evaluation uses the captured actor conditions",
   CHECK(fixture.CandidateEvaluationIgnoresLiveMutations());
 }
 
+TEST_CASE("Aimed candidate target positions come from the captured frame model",
+          "[ai][planning][candidate-evaluation-live]") {
+  decltype(VS::Actors::actorRecords) saved_models = VS::Actors::actorRecords;
+  struct RestoreModels {
+    decltype(VS::Actors::actorRecords)& table;
+    decltype(VS::Actors::actorRecords) saved;
+    ~RestoreModels() { table = saved; }
+  } restore{VS::Actors::actorRecords, saved_models};
+  VS::Actors::actorRecords.fill(nullptr);
+  VS::Actors::ActorRecord live_target{};
+  live_target.instance.position.vx = 90;
+  live_target.instance.position.vy = 91;
+  live_target.instance.position.vz = 92;
+  VS::Actors::actorRecords[3] = &live_target;
+
+  VS::Battle::Ai::FrameContext frame;
+  frame.room_generation =
+      VS::Battle::Ai::CaptureLiveFrameContinuation().room_generation;
+  VS::Battle::Ai::FrameModelInputs snapshot{};
+  snapshot.position.x = 10;
+  snapshot.position.y = 20;
+  snapshot.position.z = 30;
+  frame.models[3] = snapshot;
+  CHECK((VS::Battle::Ai::CaptureLiveCandidateTargetPosition(frame, 3) ==
+         VS::Battle::TargetPoint{10, 20, 30, 0}));
+  CHECK_FALSE(VS::Battle::Ai::CaptureLiveCandidateTargetPosition(frame, 16));
+  ++frame.room_generation;
+  CHECK_FALSE(VS::Battle::Ai::CaptureLiveCandidateTargetPosition(frame, 3));
+}
+
 TEST_CASE("Native candidate bindings refuse missing state before simulation",
           "[ai][planning][candidate-evaluation-live]") {
   SimulationResultsFixture fixture;
@@ -1037,6 +1067,12 @@ TEST_CASE("Native candidate bindings refuse missing state before simulation",
   CHECK_FALSE(VS::Battle::Ai::SimulateLiveActionCandidate(
       nullptr, fixture.rows, &candidate,
       VS::Battle::Ai::CandidateSimulationMode::kLimb));
+  VS::Battle::Ai::FrameContext stale_frame;
+  stale_frame.room_generation =
+      VS::Battle::Ai::CaptureLiveFrameContinuation().room_generation + 1;
+  CHECK_FALSE(VS::Battle::Ai::SimulateLiveActionCandidate(
+      stale_frame, fixture.request, &fixture.state, fixture.rows, &candidate,
+      VS::Battle::Ai::CandidateSimulationMode::kAimed));
   fixture.state.actor_id = 255;
   CHECK_FALSE(VS::Battle::Ai::SimulateLiveActionCandidate(
       &fixture.state, fixture.rows, &candidate,

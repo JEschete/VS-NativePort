@@ -257,12 +257,18 @@ VS::Battle::Ai::ActionCandidateRecord RecordOf(
 class LiveCandidateSimulation final : public CandidateSimulationHost {
  public:
   LiveCandidateSimulation(
-      ActionRequestRecord* result_workspace,
+      FrameContext* frame, ActionRequestRecord* result_workspace,
       VS::Battle::Ai::ActorAiState& state,
       std::span<VS::Battle::Ai::ActionTiming, kBattleActorSlotCount> rows)
-      : result_workspace_(result_workspace), state_(state), rows_(rows) {}
+      : frame_(frame),
+        result_workspace_(result_workspace),
+        state_(state),
+        rows_(rows) {}
 
   std::optional<TargetPoint> TargetPosition(unsigned target) const override {
+    if (frame_ != nullptr) {
+      return CaptureLiveCandidateTargetPosition(*frame_, target);
+    }
     if (target >= std::size(VS::Actors::actorRecords)) return std::nullopt;
     const auto* actor = VS::Actors::actorRecords[target];
     if (!ReadablePlanningRecord(actor)) return std::nullopt;
@@ -298,7 +304,8 @@ class LiveCandidateSimulation final : public CandidateSimulationHost {
 
  private:
   bool Ready(const ActionCandidate& candidate) const {
-    if (state_.actor_id >= std::size(VS::Battle::actors) ||
+    if ((frame_ != nullptr && !frame_->RoomBindingIsCurrent()) ||
+        state_.actor_id >= std::size(VS::Battle::actors) ||
         candidate.TargetId() >= std::size(VS::Battle::actors) ||
         !ReadablePlanningBytes(result_workspace_, sizeof(ActionRequestRecord),
                                alignof(ActionRequestRecord))) {
@@ -311,6 +318,7 @@ class LiveCandidateSimulation final : public CandidateSimulationHost {
            ReadablePlanningRecord(target->stats);
   }
 
+  FrameContext* frame_;
   ActionRequestRecord* result_workspace_;
   VS::Battle::Ai::ActorAiState& state_;
   std::span<VS::Battle::Ai::ActionTiming, kBattleActorSlotCount> rows_;
@@ -358,8 +366,13 @@ class LiveCandidateEvaluation final : public CandidateEvaluationHost {
   bool Simulate(ActionCandidate& candidate,
                 CandidateSimulationMode mode) override {
     candidate_ = RecordOf(candidate);
-    if (!SimulateLiveActionCandidate(result_workspace_, &state_, rows_,
-                                     &candidate_, mode)) {
+    const bool simulated =
+        frame_ != nullptr
+            ? SimulateLiveActionCandidate(*frame_, result_workspace_, &state_,
+                                          rows_, &candidate_, mode)
+            : SimulateLiveActionCandidate(result_workspace_, &state_, rows_,
+                                          &candidate_, mode);
+    if (!simulated) {
       return false;
     }
     candidate = CandidateOf(&candidate_);
@@ -1615,21 +1628,27 @@ bool ApplyLiveSimulatedActionResults(
   return true;
 }
 
-bool SimulateLiveActionCandidate(
+std::optional<TargetPoint> CaptureLiveCandidateTargetPosition(
+    const FrameContext& frame, unsigned target) {
+  if (target >= VS::Actors::kActorTableSlots || !frame.RoomBindingIsCurrent()) {
+    return std::nullopt;
+  }
+  const auto* model = frame.Model(static_cast<int>(target));
+  if (model == nullptr) return std::nullopt;
+  const auto& position = model->position;
+  return TargetPoint{position.x, position.y, position.z};
+}
+
+namespace {
+bool SimulateLiveActionCandidateInContext(
+    FrameContext* frame, ActionRequestRecord* result_workspace,
     VS::Battle::Ai::ActorAiState* state,
     std::span<VS::Battle::Ai::ActionTiming, kBattleActorSlotCount> rows,
     const VS::Battle::Ai::ActionCandidateRecord* candidate,
     CandidateSimulationMode mode) {
-  return SimulateLiveActionCandidate(
-      reinterpret_cast<ActionRequestRecord*>(VS::Battle::Ai::planningWorkspace),
-      state, rows, candidate, mode);
-}
-
-bool SimulateLiveActionCandidate(
-    ActionRequestRecord* result_workspace, VS::Battle::Ai::ActorAiState* state,
-    std::span<VS::Battle::Ai::ActionTiming, kBattleActorSlotCount> rows,
-    const VS::Battle::Ai::ActionCandidateRecord* candidate,
-    CandidateSimulationMode mode) {
+  if (frame != nullptr && !frame->RoomBindingIsCurrent()) {
+    return RefusePlanning("AI simulation requires a current frame context");
+  }
   if (!ReadablePlanningRecord(state) || !ReadablePlanningRecord(candidate) ||
       !ReadablePlanningBytes(rows.data(), rows.size_bytes(),
                              alignof(VS::Battle::Ai::ActionTiming))) {
@@ -1647,8 +1666,38 @@ bool SimulateLiveActionCandidate(
     return RefusePlanning(
         "AI simulation requires a separate complete result workspace");
   }
-  LiveCandidateSimulation host(result_workspace, *state, rows);
+  LiveCandidateSimulation host(frame, result_workspace, *state, rows);
   return SimulateActionCandidate(host, CandidateOf(candidate), mode);
+}
+}  // namespace
+
+bool SimulateLiveActionCandidate(
+    VS::Battle::Ai::ActorAiState* state,
+    std::span<VS::Battle::Ai::ActionTiming, kBattleActorSlotCount> rows,
+    const VS::Battle::Ai::ActionCandidateRecord* candidate,
+    CandidateSimulationMode mode) {
+  return SimulateLiveActionCandidate(
+      reinterpret_cast<ActionRequestRecord*>(VS::Battle::Ai::planningWorkspace),
+      state, rows, candidate, mode);
+}
+
+bool SimulateLiveActionCandidate(
+    FrameContext& frame, ActionRequestRecord* result_workspace,
+    VS::Battle::Ai::ActorAiState* state,
+    std::span<VS::Battle::Ai::ActionTiming, kBattleActorSlotCount> rows,
+    const VS::Battle::Ai::ActionCandidateRecord* candidate,
+    CandidateSimulationMode mode) {
+  return SimulateLiveActionCandidateInContext(&frame, result_workspace, state,
+                                              rows, candidate, mode);
+}
+
+bool SimulateLiveActionCandidate(
+    ActionRequestRecord* result_workspace, VS::Battle::Ai::ActorAiState* state,
+    std::span<VS::Battle::Ai::ActionTiming, kBattleActorSlotCount> rows,
+    const VS::Battle::Ai::ActionCandidateRecord* candidate,
+    CandidateSimulationMode mode) {
+  return SimulateLiveActionCandidateInContext(nullptr, result_workspace, state,
+                                              rows, candidate, mode);
 }
 
 bool UpdateLiveCandidateHitWeight(
