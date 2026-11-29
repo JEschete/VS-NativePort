@@ -364,6 +364,10 @@ TEST_CASE(
   fixture.state.relations[0].classification = 3;
   const bool outside = x_offset * x_offset + z_offset * z_offset >= 3;
   CHECK(VS::Battle::Ai::HasLiveNearbyEnemy(&fixture.state, 3) == !outside);
+  fixture.frame.models[0] =
+      VS::Battle::Ai::CaptureFrameModelInputs(&fixture.records[0]);
+  fixture.records[0].instance.current_tile_x = 200;
+  fixture.records[0].instance.current_tile_z = 200;
   CHECK(VS::Battle::Ai::CanExecuteLiveActionCandidate(
             fixture.frame, &fixture.state, &fixture.candidate) == !outside);
 }
