@@ -158,7 +158,21 @@ SegmentCollisionInputs CaptureLiveSegmentCollisionInputs() {
 std::optional<SegmentHit> TraceLiveOwnedActorAndTerrainCollision(
     SegmentEndpoint from, SegmentEndpoint to, int ignored_actor) {
   auto world = CaptureLiveSegmentCollisionContext();
-  return TraceActorAndTerrainCollision(from, to, ignored_actor, world);
+  return TraceLiveOwnedActorAndTerrainCollision(world, from, to, ignored_actor);
+}
+
+std::optional<SegmentHit> TraceLiveOwnedActorAndTerrainCollision(
+    SegmentCollisionContext& context, SegmentEndpoint from, SegmentEndpoint to,
+    int ignored_actor) {
+  return TraceActorAndTerrainCollision(from, to, ignored_actor, context);
+}
+
+std::optional<SegmentHit> TraceLiveOwnedActorAndTerrainCollision(
+    std::optional<SegmentCollisionContext>& context, SegmentEndpoint from,
+    SegmentEndpoint to, int ignored_actor) {
+  if (!context) context.emplace(CaptureLiveSegmentCollisionInputs());
+  return TraceLiveOwnedActorAndTerrainCollision(*context, from, to,
+                                                ignored_actor);
 }
 
 // The original entry reads 8-byte SVECTOR contacts.

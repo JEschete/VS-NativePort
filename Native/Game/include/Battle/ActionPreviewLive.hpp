@@ -1,6 +1,11 @@
 #pragma once
 
+#include "Battle/ActionPreview.hpp"
 #include "Core/Gte.hpp"
+
+namespace VS::Field {
+struct SegmentHit;
+}  // namespace VS::Field
 
 namespace VS::Battle {
 
@@ -14,6 +19,8 @@ struct FrameContext;
 namespace VS::Battle {
 
 struct HitStatusView;
+[[nodiscard]] ActionPoint ActionPointFromSegmentHit(
+    const VS::Field::SegmentHit& hit);
 void ClearLiveActionRequest(void* request);
 void InitializeLiveActionHit(VS::Battle::HitResult* hit);
 void FinalizeLiveActionHit(VS::Battle::HitStatusView* hit);

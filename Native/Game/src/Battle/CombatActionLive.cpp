@@ -19,6 +19,7 @@
 #include "Battle/Action.hpp"
 #include "Battle/ActionCameraSelectionLive.hpp"
 #include "Battle/ActionFlow.hpp"
+#include "Battle/ActionPreviewLive.hpp"
 #include "Battle/ActionResolution.hpp"
 #include "Battle/Actor.hpp"
 #include "Battle/ActorVitalsLive.hpp"
@@ -223,11 +224,9 @@ class Trajectory final : public ActionTrajectoryWorld {
   std::optional<ActionPoint> Trace(ActionPoint origin, ActionPoint target,
                                    int source) override {
     const auto hit = Field::TraceLiveOwnedActorAndTerrainCollision(
-        {origin.x, origin.y, origin.z}, {target.x, target.y, target.z}, source);
-    if (!hit) return std::nullopt;
-    return ActionPoint{
-        hit->x, hit->y, hit->z,
-        static_cast<std::int16_t>(hit->actor_slot ? *hit->actor_slot + 1 : 0)};
+        collision_context_, {origin.x, origin.y, origin.z},
+        {target.x, target.y, target.z}, source);
+    return hit ? std::optional{ActionPointFromSegmentHit(*hit)} : std::nullopt;
   }
   ActionPoint Origin(int slot) {
     ValidateModel(slot);
@@ -247,6 +246,8 @@ class Trajectory final : public ActionTrajectoryWorld {
                 Field::gimmickInstances[slot] == owner.components.gimmick,
             "Combat trajectory components no longer belong to their actor");
   }
+
+  std::optional<Field::SegmentCollisionContext> collision_context_;
 };
 
 CombatActionIntent Prepare(const ActionRequest& source, std::uint16_t action,

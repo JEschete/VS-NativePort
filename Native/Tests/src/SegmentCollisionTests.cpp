@@ -4,6 +4,7 @@
 #include <cstring>
 #include <limits>
 #include <memory>
+#include <optional>
 #include <span>
 #include <type_traits>
 #include <vector>
@@ -475,6 +476,22 @@ TEST_CASE(
   CHECK(trace(second).x == 216);
   CHECK(trace(first).actor_slot == 1);
   CHECK(trace(second).actor_slot == 1);
+}
+
+TEST_CASE("Live collision query contexts lazily capture once",
+          "[field][segment-collision][query-context][issue-57]") {
+  OwnedSegmentFixture fixture;
+  std::optional<VS::Field::SegmentCollisionContext> first;
+  std::optional<VS::Field::SegmentCollisionContext> second;
+  CHECK_FALSE(first.has_value());
+  const auto trace = [](auto& context) {
+    return RequireHit(VS::Field::TraceLiveOwnedActorAndTerrainCollision(
+        context, kTypedFrom, kTypedTo, 0));
+  };
+  CHECK(trace(first).x == 104);
+  fixture.models.at(1).instance.position.vx = 240;
+  CHECK(trace(first).x == 104);
+  CHECK(trace(second).x == 216);
 }
 
 TEST_CASE(

@@ -197,16 +197,11 @@ class LiveWorld final : public ActionPreviewWorld {
   std::optional<ActionPoint> Trace(ActionPoint origin, ActionPoint target,
                                    int source) override {
     if (frame_ != nullptr) {
-      if (!collision_context_) {
-        collision_context_.emplace(Field::CaptureLiveSegmentCollisionInputs());
-      }
-      const auto hit = Field::TraceActorAndTerrainCollision(
-          {origin.x, origin.y, origin.z}, {target.x, target.y, target.z},
-          source, *collision_context_);
-      if (!hit) return std::nullopt;
-      return ActionPoint{hit->x, hit->y, hit->z,
-                         static_cast<std::int16_t>(
-                             hit->actor_slot ? *hit->actor_slot + 1 : 0)};
+      const auto hit = Field::TraceLiveOwnedActorAndTerrainCollision(
+          collision_context_, {origin.x, origin.y, origin.z},
+          {target.x, target.y, target.z}, source);
+      return hit ? std::optional{ActionPointFromSegmentHit(*hit)}
+                 : std::nullopt;
     }
     Callback callback(*this);
     const auto from = std::bit_cast<SVECTOR>(origin);
@@ -368,6 +363,11 @@ void ResolveLiveCompatibilityActionTargetsInContext(
   world.Publish();
 }
 }  // namespace
+ActionPoint ActionPointFromSegmentHit(const Field::SegmentHit& hit) {
+  return {hit.x, hit.y, hit.z,
+          static_cast<std::int16_t>(hit.actor_slot ? *hit.actor_slot + 1 : 0)};
+}
+
 // decomp: func_800856F8 (src/BATTLE/BATTLE.PRG/146C.c:12896).
 void ClearLiveActionRequest(void* request) {
   if (request == nullptr) Refuse();

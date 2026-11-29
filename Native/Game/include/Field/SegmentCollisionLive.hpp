@@ -3,6 +3,7 @@
 #include <array>
 #include <cstddef>
 #include <expected>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -48,6 +49,12 @@ class SegmentCollisionContext final : public SegmentTraceWorld {
 // Collision bounds come from the published actor's expected components.
 [[nodiscard]] std::optional<SegmentHit> TraceLiveOwnedActorAndTerrainCollision(
     SegmentEndpoint from, SegmentEndpoint to, int ignored_actor);
+[[nodiscard]] std::optional<SegmentHit> TraceLiveOwnedActorAndTerrainCollision(
+    SegmentCollisionContext& context, SegmentEndpoint from, SegmentEndpoint to,
+    int ignored_actor);
+[[nodiscard]] std::optional<SegmentHit> TraceLiveOwnedActorAndTerrainCollision(
+    std::optional<SegmentCollisionContext>& context, SegmentEndpoint from,
+    SegmentEndpoint to, int ignored_actor);
 
 // Live binding for the original BATTLE.PRG entry 0x800E6BA0: adapts guest
 // platform contacts to the typed predicate; returns 1 when outside.
