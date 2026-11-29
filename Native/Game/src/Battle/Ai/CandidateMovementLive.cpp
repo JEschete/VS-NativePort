@@ -202,9 +202,8 @@ class LiveCandidateMovementWorld final
     return Field::GroundHeightAtWorldPosition(CurrentTerrain(Frame()), x, z);
   }
   [[nodiscard]] std::uint16_t ReadinessLevel() const override {
-    Require(VS::Battle::Ai::roomAiState != nullptr,
-            "AI pursuit requires room readiness");
-    return VS::Battle::Ai::roomAiState->readiness_level;
+    return Required(Frame().room, "AI pursuit requires room readiness")
+        .readiness_level;
   }
   void CountApproachMove() override {
     Require(VS::Battle::Ai::roomAiState != nullptr,

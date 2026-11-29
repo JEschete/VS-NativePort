@@ -29,6 +29,7 @@ namespace VS::Battle::Ai {
 [[nodiscard]] bool HasLiveNearbyEnemy(const VS::Battle::Ai::ActorAiState* state,
                                       int target);
 [[nodiscard]] bool CanExecuteLiveActionCandidate(
+    const VS::Battle::Ai::FrameContext& frame,
     const VS::Battle::Ai::ActorAiState* state,
     const VS::Battle::Ai::ActionCandidateRecord* candidate);
 // The HP, MP and DP ratings are read as signed halfwords.

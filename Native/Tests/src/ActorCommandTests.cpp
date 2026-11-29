@@ -501,23 +501,29 @@ TEST_CASE("AI room captures retain query values after their binding retires",
     room.max_tile_x = 1;
     room.flight_ceiling = 128;
     room.reserved_e_prefix[0] = 0x11;
+    room.readiness_level = 35;
+    room.default_action_delay = 17;
     VS::Battle::Ai::CaptureLiveActorAiQueryInputs(first);
     room.max_tile_x = 0;
     room.flight_ceiling = 896;
     room.reserved_e_prefix[0] = 0x44;
+    room.readiness_level = 51;
+    room.default_action_delay = 23;
     VS::Battle::Ai::CaptureLiveActorAiQueryInputs(second);
     CHECK(first.RoomForMutation() == &room);
   }
   const auto& first_room = Required(first.room);
   const auto& second_room = Required(second.room);
-  const std::array<int, 3> first_values{first_room.bounds.max_x,
-                                        first_room.flight_ceiling,
-                                        first_room.contact_mask};
-  const std::array<int, 3> second_values{second_room.bounds.max_x,
-                                         second_room.flight_ceiling,
-                                         second_room.contact_mask};
-  CHECK(first_values == std::array{1, 128, 0x11});
-  CHECK(second_values == std::array{0, 896, 0x44});
+  const std::array<int, 5> first_values{
+      first_room.bounds.max_x, first_room.flight_ceiling,
+      first_room.contact_mask, first_room.readiness_level,
+      first_room.default_action_delay};
+  const std::array<int, 5> second_values{
+      second_room.bounds.max_x, second_room.flight_ceiling,
+      second_room.contact_mask, second_room.readiness_level,
+      second_room.default_action_delay};
+  CHECK(first_values == std::array{1, 128, 0x11, 35, 17});
+  CHECK(second_values == std::array{0, 896, 0x44, 51, 23});
   {
     RoomCommandFixture replacement;
     replacement.InitializeRoom({});

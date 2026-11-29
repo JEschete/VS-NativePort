@@ -643,6 +643,7 @@ void UpdateLiveActorPerception(VS::Battle::Ai::FrameContext& frame) {
   VS::Battle::Ai::candidateEngagedThisUpdate = typed.candidate_engaged;
   room->approach_moves = typed.approach_moves;
   room->readiness_level = typed.readiness_level;
+  RefreshLiveFrameRoomInputs(frame);
   const auto roster = frame.RosterInputs().order;
   std::array<std::optional<FrameBattleActorBinding>, kFrameActorSlots> actors;
   for (const auto slot : roster.Ids()) {

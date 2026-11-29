@@ -41,6 +41,8 @@ struct FrameRoomInputs {
   RoomTileBounds bounds{};
   std::int32_t flight_ceiling = 0;
   std::uint8_t contact_mask = 0;
+  std::uint16_t readiness_level = 0;
+  std::uint8_t default_action_delay = 0;
 };
 
 [[nodiscard]] std::optional<FrameRoomInputs> CaptureFrameRoomInputs(

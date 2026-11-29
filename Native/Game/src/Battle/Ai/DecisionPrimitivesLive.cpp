@@ -121,13 +121,13 @@ std::optional<bool> HostileNear(const VS::Battle::Ai::ActorAiState& state,
 
 class LiveExecutionHost final : public ActionExecutionHost {
  public:
-  explicit LiveExecutionHost(const VS::Battle::Ai::ActorAiState& state)
-      : state_(state) {}
+  LiveExecutionHost(const VS::Battle::Ai::FrameContext& frame,
+                    const VS::Battle::Ai::ActorAiState& state)
+      : frame_(frame), state_(state) {}
 
   [[nodiscard]] std::uint16_t ReadinessLevel() const override {
-    Require(VS::Battle::Ai::roomAiState != nullptr,
-            "AI execution check requires room state");
-    return VS::Battle::Ai::roomAiState->readiness_level;
+    return Required(frame_.room, "AI execution check requires room state")
+        .readiness_level;
   }
   [[nodiscard]] ActionCooldown Cooldown() const override {
     return CooldownOf(state_);
@@ -156,6 +156,7 @@ class LiveExecutionHost final : public ActionExecutionHost {
   }
 
  private:
+  const VS::Battle::Ai::FrameContext& frame_;
   const VS::Battle::Ai::ActorAiState& state_;
 };
 
@@ -232,9 +233,10 @@ bool HasLiveNearbyEnemy(const VS::Battle::Ai::ActorAiState* state, int target) {
 }
 
 bool CanExecuteLiveActionCandidate(
+    const VS::Battle::Ai::FrameContext& frame,
     const VS::Battle::Ai::ActorAiState* state,
     const VS::Battle::Ai::ActionCandidateRecord* candidate) {
-  const LiveExecutionHost host(StateOf(state));
+  const LiveExecutionHost host(frame, StateOf(state));
   const std::optional<bool> executable =
       CanExecuteActionCandidate(host, CandidateOf(candidate));
   Require(executable.has_value(),

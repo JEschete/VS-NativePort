@@ -233,6 +233,7 @@ struct LiveSpecialTargetFixture : LiveDecisionFixture {
 
   LiveSpecialTargetFixture() {
     ai::roomAiState = &room;
+    frame.room = ai::CaptureFrameRoomInputs(&room);
     VS::Field::gimmickInstances[1] = &gimmick;
     room.special_actors[0] = VS::Actors::LiveActorIdentity(&actor);
     state.current_choice.action = 42;

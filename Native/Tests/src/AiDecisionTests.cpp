@@ -86,6 +86,7 @@ struct DecisionFixture {
     candidate.weight = 40;
     candidate.threshold = 5;
     candidate.distance_squared = 25;
+    frame.room = VS::Battle::Ai::CaptureFrameRoomInputs(&room);
     frame.models = VS::Battle::Ai::CaptureLiveFrameModelInputs();
     frame.roster = VS::Battle::Ai::CaptureLiveFrameRoster();
   }
@@ -295,9 +296,23 @@ TEST_CASE(
     default:
       break;
   }
-  CHECK(VS::Battle::Ai::CanExecuteLiveActionCandidate(&fixture.state,
-                                                      &fixture.candidate) ==
+  fixture.frame.room = VS::Battle::Ai::CaptureFrameRoomInputs(&fixture.room);
+  CHECK(VS::Battle::Ai::CanExecuteLiveActionCandidate(
+            fixture.frame, &fixture.state, &fixture.candidate) ==
         (condition == 0 || condition == 7));
+}
+
+TEST_CASE("AI execution uses captured room readiness",
+          "[ai][decisions][issue-57]") {
+  DecisionFixture fixture;
+  CHECK(VS::Battle::Ai::CanExecuteLiveActionCandidate(
+      fixture.frame, &fixture.state, &fixture.candidate));
+  fixture.room.readiness_level = 4;
+  CHECK(VS::Battle::Ai::CanExecuteLiveActionCandidate(
+      fixture.frame, &fixture.state, &fixture.candidate));
+  fixture.frame.room = VS::Battle::Ai::CaptureFrameRoomInputs(&fixture.room);
+  CHECK_FALSE(VS::Battle::Ai::CanExecuteLiveActionCandidate(
+      fixture.frame, &fixture.state, &fixture.candidate));
 }
 
 TEST_CASE("AI execution applies visibility and obstruction option alternatives",
@@ -312,8 +327,8 @@ TEST_CASE("AI execution applies visibility and obstruction option alternatives",
   fixture.state.relations[3].blocked = blocked;
   fixture.candidate.options.opaque0_bit2 = override_visibility;
   fixture.candidate.options.opaque0_bit3 = override_obstruction;
-  CHECK(VS::Battle::Ai::CanExecuteLiveActionCandidate(&fixture.state,
-                                                      &fixture.candidate) ==
+  CHECK(VS::Battle::Ai::CanExecuteLiveActionCandidate(
+            fixture.frame, &fixture.state, &fixture.candidate) ==
         ((visible != 0 || override_visibility != 0) &&
          (blocked == 0 || override_obstruction != 0)));
 }
@@ -325,8 +340,8 @@ TEST_CASE("AI execution observes Ashley's exact movement and locomotion bits",
   DecisionFixture fixture;
   fixture.records[0].instance.movement_mode = movement;
   fixture.records[0].instance.locomotion_state = locomotion;
-  CHECK(VS::Battle::Ai::CanExecuteLiveActionCandidate(&fixture.state,
-                                                      &fixture.candidate) ==
+  CHECK(VS::Battle::Ai::CanExecuteLiveActionCandidate(
+            fixture.frame, &fixture.state, &fixture.candidate) ==
         (movement == 0 && locomotion != 1));
 }
 
@@ -346,7 +361,7 @@ TEST_CASE(
   const bool outside = x_offset * x_offset + z_offset * z_offset >= 3;
   CHECK(VS::Battle::Ai::HasLiveNearbyEnemy(&fixture.state, 3) == !outside);
   CHECK(VS::Battle::Ai::CanExecuteLiveActionCandidate(
-            &fixture.state, &fixture.candidate) == !outside);
+            fixture.frame, &fixture.state, &fixture.candidate) == !outside);
 }
 
 TEST_CASE(
@@ -447,7 +462,8 @@ struct PerceptionFixture : DecisionFixture {
   }
 
   int CanExecute() {
-    return VS::Battle::Ai::CanExecuteLiveActionCandidate(&state, &candidate);
+    return VS::Battle::Ai::CanExecuteLiveActionCandidate(frame, &state,
+                                                         &candidate);
   }
 };
 }  // namespace

@@ -207,10 +207,10 @@ struct ReadinessFixture : PlanningFixture {
   ReadinessFixture() {
     VS::Actors::ResetLiveActorHandles();
     VS::Battle::Ai::roomAiState = &room;
-    frame.room = VS::Battle::Ai::CaptureFrameRoomInputs(&room);
     std::fill_n(VS::Battle::actors.begin(), std::size(VS::Battle::actors),
                 nullptr);
     room.readiness_level = 100;
+    frame.room = VS::Battle::Ai::CaptureFrameRoomInputs(&room);
     state.candidate_count = 1;
     for (std::size_t index = 0; index < std::size(state.candidates); ++index) {
       state.candidates[index].row = 2;

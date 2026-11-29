@@ -12,6 +12,7 @@
 #include "Battle/Ai/AiViews.hpp"
 #include "Battle/Ai/EngagementLive.hpp"
 #include "Battle/Ai/FrameUpdateLive.hpp"
+#include "Battle/Ai/LiveRequire.hpp"
 #include "Battle/Ai/Movement.hpp"
 #include "Battle/Ai/MovementBehaviorLive.hpp"
 #include "Battle/Ai/Perception.hpp"
@@ -97,7 +98,10 @@ class LiveActionPlanningRoom final : public LiveFrameWorld<ActionPlanningRoom> {
         combat_(&result) {}
 
   void ResetReadiness() override {
-    VS::Battle::Ai::roomAiState->readiness_level = 0;
+    auto* room = Frame().RoomForMutation();
+    Require(room != nullptr, "AI plan reset requires its captured room");
+    room->readiness_level = 0;
+    RefreshLiveFrameRoomInputs(Frame());
   }
 
   void ReconcileCompletedPlan() override {

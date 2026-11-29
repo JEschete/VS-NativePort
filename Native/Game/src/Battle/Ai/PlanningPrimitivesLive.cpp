@@ -498,9 +498,11 @@ class LiveActorActionPlan final : public LiveFrameWorld<ActorActionPlanHost> {
   bool SnapshotStats() override { return SnapshotLivePlanningActorStats(); }
   void RestoreStats() noexcept override { RestoreLivePlanningActorStats(); }
   void ResetReadiness() noexcept override {
-    Require(ReadablePlanningRecord(VS::Battle::Ai::roomAiState),
-            "Action plan requires a complete readiness clock");
-    VS::Battle::Ai::roomAiState->readiness_level = 0;
+    auto* room = Frame().RoomForMutation();
+    Require(room != nullptr,
+            "Action plan requires a current room readiness clock");
+    room->readiness_level = 0;
+    RefreshLiveFrameRoomInputs(Frame());
   }
   std::optional<ActionPlanTiming> Timing() const override {
     if (!ReadablePlanningRecord(state_.stats)) return std::nullopt;
@@ -1105,8 +1107,8 @@ class LiveCandidateReadiness final
                              : std::nullopt;
   }
   std::uint16_t ReadinessLevel() const override {
-    return Valid() && ReadablePlanningRecord(room_) ? room_->readiness_level
-                                                    : 0;
+    const auto& room = Frame().room;
+    return Valid() && room ? room->readiness_level : 0;
   }
   std::optional<bool> CanAffect(std::size_t handle, unsigned target) override {
     const auto* record = Record(handle);

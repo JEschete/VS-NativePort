@@ -75,7 +75,8 @@ class LiveExecution final : public LiveFrameWorld<ActionExecutionWorld> {
             candidate.RawWords());
   }
   bool CanExecute(std::size_t handle) override {
-    return CanExecuteLiveActionCandidate(&Source(), &CandidateRecord(handle));
+    return CanExecuteLiveActionCandidate(Frame(), &Source(),
+                                         &CandidateRecord(handle));
   }
   void TryEngage() override { TryEngageLiveActor(&Source()); }
   bool EngagementReady() override { return IsLiveEngagementReady(&Source()); }
@@ -101,15 +102,13 @@ class LiveExecution final : public LiveFrameWorld<ActionExecutionWorld> {
     return Source().temporary_ashley_alliance == 0;
   }
   std::optional<std::uint8_t> RoomDelay() const override {
-    if (!HasRoom()) return std::nullopt;
-    return VS::Battle::Ai::roomAiState->default_action_delay;
+    if (!Frame().room) return std::nullopt;
+    return Frame().room->default_action_delay;
   }
   void SetDelay(std::uint8_t delay) override {
     Source().min_action_delay = delay;
   }
-  bool HasRoom() const override {
-    return VS::Battle::Ai::roomAiState != nullptr;
-  }
+  bool HasRoom() const override { return Frame().room.has_value(); }
   std::optional<int> SpecialActor(unsigned slot) const override {
     if (!HasRoom() ||
         slot >= std::size(VS::Battle::Ai::roomAiState->special_actors)) {

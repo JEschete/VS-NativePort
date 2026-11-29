@@ -207,8 +207,8 @@ class LiveBossOrbitWorld final : public LiveFrameWorld<BossOrbitWorld> {
     return static_cast<std::uint16_t>(candidate->threshold);
   }
   [[nodiscard]] std::optional<std::uint16_t> ReadinessLevel() const override {
-    if (VS::Battle::Ai::roomAiState == nullptr) return std::nullopt;
-    return VS::Battle::Ai::roomAiState->readiness_level;
+    if (!Frame().room) return std::nullopt;
+    return Frame().room->readiness_level;
   }
   [[nodiscard]] bool IsEngagementReady(OrbitingBoss& boss) override {
     bool ready = false;
