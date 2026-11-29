@@ -461,10 +461,10 @@ class LiveActorPerceptionWorld final
     return std::bit_cast<std::uint32_t>(record->current_tile);
   }
   [[nodiscard]] std::int32_t FrameTickBudget() const override {
-    return VS::Battle::Ai::frameTickBudget;
+    return Frame().frame_tick_budget;
   }
   [[nodiscard]] std::int32_t SecondPerceptionTarget() const override {
-    return VS::Battle::Ai::secondPerceptionTarget;
+    return Frame().second_perception_target;
   }
   [[nodiscard]] std::int32_t ElapsedFrameTicks() override {
     return Core::ElapsedFrameCounterTicks();

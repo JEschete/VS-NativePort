@@ -205,6 +205,7 @@ struct LiveDecisionFixture {
     VS::Battle::Ai::actorAiStates[0] = &player;
     VS::Actors::actorRecords[0] = &record;
     VS::Battle::Ai::frameTickBudget = std::numeric_limits<int>::max();
+    frame.frame_tick_budget = VS::Battle::Ai::frameTickBudget;
   }
   ~LiveDecisionFixture() {
     VS::Actors::ResetLiveActorHandles();

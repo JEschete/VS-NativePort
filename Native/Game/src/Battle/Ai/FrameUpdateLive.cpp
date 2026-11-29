@@ -102,9 +102,10 @@ class LiveActorAiFrame final : public VS::Battle::Ai::ActorAiFrame {
     return static_cast<std::uint32_t>(VS::Battle::Ai::attributeActorMask);
   }
   [[nodiscard]] std::uint32_t PerceptionTarget() const override {
-    return static_cast<std::uint32_t>(VS::Battle::Ai::secondPerceptionTarget);
+    return static_cast<std::uint32_t>(frame_.second_perception_target);
   }
   void SetPerceptionTarget(std::uint32_t target) override {
+    frame_.second_perception_target = static_cast<std::int32_t>(target);
     VS::Battle::Ai::secondPerceptionTarget = static_cast<int>(target);
   }
   void UpdatePerception() override {
@@ -651,6 +652,8 @@ int CaptureLiveActorAiQueryInputs(FrameContext& frame) {
     std::abort();
   }
   frame.room_generation = generation;
+  frame.frame_tick_budget = VS::Battle::Ai::frameTickBudget;
+  frame.second_perception_target = VS::Battle::Ai::secondPerceptionTarget;
   CaptureLiveFrameActors(frame);
   RefreshLiveFrameRoomInputs(frame);
   frame.heightMap =

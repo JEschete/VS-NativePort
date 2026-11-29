@@ -162,7 +162,7 @@ class LiveDecisions final : public LiveDecisionList<DecisionUpdateWorld> {
             .point_height = source.point_height};
   }
   int ElapsedTicks() override { return Core::ElapsedFrameCounterTicks(); }
-  int TickBudget() const override { return VS::Battle::Ai::frameTickBudget; }
+  int TickBudget() const override { return Frame().frame_tick_budget; }
   void CacheTick(int tick) override { Frame().lastBudgetTick = tick; }
   void IssueCommand(int command) override {
     IssueLiveActorCommand(Frame(), &Source(), command);
