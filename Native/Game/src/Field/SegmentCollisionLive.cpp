@@ -148,7 +148,11 @@ std::uint16_t SegmentCollisionContext::FloorHeightWord(std::int32_t x,
 }
 
 SegmentCollisionContext CaptureLiveSegmentCollisionContext() {
-  return SegmentCollisionContext(CaptureInputs(true));
+  return SegmentCollisionContext(CaptureLiveSegmentCollisionInputs());
+}
+
+SegmentCollisionInputs CaptureLiveSegmentCollisionInputs() {
+  return CaptureInputs(true);
 }
 
 std::optional<SegmentHit> TraceLiveOwnedActorAndTerrainCollision(

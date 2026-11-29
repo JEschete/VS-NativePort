@@ -197,9 +197,12 @@ class LiveWorld final : public ActionPreviewWorld {
   std::optional<ActionPoint> Trace(ActionPoint origin, ActionPoint target,
                                    int source) override {
     if (frame_ != nullptr) {
-      const auto hit = Field::TraceLiveOwnedActorAndTerrainCollision(
+      if (!collision_context_) {
+        collision_context_.emplace(Field::CaptureLiveSegmentCollisionInputs());
+      }
+      const auto hit = Field::TraceActorAndTerrainCollision(
           {origin.x, origin.y, origin.z}, {target.x, target.y, target.z},
-          source);
+          source, *collision_context_);
       if (!hit) return std::nullopt;
       return ActionPoint{hit->x, hit->y, hit->z,
                          static_cast<std::int16_t>(
@@ -346,6 +349,7 @@ class LiveWorld final : public ActionPreviewWorld {
       definitions_{};
   std::vector<std::unique_ptr<LiveActor>> owners_;
   std::optional<std::uint32_t> native_availability_;
+  std::optional<Field::SegmentCollisionContext> collision_context_;
 };
 void ResolveLiveCompatibilityActionTargetsInContext(
     int action, ActionRequestRecord* result, ActionRequestRecord* source,

@@ -43,6 +43,7 @@ class SegmentCollisionContext final : public SegmentTraceWorld {
 };
 
 [[nodiscard]] SegmentCollisionContext CaptureLiveSegmentCollisionContext();
+[[nodiscard]] SegmentCollisionInputs CaptureLiveSegmentCollisionInputs();
 
 // Collision bounds come from the published actor's expected components.
 [[nodiscard]] std::optional<SegmentHit> TraceLiveOwnedActorAndTerrainCollision(
