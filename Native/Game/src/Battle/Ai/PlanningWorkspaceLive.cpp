@@ -36,29 +36,6 @@ static_assert(offsetof(ActionRequestRecord, targets) ==
 // actor->command.fields.unk8 bit 5 (74088.c:1590, lbu 0x8).
 constexpr unsigned kSuppressAwarenessIndicator = 0x20;
 
-// Binds the planning globals to one call's workspace; unbinds them on every
-// exit, including a session transfer unwinding through the call.
-class BoundPlanningWorkspace {
- public:
-  explicit BoundPlanningWorkspace(PlanningWorkspace& workspace) {
-    VS::Battle::Ai::planningWorkspace =
-        reinterpret_cast<VS::Battle::Ai::ReactionRecord*>(&workspace.result);
-    VS::Battle::Ai::planningPassCandidates = workspace.candidates;
-    VS::Battle::Ai::candidateExclusions = workspace.exclusions;
-    VS::Battle::Ai::fallbackCandidates = workspace.fallback;
-  }
-  BoundPlanningWorkspace(const BoundPlanningWorkspace&) = delete;
-  BoundPlanningWorkspace& operator=(const BoundPlanningWorkspace&) = delete;
-  BoundPlanningWorkspace(BoundPlanningWorkspace&&) = delete;
-  BoundPlanningWorkspace& operator=(BoundPlanningWorkspace&&) = delete;
-  ~BoundPlanningWorkspace() {
-    VS::Battle::Ai::planningWorkspace = nullptr;
-    VS::Battle::Ai::planningPassCandidates = nullptr;
-    VS::Battle::Ai::candidateExclusions = nullptr;
-    VS::Battle::Ai::fallbackCandidates = nullptr;
-  }
-};
-
 VS::Battle::Ai::ActorAiState& AiStateOf(int slot) {
   if (slot < 0 ||
       slot >= static_cast<int>(std::size(VS::Battle::Ai::actorAiStates)) ||
@@ -92,14 +69,14 @@ class LiveActionPlanningRoom final : public LiveFrameWorld<ActionPlanningRoom> {
       : LiveFrameWorld(frame),
         request_(request),
         record_(reinterpret_cast<VS::Battle::Ai::ReactionRecord*>(request)),
-        result_workspace_(&workspace.result) {}
+        workspace_(workspace) {}
   LiveActionPlanningRoom(FrameContext& frame, const CombatActionResult& result,
                          PlanningWorkspace& workspace)
       : LiveFrameWorld(frame),
         request_(nullptr),
         record_(nullptr),
         combat_(&result),
-        result_workspace_(&workspace.result) {}
+        workspace_(workspace) {}
 
   void ResetReadiness() override {
     auto* room = Frame().RoomForMutation();
@@ -158,7 +135,7 @@ class LiveActionPlanningRoom final : public LiveFrameWorld<ActionPlanningRoom> {
 
   [[nodiscard]] bool BuildActorPlan(const PlanningActor& actor) override {
     auto& plan = AiStateOf(actor.slot);
-    BuildLiveActorActionPlan(Frame(), &plan, result_workspace_);
+    BuildLiveActorActionPlan(Frame(), &plan, workspace_);
     return plan.temporary_ashley_alliance != 0;
   }
 
@@ -181,7 +158,7 @@ class LiveActionPlanningRoom final : public LiveFrameWorld<ActionPlanningRoom> {
   const ActionRequestRecord* request_;
   VS::Battle::Ai::ReactionRecord* record_;
   const CombatActionResult* combat_ = nullptr;
-  ActionRequestRecord* result_workspace_;
+  PlanningWorkspace& workspace_;
 };
 
 }  // namespace
@@ -195,7 +172,6 @@ int RebuildLiveActorActionPlans(ActionRequestRecord* request) {
   LiveFrameOperation frame;
   CaptureLiveActorAiQueryInputs(frame);
   PlanningWorkspace workspace;
-  const BoundPlanningWorkspace binding(workspace);
   LiveActionPlanningRoom room(frame, request, workspace);
   std::optional<PlanningRequest> planning;
   if (request != nullptr) {
@@ -209,7 +185,6 @@ int RebuildLiveCombatActionPlans(const CombatActionResult& result) {
   LiveFrameOperation frame;
   CaptureLiveActorAiQueryInputs(frame);
   PlanningWorkspace workspace;
-  const BoundPlanningWorkspace binding(workspace);
   LiveActionPlanningRoom room(frame, result, workspace);
   const auto source = LiveCombatTarget(result.source);
   RebuildActorActionPlans(

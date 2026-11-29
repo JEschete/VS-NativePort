@@ -23,6 +23,7 @@ struct CandidateEntryView;
 struct CandidateReadinessView;
 struct ActionTiming;
 struct ReactionRecord;
+struct PlanningWorkspace;
 }  // namespace VS::Battle::Ai
 
 // Bindings from the actor AI state, its stats, the action table, the AI state
@@ -106,6 +107,10 @@ void EnumerateLiveActionCandidates(
     VS::Battle::Ai::FrameContext& frame, VS::Battle::Ai::ActorAiState* state,
     std::int32_t readiness_threshold,
     VS::Battle::ActionRequestRecord* result_workspace);
+void EnumerateLiveActionCandidates(
+    VS::Battle::Ai::FrameContext& frame, VS::Battle::Ai::ActorAiState* state,
+    std::int32_t readiness_threshold,
+    VS::Battle::Ai::PlanningWorkspace& workspace);
 void CopyLiveActionCandidate(
     VS::Battle::Ai::ActionCandidateRecord* destination,
     const VS::Battle::Ai::ActionCandidateRecord* source);
@@ -116,12 +121,19 @@ void ApplyLiveSimulatedStatDelta(std::int16_t* value,
 void AppendLiveActionCandidate(
     VS::Battle::Ai::ActorAiState* state,
     const VS::Battle::Ai::ActionCandidateRecord* candidate);
+void AppendLiveActionCandidate(
+    VS::Battle::Ai::ActorAiState* state,
+    const VS::Battle::Ai::ActionCandidateRecord* candidate,
+    VS::Battle::Ai::PlanningWorkspace& workspace);
 void SortLiveActionCandidates(VS::Battle::Ai::ActionPlanView* state);
 void BuildLiveActorActionPlan(VS::Battle::Ai::FrameContext& frame,
                               VS::Battle::Ai::ActorAiState* state);
 void BuildLiveActorActionPlan(
     VS::Battle::Ai::FrameContext& frame, VS::Battle::Ai::ActorAiState* state,
     VS::Battle::ActionRequestRecord* result_workspace);
+void BuildLiveActorActionPlan(VS::Battle::Ai::FrameContext& frame,
+                              VS::Battle::Ai::ActorAiState* state,
+                              VS::Battle::Ai::PlanningWorkspace& workspace);
 // A null request is a no-op, as in the original.
 void ReconcileLiveCompletedActionPlan(
     const VS::Battle::ActionRequestRecord* request);

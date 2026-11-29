@@ -23,6 +23,7 @@
 #include "Battle/Ai/FrameUpdateLive.hpp"
 #include "Battle/Ai/LiveRequire.hpp"
 #include "Battle/Ai/PlanningPrimitivesLive.hpp"
+#include "Battle/Ai/PlanningWorkspaceLive.hpp"
 #include "Battle/Damage.hpp"
 #include "Core/Diagnostics.hpp"
 #include "Core/RandomLive.hpp"
@@ -193,25 +194,50 @@ std::uint16_t ActionAiFlags(unsigned action) {
 
 class LiveFallbackCache final : public FallbackCandidateCache {
  public:
+  LiveFallbackCache() = default;
+  explicit LiveFallbackCache(VS::Battle::Ai::PlanningWorkspace& workspace)
+      : workspace_(&workspace) {}
+
   [[nodiscard]] std::uint32_t SlotMask() const override {
+    if (workspace_ != nullptr) {
+      return std::bit_cast<std::uint32_t>(workspace_->fallback_slot_mask);
+    }
     return std::bit_cast<std::uint32_t>(VS::Battle::Ai::fallbackSlotMask);
   }
   void SetSlotMask(std::uint32_t mask) override {
-    VS::Battle::Ai::fallbackSlotMask = std::bit_cast<int>(mask);
+    if (workspace_ != nullptr) {
+      workspace_->fallback_slot_mask = std::bit_cast<std::int32_t>(mask);
+      return;
+    }
+    VS::Battle::Ai::fallbackSlotMask = std::bit_cast<std::int32_t>(mask);
   }
   [[nodiscard]] int Count() const override {
+    if (workspace_ != nullptr) return workspace_->fallback_candidate_count;
     return VS::Battle::Ai::fallbackCandidateCount;
   }
   [[nodiscard]] bool Store(std::size_t index,
                            const ActionCandidate& candidate) override {
+    if (workspace_ != nullptr) {
+      workspace_->fallback[index] =
+          std::bit_cast<VS::Battle::Ai::CandidateEntryView>(
+              candidate.RawWords());
+      return true;
+    }
     if (VS::Battle::Ai::fallbackCandidates == nullptr) return false;
     VS::Battle::Ai::fallbackCandidates[index] =
         std::bit_cast<VS::Battle::Ai::CandidateEntryView>(candidate.RawWords());
     return true;
   }
   void SetCount(int count) override {
+    if (workspace_ != nullptr) {
+      workspace_->fallback_candidate_count = static_cast<std::int32_t>(count);
+      return;
+    }
     VS::Battle::Ai::fallbackCandidateCount = count;
   }
+
+ private:
+  VS::Battle::Ai::PlanningWorkspace* workspace_ = nullptr;
 };
 
 class LiveCandidateRandom final : public CandidateRandom {
@@ -304,6 +330,18 @@ void CacheLiveFallbackActionCandidate(
     const ActionDefinition* action) {
   Require(action != nullptr, "AI fallback cache requires an action");
   LiveFallbackCache cache;
+  Require(CacheFallbackActionCandidate(cache, CandidateOf(candidate),
+                                       action->ai_flags.fallback_eligible != 0)
+              .has_value(),
+          "AI fallback cache requires a valid slot, count and storage");
+}
+
+void CacheLiveFallbackActionCandidate(
+    const VS::Battle::Ai::ActionCandidateRecord* candidate,
+    const ActionDefinition* action,
+    VS::Battle::Ai::PlanningWorkspace& workspace) {
+  Require(action != nullptr, "AI fallback cache requires an action");
+  LiveFallbackCache cache(workspace);
   Require(CacheFallbackActionCandidate(cache, CandidateOf(candidate),
                                        action->ai_flags.fallback_eligible != 0)
               .has_value(),

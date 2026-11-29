@@ -11,6 +11,7 @@ struct FrameContext;
 struct ActionCandidateRecord;
 struct ActionPlanView;
 struct ActorAiState;
+struct PlanningWorkspace;
 }  // namespace VS::Battle::Ai
 
 // Bindings from the actor and room AI state, the battle actor list, the
@@ -44,6 +45,10 @@ namespace VS::Battle::Ai {
 void CacheLiveFallbackActionCandidate(
     const VS::Battle::Ai::ActionCandidateRecord* candidate,
     const VS::Battle::ActionDefinition* action);
+void CacheLiveFallbackActionCandidate(
+    const VS::Battle::Ai::ActionCandidateRecord* candidate,
+    const VS::Battle::ActionDefinition* action,
+    VS::Battle::Ai::PlanningWorkspace& workspace);
 // Promotes one of the first `count` ranked candidates.
 void PromoteLiveRandomizedActionCandidate(VS::Battle::Ai::ActionPlanView* state,
                                           int count);

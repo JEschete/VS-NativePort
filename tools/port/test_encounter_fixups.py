@@ -642,18 +642,22 @@ int func_800F9800(void) {
         self.assertLess(source.index("selected{};"), source.index("if (host.SnapshotStats())"))
         self.assertNotIn("F01716", copy_fixups.FIXES)
 
-    def test_action_plan_enumeration_uses_the_owned_record_binding(self):
+    def test_action_plan_queries_use_the_explicit_workspace(self):
         live = (copy_to_native.REPO / r"Native\Game\src\Battle\Ai\PlanningPrimitivesLive.cpp").read_text(
             encoding="utf-8")
         workspace = (copy_to_native.REPO / r"Native\Game\src\Battle\Ai\PlanningWorkspaceLive.cpp").read_text(
             encoding="utf-8")
+        self.assertRegex(
+            live,
+            r"EnumerateLiveActionCandidates\(Frame\(\), &state_, threshold,\s+"
+            r"result_workspace_\);")
         self.assertIn(
-            "EnumerateLiveActionCandidates(Frame(), &state_, threshold,\n"
-            "                                  result_workspace_);",
+            "EnumerateLiveActionCandidates(Frame(), &state_, threshold, *workspace_);",
             live)
         self.assertIn(
-            "BuildLiveActorActionPlan(Frame(), &plan, result_workspace_);",
+            "BuildLiveActorActionPlan(Frame(), &plan, workspace_);",
             workspace)
+        self.assertNotIn("BoundPlanningWorkspace", workspace)
         self.assertNotIn("Battle_Ai_BuildActorActionPlan(", workspace)
         self.assertIn("ReconcileLiveCompletedActionPlan(request_);", workspace)
         self.assertNotIn("Battle_Ai_ReconcileCompletedActionPlan(", workspace)

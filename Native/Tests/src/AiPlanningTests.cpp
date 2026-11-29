@@ -25,6 +25,7 @@
 #include "Battle/Ai/Movement.hpp"
 #include "Battle/Ai/OrbitingBoss.hpp"
 #include "Battle/Ai/PlanningPrimitivesLive.hpp"
+#include "Battle/Ai/PlanningWorkspaceLive.hpp"
 #include "Battle/Damage.hpp"
 #include "Battle/StatusEffects.hpp"
 #include "Content/ModuleData.hpp"
@@ -74,6 +75,44 @@ struct PlanningFixture {
     std::copy(saved_states.begin(), saved_states.end(),
               VS::Battle::Ai::actorAiStates.begin());
     VS::Battle::actionDefinitions[42] = saved_action;
+  }
+};
+
+struct ScopedPlannerWorkspaceGlobals {
+  decltype(VS::Battle::Ai::planningWorkspace) result =
+      VS::Battle::Ai::planningWorkspace;
+  decltype(VS::Battle::Ai::planningPassCandidates) passes =
+      VS::Battle::Ai::planningPassCandidates;
+  decltype(VS::Battle::Ai::candidateExclusions) exclusions =
+      VS::Battle::Ai::candidateExclusions;
+  decltype(VS::Battle::Ai::fallbackCandidates) fallback =
+      VS::Battle::Ai::fallbackCandidates;
+  decltype(VS::Battle::Ai::fallbackCandidateCount) fallback_count =
+      VS::Battle::Ai::fallbackCandidateCount;
+  decltype(VS::Battle::Ai::fallbackSlotMask) fallback_mask =
+      VS::Battle::Ai::fallbackSlotMask;
+
+  void Unbind() const {
+    VS::Battle::Ai::planningWorkspace = nullptr;
+    VS::Battle::Ai::planningPassCandidates = nullptr;
+    VS::Battle::Ai::candidateExclusions = nullptr;
+    VS::Battle::Ai::fallbackCandidates = nullptr;
+  }
+
+  [[nodiscard]] bool IsUnbound() const {
+    return VS::Battle::Ai::planningWorkspace == nullptr &&
+           VS::Battle::Ai::planningPassCandidates == nullptr &&
+           VS::Battle::Ai::candidateExclusions == nullptr &&
+           VS::Battle::Ai::fallbackCandidates == nullptr;
+  }
+
+  ~ScopedPlannerWorkspaceGlobals() {
+    VS::Battle::Ai::planningWorkspace = result;
+    VS::Battle::Ai::planningPassCandidates = passes;
+    VS::Battle::Ai::candidateExclusions = exclusions;
+    VS::Battle::Ai::fallbackCandidates = fallback;
+    VS::Battle::Ai::fallbackCandidateCount = fallback_count;
+    VS::Battle::Ai::fallbackSlotMask = fallback_mask;
   }
 };
 
@@ -959,6 +998,8 @@ TEST_CASE("Native enumeration caches and ranks without its old scratch records",
 TEST_CASE("Live enumeration retains captured target inputs",
           "[ai][planning][candidate-enumeration-live]") {
   EnumerationFixture fixture;
+  ScopedPlannerWorkspaceGlobals globals;
+  VS::Battle::Ai::PlanningWorkspace workspace;
   fixture.state.action_slots[2][1].kind = 1;
   VS::Battle::Ai::FrameContext frame;
   frame.room_generation =
@@ -969,10 +1010,20 @@ TEST_CASE("Live enumeration retains captured target inputs",
   fixture.state.is_dead = 1;
   fixture.state.relations[1].classification = 0;
   fixture.target_stats.limbs[2].max_hp = 0;
-  VS::Battle::Ai::EnumerateLiveActionCandidates(frame, &fixture.state, -1);
+  globals.Unbind();
+  VS::Battle::Ai::fallbackCandidateCount = 7;
+  VS::Battle::Ai::fallbackSlotMask = 0x1234;
+  VS::Battle::Ai::EnumerateLiveActionCandidates(frame, &fixture.state, -1,
+                                                workspace);
 
   REQUIRE(fixture.state.candidate_count == 1);
   CHECK(fixture.state.candidates[0].target_id == 1);
+  CHECK(workspace.exclusions[1][42] == 1);
+  CHECK(workspace.fallback_candidate_count == 1);
+  CHECK(workspace.fallback_slot_mask == (1 << 9));
+  CHECK(globals.IsUnbound());
+  CHECK(VS::Battle::Ai::fallbackCandidateCount == 7);
+  CHECK(VS::Battle::Ai::fallbackSlotMask == 0x1234);
 }
 
 TEST_CASE("Native enumeration rereads exclusions on repeated calls",
@@ -1118,22 +1169,27 @@ TEST_CASE("Native actor plan retains its original module address",
             &VS::Battle::Ai::BuildActorActionPlanEntry));
 }
 
-TEST_CASE(
-    "Native actor plan clears configured exclusions before the zero actor exit",
-    "[ai][planning][actor-plan-live]") {
+TEST_CASE("Live actor plan uses its workspace before the zero actor exit",
+          "[ai][planning][actor-plan-live]") {
   ActorPlanFixture fixture;
+  ScopedPlannerWorkspaceGlobals globals;
+  VS::Battle::Ai::PlanningWorkspace workspace;
+  std::memset(workspace.exclusions, 1, sizeof(workspace.exclusions));
+  globals.Unbind();
   fixture.state.actor_id = 0;
   fixture.state.candidate_count = 5;
   VS::Battle::Ai::fallbackCandidateCount = 7;
   VS::Battle::Ai::fallbackSlotMask = -1;
-  VS::Battle::Ai::BuildLiveActorActionPlan(fixture.frame, &fixture.state);
+  VS::Battle::Ai::BuildLiveActorActionPlan(fixture.frame, &fixture.state,
+                                           workspace);
   CHECK(fixture.state.candidate_count == 0);
-  CHECK(VS::Battle::Ai::fallbackCandidateCount == 0);
-  CHECK(VS::Battle::Ai::fallbackSlotMask == 0);
-  CHECK(fixture.exclusions[1][0] == 0);
-  CHECK(fixture.exclusions[1][42] == 0);
-  CHECK(fixture.exclusions[1][43] == 1);
-  CHECK(fixture.exclusions[3][42] == 1);
+  CHECK((workspace.fallback_candidate_count == 0 &&
+         workspace.fallback_slot_mask == 0));
+  CHECK((workspace.exclusions[1][0] == 0 && workspace.exclusions[1][42] == 0 &&
+         workspace.exclusions[1][43] == 1 && workspace.exclusions[3][42] == 1));
+  CHECK((VS::Battle::Ai::fallbackCandidateCount == 7 &&
+         VS::Battle::Ai::fallbackSlotMask == -1));
+  CHECK(globals.IsUnbound());
   CHECK(fixture.room.readiness_level == 100);
 }
 

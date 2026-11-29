@@ -1,5 +1,7 @@
 #pragma once
 
+#include <cstdint>
+
 #include "Battle/Action.hpp"
 #include "Battle/Ai/ActionRecords.hpp"
 #include "Battle/Ai/PlanningWorkspace.hpp"
@@ -22,6 +24,8 @@ struct PlanningWorkspace {
   VS::Battle::Ai::CandidateEntryView candidates[kPasses][kCandidates]{};
   unsigned char exclusions[kActors][kActions]{};
   VS::Battle::Ai::CandidateEntryView fallback[kCandidates]{};
+  std::int32_t fallback_candidate_count = 0;
+  std::int32_t fallback_slot_mask = 0;
 };
 
 // Reads the queued action's primary target actor (+0x04, lbu) and its
@@ -30,8 +34,8 @@ PlanningRequest PlanningRequestOf(
     const VS::Battle::ActionRequestRecord& request);
 
 // Rebuilds every live actor's action plan against `request`, the queued action
-// (or null), with call-local planning storage bound to the planner globals for
-// the call only. Returns 0, as func_800DEC88 does for its callers' tests.
+// (or null), with call-local planning storage. Returns 0, as func_800DEC88 does
+// for its callers' tests.
 int RebuildLiveActorActionPlans(VS::Battle::ActionRequestRecord* request);
 int RebuildLiveCombatActionPlans(const CombatActionResult& result);
 
