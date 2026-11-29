@@ -1160,7 +1160,11 @@ int func_800F9800(void) {
         )
         self.assertIn("auto* destination = state;", source)
         self.assertIn("destination->scripted_target_xz = target;", source)
-        self.assertIn("VS::Battle::Ai::FreeLiveActorNavigationOverride(route_->actor_id)", source)
+        self.assertIn(
+            "VS::Battle::Ai::FreeLiveActorNavigationOverride(RouteState().actor_id)",
+            source,
+        )
+        self.assertIn("return route_->RequireCurrent();", source)
         self.assertIn("SaveLiveMovementRandomState(Frame());", source)
         self.assertNotIn("actor[3]", source)
 
