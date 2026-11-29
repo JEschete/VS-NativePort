@@ -302,10 +302,10 @@ class LiveActorReaction final : public LiveFrameWorld<ActorReactionHost> {
     Word(*peer, target) = word;
   }
   [[nodiscard]] bool IsBeneficial(int action) const override {
-    return IsLiveActionBeneficialToActor(action, state_.actor_id) != 0;
+    return IsLiveActionBeneficialToActor(Frame(), action, state_.actor_id) != 0;
   }
   [[nodiscard]] bool IsHarmful(int action) const override {
-    return IsLiveActionHarmfulToActor(action, state_.actor_id) != 0;
+    return IsLiveActionHarmfulToActor(Frame(), action, state_.actor_id) != 0;
   }
   void TryBeginAlliance() override {
     LiveAllianceActor actor(Frame(), state_);

@@ -262,10 +262,18 @@ FrameActorGeometryInputs CaptureFrameActorGeometryInputs(
 
 FrameRosterCapture CaptureLiveFrameRoster() {
   static_assert(Actors::kSpawnActorSlots == kFrameActorSlots);
+  static_assert(std::size(VS::Battle::actors) >= kFrameActorSlots);
   FrameRosterSnapshot snapshot;
   auto& roster = snapshot.inputs;
   std::array<bool, kFrameActorSlots> seen{};
   const auto sources = Actors::CaptureLiveActorInstanceBindings();
+  for (std::size_t slot = 0; slot < roster.enemy_classes.size(); ++slot) {
+    const auto* actor = VS::Battle::actors[slot];
+    if (actor != nullptr && actor->stats != nullptr) {
+      roster.enemy_classes[slot] =
+          static_cast<std::uint8_t>(actor->stats->enemy_class);
+    }
+  }
   auto identity = sources[0].identity;
   auto* actor = sources[0].actor;
   while (actor != nullptr) {

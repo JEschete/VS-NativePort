@@ -189,11 +189,22 @@ TEST_CASE("AI target action flags preserve the special class-two inversion",
   VS::Battle::actionDefinitions[action_id].ai_flags =
       std::bit_cast<VS::Battle::ActionAiFlags>(flags);
   fixture.stats[2].enemy_class = actor_class;
+  fixture.frame.roster = VS::Battle::Ai::CaptureLiveFrameRoster();
   const bool special = action_id == 96 && actor_class == 2;
-  CHECK(VS::Battle::Ai::IsLiveActionHarmfulToActor(action_id, 3) ==
-        (special ? ((flags >> 15) ^ 1) : ((flags >> 15) & 1)));
+  const int harmful = special ? ((flags >> 15) ^ 1) : ((flags >> 15) & 1);
+  const int beneficial = special ? ((flags >> 14) ^ 1) : ((flags >> 14) & 1);
+  VS::Battle::Actor* target = VS::Battle::actors[3];
+  VS::Battle::actors[3] = nullptr;
+  fixture.stats[2].enemy_class = actor_class == 2 ? 1 : 2;
+  CHECK(VS::Battle::Ai::IsLiveActionHarmfulToActor(fixture.frame, action_id,
+                                                   3) == harmful);
+  CHECK(VS::Battle::Ai::IsLiveActionBeneficialToActor(fixture.frame, action_id,
+                                                      3) == beneficial);
+  VS::Battle::actors[3] = target;
+  fixture.stats[2].enemy_class = actor_class;
+  CHECK(VS::Battle::Ai::IsLiveActionHarmfulToActor(action_id, 3) == harmful);
   CHECK(VS::Battle::Ai::IsLiveActionBeneficialToActor(action_id, 3) ==
-        (special ? ((flags >> 14) ^ 1) : ((flags >> 14) & 1)));
+        beneficial);
   VS::Battle::actionDefinitions[action_id].ai_flags = previous;
 }
 

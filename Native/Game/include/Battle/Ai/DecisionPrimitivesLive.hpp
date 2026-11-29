@@ -37,6 +37,10 @@ namespace VS::Battle::Ai {
 // The flag for `action` against battle actor `actor_id`.
 [[nodiscard]] int IsLiveActionHarmfulToActor(int action, int actor_id);
 [[nodiscard]] int IsLiveActionBeneficialToActor(int action, int actor_id);
+[[nodiscard]] int IsLiveActionHarmfulToActor(
+    const VS::Battle::Ai::FrameContext& frame, int action, int actor_id);
+[[nodiscard]] int IsLiveActionBeneficialToActor(
+    const VS::Battle::Ai::FrameContext& frame, int action, int actor_id);
 void CacheLiveFallbackActionCandidate(
     const VS::Battle::Ai::ActionCandidateRecord* candidate,
     const VS::Battle::ActionDefinition* action);

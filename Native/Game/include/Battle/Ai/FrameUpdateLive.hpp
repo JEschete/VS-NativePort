@@ -144,6 +144,8 @@ struct FrameRosterInputs {
   ActorRoster order;
   std::array<std::uint8_t, kFrameActorSlots> command_states{};
   std::array<std::uint8_t, kFrameActorSlots> command_flags{};
+  // Indexed by actor-table ID, not roster order.
+  std::array<std::optional<std::uint8_t>, kFrameActorSlots> enemy_classes{};
 };
 
 struct FrameRosterSnapshot {

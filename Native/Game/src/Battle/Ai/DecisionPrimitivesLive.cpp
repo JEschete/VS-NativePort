@@ -174,6 +174,18 @@ const VS::Battle::Actor& TargetActor(int action, int actor_id) {
   return *actor;
 }
 
+unsigned TargetEnemyClass(const VS::Battle::Ai::FrameContext& frame, int action,
+                          int actor_id) {
+  Require(action >= 0 && static_cast<unsigned>(action) < kActionDefinitionCount,
+          "AI targeting flag requires an action in the action table");
+  Require(actor_id >= 0 &&
+              static_cast<std::size_t>(actor_id) < kCandidateTargetSlots,
+          "AI targeting flag requires an ID in the battle actor table");
+  return VS::Battle::Ai::Required(
+      frame.RosterInputs().enemy_classes[static_cast<std::size_t>(actor_id)],
+      "AI targeting flag requires the captured actor's stats");
+}
+
 std::uint16_t ActionAiFlags(unsigned action) {
   return std::bit_cast<std::uint16_t>(
       VS::Battle::actionDefinitions[action].ai_flags);
@@ -269,6 +281,22 @@ int IsLiveActionBeneficialToActor(int action, int actor_id) {
   const auto id = static_cast<unsigned>(action);
   return static_cast<int>(IsActionBeneficialToActor(id, ActionAiFlags(id),
                                                     actor.stats->enemy_class));
+}
+
+int IsLiveActionHarmfulToActor(const VS::Battle::Ai::FrameContext& frame,
+                               int action, int actor_id) {
+  const unsigned enemy_class = TargetEnemyClass(frame, action, actor_id);
+  const auto id = static_cast<unsigned>(action);
+  return static_cast<int>(
+      IsActionHarmfulToActor(id, ActionAiFlags(id), enemy_class));
+}
+
+int IsLiveActionBeneficialToActor(const VS::Battle::Ai::FrameContext& frame,
+                                  int action, int actor_id) {
+  const unsigned enemy_class = TargetEnemyClass(frame, action, actor_id);
+  const auto id = static_cast<unsigned>(action);
+  return static_cast<int>(
+      IsActionBeneficialToActor(id, ActionAiFlags(id), enemy_class));
 }
 
 void CacheLiveFallbackActionCandidate(

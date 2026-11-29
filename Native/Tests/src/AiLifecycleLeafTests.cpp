@@ -122,6 +122,7 @@ struct AshleyAllianceFixture {
   char saved_marker1 = VS::Battle::actorMarkers[1];
   VS::Battle::Ai::ActorAiState state{};
   VS::Battle::Ai::ActorAiState other_state{};
+  VS::Battle::ActorStats stats{};
   VS::Battle::Actor actors[2]{};
 
   AshleyAllianceFixture() {
@@ -132,6 +133,7 @@ struct AshleyAllianceFixture {
     other_state.actor_id = 0;
     actors[0].id = 0;
     actors[1].id = 1;
+    actors[1].stats = &stats;
     VS::Battle::Ai::actorAiStates[0] = &other_state;
     VS::Battle::Ai::actorAiStates[1] = &state;
     VS::Battle::actors[0] = VS::Battle::actors[1] = nullptr;
@@ -228,12 +230,10 @@ std::array<unsigned, 3> TwoFavorableAllianceRolls() {
 
 struct AshleyActionFixture : AshleyAllianceFixture {
   ActionDefinition saved_action = VS::Battle::actionDefinitions[42];
-  VS::Battle::ActorStats stats{};
   ActionRequestRecord request{};
 
   AshleyActionFixture() {
     VS::Battle::actionDefinitions[42] = {};
-    actors[1].stats = &stats;
     state.settings_bit27 = 1;
     state.decision_delay = 1;
     state.saved_relation_options = -1;
@@ -243,6 +243,7 @@ struct AshleyActionFixture : AshleyAllianceFixture {
     request.primary_target.target.target_actor = 0;
     request.target_count = 1;
     request.targets[0].target.target_actor = 1;
+    frame.roster = VS::Battle::Ai::CaptureLiveFrameRoster();
   }
 
   ~AshleyActionFixture() { VS::Battle::actionDefinitions[42] = saved_action; }
