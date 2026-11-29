@@ -2,7 +2,7 @@
 
 ## Current state
 
-On source revision `624150225dd958be3496ed85bfb741d5966d7b3d`, the high-level planner keeps projected simulation stats in its call-local workspace across repeated steps. Restrictions and action-slot usability read projected values without mutating live `ActorStats`; legacy no-workspace entrypoints retain their compatibility behavior. Verification and exact-head CI evidence are recorded in [#57's latest progress comment](https://github.com/JEschete/VS-NativePort/issues/57#issuecomment-7262780331). Keep #57 open.
+On source revision `5a48df956912c3bd267ab8502f068b4059adc586`, the high-level planner keeps projected simulation stats in its call-local workspace across repeated steps. Restrictions and action-slot usability read projected values without mutating live `ActorStats`; legacy no-workspace entrypoints retain their compatibility behavior. Candidate scoring now consumes actor conditions, target classifications and action-cost flags from its captured frame roster. Verification and exact-head CI evidence are recorded in [#57's latest progress comment](https://github.com/JEschete/VS-NativePort/issues/57#issuecomment-7262999286). Keep #57 open.
 
 Earlier #57 work remains: frame-owned engaged-list links use actor IDs and validate membership before publication; frame-driven joins, perception unlink, engagement animation, room readiness, scheduler/perception inputs, special-actor identities, and engagement values use captured inputs and checked bindings. Frames own bounded actor order, command state, AI dimensions, staged positions and distance rows. Target perception owns models, poses, shapes, grids and occluders. Movement, motion, death settling, shadows, platforms and gimmicks use local collision inputs/work; retired probe/support globals remain retired.
 
@@ -11,7 +11,7 @@ Earlier #57 work remains: frame-owned engaged-list links use actor IDs and valid
 [#57](https://github.com/JEschete/VS-NativePort/issues/57) remains open:
 
 - The high-level planner no longer publishes its non-result arrays or stats snapshot through globals. Explicit-workspace tests cover null legacy bindings, failure/retry, repeated entry, overlapping snapshots and interleaved local projections.
-- Other-AI and decision/planner stats inputs, remaining preview/hit/readiness consumers, cleanup paths and mutating roster consumers still need explicit ownership and bindings.
+- Other-AI and decision/planner stats inputs, remaining preview/hit/readiness consumers, cleanup paths and mutating roster consumers still need explicit ownership and bindings; candidate scoring is the latest migrated consumer.
 - Complete producer-to-consumer-to-reset/cleanup verification, including interleaved queries and repeated entry, remains outstanding.
 - Controller-driven movement/target/damage evidence is required before closure.
 
