@@ -11,6 +11,7 @@ enum class SpawnedActor : std::uint64_t;
 
 namespace VS::Battle::Ai {
 struct ActorAiState;
+struct FrameContext;
 struct PerceptionUpdateView;
 struct PlanEvaluationView;
 struct RoomAiState;
@@ -34,11 +35,15 @@ void UpdateLiveTemporaryAwarenessIndicator(
 void DisengageLiveActorById(int actor_id);
 void DisengageLiveActor(VS::Battle::Ai::ActorAiState* state);
 bool TryEngageLiveActor(VS::Battle::Ai::ActorAiState* state);
+bool TryEngageLiveActor(VS::Battle::Ai::FrameContext& frame,
+                        VS::Battle::Ai::ActorAiState* state);
 // `state` must be the AI state table's entry for its actor ID; the engaged
 // list's pointers are matched against that table.
 void UnlinkLiveEngagedActor(VS::Battle::Ai::ActorAiState* state);
 void UnlinkLiveActorInstanceFromEngagement(Actors::SpawnedActor actor);
 void UpdateLiveEngagementBuildup(VS::Battle::Ai::ActorAiState* state);
+void UpdateLiveEngagementBuildupInFrame(VS::Battle::Ai::FrameContext& frame,
+                                        VS::Battle::Ai::ActorAiState* state);
 void AnimateLiveEngagementPhase();
 
 // The room's engaged actor mask, stored as two unaligned bytes.

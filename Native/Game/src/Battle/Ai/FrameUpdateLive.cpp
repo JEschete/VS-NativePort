@@ -654,6 +654,8 @@ int CaptureLiveActorAiQueryInputs(FrameContext& frame) {
   frame.room_generation = generation;
   frame.frame_tick_budget = VS::Battle::Ai::frameTickBudget;
   frame.second_perception_target = VS::Battle::Ai::secondPerceptionTarget;
+  frame.candidate_engaged_this_update =
+      VS::Battle::Ai::candidateEngagedThisUpdate;
   CaptureLiveFrameActors(frame);
   RefreshLiveFrameRoomInputs(frame);
   frame.heightMap =

@@ -14,6 +14,7 @@
 #include "Battle/Actor.hpp"
 #include "Battle/Ai/ActorState.hpp"
 #include "Battle/Ai/AiViews.hpp"
+#include "Battle/Ai/FrameUpdateLive.hpp"
 #include "Battle/Ai/LiveRequire.hpp"
 #include "Battle/Ai/Perception.hpp"
 #include "Battle/Ai/PlanningPrimitivesLive.hpp"
@@ -51,14 +52,17 @@ class LiveAwarenessMarkers final : public AwarenessMarkers {
 class LiveEngagementHost final : public EngagementBuildupHost {
  public:
   LiveEngagementHost(VS::Battle::Ai::ActorAiState& state,
-                     VS::Battle::Ai::RoomAiState* room)
-      : state_(state), room_(room) {}
+                     VS::Battle::Ai::RoomAiState* room,
+                     bool candidate_engaged_this_update)
+      : state_(state),
+        room_(room),
+        candidate_engaged_this_update_(candidate_engaged_this_update) {}
 
   void SetMarker(int actor_id, int marker) override {
     VS::Battle::SetLiveActorMarker(actor_id, marker);
   }
   [[nodiscard]] bool CandidateEngagedThisUpdate() const override {
-    return VS::Battle::Ai::candidateEngagedThisUpdate != 0;
+    return candidate_engaged_this_update_;
   }
   void ClearEngagementRequest() override { state_.engagement_request = 0; }
   void LinkEngagedActor() override {
@@ -79,6 +83,7 @@ class LiveEngagementHost final : public EngagementBuildupHost {
  private:
   VS::Battle::Ai::ActorAiState& state_;
   VS::Battle::Ai::RoomAiState* room_;
+  bool candidate_engaged_this_update_;
 };
 
 // Maps the room's engaged-list pointers to AI state table IDs. A pointer is
@@ -212,6 +217,27 @@ void StoreRoster(VS::Battle::Ai::RoomAiState& room,
   StoreEngagedMask(room, roster.engaged_mask);
   room.engaged_count = roster.engaged_count;
 }
+
+struct LiveEngagementInputs {
+  VS::Battle::Ai::ActorAiState& state;
+  VS::Battle::Ai::RoomAiState* room;
+  EngagementTimers timers;
+  std::optional<EngagementRoster> roster;
+  LiveEngagementHost host;
+};
+
+LiveEngagementInputs CaptureLiveEngagementInputs(
+    VS::Battle::Ai::FrameContext& frame,
+    VS::Battle::Ai::ActorAiState* pointer) {
+  Require(pointer != nullptr, "AI engagement requires an actor state");
+  VS::Battle::Ai::ActorAiState& state = *pointer;
+  VS::Battle::Ai::RoomAiState* room = VS::Battle::Ai::roomAiState;
+  std::optional<EngagementRoster> roster;
+  if (room != nullptr) roster = RosterOf(*room);
+  return {state, room, TimersOf(state), roster,
+          LiveEngagementHost(state, room,
+                             frame.candidate_engaged_this_update != 0)};
+}
 }  // namespace
 
 std::uint16_t EngagedMask(const VS::Battle::Ai::RoomAiState& room) {
@@ -282,7 +308,7 @@ void DisengageLiveActor(VS::Battle::Ai::ActorAiState* pointer) {
   VS::Battle::Ai::RoomAiState& room = *VS::Battle::Ai::roomAiState;
   EngagementTimers timers = TimersOf(state);
   EngagementRoster roster = RosterOf(room);
-  LiveEngagementHost host(state, &room);
+  LiveEngagementHost host(state, &room, false);
   const std::optional<bool> disengaged =
       DisengageActor(host, state.actor_id, timers, roster);
   Require(disengaged.has_value(),
@@ -292,19 +318,22 @@ void DisengageLiveActor(VS::Battle::Ai::ActorAiState* pointer) {
 }
 
 bool TryEngageLiveActor(VS::Battle::Ai::ActorAiState* pointer) {
-  VS::Battle::Ai::ActorAiState& state = StateOf(pointer);
-  EngagementTimers timers = TimersOf(state);
-  std::optional<EngagementRoster> roster;
-  if (VS::Battle::Ai::roomAiState != nullptr) {
-    roster = RosterOf(*VS::Battle::Ai::roomAiState);
-  }
-  LiveEngagementHost host(state, VS::Battle::Ai::roomAiState);
-  const std::optional<bool> engaged = TryEngageActor(
-      host, state.actor_id, timers, roster.has_value() ? &*roster : nullptr);
+  VS::Battle::Ai::FrameContext frame;
+  frame.candidate_engaged_this_update =
+      VS::Battle::Ai::candidateEngagedThisUpdate;
+  return TryEngageLiveActor(frame, pointer);
+}
+
+bool TryEngageLiveActor(VS::Battle::Ai::FrameContext& frame,
+                        VS::Battle::Ai::ActorAiState* pointer) {
+  auto inputs = CaptureLiveEngagementInputs(frame, pointer);
+  const std::optional<bool> engaged =
+      TryEngageActor(inputs.host, inputs.state.actor_id, inputs.timers,
+                     inputs.roster.has_value() ? &*inputs.roster : nullptr);
   Require(engaged.has_value(),
           "AI engagement requires a valid actor, roster and room state");
-  StoreTimers(state, timers);
-  if (roster.has_value()) StoreRoster(*VS::Battle::Ai::roomAiState, *roster);
+  StoreTimers(inputs.state, inputs.timers);
+  if (inputs.roster.has_value()) StoreRoster(*inputs.room, *inputs.roster);
   return *engaged;
 }
 
@@ -333,19 +362,22 @@ void UnlinkLiveActorInstanceFromEngagement(Actors::SpawnedActor actor) {
 }
 
 void UpdateLiveEngagementBuildup(VS::Battle::Ai::ActorAiState* pointer) {
-  VS::Battle::Ai::ActorAiState& state = StateOf(pointer);
-  EngagementTimers timers = TimersOf(state);
-  std::optional<EngagementRoster> roster;
-  if (VS::Battle::Ai::roomAiState != nullptr) {
-    roster = RosterOf(*VS::Battle::Ai::roomAiState);
-  }
-  LiveEngagementHost host(state, VS::Battle::Ai::roomAiState);
+  VS::Battle::Ai::FrameContext frame;
+  frame.candidate_engaged_this_update =
+      VS::Battle::Ai::candidateEngagedThisUpdate;
+  UpdateLiveEngagementBuildupInFrame(frame, pointer);
+}
+
+void UpdateLiveEngagementBuildupInFrame(VS::Battle::Ai::FrameContext& frame,
+                                        VS::Battle::Ai::ActorAiState* pointer) {
+  auto inputs = CaptureLiveEngagementInputs(frame, pointer);
   const bool updated = UpdateEngagementBuildup(
-      host, state.actor_id, timers, roster.has_value() ? &*roster : nullptr);
+      inputs.host, inputs.state.actor_id, inputs.timers,
+      inputs.roster.has_value() ? &*inputs.roster : nullptr);
   Require(updated,
           "AI engagement buildup requires a valid actor, roster and list");
-  StoreTimers(state, timers);
-  if (roster.has_value()) StoreRoster(*VS::Battle::Ai::roomAiState, *roster);
+  StoreTimers(inputs.state, inputs.timers);
+  if (inputs.roster.has_value()) StoreRoster(*inputs.room, *inputs.roster);
 }
 
 void AnimateLiveEngagementPhase() {

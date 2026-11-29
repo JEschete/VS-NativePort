@@ -78,10 +78,11 @@ class LiveExecution final : public LiveFrameWorld<ActionExecutionWorld> {
     return CanExecuteLiveActionCandidate(Frame(), &Source(),
                                          &CandidateRecord(handle));
   }
-  void TryEngage() override { TryEngageLiveActor(&Source()); }
+  void TryEngage() override { TryEngageLiveActor(Frame(), &Source()); }
   bool EngagementReady() override { return IsLiveEngagementReady(&Source()); }
   void SelectCandidate(std::size_t handle) override {
     Source().current_candidate = &CandidateRecord(handle);
+    Frame().candidate_engaged_this_update = 1;
     VS::Battle::Ai::candidateEngagedThisUpdate = 1;
   }
   bool TargetMoving(unsigned target) const override {

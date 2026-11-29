@@ -224,7 +224,7 @@ class LiveCandidateMovementWorld final
     });
   }
   void TryEngage(CandidateMover& mover) override {
-    Call(mover, [&] { TryEngageLiveActor(&state_); });
+    Call(mover, [&] { TryEngageLiveActor(Frame(), &state_); });
   }
   void Disengage(CandidateMover& mover) override {
     Call(mover, [&] { DisengageLiveActor(&state_); });

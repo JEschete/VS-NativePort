@@ -492,7 +492,7 @@ class LiveActorPerceptionWorld final
     Run(actor, [&] { TickLiveActorDecisionTimers(&view_); });
   }
   void UpdateEngagementBuildup(PerceivingActor& actor) override {
-    Run(actor, [&] { UpdateLiveEngagementBuildup(State()); });
+    Run(actor, [&] { UpdateLiveEngagementBuildupInFrame(Frame(), State()); });
   }
   [[nodiscard]] bool UpdateTargetPerception(PerceivingActor& actor,
                                             int target) override {
@@ -638,8 +638,9 @@ void UpdateLiveActorPerception(VS::Battle::Ai::FrameContext& frame) {
   PerceptionRoom typed{
       .readiness_level = room->readiness_level,
       .approach_moves = room->approach_moves,
-      .candidate_engaged = VS::Battle::Ai::candidateEngagedThisUpdate};
+      .candidate_engaged = frame.candidate_engaged_this_update};
   BeginActorPerception(typed);
+  frame.candidate_engaged_this_update = typed.candidate_engaged;
   VS::Battle::Ai::candidateEngagedThisUpdate = typed.candidate_engaged;
   room->approach_moves = typed.approach_moves;
   room->readiness_level = typed.readiness_level;

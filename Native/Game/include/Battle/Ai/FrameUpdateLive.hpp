@@ -174,6 +174,7 @@ struct FrameContext : FrameWork {
   std::optional<FrameRoomInputs> room;
   std::int32_t frame_tick_budget = 0;
   std::int32_t second_perception_target = 0;
+  std::int32_t candidate_engaged_this_update = 0;
   std::optional<Field::TerrainCells> heightMap;
   std::optional<Field::TerrainCells> tileFlags;
   std::optional<std::vector<std::uint8_t>> terrainRegions;

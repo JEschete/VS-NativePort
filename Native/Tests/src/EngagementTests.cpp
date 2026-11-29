@@ -12,6 +12,7 @@
 #include "Battle/Ai/ActorState.hpp"
 #include "Battle/Ai/AiViews.hpp"
 #include "Battle/Ai/EngagementLive.hpp"
+#include "Battle/Ai/FrameUpdateLive.hpp"
 #include "Battle/Ai/Perception.hpp"
 #include "Battle/Damage.hpp"
 #include "Battle/Feedback.hpp"
@@ -143,6 +144,16 @@ TEST_CASE(
   CHECK(fixture.states[1].engagement_request == 7);
   CHECK(fixture.room.engaged_count == count);
   CHECK(fixture.Mask() == mask);
+}
+
+TEST_CASE("AI engagement consumes its frame's busy-candidate input",
+          "[ai][engagement][query-context][issue-57]") {
+  EngagementFixture fixture;
+  VS::Battle::Ai::FrameContext frame;
+  frame.candidate_engaged_this_update = 1;
+  VS::Battle::Ai::candidateEngagedThisUpdate = 0;
+  CHECK_FALSE(VS::Battle::Ai::TryEngageLiveActor(frame, &fixture.states[1]));
+  fixture.CheckEmpty();
 }
 
 TEST_CASE(

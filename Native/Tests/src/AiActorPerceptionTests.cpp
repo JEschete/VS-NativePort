@@ -182,6 +182,7 @@ struct CapturedPerceptionFixture {
       VS::Field::gimmickInstances;
   std::int32_t saved_frame_tick_budget = ai::frameTickBudget;
   std::int32_t saved_second_perception_target = ai::secondPerceptionTarget;
+  std::int32_t saved_candidate_engaged = ai::candidateEngagedThisUpdate;
   ai::FrameContext frame{};
   std::array<VS::Battle::Actor, 4> actors{};
   std::array<VS::Battle::ActorStats, 4> stats{};
@@ -231,6 +232,7 @@ struct CapturedPerceptionFixture {
     VS::Field::gimmickInstances = saved_gimmicks;
     ai::frameTickBudget = saved_frame_tick_budget;
     ai::secondPerceptionTarget = saved_second_perception_target;
+    ai::candidateEngagedThisUpdate = saved_candidate_engaged;
   }
   ai::PerceptionView& View() {
     return reinterpret_cast<ai::PerceptionView&>(states[kObserver]);
@@ -381,30 +383,43 @@ TEST_CASE("Frame capture retains native AI ownership across actor mirrors",
           "[ai][query-source-producers][issue-57]") {
   CapturedPerceptionFixture fixture;
   fixture.Publish(kTarget);
-  ai::frameTickBudget = 41;
-  ai::secondPerceptionTarget = kTarget;
   VS::Battle::Actor foreign_actor = fixture.actors[kTarget];
   ai::ActorAiState foreign_state{};
   foreign_state.radius = 123;
   VS::Battle::actors[kTarget] = &foreign_actor;
   ai::actorAiStates[kTarget] = &foreign_state;
+  ai::FrameContext frame;
+  ai::CaptureLiveActorAiQueryInputs(frame);
+  VS::Battle::actors[kTarget] = &fixture.actors[kTarget];
+  CHECK(frame.Actor(kTarget) == &fixture.states[kTarget]);
+  const auto* input = frame.ActorInputs(kTarget);
+  if (input == nullptr) FAIL("native actor must have captured query inputs");
+  CHECK(input->radius == 64);
+}
+
+TEST_CASE("Frame query captures independent AI scheduler inputs",
+          "[ai][query-source-producers][query-context][issue-57]") {
+  CapturedPerceptionFixture fixture;
+  fixture.Publish(kTarget);
+  ai::frameTickBudget = 41;
+  ai::secondPerceptionTarget = kTarget;
+  ai::candidateEngagedThisUpdate = 1;
   ai::FrameContext first;
   ai::CaptureLiveActorAiQueryInputs(first);
-  VS::Battle::actors[kTarget] = &fixture.actors[kTarget];
   ai::frameTickBudget = 73;
   ai::secondPerceptionTarget = kBlocker;
+  ai::candidateEngagedThisUpdate = 0;
   ai::FrameContext second;
   ai::CaptureLiveActorAiQueryInputs(second);
   ai::frameTickBudget = 99;
   ai::secondPerceptionTarget = 0;
+  ai::candidateEngagedThisUpdate = 2;
   CHECK(first.frame_tick_budget == 41);
   CHECK(first.second_perception_target == kTarget);
+  CHECK(first.candidate_engaged_this_update == 1);
   CHECK(second.frame_tick_budget == 73);
   CHECK(second.second_perception_target == kBlocker);
-  CHECK(first.Actor(kTarget) == &fixture.states[kTarget]);
-  const auto* input = first.ActorInputs(kTarget);
-  if (input == nullptr) FAIL("native actor must have captured query inputs");
-  CHECK(input->radius == 64);
+  CHECK(second.candidate_engaged_this_update == 0);
 }
 
 TEST_CASE("Live target perception ignores a foreign battle actor mirror",
@@ -1780,10 +1795,12 @@ TEST_CASE("Actor perception Live pass resets the room without actors",
   LivePerceptionFixture fixture;
   fixture.room.readiness_level = 5;
   fixture.room.approach_moves = 9;
-  VS::Battle::Ai::candidateEngagedThisUpdate = 1;
+  fixture.frame.candidate_engaged_this_update = 1;
+  VS::Battle::Ai::candidateEngagedThisUpdate = 0;
   ai::UpdateLiveActorPerception(fixture.frame);
   CHECK(fixture.room.readiness_level == 6);
   CHECK(fixture.room.approach_moves == 0);
+  CHECK(fixture.frame.candidate_engaged_this_update == 0);
   CHECK(VS::Battle::Ai::candidateEngagedThisUpdate == 0);
 }
 
