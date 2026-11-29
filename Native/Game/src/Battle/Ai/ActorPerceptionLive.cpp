@@ -265,10 +265,11 @@ Core::Math::Position3 UnpackPosition(std::uint32_t xy, std::uint32_t z) {
                                .z = static_cast<std::int16_t>(z & kHalfMask)};
 }
 
-PerceivingActor Load(const VS::Battle::Actor& battle, const UpdateView& view) {
+PerceivingActor Load(const VS::Battle::Actor& battle, const UpdateView& view,
+                     std::size_t slot) {
   PerceivingActor actor;
   actor.battle = PerceivingBattleActor{
-      .id = static_cast<std::uint8_t>(battle.id),
+      .id = static_cast<std::uint8_t>(slot),
       .command_state = battle.command_state,
       .command_opcode = battle.command_opcode,
       .command_flags =
@@ -372,12 +373,14 @@ void Store(const PerceivingActor& actor, VS::Battle::Actor& battle,
 class LiveActorPerceptionWorld final
     : public LiveFrameWorld<ActorPerceptionWorld> {
  public:
-  LiveActorPerceptionWorld(FrameContext& frame, VS::Battle::Actor& battle,
+  LiveActorPerceptionWorld(FrameContext& frame, std::size_t slot,
+                           const FrameBattleActorBinding& battle,
                            UpdateView& view)
       : LiveFrameWorld(frame),
-        battle_(battle),
+        slot_(slot),
         view_(view),
-        binding_(frame, reinterpret_cast<AiState*>(&view)) {}
+        binding_(frame, reinterpret_cast<AiState*>(&view)),
+        battle_binding_(battle) {}
 
   [[nodiscard]] UpdateView& ViewForMutation() const {
     return *reinterpret_cast<UpdateView*>(&binding_.RequireCurrent());
@@ -385,11 +388,19 @@ class LiveActorPerceptionWorld final
 
   [[nodiscard]] PerceivingActor CaptureActor() {
     const auto& view = ViewForMutation();
+    const auto& battle = battle_binding_.RequireCurrent();
+    Require(battle.stats != nullptr,
+            "AI perception requires a listed actor's stats");
     geometry_ = {};
     model_captured_ = false;
     tile_captured_ = false;
     position_captured_ = false;
-    return Load(battle_, view);
+    return Load(battle, view, slot_);
+  }
+
+  void StoreActor(const PerceivingActor& actor) const {
+    auto& view = ViewForMutation();
+    Store(actor, battle_binding_.RequireCurrent(), view);
   }
 
   [[nodiscard]] std::optional<PerceiverModel> Model() const override {
@@ -523,14 +534,15 @@ class LiveActorPerceptionWorld final
 
   template <typename Call>
   void Run(PerceivingActor& actor, Call&& call) {
-    Store(actor, battle_, ViewForMutation());
+    StoreActor(actor);
     call();
     actor = CaptureActor();
   }
 
-  VS::Battle::Actor& battle_;
+  std::size_t slot_;
   UpdateView& view_;
   FrameActorBinding binding_;
+  FrameBattleActorBinding battle_binding_;
   // Command-gated paths need not initialize model or link inputs.
   mutable FrameActorGeometryInputs geometry_;
   mutable bool model_captured_ = false;
@@ -538,18 +550,16 @@ class LiveActorPerceptionWorld final
   mutable bool position_captured_ = false;
 };
 
-void UpdateListedActor(FrameContext& frame, VS::Battle::Actor& battle) {
-  Require(battle.id >= 0 && std::cmp_less(battle.id, kFrameActorSlots),
+void UpdateListedActor(FrameContext& frame, std::size_t slot,
+                       const FrameBattleActorBinding& battle) {
+  Require(slot < kFrameActorSlots,
           "AI perception requires a listed actor inside the AI state table");
-  auto* view = reinterpret_cast<UpdateView*>(
-      frame.Actor(static_cast<std::size_t>(battle.id)));
+  auto* view = reinterpret_cast<UpdateView*>(frame.Actor(slot));
   Require(view != nullptr, "AI perception requires a listed actor's AI state");
-  Require(battle.stats != nullptr,
-          "AI perception requires a listed actor's stats");
-  LiveActorPerceptionWorld world(frame, battle, *view);
+  LiveActorPerceptionWorld world(frame, slot, battle, *view);
   PerceivingActor actor = world.CaptureActor();
   const bool updated = UpdatePerceivingActor(world, actor);
-  Store(actor, battle, world.ViewForMutation());
+  world.StoreActor(actor);
   Require(updated,
           "AI perception requires a model, linked tile and position, HP, "
           "listed and remembered actors inside their tables and a history "
@@ -626,8 +636,17 @@ void UpdateLiveActorPerception(VS::Battle::Ai::FrameContext& frame) {
   VS::Battle::Ai::candidateEngagedThisUpdate = typed.candidate_engaged;
   room->approach_moves = typed.approach_moves;
   room->readiness_level = typed.readiness_level;
-  WalkBattleActors(VS::Battle::actors[0], [&](VS::Battle::Actor& actor) {
-    UpdateListedActor(frame, actor);
-  });
+  const auto roster = frame.RosterInputs().order;
+  std::array<std::optional<FrameBattleActorBinding>, kFrameActorSlots> actors;
+  for (const auto slot : roster.Ids()) {
+    Require(slot < actors.size(), "AI perception roster slot is out of bounds");
+    actors[slot].emplace(frame, slot);
+  }
+  for (const auto slot : roster.Ids()) {
+    UpdateListedActor(
+        frame, slot,
+        Required(actors[slot],
+                 "AI perception lost its captured roster source"));
+  }
 }
 }  // namespace VS::Battle::Ai

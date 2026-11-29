@@ -139,45 +139,43 @@ Rules:
   writers cannot reach each other's state. `Native\Tests\src\EventSessionTests.cpp` (`[session-reset][workspaces]`)
   checks that the workspaces survive the game-loop jump and are cleared at the title.
 
-Segment traces and movement support/collision queries use owned actor/platform/decoded-terrain inputs
-([#57](https://github.com/JEschete/VS-NativePort/issues/57)). Movement, shadow and gimmick callers carry operation-local
-probe/support work through immediate callbacks; captured actor mutations require their original room and component
-generations. Dynamic platform/gimmick refresh preserves that work. Target-perception queries own model, shape,
-room-grid and ordered-roster values; their bounded capture uses published expected components and stable roster
-identities rather than replaceable mirrors. Navigation, perception and planning callers pass operation-local frame
-work through their path/decision callbacks. The native room retains only continuation values; room retirement
-rejects stale work/RNG publication, and checked AI bindings reject component replacement at the same address.
-Movement, decision and perception adapters retain the passed primary source's room/component binding through
-callbacks, reloads and stores. Source lookup includes pending native actors. Production navigation overrides
-have independent allocation generations, retired before free and on session invalidation; a reused address
-cannot revive an older query. Caller-managed sources must remain valid until their operation returns.
-Primary flight/wander flags and radial/approach facing values are captured from that supplied source and
-checked against its native expected body, not substituted from a cached AI slot. Flag capture preserves
-twelve-byte prefixes and facing capture preserves bare model instances. Perception captures primary model
-and named-link values on demand and invalidates them after callbacks; command-gated paths do not read
-unused inputs. Boss root-key reads/writes also
-require the checked model binding. Source-only read capture can use
-retired room inputs; mutation and publication still require the captured room to be current.
-Cache entry restarts movement RNG while preserving its budget/probe continuation. Frames own tile flags,
-special heights, bounded direction payloads, room bounds/ceiling/contact values, decoded area routes, route-step
-codes, gate ends, eight waypoints, four patrol rows and platform poses/bounce/target/dwell values. Navigation
-queries read those captured values; malformed platform imports retain a deferred error, and target/dwell/route
-queries preserve their distinct source capacities. Navigation slot-model inputs own position, tile, movement and
-collision values for all seventeen model slots, distinct from the sixteen AI slots. Collision and frame capture
-share published body/second-body bindings; a missing owned body cannot borrow a foreign table mirror.
-Slot models remain distinct from AI model links and battle models. Checked mutation bindings remain separate.
-Framed navigation, decision, scripted-route and relationship loops consume owned actor order and command-state
-inputs. Capture preserves installed slot identities, bounds the roster and retains malformed-list errors for
-the consuming query; unrelated queries do not consume those errors. Read-only order survives source teardown.
-Frames also own AI collision dimensions, staged positions, target heights, distance rows and actor presence.
-Commands, planner preparation and perception/decision distance producers refresh the affected actor without
-rebinding its owner, changing another frame's inputs or resetting work.
-Frames capture AI model geometry and named position/tile links as distinct values. Flight obstacles read
-captured AI models and dimensions; area turns read captured named positions, including after source retirement.
-Owned AI model mismatches retain a deferred error without invalidating unrelated named-link queries.
-Contact producers merge with current room writes and refresh only their
-own room projection. Reservation release also refreshes that frame's flags. Height-filtered direction edits
-remain query-local, and derived room construction refreshes inputs without restarting RNG.
+Segment and movement/support queries own actor, platform and decoded-terrain inputs
+([#57](https://github.com/JEschete/VS-NativePort/issues/57)). Movement, shadow, platform and gimmick callers pass
+local probe/support work through callbacks. Mutations require captured room/component generations; dynamic refresh
+preserves work. Target perception owns model, shape, room-grid and ordered-roster values, captured through expected
+components and stable identities rather than replaceable mirrors.
+
+Navigation, perception and planning callers pass local frame work through path/decision callbacks. The room keeps
+continuation values only; retirement rejects stale work/RNG publication. Cache entry restarts movement RNG while
+preserving budget/probes. Primary AI and battle bindings retain their original room epoch even if the frame is
+replaced. Movement, decision and perception retain the supplied source through callbacks, reloads and stores;
+component replacement cannot revive it. Owner lookup includes pending actors. Navigation overrides have independent
+allocation generations, retired before free and on session invalidation. Caller-managed sources must live until
+return. Source-only capture may use retired room inputs; mutation/publication still require the captured room to be current.
+
+Primary flight/wander flags and radial/approach facing capture check the supplied source's expected body, not a
+substituted AI row, while preserving twelve-byte prefixes and bare model instances. Perception demands model and
+named-link inputs only when consumed, then invalidates private captures after callbacks; command gates do not read
+unused pointers. Boss root-key access also requires the checked model binding.
+
+Frame room snapshots own tile flags, special heights, bounded directions, bounds/ceiling/contact values, area
+routes/steps, gate ends, eight waypoints, four patrol rows and platform poses/bounce/target/dwell values. Consumers
+preserve distinct source capacities and deferred import errors. Seventeen slot models own position, tile,
+movement and collision values, distinct from sixteen AI slots, AI model links and battle models. Collision/frame
+capture share published body/second-body bindings; a missing owned body cannot borrow a foreign mirror.
+
+Framed navigation, decision, scripted-route and relationship loops consume bounded actor order and command states.
+Roster capture uses canonical native allocations/installed slots, not mutable headers or mirrors, and preserves
+pending-slot reservations. Malformed-list errors are consumed only by roster queries; numeric order survives source
+teardown. Mutation bindings stay separate. Live perception retains captured membership and bindings before callbacks;
+reloads/stores require the original actor generation and expected stats.
+
+Frames also own AI presence, collision dimensions, staged positions, target heights and distance rows. AI model
+geometry remains separate from named position/tile links: flight obstacles use captured AI geometry and area turns
+use captured named positions, including after source retirement. Model errors do not invalidate unrelated links.
+Command, planner-preparation and perception/decision distance producers refresh affected actors without rebinding
+owners, changing other frames or resetting work. Contacts merge current room writes and refresh their own projection;
+reservation release refreshes that frame's flags. Height-filtered directions stay local; derived room refresh keeps RNG.
 Open work: [#57](https://github.com/JEschete/VS-NativePort/issues/57) (remaining frame input ownership and producer bindings;
 the planner still publishes its call-local workspace through globals and simulates against live stats),
 #488 (the overlay arena keeps the original's overlapping slot offsets, EC-05).

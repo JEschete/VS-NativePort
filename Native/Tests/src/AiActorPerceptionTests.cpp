@@ -21,10 +21,12 @@
 #include "Battle/Ai/AiViews.hpp"
 #include "Battle/Ai/FrameUpdateLive.hpp"
 #include "Battle/Ai/Perception.hpp"
+#include "Battle/Ai/RoomState.hpp"
 #include "Battle/Damage.hpp"
 #include "Content/ModuleData.hpp"
 #include "Core/Math/Distance.hpp"
 #include "Field/Gimmicks.hpp"
+#include "Platform/CrashHandler.hpp"
 
 namespace {
 namespace ai = VS::Battle::Ai;
@@ -1576,6 +1578,51 @@ struct LivePerceptionFixture {
     VS::Battle::Ai::candidateEngagedThisUpdate = saved_engaged;
   }
 };
+
+struct OwnedLivePerceptionFixture : LivePerceptionFixture {
+  VS::Battle::Actor second_actor{};
+  VS::Battle::ActorStats second_stats{};
+  ai::ActorAiState second_state{};
+
+  OwnedLivePerceptionFixture() {
+    VS::Actors::ResetLiveActorHandles();
+    actor.stats = &stats;
+    actor.command_state = 0x80;
+    actor.command_flags = 0xFF;
+    stats.action_recovery_timer = 77;
+    REQUIRE(VS::Actors::InstallLiveActorInstance(
+                0, &actor, VS::Actors::ActorShape::kEquipped) !=
+            VS::Actors::SpawnedActor::kNone);
+    frame.actors[0] = &state;
+    frame.roster = ai::CaptureLiveFrameRoster();
+  }
+
+  ~OwnedLivePerceptionFixture() { VS::Actors::ResetLiveActorHandles(); }
+
+  void ReplaceActor() {
+    const auto original = VS::Actors::LiveActorIdentity(&actor);
+    VS::Actors::InvalidateLiveActorHandle(0, &actor);
+    VS::Battle::actors[0] = nullptr;
+    const auto replacement = VS::Actors::InstallLiveActorInstance(
+        0, &actor, VS::Actors::ActorShape::kEquipped);
+    REQUIRE(replacement != VS::Actors::SpawnedActor::kNone);
+    REQUIRE(replacement != original);
+  }
+
+  void AddSecondActor() {
+    second_actor.id = kTarget;
+    second_actor.stats = &second_stats;
+    second_actor.command_state = 0x80;
+    second_actor.command_flags = 0xFF;
+    second_stats.action_recovery_timer = 39;
+    second_state.actor_id = kTarget;
+    const auto identity = VS::Actors::InstallLiveActorInstance(
+        kTarget, &second_actor, VS::Actors::ActorShape::kEquipped);
+    REQUIRE(identity != VS::Actors::SpawnedActor::kNone);
+    actor.next = identity;
+    frame.actors[kTarget] = &second_state;
+  }
+};
 }  // namespace
 
 TEST_CASE("Actor perception Live pass resets the room without actors",
@@ -1606,6 +1653,7 @@ TEST_CASE("Actor perception Live pass keeps the AI state's other fields",
   fixture.stats.action_recovery_timer = 77;
   VS::Battle::actors[0] = &fixture.actor;
   fixture.frame.actors[kTarget] = &state;
+  fixture.frame.roster = ai::CaptureLiveFrameRoster();
   const VS::Battle::Ai::ActorAiState before = state;
 
   ai::UpdateLiveActorPerception(fixture.frame);
@@ -1640,4 +1688,99 @@ TEST_CASE("Actor perception keeps its original module entries",
         reinterpret_cast<void*>(&ai::UpdateLiveTargetPerception));
   CHECK(resolve(0x800D8EF4U) ==
         reinterpret_cast<void*>(&ai::UpdateLiveActorPerception));
+}
+
+TEST_CASE("Live perception keeps its captured native roster despite mirrors",
+          "[ai][actor-perception][perception-roster-bindings][issue-57]") {
+  OwnedLivePerceptionFixture fixture;
+  VS::Battle::Actor foreign = fixture.actor;
+  VS::Battle::ActorStats foreign_stats{};
+  foreign_stats.action_recovery_timer = 123;
+  foreign.stats = &foreign_stats;
+  VS::Battle::actors[0] = &foreign;
+  SECTION("The mirror changes after capture") {}
+  SECTION("The mirror changes before capture") {
+    fixture.frame.roster = ai::CaptureLiveFrameRoster();
+  }
+  ai::UpdateLiveActorPerception(fixture.frame);
+  VS::Battle::actors[0] = &fixture.actor;
+  CHECK(fixture.actor.command_flags == 0xFC);
+  CHECK(foreign.command_flags == 0xFF);
+  CHECK(fixture.state.action_delay == 77);
+}
+
+TEST_CASE("Live perception uses the installed slot rather than a changed ID",
+          "[ai][actor-perception][perception-roster-bindings][issue-57]") {
+  OwnedLivePerceptionFixture fixture;
+  fixture.actor.id = kTarget;
+  fixture.frame.actors[kTarget] = &fixture.second_state;
+  fixture.second_state.action_delay = 19;
+  ai::UpdateLiveActorPerception(fixture.frame);
+  CHECK(fixture.state.action_delay == 77);
+  CHECK(fixture.second_state.action_delay == 19);
+}
+
+TEST_CASE("Live perception keeps interleaved roster membership independent",
+          "[ai][actor-perception][perception-roster-bindings][issue-57]") {
+  OwnedLivePerceptionFixture fixture;
+  fixture.AddSecondActor();
+  auto second_frame = fixture.frame;
+  second_frame.roster = ai::CaptureLiveFrameRoster();
+
+  ai::UpdateLiveActorPerception(fixture.frame);
+  CHECK(fixture.second_actor.command_flags == 0xFF);
+  ai::UpdateLiveActorPerception(second_frame);
+  CHECK(fixture.second_actor.command_flags == 0xFC);
+  CHECK(fixture.second_state.action_delay == 39);
+  fixture.second_actor.command_flags = 0xFF;
+  ai::UpdateLiveActorPerception(fixture.frame);
+  CHECK(fixture.second_actor.command_flags == 0xFF);
+}
+
+TEST_CASE("Live perception refuses a retired and reused roster source",
+          "[.ai-perception-roster-retired]") {
+  VS::Platform::InstallCrashHandler();
+  OwnedLivePerceptionFixture fixture;
+  fixture.ReplaceActor();
+  ai::UpdateLiveActorPerception(fixture.frame);
+  FAIL("Perception adopted a reused actor outside its captured roster");
+}
+
+TEST_CASE("Live perception refuses foreign stats on its owned roster source",
+          "[.ai-perception-roster-stats-mismatch]") {
+  VS::Platform::InstallCrashHandler();
+  OwnedLivePerceptionFixture fixture;
+  VS::Battle::ActorStats foreign{};
+  foreign.action_recovery_timer = 123;
+  fixture.actor.stats = &foreign;
+  ai::UpdateLiveActorPerception(fixture.frame);
+  FAIL("Perception borrowed stats outside its captured actor ownership");
+}
+
+TEST_CASE("Captured battle sources cannot rebind when their frame refreshes",
+          "[ai][actor-perception][perception-roster-bindings][issue-57]") {
+  OwnedLivePerceptionFixture fixture;
+  const ai::FrameBattleActorBinding original(fixture.frame, 0);
+  CHECK(original.Get() == &fixture.actor);
+  fixture.ReplaceActor();
+  fixture.frame.roster = ai::CaptureLiveFrameRoster();
+  const ai::FrameBattleActorBinding successor(fixture.frame, 0);
+  CHECK(original.Get() == nullptr);
+  CHECK(successor.Get() == &fixture.actor);
+}
+
+TEST_CASE("Captured battle sources retain their original room generation",
+          "[ai][actor-perception][perception-roster-bindings][issue-57]") {
+  OwnedLivePerceptionFixture fixture;
+  fixture.frame.room_generation =
+      ai::CaptureLiveFrameContinuation().room_generation;
+  const ai::FrameBattleActorBinding original(fixture.frame, 0);
+  const ai::FrameActorBinding original_ai(fixture.frame, &fixture.state);
+  CHECK(original.Get() == &fixture.actor);
+  CHECK(original_ai.Get() == &fixture.state);
+  ai::InvalidateSessionBindings();
+  fixture.frame.room_generation =
+      ai::CaptureLiveFrameContinuation().room_generation;
+  CHECK(original.Get() == nullptr);
+  CHECK(original_ai.Get() == nullptr);
 }

@@ -223,15 +223,13 @@ FrameActorGeometryInputs CaptureFrameActorGeometryInputs(
 }
 
 FrameRosterCapture CaptureLiveFrameRoster() {
-  FrameRosterInputs roster;
+  static_assert(Actors::kSpawnActorSlots == kFrameActorSlots);
+  FrameRosterSnapshot snapshot;
+  auto& roster = snapshot.inputs;
   std::array<bool, kFrameActorSlots> seen{};
-  auto identity = Actors::LiveActorIdentityAt(0);
-  const auto* actor = identity != Actors::SpawnedActor::kNone
-                          ? Actors::ResolveLiveActorInstance(identity)
-                          : VS::Battle::actors[0];
-  if (identity != Actors::SpawnedActor::kNone && actor == nullptr) {
-    return std::unexpected("AI roster lost its published leader");
-  }
+  const auto sources = Actors::CaptureLiveActorInstanceBindings();
+  auto identity = sources[0].identity;
+  auto* actor = sources[0].actor;
   while (actor != nullptr) {
     const auto slot = identity != Actors::SpawnedActor::kNone
                           ? Actors::LiveActorSlot(identity)
@@ -242,14 +240,15 @@ FrameRosterCapture CaptureLiveFrameRoster() {
     seen[*slot] = true;
     roster.order.ids[roster.order.count++] = static_cast<std::uint8_t>(*slot);
     roster.command_states[*slot] = actor->command_state;
+    snapshot.bindings[*slot] = {.actor = actor, .identity = identity};
     identity = actor->next;
     if (identity == Actors::SpawnedActor::kNone) break;
-    actor = Actors::ResolveLiveActorInstance(identity);
+    actor = Actors::ResolveLiveActorAllocation(identity);
     if (actor == nullptr) {
       return std::unexpected("AI roster has a retired successor");
     }
   }
-  return roster;
+  return snapshot;
 }
 
 bool FrameContext::RoomBindingIsCurrent() const {
@@ -294,17 +293,59 @@ const FrameModelInputs* FrameContext::Model(int slot) const {
   return model ? &*model : nullptr;
 }
 
-const FrameRosterInputs& FrameContext::RosterInputs() const {
+const FrameRosterSnapshot& FrameContext::Roster() const {
   if (!roster) {
     Core::Errorf("ai", "AI roster refused its captured inputs: %s",
                  roster.error().c_str());
     std::abort();
   }
-  if (roster->order.count > roster->order.ids.size()) {
+  if (roster->inputs.order.count > roster->inputs.order.ids.size()) {
     Core::Errorf("ai", "AI roster exceeds its captured actor slots");
     std::abort();
   }
   return *roster;
+}
+
+const FrameRosterInputs& FrameContext::RosterInputs() const {
+  return Roster().inputs;
+}
+
+FrameBattleActorBinding::FrameBattleActorBinding(const FrameContext& frame,
+                                                 std::size_t slot)
+    : room_generation_(frame.room_generation), slot_(slot) {
+  Require(slot < kFrameActorSlots,
+          "AI battle binding requires a slot inside the roster");
+  source_ = frame.Roster().bindings[slot];
+}
+
+VS::Battle::Actor* FrameBattleActorBinding::Get() const {
+  if (room_generation_ != 0 &&
+      room_generation_ != CaptureLiveFrameContinuation().room_generation) {
+    Core::Debugf("ai", "AI battle actor belongs to a retired room: slot=%zu",
+                 slot_);
+    return nullptr;
+  }
+  if (source_.identity != Actors::SpawnedActor::kNone) {
+    const auto* current = Actors::ResolveLiveActorAllocation(source_.identity);
+    if (current == nullptr || current != source_.actor) {
+      Core::Debugf("ai", "AI battle actor binding has retired: slot=%zu",
+                   slot_);
+      return nullptr;
+    }
+    const auto components = Actors::LiveActorComponents(source_.identity);
+    if (!components || current->stats != components->stats) {
+      Core::Debugf("ai", "AI battle actor lost its expected stats: slot=%zu",
+                   slot_);
+      return nullptr;
+    }
+  }
+  return source_.actor;
+}
+
+VS::Battle::Actor& FrameBattleActorBinding::RequireCurrent() const {
+  auto* actor = Get();
+  Require(actor != nullptr, "AI query requires its captured battle actor");
+  return *actor;
 }
 
 ActorAiState* FrameContext::Actor(std::size_t slot) const {
@@ -341,7 +382,9 @@ std::optional<Actors::ActorAiBinding> CaptureSourceOwner(
 
 FrameActorBinding::FrameActorBinding(const FrameContext& frame,
                                      ActorAiState* source)
-    : frame_(frame), source_(source), owner_source_(source) {
+    : room_generation_(frame.room_generation),
+      source_(source),
+      owner_source_(source) {
   if (source == nullptr) return;
   override_ = CaptureLiveNavigationOverrideBinding(source);
   if (override_) owner_source_ = override_->parent;
@@ -350,7 +393,8 @@ FrameActorBinding::FrameActorBinding(const FrameContext& frame,
 
 ActorAiState* FrameActorBinding::Get() const {
   if (source_ == nullptr) return nullptr;
-  if (!frame_.RoomBindingIsCurrent()) {
+  if (room_generation_ != 0 &&
+      room_generation_ != CaptureLiveFrameContinuation().room_generation) {
     Core::Debugf("ai", "AI actor source belongs to a retired room");
     return nullptr;
   }

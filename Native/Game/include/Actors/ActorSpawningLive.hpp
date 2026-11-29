@@ -31,6 +31,12 @@ struct RoomActorRecord;
                                                      std::size_t slot);
 void DiscardLiveActorInstance(SpawnedActor actor);
 [[nodiscard]] VS::Battle::Actor* ResolveLiveActorInstance(SpawnedActor actor);
+// Native allocation lookup does not depend on mutable compatibility mirrors.
+// Empty or retired identities have no source.
+[[nodiscard]] VS::Battle::Actor* ResolveLiveActorAllocation(SpawnedActor actor);
+// Registered slots retain their identity even before publication, when the
+// actor pointer is empty. Only genuinely unowned slots borrow table entries.
+[[nodiscard]] ActorBindings CaptureLiveActorInstanceBindings();
 [[nodiscard]] std::optional<ActorDefinition> LiveActorDefinition(
     SpawnedActor actor);
 [[nodiscard]] std::optional<ActorInstanceComponents> LiveActorComponents(

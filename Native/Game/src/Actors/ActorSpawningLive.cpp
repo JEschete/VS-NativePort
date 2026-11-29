@@ -1207,6 +1207,26 @@ VS::Battle::Actor* ResolveLiveActorInstance(SpawnedActor actor) {
   return ActorPointer<VS::Battle::Actor>(actor, "ResolveActorInstance");
 }
 
+VS::Battle::Actor* ResolveLiveActorAllocation(SpawnedActor actor) {
+  const auto address = LiveActorHandles().Resolve(actor);
+  return address != 0 ? reinterpret_cast<VS::Battle::Actor*>(address) : nullptr;
+}
+
+ActorBindings CaptureLiveActorInstanceBindings() {
+  ActorBindings bindings{};
+  const auto& handles = LiveActorHandles();
+  for (std::size_t slot = 0; slot < bindings.size(); ++slot) {
+    auto& binding = bindings[slot];
+    binding.identity = handles.AllocatedAt(slot);
+    if (binding.identity == SpawnedActor::kNone) {
+      binding.actor = SlotActor(slot);
+    } else if (handles.Installed(binding.identity)) {
+      binding.actor = ResolveLiveActorAllocation(binding.identity);
+    }
+  }
+  return bindings;
+}
+
 SpawnedActor LiveActorIdentityAt(std::size_t slot) {
   const ActorInstanceTable& handles = LiveActorHandles();
   const SpawnedActor actor = handles.At(slot);

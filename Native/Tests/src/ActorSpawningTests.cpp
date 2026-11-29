@@ -2735,6 +2735,26 @@ TEST_CASE("Native actor components do not overlap body and equipment state",
   CHECK(actor.second_body == nullptr);
 }
 
+TEST_CASE("Native source capture reserves unpublished slots against mirrors",
+          "[actors][actors-spawning][actor-storage][query-context][issue-57]") {
+  NativeActorStorageFixture fixture;
+  auto* allocated = &fixture.Allocate(kEquippedActor);
+  const auto identity = fixture.instance;
+  constexpr auto kSlot = NativeActorStorageFixture::kSlot;
+  VS::Battle::Actor foreign{};
+  VS::Battle::actors[kSlot] = &foreign;
+  const auto pending = actors::CaptureLiveActorInstanceBindings();
+  CHECK(pending[kSlot].identity == identity);
+  CHECK(pending[kSlot].actor == nullptr);
+  CHECK(actors::ResolveLiveActorAllocation(identity) == allocated);
+
+  fixture.Discard();
+  const auto released = actors::CaptureLiveActorInstanceBindings();
+  CHECK(released[kSlot].identity == SpawnedActor::kNone);
+  CHECK(released[kSlot].actor == &foreign);
+  CHECK(actors::ResolveLiveActorAllocation(identity) == nullptr);
+}
+
 TEST_CASE("Native secondary bodies bind independently of equipment storage",
           "[actors][actors-spawning][actor-storage]") {
   NativeActorStorageFixture fixture;

@@ -20,6 +20,10 @@
 #include "Field/PlatformPlacement.hpp"
 #include "Field/TerrainHeight.hpp"
 
+namespace VS::Battle {
+struct Actor;
+}  // namespace VS::Battle
+
 namespace VS::Battle::Ai {
 struct ActorAiState;
 struct ModelStatePrefix;
@@ -117,7 +121,12 @@ struct FrameRosterInputs {
   std::array<std::uint8_t, kFrameActorSlots> command_states{};
 };
 
-using FrameRosterCapture = std::expected<FrameRosterInputs, std::string>;
+struct FrameRosterSnapshot {
+  FrameRosterInputs inputs;
+  Actors::ActorBindings bindings{};
+};
+
+using FrameRosterCapture = std::expected<FrameRosterSnapshot, std::string>;
 [[nodiscard]] FrameRosterCapture CaptureLiveFrameRoster();
 
 struct FrameWork {
@@ -187,8 +196,25 @@ struct FrameContext : FrameWork {
   [[nodiscard]] const Field::MovingPlatformQueryInputs& PlatformInputs() const;
 
  private:
+  friend class FrameBattleActorBinding;
+  [[nodiscard]] const FrameRosterSnapshot& Roster() const;
   [[nodiscard]] const FrameActorGeometryInputs& Geometry(
       std::size_t slot) const;
+};
+
+// Retains a roster source even if a producer refreshes the frame. Native
+// actor/stats ownership is checked before use; caller-managed sources must
+// remain alive until return.
+class FrameBattleActorBinding {
+ public:
+  FrameBattleActorBinding(const FrameContext& frame, std::size_t slot);
+  [[nodiscard]] VS::Battle::Actor* Get() const;
+  [[nodiscard]] VS::Battle::Actor& RequireCurrent() const;
+
+ private:
+  Actors::ActorInstanceBinding source_;
+  std::uint64_t room_generation_;
+  std::size_t slot_;
 };
 
 // Checks the source named at entry, not a later occupant of its AI slot.
@@ -214,7 +240,7 @@ class FrameActorBinding {
   [[nodiscard]] std::optional<const Actors::ActorRecord*> ExpectedBody() const;
   [[nodiscard]] const ModelStatePrefix* ModelForCapture() const;
 
-  const FrameContext& frame_;
+  std::uint64_t room_generation_;
   ActorAiState* source_;
   ActorAiState* owner_source_;
   std::optional<Actors::ActorAiBinding> owner_;

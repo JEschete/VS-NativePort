@@ -10,6 +10,7 @@
 #include <cstdlib>
 #include <iterator>
 #include <optional>
+#include <span>
 
 #include "Actors/ActorMotionLive.hpp"
 #include "Actors/ActorRecord.hpp"
@@ -115,26 +116,24 @@ class MovementRegistry {
   }
 
   void StoreAll() {
-    for (std::size_t index = 0; index < count_; ++index) {
-      if (!queries_.IsCurrentActor(entries_.at(index).record)) {
-        VS::Core::LogWarn("actors",
-                          "Actor movement store refused an expired binding");
+    for (const auto& entry : std::span(entries_).first(count_)) {
+      if (!queries_.IsCurrentActor(entry.record)) {
+        VS::Core::LogWrite(VS::Core::LogLevel::Warn, "actors",
+                           "Actor movement store refused an expired binding");
         continue;
       }
-      StoreLiveMovementActor(entries_.at(index).actor,
-                             *entries_.at(index).record);
+      StoreLiveMovementActor(entry.actor, *entry.record);
     }
   }
 
   void ReloadAll() {
-    for (std::size_t index = 0; index < count_; ++index) {
-      if (!queries_.IsCurrentActor(entries_.at(index).record)) {
-        VS::Core::LogWarn("actors",
-                          "Actor movement reload refused an expired binding");
+    for (auto& entry : std::span(entries_).first(count_)) {
+      if (!queries_.IsCurrentActor(entry.record)) {
+        VS::Core::LogWrite(VS::Core::LogLevel::Warn, "actors",
+                           "Actor movement reload refused an expired binding");
         continue;
       }
-      entries_.at(index).actor =
-          LoadLiveMovementActor(*entries_.at(index).record);
+      entry.actor = LoadLiveMovementActor(*entry.record);
     }
   }
 

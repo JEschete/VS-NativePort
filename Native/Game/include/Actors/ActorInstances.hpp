@@ -7,8 +7,9 @@
 #include <optional>
 
 namespace VS::Battle {
+struct Actor;
 struct ActorStats;
-}
+}  // namespace VS::Battle
 namespace VS::Battle::Ai {
 struct ActorAiState;
 }
@@ -41,6 +42,13 @@ struct ActorAiBinding {
   SpawnedActor actor = SpawnedActor::kNone;
   std::uint64_t generation = 0;
 };
+
+struct ActorInstanceBinding {
+  Battle::Actor* actor = nullptr;
+  SpawnedActor identity = SpawnedActor::kNone;
+};
+
+using ActorBindings = std::array<ActorInstanceBinding, kSpawnActorSlots>;
 
 struct ActorModelBinding {
   ActorRecord* record = nullptr;
