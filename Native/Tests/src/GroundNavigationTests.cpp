@@ -12,6 +12,7 @@
 #include "Actors/Movement.hpp"
 #include "Battle/Actor.hpp"
 #include "Battle/Ai/ActorCleanupLive.hpp"
+#include "Battle/Ai/ActorCommandsLive.hpp"
 #include "Battle/Ai/ActorState.hpp"
 #include "Battle/Ai/AiViews.hpp"
 #include "Battle/Ai/AreaRouteLive.hpp"
@@ -131,6 +132,9 @@ struct GroundFixture {
   void CaptureActors() {
     frame.models = VS::Battle::Ai::CaptureLiveFrameModelInputs();
     frame.roster = VS::Battle::Ai::CaptureLiveFrameRoster();
+    for (std::size_t slot = 0; slot < frame.actor_inputs.size(); ++slot) {
+      VS::Battle::Ai::RefreshLiveFrameActorInputs(frame, slot);
+    }
   }
 
   int Occupancy(unsigned tile) {
@@ -193,7 +197,70 @@ std::array<VS::Battle::Ai::FrameContext, 2> CaptureRosterVariants() {
   frames[1].roster = VS::Battle::Ai::CaptureLiveFrameRoster();
   return frames;
 }
+
+std::array<VS::Battle::Ai::FrameContext, 2> CaptureCollisionVariants(
+    bool bound) {
+  GroundFixture fixture;
+  if (bound) {
+    const auto identity = VS::Actors::LiveActorIdentity(&fixture.actors[1]);
+    REQUIRE(VS::Actors::BindLiveActorAiState(identity, &fixture.states[1]));
+    fixture.frame.actor_bindings[1] =
+        VS::Actors::CaptureLiveActorAiBinding(identity);
+  }
+  fixture.models[1].instance.movement_mode = 1;
+  fixture.states[1].next_position = {1216, 0, 1088, 0};
+  fixture.CaptureActors();
+  std::array<VS::Battle::Ai::FrameContext, 2> frames{fixture.frame,
+                                                     fixture.frame};
+  fixture.states[1].next_position = {3000, 0, 3000, 0};
+  VS::Battle::Ai::RefreshLiveFrameActorInputs(frames[1], 1);
+  return frames;
+}
 }  // namespace
+
+TEST_CASE("Ground queries own planned actor positions after source teardown",
+          "[ai][frame-actor-inputs][issue-57]") {
+  auto frames = CaptureCollisionVariants(GENERATE(false, true));
+  VS::Battle::Ai::ActorAiState observer{};
+  observer.tile.word = Tile(8, 8);
+  observer.position = {1088, 0, 1088, 0};
+  observer.collision_radius = 32;
+  observer.body_height = 128;
+  observer.max_range = 32;
+  const auto query = [&](auto& frame) {
+    return VS::Battle::Ai::LiveDestinationOccupancy(
+        frame, reinterpret_cast<VS::Battle::Ai::MoveTargetView*>(&observer),
+        Tile(9, 8));
+  };
+  CHECK(query(frames[0]) == -1);
+  CHECK(query(frames[1]) == 1);
+  CHECK(query(frames[0]) == -1);
+}
+
+TEST_CASE("Native tile commands refresh only their frame's actor inputs",
+          "[ai][frame-actor-inputs][issue-57]") {
+  GroundFixture fixture;
+  fixture.models[1].instance.movement_mode = 1;
+  fixture.states[1].collision_radius = 128;
+  fixture.states[1].next_tile.word = Tile(9, 8);
+  fixture.CaptureActors();
+  auto independent = fixture.frame;
+  fixture.frame.randomState = 0x1234;
+  fixture.frame.walk_valid = 0x55;
+  const auto query = [&](auto& frame) {
+    return VS::Battle::Ai::LiveDestinationOccupancy(
+        frame,
+        reinterpret_cast<VS::Battle::Ai::MoveTargetView*>(&fixture.states[0]),
+        Tile(10, 8));
+  };
+  CHECK(query(fixture.frame) == 1);
+  VS::Battle::Ai::IssueLiveActorCommand(fixture.frame, &fixture.states[1], 13);
+  CHECK(query(fixture.frame) == -1);
+  CHECK(query(independent) == 1);
+  const std::array<std::uint32_t, 2> work{fixture.frame.randomState,
+                                          fixture.frame.walk_valid};
+  CHECK(work == std::array<std::uint32_t, 2>{0x1234, 0x55});
+}
 
 TEST_CASE("Navigation rosters retain independent order after actor teardown",
           "[ai][frame-roster][issue-57]") {

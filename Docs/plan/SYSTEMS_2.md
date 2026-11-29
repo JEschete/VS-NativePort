@@ -158,6 +158,9 @@ Slot models remain distinct from AI model links and battle models. Checked mutat
 Framed navigation, decision, scripted-route and relationship loops consume owned actor order and command-state
 inputs. Capture preserves installed slot identities, bounds the roster and retains malformed-list errors for
 the consuming query; unrelated queries do not consume those errors. Read-only order survives source teardown.
+Frames also own AI collision dimensions, staged positions, target heights, distance rows and actor presence.
+Commands, planner preparation and perception/decision distance producers refresh the affected actor without
+rebinding its owner, changing another frame's inputs or resetting work.
 Contact producers merge with current room writes and refresh only their
 own room projection. Reservation release also refreshes that frame's flags. Height-filtered direction edits
 remain query-local, and derived room construction refreshes inputs without restarting RNG.

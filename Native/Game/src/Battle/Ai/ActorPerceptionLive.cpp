@@ -251,6 +251,7 @@ bool TryUpdateLiveTargetPerception(VS::Battle::Ai::FrameContext& frame,
   PerceivingObserver observer = LoadObserver(view);
   const bool updated = UpdateTargetPerception(world, observer, target);
   StoreObserver(observer, view);
+  RefreshLiveFrameActorInputs(frame, observer.actor_id);
   return updated;
 }
 

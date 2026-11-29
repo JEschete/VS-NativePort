@@ -166,6 +166,17 @@ FrameModels CaptureLiveFrameModelInputs() {
   return models;
 }
 
+FrameActorSlot CaptureFrameActorInputs(const ActorAiState* source) {
+  if (source == nullptr) return std::nullopt;
+  return FrameActorInputs{
+      .next_position = Actors::LiveMotionVector(source->next_position),
+      .collision_radius = source->collision_radius,
+      .max_range = source->max_range,
+      .body_height = source->body_height,
+      .point_height = source->point_height,
+      .distances_squared = source->distances_squared};
+}
+
 FrameRosterCapture CaptureLiveFrameRoster() {
   FrameRosterInputs roster;
   std::array<bool, kFrameActorSlots> seen{};
@@ -271,6 +282,26 @@ ActorAiState* FrameContext::Actor(std::size_t slot) const {
   return actors[slot];
 }
 
+const FrameActorInputs* FrameContext::ActorInputs(std::size_t slot) const {
+  if (slot >= actor_inputs.size()) {
+    Core::Errorf("ai", "AI actor input slot is out of bounds: slot=%zu", slot);
+    return nullptr;
+  }
+  const auto& input = actor_inputs[slot];
+  return input ? &*input : nullptr;
+}
+
+void RefreshLiveFrameActorInputs(FrameContext& frame, std::size_t slot) {
+  if (!frame.RoomBindingIsCurrent() || slot >= frame.actor_inputs.size()) {
+    Core::Errorf("ai",
+                 "AI actor inputs require a current room and valid slot: "
+                 "slot=%zu",
+                 slot);
+    std::abort();
+  }
+  frame.actor_inputs[slot] = CaptureFrameActorInputs(frame.Actor(slot));
+}
+
 void RefreshLiveFrameTileFlags(FrameContext& frame) {
   if (!frame.RoomBindingIsCurrent()) {
     Core::Errorf("ai", "AI tile flags cannot refresh a retired room context");
@@ -308,6 +339,7 @@ int CaptureLiveActorAiQueryInputs(FrameContext& frame) {
     }
     frame.actors[slot] = binding ? Actors::ResolveLiveActorAiBinding(*binding)
                                  : VS::Battle::Ai::actorAiStates[slot];
+    frame.actor_inputs[slot] = CaptureFrameActorInputs(frame.actors[slot]);
   }
   RefreshLiveFrameRoomInputs(frame);
   frame.heightMap =

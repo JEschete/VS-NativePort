@@ -259,7 +259,7 @@ class LiveMovementHost final : public LiveFrameWorld<MovementHost> {
     return LivePatrolRoutes(Frame());
   }
   [[nodiscard]] bool HasFrameActor(int actor_id) const override {
-    return Frame().Actor(static_cast<std::size_t>(actor_id)) != nullptr;
+    return Frame().ActorInputs(static_cast<std::size_t>(actor_id)) != nullptr;
   }
   [[nodiscard]] std::optional<TargetPlacement> Placement(
       int actor_id) const override {

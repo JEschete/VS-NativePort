@@ -136,6 +136,7 @@ class LiveActionPlanningRoom final : public LiveFrameWorld<ActionPlanningRoom> {
     VS::Battle::Ai::SetLiveActorVerticalMovementSteps(
         actor.actor_id, static_cast<unsigned char>(stats.walk_speed),
         static_cast<unsigned char>(stats.run_speed));
+    RefreshLiveFrameActorInputs(Frame(), actor.actor_id);
     SelectLiveFallbackAction(&plan);
   }
 

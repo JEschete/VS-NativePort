@@ -352,7 +352,7 @@ class LiveGroundRoom : public LiveRoomRegions<GroundNavigationWorld> {
       int actor_id) const override {
     const auto* model = Model(Frame(), actor_id);
     if (model == nullptr) return std::nullopt;
-    const auto* ai = Frame().Actor(static_cast<std::size_t>(actor_id));
+    const auto* ai = Frame().ActorInputs(static_cast<std::size_t>(actor_id));
     GroundCollisionActor actor{.has_ai_state = ai != nullptr,
                                .model_moving = model->movement_mode != 0 ||
                                                model->locomotion_state != 0,
@@ -362,9 +362,9 @@ class LiveGroundRoom : public LiveRoomRegions<GroundNavigationWorld> {
                                .model_radius = model->occupancy_radius,
                                .model_height = model->occupancy_height};
     if (ai != nullptr) {
-      actor.planned_x = ai->next_position.vx;
-      actor.planned_y = ai->next_position.vy;
-      actor.planned_z = ai->next_position.vz;
+      actor.planned_x = ai->next_position.x;
+      actor.planned_y = ai->next_position.y;
+      actor.planned_z = ai->next_position.z;
       actor.collision_radius = ai->collision_radius;
       actor.reach = ai->max_range;
       actor.body_height = ai->body_height;

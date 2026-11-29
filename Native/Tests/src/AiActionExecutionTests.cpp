@@ -217,6 +217,8 @@ struct LiveDecisionFixture {
   bool UpdateDecisions() {
     // This synthetic context intentionally supplies a distinct slot model.
     frame.models[0] = ai::CaptureFrameModelInputs(VS::Actors::actorRecords[0]);
+    frame.actor_inputs[0] =
+        ai::CaptureFrameActorInputs(VS::Battle::Ai::actorAiStates[0]);
     frame.roster = ai::CaptureLiveFrameRoster();
     return ai::UpdateCheckedLiveActorDecisions(frame);
   }

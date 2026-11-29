@@ -165,7 +165,7 @@ class LiveCandidateMovementWorld final
   }
   [[nodiscard]] bool HasFrameActor(int target) const override {
     return ValidTarget(target) &&
-           Frame().Actor(static_cast<std::size_t>(target)) != nullptr;
+           Frame().ActorInputs(static_cast<std::size_t>(target)) != nullptr;
   }
   [[nodiscard]] std::optional<PursuitTarget> TargetModel(
       int target) const override {
@@ -180,17 +180,15 @@ class LiveCandidateMovementWorld final
   }
   [[nodiscard]] std::optional<std::int16_t> TargetHeight(
       int target) const override {
-    if (!ValidTarget(target) ||
-        VS::Battle::Ai::actorAiStates[target] == nullptr) {
-      return std::nullopt;
-    }
-    return VS::Battle::Ai::actorAiStates[target]->point_height;
+    if (!ValidTarget(target)) return std::nullopt;
+    const auto* input = Frame().ActorInputs(static_cast<std::size_t>(target));
+    return input ? std::optional(input->point_height) : std::nullopt;
   }
   [[nodiscard]] std::optional<std::uint32_t> FrameDistance(
       int observer, int target) const override {
     if (!HasFrameActor(observer) || !ValidTarget(target)) return std::nullopt;
     return Frame()
-        .Actor(static_cast<std::size_t>(observer))
+        .ActorInputs(static_cast<std::size_t>(observer))
         ->distances_squared[target];
   }
   [[nodiscard]] std::optional<ActorRoster> BattleActors() const override {

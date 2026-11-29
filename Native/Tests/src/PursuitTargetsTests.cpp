@@ -50,6 +50,8 @@ struct PursuitFixture {
           reinterpret_cast<VS::Battle::Ai::EngagementData*>(&actors[index]);
       states[index].model = reinterpret_cast<VS::Battle::Ai::ModelStatePrefix*>(
           &models[index].instance);
+      frame.actor_inputs[index] =
+          VS::Battle::Ai::CaptureFrameActorInputs(&states[index]);
     }
     VS::Field::roomData.moving_platforms = platforms.data();
     VS::Field::roomData.header.moving_platforms_length = sizeof platforms;
@@ -155,6 +157,7 @@ TEST_CASE(
   fixture.Approach().target_tile_x = 17;
   fixture.Approach().target_tile_z = 18;
   fixture.frame.actors[1] = nullptr;
+  VS::Battle::Ai::RefreshLiveFrameActorInputs(fixture.frame, 1);
   VS::Actors::actorRecords[1] = nullptr;
   VS::Battle::Ai::RefreshLiveAiTargetTile(fixture.frame, &fixture.Approach());
   CHECK(fixture.Approach().target_tile_x == 17);
@@ -198,6 +201,7 @@ TEST_CASE("Approach retains the original missing-cache target-zero distinction",
   const int target = GENERATE(0, 1);
   PursuitFixture fixture;
   fixture.frame.actors[target] = nullptr;
+  VS::Battle::Ai::RefreshLiveFrameActorInputs(fixture.frame, target);
   VS::Actors::actorRecords[target] = nullptr;
   fixture.states[0].requested_movement_mode = 3;
   fixture.states[0].current_movement_mode = 2;

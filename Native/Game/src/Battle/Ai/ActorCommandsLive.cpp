@@ -202,6 +202,7 @@ void IssueLiveActorCommand(VS::Battle::Ai::FrameContext& frame,
   LiveActorCommandRoom room(frame, *state, *actor);
   IssueActorCommand(room, snapshot, packet, static_cast<CommandIntent>(action));
   StoreBack(snapshot, *state);
+  RefreshLiveFrameActorInputs(frame, state->actor_id);
   actor->command_opcode = static_cast<std::uint8_t>(packet.opcode);
   actor->command_arg0 = packet.arg0;
   actor->command_arg1.word = packet.arg1;

@@ -140,7 +140,8 @@ class LiveDecisions final : public LiveDecisionList<DecisionUpdateWorld> {
 
   bool SelectActor(int id) override {
     if (id < 0 || id >= kCandidateTargetSlots) return false;
-    state_ = Frame().Actor(static_cast<std::size_t>(id));
+    slot_ = static_cast<std::size_t>(id);
+    state_ = Frame().Actor(slot_);
     return state_ != nullptr;
   }
   DecisionDispatchState State() const override {
@@ -158,7 +159,7 @@ class LiveDecisions final : public LiveDecisionList<DecisionUpdateWorld> {
     IssueLiveActorCommand(Frame(), state_, command);
   }
   std::optional<DecisionPlayer> Player() const override {
-    const auto* ai = VS::Battle::Ai::actorAiStates[0];
+    const auto* ai = Frame().ActorInputs(0);
     if (ai == nullptr) return DecisionPlayer{};
     const auto* record = Frame().Model(0);
     if (record == nullptr) return std::nullopt;
@@ -177,6 +178,7 @@ class LiveDecisions final : public LiveDecisionList<DecisionUpdateWorld> {
   }
   void StorePlayerDistance(std::uint32_t distance) override {
     state_->distances_squared[0] = distance;
+    RefreshLiveFrameActorInputs(Frame(), slot_);
   }
   std::optional<int> ExecutePlannedActions() override {
     return TryExecuteCheckedLivePlannedActions(Frame(), state_);
@@ -206,6 +208,7 @@ class LiveDecisions final : public LiveDecisionList<DecisionUpdateWorld> {
 
  private:
   VS::Battle::Ai::ActorAiState* state_ = nullptr;
+  std::size_t slot_ = 0;
 };
 }  // namespace
 

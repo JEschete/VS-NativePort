@@ -61,6 +61,21 @@ using FrameModels = std::array<FrameModelSlot, Actors::kActorTableSlots>;
     const Actors::ActorRecord* source);
 [[nodiscard]] FrameModels CaptureLiveFrameModelInputs();
 
+struct FrameActorInputs {
+  Actors::MotionVector next_position{};
+  std::uint16_t collision_radius = 0;
+  std::uint8_t max_range = 0;
+  std::int16_t body_height = 0;
+  std::int16_t point_height = 0;
+  std::array<std::uint32_t, kFrameActorSlots> distances_squared{};
+};
+
+using FrameActorSlot = std::optional<FrameActorInputs>;
+using FrameActors = std::array<FrameActorSlot, kFrameActorSlots>;
+
+[[nodiscard]] FrameActorSlot CaptureFrameActorInputs(
+    const ActorAiState* source);
+
 struct FrameRosterInputs {
   ActorRoster order;
   std::array<std::uint8_t, kFrameActorSlots> command_states{};
@@ -115,6 +130,7 @@ struct FrameContext : FrameWork {
   std::array<std::uint8_t, kAreaRouteStepDirections> route_step_directions{};
   std::expected<Field::MovingPlatformQueryInputs, std::string> moving_platforms;
   FrameModels models{};
+  FrameActors actor_inputs{};
   FrameRosterCapture roster;
   std::uint32_t roomBounds = 0;
   std::uint8_t directions[kNavigationDirections]{};
@@ -123,6 +139,7 @@ struct FrameContext : FrameWork {
   [[nodiscard]] bool RoomBindingIsCurrent() const;
   [[nodiscard]] RoomAiState* RoomForMutation() const;
   [[nodiscard]] ActorAiState* Actor(std::size_t slot) const;
+  [[nodiscard]] const FrameActorInputs* ActorInputs(std::size_t slot) const;
   [[nodiscard]] const FrameModelInputs* Model(int slot) const;
   [[nodiscard]] const FrameRosterInputs& RosterInputs() const;
   [[nodiscard]] std::uint16_t TileFlagsAt(int x, int z) const;
@@ -153,6 +170,8 @@ int CaptureLiveActorAiQueryInputs(FrameContext& frame);
 void RefreshLiveFrameTileFlags(FrameContext& frame);
 // Refreshes room values after a checked live producer, not terrain or work.
 void RefreshLiveFrameRoomInputs(FrameContext& frame);
+// Refreshes one captured actor after a producer, without rebinding its owner.
+void RefreshLiveFrameActorInputs(FrameContext& frame, std::size_t slot);
 void RestoreLiveMovementRandomState(std::uint32_t state);
 // Runs the frame's AI stages; a frame with a room map but no room state or
 // linked actor list aborts with a diagnostic.
