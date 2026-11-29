@@ -257,7 +257,7 @@ VS::Battle::Ai::ActionCandidateRecord RecordOf(
 class LiveCandidateSimulation final : public CandidateSimulationHost {
  public:
   LiveCandidateSimulation(
-      FrameContext* frame, ActionRequestRecord* result_workspace,
+      const FrameContext* frame, ActionRequestRecord* result_workspace,
       VS::Battle::Ai::ActorAiState& state,
       std::span<VS::Battle::Ai::ActionTiming, kBattleActorSlotCount> rows)
       : frame_(frame),
@@ -318,7 +318,7 @@ class LiveCandidateSimulation final : public CandidateSimulationHost {
            ReadablePlanningRecord(target->stats);
   }
 
-  FrameContext* frame_;
+  const FrameContext* frame_;
   ActionRequestRecord* result_workspace_;
   VS::Battle::Ai::ActorAiState& state_;
   std::span<VS::Battle::Ai::ActionTiming, kBattleActorSlotCount> rows_;
@@ -1641,7 +1641,7 @@ std::optional<TargetPoint> CaptureLiveCandidateTargetPosition(
 
 namespace {
 bool SimulateLiveActionCandidateInContext(
-    FrameContext* frame, ActionRequestRecord* result_workspace,
+    const FrameContext* frame, ActionRequestRecord* result_workspace,
     VS::Battle::Ai::ActorAiState* state,
     std::span<VS::Battle::Ai::ActionTiming, kBattleActorSlotCount> rows,
     const VS::Battle::Ai::ActionCandidateRecord* candidate,
@@ -1682,7 +1682,7 @@ bool SimulateLiveActionCandidate(
 }
 
 bool SimulateLiveActionCandidate(
-    FrameContext& frame, ActionRequestRecord* result_workspace,
+    const FrameContext& frame, ActionRequestRecord* result_workspace,
     VS::Battle::Ai::ActorAiState* state,
     std::span<VS::Battle::Ai::ActionTiming, kBattleActorSlotCount> rows,
     const VS::Battle::Ai::ActionCandidateRecord* candidate,

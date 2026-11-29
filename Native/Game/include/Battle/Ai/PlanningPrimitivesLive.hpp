@@ -46,7 +46,7 @@ bool SimulateLiveActionCandidate(
     const VS::Battle::Ai::ActionCandidateRecord* candidate,
     CandidateSimulationMode mode);
 bool SimulateLiveActionCandidate(
-    VS::Battle::Ai::FrameContext& frame,
+    const VS::Battle::Ai::FrameContext& frame,
     VS::Battle::ActionRequestRecord* result_workspace,
     VS::Battle::Ai::ActorAiState* state,
     std::span<VS::Battle::Ai::ActionTiming, kBattleActorSlotCount> rows,
