@@ -2,9 +2,11 @@
 
 ## Current state
 
-Source revision `06c7b294b498fede9fd5c9fbb63af31e5abeb4e0` owns the frame's room and routing inputs. [#57](https://github.com/JEschete/VS-NativePort/issues/57) records this milestone's verification and controlled controller comparison; the [terrain milestone](https://github.com/JEschete/VS-NativePort/issues/57#issuecomment-7248130100) and [frame lifecycle](https://github.com/JEschete/VS-NativePort/issues/57#issuecomment-7247510434) remain separate evidence.
+Source revision `3bf0af2eb2b8dc3376c2e232989959875a7e968d` owns navigation platform inputs. [#57](https://github.com/JEschete/VS-NativePort/issues/57) records this milestone's verification. The [room/routing controller comparison](https://github.com/JEschete/VS-NativePort/issues/57#issuecomment-7248595133) is prior evidence, not a fresh replay of this slice.
 
-Frames own room bounds/flight-ceiling/contact values, decoded area routes, route-step codes, gate ends, eight room waypoints and four patrol rows, alongside tile flags, special heights and bounded direction payloads. Real ground, flight, area-route, waypoint and patrol callers read those captures. The raw frame room and auxiliary pointers are gone; checked room mutation bindings are separate.
+Frames own room bounds/flight-ceiling/contact values, decoded area routes, route-step codes, gate ends, eight room waypoints and four patrol rows, alongside tile flags, special heights and bounded direction payloads. They also own platform poses/bounce offsets and target/dwell results. Real ground, flight, area-route, waypoint, patrol and pursuit callers read those captures. The raw frame room and auxiliary pointers are gone; checked room mutation bindings are separate.
+
+Platform capture reuses the bounded field importer and existing target/dwell rules. General collection and target queries retain the bounce-table-sized limit (1304); dwell and route-link queries retain four, and the separate live route-availability producer retains thirteen. Malformed platform inputs retain a deferred error rather than breaking unrelated capture. Geometry-only input construction remains valid. Native pursuit no longer needs the old global platform binding.
 
 Contact producers merge with current live writes, then refresh only their own room projection. Reservation release also refreshes that frame's flags. Other frames retain their inputs. These refreshes preserve temporary direction edits and RNG/probe work. The gap after the eight room waypoints is not extra waypoint storage.
 
@@ -16,11 +18,11 @@ The [#55 actor ownership handoff](https://github.com/JEschete/VS-NativePort/issu
 
 ## Work in progress
 
-[#57](https://github.com/JEschete/VS-NativePort/issues/57) remains open. Navigation model/AI/roster/platform projections and other global room readiness/engagement inputs remain unfinished. Primary post-callback mutation and navigation-override allocation lifetimes also need completion. The planner still publishes temporary buffers globally and modifies live simulated stats.
+[#57](https://github.com/JEschete/VS-NativePort/issues/57) remains open. Navigation model/AI/roster projections and other global room readiness/engagement inputs remain unfinished. Primary post-callback mutation and navigation-override allocation lifetimes also need completion. The planner still publishes temporary buffers globally and modifies live simulated stats.
 
 ## Next
 
-Own the remaining navigation actor/model/roster/platform inputs, using published expected components and preserving source ordering and lazy/refusal behavior. Keep read-only projections separate from generation-checked mutation bindings. Preserve store/callback/reload synchronization and refresh affected inputs after immediate producers without erasing query-local work. Do not shallow-copy pointer-bearing AI state or the room's engaged-list pointers.
+Own the remaining navigation actor/model/roster inputs, using published expected components and preserving source ordering and lazy/refusal behavior. Keep the slot model, AI model and AI target-position sources distinct. Keep read-only projections separate from generation-checked mutation bindings. Preserve store/callback/reload synchronization and refresh affected inputs after immediate producers without erasing query-local work. Do not shallow-copy pointer-bearing AI state or the room's engaged-list pointers.
 
 Then finish primary/override lifetime handling and isolate planner simulation plus its actual preview/hit-calculation consumers. Publish verified milestones and continue through complete producer-to-cleanup acceptance and exact-revision CI. The owner-authorized endpoint is #57 closure; do not start the next issue without further authorization.
 
