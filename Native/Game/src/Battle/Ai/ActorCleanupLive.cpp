@@ -138,6 +138,7 @@ class LiveCleanupHost final : public ActorCleanupHost {
       : owner_(owner),
         owner_slot_(slot),
         owner_state_(Actors::LiveActorAiState(owner)) {}
+  explicit LiveCleanupHost(FrameContext& frame) : frame_(&frame) {}
   LiveCleanupHost(FrameContext& frame, Actors::SpawnedActor owner, int slot)
       : owner_(owner),
         owner_slot_(slot),
@@ -416,13 +417,15 @@ void ReleaseLiveAiDestinationTile(int x, int z) {
 }
 
 void FreeLiveActorNavigationOverride(int actor_id) {
-  LiveCleanupHost host;
+  auto frame = CaptureLiveEngagementFrame();
+  LiveCleanupHost host(frame);
   Require(FreeActorNavigationOverride(host, actor_id),
           "AI navigation override actor ID is outside the AI slots");
 }
 
 void ForceReleaseLiveActorAiReservations(int actor_id) {
-  LiveCleanupHost host;
+  auto frame = CaptureLiveEngagementFrame();
+  LiveCleanupHost host(frame);
   Require(ForceReleaseActorAiReservations(host, actor_id),
           "AI reservation release requires an AI slot, the room state and a "
           "room range inside the tile grid");
@@ -499,27 +502,31 @@ void MakeLiveTargetHostile(VS::Battle::Ai::FrameContext& frame,
 }
 
 void RefreshLiveActorAiReservations(int actor_id) {
-  LiveCleanupHost host;
+  auto frame = CaptureLiveEngagementFrame();
+  LiveCleanupHost host(frame);
   Require(RefreshActorAiReservations(host, actor_id),
           "AI reservation refresh requires an AI slot, the actor's record "
           "and the room state");
 }
 
 void ReleaseLiveActorAiContactOccupancy(int actor_id) {
-  LiveCleanupHost host;
+  auto frame = CaptureLiveEngagementFrame();
+  LiveCleanupHost host(frame);
   Require(ReleaseActorAiContactOccupancy(host, actor_id),
           "AI contact release requires an AI slot with both a battle actor "
           "and an AI state with a model");
 }
 
 void ClearLiveActorAiLinksAndPlan(int actor_id) {
-  LiveCleanupHost host;
+  auto frame = CaptureLiveEngagementFrame();
+  LiveCleanupHost host(frame);
   Require(ClearActorAiLinksAndPlan(host, actor_id),
           "AI link clearing actor ID is outside the AI slots");
 }
 
 std::int16_t PackLiveActorAiPersistenceFlags(int actor_id) {
-  const LiveCleanupHost host;
+  auto frame = CaptureLiveEngagementFrame();
+  const LiveCleanupHost host(frame);
   const std::optional<std::int16_t> flags =
       PackActorAiPersistenceFlags(host, actor_id);
   Require(flags.has_value(), "AI persistence actor ID is outside the AI slots");
@@ -530,14 +537,16 @@ std::int16_t PackLiveActorInstanceAiFlags(Actors::SpawnedActor actor) {
   const auto slot = Actors::LiveActorSlot(actor);
   Require(slot.has_value(), "AI persistence requires a registered actor");
   if (!slot) return -1;
-  const LiveCleanupHost host(actor, static_cast<int>(*slot));
+  auto frame = CaptureLiveEngagementFrame();
+  const LiveCleanupHost host(frame, actor, static_cast<int>(*slot));
   const auto flags = PackActorAiPersistenceFlags(host, static_cast<int>(*slot));
   Require(flags.has_value(), "AI persistence actor is outside the AI slots");
   return *flags;
 }
 
 void ClearLiveActorAiNavigationReset(int actor_id) {
-  LiveCleanupHost host;
+  auto frame = CaptureLiveEngagementFrame();
+  LiveCleanupHost host(frame);
   Require(ClearActorAiNavigationReset(host, actor_id),
           "AI navigation reset actor ID is outside the AI slots");
 }
