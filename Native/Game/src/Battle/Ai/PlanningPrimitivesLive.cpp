@@ -1512,6 +1512,9 @@ class LiveCandidateReadiness final
       if (slot >= roster.actor_ids.size()) {
         return std::nullopt;
       }
+      if (FrameBattleActorBinding(Frame(), slot).Get() == nullptr) {
+        return std::nullopt;
+      }
       const auto actor_id = roster.actor_ids[slot];
       if (actor_id < 0 || actor_id >= kCandidateTargetSlots) {
         return std::nullopt;
