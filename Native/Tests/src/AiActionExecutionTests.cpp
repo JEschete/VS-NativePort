@@ -234,9 +234,9 @@ struct LiveSpecialTargetFixture : LiveDecisionFixture {
 
   LiveSpecialTargetFixture() {
     ai::roomAiState = &room;
+    room.special_actors[0] = VS::Actors::LiveActorIdentity(&actor);
     frame.room = ai::CaptureFrameRoomInputs(&room);
     VS::Field::gimmickInstances[1] = &gimmick;
-    room.special_actors[0] = VS::Actors::LiveActorIdentity(&actor);
     state.current_choice.action = 42;
     state.current_choice.target_id = 12;
   }
@@ -262,6 +262,15 @@ TEST_CASE("AI fallback targets do not follow same-address actor replacement",
   CHECK(ai::TryExecuteCheckedLivePlannedActions(fixture.frame,
                                                 &fixture.state) == 0);
   CHECK(fixture.state.current_choice.target_id == 12);
+}
+
+TEST_CASE("Live action targets use the captured room special actors",
+          "[action-execution][query-context][issue-57]") {
+  LiveSpecialTargetFixture fixture;
+  fixture.room.special_actors[0] = VS::Actors::SpawnedActor::kNone;
+  REQUIRE(ai::TryExecuteCheckedLivePlannedActions(fixture.frame,
+                                                  &fixture.state) == 0);
+  CHECK(fixture.state.current_choice.target_id == 1);
 }
 
 TEST_CASE("Action execution gates run in original order",

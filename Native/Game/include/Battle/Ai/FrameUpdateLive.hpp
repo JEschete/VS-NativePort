@@ -11,6 +11,7 @@
 
 #include "Actors/ActorInstances.hpp"
 #include "Actors/MotionRequests.hpp"
+#include "Battle/Ai/AiState.hpp"
 #include "Battle/Ai/AreaRoute.hpp"
 #include "Battle/Ai/FrameUpdate.hpp"
 #include "Battle/Ai/MovementBehavior.hpp"
@@ -43,6 +44,8 @@ struct FrameRoomInputs {
   std::uint8_t contact_mask = 0;
   std::uint16_t readiness_level = 0;
   std::uint8_t default_action_delay = 0;
+  std::array<Actors::SpawnedActor, kRoomAiStateSpecialActorsCount>
+      special_actors{};
 };
 
 [[nodiscard]] std::optional<FrameRoomInputs> CaptureFrameRoomInputs(

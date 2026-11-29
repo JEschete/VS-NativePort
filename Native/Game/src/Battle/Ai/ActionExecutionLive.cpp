@@ -111,12 +111,11 @@ class LiveExecution final : public LiveFrameWorld<ActionExecutionWorld> {
   }
   bool HasRoom() const override { return Frame().room.has_value(); }
   std::optional<int> SpecialActor(unsigned slot) const override {
-    if (!HasRoom() ||
-        slot >= std::size(VS::Battle::Ai::roomAiState->special_actors)) {
+    if (!Frame().room || slot >= Frame().room->special_actors.size()) {
       return std::nullopt;
     }
-    return LiveDecisionListId(static_cast<std::size_t>(
-        VS::Battle::Ai::roomAiState->special_actors[slot]));
+    return LiveDecisionListId(
+        static_cast<std::size_t>(Frame().room->special_actors[slot]));
   }
   std::optional<bool> GimmickReady(int actor) const override {
     if (actor < 0 ||

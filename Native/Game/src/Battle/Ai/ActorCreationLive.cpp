@@ -299,8 +299,8 @@ class LiveCreationHost final : public LiveFrameWorld<ActorCreationHost> {
   }
   [[nodiscard]] std::optional<RoomSpecialActors> SpecialActors()
       const override {
-    if (VS::Battle::Ai::roomAiState == nullptr) return std::nullopt;
-    RoomSpecialActors slots = VS::Battle::Ai::roomAiState->special_actors;
+    if (!Frame().room) return std::nullopt;
+    RoomSpecialActors slots = Frame().room->special_actors;
     for (auto& actor : slots) {
       if (Actors::ResolveLiveActorInstance(actor) == nullptr) {
         actor = kNoBattleActor;
@@ -309,10 +309,15 @@ class LiveCreationHost final : public LiveFrameWorld<ActorCreationHost> {
     return slots;
   }
   void StoreSpecialActor(std::size_t slot, BattleActorHandle actor) override {
-    Require(
-        VS::Battle::Ai::roomAiState != nullptr && slot < kRoomSpecialActorSlots,
-        "AI special actors require the room's AI state");
-    VS::Battle::Ai::roomAiState->special_actors[slot] = actor;
+    if (!Frame().room.has_value()) {
+      VS::Core::Errorf("ai", "AI special actors require captured room inputs");
+      std::abort();
+    }
+    auto* room = Frame().RoomForMutation();
+    Require(room != nullptr && slot < kRoomSpecialActorSlots,
+            "AI special actors require the room's AI state");
+    room->special_actors[slot] = actor;
+    Frame().room->special_actors[slot] = actor;
   }
   [[nodiscard]] std::span<const std::uint16_t> TileFlags() const override {
     if (VS::Battle::Ai::tileFlagMap == nullptr) return {};

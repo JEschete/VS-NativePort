@@ -137,7 +137,8 @@ std::optional<FrameRoomInputs> CaptureFrameRoomInputs(
                          .flight_ceiling = source->flight_ceiling,
                          .contact_mask = source->reserved_e_prefix[0],
                          .readiness_level = source->readiness_level,
-                         .default_action_delay = source->default_action_delay};
+                         .default_action_delay = source->default_action_delay,
+                         .special_actors = source->special_actors};
 }
 
 FrameModelSlot CaptureFrameModelInputs(const Actors::ActorRecord* source) {
