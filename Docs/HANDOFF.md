@@ -2,9 +2,9 @@
 
 ## Current state
 
-Source revision `e2f54ca81c29ef4de67ddce4278e6421b3b69ad0` captures planner enumeration inputs and simulation actors in the AI frame. The exact-head CI run [46265522646](https://github.com/JEschete/VS-NativePort/actions/runs/46265522646) succeeded. Verification and remaining acceptance are recorded on [#57](https://github.com/JEschete/VS-NativePort/issues/57#issuecomment-7256301035); keep #57 open.
+Source revision `f6450dcf16e254d16d6bbbda1356944059e784e3` passes the action-result workspace explicitly through candidate evaluation/simulation and the high-level plan rebuild. Exact-head CI [46266530473](https://github.com/JEschete/VS-NativePort/actions/runs/46266530473) succeeded. Verification and remaining acceptance are recorded on [#57](https://github.com/JEschete/VS-NativePort/issues/57#issuecomment-7256434362); keep #57 open.
 
-Debug and Release `[ai]` each pass 1,135 cases and 3,191,869 assertions; `[ai][planning]` each pass 215 cases and 190,025 assertions; `[simulation-advance-live]` each pass 5 cases and 155 assertions; candidate enumeration each passes 6 cases and 79 assertions. Scoped quality after the final test adjustment reports 0 findings and 0 new.
+On the current slice, Debug and Release `[ai][planning]` each pass 216 cases and 190,028 assertions; `[ai][planning][candidate-evaluation-live]` each pass 7 cases and 540 assertions. The source-contract test passes 227 tests. Scoped C++ quality/tidy reports 12 existing findings and 0 new; scoped Python quality reports 0 findings and 0 new. Earlier `[ai]` suites passed 1,135 cases and 3,191,869 assertions per configuration on revision `e2f54ca81`.
 
 Earlier #57 work remains: frame-owned engaged-list links use actor IDs and validate membership before publication; frame-driven joins, perception unlink, engagement animation, room readiness, scheduler/perception inputs, special-actor identities, and engagement values use captured inputs and checked bindings. Frames own bounded actor order, command state, AI dimensions, staged positions and distance rows. Target perception owns models, poses, shapes, grids and occluders. Movement, motion, death settling, shadows, platforms and gimmicks use local collision inputs/work; retired probe/support globals remain retired.
 
@@ -12,17 +12,17 @@ Earlier #57 work remains: frame-owned engaged-list links use actor IDs and valid
 
 [#57](https://github.com/JEschete/VS-NativePort/issues/57) remains open:
 
-- Planner workspace buffers and stats snapshots are still published through globals; simulation still mutates live actor stats.
+- Non-result planner arrays and stats snapshots still use global bindings; the high-level rebuild continues to bind those arrays for legacy helpers. Simulation still mutates live actor stats.
 - Other-AI and decision/planner stats inputs, remaining preview/hit/readiness consumers, cleanup paths and mutating roster consumers still need explicit ownership and bindings.
 - Complete producer-to-consumer-to-reset/cleanup verification, including independent/interleaved queries and repeated entry, remains outstanding.
 - Controller-driven movement/target/damage evidence is required before closure.
 
-The initial CI run for `95fc35c7e` failed on an outdated source-contract assertion after the enumeration call changed. The assertion was corrected in `e2f54ca81`; its exact-head CI is green.
+CI for `147bc4728` caught an outdated source-contract assertion after the frame-aware call gained an explicit result-workspace parameter. The test was corrected in `f6450dcf1`; its exact-head CI is green.
 
 ## Next
 
-1. Continue #57 only; trace planner workspace/stat snapshot producers, readers, preview/hit/readiness consumers and cleanup.
-2. Replace temporary-global planner buffer publication and live-stat simulation with independent frame-owned/call-local inputs and outputs, preserving roster timing, RNG and callbacks.
+1. Continue #57 only; trace the remaining planner-array/stat-snapshot producers, readers, preview/hit/readiness consumers and cleanup.
+2. Remove temporary-global publication for the remaining planner arrays, then isolate live-stat simulation with independent inputs/outputs while preserving roster timing, RNG and callbacks.
 3. Migrate remaining AI readers and mutating roster consumers through checked room and actor-generation bindings.
 4. Verify interleaved, failure, reset and repeated-entry paths in Debug and Release, then gather genuine controller-driven movement/target/damage evidence.
 5. Post new evidence on #57 and close only after all acceptance criteria pass. Do not proceed to #58 first.
