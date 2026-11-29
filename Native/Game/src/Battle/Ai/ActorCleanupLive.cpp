@@ -326,6 +326,9 @@ class LiveCleanupHost final : public ActorCleanupHost {
 
  private:
   ActorAiState* StateAt(int actor_id) const {
+    if (frame_ != nullptr) {
+      return frame_->Actor(static_cast<std::size_t>(actor_id));
+    }
     if (owner_ != Actors::SpawnedActor::kNone) {
       return actor_id == owner_slot_
                  ? owner_state_
