@@ -177,6 +177,21 @@ FrameModels CaptureLiveFrameModelInputs() {
   return models;
 }
 
+FrameGimmicks CaptureLiveFrameGimmickInputs() {
+  static_assert(std::size(VS::Field::gimmickInstances) ==
+                kCandidateTargetSlots);
+  FrameGimmicks gimmicks;
+  for (std::size_t slot = 0; slot < gimmicks.size(); ++slot) {
+    const auto* source = VS::Field::gimmickInstances[slot];
+    if (source != nullptr) {
+      gimmicks[slot] = FrameGimmickInputs{
+          .tile_x = static_cast<std::uint8_t>(source->tile_x),
+          .tile_z = static_cast<std::uint8_t>(source->tile_z)};
+    }
+  }
+  return gimmicks;
+}
+
 std::optional<Core::Math::Position3> CaptureLivePlayerBattlePosition() {
   const auto source = Actors::CaptureLiveActorInstanceBindings()[0];
   if (source.actor == nullptr) return std::nullopt;
@@ -738,6 +753,7 @@ int CaptureLiveActorAiQueryInputs(FrameContext& frame) {
               frame.route_step_directions.begin());
   frame.moving_platforms = Field::CaptureLiveMovingPlatformQueryInputs();
   frame.models = CaptureLiveFrameModelInputs();
+  frame.gimmicks = CaptureLiveFrameGimmickInputs();
   frame.player_battle_position = CaptureLivePlayerBattlePosition();
   frame.roster = CaptureLiveFrameRoster();
   CaptureLiveEngagedListInputs(frame);

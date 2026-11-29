@@ -88,6 +88,7 @@ struct DecisionFixture {
     candidate.distance_squared = 25;
     frame.room = VS::Battle::Ai::CaptureFrameRoomInputs(&room);
     frame.models = VS::Battle::Ai::CaptureLiveFrameModelInputs();
+    frame.gimmicks = VS::Battle::Ai::CaptureLiveFrameGimmickInputs();
     frame.roster = VS::Battle::Ai::CaptureLiveFrameRoster();
   }
 
@@ -368,6 +369,9 @@ TEST_CASE(
       VS::Battle::Ai::CaptureFrameModelInputs(&fixture.records[0]);
   fixture.records[0].instance.current_tile_x = 200;
   fixture.records[0].instance.current_tile_z = 200;
+  fixture.frame.gimmicks = VS::Battle::Ai::CaptureLiveFrameGimmickInputs();
+  fixture.gimmick.tile_x = fixture.gimmick.tile_z = -56;
+  VS::Field::gimmickInstances[3] = nullptr;
   CHECK(VS::Battle::Ai::CanExecuteLiveActionCandidate(
             fixture.frame, &fixture.state, &fixture.candidate) == !outside);
 }

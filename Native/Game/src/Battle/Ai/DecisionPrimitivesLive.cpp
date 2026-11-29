@@ -73,6 +73,13 @@ bool HasGimmick(unsigned target) {
   return VS::Field::gimmickInstances[target] != nullptr;
 }
 
+bool HasFrameGimmick(const VS::Battle::Ai::FrameContext& frame,
+                     unsigned target) {
+  const auto& gimmicks =
+      Required(frame.gimmicks, "AI execution requires captured gimmick inputs");
+  return gimmicks[target].has_value();
+}
+
 std::int16_t SignedHalf(int value) {
   return std::bit_cast<std::int16_t>(static_cast<std::uint16_t>(value));
 }
@@ -148,14 +155,14 @@ std::optional<bool> LiveHostileNear(const VS::Battle::Ai::ActorAiState& state,
 std::optional<bool> FrameHostileNear(const VS::Battle::Ai::FrameContext& frame,
                                      const VS::Battle::Ai::ActorAiState& state,
                                      unsigned target) {
-  const VS::Field::GimmickInstance* gimmick =
-      VS::Field::gimmickInstances[target];
-  Require(gimmick != nullptr, "AI proximity check requires a target gimmick");
+  const auto& gimmicks =
+      Required(frame.gimmicks, "AI proximity requires captured gimmick inputs");
+  Require(gimmicks[target].has_value(),
+          "AI proximity check requires a captured target gimmick");
+  const auto& gimmick = *gimmicks[target];
   const FrameActorProximity actors(frame, state);
-  return HasNearbyEnemy(
-      GridTile{.x = static_cast<std::uint8_t>(gimmick->tile_x),
-               .z = static_cast<std::uint8_t>(gimmick->tile_z)},
-      actors.Actors());
+  return HasNearbyEnemy(GridTile{.x = gimmick.tile_x, .z = gimmick.tile_z},
+                        actors.Actors());
 }
 
 class LiveExecutionHost final : public ActionExecutionHost {
@@ -172,7 +179,7 @@ class LiveExecutionHost final : public ActionExecutionHost {
     return CooldownOf(state_);
   }
   [[nodiscard]] bool TargetIsGimmick(unsigned target) const override {
-    return HasGimmick(target);
+    return HasFrameGimmick(frame_, target);
   }
   [[nodiscard]] std::int32_t DistanceSquared(unsigned target) const override {
     return std::bit_cast<std::int32_t>(state_.distances_squared[target]);

@@ -13,6 +13,7 @@
 #include "Actors/MotionRequests.hpp"
 #include "Battle/Ai/AiState.hpp"
 #include "Battle/Ai/AreaRoute.hpp"
+#include "Battle/Ai/DecisionPrimitives.hpp"
 #include "Battle/Ai/Engagement.hpp"
 #include "Battle/Ai/FrameUpdate.hpp"
 #include "Battle/Ai/MovementBehavior.hpp"
@@ -76,6 +77,16 @@ using FrameModels = std::array<FrameModelSlot, Actors::kActorTableSlots>;
 [[nodiscard]] FrameModelSlot CaptureFrameModelInputs(
     const Actors::ActorRecord* source);
 [[nodiscard]] FrameModels CaptureLiveFrameModelInputs();
+
+struct FrameGimmickInputs {
+  std::uint8_t tile_x = 0;
+  std::uint8_t tile_z = 0;
+};
+
+using FrameGimmickSlot = std::optional<FrameGimmickInputs>;
+using FrameGimmicks = std::array<FrameGimmickSlot, kCandidateTargetSlots>;
+
+[[nodiscard]] FrameGimmicks CaptureLiveFrameGimmickInputs();
 // Battle position requires only a ModelInstance, independently of slot models.
 [[nodiscard]] std::optional<Core::Math::Position3>
 CaptureLivePlayerBattlePosition();
@@ -205,6 +216,7 @@ struct FrameContext : FrameWork {
   std::optional<std::array<std::uint16_t, kRoomWaypointCount>> waypoints;
   std::array<std::uint8_t, kAreaRouteStepDirections> route_step_directions{};
   std::optional<FrameEngagedListInputs> engaged_list;
+  std::optional<FrameGimmicks> gimmicks;
   std::expected<Field::MovingPlatformQueryInputs, std::string> moving_platforms;
   FrameModels models{};
   std::optional<Core::Math::Position3> player_battle_position;
