@@ -196,6 +196,15 @@ class LiveWorld final : public ActionPreviewWorld {
   }
   std::optional<ActionPoint> Trace(ActionPoint origin, ActionPoint target,
                                    int source) override {
+    if (frame_ != nullptr) {
+      const auto hit = Field::TraceLiveOwnedActorAndTerrainCollision(
+          {origin.x, origin.y, origin.z}, {target.x, target.y, target.z},
+          source);
+      if (!hit) return std::nullopt;
+      return ActionPoint{hit->x, hit->y, hit->z,
+                         static_cast<std::int16_t>(
+                             hit->actor_slot ? *hit->actor_slot + 1 : 0)};
+    }
     Callback callback(*this);
     const auto from = std::bit_cast<SVECTOR>(origin);
     const auto to = std::bit_cast<SVECTOR>(target);
