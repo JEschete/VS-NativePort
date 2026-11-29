@@ -2,9 +2,9 @@
 
 ## Current state
 
-Source revision: `ffe12c00341f2e736949cb3420cd37b934e64882`.
+Source revision: `aa77efa776bd9f6e257880af673f5ab176cd337d`.
 
-[#57](https://github.com/JEschete/VS-NativePort/issues/57) remains open. The planner's explicit-workspace path and captured-frame candidate scoring/readiness have advanced: candidate scores consume captured conditions and classifications; readiness consumes captured action-usability inputs and validates room generation and roster actor identity before using captured hostile state. Frame-driven aimed simulation reads the target model position and battle-actor bindings from its captured frame, refusing a retired or mismatched actor before preview. The latest issue evidence is on [#57](https://github.com/JEschete/VS-NativePort/issues/57#issuecomment-7263436229).
+[#57](https://github.com/JEschete/VS-NativePort/issues/57) remains open. The planner's explicit-workspace path and captured-frame candidate scoring/readiness have advanced: candidate scores consume captured conditions and classifications; readiness consumes captured action-usability inputs and validates room generation and roster actor identity before using captured hostile state. Frame-driven aimed simulation reads the target model position only when its captured battle-actor binding is current and still matches the preview adapter's actor table. The latest issue evidence is on [#57](https://github.com/JEschete/VS-NativePort/issues/57#issuecomment-7263961610).
 
 ## Work in progress
 
@@ -21,6 +21,6 @@ Source revision: `ffe12c00341f2e736949cb3420cd37b934e64882`.
 
 ## Open limits
 
-Frame capture is not yet end-to-end query ownership. `LiveCandidateSimulation` still reads actor records globally and checks the captured battle actors against the table used by preview; `ActionPreviewLive::LiveWorld` still uses global actor, model and collision callbacks for preview/hit resolution. Capturing aimed positions and validating actor bindings do not establish preview/hit parity, full combat behavior, or issue completion.
+Frame capture is not yet end-to-end query ownership. `LiveCandidateSimulation` still reads actor records globally and the checked binding must match the table used by preview; `ActionPreviewLive::LiveWorld` still uses global actor, model and collision callbacks for preview/hit resolution. Binding the aimed model position does not establish preview/hit parity, full combat behavior, or issue completion.
 
 Keep `resources\rood-reverse` read-only and disc-derived captures, data, dumps and BIOS files out of commits or issue attachments. Evidence belongs on the issue, not in this handoff.
