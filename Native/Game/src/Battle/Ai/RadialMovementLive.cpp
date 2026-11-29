@@ -95,7 +95,11 @@ void Store(const RadialMover& mover, AiState& state) {
 class LiveRadialWorld final : public LiveFrameWorld<RadialMovementWorld> {
  public:
   LiveRadialWorld(FrameContext& frame, AiState& state)
-      : LiveFrameWorld(frame), state_(state) {}
+      : LiveFrameWorld(frame), state_(state), binding_(frame, &state) {}
+
+  [[nodiscard]] AiState& StateForMutation() const {
+    return binding_.RequireCurrent();
+  }
 
   [[nodiscard]] NavigationDirectionCodes DirectionCodes() const override {
     return LiveDirectionCodes(Frame());
@@ -148,12 +152,13 @@ class LiveRadialWorld final : public LiveFrameWorld<RadialMovementWorld> {
  private:
   template <typename Call>
   void Run(RadialMover& mover, Call&& call) {
-    Store(mover, state_);
+    Store(mover, StateForMutation());
     call();
-    mover = Load(state_);
+    mover = Load(StateForMutation());
   }
 
   AiState& state_;
+  FrameActorBinding binding_;
 };
 
 // Runs a typed routine over the state's mover, stores it back and aborts when
@@ -162,16 +167,18 @@ template <typename Routine>
 void Update(FrameContext& frame, AiState& state, const char* refusal,
             Routine routine) {
   LiveRadialWorld world(frame, state);
-  auto mover = Load(state);
+  auto mover = Load(world.StateForMutation());
   const bool done = routine(world, mover);
-  Store(mover, state);
+  Store(mover, world.StateForMutation());
   Require(done, refusal);
 }
 
-AiState& StateWithModel(AiState* state) {
-  Require(state != nullptr && state->model != nullptr,
+AiState& StateWithModel(FrameContext& frame, AiState* source) {
+  const FrameActorBinding binding(frame, source);
+  auto& state = binding.RequireCurrent();
+  Require(state.model != nullptr,
           "AI radial movement requires an AI state and a model");
-  return *state;
+  return state;
 }
 }  // namespace
 
@@ -190,7 +197,7 @@ void ProjectLiveClearRadialDestination(VS::Battle::Ai::FrameContext& frame,
 void MoveLiveToRadialDestination(VS::Battle::Ai::FrameContext& frame,
                                  VS::Battle::Ai::ActorAiState* state,
                                  int unused) {
-  Update(frame, StateWithModel(state),
+  Update(frame, StateWithModel(frame, state),
          "AI radial movement refused its room or actors",
          [&](RadialMovementWorld& world, RadialMover& mover) {
            return MoveToRadialDestination(world, mover, unused);
@@ -199,7 +206,7 @@ void MoveLiveToRadialDestination(VS::Battle::Ai::FrameContext& frame,
 
 void MoveLiveAwayFromReference(VS::Battle::Ai::FrameContext& frame,
                                VS::Battle::Ai::ActorAiState* state, int angle) {
-  Update(frame, StateWithModel(state),
+  Update(frame, StateWithModel(frame, state),
          "AI retreat movement refused its room or actors",
          [&](RadialMovementWorld& world, RadialMover& mover) {
            return MoveAwayFromReference(world, mover, angle);
@@ -208,7 +215,7 @@ void MoveLiveAwayFromReference(VS::Battle::Ai::FrameContext& frame,
 
 void RecoverLiveMovement(VS::Battle::Ai::FrameContext& frame,
                          VS::Battle::Ai::ActorAiState* state) {
-  Update(frame, StateWithModel(state),
+  Update(frame, StateWithModel(frame, state),
          "AI movement recovery refused its target or terrain",
          [](RadialMovementWorld& world, RadialMover& mover) {
            return RecoverMovement(world, mover);

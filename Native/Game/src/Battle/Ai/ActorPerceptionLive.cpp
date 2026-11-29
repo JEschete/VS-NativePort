@@ -370,7 +370,14 @@ class LiveActorPerceptionWorld final
  public:
   LiveActorPerceptionWorld(FrameContext& frame, VS::Battle::Actor& battle,
                            UpdateView& view)
-      : LiveFrameWorld(frame), battle_(battle), view_(view) {}
+      : LiveFrameWorld(frame),
+        battle_(battle),
+        view_(view),
+        binding_(frame, reinterpret_cast<AiState*>(&view)) {}
+
+  [[nodiscard]] UpdateView& ViewForMutation() const {
+    return *reinterpret_cast<UpdateView*>(&binding_.RequireCurrent());
+  }
 
   [[nodiscard]] std::optional<PerceiverModel> Model() const override {
     // The AI state's model is the actor's record.
@@ -485,19 +492,18 @@ class LiveActorPerceptionWorld final
   }
 
  private:
-  [[nodiscard]] AiState* State() const {
-    return reinterpret_cast<AiState*>(&view_);
-  }
+  [[nodiscard]] AiState* State() const { return &binding_.RequireCurrent(); }
 
   template <typename Call>
   void Run(PerceivingActor& actor, Call&& call) {
-    Store(actor, battle_, view_);
+    Store(actor, battle_, ViewForMutation());
     call();
-    actor = Load(battle_, view_);
+    actor = Load(battle_, ViewForMutation());
   }
 
   VS::Battle::Actor& battle_;
   UpdateView& view_;
+  FrameActorBinding binding_;
 };
 
 void UpdateListedActor(FrameContext& frame, VS::Battle::Actor& battle) {
@@ -509,9 +515,9 @@ void UpdateListedActor(FrameContext& frame, VS::Battle::Actor& battle) {
   Require(battle.stats != nullptr,
           "AI perception requires a listed actor's stats");
   LiveActorPerceptionWorld world(frame, battle, *view);
-  PerceivingActor actor = Load(battle, *view);
+  PerceivingActor actor = Load(battle, world.ViewForMutation());
   const bool updated = UpdatePerceivingActor(world, actor);
-  Store(actor, battle, *view);
+  Store(actor, battle, world.ViewForMutation());
   Require(updated,
           "AI perception requires a model, linked tile and position, HP, "
           "listed and remembered actors inside their tables and a history "

@@ -157,7 +157,14 @@ VS::Battle::Ai::ArenaOrbitState& LiveOrbit() {
 class LiveBossOrbitWorld final : public LiveFrameWorld<BossOrbitWorld> {
  public:
   LiveBossOrbitWorld(FrameContext& frame, AiState& state, ArenaOrbit* orbit)
-      : LiveFrameWorld(frame), state_(state), orbit_(orbit) {}
+      : LiveFrameWorld(frame),
+        state_(state),
+        binding_(frame, &state),
+        orbit_(orbit) {}
+
+  [[nodiscard]] AiState& StateForMutation() const {
+    return binding_.RequireCurrent();
+  }
 
   [[nodiscard]] std::optional<RetreatStep> RetreatPathStep(
       int step) const override {
@@ -244,19 +251,20 @@ class LiveBossOrbitWorld final : public LiveFrameWorld<BossOrbitWorld> {
  private:
   // The AI state's actor is the battle actor.
   [[nodiscard]] VS::Battle::Actor* Actor() const {
-    return reinterpret_cast<VS::Battle::Actor*>(state_.actor);
+    return reinterpret_cast<VS::Battle::Actor*>(StateForMutation().actor);
   }
 
   template <typename Call>
   void Run(OrbitingBoss& boss, Call&& call) {
-    Store(boss, state_);
+    Store(boss, StateForMutation());
     if (orbit_ != nullptr) StoreOrbit(*orbit_, LiveOrbit());
     call();
-    boss = Load(state_);
+    boss = Load(StateForMutation());
     if (orbit_ != nullptr) *orbit_ = LoadOrbit(LiveOrbit());
   }
 
   AiState& state_;
+  FrameActorBinding binding_;
   ArenaOrbit* orbit_;
 };
 
@@ -273,9 +281,9 @@ bool UpdateWithOrbit(FrameContext& frame, AiState& state, const char* refusal,
                      Routine routine) {
   ArenaOrbit orbit = LoadOrbit(LiveOrbit());
   LiveBossOrbitWorld world(frame, state, &orbit);
-  OrbitingBoss boss = Load(state);
+  OrbitingBoss boss = Load(world.StateForMutation());
   const std::optional<bool> result = routine(world, boss, orbit);
-  Store(boss, state);
+  Store(boss, world.StateForMutation());
   StoreOrbit(orbit, LiveOrbit());
   Require(result.has_value(), refusal);
   return result.value_or(false);
@@ -303,9 +311,9 @@ int IsLiveBossActionReady(VS::Battle::Ai::FrameContext& frame,
                           VS::Battle::Ai::ActorAiState* state) {
   AiState& actor = StateOf(state);
   LiveBossOrbitWorld world(frame, actor, nullptr);
-  OrbitingBoss boss = Load(actor);
+  OrbitingBoss boss = Load(world.StateForMutation());
   const std::optional<bool> ready = IsBossActionReady(world, boss);
-  Store(boss, actor);
+  Store(boss, world.StateForMutation());
   Require(ready.has_value(),
           "AI boss readiness requires its first candidate and the room state");
   return *ready ? 1 : 0;

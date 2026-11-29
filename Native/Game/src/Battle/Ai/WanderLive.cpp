@@ -118,7 +118,13 @@ bool InGrid(int x, int z) {
 class LiveWanderWorld final : public LiveRoomRegions<WanderWorld> {
  public:
   LiveWanderWorld(FrameContext& frame, View& view)
-      : LiveRoomRegions(frame), view_(view) {}
+      : LiveRoomRegions(frame),
+        view_(view),
+        binding_(frame, reinterpret_cast<AiState*>(&view)) {}
+
+  [[nodiscard]] View& ViewForMutation() const {
+    return *reinterpret_cast<View*>(&binding_.RequireCurrent());
+  }
 
   [[nodiscard]] std::optional<std::uint16_t> TileFlags(int x,
                                                        int z) const override {
@@ -185,9 +191,9 @@ class LiveWanderWorld final : public LiveRoomRegions<WanderWorld> {
  private:
   template <typename Call>
   void Run(WanderActor& actor, Call&& call) {
-    Store(actor, view_);
+    Store(actor, ViewForMutation());
     call();
-    actor = Load(view_);
+    actor = Load(ViewForMutation());
   }
   VS::Battle::Ai::MoveTargetView* MoveTarget() {
     return reinterpret_cast<VS::Battle::Ai::MoveTargetView*>(&view_);
@@ -195,6 +201,7 @@ class LiveWanderWorld final : public LiveRoomRegions<WanderWorld> {
   AiState* State() { return reinterpret_cast<AiState*>(&view_); }
 
   View& view_;
+  FrameActorBinding binding_;
 };
 }  // namespace
 
@@ -204,9 +211,9 @@ int ChooseNextLiveWanderTile(VS::Battle::Ai::FrameContext& frame,
                              int /*unused*/) {
   Require(view != nullptr, "AI wander requires an AI state");
   LiveWanderWorld world(frame, *view);
-  auto actor = Load(*view);
+  auto actor = Load(world.ViewForMutation());
   const auto choice = ChooseNextWanderTile(world, actor, tile, range);
-  Store(actor, *view);
+  Store(actor, world.ViewForMutation());
   return static_cast<int>(
       Required(choice, "AI wander tile choice refused its room"));
 }
@@ -214,12 +221,13 @@ int ChooseNextLiveWanderTile(VS::Battle::Ai::FrameContext& frame,
 void UpdateLiveWanderMovement(VS::Battle::Ai::FrameContext& frame,
                               VS::Battle::Ai::WanderView* view,
                               unsigned int tile, unsigned int range) {
-  Require(view != nullptr && view->model != nullptr,
-          "AI wander requires an AI state and a model");
+  Require(view != nullptr, "AI wander requires an AI state");
   LiveWanderWorld world(frame, *view);
-  auto actor = Load(*view);
+  Require(world.ViewForMutation().model != nullptr,
+          "AI wander requires an AI state and a model");
+  auto actor = Load(world.ViewForMutation());
   const bool updated = UpdateWanderMovement(world, actor, tile, range);
-  Store(actor, *view);
+  Store(actor, world.ViewForMutation());
   Require(updated, "AI wander refused its room");
 }
 }  // namespace VS::Battle::Ai

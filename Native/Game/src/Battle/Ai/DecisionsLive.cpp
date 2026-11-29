@@ -43,106 +43,112 @@ VS::Battle::Ai::ActorAiState& StateOf(
 class LiveDecisionActor final : public LiveFrameWorld<DecisionActor> {
  public:
   LiveDecisionActor(FrameContext& frame, VS::Battle::Ai::ActorAiState& state)
-      : LiveFrameWorld(frame),
-        state_(state),
-        settings_(*reinterpret_cast<VS::Battle::Ai::SettingsView*>(&state)) {}
+      : LiveFrameWorld(frame), binding_(frame, &state) {}
+
+  [[nodiscard]] ActorAiState& State() const {
+    return binding_.RequireCurrent();
+  }
 
   [[nodiscard]] bool Fleeing() const override {
-    return state_.should_flee != 0;
+    return State().should_flee != 0;
   }
   [[nodiscard]] unsigned ActionStatus() const override {
-    return state_.action_status;
+    return State().action_status;
   }
   int FleeVisibleEnemies() override {
     return FleeLiveVisibleEnemies(
         Frame(),
-        reinterpret_cast<VS::Battle::Ai::CandidateMovementView*>(&state_),
+        reinterpret_cast<VS::Battle::Ai::CandidateMovementView*>(&State()),
         kFleeVisibleMode);
   }
   void WanderAroundSavedCenter() override {
-    WanderAroundLiveSavedCenter(Frame(), &state_);
+    WanderAroundLiveSavedCenter(Frame(), &State());
   }
   int UpdateCombatPursuit() override {
-    return UpdateLiveCombatPursuit(Frame(), &state_);
+    return UpdateLiveCombatPursuit(Frame(), &State());
   }
-  void PatrolWaypoints() override { PatrolLiveWaypoints(Frame(), &state_); }
+  void PatrolWaypoints() override { PatrolLiveWaypoints(Frame(), &State()); }
   [[nodiscard]] std::optional<PursuitCandidate> BestCandidate() const override {
     const VS::Battle::Ai::ActionCandidateRecord* candidate =
-        state_.candidate_order[0];
-    if (candidate == nullptr || state_.model == nullptr) {
+        State().candidate_order[0];
+    if (candidate == nullptr || State().model == nullptr) {
       return std::nullopt;
     }
     return PursuitCandidate{.target = static_cast<int>(candidate->target_id),
                             .distance_squared = static_cast<std::uint32_t>(
                                 candidate->distance_squared),
-                            .extended_reach = state_.model->flies != 0};
+                            .extended_reach = State().model->flies != 0};
   }
   int ApproachActor(int target, int distance) override {
-    return ApproachLiveActor(Frame(), &state_, target, distance, 0);
+    return ApproachLiveActor(Frame(), &State(), target, distance, 0);
   }
   int TrackActorPosition(int target) override {
-    return TrackLiveActorPosition(Frame(), &state_, target);
+    return TrackLiveActorPosition(Frame(), &State(), target);
   }
   std::optional<SupportTarget> FindSupportTarget() override {
     std::uint32_t tile = 0;
-    const int target =
-        FindLiveActorByRelationship(Frame(), &state_, &tile, kAllyRelationship);
+    const int target = FindLiveActorByRelationship(Frame(), &State(), &tile,
+                                                   kAllyRelationship);
     if (target < 0 || static_cast<std::size_t>(target) >=
-                          std::size(state_.distances_squared)) {
+                          std::size(State().distances_squared)) {
       return std::nullopt;
     }
     return SupportTarget{
         .tile = tile,
         .distance_squared =
-            state_.distances_squared[static_cast<std::size_t>(target)]};
+            State().distances_squared[static_cast<std::size_t>(target)]};
   }
   void MoveToTile(unsigned tile) override {
     MoveLiveActorToTile(
         Frame(),
-        reinterpret_cast<VS::Battle::Ai::CandidateMovementView*>(&state_), tile,
-        0);
+        reinterpret_cast<VS::Battle::Ai::CandidateMovementView*>(&State()),
+        tile, 0);
   }
   void WanderAroundTile(unsigned tile, int radius) override {
     WanderAroundLiveTile(
         Frame(),
-        reinterpret_cast<VS::Battle::Ai::CandidateMovementView*>(&state_), tile,
-        radius);
+        reinterpret_cast<VS::Battle::Ai::CandidateMovementView*>(&State()),
+        tile, radius);
   }
   [[nodiscard]] bool EngagementReady() override {
-    return IsLiveEngagementReady(&state_);
+    return IsLiveEngagementReady(&State());
   }
   [[nodiscard]] int BehaviorMode() const override {
-    return state_.behavior_mode;
+    return State().behavior_mode;
   }
-  void ClearBehaviorMode() override { state_.behavior_mode = 0; }
+  void ClearBehaviorMode() override { State().behavior_mode = 0; }
   [[nodiscard]] bool CommandIsLocomotion() const override {
     const auto* actor =
-        reinterpret_cast<const VS::Battle::Actor*>(state_.actor);
+        reinterpret_cast<const VS::Battle::Actor*>(State().actor);
     Require(actor != nullptr, "AI locomotion update requires a battle actor");
     return actor->command_opcode < kFirstNonLocomotionCommand;
   }
   void ReleaseReservations() override {
-    ReleaseLiveActorAiReservations(Frame(), &state_);
+    ReleaseLiveActorAiReservations(Frame(), &State());
   }
   void IssueCommand(int command) override {
-    IssueLiveActorCommand(Frame(), &state_, command);
+    IssueLiveActorCommand(Frame(), &State(), command);
   }
   bool TryExecutePlannedActions() override {
-    return TryExecuteLivePlannedActions(Frame(), &state_) != 0;
+    return TryExecuteLivePlannedActions(Frame(), &State()) != 0;
   }
   bool TryRecoverBlockedMovement() override {
     return TryRecoverLiveBlockedMovement(
                Frame(), reinterpret_cast<VS::Battle::Ai::BlockedRecoveryView*>(
-                            &state_)) != 0;
+                            &State())) != 0;
   }
   bool RunDecisionBehavior() override {
-    return settings_.decision_callback != nullptr &&
-           settings_.decision_callback(Frame(), &state_) != 0;
+    auto& state = State();
+    const auto callback =
+        reinterpret_cast<const SettingsView*>(&state)->decision_callback;
+    if (callback == nullptr) return false;
+    const bool result = callback(Frame(), &state) != 0;
+    static_cast<void>(State());
+    return result;
   }
 
  private:
-  VS::Battle::Ai::ActorAiState& state_;
-  VS::Battle::Ai::SettingsView& settings_;
+  FrameActorBinding binding_;
 };
 
 template <typename Behavior>

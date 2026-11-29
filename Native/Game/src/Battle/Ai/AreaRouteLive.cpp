@@ -130,7 +130,11 @@ void Store(const AreaRouteActor& actor, AiState& state) {
 class LiveAreaRouteWorld final : public LiveFrameWorld<AreaRouteWorld> {
  public:
   LiveAreaRouteWorld(FrameContext& frame, AiState& state)
-      : LiveFrameWorld(frame), state_(state) {}
+      : LiveFrameWorld(frame), state_(state), binding_(frame, &state) {}
+
+  [[nodiscard]] AiState& StateForMutation() const {
+    return binding_.RequireCurrent();
+  }
 
   [[nodiscard]] std::optional<AreaRouteEndpoints> Route(
       int index) const override {
@@ -181,7 +185,7 @@ class LiveAreaRouteWorld final : public LiveFrameWorld<AreaRouteWorld> {
   }
   [[nodiscard]] std::optional<int> DestinationOccupancy(
       const AreaRouteActor& actor, std::uint32_t tile) override {
-    Store(actor, state_);
+    Store(actor, StateForMutation());
     return LiveDestinationOccupancy(
         Frame(), reinterpret_cast<VS::Battle::Ai::MoveTargetView*>(&state_),
         tile);
@@ -198,6 +202,7 @@ class LiveAreaRouteWorld final : public LiveFrameWorld<AreaRouteWorld> {
 
  private:
   AiState& state_;
+  FrameActorBinding binding_;
 };
 
 // The room's terrain regions and the actor's directional movement.
@@ -205,7 +210,7 @@ class LiveHeightFilteredMoveWorld final
     : public LiveFrameWorld<HeightFilteredMoveWorld> {
  public:
   LiveHeightFilteredMoveWorld(FrameContext& frame, AiState& state)
-      : LiveFrameWorld(frame), state_(state) {}
+      : LiveFrameWorld(frame), binding_(frame, &state) {}
 
   [[nodiscard]] std::optional<std::uint8_t> TerrainRegionCell(
       int x, int z) const override {
@@ -225,14 +230,15 @@ class LiveHeightFilteredMoveWorld final
   }
   [[nodiscard]] std::optional<DirectionalMoveOutcome> MoveInDirection(
       int angle) override {
-    ResolveLiveDirectionalMovement(Frame(), &state_, angle, 0);
-    return DirectionalMoveOutcome{
-        .movement_result = Frame().movementResult,
-        .heading = static_cast<std::uint16_t>(state_.heading)};
+    ResolveLiveDirectionalMovement(Frame(), &binding_.RequireCurrent(), angle,
+                                   0);
+    return DirectionalMoveOutcome{.movement_result = Frame().movementResult,
+                                  .heading = static_cast<std::uint16_t>(
+                                      binding_.RequireCurrent().heading)};
   }
 
  private:
-  AiState& state_;
+  FrameActorBinding binding_;
 };
 
 std::uint32_t TileWord(const VS::Battle::Ai::RouteGateTile* tile) {
@@ -302,9 +308,9 @@ int ResolveLiveNavigationAreaRoute(VS::Battle::Ai::FrameContext& frame,
                                    int index, int area) {
   auto& state = State(view);
   LiveAreaRouteWorld world(frame, state);
-  auto actor = Load(state);
+  auto actor = Load(world.StateForMutation());
   const auto intent = ResolveNavigationAreaRoute(world, actor, index, area);
-  Store(actor, state);
+  Store(actor, world.StateForMutation());
   return static_cast<int>(
       Required(intent, "AI area route refused its room or actor"));
 }
@@ -313,13 +319,14 @@ void UpdateLiveNavigationAreaMovement(VS::Battle::Ai::FrameContext& frame,
                                       VS::Battle::Ai::TerrainMoveView* view) {
   auto& state = State(view);
   LiveAreaRouteWorld world(frame, state);
-  AreaMovementActor actor{.route = Load(state),
-                          .is_stuck = state.is_stuck,
-                          .near_target_detour = state.allows_detours,
-                          .height_filtered_movement = state.on_moving_platform,
-                          .area_lock = state.routes_by_area};
+  const auto& source = world.StateForMutation();
+  AreaMovementActor actor{.route = Load(source),
+                          .is_stuck = source.is_stuck,
+                          .near_target_detour = source.allows_detours,
+                          .height_filtered_movement = source.on_moving_platform,
+                          .area_lock = source.routes_by_area};
   const auto step = UpdateNavigationAreaMovement(world, actor);
-  Store(actor.route, state);
+  Store(actor.route, world.StateForMutation());
   state.is_stuck = actor.is_stuck;
   state.allows_detours = actor.near_target_detour;
   const auto movement =

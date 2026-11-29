@@ -48,6 +48,9 @@ void ReleaseLiveActorRecord(SpawnedActor actor, ActorRecordPart part);
 [[nodiscard]] Battle::Ai::ActorAiState* LiveActorAiState(SpawnedActor actor);
 [[nodiscard]] std::optional<ActorAiBinding> CaptureLiveActorAiBinding(
     SpawnedActor actor);
+// Includes pending actors and does not depend on mutable table mirrors.
+[[nodiscard]] std::optional<ActorAiBinding> CaptureLiveActorAiBindingForState(
+    const Battle::Ai::ActorAiState* source);
 [[nodiscard]] Battle::Ai::ActorAiState* ResolveLiveActorAiBinding(
     ActorAiBinding binding);
 [[nodiscard]] bool BindLiveActorAiState(SpawnedActor actor,

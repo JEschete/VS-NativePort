@@ -9,6 +9,7 @@
 #include <iterator>
 
 #include "Actors/ActorRecord.hpp"
+#include "Actors/ActorSpawningLive.hpp"
 #include "Actors/Movement.hpp"
 #include "Battle/Actor.hpp"
 #include "Battle/Ai/ActorCommands.hpp"
@@ -186,12 +187,15 @@ void IssueLiveActorCommand(VS::Battle::Ai::FrameContext& frame,
                            VS::Battle::Ai::ActorAiState* state, int action) {
   Require(state != nullptr && action >= 0 && action < kCommandIntentCount,
           "AI actor command intent is out of bounds");
+  const FrameActorBinding binding(frame, state);
+  state = &binding.RequireCurrent();
   Require(state->actor_id < std::size(VS::Battle::actors),
           "AI actor command ID is out of bounds");
   auto* actor = VS::Battle::actors[state->actor_id];
   Require(actor != nullptr &&
               static_cast<void*>(actor) == static_cast<void*>(state->actor),
           "AI actor command identity does not match the actor table");
+  const auto actor_identity = Actors::LiveActorIdentity(actor);
   frame.movementResult = action;
   actor->command_state = kCommandPending;
   actor->command_target = state->movement_target;
@@ -201,7 +205,10 @@ void IssueLiveActorCommand(VS::Battle::Ai::FrameContext& frame,
   ActorCommandState snapshot = Snapshot(*state, *actor);
   LiveActorCommandRoom room(frame, *state, *actor);
   IssueActorCommand(room, snapshot, packet, static_cast<CommandIntent>(action));
-  StoreBack(snapshot, *state);
+  Require(actor_identity == Actors::SpawnedActor::kNone ||
+              Actors::ResolveLiveActorInstance(actor_identity) == actor,
+          "AI actor command lost its battle actor");
+  StoreBack(snapshot, binding.RequireCurrent());
   RefreshLiveFrameActorInputs(frame, state->actor_id);
   actor->command_opcode = static_cast<std::uint8_t>(packet.opcode);
   actor->command_arg0 = packet.arg0;

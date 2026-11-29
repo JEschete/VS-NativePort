@@ -253,7 +253,11 @@ void StoreMovementState(const MovementState& state,
 class LiveMovementHost final : public LiveFrameWorld<MovementHost> {
  public:
   LiveMovementHost(FrameContext& frame, VS::Battle::Ai::ActorAiState& state)
-      : LiveFrameWorld(frame), state_(state) {}
+      : LiveFrameWorld(frame), state_(state), binding_(frame, &state) {}
+
+  [[nodiscard]] ActorAiState& StateForMutation() const {
+    return binding_.RequireCurrent();
+  }
 
   [[nodiscard]] std::span<const std::uint16_t> PatrolRoutes() const override {
     return LivePatrolRoutes(Frame());
@@ -307,57 +311,57 @@ class LiveMovementHost final : public LiveFrameWorld<MovementHost> {
   }
 
   int UpdateTargetApproach(MovementState& state, int option) override {
-    StoreMovementState(state, state_);
+    StoreMovementState(state, StateForMutation());
     const int moved =
         UpdateLiveTargetApproachMovement(Frame(), &Approach(state_), option);
-    state = LoadMovementState(state_);
+    state = LoadMovementState(StateForMutation());
     return moved;
   }
   void UpdateWander(MovementState& state, std::uint32_t tile,
                     std::uint32_t range) override {
-    StoreMovementState(state, state_);
+    StoreMovementState(state, StateForMutation());
     UpdateLiveWanderMovement(
         Frame(), reinterpret_cast<VS::Battle::Ai::WanderView*>(&state_), tile,
         range);
-    state = LoadMovementState(state_);
+    state = LoadMovementState(StateForMutation());
   }
   void UpdateWaypointPatrol(MovementState& state) override {
-    StoreMovementState(state, state_);
+    StoreMovementState(state, StateForMutation());
     UpdateLiveWaypointPatrol(
         Frame(), reinterpret_cast<VS::Battle::Ai::PatrolView*>(&state_));
-    state = LoadMovementState(state_);
+    state = LoadMovementState(StateForMutation());
   }
   int UpdateTargetFacing(MovementState& state, int target) override {
-    StoreMovementState(state, state_);
+    StoreMovementState(state, StateForMutation());
     const int turned = UpdateLiveTargetFacing(
         Frame(),
         reinterpret_cast<VS::Battle::Ai::MovementDecisionView*>(&state_),
         target);
-    state = LoadMovementState(state_);
+    state = LoadMovementState(StateForMutation());
     return turned;
   }
   void BeginMovementTowardPoint(MovementState& state, int kind) override {
-    StoreMovementState(state, state_);
+    StoreMovementState(state, StateForMutation());
     BeginLiveAiMovementTowardPoint(Frame(), &state_, kind);
-    state = LoadMovementState(state_);
+    state = LoadMovementState(StateForMutation());
   }
   void IssueCommand(MovementState& state, int command) override {
-    StoreMovementState(state, state_);
+    StoreMovementState(state, StateForMutation());
     IssueLiveActorCommand(Frame(), &state_, command);
-    state = LoadMovementState(state_);
+    state = LoadMovementState(StateForMutation());
   }
   void DispatchLocomotion(MovementState& state) override {
-    StoreMovementState(state, state_);
+    StoreMovementState(state, StateForMutation());
     DispatchLiveAiLocomotionMode(Frame(), &state_, 0, 0);
-    state = LoadMovementState(state_);
+    state = LoadMovementState(StateForMutation());
   }
   void FindNearestActiveWaypoint(MovementState& state) override {
-    StoreMovementState(state, state_);
+    StoreMovementState(state, StateForMutation());
     FindLiveNearestActiveWaypoint(
         Frame(), reinterpret_cast<VS::Battle::Ai::WaypointSearchView*>(&state_),
         reinterpret_cast<VS::Battle::Ai::WaypointTileRecord*>(
             &state_.planned_tile));
-    state = LoadMovementState(state_);
+    state = LoadMovementState(StateForMutation());
   }
 
  private:
@@ -366,6 +370,7 @@ class LiveMovementHost final : public LiveFrameWorld<MovementHost> {
   }
 
   VS::Battle::Ai::ActorAiState& state_;
+  FrameActorBinding binding_;
 };
 
 class LiveRelationshipChanges final
@@ -381,8 +386,7 @@ class LiveRelationshipChanges final
     return Frame().RosterInputs().order;
   }
   [[nodiscard]] bool HasAiState(int actor_id) const override {
-    return VS::Battle::Ai::actorAiStates[static_cast<std::size_t>(actor_id)] !=
-           nullptr;
+    return Frame().Actor(static_cast<std::size_t>(actor_id)) != nullptr;
   }
   void ApplyActionReaction(int actor_id) override {
     if (combat_ != nullptr) {
@@ -399,9 +403,10 @@ class LiveRelationshipChanges final
   }
 
  private:
-  static VS::Battle::Ai::ReactionView* ReactionState(int actor_id) {
-    return reinterpret_cast<VS::Battle::Ai::ReactionView*>(
-        VS::Battle::Ai::actorAiStates[static_cast<std::size_t>(actor_id)]);
+  VS::Battle::Ai::ReactionView* ReactionState(int actor_id) const {
+    auto* state = Frame().Actor(static_cast<std::size_t>(actor_id));
+    Require(state != nullptr, "AI relationship changes lost their actor");
+    return reinterpret_cast<VS::Battle::Ai::ReactionView*>(state);
   }
 
   VS::Battle::Ai::ReactionRecord* record_;
@@ -412,10 +417,10 @@ class LiveRelationshipChanges final
 template <typename Behaviour>
 auto RunMovement(FrameContext& frame, VS::Battle::Ai::ActorAiState& live,
                  Behaviour behaviour) {
-  MovementState state = LoadMovementState(live);
   LiveMovementHost host(frame, live);
+  MovementState state = LoadMovementState(host.StateForMutation());
   auto result = behaviour(state, host);
-  StoreMovementState(state, live);
+  StoreMovementState(state, host.StateForMutation());
   return result;
 }
 

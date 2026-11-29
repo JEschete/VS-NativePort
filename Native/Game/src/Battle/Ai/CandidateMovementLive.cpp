@@ -140,7 +140,11 @@ class LiveCandidateMovementWorld final
     : public LiveDecisionList<CandidateMovementWorld> {
  public:
   LiveCandidateMovementWorld(FrameContext& frame, State& state)
-      : LiveDecisionList(frame), state_(state) {}
+      : LiveDecisionList(frame), state_(state), binding_(frame, &state) {}
+
+  [[nodiscard]] State& StateForMutation() const {
+    return binding_.RequireCurrent();
+  }
 
   std::optional<std::size_t> Handle(
       VS::Battle::Ai::ActionCandidateRecord* candidate) const {
@@ -296,17 +300,18 @@ class LiveCandidateMovementWorld final
   template <typename Operation>
   auto Call(CandidateMover& mover, Operation operation)
       -> decltype(operation()) {
-    Store(mover, state_);
+    Store(mover, StateForMutation());
     if constexpr (std::is_void_v<decltype(operation())>) {
       operation();
-      mover = Load(state_);
+      mover = Load(StateForMutation());
     } else {
       auto result = operation();
-      mover = Load(state_);
+      mover = Load(StateForMutation());
       return result;
     }
   }
   State& state_;
+  FrameActorBinding binding_;
   mutable std::vector<VS::Battle::Ai::ActionCandidateRecord*> candidates_;
 };
 
@@ -314,9 +319,9 @@ template <typename Operation>
 int Run(FrameContext& frame, State* state, Operation operation) {
   State& actor = StateOf(state);
   LiveCandidateMovementWorld world(frame, actor);
-  auto mover = Load(actor);
+  auto mover = Load(world.StateForMutation());
   const auto result = operation(world, mover);
-  Store(mover, actor);
+  Store(mover, world.StateForMutation());
   return RequireValue(result, "AI candidate movement refused its inputs");
 }
 }  // namespace

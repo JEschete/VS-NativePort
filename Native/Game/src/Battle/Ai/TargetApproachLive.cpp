@@ -219,7 +219,11 @@ class LiveTargetApproachWorld final
     : public LiveFrameWorld<TargetApproachWorld> {
  public:
   LiveTargetApproachWorld(FrameContext& frame, AiState& state)
-      : LiveFrameWorld(frame), state_(state) {}
+      : LiveFrameWorld(frame), state_(state), binding_(frame, &state) {}
+
+  [[nodiscard]] AiState& StateForMutation() const {
+    return binding_.RequireCurrent();
+  }
 
   [[nodiscard]] std::optional<ApproachTargetModel> TargetModel(
       int actor_id) const override {
@@ -291,12 +295,13 @@ class LiveTargetApproachWorld final
  private:
   template <typename Call>
   void Run(TargetApproacher& approacher, Call&& call) {
-    Store(approacher, state_);
+    Store(approacher, StateForMutation());
     call();
-    approacher = Load(state_);
+    approacher = Load(StateForMutation());
   }
 
   AiState& state_;
+  FrameActorBinding binding_;
 };
 
 // Runs a typed routine over the state's approacher, stores it back and aborts
@@ -305,25 +310,26 @@ template <typename Routine>
 int Update(FrameContext& frame, AiState& state, const char* refusal,
            Routine routine) {
   LiveTargetApproachWorld world(frame, state);
-  auto approacher = Load(state);
+  auto approacher = Load(world.StateForMutation());
   const std::optional<bool> result = routine(world, approacher);
-  Store(approacher, state);
+  Store(approacher, world.StateForMutation());
   Require(result.has_value(), refusal);
   return result.value_or(false) ? 1 : 0;
 }
 
-AiState& StateWithModel(void* state) {
-  auto* actor = static_cast<AiState*>(state);
-  Require(actor != nullptr && actor->model != nullptr,
+AiState& StateWithModel(FrameContext& frame, void* source) {
+  const FrameActorBinding binding(frame, static_cast<AiState*>(source));
+  auto& actor = binding.RequireCurrent();
+  Require(actor.model != nullptr,
           "AI target approach requires an AI state and a model");
-  return *actor;
+  return actor;
 }
 }  // namespace
 
 int UpdateLiveTargetApproachMovement(VS::Battle::Ai::FrameContext& frame,
                                      VS::Battle::Ai::TargetApproachView* state,
                                      int option) {
-  return Update(frame, StateWithModel(state),
+  return Update(frame, StateWithModel(frame, state),
                 "AI target approach refused its target or battle actor",
                 [&](TargetApproachWorld& world, TargetApproacher& approacher) {
                   return UpdateTargetApproachMovement(world, approacher,
@@ -334,7 +340,7 @@ int UpdateLiveTargetApproachMovement(VS::Battle::Ai::FrameContext& frame,
 int UpdateLiveTargetFacing(VS::Battle::Ai::FrameContext& frame,
                            VS::Battle::Ai::MovementDecisionView* state,
                            int target) {
-  return Update(frame, StateWithModel(state),
+  return Update(frame, StateWithModel(frame, state),
                 "AI target facing refused its target",
                 [&](TargetApproachWorld& world, TargetApproacher& approacher) {
                   return UpdateTargetFacing(world, approacher, target);

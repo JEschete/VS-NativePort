@@ -25,9 +25,11 @@
 #include "Battle/Ai/Movement.hpp"
 #include "Battle/Ai/MovementBehaviorLive.hpp"
 #include "Battle/Ai/Navigation.hpp"
+#include "Battle/Ai/RoomState.hpp"
 #include "Battle/Ai/WaypointsLive.hpp"
 #include "Battle/Damage.hpp"
 #include "Legacy/Psx.hpp"
+#include "Platform/CrashHandler.hpp"
 
 using VS::Core::Gte::SVECTOR;
 
@@ -699,6 +701,46 @@ TEST_CASE("Cardinal passability visits exactly four ordered callbacks",
             callback) == 10);
   CHECK(fixture.states[0].candidate_count == 1357);
   CHECK(fixture.frame.movementResult == 0x55);
+}
+
+TEST_CASE("Path callbacks refuse same-address AI component replacement",
+          "[.ai-source-replaced-callback]") {
+  VS::Platform::InstallCrashHandler();
+  GroundFixture fixture;
+  const auto identity = VS::Actors::LiveActorIdentity(&fixture.actors[0]);
+  REQUIRE(VS::Actors::BindLiveActorAiState(identity, &fixture.states[0]));
+  const auto replace = [](VS::Battle::Ai::FrameContext&,
+                          VS::Battle::Ai::MovementPathView* view, int) {
+    auto* state = reinterpret_cast<VS::Battle::Ai::ActorAiState*>(view);
+    const auto owner = VS::Actors::LiveActorIdentityAt(0);
+    REQUIRE(VS::Actors::UnbindLiveActorAiState(owner, state));
+    REQUIRE(VS::Actors::BindLiveActorAiState(owner, state));
+    state->heading = 1234;
+    return 0;
+  };
+  VS::Battle::Ai::LiveCardinalPassabilityMask(
+      fixture.frame,
+      reinterpret_cast<VS::Battle::Ai::MovementPathView*>(&fixture.states[0]),
+      replace);
+  FAIL("A path callback reloaded a replaced AI component");
+}
+
+TEST_CASE("Path callbacks refuse publication into a successor room",
+          "[.ai-source-retired-room-callback]") {
+  VS::Platform::InstallCrashHandler();
+  GroundFixture fixture;
+  fixture.frame.room_generation =
+      VS::Battle::Ai::CaptureLiveFrameContinuation().room_generation;
+  const auto retire = [](VS::Battle::Ai::FrameContext&,
+                         VS::Battle::Ai::MovementPathView*, int) {
+    VS::Battle::Ai::InvalidateSessionBindings();
+    return 0;
+  };
+  VS::Battle::Ai::LiveCardinalPassabilityMask(
+      fixture.frame,
+      reinterpret_cast<VS::Battle::Ai::MovementPathView*>(&fixture.states[0]),
+      retire);
+  FAIL("A path callback continued after room retirement");
 }
 
 TEST_CASE("Existing detour initialization does not consume random draws",

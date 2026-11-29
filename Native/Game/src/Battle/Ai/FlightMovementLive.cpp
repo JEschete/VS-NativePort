@@ -87,7 +87,11 @@ void Store(const FlightMover& mover, AiState& state) {
 class LiveFlightWorld final : public LiveFrameWorld<FlightMovementWorld> {
  public:
   LiveFlightWorld(FrameContext& frame, AiState& state)
-      : LiveFrameWorld(frame), state_(state) {}
+      : LiveFrameWorld(frame), state_(state), binding_(frame, &state) {}
+
+  [[nodiscard]] AiState& StateForMutation() const {
+    return binding_.RequireCurrent();
+  }
 
   [[nodiscard]] NavigationDirectionCodes DirectionCodes() const override {
     return LiveDirectionCodes(Frame());
@@ -226,12 +230,13 @@ class LiveFlightWorld final : public LiveFrameWorld<FlightMovementWorld> {
  private:
   template <typename Call>
   void Run(FlightMover& mover, Call&& call) {
-    Store(mover, state_);
+    Store(mover, StateForMutation());
     call();
-    mover = Load(state_);
+    mover = Load(StateForMutation());
   }
 
   AiState& state_;
+  FrameActorBinding binding_;
   std::size_t cursor_ = 0;
 };
 
@@ -244,9 +249,9 @@ AiState& RequireState(AiState* state) {
 template <typename Routine>
 auto Update(FrameContext& frame, AiState& state, Routine routine) {
   LiveFlightWorld world(frame, state);
-  auto mover = Load(state);
+  auto mover = Load(world.StateForMutation());
   const auto result = routine(world, mover);
-  Store(mover, state);
+  Store(mover, world.StateForMutation());
   return result;
 }
 }  // namespace

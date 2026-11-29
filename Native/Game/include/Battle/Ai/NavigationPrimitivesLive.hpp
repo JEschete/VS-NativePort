@@ -1,6 +1,10 @@
 #pragma once
 // Hand-maintained (tools/port/owned.csv).
 
+#include <cstddef>
+#include <cstdint>
+#include <optional>
+
 #include "Battle/Ai/NavigationPrimitives.hpp"
 
 namespace VS::Battle::Ai {
@@ -16,6 +20,21 @@ struct GimmickInstance;
 // (NavigationPrimitives.cpp). Each aborts with a diagnostic when the typed
 // routine refuses its input; the original read or wrote past its tables.
 namespace VS::Battle::Ai {
+struct NavigationOverrideBinding {
+  std::size_t slot = 0;
+  std::uint64_t generation = 0;
+  ActorAiState* parent = nullptr;
+};
+
+[[nodiscard]] std::optional<NavigationOverrideBinding>
+CaptureLiveNavigationOverrideBinding(const ActorAiState* source);
+[[nodiscard]] ActorAiState* ResolveLiveNavigationOverrideBinding(
+    const NavigationOverrideBinding& binding);
+// Forgets tracked ownership only; caller-managed routes have no registration.
+void RetireLiveNavigationOverrideBinding(const ActorAiState* source);
+// The arena is gone; never read the old allocations.
+void InvalidateLiveNavigationOverrideBindings();
+
 void ReserveLiveAiDestinationTile(int x, int z);
 void MarkLiveAiTileDynamicObstacle(int x, int z);
 void AddLiveAiTileOccupant(const VS::Field::GimmickInstance* gimmick);

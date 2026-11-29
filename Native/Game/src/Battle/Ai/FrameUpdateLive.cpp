@@ -28,6 +28,7 @@
 #include "Battle/Ai/AiViews.hpp"
 #include "Battle/Ai/BlockedMovementLive.hpp"
 #include "Battle/Ai/EngagementLive.hpp"
+#include "Battle/Ai/LiveRequire.hpp"
 #include "Battle/Ai/Movement.hpp"
 #include "Battle/Ai/Navigation.hpp"
 #include "Battle/Ai/OrbitingBoss.hpp"
@@ -312,6 +313,50 @@ ActorAiState* FrameContext::Actor(std::size_t slot) const {
     return state;
   }
   return actors[slot];
+}
+
+namespace {
+std::optional<Actors::ActorAiBinding> CaptureSourceOwner(
+    const FrameContext& frame, ActorAiState* source) {
+  for (std::size_t slot = 0; slot < kFrameActorSlots; ++slot) {
+    if (frame.actors[slot] == source && frame.actor_bindings[slot]) {
+      return frame.actor_bindings[slot];
+    }
+  }
+  return Actors::CaptureLiveActorAiBindingForState(source);
+}
+}  // namespace
+
+FrameActorBinding::FrameActorBinding(const FrameContext& frame,
+                                     ActorAiState* source)
+    : frame_(frame), source_(source), owner_source_(source) {
+  if (source == nullptr) return;
+  override_ = CaptureLiveNavigationOverrideBinding(source);
+  if (override_) owner_source_ = override_->parent;
+  owner_ = CaptureSourceOwner(frame, owner_source_);
+}
+
+ActorAiState* FrameActorBinding::Get() const {
+  if (source_ == nullptr) return nullptr;
+  if (!frame_.RoomBindingIsCurrent()) {
+    Core::Debugf("ai", "AI actor source belongs to a retired room");
+    return nullptr;
+  }
+  if (owner_ && Actors::ResolveLiveActorAiBinding(*owner_) != owner_source_) {
+    Core::Debugf("ai", "AI actor source owner has retired");
+    return nullptr;
+  }
+  if (override_ &&
+      ResolveLiveNavigationOverrideBinding(*override_) != source_) {
+    return nullptr;
+  }
+  return source_;
+}
+
+ActorAiState& FrameActorBinding::RequireCurrent() const {
+  auto* source = Get();
+  Require(source != nullptr, "AI query requires its captured actor source");
+  return *source;
 }
 
 const FrameActorInputs* FrameContext::ActorInputs(std::size_t slot) const {

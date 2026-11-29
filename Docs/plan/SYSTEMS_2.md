@@ -147,6 +147,10 @@ room-grid and ordered-roster values; their bounded capture uses published expect
 identities rather than replaceable mirrors. Navigation, perception and planning callers pass operation-local frame
 work through their path/decision callbacks. The native room retains only continuation values; room retirement
 rejects stale work/RNG publication, and checked AI bindings reject component replacement at the same address.
+Movement, decision and perception adapters retain the passed primary source's room/component binding through
+callbacks, reloads and stores. Source lookup includes pending native actors. Production navigation overrides
+have independent allocation generations, retired before free and on session invalidation; a reused address
+cannot revive an older query. Caller-managed sources must remain valid until their operation returns.
 Cache entry restarts movement RNG while preserving its budget/probe continuation. Frames own tile flags,
 special heights, bounded direction payloads, room bounds/ceiling/contact values, decoded area routes, route-step
 codes, gate ends, eight waypoints, four patrol rows and platform poses/bounce/target/dwell values. Navigation
@@ -167,6 +171,6 @@ Owned AI model mismatches retain a deferred error without invalidating unrelated
 Contact producers merge with current room writes and refresh only their
 own room projection. Reservation release also refreshes that frame's flags. Height-filtered direction edits
 remain query-local, and derived room construction refreshes inputs without restarting RNG.
-Open work: [#57](https://github.com/JEschete/VS-NativePort/issues/57) (remaining frame input ownership and post-callback mutation
-lifetimes; the planner still publishes its call-local workspace through globals and simulates against live stats),
+Open work: [#57](https://github.com/JEschete/VS-NativePort/issues/57) (remaining frame input ownership and producer bindings;
+the planner still publishes its call-local workspace through globals and simulates against live stats),
 #488 (the overlay arena keeps the original's overlapping slot offsets, EC-05).

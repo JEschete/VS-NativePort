@@ -9,9 +9,13 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include "Battle/Ai/ActorState.hpp"
+#include "Battle/Ai/AiViews.hpp"
 #include "Battle/Ai/Decisions.hpp"
 #include "Battle/Ai/DecisionsLive.hpp"
+#include "Battle/Ai/FrameUpdateLive.hpp"
+#include "Battle/Ai/RoomState.hpp"
 #include "Legacy/Psx.hpp"
+#include "Platform/CrashHandler.hpp"
 
 namespace {
 namespace Ai = VS::Battle::Ai;
@@ -291,6 +295,23 @@ TEST_CASE("AI movement dispatch stops at the first handled stage",
   actor = FakeDecisionActor{};
   Ai::DispatchMovementBehavior(actor);
   CHECK(actor.calls == Calls{"planned", "recover", "behaviour", "wander"});
+}
+
+TEST_CASE("Handled decision callbacks refuse a retired room",
+          "[.ai-decision-retired-room-callback]") {
+  VS::Platform::InstallCrashHandler();
+  Ai::FrameContext frame;
+  frame.room_generation = Ai::CaptureLiveFrameContinuation().room_generation;
+  Ai::ActorAiState state{};
+  state.previous_tile = -1;
+  auto* settings = reinterpret_cast<Ai::SettingsView*>(&state);
+  settings->decision_callback = [](Ai::FrameContext&, Ai::ActorAiState*) {
+    Ai::InvalidateSessionBindings();
+    return 1;
+  };
+  Ai::DispatchLiveMovementBehavior(
+      frame, reinterpret_cast<Ai::DecisionDispatchView*>(&state));
+  FAIL("A handled decision callback continued after room retirement");
 }
 
 TEST_CASE("AI decision behaviour slots stay within the nine-entry table",

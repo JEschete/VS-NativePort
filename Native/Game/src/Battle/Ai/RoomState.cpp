@@ -301,6 +301,7 @@ VS::Battle::Ai::BattleActorReactionDelays() {
 void VS::Battle::Ai::InvalidateSessionBindings(void) {
   // The arena was already reset: never dereference or free its former bindings.
   ClearRoomAiBindings();
+  InvalidateLiveNavigationOverrideBindings();
   VS::Actors::InvalidateLiveActorAiBindings();
   VS::Battle::Ai::actorAiStates.fill(nullptr);
   VS::Battle::Ai::attributeActorMask = 0;

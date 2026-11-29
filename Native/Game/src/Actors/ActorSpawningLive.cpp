@@ -1228,6 +1228,19 @@ std::optional<ActorAiBinding> CaptureLiveActorAiBinding(SpawnedActor actor) {
   return LiveActorHandles().AiBinding(actor);
 }
 
+std::optional<ActorAiBinding> CaptureLiveActorAiBindingForState(
+    const Battle::Ai::ActorAiState* source) {
+  if (source == nullptr) return std::nullopt;
+  const auto& handles = LiveActorHandles();
+  for (std::size_t slot = 0; slot < kSpawnActorSlots; ++slot) {
+    const auto binding = handles.AiBinding(handles.AllocatedAt(slot));
+    if (binding && handles.ResolveAiBinding(*binding) == source) {
+      return binding;
+    }
+  }
+  return std::nullopt;
+}
+
 Battle::Ai::ActorAiState* ResolveLiveActorAiBinding(ActorAiBinding binding) {
   return LiveActorHandles().ResolveAiBinding(binding);
 }

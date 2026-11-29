@@ -73,6 +73,8 @@ void FindLiveNearestActiveWaypoint(
 void UpdateLiveWaypointPatrol(VS::Battle::Ai::FrameContext& frame,
                               VS::Battle::Ai::PatrolView* state) {
   Require(state != nullptr, "AI patrol requires an AI state");
+  const FrameActorBinding binding(frame, reinterpret_cast<AiState*>(state));
+  state = reinterpret_cast<PatrolView*>(&binding.RequireCurrent());
   PatrolCursor cursor{.index = state->index,
                       .row = state->row,
                       .rate = state->rate,
@@ -94,5 +96,6 @@ void UpdateLiveWaypointPatrol(VS::Battle::Ai::FrameContext& frame,
   state->destination.tile.tile_x = target.x;
   state->destination.tile.tile_z = target.z;
   DispatchLiveAiLocomotionMode(frame, state, 0, 0);
+  static_cast<void>(binding.RequireCurrent());
 }
 }  // namespace VS::Battle::Ai

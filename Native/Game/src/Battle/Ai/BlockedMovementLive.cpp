@@ -125,7 +125,11 @@ class LiveBlockedMovementWorld final
     : public LiveFrameWorld<BlockedMovementWorld> {
  public:
   LiveBlockedMovementWorld(FrameContext& frame, AiState& state)
-      : LiveFrameWorld(frame), state_(state) {}
+      : LiveFrameWorld(frame), state_(state), binding_(frame, &state) {}
+
+  [[nodiscard]] AiState& StateForMutation() const {
+    return binding_.RequireCurrent();
+  }
 
   [[nodiscard]] NavigationDirectionCodes DirectionCodes() const override {
     return LiveDirectionCodes(Frame());
@@ -154,12 +158,13 @@ class LiveBlockedMovementWorld final
  private:
   template <typename Call>
   void Run(BlockedMover& mover, Call&& call) {
-    Store(mover, state_);
+    Store(mover, StateForMutation());
     call();
-    mover = Load(state_);
+    mover = Load(StateForMutation());
   }
 
   AiState& state_;
+  FrameActorBinding binding_;
 };
 }  // namespace
 
@@ -206,9 +211,9 @@ int TryRecoverLiveBlockedMovement(VS::Battle::Ai::FrameContext& frame,
   Require(state != nullptr, "AI blocked movement requires an AI state");
   auto& ai_state = *reinterpret_cast<AiState*>(state);
   LiveBlockedMovementWorld world(frame, ai_state);
-  auto mover = Load(ai_state);
+  auto mover = Load(world.StateForMutation());
   const auto recovered = TryRecoverBlockedMovement(world, mover);
-  Store(mover, ai_state);
+  Store(mover, world.StateForMutation());
   Require(recovered.has_value(),
           "AI blocked movement refused its detour direction");
   return *recovered ? 1 : 0;

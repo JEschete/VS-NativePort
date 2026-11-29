@@ -45,7 +45,7 @@ static_assert(std::size(VS::Battle::Ai::actorAiStates) ==
 class LiveExecution final : public LiveFrameWorld<ActionExecutionWorld> {
  public:
   LiveExecution(FrameContext& frame, State& state)
-      : LiveFrameWorld(frame), state_(state) {}
+      : LiveFrameWorld(frame), binding_(frame, &state) {}
   std::optional<std::size_t> Handle(
       VS::Battle::Ai::ActionCandidateRecord* candidate) const {
     if (candidate == nullptr) return std::nullopt;
@@ -54,33 +54,33 @@ class LiveExecution final : public LiveFrameWorld<ActionExecutionWorld> {
     candidates_.push_back(candidate);
     return candidates_.size() - 1;
   }
-  int CandidateCount() const override { return state_.candidate_count; }
+  int CandidateCount() const override { return Source().candidate_count; }
   std::optional<std::size_t> RankedCandidate(std::size_t rank) const override {
-    if (rank >= std::size(state_.candidate_order)) return std::nullopt;
-    return Handle(state_.candidate_order[rank]);
+    if (rank >= std::size(Source().candidate_order)) return std::nullopt;
+    return Handle(Source().candidate_order[rank]);
   }
   std::size_t FallbackCandidate() const override {
-    return RequireDecisionValue(Handle(&state_.current_choice),
+    return RequireDecisionValue(Handle(&Source().current_choice),
                                 "AI fallback candidate is missing");
   }
   std::optional<ActionCandidate> Candidate(std::size_t handle) const override {
     if (handle >= candidates_.size()) return std::nullopt;
     return ActionCandidate(
-        std::bit_cast<ActionCandidate::Words>(*candidates_.at(handle)));
+        std::bit_cast<ActionCandidate::Words>(CandidateRecord(handle)));
   }
   void StoreCandidate(std::size_t handle,
                       const ActionCandidate& candidate) override {
-    *candidates_.at(handle) =
+    CandidateRecord(handle) =
         std::bit_cast<VS::Battle::Ai::ActionCandidateRecord>(
             candidate.RawWords());
   }
   bool CanExecute(std::size_t handle) override {
-    return CanExecuteLiveActionCandidate(&state_, candidates_.at(handle));
+    return CanExecuteLiveActionCandidate(&Source(), &CandidateRecord(handle));
   }
-  void TryEngage() override { TryEngageLiveActor(&state_); }
-  bool EngagementReady() override { return IsLiveEngagementReady(&state_); }
+  void TryEngage() override { TryEngageLiveActor(&Source()); }
+  bool EngagementReady() override { return IsLiveEngagementReady(&Source()); }
   void SelectCandidate(std::size_t handle) override {
-    state_.current_candidate = candidates_.at(handle);
+    Source().current_candidate = &CandidateRecord(handle);
     VS::Battle::Ai::candidateEngagedThisUpdate = 1;
   }
   bool TargetMoving(unsigned target) const override {
@@ -92,20 +92,20 @@ class LiveExecution final : public LiveFrameWorld<ActionExecutionWorld> {
     return NextLiveActorRandomMasked(Frame(), mask);
   }
   void IssueCommand(int command) override {
-    IssueLiveActorCommand(Frame(), &state_, command);
+    IssueLiveActorCommand(Frame(), &Source(), command);
   }
   bool RequiresCooldown(std::size_t handle) override {
-    return DoesLiveActionRequireCooldown(&state_, candidates_.at(handle));
+    return DoesLiveActionRequireCooldown(&Source(), &CandidateRecord(handle));
   }
   bool UsesRoomDelay() const override {
-    return state_.temporary_ashley_alliance == 0;
+    return Source().temporary_ashley_alliance == 0;
   }
   std::optional<std::uint8_t> RoomDelay() const override {
     if (!HasRoom()) return std::nullopt;
     return VS::Battle::Ai::roomAiState->default_action_delay;
   }
   void SetDelay(std::uint8_t delay) override {
-    state_.min_action_delay = delay;
+    Source().min_action_delay = delay;
   }
   bool HasRoom() const override {
     return VS::Battle::Ai::roomAiState != nullptr;
@@ -130,7 +130,13 @@ class LiveExecution final : public LiveFrameWorld<ActionExecutionWorld> {
   }
 
  private:
-  State& state_;
+  State& Source() const { return binding_.RequireCurrent(); }
+  ActionCandidateRecord& CandidateRecord(std::size_t handle) const {
+    static_cast<void>(Source());
+    return *candidates_.at(handle);
+  }
+
+  FrameActorBinding binding_;
   mutable std::vector<VS::Battle::Ai::ActionCandidateRecord*> candidates_;
 };
 
@@ -139,24 +145,28 @@ class LiveDecisions final : public LiveDecisionList<DecisionUpdateWorld> {
   using LiveDecisionList::LiveDecisionList;
 
   bool SelectActor(int id) override {
+    state_.reset();
     if (id < 0 || id >= kCandidateTargetSlots) return false;
     slot_ = static_cast<std::size_t>(id);
-    state_ = Frame().Actor(slot_);
-    return state_ != nullptr;
+    auto* source = Frame().Actor(slot_);
+    if (source == nullptr) return false;
+    state_.emplace(Frame(), source);
+    return true;
   }
   DecisionDispatchState State() const override {
-    return {.restricted = state_->perception_skipped != 0,
-            .partial = state_->partial_perception != 0,
-            .tile_x = state_->tile.tile.tile_x,
-            .tile_z = state_->tile.tile.tile_z,
-            .position = Core::Math::PositionOf(state_->position),
-            .point_height = state_->point_height};
+    const auto& source = Source();
+    return {.restricted = source.perception_skipped != 0,
+            .partial = source.partial_perception != 0,
+            .tile_x = source.tile.tile.tile_x,
+            .tile_z = source.tile.tile.tile_z,
+            .position = Core::Math::PositionOf(source.position),
+            .point_height = source.point_height};
   }
   int ElapsedTicks() override { return Core::ElapsedFrameCounterTicks(); }
   int TickBudget() const override { return VS::Battle::Ai::frameTickBudget; }
   void CacheTick(int tick) override { Frame().lastBudgetTick = tick; }
   void IssueCommand(int command) override {
-    IssueLiveActorCommand(Frame(), state_, command);
+    IssueLiveActorCommand(Frame(), &Source(), command);
   }
   std::optional<DecisionPlayer> Player() const override {
     const auto* ai = Frame().ActorInputs(0);
@@ -177,11 +187,11 @@ class LiveDecisions final : public LiveDecisionList<DecisionUpdateWorld> {
     return Core::Math::PositionOf(VS::Battle::actors[0]->model->position);
   }
   void StorePlayerDistance(std::uint32_t distance) override {
-    state_->distances_squared[0] = distance;
+    Source().distances_squared[0] = distance;
     RefreshLiveFrameActorInputs(Frame(), slot_);
   }
   std::optional<int> ExecutePlannedActions() override {
-    return TryExecuteCheckedLivePlannedActions(Frame(), state_);
+    return TryExecuteCheckedLivePlannedActions(Frame(), &Source());
   }
   std::optional<std::uint16_t> TileFlags(unsigned x,
                                          unsigned z) const override {
@@ -192,22 +202,29 @@ class LiveDecisions final : public LiveDecisionList<DecisionUpdateWorld> {
     return Frame().TileFlagsAt(static_cast<int>(x), static_cast<int>(z));
   }
   void ResetMovement(std::uint8_t area) override {
-    ResetLiveDecisionMovement(*state_, area);
+    ResetLiveDecisionMovement(Source(), area);
   }
   void ClearFirstDirectionWord() override { Frame().ClearDirectionTests(); }
   void DispatchMovement() override {
     DispatchLiveMovementBehavior(
         Frame(),
-        reinterpret_cast<VS::Battle::Ai::DecisionDispatchView*>(state_));
+        reinterpret_cast<VS::Battle::Ai::DecisionDispatchView*>(&Source()));
   }
   void UpdateLocomotion() override {
     UpdateLiveActorLocomotionMode(
         Frame(),
-        reinterpret_cast<VS::Battle::Ai::DecisionDispatchView*>(state_));
+        reinterpret_cast<VS::Battle::Ai::DecisionDispatchView*>(&Source()));
   }
 
  private:
-  VS::Battle::Ai::ActorAiState* state_ = nullptr;
+  ActorAiState& Source() const {
+    if (!state_) {
+      RefuseLiveDecisionInputs("AI decision update requires a selected actor");
+    }
+    return state_->RequireCurrent();
+  }
+
+  std::optional<FrameActorBinding> state_;
   std::size_t slot_ = 0;
 };
 }  // namespace

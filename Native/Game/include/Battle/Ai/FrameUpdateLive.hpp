@@ -15,6 +15,7 @@
 #include "Battle/Ai/FrameUpdate.hpp"
 #include "Battle/Ai/MovementBehavior.hpp"
 #include "Battle/Ai/NavigationPrimitives.hpp"
+#include "Battle/Ai/NavigationPrimitivesLive.hpp"
 #include "Battle/Ai/Waypoints.hpp"
 #include "Field/PlatformPlacement.hpp"
 #include "Field/TerrainHeight.hpp"
@@ -181,6 +182,22 @@ struct FrameContext : FrameWork {
  private:
   [[nodiscard]] const FrameActorGeometryInputs& Geometry(
       std::size_t slot) const;
+};
+
+// Checks the source named at entry, not a later occupant of its AI slot.
+// Caller-managed sources must remain alive until the operation returns.
+class FrameActorBinding {
+ public:
+  FrameActorBinding(const FrameContext& frame, ActorAiState* source);
+  [[nodiscard]] ActorAiState* Get() const;
+  [[nodiscard]] ActorAiState& RequireCurrent() const;
+
+ private:
+  const FrameContext& frame_;
+  ActorAiState* source_;
+  ActorAiState* owner_source_;
+  std::optional<Actors::ActorAiBinding> owner_;
+  std::optional<NavigationOverrideBinding> override_;
 };
 
 class LiveFrameOperation final : public FrameContext {

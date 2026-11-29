@@ -19,8 +19,10 @@
 #include "Battle/Ai/ActorCleanupLive.hpp"
 #include "Battle/Ai/ActorState.hpp"
 #include "Battle/Ai/AiState.hpp"
+#include "Battle/Ai/AiViews.hpp"
 #include "Battle/Ai/EngagementLive.hpp"
 #include "Battle/Ai/FrameUpdateLive.hpp"
+#include "Battle/Ai/GroundNavigationLive.hpp"
 #include "Battle/Ai/Movement.hpp"
 #include "Battle/Ai/Navigation.hpp"
 #include "Battle/Ai/NavigationPrimitivesLive.hpp"
@@ -173,6 +175,7 @@ struct ScriptedOverrideFixture : NavigationOverrideFixture {
   ~ScriptedOverrideFixture() {
     VS::Actors::ResetLiveActorHandles();
     if (source.native_pointer_18c != nullptr) {
+      VS::Battle::Ai::RetireLiveNavigationOverrideBinding(ActiveRoute());
       VS::Core::Memory::FreeLiveFromHighEnd(source.native_pointer_18c);
     }
     std::ranges::copy(saved_actors, VS::Battle::actors.begin());
@@ -865,6 +868,52 @@ TEST_CASE(
   CHECK(fixture.source.scripted_target_xz == (1400u | (1500u << 16)));
   CHECK(fixture.source.routes_by_area == 3);
   CHECK(VS::Core::Memory::GameHeap().FreeUnits() == units);
+}
+
+TEST_CASE("Scripted source bindings reject a reused override allocation",
+          "[ai][scripted-override][frame-actor-binding][issue-57]") {
+  ScriptedOverrideFixture fixture;
+  VS::Battle::Ai::SetLiveActorNavigationOverride(1, 1200, 1300);
+  VS::Battle::Ai::FrameContext frame;
+  VS::Battle::Ai::CaptureLiveActorAiQueryInputs(frame);
+  auto* first = fixture.ActiveRoute();
+  VS::Battle::Ai::FrameActorBinding captured(frame, first);
+  const auto probe = [&](auto* route) {
+    return VS::Battle::Ai::LiveCardinalPassabilityMask(
+        frame, reinterpret_cast<VS::Battle::Ai::MovementPathView*>(route),
+        [](VS::Battle::Ai::FrameContext&, VS::Battle::Ai::MovementPathView*,
+           int) { return 1; });
+  };
+  CHECK(probe(first) == 15);
+  VS::Battle::Ai::FreeLiveActorNavigationOverride(1);
+  CHECK(captured.Get() == nullptr);
+  VS::Battle::Ai::SetLiveActorNavigationOverride(1, 1400, 1500);
+  auto* second = fixture.ActiveRoute();
+  REQUIRE(second == first);
+  CHECK(captured.Get() == nullptr);
+  CHECK(probe(second) == 15);
+}
+
+TEST_CASE("Path callbacks refuse a freed and reallocated scripted source",
+          "[.ai-source-reused-override-callback]") {
+  VS::Platform::InstallCrashHandler();
+  ScriptedOverrideFixture fixture;
+  VS::Battle::Ai::SetLiveActorNavigationOverride(1, 1200, 1300);
+  VS::Battle::Ai::FrameContext frame;
+  VS::Battle::Ai::CaptureLiveActorAiQueryInputs(frame);
+  auto* source = fixture.ActiveRoute();
+  const auto replace = [](VS::Battle::Ai::FrameContext&,
+                          VS::Battle::Ai::MovementPathView* view, int) {
+    VS::Battle::Ai::FreeLiveActorNavigationOverride(1);
+    VS::Battle::Ai::SetLiveActorNavigationOverride(1, 1400, 1500);
+    REQUIRE(VS::Battle::Ai::actorAiStates[1]->native_pointer_18c ==
+            static_cast<void*>(view));
+    return 0;
+  };
+  VS::Battle::Ai::LiveCardinalPassabilityMask(
+      frame, reinterpret_cast<VS::Battle::Ai::MovementPathView*>(source),
+      replace);
+  FAIL("A path callback reloaded a successor override allocation");
 }
 
 TEST_CASE("Scripted path packing preserves every halfword and signed high bits",

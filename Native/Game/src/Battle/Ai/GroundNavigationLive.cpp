@@ -447,7 +447,11 @@ class LiveGroundRoom : public LiveRoomRegions<GroundNavigationWorld> {
 class LiveGroundWorld final : public LiveGroundRoom {
  public:
   LiveGroundWorld(FrameContext& frame, VS::Battle::Ai::ActorAiState* state)
-      : LiveGroundRoom(frame), state_(state) {}
+      : LiveGroundRoom(frame), state_(frame, state) {}
+
+  [[nodiscard]] ActorAiState& StateForMutation() const {
+    return state_.RequireCurrent();
+  }
 
   // The original passed the actor state, which the lookup ignores.
   int FindRouteGateAtTile(GroundNavigator& /*navigator*/,
@@ -529,13 +533,13 @@ class LiveGroundWorld final : public LiveGroundRoom {
 
   template <typename Operation>
   void Run(GroundNavigator& navigator, Operation operation) {
-    Require(state_ != nullptr, "AI movement code requires an AI state");
-    Store(navigator, *state_);
-    operation(*state_);
-    navigator = Load(*state_);
+    auto& state = StateForMutation();
+    Store(navigator, state);
+    operation(state);
+    navigator = Load(StateForMutation());
   }
 
-  VS::Battle::Ai::ActorAiState* state_;
+  FrameActorBinding state_;
 };
 
 // A C path test over the actor AI state, run as a direction probe.
@@ -543,19 +547,23 @@ class LivePathProbe final : public LiveFrameWorld<GroundDirectionProbe> {
  public:
   LivePathProbe(FrameContext& frame, VS::Battle::Ai::ActorAiState& state,
                 PathTest test)
-      : LiveFrameWorld(frame), state_(state), test_(test) {
+      : LiveFrameWorld(frame), state_(frame, &state), test_(test) {
     Require(test != nullptr, "AI path probe requires a native callback");
+  }
+  [[nodiscard]] ActorAiState& StateForMutation() const {
+    return state_.RequireCurrent();
   }
   [[nodiscard]] std::optional<int> Probe(GroundNavigator& navigator,
                                          int direction) override {
-    Store(navigator, state_);
-    const int result = test_(Frame(), PathView(state_), direction);
-    navigator = Load(state_);
+    auto& state = StateForMutation();
+    Store(navigator, state);
+    const int result = test_(Frame(), PathView(state), direction);
+    navigator = Load(StateForMutation());
     return result;
   }
 
  private:
-  VS::Battle::Ai::ActorAiState& state_;
+  FrameActorBinding state_;
   PathTest test_;
 };
 
@@ -564,9 +572,9 @@ template <typename Routine>
 auto Update(FrameContext& frame, VS::Battle::Ai::ActorAiState& state,
             Routine routine) {
   LiveGroundWorld world(frame, &state);
-  auto navigator = Load(state);
+  auto navigator = Load(world.StateForMutation());
   auto result = routine(world, navigator);
-  Store(navigator, state);
+  Store(navigator, world.StateForMutation());
   return result;
 }
 }  // namespace
@@ -639,9 +647,9 @@ int LiveCardinalPassabilityMask(VS::Battle::Ai::FrameContext& frame,
                                 PathTest test) {
   auto& state = State(view);
   LivePathProbe probe(frame, state, test);
-  auto navigator = Load(state);
+  auto navigator = Load(probe.StateForMutation());
   const auto mask = CardinalPassabilityMask(navigator, probe);
-  Store(navigator, state);
+  Store(navigator, probe.StateForMutation());
   return Required(mask, "AI cardinal passability probe refused");
 }
 

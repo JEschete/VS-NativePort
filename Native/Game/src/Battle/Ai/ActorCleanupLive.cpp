@@ -23,6 +23,7 @@
 #include "Battle/Ai/GroundNavigationLive.hpp"
 #include "Battle/Ai/LiveRequire.hpp"
 #include "Battle/Ai/Navigation.hpp"
+#include "Battle/Ai/NavigationPrimitivesLive.hpp"
 #include "Battle/Ai/OrbitingBoss.hpp"
 #include "Battle/Ai/Perception.hpp"
 #include "Battle/Damage.hpp"
@@ -215,8 +216,9 @@ class LiveCleanupHost final : public ActorCleanupHost {
   }
   void FreeNavigationOverride(int actor_id) override {
     VS::Battle::Ai::ActorAiState& state = *StateAt(actor_id);
-    void* route = state.native_pointer_18c;
+    auto* route = static_cast<ActorAiState*>(state.native_pointer_18c);
     state.native_pointer_18c = nullptr;
+    RetireLiveNavigationOverrideBinding(route);
     VS::Core::Memory::FreeLiveFromHighEnd(route);
   }
   void ClearContactOccupancy(int contact) override {
