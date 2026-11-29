@@ -808,6 +808,22 @@ TEST_CASE(
         before);
 }
 
+TEST_CASE("Native candidate hit weighting accepts an explicit result workspace",
+          "[ai][planning][candidate-evaluation-live]") {
+  SimulationResultsFixture fixture;
+  VS::Battle::Ai::ActionCandidateRecord candidate{};
+  candidate.target_id = 3;
+  fixture.workspace->target_count = 1;
+  fixture.workspace->targets[0].target_actor = 3;
+  fixture.workspace->targets[0].hit_threshold = 64;
+  VS::Battle::Ai::planningWorkspace = nullptr;
+
+  REQUIRE(VS::Battle::Ai::UpdateLiveCandidateHitWeight(fixture.request,
+                                                       &candidate));
+  CHECK(candidate.weight == 82);
+  CHECK(VS::Battle::Ai::planningWorkspace == nullptr);
+}
+
 TEST_CASE(
     "Native candidate evaluation owns its snapshot and preserves packed fields",
     "[ai][planning][candidate-evaluation-live]") {

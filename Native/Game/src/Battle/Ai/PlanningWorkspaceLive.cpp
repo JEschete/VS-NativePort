@@ -87,15 +87,19 @@ VS::Battle::ActorStats& StatsOf(const VS::Battle::Actor& actor) {
 
 class LiveActionPlanningRoom final : public LiveFrameWorld<ActionPlanningRoom> {
  public:
-  LiveActionPlanningRoom(FrameContext& frame, ActionRequestRecord* request)
+  LiveActionPlanningRoom(FrameContext& frame, ActionRequestRecord* request,
+                         PlanningWorkspace& workspace)
       : LiveFrameWorld(frame),
         request_(request),
-        record_(reinterpret_cast<VS::Battle::Ai::ReactionRecord*>(request)) {}
-  LiveActionPlanningRoom(FrameContext& frame, const CombatActionResult& result)
+        record_(reinterpret_cast<VS::Battle::Ai::ReactionRecord*>(request)),
+        result_workspace_(&workspace.result) {}
+  LiveActionPlanningRoom(FrameContext& frame, const CombatActionResult& result,
+                         PlanningWorkspace& workspace)
       : LiveFrameWorld(frame),
         request_(nullptr),
         record_(nullptr),
-        combat_(&result) {}
+        combat_(&result),
+        result_workspace_(&workspace.result) {}
 
   void ResetReadiness() override {
     auto* room = Frame().RoomForMutation();
@@ -154,7 +158,7 @@ class LiveActionPlanningRoom final : public LiveFrameWorld<ActionPlanningRoom> {
 
   [[nodiscard]] bool BuildActorPlan(const PlanningActor& actor) override {
     auto& plan = AiStateOf(actor.slot);
-    BuildLiveActorActionPlan(Frame(), &plan);
+    BuildLiveActorActionPlan(Frame(), &plan, result_workspace_);
     return plan.temporary_ashley_alliance != 0;
   }
 
@@ -177,6 +181,7 @@ class LiveActionPlanningRoom final : public LiveFrameWorld<ActionPlanningRoom> {
   const ActionRequestRecord* request_;
   VS::Battle::Ai::ReactionRecord* record_;
   const CombatActionResult* combat_ = nullptr;
+  ActionRequestRecord* result_workspace_;
 };
 
 }  // namespace
@@ -191,7 +196,7 @@ int RebuildLiveActorActionPlans(ActionRequestRecord* request) {
   CaptureLiveActorAiQueryInputs(frame);
   PlanningWorkspace workspace;
   const BoundPlanningWorkspace binding(workspace);
-  LiveActionPlanningRoom room(frame, request);
+  LiveActionPlanningRoom room(frame, request, workspace);
   std::optional<PlanningRequest> planning;
   if (request != nullptr) {
     planning = PlanningRequestOf(*request);
@@ -205,7 +210,7 @@ int RebuildLiveCombatActionPlans(const CombatActionResult& result) {
   CaptureLiveActorAiQueryInputs(frame);
   PlanningWorkspace workspace;
   const BoundPlanningWorkspace binding(workspace);
-  LiveActionPlanningRoom room(frame, result);
+  LiveActionPlanningRoom room(frame, result, workspace);
   const auto source = LiveCombatTarget(result.source);
   RebuildActorActionPlans(
       room, PlanningRequest{source.target_actor, source.targets_position});

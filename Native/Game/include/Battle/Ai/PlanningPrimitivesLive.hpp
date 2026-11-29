@@ -34,14 +34,31 @@ std::optional<bool> RefreshLiveActionCandidateReadiness(
     VS::Battle::Ai::FrameContext& frame, VS::Battle::Ai::ActorAiState* state);
 bool ApplyLiveSimulatedActionResults(
     std::span<VS::Battle::Ai::ActionTiming, kBattleActorSlotCount> rows);
+bool ApplyLiveSimulatedActionResults(
+    VS::Battle::ActionRequestRecord* result_workspace,
+    std::span<VS::Battle::Ai::ActionTiming, kBattleActorSlotCount> rows);
 bool SimulateLiveActionCandidate(
+    VS::Battle::Ai::ActorAiState* state,
+    std::span<VS::Battle::Ai::ActionTiming, kBattleActorSlotCount> rows,
+    const VS::Battle::Ai::ActionCandidateRecord* candidate,
+    CandidateSimulationMode mode);
+bool SimulateLiveActionCandidate(
+    VS::Battle::ActionRequestRecord* result_workspace,
     VS::Battle::Ai::ActorAiState* state,
     std::span<VS::Battle::Ai::ActionTiming, kBattleActorSlotCount> rows,
     const VS::Battle::Ai::ActionCandidateRecord* candidate,
     CandidateSimulationMode mode);
 bool UpdateLiveCandidateHitWeight(
     VS::Battle::Ai::ActionCandidateRecord* candidate);
+bool UpdateLiveCandidateHitWeight(
+    VS::Battle::ActionRequestRecord* result_workspace,
+    VS::Battle::Ai::ActionCandidateRecord* candidate);
 bool EvaluateLiveActionCandidate(
+    VS::Battle::Ai::ActorAiState* state,
+    VS::Battle::Ai::ActionCandidateRecord* candidate, int simulation_mode,
+    const VS::Battle::ActionDefinition* action);
+bool EvaluateLiveActionCandidate(
+    VS::Battle::ActionRequestRecord* result_workspace,
     VS::Battle::Ai::ActorAiState* state,
     VS::Battle::Ai::ActionCandidateRecord* candidate, int simulation_mode,
     const VS::Battle::ActionDefinition* action);
@@ -85,6 +102,10 @@ void EnumerateLiveActionCandidates(VS::Battle::Ai::ActorAiState* state,
 void EnumerateLiveActionCandidates(VS::Battle::Ai::FrameContext& frame,
                                    VS::Battle::Ai::ActorAiState* state,
                                    std::int32_t readiness_threshold);
+void EnumerateLiveActionCandidates(
+    VS::Battle::Ai::FrameContext& frame, VS::Battle::Ai::ActorAiState* state,
+    std::int32_t readiness_threshold,
+    VS::Battle::ActionRequestRecord* result_workspace);
 void CopyLiveActionCandidate(
     VS::Battle::Ai::ActionCandidateRecord* destination,
     const VS::Battle::Ai::ActionCandidateRecord* source);
@@ -98,6 +119,9 @@ void AppendLiveActionCandidate(
 void SortLiveActionCandidates(VS::Battle::Ai::ActionPlanView* state);
 void BuildLiveActorActionPlan(VS::Battle::Ai::FrameContext& frame,
                               VS::Battle::Ai::ActorAiState* state);
+void BuildLiveActorActionPlan(
+    VS::Battle::Ai::FrameContext& frame, VS::Battle::Ai::ActorAiState* state,
+    VS::Battle::ActionRequestRecord* result_workspace);
 // A null request is a no-op, as in the original.
 void ReconcileLiveCompletedActionPlan(
     const VS::Battle::ActionRequestRecord* request);
