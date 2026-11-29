@@ -1092,8 +1092,21 @@ TEST_CASE("Aimed candidate target positions come from the captured frame model",
   frame.models[3] = snapshot;
   CHECK((VS::Battle::Ai::CaptureLiveCandidateTargetPosition(frame, 3) ==
          VS::Battle::TargetPoint{10, 20, 30, 0}));
+  VS::Battle::Ai::FrameContext second_frame;
+  second_frame.room_generation = frame.room_generation;
+  second_frame.planning_actors = planning;
+  snapshot.position.x = 40;
+  snapshot.position.y = 50;
+  snapshot.position.z = 60;
+  second_frame.models[3] = snapshot;
+  CHECK((VS::Battle::Ai::CaptureLiveCandidateTargetPosition(second_frame, 3) ==
+         VS::Battle::TargetPoint{40, 50, 60, 0}));
+  CHECK((VS::Battle::Ai::CaptureLiveCandidateTargetPosition(frame, 3) ==
+         VS::Battle::TargetPoint{10, 20, 30, 0}));
   VS::Battle::actors[3] = &replacement_actor;
   CHECK_FALSE(VS::Battle::Ai::CaptureLiveCandidateTargetPosition(frame, 3));
+  CHECK_FALSE(
+      VS::Battle::Ai::CaptureLiveCandidateTargetPosition(second_frame, 3));
   CHECK_FALSE(VS::Battle::Ai::CaptureLiveCandidateTargetPosition(frame, 16));
   ++frame.room_generation;
   CHECK_FALSE(VS::Battle::Ai::CaptureLiveCandidateTargetPosition(frame, 3));
