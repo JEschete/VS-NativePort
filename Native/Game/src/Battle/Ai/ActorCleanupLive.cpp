@@ -2,6 +2,7 @@
 // Live binding for the actor cleanup (ActorCleanup.cpp).
 #include "Battle/Ai/ActorCleanupLive.hpp"
 
+#include <algorithm>
 #include <bit>
 #include <cstddef>
 #include <cstdint>
@@ -11,6 +12,7 @@
 #include <optional>
 #include <span>
 #include <type_traits>
+#include <utility>
 
 #include "Actors/ActorRecord.hpp"
 #include "Actors/ActorSpawningLive.hpp"
@@ -118,6 +120,18 @@ CleanupRoom LoadRoom(const FrameRoomInputs& room) {
           .special_actors = room.special_actors};
 }
 
+bool MatchesCapturedRoom(const CleanupRoom& live,
+                         const FrameRoomInputs& captured) {
+  return live.max_x == captured.bounds.max_x &&
+         live.max_z == captured.bounds.max_z &&
+         live.min_x == captured.bounds.min_x &&
+         live.min_z == captured.bounds.min_z &&
+         live.flags == captured.contact_mask &&
+         live.engaged_mask == captured.engagement.engaged_mask &&
+         live.engaged_count == captured.engagement.engaged_count &&
+         live.special_actors == captured.special_actors;
+}
+
 void StoreRoomFields(const CleanupRoom& room,
                      VS::Battle::Ai::RoomAiState& target) {
   target.reserved_e_prefix[0] = room.flags;
@@ -182,14 +196,7 @@ class LiveCleanupHost final : public ActorCleanupHost {
               "AI teardown cannot publish to a retired room");
       const auto live = LoadRoom(*target);
       auto& captured = *frame_->room;
-      Require(live.max_x == captured.bounds.max_x &&
-                  live.max_z == captured.bounds.max_z &&
-                  live.min_x == captured.bounds.min_x &&
-                  live.min_z == captured.bounds.min_z &&
-                  live.flags == captured.contact_mask &&
-                  live.engaged_mask == captured.engagement.engaged_mask &&
-                  live.engaged_count == captured.engagement.engaged_count &&
-                  live.special_actors == captured.special_actors,
+      Require(MatchesCapturedRoom(live, captured),
               "AI teardown conflicts with changed captured room inputs");
       StoreRoomFields(room, *target);
       captured.contact_mask = room.flags;
@@ -432,18 +439,51 @@ void ForceReleaseLiveActorAiReservations(int actor_id) {
 }
 
 void ReleaseLiveActorAiReservations(FrameContext& frame, ActorAiState* state) {
-  Require(state != nullptr && VS::Battle::Ai::roomAiState != nullptr &&
+  Require(state != nullptr && frame.room.has_value() &&
               frame.RoomBindingIsCurrent(),
-          "AI reservation release requires actor and current room state");
+          "AI reservation release requires actor and captured room state");
+  auto* target = frame.RoomForMutation();
+  Require(target != nullptr,
+          "AI reservation release cannot publish to a retired room");
+  auto& captured_room = *frame.room;
+  const CleanupRoom live_room = LoadRoom(*target);
+  Require(MatchesCapturedRoom(live_room, captured_room),
+          "AI reservation release conflicts with changed captured room inputs");
+  CleanupRoom room = LoadRoom(captured_room);
+
   ReservationState reservations = LoadReservations(*state);
-  CleanupRoom room = LoadRoom(*VS::Battle::Ai::roomAiState);
-  Require(ReleaseActorAiReservations(reservations, room, LiveTileFlags()),
+  std::optional<Field::TerrainCells> tile_flags = frame.tileFlags;
+  const auto live_flags = LiveTileFlags();
+  std::span<std::uint16_t> working_flags;
+  if (tile_flags.has_value()) {
+    Require(!live_flags.empty(),
+            "AI reservation release lost its captured tile flag map");
+    const auto& captured_tiles = *frame.tileFlags;
+    const std::span<const std::uint16_t> captured_flags(&captured_tiles[0][0],
+                                                        kTileFlagCells);
+    Require(
+        std::equal(live_flags.begin(), live_flags.end(),
+                   captured_flags.begin()),
+        "AI reservation release conflicts with changed captured tile flags");
+    auto& working = *tile_flags;
+    working_flags = {&working[0][0], kTileFlagCells};
+  } else {
+    Require(live_flags.empty(),
+            "AI reservation release requires captured tile flag inputs");
+  }
+  Require(ReleaseActorAiReservations(reservations, room, working_flags),
           "AI reservation release requires a room range inside the tile "
           "grid");
+
+  StoreRoomFields(room, *target);
+  captured_room.contact_mask = room.flags;
+  captured_room.engagement.engaged_mask = room.engaged_mask;
+  captured_room.engagement.engaged_count = room.engaged_count;
+  if (!live_flags.empty()) {
+    std::copy(working_flags.begin(), working_flags.end(), live_flags.begin());
+  }
   state->on_moving_platform = reservations.navigation_reset;
-  StoreRoomFields(room, *VS::Battle::Ai::roomAiState);
-  RefreshLiveFrameTileFlags(frame);
-  RefreshLiveFrameRoomInputs(frame);
+  frame.tileFlags = std::move(tile_flags);
 }
 
 void FreeLiveActorAiState(VS::Battle::Actor* actor) {

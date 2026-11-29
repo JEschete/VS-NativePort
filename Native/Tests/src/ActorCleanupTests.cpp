@@ -125,6 +125,13 @@ struct CleanupFixture {
             VS::Actors::LiveActorIdentity(&actors[index]));
     return state;
   }
+
+  void CaptureCleanupInputs() {
+    frame.room =
+        VS::Battle::Ai::CaptureFrameRoomInputs(VS::Battle::Ai::roomAiState);
+    frame.tileFlags =
+        VS::Field::CaptureTerrainCells(VS::Battle::Ai::tileFlagMap);
+  }
 };
 
 void CheckRetiredAiOwnership(const CleanupFixture& fixture,
@@ -278,15 +285,25 @@ TEST_CASE(
   auto* state = fixture.AllocateState(1);
   fixture.flags[7][4] = 0xFFFF;
   state->on_moving_platform = 7;
+  fixture.CaptureCleanupInputs();
   VS::Battle::Ai::ReleaseLiveActorAiReservations(fixture.frame, state);
   CHECK(state->on_moving_platform == 0);
   CHECK(fixture.flags[7][4] == 0xFF7F);
+  CHECK(fixture.frame.TileFlagsAt(4, 7) == 0xFF7F);
   VS::Battle::Ai::ForceReleaseLiveActorAiReservations(2);
   CHECK(state->on_moving_platform == 1);
   fixture.room.max_tile_z = 5;
   fixture.flags[7][4] = 0xFFFF;
+  fixture.CaptureCleanupInputs();
   VS::Battle::Ai::ReleaseLiveActorAiReservations(fixture.frame, state);
   CHECK(fixture.flags[7][4] == 0xFFFF);
+  VS::Battle::Ai::tileFlagMap = nullptr;
+  fixture.room.max_tile_z = 12;
+  state->on_moving_platform = 1;
+  fixture.CaptureCleanupInputs();
+  VS::Battle::Ai::ReleaseLiveActorAiReservations(fixture.frame, state);
+  CHECK(state->on_moving_platform == 0);
+  VS::Battle::Ai::tileFlagMap = fixture.flags;
   VS::Battle::Ai::FreeLiveActorAiState(&fixture.actors[1]);
 }
 

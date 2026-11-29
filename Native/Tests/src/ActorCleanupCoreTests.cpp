@@ -784,6 +784,8 @@ TEST_CASE("Live reservation release reads the room's tile range bytes",
   VS::Battle::Ai::tileFlagMap = flags;
   VS::Battle::Ai::roomAiState = &room;
   ai::FrameContext frame;
+  frame.room = ai::CaptureFrameRoomInputs(&room);
+  frame.tileFlags = VS::Field::CaptureTerrainCells(flags);
   ai::ReleaseLiveActorAiReservations(frame, state.get());
   VS::Battle::Ai::tileFlagMap = saved_flags;
   VS::Battle::Ai::roomAiState = saved_room;
