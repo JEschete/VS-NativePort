@@ -648,8 +648,12 @@ int func_800F9800(void) {
         workspace = (copy_to_native.REPO / r"Native\Game\src\Battle\Ai\PlanningWorkspaceLive.cpp").read_text(
             encoding="utf-8")
         self.assertIn(
-            "EnumerateLiveActionCandidates(Frame(), &state_, threshold);", live)
-        self.assertIn("BuildLiveActorActionPlan(Frame(), &plan);", workspace)
+            "EnumerateLiveActionCandidates(Frame(), &state_, threshold,\n"
+            "                                  result_workspace_);",
+            live)
+        self.assertIn(
+            "BuildLiveActorActionPlan(Frame(), &plan, result_workspace_);",
+            workspace)
         self.assertNotIn("Battle_Ai_BuildActorActionPlan(", workspace)
         self.assertIn("ReconcileLiveCompletedActionPlan(request_);", workspace)
         self.assertNotIn("Battle_Ai_ReconcileCompletedActionPlan(", workspace)
