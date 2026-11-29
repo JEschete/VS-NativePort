@@ -30,6 +30,7 @@ void SetLiveTemporaryAwarenessIndicator(VS::Battle::Ai::ActorAiState* state,
     const VS::Battle::Ai::ActorAiState* state);
 void UpdateLiveTemporaryAwarenessIndicator(
     VS::Battle::Ai::PerceptionUpdateView* state);
+[[nodiscard]] VS::Battle::Ai::FrameContext CaptureLiveEngagementFrame();
 void CaptureLiveEngagedListInputs(VS::Battle::Ai::FrameContext& frame);
 // The battle action flow passes the player's target here, so an ID outside
 // the AI state table is ignored with a diagnostic rather than aborting.

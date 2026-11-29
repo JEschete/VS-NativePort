@@ -465,6 +465,9 @@ VS::Battle::Ai::FrameContext CaptureCurrentEngagementFrame() {
       VS::Battle::Ai::CaptureFrameRoomInputs(VS::Battle::Ai::roomAiState);
   frame.candidate_engaged_this_update =
       VS::Battle::Ai::candidateEngagedThisUpdate;
+  VS::Battle::Ai::CaptureLiveFrameActorBindings(frame);
+  frame.roster = VS::Battle::Ai::CaptureLiveFrameRoster();
+  VS::Battle::Ai::CaptureLiveEngagedListInputs(frame);
   return frame;
 }
 
@@ -513,6 +516,10 @@ bool EngagementMembershipChanged(const EngagementRoster& before,
          before.engaged_count != after.engaged_count;
 }
 }  // namespace
+
+VS::Battle::Ai::FrameContext CaptureLiveEngagementFrame() {
+  return CaptureCurrentEngagementFrame();
+}
 
 void CaptureLiveEngagedListInputs(VS::Battle::Ai::FrameContext& frame) {
   frame.engaged_list.reset();
@@ -650,20 +657,16 @@ bool TryEngageLiveActor(VS::Battle::Ai::FrameContext& frame,
 }
 
 void UnlinkLiveEngagedActor(VS::Battle::Ai::ActorAiState* pointer) {
-  VS::Battle::Ai::ActorAiState& state = StateOf(pointer);
-  Require(state.actor_id < kEngagementActorSlots &&
-              VS::Battle::Ai::actorAiStates[state.actor_id] == &state,
-          "AI engaged-list removal requires the AI state table's entry");
-  Require(state.actor != nullptr && VS::Battle::Ai::roomAiState != nullptr,
-          "AI engaged-list removal requires the actor and room state");
-  LiveEngagedList list(*VS::Battle::Ai::roomAiState);
-  Require(UnlinkEngagedActor(list, state.actor_id),
-          "AI engaged-list removal requires a list without repeats");
+  auto frame = CaptureCurrentEngagementFrame();
+  UnlinkLiveEngagedActorInFrame(frame, pointer);
 }
 
 void UnlinkLiveEngagedActorInFrame(VS::Battle::Ai::FrameContext& frame,
                                    VS::Battle::Ai::ActorAiState* pointer) {
   VS::Battle::Ai::ActorAiState& state = StateOf(pointer);
+  Require(state.actor_id < kEngagementActorSlots &&
+              frame.Actor(state.actor_id) == &state,
+          "AI engaged-list removal requires its captured actor binding");
   Require(frame.engaged_list.has_value(),
           "AI engaged-list removal requires captured link inputs");
   UnlinkFrameEngagedActor(frame, state.actor_id);
@@ -675,10 +678,8 @@ void UnlinkLiveActorInstanceFromEngagement(Actors::SpawnedActor actor) {
   Require(slot && state != nullptr && VS::Battle::Ai::roomAiState != nullptr,
           "AI engaged-list removal requires an owned state and room");
   if (!slot) return;
-  LiveEngagedList list(*VS::Battle::Ai::roomAiState, actor,
-                       static_cast<int>(*slot), state);
-  Require(UnlinkEngagedActor(list, static_cast<int>(*slot)),
-          "AI engaged-list removal requires a list without repeats");
+  auto frame = CaptureCurrentEngagementFrame();
+  UnlinkLiveEngagedActorInFrame(frame, state);
 }
 
 void UpdateLiveEngagementBuildup(VS::Battle::Ai::ActorAiState* pointer) {
@@ -703,11 +704,8 @@ void UpdateLiveEngagementBuildupInFrame(VS::Battle::Ai::FrameContext& frame,
 }
 
 void AnimateLiveEngagementPhase() {
-  Require(VS::Battle::Ai::roomAiState != nullptr,
-          "AI engagement animation requires room state");
-  LiveEngagedList list(*VS::Battle::Ai::roomAiState);
-  Require(AnimateEngagementPhase(list),
-          "AI engagement animation requires a list without repeats");
+  auto frame = CaptureCurrentEngagementFrame();
+  AnimateLiveEngagementPhaseInFrame(frame);
 }
 
 void AnimateLiveEngagementPhaseInFrame(VS::Battle::Ai::FrameContext& frame) {

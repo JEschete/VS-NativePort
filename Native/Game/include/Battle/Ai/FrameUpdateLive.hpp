@@ -30,6 +30,7 @@ struct ActorStats;
 
 namespace VS::Battle::Ai {
 struct ActorAiState;
+struct FrameContext;
 struct ModelStatePrefix;
 struct RoomAiState;
 struct PerceptionUpdateView;
@@ -154,6 +155,7 @@ struct FrameEngagedListInputs {
 
 using FrameRosterCapture = std::expected<FrameRosterSnapshot, std::string>;
 [[nodiscard]] FrameRosterCapture CaptureLiveFrameRoster();
+void CaptureLiveFrameActorBindings(FrameContext& frame);
 
 struct FrameWork {
   int movementResult = 0;

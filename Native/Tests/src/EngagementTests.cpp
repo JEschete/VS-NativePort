@@ -77,6 +77,8 @@ struct EngagementFixture {
               ids[index], &actors[index], VS::Actors::ActorShape::kEquipped) !=
           VS::Actors::SpawnedActor::kNone);
       VS::Battle::Ai::actorAiStates[ids[index]] = &states[index];
+      REQUIRE(VS::Actors::BindLiveActorAiState(
+          VS::Actors::LiveActorIdentity(&actors[index]), &states[index]));
     }
     for (std::size_t index = 1; index < actors.size(); ++index) {
       actors[index - 1].next = VS::Actors::LiveActorIdentity(&actors[index]);
@@ -133,9 +135,7 @@ struct EngagementFixture {
   VS::Battle::Ai::FrameContext CaptureFrame() {
     VS::Battle::Ai::FrameContext frame;
     frame.room = VS::Battle::Ai::CaptureFrameRoomInputs(&room);
-    for (auto& state : states) {
-      frame.actors[state.actor_id] = &state;
-    }
+    VS::Battle::Ai::CaptureLiveFrameActorBindings(frame);
     frame.roster = VS::Battle::Ai::CaptureLiveFrameRoster();
     if (!frame.roster) throw std::logic_error(frame.roster.error());
     VS::Battle::Ai::CaptureLiveEngagedListInputs(frame);

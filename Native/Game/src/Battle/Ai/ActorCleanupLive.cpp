@@ -107,6 +107,17 @@ CleanupRoom LoadRoom(const VS::Battle::Ai::RoomAiState& room) {
   return loaded;
 }
 
+CleanupRoom LoadRoom(const FrameRoomInputs& room) {
+  return {.max_x = room.bounds.max_x,
+          .max_z = room.bounds.max_z,
+          .min_x = room.bounds.min_x,
+          .min_z = room.bounds.min_z,
+          .flags = room.contact_mask,
+          .engaged_mask = room.engagement.engaged_mask,
+          .engaged_count = room.engagement.engaged_count,
+          .special_actors = room.special_actors};
+}
+
 void StoreRoomFields(const CleanupRoom& room,
                      VS::Battle::Ai::RoomAiState& target) {
   target.reserved_e_prefix[0] = room.flags;
@@ -127,6 +138,11 @@ class LiveCleanupHost final : public ActorCleanupHost {
       : owner_(owner),
         owner_slot_(slot),
         owner_state_(Actors::LiveActorAiState(owner)) {}
+  LiveCleanupHost(FrameContext& frame, Actors::SpawnedActor owner, int slot)
+      : owner_(owner),
+        owner_slot_(slot),
+        owner_state_(Actors::LiveActorAiState(owner)),
+        frame_(&frame) {}
 
   [[nodiscard]] bool HasTileFlagMap() const override {
     return VS::Battle::Ai::tileFlagMap != nullptr;
@@ -147,10 +163,40 @@ class LiveCleanupHost final : public ActorCleanupHost {
     StateAt(actor_id)->on_moving_platform = state.navigation_reset;
   }
   [[nodiscard]] std::optional<CleanupRoom> Room() const override {
+    if (frame_ != nullptr) {
+      if (!frame_->room.has_value()) return std::nullopt;
+      Require(frame_->RoomForMutation() != nullptr,
+              "AI teardown lost its captured room");
+      return LoadRoom(*frame_->room);
+    }
     if (VS::Battle::Ai::roomAiState == nullptr) return std::nullopt;
     return LoadRoom(*VS::Battle::Ai::roomAiState);
   }
   void StoreRoom(const CleanupRoom& room) override {
+    if (frame_ != nullptr) {
+      Require(frame_->room.has_value(),
+              "AI teardown requires captured room inputs");
+      auto* target = frame_->RoomForMutation();
+      Require(target != nullptr,
+              "AI teardown cannot publish to a retired room");
+      const auto live = LoadRoom(*target);
+      auto& captured = *frame_->room;
+      Require(live.max_x == captured.bounds.max_x &&
+                  live.max_z == captured.bounds.max_z &&
+                  live.min_x == captured.bounds.min_x &&
+                  live.min_z == captured.bounds.min_z &&
+                  live.flags == captured.contact_mask &&
+                  live.engaged_mask == captured.engagement.engaged_mask &&
+                  live.engaged_count == captured.engagement.engaged_count &&
+                  live.special_actors == captured.special_actors,
+              "AI teardown conflicts with changed captured room inputs");
+      StoreRoomFields(room, *target);
+      captured.contact_mask = room.flags;
+      captured.engagement.engaged_mask = room.engaged_mask;
+      captured.engagement.engaged_count = room.engaged_count;
+      captured.special_actors = room.special_actors;
+      return;
+    }
     StoreRoomFields(room, *VS::Battle::Ai::roomAiState);
   }
   [[nodiscard]] std::optional<int> LinkedActor(int actor_id) const override {
@@ -225,7 +271,11 @@ class LiveCleanupHost final : public ActorCleanupHost {
     ClearLiveAiContactOccupancy(contact);
   }
   void Disengage(int actor_id) override {
-    DisengageLiveActor(StateAt(actor_id));
+    if (frame_ != nullptr) {
+      DisengageLiveActorInFrame(*frame_, StateAt(actor_id));
+    } else {
+      DisengageLiveActor(StateAt(actor_id));
+    }
   }
   void ResetAwarenessIndicator(int actor_id) override {
     ResetLiveActorAwarenessIndicator(
@@ -233,6 +283,10 @@ class LiveCleanupHost final : public ActorCleanupHost {
             StateAt(actor_id)));
   }
   void UnlinkEngagedActor(int actor_id) override {
+    if (frame_ != nullptr) {
+      UnlinkLiveEngagedActorInFrame(*frame_, StateAt(actor_id));
+      return;
+    }
     if (owner_ != Actors::SpawnedActor::kNone && actor_id == owner_slot_) {
       UnlinkLiveActorInstanceFromEngagement(owner_);
     } else {
@@ -284,6 +338,7 @@ class LiveCleanupHost final : public ActorCleanupHost {
   Actors::SpawnedActor owner_ = Actors::SpawnedActor::kNone;
   int owner_slot_ = -1;
   ActorAiState* owner_state_ = nullptr;
+  FrameContext* frame_ = nullptr;
 };
 
 class LiveReactionDelay final : public LiveFrameWorld<ReactionDelayHost> {
@@ -403,7 +458,8 @@ void FreeLiveActorInstanceAi(Actors::SpawnedActor identity,
                          .command_flags = actor->command_flags,
                          .sub_type = actor->sub_type,
                          .kind = static_cast<std::uint8_t>(actor->kind)};
-  LiveCleanupHost host(identity, static_cast<int>(*slot));
+  auto frame = CaptureLiveEngagementFrame();
+  LiveCleanupHost host(frame, identity, static_cast<int>(*slot));
   Require(FreeActorAiState(host, teardown, mode),
           "AI teardown requires an actor in the AI slots, the room state and "
           "consistent engagement");

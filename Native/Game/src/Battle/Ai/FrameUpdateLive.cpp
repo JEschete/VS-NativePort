@@ -618,8 +618,15 @@ void RefreshLiveFrameRoomInputs(FrameContext& frame) {
   frame.room = CaptureFrameRoomInputs(VS::Battle::Ai::roomAiState);
 }
 
-namespace {
-void CaptureLiveFrameActors(FrameContext& frame) {
+void CaptureLiveFrameActorBindings(FrameContext& frame) {
+  const auto generation = CaptureLiveFrameContinuation().room_generation;
+  if (frame.room_generation != 0 && frame.room_generation != generation) {
+    Core::Errorf("ai", "AI query capture cannot reuse a retired room context");
+    std::abort();
+  }
+  frame.room_generation = generation;
+  static_assert(std::size(frame.actors) == kFrameActorSlots);
+  static_assert(std::size(VS::Battle::Ai::actorAiStates) == kFrameActorSlots);
   const auto sources = Actors::CaptureLiveActorInstanceBindings();
   for (std::size_t slot = 0; slot < kFrameActorSlots; ++slot) {
     const auto owner = sources[slot].identity;
@@ -632,6 +639,14 @@ void CaptureLiveFrameActors(FrameContext& frame) {
     }
     frame.actors[slot] = binding ? Actors::ResolveLiveActorAiBinding(*binding)
                                  : VS::Battle::Ai::actorAiStates[slot];
+  }
+}
+
+namespace {
+void CaptureLiveFrameActors(FrameContext& frame) {
+  CaptureLiveFrameActorBindings(frame);
+  for (std::size_t slot = 0; slot < kFrameActorSlots; ++slot) {
+    const auto& binding = frame.actor_bindings[slot];
     frame.actor_inputs[slot] = CaptureFrameActorInputs(frame.actors[slot]);
     std::optional<const Actors::ActorRecord*> expected_body;
     if (binding) {
