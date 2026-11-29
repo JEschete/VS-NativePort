@@ -286,6 +286,11 @@ struct ReadinessFixture : PlanningFixture {
       state.candidate_order[index] = &state.candidates[index];
     }
   }
+  void CaptureRoster() {
+    frame.room_generation =
+        VS::Battle::Ai::CaptureLiveFrameContinuation().room_generation;
+    frame.roster = VS::Battle::Ai::CaptureLiveFrameRoster();
+  }
   ~ReadinessFixture() {
     VS::Actors::ResetLiveActorHandles();
     VS::Battle::Ai::roomAiState = saved_room;
@@ -315,9 +320,7 @@ struct CandidateFrameFixture : ReadinessFixture {
     state.relations[1].classification = 2;
     state.relations[3].classification = 3;
     peer.max_spell_cost = 1;
-    frame.room_generation =
-        VS::Battle::Ai::CaptureLiveFrameContinuation().room_generation;
-    frame.roster = VS::Battle::Ai::CaptureLiveFrameRoster();
+    CaptureRoster();
   }
 
   bool HasCapturedTargetInputs() const {
@@ -1664,6 +1667,7 @@ TEST_CASE(
   ReadinessFixture fixture;
   auto expected = fixture.state;
   expected.action_status = 1;
+  fixture.CaptureRoster();
   CHECK(VS::Battle::Ai::RefreshLiveActionCandidateReadiness(
             fixture.frame, &fixture.state) == false);
   using StateBytes = std::array<std::byte, sizeof(fixture.state)>;
@@ -1681,6 +1685,7 @@ TEST_CASE("Native candidate readiness clears only weight and exhausted count",
   ReadinessFixture fixture;
   fixture.state.candidates[0].threshold = 100;
   fixture.state.relations[3].classification = 0;
+  fixture.CaptureRoster();
   auto expected = fixture.state;
   expected.candidates[0].weight = 0;
   expected.candidate_count = 0;
@@ -1707,6 +1712,8 @@ TEST_CASE("Native candidate readiness refreshes actual action slot usability",
   VS::Battle::actionDefinitions[42].ai_flags =
       std::bit_cast<decltype(VS::Battle::actionDefinitions[42].ai_flags)>(
           std::uint16_t{0x8000});
+  fixture.CaptureRoster();
+  fixture.state.relations[3].classification = 1;
   CHECK(VS::Battle::Ai::RefreshLiveActionCandidateReadiness(
             fixture.frame, &fixture.state) == false);
   CHECK(fixture.state.candidates[0].weight == 17);
@@ -1727,6 +1734,7 @@ TEST_CASE(
   fixture.state.candidate_count = 3;
   fixture.state.candidates[0].weight = 0;
   fixture.state.candidates[1].weight = 0;
+  fixture.CaptureRoster();
   CHECK(VS::Battle::Ai::RefreshLiveActionCandidateReadiness(
             fixture.frame, &fixture.state) == true);
   CHECK(fixture.state.candidate_order[0] == &fixture.state.candidates[2]);
@@ -1746,14 +1754,20 @@ TEST_CASE("Native candidate readiness empty status checks actual hostile links",
   REQUIRE(VS::Actors::InstallLiveActorInstance(
               0, &fixture.hostile, VS::Actors::ActorShape::kEquipped) !=
           VS::Actors::SpawnedActor::kNone);
+  fixture.CaptureRoster();
   CHECK(VS::Battle::Ai::RefreshLiveActionCandidateReadiness(
             fixture.frame, &fixture.state) == false);
   CHECK(fixture.state.action_status == 2);
   fixture.state.relations[4].classification = 2;
   CHECK(VS::Battle::Ai::RefreshLiveActionCandidateReadiness(
             fixture.frame, &fixture.state) == false);
+  CHECK(fixture.state.action_status == 2);
+  fixture.CaptureRoster();
+  CHECK(VS::Battle::Ai::RefreshLiveActionCandidateReadiness(
+            fixture.frame, &fixture.state) == false);
   CHECK(fixture.state.action_status == 3);
   fixture.hostile.next = VS::Actors::LiveActorIdentity(&fixture.hostile);
+  fixture.CaptureRoster();
   CHECK_FALSE(VS::Battle::Ai::RefreshLiveActionCandidateReadiness(
       fixture.frame, &fixture.state));
 }
@@ -1770,6 +1784,7 @@ TEST_CASE("Candidate readiness retains its original module address",
 TEST_CASE("Native candidate readiness refuses absent malformed and short state",
           "[ai][planning][candidate-readiness-live]") {
   ReadinessFixture fixture;
+  fixture.CaptureRoster();
   CHECK_FALSE(VS::Battle::Ai::RefreshLiveActionCandidateReadiness(fixture.frame,
                                                                   nullptr));
   fixture.state.candidate_count = 17;

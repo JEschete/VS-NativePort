@@ -892,6 +892,53 @@ class LiveTargeting final : public ActionTargetingHost {
   const VS::Battle::Ai::ActorAiState& state_;
 };
 
+class LiveFrameTargeting final : public ActionTargetingHost {
+ public:
+  LiveFrameTargeting(const VS::Battle::Ai::FrameContext& frame,
+                     const VS::Battle::Ai::ActorAiState& state)
+      : frame_(frame), state_(state) {}
+
+  int ActorId() const override { return state_.actor_id; }
+  unsigned Classification(int actor_id) const override {
+    Require(actor_id >= 0 && actor_id < kCandidateTargetSlots,
+            "AI target classification requires a valid actor ID");
+    const auto& deciding = TargetAi(state_.actor_id);
+    if (!deciding) {
+      VS::Core::Errorf("ai",
+                       "AI target classification requires captured relations");
+      std::abort();
+    }
+    return deciding->classifications[static_cast<std::size_t>(actor_id)];
+  }
+  std::optional<ActorResourceConditions> PeerConditions(
+      int actor_id) const override {
+    const auto& peer = TargetAi(actor_id);
+    if (!peer) return std::nullopt;
+    return ActorResourceConditions{
+        .status_restricted = (peer->resource_status_restricted & 1u) != 0,
+        .low_mp = (peer->low_mp & 1u) != 0,
+        .low_hp = (peer->low_hp & 1u) != 0};
+  }
+  std::uint16_t ActionAiFlags(unsigned action) const override {
+    return std::bit_cast<std::uint16_t>(
+        VS::Battle::actionDefinitions[action].ai_flags);
+  }
+  bool SlotExcludesSelf(int row, int column) const override {
+    return state_.action_slots[row][column].excludes_self != 0;
+  }
+
+ private:
+  const std::optional<FrameRosterInputs::TargetAi>& TargetAi(
+      int actor_id) const {
+    Require(actor_id >= 0 && actor_id < kCandidateTargetSlots,
+            "AI target inputs require a valid actor ID");
+    return frame_.RosterInputs().target_ai[static_cast<std::size_t>(actor_id)];
+  }
+
+  const VS::Battle::Ai::FrameContext& frame_;
+  const VS::Battle::Ai::ActorAiState& state_;
+};
+
 class LiveActionUsability final : public ActionUsabilityHost {
  public:
   LiveActionUsability(VS::Battle::Ai::ActorAiState& state,
@@ -1324,51 +1371,6 @@ class LiveCandidateEnumeration final : public CandidateEnumerationHost {
   int Random() override { return VS::Core::NextBiosRand(); }
 
  private:
-  class LiveFrameTargeting final : public ActionTargetingHost {
-   public:
-    LiveFrameTargeting(const VS::Battle::Ai::FrameContext& frame,
-                       const VS::Battle::Ai::ActorAiState& state)
-        : frame_(frame), state_(state) {}
-
-    int ActorId() const override { return state_.actor_id; }
-    unsigned Classification(int actor_id) const override {
-      Require(actor_id >= 0 && actor_id < kCandidateTargetSlots,
-              "AI target classification requires a valid actor ID");
-      const auto deciding = Required(
-          TargetAi(state_.actor_id),
-          "AI target classification requires captured actor relations");
-      return deciding.classifications[static_cast<std::size_t>(actor_id)];
-    }
-    std::optional<ActorResourceConditions> PeerConditions(
-        int actor_id) const override {
-      const auto& peer = TargetAi(actor_id);
-      if (!peer) return std::nullopt;
-      return ActorResourceConditions{
-          .status_restricted = (peer->resource_status_restricted & 1u) != 0,
-          .low_mp = (peer->low_mp & 1u) != 0,
-          .low_hp = (peer->low_hp & 1u) != 0};
-    }
-    std::uint16_t ActionAiFlags(unsigned action) const override {
-      return std::bit_cast<std::uint16_t>(
-          VS::Battle::actionDefinitions[action].ai_flags);
-    }
-    bool SlotExcludesSelf(int row, int column) const override {
-      return state_.action_slots[row][column].excludes_self != 0;
-    }
-
-   private:
-    const std::optional<FrameRosterInputs::TargetAi>& TargetAi(
-        int actor_id) const {
-      Require(actor_id >= 0 && actor_id < kCandidateTargetSlots,
-              "AI target inputs require a valid actor ID");
-      return frame_.RosterInputs()
-          .target_ai[static_cast<std::size_t>(actor_id)];
-    }
-
-    const VS::Battle::Ai::FrameContext& frame_;
-    const VS::Battle::Ai::ActorAiState& state_;
-  };
-
   const std::optional<FrameRosterInputs::TargetAi>& TargetAi(
       unsigned id) const {
     Require(id < kCandidateTargetSlots,
@@ -1430,7 +1432,7 @@ class LiveCandidateReadiness final
   std::optional<bool> CanAffect(std::size_t handle, unsigned target) override {
     const auto* record = Record(handle);
     if (record == nullptr) return std::nullopt;
-    const LiveTargeting host(state_);
+    const LiveFrameTargeting host(Frame(), state_);
     const auto result = CanAiActionAffectActor(host, CandidateOf(record),
                                                static_cast<int>(target));
     return Valid() ? result : std::nullopt;
@@ -1473,18 +1475,25 @@ class LiveCandidateReadiness final
   }
   std::optional<bool> HasHostileActor() const override {
     constexpr unsigned kHostile = 3;
-    if (!Valid()) return std::nullopt;
-    std::array<const VS::Battle::Actor*, kCandidateTargetSlots> visited{};
-    std::size_t count = 0;
-    for (const auto* actor = VS::Battle::actors[0]; actor != nullptr;
-         actor = VS::Actors::ResolveLiveActorInstance(actor->next)) {
-      if (!ReadablePlanningRecord(actor) || actor->id < 0 ||
-          actor->id >= kCandidateTargetSlots || count == visited.size() ||
-          std::find(visited.begin(), visited.end(), actor) != visited.end()) {
+    if (!Valid() || !Frame().roster ||
+        state_.actor_id >= Frame().RosterInputs().target_ai.size()) {
+      return std::nullopt;
+    }
+    const auto& roster = Frame().RosterInputs();
+    const auto& deciding = roster.target_ai[state_.actor_id];
+    if (!deciding) return std::nullopt;
+    for (const auto slot : roster.order.Ids()) {
+      if (slot >= roster.actor_ids.size()) {
         return std::nullopt;
       }
-      visited[count++] = actor;
-      if (state_.relations[actor->id].classification == kHostile) return true;
+      const auto actor_id = roster.actor_ids[slot];
+      if (actor_id < 0 || actor_id >= kCandidateTargetSlots) {
+        return std::nullopt;
+      }
+      if (deciding->classifications[static_cast<std::size_t>(actor_id)] ==
+          kHostile) {
+        return true;
+      }
     }
     return false;
   }
@@ -1691,6 +1700,11 @@ int LiveActorEquipmentDpRatio(const VS::Battle::Ai::ActionTiming* rows,
 
 std::optional<bool> RefreshLiveActionCandidateReadiness(
     VS::Battle::Ai::FrameContext& frame, VS::Battle::Ai::ActorAiState* state) {
+  if (!frame.roster) {
+    VS::Core::Debugf("ai", "AI readiness roster is unavailable: %s",
+                     frame.roster.error().c_str());
+    return std::nullopt;
+  }
   if (!ReadablePlanningRecord(state) ||
       state->actor_id >= kCandidateTargetSlots || state->candidate_count < 0 ||
       state->candidate_count > static_cast<int>(kCandidateCapacity) ||
