@@ -168,6 +168,20 @@ FrameModels CaptureLiveFrameModelInputs() {
   return models;
 }
 
+std::optional<Core::Math::Position3> CaptureLivePlayerBattlePosition() {
+  const auto source = Actors::CaptureLiveActorInstanceBindings()[0];
+  if (source.actor == nullptr) return std::nullopt;
+  const auto* model = source.actor->model;
+  if (source.identity != Actors::SpawnedActor::kNone) {
+    const auto components =
+        Required(Actors::LiveActorComponents(source.identity),
+                 "AI battle position requires its actor's expected components");
+    model = reinterpret_cast<const Actors::ModelInstance*>(components.body);
+  }
+  if (model == nullptr) return std::nullopt;
+  return Core::Math::PositionOf(model->position);
+}
+
 FrameActorSlot CaptureFrameActorInputs(const ActorAiState* source) {
   if (source == nullptr) return std::nullopt;
   return FrameActorInputs{
@@ -649,6 +663,7 @@ int CaptureLiveActorAiQueryInputs(FrameContext& frame) {
               frame.route_step_directions.begin());
   frame.moving_platforms = Field::CaptureLiveMovingPlatformQueryInputs();
   frame.models = CaptureLiveFrameModelInputs();
+  frame.player_battle_position = CaptureLivePlayerBattlePosition();
   frame.roster = CaptureLiveFrameRoster();
   frame.roomBounds = window->room_bounds;
   return static_cast<int>(frame.roomBounds);

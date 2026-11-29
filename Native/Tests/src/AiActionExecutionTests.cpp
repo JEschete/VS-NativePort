@@ -219,6 +219,7 @@ struct LiveDecisionFixture {
     frame.models[0] = ai::CaptureFrameModelInputs(VS::Actors::actorRecords[0]);
     frame.actor_inputs[0] =
         ai::CaptureFrameActorInputs(VS::Battle::Ai::actorAiStates[0]);
+    frame.player_battle_position = ai::CaptureLivePlayerBattlePosition();
     frame.roster = ai::CaptureLiveFrameRoster();
     return ai::UpdateCheckedLiveActorDecisions(frame);
   }
@@ -556,6 +557,61 @@ TEST_CASE("Live partial decisions keep player record and battle model distinct",
   CHECK(fixture.state.distances_squared[0] == 12836);
 }
 
+TEST_CASE(
+    "Live partial decisions retain independent captured battle positions",
+    "[action-execution][frame-battle-position][query-context][issue-57]") {
+  LiveDecisionFixture fixture;
+  VS::Actors::InvalidateLiveActorHandle(0, &fixture.head);
+  VS::Battle::actors[0] = &fixture.head;
+  fixture.state.actor_id = 1;
+  REQUIRE(VS::Actors::BindLiveActorAiState(fixture.head.next, &fixture.state));
+  fixture.model.position = {100, 20, 30, 0};
+  fixture.record.instance.position = {900, 100, 800, 0};
+  fixture.record.instance.locomotion_state = 1;
+  fixture.player.body_height = 30;
+  fixture.player.point_height = 77;
+  ai::FrameContext first{};
+  ai::CaptureLiveActorAiQueryInputs(first);
+  CHECK(ai::UpdateCheckedLiveActorDecisions(first));
+  CHECK(fixture.state.distances_squared[0] == 11000);
+
+  fixture.model.position.vx = 400;
+  fixture.record.instance.position.vy = 0;
+  ai::FrameContext second{};
+  ai::CaptureLiveActorAiQueryInputs(second);
+  VS::Battle::actors[0] = nullptr;
+  VS::Actors::actorRecords[0] = nullptr;
+  ai::actorAiStates[0] = nullptr;
+  for (auto* captured : {&first, &second, &first}) {
+    fixture.state.distances_squared[0] = 7;
+    CHECK(ai::UpdateCheckedLiveActorDecisions(*captured));
+    CHECK(fixture.state.distances_squared[0] ==
+          (captured == &first ? 11000 : 170309));
+  }
+  CHECK(VS::Actors::UnbindLiveActorAiState(fixture.head.next, &fixture.state));
+}
+
+TEST_CASE(
+    "Live partial decisions capture the native battle model through mirrors",
+    "[action-execution][frame-battle-position][query-context][issue-57]") {
+  LiveDecisionFixture fixture;
+  fixture.model.position = {100, 20, 30, 0};
+  fixture.record.instance.position = {900, 100, 800, 0};
+  fixture.record.instance.locomotion_state = 1;
+  fixture.player.body_height = 30;
+  VS::Actors::ModelInstance foreign_model{};
+  foreign_model.position = {400, 20, 30, 0};
+  VS::Battle::Actor foreign{};
+  foreign.model = &foreign_model;
+  VS::Battle::actors[0] = &foreign;
+  fixture.head.model = &foreign_model;
+  const bool updated = fixture.UpdateDecisions();
+  VS::Battle::actors[0] = &fixture.head;
+  fixture.head.model = &fixture.model;
+  CHECK(updated);
+  CHECK(fixture.state.distances_squared[0] == 11000);
+}
+
 TEST_CASE("Live decisions diagnose missing listed states and player records",
           "[action-execution][F01659][live]") {
   LiveDecisionFixture fixture;
@@ -566,6 +622,11 @@ TEST_CASE("Live decisions diagnose missing listed states and player records",
   CHECK_FALSE(fixture.UpdateDecisions());
   VS::Actors::actorRecords[0] = &fixture.record;
   fixture.head.model = nullptr;
+  VS::Actors::InvalidateLiveActorHandle(0, &fixture.head);
+  VS::Battle::actors[0] = nullptr;
+  REQUIRE(VS::Actors::InstallLiveActorInstance(
+              0, &fixture.head, VS::Actors::ActorShape::kEquipped) !=
+          VS::Actors::SpawnedActor::kNone);
   CHECK_FALSE(fixture.UpdateDecisions());
   fixture.actor.id = 16;
   CHECK_FALSE(fixture.UpdateDecisions());

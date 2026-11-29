@@ -180,11 +180,7 @@ class LiveDecisions final : public LiveDecisionList<DecisionUpdateWorld> {
                           .body_height = ai->body_height};
   }
   std::optional<Core::Math::Position3> PlayerBattlePosition() const override {
-    if (VS::Battle::actors[0] == nullptr ||
-        VS::Battle::actors[0]->model == nullptr) {
-      return std::nullopt;
-    }
-    return Core::Math::PositionOf(VS::Battle::actors[0]->model->position);
+    return Frame().player_battle_position;
   }
   void StorePlayerDistance(std::uint32_t distance) override {
     Source().distances_squared[0] = distance;

@@ -171,11 +171,11 @@ pending-slot reservations. Malformed-list errors are consumed only by roster que
 teardown. Mutation bindings stay separate. Live perception retains captured membership and bindings before callbacks;
 reloads/stores require the original actor generation and expected stats.
 
-Frames also own AI presence, collision dimensions, staged positions, target heights and distance rows. AI model
-geometry remains separate from named position/tile links: flight obstacles use captured AI geometry and area turns
-use captured named positions, including after source retirement. Model errors do not invalidate unrelated links.
-Command, planner-preparation and perception/decision distance producers refresh affected actors without rebinding
-owners, changing other frames or resetting work. Contacts merge current room writes and refresh their own projection;
+Frames own AI presence, dimensions, staged positions, target heights and distance rows. AI geometry remains separate
+from named links: flight obstacles and area turns use their respective captures, even after source retirement.
+Partial decisions retain player battle position independently of slot-model height. Model errors do not invalidate
+links. Command, planner-preparation and perception/decision producers refresh affected actors without rebinding
+owners, changing other frames or resetting work. Contacts merge room writes and refresh their own projection;
 reservation release refreshes that frame's flags. Height-filtered directions stay local; derived room refresh keeps RNG.
 Open work: [#57](https://github.com/JEschete/VS-NativePort/issues/57) (remaining frame input ownership and producer bindings;
 the planner still publishes its call-local workspace through globals and simulates against live stats),

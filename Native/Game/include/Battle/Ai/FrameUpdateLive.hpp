@@ -17,6 +17,7 @@
 #include "Battle/Ai/NavigationPrimitives.hpp"
 #include "Battle/Ai/NavigationPrimitivesLive.hpp"
 #include "Battle/Ai/Waypoints.hpp"
+#include "Core/Math/Distance.hpp"
 #include "Field/PlatformPlacement.hpp"
 #include "Field/TerrainHeight.hpp"
 
@@ -66,6 +67,9 @@ using FrameModels = std::array<FrameModelSlot, Actors::kActorTableSlots>;
 [[nodiscard]] FrameModelSlot CaptureFrameModelInputs(
     const Actors::ActorRecord* source);
 [[nodiscard]] FrameModels CaptureLiveFrameModelInputs();
+// Battle position requires only a ModelInstance, independently of slot models.
+[[nodiscard]] std::optional<Core::Math::Position3>
+CaptureLivePlayerBattlePosition();
 
 struct FrameActorInputs {
   std::uint8_t actor_id = 0;
@@ -175,6 +179,7 @@ struct FrameContext : FrameWork {
   std::array<std::uint8_t, kAreaRouteStepDirections> route_step_directions{};
   std::expected<Field::MovingPlatformQueryInputs, std::string> moving_platforms;
   FrameModels models{};
+  std::optional<Core::Math::Position3> player_battle_position;
   FrameActors actor_inputs{};
   FrameGeometries actor_geometry{};
   FrameRosterCapture roster;
