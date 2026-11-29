@@ -2,9 +2,11 @@
 
 ## Current state
 
-Published source revision `8ce0e0f0efd183005ce71dd65d053cdb9df00b21` includes explicit frame work and callbacks, with the source/evidence-reference CI repair complete under [#535](https://github.com/JEschete/VS-NativePort/issues/535#issuecomment-7247499997). The [frame milestone](https://github.com/JEschete/VS-NativePort/issues/57#issuecomment-7247510434) records verification, controlled controller parity and remaining limits.
+Source revision `12b620fd6ca6404c137c99e4cccff3fd9ca06176` adds owned frame terrain inputs to the explicit work and callback lifecycle. [#57](https://github.com/JEschete/VS-NativePort/issues/57) records the terrain verification and controlled controller comparison; the preceding [frame milestone](https://github.com/JEschete/VS-NativePort/issues/57#issuecomment-7247510434) and [source/evidence-reference repair](https://github.com/JEschete/VS-NativePort/issues/535#issuecomment-7247499997) remain separate evidence.
 
 Native AI callers pass operation-local frame work through their path and decision callbacks. The room retains only continuation values; room retirement rejects stale work/RNG publication, and captured AI bindings reject same-address component replacement. Cache entry restarts movement RNG while preserving budget/probe continuation. Capture alone does not restart it.
+
+Frames own tile flags, special terrain heights and bounded direction payloads. Temporary height-filtered direction edits remain local to the query. Reservation producers refresh only their frame's flags; derived room construction refreshes captured inputs after rebuilding the maps, without restarting RNG.
 
 The real target query owns copied models, poses, shapes, grids and ordered occluders; published actors use retained components and stable identities rather than foreign mirrors. [Perception ownership](https://github.com/JEschete/VS-NativePort/issues/57#issuecomment-7246109038) remains adopted.
 
@@ -16,11 +18,11 @@ The [#55 actor ownership handoff](https://github.com/JEschete/VS-NativePort/issu
 
 ## Work in progress
 
-[#57](https://github.com/JEschete/VS-NativePort/issues/57) remains open. Frame work is explicit, but navigation room/maps/models/AI/roster/platform/route/waypoint inputs remain partly borrowed or global. Primary post-callback mutation and navigation-override allocation lifetimes also remain unfinished. The planner still publishes temporary buffers globally and modifies live simulated stats.
+[#57](https://github.com/JEschete/VS-NativePort/issues/57) remains open. Frame work and terrain inputs are explicit and owned, but navigation room scalars/models/AI/roster/platform/route/waypoint inputs remain partly borrowed or global. Primary post-callback mutation and navigation-override allocation lifetimes also remain unfinished. The planner still publishes temporary buffers globally and modifies live simulated stats.
 
 ## Next
 
-Own pointer-free frame/navigation inputs and keep checked mutation bindings separate. Preserve source ordering, bounded refusal and store/callback/reload synchronization. Derived room refresh currently captures before rebuilding special terrain heights; owned maps must refresh after that rebuild and after relevant writes/callbacks without restarting movement RNG. Do not copy the room's engaged-list pointers or shallow-copy pointer-bearing AI state as a snapshot.
+Own the remaining pointer-free frame/navigation inputs and keep checked mutation bindings separate. Preserve source ordering, bounded refusal and store/callback/reload synchronization. Refresh only inputs changed by immediate producers, without erasing query-local direction work or restarting movement RNG. Do not copy the room's engaged-list pointers or shallow-copy pointer-bearing AI state as a snapshot.
 
 Then isolate planner simulation and its actual preview/hit-calculation consumers. Publish verified milestones and continue through #57's complete producer-to-cleanup acceptance and exact-revision CI. The owner-authorized endpoint is #57 closure; do not start the next issue without further authorization.
 
@@ -30,6 +32,6 @@ Other action families retain their explicit compatibility route. Complete frame/
 
 Unchanged image-conversion test tidy findings discovered by the expanded header scan are tracked separately in [#531](https://github.com/JEschete/VS-NativePort/issues/531); no quality baseline was refreshed.
 
-Controlled comparisons use the opt-in stepped AI budget and recorded dialogue edges with physical input disabled. The latest live-dialogue run demonstrated input-timing variability; the recorded-edge run established parity without a native code change between them. Default wall-clock runs are not asserted deterministic, and accelerated captures do not certify real-time audio quality. The [cross-region script-offset diagnostic](https://github.com/JEschete/VS-NativePort/issues/59#issuecomment-7238503115) remains separate from combat behavior.
+Controlled comparisons use the opt-in stepped AI budget and recorded dialogue edges with physical input disabled. Live-dialogue runs have demonstrated input-timing variability; default wall-clock runs are not asserted deterministic, and accelerated captures do not certify real-time audio quality. The [cross-region script-offset diagnostic](https://github.com/JEschete/VS-NativePort/issues/59#issuecomment-7238503115) remains separate from combat behavior.
 
 Keep `resources\rood-reverse` read-only and disc-derived captures, data, dumps and BIOS files out of commits or issue attachments. Evidence remains on the issues, not in this handoff.
