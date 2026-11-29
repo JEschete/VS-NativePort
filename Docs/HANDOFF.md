@@ -2,9 +2,9 @@
 
 ## Current state
 
-Source revision `0ad2aedb9198ddd4b0a14a9a6efb40adb4734623` adds frame-owned engaged-list links as actor IDs rather than copying the room's pointer links. Frame-driven joins, perception unlink, and engagement animation resolve and publish through current room, AI-state, and battle-actor bindings; the older pointer-table adapter remains for cleanup and compatibility callers. [#57](https://github.com/JEschete/VS-NativePort/issues/57) remains open.
+Source revision `0d3b14609e995f651be7fb245ee01e35433fe14d` adds frame-owned engaged-list links as actor IDs rather than copying the room's pointer links. Frame-driven joins, perception unlink, and engagement animation resolve and publish through current room, AI-state, and battle-actor bindings; stale captured lists are checked before mutation, and the older pointer-table adapter remains for cleanup and compatibility callers. [#57](https://github.com/JEschete/VS-NativePort/issues/57) remains open.
 
-Debug and Release `[ai],[engagement]` each pass 539 assertions in 43 test cases. Scoped test tidy and source quality report 0 new findings. Exact-head CI for this revision and a new regression/replay pass are still pending; these focused results do not complete issue acceptance.
+Debug and Release `[ai],[engagement]` each pass 539 assertions in 43 test cases. Scoped tidy reports 12 existing findings and 0 new; source quality reports 0 findings and 0 new. Exact-head CI for this revision and a new regression/replay pass are still pending; these focused results do not complete issue acceptance.
 
 Prior adopted work remains: room readiness/action delay and scheduler/perception inputs; candidate-engagement state; special-actor identities; and engagement mask/count/limit/approach values. Captured models and roster bindings retain actor generations, expected stats/components, and the room epoch. Perception retains membership and battle bindings across callbacks and reloads original actors rather than mutable slot occupants.
 
