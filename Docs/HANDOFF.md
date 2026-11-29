@@ -2,13 +2,13 @@
 
 ## Current state
 
-Source revision: `aafd361af44a977ce6a197037dacfeba519ef934`.
+Source revision: `c72549f87e81feccba3b536f85ff5077d7c8bd25`.
 
-[#57](https://github.com/JEschete/VS-NativePort/issues/57) remains open. The planner's explicit-workspace path and captured-frame candidate scoring/readiness have advanced: candidate scores consume captured conditions and classifications; readiness consumes captured action-usability inputs and validates room generation and roster actor identity before using captured hostile state. The latest evidence is on [#57](https://github.com/JEschete/VS-NativePort/issues/57#issuecomment-7263436229).
+[#57](https://github.com/JEschete/VS-NativePort/issues/57) remains open. The planner's explicit-workspace path and captured-frame candidate scoring/readiness have advanced: candidate scores consume captured conditions and classifications; readiness consumes captured action-usability inputs and validates room generation and roster actor identity before using captured hostile state. Frame-driven aimed simulation now reads the target model position from its captured frame, and the frame parameter is read-only. The latest evidence is on [#57](https://github.com/JEschete/VS-NativePort/issues/57#issuecomment-7263436229).
 
 ## Work in progress
 
-- Candidate preview/hit paths still resolve actors, model positions and collision through live tables and `LiveWorld`.
+- Candidate preview/hit paths still resolve actors and collision through live tables and `LiveWorld`; limb-level geometry still uses live model state.
 - Other planner and AI consumers still need typed inputs and checked bindings; do not extend global compatibility bridges as the destination.
 - Complete producer-to-consumer-to-reset/cleanup verification, independent/interleaved queries, failure and repeated-entry coverage remain outstanding.
 - Genuine controller-driven movement, target and damage evidence is still required.
@@ -21,6 +21,6 @@ Source revision: `aafd361af44a977ce6a197037dacfeba519ef934`.
 
 ## Open limits
 
-Frame capture is not yet end-to-end query ownership. `LiveCandidateSimulation` still reads actor records and battle actors globally, and `ActionPreviewLive::LiveWorld` still uses global actor, model and collision callbacks. The current readiness migration does not establish preview/hit parity, full combat behavior, or issue completion.
+Frame capture is not yet end-to-end query ownership. `LiveCandidateSimulation` still reads actor records and battle actors globally, and `ActionPreviewLive::LiveWorld` still uses global actor, model and collision callbacks for preview/hit resolution. Capturing the aimed target's model position does not establish preview/hit parity, full combat behavior, or issue completion.
 
 Keep `resources\rood-reverse` read-only and disc-derived captures, data, dumps and BIOS files out of commits or issue attachments. Evidence belongs on the issue, not in this handoff.
