@@ -151,6 +151,13 @@ Movement, decision and perception adapters retain the passed primary source's ro
 callbacks, reloads and stores. Source lookup includes pending native actors. Production navigation overrides
 have independent allocation generations, retired before free and on session invalidation; a reused address
 cannot revive an older query. Caller-managed sources must remain valid until their operation returns.
+Primary flight/wander flags and radial/approach facing values are captured from that supplied source and
+checked against its native expected body, not substituted from a cached AI slot. Flag capture preserves
+twelve-byte prefixes and facing capture preserves bare model instances. Perception captures primary model
+and named-link values on demand and invalidates them after callbacks; command-gated paths do not read
+unused inputs. Boss root-key reads/writes also
+require the checked model binding. Source-only read capture can use
+retired room inputs; mutation and publication still require the captured room to be current.
 Cache entry restarts movement RNG while preserving its budget/probe continuation. Frames own tile flags,
 special heights, bounded direction payloads, room bounds/ceiling/contact values, decoded area routes, route-step
 codes, gate ends, eight waypoints, four patrol rows and platform poses/bounce/target/dwell values. Navigation

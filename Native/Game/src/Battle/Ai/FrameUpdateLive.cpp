@@ -9,6 +9,7 @@
 #include <cstring>
 #include <optional>
 #include <span>
+#include <type_traits>
 
 #include "Actors/ActorAllocation.hpp"
 #include "Actors/ActorMotionLive.hpp"
@@ -180,34 +181,45 @@ FrameActorSlot CaptureFrameActorInputs(const ActorAiState* source) {
       .distances_squared = source->distances_squared};
 }
 
-FrameActorGeometryInputs CaptureFrameActorGeometryInputs(
-    const ActorAiState* source,
+namespace {
+FrameAiModelCapture CaptureAiModelInputs(
+    const ModelStatePrefix* source,
     std::optional<const Actors::ActorRecord*> expected_body) {
-  FrameActorGeometryInputs inputs;
-  if (source == nullptr) return inputs;
-  const auto* model =
-      reinterpret_cast<const Actors::ActorRecord*>(source->model);
+  FrameAiModelCapture inputs;
+  const auto* model = reinterpret_cast<const Actors::ActorRecord*>(source);
   if (model != nullptr) {
     if (expected_body && model != *expected_body) {
-      inputs.model = std::unexpected("AI model is not its published body");
+      inputs = std::unexpected("AI model is not its published body");
     } else if (const auto placement = CaptureFrameModelInputs(model)) {
-      inputs.model = FrameAiModelInputs{
+      inputs = FrameAiModelInputs{
           .placement = *placement,
           .flies = model->instance.motion_locked != 0,
           .running = model->is_running != 0,
           .forces_perception = model->instance.was_drawn != 0};
     }
   }
-  if (source->native_pointer60 != nullptr) {
-    auto& position = inputs.position.emplace();
-    static_assert(sizeof(position) == sizeof(Core::Gte::SVECTOR));
-    std::memcpy(&position, source->native_pointer60, sizeof(position));
-  }
-  if (source->native_pointer64 != nullptr) {
-    auto& tile = inputs.tile.emplace();
-    std::memcpy(&tile, source->native_pointer64, sizeof(tile));
-  }
   return inputs;
+}
+
+template <typename T>
+std::optional<T> CaptureLinkedValue(const void* source) {
+  static_assert(std::is_trivially_copyable_v<T>);
+  if (source == nullptr) return std::nullopt;
+  T value{};
+  std::memcpy(&value, source, sizeof(value));
+  return value;
+}
+}  // namespace
+
+FrameActorGeometryInputs CaptureFrameActorGeometryInputs(
+    const ActorAiState* source,
+    std::optional<const Actors::ActorRecord*> expected_body) {
+  static_assert(sizeof(Actors::MotionVector) == sizeof(Core::Gte::SVECTOR));
+  if (source == nullptr) return {};
+  return {.model = CaptureAiModelInputs(source->model, expected_body),
+          .position = CaptureLinkedValue<Actors::MotionVector>(
+              source->native_pointer60),
+          .tile = CaptureLinkedValue<std::uint32_t>(source->native_pointer64)};
 }
 
 FrameRosterCapture CaptureLiveFrameRoster() {
@@ -342,6 +354,11 @@ ActorAiState* FrameActorBinding::Get() const {
     Core::Debugf("ai", "AI actor source belongs to a retired room");
     return nullptr;
   }
+  return ResolveSource();
+}
+
+ActorAiState* FrameActorBinding::ResolveSource() const {
+  if (source_ == nullptr) return nullptr;
   if (owner_ && Actors::ResolveLiveActorAiBinding(*owner_) != owner_source_) {
     Core::Debugf("ai", "AI actor source owner has retired");
     return nullptr;
@@ -357,6 +374,69 @@ ActorAiState& FrameActorBinding::RequireCurrent() const {
   auto* source = Get();
   Require(source != nullptr, "AI query requires its captured actor source");
   return *source;
+}
+
+const ActorAiState& FrameActorBinding::SourceForCapture() const {
+  const auto* source = ResolveSource();
+  Require(source != nullptr, "AI query requires its captured actor source");
+  return *source;
+}
+
+std::optional<const Actors::ActorRecord*> FrameActorBinding::ExpectedBody()
+    const {
+  if (!owner_) return std::nullopt;
+  const auto components = Actors::LiveActorComponents(owner_->actor);
+  if (!components) {
+    Core::Errorf("ai", "AI primary model capture lost its actor");
+    std::abort();
+  }
+  return components->body;
+}
+
+const ModelStatePrefix* FrameActorBinding::ModelForCapture() const {
+  const auto* model = SourceForCapture().model;
+  if (model != nullptr) {
+    const auto expected = ExpectedBody();
+    Require(!expected || reinterpret_cast<const Actors::ActorRecord*>(model) ==
+                             *expected,
+            "AI primary model is not its published body");
+  }
+  return model;
+}
+
+std::optional<bool> FrameActorBinding::CaptureFlightFlag() const {
+  const auto* model = ModelForCapture();
+  return model != nullptr ? std::optional(model->flies != 0) : std::nullopt;
+}
+
+std::optional<FrameAiFacingInputs> FrameActorBinding::CaptureFacing() const {
+  const auto* model = ModelForCapture();
+  if (model == nullptr) return std::nullopt;
+  const auto& instance = *reinterpret_cast<const Actors::ModelInstance*>(model);
+  return FrameAiFacingInputs{.flies = model->flies != 0,
+                             .facing = instance.facing,
+                             .look_yaw = instance.look_yaw};
+}
+
+FrameAiModelCapture FrameActorBinding::CaptureModel() const {
+  const auto& source = SourceForCapture();
+  return CaptureAiModelInputs(source.model, ExpectedBody());
+}
+
+std::optional<Actors::MotionVector> FrameActorBinding::CapturePositionLink()
+    const {
+  return CaptureLinkedValue<Actors::MotionVector>(
+      SourceForCapture().native_pointer60);
+}
+
+std::optional<std::uint32_t> FrameActorBinding::CaptureTileLink() const {
+  return CaptureLinkedValue<std::uint32_t>(SourceForCapture().native_pointer64);
+}
+
+Actors::ActorRecord* FrameActorBinding::ModelForMutation() const {
+  auto& source = RequireCurrent();
+  static_cast<void>(ModelForCapture());
+  return reinterpret_cast<Actors::ActorRecord*>(source.model);
 }
 
 const FrameActorInputs* FrameContext::ActorInputs(std::size_t slot) const {

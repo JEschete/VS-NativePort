@@ -9,7 +9,6 @@
 #include <iterator>
 #include <optional>
 
-#include "Actors/ActorRecord.hpp"
 #include "Battle/Ai/ActorCleanupLive.hpp"
 #include "Battle/Ai/ActorCommandsLive.hpp"
 #include "Battle/Ai/AiViews.hpp"
@@ -28,25 +27,18 @@ using AiState = VS::Battle::Ai::ActorAiState;
 
 // The model's fields read as zero without a model; the entries that reach
 // them require one.
-RadialMover Load(const AiState& state) {
-  const auto* model = state.model;
-  const auto* model_record =
-      model != nullptr ? reinterpret_cast<const VS::Actors::ActorRecord*>(model)
-                       : nullptr;
+RadialMover Load(const AiState& state,
+                 const std::optional<FrameAiFacingInputs>& model) {
   return {.toward_point = state.targets_point,
           .approach_directly = state.approaches_directly,
           .tile = state.tile.word,
           .saved_destination = state.saved_destination.word,
           .x = state.position.vx,
           .z = state.position.vz,
-          .flies = model != nullptr && model->flies != 0,
-          .model_look_yaw =
-              model_record != nullptr
-                  ? std::bit_cast<std::int16_t>(model_record->instance.look_yaw)
-                  : static_cast<std::int16_t>(0),
-          .model_facing = model_record != nullptr
-                              ? model_record->instance.facing
-                              : static_cast<std::int16_t>(0),
+          .flies = model && model->flies,
+          .model_look_yaw = model ? std::bit_cast<std::int16_t>(model->look_yaw)
+                                  : static_cast<std::int16_t>(0),
+          .model_facing = model ? model->facing : static_cast<std::int16_t>(0),
           .move_attempts = state.move_attempts,
           .move_distance = state.move_distance,
           .turn_timer = state.turn_step,
@@ -99,6 +91,11 @@ class LiveRadialWorld final : public LiveFrameWorld<RadialMovementWorld> {
 
   [[nodiscard]] AiState& StateForMutation() const {
     return binding_.RequireCurrent();
+  }
+
+  [[nodiscard]] RadialMover CaptureMover() const {
+    const auto& state = StateForMutation();
+    return Load(state, binding_.CaptureFacing());
   }
 
   [[nodiscard]] NavigationDirectionCodes DirectionCodes() const override {
@@ -154,7 +151,7 @@ class LiveRadialWorld final : public LiveFrameWorld<RadialMovementWorld> {
   void Run(RadialMover& mover, Call&& call) {
     Store(mover, StateForMutation());
     call();
-    mover = Load(StateForMutation());
+    mover = CaptureMover();
   }
 
   AiState& state_;
@@ -167,7 +164,7 @@ template <typename Routine>
 void Update(FrameContext& frame, AiState& state, const char* refusal,
             Routine routine) {
   LiveRadialWorld world(frame, state);
-  auto mover = Load(world.StateForMutation());
+  auto mover = world.CaptureMover();
   const bool done = routine(world, mover);
   Store(mover, world.StateForMutation());
   Require(done, refusal);

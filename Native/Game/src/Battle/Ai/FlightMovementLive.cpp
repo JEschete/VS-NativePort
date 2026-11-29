@@ -43,8 +43,7 @@ static_assert(offsetof(VS::Battle::Ai::TargetApproachView, target_id) ==
               offsetof(AiState, actor_id) + kApproachTargetOffset -
                   kActorIdOffset);
 
-FlightMover Load(const AiState& state) {
-  const auto* model = state.model;
+FlightMover Load(const AiState& state, std::optional<bool> flies) {
   const auto& approach =
       *reinterpret_cast<const VS::Battle::Ai::TargetApproachView*>(&state);
   return {.close_approach = static_cast<std::uint8_t>(state.close_approach),
@@ -54,8 +53,7 @@ FlightMover Load(const AiState& state) {
           .x = state.position.vx,
           .y = state.position.vy,
           .z = state.position.vz,
-          .flies = model != nullptr ? std::optional<bool>(model->flies != 0)
-                                    : std::nullopt,
+          .flies = flies,
           .actor_id = state.actor_id,
           .radius = state.radius,
           .max_range = state.max_range,
@@ -87,10 +85,17 @@ void Store(const FlightMover& mover, AiState& state) {
 class LiveFlightWorld final : public LiveFrameWorld<FlightMovementWorld> {
  public:
   LiveFlightWorld(FrameContext& frame, AiState& state)
-      : LiveFrameWorld(frame), state_(state), binding_(frame, &state) {}
+      : LiveFrameWorld(frame),
+        state_(state),
+        binding_(frame, &state),
+        actor_id_(binding_.SourceForCapture().actor_id) {}
 
   [[nodiscard]] AiState& StateForMutation() const {
     return binding_.RequireCurrent();
+  }
+
+  [[nodiscard]] FlightMover CaptureMover() const {
+    return Load(binding_.SourceForCapture(), binding_.CaptureFlightFlag());
   }
 
   [[nodiscard]] NavigationDirectionCodes DirectionCodes() const override {
@@ -136,7 +141,7 @@ class LiveFlightWorld final : public LiveFrameWorld<FlightMovementWorld> {
                             .max_range = other->max_range,
                             .body_height = other->body_height,
                             .position = std::nullopt};
-    if (other->actor_id == 0 || other->actor_id == state_.actor_id) {
+    if (other->actor_id == 0 || other->actor_id == actor_id_) {
       return obstacle;
     }
     if (const auto* model =
@@ -232,11 +237,14 @@ class LiveFlightWorld final : public LiveFrameWorld<FlightMovementWorld> {
   void Run(FlightMover& mover, Call&& call) {
     Store(mover, StateForMutation());
     call();
-    mover = Load(StateForMutation());
+    const auto& state = StateForMutation();
+    mover = Load(state, binding_.CaptureFlightFlag());
+    actor_id_ = mover.actor_id;
   }
 
   AiState& state_;
   FrameActorBinding binding_;
+  std::uint8_t actor_id_;
   std::size_t cursor_ = 0;
 };
 
@@ -249,7 +257,8 @@ AiState& RequireState(AiState* state) {
 template <typename Routine>
 auto Update(FrameContext& frame, AiState& state, Routine routine) {
   LiveFlightWorld world(frame, state);
-  auto mover = Load(world.StateForMutation());
+  static_cast<void>(world.StateForMutation());
+  auto mover = world.CaptureMover();
   const auto result = routine(world, mover);
   Store(mover, world.StateForMutation());
   return result;
@@ -261,8 +270,8 @@ int IsLiveFlightDirectionObstructed(VS::Battle::Ai::FrameContext& frame,
                                     int direction, int ahead) {
   auto& live = RequireState(state);
   LiveFlightWorld world(frame, live);
-  const auto answer =
-      FlightDirectionObstruction(world, Load(live), direction, ahead != 0);
+  const auto answer = FlightDirectionObstruction(world, world.CaptureMover(),
+                                                 direction, ahead != 0);
   Require(answer.has_value(),
           "AI flight obstruction refused its direction or actors");
   return *answer;
@@ -273,7 +282,7 @@ int CanLiveActorFlyInDirection(VS::Battle::Ai::FrameContext& frame,
                                int direction) {
   auto& live = RequireState(state);
   LiveFlightWorld world(frame, live);
-  const auto open = CanFlyInDirection(world, Load(live), direction);
+  const auto open = CanFlyInDirection(world, world.CaptureMover(), direction);
   Require(open.has_value(), "AI flight test refused its direction or room");
   return *open ? 1 : 0;
 }

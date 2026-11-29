@@ -26,9 +26,6 @@ namespace {
 using View = VS::Battle::Ai::WanderView;
 using AiState = VS::Battle::Ai::ActorAiState;
 
-// The model record's flight flag (its word at +8).
-constexpr std::uint32_t kModelFlies = 0x200000;
-
 // The wander view aliases the actor AI state it is handed.
 static_assert(offsetof(View, is_stuck) == offsetof(AiState, is_stuck));
 static_assert(offsetof(View, opaque3) == offsetof(AiState, limits_climbs));
@@ -59,30 +56,29 @@ static_assert(offsetof(View, movement_flags) ==
               offsetof(AiState, movement_flags));
 static_assert(offsetof(View, destination) == offsetof(AiState, destination));
 
-WanderActor Load(const View& view) {
-  return {
-      .is_stuck = view.is_stuck,
-      .height_filter = view.opaque3,
-      .stayed_on_tile = view.stayed_on_tile,
-      .tile = view.tile.word,
-      .saved_destination = view.saved_destination.word,
-      .x = view.x,
-      .z = view.z,
-      .flies = view.model != nullptr && (view.model->flags & kModelFlies) != 0,
-      .move_distance = view.move_distance,
-      .phase = view.wander_phase,
-      .timer = view.wander_timer,
-      .range_squared = view.wander_range_squared,
-      .heading = view.wander_heading,
-      .cooldown = view.wander_cooldown,
-      .rest_period = view.rest_period,
-      .move_period = view.move_period,
-      .rate = view.wander_rate,
-      .goal = view.goal.word,
-      .behavior_mode = view.behavior_mode,
-      .count = view.count,
-      .movement_flags = view.movement_flags,
-      .destination = view.destination.word};
+WanderActor Load(const View& view, std::optional<bool> flies) {
+  return {.is_stuck = view.is_stuck,
+          .height_filter = view.opaque3,
+          .stayed_on_tile = view.stayed_on_tile,
+          .tile = view.tile.word,
+          .saved_destination = view.saved_destination.word,
+          .x = view.x,
+          .z = view.z,
+          .flies = flies.value_or(false),
+          .move_distance = view.move_distance,
+          .phase = view.wander_phase,
+          .timer = view.wander_timer,
+          .range_squared = view.wander_range_squared,
+          .heading = view.wander_heading,
+          .cooldown = view.wander_cooldown,
+          .rest_period = view.rest_period,
+          .move_period = view.move_period,
+          .rate = view.wander_rate,
+          .goal = view.goal.word,
+          .behavior_mode = view.behavior_mode,
+          .count = view.count,
+          .movement_flags = view.movement_flags,
+          .destination = view.destination.word};
 }
 
 void Store(const WanderActor& actor, View& view) {
@@ -124,6 +120,11 @@ class LiveWanderWorld final : public LiveRoomRegions<WanderWorld> {
 
   [[nodiscard]] View& ViewForMutation() const {
     return *reinterpret_cast<View*>(&binding_.RequireCurrent());
+  }
+
+  [[nodiscard]] WanderActor CaptureActor() const {
+    const auto& view = ViewForMutation();
+    return Load(view, binding_.CaptureFlightFlag());
   }
 
   [[nodiscard]] std::optional<std::uint16_t> TileFlags(int x,
@@ -193,7 +194,7 @@ class LiveWanderWorld final : public LiveRoomRegions<WanderWorld> {
   void Run(WanderActor& actor, Call&& call) {
     Store(actor, ViewForMutation());
     call();
-    actor = Load(ViewForMutation());
+    actor = CaptureActor();
   }
   VS::Battle::Ai::MoveTargetView* MoveTarget() {
     return reinterpret_cast<VS::Battle::Ai::MoveTargetView*>(&view_);
@@ -211,7 +212,7 @@ int ChooseNextLiveWanderTile(VS::Battle::Ai::FrameContext& frame,
                              int /*unused*/) {
   Require(view != nullptr, "AI wander requires an AI state");
   LiveWanderWorld world(frame, *view);
-  auto actor = Load(world.ViewForMutation());
+  auto actor = world.CaptureActor();
   const auto choice = ChooseNextWanderTile(world, actor, tile, range);
   Store(actor, world.ViewForMutation());
   return static_cast<int>(
@@ -225,7 +226,7 @@ void UpdateLiveWanderMovement(VS::Battle::Ai::FrameContext& frame,
   LiveWanderWorld world(frame, *view);
   Require(world.ViewForMutation().model != nullptr,
           "AI wander requires an AI state and a model");
-  auto actor = Load(world.ViewForMutation());
+  auto actor = world.CaptureActor();
   const bool updated = UpdateWanderMovement(world, actor, tile, range);
   Store(actor, world.ViewForMutation());
   Require(updated, "AI wander refused its room");

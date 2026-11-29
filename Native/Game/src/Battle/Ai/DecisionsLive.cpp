@@ -71,13 +71,13 @@ class LiveDecisionActor final : public LiveFrameWorld<DecisionActor> {
   [[nodiscard]] std::optional<PursuitCandidate> BestCandidate() const override {
     const VS::Battle::Ai::ActionCandidateRecord* candidate =
         State().candidate_order[0];
-    if (candidate == nullptr || State().model == nullptr) {
-      return std::nullopt;
-    }
+    if (candidate == nullptr) return std::nullopt;
+    const auto flies = binding_.CaptureFlightFlag();
+    if (!flies) return std::nullopt;
     return PursuitCandidate{.target = static_cast<int>(candidate->target_id),
                             .distance_squared = static_cast<std::uint32_t>(
                                 candidate->distance_squared),
-                            .extended_reach = State().model->flies != 0};
+                            .extended_reach = *flies};
   }
   int ApproachActor(int target, int distance) override {
     return ApproachLiveActor(Frame(), &State(), target, distance, 0);

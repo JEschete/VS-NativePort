@@ -63,20 +63,13 @@ static_assert(offsetof(Tracking, move_x) == offsetof(AiState, move_x));
 static_assert(offsetof(Tracking, move_z) == offsetof(AiState, move_z));
 static_assert(offsetof(Tracking, move_y) == offsetof(AiState, move_y));
 
-// The AI state's model is the actor's record.
-VS::Actors::ActorRecord* RecordOf(const AiState& state) {
-  return reinterpret_cast<VS::Actors::ActorRecord*>(state.model);
-}
-
 // The position and stats are only read.
-OrbitingBoss Load(const AiState& state) {
+OrbitingBoss Load(const AiState& state, std::optional<bool> model_flag) {
   OrbitingBoss boss;
   boss.x = state.position.vx;
   boss.y = state.position.vy;
   boss.z = state.position.vz;
-  if (const VS::Actors::ActorRecord* record = RecordOf(state)) {
-    boss.model_flag = record->root_key_pinned != 0;
-  }
+  boss.model_flag = model_flag;
   if (const VS::Battle::ActorStats* stats = state.stats) {
     boss.stats = BossStats{.current_hp = stats->current_hp,
                            .max_hp = stats->max_hp,
@@ -91,10 +84,6 @@ OrbitingBoss Load(const AiState& state) {
 }
 
 void Store(const OrbitingBoss& boss, AiState& state) {
-  if (VS::Actors::ActorRecord* record = RecordOf(state);
-      record != nullptr && boss.model_flag) {
-    record->root_key_pinned = *boss.model_flag ? 1 : 0;
-  }
   state.movement_target = boss.movement_target;
   state.move_x = boss.move_x;
   state.move_z = boss.move_z;
@@ -164,6 +153,23 @@ class LiveBossOrbitWorld final : public LiveFrameWorld<BossOrbitWorld> {
 
   [[nodiscard]] AiState& StateForMutation() const {
     return binding_.RequireCurrent();
+  }
+
+  [[nodiscard]] OrbitingBoss CaptureBoss() const {
+    const auto& state = StateForMutation();
+    const auto* model = binding_.ModelForMutation();
+    return Load(state, model != nullptr
+                           ? std::optional(model->root_key_pinned != 0)
+                           : std::nullopt);
+  }
+
+  void StoreBoss(const OrbitingBoss& boss) const {
+    auto& state = StateForMutation();
+    if (auto* model = binding_.ModelForMutation();
+        model != nullptr && boss.model_flag) {
+      model->root_key_pinned = *boss.model_flag ? 1 : 0;
+    }
+    Store(boss, state);
   }
 
   [[nodiscard]] std::optional<RetreatStep> RetreatPathStep(
@@ -256,10 +262,10 @@ class LiveBossOrbitWorld final : public LiveFrameWorld<BossOrbitWorld> {
 
   template <typename Call>
   void Run(OrbitingBoss& boss, Call&& call) {
-    Store(boss, StateForMutation());
+    StoreBoss(boss);
     if (orbit_ != nullptr) StoreOrbit(*orbit_, LiveOrbit());
     call();
-    boss = Load(StateForMutation());
+    boss = CaptureBoss();
     if (orbit_ != nullptr) *orbit_ = LoadOrbit(LiveOrbit());
   }
 
@@ -281,9 +287,9 @@ bool UpdateWithOrbit(FrameContext& frame, AiState& state, const char* refusal,
                      Routine routine) {
   ArenaOrbit orbit = LoadOrbit(LiveOrbit());
   LiveBossOrbitWorld world(frame, state, &orbit);
-  OrbitingBoss boss = Load(world.StateForMutation());
+  OrbitingBoss boss = world.CaptureBoss();
   const std::optional<bool> result = routine(world, boss, orbit);
-  Store(boss, world.StateForMutation());
+  world.StoreBoss(boss);
   StoreOrbit(orbit, LiveOrbit());
   Require(result.has_value(), refusal);
   return result.value_or(false);
@@ -311,9 +317,9 @@ int IsLiveBossActionReady(VS::Battle::Ai::FrameContext& frame,
                           VS::Battle::Ai::ActorAiState* state) {
   AiState& actor = StateOf(state);
   LiveBossOrbitWorld world(frame, actor, nullptr);
-  OrbitingBoss boss = Load(world.StateForMutation());
+  OrbitingBoss boss = world.CaptureBoss();
   const std::optional<bool> ready = IsBossActionReady(world, boss);
-  Store(boss, world.StateForMutation());
+  world.StoreBoss(boss);
   Require(ready.has_value(),
           "AI boss readiness requires its first candidate and the room state");
   return *ready ? 1 : 0;

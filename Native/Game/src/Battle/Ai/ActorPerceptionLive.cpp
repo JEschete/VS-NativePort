@@ -82,6 +82,10 @@ static_assert(offsetof(UpdateView, target_memory_frames) ==
 static_assert(offsetof(UpdateView, position_xy) == offsetof(AiState, position));
 static_assert(offsetof(UpdateView, actor) == offsetof(AiState, actor));
 static_assert(offsetof(UpdateView, model) == offsetof(AiState, model));
+static_assert(offsetof(UpdateView, position_source) ==
+              offsetof(AiState, native_pointer60));
+static_assert(offsetof(UpdateView, tile_source) ==
+              offsetof(AiState, native_pointer64));
 static_assert(offsetof(UpdateView, status_flags) ==
               offsetof(AiState, action_delay));
 static_assert(offsetof(UpdateView, detour_step) ==
@@ -379,28 +383,51 @@ class LiveActorPerceptionWorld final
     return *reinterpret_cast<UpdateView*>(&binding_.RequireCurrent());
   }
 
+  [[nodiscard]] PerceivingActor CaptureActor() {
+    const auto& view = ViewForMutation();
+    geometry_ = {};
+    model_captured_ = false;
+    tile_captured_ = false;
+    position_captured_ = false;
+    return Load(battle_, view);
+  }
+
   [[nodiscard]] std::optional<PerceiverModel> Model() const override {
-    // The AI state's model is the actor's record.
-    const auto* record =
-        reinterpret_cast<const VS::Actors::ActorRecord*>(view_.model);
-    if (record == nullptr) return std::nullopt;
-    const VS::Actors::ModelInstance& instance = record->instance;
+    if (!model_captured_) {
+      geometry_.model = binding_.CaptureModel();
+      model_captured_ = true;
+    }
+    if (!geometry_.model) {
+      Core::Errorf("ai", "AI primary model input refused: %s",
+                   geometry_.model.error().c_str());
+      std::abort();
+    }
+    const auto& model = *geometry_.model;
+    if (!model) return std::nullopt;
+    const auto& instance = model->placement;
     return PerceiverModel{
         .moving = instance.movement_mode != 0 || instance.locomotion_state != 0,
-        .running = record->is_running != 0,
-        .forces_perception = instance.was_drawn != 0,
-        .tile = CurrentTileWord(instance)};
+        .running = model->running,
+        .forces_perception = model->forces_perception,
+        .tile = std::bit_cast<std::uint32_t>(instance.current_tile)};
   }
   [[nodiscard]] std::optional<std::uint32_t> LinkedTile() const override {
-    if (view_.tile_source == nullptr) return std::nullopt;
-    return view_.tile_source->position;
+    if (!tile_captured_) {
+      geometry_.tile = binding_.CaptureTileLink();
+      tile_captured_ = true;
+    }
+    return geometry_.tile;
   }
   [[nodiscard]] std::optional<LinkedPoint> LinkedPosition() const override {
-    const VS::Battle::Ai::PositionLinkView* link = view_.position_source;
-    if (link == nullptr) return std::nullopt;
+    if (!position_captured_) {
+      geometry_.position = binding_.CapturePositionLink();
+      position_captured_ = true;
+    }
+    const auto& position = geometry_.position;
+    if (!position) return std::nullopt;
     return LinkedPoint{
-        .position = UnpackPosition(link->position, link->z_and_pad),
-        .pad = static_cast<std::int16_t>(link->z_and_pad >> kHalfShift)};
+        .position = {.x = position->x, .y = position->y, .z = position->z},
+        .pad = position->w};
   }
   [[nodiscard]] std::optional<PerceivedHp> Hp() const override {
     const VS::Battle::Actor* actor = view_.actor;
@@ -498,12 +525,17 @@ class LiveActorPerceptionWorld final
   void Run(PerceivingActor& actor, Call&& call) {
     Store(actor, battle_, ViewForMutation());
     call();
-    actor = Load(battle_, ViewForMutation());
+    actor = CaptureActor();
   }
 
   VS::Battle::Actor& battle_;
   UpdateView& view_;
   FrameActorBinding binding_;
+  // Command-gated paths need not initialize model or link inputs.
+  mutable FrameActorGeometryInputs geometry_;
+  mutable bool model_captured_ = false;
+  mutable bool tile_captured_ = false;
+  mutable bool position_captured_ = false;
 };
 
 void UpdateListedActor(FrameContext& frame, VS::Battle::Actor& battle) {
@@ -515,7 +547,7 @@ void UpdateListedActor(FrameContext& frame, VS::Battle::Actor& battle) {
   Require(battle.stats != nullptr,
           "AI perception requires a listed actor's stats");
   LiveActorPerceptionWorld world(frame, battle, *view);
-  PerceivingActor actor = Load(battle, world.ViewForMutation());
+  PerceivingActor actor = world.CaptureActor();
   const bool updated = UpdatePerceivingActor(world, actor);
   Store(actor, battle, world.ViewForMutation());
   Require(updated,

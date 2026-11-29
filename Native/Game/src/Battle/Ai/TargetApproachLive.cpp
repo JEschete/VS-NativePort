@@ -10,7 +10,6 @@
 #include <optional>
 #include <type_traits>
 
-#include "Actors/ActorRecord.hpp"
 #include "Battle/Actor.hpp"
 #include "Battle/Ai/ActorCommandsLive.hpp"
 #include "Battle/Ai/AiViews.hpp"
@@ -35,7 +34,7 @@ static_assert(std::tuple_size_v<decltype(AiState::relations)> ==
               kTargetApproachActorSlots);
 static_assert(std::tuple_size_v<decltype(AiState::distances_squared)> ==
               kTargetApproachActorSlots);
-static_assert(std::size(VS::Actors::actorRecords) >= kTargetApproachActorSlots);
+static_assert(std::tuple_size_v<FrameModels> >= kTargetApproachActorSlots);
 static_assert(sizeof(VS::Battle::Ai::RelationWord) == sizeof(std::uint32_t));
 static_assert(sizeof(VS::Battle::Ai::ApproachRelationBits) ==
               sizeof(std::uint32_t));
@@ -105,12 +104,9 @@ const Approach& ApproachOf(const AiState& state) {
 }
 
 // The model's fields read as zero without a model; the entries require one.
-TargetApproacher Load(const AiState& state) {
+TargetApproacher Load(const AiState& state,
+                      const std::optional<FrameAiFacingInputs>& model) {
   const Approach& view = ApproachOf(state);
-  const auto* model = state.model;
-  const auto* model_record =
-      model != nullptr ? reinterpret_cast<const VS::Actors::ActorRecord*>(model)
-                       : nullptr;
   TargetApproacher approacher{
       .close_approach = view.close_approach,
       .gait = view.gait,
@@ -125,13 +121,10 @@ TargetApproacher Load(const AiState& state) {
       .saved_destination = view.saved_destination.word,
       .x = view.x,
       .z = view.z,
-      .flies = model != nullptr && model->flies != 0,
-      .model_look_yaw =
-          model_record != nullptr
-              ? std::bit_cast<std::int16_t>(model_record->instance.look_yaw)
-              : static_cast<std::int16_t>(0),
-      .model_facing = model_record != nullptr ? model_record->instance.facing
-                                              : static_cast<std::int16_t>(0),
+      .flies = model && model->flies,
+      .model_look_yaw = model ? std::bit_cast<std::int16_t>(model->look_yaw)
+                              : static_cast<std::int16_t>(0),
+      .model_facing = model ? model->facing : static_cast<std::int16_t>(0),
       .actor_id = view.actor_id,
       .facing_delay = state.facing_turn_step,
       .range = view.range,
@@ -225,6 +218,11 @@ class LiveTargetApproachWorld final
     return binding_.RequireCurrent();
   }
 
+  [[nodiscard]] TargetApproacher CaptureApproacher() const {
+    const auto& state = StateForMutation();
+    return Load(state, binding_.CaptureFacing());
+  }
+
   [[nodiscard]] std::optional<ApproachTargetModel> TargetModel(
       int actor_id) const override {
     if (actor_id < 0 ||
@@ -297,7 +295,7 @@ class LiveTargetApproachWorld final
   void Run(TargetApproacher& approacher, Call&& call) {
     Store(approacher, StateForMutation());
     call();
-    approacher = Load(StateForMutation());
+    approacher = CaptureApproacher();
   }
 
   AiState& state_;
@@ -310,7 +308,7 @@ template <typename Routine>
 int Update(FrameContext& frame, AiState& state, const char* refusal,
            Routine routine) {
   LiveTargetApproachWorld world(frame, state);
-  auto approacher = Load(world.StateForMutation());
+  auto approacher = world.CaptureApproacher();
   const std::optional<bool> result = routine(world, approacher);
   Store(approacher, world.StateForMutation());
   Require(result.has_value(), refusal);

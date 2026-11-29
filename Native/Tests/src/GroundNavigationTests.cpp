@@ -9,6 +9,7 @@
 
 #include "Actors/ActorRecord.hpp"
 #include "Actors/ActorSpawningLive.hpp"
+#include "Actors/ModelInstance.hpp"
 #include "Actors/Movement.hpp"
 #include "Battle/Actor.hpp"
 #include "Battle/Ai/ActorCleanupLive.hpp"
@@ -16,6 +17,7 @@
 #include "Battle/Ai/ActorState.hpp"
 #include "Battle/Ai/AiViews.hpp"
 #include "Battle/Ai/AreaRouteLive.hpp"
+#include "Battle/Ai/BossOrbitLive.hpp"
 #include "Battle/Ai/CurrentTerrain.hpp"
 #include "Battle/Ai/DecisionPrimitivesLive.hpp"
 #include "Battle/Ai/FlightMovementLive.hpp"
@@ -25,6 +27,7 @@
 #include "Battle/Ai/Movement.hpp"
 #include "Battle/Ai/MovementBehaviorLive.hpp"
 #include "Battle/Ai/Navigation.hpp"
+#include "Battle/Ai/OrbitingBoss.hpp"
 #include "Battle/Ai/RoomState.hpp"
 #include "Battle/Ai/WaypointsLive.hpp"
 #include "Battle/Damage.hpp"
@@ -177,6 +180,33 @@ struct GroundFixture {
   }
 };
 
+struct BossRetreatFixture : GroundFixture {
+  VS::Battle::Ai::ArenaOrbitState orbit{};
+  VS::Battle::Ai::ArenaOrbitState* saved_orbit = VS::Battle::Ai::arenaOrbit;
+  VS::Battle::Ai::PathPoint saved_step = VS::Battle::Ai::radialRetreatPath[0];
+
+  BossRetreatFixture() {
+    const auto identity = VS::Actors::LiveActorIdentity(&actors[1]);
+    REQUIRE(VS::Actors::BindLiveActorAiState(identity, &states[1]));
+    VS::Battle::Ai::arenaOrbit = &orbit;
+    orbit.phase = 1;
+    VS::Battle::Ai::radialRetreatPath[0] = {};
+    models[0].root_key_pinned = 1;
+    models[1].root_key_pinned = 1;
+  }
+
+  ~BossRetreatFixture() {
+    VS::Battle::Ai::arenaOrbit = saved_orbit;
+    VS::Battle::Ai::radialRetreatPath[0] = saved_step;
+  }
+
+  int FinishRetreat() {
+    return VS::Battle::Ai::UpdateLiveBossRadialRetreat(
+        frame,
+        reinterpret_cast<VS::Battle::Ai::RadialRetreatView*>(&states[1]));
+  }
+};
+
 std::array<VS::Battle::Ai::FrameContext, 2> CaptureRosterVariants() {
   VS::Battle::Actor third{};
   VS::Actors::ActorRecord third_model{};
@@ -313,6 +343,88 @@ TEST_CASE("Owned AI model refusal leaves independent route inputs usable",
   CHECK_FALSE(frames[0].actor_geometry[1].model);
   CHECK(RouteTowardCapturedActor(frames[0]) ==
         std::array<std::int32_t, 2>{320, -640});
+}
+
+TEST_CASE("Primary flag captures preserve prefix-only read-only sources",
+          "[ai][primary-model-inputs][frame-actor-binding][issue-57]") {
+  GroundFixture fixture;
+  fixture.frame.room_generation =
+      VS::Battle::Ai::CaptureLiveFrameContinuation().room_generation;
+  VS::Battle::Ai::WanderRecordView model{};
+  static_assert(sizeof(model) == 12);
+  model.flags = 1u << 21;
+  VS::Battle::Ai::ActorAiState source{};
+  source.model = reinterpret_cast<VS::Battle::Ai::ModelStatePrefix*>(&model);
+  const VS::Battle::Ai::FrameActorBinding binding(fixture.frame, &source);
+  const auto captured = binding.CaptureFlightFlag();
+  CHECK(captured == true);
+  CHECK(binding.Get() == &source);
+
+  model.flags = 0;
+  VS::Battle::Ai::InvalidateSessionBindings();
+  CHECK(binding.Get() == nullptr);
+  CHECK(binding.CaptureFlightFlag() == false);
+  CHECK(captured == true);
+  source.model = nullptr;
+  CHECK_FALSE(binding.CaptureFlightFlag().has_value());
+}
+
+TEST_CASE("Primary facing captures outlive a distinct bare model instance",
+          "[ai][primary-model-inputs][frame-actor-binding][issue-57]") {
+  const auto captured = [] {
+    GroundFixture fixture;
+    VS::Actors::ModelInstance model{};
+    model.motion_locked = 1;
+    model.facing = -1234;
+    model.look_yaw = 0xA7B9;
+    VS::Battle::Ai::ActorAiState source{};
+    source.model = reinterpret_cast<VS::Battle::Ai::ModelStatePrefix*>(&model);
+    return VS::Battle::Ai::FrameActorBinding(fixture.frame, &source)
+        .CaptureFacing();
+  }();
+  if (captured) {
+    CHECK(captured->flies);
+    CHECK(captured->facing == -1234);
+    CHECK(captured->look_yaw == 0xA7B9);
+  } else {
+    FAIL("A primary model-instance capture lost its source");
+  }
+}
+
+TEST_CASE("Primary geometry owns links independently of an invalid model",
+          "[ai][primary-model-inputs][frame-actor-binding][issue-57]") {
+  GroundFixture fixture;
+  const auto identity = VS::Actors::LiveActorIdentity(&fixture.actors[0]);
+  REQUIRE(VS::Actors::BindLiveActorAiState(identity, &fixture.states[0]));
+  VS::Battle::Ai::ModelStatePrefix foreign{};
+  VS::Actors::MotionVector position{-320, 128, -640, -17};
+  std::uint32_t tile = 0x87654321;
+  auto& source = fixture.states[0];
+  source.model = &foreign;
+  source.native_pointer60 = &position;
+  source.native_pointer64 = &tile;
+  const VS::Battle::Ai::FrameActorBinding binding(fixture.frame, &source);
+  const auto captured_model = binding.CaptureModel();
+  const auto captured_position = binding.CapturePositionLink();
+  const auto captured_tile = binding.CaptureTileLink();
+  position = {};
+  tile = 0;
+  if (!captured_model) {
+    CHECK(captured_model.error() == "AI model is not its published body");
+  } else {
+    FAIL("Primary geometry accepted an unrelated model prefix");
+  }
+  CHECK(captured_position == VS::Actors::MotionVector{-320, 128, -640, -17});
+  CHECK(captured_tile == 0x87654321);
+}
+
+TEST_CASE("Live boss retreat clears only its bound model's root-key pin",
+          "[ai][primary-model-inputs][boss-orbit][issue-57]") {
+  BossRetreatFixture fixture;
+  CHECK(fixture.FinishRetreat() == 1);
+  CHECK(fixture.models[1].root_key_pinned == 0);
+  CHECK(fixture.models[0].root_key_pinned == 1);
+  CHECK(fixture.orbit.phase == 0);
 }
 
 TEST_CASE("Ground queries own planned actor positions after source teardown",
@@ -723,6 +835,31 @@ TEST_CASE("Path callbacks refuse same-address AI component replacement",
       reinterpret_cast<VS::Battle::Ai::MovementPathView*>(&fixture.states[0]),
       replace);
   FAIL("A path callback reloaded a replaced AI component");
+}
+
+TEST_CASE("Flight queries refuse a foreign owned primary model",
+          "[.ai-primary-model-mismatch]") {
+  VS::Platform::InstallCrashHandler();
+  GroundFixture fixture;
+  const auto identity = VS::Actors::LiveActorIdentity(&fixture.actors[0]);
+  REQUIRE(VS::Actors::BindLiveActorAiState(identity, &fixture.states[0]));
+  VS::Battle::Ai::ModelStatePrefix foreign{};
+  fixture.states[0].model = &foreign;
+  VS::Battle::Ai::IsLiveFlightDirectionObstructed(fixture.frame,
+                                                  &fixture.states[0], 6, 1);
+  FAIL("A flight query read a model outside its primary actor ownership");
+}
+
+TEST_CASE("Boss retreat refuses a foreign owned primary model",
+          "[.ai-boss-primary-model-mismatch]") {
+  VS::Platform::InstallCrashHandler();
+  BossRetreatFixture fixture;
+  VS::Actors::ActorRecord foreign{};
+  foreign.root_key_pinned = 1;
+  fixture.states[1].model =
+      reinterpret_cast<VS::Battle::Ai::ModelStatePrefix*>(&foreign);
+  fixture.FinishRetreat();
+  FAIL("Boss retreat mutated a model outside its primary actor ownership");
 }
 
 TEST_CASE("Path callbacks refuse publication into a successor room",

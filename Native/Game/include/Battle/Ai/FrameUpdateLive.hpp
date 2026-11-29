@@ -22,6 +22,7 @@
 
 namespace VS::Battle::Ai {
 struct ActorAiState;
+struct ModelStatePrefix;
 struct RoomAiState;
 struct PerceptionUpdateView;
 struct AiCreationView;
@@ -84,6 +85,12 @@ struct FrameAiModelInputs {
   bool flies = false;
   bool running = false;
   bool forces_perception = false;
+};
+
+struct FrameAiFacingInputs {
+  bool flies = false;
+  std::int16_t facing = 0;
+  std::uint16_t look_yaw = 0;
 };
 
 using FrameAiModelSlot = std::optional<FrameAiModelInputs>;
@@ -191,8 +198,22 @@ class FrameActorBinding {
   FrameActorBinding(const FrameContext& frame, ActorAiState* source);
   [[nodiscard]] ActorAiState* Get() const;
   [[nodiscard]] ActorAiState& RequireCurrent() const;
+  // Read-only capture validates the source without requiring a mutable room.
+  [[nodiscard]] const ActorAiState& SourceForCapture() const;
+  // Flag-only callers can supply just the twelve-byte model prefix.
+  [[nodiscard]] std::optional<bool> CaptureFlightFlag() const;
+  // Facing needs a ModelInstance; model capture/mutation need an ActorRecord.
+  [[nodiscard]] std::optional<FrameAiFacingInputs> CaptureFacing() const;
+  [[nodiscard]] FrameAiModelCapture CaptureModel() const;
+  [[nodiscard]] std::optional<Actors::MotionVector> CapturePositionLink() const;
+  [[nodiscard]] std::optional<std::uint32_t> CaptureTileLink() const;
+  [[nodiscard]] Actors::ActorRecord* ModelForMutation() const;
 
  private:
+  [[nodiscard]] ActorAiState* ResolveSource() const;
+  [[nodiscard]] std::optional<const Actors::ActorRecord*> ExpectedBody() const;
+  [[nodiscard]] const ModelStatePrefix* ModelForCapture() const;
+
   const FrameContext& frame_;
   ActorAiState* source_;
   ActorAiState* owner_source_;
