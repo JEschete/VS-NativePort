@@ -165,6 +165,31 @@ struct PlanningAdvanceFixture : PlanningFixture {
   }
 };
 
+VS::Battle::Ai::FrameContext CapturePlanningAdvanceFrame(
+    PlanningAdvanceFixture& fixture) {
+  VS::Battle::Ai::FrameContext frame;
+  frame.room_generation =
+      VS::Battle::Ai::CaptureLiveFrameContinuation().room_generation;
+  frame.room = VS::Battle::Ai::CaptureFrameRoomInputs(&fixture.room);
+  VS::Battle::Ai::CaptureLiveFrameActorBindings(frame);
+  frame.planning_actors = VS::Battle::Ai::CaptureLiveFramePlanningActors();
+  return frame;
+}
+
+void AdvanceAndCheckPlanningProjection(
+    PlanningAdvanceFixture& fixture, VS::Battle::Ai::FrameContext& frame,
+    VS::Battle::Ai::PlanningWorkspace& workspace, std::int32_t time_step,
+    const VS::Battle::ActorStats& original, std::int16_t expected_hp,
+    std::int16_t expected_limb_hp, bool expected_low_hp) {
+  VS::Battle::Ai::AdvanceLivePlanningSimulation(frame, time_step, workspace);
+  CHECK(std::memcmp(&fixture.stats, &original, sizeof(original)) == 0);
+  CHECK(workspace.simulated_stats_initialized[0]);
+  CHECK(workspace.simulated_stats[0].hp.value == expected_hp);
+  CHECK(workspace.simulated_stats[0].limbs[0].value == expected_limb_hp);
+  CHECK((fixture.state.low_hp != 0) == expected_low_hp);
+  CHECK(fixture.state.action_slots[0][0].usable == 1);
+}
+
 struct PlanningStatsFixture {
   decltype(VS::Battle::actors) saved_actors = VS::Battle::actors;
   VS::Battle::ActorStats* saved_snapshot =
@@ -636,6 +661,36 @@ TEST_CASE("Native planning simulation updates only the original stat fields",
   for (const auto& row : fixture.state.action_slots) {
     for (const auto& slot : row) CHECK(slot.usable == 1);
   }
+}
+
+TEST_CASE("Explicit planning simulation projects stats per workspace",
+          "[ai][planning][simulation-advance-live]") {
+  PlanningAdvanceFixture fixture;
+  fixture.room.readiness_level = 2880;
+  fixture.stats.current_hp = 0;
+  fixture.stats.statuses = 1;
+  VS::Battle::Ai::kTimedStatusFlags[0] = 1;
+  for (auto& limb : fixture.stats.limbs) {
+    limb.hp = 0;
+    limb.max_hp = 10;
+  }
+  const auto original = fixture.stats;
+  auto frame = CapturePlanningAdvanceFrame(fixture);
+  VS::Battle::Ai::PlanningWorkspace first;
+  VS::Battle::Ai::PlanningWorkspace second;
+
+  AdvanceAndCheckPlanningProjection(fixture, frame, first, 12480, original, 51,
+                                    2, false);
+  CHECK(first.simulated_stats[0].statuses == 0);
+
+  AdvanceAndCheckPlanningProjection(fixture, frame, second, 1, original, 0, 2,
+                                    true);
+
+  AdvanceAndCheckPlanningProjection(fixture, frame, first, 1, original, 51, 4,
+                                    false);
+  CHECK(first.simulated_stats[0].statuses == 0);
+  CHECK(second.simulated_stats[0].limbs[0].value == 2);
+  CHECK(second.simulated_stats[0].hp.value == 0);
 }
 
 TEST_CASE(

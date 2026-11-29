@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <cstdint>
 
 #include "Battle/Action.hpp"
@@ -27,6 +28,11 @@ struct PlanningWorkspace {
   std::int32_t fallback_candidate_count = 0;
   std::int32_t fallback_slot_mask = 0;
   PlanningStatsSnapshot stats_snapshot{};
+  std::array<PlanningSimulationStats, kActors> simulated_stats{};
+  std::array<std::uint8_t, kActors> simulated_actor_ids{};
+  std::array<bool, kActors> simulated_stats_initialized{};
+
+  void ResetSimulation() { simulated_stats_initialized.fill(false); }
 };
 
 // Reads the queued action's primary target actor (+0x04, lbu) and its
