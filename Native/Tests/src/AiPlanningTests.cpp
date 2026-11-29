@@ -1774,6 +1774,25 @@ TEST_CASE("Native candidate readiness empty status checks actual hostile links",
       fixture.frame, &fixture.state));
 }
 
+TEST_CASE("Native candidate readiness refuses a retired room frame",
+          "[ai][planning][candidate-readiness-live]") {
+  ReadinessFixture fixture;
+  fixture.state.candidate_count = 0;
+  fixture.hostile.id = 4;
+  fixture.state.relations[4].classification = 3;
+  REQUIRE(VS::Actors::InstallLiveActorInstance(
+              0, &fixture.hostile, VS::Actors::ActorShape::kEquipped) !=
+          VS::Actors::SpawnedActor::kNone);
+  fixture.CaptureRoster();
+  const auto expected = fixture.state;
+  ++fixture.frame.room_generation;
+  CHECK_FALSE(VS::Battle::Ai::RefreshLiveActionCandidateReadiness(
+      fixture.frame, &fixture.state));
+  using StateBytes = std::array<std::byte, sizeof(fixture.state)>;
+  CHECK((std::bit_cast<StateBytes>(fixture.state) ==
+         std::bit_cast<StateBytes>(expected)));
+}
+
 TEST_CASE("Candidate readiness retains its original module address",
           "[ai][planning][candidate-readiness-live]") {
   const auto symbols = VS::Content::ModuleSymbols();

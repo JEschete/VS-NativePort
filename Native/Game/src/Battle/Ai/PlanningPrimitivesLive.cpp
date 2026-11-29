@@ -1426,9 +1426,7 @@ class LiveCandidateReadiness final
  public:
   LiveCandidateReadiness(FrameContext& frame,
                          VS::Battle::Ai::ActorAiState& state)
-      : LiveFrameWorld(frame),
-        state_(state),
-        room_(VS::Battle::Ai::roomAiState) {
+      : LiveFrameWorld(frame), state_(state) {
     for (std::size_t index = 0;
          index < std::size(VS::Battle::Ai::actorAiStates); ++index) {
       if (VS::Battle::Ai::actorAiStates[index] == &state_) slot_ = index;
@@ -1533,8 +1531,7 @@ class LiveCandidateReadiness final
 
  private:
   bool Valid() const {
-    return ReadablePlanningRecord(&state_) &&
-           room_ == VS::Battle::Ai::roomAiState &&
+    return ReadablePlanningRecord(&state_) && Frame().RoomBindingIsCurrent() &&
            (!slot_ || VS::Battle::Ai::actorAiStates[*slot_] == &state_);
   }
   VS::Battle::Ai::ActionCandidateRecord* Record(std::size_t handle) const {
@@ -1543,7 +1540,6 @@ class LiveCandidateReadiness final
     return Valid() && ReadablePlanningRecord(record) ? record : nullptr;
   }
   VS::Battle::Ai::ActorAiState& state_;
-  VS::Battle::Ai::RoomAiState* room_;
   std::optional<std::size_t> slot_;
 };
 
@@ -1736,8 +1732,8 @@ std::optional<bool> RefreshLiveActionCandidateReadiness(
   if (!ReadablePlanningRecord(state) ||
       state->actor_id >= kCandidateTargetSlots || state->candidate_count < 0 ||
       state->candidate_count > static_cast<int>(kCandidateCapacity) ||
-      (state->candidate_count > 0 &&
-       !ReadablePlanningRecord(VS::Battle::Ai::roomAiState))) {
+      !frame.RoomBindingIsCurrent() ||
+      (state->candidate_count > 0 && !frame.room)) {
     VS::Core::Debugf("ai", "AI readiness state/count/room is unavailable");
     return std::nullopt;
   }
