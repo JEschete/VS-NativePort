@@ -161,6 +161,9 @@ the consuming query; unrelated queries do not consume those errors. Read-only or
 Frames also own AI collision dimensions, staged positions, target heights, distance rows and actor presence.
 Commands, planner preparation and perception/decision distance producers refresh the affected actor without
 rebinding its owner, changing another frame's inputs or resetting work.
+Frames capture AI model geometry and named position/tile links as distinct values. Flight obstacles read
+captured AI models and dimensions; area turns read captured named positions, including after source retirement.
+Owned AI model mismatches retain a deferred error without invalidating unrelated named-link queries.
 Contact producers merge with current room writes and refresh only their
 own room projection. Reservation release also refreshes that frame's flags. Height-filtered direction edits
 remain query-local, and derived room construction refreshes inputs without restarting RNG.

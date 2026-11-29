@@ -125,19 +125,21 @@ class LiveFlightWorld final : public LiveFrameWorld<FlightMovementWorld> {
     if (actor_id < 0 || std::cmp_greater_equal(actor_id, kFrameActorSlots)) {
       return std::nullopt;
     }
-    const auto* other = Frame().Actor(static_cast<std::size_t>(actor_id));
+    const auto* other = Frame().ActorInputs(static_cast<std::size_t>(actor_id));
     if (other == nullptr) return std::nullopt;
     FlightObstacle obstacle{.actor_id = other->actor_id,
                             .radius = other->radius,
                             .max_range = other->max_range,
                             .body_height = other->body_height,
                             .position = std::nullopt};
-    if (other->model != nullptr) {
-      const auto& position =
-          reinterpret_cast<const VS::Actors::ActorRecord*>(other->model)
-              ->instance.position;
+    if (other->actor_id == 0 || other->actor_id == state_.actor_id) {
+      return obstacle;
+    }
+    if (const auto* model =
+            Frame().AiModel(static_cast<std::size_t>(actor_id))) {
+      const auto& position = model->placement.position;
       obstacle.position =
-          FlightPoint{.x = position.vx, .y = position.vy, .z = position.vz};
+          FlightPoint{.x = position.x, .y = position.y, .z = position.z};
     }
     return obstacle;
   }

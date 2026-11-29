@@ -62,7 +62,9 @@ using FrameModels = std::array<FrameModelSlot, Actors::kActorTableSlots>;
 [[nodiscard]] FrameModels CaptureLiveFrameModelInputs();
 
 struct FrameActorInputs {
+  std::uint8_t actor_id = 0;
   Actors::MotionVector next_position{};
+  std::uint16_t radius = 0;
   std::uint16_t collision_radius = 0;
   std::uint8_t max_range = 0;
   std::int16_t body_height = 0;
@@ -75,6 +77,32 @@ using FrameActors = std::array<FrameActorSlot, kFrameActorSlots>;
 
 [[nodiscard]] FrameActorSlot CaptureFrameActorInputs(
     const ActorAiState* source);
+
+struct FrameAiModelInputs {
+  FrameModelInputs placement{};
+  bool flies = false;
+  bool running = false;
+  bool forces_perception = false;
+};
+
+using FrameAiModelSlot = std::optional<FrameAiModelInputs>;
+using FrameAiModelCapture = std::expected<FrameAiModelSlot, std::string>;
+
+struct FrameActorGeometryInputs {
+  FrameAiModelCapture model;
+  std::optional<Actors::MotionVector> position;
+  std::optional<std::uint32_t> tile;
+};
+
+using FrameGeometries = std::array<FrameActorGeometryInputs, kFrameActorSlots>;
+
+// An engaged expected_body, including nullptr, validates an owned AI model.
+// A caller-managed AI model must name a complete ActorRecord.
+// Named position/tile links remain independent and must be valid during
+// capture.
+[[nodiscard]] FrameActorGeometryInputs CaptureFrameActorGeometryInputs(
+    const ActorAiState* source,
+    std::optional<const Actors::ActorRecord*> expected_body = std::nullopt);
 
 struct FrameRosterInputs {
   ActorRoster order;
@@ -131,6 +159,7 @@ struct FrameContext : FrameWork {
   std::expected<Field::MovingPlatformQueryInputs, std::string> moving_platforms;
   FrameModels models{};
   FrameActors actor_inputs{};
+  FrameGeometries actor_geometry{};
   FrameRosterCapture roster;
   std::uint32_t roomBounds = 0;
   std::uint8_t directions[kNavigationDirections]{};
@@ -140,10 +169,18 @@ struct FrameContext : FrameWork {
   [[nodiscard]] RoomAiState* RoomForMutation() const;
   [[nodiscard]] ActorAiState* Actor(std::size_t slot) const;
   [[nodiscard]] const FrameActorInputs* ActorInputs(std::size_t slot) const;
+  [[nodiscard]] const FrameAiModelInputs* AiModel(std::size_t slot) const;
+  [[nodiscard]] const Actors::MotionVector* PositionLink(
+      std::size_t slot) const;
+  [[nodiscard]] const std::uint32_t* TileLink(std::size_t slot) const;
   [[nodiscard]] const FrameModelInputs* Model(int slot) const;
   [[nodiscard]] const FrameRosterInputs& RosterInputs() const;
   [[nodiscard]] std::uint16_t TileFlagsAt(int x, int z) const;
   [[nodiscard]] const Field::MovingPlatformQueryInputs& PlatformInputs() const;
+
+ private:
+  [[nodiscard]] const FrameActorGeometryInputs& Geometry(
+      std::size_t slot) const;
 };
 
 class LiveFrameOperation final : public FrameContext {

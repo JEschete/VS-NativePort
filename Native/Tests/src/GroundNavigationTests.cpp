@@ -18,6 +18,7 @@
 #include "Battle/Ai/AreaRouteLive.hpp"
 #include "Battle/Ai/CurrentTerrain.hpp"
 #include "Battle/Ai/DecisionPrimitivesLive.hpp"
+#include "Battle/Ai/FlightMovementLive.hpp"
 #include "Battle/Ai/FlightTerrain.hpp"
 #include "Battle/Ai/FrameUpdateLive.hpp"
 #include "Battle/Ai/GroundNavigationLive.hpp"
@@ -134,6 +135,8 @@ struct GroundFixture {
     frame.roster = VS::Battle::Ai::CaptureLiveFrameRoster();
     for (std::size_t slot = 0; slot < frame.actor_inputs.size(); ++slot) {
       VS::Battle::Ai::RefreshLiveFrameActorInputs(frame, slot);
+      frame.actor_geometry[slot] =
+          VS::Battle::Ai::CaptureFrameActorGeometryInputs(frame.Actor(slot));
     }
   }
 
@@ -216,7 +219,99 @@ std::array<VS::Battle::Ai::FrameContext, 2> CaptureCollisionVariants(
   VS::Battle::Ai::RefreshLiveFrameActorInputs(frames[1], 1);
   return frames;
 }
+
+std::array<VS::Battle::Ai::FrameContext, 2> CaptureGeometryVariants(
+    bool bound) {
+  GroundFixture fixture;
+  VS::Actors::ActorRecord named_model{};
+  SVECTOR named_position{-1216, -90, 1632, -1};
+  std::uint32_t named_tile = 0x7F110209;
+  auto* model = bound ? &fixture.models[1] : &named_model;
+  auto& state = fixture.states[1];
+  state.model = reinterpret_cast<VS::Battle::Ai::ModelStatePrefix*>(model);
+  state.native_pointer60 = &named_position;
+  state.native_pointer64 = &named_tile;
+  state.radius = 16;
+  model->instance.position = {1120, 64, 1088, 0};
+  if (bound) {
+    const auto identity = VS::Actors::LiveActorIdentity(&fixture.actors[1]);
+    REQUIRE(VS::Actors::BindLiveActorAiState(identity, &state));
+    fixture.frame.actor_bindings[1] =
+        VS::Actors::CaptureLiveActorAiBinding(identity);
+  }
+  fixture.frame.area_routes.emplace()[0] = {0x1800 | (8 << 5) | 8, 0};
+  fixture.frame.route_step_directions[3] = 6;
+  fixture.flags[8][9] = 0x8000;
+  fixture.CaptureActors();
+  std::array<VS::Battle::Ai::FrameContext, 2> frames{fixture.frame,
+                                                     fixture.frame};
+  model->instance.position = {3000, 0, 3000, 0};
+  named_position = {2400, 7, -768, 13};
+  named_tile = 0x8A030B04;
+  frames[1].actor_geometry[1] =
+      VS::Battle::Ai::CaptureFrameActorGeometryInputs(&state);
+  return frames;
+}
+
+std::array<std::int32_t, 2> RouteTowardCapturedActor(
+    VS::Battle::Ai::FrameContext& frame) {
+  VS::Battle::Ai::ActorAiState observer{};
+  observer.tile.word = Tile(8, 8);
+  observer.position = {1088, 0, 1088, 0};
+  observer.movement_target = 1;
+  const auto intent = VS::Battle::Ai::ResolveLiveNavigationAreaRoute(
+      frame, reinterpret_cast<VS::Battle::Ai::AreaRouteView*>(&observer), 0, 0);
+  CHECK(intent == static_cast<int>(VS::Battle::Ai::CommandIntent::kTurn));
+  return {observer.move_x, observer.move_z};
+}
 }  // namespace
+
+TEST_CASE("Flight obstacles retain their AI models after source teardown",
+          "[ai][frame-geometry][issue-57]") {
+  auto frames = CaptureGeometryVariants(GENERATE(false, true));
+  VS::Battle::Ai::ActorAiState observer{};
+  observer.position = {1088, 0, 1088, 0};
+  observer.radius = 16;
+  observer.max_range = 32;
+  observer.body_height = 128;
+  const auto query = [&](auto& frame) {
+    frame.ClearDirectionTests();
+    return VS::Battle::Ai::IsLiveFlightDirectionObstructed(frame, &observer, 6,
+                                                           1);
+  };
+  CHECK(query(frames[0]) == 2);
+  CHECK(query(frames[1]) == 0);
+  CHECK(query(frames[0]) == 2);
+}
+
+TEST_CASE("Area turns own named position links independently of models",
+          "[ai][frame-geometry][issue-57]") {
+  auto frames = CaptureGeometryVariants(GENERATE(false, true));
+  CHECK(RouteTowardCapturedActor(frames[0]) ==
+        std::array<std::int32_t, 2>{-1216, 1632});
+  CHECK(RouteTowardCapturedActor(frames[1]) ==
+        std::array<std::int32_t, 2>{2400, -768});
+  CHECK(RouteTowardCapturedActor(frames[0]) ==
+        std::array<std::int32_t, 2>{-1216, 1632});
+}
+
+TEST_CASE("Owned AI model refusal leaves independent route inputs usable",
+          "[ai][frame-geometry][issue-57]") {
+  auto frames = CaptureGeometryVariants(false);
+  VS::Actors::ActorRecord foreign{};
+  VS::Actors::ActorRecord expected{};
+  VS::Battle::Ai::ActorAiState source{};
+  SVECTOR position{320, -128, -640, 0};
+  source.model = reinterpret_cast<VS::Battle::Ai::ModelStatePrefix*>(&foreign);
+  source.native_pointer60 = &position;
+  const bool missing_body = GENERATE(false, true);
+  const VS::Actors::ActorRecord* body = missing_body ? nullptr : &expected;
+  frames[0].actor_geometry[1] =
+      VS::Battle::Ai::CaptureFrameActorGeometryInputs(&source, body);
+  CHECK_FALSE(frames[0].actor_geometry[1].model);
+  CHECK(RouteTowardCapturedActor(frames[0]) ==
+        std::array<std::int32_t, 2>{320, -640});
+}
 
 TEST_CASE("Ground queries own planned actor positions after source teardown",
           "[ai][frame-actor-inputs][issue-57]") {

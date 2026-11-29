@@ -169,12 +169,44 @@ FrameModels CaptureLiveFrameModelInputs() {
 FrameActorSlot CaptureFrameActorInputs(const ActorAiState* source) {
   if (source == nullptr) return std::nullopt;
   return FrameActorInputs{
+      .actor_id = source->actor_id,
       .next_position = Actors::LiveMotionVector(source->next_position),
+      .radius = source->radius,
       .collision_radius = source->collision_radius,
       .max_range = source->max_range,
       .body_height = source->body_height,
       .point_height = source->point_height,
       .distances_squared = source->distances_squared};
+}
+
+FrameActorGeometryInputs CaptureFrameActorGeometryInputs(
+    const ActorAiState* source,
+    std::optional<const Actors::ActorRecord*> expected_body) {
+  FrameActorGeometryInputs inputs;
+  if (source == nullptr) return inputs;
+  const auto* model =
+      reinterpret_cast<const Actors::ActorRecord*>(source->model);
+  if (model != nullptr) {
+    if (expected_body && model != *expected_body) {
+      inputs.model = std::unexpected("AI model is not its published body");
+    } else if (const auto placement = CaptureFrameModelInputs(model)) {
+      inputs.model = FrameAiModelInputs{
+          .placement = *placement,
+          .flies = model->instance.motion_locked != 0,
+          .running = model->is_running != 0,
+          .forces_perception = model->instance.was_drawn != 0};
+    }
+  }
+  if (source->native_pointer60 != nullptr) {
+    auto& position = inputs.position.emplace();
+    static_assert(sizeof(position) == sizeof(Core::Gte::SVECTOR));
+    std::memcpy(&position, source->native_pointer60, sizeof(position));
+  }
+  if (source->native_pointer64 != nullptr) {
+    auto& tile = inputs.tile.emplace();
+    std::memcpy(&tile, source->native_pointer64, sizeof(tile));
+  }
+  return inputs;
 }
 
 FrameRosterCapture CaptureLiveFrameRoster() {
@@ -291,6 +323,35 @@ const FrameActorInputs* FrameContext::ActorInputs(std::size_t slot) const {
   return input ? &*input : nullptr;
 }
 
+const FrameActorGeometryInputs& FrameContext::Geometry(std::size_t slot) const {
+  if (slot >= actor_geometry.size()) {
+    Core::Errorf("ai", "AI geometry slot is out of bounds: slot=%zu", slot);
+    std::abort();
+  }
+  return actor_geometry[slot];
+}
+
+const FrameAiModelInputs* FrameContext::AiModel(std::size_t slot) const {
+  const auto& input = Geometry(slot).model;
+  if (!input) {
+    Core::Errorf("ai", "AI model input refused: slot=%zu %s", slot,
+                 input.error().c_str());
+    std::abort();
+  }
+  const auto& model = *input;
+  return model ? &*model : nullptr;
+}
+
+const Actors::MotionVector* FrameContext::PositionLink(std::size_t slot) const {
+  const auto& position = Geometry(slot).position;
+  return position ? &*position : nullptr;
+}
+
+const std::uint32_t* FrameContext::TileLink(std::size_t slot) const {
+  const auto& tile = Geometry(slot).tile;
+  return tile ? &*tile : nullptr;
+}
+
 void RefreshLiveFrameActorInputs(FrameContext& frame, std::size_t slot) {
   if (!frame.RoomBindingIsCurrent() || slot >= frame.actor_inputs.size()) {
     Core::Errorf("ai",
@@ -318,16 +379,8 @@ void RefreshLiveFrameRoomInputs(FrameContext& frame) {
   frame.room = CaptureFrameRoomInputs(VS::Battle::Ai::roomAiState);
 }
 
-int CaptureLiveActorAiQueryInputs(FrameContext& frame) {
-  static_assert(std::size(frame.actors) == kFrameActorSlots);
-  static_assert(std::size(VS::Battle::Ai::actorAiStates) == kFrameActorSlots);
-  static_assert(kNavigationGridSide == Field::kTerrainGridSide);
-  const auto generation = CaptureLiveFrameContinuation().room_generation;
-  if (frame.room_generation != 0 && frame.room_generation != generation) {
-    Core::Errorf("ai", "AI query capture cannot reuse a retired room context");
-    std::abort();
-  }
-  frame.room_generation = generation;
+namespace {
+void CaptureLiveFrameActors(FrameContext& frame) {
   for (std::size_t slot = 0; slot < kFrameActorSlots; ++slot) {
     const auto owner = Actors::LiveActorIdentityAt(slot);
     auto& binding = frame.actor_bindings[slot];
@@ -340,7 +393,33 @@ int CaptureLiveActorAiQueryInputs(FrameContext& frame) {
     frame.actors[slot] = binding ? Actors::ResolveLiveActorAiBinding(*binding)
                                  : VS::Battle::Ai::actorAiStates[slot];
     frame.actor_inputs[slot] = CaptureFrameActorInputs(frame.actors[slot]);
+    std::optional<const Actors::ActorRecord*> expected_body;
+    if (binding) {
+      const auto components = Actors::LiveActorComponents(binding->actor);
+      if (!components) {
+        Core::Errorf("ai", "AI geometry capture lost its actor: slot=%zu",
+                     slot);
+        std::abort();
+      }
+      expected_body = components->body;
+    }
+    frame.actor_geometry[slot] =
+        CaptureFrameActorGeometryInputs(frame.actors[slot], expected_body);
   }
+}
+}  // namespace
+
+int CaptureLiveActorAiQueryInputs(FrameContext& frame) {
+  static_assert(std::size(frame.actors) == kFrameActorSlots);
+  static_assert(std::size(VS::Battle::Ai::actorAiStates) == kFrameActorSlots);
+  static_assert(kNavigationGridSide == Field::kTerrainGridSide);
+  const auto generation = CaptureLiveFrameContinuation().room_generation;
+  if (frame.room_generation != 0 && frame.room_generation != generation) {
+    Core::Errorf("ai", "AI query capture cannot reuse a retired room context");
+    std::abort();
+  }
+  frame.room_generation = generation;
+  CaptureLiveFrameActors(frame);
   RefreshLiveFrameRoomInputs(frame);
   frame.heightMap =
       Field::CaptureTerrainCells(VS::Battle::Ai::specialTerrainHeights);

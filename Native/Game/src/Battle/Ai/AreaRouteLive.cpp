@@ -23,8 +23,6 @@
 #include "Core/Diagnostics.hpp"
 #include "Legacy/Psx.hpp"
 
-using VS::Core::Gte::SVECTOR;
-
 namespace VS::Battle::Ai {
 namespace {
 using RouteView = VS::Battle::Ai::AreaRouteView;
@@ -189,14 +187,13 @@ class LiveAreaRouteWorld final : public LiveFrameWorld<AreaRouteWorld> {
         tile);
   }
   [[nodiscard]] bool HasActor(int slot) const override {
-    return Frame().Actor(static_cast<std::size_t>(slot)) != nullptr;
+    return Frame().ActorInputs(static_cast<std::size_t>(slot)) != nullptr;
   }
   [[nodiscard]] std::optional<AreaRoutePoint> ActorPosition(
       int slot) const override {
-    const auto* position = static_cast<const SVECTOR*>(
-        Frame().Actor(static_cast<std::size_t>(slot))->native_pointer60);
+    const auto* position = Frame().PositionLink(static_cast<std::size_t>(slot));
     if (position == nullptr) return std::nullopt;
-    return AreaRoutePoint{.x = position->vx, .z = position->vz};
+    return AreaRoutePoint{.x = position->x, .z = position->z};
   }
 
  private:
