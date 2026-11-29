@@ -318,17 +318,38 @@ class LiveCandidateSimulation final : public CandidateSimulationHost {
 
 class LiveCandidateEvaluation final : public CandidateEvaluationHost {
  public:
-  LiveCandidateEvaluation(VS::Battle::Ai::ActorAiState& state,
+  LiveCandidateEvaluation(VS::Battle::Ai::FrameContext* frame,
+                          VS::Battle::Ai::ActorAiState& state,
                           VS::Battle::Ai::ActionCandidateRecord& candidate,
                           ActionRequestRecord* result_workspace)
-      : state_(state),
+      : frame_(frame),
+        state_(state),
         candidate_(candidate),
         result_workspace_(result_workspace) {}
 
   int Random() override { return VS::Core::NextBiosRand(); }
   bool Capture(ActionCandidate& candidate) override {
     candidate_ = RecordOf(candidate);
-    CaptureBattleActorConditions(rows_);
+    if (frame_ == nullptr) {
+      CaptureBattleActorConditions(rows_);
+      return true;
+    }
+    const auto& roster = frame_->RosterInputs();
+    std::array<ActorConditionReading, kBattleActorSlotCount> readings{};
+    std::size_t count = 0;
+    for (const auto slot : roster.order.Ids()) {
+      if (count >= readings.size() || slot >= roster.actor_ids.size()) {
+        return false;
+      }
+      const auto actor_id = roster.actor_ids[slot];
+      if (actor_id < 0 || actor_id >= kBattleActorSlotCount ||
+          !roster.target_conditions[actor_id]) {
+        return false;
+      }
+      readings[count++] = {actor_id, roster.target_conditions[actor_id]};
+    }
+    CaptureBattleActorConditions(
+        std::span<const ActorConditionReading>(readings.data(), count), rows_);
     return true;
   }
   bool SpecialMode() const override {
@@ -353,6 +374,32 @@ class LiveCandidateEvaluation final : public CandidateEvaluationHost {
   }
   std::optional<std::span<const CandidateCondition>> Conditions() override {
     std::size_t count = 0;
+    if (frame_ != nullptr) {
+      const auto& roster = frame_->RosterInputs();
+      if (state_.actor_id >= roster.target_ai.size() ||
+          !roster.target_ai[state_.actor_id]) {
+        return std::nullopt;
+      }
+      const auto& deciding = *roster.target_ai[state_.actor_id];
+      for (const auto slot : roster.order.Ids()) {
+        if (count >= conditions_.size() || slot >= roster.actor_ids.size()) {
+          return std::nullopt;
+        }
+        const auto actor_id = roster.actor_ids[slot];
+        if (actor_id < 0 || actor_id >= kBattleActorSlotCount) {
+          return std::nullopt;
+        }
+        auto& condition = conditions_[count++];
+        condition.classification =
+            deciding.classifications[static_cast<std::size_t>(actor_id)];
+        if (condition.classification == 1) continue;
+        const auto& ai_state = roster.target_ai[actor_id];
+        if (!ai_state) return std::nullopt;
+        condition.condition = SimulationConditionOf(rows_[actor_id]);
+        condition.action_cost_enabled = ai_state->max_spell_cost != 0;
+      }
+      return std::span<const CandidateCondition>(conditions_).first(count);
+    }
     for (const auto* actor = VS::Battle::actors[0]; actor != nullptr;
          actor = VS::Actors::ResolveLiveActorInstance(actor->next)) {
       if (count >= conditions_.size() || !ReadablePlanningRecord(actor) ||
@@ -372,6 +419,7 @@ class LiveCandidateEvaluation final : public CandidateEvaluationHost {
   }
 
  private:
+  VS::Battle::Ai::FrameContext* frame_;
   VS::Battle::Ai::ActorAiState& state_;
   VS::Battle::Ai::ActionCandidateRecord& candidate_;
   ActionRequestRecord* result_workspace_;
@@ -379,6 +427,32 @@ class LiveCandidateEvaluation final : public CandidateEvaluationHost {
   std::array<CandidateCondition, kBattleActorSlotCount> conditions_{};
   std::vector<SimulatedActorEffect> hits_;
 };
+
+bool EvaluateLiveActionCandidateInContext(
+    VS::Battle::Ai::FrameContext* frame, ActionRequestRecord* result_workspace,
+    VS::Battle::Ai::ActorAiState* state,
+    VS::Battle::Ai::ActionCandidateRecord* candidate, int simulation_mode,
+    const ActionDefinition* action) {
+  if (!ReadablePlanningRecord(state) || !ReadablePlanningRecord(candidate) ||
+      (action != nullptr && !ReadablePlanningRecord(action))) {
+    return RefusePlanning(
+        "AI evaluation requires readable state candidate and action");
+  }
+  CandidateEvaluationOptions options{
+      .rarely_chosen = action != nullptr && action->ai_flags.rarely_chosen != 0,
+      .special_action =
+          action != nullptr && action->ai_flags.special_mode_action != 0};
+  if (simulation_mode != 0) {
+    options.simulation = simulation_mode == kAimedSimulationMode
+                             ? CandidateSimulationMode::kAimed
+                             : CandidateSimulationMode::kLimb;
+  }
+  auto value = CandidateOf(candidate);
+  LiveCandidateEvaluation host(frame, *state, *candidate, result_workspace);
+  if (!EvaluateActionCandidate(value, options, host)) return false;
+  *candidate = RecordOf(value);
+  return true;
+}
 
 const VS::Battle::ActorStats& StatsOf(VS::Battle::Ai::ActorAiState& state) {
   const FrameActorBinding binding(&state);
@@ -1221,8 +1295,9 @@ class LiveCandidateEnumeration final : public CandidateEnumerationHost {
     auto record = RecordOf(candidate);
     const auto* definition =
         action ? &VS::Battle::actionDefinitions[*action] : nullptr;
-    if (!EvaluateLiveActionCandidate(result_workspace_, &state_, &record,
-                                     static_cast<int>(kind), definition)) {
+    if (!EvaluateLiveActionCandidateInContext(
+            &frame_, result_workspace_, &state_, &record,
+            static_cast<int>(kind), definition)) {
       return false;
     }
     candidate = CandidateOf(&record);
@@ -1577,25 +1652,17 @@ bool EvaluateLiveActionCandidate(
     ActionRequestRecord* result_workspace, VS::Battle::Ai::ActorAiState* state,
     VS::Battle::Ai::ActionCandidateRecord* candidate, int simulation_mode,
     const ActionDefinition* action) {
-  if (!ReadablePlanningRecord(state) || !ReadablePlanningRecord(candidate) ||
-      (action != nullptr && !ReadablePlanningRecord(action))) {
-    return RefusePlanning(
-        "AI evaluation requires readable state candidate and action");
-  }
-  CandidateEvaluationOptions options{
-      .rarely_chosen = action != nullptr && action->ai_flags.rarely_chosen != 0,
-      .special_action =
-          action != nullptr && action->ai_flags.special_mode_action != 0};
-  if (simulation_mode != 0) {
-    options.simulation = simulation_mode == kAimedSimulationMode
-                             ? CandidateSimulationMode::kAimed
-                             : CandidateSimulationMode::kLimb;
-  }
-  auto value = CandidateOf(candidate);
-  LiveCandidateEvaluation host(*state, *candidate, result_workspace);
-  if (!EvaluateActionCandidate(value, options, host)) return false;
-  *candidate = RecordOf(value);
-  return true;
+  return EvaluateLiveActionCandidateInContext(
+      nullptr, result_workspace, state, candidate, simulation_mode, action);
+}
+
+bool EvaluateLiveActionCandidate(
+    VS::Battle::Ai::FrameContext& frame, ActionRequestRecord* result_workspace,
+    VS::Battle::Ai::ActorAiState* state,
+    VS::Battle::Ai::ActionCandidateRecord* candidate, int simulation_mode,
+    const ActionDefinition* action) {
+  return EvaluateLiveActionCandidateInContext(
+      &frame, result_workspace, state, candidate, simulation_mode, action);
 }
 
 int LiveActorStatusConditionScore(const VS::Battle::Ai::ActionTiming* row) {

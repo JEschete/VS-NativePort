@@ -270,14 +270,31 @@ FrameRosterCapture CaptureLiveFrameRoster() {
   const auto sources = Actors::CaptureLiveActorInstanceBindings();
   for (std::size_t slot = 0; slot < roster.enemy_classes.size(); ++slot) {
     const auto* actor = VS::Battle::actors[slot];
+    if (actor != nullptr) {
+      if (actor->id < 0 ||
+          static_cast<std::size_t>(actor->id) >= kFrameActorSlots) {
+        return std::unexpected("AI roster has an invalid actor ID");
+      }
+    }
     if (actor != nullptr && actor->stats != nullptr) {
-      roster.enemy_classes[slot] =
+      const auto actor_id = static_cast<std::size_t>(actor->id);
+      roster.enemy_classes[actor_id] =
           static_cast<std::uint8_t>(actor->stats->enemy_class);
+      roster.target_conditions[actor_id] = ActorCondition{
+          actor->stats->current_hp,
+          actor->stats->max_hp,
+          actor->stats->current_mp,
+          actor->stats->max_mp,
+          static_cast<std::uint32_t>(actor->stats->statuses),
+          static_cast<std::int16_t>(actor->stats->weapon.current_dp),
+          static_cast<std::int16_t>(actor->stats->weapon.max_dp),
+          static_cast<std::int16_t>(actor->stats->shield.current_dp),
+          static_cast<std::int16_t>(actor->stats->shield.max_dp)};
       std::array<std::int16_t, kLimbActionRows> limb_max_hp{};
       for (std::size_t limb = 0; limb < limb_max_hp.size(); ++limb) {
         limb_max_hp[limb] = actor->stats->limbs[limb].max_hp;
       }
-      roster.target_limb_max_hp[slot] = limb_max_hp;
+      roster.target_limb_max_hp[actor_id] = limb_max_hp;
     }
     if (const auto* state = VS::Battle::Ai::actorAiStates[slot]) {
       FrameRosterInputs::TargetAi target;
@@ -285,6 +302,7 @@ FrameRosterCapture CaptureLiveFrameRoster() {
       target.resource_status_restricted = state->resource_status_restricted;
       target.low_mp = state->low_mp;
       target.low_hp = state->low_hp;
+      target.max_spell_cost = state->max_spell_cost;
       target.point_height = state->point_height;
       for (std::size_t peer = 0; peer < target.classifications.size(); ++peer) {
         target.classifications[peer] = state->relations[peer].classification;

@@ -78,7 +78,13 @@ void CaptureBattleActorConditions(
     }
     readings[count++] = {actor->id, ReadCondition(actor->stats)};
   }
+  CaptureBattleActorConditions(std::span(readings).first(count), rows);
+}
+
+void CaptureBattleActorConditions(
+    std::span<const ActorConditionReading> readings,
+    std::span<VS::Battle::Ai::ActionTiming, kBattleActorSlotCount> rows) {
   PlannerConditionRows table(rows);
-  CaptureActorConditionTable(std::span(readings).first(count), table);
+  CaptureActorConditionTable(readings, table);
 }
 }  // namespace VS::Battle::Ai

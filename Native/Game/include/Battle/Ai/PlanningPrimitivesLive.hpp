@@ -63,6 +63,12 @@ bool EvaluateLiveActionCandidate(
     VS::Battle::Ai::ActorAiState* state,
     VS::Battle::Ai::ActionCandidateRecord* candidate, int simulation_mode,
     const VS::Battle::ActionDefinition* action);
+bool EvaluateLiveActionCandidate(
+    VS::Battle::Ai::FrameContext& frame,
+    VS::Battle::ActionRequestRecord* result_workspace,
+    VS::Battle::Ai::ActorAiState* state,
+    VS::Battle::Ai::ActionCandidateRecord* candidate, int simulation_mode,
+    const VS::Battle::ActionDefinition* action);
 
 // The condition terms (ActorStatusConditionScore and the ratios,
 // PlanningPrimitives.hpp) of a row of the planner's condition snapshot. The

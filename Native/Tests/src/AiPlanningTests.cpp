@@ -294,6 +294,68 @@ struct ReadinessFixture : PlanningFixture {
   }
 };
 
+struct CandidateFrameFixture : ReadinessFixture {
+  VS::Battle::Actor ally{}, enemy{};
+  VS::Battle::ActorStats enemy_stats{};
+
+  CandidateFrameFixture() {
+    enemy_stats = stats;
+    enemy_stats.current_hp = 50;
+    enemy_stats.statuses = (1u << 12) | (1u << 6) | (1u << 11);
+    ally.id = 1;
+    ally.stats = &stats;
+    enemy.id = 3;
+    enemy.stats = &enemy_stats;
+    REQUIRE(VS::Actors::InstallLiveActorInstance(
+                0, &ally, VS::Actors::ActorShape::kEquipped) !=
+            VS::Actors::SpawnedActor::kNone);
+    ally.next = VS::Actors::InstallLiveActorInstance(
+        3, &enemy, VS::Actors::ActorShape::kEquipped);
+    REQUIRE(ally.next != VS::Actors::SpawnedActor::kNone);
+    state.relations[1].classification = 2;
+    state.relations[3].classification = 3;
+    peer.max_spell_cost = 1;
+    frame.room_generation =
+        VS::Battle::Ai::CaptureLiveFrameContinuation().room_generation;
+    frame.roster = VS::Battle::Ai::CaptureLiveFrameRoster();
+  }
+
+  bool HasCapturedTargetInputs() const {
+    if (!frame.roster) return false;
+    const auto& roster = frame.roster->inputs;
+    const auto ally_condition = roster.target_conditions[1];
+    const auto enemy_condition = roster.target_conditions[3];
+    const auto ally_ai = roster.target_ai[1];
+    const auto enemy_ai = roster.target_ai[3];
+    if (roster.order.count != 2 || roster.actor_ids[0] != 1 ||
+        roster.actor_ids[3] != 3 || !ally_condition || !enemy_condition ||
+        !ally_ai || !enemy_ai) {
+      return false;
+    }
+    return ally_condition->hp == 100 && enemy_condition->hp == 50 &&
+           enemy_ai->max_spell_cost == 1;
+  }
+
+  bool CandidateEvaluationIgnoresLiveMutations() {
+    ActionRequestRecord result{};
+    auto candidate = state.candidates[0];
+    if (!VS::Battle::Ai::EvaluateLiveActionCandidate(frame, &result, &state,
+                                                     &candidate, 0, nullptr)) {
+      return false;
+    }
+    const auto captured = candidate;
+    enemy_stats.current_hp = 1;
+    enemy_stats.statuses = 0;
+    peer.max_spell_cost = 0;
+    state.relations[3].classification = 1;
+    auto repeated = state.candidates[0];
+    return VS::Battle::Ai::EvaluateLiveActionCandidate(frame, &result, &state,
+                                                       &repeated, 0, nullptr) &&
+           std::bit_cast<VS::Battle::Ai::ActionCandidate::Words>(captured) ==
+               std::bit_cast<VS::Battle::Ai::ActionCandidate::Words>(repeated);
+  }
+};
+
 struct EnumerationFixture : ReadinessFixture {
   decltype(VS::Battle::Ai::fallbackCandidates) saved_fallback =
       VS::Battle::Ai::fallbackCandidates;
@@ -952,6 +1014,13 @@ TEST_CASE(
       &fixture.state, &candidate, 3, &VS::Battle::actionDefinitions[42]);
   CHECK(candidate.opaque0 == 257 * 128 + 40);
   CHECK(candidate.weight == 40);
+}
+
+TEST_CASE("Candidate evaluation uses the captured actor conditions",
+          "[ai][planning][candidate-evaluation-live]") {
+  CandidateFrameFixture fixture;
+  REQUIRE(fixture.HasCapturedTargetInputs());
+  CHECK(fixture.CandidateEvaluationIgnoresLiveMutations());
 }
 
 TEST_CASE("Native candidate bindings refuse missing state before simulation",

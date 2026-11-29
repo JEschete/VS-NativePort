@@ -156,9 +156,12 @@ struct FrameRosterInputs {
     std::uint8_t resource_status_restricted = 0;
     std::uint8_t low_mp = 0;
     std::uint8_t low_hp = 0;
+    std::uint8_t max_spell_cost = 0;
     std::int16_t point_height = 0;
   };
   std::array<std::optional<TargetAi>, kFrameActorSlots> target_ai{};
+  std::array<std::optional<ActorCondition>, kFrameActorSlots>
+      target_conditions{};
   std::array<std::optional<std::array<std::int16_t, kLimbActionRows>>,
              kFrameActorSlots>
       target_limb_max_hp{};

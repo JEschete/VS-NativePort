@@ -10,4 +10,7 @@ namespace VS::Battle::Ai {
 // Captures every listed battle actor's condition into its planner row.
 void CaptureBattleActorConditions(
     std::span<VS::Battle::Ai::ActionTiming, kBattleActorSlotCount> rows);
+void CaptureBattleActorConditions(
+    std::span<const ActorConditionReading> readings,
+    std::span<VS::Battle::Ai::ActionTiming, kBattleActorSlotCount> rows);
 }  // namespace VS::Battle::Ai
