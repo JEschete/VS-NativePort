@@ -22,6 +22,7 @@
 #include "Battle/Feedback.hpp"
 #include "Battle/HudOrchestrationLive.hpp"
 #include "Core/Diagnostics.hpp"
+#include "Core/Math/ScalarMath.hpp"
 
 namespace VS::Battle::Ai {
 namespace {
@@ -205,17 +206,21 @@ void StoreTimers(VS::Battle::Ai::ActorAiState& state,
   state.reengagement_grace_frames = timers.grace_frames;
 }
 
-EngagementRoster RosterOf(const VS::Battle::Ai::RoomAiState& room) {
-  return {.engaged_mask = EngagedMask(room),
-          .engaged_count = room.engaged_count,
-          .limit = room.engagement_limit,
-          .approach_moves = room.approach_moves};
-}
-
 void StoreRoster(VS::Battle::Ai::RoomAiState& room,
                  const EngagementRoster& roster) {
   StoreEngagedMask(room, roster.engaged_mask);
   room.engaged_count = roster.engaged_count;
+}
+
+VS::Battle::Ai::FrameContext CaptureCurrentEngagementFrame() {
+  VS::Battle::Ai::FrameContext frame;
+  frame.room_generation =
+      VS::Battle::Ai::CaptureLiveFrameContinuation().room_generation;
+  frame.room =
+      VS::Battle::Ai::CaptureFrameRoomInputs(VS::Battle::Ai::roomAiState);
+  frame.candidate_engaged_this_update =
+      VS::Battle::Ai::candidateEngagedThisUpdate;
+  return frame;
 }
 
 struct LiveEngagementInputs {
@@ -231,12 +236,36 @@ LiveEngagementInputs CaptureLiveEngagementInputs(
     VS::Battle::Ai::ActorAiState* pointer) {
   Require(pointer != nullptr, "AI engagement requires an actor state");
   VS::Battle::Ai::ActorAiState& state = *pointer;
-  VS::Battle::Ai::RoomAiState* room = VS::Battle::Ai::roomAiState;
+  VS::Battle::Ai::RoomAiState* room = frame.RoomForMutation();
   std::optional<EngagementRoster> roster;
-  if (room != nullptr) roster = RosterOf(*room);
+  if (frame.room) {
+    Require(room != nullptr, "AI engagement requires a current room");
+    roster = frame.room->engagement;
+  }
   return {state, room, TimersOf(state), roster,
           LiveEngagementHost(state, room,
                              frame.candidate_engaged_this_update != 0)};
+}
+
+void StoreLiveEngagementRoster(VS::Battle::Ai::FrameContext& frame,
+                               VS::Battle::Ai::RoomAiState* room,
+                               const EngagementRoster& roster) {
+  if (!frame.room.has_value()) {
+    VS::Core::Errorf("ai", "AI engagement requires captured room inputs");
+    std::abort();
+  }
+  auto* current_room = frame.RoomForMutation();
+  Require(current_room != nullptr && current_room == room,
+          "AI engagement cannot publish to a retired room");
+  StoreRoster(*current_room, roster);
+  frame.room->engagement.engaged_mask = roster.engaged_mask;
+  frame.room->engagement.engaged_count = roster.engaged_count;
+}
+
+bool EngagementMembershipChanged(const EngagementRoster& before,
+                                 const EngagementRoster& after) {
+  return before.engaged_mask != after.engaged_mask ||
+         before.engaged_count != after.engaged_count;
 }
 }  // namespace
 
@@ -302,38 +331,58 @@ void DisengageLiveActorById(int actor_id) {
 }
 
 void DisengageLiveActor(VS::Battle::Ai::ActorAiState* pointer) {
-  VS::Battle::Ai::ActorAiState& state = StateOf(pointer);
-  Require(VS::Battle::Ai::roomAiState != nullptr,
-          "AI disengagement requires room state");
-  VS::Battle::Ai::RoomAiState& room = *VS::Battle::Ai::roomAiState;
-  EngagementTimers timers = TimersOf(state);
-  EngagementRoster roster = RosterOf(room);
-  LiveEngagementHost host(state, &room, false);
+  auto frame = CaptureCurrentEngagementFrame();
+  DisengageLiveActorInFrame(frame, pointer);
+}
+
+void DisengageLiveActorInFrame(VS::Battle::Ai::FrameContext& frame,
+                               VS::Battle::Ai::ActorAiState* pointer) {
+  auto inputs = CaptureLiveEngagementInputs(frame, pointer);
+  if (!inputs.roster.has_value() || inputs.room == nullptr) {
+    VS::Core::Errorf("ai", "AI disengagement requires room state");
+    std::abort();
+  }
+  EngagementRoster roster = *inputs.roster;
   const std::optional<bool> disengaged =
-      DisengageActor(host, state.actor_id, timers, roster);
+      DisengageActor(inputs.host, inputs.state.actor_id, inputs.timers, roster);
   Require(disengaged.has_value(),
           "AI disengagement requires a valid actor, roster and actor list");
-  StoreTimers(state, timers);
-  StoreRoster(room, roster);
+  StoreTimers(inputs.state, inputs.timers);
+  if (*disengaged) StoreLiveEngagementRoster(frame, inputs.room, roster);
+}
+
+void CountLiveEngagementApproachMove(VS::Battle::Ai::FrameContext& frame) {
+  if (!frame.room.has_value()) {
+    VS::Core::Errorf("ai", "AI pursuit requires captured room inputs");
+    std::abort();
+  }
+  auto* room = frame.RoomForMutation();
+  Require(room != nullptr, "AI pursuit requires the room approach counter");
+  const std::int32_t count =
+      Core::Math::WrappingAdd(frame.room->engagement.approach_moves, 1);
+  room->approach_moves = count;
+  frame.room->engagement.approach_moves = count;
 }
 
 bool TryEngageLiveActor(VS::Battle::Ai::ActorAiState* pointer) {
-  VS::Battle::Ai::FrameContext frame;
-  frame.candidate_engaged_this_update =
-      VS::Battle::Ai::candidateEngagedThisUpdate;
+  auto frame = CaptureCurrentEngagementFrame();
   return TryEngageLiveActor(frame, pointer);
 }
 
 bool TryEngageLiveActor(VS::Battle::Ai::FrameContext& frame,
                         VS::Battle::Ai::ActorAiState* pointer) {
   auto inputs = CaptureLiveEngagementInputs(frame, pointer);
+  const std::optional<EngagementRoster> original_roster = inputs.roster;
   const std::optional<bool> engaged =
       TryEngageActor(inputs.host, inputs.state.actor_id, inputs.timers,
                      inputs.roster.has_value() ? &*inputs.roster : nullptr);
   Require(engaged.has_value(),
           "AI engagement requires a valid actor, roster and room state");
   StoreTimers(inputs.state, inputs.timers);
-  if (inputs.roster.has_value()) StoreRoster(*inputs.room, *inputs.roster);
+  if (inputs.roster.has_value() && original_roster.has_value() &&
+      EngagementMembershipChanged(*original_roster, *inputs.roster)) {
+    StoreLiveEngagementRoster(frame, inputs.room, *inputs.roster);
+  }
   return *engaged;
 }
 
@@ -362,22 +411,24 @@ void UnlinkLiveActorInstanceFromEngagement(Actors::SpawnedActor actor) {
 }
 
 void UpdateLiveEngagementBuildup(VS::Battle::Ai::ActorAiState* pointer) {
-  VS::Battle::Ai::FrameContext frame;
-  frame.candidate_engaged_this_update =
-      VS::Battle::Ai::candidateEngagedThisUpdate;
+  auto frame = CaptureCurrentEngagementFrame();
   UpdateLiveEngagementBuildupInFrame(frame, pointer);
 }
 
 void UpdateLiveEngagementBuildupInFrame(VS::Battle::Ai::FrameContext& frame,
                                         VS::Battle::Ai::ActorAiState* pointer) {
   auto inputs = CaptureLiveEngagementInputs(frame, pointer);
+  const std::optional<EngagementRoster> original_roster = inputs.roster;
   const bool updated = UpdateEngagementBuildup(
       inputs.host, inputs.state.actor_id, inputs.timers,
       inputs.roster.has_value() ? &*inputs.roster : nullptr);
   Require(updated,
           "AI engagement buildup requires a valid actor, roster and list");
   StoreTimers(inputs.state, inputs.timers);
-  if (inputs.roster.has_value()) StoreRoster(*inputs.room, *inputs.roster);
+  if (inputs.roster.has_value() && original_roster.has_value() &&
+      EngagementMembershipChanged(*original_roster, *inputs.roster)) {
+    StoreLiveEngagementRoster(frame, inputs.room, *inputs.roster);
+  }
 }
 
 void AnimateLiveEngagementPhase() {

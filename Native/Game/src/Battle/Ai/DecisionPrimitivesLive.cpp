@@ -309,18 +309,13 @@ bool IsLiveAiTargetBeyondNearRadius(const void* view, int target,
 }
 
 bool CanApproachLiveEngagedTarget(
+    VS::Battle::Ai::FrameContext& frame,
     const VS::Battle::Ai::ActorAiState* state,
     const VS::Battle::Ai::ActionCandidateRecord* candidate) {
   const VS::Battle::Ai::ActorAiState& actor = StateOf(state);
   const ActionCandidate typed = CandidateOf(candidate);
   std::optional<EngagementRoster> roster;
-  if (VS::Battle::Ai::roomAiState != nullptr) {
-    const VS::Battle::Ai::RoomAiState& room = *VS::Battle::Ai::roomAiState;
-    roster = EngagementRoster{.engaged_mask = EngagedMask(room),
-                              .engaged_count = room.engaged_count,
-                              .limit = room.engagement_limit,
-                              .approach_moves = room.approach_moves};
-  }
+  if (frame.room) roster = frame.room->engagement;
   const std::optional<bool> approach = CanApproachEngagedTarget(
       actor.actor_id,
       {.engaged_frames = actor.engagement_frames,
@@ -331,5 +326,14 @@ bool CanApproachLiveEngagedTarget(
   Require(approach.has_value(),
           "AI approach gate requires a valid actor and room state");
   return *approach;
+}
+
+bool CanApproachLiveEngagedTarget(
+    const VS::Battle::Ai::ActorAiState* state,
+    const VS::Battle::Ai::ActionCandidateRecord* candidate) {
+  VS::Battle::Ai::FrameContext frame;
+  frame.room =
+      VS::Battle::Ai::CaptureFrameRoomInputs(VS::Battle::Ai::roomAiState);
+  return CanApproachLiveEngagedTarget(frame, state, candidate);
 }
 }  // namespace VS::Battle::Ai

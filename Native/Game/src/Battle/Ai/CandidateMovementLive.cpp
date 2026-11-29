@@ -206,15 +206,13 @@ class LiveCandidateMovementWorld final
         .readiness_level;
   }
   void CountApproachMove() override {
-    Require(VS::Battle::Ai::roomAiState != nullptr,
-            "AI pursuit requires the room approach counter");
-    auto& count = VS::Battle::Ai::roomAiState->approach_moves;
-    count = Core::Math::WrappingAdd(count, 1);
+    CountLiveEngagementApproachMove(Frame());
   }
   [[nodiscard]] bool CanApproach(CandidateMover& mover,
                                  std::size_t candidate) override {
     return Call(mover, [&] {
-      return CanApproachLiveEngagedTarget(&state_, candidates_.at(candidate));
+      return CanApproachLiveEngagedTarget(Frame(), &state_,
+                                          candidates_.at(candidate));
     });
   }
   [[nodiscard]] bool CooldownReady(CandidateMover& mover,
@@ -227,7 +225,7 @@ class LiveCandidateMovementWorld final
     Call(mover, [&] { TryEngageLiveActor(Frame(), &state_); });
   }
   void Disengage(CandidateMover& mover) override {
-    Call(mover, [&] { DisengageLiveActor(&state_); });
+    Call(mover, [&] { DisengageLiveActorInFrame(Frame(), &state_); });
   }
   int Approach(CandidateMover& mover, const ApproachRequest& request) override {
     return Call(mover, [&] {

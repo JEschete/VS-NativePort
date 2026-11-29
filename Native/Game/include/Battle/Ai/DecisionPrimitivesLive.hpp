@@ -48,6 +48,10 @@ int NextLiveActorRandomMasked(VS::Battle::Ai::FrameContext& frame, int range);
 [[nodiscard]] bool IsLiveAiTargetBeyondNearRadius(const void* view, int target,
                                                   int range);
 [[nodiscard]] bool CanApproachLiveEngagedTarget(
+    VS::Battle::Ai::FrameContext& frame,
+    const VS::Battle::Ai::ActorAiState* state,
+    const VS::Battle::Ai::ActionCandidateRecord* candidate);
+[[nodiscard]] bool CanApproachLiveEngagedTarget(
     const VS::Battle::Ai::ActorAiState* state,
     const VS::Battle::Ai::ActionCandidateRecord* candidate);
 }  // namespace VS::Battle::Ai

@@ -34,6 +34,9 @@ void UpdateLiveTemporaryAwarenessIndicator(
 // the AI state table is ignored with a diagnostic rather than aborting.
 void DisengageLiveActorById(int actor_id);
 void DisengageLiveActor(VS::Battle::Ai::ActorAiState* state);
+void DisengageLiveActorInFrame(VS::Battle::Ai::FrameContext& frame,
+                               VS::Battle::Ai::ActorAiState* state);
+void CountLiveEngagementApproachMove(VS::Battle::Ai::FrameContext& frame);
 bool TryEngageLiveActor(VS::Battle::Ai::ActorAiState* state);
 bool TryEngageLiveActor(VS::Battle::Ai::FrameContext& frame,
                         VS::Battle::Ai::ActorAiState* state);

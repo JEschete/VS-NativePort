@@ -3,6 +3,7 @@
 #include <bit>
 #include <cstdint>
 #include <cstring>
+#include <stdexcept>
 
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
@@ -11,6 +12,7 @@
 #include "Battle/Actor.hpp"
 #include "Battle/Ai/ActorState.hpp"
 #include "Battle/Ai/AiViews.hpp"
+#include "Battle/Ai/DecisionPrimitivesLive.hpp"
 #include "Battle/Ai/EngagementLive.hpp"
 #include "Battle/Ai/FrameUpdateLive.hpp"
 #include "Battle/Ai/Perception.hpp"
@@ -19,6 +21,14 @@
 #include "Legacy/Psx.hpp"
 
 namespace {
+VS::Battle::Ai::FrameRoomInputs& RoomInputs(
+    VS::Battle::Ai::FrameContext& frame) {
+  if (!frame.room.has_value()) {
+    throw std::logic_error("Missing engagement room inputs");
+  }
+  return *frame.room;
+}
+
 struct EngagementFixture {
   decltype(VS::Battle::Ai::roomAiState) saved_room =
       VS::Battle::Ai::roomAiState;
@@ -150,10 +160,62 @@ TEST_CASE("AI engagement consumes its frame's busy-candidate input",
           "[ai][engagement][query-context][issue-57]") {
   EngagementFixture fixture;
   VS::Battle::Ai::FrameContext frame;
+  frame.room = VS::Battle::Ai::CaptureFrameRoomInputs(&fixture.room);
   frame.candidate_engaged_this_update = 1;
   VS::Battle::Ai::candidateEngagedThisUpdate = 0;
   CHECK_FALSE(VS::Battle::Ai::TryEngageLiveActor(frame, &fixture.states[1]));
   fixture.CheckEmpty();
+}
+
+TEST_CASE("AI engagement reads and updates its captured room roster",
+          "[ai][engagement][query-context][issue-57]") {
+  EngagementFixture fixture;
+  VS::Battle::Ai::FrameContext frame;
+  frame.room = VS::Battle::Ai::CaptureFrameRoomInputs(&fixture.room);
+  fixture.room.engagement_limit = 0;
+  REQUIRE(VS::Battle::Ai::TryEngageLiveActor(frame, &fixture.states[1]));
+  CHECK(RoomInputs(frame).engagement.limit == 1);
+  CHECK(RoomInputs(frame).engagement.engaged_count == 1);
+  CHECK(RoomInputs(frame).engagement.engaged_mask ==
+        (1u << fixture.states[1].actor_id));
+  fixture.room.engaged_count = 0;
+  VS::Battle::Ai::StoreEngagedMask(fixture.room, 0);
+  VS::Battle::Ai::DisengageLiveActorInFrame(frame, &fixture.states[1]);
+  CHECK(fixture.room.engaged_count == 0);
+  CHECK(fixture.Mask() == 0);
+  CHECK(RoomInputs(frame).engagement.engaged_count == 0);
+  CHECK(RoomInputs(frame).engagement.engaged_mask == 0);
+}
+
+TEST_CASE("AI engagement does not publish an unchanged captured roster",
+          "[ai][engagement][query-context][issue-57]") {
+  EngagementFixture fixture;
+  VS::Battle::Ai::FrameContext frame;
+  frame.room = VS::Battle::Ai::CaptureFrameRoomInputs(&fixture.room);
+  frame.candidate_engaged_this_update = 1;
+  fixture.room.engaged_count = 1;
+  VS::Battle::Ai::StoreEngagedMask(
+      fixture.room,
+      static_cast<std::uint16_t>(1u << fixture.states[1].actor_id));
+  CHECK_FALSE(VS::Battle::Ai::TryEngageLiveActor(frame, &fixture.states[1]));
+  CHECK(fixture.room.engaged_count == 1);
+  CHECK(fixture.Mask() == (1u << fixture.states[1].actor_id));
+}
+
+TEST_CASE("AI approach eligibility consumes captured engagement counters",
+          "[ai][engagement][query-context][issue-57]") {
+  EngagementFixture fixture;
+  VS::Battle::Ai::FrameContext frame;
+  frame.room = VS::Battle::Ai::CaptureFrameRoomInputs(&fixture.room);
+  VS::Battle::Ai::ActionCandidateRecord candidate{};
+  candidate.target_id = 1;
+  fixture.states[1].relations[1].active = 1;
+  fixture.room.approach_moves = 2;
+  CHECK(VS::Battle::Ai::CanApproachLiveEngagedTarget(frame, &fixture.states[1],
+                                                     &candidate));
+  VS::Battle::Ai::CountLiveEngagementApproachMove(frame);
+  CHECK(fixture.room.approach_moves == 1);
+  CHECK(RoomInputs(frame).engagement.approach_moves == 1);
 }
 
 TEST_CASE(

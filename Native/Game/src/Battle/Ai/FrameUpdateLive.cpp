@@ -130,15 +130,20 @@ namespace VS::Battle::Ai {
 std::optional<FrameRoomInputs> CaptureFrameRoomInputs(
     const RoomAiState* source) {
   if (source == nullptr) return std::nullopt;
-  return FrameRoomInputs{.bounds = {.min_x = source->min_tile_x,
-                                    .min_z = source->min_tile_z,
-                                    .max_x = source->max_tile_x,
-                                    .max_z = source->max_tile_z},
-                         .flight_ceiling = source->flight_ceiling,
-                         .contact_mask = source->reserved_e_prefix[0],
-                         .readiness_level = source->readiness_level,
-                         .default_action_delay = source->default_action_delay,
-                         .special_actors = source->special_actors};
+  return FrameRoomInputs{
+      .bounds = {.min_x = source->min_tile_x,
+                 .min_z = source->min_tile_z,
+                 .max_x = source->max_tile_x,
+                 .max_z = source->max_tile_z},
+      .flight_ceiling = source->flight_ceiling,
+      .contact_mask = source->reserved_e_prefix[0],
+      .readiness_level = source->readiness_level,
+      .default_action_delay = source->default_action_delay,
+      .special_actors = source->special_actors,
+      .engagement = {.engaged_mask = EngagedMask(*source),
+                     .engaged_count = source->engaged_count,
+                     .limit = source->engagement_limit,
+                     .approach_moves = source->approach_moves}};
 }
 
 FrameModelSlot CaptureFrameModelInputs(const Actors::ActorRecord* source) {

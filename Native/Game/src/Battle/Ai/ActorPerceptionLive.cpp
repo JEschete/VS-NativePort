@@ -474,7 +474,7 @@ class LiveActorPerceptionWorld final
   }
 
   void Disengage(PerceivingActor& actor) override {
-    Run(actor, [&] { DisengageLiveActor(State()); });
+    Run(actor, [&] { DisengageLiveActorInFrame(Frame(), State()); });
   }
   void ResetAwarenessIndicator(PerceivingActor& actor) override {
     Run(actor, [&] {

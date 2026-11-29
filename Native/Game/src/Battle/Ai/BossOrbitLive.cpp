@@ -219,7 +219,7 @@ class LiveBossOrbitWorld final : public LiveFrameWorld<BossOrbitWorld> {
     Run(boss, [&] { (void)TryEngageLiveActor(Frame(), &state_); });
   }
   void Disengage(OrbitingBoss& boss) override {
-    Run(boss, [&] { DisengageLiveActor(&state_); });
+    Run(boss, [&] { DisengageLiveActorInFrame(Frame(), &state_); });
   }
   void IssueCommand(OrbitingBoss& boss, CommandIntent intent) override {
     Run(boss, [&] {
