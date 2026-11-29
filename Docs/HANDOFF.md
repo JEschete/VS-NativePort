@@ -2,7 +2,9 @@
 
 ## Current state
 
-Source revision `529960514e3b4f98f2d538c7f22680c57e0e9067` owns ordered navigation rosters. [#57](https://github.com/JEschete/VS-NativePort/issues/57) records this milestone's verification and controlled controller comparison.
+Source revision `9e9b0577342b3d3ca00b24db28cd171e4c5e1e91` owns actor collision and targeting inputs. [#57](https://github.com/JEschete/VS-NativePort/issues/57) records this milestone's verification.
+
+Ground collision, pursuit/candidate presence, target-height/distance and decision-player queries read captured AI dimensions, staged positions and distance rows. Command, perception/decision distance and planner-preparation producers refresh only the affected actor through its existing mutation binding. Other frames and query work remain unchanged. Read-only inputs survive source teardown and owner retirement.
 
 Frames own bounded actor order and command-suspension values. Ground, flight, movement, candidate, decision, scripted-route and framed relationship iteration consume the capture. Installed slot identities remain separate from mutable actor-header IDs. Captures retain source order after teardown, and malformed-list errors remain deferred until a consuming query.
 
@@ -24,7 +26,7 @@ The [#55 actor ownership handoff](https://github.com/JEschete/VS-NativePort/issu
 
 ## Next
 
-Own the remaining actor inputs and adopt them in real queries. Preserve each model/link source, signed fields and same-frame visibility after actual producers. Complete checked primary/override mutation lifetimes, including store/callback/reload synchronization, without resetting unrelated query work or snapshots. Do not shallow-copy pointer-bearing AI state or the room's engaged-list pointers.
+Own AI model, linked-position/tile and battle-model inputs and adopt them in real queries. Preserve each source, signed fields and same-frame visibility after actual producers. Complete the remaining AI projections and checked primary/override mutation lifetimes, including store/callback/reload synchronization, without resetting unrelated query work or snapshots. Do not shallow-copy pointer-bearing AI state or the room's engaged-list pointers.
 
 Isolate planner simulation and its actual preview/hit-calculation consumers, then finish complete producer-to-cleanup acceptance and exact-revision CI. Publish verified milestones without treating them as completion. The owner-authorized endpoint is #57 closure; do not start the next issue without further authorization.
 
@@ -34,6 +36,6 @@ Complete frame/navigation/planning ownership and final complete-context controll
 
 Unchanged image-conversion test tidy findings remain separately tracked in [#531](https://github.com/JEschete/VS-NativePort/issues/531); no quality baseline was refreshed.
 
-Controlled comparisons use the opt-in stepped AI budget and recorded dialogue edges with physical input disabled. Default wall-clock runs are not asserted deterministic, and accelerated captures do not certify real-time audio quality. The [cross-region script-offset diagnostic](https://github.com/JEschete/VS-NativePort/issues/59#issuecomment-7238503115) remains separate.
+The latest [controlled controller comparison](https://github.com/JEschete/VS-NativePort/issues/57#issuecomment-7249512827) verifies the preceding roster milestone, not the subsequent scalar-input revision. Current controller acceptance remains part of the remaining integration. Comparisons use the opt-in stepped AI budget and recorded dialogue edges with physical input disabled. Default wall-clock runs are not asserted deterministic, and accelerated captures do not certify real-time audio quality. The [cross-region script-offset diagnostic](https://github.com/JEschete/VS-NativePort/issues/59#issuecomment-7238503115) remains separate.
 
 Keep `resources\rood-reverse` read-only and disc-derived captures, data, dumps and BIOS files out of commits or issue attachments. Evidence remains on the issues, not in this handoff.
