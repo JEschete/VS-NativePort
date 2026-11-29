@@ -80,6 +80,9 @@ void SelectLiveFallbackAction(VS::Battle::Ai::ActorAiState* state);
 void AdvanceLivePlanningSimulation(std::int32_t time_step);
 void EnumerateLiveActionCandidates(VS::Battle::Ai::ActorAiState* state,
                                    std::int32_t readiness_threshold);
+void EnumerateLiveActionCandidates(VS::Battle::Ai::FrameContext& frame,
+                                   VS::Battle::Ai::ActorAiState* state,
+                                   std::int32_t readiness_threshold);
 void CopyLiveActionCandidate(
     VS::Battle::Ai::ActionCandidateRecord* destination,
     const VS::Battle::Ai::ActionCandidateRecord* source);

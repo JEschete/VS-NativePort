@@ -272,6 +272,23 @@ FrameRosterCapture CaptureLiveFrameRoster() {
     if (actor != nullptr && actor->stats != nullptr) {
       roster.enemy_classes[slot] =
           static_cast<std::uint8_t>(actor->stats->enemy_class);
+      std::array<std::int16_t, kLimbActionRows> limb_max_hp{};
+      for (std::size_t limb = 0; limb < limb_max_hp.size(); ++limb) {
+        limb_max_hp[limb] = actor->stats->limbs[limb].max_hp;
+      }
+      roster.target_limb_max_hp[slot] = limb_max_hp;
+    }
+    if (const auto* state = VS::Battle::Ai::actorAiStates[slot]) {
+      FrameRosterInputs::TargetAi target;
+      target.is_dead = state->is_dead;
+      target.resource_status_restricted = state->resource_status_restricted;
+      target.low_mp = state->low_mp;
+      target.low_hp = state->low_hp;
+      target.point_height = state->point_height;
+      for (std::size_t peer = 0; peer < target.classifications.size(); ++peer) {
+        target.classifications[peer] = state->relations[peer].classification;
+      }
+      roster.target_ai[slot] = target;
     }
   }
   auto identity = sources[0].identity;
@@ -285,6 +302,7 @@ FrameRosterCapture CaptureLiveFrameRoster() {
     }
     seen[*slot] = true;
     roster.order.ids[roster.order.count++] = static_cast<std::uint8_t>(*slot);
+    roster.actor_ids[*slot] = static_cast<std::int16_t>(actor->id);
     roster.command_states[*slot] = actor->command_state;
     roster.command_flags[*slot] = actor->command_flags;
     snapshot.bindings[*slot] = {.actor = actor, .identity = identity};

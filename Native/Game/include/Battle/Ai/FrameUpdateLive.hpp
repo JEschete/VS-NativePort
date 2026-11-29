@@ -19,6 +19,7 @@
 #include "Battle/Ai/MovementBehavior.hpp"
 #include "Battle/Ai/NavigationPrimitives.hpp"
 #include "Battle/Ai/NavigationPrimitivesLive.hpp"
+#include "Battle/Ai/PlanningPrimitives.hpp"
 #include "Battle/Ai/Waypoints.hpp"
 #include "Core/Math/Distance.hpp"
 #include "Field/PlatformPlacement.hpp"
@@ -142,10 +143,25 @@ using FrameGeometries = std::array<FrameActorGeometryInputs, kFrameActorSlots>;
 
 struct FrameRosterInputs {
   ActorRoster order;
+  // Maps roster slots to actor-table IDs.
+  std::array<std::int16_t, kFrameActorSlots> actor_ids{};
   std::array<std::uint8_t, kFrameActorSlots> command_states{};
   std::array<std::uint8_t, kFrameActorSlots> command_flags{};
-  // Indexed by actor-table ID, not roster order.
+  // Target inputs are indexed by actor-table ID, not roster order.
   std::array<std::optional<std::uint8_t>, kFrameActorSlots> enemy_classes{};
+  struct TargetAi {
+    // Classification of each peer as recorded by this target's AI state.
+    std::array<std::uint8_t, kFrameActorSlots> classifications{};
+    std::uint8_t is_dead = 0;
+    std::uint8_t resource_status_restricted = 0;
+    std::uint8_t low_mp = 0;
+    std::uint8_t low_hp = 0;
+    std::int16_t point_height = 0;
+  };
+  std::array<std::optional<TargetAi>, kFrameActorSlots> target_ai{};
+  std::array<std::optional<std::array<std::int16_t, kLimbActionRows>>,
+             kFrameActorSlots>
+      target_limb_max_hp{};
 };
 
 struct FrameRosterSnapshot {

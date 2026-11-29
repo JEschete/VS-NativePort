@@ -513,7 +513,8 @@ class LiveActorActionPlan final : public LiveFrameWorld<ActorActionPlanHost> {
     AdvanceLivePlanningSimulation(step);
   }
   void Enumerate(std::uint16_t threshold) override {
-    EnumerateLiveActionCandidates(&state_, threshold);
+    Frame().roster = VS::Battle::Ai::CaptureLiveFrameRoster();
+    EnumerateLiveActionCandidates(Frame(), &state_, threshold);
   }
   void Sort() override { SortLiveActionCandidates(PlanView()); }
   std::optional<ActionCandidate> Ranked(std::size_t rank) const override {
@@ -950,8 +951,9 @@ class LivePlanningSimulation final : public PlanningSimulationHost {
 
 class LiveCandidateEnumeration final : public CandidateEnumerationHost {
  public:
-  explicit LiveCandidateEnumeration(VS::Battle::Ai::ActorAiState& state)
-      : state_(state) {}
+  LiveCandidateEnumeration(VS::Battle::Ai::FrameContext& frame,
+                           VS::Battle::Ai::ActorAiState& state)
+      : frame_(frame), state_(state) {}
 
   std::optional<EnumerationSlot> ReadSlot(int row, int column) override {
     if (!ReadablePlanningRecord(state_.stats)) return std::nullopt;
@@ -973,42 +975,43 @@ class LiveCandidateEnumeration final : public CandidateEnumerationHost {
     return slot;
   }
   void BeginTargets() override {
-    next_ = VS::Actors::LiveActorIdentityAt(0);
-    current_ = VS::Actors::SpawnedActor::kNone;
-    visited_ = 0;
+    next_target_ = 0;
+    current_id_.reset();
   }
   std::optional<EnumerationTarget> NextTarget() override {
-    current_ = next_;
-    const auto* actor = VS::Actors::ResolveLiveActorInstance(current_);
-    if (actor == nullptr) return std::nullopt;
-    next_ = actor->next;
-    Require(++visited_ <= kBattleActorSlotCount &&
-                ReadablePlanningRecord(actor) && actor->id >= 0 &&
-                actor->id < kBattleActorSlotCount,
-            "AI enumeration requires a bounded valid actor list");
-    const auto* target = VS::Battle::Ai::actorAiStates[actor->id];
-    Require(ReadablePlanningRecord(target),
-            "AI enumeration requires each actor's AI state");
-    return EnumerationTarget{.id = static_cast<unsigned>(actor->id),
-                             .dead = target->is_dead != 0};
+    const auto ids = frame_.RosterInputs().order.Ids();
+    if (next_target_ >= ids.size()) return std::nullopt;
+    const auto slot = ids[next_target_++];
+    const auto id = frame_.RosterInputs().actor_ids[slot];
+    Require(id >= 0 && id < kBattleActorSlotCount,
+            "AI enumeration requires a valid captured actor ID");
+    current_id_ = static_cast<unsigned>(id);
+    const auto target_id = Required(
+        current_id_, "AI enumeration requires a current captured target");
+    const auto target = Required(
+        TargetAi(target_id), "AI enumeration requires each actor's AI state");
+    return EnumerationTarget{.id = target_id, .dead = target.is_dead != 0};
   }
   bool Harmful(unsigned action, unsigned target) override {
-    RequireTargetStats(target);
-    return IsLiveActionHarmfulToActor(static_cast<int>(action),
+    RequireCurrentTarget(target);
+    return IsLiveActionHarmfulToActor(frame_, static_cast<int>(action),
                                       static_cast<int>(target)) != 0;
   }
   bool Beneficial(unsigned action, unsigned target) override {
-    RequireTargetStats(target);
-    return IsLiveActionBeneficialToActor(static_cast<int>(action),
+    RequireCurrentTarget(target);
+    return IsLiveActionBeneficialToActor(frame_, static_cast<int>(action),
                                          static_cast<int>(target)) != 0;
   }
   bool LongRange(int row, int column) const override {
     return state_.action_slots[row][column].long_range != 0;
   }
   bool CanAffect(const ActionCandidate& candidate, unsigned target) override {
-    const auto record = RecordOf(candidate);
-    return CanLiveAiActionAffectActor(&state_, &record,
-                                      static_cast<int>(target));
+    const LiveFrameTargeting host(frame_, state_);
+    const auto affects =
+        CanAiActionAffectActor(host, candidate, static_cast<int>(target));
+    Require(affects.has_value(),
+            "AI target eligibility requires captured actor inputs");
+    return *affects;
   }
   bool Excluded(unsigned target, unsigned action) const override {
     Require(ReadablePlanningBytes(
@@ -1023,22 +1026,19 @@ class LiveCandidateEnumeration final : public CandidateEnumerationHost {
         state_.action_slots[row][column].kind);
   }
   std::int16_t LimbMaximum(unsigned limb) const override {
-    const auto* actor = VS::Actors::ResolveLiveActorInstance(current_);
-    Require(ReadablePlanningRecord(actor) &&
-                ReadablePlanningRecord(actor->stats) &&
+    Require(current_id_.has_value() &&
                 limb < static_cast<unsigned>(kLimbActionRows),
             "AI enumeration requires readable target limbs");
-    return actor->stats->limbs[limb].max_hp;
+    const auto maximum =
+        Required(frame_.RosterInputs().target_limb_max_hp[*current_id_],
+                 "AI enumeration requires captured target limb maxima");
+    return maximum[limb];
   }
   std::int16_t TargetHeight() const override {
-    const auto* actor = VS::Actors::ResolveLiveActorInstance(current_);
-    Require(ReadablePlanningRecord(actor) && actor->id >= 0 &&
-                actor->id < kBattleActorSlotCount,
-            "AI enumeration requires a valid aimed actor");
-    const auto* target = VS::Battle::Ai::actorAiStates[actor->id];
-    Require(ReadablePlanningRecord(target),
-            "AI enumeration requires the aimed actor's AI state");
-    return target->point_height;
+    const auto target =
+        Required(TargetAi(CurrentTarget()),
+                 "AI enumeration requires the aimed actor's AI state");
+    return target.point_height;
   }
   bool Evaluate(ActionCandidate& candidate, CandidateEnumerationKind kind,
                 std::optional<unsigned> action) override {
@@ -1064,18 +1064,73 @@ class LiveCandidateEnumeration final : public CandidateEnumerationHost {
   int Random() override { return VS::Core::NextBiosRand(); }
 
  private:
-  void RequireTargetStats(unsigned id) const {
-    const auto* actor = VS::Actors::ResolveLiveActorInstance(current_);
-    Require(ReadablePlanningRecord(actor) &&
-                actor->id == static_cast<int>(id) &&
-                ReadablePlanningRecord(actor->stats),
-            "AI enumeration requires complete targeting actor stats");
+  class LiveFrameTargeting final : public ActionTargetingHost {
+   public:
+    LiveFrameTargeting(const VS::Battle::Ai::FrameContext& frame,
+                       const VS::Battle::Ai::ActorAiState& state)
+        : frame_(frame), state_(state) {}
+
+    int ActorId() const override { return state_.actor_id; }
+    unsigned Classification(int actor_id) const override {
+      Require(actor_id >= 0 && actor_id < kCandidateTargetSlots,
+              "AI target classification requires a valid actor ID");
+      const auto deciding = Required(
+          TargetAi(state_.actor_id),
+          "AI target classification requires captured actor relations");
+      return deciding.classifications[static_cast<std::size_t>(actor_id)];
+    }
+    std::optional<ActorResourceConditions> PeerConditions(
+        int actor_id) const override {
+      const auto& peer = TargetAi(actor_id);
+      if (!peer) return std::nullopt;
+      return ActorResourceConditions{
+          .status_restricted = (peer->resource_status_restricted & 1u) != 0,
+          .low_mp = (peer->low_mp & 1u) != 0,
+          .low_hp = (peer->low_hp & 1u) != 0};
+    }
+    std::uint16_t ActionAiFlags(unsigned action) const override {
+      return std::bit_cast<std::uint16_t>(
+          VS::Battle::actionDefinitions[action].ai_flags);
+    }
+    bool SlotExcludesSelf(int row, int column) const override {
+      return state_.action_slots[row][column].excludes_self != 0;
+    }
+
+   private:
+    const std::optional<FrameRosterInputs::TargetAi>& TargetAi(
+        int actor_id) const {
+      Require(actor_id >= 0 && actor_id < kCandidateTargetSlots,
+              "AI target inputs require a valid actor ID");
+      return frame_.RosterInputs()
+          .target_ai[static_cast<std::size_t>(actor_id)];
+    }
+
+    const VS::Battle::Ai::FrameContext& frame_;
+    const VS::Battle::Ai::ActorAiState& state_;
+  };
+
+  const std::optional<FrameRosterInputs::TargetAi>& TargetAi(
+      unsigned id) const {
+    Require(id < kCandidateTargetSlots,
+            "AI enumeration requires a bounded target ID");
+    return frame_.RosterInputs().target_ai[id];
   }
 
+  void RequireCurrentTarget(unsigned id) const {
+    Require(current_id_.has_value() && *current_id_ == id,
+            "AI enumeration requires the current captured target");
+  }
+
+  unsigned CurrentTarget() const {
+    Require(current_id_.has_value(),
+            "AI enumeration requires a current captured target");
+    return *current_id_;
+  }
+
+  VS::Battle::Ai::FrameContext& frame_;
   VS::Battle::Ai::ActorAiState& state_;
-  VS::Actors::SpawnedActor next_ = VS::Actors::SpawnedActor::kNone;
-  VS::Actors::SpawnedActor current_ = VS::Actors::SpawnedActor::kNone;
-  std::size_t visited_ = 0;
+  std::size_t next_target_ = 0;
+  std::optional<unsigned> current_id_;
 };
 
 class LiveCandidateReadiness final
@@ -1537,9 +1592,20 @@ void ReconcileLiveCompletedCombatAction(const CombatActionResult& result) {
 
 void EnumerateLiveActionCandidates(VS::Battle::Ai::ActorAiState* state,
                                    std::int32_t readiness_threshold) {
+  VS::Battle::Ai::FrameContext frame;
+  frame.room_generation =
+      VS::Battle::Ai::CaptureLiveFrameContinuation().room_generation;
+  VS::Battle::Ai::CaptureLiveFrameActorBindings(frame);
+  frame.roster = VS::Battle::Ai::CaptureLiveFrameRoster();
+  EnumerateLiveActionCandidates(frame, state, readiness_threshold);
+}
+
+void EnumerateLiveActionCandidates(VS::Battle::Ai::FrameContext& frame,
+                                   VS::Battle::Ai::ActorAiState* state,
+                                   std::int32_t readiness_threshold) {
   Require(ReadablePlanningRecord(state),
           "AI enumeration requires a complete deciding actor state");
-  LiveCandidateEnumeration host(*state);
+  LiveCandidateEnumeration host(frame, *state);
   Require(EnumerateActionCandidates(
               static_cast<std::uint16_t>(readiness_threshold), host),
           "AI candidate enumeration refused invalid planning inputs");

@@ -934,6 +934,25 @@ TEST_CASE("Native enumeration caches and ranks without its old scratch records",
   CHECK(std::memcmp(&fixture.fallback[0], &selected, sizeof(selected)) == 0);
 }
 
+TEST_CASE("Live enumeration retains captured target inputs",
+          "[ai][planning][candidate-enumeration-live]") {
+  EnumerationFixture fixture;
+  fixture.state.action_slots[2][1].kind = 1;
+  VS::Battle::Ai::FrameContext frame;
+  frame.room_generation =
+      VS::Battle::Ai::CaptureLiveFrameContinuation().room_generation;
+  VS::Battle::Ai::CaptureLiveFrameActorBindings(frame);
+  frame.roster = VS::Battle::Ai::CaptureLiveFrameRoster();
+
+  fixture.state.is_dead = 1;
+  fixture.state.relations[1].classification = 0;
+  fixture.target_stats.limbs[2].max_hp = 0;
+  VS::Battle::Ai::EnumerateLiveActionCandidates(frame, &fixture.state, -1);
+
+  REQUIRE(fixture.state.candidate_count == 1);
+  CHECK(fixture.state.candidates[0].target_id == 1);
+}
+
 TEST_CASE("Native enumeration rereads exclusions on repeated calls",
           "[ai][planning][candidate-enumeration-live]") {
   EnumerationFixture fixture;
