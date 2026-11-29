@@ -131,11 +131,25 @@ using FrameGeometries = std::array<FrameActorGeometryInputs, kFrameActorSlots>;
 struct FrameRosterInputs {
   ActorRoster order;
   std::array<std::uint8_t, kFrameActorSlots> command_states{};
+  std::array<std::uint8_t, kFrameActorSlots> command_flags{};
 };
 
 struct FrameRosterSnapshot {
   FrameRosterInputs inputs;
   Actors::ActorBindings bindings{};
+};
+
+// A frame stores list membership as IDs, never the room's live state pointers.
+struct FrameEngagedActorLink {
+  enum class Kind : std::uint8_t { kNull, kActor, kUnmapped };
+  Kind kind = Kind::kNull;
+  std::uint8_t actor_id = 0;
+};
+
+struct FrameEngagedListInputs {
+  FrameEngagedActorLink head{};
+  FrameEngagedActorLink tail{};
+  std::array<FrameEngagedActorLink, kFrameActorSlots> next{};
 };
 
 using FrameRosterCapture = std::expected<FrameRosterSnapshot, std::string>;
@@ -188,6 +202,7 @@ struct FrameContext : FrameWork {
   std::optional<RoomPatrolRoutes> patrol_routes;
   std::optional<std::array<std::uint16_t, kRoomWaypointCount>> waypoints;
   std::array<std::uint8_t, kAreaRouteStepDirections> route_step_directions{};
+  std::optional<FrameEngagedListInputs> engaged_list;
   std::expected<Field::MovingPlatformQueryInputs, std::string> moving_platforms;
   FrameModels models{};
   std::optional<Core::Math::Position3> player_battle_position;

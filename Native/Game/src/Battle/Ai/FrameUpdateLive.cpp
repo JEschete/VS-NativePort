@@ -115,7 +115,7 @@ class LiveActorAiFrame final : public VS::Battle::Ai::ActorAiFrame {
     VS::Battle::Ai::UpdateLiveActorDecisions(frame_);
   }
   void AnimateEngagement() override {
-    VS::Battle::Ai::AnimateLiveEngagementPhase();
+    VS::Battle::Ai::AnimateLiveEngagementPhaseInFrame(frame_);
   }
   void SaveRandomState() override {
     VS::Battle::Ai::SaveLiveMovementRandomState(frame_);
@@ -263,6 +263,7 @@ FrameRosterCapture CaptureLiveFrameRoster() {
     seen[*slot] = true;
     roster.order.ids[roster.order.count++] = static_cast<std::uint8_t>(*slot);
     roster.command_states[*slot] = actor->command_state;
+    roster.command_flags[*slot] = actor->command_flags;
     snapshot.bindings[*slot] = {.actor = actor, .identity = identity};
     identity = actor->next;
     if (identity == Actors::SpawnedActor::kNone) break;
@@ -724,6 +725,7 @@ int CaptureLiveActorAiQueryInputs(FrameContext& frame) {
   frame.models = CaptureLiveFrameModelInputs();
   frame.player_battle_position = CaptureLivePlayerBattlePosition();
   frame.roster = CaptureLiveFrameRoster();
+  CaptureLiveEngagedListInputs(frame);
   frame.roomBounds = window->room_bounds;
   return static_cast<int>(frame.roomBounds);
 }

@@ -30,6 +30,7 @@ void SetLiveTemporaryAwarenessIndicator(VS::Battle::Ai::ActorAiState* state,
     const VS::Battle::Ai::ActorAiState* state);
 void UpdateLiveTemporaryAwarenessIndicator(
     VS::Battle::Ai::PerceptionUpdateView* state);
+void CaptureLiveEngagedListInputs(VS::Battle::Ai::FrameContext& frame);
 // The battle action flow passes the player's target here, so an ID outside
 // the AI state table is ignored with a diagnostic rather than aborting.
 void DisengageLiveActorById(int actor_id);
@@ -40,14 +41,16 @@ void CountLiveEngagementApproachMove(VS::Battle::Ai::FrameContext& frame);
 bool TryEngageLiveActor(VS::Battle::Ai::ActorAiState* state);
 bool TryEngageLiveActor(VS::Battle::Ai::FrameContext& frame,
                         VS::Battle::Ai::ActorAiState* state);
-// `state` must be the AI state table's entry for its actor ID; the engaged
-// list's pointers are matched against that table.
+// Legacy pointer-table bridge. Frame callers use the captured-ID overload.
 void UnlinkLiveEngagedActor(VS::Battle::Ai::ActorAiState* state);
+void UnlinkLiveEngagedActorInFrame(VS::Battle::Ai::FrameContext& frame,
+                                   VS::Battle::Ai::ActorAiState* state);
 void UnlinkLiveActorInstanceFromEngagement(Actors::SpawnedActor actor);
 void UpdateLiveEngagementBuildup(VS::Battle::Ai::ActorAiState* state);
 void UpdateLiveEngagementBuildupInFrame(VS::Battle::Ai::FrameContext& frame,
                                         VS::Battle::Ai::ActorAiState* state);
 void AnimateLiveEngagementPhase();
+void AnimateLiveEngagementPhaseInFrame(VS::Battle::Ai::FrameContext& frame);
 
 // The room's engaged actor mask, stored as two unaligned bytes.
 [[nodiscard]] std::uint16_t EngagedMask(

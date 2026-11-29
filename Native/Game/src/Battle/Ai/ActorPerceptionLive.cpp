@@ -483,7 +483,7 @@ class LiveActorPerceptionWorld final
     });
   }
   void UnlinkEngagedActor(PerceivingActor& actor) override {
-    Run(actor, [&] { UnlinkLiveEngagedActor(State()); });
+    Run(actor, [&] { UnlinkLiveEngagedActorInFrame(Frame(), State()); });
   }
   void UpdateTemporaryAwareness(PerceivingActor& actor) override {
     Run(actor, [&] { UpdateLiveTemporaryAwarenessIndicator(&view_); });

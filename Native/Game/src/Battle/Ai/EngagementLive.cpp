@@ -3,6 +3,8 @@
 // (Engagement.cpp).
 #include "Battle/Ai/EngagementLive.hpp"
 
+#include <algorithm>
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
@@ -50,14 +52,236 @@ class LiveAwarenessMarkers final : public AwarenessMarkers {
   }
 };
 
+FrameEngagedActorLink CaptureEngagedLink(
+    const VS::Battle::Ai::FrameContext& frame,
+    const VS::Battle::Ai::ActorAiState* pointer) {
+  if (pointer == nullptr) return {};
+  for (int actor_id = 0; actor_id < kEngagementActorSlots; ++actor_id) {
+    if (frame.Actor(static_cast<std::size_t>(actor_id)) == pointer) {
+      return {.kind = FrameEngagedActorLink::Kind::kActor,
+              .actor_id = static_cast<std::uint8_t>(actor_id)};
+    }
+  }
+  return {.kind = FrameEngagedActorLink::Kind::kUnmapped};
+}
+
+bool SameEngagedLink(const FrameEngagedActorLink& left,
+                     const FrameEngagedActorLink& right) {
+  return left.kind == right.kind && left.actor_id == right.actor_id;
+}
+
+std::optional<int> EngagedLinkId(const FrameEngagedActorLink& link) {
+  switch (link.kind) {
+    case FrameEngagedActorLink::Kind::kNull:
+      return std::nullopt;
+    case FrameEngagedActorLink::Kind::kActor:
+      return link.actor_id;
+    case FrameEngagedActorLink::Kind::kUnmapped:
+      return kEngagementActorSlots;
+  }
+  return kEngagementActorSlots;
+}
+
+FrameEngagedActorLink EngagedLinkForId(std::optional<int> actor_id) {
+  if (!actor_id.has_value()) return {};
+  Require(*actor_id >= 0 && *actor_id < kEngagementActorSlots,
+          "AI engaged-list mutation requires a valid actor ID");
+  return {.kind = FrameEngagedActorLink::Kind::kActor,
+          .actor_id = static_cast<std::uint8_t>(*actor_id)};
+}
+
+class FrameEngagedList final : public EngagedList {
+ public:
+  explicit FrameEngagedList(VS::Battle::Ai::FrameContext& frame)
+      : frame_(frame), original_(Inputs(frame)), inputs_(original_) {
+    Require(frame_.RoomForMutation() != nullptr,
+            "AI engaged-list update requires a current room");
+  }
+
+  [[nodiscard]] std::optional<int> Head() const override {
+    return EngagedLinkId(inputs_.head);
+  }
+  void SetHead(std::optional<int> actor_id) override {
+    inputs_.head = EngagedLinkForId(actor_id);
+    head_dirty_ = true;
+  }
+  [[nodiscard]] std::optional<int> Tail() const override {
+    return EngagedLinkId(inputs_.tail);
+  }
+  void SetTail(std::optional<int> actor_id) override {
+    inputs_.tail = EngagedLinkForId(actor_id);
+    tail_dirty_ = true;
+  }
+  [[nodiscard]] std::optional<int> Next(int actor_id) const override {
+    CheckActorId(actor_id);
+    return EngagedLinkId(inputs_.next[static_cast<std::size_t>(actor_id)]);
+  }
+  void SetNext(int actor_id, std::optional<int> next) override {
+    CheckActorId(actor_id);
+    inputs_.next[static_cast<std::size_t>(actor_id)] = EngagedLinkForId(next);
+    next_dirty_[static_cast<std::size_t>(actor_id)] = true;
+  }
+  [[nodiscard]] EngagementPhase Phase(int actor_id) const override {
+    const auto& state = StateAt(actor_id);
+    return {.phase = state.engagement_phase,
+            .step = state.engagement_phase_step};
+  }
+  void SetPhase(int actor_id, EngagementPhase phase) override {
+    auto& state = StateAt(actor_id);
+    state.engagement_phase = phase.phase;
+    state.engagement_phase_step = phase.step;
+  }
+  void SetPose(int actor_id, unsigned pose) override {
+    CheckActorId(actor_id);
+    const auto& order = frame_.RosterInputs().order;
+    for (std::size_t slot = 0; slot < order.count; ++slot) {
+      if (order.ids[slot] != actor_id) continue;
+      FrameBattleActorBinding binding(frame_,
+                                      static_cast<std::size_t>(actor_id));
+      auto* actor = binding.Get();
+      Require(actor != nullptr,
+              "AI engagement pose requires its captured actor");
+      actor->command_flags =
+          static_cast<std::uint8_t>((actor->command_flags & ~kPoseMask) |
+                                    ((pose << kPoseShift) & kPoseMask));
+      frame_.roster->inputs.command_flags[static_cast<std::size_t>(actor_id)] =
+          actor->command_flags;
+      return;
+    }
+    Require(false, "AI engagement pose requires its actor in the roster");
+  }
+  [[nodiscard]] unsigned AshleyClassification(int actor_id) const override {
+    return StateAt(actor_id).relations[0].classification;
+  }
+
+  void Commit() {
+    if (!head_dirty_ && !tail_dirty_ &&
+        std::none_of(next_dirty_.begin(), next_dirty_.end(),
+                     [](bool dirty) { return dirty; })) {
+      return;
+    }
+    auto* room = frame_.RoomForMutation();
+    Require(room != nullptr, "AI engaged-list update lost its room");
+    Require(
+        SameEngagedLink(CaptureEngagedLink(frame_, room->engaged_head),
+                        original_.head) &&
+            SameEngagedLink(CaptureEngagedLink(frame_, room->engaged_cursor),
+                            original_.tail),
+        "AI engaged-list update conflicts with a changed room list");
+
+    std::uint16_t visited = 0;
+    for (std::optional<int> node = EngagedLinkId(original_.head);
+         node.has_value();) {
+      Require(*node >= 0 && *node < kEngagementActorSlots,
+              "AI engaged-list update found an unmapped member");
+      const auto bit =
+          static_cast<std::uint16_t>(1u << static_cast<unsigned>(*node));
+      Require((visited & bit) == 0,
+              "AI engaged-list update found a repeated member");
+      visited = static_cast<std::uint16_t>(visited | bit);
+      auto* state = frame_.Actor(static_cast<std::size_t>(*node));
+      Require(state != nullptr,
+              "AI engaged-list update lost a captured member");
+      const auto& expected = original_.next[static_cast<std::size_t>(*node)];
+      Require(SameEngagedLink(CaptureEngagedLink(frame_, state->next_engaged),
+                              expected),
+              "AI engaged-list update conflicts with a changed member");
+      node = EngagedLinkId(expected);
+    }
+
+    std::array<VS::Battle::Ai::ActorAiState*, kFrameActorSlots>
+        changed_states{};
+    std::array<VS::Battle::Ai::ActorAiState*, kFrameActorSlots> next_states{};
+    for (std::size_t slot = 0; slot < next_dirty_.size(); ++slot) {
+      if (!next_dirty_[slot]) continue;
+      changed_states[slot] = frame_.Actor(slot);
+      Require(changed_states[slot] != nullptr,
+              "AI engaged-list update lost a member state");
+      Require(SameEngagedLink(CaptureEngagedLink(
+                                  frame_, changed_states[slot]->next_engaged),
+                              original_.next[slot]),
+              "AI engaged-list update conflicts with a changed successor");
+      next_states[slot] = ResolveLink(inputs_.next[slot]);
+    }
+    VS::Battle::Ai::ActorAiState* new_head =
+        head_dirty_ ? ResolveLink(inputs_.head) : nullptr;
+    VS::Battle::Ai::ActorAiState* new_tail =
+        tail_dirty_ ? ResolveLink(inputs_.tail) : nullptr;
+    if (head_dirty_) room->engaged_head = new_head;
+    if (tail_dirty_) room->engaged_cursor = new_tail;
+    for (std::size_t slot = 0; slot < next_dirty_.size(); ++slot) {
+      if (next_dirty_[slot]) {
+        changed_states[slot]->next_engaged = next_states[slot];
+      }
+    }
+    frame_.engaged_list = inputs_;
+  }
+
+ private:
+  static const FrameEngagedListInputs& Inputs(
+      const VS::Battle::Ai::FrameContext& frame) {
+    Require(frame.engaged_list.has_value(),
+            "AI engaged-list update requires captured link inputs");
+    return *frame.engaged_list;
+  }
+
+  static void CheckActorId(int actor_id) {
+    Require(actor_id >= 0 && actor_id < kEngagementActorSlots,
+            "AI engaged-list update requires a valid actor ID");
+  }
+
+  VS::Battle::Ai::ActorAiState& StateAt(int actor_id) const {
+    CheckActorId(actor_id);
+    auto* state = frame_.Actor(static_cast<std::size_t>(actor_id));
+    Require(state != nullptr, "AI engaged list requires the member's state");
+    return *state;
+  }
+
+  VS::Battle::Ai::ActorAiState* ResolveLink(
+      const FrameEngagedActorLink& link) const {
+    if (link.kind == FrameEngagedActorLink::Kind::kNull) return nullptr;
+    Require(link.kind == FrameEngagedActorLink::Kind::kActor,
+            "AI engaged-list update cannot publish an unmapped link");
+    auto* state = frame_.Actor(link.actor_id);
+    Require(state != nullptr, "AI engaged-list update lost a bound actor");
+    return state;
+  }
+
+  VS::Battle::Ai::FrameContext& frame_;
+  FrameEngagedListInputs original_{};
+  FrameEngagedListInputs inputs_{};
+  std::array<bool, kFrameActorSlots> next_dirty_{};
+  bool head_dirty_ = false;
+  bool tail_dirty_ = false;
+};
+
+void LinkFrameEngagedActor(VS::Battle::Ai::FrameContext& frame, int actor_id) {
+  FrameEngagedList list(frame);
+  const std::optional<int> head = list.Head();
+  list.SetNext(actor_id, head);
+  list.SetHead(actor_id);
+  if (!head.has_value()) list.SetTail(actor_id);
+  list.Commit();
+}
+
+void UnlinkFrameEngagedActor(VS::Battle::Ai::FrameContext& frame,
+                             int actor_id) {
+  FrameEngagedList list(frame);
+  Require(UnlinkEngagedActor(list, actor_id),
+          "AI engaged-list removal requires a list without repeats");
+  list.Commit();
+}
+
 class LiveEngagementHost final : public EngagementBuildupHost {
  public:
   LiveEngagementHost(VS::Battle::Ai::ActorAiState& state,
                      VS::Battle::Ai::RoomAiState* room,
-                     bool candidate_engaged_this_update)
+                     bool candidate_engaged_this_update,
+                     VS::Battle::Ai::FrameContext& frame)
       : state_(state),
         room_(room),
-        candidate_engaged_this_update_(candidate_engaged_this_update) {}
+        candidate_engaged_this_update_(candidate_engaged_this_update),
+        frame_(frame) {}
 
   void SetMarker(int actor_id, int marker) override {
     VS::Battle::SetLiveActorMarker(actor_id, marker);
@@ -68,11 +292,21 @@ class LiveEngagementHost final : public EngagementBuildupHost {
   void ClearEngagementRequest() override { state_.engagement_request = 0; }
   void LinkEngagedActor() override {
     Require(room_ != nullptr, "AI engagement requires room state");
+    if (frame_.engaged_list.has_value()) {
+      LinkFrameEngagedActor(frame_, state_.actor_id);
+      return;
+    }
     if (room_->engaged_head == nullptr) room_->engaged_cursor = &state_;
     state_.next_engaged = room_->engaged_head;
     room_->engaged_head = &state_;
   }
-  void UnlinkEngagedActor() override { UnlinkLiveEngagedActor(&state_); }
+  void UnlinkEngagedActor() override {
+    if (frame_.engaged_list.has_value()) {
+      UnlinkFrameEngagedActor(frame_, state_.actor_id);
+      return;
+    }
+    UnlinkLiveEngagedActor(&state_);
+  }
   [[nodiscard]] std::optional<bool> HasSingleOpponent() const override {
     const VS::Battle::Actor* first = VS::Battle::actors[0];
     if (first == nullptr) return std::nullopt;
@@ -85,6 +319,7 @@ class LiveEngagementHost final : public EngagementBuildupHost {
   VS::Battle::Ai::ActorAiState& state_;
   VS::Battle::Ai::RoomAiState* room_;
   bool candidate_engaged_this_update_;
+  VS::Battle::Ai::FrameContext& frame_;
 };
 
 // Maps the room's engaged-list pointers to AI state table IDs. A pointer is
@@ -244,7 +479,7 @@ LiveEngagementInputs CaptureLiveEngagementInputs(
   }
   return {state, room, TimersOf(state), roster,
           LiveEngagementHost(state, room,
-                             frame.candidate_engaged_this_update != 0)};
+                             frame.candidate_engaged_this_update != 0, frame)};
 }
 
 void StoreLiveEngagementRoster(VS::Battle::Ai::FrameContext& frame,
@@ -268,6 +503,24 @@ bool EngagementMembershipChanged(const EngagementRoster& before,
          before.engaged_count != after.engaged_count;
 }
 }  // namespace
+
+void CaptureLiveEngagedListInputs(VS::Battle::Ai::FrameContext& frame) {
+  frame.engaged_list.reset();
+  if (!frame.room.has_value()) return;
+  auto* room = frame.RoomForMutation();
+  Require(room != nullptr, "AI engaged-list capture requires a current room");
+  FrameEngagedListInputs inputs;
+  inputs.head = CaptureEngagedLink(frame, room->engaged_head);
+  inputs.tail = CaptureEngagedLink(frame, room->engaged_cursor);
+  for (int actor_id = 0; actor_id < kEngagementActorSlots; ++actor_id) {
+    auto* state = frame.Actor(static_cast<std::size_t>(actor_id));
+    if (state != nullptr) {
+      inputs.next[static_cast<std::size_t>(actor_id)] =
+          CaptureEngagedLink(frame, state->next_engaged);
+    }
+  }
+  frame.engaged_list = inputs;
+}
 
 std::uint16_t EngagedMask(const VS::Battle::Ai::RoomAiState& room) {
   std::uint16_t mask = 0;
@@ -398,6 +651,14 @@ void UnlinkLiveEngagedActor(VS::Battle::Ai::ActorAiState* pointer) {
           "AI engaged-list removal requires a list without repeats");
 }
 
+void UnlinkLiveEngagedActorInFrame(VS::Battle::Ai::FrameContext& frame,
+                                   VS::Battle::Ai::ActorAiState* pointer) {
+  VS::Battle::Ai::ActorAiState& state = StateOf(pointer);
+  Require(frame.engaged_list.has_value(),
+          "AI engaged-list removal requires captured link inputs");
+  UnlinkFrameEngagedActor(frame, state.actor_id);
+}
+
 void UnlinkLiveActorInstanceFromEngagement(Actors::SpawnedActor actor) {
   const auto slot = Actors::LiveActorSlot(actor);
   auto* state = Actors::LiveActorAiState(actor);
@@ -437,5 +698,14 @@ void AnimateLiveEngagementPhase() {
   LiveEngagedList list(*VS::Battle::Ai::roomAiState);
   Require(AnimateEngagementPhase(list),
           "AI engagement animation requires a list without repeats");
+}
+
+void AnimateLiveEngagementPhaseInFrame(VS::Battle::Ai::FrameContext& frame) {
+  Require(frame.engaged_list.has_value(),
+          "AI engagement animation requires captured link inputs");
+  FrameEngagedList list(frame);
+  Require(AnimateEngagementPhase(list),
+          "AI engagement animation requires a list without repeats");
+  list.Commit();
 }
 }  // namespace VS::Battle::Ai

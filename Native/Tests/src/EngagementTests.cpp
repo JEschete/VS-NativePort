@@ -29,6 +29,21 @@ VS::Battle::Ai::FrameRoomInputs& RoomInputs(
   return *frame.room;
 }
 
+VS::Battle::Ai::FrameEngagedListInputs& EngagedListInputs(
+    VS::Battle::Ai::FrameContext& frame) {
+  if (!frame.engaged_list.has_value()) {
+    throw std::logic_error("Missing engagement list inputs");
+  }
+  return *frame.engaged_list;
+}
+
+int EngagedActorId(const VS::Battle::Ai::FrameEngagedActorLink& link) {
+  if (link.kind != VS::Battle::Ai::FrameEngagedActorLink::Kind::kActor) {
+    throw std::logic_error("Missing engagement actor ID");
+  }
+  return link.actor_id;
+}
+
 struct EngagementFixture {
   decltype(VS::Battle::Ai::roomAiState) saved_room =
       VS::Battle::Ai::roomAiState;
@@ -95,6 +110,11 @@ struct EngagementFixture {
     CHECK(room.engaged_cursor == &states[index]);
   }
 
+  void CheckListSingleMember(std::size_t index) const {
+    CHECK(room.engaged_head == &states[index]);
+    CHECK(room.engaged_cursor == &states[index]);
+  }
+
   void CheckPair() const {
     CHECK(room.engaged_count == 2);
     CHECK(Mask() == 0x24);
@@ -109,7 +129,30 @@ struct EngagementFixture {
     CHECK(room.engaged_head == nullptr);
     CHECK(room.engaged_cursor == nullptr);
   }
+
+  VS::Battle::Ai::FrameContext CaptureFrame() {
+    VS::Battle::Ai::FrameContext frame;
+    frame.room = VS::Battle::Ai::CaptureFrameRoomInputs(&room);
+    for (auto& state : states) {
+      frame.actors[state.actor_id] = &state;
+    }
+    frame.roster = VS::Battle::Ai::CaptureLiveFrameRoster();
+    if (!frame.roster) throw std::logic_error(frame.roster.error());
+    VS::Battle::Ai::CaptureLiveEngagedListInputs(frame);
+    return frame;
+  }
 };
+
+void CheckFrameUnlinkResult(EngagementFixture& fixture,
+                            VS::Battle::Ai::FrameContext& frame) {
+  fixture.CheckListSingleMember(1);
+  CHECK(fixture.room.engaged_count == 2);
+  CHECK(fixture.states[2].next_engaged == &fixture.states[1]);
+  CHECK(EngagedActorId(EngagedListInputs(frame).head) == 2);
+  CHECK(EngagedActorId(EngagedListInputs(frame).tail) == 2);
+  CHECK(fixture.states[2].engagement_phase == 0);
+  CHECK((fixture.actors[2].command_flags & 0x0Cu) == 0x08u);
+}
 }  // namespace
 
 TEST_CASE("AI engagement becomes ready at exactly thirty-two buildup frames",
@@ -165,6 +208,50 @@ TEST_CASE("AI engagement consumes its frame's busy-candidate input",
   VS::Battle::Ai::candidateEngagedThisUpdate = 0;
   CHECK_FALSE(VS::Battle::Ai::TryEngageLiveActor(frame, &fixture.states[1]));
   fixture.CheckEmpty();
+}
+
+TEST_CASE("AI frame engagement owns stable linked-list IDs across joins",
+          "[ai][engagement][query-context][issue-57]") {
+  EngagementFixture fixture;
+  fixture.room.engagement_limit = 2;
+  auto frame = fixture.CaptureFrame();
+  CHECK(EngagedListInputs(frame).head.kind ==
+        VS::Battle::Ai::FrameEngagedActorLink::Kind::kNull);
+  CHECK(VS::Battle::Ai::TryEngageLiveActor(frame, &fixture.states[1]));
+  CHECK(EngagedListInputs(frame).head.kind ==
+        VS::Battle::Ai::FrameEngagedActorLink::Kind::kActor);
+  CHECK(EngagedActorId(EngagedListInputs(frame).head) == 2);
+  CHECK(EngagedActorId(EngagedListInputs(frame).tail) == 2);
+  CHECK(VS::Battle::Ai::TryEngageLiveActor(frame, &fixture.states[2]));
+  CHECK(EngagedActorId(EngagedListInputs(frame).head) == 5);
+  CHECK(EngagedActorId(EngagedListInputs(frame).tail) == 2);
+  fixture.CheckPair();
+}
+
+TEST_CASE("AI frame unlink resolves engaged links through captured actor IDs",
+          "[ai][engagement][query-context][issue-57]") {
+  EngagementFixture fixture;
+  REQUIRE(VS::Battle::Ai::TryEngageLiveActor(&fixture.states[1]));
+  REQUIRE(VS::Battle::Ai::TryEngageLiveActor(&fixture.states[2]));
+  auto frame = fixture.CaptureFrame();
+  CHECK(EngagedActorId(EngagedListInputs(frame).head) == 5);
+  CHECK(EngagedActorId(EngagedListInputs(frame).tail) == 2);
+
+  VS::Battle::Ai::UnlinkLiveEngagedActorInFrame(frame, &fixture.states[2]);
+  CheckFrameUnlinkResult(fixture, frame);
+}
+
+TEST_CASE("AI frame engagement animation uses captured actor bindings",
+          "[ai][engagement][query-context][issue-57]") {
+  EngagementFixture fixture;
+  REQUIRE(VS::Battle::Ai::TryEngageLiveActor(&fixture.states[1]));
+  auto frame = fixture.CaptureFrame();
+
+  VS::Battle::Ai::AnimateLiveEngagementPhaseInFrame(frame);
+
+  CHECK(fixture.states[1].engagement_phase == 1);
+  CHECK(fixture.states[1].engagement_phase_step == 1);
+  CHECK((fixture.actors[1].command_flags & 0x0Cu) == 0x04u);
 }
 
 TEST_CASE("AI engagement reads and updates its captured room roster",
