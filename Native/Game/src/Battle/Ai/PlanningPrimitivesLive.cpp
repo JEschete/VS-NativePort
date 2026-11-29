@@ -307,15 +307,40 @@ class LiveCandidateSimulation final : public CandidateSimulationHost {
     if ((frame_ != nullptr && !frame_->RoomBindingIsCurrent()) ||
         state_.actor_id >= std::size(VS::Battle::actors) ||
         candidate.TargetId() >= std::size(VS::Battle::actors) ||
+        (frame_ != nullptr &&
+         (state_.actor_id >= kBattleActorSlotCount ||
+          candidate.TargetId() >= kBattleActorSlotCount)) ||
         !ReadablePlanningBytes(result_workspace_, sizeof(ActionRequestRecord),
                                alignof(ActionRequestRecord))) {
       return false;
     }
-    const auto* source = VS::Battle::actors[state_.actor_id];
-    const auto* target = VS::Battle::actors[candidate.TargetId()];
+    const auto* source = ActorAt(state_.actor_id);
+    const auto* target = ActorAt(candidate.TargetId());
     return ReadablePlanningRecord(source) && ReadablePlanningRecord(target) &&
            ReadablePlanningRecord(source->stats) &&
            ReadablePlanningRecord(target->stats);
+  }
+
+  const VS::Battle::Actor* ActorAt(unsigned actor_id) const {
+    if (frame_ == nullptr) {
+      return actor_id < std::size(VS::Battle::actors)
+                 ? VS::Battle::actors[actor_id]
+                 : nullptr;
+    }
+    if (!frame_->planning_actors) return nullptr;
+    const auto& planning = *frame_->planning_actors;
+    if (planning.count > planning.entries.size()) return nullptr;
+    const FramePlanningActor* captured = nullptr;
+    for (std::size_t index = 0; index < planning.count; ++index) {
+      const auto& entry = planning.entries[index];
+      if (entry.actor_id != actor_id) continue;
+      if (captured != nullptr) return nullptr;
+      captured = &entry;
+    }
+    const auto* actor = captured != nullptr
+                            ? ResolveLiveFramePlanningActor(*captured)
+                            : nullptr;
+    return actor == VS::Battle::actors[actor_id] ? actor : nullptr;
   }
 
   const FrameContext* frame_;

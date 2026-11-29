@@ -194,6 +194,8 @@ struct FramePlanningActors {
 using FramePlanningCapture = std::expected<FramePlanningActors, std::string>;
 
 [[nodiscard]] FramePlanningCapture CaptureLiveFramePlanningActors();
+[[nodiscard]] VS::Battle::Actor* ResolveLiveFramePlanningActor(
+    const FramePlanningActor& actor);
 
 // A frame stores list membership as IDs, never the room's live state pointers.
 struct FrameEngagedActorLink {

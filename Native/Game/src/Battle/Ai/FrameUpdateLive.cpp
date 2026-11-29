@@ -402,6 +402,17 @@ FramePlanningCapture CaptureLiveFramePlanningActors() {
   return snapshot;
 }
 
+VS::Battle::Actor* ResolveLiveFramePlanningActor(
+    const FramePlanningActor& captured) {
+  auto* actor = captured.binding.actor;
+  if (captured.binding.identity != Actors::SpawnedActor::kNone &&
+      Actors::ResolveLiveActorInstance(captured.binding.identity) != actor) {
+    return nullptr;
+  }
+  if (actor == nullptr || actor->id != captured.actor_id) return nullptr;
+  return actor;
+}
+
 bool FrameContext::RoomBindingIsCurrent() const {
   return room_generation == 0 ||
          room_generation == CaptureLiveFrameContinuation().room_generation;

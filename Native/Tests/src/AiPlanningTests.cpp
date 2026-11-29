@@ -15,6 +15,7 @@
 #include "Actors/ActorRecord.hpp"
 #include "Actors/ActorSpawningLive.hpp"
 #include "Battle/Action.hpp"
+#include "Battle/ActionFlow.hpp"
 #include "Battle/ActionTable.hpp"
 #include "Battle/Actor.hpp"
 #include "Battle/Ai/ActionPlanning.hpp"
@@ -728,6 +729,27 @@ TEST_CASE("Native planning simulation updates only the original stat fields",
   }
 }
 
+TEST_CASE("Captured planning actor resolution rejects retired identities",
+          "[ai][planning][simulation-advance-live]") {
+  PlanningAdvanceFixture fixture;
+  const auto frame = CapturePlanningAdvanceFrame(fixture);
+  if (!frame.planning_actors || frame.planning_actors->count != 1) {
+    FAIL("the fixture must capture its planning actor");
+    return;
+  }
+  const auto& captured = frame.planning_actors->entries[0];
+  const auto* resolved =
+      VS::Battle::Ai::ResolveLiveFramePlanningActor(captured);
+  if (resolved == nullptr) {
+    FAIL("the current captured actor must resolve");
+    return;
+  }
+  CHECK(resolved == &fixture.battle_actor);
+  CHECK(resolved->stats == &fixture.stats);
+  VS::Actors::ResetLiveActorHandles();
+  CHECK(VS::Battle::Ai::ResolveLiveFramePlanningActor(captured) == nullptr);
+}
+
 TEST_CASE("Explicit planning simulation projects stats per workspace",
           "[ai][planning][simulation-advance-live]") {
   PlanningAdvanceFixture fixture;
@@ -1077,6 +1099,58 @@ TEST_CASE("Native candidate bindings refuse missing state before simulation",
   CHECK_FALSE(VS::Battle::Ai::SimulateLiveActionCandidate(
       &fixture.state, fixture.rows, &candidate,
       VS::Battle::Ai::CandidateSimulationMode::kLimb));
+}
+
+TEST_CASE("Framed candidate simulation refuses replaced battle actors",
+          "[ai][planning][candidate-evaluation-live]") {
+  struct Restore {
+    decltype(VS::Battle::actors) actors = VS::Battle::actors;
+    ActionDefinition action = VS::Battle::actionDefinitions[0];
+    VS::Battle::ActionState* action_state = VS::Battle::actionState;
+    ~Restore() {
+      std::copy(actors.begin(), actors.end(), VS::Battle::actors.begin());
+      VS::Battle::actionDefinitions[0] = action;
+      VS::Battle::actionState = action_state;
+    }
+  } restore;
+
+  std::fill(std::begin(VS::Battle::actors), std::end(VS::Battle::actors),
+            nullptr);
+  VS::Battle::Actor source{}, captured_target{}, current_target{};
+  VS::Battle::ActorStats source_stats{}, target_stats{};
+  source.id = 0;
+  source.stats = &source_stats;
+  captured_target.id = 1;
+  captured_target.stats = &target_stats;
+  current_target.id = 1;
+  current_target.stats = &target_stats;
+  VS::Battle::actors[0] = &source;
+  VS::Battle::actors[1] = &current_target;
+  VS::Battle::actionDefinitions[0] = {};
+  VS::Battle::ActionState action_state{};
+  VS::Battle::actionState = &action_state;
+
+  VS::Battle::Ai::ActorAiState state{};
+  state.actor_id = 0;
+  VS::Battle::Ai::FrameContext frame;
+  frame.room_generation =
+      VS::Battle::Ai::CaptureLiveFrameContinuation().room_generation;
+  VS::Battle::Ai::FramePlanningActors captured{};
+  captured.entries[0] = {.binding = {.actor = &source}, .actor_id = 0};
+  captured.entries[1] = {.binding = {.actor = &captured_target}, .actor_id = 1};
+  captured.count = 2;
+  frame.planning_actors = captured;
+  frame.models[1] = VS::Battle::Ai::FrameModelInputs{};
+  ActionRequestRecord result_workspace{};
+  std::array<VS::Battle::Ai::ActionTiming,
+             VS::Battle::Ai::kBattleActorSlotCount>
+      rows{};
+  VS::Battle::Ai::ActionCandidateRecord candidate{};
+  candidate.target_id = 1;
+
+  CHECK_FALSE(VS::Battle::Ai::SimulateLiveActionCandidate(
+      frame, &result_workspace, &state, rows, &candidate,
+      VS::Battle::Ai::CandidateSimulationMode::kAimed));
 }
 
 TEST_CASE("Native candidate simulation refuses aliased inputs before writes",
