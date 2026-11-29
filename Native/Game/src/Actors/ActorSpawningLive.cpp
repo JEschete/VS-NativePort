@@ -1327,26 +1327,30 @@ std::optional<ActorInstanceComponents> LiveActorComponents(SpawnedActor actor) {
 ActorModelBindings CaptureLiveActorModelBindings() {
   ActorModelBindings bindings{};
   std::array<bool, kActorTableSlots> owned{};
-  for (std::size_t slot = 0; slot < kSpawnActorSlots; ++slot) {
-    const auto identity = LiveActorIdentityAt(slot);
+  const auto sources = CaptureLiveActorInstanceBindings();
+  for (std::size_t slot = 0; slot < sources.size(); ++slot) {
+    const auto& source = sources[slot];
+    const auto identity = source.identity;
     if (identity == SpawnedActor::kNone) continue;
     const auto components = LiveActorComponents(identity);
     const auto definition = LiveActorDefinition(identity);
     if (!components || !definition) {
       Core::Errorf("actors",
-                   "Published actor has no model components: slot=%zu", slot);
+                   "Allocated actor has no model components: slot=%zu", slot);
       std::abort();
     }
     const auto bind = [&](ActorRecordPart part, ActorRecord* record) {
       const auto index = ActorPartRecordSlot(slot, part);
       if (index >= bindings.size()) {
-        if (record == nullptr) return;
+        if (record == nullptr || source.actor == nullptr) return;
         Core::Errorf("actors", "Actor model component exceeds slots: slot=%zu",
                      slot);
         std::abort();
       }
       owned[index] = true;
       if (record == nullptr) return;
+      // Model resources can publish before their actor joins the roster.
+      if (source.actor == nullptr && actorRecords[index] != record) return;
       auto& target = bindings[index];
       if (target.record != nullptr) {
         Core::Errorf("actors", "Multiple actor components claim model slot=%zu",

@@ -24,18 +24,25 @@
 #include "Battle/AbilityState.hpp"
 #include "Battle/Actor.hpp"
 #include "Battle/Ai/ActionExecutionLive.hpp"
+#include "Battle/Ai/ActorPerceptionLive.hpp"
+#include "Battle/Ai/ActorState.hpp"
+#include "Battle/Ai/AiViews.hpp"
+#include "Battle/Ai/FrameUpdateLive.hpp"
+#include "Battle/Ai/Perception.hpp"
 #include "Battle/Damage.hpp"
 #include "Boot/SessionLive.hpp"
 #include "Content/ActorAssets.hpp"
 #include "Content/ActorAssetsLive.hpp"
 #include "Content/CdDrive.hpp"
 #include "Core/Memory/HeapLive.hpp"
+#include "Field/ActorCollisionLive.hpp"
 #include "Field/Mpd.hpp"
 #include "Legacy/Psx.hpp"
 #include "TestSupport/ChannelWarnings.hpp"
 
 namespace {
 namespace actors = VS::Actors;
+namespace ai = VS::Battle::Ai;
 namespace content = VS::Content;
 using actors::ActorDefinition;
 using actors::ActorResources;
@@ -2673,6 +2680,8 @@ namespace {
 struct NativeActorStorageFixture {
   static constexpr std::size_t kSlot = 3;
   decltype(VS::Battle::actors) saved_actors = VS::Battle::actors;
+  decltype(actors::actorRecords) saved_records = actors::actorRecords;
+  decltype(ai::actorAiStates) saved_ai = ai::actorAiStates;
   std::vector<std::byte> arena = std::vector<std::byte>(65536);
   VS::Core::Memory::ScopedLiveGameHeap heap{arena};
   SpawnedActor instance = SpawnedActor::kNone;
@@ -2688,6 +2697,8 @@ struct NativeActorStorageFixture {
     Discard();
     actors::ResetLiveActorHandles();
     VS::Battle::actors = saved_actors;
+    actors::actorRecords = saved_records;
+    ai::actorAiStates = saved_ai;
   }
   VS::Battle::Actor& Allocate(ActorDefinition definition) {
     instance = actors::AllocateLiveActorInstance(definition, kSlot);
@@ -2753,6 +2764,60 @@ TEST_CASE("Native source capture reserves unpublished slots against mirrors",
   CHECK(released[kSlot].identity == SpawnedActor::kNone);
   CHECK(released[kSlot].actor == &foreign);
   CHECK(actors::ResolveLiveActorAllocation(identity) == nullptr);
+}
+
+TEST_CASE("Pending model publication retains native ownership until discard",
+          "[actors][actor-storage][query-source-producers][issue-57]") {
+  NativeActorStorageFixture fixture;
+  auto& actor = fixture.Allocate(kEquippedActor);
+  REQUIRE(actor.model != nullptr);
+  auto* body = reinterpret_cast<actors::ActorRecord*>(actor.model);
+  const auto identity = fixture.instance;
+  constexpr auto kSlot = NativeActorStorageFixture::kSlot;
+  actors::ActorRecord foreign{};
+  actors::actorRecords[kSlot] = &foreign;
+  const auto reserved = actors::CaptureLiveActorModelBindings();
+  CHECK(reserved[kSlot].record == nullptr);
+
+  actors::actorRecords[kSlot] = body;
+  const auto published = actors::CaptureLiveActorModelBindings();
+  auto queries = VS::Field::CaptureLiveActorCollisionContext();
+  CHECK(published[kSlot].identity == identity);
+  CHECK(queries.BoundRecord(kSlot) == body);
+  fixture.Discard();
+  CHECK(queries.BoundRecord(kSlot) == nullptr);
+}
+
+TEST_CASE("Pending actors reserve AI and target inputs against foreign rows",
+          "[actors][actor-storage][query-source-producers][issue-57]") {
+  NativeActorStorageFixture fixture;
+  fixture.Allocate(kEquippedActor);
+  constexpr auto kSlot = NativeActorStorageFixture::kSlot;
+  actors::ActorRecord model{};
+  ai::ActorAiState foreign_ai{};
+  foreign_ai.actor_id = kSlot;
+  foreign_ai.model = reinterpret_cast<ai::ModelStatePrefix*>(&model);
+  VS::Battle::Actor foreign{};
+  foreign.model = &model.instance;
+  VS::Battle::actors[kSlot] = &foreign;
+  ai::actorAiStates[kSlot] = &foreign_ai;
+  ai::FrameContext frame{};
+  ai::CaptureLiveActorAiQueryInputs(frame);
+  CHECK(frame.Actor(kSlot) == nullptr);
+  CHECK(frame.ActorInputs(kSlot) == nullptr);
+
+  const ai::PerceptionView observer{};
+  const auto pending = ai::CaptureLiveTargetPerceptionInputs(frame, observer);
+  CHECK_FALSE(pending.models[kSlot]);
+  CHECK_FALSE(pending.ai_shapes[kSlot]);
+  CHECK_FALSE(pending.frame_shapes[kSlot]);
+
+  fixture.Discard();
+  ai::FrameContext released{};
+  ai::CaptureLiveActorAiQueryInputs(released);
+  const auto inputs = ai::CaptureLiveTargetPerceptionInputs(released, observer);
+  CHECK(released.Actor(kSlot) == &foreign_ai);
+  CHECK(inputs.models[kSlot].has_value());
 }
 
 TEST_CASE("Native secondary bodies bind independently of equipment storage",

@@ -550,8 +550,9 @@ void RefreshLiveFrameRoomInputs(FrameContext& frame) {
 
 namespace {
 void CaptureLiveFrameActors(FrameContext& frame) {
+  const auto sources = Actors::CaptureLiveActorInstanceBindings();
   for (std::size_t slot = 0; slot < kFrameActorSlots; ++slot) {
-    const auto owner = Actors::LiveActorIdentityAt(slot);
+    const auto owner = sources[slot].identity;
     auto& binding = frame.actor_bindings[slot];
     binding = Actors::CaptureLiveActorAiBinding(owner);
     if (owner != Actors::SpawnedActor::kNone && !binding) {

@@ -120,15 +120,18 @@ std::uint32_t PreviousTileWord(const VS::Actors::ModelInstance& instance) {
                   instance.previous_tile_z, instance.previous_tile_spare);
 }
 
-// The battle actor list in order; aborts on a list longer than the table.
 template <typename Visit>
-void WalkBattleActors(VS::Battle::Actor* head, Visit visit) {
+void WalkBattleActors(Actors::ActorInstanceBinding source, Visit visit) {
   int walked = 0;
-  for (VS::Battle::Actor* actor = head; actor != nullptr;
-       actor = VS::Actors::ResolveLiveActorInstance(actor->next)) {
+  while (source.actor != nullptr) {
     Require(++walked <= kBattleActorSlots,
             "AI perception found a battle actor list longer than its table");
-    visit(*actor);
+    visit(*source.actor, source.identity);
+    source.identity = source.actor->next;
+    source.actor = Actors::ResolveLiveActorAllocation(source.identity);
+    Require(source.identity == Actors::SpawnedActor::kNone ||
+                source.actor != nullptr,
+            "AI perception roster has a retired successor");
   }
 }
 
@@ -213,13 +216,14 @@ struct CapturedPerceptionSlot {
 };
 
 CapturedPerceptionSlot CaptureSlot(std::size_t slot,
+                                   const Actors::ActorInstanceBinding& source,
                                    const FrameContext& frame) {
   CapturedPerceptionSlot result;
-  result.gimmick = VS::Field::gimmickInstances[slot] != nullptr;
-  const auto identity = VS::Actors::LiveActorIdentityAt(slot);
+  result.actor = source.actor;
+  const auto identity = source.identity;
   result.owned = identity != VS::Actors::SpawnedActor::kNone;
   if (!result.owned) {
-    result.actor = VS::Battle::actors[slot];
+    result.gimmick = VS::Field::gimmickInstances[slot] != nullptr;
     result.ai = VS::Battle::Ai::actorAiStates[slot];
     result.frame_ai = frame.Actor(slot);
     if (result.actor != nullptr && result.actor->model != nullptr) {
@@ -227,7 +231,7 @@ CapturedPerceptionSlot CaptureSlot(std::size_t slot,
     }
     return result;
   }
-  result.actor = VS::Actors::ResolveLiveActorInstance(identity);
+  if (result.actor == nullptr) return result;
   const auto components = Required(
       VS::Actors::LiveActorComponents(identity),
       "AI perception requires a published actor's expected components");
@@ -572,10 +576,11 @@ TargetPerceptionInputs CaptureLiveTargetPerceptionInputs(
   TargetPerceptionInputs inputs;
   inputs.tile_flags = frame.tileFlags;
   inputs.terrain = frame.heightMap;
+  const auto sources = Actors::CaptureLiveActorInstanceBindings();
   std::array<CapturedPerceptionSlot, kPerceptionSlots> slots{};
   for (std::size_t slot = 0; slot < slots.size(); ++slot) {
     auto& captured = slots[slot];
-    captured = CaptureSlot(slot, frame);
+    captured = CaptureSlot(slot, sources[slot], frame);
     if (captured.model) inputs.models[slot] = captured.model->model;
     if (captured.ai != nullptr) inputs.ai_shapes[slot] = ShapeOf(*captured.ai);
     if (captured.frame_ai != nullptr) {
@@ -592,8 +597,8 @@ TargetPerceptionInputs CaptureLiveTargetPerceptionInputs(
             *reinterpret_cast<const VS::Actors::ModelInstance*>(observer.model))
             .pose;
   }
-  WalkBattleActors(slots[0].actor, [&](const VS::Battle::Actor& actor) {
-    const auto identity = VS::Actors::LiveActorIdentity(&actor);
+  WalkBattleActors(sources[0], [&](const VS::Battle::Actor& actor,
+                                   Actors::SpawnedActor identity) {
     const int id =
         identity == VS::Actors::SpawnedActor::kNone
             ? actor.id
@@ -601,7 +606,9 @@ TargetPerceptionInputs CaptureLiveTargetPerceptionInputs(
                   VS::Actors::LiveActorSlot(identity),
                   "AI perception requires a listed actor's identity slot"));
     ListedPerceptionActor listed{.id = id, .position = std::nullopt};
-    if (id >= 0 && id < kPerceptionSlots && slots[id].actor == &actor) {
+    if (id >= 0 && id < kPerceptionSlots &&
+        (identity != Actors::SpawnedActor::kNone ||
+         slots[id].actor == &actor)) {
       if (const auto& model = inputs.models[id]) {
         listed.position = model->position;
       }

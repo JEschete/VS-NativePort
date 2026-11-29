@@ -1131,6 +1131,38 @@ TEST_CASE(
   CHECK(model->occupancy_radius == 123);
 }
 
+TEST_CASE("Collision and model capture retain native owners across mirrors",
+          "[field-actor-collision][query-source-producers][issue-57]") {
+  OwnedCollisionActorFixture fixture;
+  constexpr auto kSlot = OwnedCollisionActorFixture::kSlot;
+  fixture.model.platform_offset_x = 4;
+  fixture.model.occupancy_radius = 123;
+  auto before_mirror = VS::Field::CaptureLiveActorCollisionContext();
+  VS::Actors::ActorRecord foreign_model{};
+  foreign_model.platform_offset_x = 8;
+  foreign_model.occupancy_radius = 999;
+  VS::Battle::Actor foreign_actor = fixture.actor;
+  foreign_actor.model = &foreign_model.instance;
+  VS::Battle::actors[kSlot] = &foreign_actor;
+  VS::Actors::actorRecords[kSlot] = &foreign_model;
+  auto after_mirror = VS::Field::CaptureLiveActorCollisionContext();
+  auto* queries = &before_mirror;
+  SECTION("The mirror changes after capture") {}
+  SECTION("The mirror changes before capture") { queries = &after_mirror; }
+  const auto model = VS::Battle::Ai::CaptureLiveFrameModelInputs()[kSlot];
+  auto* bound = queries->BoundRecord(kSlot);
+  auto captured = queries->Actor(kSlot);
+  if (!captured) FAIL("native actor must have collision inputs");
+  captured->platform_offset_x = 9;
+  queries->StoreActor(*captured);
+  VS::Battle::actors[kSlot] = &fixture.actor;
+  CHECK(bound == &fixture.model);
+  CHECK(fixture.model.platform_offset_x == 9);
+  CHECK(foreign_model.platform_offset_x == 8);
+  if (!model) FAIL("native actor must have navigation model inputs");
+  CHECK(model->occupancy_radius == 123);
+}
+
 TEST_CASE("Missing owned models never borrow a foreign slot for navigation",
           "[field-actor-collision][frame-model][issue-57]") {
   OwnedCollisionActorFixture fixture;

@@ -173,7 +173,7 @@ Actors::ActorRecord* ActorCollisionContext::BoundRecord(
   }
   if (binding.identity != Actors::SpawnedActor::kNone) {
     const auto components = Actors::LiveActorComponents(binding.identity);
-    if (Actors::ResolveLiveActorInstance(binding.identity) == nullptr ||
+    if (Actors::ResolveLiveActorAllocation(binding.identity) == nullptr ||
         !components ||
         (components->body != binding.record &&
          components->second_body != binding.record)) {

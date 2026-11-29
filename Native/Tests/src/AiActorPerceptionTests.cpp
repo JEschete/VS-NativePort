@@ -372,6 +372,87 @@ TEST_CASE(
         observer.relations[kTarget]);
 }
 
+TEST_CASE("Frame capture retains native AI ownership across actor mirrors",
+          "[ai][query-source-producers][issue-57]") {
+  CapturedPerceptionFixture fixture;
+  fixture.Publish(kTarget);
+  VS::Battle::Actor foreign_actor = fixture.actors[kTarget];
+  ai::ActorAiState foreign_state{};
+  foreign_state.radius = 123;
+  VS::Battle::actors[kTarget] = &foreign_actor;
+  ai::actorAiStates[kTarget] = &foreign_state;
+  ai::FrameContext frame;
+  ai::CaptureLiveActorAiQueryInputs(frame);
+  VS::Battle::actors[kTarget] = &fixture.actors[kTarget];
+  CHECK(frame.Actor(kTarget) == &fixture.states[kTarget]);
+  const auto* input = frame.ActorInputs(kTarget);
+  if (input == nullptr) FAIL("native actor must have captured query inputs");
+  CHECK(input->radius == 64);
+}
+
+TEST_CASE("Live target perception ignores a foreign battle actor mirror",
+          "[ai][actor-perception][query-source-producers][issue-57]") {
+  CapturedPerceptionFixture fixture;
+  fixture.Publish(kTarget);
+  VS::Actors::ActorRecord foreign_model{};
+  foreign_model.instance.position.vx = 1024;
+  VS::Battle::Actor foreign_actor = fixture.actors[kTarget];
+  foreign_actor.model = &foreign_model.instance;
+  VS::Battle::actors[kTarget] = &foreign_actor;
+  ai::UpdateLiveTargetPerception(fixture.frame, &fixture.View(), kTarget);
+  VS::Battle::actors[kTarget] = &fixture.actors[kTarget];
+  CHECK(fixture.View().distances_squared[kTarget] == 256 * 256);
+}
+
+TEST_CASE("Perception keeps canonical occluders across actor mirrors",
+          "[ai][actor-perception][query-source-producers][issue-57]") {
+  CapturedPerceptionFixture fixture;
+  constexpr int kLeader = 0;
+  fixture.actors[kLeader].stats = &fixture.stats[kLeader];
+  fixture.actors[kLeader].model = &fixture.models[kLeader].instance;
+  fixture.models[kLeader].instance.position.vx = 1024;
+  fixture.Publish(kLeader);
+  fixture.Publish(kBlocker);
+  fixture.actors[kLeader].next = fixture.identities[kBlocker];
+  fixture.actors[kBlocker].id = 15;
+  fixture.models[kBlocker].instance.position.vz = 128;
+  VS::Battle::Actor foreign{};
+  SECTION("The native mirrors remain intact") {}
+  SECTION("The leader's mirror changes") {
+    VS::Battle::actors[kLeader] = &foreign;
+  }
+  SECTION("The successor's mirror changes") {
+    VS::Battle::actors[kBlocker] = &foreign;
+  }
+  ai::TargetPerceptionContext context(
+      ai::CaptureLiveTargetPerceptionInputs(fixture.frame, fixture.View()));
+  VS::Battle::actors[kLeader] = &fixture.actors[kLeader];
+  VS::Battle::actors[kBlocker] = &fixture.actors[kBlocker];
+  auto observer = CapturedObserver();
+  observer.distances_squared[kLeader] = kFar;
+  observer.distances_squared[kBlocker] = 128 * 128;
+  observer.distances_squared[15] = kFar;
+  REQUIRE(ai::UpdateTargetPerception(context, observer, kTarget));
+  CHECK(observer.relations[kTarget].blocked);
+}
+
+TEST_CASE("Perception refuses a retired roster successor",
+          "[.ai-perception-retired-successor]") {
+  VS::Platform::InstallCrashHandler();
+  CapturedPerceptionFixture fixture;
+  fixture.Publish(kBlocker);
+  VS::Battle::actors[0] = &fixture.actors[kObserver];
+  fixture.actors[kObserver].next = fixture.identities[kBlocker];
+  REQUIRE(VS::Actors::UnbindLiveActorAiState(fixture.identities[kBlocker],
+                                             &fixture.states[kBlocker]));
+  VS::Actors::InvalidateLiveActorHandle(kBlocker, &fixture.actors[kBlocker]);
+  fixture.identities[kBlocker] = VS::Actors::SpawnedActor::kNone;
+  VS::Battle::actors[kBlocker] = nullptr;
+  static_cast<void>(
+      ai::CaptureLiveTargetPerceptionInputs(fixture.frame, fixture.View()));
+  FAIL("Perception silently discarded a retired roster successor");
+}
+
 TEST_CASE("Perception captures the retained auxiliary gimmick's model fields",
           "[ai][actor-perception][query-context][issue-57]") {
   VS::Field::GimmickInstance gimmick{};

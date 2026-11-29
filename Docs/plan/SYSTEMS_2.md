@@ -161,8 +161,9 @@ unused pointers. Boss root-key access also requires the checked model binding.
 Frame room snapshots own tile flags, special heights, bounded directions, bounds/ceiling/contact values, area
 routes/steps, gate ends, eight waypoints, four patrol rows and platform poses/bounce/target/dwell values. Consumers
 preserve distinct source capacities and deferred import errors. Seventeen slot models own position, tile,
-movement and collision values, distinct from sixteen AI slots, AI model links and battle models. Collision/frame
-capture share published body/second-body bindings; a missing owned body cannot borrow a foreign mirror.
+movement and collision values, distinct from sixteen AI slots, AI links and battle models. Collision/frame capture
+share allocation-owned bodies, including models published before actor installation. Model, AI and target capture
+reserve pending slots against foreign mirrors; installed inputs use canonical native sources.
 
 Framed navigation, decision, scripted-route and relationship loops consume bounded actor order and command states.
 Roster capture uses canonical native allocations/installed slots, not mutable headers or mirrors, and preserves
