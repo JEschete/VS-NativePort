@@ -308,15 +308,16 @@ class LiveScriptedRouteHost final : public LiveFrameWorld<ScriptedRouteHost> {
 
   void BeginUpdate() override {
     CacheLiveActorAiWorkingState(Frame());
-    next_ = VS::Actors::LiveActorIdentityAt(0);
+    cursor_ = 0;
   }
   [[nodiscard]] std::optional<ScriptedRouteActor> NextActor() override {
-    const auto* actor = VS::Actors::ResolveLiveActorInstance(next_);
-    if (actor == nullptr) return std::nullopt;
-    next_ = actor->next;
-    return ScriptedRouteActor{
-        .id = actor->id,
-        .suspended = (actor->command_state & kSuspendedActorCommands) != 0};
+    const auto& roster = Frame().RosterInputs();
+    const auto ids = roster.order.Ids();
+    if (cursor_ >= ids.size()) return std::nullopt;
+    const auto id = ids[cursor_++];
+    return ScriptedRouteActor{.id = id,
+                              .suspended = (roster.command_states[id] &
+                                            kSuspendedActorCommands) != 0};
   }
   void StampBudgetTick() override {
     Frame().lastBudgetTick = VS::Core::ElapsedFrameCounterTicks();
@@ -379,7 +380,7 @@ class LiveScriptedRouteHost final : public LiveFrameWorld<ScriptedRouteHost> {
   }
 
  private:
-  VS::Actors::SpawnedActor next_ = VS::Actors::SpawnedActor::kNone;
+  std::size_t cursor_ = 0;
   VS::Battle::Ai::ActorAiState* route_ = nullptr;
 };
 }  // namespace

@@ -194,15 +194,7 @@ class LiveCandidateMovementWorld final
         ->distances_squared[target];
   }
   [[nodiscard]] std::optional<ActorRoster> BattleActors() const override {
-    ActorRoster roster;
-    std::array<bool, kCandidateTargetSlots> seen{};
-    for (auto* actor = VS::Battle::actors[0]; actor != nullptr;
-         actor = VS::Actors::ResolveLiveActorInstance(actor->next)) {
-      if (!ValidTarget(actor->id) || seen.at(actor->id)) return std::nullopt;
-      seen.at(actor->id) = true;
-      roster.ids.at(roster.count++) = static_cast<std::uint8_t>(actor->id);
-    }
-    return roster;
+    return Frame().RosterInputs().order;
   }
   [[nodiscard]] int GroundHeight(int x, int z) const override {
     return Field::GroundHeightAtWorldPosition(CurrentTerrain(Frame()), x, z);

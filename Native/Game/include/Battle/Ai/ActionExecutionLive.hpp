@@ -29,12 +29,22 @@ class LiveDecisionList : public LiveFrameWorld<World> {
  public:
   using LiveFrameWorld<World>::LiveFrameWorld;
 
-  std::size_t ActorHead() const override { return LiveDecisionListHead(); }
+  // Cursors index this query's captured order, not live actor identities.
+  std::size_t ActorHead() const override {
+    return this->Frame().RosterInputs().order.count != 0 ? 1 : 0;
+  }
   std::optional<int> ActorId(std::size_t node) const override {
-    return LiveDecisionListId(node);
+    const auto ids = this->Frame().RosterInputs().order.Ids();
+    if (node == 0 || node > ids.size()) return std::nullopt;
+    return ids[node - 1];
   }
   std::size_t ActorNext(std::size_t node) const override {
-    return LiveDecisionListNext(node);
+    const auto count = this->Frame().RosterInputs().order.count;
+    if (node == 0 || node > count) {
+      RefuseLiveDecisionInputs(
+          "AI roster cursor is outside its captured order");
+    }
+    return node < count ? node + 1 : 0;
   }
 };
 

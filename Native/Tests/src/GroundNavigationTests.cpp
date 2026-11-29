@@ -106,7 +106,7 @@ struct GroundFixture {
     models[0].instance.position = states[0].position;
     states[0].movement_target = 16;
     models[1].instance.position.vx = models[1].instance.position.vz = 3000;
-    CaptureModels();
+    CaptureActors();
   }
 
   ~GroundFixture() {
@@ -128,33 +128,34 @@ struct GroundFixture {
               0);
   }
 
-  void CaptureModels() {
+  void CaptureActors() {
     frame.models = VS::Battle::Ai::CaptureLiveFrameModelInputs();
+    frame.roster = VS::Battle::Ai::CaptureLiveFrameRoster();
   }
 
   int Occupancy(unsigned tile) {
-    CaptureModels();
+    CaptureActors();
     return VS::Battle::Ai::LiveDestinationOccupancy(
         frame, reinterpret_cast<VS::Battle::Ai::MoveTargetView*>(&states[0]),
         tile);
   }
 
   int Blocker(int direction) {
-    CaptureModels();
+    CaptureActors();
     return VS::Battle::Ai::LiveDirectionalBlockingActor(
         frame, reinterpret_cast<VS::Battle::Ai::MovementPathView*>(&states[0]),
         direction);
   }
 
   int Walk(int direction) {
-    CaptureModels();
+    CaptureActors();
     return VS::Battle::Ai::CanLiveActorWalkInDirection(
         frame, reinterpret_cast<VS::Battle::Ai::WanderView*>(&states[0]),
         direction);
   }
 
   int Step(unsigned to, int direction) {
-    CaptureModels();
+    CaptureActors();
     return VS::Battle::Ai::CanTraverseLiveTileEdge(
         frame, reinterpret_cast<VS::Battle::Ai::MoveTargetView*>(&states[0]),
         states[0].tile.word, to, direction);
@@ -166,7 +167,85 @@ struct GroundFixture {
         tile, direction, states[0].tile.word);
   }
 };
+
+std::array<VS::Battle::Ai::FrameContext, 2> CaptureRosterVariants() {
+  VS::Battle::Actor third{};
+  VS::Actors::ActorRecord third_model{};
+  GroundFixture fixture;
+  third.id = 2;
+  third.model = &third_model.instance;
+  third.command_state = 0xC0;
+  const auto identity = VS::Actors::InstallLiveActorInstance(
+      2, &third, VS::Actors::ActorShape::kEquipped);
+  REQUIRE(identity != VS::Actors::SpawnedActor::kNone);
+  third_model.instance.current_tile_x = 4;
+  third_model.instance.current_tile_z = 5;
+  fixture.models[1].instance.current_tile_x = 9;
+  fixture.models[1].instance.current_tile_z = 10;
+  fixture.actors[1].next = identity;
+  fixture.CaptureActors();
+  std::array<VS::Battle::Ai::FrameContext, 2> frames{fixture.frame,
+                                                     fixture.frame};
+  fixture.actors[0].next = identity;
+  third.next = VS::Actors::LiveActorIdentity(&fixture.actors[1]);
+  third.command_state = 0;
+  fixture.actors[1].next = VS::Actors::SpawnedActor::kNone;
+  frames[1].roster = VS::Battle::Ai::CaptureLiveFrameRoster();
+  return frames;
+}
 }  // namespace
+
+TEST_CASE("Navigation rosters retain independent order after actor teardown",
+          "[ai][frame-roster][issue-57]") {
+  auto frames = CaptureRosterVariants();
+  VS::Battle::Ai::ActorAiState observer{};
+  observer.actor_id = 3;
+  observer.relations[1].classification = 2;
+  observer.relations[2].classification = 2;
+  unsigned tile = 0;
+  CHECK(VS::Battle::Ai::FindLiveActorByRelationship(frames[0], &observer, &tile,
+                                                    2) == 1);
+  CHECK(tile == Tile(9, 10));
+  CHECK(VS::Battle::Ai::FindLiveActorByRelationship(frames[1], &observer, &tile,
+                                                    2) == 2);
+  CHECK(tile == Tile(4, 5));
+  CHECK(VS::Battle::Ai::FindLiveActorByRelationship(frames[0], &observer,
+                                                    nullptr, 2) == 1);
+  CHECK(frames[0].RosterInputs().command_states[2] == 0xC0);
+  CHECK(frames[1].RosterInputs().command_states[2] == 0);
+}
+
+TEST_CASE("Navigation rosters retain identities after leader replacement",
+          "[ai][frame-roster][issue-57]") {
+  GroundFixture fixture;
+  VS::Battle::Actor foreign{};
+  foreign.id = 15;
+  fixture.actors[1].id = 15;
+  fixture.CaptureActors();
+  VS::Battle::actors[0] = &foreign;
+  fixture.states[0].relations[1].classification = 2;
+  CHECK(VS::Battle::Ai::FindLiveActorByRelationship(
+            fixture.frame, &fixture.states[0], nullptr, 2) == 1);
+}
+
+TEST_CASE("Malformed navigation rosters retain deferred query errors",
+          "[ai][frame-roster][issue-57]") {
+  const auto kind = GENERATE(0, 1, 2);
+  GroundFixture fixture;
+  VS::Battle::Actor foreign{};
+  if (kind == 0) {
+    fixture.actors[1].next = VS::Actors::LiveActorIdentity(&fixture.actors[0]);
+  } else if (kind == 1) {
+    VS::Actors::InvalidateLiveActorHandle(1, &fixture.actors[1]);
+  } else {
+    VS::Actors::ResetLiveActorHandles();
+    foreign.id = 16;
+    VS::Battle::actors[0] = &foreign;
+  }
+  fixture.CaptureActors();
+  CHECK_FALSE(fixture.frame.roster);
+  CHECK(fixture.Occupancy(Tile(32, 8)) == 0);
+}
 
 TEST_CASE(
     "Ground occupancy rejects reservations, room edges and exact cell masks",
@@ -612,7 +691,7 @@ TEST_CASE("Relationship queries retain list order and optional native tiles",
   fixture.states[0].relations[1].classification = 2;
   fixture.models[1].instance.current_tile_x = 9;
   fixture.models[1].instance.current_tile_z = 10;
-  fixture.CaptureModels();
+  fixture.CaptureActors();
   unsigned tile = 0;
   CHECK(VS::Battle::Ai::FindLiveActorByRelationship(
             fixture.frame, &fixture.states[0], &tile, 2) == 1);

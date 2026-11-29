@@ -13,6 +13,7 @@
 #include "Actors/MotionRequests.hpp"
 #include "Battle/Ai/AreaRoute.hpp"
 #include "Battle/Ai/FrameUpdate.hpp"
+#include "Battle/Ai/MovementBehavior.hpp"
 #include "Battle/Ai/NavigationPrimitives.hpp"
 #include "Battle/Ai/Waypoints.hpp"
 #include "Field/PlatformPlacement.hpp"
@@ -60,6 +61,14 @@ using FrameModels = std::array<FrameModelSlot, Actors::kActorTableSlots>;
     const Actors::ActorRecord* source);
 [[nodiscard]] FrameModels CaptureLiveFrameModelInputs();
 
+struct FrameRosterInputs {
+  ActorRoster order;
+  std::array<std::uint8_t, kFrameActorSlots> command_states{};
+};
+
+using FrameRosterCapture = std::expected<FrameRosterInputs, std::string>;
+[[nodiscard]] FrameRosterCapture CaptureLiveFrameRoster();
+
 struct FrameWork {
   int movementResult = 0;
   // One bit per direction: walking probed, walking open and blocker probed.
@@ -106,6 +115,7 @@ struct FrameContext : FrameWork {
   std::array<std::uint8_t, kAreaRouteStepDirections> route_step_directions{};
   std::expected<Field::MovingPlatformQueryInputs, std::string> moving_platforms;
   FrameModels models{};
+  FrameRosterCapture roster;
   std::uint32_t roomBounds = 0;
   std::uint8_t directions[kNavigationDirections]{};
   std::uint64_t room_generation = 0;
@@ -114,6 +124,7 @@ struct FrameContext : FrameWork {
   [[nodiscard]] RoomAiState* RoomForMutation() const;
   [[nodiscard]] ActorAiState* Actor(std::size_t slot) const;
   [[nodiscard]] const FrameModelInputs* Model(int slot) const;
+  [[nodiscard]] const FrameRosterInputs& RosterInputs() const;
   [[nodiscard]] std::uint16_t TileFlagsAt(int x, int z) const;
   [[nodiscard]] const Field::MovingPlatformQueryInputs& PlatformInputs() const;
 };

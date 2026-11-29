@@ -250,22 +250,6 @@ void StoreMovementState(const MovementState& state,
   target.plan_mode = state.plan_mode;
 }
 
-// The battle actor list; nothing when it holds an ID outside the actor slots
-// or repeats one.
-std::optional<ActorRoster> LiveBattleActors() {
-  ActorRoster roster;
-  unsigned visited = 0;
-  for (const VS::Battle::Actor* actor = VS::Battle::actors[0]; actor != nullptr;
-       actor = VS::Actors::ResolveLiveActorInstance(actor->next)) {
-    if (actor->id < 0 || actor->id >= kMovementActorSlots) return std::nullopt;
-    const unsigned bit = 1u << static_cast<unsigned>(actor->id);
-    if ((visited & bit) != 0) return std::nullopt;
-    visited |= bit;
-    roster.ids.at(roster.count++) = static_cast<std::uint8_t>(actor->id);
-  }
-  return roster;
-}
-
 class LiveMovementHost final : public LiveFrameWorld<MovementHost> {
  public:
   LiveMovementHost(FrameContext& frame, VS::Battle::Ai::ActorAiState& state)
@@ -302,7 +286,7 @@ class LiveMovementHost final : public LiveFrameWorld<MovementHost> {
     return RouteGate{.x = end->x, .z = end->z};
   }
   [[nodiscard]] std::optional<ActorRoster> BattleActors() const override {
-    return LiveBattleActors();
+    return Frame().RosterInputs().order;
   }
   [[nodiscard]] std::int32_t TileHeight(std::uint32_t tile) const override {
     return Field::GroundHeightAtPackedTile(
@@ -394,7 +378,7 @@ class LiveRelationshipChanges final
       : LiveFrameWorld(frame), record_(nullptr), combat_(&result) {}
 
   [[nodiscard]] std::optional<ActorRoster> BattleActors() const override {
-    return LiveBattleActors();
+    return Frame().RosterInputs().order;
   }
   [[nodiscard]] bool HasAiState(int actor_id) const override {
     return VS::Battle::Ai::actorAiStates[static_cast<std::size_t>(actor_id)] !=

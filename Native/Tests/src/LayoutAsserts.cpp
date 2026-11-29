@@ -264,6 +264,7 @@ int Tests_AiRelations(void) {
   states[1].relations[0].active = 1;
   states[1].relations[0].visible = 1;
   states[1].relations[0].counter = 37;
+  frame.roster = VS::Battle::Ai::CaptureLiveFrameRoster();
   VS::Battle::Ai::ApplyLiveSavedActorAiRelations(frame);
   passed =
       passed && states[1].relations[0].classification == ((0x1234 >> 1) & 3) &&

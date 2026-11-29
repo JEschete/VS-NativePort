@@ -155,6 +155,9 @@ queries preserve their distinct source capacities. Navigation slot-model inputs 
 collision values for all seventeen model slots, distinct from the sixteen AI slots. Collision and frame capture
 share published body/second-body bindings; a missing owned body cannot borrow a foreign table mirror.
 Slot models remain distinct from AI model links and battle models. Checked mutation bindings remain separate.
+Framed navigation, decision, scripted-route and relationship loops consume owned actor order and command-state
+inputs. Capture preserves installed slot identities, bounds the roster and retains malformed-list errors for
+the consuming query; unrelated queries do not consume those errors. Read-only order survives source teardown.
 Contact producers merge with current room writes and refresh only their
 own room projection. Reservation release also refreshes that frame's flags. Height-filtered direction edits
 remain query-local, and derived room construction refreshes inputs without restarting RNG.

@@ -402,11 +402,8 @@ class LiveActorPerceptionWorld final
         .max = static_cast<std::uint16_t>(actor->stats->max_hp)};
   }
   [[nodiscard]] std::vector<int> ListedActorIds() const override {
-    std::vector<int> ids;
-    WalkBattleActors(
-        VS::Battle::actors[0],
-        [&](const VS::Battle::Actor& actor) { ids.push_back(actor.id); });
-    return ids;
+    const auto ids = Frame().RosterInputs().order.Ids();
+    return {ids.begin(), ids.end()};
   }
   [[nodiscard]] std::optional<std::uint32_t> RecordTile(int id) const override {
     const auto* record = Frame().Model(id);

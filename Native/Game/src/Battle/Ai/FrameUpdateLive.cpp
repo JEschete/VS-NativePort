@@ -166,6 +166,36 @@ FrameModels CaptureLiveFrameModelInputs() {
   return models;
 }
 
+FrameRosterCapture CaptureLiveFrameRoster() {
+  FrameRosterInputs roster;
+  std::array<bool, kFrameActorSlots> seen{};
+  auto identity = Actors::LiveActorIdentityAt(0);
+  const auto* actor = identity != Actors::SpawnedActor::kNone
+                          ? Actors::ResolveLiveActorInstance(identity)
+                          : VS::Battle::actors[0];
+  if (identity != Actors::SpawnedActor::kNone && actor == nullptr) {
+    return std::unexpected("AI roster lost its published leader");
+  }
+  while (actor != nullptr) {
+    const auto slot = identity != Actors::SpawnedActor::kNone
+                          ? Actors::LiveActorSlot(identity)
+                          : std::optional<std::size_t>(actor->id);
+    if (!slot || *slot >= seen.size() || seen[*slot]) {
+      return std::unexpected("AI roster has a repeated or out-of-range slot");
+    }
+    seen[*slot] = true;
+    roster.order.ids[roster.order.count++] = static_cast<std::uint8_t>(*slot);
+    roster.command_states[*slot] = actor->command_state;
+    identity = actor->next;
+    if (identity == Actors::SpawnedActor::kNone) break;
+    actor = Actors::ResolveLiveActorInstance(identity);
+    if (actor == nullptr) {
+      return std::unexpected("AI roster has a retired successor");
+    }
+  }
+  return roster;
+}
+
 bool FrameContext::RoomBindingIsCurrent() const {
   return room_generation == 0 ||
          room_generation == CaptureLiveFrameContinuation().room_generation;
@@ -206,6 +236,19 @@ const FrameModelInputs* FrameContext::Model(int slot) const {
   }
   const auto& model = models[static_cast<std::size_t>(slot)];
   return model ? &*model : nullptr;
+}
+
+const FrameRosterInputs& FrameContext::RosterInputs() const {
+  if (!roster) {
+    Core::Errorf("ai", "AI roster refused its captured inputs: %s",
+                 roster.error().c_str());
+    std::abort();
+  }
+  if (roster->order.count > roster->order.ids.size()) {
+    Core::Errorf("ai", "AI roster exceeds its captured actor slots");
+    std::abort();
+  }
+  return *roster;
 }
 
 ActorAiState* FrameContext::Actor(std::size_t slot) const {
@@ -325,6 +368,7 @@ int CaptureLiveActorAiQueryInputs(FrameContext& frame) {
               frame.route_step_directions.begin());
   frame.moving_platforms = Field::CaptureLiveMovingPlatformQueryInputs();
   frame.models = CaptureLiveFrameModelInputs();
+  frame.roster = CaptureLiveFrameRoster();
   frame.roomBounds = window->room_bounds;
   return static_cast<int>(frame.roomBounds);
 }

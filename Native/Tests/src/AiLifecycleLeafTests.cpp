@@ -601,6 +601,7 @@ TEST_CASE(
 TEST_CASE("AI saved relations force Ashley alliance without consuming BIOS RNG",
           "[ai][ashley-alliance][alliance-persistence]") {
   AshleyActionFixture fixture;
+  fixture.frame.roster = VS::Battle::Ai::CaptureLiveFrameRoster();
   const auto random = VS::Core::BiosRand().State();
   for (int cycle = 0; cycle < 2; ++cycle) {
     fixture.state.saved_relation_options = 0x1235;

@@ -172,7 +172,7 @@ class LiveSavedRelationActors final
   using LiveFrameWorld::LiveFrameWorld;
 
   [[nodiscard]] std::span<const std::uint8_t> RoomActors() const override {
-    return actors_.Ids();
+    return Frame().RosterInputs().order.Ids();
   }
   [[nodiscard]] std::int16_t SavedOptions(int actor) const override {
     return TableState(actor).saved_relation_options;
@@ -192,9 +192,6 @@ class LiveSavedRelationActors final
         *reinterpret_cast<VS::Battle::Ai::ReactionView*>(&TableState(actor)));
     TryBeginAshleyAlliance(alliance, true);
   }
-
- private:
-  RoomActorList actors_;
 };
 
 // The actors after Ashley with their AI group fields, in list order.
@@ -473,8 +470,7 @@ void PropagateLiveActorRelationships(VS::Battle::Ai::FrameContext& frame,
   LiveActorReaction host(frame, *state);
   const ReactionSettings settings = host.Settings();
   if (!settings.allied_with_ashley && !settings.shares_ally_hostility) return;
-  const RoomActorList actors;
-  Require(PropagateActorRelationships(host, actors.Ids()),
+  Require(PropagateActorRelationships(host, frame.RosterInputs().order.Ids()),
           "AI relationship propagation requires every room actor's state");
 }
 

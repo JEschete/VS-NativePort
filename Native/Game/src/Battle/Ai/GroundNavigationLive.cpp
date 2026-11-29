@@ -342,15 +342,11 @@ class LiveGroundRoom : public LiveRoomRegions<GroundNavigationWorld> {
     Frame().blocker_actor[direction] = actor;
   }
 
-  void RewindCollisionActors() override {
-    cursor_ = VS::Actors::LiveActorIdentityAt(0);
-  }
+  void RewindCollisionActors() override { cursor_ = 0; }
   [[nodiscard]] std::optional<int> NextCollisionActor() override {
-    const auto* actor = VS::Actors::ResolveLiveActorInstance(cursor_);
-    if (actor == nullptr) return std::nullopt;
-    const int id = actor->id;
-    cursor_ = actor->next;
-    return id;
+    const auto ids = Frame().RosterInputs().order.Ids();
+    if (cursor_ >= ids.size()) return std::nullopt;
+    return ids[cursor_++];
   }
   [[nodiscard]] std::optional<GroundCollisionActor> CollisionActor(
       int actor_id) const override {
@@ -443,7 +439,7 @@ class LiveGroundRoom : public LiveRoomRegions<GroundNavigationWorld> {
     return Frame().Actor(static_cast<std::size_t>(actor_id));
   }
 
-  VS::Actors::SpawnedActor cursor_ = VS::Actors::SpawnedActor::kNone;
+  std::size_t cursor_ = 0;
 };
 
 // The room plus the actor AI state the navigator mirrors; each movement

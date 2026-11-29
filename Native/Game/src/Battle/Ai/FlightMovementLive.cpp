@@ -114,13 +114,11 @@ class LiveFlightWorld final : public LiveFrameWorld<FlightMovementWorld> {
     return Field::CollectMovingPlatformPositions(
         Frame().PlatformInputs().View());
   }
-  void RewindActors() override { cursor_ = VS::Actors::LiveActorIdentityAt(0); }
+  void RewindActors() override { cursor_ = 0; }
   [[nodiscard]] std::optional<int> NextActor() override {
-    const auto* actor = VS::Actors::ResolveLiveActorInstance(cursor_);
-    if (actor == nullptr) return std::nullopt;
-    const int id = actor->id;
-    cursor_ = actor->next;
-    return id;
+    const auto ids = Frame().RosterInputs().order.Ids();
+    if (cursor_ >= ids.size()) return std::nullopt;
+    return ids[cursor_++];
   }
   [[nodiscard]] std::optional<FlightObstacle> Obstacle(
       int actor_id) const override {
@@ -232,7 +230,7 @@ class LiveFlightWorld final : public LiveFrameWorld<FlightMovementWorld> {
   }
 
   AiState& state_;
-  VS::Actors::SpawnedActor cursor_ = VS::Actors::SpawnedActor::kNone;
+  std::size_t cursor_ = 0;
 };
 
 AiState& RequireState(AiState* state) {
