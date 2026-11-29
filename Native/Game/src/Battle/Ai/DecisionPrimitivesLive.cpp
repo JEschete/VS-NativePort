@@ -149,10 +149,10 @@ class LiveExecutionHost final : public ActionExecutionHost {
     return HostileNear(state_, target);
   }
   [[nodiscard]] std::optional<bool> AshleyMoving() const override {
-    const VS::Actors::ActorRecord* ashley = VS::Actors::actorRecords[0];
+    const auto* ashley = frame_.Model(0);
     if (ashley == nullptr) return std::nullopt;
-    return ashley->instance.movement_mode != 0 ||
-           ashley->instance.locomotion_state == kSteppingLocomotion;
+    return ashley->movement_mode != 0 ||
+           ashley->locomotion_state == kSteppingLocomotion;
   }
 
  private:

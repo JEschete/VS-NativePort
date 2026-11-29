@@ -334,12 +334,16 @@ TEST_CASE("AI execution applies visibility and obstruction option alternatives",
 }
 
 TEST_CASE("AI execution observes Ashley's exact movement and locomotion bits",
-          "[ai][decisions]") {
+          "[ai][decisions][issue-57]") {
   const auto movement = GENERATE(0, 1, 2, 3, 4, 5, 6, 7);
   const auto locomotion = GENERATE(0, 1, 2, 3);
   DecisionFixture fixture;
   fixture.records[0].instance.movement_mode = movement;
   fixture.records[0].instance.locomotion_state = locomotion;
+  fixture.frame.models[0] =
+      VS::Battle::Ai::CaptureFrameModelInputs(&fixture.records[0]);
+  fixture.records[0].instance.movement_mode = movement == 0 ? 1 : 0;
+  fixture.records[0].instance.locomotion_state = locomotion == 1 ? 0 : 1;
   CHECK(VS::Battle::Ai::CanExecuteLiveActionCandidate(
             fixture.frame, &fixture.state, &fixture.candidate) ==
         (movement == 0 && locomotion != 1));
