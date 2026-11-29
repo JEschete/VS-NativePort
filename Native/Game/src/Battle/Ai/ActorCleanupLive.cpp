@@ -380,6 +380,7 @@ void ReleaseLiveActorAiReservations(FrameContext& frame, ActorAiState* state) {
   state->on_moving_platform = reservations.navigation_reset;
   StoreRoomFields(room, *VS::Battle::Ai::roomAiState);
   RefreshLiveFrameTileFlags(frame);
+  RefreshLiveFrameRoomInputs(frame);
 }
 
 void FreeLiveActorAiState(VS::Battle::Actor* actor) {

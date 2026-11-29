@@ -1019,7 +1019,6 @@ struct LiveFrameFixture {
   VS::Field::TerrainCells& flags = frame.tileFlags.emplace();
   VS::Field::TerrainCells& heights = frame.heightMap.emplace();
   std::vector<std::uint8_t>& regions = frame.terrainRegions.emplace(1024);
-  int room_data = 0;
 
   LiveFrameFixture() {
     for (auto& row : flags) {
@@ -1027,7 +1026,7 @@ struct LiveFrameFixture {
     }
     std::copy(kCodes.begin(), kCodes.end(), std::begin(frame.directions));
     frame.roomBounds = 32U | (32U << 8);
-    frame.roomData = &room_data;
+    frame.area_routes.emplace();
   }
   LiveFrameFixture(const LiveFrameFixture&) = delete;
   LiveFrameFixture& operator=(const LiveFrameFixture&) = delete;

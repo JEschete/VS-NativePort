@@ -19,12 +19,15 @@
 #include "Battle/Ai/ActorCommandsLive.hpp"
 #include "Battle/Ai/ActorState.hpp"
 #include "Battle/Ai/AiState.hpp"
+#include "Battle/Ai/AiViews.hpp"
 #include "Battle/Ai/CurrentTerrain.hpp"
 #include "Battle/Ai/FrameUpdateLive.hpp"
+#include "Battle/Ai/GroundNavigationLive.hpp"
 #include "Battle/Ai/Movement.hpp"
 #include "Battle/Ai/Navigation.hpp"
 #include "Battle/Ai/RoomAiMap.hpp"
 #include "Battle/Ai/RoomAiMapLive.hpp"
+#include "Battle/Ai/WaypointsLive.hpp"
 #include "Battle/Damage.hpp"
 #include "Core/Memory/HeapLive.hpp"
 #include "Field/Gimmicks.hpp"
@@ -91,7 +94,6 @@ struct CommandFixture {
     candidate.height_offset = 13;
     state.action_slots[2][1].kind = 1;
     target.instance.position = {100, 200, 300, 0};
-    frame.roomData = nullptr;
     const std::array<std::uint8_t, 8> directions{0x30, 0x33, 0x03, 0x13,
                                                  0x10, 0x11, 0x01, 0x31};
     std::copy(directions.begin(), directions.end(), frame.directions);
@@ -244,6 +246,8 @@ struct RoomCommandFixture : CommandFixture {
   VS::Field::RoomDataRecord saved_data = VS::Field::roomData;
   decltype(VS::Battle::Ai::directionDeltas) saved_directions =
       VS::Battle::Ai::directionDeltas;
+  decltype(VS::Battle::Ai::routeStepDirections) saved_route_steps =
+      VS::Battle::Ai::routeStepDirections;
   VS::Field::MpdCollisionHeader dimensions{2, 2, 0, 4};
   alignas(VS::Core::Memory::kHeapUnitBytes)
       std::array<std::byte, VS::Core::Memory::kHeapUnitBytes * 3072> arena{};
@@ -290,6 +294,7 @@ struct RoomCommandFixture : CommandFixture {
     VS::Field::roomData = saved_data;
     std::copy(saved_directions.begin(), saved_directions.end(),
               VS::Battle::Ai::directionDeltas.begin());
+    VS::Battle::Ai::routeStepDirections = saved_route_steps;
   }
 };
 }  // namespace
@@ -343,7 +348,8 @@ TEST_CASE("Room terrain supports hover before the first AI update",
   auto& heights = Required(frame.heightMap);
   CHECK(heights[1][1] == VS::Battle::Ai::specialTerrainHeights[1][1]);
   CHECK(frame.TileFlagsAt(1, 1) == VS::Battle::Ai::tileFlagMap[1][1]);
-  CHECK(frame.room == VS::Battle::Ai::roomAiState);
+  CHECK(frame.RoomForMutation() == VS::Battle::Ai::roomAiState);
+  CHECK_FALSE((frame.area_routes || frame.patrol_routes || frame.waypoints));
   heights[1][1] = 2;
   frame.randomState = 0x87654321;
   VS::Battle::Ai::IssueLiveActorCommand(frame, &fixture.state, 12);
@@ -457,6 +463,120 @@ TEST_CASE("Live reservations refresh only their frame's tile flags",
   CHECK(frame.walk_valid == 0x55);
 }
 
+TEST_CASE("AI room captures retain query values after their binding retires",
+          "[ai][frame-room][room-context][issue-57]") {
+  VS::Battle::Ai::FrameContext first;
+  VS::Battle::Ai::FrameContext second;
+  {
+    RoomCommandFixture fixture;
+    fixture.InitializeRoom({});
+    auto& room = *VS::Battle::Ai::roomAiState;
+    room.max_tile_x = 1;
+    room.flight_ceiling = 128;
+    room.reserved_e_prefix[0] = 0x11;
+    VS::Battle::Ai::CaptureLiveActorAiQueryInputs(first);
+    room.max_tile_x = 0;
+    room.flight_ceiling = 896;
+    room.reserved_e_prefix[0] = 0x44;
+    VS::Battle::Ai::CaptureLiveActorAiQueryInputs(second);
+    CHECK(first.RoomForMutation() == &room);
+  }
+  const auto& first_room = Required(first.room);
+  const auto& second_room = Required(second.room);
+  const std::array<int, 3> first_values{first_room.bounds.max_x,
+                                        first_room.flight_ceiling,
+                                        first_room.contact_mask};
+  const std::array<int, 3> second_values{second_room.bounds.max_x,
+                                         second_room.flight_ceiling,
+                                         second_room.contact_mask};
+  CHECK(first_values == std::array{1, 128, 0x11});
+  CHECK(second_values == std::array{0, 896, 0x44});
+  {
+    RoomCommandFixture replacement;
+    replacement.InitializeRoom({});
+    CHECK(first.RoomForMutation() == nullptr);
+  }
+  CHECK(second.RoomForMutation() == nullptr);
+}
+
+TEST_CASE("AI navigation tables remain independent after source destruction",
+          "[ai][frame-room][waypoints-live][room-context][issue-57]") {
+  std::array<VS::Battle::Ai::FrameContext, 2> frames;
+  constexpr std::array<std::uint32_t, 2> kRouteWords{0xFEDC1234, 0x56789ABC};
+  constexpr std::array<std::uint16_t, 2> kWaypoints{0x8001, 0x8020};
+  constexpr std::array<std::uint8_t, 2> kDirections{0x13, 0x31};
+  {
+    RoomCommandFixture fixture;
+    std::array<std::uint8_t, VS::Battle::Ai::kTerrainRegionOffset + 4>
+        auxiliary{};
+    fixture.InitializeRoom(auxiliary);
+    const std::uint16_t non_waypoint = 0x8000;
+    std::memcpy(auxiliary.data() + VS::Battle::Ai::kRoomWaypointsOffset +
+                    VS::Battle::Ai::kRoomWaypointCount * sizeof(non_waypoint),
+                &non_waypoint, sizeof(non_waypoint));
+    for (std::size_t index = 0; index < frames.size(); ++index) {
+      std::memcpy(auxiliary.data() + (VS::Battle::Ai::kRouteWordCount - 1) *
+                                         sizeof(kRouteWords[index]),
+                  &kRouteWords[index], sizeof(kRouteWords[index]));
+      std::memcpy(auxiliary.data() + VS::Battle::Ai::kRoomWaypointsOffset +
+                      (VS::Battle::Ai::kRoomWaypointCount - 1) *
+                          sizeof(kWaypoints[index]),
+                  &kWaypoints[index], sizeof(kWaypoints[index]));
+      std::memcpy(auxiliary.data() + VS::Battle::Ai::kRoomPatrolRoutesOffset +
+                      (VS::Battle::Ai::kRoomPatrolRows *
+                           VS::Battle::Ai::kPatrolWaypointsPerRow -
+                       1) *
+                          sizeof(kWaypoints[index]),
+                  &kWaypoints[index], sizeof(kWaypoints[index]));
+      VS::Battle::Ai::routeStepDirections[3] = kDirections[index];
+      VS::Battle::Ai::CaptureLiveActorAiQueryInputs(frames[index]);
+    }
+  }
+  for (std::size_t index = 0; index < frames.size(); ++index) {
+    auto& frame = frames[index];
+    const auto& routes = Required(frame.area_routes);
+    const VS::Battle::Ai::AreaRouteEndpoints expected{
+        static_cast<std::uint16_t>(kRouteWords[index]),
+        static_cast<std::uint16_t>(kRouteWords[index] >> 16)};
+    CHECK(routes.back() == expected);
+    CHECK(VS::Battle::Ai::WaypointValue(VS::Battle::Ai::LivePatrolRoutes(frame),
+                                        31) == kWaypoints[index]);
+    CHECK(frame.route_step_directions[3] == kDirections[index]);
+    VS::Battle::Ai::WaypointSearchView view{};
+    VS::Battle::Ai::WaypointTileRecord destination{};
+    VS::Battle::Ai::FindLiveNearestActiveWaypoint(frame, &view, &destination);
+    const auto tile = VS::Battle::Ai::WaypointTileOf(kWaypoints[index]);
+    CHECK(destination.x == tile.x);
+    CHECK(destination.z == tile.z);
+  }
+}
+
+TEST_CASE("Interleaved contact producers refresh only their own room inputs",
+          "[ai][frame-room][room-context][issue-57]") {
+  RoomCommandFixture fixture;
+  fixture.InitializeRoom({});
+  VS::Battle::Ai::roomAiState->reserved_e_prefix[0] = 0;
+  VS::Battle::Ai::FrameContext first;
+  VS::Battle::Ai::CaptureLiveActorAiQueryInputs(first);
+  auto second = first;
+  first.terrainRegions.emplace(4, 0x5A);
+  first.randomState = 0x1234;
+  first.walk_valid = 0x55;
+  VS::Battle::Ai::SetLiveAiContactOccupancy(first, 1);
+  CHECK(Required(second.room).contact_mask == 0);
+  VS::Battle::Ai::SetLiveAiContactOccupancy(second, 2);
+  CHECK(VS::Battle::Ai::roomAiState->reserved_e_prefix[0] == 6);
+  CHECK(Required(first.room).contact_mask == 2);
+  VS::Battle::Ai::ClearLiveAiContactOccupancy(first, 1);
+  const std::array<std::uint8_t, 3> contacts{
+      VS::Battle::Ai::roomAiState->reserved_e_prefix[0],
+      Required(first.room).contact_mask, Required(second.room).contact_mask};
+  CHECK(contacts == std::array<std::uint8_t, 3>{4, 4, 6});
+  CHECK(VS::Battle::Ai::LiveTerrainRegionCell(first, 1, 1) == 0x5A);
+  CHECK(first.randomState == 0x1234);
+  CHECK(first.walk_valid == 0x55);
+}
+
 TEST_CASE("AI direction captures preserve short payloads and bound long ones",
           "[ai][frame-terrain][room-map169][issue-57]") {
   const std::size_t bytes = GENERATE(0U, 3U, 1025U);
@@ -470,6 +590,7 @@ TEST_CASE("AI direction captures preserve short payloads and bound long ones",
   VS::Battle::Ai::CaptureLiveActorAiQueryInputs(frame);
   CHECK(Required(frame.terrainRegions).size() ==
         std::min<std::size_t>(bytes, 1024));
+  CHECK((frame.area_routes && frame.patrol_routes && frame.waypoints));
   const auto expected =
       bytes >= 4 ? std::optional<std::uint8_t>(0x40) : std::nullopt;
   CHECK(VS::Battle::Ai::LiveTerrainRegionCell(frame, 1, 1) == expected);

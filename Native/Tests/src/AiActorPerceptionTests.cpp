@@ -1566,7 +1566,7 @@ struct LivePerceptionFixture {
     std::fill_n(VS::Battle::actors.begin(), saved_actors.size(), nullptr);
     std::fill_n(frame.actors, VS::Battle::Ai::kFrameActorSlots, nullptr);
     VS::Battle::Ai::roomAiState = &room;
-    frame.room = &room;
+    frame.room = ai::CaptureFrameRoomInputs(&room);
   }
 
   ~LivePerceptionFixture() {

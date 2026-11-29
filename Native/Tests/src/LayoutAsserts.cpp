@@ -431,9 +431,10 @@ int Tests_AiFrameCache(void) {
   const VS::Battle::Ai::FrameContext* frame = &context;
   int passed = returned == static_cast<int>(bounds) &&
                frame->actors[15] == &actor && frame->actors[0] == nullptr &&
-               frame->room == &room && frame->TileFlagsAt(0, 0) == 0x1234 &&
-               frame->heightMap && (*frame->heightMap)[0][0] == 0x5678 &&
-               frame->roomData == auxiliary && frame->terrainRegions &&
+               frame->RoomForMutation() == &room &&
+               frame->TileFlagsAt(0, 0) == 0x1234 && frame->heightMap &&
+               (*frame->heightMap)[0][0] == 0x5678 && frame->area_routes &&
+               frame->terrainRegions &&
                frame->terrainRegions->size() == sizeof auxiliary - 0x498 &&
                frame->terrainRegions->front() == 0x7B &&
                frame->randomState == 0x12345678 &&

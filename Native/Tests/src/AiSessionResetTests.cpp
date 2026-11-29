@@ -133,10 +133,12 @@ void SeedInvalidatedFrameBindings(VS::Battle::Ai::FrameContext& frame) {
       VS::Battle::Ai::CaptureLiveFrameContinuation().room_generation;
   std::fill_n(frame.actors, std::size(frame.actors),
               InvalidatedBinding<VS::Battle::Ai::ActorAiState*>());
-  frame.room = InvalidatedBinding<decltype(frame.room)>();
+  frame.room.emplace().contact_mask = 0x81;
   frame.heightMap.emplace()[0][0] = 0x1234;
   frame.tileFlags.emplace()[0][0] = 0x21;
-  frame.roomData = InvalidatedBinding<decltype(frame.roomData)>();
+  frame.area_routes.emplace()[0] = {0xAAAA, 0x5555};
+  frame.waypoints.emplace()[0] = 0x8001;
+  frame.patrol_routes.emplace()[0] = 0x8002;
   frame.terrainRegions.emplace(1, 0xAB);
   frame.walk_valid = 0xFF;
   frame.randomState = 0x1234;

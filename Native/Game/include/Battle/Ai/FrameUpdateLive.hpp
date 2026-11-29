@@ -8,8 +8,10 @@
 #include <vector>
 
 #include "Actors/ActorInstances.hpp"
+#include "Battle/Ai/AreaRoute.hpp"
 #include "Battle/Ai/FrameUpdate.hpp"
 #include "Battle/Ai/NavigationPrimitives.hpp"
+#include "Battle/Ai/Waypoints.hpp"
 #include "Field/TerrainHeight.hpp"
 
 namespace VS::Battle::Ai {
@@ -22,6 +24,15 @@ struct AiCreationView;
 // Query work is passed through the native calls and relocated callbacks.
 // The live room retains continuation values, never a published query context.
 namespace VS::Battle::Ai {
+struct FrameRoomInputs {
+  RoomTileBounds bounds{};
+  std::int32_t flight_ceiling = 0;
+  std::uint8_t contact_mask = 0;
+};
+
+[[nodiscard]] std::optional<FrameRoomInputs> CaptureFrameRoomInputs(
+    const RoomAiState* source);
+
 struct FrameWork {
   int movementResult = 0;
   // One bit per direction: walking probed, walking open and blocker probed.
@@ -57,17 +68,21 @@ struct FrameContext : FrameWork {
   VS::Battle::Ai::ActorAiState* actors[kFrameActorSlots]{};
   std::array<std::optional<Actors::ActorAiBinding>, kFrameActorSlots>
       actor_bindings{};
-  VS::Battle::Ai::RoomAiState* room = nullptr;
+  std::optional<FrameRoomInputs> room;
   std::optional<Field::TerrainCells> heightMap;
   std::optional<Field::TerrainCells> tileFlags;
   std::optional<std::vector<std::uint8_t>> terrainRegions;
   std::optional<std::array<RouteGateEnd, kRouteGateEndCount>> route_gate_ends;
+  std::optional<std::array<AreaRouteEndpoints, kRouteWordCount>> area_routes;
+  std::optional<RoomPatrolRoutes> patrol_routes;
+  std::optional<std::array<std::uint16_t, kRoomWaypointCount>> waypoints;
+  std::array<std::uint8_t, kAreaRouteStepDirections> route_step_directions{};
   std::uint32_t roomBounds = 0;
   std::uint8_t directions[kNavigationDirections]{};
-  void* roomData = nullptr;
   std::uint64_t room_generation = 0;
 
   [[nodiscard]] bool RoomBindingIsCurrent() const;
+  [[nodiscard]] RoomAiState* RoomForMutation() const;
   [[nodiscard]] ActorAiState* Actor(std::size_t slot) const;
   [[nodiscard]] std::uint16_t TileFlagsAt(int x, int z) const;
 };
@@ -87,13 +102,15 @@ class LiveFrameOperation final : public FrameContext {
 [[nodiscard]] std::uint8_t* FindTerrainRegionCell(FrameContext& frame,
                                                   int tile_x, int tile_z);
 
-// Captures actor/room bindings and owned terrain inputs; returns packed room
+// Captures actor bindings and owned room/navigation inputs; returns packed
 // bounds. An auxiliary section shorter than the region header is refused.
 int CacheLiveActorAiWorkingState(FrameContext& frame);
 // Captures bindings without restarting the movement random stream.
 int CaptureLiveActorAiQueryInputs(FrameContext& frame);
 // Refreshes only the flags changed by a live reservation producer.
 void RefreshLiveFrameTileFlags(FrameContext& frame);
+// Refreshes room values after a checked live producer, not terrain or work.
+void RefreshLiveFrameRoomInputs(FrameContext& frame);
 void RestoreLiveMovementRandomState(std::uint32_t state);
 // Runs the frame's AI stages; a frame with a room map but no room state or
 // linked actor list aborts with a diagnostic.

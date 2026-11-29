@@ -67,6 +67,8 @@ unsigned int FindLiveAiDescentTile(VS::Battle::Ai::FrameContext& frame,
                                    unsigned int tile, int direction, int steps);
 void ClearLiveAiContactOccupancy(int bit);
 void SetLiveAiContactOccupancy(int bit);
+void ClearLiveAiContactOccupancy(FrameContext& frame, int bit);
+void SetLiveAiContactOccupancy(FrameContext& frame, int bit);
 void BeginLiveAiTerrainMovement(VS::Battle::Ai::FrameContext& frame,
                                 void* state);
 void BeginLiveAiAlternateTerrainMovement(VS::Battle::Ai::FrameContext& frame,

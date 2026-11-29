@@ -580,7 +580,7 @@ void UpdateLiveTargetPerception(VS::Battle::Ai::FrameContext& frame,
 
 // decomp: func_800D8EF4 (src/BATTLE/BATTLE.PRG/6FC00.c:324).
 void UpdateLiveActorPerception(VS::Battle::Ai::FrameContext& frame) {
-  VS::Battle::Ai::RoomAiState* room = frame.room;
+  VS::Battle::Ai::RoomAiState* room = frame.RoomForMutation();
   Require(room != nullptr, "AI perception requires the room AI state");
   PerceptionRoom typed{
       .readiness_level = room->readiness_level,

@@ -22,9 +22,6 @@
 
 namespace VS::Battle::Ai {
 namespace {
-// The room's auxiliary section holds four patrol rows before its waypoints.
-constexpr std::size_t kLivePatrolRows = 4;
-
 static_assert(sizeof(VS::Battle::Ai::patrolRoutes[0]) ==
               kPatrolWaypointsPerRow * sizeof(std::uint16_t));
 // The patrol and waypoint search views alias the actor AI state.
@@ -50,10 +47,9 @@ class LivePatrolRandom final : public LiveFrameWorld<PatrolRandom> {
 };
 }  // namespace
 
-std::span<const std::uint16_t> LivePatrolRoutes() {
-  if (VS::Battle::Ai::patrolRoutes == nullptr) return {};
-  return {&VS::Battle::Ai::patrolRoutes[0][0],
-          kLivePatrolRows * kPatrolWaypointsPerRow};
+std::span<const std::uint16_t> LivePatrolRoutes(const FrameContext& frame) {
+  if (!frame.patrol_routes) return {};
+  return *frame.patrol_routes;
 }
 
 void FindLiveNearestActiveWaypoint(
@@ -62,10 +58,8 @@ void FindLiveNearestActiveWaypoint(
     VS::Battle::Ai::WaypointTileRecord* destination) {
   Require(state != nullptr && destination != nullptr,
           "AI waypoint search requires an AI state and a destination");
-  Require(VS::Battle::Ai::roomWaypoints != nullptr,
-          "AI waypoint search requires the room's waypoints");
-  const std::span<const std::uint16_t, kRoomWaypointCount> waypoints(
-      VS::Battle::Ai::roomWaypoints, kRoomWaypointCount);
+  const auto waypoints = Required(
+      frame.waypoints, "AI waypoint search requires captured waypoints");
   const auto search =
       Required(FindNearestActiveWaypoint(
                    waypoints, {.x = state->x, .y = state->y, .z = state->z},
@@ -87,7 +81,7 @@ void UpdateLiveWaypointPatrol(VS::Battle::Ai::FrameContext& frame,
   LivePatrolRandom random(frame);
   const auto target =
       Required(UpdateWaypointPatrol(
-                   cursor, LivePatrolRoutes(),
+                   cursor, LivePatrolRoutes(frame),
                    {.x = static_cast<std::uint8_t>(state->tile.tile.tile_x),
                     .z = static_cast<std::uint8_t>(state->tile.tile.tile_z)},
                    random),

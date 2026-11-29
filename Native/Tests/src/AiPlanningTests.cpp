@@ -207,7 +207,7 @@ struct ReadinessFixture : PlanningFixture {
   ReadinessFixture() {
     VS::Actors::ResetLiveActorHandles();
     VS::Battle::Ai::roomAiState = &room;
-    frame.room = &room;
+    frame.room = VS::Battle::Ai::CaptureFrameRoomInputs(&room);
     std::fill_n(VS::Battle::actors.begin(), std::size(VS::Battle::actors),
                 nullptr);
     room.readiness_level = 100;

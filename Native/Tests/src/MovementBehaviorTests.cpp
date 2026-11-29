@@ -18,11 +18,11 @@ struct MovementFixture {
   VS::Battle::Ai::FrameContext frame;
   decltype(VS::Battle::Ai::patrolRoutes) saved_routes =
       VS::Battle::Ai::patrolRoutes;
-  std::uint16_t routes[4][8]{};
+  VS::Battle::Ai::RoomPatrolRoutes& routes = frame.patrol_routes.emplace();
   VS::Battle::Ai::ActorAiState state{};
 
   MovementFixture() {
-    VS::Battle::Ai::patrolRoutes = routes;
+    VS::Battle::Ai::patrolRoutes = nullptr;
     state.navigation_flags = 0xFFFFFFFF;
     state.current_movement_mode = 7;
     std::fill_n(state.movement_mode_counters.data(), 13, 0x55);
@@ -167,7 +167,9 @@ TEST_CASE(
                                              0,
                                              0,
                                              0};
-  std::copy(entries.begin(), entries.end(), fixture.routes[3]);
+  std::copy(
+      entries.begin(), entries.end(),
+      fixture.routes.begin() + 3 * VS::Battle::Ai::kPatrolWaypointsPerRow);
   CHECK(VS::Battle::Ai::SetLiveMovementBehavior(fixture.frame, &fixture.state,
                                                 5) == 1);
   CHECK(fixture.state.patrol_index == 1);

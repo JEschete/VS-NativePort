@@ -67,7 +67,7 @@ class LiveActorCommandRoom final : public LiveFrameWorld<ActorCommandRoom> {
                                      int dz) const override {
     const unsigned direction = DirectionForOffset(Frame(), dx, dz);
     const auto& frame = Frame();
-    if (frame.roomData == nullptr) {
+    if (!LiveHasRoomData(frame)) {
       return IsLiveAdjacentTileStepBlocked(Frame(), tile,
                                            static_cast<int>(direction));
     }

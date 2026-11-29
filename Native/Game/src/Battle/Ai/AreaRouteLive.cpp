@@ -34,8 +34,6 @@ using AiState = VS::Battle::Ai::ActorAiState;
 constexpr std::size_t kTileWordBytes = sizeof(std::uint32_t);
 // A gate tile's x, platform and z bytes.
 constexpr std::size_t kRouteGateTileBytes = 3;
-constexpr unsigned kHalfwordShift = 16;
-constexpr std::uint32_t kHalfwordMask = 0xFFFF;
 
 // The routing view aliases the actor AI state it is handed.
 static_assert(offsetof(RouteView, opaque5) ==
@@ -139,12 +137,11 @@ class LiveAreaRouteWorld final : public LiveFrameWorld<AreaRouteWorld> {
 
   [[nodiscard]] std::optional<AreaRouteEndpoints> Route(
       int index) const override {
-    if (Frame().roomData == nullptr) return std::nullopt;
-    const auto word = static_cast<const std::uint32_t*>(
-        Frame().roomData)[static_cast<std::size_t>(index)];
-    return AreaRouteEndpoints{
-        static_cast<std::uint16_t>(word & kHalfwordMask),
-        static_cast<std::uint16_t>(word >> kHalfwordShift)};
+    const auto& routes = Frame().area_routes;
+    if (!routes) return std::nullopt;
+    Require(index >= 0 && static_cast<std::size_t>(index) < routes->size(),
+            "AI area route index exceeds the captured table");
+    return (*routes)[static_cast<std::size_t>(index)];
   }
   [[nodiscard]] bool HasTileMaps() const override {
     return Frame().tileFlags.has_value() && Frame().heightMap.has_value();
@@ -163,7 +160,7 @@ class LiveAreaRouteWorld final : public LiveFrameWorld<AreaRouteWorld> {
     return LiveDirectionCodes(Frame());
   }
   [[nodiscard]] std::uint8_t RouteStepDirection(int kind) const override {
-    return VS::Battle::Ai::routeStepDirections[static_cast<std::size_t>(kind)];
+    return Frame().route_step_directions[static_cast<std::size_t>(kind)];
   }
   [[nodiscard]] std::optional<std::array<RouteGateEnd, kRouteGateEndCount>>
   RouteGateEnds() const override {
@@ -178,10 +175,12 @@ class LiveAreaRouteWorld final : public LiveFrameWorld<AreaRouteWorld> {
     return Field::LiveMovingPlatformDwellTicks(platform);
   }
   [[nodiscard]] std::optional<std::uint8_t> ClosedGates() const override {
-    if (VS::Battle::Ai::roomAiState == nullptr) return std::nullopt;
-    return VS::Battle::Ai::roomAiState->reserved_e_prefix[0];
+    if (!Frame().room) return std::nullopt;
+    return Frame().room->contact_mask;
   }
-  void SetContactOccupancy(int bit) override { SetLiveAiContactOccupancy(bit); }
+  void SetContactOccupancy(int bit) override {
+    SetLiveAiContactOccupancy(Frame(), bit);
+  }
   [[nodiscard]] std::optional<int> DestinationOccupancy(
       const AreaRouteActor& actor, std::uint32_t tile) override {
     Store(actor, state_);

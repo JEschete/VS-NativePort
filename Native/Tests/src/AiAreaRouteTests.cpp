@@ -854,13 +854,13 @@ TEST_CASE("Area routing keeps its original module entries",
 namespace {
 struct LiveRouteFixture {
   VS::Battle::Ai::FrameContext frame{};
-  std::array<std::uint32_t, 256> routes{};
+  std::array<ai::AreaRouteEndpoints, ai::kRouteWordCount>& routes =
+      frame.area_routes.emplace();
   VS::Field::TerrainCells& flags = frame.tileFlags.emplace();
   VS::Field::TerrainCells& heights = frame.heightMap.emplace();
   VS::Battle::Ai::ActorAiState state{};
 
   LiveRouteFixture() {
-    frame.roomData = routes.data();
     state.tile.word = Tile(10, 10, 0x5A000700);
     state.reserved154_area = 1;
     state.destination.word = Tile(1, 1);
@@ -879,8 +879,7 @@ struct LiveRouteFixture {
 TEST_CASE("Live area routing splits room route words and writes the AI state",
           "[ai][area-route][area-route-live]") {
   LiveRouteFixture fixture;
-  fixture.routes[kRoute] =
-      Endpoint(12, 10) | (static_cast<std::uint32_t>(Endpoint(10, 13)) << 16);
+  fixture.routes[kRoute] = {Endpoint(12, 10), Endpoint(10, 13)};
   CHECK(fixture.Resolve() == static_cast<int>(CommandIntent::kMoveDestination));
   CHECK(fixture.state.destination.word == Tile(12, 10));
   CHECK(fixture.state.reserved154_area == kArea);
@@ -889,7 +888,7 @@ TEST_CASE("Live area routing splits room route words and writes the AI state",
   CHECK(fixture.Resolve() == static_cast<int>(CommandIntent::kMoveDestination));
   CHECK(fixture.state.destination.word == Tile(10, 13));
 
-  fixture.routes[kRoute] = static_cast<std::uint32_t>(Endpoint(10, 13)) << 16;
+  fixture.routes[kRoute] = {0, Endpoint(10, 13)};
   fixture.state.reserved154_area = 1;
   fixture.state.destination.word = Tile(1, 1);
   CHECK(fixture.Resolve() == static_cast<int>(CommandIntent::kMoveDestination));

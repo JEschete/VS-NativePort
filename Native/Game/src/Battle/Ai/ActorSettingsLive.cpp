@@ -104,8 +104,7 @@ static_assert(offsetof(SettingsView, movement_flags) ==
 // The waypoint halfwords follow the patrol routes in the room's auxiliary
 // AI section.
 using RoomWaypoints = std::array<std::uint16_t, kRoomWaypointCount>;
-constexpr std::size_t kWaypointsOffset = 0x440;
-constexpr std::size_t kWaypointsEnd = kWaypointsOffset + sizeof(RoomWaypoints);
+constexpr auto kWaypointsEnd = kRoomWaypointsOffset + sizeof(RoomWaypoints);
 
 // The module tables the decode indexes must cover each field's range.
 static_assert(std::size(VS::Battle::Ai::kPerceptionRangesSquared) >=
@@ -152,11 +151,13 @@ std::optional<RoomWaypoints> LiveRoomWaypoints() {
       auxiliary == VS::Field::roomData.ai_navigation &&
           VS::Field::roomData.header.ai_navigation_length >= kWaypointsEnd &&
           reinterpret_cast<const unsigned char*>(
-              VS::Battle::Ai::roomWaypoints) == auxiliary + kWaypointsOffset,
+              VS::Battle::Ai::roomWaypoints) ==
+              auxiliary + kRoomWaypointsOffset,
       "AI settings: room waypoints do not belong to the active room "
       "auxiliary section");
   RoomWaypoints waypoints{};
-  std::memcpy(waypoints.data(), auxiliary + kWaypointsOffset, sizeof waypoints);
+  std::memcpy(waypoints.data(), auxiliary + kRoomWaypointsOffset,
+              sizeof waypoints);
   return waypoints;
 }
 }  // namespace

@@ -59,8 +59,7 @@ struct GroundFixture {
                 sizeof room.engaged_mask_bytes);
     room.engaged_count = 0;
     frame.roomBounds = 0x2020;
-    frame.roomData = nullptr;
-    frame.room = &room;
+    frame.room = VS::Battle::Ai::CaptureFrameRoomInputs(&room);
     VS::Battle::Ai::roomAiState = &room;
     VS::Battle::Ai::tileFlagMap = flags.data();
     VS::Content::battleAiHesitationLengths[0] = 0x01184614;
@@ -187,6 +186,7 @@ TEST_CASE("Flight ground queries use tile coordinates and reject room edges",
   fixture.room.max_tile_x = 31;
   fixture.room.min_tile_z = 0;
   fixture.room.max_tile_z = 31;
+  fixture.frame.room = VS::Battle::Ai::CaptureFrameRoomInputs(&fixture.room);
 
   auto& state = fixture.states[1];
   state.tile.word = Tile(8, 13) | 0x40000000u;
@@ -224,7 +224,7 @@ TEST_CASE(
   GroundFixture fixture;
   fixture.regions[8 * 32 + 8] = 0xFF;
   auto source = fixture.regions;
-  fixture.frame.roomData = source.data();
+  fixture.frame.area_routes.emplace();
   const auto independent = fixture.frame;
   for (int x = 9; x < 32; ++x) fixture.heights[8][x] = 1;
   auto& state = fixture.states[0];
@@ -334,7 +334,7 @@ TEST_CASE("Ground walk respects area exceptions and higher terrain layers",
   fixture.ClearCache();
   CHECK(fixture.Walk(6) == 1);
   fixture.flags[8][9] = 0;
-  fixture.frame.roomData = fixture.regions.data();
+  fixture.frame.area_routes.emplace();
   fixture.heights[8][9] = 0x400;
   fixture.ClearCache();
   CHECK(fixture.Walk(6) == 0);
@@ -542,6 +542,7 @@ TEST_CASE("Gate release precedes movement when the actor is off its link tile",
   GroundFixture fixture;
   fixture.states[0].route_gate = 3;
   fixture.room.reserved_e_prefix[0] = 0xFF;
+  fixture.frame.room = VS::Battle::Ai::CaptureFrameRoomInputs(&fixture.room);
   VS::Battle::Ai::MoveLiveActorTowardDestinationTile(fixture.frame,
                                                      &fixture.states[0], 0);
   CHECK(fixture.states[0].route_gate == 0);
@@ -738,10 +739,10 @@ TEST_CASE("Live patrols store the cursor and walk to the next waypoint",
           "[ai][waypoints][waypoints-live][ground-motion]") {
   GroundFixture fixture;
   auto* const saved_routes = VS::Battle::Ai::patrolRoutes;
-  std::uint16_t routes[4][8]{};
-  routes[1][0] = 0x8000 | (8 << 5) | 8;
-  routes[1][1] = 0x8000 | (8 << 5) | 10;
-  VS::Battle::Ai::patrolRoutes = routes;
+  auto& routes = fixture.frame.patrol_routes.emplace();
+  routes[8] = 0x8000 | (8 << 5) | 8;
+  routes[9] = 0x8000 | (8 << 5) | 10;
+  VS::Battle::Ai::patrolRoutes = nullptr;
   auto& state = fixture.states[0];
   state.patrol_row = 1;
   state.patrol_rate = 3;

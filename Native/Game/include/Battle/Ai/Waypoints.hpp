@@ -1,6 +1,7 @@
 #pragma once
 // Hand-maintained (tools/port/owned.csv).
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -19,6 +20,9 @@
 namespace VS::Battle::Ai {
 // Each patrol route row holds eight waypoint halfwords (D_800F58D8).
 inline constexpr std::size_t kPatrolWaypointsPerRow = 8;
+inline constexpr std::size_t kRoomPatrolRows = 4;
+inline constexpr auto kPatrolSize = kRoomPatrolRows * kPatrolWaypointsPerRow;
+using RoomPatrolRoutes = std::array<std::uint16_t, kPatrolSize>;
 inline constexpr std::uint16_t kWaypointActive = 0x8000;
 inline constexpr unsigned kWaypointCoordinateMask = 31;
 inline constexpr unsigned kWaypointZShift = 5;

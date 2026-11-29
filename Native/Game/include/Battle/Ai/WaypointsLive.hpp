@@ -19,8 +19,9 @@ struct WaypointTileRecord;
 // their original addresses; each aborts with a diagnostic where the typed
 // routine refuses.
 namespace VS::Battle::Ai {
-// The room's patrol route rows; empty without the room's auxiliary section.
-[[nodiscard]] std::span<const std::uint16_t> LivePatrolRoutes();
+// The captured patrol rows; the view lasts only as long as its frame storage.
+[[nodiscard]] std::span<const std::uint16_t> LivePatrolRoutes(
+    const FrameContext& frame);
 
 // func_800DD7CC. Writes the nearest active waypoint's x and z bytes to the
 // destination; leaves it alone when no waypoint is active.

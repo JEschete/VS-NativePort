@@ -144,10 +144,9 @@ class LiveFlightWorld final : public LiveFrameWorld<FlightMovementWorld> {
     return obstacle;
   }
   [[nodiscard]] std::optional<FlightRoom> Room() const override {
-    const auto bounds = LiveRoomTileBounds(Frame());
-    if (!bounds) return std::nullopt;
-    return FlightRoom{.bounds = *bounds,
-                      .ceiling = Frame().room->flight_ceiling};
+    const auto& room = Frame().room;
+    if (!room) return std::nullopt;
+    return FlightRoom{.bounds = room->bounds, .ceiling = room->flight_ceiling};
   }
   [[nodiscard]] std::optional<std::uint16_t> TileFlags(int x,
                                                        int z) const override {

@@ -46,6 +46,9 @@ static_assert(sizeof(TilePosition) == sizeof(std::uint32_t),
 
 inline constexpr std::size_t kDirectionDeltaCount = 8;
 inline constexpr std::size_t kRouteStepDirectionCount = 272;
+inline constexpr std::size_t kRoomPatrolRoutesOffset = 0x400;
+inline constexpr std::size_t kRoomWaypointsOffset = 0x440;
+inline constexpr std::size_t kRoomRouteGateEndsOffset = 0x454;
 
 // decomp: D_800F16EC (src/BATTLE/BATTLE.PRG/7CD68.c:65)
 extern std::array<DirectionDelta, kDirectionDeltaCount> directionDeltas;

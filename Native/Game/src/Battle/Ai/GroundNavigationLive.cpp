@@ -413,23 +413,28 @@ class LiveGroundRoom : public LiveRoomRegions<GroundNavigationWorld> {
   }
 
   [[nodiscard]] bool HasRoomAiState() const override {
-    return Frame().room != nullptr;
+    return Frame().room.has_value();
   }
   [[nodiscard]] std::uint8_t ContactMask() const override {
-    return Frame().room->reserved_e_prefix[0];
+    // A contact producer merges with current writes, not its older snapshot.
+    const auto* room = Frame().RoomForMutation();
+    Require(room != nullptr, "AI contacts require the captured live room");
+    return room->reserved_e_prefix[0];
   }
   void SetContactMask(std::uint8_t mask) override {
-    Frame().room->reserved_e_prefix[0] = mask;
+    auto* room = Frame().RoomForMutation();
+    Require(room != nullptr, "AI contacts require the captured live room");
+    room->reserved_e_prefix[0] = mask;
+    RefreshLiveFrameRoomInputs(Frame());
   }
 
   [[nodiscard]] bool HasRouteGates() const override {
-    return VS::Battle::Ai::routeGates != nullptr;
+    return Frame().route_gate_ends.has_value();
   }
   [[nodiscard]] RouteGateEnd RouteLinkStart(int link) const override {
-    const auto& end =
-        VS::Battle::Ai::routeGates[static_cast<std::size_t>(link) *
-                                   kRouteLinkEnds];
-    return {.x = end.tile_x, .z = end.tile_z};
+    return Required(Frame().route_gate_ends,
+                    "AI route link requires captured gate ends")
+        [static_cast<std::size_t>(link) * kRouteLinkEnds];
   }
 
  private:
@@ -718,14 +723,24 @@ unsigned int FindLiveAiDescentTile(VS::Battle::Ai::FrameContext& frame,
 
 void ClearLiveAiContactOccupancy(int bit) {
   FrameContext frame;
-  frame.room = VS::Battle::Ai::roomAiState;
+  frame.room_generation = CaptureLiveFrameContinuation().room_generation;
+  RefreshLiveFrameRoomInputs(frame);
+  ClearLiveAiContactOccupancy(frame, bit);
+}
+
+void ClearLiveAiContactOccupancy(FrameContext& frame, int bit) {
   LiveGroundWorld world(frame, nullptr);
   ClearAiContactOccupancy(world, bit);
 }
 
 void SetLiveAiContactOccupancy(int bit) {
   FrameContext frame;
-  frame.room = VS::Battle::Ai::roomAiState;
+  frame.room_generation = CaptureLiveFrameContinuation().room_generation;
+  RefreshLiveFrameRoomInputs(frame);
+  SetLiveAiContactOccupancy(frame, bit);
+}
+
+void SetLiveAiContactOccupancy(FrameContext& frame, int bit) {
   LiveGroundWorld world(frame, nullptr);
   SetAiContactOccupancy(world, bit);
 }

@@ -50,12 +50,7 @@ using VS::Battle::Ai::RoomAiGrid;
 using VS::Battle::Ai::RoomAiSource;
 using VS::Core::Math::TileCoordinate;
 
-enum {
-  kPatrolRoutesOffset = 0x400,
-  kWaypointsOffset = 0x440,
-  kRouteGatesOffset = 0x454,
-  kPatrolRouteLength = 8
-};
+constexpr std::size_t kPatrolRouteLength = 8;
 
 // Published room AI storage. The PS1 allocation (0x1038 bytes with tables at
 // 0x38/0x838) is provenance only; the native size comes from this type.
@@ -189,16 +184,17 @@ class BattleRuntime final : public VS::Battle::Ai::RoomAiRuntime {
     VS::Battle::Ai::patrolRoutes =
         auxiliary != nullptr
             ? reinterpret_cast<uint16_t (*)[kPatrolRouteLength]>(
-                  auxiliary + kPatrolRoutesOffset)
+                  auxiliary + VS::Battle::Ai::kRoomPatrolRoutesOffset)
             : nullptr;
     VS::Battle::Ai::roomWaypoints =
         auxiliary != nullptr
-            ? reinterpret_cast<uint16_t*>(auxiliary + kWaypointsOffset)
+            ? reinterpret_cast<uint16_t*>(auxiliary +
+                                          VS::Battle::Ai::kRoomWaypointsOffset)
             : nullptr;
     VS::Battle::Ai::routeGates =
         auxiliary != nullptr
             ? reinterpret_cast<VS::Battle::Ai::RouteGateEndRecord*>(
-                  auxiliary + kRouteGatesOffset)
+                  auxiliary + VS::Battle::Ai::kRoomRouteGateEndsOffset)
             : nullptr;
   }
 

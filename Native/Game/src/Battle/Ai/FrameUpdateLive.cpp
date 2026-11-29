@@ -75,6 +75,8 @@ std::uint8_t* VS::Battle::Ai::FindTerrainRegionCell(FrameContext& frame,
 }
 
 namespace {
+constexpr unsigned kRouteEndpointShift = 16;
+
 VS::Battle::Ai::ActorAiState* AsActorAiState(void* view) {
   return static_cast<VS::Battle::Ai::ActorAiState*>(view);
 }
@@ -119,9 +121,29 @@ class LiveActorAiFrame final : public VS::Battle::Ai::ActorAiFrame {
 }  // namespace
 
 namespace VS::Battle::Ai {
+std::optional<FrameRoomInputs> CaptureFrameRoomInputs(
+    const RoomAiState* source) {
+  if (source == nullptr) return std::nullopt;
+  return FrameRoomInputs{.bounds = {.min_x = source->min_tile_x,
+                                    .min_z = source->min_tile_z,
+                                    .max_x = source->max_tile_x,
+                                    .max_z = source->max_tile_z},
+                         .flight_ceiling = source->flight_ceiling,
+                         .contact_mask = source->reserved_e_prefix[0]};
+}
+
 bool FrameContext::RoomBindingIsCurrent() const {
   return room_generation == 0 ||
          room_generation == CaptureLiveFrameContinuation().room_generation;
+}
+
+RoomAiState* FrameContext::RoomForMutation() const {
+  if (!room || !RoomBindingIsCurrent() ||
+      VS::Battle::Ai::roomAiState == nullptr) {
+    Core::Warnf("ai", "AI mutation lost its captured room");
+    return nullptr;
+  }
+  return VS::Battle::Ai::roomAiState;
 }
 
 std::uint16_t FrameContext::TileFlagsAt(int x, int z) const {
@@ -162,6 +184,14 @@ void RefreshLiveFrameTileFlags(FrameContext& frame) {
   frame.tileFlags = Field::CaptureTerrainCells(VS::Battle::Ai::tileFlagMap);
 }
 
+void RefreshLiveFrameRoomInputs(FrameContext& frame) {
+  if (!frame.RoomBindingIsCurrent()) {
+    Core::Errorf("ai", "AI room inputs cannot refresh a retired context");
+    std::abort();
+  }
+  frame.room = CaptureFrameRoomInputs(VS::Battle::Ai::roomAiState);
+}
+
 int CaptureLiveActorAiQueryInputs(FrameContext& frame) {
   static_assert(std::size(frame.actors) == kFrameActorSlots);
   static_assert(std::size(VS::Battle::Ai::actorAiStates) == kFrameActorSlots);
@@ -184,18 +214,19 @@ int CaptureLiveActorAiQueryInputs(FrameContext& frame) {
     frame.actors[slot] = binding ? Actors::ResolveLiveActorAiBinding(*binding)
                                  : VS::Battle::Ai::actorAiStates[slot];
   }
-  frame.room = VS::Battle::Ai::roomAiState;
+  RefreshLiveFrameRoomInputs(frame);
   frame.heightMap =
       Field::CaptureTerrainCells(VS::Battle::Ai::specialTerrainHeights);
   RefreshLiveFrameTileFlags(frame);
-  frame.roomData = VS::Battle::Ai::roomAuxiliaryData;
+  const auto* auxiliary =
+      static_cast<const std::uint8_t*>(VS::Battle::Ai::roomAuxiliaryData);
   WorkingStateSource source;
-  source.has_room_data = frame.roomData != nullptr;
+  source.has_room_data = auxiliary != nullptr;
   source.auxiliary_bytes = VS::Field::roomData.header.ai_navigation_length;
-  if (frame.room != nullptr) {
+  if (const auto* room = VS::Battle::Ai::roomAiState) {
     std::array<std::uint8_t, kRoomExtentBytes> extent{};
-    static_assert(sizeof frame.room->collision_extent == extent.size());
-    memcpy(extent.data(), frame.room->collision_extent.data(), extent.size());
+    static_assert(sizeof room->collision_extent == extent.size());
+    memcpy(extent.data(), room->collision_extent.data(), extent.size());
     source.room_extent = extent;
   }
   const std::optional<WorkingStateWindow> window =
@@ -206,13 +237,28 @@ int CaptureLiveActorAiQueryInputs(FrameContext& frame) {
     abort();
   }
   frame.terrainRegions.reset();
+  frame.area_routes.reset();
+  frame.patrol_routes.reset();
+  frame.waypoints.reset();
   if (window->terrain_regions) {
-    const auto* regions = static_cast<const std::uint8_t*>(frame.roomData) +
-                          window->terrain_regions->offset;
+    const auto* regions = auxiliary + window->terrain_regions->offset;
     const auto count = std::min<std::size_t>(
         window->terrain_regions->count,
         static_cast<std::size_t>(kNavigationGridSide) * kNavigationGridSide);
     frame.terrainRegions.emplace(regions, regions + count);
+    auto& routes = frame.area_routes.emplace();
+    for (std::size_t index = 0; index < routes.size(); ++index) {
+      std::uint32_t word = 0;
+      std::memcpy(&word, auxiliary + index * sizeof(word), sizeof(word));
+      routes[index] = {static_cast<std::uint16_t>(word),
+                       static_cast<std::uint16_t>(word >> kRouteEndpointShift)};
+    }
+    auto& patrols = frame.patrol_routes.emplace();
+    std::memcpy(patrols.data(), auxiliary + kRoomPatrolRoutesOffset,
+                patrols.size() * sizeof(patrols.front()));
+    auto& waypoints = frame.waypoints.emplace();
+    std::memcpy(waypoints.data(), auxiliary + kRoomWaypointsOffset,
+                waypoints.size() * sizeof(waypoints.front()));
   }
   frame.route_gate_ends.reset();
   if (VS::Battle::Ai::routeGates != nullptr) {
@@ -222,6 +268,9 @@ int CaptureLiveActorAiQueryInputs(FrameContext& frame) {
   }
   memcpy(frame.directions, VS::Battle::Ai::directionDeltas.data(),
          sizeof frame.directions);
+  std::copy_n(VS::Battle::Ai::routeStepDirections.begin(),
+              frame.route_step_directions.size(),
+              frame.route_step_directions.begin());
   frame.roomBounds = window->room_bounds;
   return static_cast<int>(frame.roomBounds);
 }
@@ -288,7 +337,7 @@ NavigationDirectionCodes LiveDirectionCodes(const FrameContext& frame) {
 }
 
 bool LiveHasRoomData(const FrameContext& frame) {
-  return frame.roomData != nullptr;
+  return frame.area_routes.has_value();
 }
 
 std::optional<std::uint8_t> LiveTerrainRegionCell(FrameContext& frame, int x,
@@ -300,10 +349,7 @@ std::optional<std::uint8_t> LiveTerrainRegionCell(FrameContext& frame, int x,
 }
 
 std::optional<RoomTileBounds> LiveRoomTileBounds(const FrameContext& frame) {
-  if (frame.room == nullptr) return std::nullopt;
-  return RoomTileBounds{.min_x = frame.room->min_tile_x,
-                        .min_z = frame.room->min_tile_z,
-                        .max_x = frame.room->max_tile_x,
-                        .max_z = frame.room->max_tile_z};
+  if (!frame.room) return std::nullopt;
+  return frame.room->bounds;
 }
 }  // namespace VS::Battle::Ai
