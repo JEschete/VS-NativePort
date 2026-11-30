@@ -1682,6 +1682,7 @@ struct LivePerceptionFixture {
     std::fill_n(frame.actors, VS::Battle::Ai::kFrameActorSlots, nullptr);
     VS::Battle::Ai::roomAiState = &room;
     frame.room = ai::CaptureFrameRoomInputs(&room);
+    frame.roster = ai::CaptureLiveFrameRoster();
   }
 
   ~LivePerceptionFixture() {
@@ -1979,6 +1980,25 @@ TEST_CASE("Live perception uses its captured second target",
   ai::secondPerceptionTarget = kTarget;
   ai::UpdateLiveActorPerception(fixture.frame);
   CHECK(fixture.second_state.relations[kTarget].active == 0);
+}
+
+TEST_CASE("Live perception readiness reads relations decayed in its pass",
+          "[ai][actor-perception][query-context][issue-57]") {
+  LivePerceptionHpFixture fixture;
+  ai::actorAiStates[0] = &fixture.state;
+  ai::actorAiStates[kTarget] = &fixture.second_state;
+  auto& relation = fixture.second_state.relations[0];
+  relation.classification = 3;
+  relation.previous_classification = 2;
+  relation.classification_timer = 1;
+  fixture.frame.roster = ai::CaptureLiveFrameRoster();
+  REQUIRE(fixture.frame.roster);
+  auto& target_ai = fixture.frame.roster->inputs.target_ai[kTarget];
+  REQUIRE(target_ai);
+  REQUIRE(Present(target_ai).classifications[0] == 3);
+  ai::UpdateLiveActorPerception(fixture.frame);
+  CHECK(relation.classification == 2);
+  CHECK(fixture.second_state.action_status == 3);
 }
 
 TEST_CASE("Live perception preserves caller-managed linked HP",

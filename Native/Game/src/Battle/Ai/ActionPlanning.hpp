@@ -1,19 +1,15 @@
 #pragma once
-// The action planner's working state: the timed status flag table, the
-// stats snapshot and candidate lists of the current planning pass, the
-// fallback candidates and the per-actor candidate exclusions.
-// ActionPlanning.cpp defines them.
+// The action planner's module data: the timed status flag table and the
+// planner's capacities. Each plan's candidate passes, fallback candidates,
+// exclusions, stats snapshot and result record live in its call-local
+// PlanningWorkspace (PlanningWorkspaceLive.hpp). ActionPlanning.cpp defines
+// the table.
 
 #include <array>
 #include <cstddef>
 #include <cstdint>
 
-namespace VS::Battle {
-struct ActorStats;
-}  // namespace VS::Battle
 namespace VS::Battle::Ai {
-struct CandidateEntryView;
-struct ReactionRecord;
 
 inline constexpr std::size_t kTimedStatusFlagWords = 344;
 inline constexpr std::size_t kPassCandidates = 16;
@@ -21,19 +17,5 @@ inline constexpr std::size_t kCandidateExclusionBytes = 256;
 
 // decomp: D_80069BBC (src/BATTLE/BATTLE.PRG/74088.c:103)
 extern std::array<std::uint32_t, kTimedStatusFlagWords> kTimedStatusFlags;
-// decomp: D_800F58E8 (src/BATTLE/BATTLE.PRG/6E4CCShared.h:528)
-extern VS::Battle::ActorStats* planningStatsSnapshot;
-// decomp: D_800F58EC (src/BATTLE/BATTLE.PRG/6E4CCShared.h:529)
-extern CandidateEntryView (*planningPassCandidates)[kPassCandidates];
-// decomp: D_800F58F0 (src/BATTLE/BATTLE.PRG/6E4CCShared.h:530)
-extern std::int32_t fallbackCandidateCount;
-// decomp: D_800F58F4 (src/BATTLE/BATTLE.PRG/6E4CCShared.h:531)
-extern std::int32_t fallbackSlotMask;
-// decomp: D_800F58F8 (src/BATTLE/BATTLE.PRG/6E4CCShared.h:532)
-extern CandidateEntryView* fallbackCandidates;
-// decomp: D_800F5900 (src/BATTLE/BATTLE.PRG/6E4CCShared.h:533)
-extern ReactionRecord* planningWorkspace;
-// decomp: D_800F5904 (src/BATTLE/BATTLE.PRG/6E4CCShared.h:534)
-extern std::uint8_t (*candidateExclusions)[kCandidateExclusionBytes];
 
 }  // namespace VS::Battle::Ai

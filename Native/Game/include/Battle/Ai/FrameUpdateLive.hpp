@@ -32,6 +32,7 @@ struct ActorStats;
 
 namespace VS::Battle::Ai {
 struct ActorAiState;
+struct ArenaOrbitState;
 struct FrameContext;
 struct ModelStatePrefix;
 struct RoomAiState;
@@ -82,12 +83,15 @@ using FrameModels = std::array<FrameModelSlot, Actors::kActorTableSlots>;
 struct FrameGimmickInputs {
   std::uint8_t tile_x = 0;
   std::uint8_t tile_z = 0;
+  // GimmickObjectInfo::object_id.
+  std::uint8_t kind = 0;
 };
 
 using FrameGimmickSlot = std::optional<FrameGimmickInputs>;
 using FrameGimmicks = std::array<FrameGimmickSlot, kCandidateTargetSlots>;
 
-[[nodiscard]] FrameGimmicks CaptureLiveFrameGimmickInputs();
+// nullopt when a present gimmick record is unreadable.
+[[nodiscard]] std::optional<FrameGimmicks> CaptureLiveFrameGimmickInputs();
 // Battle position requires only a ModelInstance, independently of slot models.
 [[nodiscard]] std::optional<Core::Math::Position3>
 CaptureLivePlayerBattlePosition();
@@ -247,6 +251,8 @@ struct FrameContinuation {
 [[nodiscard]] bool CommitLiveFrameContinuation(
     const FrameContinuation& continuation);
 
+// One AI operation's captured inputs. Each capture starts absent (nullopt or a
+// not-captured error), so consumers refuse it instead of reading it as empty.
 struct FrameContext : FrameWork {
   VS::Battle::Ai::ActorAiState* actors[kFrameActorSlots]{};
   std::array<std::optional<Actors::ActorAiBinding>, kFrameActorSlots>
@@ -265,19 +271,25 @@ struct FrameContext : FrameWork {
   std::array<std::uint8_t, kAreaRouteStepDirections> route_step_directions{};
   std::optional<FrameEngagedListInputs> engaged_list;
   std::optional<FrameGimmicks> gimmicks;
-  std::expected<Field::MovingPlatformQueryInputs, std::string> moving_platforms;
+  std::expected<Field::MovingPlatformQueryInputs, std::string> moving_platforms{
+      std::unexpect, "moving platforms were not captured"};
   FrameModels models{};
   std::optional<Core::Math::Position3> player_battle_position;
-  FramePlanningCapture planning_actors;
+  FramePlanningCapture planning_actors{std::unexpect,
+                                       "planning actors were not captured"};
+  // The orbiting boss's arena state; an engaged nullptr is a room without one.
+  std::optional<ArenaOrbitState*> arena_orbit;
   FrameActors actor_inputs{};
   FrameGeometries actor_geometry{};
-  FrameRosterCapture roster;
+  FrameRosterCapture roster{std::unexpect, "roster was not captured"};
   std::uint32_t roomBounds = 0;
   std::uint8_t directions[kNavigationDirections]{};
   std::uint64_t room_generation = 0;
 
   [[nodiscard]] bool RoomBindingIsCurrent() const;
   [[nodiscard]] RoomAiState* RoomForMutation() const;
+  // The captured arena while its room is current and still owns it.
+  [[nodiscard]] ArenaOrbitState* ArenaForMutation() const;
   [[nodiscard]] ActorAiState* Actor(std::size_t slot) const;
   [[nodiscard]] const FrameActorInputs* ActorInputs(std::size_t slot) const;
   [[nodiscard]] const FrameAiModelInputs* AiModel(std::size_t slot) const;
@@ -370,6 +382,9 @@ int CaptureLiveActorAiQueryInputs(FrameContext& frame);
 void RefreshLiveFrameTileFlags(FrameContext& frame);
 // Refreshes room values after a checked live producer, not terrain or work.
 void RefreshLiveFrameRoomInputs(FrameContext& frame);
+// Refreshes the roster's per-actor AI flags after perception changed them,
+// keeping its order, bindings and actor conditions.
+void RefreshLiveFrameTargetAi(FrameContext& frame);
 // Refreshes one captured actor after a producer, without rebinding its owner.
 void RefreshLiveFrameActorInputs(FrameContext& frame, std::size_t slot);
 void RestoreLiveMovementRandomState(std::uint32_t state);

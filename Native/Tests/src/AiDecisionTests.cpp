@@ -18,6 +18,7 @@
 #include "Battle/Ai/DecisionPrimitivesLive.hpp"
 #include "Battle/Ai/FrameUpdateLive.hpp"
 #include "Battle/Ai/Perception.hpp"
+#include "Battle/Ai/PlanningWorkspaceLive.hpp"
 #include "Battle/Ai/ReactionDelay.hpp"
 #include "Battle/Damage.hpp"
 #include "Battle/TargetingLive.hpp"
@@ -32,10 +33,6 @@ namespace {
 struct DecisionFixture {
   decltype(VS::Battle::Ai::roomAiState) saved_room =
       VS::Battle::Ai::roomAiState;
-  decltype(VS::Battle::Ai::fallbackCandidates) saved_fallback =
-      VS::Battle::Ai::fallbackCandidates;
-  int saved_count = VS::Battle::Ai::fallbackCandidateCount;
-  int saved_mask = VS::Battle::Ai::fallbackSlotMask;
   ActionDefinition saved_action = VS::Battle::actionDefinitions[42];
   decltype(VS::Battle::actors) saved_actors = VS::Battle::actors;
   std::array<VS::Actors::ActorRecord*, 17> saved_records =
@@ -50,7 +47,7 @@ struct DecisionFixture {
   std::array<VS::Actors::ActorRecord, 3> records{};
   VS::Field::GimmickInstance gimmick{};
   VS::Battle::Ai::ActionCandidateRecord candidate{};
-  std::array<VS::Battle::Ai::CandidateEntryView, 16> fallback{};
+  VS::Battle::Ai::PlanningWorkspace planning{};
 
   DecisionFixture() {
     VS::Actors::ResetLiveActorHandles();
@@ -73,9 +70,6 @@ struct DecisionFixture {
       actors[index - 1].next = VS::Actors::LiveActorIdentity(&actors[index]);
     }
     VS::Battle::Ai::roomAiState = &room;
-    VS::Battle::Ai::fallbackCandidates = fallback.data();
-    VS::Battle::Ai::fallbackCandidateCount = VS::Battle::Ai::fallbackSlotMask =
-        0;
     state.actor_id = 2;
     state.distances_squared[3] = 25;
     state.relations[3] =
@@ -95,9 +89,6 @@ struct DecisionFixture {
   ~DecisionFixture() {
     VS::Actors::ResetLiveActorHandles();
     VS::Battle::Ai::roomAiState = saved_room;
-    VS::Battle::Ai::fallbackCandidates = saved_fallback;
-    VS::Battle::Ai::fallbackCandidateCount = saved_count;
-    VS::Battle::Ai::fallbackSlotMask = saved_mask;
     VS::Battle::actionDefinitions[42] = saved_action;
     std::copy(saved_actors.begin(), saved_actors.end(),
               VS::Battle::actors.begin());
@@ -219,28 +210,30 @@ TEST_CASE(
     fixture.candidate.column = index % 4;
     fixture.candidate.opaque0 = static_cast<int>(index);
     VS::Battle::Ai::CacheLiveFallbackActionCandidate(&fixture.candidate,
-                                                     &action);
-    REQUIRE(VS::Battle::Ai::fallbackCandidateCount ==
+                                                     &action, fixture.planning);
+    REQUIRE(fixture.planning.fallback_candidate_count ==
             static_cast<int>(std::min(index + 1, 16u)));
     if (index < 16) {
-      CHECK(std::memcmp(&fixture.fallback[index], &fixture.candidate,
+      CHECK(std::memcmp(&fixture.planning.fallback[index], &fixture.candidate,
                         sizeof(fixture.candidate)) == 0);
     }
   }
-  CHECK(VS::Battle::Ai::fallbackSlotMask == 0xFFFFFF);
+  CHECK(fixture.planning.fallback_slot_mask == 0xFFFFFF);
   fixture.candidate.row = fixture.candidate.column = 0;
   fixture.candidate.opaque0 = 999;
-  VS::Battle::Ai::CacheLiveFallbackActionCandidate(&fixture.candidate, &action);
-  CHECK(fixture.fallback[0].score == 0);
+  VS::Battle::Ai::CacheLiveFallbackActionCandidate(&fixture.candidate, &action,
+                                                   fixture.planning);
+  CHECK(fixture.planning.fallback[0].score == 0);
 }
 
 TEST_CASE("AI fallback caching ignores actions without the cache flag",
           "[ai][decisions]") {
   DecisionFixture fixture;
   ActionDefinition action{};
-  VS::Battle::Ai::CacheLiveFallbackActionCandidate(&fixture.candidate, &action);
-  CHECK(VS::Battle::Ai::fallbackCandidateCount == 0);
-  CHECK(VS::Battle::Ai::fallbackSlotMask == 0);
+  VS::Battle::Ai::CacheLiveFallbackActionCandidate(&fixture.candidate, &action,
+                                                   fixture.planning);
+  CHECK(fixture.planning.fallback_candidate_count == 0);
+  CHECK(fixture.planning.fallback_slot_mask == 0);
 }
 
 TEST_CASE(

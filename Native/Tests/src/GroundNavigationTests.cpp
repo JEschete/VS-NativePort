@@ -68,6 +68,7 @@ struct GroundFixture {
     room.engaged_count = 0;
     frame.roomBounds = 0x2020;
     frame.room = VS::Battle::Ai::CaptureFrameRoomInputs(&room);
+    frame.moving_platforms = VS::Field::MovingPlatformQueryInputs{};
     VS::Battle::Ai::roomAiState = &room;
     VS::Battle::Ai::tileFlagMap = flags.data();
     VS::Content::battleAiHesitationLengths[0] = 0x01184614;

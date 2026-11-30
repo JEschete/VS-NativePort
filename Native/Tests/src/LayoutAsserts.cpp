@@ -24,7 +24,6 @@
 #include "Battle/Ai/FrameUpdateLive.hpp"
 #include "Battle/Ai/Movement.hpp"
 #include "Battle/Ai/Navigation.hpp"
-#include "Battle/Ai/PlanningPrimitivesLive.hpp"
 #include "Battle/Ai/RelationsLive.hpp"
 #include "Battle/Damage.hpp"
 #include "Battle/TargetVolume.hpp"
@@ -489,12 +488,9 @@ int Tests_ActionDefinitionsLoaded(void) {
 int Tests_ActorConditionSnapshot(void) {
   VS::Battle::Actor first = {}, second = {};
   VS::Battle::ActorStats first_stats = {}, second_stats = {};
-  VS::Battle::Ai::ActorAiState first_ai = {}, second_ai = {};
   const auto saved_actors = VS::Battle::actors;
   VS::Actors::ResetLiveActorHandles();
   VS::Battle::actors.fill(nullptr);
-  VS::Battle::Ai::ActorAiState* saved_first = VS::Battle::Ai::actorAiStates[2];
-  VS::Battle::Ai::ActorAiState* saved_second = VS::Battle::Ai::actorAiStates[5];
   struct {
     unsigned before;
     VS::Battle::Ai::ActionTiming rows[16];
@@ -518,11 +514,8 @@ int Tests_ActorConditionSnapshot(void) {
   first_stats.shield.max_dp = 60;
   second_stats.max_hp = 120;
   second_stats.statuses = (1 << 0) | (1 << 12);
-  second_ai.max_spell_cost = 1;
   const auto first_identity = VS::Actors::InstallLiveActorInstance(
       0, &first, VS::Actors::ActorShape::kEquipped);
-  VS::Battle::Ai::actorAiStates[2] = &first_ai;
-  VS::Battle::Ai::actorAiStates[5] = &second_ai;
   VS::Battle::Ai::CaptureBattleActorConditions(output.rows);
   const int passed =
       first_identity != VS::Actors::SpawnedActor::kNone &&
@@ -532,14 +525,13 @@ int Tests_ActorConditionSnapshot(void) {
       output.rows[2].mp == 15 && output.rows[2].max_mp == 60 &&
       output.rows[2].weapon_dp == 10 && output.rows[2].weapon_max_dp == 40 &&
       output.rows[2].shield_dp == 30 && output.rows[2].shield_max_dp == 60 &&
-      VS::Battle::Ai::LiveActorStatusConditionScore(&output.rows[2]) == -34 &&
-      VS::Battle::Ai::LiveActorStatusConditionScore(&output.rows[5]) == -314 &&
+      output.rows[2].statuses == ((1u << 6) | (1u << 12)) &&
+      output.rows[5].hp == 0 && output.rows[5].max_hp == 120 &&
+      output.rows[5].statuses == ((1u << 0) | (1u << 12)) &&
       output.before == 0xA5A5A5A5u && output.after == 0xA5A5A5A5u &&
       output.rows[1].statuses == 0xA5A5A5A5u;
   VS::Actors::ResetLiveActorHandles();
   VS::Battle::actors = saved_actors;
-  VS::Battle::Ai::actorAiStates[2] = saved_first;
-  VS::Battle::Ai::actorAiStates[5] = saved_second;
   return passed;
 }
 

@@ -158,6 +158,7 @@ class LiveWorld final : public ActionPreviewWorld {
     return actor ? std::optional{actor->room_spawn_index} : std::nullopt;
   }
   std::optional<ActionPoint> SourceOrigin(int slot) override {
+    if (frame_ != nullptr && BoundActor(slot) == nullptr) return std::nullopt;
     Callback callback(*this);
     SVECTOR position{};
     return Actors::LiveActorBonePosition(slot, 0, &position, 0) >= 0
@@ -176,6 +177,7 @@ class LiveWorld final : public ActionPreviewWorld {
     return std::bit_cast<ActionPoint>(position);
   }
   std::optional<ActionPoint> LimbPosition(int slot, int limb) override {
+    if (frame_ != nullptr && BoundActor(slot) == nullptr) return std::nullopt;
     Callback callback(*this);
     SVECTOR position{};
     return Actors::LiveActorLowGroupBonePosition(slot, limb, &position, 2) >= 0

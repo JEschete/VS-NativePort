@@ -639,7 +639,11 @@ int func_800F9800(void) {
         source = (copy_to_native.REPO / r"Native\Game\src\Battle\Ai\PlanningWorkspace.cpp").read_text(
             encoding="utf-8")
         self.assertIn("std::array<int, kActionPlanPassCount> selected{};", source)
-        self.assertLess(source.index("selected{};"), source.index("if (host.SnapshotStats())"))
+        self.assertLess(source.index("selected{};"), source.index("if (!host.SnapshotStats())"))
+        # #57: the workspace owns the stats snapshot, so a refused capture refuses the plan instead of taking the
+        # original's failed-allocation enumeration.
+        self.assertIn('RefusePlan("Action plan requires its projected stats capture")', source)
+        self.assertNotIn("host.Enumerate(0);", source)
         self.assertNotIn("F01716", copy_fixups.FIXES)
 
     def test_action_plan_queries_use_the_explicit_workspace(self):
@@ -647,19 +651,16 @@ int func_800F9800(void) {
             encoding="utf-8")
         workspace = (copy_to_native.REPO / r"Native\Game\src\Battle\Ai\PlanningWorkspaceLive.cpp").read_text(
             encoding="utf-8")
-        self.assertRegex(
-            live,
-            r"EnumerateLiveActionCandidates\(Frame\(\), &state_, threshold,\s+"
-            r"result_workspace_\);")
         self.assertIn(
-            "EnumerateLiveActionCandidates(Frame(), &state_, threshold, *workspace_);",
+            "EnumerateLiveActionCandidates(Frame(), &state_, threshold, workspace_);",
             live)
+        self.assertEqual(live.count("EnumerateLiveActionCandidates(Frame(), "), 1)
         self.assertIn(
             "BuildLiveActorActionPlan(Frame(), &plan, workspace_);",
             workspace)
         self.assertNotIn("BoundPlanningWorkspace", workspace)
         self.assertNotIn("Battle_Ai_BuildActorActionPlan(", workspace)
-        self.assertIn("ReconcileLiveCompletedActionPlan(request_);", workspace)
+        self.assertIn("ReconcileLiveCompletedActionPlan(Frame(), request_);", workspace)
         self.assertNotIn("Battle_Ai_ReconcileCompletedActionPlan(", workspace)
 
     def test_actor_gimmick_read_adapter_preserves_registry_initialization_writes(self):
@@ -2388,7 +2389,11 @@ int func_800F9800(void) {
         )
         self.assertNotIn('#include "Battle/Ai/ConditionSnapshotBinding.hpp"', planning)
         self.assertIn('#include "Battle/Ai/ConditionSnapshotBinding.hpp"', live)
-        self.assertIn("CaptureBattleActorConditions(rows_);", live)
+        self.assertRegex(
+            live,
+            r"CaptureBattleActorConditions\(\s*"
+            r"std::span<const ActorConditionReading>\(readings\.data\(\), count\), rows_\);",
+        )
         self.assertIn(
             "std::array<VS::Battle::Ai::ActionTiming, kBattleActorSlotCount> rows_{};",
             live,
@@ -2408,7 +2413,7 @@ int func_800F9800(void) {
         self.assertIn("SelectLiveFallbackAction(&plan);", workspace)
         self.assertNotIn("Battle_Ai_SelectFallbackAction(", workspace)
 
-    def test_planning_stats_lifecycle_uses_owned_policies_and_reset_binding(self):
+    def test_planning_stats_lifecycle_uses_owned_policies_and_workspace_snapshot(self):
         owned = self.owned_items()
         root = Path(__file__).resolve().parents[2]
         planning = (root / r"Native\Game\src\Battle\Ai\ActionPlanning.cpp").read_text(
@@ -2421,7 +2426,7 @@ int func_800F9800(void) {
             encoding="utf-8"
         )
         host = bindings.split("class LiveActorActionPlan final", 1)[1].split(
-            "class LiveTargeting final", 1)[0]
+            "class LiveFrameTargeting final", 1)[0]
         for identifier, operation in (("F01714", "Snapshot"), ("F01715", "Restore")):
             core = f"VS::Battle::Ai::{operation}PlanningActorStats"
             live = f"VS::Battle::Ai::{operation}LivePlanningActorStats"
@@ -2436,12 +2441,20 @@ int func_800F9800(void) {
                     copy_fixups.NATIVE_HELPER_HEADERS[live],
                     r"Native\Game\include\Battle\Ai\PlanningPrimitivesLive.hpp",
                 )
-                self.assertIn(f"{operation}LivePlanningActorStats()", host)
+                self.assertIn(
+                    f"{operation}LivePlanningActorStats(Frame(), workspace_.stats_snapshot)", host)
                 self.assertNotIn(f"Battle_Ai_{operation}PlanningActorStats", planning + header)
+        # #57: each planning workspace owns its typed snapshot; no game-heap block or session reset hook remains.
+        workspace = (root / r"Native\Game\include\Battle\Ai\PlanningWorkspaceLive.hpp").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn("std::optional<PlanningStatsSnapshot> stats_snapshot;", workspace)
         reset = (root / r"Native\Game\src\Battle\Ai\RoomState.cpp").read_text(
             encoding="utf-8"
         )
-        self.assertIn("VS::Battle::Ai::InvalidateLivePlanningStatsSnapshot();", reset)
+        for source in (reset, bindings):
+            self.assertNotIn("InvalidateLivePlanningStatsSnapshot", source)
+            self.assertNotIn("liveStatsSnapshot", source)
 
     def test_collision_samples_read_the_live_room_map_as_bytes(self):
         owned = self.owned_items()

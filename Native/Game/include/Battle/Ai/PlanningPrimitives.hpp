@@ -505,17 +505,27 @@ struct PlanningActorStats {
   std::span<std::byte> bytes{};
 };
 
-inline constexpr std::size_t kPlanningStatsTableBytes(
-    kActorStatsRecordBytes* kBattleActorSlotCount);
+// One actor's kPlanningStatSnapshot fields.
+struct PlanningStatsRow {
+  std::array<std::byte, kSnapshotVitals.size> vitals{};
+  std::array<std::byte, kSnapshotMovement.size> movement{};
+  std::array<std::byte, kSnapshotLimbs.size> limbs{};
+  std::array<std::byte, kSnapshotStatuses.size> statuses{};
 
+  bool operator==(const PlanningStatsRow&) const = default;
+};
+
+// The stats a plan rebuild projects against, saved per actor slot. The
+// planning workspace owns it as a value.
 struct PlanningStatsSnapshot {
-  std::span<std::byte> bytes{};
+  std::array<PlanningStatsRow, kBattleActorSlotCount> rows{};
   std::array<bool, kBattleActorSlotCount> captured_slots{};
+
+  bool operator==(const PlanningStatsSnapshot&) const = default;
 };
 
 // decomp: snapshotActorStats (src/BATTLE/BATTLE.PRG/74088.c:690), inlined at
-// 800DE4EC-800DE558. Storage belongs to the caller. Only the original stat-copy
-// ranges change.
+// 800DE4EC-800DE558. Saves only the original stat-copy ranges.
 bool SnapshotPlanningActorStats(PlanningStatsSnapshot& snapshot,
                                 std::span<const PlanningActorStats> actors);
 

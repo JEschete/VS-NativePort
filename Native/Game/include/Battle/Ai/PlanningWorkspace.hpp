@@ -88,8 +88,8 @@ class CompletedActionPlanHost {
  public:
   virtual ~CompletedActionPlanHost() = default;
   // Selects the performer's AI state. Returns nullopt for a slot outside the
-  // AI state table or an unreadable state, and false when the slot holds no
-  // state.
+  // AI state table, an unreadable state or a retired room, and false when the
+  // slot holds no state.
   virtual std::optional<bool> SelectPerformer(unsigned slot) = 0;
   virtual std::optional<ActionPlanCommand> PerformerCommand() const = 0;
   virtual int CandidateCount() const = 0;
@@ -120,8 +120,9 @@ struct PlanningRequest {
   int targets_position = 0;
 };
 
-// One battle actor as the planner sees it on a walk of the live actor list.
-// `slot` indexes the actor AI state table; `actor_id` is the AI state's own id.
+// One battle actor as the planner sees it on a walk of the battle list its
+// operation captured. `slot` indexes the actor AI state table; `actor_id` is
+// the AI state's own id.
 struct PlanningActor {
   int slot = 0;
   int actor_id = 0;
@@ -142,7 +143,8 @@ class ActionPlanningRoom {
   virtual void ResetReadiness() = 0;
   virtual void ReconcileCompletedPlan() = 0;
   virtual void ApplyRelationshipChanges() = 0;
-  // Walks the live actor list again; each planning pass reads a fresh walk.
+  // Walks the battle list the operation captured; each planning pass reads
+  // the current hit points of the same members.
   [[nodiscard]] virtual std::vector<PlanningActor> Actors() const = 0;
   // Clears the per-plan scratch, refreshes vertical movement and selects the
   // fallback action.

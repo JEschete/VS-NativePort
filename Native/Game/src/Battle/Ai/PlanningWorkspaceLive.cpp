@@ -5,7 +5,6 @@
 #include <stdexcept>
 #include <vector>
 
-#include "Actors/ActorSpawningLive.hpp"
 #include "Battle/Actor.hpp"
 #include "Battle/Ai/ActionPlanning.hpp"
 #include "Battle/Ai/ActorState.hpp"
@@ -35,25 +34,6 @@ static_assert(offsetof(ActionRequestRecord, targets) ==
 
 // actor->command.fields.unk8 bit 5 (74088.c:1590, lbu 0x8).
 constexpr unsigned kSuppressAwarenessIndicator = 0x20;
-
-VS::Battle::Ai::ActorAiState& AiStateOf(int slot) {
-  if (slot < 0 ||
-      slot >= static_cast<int>(std::size(VS::Battle::Ai::actorAiStates)) ||
-      VS::Battle::Ai::actorAiStates[slot] == nullptr) {
-    throw std::logic_error("battle actor has no AI state");
-  }
-  return *VS::Battle::Ai::actorAiStates[slot];
-}
-
-VS::Battle::Actor& ActorOf(const PlanningActor& actor) {
-  for (VS::Battle::Actor* live = VS::Battle::actors[0]; live != nullptr;
-       live = VS::Actors::ResolveLiveActorInstance(live->next)) {
-    if (live->id == actor.slot) {
-      return *live;
-    }
-  }
-  throw std::logic_error("planned actor left the battle actor list");
-}
 
 VS::Battle::ActorStats& StatsOf(const VS::Battle::Actor& actor) {
   if (actor.stats == nullptr) {
@@ -87,9 +67,9 @@ class LiveActionPlanningRoom final : public LiveFrameWorld<ActionPlanningRoom> {
 
   void ReconcileCompletedPlan() override {
     if (combat_ != nullptr) {
-      ReconcileLiveCompletedCombatAction(*combat_);
+      ReconcileLiveCompletedCombatAction(Frame(), *combat_);
     } else {
-      ReconcileLiveCompletedActionPlan(request_);
+      ReconcileLiveCompletedActionPlan(Frame(), request_);
     }
   }
 
@@ -101,12 +81,20 @@ class LiveActionPlanningRoom final : public LiveFrameWorld<ActionPlanningRoom> {
     }
   }
 
+  // The battle list captured when the operation began; every walk resolves
+  // the same members, and a member that retired since then is refused.
   [[nodiscard]] std::vector<PlanningActor> Actors() const override {
+    const auto& planning = Frame().planning_actors;
+    if (!planning) throw std::logic_error(planning.error());
+    if (planning->count > planning->entries.size()) {
+      throw std::logic_error("planning actor capture exceeds its slots");
+    }
     std::vector<PlanningActor> actors;
-    for (const VS::Battle::Actor* live = VS::Battle::actors[0]; live != nullptr;
-         live = VS::Actors::ResolveLiveActorInstance(live->next)) {
+    actors.reserve(planning->count);
+    for (std::size_t index = 0; index < planning->count; ++index) {
+      const int slot = planning->entries[index].actor_id;
       actors.push_back(
-          {live->id, AiStateOf(live->id).actor_id, StatsOf(*live).current_hp});
+          {slot, AiStateOf(slot).actor_id, StatsOf(ActorOf(slot)).current_hp});
     }
     return actors;
   }
@@ -117,7 +105,7 @@ class LiveActionPlanningRoom final : public LiveFrameWorld<ActionPlanningRoom> {
     plan.opaque_e7 = 0;
     plan.recovery_frames = 0;
     // The original loads both speeds with lbu.
-    const auto& stats = StatsOf(ActorOf(actor));
+    const auto& stats = StatsOf(ActorOf(actor.slot));
     VS::Battle::Ai::SetLiveActorVerticalMovementSteps(
         actor.actor_id, static_cast<unsigned char>(stats.walk_speed),
         static_cast<unsigned char>(stats.run_speed));
@@ -141,7 +129,8 @@ class LiveActionPlanningRoom final : public LiveFrameWorld<ActionPlanningRoom> {
 
   [[nodiscard]] bool SuppressesAwarenessIndicator(
       const PlanningActor& actor) const override {
-    return (ActorOf(actor).command_state & kSuppressAwarenessIndicator) != 0;
+    return (ActorOf(actor.slot).command_state & kSuppressAwarenessIndicator) !=
+           0;
   }
 
   void ResetAwarenessIndicator(const PlanningActor& actor) override {
@@ -155,6 +144,25 @@ class LiveActionPlanningRoom final : public LiveFrameWorld<ActionPlanningRoom> {
   }
 
  private:
+  [[nodiscard]] ActorAiState& AiStateOf(int slot) const {
+    auto* state =
+        slot >= 0 ? Frame().Actor(static_cast<std::size_t>(slot)) : nullptr;
+    if (state == nullptr) {
+      throw std::logic_error("battle actor has no AI state");
+    }
+    return *state;
+  }
+
+  [[nodiscard]] VS::Battle::Actor& ActorOf(int slot) const {
+    auto* actor = slot >= 0 ? ResolveLiveFramePlanningActor(
+                                  Frame(), static_cast<unsigned>(slot))
+                            : nullptr;
+    if (actor == nullptr) {
+      throw std::logic_error("planned actor left the battle actor list");
+    }
+    return *actor;
+  }
+
   const ActionRequestRecord* request_;
   VS::Battle::Ai::ReactionRecord* record_;
   const CombatActionResult* combat_ = nullptr;

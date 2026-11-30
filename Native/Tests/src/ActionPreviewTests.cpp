@@ -1401,13 +1401,17 @@ TEST_CASE("Native completed plans forget retired targets without rebinding",
   state.target_memory_disabled = 1;
   state.previous_tile = 45;
   state.detour_target = 13;
+  b::Ai::FrameContext frame;
+  b::Ai::CaptureLiveFrameActorBindings(frame);
+  frame.models = b::Ai::CaptureLiveFrameModelInputs();
+  frame.gimmicks = b::Ai::CaptureLiveFrameGimmickInputs();
   const int retired = GENERATE(-1, 0, 1);
   if (retired >= 0) {
     const auto slot = static_cast<std::size_t>(retired);
     VS::Actors::InvalidateLiveActorHandle(slot, &f.base.legacy.actors.at(slot));
     f.Register(slot);
   }
-  b::Ai::ReconcileLiveCompletedCombatAction(resolved.result);
+  b::Ai::ReconcileLiveCompletedCombatAction(frame, resolved.result);
   CHECK(state.detour_target == (retired == 1 ? 13 : 0));
   CHECK(state.previous_tile == (retired == 1 ? 45 : -1));
 }

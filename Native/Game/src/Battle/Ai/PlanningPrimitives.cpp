@@ -12,6 +12,7 @@
 #include <limits>
 #include <optional>
 #include <span>
+#include <type_traits>
 
 #include "Battle/Ai/DecisionPrimitives.hpp"
 #include "Core/Diagnostics.hpp"
@@ -294,21 +295,29 @@ std::nullopt_t Refuse(const char* message) {
   return std::nullopt;
 }
 
-bool ValidPlanningStatsRows(const PlanningStatsSnapshot& snapshot,
-                            std::span<const PlanningActorStats> actors) {
-  return snapshot.bytes.size() == kPlanningStatsTableBytes &&
-         actors.size() <= kBattleActorSlotCount &&
+bool ValidPlanningStatsRows(std::span<const PlanningActorStats> actors) {
+  return actors.size() <= kBattleActorSlotCount &&
          std::all_of(actors.begin(), actors.end(), [](const auto& actor) {
            return actor.slot < kBattleActorSlotCount &&
                   actor.bytes.size() == kActorStatsRecordBytes;
          });
 }
 
-std::span<std::byte, kActorStatsRecordBytes> PlanningSnapshotRow(
-    const PlanningStatsSnapshot& snapshot, std::size_t slot) {
-  return std::span<std::byte, kActorStatsRecordBytes>(
-      snapshot.bytes.data() + slot * kActorStatsRecordBytes,
-      kActorStatsRecordBytes);
+template <class Bytes>
+struct PlanningStatsField {
+  StatsByteRange range;
+  std::span<Bytes> saved;
+};
+
+// Pairs each kPlanningStatSnapshot range with its field in a snapshot row.
+template <class Row>
+auto PlanningStatsFields(Row& row) {
+  using Bytes = std::remove_reference_t<decltype(row.vitals[0])>;
+  return std::to_array<PlanningStatsField<Bytes>>(
+      {{kSnapshotVitals, row.vitals},
+       {kSnapshotMovement, row.movement},
+       {kSnapshotLimbs, row.limbs},
+       {kSnapshotStatuses, row.statuses}});
 }
 
 std::optional<std::size_t> ReadinessCount(const CandidateReadinessHost& host) {
@@ -991,16 +1000,19 @@ void CopyPlanningActorStats(
 // original28MIPS in func_800DE3E4.
 bool SnapshotPlanningActorStats(PlanningStatsSnapshot& snapshot,
                                 std::span<const PlanningActorStats> actors) {
-  if (!ValidPlanningStatsRows(snapshot, actors)) {
-    Refuse("AI stat capture requires complete rows and a sixteen-slot table");
+  if (!ValidPlanningStatsRows(actors)) {
+    Refuse("AI stat capture requires complete rows and actor slots");
     return false;
   }
   snapshot.captured_slots.fill(false);
   for (const auto& actor : actors) {
-    CopyPlanningActorStats(std::span<const std::byte, kActorStatsRecordBytes>(
-                               actor.bytes.data(), kActorStatsRecordBytes),
-                           PlanningSnapshotRow(snapshot, actor.slot));
-    snapshot.captured_slots[actor.slot] = true;
+    for (const auto& field :
+         PlanningStatsFields(snapshot.rows.at(actor.slot))) {
+      std::ranges::copy(
+          actor.bytes.subspan(field.range.offset, field.range.size),
+          field.saved.begin());
+    }
+    snapshot.captured_slots.at(actor.slot) = true;
   }
   return true;
 }
@@ -1009,18 +1021,21 @@ bool SnapshotPlanningActorStats(PlanningStatsSnapshot& snapshot,
 // in func_800DE3E4.
 bool RestorePlanningActorStats(const PlanningStatsSnapshot& snapshot,
                                std::span<const PlanningActorStats> actors) {
-  if (!ValidPlanningStatsRows(snapshot, actors) ||
+  if (!ValidPlanningStatsRows(actors) ||
       !std::all_of(actors.begin(), actors.end(),
                    [&snapshot](const auto& actor) {
-                     return snapshot.captured_slots[actor.slot];
+                     return snapshot.captured_slots.at(actor.slot);
                    })) {
     Refuse("AI stat restore requires complete previously captured actor rows");
     return false;
   }
   for (const auto& actor : actors) {
-    CopyPlanningActorStats(PlanningSnapshotRow(snapshot, actor.slot),
-                           std::span<std::byte, kActorStatsRecordBytes>(
-                               actor.bytes.data(), kActorStatsRecordBytes));
+    for (const auto& field :
+         PlanningStatsFields(snapshot.rows.at(actor.slot))) {
+      std::ranges::copy(
+          field.saved,
+          actor.bytes.subspan(field.range.offset, field.range.size).begin());
+    }
   }
   return true;
 }

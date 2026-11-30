@@ -17,7 +17,6 @@
 #include "Actors/ModelInstance.hpp"
 #include "Actors/ShpModel.hpp"
 #include "Battle/Actor.hpp"
-#include "Battle/Ai/ActionPlanning.hpp"
 #include "Battle/Ai/ActorCleanupLive.hpp"
 #include "Battle/Ai/ActorState.hpp"
 #include "Battle/Ai/AiState.hpp"
@@ -27,7 +26,6 @@
 #include "Battle/Ai/NavigationPrimitivesLive.hpp"
 #include "Battle/Ai/OrbitingBoss.hpp"
 #include "Battle/Ai/Perception.hpp"
-#include "Battle/Ai/PlanningPrimitivesLive.hpp"
 #include "Battle/Ai/ReactionDelay.hpp"
 #include "Battle/Ai/RoomAiMap.hpp"
 #include "Battle/Damage.hpp"
@@ -307,13 +305,6 @@ void VS::Battle::Ai::InvalidateSessionBindings(void) {
   VS::Battle::Ai::attributeActorMask = 0;
   VS::Battle::Ai::secondPerceptionTarget = 0;
   VS::Battle::Ai::arenaOrbit = nullptr;
-  VS::Battle::Ai::InvalidateLivePlanningStatsSnapshot();
-  VS::Battle::Ai::planningWorkspace = nullptr;
-  VS::Battle::Ai::planningPassCandidates = nullptr;
-  VS::Battle::Ai::candidateExclusions = nullptr;
-  VS::Battle::Ai::fallbackCandidates = nullptr;
-  VS::Battle::Ai::fallbackCandidateCount = 0;
-  VS::Battle::Ai::fallbackSlotMask = 0;
   VS::Battle::Ai::candidateEngagedThisUpdate = 0;
   VS::Core::Debugf("ai.lifecycle",
                    "invalidated AI bindings after game-arena reset");

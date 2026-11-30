@@ -600,7 +600,7 @@ NATIVE_HELPER_HEADERS = {
                     "AppendLiveActionCandidate", "SortLiveActionCandidates", "CopyLivePlanningActorStats",
                     "SnapshotLivePlanningActorStats", "RestoreLivePlanningActorStats",
                     "CanLiveAiActionAffectActor", "RefreshLiveAiActionUsability",
-                    "RefreshLiveAiResourceRestrictions", "LiveActorStatusConditionScore", "LiveActorHpRatio",
+                    "RefreshLiveAiResourceRestrictions", "LiveActorHpRatio",
                     "LiveActorMpRatio", "LiveActorEquipmentDpRatio", "BuildLiveAiActionMetadata")},
     **{f"VS::Battle::Ai::{name}": r"Native\Game\include\Battle\Ai\MovementBehaviorLive.hpp"
        for name in ("SetLiveMovementBehavior", "RefreshLiveAiMovementCooldown", "ApproachLiveActor",
@@ -2068,7 +2068,6 @@ OWNED_CALL_BINDINGS["F01811"] = "VS::Battle::Ai::ResolveLiveAiLinkedActors"
 OWNED_CALL_BINDINGS["F01812"] = "VS::Battle::Ai::ApplyLiveSavedAiSettingsFlags"
 OWNED_CALL_BINDINGS["F01813"] = "VS::Battle::Ai::ApplyLiveActorAiSettings"
 OWNED_CALL_BINDINGS["F01818"] = "VS::Battle::Ai::CreateLiveActorAiState"
-OWNED_CALL_BINDINGS["F01700"] = "VS::Battle::Ai::LiveActorStatusConditionScore"
 OWNED_CALL_BINDINGS["F01701"] = "VS::Battle::Ai::LiveActorHpRatio"
 OWNED_CALL_BINDINGS["F01702"] = "VS::Battle::Ai::LiveActorMpRatio"
 OWNED_CALL_BINDINGS["F01703"] = "VS::Battle::Ai::LiveActorEquipmentDpRatio"
@@ -6431,7 +6430,7 @@ REGEX_FIXES: list[tuple[str, str, str, str]] = [
             ("F01671", "CanApproachEngagedTarget", "CanApproachLiveEngagedTarget",
              "the approach binding supplies the engagement timers, room engaged mask and target activity"),
             ("F01792", "RememberAiActionTarget", "RememberLiveAiActionTarget",
-             "the planning binding supplies the target placement tile and the target memory"),
+             "the planning binding supplies the frame's captured target model tile and the target memory"),
             ("F01684", "CopyActionCandidate", "CopyLiveActionCandidate",
              "the planning binding copies the legacy candidate words"),
             ("F01685", "ApplySimulatedStatDelta", "ApplyLiveSimulatedStatDelta",
@@ -6443,7 +6442,7 @@ REGEX_FIXES: list[tuple[str, str, str, str]] = [
             ("F01688", "CopyPlanningActorStats", "CopyLivePlanningActorStats",
              "the planning binding supplies the actor stats records"),
             ("F01794", "CanAiActionAffectActor", "CanLiveAiActionAffectActor",
-             "the planning binding supplies the action definition and actor placement"),
+             "the planning binding supplies the action definition and the frame roster's relations and peer resource flags"),
             ("F01795", "RefreshAiActionUsability", "RefreshLiveAiActionUsability",
              "the planning binding supplies the limb action slots, stats and action definitions"),
             ("F01796", "RefreshAiResourceRestrictions", "RefreshLiveAiResourceRestrictions",

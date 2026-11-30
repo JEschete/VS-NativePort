@@ -322,7 +322,9 @@ class LiveEngagementHost final : public EngagementBuildupHost {
     if (order.count == 0) return std::nullopt;
     return order.count == 2;
   }
-  void RememberActionTarget() override { RememberLiveAiActionTarget(&state_); }
+  void RememberActionTarget() override {
+    RememberLiveAiActionTarget(frame_, &state_);
+  }
 
  private:
   VS::Battle::Ai::ActorAiState& state_;
@@ -683,6 +685,8 @@ void UnlinkLiveActorInstanceFromEngagement(Actors::SpawnedActor actor) {
 
 void UpdateLiveEngagementBuildup(VS::Battle::Ai::ActorAiState* pointer) {
   auto frame = CaptureCurrentEngagementFrame();
+  // Leaving the buildup remembers the target's tile from the captured models.
+  frame.models = VS::Battle::Ai::CaptureLiveFrameModelInputs();
   UpdateLiveEngagementBuildupInFrame(frame, pointer);
 }
 

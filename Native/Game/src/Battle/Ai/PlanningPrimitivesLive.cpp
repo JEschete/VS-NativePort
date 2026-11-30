@@ -83,7 +83,6 @@ static_assert(std::tuple_size_v<
 constexpr int kRestoreOperation = 2;
 constexpr int kAimedSimulationMode = 3;
 constexpr auto kTargetOffset = offsetof(ReactionRecord, targets);
-PlanningStatsSnapshot liveStatsSnapshot;
 static_assert(std::tuple_size_v<decltype(ActionRequestRecord::targets)> ==
               kTargetPreviewCapacity);
 static_assert(kTargetOffset == offsetof(ActionRequestRecord, targets));
@@ -197,28 +196,45 @@ bool RefusePlanning(const char* message) {
   return false;
 }
 
-std::optional<std::span<const PlanningActorStats>> ReadPlanningStatsRows(
-    std::array<PlanningActorStats, kBattleActorSlotCount>& rows,
-    const PlanningStatsSnapshot& snapshot) {
+// The stats records of the battle list the frame captured. A member that has
+// retired since the capture, including every member of a retired room, is
+// counted instead of read; nullopt is a missing capture or an unreadable row.
+struct PlanningStatsRows {
+  std::array<PlanningActorStats, kBattleActorSlotCount> rows{};
   std::size_t count = 0;
-  for (const auto* actor = VS::Battle::actors[0]; actor != nullptr;
-       actor = VS::Actors::ResolveLiveActorInstance(actor->next)) {
-    if (count >= rows.size() || !ReadablePlanningRecord(actor) ||
-        actor->id < 0 || actor->id >= kBattleActorSlotCount ||
+  std::size_t retired = 0;
+
+  [[nodiscard]] std::span<const PlanningActorStats> Live() const {
+    return std::span(rows).first(count);
+  }
+};
+
+std::optional<PlanningStatsRows> ReadPlanningStatsRows(
+    const FrameContext& frame) {
+  if (!frame.planning_actors) {
+    VS::Core::Debugf("ai", "AI stat rows refused the planning capture: %s",
+                     frame.planning_actors.error().c_str());
+    return std::nullopt;
+  }
+  const auto& planning = *frame.planning_actors;
+  if (planning.count > planning.entries.size()) return std::nullopt;
+  PlanningStatsRows result;
+  for (const auto& entry : std::span(planning.entries).first(planning.count)) {
+    auto* actor = ResolveLiveFramePlanningActor(frame, entry.actor_id);
+    if (actor == nullptr) {
+      ++result.retired;
+      continue;
+    }
+    if (!ReadablePlanningRecord(actor) ||
         !ReadablePlanningRecord(actor->stats)) {
       return std::nullopt;
     }
-    auto bytes = std::as_writable_bytes(
-        std::span<VS::Battle::ActorStats, 1>(actor->stats, 1));
-    if (OverlappingPlanningBytes(bytes.data(), bytes.size(),
-                                 snapshot.bytes.data(),
-                                 snapshot.bytes.size())) {
-      return std::nullopt;
-    }
-    rows[count++] = {.slot = static_cast<std::size_t>(actor->id),
-                     .bytes = bytes};
+    result.rows.at(result.count++) = {
+        .slot = entry.actor_id,
+        .bytes = std::as_writable_bytes(
+            std::span<VS::Battle::ActorStats, 1>(actor->stats, 1))};
   }
-  return std::span<const PlanningActorStats>(rows).first(count);
+  return result;
 }
 
 ActorCondition SimulationConditionOf(const VS::Battle::Ai::ActionTiming& row) {
@@ -257,7 +273,7 @@ VS::Battle::Ai::ActionCandidateRecord RecordOf(
 class LiveCandidateSimulation final : public CandidateSimulationHost {
  public:
   LiveCandidateSimulation(
-      const FrameContext* frame, ActionRequestRecord* result_workspace,
+      const FrameContext& frame, ActionRequestRecord* result_workspace,
       VS::Battle::Ai::ActorAiState& state,
       std::span<VS::Battle::Ai::ActionTiming, kBattleActorSlotCount> rows)
       : frame_(frame),
@@ -266,27 +282,16 @@ class LiveCandidateSimulation final : public CandidateSimulationHost {
         rows_(rows) {}
 
   std::optional<TargetPoint> TargetPosition(unsigned target) const override {
-    if (frame_ != nullptr) {
-      return CaptureLiveCandidateTargetPosition(*frame_, target);
-    }
-    if (target >= std::size(VS::Actors::actorRecords)) return std::nullopt;
-    const auto* actor = VS::Actors::actorRecords[target];
-    if (!ReadablePlanningRecord(actor)) return std::nullopt;
-    const auto& position = actor->instance.position;
-    return TargetPoint{position.vx, position.vy, position.vz};
+    return CaptureLiveCandidateTargetPosition(frame_, target);
   }
 
   std::optional<bool> PreviewLimb(const ActionCandidate& candidate) override {
     if (!Ready(candidate)) return std::nullopt;
-    const auto action = static_cast<int>(candidate.Action());
-    const auto target = static_cast<int>(candidate.TargetId());
-    const auto limb = static_cast<int>(candidate.TargetLimb());
-    return frame_ != nullptr
-               ? PreviewLiveActionAgainstLimb(*frame_, action, state_.actor_id,
-                                              target, limb,
-                                              result_workspace_) != 0
-               : PreviewLiveActionAgainstLimb(action, state_.actor_id, target,
-                                              limb, result_workspace_) != 0;
+    return PreviewLiveActionAgainstLimb(
+               frame_, static_cast<int>(candidate.Action()), state_.actor_id,
+               static_cast<int>(candidate.TargetId()),
+               static_cast<int>(candidate.TargetLimb()),
+               result_workspace_) != 0;
   }
 
   std::optional<bool> PreviewAimed(const ActionCandidate& candidate,
@@ -295,16 +300,11 @@ class LiveCandidateSimulation final : public CandidateSimulationHost {
     if (!Ready(candidate)) return std::nullopt;
     SVECTOR source_position{source.x, source.y, source.z, source.pad};
     SVECTOR target_position{target.x, target.y, target.z, target.pad};
-    const auto action = static_cast<int>(candidate.Action());
-    const auto target_id = static_cast<int>(candidate.TargetId());
-    const auto limb = static_cast<int>(candidate.TargetLimb());
-    return frame_ != nullptr
-               ? PreviewLiveActionAgainstActor(
-                     *frame_, action, state_.actor_id, target_id, limb,
-                     &source_position, &target_position, result_workspace_) != 0
-               : PreviewLiveActionAgainstActor(
-                     action, state_.actor_id, target_id, limb, &source_position,
-                     &target_position, result_workspace_) != 0;
+    return PreviewLiveActionAgainstActor(
+               frame_, static_cast<int>(candidate.Action()), state_.actor_id,
+               static_cast<int>(candidate.TargetId()),
+               static_cast<int>(candidate.TargetLimb()), &source_position,
+               &target_position, result_workspace_) != 0;
   }
 
   bool ApplyResults() override {
@@ -313,33 +313,22 @@ class LiveCandidateSimulation final : public CandidateSimulationHost {
 
  private:
   bool Ready(const ActionCandidate& candidate) const {
-    if ((frame_ != nullptr && !frame_->RoomBindingIsCurrent()) ||
-        state_.actor_id >= std::size(VS::Battle::actors) ||
-        candidate.TargetId() >= std::size(VS::Battle::actors) ||
-        (frame_ != nullptr &&
-         (state_.actor_id >= kBattleActorSlotCount ||
-          candidate.TargetId() >= kBattleActorSlotCount)) ||
+    if (!frame_.RoomBindingIsCurrent() ||
+        state_.actor_id >= kBattleActorSlotCount ||
+        candidate.TargetId() >= kBattleActorSlotCount ||
         !ReadablePlanningBytes(result_workspace_, sizeof(ActionRequestRecord),
                                alignof(ActionRequestRecord))) {
       return false;
     }
-    const auto* source = ActorAt(state_.actor_id);
-    const auto* target = ActorAt(candidate.TargetId());
+    const auto* source = ResolveLiveFramePlanningActor(frame_, state_.actor_id);
+    const auto* target =
+        ResolveLiveFramePlanningActor(frame_, candidate.TargetId());
     return ReadablePlanningRecord(source) && ReadablePlanningRecord(target) &&
            ReadablePlanningRecord(source->stats) &&
            ReadablePlanningRecord(target->stats);
   }
 
-  const VS::Battle::Actor* ActorAt(unsigned actor_id) const {
-    if (frame_ == nullptr) {
-      return actor_id < std::size(VS::Battle::actors)
-                 ? VS::Battle::actors[actor_id]
-                 : nullptr;
-    }
-    return ResolveLiveFramePlanningActor(*frame_, actor_id);
-  }
-
-  const FrameContext* frame_;
+  const FrameContext& frame_;
   ActionRequestRecord* result_workspace_;
   VS::Battle::Ai::ActorAiState& state_;
   std::span<VS::Battle::Ai::ActionTiming, kBattleActorSlotCount> rows_;
@@ -347,7 +336,7 @@ class LiveCandidateSimulation final : public CandidateSimulationHost {
 
 class LiveCandidateEvaluation final : public CandidateEvaluationHost {
  public:
-  LiveCandidateEvaluation(VS::Battle::Ai::FrameContext* frame,
+  LiveCandidateEvaluation(VS::Battle::Ai::FrameContext& frame,
                           VS::Battle::Ai::ActorAiState& state,
                           VS::Battle::Ai::ActionCandidateRecord& candidate,
                           ActionRequestRecord* result_workspace)
@@ -359,11 +348,7 @@ class LiveCandidateEvaluation final : public CandidateEvaluationHost {
   int Random() override { return VS::Core::NextBiosRand(); }
   bool Capture(ActionCandidate& candidate) override {
     candidate_ = RecordOf(candidate);
-    if (frame_ == nullptr) {
-      CaptureBattleActorConditions(rows_);
-      return true;
-    }
-    const auto& roster = frame_->RosterInputs();
+    const auto& roster = frame_.RosterInputs();
     std::array<ActorConditionReading, kBattleActorSlotCount> readings{};
     std::size_t count = 0;
     for (const auto slot : roster.order.Ids()) {
@@ -387,13 +372,8 @@ class LiveCandidateEvaluation final : public CandidateEvaluationHost {
   bool Simulate(ActionCandidate& candidate,
                 CandidateSimulationMode mode) override {
     candidate_ = RecordOf(candidate);
-    const bool simulated =
-        frame_ != nullptr
-            ? SimulateLiveActionCandidate(*frame_, result_workspace_, &state_,
-                                          rows_, &candidate_, mode)
-            : SimulateLiveActionCandidate(result_workspace_, &state_, rows_,
-                                          &candidate_, mode);
-    if (!simulated) {
+    if (!SimulateLiveActionCandidate(frame_, result_workspace_, &state_, rows_,
+                                     &candidate_, mode)) {
       return false;
     }
     candidate = CandidateOf(&candidate_);
@@ -408,52 +388,34 @@ class LiveCandidateEvaluation final : public CandidateEvaluationHost {
   }
   std::optional<std::span<const CandidateCondition>> Conditions() override {
     std::size_t count = 0;
-    if (frame_ != nullptr) {
-      const auto& roster = frame_->RosterInputs();
-      if (state_.actor_id >= roster.target_ai.size() ||
-          !roster.target_ai[state_.actor_id]) {
+    const auto& roster = frame_.RosterInputs();
+    if (state_.actor_id >= roster.target_ai.size() ||
+        !roster.target_ai[state_.actor_id]) {
+      return std::nullopt;
+    }
+    const auto& deciding = *roster.target_ai[state_.actor_id];
+    for (const auto slot : roster.order.Ids()) {
+      if (count >= conditions_.size() || slot >= roster.actor_ids.size()) {
         return std::nullopt;
       }
-      const auto& deciding = *roster.target_ai[state_.actor_id];
-      for (const auto slot : roster.order.Ids()) {
-        if (count >= conditions_.size() || slot >= roster.actor_ids.size()) {
-          return std::nullopt;
-        }
-        const auto actor_id = roster.actor_ids[slot];
-        if (actor_id < 0 || actor_id >= kBattleActorSlotCount) {
-          return std::nullopt;
-        }
-        auto& condition = conditions_[count++];
-        condition.classification =
-            deciding.classifications[static_cast<std::size_t>(actor_id)];
-        if (condition.classification == 1) continue;
-        const auto& ai_state = roster.target_ai[actor_id];
-        if (!ai_state) return std::nullopt;
-        condition.condition = SimulationConditionOf(rows_[actor_id]);
-        condition.action_cost_enabled = ai_state->max_spell_cost != 0;
-      }
-      return std::span<const CandidateCondition>(conditions_).first(count);
-    }
-    for (const auto* actor = VS::Battle::actors[0]; actor != nullptr;
-         actor = VS::Actors::ResolveLiveActorInstance(actor->next)) {
-      if (count >= conditions_.size() || !ReadablePlanningRecord(actor) ||
-          actor->id >= kBattleActorSlotCount) {
+      const auto actor_id = roster.actor_ids[slot];
+      if (actor_id < 0 || actor_id >= kBattleActorSlotCount) {
         return std::nullopt;
       }
       auto& condition = conditions_[count++];
-      condition.classification = state_.relations[actor->id].classification;
+      condition.classification =
+          deciding.classifications[static_cast<std::size_t>(actor_id)];
       if (condition.classification == 1) continue;
-      const auto& row = rows_[actor->id];
-      const auto* ai_state = VS::Battle::Ai::actorAiStates[row.actor_id];
-      if (!ReadablePlanningRecord(ai_state)) return std::nullopt;
-      condition.condition = SimulationConditionOf(row);
+      const auto& ai_state = roster.target_ai[actor_id];
+      if (!ai_state) return std::nullopt;
+      condition.condition = SimulationConditionOf(rows_[actor_id]);
       condition.action_cost_enabled = ai_state->max_spell_cost != 0;
     }
     return std::span<const CandidateCondition>(conditions_).first(count);
   }
 
  private:
-  VS::Battle::Ai::FrameContext* frame_;
+  VS::Battle::Ai::FrameContext& frame_;
   VS::Battle::Ai::ActorAiState& state_;
   VS::Battle::Ai::ActionCandidateRecord& candidate_;
   ActionRequestRecord* result_workspace_;
@@ -463,7 +425,7 @@ class LiveCandidateEvaluation final : public CandidateEvaluationHost {
 };
 
 bool EvaluateLiveActionCandidateInContext(
-    VS::Battle::Ai::FrameContext* frame, ActionRequestRecord* result_workspace,
+    VS::Battle::Ai::FrameContext& frame, ActionRequestRecord* result_workspace,
     VS::Battle::Ai::ActorAiState* state,
     VS::Battle::Ai::ActionCandidateRecord* candidate, int simulation_mode,
     const ActionDefinition* action) {
@@ -513,10 +475,28 @@ ActorResources ResourcesOf(const VS::Battle::ActorStats& stats,
                       : static_cast<std::uint32_t>(stats.statuses)};
 }
 
+constexpr unsigned kTileLayerShift = 8;
+constexpr unsigned kTileZShift = 16;
+constexpr unsigned kTileSpareShift = 24;
+
+// The packed tile word an actor placement reports: X, layer, Z and spare from
+// the low byte up.
+std::uint32_t TileWordOf(const VS::Actors::PackedTile& tile) {
+  return static_cast<std::uint32_t>(tile.x) |
+         (static_cast<std::uint32_t>(tile.layer) << kTileLayerShift) |
+         (static_cast<std::uint32_t>(tile.z) << kTileZShift) |
+         (static_cast<std::uint32_t>(tile.spare) << kTileSpareShift);
+}
+
 class LiveTargetMemory final : public TargetMemoryHost {
  public:
+  // Forgetting writes only the state; remembering needs the frame.
   explicit LiveTargetMemory(VS::Battle::Ai::ActorAiState& state)
       : state_(state) {}
+  // Reads target tiles from the frame's captured models.
+  LiveTargetMemory(const FrameContext& frame,
+                   VS::Battle::Ai::ActorAiState& state)
+      : state_(state), frame_(&frame) {}
 
   [[nodiscard]] int CandidateCount() const override {
     return state_.candidate_count;
@@ -535,13 +515,11 @@ class LiveTargetMemory final : public TargetMemoryHost {
   }
   [[nodiscard]] std::optional<std::uint32_t> TargetTile(
       unsigned target) const override {
-    if (VS::Actors::actorRecords[target] == nullptr) return std::nullopt;
-    VS::Actors::ActorLocationQuery placement{};
-    if (VS::Actors::LiveActorPlacement(static_cast<int>(target), &placement) !=
-        0) {
-      return std::nullopt;
-    }
-    return static_cast<std::uint32_t>(placement.location.packed_tile.word);
+    Require(frame_ != nullptr,
+            "AI target memory reads target tiles from a captured frame");
+    const FrameModelInputs* model = frame_->Model(static_cast<int>(target));
+    if (model == nullptr) return std::nullopt;
+    return TileWordOf(model->current_tile);
   }
   void Remember(const TargetMemory& memory) override {
     state_.previous_tile = static_cast<int>(memory.previous_tile);
@@ -554,6 +532,7 @@ class LiveTargetMemory final : public TargetMemoryHost {
 
  private:
   VS::Battle::Ai::ActorAiState& state_;
+  const FrameContext* frame_ = nullptr;
 };
 
 class LiveCandidateList final : public CandidateList {
@@ -585,49 +564,33 @@ class LiveCandidateList final : public CandidateList {
 class LiveActorActionPlan final : public LiveFrameWorld<ActorActionPlanHost> {
  public:
   LiveActorActionPlan(FrameContext& frame, VS::Battle::Ai::ActorAiState& state,
-                      ActionRequestRecord* result_workspace)
-      : LiveFrameWorld(frame),
-        state_(state),
-        initial_stats_(state.stats),
-        list_(state, VS::Battle::Ai::candidateExclusions),
-        result_workspace_(result_workspace) {}
-
-  LiveActorActionPlan(FrameContext& frame, VS::Battle::Ai::ActorAiState& state,
                       VS::Battle::Ai::PlanningWorkspace& workspace)
       : LiveFrameWorld(frame),
         state_(state),
         initial_stats_(state.stats),
-        workspace_(&workspace),
-        list_(state, workspace.exclusions),
-        result_workspace_(&workspace.result) {}
+        workspace_(workspace),
+        list_(state, workspace.exclusions) {}
 
   CandidateList& Candidates() override { return list_; }
   void ResetFallbackCache() override {
-    if (workspace_ != nullptr) {
-      workspace_->fallback_candidate_count = 0;
-      workspace_->fallback_slot_mask = 0;
-      return;
-    }
-    VS::Battle::Ai::fallbackCandidateCount = 0;
-    VS::Battle::Ai::fallbackSlotMask = 0;
+    workspace_.fallback_candidate_count = 0;
+    workspace_.fallback_slot_mask = 0;
   }
+  // Clears the deciding actor's configured actions for every member of the
+  // battle list the frame captured.
   bool ClearConfiguredExclusions() override {
+    const auto& planning = Frame().planning_actors;
+    if (!planning || planning->count > planning->entries.size() ||
+        !Frame().RoomBindingIsCurrent() ||
+        !ReadablePlanningRecord(initial_stats_)) {
+      return false;
+    }
+    const auto members = std::span(planning->entries).first(planning->count);
     for (int row = 0; row < kLimbActionRows; ++row) {
       for (int column = 0; column < kLimbActionColumns; ++column) {
-        std::size_t visited = 0;
-        for (auto* actor = VS::Battle::actors[0]; actor != nullptr;
-             actor = VS::Actors::ResolveLiveActorInstance(actor->next)) {
-          if (++visited > kBattleActorSlotCount ||
-              !ReadablePlanningRecord(actor) || actor->id < 0 ||
-              actor->id >= kBattleActorSlotCount ||
-              !ReadablePlanningRecord(initial_stats_)) {
-            return false;
-          }
-          const auto action =
-              initial_stats_->limb_actions[row][column].action_id;
-          if (!ClearExclusion(static_cast<unsigned>(actor->id), action)) {
-            return false;
-          }
+        const auto action = initial_stats_->limb_actions[row][column].action_id;
+        for (const auto& member : members) {
+          if (!ClearExclusion(member.actor_id, action)) return false;
         }
       }
     }
@@ -635,17 +598,10 @@ class LiveActorActionPlan final : public LiveFrameWorld<ActorActionPlanHost> {
   }
   std::uint8_t ActorId() const override { return state_.actor_id; }
   bool SnapshotStats() override {
-    if (workspace_ != nullptr) {
-      return SnapshotLivePlanningActorStats(workspace_->stats_snapshot);
-    }
-    return SnapshotLivePlanningActorStats();
+    return SnapshotLivePlanningActorStats(Frame(), workspace_.stats_snapshot);
   }
   void RestoreStats() noexcept override {
-    if (workspace_ != nullptr) {
-      RestoreLivePlanningActorStats(workspace_->stats_snapshot);
-      return;
-    }
-    RestoreLivePlanningActorStats();
+    RestoreLivePlanningActorStats(Frame(), workspace_.stats_snapshot);
   }
   void ResetReadiness() noexcept override {
     auto* room = Frame().RoomForMutation();
@@ -660,20 +616,11 @@ class LiveActorActionPlan final : public LiveFrameWorld<ActorActionPlanHost> {
                             state_.stats->action_recovery_timer};
   }
   void AdvanceSimulation(int step) override {
-    if (workspace_ != nullptr) {
-      AdvanceLivePlanningSimulation(Frame(), step, *workspace_);
-      return;
-    }
-    AdvanceLivePlanningSimulation(Frame(), step);
+    AdvanceLivePlanningSimulation(Frame(), step, workspace_);
   }
   void Enumerate(std::uint16_t threshold) override {
     Frame().roster = VS::Battle::Ai::CaptureLiveFrameRoster();
-    if (workspace_ != nullptr) {
-      EnumerateLiveActionCandidates(Frame(), &state_, threshold, *workspace_);
-    } else {
-      EnumerateLiveActionCandidates(Frame(), &state_, threshold,
-                                    result_workspace_);
-    }
+    EnumerateLiveActionCandidates(Frame(), &state_, threshold, workspace_);
   }
   void Sort() override { SortLiveActionCandidates(PlanView()); }
   std::optional<ActionCandidate> Ranked(std::size_t rank) const override {
@@ -710,22 +657,12 @@ class LiveActorActionPlan final : public LiveFrameWorld<ActorActionPlanHost> {
     return state_.allow_fallback_action != 0;
   }
   int FallbackCount() const override {
-    if (workspace_ != nullptr) return workspace_->fallback_candidate_count;
-    return VS::Battle::Ai::fallbackCandidateCount;
+    return workspace_.fallback_candidate_count;
   }
   std::optional<ActionCandidate> Fallback(std::size_t rank) const override {
-    const auto* fallback = workspace_ != nullptr
-                               ? workspace_->fallback
-                               : VS::Battle::Ai::fallbackCandidates;
-    if (rank >= kCandidateCapacity ||
-        !ReadablePlanningBytes(
-            fallback,
-            sizeof(VS::Battle::Ai::CandidateEntryView) * kCandidateCapacity,
-            alignof(VS::Battle::Ai::CandidateEntryView))) {
-      return std::nullopt;
-    }
-    return ActionCandidate(
-        std::bit_cast<ActionCandidate::Words>(fallback[rank]));
+    if (rank >= kCandidateCapacity) return std::nullopt;
+    return ActionCandidate(std::bit_cast<ActionCandidate::Words>(
+        std::span(workspace_.fallback)[rank]));
   }
   void Promote(int count) override {
     PromoteLiveRandomizedActionCandidate(PlanView(), count);
@@ -748,8 +685,10 @@ class LiveActorActionPlan final : public LiveFrameWorld<ActorActionPlanHost> {
         reinterpret_cast<VS::Battle::Ai::CandidateReadinessView*>(&state_));
   }
   bool BeginArenaAdjustment() override {
-    if (VS::Battle::Ai::arenaOrbit == nullptr) return false;
-    arena_actor_ = reinterpret_cast<const VS::Battle::Actor*>(state_.actor);
+    const auto& arena = Frame().arena_orbit;
+    Require(arena.has_value(), "Action plan requires its captured arena state");
+    if (*arena == nullptr) return false;
+    arena_actor_ = FrameActorBinding(Frame(), &state_).BattleActorForCapture();
     return true;
   }
   std::uint8_t ArenaProgress() const override {
@@ -764,27 +703,26 @@ class LiveActorActionPlan final : public LiveFrameWorld<ActorActionPlanHost> {
     State::SetLiveScriptFlag(kArenaProgressFlag, progress);
   }
   bool ArenaPlanSaved() const override {
-    Require(ReadablePlanningRecord(VS::Battle::Ai::arenaOrbit),
+    const auto* arena = Frame().ArenaForMutation();
+    Require(ReadablePlanningRecord(arena),
             "Action plan requires its current arena state");
-    return VS::Battle::Ai::arenaOrbit->plan_saved != 0;
+    return arena->plan_saved != 0;
   }
   std::optional<std::uint16_t> ArenaActorSubtype() const override {
     if (!ReadablePlanningRecord(arena_actor_)) return std::nullopt;
     return arena_actor_->sub_type;
   }
   void SetSavedPlanCount(std::uint8_t count) override {
-    Require(ReadablePlanningRecord(VS::Battle::Ai::arenaOrbit),
+    auto* arena = Frame().ArenaForMutation();
+    Require(ReadablePlanningRecord(arena),
             "Action plan requires writable arena state");
-    VS::Battle::Ai::arenaOrbit->saved_plan_count = count;
+    arena->saved_plan_count = count;
   }
 
  private:
   static constexpr int kArenaProgressFlag = 0xA6;
   using ExclusionRow = std::uint8_t[kCandidateExclusionBytes];
-  ExclusionRow* Exclusions() const {
-    return workspace_ != nullptr ? workspace_->exclusions
-                                 : VS::Battle::Ai::candidateExclusions;
-  }
+  ExclusionRow* Exclusions() const { return workspace_.exclusions; }
 
   VS::Battle::Ai::ActionPlanView* PlanView() {
     return reinterpret_cast<VS::Battle::Ai::ActionPlanView*>(&state_);
@@ -796,46 +734,43 @@ class LiveActorActionPlan final : public LiveFrameWorld<ActorActionPlanHost> {
   }
   VS::Battle::Ai::CandidateEntryView* PassRecord(std::size_t pass,
                                                  std::size_t rank) const {
-    auto* passes = workspace_ != nullptr
-                       ? workspace_->candidates
-                       : VS::Battle::Ai::planningPassCandidates;
-    constexpr auto kPassBytes = sizeof(*passes) * kActionPlanPassCount;
-    if (pass >= kActionPlanPassCount || rank >= kCandidateCapacity ||
-        !ReadablePlanningBytes(passes, kPassBytes,
-                               alignof(VS::Battle::Ai::CandidateEntryView)) ||
-        OverlappingPlanningBytes(passes, kPassBytes, &state_, sizeof(state_))) {
+    if (pass >= kActionPlanPassCount || rank >= kCandidateCapacity) {
       return nullptr;
     }
-    return &passes[pass][rank];
+    return &std::span(std::span(workspace_.candidates)[pass])[rank];
   }
 
   VS::Battle::Ai::ActorAiState& state_;
   const VS::Battle::ActorStats* initial_stats_;
-  VS::Battle::Ai::PlanningWorkspace* workspace_ = nullptr;
+  VS::Battle::Ai::PlanningWorkspace& workspace_;
   LiveCandidateList list_;
-  ActionRequestRecord* result_workspace_;
   const VS::Battle::Actor* arena_actor_ = nullptr;
 };
 
+// Reconciles a completed action through the frame captured at its entry: the
+// performer's AI state, gimmick kinds and target tiles come from that frame.
 class LiveCompletedActionPlan final : public CompletedActionPlanHost {
  public:
-  explicit LiveCompletedActionPlan(const ActionRequestRecord* request)
-      : request_(request) {}
-  explicit LiveCompletedActionPlan(
-      std::span<const CompletedActionTarget> targets)
-      : request_(nullptr), native_targets_(targets) {}
+  LiveCompletedActionPlan(const FrameContext& frame,
+                          const ActionRequestRecord* request)
+      : frame_(frame), request_(request) {}
+  LiveCompletedActionPlan(const FrameContext& frame,
+                          std::span<const CompletedActionTarget> targets)
+      : frame_(frame), request_(nullptr), native_targets_(targets) {}
 
   std::optional<bool> SelectPerformer(unsigned slot) override {
-    if (slot >= std::size(VS::Battle::Ai::actorAiStates)) return std::nullopt;
-    auto* state = std::span(VS::Battle::Ai::actorAiStates)[slot];
+    if (slot >= kFrameActorSlots || !frame_.RoomBindingIsCurrent()) {
+      return std::nullopt;
+    }
+    auto* state = frame_.Actor(slot);
     if (state == nullptr) return false;
     if (!ReadablePlanningRecord(state)) return std::nullopt;
     state_ = state;
     return true;
   }
   std::optional<ActionPlanCommand> PerformerCommand() const override {
-    const auto* actor =
-        reinterpret_cast<const VS::Battle::Actor*>(State().actor);
+    const FrameActorBinding binding(frame_, &State());
+    const auto* actor = binding.BattleActorForCapture();
     if (!ReadablePlanningRecord(actor)) return std::nullopt;
     return ActionPlanCommand{actor->command_opcode, actor->command_arg0};
   }
@@ -873,15 +808,19 @@ class LiveCompletedActionPlan final : public CompletedActionPlanHost {
   }
   std::optional<CompletedTargetObject> TargetObject(
       unsigned slot) const override {
-    if (slot >= std::size(VS::Field::gimmickInstances)) return std::nullopt;
-    const auto* object = std::span(VS::Field::gimmickInstances)[slot];
-    if (object == nullptr) return CompletedTargetObject{};
-    if (!Field::IsLiveGimmickPrefixReadable(object)) return std::nullopt;
-    return CompletedTargetObject{.present = true,
-                                 .kind = object->object_info.object_id};
+    if (!frame_.gimmicks) {
+      Core::Errorf("ai", "Completed action requires its captured gimmicks");
+      return std::nullopt;
+    }
+    if (slot >= frame_.gimmicks->size()) return std::nullopt;
+    const auto& object = (*frame_.gimmicks)[slot];
+    if (!object) return CompletedTargetObject{};
+    return CompletedTargetObject{.present = true, .kind = object->kind};
   }
   void ForgetTarget() override { ForgetLiveAiActionTarget(&State()); }
-  void RememberTarget() override { RememberLiveAiActionTarget(&State()); }
+  void RememberTarget() override {
+    RememberLiveAiActionTarget(frame_, &State());
+  }
 
  private:
   VS::Battle::Ai::ActorAiState& State() const {
@@ -890,52 +829,31 @@ class LiveCompletedActionPlan final : public CompletedActionPlanHost {
     return *state_;
   }
 
+  const FrameContext& frame_;
   const ActionRequestRecord* request_;
   std::optional<std::span<const CompletedActionTarget>> native_targets_;
   VS::Battle::Ai::ActorAiState* state_ = nullptr;
 };
 
-class LiveTargeting final : public ActionTargetingHost {
- public:
-  explicit LiveTargeting(const VS::Battle::Ai::ActorAiState& state)
-      : state_(state) {}
-
-  [[nodiscard]] int ActorId() const override { return state_.actor_id; }
-  [[nodiscard]] unsigned Classification(int actor_id) const override {
-    return state_.relations[actor_id].classification;
-  }
-  [[nodiscard]] std::optional<ActorResourceConditions> PeerConditions(
-      int actor_id) const override {
-    const VS::Battle::Ai::ActorAiState* peer =
-        VS::Battle::Ai::actorAiStates[actor_id];
-    if (peer == nullptr) return std::nullopt;
-    return ActorResourceConditions{
-        .status_restricted = (peer->resource_status_restricted & 1u) != 0,
-        .low_mp = (peer->low_mp & 1u) != 0,
-        .low_hp = (peer->low_hp & 1u) != 0};
-  }
-  [[nodiscard]] std::uint16_t ActionAiFlags(unsigned action) const override {
-    return std::bit_cast<std::uint16_t>(
-        VS::Battle::actionDefinitions[action].ai_flags);
-  }
-  [[nodiscard]] bool SlotExcludesSelf(int row, int column) const override {
-    return state_.action_slots[row][column].excludes_self != 0;
-  }
-
- private:
-  const VS::Battle::Ai::ActorAiState& state_;
-};
-
 class LiveFrameTargeting final : public ActionTargetingHost {
  public:
+  // Enumeration reads the deciding actor's relations from the roster captured
+  // for its plan. Readiness reads them from the state itself, as
+  // func_800E4CF4 does, because perception decays them in the same pass.
+  enum class Relations : std::uint8_t { kCaptured, kDecidingState };
+
   LiveFrameTargeting(const VS::Battle::Ai::FrameContext& frame,
-                     const VS::Battle::Ai::ActorAiState& state)
-      : frame_(frame), state_(state) {}
+                     const VS::Battle::Ai::ActorAiState& state,
+                     Relations relations = Relations::kCaptured)
+      : frame_(frame), state_(state), relations_(relations) {}
 
   int ActorId() const override { return state_.actor_id; }
   unsigned Classification(int actor_id) const override {
     Require(actor_id >= 0 && actor_id < kCandidateTargetSlots,
             "AI target classification requires a valid actor ID");
+    if (relations_ == Relations::kDecidingState) {
+      return state_.relations[actor_id].classification;
+    }
     const auto& deciding = TargetAi(state_.actor_id);
     if (!deciding) {
       VS::Core::Errorf("ai",
@@ -971,6 +889,7 @@ class LiveFrameTargeting final : public ActionTargetingHost {
 
   const VS::Battle::Ai::FrameContext& frame_;
   const VS::Battle::Ai::ActorAiState& state_;
+  Relations relations_;
 };
 
 class LiveActionUsability final : public ActionUsabilityHost {
@@ -1131,9 +1050,8 @@ class LiveFallbackActionSelection final : public FallbackActionHost {
 
 class LivePlanningSimulation final : public PlanningSimulationHost {
  public:
-  explicit LivePlanningSimulation(
-      VS::Battle::Ai::FrameContext& frame,
-      VS::Battle::Ai::PlanningWorkspace* workspace = nullptr)
+  LivePlanningSimulation(VS::Battle::Ai::FrameContext& frame,
+                         VS::Battle::Ai::PlanningWorkspace& workspace)
       : frame_(frame), workspace_(workspace) {
     if (!frame_.planning_actors) {
       VS::Core::Errorf("ai", "Planning simulation requires captured actors: %s",
@@ -1148,7 +1066,7 @@ class LivePlanningSimulation final : public PlanningSimulationHost {
       const auto& actor = actors.entries[index];
       actor_ids_[index] = actor.actor_id;
       actor_bindings_[index] = actor.binding;
-      if (auto* state = VS::Battle::Ai::actorAiStates[actor.actor_id]) {
+      if (auto* state = frame_.Actor(actor.actor_id)) {
         actor_states_[index].emplace(frame_, state);
       }
     }
@@ -1169,12 +1087,12 @@ class LivePlanningSimulation final : public PlanningSimulationHost {
       std::size_t index) const override {
     if (index >= count_) return std::nullopt;
     auto& actor = ActorAt(index);
-    if (workspace_ != nullptr &&
-        workspace_->simulated_stats_initialized[index]) {
-      if (workspace_->simulated_actor_ids[index] != actor_ids_[index]) {
+    if (std::span(workspace_.simulated_stats_initialized)[index]) {
+      if (std::span(workspace_.simulated_actor_ids)[index] !=
+          actor_ids_[index]) {
         return std::nullopt;
       }
-      return workspace_->simulated_stats[index];
+      return std::span(workspace_.simulated_stats)[index];
     }
     const auto* stats = actor.stats;
     if (!ReadablePlanningRecord(stats)) return std::nullopt;
@@ -1189,34 +1107,17 @@ class LivePlanningSimulation final : public PlanningSimulationHost {
     }
     std::copy_n(std::begin(stats->status_timers), result.status_timers.size(),
                 result.status_timers.begin());
-    if (workspace_ != nullptr) {
-      workspace_->simulated_stats[index] = result;
-      workspace_->simulated_actor_ids[index] = actor_ids_[index];
-      workspace_->simulated_stats_initialized[index] = true;
-    }
+    std::span(workspace_.simulated_stats)[index] = result;
+    std::span(workspace_.simulated_actor_ids)[index] = actor_ids_[index];
+    std::span(workspace_.simulated_stats_initialized)[index] = true;
     return result;
   }
   void WriteActor(std::size_t index,
                   const PlanningSimulationStats& result) override {
-    if (workspace_ != nullptr) {
-      static_cast<void>(ActorAt(index));
-      Require(index < count_ &&
-                  workspace_->simulated_stats_initialized[index] &&
-                  workspace_->simulated_actor_ids[index] == actor_ids_[index],
-              "Planning simulation requires its captured projection");
-      workspace_->simulated_stats[index] = result;
-      return;
-    }
-    auto& actor = ActorAt(index);
-    Require(ReadablePlanningRecord(actor.stats),
-            "Planning simulation requires writable captured actor stats");
-    auto& stats = *actor.stats;
-    stats.current_hp = result.hp.value;
-    stats.current_mp = result.mp.value;
-    stats.statuses = std::bit_cast<std::int32_t>(result.statuses);
-    for (std::size_t limb = 0; limb < result.limbs.size(); ++limb) {
-      std::span(stats.limbs)[limb].hp = result.limbs[limb].value;
-    }
+    static_cast<void>(ActorAt(index));
+    Require(Projected(index),
+            "Planning simulation requires its captured projection");
+    std::span(workspace_.simulated_stats)[index] = result;
   }
   bool RefreshRestrictions(std::size_t index) override {
     if (index >= count_) return false;
@@ -1225,45 +1126,39 @@ class LivePlanningSimulation final : public PlanningSimulationHost {
     state_ = &binding->RequireCurrent();
     if (!ReadablePlanningRecord(state_) ||
         !ReadablePlanningRecord(state_->actor) ||
-        !ReadablePlanningRecord(state_->actor->stats)) {
+        !ReadablePlanningRecord(state_->actor->stats) || !Projected(index)) {
       return false;
     }
-    if (workspace_ != nullptr) {
-      if (!workspace_->simulated_stats_initialized[index] ||
-          workspace_->simulated_actor_ids[index] != actor_ids_[index]) {
-        return false;
-      }
-      auto& actor = ActorAt(index);
-      if (!ReadablePlanningRecord(actor.stats)) return false;
-      const auto conditions = RefreshAiResourceRestrictions(
-          ResourcesOf(*actor.stats, &workspace_->simulated_stats[index]),
-          state_->max_spell_cost);
-      state_->resource_status_restricted = conditions.status_restricted ? 1 : 0;
-      state_->low_mp = conditions.low_mp ? 1 : 0;
-      state_->low_hp = conditions.low_hp ? 1 : 0;
-      return true;
-    }
-    RefreshLiveAiResourceRestrictions(state_);
+    auto& actor = ActorAt(index);
+    if (!ReadablePlanningRecord(actor.stats)) return false;
+    const auto conditions = RefreshAiResourceRestrictions(
+        ResourcesOf(*actor.stats,
+                    &std::span(workspace_.simulated_stats)[index]),
+        state_->max_spell_cost);
+    state_->resource_status_restricted = conditions.status_restricted ? 1 : 0;
+    state_->low_mp = conditions.low_mp ? 1 : 0;
+    state_->low_hp = conditions.low_hp ? 1 : 0;
     return true;
   }
   bool RefreshSlot(std::size_t index, int row, int column) override {
-    if (workspace_ != nullptr) {
-      if (index >= count_ || state_ == nullptr ||
-          !workspace_->simulated_stats_initialized[index] ||
-          workspace_->simulated_actor_ids[index] != actor_ids_[index]) {
-        return false;
-      }
-      auto& actor = ActorAt(index);
-      if (!ReadablePlanningRecord(actor.stats)) return false;
-      LiveActionUsability usability(*state_, *actor.stats,
-                                    &workspace_->simulated_stats[index]);
-      return RefreshAiActionUsability(usability, row, column).has_value();
+    if (index >= count_ || state_ == nullptr || !Projected(index)) {
+      return false;
     }
-    static_cast<void>(RefreshLiveAiActionUsability(state_, row, column));
-    return true;
+    auto& actor = ActorAt(index);
+    if (!ReadablePlanningRecord(actor.stats)) return false;
+    LiveActionUsability usability(
+        *state_, *actor.stats, &std::span(workspace_.simulated_stats)[index]);
+    return RefreshAiActionUsability(usability, row, column).has_value();
   }
 
  private:
+  bool Projected(std::size_t index) const {
+    return index < count_ &&
+           std::span(workspace_.simulated_stats_initialized)[index] &&
+           std::span(workspace_.simulated_actor_ids)[index] ==
+               actor_ids_[index];
+  }
+
   VS::Battle::Actor& ActorAt(std::size_t index) const {
     Require(index < count_,
             "Planning simulation requires a captured actor index");
@@ -1287,7 +1182,7 @@ class LivePlanningSimulation final : public PlanningSimulationHost {
   std::array<std::optional<VS::Battle::Ai::FrameActorBinding>,
              kBattleActorSlotCount>
       actor_states_{};
-  VS::Battle::Ai::PlanningWorkspace* workspace_;
+  VS::Battle::Ai::PlanningWorkspace& workspace_;
   std::size_t count_ = 0;
   VS::Battle::Ai::ActorAiState* state_ = nullptr;
 };
@@ -1296,16 +1191,8 @@ class LiveCandidateEnumeration final : public CandidateEnumerationHost {
  public:
   LiveCandidateEnumeration(VS::Battle::Ai::FrameContext& frame,
                            VS::Battle::Ai::ActorAiState& state,
-                           ActionRequestRecord* result_workspace)
-      : frame_(frame), state_(state), result_workspace_(result_workspace) {}
-
-  LiveCandidateEnumeration(VS::Battle::Ai::FrameContext& frame,
-                           VS::Battle::Ai::ActorAiState& state,
                            VS::Battle::Ai::PlanningWorkspace& workspace)
-      : frame_(frame),
-        state_(state),
-        result_workspace_(&workspace.result),
-        workspace_(&workspace) {}
+      : frame_(frame), state_(state), workspace_(workspace) {}
 
   std::optional<EnumerationSlot> ReadSlot(int row, int column) override {
     if (!ReadablePlanningRecord(state_.stats)) return std::nullopt;
@@ -1366,15 +1253,9 @@ class LiveCandidateEnumeration final : public CandidateEnumerationHost {
     return *affects;
   }
   bool Excluded(unsigned target, unsigned action) const override {
-    const auto* exclusions = workspace_ != nullptr
-                                 ? workspace_->exclusions
-                                 : VS::Battle::Ai::candidateExclusions;
-    Require(ReadablePlanningBytes(
-                exclusions,
-                std::size_t{kCandidateTargetSlots} * kActionDefinitionCount,
-                alignof(std::uint8_t)),
-            "AI enumeration requires a complete exclusion table");
-    return exclusions[target][action] != 0;
+    Require(target < kCandidateTargetSlots && action < kActionDefinitionCount,
+            "AI enumeration requires a bounded exclusion entry");
+    return std::span(std::span(workspace_.exclusions)[target])[action] != 0;
   }
   CandidateEnumerationKind Kind(int row, int column) const override {
     return static_cast<CandidateEnumerationKind>(
@@ -1401,7 +1282,7 @@ class LiveCandidateEnumeration final : public CandidateEnumerationHost {
     const auto* definition =
         action ? &VS::Battle::actionDefinitions[*action] : nullptr;
     if (!EvaluateLiveActionCandidateInContext(
-            &frame_, result_workspace_, &state_, &record,
+            frame_, &workspace_.result, &state_, &record,
             static_cast<int>(kind), definition)) {
       return false;
     }
@@ -1410,21 +1291,12 @@ class LiveCandidateEnumeration final : public CandidateEnumerationHost {
   }
   void Cache(const ActionCandidate& candidate, unsigned action) override {
     const auto record = RecordOf(candidate);
-    if (workspace_ != nullptr) {
-      CacheLiveFallbackActionCandidate(
-          &record, &VS::Battle::actionDefinitions[action], *workspace_);
-    } else {
-      CacheLiveFallbackActionCandidate(&record,
-                                       &VS::Battle::actionDefinitions[action]);
-    }
+    CacheLiveFallbackActionCandidate(
+        &record, &VS::Battle::actionDefinitions[action], workspace_);
   }
   void Append(const ActionCandidate& candidate) override {
     const auto record = RecordOf(candidate);
-    if (workspace_ != nullptr) {
-      AppendLiveActionCandidate(&state_, &record, *workspace_);
-    } else {
-      AppendLiveActionCandidate(&state_, &record);
-    }
+    AppendLiveActionCandidate(&state_, &record, workspace_);
   }
   int Random() override { return VS::Core::NextBiosRand(); }
 
@@ -1449,8 +1321,7 @@ class LiveCandidateEnumeration final : public CandidateEnumerationHost {
 
   VS::Battle::Ai::FrameContext& frame_;
   VS::Battle::Ai::ActorAiState& state_;
-  ActionRequestRecord* result_workspace_;
-  VS::Battle::Ai::PlanningWorkspace* workspace_ = nullptr;
+  VS::Battle::Ai::PlanningWorkspace& workspace_;
   std::size_t next_target_ = 0;
   std::optional<unsigned> current_id_;
 };
@@ -1461,9 +1332,8 @@ class LiveCandidateReadiness final
   LiveCandidateReadiness(FrameContext& frame,
                          VS::Battle::Ai::ActorAiState& state)
       : LiveFrameWorld(frame), state_(state) {
-    for (std::size_t index = 0;
-         index < std::size(VS::Battle::Ai::actorAiStates); ++index) {
-      if (VS::Battle::Ai::actorAiStates[index] == &state_) slot_ = index;
+    for (std::size_t index = 0; index < kFrameActorSlots; ++index) {
+      if (Frame().actors[index] == &state_) slot_ = index;
     }
   }
   int Count() const override { return Valid() ? state_.candidate_count : -1; }
@@ -1488,7 +1358,8 @@ class LiveCandidateReadiness final
   std::optional<bool> CanAffect(std::size_t handle, unsigned target) override {
     const auto* record = Record(handle);
     if (record == nullptr) return std::nullopt;
-    const LiveFrameTargeting host(Frame(), state_);
+    const LiveFrameTargeting host(
+        Frame(), state_, LiveFrameTargeting::Relations::kDecidingState);
     const auto result = CanAiActionAffectActor(host, CandidateOf(record),
                                                static_cast<int>(target));
     return Valid() ? result : std::nullopt;
@@ -1535,13 +1406,8 @@ class LiveCandidateReadiness final
   }
   std::optional<bool> HasHostileActor() const override {
     constexpr unsigned kHostile = 3;
-    if (!Valid() || !Frame().roster ||
-        state_.actor_id >= Frame().RosterInputs().target_ai.size()) {
-      return std::nullopt;
-    }
+    if (!Valid() || !Frame().roster) return std::nullopt;
     const auto& roster = Frame().RosterInputs();
-    const auto& deciding = roster.target_ai[state_.actor_id];
-    if (!deciding) return std::nullopt;
     for (const auto slot : roster.order.Ids()) {
       if (slot >= roster.actor_ids.size()) {
         return std::nullopt;
@@ -1553,8 +1419,7 @@ class LiveCandidateReadiness final
       if (actor_id < 0 || actor_id >= kCandidateTargetSlots) {
         return std::nullopt;
       }
-      if (deciding->classifications[static_cast<std::size_t>(actor_id)] ==
-          kHostile) {
+      if (state_.relations[actor_id].classification == kHostile) {
         return true;
       }
     }
@@ -1567,9 +1432,10 @@ class LiveCandidateReadiness final
   }
 
  private:
+  // The state must still occupy the slot the frame captured it in.
   bool Valid() const {
     return ReadablePlanningRecord(&state_) && Frame().RoomBindingIsCurrent() &&
-           (!slot_ || VS::Battle::Ai::actorAiStates[*slot_] == &state_);
+           (!slot_ || Frame().Actor(*slot_) == &state_);
   }
   VS::Battle::Ai::ActionCandidateRecord* Record(std::size_t handle) const {
     auto* record =
@@ -1582,7 +1448,7 @@ class LiveCandidateReadiness final
 
 void RunLivePlanningSimulation(VS::Battle::Ai::FrameContext& frame,
                                std::int32_t time_step,
-                               VS::Battle::Ai::PlanningWorkspace* workspace) {
+                               VS::Battle::Ai::PlanningWorkspace& workspace) {
   Require(frame.room.has_value(),
           "Planning simulation requires captured room inputs");
   LivePlanningSimulation host(frame, workspace);
@@ -1597,13 +1463,6 @@ void RunLivePlanningSimulation(VS::Battle::Ai::FrameContext& frame,
           "Planning simulation refused invalid actor inputs");
 }
 }  // namespace
-
-bool ApplyLiveSimulatedActionResults(
-    std::span<VS::Battle::Ai::ActionTiming, kBattleActorSlotCount> rows) {
-  return ApplyLiveSimulatedActionResults(
-      reinterpret_cast<ActionRequestRecord*>(VS::Battle::Ai::planningWorkspace),
-      rows);
-}
 
 bool ApplyLiveSimulatedActionResults(
     ActionRequestRecord* result_workspace,
@@ -1661,14 +1520,13 @@ std::optional<TargetPoint> CaptureLiveCandidateTargetPosition(
   return TargetPoint{position.x, position.y, position.z};
 }
 
-namespace {
-bool SimulateLiveActionCandidateInContext(
-    const FrameContext* frame, ActionRequestRecord* result_workspace,
+bool SimulateLiveActionCandidate(
+    const FrameContext& frame, ActionRequestRecord* result_workspace,
     VS::Battle::Ai::ActorAiState* state,
     std::span<VS::Battle::Ai::ActionTiming, kBattleActorSlotCount> rows,
     const VS::Battle::Ai::ActionCandidateRecord* candidate,
     CandidateSimulationMode mode) {
-  if (frame != nullptr && !frame->RoomBindingIsCurrent()) {
+  if (!frame.RoomBindingIsCurrent()) {
     return RefusePlanning("AI simulation requires a current frame context");
   }
   if (!ReadablePlanningRecord(state) || !ReadablePlanningRecord(candidate) ||
@@ -1691,43 +1549,6 @@ bool SimulateLiveActionCandidateInContext(
   LiveCandidateSimulation host(frame, result_workspace, *state, rows);
   return SimulateActionCandidate(host, CandidateOf(candidate), mode);
 }
-}  // namespace
-
-bool SimulateLiveActionCandidate(
-    VS::Battle::Ai::ActorAiState* state,
-    std::span<VS::Battle::Ai::ActionTiming, kBattleActorSlotCount> rows,
-    const VS::Battle::Ai::ActionCandidateRecord* candidate,
-    CandidateSimulationMode mode) {
-  return SimulateLiveActionCandidate(
-      reinterpret_cast<ActionRequestRecord*>(VS::Battle::Ai::planningWorkspace),
-      state, rows, candidate, mode);
-}
-
-bool SimulateLiveActionCandidate(
-    const FrameContext& frame, ActionRequestRecord* result_workspace,
-    VS::Battle::Ai::ActorAiState* state,
-    std::span<VS::Battle::Ai::ActionTiming, kBattleActorSlotCount> rows,
-    const VS::Battle::Ai::ActionCandidateRecord* candidate,
-    CandidateSimulationMode mode) {
-  return SimulateLiveActionCandidateInContext(&frame, result_workspace, state,
-                                              rows, candidate, mode);
-}
-
-bool SimulateLiveActionCandidate(
-    ActionRequestRecord* result_workspace, VS::Battle::Ai::ActorAiState* state,
-    std::span<VS::Battle::Ai::ActionTiming, kBattleActorSlotCount> rows,
-    const VS::Battle::Ai::ActionCandidateRecord* candidate,
-    CandidateSimulationMode mode) {
-  return SimulateLiveActionCandidateInContext(nullptr, result_workspace, state,
-                                              rows, candidate, mode);
-}
-
-bool UpdateLiveCandidateHitWeight(
-    VS::Battle::Ai::ActionCandidateRecord* candidate) {
-  return UpdateLiveCandidateHitWeight(
-      reinterpret_cast<ActionRequestRecord*>(VS::Battle::Ai::planningWorkspace),
-      candidate);
-}
 
 bool UpdateLiveCandidateHitWeight(
     ActionRequestRecord* result_workspace,
@@ -1747,40 +1568,12 @@ bool UpdateLiveCandidateHitWeight(
 }
 
 bool EvaluateLiveActionCandidate(
-    VS::Battle::Ai::ActorAiState* state,
-    VS::Battle::Ai::ActionCandidateRecord* candidate, int simulation_mode,
-    const ActionDefinition* action) {
-  return EvaluateLiveActionCandidate(
-      reinterpret_cast<ActionRequestRecord*>(VS::Battle::Ai::planningWorkspace),
-      state, candidate, simulation_mode, action);
-}
-
-bool EvaluateLiveActionCandidate(
-    ActionRequestRecord* result_workspace, VS::Battle::Ai::ActorAiState* state,
-    VS::Battle::Ai::ActionCandidateRecord* candidate, int simulation_mode,
-    const ActionDefinition* action) {
-  return EvaluateLiveActionCandidateInContext(
-      nullptr, result_workspace, state, candidate, simulation_mode, action);
-}
-
-bool EvaluateLiveActionCandidate(
     VS::Battle::Ai::FrameContext& frame, ActionRequestRecord* result_workspace,
     VS::Battle::Ai::ActorAiState* state,
     VS::Battle::Ai::ActionCandidateRecord* candidate, int simulation_mode,
     const ActionDefinition* action) {
   return EvaluateLiveActionCandidateInContext(
-      &frame, result_workspace, state, candidate, simulation_mode, action);
-}
-
-int LiveActorStatusConditionScore(const VS::Battle::Ai::ActionTiming* row) {
-  Require(row != nullptr && ReadablePlanningRecord(row),
-          "AI actor status score requires a condition row");
-  const VS::Battle::Ai::ActorAiState* state =
-      VS::Battle::Ai::actorAiStates[row->actor_id];
-  Require(state != nullptr,
-          "AI actor status score requires the actor's AI state");
-  return ActorStatusConditionScore(SimulationConditionOf(*row),
-                                   state->max_spell_cost != 0);
+      frame, result_workspace, state, candidate, simulation_mode, action);
 }
 
 int LiveActorHpRatio(const VS::Battle::Ai::ActionTiming* rows, int id) {
@@ -1849,9 +1642,10 @@ void LiveCandidateRanking::Apply() {
   std::ranges::copy(std::span(order).first(entries_.size()), entries_.begin());
 }
 
-void RememberLiveAiActionTarget(VS::Battle::Ai::ActorAiState* state) {
+void RememberLiveAiActionTarget(const FrameContext& frame,
+                                VS::Battle::Ai::ActorAiState* state) {
   Require(state != nullptr, "AI target memory requires an actor state");
-  LiveTargetMemory host(*state);
+  LiveTargetMemory host(frame, *state);
   Require(RememberAiActionTarget(host).has_value(),
           "AI target memory requires a ranked, placed target");
 }
@@ -1894,15 +1688,6 @@ void ApplyLiveSimulatedStatDelta(std::int16_t* value,
 
 void AppendLiveActionCandidate(
     VS::Battle::Ai::ActorAiState* state,
-    const VS::Battle::Ai::ActionCandidateRecord* candidate) {
-  Require(state != nullptr, "AI candidate append requires an actor state");
-  LiveCandidateList list(*state, VS::Battle::Ai::candidateExclusions);
-  Require(AppendActionCandidate(list, CandidateOf(candidate)).has_value(),
-          "AI candidate append requires a valid count and exclusion table");
-}
-
-void AppendLiveActionCandidate(
-    VS::Battle::Ai::ActorAiState* state,
     const VS::Battle::Ai::ActionCandidateRecord* candidate,
     VS::Battle::Ai::PlanningWorkspace& workspace) {
   Require(state != nullptr, "AI candidate append requires an actor state");
@@ -1929,78 +1714,32 @@ void CopyLivePlanningActorStats(const VS::Battle::ActorStats* source,
           std::span<VS::Battle::ActorStats, 1>(destination, 1)));
 }
 
-bool SnapshotLivePlanningActorStats() {
-  if (!liveStatsSnapshot.bytes.empty() ||
-      VS::Battle::Ai::planningStatsSnapshot != nullptr) {
-    return RefusePlanning("AI stat capture is already active");
+bool SnapshotLivePlanningActorStats(
+    const FrameContext& frame, std::optional<PlanningStatsSnapshot>& snapshot) {
+  if (snapshot) return RefusePlanning("AI stat capture is already active");
+  const auto actors = ReadPlanningStatsRows(frame);
+  if (!actors || actors->retired != 0) {
+    return RefusePlanning("AI stat capture requires the captured actor list");
   }
-  if (!SnapshotLivePlanningActorStats(liveStatsSnapshot)) return false;
-  VS::Battle::Ai::planningStatsSnapshot =
-      reinterpret_cast<VS::Battle::ActorStats*>(liveStatsSnapshot.bytes.data());
-  return true;
-}
-
-bool SnapshotLivePlanningActorStats(PlanningStatsSnapshot& snapshot) {
-  if (!snapshot.bytes.empty()) {
-    return RefusePlanning("AI stat capture is already active");
-  }
-  auto* storage = static_cast<std::byte*>(
-      Core::Memory::AllocateLiveFromHighEnd(kPlanningStatsTableBytes));
-  if (storage == nullptr) {
-    return RefusePlanning("AI stat capture has no snapshot storage");
-  }
-  snapshot = {.bytes = std::span<std::byte>(storage, kPlanningStatsTableBytes)};
-  std::array<PlanningActorStats, kBattleActorSlotCount> rows{};
-  const auto actors = ReadPlanningStatsRows(rows, snapshot);
-  if (actors && SnapshotPlanningActorStats(snapshot, *actors)) {
+  if (SnapshotPlanningActorStats(snapshot.emplace(), actors->Live())) {
     return true;
   }
-  Core::Memory::FreeLiveFromHighEnd(storage);
-  snapshot = {};
-  return RefusePlanning("AI stat capture requires a valid disjoint actor list");
+  snapshot.reset();
+  return RefusePlanning("AI stat capture requires a valid actor list");
 }
 
-void RestoreLivePlanningActorStats() {
-  const auto storage = liveStatsSnapshot.bytes;
-  Require(!storage.empty() &&
-              reinterpret_cast<std::byte*>(
-                  VS::Battle::Ai::planningStatsSnapshot) == storage.data(),
-          "AI stat restore requires its live snapshot allocation");
-  RestoreLivePlanningActorStats(liveStatsSnapshot);
-  VS::Battle::Ai::planningStatsSnapshot = nullptr;
-}
-
-void RestoreLivePlanningActorStats(PlanningStatsSnapshot& snapshot) {
-  const auto storage = snapshot.bytes;
-  const auto allocation = Core::Memory::LivePayloadContaining(storage.data());
-  Require(!storage.empty() && allocation.has_value() &&
-              allocation->data() == storage.data() &&
-              allocation->size() >= kPlanningStatsTableBytes &&
-              storage.size() == kPlanningStatsTableBytes,
-          "AI stat restore requires its live snapshot allocation");
-  std::array<PlanningActorStats, kBattleActorSlotCount> rows{};
-  const auto actors = ReadPlanningStatsRows(rows, snapshot);
-  Require(actors.has_value() && RestorePlanningActorStats(snapshot, *actors),
+void RestoreLivePlanningActorStats(
+    const FrameContext& frame, std::optional<PlanningStatsSnapshot>& snapshot) {
+  if (!snapshot) FailContract("AI stat restore requires an active capture");
+  const auto actors = ReadPlanningStatsRows(frame);
+  if (!actors) FailContract("AI stat restore requires the captured actor list");
+  if (actors->retired != 0) {
+    VS::Core::Debugf("ai", "AI stat restore skips %zu retired actors",
+                     actors->retired);
+  }
+  Require(RestorePlanningActorStats(*snapshot, actors->Live()),
           "AI stat restore requires a valid captured actor list");
-  Core::Memory::FreeLiveFromHighEnd(storage.data());
-  snapshot = {};
-}
-
-void BuildLiveActorActionPlan(VS::Battle::Ai::FrameContext& frame,
-                              VS::Battle::Ai::ActorAiState* state) {
-  BuildLiveActorActionPlan(frame, state,
-                           reinterpret_cast<ActionRequestRecord*>(
-                               VS::Battle::Ai::planningWorkspace));
-}
-
-void BuildLiveActorActionPlan(VS::Battle::Ai::FrameContext& frame,
-                              VS::Battle::Ai::ActorAiState* state,
-                              ActionRequestRecord* result_workspace) {
-  Require(ReadablePlanningRecord(state),
-          "Action planning requires a complete deciding actor state");
-  LiveActorActionPlan host(frame, *state, result_workspace);
-  Require(BuildActorActionPlan(host),
-          "Actor action planning refused invalid inputs");
+  snapshot.reset();
 }
 
 void BuildLiveActorActionPlan(VS::Battle::Ai::FrameContext& frame,
@@ -2014,7 +1753,8 @@ void BuildLiveActorActionPlan(VS::Battle::Ai::FrameContext& frame,
           "Actor action planning refused invalid inputs");
 }
 
-void ReconcileLiveCompletedActionPlan(const ActionRequestRecord* request) {
+void ReconcileLiveCompletedActionPlan(const FrameContext& frame,
+                                      const ActionRequestRecord* request) {
   std::optional<CompletedAction> action;
   if (request != nullptr) {
     Require(ReadablePlanningBytes(request, kTargetOffset,
@@ -2026,12 +1766,13 @@ void ReconcileLiveCompletedActionPlan(const ActionRequestRecord* request) {
         .performer_targets_position =
             request->primary_target.targets_position != 0};
   }
-  LiveCompletedActionPlan host(request);
+  LiveCompletedActionPlan host(frame, request);
   Require(ReconcileCompletedActionPlan(action, host),
           "Completed action reconciliation refused invalid input");
 }
 
-void ReconcileLiveCompletedCombatAction(const CombatActionResult& result) {
+void ReconcileLiveCompletedCombatAction(const FrameContext& frame,
+                                        const CombatActionResult& result) {
   const auto source = LiveCombatTarget(result.source);
   const CompletedAction action{
       .action_id = result.intent.action,
@@ -2047,39 +1788,9 @@ void ReconcileLiveCompletedCombatAction(const CombatActionResult& result) {
          .retired = std::holds_alternative<CombatActorTarget>(hit.target) &&
                     target.targets_position});
   }
-  LiveCompletedActionPlan host(targets);
+  LiveCompletedActionPlan host(frame, targets);
   Require(ReconcileCompletedActionPlan(action, host),
           "Completed combat reconciliation refused invalid input");
-}
-
-void EnumerateLiveActionCandidates(VS::Battle::Ai::ActorAiState* state,
-                                   std::int32_t readiness_threshold) {
-  VS::Battle::Ai::FrameContext frame;
-  frame.room_generation =
-      VS::Battle::Ai::CaptureLiveFrameContinuation().room_generation;
-  VS::Battle::Ai::CaptureLiveFrameActorBindings(frame);
-  frame.roster = VS::Battle::Ai::CaptureLiveFrameRoster();
-  EnumerateLiveActionCandidates(frame, state, readiness_threshold);
-}
-
-void EnumerateLiveActionCandidates(VS::Battle::Ai::FrameContext& frame,
-                                   VS::Battle::Ai::ActorAiState* state,
-                                   std::int32_t readiness_threshold) {
-  EnumerateLiveActionCandidates(frame, state, readiness_threshold,
-                                reinterpret_cast<ActionRequestRecord*>(
-                                    VS::Battle::Ai::planningWorkspace));
-}
-
-void EnumerateLiveActionCandidates(VS::Battle::Ai::FrameContext& frame,
-                                   VS::Battle::Ai::ActorAiState* state,
-                                   std::int32_t readiness_threshold,
-                                   ActionRequestRecord* result_workspace) {
-  Require(ReadablePlanningRecord(state),
-          "AI enumeration requires a complete deciding actor state");
-  LiveCandidateEnumeration host(frame, *state, result_workspace);
-  Require(EnumerateActionCandidates(
-              static_cast<std::uint16_t>(readiness_threshold), host),
-          "AI candidate enumeration refused invalid planning inputs");
 }
 
 void EnumerateLiveActionCandidates(
@@ -2094,38 +1805,18 @@ void EnumerateLiveActionCandidates(
           "AI candidate enumeration refused invalid planning inputs");
 }
 
-void AdvanceLivePlanningSimulation(std::int32_t time_step) {
-  VS::Battle::Ai::FrameContext frame;
-  frame.room_generation =
-      VS::Battle::Ai::CaptureLiveFrameContinuation().room_generation;
-  frame.room =
-      VS::Battle::Ai::CaptureFrameRoomInputs(VS::Battle::Ai::roomAiState);
-  VS::Battle::Ai::CaptureLiveFrameActorBindings(frame);
-  frame.planning_actors = VS::Battle::Ai::CaptureLiveFramePlanningActors();
-  AdvanceLivePlanningSimulation(frame, time_step);
-}
-
-void AdvanceLivePlanningSimulation(VS::Battle::Ai::FrameContext& frame,
-                                   std::int32_t time_step) {
-  RunLivePlanningSimulation(frame, time_step, nullptr);
-}
-
 void AdvanceLivePlanningSimulation(VS::Battle::Ai::FrameContext& frame,
                                    std::int32_t time_step,
                                    PlanningWorkspace& workspace) {
-  RunLivePlanningSimulation(frame, time_step, &workspace);
-}
-
-void InvalidateLivePlanningStatsSnapshot() {
-  liveStatsSnapshot = {};
-  VS::Battle::Ai::planningStatsSnapshot = nullptr;
+  RunLivePlanningSimulation(frame, time_step, workspace);
 }
 
 bool CanLiveAiActionAffectActor(
+    const VS::Battle::Ai::FrameContext& frame,
     const VS::Battle::Ai::ActorAiState* state,
     const VS::Battle::Ai::ActionCandidateRecord* candidate, int actor_id) {
   Require(state != nullptr, "AI target eligibility requires an actor state");
-  const LiveTargeting host(*state);
+  const LiveFrameTargeting host(frame, *state);
   const std::optional<bool> affects =
       CanAiActionAffectActor(host, CandidateOf(candidate), actor_id);
   Require(affects.has_value(),
@@ -2171,77 +1862,15 @@ int VS::Battle::Ai::RefreshActionCandidateReadinessEntry(
       .value_or(false);
 }
 
-void VS::Battle::Ai::ApplySimulatedActionResultsEntry(
-    VS::Battle::Ai::ActionTiming* rows) {
-  if (rows == nullptr) return;
-  static_cast<void>(VS::Battle::Ai::ApplyLiveSimulatedActionResults(
-      std::span<VS::Battle::Ai::ActionTiming,
-                VS::Battle::Ai::kBattleActorSlotCount>(
-          rows, VS::Battle::Ai::kBattleActorSlotCount)));
-}
-
-void VS::Battle::Ai::SimulateActionCandidateEntry(
-    VS::Battle::Ai::ActorAiState* state, VS::Battle::Ai::ActionTiming* rows,
-    VS::Battle::Ai::ActionCandidateRecord* candidate, int mode) {
-  constexpr int kAimedMode = 3;
-  if (rows != nullptr &&
-      VS::Battle::Ai::SimulateLiveActionCandidate(
-          state,
-          std::span<VS::Battle::Ai::ActionTiming,
-                    VS::Battle::Ai::kBattleActorSlotCount>(
-              rows, VS::Battle::Ai::kBattleActorSlotCount),
-          candidate,
-          mode == kAimedMode
-              ? VS::Battle::Ai::CandidateSimulationMode::kAimed
-              : VS::Battle::Ai::CandidateSimulationMode::kLimb)) {
-    return;
-  }
-  VS::Core::Errorf("ai", "AI candidate simulation entry refused invalid input");
-  std::abort();
-}
-
-void VS::Battle::Ai::UpdateCandidateHitWeightEntry(
-    VS::Battle::Ai::ActionCandidateRecord* candidate) {
-  if (VS::Battle::Ai::UpdateLiveCandidateHitWeight(candidate)) return;
-  VS::Core::Errorf("ai", "AI candidate hit-weight entry refused invalid input");
-  std::abort();
-}
-
-void VS::Battle::Ai::EvaluateActionCandidateEntry(
-    VS::Battle::Ai::ActorAiState* state,
-    VS::Battle::Ai::ActionCandidateRecord* candidate, int mode,
-    ActionDefinition* action) {
-  if (VS::Battle::Ai::EvaluateLiveActionCandidate(state, candidate, mode,
-                                                  action)) {
-    return;
-  }
-  VS::Core::Errorf("ai", "AI candidate evaluation entry refused invalid input");
-  std::abort();
-}
-
 void VS::Battle::Ai::SelectFallbackActionEntry(
     VS::Battle::Ai::ActorAiState* state) {
   VS::Battle::Ai::SelectLiveFallbackAction(state);
 }
 
-void VS::Battle::Ai::AdvancePlanningSimulationEntry(int time_step) {
-  VS::Battle::Ai::AdvanceLivePlanningSimulation(time_step);
-}
-
-void VS::Battle::Ai::EnumerateActionCandidatesEntry(
-    VS::Battle::Ai::ActorAiState* state, int readiness_threshold) {
-  VS::Battle::Ai::EnumerateLiveActionCandidates(state, readiness_threshold);
-}
-
-void VS::Battle::Ai::BuildActorActionPlanEntry(
-    VS::Battle::Ai::ActorAiState* state) {
-  LiveFrameOperation frame;
-  CaptureLiveActorAiQueryInputs(frame);
-  VS::Battle::Ai::BuildLiveActorActionPlan(frame, state);
-}
-
 void VS::Battle::Ai::ReconcileCompletedActionPlanEntry(
     VS::Battle::Ai::ReactionRecord* completed_action) {
+  LiveFrameOperation frame;
+  CaptureLiveActorAiQueryInputs(frame);
   VS::Battle::Ai::ReconcileLiveCompletedActionPlan(
-      reinterpret_cast<const ActionRequestRecord*>(completed_action));
+      frame, reinterpret_cast<const ActionRequestRecord*>(completed_action));
 }

@@ -297,6 +297,11 @@ int TryExecuteLivePlannedActions(VS::Battle::Ai::FrameContext& frame,
 }
 
 bool UpdateCheckedLiveActorDecisions(VS::Battle::Ai::FrameContext& frame) {
+  if (!frame.roster) {
+    VS::Core::Debugf("ai", "AI decision roster is unavailable: %s",
+                     frame.roster.error().c_str());
+    return false;
+  }
   LiveDecisions world(frame);
   return UpdateActorDecisions(world);
 }

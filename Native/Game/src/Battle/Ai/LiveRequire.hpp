@@ -9,16 +9,18 @@
 
 namespace VS::Battle::Ai {
 
+[[noreturn]] inline void FailContract(const char* message) {
+  Core::Errorf("ai", "%s", message);
+  std::abort();
+}
+
 inline void Require(bool valid, const char* message) {
-  if (!valid) {
-    Core::Errorf("ai", "%s", message);
-    std::abort();
-  }
+  if (!valid) FailContract(message);
 }
 
 template <typename T>
 T Required(const std::optional<T>& value, const char* message) {
-  Require(value.has_value(), message);
+  if (!value) FailContract(message);
   return *value;
 }
 

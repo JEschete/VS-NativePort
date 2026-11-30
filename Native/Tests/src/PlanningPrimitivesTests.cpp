@@ -531,6 +531,40 @@ bool CopiedStatByte(std::size_t offset) {
          (offset >= 0x398 && offset < 0x8C0) ||
          (offset >= 0x948 && offset < 0x94C);
 }
+
+using StatsRecord = std::array<std::byte, ai::kActorStatsRecordBytes>;
+
+StatsRecord PatternedStats(unsigned seed) {
+  StatsRecord bytes{};
+  for (std::size_t offset = 0; offset < bytes.size(); ++offset) {
+    bytes[offset] = static_cast<std::byte>((offset * 7 + seed) & 0xFF);
+  }
+  return bytes;
+}
+
+StatsRecord FilledStats(std::byte fill) {
+  StatsRecord bytes{};
+  bytes.fill(fill);
+  return bytes;
+}
+
+// A record filled with `fill` after a restore wrote the saved fields back.
+StatsRecord RestoredStats(const StatsRecord& saved, std::byte fill) {
+  StatsRecord bytes{};
+  for (std::size_t offset = 0; offset < bytes.size(); ++offset) {
+    bytes[offset] = CopiedStatByte(offset) ? saved[offset] : fill;
+  }
+  return bytes;
+}
+
+// Saved fields: vitals 0x18, movement 0x30, limbs 0x398, statuses 0x948.
+bool SavesStats(const ai::PlanningStatsRow& row,
+                std::span<const std::byte> stats) {
+  return std::ranges::equal(row.vitals, stats.subspan(0x18, 8)) &&
+         std::ranges::equal(row.movement, stats.subspan(0x30, 4)) &&
+         std::ranges::equal(row.limbs, stats.subspan(0x398, 0x528)) &&
+         std::ranges::equal(row.statuses, stats.subspan(0x948, 4));
+}
 }  // namespace
 
 TEST_CASE("Candidate enumeration evaluates a clean baseline before every slot",
@@ -1009,103 +1043,84 @@ TEST_CASE(
   CHECK(host.definition_reads == std::vector<unsigned>{42});
 }
 
-TEST_CASE("Planning stats capture preserves sparse slots and untouched bytes",
+TEST_CASE("Planning stats capture saves the projected fields of sparse slots",
           "[ai][planning][stats-lifecycle]") {
-  std::array<std::byte, ai::kPlanningStatsTableBytes> storage{};
-  storage.fill(std::byte{0xCC});
-  std::array<std::byte, ai::kActorStatsRecordBytes> first{}, second{};
-  first.fill(std::byte{0x21});
-  second.fill(std::byte{0x43});
+  StatsRecord first = PatternedStats(0x21);
+  StatsRecord second = PatternedStats(0x43);
+  const StatsRecord saved_second = second;
   const std::array<ai::PlanningActorStats, 2> actors{
       {{.slot = 15, .bytes = first}, {.slot = 3, .bytes = second}}};
-  ai::PlanningStatsSnapshot snapshot{.bytes = storage};
+  ai::PlanningStatsSnapshot snapshot;
   REQUIRE(ai::SnapshotPlanningActorStats(snapshot, actors));
-  for (std::size_t slot = 0; slot < snapshot.captured_slots.size(); ++slot) {
-    CHECK(snapshot.captured_slots[slot] == (slot == 15 || slot == 3));
-    for (std::size_t offset = 0; offset < first.size(); ++offset) {
-      const auto expected =
-          CopiedStatByte(offset) && slot == 15  ? std::byte{0x21}
-          : CopiedStatByte(offset) && slot == 3 ? std::byte{0x43}
-                                                : std::byte{0xCC};
-      CHECK(storage[slot * first.size() + offset] == expected);
-    }
-  }
+  decltype(snapshot.captured_slots) expected_slots{};
+  expected_slots[15] = expected_slots[3] = true;
+  CHECK(snapshot.captured_slots == expected_slots);
+  CHECK(SavesStats(snapshot.rows[15], first));
+  CHECK(SavesStats(snapshot.rows[3], second));
+  CHECK(snapshot.rows[0] == ai::PlanningStatsRow{});
+
   first.fill(std::byte{0x75});
   second.fill(std::byte{0x75});
   const std::array<ai::PlanningActorStats, 1> remaining{
       {{.slot = 3, .bytes = first}}};
   REQUIRE(ai::RestorePlanningActorStats(snapshot, remaining));
-  for (std::size_t offset = 0; offset < first.size(); ++offset) {
-    CHECK(first[offset] ==
-          (CopiedStatByte(offset) ? std::byte{0x43} : std::byte{0x75}));
-    CHECK(second[offset] == std::byte{0x75});
-  }
+  CHECK(first == RestoredStats(saved_second, std::byte{0x75}));
+  CHECK(second == FilledStats(std::byte{0x75}));
 }
 
 TEST_CASE("Planning stats capture keeps the last repeated slot and empty lists",
           "[ai][planning][stats-lifecycle]") {
-  std::array<std::byte, ai::kPlanningStatsTableBytes> storage{};
-  std::array<std::byte, ai::kActorStatsRecordBytes> first{}, second{};
+  StatsRecord first{}, second{};
   first.fill(std::byte{1});
   second.fill(std::byte{2});
   const std::array<ai::PlanningActorStats, 2> actors{
       {{.slot = 0, .bytes = first}, {.slot = 0, .bytes = second}}};
-  ai::PlanningStatsSnapshot snapshot{.bytes = storage};
+  ai::PlanningStatsSnapshot snapshot;
   REQUIRE(ai::SnapshotPlanningActorStats(snapshot, actors));
-  CHECK(storage[0x18] == std::byte{2});
+  CHECK(SavesStats(snapshot.rows[0], second));
   REQUIRE(ai::SnapshotPlanningActorStats(snapshot, {}));
   for (const bool captured : snapshot.captured_slots) CHECK_FALSE(captured);
-  CHECK(storage[0x18] == std::byte{2});
   CHECK(ai::RestorePlanningActorStats(snapshot, {}));
 }
 
 TEST_CASE(
     "Planning stats capture validates all rows before changing its snapshot",
     "[ai][planning][stats-lifecycle]") {
-  const int failure = GENERATE(0, 1, 2, 3);
-  std::array<std::byte, ai::kPlanningStatsTableBytes> storage{};
-  storage.fill(std::byte{0xCC});
-  const auto before = storage;
-  std::array<std::byte, ai::kActorStatsRecordBytes> bytes{};
+  const int failure = GENERATE(0, 1, 2);
+  StatsRecord bytes = PatternedStats(0x11);
   std::vector<ai::PlanningActorStats> actors{{.slot = 1, .bytes = bytes},
                                              {.slot = 2, .bytes = bytes}};
-  ai::PlanningStatsSnapshot snapshot{.bytes = storage};
+  ai::PlanningStatsSnapshot snapshot;
+  snapshot.rows[1].vitals.fill(std::byte{0xCC});
   snapshot.captured_slots.fill(true);
+  const ai::PlanningStatsSnapshot before = snapshot;
   if (failure == 0) actors.back().slot = 16;
   if (failure == 1) {
     actors.back().bytes = std::span(bytes).first(bytes.size() - 1);
   }
-  if (failure == 2) {
-    snapshot.bytes = std::span(storage).first(storage.size() - 1);
-  }
-  if (failure == 3) actors.resize(17, actors.front());
+  if (failure == 2) actors.resize(17, actors.front());
   CHECK_FALSE(ai::SnapshotPlanningActorStats(snapshot, actors));
-  CHECK(storage == before);
-  for (const bool captured : snapshot.captured_slots) CHECK(captured);
+  CHECK(snapshot == before);
 }
 
 TEST_CASE(
     "Planning stats restore refuses uncaptured or malformed rows before writes",
     "[ai][planning][stats-lifecycle]") {
-  const int failure = GENERATE(0, 1, 2, 3);
-  std::array<std::byte, ai::kPlanningStatsTableBytes> storage{};
-  std::array<std::byte, ai::kActorStatsRecordBytes> first{}, second{};
+  const int failure = GENERATE(0, 1, 2);
+  StatsRecord first{}, second{};
   first.fill(std::byte{0x23});
   second.fill(std::byte{0x45});
-  const auto first_before = first;
-  const auto second_before = second;
+  const StatsRecord first_before = first;
+  const StatsRecord second_before = second;
   std::array<ai::PlanningActorStats, 2> actors{
       {{.slot = 1, .bytes = first}, {.slot = 3, .bytes = second}}};
-  ai::PlanningStatsSnapshot snapshot{.bytes = storage};
+  ai::PlanningStatsSnapshot snapshot;
   snapshot.captured_slots.fill(true);
   if (failure == 0) actors.back().slot = 16;
   if (failure == 1) {
     actors.back().bytes = std::span(second).first(second.size() - 1);
   }
-  if (failure == 2) {
-    snapshot.bytes = std::span(storage).first(storage.size() - 1);
-  }
-  if (failure == 3) snapshot.captured_slots[3] = false;
+  if (failure == 2) snapshot.captured_slots[3] = false;
   CHECK_FALSE(ai::RestorePlanningActorStats(snapshot, actors));
   CHECK(first == first_before);
   CHECK(second == second_before);

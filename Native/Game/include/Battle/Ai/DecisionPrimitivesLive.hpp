@@ -44,9 +44,6 @@ namespace VS::Battle::Ai {
     const VS::Battle::Ai::FrameContext& frame, int action, int actor_id);
 void CacheLiveFallbackActionCandidate(
     const VS::Battle::Ai::ActionCandidateRecord* candidate,
-    const VS::Battle::ActionDefinition* action);
-void CacheLiveFallbackActionCandidate(
-    const VS::Battle::Ai::ActionCandidateRecord* candidate,
     const VS::Battle::ActionDefinition* action,
     VS::Battle::Ai::PlanningWorkspace& workspace);
 // Promotes one of the first `count` ranked candidates.

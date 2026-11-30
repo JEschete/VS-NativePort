@@ -525,6 +525,7 @@ class LiveActorPerceptionWorld final
       PerceivingActor& actor) override {
     int ready = 0;
     Run(actor, [&] {
+      RefreshLiveFrameTargetAi(Frame());
       ready = Required(RefreshLiveActionCandidateReadiness(Frame(), State()),
                        "AI perception requires valid candidate readiness")
                   ? 1

@@ -8,6 +8,7 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
 
+#include "Actors/ActorRecord.hpp"
 #include "Actors/ActorSpawningLive.hpp"
 #include "Battle/Actor.hpp"
 #include "Battle/Ai/ActorState.hpp"
@@ -16,6 +17,7 @@
 #include "Battle/Ai/EngagementLive.hpp"
 #include "Battle/Ai/FrameUpdateLive.hpp"
 #include "Battle/Ai/Perception.hpp"
+#include "Battle/Ai/PlanningPrimitives.hpp"
 #include "Battle/Damage.hpp"
 #include "Battle/Feedback.hpp"
 #include "Legacy/Psx.hpp"
@@ -326,6 +328,36 @@ TEST_CASE("AI existing buildup consumer advances a real join to readiness",
   VS::Battle::Ai::UpdateLiveEngagementBuildup(&fixture.states[1]);
   CHECK(VS::Battle::Ai::IsLiveEngagementReady(&fixture.states[1]));
   CHECK(static_cast<unsigned char>(VS::Battle::actorMarkers[2]) == 0x84);
+}
+
+TEST_CASE("AI buildup past its limit remembers the target's captured tile",
+          "[ai][engagement][target-memory][issue-57]") {
+  EngagementFixture fixture;
+  struct RestoreRecords {
+    decltype(VS::Actors::actorRecords) saved = VS::Actors::actorRecords;
+    ~RestoreRecords() { VS::Actors::actorRecords = saved; }
+  } restore;
+  // An unowned record slot, which the frame's model capture reads directly.
+  constexpr unsigned kTarget = 7;
+  VS::Actors::ActorRecord record{};
+  record.instance.current_tile_x = 0xD4;
+  record.instance.current_tile_layer = 0xC3;
+  record.instance.current_tile_z = 0xB2;
+  record.instance.current_tile_spare = 0xA1;
+  VS::Actors::actorRecords[kTarget] = &record;
+  VS::Battle::Ai::ActionCandidateRecord candidate{};
+  candidate.target_id = kTarget;
+  auto& state = fixture.states[1];
+  state.candidate_count = 1;
+  state.candidate_order[0] = &candidate;
+  state.tile.word = 0x55332211u;
+  REQUIRE(VS::Battle::Ai::TryEngageLiveActor(&state));
+  state.engagement_frames = VS::Battle::Ai::kEngagementBuildupLimitFrames;
+  VS::Battle::Ai::UpdateLiveEngagementBuildup(&state);
+  fixture.CheckEmpty();
+  CHECK(state.previous_tile == static_cast<int>((kTarget << 24) | 0x332211u));
+  CHECK(state.remembered_target_tile == 0xA1B2C3D4u);
+  CHECK(state.target_memory_frames == VS::Battle::Ai::kTargetMemoryFrames);
 }
 
 TEST_CASE(

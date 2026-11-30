@@ -47,6 +47,8 @@ void UnlinkLiveEngagedActor(VS::Battle::Ai::ActorAiState* state);
 void UnlinkLiveEngagedActorInFrame(VS::Battle::Ai::FrameContext& frame,
                                    VS::Battle::Ai::ActorAiState* state);
 void UnlinkLiveActorInstanceFromEngagement(Actors::SpawnedActor actor);
+// Leaving the buildup remembers the target's tile from the frame's captured
+// models; the frameless entry captures them itself.
 void UpdateLiveEngagementBuildup(VS::Battle::Ai::ActorAiState* state);
 void UpdateLiveEngagementBuildupInFrame(VS::Battle::Ai::FrameContext& frame,
                                         VS::Battle::Ai::ActorAiState* state);

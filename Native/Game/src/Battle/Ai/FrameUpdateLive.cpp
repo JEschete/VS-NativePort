@@ -38,6 +38,7 @@
 #include "Battle/Ai/RoomState.hpp"
 #include "Battle/Damage.hpp"
 #include "Core/Diagnostics.hpp"
+#include "Field/GimmickPlacementLive.hpp"
 #include "Field/Gimmicks.hpp"
 #include "Field/PlatformPlacementLive.hpp"
 #include "Field/Room.hpp"
@@ -178,17 +179,22 @@ FrameModels CaptureLiveFrameModelInputs() {
   return models;
 }
 
-FrameGimmicks CaptureLiveFrameGimmickInputs() {
+std::optional<FrameGimmicks> CaptureLiveFrameGimmickInputs() {
   static_assert(std::size(VS::Field::gimmickInstances) ==
                 kCandidateTargetSlots);
   FrameGimmicks gimmicks;
   for (std::size_t slot = 0; slot < gimmicks.size(); ++slot) {
     const auto* source = VS::Field::gimmickInstances[slot];
-    if (source != nullptr) {
-      gimmicks[slot] = FrameGimmickInputs{
-          .tile_x = static_cast<std::uint8_t>(source->tile_x),
-          .tile_z = static_cast<std::uint8_t>(source->tile_z)};
+    if (source == nullptr) continue;
+    if (!Field::IsLiveGimmickPrefixReadable(source)) {
+      Core::Errorf("ai", "AI gimmick capture found an unreadable record: %zu",
+                   slot);
+      return std::nullopt;
     }
+    gimmicks[slot] =
+        FrameGimmickInputs{.tile_x = static_cast<std::uint8_t>(source->tile_x),
+                           .tile_z = static_cast<std::uint8_t>(source->tile_z),
+                           .kind = source->object_info.object_id};
   }
   return gimmicks;
 }
@@ -318,6 +324,22 @@ std::expected<void, std::string> CaptureFrameRosterActorInputs(
       CaptureFrameActionUsability(*actor->stats);
   return {};
 }
+
+std::optional<FrameRosterInputs::TargetAi> CaptureFrameTargetAi(
+    const VS::Battle::Ai::ActorAiState* state) {
+  if (state == nullptr) return std::nullopt;
+  FrameRosterInputs::TargetAi target;
+  target.is_dead = state->is_dead;
+  target.resource_status_restricted = state->resource_status_restricted;
+  target.low_mp = state->low_mp;
+  target.low_hp = state->low_hp;
+  target.max_spell_cost = state->max_spell_cost;
+  target.point_height = state->point_height;
+  for (std::size_t peer = 0; peer < target.classifications.size(); ++peer) {
+    target.classifications[peer] = state->relations[peer].classification;
+  }
+  return target;
+}
 }  // namespace
 
 FrameRosterCapture CaptureLiveFrameRoster() {
@@ -332,19 +354,8 @@ FrameRosterCapture CaptureLiveFrameRoster() {
     const auto captured =
         CaptureFrameRosterActorInputs(roster, VS::Battle::actors[slot]);
     if (!captured) return std::unexpected(captured.error());
-    if (const auto* state = VS::Battle::Ai::actorAiStates[slot]) {
-      FrameRosterInputs::TargetAi target;
-      target.is_dead = state->is_dead;
-      target.resource_status_restricted = state->resource_status_restricted;
-      target.low_mp = state->low_mp;
-      target.low_hp = state->low_hp;
-      target.max_spell_cost = state->max_spell_cost;
-      target.point_height = state->point_height;
-      for (std::size_t peer = 0; peer < target.classifications.size(); ++peer) {
-        target.classifications[peer] = state->relations[peer].classification;
-      }
-      roster.target_ai[slot] = target;
-    }
+    roster.target_ai[slot] =
+        CaptureFrameTargetAi(VS::Battle::Ai::actorAiStates[slot]);
   }
   auto identity = sources[0].identity;
   auto* actor = sources[0].actor;
@@ -446,6 +457,15 @@ RoomAiState* FrameContext::RoomForMutation() const {
     return nullptr;
   }
   return VS::Battle::Ai::roomAiState;
+}
+
+ArenaOrbitState* FrameContext::ArenaForMutation() const {
+  if (!arena_orbit || !RoomBindingIsCurrent() ||
+      VS::Battle::Ai::arenaOrbit != *arena_orbit) {
+    Core::Warnf("ai", "AI mutation lost its captured arena");
+    return nullptr;
+  }
+  return *arena_orbit;
 }
 
 std::uint16_t FrameContext::TileFlagsAt(int x, int z) const {
@@ -777,6 +797,18 @@ void RefreshLiveFrameRoomInputs(FrameContext& frame) {
   frame.room = CaptureFrameRoomInputs(VS::Battle::Ai::roomAiState);
 }
 
+void RefreshLiveFrameTargetAi(FrameContext& frame) {
+  if (!frame.RoomBindingIsCurrent()) {
+    Core::Errorf("ai", "AI target inputs cannot refresh a retired context");
+    std::abort();
+  }
+  if (!frame.roster) return;
+  auto& target_ai = frame.roster->inputs.target_ai;
+  for (std::size_t slot = 0; slot < target_ai.size(); ++slot) {
+    target_ai[slot] = CaptureFrameTargetAi(VS::Battle::Ai::actorAiStates[slot]);
+  }
+}
+
 void CaptureLiveFrameActorBindings(FrameContext& frame) {
   const auto generation = CaptureLiveFrameContinuation().room_generation;
   if (frame.room_generation != 0 && frame.room_generation != generation) {
@@ -901,6 +933,7 @@ int CaptureLiveActorAiQueryInputs(FrameContext& frame) {
   frame.player_battle_position = CaptureLivePlayerBattlePosition();
   frame.roster = CaptureLiveFrameRoster();
   frame.planning_actors = CaptureLiveFramePlanningActors();
+  frame.arena_orbit = VS::Battle::Ai::arenaOrbit;
   CaptureLiveEngagedListInputs(frame);
   frame.roomBounds = window->room_bounds;
   return static_cast<int>(frame.roomBounds);

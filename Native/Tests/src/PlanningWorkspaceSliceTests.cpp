@@ -390,20 +390,32 @@ TEST_CASE("Actor plan derives minimum delay from unsigned recovery ticks",
   CHECK(host.thresholds == std::vector<unsigned>{1872, 1872, 2900});
 }
 
-TEST_CASE(
-    "Actor plan preserves the snapshot failure repair and threshold wrapping",
-    "[ai][planning][actor-plan]") {
+TEST_CASE("Actor plan refuses a refused stats capture before enumerating",
+          "[ai][planning][actor-plan][issue-57]") {
   RecordingActorPlan host;
   host.snapshot = false;
-  host.results[0] = {PlanCandidate(1, 65535), PlanCandidate(2, 0),
-                     PlanCandidate(3, 6000)};
-  host.draw = -1;
-  REQUIRE(ai::BuildActorActionPlan(host));
-  CHECK(host.thresholds == std::vector<unsigned>{0});
-  CHECK(host.advances.empty());
+  REQUIRE_FALSE(ai::BuildActorActionPlan(host));
+  CHECK(host.log ==
+        std::vector<std::string>{"cache", "exclusions", "snapshot"});
+  CHECK(host.count == 0);
+  CHECK(host.enumerations == 0);
   CHECK(host.restores == 0);
   CHECK(host.resets == 0);
-  CHECK(host.promoted == 0);
+  CHECK(host.mode == 0);
+  CHECK(host.movement == 0);
+}
+
+TEST_CASE("Actor plan wraps jittered and spaced thresholds",
+          "[ai][planning][actor-plan]") {
+  RecordingActorPlan host;
+  host.results[0] = {PlanCandidate(1, 65535), PlanCandidate(2, 0),
+                     PlanCandidate(3, 6000)};
+  host.results[1].clear();
+  host.results[2].clear();
+  host.draw = -1;
+  REQUIRE(ai::BuildActorActionPlan(host));
+  CHECK(host.count == 3);
+  CHECK(host.promoted == 3);
   CHECK(host.candidates[0].Threshold() == 6);
   CHECK(host.candidates[1].Threshold() == 93);
   CHECK(host.candidates[2].Threshold() == 6007);

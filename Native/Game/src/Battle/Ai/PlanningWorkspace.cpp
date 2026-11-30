@@ -239,8 +239,9 @@ std::optional<bool> CompletedTargetsEndMemory(CompletedActionPlanHost& host) {
 }
 }  // namespace
 
-// func_800DE3E4 (74088.c:1319), 800DE3E4-800DEB0C. Selection counts retain
-// the #274 repair: failed snapshot allocation does not promote stack garbage.
+// func_800DE3E4 (74088.c:1319), 800DE3E4-800DEB0C. The original enumerated
+// unprojected when its heap snapshot allocation failed; the workspace owns the
+// snapshot, so a refused capture means invalid actor rows and refuses the plan.
 bool BuildActorActionPlan(ActorActionPlanHost& host) {
   host.ResetFallbackCache();
   if (!host.ClearConfiguredExclusions()) {
@@ -250,12 +251,10 @@ bool BuildActorActionPlan(ActorActionPlanHost& host) {
   list.SetCount(0);
   if (host.ActorId() == 0) return true;
   std::array<int, kActionPlanPassCount> selected{};
-  if (host.SnapshotStats()) {
-    if (!BuildProjectedPlan(host, selected)) return false;
-  } else {
-    host.Enumerate(0);
-    host.Sort();
+  if (!host.SnapshotStats()) {
+    return RefusePlan("Action plan requires its projected stats capture");
   }
+  if (!BuildProjectedPlan(host, selected)) return false;
   if (!ValidPlanCount(list.Count())) {
     return RefusePlan("Action plan requires a bounded candidate count");
   }

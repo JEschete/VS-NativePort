@@ -2,7 +2,9 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <type_traits>
+#include <vector>
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -47,20 +49,8 @@ struct SessionBindingSnapshot {
       VS::Battle::Ai::roomWaypoints;
   decltype(VS::Battle::Ai::routeGates) gates = VS::Battle::Ai::routeGates;
   decltype(VS::Battle::Ai::arenaOrbit) orbit = VS::Battle::Ai::arenaOrbit;
-  decltype(VS::Battle::Ai::planningStatsSnapshot) stats =
-      VS::Battle::Ai::planningStatsSnapshot;
-  decltype(VS::Battle::Ai::planningWorkspace) workspace =
-      VS::Battle::Ai::planningWorkspace;
-  decltype(VS::Battle::Ai::planningPassCandidates) pass =
-      VS::Battle::Ai::planningPassCandidates;
-  decltype(VS::Battle::Ai::candidateExclusions) exclusions =
-      VS::Battle::Ai::candidateExclusions;
-  decltype(VS::Battle::Ai::fallbackCandidates) fallback =
-      VS::Battle::Ai::fallbackCandidates;
   int mask = VS::Battle::Ai::attributeActorMask;
   int target = VS::Battle::Ai::secondPerceptionTarget;
-  int count = VS::Battle::Ai::fallbackCandidateCount;
-  int plan_counter = VS::Battle::Ai::fallbackSlotMask;
   int engaged = VS::Battle::Ai::candidateEngagedThisUpdate;
   int movement_random = VS::Battle::Ai::savedMovementRandomState;
 
@@ -82,15 +72,8 @@ struct SessionBindingSnapshot {
     VS::Battle::Ai::roomWaypoints = waypoints;
     VS::Battle::Ai::routeGates = gates;
     VS::Battle::Ai::arenaOrbit = orbit;
-    VS::Battle::Ai::planningStatsSnapshot = stats;
-    VS::Battle::Ai::planningWorkspace = workspace;
-    VS::Battle::Ai::planningPassCandidates = pass;
-    VS::Battle::Ai::candidateExclusions = exclusions;
-    VS::Battle::Ai::fallbackCandidates = fallback;
     VS::Battle::Ai::attributeActorMask = mask;
     VS::Battle::Ai::secondPerceptionTarget = target;
-    VS::Battle::Ai::fallbackCandidateCount = count;
-    VS::Battle::Ai::fallbackSlotMask = plan_counter;
     VS::Battle::Ai::candidateEngagedThisUpdate = engaged;
     VS::Battle::Ai::savedMovementRandomState = movement_random;
   }
@@ -116,16 +99,6 @@ void SeedInvalidatedRoomBindings() {
 void SeedInvalidatedPlanningBindings() {
   VS::Battle::Ai::arenaOrbit =
       InvalidatedBinding<decltype(VS::Battle::Ai::arenaOrbit)>();
-  VS::Battle::Ai::planningStatsSnapshot =
-      InvalidatedBinding<decltype(VS::Battle::Ai::planningStatsSnapshot)>();
-  VS::Battle::Ai::planningWorkspace =
-      InvalidatedBinding<decltype(VS::Battle::Ai::planningWorkspace)>();
-  VS::Battle::Ai::planningPassCandidates =
-      InvalidatedBinding<decltype(VS::Battle::Ai::planningPassCandidates)>();
-  VS::Battle::Ai::candidateExclusions =
-      InvalidatedBinding<decltype(VS::Battle::Ai::candidateExclusions)>();
-  VS::Battle::Ai::fallbackCandidates =
-      InvalidatedBinding<decltype(VS::Battle::Ai::fallbackCandidates)>();
 }
 
 void SeedInvalidatedFrameBindings(VS::Battle::Ai::FrameContext& frame) {
@@ -158,11 +131,6 @@ void CheckInvalidatedRoomBindings() {
 
 void CheckInvalidatedPlanningBindings() {
   CHECK(VS::Battle::Ai::arenaOrbit == nullptr);
-  CHECK(VS::Battle::Ai::planningStatsSnapshot == nullptr);
-  CHECK(VS::Battle::Ai::planningWorkspace == nullptr);
-  CHECK(VS::Battle::Ai::planningPassCandidates == nullptr);
-  CHECK(VS::Battle::Ai::candidateExclusions == nullptr);
-  CHECK(VS::Battle::Ai::fallbackCandidates == nullptr);
 }
 
 void CheckInvalidatedMembership(const VS::Battle::Ai::FrameContext& frame) {
@@ -174,8 +142,6 @@ void CheckInvalidatedMembership(const VS::Battle::Ai::FrameContext& frame) {
   }
   CHECK(VS::Battle::Ai::attributeActorMask == 0);
   CHECK(VS::Battle::Ai::secondPerceptionTarget == 0);
-  CHECK(VS::Battle::Ai::fallbackCandidateCount == 0);
-  CHECK(VS::Battle::Ai::fallbackSlotMask == 0);
   CHECK(VS::Battle::Ai::candidateEngagedThisUpdate == 0);
 }
 
@@ -190,30 +156,40 @@ void CheckInvalidatedFrameBindings(const VS::Battle::Ai::FrameContext& frame) {
 }
 }  // namespace
 
-TEST_CASE(
-    "AI session invalidation forgets captured stats without freeing reset "
-    "storage",
-    "[ai][planning][session-reset][stats-lifecycle-live]") {
+TEST_CASE("AI planner stats capture is independent of the game heap",
+          "[ai][planning][session-reset][stats-lifecycle-live][issue-57]") {
   SessionBindingSnapshot saved;
-  std::array<std::byte, 65536> arena{};
+  std::vector<std::byte> arena(0x10000);
   const VS::Core::Memory::ScopedLiveGameHeap heap(arena);
   VS::Battle::Actor actor{};
   VS::Battle::ActorStats stats{};
-  actor.id = 1;
+  stats.current_hp = 100;
   actor.stats = &stats;
   std::fill_n(VS::Battle::actors.begin(), saved.battle_actors.size(), nullptr);
   VS::Battle::actors[0] = &actor;
-  VS::Battle::Ai::InvalidateLivePlanningStatsSnapshot();
-  REQUIRE(VS::Battle::Ai::SnapshotLivePlanningActorStats());
+  VS::Battle::Ai::FrameContext frame;
+  frame.room_generation =
+      VS::Battle::Ai::CaptureLiveFrameContinuation().room_generation;
+  frame.planning_actors = VS::Battle::Ai::CaptureLiveFramePlanningActors();
+  std::optional<VS::Battle::Ai::PlanningStatsSnapshot> capture;
+  REQUIRE(VS::Battle::Ai::SnapshotLivePlanningActorStats(frame, capture));
+  // Reclaiming and reusing the whole game heap must not reach the capture
+  // the planner owns.
+  std::ranges::fill(arena, std::byte{0xEE});
   VS::Core::Memory::InitializeLiveHeapAt(
       arena.data(), static_cast<std::uint32_t>(arena.size()));
-  const auto refused = VS::Core::Memory::RefusedLiveHeapRequestCount();
-  VS::Battle::Ai::InvalidateSessionBindings();
-  CHECK(VS::Battle::Ai::planningStatsSnapshot == nullptr);
-  REQUIRE(VS::Battle::Ai::SnapshotLivePlanningActorStats());
-  VS::Battle::Ai::RestoreLivePlanningActorStats();
-  CHECK(VS::Battle::Ai::planningStatsSnapshot == nullptr);
-  CHECK(VS::Core::Memory::RefusedLiveHeapRequestCount() == refused);
+  stats.current_hp = 1;
+  SECTION("restores within its room") {
+    VS::Battle::Ai::RestoreLivePlanningActorStats(frame, capture);
+    CHECK(stats.current_hp == 100);
+  }
+  SECTION("writes nothing into a reset session") {
+    VS::Battle::Ai::InvalidateSessionBindings();
+    VS::Battle::actors[0] = &actor;
+    VS::Battle::Ai::RestoreLivePlanningActorStats(frame, capture);
+    CHECK(stats.current_hp == 1);
+  }
+  CHECK_FALSE(capture.has_value());
 }
 
 TEST_CASE("AI session invalidation never touches reclaimed allocation storage",
@@ -227,8 +203,6 @@ TEST_CASE("AI session invalidation never touches reclaimed allocation storage",
   std::fill_n(VS::Battle::Ai::actorAiStates.begin(), saved.actors.size(), dead);
   VS::Battle::Ai::attributeActorMask = 0x1D;
   VS::Battle::Ai::secondPerceptionTarget = 4;
-  VS::Battle::Ai::fallbackCandidateCount = 3;
-  VS::Battle::Ai::fallbackSlotMask = 7;
   VS::Battle::Ai::candidateEngagedThisUpdate = 1;
   VS::Battle::Ai::InvalidateSessionBindings();
   CheckInvalidatedRoomBindings();
