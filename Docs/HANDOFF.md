@@ -2,7 +2,7 @@
 
 ## Current state
 
-Code revision: `7ae19b3c08c85c41238c332c3adbd7abe49595c9`.
+Code revision: `fa8eee56d50d35040e6b707de249003861d8d1fd`.
 
 [#57](https://github.com/JEschete/VS-NativePort/issues/57) is complete. AI navigation, perception and collision queries
 run on owned frame contexts: room, route, terrain, platform, roster and actor inputs are captured per frame; the planner
@@ -16,11 +16,18 @@ address, so two runs of the same input produce identical traces ([#59](https://g
 
 ## Work in progress
 
-None.
+[#58](https://github.com/JEschete/VS-NativePort/issues/58) is blocked at the runtime-adoption boundary: the
+current content store exposes materials but no semantic item-definition catalog, and the extracted item catalog
+contains only materials. The live inventory and save snapshot still use fixed category records. Do not invent stable
+IDs from legacy slots or add an unused registry. Investigation evidence and the next observation are on
+[#58](https://github.com/JEschete/VS-NativePort/issues/58#issuecomment-7283005062); the missing content tables and
+consumer adoption remain tracked in [#499](https://github.com/JEschete/VS-NativePort/issues/499).
 
 ## Next
 
-Await the owner's choice of the next ordered issue (#4, #217). The lowest open ordered issue is #58.
+Resume #58 when #499 provides a semantic item/equipment definition table and native loader. Adopt one real
+equip/update-to-versioned-save/restore operation with validated stable definition references, preserving current
+capacity and gameplay policy. #45 and #47 handoffs are closed.
 
 ## Open limits
 
