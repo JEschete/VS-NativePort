@@ -21,6 +21,7 @@
 #include "Battle/ActionFlow.hpp"
 #include "Battle/ActionTable.hpp"
 #include "Battle/Actor.hpp"
+#include "Battle/CombatActionLive.hpp"
 #include "Battle/Damage.hpp"
 #include "Content/DataStore.hpp"
 #include "Content/ModuleData.hpp"
@@ -493,6 +494,24 @@ TEST_CASE("Live costs preserve unrelated fields and preview never writes",
         0x0101000A);
   fixture.stats.current_mp = 30;
   CHECK(Bytes(fixture.stats) == before);
+}
+TEST_CASE("Captured chain steps price risk without the live action state",
+          "[action-costs][F00510][issue-57]") {
+  LiveFixture fixture;
+  fixture.stats.weapon.action_type = 2;
+  fixture.stats.weapon.risk = 5;
+  fixture.state.chain_step = 20;
+  const auto chained = battle::CaptureLiveActionQueueInputs();
+  fixture.state.chain_step = 1;
+  const auto opening = battle::CaptureLiveActionQueueInputs();
+  VS::Battle::actionState = nullptr;
+
+  CHECK_FALSE(battle::CaptureLiveActionQueueInputs().has_value());
+  // Chains of ten or more add the step squared over ten to a risk cost.
+  CHECK(battle::CapturedActionCostAndAvailability(22, &fixture.stats, 0,
+                                                  chained) == 0x0102002D);
+  CHECK(battle::CapturedActionCostAndAvailability(22, &fixture.stats, 0,
+                                                  opening) == 0x01020005);
 }
 TEST_CASE("Actual Items empty and weapon transitions feed live cost queries",
           "[action-costs][F00510][items]") {

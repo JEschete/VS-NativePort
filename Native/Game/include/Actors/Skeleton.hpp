@@ -57,6 +57,12 @@ struct BoneLabels {
   std::uint8_t auxiliary_tag{};
 };
 
+// The labels and length of one SHP bone.
+struct SkeletonBone {
+  BoneLabels labels{};
+  std::int32_t length{};
+};
+
 // The first bone whose label matches the low byte of `tag` (a limb group
 // matches its nibble less one); the root selector gives bone 0 without a
 // search (func_800A152C).

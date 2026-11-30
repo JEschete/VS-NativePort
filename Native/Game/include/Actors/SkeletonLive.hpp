@@ -1,7 +1,10 @@
 #pragma once
 // Hand-maintained (tools/port/owned.csv).
 
+#include <cstddef>
+#include <cstdint>
 #include <optional>
+#include <vector>
 
 #include "Actors/Skeleton.hpp"
 #include "Core/Gte.hpp"
@@ -98,4 +101,42 @@ int LiveActorBoneEndpointPosition(int actor_id, int selector,
 
 // func_800A4828: builds the actor's pose from `camera` without drawing it.
 void BuildLiveActorPoseAtMatrix(int actor_id, VS::Core::Gte::MATRIX* camera);
+
+// The bone geometry of one skeleton id copied at capture: its readable bones,
+// bone transforms, root transform, first weapon and the bone camera. The
+// queries answer as FindLiveActorBoneTag, LiveActorBoneEndpointPosition and
+// LiveActorLowGroupBonePosition did at capture, with the same warnings, so a
+// captured frame never reads the live actor, gimmick or weapon tables.
+class SkeletonSnapshot {
+ public:
+  [[nodiscard]] static SkeletonSnapshot CaptureLive(int actor_id);
+
+  [[nodiscard]] std::optional<std::size_t> FindBoneTag(int tag,
+                                                       BoneTagKind kind) const;
+  [[nodiscard]] std::optional<Core::Math::Vec3> BoneEndpointPosition(
+      int selector, BoneEndpoint endpoint) const;
+  [[nodiscard]] std::optional<Core::Math::Vec3> LowGroupBonePosition(
+      int limb, BoneEndpoint endpoint) const;
+
+ private:
+  class Reader;
+  enum class Owner : std::uint8_t { kNone, kActor, kGimmick };
+  struct Weapon {
+    std::vector<Core::Math::Transform3> matrices;
+    std::vector<SkeletonBone> bones;
+  };
+
+  int actor_id_ = -1;
+  bool in_actor_table_ = false;
+  Owner owner_ = Owner::kNone;
+  std::size_t bone_count_ = 0;
+  // Bones are kept up to the larger of the bone count and the matrix count,
+  // ending early where the loaded bone table does.
+  std::vector<SkeletonBone> bones_;
+  std::vector<Core::Math::Transform3> matrices_;
+  Core::Math::Transform3 root_{};
+  Core::Math::Transform3 camera_{};
+  bool has_weapon_slot_ = false;
+  std::optional<Weapon> weapon_;
+};
 }  // namespace VS::Actors

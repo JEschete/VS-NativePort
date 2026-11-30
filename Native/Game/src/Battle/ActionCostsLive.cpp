@@ -98,6 +98,10 @@ VS::Battle::Actor* ActorAt(int slot) {
 }
 class LiveCostWorld final : public ActionCostWorld {
  public:
+  LiveCostWorld() = default;
+  // A captured chain step replaces the live action state for previews.
+  explicit LiveCostWorld(const std::optional<ActionQueueInputs>& queue)
+      : captured_(true), queue_(queue) {}
   ActionCostDefinition* Definition(std::uint32_t action) override {
     if (action >= definitions_.size()) return nullptr;
     auto& entry = definitions_.at(action);
@@ -111,6 +115,9 @@ class LiveCostWorld final : public ActionCostWorld {
     return &actor_.emplace(actor->stats);
   }
   std::optional<std::uint32_t> ChainStep() override {
+    if (captured_) {
+      return queue_ ? std::optional{queue_->chain_step} : std::nullopt;
+    }
     return VS::Battle::actionState
                ? std::optional{VS::Battle::actionState->chain_step}
                : std::nullopt;
@@ -127,7 +134,18 @@ class LiveCostWorld final : public ActionCostWorld {
              std::size(VS::Battle::actionDefinitions)>
       definitions_{};
   std::optional<LiveCostActor> actor_;
+  bool captured_ = false;
+  std::optional<ActionQueueInputs> queue_;
 };
+std::uint32_t EvaluateLiveCost(std::uint32_t action,
+                               VS::Battle::ActorStats* actor, int update,
+                               LiveCostWorld& world) {
+  std::optional<LiveCostActor> owner;
+  if (actor != nullptr) owner.emplace(actor);
+  return Checked(ActionCostAndAvailability(
+                     action, owner ? &owner.value() : nullptr, update, world))
+      .Packed();
+}
 }  // namespace
 
 // decomp: getActionCost (src/BATTLE/BATTLE.PRG/146C.c:12913; was
@@ -136,11 +154,13 @@ std::uint32_t LiveActionCostAndAvailability(std::uint32_t action,
                                             VS::Battle::ActorStats* actor,
                                             int update) {
   LiveCostWorld world;
-  std::optional<LiveCostActor> owner;
-  if (actor != nullptr) owner.emplace(actor);
-  return Checked(ActionCostAndAvailability(
-                     action, owner ? &owner.value() : nullptr, update, world))
-      .Packed();
+  return EvaluateLiveCost(action, actor, update, world);
+}
+std::uint32_t CapturedActionCostAndAvailability(
+    std::uint32_t action, VS::Battle::ActorStats* actor, int update,
+    const std::optional<ActionQueueInputs>& queue) {
+  LiveCostWorld world(queue);
+  return EvaluateLiveCost(action, actor, update, world);
 }
 // decomp: func_80085978 (src/BATTLE/BATTLE.PRG/146C.c:13005), VOID2.
 void LivePreviewActorActionCost(int action, int slot) {

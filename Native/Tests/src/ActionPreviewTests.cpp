@@ -18,6 +18,8 @@
 #include "Actors/ActorRecord.hpp"
 #include "Actors/ActorSpawningLive.hpp"
 #include "Actors/ShpModel.hpp"
+#include "Actors/SkeletonLive.hpp"
+#include "Actors/SkeletonLiveState.hpp"
 #include "Battle/Action.hpp"
 #include "Battle/ActionCameraSelectionLive.hpp"
 #include "Battle/ActionFlow.hpp"
@@ -706,6 +708,26 @@ TEST_CASE("Live previews preserve unused null stats and real no-resource cost",
   CHECK(result.target_count == 0);
 }
 
+namespace {
+// Captures battle actors 0 and 1, their poses and the action queue as the
+// AI frame capture does.
+void CapturePlanningFrame(VS::Battle::Ai::FrameContext& frame,
+                          PreviewFixture& f) {
+  frame.room_generation =
+      VS::Battle::Ai::CaptureLiveFrameContinuation().room_generation;
+  VS::Battle::Ai::FramePlanningActors captured{};
+  for (const std::uint8_t id : {0, 1}) {
+    captured.entries.at(id) = {
+        .binding = {.actor = &f.actors.at(id)},
+        .actor_id = id,
+        .skeleton = VS::Actors::SkeletonSnapshot::CaptureLive(id)};
+  }
+  captured.count = 2;
+  frame.planning_actors = captured;
+  frame.action_queue = b::CaptureLiveActionQueueInputs();
+}
+}  // namespace
+
 TEST_CASE("Framed action previews resolve captured battle actors",
           "[action-preview][issue-57]") {
   PreviewFixture f;
@@ -713,13 +735,7 @@ TEST_CASE("Framed action previews resolve captured battle actors",
   f.actors[0].id = 0;
   f.actors[1].id = 1;
   VS::Battle::Ai::FrameContext frame;
-  frame.room_generation =
-      VS::Battle::Ai::CaptureLiveFrameContinuation().room_generation;
-  VS::Battle::Ai::FramePlanningActors captured{};
-  captured.entries[0] = {.binding = {.actor = &f.actors[0]}, .actor_id = 0};
-  captured.entries[1] = {.binding = {.actor = &f.actors[1]}, .actor_id = 1};
-  captured.count = 2;
-  frame.planning_actors = captured;
+  CapturePlanningFrame(frame, f);
   ActionRequestRecord output{};
 
   CHECK(b::PreviewLiveActionAgainstLimb(frame, 0, 0, 1, 0, &output) ==
@@ -729,6 +745,101 @@ TEST_CASE("Framed action previews resolve captured battle actors",
   CHECK(b::PreviewLiveActionAgainstActor(frame, 0, 0, 1, 0, nullptr, nullptr,
                                          &aimed) == 0x01000000);
   CHECK(aimed.target_count == 0);
+}
+
+namespace {
+// Battle actor 1's body seen from a bone camera at the origin: bone 0 is in
+// low limb group 0 and bone 1 in group 1.
+struct PosedPreviewTarget {
+  static constexpr std::int32_t kFar = 20000;
+  struct Model {
+    VS::Actors::ShpModel header{};
+    std::array<VS::Actors::ShpBone, 2> bones{};
+  } model;
+  VS::Actors::ActorRecord body{};
+  decltype(VS::Actors::actorRecords) saved_records = VS::Actors::actorRecords;
+  VS::Core::Gte::MATRIX saved_camera = VS::Actors::boneMatrixScratch;
+
+  PosedPreviewTarget() {
+    VS::Render::RecordLiveModelExtent(&model, sizeof(model));
+    model.bones[0].limb_ids = 0x01;
+    model.bones[1].limb_ids = 0x02;
+    body.instance.model = &model.header;
+    body.instance.bone_count = 2;
+    body.model_data_size = sizeof(model);
+    body.scale = 4096;
+    VS::Actors::actorRecords.fill(nullptr);
+    VS::Actors::actorRecords[1] = &body;
+    VS::Actors::boneMatrixScratch = At(0);
+    Pose(0, kFar);
+  }
+  PosedPreviewTarget(const PosedPreviewTarget&) = delete;
+  PosedPreviewTarget& operator=(const PosedPreviewTarget&) = delete;
+  PosedPreviewTarget(PosedPreviewTarget&&) = delete;
+  PosedPreviewTarget& operator=(PosedPreviewTarget&&) = delete;
+  ~PosedPreviewTarget() {
+    VS::Actors::actorRecords = saved_records;
+    VS::Actors::boneMatrixScratch = saved_camera;
+    VS::Render::ForgetLiveModelExtent(&model);
+  }
+  static VS::Core::Gte::MATRIX At(std::int32_t x) {
+    VS::Core::Gte::MATRIX matrix{};
+    matrix.m[0][0] = matrix.m[1][1] = matrix.m[2][2] = 4096;
+    matrix.t[0] = x;
+    return matrix;
+  }
+  void Pose(std::int32_t first, std::int32_t second) {
+    body.bone_matrices[0] = At(first);
+    body.bone_matrices[1] = At(second);
+  }
+};
+
+constexpr int kVolumeAction = 200;
+
+void DefineVolumeAction() {
+  auto& definition = VS::Battle::actionDefinitions[kVolumeAction];
+  definition = {};
+  definition.category = 6;
+  definition.area_shape = 1;
+  definition.area_range_x = definition.area_range_y = definition.area_range_z =
+      10;
+}
+
+// The limb a volume preview from actor 0 aims at on actor 1, or nothing when
+// the preview refuses or does not find exactly one target.
+std::optional<int> PreviewVolumeLimb(
+    const VS::Battle::Ai::FrameContext* frame) {
+  VS::Core::Gte::SVECTOR origin{};
+  ActionRequestRecord output{};
+  const auto status =
+      frame != nullptr
+          ? b::PreviewLiveActionAgainstActor(*frame, kVolumeAction, 0, 1, -1,
+                                             nullptr, &origin, &output)
+          : b::PreviewLiveActionAgainstActor(kVolumeAction, 0, 1, -1, nullptr,
+                                             &origin, &output);
+  if (status != 0x01000000 || output.target_count != 1) return std::nullopt;
+  return static_cast<int>(output.targets[0].target.target_limb);
+}
+}  // namespace
+
+TEST_CASE("Framed volume previews aim at the limbs the frame captured",
+          "[action-preview][issue-57]") {
+  PreviewFixture f;
+  PosedPreviewTarget target;
+  DefineVolumeAction();
+  f.actors[0].id = 0;
+  f.actors[1].id = 1;
+  CHECK(PreviewVolumeLimb(nullptr) == 0);
+
+  VS::Battle::Ai::FrameContext frame;
+  CapturePlanningFrame(frame, f);
+  // The live pose and action state move on after the capture.
+  target.Pose(PosedPreviewTarget::kFar, 0);
+  VS::Battle::actionState = nullptr;
+  CHECK(PreviewVolumeLimb(&frame) == 0);
+
+  VS::Battle::actionState = &f.state;
+  CHECK(PreviewVolumeLimb(nullptr) == 1);
 }
 
 namespace {

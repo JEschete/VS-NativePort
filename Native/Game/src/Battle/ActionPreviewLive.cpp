@@ -59,6 +59,16 @@ T Checked(std::optional<T> value) {
   if (!value) Refuse();
   return value.value();
 }
+// A captured bone point as the live queries stored it: halfword components
+// with no tag.
+std::optional<ActionPoint> PointOf(
+    const std::optional<Core::Math::Vec3>& point) {
+  if (!point) return std::nullopt;
+  return ActionPoint{.x = static_cast<std::int16_t>(point->x),
+                     .y = static_cast<std::int16_t>(point->y),
+                     .z = static_cast<std::int16_t>(point->z),
+                     .tag = 0};
+}
 VS::Battle::Actor* ActorAt(int slot) {
   return slot >= 0 &&
                  static_cast<std::size_t>(slot) < std::size(VS::Battle::actors)
@@ -158,7 +168,12 @@ class LiveWorld final : public ActionPreviewWorld {
     return actor ? std::optional{actor->room_spawn_index} : std::nullopt;
   }
   std::optional<ActionPoint> SourceOrigin(int slot) override {
-    if (frame_ != nullptr && BoundActor(slot) == nullptr) return std::nullopt;
+    if (frame_ != nullptr) {
+      const auto* skeleton = FrameSkeleton(slot);
+      if (skeleton == nullptr) return std::nullopt;
+      return PointOf(
+          skeleton->BoneEndpointPosition(0, Actors::BoneEndpoint::kBase));
+    }
     Callback callback(*this);
     SVECTOR position{};
     return Actors::LiveActorBonePosition(slot, 0, &position, 0) >= 0
@@ -171,13 +186,19 @@ class LiveWorld final : public ActionPreviewWorld {
         static_cast<std::size_t>(limb) >= kActionLimbCount) {
       return std::nullopt;
     }
+    if (frame_ != nullptr) return FrameTargetPosition(slot, limb);
     Callback callback(*this);
     SVECTOR position{};
     LiveActionTargetLimbPosition(slot, limb, &position);
     return std::bit_cast<ActionPoint>(position);
   }
   std::optional<ActionPoint> LimbPosition(int slot, int limb) override {
-    if (frame_ != nullptr && BoundActor(slot) == nullptr) return std::nullopt;
+    if (frame_ != nullptr) {
+      const auto* skeleton = FrameSkeleton(slot);
+      if (skeleton == nullptr) return std::nullopt;
+      return PointOf(
+          skeleton->LowGroupBonePosition(limb, Actors::BoneEndpoint::kMiddle));
+    }
     Callback callback(*this);
     SVECTOR position{};
     return Actors::LiveActorLowGroupBonePosition(slot, limb, &position, 2) >= 0
@@ -225,6 +246,10 @@ class LiveWorld final : public ActionPreviewWorld {
     VS::Battle::previousHitResult = value;
   }
   std::optional<std::uint32_t> QueueIndex() override {
+    if (frame_ != nullptr) {
+      const auto queue = FrameQueue();
+      return queue ? std::optional{queue->queue_index} : std::nullopt;
+    }
     return VS::Battle::actionState
                ? std::optional{VS::Battle::actionState->queue_index}
                : std::nullopt;
@@ -266,15 +291,24 @@ class LiveWorld final : public ActionPreviewWorld {
                                     int update) override {
     Callback callback(*this);
     auto* owner = static_cast<LiveActor*>(actor);
-    return LiveActionCostAndAvailability(
-        action, owner ? &owner->stats : nullptr, update);
+    auto* stats = owner ? &owner->stats : nullptr;
+    return frame_ != nullptr
+               ? CapturedActionCostAndAvailability(action, stats, update,
+                                                   FrameQueue())
+               : LiveActionCostAndAvailability(action, stats, update);
   }
   bool Resolve(std::uint32_t action, ActionRequest& result,
                ActionRequest& source, int execute) override {
     if (preview_result == nullptr) Refuse();
     auto live_source = std::bit_cast<ActionRequestRecord>(source);
-    const auto native = TryResolveLiveCombatRequest(
-        std::bit_cast<int>(action), *preview_result, live_source, execute != 0);
+    const auto live_action = std::bit_cast<int>(action);
+    const auto native =
+        frame_ != nullptr
+            ? TryResolveLiveCombatRequest(live_action, *preview_result,
+                                          live_source, execute != 0,
+                                          FrameQueue())
+            : TryResolveLiveCombatRequest(live_action, *preview_result,
+                                          live_source, execute != 0);
     if (!native) {
       Core::Errorf("combat", "%s", native.error().c_str());
       Refuse();
@@ -308,6 +342,30 @@ class LiveWorld final : public ActionPreviewWorld {
     return frame_ != nullptr
                ? VS::Battle::Ai::ResolveLiveFramePlanningActor(*frame_, slot)
                : ActorAt(slot);
+  }
+  const Actors::SkeletonSnapshot* FrameSkeleton(int slot) const {
+    return VS::Battle::Ai::ResolveLiveFramePlanningSkeleton(*frame_, slot);
+  }
+  // func_80077F14 over the captured pose; a target without the limb's bone
+  // is refused as the live query is.
+  ActionPoint FrameTargetPosition(int slot, int limb) const {
+    const auto* skeleton = FrameSkeleton(slot);
+    if (skeleton == nullptr) Refuse();
+    const auto bone =
+        skeleton->FindBoneTag(limb, Actors::BoneTagKind::kLowLimb);
+    if (!bone) Refuse();
+    return Checked(PointOf(skeleton->BoneEndpointPosition(
+        static_cast<int>(*bone), Actors::BoneEndpoint::kBase)));
+  }
+  // A frame that never captured the action queue answers as a frame without
+  // an action state, as the framed actor and skeleton queries do.
+  std::optional<ActionQueueInputs> FrameQueue() const {
+    if (!frame_->action_queue) {
+      Core::Debugf("battle", "Framed action preview has no queue capture: %s",
+                   frame_->action_queue.error().c_str());
+      return std::nullopt;
+    }
+    return *frame_->action_queue;
   }
 
   // Legacy callbacks can touch either request through globals. Publish all

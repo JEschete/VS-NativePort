@@ -8,12 +8,15 @@
 #include <span>
 #include <string>
 #include <type_traits>
+#include <utility>
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 
 #include "Actors/ActorRecord.hpp"
 #include "Actors/Appearance.hpp"
+#include "Actors/ModelDrawing.hpp"
 #include "Actors/ShpModel.hpp"
 #include "Actors/Skeleton.hpp"
 #include "Actors/SkeletonLive.hpp"
@@ -589,6 +592,185 @@ TEST_CASE("Live weapon bone queries refuse a missing weapon or bone",
                     "weapon bone selector 0x43 lies past the 4 weapon bone "
                     "matrices"),
         });
+}
+
+namespace {
+constexpr std::array kTagKinds{
+    BoneTagKind::kTag,
+    BoneTagKind::kHighLimb,
+    BoneTagKind::kLowLimb,
+    BoneTagKind::kAuxiliary,
+};
+constexpr std::array kEndpoints{
+    actors::BoneEndpoint::kBase,
+    actors::BoneEndpoint::kTip,
+    actors::BoneEndpoint::kMiddle,
+};
+
+// A query's answer and the warnings it logged on the actors channel.
+template <typename Answer>
+struct Observed {
+  Answer answer;
+  std::vector<std::string> warnings;
+};
+
+template <typename Query>
+[[nodiscard]] auto Observe(const Query& query) {
+  VS::test_support::ChannelWarnings warnings{"actors"};
+  auto answer = query();
+  return Observed<decltype(answer)>{std::move(answer),
+                                    std::move(warnings.messages)};
+}
+
+[[nodiscard]] std::optional<std::size_t> LiveBone(int status) {
+  if (status < 0) return std::nullopt;
+  return static_cast<std::size_t>(status);
+}
+
+[[nodiscard]] std::optional<Vec3> LivePoint(int status,
+                                            const SVECTOR& position) {
+  if (status < 0) return std::nullopt;
+  return PointOf(position);
+}
+
+// A captured point as the live queries store it, in halfwords.
+[[nodiscard]] std::optional<Vec3> Halfwords(const std::optional<Vec3>& point) {
+  if (!point) return std::nullopt;
+  return Vec3{static_cast<std::int16_t>(point->x),
+              static_cast<std::int16_t>(point->y),
+              static_cast<std::int16_t>(point->z)};
+}
+
+// The posed actor 2, actor 1 with a weapon, actor 3 counting bones past its
+// loaded table, actor 12 without a weapon slot and gimmick 4.
+void AddSnapshotSkeletons(LiveSkeletonState& state) {
+  AddPosedActor(state);
+  TestModel& model = state.AddModel();
+  TestModel& weapon_model = state.AddModel();
+  state.AddActor(1, model);
+  VS::Actors::WeaponModel& weapon = state.AddFirstWeapon(1, weapon_model);
+  weapon.bone_world_matrices[1] = TranslationMatrix({10, 20, 80});
+  weapon_model.bones[1].length = 40;
+  state.AddActor(3, model).instance.bone_count =
+      static_cast<std::uint8_t>(kTestBones + 2);
+  state.AddActor(12, model);
+  state.AddGimmick(4, model).matrices[1] = TranslationMatrix({10, 20, 230});
+}
+
+// Each comparison checks the snapshot against the live query for the same
+// inputs and counts the snapshot answers that found a bone.
+int CompareTagSearches(const actors::SkeletonSnapshot& snapshot, int actor_id) {
+  int answered = 0;
+  for (const BoneTagKind kind : kTagKinds) {
+    for (const int tag :
+         {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, actors::kRootSelector}) {
+      CAPTURE(static_cast<int>(kind), tag);
+      const auto live = Observe([&] {
+        return LiveBone(actors::FindLiveActorBoneTag(actor_id, tag,
+                                                     static_cast<int>(kind)));
+      });
+      const auto copy =
+          Observe([&] { return snapshot.FindBoneTag(tag, kind); });
+      CHECK(live.answer == copy.answer);
+      CHECK(live.warnings == copy.warnings);
+      answered += copy.answer.has_value() ? 1 : 0;
+    }
+  }
+  return answered;
+}
+
+int CompareEndpoints(const actors::SkeletonSnapshot& snapshot, int actor_id,
+                     actors::BoneEndpoint endpoint) {
+  const int raw_endpoint = static_cast<int>(endpoint);
+  int answered = 0;
+  for (const int selector :
+       {-1, 0, 1, 2, 3, 4, 5, actors::kRootSelector, 0x40, 0x41, 0x43}) {
+    CAPTURE(raw_endpoint, selector);
+    const auto live = Observe([&] {
+      SVECTOR position{};
+      return LivePoint(actors::LiveActorBoneEndpointPosition(
+                           actor_id, selector, &position, raw_endpoint),
+                       position);
+    });
+    const auto copy = Observe([&] {
+      return Halfwords(snapshot.BoneEndpointPosition(selector, endpoint));
+    });
+    CHECK(live.answer == copy.answer);
+    CHECK(live.warnings == copy.warnings);
+    answered += copy.answer.has_value() ? 1 : 0;
+  }
+  return answered;
+}
+
+int CompareLowGroups(const actors::SkeletonSnapshot& snapshot, int actor_id,
+                     actors::BoneEndpoint endpoint) {
+  const int raw_endpoint = static_cast<int>(endpoint);
+  int answered = 0;
+  for (int limb = -1; limb <= 6; ++limb) {
+    CAPTURE(raw_endpoint, limb);
+    const auto live = Observe([&] {
+      SVECTOR position{};
+      return LivePoint(actors::LiveActorLowGroupBonePosition(
+                           actor_id, limb, &position, raw_endpoint),
+                       position);
+    });
+    const auto copy = Observe([&] {
+      return Halfwords(snapshot.LowGroupBonePosition(limb, endpoint));
+    });
+    CHECK(live.answer == copy.answer);
+    CHECK(live.warnings == copy.warnings);
+    answered += copy.answer.has_value() ? 1 : 0;
+  }
+  return answered;
+}
+}  // namespace
+
+TEST_CASE("Skeleton snapshots answer as the live queries did at capture",
+          "[actors-animation-skeleton][actors][issue-57]") {
+  LiveSkeletonState state;
+  AddSnapshotSkeletons(state);
+  const int actor_id = GENERATE(-1, 1, 2, 3, 4, 6, 12, 17);
+  CAPTURE(actor_id);
+  const auto captured = Observe(
+      [actor_id] { return actors::SkeletonSnapshot::CaptureLive(actor_id); });
+  CHECK(captured.warnings.empty());
+  const actors::SkeletonSnapshot& snapshot = captured.answer;
+
+  int answered = CompareTagSearches(snapshot, actor_id);
+  for (const actors::BoneEndpoint endpoint : kEndpoints) {
+    answered += CompareEndpoints(snapshot, actor_id, endpoint);
+    answered += CompareLowGroups(snapshot, actor_id, endpoint);
+  }
+  const bool present = actor_id == 1 || actor_id == 2 || actor_id == 3 ||
+                       actor_id == 4 || actor_id == 12;
+  CHECK((answered > 0) == present);
+}
+
+TEST_CASE("Skeleton snapshots keep the pose they captured",
+          "[actors-animation-skeleton][actors][issue-57]") {
+  LiveSkeletonState state;
+  VS::Actors::ActorRecord& actor = AddPosedActor(state);
+  const auto snapshot = actors::SkeletonSnapshot::CaptureLive(2);
+  // The live pose, bone lengths and bone camera move on and the actor leaves
+  // its slot.
+  actor.bone_matrices[1] = TranslationMatrix({0, 0, 0});
+  actor.bone_matrices[2] = TranslationMatrix({0, 0, 0});
+  state.models.back()->bones[2].length = 1;
+  VS::Actors::boneMatrixScratch = TranslationMatrix({500, 500, 500});
+  VS::Actors::actorRecords[2] = nullptr;
+  VS::test_support::ChannelWarnings warnings{"actors"};
+
+  CHECK(snapshot.BoneEndpointPosition(2, actors::BoneEndpoint::kBase) ==
+        Vec3{100, 200, 300});
+  CHECK(snapshot.BoneEndpointPosition(2, actors::BoneEndpoint::kTip) ==
+        Vec3{36, 200, 300});
+  CHECK(snapshot.FindBoneTag(7, BoneTagKind::kTag) == std::size_t{2});
+  CHECK(snapshot.LowGroupBonePosition(0, actors::BoneEndpoint::kBase) ==
+        Vec3{0, 0, 100});
+  SVECTOR position{};
+  CHECK(actors::LiveActorBonePosition(2, 2, &position, 0) ==
+        actors::kSkeletonNoOwner);
+  CHECK(warnings.messages.empty());
 }
 
 TEST_CASE("Live target, ground and anchor points read the actor's position",

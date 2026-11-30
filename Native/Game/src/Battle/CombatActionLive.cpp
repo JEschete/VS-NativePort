@@ -370,9 +370,23 @@ std::expected<LiveCombatResolution, std::string> ResolveLiveCombatAction(
   }
 }
 
+std::optional<ActionQueueInputs> CaptureLiveActionQueueInputs() {
+  if (actionState == nullptr) return std::nullopt;
+  return ActionQueueInputs{.queue_index = actionState->queue_index,
+                           .chain_step = actionState->chain_step};
+}
+
 std::expected<std::optional<std::uint32_t>, std::string>
 TryResolveLiveCombatRequest(int action, ActionRequestRecord& result,
                             ActionRequestRecord& source, bool execute) {
+  return TryResolveLiveCombatRequest(action, result, source, execute,
+                                     CaptureLiveActionQueueInputs());
+}
+
+std::expected<std::optional<std::uint32_t>, std::string>
+TryResolveLiveCombatRequest(int action, ActionRequestRecord& result,
+                            ActionRequestRecord& source, bool execute,
+                            const std::optional<ActionQueueInputs>& queue) {
   if (action != 1) return std::nullopt;
   try {
     const auto& store = Store();
@@ -385,11 +399,11 @@ TryResolveLiveCombatRequest(int action, ActionRequestRecord& result,
         !IsPhysicalCombatRule(*definition)) {
       return std::nullopt;
     }
-    Require(actionState != nullptr, "Combat request has no action state");
+    if (!queue) throw InputRefusal("Combat request has no action state");
+    const ActionQueueInputs inputs = *queue;
     const auto intent = Prepare(input, static_cast<std::uint16_t>(action),
                                 *definition, execute);
-    auto resolved =
-        ResolveLiveCombatAction(intent, actionState->chain_step, execute);
+    auto resolved = ResolveLiveCombatAction(intent, inputs.chain_step, execute);
     if (!resolved) return std::unexpected(resolved.error());
     ForgetLiveCombatRequest(result);
     result = Project(resolved->result);
@@ -398,7 +412,7 @@ TryResolveLiveCombatRequest(int action, ActionRequestRecord& result,
       Core::LogDebug("combat.action", "submitted id={} source={} action={}",
                      static_cast<std::uint64_t>(resolved->id),
                      resolved->result.source.changes.target, intent.action);
-      if (actionState->queue_index == 0) source = result;
+      if (inputs.queue_index == 0) source = result;
       for (const auto& notice : resolved->result.equipment_notices) {
         static_cast<void>(Owner(notice.actor));
         LiveQueueEquipmentStatChange(

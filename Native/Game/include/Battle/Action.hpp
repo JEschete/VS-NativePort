@@ -119,6 +119,13 @@ struct ActionState {
   std::int16_t camera_zoom_state;
 };
 
+// The action-state inputs a target preview reads, copied when an AI frame is
+// captured so planning previews never consult the live action state.
+struct ActionQueueInputs {
+  std::uint32_t queue_index = 0;
+  std::uint32_t chain_step = 0;
+};
+
 // The AI's view of an action: how rarely it is chosen and whether its area
 // is shaped or radial.
 // decomp: vs_ActionFlags (src/SLUS_010.40/actions.h:17-27)

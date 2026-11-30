@@ -16,6 +16,7 @@
 
 #include "Actors/ActorRecord.hpp"
 #include "Actors/ActorSpawningLive.hpp"
+#include "Actors/SkeletonLive.hpp"
 #include "Battle/Action.hpp"
 #include "Battle/ActionFlow.hpp"
 #include "Battle/ActionTable.hpp"
@@ -29,6 +30,7 @@
 #include "Battle/Ai/OrbitingBoss.hpp"
 #include "Battle/Ai/PlanningPrimitivesLive.hpp"
 #include "Battle/Ai/PlanningWorkspaceLive.hpp"
+#include "Battle/CombatActionLive.hpp"
 #include "Battle/Damage.hpp"
 #include "Battle/StatusEffects.hpp"
 #include "Content/ModuleData.hpp"
@@ -1099,8 +1101,10 @@ struct CapturedTargetModelFixture {
     captured_actor.id = replacement_actor.id = 3;
     captured_actor.stats = replacement_actor.stats = &stats;
     VS::Battle::actors[3] = &captured_actor;
-    planning.entries[0] = {.binding = {.actor = &captured_actor},
-                           .actor_id = 3};
+    planning.entries[0] = {
+        .binding = {.actor = &captured_actor},
+        .actor_id = 3,
+        .skeleton = VS::Actors::SkeletonSnapshot::CaptureLive(3)};
     planning.count = 1;
   }
   ~CapturedTargetModelFixture() {
@@ -1225,10 +1229,17 @@ TEST_CASE("Framed candidate simulation refuses replaced battle actors",
   frame.room_generation =
       VS::Battle::Ai::CaptureLiveFrameContinuation().room_generation;
   VS::Battle::Ai::FramePlanningActors captured{};
-  captured.entries[0] = {.binding = {.actor = &source}, .actor_id = 0};
-  captured.entries[1] = {.binding = {.actor = &captured_target}, .actor_id = 1};
+  captured.entries[0] = {
+      .binding = {.actor = &source},
+      .actor_id = 0,
+      .skeleton = VS::Actors::SkeletonSnapshot::CaptureLive(0)};
+  captured.entries[1] = {
+      .binding = {.actor = &captured_target},
+      .actor_id = 1,
+      .skeleton = VS::Actors::SkeletonSnapshot::CaptureLive(1)};
   captured.count = 2;
   frame.planning_actors = captured;
+  frame.action_queue = VS::Battle::CaptureLiveActionQueueInputs();
   frame.models[1] = VS::Battle::Ai::FrameModelInputs{};
   ActionRequestRecord result_workspace{};
   std::array<VS::Battle::Ai::ActionTiming,

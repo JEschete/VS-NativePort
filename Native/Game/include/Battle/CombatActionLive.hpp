@@ -6,11 +6,11 @@
 #include <optional>
 #include <string>
 
+#include "Battle/Action.hpp"
 #include "Battle/CombatActionSession.hpp"
 #include "Battle/CombatImpact.hpp"
 
 namespace VS::Battle {
-struct ActionRequestRecord;
 
 struct LiveCombatResolution {
   CombatActionResult result;
@@ -31,6 +31,13 @@ ResolveLiveCombatAction(const CombatActionIntent& intent,
 [[nodiscard]] std::expected<std::optional<std::uint32_t>, std::string>
 TryResolveLiveCombatRequest(int action, ActionRequestRecord& result,
                             ActionRequestRecord& source, bool execute);
+// Same ingress with queue inputs captured by the caller; an empty value
+// refuses exactly where a missing live action state does.
+[[nodiscard]] std::expected<std::optional<std::uint32_t>, std::string>
+TryResolveLiveCombatRequest(int action, ActionRequestRecord& result,
+                            ActionRequestRecord& source, bool execute,
+                            const std::optional<ActionQueueInputs>& queue);
+[[nodiscard]] std::optional<ActionQueueInputs> CaptureLiveActionQueueInputs();
 
 [[nodiscard]] CombatActionId LiveCombatActionForRequest(
     const ActionRequestRecord& request);

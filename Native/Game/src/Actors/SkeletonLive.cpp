@@ -4,6 +4,7 @@
 // and the bone camera.
 #include "Actors/SkeletonLive.hpp"
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -12,6 +13,7 @@
 #include <optional>
 #include <span>
 #include <type_traits>
+#include <vector>
 
 #include "Actors/ActorRecord.hpp"
 #include "Actors/ActorTableLive.hpp"
@@ -64,12 +66,10 @@ using Core::Math::Vec3;
 using Core::Math::VectorOf;
 
 using PoseKeys = decltype(AnimationPose::bone_keys);
-using WeaponBoneMatrices = decltype(WeaponModel::bone_world_matrices);
 // The root key is the last key of the blended pose.
 constexpr std::size_t kRootKey = std::extent_v<PoseKeys> - 1;
 constexpr std::size_t kWeaponTableSize = std::size(weaponModels);
 constexpr std::size_t kWeaponSlots = kWeaponTableSize / kWeaponsPerActor;
-constexpr int kWeaponBoneCapacity = std::extent_v<WeaponBoneMatrices>;
 // SHP bone counts are bytes.
 constexpr std::size_t kBoneLabelCapacity = 256;
 // The head bone carries this auxiliary tag.
@@ -77,15 +77,120 @@ constexpr int kHeadAuxiliaryTag = 2;
 
 static_assert(kWeaponTableSize % kWeaponsPerActor == 0);
 
+// The bones of a loaded SHP model; a bone past the loaded table is absent.
+class LiveBoneTable {
+ public:
+  explicit LiveBoneTable(std::span<const std::byte> model) : model_(model) {}
+
+  [[nodiscard]] std::optional<SkeletonBone> Bone(int index) const {
+    if (index < 0) return std::nullopt;
+    const std::size_t offset =
+        sizeof(VS::Actors::ShpModel) +
+        (static_cast<std::size_t>(index) * sizeof(VS::Actors::ShpBone));
+    if (model_.size() < offset + sizeof(VS::Actors::ShpBone)) {
+      return std::nullopt;
+    }
+    VS::Actors::ShpBone stored;
+    std::memcpy(&stored, model_.data() + offset, sizeof stored);
+    return SkeletonBone{.labels = {.tag = stored.tag,
+                                   .limb_ids = stored.limb_ids,
+                                   .auxiliary_tag = stored.auxiliary_tag},
+                        .length = stored.length};
+  }
+
+ private:
+  std::span<const std::byte> model_;
+};
+
+// The bones a snapshot kept: the loaded table's prefix.
+class CapturedBoneTable {
+ public:
+  explicit CapturedBoneTable(std::span<const SkeletonBone> bones)
+      : bones_(bones) {}
+
+  [[nodiscard]] std::optional<SkeletonBone> Bone(int index) const {
+    if (index < 0 || static_cast<std::size_t>(index) >= bones_.size()) {
+      return std::nullopt;
+    }
+    return bones_[static_cast<std::size_t>(index)];
+  }
+
+ private:
+  std::span<const SkeletonBone> bones_;
+};
+
+// The loaded bones before `limit`, ending at the first one past the table: a
+// bone past the table has every later bone past it too.
+[[nodiscard]] std::vector<SkeletonBone> CaptureBones(const LiveBoneTable& table,
+                                                     std::size_t limit) {
+  std::vector<SkeletonBone> bones;
+  bones.reserve(limit);
+  for (std::size_t index = 0; index < limit; ++index) {
+    const std::optional<SkeletonBone> bone =
+        table.Bone(static_cast<int>(index));
+    if (!bone) break;
+    bones.push_back(*bone);
+  }
+  return bones;
+}
+
+struct LiveWeapon {
+  const VS::Actors::WeaponModel* model = nullptr;
+
+  [[nodiscard]] std::span<const MATRIX> Matrices() const {
+    return model->bone_world_matrices;
+  }
+  [[nodiscard]] LiveBoneTable Bones() const {
+    return LiveBoneTable(Render::LiveModelBytes(model->section_offsets));
+  }
+};
+
+struct CapturedWeapon {
+  std::span<const Transform3> matrices;
+  std::span<const SkeletonBone> bones;
+
+  [[nodiscard]] std::span<const Transform3> Matrices() const {
+    return matrices;
+  }
+  [[nodiscard]] CapturedBoneTable Bones() const {
+    return CapturedBoneTable(bones);
+  }
+};
+
+[[nodiscard]] bool HasWeaponSlot(int actor_id) {
+  return actor_id >= 0 && static_cast<std::size_t>(actor_id) < kWeaponSlots;
+}
+
+// The first weapon model of a slot `HasWeaponSlot` admits.
+[[nodiscard]] const VS::Actors::WeaponModel* SlotFirstWeapon(int actor_id) {
+  return weaponModels[static_cast<std::size_t>(actor_id) * kWeaponsPerActor];
+}
+
+void WarnNoWeaponSlot(int actor_id, const char* operation) {
+  VS::Core::Warnf("actors", "%s refused: actor %d has no weapon slot",
+                  operation, actor_id);
+}
+
+[[nodiscard]] Core::Math::Angles3 ActorAngles(
+    const VS::Actors::ModelInstance& instance) {
+  return {instance.rotation_x, instance.facing, instance.rotation_z};
+}
+
+[[nodiscard]] Vec3 GimmickPosition(const VS::Field::GimmickInstance& gimmick) {
+  return {gimmick.position_x, gimmick.position_y, gimmick.position_z};
+}
+
 // The skeleton an id names: the actor in its slot, else the gimmick in that
 // slot.
 struct LiveSkeleton {
+  int actor_id = -1;
   VS::Actors::ActorRecord* actor = nullptr;
   VS::Field::GimmickInstance* gimmick = nullptr;
 
   [[nodiscard]] bool Present() const {
     return actor != nullptr || gimmick != nullptr;
   }
+  [[nodiscard]] bool IsActor() const { return actor != nullptr; }
 
   // The model bytes its loader recorded.
   [[nodiscard]] std::span<const std::byte> ModelBytes() const {
@@ -96,6 +201,10 @@ struct LiveSkeleton {
     }
     if (gimmick == nullptr) return {};
     return Render::LiveModelBytes(gimmick->model);
+  }
+
+  [[nodiscard]] LiveBoneTable Bones() const {
+    return LiveBoneTable(ModelBytes());
   }
 
   [[nodiscard]] std::size_t BoneCount() const {
@@ -109,30 +218,42 @@ struct LiveSkeleton {
     if (gimmick != nullptr) return gimmick->matrices;
     return {};
   }
+
+  [[nodiscard]] static Transform3 Camera() {
+    return TransformOf(boneMatrixScratch);
+  }
+
+  // The root selector's transform; the skeleton is an actor.
+  [[nodiscard]] Transform3 Root() const {
+    return RootSelectorTransform(
+        ActorAngles(actor->instance),
+        VectorOf(actor->blend_pose.bone_keys[kRootKey]), actor->scale,
+        VectorOf(actor->instance.position));
+  }
+
+  // The first weapon model of the actor's slot; none for an empty weapon slot
+  // or an actor slot past the weapon table (which the original read past).
+  [[nodiscard]] std::optional<LiveWeapon> FirstWeapon(
+      const char* operation) const {
+    if (!HasWeaponSlot(actor_id)) {
+      WarnNoWeaponSlot(actor_id, operation);
+      return std::nullopt;
+    }
+    const VS::Actors::WeaponModel* weapon = SlotFirstWeapon(actor_id);
+    if (weapon == nullptr) return std::nullopt;
+    return LiveWeapon{.model = weapon};
+  }
 };
 
 [[nodiscard]] LiveSkeleton FindLiveSkeleton(int actor_id,
                                             const char* operation) {
   VS::Actors::ActorRecord* actor = LiveActorRecord(actor_id, operation);
-  if (actor != nullptr) return {.actor = actor, .gimmick = nullptr};
-  return {.actor = nullptr,
+  if (actor != nullptr) {
+    return {.actor_id = actor_id, .actor = actor, .gimmick = nullptr};
+  }
+  return {.actor_id = actor_id,
+          .actor = nullptr,
           .gimmick = VS::Field::FindGimmickForActorSlot(actor_id)};
-}
-
-[[nodiscard]] std::optional<VS::Actors::ShpBone> ReadBone(
-    std::span<const std::byte> model, std::size_t bone) {
-  const std::size_t offset =
-      sizeof(VS::Actors::ShpModel) + (bone * sizeof(VS::Actors::ShpBone));
-  if (model.size() < offset + sizeof(VS::Actors::ShpBone)) return std::nullopt;
-  VS::Actors::ShpBone stored;
-  std::memcpy(&stored, model.data() + offset, sizeof stored);
-  return stored;
-}
-
-[[nodiscard]] BoneLabels LabelsOf(const VS::Actors::ShpBone& bone) {
-  return {.tag = bone.tag,
-          .limb_ids = bone.limb_ids,
-          .auxiliary_tag = bone.auxiliary_tag};
 }
 
 struct BoneLabelTable {
@@ -146,31 +267,41 @@ struct BoneLabelTable {
 
 // The labels of the skeleton's bones; a bone count past the loaded bone table
 // is reported and only the loaded bones are searched.
-[[nodiscard]] BoneLabelTable LiveBoneLabels(const LiveSkeleton& skeleton,
-                                            const char* operation) {
+template <typename Source>
+[[nodiscard]] BoneLabelTable BoneLabelsOf(const Source& skeleton,
+                                          const char* operation) {
   BoneLabelTable table;
-  const std::span<const std::byte> model = skeleton.ModelBytes();
-  const std::size_t bones = skeleton.BoneCount();
-  for (; table.count < bones; ++table.count) {
-    const std::optional<VS::Actors::ShpBone> bone =
-        ReadBone(model, table.count);
+  const auto bones = skeleton.Bones();
+  const std::size_t count = skeleton.BoneCount();
+  for (; table.count < count; ++table.count) {
+    const std::optional<SkeletonBone> bone =
+        bones.Bone(static_cast<int>(table.count));
     if (!bone) {
       VS::Core::Warnf(
           "actors", "%s refused: bone %u of %u lies past the loaded bone table",
           operation, static_cast<unsigned>(table.count),
-          static_cast<unsigned>(bones));
+          static_cast<unsigned>(count));
       break;
     }
-    table.labels[table.count] = LabelsOf(*bone);
+    table.labels[table.count] = bone->labels;
   }
   return table;
 }
 
+// func_800A152C's search once the skeleton is found; another kind matches no
+// bone, but the root selector is still found.
+template <typename Source>
+[[nodiscard]] std::optional<std::size_t> SearchBoneTag(
+    const Source& skeleton, int tag, std::optional<BoneTagKind> kind,
+    const char* operation) {
+  const BoneLabelTable labels =
+      kind ? BoneLabelsOf(skeleton, operation) : BoneLabelTable{};
+  return FindBoneTag(labels.View(), tag, kind.value_or(BoneTagKind::kTag));
+}
+
 [[nodiscard]] std::optional<std::int32_t> StoredBoneLength(
-    std::span<const std::byte> model, int bone, const char* operation) {
-  const std::optional<VS::Actors::ShpBone> stored =
-      bone >= 0 ? ReadBone(model, static_cast<std::size_t>(bone))
-                : std::nullopt;
+    const std::optional<SkeletonBone>& stored, int bone,
+    const char* operation) {
   if (!stored) {
     VS::Core::Warnf("actors",
                     "%s refused: bone %d lies past the loaded bone table",
@@ -180,9 +311,9 @@ struct BoneLabelTable {
   return stored->length;
 }
 
-[[nodiscard]] const MATRIX* StoredBoneMatrix(const LiveSkeleton& skeleton,
-                                             int bone, const char* operation) {
-  const std::span<const MATRIX> matrices = skeleton.Matrices();
+template <typename Stored>
+[[nodiscard]] const Stored* StoredBone(std::span<const Stored> matrices,
+                                       int bone, const char* operation) {
   if (bone < 0 || static_cast<std::size_t>(bone) >= matrices.size()) {
     VS::Core::Warnf("actors",
                     "%s refused: bone %d lies past the %u bone matrices",
@@ -192,87 +323,89 @@ struct BoneLabelTable {
   return &matrices[static_cast<std::size_t>(bone)];
 }
 
-// The first weapon model of the actor's slot; none for an empty weapon slot
-// or an actor slot past the weapon table (which the original read past).
-[[nodiscard]] const VS::Actors::WeaponModel* LiveFirstWeapon(
-    int actor_id, const char* operation) {
-  if (actor_id < 0 || static_cast<std::size_t>(actor_id) >= kWeaponSlots) {
-    VS::Core::Warnf("actors", "%s refused: actor %d has no weapon slot",
-                    operation, actor_id);
-    return nullptr;
-  }
-  return weaponModels[static_cast<std::size_t>(actor_id) * kWeaponsPerActor];
-}
-
-[[nodiscard]] const MATRIX* WeaponBoneMatrix(
-    const VS::Actors::WeaponModel& weapon, int selector,
-    const char* operation) {
+template <typename Stored>
+[[nodiscard]] const Stored* WeaponBone(std::span<const Stored> matrices,
+                                       int selector, const char* operation) {
   const int bone = WeaponBoneIndex(selector);
-  if (bone < 0 || bone >= kWeaponBoneCapacity) {
+  if (bone < 0 || static_cast<std::size_t>(bone) >= matrices.size()) {
     VS::Core::Warnf(
         "actors",
         "%s refused: weapon bone selector 0x%X lies past the %d weapon "
         "bone matrices",
-        operation, static_cast<unsigned>(selector), kWeaponBoneCapacity);
+        operation, static_cast<unsigned>(selector),
+        static_cast<int>(matrices.size()));
     return nullptr;
   }
-  return &weapon.bone_world_matrices[bone];
+  return &matrices[static_cast<std::size_t>(bone)];
 }
 
-[[nodiscard]] Core::Math::Angles3 ActorAngles(
-    const VS::Actors::ModelInstance& instance) {
-  return {instance.rotation_x, instance.facing, instance.rotation_z};
+[[nodiscard]] Transform3 StoredTransform(const MATRIX& stored) {
+  return TransformOf(stored);
+}
+[[nodiscard]] Transform3 StoredTransform(const Transform3& stored) {
+  return stored;
 }
 
-[[nodiscard]] Vec3 GimmickPosition(const VS::Field::GimmickInstance& gimmick) {
-  return {gimmick.position_x, gimmick.position_y, gimmick.position_z};
-}
-
-// func_800A1DE8 over the live tables.
-[[nodiscard]] std::optional<Transform3> SelectedBoneViewTransform(
-    const LiveSkeleton& skeleton, int actor_id, int selector,
-    const char* operation) {
-  const Transform3 camera = TransformOf(boneMatrixScratch);
-  const MATRIX* bone = nullptr;
-  if (skeleton.actor == nullptr) {
-    if (skeleton.gimmick == nullptr) return std::nullopt;
-    bone = StoredBoneMatrix(skeleton, selector, operation);
-  } else if (IsWeaponBoneSelector(selector)) {
-    const VS::Actors::WeaponModel* weapon =
-        LiveFirstWeapon(actor_id, operation);
-    if (weapon == nullptr) return std::nullopt;
-    bone = WeaponBoneMatrix(*weapon, selector, operation);
-  } else if (selector == kRootSelector) {
-    const VS::Actors::ActorRecord& actor = *skeleton.actor;
-    return RootSelectorTransform(ActorAngles(actor.instance),
-                                 VectorOf(actor.blend_pose.bone_keys[kRootKey]),
-                                 actor.scale,
-                                 VectorOf(actor.instance.position));
-  } else {
-    bone = StoredBoneMatrix(skeleton, selector, operation);
-  }
+template <typename Stored>
+[[nodiscard]] std::optional<Transform3> ViewOfBone(const Transform3& camera,
+                                                   const Stored* bone) {
   if (bone == nullptr) return std::nullopt;
-  return BoneViewTransform(camera, TransformOf(*bone));
+  return BoneViewTransform(camera, StoredTransform(*bone));
+}
+
+// func_800A1DE8 over a skeleton source.
+template <typename Source>
+[[nodiscard]] std::optional<Transform3> SelectedBoneViewTransform(
+    const Source& skeleton, int selector, const char* operation) {
+  if (!skeleton.Present()) return std::nullopt;
+  if (skeleton.IsActor()) {
+    if (IsWeaponBoneSelector(selector)) {
+      const auto weapon = skeleton.FirstWeapon(operation);
+      if (!weapon) return std::nullopt;
+      return ViewOfBone(skeleton.Camera(),
+                        WeaponBone(weapon->Matrices(), selector, operation));
+    }
+    if (selector == kRootSelector) return skeleton.Root();
+  }
+  return ViewOfBone(skeleton.Camera(),
+                    StoredBone(skeleton.Matrices(), selector, operation));
 }
 
 // The length of the selected bone. The actor root has none: func_800A17BC
 // gives 0, where func_800A1C10 read bone 255 past the bone table.
+template <typename Source>
 [[nodiscard]] std::optional<std::int32_t> SelectedBoneLength(
-    const LiveSkeleton& skeleton, int actor_id, int selector,
-    const char* operation) {
-  if (skeleton.actor != nullptr) {
+    const Source& skeleton, int selector, const char* operation) {
+  if (skeleton.IsActor()) {
     if (selector == kRootSelector) return 0;
     if (IsWeaponBoneSelector(selector)) {
-      const VS::Actors::WeaponModel* weapon =
-          LiveFirstWeapon(actor_id, operation);
-      if (weapon == nullptr) return std::nullopt;
-      return StoredBoneLength(Render::LiveModelBytes(weapon->section_offsets),
-                              WeaponBoneIndex(selector), operation);
+      const auto weapon = skeleton.FirstWeapon(operation);
+      if (!weapon) return std::nullopt;
+      const int bone = WeaponBoneIndex(selector);
+      return StoredBoneLength(weapon->Bones().Bone(bone), bone, operation);
     }
   }
-  return StoredBoneLength(skeleton.ModelBytes(), selector, operation);
+  return StoredBoneLength(skeleton.Bones().Bone(selector), selector, operation);
 }
 
+// func_800A1C10 once the skeleton is found.
+template <typename Source>
+[[nodiscard]] std::optional<Vec3> SelectedBoneEndpoint(const Source& skeleton,
+                                                       int selector,
+                                                       BoneEndpoint endpoint,
+                                                       const char* operation) {
+  const std::optional<Transform3> transform =
+      SelectedBoneViewTransform(skeleton, selector, operation);
+  if (!transform) return std::nullopt;
+  std::int32_t length = 0;
+  if (endpoint != BoneEndpoint::kBase) {
+    const std::optional<std::int32_t> stored =
+        SelectedBoneLength(skeleton, selector, operation);
+    if (!stored) return std::nullopt;
+    length = *stored;
+  }
+  return BoneEndpointPoint(*transform, length, endpoint);
+}
 // The perspective projection of a world point through the view matrix: the
 // packed screen word and the depth RotTransPers returns.
 struct ProjectedPoint {
@@ -388,10 +521,10 @@ void LiveActorBoneMatrix(int actor_id, int bone, MATRIX* matrix_out,
     WarnActorRefused(kOperation, "no matrix or length output");
     return;
   }
-  const MATRIX* matrix = StoredBoneMatrix(skeleton, bone, kOperation);
+  const MATRIX* matrix = StoredBone(skeleton.Matrices(), bone, kOperation);
   if (matrix == nullptr) return;
   const std::optional<std::int32_t> length =
-      StoredBoneLength(skeleton.ModelBytes(), bone, kOperation);
+      StoredBoneLength(skeleton.Bones().Bone(bone), bone, kOperation);
   if (!length) return;
   *matrix_out = *matrix;
   *length_out = static_cast<std::uint32_t>(*length);
@@ -456,12 +589,8 @@ int FindLiveActorBoneTag(int actor_id, int tag, int kind) {
   constexpr const char* kOperation = "FindActorBoneTag";
   const LiveSkeleton skeleton = FindLiveSkeleton(actor_id, kOperation);
   if (!skeleton.Present()) return kSkeletonNoOwner;
-  const std::optional<BoneTagKind> tag_kind = ClassifyBoneTagKind(kind);
-  // Another kind matches no bone; the root selector is still found.
-  const BoneLabelTable labels =
-      tag_kind ? LiveBoneLabels(skeleton, kOperation) : BoneLabelTable{};
   const std::optional<std::size_t> bone =
-      FindBoneTag(labels.View(), tag, tag_kind.value_or(BoneTagKind::kTag));
+      SearchBoneTag(skeleton, tag, ClassifyBoneTagKind(kind), kOperation);
   return bone ? static_cast<int>(*bone) : kSkeletonTagNotFound;
 }
 
@@ -477,10 +606,7 @@ int LiveActorBoneTag(int actor_id, int bone, int kind) {
                     kOperation, kind);
     return kSkeletonNoOwner;
   }
-  const std::optional<VS::Actors::ShpBone> stored =
-      bone >= 0
-          ? ReadBone(skeleton.ModelBytes(), static_cast<std::size_t>(bone))
-          : std::nullopt;
+  const std::optional<SkeletonBone> stored = skeleton.Bones().Bone(bone);
   if (!stored) {
     VS::Core::Warnf("actors",
                     "%s refused: bone %d lies past the loaded bone table",
@@ -488,7 +614,7 @@ int LiveActorBoneTag(int actor_id, int bone, int kind) {
     return kSkeletonNoOwner;
   }
   const std::optional<std::int32_t> value =
-      BoneTagValue(LabelsOf(*stored), *tag_kind);
+      BoneTagValue(stored->labels, *tag_kind);
   return value ? *value : kSkeletonNoLimbGroup;
 }
 
@@ -521,10 +647,10 @@ int LiveActorBoneWorldMatrix(int actor_id, int selector, MATRIX* matrix_out,
   }
   const LiveSkeleton skeleton = FindLiveSkeleton(actor_id, kOperation);
   const std::optional<Transform3> transform =
-      SelectedBoneViewTransform(skeleton, actor_id, selector, kOperation);
+      SelectedBoneViewTransform(skeleton, selector, kOperation);
   if (!transform) return kSkeletonNoOwner;
   const std::optional<std::int32_t> length =
-      SelectedBoneLength(skeleton, actor_id, selector, kOperation);
+      SelectedBoneLength(skeleton, selector, kOperation);
   if (!length) return kSkeletonNoOwner;
   StoreTransform(*matrix_out, *transform);
   *length_out = *length;
@@ -610,19 +736,11 @@ int LiveActorBoneEndpointPosition(int actor_id, int selector,
     WarnActorRefused(kOperation, "no position output");
     return kSkeletonNoOwner;
   }
-  const LiveSkeleton skeleton = FindLiveSkeleton(actor_id, kOperation);
-  const std::optional<Transform3> transform =
-      SelectedBoneViewTransform(skeleton, actor_id, selector, kOperation);
-  if (!transform) return kSkeletonNoOwner;
-  const BoneEndpoint point = ClassifyBoneEndpoint(endpoint);
-  std::int32_t length = 0;
-  if (point != BoneEndpoint::kBase) {
-    const std::optional<std::int32_t> stored =
-        SelectedBoneLength(skeleton, actor_id, selector, kOperation);
-    if (!stored) return kSkeletonNoOwner;
-    length = *stored;
-  }
-  StoreVector(*position_out, BoneEndpointPoint(*transform, length, point));
+  const std::optional<Vec3> point =
+      SelectedBoneEndpoint(FindLiveSkeleton(actor_id, kOperation), selector,
+                           ClassifyBoneEndpoint(endpoint), kOperation);
+  if (!point) return kSkeletonNoOwner;
+  StoreVector(*position_out, *point);
   return 0;
 }
 
@@ -631,7 +749,7 @@ std::optional<Transform3> LiveActorBoneViewTransform(int actor_id,
                                                      int selector) {
   constexpr const char* kOperation = "ActorBoneWorldTransform";
   return SelectedBoneViewTransform(FindLiveSkeleton(actor_id, kOperation),
-                                   actor_id, selector, kOperation);
+                                   selector, kOperation);
 }
 
 // decomp: BATTLE.PRG func_800A4828 (src/BATTLE/BATTLE.PRG/3A1A0.c:1036)
@@ -650,5 +768,111 @@ void BuildLiveActorPoseAtMatrix(int actor_id, MATRIX* camera) {
   // A hidden actor's draw builds its bone matrices without drawing it.
   DrawLiveActorModel(*actor, *camera, 0);
   actor->instance.is_visible = visible;
+}
+
+// A snapshot read as the live queries read the tables: an id past the actor
+// table is reported on each query, as LiveActorRecord reports it.
+class SkeletonSnapshot::Reader {
+ public:
+  Reader(const SkeletonSnapshot& snapshot, const char* operation)
+      : snapshot_(snapshot) {
+    if (!snapshot.in_actor_table_) {
+      VS::Core::Warnf("actors",
+                      "%s refused: actor id %d is outside the actor table",
+                      operation, snapshot.actor_id_);
+    }
+  }
+
+  [[nodiscard]] bool Present() const {
+    return snapshot_.owner_ != Owner::kNone;
+  }
+  [[nodiscard]] bool IsActor() const {
+    return snapshot_.owner_ == Owner::kActor;
+  }
+  [[nodiscard]] std::size_t BoneCount() const { return snapshot_.bone_count_; }
+  [[nodiscard]] CapturedBoneTable Bones() const {
+    return CapturedBoneTable(snapshot_.bones_);
+  }
+  [[nodiscard]] std::span<const Transform3> Matrices() const {
+    return snapshot_.matrices_;
+  }
+  [[nodiscard]] const Transform3& Camera() const { return snapshot_.camera_; }
+  [[nodiscard]] const Transform3& Root() const { return snapshot_.root_; }
+
+  [[nodiscard]] std::optional<CapturedWeapon> FirstWeapon(
+      const char* operation) const {
+    if (!snapshot_.has_weapon_slot_) {
+      WarnNoWeaponSlot(snapshot_.actor_id_, operation);
+      return std::nullopt;
+    }
+    if (!snapshot_.weapon_) return std::nullopt;
+    return CapturedWeapon{.matrices = snapshot_.weapon_->matrices,
+                          .bones = snapshot_.weapon_->bones};
+  }
+
+ private:
+  const SkeletonSnapshot& snapshot_;
+};
+
+SkeletonSnapshot SkeletonSnapshot::CaptureLive(int actor_id) {
+  SkeletonSnapshot snapshot;
+  snapshot.actor_id_ = actor_id;
+  snapshot.in_actor_table_ = IsActorTableId(actor_id);
+  LiveSkeleton skeleton{
+      .actor_id = actor_id, .actor = nullptr, .gimmick = nullptr};
+  if (snapshot.in_actor_table_) {
+    skeleton.actor = LiveActorRecord(actor_id, "CaptureSkeleton");
+  }
+  if (skeleton.actor == nullptr) {
+    skeleton.gimmick = VS::Field::FindGimmickForActorSlot(actor_id);
+  }
+  if (!skeleton.Present()) return snapshot;
+  snapshot.owner_ = skeleton.IsActor() ? Owner::kActor : Owner::kGimmick;
+  snapshot.bone_count_ = skeleton.BoneCount();
+  for (const MATRIX& matrix : skeleton.Matrices()) {
+    snapshot.matrices_.push_back(TransformOf(matrix));
+  }
+  // The label search reads the counted bones and the length reads go no
+  // further than the bone matrices.
+  snapshot.bones_ =
+      CaptureBones(skeleton.Bones(),
+                   std::max(snapshot.bone_count_, snapshot.matrices_.size()));
+  snapshot.camera_ = LiveSkeleton::Camera();
+  if (!skeleton.IsActor()) return snapshot;
+  snapshot.root_ = skeleton.Root();
+  snapshot.has_weapon_slot_ = HasWeaponSlot(actor_id);
+  if (!snapshot.has_weapon_slot_) return snapshot;
+  const VS::Actors::WeaponModel* model = SlotFirstWeapon(actor_id);
+  if (model == nullptr) return snapshot;
+  const LiveWeapon weapon{.model = model};
+  Weapon& captured = snapshot.weapon_.emplace();
+  for (const MATRIX& matrix : weapon.Matrices()) {
+    captured.matrices.push_back(TransformOf(matrix));
+  }
+  captured.bones = CaptureBones(weapon.Bones(), captured.matrices.size());
+  return snapshot;
+}
+
+std::optional<std::size_t> SkeletonSnapshot::FindBoneTag(
+    int tag, BoneTagKind kind) const {
+  constexpr const char* kOperation = "FindActorBoneTag";
+  const Reader skeleton(*this, kOperation);
+  if (!skeleton.Present()) return std::nullopt;
+  return SearchBoneTag(skeleton, tag, kind, kOperation);
+}
+
+std::optional<Vec3> SkeletonSnapshot::BoneEndpointPosition(
+    int selector, BoneEndpoint endpoint) const {
+  constexpr const char* kOperation = "ActorBoneEndpointPosition";
+  return SelectedBoneEndpoint(Reader(*this, kOperation), selector, endpoint,
+                              kOperation);
+}
+
+std::optional<Vec3> SkeletonSnapshot::LowGroupBonePosition(
+    int limb, BoneEndpoint endpoint) const {
+  const std::optional<std::size_t> bone =
+      FindBoneTag(limb, BoneTagKind::kLowLimb);
+  if (!bone) return std::nullopt;
+  return BoneEndpointPosition(static_cast<int>(*bone), endpoint);
 }
 }  // namespace VS::Actors

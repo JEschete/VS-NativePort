@@ -36,6 +36,7 @@
 #include "Battle/Ai/OrbitingBoss.hpp"
 #include "Battle/Ai/Perception.hpp"
 #include "Battle/Ai/RoomState.hpp"
+#include "Battle/CombatActionLive.hpp"
 #include "Battle/Damage.hpp"
 #include "Core/Diagnostics.hpp"
 #include "Field/GimmickPlacementLive.hpp"
@@ -402,7 +403,9 @@ FramePlanningCapture CaptureLiveFramePlanningActors() {
       }
     }
     snapshot.entries[snapshot.count++] = {
-        .binding = binding, .actor_id = static_cast<std::uint8_t>(actor->id)};
+        .binding = binding,
+        .actor_id = static_cast<std::uint8_t>(actor->id),
+        .skeleton = Actors::SkeletonSnapshot::CaptureLive(actor->id)};
     if (actor->next == Actors::SpawnedActor::kNone) break;
     actor = Actors::ResolveLiveActorInstance(actor->next);
     if (actor == nullptr) {
@@ -429,8 +432,11 @@ bool FrameContext::RoomBindingIsCurrent() const {
          room_generation == CaptureLiveFrameContinuation().room_generation;
 }
 
-VS::Battle::Actor* ResolveLiveFramePlanningActor(const FrameContext& frame,
-                                                 unsigned actor_id) {
+namespace {
+// The frame's one entry for `actor_id` while its bound actor still holds the
+// slot.
+const FramePlanningActor* ResolveFramePlanningEntry(const FrameContext& frame,
+                                                    unsigned actor_id) {
   if (actor_id >= kBattleActorSlotCount ||
       actor_id >= std::size(VS::Battle::actors) ||
       !frame.RoomBindingIsCurrent() || !frame.planning_actors) {
@@ -445,9 +451,25 @@ VS::Battle::Actor* ResolveLiveFramePlanningActor(const FrameContext& frame,
     if (captured != nullptr) return nullptr;
     captured = &entry;
   }
-  auto* actor =
-      captured != nullptr ? ResolveLiveFramePlanningActor(*captured) : nullptr;
-  return actor == VS::Battle::actors[actor_id] ? actor : nullptr;
+  if (captured == nullptr) return nullptr;
+  auto* actor = ResolveLiveFramePlanningActor(*captured);
+  return actor != nullptr && actor == VS::Battle::actors[actor_id] ? captured
+                                                                   : nullptr;
+}
+}  // namespace
+
+VS::Battle::Actor* ResolveLiveFramePlanningActor(const FrameContext& frame,
+                                                 unsigned actor_id) {
+  const FramePlanningActor* captured =
+      ResolveFramePlanningEntry(frame, actor_id);
+  return captured != nullptr ? captured->binding.actor : nullptr;
+}
+
+const Actors::SkeletonSnapshot* ResolveLiveFramePlanningSkeleton(
+    const FrameContext& frame, unsigned actor_id) {
+  const FramePlanningActor* captured =
+      ResolveFramePlanningEntry(frame, actor_id);
+  return captured != nullptr ? &captured->skeleton : nullptr;
 }
 
 RoomAiState* FrameContext::RoomForMutation() const {
@@ -933,6 +955,7 @@ int CaptureLiveActorAiQueryInputs(FrameContext& frame) {
   frame.player_battle_position = CaptureLivePlayerBattlePosition();
   frame.roster = CaptureLiveFrameRoster();
   frame.planning_actors = CaptureLiveFramePlanningActors();
+  frame.action_queue = CaptureLiveActionQueueInputs();
   frame.arena_orbit = VS::Battle::Ai::arenaOrbit;
   CaptureLiveEngagedListInputs(frame);
   frame.roomBounds = window->room_bounds;

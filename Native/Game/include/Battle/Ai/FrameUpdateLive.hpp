@@ -11,6 +11,8 @@
 
 #include "Actors/ActorInstances.hpp"
 #include "Actors/MotionRequests.hpp"
+#include "Actors/SkeletonLive.hpp"
+#include "Battle/Action.hpp"
 #include "Battle/Ai/AiState.hpp"
 #include "Battle/Ai/AreaRoute.hpp"
 #include "Battle/Ai/DecisionPrimitives.hpp"
@@ -184,10 +186,12 @@ struct FrameRosterSnapshot {
   Actors::ActorBindings bindings{};
 };
 
-// Planning simulation uses Actor::stats, independently of actor components.
+// Planning simulation uses Actor::stats, independently of actor components,
+// and the pose the actor held at capture.
 struct FramePlanningActor {
   Actors::ActorInstanceBinding binding{};
   std::uint8_t actor_id = 0;
+  Actors::SkeletonSnapshot skeleton;
 };
 
 struct FramePlanningActors {
@@ -201,6 +205,9 @@ using FramePlanningCapture = std::expected<FramePlanningActors, std::string>;
 [[nodiscard]] VS::Battle::Actor* ResolveLiveFramePlanningActor(
     const FramePlanningActor& actor);
 [[nodiscard]] VS::Battle::Actor* ResolveLiveFramePlanningActor(
+    const FrameContext& frame, unsigned actor_id);
+// The captured skeleton of the actor ResolveLiveFramePlanningActor resolves.
+[[nodiscard]] const Actors::SkeletonSnapshot* ResolveLiveFramePlanningSkeleton(
     const FrameContext& frame, unsigned actor_id);
 
 // A frame stores list membership as IDs, never the room's live state pointers.
@@ -277,6 +284,10 @@ struct FrameContext : FrameWork {
   std::optional<Core::Math::Position3> player_battle_position;
   FramePlanningCapture planning_actors{std::unexpect,
                                        "planning actors were not captured"};
+  // The queue inputs planning previews read; an engaged nullopt is a battle
+  // without an action state, which previews refuse as the live state does.
+  std::expected<std::optional<Battle::ActionQueueInputs>, std::string>
+      action_queue{std::unexpect, "action queue was not captured"};
   // The orbiting boss's arena state; an engaged nullptr is a room without one.
   std::optional<ArenaOrbitState*> arena_orbit;
   FrameActors actor_inputs{};
