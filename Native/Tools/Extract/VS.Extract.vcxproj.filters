@@ -60,6 +60,9 @@
     <ClCompile Include="src\ImageFilesWriter.cpp">
       <Filter>src</Filter>
     </ClCompile>
+    <ClCompile Include="src\ItemConversion.cpp">
+      <Filter>src</Filter>
+    </ClCompile>
     <ClCompile Include="src\LearningConversion.cpp">
       <Filter>src</Filter>
     </ClCompile>
@@ -151,6 +154,9 @@
       <Filter>include\Extract</Filter>
     </ClInclude>
     <ClInclude Include="include\Extract\ImageFilesWriter.hpp">
+      <Filter>include\Extract</Filter>
+    </ClInclude>
+    <ClInclude Include="include\Extract\ItemConversion.hpp">
       <Filter>include\Extract</Filter>
     </ClInclude>
     <ClInclude Include="include\Extract\LearningConversion.hpp">

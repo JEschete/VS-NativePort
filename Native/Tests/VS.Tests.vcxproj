@@ -307,6 +307,7 @@
     <ClCompile Include="src\InventorySortingTests.cpp" />
     <ClCompile Include="src\InventoryTerminalLiveTests.cpp" />
     <ClCompile Include="src\InventoryTerminalTests.cpp" />
+    <ClCompile Include="src\ItemCatalogTests.cpp" />
     <ClCompile Include="src\ItemDetailDispatchLiveTests.cpp" />
     <ClCompile Include="src\ItemDetailDispatchModuleTests.cpp" />
     <ClCompile Include="src\ItemDetailDispatchTests.cpp" />
@@ -521,6 +522,7 @@
     <ClCompile Include="..\Tools\Extract\src\WepModelConversion.cpp" />
     <ClCompile Include="..\Tools\Extract\src\WorkshopRecipeConversion.cpp" />
     <ClCompile Include="..\Tools\Extract\src\MaterialConversion.cpp" />
+    <ClCompile Include="..\Tools\Extract\src\ItemConversion.cpp" />
     <ClCompile Include="..\Tools\Extract\src\LearningConversion.cpp" />
     <ClCompile Include="..\Tools\Extract\src\StatusConversion.cpp" />
     <ClCompile Include="..\Tools\Extract\src\ActionCategoryConversion.cpp" />

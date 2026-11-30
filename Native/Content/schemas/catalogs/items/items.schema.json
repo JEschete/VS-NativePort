@@ -1,0 +1,47 @@
+{
+  "schema_version": 1,
+  "table": "items",
+  "description": "Native item definitions: every named item's stable identity, kind and the compatibility number the original layouts use. Unnamed (untitled) rows and the material names of ITEMNAME.BIN have no definition; catalogs/items/import/items.json records them.",
+  "key": ["id"],
+  "columns": [
+    {
+      "name": "id",
+      "type": "id",
+      "description": "Stable item definition identity; saves and instances name the definition by it."
+    },
+    {
+      "name": "display_name",
+      "type": "text",
+      "optional": true,
+      "description": "Informational plain-text label; not a key or gameplay value."
+    },
+    {
+      "name": "legacy_id",
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 511,
+      "description": "Compatibility number of existing inventory layouts, enemy drops, chest loot and ITEMNAME.BIN rows; unique."
+    },
+    {
+      "name": "kind",
+      "type": "enum",
+      "enum": {
+        "0": "blade",
+        "1": "grip",
+        "2": "shield",
+        "3": "helm",
+        "4": "breast-armor",
+        "5": "leggings",
+        "6": "glove",
+        "7": "accessory",
+        "8": "gem",
+        "9": "consumable",
+        "10": "grimoire",
+        "11": "key",
+        "12": "sigil"
+      },
+      "legacy_numeric_aliases": true,
+      "description": "What the item is; it must agree with the legacy number's range."
+    }
+  ]
+}

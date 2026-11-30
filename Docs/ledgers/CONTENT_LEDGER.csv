@@ -3447,7 +3447,7 @@ MENU/ARMOR.SYD,5912,combination recipes,Extract::DecodeSydRecipes,syd-recipe-csv
 MENU/BLADE.SYD,13264,combination recipes,Extract::DecodeSydRecipes,syd-recipe-csv,catalogs/menu/combination-blade-results.csv;catalogs/menu/combination-blade-results.schema.json;catalogs/menu/combination-blade-pairs.csv;catalogs/menu/combination-blade-pairs.schema.json;catalogs/menu/combination-blade-materials.csv;catalogs/menu/combination-blade-materials.schema.json;catalogs/menu/import/combination-blade.json,pass,converted,catalog.menu.combination-blade
 MENU/GAMEOVER.BIN,6144,"menu image, text or table",,,,pending,unconverted,"converts under #498, #499, #500"
 MENU/ITEMHELP.BIN,27580,"menu image, text or table",,,,pending,unconverted,"converts under #498, #499, #500"
-MENU/ITEMNAME.BIN,12288,"menu image, text or table",,,,pending,unconverted,"converts under #498, #499, #500"
+MENU/ITEMNAME.BIN,12288,"menu image, text or table",,,,pending,unconverted,"partial catalog.items.definitions (item-csv; item identities only: one definition a named 24-byte row; display names stay read from the file, unused rows and material names listed in the import provenance); converts under #498, #499, #500"
 MENU/MAINMENU.PRG,36217,program overlay data,,,,pending,unconverted,"converts under #500, #502"
 MENU/MAPBG.BIN,77312,"menu image, text or table",,,,pending,unconverted,"converts under #498, #499, #500"
 MENU/MCDATA.BIN,3040,"menu image, text or table",,,,pending,unconverted,"converts under #498, #499, #500"

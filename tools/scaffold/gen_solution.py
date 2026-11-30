@@ -94,6 +94,7 @@ PROJECTS = [
                 r"Tools\Extract\src\WepModelConversion.cpp",
                 r"Tools\Extract\src\WorkshopRecipeConversion.cpp",
                 r"Tools\Extract\src\MaterialConversion.cpp",
+                r"Tools\Extract\src\ItemConversion.cpp",
                 r"Tools\Extract\src\LearningConversion.cpp",
                 r"Tools\Extract\src\StatusConversion.cpp",
                 r"Tools\Extract\src\ActionCategoryConversion.cpp",

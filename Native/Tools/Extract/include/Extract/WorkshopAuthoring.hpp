@@ -51,4 +51,9 @@ EncodeWorkshopAuthoring(const std::filesystem::path& root,
     const std::filesystem::path& root,
     const Content::ConversionManifest& manifest);
 
+// The semantic id part an English item name proposes: lowercase ASCII letters
+// and digits, apostrophes dropped and every other run as one '-'.
+[[nodiscard]] std::expected<std::string, std::string> SemanticSlug(
+    std::string_view name);
+
 }  // namespace VS::Extract

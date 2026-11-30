@@ -114,6 +114,9 @@
     <ClCompile Include="src\ImageFiles.cpp">
       <Filter>src</Filter>
     </ClCompile>
+    <ClCompile Include="src\ItemCatalog.cpp">
+      <Filter>src</Filter>
+    </ClCompile>
     <ClCompile Include="src\JsonText.cpp">
       <Filter>src</Filter>
     </ClCompile>
@@ -313,6 +316,9 @@
       <Filter>include\Content</Filter>
     </ClInclude>
     <ClInclude Include="include\Content\ImageFiles.hpp">
+      <Filter>include\Content</Filter>
+    </ClInclude>
+    <ClInclude Include="include\Content\ItemCatalog.hpp">
       <Filter>include\Content</Filter>
     </ClInclude>
     <ClInclude Include="include\Content\JsonText.hpp">

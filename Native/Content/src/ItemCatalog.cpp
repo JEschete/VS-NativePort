@@ -1,0 +1,201 @@
+#include "Content/ItemCatalog.hpp"
+
+#include <algorithm>
+#include <atomic>
+#include <format>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include "Content/ConversionManifest.hpp"
+#include "Platform/Paths.hpp"
+
+namespace VS::Content {
+namespace {
+
+constexpr auto MakeKindValues() {
+  std::array<EnumValue, kItemKindRanges.size()> values{};
+  for (std::size_t index = 0; index < values.size(); ++index) {
+    values[index] = {static_cast<std::int64_t>(kItemKindRanges[index].kind),
+                     kItemKindRanges[index].name};
+  }
+  return values;
+}
+constexpr auto kKindValues = MakeKindValues();
+
+constexpr std::array kColumns{
+    ColumnSpec{.name = "id",
+               .type = ColumnType::kId,
+               .references = {},
+               .description = "Stable item definition identity; saves and "
+                              "instances name the definition by it."},
+    ColumnSpec{.name = "legacy_id",
+               .minimum = 1,
+               .maximum = kLegacyItemEnd - 1,
+               .references = {},
+               .description =
+                   "Compatibility number of existing inventory layouts, enemy "
+                   "drops, chest loot and ITEMNAME.BIN rows; unique."},
+    ColumnSpec{.name = "kind",
+               .type = ColumnType::kEnum,
+               .minimum = 0,
+               .maximum = static_cast<std::int64_t>(ItemKind::kSigil),
+               .references = {},
+               .description = "What the item is; it must agree with the "
+                              "legacy number's range.",
+               .enumeration = kKindValues},
+};
+constexpr std::array<std::string_view, 1> kKey{"id"};
+constexpr std::size_t kLegacyAt = 1;
+constexpr std::size_t kKindAt = 2;
+constexpr TableSpec kSpec = {
+    .name = "items",
+    .description =
+        "Native item definitions: every named item's stable identity, kind "
+        "and the compatibility number the original layouts use. Unnamed "
+        "(untitled) rows and the material names of ITEMNAME.BIN have no "
+        "definition; catalogs/items/import/items.json records them.",
+    .columns = kColumns,
+    .key = kKey,
+};
+
+std::uint64_t NextToken() {
+  static std::atomic<std::uint64_t> next{1};
+  return next.fetch_add(1, std::memory_order_relaxed);
+}
+
+std::expected<ItemCatalog, std::string> FromRows(
+    std::span<const TableRow> rows) {
+  std::vector<ItemDefinition> definitions;
+  definitions.reserve(rows.size());
+  for (const auto& row : rows) {
+    definitions.push_back(
+        {.id = row.cells.at(0),
+         .legacy_id = static_cast<std::uint32_t>(row.values.at(kLegacyAt)),
+         .kind = static_cast<ItemKind>(row.values.at(kKindAt))});
+  }
+  auto catalog = ItemCatalog::Create(std::move(definitions));
+  if (!catalog) {
+    return std::unexpected(
+        std::format("{}: {}", kItemTablePath, catalog.error()));
+  }
+  return catalog;
+}
+
+}  // namespace
+
+std::string_view ItemKindName(ItemKind kind) {
+  for (const auto& range : kItemKindRanges) {
+    if (range.kind == kind) return range.name;
+  }
+  return "unknown";
+}
+
+std::optional<ItemKind> LegacyItemKind(std::uint32_t legacy_id) {
+  for (const auto& range : kItemKindRanges) {
+    if (legacy_id >= range.first && legacy_id <= range.last) {
+      return range.kind;
+    }
+  }
+  return std::nullopt;
+}
+
+std::expected<ItemCatalog, std::string> ItemCatalog::Create(
+    std::vector<ItemDefinition> definitions) {
+  ItemCatalog catalog;
+  for (std::size_t index = 0; index < definitions.size(); ++index) {
+    const auto& definition = definitions[index];
+    if (!IsContentId(definition.id)) {
+      return std::unexpected(
+          std::format("item '{}': not a content id", definition.id));
+    }
+    if (LegacyItemKind(definition.legacy_id) != definition.kind) {
+      return std::unexpected(std::format(
+          "item {}: legacy number {} is not a {} number", definition.id,
+          definition.legacy_id, ItemKindName(definition.kind)));
+    }
+    auto& legacy = catalog.m_by_legacy_.at(definition.legacy_id);
+    if (legacy != 0) {
+      return std::unexpected(
+          std::format("item {}: legacy number {} is already {}", definition.id,
+                      definition.legacy_id, definitions[legacy - 1].id));
+    }
+    legacy = static_cast<std::uint32_t>(index + 1);
+    catalog.m_by_id_.push_back(static_cast<std::uint32_t>(index));
+  }
+  std::ranges::sort(catalog.m_by_id_, {}, [&](std::uint32_t index) {
+    return std::string_view(definitions[index].id);
+  });
+  const auto duplicate = std::ranges::adjacent_find(
+      catalog.m_by_id_, {}, [&](std::uint32_t index) {
+        return std::string_view(definitions[index].id);
+      });
+  if (duplicate != catalog.m_by_id_.end()) {
+    return std::unexpected(
+        std::format("item {}: duplicate id", definitions[*duplicate].id));
+  }
+  catalog.m_definitions_ = std::move(definitions);
+  catalog.m_token_ = NextToken();
+  return catalog;
+}
+
+std::optional<ItemRef> ItemCatalog::Find(std::string_view id) const {
+  const auto found =
+      std::ranges::lower_bound(m_by_id_, id, {}, [this](std::uint32_t index) {
+        return std::string_view(m_definitions_[index].id);
+      });
+  if (found == m_by_id_.end() || m_definitions_[*found].id != id) {
+    return std::nullopt;
+  }
+  return ItemRef{.index = *found, .catalog = m_token_};
+}
+
+std::optional<ItemRef> ItemCatalog::FindLegacy(std::uint32_t legacy_id) const {
+  if (legacy_id >= m_by_legacy_.size() || m_by_legacy_[legacy_id] == 0) {
+    return std::nullopt;
+  }
+  return ItemRef{.index = m_by_legacy_[legacy_id] - 1, .catalog = m_token_};
+}
+
+const ItemDefinition* ItemCatalog::Get(ItemRef ref) const {
+  if (ref.catalog != m_token_ || m_token_ == 0 ||
+      ref.index >= m_definitions_.size()) {
+    return nullptr;
+  }
+  return &m_definitions_[ref.index];
+}
+
+const TableSpec& ItemTableSpec() { return kSpec; }
+
+CatalogTableSource ItemCatalogSource() {
+  return {kSpec, Platform::Utf8Path(kItemTablePath)};
+}
+
+std::string FormatItems(std::span<const ItemRow> rows) {
+  std::vector<std::vector<std::string>> records(1);
+  for (const auto& column : kColumns) {
+    records.front().emplace_back(column.name);
+  }
+  records.front().emplace_back("display_name");
+  for (const auto& row : rows) {
+    records.push_back(
+        {row.definition.id, std::to_string(row.definition.legacy_id),
+         std::string(ItemKindName(row.definition.kind)), row.display_name});
+  }
+  return FormatCsv(records);
+}
+
+std::expected<ItemCatalog, std::string> ParseItems(std::string_view text) {
+  auto rows = ReadTable(kSpec, text, kItemTablePath);
+  if (!rows) return std::unexpected(rows.error());
+  return FromRows(*rows);
+}
+
+std::expected<ItemCatalog, std::string> LoadItems(
+    const CatalogDatabase& database) {
+  auto rows = database.Read(kSpec);
+  if (!rows) return std::unexpected(rows.error());
+  return FromRows(*rows);
+}
+
+}  // namespace VS::Content

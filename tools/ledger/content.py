@@ -58,6 +58,11 @@ SECTION_CONVERTERS = {
         "unread flag bits, the reserved word and name tails preserved offline only",
     ),
     "material-csv": ("SLUS_010.40", "catalog.items.materials", "G01905 at 0x3F5DC, 240 bytes"),
+    "item-csv": (
+        "MENU/ITEMNAME.BIN", "catalog.items.definitions",
+        "item identities only: one definition a named 24-byte row; display names stay read from the file, "
+        "unused rows and material names listed in the import provenance",
+    ),
     "learning-csv": (
         "SLUS_010.40", "catalog.battle.learning",
         "G01916 at 0x405E4, 80 requirement bytes; G01917 at 0x4065C, 44 requirement bytes; "

@@ -124,6 +124,7 @@ constexpr std::array kConvertedTypes{
     ConvertedType{"", ".FBT", "fbt-texture-png", kRawForm},
     ConvertedType{"", ".SYD", kSydRecipeConverterName, kRawForm},
     ConvertedType{kMaterialSource, "", kMaterialConverterName, kRawForm, true},
+    ConvertedType{kItemSource, "", kItemConverterName, kRawForm, true},
     ConvertedType{kLearningSource, "", kLearningConverter.name, kRawForm, true},
     ConvertedType{kStatusSource, "", kStatusConverter.name, kRawForm, true},
     ConvertedType{kActionCategorySource, "", kActionCategoryConverter.name,
@@ -161,8 +162,9 @@ std::string_view RerunFor(std::string_view converter) {
   if (converter == kActionCatalogConverter.name) {
     return " (run VS.Extract actions <dir>)";
   }
-  return converter == kMaterialConverterName ? " (run VS.Extract tables <dir>)"
-                                             : kRerun;
+  return converter == kMaterialConverterName || converter == kItemConverterName
+             ? " (run VS.Extract tables <dir>)"
+             : kRerun;
 }
 
 // Whether `entry` is an empty placeholder: no bytes, or one zero byte (the
@@ -355,6 +357,7 @@ std::expected<void, std::string> RequireConvertedType(
 struct CatalogRecords {
   std::optional<WorkshopRecipeCatalog> recipes;
   std::optional<MaterialCatalog> materials;
+  std::optional<ItemCatalog> items;
   std::optional<BestiaryCatalog> bestiary;
   std::optional<LearningCatalog> learning;
   std::optional<StatusCatalog> status;
@@ -371,6 +374,7 @@ struct LoadedCatalogs {
 struct CatalogFamilies {
   bool recipes = false;
   bool materials = false;
+  bool items = false;
   bool bestiary = false;
   bool learning = false;
   bool status = false;
@@ -378,7 +382,7 @@ struct CatalogFamilies {
   bool actions = false;
 
   [[nodiscard]] bool Any() const {
-    return recipes || materials || bestiary || learning || status ||
+    return recipes || materials || items || bestiary || learning || status ||
            action_categories || actions;
   }
 };
@@ -415,6 +419,11 @@ std::expected<CatalogRecords, std::string> ReadCatalogRecords(
     auto loaded = LoadMaterials(database);
     if (!loaded) return std::unexpected(loaded.error());
     records.materials = std::move(*loaded);
+  }
+  if (families.items) {
+    auto loaded = LoadItems(database);
+    if (!loaded) return std::unexpected(loaded.error());
+    records.items = std::move(*loaded);
   }
   if (families.bestiary) {
     auto loaded = LoadBestiary(database);
@@ -497,7 +506,12 @@ std::expected<CatalogFamilies, std::string> ReadCatalogFamilies(
                               kMaterialOutputId, kMaterialSource,
                               "invalid material conversion registration "
                               "(run VS.Extract tables <dir>)"},
-          &families.materials}};
+          &families.materials},
+      std::pair{CatalogRegistration{kItemConverterName, kItemConverterVersion,
+                                    kItemOutputId, kItemSource,
+                                    "invalid item conversion registration "
+                                    "(run VS.Extract tables <dir>)"},
+                &families.items}};
   for (const auto& output : manifest.outputs) {
     for (const auto& [registration, family] : registrations) {
       if (auto marked = RegisterFamily(manifest, output, registration, *family);
@@ -527,6 +541,7 @@ std::expected<std::optional<LoadedCatalogs>, std::string> LoadListedCatalogs(
   auto sources = families.recipes ? WorkshopCatalogSources()
                                   : std::vector<CatalogTableSource>{};
   if (families.materials) sources.push_back(MaterialCatalogSource());
+  if (families.items) sources.push_back(ItemCatalogSource());
   if (families.bestiary) sources.push_back(BestiaryCatalogSource());
   if (families.learning) AppendSources(sources, LearningCatalogSources());
   if (families.status) AppendSources(sources, StatusCatalogSources());
@@ -646,6 +661,10 @@ std::expected<void, std::string> DataStore::Open(const fs::path& root) {
   if (*tables) {
     store->m_workshop_recipes_ = std::move((**tables).records.recipes);
     store->m_materials_ = std::move((**tables).records.materials);
+    if ((**tables).records.items) {
+      store->m_items_ = std::make_shared<const ItemCatalog>(
+          std::move(*(**tables).records.items));
+    }
     store->m_learning_ = std::move((**tables).records.learning);
     store->m_status_ = std::move((**tables).records.status);
     store->m_action_categories_ =

@@ -926,4 +926,8 @@ std::expected<WorkshopAuthoringReport, std::string> UpgradeWorkshopAuthoring(
   return report;
 }
 
+std::expected<std::string, std::string> SemanticSlug(std::string_view name) {
+  return Slug(name);
+}
+
 }  // namespace VS::Extract

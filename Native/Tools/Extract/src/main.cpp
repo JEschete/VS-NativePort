@@ -36,6 +36,7 @@
 #include "Extract/EtmConversion.hpp"
 #include "Extract/FarConversion.hpp"
 #include "Extract/ImageConversion.hpp"
+#include "Extract/ItemConversion.hpp"
 #include "Extract/LearningConversion.hpp"
 #include "Extract/MaterialConversion.hpp"
 #include "Extract/ModelAuthoring.hpp"
@@ -106,7 +107,7 @@ int Usage() {
       "      in manifest.json; images converts again only what changed "
       "(--force: everything).\n"
       "      extract also converts the workshop recipe files (MENU/*.SYD) to "
-      "CSV tables under catalogs/menu/, material definitions under "
+      "CSV tables under catalogs/menu/, material and item definitions under "
       "catalogs/items/, and learning requirements under catalogs/battle/;\n"
       "      tables converts again only what changed (--force: everything, "
       "replacing edited tables).\n"
@@ -694,6 +695,13 @@ int ConvertTables(const fs::path& root, bool force) {
   }
   VS::Core::LogInfo("extract", "materials: {} converted, {} unchanged",
                     materials->converted, materials->unchanged);
+  const auto items = Extract::ConvertDiscItems(root, force);
+  if (!items) {
+    VS::Core::LogError("extract", "items: {}", items.error());
+    return 1;
+  }
+  VS::Core::LogInfo("extract", "items: {} converted, {} unchanged",
+                    items->converted, items->unchanged);
   const auto report = Extract::ConvertDiscTables(root, force);
   if (!report) {
     VS::Core::LogError("extract", "{}", report.error());

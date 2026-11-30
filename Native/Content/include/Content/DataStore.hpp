@@ -15,6 +15,7 @@
 #include "Content/AssetCatalog.hpp"
 #include "Content/AssetHandle.hpp"
 #include "Content/ConversionManifest.hpp"
+#include "Content/ItemCatalog.hpp"
 #include "Content/LearningCatalog.hpp"
 #include "Content/MaterialCatalog.hpp"
 #include "Content/NativeText.hpp"
@@ -133,6 +134,12 @@ class DataStore {
   [[nodiscard]] const MaterialCatalog* Materials() const {
     return m_materials_ ? &*m_materials_ : nullptr;
   }
+  // The item definitions (catalogs\items\items.csv), or null when manifest.json
+  // lists none. Instances share ownership, so they outlive a replaced store.
+  [[nodiscard]] const ItemCatalog* Items() const { return m_items_.get(); }
+  [[nodiscard]] std::shared_ptr<const ItemCatalog> ItemsShared() const {
+    return m_items_;
+  }
   [[nodiscard]] const LearningCatalog* Learning() const {
     return m_learning_ ? &*m_learning_ : nullptr;
   }
@@ -164,6 +171,7 @@ class DataStore {
   std::optional<ConversionManifest> m_conversion_manifest_;
   std::optional<WorkshopRecipeCatalog> m_workshop_recipes_;
   std::optional<MaterialCatalog> m_materials_;
+  std::shared_ptr<const ItemCatalog> m_items_;
   std::optional<LearningCatalog> m_learning_;
   std::optional<StatusCatalog> m_status_;
   std::optional<ActionCategoryCatalog> m_action_categories_;

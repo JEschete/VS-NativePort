@@ -825,6 +825,9 @@
     <ClCompile Include="src\InventoryTerminalTests.cpp">
       <Filter>src</Filter>
     </ClCompile>
+    <ClCompile Include="src\ItemCatalogTests.cpp">
+      <Filter>src</Filter>
+    </ClCompile>
     <ClCompile Include="src\ItemDetailDispatchLiveTests.cpp">
       <Filter>src</Filter>
     </ClCompile>
@@ -1696,6 +1699,9 @@
       <Filter>..\Tools\Extract\src</Filter>
     </ClCompile>
     <ClCompile Include="..\Tools\Extract\src\MaterialConversion.cpp">
+      <Filter>..\Tools\Extract\src</Filter>
+    </ClCompile>
+    <ClCompile Include="..\Tools\Extract\src\ItemConversion.cpp">
       <Filter>..\Tools\Extract\src</Filter>
     </ClCompile>
     <ClCompile Include="..\Tools\Extract\src\LearningConversion.cpp">
