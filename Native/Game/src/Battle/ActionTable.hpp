@@ -24,7 +24,7 @@ extern ActionDefinitionTable actionDefinitions;
 
 // Fills `table` with the record layout the battle code still reads, from the
 // typed catalog. Temporary bridge (EC-04): the callers move to
-// Content::ActionCatalog rules and this retires with them (#499, #58). Bits no
+// Content::ActionCatalog rules and this retires with them (#499, #542). Bits no
 // code reads (the reserved flag bits and word) come out zero.
 [[nodiscard]] std::expected<void, std::string> BuildActionTable(
     const Content::ActionCatalog& catalog, ActionDefinitionTable& table);

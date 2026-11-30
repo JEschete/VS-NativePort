@@ -161,7 +161,7 @@ unconverted in the file-level content ledger; the note records this partial exte
 
 - **Identities:** `material.none`, `.wood`, `.leather`, `.bronze`, `.iron`, `.hagane`, `.silver` and `.damascus`.
   `legacy_id` maps them to the eight existing inventory, save and palette kinds. Missing, duplicate or mismatched
-  identities are errors; additional kinds require #58's instance/appearance/persistence expansion.
+  identities are errors; additional kinds require #542's live instance and appearance expansion.
 - **Columns and widths:** the table holds what game code reads, the strength, intelligence and agility modifiers, as
   signed 32-bit native quantities rather than the import's halfwords. The original MENUC.PRG machine code is the
   only reader: three `lui 0x8005`/`addiu -4644` sites (file offsets `0x8C3C`, `0x8E84`, `0x9100`) load record
@@ -182,7 +182,7 @@ unconverted in the file-level content ledger; the note records this partial exte
   affinity and averaged-DP rules; the archived class, affinity and base-DP values feed nothing.
 - **Arithmetic:** original MENUC sums byte recipe stats with material fields and stores a byte (its compiler uses
   low-byte loads of the signed halfword fields). The native sum is signed 64-bit: modifier **150** plus recipe
-  **-40** reaches the workshop as **110**. Results outside signed-byte inventory storage are refused, a #58 storage
+  **-40** reaches the workshop as **110**. Results outside signed-byte inventory storage are refused, a #542 storage
   constraint, **not a gameplay clamp**. The original class/affinity fusion clamp at -100..100 is unchanged.
 
-Open work: #499, #58.
+Open work: #499, #542.

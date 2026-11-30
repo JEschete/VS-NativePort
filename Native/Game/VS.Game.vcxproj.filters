@@ -2367,6 +2367,9 @@
     <ClInclude Include="src\Items\InventoryLiveState.hpp">
       <Filter>src\Items</Filter>
     </ClInclude>
+    <ClCompile Include="src\Items\InventoryModel.cpp">
+      <Filter>src\Items</Filter>
+    </ClCompile>
     <ClCompile Include="src\Items\ItemRecordsLive.cpp">
       <Filter>src\Items</Filter>
     </ClCompile>
@@ -4327,6 +4330,9 @@
       <Filter>include\Items</Filter>
     </ClInclude>
     <ClInclude Include="include\Items\InventoryLive.hpp">
+      <Filter>include\Items</Filter>
+    </ClInclude>
+    <ClInclude Include="include\Items\InventoryModel.hpp">
       <Filter>include\Items</Filter>
     </ClInclude>
     <ClInclude Include="include\Items\ItemRandomLive.hpp">

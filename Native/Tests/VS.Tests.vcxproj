@@ -302,6 +302,7 @@
     <ClCompile Include="src\InventoryDetailHelpersLiveTests.cpp" />
     <ClCompile Include="src\InventoryDetailHelpersModuleTests.cpp" />
     <ClCompile Include="src\InventoryDetailHelpersTests.cpp" />
+    <ClCompile Include="src\InventoryModelTests.cpp" />
     <ClCompile Include="src\InventorySortingLiveTests.cpp" />
     <ClCompile Include="src\InventorySortingModuleTests.cpp" />
     <ClCompile Include="src\InventorySortingTests.cpp" />
@@ -611,6 +612,7 @@
     <ClInclude Include="include\TestSupport\FloatingLabelQueueFixture.hpp" />
     <ClInclude Include="include\TestSupport\FloatingLabelQueueLiveFixture.hpp" />
     <ClInclude Include="include\TestSupport\FloatingLabelRenderingLiveFixture.hpp" />
+    <ClInclude Include="include\TestSupport\ItemCatalogRoot.hpp" />
     <ClInclude Include="include\TestSupport\LearningRoot.hpp" />
     <ClInclude Include="include\TestSupport\ModelFixtures.hpp" />
     <ClInclude Include="include\TestSupport\ScratchDataRoot.hpp" />

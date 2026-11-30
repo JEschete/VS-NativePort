@@ -185,7 +185,7 @@ std::int8_t ScaledSum(int first, int second, int factor) {
 
 // The source fields are signed recipe bytes and material halfwords; MIPS
 // optimizes their byte-stored sum to low-byte loads. Native definitions keep
-// the full modifier. Retained inventory/save bytes (#58) refuse overflow,
+// the full modifier. Retained inventory/save bytes (#542) refuse overflow,
 // rather than wrap the result or invent a gameplay stat clamp.
 std::expected<std::int8_t, std::string> WithBonus(std::uint8_t base,
                                                   std::int32_t bonus,
@@ -195,7 +195,7 @@ std::expected<std::int8_t, std::string> WithBonus(std::uint8_t base,
   if (sum < std::numeric_limits<std::int8_t>::min() ||
       sum > std::numeric_limits<std::int8_t>::max()) {
     return std::unexpected(std::format(
-        "combined {} {} exceeds retained inventory stat storage (#58)", stat,
+        "combined {} {} exceeds retained inventory stat storage (#542)", stat,
         sum));
   }
   return static_cast<std::int8_t>(sum);

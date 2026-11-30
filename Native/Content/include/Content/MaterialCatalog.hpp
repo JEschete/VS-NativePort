@@ -25,7 +25,7 @@ inline constexpr std::string_view kMaterialSchemaPath{
 };
 
 // Explicit compatibility policy for existing inventory, palette and save
-// material kinds. New instances/appearances require #58, not another byte slot.
+// material kinds. New instances/appearances require #542, not a byte slot.
 inline constexpr std::array<std::string_view, 8> kMaterialIds{
     "material.none", "material.wood",   "material.leather", "material.bronze",
     "material.iron", "material.hagane", "material.silver",  "material.damascus",

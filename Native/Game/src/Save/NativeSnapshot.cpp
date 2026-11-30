@@ -18,6 +18,8 @@
 #include <utility>
 #include <vector>
 
+#include "Content/DataStore.hpp"
+#include "Items/InventoryModel.hpp"
 #include "Save/SaveStore.hpp"
 #include "nlohmann/json.hpp"
 
@@ -29,9 +31,15 @@ namespace {
 using Json = nlohmann::json;
 constexpr std::string_view kFormat = "vs-nativeport-save";
 constexpr std::string_view kSource = "SLUS-01040";
-constexpr std::uint32_t kVersion = 3;
-constexpr std::uint32_t kClearVersion = 4;
+// Schema 3/4 stored the fixed PS1 item records; 5/6 store item instances that
+// name their catalog definitions. 4 and 6 are clear-game restarts.
+constexpr std::uint32_t kLegacyVersion = 3;
+constexpr std::uint32_t kLegacyClearVersion = 4;
+constexpr std::uint32_t kVersion = 5;
+constexpr std::uint32_t kClearVersion = 6;
 constexpr int kMaximumDepth = 64;
+constexpr std::size_t kMaximumListEntries = 256;
+constexpr std::size_t kMaximumTextBytes = 128;
 constexpr unsigned kWordBits = 32;
 constexpr std::int32_t kMaximumAngle = 4095;
 constexpr std::int32_t kMaximumRandomValue = 32767;
@@ -243,6 +251,112 @@ void Fields(VS::Items::ContainerData& r, V&& v) {
 template <class V>
 void Fields(VS::Items::InventoryIndices& r, V&& v) {
   InventoryFields(r, v);
+}
+
+template <class V>
+void Fields(VS::Items::Durability& r, V&& v) {
+  v("dp", r.dp);
+  v("maximum_dp", r.max_dp);
+  v("pp", r.pp);
+  v("maximum_pp", r.max_pp);
+}
+
+template <class V>
+void Fields(VS::Items::Attributes& r, V&& v) {
+  v("strength", r.strength);
+  v("intelligence", r.intelligence);
+  v("agility", r.agility);
+}
+
+template <class V>
+void Fields(VS::Items::BladeItem& r, V&& v) {
+  v("definition", r.definition);
+  Id(v, "model", "weapon-model", r.model);
+  v("category", r.category);
+  Fields(r.durability, v);
+  Fields(r.attributes, v);
+  v("cost", r.cost);
+  v("damage_type", r.damage_type);
+  v("cost_type", r.cost_type);
+  v("source_flags", r.source_flags);
+  v("recovery_delay", r.recovery_delay);
+  v("range", r.range);
+  v("classes", r.classes);
+  v("affinities", r.affinities);
+  v("material", r.material);
+}
+
+template <class V>
+void Fields(VS::Items::GripItem& r, V&& v) {
+  v("definition", r.definition);
+  v("category", r.category);
+  v("gem_capacity", r.gem_capacity);
+  Fields(r.attributes, v);
+  v("types", r.types);
+}
+
+template <class V>
+void Fields(VS::Items::ArmorItem& r, V&& v) {
+  v("definition", r.definition);
+  Id(v, "model", "weapon-model", r.model);
+  v("category", r.category);
+  Fields(r.durability, v);
+  v("gem_capacity", r.gem_capacity);
+  Fields(r.attributes, v);
+  v("types", r.types);
+  v("classes", r.classes);
+  v("affinities", r.affinities);
+  v("material", r.material);
+  v("worn_limb", r.worn_limb);
+}
+
+template <class V>
+void Fields(VS::Items::GemItem& r, V&& v) {
+  v("definition", r.definition);
+  v("effects", r.effects);
+  Fields(r.attributes, v);
+  v("classes", r.classes);
+  v("affinities", r.affinities);
+}
+
+template <class V>
+void Fields(VS::Items::MiscItem& r, V&& v) {
+  v("definition", r.definition);
+  v("count", r.count);
+}
+
+template <class V>
+void Fields(VS::Items::WeaponItem& r, V&& v) {
+  v("blade_slot", r.blade);
+  v("grip_slot", r.grip);
+  v("gem_slots", r.gems);
+  v("name_glyphs", r.name);
+  v("equipped", r.equipped);
+}
+
+template <class V>
+void Fields(VS::Items::ShieldItem& r, V&& v) {
+  v("base", r.base);
+  v("gem_slots", r.gems);
+  v("equipped", r.equipped);
+  v("legacy_index", r.legacy_index);
+}
+
+template <class T, class V>
+void Fields(VS::Items::Slotted<T>& r, V&& v) {
+  v("slot", r.slot);
+  Fields(r.item, v);
+}
+
+template <class V>
+void Fields(VS::Items::InventoryOrder& r, V&& v) {
+  InventoryFields(r, v);
+}
+
+template <class V>
+void Fields(VS::Items::InventoryState& r, V&& v) {
+  InventoryFields(r, v);
+  v("order", r.order);
 }
 
 template <class V>
@@ -485,8 +599,8 @@ void Fields(VS::Field::MpdDoorRecord& r, V&& v) {
 #undef VS_SAVE_DOOR_BITS
 }
 
-template <class V>
-void Fields(Snapshot& r, V&& v) {
+template <class V, class Inventory>
+void SnapshotFields(Snapshot& r, V&& v, Inventory&& inventory) {
   v("script_flags", r.script_flags);
   IdSet learned{
       "action", static_cast<std::uint32_t>(r.learned_actions.size()), {}};
@@ -500,9 +614,7 @@ void Fields(Snapshot& r, V&& v) {
   for (const auto id : learned.values) r.learned_actions[id] = true;
   v("settings", r.settings);
   v("ashley", r.ashley);
-  v("inventory", r.inventory);
-  v("inventory_order", r.inventory_order);
-  v("storage", r.storage);
+  inventory();
   v("visits", r.visits);
   v("arts", r.arts);
   v("score", r.score);
@@ -515,10 +627,49 @@ void Fields(Snapshot& r, V&& v) {
   v("location", r.location);
 }
 
+template <class V>
+void Fields(Snapshot& r, V&& v) {
+  SnapshotFields(r, v, [&] {
+    v("inventory", r.inventory);
+    v("storage", r.storage);
+  });
+}
+
+// A schema 3/4 state: the fixed carried records, their list order and the
+// container records, converted after reading.
+struct LegacySnapshot {
+  Snapshot state;
+  VS::Items::InventoryContents inventory{};
+  VS::Items::InventoryIndices inventory_order{};
+  VS::Items::ContainerData storage{};
+};
+
+template <class V>
+void Fields(LegacySnapshot& r, V&& v) {
+  SnapshotFields(r.state, v, [&] {
+    v("inventory", r.inventory);
+    v("inventory_order", r.inventory_order);
+    v("storage", r.storage);
+  });
+}
+
 template <class T>
 constexpr bool kArray = std::is_array_v<T>;
 template <class T, std::size_t N>
 constexpr bool kArray<std::array<T, N>> = true;
+template <class T>
+constexpr bool kVector = false;
+template <class T>
+constexpr bool kVector<std::vector<T>> = true;
+template <class T>
+constexpr bool kOptional = false;
+template <class T>
+constexpr bool kOptional<std::optional<T>> = true;
+template <class T>
+constexpr bool kString = std::is_same_v<T, std::string>;
+// Values the JSON library writes as they are; a char is a glyph byte instead.
+template <class T>
+constexpr bool kPlainJson = std::is_integral_v<T> || kString<T>;
 
 template <class T>
 Json EncodeValue(const T& value) {
@@ -533,11 +684,14 @@ Json EncodeValue(const T& value) {
       array.push_back(std::format("{}/{}", value.prefix, id));
     }
     return array;
+  } else if constexpr (kOptional<T>) {
+    if (!value.has_value()) return nullptr;
+    return EncodeValue(*value);
   } else if constexpr (std::is_same_v<T, char>) {
     return static_cast<unsigned char>(value);
-  } else if constexpr (std::is_integral_v<T>) {
+  } else if constexpr (kPlainJson<T>) {
     return value;
-  } else if constexpr (kArray<T>) {
+  } else if constexpr (kArray<T> || kVector<T>) {
     auto array = Json::array();
     for (const auto& item : value) array.push_back(EncodeValue(item));
     return array;
@@ -575,16 +729,51 @@ class Reader {
       } else {
         out = json.get<bool>();
       }
+    } else if constexpr (std::is_same_v<T, std::string>) {
+      ReadText(json, out, path);
+    } else if constexpr (kOptional<T>) {
+      if (json.is_null()) {
+        out.reset();
+      } else {
+        Read(json, out.emplace(), path);
+      }
     } else if constexpr (std::is_integral_v<T>) {
       ReadInteger(json, out, path);
     } else if constexpr (kArray<T>) {
       ReadArray(json, out, path);
+    } else if constexpr (kVector<T>) {
+      ReadList(json, out, path);
     } else {
       ReadRecord(json, out, path);
     }
   }
 
  private:
+  void ReadText(const Json& json, std::string& out, const std::string& path) {
+    if (!json.is_string()) {
+      Fail(path, "expected a string");
+      return;
+    }
+    const auto& text = json.get_ref<const std::string&>();
+    if (text.empty() || text.size() > kMaximumTextBytes) {
+      Fail(path, "empty or overlong string");
+      return;
+    }
+    out = text;
+  }
+
+  template <class T>
+  void ReadList(const Json& json, std::vector<T>& out,
+                const std::string& path) {
+    if (!json.is_array() || json.size() > kMaximumListEntries) {
+      Fail(path, "incorrect list extent");
+      return;
+    }
+    out.assign(json.size(), T{});
+    for (std::size_t index = 0; index < out.size(); ++index) {
+      Read(json[index], out[index], std::format("{}/{}", path, index));
+    }
+  }
   template <class T>
   void ReadInteger(const Json& json, T& out, const std::string& path) {
     using Number = std::conditional_t<std::is_same_v<T, char>, std::uint8_t, T>;
@@ -787,6 +976,37 @@ std::expected<void, std::string> ValidateModel(const Document& document) {
       return std::unexpected("/state/room_cache: invalid next slot");
     }
   }
+  for (const auto& [items, policy] :
+       {std::pair{&state.inventory, &VS::Items::kCarriedPolicy},
+        std::pair{&state.storage, &VS::Items::kStoragePolicy}}) {
+    const auto structure = VS::Items::ValidateStructure(*items, *policy);
+    if (!structure) return std::unexpected("/state: " + structure.error());
+  }
+  return {};
+}
+
+bool IsClearVersion(std::uint32_t version) {
+  return version == kClearVersion || version == kLegacyClearVersion;
+}
+
+// Schema 3/4 stored the game's fixed records; they enter the semantic state
+// through the record adapter, which resolves each id in the item catalog.
+std::expected<void, std::string> ConvertLegacy(LegacySnapshot& legacy) {
+  const auto* store = VS::Content::DataStore::Get();
+  auto catalog = store == nullptr ? nullptr : store->ItemsShared();
+  if (catalog == nullptr) {
+    return std::unexpected(
+        "/state: converting a schema 3 inventory needs the item catalog");
+  }
+  const auto carried = VS::Items::InventoryModel::FromRecords(
+      catalog, legacy.inventory, legacy.inventory_order,
+      VS::Items::OrderImport::kStrict);
+  if (!carried) return std::unexpected("/state: " + carried.error());
+  const auto storage =
+      VS::Items::InventoryModel::FromRecords(catalog, legacy.storage);
+  if (!storage) return std::unexpected("/state: " + storage.error());
+  legacy.state.inventory = carried->State();
+  legacy.state.storage = storage->State();
   return {};
 }
 
@@ -811,10 +1031,10 @@ std::expected<Json, std::string> ReadEnvelope(std::string_view data) {
   Reader reader;
   reader.Read((*document)["version"], version, "/version");
   if (!reader.Good()) return std::unexpected(reader.Error());
-  if (version != kVersion && version != kClearVersion) {
+  if (version < kLegacyVersion || version > kClearVersion) {
     return std::unexpected("/version: unsupported version");
   }
-  const bool clear = version == kClearVersion;
+  const bool clear = IsClearVersion(version);
   if (document->size() != kKeys.size() + (clear ? 1 : 0) ||
       document->contains("new_game_entry") != clear) {
     return std::unexpected("/: incorrect save envelope fields");
@@ -856,11 +1076,22 @@ std::expected<Document, std::string> Decode(std::string_view data) {
   if (!encoded) return std::unexpected(encoded.error());
   Document document;
   Reader reader;
+  std::uint32_t version = 0;
+  reader.Read((*encoded)["version"], version, "/version");
   reader.Read((*encoded)["generation"], document.generation, "/generation");
   reader.Read((*encoded)["saved_unix_ms"], document.saved_unix_ms,
               "/saved_unix_ms");
-  reader.Read((*encoded)["state"], document.state, "/state");
-  if ((*encoded)["version"] == kClearVersion) {
+  if (version == kLegacyVersion || version == kLegacyClearVersion) {
+    LegacySnapshot legacy;
+    reader.Read((*encoded)["state"], legacy, "/state");
+    if (!reader.Good()) return std::unexpected(reader.Error());
+    const auto converted = ConvertLegacy(legacy);
+    if (!converted) return std::unexpected(converted.error());
+    document.state = std::move(legacy.state);
+  } else {
+    reader.Read((*encoded)["state"], document.state, "/state");
+  }
+  if (IsClearVersion(version)) {
     document.new_game_entry.emplace();
     reader.Read((*encoded)["new_game_entry"], *document.new_game_entry,
                 "/new_game_entry");

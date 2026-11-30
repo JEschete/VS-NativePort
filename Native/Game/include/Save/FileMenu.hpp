@@ -138,7 +138,9 @@ class FileMenuHost {
   virtual std::expected<void, std::string> WriteSelection(
       const FileMenu& menu, VS::Save::WriteConsent consent) = 0;
   virtual void OpenEmptyContainer() = 0;
-  virtual void OpenConfirmedContainer() = 0;
+  // Stages the confirmed file's container; refused when its saved storage
+  // cannot become the game's container records.
+  virtual std::expected<void, std::string> OpenConfirmedContainer() = 0;
   virtual std::expected<void, std::string> ResumeConfirmedSelection() = 0;
 };
 

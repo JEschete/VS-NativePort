@@ -11,6 +11,7 @@
 #include "Actors/RoomActorCache.hpp"
 #include "Field/Mpd.hpp"
 #include "Input/Settings.hpp"
+#include "Items/InventoryModel.hpp"
 #include "Items/ItemRecords.hpp"
 #include "Legacy/Psx.hpp"
 #include "State/Ashley.hpp"
@@ -87,9 +88,10 @@ struct Snapshot {
   std::array<bool, kLearnedActionCount> learned_actions{};
   VS::Input::Settings settings{};
   VS::State::AshleyStatsSnapshot ashley{};
-  VS::Items::InventoryContents inventory{};
-  VS::Items::InventoryIndices inventory_order{};
-  VS::Items::ContainerData storage{};
+  // Carried inventory (kCarriedPolicy) and the storage container
+  // (kStoragePolicy); items name their catalog definitions.
+  VS::Items::InventoryState inventory{};
+  VS::Items::InventoryState storage{};
   VS::State::RoomVisitFlags visits{};
   VS::State::ArtsStatus arts{};
   VS::State::ScoreData score{};
@@ -113,6 +115,8 @@ struct Document {
 
 std::expected<std::string, std::string> Encode(const Document& document);
 // Schema/integrity checks do not replace content resolution before application.
+// Schema 3/4 documents hold fixed item records; they are converted through the
+// open DataStore's item catalog and refused when it is unavailable.
 std::expected<Document, std::string> Decode(std::string_view data);
 std::expected<void, std::string> Validate(std::string_view data);
 // Compare wire-visible fields of validated documents, not native padding.

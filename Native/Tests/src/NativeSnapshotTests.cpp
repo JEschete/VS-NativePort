@@ -5,11 +5,15 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <utility>
+#include <vector>
 
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
 
+#include "Items/InventoryModel.hpp"
 #include "Save/NativeSnapshot.hpp"
+#include "TestSupport/ItemCatalogRoot.hpp"
 #include "nlohmann/json.hpp"
 
 namespace {
@@ -46,45 +50,77 @@ void SetAshley(Save::Snapshot& state) {
   state.ashley.camera_distance = 1536;
 }
 
-void SetEquipment(Save::Snapshot& state) {
-  auto& blade = state.inventory.blades[15];
-  blade.id = 14;
-  blade.index = 15;
-  blade.strength = -128;
-  blade.agility = 127;
-  // Saturated damage/cost bits and nonzero reserved bits must round-trip.
-  blade.SetDamageType(3);
-  blade.SetCostType(7);
-  blade.SetReservedBits(5);
+VS::Items::BladeItem SampleBlade() {
+  VS::Items::BladeItem blade;
+  blade.definition = "blade.item-14";
+  blade.model = 14;
+  blade.category = 2;
+  blade.durability = {.dp = 900, .max_dp = 1000, .pp = 10, .max_pp = 100};
+  blade.attributes = {.strength = -128, .intelligence = 0, .agility = 127};
+  blade.cost = 3;
+  // Saturated damage/cost bits and nonzero source bits must round-trip.
+  blade.damage_type = 3;
+  blade.cost_type = 7;
+  blade.source_flags = 5;
   blade.recovery_delay = 0xBEEF;
   blade.range.SetAttackShape(std::numeric_limits<std::uint8_t>::max());
   blade.range.SetAttackShapeAngle(std::numeric_limits<std::uint8_t>::max());
   blade.classes[7] = -128;
   blade.affinities[7] = 127;
-  auto& weapon = state.inventory.weapons[7];
-  weapon.index = 7;
+  blade.material = "material.damascus";
+  return blade;
+}
+
+VS::Items::ArmorItem SampleArmor(std::string definition) {
+  VS::Items::ArmorItem armor;
+  armor.definition = std::move(definition);
+  armor.category = 1;
+  armor.durability = {.dp = 65535, .max_dp = 65535, .pp = 0, .max_pp = 0};
+  armor.gem_capacity = 3;
+  armor.material = "material.iron";
+  return armor;
+}
+
+void SetEquipment(Save::Snapshot& state) {
+  auto& inventory = state.inventory;
+  inventory.blades.push_back({15, SampleBlade()});
+  VS::Items::GripItem grip;
+  grip.definition = "grip.item-96";
+  grip.category = 1;
+  grip.gem_capacity = 3;
+  inventory.grips.push_back({15, grip});
+  VS::Items::GemItem gem;
+  gem.definition = "gem.item-282";
+  gem.effects = 1;
+  inventory.gems.push_back({46, gem});
+  inventory.gems.push_back({47, gem});
+  VS::Items::WeaponItem weapon;
   weapon.blade = 15;
   weapon.grip = 15;
-  weapon.gems[3] = 47;
+  weapon.gems[2] = 47;
+  weapon.equipped = true;
   weapon.name.fill(static_cast<char>(0xE7));
   weapon.name[0] = static_cast<char>(0xFA);
   weapon.name[1] = 0;
   weapon.name[23] = static_cast<char>(255);
-  state.inventory.grips[15].id = 96;
-  state.inventory.armor[15].id = 2;
-  state.inventory.armor[15].current_dp = 65535;
-  state.inventory.shields[7].base = state.inventory.armor[15];
-  state.inventory.shields[7].gems[3] = 47;
-  state.inventory.gems[47].id = 282;
-  state.inventory.gems[47].set_item_index = 65535;
-  state.inventory.misc[63].id = 323;
-  state.inventory.misc[63].count = 99;
-  state.inventory_order.misc[63] = 63;
+  inventory.weapons.push_back({7, weapon});
+  auto armor = SampleArmor("breast-armor.item-160");
+  armor.worn_limb = 2;
+  inventory.armor.push_back({15, armor});
+  VS::Items::ShieldItem shield;
+  shield.base = SampleArmor("shield.item-127");
+  shield.gems[2] = 46;
+  shield.legacy_index = 8;
+  inventory.shields.push_back({7, shield});
+  inventory.misc.push_back(
+      {63, {.definition = "consumable.item-323", .count = 99}});
+  inventory.order.weapons = {7};
+  inventory.order.misc = {63};
 }
 
 void SetProgress(Save::Snapshot& state) {
-  state.storage.misc[255].id = 383;
-  state.storage.misc[255].count = static_cast<char>(255);
+  state.storage.misc.push_back(
+      {255, {.definition = "consumable.item-383", .count = 255}});
   state.visits.room_flags[15] = std::bit_cast<std::int32_t>(0x80000000u);
   state.visits.area_flags[1] = std::bit_cast<std::int32_t>(0x80000000u);
   state.arts.arts_learned[11] = 255;
@@ -180,17 +216,18 @@ void CheckRejected(const Json& document, std::string_view expected) {
   CHECK(result.error().find(expected) != std::string::npos);
 }
 
-void CheckInventory(const Save::Snapshot& state) {
-  CHECK(state.inventory.blades[15].strength == -128);
-  CHECK(state.inventory.blades[15].recovery_delay == 0xBEEF);
-  CHECK(state.inventory.blades[15].DamageType() == 3);
-  CHECK(state.inventory.blades[15].CostType() == 7);
-  CHECK(state.inventory.blades[15].ReservedBits() == 5);
-  CHECK(state.inventory.blades[15].range.AttackShape() == 7);
-  CHECK(state.inventory.gems[47].id == 282);
-  CHECK(state.inventory.gems[47].set_item_index == 65535);
-  CHECK(state.inventory_order.misc[63] == 63);
-  CHECK(static_cast<unsigned char>(state.storage.misc[255].count) == 255);
+void CheckInventory(const Save::Snapshot& state,
+                    const Save::Snapshot& original) {
+  CHECK(state.inventory == original.inventory);
+  CHECK(state.storage == original.storage);
+  const auto& blade = state.inventory.blades.at(0);
+  CHECK(blade.slot == 15);
+  CHECK(blade.item.attributes.strength == -128);
+  CHECK(blade.item.recovery_delay == 0xBEEF);
+  CHECK(blade.item.range.AttackShape() == 7);
+  CHECK(state.inventory.weapons.at(0).item.gems[2] == 47);
+  CHECK(state.inventory.order.misc == std::vector<std::uint16_t>{63});
+  CHECK(state.storage.misc.at(0).item.count == 255);
 }
 
 void CheckProgress(const Save::Snapshot& state,
@@ -220,7 +257,7 @@ void CheckCameraAndPlacement(const Save::Snapshot& state,
 }
 
 void CheckGlyphNames(const Json& state) {
-  const auto& glyphs = state.at("inventory").at("weapons")[7].at("name_glyphs");
+  const auto& glyphs = state.at("inventory").at("weapons")[0].at("name_glyphs");
   REQUIRE(glyphs.is_array());
   REQUIRE(glyphs.size() == 24);
   CHECK(glyphs[0] == 250);
@@ -229,7 +266,7 @@ void CheckGlyphNames(const Json& state) {
 }
 
 void CheckSourceBits(const Json& state) {
-  const auto& blade = state.at("inventory").at("blades")[15];
+  const auto& blade = state.at("inventory").at("blades")[0];
   CHECK(blade.at("damage_type") == 3);
   CHECK(blade.at("cost_type") == 7);
   CHECK(blade.at("source_flags") == 5);
@@ -250,7 +287,7 @@ TEST_CASE("Native snapshots encode semantic state rather than native objects",
   const auto repeated = Save::Encode(*decoded);
   REQUIRE(repeated.has_value());
   CHECK(*repeated == *encoded);
-  CheckInventory(decoded->state);
+  CheckInventory(decoded->state, original.state);
   CheckProgress(decoded->state, original.state);
   CheckCameraAndPlacement(decoded->state, original.state);
 }
@@ -258,19 +295,33 @@ TEST_CASE("Native snapshots encode semantic state rather than native objects",
 TEST_CASE("Native save identifiers and glyph names have fixed wire shapes",
           "[native-snapshot]") {
   const auto document = EncodedSample();
-  CHECK(document.at("version") == 3);
+  CHECK(document.at("version") == 5);
   const auto& state = document.at("state");
   CHECK(state.at("location").at("zone") == "zone/9");
   CHECK(state.at("location").at("room") == "room/11");
   CHECK(state.at("location").at("scene") == "scene/37");
-  CHECK(state.at("inventory").at("blades")[15].at("definition") == "blade/14");
-  CHECK(state.at("inventory").at("gems")[47].at("definition") == "gem/282");
   CHECK(state.at("learned_actions") ==
         Json::array({"action/1", "action/97", "action/255"}));
   CHECK(state.at("visits").at("maps") == Json::array({"map/511"}));
   CHECK(state.at("visits").at("areas") == Json::array({"area/63"}));
   CheckGlyphNames(state);
   CheckSourceBits(state);
+}
+
+TEST_CASE("Native save inventories name their definitions and slots",
+          "[native-snapshot]") {
+  const auto document = EncodedSample();
+  const auto& state = document.at("state");
+  const auto& inventory = state.at("inventory");
+  CHECK(inventory.at("blades")[0].at("definition") == "blade.item-14");
+  CHECK(inventory.at("blades")[0].at("slot") == 15);
+  CHECK(inventory.at("blades")[0].at("model") == "weapon-model/14");
+  CHECK(inventory.at("blades")[0].at("material") == "material.damascus");
+  CHECK(inventory.at("gems")[1].at("definition") == "gem.item-282");
+  CHECK(inventory.at("weapons")[0].at("gem_slots") ==
+        Json::array({nullptr, nullptr, 47}));
+  CHECK(inventory.at("order").at("misc") == Json::array({63}));
+  CHECK(state.at("storage").at("misc")[0].at("slot") == 255);
 }
 
 // Upstream builds with -funsigned-char, so saves holding timers above 127
@@ -289,7 +340,7 @@ TEST_CASE("Native save corruption and unsupported formats fail explicitly",
     CheckRejected(document, "/checksum");
   }
   SECTION("future version") {
-    document["version"] = 5;
+    document["version"] = 7;
     CheckRejected(document, "/version");
   }
   SECTION("old schemas lack explicit layer and camera state") {
@@ -356,7 +407,7 @@ void CheckCheckpointHasNoRestartEntry(const Save::Document& document) {
   const auto checkpoint = Save::Encode(document);
   REQUIRE(checkpoint);
   auto normal = Json::parse(*checkpoint);
-  CHECK(normal.at("version") == 3);
+  CHECK(normal.at("version") == 5);
   CHECK_FALSE(normal.contains("new_game_entry"));
 }
 }  // namespace
@@ -374,9 +425,9 @@ TEST_CASE("Clear saves have an explicit restart contract without schema3 drift",
   CHECK(Save::Encode(*decoded) == encoded);
   CheckClearEntryIdentity(document, *decoded);
   auto wire = Json::parse(*encoded);
-  CHECK(wire.at("version") == 4);
+  CHECK(wire.at("version") == 6);
   SECTION("missing entry") { wire.erase("new_game_entry"); }
-  SECTION("checkpoint cannot carry a restart entry") { wire["version"] = 3; }
+  SECTION("checkpoint cannot carry a restart entry") { wire["version"] = 5; }
   SECTION("entry bit fields cannot truncate") {
     wire["new_game_entry"]["entry_tile_x"] = 32;
   }
@@ -430,16 +481,16 @@ TEST_CASE("Native reference kinds extents and uniqueness are validated",
           "[native-snapshot]") {
   auto document = EncodedSample();
   SECTION("reference kind") {
-    document["state"]["inventory"]["blades"][0]["definition"] = "gem/14";
+    document["state"]["inventory"]["blades"][0]["model"] = "gem/14";
   }
   SECTION("reference overflow") {
-    document["state"]["inventory"]["blades"][0]["definition"] = "blade/256";
+    document["state"]["inventory"]["blades"][0]["model"] = "weapon-model/256";
   }
   SECTION("reference traversal") {
     document["state"]["location"]["zone"] = "zone/../9";
   }
   SECTION("array extent") {
-    document["state"]["inventory"]["weapons"].erase(0);
+    document["state"]["inventory"]["blades"][0]["classes"].erase(0);
   }
   SECTION("missing field") { document["state"]["ashley"].erase("hp"); }
   SECTION("missing schema3 camera") { document["state"].erase("camera"); }
@@ -459,9 +510,9 @@ TEST_CASE("Native reference kinds extents and uniqueness are validated",
 TEST_CASE("Native bit fields reject values that would silently truncate",
           "[native-snapshot]") {
   auto document = EncodedSample();
-  document["state"]["inventory"]["blades"][15]["damage_type"] = 4;
+  document["state"]["inventory"]["blades"][0]["damage_type"] = 4;
   Recheck(document);
-  CheckRejected(document, "bit field");
+  CheckRejected(document, "bits out of range");
 }
 
 TEST_CASE("Native save parsing rejects duplicate keys deep JSON and truncation",
@@ -483,14 +534,12 @@ TEST_CASE("Native save schema omits padding and transient load markers",
           "[native-snapshot]") {
   auto original = SampleDocument();
   original.state.ashley.is_pending = 1;
-  original.state.inventory.blades[15].reserved11 = 123;
   original.state.score.reserved_10 = 0x12345678;
   const auto encoded = Save::Encode(original);
   REQUIRE(encoded.has_value());
   const auto decoded = Save::Decode(*encoded);
   REQUIRE(decoded.has_value());
   CHECK(decoded->state.ashley.is_pending == 0);
-  CHECK(decoded->state.inventory.blades[15].reserved11 == 0);
   CHECK(decoded->state.score.reserved_10 == 0);
 }
 
@@ -547,7 +596,6 @@ TEST_CASE("Native document comparison preserves canonical wire equality",
       break;
     case 6:
       current.state.ashley.is_pending = 1;
-      current.state.inventory.blades[15].reserved11 = 123;
       current.state.score.reserved_10 = 0x12345678;
       break;
     default:
@@ -598,4 +646,230 @@ TEST_CASE("Native save cache and random indices cannot escape native arrays",
   const auto encoded = Save::Encode(document);
   REQUIRE_FALSE(encoded.has_value());
   CHECK_FALSE(encoded.error().empty());
+}
+
+TEST_CASE("Native save inventories reject invalid slots and references",
+          "[native-snapshot]") {
+  auto document = EncodedSample();
+  auto& inventory = document["state"]["inventory"];
+  std::string expected = "/state: inventory.";
+  SECTION("slot beyond the carried capacity") {
+    inventory["blades"][0]["slot"] = 16;
+    expected += "blades/slot 17: outside the 16 slots";
+  }
+  SECTION("repeated slot") {
+    inventory["gems"][1]["slot"] = 46;
+    expected += "gems/slot 47: slot repeated or out of order";
+  }
+  SECTION("dangling weapon part") {
+    inventory["weapons"][0]["blade_slot"] = 3;
+    expected += "weapons/slot 8: blade=4, grip=16: dangling or shared part";
+  }
+  SECTION("gem set twice") {
+    inventory["shields"][0]["gem_slots"][2] = 47;
+    expected += "shields/slot 8: gems[2]=48";
+  }
+  SECTION("unknown material") {
+    inventory["armor"][0]["material"] = "material.mythril";
+    expected += "armor/slot 16: unknown material";
+  }
+  SECTION("list order names an empty slot") {
+    inventory["order"]["misc"][0] = 62;
+    expected = "/state: inventory_order.misc/slot 1: slot 63 is empty";
+  }
+  SECTION("storage has no list order") {
+    document["state"]["storage"]["order"]["misc"] = Json::array({255});
+    expected = "/state: storage_order.misc/slot 1: storage has no list order";
+  }
+  SECTION("empty definition") {
+    inventory["misc"][0]["definition"] = "";
+    expected = "/state/inventory/misc/0/definition: empty or overlong string";
+  }
+  Recheck(document);
+  CheckRejected(document, expected);
+}
+
+namespace {
+// Schema 3 wrote the game's fixed records; these build that wire form.
+Json LegacyRange(const VS::Items::WeaponRange& r) {
+  return {{"range", r.range},
+          {"second_range", r.range_y},
+          {"third_range", r.range_z},
+          {"shape", r.AttackShape()},
+          {"angle", r.AttackShapeAngle()}};
+}
+
+Json LegacyRecord(const VS::Items::InventoryArmor& r) {
+  return {{"definition", std::format("armor/{}", r.id)},
+          {"sub_id", r.sub_id},
+          {"model", std::format("weapon-model/{}", r.weapon_model_id)},
+          {"category", r.category},
+          {"maximum_dp", r.max_dp},
+          {"maximum_pp", r.max_pp},
+          {"dp", r.current_dp},
+          {"pp", r.current_pp},
+          {"gem_capacity", r.gem_slots},
+          {"strength", r.strength},
+          {"intelligence", r.intelligence},
+          {"agility", r.agility},
+          {"types", r.types},
+          {"classes", r.classes},
+          {"affinities", r.affinities},
+          {"material", r.material},
+          {"limb", r.limb},
+          {"index", r.index}};
+}
+
+Json LegacyRecord(const VS::Items::InventoryWeapon& r) {
+  auto glyphs = Json::array();
+  for (const char glyph : r.name) {
+    glyphs.push_back(static_cast<unsigned char>(glyph));
+  }
+  return {{"index", r.index},    {"blade_slot", r.blade},
+          {"grip_slot", r.grip}, {"equipped", r.is_equipped},
+          {"gem_slots", r.gems}, {"name_glyphs", glyphs}};
+}
+
+Json LegacyRecord(const VS::Items::InventoryShield& r) {
+  return {{"index", r.index},
+          {"equipped", r.is_equipped},
+          {"base", LegacyRecord(r.base)},
+          {"gem_slots", r.gems}};
+}
+
+Json LegacyRecord(const VS::Items::InventoryBlade& r) {
+  return {{"definition", std::format("blade/{}", r.id)},
+          {"sub_id", r.sub_id},
+          {"model", std::format("weapon-model/{}", r.weapon_model_id)},
+          {"category", r.category},
+          {"maximum_dp", r.max_dp},
+          {"maximum_pp", r.max_pp},
+          {"dp", r.current_dp},
+          {"pp", r.current_pp},
+          {"strength", r.strength},
+          {"intelligence", r.intelligence},
+          {"agility", r.agility},
+          {"cost", r.cost},
+          {"damage_type", r.DamageType()},
+          {"cost_type", r.CostType()},
+          {"source_flags", r.ReservedBits()},
+          {"source_parameter_12", r.recovery_delay},
+          {"range", LegacyRange(r.range)},
+          {"classes", r.classes},
+          {"affinities", r.affinities},
+          {"material", r.material},
+          {"assembled_weapon_slot", r.assembled_weapon_index},
+          {"index", r.index}};
+}
+
+Json LegacyRecord(const VS::Items::InventoryGrip& r) {
+  return {{"definition", std::format("grip/{}", r.id)},
+          {"sub_id", r.sub_id},
+          {"category", r.category},
+          {"gem_capacity", r.gem_slots},
+          {"strength", r.strength},
+          {"intelligence", r.intelligence},
+          {"agility", r.agility},
+          {"types", r.types},
+          {"assembled_weapon_slot", r.assembled_weapon_index},
+          {"index", r.index}};
+}
+
+Json LegacyRecord(const VS::Items::InventoryGem& r) {
+  return {{"definition", std::format("gem/{}", r.id)},
+          {"sub_id", r.sub_id},
+          {"effects", r.gem_effects},
+          {"strength", r.strength},
+          {"intelligence", r.intelligence},
+          {"agility", r.agility},
+          {"classes", r.classes},
+          {"affinities", r.affinities},
+          {"equipped_item_slot", r.set_item_index},
+          {"index", r.index}};
+}
+
+Json LegacyRecord(const VS::Items::InventoryMisc& r) {
+  return {{"definition", std::format("item/{}", r.id)},
+          {"count", r.count},
+          {"index", r.index}};
+}
+
+template <class Records>
+Json LegacyTable(const Records& records) {
+  auto table = Json::array();
+  for (const auto& record : records) table.push_back(LegacyRecord(record));
+  return table;
+}
+
+template <class Contents>
+Json LegacyContents(const Contents& r) {
+  return {
+      {"weapons", LegacyTable(r.weapons)}, {"shields", LegacyTable(r.shields)},
+      {"blades", LegacyTable(r.blades)},   {"grips", LegacyTable(r.grips)},
+      {"armor", LegacyTable(r.armor)},     {"gems", LegacyTable(r.gems)},
+      {"misc", LegacyTable(r.misc)}};
+}
+
+Json LegacyOrder(const VS::Items::InventoryIndices& r) {
+  return {{"weapons", r.weapons}, {"shields", r.shields}, {"blades", r.blades},
+          {"grips", r.grips},     {"armor", r.armor},     {"gems", r.gems},
+          {"misc", r.misc}};
+}
+
+// The sample document as schema 3 wrote it.
+Json LegacySample(const Save::Document& original) {
+  const auto catalog = VS::test_support::AllItemCatalog();
+  auto carried = VS::Items::InventoryModel::FromState(
+      catalog, VS::Items::kCarriedPolicy, original.state.inventory);
+  if (!carried) FAIL(carried.error());
+  const auto records = carried->ToInventoryRecords();
+  if (!records) FAIL(records.error());
+  auto storage = VS::Items::InventoryModel::FromState(
+      catalog, VS::Items::kStoragePolicy, original.state.storage);
+  if (!storage) FAIL(storage.error());
+  const auto container = storage->ToContainerRecords();
+  if (!container) FAIL(container.error());
+  const auto encoded = Save::Encode(original);
+  if (!encoded) FAIL(encoded.error());
+  auto document = Json::parse(*encoded);
+  document["version"] = 3;
+  auto& state = document["state"];
+  state["inventory"] = LegacyContents(records->items);
+  state["inventory_order"] = LegacyOrder(records->order);
+  state["storage"] = LegacyContents(*container);
+  Recheck(document);
+  return document;
+}
+}  // namespace
+
+TEST_CASE("Schema 3 saves convert their records through the item catalog",
+          "[native-snapshot][save-legacy]") {
+  const VS::test_support::ItemCatalogDataRoot store;
+  const auto original = SampleDocument();
+  auto document = LegacySample(original);
+  SECTION("conversion") {
+    const auto decoded = Save::Decode(document.dump());
+    if (!decoded) FAIL(decoded.error());
+    CHECK(decoded->state.inventory == original.state.inventory);
+    CHECK(decoded->state.storage == original.state.storage);
+    CHECK(Save::SameDocument(original, *decoded) == true);
+    const auto upgraded = Save::Encode(*decoded);
+    REQUIRE(upgraded);
+    CHECK(Json::parse(*upgraded).at("version") == 5);
+  }
+  SECTION("records the catalog cannot place") {
+    document["state"]["inventory"]["blades"][15]["definition"] = "blade/200";
+    Recheck(document);
+    CheckRejected(document, "/state: inventory.blades/slot 16");
+  }
+  SECTION("dangling record reference") {
+    document["state"]["inventory"]["weapons"][7]["blade_slot"] = 3;
+    Recheck(document);
+    CheckRejected(document, "/state: inventory.weapons/slot 8");
+  }
+  SECTION("schema 3 fields under schema 5") {
+    document["version"] = 5;
+    Recheck(document);
+    CheckRejected(document, "/state/");
+  }
 }

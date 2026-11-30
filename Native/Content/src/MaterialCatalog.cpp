@@ -81,7 +81,7 @@ std::expected<MaterialCatalog, std::string> FromRows(
       return std::unexpected(
           CellError(row.source, row.line, "id",
                     "unsupported material identity/kind; new inventory, save "
-                    "and palette kinds require #58"));
+                    "and palette kinds require #542"));
     }
     if (seen[slot]) {
       return std::unexpected(CellError(row.source, row.line, "legacy_id",

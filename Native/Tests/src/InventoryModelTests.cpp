@@ -1,0 +1,500 @@
+#include <algorithm>
+#include <array>
+#include <cstdint>
+#include <cstring>
+#include <expected>
+#include <memory>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include <catch2/catch_test_macros.hpp>
+
+#include "Content/DataStore.hpp"
+#include "Items/InventoryModel.hpp"
+#include "TestSupport/ItemCatalogRoot.hpp"
+#include "Title/NewGame.hpp"
+
+namespace {
+namespace items = VS::Items;
+using items::InventoryModel;
+using items::InventoryTable;
+
+template <typename Value>
+Value RequireValue(std::expected<Value, std::string> result) {
+  if (!result) FAIL(result.error());
+  return std::move(*result);
+}
+
+void RequireOk(const std::expected<void, std::string>& result) {
+  if (!result) FAIL(result.error());
+}
+
+void RequireRefusal(const std::expected<void, std::string>& result,
+                    const std::string& reason) {
+  REQUIRE_FALSE(result.has_value());
+  if (result) return;
+  INFO(result.error());
+  CHECK(result.error().find(reason) != std::string::npos);
+}
+
+template <typename Value>
+void RequireRefusal(const std::expected<Value, std::string>& result,
+                    const std::string& reason) {
+  REQUIRE_FALSE(result.has_value());
+  if (result) return;
+  INFO(result.error());
+  CHECK(result.error().find(reason) != std::string::npos);
+}
+
+const InventoryModel::Catalog& Catalog() {
+  static const auto catalog = VS::test_support::AllItemCatalog();
+  return catalog;
+}
+
+InventoryModel Carried() {
+  return RequireValue(InventoryModel::Create(Catalog(), items::kCarriedPolicy));
+}
+
+items::BladeItem Blade(int legacy = 1) {
+  return {.definition = "blade.item-" + std::to_string(legacy),
+          .model = 2,
+          .category = 1,
+          .durability = {.dp = 40, .max_dp = 50, .pp = 0, .max_pp = 100},
+          .attributes = {.strength = 3, .intelligence = 0, .agility = -1},
+          .cost = 4,
+          .damage_type = 2,
+          .cost_type = 5,
+          .source_flags = 1,
+          .material = "material.bronze"};
+}
+
+items::GripItem Grip(int legacy = 96, std::uint8_t sockets = 2) {
+  return {.definition = "grip.item-" + std::to_string(legacy),
+          .category = 1,
+          .gem_capacity = sockets};
+}
+
+items::GemItem Gem(int legacy = 261) {
+  return {.definition = "gem.item-" + std::to_string(legacy), .effects = 1};
+}
+
+items::ArmorItem Armor(std::string definition = "helm.item-143") {
+  return {.definition = std::move(definition),
+          .model = 1,
+          .category = 2,
+          .durability = {.dp = 10, .max_dp = 20},
+          .gem_capacity = 1,
+          .material = "material.iron"};
+}
+
+items::MiscItem Misc(int count = 3) {
+  return {.definition = "consumable.item-323",
+          .count = static_cast<std::uint8_t>(count)};
+}
+
+items::WeaponDelivery Weapon(std::vector<items::GemItem> gems = {}) {
+  return {.blade = Blade(), .grip = Grip(), .gems = std::move(gems)};
+}
+
+void CheckExportedBlade(const items::InventoryRecords& records) {
+  const auto& blade = records.items.blades[0];
+  CHECK(blade.id == 1);
+  CHECK(blade.sub_id == 1);
+  CHECK(blade.assembled_weapon_index == 1);
+  CHECK(blade.DamageType() == 2);
+  CHECK(blade.CostType() == 5);
+  CHECK(blade.ReservedBits() == 1);
+  CHECK(blade.material == 3);
+}
+
+void CheckExportedParts(const items::InventoryRecords& records) {
+  CHECK(records.items.grips[0].sub_id == 1);
+  CHECK(records.items.gems[0].id == 262);
+  CHECK(records.items.gems[0].sub_id == 2);
+  CHECK(records.items.shields[0].base.id == 128);
+  CHECK(records.items.shields[0].base.sub_id == 2);
+  CHECK(records.items.misc[0].id == 323);
+}
+
+void CheckExportedRelations(const items::InventoryRecords& records) {
+  CHECK(records.items.weapons[0].gems[0] == 1);
+  CHECK(records.items.weapons[0].is_equipped == 1);
+  CHECK(records.items.gems[0].set_item_index == 1);
+  CHECK(records.items.gems[1].set_item_index == (0x80 | 1));
+  CHECK(records.items.shields[0].gems[0] == 2);
+  CHECK(records.order.misc[0] == 1);
+  CHECK(records.order.misc[1] == 0);
+  // Empty carried slots keep their number, as the game's slot reset does.
+  CHECK(records.items.misc[5].index == 6);
+  CHECK(records.items.misc[5].id == 0);
+}
+
+// Empty template slots hold dead name bytes; the model exports them cleared.
+void CheckTemplateWeapons(const items::InventoryRecords& records,
+                          const items::InventoryContents& contents) {
+  for (std::size_t i = 0; i < contents.weapons.size(); ++i) {
+    INFO("weapon slot " << i);
+    const auto& expected = contents.weapons[i];
+    const auto& exported = records.items.weapons[i];
+    CHECK((expected.blade == 0 ? exported.blade == 0 : exported == expected));
+  }
+}
+}  // namespace
+
+TEST_CASE("Inventory model delivers a weapon with its parts and gems",
+          "[inventory-model]") {
+  auto model = Carried();
+  const auto weapon = RequireValue(model.Deliver(Weapon({Gem()})));
+  const auto* assembled = model.Weapon(weapon);
+  REQUIRE(assembled != nullptr);
+  if (assembled == nullptr) return;
+  CHECK(model.State().blades.size() == 1);
+  CHECK(model.State().grips.size() == 1);
+  CHECK(assembled->gems[0] == std::optional<std::uint16_t>(0));
+  CHECK_FALSE(assembled->gems[1].has_value());
+}
+
+TEST_CASE("Inventory model delivers a shield with its gems",
+          "[inventory-model]") {
+  auto model = Carried();
+  RequireValue(model.Deliver(Weapon({Gem()})));
+  const auto shield = RequireValue(model.Deliver(items::ShieldDelivery{
+      .base = Armor("shield.item-127"), .gems = {Gem()}}));
+  const auto* held = model.Shield(shield);
+  REQUIRE(held != nullptr);
+  if (held == nullptr) return;
+  CHECK(held->gems[0] == std::optional<std::uint16_t>(1));
+  CHECK(model.State().gems.size() == 2);
+}
+
+TEST_CASE("Inventory model refuses a whole delivery the grip cannot hold",
+          "[inventory-model]") {
+  auto model = Carried();
+  RequireValue(model.Deliver(Weapon({Gem()})));
+  RequireValue(model.Deliver(items::ShieldDelivery{
+      .base = Armor("shield.item-127"), .gems = {Gem()}}));
+  // More gems than the grip holds: nothing of the delivery is added.
+  const auto before = model.State();
+  RequireRefusal(model.Deliver(Weapon({Gem(), Gem(), Gem()})),
+                 "gems[2]=5: dangling, duplicate or excess reference");
+  CHECK(model.State() == before);
+}
+
+TEST_CASE("Inventory model refuses a full table without changing anything",
+          "[inventory-model]") {
+  auto model = Carried();
+  for (int i = 0; i < 64; ++i) {
+    REQUIRE(model.Add(Misc()).has_value());
+  }
+  const auto before = model.State();
+  RequireRefusal(model.Add(Misc()), "inventory.misc: all 64 slots are full");
+  CHECK(model.State() == before);
+
+  for (int i = 0; i < 48; ++i) {
+    REQUIRE(model.Add(Gem()).has_value());
+  }
+  const auto full = model.State();
+  RequireRefusal(model.Deliver(Weapon({Gem()})),
+                 "inventory.gems: all 48 slots are full");
+  CHECK(model.State() == full);
+}
+
+TEST_CASE(
+    "Inventory model removes weapons with their parts and keeps "
+    "attached parts",
+    "[inventory-model]") {
+  auto model = Carried();
+  const auto weapon = RequireValue(model.Deliver(Weapon({Gem()})));
+  const auto misc = RequireValue(model.Add(Misc()));
+  const auto blade = model.HandleAt(InventoryTable::kBlade, 0);
+  const auto gem = model.HandleAt(InventoryTable::kGem, 0);
+  REQUIRE(blade.has_value());
+  REQUIRE(gem.has_value());
+  if (!blade || !gem) return;
+  RequireRefusal(model.Remove(*blade), "attached to weapons/slot 1");
+  RequireRefusal(model.Remove(*gem), "attached to weapons/slot 1");
+  RequireOk(model.SetOrder(InventoryTable::kWeapon, std::array{weapon}));
+
+  RequireOk(model.Remove(weapon));
+  CHECK(model.State().weapons.empty());
+  CHECK(model.State().blades.empty());
+  CHECK(model.State().grips.empty());
+  CHECK(model.State().gems.empty());
+  CHECK(model.State().order.weapons.empty());
+  CHECK(model.Misc(misc) != nullptr);
+}
+
+TEST_CASE("Inventory model handles stay stale after their slot is reused",
+          "[inventory-model]") {
+  auto model = Carried();
+  const auto weapon = RequireValue(model.Deliver(Weapon({Gem()})));
+  RequireOk(model.Remove(weapon));
+  RequireRefusal(model.Check(weapon), "stale item handle");
+  CHECK(model.Weapon(weapon) == nullptr);
+  RequireRefusal(model.Remove(weapon), "inventory.weapons/slot 1");
+  const auto reused = RequireValue(model.Deliver(Weapon()));
+  CHECK(reused.slot == weapon.slot);
+  CHECK(reused.generation != weapon.generation);
+  RequireRefusal(model.Check(weapon), "stale item handle");
+  CHECK(model.Weapon(reused) != nullptr);
+}
+
+TEST_CASE("Inventory model handles belong to the model that issued them",
+          "[inventory-model]") {
+  auto model = Carried();
+  const auto misc = RequireValue(model.Add(Misc()));
+  auto copy = model;
+  RequireRefusal(copy.Check(misc), "belongs to another inventory");
+  CHECK(copy.Misc(misc) == nullptr);
+  const auto own = copy.HandleAt(InventoryTable::kMisc, 0);
+  REQUIRE(own.has_value());
+  if (own) CHECK(copy.Misc(*own) != nullptr);
+  CHECK_FALSE(model.HandleAt(InventoryTable::kMisc, 1).has_value());
+
+  // A moved model keeps its identity.
+  auto moved = std::move(model);
+  CHECK(moved.Misc(misc) != nullptr);
+}
+
+TEST_CASE("Inventory model updates keep the definition and placement",
+          "[inventory-model]") {
+  auto model = Carried();
+  const auto armor = RequireValue(model.Add(Armor()));
+  RequireOk(model.Wear(armor, 1));
+  auto repaired = Armor();
+  repaired.durability.dp = 20;
+  RequireOk(model.Update(armor, repaired));
+  const auto* updated = model.Armor(armor);
+  REQUIRE(updated != nullptr);
+  if (updated == nullptr) return;
+  CHECK(updated->durability.dp == 20);
+  CHECK(updated->worn_limb == 1);
+
+  const auto before = model.State();
+  RequireRefusal(model.Update(armor, Armor("helm.item-144")),
+                 "cannot change the item's definition");
+  auto broken = Armor();
+  broken.durability.dp = 21;
+  RequireRefusal(model.Update(armor, broken), "DP or PP above its maximum");
+  RequireRefusal(model.Update(armor, Misc()), "another kind of item");
+  CHECK(model.State() == before);
+
+  const auto stack = RequireValue(model.Add(Misc()));
+  RequireRefusal(model.Update(stack, Misc(0)), "empty stack");
+  RequireOk(model.Update(stack, Misc(9)));
+  CHECK(model.Misc(stack)->count == 9);
+}
+
+TEST_CASE("Inventory model equips one weapon, shield and armor per limb",
+          "[inventory-model]") {
+  auto model = Carried();
+  const auto first = RequireValue(model.Deliver(Weapon()));
+  const auto second = RequireValue(model.Deliver(Weapon()));
+  RequireOk(model.SetEquipped(first, true));
+  RequireOk(model.SetEquipped(second, true));
+  CHECK_FALSE(model.Weapon(first)->equipped);
+  CHECK(model.Weapon(second)->equipped);
+  RequireOk(model.SetEquipped(second, false));
+  CHECK_FALSE(model.Weapon(second)->equipped);
+
+  const auto helm = RequireValue(model.Add(Armor()));
+  const auto spare = RequireValue(model.Add(Armor("helm.item-144")));
+  RequireOk(model.Wear(helm, 1));
+  RequireOk(model.Wear(spare, 1));
+  CHECK(model.Armor(helm)->worn_limb == items::kNotWorn);
+  CHECK(model.Armor(spare)->worn_limb == 1);
+  RequireRefusal(model.Wear(spare, 8), "invalid worn limb 8");
+  RequireRefusal(model.SetEquipped(helm, true), "only a weapon or shield");
+
+  auto storage =
+      RequireValue(InventoryModel::Create(Catalog(), items::kStoragePolicy));
+  const auto stored = RequireValue(storage.Deliver(Weapon()));
+  RequireRefusal(storage.SetEquipped(stored, true),
+                 "storage: only the carried inventory has equipment");
+  const std::array rows{stored};
+  RequireRefusal(storage.SetOrder(InventoryTable::kWeapon, rows),
+                 "only the carried inventory has a list order");
+}
+
+TEST_CASE(
+    "Inventory model refuses definitions the catalog lacks or of "
+    "another kind",
+    "[inventory-model]") {
+  auto model = Carried();
+  auto unknown = Blade();
+  unknown.definition = "blade.unknown";
+  RequireRefusal(model.Add(unknown), "unknown item definition 'blade.unknown'");
+  auto misplaced = Blade();
+  misplaced.definition = "gem.item-261";
+  RequireRefusal(model.Add(misplaced), "'gem.item-261' is a gem definition");
+  RequireRefusal(model.Add(Armor("shield.item-127")),
+                 "'shield.item-127' is a shield definition");
+  auto unmaterial = Blade();
+  unmaterial.material = "material.cheese";
+  RequireRefusal(model.Add(unmaterial), "unknown material");
+  CHECK(model.State() == items::InventoryState{});
+  RequireRefusal(InventoryModel::Create(nullptr, items::kCarriedPolicy),
+                 "item catalog is unavailable");
+}
+
+TEST_CASE("Inventory records round trip through the model",
+          "[inventory-model]") {
+  auto model = Carried();
+  const auto weapon = RequireValue(model.Deliver(Weapon({Gem(262)})));
+  RequireOk(model.SetEquipped(weapon, true));
+  const auto shield = RequireValue(model.Deliver(items::ShieldDelivery{
+      .base = Armor("shield.item-128"), .gems = {Gem()}}));
+  const auto misc = RequireValue(model.Add(Misc()));
+  RequireOk(model.SetOrder(InventoryTable::kMisc, std::array{misc}));
+
+  const auto records = RequireValue(model.ToInventoryRecords());
+  CheckExportedBlade(records);
+  CheckExportedParts(records);
+  CheckExportedRelations(records);
+
+  const auto restored = RequireValue(InventoryModel::FromRecords(
+      Catalog(), records.items, records.order, items::OrderImport::kStrict));
+  CHECK(restored.State() == model.State());
+  CHECK(RequireValue(restored.ToInventoryRecords()) == records);
+  RequireRefusal(model.ToContainerRecords(), "not the storage container");
+  (void)shield;
+}
+
+TEST_CASE("Inventory record import refuses inconsistent records",
+          "[inventory-model]") {
+  auto model = Carried();
+  RequireValue(model.Deliver(Weapon({Gem()})));
+  RequireValue(model.Add(Misc()));
+  const auto good = RequireValue(model.ToInventoryRecords());
+  const auto refuse =
+      [](const items::InventoryRecords& records, const std::string& reason,
+         items::OrderImport import = items::OrderImport::kStrict) {
+        INFO(reason);
+        RequireRefusal(InventoryModel::FromRecords(Catalog(), records.items,
+                                                   records.order, import),
+                       reason);
+      };
+
+  auto records = good;
+  records.items.blades[0].sub_id = 7;
+  refuse(records, "inventory.blades/slot 1: sub id 7 disagrees with item 1");
+  records = good;
+  records.items.blades[0].id = 254;
+  refuse(records, "item 254 has no definition");
+  records = good;
+  records.items.weapons[0].grip = 2;
+  refuse(records, "inventory.weapons/slot 1: blade=1, grip=2: dangling");
+  records = good;
+  records.items.weapons[1] = records.items.weapons[0];
+  records.items.weapons[1].index = 2;
+  records.items.weapons[1].is_equipped = 0;
+  refuse(records,
+         "inventory.weapons/slot 2: blade=1, grip=1: dangling or "
+         "shared part");
+  records = good;
+  records.items.weapons[0].gems[3] = 1;
+  refuse(records, "the fourth gem entry is set");
+  records = good;
+  records.items.misc[0].index = 9;
+  refuse(records, "inventory.misc/slot 1: stored index 9, expected 1");
+  records = good;
+  records.items.gems[0].set_item_index = 0;
+  refuse(records, "inventory.gems/slot 1: parent disagrees");
+  records = good;
+  records.items.weapons[3].is_equipped = 1;
+  refuse(records, "inventory.weapons/slot 4: empty slot is equipped");
+  records = good;
+  records.items.misc[0].count = 0;
+  refuse(records, "inventory.misc/slot 1: empty stack");
+
+  records = good;
+  records.order.misc = {2};
+  refuse(records,
+         "inventory_order.misc/slot 1: reference 2 points to an "
+         "empty slot");
+  records.order.misc = {0, 1};
+  refuse(records,
+         "inventory_order.misc/slot 2: reference 1 follows an empty "
+         "row");
+  records.order.misc = {1, 1};
+  refuse(records, "inventory_order.misc/slot 2: duplicate reference 1");
+  records.order.misc = {65};
+  refuse(records, "reference 65 exceeds capacity 64",
+         items::OrderImport::kCompact);
+
+  // The original leaves stale rows after an item is consumed; compaction
+  // drops them and the holes.
+  records.order.misc = {0, 2, 1};
+  const auto compact = RequireValue(InventoryModel::FromRecords(
+      Catalog(), records.items, records.order, items::OrderImport::kCompact));
+  CHECK(compact.State().order.misc == std::vector<std::uint16_t>{0});
+}
+
+TEST_CASE("Storage records round trip without equipment or list order",
+          "[inventory-model]") {
+  auto storage =
+      RequireValue(InventoryModel::Create(Catalog(), items::kStoragePolicy));
+  RequireValue(storage.Deliver(Weapon({Gem()})));
+  for (int i = 0; i < 256; ++i) {
+    REQUIRE(storage.Add(Misc()).has_value());
+  }
+  const auto records = RequireValue(storage.ToContainerRecords());
+  // Container indices wrap at 256, as its copy writes them.
+  CHECK(records.misc[255].index == 0);
+  CHECK(records.misc[254].index == 255);
+  CHECK(records.weapons[1].index == 0);
+  const auto restored =
+      RequireValue(InventoryModel::FromRecords(Catalog(), records));
+  CHECK(restored.State() == storage.State());
+  RequireRefusal(storage.ToInventoryRecords(), "not the carried inventory");
+
+  // The container does not number its records.
+  auto renumbered = records;
+  renumbered.misc[0].index = 77;
+  CHECK(InventoryModel::FromRecords(Catalog(), renumbered).has_value());
+}
+
+TEST_CASE("Structure validation needs no catalog", "[inventory-model]") {
+  items::InventoryState state;
+  state.misc.push_back({.slot = 64, .item = Misc()});
+  RequireRefusal(items::ValidateStructure(state, items::kCarriedPolicy),
+                 "inventory.misc/slot 65: outside the 64 slots");
+  CHECK(items::ValidateStructure(state, items::kStoragePolicy).has_value());
+  state.misc.push_back({.slot = 3, .item = Misc()});
+  RequireRefusal(items::ValidateStructure(state, items::kStoragePolicy),
+                 "storage.misc/slot 4: slot repeated or out of order");
+
+  items::InventoryState worn;
+  auto helm = Armor();
+  helm.worn_limb = 1;
+  worn.armor = {{.slot = 0, .item = helm}, {.slot = 1, .item = helm}};
+  RequireRefusal(items::ValidateStructure(worn, items::kCarriedPolicy),
+                 "inventory.armor/slot 2: limb 1 is already worn");
+  worn.order.armor = {0};
+  RequireRefusal(items::ValidateStructure(worn, items::kStoragePolicy),
+                 "storage_order.armor/slot 1: storage has no list order");
+}
+
+TEST_CASE("Extracted item catalog accepts the New Game inventory",
+          "[inventory-model][content-tables]") {
+  if (!VS::Content::DataStore::OpenShared("Native\\data")) {
+    SKIP("Extracted Native/data is unavailable");
+  }
+  const auto* store = VS::Content::DataStore::Get();
+  REQUIRE(store != nullptr);
+  if (store == nullptr) return;
+  items::InventoryContents contents{};
+  static_assert(sizeof(VS::Title::kNewGameInventoryTemplate) ==
+                sizeof(contents));
+  std::memcpy(&contents, VS::Title::kNewGameInventoryTemplate,
+              sizeof(contents));
+  const auto model = RequireValue(InventoryModel::FromRecords(
+      store->ItemsShared(), contents, {}, items::OrderImport::kStrict));
+  REQUIRE(model.State().weapons.size() == 1);
+  CHECK(model.State().blades[0].item.definition == "blade.scimitar");
+  CHECK(model.State().weapons[0].item.equipped);
+  const auto records = RequireValue(model.ToInventoryRecords());
+  CheckTemplateWeapons(records, contents);
+  CHECK(records.items.blades == contents.blades);
+}

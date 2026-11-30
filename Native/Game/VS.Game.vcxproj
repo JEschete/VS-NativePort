@@ -1106,6 +1106,7 @@
     <ClCompile Include="src\Items\InventoryLive.cpp">
       <AdditionalIncludeDirectories>$(VSCopiedCIncludes);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ClCompile>
+    <ClCompile Include="src\Items\InventoryModel.cpp" />
     <ClCompile Include="src\Items\ItemRecordsLive.cpp">
       <AdditionalIncludeDirectories>$(VSCopiedCIncludes);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ClCompile>
@@ -2183,6 +2184,7 @@
     <ClInclude Include="include\Items\EquipmentWear.hpp" />
     <ClInclude Include="include\Items\Inventory.hpp" />
     <ClInclude Include="include\Items\InventoryLive.hpp" />
+    <ClInclude Include="include\Items\InventoryModel.hpp" />
     <ClInclude Include="include\Items\ItemRandomLive.hpp" />
     <ClInclude Include="include\Items\ItemRecords.hpp" />
     <ClInclude Include="include\Items\Loot.hpp" />

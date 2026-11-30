@@ -22,6 +22,13 @@ std::expected<Snapshot, std::string> Capture(
 std::expected<void, std::string> ValidateContent(const Snapshot& state);
 std::expected<void, std::string> ValidateContent(const Document& document);
 
+// The storage container between the game's records and a saved state, through
+// the open DataStore's item catalog.
+std::expected<VS::Items::InventoryState, std::string> StorageState(
+    const VS::Items::ContainerData& records);
+std::expected<VS::Items::ContainerData, std::string> StorageRecords(
+    const VS::Items::InventoryState& storage);
+
 // TITLE 22C.c:616, after ENDING D4.c:1502 and the original Ashley capture.
 // Uses only persistent values; never follows actors left by the ending overlay.
 // Storage ownership remains per native file. No campaign completion is forged.

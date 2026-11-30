@@ -512,14 +512,14 @@ The compiled catalog feeds the workshop's real primary-stat calculation.
 Definition modifiers accept signed 32-bit values, but the combined result must
 still fit the retained signed-byte inventory/save stat field; overflow is an
 explicit refusal, not a wrap or balance clamp. Adding a ninth material is also
-refused until #58 expands the inventory, palette and persistence contracts.
+refused until #542 expands the live inventory and palette contracts.
 The class/affinity/DP definitions do not replace the workshop's ingredient
 fusion/averaged-DP rules. See ASSET_PIPELINE section 4.2.
 
 **Current scope:** the nine workshop recipe tables and material definitions.
 The remaining gameplay
 and zone tables, asset-path overrides and stable mod-defined inventory identities
-are still tracked in #499, #199, #58 and #520. A CSV under a layer's `catalogs`
+are still tracked in #499, #199, #542 and #520. A CSV under a layer's `catalogs`
 directory that is not registered in this scope is rejected, not silently ignored.
 
 ### 5.2 Native audio assets

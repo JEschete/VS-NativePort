@@ -248,7 +248,9 @@ std::expected<VS::Items::ContainerData, std::string> BankFor(
     }
     return *stagedStorage;
   }
-  if (selected.document) return selected.document->state.storage;
+  if (selected.document) {
+    return StorageRecords(selected.document->state.storage);
+  }
   return VS::Items::ContainerData{};
 }
 
@@ -265,7 +267,9 @@ std::expected<Document, std::string> BuildDocument(
     // F03601 TITLE 22C.c:698 preserves the source's partial container reset.
     std::fill_n(std::begin(bank->misc), kClearContainerResetStacks,
                 VS::Items::InventoryMisc{});
-    document.state.storage = *bank;
+    auto storage = StorageState(*bank);
+    if (!storage) return std::unexpected(storage.error());
+    document.state.storage = std::move(*storage);
   } else {
     auto captured = Capture(*bank);
     if (!captured) return std::unexpected(captured.error());
@@ -362,7 +366,7 @@ class LiveFileMenuHost final : public file_menu::FileMenuHost {
     stagedStorage.emplace();
     VS::Input::settings.container_empty = 1;
   }
-  void OpenConfirmedContainer() override;
+  std::expected<void, std::string> OpenConfirmedContainer() override;
   std::expected<void, std::string> ResumeConfirmedSelection() override;
 
  private:
@@ -488,13 +492,16 @@ std::expected<void, std::string> LiveFileMenuHost::WriteSelection(
   return {};
 }
 
-void LiveFileMenuHost::OpenConfirmedContainer() {
+std::expected<void, std::string> LiveFileMenuHost::OpenConfirmedContainer() {
   const auto& document = ConfirmedDocument();
   const auto& current = ConfirmedFile();
-  stagedStorage = document.state.storage;
+  auto records = StorageRecords(document.state.storage);
+  if (!records) return std::unexpected(records.error());
+  stagedStorage = *records;
   VS::Input::settings.container_empty = BankEmpty(*stagedStorage);
   VS::Core::LogInfo("save", "Opened native container in slot {} recovered {}",
                     current.slot, current.status == FileStatus::kRecovered);
+  return {};
 }
 
 std::expected<void, std::string> LiveFileMenuHost::ResumeConfirmedSelection() {

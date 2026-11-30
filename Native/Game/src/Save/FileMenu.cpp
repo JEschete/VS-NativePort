@@ -258,8 +258,11 @@ void Execute(FileMenuSession& session, FileMenuHost& host) {
     Notice(menu, host, kLoadFailed, "Selected file has no document",
            FileMenuResult::kRunning);
   } else if (menu.select_container) {
-    host.OpenConfirmedContainer();
-    Finish(session, selected.slot);
+    if (const auto opened = host.OpenConfirmedContainer(); !opened) {
+      Notice(menu, host, kLoadFailed, opened.error(), FileMenuResult::kRunning);
+    } else {
+      Finish(session, selected.slot);
+    }
   } else if (const auto resumed = host.ResumeConfirmedSelection(); !resumed) {
     Notice(menu, host, kLoadFailed, resumed.error(), FileMenuResult::kRunning);
   } else {

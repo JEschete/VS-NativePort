@@ -54,6 +54,7 @@ class FakeFileHost final : public file_menu::FileMenuHost {
   bool save_point = true;
   std::optional<std::string> write_error;
   std::optional<std::string> resume_failure;
+  std::optional<std::string> open_failure;
   std::vector<WriteConsent> writes;
   std::vector<int> windows;
   int begins = 0;
@@ -105,7 +106,11 @@ class FakeFileHost final : public file_menu::FileMenuHost {
     return {};
   }
   void OpenEmptyContainer() override { ++empty_opens; }
-  void OpenConfirmedContainer() override { ++opens; }
+  std::expected<void, std::string> OpenConfirmedContainer() override {
+    ++opens;
+    if (open_failure) return std::unexpected(*open_failure);
+    return {};
+  }
   std::expected<void, std::string> ResumeConfirmedSelection() override {
     ++resumes;
     if (resume_failure) return std::unexpected(*resume_failure);
@@ -508,6 +513,29 @@ TEST_CASE("Container pickers open empty banks and confirmed containers",
   CHECK(picker.Frame(file_menu::UpdateContainerMenu) ==
         FileMenuResult::kFinished);
   CheckContainerOpened(picker, empty);
+}
+
+TEST_CASE("A container that cannot be staged is reported and not opened",
+          "[save-menu][file-menu]") {
+  Picker picker;
+  picker.session.last_slot = 7;
+  picker.Store(7, SlotStatus::kValid);
+  picker.host.open_failure = "unknown item definition 'gem.lost'";
+  picker.Open(file_menu::UpdateContainerMenu);
+  CHECK(picker.Frame(file_menu::UpdateContainerMenu, kAccept) ==
+        FileMenuResult::kRunning);
+  CHECK(picker.Frame(file_menu::UpdateContainerMenu, kUp) ==
+        FileMenuResult::kRunning);
+  CHECK(picker.Frame(file_menu::UpdateContainerMenu, kAccept) ==
+        FileMenuResult::kRunning);
+  CHECK(picker.Frame(file_menu::UpdateContainerMenu) ==
+        FileMenuResult::kRunning);
+  CHECK(picker.host.opens == 1);
+  CHECK(picker.host.errors.back() ==
+        std::pair<std::string, std::string>{
+            "text.save.load-failed", "unknown item definition 'gem.lost'"});
+  CHECK(picker.session.menu.phase == FileMenuPhase::kNotice);
+  CHECK(picker.host.resumes == 0);
 }
 
 TEST_CASE("The ending clear save is refused unless one is staged",

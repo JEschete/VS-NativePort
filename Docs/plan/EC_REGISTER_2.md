@@ -46,15 +46,15 @@ claims.
 
 | T-shim ID | Existing runtime bridge / constraint | Retirement issue(s) | Required typed destination |
 |---|---|---|---|
-| EC-04-T-ZND | `ConvertedZones.cpp::LoadConvertedZone` calls `ZndFileOf` / `EncodeZndFile`; `ReadLiveConvertedZone` copies into a sector-sized block. Templates retain fixed name/limb layouts. | #199, #58 | Zone membership and environment definitions; relational species/enemy/loadout/loot definitions and native spawn instances. Room loading must not rebuild or parse a ZND. |
+| EC-04-T-ZND | `ConvertedZones.cpp::LoadConvertedZone` calls `ZndFileOf` / `EncodeZndFile`; `ReadLiveConvertedZone` copies into a sector-sized block. Templates retain fixed name/limb layouts. | #199, #542 | Zone membership and environment definitions; relational species/enemy/loadout/loot definitions and native spawn instances. Room loading must not rebuild or parse a ZND. |
 | EC-04-T-ZUD | `ConvertedModels.cpp::LoadConvertedArchetype` rebuilds SHP/WEP/SEQ components and calls `EncodeZudFile`; `ActorAssetsLive` consumes the rebuilt container. | #200, #55, #48 | Archetype references resolve directly to owned/shared model, equipment and animation definitions. No synthetic ZUD container or section-offset dispatch. |
 | EC-04-T-SHP | `LoadConvertedModel` calls `EncodeShp` through `RebuiltBytes`, then the legacy-shaped actor loader parses it. Model validation also retains source-format constraints. | #203, #55, #48 | Typed mesh/skeleton/attachment definitions consumed directly. Any D21 renderer adapter is isolated; glTF authoring is not bounded by SHP exportability. |
-| EC-04-T-WEP | `LoadConvertedWeapon` calls `EncodeWep` through `RebuiltBytes`; equipment appearance follows the old model loader. | #204, #58 | Typed equipment appearances/material variants, independent of WEP records and narrow item indices. |
+| EC-04-T-WEP | `LoadConvertedWeapon` calls `EncodeWep` through `RebuiltBytes`; equipment appearance follows the old model loader. | #204, #542 | Typed equipment appearances/material variants, independent of WEP records and narrow item indices. |
 | EC-04-T-SEQ | `LoadConvertedSequence` calls `EncodeSeqFile`; actor animation loading consumes the packed bank. | #205, #55 | Native clip/track definitions with explicit timing, interpolation and event semantics. No SEQ byte stream between the native loader and playback. |
 | EC-04-T-ESQ | `LoadConvertedAnimationSet` calls `EncodeEsqFile`; set selection still feeds the original-layout loader. | #206, #55, #48 | Typed shared animation sets and explicit skeleton/selector bindings, with owned playback state. |
 | EC-04-T-ETM | `LoadConvertedActorTexture` calls `EtmSheetOfImages` / `EncodeEtmFile` before actor texture loading. | #207, #55, #48 | Native texture-region/frame/palette definitions and instance bindings. PNG pixels are not repacked into ETM for playback. |
-| EC-04-T-SYD | Not a whole SYD-file rebuild: `BuildRecipeBook` calls `DenseWorkshopTables` and retains byte-valued results/material matrices and legacy-indexed equipment records. SQLite compilation does not retire this layout bridge. | #499, #58 | Semantic-ID recipe rules/lookups and item definitions/instances. Results are not limited to byte IDs; directed behavior remains exact without the SYD matrix layout. |
-| EC-04-T-ACTION | `Battle::BuildActionTable` (called by `LoadCatalogBackedGlobals` from `LoadModuleData`) rebuilds the 256 fifty-two-byte `ActionDefinition` bitfield records that about 110 references in 62 files still read; names, ids and categories stay within the original field widths. | #499, #58 | Battle code reads `Content::ActionRule` directly: named kinds, categories by identity, hits as rules, no 256-entry or four-bit-category limit. Mediator and top-level effect ids become named effect definitions. |
+| EC-04-T-SYD | Not a whole SYD-file rebuild: `BuildRecipeBook` calls `DenseWorkshopTables` and retains byte-valued results/material matrices and legacy-indexed equipment records. SQLite compilation does not retire this layout bridge. | #499, #542 | Semantic-ID recipe rules/lookups and item definitions/instances. Results are not limited to byte IDs; directed behavior remains exact without the SYD matrix layout. |
+| EC-04-T-ACTION | `Battle::BuildActionTable` (called by `LoadCatalogBackedGlobals` from `LoadModuleData`) rebuilds the 256 fifty-two-byte `ActionDefinition` bitfield records that about 110 references in 62 files still read; names, ids and categories stay within the original field widths. | #499, #542 | Battle code reads `Content::ActionRule` directly: named kinds, categories by identity, hits as rules, no 256-entry or four-bit-category limit. Mediator and top-level effect ids become named effect definitions. |
 
 Partial typed adoptions that do **not** retire any row above:
 
@@ -71,17 +71,17 @@ Partial typed adoptions that do **not** retire any row above:
 - **G01905 materials (#499):** raw module-data storage and address mapping are removed; the workshop reads
   `MaterialCatalog` definitions from the layered SQLite cache with no runtime material encoder. Native modifiers are
   signed 32-bit and sums signed 64-bit; the eight-kind compatibility map and final inventory-stat byte storage remain
-  explicit #58 constraints (unsupported kinds/results refuse, not truncate). Reserved bytes and exact reconstruction
+  explicit #542 constraints (unsupported kinds/results refuse, not truncate). Reserved bytes and exact reconstruction
   exist only in the offline importer. Does not retire EC-04-T-SYD (ASSET_PIPELINE section 4.2).
 - **G01916/G01917 learning thresholds (#499):** semantic Break Art and battle-ability thresholds feed the battle/menu
   readers through the layered SQLite `LearningCatalog`; raw arrays, module copies and address bindings are removed.
   Native int32 thresholds may exceed uint16 progress storage; missing definitions refuse, and unrepresentable weapon
   credit refuses without marking or wrapping. #183 timing banking is unchanged; action/category adapters, mutable
-  progress/saves and general definitions remain #499/#58 scope (ASSET_PIPELINE §4.4).
+  progress/saves and general definitions remain #499/#542 scope (ASSET_PIPELINE §4.4).
 - **G01904 actions (#499):** the 256 action records are authored as a named `Content::ActionCatalog` (name, kind,
   category identity, behavior flags, one row per hit) and the raw module-data entry is gone, but
   `LoadCatalogBackedGlobals` still fills `Battle::actionDefinitions` through `BuildActionTable` (EC-04-T-ACTION), so
-  G01904's readers, their byte-width limits and #58 remain. Hit effect mediators and the action's own effect id are
+  G01904's readers, their byte-width limits and #542 remain. Hit effect mediators and the action's own effect id are
   still unnamed (ASSET_PIPELINE §4.7).
 
 For every row, retirement requires:

@@ -32,7 +32,7 @@ naming the file, line and column and telling the user to rerun `VS.Extract table
 start when a SYD has no tables or its source hash is stale. The workshop builds its recipe book from the loaded
 tables (`Menu::Setup::BuildRecipeBook`, which rebuilds the original's dense matrices) and never reads the SYD.
 
-Open work: #58, #499 (shared item-definition references, retirement of the recipe matrix bridge, an in-game
+Open work: #542, #499 (shared item-definition references, retirement of the recipe matrix bridge, an in-game
 combination replay).
 
 #### Semantic recipe identities and import-only records
@@ -74,7 +74,7 @@ Generated material-rule captions name the categories (`Bronze + Iron -> Hagane (
 the old `(categories N + M)` captions it generated but keeps edited ones.
 
 `model` is the blade or shield WEP number (`OBJ/<hex>.WEP`, converted to `models/weapons/<hex>.gltf`); armor
-results keep 0. It stays a number until item definitions reference model assets (#204, #58). Numeric aliases
+results keep 0. It stays a number until item definitions reference model assets (#204, #542). Numeric aliases
 remain explicitly accepted for legacy imports; the authoring pass emits canonical names, and key comparisons
 normalize aliases so numeric/named spellings cannot create duplicate rules.
 

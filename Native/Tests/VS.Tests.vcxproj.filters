@@ -810,6 +810,9 @@
     <ClCompile Include="src\InventoryDetailHelpersTests.cpp">
       <Filter>src</Filter>
     </ClCompile>
+    <ClCompile Include="src\InventoryModelTests.cpp">
+      <Filter>src</Filter>
+    </ClCompile>
     <ClCompile Include="src\InventorySortingLiveTests.cpp">
       <Filter>src</Filter>
     </ClCompile>
@@ -1612,6 +1615,9 @@
       <Filter>include\TestSupport</Filter>
     </ClInclude>
     <ClInclude Include="include\TestSupport\FloatingLabelRenderingLiveFixture.hpp">
+      <Filter>include\TestSupport</Filter>
+    </ClInclude>
+    <ClInclude Include="include\TestSupport\ItemCatalogRoot.hpp">
       <Filter>include\TestSupport</Filter>
     </ClInclude>
     <ClInclude Include="include\TestSupport\LearningRoot.hpp">

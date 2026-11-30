@@ -33,6 +33,7 @@
 #include "Input/ControllerLiveState.hpp"
 #include "Items/Categories.hpp"
 #include "Items/InventoryLive.hpp"
+#include "Items/InventoryModel.hpp"
 #include "Menu/FilesLiveState.hpp"
 #include "Save/FileMenuLive.hpp"
 #include "Save/NativeContainerLive.hpp"
@@ -45,6 +46,7 @@
 #include "State/Progress.hpp"
 #include "State/RoomMemory.hpp"
 #include "State/StateFlags.hpp"
+#include "TestSupport/ItemCatalogRoot.hpp"
 #include "Title/SaveFiles.hpp"
 
 namespace {
@@ -150,6 +152,13 @@ struct MenuContentFixture {
     AddMaps();
     AddAreaMap();
     AddBattleBounds(kBounds);
+    VS::Content::ConversionManifest conversions;
+    VS::test_support::AddItemCatalog(root, VS::test_support::AllItemRows(),
+                                     conversions);
+    const auto converted =
+        VS::Extract::WriteConversionManifest(root, conversions);
+    INFO((converted ? "conversions written" : converted.error()));
+    REQUIRE(converted.has_value());
     {
       std::ofstream output(root / "files.tsv");
       output << manifest;
@@ -684,7 +693,7 @@ void CheckClearSaveProgress(const Save::Document& document) {
 void CheckClearSaveCarryover(const Save::Document& document) {
   CHECK(document.state.ashley.current_hp == 250);
   CHECK(document.state.ashley.current_mp == 50);
-  CHECK(document.state.inventory.misc[0].id == 0);
+  CHECK(document.state.inventory.misc.empty());
   CHECK(document.state.learned_actions[0]);
 }
 
@@ -737,11 +746,10 @@ void CheckOverwrittenBank(const fs::path& root) {
   REQUIRE(loaded);
   CHECK(loaded->document.generation == 2);
   CHECK(loaded->document.new_game_entry.has_value());
-  const auto& bank = loaded->document.state.storage;
-  CHECK(bank.misc[0].id == 0);
-  CHECK(bank.misc[63].id == 0);
-  CHECK(bank.misc[64].count == 2);
-  CHECK(bank.misc[255].count == 3);
+  using Misc = VS::Items::Slotted<VS::Items::MiscItem>;
+  CHECK(loaded->document.state.storage.misc ==
+        std::vector<Misc>{{64, {"consumable.item-308", 2}},
+                          {255, {"consumable.item-308", 3}}});
 }
 
 void CheckReplacedRecoveredFile(const fs::path& root) {
@@ -769,10 +777,10 @@ TEST_CASE("Clear overwrite preserves per-file bank and exact original reset",
   MenuFixture fixture;
   MenuContentFixture content(fixture);
   auto checkpoint = MenuContentFixture::Document();
-  checkpoint.state.storage.misc[0] = {308, 1, 0};
-  checkpoint.state.storage.misc[63] = {308, 1, 0};
-  checkpoint.state.storage.misc[64] = {308, 2, 0};
-  checkpoint.state.storage.misc[255] = {308, 3, 0};
+  checkpoint.state.storage.misc = {{0, {"consumable.item-308", 1}},
+                                   {63, {"consumable.item-308", 1}},
+                                   {64, {"consumable.item-308", 2}},
+                                   {255, {"consumable.item-308", 3}}};
   content.Store(checkpoint);
   const auto path = fixture.root / "slot00.vssave";
   const auto original = FileBytes(path);

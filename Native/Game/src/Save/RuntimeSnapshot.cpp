@@ -12,7 +12,6 @@
 #include <set>
 #include <span>
 #include <string>
-#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -36,7 +35,6 @@
 #include "Boot/GameLoop.hpp"
 #include "Content/DataStore.hpp"
 #include "Content/MaterialCatalog.hpp"
-#include "Content/ModuleData.hpp"
 #include "Core/Log.hpp"
 #include "Core/Math/ScalarMath.hpp"
 #include "Core/RandomLive.hpp"
@@ -51,9 +49,9 @@
 #include "Field/RoomLoadingLiveState.hpp"
 #include "Input/ControllerLiveState.hpp"
 #include "Input/Settings.hpp"
-#include "Items/Categories.hpp"
 #include "Items/EquipmentLive.hpp"
 #include "Items/InventoryLive.hpp"
+#include "Items/InventoryModel.hpp"
 #include "Items/ItemRecords.hpp"
 #include "Render/Camera.hpp"
 #include "Render/UiPrimitives.hpp"
@@ -73,18 +71,14 @@ namespace VS::Game::Save {
 namespace {
 using Result = std::expected<void, std::string>;
 using Bytes = std::span<const std::uint8_t>;
-constexpr auto kCategoryCount = std::size(VS::Items::itemCategoryUpperIds);
-using CategoryBounds = std::array<unsigned, kCategoryCount>;
 constexpr int kClockRadix = 60;
 constexpr int kMaximumHours = 100;
 constexpr std::uint64_t kTicksPerHour = 60ull * 60 * 60;
 constexpr std::uint64_t kMaximumTicks = 101 * kTicksPerHour - 1;
 constexpr std::size_t kSectionCount = 24;
-constexpr unsigned kShieldParent = VS::Items::kShieldGemFlag;
 constexpr int kLastLocation = 255;
 constexpr int kLastScene = 1023;
 constexpr int kLastAngle = kQ12Unit - 1;
-constexpr unsigned kItemIdEnd = 512;
 constexpr int kTileUnits = 128;
 constexpr int kTileLimit = 32;
 constexpr unsigned kNoRoomSpawn = 0x80;
@@ -92,8 +86,6 @@ constexpr unsigned kAccessoryLimb = 7;
 constexpr unsigned kLearnedBitsPerByte = 8;
 constexpr unsigned kLearnedFirstBit = 0x80;
 constexpr int kEquipmentGems = 3;
-constexpr int kGripCategoryCount = 5;
-constexpr int kArmorCategoryCount = 8;
 constexpr int kQuarterTurn = kQ12Unit / 4;
 constexpr unsigned kActiveAnimationEnd = 6;
 constexpr int kCameraLookAtHeight = 90;
@@ -114,25 +106,9 @@ constexpr unsigned kMonoOutput = 2;
 constexpr unsigned kOutputModeMask = 3;
 constexpr unsigned kClearMenuFlag = 0x20;
 constexpr unsigned kPuzzleSettingShift = 3;
-enum CategoryBoundary {
-  kBladeEnd,
-  kGripEnd,
-  kArmorShieldEnd,
-  kArmorAccessoryEnd,
-  kGemEnd,
-  kConsumableEnd,
-  kKeyItemEnd,
-  kMiscEnd
-};
-
-Result ItemError(std::string_view scope, std::string_view category,
-                 std::size_t index, std::string_view reason) {
-  return std::unexpected(
-      std::format("{}.{}/slot {}: {}", scope, category, index + 1, reason));
-}
-
 struct PersistentInputs {
   Snapshot state;
+  VS::Items::InventoryRecords inventory;
   VS::State::AshleySnapshot ashley;
   VS::Field::MpdDoorRecord entry;
   std::array<char, std::size(VS::State::learnedActionFlags)> learned;
@@ -143,6 +119,9 @@ struct PersistentInputs {
 
 struct PendingResume {
   Snapshot state;
+  // The saved carried inventory as the game's records, built before any
+  // runtime state changes.
+  VS::Items::InventoryRecords inventory;
   PersistentInputs previous;
   bool new_game = false;
 };
@@ -439,382 +418,14 @@ void RestoreCamera(const Snapshot& state) {
   VS::Render::FrameScratchpad().camera.angles.vz = camera.view_angles[2];
 }
 
-std::expected<CategoryBounds, std::string> ReadCategoryBounds(
-    const Content::DataStore& store) {
-  // G00027 _itemCategorySizes: resolve its registered on-disc slice, rather
-  // than depending on whether the BATTLE overlay has been initialized yet.
-  const VS::Content::ModuleDataEntry* slice = nullptr;
-  for (const auto& entry : VS::Content::ModuleDataEntries()) {
-    if (entry.target == &VS::Items::itemCategoryUpperIds) {
-      slice = &entry;
-      break;
-    }
-  }
-  CategoryBounds bounds{};
-  std::array<std::uint8_t, sizeof(bounds)> bytes{};
-  const auto* entry = slice ? store.Find(slice->module) : nullptr;
-  if (slice == nullptr || slice->size != bytes.size() || entry == nullptr ||
-      !store.Read(*entry, slice->offset, bytes)) {
-    return std::unexpected("BATTLE item category data is unavailable");
-  }
-  std::memcpy(bounds.data(), bytes.data(), bytes.size());
-  unsigned previous = 0;
-  for (const auto upper : bounds) {
-    if (upper <= previous || upper > kItemIdEnd) {
-      return std::unexpected("invalid BATTLE item category table");
-    }
-    previous = upper;
-  }
-  if (previous != kItemIdEnd) {
-    return std::unexpected("unsupported BATTLE item category table");
-  }
-  if (std::ranges::any_of(VS::Items::itemCategoryUpperIds,
-                          [](auto value) { return value != 0; }) &&
-      !std::equal(bounds.begin(), bounds.end(),
-                  VS::Items::itemCategoryUpperIds)) {
-    return std::unexpected("live BATTLE item categories disagree with content");
-  }
-  return bounds;
-}
-
-bool InCategory(unsigned id, unsigned first, unsigned last) {
-  return id >= first && id < last;
-}
-
-template <typename Collection>
-Result ValidateItemIds(const Collection& items, const CategoryBounds& bounds,
-                       std::string_view scope) {
-  const auto valid_durability = [](const auto& item) {
-    return item.current_dp <= item.max_dp && item.current_pp <= item.max_pp;
-  };
-  for (const auto& blade : items.blades) {
-    if (blade.id != 0 &&
-        (!InCategory(blade.id, 1, bounds[kBladeEnd]) ||
-         !valid_durability(blade) ||
-         blade.material >= Content::kMaterialIds.size() ||
-         static_cast<unsigned char>(blade.category) >=
-             std::size(VS::State::ArtsStatus{}.kills.weapon_category_kills))) {
-      return ItemError(scope, "blades",
-                       static_cast<std::size_t>(&blade - items.blades.data()),
-                       "invalid ID, category, material or DP/PP");
-    }
-  }
-  for (const auto& grip : items.grips) {
-    if (grip.id != 0 &&
-        (!InCategory(grip.id, bounds[kBladeEnd], bounds[kGripEnd]) ||
-         grip.gem_slots < 0 || grip.gem_slots > kEquipmentGems ||
-         grip.category >= kGripCategoryCount)) {
-      return ItemError(scope, "grips",
-                       static_cast<std::size_t>(&grip - items.grips.data()),
-                       "invalid ID, category or gem capacity");
-    }
-  }
-  const auto valid_armor = [&](const auto& armor) {
-    return InCategory(armor.id, bounds[kGripEnd], bounds[kArmorAccessoryEnd]) &&
-           valid_durability(armor) && armor.gem_slots >= 0 &&
-           armor.gem_slots <= kEquipmentGems && armor.limb <= kAccessoryLimb &&
-           armor.material < Content::kMaterialIds.size() &&
-           static_cast<unsigned char>(armor.category) < kArmorCategoryCount;
-  };
-  for (const auto& armor : items.armor) {
-    if (armor.id != 0 && !valid_armor(armor)) {
-      return ItemError(scope, "armor",
-                       static_cast<std::size_t>(&armor - items.armor.data()),
-                       "invalid ID, limb, material or DP/PP");
-    }
-  }
-  for (const auto& shield : items.shields) {
-    if (shield.base.id != 0 && !valid_armor(shield.base)) {
-      return ItemError(scope, "shields",
-                       static_cast<std::size_t>(&shield - items.shields.data()),
-                       "invalid ID, gem capacity, material or DP/PP");
-    }
-  }
-  for (const auto& gem : items.gems) {
-    if (gem.id != 0 &&
-        !InCategory(gem.id, bounds[kArmorAccessoryEnd], bounds[kGemEnd])) {
-      return ItemError(scope, "gems",
-                       static_cast<std::size_t>(&gem - items.gems.data()),
-                       "invalid definition ID");
-    }
-  }
-  for (const auto& misc : items.misc) {
-    if (misc.id != 0 &&
-        (!InCategory(misc.id, bounds[kGemEnd], bounds[kMiscEnd]) ||
-         static_cast<unsigned char>(misc.count) == 0)) {
-      return ItemError(scope, "misc",
-                       static_cast<std::size_t>(&misc - items.misc.data()),
-                       "invalid ID or count");
-    }
-  }
-
-  return {};
-}
-
-template <typename Collection>
-Result ValidateItems(const Collection& items, const CategoryBounds& bounds,
-                     std::string_view scope) {
-  const auto ids = ValidateItemIds(items, bounds, scope);
-  if (!ids) return ids;
-  std::array<unsigned, std::size(items.blades)> blade_parents{};
-  std::array<unsigned, std::size(items.grips)> grip_parents{};
-  std::array<unsigned, std::size(items.gems)> gem_parents{};
-  const auto gems = [&](const auto& refs, unsigned capacity, unsigned parent,
-                        bool shield) -> Result {
-    for (unsigned slot = 0; slot < kEquipmentGems; ++slot) {
-      const unsigned raw = refs[slot];
-      const unsigned reference = shield ? raw & 0x7Fu : raw;
-      if (raw == 0) continue;
-      if (slot >= capacity || reference == 0 ||
-          reference > std::size(items.gems) ||
-          items.gems[reference - 1].id == 0 ||
-          gem_parents[reference - 1] != 0) {
-        return ItemError(
-            scope, shield ? "shields" : "weapons",
-            (parent & ~kShieldParent) - 1,
-            std::format("gems[{}]={}: dangling, duplicate or excess reference",
-                        slot, raw));
-      }
-      gem_parents[reference - 1] = parent;
-    }
-    return {};
-  };
-  for (std::size_t index = 0; index < std::size(items.weapons); ++index) {
-    const auto& weapon = items.weapons[index];
-    if (weapon.blade == 0) {
-      if (weapon.is_equipped != 0) {
-        return ItemError(scope, "weapons", index, "empty slot is equipped");
-      }
-      continue;
-    }
-    if (weapon.blade > std::size(items.blades) || weapon.grip == 0 ||
-        weapon.grip > std::size(items.grips) ||
-        items.blades[weapon.blade - 1].id == 0 ||
-        items.grips[weapon.grip - 1].id == 0 ||
-        blade_parents[weapon.blade - 1] != 0 ||
-        grip_parents[weapon.grip - 1] != 0) {
-      return ItemError(scope, "weapons", index,
-                       std::format("blade={}, grip={}: dangling or shared part",
-                                   weapon.blade, weapon.grip));
-    }
-    const auto parent = static_cast<unsigned>(index + 1);
-    blade_parents[weapon.blade - 1] = parent;
-    grip_parents[weapon.grip - 1] = parent;
-    const auto result =
-        gems(weapon.gems,
-             static_cast<unsigned>(items.grips[weapon.grip - 1].gem_slots),
-             parent, false);
-    if (!result) return result;
-  }
-  for (std::size_t index = 0; index < std::size(items.shields); ++index) {
-    const auto& shield = items.shields[index];
-    if (shield.base.id == 0) {
-      if (shield.is_equipped != 0) {
-        return ItemError(scope, "shields", index, "empty slot is equipped");
-      }
-      continue;
-    }
-    const auto result =
-        gems(shield.gems, static_cast<unsigned>(shield.base.gem_slots),
-             static_cast<unsigned>(index + 1) | kShieldParent, true);
-    if (!result) return result;
-  }
-  for (std::size_t index = 0; index < std::size(items.blades); ++index) {
-    if (items.blades[index].id != 0 &&
-        static_cast<unsigned char>(
-            items.blades[index].assembled_weapon_index) !=
-            blade_parents[index]) {
-      return ItemError(scope, "blades", index,
-                       "parent disagrees with weapon references");
-    }
-  }
-  for (std::size_t index = 0; index < std::size(items.grips); ++index) {
-    if (items.grips[index].id != 0 &&
-        items.grips[index].assembled_weapon_index != grip_parents[index]) {
-      return ItemError(scope, "grips", index,
-                       "parent disagrees with weapon references");
-    }
-  }
-  for (std::size_t index = 0; index < std::size(items.gems); ++index) {
-    if (items.gems[index].id != 0 &&
-        items.gems[index].set_item_index != gem_parents[index]) {
-      return ItemError(scope, "gems", index,
-                       "parent disagrees with equipment references");
-    }
-  }
-  return {};
-}
-
-template <typename T>
-bool Occupied(const T& item) {
-  return item.id != 0;
-}
-bool Occupied(const VS::Items::InventoryWeapon& item) {
-  return item.blade != 0;
-}
-bool Occupied(const VS::Items::InventoryShield& item) {
-  return item.base.id != 0;
-}
-
-template <typename T, std::size_t N>
-Result CaptureOrder(const std::array<T, N>& items,
-                    std::array<std::uint8_t, N>& order,
-                    std::string_view category) {
-  std::array<bool, N> seen{};
-  std::size_t count = 0;
-  // Original consumption (5BF94.c:4454) leaves stale display rows until
-  // 2D10.c:1254 rebuilds them. Project its ordered survivors on the copy.
-  for (std::size_t row = 0; row < N; ++row) {
-    const auto reference = order[row];
-    if (reference == 0) continue;
-    if (reference > N) {
-      return ItemError(
-          "inventory_order", category, row,
-          std::format("reference {} exceeds capacity {}", reference, N));
-    }
-    if (seen[reference - 1]) {
-      return ItemError("inventory_order", category, row,
-                       std::format("duplicate reference {}", reference));
-    }
-    seen[reference - 1] = true;
-    if (Occupied(items[reference - 1])) order[count++] = reference;
-  }
-  std::ranges::fill(std::span(order).subspan(count), 0);
-  return {};
-}
-
-Result CaptureInventoryOrder(Snapshot& state) {
-#define VS_SAVE_CAPTURE_ORDER(category)                                     \
-  if (auto valid = CaptureOrder(state.inventory.category,                   \
-                                state.inventory_order.category, #category); \
-      !valid)                                                               \
-  return valid
-  VS_SAVE_CAPTURE_ORDER(weapons);
-  VS_SAVE_CAPTURE_ORDER(blades);
-  VS_SAVE_CAPTURE_ORDER(grips);
-  VS_SAVE_CAPTURE_ORDER(shields);
-  VS_SAVE_CAPTURE_ORDER(armor);
-  VS_SAVE_CAPTURE_ORDER(gems);
-  VS_SAVE_CAPTURE_ORDER(misc);
-#undef VS_SAVE_CAPTURE_ORDER
-  return {};
-}
-
-template <typename T, std::size_t N>
-Result ValidateOrder(const std::array<T, N>& items,
-                     const std::array<std::uint8_t, N>& order,
-                     std::string_view category) {
-  std::array<bool, N> seen{};
-  bool empty_seen = false;
-  for (std::size_t row = 0; row < N; ++row) {
-    const auto reference = order[row];
-    if (reference == 0) {
-      empty_seen = true;
-      continue;
-    }
-    if (reference > N) {
-      return ItemError(
-          "inventory_order", category, row,
-          std::format("reference {} exceeds capacity {}", reference, N));
-    }
-    if (!Occupied(items[reference - 1])) {
-      return ItemError(
-          "inventory_order", category, row,
-          std::format("reference {} points to an empty slot", reference));
-    }
-    if (seen[reference - 1]) {
-      return ItemError("inventory_order", category, row,
-                       std::format("duplicate reference {}", reference));
-    }
-    if (empty_seen) {
-      return ItemError(
-          "inventory_order", category, row,
-          std::format("reference {} follows an empty row", reference));
-    }
-    seen[reference - 1] = true;
-  }
-  for (std::size_t index = 0; index < N; ++index) {
-    if (Occupied(items[index]) &&
-        static_cast<unsigned char>(items[index].index) != index + 1) {
-      return ItemError(
-          "inventory", category, index,
-          std::format("stored index {}, expected {}",
-                      static_cast<unsigned char>(items[index].index),
-                      index + 1));
-    }
-  }
-  // Title _initEnvironment (22C.c:4463) clears these caches; _initGameData
-  // (4698) copies occupied slots without populating them. Items_CopyItem also
-  // leaves display lists unchanged. F02508 rebuilds missing entries on opening
-  // the inventory, so coverage is deliberately partial, not a slot permutation.
-  return {};
-}
-
-Result ValidateInventory(const Snapshot& state, const CategoryBounds& bounds) {
-  auto result = ValidateItems(state.inventory, bounds, "inventory");
-  if (!result) return result;
-  result = ValidateItems(state.storage, bounds, "storage");
-  if (!result) return result;
-#define VS_SAVE_CHECK_ORDER(category)                                \
-  result = ValidateOrder(state.inventory.category,                   \
-                         state.inventory_order.category, #category); \
-  if (!result) return result
-  VS_SAVE_CHECK_ORDER(weapons);
-  VS_SAVE_CHECK_ORDER(blades);
-  VS_SAVE_CHECK_ORDER(grips);
-  VS_SAVE_CHECK_ORDER(shields);
-  VS_SAVE_CHECK_ORDER(armor);
-  VS_SAVE_CHECK_ORDER(gems);
-  VS_SAVE_CHECK_ORDER(misc);
-#undef VS_SAVE_CHECK_ORDER
-  unsigned weapons = 0;
-  unsigned shields = 0;
-  std::array<bool, kAccessoryLimb + 1> limbs{};
-  for (const auto& weapon : state.inventory.weapons) {
-    if (weapon.is_equipped != 0 && ++weapons > 1) {
-      return ItemError(
-          "inventory", "weapons",
-          static_cast<std::size_t>(&weapon - state.inventory.weapons.data()),
-          "multiple equipped weapons");
-    }
-  }
-  for (const auto& shield : state.inventory.shields) {
-    if (shield.is_equipped != 0 && ++shields > 1) {
-      return ItemError(
-          "inventory", "shields",
-          static_cast<std::size_t>(&shield - state.inventory.shields.data()),
-          "multiple equipped shields");
-    }
-  }
-  for (const auto& armor : state.inventory.armor) {
-    if (armor.limb == 0) continue;
-    if (armor.id == 0 || armor.limb >= limbs.size() || limbs[armor.limb]) {
-      return ItemError(
-          "inventory", "armor",
-          static_cast<std::size_t>(&armor - state.inventory.armor.data()),
-          std::format("duplicate or invalid equipped limb {}", armor.limb));
-    }
-    limbs[armor.limb] = true;
-  }
-  return {};
-}
-
 Result ValidateModels(const Snapshot& state, const Content::DataStore& store) {
   std::set<unsigned> models;
-  const auto collect = [&](const auto& items) {
-    for (const auto& blade : items.blades) {
-      if (blade.id != 0) {
-        models.insert(static_cast<unsigned char>(blade.weapon_model_id));
-      }
+  for (const auto* items : {&state.inventory, &state.storage}) {
+    for (const auto& blade : items->blades) models.insert(blade.item.model);
+    for (const auto& shield : items->shields) {
+      models.insert(shield.item.base.model);
     }
-    for (const auto& shield : items.shields) {
-      if (shield.base.id != 0) {
-        models.insert(static_cast<unsigned char>(shield.base.weapon_model_id));
-      }
-    }
-  };
-  collect(state.inventory);
-  collect(state.storage);
+  }
   for (const auto model : models) {
     const auto path = std::format("OBJ/{:02X}.WEP", model);
     const auto* entry = store.Find(path);
@@ -918,13 +529,40 @@ void CapturePersistent(Snapshot& state, bool packed_actions = false) {
                (kLearnedFirstBit >> (index % kLearnedBitsPerByte))) != 0
             : VS::Battle::actionDefinitions[index].unlocked != 0;
   }
-  state.inventory = VS::Items::inventory;
-  state.inventory_order = VS::Items::inventoryIndices;
   state.settings = VS::Input::settings;
   state.visits = VS::State::roomVisitProgress;
   state.score = VS::State::scoreData;
   state.arts = VS::State::artsStatus;
   CopyCachesToSnapshot(state);
+}
+
+VS::Items::InventoryRecords LiveInventory() {
+  return {VS::Items::inventory, VS::Items::inventoryIndices};
+}
+
+void ApplyInventory(const VS::Items::InventoryRecords& records) {
+  VS::Items::inventory = records.items;
+  VS::Items::inventoryIndices = records.order;
+}
+
+std::expected<VS::Items::InventoryModel::Catalog, std::string> ItemCatalog() {
+  const auto* store = Content::DataStore::Get();
+  auto catalog = store == nullptr ? nullptr : store->ItemsShared();
+  if (catalog == nullptr) {
+    return std::unexpected("the item catalog is unavailable");
+  }
+  return catalog;
+}
+
+// The live carried records, after the equipment overlay, as a saved state.
+std::expected<VS::Items::InventoryState, std::string> CarriedState(
+    const VS::Items::InventoryRecords& records, VS::Items::OrderImport import) {
+  const auto catalog = ItemCatalog();
+  if (!catalog) return std::unexpected(catalog.error());
+  auto model = VS::Items::InventoryModel::FromRecords(*catalog, records.items,
+                                                      records.order, import);
+  if (!model) return std::unexpected(model.error());
+  return model->State();
 }
 
 void ApplyPersistent(const Snapshot& state) {
@@ -946,8 +584,6 @@ void ApplyPersistent(const Snapshot& state) {
           static_cast<char>(value);
     }
   }
-  VS::Items::inventory = state.inventory;
-  VS::Items::inventoryIndices = state.inventory_order;
   VS::Input::settings = state.settings;
   VS::State::roomVisitProgress = state.visits;
   VS::State::scoreData = state.score;
@@ -955,43 +591,43 @@ void ApplyPersistent(const Snapshot& state) {
   ApplyCaches(state);
 }
 
-Result OverlayHandEquipment(Snapshot& state,
+Result OverlayHandEquipment(VS::Items::InventoryContents& inventory,
                             const VS::Battle::ActorStats& stats) {
   // vs_battle_copyUi{Weapon,Shield,Armor}Stats, 146C.c:1545-1600.
   // The original stores into canonical inventory and edits the loadouts.
-  // Here only copied loadouts and the staged inventory may be written.
+  // Here only copied loadouts and a copy of the live records may be written.
   const auto has_weapon = std::ranges::any_of(
-      state.inventory.weapons,
+      inventory.weapons,
       [](const auto& weapon) { return weapon.is_equipped != 0; });
   const auto has_shield = std::ranges::any_of(
-      state.inventory.shields,
+      inventory.shields,
       [](const auto& shield) { return shield.is_equipped != 0; });
   if (has_weapon != (stats.weapon.index != 0) ||
       has_shield != (stats.shield.index != 0)) {
     return std::unexpected("live equipment presence disagrees with inventory");
   }
   if (stats.weapon.index != 0) {
-    if (stats.weapon.index > std::size(state.inventory.weapons)) {
+    if (stats.weapon.index > std::size(inventory.weapons)) {
       return std::unexpected("live weapon index is invalid");
     }
     auto weapon = stats.weapon;
-    auto& target = state.inventory.weapons[weapon.index - 1];
+    auto& target = inventory.weapons[weapon.index - 1];
     if (!target.is_equipped || weapon.blade.id == 0 || target.blade == 0 ||
-        target.blade > std::size(state.inventory.blades) || target.grip == 0 ||
-        target.grip > std::size(state.inventory.grips)) {
+        target.blade > std::size(inventory.blades) || target.grip == 0 ||
+        target.grip > std::size(inventory.grips)) {
       return std::unexpected("live weapon does not match its inventory slot");
     }
-    if (state.inventory.blades[target.blade - 1].id != weapon.blade.id ||
-        state.inventory.grips[target.grip - 1].id != weapon.grip.id) {
+    if (inventory.blades[target.blade - 1].id != weapon.blade.id ||
+        inventory.grips[target.grip - 1].id != weapon.grip.id) {
       return std::unexpected(
           "live weapon part identity disagrees with inventory");
     }
     weapon.blade.current_dp = weapon.current_dp;
     weapon.blade.current_pp = weapon.current_pp;
-    VS::Items::WriteLiveInventoryBladeStats(
-        &state.inventory.blades[target.blade - 1], &weapon.blade);
-    VS::Items::WriteLiveInventoryGripStats(
-        &state.inventory.grips[target.grip - 1], &weapon.grip);
+    VS::Items::WriteLiveInventoryBladeStats(&inventory.blades[target.blade - 1],
+                                            &weapon.blade);
+    VS::Items::WriteLiveInventoryGripStats(&inventory.grips[target.grip - 1],
+                                           &weapon.grip);
     for (std::size_t index = 0; index < kEquipmentGems; ++index) {
       const auto reference = target.gems[index];
       if (weapon.gems[index].id == 0) {
@@ -1000,21 +636,21 @@ Result OverlayHandEquipment(Snapshot& state,
         }
         continue;
       }
-      if (reference == 0 || reference > std::size(state.inventory.gems) ||
-          state.inventory.gems[reference - 1].id != weapon.gems[index].id) {
+      if (reference == 0 || reference > std::size(inventory.gems) ||
+          inventory.gems[reference - 1].id != weapon.gems[index].id) {
         return std::unexpected("live weapon gem reference is invalid");
       }
-      VS::Items::WriteLiveInventoryGemStats(
-          &state.inventory.gems[reference - 1], &weapon.gems[index]);
+      VS::Items::WriteLiveInventoryGemStats(&inventory.gems[reference - 1],
+                                            &weapon.gems[index]);
     }
     target.name = weapon.name;
   }
   if (stats.shield.index != 0) {
-    if (stats.shield.index > std::size(state.inventory.shields)) {
+    if (stats.shield.index > std::size(inventory.shields)) {
       return std::unexpected("live shield index is invalid");
     }
     auto shield = stats.shield;
-    auto& target = state.inventory.shields[shield.index - 1];
+    auto& target = inventory.shields[shield.index - 1];
     if (!target.is_equipped || shield.base.id == 0 ||
         shield.base.id != target.base.id) {
       return std::unexpected("live shield does not match its inventory slot");
@@ -1030,57 +666,57 @@ Result OverlayHandEquipment(Snapshot& state,
         }
         continue;
       }
-      if (reference == 0 || reference > std::size(state.inventory.gems) ||
-          state.inventory.gems[reference - 1].id != shield.gems[index].id) {
+      if (reference == 0 || reference > std::size(inventory.gems) ||
+          inventory.gems[reference - 1].id != shield.gems[index].id) {
         return std::unexpected("live shield gem reference is invalid");
       }
-      VS::Items::WriteLiveInventoryGemStats(
-          &state.inventory.gems[reference - 1], &shield.gems[index]);
+      VS::Items::WriteLiveInventoryGemStats(&inventory.gems[reference - 1],
+                                            &shield.gems[index]);
     }
   }
   return {};
 }
 
-Result OverlayEquipped(Snapshot& state, const VS::Battle::ActorStats& stats) {
-  const auto hands = OverlayHandEquipment(state, stats);
+Result OverlayEquipped(VS::Items::InventoryContents& inventory,
+                       const VS::Battle::ActorStats& stats) {
+  const auto hands = OverlayHandEquipment(inventory, stats);
   if (!hands) return hands;
   for (std::size_t limb = 0; limb < std::size(stats.limbs); ++limb) {
     auto armor = stats.limbs[limb].armor;
-    const auto equipped = std::ranges::find(state.inventory.armor, limb + 1,
+    const auto equipped = std::ranges::find(inventory.armor, limb + 1,
                                             &VS::Items::InventoryArmor::limb);
     if (armor.index == 0) {
-      if (equipped != std::end(state.inventory.armor)) {
+      if (equipped != std::end(inventory.armor)) {
         return std::unexpected("live limb armor is missing");
       }
       continue;
     }
-    if (armor.index > std::size(state.inventory.armor) || armor.armor.id == 0 ||
-        state.inventory.armor[armor.index - 1].limb != limb + 1 ||
-        state.inventory.armor[armor.index - 1].id != armor.armor.id) {
+    if (armor.index > std::size(inventory.armor) || armor.armor.id == 0 ||
+        inventory.armor[armor.index - 1].limb != limb + 1 ||
+        inventory.armor[armor.index - 1].id != armor.armor.id) {
       return std::unexpected("live armor does not match its inventory limb");
     }
     armor.armor.current_dp = armor.current_dp;
-    VS::Items::WriteLiveInventoryArmorStats(
-        &state.inventory.armor[armor.index - 1], &armor.armor);
+    VS::Items::WriteLiveInventoryArmorStats(&inventory.armor[armor.index - 1],
+                                            &armor.armor);
   }
   auto accessory = stats.accessory;
   if (accessory.index == 0 &&
-      std::ranges::find(state.inventory.armor, kAccessoryLimb,
+      std::ranges::find(inventory.armor, kAccessoryLimb,
                         &VS::Items::InventoryArmor::limb) !=
-          std::end(state.inventory.armor)) {
+          std::end(inventory.armor)) {
     return std::unexpected("live accessory is missing");
   }
   if (accessory.index != 0) {
-    if (accessory.index > std::size(state.inventory.armor) ||
+    if (accessory.index > std::size(inventory.armor) ||
         accessory.accessory.id == 0 ||
-        state.inventory.armor[accessory.index - 1].limb != kAccessoryLimb ||
-        state.inventory.armor[accessory.index - 1].id !=
-            accessory.accessory.id) {
+        inventory.armor[accessory.index - 1].limb != kAccessoryLimb ||
+        inventory.armor[accessory.index - 1].id != accessory.accessory.id) {
       return std::unexpected(
           "live accessory does not match its inventory limb");
     }
     VS::Items::WriteLiveInventoryArmorStats(
-        &state.inventory.armor[accessory.index - 1], &accessory.accessory);
+        &inventory.armor[accessory.index - 1], &accessory.accessory);
   }
   return {};
 }
@@ -1302,6 +938,25 @@ Result ValidateCaptureBoundary(const VS::Actors::ActorRecord& actor) {
 }  // namespace
 
 namespace {
+// The saved carried inventory as the game's records.
+std::expected<VS::Items::InventoryRecords, std::string> CarriedRecords(
+    const VS::Items::InventoryState& carried) {
+  const auto catalog = ItemCatalog();
+  if (!catalog) return std::unexpected(catalog.error());
+  const auto model = VS::Items::InventoryModel::FromState(
+      *catalog, VS::Items::kCarriedPolicy, carried);
+  if (!model) return std::unexpected(model.error());
+  return model->ToInventoryRecords();
+}
+
+Result ValidateItems(const Snapshot& state) {
+  const auto carried = CarriedRecords(state.inventory);
+  if (!carried) return std::unexpected(carried.error());
+  const auto storage = StorageRecords(state.storage);
+  if (!storage) return std::unexpected(storage.error());
+  return {};
+}
+
 Result ValidateContentImpl(const Snapshot& state,
                            const VS::Field::MpdDoorRecord* new_game = nullptr) {
   auto valid = ValidateRuntimeValues(state);
@@ -1314,9 +969,7 @@ Result ValidateContentImpl(const Snapshot& state,
   if (store == nullptr) {
     return std::unexpected("extracted content is not open");
   }
-  const auto bounds = ReadCategoryBounds(*store);
-  if (!bounds) return std::unexpected(bounds.error());
-  valid = ValidateInventory(state, *bounds);
+  valid = ValidateItems(state);
   if (!valid) return valid;
   valid = ValidateModels(state, *store);
   if (!valid) return valid;
@@ -1379,6 +1032,25 @@ std::expected<void, std::string> ValidateContent(const Snapshot& state) {
   return ValidateContentImpl(state);
 }
 
+std::expected<VS::Items::InventoryState, std::string> StorageState(
+    const VS::Items::ContainerData& records) {
+  const auto catalog = ItemCatalog();
+  if (!catalog) return std::unexpected(catalog.error());
+  const auto model = VS::Items::InventoryModel::FromRecords(*catalog, records);
+  if (!model) return std::unexpected(model.error());
+  return model->State();
+}
+
+std::expected<VS::Items::ContainerData, std::string> StorageRecords(
+    const VS::Items::InventoryState& storage) {
+  const auto catalog = ItemCatalog();
+  if (!catalog) return std::unexpected(catalog.error());
+  const auto model = VS::Items::InventoryModel::FromState(
+      *catalog, VS::Items::kStoragePolicy, storage);
+  if (!model) return std::unexpected(model.error());
+  return model->ToContainerRecords();
+}
+
 std::expected<void, std::string> ValidateContent(const Document& document) {
   if (!document.new_game_entry) return ValidateContent(document.state);
   const auto& state = document.state;
@@ -1403,13 +1075,11 @@ std::expected<void, std::string> ValidateContent(const Document& document) {
       return std::unexpected("clear game retains per-campaign script flags");
     }
   }
-  const auto has_misc = [](const auto& item) { return item.id != 0; };
-  if (std::ranges::any_of(state.inventory.misc, has_misc) ||
-      std::ranges::any_of(state.inventory_order.misc,
-                          [](auto value) { return value != 0; }) ||
-      std::ranges::any_of(
-          std::span(state.storage.misc).first(kClearContainerResetStacks),
-          has_misc) ||
+  const auto reset_stack = [](const auto& item) {
+    return item.slot < kClearContainerResetStacks;
+  };
+  if (!state.inventory.misc.empty() || !state.inventory.order.misc.empty() ||
+      std::ranges::any_of(state.storage.misc, reset_stack) ||
       std::ranges::any_of(state.visits.room_flags,
                           [](auto value) { return value != 0; }) ||
       std::ranges::any_of(state.visits.area_flags,
@@ -1442,10 +1112,12 @@ std::expected<Document, std::string> CaptureClearGame() {
   state.script_flags[offsetof(VS::State::StateFlags, puzzle_mode)] =
       static_cast<std::uint8_t>(
           (~(state.settings.mode_flags >> kPuzzleSettingShift)) & 1);
-  std::fill(std::begin(state.inventory.misc), std::end(state.inventory.misc),
-            VS::Items::InventoryMisc{});
-  std::fill(std::begin(state.inventory_order.misc),
-            std::end(state.inventory_order.misc), 0);
+  auto records = LiveInventory();
+  std::ranges::fill(records.items.misc, VS::Items::InventoryMisc{});
+  std::ranges::fill(records.order.misc, 0);
+  auto carried = CarriedState(records, VS::Items::OrderImport::kStrict);
+  if (!carried) return std::unexpected(carried.error());
+  state.inventory = std::move(*carried);
   state.location.zone = 1;
   const auto valid = ValidateContent(document);
   if (!valid) return std::unexpected(valid.error());
@@ -1479,12 +1151,17 @@ std::expected<Snapshot, std::string> Capture(
   if (!phase) return std::unexpected(phase.error());
   Snapshot state;
   CapturePersistent(state);
-  state.storage = storage;
+  auto stored = StorageState(storage);
+  if (!stored) return std::unexpected(stored.error());
+  state.storage = std::move(*stored);
   CaptureAshley(state, *VS::Battle::characterState, *components->stats);
-  auto valid = OverlayEquipped(state, *components->stats);
+  auto records = LiveInventory();
+  auto valid = OverlayEquipped(records.items, *components->stats);
   if (!valid) return std::unexpected(valid.error());
-  valid = CaptureInventoryOrder(state);
-  if (!valid) return std::unexpected(valid.error());
+  // Consuming an item leaves its display row until the menu rebuilds the list.
+  auto carried = CarriedState(records, VS::Items::OrderImport::kCompact);
+  if (!carried) return std::unexpected(carried.error());
+  state.inventory = std::move(*carried);
   const auto& model = components->body->instance;
   state.location.zone =
       static_cast<std::uint16_t>(VS::Field::zoneContext.zone_id);
@@ -1554,6 +1231,9 @@ std::expected<void, std::string> PrepareResume(const Document& document) {
   if (!audio) return audio;
   PendingResume staged;
   staged.state = document.state;
+  auto records = CarriedRecords(document.state.inventory);
+  if (!records) return std::unexpected(records.error());
+  staged.inventory = std::move(*records);
   staged.new_game = document.new_game_entry.has_value();
   if (staged.new_game) {
     const auto* store = Content::DataStore::Get();
@@ -1567,6 +1247,7 @@ std::expected<void, std::string> PrepareResume(const Document& document) {
         static_cast<std::uint16_t>(room->environment.scene_id);
   }
   CapturePersistent(staged.previous.state);
+  staged.previous.inventory = LiveInventory();
   staged.previous.ashley = VS::State::ashleySnapshot;
   staged.previous.entry = VS::State::savedEntryDoor;
   std::copy_n(VS::State::learnedActionFlags, staged.previous.learned.size(),
@@ -1577,6 +1258,7 @@ std::expected<void, std::string> PrepareResume(const Document& document) {
   // All fallible work, including owning the staging copy, precedes mutation.
   pending.emplace(std::move(staged));
   ApplyPersistent(pending->state);
+  ApplyInventory(pending->inventory);
   VS::State::ashleySnapshot.stats = pending->state.ashley;
   VS::State::ashleySnapshot.stats.is_pending = 1;
   if (document.new_game_entry) {
@@ -1609,6 +1291,7 @@ void CancelResume() {
   if (!pending) return;
   const auto& previous = pending->previous;
   ApplyPersistent(previous.state);
+  ApplyInventory(previous.inventory);
   VS::State::ashleySnapshot = previous.ashley;
   VS::State::savedEntryDoor = previous.entry;
   std::copy(previous.learned.begin(), previous.learned.end(),

@@ -67,7 +67,7 @@ and both menu readers use them directly, with no reconstructed halfword table, m
   four bare-hands arts. Action references, category/tier and identities must agree.
 - **Refusals:** unsupported identities, missing definitions, duplicate keys/orders, bad values and mismatched
   references refuse publication with file/row/column diagnostics. General mod-defined action/category/progress
-  identities await #499/#58; no extra compatible action slots are invented.
+  identities await #499/#542; no extra compatible action slots are invented.
 - **Thresholds:** nonnegative signed 32-bit native quantities, including values above 65535. No monotonic rule:
   production checks the next tier, so a lower later threshold can become eligible immediately. Both next-points
   displays use safe decimal arithmetic and `max(0, requirement-progress)`; more than five remaining digits use one
@@ -200,9 +200,9 @@ Rules beyond the schemas:
 
 **Bridge (EC-04):** `Content::LoadModuleData` calls `LoadCatalogBackedGlobals`, which fills the
 `Battle::actionDefinitions` array from the catalog through `Battle::BuildActionTable`. This is a **temporary
-bridge**: code still reads the 52-byte bitfield record, and the table retires with those readers under #499/#58.
+bridge**: code still reads the 52-byte bitfield record, and the table retires with those readers under #499/#542.
 A missing catalog logs and leaves the table unchanged; it never yields an all-zero rule. The module data entry for
 G01904 is removed.
 
-Open work: #499, #58 (identically behaving hit prerequisites and effects keep separate names; Learning's `action`
+Open work: #499, #542 (identically behaving hit prerequisites and effects keep separate names; Learning's `action`
 column names break arts by slug rather than action identity).

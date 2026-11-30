@@ -63,10 +63,10 @@ there would have hidden the defect and left the wrong behavior in place.
 | `UNPROTOTYPED-CALL` | Call through a pointer with an unchecked signature | 0 | 0 | 0 | 0 | 0 | 0 |
 | `OUT-OF-BOUNDS` | Index or pointer outside its array | 0 | 0 | 0 | 0 | 0 | 0 |
 | `UNSIZED-ARRAY` | Module data array given a placeholder size and no contents | 3 | 0 | 0 | 3 | 0 | 3 |
-| `CAPACITY` | Fixed storage capacity | 81 | 0 | 0 | 81 | 0 | 81 |
+| `CAPACITY` | Fixed storage capacity | 90 | 0 | 0 | 90 | 0 | 81 |
 | `CAPACITY-LITERAL` | Capacity repeated as a literal in code | 0 | 0 | 0 | 0 | 0 | 0 |
-| `NARROW-ID` | Identity or index stored in one byte | 38 | 0 | 0 | 38 | 0 | 38 |
-| **Total** | | 280 | 5 | 5 | 261 | 14 | 248 |
+| `NARROW-ID` | Identity or index stored in one byte | 39 | 0 | 0 | 39 | 0 | 38 |
+| **Total** | | 290 | 5 | 5 | 271 | 14 | 248 |
 
 | Class | On PS1 | Here | Modern C++ replacement |
 | --- | --- | --- | --- |
@@ -90,7 +90,7 @@ there would have hidden the defect and left the wrong behavior in place.
 
 | Roadmap issue | Sites |
 | --- | ---: |
-| #58 | 102 |
+| #58 | 112 |
 | #55 | 25 |
 | #60 | 25 |
 | #47 | 23 |
@@ -189,7 +189,7 @@ records the earlier fixes in this family, and #172 and #182 show how these fail.
 
 ### Room to grow: `CAPACITY`, `CAPACITY-LITERAL`, `NARROW-ID`
 
-Inventory today, from the ledger:
+The live inventory in game memory, from the ledger:
 
 | Category | Capacity | Stored as |
 | --- | ---: | --- |
@@ -201,8 +201,10 @@ Inventory today, from the ledger:
 | Gems | 48 | `std::array<InventoryGem, kGemSlots> gems`, indexed by `std::uint8_t` |
 | Misc items | 64 | `std::array<InventoryMisc, kMiscSlots> misc`, indexed by `std::uint8_t` |
 
-Raising one of these today means finding every hard-coded loop, every one-byte index, the fixed menu index tables and the
-save layout, and missing one corrupts data silently. The `CAPACITY-LITERAL` and `NARROW-ID` rows are that list.
+Raising one of these today means finding every hard-coded loop, every one-byte index and the fixed menu index tables, and
+missing one corrupts data silently. The `CAPACITY-LITERAL` and `NARROW-ID` rows are that list. Native saves no longer fix
+these counts: since #58 they hold `Items::InventoryState` lists of catalog IDs, checked against `InventoryPolicy`, and
+convert to these records only at the live-memory adapter.
 
 ```cpp
 // Identity that cannot wrap at 255, and that cannot silently refer to a reused slot.
@@ -230,8 +232,9 @@ Suggested order, with each step leaving the game playing the same:
 1. Replace `CAPACITY-LITERAL` loops with the array's own size. This changes nothing and removes the hidden copies.
 2. Widen `NARROW-ID` fields behind typed IDs. Runtime first, with the save format converting at its boundary.
 3. Move storage to `std::vector`, holding it at the policy limit, and drop the PS1-layout `static_assert`s as each type moves.
-4. Version the native save format so that a longer list loads correctly and old saves still load. #58 already separates
-   definitions from instances and owns this work.
+4. Version the native save format so that a longer list loads correctly and old saves still load. Done in #58: save
+   version 5 stores catalog definition IDs and slot references that load into generation-checked handles, and version 3 and 4
+   saves convert on load.
 5. Make the menus scroll over any length, and only then raise a limit.
 
 The ledger also lists fixed tables outside inventory that later features may reach, such as `VS::Battle::actors`
