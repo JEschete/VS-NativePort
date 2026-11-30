@@ -8,6 +8,7 @@
 #include <memory>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <type_traits>
 #include <vector>
 
@@ -30,6 +31,7 @@
 #include "Core/RandomLive.hpp"
 #include "Diagnostics/PlayerObservation.hpp"
 #include "Diagnostics/SceneTrace.hpp"
+#include "Event/ScriptVmLive.hpp"
 #include "Event/ScriptVmLiveState.hpp"
 #include "Field/ActorCollisionLive.hpp"
 #include "Field/CameraLiveState.hpp"
@@ -52,6 +54,7 @@
 #include "State/StateFlags.hpp"
 #include "State/Timers.hpp"
 #include "TestSupport/BattleCatalogRoot.hpp"
+#include "TestSupport/ScriptSources.hpp"
 
 using VS::Battle::ActionState;
 using VS::Battle::kActionTypeAbility;
@@ -1041,6 +1044,30 @@ void CheckReadyScene(const VS::Game::EncounterState& state,
   CheckEventScene(scene.at("event"));
   CHECK(model.pose.frame == 7);
 }
+
+event::ScriptLocation LiveCursor(event::ScriptRegion region,
+                                 std::uint32_t offset) {
+  const auto source = event::LeaseLiveScriptSource(region);
+  if (!source.has_value()) {
+    throw std::runtime_error("the script region has no mounted source");
+  }
+  const auto location = source->At(offset);
+  if (!location.has_value()) {
+    throw std::out_of_range("the cursor is outside its script source");
+  }
+  return *location;
+}
+
+void CheckThreadCursor(const nlohmann::json& thread, std::string_view region,
+                       event::ScriptLocation location, bool mounted) {
+  const auto& cursor = thread.at("cursor");
+  CHECK(cursor.at("region").get<std::string>() == region);
+  CHECK(cursor.at("offset") == location.offset);
+  CHECK(cursor.at("generation") == location.generation);
+  CHECK(cursor.at("mounted") == mounted);
+  CHECK_FALSE(thread.contains("pc"));
+  CHECK_FALSE(thread.contains("script_base_delta"));
+}
 }  // namespace
 
 TEST_CASE("Normal-game inspection observes scene models only in a ready field",
@@ -1074,6 +1101,38 @@ TEST_CASE("Camera diagnostics name turn state target yaw and turn speed",
   CHECK_FALSE(camera.contains("delta_pitch"));
   CHECK_FALSE(camera.contains("delta_distance"));
   CHECK(VS::Field::sphericalCamera.motion.target_yaw == 1234);
+}
+
+TEST_CASE("Event threads observe each cursor in its own script source",
+          "[diagnostics][inspection][issue-59]") {
+  GameplayInspectionFixture fixture;
+  VS::test_support::LiveScriptRuntimeScope runtime;
+  VS::Boot::EncounterPollStop();
+  const auto stale =
+      VS::test_support::MountLiveEventScript(std::vector<std::uint8_t>(8));
+  static_cast<void>(
+      VS::test_support::MountLiveEventScript(std::vector<std::uint8_t>(32)));
+  REQUIRE(event::MountLiveScriptSource(
+      event::ScriptRegion::kSubroutine,
+      std::make_shared<const std::vector<std::uint8_t>>(64)));
+  const auto in_subroutine = LiveCursor(event::ScriptRegion::kSubroutine, 40);
+  const auto in_script = LiveCursor(event::ScriptRegion::kEventScript, 12);
+  event::LiveScriptVm().SetThreadCursor(0, in_subroutine);
+  event::LiveScriptVm().SetThreadCursor(1, in_script);
+  event::LiveScriptVm().SetThreadCursor(2, stale);
+
+  const auto scene =
+      VS::Game::InspectGameplayScene(VS::Game::InspectGameplay());
+  const auto& observed = scene.at("event");
+  CHECK_FALSE(observed.contains("script_buffer"));
+  const auto& threads = observed.at("threads");
+  REQUIRE(threads.size() == 4);
+  CheckThreadCursor(threads.at(0), "subroutine", in_subroutine, true);
+  CheckThreadCursor(threads.at(1), "event_script", in_script, true);
+  CheckThreadCursor(threads.at(2), "event_script", stale, false);
+  CHECK(threads.at(3).at("cursor").is_null());
+  CHECK(in_subroutine.generation != in_script.generation);
+  CHECK(stale.generation != in_script.generation);
 }
 
 TEST_CASE("Detailed log initialization rejects an unwritable mirror path",

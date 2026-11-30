@@ -405,8 +405,8 @@ Desktop shares the trace writer. `kEnableDetailedGameLogging` in [main.cpp](../N
 in Debug and false in Release, where normal logging is also off.
 
 - Each Debug launch writes `build\Debug\game-logs\<timestamp>-<n>\` with `manifest.json`, `session.log` and
-  `events.jsonl`. Opted-in frames include `scene` state: event and thread cursors, dialogue waits, camera, effect
-  progress and model poses.
+  `events.jsonl`. Opted-in frames include `scene` state: event state, thread script cursors (region, offset,
+  generation, mounted), dialogue waits, camera, effect progress and model poses.
 - `vs-native.log` beside the executable mirrors the current session and is replaced at each launch; run folders are
   kept. `--trace-frames`, `--verification-log` and `--player-observations` require detailed logging.
 - `--log-level` and `--log-channels` filter Desktop engine messages. A diagnostic filter must include

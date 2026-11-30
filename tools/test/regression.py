@@ -111,15 +111,24 @@ def compare_source(baseline: dict, directory: Path) -> list[Problem]:
     ]
 
 
+def legacy_cursor(cursor: dict | None) -> dict:
+    """Event-script cursors were buffer-relative pc/script_base_delta values; other regions only had allocation
+    distances, so they keep their canonical location."""
+    if not cursor or not cursor["mounted"]:
+        return {"pc": 0}
+    if cursor["region"] == "event_script":
+        return {"pc": cursor["offset"], "script_base_delta": cursor["offset"]}
+    return {"cursor": cursor}
+
+
 def canonical_frame(frame: dict) -> dict:
-    """Normalize addresses and camera label repairs to the existing fingerprint schema."""
+    """Map script cursors and camera label repairs to the existing fingerprint schema."""
     scene = frame.get("data", {}).get("scene", {})
     event = scene.get("event")
-    if isinstance(event, dict) and "script_buffer" in event:
-        base = event.pop("script_buffer")
+    if isinstance(event, dict):
         for thread in event.get("threads", []):
-            if thread.get("pc"):
-                thread["pc"] -= base
+            if "cursor" in thread:
+                thread.update(legacy_cursor(thread.pop("cursor")))
     camera = scene.get("camera")
     if isinstance(camera, dict):
         for current, legacy in (("turn", "delta_yaw"), ("target_yaw", "delta_pitch"),

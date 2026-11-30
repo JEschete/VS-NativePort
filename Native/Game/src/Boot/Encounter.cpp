@@ -48,6 +48,7 @@
 #include "Core/Log.hpp"
 #include "Core/RandomLive.hpp"
 #include "Diagnostics/GameplayTrace.hpp"
+#include "Diagnostics/SceneTrace.hpp"
 #include "Effects/Runtime.hpp"
 #include "Ending/ClearResults.hpp"
 #include "Ending/Credits/StaffRoll.hpp"
@@ -933,26 +934,23 @@ EncounterState InspectGameplay() {
 }
 
 namespace {
+// Canonical cursors, not process addresses: a cursor's offset is relative to
+// its own region's mounted source, so a trace compares across runs and builds.
 nlohmann::json InspectThreads() {
   auto threads = nlohmann::json::array();
-  const auto script =
-      Event::LeaseLiveScriptSource(Event::ScriptRegion::kEventScript);
-  const auto base =
-      script ? reinterpret_cast<std::uintptr_t>(script->Bytes().data()) : 0;
   for (std::size_t index = 0; index < std::size(VS::Event::threadWaitFrames);
        ++index) {
     const auto cursor =
         Event::LiveScriptVm().ThreadCursor(static_cast<int>(index));
-    std::uintptr_t pc = 0;
+    nlohmann::json thread{{"thread", index}, {"cursor", nullptr}};
     if (cursor.Present()) {
       const auto source = Event::LeaseLiveScriptSource(cursor.region);
-      const auto bytes = source ? source->View(cursor) : std::nullopt;
-      if (bytes) {
-        pc = reinterpret_cast<std::uintptr_t>(bytes->data());
-      }
+      thread["cursor"] = {
+          {"region", ScriptRegionName(cursor.region)},
+          {"offset", cursor.offset},
+          {"generation", cursor.generation},
+          {"mounted", source && source->View(cursor).has_value()}};
     }
-    nlohmann::json thread{{"thread", index}, {"pc", pc}};
-    if (base != 0 && pc >= base) thread["script_base_delta"] = pc - base;
     thread["wait_frames"] = VS::Event::threadWaitFrames[index];
     thread["dialogue_wait"] = VS::Event::isTextBoxAwaitingClose[index];
     threads.push_back(std::move(thread));
@@ -1008,15 +1006,11 @@ nlohmann::json InspectGameplayScene(const EncounterState& state) {
       {"results_leaving", VS::Ending::isLeavingResults != 0}};
   if (!available) return scene;
   const auto& camera = VS::Field::sphericalCamera;
-  const auto script =
-      Event::LeaseLiveScriptSource(Event::ScriptRegion::kEventScript);
   scene["id"] = VS::Field::zoneContext.scene_id;
   scene["event"] = {
       {"id", VS::Event::eventId},
       {"source", VS::Event::eventSource},
       {"phase", VS::Event::playbackPhase},
-      {"script_buffer",
-       script ? reinterpret_cast<std::uintptr_t>(script->Bytes().data()) : 0},
       {"skip_state", VS::Event::skipState},
       {"forced_skip", VS::Event::isSkipForced != 0},
       {"main_thread_finished", VS::Event::isMainThreadFinished != 0},

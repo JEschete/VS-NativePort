@@ -1,10 +1,15 @@
 #pragma once
 
 #include <cstdint>
+#include <string_view>
 
 #include "Event/ScriptVm.hpp"
 
 namespace VS::Game {
+
+// Trace name of a script region; throws std::invalid_argument for an
+// out-of-range value.
+[[nodiscard]] std::string_view ScriptRegionName(Event::ScriptRegion region);
 
 // Diagnostic calls only: no VM, flag, skip or completion state is changed.
 std::uint64_t RecordSceneCommand(std::int32_t event_id,

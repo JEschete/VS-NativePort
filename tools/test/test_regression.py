@@ -159,18 +159,32 @@ class ReplayTests(unittest.TestCase):
         self.assertEqual(regression.compare_replay("wolves", fingerprint, fingerprint), [])
 
     @staticmethod
-    def event_trace(buffer: int, position: int) -> str:
-        scene = {"event": {"script_buffer": buffer, "threads": [{"pc": buffer + position}, {"pc": 0}]}}
-        return json.dumps({"tick": 1, "category": "frame", "data": {"scene": scene}}) + "\n"
+    def event_trace(*cursors: dict | None) -> str:
+        threads = [{"thread": index, "cursor": cursor} for index, cursor in enumerate(cursors)]
+        return json.dumps({"tick": 1, "category": "frame", "data": {"scene": {"event": {"threads": threads}}}}) + "\n"
 
-    def test_a_build_that_moves_memory_keeps_its_fingerprint(self) -> None:
-        # Debug and Release differ only here, and any code change would move these too.
-        self.assertEqual(regression.fingerprint(self.event_trace(1000, 16)),
-                         regression.fingerprint(self.event_trace(9000, 16)))
+    @staticmethod
+    def cursor(region: str = "event_script", offset: int = 16, generation: int = 3, mounted: bool = True) -> dict:
+        return {"region": region, "offset": offset, "generation": generation, "mounted": mounted}
+
+    def test_event_script_cursors_keep_existing_fingerprints(self) -> None:
+        # Before canonical cursors, a thread recorded its pc relative to the event-script buffer.
+        legacy = {"tick": 1, "category": "frame", "data": {"scene": {"event": {"threads": [
+            {"thread": 0, "pc": 16, "script_base_delta": 16}, {"thread": 1, "pc": 0}, {"thread": 2, "pc": 0}]}}}}
+        expected = regression.fingerprint(json.dumps(legacy) + "\n")
+        self.assertEqual(expected["windows"], ["b116e8eec004f54f"])
+        self.assertEqual(regression.fingerprint(
+            self.event_trace(self.cursor(), None, self.cursor(mounted=False))), expected)
 
     def test_a_script_at_another_position_changes_its_fingerprint(self) -> None:
-        self.assertNotEqual(regression.fingerprint(self.event_trace(1000, 16)),
-                            regression.fingerprint(self.event_trace(1000, 24)))
+        self.assertNotEqual(regression.fingerprint(self.event_trace(self.cursor(offset=16))),
+                            regression.fingerprint(self.event_trace(self.cursor(offset=24))))
+
+    def test_cursors_in_other_regions_keep_their_location(self) -> None:
+        subroutine = regression.fingerprint(self.event_trace(self.cursor(region="subroutine")))
+        self.assertNotEqual(subroutine, regression.fingerprint(self.event_trace(self.cursor())))
+        self.assertNotEqual(subroutine, regression.fingerprint(self.event_trace(self.cursor("subroutine", 24))))
+        self.assertNotEqual(subroutine, regression.fingerprint(self.event_trace(self.cursor("subroutine", 16, 4))))
 
     @staticmethod
     def camera_trace(camera: dict) -> str:

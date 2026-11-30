@@ -14,20 +14,6 @@
 namespace {
 std::atomic<std::uint64_t> nextCommand{0};
 
-std::string_view RegionName(VS::Event::ScriptRegion region) {
-  switch (region) {
-    case VS::Event::ScriptRegion::kNone:
-      return "none";
-    case VS::Event::ScriptRegion::kEventScript:
-      return "event_script";
-    case VS::Event::ScriptRegion::kDoorEvents:
-      return "door_events";
-    case VS::Event::ScriptRegion::kSubroutine:
-      return "subroutine";
-  }
-  throw std::invalid_argument("Invalid scene diagnostic script region");
-}
-
 std::string_view FlowName(VS::Event::ScriptFlowKind kind) {
   switch (kind) {
     case VS::Event::ScriptFlowKind::kAdvance:
@@ -57,6 +43,20 @@ void TraceFailure(std::string_view reason) noexcept {
 }
 }  // namespace
 
+std::string_view VS::Game::ScriptRegionName(Event::ScriptRegion region) {
+  switch (region) {
+    case Event::ScriptRegion::kNone:
+      return "none";
+    case Event::ScriptRegion::kEventScript:
+      return "event_script";
+    case Event::ScriptRegion::kDoorEvents:
+      return "door_events";
+    case Event::ScriptRegion::kSubroutine:
+      return "subroutine";
+  }
+  throw std::invalid_argument("Invalid scene diagnostic script region");
+}
+
 std::uint64_t VS::Game::RecordSceneCommand(
     std::int32_t event_id, Event::EventSource source,
     const Event::ScriptInstruction& instruction, std::uint32_t size,
@@ -78,7 +78,7 @@ std::uint64_t VS::Game::RecordSceneCommand(
         {"event", event_id},
         {"source", static_cast<std::uint16_t>(source)},
         {"thread", instruction.thread},
-        {"region", RegionName(instruction.location.region)},
+        {"region", ScriptRegionName(instruction.location.region)},
         {"script_offset", instruction.location.offset},
         {"generation", instruction.location.generation},
         {"opcode", instruction.bytes.front()},
@@ -106,7 +106,7 @@ void VS::Game::RecordSceneResult(std::uint64_t command,
     if (result.kind == Event::ScriptFlowKind::kJumpBy) {
       record["displacement"] = result.displacement;
     } else if (result.kind == Event::ScriptFlowKind::kJumpTo) {
-      record["target"] = {{"region", RegionName(result.target.region)},
+      record["target"] = {{"region", ScriptRegionName(result.target.region)},
                           {"offset", result.target.offset},
                           {"generation", result.target.generation}};
     } else {
