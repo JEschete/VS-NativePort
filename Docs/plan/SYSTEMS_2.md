@@ -179,6 +179,8 @@ Partial decisions retain player battle position independently of slot-model heig
 links. Command, planner-preparation and perception/decision producers refresh affected actors without rebinding
 owners, changing other frames or resetting work. Contacts merge room writes and refresh their own projection;
 reservation release refreshes that frame's flags. Height-filtered directions stay local; derived room refresh keeps RNG.
-Open work: [#57](https://github.com/JEschete/VS-NativePort/issues/57) (remaining frame input ownership and producer bindings;
-the planner still publishes its call-local workspace through globals and simulates against live stats),
-#488 (the overlay arena keeps the original's overlapping slot offsets, EC-05).
+The planner's passes, caches, exclusions, projected stats and stats capture are workspace-owned. Framed action previews
+read captured actor bindings, skeleton poses and action-queue inputs, and trace through an owned collision context
+([#57](https://github.com/JEschete/VS-NativePort/issues/57)). Open work: #540 (AI states, room AI storage and the arena
+orbit still live in the game heap behind slot-indexed globals), #541 (hit-resolution scratch and the calculators' live
+action-state and stat bindings), #488 (the overlay arena keeps the original's overlapping slot offsets, EC-05).
