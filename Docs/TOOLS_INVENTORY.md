@@ -12,7 +12,7 @@ Reuse classes:
 
 The backbone sources of truth are, in priority order:
 
-1. `resources\rood-reverse` — the upstream C decompilation (code semantics). The pinned copy `resources\rood-reverseWin` was removed in `6b20016f0`.
+1. `Native\` and its Git history — the native C++ implementation of every game function (code semantics). The decomp submodule `resources\rood-reverse` was removed on owner order (plan D2).
 2. `SLUS-01040\` and `disks\SLUS-01040.bin` — the original game data (assets).
 3. `resources\DataCrystal\` — file format and RAM documentation.
 4. `C:\Tools\RE_Docs\` — prior research notes (`VS_NATIVEPORT_CONTEXT.md`, `Native_Ports\VAGRANT_STORY_TOOLING.md`, `SDL3.md`, `TRACY.md`, `RENDERDOC.md`, `DW4_TOOLING.md`).
@@ -145,4 +145,4 @@ Mirrors in `tools\PSX\Asset-Tools\jpsxdec`, `tools\PSX\Emulators\{DuckStation,PC
 1. Only **VENDOR** code may appear under `src\`, and only with an entry in `THIRD_PARTY.md` naming the upstream URL, revision and license.
 2. For **REFERENCE** code, cite the file and line in commit messages or comments as "behavior reference". Never paste its code.
 3. Game data (`SLUS-01040\`, `disks\`, anything extracted from them) is never committed. The port loads it from a user-provided path at runtime.
-4. The decomp (`resources\rood-reverse`) keeps its own license. Ported files under `src\Game\` keep a provenance header (see the plan, §6).
+4. The decomp (ser-pounce/rood-reverse, no longer in the repository) keeps its own license. Ported files under `Native\` keep their `// decomp:` provenance (see the plan, §6).

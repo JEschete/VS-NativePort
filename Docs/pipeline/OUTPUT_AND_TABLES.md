@@ -152,8 +152,9 @@ to a sidecar or adding `unknown_` names does not satisfy the gate.
 ### 4.2 Native material definitions (#499)
 
 `VS.Extract tables <datadir>`, `authoring <datadir>` and full `extract` import G01905 from **only** `SLUS_010.40`
-offset `0x3F5DC`, eight 30-byte records (`resources\rood-reverse\src\SLUS_010.40\main.c:350` and `modifiers.h`
-define the table and fields). Converter `material-csv` version 2 registers `catalog.items.materials`, writing
+offset `0x3F5DC`, eight 30-byte records (`kMaterialSourceOffset` and `DecodeMaterials` in
+[MaterialConversion.hpp](../../Native/Tools/Extract/include/Extract/MaterialConversion.hpp) define the table and
+fields). Converter `material-csv` version 2 registers `catalog.items.materials`, writing
 `catalogs\items\materials.csv`; its columns are described in
 [materials.schema.json](../../Native/Content/schemas/catalogs/items/materials.schema.json). The executable remains
 unconverted in the file-level content ledger; the note records this partial extent.

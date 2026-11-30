@@ -58,7 +58,7 @@ currently verify that instance's C++ components before invoking it.
 |---|---|
 | Python 3.10+ with the `.venv-3` environment and `python -m pip install -r tools\requirements.txt` | Port tools and pinned Google-style/static-analysis checks; see [QUALITY.md](QUALITY.md) |
 | Node.js 22+ and `npm ci --prefix tools/lint --ignore-scripts` | Pinned first-party clone detection |
-| Optional: `git submodule update --init` | Fetches `resources\rood-reverse` (upstream decomp, the read-only code reference) and the Ghidra PSX loader. Neither is needed to build. The pinned copy `resources\rood-reverseWin` was removed in `6b20016f0`; tools that still name it need retooling before use. |
+| Optional: `git submodule update --init` | Fetches the Ghidra PSX loader. It is not needed to build. The decomp submodule `resources\rood-reverse` was removed (plan D2); tools that still name it or `rood-reverseWin` are retired. |
 | Optional: external reference tools | See [TOOLS_INVENTORY.md](TOOLS_INVENTORY.md) |
 
 The retained environment on this development machine is `.venv-3` (Python

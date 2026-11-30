@@ -8,7 +8,7 @@ Character model conversion (§6.2, §6.2.1) is in [CHARACTER_MODELS.md](CHARACTE
 
 Treat skeletal pose, texture overlays and event synchronization as related but separate data. A correct ESQ bone pose alone does not prove facial playback, and texture-based expressions do not prove that every facial movement excludes bone animation.
 
-The [original ETM loader](../../resources/rood-reverse/src/BATTLE/BATTLE.PRG/30DB0.c) skips a 16-bit word, reads a 16-bit height and uploads 128 bytes per row. [Native texture animation](../../Native/Game/src/Actors/TextureAnimation.cpp) selects rectangular frames and handles packed texture addressing. The sheet-to-model binding (which lines each model uses, at which depth and with which palette) is established and converted (§6.2.1, `etm-png`); the frame, palette-animation and event bindings below are not yet, and AP1 must establish them before the glTF carries texture tracks.
+The [ETM loader](../../Native/Content/src/ActorAssets.cpp) (`UpdateSequenceEffectTextureLoad`) skips a 16-bit word, reads a 16-bit height and uploads 128 bytes per row. [Native texture animation](../../Native/Game/src/Actors/TextureAnimation.cpp) selects rectangular frames and handles packed texture addressing. The sheet-to-model binding (which lines each model uses, at which depth and with which palette) is established and converted (§6.2.1, `etm-png`); the frame, palette-animation and event bindings below are not yet, and AP1 must establish them before the glTF carries texture tracks.
 
 | Contract component | Required content |
 |---|---|

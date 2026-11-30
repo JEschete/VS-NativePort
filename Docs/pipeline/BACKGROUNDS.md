@@ -38,8 +38,9 @@ rewriting is not provided. The shared staged writer publishes prepared files, th
 obsolete paths. `--force` is an explicit reimport, not permission to bypass a legacy migration conflict. A normal
 repeat conversion retains authored native bytes.
 
-The format follows the actual renderer, upstream `resources\rood-reverse\src\BATTLE\BATTLE.PRG\2842C.c:464`
-(`func_8009147C`), rather than treating every rectangle as a positive extent:
+The format follows the actual renderer (the original `func_8009147C`; natively `DecodeFar` in
+[BackgroundLayout.cpp](../../Native/Content/src/BackgroundLayout.cpp) and the field environment's cell placement),
+rather than treating every rectangle as a positive extent:
 
 - `columns`, `rows` and row-major `cells` describe the grid. Native schema 2 admits 1–64 cells per side, at most
   1,024 stored cells, and `cell_size_units` of 16, 32 or 64 in 320×240 screen-coordinate space. These are explicit

@@ -157,32 +157,16 @@ Abbreviations allowed in names: `Hp`, `Mp`, `Dp`, `Pp`, `Ui`, `Hud`, `Fx`, `Rgb`
 
 ## 7. Sources to consult
 
-- The decomp (read-only): `resources\rood-reverse\src\…`, plus `include\` for struct definitions. The pinned copy
-  `resources\rood-reverseWin` that older rows cite was removed in `6b20016f0`.
+- The native implementation in `Native\`, its tests and its Git history (§10.1). The decomp submodule
+  `resources\rood-reverse` was removed on owner order, as `rood-reverseWin` was in `6b20016f0` (plan D2). Existing
+  `source:` and `source:upstream:` citations in the ledgers are historical; the tools that resolve them
+  (`evidence.py`, `upstream_layout.py`, `symbol_support.py` decomp citations) need the removed trees and are not used
+  for new work.
 - DataCrystal pages: `resources\DataCrystal\` (formats, lists, mechanics, executables).
 - GodHands: `tools\PSX\VagrantStory\GodHands`, plus the other VS tools under `tools\PSX\VagrantStory\`.
 - Callers and callees as listed in the batch file.
-- Upstream pull-request history of `ser-pounce/rood-reverse` (read-only; never post). `tools\naming\upstream_prs.py`
-  caches PR titles and bodies in `build\port\upstream_prs.json`, and `tools\naming\evidence.py --upstream N` prints
-  PR sentences that mention a symbol, type or referencing function by exact name. PR text is a **hint about where
-  to look**, never evidence by itself: a row still needs a cited source line. PRs whose text says they were
-  written with an AI model are tagged `[AI-declared]` (all of noprompt's PRs say so) and deserve the same scrutiny
-  as our own agents' output; e.g. PR#206 calls `func_8007D734` a map/compass overlay, but its five 64-pixel
-  sprite strips cover the full 320-pixel screen (`146C.c:9385`). Maintainer review threads are fetched on demand
-  through the GitHub MCP server when a symbol is ambiguous. The cache also holds the PR review and conversation
-  comments (957 as of #251); refresh it after each upstream update.
-- Upstream main, `resources\rood-reverse` (read-only). The pinned reference `rood-reverseWin` is noprompt's fork at
-  `062096da` (`upstream.json`); upstream main merges that work in reviewed batches, so its struct layouts are the
-  maintainer-accepted ones. **Layouts are adopted from upstream where it is finer** (decision 2026-10-17):
-  `tools\naming\upstream_layout.py` compares every type in the two decomp indexes and merges per byte range (the
-  finer side wins; on equal members upstream C types win and the more meaningful name stays). Adopted types are listed
-  in `Docs\ledgers\UPSTREAM_LAYOUTS.csv`, and `tools\ledger\build_symbol_ledgers.py` emits their fields from the merge.
-  A field that exists only upstream carries the hint `layout:upstream` and is cited from upstream source as
-  `source:upstream:<path>:<line>`; `evidence.py` prints those lines. Each adopted row lists the pinned functions
-  that touch replaced or retyped members; the copy step must adapt them (take upstream's reviewed body where it
-  exists, e.g. `func_800DD344`; otherwise edit the pinned body to the merged layout).
-- Upstream `config\**\symbol_addrs.txt` adds nothing over the pinned reference: the two trees agree on all
-  ~2,340 address names (upstream adds only the SDK's `DS_close`); new names arrive through C declarations.
+- Layouts adopted from upstream (decision 2026-10-17) are listed in `Docs\ledgers\UPSTREAM_LAYOUTS.csv`, and
+  `tools\ledger\build_symbol_ledgers.py` emits their fields from the merge.
 
 ---
 
@@ -296,8 +280,8 @@ used by several systems goes to that system's `State.c` (e.g. `Native\Game\src\B
 ### 10.1 Native evidence and trace results (#445)
 
 The native tree is the source of truth (D24). `tools\naming\trace_queue.py` builds `TRACE_QUEUE.csv` from the
-ledgers, the libclang index of the native tree (`tools\naming\native_refs.py`) and the read-only upstream
-`resources\rood-reverse` symbol files; it does not use `rood-reverseWin`, the copier or the name-merge pipeline.
+ledgers and the libclang index of the native tree (`tools\naming\native_refs.py`); the upstream symbol files it
+read for `func_` addresses went with the decomp submodule, so it now lists those functions without an address.
 Settle a row by editing its ledger row directly, then regenerate the queue. Each settled row cites its evidence in
 `notes`:
 
@@ -367,8 +351,8 @@ fields.csv   id,final_name,meaning,confidence,notes
   `actor->unkC` for `vs_battle_objectData.unkC`); confirm the receiver's type before citing a hit.
 - Write citations by searching for exact source text rather than typing line numbers, and check that each field
   row cites at least one line naming the original member. Maintained tools use
-  `tools\naming\symbol_support.py` (`Gen`): `c(("file", "text"))` cites either tree
-  (`upstream:` prefix for resources\rood-reverse), `T(...)` auto-cites a field's first access through a receiver
+  `tools\naming\symbol_support.py` (`Gen`): `c(("file", "text"))` cites either decomp tree (both removed),
+  `T(...)` auto-cites a field's first access through a receiver
   pattern, `g.decl()` cites a declaration explicitly, and `write()` refuses a field whose cited lines do not name it.
 - Member uses are searched first in functions whose libclang field references (`build\port\index.json` `refs.field`)
   contain the exact `Type.member`, so `actor->unk0.x` is found for the header type even when the function never
