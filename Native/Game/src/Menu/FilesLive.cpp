@@ -1024,6 +1024,14 @@ void DrawLiveFrame(int frame_buffer) {
       [frame_buffer](Context& context) { DrawFrame(context, frame_buffer); });
 }
 
+void DrawLiveFrame(int frame_buffer, State& state,
+                   VS::Game::Save::FileMenuLiveResources& file_menu_resources) {
+  file_menu_resources.files_state = &state;
+  LiveHost host(nullptr, &file_menu_resources, &state);
+  Context context{.state = state, .host = host};
+  DrawFrame(context, frame_buffer);
+}
+
 void ResetLiveTitleElements() {
   WithLiveTitleContext([](Context& context) { ResetElements(context); });
 }

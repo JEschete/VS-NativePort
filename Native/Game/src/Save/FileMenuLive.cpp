@@ -617,6 +617,10 @@ int SelectContainer(int init) {
   return RunPicker(VS::Menu::Files::UpdateContainerMenu, init);
 }
 
+int SelectContainer(int init, FileMenuLiveResources& resources) {
+  return RunPicker(VS::Menu::Files::UpdateContainerMenu, init, resources);
+}
+
 void DrawFileOverlay(bool title) {
   const auto screen = FileMenuPresentation();
   if (screen && screen->title == title) {

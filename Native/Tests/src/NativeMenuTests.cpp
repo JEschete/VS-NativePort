@@ -457,6 +457,12 @@ void CheckIndependentDataPickerPresentation(
   CHECK(second_screen->files.front().slot == 29);
 }
 
+void BeginOwnedContainerPicker(Save::FileMenuLiveResources& picker) {
+  REQUIRE(Save::SelectContainer(1, picker) == 0);
+  Buttons(0);
+  REQUIRE(Save::SelectContainer(0, picker) == 0);
+}
+
 void CheckContainerTail(const VS::Items::ContainerData* bank) {
   CHECK(VS::Game::Save::ContainerData() == bank);
   CHECK(VS::Game::Save::ContainerData()->misc[255].id == 308);
@@ -596,6 +602,32 @@ TEST_CASE("Container selection owns typed storage beyond picker reentry",
   REQUIRE(VS::Menu::UpdateLiveDataSaveMenu(2) == 0);
   CheckContainerTail(bank);
   VS::Game::Save::ReleaseContainer();
+}
+
+TEST_CASE("Container picker sessions stay with their supplied owners",
+          "[save-menu]") {
+  MenuFixture fixture;
+  Save::FileMenuLiveResources first;
+  Save::FileMenuLiveResources second;
+
+  BeginOwnedContainerPicker(first);
+  BeginOwnedContainerPicker(second);
+
+  first.session.menu.row = 2;
+  second.session.menu.row = 1;
+  first.files[0].slot = 17;
+  second.files[0].slot = 29;
+  const auto first_screen = Save::FileMenuPresentation(first);
+  const auto second_screen = Save::FileMenuPresentation(second);
+  if (!first_screen || !second_screen) {
+    FAIL("Both owned container picker presentations should be active");
+    return;
+  }
+  CHECK(first_screen->selected_row == 2);
+  CHECK(second_screen->selected_row == 1);
+  CHECK(first_screen->files.front().slot == 17);
+  CHECK(second_screen->files.front().slot == 29);
+  CHECK_FALSE(Save::FileMenuPresentation());
 }
 
 TEST_CASE("Native confirmation is vertical explicit consent and cancelable",
@@ -1196,8 +1228,11 @@ TEST_CASE("Invalid container menu states are diagnosed without mutating state",
                      record.channel == "save" &&
                      record.message == "Invalid container menu state: 255";
       });
+  VS::Menu::Files::State file_state;
+  Save::FileMenuLiveResources picker;
   char state = static_cast<char>(255);
-  const auto result = VS::Menu::Files::UpdateLiveContainerSave(state);
+  const auto result =
+      VS::Menu::Files::UpdateLiveContainerSave(state, file_state, picker);
   VS::Core::SetLogObserver(previous);
   CHECK(result == 0);
   CHECK(static_cast<unsigned char>(state) == 255);

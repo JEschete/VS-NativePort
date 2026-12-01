@@ -342,6 +342,11 @@ struct GameOverScreenInstance {
   VS::Game::Save::FileMenuLiveResources picker{};
 };
 OwnedScreen<GameOverScreenInstance> gameOverScreen;
+struct ContainerSaveScreenInstance {
+  VS::Menu::Files::State state{};
+  VS::Game::Save::FileMenuLiveResources picker{};
+};
+OwnedScreen<ContainerSaveScreenInstance> containerSaveScreen;
 
 void DestroyDataMenuScreen() {
   if (DataMenuScreenInstance* current = dataMenuScreen.Get()) {
@@ -373,6 +378,26 @@ void DestroyGameOverScreen() {
     VS::Game::Save::ResetFileMenuSession(current->picker);
   }
   gameOverScreen.Destroy();
+}
+
+void DestroyContainerSaveScreen() {
+  if (ContainerSaveScreenInstance* current = containerSaveScreen.Get()) {
+    VS::Game::Save::ResetFileMenuSession(current->picker);
+  }
+  containerSaveScreen.Destroy();
+}
+
+int RunOwnedContainerSaveScreen(char& state) {
+  ContainerSaveScreenInstance* current = containerSaveScreen.Get();
+  if (current == nullptr) {
+    current = &containerSaveScreen.Enter();
+  }
+  const int result = VS::Menu::Files::UpdateLiveContainerSave(
+      state, current->state, current->picker);
+  if (result != 0) {
+    DestroyContainerSaveScreen();
+  }
+  return result;
 }
 
 // The item lists' blocks and their entry counts.
@@ -559,6 +584,7 @@ void ResetLoadedSubmenu(int lba) {
     case Locate("MENU/MENU7.PRG").lba:
       DestroyDataMenuScreen();
       DestroyGameOverScreen();
+      DestroyContainerSaveScreen();
       break;
     case Locate("MENU/MENUF.PRG").lba:
       VS::Boot::ResetMenufStatics();
@@ -1152,7 +1178,7 @@ class LiveHost final : public Host {
       case Submenu::kLoot:
         return Loot::UpdateLiveLootScreen(bytes);
       case Submenu::kContainerSave:
-        return VS::Menu::Files::UpdateLiveContainerSave(state);
+        return RunOwnedContainerSaveScreen(state);
       case Submenu::kOptions:
       case Submenu::kRename:
       case Submenu::kGameOver:
@@ -1170,6 +1196,7 @@ class LiveHost final : public Host {
     DestroyManualScreen();
     DestroyDataMenuScreen();
     DestroyGameOverScreen();
+    DestroyContainerSaveScreen();
   }
 
   void BindInventoryViews() override {

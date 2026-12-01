@@ -70,6 +70,11 @@ VS::Menu::container::InventoryStorage& Storage() {
 
 class LiveContainerSave final : public ContainerSaveHost {
  public:
+  explicit LiveContainerSave(
+      State* file_state = nullptr,
+      VS::Game::Save::FileMenuLiveResources* file_menu_resources = nullptr)
+      : file_state_(file_state), file_menu_resources_(file_menu_resources) {}
+
   void BeginSession() override {
     VS::Menu::PlayOpenSound();
     VS::Menu::Framework::containerEmptyBackup =
@@ -135,14 +140,29 @@ class LiveContainerSave final : public ContainerSaveHost {
     VS::Battle::hudSlideOffset = kContainerHiddenHudOffset;
     VS::Menu::Framework::SetLiveBackgroundPriority(kContainerBackgroundPriority,
                                                    kContainerBackgroundAlpha);
-    VS::Menu::Files::ResetLiveElements();
-    VS::Game::Save::SelectContainer(1);
+    if (file_state_ != nullptr && file_menu_resources_ != nullptr) {
+      file_menu_resources_->files_state = file_state_;
+      VS::Menu::Files::ResetLiveElements(*file_state_);
+      VS::Game::Save::SelectContainer(1, *file_menu_resources_);
+    } else {
+      VS::Menu::Files::ResetLiveElements();
+      VS::Game::Save::SelectContainer(1);
+    }
   }
 
-  int PollFilePicker() override { return VS::Game::Save::SelectContainer(0); }
+  int PollFilePicker() override {
+    return file_menu_resources_ != nullptr
+               ? VS::Game::Save::SelectContainer(0, *file_menu_resources_)
+               : VS::Game::Save::SelectContainer(0);
+  }
 
   void DrawFiles() override {
-    VS::Menu::Files::DrawLiveFrame(VS::Render::frameBuf);
+    if (file_state_ != nullptr && file_menu_resources_ != nullptr) {
+      VS::Menu::Files::DrawLiveFrame(VS::Render::frameBuf, *file_state_,
+                                     *file_menu_resources_);
+    } else {
+      VS::Menu::Files::DrawLiveFrame(VS::Render::frameBuf);
+    }
   }
 
   void OpenContainerScreen() override {
@@ -179,10 +199,18 @@ class LiveContainerSave final : public ContainerSaveHost {
     VS::Menu::Files::CopyLiveSelectedContainerItems(
         VS::Game::Save::ContainerData(), &storage.container.items,
         &storage.container.indices);
-    UpdateLiveDataSaveMenu(kContainerSaveInit);
+    if (file_menu_resources_ != nullptr) {
+      UpdateLiveDataSaveMenu(kContainerSaveInit, *file_menu_resources_);
+    } else {
+      UpdateLiveDataSaveMenu(kContainerSaveInit);
+    }
   }
 
-  int PollWrite() override { return UpdateLiveDataSaveMenu(0); }
+  int PollWrite() override {
+    return file_menu_resources_ != nullptr
+               ? UpdateLiveDataSaveMenu(0, *file_menu_resources_)
+               : UpdateLiveDataSaveMenu(0);
+  }
 
   bool DataNotSaved() override { return dataNotSaved != 0; }
 
@@ -232,6 +260,10 @@ class LiveContainerSave final : public ContainerSaveHost {
   void ReportInvalidState(unsigned state) override {
     VS::Core::Errorf("save", "Invalid container menu state: %u", state);
   }
+
+ private:
+  State* file_state_ = nullptr;
+  VS::Game::Save::FileMenuLiveResources* file_menu_resources_ = nullptr;
 };
 
 }  // namespace
@@ -240,6 +272,17 @@ int UpdateLiveContainerSave(char& state) {
   auto typed =
       static_cast<ContainerSaveState>(static_cast<std::uint8_t>(state));
   LiveContainerSave host;
+  const bool finished = UpdateContainerSave(typed, host);
+  state = static_cast<char>(static_cast<std::uint8_t>(typed));
+  return finished ? 1 : 0;
+}
+
+int UpdateLiveContainerSave(
+    char& state, State& file_state,
+    VS::Game::Save::FileMenuLiveResources& file_menu_resources) {
+  auto typed =
+      static_cast<ContainerSaveState>(static_cast<std::uint8_t>(state));
+  LiveContainerSave host(&file_state, &file_menu_resources);
   const bool finished = UpdateContainerSave(typed, host);
   state = static_cast<char>(static_cast<std::uint8_t>(typed));
   return finished ? 1 : 0;

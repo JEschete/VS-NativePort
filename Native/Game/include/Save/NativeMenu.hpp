@@ -16,6 +16,7 @@ void ShutdownFileMenus();
 // Runs one frame of the container-file picker; init begins it. Returns 0
 // while open, 1 once a file is selected and -1 when cancelled.
 int SelectContainer(int init);
+int SelectContainer(int init, FileMenuLiveResources& resources);
 // 1 when native saves exist (or cannot be read), so TITLE focuses Continue.
 int InitialTitleSelection();
 // Draws the active native file screen when it belongs to the title (true) or

@@ -41,6 +41,8 @@ void ResetLiveElements();
 void ResetLiveElements(State& state);
 // MENU7.PRG _drawFileMenu (260.c:1951) over the live State.
 void DrawLiveFrame(int frame_buffer);
+void DrawLiveFrame(int frame_buffer, State& state,
+                   VS::Game::Save::FileMenuLiveResources& file_menu_resources);
 // MENU7.PRG _copyContainer (260.c:3821) over the live container records; a
 // null record is refused.
 void CopyLiveSelectedContainerItems(VS::Items::ContainerData* target,
