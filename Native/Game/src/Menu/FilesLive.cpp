@@ -905,6 +905,7 @@ auto WithLiveContext(Function&& function) {
 
 int UpdateLiveDataMenu(DataMenuScreen& screen, State& state,
                        VS::Game::Save::FileMenuLiveResources& resources) {
+  resources.files_state = &state;
   LiveHost host(nullptr, &resources);
   Context context{.state = state, .host = host};
   return UpdateDataMenu(context, screen);
@@ -959,6 +960,12 @@ int UpdateLiveContainerConfirmation(int init) {
 
 void ResetLiveElements() {
   WithLiveContext([](Context& context) { ResetElements(context); });
+}
+
+void ResetLiveElements(State& state) {
+  LiveHost host;
+  Context context{.state = state, .host = host};
+  ResetElements(context);
 }
 
 void DrawLiveFrame(int frame_buffer) {
@@ -1030,6 +1037,12 @@ void DrawLiveHpMpSummary(std::int32_t position, Stat stat,
 void DrawLiveElement(Element& element) {
   WithLiveContext(
       [&element](Context& context) { DrawElement(context, element); });
+}
+
+void DrawLiveElement(Element& element, State& state) {
+  LiveHost host;
+  Context context{.state = state, .host = host};
+  DrawElement(context, element);
 }
 
 void DrawLiveInteger(std::int32_t position, std::uint32_t value,

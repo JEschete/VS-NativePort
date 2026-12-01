@@ -36,6 +36,7 @@ bool CleanupLiveGameOverResources(GameOverLiveResources& resources);
 int UpdateLiveContainerConfirmation(int init);
 // MENU7.PRG _initFileMenu (260.c:1447) over the live State.
 void ResetLiveElements();
+void ResetLiveElements(State& state);
 // MENU7.PRG _drawFileMenu (260.c:1951) over the live State.
 void DrawLiveFrame(int frame_buffer);
 // MENU7.PRG _copyContainer (260.c:3821) over the live container records; a
@@ -55,6 +56,7 @@ void DrawLiveHpMpSummary(std::int32_t position, Stat stat,
 // MENU7.PRG _drawFileMenuElement (260.c:1765) of an element outside the
 // screens' table.
 void DrawLiveElement(Element& element);
+void DrawLiveElement(Element& element, State& state);
 // MENU7.PRG _renderInteger (260.c:1239) and its TITLE.PRG copy.
 void DrawLiveInteger(std::int32_t position, std::uint32_t value,
                      std::uint32_t divisor);

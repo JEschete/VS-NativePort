@@ -17,6 +17,10 @@
 #include "Save/NativeFilePresentation.hpp"
 #include "Save/NativeFiles.hpp"
 
+namespace VS::Menu::Files {
+struct State;
+}
+
 namespace VS::Game::Save {
 
 struct LiveFilePreview {
@@ -33,6 +37,7 @@ struct FileMenuLiveResources {
       previews{};
   std::optional<FileInfo> confirmed;
   std::string status_id;
+  Menu::Files::State* files_state = nullptr;
 };
 
 }  // namespace VS::Game::Save

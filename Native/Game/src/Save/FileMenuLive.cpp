@@ -308,7 +308,11 @@ class LiveFileMenuHost final : public file_menu::FileMenuHost {
       file_menu::ResetLiveTitleElements();
       VS::Title::selectionCursorPosition = 0;
     } else {
-      VS::Menu::Files::ResetLiveElements();
+      if (picker_.files_state != nullptr) {
+        VS::Menu::Files::ResetLiveElements(*picker_.files_state);
+      } else {
+        VS::Menu::Files::ResetLiveElements();
+      }
       VS::Menu::Files::selectCursorXy = 0;
     }
     VS::Menu::Files::dataNotSaved = 0;
@@ -572,6 +576,7 @@ void ResetFileMenuSession(FileMenuLiveResources& resources) {
   resources.session = {};
   ForgetPicker(resources);
   resources.status_id.clear();
+  resources.files_state = nullptr;
   ResetNativeFileText();
 }
 
@@ -613,7 +618,12 @@ void DrawFileOverlay(bool title) {
 
 void DrawFileOverlay(FileMenuLiveResources& resources, bool title) {
   const auto screen = FileMenuPresentation(resources);
-  if (screen && screen->title == title) DrawNativeFileScreen(*screen);
+  if (!screen || screen->title != title) return;
+  if (resources.files_state != nullptr) {
+    DrawNativeFileScreen(*screen, *resources.files_state);
+  } else {
+    DrawNativeFileScreen(*screen);
+  }
 }
 
 VS::Items::ContainerData* ContainerData() {

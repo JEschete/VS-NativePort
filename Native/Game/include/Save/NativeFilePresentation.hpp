@@ -10,6 +10,10 @@
 #include "Save/NativeFiles.hpp"
 #include "Save/NativeSnapshot.hpp"
 
+namespace VS::Menu::Files {
+struct State;
+}
+
 namespace VS::Game::Save {
 
 inline constexpr std::size_t kNativeFileRoomNameBytes = 32;
@@ -44,5 +48,7 @@ std::optional<NativeFileScreen> FileMenuPresentation(
 // Called after the original frame/message and before its final fade. Does no IO
 // and leaves the original element arrays, cursor and UI palettes unchanged.
 void DrawNativeFileScreen(const NativeFileScreen& screen);
+void DrawNativeFileScreen(const NativeFileScreen& screen,
+                          VS::Menu::Files::State& state);
 
 }  // namespace VS::Game::Save

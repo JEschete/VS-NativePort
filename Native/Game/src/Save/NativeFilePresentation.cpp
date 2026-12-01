@@ -38,6 +38,7 @@ namespace {
 using Bytes = std::span<const std::uint8_t>;
 using FileLabel = VS::Menu::Files::Label;
 using FileStat = VS::Menu::Files::Stat;
+using FileState = VS::Menu::Files::State;
 constexpr std::size_t kMaximumContentBytes = 4ull * 1024 * 1024;
 constexpr std::size_t kRoomSectionCount = 24;
 constexpr std::size_t kFloorTriggerSection = 8;
@@ -282,7 +283,8 @@ std::expected<int, std::string> LocationArtwork(const Content::DataStore& store,
 
 class Frontend {
  public:
-  explicit Frontend(bool title) : title_(title) {}
+  explicit Frontend(bool title, FileState* state = nullptr)
+      : title_(title), state_(state) {}
 
   int Glyph(unsigned glyph, Point position, int clut = 0) const {
     // TITLE.PRG's file-screen drawing is the MENU7.PRG code over the same
@@ -327,6 +329,8 @@ class Frontend {
         static_cast<std::uint8_t>(breadcrumb ? kSelectedBlend : 0);
     if (title_) {
       VS::Menu::Files::DrawLiveTitleElement(element);
+    } else if (state_ != nullptr) {
+      VS::Menu::Files::DrawLiveElement(element, *state_);
     } else {
       VS::Menu::Files::DrawLiveElement(element);
     }
@@ -372,6 +376,7 @@ class Frontend {
 
  private:
   bool title_;
+  FileState* state_;
 };
 
 std::span<const char> OriginalText(std::size_t offset) {
@@ -602,7 +607,9 @@ std::expected<NativeFileSummary, std::string> DescribeNativeFile(
   return NativeFileSummary{*name, *artwork};
 }
 
-void DrawNativeFileScreen(const NativeFileScreen& screen) {
+namespace {
+void DrawNativeFileScreenImpl(const NativeFileScreen& screen,
+                              VS::Menu::Files::State* state) {
   constexpr Point kOperationHeader{180, 34}, kLocalHeader{180, 50};
   constexpr Point kOperationText{186, 34}, kLocalText{186, 50};
   constexpr Extent kHeaderSize{140, 12};
@@ -612,7 +619,7 @@ void DrawNativeFileScreen(const NativeFileScreen& screen) {
           nullptr) {
     return;
   }
-  const Frontend frontend(screen.title);
+  const Frontend frontend(screen.title, state);
   // F02756/F03623 _drawFileMenuElement: original gradient, 64x32 artwork,
   // NO.xx, label/digit sprites and HP/MP bars; no PS1 card-summary backend.
   frontend.Panel(kOperationHeader, kHeaderSize, false, true);
@@ -633,6 +640,16 @@ void DrawNativeFileScreen(const NativeFileScreen& screen) {
   Controls(frontend);
   if (screen.confirmation) Confirmation(frontend, screen.affirmative);
   DrawNativeFileText(screen.confirmation);
+}
+}  // namespace
+
+void DrawNativeFileScreen(const NativeFileScreen& screen) {
+  DrawNativeFileScreenImpl(screen, nullptr);
+}
+
+void DrawNativeFileScreen(const NativeFileScreen& screen,
+                          VS::Menu::Files::State& state) {
+  DrawNativeFileScreenImpl(screen, &state);
 }
 
 }  // namespace VS::Game::Save

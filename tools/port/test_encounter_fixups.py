@@ -2963,6 +2963,13 @@ int func_800F9800(void) {
         )
         self.assertIn("VS::Game::Save::DrawFileOverlay(false);", live)
         self.assertIn("void DrawFileOverlay() override { VS::Game::Save::DrawFileOverlay(true); }", live)
+        save_live = (root / r"Native\Game\src\Save\FileMenuLive.cpp").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn("ResetLiveElements(*picker_.files_state)", save_live)
+        self.assertIn(
+            "DrawNativeFileScreen(*screen, *resources.files_state)", save_live
+        )
 
     def test_file_pickers_promote_to_typed_core_with_live_callers(self):
         owned = self.owned_items()
