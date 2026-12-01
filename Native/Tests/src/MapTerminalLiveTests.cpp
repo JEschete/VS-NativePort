@@ -836,7 +836,8 @@ TEST_CASE(
 }
 
 TEST_CASE("Owned F04149 screen releases capture and transition resources",
-          "[map-terminal][map-terminal-owned][F04149]") {
+          "[map-terminal][map-terminal-owned][F04149]"
+          "[map-terminal-integration][map-terminal-framework]") {
   LiveWorld world(true);
   SetFieldView();
   map::MapScreenInstance instance;
@@ -844,6 +845,11 @@ TEST_CASE("Owned F04149 screen releases capture and transition resources",
   CHECK(VS::Field::isFieldRenderingEnabled == 0);
   CHECK(VS::Battle::hudHidden == 1);
   CHECK(VS::Battle::hudSlideOffset == 0x200000);
+  UpdateOwnedMenuFrame(world, instance);
+  const auto expected_camera = map::ApplyCamera(
+      instance.menu.view.camera_angles, instance.menu.view.camera_distance,
+      instance.menu.view.camera_position);
+  CHECK(instance.menu.view.camera_position == expected_camera.position);
   CheckOwnedMapMenuState(world, instance);
   CompleteOwnedScreen(world, instance);
   const auto projection = VS::Render::GetLiveProjectionScreenOffset();

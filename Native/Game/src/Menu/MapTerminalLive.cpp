@@ -241,14 +241,35 @@ class LiveFramebuffer final : public FramebufferHost {
   }
 };
 
+void DrawPalingDistortionFrame(std::int32_t frame_counter) {
+  LiveFramebuffer host;
+  if (!DrawPalingDistortion(host, VS::Render::frameBuf != 0, frame_counter)) {
+    Refuse("DrawPalingDistortion", "packet capacity or ordering table");
+  }
+}
+
+void ApplyCameraView(SceneMapView& view) {
+  const auto camera = ApplyCamera(view.camera_angles, view.camera_distance,
+                                  view.camera_position);
+  view.camera_position = camera.position;
+  MATRIX matrix{};
+  Core::Math::StoreTransform(matrix, camera.transform);
+  SetRotMatrix(&matrix);
+  SetTransMatrix(&matrix);
+}
+
 class LiveFrame final : public MapFrameHost {
  public:
-  LiveFrame(Framework::Context* context, const SceneMapView* view)
+  LiveFrame(Framework::Context* context, SceneMapView* view)
       : context_(context), view_(view) {}
 
   void DrawControls() override {
     if (context_ != nullptr) {
-      LiveDrawControlsContext(*context_);
+      if (view_ != nullptr) {
+        LiveDrawControlsContextOwned(*context_, *view_);
+      } else {
+        LiveDrawControlsContext(*context_);
+      }
     } else {
       LiveDrawControls();
     }
@@ -262,7 +283,10 @@ class LiveFrame final : public MapFrameHost {
         Render::PackTagWord(kStatePacketWords - 1, queue.ChainLink()),
         kMaskCommand, 0});
   }
-  void DrawDistortion() override { LiveDrawPalingDistortion(); }
+  void DrawDistortion() override {
+    DrawPalingDistortionFrame(view_ != nullptr ? view_->menu_frames
+                                               : menuFramesCounter);
+  }
   void SetPalingCaption() override {
     const auto text = LiveMapPalingText();
     if (!text.empty()) {
@@ -270,7 +294,13 @@ class LiveFrame final : public MapFrameHost {
           0, reinterpret_cast<char*>(caption.data() + captionStart));
     }
   }
-  void ApplyView() override { LiveApplyCamera(); }
+  void ApplyView() override {
+    if (view_ != nullptr) {
+      ApplyCameraView(*view_);
+    } else {
+      LiveApplyCamera();
+    }
+  }
   void Darken() override { LiveDarkenBackground(); }
   void DrawRooms() override {
     if (LoadedScene()) {
@@ -289,11 +319,10 @@ class LiveFrame final : public MapFrameHost {
 
  private:
   Framework::Context* context_;
-  const SceneMapView* view_;
+  SceneMapView* view_;
 };
 
-void DrawMapFrame(Framework::Context* context,
-                  const SceneMapView* view = nullptr);
+void DrawMapFrame(Framework::Context* context, SceneMapView* view = nullptr);
 
 class LiveMapMenu final : public MapMenuHost {
  public:
@@ -481,7 +510,11 @@ class LiveMapMenu final : public MapMenuHost {
     });
   }
   void DrawFrame() override {
-    Call([&] { DrawMapFrame(context_, owns_state_ ? &state_.view : nullptr); });
+    if (owns_state_) {
+      DrawMapFrame(context_, &state_.view);
+    } else {
+      Call([&] { DrawMapFrame(context_, nullptr); });
+    }
   }
   void AnimateCentering() override {
     Call([] {
@@ -724,14 +757,17 @@ int UpdateMapMenuLive(MapScreenInstance& screen, bool owns_menu_state,
   }
 }
 
-void DrawMapFrame(Framework::Context* context, const SceneMapView* view) {
-  if (!ValidScene(currentScene)) {
+void DrawMapFrame(Framework::Context* context, SceneMapView* view) {
+  const std::int32_t scene =
+      view != nullptr ? view->current_scene : currentScene;
+  const std::int32_t paling = view != nullptr ? view->is_paling : isPaling;
+  if (!ValidScene(scene)) {
     Refuse("DrawFrame", "scene outside Paling flags");
     return;
   }
   LiveFrame host(context, view);
-  if (!DrawFrame(host, VS::State::stateFlags.map_paling[currentScene] != 0,
-                 isPaling != 0)) {
+  if (!DrawFrame(host, VS::State::stateFlags.map_paling[scene] != 0,
+                 paling != 0)) {
     Refuse("DrawFrame", "mask command has no frame capacity");
   }
 }
@@ -761,11 +797,7 @@ void LiveDarkenBackground() {
 
 // F02702: _applyPalingScreenEffect, src/MENU/MENU5.PRG/4D8.c:1880.
 void LiveDrawPalingDistortion() {
-  LiveFramebuffer host;
-  if (!DrawPalingDistortion(host, VS::Render::frameBuf != 0,
-                            menuFramesCounter)) {
-    Refuse("DrawPalingDistortion", "packet capacity or ordering table");
-  }
+  DrawPalingDistortionFrame(menuFramesCounter);
 }
 
 // F04151: _menuManager, src/MENU/MENU5.PRG/4D8.c:523.

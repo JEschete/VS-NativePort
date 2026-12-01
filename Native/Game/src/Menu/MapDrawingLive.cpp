@@ -27,6 +27,7 @@
 #include "Menu/Framework/TextBoxes.hpp"
 #include "Menu/Map.hpp"
 #include "Menu/MapDrawing.hpp"
+#include "Menu/MapLoading.hpp"
 #include "Menu/MapMarkersLive.hpp"
 #include "Menu/MapSceneStorageLive.hpp"
 #include "Menu/TextBoxStateLive.hpp"
@@ -440,8 +441,13 @@ class LiveCompassHost final : public CompassHost {
 
 class LiveControlsHost final : public ControlsHost {
  public:
-  explicit LiveControlsHost(Framework::Context* context = nullptr)
-      : context_(context) {}
+  explicit LiveControlsHost(
+      Framework::Context* context = nullptr,
+      std::optional<std::int32_t> current_scene = std::nullopt,
+      std::optional<std::int32_t> camera_angle_z = std::nullopt)
+      : context_(context),
+        current_scene_(current_scene),
+        camera_angle_z_(camera_angle_z) {}
 
   void ShiftTextBox(std::int32_t delta) override {
     TextBoxState* box = LiveTextBox(0);
@@ -453,11 +459,12 @@ class LiveControlsHost final : public ControlsHost {
   }
 
   std::optional<bool> IsJammed() override {
-    if (currentScene < 0 || currentScene >= kMapPalingScenes) {
+    const std::int32_t scene = current_scene_.value_or(currentScene);
+    if (scene < 0 || scene >= kMapPalingScenes) {
       Refuse(kCall, "scene outside the map paling flags");
       return std::nullopt;
     }
-    return VS::State::stateFlags.map_paling[currentScene] != 0;
+    return VS::State::stateFlags.map_paling[scene] != 0;
   }
 
   void DrawButton(Framework::ButtonIcon button, std::int32_t x,
@@ -504,12 +511,16 @@ class LiveControlsHost final : public ControlsHost {
 
   void DrawCompass(std::int32_t x, std::int32_t y,
                    std::int32_t angle) override {
-    LiveDrawCompass(x, y, angle);
+    LiveCompassHost host;
+    StoreCompassBounds(::VS::Menu::map::DrawCompass(
+        host, x, y, angle, camera_angle_z_.value_or(cameraAngles.vz)));
   }
 
  private:
   static constexpr std::string_view kCall = "DrawControls";
   Framework::Context* context_;
+  std::optional<std::int32_t> current_scene_;
+  std::optional<std::int32_t> camera_angle_z_;
 
   [[nodiscard]] static std::uint32_t* LegendEntry() {
     std::uint32_t* entry = Render::LiveFrameOrderingEntry(
@@ -601,6 +612,19 @@ void LiveDrawControlsContext(Framework::Context& context) {
   LiveControlsHost host(&context);
   static_cast<void>(DrawControls(host, state, frame));
   uiAnimationState = state.animation_state;
+  legendOffset = state.x_offset;
+}
+
+void LiveDrawControlsContextOwned(Framework::Context& context,
+                                  SceneMapView& view) {
+  ControlsState state{.animation_state = view.ui_animation_state,
+                      .x_offset = legendOffset};
+  const ControlsFrame frame{.hide_ui = view.trigger_hide_ui != 0,
+                            .commands_state = view.menu_commands_state,
+                            .compass_angle = view.camera_angles.y};
+  LiveControlsHost host(&context, view.current_scene, view.camera_angles.z);
+  static_cast<void>(DrawControls(host, state, frame));
+  view.ui_animation_state = state.animation_state;
   legendOffset = state.x_offset;
 }
 
