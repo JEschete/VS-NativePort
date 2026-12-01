@@ -330,7 +330,11 @@ struct InventoryScreenInstance {
   std::uint8_t step = 0;
 };
 OwnedScreen<InventoryScreenInstance> inventoryScreen;
-OwnedScreen<Status::StatusTerminalState> statusScreen;
+struct StatusScreenInstance {
+  Status::StatusTerminalState screen{};
+  Status::TerminalFrame frame{};
+};
+OwnedScreen<StatusScreenInstance> statusScreen;
 OwnedScreen<Options::Screen> optionsScreen;
 OwnedScreen<Rename::Screen> renameScreen;
 OwnedScreen<map::MapScreenInstance> mapScreen;
@@ -1178,13 +1182,14 @@ class LiveHost final : public Host {
       statusScreen.Destroy();
       return 0;
     }
-    Status::StatusTerminalState* current = statusScreen.Get();
+    StatusScreenInstance* current = statusScreen.Get();
     if (current == nullptr) current = &statusScreen.Enter();
     int result = 0;
     {
       const CallOutScope scope;
       result = Status::LiveUpdateOwnedStatusTerminal(
-          *current, reinterpret_cast<std::uint8_t*>(&entry_state));
+          current->screen, current->frame,
+          reinterpret_cast<std::uint8_t*>(&entry_state));
     }
     frameworkState.submenu_states[index] = Byte(entry_state);
     if (result != 0) {
@@ -1737,7 +1742,7 @@ void DestroyLiveMenuScreens() {
 bool DrainLiveMapScreen() { return DrainMapScreenOwner(); }
 
 void ResetLiveStatusScreenState() {
-  if (Status::StatusTerminalState* current = statusScreen.Get()) {
+  if (StatusScreenInstance* current = statusScreen.Get()) {
     *current = {};
   }
 }
