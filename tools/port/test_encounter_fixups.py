@@ -4862,6 +4862,30 @@ VS::Core::Memory::CopyAlignedWords(s1, VS::Field::gimmickInstances[arg0->dataAdd
             with self.subTest(function=function):
                 self.assertNotIn(identifier, copy_fixups.FIXES)
                 self.assertIn(f"void {function}(", source)
+        framework_live = "".join(
+            (root / "Native/Game/src/Menu/Framework/FrameworkLive.cpp")
+            .read_text(encoding="utf-8")
+            .split()
+        )
+        rename_live = "".join(
+            (root / "Native/Game/src/Menu/RenameLive.cpp")
+            .read_text(encoding="utf-8")
+            .split()
+        )
+        branch = framework_live.index("if(submenu==Submenu::kRename)")
+        call_out = framework_live.index(
+            "constCallOutScopescope;switch(submenu)", branch
+        )
+        self.assertLess(branch, call_out)
+        self.assertIn(
+            "returnRename::RunLiveScreen(ctx,renameScreen,state_index&kSubmenuStateMask);",
+            framework_live,
+        )
+        self.assertIn(
+            "Framework::ApplyScreenExit(ctx,state_index,{.outcome=Framework::ScreenOutcome::kReturn,"
+            ".screen=Framework::Submenu::kRename});",
+            rename_live,
+        )
 
     def test_workshop_choices_are_owned_typed_part_lists(self):
         # #276 slice 49: the six MENUC part lists are hand-maintained; they build their rows in a bounded

@@ -71,6 +71,7 @@ constexpr char kWeaponMenu = 13;
 class LiveHost final : public Host {
  public:
   explicit LiveHost(State& state) : state_(state) {}
+  LiveHost(Framework::Context& ctx, State& state) : ctx_(&ctx), state_(state) {}
 
   void Refuse(std::string_view what) override {
     VS::Core::LogWarn("menu.rename", "{}", what);
@@ -79,13 +80,18 @@ class LiveHost final : public Host {
     return {reinterpret_cast<const std::uint8_t*>(renderRenameMenuStrings),
             sizeof renderRenameMenuStrings};
   }
-  Framework::Buttons Input() override { return Framework::LiveButtons(); }
+  Framework::Buttons Input() override {
+    return ctx_ != nullptr ? ctx_->host.Input() : Framework::LiveButtons();
+  }
   void PlaySound(MenuSound sound) override { PlayMenuSound(sound); }
   void PlaySoundEffect(int effect) override {
     Audio::LivePlaySfxCentered(kMenuSoundChannelGroup, effect);
   }
 
   Render::PacketQueue& Queue(Framework::Layer layer) override {
+    if (ctx_ != nullptr) {
+      return ctx_->host.Queue(layer);
+    }
     return queue_.emplace(Chain(layer));
   }
   void DrawGlyph(std::uint8_t glyph, int x, int y,
@@ -100,50 +106,120 @@ class LiveHost final : public Host {
   void SetFontStyle(int style) override { Render::SetLiveMenuFontStyle(style); }
   void DrawCompactText(std::string_view text, std::uint32_t position,
                        std::uint32_t color) override {
+    if (ctx_ != nullptr) {
+      ctx_->host.DrawCompactText(
+          {.base = Framework::LayerBase::kOverlay, .slot = 0}, text, position,
+          color);
+      return;
+    }
     const std::string terminated(text);
     Render::DrawLiveCompactTextColor(terminated.c_str(),
                                      static_cast<int>(position),
                                      static_cast<int>(color), nullptr);
   }
   void DrawButtonIcon(Framework::ButtonIcon button, int x, int y) override {
+    if (ctx_ != nullptr) {
+      Framework::DrawButtonIcon(
+          *ctx_, button, x, y,
+          {.base = Framework::LayerBase::kOverlay, .slot = 0});
+      return;
+    }
     Framework::DrawLiveButtonIcon(button, x, y, nullptr);
   }
   std::uint32_t GradientStopColor(std::uint32_t gradient,
                                   std::uint32_t color_index,
                                   int brightness) override {
+    if (ctx_ != nullptr) {
+      return Framework::GradientStopColor(*ctx_, gradient, color_index,
+                                          brightness);
+    }
     return static_cast<std::uint32_t>(
         Framework::LiveGradientStopColor(gradient, color_index, brightness));
   }
   int DrawCursor(int step, std::uint32_t position) override {
+    if (ctx_ != nullptr) {
+      return Framework::DrawCursor(*ctx_, static_cast<std::uint32_t>(step),
+                                   position);
+    }
     return Framework::DrawLiveCursor(static_cast<std::uint32_t>(step),
                                      static_cast<int>(position));
   }
   int DrawMainMenuCursor(int step, int position) override {
+    if (ctx_ != nullptr) {
+      return Framework::DrawMainMenuCursor(*ctx_, step, position);
+    }
     return Framework::DrawLiveMainMenuCursor(step, position);
   }
 
-  bool RowsIdle() override { return Framework::AreLiveMenuRowsIdle() != 0; }
+  bool RowsIdle() override {
+    return ctx_ != nullptr ? Framework::AreMenuRowsIdle(*ctx_)
+                           : Framework::AreLiveMenuRowsIdle() != 0;
+  }
   Framework::MenuRow& SetMenuItem(const Framework::RowPlacement& placement,
                                   std::span<const std::uint8_t> text) override {
+    if (ctx_ != nullptr) {
+      return Framework::SetMenuItem(*ctx_, placement, text);
+    }
     return Framework::SetLiveMenuItemText(placement, text);
   }
   Framework::MenuRow& MenuItem(int row) override {
+    if (ctx_ != nullptr) {
+      return Framework::MenuItem(*ctx_, row);
+    }
     return Framework::LiveMenuRow(row);
   }
-  void FlyOutRowRight(int row) override { Framework::FlyOutLiveRowRight(row); }
-  void FlyOutRowLeft(int row) override { Framework::FlyOutLiveRowLeft(row); }
+  void FlyOutRowRight(int row) override {
+    if (ctx_ != nullptr) {
+      Framework::FlyOutRowRight(*ctx_, row);
+    } else {
+      Framework::FlyOutLiveRowRight(row);
+    }
+  }
+  void FlyOutRowLeft(int row) override {
+    if (ctx_ != nullptr) {
+      Framework::FlyOutRowLeft(*ctx_, row);
+    } else {
+      Framework::FlyOutLiveRowLeft(row);
+    }
+  }
   std::span<const std::uint8_t> RowAnimationSteps() override {
+    if (ctx_ != nullptr) {
+      return ctx_->tables.row_animation_steps;
+    }
     return VS::Menu::Framework::rowAnimationSteps;
   }
 
   void DismissInformationBox() override {
+    if (ctx_ != nullptr) {
+      Framework::DismissInformationBox(*ctx_);
+      return;
+    }
     Framework::DismissLiveInformationBox();
   }
   void InitializeInformationBox() override {
+    if (ctx_ != nullptr) {
+      Framework::InitializeInformationBox(*ctx_);
+      return;
+    }
     Framework::InitializeLiveInformationBox();
   }
   void ShowConfirmPrompt(std::span<const std::uint8_t> name,
                          std::span<const std::uint8_t> prompt) override {
+    if (ctx_ != nullptr) {
+      ctx_->host.InitInformationBox(InformationHeader::kCaution);
+      state_.prompt_name.fill(Render::kTextTerminator);
+      std::memcpy(state_.prompt_name.data(), name.data(),
+                  std::min(name.size(), kNameBytes));
+      ctx_->host.SetStringArgument(state_.prompt_name);
+      std::array<std::uint8_t, Framework::kStringBufferBytes> message{};
+      if (!Render::FormatEncodedText(message, prompt,
+                                     VS::Battle::LiveEncodedTextArguments())) {
+        Refuse("rename prompt does not fit the menu's information message");
+        message[0] = Render::kTextTerminator;
+      }
+      Framework::SetInformationMessage(*ctx_, message);
+      return;
+    }
     VS::Menu::InitLiveInformationTextBox(InformationHeader::kCaution);
     state_.prompt_name.fill(Render::kTextTerminator);
     std::memcpy(state_.prompt_name.data(), name.data(),
@@ -165,13 +241,28 @@ class LiveHost final : public Host {
     Framework::SetLiveInformationMessage(VS::Menu::Framework::stringBuf);
   }
   void DismissConfirmPrompt() override {
+    if (ctx_ != nullptr) {
+      Framework::DismissInformationBox(*ctx_);
+      return;
+    }
     VS::Menu::DismissLiveTextBox(kInformationTextBox);
   }
   void ReturnToMenu() override {
+    if (ctx_ != nullptr) {
+      ctx_->state.control.current_menu = kWeaponMenu;
+      return;
+    }
     VS::Menu::Framework::menuState.control.current_menu = kWeaponMenu;
   }
 
   std::optional<Request> RenameRequest() override {
+    if (ctx_ != nullptr) {
+      const std::span<const std::uint8_t> strings = ctx_->host.Strings();
+      if (strings.size() < 2) {
+        return std::nullopt;
+      }
+      return Request{.edit_existing = strings[0] == 1, .weapon = strings[1]};
+    }
     if (VS::Menu::Framework::stringBuf == nullptr) {
       return std::nullopt;
     }
@@ -238,24 +329,35 @@ class LiveHost final : public Host {
     return nullptr;
   }
 
+  Framework::Context* ctx_ = nullptr;
   std::optional<Render::LivePacketQueue> queue_;
   State& state_;
 };
 }  // namespace
 
-int RunLiveScreen(Framework::OwnedScreen<Screen>& screen,
-                  std::uint8_t& entry_step) {
+int RunLiveScreen(Framework::Context& ctx,
+                  Framework::OwnedScreen<Screen>& screen, int state_index) {
+  if (state_index < 0 || static_cast<std::size_t>(state_index) >=
+                             ctx.state.submenu_states.size()) {
+    ctx.host.Refuse("rename state index outside the menu");
+    return 0;
+  }
   Screen* current = screen.Get();
   if (current == nullptr) {
-    current = &screen.Enter(entry_step);
+    current = &screen.Enter(
+        ctx.state.submenu_states[static_cast<std::size_t>(state_index)]);
   }
   ScreenFrame frame = ScreenFrame::kRunning;
   {
-    LiveHost host(current->Model());
+    LiveHost host(ctx, current->Model());
     frame = current->Update(host);
   }
   if (frame == ScreenFrame::kReturnedToWeaponMenu) {
     screen.Destroy();
+    return Framework::ApplyScreenExit(
+        ctx, state_index,
+        {.outcome = Framework::ScreenOutcome::kReturn,
+         .screen = Framework::Submenu::kRename});
   }
   return 0;
 }

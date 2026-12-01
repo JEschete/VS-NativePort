@@ -1022,6 +1022,12 @@ class LiveHost final : public Host {
       return Options::RunLiveScreen(ctx, optionsScreen,
                                     state_index & kSubmenuStateMask);
     }
+    if (submenu == Submenu::kRename) {
+      const Tables tables = LiveTables();
+      Context ctx{.state = frameworkState, .host = *this, .tables = tables};
+      return Rename::RunLiveScreen(ctx, renameScreen,
+                                   state_index & kSubmenuStateMask);
+    }
     char& state = submenuStates[state_index & kSubmenuStateMask];
     auto* const bytes = reinterpret_cast<std::uint8_t*>(&state);
     const CallOutScope scope;
@@ -1076,7 +1082,7 @@ class LiveHost final : public Host {
       case Submenu::kContainer:
         return VS::Menu::container::LiveUpdateScreen(bytes);
       case Submenu::kRename:
-        return VS::Menu::Rename::RunLiveScreen(renameScreen, *bytes);
+        break;
       case Submenu::kSetup:
         return VS::Menu::Setup::UpdateLiveSetup(*bytes);
       case Submenu::kLoot:
