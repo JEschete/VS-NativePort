@@ -2,17 +2,15 @@
 
 ## Current state
 
-Code revision: `77adfddcd8de9f6a545a742061622ccc118efc0c` ([CI](https://github.com/JEschete/VS-NativePort/actions/runs/46482398255) green).
+Code revision: `e576b8c5f5fc16f17860de75be908253a105e87a` ([CI](https://github.com/JEschete/VS-NativePort/actions/runs/46567174622) green).
 
-[#58](https://github.com/JEschete/VS-NativePort/issues/58) is complete for the native save persistence slice:
-- `Content::ItemCatalog` holds immutable item definitions from `catalogs/items/*.csv`.
-- `Items::InventoryModel` holds mutable instances behind generation-checked `ItemHandle`s, with explicit delivery,
-  removal, equipment and update operations. Capacities are `InventoryPolicy` values with unchanged defaults.
-- Native saves are version 5 (version 6 for a clear save) and store catalog definition IDs. Version 3 and 4 saves
-  convert on load. Unknown definitions, broken links and over-capacity lists are refused.
+[#59](https://github.com/JEschete/VS-NativePort/issues/59) is complete:
+- Event VM opcode handlers return typed `ScriptFlow` results from constinit tables; script offsets are bounds-checked.
+- VM state is a host-owned `Event::ScriptExecution`. `CancelLiveScriptExecution()` stops every thread and clears it;
+  `ResetLiveScriptRuntime()` cancels and unmounts sources on session transitions. The VM globals are retired.
 
-Evidence is on the [issue](https://github.com/JEschete/VS-NativePort/issues/58#issuecomment-7287760915): tests, Debug
-and Release controller load, save, re-entry and failure runs, and the v3 → v5 record comparison.
+Evidence is on the [issue](https://github.com/JEschete/VS-NativePort/issues/59#issuecomment-7299554759): tests,
+regression baseline, and Debug and Release prologue, skip and soft-reset re-entry runs.
 
 ## Work in progress
 
@@ -36,8 +34,8 @@ maintained-code priorities say otherwise.
   action-state and stat bindings.
 - [#488](https://github.com/JEschete/VS-NativePort/issues/488): the overlay arena keeps the original's overlapping slot
   offsets (EC-05).
-- [#59](https://github.com/JEschete/VS-NativePort/issues/59): only the trace observation is fixed; typed VM step results,
-  bounded script views and owned cancellable execution remain.
+- After a soft reset, re-entered prologue captures differ from the first run in an animated sprite and background
+  effect pixels while the event VM timeline matches exactly; this is presentation timing outside the VM.
 - Release Desktop builds write no frame trace or detailed log by design (`kEnableDetailedGameLogging`), so Release
   controller evidence is files and captures matched to Debug.
 
