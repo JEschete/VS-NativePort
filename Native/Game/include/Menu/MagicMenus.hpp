@@ -109,7 +109,8 @@ class MenuHost {
   virtual bool AtSavePoint() = 0;
   virtual bool SetSchoolTitle(School school, TextRef text, int width) = 0;
   virtual bool CreateHeader() = 0;
-  virtual std::optional<int> RunSchool(School school, unsigned int init) = 0;
+  virtual std::optional<int> RunSchool(School school, unsigned int init,
+                                       SpellMenuState& state) = 0;
   virtual int RunTeleport(int init) = 0;
   virtual void SetActionSelection(std::int32_t action) = 0;
   virtual void SetAbilityType(std::uint8_t type) = 0;

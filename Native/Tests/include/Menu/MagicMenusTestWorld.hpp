@@ -68,6 +68,7 @@ class World final : public MenuHost {
   std::array<bool, 3> at_save_point{true, true, true};
   std::size_t save_point_query = 0;
   std::int32_t child_result = 0;
+  std::optional<SpellMenuStep> school_step_after_run;
   std::int32_t teleport_result = 0;
   std::int32_t action = 0;
   std::int16_t selection_kind = 0;
@@ -228,9 +229,11 @@ class World final : public MenuHost {
     }
     return !refuse_header;
   }
-  std::optional<int> RunSchool(School school, unsigned int init) override {
+  std::optional<int> RunSchool(School school, unsigned int init,
+                               SpellMenuState& state) override {
     Record({17, static_cast<int>(school), init,
             caller_state != nullptr ? *caller_state : 0});
+    if (school_step_after_run) state.step = *school_step_after_run;
     if (refuse_child) {
       Refuse("child refused");
       return std::nullopt;

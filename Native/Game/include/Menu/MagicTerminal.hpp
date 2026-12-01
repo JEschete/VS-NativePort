@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <cstdint>
 #include <optional>
 
@@ -7,7 +8,13 @@
 
 // NOLINTNEXTLINE(readability-identifier-naming): established subsystem API.
 namespace VS::Menu::Magic {
+struct ScreenState {
+  std::uint8_t step = 0;
+  std::array<SpellMenuState, kSchoolCount> schools{};
+};
+
 // decomp: vs_menu0_exec (src/MENU/MENU0.PRG/15AC.c:166).
-// The caller owns the state byte. Nested menu writes remain visible.
-std::optional<int> Update(std::uint8_t& state, MenuHost& host);
+// The caller owns the top-level and per-school state. Nested menu writes
+// remain visible.
+std::optional<int> Update(ScreenState& state, MenuHost& host);
 }  // namespace VS::Menu::Magic

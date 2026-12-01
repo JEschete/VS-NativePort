@@ -49,7 +49,7 @@ constexpr int kTitleFirstRow = 10;
 constexpr int kTitleX = 320;
 constexpr int kTitleY = 34;
 constexpr int kTitleBackgroundWidth = 8;
-std::array<SpellMenuState, kSchoolCount> schoolMenus{};
+ScreenState legacyScreenState{};
 std::uint64_t refusals = 0;
 
 void Refuse(std::string_view reason) {
@@ -274,16 +274,17 @@ class LiveHost final : public MenuHost {
     CreateHeaderLive();
     return true;
   }
-  std::optional<int> RunSchool(School school, unsigned int init) override {
+  std::optional<int> RunSchool(School school, unsigned int init,
+                               SpellMenuState& state) override {
     switch (school) {
       case School::kWarlock:
-        return UpdateWarlockMenu(init, schoolMenus[0], *this);
+        return UpdateWarlockMenu(init, state, *this);
       case School::kShaman:
-        return UpdateShamanMenu(init, schoolMenus[1], *this);
+        return UpdateShamanMenu(init, state, *this);
       case School::kSorcerer:
-        return UpdateSorcererMenu(init, schoolMenus[2], *this);
+        return UpdateSorcererMenu(init, state, *this);
       case School::kEnchanter:
-        return UpdateEnchanterMenu(init, schoolMenus.back(), *this);
+        return UpdateEnchanterMenu(init, state, *this);
     }
     Refuse("Magic school dispatch is invalid");
     return std::nullopt;
@@ -354,7 +355,9 @@ class LiveHost final : public MenuHost {
 
 int RunLiveSchool(School school, unsigned int init) {
   LiveHost host;
-  const auto result = host.RunSchool(school, init);
+  const auto index = static_cast<std::size_t>(school);
+  const auto result =
+      host.RunSchool(school, init, legacyScreenState.schools[index]);
   // The legacy ABI has no error result. Refusals have already been reported;
   // hold the menu pending rather than returning a success or cancel action.
   return result ? *result : 0;
@@ -386,11 +389,19 @@ int UpdateLive(std::uint8_t* state) {
     Refuse("Magic terminal state pointer is null");
     return 0;
   }
+  legacyScreenState.step = *state;
   LiveHost host;
-  const auto result = Update(*state, host);
+  const auto result = Update(legacyScreenState, host);
+  *state = legacyScreenState.step;
   return result ? *result : 0;
 }
 
-void ResetMagicMenusLiveState() { schoolMenus = {}; }
+int UpdateOwnedScreen(ScreenState& state) {
+  LiveHost host;
+  const auto result = Update(state, host);
+  return result ? *result : 0;
+}
+
+void ResetMagicMenusLiveState() { legacyScreenState = {}; }
 std::uint64_t RefusedMagicMenuCount() { return refusals; }
 }  // namespace VS::Menu::Magic

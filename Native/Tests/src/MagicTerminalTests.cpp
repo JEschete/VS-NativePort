@@ -374,11 +374,12 @@ TEST_CASE(
 
 TEST_CASE("F02600 inactive and unknown state bytes do not dispatch",
           "[magic-terminal][F02600]") {
-  std::uint8_t state = GENERATE(0, 1, 2, 18, 255);
+  magic::ScreenState state{
+      .step = static_cast<std::uint8_t>(GENERATE(0, 1, 2, 18, 255))};
   World world;
-  const auto original = state;
+  const auto original = state.step;
   CHECK(magic::Update(state, world) == 0);
-  CHECK(state == original);
+  CHECK(state.step == original);
   CHECK(world.calls.empty());
 }
 
@@ -386,7 +387,7 @@ TEST_CASE(
     "F02600 submenu uses locked descriptions and teleport save-point "
     "restrictions",
     "[magic-terminal][F02600]") {
-  std::uint8_t state = 4;
+  magic::ScreenState state{.step = 4};
   World world;
   world.schools[2] = false;
   world.teleport_availability = GENERATE(1, 2, 255);
@@ -400,12 +401,12 @@ TEST_CASE(
   CHECK(world.rows[4].description.index ==
         (world.teleport_availability == 2 ? 144 : 106));
   CHECK(world.cursor_setting == 255);
-  CHECK(state == 5);
+  CHECK(state.step == 5);
 }
 
 TEST_CASE("F02600 teleport description preserves repeated live-query ordering",
           "[magic-terminal][F02600]") {
-  std::uint8_t state = 3;
+  magic::ScreenState state{.step = 3};
   World world;
   world.teleport_availability = 2;
   world.at_save_point = {false, true, false};
@@ -419,18 +420,18 @@ TEST_CASE("F02600 teleport description preserves repeated live-query ordering",
 TEST_CASE("F02600 shortcuts publish their state before nested school calls",
           "[magic-terminal][F02600]") {
   const auto school = GENERATE(0U, 1U, 2U, 3U);
-  std::uint8_t state = 3;
+  magic::ScreenState state{.step = 3};
   World world;
   world.shortcut = static_cast<std::uint8_t>(school + 1);
-  world.caller_state = &state;
+  world.caller_state = &state.step;
   world.callback = [&](int code) {
     if (code == 17) {
-      state = 200;
+      state.step = 200;
       world.action = 999;
     }
   };
   CHECK(magic::Update(state, world) == 0);
-  CHECK(state == 200);
+  CHECK(state.step == 200);
   CHECK(world.action == 999);
   CHECK((world.calls.back() ==
          std::vector<std::int64_t>{17, school, 1, 7 + school * 2}));
@@ -440,17 +441,17 @@ TEST_CASE(
     "F02600 resumed schools publish the return state after their init call",
     "[magic-terminal][F02600]") {
   const auto school = GENERATE(0U, 1U, 2U, 3U);
-  auto state = static_cast<std::uint8_t>(6 + school * 2);
+  magic::ScreenState state{.step = static_cast<std::uint8_t>(6 + school * 2)};
   World world;
-  world.caller_state = &state;
+  world.caller_state = &state.step;
   world.callback = [&](int code) {
     if (code == 17) {
-      state = 200;
+      state.step = 200;
       world.current_menu = 211;
     }
   };
   CHECK(magic::Update(state, world) == 0);
-  CHECK(state == 7 + school * 2);
+  CHECK(state.step == 7 + school * 2);
   CHECK(world.current_menu == 211);
   CHECK((world.calls.back() ==
          std::vector<std::int64_t>{17, school, 2, 6 + school * 2}));
@@ -459,12 +460,12 @@ TEST_CASE(
 TEST_CASE("F02600 submenu selection routes all schools and teleport",
           "[magic-terminal][F02600]") {
   const auto row = GENERATE(0, 1, 2, 3, 4);
-  std::uint8_t state = 5;
+  magic::ScreenState state{.step = 5};
   World world;
   world.selected_row = row;
-  world.caller_state = &state;
+  world.caller_state = &state.step;
   CHECK(magic::Update(state, world) == 0);
-  CHECK(state == (row == 4 ? 14 : 7 + row * 2));
+  CHECK(state.step == (row == 4 ? 14 : 7 + row * 2));
   CHECK(world.calls.back()[0] == (row == 4 ? 18 : 17));
 }
 
@@ -472,11 +473,11 @@ TEST_CASE(
     "F02600 cancellation and wrapped selections preserve distinct exit flows",
     "[magic-terminal][F02600]") {
   const int selected = GENERATE(-1, -2, -3, std::numeric_limits<int>::max());
-  std::uint8_t state = 5;
+  magic::ScreenState state{.step = 5};
   World world;
   world.selected_row = selected;
   CHECK(magic::Update(state, world) == 0);
-  CHECK(state == (selected == -1 ? 5 : (selected == -3 ? 17 : 15)));
+  CHECK(state.step == (selected == -1 ? 5 : (selected == -3 ? 17 : 15)));
 }
 
 TEST_CASE(
@@ -484,7 +485,7 @@ TEST_CASE(
     "type",
     "[magic-terminal][F02600]") {
   const auto school = GENERATE(0U, 1U, 2U, 3U);
-  auto state = static_cast<std::uint8_t>(7 + school * 2);
+  magic::ScreenState state{.step = static_cast<std::uint8_t>(7 + school * 2)};
   World world;
   world.child_result = 255;
   world.callback = [&](int code) {
@@ -498,25 +499,26 @@ TEST_CASE(
   CHECK(world.ability_type == 6 + school * 2);
   CHECK(world.return_menu == 211);
   CHECK(world.selection_kind == 123);
-  CHECK(state == 16);
+  CHECK(state.step == 16);
 }
 
 TEST_CASE("F02600 school pending back and quit results do not execute actions",
           "[magic-terminal][F02600]") {
-  std::uint8_t state = GENERATE(7, 9, 11, 13);
-  const auto before = state;
+  magic::ScreenState state{
+      .step = static_cast<std::uint8_t>(GENERATE(7, 9, 11, 13))};
+  const auto before = state.step;
   World world;
   world.child_result = GENERATE(0, -1, -2, std::numeric_limits<int>::min());
   CHECK(magic::Update(state, world) == 0);
   CHECK(
-      state ==
+      state.step ==
       (world.child_result == 0 ? before : (world.child_result == -2 ? 17 : 4)));
   CHECK(world.action == 0);
 }
 
 TEST_CASE("F02600 execution reads the menu after the readiness callback",
           "[magic-terminal][F02600]") {
-  std::uint8_t state = 16;
+  magic::ScreenState state{.step = 16};
   World world;
   world.current_menu = 9;
   world.callback = [&](int code) {
@@ -525,7 +527,7 @@ TEST_CASE("F02600 execution reads the menu after the readiness callback",
     }
   };
   CHECK(magic::Update(state, world) == 1);
-  CHECK(state == 0);
+  CHECK(state.step == 0);
   CHECK(world.return_menu == 255);
   CHECK(world.current_menu == 1);
   CHECK(world.selection_kind == 7);
@@ -534,7 +536,7 @@ TEST_CASE("F02600 execution reads the menu after the readiness callback",
 TEST_CASE(
     "F02600 teleport keeps packed return bits and distinct selection kind",
     "[magic-terminal][F02600]") {
-  std::uint8_t state = 14;
+  magic::ScreenState state{.step = 14};
   World world;
   world.teleport_result = std::numeric_limits<int>::max();
   world.ability_type = 255;
@@ -542,27 +544,29 @@ TEST_CASE(
   CHECK(world.action == std::numeric_limits<int>::max() - 1);
   CHECK(world.selection_kind == 10);
   CHECK(world.ability_type == 255);
-  CHECK(state == 17);
+  CHECK(state.step == 17);
 }
 
 TEST_CASE("F02600 exit gates retain state until rows are idle",
           "[magic-terminal][F02600]") {
-  std::uint8_t state = GENERATE(15, 16, 17);
-  const auto before = state;
+  magic::ScreenState state{.step =
+                               static_cast<std::uint8_t>(GENERATE(15, 16, 17))};
+  const auto before = state.step;
   World world;
   world.idle = false;
   CHECK(magic::Update(state, world) == 0);
-  CHECK(state == before);
+  CHECK(state.step == before);
   world.idle = true;
   CHECK(magic::Update(state, world) == 1);
-  CHECK(state == 0);
+  CHECK(state.step == 0);
   CHECK(world.current_menu == (before == 15 ? 0 : 1));
 }
 
 TEST_CASE("F02600 refuses malformed sources and does not mask child failures",
           "[magic-terminal][F02600]") {
   const int failure = GENERATE(0, 1, 2, 3, 4, 5);
-  std::uint8_t state = failure == 0 ? 3 : (failure < 3 ? 4 : 6);
+  magic::ScreenState state{.step = static_cast<std::uint8_t>(
+                               failure == 0 ? 3 : (failure < 3 ? 4 : 6))};
   World world;
   world.shortcut = failure == 0 ? 255 : 0;
   world.string_count = failure == 1 ? 0 : world.strings.size();
@@ -571,10 +575,24 @@ TEST_CASE("F02600 refuses malformed sources and does not mask child failures",
   world.refuse_header = failure == 3;
   world.refuse_title = failure == 4;
   world.refuse_child = failure == 5;
-  const auto original = state;
+  const auto original = state.step;
   CHECK_FALSE(magic::Update(state, world));
-  CHECK(state == original);
+  CHECK(state.step == original);
   CHECK(world.refusals.size() == 1);
+}
+
+TEST_CASE("Magic terminal keeps school state per owned screen",
+          "[magic-terminal][menu-screen]") {
+  magic::ScreenState first{.step = 3};
+  magic::ScreenState second{.step = 3};
+  World world;
+  world.shortcut = 1;
+  world.school_step_after_run = SpellMenuStep::kRanks;
+
+  CHECK(magic::Update(first, world) == 0);
+  CHECK(first.step == 7);
+  CHECK(first.schools[0].step == SpellMenuStep::kRanks);
+  CHECK(second.schools[0].step == SpellMenuStep::kInit);
 }
 
 TEST_CASE("F02600 live null state is reported rather than dereferenced",

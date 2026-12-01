@@ -321,6 +321,7 @@ State frameworkState;
 // The framework-owned screens (Screen.hpp); InitGameInterface and a scene
 // change destroy them.
 OwnedScreen<break_arts::Screen> breakArtsScreen;
+OwnedScreen<Magic::ScreenState> magicScreen;
 OwnedScreen<Options::Screen> optionsScreen;
 OwnedScreen<Rename::Screen> renameScreen;
 OwnedScreen<BattleAbilities::UnlockNotificationScreen> unlockNotificationScreen;
@@ -547,6 +548,7 @@ int RunOwnedGameOverScreen(int state_index) {
 void ResetLoadedSubmenu(int lba) {
   switch (lba) {
     case Locate("MENU/MENU0.PRG").lba:
+      magicScreen.Destroy();
       Magic::ResetMagicMenusLiveState();
       Magic::ResetTeleportMenuLiveState();
       break;
@@ -1110,12 +1112,35 @@ class LiveHost final : public Host {
     if (submenu == Submenu::kGameOver) {
       return RunOwnedGameOverScreen(state_index);
     }
+    if (submenu == Submenu::kMagic) {
+      const auto index =
+          static_cast<std::size_t>(state_index & kSubmenuStateMask);
+      char& entry_state = submenuStates[index];
+      if (entry_state == 0) {
+        magicScreen.Destroy();
+        return 0;
+      }
+      Magic::ScreenState* current = magicScreen.Get();
+      if (current == nullptr) {
+        current = &magicScreen.Enter();
+        current->step = Byte(entry_state);
+      }
+      int result = 0;
+      {
+        const CallOutScope scope;
+        result = Magic::UpdateOwnedScreen(*current);
+      }
+      if (result != 0) {
+        entry_state = 0;
+        frameworkState.submenu_states[index] = 0;
+        magicScreen.Destroy();
+      }
+      return result;
+    }
     char& state = submenuStates[state_index & kSubmenuStateMask];
     auto* const bytes = reinterpret_cast<std::uint8_t*>(&state);
     const CallOutScope scope;
     switch (submenu) {
-      case Submenu::kMagic:
-        return Magic::UpdateLive(bytes);
       case Submenu::kBattleAbilities:
         return BattleAbilities::LiveUpdateAbilityScreen(bytes);
       case Submenu::kInventory:
@@ -1179,6 +1204,8 @@ class LiveHost final : public Host {
         return Loot::UpdateLiveLootScreen(bytes);
       case Submenu::kContainerSave:
         return RunOwnedContainerSaveScreen(state);
+      case Submenu::kMagic:
+        break;
       case Submenu::kOptions:
       case Submenu::kRename:
       case Submenu::kGameOver:
@@ -1190,6 +1217,7 @@ class LiveHost final : public Host {
 
   void DestroyScreens() override {
     breakArtsScreen.Destroy();
+    magicScreen.Destroy();
     optionsScreen.Destroy();
     renameScreen.Destroy();
     unlockNotificationScreen.Destroy();
@@ -1518,6 +1546,7 @@ void ResumeLiveAfterActionSelection() {
 
 void DestroyLiveMenuScreens() {
   breakArtsScreen.Destroy();
+  magicScreen.Destroy();
   optionsScreen.Destroy();
   renameScreen.Destroy();
   unlockNotificationScreen.Destroy();

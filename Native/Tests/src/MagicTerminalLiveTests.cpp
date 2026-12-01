@@ -129,6 +129,7 @@ struct MagicLiveFixture : equipment_detail_tests::LiveFixture {
   }
   ~MagicLiveFixture() {
     CloseList();
+    framework::DestroyLiveMenuScreens();
     magic::ResetMagicMenusLiveState();
     magic::ResetTeleportMenuLiveState();
     framework::ResetLiveMainMenuStatics();
@@ -288,6 +289,24 @@ TEST_CASE("Magic outer module ABI publishes categories through its caller byte",
   CHECK(VS::Menu::Framework::subMenuRowCount == 4);
   CHECK(fixture.FirstItem().name[0] == 1);
   CHECK(magic::RefusedMagicMenuCount() == refusals);
+}
+
+TEST_CASE("Magic framework path owns its step outside the submenu byte",
+          "[magic-terminal-live][menu-screen]") {
+  MagicLiveFixture fixture;
+  constexpr int kStateIndex = 0;
+  VS::Menu::Framework::submenuStates[kStateIndex] = 3;
+
+  CHECK(framework::RunLiveSubmenu(static_cast<int>(framework::Submenu::kMagic),
+                                  kStateIndex) == 0);
+  CHECK(VS::Menu::Framework::submenuStates[kStateIndex] == 3);
+  CHECK(VS::Menu::Framework::subMenuRowCount == 4);
+
+  VS::Menu::Framework::submenuStates[kStateIndex] = 15;
+  CHECK(framework::RunLiveSubmenu(static_cast<int>(framework::Submenu::kMagic),
+                                  kStateIndex) == 0);
+  CHECK(VS::Menu::Framework::submenuStates[kStateIndex] == 15);
+  CHECK(VS::Menu::Framework::subMenuRowCount == 4);
 }
 
 TEST_CASE("MENU0 completion and cold sessions restart every school owner",
