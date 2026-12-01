@@ -1,6 +1,7 @@
 #pragma once
 
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <span>
 
@@ -34,6 +35,13 @@ struct MapBackgroundLoad {
   std::int32_t step = 0;
 };
 
+struct MapInitialSceneRead {
+  VS::Content::DiscQueueSlot* request = nullptr;
+  std::uint64_t generation = 0;
+  void* destination = nullptr;
+  std::size_t bytes = 0;
+};
+
 struct MapScreenResources {
   void* background = nullptr;
   bool field_hidden = false;
@@ -57,6 +65,7 @@ struct MapScreenInstance {
   std::array<std::int32_t, kSceneCount> scene_rows{};
   std::int32_t current_map_row = -1;
   MapBackgroundLoad background_load;
+  MapInitialSceneRead initial_scene_read;
   bool menu_state_initialized = false;
   std::uint8_t step = 0;
 };

@@ -3862,11 +3862,11 @@ int func_800F9800(void) {
             (root / r"Native\Game\src\Menu\MapLoadingLive.cpp").read_text(encoding="utf-8").split()
         )
         self.assertIn(
-            "background.request=Content::CompleteLiveRefusedDiscRequest(&background.file,background.image);",
+            "state_.request=Content::CompleteLiveRefusedDiscRequest(&state_.file,state_.image);",
             map_loading_live,
         )
         self.assertIn(
-            "sceneCdQueueSlot=Content::CompleteLiveRefusedDiscRequest(file_,VS::Battle::sceneBuffer);",
+            "state_.request=Content::CompleteLiveRefusedDiscRequest(file_,VS::Battle::sceneBuffer);",
             map_loading_live,
         )
         map_terminal_live = "".join(

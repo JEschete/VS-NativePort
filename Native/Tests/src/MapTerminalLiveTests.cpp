@@ -347,6 +347,15 @@ void CheckNoPendingRead() {
   CHECK(map::sceneCdQueueSlot == nullptr);
 }
 
+template <typename File>
+bool HasPendingRead(const File& file) {
+  return std::ranges::any_of(
+      VS::Content::discRequestSlots, [&file](const auto& slot) {
+        return slot.file.lba == file.lba && slot.file.size == file.size &&
+               slot.destination != nullptr;
+      });
+}
+
 void CheckNoSceneOwners() {
   CHECK(VS::Battle::sceneBuffer == nullptr);
   CHECK(map::roomNamesTable == nullptr);
@@ -1170,6 +1179,32 @@ TEST_CASE("Production framework dispatch owns Map and builds rows on Context",
   CheckFrameworkMapScreenDrained();
 }
 
+namespace {
+bool OwnedSceneReadDrainsWithScreen() {
+  map::MapScreenInstance screen;
+  const int result = map::LiveLoadSceneMapOwned(nullptr, screen);
+  const auto* const request = screen.initial_scene_read.request;
+  const bool request_matches =
+      request != nullptr &&
+      screen.initial_scene_read.destination == VS::Battle::sceneBuffer &&
+      screen.initial_scene_read.generation ==
+          content::LiveDiscRequestGeneration(request) &&
+      map::sceneCdQueueSlot == nullptr;
+  const auto file =
+      request != nullptr ? request->file : VS::Content::DiscFile{};
+  const bool released = map::ReleaseMapScreenInstance(screen);
+  return result == 0 && request_matches && released &&
+         memory::GameHeap().Empty() && VS::Battle::sceneBuffer == nullptr &&
+         map::sceneCdQueueSlot == nullptr && !HasPendingRead(file);
+}
+}  // namespace
+
+TEST_CASE("Owned Map keeps the initial scene read on its screen instance",
+          "[map-terminal-integration][map-terminal-framework][F04149]") {
+  LiveWorld world(true);
+  CHECK(OwnedSceneReadDrainsWithScreen());
+}
+
 TEST_CASE("Draining the owned Map cancels its pending background request",
           "[map-terminal-integration][map-terminal-framework][F04149]") {
   LiveWorld world(true);
@@ -1182,19 +1217,9 @@ TEST_CASE("Draining the owned Map cancels its pending background request",
       saved;
   StartFrameworkMapScreen();
   const auto background_file = Locate("MENU/MAPBG.BIN");
-  REQUIRE(std::ranges::any_of(VS::Content::discRequestSlots,
-                              [background_file](const auto& slot) {
-                                return slot.file.lba == background_file.lba &&
-                                       slot.file.size == background_file.size &&
-                                       slot.destination != nullptr;
-                              }));
+  REQUIRE(HasPendingRead(background_file));
   CheckFrameworkMapScreenDrained();
-  CHECK(std::ranges::none_of(VS::Content::discRequestSlots,
-                             [background_file](const auto& slot) {
-                               return slot.file.lba == background_file.lba &&
-                                      slot.file.size == background_file.size &&
-                                      slot.destination != nullptr;
-                             }));
+  CHECK_FALSE(HasPendingRead(background_file));
   CheckNoPendingRead();
 }
 

@@ -219,10 +219,7 @@ class LiveMenuReady final : public MenuReadyHost {
 };
 
 MapBackgroundLoad legacyBackground;
-VS::Content::DiscQueueSlot* initialSceneRequest = nullptr;
-std::uint64_t initialSceneGeneration = 0;
-void* initialSceneDestination = nullptr;
-std::size_t initialSceneBytes = 0;
+MapInitialSceneRead legacyInitialSceneRead;
 
 class LiveBackground final : public BackgroundLoadHost {
  public:
@@ -302,8 +299,9 @@ class LiveBackground final : public BackgroundLoadHost {
 
 class LiveSceneMap final : public SceneMapHost {
  public:
-  explicit LiveSceneMap(Framework::Context* context = nullptr)
-      : context_(context) {}
+  LiveSceneMap(MapInitialSceneRead& state, bool legacy,
+               Framework::Context* context = nullptr)
+      : state_(state), legacy_(legacy), context_(context) {}
 
   bool HasSceneBuffer() override { return VS::Battle::sceneBuffer != nullptr; }
   std::uint16_t CameraYaw() override {
@@ -318,40 +316,35 @@ class LiveSceneMap final : public SceneMapHost {
   }
   void AllocateSceneRead(std::int32_t scene) override {
     file_ = &kSceneArmFiles[scene];
-    sceneCdQueueSlot = Content::AllocateLiveDiscRequest(file_);
+    state_.request = Content::AllocateLiveDiscRequest(file_);
   }
   void EnqueueSceneRead() override {
-    if (sceneCdQueueSlot != nullptr) {
-      Content::EnqueueLiveDiscRequest(sceneCdQueueSlot,
-                                      VS::Battle::sceneBuffer);
+    if (state_.request != nullptr) {
+      Content::EnqueueLiveDiscRequest(state_.request, VS::Battle::sceneBuffer);
     } else {
-      sceneCdQueueSlot = Content::CompleteLiveRefusedDiscRequest(
+      state_.request = Content::CompleteLiveRefusedDiscRequest(
           file_, VS::Battle::sceneBuffer);
     }
-    initialSceneRequest = sceneCdQueueSlot;
-    initialSceneGeneration =
-        Content::LiveDiscRequestGeneration(initialSceneRequest);
-    initialSceneDestination = VS::Battle::sceneBuffer;
-    initialSceneBytes = static_cast<std::size_t>(file_->size);
+    state_.generation = Content::LiveDiscRequestGeneration(state_.request);
+    state_.destination = VS::Battle::sceneBuffer;
+    state_.bytes = static_cast<std::size_t>(file_->size);
+    if (legacy_) sceneCdQueueSlot = state_.request;
   }
   std::int32_t SceneReadState() override {
-    if (sceneCdQueueSlot == nullptr ||
-        sceneCdQueueSlot != initialSceneRequest ||
-        initialSceneGeneration == 0 ||
-        Content::LiveDiscRequestGeneration(initialSceneRequest) !=
-            initialSceneGeneration) {
+    if (state_.request == nullptr || state_.generation == 0 ||
+        Content::LiveDiscRequestGeneration(state_.request) !=
+            state_.generation) {
       Refuse("LoadSceneMap", "missing or reused scene read");
       return std::to_underlying(VS::Content::DiscRequestState::kFree);
     }
-    return std::to_underlying(sceneCdQueueSlot->state);
+    return std::to_underlying(state_.request->state);
   }
   void ReleaseSceneRead() override {
-    Content::ReleaseLiveDiscRequest(sceneCdQueueSlot);
-    sceneCdQueueSlot = nullptr;
-    initialSceneRequest = nullptr;
-    initialSceneGeneration = 0;
-    initialSceneDestination = nullptr;
-    initialSceneBytes = 0;
+    Content::ReleaseLiveDiscRequest(state_.request);
+    if (legacy_ && sceneCdQueueSlot == state_.request) {
+      sceneCdQueueSlot = nullptr;
+    }
+    state_ = {};
   }
   void ResolveRoomNames() override {
     roomNamesTable =
@@ -385,6 +378,8 @@ class LiveSceneMap final : public SceneMapHost {
   }
 
  private:
+  MapInitialSceneRead& state_;
+  bool legacy_;
   Framework::Context* context_;
 
   [[nodiscard]] static Field::MapScene* Scene() {
@@ -451,13 +446,16 @@ void StoreView(const SceneMapView& view) {
 
 AreaSelection legacyAreaSelection;
 
-int LoadSceneMapLive(Framework::Context* context) {
+int LoadSceneMapLive(Framework::Context* context,
+                     MapScreenInstance* screen = nullptr) {
   if (VS::Battle::sceneBuffer != nullptr &&
       (currentScene < 0 || currentScene >= kSceneCount)) {
     Refuse("LoadSceneMap", "scene outside the ARM files");
     return 0;
   }
-  LiveSceneMap host(context);
+  MapInitialSceneRead& state =
+      screen != nullptr ? screen->initial_scene_read : legacyInitialSceneRead;
+  LiveSceneMap host(state, screen == nullptr, context);
   SceneMapView view = ViewOfGlobals();
   std::uint8_t* paling = VS::State::stateFlags.map_paling;
   SceneMapProgress progress{
@@ -611,8 +609,9 @@ int LiveLoadBackgroundContext(Framework::Context& context,
 // _loadArmFile).
 int LiveLoadSceneMap() { return LoadSceneMapLive(nullptr); }
 
-int LiveLoadSceneMapContext(Framework::Context& context) {
-  return LoadSceneMapLive(&context);
+int LiveLoadSceneMapOwned(Framework::Context* context,
+                          MapScreenInstance& screen) {
+  return LoadSceneMapLive(context, &screen);
 }
 
 // decomp: MENU5.PRG mapSelectionMenu (src/MENU/MENU5.PRG/4D8.c:984; was
@@ -646,60 +645,62 @@ bool DrainBackgroundLoad(MapBackgroundLoad& state) {
   state = {};
   return true;
 }
-}  // namespace
 
-bool DrainMapScreenBackgroundLive(MapScreenInstance& screen) {
-  return DrainBackgroundLoad(screen.background_load);
-}
-
-bool DrainMapLoadingLive() {
-  if (!DrainBackgroundLoad(legacyBackground)) return false;
-  if (initialSceneDestination != nullptr) {
-    const auto capacity =
-        Core::Memory::LivePayloadCapacity(initialSceneDestination);
-    if (!capacity || *capacity < initialSceneBytes) {
+bool DrainInitialSceneRead(MapInitialSceneRead& state, bool legacy) {
+  if (state.destination != nullptr) {
+    const auto capacity = Core::Memory::LivePayloadCapacity(state.destination);
+    if (!capacity || *capacity < state.bytes) {
       Refuse("Drain", "initial scene destination is not owned");
       return false;
     }
     const auto bytes =
-        std::span{static_cast<std::byte*>(initialSceneDestination), *capacity};
+        std::span{static_cast<std::byte*>(state.destination), *capacity};
     ClearLiveMapTextBorrow(bytes);
     if (!Content::CancelLiveDiscWrites(bytes)) {
       Refuse("Drain", "initial scene destination is not safe to release");
       return false;
     }
   }
-  if (initialSceneRequest != nullptr && initialSceneGeneration != 0 &&
-      Content::LiveDiscRequestGeneration(initialSceneRequest) ==
-          initialSceneGeneration) {
-    Content::ReleaseLiveDiscRequest(initialSceneRequest);
+  if (state.request != nullptr && state.generation != 0 &&
+      Content::LiveDiscRequestGeneration(state.request) == state.generation) {
+    Content::ReleaseLiveDiscRequest(state.request);
   }
-  if (sceneCdQueueSlot == initialSceneRequest) {
+  if (legacy && sceneCdQueueSlot == state.request) {
     sceneCdQueueSlot = nullptr;
   }
-  if (initialSceneDestination != nullptr) {
-    ForgetLiveMapScene(initialSceneDestination);
-    if (VS::Battle::sceneBuffer == initialSceneDestination) {
+  if (state.destination != nullptr) {
+    ForgetLiveMapScene(state.destination);
+    if (VS::Battle::sceneBuffer == state.destination) {
       VS::Battle::sceneBuffer = nullptr;
       roomNamesTable = nullptr;
     }
-    Core::Memory::FreeLiveFromHighEnd(initialSceneDestination);
+    Core::Memory::FreeLiveFromHighEnd(state.destination);
   }
-  initialSceneRequest = nullptr;
-  initialSceneGeneration = 0;
-  initialSceneDestination = nullptr;
-  initialSceneBytes = 0;
+  state = {};
   return true;
+}
+}  // namespace
+
+bool DrainMapScreenLoadingLive(MapScreenInstance& screen) {
+  return DrainBackgroundLoad(screen.background_load) &&
+         DrainInitialSceneRead(screen.initial_scene_read, false);
+}
+
+bool DrainMapLoadingLive() {
+  return DrainBackgroundLoad(legacyBackground) &&
+         DrainInitialSceneRead(legacyInitialSceneRead, true);
 }
 
 bool ResetMapLoadingModuleData() {
   if (legacyBackground.image != nullptr ||
       legacyBackground.request != nullptr ||
-      initialSceneDestination != nullptr || initialSceneRequest != nullptr) {
+      legacyInitialSceneRead.destination != nullptr ||
+      legacyInitialSceneRead.request != nullptr) {
     Refuse("Reset", "drain map loads before restoring module data");
     return false;
   }
   legacyBackground = {};
+  legacyInitialSceneRead = {};
   legacyAreaSelection = {};
   return true;
 }
