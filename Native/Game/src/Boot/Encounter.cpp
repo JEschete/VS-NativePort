@@ -81,7 +81,7 @@
 #include "Menu/Framework/FrameworkLiveState.hpp"
 #include "Menu/Framework/ItemRowsLiveState.hpp"
 #include "Menu/Framework/OwnedScreensLive.hpp"
-#include "Menu/Results/GameClearLifecycleLive.hpp"
+#include "Menu/Results/GameClearLifecycle.hpp"
 #include "Render/Display.hpp"
 #include "Render/Render.hpp"
 #include "Render/UiPrimitives.hpp"
@@ -118,11 +118,11 @@ std::optional<EncounterRouletteState> InspectRoulette(int menu) {
   if (menu != kResultsMenu || VS::State::stateFlags.menu_f_submenu != 0) {
     return std::nullopt;
   }
-  // The framework's results screen once it has run; MENUF's statics before.
+  // The framework's results screen once it has run; a fresh record before.
   const auto* const owned = VS::Menu::Framework::LiveResultsScreen();
-  const auto screen = owned != nullptr
-                          ? owned->screen
-                          : VS::Menu::Results::ReadLiveResultsStatics().screen;
+  const VS::Menu::Results::GameClearScreen screen =
+      owned != nullptr ? owned->record.screen
+                       : VS::Menu::Results::GameClearScreen{};
   return EncounterRouletteState{
       .entry_phase = VS::Menu::Framework::submenuStates[kResultsMenu],
       .screen_state = screen.phase,

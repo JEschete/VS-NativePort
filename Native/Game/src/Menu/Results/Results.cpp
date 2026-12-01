@@ -50,12 +50,6 @@ constexpr auto kHp = std::to_underlying(BonusReelStat::kHp);
 constexpr auto kMp = std::to_underlying(BonusReelStat::kMp);
 }  // namespace
 
-// decomp: _buffReelIndex (_buffReelIndex@src/MENU/MENUF.PRG/3B8.c)
-std::int32_t buffReelIndex;
-
-// decomp: _buffReelSelection (_buffReelSelection@src/MENU/MENUF.PRG/3B8.c)
-std::uint32_t buffReelSelection;
-
 // decomp: _buffReels (_buffReels@src/MENU/MENUF.PRG/3B8.c)
 const BonusReels kBuffReels = {
     BonusReel{{{kHp, 5},
@@ -107,9 +101,6 @@ const BonusReels kBuffReels = {
                {kHp, 3},
                {kStrength, 1}}},
 };
-
-// decomp: _clearCount (_clearCount@src/MENU/MENUF.PRG/3B8.c)
-std::int32_t clearCount;
 
 // decomp: _disMap (_disMap@src/MENU/MENUF.PRG/3B8.c)
 const ResultsAtlas kDisMap = {
@@ -179,30 +170,6 @@ const ResultsAtlas kDisMap = {
     Glyph(0, 72, 160, 24, 832, 832),
 };
 
-// decomp: _elementAnimationState
-// (_elementAnimationState@src/MENU/MENUF.PRG/3B8.c)
-std::uint32_t elementAnimationState;
-
-// decomp: _incrementingMapCompletion
-// (_incrementingMapCompletion@src/MENU/MENUF.PRG/3B8.c)
-std::int32_t incrementingMapCompletion;
-
-// decomp: _incrementingScore (_incrementingScore@src/MENU/MENUF.PRG/3B8.c)
-std::int32_t incrementingScore;
-
-// decomp: _mapCompletion (_mapCompletion@src/MENU/MENUF.PRG/3B8.c)
-std::uint32_t mapCompletion;
-
-// decomp: _onScreenMapCompletion
-// (_onScreenMapCompletion@src/MENU/MENUF.PRG/3B8.c)
-std::int32_t onScreenMapCompletion;
-
-// decomp: _onScreenScore (_onScreenScore@src/MENU/MENUF.PRG/3B8.c)
-std::int32_t onScreenScore;
-
-// decomp: _rank (_rank@src/MENU/MENUF.PRG/3B8.c)
-std::int32_t rank;
-
 // decomp: _riskbreakerRanks (_riskbreakerRanks@src/MENU/MENUF.PRG/3B8.c)
 const RankTitles kRiskbreakerRanks = {
     RankRow(DisIndex::kRank1Grand, DisIndex::kRank1Master,
@@ -224,6 +191,4 @@ const RankTitles kRiskbreakerRanks = {
     RankRow(DisIndex::kRank2Normal, DisIndex::kRank2Agent),
 };
 
-// decomp: _score (_score@src/MENU/MENUF.PRG/3B8.c)
-std::uint32_t score;
 }  // namespace VS::Menu::Results

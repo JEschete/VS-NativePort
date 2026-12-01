@@ -6,19 +6,27 @@
 #include <cstdint>
 #include <cstring>
 #include <span>
+#include <stdexcept>
 
 #include <catch2/catch_test_macros.hpp>
 
+#include "Menu/Framework/FrameworkLive.hpp"
+#include "Menu/Framework/FrameworkLiveState.hpp"
+#include "Menu/Framework/OwnedScreensLive.hpp"
 #include "Menu/GameClearLifecycleLiveFixture.hpp"
-#include "Menu/Results/CubePuzzle.hpp"
+#include "Menu/Results/ResultsScreenLive.hpp"
+#include "Menu/Results/TimeAttack.hpp"
+#include "Menu/Results/TimeAttackTerminal.hpp"
 #include "Menu/Results/TimeAttackTerminalLive.hpp"
 #include "Render/FramebufferEffects.hpp"
 #include "Render/ScreenOverlayLive.hpp"
+#include "State/StateFlags.hpp"
 #include "State/Timers.hpp"
 
 namespace time_attack_terminal_live_tests {
 namespace results = VS::Menu::Results;
 namespace content = VS::Content;
+namespace fw = VS::Menu::Framework;
 namespace memory = VS::Core::Memory;
 namespace render = VS::Render;
 using Asset = results::TimeAttackAsset;
@@ -28,9 +36,10 @@ inline constexpr std::size_t kImageBytes = std::size_t{64} * 256 * 2;
 inline constexpr std::size_t kBlockHeader = 12;
 inline constexpr std::size_t kImageBlock = 8 + kBlockHeader + kPaletteBytes;
 
-inline int Initialize(Asset asset) {
-  return asset == Asset::kResults ? results::LiveInitializeTimeAttackResults()
-                                  : results::LiveInitializeTimeAttackStart();
+inline int Initialize(results::ResultsScreen& screen, Asset asset) {
+  return asset == Asset::kResults
+             ? results::LiveInitializeTimeAttackResultsFor(screen)
+             : results::LiveInitializeTimeAttackStartFor(screen);
 }
 
 inline void PutWord(std::span<std::byte> bytes, std::size_t offset,
@@ -112,32 +121,21 @@ inline void RestoreEffectSettings(
 // deferred Render packets must be quiesced before discarding their heap.
 class TimeAttackFixture : public game_clear_live_tests::Fixture {
  private:
-  game_clear_live_tests::SavedGlobals<results::newTimeSlot,
-                                      results::timeTrialTime, results::clutBuf,
-                                      VS::State::tickSpeed>
-      saved_;
+  game_clear_live_tests::SavedGlobals<VS::State::tickSpeed> saved_;
   render::FramebufferEffectSettings saved_effect_ =
       render::LiveFramebufferEffect().settings;
 
  public:
   TimeAttackFixture() {
-    for (const auto asset : std::array{Asset::kResults, Asset::kStart}) {
-      const auto status = results::InspectLiveTimeAttackLoad(asset);
-      REQUIRE_FALSE(status.owns_buffer);
-      REQUIRE_FALSE(status.owns_request);
-      REQUIRE_FALSE(status.owns_pages);
-    }
+    REQUIRE(fw::LiveResultsScreen() == nullptr);
     REQUIRE_FALSE(render::HasLiveFramebufferEffectPackets());
     REQUIRE(render::LiveFramebufferEffect().phase ==
             render::FramebufferEffectPhase::kOff);
-    REQUIRE_FALSE(results::LiveTimeAttackOwnsCountdownControls());
-    results::ResetLiveTimeAttackModuleData();
   }
   ~TimeAttackFixture() {
-    CHECK(results::CleanupLiveTimeAttackOwnedState());
+    CHECK(results::CleanupLiveTimeAttackOwnedState(screen.resources));
     DrainEffect();
     CHECK_FALSE(render::HasLiveFramebufferEffectPackets());
-    results::ResetLiveTimeAttackModuleData();
     RestoreEffectSettings(saved_effect_);
   }
   TimeAttackFixture(const TimeAttackFixture&) = delete;
@@ -154,11 +152,61 @@ class TimeAttackFixture : public game_clear_live_tests::Fixture {
   }
 
   void LoadThroughTextures(Asset asset) {
-    REQUIRE(Initialize(asset) == 0);
+    REQUIRE(Initialize(screen, asset) == 0);
     static_cast<void>(InjectLoaded(asset));
-    REQUIRE(Initialize(asset) == 0);
+    REQUIRE(Initialize(screen, asset) == 0);
     REQUIRE(VS::Battle::submenuState == 2);
   }
 };
 using Fixture = TimeAttackFixture;
+
+// Ends the framework's screens however the test leaves them.
+struct ScreensTeardown {
+  ScreensTeardown() = default;
+  ~ScreensTeardown() { fw::DestroyLiveMenuScreens(); }
+  ScreensTeardown(const ScreensTeardown&) = delete;
+  ScreensTeardown& operator=(const ScreensTeardown&) = delete;
+};
+
+// The framework's results screen, run frame by frame through the production
+// submenu dispatch with vs_menuF_exec's caller byte. The fixture's own screen
+// stays idle; production cleanup reaches only the framework's.
+class OwnedResultsFixture : public TimeAttackFixture {
+ private:
+  game_clear_live_tests::SavedGlobals<fw::submenuStates> saved_states_;
+  ScreensTeardown teardown_;
+
+ public:
+  static constexpr int kResultsScreen = 15;
+  std::uint8_t phase = 1;
+
+  explicit OwnedResultsFixture(results::ResultsPresentation presentation) {
+    VS::State::stateFlags.menu_f_submenu =
+        static_cast<std::uint8_t>(presentation);
+  }
+
+  int Frame() {
+    fw::submenuStates[kResultsScreen] = static_cast<char>(phase);
+    const int result = fw::RunLiveSubmenu(
+        static_cast<int>(fw::Submenu::kResults), kResultsScreen);
+    phase = static_cast<std::uint8_t>(fw::submenuStates[kResultsScreen]);
+    return result;
+  }
+
+  static results::ResultsScreen& Owned() {
+    auto* const owned = fw::LiveResultsScreen();
+    if (owned == nullptr) {
+      throw std::runtime_error("framework results screen was not entered");
+    }
+    return *owned;
+  }
+
+  // Starts the presentation's texture read through the framework's screen.
+  results::ResultsScreen& Begin() {
+    REQUIRE(Frame() == 0);
+    REQUIRE(phase == 1);
+    REQUIRE(VS::Battle::submenuState == 1);
+    return Owned();
+  }
+};
 }  // namespace time_attack_terminal_live_tests

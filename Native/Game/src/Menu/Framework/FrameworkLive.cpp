@@ -376,9 +376,9 @@ OwnedScreen<VS::Menu::container::TransferScreenState> containerScreen;
 OwnedScreen<Loot::LootControllers> lootScreen;
 // The score screen's controller state lasts while MENU9.PRG stays loaded.
 OwnedScreen<Score::GazetteScreenInstance> scoreScreen;
-// The game-clear, time-attack and cube-puzzle presentation record lasts while
-// MENUF.PRG stays loaded, as its statics did.
-OwnedScreen<Results::ResultsScreenState> resultsScreen;
+// The game-clear, time-attack and cube-puzzle presentation record and its load
+// owners last while MENUF.PRG stays loaded, as its statics did.
+OwnedScreen<Results::ResultsScreen> resultsScreen;
 
 bool ReleaseMapScreenOwner() {
   map::MapScreenInstance* const current = mapScreen.Get();
@@ -428,6 +428,17 @@ void DestroyGameOverScreen() {
   gameOverScreen.Destroy();
 }
 
+void DestroyResultsScreen() {
+  Results::ResultsScreen* const current = resultsScreen.Get();
+  if (current != nullptr &&
+      !Results::CleanupLiveResultsResources(current->resources)) {
+    VS::Core::LogError("menu.framework",
+                       "results resource cleanup refused during teardown");
+    std::abort();
+  }
+  resultsScreen.Destroy();
+}
+
 void DestroyContainerSaveScreen() {
   if (ContainerSaveScreenInstance* current = containerSaveScreen.Get()) {
     VS::Game::Save::ResetFileMenuSession(current->picker);
@@ -450,7 +461,7 @@ void DestroyOwnedScreensExceptMap() {
   containerScreen.Destroy();
   lootScreen.Destroy();
   scoreScreen.Destroy();
-  resultsScreen.Destroy();
+  DestroyResultsScreen();
   DestroyManualScreen();
   DestroyDataMenuScreen();
   DestroyGameOverScreen();
@@ -478,15 +489,6 @@ int RunOwnedScoreScreen(std::uint8_t& phase) {
     current = &scoreScreen.Enter();
   }
   return Score::UpdateLiveOwnedGazetteScreen(phase, *current);
-}
-
-// The results screen likewise keeps its record after it exits.
-int RunOwnedResultsScreen(std::uint8_t& phase) {
-  Results::ResultsScreenState* current = resultsScreen.Get();
-  if (current == nullptr) {
-    current = &resultsScreen.Enter();
-  }
-  return Results::UpdateLiveOwnedResultsScreen(phase, *current);
 }
 
 // The item lists' blocks and their entry counts.
@@ -705,8 +707,7 @@ void ResetLoadedSubmenu(int lba) {
       DestroyContainerSaveScreen();
       break;
     case Locate("MENU/MENUF.PRG").lba:
-      resultsScreen.Destroy();
-      VS::Boot::ResetMenufStatics();
+      DestroyResultsScreen();
       break;
     case Locate("MENU/MENUC.PRG").lba:
       setupScreen.Destroy();
@@ -1290,6 +1291,12 @@ class LiveHost final : public Host {
       return Rename::RunLiveScreen(ctx, renameScreen,
                                    state_index & kSubmenuStateMask);
     }
+    if (submenu == Submenu::kResults) {
+      const Tables tables = LiveTables();
+      Context ctx{.state = frameworkState, .host = *this, .tables = tables};
+      return Results::RunLiveResultsScreen(ctx, resultsScreen,
+                                           state_index & kSubmenuStateMask);
+    }
     if (submenu == Submenu::kMagic) {
       const auto index =
           static_cast<std::size_t>(state_index & kSubmenuStateMask);
@@ -1400,8 +1407,6 @@ class LiveHost final : public Host {
         }
         return result;
       }
-      case Submenu::kResults:
-        return RunOwnedResultsScreen(*bytes);
       case Submenu::kUnlockNotifications: {
         BattleAbilities::UnlockNotificationScreen* current =
             unlockNotificationScreen.Get();
@@ -1810,8 +1815,14 @@ VS::Menu::Loot::LootControllers* LiveLootScreen() { return lootScreen.Get(); }
 VS::Menu::Score::GazetteScreenInstance* LiveScoreScreen() {
   return scoreScreen.Get();
 }
-VS::Menu::Results::ResultsScreenState* LiveResultsScreen() {
+VS::Menu::Results::ResultsScreen* LiveResultsScreen() {
   return resultsScreen.Get();
+}
+
+bool CleanupLiveResultsScreen() {
+  Results::ResultsScreen* const current = resultsScreen.Get();
+  return current == nullptr ||
+         Results::CleanupLiveResultsResources(current->resources);
 }
 
 bool DrainLiveMapScreen() { return DrainMapScreenOwner(); }

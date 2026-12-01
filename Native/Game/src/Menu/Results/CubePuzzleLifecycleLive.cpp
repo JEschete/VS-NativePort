@@ -1,6 +1,6 @@
 // Hand-maintained (tools/port/owned.csv).
 // Binds the typed cube-puzzle start, results and quit screens
-// (CubePuzzleLifecycle.cpp) to the Results module state, the disc queue, the
+// (CubePuzzleLifecycle.cpp) to the owned results screen, the disc queue, the
 // heap, LoadImage, the texture pages, the sound effects and the live draws.
 #include "Menu/Results/CubePuzzleLifecycleLive.hpp"
 
@@ -25,7 +25,6 @@
 #include "Input/Actions.hpp"
 #include "Input/ControllerLiveState.hpp"
 #include "Legacy/Psx.hpp"
-#include "Menu/Results/CubePuzzle.hpp"
 #include "Menu/Results/CubePuzzleLifecycle.hpp"
 #include "Menu/Results/CubePuzzleText.hpp"
 #include "Menu/Results/CubePuzzleTextLive.hpp"
@@ -34,6 +33,7 @@
 #include "Menu/Results/ResultsDrawing.hpp"
 #include "Menu/Results/ResultsDrawingLive.hpp"
 #include "Menu/Results/ResultsPalette.hpp"
+#include "Menu/Results/ResultsScreenLive.hpp"
 #include "Menu/Results/TimeAttack.hpp"
 #include "Render/DisplayControl.hpp"
 #include "Render/TexturePagesLive.hpp"
@@ -46,8 +46,6 @@ using VS::Legacy::setRECT;
 
 namespace VS::Menu::Results {
 namespace {
-static_assert(std::size(clutBuf) == kResultsClutWords);
-
 // Refusals so far; each warning repeats at each power of two.
 std::uint64_t refusals = 0;
 
@@ -72,14 +70,9 @@ void RefuseCall(std::string_view call, std::string_view reason) {
   return "an unknown refusal";
 }
 
-// The original's per-initializer statics: the request and the file buffer.
-struct AssetLoad {
-  VS::Content::DiscQueueSlot* request = nullptr;
-  void* buffer = nullptr;
-};
-
-AssetLoad iqLoad;
-AssetLoad escLoad;
+// The original's per-initializer statics, now the screen's: the request and
+// the file buffer.
+using AssetLoad = CubePuzzleAssetLoad;
 
 class LiveCubePuzzleLoad final : public CubePuzzleLoadHost {
  public:
@@ -189,6 +182,8 @@ class LiveClutTarget final : public ResultsClutTarget {
   }
 };
 
+// decomp: MENUF.PRG pulseCubePuzzleEnd (src/MENU/MENUF.PRG/3B8.c:1307; was
+// _pulseCubePuzzleEnd), 0x80104A50
 void PulseClut(std::span<std::uint16_t, kResultsClutWords> clut,
                int blend_weight) {
   LiveClutTarget target;
@@ -306,18 +301,14 @@ void StoreRating(CubePuzzleRating rating, ResultsScreenState& record) {
   return step == CubePuzzleScreenStep::kShowing ? 0 : 1;
 }
 
-// A registered entry's frame on MENUF's statics.
-template <typename Entry>
-int OnStatics(Entry entry) {
-  auto record = ReadLiveResultsStatics();
-  const int result = entry(record);
-  WriteLiveResultsStatics(record);
-  return result;
-}
 }  // namespace
 
-int LiveInitializeCubePuzzleStartFor(ResultsScreenState& record) {
-  LiveCubePuzzleLoad host("start", iqLoad, DiscFileFor(DisFile::kIq));
+// decomp: MENUF.PRG initCubePuzzleStart (src/MENU/MENUF.PRG/3B8.c:2268; was
+// _initCubePuzzleStart), 0x80107A8C
+int LiveInitializeCubePuzzleStartFor(ResultsScreen& owned) {
+  ResultsScreenState& record = owned.record;
+  LiveCubePuzzleLoad host("start", owned.resources.iq,
+                          DiscFileFor(DisFile::kIq));
   CubePuzzleScreen screen = LiveScreen(record);
   CubePuzzleRating rating = LiveRating(record);
   const CubePuzzleLoad load =
@@ -327,8 +318,12 @@ int LiveInitializeCubePuzzleStartFor(ResultsScreenState& record) {
   return Finished(load);
 }
 
-int LiveInitializeCubePuzzleResultsFor(ResultsScreenState& record) {
-  LiveCubePuzzleLoad host("results", iqLoad, DiscFileFor(DisFile::kIq));
+// decomp: MENUF.PRG initCubePuzzleEnd (src/MENU/MENUF.PRG/3B8.c:2359; was
+// _initCubePuzzleEnd), 0x80107D4C
+int LiveInitializeCubePuzzleResultsFor(ResultsScreen& owned) {
+  ResultsScreenState& record = owned.record;
+  LiveCubePuzzleLoad host("results", owned.resources.iq,
+                          DiscFileFor(DisFile::kIq));
   CubePuzzleScreen screen = LiveScreen(record);
   CubePuzzleRating rating = LiveRating(record);
   CubePuzzleTimer timer{.clock = LiveClock(),
@@ -349,8 +344,12 @@ int LiveInitializeCubePuzzleResultsFor(ResultsScreenState& record) {
   return Finished(load);
 }
 
-int LiveInitializeCubePuzzleQuitFor(ResultsScreenState& record) {
-  LiveCubePuzzleLoad host("quit", escLoad, DiscFileFor(DisFile::kEsc));
+// decomp: MENUF.PRG initCubePuzzleQuit (src/MENU/MENUF.PRG/3B8.c:2371; was
+// _initCubePuzzleQuit), 0x80107D98
+int LiveInitializeCubePuzzleQuitFor(ResultsScreen& owned) {
+  ResultsScreenState& record = owned.record;
+  LiveCubePuzzleLoad host("quit", owned.resources.esc,
+                          DiscFileFor(DisFile::kEsc));
   CubePuzzleScreen screen = LiveScreen(record);
   const CubePuzzleLoad load =
       InitializeCubePuzzleQuit(screen, std::span(record.clut), host);
@@ -358,7 +357,10 @@ int LiveInitializeCubePuzzleQuitFor(ResultsScreenState& record) {
   return Finished(load);
 }
 
-int LiveUpdateCubePuzzleStartFor(ResultsScreenState& record) {
+// decomp: MENUF.PRG renderCubePuzzleStart (src/MENU/MENUF.PRG/3B8.c:2440; was
+// _renderCubePuzzleStart), 0x80107FC0
+int LiveUpdateCubePuzzleStartFor(ResultsScreen& owned) {
+  ResultsScreenState& record = owned.record;
   LiveCubePuzzleScreen host(record);
   CubePuzzleScreen screen = LiveScreen(record);
   const CubePuzzleScreenStep step =
@@ -367,7 +369,10 @@ int LiveUpdateCubePuzzleStartFor(ResultsScreenState& record) {
   return Finished(step);
 }
 
-int LiveUpdateCubePuzzleResultsFor(ResultsScreenState& record) {
+// decomp: MENUF.PRG renderCubePuzzleEnd (src/MENU/MENUF.PRG/3B8.c:2485; was
+// _renderCubePuzzleEnd), 0x801080E4
+int LiveUpdateCubePuzzleResultsFor(ResultsScreen& owned) {
+  ResultsScreenState& record = owned.record;
   LiveCubePuzzleScreen host(record);
   CubePuzzleScreen screen = LiveScreen(record);
   std::uint32_t points = VS::State::scoreData.misc_score;
@@ -383,7 +388,10 @@ int LiveUpdateCubePuzzleResultsFor(ResultsScreenState& record) {
   return Finished(step);
 }
 
-int LiveUpdateCubePuzzleQuitFor(ResultsScreenState& record) {
+// decomp: MENUF.PRG renderCubePuzzleQuit (src/MENU/MENUF.PRG/3B8.c:2574; was
+// _renderCubePuzzleQuit), 0x801083AC
+int LiveUpdateCubePuzzleQuitFor(ResultsScreen& owned) {
+  ResultsScreenState& record = owned.record;
   LiveCubePuzzleScreen host(record);
   CubePuzzleScreen screen = LiveScreen(record);
   const CubePuzzleScreenStep step =
@@ -392,50 +400,4 @@ int LiveUpdateCubePuzzleQuitFor(ResultsScreenState& record) {
   return Finished(step);
 }
 
-// decomp: MENUF.PRG pulseCubePuzzleEnd (src/MENU/MENUF.PRG/3B8.c:1307; was
-// _pulseCubePuzzleEnd), 0x80104A50
-void LivePulseCubePuzzleClut(int blend_weight) {
-  PulseClut(std::span(clutBuf), blend_weight);
-}
-
-// decomp: MENUF.PRG initCubePuzzleStart (src/MENU/MENUF.PRG/3B8.c:2268; was
-// _initCubePuzzleStart), 0x80107A8C
-int LiveInitializeCubePuzzleStart() {
-  return OnStatics(LiveInitializeCubePuzzleStartFor);
-}
-
-// decomp: MENUF.PRG initCubePuzzleEnd (src/MENU/MENUF.PRG/3B8.c:2359; was
-// _initCubePuzzleEnd), 0x80107D4C
-int LiveInitializeCubePuzzleResults() {
-  return OnStatics(LiveInitializeCubePuzzleResultsFor);
-}
-
-// decomp: MENUF.PRG initCubePuzzleQuit (src/MENU/MENUF.PRG/3B8.c:2371; was
-// _initCubePuzzleQuit), 0x80107D98
-int LiveInitializeCubePuzzleQuit() {
-  return OnStatics(LiveInitializeCubePuzzleQuitFor);
-}
-
-// decomp: MENUF.PRG renderCubePuzzleStart (src/MENU/MENUF.PRG/3B8.c:2440; was
-// _renderCubePuzzleStart), 0x80107FC0
-int LiveUpdateCubePuzzleStart() {
-  return OnStatics(LiveUpdateCubePuzzleStartFor);
-}
-
-// decomp: MENUF.PRG renderCubePuzzleEnd (src/MENU/MENUF.PRG/3B8.c:2485; was
-// _renderCubePuzzleEnd), 0x801080E4
-int LiveUpdateCubePuzzleResults() {
-  return OnStatics(LiveUpdateCubePuzzleResultsFor);
-}
-
-// decomp: MENUF.PRG renderCubePuzzleQuit (src/MENU/MENUF.PRG/3B8.c:2574; was
-// _renderCubePuzzleQuit), 0x801083AC
-int LiveUpdateCubePuzzleQuit() {
-  return OnStatics(LiveUpdateCubePuzzleQuitFor);
-}
-
-void ResetLiveCubePuzzleLifecycleStatics() {
-  iqLoad = {};
-  escLoad = {};
-}
 }  // namespace VS::Menu::Results

@@ -1715,69 +1715,6 @@ NATIVE_HELPER_HEADERS = {
     "VS::Effects::UpdateLivePlg055AnalyzeGrid": r"Native\Game\include\Effects\AnalyzeGridLive.hpp",
     "VS::Effects::UpdateLivePlg074AnalyzeGrid": r"Native\Game\include\Effects\AnalyzeGridLive.hpp",
     "VS::Effects::EmitLiveParticleEvent": r"Native\Game\include\Effects\ParticleEmitterLive.hpp",
-    "VS::Menu::Results::AshleyLiveTotalStrength": r"Native\Game\include\Menu\Results\ResultsStatsLive.hpp",
-    "VS::Menu::Results::AshleyLiveTotalIntelligence": r"Native\Game\include\Menu\Results\ResultsStatsLive.hpp",
-    "VS::Menu::Results::AshleyLiveTotalAgility": r"Native\Game\include\Menu\Results\ResultsStatsLive.hpp",
-    "VS::Menu::Results::ApplyLiveStrengthBonus": r"Native\Game\include\Menu\Results\ResultsStatsLive.hpp",
-    "VS::Menu::Results::ApplyLiveIntelligenceBonus": r"Native\Game\include\Menu\Results\ResultsStatsLive.hpp",
-    "VS::Menu::Results::ApplyLiveAgilityBonus": r"Native\Game\include\Menu\Results\ResultsStatsLive.hpp",
-    "VS::Menu::Results::ApplyLiveHpBonus": r"Native\Game\include\Menu\Results\ResultsStatsLive.hpp",
-    "VS::Menu::Results::ApplyLiveMpBonus": r"Native\Game\include\Menu\Results\ResultsStatsLive.hpp",
-    "VS::Menu::Results::LiveDrawFadingTexture": r"Native\Game\include\Menu\Results\ResultsDrawingLive.hpp",
-    "VS::Menu::Results::LiveDrawFadingTextureClut": r"Native\Game\include\Menu\Results\ResultsDrawingLive.hpp",
-    "VS::Menu::Results::LiveDrawTime": r"Native\Game\include\Menu\Results\ResultsDrawingLive.hpp",
-    "VS::Menu::Results::LiveDrawPressButtonPrompt": r"Native\Game\include\Menu\Results\ResultsDrawingLive.hpp",
-    "VS::Menu::Results::DetermineLiveRiskbreakerRank": r"Native\Game\include\Menu\Results\ResultsRankLive.hpp",
-    "VS::Menu::Results::CalculateLiveScore": r"Native\Game\include\Menu\Results\ResultsRankLive.hpp",
-    "VS::Menu::Results::LiveDrawCongratulations": r"Native\Game\include\Menu\Results\GameClearScoreLive.hpp",
-    "VS::Menu::Results::LiveDrawScore": r"Native\Game\include\Menu\Results\GameClearScoreLive.hpp",
-    "VS::Menu::Results::LiveDrawCountingScore": r"Native\Game\include\Menu\Results\GameClearScoreLive.hpp",
-    "VS::Menu::Results::LiveDrawMapCompletion": r"Native\Game\include\Menu\Results\GameClearScoreLive.hpp",
-    "VS::Menu::Results::LiveDrawCountingMapCompletion": r"Native\Game\include\Menu\Results\GameClearScoreLive.hpp",
-    "VS::Menu::Results::LiveDrawRiskbreakerRankHeading": r"Native\Game\include\Menu\Results\GameClearScoreLive.hpp",
-    "VS::Menu::Results::LiveDrawRiskbreakerRank": r"Native\Game\include\Menu\Results\GameClearScoreLive.hpp",
-    "VS::Menu::Results::LiveDrawTimeAttackHeading": r"Native\Game\include\Menu\Results\TimeAttackHeadingLive.hpp",
-    "VS::Menu::Results::LiveDrawCourseNumber": r"Native\Game\include\Menu\Results\TimeAttackHeadingLive.hpp",
-    "VS::Menu::Results::LiveDrawBossName": r"Native\Game\include\Menu\Results\TimeAttackHeadingLive.hpp",
-    "VS::Menu::Results::LiveDrawBestTime": r"Native\Game\include\Menu\Results\TimeAttackHeadingLive.hpp",
-    "VS::Menu::Results::LiveDrawStartCountdown": r"Native\Game\include\Menu\Results\TimeAttackHeadingLive.hpp",
-    "VS::Menu::Results::LivePulseTimeAttackClut": r"Native\Game\include\Menu\Results\TimeAttackHeadingLive.hpp",
-    "VS::Menu::Results::LiveDrawTimeAttackResultsHeading": r"Native\Game\include\Menu\Results\TimeAttackRatingLive.hpp",
-    "VS::Menu::Results::LiveDrawTimeAttackRating": r"Native\Game\include\Menu\Results\TimeAttackRatingLive.hpp",
-    "VS::Menu::Results::LiveDrawTimeAttackRatingWipe": r"Native\Game\include\Menu\Results\TimeAttackRatingLive.hpp",
-    "VS::Menu::Results::LiveDrawTimeAttackTime": r"Native\Game\include\Menu\Results\TimeAttackRatingLive.hpp",
-    "VS::Menu::Results::LiveDrawCountingTimeAttackTime": r"Native\Game\include\Menu\Results\TimeAttackRatingLive.hpp",
-    "VS::Menu::Results::LiveDrawNewRecord": r"Native\Game\include\Menu\Results\TimeAttackRatingLive.hpp",
-    "VS::Menu::Results::LiveDrawLeaderboard": r"Native\Game\include\Menu\Results\TimeAttackRatingLive.hpp",
-    "VS::Menu::Results::LiveDrawLeaderboardEntry": r"Native\Game\include\Menu\Results\TimeAttackRatingLive.hpp",
-    "VS::Menu::Results::LiveDrawGivingUp": r"Native\Game\include\Menu\Results\CubePuzzleTextLive.hpp",
-    "VS::Menu::Results::LiveDrawChicken": r"Native\Game\include\Menu\Results\CubePuzzleTextLive.hpp",
-    "VS::Menu::Results::LiveDrawEvolveOrDie": r"Native\Game\include\Menu\Results\CubePuzzleTextLive.hpp",
-    "VS::Menu::Results::LiveDrawFoodChain": r"Native\Game\include\Menu\Results\CubePuzzleTextLive.hpp",
-    "VS::Menu::Results::LiveDrawAverageTimeHeading": r"Native\Game\include\Menu\Results\CubePuzzleTextLive.hpp",
-    "VS::Menu::Results::LiveDrawCubePuzzleParTime": r"Native\Game\include\Menu\Results\CubePuzzleTextLive.hpp",
-    "VS::Menu::Results::LiveDrawCubePuzzleRank": r"Native\Game\include\Menu\Results\CubePuzzleTextLive.hpp",
-    "VS::Menu::Results::LiveDrawCountingCubePuzzleTime": r"Native\Game\include\Menu\Results\CubePuzzleTextLive.hpp",
-    "VS::Menu::Results::LivePulseCubePuzzleClut": r"Native\Game\include\Menu\Results\CubePuzzleLifecycleLive.hpp",
-    "VS::Menu::Results::LiveInitializeCubePuzzleStart": r"Native\Game\include\Menu\Results\CubePuzzleLifecycleLive.hpp",
-    "VS::Menu::Results::LiveInitializeCubePuzzleResults": r"Native\Game\include\Menu\Results\CubePuzzleLifecycleLive.hpp",
-    "VS::Menu::Results::LiveInitializeCubePuzzleQuit": r"Native\Game\include\Menu\Results\CubePuzzleLifecycleLive.hpp",
-    "VS::Menu::Results::LiveUpdateCubePuzzleStart": r"Native\Game\include\Menu\Results\CubePuzzleLifecycleLive.hpp",
-    "VS::Menu::Results::LiveUpdateCubePuzzleResults": r"Native\Game\include\Menu\Results\CubePuzzleLifecycleLive.hpp",
-    "VS::Menu::Results::LiveUpdateCubePuzzleQuit": r"Native\Game\include\Menu\Results\CubePuzzleLifecycleLive.hpp",
-    "VS::Menu::Results::LiveInitializeGameClear": r"Native\Game\include\Menu\Results\GameClearLifecycleLive.hpp",
-    "VS::Menu::Results::LiveQueueResultsMusic": r"Native\Game\include\Menu\Results\GameClearLifecycleLive.hpp",
-    "VS::Menu::Results::LiveUpdateGameClear": r"Native\Game\include\Menu\Results\GameClearLifecycleLive.hpp",
-    "VS::Menu::Results::LiveDrawBonusReel": r"Native\Game\include\Menu\Results\GameClearLifecycleLive.hpp",
-    "VS::Menu::Results::LiveDrawBonusReelTexture": r"Native\Game\include\Menu\Results\GameClearLifecycleLive.hpp",
-    "VS::Menu::Results::LiveApplyHealingScoreBonus": r"Native\Game\include\Menu\Results\GameClearLifecycleLive.hpp",
-    "VS::Menu::Results::LiveInitializeTimeAttackResults": r"Native\Game\include\Menu\Results\TimeAttackTerminalLive.hpp",
-    "VS::Menu::Results::LiveInitializeTimeAttackStart": r"Native\Game\include\Menu\Results\TimeAttackTerminalLive.hpp",
-    "VS::Menu::Results::LiveUpdateTimeAttackResults": r"Native\Game\include\Menu\Results\TimeAttackTerminalLive.hpp",
-    "VS::Menu::Results::LiveUpdateTimeAttackStart": r"Native\Game\include\Menu\Results\TimeAttackTerminalLive.hpp",
-    "VS::Menu::Results::LiveUpdateResultsScreen": r"Native\Game\include\Menu\Results\TimeAttackTerminalLive.hpp",
-    "VS::Menu::Results::LiveInitializeResultsScreen": r"Native\Game\include\Menu\Results\TimeAttackTerminalLive.hpp",
-    "VS::Menu::Results::LiveUpdateResultsPresentation": r"Native\Game\include\Menu\Results\TimeAttackTerminalLive.hpp",
     "VS::Menu::map::LiveMarkAllRoomsVisited": r"Native\Game\include\Menu\MapNavigationLive.hpp",
     "VS::Menu::map::LiveCenterOnRoom": r"Native\Game\include\Menu\MapNavigationLive.hpp",
     "VS::Menu::map::LiveSetRoomCenterTarget": r"Native\Game\include\Menu\MapNavigationLive.hpp",
@@ -3292,69 +3229,6 @@ OWNED_CALL_BINDINGS["F01926"] = "VS::Effects::UpdateLivePlg054AnalyzeGrid"
 OWNED_CALL_BINDINGS["F01928"] = "VS::Effects::UpdateLivePlg055AnalyzeGrid"
 OWNED_CALL_BINDINGS["F01996"] = "VS::Effects::UpdateLivePlg074AnalyzeGrid"
 OWNED_CALL_BINDINGS["F01515"] = "VS::Effects::EmitLiveParticleEvent"
-OWNED_CALL_BINDINGS["F03066"] = "VS::Menu::Results::AshleyLiveTotalStrength"
-OWNED_CALL_BINDINGS["F03067"] = "VS::Menu::Results::AshleyLiveTotalIntelligence"
-OWNED_CALL_BINDINGS["F03068"] = "VS::Menu::Results::AshleyLiveTotalAgility"
-OWNED_CALL_BINDINGS["F03069"] = "VS::Menu::Results::ApplyLiveStrengthBonus"
-OWNED_CALL_BINDINGS["F03070"] = "VS::Menu::Results::ApplyLiveIntelligenceBonus"
-OWNED_CALL_BINDINGS["F03071"] = "VS::Menu::Results::ApplyLiveAgilityBonus"
-OWNED_CALL_BINDINGS["F03072"] = "VS::Menu::Results::ApplyLiveHpBonus"
-OWNED_CALL_BINDINGS["F03073"] = "VS::Menu::Results::ApplyLiveMpBonus"
-OWNED_CALL_BINDINGS["F03040"] = "VS::Menu::Results::LiveDrawFadingTexture"
-OWNED_CALL_BINDINGS["F03041"] = "VS::Menu::Results::LiveDrawFadingTextureClut"
-OWNED_CALL_BINDINGS["F03042"] = "VS::Menu::Results::LiveDrawTime"
-OWNED_CALL_BINDINGS["F03044"] = "VS::Menu::Results::LiveDrawPressButtonPrompt"
-OWNED_CALL_BINDINGS["F03060"] = "VS::Menu::Results::DetermineLiveRiskbreakerRank"
-OWNED_CALL_BINDINGS["F03061"] = "VS::Menu::Results::CalculateLiveScore"
-OWNED_CALL_BINDINGS["F03025"] = "VS::Menu::Results::LiveDrawCongratulations"
-OWNED_CALL_BINDINGS["F03026"] = "VS::Menu::Results::LiveDrawScore"
-OWNED_CALL_BINDINGS["F03027"] = "VS::Menu::Results::LiveDrawCountingScore"
-OWNED_CALL_BINDINGS["F03028"] = "VS::Menu::Results::LiveDrawMapCompletion"
-OWNED_CALL_BINDINGS["F03029"] = "VS::Menu::Results::LiveDrawCountingMapCompletion"
-OWNED_CALL_BINDINGS["F03030"] = "VS::Menu::Results::LiveDrawRiskbreakerRankHeading"
-OWNED_CALL_BINDINGS["F03031"] = "VS::Menu::Results::LiveDrawRiskbreakerRank"
-OWNED_CALL_BINDINGS["F03018"] = "VS::Menu::Results::LiveDrawTimeAttackHeading"
-OWNED_CALL_BINDINGS["F03019"] = "VS::Menu::Results::LiveDrawCourseNumber"
-OWNED_CALL_BINDINGS["F03020"] = "VS::Menu::Results::LiveDrawBossName"
-OWNED_CALL_BINDINGS["F03021"] = "VS::Menu::Results::LiveDrawBestTime"
-OWNED_CALL_BINDINGS["F03022"] = "VS::Menu::Results::LiveDrawStartCountdown"
-OWNED_CALL_BINDINGS["F03023"] = "VS::Menu::Results::LivePulseTimeAttackClut"
-OWNED_CALL_BINDINGS["F03032"] = "VS::Menu::Results::LiveDrawTimeAttackResultsHeading"
-OWNED_CALL_BINDINGS["F03033"] = "VS::Menu::Results::LiveDrawTimeAttackRating"
-OWNED_CALL_BINDINGS["F03034"] = "VS::Menu::Results::LiveDrawTimeAttackRatingWipe"
-OWNED_CALL_BINDINGS["F03035"] = "VS::Menu::Results::LiveDrawTimeAttackTime"
-OWNED_CALL_BINDINGS["F03036"] = "VS::Menu::Results::LiveDrawCountingTimeAttackTime"
-OWNED_CALL_BINDINGS["F03037"] = "VS::Menu::Results::LiveDrawNewRecord"
-OWNED_CALL_BINDINGS["F03038"] = "VS::Menu::Results::LiveDrawLeaderboard"
-OWNED_CALL_BINDINGS["F03039"] = "VS::Menu::Results::LiveDrawLeaderboardEntry"
-OWNED_CALL_BINDINGS["F03052"] = "VS::Menu::Results::LiveDrawGivingUp"
-OWNED_CALL_BINDINGS["F03053"] = "VS::Menu::Results::LiveDrawChicken"
-OWNED_CALL_BINDINGS["F03054"] = "VS::Menu::Results::LiveDrawEvolveOrDie"
-OWNED_CALL_BINDINGS["F03055"] = "VS::Menu::Results::LiveDrawFoodChain"
-OWNED_CALL_BINDINGS["F03056"] = "VS::Menu::Results::LiveDrawAverageTimeHeading"
-OWNED_CALL_BINDINGS["F03057"] = "VS::Menu::Results::LiveDrawCubePuzzleParTime"
-OWNED_CALL_BINDINGS["F03058"] = "VS::Menu::Results::LiveDrawCubePuzzleRank"
-OWNED_CALL_BINDINGS["F03059"] = "VS::Menu::Results::LiveDrawCountingCubePuzzleTime"
-OWNED_CALL_BINDINGS["F03024"] = "VS::Menu::Results::LivePulseCubePuzzleClut"
-OWNED_CALL_BINDINGS["F03046"] = "VS::Menu::Results::LiveInitializeCubePuzzleStart"
-OWNED_CALL_BINDINGS["F03047"] = "VS::Menu::Results::LiveInitializeCubePuzzleResults"
-OWNED_CALL_BINDINGS["F03048"] = "VS::Menu::Results::LiveInitializeCubePuzzleQuit"
-OWNED_CALL_BINDINGS["F03049"] = "VS::Menu::Results::LiveUpdateCubePuzzleStart"
-OWNED_CALL_BINDINGS["F03050"] = "VS::Menu::Results::LiveUpdateCubePuzzleResults"
-OWNED_CALL_BINDINGS["F03051"] = "VS::Menu::Results::LiveUpdateCubePuzzleQuit"
-OWNED_CALL_BINDINGS["F03010"] = "VS::Menu::Results::LiveInitializeGameClear"
-OWNED_CALL_BINDINGS["F03013"] = "VS::Menu::Results::LiveQueueResultsMusic"
-OWNED_CALL_BINDINGS["F03015"] = "VS::Menu::Results::LiveUpdateGameClear"
-OWNED_CALL_BINDINGS["F03043"] = "VS::Menu::Results::LiveDrawBonusReel"
-OWNED_CALL_BINDINGS["F03045"] = "VS::Menu::Results::LiveDrawBonusReelTexture"
-OWNED_CALL_BINDINGS["F03064"] = "VS::Menu::Results::LiveApplyHealingScoreBonus"
-OWNED_CALL_BINDINGS["F03011"] = "VS::Menu::Results::LiveInitializeTimeAttackResults"
-OWNED_CALL_BINDINGS["F03012"] = "VS::Menu::Results::LiveInitializeTimeAttackStart"
-OWNED_CALL_BINDINGS["F03016"] = "VS::Menu::Results::LiveUpdateTimeAttackResults"
-OWNED_CALL_BINDINGS["F03017"] = "VS::Menu::Results::LiveUpdateTimeAttackStart"
-OWNED_CALL_BINDINGS["F03008"] = "VS::Menu::Results::LiveUpdateResultsScreen"
-OWNED_CALL_BINDINGS["F03009"] = "VS::Menu::Results::LiveInitializeResultsScreen"
-OWNED_CALL_BINDINGS["F03014"] = "VS::Menu::Results::LiveUpdateResultsPresentation"
 OWNED_CALL_BINDINGS["F02692"] = "VS::Menu::map::LiveMarkAllRoomsVisited"
 OWNED_CALL_BINDINGS["F02693"] = "VS::Menu::map::LiveCenterOnRoom"
 OWNED_CALL_BINDINGS["F02694"] = "VS::Menu::map::LiveSetRoomCenterTarget"
@@ -5404,69 +5278,6 @@ MODULE_BINDING_ENTRIES = (
     ("EFFECT/PLG055.BIN", 0x800F9818, "VS::Effects::UpdateLivePlg055AnalyzeGrid"),  # F01928
     ("EFFECT/PLG074.BIN", 0x800FE3EC, "VS::Effects::UpdateLivePlg074AnalyzeGrid"),  # F01996
     ("BATTLE/BATTLE.PRG", 0x800D2ADC, "VS::Effects::EmitLiveParticleEvent"),  # F01515
-    ("MENU/MENUF.PRG", 0x80108EA8, "VS::Menu::Results::AshleyLiveTotalStrength"),  # F03066
-    ("MENU/MENUF.PRG", 0x80108EC8, "VS::Menu::Results::AshleyLiveTotalIntelligence"),  # F03067
-    ("MENU/MENUF.PRG", 0x80108EE8, "VS::Menu::Results::AshleyLiveTotalAgility"),  # F03068
-    ("MENU/MENUF.PRG", 0x80108F08, "VS::Menu::Results::ApplyLiveStrengthBonus"),  # F03069
-    ("MENU/MENUF.PRG", 0x80108F98, "VS::Menu::Results::ApplyLiveIntelligenceBonus"),  # F03070
-    ("MENU/MENUF.PRG", 0x80109028, "VS::Menu::Results::ApplyLiveAgilityBonus"),  # F03071
-    ("MENU/MENUF.PRG", 0x801090B8, "VS::Menu::Results::ApplyLiveHpBonus"),  # F03072
-    ("MENU/MENUF.PRG", 0x80109148, "VS::Menu::Results::ApplyLiveMpBonus"),  # F03073
-    ("MENU/MENUF.PRG", 0x80105C34, "VS::Menu::Results::LiveDrawFadingTexture"),  # F03040
-    ("MENU/MENUF.PRG", 0x80105DD8, "VS::Menu::Results::LiveDrawFadingTextureClut"),  # F03041
-    ("MENU/MENUF.PRG", 0x80105F6C, "VS::Menu::Results::LiveDrawTime"),  # F03042
-    ("MENU/MENUF.PRG", 0x801064D4, "VS::Menu::Results::LiveDrawPressButtonPrompt"),  # F03044
-    ("MENU/MENUF.PRG", 0x80108A0C, "VS::Menu::Results::DetermineLiveRiskbreakerRank"),  # F03060
-    ("MENU/MENUF.PRG", 0x80108AB0, "VS::Menu::Results::CalculateLiveScore"),  # F03061
-    ("MENU/MENUF.PRG", 0x80104B8C, "VS::Menu::Results::LiveDrawCongratulations"),  # F03025
-    ("MENU/MENUF.PRG", 0x80104C40, "VS::Menu::Results::LiveDrawScore"),  # F03026
-    ("MENU/MENUF.PRG", 0x80104DBC, "VS::Menu::Results::LiveDrawCountingScore"),  # F03027
-    ("MENU/MENUF.PRG", 0x80105020, "VS::Menu::Results::LiveDrawMapCompletion"),  # F03028
-    ("MENU/MENUF.PRG", 0x8010516C, "VS::Menu::Results::LiveDrawCountingMapCompletion"),  # F03029
-    ("MENU/MENUF.PRG", 0x801053B0, "VS::Menu::Results::LiveDrawRiskbreakerRankHeading"),  # F03030
-    ("MENU/MENUF.PRG", 0x8010540C, "VS::Menu::Results::LiveDrawRiskbreakerRank"),  # F03031
-    ("MENU/MENUF.PRG", 0x8010459C, "VS::Menu::Results::LiveDrawTimeAttackHeading"),  # F03018
-    ("MENU/MENUF.PRG", 0x80104650, "VS::Menu::Results::LiveDrawCourseNumber"),  # F03019
-    ("MENU/MENUF.PRG", 0x801046F8, "VS::Menu::Results::LiveDrawBossName"),  # F03020
-    ("MENU/MENUF.PRG", 0x801047D4, "VS::Menu::Results::LiveDrawBestTime"),  # F03021
-    ("MENU/MENUF.PRG", 0x8010489C, "VS::Menu::Results::LiveDrawStartCountdown"),  # F03022
-    ("MENU/MENUF.PRG", 0x80104914, "VS::Menu::Results::LivePulseTimeAttackClut"),  # F03023
-    ("MENU/MENUF.PRG", 0x8010559C, "VS::Menu::Results::LiveDrawTimeAttackResultsHeading"),  # F03032
-    ("MENU/MENUF.PRG", 0x8010564C, "VS::Menu::Results::LiveDrawTimeAttackRating"),  # F03033
-    ("MENU/MENUF.PRG", 0x801056E8, "VS::Menu::Results::LiveDrawTimeAttackRatingWipe"),  # F03034
-    ("MENU/MENUF.PRG", 0x80105790, "VS::Menu::Results::LiveDrawTimeAttackTime"),  # F03035
-    ("MENU/MENUF.PRG", 0x8010581C, "VS::Menu::Results::LiveDrawCountingTimeAttackTime"),  # F03036
-    ("MENU/MENUF.PRG", 0x801059B8, "VS::Menu::Results::LiveDrawNewRecord"),  # F03037
-    ("MENU/MENUF.PRG", 0x801059FC, "VS::Menu::Results::LiveDrawLeaderboard"),  # F03038
-    ("MENU/MENUF.PRG", 0x80105B30, "VS::Menu::Results::LiveDrawLeaderboardEntry"),  # F03039
-    ("MENU/MENUF.PRG", 0x801084F4, "VS::Menu::Results::LiveDrawGivingUp"),  # F03052
-    ("MENU/MENUF.PRG", 0x80108564, "VS::Menu::Results::LiveDrawChicken"),  # F03053
-    ("MENU/MENUF.PRG", 0x801085D4, "VS::Menu::Results::LiveDrawEvolveOrDie"),  # F03054
-    ("MENU/MENUF.PRG", 0x80108688, "VS::Menu::Results::LiveDrawFoodChain"),  # F03055
-    ("MENU/MENUF.PRG", 0x8010873C, "VS::Menu::Results::LiveDrawAverageTimeHeading"),  # F03056
-    ("MENU/MENUF.PRG", 0x80108784, "VS::Menu::Results::LiveDrawCubePuzzleParTime"),  # F03057
-    ("MENU/MENUF.PRG", 0x8010880C, "VS::Menu::Results::LiveDrawCubePuzzleRank"),  # F03058
-    ("MENU/MENUF.PRG", 0x8010887C, "VS::Menu::Results::LiveDrawCountingCubePuzzleTime"),  # F03059
-    ("MENU/MENUF.PRG", 0x80104A50, "VS::Menu::Results::LivePulseCubePuzzleClut"),  # F03024
-    ("MENU/MENUF.PRG", 0x80107A8C, "VS::Menu::Results::LiveInitializeCubePuzzleStart"),  # F03046
-    ("MENU/MENUF.PRG", 0x80107D4C, "VS::Menu::Results::LiveInitializeCubePuzzleResults"),  # F03047
-    ("MENU/MENUF.PRG", 0x80107D98, "VS::Menu::Results::LiveInitializeCubePuzzleQuit"),  # F03048
-    ("MENU/MENUF.PRG", 0x80107FC0, "VS::Menu::Results::LiveUpdateCubePuzzleStart"),  # F03049
-    ("MENU/MENUF.PRG", 0x801080E4, "VS::Menu::Results::LiveUpdateCubePuzzleResults"),  # F03050
-    ("MENU/MENUF.PRG", 0x801083AC, "VS::Menu::Results::LiveUpdateCubePuzzleQuit"),  # F03051
-    ("MENU/MENUF.PRG", 0x80102D10, "VS::Menu::Results::LiveInitializeGameClear"),  # F03010
-    ("MENU/MENUF.PRG", 0x80103748, "VS::Menu::Results::LiveQueueResultsMusic"),  # F03013
-    ("MENU/MENUF.PRG", 0x8010384C, "VS::Menu::Results::LiveUpdateGameClear"),  # F03015
-    ("MENU/MENUF.PRG", 0x801060A8, "VS::Menu::Results::LiveDrawBonusReel"),  # F03043
-    ("MENU/MENUF.PRG", 0x80107698, "VS::Menu::Results::LiveDrawBonusReelTexture"),  # F03045
-    ("MENU/MENUF.PRG", 0x80108E48, "VS::Menu::Results::LiveApplyHealingScoreBonus"),  # F03064
-    ("MENU/MENUF.PRG", 0x8010310C, "VS::Menu::Results::LiveInitializeTimeAttackResults"),  # F03011
-    ("MENU/MENUF.PRG", 0x80103530, "VS::Menu::Results::LiveInitializeTimeAttackStart"),  # F03012
-    ("MENU/MENUF.PRG", 0x80103D88, "VS::Menu::Results::LiveUpdateTimeAttackResults"),  # F03016
-    ("MENU/MENUF.PRG", 0x8010412C, "VS::Menu::Results::LiveUpdateTimeAttackStart"),  # F03017
-    ("MENU/MENUF.PRG", 0x80102BB8, "VS::Menu::Results::LiveUpdateResultsScreen"),  # F03008
-    ("MENU/MENUF.PRG", 0x80102C54, "VS::Menu::Results::LiveInitializeResultsScreen"),  # F03009
-    ("MENU/MENUF.PRG", 0x801037A0, "VS::Menu::Results::LiveUpdateResultsPresentation"),  # F03014
     ("MENU/MENU5.PRG", 0x8010467C, "VS::Menu::map::LiveMarkAllRoomsVisited"),  # F02692
     ("MENU/MENU5.PRG", 0x80105B18, "VS::Menu::map::LiveCenterOnRoom"),  # F02693
     ("MENU/MENU5.PRG", 0x80105D3C, "VS::Menu::map::LiveSetRoomCenterTarget"),  # F02694

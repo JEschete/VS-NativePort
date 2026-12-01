@@ -12,5 +12,4 @@ void ResetMenu9Statics();
 void ResetMenubStatics();
 void ResetMenudStatics();
 void ResetMenueStatics();
-void ResetMenufStatics();
 }  // namespace VS::Boot

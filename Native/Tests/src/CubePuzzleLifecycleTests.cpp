@@ -22,7 +22,6 @@
 #include "Field/MinimapScene.hpp"
 #include "Field/Room.hpp"
 #include "Legacy/Psx.hpp"
-#include "Menu/Results/CubePuzzle.hpp"
 #include "Menu/Results/CubePuzzleLifecycle.hpp"
 #include "Menu/Results/CubePuzzleLifecycleLive.hpp"
 #include "Menu/Results/CubePuzzleText.hpp"
@@ -331,18 +330,15 @@ TEST_CASE("F03024 shared pulse refuses rows outside the palette",
   CHECK(target.areas.empty());
 }
 
-// Restores clutBuf and its palette row in VRAM.
+// Restores the results palette row in VRAM.
 struct LiveClutFixture {
-  Clut saved_clut{};
   Clut saved_vram{};
   RECT area{768, 511, 160, 1};
   LiveClutFixture() {
-    std::ranges::copy(r::clutBuf, saved_clut.begin());
     StoreImage(&area, reinterpret_cast<std::uint32_t*>(saved_vram.data()));
   }
   ~LiveClutFixture() {
     LoadImage(&area, reinterpret_cast<std::uint32_t*>(saved_vram.data()));
-    std::ranges::copy(saved_clut, std::begin(r::clutBuf));
   }
   LiveClutFixture(const LiveClutFixture&) = delete;
   LiveClutFixture& operator=(const LiveClutFixture&) = delete;
@@ -354,18 +350,6 @@ struct LiveClutFixture {
     return vram;
   }
 };
-
-TEST_CASE("F03024 live pulse blends clutBuf and uploads the palette row",
-          "[cube-lifecycle-live]") {
-  LiveClutFixture fixture;
-  Clut expected = PulseClut();
-  std::ranges::copy(expected, std::begin(r::clutBuf));
-  RecordClut target;
-  r::PulseCubePuzzleClut(expected, 11, target);
-  r::LivePulseCubePuzzleClut(11);
-  CHECK(std::ranges::equal(r::clutBuf, expected));
-  CHECK(fixture.Vram() == expected);
-}
 
 // ----- F03046 -----
 
@@ -499,33 +483,18 @@ TEST_CASE("F03046 last step frees IQ.DIS, clears the screen and restarts",
   CHECK(host.calls == std::vector<std::string>{"free"});
 }
 
-// Saves and restores the module state the Live initializers and updates use.
+// Owns the results screen the Live initializers and updates run on and
+// restores the globals they use.
 struct LiveScreenFixture {
   int saved_step = VS::Battle::submenuState;
-  int saved_timer = r::screenTimer;
-  int saved_state = r::screenState;
-  std::uint32_t saved_animation = r::elementAnimationState;
-  int saved_completion = r::onScreenMapCompletion;
-  int saved_score = r::onScreenScore;
-  std::uint32_t saved_reel = r::buffReelSelection;
-  std::int16_t saved_par = r::puzzleParTime;
-  std::int16_t saved_cap = r::puzzleRankCap;
   VS::State::StateFlags saved_flags = VS::State::stateFlags;
   std::uint32_t saved_misc = VS::State::scoreData.misc_score;
   LiveClutFixture clut;
+  r::ResultsScreen owned{};
 
-  LiveScreenFixture() { r::ResetLiveCubePuzzleLifecycleStatics(); }
+  LiveScreenFixture() = default;
   ~LiveScreenFixture() {
-    r::ResetLiveCubePuzzleLifecycleStatics();
     VS::Battle::submenuState = saved_step;
-    r::screenTimer = saved_timer;
-    r::screenState = saved_state;
-    r::elementAnimationState = saved_animation;
-    r::onScreenMapCompletion = saved_completion;
-    r::onScreenScore = saved_score;
-    r::buffReelSelection = saved_reel;
-    r::puzzleParTime = saved_par;
-    r::puzzleRankCap = saved_cap;
     VS::State::stateFlags = saved_flags;
     VS::State::scoreData.misc_score = saved_misc;
   }
@@ -540,16 +509,16 @@ TEST_CASE(
     "[cube-lifecycle-live]") {
   LiveScreenFixture fixture;
   VS::Battle::submenuState = 1;
-  r::puzzleParTime = 12;
-  r::puzzleRankCap = 13;
-  r::screenTimer = 44;
-  CHECK(r::LiveInitializeCubePuzzleStart() == 0);
+  fixture.owned.record.par_seconds = 12;
+  fixture.owned.record.rank_cap = 13;
+  fixture.owned.record.screen.timer = 44;
+  CHECK(r::LiveInitializeCubePuzzleStartFor(fixture.owned) == 0);
   CHECK(VS::Battle::submenuState == 2);
-  CHECK(r::puzzleParTime == 600);
-  CHECK(r::puzzleRankCap == 1);
-  CHECK(r::LiveInitializeCubePuzzleStart() == 1);
+  CHECK(fixture.owned.record.par_seconds == 600);
+  CHECK(fixture.owned.record.rank_cap == 1);
+  CHECK(r::LiveInitializeCubePuzzleStartFor(fixture.owned) == 1);
   CHECK(VS::Battle::submenuState == 0);
-  CHECK(r::screenTimer == 0);
+  CHECK(fixture.owned.record.screen.timer == 0);
 }
 
 TEST_CASE("F03046 live start without heap room cancels the read",
@@ -558,12 +527,12 @@ TEST_CASE("F03046 live start without heap room cancels the read",
   alignas(16) std::array<std::byte, 4096> arena{};
   const VS::Core::Memory::ScopedLiveGameHeap heap{arena};
   VS::Battle::submenuState = 0;
-  CHECK(r::LiveInitializeCubePuzzleStart() == 0);
+  CHECK(r::LiveInitializeCubePuzzleStartFor(fixture.owned) == 0);
   CHECK(VS::Battle::submenuState == 1);
   // No buffer, so no request: the next poll goes on without the asset.
-  CHECK(r::LiveInitializeCubePuzzleStart() == 0);
+  CHECK(r::LiveInitializeCubePuzzleStartFor(fixture.owned) == 0);
   CHECK(VS::Battle::submenuState == 2);
-  CHECK(r::LiveInitializeCubePuzzleStart() == 1);
+  CHECK(r::LiveInitializeCubePuzzleStartFor(fixture.owned) == 1);
   CHECK(VS::Battle::submenuState == 0);
   (void)render::RetireLiveTexturePageRange(r::kCubePuzzleFirstPage,
                                            r::kCubePuzzleStartPages,
@@ -657,9 +626,10 @@ struct LiveReadFixture {
 }
 
 // Starts the IQ.DIS read from the first step; returns its queued request.
-[[nodiscard]] VS::Content::DiscQueueSlot* StartLiveIqRead() {
+[[nodiscard]] VS::Content::DiscQueueSlot* StartLiveIqRead(
+    r::ResultsScreen& owned) {
   const VS::Content::DiscFile& file = r::DiscFileFor(r::DisFile::kIq);
-  CHECK(r::LiveInitializeCubePuzzleStart() == 0);
+  CHECK(r::LiveInitializeCubePuzzleStartFor(owned) == 0);
   CHECK(VS::Battle::submenuState == 1);
   VS::Content::DiscQueueSlot* const request = LiveReadFixture::Pending();
   REQUIRE(request != nullptr);
@@ -684,15 +654,16 @@ std::vector<std::byte> CompleteLiveIqRead(VS::Content::DiscQueueSlot& request) {
   return asset;
 }
 
-// clutBuf, the palette row and the image VRAM hold IQ.DIS's palette, its
-// first two colors cleared, and both images.
+// The record's palette, the palette row and the image VRAM hold IQ.DIS's
+// palette, its first two colors cleared, and both images.
 void CheckLiveIqUploads(LiveScreenFixture& screen, const LiveReadFixture& read,
                         std::span<const std::byte> asset) {
-  CHECK(r::clutBuf[0] == 0);
-  CHECK(r::clutBuf[1] == 0);
-  CHECK(r::clutBuf[2] == 0x102);
-  CHECK(r::clutBuf[159] == 0x100 + 159);
-  CHECK(std::ranges::equal(screen.clut.Vram(), r::clutBuf));
+  const Clut& clut = screen.owned.record.clut;
+  CHECK(clut[0] == 0);
+  CHECK(clut[1] == 0);
+  CHECK(clut[2] == 0x102);
+  CHECK(clut[159] == 0x100 + 159);
+  CHECK(screen.clut.Vram() == clut);
   CHECK(read.ImageRow(r::kCubePuzzleImageX) ==
         AssetRow(asset, kFirstTim.pixels));
   CHECK(read.ImageRow(r::kCubePuzzleImageX + r::kCubePuzzleImageStep) ==
@@ -705,19 +676,19 @@ TEST_CASE("F03046 live start reads IQ.DIS and takes the minimap room's record",
   LiveReadFixture read;
   read.UseRoom(4, 12);
   VS::Battle::submenuState = 0;
-  r::screenTimer = 7;
-  VS::Content::DiscQueueSlot* const request = StartLiveIqRead();
+  screen.owned.record.screen.timer = 7;
+  VS::Content::DiscQueueSlot* const request = StartLiveIqRead(screen.owned);
   // Still reading.
-  CHECK(r::LiveInitializeCubePuzzleStart() == 0);
+  CHECK(r::LiveInitializeCubePuzzleStartFor(screen.owned) == 0);
   CHECK(VS::Battle::submenuState == 1);
   const std::vector<std::byte> asset = CompleteLiveIqRead(*request);
-  CHECK(r::LiveInitializeCubePuzzleStart() == 0);
+  CHECK(r::LiveInitializeCubePuzzleStartFor(screen.owned) == 0);
   CHECK(VS::Battle::submenuState == 2);
   CHECK(request->state != VS::Content::DiscRequestState::kLoaded);
-  CHECK(r::puzzleParTime == 45);
-  CHECK(r::puzzleRankCap == 3);
+  CHECK(screen.owned.record.par_seconds == 45);
+  CHECK(screen.owned.record.rank_cap == 3);
   CheckLiveIqUploads(screen, read, asset);
-  CHECK(r::screenTimer == 7);
+  CHECK(screen.owned.record.screen.timer == 7);
 }
 
 TEST_CASE(
@@ -728,21 +699,21 @@ TEST_CASE(
   LiveReadFixture read;
   read.UseRoom(4, 12);
   VS::Battle::submenuState = 0;
-  r::screenTimer = 7;
-  VS::Content::DiscQueueSlot* const request = StartLiveIqRead();
+  screen.owned.record.screen.timer = 7;
+  VS::Content::DiscQueueSlot* const request = StartLiveIqRead(screen.owned);
   void* const buffer = request->destination;
   (void)CompleteLiveIqRead(*request);
-  CHECK(r::LiveInitializeCubePuzzleStart() == 0);
-  CHECK(r::LiveInitializeCubePuzzleStart() == 1);
+  CHECK(r::LiveInitializeCubePuzzleStartFor(screen.owned) == 0);
+  CHECK(r::LiveInitializeCubePuzzleStartFor(screen.owned) == 1);
   CHECK(VS::Battle::submenuState == 0);
-  CHECK(r::screenTimer == 0);
+  CHECK(screen.owned.record.screen.timer == 0);
   // The buffer was released: entering again reads into the same block.
-  CHECK(r::LiveInitializeCubePuzzleStart() == 0);
+  CHECK(r::LiveInitializeCubePuzzleStartFor(screen.owned) == 0);
   VS::Content::DiscQueueSlot* const again = LiveReadFixture::Pending();
   REQUIRE(again != nullptr);
   CHECK(again->destination == buffer);
   VS::Battle::submenuState = 2;
-  CHECK(r::LiveInitializeCubePuzzleStart() == 1);
+  CHECK(r::LiveInitializeCubePuzzleStartFor(screen.owned) == 1);
 }
 
 TEST_CASE(
@@ -754,7 +725,7 @@ TEST_CASE(
   read.UseRoom(4, 12);
   read.scene[0] = 0;
   VS::Battle::submenuState = 0;
-  CHECK(r::LiveInitializeCubePuzzleStart() == 0);
+  CHECK(r::LiveInitializeCubePuzzleStartFor(screen.owned) == 0);
   VS::Content::DiscQueueSlot* const request = LiveReadFixture::Pending();
   REQUIRE(request != nullptr);
   std::vector<std::byte> asset = IqAsset();
@@ -762,11 +733,11 @@ TEST_CASE(
             {.zone_id = 4, .map_id = 12, .par_seconds = 45, .rank_cap = 3});
   std::ranges::copy(asset, static_cast<std::byte*>(request->destination));
   request->state = VS::Content::DiscRequestState::kLoaded;
-  r::puzzleParTime = 12;
-  CHECK(r::LiveInitializeCubePuzzleStart() == 0);
-  CHECK(r::puzzleParTime == 600);
-  CHECK(r::puzzleRankCap == 1);
-  CHECK(r::LiveInitializeCubePuzzleStart() == 1);
+  screen.owned.record.par_seconds = 12;
+  CHECK(r::LiveInitializeCubePuzzleStartFor(screen.owned) == 0);
+  CHECK(screen.owned.record.par_seconds == 600);
+  CHECK(screen.owned.record.rank_cap == 1);
+  CHECK(r::LiveInitializeCubePuzzleStartFor(screen.owned) == 1);
 }
 
 // ----- F03047 -----
@@ -827,7 +798,7 @@ TEST_CASE("F03047 live results write the maximum clock to the state flags",
   VS::State::stateFlags.puzzle_timer_seconds = 2;
   VS::State::stateFlags.puzzle_timer_hundredths = 3;
   VS::State::stateFlags.puzzle_set_max_timer = 1;
-  CHECK(r::LiveInitializeCubePuzzleResults() == 1);
+  CHECK(r::LiveInitializeCubePuzzleResultsFor(fixture.owned) == 1);
   CHECK(VS::State::stateFlags.puzzle_timer_minutes == 59);
   CHECK(VS::State::stateFlags.puzzle_timer_seconds == 59);
   CHECK(VS::State::stateFlags.puzzle_timer_hundredths == 99);
@@ -924,11 +895,11 @@ TEST_CASE("F03048 live quit without a read leaves the rating",
           "[cube-lifecycle-live]") {
   LiveScreenFixture fixture;
   VS::Battle::submenuState = 1;
-  r::puzzleParTime = 12;
-  CHECK(r::LiveInitializeCubePuzzleQuit() == 0);
+  fixture.owned.record.par_seconds = 12;
+  CHECK(r::LiveInitializeCubePuzzleQuitFor(fixture.owned) == 0);
   CHECK(VS::Battle::submenuState == 2);
-  CHECK(r::puzzleParTime == 12);
-  CHECK(r::LiveInitializeCubePuzzleQuit() == 1);
+  CHECK(fixture.owned.record.par_seconds == 12);
+  CHECK(r::LiveInitializeCubePuzzleQuitFor(fixture.owned) == 1);
   CHECK(VS::Battle::submenuState == 0);
 }
 
@@ -983,10 +954,10 @@ TEST_CASE("F03049 start skips to its end on Circle then finishes",
 TEST_CASE("F03049 live start waits while the screen state is set",
           "[cube-lifecycle-live]") {
   LiveScreenFixture fixture;
-  r::screenState = 2;
-  r::screenTimer = 12;
-  CHECK(r::LiveUpdateCubePuzzleStart() == 0);
-  CHECK(r::screenTimer == 12);
+  fixture.owned.record.screen.phase = 2;
+  fixture.owned.record.screen.timer = 12;
+  CHECK(r::LiveUpdateCubePuzzleStartFor(fixture.owned) == 0);
+  CHECK(fixture.owned.record.screen.timer == 12);
 }
 
 // ----- F03050 -----
@@ -1092,22 +1063,24 @@ TEST_CASE("F03050 results refuse at-par ranks outside the table",
   }
 }
 
-TEST_CASE("F03050 live results pulse clutBuf while the screen state is set",
-          "[cube-lifecycle-live]") {
+TEST_CASE(
+    "F03050 live results pulse the screen's palette while the screen state is "
+    "set",
+    "[cube-lifecycle-live]") {
   LiveScreenFixture fixture;
   Clut expected = PulseClut();
-  std::ranges::copy(expected, std::begin(r::clutBuf));
-  r::screenState = 1;
-  r::screenTimer = 140;
-  r::elementAnimationState = 0x400;
+  std::ranges::copy(expected, fixture.owned.record.clut.begin());
+  fixture.owned.record.screen.phase = 1;
+  fixture.owned.record.screen.timer = 140;
+  fixture.owned.record.screen.reel.speed = 0x400;
   VS::State::scoreData.misc_score = 3;
-  CHECK(r::LiveUpdateCubePuzzleResults() == 0);
+  CHECK(r::LiveUpdateCubePuzzleResultsFor(fixture.owned) == 0);
   RecordClut target;
   r::PulseCubePuzzleClut(expected, 16, target);
-  CHECK(std::ranges::equal(r::clutBuf, expected));
+  CHECK(std::ranges::equal(fixture.owned.record.clut, expected));
   CHECK(fixture.clut.Vram() == expected);
-  CHECK(r::elementAnimationState == 0x440);
-  CHECK(r::screenTimer == 140);
+  CHECK(fixture.owned.record.screen.reel.speed == 0x440);
+  CHECK(fixture.owned.record.screen.timer == 140);
   CHECK(VS::State::scoreData.misc_score == 3);
 }
 
@@ -1154,20 +1127,22 @@ TEST_CASE("F03051 quit skips to its end on Circle then finishes",
   CHECK(host.calls.back() == "retire 29 1 5");
 }
 
-TEST_CASE("F03051 live quit pulses clutBuf while the screen state is set",
-          "[cube-lifecycle-live]") {
+TEST_CASE(
+    "F03051 live quit pulses the screen's palette while the screen state is "
+    "set",
+    "[cube-lifecycle-live]") {
   LiveScreenFixture fixture;
   Clut expected = PulseClut();
-  std::ranges::copy(expected, std::begin(r::clutBuf));
-  r::screenState = 1;
-  r::screenTimer = 9;
-  r::elementAnimationState = 0xFFF;
-  CHECK(r::LiveUpdateCubePuzzleQuit() == 0);
+  std::ranges::copy(expected, fixture.owned.record.clut.begin());
+  fixture.owned.record.screen.phase = 1;
+  fixture.owned.record.screen.timer = 9;
+  fixture.owned.record.screen.reel.speed = 0xFFF;
+  CHECK(r::LiveUpdateCubePuzzleQuitFor(fixture.owned) == 0);
   RecordClut target;
   r::PulseCubePuzzleClut(expected, r::CubePuzzlePulseWeight(0xFFF), target);
-  CHECK(std::ranges::equal(r::clutBuf, expected));
-  CHECK(r::elementAnimationState == 0x3F);
-  CHECK(r::screenTimer == 9);
+  CHECK(std::ranges::equal(fixture.owned.record.clut, expected));
+  CHECK(fixture.owned.record.screen.reel.speed == 0x3F);
+  CHECK(fixture.owned.record.screen.timer == 9);
 }
 
 TEST_CASE("F03050 results clamp over-par ranks for caps outside the table",

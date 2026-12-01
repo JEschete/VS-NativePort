@@ -3,7 +3,6 @@
 // VS::Battle::characterState->stats.
 #include "Menu/Results/ResultsStatsLive.hpp"
 
-#include <cstdint>
 #include <optional>
 
 #include "Battle/AbilityState.hpp"
@@ -64,9 +63,6 @@ class LiveAshleyStatHost final : public AshleyStatHost {
   const char* entry_;
 };
 
-int ReadOrZero(const std::optional<std::int32_t>& value) {
-  return value.has_value() ? *value : 0;
-}
 }  // namespace
 
 std::optional<AshleyResultStats> ReadLiveAshleyResultStats() {
@@ -77,21 +73,6 @@ std::optional<AshleyResultStats> ReadLiveAshleyResultStats() {
 void WriteLiveAshleyResultStats(const AshleyResultStats& stats) {
   LiveAshleyStatHost host("WriteLiveAshleyResultStats");
   host.WriteAshleyStats(stats);
-}
-
-int AshleyLiveTotalStrength() {
-  LiveAshleyStatHost host("AshleyLiveTotalStrength");
-  return ReadOrZero(AshleyTotalStrength(host));
-}
-
-int AshleyLiveTotalIntelligence() {
-  LiveAshleyStatHost host("AshleyLiveTotalIntelligence");
-  return ReadOrZero(AshleyTotalIntelligence(host));
-}
-
-int AshleyLiveTotalAgility() {
-  LiveAshleyStatHost host("AshleyLiveTotalAgility");
-  return ReadOrZero(AshleyTotalAgility(host));
 }
 
 void ApplyLiveStrengthBonus(int amount) {

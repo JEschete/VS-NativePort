@@ -2757,12 +2757,6 @@
     <ClInclude Include="src\Menu\RenameLiveState.hpp">
       <Filter>src\Menu</Filter>
     </ClInclude>
-    <ClCompile Include="src\Menu\Results\CubePuzzle.cpp">
-      <Filter>src\Menu\Results</Filter>
-    </ClCompile>
-    <ClInclude Include="src\Menu\Results\CubePuzzle.hpp">
-      <Filter>src\Menu\Results</Filter>
-    </ClInclude>
     <ClCompile Include="src\Menu\Results\CubePuzzleLifecycle.cpp">
       <Filter>src\Menu\Results</Filter>
     </ClCompile>
@@ -2802,7 +2796,7 @@
     <ClCompile Include="src\Menu\Results\ResultsPalette.cpp">
       <Filter>src\Menu\Results</Filter>
     </ClCompile>
-    <ClCompile Include="src\Menu\Results\ResultsRankLive.cpp">
+    <ClCompile Include="src\Menu\Results\ResultsScreenLive.cpp">
       <Filter>src\Menu\Results</Filter>
     </ClCompile>
     <ClCompile Include="src\Menu\Results\ResultsStats.cpp">
@@ -4656,7 +4650,7 @@
     <ClInclude Include="include\Menu\Results\ResultsPalette.hpp">
       <Filter>include\Menu\Results</Filter>
     </ClInclude>
-    <ClInclude Include="include\Menu\Results\ResultsRankLive.hpp">
+    <ClInclude Include="include\Menu\Results\ResultsScreenLive.hpp">
       <Filter>include\Menu\Results</Filter>
     </ClInclude>
     <ClInclude Include="include\Menu\Results\ResultsStats.hpp">

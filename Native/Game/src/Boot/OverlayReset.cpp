@@ -23,9 +23,6 @@
 #include "Menu/ManualScreenLive.hpp"
 #include "Menu/Map.hpp"
 #include "Menu/MapTerminalLive.hpp"
-#include "Menu/Results/CubePuzzleLifecycleLive.hpp"
-#include "Menu/Results/GameClearLifecycleLive.hpp"
-#include "Menu/Results/TimeAttackTerminalLive.hpp"
 #include "Menu/Score/GazetteRowsLive.hpp"
 #include "Menu/Score/GazetteStatisticsLive.hpp"
 #include "Menu/Score/GazetteTerminalLive.hpp"
@@ -107,11 +104,4 @@ void ResetMenudStatics() {
 
 // MENUE.PRG.
 void ResetMenueStatics() { VS::Menu::manual::ResetLiveManualScreenStatics(); }
-
-// MENUF.PRG.
-void ResetMenufStatics() {
-  VS::Menu::Results::ResetLiveCubePuzzleLifecycleStatics();
-  VS::Menu::Results::ResetLiveGameClearModuleData();
-  VS::Menu::Results::ResetLiveTimeAttackModuleData();
-}
 }  // namespace VS::Boot

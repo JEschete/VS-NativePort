@@ -3773,8 +3773,9 @@ int func_800F9800(void) {
         # ManualScreen.cpp UpdateHelpPages (#276 row 52), whose ManualScreenLive.cpp RequestHelpFile keeps the
         # guard below. F03046 and F03048 left it for the owned CubePuzzleLifecycle.cpp InitializeCubePuzzleStart
         # and InitializeCubePuzzleQuit (#276 row 50), whose CubePuzzleLifecycleLive.cpp disc read keeps the guard
-        # below. F03010 moved to GameClearLifecycleLive.cpp and F03011/F03012 to TimeAttackTerminalLive.cpp,
-        # preserving their completed-request fallbacks (#429). F02803 now owns its MON fallback in
+        # below. F03010 moved to GameClearLifecycleLive.cpp and F03011/F03012 to TimeAttackTerminalLive.cpp;
+        # both read through ResultsScreenLive.cpp BeginOwnedRead, which keeps the completed-request fallback
+        # (#429). F02803 now owns its MON fallback in
         # GazetteTerminalLive.cpp; F04151 owns its scene-swap fallback in MapTerminalLive.cpp.
         # Count both checked native obligations instead of their retired fixups.
         migrated_guarded = {"F02803", "F04151"}
@@ -3885,24 +3886,24 @@ int func_800F9800(void) {
             (root / r"Native\Game\src\Menu\Results\CubePuzzleLifecycleLive.cpp").read_text(encoding="utf-8").split()
         )
         self.assertIn("load_.request=Content::CompleteLiveRefusedDiscRequest(&file_,load_.buffer);", cube_live)
-        game_clear_live = "".join(
-            (root / r"Native\Game\src\Menu\Results\GameClearLifecycleLive.cpp").read_text(encoding="utf-8").split()
+        results_live = "".join(
+            (root / r"Native\Game\src\Menu\Results\ResultsScreenLive.cpp").read_text(encoding="utf-8").split()
         )
         self.assertIn(
             "if(owner.request!=nullptr){Content::EnqueueLiveDiscRequest(owner.request,owner.buffer);}"
             "else{owner.request=Content::CompleteLiveRefusedDiscRequest(&file,owner.buffer);}",
-            game_clear_live,
+            results_live,
         )
+        game_clear_live = "".join(
+            (root / r"Native\Game\src\Menu\Results\GameClearLifecycleLive.cpp").read_text(encoding="utf-8").split()
+        )
+        self.assertIn("returnBeginOwnedRead(owner_,DiscFileFor(DisFile::kRank));", game_clear_live)
         time_attack_live = "".join(
             (root / r"Native\Game\src\Menu\Results\TimeAttackTerminalLive.cpp").read_text(encoding="utf-8").split()
         )
-        self.assertIn(
-            "if(owner_.request!=nullptr){Content::EnqueueLiveDiscRequest(owner_.request,owner_.buffer);}"
-            "else{owner_.request=Content::CompleteLiveRefusedDiscRequest(&file,owner_.buffer);}",
-            time_attack_live,
-        )
-        self.assertIn("LiveLoadhost(TimeAttackAsset::kResults,record);", time_attack_live)
-        self.assertIn("LiveLoadhost(TimeAttackAsset::kStart,record);", time_attack_live)
+        self.assertIn("returnBeginOwnedRead(owner_,DiscFileFor(index));", time_attack_live)
+        self.assertIn("LiveLoadhost(TimeAttackAsset::kResults,screen);", time_attack_live)
+        self.assertIn("LiveLoadhost(TimeAttackAsset::kStart,screen);", time_attack_live)
         gazette_live = "".join(
             (root / r"Native\Game\src\Menu\Score\GazetteTerminalLive.cpp").read_text(encoding="utf-8").split()
         )
@@ -5184,6 +5185,36 @@ VS::Core::Memory::CopyAlignedWords(s1, VS::Field::gimmickInstances[arg0->dataAdd
         cursor_tests = (root / "Native/Tests/src/CursorMemoryTests.cpp").read_text()
         self.assertIn("Four learned Break Arts preserve their navigation row", cursor_tests)
         self.assertIn("RunLiveSubmenu(", cursor_tests)
+
+    def test_results_screens_run_on_the_framework_results_screen(self):
+        root = Path(__file__).resolve().parents[2]
+        results = root / "Native/Game/src/Menu/Results"
+        # The MENUF statics and their cube-puzzle and rank wrappers are gone (#60).
+        for retired in ("CubePuzzle.cpp", "CubePuzzle.hpp", "ResultsRankLive.cpp"):
+            self.assertFalse((results / retired).exists(), retired)
+        framework = (root / "Native/Game/src/Menu/Framework/FrameworkLive.cpp").read_text()
+        self.assertIn("OwnedScreen<Results::ResultsScreen> resultsScreen;", framework)
+        self.assertIn("Results::RunLiveResultsScreen(ctx, resultsScreen,", framework)
+        for name in (
+            "GameClearLifecycleLive.cpp",
+            "TimeAttackTerminalLive.cpp",
+            "CubePuzzleLifecycleLive.cpp",
+            "GameClearScoreLive.cpp",
+            "TimeAttackRatingLive.cpp",
+            "TimeAttackHeadingLive.cpp",
+            "CubePuzzleTextLive.cpp",
+            "ResultsScreenLive.cpp",
+        ):
+            live = (results / name).read_text()
+            self.assertNotIn("FrameworkLive.hpp", live, name)
+            self.assertNotIn("ResetMenufStatics", live, name)
+        pointers = (root / "Native/Game/src/Boot/ModulePointers.cpp").read_text()
+        self.assertNotIn("Results::", pointers)
+        # A MENUF reload ends the screen instead of resetting module state.
+        reset = (root / "Native/Game/src/Boot/OverlayReset.cpp").read_text()
+        self.assertNotIn("ResetMenufStatics", reset)
+        self.assertNotIn("Menu/Results/", reset)
+        self.assertIn("DestroyResultsScreen();", framework)
 
     def test_encounter_trace_uses_action_actor_not_targeting_mode(self):
         root = Path(__file__).resolve().parents[2]

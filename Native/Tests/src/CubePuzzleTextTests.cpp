@@ -8,7 +8,6 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include "Legacy/Psx.hpp"
-#include "Menu/Results/CubePuzzle.hpp"
 #include "Menu/Results/CubePuzzleText.hpp"
 #include "Menu/Results/CubePuzzleTextLive.hpp"
 #include "Menu/Results/Results.hpp"
@@ -348,14 +347,13 @@ constexpr std::size_t kLivePrimitiveWords = 0x20000 / sizeof(std::uint32_t);
 constexpr std::size_t kLiveOrderingWords = 0x2088 / sizeof(std::uint32_t);
 constexpr std::size_t kLiveSceneHead = 16;
 
-// A frame whose primitives land in `storage`, and the par time and puzzle
-// clock the Live entries read, restored afterwards.
+// A frame whose primitives land in `storage`, and the puzzle clock the Live
+// entries read, restored afterwards.
 struct LiveCubeTextFixture {
   VS::Render::FrameScratch saved_frame = VS::Render::FrameScratchpad();
   void* saved_buffer = VS::Render::legacyPrimitiveBuffers[0];
   void* saved_ordering = VS::Render::legacyOrderingTables[0];
   int saved_framebuffer = VS::Render::frameBuf;
-  std::int16_t saved_par = r::puzzleParTime;
   VS::State::StateFlags saved_flags = VS::State::stateFlags;
   std::vector<std::uint32_t> storage =
       std::vector<std::uint32_t>(kLivePrimitiveWords, 0);
@@ -368,7 +366,6 @@ struct LiveCubeTextFixture {
     VS::Render::legacyPrimitiveBuffers[0] = saved_buffer;
     VS::Render::legacyOrderingTables[0] = saved_ordering;
     VS::Render::frameBuf = saved_framebuffer;
-    r::puzzleParTime = saved_par;
     VS::State::stateFlags = saved_flags;
   }
   LiveCubeTextFixture(const LiveCubeTextFixture&) = delete;
@@ -479,11 +476,10 @@ TEST_CASE("F03056 live average time heading fades the heading in",
   CHECK(frame.Used() == live);
 }
 
-TEST_CASE("F03057 live par time reads the module par time",
+TEST_CASE("F03057 live par time draws the screen's par time",
           "[cube-text-live]") {
   LiveCubeTextFixture frame;
-  r::puzzleParTime = 125;
-  r::LiveDrawCubePuzzleParTime(192, 144, 70);
+  r::LiveDrawCubePuzzleParTimeWith(192, 144, 70, 125);
   const auto live = frame.Used();
   REQUIRE(!live.empty());
   frame.Reset();

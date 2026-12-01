@@ -78,11 +78,15 @@ class LiveGameClearHost final : public GameClearDrawHost {
 
 }  // namespace
 
+// decomp: MENUF.PRG renderScore (src/MENU/MENUF.PRG/3B8.c:1370; was
+// _renderScore)
 void LiveDrawScoreWith(int x, int y, int timer, std::uint32_t points) {
   LiveGameClearHost host;
   Report(DrawScore(LiveResultsAtlas(), x, y, timer, points, host));
 }
 
+// decomp: MENUF.PRG renderIncrementalScore (src/MENU/MENUF.PRG/3B8.c:1422; was
+// _renderIncrementalScore)
 void LiveDrawCountingScoreWith(int x, int y, int timer, std::uint32_t points,
                                CountingReadout& readout) {
   LiveGameClearHost host;
@@ -90,12 +94,16 @@ void LiveDrawCountingScoreWith(int x, int y, int timer, std::uint32_t points,
                            host));
 }
 
+// decomp: MENUF.PRG renderMapCompletion (src/MENU/MENUF.PRG/3B8.c:1499; was
+// _renderMapCompletion)
 void LiveDrawMapCompletionWith(int x, int y, int timer,
                                std::uint32_t completion) {
   LiveGameClearHost host;
   Report(DrawMapCompletion(LiveResultsAtlas(), x, y, timer, completion, host));
 }
 
+// decomp: MENUF.PRG renderIncrementalMapCompletion
+// (src/MENU/MENUF.PRG/3B8.c:1540; was _renderIncrementalMapCompletion)
 void LiveDrawCountingMapCompletionWith(int x, int y, int timer,
                                        std::uint32_t completion,
                                        CountingReadout& readout) {
@@ -104,6 +112,8 @@ void LiveDrawCountingMapCompletionWith(int x, int y, int timer,
                                    readout, host));
 }
 
+// decomp: MENUF.PRG renderRiskbreakerRank (src/MENU/MENUF.PRG/3B8.c:1630; was
+// _renderRiskbreakerRank)
 void LiveDrawRiskbreakerRankWith(int x, int y, int timer,
                                  std::int32_t rank_row) {
   LiveGameClearHost host;
@@ -118,48 +128,10 @@ void LiveDrawCongratulations(int x, int y, int timer) {
   Report(DrawCongratulations(LiveResultsAtlas(), x, y, timer, host));
 }
 
-// decomp: MENUF.PRG renderScore (src/MENU/MENUF.PRG/3B8.c:1370; was
-// _renderScore)
-void LiveDrawScore(int x, int y, int timer, int /*unused*/) {
-  LiveDrawScoreWith(x, y, timer, score);
-}
-
-// decomp: MENUF.PRG renderIncrementalScore (src/MENU/MENUF.PRG/3B8.c:1422; was
-// _renderIncrementalScore)
-void LiveDrawCountingScore(int x, int y, int timer, int /*unused*/) {
-  CountingReadout readout{.shown = onScreenScore,
-                          .counting = incrementingScore};
-  LiveDrawCountingScoreWith(x, y, timer, score, readout);
-  onScreenScore = readout.shown;
-  incrementingScore = readout.counting;
-}
-
-// decomp: MENUF.PRG renderMapCompletion (src/MENU/MENUF.PRG/3B8.c:1499; was
-// _renderMapCompletion)
-void LiveDrawMapCompletion(int x, int y, int timer, int /*unused*/) {
-  LiveDrawMapCompletionWith(x, y, timer, mapCompletion);
-}
-
-// decomp: MENUF.PRG renderIncrementalMapCompletion
-// (src/MENU/MENUF.PRG/3B8.c:1540; was _renderIncrementalMapCompletion)
-void LiveDrawCountingMapCompletion(int x, int y, int timer, int /*unused*/) {
-  CountingReadout readout{.shown = onScreenMapCompletion,
-                          .counting = incrementingMapCompletion};
-  LiveDrawCountingMapCompletionWith(x, y, timer, mapCompletion, readout);
-  onScreenMapCompletion = readout.shown;
-  incrementingMapCompletion = readout.counting;
-}
-
 // decomp: MENUF.PRG renderRiskbreakerRankHeader (src/MENU/MENUF.PRG/3B8.c:1610;
 // was _renderRiskbreakerRankHeader)
 void LiveDrawRiskbreakerRankHeading(int x, int y, int timer) {
   LiveGameClearHost host;
   Report(DrawRiskbreakerRankHeading(LiveResultsAtlas(), x, y, timer, host));
-}
-
-// decomp: MENUF.PRG renderRiskbreakerRank (src/MENU/MENUF.PRG/3B8.c:1630; was
-// _renderRiskbreakerRank)
-void LiveDrawRiskbreakerRank(int x, int y, int timer) {
-  LiveDrawRiskbreakerRankWith(x, y, timer, rank);
 }
 }  // namespace VS::Menu::Results

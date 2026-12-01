@@ -12,12 +12,9 @@ namespace VS::Menu::Results {
 // Stores the view back; refuses with a warning when the record is missing.
 void WriteLiveAshleyResultStats(const AshleyResultStats& stats);
 
-// The original MENUF.PRG signatures bound to VS::Battle::characterState. A
-// missing character or stat record logs and refuses: the reads return 0 and the
-// bonuses write nothing.
-int AshleyLiveTotalStrength();
-int AshleyLiveTotalIntelligence();
-int AshleyLiveTotalAgility();
+// The game-clear bonus reel's stat awards, bound to
+// VS::Battle::characterState. A missing character or stat record logs and
+// refuses, and the bonus writes nothing.
 void ApplyLiveStrengthBonus(int amount);
 void ApplyLiveIntelligenceBonus(int amount);
 void ApplyLiveAgilityBonus(int amount);

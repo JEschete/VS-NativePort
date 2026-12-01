@@ -231,9 +231,13 @@ TEST_CASE("Live results totals read the character stat record",
   live.stats.strength = 1;
   live.stats.total_intelligence = 0xFFFF;
   live.stats.total_agility = 999;
-  CHECK(r::AshleyLiveTotalStrength() == 321);
-  CHECK(r::AshleyLiveTotalIntelligence() == 0xFFFF);
-  CHECK(r::AshleyLiveTotalAgility() == 999);
+  const auto stats = r::ReadLiveAshleyResultStats();
+  REQUIRE(stats.has_value());
+  if (!stats.has_value()) return;
+  CHECK(stats->total_strength == 321);
+  CHECK(stats->strength == 1);
+  CHECK(stats->total_intelligence == 0xFFFF);
+  CHECK(stats->total_agility == 999);
 }
 
 TEST_CASE("Live results bonuses write only their own fields",
@@ -265,12 +269,11 @@ TEST_CASE("Live results stats refuse a missing character or record",
   LiveCharacter live;
   live.stats.total_strength = 50;
   live.actor.stats = nullptr;
-  CHECK(r::AshleyLiveTotalStrength() == 0);
   r::ApplyLiveStrengthBonus(10);
   CHECK(live.stats.total_strength == 50);
   CHECK_FALSE(r::ReadLiveAshleyResultStats().has_value());
   VS::Battle::characterState = nullptr;
-  CHECK(r::AshleyLiveTotalAgility() == 0);
+  CHECK_FALSE(r::ReadLiveAshleyResultStats().has_value());
   r::ApplyLiveHpBonus(10);
   r::WriteLiveAshleyResultStats(r::AshleyResultStats{});
   CHECK(live.stats.max_hp == 0);

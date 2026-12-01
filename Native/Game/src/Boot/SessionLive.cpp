@@ -45,13 +45,12 @@
 #include "Menu/BattleAbilitiesTerminalLive.hpp"
 #include "Menu/Framework/ActorPreviewLive.hpp"
 #include "Menu/Framework/FrameworkLive.hpp"
+#include "Menu/Framework/OwnedScreensLive.hpp"
 #include "Menu/Inventory/InventoryTerminalLive.hpp"
 #include "Menu/Loot/LootTerminalLive.hpp"
 #include "Menu/MagicCostsLive.hpp"
 #include "Menu/MagicMenusLive.hpp"
 #include "Menu/MapTerminalLive.hpp"
-#include "Menu/Results/GameClearLifecycleLive.hpp"
-#include "Menu/Results/TimeAttackTerminalLive.hpp"
 #include "Menu/SceneNotificationsLive.hpp"
 #include "Menu/Score/EncyclopediaPreviewLive.hpp"
 #include "Menu/Score/GazetteStatisticsLive.hpp"
@@ -118,13 +117,8 @@ void CleanupMenuOwners() {
     VS::Core::Errorf("boot", "Gazette cleanup refused before session reset");
     std::abort();
   }
-  if (!Menu::Results::CleanupLiveGameClearOwnedState()) {
-    VS::Core::Errorf("boot", "game-clear cleanup refused before session reset");
-    std::abort();
-  }
-  if (!Menu::Results::CleanupLiveTimeAttackOwnedState()) {
-    VS::Core::Errorf("boot",
-                     "time-attack cleanup refused before session reset");
+  if (!Menu::Framework::CleanupLiveResultsScreen()) {
+    VS::Core::Errorf("boot", "results cleanup refused before session reset");
     std::abort();
   }
 }
@@ -155,8 +149,6 @@ class LiveSessionHost final : public SessionHost {
     Menu::Framework::DestroyLiveMenuScreens();
     Menu::Status::ResetLiveLimbControllersModuleData();
     Menu::Status::ResetLiveTerminalControllersModuleData();
-    Menu::Results::ResetLiveGameClearModuleData();
-    Menu::Results::ResetLiveTimeAttackModuleData();
     Menu::Score::ResetLiveGazetteStatisticsStatics();
     Menu::Score::ResetLiveTimeTrialStatics();
     Event::ResetLiveScriptRuntime();

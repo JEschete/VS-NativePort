@@ -4,7 +4,8 @@
 // score and the Riskbreaker rank (F04157, F02833, F02835, F02832). The score
 // and rank policies are also MENUF.PRG's results screen _calculateScore and
 // _determineRank (F03061, F03060): ScoreFromRecord and RiskbreakerRankIndex
-// are those functions, bound by Menu/Results/ResultsRankLive.hpp.
+// are those functions; the game-clear initialization (SetUpScore in
+// GameClearLifecycle.cpp) applies them to the owned results record.
 
 #include <array>
 #include <cstddef>

@@ -14,8 +14,6 @@
 #include "Field/MapProgress.hpp"
 #include "Input/ControllerLiveState.hpp"
 #include "Legacy/Psx.hpp"
-#include "Menu/Results/Results.hpp"
-#include "Menu/Results/ResultsRankLive.hpp"
 #include "Menu/Score/GazetteTerminal.hpp"
 #include "Menu/Score/Records.hpp"
 #include "Menu/Score/ScoreRank.hpp"
@@ -436,19 +434,6 @@ TEST_CASE("F02833 F02835 F02832 live entries bind the score screen globals",
   CHECK(s::score == kLiveScore);
   VS::Menu::Score::DetermineLiveRiskbreakerRank();
   CHECK(s::characterRank == 11);
-}
-
-TEST_CASE("F03061 F03060 live entries bind the results screen globals",
-          "[score-rank-live][F03061][F03060]") {
-  const LiveGlobals globals;
-  SetLiveScoreInputs();
-  VS::State::scoreData.titles = static_cast<int>(kLiveTitles);
-  VS::Menu::Results::clearCount = 1;
-  VS::Menu::Results::rank = 99;
-  VS::Menu::Results::CalculateLiveScore();
-  CHECK(VS::Menu::Results::score == kLiveScore);
-  VS::Menu::Results::DetermineLiveRiskbreakerRank();
-  CHECK(VS::Menu::Results::rank == 11);
 }
 
 TEST_CASE("F04157 live progress binds the room chest and score globals",

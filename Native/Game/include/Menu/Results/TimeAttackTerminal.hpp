@@ -142,7 +142,7 @@ GameClearStep UpdateTimeAttackStart(TimeAttackState& state, bool confirm,
 // they shared those statics, and its zero state is the module reset. BATTLE's
 // submenuState stays the presentations' init phase and load step: the room
 // reset clears it and a MENUF reload must not. The load owners and countdown
-// controls stay with their screens' cleanups.
+// controls are the framework screen's resources (ResultsScreenLive.hpp).
 struct ResultsScreenState {
   GameClearScreen screen{};
   std::int32_t clear_count = 0;

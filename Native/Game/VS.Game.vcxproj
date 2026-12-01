@@ -1311,7 +1311,6 @@
     <ClCompile Include="src\Menu\RenameLive.cpp">
       <AdditionalIncludeDirectories>$(VSCopiedCIncludes);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ClCompile>
-    <ClCompile Include="src\Menu\Results\CubePuzzle.cpp" />
     <ClCompile Include="src\Menu\Results\CubePuzzleLifecycle.cpp" />
     <ClCompile Include="src\Menu\Results\CubePuzzleLifecycleLive.cpp">
       <AdditionalIncludeDirectories>$(VSCopiedCIncludes);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
@@ -1334,7 +1333,7 @@
       <AdditionalIncludeDirectories>$(VSCopiedCIncludes);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ClCompile>
     <ClCompile Include="src\Menu\Results\ResultsPalette.cpp" />
-    <ClCompile Include="src\Menu\Results\ResultsRankLive.cpp">
+    <ClCompile Include="src\Menu\Results\ResultsScreenLive.cpp">
       <AdditionalIncludeDirectories>$(VSCopiedCIncludes);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ClCompile>
     <ClCompile Include="src\Menu\Results\ResultsStats.cpp" />
@@ -1765,7 +1764,6 @@
     <ClInclude Include="src\Menu\Map.hpp" />
     <ClInclude Include="src\Menu\OptionsLiveState.hpp" />
     <ClInclude Include="src\Menu\RenameLiveState.hpp" />
-    <ClInclude Include="src\Menu\Results\CubePuzzle.hpp" />
     <ClInclude Include="src\Menu\Results\Results.hpp" />
     <ClInclude Include="src\Menu\Results\TimeAttack.hpp" />
     <ClInclude Include="src\Menu\Score\Encyclopedia.hpp" />
@@ -2292,7 +2290,7 @@
     <ClInclude Include="include\Menu\Results\ResultsDrawing.hpp" />
     <ClInclude Include="include\Menu\Results\ResultsDrawingLive.hpp" />
     <ClInclude Include="include\Menu\Results\ResultsPalette.hpp" />
-    <ClInclude Include="include\Menu\Results\ResultsRankLive.hpp" />
+    <ClInclude Include="include\Menu\Results\ResultsScreenLive.hpp" />
     <ClInclude Include="include\Menu\Results\ResultsStats.hpp" />
     <ClInclude Include="include\Menu\Results\ResultsStatsLive.hpp" />
     <ClInclude Include="include\Menu\Results\TimeAttackHeading.hpp" />

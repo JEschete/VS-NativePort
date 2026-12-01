@@ -1,10 +1,10 @@
 #pragma once
 // Hand-maintained (tools/port/owned.csv).
-// The original MENUF.PRG time-attack heading, countdown and palette pulse
-// signatures bound to kDisMap, the time-attack course, its best
-// times, clutBuf and the live atlas draws. A course digit, boss
-// name or countdown number outside the atlas, or a course without a best time,
-// draws nothing and logs a throttled warning.
+// The MENUF.PRG time-attack heading, countdown and palette pulse, bound to
+// kDisMap, the time-attack course, its best times and the live atlas draws.
+// The pulse blends the results screen's palette (clutBuf), which the caller
+// passes. A course digit, boss name or countdown number outside the atlas, or
+// a course without a best time, draws nothing and logs a throttled warning.
 
 #include <cstdint>
 #include <span>
@@ -22,8 +22,6 @@ void LiveDrawCourseNumber(int x, int y, int timer);
 void LiveDrawBossName(int x, int y, int timer);
 void LiveDrawBestTime(int x, int y, int timer);
 void LiveDrawStartCountdown(int x, int y, int timer);
-void LivePulseTimeAttackClut(int blend_weight);
-// The pulse on a caller's results palette instead of clutBuf.
 void LivePulseTimeAttackClutWith(
     std::span<std::uint16_t, kResultsClutWords> clut, int blend_weight);
 }  // namespace VS::Menu::Results

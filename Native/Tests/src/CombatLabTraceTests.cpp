@@ -49,8 +49,7 @@
 #include "Menu/Framework/OwnedScreensLive.hpp"
 #include "Menu/Loot/LootScreen.hpp"
 #include "Menu/Magic.hpp"
-#include "Menu/Results/Results.hpp"
-#include "Menu/Results/TimeAttack.hpp"
+#include "Menu/Results/ResultsScreenLive.hpp"
 #include "Platform/App.hpp"
 #include "State/Progress.hpp"
 #include "State/ScriptFlagsLive.hpp"
@@ -932,12 +931,6 @@ struct GameplayInspectionFixture {
       VS::State::stateFlags.menu_f_submenu;
   std::array<char, 16> saved_submenus =
       std::to_array(VS::Menu::Framework::submenuStates);
-  int saved_results_state = VS::Menu::Results::screenState;
-  int saved_results_timer = VS::Menu::Results::screenTimer;
-  std::uint32_t saved_results_animation =
-      VS::Menu::Results::elementAnimationState;
-  int saved_results_reel = VS::Menu::Results::buffReelIndex;
-  std::uint32_t saved_results_selection = VS::Menu::Results::buffReelSelection;
   unsigned saved_random = VS::Core::BiosRand().State();
   decltype(VS::Battle::actors) saved_actors = VS::Battle::actors;
   decltype(VS::Actors::actorRecords) saved_models = VS::Actors::actorRecords;
@@ -992,11 +985,7 @@ struct GameplayInspectionFixture {
     VS::State::stateFlags.menu_f_submenu = saved_results_kind;
     std::copy(saved_submenus.begin(), saved_submenus.end(),
               VS::Menu::Framework::submenuStates);
-    VS::Menu::Results::screenState = saved_results_state;
-    VS::Menu::Results::screenTimer = saved_results_timer;
-    VS::Menu::Results::elementAnimationState = saved_results_animation;
-    VS::Menu::Results::buffReelIndex = saved_results_reel;
-    VS::Menu::Results::buffReelSelection = saved_results_selection;
+    VS::Menu::Framework::DestroyLiveMenuScreens();
     VS::Core::SeedBiosRand(saved_random);
     std::copy(saved_actors.begin(), saved_actors.end(),
               VS::Battle::actors.begin());
@@ -1189,65 +1178,57 @@ TEST_CASE("Shared trace records optional raw roulette state without truncation",
                                {"bios_state", 0xFEEDC0DEu}});
 }
 
-TEST_CASE(
-    "Gameplay roulette inspection reads the original state without changes",
-    "[diagnostics][inspection][roulette-trace]") {
-  GameplayInspectionFixture fixture;
-  VS::Menu::Framework::menuState.control.current_menu = 15;
-  VS::State::stateFlags.menu_f_submenu = 0;
-  VS::Menu::Framework::submenuStates[15] = 2;
-  VS::Menu::Results::screenState = 1;
-  VS::Menu::Results::screenTimer = 490;
-  VS::Menu::Results::elementAnimationState = 35;
-  VS::Menu::Results::buffReelIndex = 2;
-  VS::Menu::Results::buffReelSelection = 248;
-  VS::Core::SeedBiosRand(0xFEEDC0DEu);
-  VS::Boot::EncounterPollStop();
-  const auto state = VS::Game::InspectGameplay();
-  if (state.roulette) {
-    CheckRouletteSample(*state.roulette);
-  } else {
-    FAIL("Active game-clear roulette was not captured");
-  }
-  CHECK(VS::Core::BiosRand().State() == 0xFEEDC0DEu);
-  CHECK(VS::Menu::Results::screenTimer == 490);
-  CHECK(VS::Menu::Results::buffReelSelection == 248);
-}
-
-TEST_CASE("Gameplay roulette inspection reads the framework's results screen",
-          "[diagnostics][inspection][roulette-trace][results-owner]") {
+// Enters the framework's results screen through the healing-only
+// presentation, which loads no assets, and marks a reel frame on its record.
+VS::Menu::Results::ResultsScreen& EnterResultsScreen() {
   namespace fw = VS::Menu::Framework;
-  GameplayInspectionFixture fixture;
   const auto saved_score = VS::State::scoreData;
   fw::menuState.control.current_menu = 15;
-  // The healing-only presentation enters the screen without loading assets.
   VS::State::stateFlags.menu_f_submenu = 3;
   fw::submenuStates[15] = 1;
   REQUIRE(fw::RunLiveSubmenu(static_cast<int>(fw::Submenu::kResults), 15) == 0);
   VS::State::scoreData = saved_score;
   auto* const owned = fw::LiveResultsScreen();
   REQUIRE(owned != nullptr);
-  owned->screen.phase = 1;
-  owned->screen.timer = 490;
-  owned->screen.reel = {.selection = 248, .speed = 35, .reel_index = 2};
-  VS::Menu::Results::screenState = 3;
-  VS::Menu::Results::screenTimer = -1;
+  owned->record.screen.phase = 1;
+  owned->record.screen.timer = 490;
+  owned->record.screen.reel = {.selection = 248, .speed = 35, .reel_index = 2};
   VS::State::stateFlags.menu_f_submenu = 0;
   fw::submenuStates[15] = 2;
+  return *owned;
+}
+
+TEST_CASE("Gameplay roulette inspection reads the framework's results screen",
+          "[diagnostics][inspection][roulette-trace][results-owner]") {
+  GameplayInspectionFixture fixture;
+  const auto& owned = EnterResultsScreen();
   VS::Core::SeedBiosRand(0xFEEDC0DEu);
   VS::Boot::EncounterPollStop();
   const auto state = VS::Game::InspectGameplay();
-  fw::DestroyLiveMenuScreens();
   if (state.roulette) {
     CheckRouletteSample(*state.roulette);
   } else {
     FAIL("The framework's roulette was not captured");
   }
+  CHECK(VS::Core::BiosRand().State() == 0xFEEDC0DEu);
+  CHECK(owned.record.screen.timer == 490);
+  CHECK(owned.record.screen.reel.selection == 248);
+}
+
+TEST_CASE("Gameplay roulette inspection reports a fresh record once it ends",
+          "[diagnostics][inspection][roulette-trace][results-owner]") {
+  GameplayInspectionFixture fixture;
+  static_cast<void>(EnterResultsScreen());
+  VS::Menu::Framework::DestroyLiveMenuScreens();
+  VS::Boot::EncounterPollStop();
   const auto fallback = VS::Game::InspectGameplay().roulette;
   if (fallback) {
-    CHECK(fallback->timer == -1);
+    CHECK(fallback->entry_phase == 2);
+    CHECK(fallback->screen_state == 0);
+    CHECK(fallback->timer == 0);
+    CHECK(fallback->selection == 0);
   } else {
-    FAIL("The results statics were not read after the screen ended");
+    FAIL("The results presentation was not reported after the screen ended");
   }
 }
 

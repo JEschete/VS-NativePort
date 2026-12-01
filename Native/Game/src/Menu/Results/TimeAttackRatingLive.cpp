@@ -14,7 +14,6 @@
 #include "Menu/Results/Results.hpp"
 #include "Menu/Results/ResultsDrawing.hpp"
 #include "Menu/Results/ResultsDrawingLive.hpp"
-#include "Menu/Results/TimeAttack.hpp"
 #include "Menu/Results/TimeAttackHeading.hpp"
 #include "Menu/Results/TimeAttackHeadingLive.hpp"
 #include "Menu/Results/TimeAttackRating.hpp"
@@ -107,6 +106,8 @@ std::array<TrialScoreRow, kTimeAttackCourses> LiveCourseScores() {
 }
 }  // namespace
 
+// decomp: MENUF.PRG renderTimeAttackRating (src/MENU/MENUF.PRG/3B8.c:1690; was
+// _renderTimeAttackRating), 0x8010564C
 void LiveDrawTimeAttackRatingWith(int x, int y, int fade_timer,
                                   std::int32_t time) {
   LiveResultsHost host;
@@ -114,18 +115,25 @@ void LiveDrawTimeAttackRatingWith(int x, int y, int fade_timer,
       DrawTimeAttackRating(LiveResultsAtlas(), x, y, fade_timer, time, host));
 }
 
+// decomp: MENUF.PRG renderTimeAttackRatingWipe
+// (src/MENU/MENUF.PRG/3B8.c:1720; was _renderTimeAttackRatingWipe), 0x801056E8
 void LiveDrawTimeAttackRatingWipeWith(int x, int y, int timer,
                                       std::int32_t time) {
   LiveResultsHost host;
   Report(DrawTimeAttackRatingWipe(LiveResultsAtlas(), x, y, timer, time, host));
 }
 
+// decomp: MENUF.PRG renderHeaderAndTime (src/MENU/MENUF.PRG/3B8.c:1755; was
+// _renderHeaderAndTime), 0x80105790
 void LiveDrawTimeAttackTimeWith(int x, int y, int fade_timer,
                                 std::int32_t time) {
   LiveResultsHost host;
   Report(DrawTimeAttackTime(LiveResultsAtlas(), x, y, fade_timer, time, host));
 }
 
+// decomp: MENUF.PRG renderHeaderAndIncrementalTime
+// (src/MENU/MENUF.PRG/3B8.c:1774; was _renderHeaderAndIncrementalTime),
+// 0x8010581C
 void LiveDrawCountingTimeAttackTimeWith(int x, int y, int timer,
                                         std::int32_t time) {
   LiveResultsHost host;
@@ -133,6 +141,8 @@ void LiveDrawCountingTimeAttackTimeWith(int x, int y, int timer,
       DrawCountingTimeAttackTime(LiveResultsAtlas(), x, y, timer, time, host));
 }
 
+// decomp: MENUF.PRG renderAllStoredTimes (src/MENU/MENUF.PRG/3B8.c:1828; was
+// _renderAllStoredTimes), 0x801059FC
 void LiveDrawLeaderboardWith(int x, int y, int timer, std::int32_t new_slot) {
   LiveResultsHost host;
   const auto scores = LiveCourseScores();
@@ -140,6 +150,8 @@ void LiveDrawLeaderboardWith(int x, int y, int timer, std::int32_t new_slot) {
                          new_slot, scores, host));
 }
 
+// decomp: MENUF.PRG renderStoredTime (src/MENU/MENUF.PRG/3B8.c:1861; was
+// _renderStoredTime), 0x80105B30
 void LiveDrawLeaderboardEntryWith(int x, int y, int slot, int timer,
                                   std::int32_t new_slot) {
   LiveResultsHost host;
@@ -156,47 +168,10 @@ void LiveDrawTimeAttackResultsHeading(int x, int y, int timer) {
   Report(DrawTimeAttackResultsHeading(LiveResultsAtlas(), x, y, timer, host));
 }
 
-// decomp: MENUF.PRG renderTimeAttackRating (src/MENU/MENUF.PRG/3B8.c:1690; was
-// _renderTimeAttackRating), 0x8010564C
-void LiveDrawTimeAttackRating(int x, int y, int fade_timer) {
-  LiveDrawTimeAttackRatingWith(x, y, fade_timer, timeTrialTime);
-}
-
-// decomp: MENUF.PRG renderTimeAttackRatingWipe
-// (src/MENU/MENUF.PRG/3B8.c:1720; was _renderTimeAttackRatingWipe), 0x801056E8
-void LiveDrawTimeAttackRatingWipe(int x, int y, int timer) {
-  LiveDrawTimeAttackRatingWipeWith(x, y, timer, timeTrialTime);
-}
-
-// decomp: MENUF.PRG renderHeaderAndTime (src/MENU/MENUF.PRG/3B8.c:1755; was
-// _renderHeaderAndTime), 0x80105790
-void LiveDrawTimeAttackTime(int x, int y, int fade_timer) {
-  LiveDrawTimeAttackTimeWith(x, y, fade_timer, timeTrialTime);
-}
-
-// decomp: MENUF.PRG renderHeaderAndIncrementalTime
-// (src/MENU/MENUF.PRG/3B8.c:1774; was _renderHeaderAndIncrementalTime),
-// 0x8010581C
-void LiveDrawCountingTimeAttackTime(int x, int y, int timer) {
-  LiveDrawCountingTimeAttackTimeWith(x, y, timer, timeTrialTime);
-}
-
 // decomp: MENUF.PRG renderNewRecord (src/MENU/MENUF.PRG/3B8.c:1813; was
 // _renderNewRecord), 0x801059B8
 void LiveDrawNewRecord(int x, int y, int timer) {
   LiveResultsHost host;
   Report(DrawNewRecord(LiveResultsAtlas(), x, y, timer, host));
-}
-
-// decomp: MENUF.PRG renderAllStoredTimes (src/MENU/MENUF.PRG/3B8.c:1828; was
-// _renderAllStoredTimes), 0x801059FC
-void LiveDrawLeaderboard(int x, int y, int timer) {
-  LiveDrawLeaderboardWith(x, y, timer, newTimeSlot);
-}
-
-// decomp: MENUF.PRG renderStoredTime (src/MENU/MENUF.PRG/3B8.c:1861; was
-// _renderStoredTime), 0x80105B30
-void LiveDrawLeaderboardEntry(int x, int y, int slot, int timer) {
-  LiveDrawLeaderboardEntryWith(x, y, slot, timer, newTimeSlot);
 }
 }  // namespace VS::Menu::Results

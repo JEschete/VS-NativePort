@@ -5,7 +5,6 @@
 #include <bit>
 #include <cstddef>
 #include <cstdint>
-#include <cstring>
 #include <optional>
 #include <span>
 #include <string_view>
@@ -15,17 +14,13 @@
 #include "Audio/SfxLive.hpp"
 #include "Audio/SoundState.hpp"
 #include "Battle/StatusEffects.hpp"
-#include "Content/CdDriveLive.hpp"
-#include "Content/DiscQueue.hpp"
 #include "Core/Diagnostics.hpp"
-#include "Core/Memory/HeapLive.hpp"
 #include "Core/RandomLive.hpp"
 #include "Field/MapProgress.hpp"
 #include "Input/Actions.hpp"
 #include "Input/ControllerLiveState.hpp"
 #include "Legacy/Psx.hpp"
 #include "Menu/Framework/Framework.hpp"
-#include "Menu/Results/CubePuzzle.hpp"
 #include "Menu/Results/GameClearLifecycle.hpp"
 #include "Menu/Results/GameClearScoreLive.hpp"
 #include "Menu/Results/Results.hpp"
@@ -35,7 +30,6 @@
 #include "Menu/Score/ScoreRankLive.hpp"
 #include "Render/Display.hpp"
 #include "Render/SpritesLive.hpp"
-#include "Render/TexturePagesLive.hpp"
 #include "Render/TextureRegionDrawLive.hpp"
 #include "Render/TimImage.hpp"
 #include "Render/UiPacketsLive.hpp"
@@ -58,8 +52,6 @@ constexpr std::int32_t kClosing = 3;
 constexpr std::int32_t kCloseFrames = 8;
 constexpr std::uint32_t kSelectionMask = 0xFF;
 constexpr unsigned kEntryShift = 4;
-constexpr std::size_t kHalfwordBytes = 2;
-constexpr std::size_t kPaletteClearBytes = 4;
 constexpr std::size_t kAreaCommandWords = 2;
 static_assert(std::size(VS::State::roomVisitProgress.room_flags) ==
               Score::kRoomFlagWords);
@@ -67,79 +59,12 @@ static_assert(std::size(VS::Field::countableRoomMask) == Score::kRoomFlagWords);
 static_assert(std::size(VS::State::stateFlags.chests_opened) ==
               Score::kChestFlagCount);
 
-struct LoadOwner {
-  std::byte* buffer = nullptr;
-  std::size_t bytes = 0;
-  VS::Content::DiscQueueSlot* request = nullptr;
-  std::uint64_t generation = 0;
-  bool pages = false;
-};
-LoadOwner owner;
-// These are the original file-backed private slots, not the native owner.
-bool requestBound = false;
-bool bufferBound = false;
-std::int32_t stateTimer = 0;
 std::uint64_t refusals = 0;
 
 void Refuse(const char* reason) {
   if (std::has_single_bit(++refusals)) {
     VS::Core::Warnf("menu.results", "Game-clear refused: %s", reason);
   }
-}
-
-bool RequestMatches() {
-  return owner.request != nullptr && owner.generation != 0 &&
-         Content::LiveDiscRequestGeneration(owner.request) == owner.generation;
-}
-
-std::optional<std::span<std::byte>> OwnedBuffer() {
-  if (owner.buffer == nullptr || owner.bytes == 0) {
-    Refuse("missing RANK.DIS storage");
-    return std::nullopt;
-  }
-  const auto capacity = Core::Memory::LivePayloadCapacity(owner.buffer);
-  if (!capacity.has_value() || *capacity < owner.bytes) {
-    Refuse("RANK.DIS storage no longer belongs to the live heap");
-    return std::nullopt;
-  }
-  return std::span(owner.buffer, owner.bytes);
-}
-
-void ReleaseRequest() {
-  if (owner.request != nullptr) {
-    if (RequestMatches()) {
-      Content::ReleaseLiveDiscRequest(owner.request);
-    } else {
-      Refuse("RANK.DIS request identity changed; not releasing another owner");
-    }
-  }
-  owner.request = nullptr;
-  owner.generation = 0;
-  requestBound = false;
-}
-
-bool FreeBuffer() {
-  const auto bytes = OwnedBuffer();
-  if (!bytes.has_value()) return false;
-  if (!Content::CancelLiveDiscWrites(*bytes)) {
-    Refuse("RANK.DIS writes could not be cancelled; retaining storage");
-    return false;
-  }
-  Core::Memory::FreeLiveFromHighEnd(owner.buffer);
-  owner.buffer = nullptr;
-  owner.bytes = 0;
-  bufferBound = false;
-  return true;
-}
-
-bool RetirePageLoan(const TexturePageLoan& loan) {
-  if (Render::RetireLiveTexturePageRange(loan.first_page, loan.page_count,
-                                         loan.owner_tag) == 0) {
-    Refuse("texture page retirement failed; retaining the outstanding loan");
-    return false;
-  }
-  owner.pages = false;
-  return true;
 }
 
 GameClearState LoadState(const ResultsScreenState& state) {
@@ -232,69 +157,22 @@ void DrawLiveReel(ResultsPoint origin, std::int32_t timer, std::int32_t phase,
   Report(DrawBonusReel(scene, origin, timer, phase, view, target));
 }
 
+// Loads into the screen's RANK.DIS owner.
 class LiveInit final : public GameClearInitHost {
  public:
+  explicit LiveInit(ResultsLoadOwner& owner) : owner_(owner) {}
+
   bool ReserveTexturePages(const TexturePageLoan& loan) override {
-    if (owner.pages || owner.buffer != nullptr || owner.request != nullptr) {
-      Refuse("new load before the previous game-clear owner was cleaned up");
-      return false;
-    }
-    owner.pages = Render::ReserveLiveTexturePageRange(
-                      loan.first_page, loan.page_count, loan.owner_tag) != 0;
-    return owner.pages;
+    return ReserveOwnedPages(owner_, loan);
   }
   bool BeginTextureRead() override {
-    const auto& file = DiscFileFor(DisFile::kRank);
-    if (file.size <= 0) {
-      Refuse("invalid RANK.DIS size");
-      return false;
-    }
-    owner.bytes = static_cast<std::size_t>(file.size);
-    owner.buffer = static_cast<std::byte*>(
-        Core::Memory::AllocateLiveFromHighEnd(owner.bytes));
-    bufferBound = owner.buffer != nullptr;
-    if (!bufferBound) {
-      owner.bytes = 0;
-      Refuse("RANK.DIS allocation refused");
-      return false;
-    }
-    owner.request = Content::AllocateLiveDiscRequest(&file);
-    if (owner.request != nullptr) {
-      Content::EnqueueLiveDiscRequest(owner.request, owner.buffer);
-    } else {
-      owner.request =
-          Content::CompleteLiveRefusedDiscRequest(&file, owner.buffer);
-    }
-    owner.generation = Content::LiveDiscRequestGeneration(owner.request);
-    requestBound = RequestMatches();
-    if (!requestBound) {
-      Refuse("RANK.DIS request allocation refused");
-      return false;
-    }
-    return true;
+    return BeginOwnedRead(owner_, DiscFileFor(DisFile::kRank));
   }
-  bool TextureReadLoaded() override {
-    if (!requestBound || !bufferBound || !RequestMatches()) {
-      Refuse("missing or reused RANK.DIS controller request");
-      return false;
-    }
-    if (owner.request->state == VS::Content::DiscRequestState::kError) {
-      Refuse("RANK.DIS queue error is not Loaded");
-    }
-    return owner.request->state == VS::Content::DiscRequestState::kLoaded;
-  }
+  bool TextureReadLoaded() override { return OwnedReadLoaded(owner_); }
   std::optional<ResultsTimBlocks> ParseTim(std::size_t index) override {
-    const auto bytes = TimBytes(index);
+    const auto bytes = OwnedTimBytes(owner_, index, kGameClearTimCount);
     if (!bytes.has_value()) return std::nullopt;
-    tims_.at(index) = Render::ParseTim(*bytes);
-    const auto& tim = tims_.at(index);
-    if (!tim.has_value()) {
-      Refuse("malformed RANK.DIS TIM");
-      return std::nullopt;
-    }
-    ResultsTimBlocks blocks{.pixels = tim->image.area, .palette = std::nullopt};
-    if (tim->clut.has_value()) blocks.palette = tim->clut->area;
-    return blocks;
+    return ParseOwnedTim(*bytes, tims_.at(index));
   }
   bool UploadPixels(std::size_t index,
                     const Render::ScreenRect& area) override {
@@ -322,14 +200,14 @@ class LiveInit final : public GameClearInitHost {
     }
     return Upload(index, *tim->clut, area, true);
   }
-  void ReleaseTextureRequest() override { ReleaseRequest(); }
+  void ReleaseTextureRequest() override { ReleaseOwnedRequest(owner_); }
   void QueueMusic() override { LiveQueueResultsMusic(); }
   bool MusicLoading() override { return Audio::LivePollMusicLoads() != 0; }
   void PlayMusic() override {
     Audio::LivePlayMusicSlot(kMusicSlot, kMusicVolume, 0);
   }
   bool FreeTextureBlock() override {
-    if (!bufferBound) {
+    if (!owner_.buffer_bound) {
       Refuse("free without an active RANK.DIS controller buffer");
       return false;
     }
@@ -337,7 +215,7 @@ class LiveInit final : public GameClearInitHost {
       Refuse("completion without character stats; retaining RANK.DIS storage");
       return false;
     }
-    return FreeBuffer();
+    return FreeOwnedBuffer(owner_);
   }
   std::uint32_t Random() override {
     return static_cast<std::uint32_t>(VS::Core::NextBiosRand());
@@ -377,52 +255,22 @@ class LiveInit final : public GameClearInitHost {
   }
 
  private:
+  ResultsLoadOwner& owner_;
   std::array<std::optional<Render::TimImage>, kGameClearTimCount> tims_{};
 
-  static std::optional<std::span<std::byte>> TimBytes(std::size_t index) {
-    const auto bytes = OwnedBuffer();
-    if (!bufferBound || !bytes.has_value() || index >= kGameClearTimCount ||
-        index * kGameClearTimStride >= bytes->size()) {
-      Refuse("TIM offset outside the active RANK.DIS buffer");
-      return std::nullopt;
-    }
-    const auto tail = bytes->subspan(index * kGameClearTimStride);
-    return tail.first(std::min(tail.size(), kGameClearTimStride));
-  }
-  static bool Upload(std::size_t index, const Render::TimBlock& block,
-                     const Render::ScreenRect& area, bool palette) {
-    const auto bytes = TimBytes(index);
-    if (!bytes.has_value()) return false;
-    const std::array<std::int16_t, 4> rect{area.x, area.y, area.width,
-                                           area.height};
-    const auto count = static_cast<std::size_t>(
-        std::max(0, static_cast<int>(area.width) * area.height));
-    if (area.width <= 0 || area.height <= 0 ||
-        block.rect_offset > bytes->size() ||
-        sizeof(rect) > bytes->size() - block.rect_offset ||
-        block.pixel_offset > bytes->size() ||
-        count * kHalfwordBytes > bytes->size() - block.pixel_offset ||
-        count * kHalfwordBytes > block.pixel_bytes ||
-        (palette && block.pixel_bytes < kPaletteClearBytes)) {
-      Refuse("TIM upload exceeds its parsed pixel or rectangle storage");
-      return false;
-    }
-    std::memcpy(bytes->data() + block.rect_offset, rect.data(), sizeof(rect));
-    auto pixels = bytes->subspan(block.pixel_offset, count * kHalfwordBytes);
-    if (palette) {
-      std::ranges::fill(pixels.first(kPaletteClearBytes), std::byte{0});
-    }
-    Render::UploadLiveImageRectangle(
-        Render::PackScreenWord(area.x, area.y), pixels.data(),
-        Render::PackScreenWord(area.width, area.height));
-    return true;
+  bool Upload(std::size_t index, const Render::TimBlock& block,
+              const Render::ScreenRect& area, bool palette) const {
+    const auto bytes = OwnedTimBytes(owner_, index, kGameClearTimCount);
+    return bytes.has_value() &&
+           UploadOwnedTimBlock(*bytes, block, area, palette);
   }
 };
 
 // Draws from the record the update runs on; the counting readouts are its own.
 class LiveScreen final : public GameClearScreenHost {
  public:
-  explicit LiveScreen(const GameClearState& game) : game_(game) {}
+  LiveScreen(const GameClearState& game, ResultsLoadOwner& owner)
+      : game_(game), owner_(owner) {}
   void Draw(GameClearLine line, ResultsPoint origin, std::int32_t timer,
             std::int32_t /*phase*/, GameClearReadouts& readouts) override {
     const GameClearScreen& screen = game_.screen;
@@ -498,12 +346,13 @@ class LiveScreen final : public GameClearScreenHost {
     }
   }
   void RetireTexturePages(const TexturePageLoan& loan) override {
-    static_cast<void>(RetirePageLoan(loan));
+    static_cast<void>(RetireOwnedPages(owner_, loan));
   }
   void FinishScreen() override { Framework::NoOperation(); }
 
  private:
   const GameClearState& game_;
+  ResultsLoadOwner& owner_;
 };
 
 bool CanAward(const GameClearScreen& screen, std::span<const BonusReel> reels) {
@@ -522,84 +371,31 @@ bool CanAward(const GameClearScreen& screen, std::span<const BonusReel> reels) {
 }
 }  // namespace
 
-ResultsScreenState ReadLiveResultsStatics() {
-  ResultsScreenState state{
-      .screen = {.timer = screenTimer,
-                 .phase = screenState,
-                 .state_timer = stateTimer,
-                 .reel = {.selection = buffReelSelection,
-                          .speed = elementAnimationState,
-                          .reel_index = buffReelIndex},
-                 .score = score,
-                 .map_completion = mapCompletion,
-                 .readouts = {.score = {.shown = onScreenScore,
-                                        .counting = incrementingScore},
-                              .map = {.shown = onScreenMapCompletion,
-                                      .counting = incrementingMapCompletion}}},
-      .clear_count = clearCount,
-      .rank = rank,
-      .new_time_slot = newTimeSlot,
-      .time_trial_time = timeTrialTime,
-      .par_seconds = puzzleParTime,
-      .rank_cap = puzzleRankCap,
-      .clut = {}};
-  std::ranges::copy(clutBuf, state.clut.begin());
-  return state;
-}
-
-void WriteLiveResultsStatics(const ResultsScreenState& state) {
-  const auto& screen = state.screen;
-  screenTimer = screen.timer;
-  screenState = screen.phase;
-  stateTimer = screen.state_timer;
-  buffReelSelection = screen.reel.selection;
-  elementAnimationState = screen.reel.speed;
-  buffReelIndex = screen.reel.reel_index;
-  score = screen.score;
-  mapCompletion = screen.map_completion;
-  onScreenScore = screen.readouts.score.shown;
-  incrementingScore = screen.readouts.score.counting;
-  onScreenMapCompletion = screen.readouts.map.shown;
-  incrementingMapCompletion = screen.readouts.map.counting;
-  clearCount = state.clear_count;
-  rank = state.rank;
-  newTimeSlot = state.new_time_slot;
-  timeTrialTime = state.time_trial_time;
-  puzzleParTime = state.par_seconds;
-  puzzleRankCap = state.rank_cap;
-  std::ranges::copy(state.clut, std::begin(clutBuf));
-}
-
-int LiveInitializeGameClearFor(ResultsScreenState& state) {
-  auto game = LoadState(state);
-  LiveInit host;
+// decomp: initCongratulationsScreen, src/MENU/MENUF.PRG/3B8.c:132; was
+// _initCongratulationsScreen.
+int LiveInitializeGameClearFor(ResultsScreen& screen) {
+  auto game = LoadState(screen.record);
+  LiveInit host(screen.resources.game_clear);
   const auto step = InitializeGameClear(game, host);
-  StoreState(game, state);
+  StoreState(game, screen.record);
   if (step == GameClearStep::kRefused) Refuse("invalid initializer context");
   return step == GameClearStep::kComplete ? 1 : 0;
 }
 
-int LiveUpdateGameClearFor(ResultsScreenState& state) {
-  auto game = LoadState(state);
+// decomp: renderCongratulationsScreen, src/MENU/MENUF.PRG/3B8.c:769; was
+// _renderCongratulationsScreen.
+int LiveUpdateGameClearFor(ResultsScreen& screen) {
+  auto game = LoadState(screen.record);
   if (!CanAward(game.screen, kBuffReels)) {
     Refuse("award without a valid reel and character stats");
     return 0;
   }
   const bool confirm = (VS::Input::buttonsPressed & VS::Input::Circle) != 0;
-  LiveScreen host(game);
+  LiveScreen host(game, screen.resources.game_clear);
   const auto step = UpdateGameClear(game.screen, kBuffReels, confirm, host);
-  StoreState(game, state);
+  StoreState(game, screen.record);
   if (step == GameClearStep::kRefused) Refuse("invalid presentation context");
   return step == GameClearStep::kComplete ? 1 : 0;
-}
-
-// decomp: initCongratulationsScreen, src/MENU/MENUF.PRG/3B8.c:132; was
-// _initCongratulationsScreen.
-int LiveInitializeGameClear() {
-  auto state = ReadLiveResultsStatics();
-  const auto result = LiveInitializeGameClearFor(state);
-  WriteLiveResultsStatics(state);
-  return result;
 }
 
 // decomp: func_80103748, src/MENU/MENUF.PRG/3B8.c:450.
@@ -614,19 +410,10 @@ void LiveQueueResultsMusic() {
   QueueResultsMusic(VS::Audio::soundState.current_music_id, host);
 }
 
-// decomp: renderCongratulationsScreen, src/MENU/MENUF.PRG/3B8.c:769; was
-// _renderCongratulationsScreen.
-int LiveUpdateGameClear() {
-  auto state = ReadLiveResultsStatics();
-  const auto result = LiveUpdateGameClearFor(state);
-  WriteLiveResultsStatics(state);
-  return result;
-}
-
 // decomp: renderStatWheel, src/MENU/MENUF.PRG/3B8.c:2008; was _renderStatWheel.
-void LiveDrawBonusReel(int x, int y, int timer, int screen_state) {
-  DrawLiveReel({.x = x, .y = y}, timer, screen_state,
-               ReadLiveResultsStatics().screen.reel);
+void LiveDrawBonusReelWith(int x, int y, int timer, int screen_state,
+                           const BonusReelView& reel) {
+  DrawLiveReel({.x = x, .y = y}, timer, screen_state, reel);
 }
 
 // decomp: renderAnimatedStatWheel, src/MENU/MENUF.PRG/3B8.c:2179; was
@@ -646,26 +433,15 @@ void LiveApplyHealingScoreBonus() {
   VS::State::scoreData.heal_count = healed.heal_count;
 }
 
-void ResetLiveGameClearModuleData() {
-  auto statics = ReadLiveResultsStatics();
-  GameClearState initial;
-  initial.init_phase = VS::Battle::submenuState;
-  StoreState(initial, statics);
-  WriteLiveResultsStatics(statics);
-  requestBound = false;
-  bufferBound = false;
+bool CleanupLiveGameClearOwnedState(ResultsLiveResources& resources) {
+  return CleanupOwnedLoad(resources.game_clear, kGameClearTexturePages);
 }
 
-bool CleanupLiveGameClearOwnedState() {
-  if (owner.buffer != nullptr && !FreeBuffer()) return false;
-  ReleaseRequest();
-  return !owner.pages || RetirePageLoan(kGameClearTexturePages);
-}
-
-LiveGameClearStatus InspectLiveGameClear() {
-  return {.state_timer = stateTimer,
-          .request_bound = requestBound,
-          .buffer_bound = bufferBound,
+LiveGameClearStatus InspectLiveGameClear(const ResultsScreen& screen) {
+  const ResultsLoadOwner& owner = screen.resources.game_clear;
+  return {.state_timer = screen.record.screen.state_timer,
+          .request_bound = owner.request_bound,
+          .buffer_bound = owner.buffer_bound,
           .owns_request = owner.request != nullptr,
           .owns_buffer = owner.buffer != nullptr,
           .owns_pages = owner.pages};

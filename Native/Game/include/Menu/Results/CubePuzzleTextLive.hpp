@@ -1,9 +1,9 @@
 #pragma once
 // Hand-maintained (tools/port/owned.csv).
-// The original MENUF.PRG cube-puzzle text, rank and time draw signatures bound
-// to kDisMap, the par time, the puzzle clock of
-// vs_main_stateFlags and the live atlas and time draws. A rank title outside
-// the atlas draws nothing and logs a throttled warning.
+// The MENUF.PRG cube-puzzle text, rank and time draws, bound to kDisMap, the
+// puzzle clock of vs_main_stateFlags and the live atlas and time draws. The
+// par time is the results screen's, which the caller passes. A rank title
+// outside the atlas draws nothing and logs a throttled warning.
 
 #include <cstdint>
 
@@ -16,9 +16,6 @@ void LiveDrawEvolveOrDie(int x, int y, int step);
 void LiveDrawFoodChain(int x, int y, int timer);
 // NOLINTNEXTLINE(bugprone-easily-swappable-parameters): the original order.
 void LiveDrawAverageTimeHeading(int x, int y, int timer);
-// NOLINTNEXTLINE(bugprone-easily-swappable-parameters): the original order.
-void LiveDrawCubePuzzleParTime(int x, int y, int timer);
-// The par-time draw with a caller's par time instead of the static.
 // NOLINTNEXTLINE(bugprone-easily-swappable-parameters): the original order.
 void LiveDrawCubePuzzleParTimeWith(int x, int y, int timer,
                                    std::int16_t par_seconds);

@@ -12,7 +12,6 @@
 #include "Legacy/Psx.hpp"
 #include "Menu/Results/CubePuzzleTextLive.hpp"
 #include "Menu/Results/Results.hpp"
-#include "Menu/Results/TimeAttack.hpp"
 #include "Menu/Results/TimeAttackRatingLive.hpp"
 #include "Render/Display.hpp"
 #include "Render/Frame.hpp"
@@ -35,7 +34,6 @@ struct ResultsTextureFixture {
   int saved_framebuffer = VS::Render::frameBuf;
   VS::Render::TextureRegion saved_ending_region =
       VS::Ending::resultAtlasRegions[12];
-  int saved_time = VS::Menu::Results::timeTrialTime;
   std::vector<std::uint32_t> storage = std::vector<std::uint32_t>(
       32 * sizeof(POLY_GT4) / sizeof(std::uint32_t) + 2, 0xDEADBEEF);
   std::array<std::uint32_t, 32> ordering{};
@@ -54,7 +52,6 @@ struct ResultsTextureFixture {
     VS::Render::legacyPrimitiveBuffers[0] = saved_buffer;
     VS::Render::frameBuf = saved_framebuffer;
     VS::Ending::resultAtlasRegions[12] = saved_ending_region;
-    VS::Menu::Results::timeTrialTime = saved_time;
   }
 
   POLY_GT4* Packets() {
@@ -225,8 +222,8 @@ TEST_CASE("Time-attack rating wipes use MENUF for full and partial strips",
   const int fade = GENERATE(1, 64);
   constexpr std::array kTimes{0, 7680, 65536, 73216, 131072};
   ResultsTextureFixture fixture;
-  VS::Menu::Results::timeTrialTime = kTimes[rating];
-  VS::Menu::Results::LiveDrawTimeAttackRatingWipe(10, 20, fade);
+  VS::Menu::Results::LiveDrawTimeAttackRatingWipeWith(10, 20, fade,
+                                                      kTimes[rating]);
   const auto& region = VS::Menu::Results::kDisMap[78 + rating];
   const int count = fade == 64 ? 1 : (region.width + 11) / 12;
   fixture.CheckCount(count);

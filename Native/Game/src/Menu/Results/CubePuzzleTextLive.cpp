@@ -1,7 +1,6 @@
 // Hand-maintained (tools/port/owned.csv).
 // Binds the typed cube-puzzle text, rank and time draws (CubePuzzleText.cpp)
-// to kDisMap, the par time, the puzzle clock and the live atlas
-// and time draws.
+// to kDisMap, the puzzle clock and the live atlas and time draws.
 #include "Menu/Results/CubePuzzleTextLive.hpp"
 
 #include <array>
@@ -11,7 +10,6 @@
 
 #include "Core/Log.hpp"
 #include "Legacy/Psx.hpp"
-#include "Menu/Results/CubePuzzle.hpp"
 #include "Menu/Results/CubePuzzleText.hpp"
 #include "Menu/Results/Results.hpp"
 #include "Menu/Results/ResultsDrawing.hpp"
@@ -113,10 +111,6 @@ void LiveDrawAverageTimeHeading(int x, int y, int timer) {
 
 // decomp: MENUF.PRG renderCubePuzzleTime (src/MENU/MENUF.PRG/3B8.c:2707; was
 // _renderCubePuzzleTime), 0x80108784
-void LiveDrawCubePuzzleParTime(int x, int y, int timer) {
-  LiveDrawCubePuzzleParTimeWith(x, y, timer, puzzleParTime);
-}
-
 void LiveDrawCubePuzzleParTimeWith(int x, int y, int timer,
                                    std::int16_t par_seconds) {
   LiveCubePuzzleTextHost host;

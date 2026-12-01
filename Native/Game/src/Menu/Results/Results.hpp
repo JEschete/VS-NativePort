@@ -1,7 +1,7 @@
 #pragma once
-// The MENUF.PRG results screens' tables and shared statics
-// (src/MENU/MENUF.PRG/3B8.c): the bonus-stat reels, the results atlas, the
-// Riskbreaker rank names and the game-clear score state.
+// The MENUF.PRG results screens' tables (src/MENU/MENUF.PRG/3B8.c): the
+// bonus-stat reels, the results atlas and the Riskbreaker rank names. The
+// screens' state is the framework-owned ResultsScreen (ResultsScreenLive.hpp).
 #include <array>
 #include <cstdint>
 
@@ -88,47 +88,13 @@ using BonusReels = std::array<BonusReel, kBonusReelCount>;
 using ResultsAtlas = std::array<Render::TextureRegion, kResultsAtlasEntries>;
 using RankTitles = std::array<RiskbreakerRankRow, Score::kRiskbreakerRankCount>;
 
-// decomp: _buffReelIndex (_buffReelIndex@src/MENU/MENUF.PRG/3B8.c): the reel
-// the bonus roulette spins.
-extern std::int32_t buffReelIndex;
-// decomp: _buffReelSelection (_buffReelSelection@src/MENU/MENUF.PRG/3B8.c):
-// the reel position the roulette has reached.
-extern std::uint32_t buffReelSelection;
 // decomp: _buffReels (_buffReels@src/MENU/MENUF.PRG/3B8.c): the three
 // bonus-stat reels of sixteen awards each. The original only reads them.
 extern const BonusReels kBuffReels;
-// decomp: _clearCount (_clearCount@src/MENU/MENUF.PRG/3B8.c): the game-clear
-// count the score calculation uses.
-extern std::int32_t clearCount;
 // decomp: _disMap (_disMap@src/MENU/MENUF.PRG/3B8.c): where each results
 // image sits in the loaded DIS textures, indexed by DisIndex.
 extern const ResultsAtlas kDisMap;
-// decomp: _elementAnimationState
-// (_elementAnimationState@src/MENU/MENUF.PRG/3B8.c): the results screens'
-// animation state; the game-clear roulette keeps its reel speed here.
-extern std::uint32_t elementAnimationState;
-// decomp: _incrementingMapCompletion
-// (_incrementingMapCompletion@src/MENU/MENUF.PRG/3B8.c): whether the map
-// completion counting sound is playing.
-extern std::int32_t incrementingMapCompletion;
-// decomp: _incrementingScore (_incrementingScore@src/MENU/MENUF.PRG/3B8.c):
-// whether the score counting sound is playing.
-extern std::int32_t incrementingScore;
-// decomp: _mapCompletion (_mapCompletion@src/MENU/MENUF.PRG/3B8.c): the final
-// map completion percentage.
-extern std::uint32_t mapCompletion;
-// decomp: _onScreenMapCompletion
-// (_onScreenMapCompletion@src/MENU/MENUF.PRG/3B8.c): the counting map
-// completion on screen.
-extern std::int32_t onScreenMapCompletion;
-// decomp: _onScreenScore (_onScreenScore@src/MENU/MENUF.PRG/3B8.c): the
-// counting score on screen.
-extern std::int32_t onScreenScore;
-// decomp: _rank (_rank@src/MENU/MENUF.PRG/3B8.c): the Riskbreaker rank row.
-extern std::int32_t rank;
 // decomp: _riskbreakerRanks (_riskbreakerRanks@src/MENU/MENUF.PRG/3B8.c): each
 // rank's word count and atlas entries.
 extern const RankTitles kRiskbreakerRanks;
-// decomp: _score (_score@src/MENU/MENUF.PRG/3B8.c): the final score.
-extern std::uint32_t score;
 }  // namespace VS::Menu::Results

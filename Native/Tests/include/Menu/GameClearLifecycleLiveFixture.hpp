@@ -44,8 +44,7 @@
 #include "Legacy/Psx.hpp"
 #include "Menu/Results/GameClearLifecycle.hpp"
 #include "Menu/Results/GameClearLifecycleLive.hpp"
-#include "Menu/Results/Results.hpp"
-#include "Menu/Results/TimeAttack.hpp"
+#include "Menu/Results/ResultsScreenLive.hpp"
 #include "Menu/Score/ScoreScreen.hpp"
 #include "Render/PageSpace.hpp"
 #include "Render/TexturePagesLive.hpp"
@@ -160,12 +159,7 @@ class Fixture {
       VS::Battle::characterState, VS::Battle::submenuState,
       VS::Input::buttonsPressed, VS::Content::discRequestSlots,
       VS::Content::discRequestCounts, VS::Content::discDriveState,
-      VS::Render::legacyDrawEnvironments, results::screenTimer,
-      results::screenState, results::buffReelIndex, results::buffReelSelection,
-      results::elementAnimationState, results::score, results::mapCompletion,
-      results::rank, results::clearCount, results::onScreenScore,
-      results::incrementingScore, results::onScreenMapCompletion,
-      results::incrementingMapCompletion>
+      VS::Render::legacyDrawEnvironments>
       saved_;
   SavedRuntime saved_runtime_;
   // The music loader names its file through the extracted data's catalog.
@@ -182,12 +176,10 @@ class Fixture {
   VS::Battle::ActorStats stats{};
   VS::Audio::MusicConfig music{};
   VS::test_support::time_attack::LiveTimeAttackFixture frame;
+  // The framework-owned results screen the game-clear entries run on.
+  results::ResultsScreen screen{};
 
   Fixture() {
-    REQUIRE_FALSE(results::InspectLiveGameClear().owns_buffer);
-    REQUIRE_FALSE(results::InspectLiveGameClear().owns_request);
-    REQUIRE_FALSE(results::InspectLiveGameClear().owns_pages);
-    REQUIRE(results::InspectLiveGameClear().state_timer == 0);
     REQUIRE(content::LiveRefusedDiscRecordsInUse() == 0);
     REQUIRE(content::DataStore::OpenShared(R"(Native\data)").has_value());
     REQUIRE(content::DataStore::Get()->RequireCatalog().has_value());
@@ -198,7 +190,6 @@ class Fixture {
         }));
     content::InitializeLiveDiscQueue();
     render::InitializeLiveTexturePages();
-    results::ResetLiveGameClearModuleData();
     VS::Battle::submenuState = 0;
     VS::Input::buttonsPressed = 0;
     VS::State::scoreData = {};
@@ -210,9 +201,8 @@ class Fixture {
     BeginFrame();
   }
   ~Fixture() {
-    CHECK(results::CleanupLiveGameClearOwnedState());
+    CHECK(results::CleanupLiveGameClearOwnedState(screen.resources));
     ReleaseMusic();
-    results::ResetLiveGameClearModuleData();
     content::InitializeLiveDiscQueue();
   }
   Fixture(const Fixture&) = delete;

@@ -9,7 +9,6 @@
 
 #include "Menu/Results/ResultsDrawing.hpp"
 #include "Menu/Results/ResultsDrawingLive.hpp"
-#include "Menu/Results/TimeAttack.hpp"
 #include "Menu/Results/TimeAttackHeading.hpp"
 #include "Menu/Results/TimeAttackRating.hpp"
 #include "Menu/Results/TimeAttackRatingLive.hpp"
@@ -475,8 +474,7 @@ TEST_CASE("F03032 live results heading matches the typed draw",
 TEST_CASE("F03033 live rating reads the completed time",
           "[timeattack-rating-live]") {
   LiveTimeAttackFixture frame;
-  r::timeTrialTime = Time(1, 10, 0);
-  r::LiveDrawTimeAttackRating(200, 130, 30);
+  r::LiveDrawTimeAttackRatingWith(200, 130, 30, Time(1, 10, 0));
   const auto live = frame.Frame();
   REQUIRE(!frame.Empty());
   RecordHost host;
@@ -492,8 +490,7 @@ TEST_CASE("F03033 live rating reads the completed time",
 TEST_CASE("F03034 live rating wipe reads the completed time",
           "[timeattack-rating-live]") {
   LiveTimeAttackFixture frame;
-  r::timeTrialTime = Time(0, 12, 0);
-  r::LiveDrawTimeAttackRatingWipe(100, 140, 6);
+  r::LiveDrawTimeAttackRatingWipeWith(100, 140, 6, Time(0, 12, 0));
   const auto live = frame.Frame();
   REQUIRE(!frame.Empty());
   RecordHost host;
@@ -504,15 +501,14 @@ TEST_CASE("F03034 live rating wipe reads the completed time",
   Replay(host);
   CHECK(frame.Frame() == live);
   frame.Reset();
-  r::LiveDrawTimeAttackRatingWipe(100, 140, 0);
+  r::LiveDrawTimeAttackRatingWipeWith(100, 140, 0, Time(0, 12, 0));
   CHECK(frame.Empty());
 }
 
 TEST_CASE("F03035 live time reads the completed time",
           "[timeattack-rating-live]") {
   LiveTimeAttackFixture frame;
-  r::timeTrialTime = Time(2, 3, 4);
-  r::LiveDrawTimeAttackTime(60, 90, 50);
+  r::LiveDrawTimeAttackTimeWith(60, 90, 50, Time(2, 3, 4));
   const auto live = frame.Frame();
   REQUIRE(!frame.Empty());
   RecordHost host;
@@ -526,8 +522,7 @@ TEST_CASE("F03035 live time reads the completed time",
 TEST_CASE("F03036 live counting time counts the completed time",
           "[timeattack-rating-live]") {
   LiveTimeAttackFixture frame;
-  r::timeTrialTime = Time(1, 30, 60);
-  r::LiveDrawCountingTimeAttackTime(60, 90, 40);
+  r::LiveDrawCountingTimeAttackTimeWith(60, 90, 40, Time(1, 30, 60));
   const auto live = frame.Frame();
   REQUIRE(!frame.Empty());
   RecordHost host;
@@ -562,8 +557,7 @@ TEST_CASE("F03038 live leaderboard reads the course, scores and new rank",
   const auto scores = CourseScores();
   SetLiveScores(scores);
   VS::State::stateFlags.time_attack_boss = 3;
-  r::newTimeSlot = 2;
-  r::LiveDrawLeaderboard(250, 100, 40);
+  r::LiveDrawLeaderboardWith(250, 100, 40, 2);
   const auto live = frame.Frame();
   REQUIRE(!frame.Empty());
   RecordHost host;
@@ -575,7 +569,7 @@ TEST_CASE("F03038 live leaderboard reads the course, scores and new rank",
   CHECK(frame.Frame() == live);
   frame.Reset();
   VS::State::stateFlags.time_attack_boss = 8;
-  r::LiveDrawLeaderboard(250, 100, 40);
+  r::LiveDrawLeaderboardWith(250, 100, 40, 2);
   CHECK(frame.Empty());
 }
 
@@ -585,8 +579,7 @@ TEST_CASE("F03039 live leaderboard entry refuses a rank outside the board",
   const auto scores = CourseScores();
   SetLiveScores(scores);
   VS::State::stateFlags.time_attack_boss = 6;
-  r::newTimeSlot = 1;
-  r::LiveDrawLeaderboardEntry(250, 100, 1, 25);
+  r::LiveDrawLeaderboardEntryWith(250, 100, 1, 25, 1);
   const auto live = frame.Frame();
   REQUIRE(!frame.Empty());
   RecordHost host;
@@ -598,7 +591,7 @@ TEST_CASE("F03039 live leaderboard entry refuses a rank outside the board",
   Replay(host);
   CHECK(frame.Frame() == live);
   frame.Reset();
-  r::LiveDrawLeaderboardEntry(250, 100, 3, 25);
+  r::LiveDrawLeaderboardEntryWith(250, 100, 3, 25, 1);
   CHECK(frame.Empty());
 }
 }  // namespace

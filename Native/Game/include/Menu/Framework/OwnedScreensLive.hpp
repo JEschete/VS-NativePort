@@ -2,7 +2,7 @@
 
 #include "Menu/Container/ContainerListTransfer.hpp"
 #include "Menu/Loot/LootTerminal.hpp"
-#include "Menu/Results/TimeAttackTerminal.hpp"
+#include "Menu/Results/ResultsScreenLive.hpp"
 #include "Menu/Score/GazetteTerminal.hpp"
 #include "Menu/Setup/SetupLive.hpp"
 
@@ -18,6 +18,9 @@ namespace VS::Menu::Framework {
 [[nodiscard]] VS::Menu::Loot::LootControllers* LiveLootScreen();
 // The score screen's controller state (MENU9.PRG).
 [[nodiscard]] VS::Menu::Score::GazetteScreenInstance* LiveScoreScreen();
-// The results screen's presentation record (MENUF.PRG).
-[[nodiscard]] VS::Menu::Results::ResultsScreenState* LiveResultsScreen();
+// The results screen's presentation record and load owners (MENUF.PRG).
+[[nodiscard]] VS::Menu::Results::ResultsScreen* LiveResultsScreen();
+// Releases the results screen's load owners and keeps its record; false when
+// a load cannot be cancelled yet. True when no results screen exists.
+[[nodiscard]] bool CleanupLiveResultsScreen();
 }  // namespace VS::Menu::Framework

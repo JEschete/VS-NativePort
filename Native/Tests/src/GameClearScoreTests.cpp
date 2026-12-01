@@ -425,19 +425,11 @@ constexpr std::size_t kLivePrimitiveWords = 0x20000 / sizeof(std::uint32_t);
 constexpr std::size_t kLiveOrderingWords = 32;
 constexpr std::size_t kLiveSceneHead = 16;
 
-// A frame whose primitives land in `storage`, and the game-clear statics the
-// Live entries read, restored afterwards.
+// A frame whose primitives land in `storage`, restored afterwards.
 struct LiveGameClearFixture {
   VS::Render::FrameScratch saved_frame = VS::Render::FrameScratchpad();
   void* saved_buffer = VS::Render::legacyPrimitiveBuffers[0];
   int saved_framebuffer = VS::Render::frameBuf;
-  std::uint32_t saved_score = r::score;
-  std::uint32_t saved_map = r::mapCompletion;
-  int saved_rank = r::rank;
-  int saved_shown_score = r::onScreenScore;
-  int saved_counting_score = r::incrementingScore;
-  int saved_shown_map = r::onScreenMapCompletion;
-  int saved_counting_map = r::incrementingMapCompletion;
   std::vector<std::uint32_t> storage =
       std::vector<std::uint32_t>(kLivePrimitiveWords, 0);
   std::array<std::uint32_t, kLiveOrderingWords> ordering{};
@@ -447,13 +439,6 @@ struct LiveGameClearFixture {
     VS::Render::FrameScratchpad() = saved_frame;
     VS::Render::legacyPrimitiveBuffers[0] = saved_buffer;
     VS::Render::frameBuf = saved_framebuffer;
-    r::score = saved_score;
-    r::mapCompletion = saved_map;
-    r::rank = saved_rank;
-    r::onScreenScore = saved_shown_score;
-    r::incrementingScore = saved_counting_score;
-    r::onScreenMapCompletion = saved_shown_map;
-    r::incrementingMapCompletion = saved_counting_map;
   }
   LiveGameClearFixture(const LiveGameClearFixture&) = delete;
   LiveGameClearFixture& operator=(const LiveGameClearFixture&) = delete;
@@ -503,8 +488,7 @@ void Replay(const RecordHost& host) {
 TEST_CASE("Live score draws the results score through the atlas",
           "[gameclear-score-live]") {
   LiveGameClearFixture frame;
-  r::score = 987654321;
-  r::LiveDrawScore(160, 100, 64, 0);
+  r::LiveDrawScoreWith(160, 100, 64, 987654321);
   const auto live = frame.Used();
   REQUIRE(!live.empty());
   RecordHost host;
@@ -514,35 +498,29 @@ TEST_CASE("Live score draws the results score through the atlas",
   CHECK(frame.Used() == live);
 }
 
-TEST_CASE("Live counting score advances the results readout statics",
+TEST_CASE("Live counting score advances the caller's readout",
           "[gameclear-score-live]") {
   LiveGameClearFixture frame;
-  r::score = 3200;
-  r::onScreenScore = 5;
-  r::incrementingScore = 1;
-  r::LiveDrawCountingScore(160, 100, 40, 0);
-  CHECK(r::onScreenScore == 800);
-  CHECK(r::incrementingScore == 1);
+  r::CountingReadout readout{.shown = 5, .counting = 1};
+  r::LiveDrawCountingScoreWith(160, 100, 40, 3200, readout);
+  CHECK(readout.shown == 800);
+  CHECK(readout.counting == 1);
   CHECK(!frame.Used().empty());
   frame.Reset();
-  r::score = 0x80000000U;
-  r::LiveDrawCountingScore(160, 100, 64, 0);
-  CHECK(r::onScreenScore == INT32_MIN);
+  r::LiveDrawCountingScoreWith(160, 100, 64, 0x80000000U, readout);
+  CHECK(readout.shown == INT32_MIN);
   CHECK(frame.Used().empty());
 }
 
 TEST_CASE("Live map completion draws through the atlas and counts its readout",
           "[gameclear-score-live]") {
   LiveGameClearFixture frame;
-  r::mapCompletion = 0;
-  r::onScreenMapCompletion = 0;
-  r::incrementingMapCompletion = 0;
-  r::LiveDrawCountingMapCompletion(160, 120, 50, 0);
-  CHECK(r::onScreenMapCompletion == 0);
+  r::CountingReadout readout{};
+  r::LiveDrawCountingMapCompletionWith(160, 120, 50, 0, readout);
+  CHECK(readout.shown == 0);
   CHECK(!frame.Used().empty());
   frame.Reset();
-  r::mapCompletion = 100;
-  r::LiveDrawMapCompletion(160, 120, 20, 0);
+  r::LiveDrawMapCompletionWith(160, 120, 20, 100);
   const auto live = frame.Used();
   RecordHost host;
   r::DrawMapCompletion(r::LiveResultsAtlas(), 160, 120, 20, 100, host);
@@ -554,8 +532,7 @@ TEST_CASE("Live map completion draws through the atlas and counts its readout",
 TEST_CASE("Live rank draws the results rank row and refuses a rank outside it",
           "[gameclear-score-live]") {
   LiveGameClearFixture frame;
-  r::rank = 0;
-  r::LiveDrawRiskbreakerRank(160, 140, 64);
+  r::LiveDrawRiskbreakerRankWith(160, 140, 64, 0);
   const auto live = frame.Used();
   RecordHost host;
   const std::array<r::RiskbreakerRankRow, 1> first{r::kRiskbreakerRanks[0]};
@@ -565,8 +542,7 @@ TEST_CASE("Live rank draws the results rank row and refuses a rank outside it",
   Replay(host);
   CHECK(frame.Used() == live);
   frame.Reset();
-  r::rank = 16;
-  r::LiveDrawRiskbreakerRank(160, 140, 64);
+  r::LiveDrawRiskbreakerRankWith(160, 140, 64, 16);
   CHECK(frame.Used().empty());
 }
 

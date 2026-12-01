@@ -1,7 +1,7 @@
 // Hand-maintained (tools/port/owned.csv).
 // Binds the typed time-attack heading, countdown and palette pulse
 // (TimeAttackHeading.cpp) to kDisMap, the time-attack course and
-// best times, clutBuf, the live atlas draws and LoadImage.
+// best times, the live atlas draws and LoadImage.
 #include "Menu/Results/TimeAttackHeadingLive.hpp"
 
 #include <algorithm>
@@ -13,7 +13,6 @@
 
 #include "Core/Log.hpp"
 #include "Legacy/Psx.hpp"
-#include "Menu/Results/CubePuzzle.hpp"
 #include "Menu/Results/Results.hpp"
 #include "Menu/Results/ResultsDrawing.hpp"
 #include "Menu/Results/ResultsDrawingLive.hpp"
@@ -35,7 +34,6 @@ namespace VS::Menu::Results {
 namespace {
 constexpr std::uint32_t kTrialRoundShift = 24;
 constexpr std::uint32_t kTrialDifficultyShift = 31;
-static_assert(std::size(clutBuf) == kResultsClutWords);
 
 std::uint64_t refusals = 0;
 
@@ -152,10 +150,6 @@ void LiveDrawStartCountdown(int x, int y, int timer) {
 
 // decomp: MENUF.PRG pulseTimeAttackEnd (src/MENU/MENUF.PRG/3B8.c:1269; was
 // _pulseTimeAttackEnd), 0x80104914
-void LivePulseTimeAttackClut(int blend_weight) {
-  LivePulseTimeAttackClutWith(std::span(clutBuf), blend_weight);
-}
-
 void LivePulseTimeAttackClutWith(
     std::span<std::uint16_t, kResultsClutWords> clut, int blend_weight) {
   LiveClutTarget target;

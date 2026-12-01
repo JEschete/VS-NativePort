@@ -20,10 +20,13 @@
 #include "Menu/Results/GameClearLifecycle.hpp"
 #include "Menu/Results/GameClearLifecycleLive.hpp"
 #include "Menu/Results/Results.hpp"
-#include "Menu/Results/TimeAttack.hpp"
+#include "Menu/Results/ResultsScreenLive.hpp"
 #include "Menu/Results/TimeAttackTerminalLive.hpp"
+#include "Menu/Score/ScoreRank.hpp"
+#include "Menu/Score/ScoreRankLive.hpp"
 #include "Render/TexturePagesLive.hpp"
 #include "State/Progress.hpp"
+#include "State/StateFlags.hpp"
 
 namespace {
 namespace results = VS::Menu::Results;
@@ -78,27 +81,39 @@ void PrimeClosing(LiveFixture& fixture) {
           std::to_underlying(results::BonusReelStat::kStrength));
   REQUIRE(results::kBuffReels[0][12].amount == 3);
   fixture.stats.strength = 100;
-  results::buffReelIndex = 0;
-  results::buffReelSelection = 0xFFFF'FFC8;
-  results::screenState = 3;
+  auto& view = fixture.screen.record.screen;
+  view.reel.reel_index = 0;
+  view.reel.selection = 0xFFFF'FFC8;
+  view.phase = 3;
   REQUIRE(render::ReserveLiveTexturePageRange(29, 3, 5) == 29);
   for (int tick = 0; tick < 8; ++tick) {
     fixture.BeginFrame();
-    REQUIRE(results::LiveUpdateGameClear() == 0);
+    REQUIRE(results::LiveUpdateGameClearFor(fixture.screen) == 0);
   }
 }
 
-void QueueGameClearMusic() {
-  REQUIRE(results::LiveInitializeGameClear() == 0);
+void QueueGameClearMusic(results::ResultsScreen& screen) {
+  REQUIRE(results::LiveInitializeGameClearFor(screen) == 0);
   REQUIRE_FALSE(InjectLoadedRank().empty());
-  REQUIRE(results::LiveInitializeGameClear() == 0);
+  REQUIRE(results::LiveInitializeGameClearFor(screen) == 0);
 }
 
-void CheckCommittedScore() {
+void CheckCommittedScore(const results::ResultsScreen& screen) {
   CHECK(VS::Battle::submenuState == 0);
-  CHECK(results::buffReelIndex == 0);
+  CHECK(screen.record.screen.reel.reel_index == 0);
   CHECK(VS::State::scoreData.misc_score == 90100);
   CHECK(VS::State::scoreData.heal_count == 0);
+}
+
+// The screen record receives F03061's score and F03060's rank row.
+void CheckRecordedRank(const results::ResultsScreen& screen) {
+  const auto record = VS::Menu::Score::ReadLiveScoreRecord();
+  const auto score = VS::Menu::Score::ScoreFromRecord(record, 1);
+  const auto rank = VS::Menu::Score::RiskbreakerRankIndex(record.titles, score);
+  CHECK(screen.record.clear_count == 1);
+  CHECK(screen.record.screen.score == score);
+  if (!rank.has_value()) FAIL("the resident score must select a rank row");
+  CHECK(screen.record.rank == static_cast<std::int32_t>(*rank));
 }
 
 void CheckPlayingMusic(const LiveFixture& fixture) {
@@ -116,9 +131,9 @@ void CheckPlayingMusic(const LiveFixture& fixture) {
 }
 
 void CheckRealReelFrame(LiveFixture& fixture) {
-  QueueGameClearMusic();
+  QueueGameClearMusic(fixture.screen);
   fixture.CompleteMusicLoad();
-  REQUIRE(results::LiveInitializeGameClear() == 1);
+  REQUIRE(results::LiveInitializeGameClearFor(fixture.screen) == 1);
   CHECK(render::GamePages().At(832, 256) == 0);
   fixture.BeginFrame();
   REQUIRE(fixture.frame.Empty());
@@ -145,8 +160,8 @@ struct SavedServiceViews {
   }
 };
 
-void ResetHeapWithMusicStorage() {
-  REQUIRE(results::CleanupLiveGameClearOwnedState());
+void ResetHeapWithMusicStorage(results::ResultsScreen& screen) {
+  REQUIRE(results::CleanupLiveGameClearOwnedState(screen.resources));
   void* const music =
       VS::Audio::soundState.music_data[LiveFixture::kMusicIndex];
   REQUIRE(memory::LivePayloadCapacity(music).has_value());
@@ -170,10 +185,11 @@ struct RankRead {
 
 // Starts the MENUF load, then fails RANK.DIS through the real drive: no
 // extracted file holds the sector, so the queue resolves the read as Error.
-RankRead StartFailedRankRead(std::array<unsigned char, 1>& outer) {
+RankRead StartFailedRankRead(std::uint8_t& outer,
+                             results::ResultsScreen& screen) {
   constexpr int kQueueUpdates = 2;
   constexpr int kUnmappedSector = 0x7FFF'0000;
-  REQUIRE(results::LiveUpdateResultsScreen(outer.data()) == 0);
+  REQUIRE(results::UpdateLiveOwnedResultsScreen(outer, screen) == 0);
   REQUIRE(VS::Battle::submenuState == 1);
   auto& request = VS::Content::discRequestSlots[0];
   REQUIRE(request.state == VS::Content::DiscRequestState::kEnqueued);
@@ -199,75 +215,17 @@ void CheckFailedRequestKept(const RankRead& rank) {
   CHECK(VS::Content::discRequestCounts.reading == 0);
 }
 
-void CheckFailedLoadOwners(const RankRead& rank) {
+void CheckFailedLoadOwners(const RankRead& rank,
+                           const results::ResultsScreen& screen) {
   CHECK(memory::GameHeap().AllocatedBlocks().size() == rank.heap_blocks);
   CHECK(render::LiveTexturePages()[29].state ==
         render::TexturePageState::kOwned);
-  const auto status = results::InspectLiveGameClear();
+  const auto status = results::InspectLiveGameClear(screen);
   CHECK(status.owns_request);
   CHECK(status.owns_buffer);
   CHECK(status.owns_pages);
 }
 }  // namespace
-
-TEST_CASE("Game-clear Live ordinary MENUF reload resets file-backed counters",
-          "[game-clear-live][F03015][reload]") {
-  LiveFixture fixture;
-  results::screenState = 2;
-  results::screenTimer = -1000;
-  results::buffReelSelection = 248;
-  results::score = 400;
-  results::incrementingScore = 7;
-  CHECK(results::LiveUpdateGameClear() == 0);
-  CHECK(results::InspectLiveGameClear().state_timer == 1);
-  results::ResetLiveGameClearModuleData();
-  CHECK(results::InspectLiveGameClear().state_timer == 0);
-  CHECK(results::screenState == 0);
-  CHECK(results::screenTimer == 0);
-  CHECK(results::buffReelSelection == 0);
-  CHECK(results::score == 0);
-  CHECK(results::incrementingScore == 0);
-}
-
-TEST_CASE("Game-clear Live MENUF reload does not reset resident owners",
-          "[game-clear-live][F03010][reload]") {
-  LiveFixture fixture;
-  VS::Battle::submenuState = 7;
-  fixture.stats.strength = 77;
-  VS::State::scoreData.misc_score = 12345;
-  results::mapCompletion = 89;
-  results::rank = 15;
-  results::clearCount = 8;
-  results::incrementingMapCompletion = 9;
-  results::ResetLiveGameClearModuleData();
-  CHECK(VS::Battle::submenuState == 7);
-  CHECK(fixture.stats.strength == 77);
-  CHECK(VS::State::scoreData.misc_score == 12345);
-  CHECK(results::mapCompletion == 0);
-  CHECK(results::rank == 0);
-  CHECK(results::clearCount == 0);
-  CHECK(results::incrementingMapCompletion == 0);
-}
-
-TEST_CASE(
-    "Game-clear Live reload unbinds slots but retains pending resource "
-    "ownership",
-    "[game-clear-live][F03010][ownership]") {
-  LiveFixture fixture;
-  CHECK(results::LiveInitializeGameClear() == 0);
-  const auto generation =
-      content::LiveDiscRequestGeneration(&VS::Content::discRequestSlots[0]);
-  REQUIRE(generation != 0);
-  REQUIRE(results::InspectLiveGameClear().owns_buffer);
-  results::ResetLiveGameClearModuleData();
-  const auto status = results::InspectLiveGameClear();
-  CHECK_FALSE(status.request_bound);
-  CHECK_FALSE(status.buffer_bound);
-  CHECK(status.owns_request);
-  CHECK(status.owns_buffer);
-  CHECK(content::LiveDiscRequestGeneration(&VS::Content::discRequestSlots[0]) ==
-        generation);
-}
 
 TEST_CASE(
     "Game-clear Live cold cleanup releases only its heap queue and page loan",
@@ -276,10 +234,9 @@ TEST_CASE(
   void* const other = memory::AllocateLiveFromLowEnd(64);
   REQUIRE(other != nullptr);
   REQUIRE(render::ReserveLiveTexturePageRange(25, 1, 9) == 25);
-  CHECK(results::LiveInitializeGameClear() == 0);
-  results::ResetLiveGameClearModuleData();
-  CHECK(results::CleanupLiveGameClearOwnedState());
-  CHECK_FALSE(results::InspectLiveGameClear().owns_buffer);
+  CHECK(results::LiveInitializeGameClearFor(fixture.screen) == 0);
+  CHECK(results::CleanupLiveGameClearOwnedState(fixture.screen.resources));
+  CHECK_FALSE(results::InspectLiveGameClear(fixture.screen).owns_buffer);
   CHECK(content::LiveDiscRequestGeneration(&VS::Content::discRequestSlots[0]) ==
         0);
   CHECK(memory::LivePayloadCapacity(other).has_value());
@@ -293,7 +250,7 @@ TEST_CASE(
 TEST_CASE("Game-clear Live cleanup rejects a reused request identity",
           "[game-clear-live][F03010][ownership]") {
   LiveFixture fixture;
-  REQUIRE(results::LiveInitializeGameClear() == 0);
+  REQUIRE(results::LiveInitializeGameClearFor(fixture.screen) == 0);
   content::ReleaseLiveDiscRequest(&VS::Content::discRequestSlots[0]);
   auto* const foreign = content::AllocateLiveDiscRequest(&kForeignFile);
   REQUIRE(foreign == &VS::Content::discRequestSlots[0]);
@@ -301,11 +258,11 @@ TEST_CASE("Game-clear Live cleanup rejects a reused request identity",
   REQUIRE(other != nullptr);
   content::EnqueueLiveDiscRequest(foreign, other);
   const auto generation = content::LiveDiscRequestGeneration(foreign);
-  CHECK(results::CleanupLiveGameClearOwnedState());
+  CHECK(results::CleanupLiveGameClearOwnedState(fixture.screen.resources));
   CHECK(content::LiveDiscRequestGeneration(foreign) == generation);
   CHECK(foreign->state == VS::Content::DiscRequestState::kEnqueued);
   CHECK(memory::LivePayloadCapacity(other).has_value());
-  CHECK_FALSE(results::InspectLiveGameClear().owns_request);
+  CHECK_FALSE(results::InspectLiveGameClear(fixture.screen).owns_request);
   CHECK(content::CancelLiveDiscWrites({static_cast<std::byte*>(other), 64}));
   content::ReleaseLiveDiscRequest(foreign);
   memory::FreeLiveFromLowEnd(other);
@@ -314,29 +271,31 @@ TEST_CASE("Game-clear Live cleanup rejects a reused request identity",
 TEST_CASE("Game-clear Live retains ownership when its heap is unavailable",
           "[game-clear-live][F03010][ownership]") {
   LiveFixture fixture;
-  REQUIRE(results::LiveInitializeGameClear() == 0);
+  REQUIRE(results::LiveInitializeGameClearFor(fixture.screen) == 0);
   {
     std::array<std::byte, 256> other_arena{};
     memory::ScopedLiveGameHeap other_heap(other_arena);
-    CHECK_FALSE(results::CleanupLiveGameClearOwnedState());
-    CHECK(results::InspectLiveGameClear().owns_buffer);
-    CHECK(results::InspectLiveGameClear().owns_request);
-    CHECK(results::InspectLiveGameClear().owns_pages);
+    CHECK_FALSE(
+        results::CleanupLiveGameClearOwnedState(fixture.screen.resources));
+    CHECK(results::InspectLiveGameClear(fixture.screen).owns_buffer);
+    CHECK(results::InspectLiveGameClear(fixture.screen).owns_request);
+    CHECK(results::InspectLiveGameClear(fixture.screen).owns_pages);
   }
-  CHECK(results::CleanupLiveGameClearOwnedState());
+  CHECK(results::CleanupLiveGameClearOwnedState(fixture.screen.resources));
   CHECK(memory::GameHeap().Empty());
 }
 
 TEST_CASE("Game-clear Live retains a page loan when retirement is refused",
           "[game-clear-live][F03010][ownership]") {
   LiveFixture fixture;
-  REQUIRE(results::LiveInitializeGameClear() == 0);
+  REQUIRE(results::LiveInitializeGameClearFor(fixture.screen) == 0);
   TransferPageOwner(5, 9);
-  CHECK_FALSE(results::CleanupLiveGameClearOwnedState());
-  CHECK(results::InspectLiveGameClear().owns_pages);
+  CHECK_FALSE(
+      results::CleanupLiveGameClearOwnedState(fixture.screen.resources));
+  CHECK(results::InspectLiveGameClear(fixture.screen).owns_pages);
   CHECK(render::LiveTexturePages()[29].owner == 9);
   TransferPageOwner(9, 5);
-  CHECK(results::CleanupLiveGameClearOwnedState());
+  CHECK(results::CleanupLiveGameClearOwnedState(fixture.screen.resources));
   CHECK(render::LiveTexturePages()[29].state ==
         render::TexturePageState::kRetiring);
 }
@@ -344,32 +303,31 @@ TEST_CASE("Game-clear Live retains a page loan when retirement is refused",
 TEST_CASE("Game-clear Live interrupted load requires cleanup before restart",
           "[game-clear-live][F03010][ownership]") {
   LiveFixture fixture;
-  REQUIRE(results::LiveInitializeGameClear() == 0);
+  REQUIRE(results::LiveInitializeGameClearFor(fixture.screen) == 0);
   void* const buffer = VS::Content::discRequestSlots[0].destination;
-  results::ResetLiveGameClearModuleData();
   VS::Battle::submenuState = 0;
-  CHECK(results::LiveInitializeGameClear() == 0);
+  CHECK(results::LiveInitializeGameClearFor(fixture.screen) == 0);
   CHECK(VS::Battle::submenuState == 0);
   CHECK(VS::Content::discRequestSlots[0].destination == buffer);
   CHECK(memory::GameHeap().AllocatedBlocks().size() == 1);
-  CHECK(results::CleanupLiveGameClearOwnedState());
+  CHECK(results::CleanupLiveGameClearOwnedState(fixture.screen.resources));
 }
 
 TEST_CASE("Game-clear Live missing slot and queue Error remain pending",
           "[game-clear-live][F03010]") {
   LiveFixture fixture;
   VS::Battle::submenuState = 1;
-  CHECK(results::LiveInitializeGameClear() == 0);
+  CHECK(results::LiveInitializeGameClearFor(fixture.screen) == 0);
   CHECK(VS::Battle::submenuState == 1);
   CHECK(memory::GameHeap().Empty());
   VS::Battle::submenuState = 0;
-  REQUIRE(results::LiveInitializeGameClear() == 0);
+  REQUIRE(results::LiveInitializeGameClearFor(fixture.screen) == 0);
   VS::Content::discRequestSlots[0].state =
       VS::Content::DiscRequestState::kError;
   VS::Content::discRequestCounts.waiting = 0;
-  CHECK(results::LiveInitializeGameClear() == 0);
+  CHECK(results::LiveInitializeGameClearFor(fixture.screen) == 0);
   CHECK(VS::Battle::submenuState == 1);
-  CHECK(results::InspectLiveGameClear().owns_buffer);
+  CHECK(results::InspectLiveGameClear(fixture.screen).owns_buffer);
 }
 
 // #410: the original queue retried a failed read until it loaded, so
@@ -381,23 +339,25 @@ TEST_CASE(
     "[game-clear-live][F03010][F03008]") {
   constexpr int kFrames = 120;
   LiveFixture fixture;
-  std::array<unsigned char, 1> outer{0};
-  const RankRead rank = StartFailedRankRead(outer);
+  std::uint8_t outer = 0;
+  const RankRead rank = StartFailedRankRead(outer, fixture.screen);
 
   int pending = 0;
   int retried = 0;
   for (int frame = 0; frame < kFrames; ++frame) {
-    pending += results::LiveUpdateResultsScreen(outer.data()) == 0 ? 1 : 0;
+    pending += results::UpdateLiveOwnedResultsScreen(outer, fixture.screen) == 0
+                   ? 1
+                   : 0;
     retried +=
         rank.request->state != VS::Content::DiscRequestState::kError ? 1 : 0;
     content::UpdateLiveDiscQueue();
   }
   CHECK(pending == kFrames);
   CHECK(retried == 0);
-  CHECK(outer.front() == 1);
+  CHECK(outer == 1);
   CheckFailedRequestKept(rank);
-  CheckFailedLoadOwners(rank);
-  CHECK(results::CleanupLiveGameClearOwnedState());
+  CheckFailedLoadOwners(rank, fixture.screen);
+  CHECK(results::CleanupLiveGameClearOwnedState(fixture.screen.resources));
   CHECK(memory::GameHeap().Empty());
 }
 
@@ -406,12 +366,12 @@ TEST_CASE(
     "clear",
     "[game-clear-live][F03010]") {
   LiveFixture fixture;
-  REQUIRE(results::LiveInitializeGameClear() == 0);
+  REQUIRE(results::LiveInitializeGameClearFor(fixture.screen) == 0);
   const auto bytes = InjectLoadedRank();
   REQUIRE_FALSE(bytes.empty());
-  CHECK(results::LiveInitializeGameClear() == 0);
+  CHECK(results::LiveInitializeGameClearFor(fixture.screen) == 0);
   CHECK(VS::Battle::submenuState == 2);
-  CHECK_FALSE(results::InspectLiveGameClear().owns_request);
+  CHECK_FALSE(results::InspectLiveGameClear(fixture.screen).owns_request);
   const auto palette_word = [&](std::size_t index) {
     std::uint32_t word = 0;
     std::memcpy(&word, bytes.data() + index * results::kGameClearTimStride + 20,
@@ -420,34 +380,34 @@ TEST_CASE(
   };
   CHECK(palette_word(0) == 0);
   CHECK(palette_word(1) == 0x7FFF'7FFF);
-  CHECK(results::InspectLiveGameClear().owns_buffer);
+  CHECK(results::InspectLiveGameClear(fixture.screen).owns_buffer);
 }
 
 TEST_CASE(
     "Game-clear Live refuses a malformed loaded TIM instead of completing it",
     "[game-clear-live][F03010]") {
   LiveFixture fixture;
-  REQUIRE(results::LiveInitializeGameClear() == 0);
+  REQUIRE(results::LiveInitializeGameClearFor(fixture.screen) == 0);
   const auto bytes = InjectLoadedRank();
   REQUIRE_FALSE(bytes.empty());
   PutWord(bytes, 8, 0);
-  CHECK(results::LiveInitializeGameClear() == 0);
+  CHECK(results::LiveInitializeGameClearFor(fixture.screen) == 0);
   CHECK(VS::Battle::submenuState == 1);
-  CHECK(results::InspectLiveGameClear().owns_request);
-  CHECK(results::InspectLiveGameClear().owns_buffer);
+  CHECK(results::InspectLiveGameClear(fixture.screen).owns_request);
+  CHECK(results::InspectLiveGameClear(fixture.screen).owns_buffer);
 }
 
 TEST_CASE(
     "Game-clear Live checks world ownership before freeing loaded storage",
     "[game-clear-live][F03010]") {
   LiveFixture fixture;
-  REQUIRE(results::LiveInitializeGameClear() == 0);
+  REQUIRE(results::LiveInitializeGameClearFor(fixture.screen) == 0);
   REQUIRE_FALSE(InjectLoadedRank().empty());
-  REQUIRE(results::LiveInitializeGameClear() == 0);
+  REQUIRE(results::LiveInitializeGameClearFor(fixture.screen) == 0);
   fixture.CompleteMusicLoad();
   VS::Battle::characterState = nullptr;
-  CHECK(results::LiveInitializeGameClear() == 0);
-  CHECK(results::InspectLiveGameClear().owns_buffer);
+  CHECK(results::LiveInitializeGameClearFor(fixture.screen) == 0);
+  CHECK(results::InspectLiveGameClear(fixture.screen).owns_buffer);
   CHECK(VS::Battle::submenuState == 2);
 }
 
@@ -459,14 +419,17 @@ TEST_CASE("Game-clear Live initialization commits the real resident score",
   fixture.stats.total_strength = 13;
   fixture.stats.total_intelligence = 19;
   fixture.stats.total_agility = 27;
-  QueueGameClearMusic();
+  VS::State::stateFlags.clear_count = 1;
+  fixture.screen.record.rank = -1;
+  QueueGameClearMusic(fixture.screen);
   CHECK(VS::Audio::LivePollMusicLoads() == VS::Audio::kLoadInFlight);
-  CHECK(results::LiveInitializeGameClear() == 0);
+  CHECK(results::LiveInitializeGameClearFor(fixture.screen) == 0);
   fixture.CompleteMusicLoad();
   const auto random_before = VS::Core::BiosRand().State();
   const auto refused_before = VS::Audio::Seq::LiveRefusalCount();
-  CHECK(results::LiveInitializeGameClear() == 1);
-  CheckCommittedScore();
+  CHECK(results::LiveInitializeGameClearFor(fixture.screen) == 1);
+  CheckCommittedScore(fixture.screen);
+  CheckRecordedRank(fixture.screen);
   CheckPlayingMusic(fixture);
   CHECK(VS::Core::BiosRand().State() != random_before);
   CHECK(VS::Audio::Seq::LiveRefusalCount() == refused_before);
@@ -479,13 +442,13 @@ TEST_CASE("Game-clear Live missing actor cannot complete a reward",
   LiveFixture fixture;
   PrimeClosing(fixture);
   VS::Battle::characterState = nullptr;
-  CHECK(results::LiveUpdateGameClear() == 0);
+  CHECK(results::LiveUpdateGameClearFor(fixture.screen) == 0);
   CHECK(fixture.stats.strength == 100);
-  CHECK(results::InspectLiveGameClear().state_timer == 8);
+  CHECK(results::InspectLiveGameClear(fixture.screen).state_timer == 8);
   CHECK(render::LiveTexturePages()[29].state ==
         render::TexturePageState::kOwned);
   VS::Battle::characterState = &fixture.actor;
-  CHECK(results::LiveUpdateGameClear() == 1);
+  CHECK(results::LiveUpdateGameClearFor(fixture.screen) == 1);
   CHECK(fixture.stats.strength == 103);
   CHECK(render::LiveTexturePages()[29].state ==
         render::TexturePageState::kRetiring);
@@ -497,12 +460,12 @@ TEST_CASE(
     "[game-clear-live][F03015]") {
   LiveFixture fixture;
   PrimeClosing(fixture);
-  CHECK(results::LiveUpdateGameClear() == 1);
+  CHECK(results::LiveUpdateGameClearFor(fixture.screen) == 1);
   CHECK(fixture.stats.strength == 103);
-  CHECK(results::LiveUpdateGameClear() == 1);
+  CHECK(results::LiveUpdateGameClearFor(fixture.screen) == 1);
   CHECK(fixture.stats.strength == 106);
-  CHECK(results::InspectLiveGameClear().state_timer == 8);
-  CHECK(results::screenTimer == 8);
+  CHECK(results::InspectLiveGameClear(fixture.screen).state_timer == 8);
+  CHECK(fixture.screen.record.screen.timer == 8);
 }
 
 TEST_CASE("Game-clear Live no-frame and invalid glyph calls preserve owners",
@@ -510,11 +473,9 @@ TEST_CASE("Game-clear Live no-frame and invalid glyph calls preserve owners",
   LiveFixture fixture;
   VS::Render::FrameScratchpad() = {};
   results::LiveDrawBonusReelTexture(0, 0, -1);
-  results::buffReelIndex = -1;
-  results::LiveDrawBonusReel(130, 190, 64, 2);
+  results::LiveDrawBonusReelWith(130, 190, 64, 2, {.reel_index = -1});
   CHECK(memory::GameHeap().Empty());
-  CHECK_FALSE(results::InspectLiveGameClear().owns_pages);
-  CHECK(results::buffReelIndex == -1);
+  CHECK_FALSE(results::InspectLiveGameClear(fixture.screen).owns_pages);
 }
 
 TEST_CASE("Game-clear Live healing touches only its score and heal count",
@@ -572,18 +533,19 @@ TEST_CASE("Game-clear fixture teardown accepts an already reset game heap",
   const auto refused = memory::RefusedLiveHeapRequestCount();
   {
     LiveFixture fixture;
-    QueueGameClearMusic();
+    QueueGameClearMusic(fixture.screen);
     SECTION("pending music") {
       CHECK(VS::Audio::LivePollMusicLoads() == VS::Audio::kLoadInFlight);
     }
     SECTION("playing music") {
       fixture.CompleteMusicLoad();
-      REQUIRE(results::LiveInitializeGameClear() == 1);
+      REQUIRE(results::LiveInitializeGameClearFor(fixture.screen) == 1);
     }
-    ResetHeapWithMusicStorage();
+    ResetHeapWithMusicStorage(fixture.screen);
+    const auto status = results::InspectLiveGameClear(fixture.screen);
+    CHECK_FALSE(status.owns_buffer);
+    CHECK_FALSE(status.owns_request);
+    CHECK_FALSE(status.owns_pages);
   }
   CHECK(memory::RefusedLiveHeapRequestCount() == refused);
-  CHECK_FALSE(results::InspectLiveGameClear().owns_buffer);
-  CHECK_FALSE(results::InspectLiveGameClear().owns_request);
-  CHECK_FALSE(results::InspectLiveGameClear().owns_pages);
 }
