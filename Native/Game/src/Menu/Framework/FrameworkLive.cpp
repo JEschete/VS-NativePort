@@ -619,30 +619,6 @@ class CallOutScope {
   CallOutScope& operator=(CallOutScope&&) = delete;
 };
 
-int RunOwnedBattleAbilitiesScreen(int state_index, Context& context) {
-  const auto index = static_cast<std::size_t>(state_index & kSubmenuStateMask);
-  char& entry_state = submenuStates[index];
-  if (entry_state == 0) {
-    battleAbilitiesScreen.Destroy();
-    return 0;
-  }
-  BattleAbilities::AbilityScreenState* current = battleAbilitiesScreen.Get();
-  if (current == nullptr) {
-    current = &battleAbilitiesScreen.Enter();
-    current->phase = Byte(entry_state);
-  }
-  const int result =
-      BattleAbilities::LiveUpdateOwnedAbilityScreen(*current, &context);
-  entry_state = Char(current->phase);
-  frameworkState.submenu_states[index] = current->phase;
-  if (result != 0) {
-    entry_state = 0;
-    frameworkState.submenu_states[index] = 0;
-    battleAbilitiesScreen.Destroy();
-  }
-  return result;
-}
-
 int RunOwnedGameOverScreen(int state_index) {
   char& state = submenuStates[state_index & kSubmenuStateMask];
   GameOverScreenInstance* current = gameOverScreen.Get();
@@ -667,8 +643,8 @@ void ResetLoadedSubmenu(int lba) {
       Magic::ResetTeleportMenuLiveState();
       break;
     case Locate("MENU/MENU2.PRG").lba:
+      battleAbilitiesScreen.Destroy();
       unlockNotificationScreen.Destroy();
-      VS::Boot::ResetMenu2Statics();
       break;
     case Locate("MENU/MENU3.PRG").lba:
       inventoryScreen.Destroy();
@@ -1266,6 +1242,47 @@ class LiveHost final : public Host {
     return result;
   }
 
+  // Screens that run on the caller's typed framework context.
+  [[nodiscard]] static bool RunsOnContext(Submenu submenu) {
+    switch (submenu) {
+      case Submenu::kBreakArts:
+      case Submenu::kBattleAbilities:
+      case Submenu::kOptions:
+      case Submenu::kResults:
+      case Submenu::kUnlockNotifications:
+      case Submenu::kRename:
+        return true;
+      default:
+        return false;
+    }
+  }
+
+  int RunContextScreen(Submenu submenu, int state_index) {
+    const Tables tables = LiveTables();
+    Context ctx{.state = frameworkState, .host = *this, .tables = tables};
+    const int index = state_index & kSubmenuStateMask;
+    switch (submenu) {
+      case Submenu::kBreakArts:
+        return break_arts::RunScreen(ctx, breakArtsScreen, index);
+      case Submenu::kBattleAbilities:
+        return BattleAbilities::RunLiveAbilityScreen(ctx, battleAbilitiesScreen,
+                                                     index);
+      case Submenu::kOptions:
+        return Options::RunLiveScreen(ctx, optionsScreen, index);
+      case Submenu::kResults:
+        return Results::RunLiveResultsScreen(ctx, resultsScreen, index);
+      case Submenu::kUnlockNotifications:
+        return BattleAbilities::RunLiveUnlockNotifications(
+            ctx, unlockNotificationScreen, index);
+      case Submenu::kRename:
+        return Rename::RunLiveScreen(ctx, renameScreen, index);
+      default:
+        VS::Core::LogError("menu.framework",
+                           "submenu does not run on the framework context");
+        std::abort();
+    }
+  }
+
   std::optional<int> TryRunOwnedSubmenu(Submenu submenu, int state_index) {
     if (submenu == Submenu::kMap) {
       return RunOwnedMapScreen(state_index);
@@ -1273,29 +1290,8 @@ class LiveHost final : public Host {
     if (submenu == Submenu::kStatus) {
       return RunOwnedStatusTerminalScreen(state_index);
     }
-    if (submenu == Submenu::kBreakArts) {
-      const Tables tables = LiveTables();
-      Context ctx{.state = frameworkState, .host = *this, .tables = tables};
-      return break_arts::RunScreen(ctx, breakArtsScreen,
-                                   state_index & kSubmenuStateMask);
-    }
-    if (submenu == Submenu::kOptions) {
-      const Tables tables = LiveTables();
-      Context ctx{.state = frameworkState, .host = *this, .tables = tables};
-      return Options::RunLiveScreen(ctx, optionsScreen,
-                                    state_index & kSubmenuStateMask);
-    }
-    if (submenu == Submenu::kRename) {
-      const Tables tables = LiveTables();
-      Context ctx{.state = frameworkState, .host = *this, .tables = tables};
-      return Rename::RunLiveScreen(ctx, renameScreen,
-                                   state_index & kSubmenuStateMask);
-    }
-    if (submenu == Submenu::kResults) {
-      const Tables tables = LiveTables();
-      Context ctx{.state = frameworkState, .host = *this, .tables = tables};
-      return Results::RunLiveResultsScreen(ctx, resultsScreen,
-                                           state_index & kSubmenuStateMask);
+    if (RunsOnContext(submenu)) {
+      return RunContextScreen(submenu, state_index);
     }
     if (submenu == Submenu::kMagic) {
       const auto index =
@@ -1319,11 +1315,6 @@ class LiveHost final : public Host {
         magicScreen.Destroy();
       }
       return result;
-    }
-    if (submenu == Submenu::kBattleAbilities) {
-      const Tables tables = LiveTables();
-      Context context{.state = frameworkState, .host = *this, .tables = tables};
-      return RunOwnedBattleAbilitiesScreen(state_index, context);
     }
     if (submenu == Submenu::kInventory) {
       const auto index =
@@ -1369,8 +1360,6 @@ class LiveHost final : public Host {
     auto* const bytes = reinterpret_cast<std::uint8_t*>(&state);
     const CallOutScope scope;
     switch (submenu) {
-      case Submenu::kBattleAbilities:
-        return BattleAbilities::LiveUpdateAbilityScreen(bytes);
       case Submenu::kInventory:
         return Inventory::UpdateLiveInventoryScreen(bytes);
       case Submenu::kStatus:
@@ -1404,21 +1393,6 @@ class LiveHost final : public Host {
         *bytes = current->screen.step;
         if (result != 0) {
           DestroyManualScreen();
-        }
-        return result;
-      }
-      case Submenu::kUnlockNotifications: {
-        BattleAbilities::UnlockNotificationScreen* current =
-            unlockNotificationScreen.Get();
-        if (current == nullptr) {
-          current = &unlockNotificationScreen.Enter(
-              static_cast<std::uint8_t>(*bytes));
-        }
-        const int result =
-            BattleAbilities::LiveUpdateUnlockNotificationScreen(*current);
-        *bytes = current->step;
-        if (result != 0) {
-          unlockNotificationScreen.Destroy();
         }
         return result;
       }
@@ -1804,6 +1778,11 @@ void DestroyLiveMenuScreens() {
     std::abort();
   }
   DestroyOwnedScreensExceptMap();
+}
+
+const VS::Menu::BattleAbilities::AbilityScreenState*
+LiveBattleAbilitiesScreen() {
+  return battleAbilitiesScreen.Get();
 }
 
 VS::Menu::Setup::Session* LiveSetupSession() { return setupScreen.Get(); }

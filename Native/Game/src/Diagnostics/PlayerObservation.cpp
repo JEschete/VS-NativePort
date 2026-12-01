@@ -46,9 +46,9 @@
 #include "Items/InventoryLive.hpp"
 #include "Items/LootLive.hpp"
 #include "Legacy/Psx.hpp"
-#include "Menu/BattleAbilitiesLiveState.hpp"
 #include "Menu/Framework/Framework.hpp"
 #include "Menu/Framework/FrameworkLiveState.hpp"
+#include "Menu/Framework/OwnedScreensLive.hpp"
 #include "Menu/Inventory/ItemListRows.hpp"
 #include "Menu/Loot/LootScreen.hpp"
 #include "Menu/Magic.hpp"
@@ -310,11 +310,13 @@ EncounterMenuState InspectPlayerMenu(const EncounterState& state) {
   result.selected_row = state.menu_highlighted_row;
   result.list_phase =
       static_cast<unsigned char>(VS::Menu::Framework::itemsListRow);
-  result.assignment_phase =
-      static_cast<int>(VS::Menu::BattleAbilities::abilityMenuState);
-  result.assignment_type = VS::Menu::BattleAbilities::selectedAbilityType;
-  result.assignment_selected = VS::Menu::BattleAbilities::highlightedAbility +
-                               VS::Menu::BattleAbilities::firstAbility;
+  if (const auto* abilities =
+          VS::Menu::Framework::LiveBattleAbilitiesScreen()) {
+    const auto& rows = abilities->ability_rows;
+    result.assignment_phase = static_cast<int>(rows.menu_state);
+    result.assignment_type = static_cast<int>(rows.type);
+    result.assignment_selected = rows.cursor.highlighted + rows.cursor.first;
+  }
   // The rank selector's cursor and row count (menu memories 12 and 13) persist
   // after the selector closes; consumers pair them with a levelled option.
   constexpr int kRankCursorMemory = 12;

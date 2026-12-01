@@ -1858,18 +1858,6 @@ NATIVE_HELPER_HEADERS = {
     "VS::Effects::Templates::UpdateLivePlg263TransposedRing": r"Native\Game\include\Effects\Templates\RepeatingRingsLive.hpp",
     "VS::Effects::Templates::UpdateLivePlg300RepeatingRing": r"Native\Game\include\Effects\Templates\RepeatingRingsLive.hpp",
     "VS::Effects::Templates::UpdateLivePlg300ForegroundRepeatingRing": r"Native\Game\include\Effects\Templates\RepeatingRingsLive.hpp",
-    "VS::Menu::BattleAbilities::LiveUpdateBreakArtUnlock": r"Native\Game\include\Menu\BattleAbilitiesUnlockLive.hpp",
-    "VS::Menu::BattleAbilities::LiveUnlockDescription": r"Native\Game\include\Menu\BattleAbilitiesUnlockLive.hpp",
-    "VS::Menu::BattleAbilities::LiveUpdateAbilityUnlock": r"Native\Game\include\Menu\BattleAbilitiesUnlockLive.hpp",
-    "VS::Menu::BattleAbilities::LiveUpdateUnlockNotifications": r"Native\Game\include\Menu\BattleAbilitiesUnlockLive.hpp",
-    "VS::Menu::BattleAbilities::LiveSetRiskCost": r"Native\Game\include\Menu\BattleAbilitiesUnlockLive.hpp",
-    "VS::Menu::BattleAbilities::LiveCreateAbilityRowsEntry": r"Native\Game\include\Menu\BattleAbilitiesUnlockLive.hpp",
-    "VS::Menu::BattleAbilities::LiveToggleButtonAssignment": r"Native\Game\include\Menu\BattleAbilitiesTerminalLive.hpp",
-    "VS::Menu::BattleAbilities::LiveUpdateAssignments": r"Native\Game\include\Menu\BattleAbilitiesTerminalLive.hpp",
-    "VS::Menu::BattleAbilities::LiveUpdateChainAbilityMenu": r"Native\Game\include\Menu\BattleAbilitiesTerminalLive.hpp",
-    "VS::Menu::BattleAbilities::LiveUpdateDefenseAbilityMenu": r"Native\Game\include\Menu\BattleAbilitiesTerminalLive.hpp",
-    "VS::Menu::BattleAbilities::LiveDrawNextUnlockPoints": r"Native\Game\include\Menu\BattleAbilitiesTerminalLive.hpp",
-    "VS::Menu::BattleAbilities::LiveUpdateAbilityScreen": r"Native\Game\include\Menu\BattleAbilitiesTerminalLive.hpp",
     "VS::Menu::ShowLiveSceneNotification": r"Native\Game\include\Menu\SceneNotificationsLive.hpp",
     "VS::Menu::IsLiveSceneNotificationPending": r"Native\Game\include\Menu\SceneNotificationsLive.hpp",
     "VS::Menu::ReleaseLiveSceneNotification": r"Native\Game\include\Menu\SceneNotificationsLive.hpp",
@@ -3372,18 +3360,6 @@ OWNED_CALL_BINDINGS["F02289"] = "VS::Effects::Templates::UpdateLivePlg236Transpo
 OWNED_CALL_BINDINGS["F02323"] = "VS::Effects::Templates::UpdateLivePlg263TransposedRing"
 OWNED_CALL_BINDINGS["F02397"] = "VS::Effects::Templates::UpdateLivePlg300RepeatingRing"
 OWNED_CALL_BINDINGS["F02398"] = "VS::Effects::Templates::UpdateLivePlg300ForegroundRepeatingRing"
-OWNED_CALL_BINDINGS["F02614"] = "VS::Menu::BattleAbilities::LiveUpdateBreakArtUnlock"
-OWNED_CALL_BINDINGS["F02615"] = "VS::Menu::BattleAbilities::LiveUnlockDescription"
-OWNED_CALL_BINDINGS["F02616"] = "VS::Menu::BattleAbilities::LiveUpdateAbilityUnlock"
-OWNED_CALL_BINDINGS["F02617"] = "VS::Menu::BattleAbilities::LiveUpdateUnlockNotifications"
-OWNED_CALL_BINDINGS["F02618"] = "VS::Menu::BattleAbilities::LiveSetRiskCost"
-OWNED_CALL_BINDINGS["F02619"] = "VS::Menu::BattleAbilities::LiveCreateAbilityRowsEntry"
-OWNED_CALL_BINDINGS["F02620"] = "VS::Menu::BattleAbilities::LiveToggleButtonAssignment"
-OWNED_CALL_BINDINGS["F02621"] = "VS::Menu::BattleAbilities::LiveUpdateAssignments"
-OWNED_CALL_BINDINGS["F02622"] = "VS::Menu::BattleAbilities::LiveUpdateChainAbilityMenu"
-OWNED_CALL_BINDINGS["F02623"] = "VS::Menu::BattleAbilities::LiveUpdateDefenseAbilityMenu"
-OWNED_CALL_BINDINGS["F02624"] = "VS::Menu::BattleAbilities::LiveDrawNextUnlockPoints"
-OWNED_CALL_BINDINGS["F02625"] = "VS::Menu::BattleAbilities::LiveUpdateAbilityScreen"
 OWNED_CALL_BINDINGS["F01379"] = "VS::Menu::ShowLiveSceneNotification"
 OWNED_CALL_BINDINGS["F01380"] = "VS::Menu::IsLiveSceneNotificationPending"
 OWNED_CALL_BINDINGS["F01381"] = "VS::Menu::ReleaseLiveSceneNotification"
@@ -5414,18 +5390,6 @@ MODULE_BINDING_ENTRIES = (
     ("BATTLE/BATTLE.PRG", 0x800CD158, "VS::Menu::DrawLiveInformationBoxBackdrop"),  # F01414
     ("BATTLE/BATTLE.PRG", 0x800CD3A0, "VS::Menu::FlipLiveTextBoxShapePoint"),  # F01415
     ("BATTLE/BATTLE.PRG", 0x800CD3E4, "VS::Menu::DrawLiveTextBoxFrame"),  # F01416
-    ("MENU/MENU2.PRG", 0x80103C3C, "VS::Menu::BattleAbilities::LiveUpdateBreakArtUnlock"),  # F02614
-    ("MENU/MENU2.PRG", 0x80103DD8, "VS::Menu::BattleAbilities::LiveUnlockDescription"),  # F02615
-    ("MENU/MENU2.PRG", 0x80103E20, "VS::Menu::BattleAbilities::LiveUpdateAbilityUnlock"),  # F02616
-    ("MENU/MENU2.PRG", 0x80104578, "VS::Menu::BattleAbilities::LiveUpdateUnlockNotifications"),  # F02617
-    ("MENU/MENU2.PRG", 0x80102864, "VS::Menu::BattleAbilities::LiveSetRiskCost"),  # F02618
-    ("MENU/MENU2.PRG", 0x80102928, "VS::Menu::BattleAbilities::LiveCreateAbilityRowsEntry"),  # F02619
-    ("MENU/MENU2.PRG", 0x80102B5C, "VS::Menu::BattleAbilities::LiveToggleButtonAssignment"),  # F02620
-    ("MENU/MENU2.PRG", 0x80102CAC, "VS::Menu::BattleAbilities::LiveUpdateAssignments"),  # F02621
-    ("MENU/MENU2.PRG", 0x801034FC, "VS::Menu::BattleAbilities::LiveUpdateChainAbilityMenu"),  # F02622
-    ("MENU/MENU2.PRG", 0x80103670, "VS::Menu::BattleAbilities::LiveUpdateDefenseAbilityMenu"),  # F02623
-    ("MENU/MENU2.PRG", 0x801037E4, "VS::Menu::BattleAbilities::LiveDrawNextUnlockPoints"),  # F02624
-    ("MENU/MENU2.PRG", 0x801038D4, "VS::Menu::BattleAbilities::LiveUpdateAbilityScreen"),  # F02625
     ("BATTLE/BATTLE.PRG", 0x800CB2B8, "VS::Menu::ShowLiveSceneNotification"),  # F01379
     ("BATTLE/BATTLE.PRG", 0x800CB45C, "VS::Menu::IsLiveSceneNotificationPending"),  # F01380
     ("BATTLE/BATTLE.PRG", 0x800CB50C, "VS::Menu::ReleaseLiveSceneNotification"),  # F01381

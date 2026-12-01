@@ -1,5 +1,6 @@
 #pragma once
 
+#include "Menu/BattleAbilitiesTerminal.hpp"
 #include "Menu/Container/ContainerListTransfer.hpp"
 #include "Menu/Loot/LootTerminal.hpp"
 #include "Menu/Results/ResultsScreenLive.hpp"
@@ -10,6 +11,9 @@
 // their programs' statics did. Each accessor is null before the screen's first
 // frame and after its program's completed load or a teardown ends it.
 namespace VS::Menu::Framework {
+// The Battle Abilities screen's rows, lists and learned actions (MENU2.PRG).
+[[nodiscard]] const VS::Menu::BattleAbilities::AbilityScreenState*
+LiveBattleAbilitiesScreen();
 // The workshop session (MENUC.PRG).
 [[nodiscard]] VS::Menu::Setup::Session* LiveSetupSession();
 // The container transfer screen's controllers (MENUD.PRG).

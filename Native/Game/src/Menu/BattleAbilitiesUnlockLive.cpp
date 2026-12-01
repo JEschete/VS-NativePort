@@ -2,7 +2,6 @@
 
 #include <algorithm>
 #include <array>
-#include <bit>
 #include <cstddef>
 #include <cstring>
 #include <iterator>
@@ -14,13 +13,9 @@
 #include "Battle/TargetingState.hpp"
 #include "Content/StringTables.hpp"
 #include "Core/Log.hpp"
-#include "Core/Memory/HeapLive.hpp"
-#include "Input/ControllerLiveState.hpp"
 #include "Menu/BattleAbilities.hpp"
 #include "Menu/BattleAbilitiesLiveState.hpp"
 #include "Menu/BattleAbilitiesTerminal.hpp"
-#include "Menu/Framework/FrameworkLive.hpp"
-#include "Menu/Framework/FrameworkLiveState.hpp"
 #include "Menu/Framework/TextBoxes.hpp"
 #include "Menu/TextBox.hpp"
 #include "Menu/TextBoxStateLive.hpp"
@@ -33,13 +28,11 @@ namespace VS::Menu::BattleAbilities {
 namespace {
 constexpr int kInformationBox = 7;
 constexpr int kCategoryRowInfo = 0x1A;
-constexpr int kAbilityCategoryCount = 2;
+constexpr std::size_t kAbilityCategoryCount = 2;
 constexpr int kChainRowInfo = 0x11B;
 constexpr int kDefenseRowInfo = 0x11C;
 constexpr std::size_t kPointersPerRow = 2;
-BreakArtUnlockState breakArtUnlock;
-AbilityUnlockState abilityUnlock;
-RiskCostState riskCost;
+constexpr std::uint32_t kConfirmButtons = 0xFF;
 
 void Refuse(std::string_view reason) {
   VS::Core::LogWarn("menu.battle-abilities", "Ability menu refused: {}",
@@ -51,8 +44,9 @@ bool InRange(const Array& array, int index) {
   return index >= 0 && static_cast<std::size_t>(index) < std::size(array);
 }
 
-char LegacyByte(int value) {
-  return std::bit_cast<char>(static_cast<std::uint8_t>(value));
+std::span<const std::uint8_t> WordBytes(std::span<const std::uint16_t> words) {
+  return {reinterpret_cast<const std::uint8_t*>(words.data()),
+          words.size_bytes()};
 }
 
 char* MenuText(std::size_t offset) {
@@ -61,10 +55,39 @@ char* MenuText(std::size_t offset) {
              : nullptr;
 }
 
+// The unlock string at a halfword offset, through the end of its table.
+std::span<const std::uint8_t> MenuTextBytes(std::size_t offset) {
+  if (offset >= std::size(battleAbilityMenuStrings)) {
+    Refuse("unlock text offset outside its table");
+    return {};
+  }
+  return WordBytes(
+      std::span<const std::uint16_t>(battleAbilityMenuStrings).subspan(offset));
+}
+
+// An action's name through the end of the action table: the row builder
+// reads past name[24] as the original did.
+std::span<const std::uint8_t> ActionNameBytes(std::uint8_t action) {
+  const auto table = std::as_bytes(std::span(VS::Battle::actionDefinitions));
+  const auto* name = reinterpret_cast<const std::byte*>(
+      VS::Battle::actionDefinitions[action].name.data());
+  const auto rest =
+      table.subspan(static_cast<std::size_t>(name - table.data()));
+  return {reinterpret_cast<const std::uint8_t*>(rest.data()), rest.size()};
+}
+
+std::span<const std::uint16_t> AbilityDescription(int ability) {
+  const auto text =
+      UnlockDescription(ability, battleAbilityStrings, battleAbilityMenuStrings,
+                        menu2_battle_abilities_menu::offset::kUnknown1);
+  if (text.empty()) Refuse("ability description outside text table");
+  return text;
+}
+
 bool InformationDone() { return textBoxes[kInformationBox].flags.done != 0; }
 
-bool ConfirmPressed() {
-  return VS::Input::LowButtonByte(VS::Input::buttonsPressed) != 0;
+bool ConfirmPressed(Framework::Context& ctx) {
+  return (ctx.host.Input().pressed & kConfirmButtons) != 0;
 }
 
 class LiveProgress final : public UnlockProgress {
@@ -111,139 +134,157 @@ class LiveProgress final : public UnlockProgress {
 
 class LiveBreakArtHost final : public BreakArtUnlockHost {
  public:
+  explicit LiveBreakArtHost(Framework::Context& ctx) : ctx_(ctx) {}
+
   void Refuse(std::string_view reason) override {
     BattleAbilities::Refuse(reason);
   }
   void InitializeInformationBox() override {
-    InitLiveInformationTextBox(InformationHeader::kCheck);
+    ctx_.host.InitInformationBox(InformationHeader::kCheck);
   }
   void SetBreakArtMessage(int weapon, std::uint8_t action) override {
     VS::Battle::stringContext.strings[0] =
         MenuText(battleAbilityMenuStrings[weapon]);
     VS::Battle::stringContext.strings[1] =
         VS::Battle::actionDefinitions[action].name.data();
-    Framework::SetLiveInformationMessage(
-        MenuText(menu2_battle_abilities_menu::offset::kBreakArtUnlock));
+    Framework::SetInformationMessage(
+        ctx_,
+        MenuTextBytes(menu2_battle_abilities_menu::offset::kBreakArtUnlock));
   }
   bool InformationBoxDone() const override { return InformationDone(); }
   bool ConfirmPressed() const override {
-    return BattleAbilities::ConfirmPressed();
+    return BattleAbilities::ConfirmPressed(ctx_);
   }
+
+ private:
+  Framework::Context& ctx_;
 };
 
 class LiveRiskHost final : public RiskCostHost {
  public:
-  explicit LiveRiskHost(Framework::Context* context = nullptr)
-      : context_(context) {}
+  explicit LiveRiskHost(Framework::Context& ctx) : ctx_(ctx) {}
 
   void SetActionCostText(int index, std::string_view text, int x,
                          bool disabled) override {
     // The framework copies a full 16-byte legacy header, not just the text.
-    std::array<char, kRiskTextCapacity> terminated{};
+    std::array<std::uint8_t, kRiskTextCapacity> terminated{};
     std::ranges::copy(text, terminated.begin());
-    if (context_ != nullptr) {
-      Framework::SetActionCostText(
-          *context_, index,
-          {reinterpret_cast<const std::uint8_t*>(terminated.data()),
-           terminated.size()},
-          x, disabled ? 1 : 0);
-    } else {
-      Framework::SetLiveActionCostText(index, terminated.data(), x,
-                                       disabled ? 1 : 0);
-    }
+    Framework::SetActionCostText(ctx_, index, terminated, x, disabled ? 1 : 0);
   }
 
  private:
-  Framework::Context* context_;
+  Framework::Context& ctx_;
 };
 
 class LiveAbilityHost final : public AbilityUnlockHost {
  public:
+  explicit LiveAbilityHost(Framework::Context& ctx) : ctx_(ctx) {}
+
   void Refuse(std::string_view reason) override {
     BattleAbilities::Refuse(reason);
   }
   void ResetUnlockMenuMemory() override {
-    VS::Menu::Framework::menuMemory.ability_unlock_cursors = {};
+    namespace layout = Framework::menu_memory_layout;
+    const auto memory = ctx_.host.MenuMemory();
+    if (memory.size() <
+        layout::kCursorMemoryBytes + layout::kAbilityUnlockCursorBytes) {
+      Refuse("menu memory has no ability unlock cursors");
+      return;
+    }
+    std::ranges::fill(memory.subspan(layout::kCursorMemoryBytes,
+                                     layout::kAbilityUnlockCursorBytes),
+                      std::uint8_t{0});
   }
-  int SelectedRow() const override { return Framework::LiveSelectedRow(); }
+  int SelectedRow() const override { return Framework::GetSelectedRow(ctx_); }
   bool ShowCategory(const AbilityCategoryRow& row) override {
     const bool chain = row.kind == AbilityKind::kChain;
-    auto* item = Framework::SetLiveMenuItem(
-        chain ? 0 : 1, row.x, row.y, row.width, row.background_width,
-        MenuText(chain
-                     ? menu2_battle_abilities_menu::offset::kChainAbilities
-                     : menu2_battle_abilities_menu::offset::kDefenseAbilities));
-    if (item == nullptr) {
-      Refuse("missing category menu item");
-      return false;
-    }
-    item->state = row.state;
-    item->target0 = static_cast<std::int16_t>(row.target_x);
-    item->selected = row.selected ? 1 : 0;
+    auto& item = Framework::SetMenuItem(
+        ctx_,
+        {.row = chain ? 0 : 1,
+         .x = row.x,
+         .y = row.y,
+         .w = row.width,
+         .background_width = row.background_width},
+        MenuTextBytes(
+            chain ? menu2_battle_abilities_menu::offset::kChainAbilities
+                  : menu2_battle_abilities_menu::offset::kDefenseAbilities));
+    item.state = row.state;
+    item.target0 = static_cast<std::int16_t>(row.target_x);
+    item.selected = row.selected ? 1 : 0;
     return true;
   }
   void ShowBothCategories() override {
-    std::array<char*, kAbilityCategoryCount * kPointersPerRow> strings{
-        MenuText(menu2_battle_abilities_menu::offset::kChainAbilities),
-        MenuText(menu2_battle_abilities_menu::offset::kSelect),
-        MenuText(menu2_battle_abilities_menu::offset::kDefenseAbilities),
-        MenuText(menu2_battle_abilities_menu::offset::kSelect)};
-    std::array<int, kAbilityCategoryCount> types{};
-    const auto saved_cursor = VS::Input::settings.cursor_memory;
-    VS::Input::settings.cursor_memory = 1;
-    Framework::CreateLiveMenuRows(kAbilityCategoryCount, kCategoryRowInfo,
-                                  strings.data(), types.data());
-    VS::Input::settings.cursor_memory = saved_cursor;
+    const auto select =
+        MenuTextBytes(menu2_battle_abilities_menu::offset::kSelect);
+    const std::array<Framework::RowText, kAbilityCategoryCount> texts{
+        {{.name = MenuTextBytes(
+              menu2_battle_abilities_menu::offset::kChainAbilities),
+          .description = select},
+         {.name = MenuTextBytes(
+              menu2_battle_abilities_menu::offset::kDefenseAbilities),
+          .description = select}}};
+    const std::array<std::int32_t, kAbilityCategoryCount> types{};
+    Framework::CreateMenuRows(ctx_, static_cast<int>(kAbilityCategoryCount),
+                              kCategoryRowInfo, texts, types, true);
   }
   bool ShowAbilityList(AbilityKind kind, std::span<const std::uint8_t> actions,
                        int visible_rows, bool force_cursor) override {
-    std::array<char*, kUnlockableAbilityCount * kPointersPerRow> strings{};
-    std::array<int, kUnlockableAbilityCount> types{};
-    for (std::size_t index = 0; index < actions.size(); ++index) {
-      strings[index * kPointersPerRow] =
-          VS::Battle::actionDefinitions[actions[index]].name.data();
-      auto* description = LiveUnlockDescription(actions[index]);
-      if (description == nullptr) return false;
-      strings[index * kPointersPerRow + 1] = description;
+    if (actions.size() > kUnlockableAbilityCount) {
+      Refuse("unlock list longer than the unlockable abilities");
+      return false;
     }
-    const auto saved_cursor = VS::Input::settings.cursor_memory;
-    if (force_cursor) VS::Input::settings.cursor_memory = 1;
+    std::array<Framework::RowText, kUnlockableAbilityCount> texts{};
+    const std::array<std::int32_t, kUnlockableAbilityCount> types{};
+    for (std::size_t index = 0; index < actions.size(); ++index) {
+      const auto description = AbilityDescription(actions[index]);
+      if (description.empty()) return false;
+      texts[index] = {.name = ActionNameBytes(actions[index]),
+                      .description = WordBytes(description)};
+    }
     const int row_info =
         kind == AbilityKind::kChain ? kChainRowInfo : kDefenseRowInfo;
-    Framework::CreateLiveMenuRows(visible_rows, row_info, strings.data(),
-                                  types.data());
-    VS::Input::settings.cursor_memory = saved_cursor;
+    Framework::CreateMenuRows(
+        ctx_, visible_rows, row_info, std::span(texts).first(actions.size()),
+        std::span(types).first(actions.size()), force_cursor);
     return true;
   }
   void ClearMenu() override {
-    Framework::ClearLiveMenuExcept(Framework::kNoRow);
+    Framework::ClearMenuExcept(ctx_, Framework::kNoRow);
   }
   void FlyOutRowsAndHoistSelection(int row) override {
-    Framework::FlyOutLiveRowsAndHoistSelection(row, 0);
+    Framework::FlyOutRowsAndHoistSelection(ctx_, row, 0);
   }
   bool MenuRowsIdle() const override {
-    return Framework::AreLiveMenuRowsIdle() != 0;
+    return Framework::AreMenuRowsIdle(ctx_);
   }
   void SetAbilityMessage(bool all_unlocked, std::uint8_t action) override {
     if (!all_unlocked) {
       VS::Battle::stringContext.strings[1] =
           VS::Battle::actionDefinitions[action].name.data();
     }
-    Framework::SetLiveInformationMessage(MenuText(
-        all_unlocked
-            ? menu2_battle_abilities_menu::offset::kAllAbilitiesUnlocked
-            : menu2_battle_abilities_menu::offset::kBattleAbilityUnlock));
+    Framework::SetInformationMessage(
+        ctx_,
+        MenuTextBytes(
+            all_unlocked
+                ? menu2_battle_abilities_menu::offset::kAllAbilitiesUnlocked
+                : menu2_battle_abilities_menu::offset::kBattleAbilityUnlock));
   }
   void InitializeInformationBox() override {
-    InitLiveInformationTextBox(InformationHeader::kCheck);
+    ctx_.host.InitInformationBox(InformationHeader::kCheck);
   }
   bool InformationBoxDone() const override { return InformationDone(); }
   bool ConfirmPressed() const override {
-    return BattleAbilities::ConfirmPressed();
+    return BattleAbilities::ConfirmPressed(ctx_);
   }
+
+ private:
+  Framework::Context& ctx_;
 };
 
-int UpdateLiveBreakArt(BreakArtUnlockState& state, bool initialize) {
+// decomp: breakArtUnlocked (src/MENU/MENU2.PRG/143C.c:31; was
+// _breakArtUnlocked).
+int UpdateLiveBreakArt(Framework::Context& ctx, BreakArtUnlockState& state,
+                       bool initialize) {
   LiveProgress progress;
   if (initialize) {
     const int weapon = progress.EquippedWeaponCategory();
@@ -253,116 +294,84 @@ int UpdateLiveBreakArt(BreakArtUnlockState& state, bool initialize) {
       return 1;
     }
   }
-  LiveBreakArtHost host;
+  LiveBreakArtHost host(ctx);
   return UpdateBreakArtUnlock(state, progress, host, initialize);
 }
 
-int UpdateLiveAbility(AbilityUnlockState& state, bool initialize) {
+// decomp: battleAbilityUnlocked (src/MENU/MENU2.PRG/143C.c:129; was
+// _battleAbilityUnlocked).
+int UpdateLiveAbility(Framework::Context& ctx, AbilityUnlockState& state,
+                      bool initialize) {
   LiveProgress progress;
-  LiveAbilityHost host;
+  LiveAbilityHost host(ctx);
   return UpdateAbilityUnlock(state, progress, host, initialize);
 }
 
 class LiveNotificationHost final : public UnlockNotificationHost {
  public:
-  LiveNotificationHost() = default;
-  LiveNotificationHost(BreakArtUnlockState& legacy_break_art,
-                       AbilityUnlockState& legacy_ability)
-      : legacy_break_art_(&legacy_break_art),
-        legacy_ability_(&legacy_ability) {}
+  explicit LiveNotificationHost(Framework::Context& ctx) : ctx_(ctx) {}
 
   void InitializeInformationBox() override {
-    Framework::InitializeLiveInformationBox();
+    Framework::InitializeInformationBox(ctx_);
   }
   bool BreakArtPending() const override {
-    return VS::Menu::Framework::unlockedBreakArt != 0;
+    return ctx_.state.unlocked_break_art != 0;
   }
   bool AbilityPending() const override {
-    return VS::Menu::Framework::unlockedBattleAbility != 0;
+    return ctx_.state.unlocked_battle_ability != 0;
   }
   int UpdateBreakArt(BreakArtUnlockState& state, bool initialize) override {
-    return UpdateLiveBreakArt(
-        legacy_break_art_ != nullptr ? *legacy_break_art_ : state, initialize);
+    return UpdateLiveBreakArt(ctx_, state, initialize);
   }
   int UpdateAbility(AbilityUnlockState& state, bool initialize) override {
-    return UpdateLiveAbility(
-        legacy_ability_ != nullptr ? *legacy_ability_ : state, initialize);
+    return UpdateLiveAbility(ctx_, state, initialize);
   }
   int DismissInformationBox() override {
     return DismissLiveTextBox(kInformationBox);
   }
 
  private:
-  BreakArtUnlockState* legacy_break_art_ = nullptr;
-  AbilityUnlockState* legacy_ability_ = nullptr;
+  Framework::Context& ctx_;
 };
 
 class LiveRowsHost final : public AbilityRowsHost {
  public:
-  explicit LiveRowsHost(Framework::Context* context = nullptr,
-                        AbilityScreenState* screen_state = nullptr)
-      : context_(context), screen_state_(screen_state) {}
+  LiveRowsHost(Framework::Context& ctx, AbilityScreenState& screen)
+      : ctx_(ctx), screen_(screen) {}
 
   void Refuse(std::string_view reason) override {
     BattleAbilities::Refuse(reason);
   }
-  bool HasAbilityText() const override {
-    return screen_state_ != nullptr ? screen_state_->has_ability_text
-                                    : abilityText != nullptr;
-  }
+  bool HasAbilityText() const override { return screen_.has_ability_text; }
   bool CursorMemoryEnabled() const override {
-    return context_ != nullptr
-               ? context_->host.MenuSettings().cursor_memory != 0
-               : VS::Input::settings.cursor_memory != 0;
+    return ctx_.host.MenuSettings().cursor_memory != 0;
   }
   AbilityCursor SavedCursor(AbilityMenuType type) const override {
     const auto index = static_cast<std::size_t>(type) * kPointersPerRow;
-    const auto memory = context_ != nullptr ? context_->host.MenuMemory()
-                                            : Framework::LiveMenuCursorMemory();
+    const auto memory = ctx_.host.MenuMemory();
+    if (index + 1 >= memory.size()) return {};
     return {memory[index], memory[index + 1]};
   }
   std::optional<std::uint8_t> ActionAt(AbilityMenuType type,
                                        int index) const override {
-    return AbilityActionAt(
-        screen_state_, type, index,
-        std::span<const std::uint8_t>(unlockedChainAbilities),
-        std::span<const std::uint8_t>(unlockedDefenseAbilities));
+    return AbilityActionAt(screen_, type, index);
   }
   void SetRiskCost(std::uint8_t action) override {
-    if (context_ != nullptr) {
-      LiveSetRiskCostInContext(action, *context_);
-    } else {
-      LiveSetRiskCost(action);
-    }
+    SetLiveRiskCost(ctx_, action);
   }
   std::span<std::uint16_t> AllocateAbilityText(std::size_t words) override {
-    if (screen_state_ != nullptr) {
-      if (words > screen_state_->ability_text.size()) return {};
-      return std::span(screen_state_->ability_text).first(words);
-    }
-    auto* text = static_cast<std::uint16_t*>(
-        Core::Memory::AllocateLiveFromHighEnd(words * sizeof(std::uint16_t)));
-    return text != nullptr ? std::span(text, words)
-                           : std::span<std::uint16_t>{};
+    if (words > screen_.ability_text.size()) return {};
+    return std::span(screen_.ability_text).first(words);
   }
   void PublishRows(const AbilityRowsState& state,
-                   std::span<std::uint16_t> text) override {
-    if (screen_state_ != nullptr) {
-      screen_state_->ability_rows = state;
-      screen_state_->has_ability_text = true;
-      return;
-    }
-    menuAbilityCount = static_cast<std::uint8_t>(state.count);
-    abilityMenuState = state.menu_state;
-    selectedAbilityType = static_cast<std::uint8_t>(state.type);
-    highlightedAbility = state.cursor.highlighted;
-    firstAbility = static_cast<std::uint8_t>(state.cursor.first);
-    abilityText = text.data();
+                   std::span<std::uint16_t> /*text*/) override {
+    screen_.ability_rows = state;
+    screen_.has_ability_text = true;
   }
 
  private:
-  Framework::Context* context_;
-  AbilityScreenState* screen_state_;
+  Framework::Context& ctx_;
+  AbilityScreenState& screen_;
 };
 
 bool CopyOwnedWords(const std::uint16_t* source,
@@ -413,86 +422,51 @@ struct StagedRows {
 };
 }  // namespace
 
-// decomp binding: breakArtUnlocked (src/MENU/MENU2.PRG/143C.c:31; was
-// _breakArtUnlocked).
-int LiveUpdateBreakArtUnlock(int initialize) {
-  return UpdateLiveBreakArt(breakArtUnlock, initialize != 0);
-}
-
-// decomp binding: getAbilityDescription (src/MENU/MENU2.PRG/143C.c:85; was
-// _getAbilityDescription).
-char* LiveUnlockDescription(int ability) {
-  const auto text =
-      UnlockDescription(ability, battleAbilityStrings, battleAbilityMenuStrings,
-                        menu2_battle_abilities_menu::offset::kUnknown1);
-  if (text.empty()) {
-    Refuse("ability description outside text table");
-    return nullptr;
+// decomp: MENU2.PRG vs_menu2_actionUnlock (src/MENU/MENU2.PRG/143C.c:426).
+int RunLiveUnlockNotifications(
+    Framework::Context& ctx,
+    Framework::OwnedScreen<UnlockNotificationScreen>& screen, int state_index) {
+  if (state_index < 0 || static_cast<std::size_t>(state_index) >=
+                             ctx.state.submenu_states.size()) {
+    Refuse("unlock notification state outside the menu");
+    return 0;
   }
-  return reinterpret_cast<char*>(const_cast<std::uint16_t*>(text.data()));
+  std::uint8_t& byte =
+      ctx.state.submenu_states[static_cast<std::size_t>(state_index)];
+  UnlockNotificationScreen* current = screen.Get();
+  if (current == nullptr) current = &screen.Enter();
+  // The step is the caller's byte; the unlock records last with the screen.
+  current->step = byte;
+  LiveNotificationHost host(ctx);
+  const int result = UpdateUnlockNotifications(*current, host);
+  byte = current->step;
+  if (result == 0) return 0;
+  screen.Destroy();
+  return Framework::ApplyScreenExit(
+      ctx, state_index,
+      {.outcome = Framework::ScreenOutcome::kReturn,
+       .screen = Framework::Submenu::kUnlockNotifications});
 }
 
-// decomp binding: battleAbilityUnlocked (src/MENU/MENU2.PRG/143C.c:129; was
-// _battleAbilityUnlocked).
-int LiveUpdateAbilityUnlock(int initialize) {
-  return UpdateLiveAbility(abilityUnlock, initialize != 0);
-}
-
-// decomp binding: vs_menu2_actionUnlock (src/MENU/MENU2.PRG/143C.c:426).
-int LiveUpdateUnlockNotifications(char* state) {
-  if (state == nullptr) {
-    Refuse("missing unlock notification state");
-    return 1;
-  }
-  UnlockNotificationScreen screen;
-  screen.step = static_cast<std::uint8_t>(*state);
-  LiveNotificationHost host(breakArtUnlock, abilityUnlock);
-  const int result = UpdateUnlockNotifications(screen, host);
-  *state = LegacyByte(screen.step);
-  return result;
-}
-
-int LiveUpdateUnlockNotificationScreen(UnlockNotificationScreen& screen) {
-  LiveNotificationHost host;
-  return UpdateUnlockNotifications(screen, host);
-}
-
-namespace {
-void UpdateLiveRiskCost(int action, Framework::Context* context,
-                        RiskCostState& state) {
+// decomp: setRiskCost (src/MENU/MENU2.PRG/64.c:22; was _setRiskCost).
+void SetLiveRiskCost(Framework::Context& ctx, int action) {
   if (!InRange(VS::Battle::actionDefinitions, action)) {
     Refuse("Risk action outside action table");
     return;
   }
-  LiveRiskHost host(context);
+  RiskCostState state{};
+  LiveRiskHost host(ctx);
   SetRiskCost(state, VS::Battle::actionDefinitions[action].cost, host);
 }
-}  // namespace
 
-// decomp binding: setRiskCost (src/MENU/MENU2.PRG/64.c:22; was _setRiskCost).
-void LiveSetRiskCost(int action) {
-  UpdateLiveRiskCost(action, nullptr, riskCost);
-}
-
-void LiveSetRiskCostInContext(int action, Framework::Context& context) {
-  RiskCostState state{};
-  UpdateLiveRiskCost(action, &context, state);
-}
-
-// decomp binding: initAbilityMenu (src/MENU/MENU2.PRG/64.c:73; was
-// _initAbilityMenu).
-int LiveCreateAbilityRows(int count, int type,
-                          std::span<std::uint16_t* const> menu_text,
-                          Framework::Context* context,
-                          AbilityScreenState* screen_state) {
-  if (screen_state != nullptr ? screen_state->has_ability_text
-                              : abilityText != nullptr) {
-    return 0;
-  }
+// decomp: initAbilityMenu (src/MENU/MENU2.PRG/64.c:73; was _initAbilityMenu).
+int CreateLiveAbilityRows(Framework::Context& ctx, AbilityScreenState& screen,
+                          int count, AbilityMenuType type,
+                          std::span<std::uint16_t* const> menu_text) {
+  if (screen.has_ability_text) return 0;
   if (count <= 0 || count > static_cast<int>(kAbilityCapacity) ||
       menu_text.size() < static_cast<std::size_t>(count) * kPointersPerRow ||
-      (type != static_cast<int>(AbilityMenuType::kChain) &&
-       type != static_cast<int>(AbilityMenuType::kDefense))) {
+      (type != AbilityMenuType::kChain && type != AbilityMenuType::kDefense)) {
     Refuse("invalid learned ability rows");
     return 0;
   }
@@ -501,26 +475,8 @@ int LiveCreateAbilityRows(int count, int type,
     Refuse("ability row text outside its native owner");
     return 0;
   }
-  LiveRowsHost host(context, screen_state);
+  LiveRowsHost host(ctx, screen);
   AbilityRowsState state;
-  return CreateAbilityRows(state, host, count,
-                           static_cast<AbilityMenuType>(type), staged.rows);
-}
-
-// Original _initAbilityMenu ABI (src/MENU/MENU2.PRG/64.c:64, 0x80102928).
-int LiveCreateAbilityRowsEntry(int count, int type, std::uint16_t** menu_text) {
-  if (abilityText != nullptr || menu_text == nullptr || count <= 0 ||
-      count > static_cast<int>(kAbilityCapacity)) {
-    return LiveCreateAbilityRows(count, type, {});
-  }
-  return LiveCreateAbilityRows(
-      count, type,
-      {menu_text, static_cast<std::size_t>(count) * kPointersPerRow});
-}
-
-void ResetLiveAbilityFoundationState() {
-  breakArtUnlock = {};
-  abilityUnlock = {};
-  riskCost = {};
+  return CreateAbilityRows(state, host, count, type, staged.rows);
 }
 }  // namespace VS::Menu::BattleAbilities

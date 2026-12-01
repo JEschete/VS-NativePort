@@ -5,9 +5,6 @@
 #include <cstdlib>
 
 #include "Core/Log.hpp"
-#include "Menu/BattleAbilitiesLiveState.hpp"
-#include "Menu/BattleAbilitiesTerminalLive.hpp"
-#include "Menu/BattleAbilitiesUnlockLive.hpp"
 #include "Menu/Container/ContainerListTransferLive.hpp"
 #include "Menu/Container/ContainerMenuDialogsLive.hpp"
 #include "Menu/Container/Storage.hpp"
@@ -37,13 +34,6 @@ namespace VS::Boot {
 void ResetMainMenuStatics() {
   VS::Menu::Inventory::ResetItemListStatics();
   VS::Menu::Inventory::ResetMiscItemShortcutModuleData();
-}
-
-// MENU2.PRG.
-void ResetMenu2Statics() {
-  VS::Menu::BattleAbilities::ResetMenu2Statics();
-  VS::Menu::BattleAbilities::ResetLiveAbilityFoundationState();
-  VS::Menu::BattleAbilities::ResetLiveAbilityTerminalModuleState();
 }
 
 // MENU3.PRG.

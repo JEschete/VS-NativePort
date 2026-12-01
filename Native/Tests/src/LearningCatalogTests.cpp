@@ -22,7 +22,7 @@
 #include "Extract/LearningConversion.hpp"
 #include "Menu/AbilityFoundationWorld.hpp"
 #include "Menu/AbilityTerminalWorld.hpp"
-#include "Menu/BattleAbilitiesUnlockLive.hpp"
+#include "Menu/UnlockNotificationsLiveFixture.hpp"
 #include "State/Progress.hpp"
 #include "TestSupport/LearningRoot.hpp"
 
@@ -85,6 +85,18 @@ struct CatalogUnlock : VS::Test::ability_foundation::World {
     return battle::LiveBattleAbilityRequirement(tier);
   }
 };
+
+// Runs both pending notices through the framework's MENU2 screen. When they
+// fall short of their thresholds, the screen passes each check without
+// unlocking and waits to dismiss.
+void CheckPendingNoticesStayLocked() {
+  using menu_unlock_tests::UnlockNotifications;
+  const UnlockNotifications unlock(true, true);
+  CHECK(UnlockNotifications::Advance() == UnlockNotifications::kCheckAbility);
+  CHECK(UnlockNotifications::Advance() == UnlockNotifications::kDismiss);
+  CHECK(VS::State::artsStatus.arts_learned[1] == 0);
+  CHECK(VS::State::artsStatus.kills.battle_abilities_unlocked == 0);
+}
 }  // namespace
 
 TEST_CASE(
@@ -192,8 +204,7 @@ TEST_CASE(
   VS::State::artsStatus.kills.weapon_category_kills[1] = UINT16_MAX;
   CHECK(battle::LivePendingBattleAbilityUnlocks() == 0);
   CHECK(battle::LiveBreakArtRequirement(1, 0) == 70001);
-  CHECK(menu::LiveUpdateBreakArtUnlock(1) == 1);
-  CHECK(menu::LiveUpdateAbilityUnlock(1) == 1);
+  CheckPendingNoticesStayLocked();
   CatalogPoints points;
   points.kills = UINT16_MAX;
   menu::DrawNextUnlockPoints(0, points);

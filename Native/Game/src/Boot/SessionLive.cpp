@@ -42,7 +42,6 @@
 #include "Input/ControllerLiveState.hpp"
 #include "Input/Controllers.hpp"
 #include "Legacy/Psx.hpp"
-#include "Menu/BattleAbilitiesTerminalLive.hpp"
 #include "Menu/Framework/ActorPreviewLive.hpp"
 #include "Menu/Framework/FrameworkLive.hpp"
 #include "Menu/Framework/OwnedScreensLive.hpp"
@@ -141,7 +140,6 @@ class LiveSessionHost final : public SessionHost {
     VS::Menu::sceneNotificationBuffer = nullptr;
     VS::Menu::sceneNotificationTimer = 0;
     VS::Menu::sceneNotificationTimed = 0;
-    Menu::BattleAbilities::ResetLiveAbilityTerminalColdState();
     Menu::Loot::ResetLootTerminalSession();
     Menu::Inventory::ResetInventoryTerminalSession();
     Menu::Magic::ResetMagicMenusLiveState();

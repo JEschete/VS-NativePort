@@ -65,7 +65,6 @@
 #include "Items/LootLive.hpp"
 #include "Items/LootLiveState.hpp"
 #include "Legacy/Psx.hpp"
-#include "Menu/BattleAbilitiesUnlockLive.hpp"
 #include "Menu/Framework/FrameworkLiveState.hpp"
 #include "Menu/Framework/ItemRowsLiveState.hpp"
 #include "Menu/Framework/TextBoxes.hpp"
@@ -79,6 +78,7 @@
 #include "Menu/Loot/Paging.hpp"
 #include "Menu/TextBox.hpp"
 #include "Menu/TextBoxStateLive.hpp"
+#include "Menu/UnlockNotificationsLiveFixture.hpp"
 #include "Render/Display.hpp"
 #include "Render/Frame.hpp"
 #include "Render/Render.hpp"
@@ -1784,7 +1784,10 @@ TEST_CASE("Ineligible ability reward menus leave progression unchanged",
   progress.kills.total_kills = static_cast<std::uint16_t>(
       unlocked == 22 ? 65535 : kAbilityThresholds[unlocked] - 1);
   const auto before = progress;
-  CHECK(VS::Menu::BattleAbilities::LiveUpdateAbilityUnlock(1) == 1);
+  using menu_unlock_tests::UnlockNotifications;
+  const UnlockNotifications unlock(false, true);
+  REQUIRE(UnlockNotifications::Advance() == UnlockNotifications::kCheckAbility);
+  CHECK(UnlockNotifications::Advance() == UnlockNotifications::kDismiss);
   CheckAbilityProgress(before);
 }
 

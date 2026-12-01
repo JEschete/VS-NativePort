@@ -235,8 +235,6 @@
 #include "Items/LootLiveState.hpp"
 #include "Items/Materials.hpp"
 #include "Legacy/Psx.hpp"
-#include "Menu/BattleAbilitiesTerminalLive.hpp"
-#include "Menu/BattleAbilitiesUnlockLive.hpp"
 #include "Menu/Container/ContainerCapacityLive.hpp"
 #include "Menu/Container/ContainerDetailControllersLive.hpp"
 #include "Menu/Container/ContainerDetailHelpersLive.hpp"
@@ -4471,51 +4469,6 @@ const VS::Content::ModuleSymbol VS::Content::kModuleSymbols[] = {
      reinterpret_cast<void*>(&VS::Menu::FlipLiveTextBoxShapePoint), 0u, 0u, 0u},
     {"BATTLE/BATTLE.PRG", 0x800CD3E4u, 0u,
      reinterpret_cast<void*>(&VS::Menu::DrawLiveTextBoxFrame), 0u, 0u, 0u},
-    {"MENU/MENU2.PRG", 0x80103C3Cu, 0u,
-     reinterpret_cast<void*>(
-         &VS::Menu::BattleAbilities::LiveUpdateBreakArtUnlock),
-     0u, 0u, 0u},
-    {"MENU/MENU2.PRG", 0x80103DD8u, 0u,
-     reinterpret_cast<void*>(&VS::Menu::BattleAbilities::LiveUnlockDescription),
-     0u, 0u, 0u},
-    {"MENU/MENU2.PRG", 0x80103E20u, 0u,
-     reinterpret_cast<void*>(
-         &VS::Menu::BattleAbilities::LiveUpdateAbilityUnlock),
-     0u, 0u, 0u},
-    {"MENU/MENU2.PRG", 0x80104578u, 0u,
-     reinterpret_cast<void*>(
-         &VS::Menu::BattleAbilities::LiveUpdateUnlockNotifications),
-     0u, 0u, 0u},
-    {"MENU/MENU2.PRG", 0x80102864u, 0u,
-     reinterpret_cast<void*>(&VS::Menu::BattleAbilities::LiveSetRiskCost), 0u,
-     0u, 0u},
-    {"MENU/MENU2.PRG", 0x80102928u, 0u,
-     reinterpret_cast<void*>(
-         &VS::Menu::BattleAbilities::LiveCreateAbilityRowsEntry),
-     0u, 0u, 0u},
-    {"MENU/MENU2.PRG", 0x80102B5Cu, 0u,
-     reinterpret_cast<void*>(
-         &VS::Menu::BattleAbilities::LiveToggleButtonAssignment),
-     0u, 0u, 0u},
-    {"MENU/MENU2.PRG", 0x80102CACu, 0u,
-     reinterpret_cast<void*>(&VS::Menu::BattleAbilities::LiveUpdateAssignments),
-     0u, 0u, 0u},
-    {"MENU/MENU2.PRG", 0x801034FCu, 0u,
-     reinterpret_cast<void*>(
-         &VS::Menu::BattleAbilities::LiveUpdateChainAbilityMenu),
-     0u, 0u, 0u},
-    {"MENU/MENU2.PRG", 0x80103670u, 0u,
-     reinterpret_cast<void*>(
-         &VS::Menu::BattleAbilities::LiveUpdateDefenseAbilityMenu),
-     0u, 0u, 0u},
-    {"MENU/MENU2.PRG", 0x801037E4u, 0u,
-     reinterpret_cast<void*>(
-         &VS::Menu::BattleAbilities::LiveDrawNextUnlockPoints),
-     0u, 0u, 0u},
-    {"MENU/MENU2.PRG", 0x801038D4u, 0u,
-     reinterpret_cast<void*>(
-         &VS::Menu::BattleAbilities::LiveUpdateAbilityScreen),
-     0u, 0u, 0u},
     {"BATTLE/BATTLE.PRG", 0x800CB2B8u, 0u,
      reinterpret_cast<void*>(&VS::Menu::ShowLiveSceneNotification), 0u, 0u, 0u},
     {"BATTLE/BATTLE.PRG", 0x800CB45Cu, 0u,

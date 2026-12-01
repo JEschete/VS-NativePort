@@ -4928,13 +4928,14 @@ VS::Core::Memory::CopyAlignedWords(s1, VS::Field::gimmickInstances[arg0->dataAdd
             .read_text(encoding="utf-8")
             .split()
         )
-        branch = framework_live.index("if(submenu==Submenu::kRename)")
+        branch = framework_live.index("if(RunsOnContext(submenu)){returnRunContextScreen(submenu,state_index);}")
         call_out = framework_live.index(
             "constCallOutScopescope;switch(submenu)", branch
         )
         self.assertLess(branch, call_out)
+        self.assertIn("caseSubmenu::kRename:returntrue;", framework_live)
         self.assertIn(
-            "returnRename::RunLiveScreen(ctx,renameScreen,state_index&kSubmenuStateMask);",
+            "caseSubmenu::kRename:returnRename::RunLiveScreen(ctx,renameScreen,index);",
             framework_live,
         )
         self.assertIn(
@@ -5179,7 +5180,7 @@ VS::Core::Memory::CopyAlignedWords(s1, VS::Field::gimmickInstances[arg0->dataAdd
         self.assertNotIn("Menu_BreakArts_ResetMenu1Statics", live)
         framework = (root / "Native/Game/src/Menu/Framework/FrameworkLive.cpp").read_text()
         self.assertIn("OwnedScreen<break_arts::Screen> breakArtsScreen;", framework)
-        self.assertIn("break_arts::RunScreen(ctx, breakArtsScreen,", framework)
+        self.assertIn("break_arts::RunScreen(ctx, breakArtsScreen, index);", framework)
         pointers = (root / "Native/Game/src/Boot/ModulePointers.cpp").read_text()
         self.assertNotIn("break_arts::", pointers)
         cursor_tests = (root / "Native/Tests/src/CursorMemoryTests.cpp").read_text()
@@ -5194,7 +5195,7 @@ VS::Core::Memory::CopyAlignedWords(s1, VS::Field::gimmickInstances[arg0->dataAdd
             self.assertFalse((results / retired).exists(), retired)
         framework = (root / "Native/Game/src/Menu/Framework/FrameworkLive.cpp").read_text()
         self.assertIn("OwnedScreen<Results::ResultsScreen> resultsScreen;", framework)
-        self.assertIn("Results::RunLiveResultsScreen(ctx, resultsScreen,", framework)
+        self.assertIn("Results::RunLiveResultsScreen(ctx, resultsScreen, index);", framework)
         for name in (
             "GameClearLifecycleLive.cpp",
             "TimeAttackTerminalLive.cpp",
@@ -5215,6 +5216,34 @@ VS::Core::Memory::CopyAlignedWords(s1, VS::Field::gimmickInstances[arg0->dataAdd
         self.assertNotIn("ResetMenufStatics", reset)
         self.assertNotIn("Menu/Results/", reset)
         self.assertIn("DestroyResultsScreen();", framework)
+
+    def test_battle_ability_screens_run_on_framework_screens(self):
+        root = Path(__file__).resolve().parents[2]
+        menu = root / "Native/Game/src/Menu"
+        framework = (menu / "Framework/FrameworkLive.cpp").read_text()
+        # MENU2's rows, lists and unlock timers live with the framework screens, not module statics (#60).
+        self.assertIn("BattleAbilities::AbilityScreenState> battleAbilitiesScreen;", framework)
+        self.assertIn("BattleAbilities::UnlockNotificationScreen> unlockNotificationScreen;", framework)
+        compact = "".join(framework.split())
+        self.assertIn("BattleAbilities::RunLiveAbilityScreen(ctx,battleAbilitiesScreen,index);", compact)
+        self.assertIn("BattleAbilities::RunLiveUnlockNotifications(ctx,unlockNotificationScreen,index);", compact)
+        self.assertIn(
+            'case Locate("MENU/MENU2.PRG").lba:' + chr(10) + "      battleAbilitiesScreen.Destroy();" + chr(10)
+            + "      unlockNotificationScreen.Destroy();",
+            framework,
+        )
+        for name in ("BattleAbilitiesTerminalLive.cpp", "BattleAbilitiesUnlockLive.cpp"):
+            live = (menu / name).read_text()
+            self.assertNotIn("FrameworkLive.hpp", live, name)
+            self.assertNotIn("CallOutScope", live, name)
+        state = (menu / "BattleAbilitiesLiveState.cpp").read_text()
+        for retired in ("abilityText", "menuAbilityCount", "abilityMenuState", "unlockedChainAbilities"):
+            self.assertNotIn(retired, state, retired)
+        pointers = (root / "Native/Game/src/Boot/ModulePointers.cpp").read_text()
+        self.assertNotIn("BattleAbilities::", pointers)
+        reset = (root / "Native/Game/src/Boot/OverlayReset.cpp").read_text()
+        self.assertNotIn("ResetMenu2Statics", reset)
+        self.assertNotIn("BattleAbilities", reset)
 
     def test_encounter_trace_uses_action_actor_not_targeting_mode(self):
         root = Path(__file__).resolve().parents[2]

@@ -1566,6 +1566,9 @@
     <ClInclude Include="include\Menu\TimeAttackTerminalLiveFixture.hpp">
       <Filter>include\Menu</Filter>
     </ClInclude>
+    <ClInclude Include="include\Menu\UnlockNotificationsLiveFixture.hpp">
+      <Filter>include\Menu</Filter>
+    </ClInclude>
     <ClInclude Include="include\Render\FrameDrawListProbe.hpp">
       <Filter>include\Render</Filter>
     </ClInclude>

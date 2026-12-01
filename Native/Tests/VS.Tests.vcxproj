@@ -595,6 +595,7 @@
     <ClInclude Include="include\Menu\TextBoxUpdateLiveRestore.hpp" />
     <ClInclude Include="include\Menu\TimeAttackTerminalFixture.hpp" />
     <ClInclude Include="include\Menu\TimeAttackTerminalLiveFixture.hpp" />
+    <ClInclude Include="include\Menu\UnlockNotificationsLiveFixture.hpp" />
     <ClInclude Include="include\Render\FrameDrawListProbe.hpp" />
     <ClInclude Include="include\TestSupport\ActionAnimationsFixture.hpp" />
     <ClInclude Include="include\TestSupport\ActionCameraSelectionFixture.hpp" />

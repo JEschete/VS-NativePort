@@ -3,34 +3,33 @@
 #include <cstddef>
 #include <cstdint>
 #include <iterator>
-#include <span>
 #include <stdexcept>
 #include <string>
-#include <string_view>
-#include <type_traits>
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
 
 #include "Battle/AbilityState.hpp"
+#include "Battle/ActionFlow.hpp"
 #include "Battle/ActionMenu.hpp"
 #include "Battle/ActionTable.hpp"
 #include "Battle/Actor.hpp"
-#include "Boot/OverlayReset.hpp"
+#include "Battle/Damage.hpp"
 #include "Boot/SessionLive.hpp"
 #include "Content/DiscLayout.hpp"
-#include "Content/DiscQueue.hpp"
-#include "Content/ModuleData.hpp"
 #include "Core/Memory/HeapLive.hpp"
+#include "Diagnostics/PlayerObservation.hpp"
 #include "Menu/BattleAbilities.hpp"
 #include "Menu/BattleAbilitiesLiveState.hpp"
-#include "Menu/BattleAbilitiesTerminalLive.hpp"
-#include "Menu/BattleAbilitiesUnlockLive.hpp"
+#include "Menu/BattleAbilitiesTerminal.hpp"
 #include "Menu/EquipmentDetailControllersLiveFixture.hpp"
 #include "Menu/Framework/FrameworkLive.hpp"
+#include "Menu/Framework/OwnedScreensLive.hpp"
 #include "Menu/OverlayLoadFixture.hpp"
+#include "Menu/UnlockNotificationsLiveFixture.hpp"
 #include "State/Progress.hpp"
+#include "TestSupport/BattleCatalogRoot.hpp"
 #include "TestSupport/LearningRoot.hpp"
 
 using VS::Content::disc::Locate;
@@ -42,21 +41,25 @@ namespace abilities = VS::Menu::BattleAbilities;
 namespace framework = VS::Menu::Framework;
 using equipment_detail_tests::ArrayRestore;
 using equipment_detail_tests::ValueRestore;
-constexpr std::string_view kModule = "MENU/MENU2.PRG";
+using menu_unlock_tests::UnlockNotifications;
 constexpr int kAction = 24;
 constexpr int kArtAction = 184;
 constexpr int kDefenseAction = 47;
+constexpr int kAbilitiesState = 0;
+// The main menu's Battle Abilities entry and its submenu state byte.
+constexpr int kMainMenuAbilities = 3;
+constexpr std::uint8_t kCategoriesPhase = 3;
+constexpr std::uint32_t kAssignmentsState = 17;
+constexpr std::size_t kInformationBox = 7;
+constexpr int kFrameLimit = 8;
 
 // A text header's bytes up to its NUL, as the cost panel draws them.
 std::string HeaderText(const framework::TextHeader& header) {
   return {header.text.begin(), std::ranges::find(header.text, std::uint8_t{0})};
 }
 
-template <typename Entry>
-bool IsBound(unsigned address, Entry entry) {
-  return VS::Content::ResolveModuleAddress(VS::Content::ModuleSymbols(),
-                                           kModule, address) ==
-         reinterpret_cast<void*>(entry);
+menu_overlay_tests::Load LoadMenu2() {
+  return {3, {Locate("MENU/MENU2.PRG").lba, Locate("MENU/MENU2.PRG").size}};
 }
 
 struct LiveFoundationFixture : equipment_detail_tests::LiveFixture {
@@ -75,43 +78,32 @@ struct LiveFoundationFixture : equipment_detail_tests::LiveFixture {
       saved_ability_text{abilities::battleAbilityStrings};
   ArrayRestore<std::uint16_t, std::size(abilities::battleAbilityMenuStrings)>
       saved_menu_text{abilities::battleAbilityMenuStrings};
-  ArrayRestore<std::uint8_t, abilities::kAbilityCapacity> saved_chain{
-      abilities::unlockedChainAbilities};
-  ArrayRestore<std::uint8_t, abilities::kAbilityCapacity> saved_defense{
-      abilities::unlockedDefenseAbilities};
-  ValueRestore<decltype(VS::Menu::Framework::textHeaders)> saved_headers{
-      VS::Menu::Framework::textHeaders};
-  ValueRestore<char> saved_cost_display{VS::Menu::Framework::displayActionCost};
-  ValueRestore<std::uint16_t*> saved_rows{abilities::abilityText};
-  ValueRestore<std::uint8_t> saved_count{abilities::menuAbilityCount};
-  ValueRestore<std::uint32_t> saved_state{abilities::abilityMenuState};
-  ValueRestore<std::uint8_t> saved_type{abilities::selectedAbilityType};
-  ValueRestore<std::int32_t> saved_highlight{abilities::highlightedAbility};
-  ValueRestore<std::uint8_t> saved_first{abilities::firstAbility};
-  ValueRestore<std::uint16_t*> saved_items{VS::Menu::Framework::itemsText};
-  ValueRestore<int*> saved_types{VS::Menu::Framework::rowTypeBuf};
+  ValueRestore<decltype(framework::textHeaders)> saved_headers{
+      framework::textHeaders};
+  ValueRestore<char> saved_cost_display{framework::displayActionCost};
+  ValueRestore<std::uint16_t*> saved_items{framework::itemsText};
+  ValueRestore<int*> saved_types{framework::rowTypeBuf};
+  ArrayRestore<char, std::size(framework::submenuStates)> saved_states{
+      framework::submenuStates};
+  ValueRestore<decltype(framework::shortcutInvoked)> saved_shortcut{
+      framework::shortcutInvoked};
+  ValueRestore<decltype(framework::menuState)> saved_control{
+      framework::menuState};
   std::array<int, framework::kRowTypeCount> types{};
   VS::Battle::Actor actor{};
 
   LiveFoundationFixture() {
     learning.Publish();
-    abilities::ResetLiveAbilityFoundationState();
     VS::Battle::characterState = &actor;
     actor.equipped_weapon_category = 1;
     VS::State::artsStatus = {};
     VS::State::artsStatus.kills.weapon_category_kills[1] = 65535;
     VS::State::artsStatus.kills.total_kills = 65535;
     VS::Input::settings.cursor_memory = 0;
-    VS::Menu::Framework::menuMemory = {};
-    VS::Menu::Framework::itemsText = nullptr;
-    VS::Menu::Framework::rowTypeBuf = types.data();
-    abilities::abilityText = nullptr;
-    abilities::menuAbilityCount = 0;
-    abilities::abilityMenuState = 0;
-    abilities::selectedAbilityType = 0;
-    abilities::highlightedAbility = 0;
-    abilities::firstAbility = 0;
-    abilities::unlockedChainAbilities[0] = kAction;
+    framework::menuMemory = {};
+    framework::itemsText = nullptr;
+    framework::rowTypeBuf = types.data();
+    std::ranges::fill(framework::submenuStates, char{0});
     std::ranges::fill(VS::Battle::actionDefinitions, ActionDefinition{});
     std::ranges::fill(abilities::battleAbilityStrings, std::uint16_t{0xE7E7});
     std::fill_n(abilities::battleAbilityStrings, 34, std::uint16_t{64});
@@ -124,25 +116,14 @@ struct LiveFoundationFixture : equipment_detail_tests::LiveFixture {
     VS::Battle::actionDefinitions[kAction].name[0] = 1;
     VS::Battle::actionDefinitions[kAction].cost = 255;
   }
+  LiveFoundationFixture(const LiveFoundationFixture&) = delete;
+  LiveFoundationFixture& operator=(const LiveFoundationFixture&) = delete;
   ~LiveFoundationFixture() {
-    if (abilities::abilityText != nullptr) {
-      VS::Core::Memory::FreeLiveFromHighEnd(abilities::abilityText);
-      abilities::abilityText = nullptr;
-    }
-    if (VS::Menu::Framework::itemsText != nullptr) {
+    framework::DestroyLiveMenuScreens();
+    if (framework::itemsText != nullptr) {
       static_cast<void>(framework::CloseLiveRowsAndRememberCursor());
     }
     framework::ClearLiveMenuExcept(framework::kNoRow);
-    abilities::ResetLiveAbilityFoundationState();
-  }
-  std::span<const std::uint16_t> RowText() const {
-    const auto capacity =
-        VS::Core::Memory::LivePayloadCapacity(abilities::abilityText);
-    if (!capacity ||
-        *capacity < abilities::kAbilityRowWords * sizeof(std::uint16_t)) {
-      throw std::runtime_error("ability entry did not publish an owned row");
-    }
-    return {abilities::abilityText, abilities::kAbilityRowWords};
   }
 };
 
@@ -151,15 +132,10 @@ struct LiveTerminalFixture : LiveFoundationFixture {
       saved_chain_order{VS::Battle::chainAbilityActionIds.data()};
   ArrayRestore<std::int8_t, std::size(VS::Battle::defenseAbilityActionIds)>
       saved_defense_order{VS::Battle::defenseAbilityActionIds.data()};
-  ValueRestore<decltype(VS::Menu::Framework::shortcutInvoked)> saved_shortcut{
-      VS::Menu::Framework::shortcutInvoked};
-  ValueRestore<decltype(VS::Menu::Framework::menuState)> saved_control{
-      VS::Menu::Framework::menuState};
 
   LiveTerminalFixture() {
     framework::ResetLiveMainMenuStatics();
-    abilities::ResetLiveAbilityTerminalColdState();
-    VS::Menu::Framework::shortcutInvoked = 1;
+    framework::shortcutInvoked = 0;
     std::ranges::fill(VS::Battle::chainAbilityActionIds, char{0});
     std::ranges::fill(VS::Battle::defenseAbilityActionIds, char{0});
     VS::Battle::chainAbilityActionIds[0] = kAction;
@@ -170,334 +146,235 @@ struct LiveTerminalFixture : LiveFoundationFixture {
                       static_cast<char>(0xE7));
     VS::Battle::actionDefinitions[kDefenseAction].name[0] = 2;
   }
+  LiveTerminalFixture(const LiveTerminalFixture&) = delete;
+  LiveTerminalFixture& operator=(const LiveTerminalFixture&) = delete;
   ~LiveTerminalFixture() {
     framework::DestroyLiveMenuScreens();
-    abilities::ResetLiveAbilityTerminalColdState();
     framework::ResetLiveMainMenuStatics();
   }
-  static int OpenList(bool defense) {
-    return defense ? abilities::LiveUpdateDefenseAbilityMenu(0)
-                   : abilities::LiveUpdateChainAbilityMenu(0);
+
+  static int RunAbilities() {
+    return framework::RunLiveSubmenu(
+        static_cast<int>(framework::Submenu::kBattleAbilities),
+        kAbilitiesState);
   }
-  static void CompleteAndCheckReset(menu_overlay_tests::Load& load,
-                                    std::uint16_t* owner,
-                                    std::uint8_t& learned) {
-    CHECK(load.Complete() == 1);
-    CHECK(load.request->state == VS::Content::DiscRequestState::kFree);
-    CHECK(learned == 0);
-    CHECK(abilities::abilityText == nullptr);
-    CHECK(VS::Core::Memory::LivePayloadCapacity(owner).has_value());
-    if (abilities::abilityText == nullptr) {
-      VS::Core::Memory::FreeLiveFromHighEnd(owner);
+  // Shows the categories, then picks one as the framework's row close does.
+  void SelectCategory(int row) {
+    framework::submenuStates[kAbilitiesState] = kCategoriesPhase;
+    REQUIRE(RunAbilities() == 0);
+    IdleRows();
+    framework::selectedRow = row;
+    static_cast<void>(framework::CloseLiveRowsAndRememberCursor());
+  }
+  // Runs frames, with every row settled, until the screen satisfies `done`.
+  template <typename Done>
+  const abilities::AbilityScreenState* RunUntil(Done done) {
+    for (int frame = 0; frame < kFrameLimit; ++frame) {
+      IdleRows();
+      if (RunAbilities() != 0) return nullptr;
+      const auto* screen = framework::LiveBattleAbilitiesScreen();
+      if (screen != nullptr && done(*screen)) return screen;
     }
+    return nullptr;
+  }
+  // Opens the chain or defense list until its rows are published.
+  const abilities::AbilityScreenState* OpenList(bool defense) {
+    SelectCategory(defense ? 1 : 0);
+    return RunUntil([](const abilities::AbilityScreenState& screen) {
+      return screen.has_ability_text;
+    });
+  }
+  const abilities::AbilityScreenState& RequireList(bool defense) {
+    const auto* screen = OpenList(defense);
+    if (screen == nullptr) {
+      throw std::runtime_error("the ability list never published its rows");
+    }
+    return *screen;
+  }
+  // Runs the open list to its assignments and returns the cost panel's
+  // headers on their first frame.
+  std::array<std::string, 2> FirstAssignmentHeaders() {
+    const auto* assignments =
+        RunUntil([](const abilities::AbilityScreenState& state) {
+          return state.ability_rows.menu_state == kAssignmentsState;
+        });
+    if (assignments == nullptr || RunAbilities() != 0) return {};
+    return {HeaderText(framework::textHeaders[0]),
+            HeaderText(framework::textHeaders[1])};
   }
 };
+
+// Opens the chain list from the main menu's Battle Abilities entry and runs
+// it to its assignments, as the player does.
+bool OpenAssignmentsFromMainMenu(LiveTerminalFixture& fixture) {
+  framework::shortcutInvoked = 0;
+  framework::submenuStates[kMainMenuAbilities] = kCategoriesPhase;
+  framework::menuState.control.current_menu = kMainMenuAbilities;
+  const auto run = [] {
+    return framework::RunLiveSubmenu(
+        static_cast<int>(framework::Submenu::kBattleAbilities),
+        kMainMenuAbilities);
+  };
+  if (run() != 0) return false;
+  fixture.IdleRows();
+  framework::selectedRow = 0;
+  static_cast<void>(framework::CloseLiveRowsAndRememberCursor());
+  constexpr int kFramesToAssignments = 4;
+  for (int frame = 0; frame < kFramesToAssignments; ++frame) {
+    fixture.IdleRows();
+    if (run() != 0) return false;
+  }
+  return framework::submenuStates[kMainMenuAbilities] == 6;
+}
 }  // namespace
 
-TEST_CASE(
-    "Ability foundation retains all six original MENU2 entries",
-    "[battle-abilities-live][F02614][F02615][F02616][F02617][F02618][F02619]") {
-  CHECK(IsBound(0x80103C3C, &abilities::LiveUpdateBreakArtUnlock));
-  CHECK(IsBound(0x80103DD8, &abilities::LiveUnlockDescription));
-  CHECK(IsBound(0x80103E20, &abilities::LiveUpdateAbilityUnlock));
-  CHECK(IsBound(0x80104578, &abilities::LiveUpdateUnlockNotifications));
-  CHECK(IsBound(0x80102864, &abilities::LiveSetRiskCost));
-  CHECK(IsBound(0x80102928, &abilities::LiveCreateAbilityRowsEntry));
-}
-
-TEST_CASE("MENU2 reload restores the file-backed Break Art timeout",
-          "[battle-abilities-live][F02614][reload][menu-overlay-reload]") {
-  LiveFoundationFixture fixture;
-  menu_overlay_tests::Load load(
-      3, {Locate("MENU/MENU2.PRG").lba, Locate("MENU/MENU2.PRG").size});
-  REQUIRE(abilities::LiveUpdateBreakArtUnlock(1) == 0);
+TEST_CASE("MENU2 unlock notice unlocks a Break Art and reload ends its timer",
+          "[battle-abilities-live][reload][menu-overlay-reload]") {
+  const LiveFoundationFixture fixture;
+  auto load = LoadMenu2();
+  const UnlockNotifications unlock(true, false);
+  REQUIRE(UnlockNotifications::Advance() ==
+          UnlockNotifications::kUpdateBreakArt);
   CHECK(VS::Battle::actionDefinitions[kArtAction].unlocked == 1);
-  VS::Menu::textBoxes[7].flags.done = 1;
-  REQUIRE(abilities::LiveUpdateBreakArtUnlock(0) == 0);
+  // The notice waits out its timer once the box is open.
+  VS::Menu::textBoxes[kInformationBox].flags.done = 1;
+  CHECK(UnlockNotifications::Advance() == UnlockNotifications::kUpdateBreakArt);
+  // A completed MENU2 load ends the screen, so its timer starts expired.
   CHECK(load.Complete() == 1);
-  CHECK(abilities::LiveUpdateBreakArtUnlock(0) == 1);
+  CHECK(UnlockNotifications::Advance() == UnlockNotifications::kCheckBreakArt);
 }
 
-TEST_CASE("MENU2 reload restores unlock counts and phase without progression",
-          "[battle-abilities-live][F02616][reload][menu-overlay-reload]") {
-  LiveFoundationFixture fixture;
-  menu_overlay_tests::Load load(
-      3, {Locate("MENU/MENU2.PRG").lba, Locate("MENU/MENU2.PRG").size});
-  REQUIRE(abilities::LiveUpdateAbilityUnlock(1) == 0);
+TEST_CASE("MENU2 unlock notice counts an ability once across a reload",
+          "[battle-abilities-live][reload][menu-overlay-reload]") {
+  const LiveFoundationFixture fixture;
+  auto load = LoadMenu2();
+  const UnlockNotifications unlock(false, true);
+  REQUIRE(UnlockNotifications::Advance() == UnlockNotifications::kCheckAbility);
+  REQUIRE(UnlockNotifications::Advance() ==
+          UnlockNotifications::kUpdateAbility);
   CHECK(VS::State::artsStatus.kills.battle_abilities_unlocked == 1);
   CHECK(load.Complete() == 1);
-  REQUIRE(abilities::LiveUpdateAbilityUnlock(0) == 0);
-  VS::Menu::textBoxes[7].flags.done = 1;
-  CHECK(abilities::LiveUpdateAbilityUnlock(0) == 1);
+  // The fresh screen shows the all-unlocked message without unlocking again.
+  CHECK(UnlockNotifications::Advance() == UnlockNotifications::kUpdateAbility);
+  VS::Menu::textBoxes[kInformationBox].flags.done = 1;
+  CHECK(UnlockNotifications::Advance() == UnlockNotifications::kCheckAbility);
   CHECK(VS::State::artsStatus.kills.battle_abilities_unlocked == 1);
 }
 
-TEST_CASE(
-    "F02619 module ABI publishes owned rows and unsigned Risk through Live",
-    "[battle-abilities-live][F02615][F02618][F02619]") {
-  LiveFoundationFixture fixture;
-  std::array text{reinterpret_cast<std::uint16_t*>(
-                      VS::Battle::actionDefinitions[kAction].name.data()),
-                  reinterpret_cast<std::uint16_t*>(
-                      abilities::LiveUnlockDescription(kAction))};
-  auto* address = VS::Content::ResolveModuleAddress(
-      VS::Content::ModuleSymbols(), kModule, 0x80102928);
-  if (address == nullptr) {
-    FAIL("missing ability row entry");
-    return;
-  }
-  const auto entry =
-      reinterpret_cast<int (*)(int, int, std::uint16_t**)>(address);
-  REQUIRE(entry(1, 24, text.data()) == 1);
-  CHECK(abilities::menuAbilityCount == 1);
-  CHECK(abilities::selectedAbilityType == 24);
-  CHECK(fixture.RowText()[0] == 0x10FA);
-  CHECK(fixture.RowText()[1] == 0xE701);
-  CHECK(fixture.RowText()[17] == 0xE702);
-  CHECK(HeaderText(VS::Menu::Framework::textHeaders[0]) == "#255");
-  CHECK(HeaderText(VS::Menu::Framework::textHeaders[1]) == "RISK");
-}
-
-TEST_CASE("Ability terminal retains all six original MENU2 entries",
-          "[battle-ability-terminal-live]") {
-  CHECK(IsBound(0x80102B5C, &abilities::LiveToggleButtonAssignment));
-  CHECK(IsBound(0x80102CAC, &abilities::LiveUpdateAssignments));
-  CHECK(IsBound(0x801034FC, &abilities::LiveUpdateChainAbilityMenu));
-  CHECK(IsBound(0x80103670, &abilities::LiveUpdateDefenseAbilityMenu));
-  CHECK(IsBound(0x801037E4, &abilities::LiveDrawNextUnlockPoints));
-  CHECK(IsBound(0x801038D4, &abilities::LiveUpdateAbilityScreen));
-}
-
-TEST_CASE("MENU2 reload restarts learned lists without releasing heap owners",
-          "[battle-ability-terminal-live][F02622][F02623][reload]") {
+TEST_CASE("Owned ability rows publish their text and unsigned Risk",
+          "[battle-ability-terminal-live][menu-screen]") {
   LiveTerminalFixture fixture;
+  const auto& screen = fixture.RequireList(false);
+  CHECK(screen.ability_rows.count == 1);
+  CHECK(screen.ability_rows.type == abilities::AbilityMenuType::kChain);
+  const std::array text{screen.ability_text[0], screen.ability_text[1],
+                        screen.ability_text[17]};
+  CHECK(text == std::array<std::uint16_t, 3>{0x10FA, 0xE701, 0xE702});
+  // The highlighted ability's Risk is drawn on the first assignment frame.
+  CHECK(fixture.FirstAssignmentHeaders() ==
+        std::array<std::string, 2>{"#255", "RISK"});
+}
+
+TEST_CASE("Completed MENU2 loads end the ability screen before reentry",
+          "[battle-ability-terminal-live][menu-overlay-reload][reload]") {
+  LiveTerminalFixture fixture;
+  auto load = LoadMenu2();
   const bool defense = GENERATE(false, true);
-  REQUIRE(fixture.OpenList(defense) == 0);
-  REQUIRE(abilities::menuAbilityCount == 1);
-  auto* owner = abilities::abilityText;
-  REQUIRE(VS::Core::Memory::LivePayloadCapacity(owner).has_value());
+  const auto& screen = fixture.RequireList(defense);
+  const auto& learned = defense ? screen.defense_actions : screen.chain_actions;
+  CHECK(learned[0] == (defense ? kDefenseAction : kAction));
   VS::Input::settings.mapped_chain_abilities[0] = kAction;
-  VS::Boot::ResetMenu2Statics();
-  CHECK(abilities::unlockedChainAbilities[0] == 0);
-  CHECK(abilities::unlockedDefenseAbilities[0] == 0);
+  CHECK(load.Poll() == 0);
+  CHECK(framework::LiveBattleAbilitiesScreen() == &screen);
+  CHECK(load.Complete() == 1);
+  CHECK(framework::LiveBattleAbilitiesScreen() == nullptr);
   CHECK(VS::Input::settings.mapped_chain_abilities[0] == kAction);
-  REQUIRE(VS::Core::Memory::LivePayloadCapacity(owner).has_value());
-  VS::Core::Memory::FreeLiveFromHighEnd(owner);
-  REQUIRE(fixture.OpenList(defense) == 0);
-  CHECK(abilities::menuAbilityCount == 1);
+  REQUIRE(LiveTerminalFixture::RunAbilities() == 0);
+  CHECK(framework::LiveBattleAbilitiesScreen() != nullptr);
 }
 
-TEST_CASE("F02625 actual screen entry creates categories from its caller byte",
-          "[battle-ability-terminal-live][F02625]") {
+TEST_CASE("A cold session ends the ability screen and keeps mapped abilities",
+          "[battle-ability-terminal-live][session-ui]") {
   LiveTerminalFixture fixture;
-  VS::Menu::Framework::shortcutInvoked = 0;
-  std::uint8_t phase = 3;
-  auto* address = VS::Content::ResolveModuleAddress(
-      VS::Content::ModuleSymbols(), kModule, 0x801038D4);
-  if (address == nullptr) {
-    FAIL("missing ability screen entry");
-    return;
-  }
-  REQUIRE(reinterpret_cast<int (*)(std::uint8_t*)>(address)(&phase) == 0);
-  CHECK(phase == 5);
-  CHECK(VS::Menu::Framework::itemsText != nullptr);
+  static_cast<void>(fixture.RequireList(false));
+  VS::Input::settings.mapped_chain_abilities[0] = kAction;
+  const auto entry = +[] { return 0; };
+  REQUIRE(VS::Boot::RunLiveSessionLoop(entry, entry) == 0);
+  CHECK(framework::LiveBattleAbilitiesScreen() == nullptr);
+  CHECK(VS::Input::settings.mapped_chain_abilities[0] == kAction);
+  // The rows lived on the heap the session replaced.
+  framework::itemsText = nullptr;
 }
 
-TEST_CASE("F02625 framework submenu opens and owns the ability screen",
+TEST_CASE("Framework submenu opens and owns the ability screen",
+          "[battle-ability-terminal-live][menu-screen]") {
+  const LiveTerminalFixture fixture;
+  CHECK(framework::LiveBattleAbilitiesScreen() == nullptr);
+  framework::submenuStates[kAbilitiesState] = kCategoriesPhase;
+
+  REQUIRE(LiveTerminalFixture::RunAbilities() == 0);
+  CHECK(framework::submenuStates[kAbilitiesState] == 5);
+  CHECK(framework::subMenuRowCount == 2);
+  CHECK(framework::itemsText != nullptr);
+  CHECK(framework::LiveBattleAbilitiesScreen() != nullptr);
+}
+
+TEST_CASE("Framework submenu exits back to battle and ends the screen",
           "[battle-ability-terminal-live][menu-screen]") {
   LiveTerminalFixture fixture;
-  VS::Menu::Framework::shortcutInvoked = 0;
-  VS::Menu::Framework::submenuStates[0] = 3;
-
-  REQUIRE(framework::RunLiveSubmenu(
-              static_cast<int>(framework::Submenu::kBattleAbilities), 0) == 0);
-  CHECK(VS::Menu::Framework::submenuStates[0] == 5);
-  CHECK(VS::Menu::Framework::subMenuRowCount == 2);
-  CHECK(VS::Menu::Framework::itemsText != nullptr);
-}
-
-TEST_CASE("F02625 framework submenu exits back to battle",
-          "[battle-ability-terminal-live][menu-screen]") {
-  LiveTerminalFixture fixture;
-  VS::Menu::Framework::shortcutInvoked = 0;
-  VS::Menu::Framework::submenuStates[0] = 3;
-  REQUIRE(framework::RunLiveSubmenu(
-              static_cast<int>(framework::Submenu::kBattleAbilities), 0) == 0);
-  fixture.IdleRows();
-  VS::Menu::Framework::selectedRow = -3;
-  static_cast<void>(framework::CloseLiveRowsAndRememberCursor());
+  fixture.SelectCategory(-3);
   CHECK(framework::LiveSelectedRow() == -3);
-  REQUIRE(framework::RunLiveSubmenu(
-              static_cast<int>(framework::Submenu::kBattleAbilities), 0) == 0);
-  CHECK(VS::Menu::Framework::submenuStates[0] == 9);
-  REQUIRE(framework::RunLiveSubmenu(
-              static_cast<int>(framework::Submenu::kBattleAbilities), 0) == 1);
-  CHECK(VS::Menu::Framework::submenuStates[0] == 0);
-  CHECK(VS::Menu::Framework::menuState.control.current_menu == 3);
+  REQUIRE(LiveTerminalFixture::RunAbilities() == 0);
+  CHECK(framework::submenuStates[kAbilitiesState] == 9);
+  REQUIRE(LiveTerminalFixture::RunAbilities() == 1);
+  CHECK(framework::submenuStates[kAbilitiesState] == 0);
+  CHECK(framework::menuState.control.current_menu == 3);
+  CHECK(framework::LiveBattleAbilitiesScreen() == nullptr);
 }
 
-TEST_CASE("F02625 framework ability submenu can reenter after exit",
+TEST_CASE("Framework ability submenu reenters after exit",
           "[battle-ability-terminal-live][menu-screen]") {
   LiveTerminalFixture fixture;
-  VS::Menu::Framework::shortcutInvoked = 0;
-  VS::Menu::Framework::submenuStates[0] = 3;
-  REQUIRE(framework::RunLiveSubmenu(
-              static_cast<int>(framework::Submenu::kBattleAbilities), 0) == 0);
-  CHECK(VS::Menu::Framework::submenuStates[0] == 5);
-  CHECK(VS::Menu::Framework::subMenuRowCount == 2);
+  fixture.SelectCategory(-3);
+  REQUIRE(LiveTerminalFixture::RunAbilities() == 0);
+  REQUIRE(LiveTerminalFixture::RunAbilities() == 1);
+  REQUIRE(framework::LiveBattleAbilitiesScreen() == nullptr);
+
+  framework::submenuStates[kAbilitiesState] = kCategoriesPhase;
+  REQUIRE(LiveTerminalFixture::RunAbilities() == 0);
+  CHECK(framework::submenuStates[kAbilitiesState] == 5);
+  CHECK(framework::subMenuRowCount == 2);
+  CHECK(framework::LiveBattleAbilitiesScreen() != nullptr);
 }
 
 TEST_CASE("Owned ability screen retains its nested list state",
           "[battle-ability-terminal-live][menu-screen]") {
   LiveTerminalFixture fixture;
-  VS::Menu::Framework::shortcutInvoked = 0;
-  VS::Menu::Framework::submenuStates[0] = 3;
-
-  REQUIRE(framework::RunLiveSubmenu(
-              static_cast<int>(framework::Submenu::kBattleAbilities), 0) == 0);
-  fixture.IdleRows();
-  VS::Menu::Framework::selectedRow = 0;
-  static_cast<void>(framework::CloseLiveRowsAndRememberCursor());
+  fixture.SelectCategory(0);
   REQUIRE(framework::LiveSelectedRow() == 0);
 
-  REQUIRE(framework::RunLiveSubmenu(
-              static_cast<int>(framework::Submenu::kBattleAbilities), 0) == 0);
-  CHECK(VS::Menu::Framework::submenuStates[0] == 6);
+  REQUIRE(LiveTerminalFixture::RunAbilities() == 0);
+  CHECK(framework::submenuStates[kAbilitiesState] == 6);
 }
 
-TEST_CASE("Owned ability screen keeps row state out of shared globals",
-          "[battle-ability-terminal-live][menu-screen]") {
+TEST_CASE("Player observation reads the owned ability assignment state",
+          "[battle-ability-terminal-live][player][diagnostics]") {
   LiveTerminalFixture fixture;
-  VS::Menu::Framework::shortcutInvoked = 0;
-  VS::Menu::Framework::submenuStates[0] = 3;
+  ValueRestore<decltype(VS::Battle::actionState)> saved_action{
+      VS::Battle::actionState};
+  ValueRestore<decltype(VS::Battle::actors)> saved_actors{VS::Battle::actors};
+  VS::Battle::actionState = nullptr;
+  VS::Battle::actors = {};
+  REQUIRE(OpenAssignmentsFromMainMenu(fixture));
 
-  REQUIRE(framework::RunLiveSubmenu(
-              static_cast<int>(framework::Submenu::kBattleAbilities), 0) == 0);
-  fixture.IdleRows();
-  REQUIRE(framework::RunLiveSubmenu(
-              static_cast<int>(framework::Submenu::kBattleAbilities), 0) == 0);
-  CHECK(abilities::abilityText == nullptr);
-  CHECK(abilities::menuAbilityCount == 0);
-
-  fixture.IdleRows();
-  REQUIRE(framework::RunLiveSubmenu(
-              static_cast<int>(framework::Submenu::kBattleAbilities), 0) == 0);
-  CHECK(abilities::abilityText == nullptr);
-  CHECK(abilities::abilityMenuState == 0);
-}
-
-TEST_CASE("Owned ability rows use screen storage instead of the shared heap",
-          "[battle-ability-terminal-live]") {
-  LiveTerminalFixture fixture;
-  abilities::AbilityScreenState screen;
-  screen.chain_actions[0] = kAction;
-  const std::array<std::uint16_t*, 2> text{
-      reinterpret_cast<std::uint16_t*>(
-          VS::Battle::actionDefinitions[kAction].name.data()),
-      abilities::battleAbilityStrings + 64};
-
-  REQUIRE(abilities::LiveCreateAbilityRows(
-              1, static_cast<int>(abilities::AbilityMenuType::kChain), text,
-              nullptr, &screen) == 1);
-  CHECK(screen.has_ability_text);
-  CHECK(screen.ability_rows.count == 1);
-  CHECK(screen.chain_actions[0] == kAction);
-  CHECK(abilities::abilityText == nullptr);
-  CHECK(abilities::menuAbilityCount == 0);
-}
-
-TEST_CASE("MENU2 reload resets owned ability screen animation",
-          "[battle-ability-terminal-live][reload]") {
-  LiveTerminalFixture fixture;
-  VS::Menu::Framework::shortcutInvoked = 0;
-  abilities::ResetLiveAbilityTerminalModuleState();
-  abilities::AbilityScreenState screen{
-      .phase = 3, .animation = {.menu_animating = true, .points_step = 4}};
-
-  REQUIRE(abilities::LiveUpdateOwnedAbilityScreen(screen) == 0);
-  REQUIRE(screen.phase == 5);
-  CHECK_FALSE(screen.animation.menu_animating);
-  CHECK(screen.animation.points_step == 10);
-
-  screen.animation = {.menu_animating = true, .points_step = 4};
-  abilities::ResetLiveAbilityTerminalModuleState();
-  REQUIRE(abilities::LiveUpdateOwnedAbilityScreen(screen) == 0);
-  CHECK(screen.phase == 5);
-  CHECK(screen.animation.menu_animating);
-  CHECK(screen.animation.points_step == 0);
-}
-
-TEST_CASE("MENU2 reload resets owned ability list and row state",
-          "[battle-ability-terminal-live][reload]") {
-  LiveTerminalFixture fixture;
-  VS::Menu::Framework::shortcutInvoked = 0;
-  abilities::AbilityScreenState screen{.phase = 3};
-  REQUIRE(abilities::LiveUpdateOwnedAbilityScreen(screen) == 0);
-
-  screen.chain_list.phase = abilities::AbilityListPhase::kAssignments;
-  screen.defense_list.phase = abilities::AbilityListPhase::kAssignments;
-  screen.assignment.cursor_animation = 3;
-  screen.ability_rows.menu_state = 1;
-  abilities::ResetLiveAbilityTerminalModuleState();
-  REQUIRE(abilities::LiveUpdateOwnedAbilityScreen(screen) == 0);
-  CHECK(screen.chain_list.phase == abilities::AbilityListPhase::kInit);
-  CHECK(screen.defense_list.phase == abilities::AbilityListPhase::kInit);
-  CHECK(screen.assignment.cursor_animation == 0);
-  CHECK(screen.ability_rows.menu_state == 0);
-}
-
-TEST_CASE("MENU2 reload clears owned ability row storage",
-          "[battle-ability-terminal-live][reload]") {
-  LiveTerminalFixture fixture;
-  VS::Menu::Framework::shortcutInvoked = 0;
-  abilities::AbilityScreenState screen{.phase = 3};
-  REQUIRE(abilities::LiveUpdateOwnedAbilityScreen(screen) == 0);
-  screen.chain_actions[0] = kAction;
-  screen.ability_text[0] = 0x1234;
-  screen.has_ability_text = true;
-
-  abilities::ResetLiveAbilityTerminalModuleState();
-  REQUIRE(abilities::LiveUpdateOwnedAbilityScreen(screen) == 0);
-  CHECK(screen.chain_actions[0] == 0);
-  CHECK(screen.ability_text[0] == 0);
-  CHECK_FALSE(screen.has_ability_text);
-}
-
-TEST_CASE("Ability terminal cold reset preserves foundation row ownership",
-          "[battle-ability-terminal-live][F02621][reload]") {
-  LiveTerminalFixture fixture;
-  const bool actual_session = GENERATE(false, true);
-  REQUIRE(fixture.OpenList(false) == 0);
-  auto* owner = abilities::abilityText;
-  REQUIRE(VS::Core::Memory::LivePayloadCapacity(owner).has_value());
-  if (actual_session) {
-    const auto entry = +[] { return 0; };
-    REQUIRE(VS::Boot::RunLiveSessionLoop(entry, entry) == 0);
-  } else {
-    abilities::ResetLiveAbilityTerminalColdState();
-  }
-  CHECK(abilities::abilityText == owner);
-  CHECK(abilities::menuAbilityCount == 1);
-  CHECK(abilities::unlockedChainAbilities[0] == 0);
-  CHECK(VS::Core::Memory::LivePayloadCapacity(owner).has_value());
-}
-
-TEST_CASE("Loaded MENU2 requests dispatch the image reset before menu reentry",
-          "[battle-ability-terminal-live][menu-overlay-reload]") {
-  LiveTerminalFixture fixture;
-  menu_overlay_tests::Load load(
-      3, {Locate("MENU/MENU2.PRG").lba, Locate("MENU/MENU2.PRG").size});
-  const bool defense = GENERATE(false, true);
-  auto& learned = defense ? abilities::unlockedDefenseAbilities
-                          : abilities::unlockedChainAbilities;
-  const int action = defense ? kDefenseAction : kAction;
-  REQUIRE(fixture.OpenList(defense) == 0);
-  auto* owner = abilities::abilityText;
-  CHECK(load.Poll() == 0);
-  CHECK(learned[0] == action);
-  CHECK(abilities::abilityText == owner);
-  fixture.CompleteAndCheckReset(load, owner, learned[0]);
-  learned[0] = static_cast<std::uint8_t>(action);
-  CHECK(load.Poll() == 1);
-  CHECK(learned[0] == action);
+  const VS::test_support::BattleCatalogRoot catalogs;
+  VS::Game::EncounterState base;
+  base.ready = true;
+  base.control_mode = 5;
+  base.menu_state = kMainMenuAbilities;
+  const auto observed = VS::Game::InspectPlayerObservation(base);
+  REQUIRE(observed.menu.available);
+  CHECK(observed.menu.assignment_phase == 17);
+  CHECK(observed.menu.assignment_type == 24);
+  CHECK(observed.menu.assignment_selected == 0);
 }
