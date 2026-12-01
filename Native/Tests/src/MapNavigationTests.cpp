@@ -355,6 +355,30 @@ TEST_CASE("The live map eases scales and marks a minimap scene",
   CHECK(Get<std::int32_t>(image.bytes, 4 + kRecord) == 1);
 }
 
+TEST_CASE("Owned live map centering keeps its target on the screen view",
+          "[map-navigation][map-navigation-live]") {
+  LiveMapState state;
+  SceneImage image = TwoRoomScene();
+  LiveMapState::UseMinimap(image);
+  auto* scene = VS::Field::roomData.minimap_scene;
+  nav::centerPoint = {.vx = 1, .vy = 2, .vz = 3, .pad = 0};
+
+  nav::MapPoint target{};
+  nav::LiveSetRoomCenterTargetOwned(scene, 1, target);
+  CHECK(target == nav::MapPoint{.x = 100, .y = 0, .z = 0});
+
+  nav::MapPoint remaining{.x = 15, .y = 0, .z = 0};
+  nav::LiveAnimateCenteringOwned(scene, remaining);
+  CHECK(remaining == nav::MapPoint{.x = 7, .y = 0, .z = 0});
+
+  nav::MapPoint snap_offset{.x = 1, .y = 2, .z = 3};
+  nav::LiveCenterOnRoomOwned(scene, 0, snap_offset);
+  CHECK(snap_offset == nav::MapPoint{});
+  CHECK(nav::centerPoint.vx == 1);
+  CHECK(nav::centerPoint.vy == 2);
+  CHECK(nav::centerPoint.vz == 3);
+}
+
 TEST_CASE("The live map refuses unknown scenes rooms and blocks",
           "[map-navigation][map-navigation-live]") {
   LiveMapState state;

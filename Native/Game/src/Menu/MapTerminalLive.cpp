@@ -484,10 +484,12 @@ class LiveMapMenu final : public MapMenuHost {
     return room;
   }
   void CenterOnRoom(std::int32_t room) override {
-    Call([&] {
-      LiveCenterOnRoom(static_cast<Field::MapScene*>(VS::Battle::sceneBuffer),
-                       room);
-    });
+    auto* const scene = static_cast<Field::MapScene*>(VS::Battle::sceneBuffer);
+    if (owns_state_) {
+      LiveCenterOnRoomOwned(scene, room, state_.view.center_point);
+    } else {
+      Call([&] { LiveCenterOnRoom(scene, room); });
+    }
   }
   std::int32_t SelectRoom(std::int32_t direction,
                           std::int32_t current) override {
@@ -502,10 +504,12 @@ class LiveMapMenu final : public MapMenuHost {
     return state_.view.current_room;
   }
   void SetCenterTarget(std::int32_t room) override {
-    Call([&] {
-      LiveSetRoomCenterTarget(
-          static_cast<Field::MapScene*>(VS::Battle::sceneBuffer), room);
-    });
+    auto* const scene = static_cast<Field::MapScene*>(VS::Battle::sceneBuffer);
+    if (owns_state_) {
+      LiveSetRoomCenterTargetOwned(scene, room, state_.view.center_point);
+    } else {
+      Call([&] { LiveSetRoomCenterTarget(scene, room); });
+    }
   }
   void DrawFrame() override {
     if (owns_state_) {
@@ -515,10 +519,12 @@ class LiveMapMenu final : public MapMenuHost {
     }
   }
   void AnimateCentering() override {
-    Call([] {
-      LiveAnimateCentering(
-          static_cast<Field::MapScene*>(VS::Battle::sceneBuffer));
-    });
+    auto* const scene = static_cast<Field::MapScene*>(VS::Battle::sceneBuffer);
+    if (owns_state_) {
+      LiveAnimateCenteringOwned(scene, state_.view.center_point);
+    } else {
+      Call([&] { LiveAnimateCentering(scene); });
+    }
   }
 
  private:

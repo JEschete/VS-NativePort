@@ -260,6 +260,13 @@ void LiveMarkAllRoomsVisited(int* scene) {
 // decomp: MENU5.PRG snapMapToRoom (src/MENU/MENU5.PRG/4D8.c:1516; was
 // _snapMapToRoom).
 void LiveCenterOnRoom(Field::MapScene* scene, int room_id) {
+  MapPoint center = CenterPoint();
+  LiveCenterOnRoomOwned(scene, room_id, center);
+  SetCenterPoint(center);
+}
+
+void LiveCenterOnRoomOwned(Field::MapScene* scene, int room_id,
+                           MapPoint& center) {
   constexpr std::string_view kCall = "CenterOnRoom";
   const auto live = LiveSceneOf(kCall, scene);
   if (!live.has_value()) return;
@@ -269,19 +276,26 @@ void LiveCenterOnRoom(Field::MapScene* scene, int room_id) {
   }
   const auto vertices = LiveVerticesOf(kCall, *live);
   if (!vertices.has_value()) return;
-  MapPoint center = CenterPoint();
+  MapPoint target = center;
   if (!CenterOnRoom(vertices->Rooms(), static_cast<std::size_t>(room_id),
-                    center)) {
+                    target)) {
     Refuse(kCall, "room outside the scene");
     return;
   }
   vertices->Store();
-  SetCenterPoint(center);
+  center = target;
 }
 
 // decomp: MENU5.PRG setCenterpoint (src/MENU/MENU5.PRG/4D8.c:1583; was
 // _setCenterpoint).
 void LiveSetRoomCenterTarget(Field::MapScene* scene, int room_id) {
+  MapPoint center = CenterPoint();
+  LiveSetRoomCenterTargetOwned(scene, room_id, center);
+  SetCenterPoint(center);
+}
+
+void LiveSetRoomCenterTargetOwned(Field::MapScene* scene, int room_id,
+                                  MapPoint& center) {
   constexpr std::string_view kCall = "SetRoomCenterTarget";
   const auto live = LiveSceneOf(kCall, scene);
   if (!live.has_value()) return;
@@ -291,23 +305,28 @@ void LiveSetRoomCenterTarget(Field::MapScene* scene, int room_id) {
   }
   const auto vertices = LiveVerticesOf(kCall, *live);
   if (!vertices.has_value()) return;
-  SetCenterPoint(
-      RoomCenterOf(vertices->Rooms()[static_cast<std::size_t>(room_id)]));
+  center = RoomCenterOf(vertices->Rooms()[static_cast<std::size_t>(room_id)]);
 }
 
 // decomp: MENU5.PRG smoothMapToCenterpoint (src/MENU/MENU5.PRG/4D8.c:1634; was
 // _smoothMapToCenterpoint).
 void LiveAnimateCentering(Field::MapScene* scene) {
-  constexpr std::string_view kCall = "AnimateCentering";
   MapPoint center = CenterPoint();
+  LiveAnimateCenteringOwned(scene, center);
+  SetCenterPoint(center);
+}
+
+void LiveAnimateCenteringOwned(Field::MapScene* scene, MapPoint& center) {
+  constexpr std::string_view kCall = "AnimateCentering";
   if (center == MapPoint{}) return;
   const auto live = LiveSceneOf(kCall, scene);
   if (!live.has_value()) return;
   const auto vertices = LiveVerticesOf(kCall, *live);
   if (!vertices.has_value()) return;
-  AnimateCentering(vertices->Rooms(), center);
+  MapPoint remaining = center;
+  AnimateCentering(vertices->Rooms(), remaining);
   vertices->Store();
-  SetCenterPoint(center);
+  center = remaining;
 }
 
 // decomp: MENU5.PRG scaleRoomVertices (src/MENU/MENU5.PRG/4D8.c:1733; was

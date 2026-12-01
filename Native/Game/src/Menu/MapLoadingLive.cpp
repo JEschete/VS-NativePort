@@ -365,7 +365,11 @@ class LiveSceneMap final : public SceneMapHost {
   void CenterOnRoom(std::int32_t room) override {
     view_.current_room = room;
     currentRoomIndex = room;
-    LiveCenterOnRoom(Scene(), room);
+    if (legacy_) {
+      LiveCenterOnRoom(Scene(), room);
+    } else {
+      LiveCenterOnRoomOwned(Scene(), room, view_.center_point);
+    }
   }
   void SetFogNear(std::int32_t near_distance) override {
     Render::SetLiveFogNearDistance(near_distance,
@@ -411,6 +415,9 @@ class LiveSceneMap final : public SceneMapHost {
           .hide_ui = hideUi,
           .camera_angles = angles(cameraAngles),
           .camera_position = angles(cameraPos),
+          .center_point = {.x = centerPoint.vx,
+                           .y = centerPoint.vy,
+                           .z = centerPoint.vz},
           .current_room = currentRoomIndex,
           .current_scene = currentScene,
           .current_scene_row = currentSceneRow,
@@ -437,6 +444,9 @@ void StoreView(const SceneMapView& view) {
   hideUi = view.hide_ui;
   store(cameraAngles, view.camera_angles);
   store(cameraPos, view.camera_position);
+  centerPoint.vx = view.center_point.x;
+  centerPoint.vy = view.center_point.y;
+  centerPoint.vz = view.center_point.z;
   currentRoomIndex = view.current_room;
   currentScene = view.current_scene;
   currentSceneRow = view.current_scene_row;

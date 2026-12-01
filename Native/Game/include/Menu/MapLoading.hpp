@@ -6,6 +6,7 @@
 #include <span>
 
 #include "Menu/Framework/Framework.hpp"
+#include "Menu/MapNavigation.hpp"
 
 // The area map's area list, background and scene-map loading (MENU5.PRG
 // 4D8.c:129-238, 448-520 and 979-1045): the visited-area chooser's rows,
@@ -248,6 +249,7 @@ struct SceneMapView {
   std::int32_t hide_ui = 0;
   MapAngles camera_angles;
   MapAngles camera_position;
+  MapPoint center_point;
   std::int32_t current_room = 0;
   std::int32_t current_scene = 0;
   std::int32_t current_scene_row = 0;
