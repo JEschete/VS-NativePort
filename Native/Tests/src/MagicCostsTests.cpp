@@ -624,11 +624,9 @@ struct TeleportLiveFixture {
     VS::Battle::characterState = &actor;
     actor.stats = &stats;
     stats.current_mp = 500;
-    VS::Menu::Magic::ResetTeleportMenuLiveState();
   }
 
   ~TeleportLiveFixture() {
-    VS::Menu::Magic::ResetTeleportMenuLiveState();
     if (VS::Menu::Framework::itemsText != nullptr) {
       VS::Core::Memory::FreeLiveFromHighEnd(VS::Menu::Framework::itemsText);
     }
@@ -691,23 +689,24 @@ TEST_CASE("Magic TeleportMpCostLive refuses targets outside the table",
   CHECK(cost <= magic::kTeleportBaseMpCost + 4 * 47);
 }
 
-TEST_CASE("Magic UpdateTeleportMenuLive packs the confirmed destination",
+TEST_CASE("Magic owned teleport update packs the confirmed destination",
           "[magic-costs-live]") {
   TeleportLiveFixture fixture;
+  magic::TeleportMenuState state;
   VS::State::stateFlags.save_point_states[3] = 1;
   VS::State::stateFlags.save_point_states[10] = 2;
   VS::Input::settings.cursor_memory = 0;
-  CHECK(magic::UpdateTeleportMenuLive(1) == 0);
+  CHECK(magic::UpdateOwnedTeleportMenuLive(1, state) == 0);
   fixture.FinishRowAnimations();
-  CHECK(magic::UpdateTeleportMenuLive(0) == 0);
+  CHECK(magic::UpdateOwnedTeleportMenuLive(0, state) == 0);
   CHECK(VS::Input::settings.cursor_memory == 0);
 
   VS::Menu::Framework::selectedRow = 1;
   VS::Menu::Framework::CloseLiveRowsAndRememberCursor();
-  CHECK(magic::UpdateTeleportMenuLive(0) == 0);
+  CHECK(magic::UpdateOwnedTeleportMenuLive(0, state) == 0);
   CHECK(VS::Menu::Framework::displayActionCost == 0);
   fixture.FinishRowAnimations();
-  const int packed = magic::UpdateTeleportMenuLive(0);
+  const int packed = magic::UpdateOwnedTeleportMenuLive(0, state);
   const magic::SavePoint& target = magic::OriginalSavePoints()[10];
   const int cost = magic::TeleportMpCostLive(10);
   CHECK(packed == magic::PackTeleportDestination(

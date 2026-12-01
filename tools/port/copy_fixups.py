@@ -1663,16 +1663,6 @@ NATIVE_HELPER_HEADERS = {
     "VS::Menu::Framework::PopulateLiveBladeStats": r"Native\Game\include\Menu\Framework\EquipmentDetailsLive.hpp",
     "VS::Menu::Framework::PopulateLiveGripStats": r"Native\Game\include\Menu\Framework\EquipmentDetailsLive.hpp",
     "VS::Menu::Framework::PopulateLiveGemStats": r"Native\Game\include\Menu\Framework\EquipmentDetailsLive.hpp",
-    "VS::Menu::Magic::UpdateWarlockMenuLive": r"Native\Game\include\Menu\MagicMenusLive.hpp",
-    "VS::Menu::Magic::UpdateShamanMenuLive": r"Native\Game\include\Menu\MagicMenusLive.hpp",
-    "VS::Menu::Magic::UpdateSorcererMenuLive": r"Native\Game\include\Menu\MagicMenusLive.hpp",
-    "VS::Menu::Magic::UpdateEnchanterMenuLive": r"Native\Game\include\Menu\MagicMenusLive.hpp",
-    "VS::Menu::Magic::UpdateTeleportMenuLive": r"Native\Game\include\Menu\MagicCostsLive.hpp",
-    "VS::Menu::Magic::CreateHeaderLive": r"Native\Game\include\Menu\MagicCostsLive.hpp",
-    "VS::Menu::Magic::SetSpellMpCostLive": r"Native\Game\include\Menu\MagicCostsLive.hpp",
-    "VS::Menu::Magic::SetTeleportMpCostLive": r"Native\Game\include\Menu\MagicCostsLive.hpp",
-    "VS::Menu::Magic::TeleportMpCostLive": r"Native\Game\include\Menu\MagicCostsLive.hpp",
-    "VS::Menu::Magic::UpdateLive": r"Native\Game\include\Menu\MagicTerminalLive.hpp",
     "VS::Menu::SetLiveTextBoxText": r"Native\Game\include\Menu\TextBoxStateLive.hpp",
     "VS::Menu::SelectLiveTextBoxChoice": r"Native\Game\include\Menu\TextBoxStateLive.hpp",
     "VS::Menu::InitLiveInformationTextBox": r"Native\Game\include\Menu\TextBoxStateLive.hpp",
@@ -3035,16 +3025,6 @@ OWNED_CALL_BINDINGS["F02643"] = "VS::Menu::Framework::PopulateLiveAccessoryStats
 OWNED_CALL_BINDINGS["F02644"] = "VS::Menu::Framework::PopulateLiveBladeStats"
 OWNED_CALL_BINDINGS["F02645"] = "VS::Menu::Framework::PopulateLiveGripStats"
 OWNED_CALL_BINDINGS["F02646"] = "VS::Menu::Framework::PopulateLiveGemStats"
-OWNED_CALL_BINDINGS["F02604"] = "VS::Menu::Magic::UpdateWarlockMenuLive"
-OWNED_CALL_BINDINGS["F02605"] = "VS::Menu::Magic::UpdateShamanMenuLive"
-OWNED_CALL_BINDINGS["F02606"] = "VS::Menu::Magic::UpdateSorcererMenuLive"
-OWNED_CALL_BINDINGS["F02607"] = "VS::Menu::Magic::UpdateEnchanterMenuLive"
-OWNED_CALL_BINDINGS["F02598"] = "VS::Menu::Magic::UpdateTeleportMenuLive"
-OWNED_CALL_BINDINGS["F02599"] = "VS::Menu::Magic::CreateHeaderLive"
-OWNED_CALL_BINDINGS["F02601"] = "VS::Menu::Magic::SetSpellMpCostLive"
-OWNED_CALL_BINDINGS["F02602"] = "VS::Menu::Magic::SetTeleportMpCostLive"
-OWNED_CALL_BINDINGS["F02603"] = "VS::Menu::Magic::TeleportMpCostLive"
-OWNED_CALL_BINDINGS["F02600"] = "VS::Menu::Magic::UpdateLive"
 OWNED_CALL_BINDINGS["F01329"] = "VS::Menu::SetLiveTextBoxText"
 OWNED_CALL_BINDINGS["F01330"] = "VS::Menu::SelectLiveTextBoxChoice"
 OWNED_CALL_BINDINGS["F01343"] = "VS::Menu::InitLiveInformationTextBox"
@@ -5197,16 +5177,6 @@ MODULE_BINDING_ENTRIES = (
     ("MENU/MENUB.PRG", 0x801073E0, "VS::Menu::Loot::UpdateLiveStackConsolidation"),  # F02845
     ("MENU/MENUB.PRG", 0x80109750, "VS::Menu::Loot::UpdateLiveLootSelection"),  # F02864
     ("MENU/MENUB.PRG", 0x80109E90, "VS::Menu::Loot::UpdateLiveLootScreen"),  # F02865
-    ("MENU/MENU0.PRG", 0x80102B08, "VS::Menu::Magic::UpdateWarlockMenuLive"),  # F02604
-    ("MENU/MENU0.PRG", 0x80103464, "VS::Menu::Magic::UpdateShamanMenuLive"),  # F02605
-    ("MENU/MENU0.PRG", 0x801037A8, "VS::Menu::Magic::UpdateSorcererMenuLive"),  # F02606
-    ("MENU/MENU0.PRG", 0x80103AEC, "VS::Menu::Magic::UpdateEnchanterMenuLive"),  # F02607
-    ("MENU/MENU0.PRG", 0x80103E30, "VS::Menu::Magic::UpdateTeleportMenuLive"),  # F02598
-    ("MENU/MENU0.PRG", 0x80104254, "VS::Menu::Magic::CreateHeaderLive"),  # F02599
-    ("MENU/MENU0.PRG", 0x80102884, "VS::Menu::Magic::SetSpellMpCostLive"),  # F02601
-    ("MENU/MENU0.PRG", 0x801029B8, "VS::Menu::Magic::SetTeleportMpCostLive"),  # F02602
-    ("MENU/MENU0.PRG", 0x80102A68, "VS::Menu::Magic::TeleportMpCostLive"),  # F02603
-    ("MENU/MENU0.PRG", 0x801042C8, "VS::Menu::Magic::UpdateLive"),  # F02600
     ("BATTLE/BATTLE.PRG", 0x800C6BF0, "VS::Menu::SetLiveTextBoxText"),  # F01329
     ("BATTLE/BATTLE.PRG", 0x800C6C8C, "VS::Menu::SelectLiveTextBoxChoice"),  # F01330
     ("BATTLE/BATTLE.PRG", 0x800C8E04, "VS::Menu::InitLiveInformationTextBox"),  # F01343

@@ -10,12 +10,13 @@ struct Context;
 // NOLINTNEXTLINE(readability-identifier-naming): established subsystem API.
 namespace VS::Menu::Magic {
 struct TeleportMenuState;
+struct TeleportMenuResult;
 // decomp: MENU0.PRG teleportMenu (src/MENU/MENU0.PRG/15AC.c:23; was
 // _teleportMenu). Returns the packed destination word vs_menu0_exec expects.
-int UpdateTeleportMenuLive(int init);
 int UpdateOwnedTeleportMenuLive(int init, TeleportMenuState& state);
-int UpdateTeleportMenuInContext(int init, TeleportMenuState& state,
-                                Framework::Context& context);
+TeleportMenuResult UpdateTeleportMenuInContext(int init,
+                                               TeleportMenuState& state,
+                                               Framework::Context& context);
 // decomp: MENU0.PRG setMenuHeader (src/MENU/MENU0.PRG/15AC.c:148; was
 // _setMenuHeader).
 void CreateHeaderLive();
@@ -29,6 +30,4 @@ void SetTeleportMpCostLive(int cost_decimal, int disabled);
 // decomp: MENU0.PRG getTeleportCost (src/MENU/MENU0.PRG/84.c:128; was
 // _getTeleportCost). Returns 0 after a logged refusal.
 int TeleportMpCostLive(int target_save_point);
-// Clears _teleportMenu's statics.
-void ResetTeleportMenuLiveState();
 }  // namespace VS::Menu::Magic

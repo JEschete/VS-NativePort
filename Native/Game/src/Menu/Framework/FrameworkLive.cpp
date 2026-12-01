@@ -639,8 +639,6 @@ void ResetLoadedSubmenu(int lba) {
   switch (lba) {
     case Locate("MENU/MENU0.PRG").lba:
       magicScreen.Destroy();
-      Magic::ResetMagicMenusLiveState();
-      Magic::ResetTeleportMenuLiveState();
       break;
     case Locate("MENU/MENU2.PRG").lba:
       battleAbilitiesScreen.Destroy();
@@ -1246,6 +1244,7 @@ class LiveHost final : public Host {
   [[nodiscard]] static bool RunsOnContext(Submenu submenu) {
     switch (submenu) {
       case Submenu::kBreakArts:
+      case Submenu::kMagic:
       case Submenu::kBattleAbilities:
       case Submenu::kOptions:
       case Submenu::kResults:
@@ -1262,6 +1261,8 @@ class LiveHost final : public Host {
     Context ctx{.state = frameworkState, .host = *this, .tables = tables};
     const int index = state_index & kSubmenuStateMask;
     switch (submenu) {
+      case Submenu::kMagic:
+        return Magic::RunLiveScreen(ctx, magicScreen, index);
       case Submenu::kBreakArts:
         return break_arts::RunScreen(ctx, breakArtsScreen, index);
       case Submenu::kBattleAbilities:
@@ -1292,29 +1293,6 @@ class LiveHost final : public Host {
     }
     if (RunsOnContext(submenu)) {
       return RunContextScreen(submenu, state_index);
-    }
-    if (submenu == Submenu::kMagic) {
-      const auto index =
-          static_cast<std::size_t>(state_index & kSubmenuStateMask);
-      char& entry_state = submenuStates[index];
-      if (entry_state == 0) {
-        magicScreen.Destroy();
-        return 0;
-      }
-      Magic::ScreenState* current = magicScreen.Get();
-      if (current == nullptr) {
-        current = &magicScreen.Enter();
-        current->step = Byte(entry_state);
-      }
-      const Tables tables = LiveTables();
-      Context context{.state = frameworkState, .host = *this, .tables = tables};
-      const int result = Magic::UpdateOwnedScreen(*current, context);
-      if (result != 0) {
-        entry_state = 0;
-        frameworkState.submenu_states[index] = 0;
-        magicScreen.Destroy();
-      }
-      return result;
     }
     if (submenu == Submenu::kInventory) {
       const auto index =

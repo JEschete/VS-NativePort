@@ -1,26 +1,13 @@
 #include <array>
 #include <cstdint>
 #include <span>
-#include <type_traits>
 
 #include <catch2/catch_test_macros.hpp>
 
 #include "Menu/MagicMenus.hpp"
-#include "Menu/MagicMenusLive.hpp"
 #include "Menu/MagicSpellMenu.hpp"
 
 namespace {
-
-using MagicMenuEntryPoint = int (*)(unsigned int);
-static_assert(std::is_same_v<decltype(&VS::Menu::Magic::UpdateWarlockMenuLive),
-                             MagicMenuEntryPoint>);
-static_assert(std::is_same_v<decltype(&VS::Menu::Magic::UpdateShamanMenuLive),
-                             MagicMenuEntryPoint>);
-static_assert(std::is_same_v<decltype(&VS::Menu::Magic::UpdateSorcererMenuLive),
-                             MagicMenuEntryPoint>);
-static_assert(
-    std::is_same_v<decltype(&VS::Menu::Magic::UpdateEnchanterMenuLive),
-                   MagicMenuEntryPoint>);
 
 using VS::Menu::Magic::ApplyGlobalSpellRestrictions;
 using VS::Menu::Magic::AvailableSpellList;
@@ -114,26 +101,6 @@ TEST_CASE("F02605 shaman restrictions cover only populated spell rows",
   for (std::size_t row = available_rows.count; row < row_types.size(); ++row) {
     CHECK(row_types[row] == kUnusedRowMarker);
   }
-}
-
-TEST_CASE("F02604 warlock init enters through the live menu",
-          "[magic-spell-menu][F02604]") {
-  CHECK(VS::Menu::Magic::UpdateWarlockMenuLive(1) == 0);
-}
-
-TEST_CASE("F02605 shaman init enters through the live menu",
-          "[magic-spell-menu][F02605]") {
-  CHECK(VS::Menu::Magic::UpdateShamanMenuLive(1) == 0);
-}
-
-TEST_CASE("F02606 sorcerer init enters through the live menu",
-          "[magic-spell-menu][F02606]") {
-  CHECK(VS::Menu::Magic::UpdateSorcererMenuLive(1) == 0);
-}
-
-TEST_CASE("F02607 enchanter init enters through the live menu",
-          "[magic-spell-menu][F02607]") {
-  CHECK(VS::Menu::Magic::UpdateEnchanterMenuLive(1) == 0);
 }
 
 TEST_CASE("magic spell rows reject unsupported capacity",

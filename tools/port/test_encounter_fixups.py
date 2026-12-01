@@ -5154,6 +5154,39 @@ VS::Core::Memory::CopyAlignedWords(s1, VS::Field::gimmickInstances[arg0->dataAdd
         self.assertNotIn("spell_level_ordering_table", source)
         self.assertNotRegex(source, r"\b(?:LegacyGpu_Handle|GpuHandle)\b")
 
+    def test_magic_uses_the_owned_framework_screen(self):
+        root = Path(__file__).resolve().parents[2]
+        live = (root / "Native/Game/src/Menu/MagicMenusLive.cpp").read_text()
+        framework = (
+            root / "Native/Game/src/Menu/Framework/FrameworkLive.cpp"
+        ).read_text()
+        pointers = (root / "Native/Game/src/Boot/ModulePointers.cpp").read_text()
+        session = (root / "Native/Game/src/Boot/SessionLive.cpp").read_text()
+        fixups = (root / "tools/port/copy_fixups.py").read_text()
+
+        self.assertIn("Framework::OwnedScreen<ScreenState>& screen", live)
+        self.assertNotIn("Framework::Live", live)
+        self.assertNotIn("CallOutScope", live)
+        self.assertIn("OwnedScreen<Magic::ScreenState> magicScreen;", framework)
+        self.assertIn("case Submenu::kMagic:", framework)
+        self.assertIn("Magic::RunLiveScreen(ctx, magicScreen, index);", framework)
+        self.assertNotIn("ResetMagicMenusLiveState", session)
+        self.assertNotIn("ResetTeleportMenuLiveState", session)
+        for symbol in (
+            "UpdateWarlockMenuLive",
+            "UpdateShamanMenuLive",
+            "UpdateSorcererMenuLive",
+            "UpdateEnchanterMenuLive",
+            "UpdateTeleportMenuLive",
+            "CreateHeaderLive",
+            "SetSpellMpCostLive",
+            "SetTeleportMpCostLive",
+            "TeleportMpCostLive",
+            "Magic::UpdateLive",
+        ):
+            self.assertNotIn(symbol, pointers)
+            self.assertNotIn(symbol, fixups)
+
     def test_break_art_menu_reserves_navigation_and_owns_its_screen(self):
         root = Path(__file__).resolve().parents[2]
         # The copied BreakArts.h/.cpp pair is gone (#441); its string table lives in BreakArtsLive.

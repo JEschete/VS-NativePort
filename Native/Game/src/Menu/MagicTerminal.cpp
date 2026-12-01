@@ -40,7 +40,6 @@ constexpr std::array<std::uint8_t, kSchoolCount> kSchoolSteps = {
     kSorcerer,
     kEnchanter,
 };
-constexpr auto kAbilityTypes = std::to_array<std::uint8_t>({6, 8, 10, 12});
 constexpr std::size_t kSavePoints = 48;
 constexpr std::size_t kStringsPerSchool = 3;
 constexpr int kNoRow = 40;
@@ -157,8 +156,9 @@ std::optional<int> HandleSchool(ScreenState& state, MenuHost& host) {
     return std::nullopt;
   }
   if (*result > 0) {
-    host.SetActionSelection(*result);
-    host.SetAbilityType(kAbilityTypes[index]);
+    state.action = *result;
+    state.selection_kind = kActionSelectionKind;
+    state.resume_step = static_cast<std::uint8_t>(kInitWarlock + index * 2);
     state.step = kExecute;
   } else if (*result < 0) {
     state.step = *result == -2 ? kExit : kInitSubmenu;
@@ -188,28 +188,37 @@ std::optional<int> HandleShortcut(ScreenState& state, MenuHost& host) {
   }
   return RunSelection(state, host, shortcut - 1);
 }
+
+std::optional<Framework::ScreenOutcome> Continue(
+    const std::optional<int>& result) {
+  if (!result) {
+    return std::nullopt;
+  }
+  return Framework::ScreenOutcome::kRunning;
+}
 }  // namespace
 
 // decomp: vs_menu0_exec (src/MENU/MENU0.PRG/15AC.c:166).
-std::optional<int> Update(ScreenState& state, MenuHost& host) {
+std::optional<Framework::ScreenOutcome> Update(ScreenState& state,
+                                               MenuHost& host) {
   if (state.step >= kInitWarlock && state.step <= kEnchanter) {
-    return HandleSchool(state, host);
+    return Continue(HandleSchool(state, host));
   }
   switch (state.step) {
     case kShortcut:
-      return HandleShortcut(state, host);
+      return Continue(HandleShortcut(state, host));
     case kInitSubmenu:
-      return InitializeSubmenu(state, host);
+      return Continue(InitializeSubmenu(state, host));
     case kSubmenu:
-      return HandleSubmenu(state, host);
+      return Continue(HandleSubmenu(state, host));
     case kTeleport: {
-      const int result = host.RunTeleport(0, state.teleport);
-      if (result > 0) {
-        host.SetSelectionKind(kTeleportSelectionKind);
-        host.SetActionSelection(result - 1);
+      const TeleportMenuResult result = host.RunTeleport(0, state.teleport);
+      if (result.destination) {
+        state.selection_kind = kTeleportSelectionKind;
+        state.action = PackTeleportDestination(*result.destination);
         state.step = kExit;
-      } else if (result < 0) {
-        state.step = result == -2 ? kExit : kInitSubmenu;
+      } else if (result.selection < 0) {
+        state.step = result.selection == -2 ? kExit : kInitSubmenu;
       }
       break;
     }
@@ -219,27 +228,21 @@ std::optional<int> Update(ScreenState& state, MenuHost& host) {
       host.DismissInformation();
       host.SetCommand(Framework::MenuCommand::kNone);
       if (host.RowsIdle()) {
-        if (exit) {
-          host.SetCurrentMenu(1);
-        }
         state.step = kNone;
-        return 1;
+        return exit ? Framework::ScreenOutcome::kClose
+                    : Framework::ScreenOutcome::kReturn;
       }
       break;
     }
     case kExecute:
       if (host.RowsIdle()) {
-        host.SetSelectionKind(kActionSelectionKind);
-        const auto previous = host.CurrentMenu();
-        host.SetCurrentMenu(1);
-        host.SetReturnMenu(previous);
         state.step = kNone;
-        return 1;
+        return Framework::ScreenOutcome::kExecuteAction;
       }
       break;
     default:
       break;
   }
-  return 0;
+  return Framework::ScreenOutcome::kRunning;
 }
 }  // namespace VS::Menu::Magic

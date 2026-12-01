@@ -15,6 +15,7 @@
 // NOLINTNEXTLINE(readability-identifier-naming): established subsystem API.
 namespace VS::Menu::Magic {
 struct TeleportMenuState;
+struct TeleportMenuResult;
 enum class School : std::uint8_t { kWarlock, kShaman, kSorcerer, kEnchanter };
 inline constexpr std::size_t kSchoolCount = 4;
 inline constexpr auto kSpellCounts = std::to_array<std::size_t>({18, 6, 18, 8});
@@ -112,13 +113,8 @@ class MenuHost {
   virtual bool CreateHeader() = 0;
   virtual std::optional<int> RunSchool(School school, unsigned int init,
                                        SpellMenuState& state) = 0;
-  virtual int RunTeleport(int init, TeleportMenuState& state) = 0;
-  virtual void SetActionSelection(std::int32_t action) = 0;
-  virtual void SetAbilityType(std::uint8_t type) = 0;
-  virtual void SetSelectionKind(std::int16_t kind) = 0;
-  virtual std::uint8_t CurrentMenu() = 0;
-  virtual void SetCurrentMenu(std::uint8_t menu) = 0;
-  virtual void SetReturnMenu(std::uint8_t menu) = 0;
+  virtual TeleportMenuResult RunTeleport(int init,
+                                         TeleportMenuState& state) = 0;
 };
 
 // A missing result is an explicit refusal, never a selected spell or exit.

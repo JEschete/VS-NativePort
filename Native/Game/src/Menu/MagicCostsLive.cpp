@@ -39,7 +39,6 @@ constexpr std::size_t kTeleportCursorRow = 22;
 constexpr std::size_t kTeleportCursorScroll = 23;
 constexpr std::uint32_t kRefusalLogLimit = 16;
 constexpr std::uint32_t kRefusalLogInterval = 1024;
-TeleportMenuState legacyTeleportState{};
 std::uint32_t refusals = 0;
 
 char ToStorageChar(std::uint8_t value) { return std::bit_cast<char>(value); }
@@ -270,10 +269,6 @@ class LiveHost final : public Host {
 
 // decomp: MENU0.PRG teleportMenu (src/MENU/MENU0.PRG/15AC.c:23; was
 // _teleportMenu).
-int UpdateTeleportMenuLive(int init) {
-  return UpdateOwnedTeleportMenuLive(init, legacyTeleportState);
-}
-
 int UpdateOwnedTeleportMenuLive(int init, TeleportMenuState& state) {
   LiveHost host;
   const TeleportMenuResult result = UpdateTeleportMenu(init, state, host);
@@ -283,14 +278,11 @@ int UpdateOwnedTeleportMenuLive(int init, TeleportMenuState& state) {
   return result.selection;
 }
 
-int UpdateTeleportMenuInContext(int init, TeleportMenuState& state,
-                                Framework::Context& context) {
+TeleportMenuResult UpdateTeleportMenuInContext(int init,
+                                               TeleportMenuState& state,
+                                               Framework::Context& context) {
   LiveHost host(&context);
-  const TeleportMenuResult result = UpdateTeleportMenu(init, state, host);
-  if (result.destination) {
-    return PackTeleportDestination(*result.destination);
-  }
-  return result.selection;
+  return UpdateTeleportMenu(init, state, host);
 }
 
 // decomp: MENU0.PRG setMenuHeader (src/MENU/MENU0.PRG/15AC.c:148; was
@@ -336,5 +328,4 @@ int TeleportMpCostLive(int target_save_point) {
   return *cost;
 }
 
-void ResetTeleportMenuLiveState() { legacyTeleportState = {}; }
 }  // namespace VS::Menu::Magic

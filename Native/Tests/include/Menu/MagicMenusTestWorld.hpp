@@ -71,12 +71,7 @@ class World final : public MenuHost {
   std::int32_t child_result = 0;
   std::optional<SpellMenuStep> school_step_after_run;
   std::optional<TeleportStep> teleport_step_after_run;
-  std::int32_t teleport_result = 0;
-  std::int32_t action = 0;
-  std::int16_t selection_kind = 0;
-  std::uint8_t ability_type = 0;
-  std::uint8_t current_menu = 0;
-  std::uint8_t return_menu = 0;
+  TeleportMenuResult teleport_result;
   bool refuse_action = false;
   bool refuse_flags = false;
   bool refuse_rows = false;
@@ -242,16 +237,10 @@ class World final : public MenuHost {
     }
     return child_result;
   }
-  int RunTeleport(int init, TeleportMenuState& state) override {
+  TeleportMenuResult RunTeleport(int init, TeleportMenuState& state) override {
     Record({18, init, caller_state != nullptr ? *caller_state : 0});
     if (teleport_step_after_run) state.step = *teleport_step_after_run;
     return teleport_result;
   }
-  void SetActionSelection(std::int32_t value) override { action = value; }
-  void SetAbilityType(std::uint8_t value) override { ability_type = value; }
-  void SetSelectionKind(std::int16_t value) override { selection_kind = value; }
-  std::uint8_t CurrentMenu() override { return current_menu; }
-  void SetCurrentMenu(std::uint8_t value) override { current_menu = value; }
-  void SetReturnMenu(std::uint8_t value) override { return_menu = value; }
 };
 }  // namespace VS::Menu::Magic::test

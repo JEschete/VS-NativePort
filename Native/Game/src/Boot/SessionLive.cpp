@@ -142,8 +142,6 @@ class LiveSessionHost final : public SessionHost {
     VS::Menu::sceneNotificationTimed = 0;
     Menu::Loot::ResetLootTerminalSession();
     Menu::Inventory::ResetInventoryTerminalSession();
-    Menu::Magic::ResetMagicMenusLiveState();
-    Menu::Magic::ResetTeleportMenuLiveState();
     Menu::Framework::DestroyLiveMenuScreens();
     Menu::Status::ResetLiveLimbControllersModuleData();
     Menu::Status::ResetLiveTerminalControllersModuleData();
