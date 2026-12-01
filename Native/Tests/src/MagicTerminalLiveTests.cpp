@@ -342,6 +342,22 @@ TEST_CASE("MENU0 completion and cold sessions also restore teleport ownership",
   CHECK(VS::State::stateFlags.save_point_states[kSavePoint] == 1);
 }
 
+TEST_CASE("owned teleport update uses its screen state",
+          "[magic-terminal-live][menu-screen]") {
+  MagicLiveFixture fixture;
+  magic::TeleportMenuState first;
+  magic::TeleportMenuState second;
+  VS::State::stateFlags.teleportation_state = 1;
+  VS::State::stateFlags.save_point_states[kSavePoint] = 1;
+
+  REQUIRE(magic::UpdateOwnedTeleportMenuLive(1, first) == 0);
+  fixture.IdleRows();
+  REQUIRE(magic::UpdateOwnedTeleportMenuLive(0, first) == 0);
+  CHECK(first.step == magic::TeleportStep::kHandleInput);
+  CHECK(second.step == magic::TeleportStep::kInit);
+  CHECK(VS::Menu::Framework::subMenuRowCount == 1);
+}
+
 TEST_CASE("Warlock rank drawing preserves native packet chains and glyph style",
           "[magic-terminal-live][F02604]") {
   MagicLiveFixture fixture;

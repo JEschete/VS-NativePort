@@ -13,6 +13,7 @@
 #include <utility>
 #include <vector>
 
+#include "Menu/MagicCosts.hpp"
 #include "Menu/MagicMenus.hpp"
 
 namespace VS::Menu::Magic::test {
@@ -69,6 +70,7 @@ class World final : public MenuHost {
   std::size_t save_point_query = 0;
   std::int32_t child_result = 0;
   std::optional<SpellMenuStep> school_step_after_run;
+  std::optional<TeleportStep> teleport_step_after_run;
   std::int32_t teleport_result = 0;
   std::int32_t action = 0;
   std::int16_t selection_kind = 0;
@@ -240,8 +242,9 @@ class World final : public MenuHost {
     }
     return child_result;
   }
-  int RunTeleport(int init) override {
+  int RunTeleport(int init, TeleportMenuState& state) override {
     Record({18, init, caller_state != nullptr ? *caller_state : 0});
+    if (teleport_step_after_run) state.step = *teleport_step_after_run;
     return teleport_result;
   }
   void SetActionSelection(std::int32_t value) override { action = value; }

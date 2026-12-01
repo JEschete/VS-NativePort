@@ -595,6 +595,21 @@ TEST_CASE("Magic terminal keeps school state per owned screen",
   CHECK(second.schools[0].step == SpellMenuStep::kInit);
 }
 
+TEST_CASE("Magic terminal keeps teleport state per owned screen",
+          "[magic-terminal][menu-screen]") {
+  magic::ScreenState first{.step = 5};
+  magic::ScreenState second{.step = 14};
+  World first_world;
+  first_world.selected_row = 4;
+  first_world.teleport_step_after_run = magic::TeleportStep::kHandleInput;
+  World second_world;
+
+  CHECK(magic::Update(first, first_world) == 0);
+  CHECK(magic::Update(second, second_world) == 0);
+  CHECK(first.teleport.step == magic::TeleportStep::kHandleInput);
+  CHECK(second.teleport.step == magic::TeleportStep::kInit);
+}
+
 TEST_CASE("F02600 live null state is reported rather than dereferenced",
           "[magic-terminal-live][F02600]") {
   const auto before = magic::RefusedMagicMenuCount();

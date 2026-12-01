@@ -289,7 +289,9 @@ class LiveHost final : public MenuHost {
     Refuse("Magic school dispatch is invalid");
     return std::nullopt;
   }
-  int RunTeleport(int init) override { return UpdateTeleportMenuLive(init); }
+  int RunTeleport(int init, TeleportMenuState& state) override {
+    return UpdateOwnedTeleportMenuLive(init, state);
+  }
   void SetActionSelection(std::int32_t action) override {
     VS::Menu::Framework::actionSelection.execute_ability = action;
   }

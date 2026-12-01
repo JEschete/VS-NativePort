@@ -5,9 +5,11 @@
 // to the game state, keeping the original call shapes for the legacy callers.
 // NOLINTNEXTLINE(readability-identifier-naming): established subsystem API.
 namespace VS::Menu::Magic {
+struct TeleportMenuState;
 // decomp: MENU0.PRG teleportMenu (src/MENU/MENU0.PRG/15AC.c:23; was
 // _teleportMenu). Returns the packed destination word vs_menu0_exec expects.
 int UpdateTeleportMenuLive(int init);
+int UpdateOwnedTeleportMenuLive(int init, TeleportMenuState& state);
 // decomp: MENU0.PRG setMenuHeader (src/MENU/MENU0.PRG/15AC.c:148; was
 // _setMenuHeader).
 void CreateHeaderLive();

@@ -117,7 +117,7 @@ std::optional<int> RunSelection(ScreenState& state, MenuHost& host,
     }
   } else if (selected == static_cast<int>(kSchoolCount)) {
     state.step = kTeleport;
-    host.RunTeleport(1);
+    host.RunTeleport(1, state.teleport);
   } else {
     host.Refuse("Magic selected school is out of range");
     return std::nullopt;
@@ -203,7 +203,7 @@ std::optional<int> Update(ScreenState& state, MenuHost& host) {
     case kSubmenu:
       return HandleSubmenu(state, host);
     case kTeleport: {
-      const int result = host.RunTeleport(0);
+      const int result = host.RunTeleport(0, state.teleport);
       if (result > 0) {
         host.SetSelectionKind(kTeleportSelectionKind);
         host.SetActionSelection(result - 1);
