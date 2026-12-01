@@ -314,6 +314,9 @@ constexpr std::array<std::uint32_t, kSubmenuStateCount> kMenuFiles = {
 };
 
 State frameworkState;
+// The framework-owned screens (Screen.hpp); InitGameInterface and a scene
+// change destroy them.
+OwnedScreen<break_arts::Screen> breakArtsScreen;
 
 // The item lists' blocks and their entry counts.
 struct TrackedItems {
@@ -451,9 +454,6 @@ void ResetLoadedSubmenu(int lba) {
       Magic::ResetMagicMenusLiveState();
       Magic::ResetTeleportMenuLiveState();
       break;
-    case Locate("MENU/MENU1.PRG").lba:
-      break_arts::ResetLiveStatics();
-      break;
     case Locate("MENU/MENU2.PRG").lba:
       VS::Boot::ResetMenu2Statics();
       break;
@@ -486,6 +486,7 @@ void ResetLoadedSubmenu(int lba) {
     case Locate("MENU/MENUF.PRG").lba:
       VS::Boot::ResetMenufStatics();
       break;
+    case Locate("MENU/MENU1.PRG").lba:
     case Locate("MENU/MENU7.PRG").lba:
     case Locate("MENU/MENU8.PRG").lba:
     case Locate("MENU/MENUA.PRG").lba:
@@ -985,14 +986,19 @@ class LiveHost final : public Host {
   }
 
   int RunSubmenu(Submenu submenu, int state_index) override {
+    if (submenu == Submenu::kBreakArts) {
+      // The owned screen runs on this call's typed state, with no callout.
+      const Tables tables = LiveTables();
+      Context ctx{.state = frameworkState, .host = *this, .tables = tables};
+      return break_arts::RunScreen(ctx, breakArtsScreen,
+                                   state_index & kSubmenuStateMask);
+    }
     char& state = submenuStates[state_index & kSubmenuStateMask];
     auto* const bytes = reinterpret_cast<std::uint8_t*>(&state);
     const CallOutScope scope;
     switch (submenu) {
       case Submenu::kMagic:
         return Magic::UpdateLive(bytes);
-      case Submenu::kBreakArts:
-        return VS::Menu::break_arts::UpdateLive(bytes);
       case Submenu::kBattleAbilities:
         return BattleAbilities::LiveUpdateAbilityScreen(bytes);
       case Submenu::kInventory:
@@ -1025,9 +1031,13 @@ class LiveHost final : public Host {
         return VS::Menu::Files::UpdateLiveContainerSave(state);
       case Submenu::kGameOver:
         return VS::Menu::Files::UpdateLiveGameOver(*bytes);
+      case Submenu::kBreakArts:
+        break;
     }
     return 0;
   }
+
+  void DestroyScreens() override { breakArtsScreen.Destroy(); }
 
   void BindInventoryViews() override {
     VS::Items::InventoryContents& inventory = VS::Items::inventory;
@@ -1344,6 +1354,18 @@ void InitLiveGameInterface(void* interface_texture) {
 void ResumeLiveAfterActionSelection() {
   LiveCall call;
   ResumeAfterActionSelection(call.Ctx());
+}
+
+void DestroyLiveMenuScreens() { breakArtsScreen.Destroy(); }
+
+int RunLiveSubmenu(int submenu, int state_index) {
+  if (submenu < 0 || submenu > static_cast<int>(Submenu::kManual)) {
+    VS::Core::LogWarn("menu.framework", "submenu {} is not a main-menu screen",
+                      submenu);
+    return 0;
+  }
+  LiveCall call;
+  return call.Ctx().host.RunSubmenu(static_cast<Submenu>(submenu), state_index);
 }
 
 int LiveActionRestrictionFlags(int mode) {

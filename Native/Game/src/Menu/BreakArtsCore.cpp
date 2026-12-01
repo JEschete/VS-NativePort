@@ -45,9 +45,6 @@ constexpr int kPackedCoordinateBits = 16;
 constexpr int kWeaponTypeMask = 0xF;
 constexpr std::uint32_t kPackedCoordinateMask = 0xFFFFU;
 constexpr int kForceCursorMemoryFlag = 0x10;
-constexpr int kBreakArtExecuteType = 5;
-constexpr int kBreakArtSelectionKind = 6;
-constexpr int kBattleMenu = 2;
 constexpr int kMenuSelectionConfirm = 0;
 constexpr int kMenuSelectionQuit = -2;
 constexpr int kMenuSelectionBack = 0xFFFF;
@@ -341,7 +338,7 @@ int SetArtListTitle(int type_cursor_memory, Context& context) {
 std::optional<int> InitializeArtListRows(Context& context) {
   ArtListState& state = context.state.art_list;
   Host& host = context.host;
-  if (!host.ShortcutInvoked() && !host.RowsIdle()) {
+  if (!context.state.entry.shortcut && !host.RowsIdle()) {
     return std::nullopt;
   }
   if (!WeaponTypeIsValid(host, state.weapon_type)) {
@@ -352,12 +349,12 @@ std::optional<int> InitializeArtListRows(Context& context) {
   if (!BuildArtRows(context, rows, row_count)) {
     return 0;
   }
-  if ((host.ActionRestrictions() & kActionRestrictionMask) != 0) {
+  if ((context.state.entry.action_restrictions & kActionRestrictionMask) != 0) {
     for (std::size_t row = 0; row < row_count && row < kArtCount; ++row) {
       rows[row].type |= 1;
     }
   }
-  if (!host.ShortcutInvoked()) {
+  if (!context.state.entry.shortcut) {
     const std::uint16_t name = host.ViewArtsNameOffset();
     const std::uint16_t description = host.ViewArtsDescriptionOffset();
     if (!ValidMenuOffset(host, name) || !ValidMenuOffset(host, description) ||
@@ -411,7 +408,7 @@ std::optional<int> WaitForArtSelection(Context& context) {
         return 0;
       }
       state.selected_row = state.action_ids[selected];
-    } else if (host.ShortcutInvoked()) {
+    } else if (context.state.entry.shortcut) {
       state.selected_row = kMenuSelectionQuit;
     }
     if (state.selected_row == kMenuSelectionBack) {
@@ -640,13 +637,15 @@ void CreateHeader(Host& host) {
 
 // decomp: MENU1.PRG vs_menu1_exec (src/MENU/MENU1.PRG/30.c:361).
 namespace {
-int InitializeArtsMenu(Context& context, std::uint8_t& step,
-                       bool read_equipped_category) {
+using Framework::ScreenOutcome;
+
+void InitializeArtsMenu(Context& context, ScreenStep& step,
+                        bool read_equipped_category) {
   State& state = context.state;
   Host& host = context.host;
   if (read_equipped_category) {
     if (!host.RowsIdle()) {
-      return 0;
+      return;
     }
     host.InitializeInformationBox();
     const std::optional<int> equipped = host.EquippedWeaponCategory();
@@ -654,23 +653,22 @@ int InitializeArtsMenu(Context& context, std::uint8_t& step,
       if (!equipped) {
         host.Refuse("Break Arts equipped weapon category is unavailable");
       }
-      return 0;
+      return;
     }
     state.update_weapon_type = *equipped;
   }
   UpdateArtList(state.update_weapon_type, context);
-  step = static_cast<std::uint8_t>(ScreenStep::kArtsMenu);
-  return 0;
+  step = ScreenStep::kArtsMenu;
 }
 
-void InitializeArtsMenuWithTitle(Context& context, std::uint8_t& step) {
+void InitializeArtsMenuWithTitle(Context& context, ScreenStep& step) {
   CreateHeader(context.host);
   UpdateArtList(context.state.update_weapon_type | kForceCursorMemoryFlag,
                 context);
-  step = static_cast<std::uint8_t>(ScreenStep::kArtsMenu);
+  step = ScreenStep::kArtsMenu;
 }
 
-void HandleArtsMenu(Context& context, std::uint8_t& step) {
+void HandleArtsMenu(Context& context, ScreenStep& step) {
   Host& host = context.host;
   const int selected = UpdateArtList(0, context);
   if (selected == kMenuSelectionConfirm) {
@@ -678,23 +676,22 @@ void HandleArtsMenu(Context& context, std::uint8_t& step) {
   }
   if (selected > 0) {
     if (selected == kMenuSelectionBack) {
-      step = static_cast<std::uint8_t>(ScreenStep::kWeaponCategoryMenu);
+      step = ScreenStep::kWeaponCategoryMenu;
       UpdateWeaponCategories(1, context);
     } else if (selected < kActionNameCount) {
-      host.SetActionSelection(static_cast<std::uint16_t>(selected));
-      host.SetExecuteAbilityType(kBreakArtExecuteType);
-      step = static_cast<std::uint8_t>(ScreenStep::kExecuteArt);
+      context.state.selected_action = static_cast<std::uint16_t>(selected);
+      step = ScreenStep::kExecuteArt;
     } else {
       host.Refuse("Break Arts returned an invalid action selection");
     }
   } else if (selected != kMenuSelectionQuit) {
-    step = static_cast<std::uint8_t>(ScreenStep::kExitToMainMenu);
+    step = ScreenStep::kExitToMainMenu;
   } else {
-    step = static_cast<std::uint8_t>(ScreenStep::kExit);
+    step = ScreenStep::kExit;
   }
 }
 
-void HandleWeaponCategoryMenu(Context& context, std::uint8_t& step) {
+void HandleWeaponCategoryMenu(Context& context, ScreenStep& step) {
   State& state = context.state;
   Host& host = context.host;
   const int row = UpdateWeaponCategories(0, context);
@@ -702,59 +699,42 @@ void HandleWeaponCategoryMenu(Context& context, std::uint8_t& step) {
     return;
   }
   if (row == kMenuSelectionQuit) {
-    step = static_cast<std::uint8_t>(ScreenStep::kExit);
+    step = ScreenStep::kExit;
   } else if (row > 0 && row <= static_cast<int>(kCategoryCount)) {
     state.update_weapon_type = row;
-    step = static_cast<std::uint8_t>(ScreenStep::kArtsInit);
+    step = ScreenStep::kArtsInit;
   } else if (row > static_cast<int>(kCategoryCount)) {
     host.Refuse("Break Arts category selection exceeds 10");
   } else {
-    step = static_cast<std::uint8_t>(ScreenStep::kArtsInit);
+    step = ScreenStep::kArtsInit;
   }
 }
 
-int ExitToMainMenu(Context& context, std::uint8_t& step) {
+// The original's three exits wait for the rows to settle; the return and the
+// close dismiss the information box first, while an art keeps it.
+ScreenOutcome Leave(Context& context, ScreenStep& step, ScreenOutcome outcome,
+                    bool dismiss) {
   Host& host = context.host;
-  host.DismissInformationBox();
-  host.SetCommandLabel(Framework::MenuCommand::kNone);
-  if (host.RowsIdle()) {
-    step = static_cast<std::uint8_t>(ScreenStep::kNone);
-    return 1;
+  if (dismiss) {
+    host.DismissInformationBox();
+    host.SetCommandLabel(Framework::MenuCommand::kNone);
   }
-  return 0;
-}
-
-int ExecuteArt(Context& context, std::uint8_t& step) {
-  Host& host = context.host;
   if (!host.RowsIdle()) {
-    return 0;
+    return ScreenOutcome::kRunning;
   }
-  host.SetSelectionKind(kBreakArtSelectionKind);
-  host.SetReturnState(host.CurrentMenu());
-  host.SetCurrentMenu(kBattleMenu);
-  step = static_cast<std::uint8_t>(ScreenStep::kNone);
-  return 1;
-}
-
-int ExitBreakArts(Context& context, std::uint8_t& step) {
-  Host& host = context.host;
-  host.DismissInformationBox();
-  host.SetCommandLabel(Framework::MenuCommand::kNone);
-  if (!host.RowsIdle()) {
-    return 0;
-  }
-  host.SetCurrentMenu(kBattleMenu);
-  step = static_cast<std::uint8_t>(ScreenStep::kNone);
-  return 1;
+  step = ScreenStep::kNone;
+  return outcome;
 }
 }  // namespace
 
-int Update(Context& context, std::uint8_t& step) {
-  switch (static_cast<ScreenStep>(step)) {
+ScreenOutcome Update(Context& context, ScreenStep& step) {
+  switch (step) {
     case ScreenStep::kInit:
-      return InitializeArtsMenu(context, step, true);
+      InitializeArtsMenu(context, step, true);
+      break;
     case ScreenStep::kArtsInit:
-      return InitializeArtsMenu(context, step, false);
+      InitializeArtsMenu(context, step, false);
+      break;
     case ScreenStep::kArtsInitWithTitle:
       InitializeArtsMenuWithTitle(context, step);
       break;
@@ -765,15 +745,36 @@ int Update(Context& context, std::uint8_t& step) {
       HandleWeaponCategoryMenu(context, step);
       break;
     case ScreenStep::kExitToMainMenu:
-      return ExitToMainMenu(context, step);
+      return Leave(context, step, ScreenOutcome::kReturn, true);
     case ScreenStep::kExecuteArt:
-      return ExecuteArt(context, step);
+      return Leave(context, step, ScreenOutcome::kExecuteAction, false);
     case ScreenStep::kExit:
-      return ExitBreakArts(context, step);
+      return Leave(context, step, ScreenOutcome::kClose, true);
     case ScreenStep::kNone:
     default:
       break;
   }
-  return 0;
+  return ScreenOutcome::kRunning;
+}
+
+ScreenOutcome Screen::Update(Host& host) {
+  if (suspended_) {
+    return ScreenOutcome::kRunning;
+  }
+  Context context{.state = state_, .host = host};
+  const ScreenOutcome outcome = break_arts::Update(context, step_);
+  if (outcome == ScreenOutcome::kExecuteAction) {
+    suspended_ = true;
+  }
+  return outcome;
+}
+
+bool Screen::Resume() {
+  if (!suspended_) {
+    return false;
+  }
+  suspended_ = false;
+  step_ = ScreenStep::kArtsInitWithTitle;
+  return true;
 }
 }  // namespace VS::Menu::break_arts

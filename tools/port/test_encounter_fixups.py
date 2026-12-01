@@ -5068,7 +5068,7 @@ VS::Core::Memory::CopyAlignedWords(s1, VS::Field::gimmickInstances[arg0->dataAdd
         self.assertNotIn("spell_level_ordering_table", source)
         self.assertNotRegex(source, r"\b(?:LegacyGpu_Handle|GpuHandle)\b")
 
-    def test_break_art_menu_reserves_navigation_and_matching_reset_storage(self):
+    def test_break_art_menu_reserves_navigation_and_owns_its_screen(self):
         root = Path(__file__).resolve().parents[2]
         # The copied BreakArts.h/.cpp pair is gone (#441); its string table lives in BreakArtsLive.
         self.assertFalse((root / "Native/Game/src/Menu/BreakArts.cpp").exists())
@@ -5083,14 +5083,23 @@ VS::Core::Memory::CopyAlignedWords(s1, VS::Field::gimmickInstances[arg0->dataAdd
         core = (root / "Native/Game/include/Menu/BreakArts.hpp").read_text()
         self.assertIn("kMaxArtRows = kArtCount + 1;", core)
         self.assertIn("std::array<std::uint16_t, kMaxArtRows> action_ids{}", core)
+        self.assertIn("class Screen {", core)
 
+        # The framework owns one screen instance (#60): no global state, no
+        # live wrappers and no module symbols re-enter the bridge.
         live = (root / "Native/Game/src/Menu/BreakArtsLive.cpp").read_text()
-        self.assertIn("void ResetLiveStatics() { breakArtsState = {}; }", live)
+        self.assertNotIn("breakArtsState", live)
+        self.assertNotIn("FrameworkLive.hpp", live)
         self.assertNotIn("Menu_BreakArts_artListActionIds", live)
         self.assertNotIn("Menu_BreakArts_ResetMenu1Statics", live)
+        framework = (root / "Native/Game/src/Menu/Framework/FrameworkLive.cpp").read_text()
+        self.assertIn("OwnedScreen<break_arts::Screen> breakArtsScreen;", framework)
+        self.assertIn("break_arts::RunScreen(ctx, breakArtsScreen,", framework)
+        pointers = (root / "Native/Game/src/Boot/ModulePointers.cpp").read_text()
+        self.assertNotIn("break_arts::", pointers)
         cursor_tests = (root / "Native/Tests/src/CursorMemoryTests.cpp").read_text()
         self.assertIn("Four learned Break Arts preserve their navigation row", cursor_tests)
-        self.assertIn("ResetLiveStatics()", cursor_tests)
+        self.assertIn("RunLiveSubmenu(", cursor_tests)
 
     def test_encounter_trace_uses_action_actor_not_targeting_mode(self):
         root = Path(__file__).resolve().parents[2]

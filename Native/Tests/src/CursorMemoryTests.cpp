@@ -136,6 +136,8 @@ struct PuzzleOptionsFixture {
 };
 
 struct BreakArtMenuFixture {
+  static constexpr int kStateIndex = 2;
+
   CursorFixture rows;
   std::array<std::uint16_t, VS::Menu::break_arts::kMenuStringHalfwords>
       saved_strings = std::to_array(VS::Menu::break_arts::strings);
@@ -148,6 +150,11 @@ struct BreakArtMenuFixture {
       VS::Menu::Framework::actionRestrictions;
   decltype(VS::Menu::Framework::displayActionCost) saved_cost =
       VS::Menu::Framework::displayActionCost;
+  VS::Menu::Framework::LiveMenuControl saved_control =
+      VS::Menu::Framework::menuState;
+  VS::Menu::Framework::ActionSelection saved_selection =
+      VS::Menu::Framework::actionSelection;
+  char saved_state = VS::Menu::Framework::submenuStates[kStateIndex];
   VS::Battle::Actor actor{};
   VS::Battle::ActorStats stats{};
   int category;
@@ -158,7 +165,7 @@ struct BreakArtMenuFixture {
       : category(weapon_category),
         first_action(kActionIdDaggerArtOne + (category - 1) * 4),
         saved_arts(VS::State::artsStatus.arts_learned[category % 10]) {
-    VS::Menu::break_arts::ResetLiveStatics();
+    VS::Menu::Framework::DestroyLiveMenuScreens();
     std::fill_n(VS::Menu::break_arts::strings, saved_strings.size(), 0xE7E7);
     std::fill_n(VS::Menu::break_arts::strings, 72, 96);
     VS::Menu::break_arts::strings[96] = 0;
@@ -185,7 +192,10 @@ struct BreakArtMenuFixture {
   }
 
   ~BreakArtMenuFixture() {
-    VS::Menu::break_arts::ResetLiveStatics();
+    VS::Menu::Framework::DestroyLiveMenuScreens();
+    VS::Menu::Framework::menuState = saved_control;
+    VS::Menu::Framework::actionSelection = saved_selection;
+    VS::Menu::Framework::submenuStates[kStateIndex] = saved_state;
     std::copy(saved_strings.begin(), saved_strings.end(),
               VS::Menu::break_arts::strings);
     std::copy(saved_actions.begin(), saved_actions.end(),
@@ -204,18 +214,43 @@ struct BreakArtMenuFixture {
     }
   }
 
-  void Open() {
-    REQUIRE(VS::Menu::break_arts::UpdateArtListLive(category) == 0);
-    FinishRowAnimations();
-    REQUIRE(VS::Menu::break_arts::UpdateArtListLive(0) == 0);
+  // One framework frame of the Break Arts screen in submenu state 2.
+  static int RunFrame() {
+    return VS::Menu::Framework::RunLiveSubmenu(
+        static_cast<int>(VS::Menu::Framework::Submenu::kBreakArts),
+        kStateIndex);
   }
 
-  int SelectRow(int row) {
+  static VS::Menu::break_arts::ScreenStep Step() {
+    return static_cast<VS::Menu::break_arts::ScreenStep>(
+        static_cast<std::uint8_t>(
+            VS::Menu::Framework::submenuStates[kStateIndex]));
+  }
+
+  // Enters the screen: the first frame titles the equipped category's arts,
+  // etween runs before the rows are created on the second.
+  template <class Between>
+  void Open(Between between) {
+    VS::Menu::Framework::submenuStates[kStateIndex] =
+        static_cast<char>(VS::Menu::break_arts::ScreenStep::kInit);
+    REQUIRE(RunFrame() == 0);
+    REQUIRE(Step() == VS::Menu::break_arts::ScreenStep::kArtsMenu);
+    between();
+    FinishRowAnimations();
+    REQUIRE(RunFrame() == 0);
+  }
+  void Open() {
+    Open([] {});
+  }
+
+  // Chooses a row and runs until the screen leaves its art list.
+  VS::Menu::break_arts::ScreenStep SelectRow(int row) {
     VS::Menu::Framework::selectedRow = row;
     VS::Menu::Framework::CloseLiveRowsAndRememberCursor();
-    REQUIRE(VS::Menu::break_arts::UpdateArtListLive(0) == 0);
+    REQUIRE(RunFrame() == 0);
     FinishRowAnimations();
-    return VS::Menu::break_arts::UpdateArtListLive(0);
+    REQUIRE(RunFrame() == 0);
+    return Step();
   }
 };
 
@@ -1192,14 +1227,16 @@ TEST_CASE(
   const auto cursor_memory = static_cast<std::uint8_t>((flags >> 2) & 1);
   BreakArtMenuFixture fixture(category);
   VS::Menu::Framework::shortcutInvoked = shortcut;
-  if (!equipped) {
-    fixture.actor.equipped_weapon_category =
-        static_cast<std::uint8_t>(category % 10 + 1);
-  }
   VS::Input::settings.cursor_memory = cursor_memory;
   VS::Menu::Framework::menuMemory
       .cursor_memories[static_cast<std::size_t>(category + 11) * 2] = 3;
-  fixture.Open();
+  // Another equipped weapon disables the listed category's arts.
+  fixture.Open([&] {
+    if (!equipped) {
+      fixture.actor.equipped_weapon_category =
+          static_cast<std::uint8_t>(category % 10 + 1);
+    }
+  });
   REQUIRE(VS::Menu::Framework::itemsText != nullptr);
   REQUIRE(VS::Menu::Framework::subMenuRowCount == (shortcut ? 4 : 5));
   REQUIRE(VS::Menu::Framework::LiveHighlightedRow() == (cursor_memory ? 3 : 0));
@@ -1212,7 +1249,8 @@ TEST_CASE(
   }
   if (!shortcut) {
     CHECK(rows[4].flags == 2);
-    CHECK(fixture.SelectRow(4) == 0xFFFF);
+    CHECK(fixture.SelectRow(4) ==
+          VS::Menu::break_arts::ScreenStep::kWeaponCategoryMenu);
   }
 }
 
@@ -1223,5 +1261,14 @@ TEST_CASE("The fourth learned Break Art remains an action in every category",
   BreakArtMenuFixture fixture(category);
   VS::Menu::Framework::shortcutInvoked = shortcut;
   fixture.Open();
-  CHECK(fixture.SelectRow(3) == fixture.first_action + 3);
+  REQUIRE(fixture.SelectRow(3) ==
+          VS::Menu::break_arts::ScreenStep::kExecuteArt);
+  fixture.FinishRowAnimations();
+  CHECK(BreakArtMenuFixture::RunFrame() == 1);
+  CHECK(VS::Menu::Framework::submenuStates[BreakArtMenuFixture::kStateIndex] ==
+        0);
+  CHECK(VS::Menu::Framework::ExecuteAbilityAction(
+            VS::Menu::Framework::actionSelection) == fixture.first_action + 3);
+  CHECK(VS::Menu::Framework::actionSelection.selection_kind ==
+        VS::Menu::break_arts::kSelectionKind);
 }

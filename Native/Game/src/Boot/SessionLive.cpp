@@ -44,6 +44,7 @@
 #include "Legacy/Psx.hpp"
 #include "Menu/BattleAbilitiesTerminalLive.hpp"
 #include "Menu/Framework/ActorPreviewLive.hpp"
+#include "Menu/Framework/FrameworkLive.hpp"
 #include "Menu/Inventory/InventoryTerminalLive.hpp"
 #include "Menu/Loot/LootTerminalLive.hpp"
 #include "Menu/MagicCostsLive.hpp"
@@ -147,6 +148,7 @@ class LiveSessionHost final : public SessionHost {
     Menu::Inventory::ResetInventoryTerminalSession();
     Menu::Magic::ResetMagicMenusLiveState();
     Menu::Magic::ResetTeleportMenuLiveState();
+    Menu::Framework::DestroyLiveMenuScreens();
     Menu::Status::ResetLiveLimbControllersModuleData();
     Menu::Status::ResetLiveTerminalControllersModuleData();
     Menu::Results::ResetLiveGameClearModuleData();

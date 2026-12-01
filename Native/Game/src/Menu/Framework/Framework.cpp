@@ -1174,6 +1174,38 @@ int ReturnFromSubmenu(Context& ctx, int packed_menu_state) {
   return 1;
 }
 
+int ApplyScreenExit(Context& ctx, int state_index, const ScreenExit& exit) {
+  if (state_index < 0 || static_cast<std::size_t>(state_index) >=
+                             ctx.state.submenu_states.size()) {
+    ctx.host.Refuse(
+        std::format("screen state {} outside the menu", state_index));
+    return 0;
+  }
+  if (exit.outcome == ScreenOutcome::kRunning) {
+    return 0;
+  }
+  ctx.state.submenu_states[static_cast<std::size_t>(state_index)] = 0;
+  MenuControl& control = ctx.state.control;
+  const auto menu = static_cast<std::uint8_t>(Entry(exit.screen) + 1);
+  switch (exit.outcome) {
+    case ScreenOutcome::kClose:
+      control.current_menu = menu;
+      break;
+    case ScreenOutcome::kExecuteAction:
+      SetExecuteAbility(ctx.state.action_selection, exit.action, 0);
+      ctx.state.action_selection.selection_kind = exit.selection_kind;
+      control.execute_ability_type = exit.resume_step;
+      control.return_state = control.current_menu;
+      control.current_menu = menu;
+      break;
+    case ScreenOutcome::kReturn:
+    case ScreenOutcome::kRunning:
+    default:
+      break;
+  }
+  return 1;
+}
+
 // decomp: MAINMENU.PRG vs_mainMenu_exec (src/MENU/MAINMENU.PRG/C48.c:334)
 void UpdateMainMenu(Context& ctx, int packed_menu_state) {
   ctx.host.BindInventoryViews();
@@ -1330,6 +1362,7 @@ void InitGameInterface(Context& ctx,
   ctx.state.control.current_menu = kMenuClosed;
   ctx.state.action_selection = ActionSelection{};
   ctx.state.submenu_states = {};
+  ctx.host.DestroyScreens();
   std::ranges::fill(ctx.host.MenuMemory(), std::uint8_t{0});
   if (interface_texture.size() < kInterfaceTextureBytes) {
     ctx.host.Refuse("interface texture shorter than its three images");

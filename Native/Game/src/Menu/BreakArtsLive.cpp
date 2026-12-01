@@ -24,9 +24,9 @@
 #include "Input/ControllerLiveState.hpp"
 #include "Menu/BreakArts.hpp"
 #include "Menu/Framework/Framework.hpp"
-#include "Menu/Framework/FrameworkLive.hpp"
-#include "Menu/Framework/FrameworkLiveState.hpp"
 #include "Menu/Framework/Menus.hpp"
+#include "Render/EncodedText.hpp"
+#include "Render/EncodedTextLive.hpp"
 #include "Render/GameFontLive.hpp"
 #include "State/Progress.hpp"
 
@@ -44,7 +44,6 @@ constexpr std::size_t kActionCount = 256;
 constexpr std::size_t kActionNameBytes = 24;
 constexpr std::size_t kAnimationCount = 11;
 constexpr int kMenuItemTargetPosition = 180;
-State breakArtsState{};
 
 char ToStorageChar(std::uint8_t value) { return std::bit_cast<char>(value); }
 
@@ -61,8 +60,76 @@ std::optional<std::span<const std::uint8_t>> NullTerminated(
       bytes, static_cast<std::size_t>(end - bytes) + 1);
 }
 
-class LiveHost final : public Host {
+// A text reference's string up to its NUL, and its table from the string to
+// the table's end: the row builder copies a fixed length from the start, as
+// the original read past a short name into the next record.
+struct ResolvedText {
+  std::span<const std::uint8_t> terminated;
+  std::span<const std::uint8_t> extent;
+};
+
+bool ValidAction(int action_id) {
+  return action_id >= 0 && static_cast<std::size_t>(action_id) < kActionCount;
+}
+
+template <class Table>
+std::span<const std::uint8_t> TableBytes(const Table& table) {
+  return {reinterpret_cast<const std::uint8_t*>(std::data(table)),
+          sizeof(table)};
+}
+
+std::optional<ResolvedText> Within(std::span<const std::uint8_t> table,
+                                   const void* start,
+                                   std::size_t terminator_limit) {
+  const auto offset = static_cast<std::size_t>(
+      static_cast<const std::uint8_t*>(start) - table.data());
+  const std::span<const std::uint8_t> extent = table.subspan(offset);
+  const auto terminated =
+      NullTerminated(extent.data(), std::min(terminator_limit, extent.size()));
+  if (!terminated) {
+    return std::nullopt;
+  }
+  return ResolvedText{.terminated = *terminated, .extent = extent};
+}
+
+std::optional<ResolvedText> Resolve(TextRef text) {
+  switch (text.kind) {
+    case TextKind::kMenuOffset: {
+      if (text.value >= std::size(strings)) {
+        return std::nullopt;
+      }
+      const auto table = TableBytes(strings);
+      return Within(table, &strings[text.value], table.size());
+    }
+    case TextKind::kActionName: {
+      if (!ValidAction(text.value)) {
+        return std::nullopt;
+      }
+      return Within(TableBytes(VS::Battle::actionDefinitions),
+                    VS::Battle::actionDefinitions[text.value].name.data(),
+                    kActionNameBytes);
+    }
+    case TextKind::kBattleMenuIndex: {
+      const auto size = std::size(VS::Menu::menuStrings);
+      if (text.value >= size || VS::Menu::menuStrings[text.value] >= size) {
+        return std::nullopt;
+      }
+      const auto table = TableBytes(VS::Menu::menuStrings);
+      return Within(table,
+                    &VS::Menu::menuStrings[VS::Menu::menuStrings[text.value]],
+                    table.size());
+    }
+  }
+  return std::nullopt;
+}
+
+// The Break Arts screen's view of the menu framework it runs in: typed
+// framework calls on the framework's own context, never the live wrappers
+// (their scope would reload the menu state the caller already holds).
+class FrameworkHost final : public Host {
  public:
+  explicit FrameworkHost(Framework::Context& ctx) : ctx_(ctx) {}
+
   void Refuse(std::string_view reason) override {
     VS::Core::LogWarn("menu.break_arts", "{}", reason);
   }
@@ -142,20 +209,15 @@ class LiveHost final : public Host {
   void SetCursorMemory(std::uint8_t value) override {
     VS::Input::settings.cursor_memory = ToStorageChar(value);
   }
-  std::uint32_t ActionRestrictions() override {
-    return static_cast<std::uint32_t>(VS::Menu::Framework::actionRestrictions);
-  }
-  bool ShortcutInvoked() override {
-    return VS::Menu::Framework::shortcutInvoked != 0;
-  }
-  bool RowsIdle() override { return Framework::AreLiveMenuRowsIdle() != 0; }
-  int SelectedRow() override { return Framework::LiveSelectedRow(); }
-  int HighlightedRow() override { return Framework::LiveHighlightedRow(); }
+  bool RowsIdle() override { return Framework::AreMenuRowsIdle(ctx_); }
+  int SelectedRow() override { return Framework::GetSelectedRow(ctx_); }
+  int HighlightedRow() override { return Framework::HighlightedRow(ctx_); }
   std::span<const std::uint8_t> AnimationIndices() override {
-    return {VS::Menu::Framework::animationIndices, kAnimationCount};
+    return std::span(VS::Menu::Framework::animationIndices)
+        .first(kAnimationCount);
   }
   std::span<const std::uint8_t> RowAnimationSteps() override {
-    return VS::Menu::Framework::rowAnimationSteps;
+    return ctx_.tables.row_animation_steps;
   }
 
   bool SetMenuItem(const RowPlacement& placement, TextRef text) override {
@@ -164,13 +226,21 @@ class LiveHost final : public Host {
       Refuse("Break Arts menu item text is unavailable or unterminated");
       return false;
     }
-    Framework::MenuRow& row = Framework::SetLiveMenuItemText(
-        {.row = placement.row,
-         .x = placement.x,
-         .y = placement.y,
-         .w = placement.width,
-         .background_width = placement.background_width},
-        *value);
+    // The framework reads up to its row terminator; a string that ends at
+    // its NUL reads terminators after it.
+    std::array<std::uint8_t, VS::Render::kTrustedEncodedTextBytes> copy{};
+    copy.fill(static_cast<std::uint8_t>(VS::Render::kTextTerminator));
+    std::copy_n(value->terminated.begin(),
+                std::min(value->terminated.size(), copy.size() - 1),
+                copy.begin());
+    Framework::MenuRow& row =
+        Framework::SetMenuItem(ctx_,
+                               {.row = placement.row,
+                                .x = placement.x,
+                                .y = placement.y,
+                                .w = placement.width,
+                                .background_width = placement.background_width},
+                               copy);
     row.state = Framework::RowState::kSlideX;
     row.target0 = kMenuItemTargetPosition;
     row.selected = 1;
@@ -184,8 +254,8 @@ class LiveHost final : public Host {
       Refuse("Break Arts row count exceeds the live row buffer");
       return false;
     }
-    std::array<char*, kCategoryCount * 2> row_text{};
-    std::array<int, kCategoryCount> types{};
+    std::array<Framework::RowText, kCategoryCount> texts{};
+    std::array<std::int32_t, kCategoryCount> types{};
     for (std::size_t i = 0; i < rows.size(); ++i) {
       const auto name = Resolve(rows[i].name);
       const auto description = Resolve(rows[i].description);
@@ -193,20 +263,20 @@ class LiveHost final : public Host {
         Refuse("Break Arts row text is unavailable or unterminated");
         return false;
       }
-      row_text[i * 2] =
-          reinterpret_cast<char*>(const_cast<std::uint8_t*>(name->data()));
-      row_text[i * 2 + 1] = reinterpret_cast<char*>(
-          const_cast<std::uint8_t*>(description->data()));
+      texts[i] = {.name = name->extent, .description = description->extent};
       types[i] = rows[i].type;
     }
-    Framework::CreateLiveMenuRows(static_cast<int>(rows.size()), row_info,
-                                  row_text.data(), types.data());
+    Framework::CreateMenuRows(ctx_, static_cast<int>(rows.size()), row_info,
+                              std::span(texts).first(rows.size()),
+                              std::span(types).first(rows.size()));
     return true;
   }
   void SetActionCostText(int index, std::string_view text, int x,
                          int disabled) override {
-    const std::string terminated(text);
-    Framework::SetLiveActionCostText(index, terminated.c_str(), x, disabled);
+    std::array<std::uint8_t, Framework::kTextHeaderBytes> copy{};
+    std::copy_n(text.begin(), std::min(text.size(), copy.size() - 1),
+                copy.begin());
+    Framework::SetActionCostText(ctx_, index, copy, x, disabled);
   }
   void DrawCompactText(std::string_view text, std::uint32_t position) override {
     const std::string terminated(text);
@@ -214,133 +284,84 @@ class LiveHost final : public Host {
                                 nullptr);
   }
   void SetDisplayActionCost(int enabled) override {
-    VS::Menu::Framework::displayActionCost = static_cast<char>(enabled);
+    ctx_.state.main_menu.display_action_cost =
+        static_cast<std::uint8_t>(enabled);
   }
   void ClearRowsExcept(int row) override {
-    Framework::ClearLiveMenuExcept(row);
+    Framework::ClearMenuExcept(ctx_, row);
   }
   void DismissInformationBox() override {
-    Framework::DismissLiveInformationBox();
+    Framework::DismissInformationBox(ctx_);
   }
   void InitializeInformationBox() override {
-    Framework::InitializeLiveInformationBox();
+    Framework::InitializeInformationBox(ctx_);
   }
   void SetCommandLabel(Framework::MenuCommand command) override {
-    Framework::SetLiveCommandLabel(command);
-  }
-  void SetActionSelection(std::uint16_t action_id) override {
-    VS::Menu::Framework::actionSelection.execute_ability = action_id;
-  }
-  void SetExecuteAbilityType(std::uint8_t type) override {
-    VS::Menu::Framework::menuState.control.execute_ability_type = type;
-  }
-  std::uint8_t CurrentMenu() override {
-    return VS::Menu::Framework::menuState.control.current_menu;
-  }
-  void SetCurrentMenu(std::uint8_t menu) override {
-    VS::Menu::Framework::menuState.control.current_menu = menu;
-  }
-  void SetReturnState(std::uint8_t state) override {
-    VS::Menu::Framework::menuState.control.return_state = state;
-  }
-  void SetSelectionKind(std::int16_t kind) override {
-    VS::Menu::Framework::actionSelection.selection_kind = kind;
+    Framework::SetCommandLabel(ctx_, command);
   }
 
  private:
-  static bool ValidAction(int action_id) {
-    return action_id >= 0 && static_cast<std::size_t>(action_id) < kActionCount;
-  }
-
-  std::optional<std::span<const std::uint8_t>> Resolve(TextRef text) {
-    switch (text.kind) {
-      case TextKind::kMenuOffset: {
-        const auto size = std::size(strings);
-        if (text.value >= size) {
-          return std::nullopt;
-        }
-        const auto* const bytes =
-            reinterpret_cast<const std::uint8_t*>(&strings[text.value]);
-        const std::size_t remaining = (size - text.value) * sizeof(strings[0]);
-        return NullTerminated(bytes, remaining);
-      }
-      case TextKind::kActionName:
-        if (!ValidAction(text.value)) {
-          return std::nullopt;
-        }
-        return NullTerminated(
-            reinterpret_cast<const std::uint8_t*>(
-                VS::Battle::actionDefinitions[text.value].name.data()),
-            kActionNameBytes);
-      case TextKind::kBattleMenuIndex: {
-        const auto size = std::size(VS::Menu::menuStrings);
-        if (text.value >= size || VS::Menu::menuStrings[text.value] >= size) {
-          return std::nullopt;
-        }
-        const std::uint16_t offset = VS::Menu::menuStrings[text.value];
-        const auto* const bytes = reinterpret_cast<const std::uint8_t*>(
-            &VS::Menu::menuStrings[offset]);
-        const std::size_t remaining =
-            (size - offset) * sizeof(VS::Menu::menuStrings[0]);
-        return NullTerminated(bytes, remaining);
-      }
-    }
-    return std::nullopt;
-  }
+  Framework::Context& ctx_;
 };
 
+int Close(Framework::Context& ctx, Framework::OwnedScreen<Screen>& screen,
+          int state_index) {
+  screen.Destroy();
+  return Framework::ApplyScreenExit(
+      ctx, state_index,
+      {.outcome = Framework::ScreenOutcome::kClose,
+       .screen = Framework::Submenu::kBreakArts});
+}
 }  // namespace
 
-// decomp: MENU1.PRG setHPCost (src/MENU/MENU1.PRG/30.c:16; was _setHPCost).
-void SetHpCostLive(int action_id) {
-  LiveHost host;
-  SetHpCost(action_id, host);
-}
-
-// decomp: MENU1.PRG setNextArtUnlockPointsRemaining
-// (src/MENU/MENU1.PRG/30.c:48; was _setNextArtUnlockPointsRemaining).
-void DrawNextUnlockPointsLive(int x_offset, int weapon_category, int row) {
-  LiveHost host;
-  DrawNextUnlockPoints(x_offset, weapon_category, row, host);
-}
-
-// decomp: MENU1.PRG weaponArtsMenu (src/MENU/MENU1.PRG/30.c:107; was
-// _weaponArtsMenu).
-int UpdateArtListLive(int type_cursor_memory) {
-  LiveHost host;
-  Context context{.state = breakArtsState, .host = host};
-  return UpdateArtList(type_cursor_memory, context);
-}
-
-// decomp: MENU1.PRG weaponCategoriesMenu
-// (src/MENU/MENU1.PRG/30.c:269; was _weaponCategoriesMenu).
-int UpdateWeaponCategoriesLive(int initialize) {
-  LiveHost host;
-  Context context{.state = breakArtsState, .host = host};
-  return UpdateWeaponCategories(initialize, context);
-}
-
-// decomp: MENU1.PRG setMenuHeader (src/MENU/MENU1.PRG/30.c:347; was
-// _setMenuHeader).
-void CreateHeaderLive() {
-  LiveHost host;
-  CreateHeader(host);
-}
-
 // decomp: MENU1.PRG vs_menu1_exec (src/MENU/MENU1.PRG/30.c:361).
-int UpdateLive(std::uint8_t* step) {
-  if (step == nullptr) {
-    LiveHost host;
-    host.Refuse("Break Arts update state pointer is null");
+int RunScreen(Framework::Context& ctx, Framework::OwnedScreen<Screen>& screen,
+              int state_index) {
+  if (state_index < 0 || static_cast<std::size_t>(state_index) >=
+                             ctx.state.submenu_states.size()) {
+    VS::Core::LogWarn("menu.break_arts", "Break Arts state {} outside the menu",
+                      state_index);
     return 0;
   }
-  if (*step == static_cast<std::uint8_t>(ScreenStep::kInit)) {
-    breakArtsState = {};
+  std::uint8_t& byte =
+      ctx.state.submenu_states[static_cast<std::size_t>(state_index)];
+  const auto step = static_cast<ScreenStep>(byte);
+  if (step == ScreenStep::kNone) {
+    return 0;
   }
-  LiveHost host;
-  Context context{.state = breakArtsState, .host = host};
-  return Update(context, *step);
+  Screen* current = screen.Get();
+  if (step == ScreenStep::kInit &&
+      (current == nullptr || current->Suspended() ||
+       current->Step() != ScreenStep::kInit)) {
+    current = &screen.Enter(EntryFacts{
+        .shortcut = ctx.state.shortcut_invoked != 0,
+        .action_restrictions =
+            static_cast<std::uint32_t>(ctx.state.action_restrictions)});
+  } else if (step == ScreenStep::kArtsInitWithTitle && current != nullptr &&
+             current->Suspended()) {
+    current->Resume();
+  } else if (current == nullptr || current->Suspended() ||
+             current->Step() != step) {
+    VS::Core::LogWarn("menu.break_arts",
+                      "Break Arts state {} does not match its screen", byte);
+    return Close(ctx, screen, state_index);
+  }
+  FrameworkHost host(ctx);
+  const Framework::ScreenOutcome outcome = current->Update(host);
+  if (outcome == Framework::ScreenOutcome::kRunning) {
+    byte = static_cast<std::uint8_t>(current->Step());
+    return 0;
+  }
+  const std::uint16_t action = current->SelectedAction();
+  if (outcome != Framework::ScreenOutcome::kExecuteAction) {
+    screen.Destroy();
+  }
+  return Framework::ApplyScreenExit(
+      ctx, state_index,
+      {.outcome = outcome,
+       .screen = Framework::Submenu::kBreakArts,
+       .action = action,
+       .resume_step = static_cast<std::uint8_t>(ScreenStep::kArtsInitWithTitle),
+       .selection_kind = kSelectionKind});
 }
-
-void ResetLiveStatics() { breakArtsState = {}; }
 }  // namespace VS::Menu::break_arts

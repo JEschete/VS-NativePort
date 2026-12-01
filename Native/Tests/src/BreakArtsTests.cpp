@@ -1,6 +1,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <initializer_list>
 #include <optional>
 #include <span>
 #include <string>
@@ -48,19 +49,12 @@ class FakeHost final : public break_arts::Host {
   std::uint16_t header_index = 5;
   std::int32_t dagger_art_one = 184;
   std::uint8_t cursor_memory = 3;
-  std::uint32_t action_restrictions = 0;
-  bool shortcut = false;
   bool rows_idle = true;
   bool menu_item_succeeds = true;
   bool rows_succeed = true;
   int selected_row = -1;
   int highlighted_row = 0;
   int display_action_cost = 1;
-  std::uint8_t current_menu = 7;
-  std::uint8_t return_state = 4;
-  std::uint8_t execute_ability_type = 0;
-  std::int16_t selection_kind = 0;
-  std::uint16_t selected_action = 0;
   int information_initializations = 0;
   std::vector<std::string> refusals;
   std::vector<std::pair<break_arts::RowPlacement, break_arts::TextRef>>
@@ -154,8 +148,6 @@ class FakeHost final : public break_arts::Host {
   }
   std::uint8_t CursorMemory() override { return cursor_memory; }
   void SetCursorMemory(std::uint8_t value) override { cursor_memory = value; }
-  std::uint32_t ActionRestrictions() override { return action_restrictions; }
-  bool ShortcutInvoked() override { return shortcut; }
   bool RowsIdle() override { return rows_idle; }
   int SelectedRow() override { return selected_row; }
   int HighlightedRow() override { return highlighted_row; }
@@ -196,16 +188,6 @@ class FakeHost final : public break_arts::Host {
   void SetCommandLabel(VS::Menu::Framework::MenuCommand command) override {
     command_labels.push_back(command);
   }
-  void SetActionSelection(std::uint16_t action_id) override {
-    selected_action = action_id;
-  }
-  void SetExecuteAbilityType(std::uint8_t type) override {
-    execute_ability_type = type;
-  }
-  std::uint8_t CurrentMenu() override { return current_menu; }
-  void SetCurrentMenu(std::uint8_t menu) override { current_menu = menu; }
-  void SetReturnState(std::uint8_t state) override { return_state = state; }
-  void SetSelectionKind(std::int16_t kind) override { selection_kind = kind; }
 };
 
 }  // namespace
@@ -383,18 +365,261 @@ TEST_CASE("Break Arts CreateHeader creates the title and information box",
 
 TEST_CASE("Break Arts Update transitions into art execution",
           "[menu-break-arts]") {
+  using VS::Menu::Framework::ScreenOutcome;
   FakeHost host;
   break_arts::State state{};
   break_arts::Context context{.state = state, .host = host};
-  std::uint8_t step = static_cast<std::uint8_t>(break_arts::ScreenStep::kInit);
-  CHECK(break_arts::Update(context, step) == 0);
-  CHECK(step == static_cast<std::uint8_t>(break_arts::ScreenStep::kArtsMenu));
+  auto step = break_arts::ScreenStep::kInit;
+  CHECK(break_arts::Update(context, step) == ScreenOutcome::kRunning);
+  CHECK(step == break_arts::ScreenStep::kArtsMenu);
   CHECK(state.update_weapon_type == 1);
+  state.selected_action = 184;
+  step = break_arts::ScreenStep::kExecuteArt;
+  host.rows_idle = false;
+  CHECK(break_arts::Update(context, step) == ScreenOutcome::kRunning);
+  host.rows_idle = true;
+  CHECK(break_arts::Update(context, step) == ScreenOutcome::kExecuteAction);
+  CHECK(step == break_arts::ScreenStep::kNone);
+  CHECK(host.information_dismissals == 0);
+}
+
+namespace {
+using VS::Menu::Framework::ScreenOutcome;
+
+// Runs frames until the screen leaves `step` or reports an outcome.
+ScreenOutcome RunUntilLeaving(break_arts::Screen& screen, FakeHost& host,
+                              break_arts::ScreenStep step) {
+  constexpr int kFrameLimit = 16;
+  for (int frame = 0; frame < kFrameLimit; ++frame) {
+    const ScreenOutcome outcome = screen.Update(host);
+    if (outcome != ScreenOutcome::kRunning || screen.Step() != step) {
+      return outcome;
+    }
+  }
+  FAIL("the screen stayed at its step");
+  return ScreenOutcome::kRunning;
+}
+
+// Opens the art list: the title, then the rows.
+void OpenArtList(break_arts::Screen& screen, FakeHost& host) {
+  REQUIRE(screen.Update(host) == ScreenOutcome::kRunning);
+  REQUIRE(screen.Step() == break_arts::ScreenStep::kArtsMenu);
+  const std::size_t created = host.created_rows.size();
+  REQUIRE(screen.Update(host) == ScreenOutcome::kRunning);
+  REQUIRE(host.created_rows.size() == created + 1);
+}
+
+// Chooses created row `row` (zero-based; -2 cancels, -3 quits) and runs
+// until the list returns it.
+ScreenOutcome ChooseRow(break_arts::Screen& screen, FakeHost& host, int row) {
+  host.selected_row = row;
+  REQUIRE(screen.Update(host) == ScreenOutcome::kRunning);
+  host.selected_row = -1;
+  return RunUntilLeaving(screen, host, screen.Step());
+}
+
+// A screen showing the equipped category's arts, with `arts` unlocked.
+struct OpenScreen {
+  FakeHost host;
+  break_arts::Screen screen;
+
+  OpenScreen(std::initializer_list<int> arts, break_arts::EntryFacts entry = {})
+      : screen(entry) {
+    for (const int art : arts) {
+      host.unlocked[static_cast<std::size_t>(art)] = true;
+    }
+    OpenArtList(screen, host);
+  }
+
+  [[nodiscard]] const std::vector<break_arts::Row>& Rows() const {
+    return host.created_rows.back().rows;
+  }
+  ScreenOutcome Choose(int row) { return ChooseRow(screen, host, row); }
+};
+
+constexpr int kCancelRow = -2;
+constexpr int kQuitRow = -3;
+}  // namespace
+
+TEST_CASE("Break Arts screen lists View Arts when opened from the menu",
+          "[menu-break-arts][menu-screen]") {
+  const OpenScreen open({184, 185});
+  REQUIRE(open.Rows().size() == 3);
+  CHECK(open.Rows()[0].type == 0);
+  CHECK(open.Rows()[2].name.value == open.host.view_name_offset);
+  CHECK_FALSE(open.screen.Model().entry.shortcut);
+}
+
+TEST_CASE(
+    "Break Arts screen keeps the shortcut and restrictions it entered "
+    "with",
+    "[menu-break-arts][menu-screen]") {
+  OpenScreen open({184, 185}, {.shortcut = true, .action_restrictions = 0x100});
+  REQUIRE(open.Rows().size() == 2);
+  CHECK(open.Rows()[0].type == 1);
+  CHECK(open.Rows()[1].type == 1);
+  // Cancel from the shortcut quits the menu instead of returning to it.
+  CHECK(open.Choose(kCancelRow) == ScreenOutcome::kRunning);
+  CHECK(open.screen.Step() == break_arts::ScreenStep::kExit);
+  CHECK(open.screen.Update(open.host) == ScreenOutcome::kClose);
+}
+
+TEST_CASE("Break Arts screen opens another category's arts",
+          "[menu-break-arts][menu-screen]") {
+  OpenScreen open({184, 189});
+  // View Arts (the last row) opens the categories.
+  CHECK(open.Choose(1) == ScreenOutcome::kRunning);
+  CHECK(open.screen.Step() == break_arts::ScreenStep::kWeaponCategoryMenu);
+  REQUIRE(open.screen.Update(open.host) == ScreenOutcome::kRunning);
+  REQUIRE(open.Rows().size() == break_arts::kCategoryCount);
+  CHECK(open.Choose(1) == ScreenOutcome::kRunning);
+  CHECK(open.screen.Step() == break_arts::ScreenStep::kArtsInit);
+  OpenArtList(open.screen, open.host);
+  CHECK(open.host.created_rows.back().row_info == 0x20D);
+  CHECK((open.Rows()[0].name ==
+         break_arts::TextRef{break_arts::TextKind::kActionName, 189}));
+}
+
+TEST_CASE("Break Arts screen cancels its categories back to the arts list",
+          "[menu-break-arts][menu-screen]") {
+  OpenScreen open({184});
+  CHECK(open.Choose(1) == ScreenOutcome::kRunning);
+  REQUIRE(open.screen.Update(open.host) == ScreenOutcome::kRunning);
+  CHECK(open.Choose(kCancelRow) == ScreenOutcome::kRunning);
+  CHECK(open.screen.Step() == break_arts::ScreenStep::kArtsInit);
+  CHECK(open.screen.Model().update_weapon_type == 1);
+  CHECK(open.host.cleared_rows.back() == 1);
+  CHECK(open.host.refusals.empty());
+}
+
+TEST_CASE("Break Arts screen suspends while its art runs",
+          "[menu-break-arts][menu-screen]") {
+  OpenScreen open({184});
+  CHECK_FALSE(open.screen.Resume());
+  CHECK(open.Choose(0) == ScreenOutcome::kRunning);
+  CHECK(open.screen.SelectedAction() == 184);
+  CHECK(open.screen.Update(open.host) == ScreenOutcome::kExecuteAction);
+  CHECK(open.screen.Suspended());
+  // A suspended screen does nothing until the framework resumes it.
+  const std::size_t items = open.host.menu_items.size();
+  CHECK(open.screen.Update(open.host) == ScreenOutcome::kRunning);
+  CHECK(open.host.menu_items.size() == items);
+}
+
+TEST_CASE("Break Arts screen resumes at the art it used",
+          "[menu-break-arts][menu-screen]") {
+  OpenScreen open({184});
+  CHECK(open.Choose(0) == ScreenOutcome::kRunning);
+  REQUIRE(open.screen.Update(open.host) == ScreenOutcome::kExecuteAction);
+  REQUIRE(open.screen.Resume());
+  CHECK(open.screen.Step() == break_arts::ScreenStep::kArtsInitWithTitle);
+  const std::size_t items = open.host.menu_items.size();
+  open.host.cursor_memory = 0;
+  REQUIRE(open.screen.Update(open.host) == ScreenOutcome::kRunning);
+  // The header and the art title come back, then the rows at the used art.
+  CHECK(open.host.menu_items.size() == items + 2);
+  REQUIRE(open.screen.Update(open.host) == ScreenOutcome::kRunning);
+  CHECK(open.host.created_rows.back().cursor_memory == 1);
+}
+
+TEST_CASE("Break Arts screen returns to the main menu once its rows settle",
+          "[menu-break-arts][menu-screen]") {
+  OpenScreen open({184});
+  CHECK(open.Choose(kCancelRow) == ScreenOutcome::kRunning);
+  CHECK(open.screen.Step() == break_arts::ScreenStep::kExitToMainMenu);
+  open.host.rows_idle = false;
+  CHECK(open.screen.Update(open.host) == ScreenOutcome::kRunning);
+  open.host.rows_idle = true;
+  CHECK(open.screen.Update(open.host) == ScreenOutcome::kReturn);
+  CHECK(open.screen.Step() == break_arts::ScreenStep::kNone);
+}
+
+TEST_CASE("Break Arts screen closes the menu when quit",
+          "[menu-break-arts][menu-screen]") {
+  OpenScreen open({184});
+  CHECK(open.Choose(kQuitRow) == ScreenOutcome::kRunning);
+  CHECK(open.screen.Step() == break_arts::ScreenStep::kExit);
+  const int dismissals = open.host.information_dismissals;
+  CHECK(open.screen.Update(open.host) == ScreenOutcome::kClose);
+  CHECK(open.host.information_dismissals == dismissals + 1);
+  CHECK_FALSE(open.screen.Suspended());
+}
+
+TEST_CASE("Break Arts screen waits for busy rows while it starts",
+          "[menu-break-arts][menu-screen]") {
+  FakeHost host;
+  host.unlocked[184] = true;
+  host.rows_idle = false;
+  break_arts::Screen screen({});
+  for (int frame = 0; frame < 3; ++frame) {
+    CHECK(screen.Update(host) == ScreenOutcome::kRunning);
+    CHECK(screen.Step() == break_arts::ScreenStep::kInit);
+  }
+  CHECK(host.information_initializations == 0);
+  CHECK(host.menu_items.empty());
+  host.rows_idle = true;
+  OpenArtList(screen, host);
   CHECK(host.information_initializations == 1);
-  step = static_cast<std::uint8_t>(break_arts::ScreenStep::kExecuteArt);
-  CHECK(break_arts::Update(context, step) == 1);
-  CHECK(step == static_cast<std::uint8_t>(break_arts::ScreenStep::kNone));
-  CHECK(host.selection_kind == 6);
-  CHECK(host.return_state == 7);
-  CHECK(host.current_menu == 2);
+}
+
+namespace {
+class Counted {
+ public:
+  Counted(int& destroyed, int value) : destroyed_(&destroyed), value_(value) {}
+  Counted(const Counted&) = delete;
+  Counted& operator=(const Counted&) = delete;
+  Counted(Counted&&) = delete;
+  Counted& operator=(Counted&&) = delete;
+  ~Counted() { ++*destroyed_; }
+
+  [[nodiscard]] int Value() const { return value_; }
+
+ private:
+  int* destroyed_;
+  int value_;
+};
+}  // namespace
+
+TEST_CASE("Owned screens replace their instance on entry",
+          "[menu-break-arts][menu-screen]") {
+  int destroyed = 0;
+  VS::Menu::Framework::OwnedScreen<Counted> owned;
+  CHECK_FALSE(owned.Active());
+  CHECK(owned.Enter(destroyed, 1).Value() == 1);
+  CHECK(owned.Enter(destroyed, 2).Value() == 2);
+  CHECK(destroyed == 1);
+  const Counted* current = owned.Get();
+  REQUIRE(current != nullptr);
+  CHECK(current->Value() == 2);
+}
+
+TEST_CASE("Owned screens are destroyed once",
+          "[menu-break-arts][menu-screen]") {
+  int destroyed = 0;
+  {
+    VS::Menu::Framework::OwnedScreen<Counted> owned;
+    CHECK_FALSE(owned.Destroy());
+    owned.Enter(destroyed, 1);
+    CHECK(owned.Destroy());
+    CHECK_FALSE(owned.Destroy());
+    CHECK(destroyed == 1);
+    CHECK(owned.Get() == nullptr);
+    owned.Enter(destroyed, 2);
+  }
+  CHECK(destroyed == 2);
+}
+
+TEST_CASE("Break Arts screen re-enters with an empty model",
+          "[menu-break-arts][menu-screen]") {
+  FakeHost host;
+  host.unlocked[184] = true;
+  VS::Menu::Framework::OwnedScreen<break_arts::Screen> screens;
+  OpenArtList(screens.Enter(break_arts::EntryFacts{}), host);
+  const break_arts::Screen* opened = screens.Get();
+  REQUIRE(opened != nullptr);
+  CHECK(opened->Model().art_list.row_count == 2);
+  const break_arts::Screen& again = screens.Enter(break_arts::EntryFacts{});
+  CHECK(again.Step() == break_arts::ScreenStep::kInit);
+  CHECK(again.Model().art_list.row_count == 0);
+  CHECK(again.Model().update_weapon_type == 0);
 }

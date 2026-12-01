@@ -10,6 +10,7 @@
 
 #include "Core/Math/ScalarMath.hpp"
 #include "Menu/Framework/Prompts.hpp"
+#include "Menu/Framework/Screen.hpp"
 #include "Menu/TextBoxState.hpp"
 #include "Render/GameFont.hpp"
 #include "Render/UiPackets.hpp"
@@ -542,6 +543,9 @@ class Host {
 
   virtual void UpdateMiscItemShortcut(int mode) = 0;
   [[nodiscard]] virtual int RunSubmenu(Submenu submenu, int state_index) = 0;
+  // Ends every screen instance the framework owns: a fresh game interface or
+  // a scene change, never a menu frame.
+  virtual void DestroyScreens() = 0;
   virtual void BindInventoryViews() = 0;
   virtual void UpdateStatPanels() = 0;
 
@@ -671,6 +675,18 @@ void UpdateMenuOverlay(Context& ctx);
 void UpdateMainMenu(Context& ctx, int packed_menu_state);
 [[nodiscard]] int QuitDelay(Context& ctx);
 int ReturnFromSubmenu(Context& ctx, int packed_menu_state);
+// How a screen's final frame leaves the menu (Screen.hpp). For an action the
+// framework later reopens the screen at resume_step (execute_ability_type).
+struct ScreenExit {
+  ScreenOutcome outcome = ScreenOutcome::kRunning;
+  Submenu screen = Submenu::kMagic;
+  std::uint16_t action = 0;
+  std::uint8_t resume_step = 0;
+  std::int16_t selection_kind = 0;
+};
+// Applies a screen's outcome to its state byte and the menu control; returns
+// the RunSubmenu result (1 when the screen ended its frame with an exit).
+int ApplyScreenExit(Context& ctx, int state_index, const ScreenExit& exit);
 void UpdateScreen(Context& ctx);
 void UpdateAndDrawRows(Context& ctx);
 void SetMenuVisible(Context& ctx, int display);

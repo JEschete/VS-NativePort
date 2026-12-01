@@ -237,7 +237,6 @@
 #include "Legacy/Psx.hpp"
 #include "Menu/BattleAbilitiesTerminalLive.hpp"
 #include "Menu/BattleAbilitiesUnlockLive.hpp"
-#include "Menu/BreakArtsLive.hpp"
 #include "Menu/Container/ContainerCapacityLive.hpp"
 #include "Menu/Container/ContainerDetailControllersLive.hpp"
 #include "Menu/Container/ContainerDetailHelpersLive.hpp"
@@ -3953,22 +3952,6 @@ const VS::Content::ModuleSymbol VS::Content::kModuleSymbols[] = {
     {"MENU/MENUB.PRG", 0x80109E90u, 0u,
      reinterpret_cast<void*>(&VS::Menu::Loot::UpdateLiveLootScreen), 0u, 0u,
      0u},
-    {"MENU/MENU1.PRG", 0x80102830u, 0u,
-     reinterpret_cast<void*>(&VS::Menu::break_arts::SetHpCostLive), 0u, 0u, 0u},
-    {"MENU/MENU1.PRG", 0x80102914u, 0u,
-     reinterpret_cast<void*>(&VS::Menu::break_arts::DrawNextUnlockPointsLive),
-     0u, 0u, 0u},
-    {"MENU/MENU1.PRG", 0x80102A4Cu, 0u,
-     reinterpret_cast<void*>(&VS::Menu::break_arts::UpdateArtListLive), 0u, 0u,
-     0u},
-    {"MENU/MENU1.PRG", 0x80102F68u, 0u,
-     reinterpret_cast<void*>(&VS::Menu::break_arts::UpdateWeaponCategoriesLive),
-     0u, 0u, 0u},
-    {"MENU/MENU1.PRG", 0x801031FCu, 0u,
-     reinterpret_cast<void*>(&VS::Menu::break_arts::CreateHeaderLive), 0u, 0u,
-     0u},
-    {"MENU/MENU1.PRG", 0x80103270u, 0u,
-     reinterpret_cast<void*>(&VS::Menu::break_arts::UpdateLive), 0u, 0u, 0u},
     {"MENU/MENU0.PRG", 0x80102B08u, 0u,
      reinterpret_cast<void*>(&VS::Menu::Magic::UpdateWarlockMenuLive), 0u, 0u,
      0u},

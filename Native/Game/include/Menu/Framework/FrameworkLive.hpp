@@ -43,6 +43,12 @@ int UpdateLiveMainMenuSelection(int mode);
 void UpdateLiveMenuOverlay();
 void InitLiveGameInterface(void* interface_texture);
 void ResumeLiveAfterActionSelection();
+// Ends the framework-owned screens (Screen.hpp) without a menu frame: a scene
+// change, the session reset.
+void DestroyLiveMenuScreens();
+// One RunSubmenu frame of a main-menu screen through the live host, as
+// UpdateMainMenu dispatches it.
+int RunLiveSubmenu(int submenu, int state_index);
 int LiveActionRestrictionFlags(int mode);
 int OpenLiveGameMenu(int menu_state, int mode);
 int OpenLiveShortcutMenu(int shortcut);

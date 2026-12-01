@@ -1663,12 +1663,6 @@ NATIVE_HELPER_HEADERS = {
     "VS::Menu::Framework::PopulateLiveBladeStats": r"Native\Game\include\Menu\Framework\EquipmentDetailsLive.hpp",
     "VS::Menu::Framework::PopulateLiveGripStats": r"Native\Game\include\Menu\Framework\EquipmentDetailsLive.hpp",
     "VS::Menu::Framework::PopulateLiveGemStats": r"Native\Game\include\Menu\Framework\EquipmentDetailsLive.hpp",
-    "VS::Menu::break_arts::SetHpCostLive": r"Native\Game\include\Menu\BreakArtsLive.hpp",
-    "VS::Menu::break_arts::DrawNextUnlockPointsLive": r"Native\Game\include\Menu\BreakArtsLive.hpp",
-    "VS::Menu::break_arts::UpdateArtListLive": r"Native\Game\include\Menu\BreakArtsLive.hpp",
-    "VS::Menu::break_arts::UpdateWeaponCategoriesLive": r"Native\Game\include\Menu\BreakArtsLive.hpp",
-    "VS::Menu::break_arts::CreateHeaderLive": r"Native\Game\include\Menu\BreakArtsLive.hpp",
-    "VS::Menu::break_arts::UpdateLive": r"Native\Game\include\Menu\BreakArtsLive.hpp",
     "VS::Menu::Magic::UpdateWarlockMenuLive": r"Native\Game\include\Menu\MagicMenusLive.hpp",
     "VS::Menu::Magic::UpdateShamanMenuLive": r"Native\Game\include\Menu\MagicMenusLive.hpp",
     "VS::Menu::Magic::UpdateSorcererMenuLive": r"Native\Game\include\Menu\MagicMenusLive.hpp",
@@ -3116,12 +3110,6 @@ OWNED_CALL_BINDINGS["F02643"] = "VS::Menu::Framework::PopulateLiveAccessoryStats
 OWNED_CALL_BINDINGS["F02644"] = "VS::Menu::Framework::PopulateLiveBladeStats"
 OWNED_CALL_BINDINGS["F02645"] = "VS::Menu::Framework::PopulateLiveGripStats"
 OWNED_CALL_BINDINGS["F02646"] = "VS::Menu::Framework::PopulateLiveGemStats"
-OWNED_CALL_BINDINGS["F02608"] = "VS::Menu::break_arts::SetHpCostLive"
-OWNED_CALL_BINDINGS["F02609"] = "VS::Menu::break_arts::DrawNextUnlockPointsLive"
-OWNED_CALL_BINDINGS["F02610"] = "VS::Menu::break_arts::UpdateArtListLive"
-OWNED_CALL_BINDINGS["F02611"] = "VS::Menu::break_arts::UpdateWeaponCategoriesLive"
-OWNED_CALL_BINDINGS["F02612"] = "VS::Menu::break_arts::CreateHeaderLive"
-OWNED_CALL_BINDINGS["F02613"] = "VS::Menu::break_arts::UpdateLive"
 OWNED_CALL_BINDINGS["F02604"] = "VS::Menu::Magic::UpdateWarlockMenuLive"
 OWNED_CALL_BINDINGS["F02605"] = "VS::Menu::Magic::UpdateShamanMenuLive"
 OWNED_CALL_BINDINGS["F02606"] = "VS::Menu::Magic::UpdateSorcererMenuLive"
@@ -5359,12 +5347,6 @@ MODULE_BINDING_ENTRIES = (
     ("MENU/MENUB.PRG", 0x801073E0, "VS::Menu::Loot::UpdateLiveStackConsolidation"),  # F02845
     ("MENU/MENUB.PRG", 0x80109750, "VS::Menu::Loot::UpdateLiveLootSelection"),  # F02864
     ("MENU/MENUB.PRG", 0x80109E90, "VS::Menu::Loot::UpdateLiveLootScreen"),  # F02865
-    ("MENU/MENU1.PRG", 0x80102830, "VS::Menu::break_arts::SetHpCostLive"),  # F02608
-    ("MENU/MENU1.PRG", 0x80102914, "VS::Menu::break_arts::DrawNextUnlockPointsLive"),  # F02609
-    ("MENU/MENU1.PRG", 0x80102A4C, "VS::Menu::break_arts::UpdateArtListLive"),  # F02610
-    ("MENU/MENU1.PRG", 0x80102F68, "VS::Menu::break_arts::UpdateWeaponCategoriesLive"),  # F02611
-    ("MENU/MENU1.PRG", 0x801031FC, "VS::Menu::break_arts::CreateHeaderLive"),  # F02612
-    ("MENU/MENU1.PRG", 0x80103270, "VS::Menu::break_arts::UpdateLive"),  # F02613
     ("MENU/MENU0.PRG", 0x80102B08, "VS::Menu::Magic::UpdateWarlockMenuLive"),  # F02604
     ("MENU/MENU0.PRG", 0x80103464, "VS::Menu::Magic::UpdateShamanMenuLive"),  # F02605
     ("MENU/MENU0.PRG", 0x801037A8, "VS::Menu::Magic::UpdateSorcererMenuLive"),  # F02606

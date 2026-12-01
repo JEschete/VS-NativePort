@@ -113,6 +113,7 @@ class FakeHost final : public fw::Host {
     submenus_run.push_back(submenu);
     return submenu_result;
   }
+  void DestroyScreens() override { ++screens_destroyed; }
   void BindInventoryViews() override {}
   void UpdateStatPanels() override {}
   void ReserveMenuTexturePages() override {}
@@ -154,6 +155,7 @@ class FakeHost final : public fw::Host {
   std::vector<std::uint8_t> shown;
   std::vector<fw::Submenu> submenus_run;
   int submenu_result = 0;
+  int screens_destroyed = 0;
   int retired_page_sets = 0;
   FakeQueue queue;
   VS::Render::FontStyle font;
@@ -626,4 +628,92 @@ TEST_CASE("Menu framework keeps calling a pending event results screen",
   CHECK(f.host.submenus_run.size() == kPendingFrames);
   CHECK(f.state.control.current_menu == kChallengeMenu);
   CHECK(f.state.action_selection.menu_status == 0);
+}
+
+namespace {
+// A Break Arts screen open in submenu state 2 under a returning main menu.
+constexpr int kScreenStateIndex = 2;
+constexpr std::uint8_t kBreakArtsMenu = 2;  // Break Arts entry 1, plus one
+constexpr std::uint8_t kScreenOpenStep = 7;
+constexpr std::uint8_t kArtResumeStep = 5;
+constexpr std::uint16_t kArt = 187;
+constexpr std::int16_t kArtSelection = 6;
+
+struct ScreenExitFixture : Fixture {
+  ScreenExitFixture() {
+    state.submenu_states[kScreenStateIndex] = kScreenOpenStep;
+    state.control.current_menu = kMenuReturning;
+  }
+
+  int Apply(fw::ScreenOutcome outcome, int index = kScreenStateIndex) {
+    return fw::ApplyScreenExit(ctx, index,
+                               {.outcome = outcome,
+                                .screen = fw::Submenu::kBreakArts,
+                                .action = kArt,
+                                .resume_step = kArtResumeStep,
+                                .selection_kind = kArtSelection});
+  }
+  [[nodiscard]] std::uint8_t Byte() const {
+    return state.submenu_states[kScreenStateIndex];
+  }
+};
+}  // namespace
+
+TEST_CASE("Menu framework leaves a running screen's state byte",
+          "[menu-framework][menu][menu-screen]") {
+  ScreenExitFixture f;
+  CHECK(f.Apply(fw::ScreenOutcome::kRunning) == 0);
+  CHECK(f.Byte() == kScreenOpenStep);
+  CHECK(f.state.control.current_menu == kMenuReturning);
+}
+
+TEST_CASE("Menu framework returns from a screen to the main menu",
+          "[menu-framework][menu][menu-screen]") {
+  ScreenExitFixture f;
+  CHECK(f.Apply(fw::ScreenOutcome::kReturn) == 1);
+  CHECK(f.Byte() == 0);
+  CHECK(f.state.control.current_menu == kMenuReturning);
+  CHECK(fw::ExecuteAbilityAction(f.state.action_selection) == 0);
+}
+
+TEST_CASE("Menu framework closes the menu from a screen",
+          "[menu-framework][menu][menu-screen]") {
+  ScreenExitFixture f;
+  CHECK(f.Apply(fw::ScreenOutcome::kClose) == 1);
+  CHECK(f.Byte() == 0);
+  CHECK(f.state.control.current_menu == kBreakArtsMenu);
+  CHECK(f.state.control.return_state == 0);
+  CHECK(f.state.action_selection.selection_kind == 0);
+}
+
+TEST_CASE("Menu framework runs a screen's action and resumes the screen",
+          "[menu-framework][menu][menu-screen]") {
+  ScreenExitFixture f;
+  CHECK(f.Apply(fw::ScreenOutcome::kExecuteAction) == 1);
+  CHECK(f.Byte() == 0);
+  CHECK(fw::ExecuteAbilityAction(f.state.action_selection) == kArt);
+  CHECK(fw::ExecuteAbilityItem(f.state.action_selection) == 0);
+  CHECK(f.state.action_selection.selection_kind == kArtSelection);
+  CHECK(f.state.control.execute_ability_type == kArtResumeStep);
+  CHECK(f.state.control.return_state == kMenuReturning);
+  CHECK(f.state.control.current_menu == kBreakArtsMenu);
+}
+
+TEST_CASE("Menu framework refuses a screen exit outside the state bytes",
+          "[menu-framework][menu][menu-screen]") {
+  ScreenExitFixture f;
+  const int past_end = static_cast<int>(f.state.submenu_states.size());
+  CHECK(f.Apply(fw::ScreenOutcome::kClose, past_end) == 0);
+  CHECK(f.Apply(fw::ScreenOutcome::kClose, -1) == 0);
+  CHECK(f.host.refusals.size() == 2);
+  CHECK(f.state.control.current_menu == kMenuReturning);
+  CHECK(f.Byte() == kScreenOpenStep);
+}
+TEST_CASE("Menu framework destroys owned screens with the interface",
+          "[menu-framework][menu][menu-screen]") {
+  Fixture f;
+  f.state.submenu_states[1] = 9;
+  fw::InitGameInterface(f.ctx, {});
+  CHECK(f.host.screens_destroyed == 1);
+  CHECK(f.state.submenu_states[1] == 0);
 }

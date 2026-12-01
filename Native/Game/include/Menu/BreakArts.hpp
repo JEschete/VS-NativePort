@@ -9,12 +9,15 @@
 #include <string_view>
 
 #include "Menu/Framework/Prompts.hpp"
+#include "Menu/Framework/Screen.hpp"
 
 namespace VS::Menu::break_arts {
 inline constexpr std::size_t kArtCount = 4;
 inline constexpr std::size_t kCategoryCount = 10;
 inline constexpr std::size_t kMaxArtRows = kArtCount + 1;
 inline constexpr std::size_t kMenuStringHalfwords = 2151;
+// The action selection kind a chosen Break Art leaves for the battle.
+inline constexpr std::int16_t kSelectionKind = 6;
 
 enum class TextKind : std::uint8_t {
   kMenuOffset,
@@ -84,10 +87,20 @@ struct CategoryState {
   std::int32_t selected_row = 0;
 };
 
+// What the menu that opened the screen fixes for its whole life: the Break
+// Art shortcut (no View Arts row, Cross quits) and the action restrictions.
+struct EntryFacts {
+  bool shortcut = false;
+  std::uint32_t action_restrictions = 0;
+};
+
 struct State {
+  EntryFacts entry;
   ArtListState art_list;
   CategoryState categories;
   std::int32_t update_weapon_type = 0;
+  // The Break Art chosen for execution (kExecuteArt onward).
+  std::uint16_t selected_action = 0;
 };
 
 class Host {
@@ -117,8 +130,6 @@ class Host {
 
   [[nodiscard]] virtual std::uint8_t CursorMemory() = 0;
   virtual void SetCursorMemory(std::uint8_t value) = 0;
-  [[nodiscard]] virtual std::uint32_t ActionRestrictions() = 0;
-  [[nodiscard]] virtual bool ShortcutInvoked() = 0;
   [[nodiscard]] virtual bool RowsIdle() = 0;
   [[nodiscard]] virtual int SelectedRow() = 0;
   [[nodiscard]] virtual int HighlightedRow() = 0;
@@ -136,12 +147,6 @@ class Host {
   virtual void DismissInformationBox() = 0;
   virtual void InitializeInformationBox() = 0;
   virtual void SetCommandLabel(Framework::MenuCommand command) = 0;
-  virtual void SetActionSelection(std::uint16_t action_id) = 0;
-  virtual void SetExecuteAbilityType(std::uint8_t type) = 0;
-  [[nodiscard]] virtual std::uint8_t CurrentMenu() = 0;
-  virtual void SetCurrentMenu(std::uint8_t menu) = 0;
-  virtual void SetReturnState(std::uint8_t state) = 0;
-  virtual void SetSelectionKind(std::int16_t kind) = 0;
 };
 
 struct Context {
@@ -160,6 +165,30 @@ int UpdateArtList(int type_cursor_memory, Context& context);
 int UpdateWeaponCategories(int initialize, Context& context);
 // MENU1.PRG _setMenuHeader (src/MENU/MENU1.PRG/30.c:344).
 void CreateHeader(Host& host);
-// MENU1.PRG vs_menu1_exec (src/MENU/MENU1.PRG/30.c:358).
-int Update(Context& context, std::uint8_t& step);
+// MENU1.PRG vs_menu1_exec (src/MENU/MENU1.PRG/30.c:358). Every exit leaves
+// the step at kNone; kExecuteArt's exit names state.selected_action.
+Framework::ScreenOutcome Update(Context& context, ScreenStep& step);
+
+// One Break Arts screen from entry to exit: its model and step. Executing an
+// art suspends it; Resume reopens the art list with its title, as the menu's
+// return after the action selection does (execute ability type 5).
+class Screen {
+ public:
+  explicit Screen(EntryFacts entry) { state_.entry = entry; }
+
+  Framework::ScreenOutcome Update(Host& host);
+  bool Resume();
+
+  [[nodiscard]] ScreenStep Step() const { return step_; }
+  [[nodiscard]] bool Suspended() const { return suspended_; }
+  [[nodiscard]] std::uint16_t SelectedAction() const {
+    return state_.selected_action;
+  }
+  [[nodiscard]] const State& Model() const { return state_; }
+
+ private:
+  State state_;
+  ScreenStep step_ = ScreenStep::kInit;
+  bool suspended_ = false;
+};
 }  // namespace VS::Menu::break_arts
