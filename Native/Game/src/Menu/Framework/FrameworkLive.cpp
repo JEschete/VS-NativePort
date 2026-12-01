@@ -99,7 +99,9 @@
 #include "Render/TexturePagesLive.hpp"
 #include "Render/UiPacketsLive.hpp"
 #include "Render/UiPrimitives.hpp"
+#include "Save/FileMenuLive.hpp"
 #include "Save/NativeContainerLive.hpp"
+#include "Save/NativeMenu.hpp"
 #include "State/StateFlags.hpp"
 
 using VS::Content::disc::Locate;
@@ -327,12 +329,23 @@ struct ManualScreenInstance {
   manual::LiveResources resources{};
 };
 OwnedScreen<ManualScreenInstance> manualScreen;
-OwnedScreen<VS::Menu::Files::DataMenuScreen> dataMenuScreen;
+struct DataMenuScreenInstance {
+  VS::Menu::Files::DataMenuScreen screen{};
+  VS::Game::Save::FileMenuLiveResources picker{};
+};
+OwnedScreen<DataMenuScreenInstance> dataMenuScreen;
 struct GameOverScreenInstance {
   VS::Menu::Files::GameOverScreen screen{};
   VS::Menu::Files::GameOverLiveResources resources{};
 };
 OwnedScreen<GameOverScreenInstance> gameOverScreen;
+
+void DestroyDataMenuScreen() {
+  if (DataMenuScreenInstance* current = dataMenuScreen.Get()) {
+    VS::Game::Save::ResetFileMenuSession(current->picker);
+  }
+  dataMenuScreen.Destroy();
+}
 
 void DestroyManualScreen() {
   ManualScreenInstance* const current = manualScreen.Get();
@@ -538,7 +551,7 @@ void ResetLoadedSubmenu(int lba) {
       VS::Boot::ResetMenueStatics();
       break;
     case Locate("MENU/MENU7.PRG").lba:
-      dataMenuScreen.Destroy();
+      DestroyDataMenuScreen();
       break;
     case Locate("MENU/MENUF.PRG").lba:
       VS::Boot::ResetMenufStatics();
@@ -1079,15 +1092,16 @@ class LiveHost final : public Host {
       case Submenu::kMap:
         return map::LiveUpdateScreen(bytes);
       case Submenu::kData: {
-        VS::Menu::Files::DataMenuScreen* current = dataMenuScreen.Get();
+        DataMenuScreenInstance* current = dataMenuScreen.Get();
         if (current == nullptr) {
           current = &dataMenuScreen.Enter();
-          current->step = static_cast<std::uint8_t>(*bytes);
+          current->screen.step = static_cast<std::uint8_t>(*bytes);
         }
-        const int result = VS::Menu::Files::UpdateLiveDataMenu(*current);
-        *bytes = Char(current->step);
+        const int result = VS::Menu::Files::UpdateLiveDataMenu(current->screen,
+                                                               current->picker);
+        *bytes = Char(current->screen.step);
         if (result != 0) {
-          dataMenuScreen.Destroy();
+          DestroyDataMenuScreen();
         }
         return result;
       }
@@ -1147,7 +1161,7 @@ class LiveHost final : public Host {
     renameScreen.Destroy();
     unlockNotificationScreen.Destroy();
     DestroyManualScreen();
-    dataMenuScreen.Destroy();
+    DestroyDataMenuScreen();
     DestroyGameOverScreen();
   }
 

@@ -268,6 +268,10 @@ Element* TitleElement(int id) {
 // The ordering table and GPU half of the data and game-over screens.
 class LiveGpuHost : public Host {
  public:
+  explicit LiveGpuHost(
+      VS::Game::Save::FileMenuLiveResources* file_menu_resources = nullptr)
+      : file_menu_resources_(file_menu_resources) {}
+
   void Submit(std::span<const std::uint32_t> packet) override {
     SubmitLive(packet);
   }
@@ -302,7 +306,13 @@ class LiveGpuHost : public Host {
     VS::Legacy::StoreImage(&rect,
                            reinterpret_cast<std::uint32_t*>(pixels.data()));
   }
-  void DrawFileOverlay() override { VS::Game::Save::DrawFileOverlay(false); }
+  void DrawFileOverlay() override {
+    if (file_menu_resources_ != nullptr) {
+      VS::Game::Save::DrawFileOverlay(*file_menu_resources_, false);
+    } else {
+      VS::Game::Save::DrawFileOverlay(false);
+    }
+  }
   void DrawCompactText(std::string_view text, std::uint32_t position) override {
     std::uint32_t* const chain = Render::LiveFrameOrderingEntry(
         Render::LiveOrderingBase::kScene, kCompactTextSlot);
@@ -340,12 +350,17 @@ class LiveGpuHost : public Host {
   void ClearScreen() override { ClearBothBuffers(); }
 
  private:
+  VS::Game::Save::FileMenuLiveResources* file_menu_resources_ = nullptr;
   std::optional<Render::LivePacketQueue> queue_;
 };
 
 // The memory card, the save summaries and the MENU7.PRG message globals.
 class LiveCardHost : public LiveGpuHost {
  public:
+  explicit LiveCardHost(
+      VS::Game::Save::FileMenuLiveResources* file_menu_resources = nullptr)
+      : LiveGpuHost(file_menu_resources) {}
+
   std::span<const std::uint16_t> TextTable() override {
     return TableSpan(textTable);
   }
@@ -507,8 +522,12 @@ class LiveCardHost : public LiveGpuHost {
 // The menu framework, the boot transitions and the game-over image.
 class LiveHost : public LiveCardHost {
  public:
-  explicit LiveHost(GameOverLiveResources* game_over_resources = nullptr)
-      : game_over_resources_(game_over_resources) {}
+  explicit LiveHost(
+      GameOverLiveResources* game_over_resources = nullptr,
+      VS::Game::Save::FileMenuLiveResources* file_menu_resources = nullptr)
+      : LiveCardHost(file_menu_resources),
+        game_over_resources_(game_over_resources),
+        file_menu_resources_(file_menu_resources) {}
 
   void PlaySound(MenuSound sound) override { PlayMenuSound(sound); }
   void PlaySoundEffect(int effect) override {
@@ -607,9 +626,15 @@ class LiveHost : public LiveCardHost {
   }
 
   int UpdateDataSaveMenu(int init) override {
+    if (file_menu_resources_ != nullptr) {
+      return VS::Menu::UpdateLiveDataSaveMenu(init, *file_menu_resources_);
+    }
     return VS::Menu::UpdateLiveDataSaveMenu(init);
   }
   int UpdateDataLoadMenu(int init) override {
+    if (file_menu_resources_ != nullptr) {
+      return VS::Menu::UpdateLiveDataLoadMenu(init, *file_menu_resources_);
+    }
     return VS::Menu::UpdateLiveDataLoadMenu(init);
   }
   int StepMenuResources(int init) override {
@@ -696,6 +721,7 @@ class LiveHost : public LiveCardHost {
 
  private:
   GameOverLiveResources* game_over_resources_ = nullptr;
+  VS::Game::Save::FileMenuLiveResources* file_menu_resources_ = nullptr;
 };
 
 // TITLE.PRG's MCMAN.BIN message table, message pointer and card check (22C.c)
@@ -877,9 +903,11 @@ auto WithLiveContext(Function&& function) {
 }
 }  // namespace
 
-int UpdateLiveDataMenu(DataMenuScreen& screen) {
-  return WithLiveContext(
-      [&screen](Context& context) { return UpdateDataMenu(context, screen); });
+int UpdateLiveDataMenu(DataMenuScreen& screen,
+                       VS::Game::Save::FileMenuLiveResources& resources) {
+  LiveHost host(nullptr, &resources);
+  Context context{.state = filesState, .host = host};
+  return UpdateDataMenu(context, screen);
 }
 
 int UpdateLiveGameOver(GameOverScreen& screen,

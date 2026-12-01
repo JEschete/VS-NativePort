@@ -14,6 +14,8 @@ namespace VS::Game::Save {
 
 inline constexpr std::size_t kNativeFileRoomNameBytes = 32;
 
+struct FileMenuLiveResources;
+
 struct NativeFileSummary {
   std::array<char, kNativeFileRoomNameBytes> room_name{};
   int location_artwork = -1;
@@ -36,6 +38,8 @@ struct NativeFileScreen {
 };
 
 std::optional<NativeFileScreen> FileMenuPresentation();
+std::optional<NativeFileScreen> FileMenuPresentation(
+    const FileMenuLiveResources& resources);
 
 // Called after the original frame/message and before its final fade. Does no IO
 // and leaves the original element arrays, cursor and UI palettes unchanged.

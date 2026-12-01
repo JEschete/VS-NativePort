@@ -56,29 +56,14 @@ constexpr int kMenuChannelGroup = 0x7E;
 // VS_SFX_FILEOPCOMPLETE (MENU7.PRG 260.c and TITLE.PRG 22C.c).
 constexpr int kFileOperationCompleteSound = 8;
 
-struct FilePreview {
-  FileInfo file;
-  NativeFileSummary summary;
-};
-
-// The typed picker plus the documents and summaries its window shows.
-struct LivePicker {
-  file_menu::FileMenuSession session;
-  std::array<FileInfo, kFileRows> files{};
-  std::array<NativeFileSummary, kFileRows> summaries{};
-  std::array<std::unique_ptr<FilePreview>, kFileSlotCount> previews{};
-  std::optional<FileInfo> confirmed;
-};
-
-LivePicker picker;
+FileMenuLiveResources& DefaultPicker() {
+  static FileMenuLiveResources picker;
+  return picker;
+}
 std::optional<std::filesystem::path> directory;
 std::optional<Files> files;
 std::optional<VS::Items::ContainerData> stagedStorage;
 std::optional<Document> stagedClear;
-std::string& StatusId() {
-  static std::string id;
-  return id;
-}
 
 std::string& ClearError() {
   static std::string error;
@@ -98,7 +83,7 @@ void Require(bool valid, const char* message) {
   if (!valid) Fail(message);
 }
 
-void ForgetPicker() {
+void ForgetPicker(FileMenuLiveResources& picker) {
   picker.files = {};
   picker.summaries = {};
   for (auto& preview : picker.previews) preview.reset();
@@ -119,9 +104,10 @@ bool BankEmpty(const VS::Items::ContainerData& bank) {
          std::ranges::all_of(bank.misc, empty);
 }
 
-void Status(FileMenuScreen screen, std::string_view text) {
+void Status(FileMenuLiveResources& picker, FileMenuScreen screen,
+            std::string_view text) {
   SelectNativeFileText(text);
-  StatusId() = text;
+  picker.status_id = text;
   if (screen == FileMenuScreen::kTitle) {
     VS::Title::memoryCardMessage = nullptr;
   } else {
@@ -170,7 +156,7 @@ file_menu::FileSlot SlotOf(const FileInfo& file) {
           .message = file.message};
 }
 
-std::expected<std::unique_ptr<FilePreview>, FileMenuError> LoadPreview(
+std::expected<std::unique_ptr<LiveFilePreview>, FileMenuError> LoadPreview(
     Files& store, int slot) {
   const auto inspecting = std::chrono::steady_clock::now();
   auto info = store.Inspect(slot);
@@ -196,7 +182,7 @@ std::expected<std::unique_ptr<FilePreview>, FileMenuError> LoadPreview(
   if (!info->message.empty()) {
     VS::Core::LogWarn("save", "Native slot {}: {}", info->slot, info->message);
   }
-  return std::make_unique<FilePreview>(std::move(*info), summary);
+  return std::make_unique<LiveFilePreview>(std::move(*info), summary);
 }
 
 std::expected<bool, std::string> MatchesPreview(const FileInfo& current,
@@ -313,8 +299,10 @@ void AdoptSettings(const Document& document) {
 
 class LiveFileMenuHost final : public file_menu::FileMenuHost {
  public:
+  explicit LiveFileMenuHost(FileMenuLiveResources& picker) : picker_(picker) {}
+
   void BeginScreen(FileMenuScreen screen) override {
-    ForgetPicker();
+    ForgetPicker(picker_);
     BeginNativeFileText();
     if (screen == FileMenuScreen::kTitle) {
       file_menu::ResetLiveTitleElements();
@@ -326,7 +314,7 @@ class LiveFileMenuHost final : public file_menu::FileMenuHost {
     VS::Menu::Files::dataNotSaved = 0;
   }
   void ShowStatus(FileMenuScreen screen, std::string_view text) override {
-    Status(screen, text);
+    Status(picker_, screen, text);
   }
   void PlaySound(file_menu::FileMenuSound sound) override;
   void ReportError(std::string_view text, std::string_view detail) override {
@@ -342,7 +330,7 @@ class LiveFileMenuHost final : public file_menu::FileMenuHost {
   }
 
   void ForgetPreviews() override {
-    for (auto& preview : picker.previews) preview.reset();
+    for (auto& preview : picker_.previews) preview.reset();
   }
   [[nodiscard]] bool WindowCached(int first_slot) const override {
     return std::all_of(Window(first_slot).begin(), Window(first_slot).end(),
@@ -370,29 +358,31 @@ class LiveFileMenuHost final : public file_menu::FileMenuHost {
   std::expected<void, std::string> ResumeConfirmedSelection() override;
 
  private:
-  static std::span<std::unique_ptr<FilePreview>, kFileRows> Window(
-      int first_slot) {
+  std::span<std::unique_ptr<LiveFilePreview>, kFileRows> Window(
+      int first_slot) const {
     Require(first_slot >= 0 && first_slot <= kFileSlotCount - kFileRows,
             "Native save window is outside the save slots");
-    return std::span(picker.previews)
+    return std::span(picker_.previews)
         .subspan(static_cast<std::size_t>(first_slot))
         .first<kFileRows>();
   }
-  static const FileInfo& SelectedFile(const file_menu::FileMenu& menu) {
+  const FileInfo& SelectedFile(const file_menu::FileMenu& menu) const {
     Require(menu.row >= 0 && menu.row < kFileRows,
             "Native save selection is outside the window");
-    return picker.files[static_cast<std::size_t>(menu.row)];
+    return picker_.files[static_cast<std::size_t>(menu.row)];
   }
-  static const FileInfo& ConfirmedFile() {
-    const auto& confirmed = picker.confirmed;
+  const FileInfo& ConfirmedFile() const {
+    const auto& confirmed = picker_.confirmed;
     if (!confirmed || !confirmed->document) FailWithoutConfirmedDocument();
     return *confirmed;
   }
-  static const Document& ConfirmedDocument() {
+  const Document& ConfirmedDocument() const {
     const auto& document = ConfirmedFile().document;
     if (!document) FailWithoutConfirmedDocument();
     return *document;
   }
+
+  FileMenuLiveResources& picker_;
 };
 
 void LiveFileMenuHost::PlaySound(file_menu::FileMenuSound sound) {
@@ -437,8 +427,8 @@ LiveFileMenuHost::ReadWindow(int first_slot) {
     } else {
       ++cache_hits;
     }
-    picker.files[i] = preview->file;
-    picker.summaries[i] = preview->summary;
+    picker_.files[i] = preview->file;
+    picker_.summaries[i] = preview->summary;
     rows[i] = SlotOf(preview->file);
   }
   VS::Core::LogDebug("save.perf",
@@ -462,8 +452,8 @@ LiveFileMenuHost::ConfirmSelection(const file_menu::FileMenu& menu) {
                      selected.slot, MicrosecondsSince(validating),
                      current.has_value());
   if (!current) return std::unexpected(std::move(current.error()));
-  picker.confirmed = std::move(*current);
-  return SlotOf(*picker.confirmed);
+  picker_.confirmed = std::move(*current);
+  return SlotOf(*picker_.confirmed);
 }
 
 std::expected<void, std::string> LiveFileMenuHost::WriteSelection(
@@ -484,11 +474,11 @@ std::expected<void, std::string> LiveFileMenuHost::WriteSelection(
       selected.slot, document->generation, document->state.location.zone,
       document->state.location.room, document->state.location.scene);
   const auto row = static_cast<std::size_t>(menu.row);
-  picker.summaries[row] = *summary;
-  picker.files[row] = FileInfo{.slot = selected.slot,
-                               .status = FileStatus::kValid,
-                               .document = std::move(*document),
-                               .message = {}};
+  picker_.summaries[row] = *summary;
+  picker_.files[row] = FileInfo{.slot = selected.slot,
+                                .status = FileStatus::kValid,
+                                .document = std::move(*document),
+                                .message = {}};
   return {};
 }
 
@@ -524,20 +514,24 @@ using PickerEntry = file_menu::FileMenuResult (*)(
     file_menu::FileMenuSession&, file_menu::FileMenuHost&, int,
     const file_menu::FileMenuInput&);
 
-int RunPicker(PickerEntry entry, int init) {
+int RunPicker(PickerEntry entry, int init, FileMenuLiveResources& picker) {
   const auto pressed = VS::Input::buttonsPressed;
   const file_menu::FileMenuInput input{
       .accept = (pressed & VS::Input::Circle) != 0,
       .cancel = (pressed & VS::Input::Cross) != 0,
       .up = (VS::Input::buttonRepeat & VS::Input::Up) != 0,
       .down = (VS::Input::buttonRepeat & VS::Input::Down) != 0};
-  LiveFileMenuHost host;
+  LiveFileMenuHost host(picker);
   const auto result = entry(picker.session, host, init, input);
   if (picker.session.menu.phase == file_menu::FileMenuPhase::kInactive) {
-    StatusId().clear();
+    picker.status_id.clear();
     ResetNativeFileText();
   }
   return static_cast<int>(result);
+}
+
+int RunPicker(PickerEntry entry, int init) {
+  return RunPicker(entry, init, DefaultPicker());
 }
 }  // namespace
 
@@ -568,16 +562,25 @@ void ConfigureDirectory(std::filesystem::path root) {
 }
 
 void ResetFileMenuSession() {
-  picker.session = {};
-  ForgetPicker();
+  ResetFileMenuSession(DefaultPicker());
   stagedStorage.reset();
   stagedClear.reset();
   ClearError().clear();
-  StatusId().clear();
+}
+
+void ResetFileMenuSession(FileMenuLiveResources& resources) {
+  resources.session = {};
+  ForgetPicker(resources);
+  resources.status_id.clear();
   ResetNativeFileText();
 }
 
 std::optional<NativeFileScreen> FileMenuPresentation() {
+  return FileMenuPresentation(DefaultPicker());
+}
+
+std::optional<NativeFileScreen> FileMenuPresentation(
+    const FileMenuLiveResources& picker) {
   const auto& menu = picker.session.menu;
   if (menu.phase == file_menu::FileMenuPhase::kInactive) return std::nullopt;
   return NativeFileScreen{
@@ -605,6 +608,11 @@ int SelectContainer(int init) {
 
 void DrawFileOverlay(bool title) {
   const auto screen = FileMenuPresentation();
+  if (screen && screen->title == title) DrawNativeFileScreen(*screen);
+}
+
+void DrawFileOverlay(FileMenuLiveResources& resources, bool title) {
+  const auto screen = FileMenuPresentation(resources);
   if (screen && screen->title == title) DrawNativeFileScreen(*screen);
 }
 
@@ -639,9 +647,19 @@ namespace VS::Menu {
 int UpdateLiveDataSaveMenu(int init_state) {
   return VS::Game::Save::RunPicker(Files::UpdateDataSaveMenu, init_state);
 }
+int UpdateLiveDataSaveMenu(int init_state,
+                           VS::Game::Save::FileMenuLiveResources& resources) {
+  return VS::Game::Save::RunPicker(Files::UpdateDataSaveMenu, init_state,
+                                   resources);
+}
 // F02767 _loadFileMenu, MENU/MENU7.PRG/260.c:3187.
 int UpdateLiveDataLoadMenu(int init_fadeout) {
   return VS::Game::Save::RunPicker(Files::UpdateDataLoadMenu, init_fadeout);
+}
+int UpdateLiveDataLoadMenu(int init_fadeout,
+                           VS::Game::Save::FileMenuLiveResources& resources) {
+  return VS::Game::Save::RunPicker(Files::UpdateDataLoadMenu, init_fadeout,
+                                   resources);
 }
 // F03628 _loadFileMenu, TITLE/TITLE.PRG/22C.c:2213.
 int UpdateLiveLoadMenu(int init_fadeout) {
@@ -651,5 +669,7 @@ int UpdateLiveLoadMenu(int init_fadeout) {
 int UpdateLiveSaveMenu(int init_state) {
   return VS::Game::Save::RunPicker(Files::UpdateSaveMenu, init_state);
 }
-std::string_view LiveFileMenuStatusId() { return VS::Game::Save::StatusId(); }
+std::string_view LiveFileMenuStatusId() {
+  return VS::Game::Save::DefaultPicker().status_id;
+}
 }  // namespace VS::Menu

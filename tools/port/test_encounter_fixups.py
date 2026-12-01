@@ -2944,7 +2944,8 @@ int func_800F9800(void) {
         )
         # #276 slices 51 and 53: MENU7's _drawFileMenu and its TITLE.PRG copy (F03624) are the typed
         # Menu::Files core, which asks its host for the cards after the footer and before the fade;
-        # FilesLive.cpp's hosts draw them with VS::Game::Save::DrawFileOverlay(false) and (true).
+        # FilesLive.cpp's Data host passes its owned picker resources; other
+        # in-game and TITLE callers retain their existing shared entry points.
         self.assertNotIn("F02757", copy_fixups.FIXES)
         self.assertNotIn("F03624", copy_fixups.FIXES)
         root = Path(__file__).resolve().parents[2]
@@ -2954,7 +2955,13 @@ int func_800F9800(void) {
         self.assertEqual(len(frame), 2)
         self.assertIn("state.screen_fade", frame[1].split("\n", 2)[1])
         live = (root / r"Native\Game\src\Menu\FilesLive.cpp").read_text(encoding="utf-8")
-        self.assertIn("void DrawFileOverlay() override { VS::Game::Save::DrawFileOverlay(false); }", live)
+        self.assertIn(
+            "void DrawFileOverlay() override {\n"
+            "    if (file_menu_resources_ != nullptr) {\n"
+            "      VS::Game::Save::DrawFileOverlay(*file_menu_resources_, false);",
+            live,
+        )
+        self.assertIn("VS::Game::Save::DrawFileOverlay(false);", live)
         self.assertIn("void DrawFileOverlay() override { VS::Game::Save::DrawFileOverlay(true); }", live)
 
     def test_file_pickers_promote_to_typed_core_with_live_callers(self):
@@ -3980,13 +3987,26 @@ int func_800F9800(void) {
         self.assertIn("if(submenu==Submenu::kGameOver){returnRunOwnedGameOverScreen(state_index);}", framework)
         self.assertIn("CleanupLiveGameOverResources(current->resources)", framework)
         self.assertGreaterEqual(framework.count("DestroyGameOverScreen();"), 2)
-        self.assertIn("OwnedScreen<VS::Menu::Files::DataMenuScreen>dataMenuScreen;", framework)
         self.assertIn(
-            "caseSubmenu::kData:{VS::Menu::Files::DataMenuScreen*current=dataMenuScreen.Get();",
+            "structDataMenuScreenInstance{VS::Menu::Files::DataMenuScreenscreen{};"
+            "VS::Game::Save::FileMenuLiveResourcespicker{};};",
             framework,
         )
-        self.assertIn("*bytes=Char(current->step);if(result!=0){dataMenuScreen.Destroy();}", framework)
-        self.assertIn('caseLocate("MENU/MENU7.PRG").lba:dataMenuScreen.Destroy();', framework)
+        self.assertIn("OwnedScreen<DataMenuScreenInstance>dataMenuScreen;", framework)
+        self.assertIn(
+            "caseSubmenu::kData:{DataMenuScreenInstance*current=dataMenuScreen.Get();",
+            framework,
+        )
+        self.assertIn(
+            "UpdateLiveDataMenu(current->screen,current->picker);"
+            "*bytes=Char(current->screen.step);if(result!=0){DestroyDataMenuScreen();}",
+            framework,
+        )
+        self.assertIn(
+            "caseLocate(\"MENU/MENU7.PRG\").lba:DestroyDataMenuScreen();",
+            framework,
+        )
+        self.assertIn("ResetFileMenuSession(current->picker)", framework)
         spawning = "".join((root / r"Native\Game\src\Actors\ActorSpawningLive.cpp").read_text(encoding="utf-8").split())
         self.assertIn("if(request!=nullptr){Content::EnqueueLivePriorityDiscRequest(request,", spawning)
         self.assertIn("}else{request=Content::CompleteLiveRefusedDiscRequest(&disc,VS::Field::zoneContext.zud_data);}", spawning)

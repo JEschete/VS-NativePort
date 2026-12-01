@@ -6,8 +6,11 @@
 
 namespace VS::Game::Save {
 
+struct FileMenuLiveResources;
+
 void ConfigureDirectory(std::filesystem::path root);
 void ResetFileMenuSession();
+void ResetFileMenuSession(FileMenuLiveResources& resources);
 void ShutdownFileMenus();
 
 // Runs one frame of the container-file picker; init begins it. Returns 0
@@ -18,6 +21,7 @@ int InitialTitleSelection();
 // Draws the active native file screen when it belongs to the title (true) or
 // the in-game (false) menu.
 void DrawFileOverlay(bool title);
+void DrawFileOverlay(FileMenuLiveResources& resources, bool title);
 // The selected file's container storage; aborts without a selection.
 VS::Items::ContainerData* ContainerData();
 void ReleaseContainer();

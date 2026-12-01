@@ -10,6 +10,10 @@ namespace VS::Content {
 struct DiscQueueSlot;
 }
 
+namespace VS::Game::Save {
+struct FileMenuLiveResources;
+}
+
 // Binds the file screens (Files.hpp) to the memory-card driver, the native
 // file menu, the menu framework, the save summaries, the pad, the disc queue
 // and the GPU, in the shapes the framework's submenu dispatch, the container
@@ -20,8 +24,9 @@ struct GameOverLiveResources {
   std::uint16_t* image = nullptr;
 };
 
-// MENU7.PRG vs_menu7_dataMenu (260.c:4187) over an owned step and live State.
-int UpdateLiveDataMenu(DataMenuScreen& screen);
+// MENU7.PRG vs_menu7_dataMenu (260.c:4187) over its owned step and picker.
+int UpdateLiveDataMenu(DataMenuScreen& screen,
+                       VS::Game::Save::FileMenuLiveResources& resources);
 // MENU7.PRG vs_menu7_gameOver (260.c:3603) over an owned screen and resources.
 int UpdateLiveGameOver(GameOverScreen& screen,
                        GameOverLiveResources& resources);

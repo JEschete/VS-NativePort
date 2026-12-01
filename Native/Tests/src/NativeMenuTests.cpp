@@ -400,6 +400,36 @@ void CheckTitlePickerWrapAndCancel() {
   CHECK_FALSE(Save::FileMenuPresentation());
 }
 
+void BeginDataPicker(Save::FileMenuLiveResources& picker) {
+  if (VS::Menu::UpdateLiveDataSaveMenu(2, picker) != 0) {
+    FAIL("Data picker did not start");
+    return;
+  }
+  Buttons(0);
+  if (VS::Menu::UpdateLiveDataSaveMenu(0, picker) != 0) {
+    FAIL("Data picker did not finish its initial read");
+  }
+}
+
+void CheckIndependentDataPickerPresentation(
+    Save::FileMenuLiveResources& first, Save::FileMenuLiveResources& second) {
+  first.session.menu.row = 2;
+  second.session.menu.row = 1;
+  first.files[0].slot = 17;
+  second.files[0].slot = 29;
+
+  const auto first_screen = Save::FileMenuPresentation(first);
+  const auto second_screen = Save::FileMenuPresentation(second);
+  if (!first_screen || !second_screen) {
+    FAIL("Both owned Data picker presentations should be active");
+    return;
+  }
+  CHECK(first_screen->selected_row == 2);
+  CHECK(second_screen->selected_row == 1);
+  CHECK(first_screen->files.front().slot == 17);
+  CHECK(second_screen->files.front().slot == 29);
+}
+
 void CheckContainerTail(const VS::Items::ContainerData* bank) {
   CHECK(VS::Game::Save::ContainerData() == bank);
   CHECK(VS::Game::Save::ContainerData()->misc[255].id == 308);
@@ -592,6 +622,22 @@ TEST_CASE("Native session reset clears borrowed presentation and footer",
   CHECK(VS::Title::memoryCardMessage == nullptr);
   VS::Game::Save::DrawFileOverlay(false);
   VS::Game::Save::DrawFileOverlay(true);
+}
+
+TEST_CASE("Data picker sessions own independent native resources",
+          "[save-menu]") {
+  MenuFixture fixture;
+  Save::FileMenuLiveResources first;
+  Save::FileMenuLiveResources second;
+
+  BeginDataPicker(first);
+  BeginDataPicker(second);
+  CheckIndependentDataPickerPresentation(first, second);
+
+  Save::ResetFileMenuSession(first);
+  CHECK_FALSE(Save::FileMenuPresentation(first));
+  CHECK(Save::FileMenuPresentation(second));
+  Save::ResetFileMenuSession(second);
 }
 
 TEST_CASE("Native clear saves require staged original ending inputs",
