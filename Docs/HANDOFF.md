@@ -2,13 +2,13 @@
 
 ## Current state
 
-Code revision: `b399c2120e2d5ac7bb7aefa1d99479291cd65809` on `main`; exact-head [Source Quality CI](https://github.com/JEschete/VS-NativePort/actions/runs/46641531751) passed.
+Code revision: `129ee9dc5aaa7e976adb133f7585a6e277b78956` on `main`; exact-head [Source Quality CI](https://github.com/JEschete/VS-NativePort/actions/runs/46646003780) passed.
 
 [#60](https://github.com/JEschete/VS-NativePort/issues/60) remains open. The owner-directed scope is migrating the 17 menu screens beyond Break Arts. Break Arts and Options use owned screens and `ScreenOutcome`; Rename, Unlock Notifications, a Manual slice, Data, Game Over and Container Save have owned state/resources to varying degrees. Magic owns its terminal step, per-school spell state and nested teleport state. Its framework-owned path receives `Framework::Context` and uses typed framework operations for row/navigation, teleport, header, spell-cost and rank drawing without an outer `CallOutScope`; the mapped legacy entry remains. Rank text and icon rendering now request separate overlay and scene queues through `Framework::Host::Queue`, with cursor brightness from the typed table. The focused integration test verifies glyphs remain on the overlay chain and the rank arrow on the scene chain. Debug/Release `[magic-terminal-live]` pass 294 assertions in 11 cases; scoped local quality found 0 new findings; exact-head CI passed. Checkpoint evidence: [Magic typed-context milestone](https://github.com/JEschete/VS-NativePort/issues/60#issuecomment-7309300167), [Magic teleport ownership](https://github.com/JEschete/VS-NativePort/issues/60#issuecomment-7309143229), and earlier [ownership checkpoints](https://github.com/JEschete/VS-NativePort/issues/60#issuecomment-7308623618).
 
 Data owns its `DataMenuScreen`, `Files::State` and nested file-picker resources, but still depends on shared MCMAN text and GPU/save-summary resources. Game Over owns its picker and game-over resources; its nested load and framework callout remain compatibility paths. Unlock Notifications owns Break Art and Ability progress on its owned path, while the legacy MENU2 path and live callout remain. Manual still has shared presentation/cursor state.
 
-Battle Abilities now routes framework entry through an owned `AbilityScreenState` containing the screen phase/animation, Chain and Defense list phases, assignment animation, and ability-row state. MENU2 generation changes reset those owned records. The owned path still uses live framework/input/render operations and mirrors row fields into shared menu storage; the mapped entry retains its legacy globals. [Checkpoint evidence](https://github.com/JEschete/VS-NativePort/issues/60#issuecomment-7310509005).
+Battle Abilities routes framework entry through an owned `AbilityScreenState` containing the screen phase/animation, Chain and Defense list phases, assignment animation, ability-row state, learned action arrays, and row-text storage. MENU2 generation changes reset those owned records. The owned path uses live framework/input/render operations but no longer mirrors row state or allocates row text through shared globals; the mapped legacy entry retains its global and heap-backed behavior, and complete lifecycle/parity and compatibility retirement remain outstanding. [Latest row-ownership checkpoint](https://github.com/JEschete/VS-NativePort/issues/60#issuecomment-7311171427).
 
 Title now owns its file-screen state and picker resources for load/save/draw, with reset on run/session reset. This is adjacent to, but does not complete, the 17-screen migration. Container Save owns picker state/resources but still has a shared lifecycle byte and MCMAN/GPU dependencies.
 
@@ -18,7 +18,7 @@ Related checkpoints: [Options](https://github.com/JEschete/VS-NativePort/issues/
 
 ## Next
 
-Continue Battle Abilities by moving framework/input/render/resource operations onto typed context APIs and separating owned row state from shared menu storage. Its framework-owned phase, animation, nested list, assignment animation and row records are now retained per screen; the live host and mapped legacy entry remain compatibility paths. Then continue through the remaining screens and verify shortcut, battle-return, MENU2 reload and teardown behavior.
+Continue Battle Abilities by tracing remaining shared state and reset/exit paths, then verify shortcut, battle-return, MENU2 reload and teardown behavior before retiring its mapped compatibility path. Continue the owner-directed migration across the other menu screens; the latest checkpoint completes row/action/text ownership only, not the full-screen acceptance.
 
 Do not close #60 until all 17 screens and the framework meet the owner-directed ownership, behavior, lifecycle, parity and compatibility-retirement criteria.
 
