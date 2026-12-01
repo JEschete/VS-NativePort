@@ -114,8 +114,13 @@ void LiveDrawAverageTimeHeading(int x, int y, int timer) {
 // decomp: MENUF.PRG renderCubePuzzleTime (src/MENU/MENUF.PRG/3B8.c:2707; was
 // _renderCubePuzzleTime), 0x80108784
 void LiveDrawCubePuzzleParTime(int x, int y, int timer) {
+  LiveDrawCubePuzzleParTimeWith(x, y, timer, puzzleParTime);
+}
+
+void LiveDrawCubePuzzleParTimeWith(int x, int y, int timer,
+                                   std::int16_t par_seconds) {
   LiveCubePuzzleTextHost host;
-  Report(DrawCubePuzzleParTime(x, y, timer, puzzleParTime, host));
+  Report(DrawCubePuzzleParTime(x, y, timer, par_seconds, host));
 }
 
 // decomp: MENUF.PRG renderCubePuzzleRank (src/MENU/MENUF.PRG/3B8.c:2720; was

@@ -78,6 +78,39 @@ class LiveGameClearHost final : public GameClearDrawHost {
 
 }  // namespace
 
+void LiveDrawScoreWith(int x, int y, int timer, std::uint32_t points) {
+  LiveGameClearHost host;
+  Report(DrawScore(LiveResultsAtlas(), x, y, timer, points, host));
+}
+
+void LiveDrawCountingScoreWith(int x, int y, int timer, std::uint32_t points,
+                               CountingReadout& readout) {
+  LiveGameClearHost host;
+  Report(DrawCountingScore(LiveResultsAtlas(), x, y, timer, points, readout,
+                           host));
+}
+
+void LiveDrawMapCompletionWith(int x, int y, int timer,
+                               std::uint32_t completion) {
+  LiveGameClearHost host;
+  Report(DrawMapCompletion(LiveResultsAtlas(), x, y, timer, completion, host));
+}
+
+void LiveDrawCountingMapCompletionWith(int x, int y, int timer,
+                                       std::uint32_t completion,
+                                       CountingReadout& readout) {
+  LiveGameClearHost host;
+  Report(DrawCountingMapCompletion(LiveResultsAtlas(), x, y, timer, completion,
+                                   readout, host));
+}
+
+void LiveDrawRiskbreakerRankWith(int x, int y, int timer,
+                                 std::int32_t rank_row) {
+  LiveGameClearHost host;
+  Report(DrawRiskbreakerRank(LiveResultsAtlas(), x, y, timer, rank_row,
+                             kRiskbreakerRanks, host));
+}
+
 // decomp: MENUF.PRG renderCongratulations (src/MENU/MENUF.PRG/3B8.c:1345; was
 // _renderCongratulations)
 void LiveDrawCongratulations(int x, int y, int timer) {
@@ -88,18 +121,15 @@ void LiveDrawCongratulations(int x, int y, int timer) {
 // decomp: MENUF.PRG renderScore (src/MENU/MENUF.PRG/3B8.c:1370; was
 // _renderScore)
 void LiveDrawScore(int x, int y, int timer, int /*unused*/) {
-  LiveGameClearHost host;
-  Report(DrawScore(LiveResultsAtlas(), x, y, timer, score, host));
+  LiveDrawScoreWith(x, y, timer, score);
 }
 
 // decomp: MENUF.PRG renderIncrementalScore (src/MENU/MENUF.PRG/3B8.c:1422; was
 // _renderIncrementalScore)
 void LiveDrawCountingScore(int x, int y, int timer, int /*unused*/) {
-  LiveGameClearHost host;
   CountingReadout readout{.shown = onScreenScore,
                           .counting = incrementingScore};
-  Report(
-      DrawCountingScore(LiveResultsAtlas(), x, y, timer, score, readout, host));
+  LiveDrawCountingScoreWith(x, y, timer, score, readout);
   onScreenScore = readout.shown;
   incrementingScore = readout.counting;
 }
@@ -107,19 +137,15 @@ void LiveDrawCountingScore(int x, int y, int timer, int /*unused*/) {
 // decomp: MENUF.PRG renderMapCompletion (src/MENU/MENUF.PRG/3B8.c:1499; was
 // _renderMapCompletion)
 void LiveDrawMapCompletion(int x, int y, int timer, int /*unused*/) {
-  LiveGameClearHost host;
-  Report(
-      DrawMapCompletion(LiveResultsAtlas(), x, y, timer, mapCompletion, host));
+  LiveDrawMapCompletionWith(x, y, timer, mapCompletion);
 }
 
 // decomp: MENUF.PRG renderIncrementalMapCompletion
 // (src/MENU/MENUF.PRG/3B8.c:1540; was _renderIncrementalMapCompletion)
 void LiveDrawCountingMapCompletion(int x, int y, int timer, int /*unused*/) {
-  LiveGameClearHost host;
   CountingReadout readout{.shown = onScreenMapCompletion,
                           .counting = incrementingMapCompletion};
-  Report(DrawCountingMapCompletion(LiveResultsAtlas(), x, y, timer,
-                                   mapCompletion, readout, host));
+  LiveDrawCountingMapCompletionWith(x, y, timer, mapCompletion, readout);
   onScreenMapCompletion = readout.shown;
   incrementingMapCompletion = readout.counting;
 }
@@ -134,8 +160,6 @@ void LiveDrawRiskbreakerRankHeading(int x, int y, int timer) {
 // decomp: MENUF.PRG renderRiskbreakerRank (src/MENU/MENUF.PRG/3B8.c:1630; was
 // _renderRiskbreakerRank)
 void LiveDrawRiskbreakerRank(int x, int y, int timer) {
-  LiveGameClearHost host;
-  Report(DrawRiskbreakerRank(LiveResultsAtlas(), x, y, timer, rank,
-                             kRiskbreakerRanks, host));
+  LiveDrawRiskbreakerRankWith(x, y, timer, rank);
 }
 }  // namespace VS::Menu::Results

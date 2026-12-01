@@ -25,6 +25,7 @@
 #include "Input/ControllerLiveState.hpp"
 #include "Legacy/Psx.hpp"
 #include "Menu/Framework/Framework.hpp"
+#include "Menu/Results/CubePuzzle.hpp"
 #include "Menu/Results/GameClearLifecycle.hpp"
 #include "Menu/Results/GameClearScoreLive.hpp"
 #include "Menu/Results/Results.hpp"
@@ -141,46 +142,18 @@ bool RetirePageLoan(const TexturePageLoan& loan) {
   return true;
 }
 
-GameClearState LoadState() {
-  return {
-      .init_phase = VS::Battle::submenuState,
-      .screen = {.timer = screenTimer,
-                 .phase = screenState,
-                 .state_timer = stateTimer,
-                 .reel = {.selection = buffReelSelection,
-                          .speed = elementAnimationState,
-                          .reel_index = buffReelIndex},
-                 .score = score,
-                 .map_completion = mapCompletion,
-                 .readouts = {.score = {.shown = onScreenScore,
-                                        .counting = incrementingScore},
-                              .map = {.shown = onScreenMapCompletion,
-                                      .counting = incrementingMapCompletion}}},
-      .clear_count = clearCount,
-      .rank = rank};
+GameClearState LoadState(const ResultsScreenState& state) {
+  return {.init_phase = VS::Battle::submenuState,
+          .screen = state.screen,
+          .clear_count = state.clear_count,
+          .rank = state.rank};
 }
 
-void StoreReadouts(const GameClearReadouts& readouts) {
-  onScreenScore = readouts.score.shown;
-  incrementingScore = readouts.score.counting;
-  onScreenMapCompletion = readouts.map.shown;
-  incrementingMapCompletion = readouts.map.counting;
-}
-
-void StoreState(const GameClearState& game) {
+void StoreState(const GameClearState& game, ResultsScreenState& state) {
   VS::Battle::submenuState = game.init_phase;
-  const auto& screen = game.screen;
-  screenTimer = screen.timer;
-  screenState = screen.phase;
-  stateTimer = screen.state_timer;
-  buffReelSelection = screen.reel.selection;
-  elementAnimationState = screen.reel.speed;
-  buffReelIndex = screen.reel.reel_index;
-  score = screen.score;
-  mapCompletion = screen.map_completion;
-  StoreReadouts(screen.readouts);
-  clearCount = game.clear_count;
-  rank = game.rank;
+  state.screen = game.screen;
+  state.clear_count = game.clear_count;
+  state.rank = game.rank;
 }
 
 void Report(ResultsDrawResult result) {
@@ -446,35 +419,39 @@ class LiveInit final : public GameClearInitHost {
   }
 };
 
+// Draws from the record the update runs on; the counting readouts are its own.
 class LiveScreen final : public GameClearScreenHost {
  public:
+  explicit LiveScreen(const GameClearState& game) : game_(game) {}
   void Draw(GameClearLine line, ResultsPoint origin, std::int32_t timer,
-            std::int32_t phase, GameClearReadouts& readouts) override {
-    StoreReadouts(readouts);
+            std::int32_t /*phase*/, GameClearReadouts& readouts) override {
+    const GameClearScreen& screen = game_.screen;
     switch (line) {
       case GameClearLine::kCongratulations:
         LiveDrawCongratulations(origin.x, origin.y, timer);
         break;
       case GameClearLine::kCountingScore:
-        LiveDrawCountingScore(origin.x, origin.y, timer, phase);
+        LiveDrawCountingScoreWith(origin.x, origin.y, timer, screen.score,
+                                  readouts.score);
         break;
       case GameClearLine::kCountingMap:
-        LiveDrawCountingMapCompletion(origin.x, origin.y, timer, phase);
+        LiveDrawCountingMapCompletionWith(origin.x, origin.y, timer,
+                                          screen.map_completion, readouts.map);
         break;
       case GameClearLine::kRankHeading:
         LiveDrawRiskbreakerRankHeading(origin.x, origin.y, timer);
         break;
       case GameClearLine::kRank:
-        LiveDrawRiskbreakerRank(origin.x, origin.y, timer);
+        LiveDrawRiskbreakerRankWith(origin.x, origin.y, timer, game_.rank);
         break;
       case GameClearLine::kScore:
-        LiveDrawScore(origin.x, origin.y, timer, phase);
+        LiveDrawScoreWith(origin.x, origin.y, timer, screen.score);
         break;
       case GameClearLine::kMap:
-        LiveDrawMapCompletion(origin.x, origin.y, timer, phase);
+        LiveDrawMapCompletionWith(origin.x, origin.y, timer,
+                                  screen.map_completion);
         break;
     }
-    readouts = LoadState().screen.readouts;
   }
   void Reel(ResultsPoint origin, std::int32_t timer, std::int32_t phase,
             const BonusReelView& view) override {
@@ -524,6 +501,9 @@ class LiveScreen final : public GameClearScreenHost {
     static_cast<void>(RetirePageLoan(loan));
   }
   void FinishScreen() override { Framework::NoOperation(); }
+
+ private:
+  const GameClearState& game_;
 };
 
 bool CanAward(const GameClearScreen& screen, std::span<const BonusReel> reels) {
@@ -542,15 +522,84 @@ bool CanAward(const GameClearScreen& screen, std::span<const BonusReel> reels) {
 }
 }  // namespace
 
+ResultsScreenState ReadLiveResultsStatics() {
+  ResultsScreenState state{
+      .screen = {.timer = screenTimer,
+                 .phase = screenState,
+                 .state_timer = stateTimer,
+                 .reel = {.selection = buffReelSelection,
+                          .speed = elementAnimationState,
+                          .reel_index = buffReelIndex},
+                 .score = score,
+                 .map_completion = mapCompletion,
+                 .readouts = {.score = {.shown = onScreenScore,
+                                        .counting = incrementingScore},
+                              .map = {.shown = onScreenMapCompletion,
+                                      .counting = incrementingMapCompletion}}},
+      .clear_count = clearCount,
+      .rank = rank,
+      .new_time_slot = newTimeSlot,
+      .time_trial_time = timeTrialTime,
+      .par_seconds = puzzleParTime,
+      .rank_cap = puzzleRankCap,
+      .clut = {}};
+  std::ranges::copy(clutBuf, state.clut.begin());
+  return state;
+}
+
+void WriteLiveResultsStatics(const ResultsScreenState& state) {
+  const auto& screen = state.screen;
+  screenTimer = screen.timer;
+  screenState = screen.phase;
+  stateTimer = screen.state_timer;
+  buffReelSelection = screen.reel.selection;
+  elementAnimationState = screen.reel.speed;
+  buffReelIndex = screen.reel.reel_index;
+  score = screen.score;
+  mapCompletion = screen.map_completion;
+  onScreenScore = screen.readouts.score.shown;
+  incrementingScore = screen.readouts.score.counting;
+  onScreenMapCompletion = screen.readouts.map.shown;
+  incrementingMapCompletion = screen.readouts.map.counting;
+  clearCount = state.clear_count;
+  rank = state.rank;
+  newTimeSlot = state.new_time_slot;
+  timeTrialTime = state.time_trial_time;
+  puzzleParTime = state.par_seconds;
+  puzzleRankCap = state.rank_cap;
+  std::ranges::copy(state.clut, std::begin(clutBuf));
+}
+
+int LiveInitializeGameClearFor(ResultsScreenState& state) {
+  auto game = LoadState(state);
+  LiveInit host;
+  const auto step = InitializeGameClear(game, host);
+  StoreState(game, state);
+  if (step == GameClearStep::kRefused) Refuse("invalid initializer context");
+  return step == GameClearStep::kComplete ? 1 : 0;
+}
+
+int LiveUpdateGameClearFor(ResultsScreenState& state) {
+  auto game = LoadState(state);
+  if (!CanAward(game.screen, kBuffReels)) {
+    Refuse("award without a valid reel and character stats");
+    return 0;
+  }
+  const bool confirm = (VS::Input::buttonsPressed & VS::Input::Circle) != 0;
+  LiveScreen host(game);
+  const auto step = UpdateGameClear(game.screen, kBuffReels, confirm, host);
+  StoreState(game, state);
+  if (step == GameClearStep::kRefused) Refuse("invalid presentation context");
+  return step == GameClearStep::kComplete ? 1 : 0;
+}
+
 // decomp: initCongratulationsScreen, src/MENU/MENUF.PRG/3B8.c:132; was
 // _initCongratulationsScreen.
 int LiveInitializeGameClear() {
-  auto game = LoadState();
-  LiveInit host;
-  const auto step = InitializeGameClear(game, host);
-  StoreState(game);
-  if (step == GameClearStep::kRefused) Refuse("invalid initializer context");
-  return step == GameClearStep::kComplete ? 1 : 0;
+  auto state = ReadLiveResultsStatics();
+  const auto result = LiveInitializeGameClearFor(state);
+  WriteLiveResultsStatics(state);
+  return result;
 }
 
 // decomp: func_80103748, src/MENU/MENUF.PRG/3B8.c:450.
@@ -568,22 +617,16 @@ void LiveQueueResultsMusic() {
 // decomp: renderCongratulationsScreen, src/MENU/MENUF.PRG/3B8.c:769; was
 // _renderCongratulationsScreen.
 int LiveUpdateGameClear() {
-  auto game = LoadState();
-  if (!CanAward(game.screen, kBuffReels)) {
-    Refuse("award without a valid reel and character stats");
-    return 0;
-  }
-  const bool confirm = (VS::Input::buttonsPressed & VS::Input::Circle) != 0;
-  LiveScreen host;
-  const auto step = UpdateGameClear(game.screen, kBuffReels, confirm, host);
-  StoreState(game);
-  if (step == GameClearStep::kRefused) Refuse("invalid presentation context");
-  return step == GameClearStep::kComplete ? 1 : 0;
+  auto state = ReadLiveResultsStatics();
+  const auto result = LiveUpdateGameClearFor(state);
+  WriteLiveResultsStatics(state);
+  return result;
 }
 
 // decomp: renderStatWheel, src/MENU/MENUF.PRG/3B8.c:2008; was _renderStatWheel.
 void LiveDrawBonusReel(int x, int y, int timer, int screen_state) {
-  DrawLiveReel({.x = x, .y = y}, timer, screen_state, LoadState().screen.reel);
+  DrawLiveReel({.x = x, .y = y}, timer, screen_state,
+               ReadLiveResultsStatics().screen.reel);
 }
 
 // decomp: renderAnimatedStatWheel, src/MENU/MENUF.PRG/3B8.c:2179; was
@@ -604,9 +647,11 @@ void LiveApplyHealingScoreBonus() {
 }
 
 void ResetLiveGameClearModuleData() {
+  auto statics = ReadLiveResultsStatics();
   GameClearState initial;
   initial.init_phase = VS::Battle::submenuState;
-  StoreState(initial);
+  StoreState(initial, statics);
+  WriteLiveResultsStatics(statics);
   requestBound = false;
   bufferBound = false;
 }

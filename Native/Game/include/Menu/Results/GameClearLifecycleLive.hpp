@@ -2,7 +2,16 @@
 
 #include <cstdint>
 
+#include "Menu/Results/TimeAttackTerminal.hpp"
+
 namespace VS::Menu::Results {
+// MENUF's statics as one presentation record, and back. The module entries
+// run on that copy; the framework's results screen owns a record instead.
+[[nodiscard]] ResultsScreenState ReadLiveResultsStatics();
+void WriteLiveResultsStatics(const ResultsScreenState& state);
+int LiveInitializeGameClearFor(ResultsScreenState& state);
+int LiveUpdateGameClearFor(ResultsScreenState& state);
+
 int LiveInitializeGameClear();
 void LiveQueueResultsMusic();
 int LiveUpdateGameClear();

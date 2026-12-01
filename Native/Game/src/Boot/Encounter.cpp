@@ -80,8 +80,8 @@
 #include "Menu/Framework/FrameworkLive.hpp"
 #include "Menu/Framework/FrameworkLiveState.hpp"
 #include "Menu/Framework/ItemRowsLiveState.hpp"
-#include "Menu/Results/Results.hpp"
-#include "Menu/Results/TimeAttack.hpp"
+#include "Menu/Framework/OwnedScreensLive.hpp"
+#include "Menu/Results/GameClearLifecycleLive.hpp"
 #include "Render/Display.hpp"
 #include "Render/Render.hpp"
 #include "Render/UiPrimitives.hpp"
@@ -118,13 +118,18 @@ std::optional<EncounterRouletteState> InspectRoulette(int menu) {
   if (menu != kResultsMenu || VS::State::stateFlags.menu_f_submenu != 0) {
     return std::nullopt;
   }
+  // The framework's results screen once it has run; MENUF's statics before.
+  const auto* const owned = VS::Menu::Framework::LiveResultsScreen();
+  const auto screen = owned != nullptr
+                          ? owned->screen
+                          : VS::Menu::Results::ReadLiveResultsStatics().screen;
   return EncounterRouletteState{
       .entry_phase = VS::Menu::Framework::submenuStates[kResultsMenu],
-      .screen_state = VS::Menu::Results::screenState,
-      .timer = VS::Menu::Results::screenTimer,
-      .animation = VS::Menu::Results::elementAnimationState,
-      .reel = VS::Menu::Results::buffReelIndex,
-      .selection = VS::Menu::Results::buffReelSelection,
+      .screen_state = screen.phase,
+      .timer = screen.timer,
+      .animation = screen.reel.speed,
+      .reel = screen.reel.reel_index,
+      .selection = screen.reel.selection,
       .bios_state = VS::Core::BiosRand().State()};
 }
 constexpr int kDirectEventTrigger = 0x40;

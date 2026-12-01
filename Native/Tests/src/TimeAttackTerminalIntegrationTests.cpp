@@ -13,6 +13,7 @@
 #include "Content/ModuleData.hpp"
 #include "Menu/Framework/FrameworkLive.hpp"
 #include "Menu/Framework/FrameworkLiveState.hpp"
+#include "Menu/Framework/OwnedScreensLive.hpp"
 #include "Menu/OverlayLoadFixture.hpp"
 #include "Menu/TimeAttackTerminalLiveFixture.hpp"
 #include "Render/Frame.hpp"
@@ -24,6 +25,7 @@ using VS::Content::disc::Locate;
 namespace {
 namespace results = VS::Menu::Results;
 namespace content = VS::Content;
+namespace fw = VS::Menu::Framework;
 namespace memory = VS::Core::Memory;
 namespace render = VS::Render;
 namespace tests = time_attack_terminal_live_tests;
@@ -179,6 +181,79 @@ void CheckFrameBindings(const VS::Render::FrameScratch& before,
   CHECK(std::ranges::equal(VS::Render::legacyOrderingTables, tables));
   CHECK(std::ranges::equal(VS::Render::legacyPrimitiveBuffers, buffers));
 }
+
+// Ends the framework's screens however the test leaves them.
+struct ScreensTeardown {
+  ScreensTeardown() = default;
+  ~ScreensTeardown() { fw::DestroyLiveMenuScreens(); }
+  ScreensTeardown(const ScreensTeardown&) = delete;
+  ScreensTeardown& operator=(const ScreensTeardown&) = delete;
+};
+
+// The framework's results screen, run frame by frame through the production
+// submenu dispatch with vs_menuF_exec's caller byte.
+struct OwnedResults : tests::Fixture {
+  static constexpr int kResultsScreen = 15;
+  static constexpr std::int32_t kPoisonedTimer = 777;
+  static constexpr std::int32_t kPoisonedPhase = 9;
+  static constexpr std::int32_t kPoisonedSlot = 5;
+  static constexpr std::int32_t kPoisonedTime = 0x7777;
+  static constexpr std::uint16_t kPoisonedClut = 0xBEEF;
+
+  game_clear_live_tests::SavedGlobals<fw::submenuStates> saved_states;
+  ScreensTeardown teardown;
+  std::uint8_t phase = 1;
+
+  OwnedResults() {
+    VS::State::stateFlags.menu_f_submenu = static_cast<std::uint8_t>(
+        results::ResultsPresentation::kTimeAttackResults);
+    VS::State::stateFlags.time_attack_seconds = 30;
+    VS::State::stateFlags.time_attack_hundredths = 50;
+    VS::State::stateFlags.clear_count = 7;
+    for (auto& score : VS::State::scoreData.boss_time_trial_scores[0]) {
+      score.time = 0x3B3B63;
+    }
+    results::screenTimer = kPoisonedTimer;
+    results::screenState = kPoisonedPhase;
+    results::newTimeSlot = kPoisonedSlot;
+    results::timeTrialTime = kPoisonedTime;
+    std::ranges::fill(results::clutBuf, kPoisonedClut);
+  }
+
+  // MENUF.PRG's statics still hold what the test put there.
+  static bool ModuleUntouched() {
+    return results::screenTimer == kPoisonedTimer &&
+           results::screenState == kPoisonedPhase &&
+           results::newTimeSlot == kPoisonedSlot &&
+           results::timeTrialTime == kPoisonedTime &&
+           std::ranges::all_of(results::clutBuf, [](std::uint16_t word) {
+             return word == kPoisonedClut;
+           });
+  }
+
+  int Frame() {
+    fw::submenuStates[kResultsScreen] = static_cast<char>(phase);
+    const int result = fw::RunLiveSubmenu(
+        static_cast<int>(fw::Submenu::kResults), kResultsScreen);
+    phase = static_cast<std::uint8_t>(fw::submenuStates[kResultsScreen]);
+    return result;
+  }
+
+  // Loads the time-attack results through the framework's screen.
+  results::ResultsScreenState& Enter() {
+    REQUIRE(Frame() == 0);
+    static_cast<void>(tests::InjectLoaded(Asset::kResults));
+    REQUIRE(Frame() == 0);
+    CompleteMusicLoad();
+    REQUIRE(Frame() == 0);
+    REQUIRE(phase == 2);
+    auto* const owned = fw::LiveResultsScreen();
+    if (owned == nullptr) {
+      throw std::runtime_error("framework results screen was not entered");
+    }
+    return *owned;
+  }
+};
 }  // namespace
 
 TEST_CASE("Time-attack module entries execute real loading and rendering",
@@ -221,7 +296,7 @@ TEST_CASE("Results module dispatch entries use real healing and caller bytes",
 
 TEST_CASE(
     "Production framework dispatch consumes the actual results state byte",
-    "[time-attack-integration][time-attack-framework][F03008]") {
+    "[time-attack-integration][time-attack-framework][results-owner][F03008]") {
   tests::Fixture fixture;
   const game_clear_live_tests::SavedGlobals<
       VS::Menu::Framework::menuState, VS::Menu::Framework::loadedSubMenu,
@@ -229,6 +304,7 @@ TEST_CASE(
       VS::Menu::Framework::actionRestrictions,
       VS::Menu::Framework::submenuStates>
       saved;
+  const ScreensTeardown teardown;
   VS::Menu::Framework::loadedSubMenu = 15;
   VS::Menu::Framework::openedWithoutMainMenu = 1;
   VS::Menu::Framework::menuState.control.current_menu = 15;
@@ -243,6 +319,56 @@ TEST_CASE(
   CHECK(static_cast<unsigned char>(VS::Menu::Framework::submenuStates[14]) ==
         0xAA);
   CHECK(VS::State::scoreData.misc_score == 99);
+  // The exited screen keeps its record while MENUF.PRG stays loaded.
+  CHECK(fw::LiveResultsScreen() != nullptr);
+}
+
+TEST_CASE("The framework results screen owns the presentation record",
+          "[time-attack-integration][results-owner][F03008][F03011][F03016]") {
+  OwnedResults run;
+  REQUIRE(fw::LiveResultsScreen() == nullptr);
+  results::ResultsScreenState& owned = run.Enter();
+  CHECK(owned.time_trial_time == 0x1E32);
+  CHECK(owned.new_time_slot == 0);
+  // The loader clears the palette's first two colors before copying it.
+  const std::array sample{owned.clut[0], owned.clut[1], owned.clut[159]};
+  CHECK(sample == std::array<std::uint16_t, 3>{0, 0, 0x7F7F});
+  owned.screen.timer = 64;
+  run.BeginFrame();
+  CHECK(run.Frame() == 0);
+  CHECK(owned.screen.timer == 65);
+  CHECK_FALSE(run.frame.Empty());
+  CHECK(OwnedResults::ModuleUntouched());
+  CHECK(fw::LiveResultsScreen() == &owned);
+}
+
+TEST_CASE("The framework results screen lasts while MENUF.PRG stays loaded",
+          "[time-attack-integration][results-owner][menu-overlay-reload]") {
+  OwnedResults run;
+  const results::ResultsScreenState& owned = run.Enter();
+  {
+    menu_overlay_tests::Load other(
+        3, {Locate("MENU/MENU2.PRG").lba, Locate("MENU/MENU2.PRG").size});
+    REQUIRE(other.Complete() == 1);
+  }
+  CHECK(fw::LiveResultsScreen() == &owned);
+  {
+    menu_overlay_tests::Load menu(
+        16, {Locate("MENU/MENUF.PRG").lba, Locate("MENU/MENUF.PRG").size});
+    REQUIRE(menu.Poll() == 0);
+    CHECK(fw::LiveResultsScreen() == &owned);
+    REQUIRE(menu.Complete() == 1);
+  }
+  CHECK(fw::LiveResultsScreen() == nullptr);
+}
+
+TEST_CASE("A cold session ends the framework results screen",
+          "[time-attack-integration][results-owner][session-ui]") {
+  OwnedResults run;
+  static_cast<void>(run.Enter());
+  const auto entry = +[] { return 0; };
+  REQUIRE(VS::Boot::RunLiveSessionLoop(entry, entry) == 0);
+  CHECK(fw::LiveResultsScreen() == nullptr);
 }
 
 TEST_CASE("Completed MENUF resets time-attack views without losing owners",

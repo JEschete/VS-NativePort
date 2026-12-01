@@ -6,6 +6,10 @@
 // name or countdown number outside the atlas, or a course without a best time,
 // draws nothing and logs a throttled warning.
 
+#include <cstdint>
+#include <span>
+
+#include "Menu/Results/ResultsPalette.hpp"
 #include "Menu/Results/TimeAttackHeading.hpp"
 
 namespace VS::Menu::Results {
@@ -19,4 +23,7 @@ void LiveDrawBossName(int x, int y, int timer);
 void LiveDrawBestTime(int x, int y, int timer);
 void LiveDrawStartCountdown(int x, int y, int timer);
 void LivePulseTimeAttackClut(int blend_weight);
+// The pulse on a caller's results palette instead of clutBuf.
+void LivePulseTimeAttackClutWith(
+    std::span<std::uint16_t, kResultsClutWords> clut, int blend_weight);
 }  // namespace VS::Menu::Results

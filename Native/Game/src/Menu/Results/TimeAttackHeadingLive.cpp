@@ -153,7 +153,12 @@ void LiveDrawStartCountdown(int x, int y, int timer) {
 // decomp: MENUF.PRG pulseTimeAttackEnd (src/MENU/MENUF.PRG/3B8.c:1269; was
 // _pulseTimeAttackEnd), 0x80104914
 void LivePulseTimeAttackClut(int blend_weight) {
+  LivePulseTimeAttackClutWith(std::span(clutBuf), blend_weight);
+}
+
+void LivePulseTimeAttackClutWith(
+    std::span<std::uint16_t, kResultsClutWords> clut, int blend_weight) {
   LiveClutTarget target;
-  PulseTimeAttackClut(std::span(clutBuf), blend_weight, target);
+  PulseTimeAttackClut(clut, blend_weight, target);
 }
 }  // namespace VS::Menu::Results

@@ -44,12 +44,15 @@
 #include "Items/LootLiveState.hpp"
 #include "Legacy/Psx.hpp"
 #include "Menu/Framework/Framework.hpp"
+#include "Menu/Framework/FrameworkLive.hpp"
 #include "Menu/Framework/FrameworkLiveState.hpp"
+#include "Menu/Framework/OwnedScreensLive.hpp"
 #include "Menu/Loot/LootScreen.hpp"
 #include "Menu/Magic.hpp"
 #include "Menu/Results/Results.hpp"
 #include "Menu/Results/TimeAttack.hpp"
 #include "Platform/App.hpp"
+#include "State/Progress.hpp"
 #include "State/ScriptFlagsLive.hpp"
 #include "State/StateFlags.hpp"
 #include "State/Timers.hpp"
@@ -1209,6 +1212,43 @@ TEST_CASE(
   CHECK(VS::Core::BiosRand().State() == 0xFEEDC0DEu);
   CHECK(VS::Menu::Results::screenTimer == 490);
   CHECK(VS::Menu::Results::buffReelSelection == 248);
+}
+
+TEST_CASE("Gameplay roulette inspection reads the framework's results screen",
+          "[diagnostics][inspection][roulette-trace][results-owner]") {
+  namespace fw = VS::Menu::Framework;
+  GameplayInspectionFixture fixture;
+  const auto saved_score = VS::State::scoreData;
+  fw::menuState.control.current_menu = 15;
+  // The healing-only presentation enters the screen without loading assets.
+  VS::State::stateFlags.menu_f_submenu = 3;
+  fw::submenuStates[15] = 1;
+  REQUIRE(fw::RunLiveSubmenu(static_cast<int>(fw::Submenu::kResults), 15) == 0);
+  VS::State::scoreData = saved_score;
+  auto* const owned = fw::LiveResultsScreen();
+  REQUIRE(owned != nullptr);
+  owned->screen.phase = 1;
+  owned->screen.timer = 490;
+  owned->screen.reel = {.selection = 248, .speed = 35, .reel_index = 2};
+  VS::Menu::Results::screenState = 3;
+  VS::Menu::Results::screenTimer = -1;
+  VS::State::stateFlags.menu_f_submenu = 0;
+  fw::submenuStates[15] = 2;
+  VS::Core::SeedBiosRand(0xFEEDC0DEu);
+  VS::Boot::EncounterPollStop();
+  const auto state = VS::Game::InspectGameplay();
+  fw::DestroyLiveMenuScreens();
+  if (state.roulette) {
+    CheckRouletteSample(*state.roulette);
+  } else {
+    FAIL("The framework's roulette was not captured");
+  }
+  const auto fallback = VS::Game::InspectGameplay().roulette;
+  if (fallback) {
+    CHECK(fallback->timer == -1);
+  } else {
+    FAIL("The results statics were not read after the screen ended");
+  }
 }
 
 TEST_CASE(

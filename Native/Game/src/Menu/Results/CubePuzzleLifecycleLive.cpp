@@ -29,6 +29,7 @@
 #include "Menu/Results/CubePuzzleLifecycle.hpp"
 #include "Menu/Results/CubePuzzleText.hpp"
 #include "Menu/Results/CubePuzzleTextLive.hpp"
+#include "Menu/Results/GameClearLifecycleLive.hpp"
 #include "Menu/Results/Results.hpp"
 #include "Menu/Results/ResultsDrawing.hpp"
 #include "Menu/Results/ResultsDrawingLive.hpp"
@@ -79,10 +80,6 @@ struct AssetLoad {
 
 AssetLoad iqLoad;
 AssetLoad escLoad;
-
-[[nodiscard]] std::span<std::uint16_t, kResultsClutWords> LiveClut() {
-  return std::span<std::uint16_t, kResultsClutWords>{clutBuf};
-}
 
 class LiveCubePuzzleLoad final : public CubePuzzleLoadHost {
  public:
@@ -192,8 +189,16 @@ class LiveClutTarget final : public ResultsClutTarget {
   }
 };
 
+void PulseClut(std::span<std::uint16_t, kResultsClutWords> clut,
+               int blend_weight) {
+  LiveClutTarget target;
+  PulseCubePuzzleClut(clut, blend_weight, target);
+}
+
+// Draws and pulses the record the update runs on.
 class LiveCubePuzzleScreen final : public CubePuzzleScreenHost {
  public:
+  explicit LiveCubePuzzleScreen(ResultsScreenState& record) : record_(record) {}
   void PlaySfx(std::int32_t group, std::int32_t effect) override {
     Audio::LivePlaySfxCentered(group, effect);
   }
@@ -205,7 +210,7 @@ class LiveCubePuzzleScreen final : public CubePuzzleScreenHost {
     Render::RetireLiveTexturePageRange(first_page, page_count, owner);
   }
   void PulsePalette(std::int32_t blend_weight) override {
-    LivePulseCubePuzzleClut(blend_weight);
+    PulseClut(record_.clut, blend_weight);
   }
   void DrawMessage(CubePuzzleMessage message, ResultsPoint origin,
                    std::int32_t timer) override {
@@ -217,7 +222,8 @@ class LiveCubePuzzleScreen final : public CubePuzzleScreenHost {
         LiveDrawAverageTimeHeading(origin.x, origin.y, timer);
         break;
       case CubePuzzleMessage::kParTime:
-        LiveDrawCubePuzzleParTime(origin.x, origin.y, timer);
+        LiveDrawCubePuzzleParTimeWith(origin.x, origin.y, timer,
+                                      record_.par_seconds);
         break;
       case CubePuzzleMessage::kCountingTime:
         LiveDrawCountingCubePuzzleTime(origin.x, origin.y, timer);
@@ -241,35 +247,40 @@ class LiveCubePuzzleScreen final : public CubePuzzleScreenHost {
                   std::int32_t bounce_timer) override {
     LiveDrawPressButtonPrompt(origin.x, origin.y, slide_timer, bounce_timer);
   }
+
+ private:
+  ResultsScreenState& record_;
 };
 
-[[nodiscard]] CubePuzzleScreen LiveScreen() {
+[[nodiscard]] CubePuzzleScreen LiveScreen(const ResultsScreenState& record) {
+  const GameClearScreen& screen = record.screen;
   return {.load_step = VS::Battle::submenuState,
-          .timer = screenTimer,
-          .screen_state = screenState,
-          .animation = elementAnimationState,
-          .on_screen_map_completion = onScreenMapCompletion,
-          .on_screen_score = onScreenScore,
-          .buff_reel_selection = buffReelSelection};
+          .timer = screen.timer,
+          .screen_state = screen.phase,
+          .animation = screen.reel.speed,
+          .on_screen_map_completion = screen.readouts.map.shown,
+          .on_screen_score = screen.readouts.score.shown,
+          .buff_reel_selection = screen.reel.selection};
 }
 
-void StoreScreen(const CubePuzzleScreen& screen) {
-  VS::Battle::submenuState = screen.load_step;
-  screenTimer = screen.timer;
-  screenState = screen.screen_state;
-  elementAnimationState = screen.animation;
-  onScreenMapCompletion = screen.on_screen_map_completion;
-  onScreenScore = screen.on_screen_score;
-  buffReelSelection = screen.buff_reel_selection;
+void StoreScreen(const CubePuzzleScreen& cube, ResultsScreenState& record) {
+  VS::Battle::submenuState = cube.load_step;
+  GameClearScreen& screen = record.screen;
+  screen.timer = cube.timer;
+  screen.phase = cube.screen_state;
+  screen.reel.speed = cube.animation;
+  screen.readouts.map.shown = cube.on_screen_map_completion;
+  screen.readouts.score.shown = cube.on_screen_score;
+  screen.reel.selection = cube.buff_reel_selection;
 }
 
-[[nodiscard]] CubePuzzleRating LiveRating() {
-  return {.par_seconds = puzzleParTime, .rank_cap = puzzleRankCap};
+[[nodiscard]] CubePuzzleRating LiveRating(const ResultsScreenState& record) {
+  return {.par_seconds = record.par_seconds, .rank_cap = record.rank_cap};
 }
 
-void StoreRating(CubePuzzleRating rating) {
-  puzzleParTime = rating.par_seconds;
-  puzzleRankCap = rating.rank_cap;
+void StoreRating(CubePuzzleRating rating, ResultsScreenState& record) {
+  record.par_seconds = rating.par_seconds;
+  record.rank_cap = rating.rank_cap;
 }
 
 // The flags' fields are plain char; the original loads them unsigned.
@@ -294,41 +305,39 @@ void StoreRating(CubePuzzleRating rating) {
 [[nodiscard]] int Finished(CubePuzzleScreenStep step) {
   return step == CubePuzzleScreenStep::kShowing ? 0 : 1;
 }
+
+// A registered entry's frame on MENUF's statics.
+template <typename Entry>
+int OnStatics(Entry entry) {
+  auto record = ReadLiveResultsStatics();
+  const int result = entry(record);
+  WriteLiveResultsStatics(record);
+  return result;
+}
 }  // namespace
 
-// decomp: MENUF.PRG pulseCubePuzzleEnd (src/MENU/MENUF.PRG/3B8.c:1307; was
-// _pulseCubePuzzleEnd), 0x80104A50
-void LivePulseCubePuzzleClut(int blend_weight) {
-  LiveClutTarget target;
-  PulseCubePuzzleClut(LiveClut(), blend_weight, target);
-}
-
-// decomp: MENUF.PRG initCubePuzzleStart (src/MENU/MENUF.PRG/3B8.c:2268; was
-// _initCubePuzzleStart), 0x80107A8C
-int LiveInitializeCubePuzzleStart() {
+int LiveInitializeCubePuzzleStartFor(ResultsScreenState& record) {
   LiveCubePuzzleLoad host("start", iqLoad, DiscFileFor(DisFile::kIq));
-  CubePuzzleScreen screen = LiveScreen();
-  CubePuzzleRating rating = LiveRating();
+  CubePuzzleScreen screen = LiveScreen(record);
+  CubePuzzleRating rating = LiveRating(record);
   const CubePuzzleLoad load =
-      InitializeCubePuzzleStart(screen, rating, LiveClut(), host);
-  StoreScreen(screen);
-  StoreRating(rating);
+      InitializeCubePuzzleStart(screen, rating, std::span(record.clut), host);
+  StoreScreen(screen, record);
+  StoreRating(rating, record);
   return Finished(load);
 }
 
-// decomp: MENUF.PRG initCubePuzzleEnd (src/MENU/MENUF.PRG/3B8.c:2359; was
-// _initCubePuzzleEnd), 0x80107D4C
-int LiveInitializeCubePuzzleResults() {
+int LiveInitializeCubePuzzleResultsFor(ResultsScreenState& record) {
   LiveCubePuzzleLoad host("results", iqLoad, DiscFileFor(DisFile::kIq));
-  CubePuzzleScreen screen = LiveScreen();
-  CubePuzzleRating rating = LiveRating();
+  CubePuzzleScreen screen = LiveScreen(record);
+  CubePuzzleRating rating = LiveRating(record);
   CubePuzzleTimer timer{.clock = LiveClock(),
                         .show_maximum = static_cast<std::uint8_t>(
                             VS::State::stateFlags.puzzle_set_max_timer)};
-  const CubePuzzleLoad load =
-      InitializeCubePuzzleResults(screen, rating, timer, LiveClut(), host);
-  StoreScreen(screen);
-  StoreRating(rating);
+  const CubePuzzleLoad load = InitializeCubePuzzleResults(
+      screen, rating, timer, std::span(record.clut), host);
+  StoreScreen(screen, record);
+  StoreRating(rating, record);
   VS::State::stateFlags.puzzle_timer_minutes =
       static_cast<char>(timer.clock.minutes);
   VS::State::stateFlags.puzzle_timer_seconds =
@@ -340,38 +349,33 @@ int LiveInitializeCubePuzzleResults() {
   return Finished(load);
 }
 
-// decomp: MENUF.PRG initCubePuzzleQuit (src/MENU/MENUF.PRG/3B8.c:2371; was
-// _initCubePuzzleQuit), 0x80107D98
-int LiveInitializeCubePuzzleQuit() {
+int LiveInitializeCubePuzzleQuitFor(ResultsScreenState& record) {
   LiveCubePuzzleLoad host("quit", escLoad, DiscFileFor(DisFile::kEsc));
-  CubePuzzleScreen screen = LiveScreen();
+  CubePuzzleScreen screen = LiveScreen(record);
   const CubePuzzleLoad load =
-      InitializeCubePuzzleQuit(screen, LiveClut(), host);
-  StoreScreen(screen);
+      InitializeCubePuzzleQuit(screen, std::span(record.clut), host);
+  StoreScreen(screen, record);
   return Finished(load);
 }
 
-// decomp: MENUF.PRG renderCubePuzzleStart (src/MENU/MENUF.PRG/3B8.c:2440; was
-// _renderCubePuzzleStart), 0x80107FC0
-int LiveUpdateCubePuzzleStart() {
-  LiveCubePuzzleScreen host;
-  CubePuzzleScreen screen = LiveScreen();
+int LiveUpdateCubePuzzleStartFor(ResultsScreenState& record) {
+  LiveCubePuzzleScreen host(record);
+  CubePuzzleScreen screen = LiveScreen(record);
   const CubePuzzleScreenStep step =
       UpdateCubePuzzleStart(screen, LiveConfirmPressed(), host);
-  StoreScreen(screen);
+  StoreScreen(screen, record);
   return Finished(step);
 }
 
-// decomp: MENUF.PRG renderCubePuzzleEnd (src/MENU/MENUF.PRG/3B8.c:2485; was
-// _renderCubePuzzleEnd), 0x801080E4
-int LiveUpdateCubePuzzleResults() {
-  LiveCubePuzzleScreen host;
-  CubePuzzleScreen screen = LiveScreen();
-  std::uint32_t score = VS::State::scoreData.misc_score;
-  const CubePuzzleScreenStep step = UpdateCubePuzzleResults(
-      screen, LiveRating(), LiveClock(), LiveConfirmPressed(), score, host);
-  StoreScreen(screen);
-  VS::State::scoreData.misc_score = score;
+int LiveUpdateCubePuzzleResultsFor(ResultsScreenState& record) {
+  LiveCubePuzzleScreen host(record);
+  CubePuzzleScreen screen = LiveScreen(record);
+  std::uint32_t points = VS::State::scoreData.misc_score;
+  const CubePuzzleScreenStep step =
+      UpdateCubePuzzleResults(screen, LiveRating(record), LiveClock(),
+                              LiveConfirmPressed(), points, host);
+  StoreScreen(screen, record);
+  VS::State::scoreData.misc_score = points;
   if (step == CubePuzzleScreenStep::kFinishedRankOutsideTable) {
     // Issue #409: no points for a rank the table does not have.
     RefuseCall("results", "points for a rank outside the table");
@@ -379,15 +383,55 @@ int LiveUpdateCubePuzzleResults() {
   return Finished(step);
 }
 
+int LiveUpdateCubePuzzleQuitFor(ResultsScreenState& record) {
+  LiveCubePuzzleScreen host(record);
+  CubePuzzleScreen screen = LiveScreen(record);
+  const CubePuzzleScreenStep step =
+      UpdateCubePuzzleQuit(screen, LiveConfirmPressed(), host);
+  StoreScreen(screen, record);
+  return Finished(step);
+}
+
+// decomp: MENUF.PRG pulseCubePuzzleEnd (src/MENU/MENUF.PRG/3B8.c:1307; was
+// _pulseCubePuzzleEnd), 0x80104A50
+void LivePulseCubePuzzleClut(int blend_weight) {
+  PulseClut(std::span(clutBuf), blend_weight);
+}
+
+// decomp: MENUF.PRG initCubePuzzleStart (src/MENU/MENUF.PRG/3B8.c:2268; was
+// _initCubePuzzleStart), 0x80107A8C
+int LiveInitializeCubePuzzleStart() {
+  return OnStatics(LiveInitializeCubePuzzleStartFor);
+}
+
+// decomp: MENUF.PRG initCubePuzzleEnd (src/MENU/MENUF.PRG/3B8.c:2359; was
+// _initCubePuzzleEnd), 0x80107D4C
+int LiveInitializeCubePuzzleResults() {
+  return OnStatics(LiveInitializeCubePuzzleResultsFor);
+}
+
+// decomp: MENUF.PRG initCubePuzzleQuit (src/MENU/MENUF.PRG/3B8.c:2371; was
+// _initCubePuzzleQuit), 0x80107D98
+int LiveInitializeCubePuzzleQuit() {
+  return OnStatics(LiveInitializeCubePuzzleQuitFor);
+}
+
+// decomp: MENUF.PRG renderCubePuzzleStart (src/MENU/MENUF.PRG/3B8.c:2440; was
+// _renderCubePuzzleStart), 0x80107FC0
+int LiveUpdateCubePuzzleStart() {
+  return OnStatics(LiveUpdateCubePuzzleStartFor);
+}
+
+// decomp: MENUF.PRG renderCubePuzzleEnd (src/MENU/MENUF.PRG/3B8.c:2485; was
+// _renderCubePuzzleEnd), 0x801080E4
+int LiveUpdateCubePuzzleResults() {
+  return OnStatics(LiveUpdateCubePuzzleResultsFor);
+}
+
 // decomp: MENUF.PRG renderCubePuzzleQuit (src/MENU/MENUF.PRG/3B8.c:2574; was
 // _renderCubePuzzleQuit), 0x801083AC
 int LiveUpdateCubePuzzleQuit() {
-  LiveCubePuzzleScreen host;
-  CubePuzzleScreen screen = LiveScreen();
-  const CubePuzzleScreenStep step =
-      UpdateCubePuzzleQuit(screen, LiveConfirmPressed(), host);
-  StoreScreen(screen);
-  return Finished(step);
+  return OnStatics(LiveUpdateCubePuzzleQuitFor);
 }
 
 void ResetLiveCubePuzzleLifecycleStatics() {

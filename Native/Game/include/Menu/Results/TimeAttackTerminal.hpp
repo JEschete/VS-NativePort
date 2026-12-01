@@ -1,11 +1,13 @@
 #pragma once
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <span>
 
 #include "Menu/Results/GameClearLifecycle.hpp"
+#include "Menu/Results/ResultsPalette.hpp"
 #include "Menu/Results/TimeAttackRating.hpp"
 #include "Render/ScreenOverlay.hpp"
 
@@ -132,6 +134,25 @@ GameClearStep UpdateTimeAttackResults(TimeAttackState& state, bool confirm,
 // _renderTimeAttackStart (0x8010412C).
 GameClearStep UpdateTimeAttackStart(TimeAttackState& state, bool confirm,
                                     TimeAttackScreenHost& host);
+
+// The presentation state MENUF.PRG's statics held (screen timer and state,
+// the game-clear reel, score, map completion, rank and readouts, the
+// time-attack slot and time, the cube-puzzle par time and rank cap, clutBuf).
+// The game-clear, time-attack and cube-puzzle screens share one record, as
+// they shared those statics, and its zero state is the module reset. BATTLE's
+// submenuState stays the presentations' init phase and load step: the room
+// reset clears it and a MENUF reload must not. The load owners and countdown
+// controls stay with their screens' cleanups.
+struct ResultsScreenState {
+  GameClearScreen screen{};
+  std::int32_t clear_count = 0;
+  std::int32_t rank = 0;
+  std::int32_t new_time_slot = 0;
+  std::int32_t time_trial_time = 0;
+  std::int16_t par_seconds = 0;
+  std::int16_t rank_cap = 0;
+  std::array<std::uint16_t, kResultsClutWords> clut{};
+};
 
 enum class ResultsPresentation : std::uint8_t {
   kGameClear,

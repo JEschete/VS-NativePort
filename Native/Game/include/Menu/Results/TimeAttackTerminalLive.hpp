@@ -1,5 +1,7 @@
 #pragma once
 
+#include <cstdint>
+
 #include "Menu/Results/TimeAttackTerminal.hpp"
 
 namespace VS::Menu::Results {
@@ -10,6 +12,12 @@ int LiveUpdateTimeAttackStart();
 int LiveInitializeResultsScreen();
 int LiveUpdateResultsPresentation();
 int LiveUpdateResultsScreen(unsigned char* caller_state);
+
+// vs_menuF_exec's frame on `owned` instead of MENUF's statics: the
+// framework's results screen, which owns the record while MENUF.PRG stays
+// loaded. The selector is still the resident menu_f_submenu.
+int UpdateLiveOwnedResultsScreen(std::uint8_t& phase,
+                                 ResultsScreenState& owned);
 
 // Only the additional MENUF file-backed views at 0x80109854..0x80109863
 // and record/palette fields at 0x801098A4..0x801099EB. Call alongside

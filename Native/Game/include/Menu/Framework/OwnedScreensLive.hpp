@@ -2,6 +2,7 @@
 
 #include "Menu/Container/ContainerListTransfer.hpp"
 #include "Menu/Loot/LootTerminal.hpp"
+#include "Menu/Results/TimeAttackTerminal.hpp"
 #include "Menu/Score/GazetteTerminal.hpp"
 #include "Menu/Setup/SetupLive.hpp"
 
@@ -17,4 +18,6 @@ namespace VS::Menu::Framework {
 [[nodiscard]] VS::Menu::Loot::LootControllers* LiveLootScreen();
 // The score screen's controller state (MENU9.PRG).
 [[nodiscard]] VS::Menu::Score::GazetteScreenInstance* LiveScoreScreen();
+// The results screen's presentation record (MENUF.PRG).
+[[nodiscard]] VS::Menu::Results::ResultsScreenState* LiveResultsScreen();
 }  // namespace VS::Menu::Framework

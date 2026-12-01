@@ -136,28 +136,30 @@ bool RetirePages(LoadOwner& owner, const TexturePageLoan& loan) {
   return true;
 }
 
-TimeAttackState LoadState() {
+TimeAttackState LoadState(const ResultsScreenState& record) {
+  const GameClearScreen& screen = record.screen;
   return {.init_phase = VS::Battle::submenuState,
-          .timer = screenTimer,
-          .phase = screenState,
-          .animation = elementAnimationState,
-          .new_slot = newTimeSlot,
-          .time = timeTrialTime,
-          .shown_map = onScreenMapCompletion,
-          .shown_score = onScreenScore,
-          .selection = buffReelSelection};
+          .timer = screen.timer,
+          .phase = screen.phase,
+          .animation = screen.reel.speed,
+          .new_slot = record.new_time_slot,
+          .time = record.time_trial_time,
+          .shown_map = screen.readouts.map.shown,
+          .shown_score = screen.readouts.score.shown,
+          .selection = screen.reel.selection};
 }
 
-void StoreState(const TimeAttackState& state) {
+void StoreState(const TimeAttackState& state, ResultsScreenState& record) {
   VS::Battle::submenuState = state.init_phase;
-  screenTimer = state.timer;
-  screenState = state.phase;
-  elementAnimationState = state.animation;
-  newTimeSlot = state.new_slot;
-  timeTrialTime = state.time;
-  onScreenMapCompletion = state.shown_map;
-  onScreenScore = state.shown_score;
-  buffReelSelection = state.selection;
+  GameClearScreen& screen = record.screen;
+  screen.timer = state.timer;
+  screen.phase = state.phase;
+  screen.reel.speed = state.animation;
+  record.new_time_slot = state.new_slot;
+  record.time_trial_time = state.time;
+  screen.readouts.map.shown = state.shown_map;
+  screen.readouts.score.shown = state.shown_score;
+  screen.reel.selection = state.selection;
 }
 
 bool ValidCourse() {
@@ -168,10 +170,11 @@ bool ValidCourse() {
   return false;
 }
 
+// Loads into, and publishes the update's state to, the record it runs on.
 class LiveLoad final : public TimeAttackLoadHost {
  public:
-  explicit LiveLoad(TimeAttackAsset asset)
-      : asset_(asset), owner_(Owner(asset)) {}
+  LiveLoad(TimeAttackAsset asset, ResultsScreenState& record)
+      : asset_(asset), owner_(Owner(asset)), record_(record) {}
 
   bool ReserveTexturePages(const TexturePageLoan& loan) override {
     if (owner_.pages || owner_.buffer != nullptr || owner_.request != nullptr) {
@@ -261,7 +264,8 @@ class LiveLoad final : public TimeAttackLoadHost {
       Refuse("result palette exceeds its TIM");
       return false;
     }
-    std::memcpy(clutBuf, bytes->data() + tim->clut->pixel_offset, kBytes);
+    std::memcpy(record_.clut.data(), bytes->data() + tim->clut->pixel_offset,
+                kBytes);
     return true;
   }
   void ReleaseTextureRequest() override { ReleaseRequest(owner_); }
@@ -310,13 +314,14 @@ class LiveLoad final : public TimeAttackLoadHost {
     return asset_ != TimeAttackAsset::kResults || ValidCourse();
   }
   bool FreeTextureBlock(const TimeAttackState& state) override {
-    StoreState(state);
+    StoreState(state, record_);
     return FreeBuffer(owner_);
   }
 
  private:
   TimeAttackAsset asset_;
   LoadOwner& owner_;
+  ResultsScreenState& record_;
   std::array<std::optional<Render::TimImage>, kTimeAttackStartTims> tims_{};
   std::array<TrialScoreRow, kTimeAttackCourses> records_{};
 
@@ -362,32 +367,34 @@ class LiveLoad final : public TimeAttackLoadHost {
   }
 };
 
+// The original line draws, with the update's completed time and new record
+// rank rather than MENUF's statics.
 void DrawLine(TimeAttackLine line, ResultsPoint at, std::int32_t timer,
-              std::int32_t rank) {
+              std::int32_t rank, const TimeAttackState& state) {
   switch (line) {
     case TimeAttackLine::kResultsHeading:
       LiveDrawTimeAttackResultsHeading(at.x, at.y, timer);
       break;
     case TimeAttackLine::kCountingTime:
-      LiveDrawCountingTimeAttackTime(at.x, at.y, timer);
+      LiveDrawCountingTimeAttackTimeWith(at.x, at.y, timer, state.time);
       break;
     case TimeAttackLine::kRatingWipe:
-      LiveDrawTimeAttackRatingWipe(at.x, at.y, timer);
+      LiveDrawTimeAttackRatingWipeWith(at.x, at.y, timer, state.time);
       break;
     case TimeAttackLine::kNewRecord:
       LiveDrawNewRecord(at.x, at.y, timer);
       break;
     case TimeAttackLine::kStoredTime:
-      LiveDrawLeaderboardEntry(at.x, at.y, rank, timer);
+      LiveDrawLeaderboardEntryWith(at.x, at.y, rank, timer, state.new_slot);
       break;
     case TimeAttackLine::kTime:
-      LiveDrawTimeAttackTime(at.x, at.y, timer);
+      LiveDrawTimeAttackTimeWith(at.x, at.y, timer, state.time);
       break;
     case TimeAttackLine::kRating:
-      LiveDrawTimeAttackRating(at.x, at.y, timer);
+      LiveDrawTimeAttackRatingWith(at.x, at.y, timer, state.time);
       break;
     case TimeAttackLine::kLeaderboard:
-      LiveDrawLeaderboard(at.x, at.y, timer);
+      LiveDrawLeaderboardWith(at.x, at.y, timer, state.new_slot);
       break;
     case TimeAttackLine::kStartHeading:
       LiveDrawTimeAttackHeading(at.x, at.y, timer);
@@ -407,21 +414,21 @@ void DrawLine(TimeAttackLine line, ResultsPoint at, std::int32_t timer,
   }
 }
 
+// Draws and pulses the update's state and the palette of the record it runs
+// on.
 class LiveScreen final : public TimeAttackScreenHost {
  public:
-  LiveScreen(TimeAttackState& state, TimeAttackAsset asset)
-      : state_(state), owner_(Owner(asset)) {}
+  LiveScreen(TimeAttackState& state, TimeAttackAsset asset,
+             std::span<std::uint16_t, kResultsClutWords> clut)
+      : state_(state), owner_(Owner(asset)), clut_(clut) {}
   void PulsePalette(std::int32_t weight) override {
-    StoreState(state_);
-    LivePulseTimeAttackClut(weight);
+    LivePulseTimeAttackClutWith(clut_, weight);
   }
   void Draw(TimeAttackLine line, ResultsPoint origin, std::int32_t timer,
             std::int32_t rank) override {
-    StoreState(state_);
-    DrawLine(line, origin, timer, rank);
+    DrawLine(line, origin, timer, rank, state_);
   }
   void Sound(GameClearSound action, std::int32_t effect) override {
-    StoreState(state_);
     if (action == GameClearSound::kStop) {
       Audio::LiveStopSfx(kSoundGroup, effect);
     } else {
@@ -429,7 +436,6 @@ class LiveScreen final : public TimeAttackScreenHost {
     }
   }
   void SetTickSpeed(std::int32_t speed) override {
-    StoreState(state_);
     if (speed == kCountdownTickSpeed) countdownControls = true;
     State::SetLiveTickSpeed(speed);
   }
@@ -473,7 +479,6 @@ class LiveScreen final : public TimeAttackScreenHost {
     return false;
   }
   void RetireTexturePages(const TexturePageLoan& loan) override {
-    StoreState(state_);
     // Completion remains the caller's responsibility, even on a repeated
     // direct call. Failed retirement retains the native loan for cleanup.
     static_cast<void>(RetirePages(owner_, loan));
@@ -482,50 +487,7 @@ class LiveScreen final : public TimeAttackScreenHost {
  private:
   TimeAttackState& state_;
   LoadOwner& owner_;
-};
-
-class LivePresentations final : public ResultsPresentationHost {
- public:
-  int Initialize(ResultsPresentation presentation) override {
-    switch (presentation) {
-      case ResultsPresentation::kGameClear:
-        return LiveInitializeGameClear();
-      case ResultsPresentation::kTimeAttackStart:
-        return LiveInitializeTimeAttackStart();
-      case ResultsPresentation::kTimeAttackResults:
-        return LiveInitializeTimeAttackResults();
-      case ResultsPresentation::kCubeStart:
-        return LiveInitializeCubePuzzleStart();
-      case ResultsPresentation::kCubeResults:
-        return LiveInitializeCubePuzzleResults();
-      case ResultsPresentation::kCubeQuit:
-        return LiveInitializeCubePuzzleQuit();
-      case ResultsPresentation::kHealingScoreOnly:
-        break;
-    }
-    return 0;
-  }
-  int Update(ResultsPresentation presentation) override {
-    switch (presentation) {
-      case ResultsPresentation::kGameClear:
-        return LiveUpdateGameClear();
-      case ResultsPresentation::kTimeAttackStart:
-        return LiveUpdateTimeAttackStart();
-      case ResultsPresentation::kTimeAttackResults:
-        return LiveUpdateTimeAttackResults();
-      case ResultsPresentation::kCubeStart:
-        return LiveUpdateCubePuzzleStart();
-      case ResultsPresentation::kCubeResults:
-        return LiveUpdateCubePuzzleResults();
-      case ResultsPresentation::kCubeQuit:
-        return LiveUpdateCubePuzzleQuit();
-      case ResultsPresentation::kHealingScoreOnly:
-        break;
-    }
-    return 0;
-  }
-  void ApplyHealingBonus() override { LiveApplyHealingScoreBonus(); }
-  void FinishScreen() override { Framework::NoOperation(); }
+  std::span<std::uint16_t, kResultsClutWords> clut_;
 };
 
 int Return(GameClearStep step) {
@@ -541,6 +503,104 @@ int Return(std::optional<int> result) {
   return *result;
 }
 
+int InitializeTimeAttackResultsFor(ResultsScreenState& record) {
+  auto state = LoadState(record);
+  LiveLoad host(TimeAttackAsset::kResults, record);
+  const auto step = InitializeTimeAttackResults(state, host);
+  StoreState(state, record);
+  return Return(step);
+}
+
+int InitializeTimeAttackStartFor(ResultsScreenState& record) {
+  auto state = LoadState(record);
+  LiveLoad host(TimeAttackAsset::kStart, record);
+  const auto step = InitializeTimeAttackStart(state, host);
+  StoreState(state, record);
+  return Return(step);
+}
+
+int UpdateTimeAttackResultsFor(ResultsScreenState& record) {
+  auto state = LoadState(record);
+  if (state.phase <= kResultsClosingPhase && !ValidCourse()) return 0;
+  LiveScreen host(state, TimeAttackAsset::kResults, record.clut);
+  const auto step = UpdateTimeAttackResults(
+      state, (VS::Input::buttonsPressed & kConfirmMask) != 0, host);
+  StoreState(state, record);
+  return Return(step);
+}
+
+int UpdateTimeAttackStartFor(ResultsScreenState& record) {
+  auto state = LoadState(record);
+  if (state.phase < kResultsClosingPhase && !ValidCourse()) return 0;
+  LiveScreen host(state, TimeAttackAsset::kStart, record.clut);
+  const auto step = UpdateTimeAttackStart(
+      state, (VS::Input::buttonsPressed & kConfirmMask) != 0, host);
+  StoreState(state, record);
+  return Return(step);
+}
+
+// initMenu's and execMenu's presentations, on the record they share.
+class LivePresentations final : public ResultsPresentationHost {
+ public:
+  explicit LivePresentations(ResultsScreenState& record) : record_(record) {}
+  int Initialize(ResultsPresentation presentation) override {
+    switch (presentation) {
+      case ResultsPresentation::kGameClear:
+        return LiveInitializeGameClearFor(record_);
+      case ResultsPresentation::kTimeAttackStart:
+        return InitializeTimeAttackStartFor(record_);
+      case ResultsPresentation::kTimeAttackResults:
+        return InitializeTimeAttackResultsFor(record_);
+      case ResultsPresentation::kCubeStart:
+        return LiveInitializeCubePuzzleStartFor(record_);
+      case ResultsPresentation::kCubeResults:
+        return LiveInitializeCubePuzzleResultsFor(record_);
+      case ResultsPresentation::kCubeQuit:
+        return LiveInitializeCubePuzzleQuitFor(record_);
+      case ResultsPresentation::kHealingScoreOnly:
+        break;
+    }
+    return 0;
+  }
+  int Update(ResultsPresentation presentation) override {
+    switch (presentation) {
+      case ResultsPresentation::kGameClear:
+        return LiveUpdateGameClearFor(record_);
+      case ResultsPresentation::kTimeAttackStart:
+        return UpdateTimeAttackStartFor(record_);
+      case ResultsPresentation::kTimeAttackResults:
+        return UpdateTimeAttackResultsFor(record_);
+      case ResultsPresentation::kCubeStart:
+        return LiveUpdateCubePuzzleStartFor(record_);
+      case ResultsPresentation::kCubeResults:
+        return LiveUpdateCubePuzzleResultsFor(record_);
+      case ResultsPresentation::kCubeQuit:
+        return LiveUpdateCubePuzzleQuitFor(record_);
+      case ResultsPresentation::kHealingScoreOnly:
+        break;
+    }
+    return 0;
+  }
+  void ApplyHealingBonus() override { LiveApplyHealingScoreBonus(); }
+  void FinishScreen() override { Framework::NoOperation(); }
+
+ private:
+  ResultsScreenState& record_;
+};
+
+std::uint8_t Selector() {
+  return static_cast<std::uint8_t>(VS::State::stateFlags.menu_f_submenu);
+}
+
+// A registered entry's frame on MENUF's statics.
+template <typename Entry>
+int OnStatics(Entry entry) {
+  auto record = ReadLiveResultsStatics();
+  const int result = entry(record);
+  WriteLiveResultsStatics(record);
+  return result;
+}
+
 bool CleanupOwner(TimeAttackAsset asset, const TexturePageLoan& loan) {
   auto& owner = Owner(asset);
   if (owner.buffer != nullptr && !FreeBuffer(owner)) return false;
@@ -552,70 +612,56 @@ bool CleanupOwner(TimeAttackAsset asset, const TexturePageLoan& loan) {
 // decomp: initTimeAttackEnd, src/MENU/MENUF.PRG/3B8.c:270; was
 // _initTimeAttackEnd (0x8010310C).
 int LiveInitializeTimeAttackResults() {
-  auto state = LoadState();
-  LiveLoad host(TimeAttackAsset::kResults);
-  const auto step = InitializeTimeAttackResults(state, host);
-  StoreState(state);
-  return Return(step);
+  return OnStatics(InitializeTimeAttackResultsFor);
 }
 
 // decomp: initTimeAttackStart, src/MENU/MENUF.PRG/3B8.c:386; was
 // _initTimeAttackStart (0x80103530).
 int LiveInitializeTimeAttackStart() {
-  auto state = LoadState();
-  LiveLoad host(TimeAttackAsset::kStart);
-  const auto step = InitializeTimeAttackStart(state, host);
-  StoreState(state);
-  return Return(step);
+  return OnStatics(InitializeTimeAttackStartFor);
 }
 
 // decomp: renderTimeAttackEnd, src/MENU/MENUF.PRG/3B8.c:918; was
 // _renderTimeAttackEnd (0x80103D88).
 int LiveUpdateTimeAttackResults() {
-  auto state = LoadState();
-  if (state.phase <= kResultsClosingPhase && !ValidCourse()) return 0;
-  LiveScreen host(state, TimeAttackAsset::kResults);
-  const auto step = UpdateTimeAttackResults(
-      state, (VS::Input::buttonsPressed & kConfirmMask) != 0, host);
-  StoreState(state);
-  return Return(step);
+  return OnStatics(UpdateTimeAttackResultsFor);
 }
 
 // decomp: renderTimeAttackStart, src/MENU/MENUF.PRG/3B8.c:1027; was
 // _renderTimeAttackStart (0x8010412C).
-int LiveUpdateTimeAttackStart() {
-  auto state = LoadState();
-  if (state.phase < kResultsClosingPhase && !ValidCourse()) return 0;
-  LiveScreen host(state, TimeAttackAsset::kStart);
-  const auto step = UpdateTimeAttackStart(
-      state, (VS::Input::buttonsPressed & kConfirmMask) != 0, host);
-  StoreState(state);
-  return Return(step);
-}
+int LiveUpdateTimeAttackStart() { return OnStatics(UpdateTimeAttackStartFor); }
 
 // decomp: initMenu, src/MENU/MENUF.PRG/3B8.c:73; was _initMenu (0x80102C54).
 int LiveInitializeResultsScreen() {
-  LivePresentations host;
-  return Return(InitializeResultsScreen(
-      static_cast<std::uint8_t>(VS::State::stateFlags.menu_f_submenu), host));
+  return OnStatics([](ResultsScreenState& record) {
+    LivePresentations host(record);
+    return Return(InitializeResultsScreen(Selector(), host));
+  });
 }
 
 // decomp: execMenu, src/MENU/MENUF.PRG/3B8.c:467; was _execMenu (0x801037A0).
 int LiveUpdateResultsPresentation() {
-  LivePresentations host;
-  return Return(UpdateResultsPresentation(
-      static_cast<std::uint8_t>(VS::State::stateFlags.menu_f_submenu), host));
+  return OnStatics([](ResultsScreenState& record) {
+    LivePresentations host(record);
+    return Return(UpdateResultsPresentation(Selector(), host));
+  });
 }
 
 // decomp: vs_menuF_exec, src/MENU/MENUF.PRG/3B8.c:32 (0x80102BB8).
 int LiveUpdateResultsScreen(unsigned char* caller_state) {
-  LivePresentations host;
   const auto bytes = caller_state == nullptr
                          ? std::span<std::uint8_t>{}
                          : std::span<std::uint8_t>(caller_state, 1);
-  return Return(UpdateResultsScreen(
-      bytes, static_cast<std::uint8_t>(VS::State::stateFlags.menu_f_submenu),
-      host));
+  return OnStatics([bytes](ResultsScreenState& record) {
+    LivePresentations host(record);
+    return Return(UpdateResultsScreen(bytes, Selector(), host));
+  });
+}
+
+int UpdateLiveOwnedResultsScreen(std::uint8_t& phase,
+                                 ResultsScreenState& owned) {
+  LivePresentations host(owned);
+  return Return(UpdateResultsScreen(std::span(&phase, 1), Selector(), host));
 }
 
 void ResetLiveTimeAttackModuleData() {
