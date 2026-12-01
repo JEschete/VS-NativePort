@@ -1189,6 +1189,26 @@ TEST_CASE("F04161 LiveUpdateScreen initializes the help and hides the HUD",
                                 .field_rendering = 0});
 }
 
+TEST_CASE("F04161 LiveUpdateScreen keeps topic navigation in its owned screen",
+          "[manual-screen-live]") {
+  LiveManualFixture fixture;
+  fixture.screen.step = manual::kScreenShow;
+  fixture.screen.help_pages.step = manual::kHelpSelectTopic;
+  fixture.screen.topic_menu.step = manual::kTopicStepSelectRow;
+  fixture.screen.topic_menu.selected_row = 7;
+  VS::Menu::Framework::selectedRow = -1;
+  manual::topMenuState = manual::kTopicStepListRows;
+  manual::menuSelectedRow = 9;
+
+  CHECK(manual::LiveUpdateOwnedScreen(fixture.screen) == 0);
+
+  CHECK(fixture.screen.help_pages.step == manual::kHelpSelectTopic);
+  CHECK(fixture.screen.topic_menu.step == manual::kTopicStepSelectRow);
+  CHECK(fixture.screen.topic_menu.selected_row == -1);
+  CHECK(manual::topMenuState == manual::kTopicStepListRows);
+  CHECK(manual::menuSelectedRow == 9);
+}
+
 TEST_CASE("F04161 LiveUpdateScreen leaves the help for the game",
           "[manual-screen-live]") {
   LiveManualFixture fixture;

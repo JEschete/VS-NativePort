@@ -17,7 +17,7 @@
 // cores reach the menu framework, the help buffers, disc requests, display
 // state, buttons and drawing through hosts; ManualScreenLive.cpp binds those
 // operations while the framework owns the screen and its lifecycle/help-page
-// state.
+// state and topic-navigation state.
 namespace VS::Menu::manual {
 // --- Screen (vs_menuE_exec) -------------------------------------------------
 
@@ -255,6 +255,7 @@ struct Screen {
   std::uint8_t step = kScreenClosed;
   ScreenState state{};
   HelpPagesState help_pages{};
+  TopicMenuState topic_menu{};
 };
 
 // The calls the help pages make. The page drawing and text calls read the

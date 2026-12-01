@@ -174,19 +174,24 @@ int LiveGetSelectedTopicRow() {
 }
 
 // decomp: MENUE.PRG topMenu (src/MENU/MENUE.PRG/494.c:454; was _topMenu).
-int LiveUpdateTopicMenu(int init) {
-  TopicMenuState state{.step = topMenuState, .selected_row = menuSelectedRow};
+int LiveUpdateOwnedTopicMenu(TopicMenuState& state, int init) {
   LiveTopicMenuHost host;
   const auto result =
       UpdateTopicMenu(state, init != 0, TopicTable(),
                       VS::Field::manualDisplayState.current_manual, host);
-  topMenuState = state.step;
-  menuSelectedRow = state.selected_row;
   if (!result.has_value()) {
     Refuse("Manual topic table cannot be listed");
     return kTopicMenuCancelled;
   }
   return *result;
+}
+
+int LiveUpdateTopicMenu(int init) {
+  TopicMenuState state{.step = topMenuState, .selected_row = menuSelectedRow};
+  const int result = LiveUpdateOwnedTopicMenu(state, init);
+  topMenuState = state.step;
+  menuSelectedRow = state.selected_row;
+  return result;
 }
 
 // decomp: MENUE.PRG getRoundedLineCount (src/MENU/MENUE.PRG/494.c:518; was

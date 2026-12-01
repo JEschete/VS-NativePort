@@ -75,10 +75,10 @@ class LiveScreenHost final : public ScreenHost {
     Framework::SetLiveBackgroundFade(fade);
   }
   [[nodiscard]] std::int32_t InitializeHelp() override {
-    return LiveInitOwnedHelpState(screen_.help_pages);
+    return LiveInitOwnedHelpState(screen_);
   }
   [[nodiscard]] std::int32_t UpdateHelpPages() override {
-    return LiveUpdateOwnedHelpPages(screen_.help_pages);
+    return LiveUpdateOwnedHelpPages(screen_);
   }
   void SetFieldRenderingEnabled(std::int32_t enabled) override {
     VS::Field::LiveSetFieldRenderingEnabled(enabled);
@@ -165,7 +165,9 @@ void SetHelpBuffer(HelpFile file, void* buffer) {
 
 class LiveHelpPagesHost final : public HelpPagesHost {
  public:
-  explicit LiveHelpPagesHost(const HelpPagesState& state) : state_(state) {}
+  explicit LiveHelpPagesHost(const HelpPagesState& state,
+                             TopicMenuState* topic_menu = nullptr)
+      : state_(state), topic_menu_(topic_menu) {}
 
   // The other manual bindings read the help page statics.
   void Publish() const { StoreHelpState(state_); }
@@ -194,6 +196,9 @@ class LiveHelpPagesHost final : public HelpPagesHost {
   }
   [[nodiscard]] std::int32_t UpdateTopicMenu(std::int32_t init) override {
     Publish();
+    if (topic_menu_ != nullptr) {
+      return LiveUpdateOwnedTopicMenu(*topic_menu_, init);
+    }
     return LiveUpdateTopicMenu(init);
   }
   [[nodiscard]] TopicCursor TopicMenuCursor() const override {
@@ -387,6 +392,7 @@ class LiveHelpPagesHost final : public HelpPagesHost {
   }
 
   const HelpPagesState& state_;
+  TopicMenuState* topic_menu_;
 };
 }  // namespace
 
@@ -431,6 +437,13 @@ int LiveInitOwnedHelpState(HelpPagesState& state) {
   return result;
 }
 
+int LiveInitOwnedHelpState(Screen& screen) {
+  LiveHelpPagesHost host(screen.help_pages, &screen.topic_menu);
+  const std::int32_t result = InitHelpState(host, screen.help_pages);
+  StoreHelpState(screen.help_pages);
+  return result;
+}
+
 int LiveInitHelpState() {
   HelpPagesState state = LoadHelpState();
   return LiveInitOwnedHelpState(state);
@@ -442,6 +455,13 @@ int LiveUpdateOwnedHelpPages(HelpPagesState& state) {
   LiveHelpPagesHost host(state);
   const std::int32_t result = UpdateHelpPages(host, state);
   StoreHelpState(state);
+  return result;
+}
+
+int LiveUpdateOwnedHelpPages(Screen& screen) {
+  LiveHelpPagesHost host(screen.help_pages, &screen.topic_menu);
+  const std::int32_t result = UpdateHelpPages(host, screen.help_pages);
+  StoreHelpState(screen.help_pages);
   return result;
 }
 

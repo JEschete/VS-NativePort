@@ -29,9 +29,11 @@ int LiveUpdateOwnedScreen(Screen& screen);
 // _initMenuState).
 int LiveInitHelpState();
 int LiveInitOwnedHelpState(HelpPagesState& state);
+int LiveInitOwnedHelpState(Screen& screen);
 // decomp: MENUE.PRG showMenu (src/MENU/MENUE.PRG/494.c:251; was _showMenu).
 int LiveUpdateHelpPages();
 int LiveUpdateOwnedHelpPages(HelpPagesState& state);
+int LiveUpdateOwnedHelpPages(Screen& screen);
 
 // Call where MENUE.PRG loads; clears the compatibility entry's private state.
 void ResetLiveManualScreenStatics();
