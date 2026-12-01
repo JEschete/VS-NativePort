@@ -21,6 +21,7 @@
 #include "Menu/Framework/FrameworkLive.hpp"
 #include "Menu/Framework/FrameworkLiveState.hpp"
 #include "Menu/Manual.hpp"
+#include "Menu/ManualScreenLive.hpp"
 #include "Menu/ManualTopics.hpp"
 #include "Menu/TextBoxStateLive.hpp"
 
@@ -34,8 +35,7 @@ constexpr std::size_t kCursorScrollMemory = 5;
 constexpr int kTopicMenuCancelled = -2;
 constexpr int kTextBox = 0;
 std::uint64_t refusals = 0;
-// The composed page outlives the call: text box 0 keeps printing from it.
-std::array<std::uint8_t, kPageTextCapacity> pageText{};
+LiveResources compatibilityResources;
 
 void Refuse(std::string_view reason) {
   ++refusals;
@@ -113,8 +113,9 @@ std::optional<std::vector<std::uint32_t>> TopicStringOffsets(
 }
 
 // The loaded help text file, from its start to the end of its heap payload.
-std::optional<std::span<const std::uint8_t>> HelpText() {
-  const auto* first = reinterpret_cast<const std::byte*>(helpText);
+std::optional<std::span<const std::uint8_t>> HelpText(
+    const LiveResources& resources) {
+  const auto* first = reinterpret_cast<const std::byte*>(resources.help_text);
   if (first == nullptr) {
     return std::nullopt;
   }
@@ -196,8 +197,8 @@ int LiveUpdateTopicMenu(int init) {
 
 // decomp: MENUE.PRG getRoundedLineCount (src/MENU/MENUE.PRG/494.c:518; was
 // _getRoundedLineCount).
-int LiveLastPageLineOffset() {
-  const auto help_text = HelpText();
+int LiveLastOwnedPageLineOffset(const LiveResources& resources) {
+  const auto help_text = HelpText(resources);
   if (!help_text.has_value()) {
     Refuse("Manual help text is outside the game heap");
     return 0;
@@ -210,22 +211,34 @@ int LiveLastPageLineOffset() {
   return LastPageLineOffset(*line_count);
 }
 
+int LiveLastPageLineOffset() {
+  compatibilityResources.help_text = helpText;
+  return LiveLastOwnedPageLineOffset(compatibilityResources);
+}
+
 // decomp: MENUE.PRG copyNextPageText (src/MENU/MENUE.PRG/494.c:535; was
 // _copyNextPageText).
-void LiveCopyPageText() {
-  const auto help_text = HelpText();
+void LiveCopyOwnedPageText(LiveResources& resources,
+                           std::int32_t scroll_position) {
+  const auto help_text = HelpText(resources);
   if (!help_text.has_value()) {
     Refuse("Manual help text is outside the game heap");
     return;
   }
   std::array<std::uint8_t, kPageTextCapacity> page{};
-  const auto length = ComposePageText(*help_text, scrollPosition, page);
+  const auto length = ComposePageText(*help_text, scroll_position, page);
   if (!length.has_value()) {
     Refuse(PageRefusal(length.error()));
     return;
   }
-  pageText = page;
-  SetLiveTextBoxText(kTextBox, reinterpret_cast<char*>(pageText.data()));
+  resources.page_text = page;
+  SetLiveTextBoxText(kTextBox,
+                     reinterpret_cast<char*>(resources.page_text.data()));
+}
+
+void LiveCopyPageText() {
+  compatibilityResources.help_text = helpText;
+  LiveCopyOwnedPageText(compatibilityResources, scrollPosition);
 }
 
 std::uint64_t LiveTopicRefusalCount() { return refusals; }

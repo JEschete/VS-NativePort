@@ -10,6 +10,7 @@
 // live game heap payload, and lines or pages that run past their bounds are
 // refused with a throttled warning.
 namespace VS::Menu::manual {
+struct LiveResources;
 struct TopicMenuState;
 // decomp: MENUE.PRG setMenuRows (src/MENU/MENUE.PRG/494.c:82; was
 // _setMenuRows). `strings` holds two pointers per row into the topic string
@@ -27,9 +28,12 @@ int LiveUpdateOwnedTopicMenu(TopicMenuState& state, int init);
 // decomp: MENUE.PRG getRoundedLineCount (src/MENU/MENUE.PRG/494.c:518; was
 // _getRoundedLineCount). Returns 0 after a refused help text.
 int LiveLastPageLineOffset();
+int LiveLastOwnedPageLineOffset(const LiveResources& resources);
 // decomp: MENUE.PRG copyNextPageText (src/MENU/MENUE.PRG/494.c:535; was
 // _copyNextPageText). A refused page leaves text box 0 untouched.
 void LiveCopyPageText();
+void LiveCopyOwnedPageText(LiveResources& resources,
+                           std::int32_t scroll_position);
 // Refusals logged since start-up.
 [[nodiscard]] std::uint64_t LiveTopicRefusalCount();
 }  // namespace VS::Menu::manual

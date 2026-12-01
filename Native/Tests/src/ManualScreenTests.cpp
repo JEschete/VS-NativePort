@@ -915,6 +915,7 @@ struct LiveManualFixture {
       VS::Content::discRequestSlots;
   std::array<fw::MenuRow, 40> rows{};
   manual::Screen screen{};
+  manual::LiveResources resources{};
   int saved_hud_slide = VS::Battle::hudSlideOffset;
   int saved_field_rendering = VS::Field::isFieldRenderingEnabled;
   int saved_fade_step = VS::Menu::Framework::backgroundFadeStep;
@@ -1153,7 +1154,7 @@ TEST_CASE("F04161 LiveUpdateScreen advances an owned screen",
           "[manual-screen-live]") {
   LiveManualFixture fixture;
   fixture.screen.step = manual::kScreenOpen;
-  CHECK(manual::LiveUpdateOwnedScreen(fixture.screen) == 0);
+  CHECK(manual::LiveUpdateOwnedScreen(fixture.screen, fixture.resources) == 0);
   CHECK(fixture.screen.step == manual::kScreenInitialize);
   CHECK(fixture.screen.state ==
         ScreenState{.open_delay = 8, .initialized = 0, .help_result = 0});
@@ -1164,7 +1165,7 @@ TEST_CASE("F04161 LiveUpdateScreen fades in and arms the open delay",
   LiveManualFixture fixture;
   VS::Menu::Framework::backgroundFadeStep = 0;
   fixture.screen.step = manual::kScreenOpen;
-  CHECK(manual::LiveUpdateOwnedScreen(fixture.screen) == 0);
+  CHECK(manual::LiveUpdateOwnedScreen(fixture.screen, fixture.resources) == 0);
   CHECK(fixture.screen.step == manual::kScreenInitialize);
   CHECK(fixture.screen.state ==
         ScreenState{.open_delay = 8, .initialized = 0, .help_result = 0});
@@ -1178,7 +1179,7 @@ TEST_CASE("F04161 LiveUpdateScreen initializes the help and hides the HUD",
   VS::Battle::hudHidden = 0;
   VS::Field::isFieldRenderingEnabled = 1;
   fixture.screen.step = manual::kScreenInitialize;
-  CHECK(manual::LiveUpdateOwnedScreen(fixture.screen) == 0);
+  CHECK(manual::LiveUpdateOwnedScreen(fixture.screen, fixture.resources) == 0);
   CHECK(fixture.screen.state.initialized == 1);
   CHECK(manual::showMenuState == manual::kHelpStart);
   CHECK(VS::Render::LiveTexturePages()[0x1D].state ==
@@ -1200,13 +1201,78 @@ TEST_CASE("F04161 LiveUpdateScreen keeps topic navigation in its owned screen",
   manual::topMenuState = manual::kTopicStepListRows;
   manual::menuSelectedRow = 9;
 
-  CHECK(manual::LiveUpdateOwnedScreen(fixture.screen) == 0);
+  CHECK(manual::LiveUpdateOwnedScreen(fixture.screen, fixture.resources) == 0);
 
   CHECK(fixture.screen.help_pages.step == manual::kHelpSelectTopic);
   CHECK(fixture.screen.topic_menu.step == manual::kTopicStepSelectRow);
   CHECK(fixture.screen.topic_menu.selected_row == -1);
   CHECK(manual::topMenuState == manual::kTopicStepListRows);
   CHECK(manual::menuSelectedRow == 9);
+}
+
+TEST_CASE("F04161 LiveCleanupOwnedResources cancels before freeing buffers",
+          "[manual-screen-live]") {
+  LiveManualFixture fixture;
+  const std::array<std::uint8_t, 16> bytes{};
+  std::int32_t* const text_buffer =
+      LiveManualFixture::Payload<std::int32_t>(bytes);
+  std::uint32_t* const asset_buffer =
+      LiveManualFixture::Payload<std::uint32_t>(bytes);
+  const VS::Content::DiscFile file{.lba = 100, .size = 16};
+  VS::Content::DiscQueueSlot* const text_request =
+      VS::Content::AllocateLiveDiscRequest(&file);
+  VS::Content::DiscQueueSlot* const asset_request =
+      VS::Content::AllocateLiveDiscRequest(&file);
+  REQUIRE(text_request != nullptr);
+  REQUIRE(asset_request != nullptr);
+  VS::Content::EnqueueLiveDiscRequest(text_request, text_buffer);
+  VS::Content::EnqueueLiveDiscRequest(asset_request, asset_buffer);
+  fixture.resources.help_text = text_buffer;
+  fixture.resources.help_assets = asset_buffer;
+  fixture.resources.help_text_request = text_request;
+  fixture.resources.help_assets_request = asset_request;
+  fixture.screen.step = manual::kScreenShow;
+  VS::Menu::LiveTextBox(manual::kPageTextBox)->state = 1;
+
+  CHECK((std::array<void*, 4>{
+             manual::helpText, manual::helpAssets, manual::helpTextCdQueue,
+             manual::helpAssetsCdQueue} == std::array<void*, 4>{}));
+
+  CHECK(manual::LiveCleanupOwnedResources(fixture.screen, fixture.resources));
+
+  CHECK((Freed(text_buffer) && Freed(asset_buffer) &&
+         VS::Content::LiveDiscRequestGeneration(text_request) == 0 &&
+         VS::Content::LiveDiscRequestGeneration(asset_request) == 0));
+  CHECK((std::array<void*, 4>{
+             fixture.resources.help_text, fixture.resources.help_assets,
+             fixture.resources.help_text_request,
+             fixture.resources.help_assets_request} == std::array<void*, 4>{}));
+  CHECK(VS::Menu::LiveTextBox(manual::kPageTextBox)->state == 0);
+}
+
+TEST_CASE(
+    "F04161 ResetLiveManualScreenStatics releases compatibility resources",
+    "[manual-screen-live]") {
+  LiveManualFixture fixture;
+  const std::array<std::uint8_t, 16> bytes{};
+  std::int32_t* const buffer = LiveManualFixture::Payload<std::int32_t>(bytes);
+  const VS::Content::DiscFile file{.lba = 100, .size = 16};
+  VS::Content::DiscQueueSlot* const request =
+      VS::Content::AllocateLiveDiscRequest(&file);
+  REQUIRE(request != nullptr);
+  VS::Content::EnqueueLiveDiscRequest(request, buffer);
+  manual::helpText = buffer;
+  manual::helpTextCdQueue = request;
+  std::uint8_t state = manual::kScreenClosed;
+  CHECK(manual::LiveUpdateScreen(&state) == 0);
+
+  manual::ResetLiveManualScreenStatics();
+
+  CHECK(
+      (Freed(buffer) && VS::Content::LiveDiscRequestGeneration(request) == 0));
+  CHECK((std::array<void*, 4>{
+             manual::helpText, manual::helpAssets, manual::helpTextCdQueue,
+             manual::helpAssetsCdQueue} == std::array<void*, 4>{}));
 }
 
 TEST_CASE("F04161 LiveUpdateScreen leaves the help for the game",
@@ -1219,7 +1285,7 @@ TEST_CASE("F04161 LiveUpdateScreen leaves the help for the game",
   VS::Battle::hudSlideOffset = manual::kHudSlideHidden;
   VS::Field::isFieldRenderingEnabled = 0;
   fixture.screen.step = manual::kScreenShow;
-  CHECK(manual::LiveUpdateOwnedScreen(fixture.screen) == 0);
+  CHECK(manual::LiveUpdateOwnedScreen(fixture.screen, fixture.resources) == 0);
   CHECK(fixture.screen.step == manual::kScreenShutDown);
   CHECK(fixture.screen.state.help_result == manual::kHelpExitToGame);
   CHECK(VS::Render::LiveTexturePages()[0x1D].state ==
@@ -1234,13 +1300,13 @@ TEST_CASE("F04161 LiveUpdateScreen waits for the fade to reach the game menu",
   VS::Menu::Framework::hideMenu = 1;
   VS::Menu::Framework::menuState.control.current_menu = 0;
   fixture.screen.step = manual::kScreenShutDown;
-  CHECK(manual::LiveUpdateOwnedScreen(fixture.screen) == 0);
+  CHECK(manual::LiveUpdateOwnedScreen(fixture.screen, fixture.resources) == 0);
   CHECK(fixture.screen.step == manual::kScreenExit);
   VS::Menu::Framework::backgroundFadeStep = 2;
-  CHECK(manual::LiveUpdateOwnedScreen(fixture.screen) == 0);
+  CHECK(manual::LiveUpdateOwnedScreen(fixture.screen, fixture.resources) == 0);
   CHECK(VS::Menu::Framework::hideMenu == 1);
   VS::Menu::Framework::backgroundFadeStep = 0;
-  CHECK(manual::LiveUpdateOwnedScreen(fixture.screen) == 1);
+  CHECK(manual::LiveUpdateOwnedScreen(fixture.screen, fixture.resources) == 1);
   CHECK(fixture.screen.step == manual::kScreenClosed);
   CHECK(VS::Menu::Framework::menuState.control.current_menu ==
         manual::kGameMenu);

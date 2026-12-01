@@ -4904,6 +4904,8 @@
    "F04161 LiveUpdateScreen fades in and arms the open delay",
    "F04161 LiveUpdateScreen initializes the help and hides the HUD",
    "F04161 LiveUpdateScreen keeps topic navigation in its owned screen",
+   "F04161 LiveCleanupOwnedResources cancels before freeing buffers",
+   "F04161 ResetLiveManualScreenStatics releases compatibility resources",
    "F04161 LiveUpdateScreen leaves the help for the game",
    "F04161 LiveUpdateScreen refuses a null step",
    "F04161 LiveUpdateScreen advances an owned screen",

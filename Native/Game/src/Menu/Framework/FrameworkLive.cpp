@@ -322,7 +322,22 @@ OwnedScreen<break_arts::Screen> breakArtsScreen;
 OwnedScreen<Options::Screen> optionsScreen;
 OwnedScreen<Rename::Screen> renameScreen;
 OwnedScreen<BattleAbilities::UnlockNotificationScreen> unlockNotificationScreen;
-OwnedScreen<manual::Screen> manualScreen;
+struct ManualScreenInstance {
+  manual::Screen screen{};
+  manual::LiveResources resources{};
+};
+OwnedScreen<ManualScreenInstance> manualScreen;
+
+void DestroyManualScreen() {
+  ManualScreenInstance* const current = manualScreen.Get();
+  if (current != nullptr &&
+      !manual::LiveCleanupOwnedResources(current->screen, current->resources)) {
+    VS::Core::LogError("menu.framework",
+                       "manual resource cleanup refused during teardown");
+    std::abort();
+  }
+  manualScreen.Destroy();
+}
 
 // The item lists' blocks and their entry counts.
 struct TrackedItems {
@@ -488,7 +503,7 @@ void ResetLoadedSubmenu(int lba) {
       VS::Boot::ResetMenudStatics();
       break;
     case Locate("MENU/MENUE.PRG").lba:
-      manualScreen.Destroy();
+      DestroyManualScreen();
       VS::Boot::ResetMenueStatics();
       break;
     case Locate("MENU/MENUF.PRG").lba:
@@ -1028,14 +1043,16 @@ class LiveHost final : public Host {
       case Submenu::kScore:
         return VS::Menu::Score::UpdateLiveGazetteScreen(bytes);
       case Submenu::kManual: {
-        manual::Screen* current = manualScreen.Get();
+        ManualScreenInstance* current = manualScreen.Get();
         if (current == nullptr) {
-          current = &manualScreen.Enter(static_cast<std::uint8_t>(*bytes));
+          current = &manualScreen.Enter();
+          current->screen.step = static_cast<std::uint8_t>(*bytes);
         }
-        const int result = manual::LiveUpdateOwnedScreen(*current);
-        *bytes = current->step;
+        const int result =
+            manual::LiveUpdateOwnedScreen(current->screen, current->resources);
+        *bytes = current->screen.step;
         if (result != 0) {
-          manualScreen.Destroy();
+          DestroyManualScreen();
         }
         return result;
       }
@@ -1079,7 +1096,7 @@ class LiveHost final : public Host {
     optionsScreen.Destroy();
     renameScreen.Destroy();
     unlockNotificationScreen.Destroy();
-    manualScreen.Destroy();
+    DestroyManualScreen();
   }
 
   void BindInventoryViews() override {
@@ -1404,7 +1421,7 @@ void DestroyLiveMenuScreens() {
   optionsScreen.Destroy();
   renameScreen.Destroy();
   unlockNotificationScreen.Destroy();
-  manualScreen.Destroy();
+  DestroyManualScreen();
 }
 
 int RunLiveSubmenu(int submenu, int state_index) {
