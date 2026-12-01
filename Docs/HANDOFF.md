@@ -2,11 +2,11 @@
 
 ## Current state
 
-Code revision: `8416f634690bccf905c0d0d58513b291ca5f76c1` on `main`. The verified Map milestones and their exact-revision CI are recorded in [the #60 centering evidence comment](https://github.com/JEschete/VS-NativePort/issues/60#issuecomment-7329189635). [#60](https://github.com/JEschete/VS-NativePort/issues/60) remains open.
+Code revision: `99d886c903f7b8ce34172b885c706b8b4970c3bb` on `main`. The verified Map milestones and their exact-revision CI are recorded in [the #60 room-selection evidence comment](https://github.com/JEschete/VS-NativePort/issues/60#issuecomment-7329369066). [#60](https://github.com/JEschete/VS-NativePort/issues/60) remains open.
 
 The production Map screen dispatches through an owned screen and typed `Framework::Context`. Its instance owns chooser progress and rows, background loading, initial ARM-read state, the loader view and room-name records. Room text and adjacent-room selection use screen-owned room-name records; pending reads are cancelled before their destinations are released.
 
-The owned draw frame now reads scene/paling, camera, menu-frame, controls and room-geometry inputs from `SceneMapView`, persists the calculated camera position and controls slide state there, and bypasses `LiveMapMenu::Call` for `DrawFrame`. Owned center, snap and animate operations use the view's `MapPoint`; legacy centering entries retain their global center point.
+The owned draw frame now reads scene/paling, camera, menu-frame, controls and room-geometry inputs from `SceneMapView`, persists the calculated camera position and controls slide state there, and bypasses `LiveMapMenu::Call` for `DrawFrame`. Owned center, snap and animate operations use the view's `MapPoint`. Owned room selection uses its view's current room and screen-owned room-name records; the legacy entries retain their global adapters.
 
 This is partial Map adoption, not complete ownership or compatibility retirement. Legacy controls still use the module-global `legendOffset`; `VS::Battle::sceneBuffer` remains shared; other `LiveMapMenu::Call` paths and compatibility aliases remain. Other screens, including Break Arts, Options, Rename, MENU2 Battle Abilities/Unlock Notifications, MENUF Results and Magic, also require adoption work. Ownership, behavior verification, C++ promotion and compatibility retirement remain separate gates.
 
@@ -16,7 +16,7 @@ The scoped code, test, source-quality, ledger and exact-revision CI evidence is 
 
 ## Next
 
-Make room selection consume an explicit current-room value and return its selected-room result, then continue separating the shared scene buffer while preserving legacy adapters until their callers and tests are migrated.
+Move the current-scene room match out of `isCurrentScene` into explicit view state, then continue separating the shared scene buffer while preserving legacy adapters until their callers and tests are migrated.
 
 ## Open limits
 
