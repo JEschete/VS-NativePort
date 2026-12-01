@@ -2,31 +2,27 @@
 
 ## Current state
 
-Code revision: `3dc1e5f89` on `main`; exact-revision CI is pending. [#60](https://github.com/JEschete/VS-NativePort/issues/60) remains open.
+Code revision: `d81c095df` on `main`; exact-revision CI passed in [run 46761903988](https://github.com/JEschete/VS-NativePort/actions/runs/46761903988). [#60](https://github.com/JEschete/VS-NativePort/issues/60) remains open.
 
-Map now dispatches through the framework-owned screen runner and caller's typed `Framework::Context`. Area rows,
-selection, visibility, background priority/fade and control drawing use the typed path. The production-dispatch test
-creates Map rows and exercises the Triangle exit; teardown restores the display and closes the rows before destroying
-the screen. The screen instance owns chooser progress, the scene-to-row map and remembered row; the typed path leaves
-legacy chooser globals untouched. This is a partial Map adoption, not completion of Map ownership or compatibility
-retirement. The owned screen also holds the MAPBG read, image and step; teardown cancels any in-flight background
-write before freeing it.
+The production Map screen dispatches through an owned screen and typed `Framework::Context`. Its instance owns chooser progress and rows, background loading, initial ARM-read state, the loader view and room-name records. The owned path uses its room-name records for room text and adjacent-room selection; a production-dispatch test poisons the legacy room-name alias and confirms Map text still displays. Pending reads are cancelled before their destinations are released.
 
-Break Arts, Options, Rename, MENU2 Battle Abilities/Unlock Notifications, MENUF Results and Magic also have owned-screen
-work. Ownership, behavior verification, C++ promotion and compatibility retirement remain separate gates.
+This is partial Map adoption, not complete ownership or compatibility retirement. `LiveMapMenu::Call` still bridges the owned view through `ReadState`/`StoreState` and legacy globals; `StoreView` still publishes view aliases, drawing still reads global scene/paling state, and `VS::Battle::sceneBuffer` remains shared. Legacy Map bindings remain separate.
+
+Break Arts, Options, Rename, MENU2 Battle Abilities/Unlock Notifications, MENUF Results and Magic also have owned-screen work. Ownership, behavior verification, C++ promotion and compatibility retirement remain separate gates.
+
+## Verification
+
+- Debug and Release: `build\\Debug\\VS.Tests.exe "[map-terminal-framework],[map-loading-live],[map-loading],[map-navigation-live]"` and the corresponding `build\\Release\\VS.Tests.exe` selection; each passed 216 assertions in 29 cases.
+- `python tools\\lint\\quality.py --since 87c72ee39 --tidy`: 0 new findings.
+- `python tools\\ledger\\gates.py --check`, `python tools\\ledger\\hazards.py --check`, `python tools\\test\\regression.py static` and `python tools\\port\\test_encounter_fixups.py`: passed; 230 encounter-fixup tests.
+- Exact pushed-revision CI passed on `d81c095df`; the earlier `8405b91e5` CI failure was a stale hazard-ledger location/symbol entry, synchronized in `d81c095df`.
 
 ## Next
 
-Continue Map ownership by moving initial ARM scene loading, view and room-name state into its owned screen; preserve
-asynchronous-read cancellation and reset ordering. Retire legacy Map bindings only after their callers and tests are
-migrated. Then continue Status, Inventory, Manual, Data, Game Over, Container Save, Score, Setup, Container and Loot
-before removing the dead `RunSubmenu` paths, `CallOutScope` and remaining framework/reset fan-out.
+Continue the Map owned path by retiring its remaining view/global bridge and separating drawing state from legacy globals. Preserve the legacy controller adapters until their callers and tests are migrated. Then continue the remaining menu ownership and adoption work in the ordered tracker.
 
 ## Open limits
 
-- Map still depends on module globals for initial scene loading, current scene, view, room-name and draw state.
-  Background loading and chooser state are per-screen on the typed path; its legacy controller and
-  `ModulePointers`/`copy_fixups` bindings remain.
+- Map still shares `VS::Battle::sceneBuffer`, publishes compatibility aliases for parts of its owned view, and draws through global scene/paling state.
 - Other listed screens and shared framework state still require migration and lifecycle verification.
-- #60 requires explicit view-model/domain/navigation contracts and demonstrated adoption across its full owner-directed
-  scope; no single screen conversion closes it.
+- #60 requires explicit view-model/domain-command and entry/exit/reset contracts, demonstrated adoption across its full owner-directed scope, and separate ownership, behavior, quality and retirement evidence. No single screen conversion closes it.
