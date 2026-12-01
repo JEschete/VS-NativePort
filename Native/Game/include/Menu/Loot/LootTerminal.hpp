@@ -66,6 +66,14 @@ struct LootSelectionState {
   std::uint8_t removal_delay = 0;
   std::uint8_t cursor_animation = 0;
 };
+// The loot screen's nested controllers' state: their MENUB statics, which last
+// while MENUB.PRG stays loaded.
+struct LootControllers {
+  InventoryTransitionState transition;
+  DisassemblyState disassembly;
+  StackConsolidationState consolidation;
+  LootSelectionState selection;
+};
 
 enum class LootTerminalText : std::uint8_t {
   kItemsTitle,

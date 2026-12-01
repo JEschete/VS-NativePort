@@ -2223,6 +2223,7 @@
     <ClInclude Include="include\Menu\Framework\FrameworkLive.hpp" />
     <ClInclude Include="include\Menu\Framework\ItemRows.hpp" />
     <ClInclude Include="include\Menu\Framework\ItemRowsLive.hpp" />
+    <ClInclude Include="include\Menu\Framework\OwnedScreensLive.hpp" />
     <ClInclude Include="include\Menu\Framework\Prompts.hpp" />
     <ClInclude Include="include\Menu\Framework\Screen.hpp" />
     <ClInclude Include="include\Menu\Framework\SortingKeys.hpp" />

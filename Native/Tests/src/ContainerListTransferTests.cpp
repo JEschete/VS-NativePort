@@ -21,6 +21,7 @@
 #include "Menu/Framework/Framework.hpp"
 #include "Menu/Framework/FrameworkLive.hpp"
 #include "Menu/Framework/FrameworkLiveState.hpp"
+#include "Menu/Framework/OwnedScreensLive.hpp"
 #include "Menu/OverlayLoadFixture.hpp"
 
 namespace {

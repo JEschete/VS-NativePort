@@ -10,6 +10,9 @@ int UpdateLiveDisassembly(int initialize_row);
 int UpdateLiveStackConsolidation(int initialize_row);
 int UpdateLiveLootSelection(int initialize);
 int UpdateLiveLootScreen(unsigned char* step);
+// The menu framework's loot screen: one step of `step` on the controllers it
+// owns instead of the module's statics.
+int UpdateLiveOwnedLootScreen(std::uint8_t& step, LootControllers& owned);
 
 // Restores file-backed controllers without releasing the owned workspace.
 void ResetLootTerminalModuleData();

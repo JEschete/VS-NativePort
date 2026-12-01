@@ -66,6 +66,7 @@
 #include "Menu/Framework/FrameworkLiveState.hpp"
 #include "Menu/Framework/ItemRowsLive.hpp"
 #include "Menu/Framework/Menus.hpp"
+#include "Menu/Framework/OwnedScreensLive.hpp"
 #include "Menu/Inventory/Inventory.hpp"
 #include "Menu/Inventory/InventoryTerminal.hpp"
 #include "Menu/Inventory/InventoryTerminalLive.hpp"
@@ -371,6 +372,8 @@ OwnedScreen<VS::Menu::Setup::Session> setupScreen;
 // The container transfer screen's controllers likewise last while MENUD.PRG
 // stays loaded: a later visit resumes their cursors and direction memory.
 OwnedScreen<VS::Menu::container::TransferScreenState> containerScreen;
+// The loot screen's nested controllers last while MENUB.PRG stays loaded.
+OwnedScreen<Loot::LootControllers> lootScreen;
 
 bool ReleaseMapScreenOwner() {
   map::MapScreenInstance* const current = mapScreen.Get();
@@ -440,6 +443,7 @@ void DestroyOwnedScreensExceptMap() {
   unlockNotificationScreen.Destroy();
   setupScreen.Destroy();
   containerScreen.Destroy();
+  lootScreen.Destroy();
   DestroyManualScreen();
   DestroyDataMenuScreen();
   DestroyGameOverScreen();
@@ -657,6 +661,7 @@ void ResetLoadedSubmenu(int lba) {
       VS::Boot::ResetMenu9Statics();
       break;
     case Locate("MENU/MENUB.PRG").lba:
+      lootScreen.Destroy();
       VS::Boot::ResetMenubStatics();
       break;
     case Locate("MENU/MENUD.PRG").lba:
@@ -1399,8 +1404,13 @@ class LiveHost final : public Host {
         }
         return VS::Menu::Setup::UpdateLiveSetup(*current, *bytes);
       }
-      case Submenu::kLoot:
-        return Loot::UpdateLiveLootScreen(bytes);
+      case Submenu::kLoot: {
+        Loot::LootControllers* current = lootScreen.Get();
+        if (current == nullptr) {
+          current = &lootScreen.Enter();
+        }
+        return Loot::UpdateLiveOwnedLootScreen(*bytes, *current);
+      }
       case Submenu::kContainerSave:
         return RunOwnedContainerSaveScreen(state);
       default:
@@ -1768,6 +1778,7 @@ VS::Menu::Setup::Session* LiveSetupSession() { return setupScreen.Get(); }
 VS::Menu::container::TransferScreenState* LiveContainerScreen() {
   return containerScreen.Get();
 }
+VS::Menu::Loot::LootControllers* LiveLootScreen() { return lootScreen.Get(); }
 
 bool DrainLiveMapScreen() { return DrainMapScreenOwner(); }
 

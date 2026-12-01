@@ -78,13 +78,6 @@ enum class Controller : std::size_t {
   kSelection,
   kScreen,
 };
-struct Controllers {
-  InventoryTransitionState transition;
-  DisassemblyState disassembly;
-  StackConsolidationState consolidation;
-  LootSelectionState selection;
-  std::array<bool, kControllerCount> active{};
-};
 // These are views for the remaining checked Live helpers, not a PS1 heap
 // layout. Ownership is one native allocation, invalidated on release/reset.
 struct WorkspaceViews {
@@ -93,7 +86,10 @@ struct WorkspaceViews {
   std::array<LootRow, kLootRowCapacity> rows{};
   std::array<LootRow, kLootRowCapacity> working_rows{};
 };
-Controllers controllers;
+// The registered MENUB entries' controllers; the framework's loot screen owns
+// its own (UpdateLiveOwnedLootScreen).
+LootControllers moduleControllers;
+std::array<bool, kControllerCount> activeControllers{};
 std::unique_ptr<WorkspaceViews> workspaceViews;
 std::uint64_t refusals = 0;
 
@@ -104,7 +100,7 @@ std::uint64_t refusals = 0;
   std::abort();
 }
 void RequireIdleControllers() {
-  if (std::ranges::find(controllers.active, true) != controllers.active.end()) {
+  if (std::ranges::find(activeControllers, true) != activeControllers.end()) {
     Refuse("reset during an active loot terminal call");
   }
 }
@@ -222,7 +218,7 @@ int LegacyRow(std::optional<std::size_t> row) {
 class CallGuard {
  public:
   explicit CallGuard(Controller controller)
-      : active_(controllers.active[static_cast<std::size_t>(controller)]) {
+      : active_(activeControllers[static_cast<std::size_t>(controller)]) {
     if (active_) Refuse("same loot controller reentered before returning");
     active_ = true;
   }
@@ -236,9 +232,19 @@ class CallGuard {
   bool& active_;
 };
 
+// The controllers below run on `controllers`: the module's for the registered
+// entries, the framework's for its owned screen.
+int RunInventoryTransition(LootControllers& controllers, int initialize);
+int RunDisassembly(LootControllers& controllers, int initialize);
+int RunStackConsolidation(LootControllers& controllers, int initialize);
+int RunLootSelection(LootControllers& controllers, int initialize);
+
 class LiveTerminalHost final : public LootTerminalHost {
  public:
-  LiveTerminalHost() { ReadRuntime(runtime_); }
+  explicit LiveTerminalHost(LootControllers& controllers)
+      : controllers_(controllers) {
+    ReadRuntime(runtime_);
+  }
   LootTerminalRuntime& Runtime() override { return runtime_; }
   LootTerminalWorkspace& Workspace() override {
     if (!primary_loaded_) {
@@ -563,15 +569,16 @@ class LiveTerminalHost final : public LootTerminalHost {
   std::int32_t InventoryTransition(
       std::optional<LootCategory> category) override {
     return Call([&] {
-      return UpdateLiveInventoryTransition(
-          category ? static_cast<int>(*category) + 1 : 0);
+      return RunInventoryTransition(
+          controllers_, category ? static_cast<int>(*category) + 1 : 0);
     });
   }
   std::int32_t Disassemble(std::optional<std::size_t> row) override {
-    return Call([&] { return UpdateLiveDisassembly(LegacyRow(row)); });
+    return Call([&] { return RunDisassembly(controllers_, LegacyRow(row)); });
   }
   std::int32_t Consolidate(std::optional<std::size_t> row) override {
-    return Call([&] { return UpdateLiveStackConsolidation(LegacyRow(row)); });
+    return Call(
+        [&] { return RunStackConsolidation(controllers_, LegacyRow(row)); });
   }
   bool AdvanceBatch() override {
     static_cast<void>(Workspace());
@@ -630,7 +637,8 @@ class LiveTerminalHost final : public LootTerminalHost {
     return Call([] { return Menu::DismissLiveTextBox(kInformationBox) != 0; });
   }
   std::int32_t Selection(bool initialize) override {
-    return Call([&] { return UpdateLiveLootSelection(initialize ? 1 : 0); });
+    return Call(
+        [&] { return RunLootSelection(controllers_, initialize ? 1 : 0); });
   }
   void RenderCapacities(std::int32_t x) override {
     RequireFrame();
@@ -685,16 +693,18 @@ class LiveTerminalHost final : public LootTerminalHost {
   }
   LootTerminalRuntime runtime_;
   LootTerminalWorkspace workspace_;
+  LootControllers& controllers_;
   bool primary_loaded_ = false;
   bool rows_backup_loaded_ = false;
   bool inventory_backup_loaded_ = false;
 };
 
 template <typename Function>
-int Execute(Controller controller, Function&& function) {
+int Execute(Controller controller, LootControllers& controllers,
+            Function&& function) {
   const CallGuard guard(controller);
   try {
-    LiveTerminalHost host;
+    LiveTerminalHost host(controllers);
     const auto result = std::invoke(std::forward<Function>(function), host);
     host.Publish();
     return result;
@@ -709,58 +719,74 @@ std::optional<std::size_t> RowEntry(int initialize) {
   }
   return static_cast<std::size_t>(initialize - 1);
 }
-}  // namespace
 
-// decomp: topLevelMenuTransition (src/MENU/MENUB.PRG/260.c:64; was
-// _topLevelMenuTransition).
-int UpdateLiveInventoryTransition(int initialize) {
+int RunInventoryTransition(LootControllers& controllers, int initialize) {
   if (initialize < 0 || initialize > static_cast<int>(LootCategory::kManage)) {
     Refuse("loot inventory entry is not an item category");
   }
   const auto category =
       initialize != 0 ? std::optional(static_cast<LootCategory>(initialize - 1))
                       : std::nullopt;
-  return Execute(Controller::kTransition, [&](auto& host) {
+  return Execute(Controller::kTransition, controllers, [&](auto& host) {
     return UpdateInventoryTransition(controllers.transition, host, category);
   });
 }
-// decomp: disassembleItem (src/MENU/MENUB.PRG/260.c:235; was _disassembleItem).
-int UpdateLiveDisassembly(int initialize) {
+int RunDisassembly(LootControllers& controllers, int initialize) {
   const auto row = RowEntry(initialize);
-  return Execute(Controller::kDisassembly, [&](auto& host) {
+  return Execute(Controller::kDisassembly, controllers, [&](auto& host) {
     return UpdateDisassembly(controllers.disassembly, host, row);
   });
+}
+int RunStackConsolidation(LootControllers& controllers, int initialize) {
+  const auto row = RowEntry(initialize);
+  return Execute(Controller::kConsolidation, controllers, [&](auto& host) {
+    return UpdateStackConsolidation(controllers.consolidation, host, row);
+  });
+}
+int RunLootSelection(LootControllers& controllers, int initialize) {
+  return Execute(Controller::kSelection, controllers, [&](auto& host) {
+    return UpdateLootSelection(controllers.selection, host, initialize != 0);
+  });
+}
+}  // namespace
+
+// decomp: topLevelMenuTransition (src/MENU/MENUB.PRG/260.c:64; was
+// _topLevelMenuTransition).
+int UpdateLiveInventoryTransition(int initialize) {
+  return RunInventoryTransition(moduleControllers, initialize);
+}
+// decomp: disassembleItem (src/MENU/MENUB.PRG/260.c:235; was _disassembleItem).
+int UpdateLiveDisassembly(int initialize) {
+  return RunDisassembly(moduleControllers, initialize);
 }
 // decomp: consolidateMiscItems (src/MENU/MENUB.PRG/260.c:461; was
 // _consolidateMiscItems).
 int UpdateLiveStackConsolidation(int initialize) {
-  const auto row = RowEntry(initialize);
-  return Execute(Controller::kConsolidation, [&](auto& host) {
-    return UpdateStackConsolidation(controllers.consolidation, host, row);
-  });
+  return RunStackConsolidation(moduleControllers, initialize);
 }
 // decomp: processLootMenu (src/MENU/MENUB.PRG/260.c:1625; was
 // _processLootMenu).
 int UpdateLiveLootSelection(int initialize) {
-  return Execute(Controller::kSelection, [&](auto& host) {
-    return UpdateLootSelection(controllers.selection, host, initialize != 0);
-  });
+  return RunLootSelection(moduleControllers, initialize);
 }
 // decomp: vs_menuB_exec (src/MENU/MENUB.PRG/260.c:1954).
 int UpdateLiveLootScreen(unsigned char* step) {
   if (step == nullptr) Refuse("loot screen without a caller-owned state");
-  return Execute(Controller::kScreen,
-                 [&](auto& host) { return UpdateLootScreen(*step, host); });
+  return UpdateLiveOwnedLootScreen(*step, moduleControllers);
+}
+int UpdateLiveOwnedLootScreen(std::uint8_t& step, LootControllers& owned) {
+  return Execute(Controller::kScreen, owned,
+                 [&](auto& host) { return UpdateLootScreen(step, host); });
 }
 void ResetLootTerminalModuleData() {
   RequireIdleControllers();
-  controllers = {};
+  moduleControllers = {};
 }
 void ResetLootTerminalSession() {
   RequireIdleControllers();
   VS::Menu::Loot::Live::ResetPaging();
   InvalidateWorkspace();
-  controllers = {};
+  moduleControllers = {};
   lootListCount = 0;
   lootListOffset = 0;
   selectedLoot = 0;

@@ -13,14 +13,6 @@
 // boxes, the battle interface and the submenus, in the shapes the copied
 // menus and the battle flow call. Each entry runs the typed function over the
 // live State and writes the State back before it returns.
-namespace VS::Menu::Setup {
-struct Session;
-}  // namespace VS::Menu::Setup
-
-namespace VS::Menu::container {
-struct TransferScreenState;
-}  // namespace VS::Menu::container
-
 namespace VS::Menu::Framework {
 struct ActionSelection;
 enum class AshleyRenderMode : std::int32_t;
@@ -54,13 +46,6 @@ void ResumeLiveAfterActionSelection();
 // Ends the framework-owned screens (Screen.hpp) without a menu frame: a scene
 // change, the session reset.
 void DestroyLiveMenuScreens();
-// The framework-owned workshop session (SetupLive.hpp): null before the first
-// workshop frame and after a MENUC.PRG reload or a teardown ends it.
-[[nodiscard]] VS::Menu::Setup::Session* LiveSetupSession();
-// The framework-owned container transfer screen (ContainerListTransfer.hpp):
-// null before the first container frame and after a MENUD.PRG reload or a
-// teardown ends it.
-[[nodiscard]] VS::Menu::container::TransferScreenState* LiveContainerScreen();
 // Drains and destroys the framework-owned Map screen before a module or room
 // reset replaces its scene/resource storage.
 [[nodiscard]] bool DrainLiveMapScreen();

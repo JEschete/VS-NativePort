@@ -34,6 +34,7 @@
 #include "Menu/Framework/FrameworkLive.hpp"
 #include "Menu/Framework/ItemRowsLive.hpp"
 #include "Menu/Framework/Menus.hpp"
+#include "Menu/Framework/OwnedScreensLive.hpp"
 #include "Menu/Inventory/Inventory.hpp"
 #include "Menu/Inventory/InventoryTerminalLive.hpp"
 #include "Menu/InventoryTerminalWorld.hpp"
@@ -334,6 +335,68 @@ struct LootFixture : TextLoadingFixture {
     CHECK(loot::lootList[loot::kLootRowCapacity - 1] == kTail);
   }
 };
+
+// The menu framework's own loot screen, driven as UpdateMainMenu dispatches
+// event menu 12.
+struct LootOwnerFixture : LootFixture {
+  static constexpr int kStateIndex = 12;
+  static constexpr std::uint8_t kLoadText = 1;
+  static constexpr std::uint8_t kSelection = 3;
+  static constexpr std::uint8_t kSelectionInitialize = 0;
+  static constexpr std::uint8_t kSelectionWaitPanels = 8;
+  static constexpr std::uint8_t kMarker = 3;
+
+  ValueRestore<char> saved_state{framework::submenuStates[kStateIndex]};
+
+  LootOwnerFixture() { framework::DestroyLiveMenuScreens(); }
+  ~LootOwnerFixture() { framework::DestroyLiveMenuScreens(); }
+  LootOwnerFixture(const LootOwnerFixture&) = delete;
+  LootOwnerFixture& operator=(const LootOwnerFixture&) = delete;
+  LootOwnerFixture(LootOwnerFixture&&) = delete;
+  LootOwnerFixture& operator=(LootOwnerFixture&&) = delete;
+
+  // One framework frame from `step`.
+  int Run(std::uint8_t step) {
+    ResetFrame();
+    framework::submenuStates[kStateIndex] = static_cast<char>(step);
+    return framework::RunLiveSubmenu(
+        static_cast<int>(framework::Submenu::kLoot), kStateIndex);
+  }
+  [[nodiscard]] static std::uint8_t Step() {
+    return static_cast<std::uint8_t>(framework::submenuStates[kStateIndex]);
+  }
+
+  // Opens the screen through the framework and loads its workspace and text.
+  void OpenScreen() {
+    REQUIRE(Run(0) == 0);
+    REQUIRE(Step() == kLoadText);
+    REQUIRE(CompleteTextRead());
+    REQUIRE(loot::stagedInventory != nullptr);
+  }
+
+  // The first framework entry creates the screen's controllers.
+  loot::LootControllers& Enter() {
+    REQUIRE(framework::LiveLootScreen() == nullptr);
+    OpenScreen();
+    loot::LootControllers* const owned = framework::LiveLootScreen();
+    REQUIRE(owned != nullptr);
+    return *owned;
+  }
+
+  // One selection frame waiting for the loot panel, which has arrived.
+  void RunPanelWait(loot::LootControllers& owned) {
+    owned.selection.step = kSelectionWaitPanels;
+    loot::lootLeftEdge = 0;
+    REQUIRE(Run(kSelection) == 0);
+  }
+
+  // The teardown releases the workspace and leaves the screen.
+  void Leave() {
+    REQUIRE(Run(kLootTeardown) == 1);
+    REQUIRE(Step() == 0);
+    CheckReleased();
+  }
+};
 }  // namespace
 
 TEST_CASE("Inventory terminals retain all six distinct shared-header entries",
@@ -572,6 +635,57 @@ TEST_CASE(
     fixture.CheckReleased();
   }
   CHECK(loot::LootTerminalLiveRefusalCount() == refusals);
+}
+
+TEST_CASE("The framework loot screen owns its nested controllers",
+          "[loot-terminal-live][loot-owner][F02864][F02865]") {
+  LootOwnerFixture fixture;
+  loot::LootControllers& owned = fixture.Enter();
+  fixture.RunPanelWait(owned);
+  CHECK(owned.selection.step == LootOwnerFixture::kSelectionInitialize);
+  CHECK(loot::controlsEnabled == 1);
+  owned.selection.step = LootOwnerFixture::kSelectionWaitPanels;
+  REQUIRE(loot::UpdateLiveLootSelection(1) == 0);
+  CHECK(owned.selection.step == LootOwnerFixture::kSelectionWaitPanels);
+  CHECK(framework::LiveLootScreen() == &owned);
+}
+
+TEST_CASE("The framework loot screen persists across exits and other loads",
+          "[loot-terminal-live][loot-owner][F02865]") {
+  LootOwnerFixture fixture;
+  loot::LootControllers& owned = fixture.Enter();
+  owned.consolidation.saved_count = LootOwnerFixture::kMarker;
+  fixture.Leave();
+  {
+    menu_overlay_tests::Load other(
+        3, LocateAs<content::DiscFile>("MENU/MENU2.PRG"));
+    REQUIRE(other.Complete() == 1);
+  }
+  {
+    menu_overlay_tests::Load pending(
+        12, LocateAs<content::DiscFile>("MENU/MENUB.PRG"));
+    REQUIRE(pending.Poll() == 0);
+    CHECK(framework::LiveLootScreen() == &owned);
+  }
+  fixture.OpenScreen();
+  CHECK(framework::LiveLootScreen() == &owned);
+  CHECK(owned.consolidation.saved_count == LootOwnerFixture::kMarker);
+  framework::DestroyLiveMenuScreens();
+  CHECK(framework::LiveLootScreen() == nullptr);
+}
+
+TEST_CASE("A completed MENUB load replaces the framework loot screen",
+          "[loot-terminal-live][loot-owner][F02865][menu-overlay-reload]") {
+  LootOwnerFixture fixture;
+  static_cast<void>(fixture.Enter());
+  fixture.Leave();
+  {
+    menu_overlay_tests::Load reload(
+        12, LocateAs<content::DiscFile>("MENU/MENUB.PRG"));
+    REQUIRE(reload.Complete() == 1);
+  }
+  CHECK(framework::LiveLootScreen() == nullptr);
+  CHECK(fixture.Enter().consolidation.saved_count == 0);
 }
 
 TEST_CASE(
