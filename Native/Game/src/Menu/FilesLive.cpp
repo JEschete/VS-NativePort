@@ -842,54 +842,65 @@ class TitleFilesLiveHost final : public TitleCardMessages<LiveHost> {
   VS::Game::Save::FileMenuLiveResources* file_menu_resources_;
 };
 
-// TITLE.PRG's file screen variables as their own State:
-// VS::Title::fileMenuElements and the scalars are read in before each call and
-// written back after it, so the copied title code and the tests keep seeing
-// them.
+// Legacy calls import globals into titleState on each call; owned screen entry
+// imports them into its State. Both paths mirror changes back for copied code.
 State titleState{};
 
-void LoadTitleState() {
-  std::ranges::copy(VS::Title::fileMenuElements, titleState.elements.begin());
-  titleState.is_saving = VS::Title::isSaving != 0;
-  titleState.container_data_empty = VS::Title::isContainerDataEmpty != 0;
-  titleState.backup_main_setting = VS::Title::savedMainMenuSetting;
-  titleState.screen_fade = VS::Title::fileMenuScreenFade;
-  titleState.cursor_color = VS::Title::selectionCursorColor;
+void LoadTitleState(State& state) {
+  std::ranges::copy(VS::Title::fileMenuElements, state.elements.begin());
+  state.is_saving = VS::Title::isSaving != 0;
+  state.container_data_empty = VS::Title::isContainerDataEmpty != 0;
+  state.backup_main_setting = VS::Title::savedMainMenuSetting;
+  state.screen_fade = VS::Title::fileMenuScreenFade;
+  state.cursor_color = VS::Title::selectionCursorColor;
 }
 
-void StoreTitleState() {
-  std::ranges::copy(titleState.elements,
-                    std::begin(VS::Title::fileMenuElements));
-  VS::Title::isSaving = titleState.is_saving ? 1 : 0;
-  VS::Title::isContainerDataEmpty = titleState.container_data_empty ? 1 : 0;
-  VS::Title::savedMainMenuSetting = titleState.backup_main_setting;
-  VS::Title::fileMenuScreenFade = titleState.screen_fade;
-  VS::Title::selectionCursorColor = titleState.cursor_color;
+void StoreTitleState(const State& state) {
+  std::ranges::copy(state.elements, std::begin(VS::Title::fileMenuElements));
+  VS::Title::isSaving = state.is_saving ? 1 : 0;
+  VS::Title::isContainerDataEmpty = state.container_data_empty ? 1 : 0;
+  VS::Title::savedMainMenuSetting = state.backup_main_setting;
+  VS::Title::fileMenuScreenFade = state.screen_fade;
+  VS::Title::selectionCursorColor = state.cursor_color;
 }
 
 class TitleStateBinding {
  public:
-  TitleStateBinding() { LoadTitleState(); }
-  ~TitleStateBinding() { StoreTitleState(); }
+  TitleStateBinding(State& state, bool load_from_live) : state_(state) {
+    if (load_from_live) {
+      LoadTitleState(state_);
+    }
+  }
+  ~TitleStateBinding() { StoreTitleState(state_); }
   TitleStateBinding(const TitleStateBinding&) = delete;
   TitleStateBinding& operator=(const TitleStateBinding&) = delete;
   TitleStateBinding(TitleStateBinding&&) = delete;
   TitleStateBinding& operator=(TitleStateBinding&&) = delete;
+
+ private:
+  State& state_;
 };
 
 template <typename Function>
 auto WithLiveTitleContext(
-    VS::Game::Save::FileMenuLiveResources* file_menu_resources,
-    Function&& function) {
+    State& state, VS::Game::Save::FileMenuLiveResources* file_menu_resources,
+    bool load_from_live, Function&& function) {
   TitleFilesLiveHost host(file_menu_resources);
-  const TitleStateBinding binding;
-  Context context{.state = titleState, .host = host};
+  const TitleStateBinding binding(state, load_from_live);
+  Context context{.state = state, .host = host};
   return function(context);
 }
 
 template <typename Function>
 auto WithLiveTitleContext(Function&& function) {
-  return WithLiveTitleContext(nullptr, function);
+  return WithLiveTitleContext(titleState, nullptr, true, function);
+}
+
+template <typename Function>
+auto WithLiveTitleContext(
+    VS::Game::Save::FileMenuLiveResources* file_menu_resources,
+    Function&& function) {
+  return WithLiveTitleContext(titleState, file_menu_resources, true, function);
 }
 
 // TITLE.PRG's save search, display and clear-save reminder.
@@ -1056,17 +1067,22 @@ void ResetLiveTitleElements() {
   WithLiveTitleContext([](Context& context) { ResetElements(context); });
 }
 
+void ResetLiveTitleElements(State& state) {
+  WithLiveTitleContext(state, nullptr, true,
+                       [](Context& context) { ResetElements(context); });
+}
+
 void DrawLiveTitleFrame(int frame_buffer) {
   WithLiveTitleContext(
       [frame_buffer](Context& context) { DrawFrame(context, frame_buffer); });
 }
 
 void DrawLiveTitleFrame(
-    int frame_buffer,
+    int frame_buffer, State& state,
     VS::Game::Save::FileMenuLiveResources& file_menu_resources) {
-  WithLiveTitleContext(&file_menu_resources, [frame_buffer](Context& context) {
-    DrawFrame(context, frame_buffer);
-  });
+  WithLiveTitleContext(
+      state, &file_menu_resources, false,
+      [frame_buffer](Context& context) { DrawFrame(context, frame_buffer); });
 }
 
 void DrawLiveTitleElement(Element& element) {
@@ -1091,8 +1107,12 @@ bool InitializeLiveTitleElement(int id, std::uint32_t position,
 }
 
 bool AreLiveTitleAnimationsComplete() {
-  LoadTitleState();
+  LoadTitleState(titleState);
   return AreAnimationsComplete(titleState);
+}
+
+bool AreLiveTitleAnimationsComplete(State& state) {
+  return AreAnimationsComplete(state);
 }
 
 void CopyLiveSelectedContainerItems(

@@ -2944,8 +2944,8 @@ int func_800F9800(void) {
         )
         # #276 slices 51 and 53: MENU7's _drawFileMenu and its TITLE.PRG copy (F03624) are the typed
         # Menu::Files core, which asks its host for the cards after the footer and before the fade;
-        # FilesLive.cpp's Data host passes its owned picker resources; other
-        # in-game and TITLE callers retain their existing shared entry points.
+        # FilesLive.cpp's Data and TITLE hosts pass owned picker resources;
+        # legacy callers retain their shared entry points.
         self.assertNotIn("F02757", copy_fixups.FIXES)
         self.assertNotIn("F03624", copy_fixups.FIXES)
         root = Path(__file__).resolve().parents[2]
@@ -2962,7 +2962,14 @@ int func_800F9800(void) {
             live,
         )
         self.assertIn("VS::Game::Save::DrawFileOverlay(false);", live)
-        self.assertIn("void DrawFileOverlay() override { VS::Game::Save::DrawFileOverlay(true); }", live)
+        self.assertIn(
+            "void DrawFileOverlay() override {\n"
+            "    if (file_menu_resources_ == nullptr) {\n"
+            "      VS::Game::Save::DrawFileOverlay(true);\n"
+            "    } else {\n"
+            "      VS::Game::Save::DrawFileOverlay(*file_menu_resources_, true);",
+            live,
+        )
         save_live = (root / r"Native\Game\src\Save\FileMenuLive.cpp").read_text(
             encoding="utf-8"
         )
@@ -3059,7 +3066,11 @@ int func_800F9800(void) {
         body = core.split("void InitializeNewGameData(Host& host) {", 1)[1]
         self.assertTrue(body.lstrip().startswith("host.ResetSession();"))
         live = (root / r"Native\Game\src\Title\TitleMenuLive.cpp").read_text(encoding="utf-8")
-        self.assertIn("void ResetSession() override { VS::Game::Save::ResetSession(); }", live)
+        self.assertIn("VS::Game::Save::ResetFileMenuSession(file_menu_resources_);", live)
+        self.assertIn(
+            "ResetFileMenuResources();\n    VS::Game::Save::ResetSession();",
+            live,
+        )
         for name in (
             "Save_NativeResumePending",
             "Save_NativeFinishResume",

@@ -86,10 +86,11 @@ int UpdateLiveClearSaveReminder(int init);
 void DrawLiveExitFade();
 // _initFileMenu (22C.c:1321) over the title's elements.
 void ResetLiveTitleElements();
+void ResetLiveTitleElements(State& state);
 // _drawFileMenu (22C.c:1784) over the title's elements.
 void DrawLiveTitleFrame(int frame_buffer);
 void DrawLiveTitleFrame(
-    int frame_buffer,
+    int frame_buffer, State& state,
     VS::Game::Save::FileMenuLiveResources& file_menu_resources);
 // _drawFileMenuElement (22C.c:1601) of an element outside the title's table.
 void DrawLiveTitleElement(Element& element);
@@ -100,6 +101,7 @@ bool InitializeLiveTitleElement(int id, std::uint32_t position,
                                 std::uint32_t size, std::uint16_t text_offset);
 // _fileMenuElementsActive (22C.c:1375) over the title's elements.
 [[nodiscard]] bool AreLiveTitleAnimationsComplete();
+[[nodiscard]] bool AreLiveTitleAnimationsComplete(State& state);
 
 // The live State, for the screens' tests.
 [[nodiscard]] State& LiveFilesState();

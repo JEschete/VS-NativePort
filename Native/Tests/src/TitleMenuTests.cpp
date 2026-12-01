@@ -1792,7 +1792,12 @@ TEST_CASE("Title live file animations complete after a reset",
   namespace files = VS::Menu::Files;
   const DirtyLiveTitleFiles dirty;
   CHECK_FALSE(files::AreLiveTitleAnimationsComplete());
-  files::ResetLiveTitleElements();
+  files::State owned;
+  files::ResetLiveTitleElements(owned);
+  CHECK(files::AreLiveTitleAnimationsComplete(owned));
+  owned.elements[0].state =
+      static_cast<std::uint8_t>(files::ElementState::kAnimateX);
+  CHECK_FALSE(files::AreLiveTitleAnimationsComplete(owned));
   CHECK(files::AreLiveTitleAnimationsComplete());
   CHECK_FALSE(files::InitializeLiveTitleElement(0, 0, 0, 0));
 }

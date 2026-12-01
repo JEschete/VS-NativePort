@@ -364,12 +364,14 @@ class LiveHost final : public Host {
   void AdvanceCardCipher() override {
     Save::MemoryCard::NextLiveTitleCipherBits(0);
   }
-  void ResetFileElements() override { Menu::Files::ResetLiveTitleElements(); }
+  void ResetFileElements() override {
+    Menu::Files::ResetLiveTitleElements(title_file_state_);
+  }
   int UpdateLoadMenu(int init) override {
-    return Menu::UpdateLiveLoadMenu(init, file_menu_resources_);
+    return Menu::UpdateLiveLoadMenu(init, FileMenuResources());
   }
   int UpdateSaveMenu(int init) override {
-    return Menu::UpdateLiveSaveMenu(init, file_menu_resources_);
+    return Menu::UpdateLiveSaveMenu(init, FileMenuResources());
   }
   void ShowSavePrompt() override {
     if (VS::Title::saveMenuText == nullptr) {
@@ -385,7 +387,7 @@ class LiveHost final : public Host {
   void DrawFileBackground() override { Menu::Files::DrawLiveBackground(); }
   void DrawFileFrame() override {
     Menu::Files::DrawLiveTitleFrame(VS::Menu::Files::frameBuf,
-                                    file_menu_resources_);
+                                    title_file_state_, FileMenuResources());
   }
   void DrawExitFade() override { Menu::Files::DrawLiveExitFade(); }
 
@@ -471,6 +473,12 @@ class LiveHost final : public Host {
   }
 
  private:
+  VS::Game::Save::FileMenuLiveResources& FileMenuResources() {
+    file_menu_resources_.files_state = &title_file_state_;
+    return file_menu_resources_;
+  }
+
+  VS::Menu::Files::State title_file_state_{};
   VS::Game::Save::FileMenuLiveResources file_menu_resources_{};
 };
 
