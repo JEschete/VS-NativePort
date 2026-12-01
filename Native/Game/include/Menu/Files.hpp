@@ -217,6 +217,16 @@ struct GameOverChoices {
   std::int32_t option = 0;
 };
 
+struct GameOverScreen {
+  std::uint8_t step = 0;
+  std::int32_t load_step = 0;
+  GameOverChoices choices{};
+  std::array<std::uint16_t, kClutRowColors> clut{};
+  std::array<std::uint8_t, kSettingsBytes> settings{};
+  std::int32_t delay = 0;
+  std::int32_t difficulty = 0;
+};
+
 struct State {
   std::array<Element, kElementCount> elements{};
   // _isSaving, _containerDataEmpty, _backupMainSetting and
@@ -249,14 +259,6 @@ struct State {
   FileList load_files{};
   std::uint32_t load_time_backup = 0;
   CardPicker load_card{};
-  // _initGameOver's step.
-  std::int32_t game_over_load_step = 0;
-  GameOverChoices game_over{};
-  // vs_menu7_gameOver's statics.
-  std::array<std::uint16_t, kClutRowColors> game_over_clut{};
-  std::array<std::uint8_t, kSettingsBytes> game_over_settings{};
-  std::int32_t game_over_delay = 0;
-  std::int32_t game_over_difficulty = 0;
   // _promptYesNo's statics.
   std::int32_t container_option = 0;
   std::uint8_t container_step = 0;
@@ -521,16 +523,17 @@ int UpdateLoadFiles(Context& context, int init_port);
 // MENU7.PRG _selectLoadMemoryCard (260.c:3063).
 int UpdateLoadCard(Context& context, int init_port);
 // MENU7.PRG _initGameOver (260.c:3395).
-int LoadGameOverAssetsStep(Context& context, bool begin);
+int LoadGameOverAssetsStep(Context& context, GameOverScreen& screen,
+                           bool begin);
 // MENU7.PRG _setMenuItemClut (260.c:3434).
 void BlendGameOverTextClut(std::span<std::uint16_t, kClutColors> clut,
                            int factor,
                            std::span<const std::uint16_t, kClutColors> from,
                            std::span<const std::uint16_t, kClutColors> to);
 // MENU7.PRG _displayGameOverScreen (260.c:3475).
-int UpdateGameOverChoices(Context& context, bool init);
+int UpdateGameOverChoices(Context& context, GameOverScreen& screen, bool init);
 // MENU7.PRG vs_menu7_gameOver (260.c:3603).
-int UpdateGameOver(Context& context, std::uint8_t& step);
+int UpdateGameOver(Context& context, GameOverScreen& screen);
 // MENU7.PRG _promptYesNo (260.c:3727).
 int UpdateContainerConfirmation(Context& context, int init);
 // MENU7.PRG _getContainerIndexOffset (260.c:3804): the section's first

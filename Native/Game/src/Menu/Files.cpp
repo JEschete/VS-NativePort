@@ -1863,28 +1863,28 @@ void DrawChoices(Render::PacketQueue& queue, const GameOverChoices& choices) {
 
 // The option once the screen is black: the title, the intro again while it
 // has not been cleared, or the file menu.
-void GameOverChosen(Context& ctx, std::uint8_t& step) {
-  const int option = UpdateGameOverChoices(ctx, false);
+void GameOverChosen(Context& ctx, GameOverScreen& screen) {
+  const int option = UpdateGameOverChoices(ctx, screen, false);
   if (option == 0) {
     return;
   }
-  ctx.state.game_over_delay = kGameOverResetDelay;
+  screen.delay = kGameOverResetDelay;
   if (option == kTitleOption) {
-    step = kGameOverToTitle;
+    screen.step = kGameOverToTitle;
     return;
   }
   const GameFlags flags = ctx.host.Flags();
   if (Word(flags.intro_state - 1) < 2 && flags.clear_count == 0) {
     ctx.host.LoadIntroSnapshotStep(flags.intro_state);
-    step = kGameOverRestartIntro;
+    screen.step = kGameOverRestartIntro;
   } else {
-    step = kGameOverOpenFiles;
+    screen.step = kGameOverOpenFiles;
   }
 }
 
 // The game-over load list: a loaded file enters the battle, a cancel returns
 // to the title.
-void GameOverFileMenu(Context& ctx, std::uint8_t& step) {
+void GameOverFileMenu(Context& ctx, GameOverScreen& screen) {
   Host& host = ctx.host;
   host.SetDisplayMask(true);
   const int option = host.UpdateDataLoadMenu(0);
@@ -1896,8 +1896,8 @@ void GameOverFileMenu(Context& ctx, std::uint8_t& step) {
   host.ReleaseMenuResources();
   host.SetDisplayMask(false);
   if (option < 0) {
-    ctx.state.game_over_delay = 1;
-    step = kGameOverToTitle;
+    screen.delay = 1;
+    screen.step = kGameOverToTitle;
     return;
   }
   host.FreeMusicSlot(kGameOverMusicSlot);
@@ -2883,23 +2883,23 @@ int UpdateLoadCard(Context& context, int init_port) {
 // decomp: MENU7.PRG initGameOver (src/MENU/MENU7.PRG/260.c:148; was
 // _initGameOver) A load polled before it was requested is refused and frees the
 // buffer.
-int LoadGameOverAssetsStep(Context& context, bool begin) {
+int LoadGameOverAssetsStep(Context& context, GameOverScreen& screen,
+                           bool begin) {
   Host& host = context.host;
-  std::int32_t& step = context.state.game_over_load_step;
   if (begin) {
     host.BeginGameOverLoad();
-    step = kAssetsLoading;
+    screen.load_step = kAssetsLoading;
     return 0;
   }
-  switch (step) {
+  switch (screen.load_step) {
     case kAssetsLoading: {
       const std::optional<bool> loaded = host.GameOverLoaded();
       if (!loaded) {
         host.Refuse("GAMEOVER.BIN was polled before its read was queued");
-        step = kAssetsLoaded;
+        screen.load_step = kAssetsLoaded;
       } else if (*loaded) {
         UploadGameOverAssets(host);
-        step = kAssetsLoaded;
+        screen.load_step = kAssetsLoaded;
       }
       return 0;
     }
@@ -2935,9 +2935,9 @@ void BlendGameOverTextClut(std::span<std::uint16_t, kClutColors> clut,
 
 // decomp: MENU7.PRG displayGameOverScreen (src/MENU/MENU7.PRG/260.c:228; was
 // _displayGameOverScreen)
-int UpdateGameOverChoices(Context& context, bool init) {
+int UpdateGameOverChoices(Context& context, GameOverScreen& screen, bool init) {
   Host& host = context.host;
-  GameOverChoices& choices = context.state.game_over;
+  GameOverChoices& choices = screen.choices;
   if (init) {
     choices.color1 = 0;
     choices.color2 = 0;
@@ -2965,52 +2965,49 @@ int UpdateGameOverChoices(Context& context, bool init) {
 }
 
 // decomp: MENU7.PRG vs_menu7_gameOver (src/MENU/MENU7.PRG/260.c:356)
-int UpdateGameOver(Context& context, std::uint8_t& step) {
-  State& state = context.state;
+int UpdateGameOver(Context& context, GameOverScreen& screen) {
   Host& host = context.host;
-  switch (step) {
+  switch (screen.step) {
     case kGameOverInit:
       host.RetireTexturePages(kRetiredPageFirst, 1, kRetiredPageOwner);
       host.SetFieldRendering(false);
-      BackUpSettings(host, state.game_over_settings);
-      state.game_over_difficulty = host.Flags().difficulty;
-      LoadGameOverAssetsStep(context, true);
-      step = kGameOverLoadAssets;
+      BackUpSettings(host, screen.settings);
+      screen.difficulty = host.Flags().difficulty;
+      LoadGameOverAssetsStep(context, screen, true);
+      screen.step = kGameOverLoadAssets;
       break;
     case kGameOverLoadAssets:
-      if (LoadGameOverAssetsStep(context, false) == 0) {
+      if (LoadGameOverAssetsStep(context, screen, false) == 0) {
         break;
       }
-      step = kGameOverChoices;
-      UpdateGameOverChoices(context, true);
+      screen.step = kGameOverChoices;
+      UpdateGameOverChoices(context, screen, true);
       [[fallthrough]];
     case kGameOverChoices:
-      GameOverChosen(context, step);
+      GameOverChosen(context, screen);
       break;
     case kGameOverOpenFiles:
       host.StepMenuResources(1);
       ResetElements(context);
-      host.StoreImage(kGameOverClutPosition, state.game_over_clut,
-                      kGameOverClutSize);
-      host.LoadClutColors(state.game_over_clut, kGameOverClutRow, 0);
-      step = kGameOverFilesWait;
+      host.StoreImage(kGameOverClutPosition, screen.clut, kGameOverClutSize);
+      host.LoadClutColors(screen.clut, kGameOverClutRow, 0);
+      screen.step = kGameOverFilesWait;
       break;
     case kGameOverFilesWait:
       if (host.StepMenuResources(0) != 0) {
         host.UpdateDataLoadMenu(2);
-        step = kGameOverSelectFile;
+        screen.step = kGameOverSelectFile;
         DrawBackground(host);
         DrawFrame(context, host.FrameBuffer());
       }
       break;
     case kGameOverSelectFile:
-      GameOverFileMenu(context, step);
+      GameOverFileMenu(context, screen);
       break;
     case kGameOverRestartIntro:
       if (host.LoadIntroSnapshotStep(0) != 0) {
-        RestoreSettings(host, state.game_over_settings);
-        host.SetDifficulty(
-            static_cast<std::uint8_t>(state.game_over_difficulty));
+        RestoreSettings(host, screen.settings);
+        host.SetDifficulty(static_cast<std::uint8_t>(screen.difficulty));
         host.FreeMusicSlot(kGameOverMusicSlot);
         host.SetSoundOutput(host.CurrentSoundOutput());
         host.SetGameOver(false);
@@ -3018,8 +3015,8 @@ int UpdateGameOver(Context& context, std::uint8_t& step) {
       }
       break;
     case kGameOverToTitle:
-      if (state.game_over_delay != 0) {
-        --state.game_over_delay;
+      if (screen.delay != 0) {
+        --screen.delay;
       } else {
         host.FreeMusicSlot(kGameOverMusicSlot);
         host.ResetToTitle();

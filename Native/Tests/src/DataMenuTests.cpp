@@ -223,20 +223,25 @@ TEST_CASE("Game Over fade links packets through native handles",
   ClockFixture render;
   EmptySlotsFixture input;
   files::Context context = LiveFiles();
-  files::UpdateGameOverChoices(context, true);
+  files::GameOverScreen screen;
+  files::GameOverScreen other_screen;
+  files::UpdateGameOverChoices(context, screen, true);
+  files::UpdateGameOverChoices(context, other_screen, true);
   for (int frame = 0; frame < 16; ++frame) {
     VS::Input::buttonsPressed = 0;
-    CHECK(files::UpdateGameOverChoices(context, false) == 0);
+    CHECK(files::UpdateGameOverChoices(context, screen, false) == 0);
   }
+  CHECK(screen.choices.color1 != other_screen.choices.color1);
 
   VS::Input::buttonsPressed = VS::Input::Start;
-  CHECK(files::UpdateGameOverChoices(context, false) == 0);
+  CHECK(files::UpdateGameOverChoices(context, screen, false) == 0);
+  CHECK(other_screen.choices.color1 == 0);
   VS::Input::buttonsPressed = 0;
   const auto* fade_packet = VS::Render::FrameScratchpad().primitive_cursor;
-  CHECK(files::UpdateGameOverChoices(context, false) == 0);
+  CHECK(files::UpdateGameOverChoices(context, screen, false) == 0);
   CHECK(nextPrim(render.ordering.data() + 2) == fade_packet);
   CHECK(getaddr(render.ordering.data() + 2) == GpuHandle(fade_packet));
-  files::UpdateGameOverChoices(context, true);
+  files::UpdateGameOverChoices(context, screen, true);
   (void)input;
 }
 

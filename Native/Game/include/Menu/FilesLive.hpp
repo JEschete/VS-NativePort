@@ -6,15 +6,27 @@
 #include "Items/ItemRecords.hpp"
 #include "Menu/Files.hpp"
 
+namespace VS::Content {
+struct DiscQueueSlot;
+}
+
 // Binds the file screens (Files.hpp) to the memory-card driver, the native
 // file menu, the menu framework, the save summaries, the pad, the disc queue
 // and the GPU, in the shapes the framework's submenu dispatch, the container
 // save, the native file presentation and the title screen call.
 namespace VS::Menu::Files {
+struct GameOverLiveResources {
+  Content::DiscQueueSlot* request = nullptr;
+  std::uint16_t* image = nullptr;
+};
+
 // MENU7.PRG vs_menu7_dataMenu (260.c:4187) over the live State.
 int UpdateLiveDataMenu(std::uint8_t& step);
-// MENU7.PRG vs_menu7_gameOver (260.c:3603) over the live State.
-int UpdateLiveGameOver(std::uint8_t& step);
+// MENU7.PRG vs_menu7_gameOver (260.c:3603) over an owned screen and resources.
+int UpdateLiveGameOver(GameOverScreen& screen,
+                       GameOverLiveResources& resources);
+// Cancels pending reads before releasing the screen's image and request.
+bool CleanupLiveGameOverResources(GameOverLiveResources& resources);
 // MENU7.PRG _promptYesNo (260.c:3727) over the live State.
 int UpdateLiveContainerConfirmation(int init);
 // MENU7.PRG _initFileMenu (260.c:1447) over the live State.

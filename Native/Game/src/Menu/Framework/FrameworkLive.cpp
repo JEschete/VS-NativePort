@@ -327,6 +327,11 @@ struct ManualScreenInstance {
   manual::LiveResources resources{};
 };
 OwnedScreen<ManualScreenInstance> manualScreen;
+struct GameOverScreenInstance {
+  VS::Menu::Files::GameOverScreen screen{};
+  VS::Menu::Files::GameOverLiveResources resources{};
+};
+OwnedScreen<GameOverScreenInstance> gameOverScreen;
 
 void DestroyManualScreen() {
   ManualScreenInstance* const current = manualScreen.Get();
@@ -337,6 +342,17 @@ void DestroyManualScreen() {
     std::abort();
   }
   manualScreen.Destroy();
+}
+
+void DestroyGameOverScreen() {
+  GameOverScreenInstance* const current = gameOverScreen.Get();
+  if (current != nullptr &&
+      !VS::Menu::Files::CleanupLiveGameOverResources(current->resources)) {
+    VS::Core::LogError("menu.framework",
+                       "Game Over resource cleanup refused during teardown");
+    std::abort();
+  }
+  gameOverScreen.Destroy();
 }
 
 // The item lists' blocks and their entry counts.
@@ -466,6 +482,20 @@ class CallOutScope {
   CallOutScope(CallOutScope&&) = delete;
   CallOutScope& operator=(CallOutScope&&) = delete;
 };
+
+int RunOwnedGameOverScreen(int state_index) {
+  char& state = submenuStates[state_index & kSubmenuStateMask];
+  GameOverScreenInstance* current = gameOverScreen.Get();
+  if (current == nullptr) {
+    current = &gameOverScreen.Enter();
+    current->screen.step = Byte(state);
+  }
+  const CallOutScope scope;
+  const int result =
+      VS::Menu::Files::UpdateLiveGameOver(current->screen, current->resources);
+  state = Char(current->screen.step);
+  return result;
+}
 
 // Original vs_battle_loadMenuPrg (5BF94.c:2576) replaces image-backed
 // statics with the program bytes. Native owners live outside that image.
@@ -1028,6 +1058,9 @@ class LiveHost final : public Host {
       return Rename::RunLiveScreen(ctx, renameScreen,
                                    state_index & kSubmenuStateMask);
     }
+    if (submenu == Submenu::kGameOver) {
+      return RunOwnedGameOverScreen(state_index);
+    }
     char& state = submenuStates[state_index & kSubmenuStateMask];
     auto* const bytes = reinterpret_cast<std::uint8_t*>(&state);
     const CallOutScope scope;
@@ -1044,8 +1077,6 @@ class LiveHost final : public Host {
         return map::LiveUpdateScreen(bytes);
       case Submenu::kData:
         return VS::Menu::Files::UpdateLiveDataMenu(*bytes);
-      case Submenu::kOptions:
-        break;
       case Submenu::kScore:
         return VS::Menu::Score::UpdateLiveGazetteScreen(bytes);
       case Submenu::kManual: {
@@ -1081,16 +1112,15 @@ class LiveHost final : public Host {
       }
       case Submenu::kContainer:
         return VS::Menu::container::LiveUpdateScreen(bytes);
-      case Submenu::kRename:
-        break;
       case Submenu::kSetup:
         return VS::Menu::Setup::UpdateLiveSetup(*bytes);
       case Submenu::kLoot:
         return Loot::UpdateLiveLootScreen(bytes);
       case Submenu::kContainerSave:
         return VS::Menu::Files::UpdateLiveContainerSave(state);
+      case Submenu::kOptions:
+      case Submenu::kRename:
       case Submenu::kGameOver:
-        return VS::Menu::Files::UpdateLiveGameOver(*bytes);
       case Submenu::kBreakArts:
         break;
     }
@@ -1103,6 +1133,7 @@ class LiveHost final : public Host {
     renameScreen.Destroy();
     unlockNotificationScreen.Destroy();
     DestroyManualScreen();
+    DestroyGameOverScreen();
   }
 
   void BindInventoryViews() override {
@@ -1428,6 +1459,7 @@ void DestroyLiveMenuScreens() {
   renameScreen.Destroy();
   unlockNotificationScreen.Destroy();
   DestroyManualScreen();
+  DestroyGameOverScreen();
 }
 
 int RunLiveSubmenu(int submenu, int state_index) {

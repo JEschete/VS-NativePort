@@ -144,9 +144,6 @@ constexpr std::uint32_t kHalfwordMask = 0xFFFF;
 constexpr std::int32_t kInterfaceRandomBits = 15;
 
 State filesState{};
-// _initGameOver's queue slot and GAMEOVER.BIN buffer.
-VS::Content::DiscQueueSlot* gameOverRequest = nullptr;
-void* gameOverImage = nullptr;
 
 void Warn(std::string_view what) {
   VS::Core::LogWarn("menu.files", "{}", what);
@@ -510,6 +507,9 @@ class LiveCardHost : public LiveGpuHost {
 // The menu framework, the boot transitions and the game-over image.
 class LiveHost : public LiveCardHost {
  public:
+  explicit LiveHost(GameOverLiveResources* game_over_resources = nullptr)
+      : game_over_resources_(game_over_resources) {}
+
   void PlaySound(MenuSound sound) override { PlayMenuSound(sound); }
   void PlaySoundEffect(int effect) override {
     Audio::LivePlaySfxCentered(kMenuSoundChannelGroup, effect);
@@ -639,39 +639,63 @@ class LiveHost : public LiveCardHost {
   }
 
   void BeginGameOverLoad() override {
+    if (game_over_resources_ == nullptr) {
+      Refuse("GAMEOVER.BIN load without owned screen resources");
+      return;
+    }
+    if (game_over_resources_->request != nullptr ||
+        game_over_resources_->image != nullptr) {
+      Refuse("GAMEOVER.BIN load started with existing screen resources");
+      return;
+    }
     VS::Content::DiscFile file{.lba = Locate("MENU/GAMEOVER.BIN").lba,
                                .size = Locate("MENU/GAMEOVER.BIN").size};
-    gameOverRequest = Content::AllocateLiveDiscRequest(&file);
-    gameOverImage =
-        Core::Memory::AllocateLiveFromHighEnd(Locate("MENU/GAMEOVER.BIN").size);
-    if (gameOverRequest != nullptr) {
-      Content::EnqueueLiveDiscRequest(gameOverRequest, gameOverImage);
+    game_over_resources_->image =
+        static_cast<std::uint16_t*>(Core::Memory::AllocateLiveFromHighEnd(
+            Locate("MENU/GAMEOVER.BIN").size));
+    if (game_over_resources_->image == nullptr) {
+      Refuse("GAMEOVER.BIN buffer allocation failed");
+      return;
+    }
+    game_over_resources_->request = Content::AllocateLiveDiscRequest(&file);
+    if (game_over_resources_->request != nullptr) {
+      Content::EnqueueLiveDiscRequest(game_over_resources_->request,
+                                      game_over_resources_->image);
     } else {
-      gameOverRequest =
-          Content::CompleteLiveRefusedDiscRequest(&file, gameOverImage);
+      game_over_resources_->request = Content::CompleteLiveRefusedDiscRequest(
+          &file, game_over_resources_->image);
     }
   }
   std::optional<bool> GameOverLoaded() override {
-    if (gameOverRequest == nullptr) {
+    if (game_over_resources_ == nullptr ||
+        game_over_resources_->request == nullptr) {
       return std::nullopt;
     }
-    return gameOverRequest->state == VS::Content::DiscRequestState::kLoaded;
+    return game_over_resources_->request->state ==
+           VS::Content::DiscRequestState::kLoaded;
   }
   std::span<const std::uint16_t> FinishGameOverLoad() override {
-    Content::ReleaseLiveDiscRequest(gameOverRequest);
-    gameOverRequest = nullptr;
-    if (gameOverImage == nullptr) {
+    if (game_over_resources_ == nullptr) {
+      Refuse("GAMEOVER.BIN read finished without owned screen resources");
       return {};
     }
-    return {static_cast<const std::uint16_t*>(gameOverImage),
-            kGameOverImageHalfwords};
+    Content::ReleaseLiveDiscRequest(game_over_resources_->request);
+    game_over_resources_->request = nullptr;
+    if (game_over_resources_->image == nullptr) {
+      return {};
+    }
+    return {game_over_resources_->image, kGameOverImageHalfwords};
   }
   void FreeGameOverImage() override {
-    if (gameOverImage != nullptr) {
-      Core::Memory::FreeLiveFromHighEnd(gameOverImage);
-      gameOverImage = nullptr;
+    if (game_over_resources_ != nullptr &&
+        game_over_resources_->image != nullptr) {
+      Core::Memory::FreeLiveFromHighEnd(game_over_resources_->image);
+      game_over_resources_->image = nullptr;
     }
   }
+
+ private:
+  GameOverLiveResources* game_over_resources_ = nullptr;
 };
 
 // TITLE.PRG's MCMAN.BIN message table, message pointer and card check (22C.c)
@@ -858,9 +882,45 @@ int UpdateLiveDataMenu(std::uint8_t& step) {
       [&step](Context& context) { return UpdateDataMenu(context, step); });
 }
 
-int UpdateLiveGameOver(std::uint8_t& step) {
-  return WithLiveContext(
-      [&step](Context& context) { return UpdateGameOver(context, step); });
+int UpdateLiveGameOver(GameOverScreen& screen,
+                       GameOverLiveResources& resources) {
+  LiveHost host(&resources);
+  Context context{.state = filesState, .host = host};
+  return UpdateGameOver(context, screen);
+}
+
+bool CleanupLiveGameOverResources(GameOverLiveResources& resources) {
+  std::size_t image_bytes = 0;
+  if (resources.image != nullptr) {
+    const auto capacity = Core::Memory::LivePayloadCapacity(resources.image);
+    if (!capacity || *capacity == 0) {
+      VS::Core::LogError("menu.files",
+                         "Game Over cleanup found an invalid image buffer");
+      return false;
+    }
+    image_bytes = *capacity;
+  }
+  if (resources.request != nullptr) {
+    if (resources.image == nullptr || image_bytes == 0 ||
+        Content::LiveDiscRequestGeneration(resources.request) == 0) {
+      VS::Core::LogError("menu.files",
+                         "Game Over cleanup found an invalid disc request");
+      return false;
+    }
+    if (!Content::CancelLiveDiscWrites(
+            {reinterpret_cast<std::byte*>(resources.image), image_bytes})) {
+      VS::Core::LogError("menu.files",
+                         "Game Over cleanup could not cancel its disc read");
+      return false;
+    }
+    Content::ReleaseLiveDiscRequest(resources.request);
+    resources.request = nullptr;
+  }
+  if (resources.image != nullptr) {
+    Core::Memory::FreeLiveFromHighEnd(resources.image);
+    resources.image = nullptr;
+  }
+  return true;
 }
 
 int UpdateLiveContainerConfirmation(int init) {
