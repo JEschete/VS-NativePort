@@ -2,6 +2,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <vector>
 
@@ -59,6 +60,21 @@ bool List(fixture::EnemyData& data, fixture::EncyclopediaHost& host,
                                 host);
 }
 }  // namespace
+
+TEST_CASE("The remembered enemy cursor widens BATTLE's bookmark past row 255",
+          "[gazette-terminal][gazette-enemy-cursor]") {
+  const score::GazetteRecordCursor wide{.first_row = 300, .selected_row = 5};
+  CHECK(score::NarrowEnemyCursor(wide) == score::EnemyBookmark{255, 5});
+  const auto kept = score::RememberedEnemyCursor(wide, {255, 5});
+  CHECK(kept.first_row == 300);
+  CHECK(kept.selected_row == 5);
+  const auto cleared = score::RememberedEnemyCursor(wide, {0, 0});
+  CHECK(cleared.first_row == 0);
+  CHECK(cleared.selected_row == 0);
+  const auto bookmarked = score::RememberedEnemyCursor(std::nullopt, {12, 3});
+  CHECK(bookmarked.first_row == 12);
+  CHECK(bookmarked.selected_row == 3);
+}
 
 TEST_CASE("F02805 chooses the selected unlocked description or locked label",
           "[gazette-terminal][F02805]") {

@@ -1,6 +1,7 @@
 #include <algorithm>
 #include <array>
 #include <cstdint>
+#include <iterator>
 #include <span>
 #include <vector>
 
@@ -11,6 +12,8 @@
 #include "Content/DiscLayout.hpp"
 #include "Menu/GazetteTerminalLiveFixture.hpp"
 #include "Menu/GazetteTerminalPreviewFixture.hpp"
+#include "Menu/OverlayLoadFixture.hpp"
+#include "Menu/Score/ScoreRankLive.hpp"
 #include "Menu/TextBoxStateLive.hpp"
 #include "Render/NativeTextDraw.hpp"
 #include "State/Progress.hpp"
@@ -28,6 +31,41 @@ void OpenEnemies(live::PreviewFixture& fixture) {
   fixture.AdvanceTo(static_cast<int>(score::GazettePhase::kEnemies));
   REQUIRE(score::LiveBestiaryGeneration() != 0);
   REQUIRE(score::LiveBestiaryEnemies().size() >= 78);
+}
+
+int SelectedEnemyRow() {
+  const auto rows = score::LiveBestiaryEnemies();
+  const auto selected = std::ranges::find_if(
+      rows, [](const auto& row) { return row.selected != 0; });
+  return selected == rows.end()
+             ? -1
+             : static_cast<int>(std::distance(rows.begin(), selected));
+}
+
+void SettleEnemies(live::PreviewFixture& fixture) {
+  for (int tick = 0; tick < 16; ++tick) fixture.TickGazette();
+}
+
+// Opens the Encyclopaedia, moves its cursor down three rows and leaves it.
+void RememberThirdEnemy(live::PreviewFixture& fixture) {
+  std::ranges::fill(VS::State::scoreData.enemy_kill_flags, -1);
+  OpenEnemies(fixture);
+  for (int row = 0; row < 3; ++row) {
+    live::Fixture::Input(live::kDown, live::kDown);
+    SettleEnemies(fixture);
+  }
+  REQUIRE(SelectedEnemyRow() == 3);
+  live::Fixture::Input(live::kCross);
+  fixture.TickGazette();
+  fixture.AdvanceTo(static_cast<int>(score::GazettePhase::kPrepareOverview));
+  REQUIRE(VS::Battle::menu9CursorMemory.encyclopaedia_row == 3);
+}
+
+int ReopenedEnemyRow(live::PreviewFixture& fixture) {
+  fixture.SelectPage(3);
+  fixture.AdvanceTo(static_cast<int>(score::GazettePhase::kEnemies));
+  SettleEnemies(fixture);
+  return SelectedEnemyRow();
 }
 
 TEST_CASE(
@@ -259,6 +297,37 @@ TEST_CASE(
   fixture.AdvanceTo(static_cast<int>(score::GazettePhase::kEnemies));
   CHECK(score::LiveBestiaryGeneration() > first);
   CHECK(score::LiveBestiaryEnemies()[0].highlight_step == 0);
+  CHECK(fixture.GuardsIntact());
+}
+
+TEST_CASE("Completed MENU9 reopens the Encyclopaedia on its remembered row",
+          "[gazette-terminal][gazette-terminal-live][gazette-terminal-preview]"
+          "[gazette-enemy-cursor]") {
+  live::PreviewFixture fixture;
+  const auto refusals = score::LiveGazetteTerminalRefusals();
+  RememberThirdEnemy(fixture);
+  {
+    menu_overlay_tests::Load loaded(
+        10, {content::disc::Locate("MENU/MENU9.PRG").lba,
+             content::disc::Locate("MENU/MENU9.PRG").size});
+    REQUIRE(loaded.Complete() == 1);
+  }
+  CHECK(score::menuState == 0);
+  CHECK(ReopenedEnemyRow(fixture) == 3);
+  CHECK(score::LiveGazetteTerminalRefusals() == refusals);
+  CHECK(fixture.GuardsIntact());
+}
+
+TEST_CASE("A cleared Encyclopaedia bookmark reopens the list at the top",
+          "[gazette-terminal][gazette-terminal-live][gazette-terminal-preview]"
+          "[gazette-enemy-cursor]") {
+  live::PreviewFixture fixture;
+  RememberThirdEnemy(fixture);
+  VS::Input::settings.cursor_memory = 0;
+  static_cast<void>(score::CalculateLiveProgress());
+  VS::Input::settings.cursor_memory = 1;
+  CHECK(VS::Battle::menu9CursorMemory.encyclopaedia_row == 0);
+  CHECK(ReopenedEnemyRow(fixture) == 0);
   CHECK(fixture.GuardsIntact());
 }
 

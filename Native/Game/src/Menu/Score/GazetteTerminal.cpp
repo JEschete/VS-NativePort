@@ -692,6 +692,19 @@ void UpdateTimeTrials(GazetteState& state, GazetteCursorMemory& cursor,
 }
 }  // namespace
 
+EnemyBookmark NarrowEnemyCursor(const GazetteRecordCursor& cursor) noexcept {
+  return {.page = static_cast<std::uint8_t>(
+              std::min<std::uint32_t>(cursor.first_row, UINT8_MAX)),
+          .row = cursor.selected_row};
+}
+
+GazetteRecordCursor RememberedEnemyCursor(
+    const std::optional<GazetteRecordCursor>& widened,
+    EnemyBookmark bookmark) noexcept {
+  if (widened && NarrowEnemyCursor(*widened) == bookmark) return *widened;
+  return {.first_row = bookmark.page, .selected_row = bookmark.row};
+}
+
 // decomp: menuInput (src/MENU/MENU9.PRG/238.c:553; was _menuInput),
 // 8010337C-80104AF8.
 std::optional<std::int32_t> UpdateGazette(GazetteState& state,

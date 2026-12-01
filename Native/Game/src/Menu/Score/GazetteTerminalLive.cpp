@@ -88,8 +88,9 @@ std::optional<EnemySession>& EnemiesSession() {
   static std::optional<EnemySession> session;
   return session;
 }
-GazetteRecordCursor enemyCursor;
-bool enemyCursorInitialized = false;
+// The Encyclopaedia cursor's native widening, which lives as long as BATTLE's
+// bookmark rather than MENU9.PRG (RememberedEnemyCursor).
+std::optional<GazetteRecordCursor> enemyCursor;
 std::uint64_t bestiaryGeneration = 0;
 GazetteRecordAnimation enemyAnimation;
 GazetteScreenState screenState;
@@ -396,10 +397,8 @@ void WriteState(const GazetteState& state) {
 GazetteCursorMemory ReadCursor() {
   const auto& cursor = VS::Battle::menu9CursorMemory;
   return {{cursor.title_page, cursor.title_row},
-          enemyCursorInitialized
-              ? enemyCursor
-              : GazetteRecordCursor{cursor.encyclopaedia_page,
-                                    cursor.encyclopaedia_row},
+          RememberedEnemyCursor(enemyCursor, {cursor.encyclopaedia_page,
+                                              cursor.encyclopaedia_row}),
           {cursor.record_time_page, cursor.record_time_row},
           cursor.gazette_page,
           cursor.gazette_row};
@@ -410,12 +409,9 @@ void WriteCursor(const GazetteCursorMemory& cursor) {
   memory.title_page = static_cast<std::uint8_t>(cursor.titles.first_row);
   memory.title_row = cursor.titles.selected_row;
   enemyCursor = cursor.enemies;
-  enemyCursorInitialized = true;
-  // The original BATTLE cursor is a compatibility bookmark only. The native
-  // in-session cursor never narrows to its byte-sized storage.
-  memory.encyclopaedia_page = static_cast<std::uint8_t>(
-      std::min<std::uint32_t>(cursor.enemies.first_row, UINT8_MAX));
-  memory.encyclopaedia_row = cursor.enemies.selected_row;
+  const EnemyBookmark bookmark = NarrowEnemyCursor(cursor.enemies);
+  memory.encyclopaedia_page = bookmark.page;
+  memory.encyclopaedia_row = bookmark.row;
   memory.record_time_page =
       static_cast<std::uint8_t>(cursor.statistics.first_row);
   memory.record_time_row = cursor.statistics.selected_row;
@@ -466,9 +462,9 @@ bool BeginRead() {
       !AddEnemyLayout(session, "text.bestiary.locked.description", false)) {
     return false;
   }
-  if (enemyCursor.first_row + kGazetteVisibleRecords > session.rows.size()) {
-    enemyCursor = {};
-    enemyCursorInitialized = false;
+  if (enemyCursor &&
+      enemyCursor->first_row + kGazetteVisibleRecords > session.rows.size()) {
+    enemyCursor.reset();
   }
   EnemiesSession() = std::move(session);
   ++bestiaryGeneration;
@@ -888,7 +884,6 @@ bool ResetLiveGazetteTerminalModuleState() {
   cameraAngles.pad = 0;
   screenState = {};
   enemyAnimation = {};
-  enemyCursor = {};
   return true;
 }
 

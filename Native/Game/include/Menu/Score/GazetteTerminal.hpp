@@ -51,6 +51,28 @@ struct GazetteCursorMemory {
   std::uint8_t overview_row = 0;
 };
 
+// BATTLE's byte-sized Encyclopaedia bookmark (CursorMemory's
+// encyclopaedia_page and encyclopaedia_row).
+struct EnemyBookmark {
+  std::uint8_t page = 0;
+  std::uint8_t row = 0;
+  friend bool operator==(const EnemyBookmark&, const EnemyBookmark&) = default;
+};
+
+// The bookmark a native cursor leaves in BATTLE: its first row saturates at
+// 255.
+[[nodiscard]] EnemyBookmark NarrowEnemyCursor(
+    const GazetteRecordCursor& cursor) noexcept;
+
+// The Encyclopaedia's remembered cursor (#545). The native cursor widens the
+// bookmark's first row past 255, so it outlives MENU9.PRG reloads like the
+// bookmark does, but it stands in for the bookmark only while the bookmark
+// still holds its narrowed form: another writer (a room-state reset, the rank
+// screen's clear) restores the bookmark.
+[[nodiscard]] GazetteRecordCursor RememberedEnemyCursor(
+    const std::optional<GazetteRecordCursor>& widened,
+    EnemyBookmark bookmark) noexcept;
+
 struct GazetteState {
   GazettePhase phase = GazettePhase::kInitialize;
   // The original reuses this for overview return values (1/2), page exit
