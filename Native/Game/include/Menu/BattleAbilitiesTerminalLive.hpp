@@ -18,9 +18,8 @@ int LiveUpdateOwnedAbilityScreen(AbilityScreenState& state,
                                  Framework::Context* context = nullptr);
 int LiveUpdateAbilityScreen(std::uint8_t* phase);
 
-// Reload and cold reset restore this component's image-backed statics,
-// including learned lists and animation. MENU2's six-sector read covers each.
-// The outer menu/heap owner still owns shared row state and its allocation.
+// Reload and cold reset restore image-backed statics. Owned screens discard
+// their row records when the module generation changes.
 void ResetLiveAbilityTerminalModuleState();
 void ResetLiveAbilityTerminalColdState();
 }  // namespace VS::Menu::BattleAbilities

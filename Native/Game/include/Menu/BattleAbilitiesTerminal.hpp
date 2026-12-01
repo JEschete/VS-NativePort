@@ -148,8 +148,32 @@ struct AbilityScreenState {
   AbilityListState defense_list{};
   AssignmentState assignment{};
   AbilityRowsState ability_rows{};
+  std::array<std::uint8_t, kAbilityCapacity> chain_actions{};
+  std::array<std::uint8_t, kAbilityCapacity> defense_actions{};
+  std::array<std::uint16_t, kAbilityCapacity * kAbilityRowWords> ability_text{};
+  bool has_ability_text = false;
   std::uint64_t module_generation = 0;
 };
+
+[[nodiscard]] inline std::optional<std::uint8_t> AbilityActionAt(
+    const AbilityScreenState* screen_state, AbilityMenuType type, int index,
+    std::span<const std::uint8_t> chain_actions,
+    std::span<const std::uint8_t> defense_actions) {
+  if (type != AbilityMenuType::kChain && type != AbilityMenuType::kDefense) {
+    return std::nullopt;
+  }
+  const auto actions =
+      screen_state == nullptr
+          ? (type == AbilityMenuType::kChain ? chain_actions : defense_actions)
+          : (type == AbilityMenuType::kChain
+                 ? std::span<const std::uint8_t>(screen_state->chain_actions)
+                 : std::span<const std::uint8_t>(
+                       screen_state->defense_actions));
+  if (index < 0 || static_cast<std::size_t>(index) >= actions.size()) {
+    return std::nullopt;
+  }
+  return actions[static_cast<std::size_t>(index)];
+}
 
 struct AbilityShortcutRow {
   AbilityKind kind{};

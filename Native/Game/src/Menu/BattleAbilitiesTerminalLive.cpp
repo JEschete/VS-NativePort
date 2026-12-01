@@ -67,19 +67,6 @@ std::span<std::uint8_t> LearnedActions(AbilityKind kind) {
                                      : std::span(unlockedDefenseAbilities);
 }
 
-AbilityRowsState LiveAbilityRowsState() {
-  return {.count = menuAbilityCount,
-          .menu_state = abilityMenuState,
-          .type = static_cast<AbilityMenuType>(selectedAbilityType),
-          .cursor = {.highlighted = highlightedAbility, .first = firstAbility}};
-}
-
-void StoreLiveAbilityRowsState(const AbilityRowsState& state) {
-  abilityMenuState = state.menu_state;
-  highlightedAbility = state.cursor.highlighted;
-  firstAbility = static_cast<std::uint8_t>(state.cursor.first);
-}
-
 char* MenuText(std::size_t offset) {
   if (offset >= std::size(battleAbilityStrings)) {
     Refuse("ability terminal text offset outside its table");
@@ -98,23 +85,18 @@ std::span<const std::uint8_t> MenuTextBytes(std::size_t offset) {
 
 class LiveAssignmentHost final : public AssignmentHost {
  public:
-  explicit LiveAssignmentHost(Framework::Context* context = nullptr)
-      : context_(context) {}
+  explicit LiveAssignmentHost(AbilityScreenState* screen_state = nullptr,
+                              Framework::Context* context = nullptr)
+      : screen_state_(screen_state), context_(context) {}
 
   void Refuse(std::string_view reason) override {
     BattleAbilities::Refuse(reason);
   }
   std::optional<std::uint8_t> LearnedAction(AbilityMenuType type,
                                             int index) const override {
-    if (index < 0 || index >= static_cast<int>(kAbilityCapacity) ||
-        (type != AbilityMenuType::kChain &&
-         type != AbilityMenuType::kDefense)) {
-      return std::nullopt;
-    }
-    return LearnedActions(
-        type == AbilityMenuType::kChain
-            ? AbilityKind::kChain
-            : AbilityKind::kDefense)[static_cast<std::size_t>(index)];
+    return AbilityActionAt(screen_state_, type, index,
+                           LearnedActions(AbilityKind::kChain),
+                           LearnedActions(AbilityKind::kDefense));
   }
   std::span<std::uint8_t> Mappings(AbilityMenuType type) override {
     if (type == AbilityMenuType::kChain) {
@@ -143,6 +125,18 @@ class LiveAssignmentHost final : public AssignmentHost {
     }
   }
   std::span<const std::uint16_t> AbilityText() const override {
+    if (screen_state_ != nullptr) {
+      if (!screen_state_->has_ability_text ||
+          screen_state_->ability_rows.count <= 0 ||
+          screen_state_->ability_rows.count >
+              static_cast<int>(kAbilityCapacity)) {
+        return {};
+      }
+      const auto words =
+          static_cast<std::size_t>(screen_state_->ability_rows.count) *
+          kAbilityRowWords;
+      return std::span(screen_state_->ability_text).first(words);
+    }
     if (abilityText == nullptr) return {};
     const auto capacity = Core::Memory::LivePayloadCapacity(abilityText);
     if (!capacity) return {};
@@ -261,6 +255,10 @@ class LiveAssignmentHost final : public AssignmentHost {
             .pressed_down = (pressed & kDown) != 0};
   }
   void ReleaseAbilityText() override {
+    if (screen_state_ != nullptr) {
+      screen_state_->has_ability_text = false;
+      return;
+    }
     Core::Memory::FreeLiveFromHighEnd(abilityText);
     abilityText = nullptr;
   }
@@ -287,10 +285,15 @@ class LiveAssignmentHost final : public AssignmentHost {
                                      position);
   }
   void SetRiskCost(std::uint8_t action) override {
-    LiveSetRiskCost(action, context_);
+    if (context_ != nullptr) {
+      LiveSetRiskCostInContext(action, *context_);
+    } else {
+      LiveSetRiskCost(action);
+    }
   }
 
  private:
+  AbilityScreenState* screen_state_;
   Framework::Context* context_;
 };
 
@@ -331,6 +334,13 @@ class LiveListHost final : public AbilityListHost {
   }
   void StoreLearnedAction(AbilityKind kind, int index,
                           std::uint8_t action) override {
+    if (screen_state_ != nullptr) {
+      auto& actions = kind == AbilityKind::kChain
+                          ? screen_state_->chain_actions
+                          : screen_state_->defense_actions;
+      actions[static_cast<std::size_t>(index)] = action;
+      return;
+    }
     LearnedActions(kind)[static_cast<std::size_t>(index)] = action;
   }
   void CreateRows(AbilityKind kind,
@@ -352,22 +362,21 @@ class LiveListHost final : public AbilityListHost {
           VS::Battle::actionDefinitions[rows[row].action].name.data());
       text[row * kPointersPerRow + 1] = battleAbilityStrings + offset;
     }
-    LiveCreateAbilityRows(static_cast<int>(rows.size()),
-                          static_cast<int>(kind == AbilityKind::kChain
-                                               ? AbilityMenuType::kChain
-                                               : AbilityMenuType::kDefense),
-                          text, context_);
-    if (screen_state_ != nullptr) {
-      screen_state_->ability_rows = LiveAbilityRowsState();
+    const int created =
+        LiveCreateAbilityRows(static_cast<int>(rows.size()),
+                              static_cast<int>(kind == AbilityKind::kChain
+                                                   ? AbilityMenuType::kChain
+                                                   : AbilityMenuType::kDefense),
+                              text, context_, screen_state_);
+    if (screen_state_ != nullptr && created != 0) {
       screen_state_->assignment = {};
     }
   }
   int UpdateAssignments() override {
     if (screen_state_ == nullptr) return LiveUpdateAssignments();
-    LiveAssignmentHost host(context_);
+    LiveAssignmentHost host(screen_state_, context_);
     const int result = VS::Menu::BattleAbilities::UpdateAssignments(
         screen_state_->ability_rows, screen_state_->assignment, host);
-    StoreLiveAbilityRowsState(screen_state_->ability_rows);
     return result;
   }
   void ClearAbilityRows() override {
@@ -664,6 +673,10 @@ int LiveUpdateOwnedAbilityScreen(AbilityScreenState& state,
     state.defense_list = {};
     state.assignment = {};
     state.ability_rows = {};
+    state.chain_actions = {};
+    state.defense_actions = {};
+    state.ability_text = {};
+    state.has_ability_text = false;
     state.module_generation = abilityScreenModuleGeneration;
   }
   LiveScreenHost host(&state, context);

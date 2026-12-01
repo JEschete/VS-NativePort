@@ -106,6 +106,11 @@ struct LiveFoundationFixture : equipment_detail_tests::LiveFixture {
     VS::Menu::Framework::itemsText = nullptr;
     VS::Menu::Framework::rowTypeBuf = types.data();
     abilities::abilityText = nullptr;
+    abilities::menuAbilityCount = 0;
+    abilities::abilityMenuState = 0;
+    abilities::selectedAbilityType = 0;
+    abilities::highlightedAbility = 0;
+    abilities::firstAbility = 0;
     abilities::unlockedChainAbilities[0] = kAction;
     std::ranges::fill(VS::Battle::actionDefinitions, ActionDefinition{});
     std::ranges::fill(abilities::battleAbilityStrings, std::uint16_t{0xE7E7});
@@ -342,7 +347,7 @@ TEST_CASE("F02625 framework ability submenu can reenter after exit",
   CHECK(VS::Menu::Framework::subMenuRowCount == 2);
 }
 
-TEST_CASE("Owned ability screen retains its nested list and row state",
+TEST_CASE("Owned ability screen retains its nested list state",
           "[battle-ability-terminal-live][menu-screen]") {
   LiveTerminalFixture fixture;
   VS::Menu::Framework::shortcutInvoked = 0;
@@ -358,16 +363,47 @@ TEST_CASE("Owned ability screen retains its nested list and row state",
   REQUIRE(framework::RunLiveSubmenu(
               static_cast<int>(framework::Submenu::kBattleAbilities), 0) == 0);
   CHECK(VS::Menu::Framework::submenuStates[0] == 6);
+}
+
+TEST_CASE("Owned ability screen keeps row state out of shared globals",
+          "[battle-ability-terminal-live][menu-screen]") {
+  LiveTerminalFixture fixture;
+  VS::Menu::Framework::shortcutInvoked = 0;
+  VS::Menu::Framework::submenuStates[0] = 3;
+
+  REQUIRE(framework::RunLiveSubmenu(
+              static_cast<int>(framework::Submenu::kBattleAbilities), 0) == 0);
   fixture.IdleRows();
   REQUIRE(framework::RunLiveSubmenu(
               static_cast<int>(framework::Submenu::kBattleAbilities), 0) == 0);
-  REQUIRE(abilities::abilityText != nullptr);
-  CHECK(abilities::menuAbilityCount == 1);
+  CHECK(abilities::abilityText == nullptr);
+  CHECK(abilities::menuAbilityCount == 0);
 
   fixture.IdleRows();
   REQUIRE(framework::RunLiveSubmenu(
               static_cast<int>(framework::Submenu::kBattleAbilities), 0) == 0);
-  CHECK(abilities::abilityMenuState != 0);
+  CHECK(abilities::abilityText == nullptr);
+  CHECK(abilities::abilityMenuState == 0);
+}
+
+TEST_CASE("Owned ability rows use screen storage instead of the shared heap",
+          "[battle-ability-terminal-live]") {
+  LiveTerminalFixture fixture;
+  abilities::AbilityScreenState screen;
+  screen.chain_actions[0] = kAction;
+  const std::array<std::uint16_t*, 2> text{
+      reinterpret_cast<std::uint16_t*>(
+          VS::Battle::actionDefinitions[kAction].name.data()),
+      abilities::battleAbilityStrings + 64};
+
+  REQUIRE(abilities::LiveCreateAbilityRows(
+              1, static_cast<int>(abilities::AbilityMenuType::kChain), text,
+              nullptr, &screen) == 1);
+  CHECK(screen.has_ability_text);
+  CHECK(screen.ability_rows.count == 1);
+  CHECK(screen.chain_actions[0] == kAction);
+  CHECK(abilities::abilityText == nullptr);
+  CHECK(abilities::menuAbilityCount == 0);
 }
 
 TEST_CASE("MENU2 reload resets owned ability screen animation",
@@ -408,6 +444,23 @@ TEST_CASE("MENU2 reload resets owned ability list and row state",
   CHECK(screen.defense_list.phase == abilities::AbilityListPhase::kInit);
   CHECK(screen.assignment.cursor_animation == 0);
   CHECK(screen.ability_rows.menu_state == 0);
+}
+
+TEST_CASE("MENU2 reload clears owned ability row storage",
+          "[battle-ability-terminal-live][reload]") {
+  LiveTerminalFixture fixture;
+  VS::Menu::Framework::shortcutInvoked = 0;
+  abilities::AbilityScreenState screen{.phase = 3};
+  REQUIRE(abilities::LiveUpdateOwnedAbilityScreen(screen) == 0);
+  screen.chain_actions[0] = kAction;
+  screen.ability_text[0] = 0x1234;
+  screen.has_ability_text = true;
+
+  abilities::ResetLiveAbilityTerminalModuleState();
+  REQUIRE(abilities::LiveUpdateOwnedAbilityScreen(screen) == 0);
+  CHECK(screen.chain_actions[0] == 0);
+  CHECK(screen.ability_text[0] == 0);
+  CHECK_FALSE(screen.has_ability_text);
 }
 
 TEST_CASE("Ability terminal cold reset preserves foundation row ownership",
