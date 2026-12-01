@@ -3161,8 +3161,9 @@ void DrawPlayTime(Context& context) {
 }
 
 // decomp: MENU7.PRG vs_menu7_dataMenu (src/MENU/MENU7.PRG/260.c:943)
-int UpdateDataMenu(Context& context, std::uint8_t& step) {
+int UpdateDataMenu(Context& context, DataMenuScreen& screen) {
   Host& host = context.host;
+  std::uint8_t& step = screen.step;
   if (step < kDataClose) {
     DrawPlayTime(context);
   }

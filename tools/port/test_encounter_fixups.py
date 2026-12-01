@@ -3980,6 +3980,13 @@ int func_800F9800(void) {
         self.assertIn("if(submenu==Submenu::kGameOver){returnRunOwnedGameOverScreen(state_index);}", framework)
         self.assertIn("CleanupLiveGameOverResources(current->resources)", framework)
         self.assertGreaterEqual(framework.count("DestroyGameOverScreen();"), 2)
+        self.assertIn("OwnedScreen<VS::Menu::Files::DataMenuScreen>dataMenuScreen;", framework)
+        self.assertIn(
+            "caseSubmenu::kData:{VS::Menu::Files::DataMenuScreen*current=dataMenuScreen.Get();",
+            framework,
+        )
+        self.assertIn("*bytes=Char(current->step);if(result!=0){dataMenuScreen.Destroy();}", framework)
+        self.assertIn('caseLocate("MENU/MENU7.PRG").lba:dataMenuScreen.Destroy();', framework)
         spawning = "".join((root / r"Native\Game\src\Actors\ActorSpawningLive.cpp").read_text(encoding="utf-8").split())
         self.assertIn("if(request!=nullptr){Content::EnqueueLivePriorityDiscRequest(request,", spawning)
         self.assertIn("}else{request=Content::CompleteLiveRefusedDiscRequest(&disc,VS::Field::zoneContext.zud_data);}", spawning)

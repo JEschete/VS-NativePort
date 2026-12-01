@@ -327,6 +327,7 @@ struct ManualScreenInstance {
   manual::LiveResources resources{};
 };
 OwnedScreen<ManualScreenInstance> manualScreen;
+OwnedScreen<VS::Menu::Files::DataMenuScreen> dataMenuScreen;
 struct GameOverScreenInstance {
   VS::Menu::Files::GameOverScreen screen{};
   VS::Menu::Files::GameOverLiveResources resources{};
@@ -536,11 +537,13 @@ void ResetLoadedSubmenu(int lba) {
       DestroyManualScreen();
       VS::Boot::ResetMenueStatics();
       break;
+    case Locate("MENU/MENU7.PRG").lba:
+      dataMenuScreen.Destroy();
+      break;
     case Locate("MENU/MENUF.PRG").lba:
       VS::Boot::ResetMenufStatics();
       break;
     case Locate("MENU/MENU1.PRG").lba:
-    case Locate("MENU/MENU7.PRG").lba:
     case Locate("MENU/MENU8.PRG").lba:
     case Locate("MENU/MENUA.PRG").lba:
     case Locate("MENU/MENUC.PRG").lba:
@@ -1075,8 +1078,19 @@ class LiveHost final : public Host {
         return Status::LiveUpdateStatusTerminal(bytes);
       case Submenu::kMap:
         return map::LiveUpdateScreen(bytes);
-      case Submenu::kData:
-        return VS::Menu::Files::UpdateLiveDataMenu(*bytes);
+      case Submenu::kData: {
+        VS::Menu::Files::DataMenuScreen* current = dataMenuScreen.Get();
+        if (current == nullptr) {
+          current = &dataMenuScreen.Enter();
+          current->step = static_cast<std::uint8_t>(*bytes);
+        }
+        const int result = VS::Menu::Files::UpdateLiveDataMenu(*current);
+        *bytes = Char(current->step);
+        if (result != 0) {
+          dataMenuScreen.Destroy();
+        }
+        return result;
+      }
       case Submenu::kScore:
         return VS::Menu::Score::UpdateLiveGazetteScreen(bytes);
       case Submenu::kManual: {
@@ -1133,6 +1147,7 @@ class LiveHost final : public Host {
     renameScreen.Destroy();
     unlockNotificationScreen.Destroy();
     DestroyManualScreen();
+    dataMenuScreen.Destroy();
     DestroyGameOverScreen();
   }
 

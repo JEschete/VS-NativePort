@@ -877,9 +877,9 @@ auto WithLiveContext(Function&& function) {
 }
 }  // namespace
 
-int UpdateLiveDataMenu(std::uint8_t& step) {
+int UpdateLiveDataMenu(DataMenuScreen& screen) {
   return WithLiveContext(
-      [&step](Context& context) { return UpdateDataMenu(context, step); });
+      [&screen](Context& context) { return UpdateDataMenu(context, screen); });
 }
 
 int UpdateLiveGameOver(GameOverScreen& screen,

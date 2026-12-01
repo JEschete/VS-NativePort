@@ -227,6 +227,11 @@ struct GameOverScreen {
   std::int32_t difficulty = 0;
 };
 
+struct DataMenuScreen {
+  // Mirrored to the legacy submenu byte by framework dispatch.
+  std::uint8_t step = 0;
+};
+
 struct State {
   std::array<Element, kElementCount> elements{};
   // _isSaving, _containerDataEmpty, _backupMainSetting and
@@ -546,7 +551,7 @@ void CopySelectedContainerItems(ContainerData& target,
 // MENU7.PRG _drawPlayTime (260.c:4157).
 void DrawPlayTime(Context& context);
 // MENU7.PRG vs_menu7_dataMenu (260.c:4187).
-int UpdateDataMenu(Context& context, std::uint8_t& step);
+int UpdateDataMenu(Context& context, DataMenuScreen& screen);
 
 // TITLE.PRG _findCurrentSave (22C.c:1427).
 int FindCurrentSaveStep(TitleContext& context, bool init);

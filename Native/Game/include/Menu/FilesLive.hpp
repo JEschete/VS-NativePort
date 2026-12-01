@@ -20,8 +20,8 @@ struct GameOverLiveResources {
   std::uint16_t* image = nullptr;
 };
 
-// MENU7.PRG vs_menu7_dataMenu (260.c:4187) over the live State.
-int UpdateLiveDataMenu(std::uint8_t& step);
+// MENU7.PRG vs_menu7_dataMenu (260.c:4187) over an owned step and live State.
+int UpdateLiveDataMenu(DataMenuScreen& screen);
 // MENU7.PRG vs_menu7_gameOver (260.c:3603) over an owned screen and resources.
 int UpdateLiveGameOver(GameOverScreen& screen,
                        GameOverLiveResources& resources);
