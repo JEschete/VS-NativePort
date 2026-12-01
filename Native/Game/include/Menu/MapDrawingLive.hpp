@@ -1,5 +1,7 @@
 #pragma once
 // Hand-maintained (tools/port/owned.csv).
+#include <cstdint>
+
 // Binds MapDrawing.hpp to the generated map menu: the GTE projection and
 // depth cue, the frame's primitive cursor and ordering table, the map
 // markers (MapMarkersLive.hpp), text box 0, the button and caption glyphs and
@@ -19,6 +21,8 @@ struct Context;
 
 namespace VS::Menu::map {
 void LiveDrawVisitedRooms(Field::MapScene* scene);
+void LiveDrawVisitedRoomsOwned(Field::MapScene* scene, std::int32_t geometry_x,
+                               std::int32_t geometry_y);
 // `room_data` must lie in the ARM scene the menu loaded or the current
 // room's minimap scene; 1 when drawn, 0 otherwise.
 int LiveDrawRoom(int room_index, void* room_data, int zone_id, int map_id);

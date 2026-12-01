@@ -1185,6 +1185,38 @@ TEST_CASE("Production framework dispatch owns Map and builds rows on Context",
   CheckFrameworkMapScreenDrained();
 }
 
+TEST_CASE("Owned Map room drawing uses its screen geometry offsets",
+          "[map-terminal-integration][map-terminal-framework]"
+          "[map-drawing-live]") {
+  LiveWorld world(true);
+  map::MapScreenInstance screen;
+  REQUIRE(StartOwnedScreen(world, screen));
+  const game_clear_live_tests::SavedGlobals<map::geomOffsetX, map::geomOffsetY>
+      saved;
+  auto* const scene =
+      static_cast<VS::Field::MapScene*>(VS::Battle::sceneBuffer);
+  map::LiveMarkAllRoomsVisited(static_cast<int*>(VS::Battle::sceneBuffer));
+  const auto draw = [&](std::int32_t legacy_x, std::int32_t legacy_y,
+                        std::int32_t geometry_x, std::int32_t geometry_y) {
+    map::geomOffsetX = legacy_x;
+    map::geomOffsetY = legacy_y;
+    world.ResetFrame();
+    map::LiveDrawVisitedRoomsOwned(scene, geometry_x, geometry_y);
+    const auto* const begin = world.primitives.data() + 1;
+    const auto* const end = static_cast<const std::uint32_t*>(
+        VS::Render::FrameScratchpad().primitive_cursor);
+    return std::vector<std::uint32_t>(begin, end);
+  };
+
+  const auto first = draw(120, -90, 0, 0);
+  const auto same_view = draw(-120, 90, 0, 0);
+  const auto moved_view = draw(-120, 90, 16, 0);
+  REQUIRE_FALSE(first.empty());
+  CHECK(same_view == first);
+  CHECK(moved_view != first);
+  CompleteOwnedScreen(world, screen);
+}
+
 namespace {
 bool OwnedSceneReadDrainsWithScreen() {
   map::MapScreenInstance screen;

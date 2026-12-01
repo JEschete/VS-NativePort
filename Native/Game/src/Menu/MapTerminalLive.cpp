@@ -243,7 +243,8 @@ class LiveFramebuffer final : public FramebufferHost {
 
 class LiveFrame final : public MapFrameHost {
  public:
-  explicit LiveFrame(Framework::Context* context) : context_(context) {}
+  LiveFrame(Framework::Context* context, const SceneMapView* view)
+      : context_(context), view_(view) {}
 
   void DrawControls() override {
     if (context_ != nullptr) {
@@ -273,8 +274,14 @@ class LiveFrame final : public MapFrameHost {
   void Darken() override { LiveDarkenBackground(); }
   void DrawRooms() override {
     if (LoadedScene()) {
-      LiveDrawVisitedRooms(
-          static_cast<Field::MapScene*>(VS::Battle::sceneBuffer));
+      auto* const scene =
+          static_cast<Field::MapScene*>(VS::Battle::sceneBuffer);
+      if (view_ != nullptr) {
+        LiveDrawVisitedRoomsOwned(scene, view_->geometry_offset_x,
+                                  view_->geometry_offset_y);
+      } else {
+        LiveDrawVisitedRooms(scene);
+      }
     } else {
       Refuse("DrawRooms", "no owned loaded scene");
     }
@@ -282,9 +289,11 @@ class LiveFrame final : public MapFrameHost {
 
  private:
   Framework::Context* context_;
+  const SceneMapView* view_;
 };
 
-void DrawMapFrame(Framework::Context* context);
+void DrawMapFrame(Framework::Context* context,
+                  const SceneMapView* view = nullptr);
 
 class LiveMapMenu final : public MapMenuHost {
  public:
@@ -472,7 +481,7 @@ class LiveMapMenu final : public MapMenuHost {
     });
   }
   void DrawFrame() override {
-    Call([&] { DrawMapFrame(context_); });
+    Call([&] { DrawMapFrame(context_, owns_state_ ? &state_.view : nullptr); });
   }
   void AnimateCentering() override {
     Call([] {
@@ -715,12 +724,12 @@ int UpdateMapMenuLive(MapScreenInstance& screen, bool owns_menu_state,
   }
 }
 
-void DrawMapFrame(Framework::Context* context) {
+void DrawMapFrame(Framework::Context* context, const SceneMapView* view) {
   if (!ValidScene(currentScene)) {
     Refuse("DrawFrame", "scene outside Paling flags");
     return;
   }
-  LiveFrame host(context);
+  LiveFrame host(context, view);
   if (!DrawFrame(host, VS::State::stateFlags.map_paling[currentScene] != 0,
                  isPaling != 0)) {
     Refuse("DrawFrame", "mask command has no frame capacity");

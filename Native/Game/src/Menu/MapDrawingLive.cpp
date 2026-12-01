@@ -524,6 +524,11 @@ class LiveControlsHost final : public ControlsHost {
 
 // decomp: MENU5.PRG renderMap (src/MENU/MENU5.PRG/4D8.c:1086; was _renderMap).
 void LiveDrawVisitedRooms(Field::MapScene* scene) {
+  LiveDrawVisitedRoomsOwned(scene, geomOffsetX, geomOffsetY);
+}
+
+void LiveDrawVisitedRoomsOwned(Field::MapScene* scene, std::int32_t geometry_x,
+                               std::int32_t geometry_y) {
   constexpr std::string_view kCall = "DrawVisitedRooms";
   const auto bytes = SceneBytes(scene);
   if (!bytes || bytes->size() < kWordBytes) {
@@ -550,7 +555,7 @@ void LiveDrawVisitedRooms(Field::MapScene* scene) {
                      .map_id = record.map_id};
   }
   LiveVisitedRoomsHost host(*bytes);
-  DrawVisitedRooms(host, geomOffsetX, geomOffsetY, records);
+  DrawVisitedRooms(host, geometry_x, geometry_y, records);
 }
 
 // decomp: MENU5.PRG renderRoom (src/MENU/MENU5.PRG/4D8.c:1117; was
