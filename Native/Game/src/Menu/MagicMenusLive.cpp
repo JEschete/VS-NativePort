@@ -316,7 +316,12 @@ class LiveHost final : public MenuHost {
         Render::LiveFrameOrderingEntry(Render::LiveOrderingBase::kOverlay, 0);
     auto* icons =
         Render::LiveFrameOrderingEntry(Render::LiveOrderingBase::kScene, -1);
-    if (text == nullptr || icons == nullptr) {
+    const auto brightness =
+        context_ != nullptr
+            ? context_->tables.cursor_brightness
+            : Bytes(VS::Menu::Framework::cursorBrightnessAnimation);
+    if (text == nullptr || icons == nullptr ||
+        brightness.size() < kBlinkSteps) {
       return std::nullopt;
     }
     text_queue_ = Render::LivePacketQueue(text);
@@ -326,8 +331,7 @@ class LiveHost final : public MenuHost {
                       {.widths = VS::Render::compactGlyphWidths,
                        .left_trim = VS::Render::compactGlyphLeftTrim,
                        .indices = VS::Render::compactGlyphIndices},
-                      Bytes(VS::Menu::Framework::cursorBrightnessAnimation)
-                          .first(kBlinkSteps)};
+                      brightness.first(kBlinkSteps)};
   }
   bool SchoolUnlocked(School school) override {
     return VS::Battle::LiveHasUnlockedSpellClass(static_cast<int>(school)) != 0;
