@@ -264,12 +264,10 @@ class LiveFrame final : public MapFrameHost {
       : context_(context), view_(view) {}
 
   void DrawControls() override {
-    if (context_ != nullptr) {
-      if (view_ != nullptr) {
-        LiveDrawControlsContextOwned(*context_, *view_);
-      } else {
-        LiveDrawControlsContext(*context_);
-      }
+    if (view_ != nullptr) {
+      LiveDrawControlsOwned(context_, *view_);
+    } else if (context_ != nullptr) {
+      LiveDrawControlsContext(*context_);
     } else {
       LiveDrawControls();
     }

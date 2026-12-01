@@ -615,17 +615,16 @@ void LiveDrawControlsContext(Framework::Context& context) {
   legendOffset = state.x_offset;
 }
 
-void LiveDrawControlsContextOwned(Framework::Context& context,
-                                  SceneMapView& view) {
+void LiveDrawControlsOwned(Framework::Context* context, SceneMapView& view) {
   ControlsState state{.animation_state = view.ui_animation_state,
-                      .x_offset = legendOffset};
+                      .x_offset = view.legend_offset};
   const ControlsFrame frame{.hide_ui = view.trigger_hide_ui != 0,
                             .commands_state = view.menu_commands_state,
                             .compass_angle = view.camera_angles.y};
-  LiveControlsHost host(&context, view.current_scene, view.camera_angles.z);
+  LiveControlsHost host(context, view.current_scene, view.camera_angles.z);
   static_cast<void>(DrawControls(host, state, frame));
   view.ui_animation_state = state.animation_state;
-  legendOffset = state.x_offset;
+  view.legend_offset = state.x_offset;
 }
 
 // decomp: MENU5.PRG renderCompass (src/MENU/MENU5.PRG/4D8.c:2277; was

@@ -32,8 +32,7 @@ int LiveDrawRoom(int room_index, void* room_data, int zone_id, int map_id);
 void LiveDrawControlBackdrop(int x, int y, int w, int h);
 void LiveDrawControls();
 void LiveDrawControlsContext(Framework::Context& context);
-void LiveDrawControlsContextOwned(Framework::Context& context,
-                                  SceneMapView& view);
+void LiveDrawControlsOwned(Framework::Context* context, SceneMapView& view);
 void LiveDrawCompass(int x, int y, int angle);
 // Leaves the corners in compassBounds.
 void LiveComputeCompassCorners(int center_x, int center_y, int width,

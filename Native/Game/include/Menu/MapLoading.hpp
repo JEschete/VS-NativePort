@@ -241,7 +241,8 @@ struct MapAngles {
   friend bool operator==(const MapAngles&, const MapAngles&) = default;
 };
 
-// The map view globals _loadArmFile resets.
+// Per-screen MENU5.PRG view state; fields backed by legacy globals are copied
+// through the live compatibility adapter.
 struct SceneMapView {
   std::int32_t trigger_hide_ui = 0;
   std::int32_t hide_ui = 0;
@@ -259,6 +260,7 @@ struct SceneMapView {
   std::int32_t camera_distance = 0;
   std::int16_t menu_commands_state = 0;
   std::int16_t ui_animation_state = 0;
+  std::int32_t legend_offset = 0;
   std::int32_t is_paling = 0;
 
   friend bool operator==(const SceneMapView&, const SceneMapView&) = default;

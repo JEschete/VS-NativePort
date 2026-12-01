@@ -530,13 +530,18 @@ void CheckOwnedMapMenuState(LiveWorld& world, map::MapScreenInstance& screen) {
   const auto owned_label_y = screen.menu.label_y;
   auto external_view = owned_view;
   external_view.menu_frames = 1234567;
+  external_view.legend_offset = 6543;
   map::WriteLiveMapView(external_view);
   map::chosenMap = 6543;
   map::mapLabelY = -321;
 
   UpdateOwnedMenuFrame(world, screen);
   CHECK(screen.menu.view.menu_frames != external_view.menu_frames);
-  CHECK(screen.menu.view == map::ReadLiveMapView());
+  const auto published_view = map::ReadLiveMapView();
+  auto owned_legacy_view = screen.menu.view;
+  owned_legacy_view.legend_offset = published_view.legend_offset;
+  CHECK(owned_legacy_view == published_view);
+  CHECK(screen.menu.view.legend_offset != external_view.legend_offset);
   CHECK(screen.menu.view != external_view);
   CHECK(screen.menu.selected_map == map::chosenMap);
   CHECK(screen.menu.selected_map == owned_map);
@@ -856,6 +861,35 @@ TEST_CASE("Owned F04149 screen releases capture and transition resources",
   CHECK(std::pair<int, int>{projection.x, projection.y} == std::pair{171, 93});
   CHECK(TransformOrigin() == std::array{77, 88, 99});
   CHECK(memory::GameHeap().Empty());
+}
+
+TEST_CASE("Owned Map controls keep slide offsets on each screen view",
+          "[map-terminal-integration][map-drawing-live]") {
+  LiveWorld world;
+  map::SceneMapView first{};
+  first.trigger_hide_ui = 1;
+  first.ui_animation_state = 1;
+  first.legend_offset = -16;
+  map::SceneMapView second{};
+  second.trigger_hide_ui = 1;
+  second.ui_animation_state = 1;
+  second.legend_offset = -64;
+  map::uiAnimationState = 9;
+
+  map::LiveDrawControlsOwned(nullptr, first);
+  const auto first_offset = first.legend_offset;
+  map::LiveDrawControlsOwned(nullptr, second);
+  const auto second_offset = second.legend_offset;
+  map::LiveDrawControlsOwned(nullptr, second);
+
+  CHECK(first.ui_animation_state == 1);
+  CHECK(second.ui_animation_state == 1);
+  CHECK(first_offset > -16);
+  CHECK(second_offset > -64);
+  CHECK(first.legend_offset == first_offset);
+  CHECK(second.legend_offset > second_offset);
+  CHECK(first.legend_offset != second.legend_offset);
+  CHECK(map::uiAnimationState == 9);
 }
 
 TEST_CASE(
