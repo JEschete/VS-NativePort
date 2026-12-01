@@ -167,21 +167,9 @@ constexpr int kConfirmationOrderingSlot = -3;
 // The action restriction the workshop lifts when it returns.
 constexpr int kWorkshopRestriction = 0x200;
 
-State setupState{};
-
-// _sydData: the recipe book _loadSyd's load built (pending until the menu
-// polls it) and the book the combination screens read. The books come from
-// the workshop recipe tables the data store loaded (#499), not the SYD files.
-struct RecipeLoad {
-  RecipeKind kind = RecipeKind::kBlade;
-  std::optional<RecipeBook> pending;
-  std::optional<RecipeBook> book;
-};
-RecipeLoad recipeLoad{};
-
-void FreeRecipeBlock() {
-  recipeLoad.pending.reset();
-  recipeLoad.book.reset();
+void FreeRecipeBlock(RecipeStore& recipes) {
+  recipes.pending.reset();
+  recipes.book.reset();
 }
 
 // A row text the framework copies while it builds the rows: the row
@@ -196,7 +184,7 @@ void CopyTrusted(TrustedText& copy, std::span<const std::uint8_t> text) {
 
 class LiveHost final : public Host {
  public:
-  LiveHost() { Reload(); }
+  explicit LiveHost(RecipeStore& recipes) : recipes_(recipes) { Reload(); }
 
   // Writes the inventory and its display order back.
   void Commit() {
@@ -488,16 +476,16 @@ class LiveHost final : public Host {
 
   void StartRecipeLoad(RecipeKind kind) override;
   std::optional<bool> RecipeLoaded() override {
-    if (!recipeLoad.pending) {
+    if (!recipes_.pending) {
       return std::nullopt;
     }
     return true;
   }
   void ReleaseRecipeRequest() override;
   const RecipeBook* Recipes() override {
-    return recipeLoad.book ? &*recipeLoad.book : nullptr;
+    return recipes_.book ? &*recipes_.book : nullptr;
   }
-  void FreeRecipes() override { FreeRecipeBlock(); }
+  void FreeRecipes() override { FreeRecipeBlock(recipes_); }
 
   std::optional<int> AshleySequenceModel() override {
     const VS::Actors::ActorRecord* const ashley = VS::Actors::actorRecords[0];
@@ -538,6 +526,7 @@ class LiveHost final : public Host {
     indices_ = VS::Items::inventoryIndices;
   }
 
+  RecipeStore& recipes_;
   Items::InventoryContents inventory_{};
   Items::InventoryIndices indices_{};
   Framework::LiveItemRowsHost rows_;
@@ -551,14 +540,14 @@ void LiveHost::StartRecipeLoad(RecipeKind kind) {
     Refuse("recipe book outside blade, shield and armor");
     return;
   }
-  if (recipeLoad.pending) {
+  if (recipes_.pending) {
     Refuse("recipe book load while the previous load was pending");
     return;
   }
-  if (recipeLoad.book) {
+  if (recipes_.book) {
     // The original replaced _sydData and lost the earlier block.
     Refuse("recipe book load while the previous book was held; freed it");
-    FreeRecipeBlock();
+    FreeRecipeBlock(recipes_);
   }
   const Content::DataStore* const store = Content::DataStore::Get();
   const Content::WorkshopRecipeCatalog* const catalog =
@@ -575,48 +564,42 @@ void LiveHost::StartRecipeLoad(RecipeKind kind) {
     Refuse(built.error());
     return;
   }
-  recipeLoad.kind = kind;
-  recipeLoad.pending = std::move(*built);
+  recipes_.kind = kind;
+  recipes_.pending = std::move(*built);
 }
 
 void LiveHost::ReleaseRecipeRequest() {
-  if (!recipeLoad.pending) {
+  if (!recipes_.pending) {
     Refuse("recipe book released without a pending load");
     return;
   }
-  recipeLoad.book = std::move(recipeLoad.pending);
-  recipeLoad.pending.reset();
+  recipes_.book = std::move(recipes_.pending);
+  recipes_.pending.reset();
 }
 
 template <typename Call>
-int RunWithLiveHost(const Call& call) {
-  LiveHost host;
-  Context ctx{.state = setupState, .host = host};
+int RunWithLiveHost(Session& session, const Call& call) {
+  LiveHost host(session.recipes);
+  Context ctx{.state = session.state, .host = host};
   const int result = call(ctx);
   host.Commit();
   return result;
 }
 }  // namespace
 
+Session::~Session() {
+  if (state.equipment_reload_ticket != Content::ActorAssetTicket::kNone) {
+    Content::ForgetLiveActorAsset(state.equipment_reload_ticket);
+  }
+}
+
 // decomp: MENUC.PRG vs_menuC_exec (src/MENU/MENUC.PRG/168.c:4554)
-int UpdateLiveSetup(std::uint8_t& step) {
-  return RunWithLiveHost([&step](Context& ctx) { return Update(ctx, step); });
+int UpdateLiveSetup(Session& session, std::uint8_t& step) {
+  return RunWithLiveHost(session,
+                         [&step](Context& ctx) { return Update(ctx, step); });
 }
 
-int RunLiveSetup(const std::function<int(Context&)>& call) {
-  return RunWithLiveHost(call);
-}
-
-State& LiveSetupState() { return setupState; }
-
-const RecipeBook* LiveSetupRecipes() {
-  return recipeLoad.book ? &*recipeLoad.book : nullptr;
-}
-
-void ResetLiveSetupStatics() {
-  ResetModuleStatics(setupState);
-  // The reload dropped _sydData without freeing its block; the native port
-  // frees the books so a reload starts without one.
-  FreeRecipeBlock();
+int RunLiveSetup(Session& session, const std::function<int(Context&)>& call) {
+  return RunWithLiveHost(session, call);
 }
 }  // namespace VS::Menu::Setup

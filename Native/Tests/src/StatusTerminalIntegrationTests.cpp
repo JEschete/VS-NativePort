@@ -139,53 +139,82 @@ struct ReloadFixture : Fixture {
     CHECK(st::LiveStatusTerminalControllerState().screen_enabled == 1);
   }
 };
+
+// The Status screen as UpdateMainMenu dispatches it through its state byte.
+struct DispatchFixture : Fixture {
+  static constexpr auto kStateIndex =
+      static_cast<std::size_t>(fw::Submenu::kStatus) + 1;
+  status_terminal_live_tests::ValueRestore<char> saved_state{
+      fw::submenuStates[kStateIndex]};
+
+  DispatchFixture() = default;
+  ~DispatchFixture() { fw::DestroyLiveMenuScreens(); }
+  DispatchFixture(const DispatchFixture&) = delete;
+  DispatchFixture& operator=(const DispatchFixture&) = delete;
+  DispatchFixture(DispatchFixture&&) = delete;
+  DispatchFixture& operator=(DispatchFixture&&) = delete;
+
+  // One framework frame from `state`; returns the state it leaves.
+  static char Run(char state) {
+    fw::submenuStates[kStateIndex] = state;
+    REQUIRE(fw::RunLiveSubmenu(static_cast<int>(fw::Submenu::kStatus),
+                               static_cast<int>(kStateIndex)) == 0);
+    return fw::submenuStates[kStateIndex];
+  }
+
+  // Changes the published frame and view behind the owned screen's back.
+  static void Disturb(const st::TerminalFrame& frame,
+                      const st::TerminalView& view) {
+    auto mutated_frame = frame;
+    mutated_frame.selected_actor = 0;
+    auto mutated_view = view;
+    ++mutated_view.camera.far_clip;
+    st::terminal_live::StoreFrame(mutated_frame);
+    st::terminal_live::StoreView(mutated_view);
+  }
+};
 }  // namespace
 
 TEST_CASE("Framework status dispatch owns its terminal controller state",
           "[status-terminal][status-terminal-framework][F02682]") {
-  Fixture fixture;
-  constexpr auto kStatusStateIndex =
-      static_cast<std::size_t>(fw::Submenu::kStatus) + 1;
-  status_terminal_live_tests::ValueRestore<char> saved_state{
-      fw::submenuStates[kStatusStateIndex]};
-  fw::submenuStates[kStatusStateIndex] = 3;
+  DispatchFixture fixture;
   const auto legacy_state = st::LiveStatusTerminalControllerState();
   const auto refused = st::RefusedLiveTerminalControllerCount();
-
-  REQUIRE(fw::RunLiveSubmenu(static_cast<int>(fw::Submenu::kStatus),
-                             static_cast<int>(kStatusStateIndex)) == 0);
-
-  CHECK(fw::submenuStates[kStatusStateIndex] == 5);
+  CHECK(DispatchFixture::Run(3) == 5);
   CHECK(st::LiveStatusTerminalControllerState() == legacy_state);
   CHECK(st::RefusedLiveTerminalControllerCount() == refused);
+}
 
+TEST_CASE("Framework status frames keep their owned frame and view",
+          "[status-terminal][status-terminal-framework][F02682]") {
+  DispatchFixture fixture;
+  const auto refused = st::RefusedLiveTerminalControllerCount();
+  REQUIRE(DispatchFixture::Run(3) == 5);
   const auto owned_frame = st::terminal_live::LoadFrame();
   const auto owned_view = st::terminal_live::LoadView();
   CHECK(owned_frame.selected_actor == 1);
-  auto mutated_frame = owned_frame;
-  mutated_frame.selected_actor = 0;
-  auto mutated_view = owned_view;
-  ++mutated_view.camera.far_clip;
-  st::terminal_live::StoreFrame(mutated_frame);
-  st::terminal_live::StoreView(mutated_view);
-  fw::submenuStates[kStatusStateIndex] = 7;
-  REQUIRE(fw::RunLiveSubmenu(static_cast<int>(fw::Submenu::kStatus),
-                             static_cast<int>(kStatusStateIndex)) == 0);
+  DispatchFixture::Disturb(owned_frame, owned_view);
+  static_cast<void>(DispatchFixture::Run(7));
   CHECK(st::terminal_live::LoadFrame().selected_actor ==
         owned_frame.selected_actor);
   CHECK(st::terminal_live::LoadView() == owned_view);
   CHECK(st::RefusedLiveTerminalControllerCount() == refused);
+}
 
+TEST_CASE("A reset framework status screen reloads the entry view",
+          "[status-terminal][status-terminal-framework][F02682]") {
+  DispatchFixture fixture;
+  REQUIRE(DispatchFixture::Run(3) == 5);
+  DispatchFixture::Disturb(st::terminal_live::LoadFrame(),
+                           st::terminal_live::LoadView());
+  static_cast<void>(DispatchFixture::Run(7));
   fw::ResetLiveStatusScreenState();
   auto entry_view = st::terminal_live::LoadView();
   entry_view.translation.x += 123;
   st::terminal_live::StoreView(entry_view);
-  fw::submenuStates[kStatusStateIndex] = 3;
-  REQUIRE(fw::RunLiveSubmenu(static_cast<int>(fw::Submenu::kStatus),
-                             static_cast<int>(kStatusStateIndex)) == 0);
+  static_cast<void>(DispatchFixture::Run(3));
   CHECK(st::terminal_live::LoadView().translation.x ==
         entry_view.translation.x);
-  fw::DestroyLiveMenuScreens();
 }
 
 TEST_CASE("Status terminal module entries drive real detail and list rows",

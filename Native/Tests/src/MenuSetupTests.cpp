@@ -657,8 +657,8 @@ TEST_CASE("Workshop ingredient counts leave accessories out",
   CHECK(shop.host.refusals == Strings{"combination category 3 outside 0-2"});
 }
 
-// The live workshop over its own data store (none until Open); its recipe
-// books and state are reset when it goes.
+// The live workshop over its own data store (none until Open) and its own
+// session; the recipe books and state go with it.
 class LiveRecipes {
  public:
   LiveRecipes() = default;
@@ -666,20 +666,21 @@ class LiveRecipes {
   LiveRecipes& operator=(const LiveRecipes&) = delete;
   LiveRecipes(LiveRecipes&&) = delete;
   LiveRecipes& operator=(LiveRecipes&&) = delete;
-  ~LiveRecipes() {
-    setup::ResetLiveSetupStatics();
-    setup::LiveSetupState() = saved_state_;
-  }
+  ~LiveRecipes() = default;
 
-  static int Load(int id) {
-    return setup::RunLiveSetup([id](setup::Context& context) {
+  int Load(int id) {
+    return setup::RunLiveSetup(session_, [id](setup::Context& context) {
       return setup::LoadCombinationRecipes(context, id);
     });
   }
 
+  [[nodiscard]] const setup::RecipeBook* Book() const {
+    return session_.recipes.book ? &*session_.recipes.book : nullptr;
+  }
+
  private:
   VS::Content::DataStore::ScopedOverride store_;
-  setup::State saved_state_ = setup::LiveSetupState();
+  setup::Session session_;
 };
 
 constexpr int kRecipePoll = 0;
@@ -689,9 +690,9 @@ TEST_CASE("Live workshop recipe loads refuse without recipe tables",
           "[menu][menu-setup]") {
   LiveRecipes live;
   VS::test_support::ChannelWarnings warnings{"menu.setup"};
-  CHECK(LiveRecipes::Load(kShieldRecipeBook) == 0);
-  CHECK(LiveRecipes::Load(kRecipePoll) == 1);
-  CHECK(setup::LiveSetupRecipes() == nullptr);
+  CHECK(live.Load(kShieldRecipeBook) == 0);
+  CHECK(live.Load(kRecipePoll) == 1);
+  CHECK(live.Book() == nullptr);
   CHECK(warnings.messages ==
         Strings{"no workshop recipe tables are loaded (run VS.Extract tables "
                 "<datadir>)",
@@ -699,8 +700,8 @@ TEST_CASE("Live workshop recipe loads refuse without recipe tables",
 }
 
 // Checks the live recipe book is ShieldTable's.
-void CheckLiveShieldBook() {
-  const setup::RecipeBook* const book = setup::LiveSetupRecipes();
+void CheckLiveShieldBook(const LiveRecipes& live) {
+  const setup::RecipeBook* const book = live.Book();
   REQUIRE(book != nullptr);
   CHECK(book->kind == setup::RecipeKind::kShield);
   CHECK(book->materials.size() == kShieldMaterialEntries);
@@ -726,11 +727,11 @@ TEST_CASE("Live workshop recipe loads build the book from the data store",
   LiveRecipes live;
   OpenShieldRecipes(root);
   VS::test_support::ChannelWarnings warnings{"menu.setup"};
-  CHECK(LiveRecipes::Load(kShieldRecipeBook) == 0);
+  CHECK(live.Load(kShieldRecipeBook) == 0);
   // A second load while the first is pending keeps the first.
-  CHECK(LiveRecipes::Load(kShieldRecipeBook) == 0);
-  CHECK(LiveRecipes::Load(kRecipePoll) == 1);
-  CheckLiveShieldBook();
+  CHECK(live.Load(kShieldRecipeBook) == 0);
+  CHECK(live.Load(kRecipePoll) == 1);
+  CheckLiveShieldBook(live);
   CHECK(warnings.messages ==
         Strings{"recipe book load while the previous load was pending"});
 }
@@ -740,16 +741,14 @@ TEST_CASE("Live workshop recipe loads over a held book free it first",
   VS::test_support::WorkshopRecipeRoot root;
   LiveRecipes live;
   OpenShieldRecipes(root);
-  CHECK(LiveRecipes::Load(kShieldRecipeBook) == 0);
-  CHECK(LiveRecipes::Load(kRecipePoll) == 1);
-  REQUIRE(setup::LiveSetupRecipes() != nullptr);
+  CHECK(live.Load(kShieldRecipeBook) == 0);
+  CHECK(live.Load(kRecipePoll) == 1);
+  REQUIRE(live.Book() != nullptr);
   VS::test_support::ChannelWarnings warnings{"menu.setup"};
-  CHECK(LiveRecipes::Load(kShieldRecipeBook) == 0);
-  CHECK(setup::LiveSetupRecipes() == nullptr);
-  CHECK(LiveRecipes::Load(kRecipePoll) == 1);
-  CHECK(setup::LiveSetupRecipes() != nullptr);
-  setup::ResetLiveSetupStatics();
-  CHECK(setup::LiveSetupRecipes() == nullptr);
+  CHECK(live.Load(kShieldRecipeBook) == 0);
+  CHECK(live.Book() == nullptr);
+  CHECK(live.Load(kRecipePoll) == 1);
+  CHECK(live.Book() != nullptr);
   CHECK(warnings.messages ==
         Strings{"recipe book load while the previous book was held; freed "
                 "it"});

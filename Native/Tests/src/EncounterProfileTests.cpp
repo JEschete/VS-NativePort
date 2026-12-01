@@ -761,12 +761,14 @@ VS::Items::InventoryContents CheckWeaponParts(
                    models[category - 1], category));
   const auto typed_blade = blade;
   const auto typed_grip = grip;
-  CHECK(VS::Menu::Setup::RunLiveSetup([&](VS::Menu::Setup::Context& context) {
-          return VS::Menu::Setup::IsGripCompatible(context, &typed_blade,
-                                                   &typed_grip)
-                     ? 1
-                     : 0;
-        }) != 0);
+  VS::Menu::Setup::Session session;
+  CHECK(VS::Menu::Setup::RunLiveSetup(
+            session, [&](VS::Menu::Setup::Context& context) {
+              return VS::Menu::Setup::IsGripCompatible(context, &typed_blade,
+                                                       &typed_grip)
+                         ? 1
+                         : 0;
+            }) != 0);
   CHECK(std::tuple(blade.assembled_weapon_index, grip.assembled_weapon_index,
                    slot.blade, slot.grip) ==
         std::tuple(original.blades[slot.blade - 1].assembled_weapon_index,

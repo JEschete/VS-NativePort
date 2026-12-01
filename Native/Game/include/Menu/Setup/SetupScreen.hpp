@@ -588,8 +588,4 @@ int UpdateWeaponRename(Context& context, bool initialize);
 int UpdateRepair(Context& context, bool initialize);
 int Update(Context& context, std::uint8_t& step);
 int ReloadAshleyEquipment(Context& context, int mode);
-
-// MENUC.PRG reloads restore the statics' initial values: the cursor and
-// blink animations and the staged gems.
-void ResetModuleStatics(State& state);
 }  // namespace VS::Menu::Setup

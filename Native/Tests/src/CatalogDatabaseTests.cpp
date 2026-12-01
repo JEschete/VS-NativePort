@@ -105,10 +105,6 @@ void EditCache(const fs::path& path, const char* sql) {
   REQUIRE(sqlite3_exec(database.get(), sql, nullptr, nullptr, nullptr) ==
           SQLITE_OK);
 }
-
-struct LiveRecipes {
-  ~LiveRecipes() { setup::ResetLiveSetupStatics(); }
-};
 }  // namespace
 
 TEST_CASE(
@@ -428,8 +424,7 @@ TEST_CASE("Layers merge fields by legacy aliases and report precedence",
 TEST_CASE("A layered recipe reaches the production workshop book",
           "[catalog-layers][workshop]") {
   content::DataStore::ScopedOverride restore;
-  LiveRecipes live;
-  setup::ResetLiveSetupStatics();
+  setup::Session session;
   WorkshopRecipeRoot root;
   Prepare(root);
   Layers(root);
@@ -440,17 +435,18 @@ TEST_CASE("A layered recipe reaches the production workshop book",
         "battle-knife,add\n");
   const auto opened = content::DataStore::Open(root.Root());
   if (!opened) FAIL(opened.error());
-  setup::RunLiveSetup([](setup::Context& context) {
+  setup::RunLiveSetup(session, [](setup::Context& context) {
     context.host.StartRecipeLoad(setup::RecipeKind::kBlade);
     context.host.ReleaseRecipeRequest();
     return 0;
   });
-  const auto* book = setup::LiveSetupRecipes();
-  REQUIRE(book != nullptr);
-  CHECK(book->blades.at(1).strength == 37);
+  REQUIRE(session.recipes.book.has_value());
+  if (!session.recipes.book.has_value()) return;
+  const setup::RecipeBook& book = *session.recipes.book;
+  CHECK(book.blades.at(1).strength == 37);
   const auto side = content::LayoutOf(WorkshopKind::kBlade).pair_side;
-  CHECK(book->results.at(2 * side + 1) == 1);
-  CHECK(book->results.at(side + 2) == 2);
+  CHECK(book.results.at(2 * side + 1) == 1);
+  CHECK(book.results.at(side + 2) == 2);
 }
 
 TEST_CASE("Remove and replace require existing rows without modifying the base",

@@ -331,7 +331,7 @@ struct InventoryScreenInstance {
 };
 OwnedScreen<InventoryScreenInstance> inventoryScreen;
 struct StatusScreenInstance {
-  bool viewInitialized = false;
+  bool view_initialized = false;
   Status::StatusTerminalState screen{};
   Status::TerminalFrame frame{};
   Status::TerminalView view{};
@@ -364,6 +364,9 @@ struct ContainerSaveScreenInstance {
   VS::Game::Save::FileMenuLiveResources picker{};
 };
 OwnedScreen<ContainerSaveScreenInstance> containerSaveScreen;
+// The workshop session lives while MENUC.PRG stays loaded, as its statics
+// did: a reload of the program ends it (#544), as do the teardowns.
+OwnedScreen<VS::Menu::Setup::Session> setupScreen;
 
 bool ReleaseMapScreenOwner() {
   map::MapScreenInstance* const current = mapScreen.Get();
@@ -418,6 +421,24 @@ void DestroyContainerSaveScreen() {
     VS::Game::Save::ResetFileMenuSession(current->picker);
   }
   containerSaveScreen.Destroy();
+}
+
+// Every owner except the Map screen, which the interface reset releases and
+// the scene teardown drains.
+void DestroyOwnedScreensExceptMap() {
+  inventoryScreen.Destroy();
+  statusScreen.Destroy();
+  breakArtsScreen.Destroy();
+  magicScreen.Destroy();
+  battleAbilitiesScreen.Destroy();
+  optionsScreen.Destroy();
+  renameScreen.Destroy();
+  unlockNotificationScreen.Destroy();
+  setupScreen.Destroy();
+  DestroyManualScreen();
+  DestroyDataMenuScreen();
+  DestroyGameOverScreen();
+  DestroyContainerSaveScreen();
 }
 
 int RunOwnedContainerSaveScreen(char& state) {
@@ -576,7 +597,7 @@ int RunOwnedBattleAbilitiesScreen(int state_index, Context& context) {
   const int result =
       BattleAbilities::LiveUpdateOwnedAbilityScreen(*current, &context);
   entry_state = Char(current->phase);
-  frameworkState.submenu_states[index] = Byte(current->phase);
+  frameworkState.submenu_states[index] = current->phase;
   if (result != 0) {
     entry_state = 0;
     frameworkState.submenu_states[index] = 0;
@@ -648,10 +669,12 @@ void ResetLoadedSubmenu(int lba) {
     case Locate("MENU/MENUF.PRG").lba:
       VS::Boot::ResetMenufStatics();
       break;
+    case Locate("MENU/MENUC.PRG").lba:
+      setupScreen.Destroy();
+      break;
     case Locate("MENU/MENU1.PRG").lba:
     case Locate("MENU/MENU8.PRG").lba:
     case Locate("MENU/MENUA.PRG").lba:
-    case Locate("MENU/MENUC.PRG").lba:
       break;
     default:
       VS::Core::LogWarn("menu.framework",
@@ -1191,7 +1214,7 @@ class LiveHost final : public Host {
       const CallOutScope scope;
       result = Status::LiveUpdateOwnedStatusTerminal(
           current->screen, current->frame, current->view,
-          current->viewInitialized,
+          current->view_initialized,
           reinterpret_cast<std::uint8_t*>(&entry_state));
     }
     frameworkState.submenu_states[index] = Byte(entry_state);
@@ -1357,8 +1380,13 @@ class LiveHost final : public Host {
       }
       case Submenu::kContainer:
         return VS::Menu::container::LiveUpdateScreen(bytes);
-      case Submenu::kSetup:
-        return VS::Menu::Setup::UpdateLiveSetup(*bytes);
+      case Submenu::kSetup: {
+        VS::Menu::Setup::Session* current = setupScreen.Get();
+        if (current == nullptr) {
+          current = &setupScreen.Enter();
+        }
+        return VS::Menu::Setup::UpdateLiveSetup(*current, *bytes);
+      }
       case Submenu::kLoot:
         return Loot::UpdateLiveLootScreen(bytes);
       case Submenu::kContainerSave:
@@ -1375,17 +1403,7 @@ class LiveHost final : public Host {
                          "map screen cleanup refused during interface reset");
       std::abort();
     }
-    inventoryScreen.Destroy();
-    statusScreen.Destroy();
-    breakArtsScreen.Destroy();
-    magicScreen.Destroy();
-    optionsScreen.Destroy();
-    renameScreen.Destroy();
-    unlockNotificationScreen.Destroy();
-    DestroyManualScreen();
-    DestroyDataMenuScreen();
-    DestroyGameOverScreen();
-    DestroyContainerSaveScreen();
+    DestroyOwnedScreensExceptMap();
   }
 
   void BindInventoryViews() override {
@@ -1730,17 +1748,10 @@ void DestroyLiveMenuScreens() {
                        "map screen cleanup refused during teardown");
     std::abort();
   }
-  statusScreen.Destroy();
-  breakArtsScreen.Destroy();
-  magicScreen.Destroy();
-  battleAbilitiesScreen.Destroy();
-  inventoryScreen.Destroy();
-  optionsScreen.Destroy();
-  renameScreen.Destroy();
-  unlockNotificationScreen.Destroy();
-  DestroyManualScreen();
-  DestroyGameOverScreen();
+  DestroyOwnedScreensExceptMap();
 }
+
+VS::Menu::Setup::Session* LiveSetupSession() { return setupScreen.Get(); }
 
 bool DrainLiveMapScreen() { return DrainMapScreenOwner(); }
 
@@ -1757,8 +1768,8 @@ void ResetLiveInventoryScreenState() {
 }
 
 int RunLiveSubmenu(int submenu, int state_index) {
-  if (submenu < 0 || submenu > static_cast<int>(Submenu::kManual)) {
-    VS::Core::LogWarn("menu.framework", "submenu {} is not a main-menu screen",
+  if (submenu < 0 || submenu > static_cast<int>(Submenu::kGameOver)) {
+    VS::Core::LogWarn("menu.framework", "submenu {} is not a menu screen",
                       submenu);
     return 0;
   }

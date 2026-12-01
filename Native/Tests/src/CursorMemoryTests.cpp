@@ -19,6 +19,7 @@
 #include "Battle/Actor.hpp"
 #include "Battle/Damage.hpp"
 #include "Battle/TargetingState.hpp"
+#include "Content/DiscLayout.hpp"
 #include "Content/StringTables.hpp"
 #include "Content/WorkshopRecipes.hpp"
 #include "Core/Memory/HeapLive.hpp"
@@ -43,6 +44,7 @@
 #include "Menu/Inventory/ItemList.hpp"
 #include "Menu/OptionsLive.hpp"
 #include "Menu/OptionsLiveState.hpp"
+#include "Menu/OverlayLoadFixture.hpp"
 #include "Menu/Setup/Assembly.hpp"
 #include "Menu/Setup/Combination.hpp"
 #include "Menu/Setup/SetupLive.hpp"
@@ -292,10 +294,10 @@ struct EquipmentGateFixture {
 
 namespace setup = VS::Menu::Setup;
 
-// Runs a typed workshop call over the live State and host.
+// Runs a typed workshop call over `session` and the live host.
 template <typename Call>
-int RunSetup(const Call& call) {
-  return setup::RunLiveSetup([&call](setup::Context& context) {
+int RunSetup(setup::Session& session, const Call& call) {
+  return setup::RunLiveSetup(session, [&call](setup::Context& context) {
     if constexpr (std::is_void_v<
                       std::invoke_result_t<const Call&, setup::Context&>>) {
       call(context);
@@ -315,12 +317,11 @@ struct WorkshopGateFixture {
       VS::Field::roomData.environment;
   std::uint32_t saved_environment_length =
       VS::Field::roomData.header.environment_length;
-  setup::State saved_state = setup::LiveSetupState();
+  setup::Session session;
   std::array<std::uint16_t, 1024> strings{};
   VS::Field::MpdEnvironment environment{};
 
   WorkshopGateFixture(int workshop, int weapon_count, bool cursor_memory) {
-    setup::LiveSetupState() = {};
     std::fill(strings.begin(), strings.end(), 0xE7E7);
     std::fill_n(strings.begin(), 16, 32);
     VS::Menu::Framework::menu12Text = strings.data();
@@ -338,7 +339,6 @@ struct WorkshopGateFixture {
   }
 
   ~WorkshopGateFixture() {
-    setup::LiveSetupState() = saved_state;
     VS::Items::inventory = saved_inventory;
     VS::Menu::Framework::menu12Text = saved_text;
     VS::Menu::Framework::rowTypeBuf = saved_types;
@@ -348,7 +348,7 @@ struct WorkshopGateFixture {
 
   const VS::Menu::Framework::ItemText* Open() {
     std::uint8_t state = 2;
-    REQUIRE(setup::UpdateLiveSetup(state) == 0);
+    REQUIRE(setup::UpdateLiveSetup(session, state) == 0);
     REQUIRE(state == 3);
     REQUIRE(VS::Menu::Framework::subMenuRowCount == 6);
     const auto* items = reinterpret_cast<const VS::Menu::Framework::ItemText*>(
@@ -387,7 +387,7 @@ struct WorkshopChoicesFixture {
     VS::Menu::Framework::itemNames = names;
     VS::Menu::Framework::rowTypeBuf = types.data();
     VS::Menu::Framework::shields = VS::Items::inventory.shields.data();
-    setup::LiveSetupState().combination.workshop = 6;
+    setup.session.state.combination.workshop = 6;
     VS::Items::inventoryIndices = {};
     FillParts();
     FillProtection();
@@ -450,9 +450,15 @@ struct WorkshopChoicesFixture {
 
   using Selector = int (*)(setup::Context&, int);
 
+  setup::State& State() { return setup.session.state; }
+
+  template <typename Call>
+  int Run(const Call& call) {
+    return RunSetup(setup.session, call);
+  }
+
   void Open(Selector select, int initial, int capacity) {
-    REQUIRE(RunSetup([&](setup::Context& c) { return select(c, initial); }) ==
-            0);
+    REQUIRE(Run([&](setup::Context& c) { return select(c, initial); }) == 0);
     for (auto& row : setup.rows.workspace.rows) {
       row.state = VS::Menu::Framework::RowState::kIdle;
     }
@@ -460,15 +466,15 @@ struct WorkshopChoicesFixture {
     const auto slack =
         std::span(setup.rows.arena).last<VS::Core::Memory::kHeapUnitBytes>();
     const std::vector<std::byte> before(slack.begin(), slack.end());
-    REQUIRE(RunSetup([&](setup::Context& c) { return select(c, 0); }) == 0);
+    REQUIRE(Run([&](setup::Context& c) { return select(c, 0); }) == 0);
     CHECK(std::ranges::equal(before, slack));
-    const auto& list = setup::LiveSetupState().item_list;
+    const auto& list = List();
     REQUIRE(list.count == capacity + 1);
     REQUIRE(list.open);
   }
 
-  static const setup::ItemListState& List() {
-    return setup::LiveSetupState().item_list;
+  [[nodiscard]] const setup::ItemListState& List() const {
+    return setup.session.state.item_list;
   }
 
   void CheckRows(int capacity) const {
@@ -476,7 +482,7 @@ struct WorkshopChoicesFixture {
     CHECK((items[0].flags & 1) == 1);
     for (int row = 1; row <= capacity; ++row) {
       CAPTURE(row);
-      CHECK(setup::LiveSetupState().available_items[row] == row);
+      CHECK(setup.session.state.available_items[row] == row);
       CHECK((items[row].flags & 1) == 0);
       CHECK(items[row].name[0] == 0x0A);
       CHECK(items[row].name[1] == 0xE7);
@@ -539,7 +545,7 @@ struct WorkshopRepairFixture {
     for (auto& row : setup.setup.rows.workspace.rows) {
       row.state = VS::Menu::Framework::RowState::kIdle;
     }
-    return RunSetup(
+    return setup.Run(
         [](setup::Context& c) { return setup::UpdateRepair(c, false); });
   }
 
@@ -564,9 +570,9 @@ struct WorkshopRepairFixture {
   }
 
   void Prompt(int button) {
-    REQUIRE(RunSetup([](setup::Context& c) {
-              return setup::UpdateRepair(c, true);
-            }) == 0);
+    REQUIRE(setup.Run([](setup::Context& c) {
+      return setup::UpdateRepair(c, true);
+    }) == 0);
     VS::Input::buttonsPressed = static_cast<std::uint16_t>(button);
     for (int step = 0; step < 5; ++step) {
       CAPTURE(step);
@@ -721,6 +727,71 @@ VS::Content::WorkshopRecipeCatalog ConvertedWorkshopRecipes() {
   SKIP("Converted workshop recipe tables are unavailable");
   return {};
 }
+
+// The menu framework's own workshop session, driven as UpdateMainMenu
+// dispatches menu 13 through submenu state 13.
+struct SetupOwnerFixture {
+  static constexpr int kStateIndex = 13;
+  static constexpr std::uint8_t kTitle = 1;
+  static constexpr std::uint8_t kRowsStep = 2;
+  static constexpr std::uint8_t kChoose = 3;
+  static constexpr std::uint8_t kReturn = 10;
+
+  WorkshopGateFixture gate{6, 1, false};
+  equipment_detail_tests::ValueRestore<char> saved_state{
+      VS::Menu::Framework::submenuStates[kStateIndex]};
+  equipment_detail_tests::ValueRestore<VS::Menu::TextBoxState> saved_box{
+      VS::Menu::textBoxes[7]};
+
+  SetupOwnerFixture() { VS::Menu::Framework::DestroyLiveMenuScreens(); }
+  ~SetupOwnerFixture() { VS::Menu::Framework::DestroyLiveMenuScreens(); }
+  SetupOwnerFixture(const SetupOwnerFixture&) = delete;
+  SetupOwnerFixture& operator=(const SetupOwnerFixture&) = delete;
+  SetupOwnerFixture(SetupOwnerFixture&&) = delete;
+  SetupOwnerFixture& operator=(SetupOwnerFixture&&) = delete;
+
+  // One framework frame from `step` with every row animation finished.
+  std::uint8_t Frame(std::uint8_t step) {
+    VS::Menu::Framework::submenuStates[kStateIndex] = static_cast<char>(step);
+    for (auto& row : gate.rows.workspace.rows) {
+      row.state = VS::Menu::Framework::RowState::kIdle;
+    }
+    REQUIRE(VS::Menu::Framework::RunLiveSubmenu(
+                static_cast<int>(VS::Menu::Framework::Submenu::kSetup),
+                kStateIndex) == 0);
+    return static_cast<std::uint8_t>(
+        VS::Menu::Framework::submenuStates[kStateIndex]);
+  }
+
+  // Opens the workshop's top rows through the framework and stages gems and
+  // a list cursor in the session it creates.
+  setup::Session& EnterStaged() {
+    REQUIRE(VS::Menu::Framework::LiveSetupSession() == nullptr);
+    REQUIRE(Frame(kRowsStep) == kChoose);
+    setup::Session* const session = VS::Menu::Framework::LiveSetupSession();
+    REQUIRE(session != nullptr);
+    CHECK(session->state.combination.workshop == 6);
+    CHECK(VS::Menu::Framework::subMenuRowCount == 6);
+    session->state.assembly.gems = kStaged;
+    session->state.item_list.cursor = kStagedCursor;
+    return *session;
+  }
+
+  // The session still exists and keeps what EnterStaged put in it.
+  static void CheckStaged(const setup::Session& session) {
+    REQUIRE(VS::Menu::Framework::LiveSetupSession() == &session);
+    CHECK(session.state.assembly.gems == kStaged);
+    CHECK(session.state.item_list.cursor == kStagedCursor);
+  }
+
+  static constexpr setup::GemIds kStaged{1, 2, 3, 0};
+  static constexpr std::uint8_t kStagedCursor = 5;
+};
+
+using VS::Content::DiscFile;
+using VS::Content::disc::LocateAs;
+constexpr auto kMenu2Program = LocateAs<DiscFile>("MENU/MENU2.PRG");
+constexpr auto kMenucProgram = LocateAs<DiscFile>("MENU/MENUC.PRG");
 }  // namespace
 
 TEST_CASE("Workshop repair restores DP with original rounded PP cost",
@@ -979,7 +1050,7 @@ TEST_CASE("Assembly and disassembly preserve parts and release gem ownership",
   auto& inventory = VS::Items::inventory;
   inventory.weapons[2].index = 3;
   inventory.grips[0].gem_slots = static_cast<char>(slots);
-  setup::LiveSetupState().combining_item = 2;
+  fixture.State().combining_item = 2;
   auto expected = inventory;
   auto& weapon = expected.weapons[2];
   weapon.blade = weapon.grip = 1;
@@ -992,7 +1063,8 @@ TEST_CASE("Assembly and disassembly preserve parts and release gem ownership",
   }
   constexpr std::array<std::uint8_t, 4> kGems{1, 2, 3, 0};
   for (int repeat = 0; repeat < 2; ++repeat) {
-    RunSetup([&](setup::Context& c) { setup::AssembleWeapon(c, 0, 0, kGems); });
+    fixture.Run(
+        [&](setup::Context& c) { setup::AssembleWeapon(c, 0, 0, kGems); });
     CHECK(std::memcmp(&inventory, &expected, sizeof(inventory)) == 0);
   }
   expected.weapons[2] = {};
@@ -1003,7 +1075,7 @@ TEST_CASE("Assembly and disassembly preserve parts and release gem ownership",
     expected.gems[index].set_item_index = 0;
   }
   for (int repeat = 0; repeat < 2; ++repeat) {
-    RunSetup([](setup::Context& c) { setup::DisassembleWeapon(c, 2); });
+    fixture.Run([](setup::Context& c) { setup::DisassembleWeapon(c, 2); });
     CHECK(std::memcmp(&inventory, &expected, sizeof(inventory)) == 0);
   }
 }
@@ -1023,7 +1095,7 @@ TEST_CASE("Shield disassembly releases only its attached gem ownership",
   for (int index = 0; index < slots; ++index) {
     expected.gems[index].set_item_index = 0;
   }
-  RunSetup([](setup::Context& c) { setup::DetachShieldGems(c, 4); });
+  fixture.Run([](setup::Context& c) { setup::DetachShieldGems(c, 4); });
   CHECK(std::memcmp(&inventory, &expected, sizeof(inventory)) == 0);
 }
 
@@ -1034,8 +1106,7 @@ TEST_CASE("Workshop combination choices enforce original material masks",
   const int category = GENERATE(0, 1, 2);
   CAPTURE(workshop, material, category);
   WorkshopChoicesFixture fixture;
-  setup::LiveSetupState().combination.workshop =
-      static_cast<std::uint8_t>(workshop);
+  fixture.State().combination.workshop = static_cast<std::uint8_t>(workshop);
   for (auto& blade : VS::Items::inventory.blades) {
     blade.material = static_cast<std::uint16_t>(material);
   }
@@ -1053,7 +1124,7 @@ TEST_CASE("Workshop combination choices enforce original material masks",
   fixture.Open(kSelectors[category], 1, capacity);
   constexpr std::array kMasks{0, 0x0E, 0x18, 0x38, 0xC0, 0x3E, 0xFE};
   const bool disabled = (kMasks[workshop] & (1 << material)) == 0;
-  const auto& rows = WorkshopChoicesFixture::List().items;
+  const auto& rows = fixture.List().items;
   for (int row = 1; row <= capacity; ++row) {
     CHECK((rows[row].flags & 1) == disabled);
   }
@@ -1064,7 +1135,7 @@ TEST_CASE("Combination choices exclude the other ingredient and accessories",
           "[menu][equipment][workshop][choices][menu-setup]") {
   const int category = GENERATE(0, 1, 2);
   WorkshopChoicesFixture fixture;
-  auto& combination = setup::LiveSetupState().combination;
+  auto& combination = fixture.State().combination;
   combination.blade_ids = combination.shield_ids =
       combination.armor_ids = {1, 2};
   VS::Items::inventory.armor[15].category = 7;
@@ -1074,9 +1145,9 @@ TEST_CASE("Combination choices exclude the other ingredient and accessories",
       setup::SelectCombinationArmor};
   const auto original = fixture.InventoryBytes();
   fixture.Open(kSelectors[category], 1, capacity);
-  const auto& available = setup::LiveSetupState().available_items;
+  const auto& available = fixture.State().available_items;
   CHECK(available[0] == 1);
-  CHECK((WorkshopChoicesFixture::List().items[0].flags & 1) == 0);
+  CHECK((fixture.List().items[0].flags & 1) == 0);
   for (int row = 1; row <= capacity; ++row) {
     CHECK(available[row] == row + 2);
   }
@@ -1116,7 +1187,7 @@ TEST_CASE("Setup actions obey original workshop and weapon-capacity gates",
   WorkshopGateFixture fixture(workshop, weapon_count, cursor_memory);
   REQUIRE(VS::Items::Inventory::CountLiveItems(0, nullptr) == weapon_count);
   const auto* rows = fixture.Open();
-  REQUIRE(setup::LiveSetupState().combination.workshop == workshop);
+  REQUIRE(fixture.session.state.combination.workshop == workshop);
   CHECK(VS::Input::settings.cursor_memory == cursor_memory);
   for (int row = 0; row < 6; ++row) {
     CAPTURE(row);
@@ -1125,6 +1196,45 @@ TEST_CASE("Setup actions obey original workshop and weapon-capacity gates",
                           ((row == 4 || row == 5) && workshop == 0);
     CHECK((rows[row].flags & 1) == disabled);
   }
+}
+
+TEST_CASE("The framework workshop session persists across frames and reloads",
+          "[menu][workshop][menu-setup][setup-owner]") {
+  SetupOwnerFixture fixture;
+  setup::Session& session = fixture.EnterStaged();
+  REQUIRE(fixture.Frame(SetupOwnerFixture::kReturn) ==
+          SetupOwnerFixture::kTitle);
+  SetupOwnerFixture::CheckStaged(session);
+  {
+    menu_overlay_tests::Load other(3, kMenu2Program);
+    REQUIRE(other.Complete() == 1);
+  }
+  SetupOwnerFixture::CheckStaged(session);
+  {
+    menu_overlay_tests::Load pending(13, kMenucProgram);
+    REQUIRE(pending.Poll() == 0);
+    SetupOwnerFixture::CheckStaged(session);
+  }
+  SetupOwnerFixture::CheckStaged(session);
+  VS::Menu::Framework::DestroyLiveMenuScreens();
+  CHECK(VS::Menu::Framework::LiveSetupSession() == nullptr);
+}
+
+TEST_CASE("A completed MENUC load replaces the framework workshop session",
+          "[menu][workshop][menu-setup][setup-owner]") {
+  SetupOwnerFixture fixture;
+  static_cast<void>(fixture.EnterStaged());
+  {
+    menu_overlay_tests::Load reload(13, kMenucProgram);
+    REQUIRE(reload.Complete() == 1);
+  }
+  CHECK(VS::Menu::Framework::LiveSetupSession() == nullptr);
+  REQUIRE(fixture.Frame(SetupOwnerFixture::kReturn) ==
+          SetupOwnerFixture::kTitle);
+  const setup::Session* const fresh = VS::Menu::Framework::LiveSetupSession();
+  REQUIRE(fresh != nullptr);
+  CHECK(fresh->state.assembly.gems == setup::GemIds{});
+  CHECK(fresh->state.item_list.cursor == 0);
 }
 
 TEST_CASE("Equipment management obeys progression tarnish and action gates",

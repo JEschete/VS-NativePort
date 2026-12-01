@@ -1729,20 +1729,4 @@ int ReloadAshleyEquipment(Context& context, int mode) {
   }
   return 1;
 }
-
-void ResetModuleStatics(State& state) {
-  state.confirmation.cursor = 0;
-  state.three_choice.cursor = 0;
-  state.item_list.cursor = 0;
-  state.assembly.cursor = 0;
-  state.assembly.ok_blink = 0;
-  state.assembly.gems = {};
-  state.gem_attachment.cursor = 0;
-  state.gem_attachment.ok_blink = 0;
-  state.gem_attachment.staged = {};
-  state.gem_attachment.target = {};
-  state.combination.blade_menu.cursor = 0;
-  state.combination.shield_menu.cursor = 0;
-  state.combination.armor_menu.cursor = 0;
-}
 }  // namespace VS::Menu::Setup

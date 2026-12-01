@@ -266,6 +266,46 @@ void CheckRankPackets(const MagicLiveFixture& fixture) {
   CHECK(counts.glyphs == kExpectedGlyphs);
   CHECK(counts.arrows == 1);
 }
+
+int RunFrameworkMagicFrame() {
+  return framework::RunLiveSubmenu(static_cast<int>(framework::Submenu::kMagic),
+                                   0);
+}
+
+// Framework frames open the Warlock ranks until both learned ranks count.
+void EnterFrameworkRanks(MagicLiveFixture& fixture) {
+  VS::Battle::actionDefinitions[kActions[0] + 1].unlocked = 1;
+  VS::Menu::Framework::submenuStates[0] = 7;
+  REQUIRE(RunFrameworkMagicFrame() == 0);
+  fixture.IdleRows();
+  REQUIRE(VS::Menu::Framework::subMenuRowCount == 1);
+  VS::Menu::Framework::selectedRow = 0;
+  static_cast<void>(framework::CloseLiveRowsAndRememberCursor());
+  REQUIRE(RunFrameworkMagicFrame() == 0);
+  fixture.IdleRows();
+  REQUIRE(RunFrameworkMagicFrame() == 0);
+  fixture.IdleRows();
+  INFO("Magic rank count after framework initialization: "
+       << static_cast<int>(framework::LiveMenuCursorMemory()[kRankCount]));
+  REQUIRE(framework::LiveMenuCursorMemory()[kRankCount] == 2);
+}
+
+// The rank glyphs go to the overlay text and scene icon layers; only the
+// icon layer carries the arrow.
+void CheckRankLayers(const MagicLiveFixture& fixture) {
+  const auto* text_layer = VS::Render::LiveFrameOrderingEntry(
+      VS::Render::LiveOrderingBase::kOverlay, 0);
+  const auto* icon_layer = VS::Render::LiveFrameOrderingEntry(
+      VS::Render::LiveOrderingBase::kScene, -1);
+  REQUIRE(text_layer != nullptr);
+  REQUIRE(icon_layer != nullptr);
+  const auto text_counts = CountRankPackets(fixture, text_layer);
+  const auto icon_counts = CountRankPackets(fixture, icon_layer);
+  CHECK(text_counts.glyphs == kExpectedGlyphs);
+  CHECK(text_counts.arrows == 0);
+  CHECK(icon_counts.glyphs == kExpectedGlyphs);
+  CHECK(icon_counts.arrows == 1);
+}
 }  // namespace
 
 TEST_CASE("Magic module entries create only populated restricted school rows",
@@ -390,42 +430,11 @@ TEST_CASE("Magic framework teleport uses the typed menu context",
 TEST_CASE("Magic framework rank drawing uses the owned screen context",
           "[magic-terminal-live][menu-screen]") {
   MagicLiveFixture fixture;
-  VS::Battle::actionDefinitions[kActions[0] + 1].unlocked = 1;
-  VS::Menu::Framework::submenuStates[0] = 7;
-
-  REQUIRE(framework::RunLiveSubmenu(
-              static_cast<int>(framework::Submenu::kMagic), 0) == 0);
-  fixture.IdleRows();
-  REQUIRE(VS::Menu::Framework::subMenuRowCount == 1);
-
-  VS::Menu::Framework::selectedRow = 0;
-  static_cast<void>(framework::CloseLiveRowsAndRememberCursor());
-  REQUIRE(framework::RunLiveSubmenu(
-              static_cast<int>(framework::Submenu::kMagic), 0) == 0);
-  fixture.IdleRows();
-  REQUIRE(framework::RunLiveSubmenu(
-              static_cast<int>(framework::Submenu::kMagic), 0) == 0);
-  fixture.IdleRows();
-  INFO("Magic rank count after framework initialization: "
-       << static_cast<int>(framework::LiveMenuCursorMemory()[kRankCount]));
-  REQUIRE(framework::LiveMenuCursorMemory()[kRankCount] == 2);
+  EnterFrameworkRanks(fixture);
   fixture.ResetFrame();
-  REQUIRE(framework::RunLiveSubmenu(
-              static_cast<int>(framework::Submenu::kMagic), 0) == 0);
+  REQUIRE(RunFrameworkMagicFrame() == 0);
   CheckRankPackets(fixture);
-
-  const auto* text_layer = VS::Render::LiveFrameOrderingEntry(
-      VS::Render::LiveOrderingBase::kOverlay, 0);
-  const auto* icon_layer = VS::Render::LiveFrameOrderingEntry(
-      VS::Render::LiveOrderingBase::kScene, -1);
-  REQUIRE(text_layer != nullptr);
-  REQUIRE(icon_layer != nullptr);
-  const auto text_counts = CountRankPackets(fixture, text_layer);
-  const auto icon_counts = CountRankPackets(fixture, icon_layer);
-  CHECK(text_counts.glyphs == kExpectedGlyphs);
-  CHECK(text_counts.arrows == 0);
-  CHECK(icon_counts.glyphs == kExpectedGlyphs);
-  CHECK(icon_counts.arrows == 1);
+  CheckRankLayers(fixture);
 }
 
 TEST_CASE("Warlock rank drawing preserves native packet chains and glyph style",

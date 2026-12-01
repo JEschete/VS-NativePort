@@ -3,7 +3,9 @@
 
 #include <cstdint>
 #include <functional>
+#include <optional>
 
+#include "Menu/Setup/Combination.hpp"
 #include "Menu/Setup/SetupScreen.hpp"
 
 // Binds the workshop menu (SetupScreen.hpp, Assembly.hpp, Combination.hpp) to
@@ -14,18 +16,36 @@
 // and written back before each legacy call that reads them and when the call
 // returns. Refusals are logged on the "menu.setup" channel.
 namespace VS::Menu::Setup {
-// MENUC.PRG vs_menuC_exec (168.c:4550) over the live State.
-int UpdateLiveSetup(std::uint8_t& step);
-// Runs `call` over the live State and host, as UpdateLiveSetup runs the
+// _sydData: the recipe book _loadSyd built (pending until the menu polls it)
+// and the book the combination screens read. The books come from the
+// workshop recipe tables the data store loaded (#499), not the SYD files.
+struct RecipeStore {
+  RecipeKind kind = RecipeKind::kBlade;
+  std::optional<RecipeBook> pending;
+  std::optional<RecipeBook> book;
+};
+
+// One workshop session: the menu state the MENUC.PRG statics held and the
+// recipe books. The framework owns the live session from the first workshop
+// frame until MENUC.PRG reloads (restoring the image's statics, #544), the
+// interface resets or the scene changes. Ending a session forgets a weapon
+// animation request still in flight; the books go with it (the original lost
+// _sydData's block on a reload).
+struct Session {
+  Session() = default;
+  Session(const Session&) = delete;
+  Session& operator=(const Session&) = delete;
+  Session(Session&&) = delete;
+  Session& operator=(Session&&) = delete;
+  ~Session();
+
+  State state{};
+  RecipeStore recipes{};
+};
+
+// MENUC.PRG vs_menuC_exec (168.c:4550) over `session`.
+int UpdateLiveSetup(Session& session, std::uint8_t& step);
+// Runs `call` over `session` and the live host, as UpdateLiveSetup runs the
 // menu (tests and tools).
-int RunLiveSetup(const std::function<int(Context&)>& call);
-// The live State, for the workshop's tests.
-[[nodiscard]] State& LiveSetupState();
-// The recipe book the live host built; null before one loaded or after it
-// was freed.
-[[nodiscard]] const RecipeBook* LiveSetupRecipes();
-// Restores the MENUC.PRG statics a fresh load of the overlay brings back:
-// the cursor and blink animations and the staged gems. The recipe books the
-// reload dropped are freed (the original lost its block).
-void ResetLiveSetupStatics();
+int RunLiveSetup(Session& session, const std::function<int(Context&)>& call);
 }  // namespace VS::Menu::Setup

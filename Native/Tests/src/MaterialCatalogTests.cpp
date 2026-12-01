@@ -138,7 +138,8 @@ const content::DataStore& Store() {
 std::expected<setup::MaterialBonuses, std::string> LiveMaterials() {
   std::expected<setup::MaterialBonuses, std::string> result =
       std::unexpected("host was not called");
-  setup::RunLiveSetup([&](setup::Context& context) {
+  setup::Session session;
+  setup::RunLiveSetup(session, [&](setup::Context& context) {
     result = context.host.Materials();
     return 0;
   });
@@ -152,7 +153,8 @@ std::expected<VS::Items::InventoryArmor, std::string> LiveShield() {
   }
   std::expected<VS::Items::InventoryArmor, std::string> result =
       std::unexpected("recipe host was not called");
-  setup::RunLiveSetup([&](setup::Context& context) {
+  setup::Session session;
+  setup::RunLiveSetup(session, [&](setup::Context& context) {
     context.host.StartRecipeLoad(setup::RecipeKind::kShield);
     context.host.ReleaseRecipeRequest();
     const auto* recipes = context.host.Recipes();
@@ -168,7 +170,6 @@ std::expected<VS::Items::InventoryArmor, std::string> LiveShield() {
     result = setup::BuildCombinedShield(first, second, *recipes, *bonuses);
     return 0;
   });
-  setup::ResetLiveSetupStatics();
   return result;
 }
 
