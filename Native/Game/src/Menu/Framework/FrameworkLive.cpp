@@ -530,7 +530,7 @@ class CallOutScope {
   CallOutScope& operator=(CallOutScope&&) = delete;
 };
 
-int RunOwnedBattleAbilitiesScreen(int state_index) {
+int RunOwnedBattleAbilitiesScreen(int state_index, Context& context) {
   const auto index = static_cast<std::size_t>(state_index & kSubmenuStateMask);
   char& entry_state = submenuStates[index];
   if (entry_state == 0) {
@@ -542,9 +542,10 @@ int RunOwnedBattleAbilitiesScreen(int state_index) {
     current = &battleAbilitiesScreen.Enter();
     current->phase = Byte(entry_state);
   }
-  const CallOutScope scope;
-  const int result = BattleAbilities::LiveUpdateOwnedAbilityScreen(*current);
+  const int result =
+      BattleAbilities::LiveUpdateOwnedAbilityScreen(*current, &context);
   entry_state = Char(current->phase);
+  frameworkState.submenu_states[index] = Byte(current->phase);
   if (result != 0) {
     entry_state = 0;
     frameworkState.submenu_states[index] = 0;
@@ -1156,7 +1157,9 @@ class LiveHost final : public Host {
       return result;
     }
     if (submenu == Submenu::kBattleAbilities) {
-      return RunOwnedBattleAbilitiesScreen(state_index);
+      const Tables tables = LiveTables();
+      Context context{.state = frameworkState, .host = *this, .tables = tables};
+      return RunOwnedBattleAbilitiesScreen(state_index, context);
     }
     return std::nullopt;
   }

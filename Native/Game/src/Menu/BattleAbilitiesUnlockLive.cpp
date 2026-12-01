@@ -132,14 +132,28 @@ class LiveBreakArtHost final : public BreakArtUnlockHost {
 
 class LiveRiskHost final : public RiskCostHost {
  public:
+  explicit LiveRiskHost(Framework::Context* context = nullptr)
+      : context_(context) {}
+
   void SetActionCostText(int index, std::string_view text, int x,
                          bool disabled) override {
     // The framework copies a full 16-byte legacy header, not just the text.
     std::array<char, kRiskTextCapacity> terminated{};
     std::ranges::copy(text, terminated.begin());
-    Framework::SetLiveActionCostText(index, terminated.data(), x,
-                                     disabled ? 1 : 0);
+    if (context_ != nullptr) {
+      Framework::SetActionCostText(
+          *context_, index,
+          {reinterpret_cast<const std::uint8_t*>(terminated.data()),
+           terminated.size()},
+          x, disabled ? 1 : 0);
+    } else {
+      Framework::SetLiveActionCostText(index, terminated.data(), x,
+                                       disabled ? 1 : 0);
+    }
   }
+
+ private:
+  Framework::Context* context_;
 };
 
 class LiveAbilityHost final : public AbilityUnlockHost {
@@ -284,17 +298,23 @@ class LiveNotificationHost final : public UnlockNotificationHost {
 
 class LiveRowsHost final : public AbilityRowsHost {
  public:
+  explicit LiveRowsHost(Framework::Context* context = nullptr)
+      : context_(context) {}
+
   void Refuse(std::string_view reason) override {
     BattleAbilities::Refuse(reason);
   }
   bool HasAbilityText() const override { return abilityText != nullptr; }
   bool CursorMemoryEnabled() const override {
-    return VS::Input::settings.cursor_memory != 0;
+    return context_ != nullptr
+               ? context_->host.MenuSettings().cursor_memory != 0
+               : VS::Input::settings.cursor_memory != 0;
   }
   AbilityCursor SavedCursor(AbilityMenuType type) const override {
     const auto index = static_cast<std::size_t>(type) * kPointersPerRow;
-    return {VS::Menu::Framework::menuMemory.cursor_memories[index],
-            VS::Menu::Framework::menuMemory.cursor_memories[index + 1]};
+    const auto memory = context_ != nullptr ? context_->host.MenuMemory()
+                                            : Framework::LiveMenuCursorMemory();
+    return {memory[index], memory[index + 1]};
   }
   std::optional<std::uint8_t> ActionAt(AbilityMenuType type,
                                        int index) const override {
@@ -306,7 +326,9 @@ class LiveRowsHost final : public AbilityRowsHost {
                               : unlockedDefenseAbilities;
     return actions[index];
   }
-  void SetRiskCost(std::uint8_t action) override { LiveSetRiskCost(action); }
+  void SetRiskCost(std::uint8_t action) override {
+    LiveSetRiskCost(action, context_);
+  }
   std::span<std::uint16_t> AllocateAbilityText(std::size_t words) override {
     auto* text = static_cast<std::uint16_t*>(
         Core::Memory::AllocateLiveFromHighEnd(words * sizeof(std::uint16_t)));
@@ -322,6 +344,9 @@ class LiveRowsHost final : public AbilityRowsHost {
     firstAbility = static_cast<std::uint8_t>(state.cursor.first);
     abilityText = text.data();
   }
+
+ private:
+  Framework::Context* context_;
 };
 
 bool CopyOwnedWords(const std::uint16_t* source,
@@ -417,19 +442,20 @@ int LiveUpdateUnlockNotificationScreen(UnlockNotificationScreen& screen) {
 }
 
 // decomp binding: setRiskCost (src/MENU/MENU2.PRG/64.c:22; was _setRiskCost).
-void LiveSetRiskCost(int action) {
+void LiveSetRiskCost(int action, Framework::Context* context) {
   if (!InRange(VS::Battle::actionDefinitions, action)) {
     Refuse("Risk action outside action table");
     return;
   }
-  LiveRiskHost host;
+  LiveRiskHost host(context);
   SetRiskCost(riskCost, VS::Battle::actionDefinitions[action].cost, host);
 }
 
 // decomp binding: initAbilityMenu (src/MENU/MENU2.PRG/64.c:73; was
 // _initAbilityMenu).
 int LiveCreateAbilityRows(int count, int type,
-                          std::span<std::uint16_t* const> menu_text) {
+                          std::span<std::uint16_t* const> menu_text,
+                          Framework::Context* context) {
   if (abilityText != nullptr) return 0;
   if (count <= 0 || count > static_cast<int>(kAbilityCapacity) ||
       menu_text.size() < static_cast<std::size_t>(count) * kPointersPerRow ||
@@ -443,7 +469,7 @@ int LiveCreateAbilityRows(int count, int type,
     Refuse("ability row text outside its native owner");
     return 0;
   }
-  LiveRowsHost host;
+  LiveRowsHost host(context);
   AbilityRowsState state;
   return CreateAbilityRows(state, host, count,
                            static_cast<AbilityMenuType>(type), staged.rows);
