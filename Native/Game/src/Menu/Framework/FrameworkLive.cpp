@@ -327,6 +327,7 @@ OwnedScreen<BattleAbilities::AbilityScreenState> battleAbilitiesScreen;
 OwnedScreen<Inventory::InventoryScreenState> inventoryScreen;
 OwnedScreen<Options::Screen> optionsScreen;
 OwnedScreen<Rename::Screen> renameScreen;
+OwnedScreen<map::MapScreenInstance> mapScreen;
 OwnedScreen<BattleAbilities::UnlockNotificationScreen> unlockNotificationScreen;
 struct ManualScreenInstance {
   manual::Screen screen{};
@@ -351,6 +352,22 @@ struct ContainerSaveScreenInstance {
   VS::Game::Save::FileMenuLiveResources picker{};
 };
 OwnedScreen<ContainerSaveScreenInstance> containerSaveScreen;
+
+bool ReleaseMapScreenOwner() {
+  map::MapScreenInstance* const current = mapScreen.Get();
+  if (current == nullptr) return true;
+  if (!map::ReleaseMapScreenInstance(*current)) return false;
+  mapScreen.Destroy();
+  return true;
+}
+
+bool DrainMapScreenOwner() {
+  map::MapScreenInstance* const current = mapScreen.Get();
+  if (current == nullptr) return true;
+  if (!map::DrainMapTerminalLive(*current)) return false;
+  mapScreen.Destroy();
+  return true;
+}
 
 void DestroyDataMenuScreen() {
   if (DataMenuScreenInstance* current = dataMenuScreen.Get()) {
@@ -1117,7 +1134,40 @@ class LiveHost final : public Host {
     Inventory::UpdateLiveMiscItemShortcut(mode);
   }
 
+  int RunOwnedMapScreen(int state_index) {
+    const auto index =
+        static_cast<std::size_t>(state_index & kSubmenuStateMask);
+    const char entry_state = submenuStates[index];
+    if (entry_state == 0) {
+      if (!ReleaseMapScreenOwner()) {
+        VS::Core::LogError("menu.framework",
+                           "map screen cleanup refused after exit");
+        std::abort();
+      }
+      return 0;
+    }
+    map::MapScreenInstance* current = mapScreen.Get();
+    if (current == nullptr) {
+      current = &mapScreen.Enter();
+      current->step = Byte(entry_state);
+    }
+    const int result = map::LiveUpdateOwnedScreen(*current);
+    frameworkState.submenu_states[index] = current->step;
+    if (result != 0) {
+      if (!ReleaseMapScreenOwner()) {
+        VS::Core::LogError("menu.framework",
+                           "map screen cleanup refused after completion");
+        std::abort();
+      }
+      frameworkState.submenu_states[index] = 0;
+    }
+    return result;
+  }
+
   std::optional<int> TryRunOwnedSubmenu(Submenu submenu, int state_index) {
+    if (submenu == Submenu::kMap) {
+      return RunOwnedMapScreen(state_index);
+    }
     if (submenu == Submenu::kBreakArts) {
       const Tables tables = LiveTables();
       Context ctx{.state = frameworkState, .host = *this, .tables = tables};
@@ -1270,6 +1320,11 @@ class LiveHost final : public Host {
   }
 
   void DestroyScreens() override {
+    if (!ReleaseMapScreenOwner()) {
+      VS::Core::LogError("menu.framework",
+                         "map screen cleanup refused during interface reset");
+      std::abort();
+    }
     breakArtsScreen.Destroy();
     magicScreen.Destroy();
     optionsScreen.Destroy();
@@ -1618,6 +1673,11 @@ void ResumeLiveAfterActionSelection() {
 }
 
 void DestroyLiveMenuScreens() {
+  if (!DrainMapScreenOwner()) {
+    VS::Core::LogError("menu.framework",
+                       "map screen cleanup refused during teardown");
+    std::abort();
+  }
   breakArtsScreen.Destroy();
   magicScreen.Destroy();
   battleAbilitiesScreen.Destroy();
@@ -1628,6 +1688,8 @@ void DestroyLiveMenuScreens() {
   DestroyManualScreen();
   DestroyGameOverScreen();
 }
+
+bool DrainLiveMapScreen() { return DrainMapScreenOwner(); }
 
 int RunLiveSubmenu(int submenu, int state_index) {
   if (submenu < 0 || submenu > static_cast<int>(Submenu::kManual)) {

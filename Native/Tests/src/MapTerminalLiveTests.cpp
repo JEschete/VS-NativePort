@@ -241,6 +241,7 @@ struct LiveWorld {
   }
 
   ~LiveWorld() {
+    if (!framework::DrainLiveMapScreen()) std::terminate();
     if (!map::ResetMapTerminalColdState()) std::terminate();
     if (VS::Menu::Framework::itemsText != nullptr) {
       static_cast<void>(framework::CloseLiveRowsAndRememberCursor());
@@ -352,6 +353,11 @@ void CheckNoSceneOwners() {
   CHECK(VS::Menu::ReadLiveTextBox(0).text == nullptr);
 }
 
+void CheckFrameworkMapScreenDrained() {
+  REQUIRE(framework::DrainLiveMapScreen());
+  CHECK(memory::GameHeap().Empty());
+}
+
 void HideResetAndCancel(LiveWorld& world) {
   REQUIRE(world.Tick(0x100) == 0);
   CHECK(std::pair<int, int>{map::triggerHideUi,
@@ -381,6 +387,42 @@ void ExitScreen(LiveWorld& world, std::uint8_t& step) {
   CHECK(step == 0);
 }
 
+bool ReachOwnedInput(LiveWorld& world, map::MapScreenInstance& screen) {
+  for (std::size_t tick = 0; tick < kTickBudget; ++tick) {
+    content::UpdateLiveDiscQueue();
+    world.ResetFrame();
+    framework::UpdateLiveScreen();
+    if (map::LiveUpdateOwnedScreen(screen) != 0) return false;
+    if (screen.step == 7 && map::menuState == 1) return true;
+  }
+  return false;
+}
+
+void ExitOwnedScreen(LiveWorld& world, map::MapScreenInstance& screen) {
+  VS::Input::buttonsPressed = 0x10;
+  REQUIRE(map::LiveUpdateOwnedScreen(screen) == 0);
+  VS::Input::buttonsPressed = 0;
+  int result = 0;
+  for (std::size_t tick = 0; tick < kTickBudget && result == 0; ++tick) {
+    world.ResetFrame();
+    framework::UpdateLiveScreen();
+    result = map::LiveUpdateOwnedScreen(screen);
+  }
+  CHECK(result == 1);
+  CHECK(screen.step == 0);
+}
+
+bool StartOwnedScreen(LiveWorld& world, map::MapScreenInstance& screen) {
+  std::vector<std::uint16_t> image(std::size_t{96} * 240, 0x1234);
+  std::array<std::uint16_t, 256> clut{};
+  clut.fill(0x4321);
+  VS::Render::GamePages().Upload({672, 256, 96, 240}, image.data());
+  VS::Render::GamePages().Upload({768, 227, 256, 1}, clut.data());
+  screen.step = 3;
+  return map::LiveUpdateOwnedScreen(screen) == 0 &&
+         ReachOwnedInput(world, screen);
+}
+
 void CheckRestoredDisplay() {
   CHECK(VS::Field::isFieldRenderingEnabled == 1);
   CHECK(VS::Battle::hudHidden == 0);
@@ -394,6 +436,17 @@ void CheckRestoredPixels() {
   CHECK(VS::Render::GamePages().At(640, 256) == 0);
   CHECK(VS::Render::GamePages().At(768, 256) == 0);
   CHECK(VS::Render::GamePages().At(768, 227) == 0x4321);
+}
+
+void CompleteOwnedScreen(LiveWorld& world, map::MapScreenInstance& screen) {
+  VS::Render::GamePages().Fill({640, 256, 160, 240}, 255, 0, 0);
+  ExitOwnedScreen(world, screen);
+  CHECK(VS::Menu::Framework::menuState.control.current_menu == 6);
+  CheckRestoredDisplay();
+  CheckRestoredPixels();
+  REQUIRE(map::ReleaseMapScreenInstance(screen));
+  CHECK(screen.screen == map::MapScreenState{});
+  CHECK(screen.resources.background == nullptr);
 }
 
 void CheckResetExports() {
@@ -654,6 +707,22 @@ TEST_CASE(
   CHECK(VS::Menu::Framework::menuState.control.current_menu == 6);
   CheckRestoredDisplay();
   CheckRestoredPixels();
+  CHECK(memory::GameHeap().Empty());
+}
+
+TEST_CASE("Owned F04149 screen releases capture and transition resources",
+          "[map-terminal][map-terminal-owned][F04149]") {
+  LiveWorld world(true);
+  SetFieldView();
+  map::MapScreenInstance instance;
+  REQUIRE(StartOwnedScreen(world, instance));
+  CHECK(VS::Field::isFieldRenderingEnabled == 0);
+  CHECK(VS::Battle::hudHidden == 1);
+  CHECK(VS::Battle::hudSlideOffset == 0x200000);
+  CompleteOwnedScreen(world, instance);
+  const auto projection = VS::Render::GetLiveProjectionScreenOffset();
+  CHECK(std::pair<int, int>{projection.x, projection.y} == std::pair{171, 93});
+  CHECK(TransformOrigin() == std::array{77, 88, 99});
   CHECK(memory::GameHeap().Empty());
 }
 
@@ -1002,6 +1071,7 @@ TEST_CASE("Production framework dispatch uses the real map state byte",
       }));
   CHECK(VS::Save::MemoryCard::LiveMenuAssetPhase() ==
         VS::Save::MemoryCard::MenuAssetPhase::kIdle);
+  CheckFrameworkMapScreenDrained();
 }
 
 TEST_CASE("Only completed MENU5 drains map reads and restores its module state",

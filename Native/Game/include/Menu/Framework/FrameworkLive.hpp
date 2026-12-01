@@ -46,6 +46,9 @@ void ResumeLiveAfterActionSelection();
 // Ends the framework-owned screens (Screen.hpp) without a menu frame: a scene
 // change, the session reset.
 void DestroyLiveMenuScreens();
+// Drains and destroys the framework-owned Map screen before a module or room
+// reset replaces its scene/resource storage.
+[[nodiscard]] bool DrainLiveMapScreen();
 // One RunSubmenu frame of a main-menu screen through the live host, as
 // UpdateMainMenu dispatches it.
 int RunLiveSubmenu(int submenu, int state_index);

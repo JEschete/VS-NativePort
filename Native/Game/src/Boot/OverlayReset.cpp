@@ -4,12 +4,14 @@
 
 #include <cstdlib>
 
+#include "Core/Log.hpp"
 #include "Menu/BattleAbilitiesLiveState.hpp"
 #include "Menu/BattleAbilitiesTerminalLive.hpp"
 #include "Menu/BattleAbilitiesUnlockLive.hpp"
 #include "Menu/Container/ContainerListTransferLive.hpp"
 #include "Menu/Container/ContainerMenuDialogsLive.hpp"
 #include "Menu/Container/Storage.hpp"
+#include "Menu/Framework/FrameworkLive.hpp"
 #include "Menu/Inventory/EquipmentMenusLive.hpp"
 #include "Menu/Inventory/EquipmentRowsLive.hpp"
 #include "Menu/Inventory/Inventory.hpp"
@@ -65,6 +67,10 @@ void ResetMenu4Statics() {
 
 // MENU5.PRG.
 void ResetMenu5Statics() {
+  if (!VS::Menu::Framework::DrainLiveMapScreen()) {
+    VS::Core::LogError("boot", "map screen cleanup refused before MENU5 reset");
+    std::abort();
+  }
   if (!VS::Menu::map::ResetMapTerminalModuleData()) {
     std::abort();
   }

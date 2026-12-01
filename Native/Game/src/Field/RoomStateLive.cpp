@@ -29,6 +29,7 @@
 #include "Field/RoomStateLiveState.hpp"
 #include "Field/Zone.hpp"
 #include "Legacy/Psx.hpp"
+#include "Menu/Framework/FrameworkLive.hpp"
 #include "Menu/MapTerminalLive.hpp"
 #include "Menu/Score/ScoreScreen.hpp"
 #include "State/Progress.hpp"
@@ -256,6 +257,11 @@ void LiveHidePrimaryRoomGeometry() {
 }
 
 void LiveInitializeRoomRuntimeState() {
+  if (!Menu::Framework::DrainLiveMapScreen()) {
+    VS::Core::LogError(kChannel,
+                       "map screen cleanup refused before room runtime reset");
+    std::abort();
+  }
   if (!Menu::map::DrainMapTerminalLive()) {
     VS::Core::LogError(kChannel,
                        "map cleanup refused before room runtime reset");

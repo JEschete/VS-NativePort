@@ -85,23 +85,7 @@ constexpr Render::PageSpace::Rect kMapBackground{672, 256, 96, 240};
 constexpr Render::PageSpace::Rect kLeftMargin{640, 256, 32, 240};
 constexpr Render::PageSpace::Rect kRightMargin{768, 256, 32, 240};
 
-struct PendingScene {
-  VS::Content::DiscQueueSlot* request = nullptr;
-  std::uint64_t generation = 0;
-  void* destination = nullptr;
-  DiscFileRange file{};
-  bool read_completed = false;
-};
-
-struct ScreenResources {
-  void* background = nullptr;
-  bool field_hidden = false;
-  VS::Render::ScreenOffset projection_offset{};
-};
-
-MapScreenState screen;
-ScreenResources resources;
-PendingScene pendingScene;
+MapScreenInstance legacyScreen;
 std::array<std::uint8_t, kCaptionBytes> caption{};
 std::size_t captionStart = 0;
 bool captionLoaded = false;
@@ -285,7 +269,8 @@ class LiveFrame final : public MapFrameHost {
 
 class LiveMapMenu final : public MapMenuHost {
  public:
-  explicit LiveMapMenu(MapMenuState& state) : state_(state) {}
+  LiveMapMenu(MapMenuState& state, MapScreenInstance& screen)
+      : state_(state), screen_(screen) {}
 
   void SetFarColorBlack() override { VS::Core::Gte::SetFarColor(0, 0, 0); }
   void SetBackgroundPriority(std::int32_t slot,
@@ -327,8 +312,9 @@ class LiveMapMenu final : public MapMenuHost {
     });
   }
   bool BeginSceneRead(std::int32_t scene, DiscFileRange file) override {
-    if (pendingScene.destination != nullptr ||
-        pendingScene.request != nullptr || !ValidScene(scene)) {
+    PendingSceneRead& pending = screen_.pending_scene;
+    if (pending.destination != nullptr || pending.request != nullptr ||
+        !ValidScene(scene)) {
       return false;
     }
     auto* destination =
@@ -342,51 +328,52 @@ class LiveMapMenu final : public MapMenuHost {
       request =
           Content::CompleteLiveRefusedDiscRequest(original_file, destination);
     }
-    pendingScene = {request, Content::LiveDiscRequestGeneration(request),
-                    destination, file};
+    pending = {request, Content::LiveDiscRequestGeneration(request),
+               destination, file};
     armFileBuff = destination;
     sceneCdQueueSlot = request;
     return request != nullptr;
   }
   std::int32_t SceneReadState() override {
-    if (pendingScene.read_completed && pendingScene.destination != nullptr) {
+    const PendingSceneRead& pending = screen_.pending_scene;
+    if (pending.read_completed && pending.destination != nullptr) {
       return kDiscReadLoaded;
     }
-    if (pendingScene.request == nullptr || pendingScene.generation == 0 ||
-        Content::LiveDiscRequestGeneration(pendingScene.request) !=
-            pendingScene.generation) {
+    if (pending.request == nullptr || pending.generation == 0 ||
+        Content::LiveDiscRequestGeneration(pending.request) !=
+            pending.generation) {
       Refuse("SceneReadState", "missing or reused request");
       return std::to_underlying(VS::Content::DiscRequestState::kError);
     }
-    return std::to_underlying(pendingScene.request->state);
+    return std::to_underlying(pending.request->state);
   }
   bool InstallSceneRead(std::int32_t scene, DiscFileRange file) override {
-    if (!ValidScene(scene) || pendingScene.file != file ||
+    PendingSceneRead& pending = screen_.pending_scene;
+    if (!ValidScene(scene) || pending.file != file ||
         SceneReadState() != kDiscReadLoaded) {
       return false;
     }
-    const auto bytes = Payload(pendingScene.destination);
+    const auto bytes = Payload(pending.destination);
     if (file.bytes <= 0 ||
         static_cast<std::size_t>(file.bytes) > bytes.size() ||
         !Field::IsValidMapScene(
             bytes.first(static_cast<std::size_t>(file.bytes)))) {
       return false;
     }
-    if (!pendingScene.read_completed) {
-      Content::ReleaseLiveDiscRequest(pendingScene.request);
-      pendingScene.request = nullptr;
-      pendingScene.generation = 0;
-      pendingScene.read_completed = true;
+    if (!pending.read_completed) {
+      Content::ReleaseLiveDiscRequest(pending.request);
+      pending.request = nullptr;
+      pending.generation = 0;
+      pending.read_completed = true;
       sceneCdQueueSlot = nullptr;
     }
     if (!ReleaseScene()) return false;
     auto* destination =
         memory::AllocateLiveFromHighEnd(static_cast<std::size_t>(file.bytes));
     if (destination == nullptr) return false;
-    memory::CopyLiveAlignedWords(destination, pendingScene.destination,
-                                 file.bytes);
-    memory::FreeLiveFromHighEnd(pendingScene.destination);
-    pendingScene = {};
+    memory::CopyLiveAlignedWords(destination, pending.destination, file.bytes);
+    memory::FreeLiveFromHighEnd(pending.destination);
+    pending = {};
     armFileBuff = nullptr;
     VS::Battle::sceneBuffer = destination;
     BindLiveMapScene(destination, static_cast<std::size_t>(file.bytes));
@@ -447,16 +434,24 @@ class LiveMapMenu final : public MapMenuHost {
     state_ = ReadState();
   }
   MapMenuState& state_;
+  MapScreenInstance& screen_;
 };
+
+int UpdateMapMenuLive(MapScreenInstance& screen);
 
 class LiveScreen final : public MapScreenHost {
  public:
+  explicit LiveScreen(MapScreenInstance& screen) : screen_(screen) {}
+
   bool CaptureBackground() override {
+    MapScreenResources& resources = screen_.resources;
     if (resources.background != nullptr) return false;
     currentMapRow = -1;
     resources.background = memory::AllocateLiveFromHighEnd(kBackgroundBytes);
     if (resources.background == nullptr) return false;
-    resources.projection_offset = Render::GetLiveProjectionScreenOffset();
+    const auto projection = Render::GetLiveProjectionScreenOffset();
+    resources.projection_x = projection.x;
+    resources.projection_y = projection.y;
     Render::GamePages().Download(
         kMapClut, static_cast<std::uint16_t*>(resources.background));
     Render::GamePages().Download(
@@ -474,7 +469,7 @@ class LiveScreen final : public MapScreenHost {
   }
   void SetFieldRendering(bool enabled) override {
     Field::LiveSetFieldRenderingEnabled(enabled ? 1 : 0);
-    resources.field_hidden = !enabled;
+    screen_.resources.field_hidden = !enabled;
   }
   void SetHudHidden(bool hidden) override {
     Battle::SetLiveHudHidden(hidden ? 1 : 0);
@@ -485,7 +480,7 @@ class LiveScreen final : public MapScreenHost {
   std::int32_t MenuRowsIdle() override {
     return Framework::AreLiveMenuRowsIdle();
   }
-  std::int32_t UpdateMenu() override { return LiveUpdateMapMenu(); }
+  std::int32_t UpdateMenu() override { return UpdateMapMenuLive(screen_); }
   void RestoreMenuPriority() override {
     Framework::SetLiveBackgroundPriority(kBackgroundOrderOffset,
                                          kBackgroundBrightness);
@@ -497,6 +492,7 @@ class LiveScreen final : public MapScreenHost {
     Framework::ClearLiveMenuExcept(Framework::kNoRow);
   }
   bool RestoreBackground() override {
+    const MapScreenResources& resources = screen_.resources;
     const auto bytes = Payload(resources.background);
     if (bytes.size() < kBackgroundBytes) return false;
     Render::GamePages().Fill(kLeftMargin, 0, 0, 0);
@@ -510,11 +506,15 @@ class LiveScreen final : public MapScreenHost {
     return true;
   }
   bool ReleaseBackground() override {
+    MapScreenResources& resources = screen_.resources;
     if (Payload(resources.background).size() < kBackgroundBytes) {
       return false;
     }
     memory::FreeLiveFromHighEnd(resources.background);
     resources.background = nullptr;
+    Render::SetLiveProjectionScreenOffset(
+        {resources.projection_x, resources.projection_y});
+    Render::LoadLiveFrameViewMatrix();
     return true;
   }
   void SetDestination(std::uint8_t menu) override {
@@ -522,26 +522,86 @@ class LiveScreen final : public MapScreenHost {
         static_cast<std::uint8_t>(menu);
   }
   void ShowMenu() override { VS::Menu::Framework::hideMenu = 0; }
+
+ private:
+  MapScreenInstance& screen_;
 };
 
-bool DrainPendingScene() {
-  if (pendingScene.destination == nullptr) return true;
-  const auto bytes = Payload(pendingScene.destination);
+bool DrainPendingScene(MapScreenInstance& screen) {
+  PendingSceneRead& pending = screen.pending_scene;
+  if (pending.destination == nullptr) return true;
+  const auto bytes = Payload(pending.destination);
   if (bytes.empty() || !Content::CancelLiveDiscWrites(bytes)) return false;
-  if (pendingScene.generation != 0 &&
-      Content::LiveDiscRequestGeneration(pendingScene.request) ==
-          pendingScene.generation) {
-    Content::ReleaseLiveDiscRequest(pendingScene.request);
+  if (pending.generation != 0 && Content::LiveDiscRequestGeneration(
+                                     pending.request) == pending.generation) {
+    Content::ReleaseLiveDiscRequest(pending.request);
   }
-  if (sceneCdQueueSlot == pendingScene.request) {
+  if (sceneCdQueueSlot == pending.request) {
     sceneCdQueueSlot = nullptr;
   }
-  if (armFileBuff == pendingScene.destination) {
+  if (armFileBuff == pending.destination) {
     armFileBuff = nullptr;
   }
-  memory::FreeLiveFromHighEnd(pendingScene.destination);
-  pendingScene = {};
+  memory::FreeLiveFromHighEnd(pending.destination);
+  pending = {};
   return true;
+}
+
+bool RestoreAndReleaseScreenResources(MapScreenInstance& screen) {
+  LiveScreen host(screen);
+  if (screen.resources.background != nullptr) {
+    if (!host.RestoreBackground() || !host.ReleaseBackground()) return false;
+    host.RestoreMenuPriority();
+    host.FadeBackground(false);
+    host.ShowMenu();
+  }
+  if (screen.resources.field_hidden) {
+    host.SetHudHidden(false);
+    host.SetHudSlide(0);
+    host.SetFieldRendering(true);
+    host.ClearCommand();
+  }
+  return true;
+}
+
+int UpdateMapMenuLive(MapScreenInstance& screen) {
+  try {
+    const PendingSceneRead& pending = screen.pending_scene;
+    if (!LoadedScene() &&
+        !(menuState == kSceneReadPhase && pending.read_completed &&
+          !Payload(pending.destination).empty())) {
+      Refuse("UpdateMapMenu",
+             "no owned loaded scene or completed staging read");
+      return 0;
+    }
+    MapMenuState state = ReadState();
+    LiveMapMenu host(state, screen);
+    const MapInput input{
+        .pressed = VS::Input::buttonsPressed,
+        .held = static_cast<std::uint32_t>(VS::Input::previousButtons),
+        .repeated = static_cast<std::uint32_t>(VS::Input::buttonRepeat),
+        .left_x = static_cast<std::uint8_t>(VS::Input::stickPosBuf.l_stick_x),
+        .left_y = static_cast<std::uint8_t>(VS::Input::stickPosBuf.l_stick_y),
+        .right_x = static_cast<std::uint8_t>(VS::Input::stickPosBuf.r_stick_x),
+        .right_y = static_cast<std::uint8_t>(VS::Input::stickPosBuf.r_stick_y),
+        .field_yaw = static_cast<std::uint16_t>(
+            VS::Render::FrameScratchpad().camera.angles.vy)};
+    std::array<DiscFileRange, kSceneCount> files{};
+    for (std::size_t index = 0; index < files.size(); ++index) {
+      files[index] = {kSceneArmFiles[index].lba, kSceneArmFiles[index].size};
+    }
+    const auto result = UpdateMapMenu(host, state, input,
+                                      {reinterpret_cast<const std::uint8_t*>(
+                                           VS::State::stateFlags.map_paling),
+                                       kSceneCount},
+                                      sceneRowIdMap, files);
+    StoreState(state);
+    if (!result) Refuse("UpdateMapMenu", "scene, selection or owned resource");
+    return result.value_or(0);
+  } catch (const std::exception& error) {
+    Refuse("UpdateMapMenu", error.what());
+    return 0;
+  }
 }
 }  // namespace
 
@@ -587,54 +647,13 @@ void LiveDrawPalingDistortion() {
 }
 
 // F04151: _menuManager, src/MENU/MENU5.PRG/4D8.c:523.
-int LiveUpdateMapMenu() {
-  try {
-    if (!LoadedScene() &&
-        !(menuState == kSceneReadPhase && pendingScene.read_completed &&
-          !Payload(pendingScene.destination).empty())) {
-      Refuse("UpdateMapMenu",
-             "no owned loaded scene or completed staging read");
-      return 0;
-    }
-    MapMenuState state = ReadState();
-    LiveMapMenu host(state);
-    const MapInput input{
-        .pressed = VS::Input::buttonsPressed,
-        .held = static_cast<std::uint32_t>(VS::Input::previousButtons),
-        .repeated = static_cast<std::uint32_t>(VS::Input::buttonRepeat),
-        .left_x = static_cast<std::uint8_t>(VS::Input::stickPosBuf.l_stick_x),
-        .left_y = static_cast<std::uint8_t>(VS::Input::stickPosBuf.l_stick_y),
-        .right_x = static_cast<std::uint8_t>(VS::Input::stickPosBuf.r_stick_x),
-        .right_y = static_cast<std::uint8_t>(VS::Input::stickPosBuf.r_stick_y),
-        .field_yaw = static_cast<std::uint16_t>(
-            VS::Render::FrameScratchpad().camera.angles.vy)};
-    std::array<DiscFileRange, kSceneCount> files{};
-    for (std::size_t index = 0; index < files.size(); ++index) {
-      files[index] = {kSceneArmFiles[index].lba, kSceneArmFiles[index].size};
-    }
-    const auto result = UpdateMapMenu(host, state, input,
-                                      {reinterpret_cast<const std::uint8_t*>(
-                                           VS::State::stateFlags.map_paling),
-                                       kSceneCount},
-                                      sceneRowIdMap, files);
-    StoreState(state);
-    if (!result) Refuse("UpdateMapMenu", "scene, selection or owned resource");
-    return result.value_or(0);
-  } catch (const std::exception& error) {
-    Refuse("UpdateMapMenu", error.what());
-    return 0;
-  }
-}
+int LiveUpdateMapMenu() { return UpdateMapMenuLive(legacyScreen); }
 
-// F04149: vs_menu5_exec, src/MENU/MENU5.PRG/4D8.c:240.
-int LiveUpdateScreen(unsigned char* step) {
-  if (step == nullptr) {
-    Refuse("UpdateScreen", "missing step");
-    return 0;
-  }
+namespace {
+int UpdateScreenLive(MapScreenInstance& screen, std::uint8_t& step) {
   try {
-    LiveScreen host;
-    const auto result = UpdateScreen(host, screen, *step,
+    LiveScreen host(screen);
+    const auto result = UpdateScreen(host, screen.screen, step,
                                      VS::Menu::Framework::backgroundFadeStep);
     if (!result) Refuse("UpdateScreen", "background is not owned");
     return result.value_or(0);
@@ -642,6 +661,20 @@ int LiveUpdateScreen(unsigned char* step) {
     Refuse("UpdateScreen", error.what());
     return 0;
   }
+}
+}  // namespace
+
+// F04149: vs_menu5_exec, src/MENU/MENU5.PRG/4D8.c:240.
+int LiveUpdateScreen(unsigned char* step) {
+  if (step == nullptr) {
+    Refuse("UpdateScreen", "missing step");
+    return 0;
+  }
+  return UpdateScreenLive(legacyScreen, *step);
+}
+
+int LiveUpdateOwnedScreen(MapScreenInstance& instance) {
+  return UpdateScreenLive(instance, instance.step);
 }
 
 std::span<const std::uint8_t> LiveMapPalingText() {
@@ -668,42 +701,46 @@ std::span<const std::uint8_t> LiveMapPalingText() {
   return std::span(caption).subspan(captionStart);
 }
 
-bool DrainMapTerminalLive() {
+bool DrainMapTerminalLive() { return DrainMapTerminalLive(legacyScreen); }
+
+bool ReleaseMapScreenInstance(MapScreenInstance& instance) {
+  if (!DrainPendingScene(instance) ||
+      !RestoreAndReleaseScreenResources(instance)) {
+    Refuse("ReleaseScreen", "pending scene or screen resource");
+    return false;
+  }
+  instance.screen = {};
+  instance.resources = {};
+  instance.step = 0;
+  return true;
+}
+
+bool DrainMapTerminalLive(MapScreenInstance& instance) {
   if (VS::Battle::sceneBuffer != nullptr && !LoadedScene()) {
     Refuse("Drain", "scene alias does not identify the bound allocation");
     return false;
   }
   ClearLiveMapTextBorrow(Payload(VS::Battle::sceneBuffer));
-  if (!DrainMapLoadingLive() || !DrainPendingScene() || !ReleaseScene()) {
+  if (!DrainMapLoadingLive() || !DrainPendingScene(instance) ||
+      !ReleaseScene()) {
     Refuse("Drain", "cancel writes before releasing their destination");
     return false;
   }
-  LiveScreen host;
-  if (resources.background != nullptr) {
-    if (!host.RestoreBackground() || !host.ReleaseBackground()) {
-      Refuse("Drain", "background is not owned");
-      return false;
-    }
-    host.RestoreMenuPriority();
-    host.FadeBackground(false);
-    host.ShowMenu();
-    Render::SetLiveProjectionScreenOffset(resources.projection_offset);
-    Render::LoadLiveFrameViewMatrix();
-  }
-  if (resources.field_hidden) {
-    host.SetHudHidden(false);
-    host.SetHudSlide(0);
-    host.SetFieldRendering(true);
-    host.ClearCommand();
+  if (!RestoreAndReleaseScreenResources(instance)) {
+    Refuse("Drain", "background is not owned");
+    return false;
   }
   roomNamesTable = nullptr;
+  instance.screen = {};
+  instance.resources = {};
+  instance.step = 0;
   return true;
 }
 
 bool ResetMapTerminalModuleData() {
-  if (!DrainMapTerminalLive() || !ResetMapLoadingModuleData()) return false;
-  screen = {};
-  resources = {};
+  if (!DrainMapTerminalLive(legacyScreen) || !ResetMapLoadingModuleData()) {
+    return false;
+  }
   StoreState({});
   currentMapRow = -1;
   isCurrentScene = 0;
@@ -729,7 +766,9 @@ bool ResetMapTerminalColdState() {
   return true;
 }
 
-const MapScreenState& LiveMapScreenState() noexcept { return screen; }
+const MapScreenState& LiveMapScreenState() noexcept {
+  return legacyScreen.screen;
+}
 
 std::uint64_t MapTerminalLiveRefusalCount() noexcept { return refused; }
 }  // namespace VS::Menu::map
