@@ -358,6 +358,24 @@ TEST_CASE("owned teleport update uses its screen state",
   CHECK(VS::Menu::Framework::subMenuRowCount == 1);
 }
 
+TEST_CASE("Magic framework teleport uses the typed menu context",
+          "[magic-terminal-live][menu-screen]") {
+  MagicLiveFixture fixture;
+  const auto refusals = magic::RefusedMagicMenuCount();
+  VS::State::stateFlags.teleportation_state = 1;
+  VS::State::stateFlags.save_point_states[kSavePoint] = 1;
+  VS::Menu::Framework::submenuStates[0] = 14;
+
+  REQUIRE(framework::RunLiveSubmenu(
+              static_cast<int>(framework::Submenu::kMagic), 0) == 0);
+  CHECK(VS::Menu::Framework::subMenuRowCount == 1);
+  fixture.IdleRows();
+  CHECK(framework::RunLiveSubmenu(static_cast<int>(framework::Submenu::kMagic),
+                                  0) == 0);
+  CHECK(VS::Menu::Framework::subMenuRowCount == 1);
+  CHECK(magic::RefusedMagicMenuCount() == refusals);
+}
+
 TEST_CASE("Warlock rank drawing preserves native packet chains and glyph style",
           "[magic-terminal-live][F02604]") {
   MagicLiveFixture fixture;

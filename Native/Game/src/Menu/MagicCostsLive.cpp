@@ -59,19 +59,11 @@ std::optional<std::span<const std::uint8_t>> NullTerminated(
   return bytes.first(static_cast<std::size_t>(terminator - bytes.begin()) + 1);
 }
 
-// The row builder's char* view of a terminated teleportation string.
-bool ResolveRowText(std::span<const std::uint16_t> table, std::uint16_t offset,
-                    char*& text) {
-  const auto bytes = NullTerminated(table, offset);
-  if (!bytes) {
-    return false;
-  }
-  text = reinterpret_cast<char*>(const_cast<std::uint8_t*>(bytes->data()));
-  return true;
-}
-
 class LiveHost final : public Host {
  public:
+  explicit LiveHost(Framework::Context* context = nullptr)
+      : context_(context) {}
+
   void Refuse(std::string_view reason) override {
     ++refusals;
     if (refusals <= kRefusalLogLimit || refusals % kRefusalLogInterval == 0) {
@@ -96,7 +88,14 @@ class LiveHost final : public Host {
   void SetActionCostText(int index, std::string_view text, int x,
                          int disabled) override {
     const std::string terminated(text);
-    Framework::SetLiveActionCostText(index, terminated.c_str(), x, disabled);
+    if (context_ != nullptr) {
+      const auto bytes =
+          std::span(reinterpret_cast<const std::uint8_t*>(terminated.c_str()),
+                    terminated.size() + 1);
+      Framework::SetActionCostText(*context_, index, bytes, x, disabled);
+    } else {
+      Framework::SetLiveActionCostText(index, terminated.c_str(), x, disabled);
+    }
   }
 
   int CurrentRoomId() override { return VS::Field::LiveCurrentRoomId(); }
@@ -124,16 +123,26 @@ class LiveHost final : public Host {
   }
 
   void FlyOutRowsAndHoistSelection(int row, int offset) override {
-    Framework::FlyOutLiveRowsAndHoistSelection(row, offset);
+    if (context_ != nullptr) {
+      Framework::FlyOutRowsAndHoistSelection(*context_, row, offset);
+    } else {
+      Framework::FlyOutLiveRowsAndHoistSelection(row, offset);
+    }
   }
-  bool RowsIdle() override { return Framework::AreLiveMenuRowsIdle() != 0; }
+  bool RowsIdle() override {
+    return context_ != nullptr ? Framework::AreMenuRowsIdle(*context_)
+                               : Framework::AreLiveMenuRowsIdle() != 0;
+  }
   std::uint32_t ActionRestrictions() override {
-    return static_cast<std::uint32_t>(VS::Menu::Framework::actionRestrictions);
+    return static_cast<std::uint32_t>(
+        context_ != nullptr ? context_->state.action_restrictions
+                            : VS::Menu::Framework::actionRestrictions);
   }
   void SetTeleportCursorMemory(std::uint8_t row, std::uint8_t scroll) override {
-    VS::Menu::Framework::menuMemory.cursor_memories[kTeleportCursorRow] = row;
-    VS::Menu::Framework::menuMemory.cursor_memories[kTeleportCursorScroll] =
-        scroll;
+    const auto memory = context_ != nullptr ? context_->host.MenuMemory()
+                                            : Framework::LiveMenuCursorMemory();
+    memory[kTeleportCursorRow] = row;
+    memory[kTeleportCursorScroll] = scroll;
   }
   std::uint8_t CursorMemorySetting() override {
     return static_cast<std::uint8_t>(VS::Input::settings.cursor_memory);
@@ -147,33 +156,73 @@ class LiveHost final : public Host {
       return;
     }
     std::array<char*, kSavePointCount * 2> strings{};
+    std::array<Framework::RowText, kSavePointCount> row_texts{};
     std::array<int, kSavePointCount> types{};
     const std::span<const std::uint16_t> table = TeleportationStrings();
     for (std::size_t i = 0; i < rows.size(); ++i) {
-      if (!ResolveRowText(table, rows[i].name_offset, strings[i * 2]) ||
-          !ResolveRowText(table, rows[i].description_offset,
-                          strings[(i * 2) + 1])) {
+      const auto name = NullTerminated(table, rows[i].name_offset);
+      const auto description =
+          NullTerminated(table, rows[i].description_offset);
+      if (!name || !description) {
         Refuse("Magic teleport row text is unavailable or unterminated");
         return;
       }
+      if (context_ != nullptr) {
+        row_texts[i] = {.name = *name, .description = *description};
+      } else {
+        strings[i * 2] =
+            reinterpret_cast<char*>(const_cast<std::uint8_t*>(name->data()));
+        strings[(i * 2) + 1] = reinterpret_cast<char*>(
+            const_cast<std::uint8_t*>(description->data()));
+      }
       types[i] = rows[i].type;
     }
-    Framework::CreateLiveMenuRows(static_cast<int>(rows.size()), row_info,
-                                  strings.data(), types.data());
+    if (context_ != nullptr) {
+      Framework::CreateMenuRows(*context_, static_cast<int>(rows.size()),
+                                row_info,
+                                std::span(row_texts).first(rows.size()),
+                                std::span(types).first(rows.size()));
+    } else {
+      Framework::CreateLiveMenuRows(static_cast<int>(rows.size()), row_info,
+                                    strings.data(), types.data());
+    }
   }
-  int SelectedRow() override { return Framework::LiveSelectedRow(); }
-  int HighlightedRow() override { return Framework::LiveHighlightedRow(); }
+  int SelectedRow() override {
+    return context_ != nullptr ? Framework::GetSelectedRow(*context_)
+                               : Framework::LiveSelectedRow();
+  }
+  int HighlightedRow() override {
+    return context_ != nullptr ? Framework::HighlightedRow(*context_)
+                               : Framework::LiveHighlightedRow();
+  }
   void SetDisplayActionCost(int enabled) override {
-    VS::Menu::Framework::displayActionCost = static_cast<char>(enabled);
+    if (context_ != nullptr) {
+      context_->state.main_menu.display_action_cost =
+          static_cast<std::uint8_t>(enabled);
+    } else {
+      VS::Menu::Framework::displayActionCost = static_cast<char>(enabled);
+    }
   }
   void ClearRowsExcept(int row) override {
-    Framework::ClearLiveMenuExcept(row);
+    if (context_ != nullptr) {
+      Framework::ClearMenuExcept(*context_, row);
+    } else {
+      Framework::ClearLiveMenuExcept(row);
+    }
   }
   void DismissInformationBox() override {
-    Framework::DismissLiveInformationBox();
+    if (context_ != nullptr) {
+      Framework::DismissInformationBox(*context_);
+    } else {
+      Framework::DismissLiveInformationBox();
+    }
   }
   void SetCommandLabel(Framework::MenuCommand command) override {
-    Framework::SetLiveCommandLabel(command);
+    if (context_ != nullptr) {
+      Framework::SetCommandLabel(*context_, command);
+    } else {
+      Framework::SetLiveCommandLabel(command);
+    }
   }
 
   std::span<const std::uint16_t> BattleMenuStrings() override {
@@ -188,22 +237,31 @@ class LiveHost final : public Host {
       Refuse("Magic header text is unavailable or unterminated");
       return;
     }
-    Framework::MenuRow& row = Framework::SetLiveMenuItemText(
-        {.row = item.row,
-         .x = item.x,
-         .y = item.y,
-         .w = item.width,
-         .background_width = item.background_width},
-        *text);
+    const Framework::RowPlacement placement{
+        .row = item.row,
+        .x = item.x,
+        .y = item.y,
+        .w = item.width,
+        .background_width = item.background_width};
+    Framework::MenuRow& row =
+        context_ != nullptr
+            ? Framework::SetMenuItem(*context_, placement, *text)
+            : Framework::SetLiveMenuItemText(placement, *text);
     row.state = static_cast<Framework::RowState>(item.state);
     row.target0 = item.target_position;
     row.selected = item.selected;
   }
   void InitializeInformationBox() override {
-    Framework::InitializeLiveInformationBox();
+    if (context_ != nullptr) {
+      Framework::InitializeInformationBox(*context_);
+    } else {
+      Framework::InitializeLiveInformationBox();
+    }
   }
 
  private:
+  Framework::Context* context_;
+
   static bool ValidAction(int action_id) {
     return action_id >= 0 && static_cast<std::size_t>(action_id) < kActionCount;
   }
@@ -225,6 +283,16 @@ int UpdateOwnedTeleportMenuLive(int init, TeleportMenuState& state) {
   return result.selection;
 }
 
+int UpdateTeleportMenuInContext(int init, TeleportMenuState& state,
+                                Framework::Context& context) {
+  LiveHost host(&context);
+  const TeleportMenuResult result = UpdateTeleportMenu(init, state, host);
+  if (result.destination) {
+    return PackTeleportDestination(*result.destination);
+  }
+  return result.selection;
+}
+
 // decomp: MENU0.PRG setMenuHeader (src/MENU/MENU0.PRG/15AC.c:148; was
 // _setMenuHeader).
 void CreateHeaderLive() {
@@ -232,9 +300,19 @@ void CreateHeaderLive() {
   CreateHeader(host);
 }
 
+void CreateHeaderInContext(Framework::Context& context) {
+  LiveHost host(&context);
+  CreateHeader(host);
+}
+
 // decomp: MENU0.PRG setMPCost (src/MENU/MENU0.PRG/84.c:23; was _setMPCost).
 void SetSpellMpCostLive(int id) {
   LiveHost host;
+  SetSpellMpCost(id, host);
+}
+
+void SetSpellMpCostInContext(int id, Framework::Context& context) {
+  LiveHost host(&context);
   SetSpellMpCost(id, host);
 }
 

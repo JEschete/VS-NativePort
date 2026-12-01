@@ -82,6 +82,9 @@ std::optional<std::span<const std::uint8_t>> TableText(
 
 class LiveHost final : public MenuHost {
  public:
+  explicit LiveHost(Framework::Context* context = nullptr)
+      : context_(context) {}
+
   void Refuse(std::string_view reason) override { Magic::Refuse(reason); }
   std::span<const std::uint16_t> MagicStrings() override {
     return magicStrings;
@@ -114,14 +117,27 @@ class LiveHost final : public MenuHost {
         VS::Battle::LiveActorActionRestrictionFlags(0, action));
   }
   std::uint32_t ActionRestrictions() override {
-    return static_cast<std::uint32_t>(VS::Menu::Framework::actionRestrictions);
+    return static_cast<std::uint32_t>(
+        context_ != nullptr ? context_->state.action_restrictions
+                            : VS::Menu::Framework::actionRestrictions);
   }
   std::uint8_t ShortcutInvoked() override {
-    return static_cast<std::uint8_t>(VS::Menu::Framework::shortcutInvoked);
+    return context_ != nullptr ? context_->state.shortcut_invoked
+                               : static_cast<std::uint8_t>(
+                                     VS::Menu::Framework::shortcutInvoked);
   }
-  bool RowsIdle() override { return Framework::AreLiveMenuRowsIdle() != 0; }
-  int SelectedRow() override { return Framework::LiveSelectedRow(); }
-  int HighlightedRow() override { return Framework::LiveHighlightedRow(); }
+  bool RowsIdle() override {
+    return context_ != nullptr ? Framework::AreMenuRowsIdle(*context_)
+                               : Framework::AreLiveMenuRowsIdle() != 0;
+  }
+  int SelectedRow() override {
+    return context_ != nullptr ? Framework::GetSelectedRow(*context_)
+                               : Framework::LiveSelectedRow();
+  }
+  int HighlightedRow() override {
+    return context_ != nullptr ? Framework::HighlightedRow(*context_)
+                               : Framework::LiveHighlightedRow();
+  }
   std::uint8_t CursorMemory() override {
     return static_cast<std::uint8_t>(VS::Input::settings.cursor_memory);
   }
@@ -134,7 +150,8 @@ class LiveHost final : public MenuHost {
       return false;
     }
     std::array<char*, AvailableSpellList::kCapacity * 2> pointers{};
-    std::array<int, AvailableSpellList::kCapacity> types{};
+    std::array<Framework::RowText, AvailableSpellList::kCapacity> texts{};
+    std::array<std::int32_t, AvailableSpellList::kCapacity> types{};
     for (std::size_t i = 0; i < rows.size(); ++i) {
       const auto name = Resolve(rows[i].name);
       const auto description = Resolve(rows[i].description);
@@ -142,24 +159,48 @@ class LiveHost final : public MenuHost {
         Refuse("Magic row text is out of bounds or unterminated");
         return false;
       }
-      CopyRowText(*name, row_text_[i * 2]);
-      CopyRowText(*description, row_text_[i * 2 + 1]);
-      pointers[i * 2] = row_text_[i * 2].data();
-      pointers[i * 2 + 1] = row_text_[i * 2 + 1].data();
+      if (context_ != nullptr) {
+        texts[i] = {.name = *name, .description = *description};
+      } else {
+        CopyRowText(*name, row_text_[i * 2]);
+        CopyRowText(*description, row_text_[i * 2 + 1]);
+        pointers[i * 2] = row_text_[i * 2].data();
+        pointers[i * 2 + 1] = row_text_[i * 2 + 1].data();
+      }
       types[i] = rows[i].type;
     }
-    // The framework synchronously copies 26 name / 92 description bytes into
-    // its owned item rows. No pointer into this call's storage is retained.
-    Framework::CreateLiveMenuRows(static_cast<int>(rows.size()), style,
-                                  pointers.data(), types.data());
+    if (context_ != nullptr) {
+      Framework::CreateMenuRows(*context_, static_cast<int>(rows.size()), style,
+                                std::span(texts).first(rows.size()),
+                                std::span(types).first(rows.size()));
+    } else {
+      // The framework synchronously copies row text into its owned item rows.
+      Framework::CreateLiveMenuRows(static_cast<int>(rows.size()), style,
+                                    pointers.data(), types.data());
+    }
     return true;
   }
   void FlyOutRows(int row, int offset) override {
-    Framework::FlyOutLiveRowsAndHoistSelection(row, offset);
+    if (context_ != nullptr) {
+      Framework::FlyOutRowsAndHoistSelection(*context_, row, offset);
+    } else {
+      Framework::FlyOutLiveRowsAndHoistSelection(row, offset);
+    }
   }
-  void FlyOutRow(int row) override { Framework::FlyOutLiveRowRight(row); }
+  void FlyOutRow(int row) override {
+    if (context_ != nullptr) {
+      Framework::FlyOutRowRight(*context_, row);
+    } else {
+      Framework::FlyOutLiveRowRight(row);
+    }
+  }
   void DisplayCost(bool enabled) override {
-    VS::Menu::Framework::displayActionCost = enabled ? 1 : 0;
+    if (context_ != nullptr) {
+      context_->state.main_menu.display_action_cost =
+          static_cast<std::uint8_t>(enabled);
+    } else {
+      VS::Menu::Framework::displayActionCost = enabled ? 1 : 0;
+    }
   }
   bool SpellCost(int action) override {
     const auto id = action < 0 ? -static_cast<std::int64_t>(action) : action;
@@ -170,32 +211,67 @@ class LiveHost final : public MenuHost {
       Refuse("Magic MP cost action or player is unavailable");
       return false;
     }
-    SetSpellMpCostLive(action);
+    if (context_ != nullptr) {
+      SetSpellMpCostInContext(action, *context_);
+    } else {
+      SetSpellMpCostLive(action);
+    }
     return true;
   }
   void ClearRows(int except) override {
-    Framework::ClearLiveMenuExcept(except);
+    if (context_ != nullptr) {
+      Framework::ClearMenuExcept(*context_, except);
+    } else {
+      Framework::ClearLiveMenuExcept(except);
+    }
   }
-  void DismissInformation() override { Framework::DismissLiveInformationBox(); }
+  void DismissInformation() override {
+    if (context_ != nullptr) {
+      Framework::DismissInformationBox(*context_);
+    } else {
+      Framework::DismissLiveInformationBox();
+    }
+  }
   void InitializeInformation() override {
-    Framework::InitializeLiveInformationBox();
+    if (context_ != nullptr) {
+      Framework::InitializeInformationBox(*context_);
+    } else {
+      Framework::InitializeLiveInformationBox();
+    }
   }
   void SetCommand(Framework::MenuCommand command) override {
-    Framework::SetLiveCommandLabel(command);
+    if (context_ != nullptr) {
+      Framework::SetCommandLabel(*context_, command);
+    } else {
+      Framework::SetLiveCommandLabel(command);
+    }
   }
   RankCursor ReadRankCursor() override {
-    const auto memory = Framework::LiveMenuCursorMemory();
+    const auto memory = context_ != nullptr ? context_->host.MenuMemory()
+                                            : Framework::LiveMenuCursorMemory();
     return {memory[kRankSelection], memory[kRankCount], memory[kRankScroll]};
   }
   void SetRankCount(std::uint8_t count) override {
-    Framework::LiveMenuCursorMemory()[kRankCount] = count;
+    const auto memory = context_ != nullptr ? context_->host.MenuMemory()
+                                            : Framework::LiveMenuCursorMemory();
+    memory[kRankCount] = count;
   }
   void SetRankSelection(std::uint8_t selected) override {
-    Framework::LiveMenuCursorMemory()[kRankSelection] = selected;
+    const auto memory = context_ != nullptr ? context_->host.MenuMemory()
+                                            : Framework::LiveMenuCursorMemory();
+    memory[kRankSelection] = selected;
   }
   RankInput ReadRankInput() override {
-    const auto pressed = static_cast<std::uint32_t>(VS::Input::buttonsPressed);
-    const auto repeat = static_cast<std::uint32_t>(VS::Input::buttonRepeat);
+    const auto input =
+        context_ != nullptr
+            ? context_->host.Input()
+            : Framework::Buttons{
+                  .pressed =
+                      static_cast<std::uint32_t>(VS::Input::buttonsPressed),
+                  .repeat =
+                      static_cast<std::uint32_t>(VS::Input::buttonRepeat)};
+    const auto pressed = input.pressed;
+    const auto repeat = input.repeat;
     return {.quit = (pressed & VS::Input::Triangle) != 0,
             .back = (pressed & VS::Input::Cross) != 0,
             .confirm = (pressed & VS::Input::Circle) != 0,
@@ -203,6 +279,23 @@ class LiveHost final : public MenuHost {
             .left = (repeat & VS::Input::Left) != 0};
   }
   void PlaySound(MenuSound sound) override {
+    if (context_ != nullptr) {
+      switch (sound) {
+        case MenuSound::kLeave:
+          context_->host.PlaySound(Framework::MenuSound::kLeave);
+          break;
+        case MenuSound::kSelect:
+          context_->host.PlaySound(Framework::MenuSound::kSelect);
+          break;
+        case MenuSound::kInvalid:
+          context_->host.PlaySound(Framework::MenuSound::kInvalid);
+          break;
+        case MenuSound::kChange:
+          context_->host.PlaySound(Framework::MenuSound::kChange);
+          break;
+      }
+      return;
+    }
     switch (sound) {
       case MenuSound::kLeave:
         PlayLeaveSound();
@@ -255,13 +348,15 @@ class LiveHost final : public MenuHost {
       Refuse("Magic school title is invalid or unterminated");
       return false;
     }
-    auto& row = Framework::SetLiveMenuItemText(
-        {.row = static_cast<int>(index) + kTitleFirstRow,
-         .x = kTitleX,
-         .y = kTitleY,
-         .w = width,
-         .background_width = kTitleBackgroundWidth},
-        *bytes);
+    const Framework::RowPlacement placement{
+        .row = static_cast<int>(index) + kTitleFirstRow,
+        .x = kTitleX,
+        .y = kTitleY,
+        .w = width,
+        .background_width = kTitleBackgroundWidth};
+    auto& row = context_ != nullptr
+                    ? Framework::SetMenuItem(*context_, placement, *bytes)
+                    : Framework::SetLiveMenuItemText(placement, *bytes);
     row.selected = 1;
     return true;
   }
@@ -271,7 +366,11 @@ class LiveHost final : public MenuHost {
       Refuse("Magic header text is invalid or unterminated");
       return false;
     }
-    CreateHeaderLive();
+    if (context_ != nullptr) {
+      CreateHeaderInContext(*context_);
+    } else {
+      CreateHeaderLive();
+    }
     return true;
   }
   std::optional<int> RunSchool(School school, unsigned int init,
@@ -290,28 +389,54 @@ class LiveHost final : public MenuHost {
     return std::nullopt;
   }
   int RunTeleport(int init, TeleportMenuState& state) override {
-    return UpdateOwnedTeleportMenuLive(init, state);
+    return context_ != nullptr
+               ? UpdateTeleportMenuInContext(init, state, *context_)
+               : UpdateOwnedTeleportMenuLive(init, state);
   }
   void SetActionSelection(std::int32_t action) override {
-    VS::Menu::Framework::actionSelection.execute_ability = action;
+    if (context_ != nullptr) {
+      context_->state.action_selection.execute_ability = action;
+    } else {
+      VS::Menu::Framework::actionSelection.execute_ability = action;
+    }
   }
   void SetAbilityType(std::uint8_t type) override {
-    VS::Menu::Framework::menuState.control.execute_ability_type = type;
+    if (context_ != nullptr) {
+      context_->state.control.execute_ability_type = type;
+    } else {
+      VS::Menu::Framework::menuState.control.execute_ability_type = type;
+    }
   }
   void SetSelectionKind(std::int16_t kind) override {
-    VS::Menu::Framework::actionSelection.selection_kind = kind;
+    if (context_ != nullptr) {
+      context_->state.action_selection.selection_kind = kind;
+    } else {
+      VS::Menu::Framework::actionSelection.selection_kind = kind;
+    }
   }
   std::uint8_t CurrentMenu() override {
-    return VS::Menu::Framework::menuState.control.current_menu;
+    return context_ != nullptr
+               ? context_->state.control.current_menu
+               : VS::Menu::Framework::menuState.control.current_menu;
   }
   void SetCurrentMenu(std::uint8_t menu) override {
-    VS::Menu::Framework::menuState.control.current_menu = menu;
+    if (context_ != nullptr) {
+      context_->state.control.current_menu = menu;
+    } else {
+      VS::Menu::Framework::menuState.control.current_menu = menu;
+    }
   }
   void SetReturnMenu(std::uint8_t menu) override {
-    VS::Menu::Framework::menuState.control.return_state = menu;
+    if (context_ != nullptr) {
+      context_->state.control.return_state = menu;
+    } else {
+      VS::Menu::Framework::menuState.control.return_state = menu;
+    }
   }
 
  private:
+  Framework::Context* context_;
+
   template <typename Byte, std::size_t N>
   static std::span<const std::uint8_t> Bytes(const Byte (&bytes)[N]) {
     static_assert(sizeof(Byte) == 1);
@@ -398,8 +523,8 @@ int UpdateLive(std::uint8_t* state) {
   return result ? *result : 0;
 }
 
-int UpdateOwnedScreen(ScreenState& state) {
-  LiveHost host;
+int UpdateOwnedScreen(ScreenState& state, Framework::Context& context) {
+  LiveHost host(&context);
   const auto result = Update(state, host);
   return result ? *result : 0;
 }

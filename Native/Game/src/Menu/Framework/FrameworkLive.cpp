@@ -1125,11 +1125,9 @@ class LiveHost final : public Host {
         current = &magicScreen.Enter();
         current->step = Byte(entry_state);
       }
-      int result = 0;
-      {
-        const CallOutScope scope;
-        result = Magic::UpdateOwnedScreen(*current);
-      }
+      const Tables tables = LiveTables();
+      Context context{.state = frameworkState, .host = *this, .tables = tables};
+      const int result = Magic::UpdateOwnedScreen(*current, context);
       if (result != 0) {
         entry_state = 0;
         frameworkState.submenu_states[index] = 0;
