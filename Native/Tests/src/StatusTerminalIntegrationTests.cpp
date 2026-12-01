@@ -141,6 +141,26 @@ struct ReloadFixture : Fixture {
 };
 }  // namespace
 
+TEST_CASE("Framework status dispatch owns its terminal controller state",
+          "[status-terminal][status-terminal-framework][F02682]") {
+  Fixture fixture;
+  constexpr auto kStatusStateIndex =
+      static_cast<std::size_t>(fw::Submenu::kStatus) + 1;
+  status_terminal_live_tests::ValueRestore<char> saved_state{
+      fw::submenuStates[kStatusStateIndex]};
+  fw::submenuStates[kStatusStateIndex] = 3;
+  const auto legacy_state = st::LiveStatusTerminalControllerState();
+  const auto refused = st::RefusedLiveTerminalControllerCount();
+
+  REQUIRE(fw::RunLiveSubmenu(static_cast<int>(fw::Submenu::kStatus),
+                             static_cast<int>(kStatusStateIndex)) == 0);
+
+  CHECK(fw::submenuStates[kStatusStateIndex] == 5);
+  CHECK(st::LiveStatusTerminalControllerState() == legacy_state);
+  CHECK(st::RefusedLiveTerminalControllerCount() == refused);
+  fw::DestroyLiveMenuScreens();
+}
+
 TEST_CASE("Status terminal module entries drive real detail and list rows",
           "[status-terminal][status-terminal-production][F02675][F02676]") {
   Fixture fixture;

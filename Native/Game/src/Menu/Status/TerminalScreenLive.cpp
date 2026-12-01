@@ -155,8 +155,8 @@ class ScreenHost final : public HostBase<StatusTerminalHost> {
 
 // NOLINTNEXTLINE(readability-identifier-naming): the catalog's component.
 namespace VS::Menu::Status {
-// decomp: vs_menu4_exec (src/MENU/MENU4.PRG/120.c:2272)
-int LiveUpdateStatusTerminal(std::uint8_t* state) {
+namespace {
+int UpdateStatusTerminalLive(StatusTerminalState& screen, std::uint8_t* state) {
   const auto address = reinterpret_cast<std::uintptr_t>(state);
   const auto start =
       reinterpret_cast<std::uintptr_t>(VS::Menu::Framework::submenuStates);
@@ -173,7 +173,18 @@ int LiveUpdateStatusTerminal(std::uint8_t* state) {
     return 0;
   }
   terminal_live::ScreenHost host;
-  return terminal_live::Report(
-      "update", UpdateStatusTerminal(terminal_live::screenState, host, *state));
+  return terminal_live::Report("update",
+                               UpdateStatusTerminal(screen, host, *state));
+}
+}  // namespace
+
+// decomp: vs_menu4_exec (src/MENU/MENU4.PRG/120.c:2272)
+int LiveUpdateStatusTerminal(std::uint8_t* state) {
+  return UpdateStatusTerminalLive(terminal_live::screenState, state);
+}
+
+int LiveUpdateOwnedStatusTerminal(StatusTerminalState& screen,
+                                  std::uint8_t* state) {
+  return UpdateStatusTerminalLive(screen, state);
 }
 }  // namespace VS::Menu::Status

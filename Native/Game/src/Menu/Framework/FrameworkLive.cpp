@@ -325,6 +325,7 @@ OwnedScreen<break_arts::Screen> breakArtsScreen;
 OwnedScreen<Magic::ScreenState> magicScreen;
 OwnedScreen<BattleAbilities::AbilityScreenState> battleAbilitiesScreen;
 OwnedScreen<Inventory::InventoryScreenState> inventoryScreen;
+OwnedScreen<Status::StatusTerminalState> statusScreen;
 OwnedScreen<Options::Screen> optionsScreen;
 OwnedScreen<Rename::Screen> renameScreen;
 OwnedScreen<map::MapScreenInstance> mapScreen;
@@ -1164,9 +1165,37 @@ class LiveHost final : public Host {
     return result;
   }
 
+  int RunOwnedStatusTerminalScreen(int state_index) {
+    const auto index =
+        static_cast<std::size_t>(state_index & kSubmenuStateMask);
+    char& entry_state = submenuStates[index];
+    if (entry_state == 0) {
+      statusScreen.Destroy();
+      return 0;
+    }
+    Status::StatusTerminalState* current = statusScreen.Get();
+    if (current == nullptr) current = &statusScreen.Enter();
+    int result = 0;
+    {
+      const CallOutScope scope;
+      result = Status::LiveUpdateOwnedStatusTerminal(
+          *current, reinterpret_cast<std::uint8_t*>(&entry_state));
+    }
+    frameworkState.submenu_states[index] = Byte(entry_state);
+    if (result != 0) {
+      entry_state = 0;
+      frameworkState.submenu_states[index] = 0;
+      statusScreen.Destroy();
+    }
+    return result;
+  }
+
   std::optional<int> TryRunOwnedSubmenu(Submenu submenu, int state_index) {
     if (submenu == Submenu::kMap) {
       return RunOwnedMapScreen(state_index);
+    }
+    if (submenu == Submenu::kStatus) {
+      return RunOwnedStatusTerminalScreen(state_index);
     }
     if (submenu == Submenu::kBreakArts) {
       const Tables tables = LiveTables();
@@ -1325,6 +1354,7 @@ class LiveHost final : public Host {
                          "map screen cleanup refused during interface reset");
       std::abort();
     }
+    statusScreen.Destroy();
     breakArtsScreen.Destroy();
     magicScreen.Destroy();
     optionsScreen.Destroy();
@@ -1678,6 +1708,7 @@ void DestroyLiveMenuScreens() {
                        "map screen cleanup refused during teardown");
     std::abort();
   }
+  statusScreen.Destroy();
   breakArtsScreen.Destroy();
   magicScreen.Destroy();
   battleAbilitiesScreen.Destroy();
@@ -1690,6 +1721,12 @@ void DestroyLiveMenuScreens() {
 }
 
 bool DrainLiveMapScreen() { return DrainMapScreenOwner(); }
+
+void ResetLiveStatusScreenState() {
+  if (Status::StatusTerminalState* current = statusScreen.Get()) {
+    *current = {};
+  }
+}
 
 int RunLiveSubmenu(int submenu, int state_index) {
   if (submenu < 0 || submenu > static_cast<int>(Submenu::kManual)) {

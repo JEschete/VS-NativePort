@@ -49,6 +49,8 @@ void DestroyLiveMenuScreens();
 // Drains and destroys the framework-owned Map screen before a module or room
 // reset replaces its scene/resource storage.
 [[nodiscard]] bool DrainLiveMapScreen();
+// Resets the owned Status controller state when MENU4 is reloaded.
+void ResetLiveStatusScreenState();
 // One RunSubmenu frame of a main-menu screen through the live host, as
 // UpdateMainMenu dispatches it.
 int RunLiveSubmenu(int submenu, int state_index);

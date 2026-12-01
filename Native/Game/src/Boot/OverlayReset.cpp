@@ -59,6 +59,7 @@ void ResetMenu3Statics() {
 
 // MENU4.PRG.
 void ResetMenu4Statics() {
+  VS::Menu::Framework::ResetLiveStatusScreenState();
   VS::Menu::Status::ResetMenu4Statics();
   VS::Menu::Status::ResetLiveActorSwitchPhase();
   VS::Menu::Status::ResetLiveLimbControllersModuleData();
