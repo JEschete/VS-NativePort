@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <span>
 
+#include "Content/DiscQueue.hpp"
 #include "Menu/MapTerminal.hpp"
 
 namespace VS::Content {
@@ -23,6 +24,14 @@ struct PendingSceneRead {
   void* destination = nullptr;
   DiscFileRange file{};
   bool read_completed = false;
+};
+
+struct MapBackgroundLoad {
+  VS::Content::DiscFile file{};
+  VS::Content::DiscQueueSlot* request = nullptr;
+  std::uint64_t generation = 0;
+  void* image = nullptr;
+  std::int32_t step = 0;
 };
 
 struct MapScreenResources {
@@ -47,6 +56,7 @@ struct MapScreenInstance {
   AreaSelection area_selection;
   std::array<std::int32_t, kSceneCount> scene_rows{};
   std::int32_t current_map_row = -1;
+  MapBackgroundLoad background_load;
   bool menu_state_initialized = false;
   std::uint8_t step = 0;
 };

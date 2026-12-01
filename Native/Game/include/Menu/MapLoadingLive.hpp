@@ -33,6 +33,7 @@ void LivePollMenuReady();
 // the repeated free the original made and still return 1.
 int LiveLoadBackground(int begin_background_load);
 int LiveLoadBackgroundContext(Framework::Context& context,
+                              MapScreenInstance& screen,
                               int begin_background_load);
 int LiveLoadSceneMap();
 int LiveLoadSceneMapContext(Framework::Context& context);
@@ -42,6 +43,7 @@ int LiveUpdateAreaSelectionContext(Framework::Context& context,
 // Cancel writes before freeing their buffers; false retains ownership.
 // Call before a MENU5 reload or heap replacement, not after heap reset.
 [[nodiscard]] bool DrainMapLoadingLive();
+[[nodiscard]] bool DrainMapScreenBackgroundLive(MapScreenInstance& screen);
 // Requires successful drainage; restores the file-backed chooser/background
 // controllers without touching progression, text or the active scene owner.
 [[nodiscard]] bool ResetMapLoadingModuleData();

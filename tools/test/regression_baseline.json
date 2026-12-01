@@ -2372,6 +2372,7 @@
    "Dot markers draw descending dots before their frame",
    "Dot positions carry between the packed halves",
    "Doubled surface curve channels saturate from 256",
+   "Draining the owned Map cancels its pending background request",
    "Draw-list items draw where their packets would",
    "Draw-mode commands are one-word packets (#279)",
    "DrawBackground draws the two halves, shades and borders",

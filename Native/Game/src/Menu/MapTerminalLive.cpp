@@ -502,7 +502,7 @@ class LiveScreen final : public MapScreenHost {
   }
   std::int32_t LoadBackground(bool begin) override {
     return context_ != nullptr
-               ? LiveLoadBackgroundContext(*context_, begin ? 1 : 0)
+               ? LiveLoadBackgroundContext(*context_, screen_, begin ? 1 : 0)
                : LiveLoadBackground(begin ? 1 : 0);
   }
   std::int32_t LoadScene() override {
@@ -851,7 +851,7 @@ bool DrainMapTerminalLive() { return DrainMapTerminalLive(legacyScreen); }
 namespace {
 bool ReleaseMapScreenInstanceImpl(MapScreenInstance& instance,
                                   Framework::Context* context) {
-  if (!DrainPendingScene(instance) ||
+  if (!DrainMapScreenBackgroundLive(instance) || !DrainPendingScene(instance) ||
       !RestoreAndReleaseScreenResources(instance, context)) {
     Refuse("ReleaseScreen", "pending scene or screen resource");
     return false;
@@ -883,8 +883,8 @@ bool DrainMapTerminalLive(MapScreenInstance& instance) {
     return false;
   }
   ClearLiveMapTextBorrow(Payload(VS::Battle::sceneBuffer));
-  if (!DrainMapLoadingLive() || !DrainPendingScene(instance) ||
-      !ReleaseScene()) {
+  if (!DrainMapLoadingLive() || !DrainMapScreenBackgroundLive(instance) ||
+      !DrainPendingScene(instance) || !ReleaseScene()) {
     Refuse("Drain", "cancel writes before releasing their destination");
     return false;
   }

@@ -1170,6 +1170,34 @@ TEST_CASE("Production framework dispatch owns Map and builds rows on Context",
   CheckFrameworkMapScreenDrained();
 }
 
+TEST_CASE("Draining the owned Map cancels its pending background request",
+          "[map-terminal-integration][map-terminal-framework][F04149]") {
+  LiveWorld world(true);
+  const game_clear_live_tests::SavedGlobals<
+      VS::Menu::Framework::loadedSubMenu,
+      VS::Menu::Framework::openedWithoutMainMenu,
+      VS::Menu::Framework::actionRestrictions,
+      VS::Menu::Framework::submenuStates, map::currentMapRow,
+      map::sceneRowIdMap>
+      saved;
+  StartFrameworkMapScreen();
+  const auto background_file = Locate("MENU/MAPBG.BIN");
+  REQUIRE(std::ranges::any_of(VS::Content::discRequestSlots,
+                              [background_file](const auto& slot) {
+                                return slot.file.lba == background_file.lba &&
+                                       slot.file.size == background_file.size &&
+                                       slot.destination != nullptr;
+                              }));
+  CheckFrameworkMapScreenDrained();
+  CHECK(std::ranges::none_of(VS::Content::discRequestSlots,
+                             [background_file](const auto& slot) {
+                               return slot.file.lba == background_file.lba &&
+                                      slot.file.size == background_file.size &&
+                                      slot.destination != nullptr;
+                             }));
+  CheckNoPendingRead();
+}
+
 TEST_CASE("Framework Map Triangle exit drains its Context-owned screen",
           "[map-terminal-integration][map-terminal-framework][F04149]") {
   LiveWorld world(true);

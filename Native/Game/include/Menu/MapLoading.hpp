@@ -11,12 +11,12 @@
 // 4D8.c:129-238, 448-520 and 979-1045): the visited-area chooser's rows,
 // cursor and polling, the area-name title row, the menu-ready poll, the
 // background image's read-and-upload steps and the ARM scene map's read and
-// view reset. The rules keep their own state (the chooser's step, the
-// background step and the map view) and reach the menu rows, the disc reads,
-// the heap, the image uploads and the loaded scene through small hosts;
-// MapLoadingLive.hpp binds them to the copied globals. The loaded scene's
-// rooms are scaled, chosen and centered by MapNavigation.hpp's rules through
-// the scene-map host.
+// view reset. The rules keep their state (the chooser's step, background step
+// and map view) and reach the menu rows, disc reads, heap, image uploads and
+// loaded scene through small hosts. Legacy live adapters use copied globals;
+// owned Map screens supply chooser and background state from MapScreenInstance.
+// The loaded scene's rooms are scaled, chosen and centered by
+// MapNavigation.hpp's rules through the scene-map host.
 namespace VS::Menu::map {
 // _sceneArmFiles' and areaFlags' extent: scenes 0 to 31.
 inline constexpr std::int32_t kSceneCount = 32;

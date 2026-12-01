@@ -218,16 +218,7 @@ class LiveMenuReady final : public MenuReadyHost {
   }
 };
 
-// The background's request, image and step: the original's statics.
-struct BackgroundLoad {
-  VS::Content::DiscFile file{};
-  VS::Content::DiscQueueSlot* request = nullptr;
-  std::uint64_t generation = 0;
-  void* image = nullptr;
-  std::int32_t step = 0;
-};
-
-BackgroundLoad background;
+MapBackgroundLoad legacyBackground;
 VS::Content::DiscQueueSlot* initialSceneRequest = nullptr;
 std::uint64_t initialSceneGeneration = 0;
 void* initialSceneDestination = nullptr;
@@ -235,42 +226,41 @@ std::size_t initialSceneBytes = 0;
 
 class LiveBackground final : public BackgroundLoadHost {
  public:
-  explicit LiveBackground(Framework::Context* context = nullptr)
-      : context_(context) {}
+  explicit LiveBackground(MapBackgroundLoad& state,
+                          Framework::Context* context = nullptr)
+      : state_(state), context_(context) {}
 
   void AllocateBackgroundRead(DiscFileRange file) override {
-    background.file = DiscFileOf(file);
-    background.request = Content::AllocateLiveDiscRequest(&background.file);
-    background.generation =
-        Content::LiveDiscRequestGeneration(background.request);
+    state_.file = DiscFileOf(file);
+    state_.request = Content::AllocateLiveDiscRequest(&state_.file);
+    state_.generation = Content::LiveDiscRequestGeneration(state_.request);
   }
   void AllocateBackgroundImage(std::int32_t bytes) override {
-    background.image =
+    state_.image =
         Core::Memory::AllocateLiveFromHighEnd(static_cast<std::size_t>(bytes));
   }
   void EnqueueBackgroundRead() override {
-    if (background.request != nullptr) {
-      Content::EnqueueLiveDiscRequest(background.request, background.image);
+    if (state_.request != nullptr) {
+      Content::EnqueueLiveDiscRequest(state_.request, state_.image);
     } else {
-      background.request = Content::CompleteLiveRefusedDiscRequest(
-          &background.file, background.image);
+      state_.request =
+          Content::CompleteLiveRefusedDiscRequest(&state_.file, state_.image);
     }
-    background.generation =
-        Content::LiveDiscRequestGeneration(background.request);
+    state_.generation = Content::LiveDiscRequestGeneration(state_.request);
   }
   std::int32_t BackgroundReadState() override {
-    if (background.request == nullptr || background.generation == 0 ||
-        Content::LiveDiscRequestGeneration(background.request) !=
-            background.generation) {
+    if (state_.request == nullptr || state_.generation == 0 ||
+        Content::LiveDiscRequestGeneration(state_.request) !=
+            state_.generation) {
       Refuse("LoadBackground", "missing or reused background read");
       return std::to_underlying(VS::Content::DiscRequestState::kFree);
     }
-    return std::to_underlying(background.request->state);
+    return std::to_underlying(state_.request->state);
   }
   void ReleaseBackgroundRead() override {
-    Content::ReleaseLiveDiscRequest(background.request);
-    background.request = nullptr;
-    background.generation = 0;
+    Content::ReleaseLiveDiscRequest(state_.request);
+    state_.request = nullptr;
+    state_.generation = 0;
   }
   void LoadBackgroundClut(std::int32_t row, std::int32_t first,
                           std::int32_t count) override {
@@ -293,19 +283,20 @@ class LiveBackground final : public BackgroundLoadHost {
     }
   }
   void FreeBackgroundImage() override {
-    if (background.image == nullptr) {
+    if (state_.image == nullptr) {
       Refuse("LoadBackground", "background image already freed");
       return;
     }
-    Core::Memory::FreeLiveFromHighEnd(background.image);
-    background.image = nullptr;
+    Core::Memory::FreeLiveFromHighEnd(state_.image);
+    state_.image = nullptr;
   }
 
  private:
+  MapBackgroundLoad& state_;
   Framework::Context* context_;
 
-  [[nodiscard]] static const std::uint16_t* Image() {
-    return static_cast<const std::uint16_t*>(background.image);
+  [[nodiscard]] const std::uint16_t* Image() const {
+    return static_cast<const std::uint16_t*>(state_.image);
   }
 };
 
@@ -604,14 +595,16 @@ void LivePollMenuReady() {
 // decomp: MENU5.PRG loadMapBackground (src/MENU/MENU5.PRG/4D8.c:216; was
 // _loadMapBackground).
 int LiveLoadBackground(int begin_background_load) {
-  LiveBackground host;
-  return LoadBackground(host, background.step, begin_background_load);
+  LiveBackground host(legacyBackground);
+  return LoadBackground(host, legacyBackground.step, begin_background_load);
 }
 
 int LiveLoadBackgroundContext(Framework::Context& context,
+                              MapScreenInstance& screen,
                               int begin_background_load) {
-  LiveBackground host(&context);
-  return LoadBackground(host, background.step, begin_background_load);
+  LiveBackground host(screen.background_load, &context);
+  return LoadBackground(host, screen.background_load.step,
+                        begin_background_load);
 }
 
 // decomp: MENU5.PRG loadArmFile (src/MENU/MENU5.PRG/4D8.c:458; was
@@ -633,16 +626,34 @@ int LiveUpdateAreaSelectionContext(Framework::Context& context,
   return UpdateAreaSelectionLive(&context, &screen, initialize);
 }
 
-bool DrainMapLoadingLive() {
-  if (background.image != nullptr) {
-    const auto capacity = Core::Memory::LivePayloadCapacity(background.image);
-    if (!capacity ||
-        !Content::CancelLiveDiscWrites(
-            {static_cast<std::byte*>(background.image), *capacity})) {
+namespace {
+bool DrainBackgroundLoad(MapBackgroundLoad& state) {
+  if (state.image != nullptr) {
+    const auto capacity = Core::Memory::LivePayloadCapacity(state.image);
+    if (!capacity || !Content::CancelLiveDiscWrites(
+                         {static_cast<std::byte*>(state.image), *capacity})) {
       Refuse("Drain", "background destination is not safe to release");
       return false;
     }
   }
+  if (state.request != nullptr && state.generation != 0 &&
+      Content::LiveDiscRequestGeneration(state.request) == state.generation) {
+    Content::ReleaseLiveDiscRequest(state.request);
+  }
+  if (state.image != nullptr) {
+    Core::Memory::FreeLiveFromHighEnd(state.image);
+  }
+  state = {};
+  return true;
+}
+}  // namespace
+
+bool DrainMapScreenBackgroundLive(MapScreenInstance& screen) {
+  return DrainBackgroundLoad(screen.background_load);
+}
+
+bool DrainMapLoadingLive() {
+  if (!DrainBackgroundLoad(legacyBackground)) return false;
   if (initialSceneDestination != nullptr) {
     const auto capacity =
         Core::Memory::LivePayloadCapacity(initialSceneDestination);
@@ -658,15 +669,6 @@ bool DrainMapLoadingLive() {
       return false;
     }
   }
-  if (background.request != nullptr && background.generation != 0 &&
-      Content::LiveDiscRequestGeneration(background.request) ==
-          background.generation) {
-    Content::ReleaseLiveDiscRequest(background.request);
-  }
-  if (background.image != nullptr) {
-    Core::Memory::FreeLiveFromHighEnd(background.image);
-  }
-  background = {};
   if (initialSceneRequest != nullptr && initialSceneGeneration != 0 &&
       Content::LiveDiscRequestGeneration(initialSceneRequest) ==
           initialSceneGeneration) {
@@ -691,12 +693,13 @@ bool DrainMapLoadingLive() {
 }
 
 bool ResetMapLoadingModuleData() {
-  if (background.image != nullptr || background.request != nullptr ||
+  if (legacyBackground.image != nullptr ||
+      legacyBackground.request != nullptr ||
       initialSceneDestination != nullptr || initialSceneRequest != nullptr) {
     Refuse("Reset", "drain map loads before restoring module data");
     return false;
   }
-  background = {};
+  legacyBackground = {};
   legacyAreaSelection = {};
   return true;
 }
