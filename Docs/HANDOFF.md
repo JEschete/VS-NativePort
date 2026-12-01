@@ -1,4 +1,4 @@
-﻿# Current Handoff
+# Current Handoff
 
 ## Current state
 
@@ -21,7 +21,7 @@ None.
 
 ## Next
 
-[#209](https://github.com/JEschete/VS-NativePort/issues/209), step 35 of #217 (layered GIM artwork), unless #4's
+[#203](https://github.com/JEschete/VS-NativePort/issues/203), step 16 of #217 (actor shapes), unless #4's
 maintained-code priorities say otherwise.
 
 ## Open limits
@@ -32,12 +32,15 @@ maintained-code priorities say otherwise.
   - The live game-memory inventory is still PS1-shaped `InventoryContents`, which menus, loot staging, the workshop,
     battle equipment reads and the storage chest's container save read directly.
   - The step-15 `CAPACITY`/`NARROW-ID` hazard rows stay open with those records.
+  - The eight material kinds and the signed-byte workshop results stay refused beyond their limits.
 - [#540](https://github.com/JEschete/VS-NativePort/issues/540): AI states, room AI storage and the arena orbit still live
   in the game heap behind slot-indexed globals.
 - [#541](https://github.com/JEschete/VS-NativePort/issues/541): hit-resolution scratch and the damage calculators' live
   action-state and stat bindings.
 - [#488](https://github.com/JEschete/VS-NativePort/issues/488): the overlay arena keeps the original's overlapping slot
   offsets (EC-05).
+- After a soft reset, re-entered prologue captures differ from the first run in an animated sprite and background
+  effect pixels while the event VM timeline matches exactly; this is presentation timing outside the VM.
 - Release Desktop builds write no frame trace or detailed log by design (`kEnableDetailedGameLogging`), so Release
   controller evidence is files and captures.
 
