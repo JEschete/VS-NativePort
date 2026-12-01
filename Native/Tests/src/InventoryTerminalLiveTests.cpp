@@ -483,6 +483,31 @@ TEST_CASE("F02636 only MENU3 reload clears the live exit countdown",
   CHECK(VS::Menu::Framework::menuState.control.current_menu == kBattleMenu);
 }
 
+TEST_CASE("Inventory framework path retains its screen state across frames",
+          "[inventory-terminal-live][menu-screen]") {
+  TerminalFixture fixture;
+  constexpr int kStateIndex = 0;
+  struct ScreenCleanup {
+    ~ScreenCleanup() { framework::DestroyLiveMenuScreens(); }
+  } cleanup;
+  ValueRestore<char> saved_submenu{framework::submenuStates[kStateIndex]};
+  framework::submenuStates[kStateIndex] = kContainerReturn;
+  framework::menuState.control.return_state = 1;
+
+  REQUIRE(framework::RunLiveSubmenu(
+              static_cast<int>(framework::Submenu::kInventory), kStateIndex) ==
+          0);
+  REQUIRE(framework::submenuStates[kStateIndex] == kInventoryCountdown);
+  bool remained_active = true;
+  for (int frame = 0; frame < 10; ++frame) {
+    const int result = framework::RunLiveSubmenu(
+        static_cast<int>(framework::Submenu::kInventory), kStateIndex);
+    remained_active = remained_active && result == 0;
+  }
+  CHECK(remained_active);
+  CHECK(framework::submenuStates[kStateIndex] == kInventoryCountdown);
+}
+
 TEST_CASE("Loot terminal module entries retain their distinct call shapes",
           "[loot-terminal-live][F02843][F02844][F02845][F02864][F02865]") {
   CHECK(IsBound(kLootModule, 0x801066CC, &loot::UpdateLiveInventoryTransition));

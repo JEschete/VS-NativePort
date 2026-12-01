@@ -4,6 +4,8 @@
 #include <span>
 
 namespace VS::Menu::Inventory {
+struct InventoryScreenState;
+
 // MENUB.PRG's 644-byte menuText asset (module-relative +0x7A80).
 // The accessor loads it on first use after a cold reset unless already bound.
 // The bytes are checked and copied, not borrowed.
@@ -18,6 +20,8 @@ int UpdateLiveItemList(int initialize);
 int UpdateLiveLootItemList(int initialize);
 void UpdateLiveMiscItemShortcut(int initialize);
 int UpdateLiveInventoryScreen(unsigned char* step);
+int UpdateLiveOwnedInventoryScreen(InventoryScreenState& screen,
+                                   unsigned char* step);
 
 // Each overlay restores its own file-backed controller state.
 void ResetInventoryTerminalModuleData();

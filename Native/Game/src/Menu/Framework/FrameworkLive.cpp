@@ -66,6 +66,7 @@
 #include "Menu/Framework/ItemRowsLive.hpp"
 #include "Menu/Framework/Menus.hpp"
 #include "Menu/Inventory/Inventory.hpp"
+#include "Menu/Inventory/InventoryTerminal.hpp"
 #include "Menu/Inventory/InventoryTerminalLive.hpp"
 #include "Menu/Inventory/ItemList.hpp"
 #include "Menu/Loot/LootTerminalLive.hpp"
@@ -323,6 +324,7 @@ State frameworkState;
 OwnedScreen<break_arts::Screen> breakArtsScreen;
 OwnedScreen<Magic::ScreenState> magicScreen;
 OwnedScreen<BattleAbilities::AbilityScreenState> battleAbilitiesScreen;
+OwnedScreen<Inventory::InventoryScreenState> inventoryScreen;
 OwnedScreen<Options::Screen> optionsScreen;
 OwnedScreen<Rename::Screen> renameScreen;
 OwnedScreen<BattleAbilities::UnlockNotificationScreen> unlockNotificationScreen;
@@ -582,6 +584,7 @@ void ResetLoadedSubmenu(int lba) {
       VS::Boot::ResetMenu2Statics();
       break;
     case Locate("MENU/MENU3.PRG").lba:
+      inventoryScreen.Destroy();
       VS::Boot::ResetMenu3Statics();
       break;
     case Locate("MENU/MENU4.PRG").lba:
@@ -1161,6 +1164,26 @@ class LiveHost final : public Host {
       Context context{.state = frameworkState, .host = *this, .tables = tables};
       return RunOwnedBattleAbilitiesScreen(state_index, context);
     }
+    if (submenu == Submenu::kInventory) {
+      const auto index =
+          static_cast<std::size_t>(state_index & kSubmenuStateMask);
+      char& entry_state = submenuStates[index];
+      Inventory::InventoryScreenState* current = inventoryScreen.Get();
+      if (current == nullptr) current = &inventoryScreen.Enter();
+      int result = 0;
+      {
+        const CallOutScope scope;
+        result = Inventory::UpdateLiveOwnedInventoryScreen(
+            *current, reinterpret_cast<unsigned char*>(&entry_state));
+      }
+      frameworkState.submenu_states[index] = Byte(entry_state);
+      if (result != 0) {
+        entry_state = 0;
+        frameworkState.submenu_states[index] = 0;
+        inventoryScreen.Destroy();
+      }
+      return result;
+    }
     return std::nullopt;
   }
 
@@ -1598,6 +1621,7 @@ void DestroyLiveMenuScreens() {
   breakArtsScreen.Destroy();
   magicScreen.Destroy();
   battleAbilitiesScreen.Destroy();
+  inventoryScreen.Destroy();
   optionsScreen.Destroy();
   renameScreen.Destroy();
   unlockNotificationScreen.Destroy();

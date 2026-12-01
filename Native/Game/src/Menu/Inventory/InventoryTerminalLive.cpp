@@ -103,7 +103,7 @@ struct ContextState {
 };
 std::array<ContextState, kContextCount> contexts;
 MiscShortcutState miscShortcut;
-InventoryScreenState inventoryScreen;
+InventoryScreenState legacyInventoryScreen;
 LootInventoryText lootText;
 std::uint64_t refusals = 0;
 
@@ -968,16 +968,20 @@ void UpdateLiveMiscItemShortcut(int initialize) {
 }
 // decomp: vs_menu3_exec (src/MENU/MENU3.PRG/16C.c:1236).
 int UpdateLiveInventoryScreen(unsigned char* step) {
+  return UpdateLiveOwnedInventoryScreen(legacyInventoryScreen, step);
+}
+int UpdateLiveOwnedInventoryScreen(InventoryScreenState& screen,
+                                   unsigned char* step) {
   if (step == nullptr) Refuse("inventory screen without a menu state");
   return Execute(ItemRowsContext::kItemMenu, Controller::kScreen,
                  [&](auto& host, auto&) {
-                   return UpdateInventoryScreen(inventoryScreen, *step, host);
+                   return UpdateInventoryScreen(screen, *step, host);
                  });
 }
 void ResetInventoryTerminalModuleData() {
   RequireIdleContext(contexts[0]);
   contexts[0] = {};
-  inventoryScreen = {};
+  legacyInventoryScreen = {};
 }
 void ResetLootInventoryTerminalModuleData() {
   RequireIdleContext(contexts[1]);
@@ -995,7 +999,7 @@ void ResetInventoryTerminalSession() {
   }
   contexts = {};
   miscShortcut = {};
-  inventoryScreen = {};
+  legacyInventoryScreen = {};
   lootText = {};
 }
 std::uint64_t InventoryTerminalLiveRefusalCount() noexcept { return refusals; }
