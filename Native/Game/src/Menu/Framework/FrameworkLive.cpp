@@ -337,7 +337,9 @@ struct DataMenuScreenInstance {
 OwnedScreen<DataMenuScreenInstance> dataMenuScreen;
 struct GameOverScreenInstance {
   VS::Menu::Files::GameOverScreen screen{};
+  VS::Menu::Files::State state{};
   VS::Menu::Files::GameOverLiveResources resources{};
+  VS::Game::Save::FileMenuLiveResources picker{};
 };
 OwnedScreen<GameOverScreenInstance> gameOverScreen;
 
@@ -366,6 +368,9 @@ void DestroyGameOverScreen() {
     VS::Core::LogError("menu.framework",
                        "Game Over resource cleanup refused during teardown");
     std::abort();
+  }
+  if (current != nullptr) {
+    VS::Game::Save::ResetFileMenuSession(current->picker);
   }
   gameOverScreen.Destroy();
 }
@@ -506,8 +511,8 @@ int RunOwnedGameOverScreen(int state_index) {
     current->screen.step = Byte(state);
   }
   const CallOutScope scope;
-  const int result =
-      VS::Menu::Files::UpdateLiveGameOver(current->screen, current->resources);
+  const int result = VS::Menu::Files::UpdateLiveGameOver(
+      current->screen, current->state, current->picker, current->resources);
   state = Char(current->screen.step);
   return result;
 }
@@ -553,6 +558,7 @@ void ResetLoadedSubmenu(int lba) {
       break;
     case Locate("MENU/MENU7.PRG").lba:
       DestroyDataMenuScreen();
+      DestroyGameOverScreen();
       break;
     case Locate("MENU/MENUF.PRG").lba:
       VS::Boot::ResetMenufStatics();

@@ -28,8 +28,10 @@ struct GameOverLiveResources {
 int UpdateLiveDataMenu(DataMenuScreen& screen, State& state,
                        VS::Game::Save::FileMenuLiveResources& resources);
 // MENU7.PRG vs_menu7_gameOver (260.c:3603) over an owned screen and resources.
-int UpdateLiveGameOver(GameOverScreen& screen,
-                       GameOverLiveResources& resources);
+int UpdateLiveGameOver(
+    GameOverScreen& screen, State& state,
+    VS::Game::Save::FileMenuLiveResources& file_menu_resources,
+    GameOverLiveResources& resources);
 // Cancels pending reads before releasing the screen's image and request.
 bool CleanupLiveGameOverResources(GameOverLiveResources& resources);
 // MENU7.PRG _promptYesNo (260.c:3727) over the live State.

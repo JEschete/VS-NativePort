@@ -959,10 +959,13 @@ int UpdateLiveDataMenu(DataMenuScreen& screen, State& state,
   return UpdateDataMenu(context, screen);
 }
 
-int UpdateLiveGameOver(GameOverScreen& screen,
-                       GameOverLiveResources& resources) {
-  LiveHost host(&resources);
-  Context context{.state = filesState, .host = host};
+int UpdateLiveGameOver(
+    GameOverScreen& screen, State& state,
+    VS::Game::Save::FileMenuLiveResources& file_menu_resources,
+    GameOverLiveResources& resources) {
+  file_menu_resources.files_state = &state;
+  LiveHost host(&resources, &file_menu_resources, &state);
+  Context context{.state = state, .host = host};
   return UpdateGameOver(context, screen);
 }
 
