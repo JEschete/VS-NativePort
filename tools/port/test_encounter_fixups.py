@@ -3989,6 +3989,7 @@ int func_800F9800(void) {
         self.assertGreaterEqual(framework.count("DestroyGameOverScreen();"), 2)
         self.assertIn(
             "structDataMenuScreenInstance{VS::Menu::Files::DataMenuScreenscreen{};"
+            "VS::Menu::Files::Statestate{};"
             "VS::Game::Save::FileMenuLiveResourcespicker{};};",
             framework,
         )
@@ -3998,7 +3999,7 @@ int func_800F9800(void) {
             framework,
         )
         self.assertIn(
-            "UpdateLiveDataMenu(current->screen,current->picker);"
+            "UpdateLiveDataMenu(current->screen,current->state,current->picker);"
             "*bytes=Char(current->screen.step);if(result!=0){DestroyDataMenuScreen();}",
             framework,
         )

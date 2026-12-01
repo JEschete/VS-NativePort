@@ -903,10 +903,10 @@ auto WithLiveContext(Function&& function) {
 }
 }  // namespace
 
-int UpdateLiveDataMenu(DataMenuScreen& screen,
+int UpdateLiveDataMenu(DataMenuScreen& screen, State& state,
                        VS::Game::Save::FileMenuLiveResources& resources) {
   LiveHost host(nullptr, &resources);
-  Context context{.state = filesState, .host = host};
+  Context context{.state = state, .host = host};
   return UpdateDataMenu(context, screen);
 }
 

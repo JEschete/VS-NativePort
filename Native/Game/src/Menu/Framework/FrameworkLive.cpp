@@ -331,6 +331,7 @@ struct ManualScreenInstance {
 OwnedScreen<ManualScreenInstance> manualScreen;
 struct DataMenuScreenInstance {
   VS::Menu::Files::DataMenuScreen screen{};
+  VS::Menu::Files::State state{};
   VS::Game::Save::FileMenuLiveResources picker{};
 };
 OwnedScreen<DataMenuScreenInstance> dataMenuScreen;
@@ -1097,8 +1098,8 @@ class LiveHost final : public Host {
           current = &dataMenuScreen.Enter();
           current->screen.step = static_cast<std::uint8_t>(*bytes);
         }
-        const int result = VS::Menu::Files::UpdateLiveDataMenu(current->screen,
-                                                               current->picker);
+        const int result = VS::Menu::Files::UpdateLiveDataMenu(
+            current->screen, current->state, current->picker);
         *bytes = Char(current->screen.step);
         if (result != 0) {
           DestroyDataMenuScreen();
