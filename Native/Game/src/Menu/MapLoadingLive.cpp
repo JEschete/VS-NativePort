@@ -299,9 +299,9 @@ class LiveBackground final : public BackgroundLoadHost {
 
 class LiveSceneMap final : public SceneMapHost {
  public:
-  LiveSceneMap(MapInitialSceneRead& state, bool legacy,
+  LiveSceneMap(MapInitialSceneRead& state, SceneMapView& view, bool legacy,
                Framework::Context* context = nullptr)
-      : state_(state), legacy_(legacy), context_(context) {}
+      : state_(state), view_(view), legacy_(legacy), context_(context) {}
 
   bool HasSceneBuffer() override { return VS::Battle::sceneBuffer != nullptr; }
   std::uint16_t CameraYaw() override {
@@ -358,6 +358,7 @@ class LiveSceneMap final : public SceneMapHost {
   }
   std::int32_t InitialRoom() override { return LiveInitialRoomIndex(Scene()); }
   void CenterOnRoom(std::int32_t room) override {
+    view_.current_room = room;
     currentRoomIndex = room;
     LiveCenterOnRoom(Scene(), room);
   }
@@ -379,16 +380,17 @@ class LiveSceneMap final : public SceneMapHost {
 
  private:
   MapInitialSceneRead& state_;
+  SceneMapView& view_;
   bool legacy_;
   Framework::Context* context_;
 
   [[nodiscard]] static Field::MapScene* Scene() {
     return static_cast<Field::MapScene*>(VS::Battle::sceneBuffer);
   }
-  // The loaded scene's ARM file size (currentScene is checked
-  // before the read is polled).
-  [[nodiscard]] static std::size_t SceneBytes() {
-    return static_cast<std::size_t>(kSceneArmFiles[currentScene].size);
+  // The loaded scene's ARM file size (the owned view is checked before
+  // polling).
+  [[nodiscard]] std::size_t SceneBytes() const {
+    return static_cast<std::size_t>(kSceneArmFiles[view_.current_scene].size);
   }
 
   const VS::Content::DiscFile* file_ = nullptr;
@@ -448,24 +450,36 @@ AreaSelection legacyAreaSelection;
 
 int LoadSceneMapLive(Framework::Context* context,
                      MapScreenInstance* screen = nullptr) {
+  SceneMapView legacy_view{};
+  SceneMapView* view = &legacy_view;
+  if (screen != nullptr) {
+    if (!screen->menu_state_initialized) {
+      screen->menu = {.view = ViewOfGlobals(),
+                      .selected_map = chosenMap,
+                      .label_y = mapLabelY};
+      screen->menu_state_initialized = true;
+    }
+    view = &screen->menu.view;
+  } else {
+    legacy_view = ViewOfGlobals();
+  }
   if (VS::Battle::sceneBuffer != nullptr &&
-      (currentScene < 0 || currentScene >= kSceneCount)) {
+      (view->current_scene < 0 || view->current_scene >= kSceneCount)) {
     Refuse("LoadSceneMap", "scene outside the ARM files");
     return 0;
   }
   MapInitialSceneRead& state =
       screen != nullptr ? screen->initial_scene_read : legacyInitialSceneRead;
-  LiveSceneMap host(state, screen == nullptr, context);
-  SceneMapView view = ViewOfGlobals();
+  LiveSceneMap host(state, *view, screen == nullptr, context);
   std::uint8_t* paling = VS::State::stateFlags.map_paling;
   SceneMapProgress progress{
       .map_paling = {paling, static_cast<std::size_t>(kSceneCount)},
       .room_flags = static_cast<std::uint32_t>(
           VS::State::roomVisitProgress.room_flags[1])};
-  const SceneMapLoad result = LoadSceneMap(host, view, progress, SceneFiles());
+  const SceneMapLoad result = LoadSceneMap(host, *view, progress, SceneFiles());
   VS::State::roomVisitProgress.room_flags[1] =
       static_cast<int>(progress.room_flags);
-  StoreView(view);
+  StoreView(*view);
   if (result == SceneMapLoad::kRefused) {
     Refuse("LoadSceneMap", "scene outside the ARM files");
   }

@@ -1184,6 +1184,7 @@ bool OwnedSceneReadDrainsWithScreen() {
   map::MapScreenInstance screen;
   const int result = map::LiveLoadSceneMapOwned(nullptr, screen);
   const auto* const request = screen.initial_scene_read.request;
+  const std::int32_t scene = screen.menu.view.current_scene;
   const bool request_matches =
       request != nullptr &&
       screen.initial_scene_read.destination == VS::Battle::sceneBuffer &&
@@ -1192,9 +1193,15 @@ bool OwnedSceneReadDrainsWithScreen() {
       map::sceneCdQueueSlot == nullptr;
   const auto file =
       request != nullptr ? request->file : VS::Content::DiscFile{};
+  map::currentScene = -1;
+  const int resumed = map::LiveLoadSceneMapOwned(nullptr, screen);
+  const bool view_survived_global_poison =
+      resumed == 0 && screen.menu.view.current_scene == scene &&
+      map::currentScene == scene;
   const bool released = map::ReleaseMapScreenInstance(screen);
-  return result == 0 && request_matches && released &&
-         memory::GameHeap().Empty() && VS::Battle::sceneBuffer == nullptr &&
+  return result == 0 && request_matches && view_survived_global_poison &&
+         released && memory::GameHeap().Empty() &&
+         VS::Battle::sceneBuffer == nullptr &&
          map::sceneCdQueueSlot == nullptr && !HasPendingRead(file);
 }
 }  // namespace
