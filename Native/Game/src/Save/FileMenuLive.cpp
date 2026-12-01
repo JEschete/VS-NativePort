@@ -110,6 +110,8 @@ void Status(FileMenuLiveResources& picker, FileMenuScreen screen,
   picker.status_id = text;
   if (screen == FileMenuScreen::kTitle) {
     VS::Title::memoryCardMessage = nullptr;
+  } else if (picker.files_state != nullptr) {
+    picker.files_state->memory_card_message_offset.reset();
   } else {
     VS::Menu::Files::memoryCardMessage = nullptr;
   }
@@ -312,10 +314,14 @@ class LiveFileMenuHost final : public file_menu::FileMenuHost {
         VS::Menu::Files::ResetLiveElements(*picker_.files_state);
       } else {
         VS::Menu::Files::ResetLiveElements();
+        VS::Menu::Files::selectCursorXy = 0;
       }
-      VS::Menu::Files::selectCursorXy = 0;
     }
-    VS::Menu::Files::dataNotSaved = 0;
+    if (screen != FileMenuScreen::kTitle && picker_.files_state != nullptr) {
+      picker_.files_state->data_not_saved = 0;
+    } else {
+      VS::Menu::Files::dataNotSaved = 0;
+    }
   }
   void ShowStatus(FileMenuScreen screen, std::string_view text) override {
     Status(picker_, screen, text);

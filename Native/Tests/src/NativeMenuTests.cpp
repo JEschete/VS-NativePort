@@ -34,6 +34,8 @@
 #include "Items/Categories.hpp"
 #include "Items/InventoryLive.hpp"
 #include "Items/InventoryModel.hpp"
+#include "Menu/Files.hpp"
+#include "Menu/FilesLive.hpp"
 #include "Menu/FilesLiveState.hpp"
 #include "Save/FileMenuLive.hpp"
 #include "Save/NativeContainerLive.hpp"
@@ -124,6 +126,31 @@ struct MenuFixture {
     } catch (...) {
       std::abort();
     }
+  }
+};
+
+struct LegacyFileMenuState {
+  char message_marker = '\0';
+  char* message = VS::Menu::Files::memoryCardMessage;
+  int cursor = VS::Menu::Files::selectCursorXy;
+  char not_saved = VS::Menu::Files::dataNotSaved;
+  int progress = VS::Menu::Files::fileProgressCounter;
+  std::uint16_t transfer_target = VS::Title::transferProgressTarget;
+
+  LegacyFileMenuState() {
+    VS::Menu::Files::memoryCardMessage = &message_marker;
+    VS::Menu::Files::selectCursorXy = 81;
+    VS::Menu::Files::dataNotSaved = 1;
+    VS::Menu::Files::fileProgressCounter = 42;
+    VS::Title::transferProgressTarget = 0x1234;
+  }
+
+  ~LegacyFileMenuState() {
+    VS::Menu::Files::memoryCardMessage = message;
+    VS::Menu::Files::selectCursorXy = cursor;
+    VS::Menu::Files::dataNotSaved = not_saved;
+    VS::Menu::Files::fileProgressCounter = progress;
+    VS::Title::transferProgressTarget = transfer_target;
   }
 };
 
@@ -638,6 +665,43 @@ TEST_CASE("Data picker sessions own independent native resources",
   CHECK_FALSE(Save::FileMenuPresentation(first));
   CHECK(Save::FileMenuPresentation(second));
   Save::ResetFileMenuSession(second);
+}
+
+TEST_CASE("Data picker reset clears its owned card state", "[save-menu]") {
+  MenuFixture fixture;
+  VS::Menu::Files::State state;
+  state.memory_card_message_offset = 7;
+  state.cursor_position = 18;
+  state.data_not_saved = 1;
+  state.file_progress_counter = 29;
+  state.transfer_progress.target = 0x4321;
+  Save::FileMenuLiveResources picker;
+  picker.files_state = &state;
+  BeginDataPicker(picker);
+
+  CHECK_FALSE(state.memory_card_message_offset);
+  CHECK(state.cursor_position == 0);
+  CHECK(state.data_not_saved == 0);
+  CHECK(state.file_progress_counter == 0);
+  CHECK(state.transfer_progress.target == 0x180);
+  Save::ResetFileMenuSession(picker);
+}
+
+TEST_CASE("Data picker reset leaves shared card globals unchanged",
+          "[save-menu]") {
+  MenuFixture fixture;
+  LegacyFileMenuState legacy;
+  VS::Menu::Files::State state;
+  Save::FileMenuLiveResources picker;
+  picker.files_state = &state;
+  BeginDataPicker(picker);
+
+  CHECK(VS::Menu::Files::memoryCardMessage == &legacy.message_marker);
+  CHECK(VS::Menu::Files::selectCursorXy == 81);
+  CHECK(VS::Menu::Files::dataNotSaved == 1);
+  CHECK(VS::Menu::Files::fileProgressCounter == 42);
+  CHECK(VS::Title::transferProgressTarget == 0x1234);
+  Save::ResetFileMenuSession(picker);
 }
 
 TEST_CASE("Native clear saves require staged original ending inputs",

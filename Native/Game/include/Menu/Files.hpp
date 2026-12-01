@@ -244,6 +244,13 @@ struct State {
   bool container_data_empty = false;
   std::uint8_t backup_main_setting = 0;
   std::uint8_t screen_fade = 0;
+  // MENU7's _memoryCardMessage is held as a table offset; cursor, unsaved,
+  // progress and transfer values are owned with the screen as well.
+  std::optional<std::uint16_t> memory_card_message_offset;
+  std::int32_t cursor_position = 0;
+  std::uint8_t data_not_saved = 0;
+  std::int32_t file_progress_counter = 0;
+  TransferProgress transfer_progress{};
   // _selectCursorColor.
   std::uint8_t cursor_color = 0;
   // _printString's arrow animation.

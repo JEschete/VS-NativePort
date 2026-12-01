@@ -354,18 +354,30 @@ class LiveGpuHost : public Host {
   std::optional<Render::LivePacketQueue> queue_;
 };
 
-// The memory card, the save summaries and the MENU7.PRG message globals.
+// The memory card and save summaries, with legacy scalars or owned state.
 class LiveCardHost : public LiveGpuHost {
  public:
   explicit LiveCardHost(
-      VS::Game::Save::FileMenuLiveResources* file_menu_resources = nullptr)
-      : LiveGpuHost(file_menu_resources) {}
+      VS::Game::Save::FileMenuLiveResources* file_menu_resources = nullptr,
+      State* owned_state = nullptr)
+      : LiveGpuHost(file_menu_resources),
+        owned_state_(owned_state != nullptr
+                         ? owned_state
+                         : (file_menu_resources != nullptr
+                                ? file_menu_resources->files_state
+                                : nullptr)) {}
 
   std::span<const std::uint16_t> TextTable() override {
     return TableSpan(textTable);
   }
   void SetCardMessage(std::optional<std::uint16_t> offset) override {
-    memoryCardMessage = TableMessage(textTable, offset, *this);
+    char* const message = TableMessage(textTable, offset, *this);
+    if (owned_state_ != nullptr) {
+      owned_state_->memory_card_message_offset =
+          message != nullptr ? offset : std::nullopt;
+    } else {
+      memoryCardMessage = message;
+    }
   }
   int AdvanceCardReadiness(int port) override {
     return VS::Save::MemoryCard::AdvanceLiveCardReadiness(port);
@@ -381,41 +393,75 @@ class LiveCardHost : public LiveGpuHost {
     return containerStrings;
   }
   bool CardMessageIs(std::uint16_t offset) override {
+    if (owned_state_ != nullptr) {
+      return textTable != nullptr && offset < kTextTableHalfwords &&
+             owned_state_->memory_card_message_offset == offset;
+    }
     return textTable != nullptr && offset < kTextTableHalfwords &&
            memoryCardMessage == reinterpret_cast<char*>(textTable + offset);
   }
   std::span<const std::uint8_t> CardMessage() override {
-    if (memoryCardMessage == nullptr) {
+    char* message = memoryCardMessage;
+    if (owned_state_ != nullptr) {
+      if (!owned_state_->memory_card_message_offset) return {};
+      message = TableMessage(textTable,
+                             owned_state_->memory_card_message_offset, *this);
+    }
+    if (message == nullptr) {
       return {};
     }
-    const std::span<const std::uint8_t> text = TextTail(memoryCardMessage);
+    const std::span<const std::uint8_t> text = TextTail(message);
     if (text.empty()) {
       Refuse("memory-card message outside the MCMAN.BIN table");
     }
     return text;
   }
-  std::int32_t CursorPosition() override { return selectCursorXy; }
+  std::int32_t CursorPosition() override {
+    return owned_state_ != nullptr ? owned_state_->cursor_position
+                                   : selectCursorXy;
+  }
   void SetCursorPosition(std::int32_t position) override {
-    selectCursorXy = position;
+    if (owned_state_ != nullptr) {
+      owned_state_->cursor_position = position;
+    } else {
+      selectCursorXy = position;
+    }
   }
   std::uint8_t DataNotSaved() override {
+    if (owned_state_ != nullptr) return owned_state_->data_not_saved;
     return static_cast<std::uint8_t>(dataNotSaved);
   }
   void SetDataNotSaved(std::uint8_t not_saved) override {
-    dataNotSaved = static_cast<char>(not_saved);
+    if (owned_state_ != nullptr) {
+      owned_state_->data_not_saved = not_saved;
+    } else {
+      dataNotSaved = static_cast<char>(not_saved);
+    }
   }
-  std::int32_t ProgressCounter() override { return fileProgressCounter; }
+  std::int32_t ProgressCounter() override {
+    return owned_state_ != nullptr ? owned_state_->file_progress_counter
+                                   : fileProgressCounter;
+  }
   void SetProgressCounter(std::int32_t counter) override {
-    fileProgressCounter = counter;
+    if (owned_state_ != nullptr) {
+      owned_state_->file_progress_counter = counter;
+    } else {
+      fileProgressCounter = counter;
+    }
   }
   TransferProgress Transfer() override {
+    if (owned_state_ != nullptr) return owned_state_->transfer_progress;
     return {.position = VS::Title::transferProgressPosition,
             .previous = VS::Title::previousTransferProgress,
             .target = VS::Title::transferProgressTarget,
             .error_offset = VS::Title::saveTransferErrorOffset};
   }
   void SetTransferTarget(std::uint16_t target) override {
-    VS::Title::transferProgressTarget = target;
+    if (owned_state_ != nullptr) {
+      owned_state_->transfer_progress.target = target;
+    } else {
+      VS::Title::transferProgressTarget = target;
+    }
   }
 
   SlotSummary Summary(int slot) override {
@@ -506,6 +552,7 @@ class LiveCardHost : public LiveGpuHost {
   }
 
  private:
+  State* owned_state_ = nullptr;
   // One save image of the workspace over another (_rMemcpy of
   // (savedata_t*)_spmcimg + from); the images do not overlap.
   void MoveSaveImage(std::size_t to, std::size_t from) {
@@ -524,8 +571,9 @@ class LiveHost : public LiveCardHost {
  public:
   explicit LiveHost(
       GameOverLiveResources* game_over_resources = nullptr,
-      VS::Game::Save::FileMenuLiveResources* file_menu_resources = nullptr)
-      : LiveCardHost(file_menu_resources),
+      VS::Game::Save::FileMenuLiveResources* file_menu_resources = nullptr,
+      State* owned_state = nullptr)
+      : LiveCardHost(file_menu_resources, owned_state),
         game_over_resources_(game_over_resources),
         file_menu_resources_(file_menu_resources) {}
 
@@ -963,7 +1011,7 @@ void ResetLiveElements() {
 }
 
 void ResetLiveElements(State& state) {
-  LiveHost host;
+  LiveHost host(nullptr, nullptr, &state);
   Context context{.state = state, .host = host};
   ResetElements(context);
 }

@@ -1,10 +1,9 @@
 #pragma once
 // Hand-maintained (tools/port/owned.csv).
-// The file screens' storage other systems share: the container string table
-// the module data loader fills, the memory-card text, the unsaved-data flag,
-// the transfer counter, the select cursor and the title screen's buffer.
-// FilesLive.cpp defines them and hands the typed screens (Files.hpp) a view of
-// them.
+// Shared overlay assets and compatibility state for file-screen callers that
+// have not moved to an owned Files::State yet. FilesLive.cpp defines them;
+// MENU7's per-screen state keeps its mutable message, cursor, unsaved flag and
+// progress counter without using these globals.
 
 #include "Legacy/Psx.hpp"
 
