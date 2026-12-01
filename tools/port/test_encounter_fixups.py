@@ -3901,8 +3901,8 @@ int func_800F9800(void) {
             "else{owner_.request=Content::CompleteLiveRefusedDiscRequest(&file,owner_.buffer);}",
             time_attack_live,
         )
-        self.assertIn("LiveLoadhost(TimeAttackAsset::kResults);", time_attack_live)
-        self.assertIn("LiveLoadhost(TimeAttackAsset::kStart);", time_attack_live)
+        self.assertIn("LiveLoadhost(TimeAttackAsset::kResults,record);", time_attack_live)
+        self.assertIn("LiveLoadhost(TimeAttackAsset::kStart,record);", time_attack_live)
         gazette_live = "".join(
             (root / r"Native\Game\src\Menu\Score\GazetteTerminalLive.cpp").read_text(encoding="utf-8").split()
         )
