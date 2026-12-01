@@ -794,6 +794,10 @@ class TitleCardMessages : public Base {
 // the summaries, the card driver and the 0x7E sound group are shared.
 class TitleFilesLiveHost final : public TitleCardMessages<LiveHost> {
  public:
+  explicit TitleFilesLiveHost(
+      VS::Game::Save::FileMenuLiveResources* file_menu_resources = nullptr)
+      : file_menu_resources_(file_menu_resources) {}
+
   bool CardMessageIs(std::uint16_t offset) override {
     return VS::Title::saveMenuText != nullptr && offset < kTextTableHalfwords &&
            VS::Title::memoryCardMessage ==
@@ -826,7 +830,16 @@ class TitleFilesLiveHost final : public TitleCardMessages<LiveHost> {
   void SetProgressCounter(std::int32_t counter) override {
     VS::Title::transferProgressCounter = counter;
   }
-  void DrawFileOverlay() override { VS::Game::Save::DrawFileOverlay(true); }
+  void DrawFileOverlay() override {
+    if (file_menu_resources_ == nullptr) {
+      VS::Game::Save::DrawFileOverlay(true);
+    } else {
+      VS::Game::Save::DrawFileOverlay(*file_menu_resources_, true);
+    }
+  }
+
+ private:
+  VS::Game::Save::FileMenuLiveResources* file_menu_resources_;
 };
 
 // TITLE.PRG's file screen variables as their own State:
@@ -865,11 +878,18 @@ class TitleStateBinding {
 };
 
 template <typename Function>
-auto WithLiveTitleContext(Function&& function) {
-  TitleFilesLiveHost host;
+auto WithLiveTitleContext(
+    VS::Game::Save::FileMenuLiveResources* file_menu_resources,
+    Function&& function) {
+  TitleFilesLiveHost host(file_menu_resources);
   const TitleStateBinding binding;
   Context context{.state = titleState, .host = host};
   return function(context);
+}
+
+template <typename Function>
+auto WithLiveTitleContext(Function&& function) {
+  return WithLiveTitleContext(nullptr, function);
 }
 
 // TITLE.PRG's save search, display and clear-save reminder.
@@ -1039,6 +1059,14 @@ void ResetLiveTitleElements() {
 void DrawLiveTitleFrame(int frame_buffer) {
   WithLiveTitleContext(
       [frame_buffer](Context& context) { DrawFrame(context, frame_buffer); });
+}
+
+void DrawLiveTitleFrame(
+    int frame_buffer,
+    VS::Game::Save::FileMenuLiveResources& file_menu_resources) {
+  WithLiveTitleContext(&file_menu_resources, [frame_buffer](Context& context) {
+    DrawFrame(context, frame_buffer);
+  });
 }
 
 void DrawLiveTitleElement(Element& element) {

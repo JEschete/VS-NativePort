@@ -11,6 +11,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <optional>
 #include <span>
 #include <string_view>
 
@@ -365,10 +366,10 @@ class LiveHost final : public Host {
   }
   void ResetFileElements() override { Menu::Files::ResetLiveTitleElements(); }
   int UpdateLoadMenu(int init) override {
-    return Menu::UpdateLiveLoadMenu(init);
+    return Menu::UpdateLiveLoadMenu(init, file_menu_resources_);
   }
   int UpdateSaveMenu(int init) override {
-    return Menu::UpdateLiveSaveMenu(init);
+    return Menu::UpdateLiveSaveMenu(init, file_menu_resources_);
   }
   void ShowSavePrompt() override {
     if (VS::Title::saveMenuText == nullptr) {
@@ -383,11 +384,18 @@ class LiveHost final : public Host {
   }
   void DrawFileBackground() override { Menu::Files::DrawLiveBackground(); }
   void DrawFileFrame() override {
-    Menu::Files::DrawLiveTitleFrame(VS::Menu::Files::frameBuf);
+    Menu::Files::DrawLiveTitleFrame(VS::Menu::Files::frameBuf,
+                                    file_menu_resources_);
   }
   void DrawExitFade() override { Menu::Files::DrawLiveExitFade(); }
 
-  void ResetSession() override { VS::Game::Save::ResetSession(); }
+  void ResetFileMenuResources() {
+    VS::Game::Save::ResetFileMenuSession(file_menu_resources_);
+  }
+  void ResetSession() override {
+    ResetFileMenuResources();
+    VS::Game::Save::ResetSession();
+  }
   void ClearStateFlags() override {
     std::memset(&VS::State::stateFlags, 0, sizeof VS::State::stateFlags);
   }
@@ -461,22 +469,40 @@ class LiveHost final : public Host {
       VS::State::savedEntryDoor.destination_room_id = plan.destination->room;
     }
   }
+
+ private:
+  VS::Game::Save::FileMenuLiveResources file_menu_resources_{};
 };
 
-State titleMenuState{};
-LiveHost titleMenuHost;
+struct TitleScreenInstance {
+  State menu{};
+  LiveHost host{};
+};
+
+TitleScreenInstance& LiveTitleScreen() {
+  static std::optional<TitleScreenInstance> screen;
+  if (!screen) {
+    screen.emplace();
+  }
+  return *screen;
+}
 }  // namespace
 
 int RunLive() {
-  Context context{.state = titleMenuState, .host = titleMenuHost};
-  return Run(context);
+  TitleScreenInstance& screen = LiveTitleScreen();
+  Context context{.state = screen.menu, .host = screen.host};
+  const int result = Run(context);
+  screen.host.ResetFileMenuResources();
+  return result;
 }
 
-void InitializeLiveNewGameData() { InitializeNewGameData(titleMenuHost); }
+void InitializeLiveNewGameData() {
+  InitializeNewGameData(LiveTitleScreen().host);
+}
 
-void PrepareLiveExit(int cause) { PrepareExit(titleMenuHost, cause); }
+void PrepareLiveExit(int cause) { PrepareExit(LiveTitleScreen().host, cause); }
 
-State& LiveTitleState() { return titleMenuState; }
+State& LiveTitleState() { return LiveTitleScreen().menu; }
 
-Host& LiveTitleHost() { return titleMenuHost; }
+Host& LiveTitleHost() { return LiveTitleScreen().host; }
 }  // namespace VS::Title

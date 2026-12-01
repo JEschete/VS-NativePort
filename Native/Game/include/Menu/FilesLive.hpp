@@ -88,6 +88,9 @@ void DrawLiveExitFade();
 void ResetLiveTitleElements();
 // _drawFileMenu (22C.c:1784) over the title's elements.
 void DrawLiveTitleFrame(int frame_buffer);
+void DrawLiveTitleFrame(
+    int frame_buffer,
+    VS::Game::Save::FileMenuLiveResources& file_menu_resources);
 // _drawFileMenuElement (22C.c:1601) of an element outside the title's table.
 void DrawLiveTitleElement(Element& element);
 // _initFileMenuElement (22C.c:1332) with MCMAN.BIN text at `text_offset`

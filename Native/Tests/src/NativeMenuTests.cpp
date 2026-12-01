@@ -463,6 +463,12 @@ void BeginOwnedContainerPicker(Save::FileMenuLiveResources& picker) {
   REQUIRE(Save::SelectContainer(0, picker) == 0);
 }
 
+void BeginOwnedTitlePicker(Save::FileMenuLiveResources& picker) {
+  REQUIRE(VS::Menu::UpdateLiveLoadMenu(2, picker) == 0);
+  Buttons(0);
+  REQUIRE(VS::Menu::UpdateLiveLoadMenu(0, picker) == 0);
+}
+
 void CheckContainerTail(const VS::Items::ContainerData* bank) {
   CHECK(VS::Game::Save::ContainerData() == bank);
   CHECK(VS::Game::Save::ContainerData()->misc[255].id == 308);
@@ -623,6 +629,34 @@ TEST_CASE("Container picker sessions stay with their supplied owners",
     FAIL("Both owned container picker presentations should be active");
     return;
   }
+  CHECK(first_screen->selected_row == 2);
+  CHECK(second_screen->selected_row == 1);
+  CHECK(first_screen->files.front().slot == 17);
+  CHECK(second_screen->files.front().slot == 29);
+  CHECK_FALSE(Save::FileMenuPresentation());
+}
+
+TEST_CASE("Title picker sessions stay with their supplied owners",
+          "[save-menu]") {
+  MenuFixture fixture;
+  Save::FileMenuLiveResources first;
+  Save::FileMenuLiveResources second;
+
+  BeginOwnedTitlePicker(first);
+  BeginOwnedTitlePicker(second);
+
+  first.session.menu.row = 2;
+  second.session.menu.row = 1;
+  first.files[0].slot = 17;
+  second.files[0].slot = 29;
+  const auto first_screen = Save::FileMenuPresentation(first);
+  const auto second_screen = Save::FileMenuPresentation(second);
+  if (!first_screen || !second_screen) {
+    FAIL("Both owned title picker presentations should be active");
+    return;
+  }
+  CHECK(first_screen->title);
+  CHECK(second_screen->title);
   CHECK(first_screen->selected_row == 2);
   CHECK(second_screen->selected_row == 1);
   CHECK(first_screen->files.front().slot == 17);

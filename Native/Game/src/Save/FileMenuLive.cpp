@@ -687,9 +687,19 @@ int UpdateLiveDataLoadMenu(int init_fadeout,
 int UpdateLiveLoadMenu(int init_fadeout) {
   return VS::Game::Save::RunPicker(Files::UpdateLoadMenu, init_fadeout);
 }
+int UpdateLiveLoadMenu(int init_fadeout,
+                       VS::Game::Save::FileMenuLiveResources& resources) {
+  return VS::Game::Save::RunPicker(Files::UpdateLoadMenu, init_fadeout,
+                                   resources);
+}
 // F03634 _showSaveMenu, TITLE/TITLE.PRG/22C.c:2880; clear-save gate only.
 int UpdateLiveSaveMenu(int init_state) {
   return VS::Game::Save::RunPicker(Files::UpdateSaveMenu, init_state);
+}
+int UpdateLiveSaveMenu(int init_state,
+                       VS::Game::Save::FileMenuLiveResources& resources) {
+  return VS::Game::Save::RunPicker(Files::UpdateSaveMenu, init_state,
+                                   resources);
 }
 std::string_view LiveFileMenuStatusId() {
   return VS::Game::Save::DefaultPicker().status_id;

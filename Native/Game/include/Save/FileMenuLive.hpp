@@ -52,7 +52,11 @@ int UpdateLiveDataLoadMenu(int init_fadeout);
 int UpdateLiveDataLoadMenu(int init_fadeout,
                            VS::Game::Save::FileMenuLiveResources& resources);
 int UpdateLiveLoadMenu(int init_fadeout);
+int UpdateLiveLoadMenu(int init_fadeout,
+                       VS::Game::Save::FileMenuLiveResources& resources);
 int UpdateLiveSaveMenu(int init_state);
+int UpdateLiveSaveMenu(int init_state,
+                       VS::Game::Save::FileMenuLiveResources& resources);
 // Owned session selection, empty after exit/reset. No encoded footer buffer.
 [[nodiscard]] std::string_view LiveFileMenuStatusId();
 }  // namespace VS::Menu
