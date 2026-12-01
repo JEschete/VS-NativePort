@@ -464,4 +464,24 @@ TEST_CASE("The live room step follows the ARM scene's name links",
   nav::LiveSelectAdjacentVisitedRoom(1);
   CHECK(nav::currentRoomIndex == 0);
 }
+
+TEST_CASE(
+    "Owned live room step uses its current room without changing the global",
+    "[map-navigation][map-navigation-live]") {
+  LiveMapState state;
+  SceneImage scene = MakeScene(
+      {{}, {}}, {{.visited = 1}, {.visited = 1}},
+      {{.previous = 0, .next = 0}, {.previous = 1, .next = 1}}, kSceneBytes);
+  LiveMapState::UseMinimap(scene);
+  nav::currentRoomIndex = 1;
+  auto* const room_names = reinterpret_cast<VS::Field::MapRoomName*>(
+      scene.bytes.data() + scene.names);
+
+  const auto selected = nav::LiveSelectAdjacentVisitedRoomOwned(
+      VS::Field::roomData.minimap_scene, 0, 1, room_names);
+
+  REQUIRE(selected.has_value());
+  CHECK(*selected == 0);
+  CHECK(nav::currentRoomIndex == 1);
+}
 }  // namespace

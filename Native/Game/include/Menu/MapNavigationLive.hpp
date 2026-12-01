@@ -4,10 +4,13 @@
 // (VS::Battle::sceneBuffer, sized by kSceneArmFiles) or the room's
 // minimap scene, centerPoint, currentRoomIndex,
 // isCurrentScene and the legacy roomNamesTable. Owned Map navigation receives
-// its center offset and room-name records from its screen instance. Each legacy
-// entry keeps its original call shape. A scene that is neither buffer, a room
-// record or vertex block outside it and a room index outside the scene are
-// refused and logged, where the original reads or writes unchecked.
+// its center offset, current room and room-name records from its screen
+// instance. Each legacy entry keeps its original call shape. A scene that is
+// neither buffer, a room record or vertex block outside it and a room index
+// outside the scene are refused and logged, where the original reads or writes
+// unchecked.
+
+#include <optional>
 
 #include "Menu/MapNavigation.hpp"
 
@@ -29,8 +32,11 @@ void LiveAnimateCenteringOwned(Field::MapScene* scene, MapPoint& center);
 void LiveScaleRoomVertices(Field::MapScene* scene, int factor);
 // A missing or empty minimap scene is refused and matches no room.
 int LiveInitialRoomIndex(Field::MapScene* scene);
-// A refused step leaves currentRoomIndex unchanged.
+// The legacy adapter reads and updates currentRoomIndex.
 void LiveSelectAdjacentVisitedRoom(int search_forward);
-void LiveSelectAdjacentVisitedRoomOwned(int search_forward,
-                                        Field::MapRoomName* room_names);
+// The owned step returns its selection and does not read or write
+// currentRoomIndex.
+[[nodiscard]] std::optional<std::int32_t> LiveSelectAdjacentVisitedRoomOwned(
+    Field::MapScene* scene, std::int32_t current_room,
+    std::int32_t search_forward, Field::MapRoomName* room_names);
 }  // namespace VS::Menu::map

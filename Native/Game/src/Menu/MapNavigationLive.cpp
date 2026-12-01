@@ -365,14 +365,18 @@ int LiveInitialRoomIndex(Field::MapScene* scene) {
 // decomp: MENU5.PRG updateRoomIndex (src/MENU/MENU5.PRG/4D8.c:1867; was
 // _updateRoomIndex).
 void LiveSelectAdjacentVisitedRoom(int search_forward) {
-  LiveSelectAdjacentVisitedRoomOwned(search_forward, roomNamesTable);
+  const auto selected = LiveSelectAdjacentVisitedRoomOwned(
+      static_cast<Field::MapScene*>(VS::Battle::sceneBuffer), currentRoomIndex,
+      search_forward, roomNamesTable);
+  if (selected.has_value()) currentRoomIndex = *selected;
 }
 
-void LiveSelectAdjacentVisitedRoomOwned(int search_forward,
-                                        Field::MapRoomName* room_names) {
+std::optional<std::int32_t> LiveSelectAdjacentVisitedRoomOwned(
+    Field::MapScene* scene, std::int32_t current_room,
+    std::int32_t search_forward, Field::MapRoomName* room_names) {
   constexpr std::string_view kCall = "SelectAdjacentVisitedRoom";
-  const auto live = LiveSceneOf(kCall, VS::Battle::sceneBuffer);
-  if (!live.has_value()) return;
+  const auto live = LiveSceneOf(kCall, scene);
+  if (!live.has_value()) return std::nullopt;
   const auto* names = reinterpret_cast<const std::byte*>(room_names);
   const std::byte* scene_begin = live->bytes.data();
   const std::byte* scene_end = scene_begin + live->bytes.size();
@@ -380,7 +384,7 @@ void LiveSelectAdjacentVisitedRoomOwned(int search_forward,
       live->room_count > static_cast<std::size_t>(scene_end - names) /
                              Field::kMapSceneRoomNameBytes) {
     Refuse(kCall, "room names outside the scene");
-    return;
+    return std::nullopt;
   }
   const std::span<const std::byte> name_bytes{
       names, live->room_count * Field::kMapSceneRoomNameBytes};
@@ -393,12 +397,12 @@ void LiveSelectAdjacentVisitedRoomOwned(int search_forward,
   }
   LiveMapNavigationHost host;
   const auto selected = SelectAdjacentVisitedRoom(
-      host, links, RoomsOf(live->bytes, live->room_count), currentRoomIndex,
+      host, links, RoomsOf(live->bytes, live->room_count), current_room,
       search_forward);
   if (!selected.has_value()) {
     Refuse(kCall, "a link leaves the rooms or no room is visited");
-    return;
+    return std::nullopt;
   }
-  currentRoomIndex = *selected;
+  return selected;
 }
 }  // namespace VS::Menu::map

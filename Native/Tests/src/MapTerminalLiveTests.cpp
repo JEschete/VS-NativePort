@@ -892,6 +892,35 @@ TEST_CASE("Owned Map controls keep slide offsets on each screen view",
   CHECK(map::uiAnimationState == 9);
 }
 
+TEST_CASE("Owned Map room stepping uses its view's current room",
+          "[map-terminal-integration][map-terminal-framework][F04151]") {
+  LiveWorld world(true);
+  map::MapScreenInstance screen;
+  REQUIRE(StartOwnedScreen(world, screen));
+  auto* const scene =
+      static_cast<VS::Field::MapScene*>(VS::Battle::sceneBuffer);
+  REQUIRE(scene != nullptr);
+  REQUIRE(scene->room_count > 1);
+  auto* const records = reinterpret_cast<VS::Field::MapRoomRecord*>(
+      reinterpret_cast<std::byte*>(scene) + VS::Field::kMapSceneHeaderBytes);
+  REQUIRE(screen.room_names != nullptr);
+  records[0].visited = 1;
+  records[1].visited = 1;
+  screen.room_names[0].next = 0;
+  screen.room_names[1].next = 1;
+  screen.menu.view.current_room = 0;
+  map::currentRoomIndex = 1;
+
+  world.ResetFrame();
+  framework::UpdateLiveScreen();
+  VS::Input::buttonRepeat = static_cast<int>(map::MapButton::kR1);
+  REQUIRE(map::LiveUpdateOwnedScreen(screen) == 0);
+
+  CHECK(screen.menu.view.current_room == 0);
+  CHECK(map::currentRoomIndex == 0);
+  CompleteOwnedScreen(world, screen);
+}
+
 TEST_CASE(
     "Actual chooser cancellation preserves its scene and distinct destinations",
     "[map-terminal][map-terminal-live][F04151]") {

@@ -494,13 +494,14 @@ class LiveMapMenu final : public MapMenuHost {
   std::int32_t SelectRoom(std::int32_t direction,
                           std::int32_t current) override {
     state_.view.current_room = current;
-    Call([&] {
-      if (owns_state_) {
-        LiveSelectAdjacentVisitedRoomOwned(direction, screen_.room_names);
-      } else {
-        LiveSelectAdjacentVisitedRoom(direction);
-      }
-    });
+    if (owns_state_) {
+      const auto selected = LiveSelectAdjacentVisitedRoomOwned(
+          static_cast<Field::MapScene*>(VS::Battle::sceneBuffer), current,
+          direction, screen_.room_names);
+      if (selected.has_value()) state_.view.current_room = *selected;
+    } else {
+      Call([&] { LiveSelectAdjacentVisitedRoom(direction); });
+    }
     return state_.view.current_room;
   }
   void SetCenterTarget(std::int32_t room) override {
