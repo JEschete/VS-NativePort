@@ -36,6 +36,8 @@ struct MapScreenInstance {
   MapScreenState screen;
   MapScreenResources resources;
   PendingSceneRead pending_scene;
+  MapMenuState menu;
+  bool menu_state_initialized = false;
   std::uint8_t step = 0;
 };
 

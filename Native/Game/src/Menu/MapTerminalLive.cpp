@@ -437,11 +437,12 @@ class LiveMapMenu final : public MapMenuHost {
   MapScreenInstance& screen_;
 };
 
-int UpdateMapMenuLive(MapScreenInstance& screen);
+int UpdateMapMenuLive(MapScreenInstance& screen, bool owns_menu_state);
 
 class LiveScreen final : public MapScreenHost {
  public:
-  explicit LiveScreen(MapScreenInstance& screen) : screen_(screen) {}
+  LiveScreen(MapScreenInstance& screen, bool owns_menu_state)
+      : screen_(screen), owns_menu_state_(owns_menu_state) {}
 
   bool CaptureBackground() override {
     MapScreenResources& resources = screen_.resources;
@@ -480,7 +481,9 @@ class LiveScreen final : public MapScreenHost {
   std::int32_t MenuRowsIdle() override {
     return Framework::AreLiveMenuRowsIdle();
   }
-  std::int32_t UpdateMenu() override { return UpdateMapMenuLive(screen_); }
+  std::int32_t UpdateMenu() override {
+    return UpdateMapMenuLive(screen_, owns_menu_state_);
+  }
   void RestoreMenuPriority() override {
     Framework::SetLiveBackgroundPriority(kBackgroundOrderOffset,
                                          kBackgroundBrightness);
@@ -525,6 +528,7 @@ class LiveScreen final : public MapScreenHost {
 
  private:
   MapScreenInstance& screen_;
+  bool owns_menu_state_;
 };
 
 bool DrainPendingScene(MapScreenInstance& screen) {
@@ -548,7 +552,7 @@ bool DrainPendingScene(MapScreenInstance& screen) {
 }
 
 bool RestoreAndReleaseScreenResources(MapScreenInstance& screen) {
-  LiveScreen host(screen);
+  LiveScreen host(screen, true);
   if (screen.resources.background != nullptr) {
     if (!host.RestoreBackground() || !host.ReleaseBackground()) return false;
     host.RestoreMenuPriority();
@@ -564,7 +568,7 @@ bool RestoreAndReleaseScreenResources(MapScreenInstance& screen) {
   return true;
 }
 
-int UpdateMapMenuLive(MapScreenInstance& screen) {
+int UpdateMapMenuLive(MapScreenInstance& screen, bool owns_menu_state) {
   try {
     const PendingSceneRead& pending = screen.pending_scene;
     if (!LoadedScene() &&
@@ -574,7 +578,11 @@ int UpdateMapMenuLive(MapScreenInstance& screen) {
              "no owned loaded scene or completed staging read");
       return 0;
     }
-    MapMenuState state = ReadState();
+    if (!owns_menu_state || !screen.menu_state_initialized) {
+      screen.menu = ReadState();
+      screen.menu_state_initialized = owns_menu_state;
+    }
+    MapMenuState& state = screen.menu;
     LiveMapMenu host(state, screen);
     const MapInput input{
         .pressed = VS::Input::buttonsPressed,
@@ -647,12 +655,13 @@ void LiveDrawPalingDistortion() {
 }
 
 // F04151: _menuManager, src/MENU/MENU5.PRG/4D8.c:523.
-int LiveUpdateMapMenu() { return UpdateMapMenuLive(legacyScreen); }
+int LiveUpdateMapMenu() { return UpdateMapMenuLive(legacyScreen, false); }
 
 namespace {
-int UpdateScreenLive(MapScreenInstance& screen, std::uint8_t& step) {
+int UpdateScreenLive(MapScreenInstance& screen, std::uint8_t& step,
+                     bool owns_menu_state) {
   try {
-    LiveScreen host(screen);
+    LiveScreen host(screen, owns_menu_state);
     const auto result = UpdateScreen(host, screen.screen, step,
                                      VS::Menu::Framework::backgroundFadeStep);
     if (!result) Refuse("UpdateScreen", "background is not owned");
@@ -670,11 +679,16 @@ int LiveUpdateScreen(unsigned char* step) {
     Refuse("UpdateScreen", "missing step");
     return 0;
   }
-  return UpdateScreenLive(legacyScreen, *step);
+  const int result = UpdateScreenLive(legacyScreen, *step, false);
+  if (result != 0) {
+    legacyScreen.menu = {};
+    legacyScreen.menu_state_initialized = false;
+  }
+  return result;
 }
 
 int LiveUpdateOwnedScreen(MapScreenInstance& instance) {
-  return UpdateScreenLive(instance, instance.step);
+  return UpdateScreenLive(instance, instance.step, true);
 }
 
 std::span<const std::uint8_t> LiveMapPalingText() {
@@ -711,6 +725,8 @@ bool ReleaseMapScreenInstance(MapScreenInstance& instance) {
   }
   instance.screen = {};
   instance.resources = {};
+  instance.menu = {};
+  instance.menu_state_initialized = false;
   instance.step = 0;
   return true;
 }
@@ -733,6 +749,8 @@ bool DrainMapTerminalLive(MapScreenInstance& instance) {
   roomNamesTable = nullptr;
   instance.screen = {};
   instance.resources = {};
+  instance.menu = {};
+  instance.menu_state_initialized = false;
   instance.step = 0;
   return true;
 }

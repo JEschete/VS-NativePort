@@ -423,6 +423,33 @@ bool StartOwnedScreen(LiveWorld& world, map::MapScreenInstance& screen) {
          ReachOwnedInput(world, screen);
 }
 
+void UpdateOwnedMenuFrame(LiveWorld& world, map::MapScreenInstance& screen) {
+  world.ResetFrame();
+  framework::UpdateLiveScreen();
+  REQUIRE(map::LiveUpdateOwnedScreen(screen) == 0);
+}
+
+void CheckOwnedMapMenuState(LiveWorld& world, map::MapScreenInstance& screen) {
+  UpdateOwnedMenuFrame(world, screen);
+  const auto owned_view = screen.menu.view;
+  const auto owned_map = screen.menu.selected_map;
+  const auto owned_label_y = screen.menu.label_y;
+  auto external_view = owned_view;
+  external_view.menu_frames = 1234567;
+  map::WriteLiveMapView(external_view);
+  map::chosenMap = 6543;
+  map::mapLabelY = -321;
+
+  UpdateOwnedMenuFrame(world, screen);
+  CHECK(screen.menu.view.menu_frames != external_view.menu_frames);
+  CHECK(screen.menu.view == map::ReadLiveMapView());
+  CHECK(screen.menu.view != external_view);
+  CHECK(screen.menu.selected_map == map::chosenMap);
+  CHECK(screen.menu.selected_map == owned_map);
+  CHECK(screen.menu.label_y == map::mapLabelY);
+  CHECK(screen.menu.label_y == owned_label_y);
+}
+
 void CheckRestoredDisplay() {
   CHECK(VS::Field::isFieldRenderingEnabled == 1);
   CHECK(VS::Battle::hudHidden == 0);
@@ -447,6 +474,10 @@ void CompleteOwnedScreen(LiveWorld& world, map::MapScreenInstance& screen) {
   REQUIRE(map::ReleaseMapScreenInstance(screen));
   CHECK(screen.screen == map::MapScreenState{});
   CHECK(screen.resources.background == nullptr);
+  CHECK(screen.menu.view == map::SceneMapView{});
+  CHECK(screen.menu.selected_map == 0);
+  CHECK(screen.menu.label_y == 0);
+  CHECK(!screen.menu_state_initialized);
 }
 
 void CheckResetExports() {
@@ -719,6 +750,7 @@ TEST_CASE("Owned F04149 screen releases capture and transition resources",
   CHECK(VS::Field::isFieldRenderingEnabled == 0);
   CHECK(VS::Battle::hudHidden == 1);
   CHECK(VS::Battle::hudSlideOffset == 0x200000);
+  CheckOwnedMapMenuState(world, instance);
   CompleteOwnedScreen(world, instance);
   const auto projection = VS::Render::GetLiveProjectionScreenOffset();
   CHECK(std::pair<int, int>{projection.x, projection.y} == std::pair{171, 93});
