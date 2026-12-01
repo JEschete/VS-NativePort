@@ -1968,6 +1968,9 @@
     <ClInclude Include="src\Event\ScriptField.hpp">
       <Filter>src\Event</Filter>
     </ClInclude>
+    <ClCompile Include="src\Event\ScriptOpcodeTables.cpp">
+      <Filter>src\Event</Filter>
+    </ClCompile>
     <ClCompile Include="src\Event\ScriptRoomCommands.cpp">
       <Filter>src\Event</Filter>
     </ClCompile>

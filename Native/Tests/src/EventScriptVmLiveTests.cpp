@@ -21,10 +21,12 @@
 #include "Core/Memory/HeapLive.hpp"
 #include "Event/InterpolationCurveLive.hpp"
 #include "Event/RoomTriggerEntryLive.hpp"
-#include "Event/ScriptActors.hpp"
 #include "Event/ScriptAudio.hpp"
 #include "Event/ScriptControlOpcodes.hpp"
 #include "Event/ScriptEffectCommandsLive.hpp"
+#include "Event/ScriptRoomCommands.hpp"
+#include "Event/ScriptScreenCommands.hpp"
+#include "Event/ScriptSplashCommands.hpp"
 #include "Event/ScriptVmLive.hpp"
 #include "Event/ScriptVmLiveState.hpp"
 #include "Event/Triggers.hpp"
@@ -47,6 +49,7 @@
 #include "State/SceneTimerLive.hpp"
 #include "State/ScriptFlagsLive.hpp"
 #include "State/Timers.hpp"
+#include "TestSupport/ScriptOpcodes.hpp"
 #include "nlohmann/json.hpp"
 
 using VS::Legacy::ClearOTagR;
@@ -55,7 +58,9 @@ namespace {
 namespace event = VS::Event;
 namespace content = VS::Content;
 using Bytes = std::vector<std::uint8_t>;
-using Handler = std::intptr_t (*)(std::uint8_t*, std::int16_t);
+using Handler = event::ScriptOpcode;
+using VS::test_support::NormalOpcodes;
+using VS::test_support::SkipOpcodes;
 
 struct ControlEntry {
   std::uint32_t address;
@@ -63,62 +68,66 @@ struct ControlEntry {
 };
 
 constexpr auto kControlEntries = std::to_array<ControlEntry>({
-    {0x800B66E4, VS::Event::ScriptNoOperationOpcode},
-    {0x800B66EC, VS::Event::ScriptYieldFrameOpcode},
-    {0x800BB474, VS::Event::CommandWaitFramesOpcode},
-    {0x800BB4CC, VS::Event::CommandSetTickSpeedOpcode},
-    {0x800BB504, VS::Event::CommandWaitScriptContextOpcode},
-    {0x800BB554, VS::Event::CommandStartScriptContextOpcode},
-    {0x800BB5A4, VS::Event::CommandStopScriptContextOpcode},
-    {0x800B8BC4, VS::Event::ScriptCacheFlagValueOpcode},
-    {0x800B8BF8, VS::Event::ScriptBranchOnCachedFlagOpcode},
-    {0x800B8C54, VS::Event::ScriptSetLoopCounterOpcode},
-    {0x800B8C7C, VS::Event::ScriptLoopBackwardOpcode},
-    {0x800B8D50, VS::Event::ScriptApplyImmediateFlagOperationOpcode},
-    {0x800B8EDC, VS::Event::ScriptApplyFlagPairOperationOpcode},
-    {0x800B88D4, VS::Event::ScriptBranchOnFlagImmediateOpcode},
-    {0x800B8A10, VS::Event::ScriptBranchOnFlagPairOpcode},
-    {0x800B8B5C, VS::Event::ScriptJumpForwardOpcode},
-    {0x800B8B90, VS::Event::ScriptJumpForwardOpcode},
-    {0x800B8CE8, VS::Event::ScriptJumpForwardOpcode},
-    {0x800B8D1C, VS::Event::ScriptJumpForwardOpcode},
-    {0x800B8C44, VS::Event::ScriptReturnToSavedAddressOpcode},
-    {0x800B9170, VS::Event::ScriptStoreInventoryItemPresenceOpcode},
-    {0x800B9254, VS::Event::ScriptStoreButtonStateOpcode},
-    {0x800B6744, VS::Event::ScriptBeginSkippableCutsceneOpcode},
-    {0x800B6868, VS::Event::ScriptEndCutsceneAndJumpOpcode},
-    {0x800B68C4, VS::Event::ScriptEndCutsceneOpcode},
-    {0x800B6FB0, VS::Event::ScriptWaitForButtonAndYieldOpcode},
-    {0x800B96B0, VS::Event::ScriptWaitForButtonOrTimeoutOpcode},
-    {0x800B94D8, VS::Event::ScriptConfigureTimerOpcode},
-    {0x800B9724, VS::Event::ScriptConfigureEasingCurveOpcode},
-    {0x800B66A8, VS::Event::ScriptReportInvalidOpcodeOpcode},
-    {0x800B66F4, VS::Event::ScriptWaitForEventFileOpcode},
-    {0x800BB5AC, VS::Event::CommandLoadNextEventOpcode},
-    {0x800BB604, VS::Event::CommandFinishEventOpcode},
-    {0x800BB028, VS::Event::CommandSpecialOperationOpcode},
+    {0x800B66E4, VS::Event::ScriptNoOperation},
+    {0x800B66EC, VS::Event::ScriptYieldFrame},
+    {0x800BB474, VS::Event::CommandWaitFrames},
+    {0x800BB4CC, VS::Event::CommandSetTickSpeed},
+    {0x800BB504, VS::Event::CommandWaitScriptContext},
+    {0x800BB554, VS::Event::CommandStartScriptContext},
+    {0x800BB5A4, VS::Event::CommandStopScriptContext},
+    {0x800B8BC4, VS::Event::ScriptCacheFlagValue},
+    {0x800B8BF8, VS::Event::ScriptBranchOnCachedFlag},
+    {0x800B8C54, VS::Event::ScriptSetLoopCounter},
+    {0x800B8C7C, VS::Event::ScriptLoopBackward},
+    {0x800B8D50, VS::Event::ScriptApplyImmediateFlagOperation},
+    {0x800B8EDC, VS::Event::ScriptApplyFlagPairOperation},
+    {0x800B88D4, VS::Event::ScriptBranchOnFlagImmediate},
+    {0x800B8A10, VS::Event::ScriptBranchOnFlagPair},
+    {0x800B8B5C, VS::Event::ScriptJumpForward},
+    {0x800B8B90, VS::Event::ScriptJumpForward},
+    {0x800B8CE8, VS::Event::ScriptJumpForward},
+    {0x800B8D1C, VS::Event::ScriptJumpForward},
+    {0x800B8C44, VS::Event::ScriptReturnToSavedAddress},
+    {0x800B9170, VS::Event::ScriptStoreInventoryItemPresence},
+    {0x800B9254, VS::Event::ScriptStoreButtonState},
+    {0x800B6744, VS::Event::ScriptBeginSkippableCutscene},
+    {0x800B6868, VS::Event::ScriptEndCutsceneAndJump},
+    {0x800B68C4, VS::Event::ScriptEndCutscene},
+    {0x800B6FB0, VS::Event::ScriptWaitForButtonAndYield},
+    {0x800B96B0, VS::Event::ScriptWaitForButtonOrTimeout},
+    {0x800B94D8, VS::Event::ScriptConfigureTimer},
+    {0x800B9724, VS::Event::ScriptConfigureEasingCurve},
+    {0x800B66A8, VS::Event::ScriptReportInvalidOpcode},
+    {0x800B66F4, VS::Event::ScriptWaitForEventFile},
+    {0x800BB5AC, VS::Event::CommandLoadNextEvent},
+    {0x800BB604, VS::Event::CommandFinishEvent},
+    {0x800BB028, VS::Event::CommandSpecialOperation},
 });
+
+// Whether the playback or the skip table runs `handler` for some opcode.
+bool Registered(Handler handler) {
+  for (const auto dispatch :
+       {event::ScriptDispatch::kNormal, event::ScriptDispatch::kSkip}) {
+    if (std::ranges::contains(event::RegisteredScriptOpcodes(dispatch),
+                              handler)) {
+      return true;
+    }
+  }
+  return false;
+}
 
 struct LiveVmFixture {
   std::array<VS::Content::DiscQueueSlot, 32> slots{};
   VS::Content::DiscRequestCounts counts = VS::Content::discRequestCounts;
   VS::Content::DiscDrive drive = VS::Content::discDriveState;
-  std::array<Handler, 256> handlers{};
-  std::array<Handler, 256> skip_handlers{};
   std::array<std::uint8_t, 256> sizes{};
-  std::array<std::uint8_t, event::kLoopCounterCount> loop_counters{};
-  std::array<std::int16_t, event::kScriptThreadCount> wait_frames{};
-  std::int8_t cached_flag = event::cachedFlagValue;
+  event::ScriptExecution execution = event::LiveScriptExecution();
   int tick_speed = VS::State::tickSpeed;
   std::uint8_t phase = event::playbackPhase;
   std::uint8_t confirmed = event::isStartConfirmed;
-  std::int16_t finished = event::isMainThreadFinished;
   std::int16_t chained = event::isChainedEventLoaded;
-  char skip = event::skipState;
   std::uint32_t pressed = VS::Input::buttonsPressed;
   int previous = VS::Input::previousButtons;
-  std::uint8_t forced = event::isSkipForced;
-  std::uint8_t stops_music = event::stopsMusicOnSkip;
   VS::State::SceneTimer timer = VS::State::sceneTimer;
   char timer_hud = VS::Battle::lowerScreenUiState;
   std::int16_t event_id = event::eventId;
@@ -127,16 +136,12 @@ struct LiveVmFixture {
 
   LiveVmFixture() {
     std::ranges::copy(VS::Content::discRequestSlots, slots.begin());
-    std::ranges::copy(event::opcodeHandlers, handlers.begin());
-    std::ranges::copy(event::skipOpcodeHandlers, skip_handlers.begin());
+    event::RestoreLiveScriptOpcodes();
     std::ranges::copy(event::opcodeSizes, sizes.begin());
-    std::ranges::copy(event::loopCounters, loop_counters.begin());
-    std::ranges::copy(event::threadWaitFrames, wait_frames.begin());
     content::InitializeLiveDiscQueue();
     VS::Content::discDriveState = {};
     VS::Content::discDriveState.state = VS::Content::DiscDriveState::kIdle;
     event::ResetLiveScriptRuntime();
-    event::skipState = 0;
     std::ranges::fill(event::opcodeSizes, 1);
   }
   ~LiveVmFixture() {
@@ -144,22 +149,15 @@ struct LiveVmFixture {
     std::ranges::copy(slots, VS::Content::discRequestSlots.begin());
     VS::Content::discRequestCounts = counts;
     VS::Content::discDriveState = drive;
-    std::ranges::copy(handlers, event::opcodeHandlers);
-    std::ranges::copy(skip_handlers, event::skipOpcodeHandlers);
+    event::RestoreLiveScriptOpcodes();
     std::ranges::copy(sizes, event::opcodeSizes);
-    std::ranges::copy(loop_counters, event::loopCounters);
-    std::ranges::copy(wait_frames, event::threadWaitFrames);
-    event::cachedFlagValue = cached_flag;
+    event::LiveScriptExecution() = execution;
     VS::State::tickSpeed = tick_speed;
     event::playbackPhase = phase;
     event::isStartConfirmed = confirmed;
-    event::isMainThreadFinished = finished;
     event::isChainedEventLoaded = chained;
-    event::skipState = skip;
     VS::Input::buttonsPressed = pressed;
     VS::Input::previousButtons = previous;
-    event::isSkipForced = forced;
-    event::stopsMusicOnSkip = stops_music;
     VS::State::sceneTimer = timer;
     VS::Battle::lowerScreenUiState = timer_hud;
     event::eventId = event_id;
@@ -543,17 +541,19 @@ bool CompareFrozenButtonWait(const ButtonWaitSample& sample,
   const auto original = expected.code;
   const auto expected_wait = expected.wait;
   const auto expected_buttons = expected.buttons;
-  event::threadWaitFrames[sample.thread] = sample.remaining;
+  auto& wait_frames = event::LiveScriptExecution().wait_frames.at(
+      static_cast<std::size_t>(sample.thread));
+  wait_frames = sample.remaining;
   VS::Input::buttonsPressed = sample.buttons;
   if (mutation == 1) command[1] ^= 4;
-  if (mutation == 2) ++event::threadWaitFrames[sample.thread];
+  if (mutation == 2) ++wait_frames;
   const event::ScriptInstruction instruction{command, {}, sample.thread};
   const auto native = sample.timeout ? event::ScriptWaitForButtonOrTimeout(
                                            instruction, event::LiveScriptVm())
                                      : event::ScriptWaitForButtonAndYield(
                                            instruction, event::LiveScriptVm());
   const auto result = WaitResultCode(native);
-  const auto wait = event::threadWaitFrames[sample.thread];
+  const auto wait = wait_frames;
   if (mutation == 3) VS::Input::buttonsPressed = sample.buttons;
   const auto buttons = VS::Input::buttonsPressed;
   AddResultDigest(fingerprints[0], static_cast<std::uint32_t>(original));
@@ -621,12 +621,10 @@ bool CompareFrozenLoop(std::uint8_t counter, std::uint8_t value, bool setting,
                        int mutation = 0,
                        std::array<std::uint64_t, 2>* fingerprints = nullptr) {
   auto& host = event::LiveScriptVm();
-  std::ranges::fill(event::loopCounters, 0x55);
   for (int index = 0; index < event::kLoopCounterCount; ++index) {
     host.SetLoopCounter(index, 0x55);
   }
   if (!setting && counter != 0xFF) {
-    event::loopCounters[counter] = value;
     host.SetLoopCounter(counter, value);
   }
   std::array<std::uint8_t, 64> storage{};
@@ -788,198 +786,197 @@ event::ScriptFlow ObserveStop(const event::ScriptInstruction& instruction,
   return event::CommandStopScriptContext(instruction, host);
 }
 
-std::intptr_t JumpBridge(std::uint8_t* instruction, std::int16_t thread) {
-  return event::DispatchLiveScriptControlOpcode(instruction, thread,
-                                                ObserveJump);
-}
-
-std::intptr_t StopBridge(std::uint8_t* instruction, std::int16_t thread) {
-  return event::DispatchLiveScriptControlOpcode(instruction, thread,
-                                                ObserveStop);
-}
-
 event::ScriptLocation PrepareTraceDispatch(bool skip) {
   const auto start = MountScript({0xE3, 4, 0x42, 3, 0, 0xE6});
   event::eventId = 80;
   event::eventSource = 1;
-  event::skipState = skip ? 2 : 0;
-  event::isSkipForced = 0;
+  event::LiveScriptExecution().skip =
+      static_cast<event::CutsceneSkip>(skip ? 2 : 0);
+  event::LiveScriptExecution().skip_forced = false;
   VS::Input::buttonsPressed = 0;
   VS::State::tickSpeed = 2;
   event::opcodeSizes[0xE3] = 2;
   event::opcodeSizes[0x42] = 3;
-  for (auto* handlers : {event::opcodeHandlers, event::skipOpcodeHandlers}) {
-    handlers[0xE3] = event::CommandSetTickSpeedOpcode;
-    handlers[0x42] = event::ScriptJumpForwardOpcode;
-    handlers[0xE6] = event::CommandStopScriptContextOpcode;
+  for (event::ScriptOpcodeTable* handlers :
+       {&NormalOpcodes(), &SkipOpcodes()}) {
+    (*handlers)[0xE3] = event::CommandSetTickSpeed;
+    (*handlers)[0x42] = event::ScriptJumpForward;
+    (*handlers)[0xE6] = event::CommandStopScriptContext;
   }
   event::LiveScriptVm().SetThreadCursor(0, start);
   return start;
 }
 
-std::intptr_t PointerResult(std::uint8_t*, std::int16_t) { return 0x12345678; }
-
-std::intptr_t NoOperationSlotBridge(std::uint8_t* instruction,
-                                    std::int16_t thread) {
-  return VS::Event::ScriptNoOperationOpcode(instruction, thread);
+// A malformed branch: the jump leaves every mounted script.
+event::ScriptFlow MalformedJump(const event::ScriptInstruction&,
+                                event::ScriptVmHost&) {
+  return event::ScriptFlow::JumpBy(0x4000);
 }
 
-std::intptr_t YieldSlotBridge(std::uint8_t* instruction, std::int16_t thread) {
-  return VS::Event::ScriptYieldFrameOpcode(instruction, thread);
+event::ScriptFlow NoOperationSlotBridge(
+    const event::ScriptInstruction& instruction, event::ScriptVmHost& host) {
+  return VS::Event::ScriptNoOperation(instruction, host);
 }
 
-std::intptr_t WaitSlotBridge(std::uint8_t* instruction, std::int16_t thread) {
-  return VS::Event::CommandWaitFramesOpcode(instruction, thread);
+event::ScriptFlow YieldSlotBridge(const event::ScriptInstruction& instruction,
+                                  event::ScriptVmHost& host) {
+  return VS::Event::ScriptYieldFrame(instruction, host);
 }
 
-std::intptr_t TickSlotBridge(std::uint8_t* instruction, std::int16_t thread) {
-  return VS::Event::CommandSetTickSpeedOpcode(instruction, thread);
+event::ScriptFlow WaitSlotBridge(const event::ScriptInstruction& instruction,
+                                 event::ScriptVmHost& host) {
+  return VS::Event::CommandWaitFrames(instruction, host);
 }
 
-std::intptr_t StartContextSlotBridge(std::uint8_t* instruction,
-                                     std::int16_t thread) {
-  return VS::Event::CommandStartScriptContextOpcode(instruction, thread);
+event::ScriptFlow TickSlotBridge(const event::ScriptInstruction& instruction,
+                                 event::ScriptVmHost& host) {
+  return VS::Event::CommandSetTickSpeed(instruction, host);
 }
 
-std::intptr_t WaitContextSlotBridge(std::uint8_t* instruction,
-                                    std::int16_t thread) {
-  return VS::Event::CommandWaitScriptContextOpcode(instruction, thread);
+event::ScriptFlow StartContextSlotBridge(
+    const event::ScriptInstruction& instruction, event::ScriptVmHost& host) {
+  return VS::Event::CommandStartScriptContext(instruction, host);
 }
 
-std::intptr_t StopContextSlotBridge(std::uint8_t* instruction,
-                                    std::int16_t thread) {
-  return VS::Event::CommandStopScriptContextOpcode(instruction, thread);
+event::ScriptFlow WaitContextSlotBridge(
+    const event::ScriptInstruction& instruction, event::ScriptVmHost& host) {
+  return VS::Event::CommandWaitScriptContext(instruction, host);
 }
 
-std::intptr_t CacheSlotBridge(std::uint8_t* instruction, std::int16_t thread) {
-  return VS::Event::ScriptCacheFlagValueOpcode(instruction, thread);
+event::ScriptFlow StopContextSlotBridge(
+    const event::ScriptInstruction& instruction, event::ScriptVmHost& host) {
+  return VS::Event::CommandStopScriptContext(instruction, host);
 }
 
-std::intptr_t CachedBranchSlotBridge(std::uint8_t* instruction,
-                                     std::int16_t thread) {
-  return VS::Event::ScriptBranchOnCachedFlagOpcode(instruction, thread);
+event::ScriptFlow CacheSlotBridge(const event::ScriptInstruction& instruction,
+                                  event::ScriptVmHost& host) {
+  return VS::Event::ScriptCacheFlagValue(instruction, host);
 }
 
-std::intptr_t SetLoopSlotBridge(std::uint8_t* instruction,
-                                std::int16_t thread) {
-  return VS::Event::ScriptSetLoopCounterOpcode(instruction, thread);
+event::ScriptFlow CachedBranchSlotBridge(
+    const event::ScriptInstruction& instruction, event::ScriptVmHost& host) {
+  return VS::Event::ScriptBranchOnCachedFlag(instruction, host);
 }
 
-std::intptr_t LoopBackSlotBridge(std::uint8_t* instruction,
-                                 std::int16_t thread) {
-  return VS::Event::ScriptLoopBackwardOpcode(instruction, thread);
+event::ScriptFlow SetLoopSlotBridge(const event::ScriptInstruction& instruction,
+                                    event::ScriptVmHost& host) {
+  return VS::Event::ScriptSetLoopCounter(instruction, host);
 }
 
-std::intptr_t ImmediateFlagSlotBridge(std::uint8_t* instruction,
-                                      std::int16_t thread) {
-  return VS::Event::ScriptApplyImmediateFlagOperationOpcode(instruction,
-                                                            thread);
+event::ScriptFlow LoopBackSlotBridge(
+    const event::ScriptInstruction& instruction, event::ScriptVmHost& host) {
+  return VS::Event::ScriptLoopBackward(instruction, host);
 }
 
-std::intptr_t PairFlagSlotBridge(std::uint8_t* instruction,
-                                 std::int16_t thread) {
-  return VS::Event::ScriptApplyFlagPairOperationOpcode(instruction, thread);
+event::ScriptFlow ImmediateFlagSlotBridge(
+    const event::ScriptInstruction& instruction, event::ScriptVmHost& host) {
+  return VS::Event::ScriptApplyImmediateFlagOperation(instruction, host);
 }
 
-std::intptr_t ImmediateBranchSlotBridge(std::uint8_t* instruction,
-                                        std::int16_t thread) {
-  return VS::Event::ScriptBranchOnFlagImmediateOpcode(instruction, thread);
+event::ScriptFlow PairFlagSlotBridge(
+    const event::ScriptInstruction& instruction, event::ScriptVmHost& host) {
+  return VS::Event::ScriptApplyFlagPairOperation(instruction, host);
 }
 
-std::intptr_t PairBranchSlotBridge(std::uint8_t* instruction,
-                                   std::int16_t thread) {
-  return VS::Event::ScriptBranchOnFlagPairOpcode(instruction, thread);
+event::ScriptFlow ImmediateBranchSlotBridge(
+    const event::ScriptInstruction& instruction, event::ScriptVmHost& host) {
+  return VS::Event::ScriptBranchOnFlagImmediate(instruction, host);
 }
 
-std::intptr_t NativeJumpSlotBridge(std::uint8_t* instruction,
-                                   std::int16_t thread) {
-  return VS::Event::ScriptJumpForwardOpcode(instruction, thread);
+event::ScriptFlow PairBranchSlotBridge(
+    const event::ScriptInstruction& instruction, event::ScriptVmHost& host) {
+  return VS::Event::ScriptBranchOnFlagPair(instruction, host);
 }
 
-std::intptr_t NativeReturnSlotBridge(std::uint8_t* instruction,
-                                     std::int16_t thread) {
-  return VS::Event::ScriptReturnToSavedAddressOpcode(instruction, thread);
+event::ScriptFlow NativeJumpSlotBridge(
+    const event::ScriptInstruction& instruction, event::ScriptVmHost& host) {
+  return VS::Event::ScriptJumpForward(instruction, host);
 }
 
-std::intptr_t ButtonStoreSlotBridge(std::uint8_t* instruction,
-                                    std::int16_t thread) {
-  return VS::Event::ScriptStoreButtonStateOpcode(instruction, thread);
+event::ScriptFlow NativeReturnSlotBridge(
+    const event::ScriptInstruction& instruction, event::ScriptVmHost& host) {
+  return VS::Event::ScriptReturnToSavedAddress(instruction, host);
 }
 
-std::intptr_t BeginCutsceneSlotBridge(std::uint8_t* instruction,
-                                      std::int16_t thread) {
-  return VS::Event::ScriptBeginSkippableCutsceneOpcode(instruction, thread);
+event::ScriptFlow ButtonStoreSlotBridge(
+    const event::ScriptInstruction& instruction, event::ScriptVmHost& host) {
+  return VS::Event::ScriptStoreButtonState(instruction, host);
 }
 
-std::intptr_t EndCutsceneJumpSlotBridge(std::uint8_t* instruction,
-                                        std::int16_t thread) {
-  return VS::Event::ScriptEndCutsceneAndJumpOpcode(instruction, thread);
+event::ScriptFlow BeginCutsceneSlotBridge(
+    const event::ScriptInstruction& instruction, event::ScriptVmHost& host) {
+  return VS::Event::ScriptBeginSkippableCutscene(instruction, host);
 }
 
-std::intptr_t EndCutsceneSlotBridge(std::uint8_t* instruction,
-                                    std::int16_t thread) {
-  return VS::Event::ScriptEndCutsceneOpcode(instruction, thread);
+event::ScriptFlow EndCutsceneJumpSlotBridge(
+    const event::ScriptInstruction& instruction, event::ScriptVmHost& host) {
+  return VS::Event::ScriptEndCutsceneAndJump(instruction, host);
 }
 
-std::intptr_t ButtonYieldSlotBridge(std::uint8_t* instruction,
-                                    std::int16_t thread) {
-  return VS::Event::ScriptWaitForButtonAndYieldOpcode(instruction, thread);
+event::ScriptFlow EndCutsceneSlotBridge(
+    const event::ScriptInstruction& instruction, event::ScriptVmHost& host) {
+  return VS::Event::ScriptEndCutscene(instruction, host);
 }
 
-std::intptr_t ButtonTimeoutSlotBridge(std::uint8_t* instruction,
-                                      std::int16_t thread) {
-  return VS::Event::ScriptWaitForButtonOrTimeoutOpcode(instruction, thread);
+event::ScriptFlow ButtonYieldSlotBridge(
+    const event::ScriptInstruction& instruction, event::ScriptVmHost& host) {
+  return VS::Event::ScriptWaitForButtonAndYield(instruction, host);
 }
 
-std::intptr_t TimerConfigSlotBridge(std::uint8_t* instruction,
-                                    std::int16_t thread) {
-  return VS::Event::ScriptConfigureTimerOpcode(instruction, thread);
+event::ScriptFlow ButtonTimeoutSlotBridge(
+    const event::ScriptInstruction& instruction, event::ScriptVmHost& host) {
+  return VS::Event::ScriptWaitForButtonOrTimeout(instruction, host);
 }
 
-std::intptr_t EasingConfigSlotBridge(std::uint8_t* instruction,
-                                     std::int16_t thread) {
-  return VS::Event::ScriptConfigureEasingCurveOpcode(instruction, thread);
+event::ScriptFlow TimerConfigSlotBridge(
+    const event::ScriptInstruction& instruction, event::ScriptVmHost& host) {
+  return VS::Event::ScriptConfigureTimer(instruction, host);
 }
 
-std::intptr_t InvalidOpcodeSlotBridge(std::uint8_t* instruction,
-                                      std::int16_t thread) {
-  return VS::Event::ScriptReportInvalidOpcodeOpcode(instruction, thread);
+event::ScriptFlow EasingConfigSlotBridge(
+    const event::ScriptInstruction& instruction, event::ScriptVmHost& host) {
+  return VS::Event::ScriptConfigureEasingCurve(instruction, host);
 }
 
-std::intptr_t FileWaitSlotBridge(std::uint8_t* instruction,
-                                 std::int16_t thread) {
-  return VS::Event::ScriptWaitForEventFileOpcode(instruction, thread);
+event::ScriptFlow InvalidOpcodeSlotBridge(
+    const event::ScriptInstruction& instruction, event::ScriptVmHost& host) {
+  return VS::Event::ScriptReportInvalidOpcode(instruction, host);
 }
 
-std::intptr_t LoadEventSlotBridge(std::uint8_t* instruction,
-                                  std::int16_t thread) {
-  return VS::Event::CommandLoadNextEventOpcode(instruction, thread);
+event::ScriptFlow FileWaitSlotBridge(
+    const event::ScriptInstruction& instruction, event::ScriptVmHost& host) {
+  return VS::Event::ScriptWaitForEventFile(instruction, host);
 }
 
-std::intptr_t FinishEventSlotBridge(std::uint8_t* instruction,
-                                    std::int16_t thread) {
-  return VS::Event::CommandFinishEventOpcode(instruction, thread);
+event::ScriptFlow LoadEventSlotBridge(
+    const event::ScriptInstruction& instruction, event::ScriptVmHost& host) {
+  return VS::Event::CommandLoadNextEvent(instruction, host);
 }
 
-std::intptr_t SpecialSlotBridge(std::uint8_t* instruction,
-                                std::int16_t thread) {
-  return VS::Event::CommandSpecialOperationOpcode(instruction, thread);
+event::ScriptFlow FinishEventSlotBridge(
+    const event::ScriptInstruction& instruction, event::ScriptVmHost& host) {
+  return VS::Event::CommandFinishEvent(instruction, host);
+}
+
+event::ScriptFlow SpecialSlotBridge(const event::ScriptInstruction& instruction,
+                                    event::ScriptVmHost& host) {
+  return VS::Event::CommandSpecialOperation(instruction, host);
 }
 
 void BindLiveSpecialSlot(bool guarded, int skip) {
-  event::skipOpcodeHandlers[0xE9] = event::opcodeHandlers[0xE9] =
-      guarded ? SpecialSlotBridge : VS::Event::CommandSpecialOperationOpcode;
-  event::skipOpcodeHandlers[0xE6] = event::opcodeHandlers[0xE6] =
-      VS::Event::CommandStopScriptContextOpcode;
+  SkipOpcodes()[0xE9] = NormalOpcodes()[0xE9] =
+      guarded ? SpecialSlotBridge : VS::Event::CommandSpecialOperation;
+  SkipOpcodes()[0xE6] = NormalOpcodes()[0xE6] =
+      VS::Event::CommandStopScriptContext;
   event::opcodeSizes[0xE9] = 3;
-  event::skipState = static_cast<char>(skip);
+  event::LiveScriptExecution().skip = static_cast<event::CutsceneSkip>(skip);
 }
 
 void CheckLiveSpecialSelector(bool guarded, int skip, std::uint8_t selector) {
   const LiveVmFixture fixture;
   const auto start = MountScript({0xE9, selector, 255, 0xE6});
   BindLiveSpecialSlot(guarded, skip);
-  event::isSkipForced = 0;
+  event::LiveScriptExecution().skip_forced = false;
   auto& host = event::LiveScriptVm();
   host.SetThreadCursor(0, start);
   CHECK_FALSE(event::ExecuteLiveScriptThread(0));
@@ -1029,14 +1026,13 @@ void CheckLiveSpecialDiscard(bool guarded, int skip) {
 void CheckLiveFileWait(bool guarded, int skip, int state) {
   const LiveVmFixture fixture;
   const auto start = MountScript({0xE9, 0xE3, 4, 0xE6});
-  event::skipOpcodeHandlers[0xE9] = event::opcodeHandlers[0xE9] =
-      guarded ? FileWaitSlotBridge : VS::Event::ScriptWaitForEventFileOpcode;
-  event::skipOpcodeHandlers[0xE3] = event::opcodeHandlers[0xE3] =
-      VS::Event::CommandSetTickSpeedOpcode;
-  event::skipOpcodeHandlers[0xE6] = event::opcodeHandlers[0xE6] =
-      VS::Event::CommandStopScriptContextOpcode;
+  SkipOpcodes()[0xE9] = NormalOpcodes()[0xE9] =
+      guarded ? FileWaitSlotBridge : VS::Event::ScriptWaitForEventFile;
+  SkipOpcodes()[0xE3] = NormalOpcodes()[0xE3] = VS::Event::CommandSetTickSpeed;
+  SkipOpcodes()[0xE6] = NormalOpcodes()[0xE6] =
+      VS::Event::CommandStopScriptContext;
   event::opcodeSizes[0xE3] = 2;
-  event::skipState = static_cast<char>(skip);
+  event::LiveScriptExecution().skip = static_cast<event::CutsceneSkip>(skip);
   VS::State::tickSpeed = 2;
   auto& host = event::LiveScriptVm();
   if (state != 0) {
@@ -1056,12 +1052,12 @@ void CheckLiveFileWait(bool guarded, int skip, int state) {
 void CheckLiveChainedLoad(bool guarded, int skip) {
   const LiveVmFixture fixture;
   const auto start = MountScript({0xE9, 1, 0, 0xE6});
-  event::skipOpcodeHandlers[0xE9] = event::opcodeHandlers[0xE9] =
-      guarded ? LoadEventSlotBridge : VS::Event::CommandLoadNextEventOpcode;
-  event::skipOpcodeHandlers[0xE6] = event::opcodeHandlers[0xE6] =
-      VS::Event::CommandStopScriptContextOpcode;
+  SkipOpcodes()[0xE9] = NormalOpcodes()[0xE9] =
+      guarded ? LoadEventSlotBridge : VS::Event::CommandLoadNextEvent;
+  SkipOpcodes()[0xE6] = NormalOpcodes()[0xE6] =
+      VS::Event::CommandStopScriptContext;
   event::opcodeSizes[0xE9] = 3;
-  event::skipState = static_cast<char>(skip);
+  event::LiveScriptExecution().skip = static_cast<event::CutsceneSkip>(skip);
   auto& host = event::LiveScriptVm();
   host.SetThreadCursor(0, start);
   CHECK_FALSE(event::ExecuteLiveScriptThread(0));
@@ -1081,9 +1077,9 @@ void CheckLiveChainedLoad(bool guarded, int skip) {
 void CheckLiveFinishEvent(bool guarded, int skip) {
   const LiveVmFixture fixture;
   const auto start = MountScript({0xE9});
-  event::skipOpcodeHandlers[0xE9] = event::opcodeHandlers[0xE9] =
-      guarded ? FinishEventSlotBridge : VS::Event::CommandFinishEventOpcode;
-  event::skipState = static_cast<char>(skip);
+  SkipOpcodes()[0xE9] = NormalOpcodes()[0xE9] =
+      guarded ? FinishEventSlotBridge : VS::Event::CommandFinishEvent;
+  event::LiveScriptExecution().skip = static_cast<event::CutsceneSkip>(skip);
   VS::State::tickSpeed = 4;
   auto& host = event::LiveScriptVm();
   host.SetThreadCursor(0, start);
@@ -1094,11 +1090,10 @@ void CheckLiveFinishEvent(bool guarded, int skip) {
 
 void CheckLiveEasingConfiguration(bool guarded, int skip) {
   const LiveVmFixture fixture;
-  event::skipOpcodeHandlers[0xE9] = event::opcodeHandlers[0xE9] =
-      guarded ? EasingConfigSlotBridge
-              : VS::Event::ScriptConfigureEasingCurveOpcode;
-  event::skipOpcodeHandlers[0xE6] = event::opcodeHandlers[0xE6] =
-      VS::Event::CommandStopScriptContextOpcode;
+  SkipOpcodes()[0xE9] = NormalOpcodes()[0xE9] =
+      guarded ? EasingConfigSlotBridge : VS::Event::ScriptConfigureEasingCurve;
+  SkipOpcodes()[0xE6] = NormalOpcodes()[0xE6] =
+      VS::Event::CommandStopScriptContext;
   event::opcodeSizes[0xE9] = 2;
   auto& host = event::LiveScriptVm();
   for (int operand = 0; operand < 256; ++operand) {
@@ -1107,7 +1102,7 @@ void CheckLiveEasingConfiguration(bool guarded, int skip) {
     }
     const auto start =
         MountScript({0xE9, static_cast<std::uint8_t>(operand), 0xE6});
-    event::skipState = static_cast<char>(skip);
+    event::LiveScriptExecution().skip = static_cast<event::CutsceneSkip>(skip);
     host.SetThreadCursor(0, start);
     CHECK_FALSE(event::ExecuteLiveScriptThread(0));
     CHECK_FALSE(host.ThreadCursor(0).Present());
@@ -1169,13 +1164,14 @@ void CheckLiveTimerConfiguration(TimerConfigScenario scenario) {
        scenario.mode, static_cast<std::uint8_t>(scenario.time >> 24),
        static_cast<std::uint8_t>(scenario.time >> 16),
        static_cast<std::uint8_t>(scenario.time >> 8), 0xE6});
-  event::skipOpcodeHandlers[0xE9] = event::opcodeHandlers[0xE9] =
+  SkipOpcodes()[0xE9] = NormalOpcodes()[0xE9] =
       scenario.guarded ? TimerConfigSlotBridge
-                       : VS::Event::ScriptConfigureTimerOpcode;
-  event::skipOpcodeHandlers[0xE6] = event::opcodeHandlers[0xE6] =
-      VS::Event::CommandStopScriptContextOpcode;
+                       : VS::Event::ScriptConfigureTimer;
+  SkipOpcodes()[0xE6] = NormalOpcodes()[0xE6] =
+      VS::Event::CommandStopScriptContext;
   event::opcodeSizes[0xE9] = 7;
-  event::skipState = static_cast<char>(scenario.skip);
+  event::LiveScriptExecution().skip =
+      static_cast<event::CutsceneSkip>(scenario.skip);
   VS::State::sceneTimer = {
       .mode = 2,
       .paused_mode = 1,
@@ -1213,14 +1209,14 @@ void CheckLiveButtonWait(ButtonWaitSample sample, bool guarded, int skip) {
   const auto start = MountScript({0xE9, sample.mask, sample.duration, 0xE6});
   const Handler handler =
       sample.timeout ? (guarded ? ButtonTimeoutSlotBridge
-                                : VS::Event::ScriptWaitForButtonOrTimeoutOpcode)
+                                : VS::Event::ScriptWaitForButtonOrTimeout)
                      : (guarded ? ButtonYieldSlotBridge
-                                : VS::Event::ScriptWaitForButtonAndYieldOpcode);
-  event::skipOpcodeHandlers[0xE9] = event::opcodeHandlers[0xE9] = handler;
-  event::skipOpcodeHandlers[0xE6] = event::opcodeHandlers[0xE6] =
-      VS::Event::CommandStopScriptContextOpcode;
+                                : VS::Event::ScriptWaitForButtonAndYield);
+  SkipOpcodes()[0xE9] = NormalOpcodes()[0xE9] = handler;
+  SkipOpcodes()[0xE6] = NormalOpcodes()[0xE6] =
+      VS::Event::CommandStopScriptContext;
   event::opcodeSizes[0xE9] = sample.timeout ? 3 : 2;
-  event::skipState = static_cast<char>(skip);
+  event::LiveScriptExecution().skip = static_cast<event::CutsceneSkip>(skip);
   auto& host = event::LiveScriptVm();
   host.SetWaitFrames(sample.thread, sample.remaining);
   VS::Input::buttonsPressed = sample.buttons;
@@ -1261,19 +1257,20 @@ void CheckLiveTimeoutCounters(bool guarded, int skip, int thread) {
 
 void CheckLiveCutsceneBegin(bool guarded, int skip) {
   const LiveVmFixture fixture;
-  event::skipOpcodeHandlers[0xE9] = event::opcodeHandlers[0xE9] =
+  SkipOpcodes()[0xE9] = NormalOpcodes()[0xE9] =
       guarded ? BeginCutsceneSlotBridge
-              : VS::Event::ScriptBeginSkippableCutsceneOpcode;
-  event::skipOpcodeHandlers[0xE6] = event::opcodeHandlers[0xE6] =
-      VS::Event::CommandStopScriptContextOpcode;
+              : VS::Event::ScriptBeginSkippableCutscene;
+  SkipOpcodes()[0xE6] = NormalOpcodes()[0xE6] =
+      VS::Event::CommandStopScriptContext;
   event::opcodeSizes[0xE9] = 2;
   auto& host = event::LiveScriptVm();
   for (int value = 0; value < 256; ++value) {
     for (const int force : {0, 1, 128, 255}) {
       const auto location =
           MountScript({0xE9, static_cast<std::uint8_t>(value), 0xE6});
-      event::skipState = static_cast<char>(skip);
-      event::isSkipForced = static_cast<std::uint8_t>(force);
+      event::LiveScriptExecution().skip =
+          static_cast<event::CutsceneSkip>(skip);
+      event::LiveScriptExecution().skip_forced = force;
       host.SetThreadCursor(0, location);
       CHECK_FALSE(event::ExecuteLiveScriptThread(0));
       CHECK(host.ThreadCursor(0) ==
@@ -1339,15 +1336,15 @@ void CheckLiveCutsceneEnd(CutsceneEndScenario scenario) {
   auto start = MountScript(std::move(bytes));
   start.offset = 32;
   const Handler handler =
-      scenario.jump
-          ? (scenario.guarded ? EndCutsceneJumpSlotBridge
-                              : VS::Event::ScriptEndCutsceneAndJumpOpcode)
-          : (scenario.guarded ? EndCutsceneSlotBridge
-                              : VS::Event::ScriptEndCutsceneOpcode);
-  event::skipOpcodeHandlers[0xE9] = event::opcodeHandlers[0xE9] = handler;
-  event::skipOpcodeHandlers[0xE6] = event::opcodeHandlers[0xE6] = StopBridge;
+      scenario.jump ? (scenario.guarded ? EndCutsceneJumpSlotBridge
+                                        : VS::Event::ScriptEndCutsceneAndJump)
+                    : (scenario.guarded ? EndCutsceneSlotBridge
+                                        : VS::Event::ScriptEndCutscene);
+  SkipOpcodes()[0xE9] = NormalOpcodes()[0xE9] = handler;
+  SkipOpcodes()[0xE6] = NormalOpcodes()[0xE6] = ObserveStop;
   event::opcodeSizes[0xE9] = scenario.jump ? 3 : 1;
-  event::skipState = static_cast<char>(scenario.previous);
+  event::LiveScriptExecution().skip =
+      static_cast<event::CutsceneSkip>(scenario.previous);
   observations = 0;
   auto& host = event::LiveScriptVm();
   host.SetFlag(0xA8, 1);
@@ -1377,12 +1374,12 @@ void CheckLiveButtonStore(int operand, bool guarded, int skip) {
   const auto start =
       MountScript({0xE9, static_cast<std::uint8_t>(operand),
                    static_cast<std::uint8_t>(operand >> 8), 0xE6});
-  event::skipOpcodeHandlers[0xE9] = event::opcodeHandlers[0xE9] =
-      guarded ? ButtonStoreSlotBridge : VS::Event::ScriptStoreButtonStateOpcode;
-  event::skipOpcodeHandlers[0xE6] = event::opcodeHandlers[0xE6] =
-      VS::Event::CommandStopScriptContextOpcode;
+  SkipOpcodes()[0xE9] = NormalOpcodes()[0xE9] =
+      guarded ? ButtonStoreSlotBridge : VS::Event::ScriptStoreButtonState;
+  SkipOpcodes()[0xE6] = NormalOpcodes()[0xE6] =
+      VS::Event::CommandStopScriptContext;
   event::opcodeSizes[0xE9] = 3;
-  event::skipState = static_cast<char>(skip);
+  event::LiveScriptExecution().skip = static_cast<event::CutsceneSkip>(skip);
   auto& host = event::LiveScriptVm();
   for (int value = 0; value < 256; ++value) {
     VS::Input::previousButtons = 0x345600 | value;
@@ -1405,10 +1402,10 @@ void CheckNativeJumpTarget(int displacement, bool guarded, int skip) {
       static_cast<std::uint8_t>(static_cast<std::uint16_t>(displacement) >> 8);
   auto start = MountScript(std::move(bytes));
   start.offset = 32;
-  event::skipState = static_cast<char>(skip);
-  event::skipOpcodeHandlers[0xE7] = event::opcodeHandlers[0xE7] =
-      guarded ? NativeJumpSlotBridge : VS::Event::ScriptJumpForwardOpcode;
-  event::skipOpcodeHandlers[0xE6] = event::opcodeHandlers[0xE6] = StopBridge;
+  event::LiveScriptExecution().skip = static_cast<event::CutsceneSkip>(skip);
+  SkipOpcodes()[0xE7] = NormalOpcodes()[0xE7] =
+      guarded ? NativeJumpSlotBridge : VS::Event::ScriptJumpForward;
+  SkipOpcodes()[0xE6] = NormalOpcodes()[0xE6] = ObserveStop;
   event::opcodeSizes[0xE7] = 3;
   observations = 0;
   event::LiveScriptVm().SetThreadCursor(0, start);
@@ -1432,17 +1429,16 @@ void CheckLiveFlagBranch(FlagComparison sample, bool guarded, int skip) {
   InitializeFlagSample(sample);
   const bool fallthrough = FrozenFlagBranchHolds(sample);
   const Handler handler =
-      sample.pair ? (guarded ? PairBranchSlotBridge
-                             : VS::Event::ScriptBranchOnFlagPairOpcode)
-                  : (guarded ? ImmediateBranchSlotBridge
-                             : VS::Event::ScriptBranchOnFlagImmediateOpcode);
-  event::skipState = static_cast<char>(skip);
+      sample.pair
+          ? (guarded ? PairBranchSlotBridge : VS::Event::ScriptBranchOnFlagPair)
+          : (guarded ? ImmediateBranchSlotBridge
+                     : VS::Event::ScriptBranchOnFlagImmediate);
+  event::LiveScriptExecution().skip = static_cast<event::CutsceneSkip>(skip);
   VS::State::tickSpeed = 2;
-  event::skipOpcodeHandlers[0xEF] = event::opcodeHandlers[0xEF] = handler;
-  event::skipOpcodeHandlers[0xE3] = event::opcodeHandlers[0xE3] =
-      VS::Event::CommandSetTickSpeedOpcode;
-  event::skipOpcodeHandlers[0xE6] = event::opcodeHandlers[0xE6] =
-      VS::Event::CommandStopScriptContextOpcode;
+  SkipOpcodes()[0xEF] = NormalOpcodes()[0xEF] = handler;
+  SkipOpcodes()[0xE3] = NormalOpcodes()[0xE3] = VS::Event::CommandSetTickSpeed;
+  SkipOpcodes()[0xE6] = NormalOpcodes()[0xE6] =
+      VS::Event::CommandStopScriptContext;
   event::opcodeSizes[0xEF] = 6;
   event::opcodeSizes[0xE3] = 2;
   event::LiveScriptVm().SetThreadCursor(0, start);
@@ -1480,15 +1476,14 @@ void CheckLiveFlagOperation(FlagComparison sample, bool guarded, int skip) {
   InitializeFlagSample(sample);
   const auto expected = FrozenFlagResult(sample);
   const Handler handler =
-      sample.pair
-          ? (guarded ? PairFlagSlotBridge
-                     : VS::Event::ScriptApplyFlagPairOperationOpcode)
-          : (guarded ? ImmediateFlagSlotBridge
-                     : VS::Event::ScriptApplyImmediateFlagOperationOpcode);
-  event::skipState = static_cast<char>(skip);
-  event::skipOpcodeHandlers[0xED] = event::opcodeHandlers[0xED] = handler;
-  event::skipOpcodeHandlers[0xE6] = event::opcodeHandlers[0xE6] =
-      VS::Event::CommandStopScriptContextOpcode;
+      sample.pair ? (guarded ? PairFlagSlotBridge
+                             : VS::Event::ScriptApplyFlagPairOperation)
+                  : (guarded ? ImmediateFlagSlotBridge
+                             : VS::Event::ScriptApplyImmediateFlagOperation);
+  event::LiveScriptExecution().skip = static_cast<event::CutsceneSkip>(skip);
+  SkipOpcodes()[0xED] = NormalOpcodes()[0xED] = handler;
+  SkipOpcodes()[0xE6] = NormalOpcodes()[0xE6] =
+      VS::Event::CommandStopScriptContext;
   event::opcodeSizes[0xED] = 4;
   event::LiveScriptVm().SetThreadCursor(0, start);
   CHECK_FALSE(event::ExecuteLiveScriptThread(0));
@@ -1517,20 +1512,17 @@ event::ScriptLocation PrepareLoopScenario(LoopScenario scenario) {
   const auto start =
       MountScript({0xE9, scenario.counter, scenario.initial, 0xE1, 0xEA,
                    scenario.counter, 1, 0, 0xE3, 4, 0xE6});
-  event::skipState = static_cast<char>(scenario.skip);
+  event::LiveScriptExecution().skip =
+      static_cast<event::CutsceneSkip>(scenario.skip);
   VS::State::tickSpeed = 2;
-  event::skipOpcodeHandlers[0xE9] = event::opcodeHandlers[0xE9] =
-      scenario.guarded ? SetLoopSlotBridge
-                       : VS::Event::ScriptSetLoopCounterOpcode;
-  event::skipOpcodeHandlers[0xEA] = event::opcodeHandlers[0xEA] =
-      scenario.guarded ? LoopBackSlotBridge
-                       : VS::Event::ScriptLoopBackwardOpcode;
-  event::skipOpcodeHandlers[0xE1] = event::opcodeHandlers[0xE1] =
-      VS::Event::ScriptYieldFrameOpcode;
-  event::skipOpcodeHandlers[0xE3] = event::opcodeHandlers[0xE3] =
-      VS::Event::CommandSetTickSpeedOpcode;
-  event::skipOpcodeHandlers[0xE6] = event::opcodeHandlers[0xE6] =
-      VS::Event::CommandStopScriptContextOpcode;
+  SkipOpcodes()[0xE9] = NormalOpcodes()[0xE9] =
+      scenario.guarded ? SetLoopSlotBridge : VS::Event::ScriptSetLoopCounter;
+  SkipOpcodes()[0xEA] = NormalOpcodes()[0xEA] =
+      scenario.guarded ? LoopBackSlotBridge : VS::Event::ScriptLoopBackward;
+  SkipOpcodes()[0xE1] = NormalOpcodes()[0xE1] = VS::Event::ScriptYieldFrame;
+  SkipOpcodes()[0xE3] = NormalOpcodes()[0xE3] = VS::Event::CommandSetTickSpeed;
+  SkipOpcodes()[0xE6] = NormalOpcodes()[0xE6] =
+      VS::Event::CommandStopScriptContext;
   event::opcodeSizes[0xE9] = 3;
   event::opcodeSizes[0xEA] = 4;
   event::opcodeSizes[0xE3] = 2;
@@ -1548,17 +1540,15 @@ event::ScriptLocation PrepareCachedScenario(int skip, bool guarded,
                                             std::uint8_t operand) {
   const auto start =
       MountScript({0xE7, 0xFF, 1, 0xE8, operand, 6, 0, 0xE3, 4, 0xF0});
-  event::skipState = static_cast<char>(skip);
+  event::LiveScriptExecution().skip = static_cast<event::CutsceneSkip>(skip);
   VS::State::tickSpeed = 2;
-  event::skipOpcodeHandlers[0xE7] = event::opcodeHandlers[0xE7] =
-      guarded ? CacheSlotBridge : VS::Event::ScriptCacheFlagValueOpcode;
-  event::skipOpcodeHandlers[0xE8] = event::opcodeHandlers[0xE8] =
-      guarded ? CachedBranchSlotBridge
-              : VS::Event::ScriptBranchOnCachedFlagOpcode;
-  event::skipOpcodeHandlers[0xE3] = event::opcodeHandlers[0xE3] =
-      VS::Event::CommandSetTickSpeedOpcode;
-  event::skipOpcodeHandlers[0xF0] = event::opcodeHandlers[0xF0] =
-      VS::Event::CommandStopScriptContextOpcode;
+  SkipOpcodes()[0xE7] = NormalOpcodes()[0xE7] =
+      guarded ? CacheSlotBridge : VS::Event::ScriptCacheFlagValue;
+  SkipOpcodes()[0xE8] = NormalOpcodes()[0xE8] =
+      guarded ? CachedBranchSlotBridge : VS::Event::ScriptBranchOnCachedFlag;
+  SkipOpcodes()[0xE3] = NormalOpcodes()[0xE3] = VS::Event::CommandSetTickSpeed;
+  SkipOpcodes()[0xF0] = NormalOpcodes()[0xF0] =
+      VS::Event::CommandStopScriptContext;
   event::opcodeSizes[0xE7] = 3;
   event::opcodeSizes[0xE8] = 4;
   event::opcodeSizes[0xE3] = 2;
@@ -1574,21 +1564,16 @@ void CheckCachedOutcome(int value, bool equal) {
 event::ScriptLocation PrepareContextScenario(int skip, bool guarded) {
   const auto start =
       MountScript({0xE4, 3, 8, 0, 0xE2, 2, 0xE6, 0xE6, 0xE5, 3, 0xE3, 4, 0xE6});
-  event::skipState = static_cast<char>(skip);
+  event::LiveScriptExecution().skip = static_cast<event::CutsceneSkip>(skip);
   VS::State::tickSpeed = 2;
-  event::skipOpcodeHandlers[0xE4] = event::opcodeHandlers[0xE4] =
-      guarded ? StartContextSlotBridge
-              : VS::Event::CommandStartScriptContextOpcode;
-  event::skipOpcodeHandlers[0xE5] = event::opcodeHandlers[0xE5] =
-      guarded ? WaitContextSlotBridge
-              : VS::Event::CommandWaitScriptContextOpcode;
-  event::skipOpcodeHandlers[0xE6] = event::opcodeHandlers[0xE6] =
-      guarded ? StopContextSlotBridge
-              : VS::Event::CommandStopScriptContextOpcode;
-  event::skipOpcodeHandlers[0xE2] = event::opcodeHandlers[0xE2] =
-      VS::Event::CommandWaitFramesOpcode;
-  event::skipOpcodeHandlers[0xE3] = event::opcodeHandlers[0xE3] =
-      VS::Event::CommandSetTickSpeedOpcode;
+  SkipOpcodes()[0xE4] = NormalOpcodes()[0xE4] =
+      guarded ? StartContextSlotBridge : VS::Event::CommandStartScriptContext;
+  SkipOpcodes()[0xE5] = NormalOpcodes()[0xE5] =
+      guarded ? WaitContextSlotBridge : VS::Event::CommandWaitScriptContext;
+  SkipOpcodes()[0xE6] = NormalOpcodes()[0xE6] =
+      guarded ? StopContextSlotBridge : VS::Event::CommandStopScriptContext;
+  SkipOpcodes()[0xE2] = NormalOpcodes()[0xE2] = VS::Event::CommandWaitFrames;
+  SkipOpcodes()[0xE3] = NormalOpcodes()[0xE3] = VS::Event::CommandSetTickSpeed;
   event::opcodeSizes[0xE4] = 4;
   event::opcodeSizes[0xE5] = event::opcodeSizes[0xE2] =
       event::opcodeSizes[0xE3] = 2;
@@ -1601,10 +1586,9 @@ event::ScriptLocation PrepareContextScenario(int skip, bool guarded) {
 event::ScriptLocation PrepareContextRelease(int operand, bool guarded) {
   const auto start =
       MountScript({0xE5, static_cast<std::uint8_t>(operand), 0xE6, 0xE6});
-  event::opcodeHandlers[0xE5] = guarded
-                                    ? WaitContextSlotBridge
-                                    : VS::Event::CommandWaitScriptContextOpcode;
-  event::opcodeHandlers[0xE6] = VS::Event::CommandStopScriptContextOpcode;
+  NormalOpcodes()[0xE5] =
+      guarded ? WaitContextSlotBridge : VS::Event::CommandWaitScriptContext;
+  NormalOpcodes()[0xE6] = VS::Event::CommandStopScriptContext;
   event::opcodeSizes[0xE5] = 2;
   auto& host = event::LiveScriptVm();
   const event::ScriptLocation target{start.region, 3, start.generation};
@@ -1670,14 +1654,15 @@ void CheckWaitScenario(WaitScenario scenario) {
   const LiveVmFixture fixture;
   const auto start = MountScript(
       {0xE2, static_cast<std::uint8_t>(scenario.duration), 0xE3, 4, 0xF0});
-  event::skipState = static_cast<char>(scenario.skip);
+  event::LiveScriptExecution().skip =
+      static_cast<event::CutsceneSkip>(scenario.skip);
   VS::State::tickSpeed = 2;
-  event::skipOpcodeHandlers[0xE2] = event::opcodeHandlers[0xE2] =
-      scenario.guarded ? WaitSlotBridge : VS::Event::CommandWaitFramesOpcode;
-  event::skipOpcodeHandlers[0xE3] = event::opcodeHandlers[0xE3] =
-      scenario.guarded ? TickSlotBridge : VS::Event::CommandSetTickSpeedOpcode;
-  event::skipOpcodeHandlers[0xF0] = event::opcodeHandlers[0xF0] =
-      VS::Event::CommandStopScriptContextOpcode;
+  SkipOpcodes()[0xE2] = NormalOpcodes()[0xE2] =
+      scenario.guarded ? WaitSlotBridge : VS::Event::CommandWaitFrames;
+  SkipOpcodes()[0xE3] = NormalOpcodes()[0xE3] =
+      scenario.guarded ? TickSlotBridge : VS::Event::CommandSetTickSpeed;
+  SkipOpcodes()[0xF0] = NormalOpcodes()[0xF0] =
+      VS::Event::CommandStopScriptContext;
   event::opcodeSizes[0xE2] = event::opcodeSizes[0xE3] = 2;
   auto& host = event::LiveScriptVm();
   host.SetWaitFrames(scenario.thread, 0);
@@ -1727,21 +1712,15 @@ void CheckDataError(
 }
 
 bool nestedFinished = false;
-std::intptr_t NestedJumpBridge(std::uint8_t* instruction, std::int16_t thread) {
+event::ScriptFlow NestedJump(const event::ScriptInstruction& instruction,
+                             event::ScriptVmHost& host) {
   nestedFinished = !event::ExecuteLiveScriptThread(1);
-  return event::DispatchLiveScriptControlOpcode(instruction, thread,
-                                                event::ScriptJumpForward);
+  return event::ScriptJumpForward(instruction, host);
 }
 
 event::ScriptFlow ReplaceTracedScript(const event::ScriptInstruction&,
                                       event::ScriptVmHost&) {
   return event::ScriptFlow::JumpTo(MountScript({0xE6}));
-}
-
-std::intptr_t ReplaceTracedScriptBridge(std::uint8_t* instruction,
-                                        std::int16_t thread) {
-  return event::DispatchLiveScriptControlOpcode(instruction, thread,
-                                                ReplaceTracedScript);
 }
 
 void MarkRoomStopPending() {
@@ -1927,30 +1906,20 @@ TEST_CASE("Original loop differential detects counter value and target mutants",
   }
 }
 
-TEST_CASE("Native control opcode entries resolve to owned table bindings",
-          "[event-vm-live][content][module][control-opcode]") {
-  const auto symbols = VS::Content::ModuleSymbols();
-  for (const auto& entry : kControlEntries) {
-    CAPTURE(entry.address);
-    CHECK(content::ResolveModuleAddress(symbols, "BATTLE/BATTLE.PRG",
-                                        entry.address) ==
-          reinterpret_cast<void*>(entry.handler));
-  }
-}
-
 TEST_CASE("Native control bindings preserve normal and skip yield behavior",
           "[event-vm-live][control-opcode]") {
   for (const int skip : {0, 2}) {
     for (const bool guarded : {false, true}) {
       const LiveVmFixture fixture;
       const auto start = MountScript({0xE0, 0xE1, 0xF0});
-      event::skipState = static_cast<char>(skip);
-      event::skipOpcodeHandlers[0xE0] = event::opcodeHandlers[0xE0] =
-          guarded ? NoOperationSlotBridge : VS::Event::ScriptNoOperationOpcode;
-      event::skipOpcodeHandlers[0xE1] = event::opcodeHandlers[0xE1] =
-          guarded ? YieldSlotBridge : VS::Event::ScriptYieldFrameOpcode;
-      event::skipOpcodeHandlers[0xF0] = event::opcodeHandlers[0xF0] =
-          VS::Event::CommandStopScriptContextOpcode;
+      event::LiveScriptExecution().skip =
+          static_cast<event::CutsceneSkip>(skip);
+      SkipOpcodes()[0xE0] = NormalOpcodes()[0xE0] =
+          guarded ? NoOperationSlotBridge : VS::Event::ScriptNoOperation;
+      SkipOpcodes()[0xE1] = NormalOpcodes()[0xE1] =
+          guarded ? YieldSlotBridge : VS::Event::ScriptYieldFrame;
+      SkipOpcodes()[0xF0] = NormalOpcodes()[0xF0] =
+          VS::Event::CommandStopScriptContext;
       auto& host = event::LiveScriptVm();
       host.SetThreadCursor(0, start);
       CHECK_FALSE(event::ExecuteLiveScriptThread(0));
@@ -1962,40 +1931,36 @@ TEST_CASE("Native control bindings preserve normal and skip yield behavior",
   }
 }
 
-TEST_CASE("Native control opcode bindings refuse detached command borrows",
+TEST_CASE("Native control opcode handlers are registered for dispatch",
           "[event-vm-live][control-opcode]") {
-  const LiveVmFixture fixture;
-  std::array<std::uint8_t, 1> command{};
-  const auto expected =
-      static_cast<std::intptr_t>(event::ScriptFlowKind::kStop);
   for (const auto& entry : kControlEntries) {
     CAPTURE(entry.address);
-    CHECK(entry.handler(command.data(), 0) == expected);
+    CHECK(Registered(entry.handler));
   }
 }
 
 namespace {
 // The room opcode adapters with their original handlers' addresses.
 constexpr auto kRoomControlEntries = std::to_array<ControlEntry>({
-    {0x800B9770, VS::Event::ScriptSetGimmickVisibilityOpcode},
-    {0x800B979C, VS::Event::ScriptOverrideDepthCueDistanceOpcode},
-    {0x800B97E4, VS::Event::ScriptSetRoomLightingModeOpcode},
-    {0x800B9818, VS::Event::ScriptShowGeometryGroupOpcode},
-    {0x800B983C, VS::Event::ScriptHideGeometryGroupOpcode},
-    {0x800B9860, VS::Event::ScriptSwapGeometryGroupFlagsOpcode},
-    {0x800B988C, VS::Event::ScriptSetCollisionTileModeOpcode},
-    {0x800BA288, VS::Event::ScriptAdjustGeometryDepthBiasOpcode},
-    {0x800B9F28, VS::Event::ScriptSetRoomBackgroundVisibleOpcode},
-    {0x800B9F4C, VS::Event::ScriptLoadRoomBackgroundOpcode},
-    {0x800B9F70, VS::Event::ScriptWaitForRoomBackgroundOpcode},
-    {0x800B9F90, VS::Event::ScriptFreeRoomBackgroundOpcode},
-    {0x800BA218, VS::Event::ScriptSetBackgroundOffsetOpcode},
-    {0x800BA264, VS::Event::ScriptSetFirstPersonViewOpcode},
-    {0x800BA2B4, VS::Event::ScriptSetBackgroundParallaxOpcode},
-    {0x800B9FC0, VS::Event::ScriptSetEnvironmentParticlesOpcode},
-    {0x800BA0E4, VS::Event::ScriptSetParticleVariationEnabledOpcode},
-    {0x800BA108, VS::Event::ScriptMuteEnvironmentSoundOpcode},
-    {0x800BA194, VS::Event::ScriptControlRoomAnimationOpcode},
+    {0x800B9770, VS::Event::ScriptSetGimmickVisibility},
+    {0x800B979C, VS::Event::ScriptOverrideDepthCueDistance},
+    {0x800B97E4, VS::Event::ScriptSetRoomLightingMode},
+    {0x800B9818, VS::Event::ScriptShowGeometryGroup},
+    {0x800B983C, VS::Event::ScriptHideGeometryGroup},
+    {0x800B9860, VS::Event::ScriptSwapGeometryGroupFlags},
+    {0x800B988C, VS::Event::ScriptSetCollisionTileMode},
+    {0x800BA288, VS::Event::ScriptAdjustGeometryDepthBias},
+    {0x800B9F28, VS::Event::ScriptSetRoomBackgroundVisible},
+    {0x800B9F4C, VS::Event::ScriptLoadRoomBackground},
+    {0x800B9F70, VS::Event::ScriptWaitForRoomBackground},
+    {0x800B9F90, VS::Event::ScriptFreeRoomBackground},
+    {0x800BA218, VS::Event::ScriptSetBackgroundOffset},
+    {0x800BA264, VS::Event::ScriptSetFirstPersonView},
+    {0x800BA2B4, VS::Event::ScriptSetBackgroundParallax},
+    {0x800B9FC0, VS::Event::ScriptSetEnvironmentParticles},
+    {0x800BA0E4, VS::Event::ScriptSetParticleVariationEnabled},
+    {0x800BA108, VS::Event::ScriptMuteEnvironmentSound},
+    {0x800BA194, VS::Event::ScriptControlRoomAnimation},
 });
 
 // Restores the draw mode, the texture LOD preserve flag and the room clip
@@ -2019,9 +1984,9 @@ struct RoomOpcodeStateFixture {
 
 void RunRoomScript(Bytes bytes) {
   const auto start = MountScript(std::move(bytes));
-  event::opcodeHandlers[0x61] = VS::Event::ScriptOverrideDepthCueDistanceOpcode;
-  event::opcodeHandlers[0x62] = VS::Event::ScriptSetRoomLightingModeOpcode;
-  event::opcodeHandlers[0xF0] = VS::Event::CommandStopScriptContextOpcode;
+  NormalOpcodes()[0x61] = VS::Event::ScriptOverrideDepthCueDistance;
+  NormalOpcodes()[0x62] = VS::Event::ScriptSetRoomLightingMode;
+  NormalOpcodes()[0xF0] = VS::Event::CommandStopScriptContext;
   event::opcodeSizes[0x61] = 3;
   event::opcodeSizes[0x62] = 2;
   auto& host = event::LiveScriptVm();
@@ -2031,15 +1996,11 @@ void RunRoomScript(Bytes bytes) {
 }
 }  // namespace
 
-TEST_CASE("Native room opcode bindings refuse detached command borrows",
+TEST_CASE("Native room opcode handlers are registered for dispatch",
           "[event][script][room-commands][event-vm-live]") {
-  const LiveVmFixture fixture;
-  std::array<std::uint8_t, 5> command{};
-  const auto expected =
-      static_cast<std::intptr_t>(event::ScriptFlowKind::kStop);
   for (const auto& entry : kRoomControlEntries) {
     CAPTURE(entry.address);
-    CHECK(entry.handler(command.data(), 0) == expected);
+    CHECK(Registered(entry.handler));
   }
 }
 
@@ -2100,23 +2061,23 @@ event::ScriptLocation MountBackgroundScript(Bytes bytes) {
   const auto start = MountScript(std::move(bytes));
   const std::array bindings{
       std::pair<std::uint8_t, Handler>{
-          0x73, VS::Event::ScriptSetRoomBackgroundVisibleOpcode},
-      std::pair<std::uint8_t, Handler>{
-          0x75, VS::Event::ScriptWaitForRoomBackgroundOpcode},
-      std::pair<std::uint8_t, Handler>{
-          0x76, VS::Event::ScriptFreeRoomBackgroundOpcode},
-      std::pair<std::uint8_t, Handler>{
-          0x7B, VS::Event::ScriptSetBackgroundOffsetOpcode},
-      std::pair<std::uint8_t, Handler>{
-          0x7C, VS::Event::ScriptSetFirstPersonViewOpcode},
-      std::pair<std::uint8_t, Handler>{
-          0x7E, VS::Event::ScriptSetBackgroundParallaxOpcode},
-      std::pair<std::uint8_t, Handler>{
-          0xF0, VS::Event::CommandStopScriptContextOpcode},
+          0x73, VS::Event::ScriptSetRoomBackgroundVisible},
+      std::pair<std::uint8_t, Handler>{0x75,
+                                       VS::Event::ScriptWaitForRoomBackground},
+      std::pair<std::uint8_t, Handler>{0x76,
+                                       VS::Event::ScriptFreeRoomBackground},
+      std::pair<std::uint8_t, Handler>{0x7B,
+                                       VS::Event::ScriptSetBackgroundOffset},
+      std::pair<std::uint8_t, Handler>{0x7C,
+                                       VS::Event::ScriptSetFirstPersonView},
+      std::pair<std::uint8_t, Handler>{0x7E,
+                                       VS::Event::ScriptSetBackgroundParallax},
+      std::pair<std::uint8_t, Handler>{0xF0,
+                                       VS::Event::CommandStopScriptContext},
   };
   for (const auto& [opcode, handler] : bindings) {
-    event::opcodeHandlers[opcode] = handler;
-    event::skipOpcodeHandlers[opcode] = handler;
+    NormalOpcodes()[opcode] = handler;
+    SkipOpcodes()[opcode] = handler;
   }
   event::opcodeSizes[0x73] = 2;
   event::opcodeSizes[0x75] = 1;
@@ -2155,7 +2116,7 @@ TEST_CASE("Native background release yields only while skipping",
     const LiveVmFixture fixture;
     const BackgroundOpcodeStateFixture background;
     VS::Field::isTiledBackgroundEnabled = 1;
-    event::skipState = skip;
+    event::LiveScriptExecution().skip = static_cast<event::CutsceneSkip>(skip);
     const auto start = MountBackgroundScript({0x76, 0x73, 0x05, 0xF0});
     auto& host = event::LiveScriptVm();
     CHECK_FALSE(event::ExecuteLiveScriptThread(0));
@@ -2188,14 +2149,14 @@ namespace {
 // The fade, display and palette opcode adapters with their original
 // handlers' addresses.
 constexpr auto kScreenControlEntries = std::to_array<ControlEntry>({
-    {0x800B9A40, VS::Event::ScriptFadeOutAndWaitOpcode},
-    {0x800B9A94, VS::Event::ScriptFadeInOpcode},
-    {0x800B9AC4, VS::Event::ScriptSetWipeAngleOpcode},
-    {0x800B9AE8, VS::Event::ScriptConfigureScreenTransitionOpcode},
-    {0x800B9B18, VS::Event::ScriptSetRoomDisplayFlagsOpcode},
-    {0x800B9BF8, VS::Event::ScriptWaitForScreenTransitionOpcode},
-    {0x800B9C18, VS::Event::ScriptTogglePaletteHookOpcode},
-    {0x800B9C58, VS::Event::ScriptTransformPalettesOpcode},
+    {0x800B9A40, VS::Event::ScriptFadeOutAndWait},
+    {0x800B9A94, VS::Event::ScriptFadeIn},
+    {0x800B9AC4, VS::Event::ScriptSetWipeAngle},
+    {0x800B9AE8, VS::Event::ScriptConfigureScreenTransition},
+    {0x800B9B18, VS::Event::ScriptSetRoomDisplayFlags},
+    {0x800B9BF8, VS::Event::ScriptWaitForScreenTransition},
+    {0x800B9C18, VS::Event::ScriptTogglePaletteHook},
+    {0x800B9C58, VS::Event::ScriptTransformPalettes},
 });
 
 // Restores the screen transition and the palette animation the screen
@@ -2227,13 +2188,12 @@ void SetTransitionStep(VS::Field::TransitionStep step) {
 // thread 0 at it.
 void MountScreenScript(Bytes bytes) {
   const auto start = MountScript(std::move(bytes));
-  event::opcodeHandlers[0x69] = VS::Event::ScriptFadeOutAndWaitOpcode;
-  event::opcodeHandlers[0x6B] = VS::Event::ScriptSetWipeAngleOpcode;
-  event::opcodeHandlers[0x6C] =
-      VS::Event::ScriptConfigureScreenTransitionOpcode;
-  event::opcodeHandlers[0x6E] = VS::Event::ScriptWaitForScreenTransitionOpcode;
-  event::opcodeHandlers[0x70] = VS::Event::ScriptTransformPalettesOpcode;
-  event::opcodeHandlers[0xF0] = VS::Event::CommandStopScriptContextOpcode;
+  NormalOpcodes()[0x69] = VS::Event::ScriptFadeOutAndWait;
+  NormalOpcodes()[0x6B] = VS::Event::ScriptSetWipeAngle;
+  NormalOpcodes()[0x6C] = VS::Event::ScriptConfigureScreenTransition;
+  NormalOpcodes()[0x6E] = VS::Event::ScriptWaitForScreenTransition;
+  NormalOpcodes()[0x70] = VS::Event::ScriptTransformPalettes;
+  NormalOpcodes()[0xF0] = VS::Event::CommandStopScriptContext;
   event::opcodeSizes[0x69] = 4;
   event::opcodeSizes[0x6B] = 2;
   event::opcodeSizes[0x6C] = 4;
@@ -2243,15 +2203,11 @@ void MountScreenScript(Bytes bytes) {
 }
 }  // namespace
 
-TEST_CASE("Native screen opcode bindings refuse detached command borrows",
+TEST_CASE("Native screen opcode handlers are registered for dispatch",
           "[event][script][screen-commands][event-vm-live]") {
-  const LiveVmFixture fixture;
-  std::array<std::uint8_t, 8> command{};
-  const auto expected =
-      static_cast<std::intptr_t>(event::ScriptFlowKind::kStop);
   for (const auto& entry : kScreenControlEntries) {
     CAPTURE(entry.address);
-    CHECK(entry.handler(command.data(), 0) == expected);
+    CHECK(Registered(entry.handler));
   }
 }
 
@@ -2339,12 +2295,12 @@ TEST_CASE("Native palette binding transforms the live background colours",
 namespace {
 // The splash opcode adapters with their original handlers' addresses.
 constexpr auto kSplashControlEntries = std::to_array<ControlEntry>({
-    {0x800B6724, VS::Event::ScriptWaitForSplashFileOpcode},
-    {0x800B6FD8, VS::Event::ScriptLoadSplashImageOpcode},
-    {0x800B7014, VS::Event::ScriptConfigureSplashLayerOpcode},
-    {0x800B70E8, VS::Event::ScriptTweenSplashLayerOpcode},
-    {0x800B71C4, VS::Event::ScriptFreeSplashImageOpcode},
-    {0x800B71F4, VS::Event::ScriptWaitForSplashTweenOpcode},
+    {0x800B6724, VS::Event::ScriptWaitForSplashFile},
+    {0x800B6FD8, VS::Event::ScriptLoadSplashImage},
+    {0x800B7014, VS::Event::ScriptConfigureSplashLayer},
+    {0x800B70E8, VS::Event::ScriptTweenSplashLayer},
+    {0x800B71C4, VS::Event::ScriptFreeSplashImage},
+    {0x800B71F4, VS::Event::ScriptWaitForSplashTween},
 });
 
 // The six tween records the native array keeps.
@@ -2398,12 +2354,12 @@ int RunSplashScript(Bytes bytes) {
   }};
   for (std::size_t index = 0; index < kSizes.size(); ++index) {
     const auto [opcode, size] = kSizes.at(index);
-    event::skipOpcodeHandlers[opcode] = event::opcodeHandlers[opcode] =
+    SkipOpcodes()[opcode] = NormalOpcodes()[opcode] =
         kSplashControlEntries.at(index).handler;
     event::opcodeSizes[opcode] = size;
   }
-  event::skipOpcodeHandlers[0xF0] = event::opcodeHandlers[0xF0] =
-      VS::Event::CommandStopScriptContextOpcode;
+  SkipOpcodes()[0xF0] = NormalOpcodes()[0xF0] =
+      VS::Event::CommandStopScriptContext;
   auto& host = event::LiveScriptVm();
   host.SetThreadCursor(0, start);
   static_cast<void>(event::ExecuteLiveScriptThread(0));
@@ -2412,15 +2368,11 @@ int RunSplashScript(Bytes bytes) {
 }
 }  // namespace
 
-TEST_CASE("Native splash opcode bindings refuse detached command borrows",
+TEST_CASE("Native splash opcode handlers are registered for dispatch",
           "[event][script][splash][event-vm-live]") {
-  const LiveVmFixture fixture;
-  std::array<std::uint8_t, 7> command{};
-  const auto expected =
-      static_cast<std::intptr_t>(event::ScriptFlowKind::kStop);
   for (const auto& entry : kSplashControlEntries) {
     CAPTURE(entry.address);
-    CHECK(entry.handler(command.data(), 0) == expected);
+    CHECK(Registered(entry.handler));
   }
 }
 
@@ -2516,7 +2468,7 @@ TEST_CASE("Native splash free binding yields while a skip runs",
     CAPTURE(skip);
     const LiveVmFixture fixture;
     const SplashOpcodeStateFixture splash;
-    event::skipState = static_cast<char>(skip);
+    event::LiveScriptExecution().skip = static_cast<event::CutsceneSkip>(skip);
     CHECK(RunSplashScript({0x19, 0xF0}) == (skip == 2 ? 1 : -1));
     CHECK_FALSE(VS::Render::LiveGimImagesPresent());
   }
@@ -2552,17 +2504,17 @@ void RunEnvironmentScript(Bytes bytes) {
   const auto start = MountScript(std::move(bytes));
   const std::array bindings{
       std::pair<std::uint8_t, Handler>{
-          0x77, VS::Event::ScriptSetEnvironmentParticlesOpcode},
+          0x77, VS::Event::ScriptSetEnvironmentParticles},
       std::pair<std::uint8_t, Handler>{
-          0x78, VS::Event::ScriptSetParticleVariationEnabledOpcode},
-      std::pair<std::uint8_t, Handler>{
-          0x7A, VS::Event::ScriptMuteEnvironmentSoundOpcode},
-      std::pair<std::uint8_t, Handler>{
-          0xF0, VS::Event::CommandStopScriptContextOpcode},
+          0x78, VS::Event::ScriptSetParticleVariationEnabled},
+      std::pair<std::uint8_t, Handler>{0x7A,
+                                       VS::Event::ScriptMuteEnvironmentSound},
+      std::pair<std::uint8_t, Handler>{0xF0,
+                                       VS::Event::CommandStopScriptContext},
   };
   for (const auto& [opcode, handler] : bindings) {
-    event::opcodeHandlers[opcode] = handler;
-    event::skipOpcodeHandlers[opcode] = handler;
+    NormalOpcodes()[opcode] = handler;
+    SkipOpcodes()[opcode] = handler;
   }
   event::opcodeSizes[0x77] = 5;
   event::opcodeSizes[0x78] = 2;
@@ -2639,9 +2591,9 @@ TEST_CASE("Native tick binding preserves the existing byte selector policy",
       const auto start =
           MountScript({0xE3, static_cast<std::uint8_t>(operand), 0xF0});
       VS::State::tickSpeed = 2;
-      event::opcodeHandlers[0xE3] =
-          guarded ? TickSlotBridge : VS::Event::CommandSetTickSpeedOpcode;
-      event::opcodeHandlers[0xF0] = VS::Event::CommandStopScriptContextOpcode;
+      NormalOpcodes()[0xE3] =
+          guarded ? TickSlotBridge : VS::Event::CommandSetTickSpeed;
+      NormalOpcodes()[0xF0] = VS::Event::CommandStopScriptContext;
       event::opcodeSizes[0xE3] = 2;
       auto& host = event::LiveScriptVm();
       host.SetThreadCursor(0, start);
@@ -2957,8 +2909,8 @@ TEST_CASE("Native timer configuration selects the original modes and scopes",
   const LiveVmFixture fixture;
   const FlagDifferentialFixture flags;
   const auto start = MountScript({0xE9, 1, 3, 1, 0, 0, 0, 0xE6});
-  event::opcodeHandlers[0xE9] = VS::Event::ScriptConfigureTimerOpcode;
-  event::opcodeHandlers[0xE6] = VS::Event::CommandStopScriptContextOpcode;
+  NormalOpcodes()[0xE9] = VS::Event::ScriptConfigureTimer;
+  NormalOpcodes()[0xE6] = VS::Event::CommandStopScriptContext;
   event::opcodeSizes[0xE9] = 7;
   VS::State::sceneTimer = {};
   event::LiveScriptVm().SetThreadCursor(0, start);
@@ -3006,11 +2958,10 @@ TEST_CASE("Native invalid opcode bindings preserve diagnostic continuation",
   for (const bool guarded : {false, true}) {
     const LiveVmFixture fixture;
     const auto start = MountScript({0xE9, 0xE3, 4, 0xE6});
-    event::opcodeHandlers[0xE9] =
-        guarded ? InvalidOpcodeSlotBridge
-                : VS::Event::ScriptReportInvalidOpcodeOpcode;
-    event::opcodeHandlers[0xE3] = VS::Event::CommandSetTickSpeedOpcode;
-    event::opcodeHandlers[0xE6] = VS::Event::CommandStopScriptContextOpcode;
+    NormalOpcodes()[0xE9] = guarded ? InvalidOpcodeSlotBridge
+                                    : VS::Event::ScriptReportInvalidOpcode;
+    NormalOpcodes()[0xE3] = VS::Event::CommandSetTickSpeed;
+    NormalOpcodes()[0xE6] = VS::Event::CommandStopScriptContext;
     event::opcodeSizes[0xE3] = 2;
     VS::State::tickSpeed = 2;
     event::LiveScriptVm().SetThreadCursor(0, start);
@@ -3261,11 +3212,10 @@ TEST_CASE("Native saved return binding preserves missing and stale locations",
     for (const int mode : {0, 1, 2}) {
       const LiveVmFixture fixture;
       const auto start = MountScript({0xE8, 0xE3, 4, 0xE6});
-      event::opcodeHandlers[0xE8] =
-          guarded ? NativeReturnSlotBridge
-                  : VS::Event::ScriptReturnToSavedAddressOpcode;
-      event::opcodeHandlers[0xE3] = VS::Event::CommandSetTickSpeedOpcode;
-      event::opcodeHandlers[0xE6] = VS::Event::CommandStopScriptContextOpcode;
+      NormalOpcodes()[0xE8] = guarded ? NativeReturnSlotBridge
+                                      : VS::Event::ScriptReturnToSavedAddress;
+      NormalOpcodes()[0xE3] = VS::Event::CommandSetTickSpeed;
+      NormalOpcodes()[0xE6] = VS::Event::CommandStopScriptContext;
       event::opcodeSizes[0xE3] = 2;
       VS::State::tickSpeed = 2;
       auto& host = event::LiveScriptVm();
@@ -3286,8 +3236,8 @@ TEST_CASE("Live VM dispatch carries typed jumps without pointer results",
   const LiveVmFixture fixture;
   const auto start = MountScript({0x42, 3, 0, 0xF0});
   observations = 0;
-  event::opcodeHandlers[0x42] = JumpBridge;
-  event::opcodeHandlers[0xF0] = StopBridge;
+  NormalOpcodes()[0x42] = ObserveJump;
+  NormalOpcodes()[0xF0] = ObserveStop;
   event::opcodeSizes[0x42] = 3;
   event::LiveScriptVm().SetThreadCursor(0, start);
   CHECK_FALSE(event::ExecuteLiveScriptThread(0));
@@ -3303,8 +3253,8 @@ TEST_CASE("Live VM routes the original control handler through typed dispatch",
   const LiveVmFixture fixture;
   const auto start = MountScript({0x42, 3, 0, 0xF0});
   observations = 0;
-  event::opcodeHandlers[0x42] = VS::Event::ScriptJumpForwardOpcode;
-  event::opcodeHandlers[0xF0] = StopBridge;
+  NormalOpcodes()[0x42] = VS::Event::ScriptJumpForward;
+  NormalOpcodes()[0xF0] = ObserveStop;
   event::opcodeSizes[0x42] = 3;
   event::LiveScriptVm().SetThreadCursor(0, start);
   CHECK_FALSE(event::ExecuteLiveScriptThread(0));
@@ -3318,10 +3268,10 @@ TEST_CASE("Live VM selects typed control handlers from the skip table",
   const LiveVmFixture fixture;
   const auto start = MountScript({0x42, 3, 0, 0xF0});
   observations = 0;
-  event::skipState = 2;
-  event::opcodeHandlers[0x42] = PointerResult;
-  event::skipOpcodeHandlers[0x42] = VS::Event::ScriptJumpForwardOpcode;
-  event::skipOpcodeHandlers[0xF0] = StopBridge;
+  event::LiveScriptExecution().skip = event::CutsceneSkip::kSkipping;
+  NormalOpcodes()[0x42] = MalformedJump;
+  SkipOpcodes()[0x42] = VS::Event::ScriptJumpForward;
+  SkipOpcodes()[0xF0] = ObserveStop;
   event::opcodeSizes[0x42] = 3;
   event::LiveScriptVm().SetThreadCursor(0, start);
   CHECK_FALSE(event::ExecuteLiveScriptThread(0));
@@ -3335,13 +3285,14 @@ TEST_CASE("Live VM original loop handler obeys the bounded counter contract",
   const LiveVmFixture fixture;
   const auto start = MountScript({0xE1, 20, 7, 0xF0});
   observations = 0;
-  std::ranges::fill(event::loopCounters, 0x55);
-  event::opcodeHandlers[0xE1] = VS::Event::ScriptSetLoopCounterOpcode;
-  event::opcodeHandlers[0xF0] = StopBridge;
+  auto& counters = event::LiveScriptExecution().loop_counters;
+  std::ranges::fill(counters, 0x55);
+  NormalOpcodes()[0xE1] = VS::Event::ScriptSetLoopCounter;
+  NormalOpcodes()[0xF0] = ObserveStop;
   event::opcodeSizes[0xE1] = 3;
   event::LiveScriptVm().SetThreadCursor(0, start);
   CHECK_FALSE(event::ExecuteLiveScriptThread(0));
-  CHECK(std::ranges::all_of(event::loopCounters,
+  CHECK(std::ranges::all_of(counters,
                             [](std::uint8_t count) { return count == 0x55; }));
   CHECK(observations == 1);
 }
@@ -3351,9 +3302,9 @@ TEST_CASE("Live VM original return handler uses the owned native location",
   const LiveVmFixture fixture;
   const auto start = MountScript({0xE1, 0xF3, 0xF0});
   observations = 0;
-  event::opcodeHandlers[0xE1] = VS::Event::ScriptReturnToSavedAddressOpcode;
-  event::opcodeHandlers[0xF3] = StopBridge;
-  event::opcodeHandlers[0xF0] = StopBridge;
+  NormalOpcodes()[0xE1] = VS::Event::ScriptReturnToSavedAddress;
+  NormalOpcodes()[0xF3] = ObserveStop;
+  NormalOpcodes()[0xF0] = ObserveStop;
   auto& host = event::LiveScriptVm();
   host.SetSubroutineReturn({start.region, 2, start.generation});
   host.SetThreadCursor(0, start);
@@ -3370,16 +3321,121 @@ TEST_CASE("Legacy easing entry reads the native owned custom curve",
   CHECK(VS::Event::EvaluateInterpolationCurveEntry(4, 1, 2) == 1024);
 }
 
-TEST_CASE("Live VM refuses pointer results and detached control adapters",
+TEST_CASE("Live VM stops a thread on a malformed jump or unregistered opcode",
           "[event-vm-live]") {
-  const LiveVmFixture fixture;
-  std::array<std::uint8_t, 3> detached{0x42, 0, 0};
-  CHECK(JumpBridge(detached.data(), 0) == 3);
-  const auto start = MountScript({0x42, 0, 0});
-  event::opcodeHandlers[0x42] = PointerResult;
-  event::LiveScriptVm().SetThreadCursor(0, start);
+  for (const bool registered : {true, false}) {
+    const LiveVmFixture fixture;
+    const auto start = MountScript({0x42, 0, 0});
+    NormalOpcodes()[0x42] = registered ? MalformedJump : nullptr;
+    event::LiveScriptVm().SetThreadCursor(0, start);
+    CHECK_FALSE(event::ExecuteLiveScriptThread(0));
+    CHECK_FALSE(event::LiveScriptVm().ThreadCursor(0).Present());
+  }
+}
+
+namespace {
+// Runs thread 0 until its stop opcode is observed; returns the frames taken.
+int FramesUntilStop() {
+  observations = 0;
+  int frames = 0;
+  while (observations == 0 && frames < 16) {
+    CHECK_FALSE(event::ExecuteLiveScriptThread(0));
+    ++frames;
+  }
+  return frames;
+}
+
+// Puts every thread mid-script with all execution state in use.
+void DirtyLiveExecution(const event::ScriptLocation& start) {
+  auto& host = event::LiveScriptVm();
+  auto& execution = event::LiveScriptExecution();
+  for (int thread = 0; thread < event::kScriptThreadCount; ++thread) {
+    host.SetThreadCursor(thread, start);
+  }
+  host.SetSubroutineReturn(start);
   CHECK_FALSE(event::ExecuteLiveScriptThread(0));
-  CHECK_FALSE(event::LiveScriptVm().ThreadCursor(0).Present());
+  REQUIRE(execution.wait_frames[0] != 0);
+  execution.loop_counters.fill(3);
+  execution.cached_flag = 5;
+  execution.skip = event::CutsceneSkip::kSkipping;
+  execution.skip_forced = true;
+  execution.stops_music_on_skip = true;
+  execution.main_thread_finished = true;
+  host.SetPhase(event::PlaybackPhase::kRunning);
+  REQUIRE(event::LiveCutsceneSkipping());
+}
+
+void CheckLiveCursorsCancelled() {
+  const auto& host = event::LiveScriptVm();
+  for (int thread = 0; thread < event::kScriptThreadCount; ++thread) {
+    CHECK_FALSE(host.ThreadCursor(thread).Present());
+  }
+  CHECK_FALSE(host.SubroutineReturn().Present());
+  CHECK(host.Phase() == event::PlaybackPhase::kIdle);
+}
+
+void CheckLiveExecutionCancelled() {
+  const auto& execution = event::LiveScriptExecution();
+  CHECK(std::ranges::all_of(execution.wait_frames,
+                            [](std::int16_t wait) { return wait == 0; }));
+  CHECK(std::ranges::all_of(execution.loop_counters,
+                            [](std::uint8_t count) { return count == 0; }));
+  CHECK(execution.cached_flag == 0);
+  CHECK(execution.skip == event::CutsceneSkip::kNone);
+  CHECK_FALSE(execution.skip_forced);
+  CHECK_FALSE(execution.stops_music_on_skip);
+  CHECK_FALSE(execution.main_thread_finished);
+  CHECK_FALSE(event::LiveCutsceneSkipping());
+}
+}  // namespace
+
+TEST_CASE("Live VM cancellation stops every thread and clears its state",
+          "[event-vm-live][session-reset][issue-59]") {
+  const LiveVmFixture fixture;
+  const auto start = MountScript({0xE2, 4, 0xF0});
+  NormalOpcodes()[0xE2] = event::CommandWaitFrames;
+  NormalOpcodes()[0xF0] = ObserveStop;
+  event::opcodeSizes[0xE2] = 2;
+  auto& host = event::LiveScriptVm();
+  host.SetThreadCursor(0, start);
+  const int fresh_frames = FramesUntilStop();
+  REQUIRE(observations == 1);
+  REQUIRE(fresh_frames > 1);
+  DirtyLiveExecution(start);
+
+  event::CancelLiveScriptExecution();
+
+  CheckLiveCursorsCancelled();
+  CheckLiveExecutionCancelled();
+  CHECK(event::UpdateLiveEventPlayback() == 0);
+  CheckMountedByte(0xE2, start.generation);
+
+  // Re-entry runs the still-mounted script as a fresh execution: the
+  // cancelled wait does not carry over.
+  host.SetThreadCursor(0, start);
+  CHECK(FramesUntilStop() == fresh_frames);
+  CHECK(observed[0] ==
+        event::ScriptLocation{start.region, 2, start.generation});
+}
+
+TEST_CASE("Live VM reset cancels execution and unmounts its sources",
+          "[event-vm-live][session-reset][issue-59]") {
+  const LiveVmFixture fixture;
+  const auto start = MountScript({0xE2, 4, 0xF0});
+  auto& host = event::LiveScriptVm();
+  auto& execution = event::LiveScriptExecution();
+  host.SetThreadCursor(1, start);
+  execution.wait_frames[1] = 9;
+  execution.skip = event::CutsceneSkip::kSkippable;
+  host.SetPhase(event::PlaybackPhase::kRunning);
+
+  event::ResetLiveScriptRuntime();
+
+  CHECK_FALSE(host.ThreadCursor(1).Present());
+  CHECK(execution.wait_frames[1] == 0);
+  CHECK(execution.skip == event::CutsceneSkip::kNone);
+  CHECK(host.Phase() == event::PlaybackPhase::kIdle);
+  CHECK_FALSE(event::LeaseLiveScriptSource(event::ScriptRegion::kEventScript));
 }
 
 TEST_CASE("Live VM file publication waits for completed owned staging",
@@ -3521,8 +3577,8 @@ TEST_CASE("Live VM restores the outer typed invocation after nested dispatch",
   const auto start = MountScript({0x42, 3, 0, 0xF0, 0xF0});
   observations = 0;
   nestedFinished = false;
-  event::opcodeHandlers[0x42] = NestedJumpBridge;
-  event::opcodeHandlers[0xF0] = StopBridge;
+  NormalOpcodes()[0x42] = NestedJump;
+  NormalOpcodes()[0xF0] = ObserveStop;
   event::opcodeSizes[0x42] = 3;
   auto& host = event::LiveScriptVm();
   host.SetThreadCursor(0, start);
@@ -3566,10 +3622,10 @@ TEST_CASE("Production dispatch pairs repeated waits with their typed results",
   const LiveVmFixture fixture;
   SceneLogCapture capture;
   const auto start = MountScript({0xE2, 2, 0xE6});
-  event::opcodeHandlers[0xE2] = event::CommandWaitFramesOpcode;
-  event::opcodeHandlers[0xE6] = event::CommandStopScriptContextOpcode;
+  NormalOpcodes()[0xE2] = event::CommandWaitFrames;
+  NormalOpcodes()[0xE6] = event::CommandStopScriptContext;
   event::opcodeSizes[0xE2] = 2;
-  event::threadWaitFrames[0] = 0;
+  event::LiveScriptExecution().wait_frames[0] = 0;
   event::LiveScriptVm().SetThreadCursor(0, start);
   CHECK_FALSE(event::ExecuteLiveScriptThread(0));
   CHECK(event::LiveScriptVm().ThreadCursor(0) == start);
@@ -3592,8 +3648,8 @@ TEST_CASE("Dispatch snapshots operands before a script source is replaced",
   std::weak_ptr<const Bytes> lifetime;
   const auto start = MountScript(
       {0x42, 129, 130, 131, 132, 133, 134, 135, 136, 137}, &lifetime);
-  event::opcodeHandlers[0x42] = ReplaceTracedScriptBridge;
-  event::opcodeHandlers[0xE6] = event::CommandStopScriptContextOpcode;
+  NormalOpcodes()[0x42] = ReplaceTracedScript;
+  NormalOpcodes()[0xE6] = event::CommandStopScriptContext;
   event::opcodeSizes[0x42] = 10;
   event::LiveScriptVm().SetThreadCursor(0, start);
   CHECK_FALSE(event::ExecuteLiveScriptThread(0));

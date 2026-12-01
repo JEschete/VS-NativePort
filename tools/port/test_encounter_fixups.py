@@ -25,10 +25,10 @@ def flat(source: str) -> str:
 
 
 def skip_opcode_handlers() -> list[str]:
-    """The VS::Event skip table's 256 handlers, in opcode order."""
+    """The VS::Event skip table's 256 typed handlers, in opcode order."""
     root = Path(__file__).resolve().parents[2]
-    source = (root / r"Native\Game\src\Event\ScriptVmLiveState.cpp").read_text(encoding="utf-8")
-    start = source.index("ScriptOpcodeHandler skipOpcodeHandlers[kScriptOpcodeCount] = {")
+    source = (root / r"Native\Game\src\Event\ScriptOpcodeTables.cpp").read_text(encoding="utf-8")
+    start = source.index("constinit const ScriptOpcodeTable kSkipOpcodes = {")
     assert source.rfind("namespace VS::Event {", 0, start) != -1
     body = source[source.index("{", start) + 1:source.index("};", start)]
     entries = re.findall(r"^\s*(\w+),", body, re.MULTILINE)
@@ -2027,21 +2027,13 @@ int func_800F9800(void) {
         )
         self.assertEqual(owned["F01130"]["name"], "VS::Event::ScriptSetAshleyBattleMode")
         self.assertEqual(owned["F01130"]["header"], r"Native\Game\include\Event\WeaponMode.hpp")
-        self.assertIn(
-            ("BATTLE/BATTLE.PRG", 0x800B9DB4, "Event_ScriptSetAshleyBattleModeOpcode"),
-            copy_fixups.MODULE_BINDING_ENTRIES,
-        )
         root = Path(__file__).resolve().parents[2]
-        vm = (root / r"Native\Game\src\Event\ScriptVmLiveState.cpp").read_text(encoding="utf-8")
-        self.assertIn('#include "Event/WeaponModeOpcode.hpp"', vm)
+        tables = (root / r"Native\Game\src\Event\ScriptOpcodeTables.cpp").read_text(encoding="utf-8")
+        self.assertIn('#include "Event/WeaponModeOpcode.hpp"', tables)
         self.assertIn("ScriptSetAshleyBattleModeOpcode", skip_opcode_handlers())
-        self.assertNotRegex(vm, r"\bScriptSetAshleyBattleMode\b")
-        pointers = module_pointers_text(root)
-        self.assertIn(
-            '{"BATTLE/BATTLE.PRG", 0x800B9DB4u, 0u, '
-            'reinterpret_cast<void*>(&VS::Event::ScriptSetAshleyBattleModeOpcode), 0u, 0u, 0u}',
-            pointers,
-        )
+        self.assertNotRegex(tables, r"\bScriptSetAshleyBattleMode\b")
+        # #59: the typed tables register the handler; no module address resolves to it.
+        self.assertNotIn("ScriptSetAshleyBattleModeOpcode", module_pointers_text(root))
         core = (root / r"Native\Game\src\Event\WeaponMode.cpp").read_text(encoding="utf-8")
         self.assertNotIn("Legacy/", core)
         self.assertNotIn("u_char", core)
@@ -2063,7 +2055,8 @@ int func_800F9800(void) {
         )
         self.assertNotIn("Event_weaponTransitionPending", source)
         self.assertNotIn("Event_reservedResetByte", source)
-        self.assertNotIn("Event_reservedResetByte", vm)
+        state = (root / r"Native\Game\src\Event\ScriptVmLiveState.cpp").read_text(encoding="utf-8")
+        self.assertNotIn("Event_reservedResetByte", state)
         control = (root / r"Native\Game\src\Event\ScriptControl.cpp").read_text(
             encoding="utf-8"
         )

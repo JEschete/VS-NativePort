@@ -925,6 +925,7 @@
     </ClCompile>
     <ClCompile Include="src\Event\ScriptEffects.cpp" />
     <ClCompile Include="src\Event\ScriptField.cpp" />
+    <ClCompile Include="src\Event\ScriptOpcodeTables.cpp" />
     <ClCompile Include="src\Event\ScriptRoomCommands.cpp" />
     <ClCompile Include="src\Event\ScriptScreen.cpp" />
     <ClCompile Include="src\Event\ScriptScreenCommands.cpp" />

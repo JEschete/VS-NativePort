@@ -54,7 +54,6 @@
 #include "Ending/Credits/StaffRoll.hpp"
 #include "Event/CutsceneLifecycleLive.hpp"
 #include "Event/RoomTriggerEntryLive.hpp"
-#include "Event/ScriptActors.hpp"
 #include "Event/ScriptVmLive.hpp"
 #include "Event/ScriptVmLiveState.hpp"
 #include "Event/Triggers.hpp"
@@ -938,8 +937,8 @@ namespace {
 // its own region's mounted source, so a trace compares across runs and builds.
 nlohmann::json InspectThreads() {
   auto threads = nlohmann::json::array();
-  for (std::size_t index = 0; index < std::size(VS::Event::threadWaitFrames);
-       ++index) {
+  const auto& execution = Event::LiveScriptExecution();
+  for (std::size_t index = 0; index < execution.wait_frames.size(); ++index) {
     const auto cursor =
         Event::LiveScriptVm().ThreadCursor(static_cast<int>(index));
     nlohmann::json thread{{"thread", index}, {"cursor", nullptr}};
@@ -951,7 +950,7 @@ nlohmann::json InspectThreads() {
           {"generation", cursor.generation},
           {"mounted", source && source->View(cursor).has_value()}};
     }
-    thread["wait_frames"] = VS::Event::threadWaitFrames[index];
+    thread["wait_frames"] = execution.wait_frames[index];
     thread["dialogue_wait"] = VS::Event::isTextBoxAwaitingClose[index];
     threads.push_back(std::move(thread));
   }
@@ -1006,15 +1005,15 @@ nlohmann::json InspectGameplayScene(const EncounterState& state) {
       {"results_leaving", VS::Ending::isLeavingResults != 0}};
   if (!available) return scene;
   const auto& camera = VS::Field::sphericalCamera;
+  const auto& execution = VS::Event::LiveScriptExecution();
   scene["id"] = VS::Field::zoneContext.scene_id;
-  scene["event"] = {
-      {"id", VS::Event::eventId},
-      {"source", VS::Event::eventSource},
-      {"phase", VS::Event::playbackPhase},
-      {"skip_state", VS::Event::skipState},
-      {"forced_skip", VS::Event::isSkipForced != 0},
-      {"main_thread_finished", VS::Event::isMainThreadFinished != 0},
-      {"threads", InspectThreads()}};
+  scene["event"] = {{"id", VS::Event::eventId},
+                    {"source", VS::Event::eventSource},
+                    {"phase", VS::Event::playbackPhase},
+                    {"skip_state", static_cast<int>(execution.skip)},
+                    {"forced_skip", execution.skip_forced},
+                    {"main_thread_finished", execution.main_thread_finished},
+                    {"threads", InspectThreads()}};
   auto waits = nlohmann::json::array();
   for (const std::uint8_t wait : VS::Event::isTextBoxAwaitingClose) {
     waits.push_back(wait != 0);

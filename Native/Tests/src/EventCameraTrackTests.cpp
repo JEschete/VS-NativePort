@@ -19,7 +19,9 @@
 #include "Event/EventCameraTrackLive.hpp"
 #include "Event/ScriptCamera.hpp"
 #include "Event/ScriptCommand.hpp"
+#include "Event/ScriptControlOpcodes.hpp"
 #include "State/Timers.hpp"
+#include "TestSupport/ScriptOpcodes.hpp"
 
 using VS::Core::Gte::VECTOR;
 
@@ -774,16 +776,18 @@ TEST_CASE("Camera motion partner offset starts its motion",
   CHECK(tracks.eye.displacement == Units(11, 3, 15));
 }
 
-TEST_CASE("Camera motion entry warns for operation 6 and stores the tracks",
+TEST_CASE("Camera motion opcode stops on operation 6 and stores the tracks",
           "[event][camera][track]") {
   LiveTrackWorkspace workspace;
   workspace.camera.eye.destination = {1, 2, 3, 0x66};
   std::array<std::uint8_t, 7> destination{0xD0, 1, 0, 2, 0, 3, 0};
-  CHECK(event::CommandCameraMotionEntry(destination.data(), 0) == 0);
+  CHECK(VS::test_support::RunLiveOpcode(event::CommandCameraMotionOpcode,
+                                        destination) == 0);
   CHECK(VectorOf(workspace.camera.eye.destination) == Units(1, 2, 3));
   CHECK(workspace.camera.eye.destination.pad == 0x66);
   std::array<std::uint8_t, 1> unassigned{0xC6};
-  CHECK(event::CommandCameraMotionEntry(unassigned.data(), 0) == -1);
+  CHECK(VS::test_support::RunLiveOpcode(event::CommandCameraMotionOpcode,
+                                        unassigned) == 3);
   CHECK(VectorOf(workspace.camera.eye.destination) == Units(1, 2, 3));
 }
 

@@ -36,7 +36,6 @@ using Core::Math::Vec3;
 // The bone query's endpoint selector the motion asks for.
 constexpr int kBoneEndpoint = 2;
 // What the original's unassigned operation leaves the dispatcher.
-constexpr std::intptr_t kUnassignedResult = -1;
 
 [[noreturn]] void Refuse(const char* operation, const char* reason) {
   VS::Core::LogError("event.camera", "{} refused: {}", operation, reason);
@@ -191,47 +190,54 @@ void UpdateTrack(CameraTrack& record, std::int32_t tick_speed,
                       unsigned{track.primary_easing},
                       unsigned{track.elapsed_frames}, tick_speed);
   }
-  CameraState* camera = nullptr;
-  Vec3 last_terrain_position;
-  if (track.motion_mode == kCameraMotionTerrainGlide) {
-    camera = &RequiredCamera(operation);
-    last_terrain_position = LoadVector(camera->last_terrain_position);
+  if (track.motion_mode != kCameraMotionTerrainGlide) {
+    Vec3 unused_terrain_position;
+    UpdateEventCameraTrack(track, unused_terrain_position, tick_speed, host);
+    StoreTrack(record, track);
+    return;
   }
+  CameraState& camera = RequiredCamera(operation);
+  Vec3 last_terrain_position = LoadVector(camera.last_terrain_position);
   UpdateEventCameraTrack(track, last_terrain_position, tick_speed, host);
   StoreTrack(record, track);
-  if (camera != nullptr) {
-    StoreVector(camera->last_terrain_position, last_terrain_position);
-  }
+  StoreVector(camera.last_terrain_position, last_terrain_position);
 }
 }  // namespace
 
 // decomp: BATTLE.PRG vs_battle_script_Cx_Dx_camera (F01221,
 // src/BATTLE/BATTLE.PRG/4DEA8.c:3850; was func_800BC2E8, 0x800BC2E8-0x800BC9E0)
-std::intptr_t CommandCameraMotionEntry(std::uint8_t* instruction,
-                                       std::int16_t /*thread_index*/) {
+ScriptFlow CommandCameraMotionOpcode(const ScriptInstruction& instruction,
+                                     ScriptVmHost& vm) {
   constexpr const char* kOperation = "CommandCameraMotion";
-  if (instruction == nullptr) Refuse(kOperation, "missing instruction");
+  if (instruction.bytes.empty()) {
+    vm.Refuse(ScriptVmRefusal::kShortInstruction, 0);
+    return ScriptFlow::Of(ScriptFlowKind::kStop);
+  }
+  const std::uint8_t opcode = instruction.bytes.front();
+  const auto command =
+      InstructionOperands(instruction, CameraMotionCommandLength(opcode), vm);
+  if (!command) return ScriptFlow::Of(ScriptFlowKind::kStop);
   CameraState& camera = RequiredCamera(kOperation);
   LiveEventCameraTrackHost host;
   EventCameraTracks tracks = LoadLiveEventCameraTracks(camera);
-  const ScriptCommand command{instruction,
-                              CameraMotionCommandLength(instruction[0])};
   const CameraMotionOutcome outcome =
-      CommandCameraMotion(command, tracks, host);
+      CommandCameraMotion(*command, tracks, host);
   StoreLiveEventCameraTracks(camera, tracks);
   if (outcome == CameraMotionOutcome::kApplied) {
     const CameraTrack& started =
-        (instruction[0] & kCameraMotionEyeTrackBit) != 0 ? camera.eye
-                                                         : camera.look_at;
+        (opcode & kCameraMotionEyeTrackBit) != 0 ? camera.eye : camera.look_at;
     VS::Core::LogDebug(
         "event.camera", "start track={} mode={} easing={} duration={}",
         TrackName(started), unsigned{started.motion_mode},
         unsigned{started.easing_primary}, unsigned{started.duration_frames});
   }
-  if (outcome != CameraMotionOutcome::kUnassigned) return 0;
+  if (outcome != CameraMotionOutcome::kUnassigned) {
+    return ScriptFlow::Of(ScriptFlowKind::kAdvance);
+  }
   VS::Core::LogWarn("event.camera", "{}: opcode {:#04x} has no operation",
-                    kOperation, instruction[0]);
-  return kUnassignedResult;
+                    kOperation, opcode);
+  vm.NoteInvalidOpcode(instruction);
+  return ScriptFlow::Of(ScriptFlowKind::kStop);
 }
 
 // decomp: BATTLE.PRG func_800BCA8C (F01223, src/BATTLE/BATTLE.PRG/4DEA8.c:4039,
@@ -305,7 +311,3 @@ VECTOR* ReadScriptFixedVectorEntry(VECTOR* destination,
 // src/BATTLE/BATTLE.PRG/4DEA8.c:3850; was func_800BC2E8), opcodes 0xC0-0xDF in
 // the normal and skip tables and the field camera and orbit return commands
 // ScriptCamera.cpp issues.
-std::intptr_t VS::Event::CommandCameraMotionOpcode(std::uint8_t* instruction,
-                                                   std::int16_t thread_index) {
-  return VS::Event::CommandCameraMotionEntry(instruction, thread_index);
-}

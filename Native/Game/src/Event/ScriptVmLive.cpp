@@ -2,7 +2,6 @@
 
 #include <algorithm>
 #include <array>
-#include <cinttypes>
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
@@ -113,124 +112,9 @@ constexpr std::array<std::int16_t, 4> kSceneTimerResetScopes{0, 1, 2, 3};
 // used at :3352)
 constexpr std::array<std::int16_t, 4> kCameraPitchPresets{0, -128, -768, 0x66};
 
-struct ControlBinding {
-  ScriptOpcodeHandler slot;
-  ScriptControlOpcode typed;
-};
-
-// decomp: INITBTL.PRG initScriptFunctionTable
-// (src/BATTLE/INITBTL.PRG/12AC.c:116; was _initScriptFunctionTable), BATTLE.PRG
-// control handlers in 4A0A8.c and src/BATTLE/BATTLE.PRG/573B8.c. Match the
-// selected table's target.
-constexpr std::array kControlBindings{
-    ControlBinding{ScriptReportInvalidOpcodeOpcode, ScriptReportInvalidOpcode},
-    ControlBinding{ScriptNoOperationOpcode, ScriptNoOperation},
-    ControlBinding{ScriptYieldFrameOpcode, ScriptYieldFrame},
-    ControlBinding{ScriptWaitForEventFileOpcode, ScriptWaitForEventFile},
-    ControlBinding{ScriptBeginSkippableCutsceneOpcode,
-                   ScriptBeginSkippableCutscene},
-    ControlBinding{ScriptEndCutsceneAndJumpOpcode, ScriptEndCutsceneAndJump},
-    ControlBinding{ScriptEndCutsceneOpcode, ScriptEndCutscene},
-    ControlBinding{ScriptWaitForButtonAndYieldOpcode,
-                   ScriptWaitForButtonAndYield},
-    ControlBinding{ScriptBranchOnFlagImmediateOpcode,
-                   ScriptBranchOnFlagImmediate},
-    ControlBinding{ScriptBranchOnFlagPairOpcode, ScriptBranchOnFlagPair},
-    ControlBinding{ScriptJumpForwardOpcode, ScriptJumpForward},
-    ControlBinding{ScriptCacheFlagValueOpcode, ScriptCacheFlagValue},
-    ControlBinding{ScriptBranchOnCachedFlagOpcode, ScriptBranchOnCachedFlag},
-    ControlBinding{ScriptReturnToSavedAddressOpcode,
-                   ScriptReturnToSavedAddress},
-    ControlBinding{ScriptSetLoopCounterOpcode, ScriptSetLoopCounter},
-    ControlBinding{ScriptLoopBackwardOpcode, ScriptLoopBackward},
-    ControlBinding{ScriptApplyImmediateFlagOperationOpcode,
-                   ScriptApplyImmediateFlagOperation},
-    ControlBinding{ScriptApplyFlagPairOperationOpcode,
-                   ScriptApplyFlagPairOperation},
-    ControlBinding{ScriptStoreInventoryItemPresenceOpcode,
-                   ScriptStoreInventoryItemPresence},
-    ControlBinding{ScriptStoreButtonStateOpcode, ScriptStoreButtonState},
-    ControlBinding{ScriptConfigureTimerOpcode, ScriptConfigureTimer},
-    ControlBinding{ScriptWaitForButtonOrTimeoutOpcode,
-                   ScriptWaitForButtonOrTimeout},
-    ControlBinding{ScriptConfigureEasingCurveOpcode,
-                   ScriptConfigureEasingCurve},
-    ControlBinding{CommandSpecialOperationOpcode, CommandSpecialOperation},
-    ControlBinding{CommandWaitFramesOpcode, CommandWaitFrames},
-    ControlBinding{CommandSetTickSpeedOpcode, CommandSetTickSpeed},
-    ControlBinding{CommandWaitScriptContextOpcode, CommandWaitScriptContext},
-    ControlBinding{CommandStartScriptContextOpcode, CommandStartScriptContext},
-    ControlBinding{CommandStopScriptContextOpcode, CommandStopScriptContext},
-    ControlBinding{CommandLoadNextEventOpcode, CommandLoadNextEvent},
-    ControlBinding{CommandFinishEventOpcode, CommandFinishEvent},
-    ControlBinding{ScriptSetGimmickVisibilityOpcode,
-                   ScriptSetGimmickVisibility},
-    ControlBinding{ScriptOverrideDepthCueDistanceOpcode,
-                   ScriptOverrideDepthCueDistance},
-    ControlBinding{ScriptSetRoomLightingModeOpcode, ScriptSetRoomLightingMode},
-    ControlBinding{ScriptShowGeometryGroupOpcode, ScriptShowGeometryGroup},
-    ControlBinding{ScriptHideGeometryGroupOpcode, ScriptHideGeometryGroup},
-    ControlBinding{ScriptSwapGeometryGroupFlagsOpcode,
-                   ScriptSwapGeometryGroupFlags},
-    ControlBinding{ScriptSetCollisionTileModeOpcode,
-                   ScriptSetCollisionTileMode},
-    ControlBinding{ScriptAdjustGeometryDepthBiasOpcode,
-                   ScriptAdjustGeometryDepthBias},
-    ControlBinding{ScriptSetRoomBackgroundVisibleOpcode,
-                   ScriptSetRoomBackgroundVisible},
-    ControlBinding{ScriptLoadRoomBackgroundOpcode, ScriptLoadRoomBackground},
-    ControlBinding{ScriptWaitForRoomBackgroundOpcode,
-                   ScriptWaitForRoomBackground},
-    ControlBinding{ScriptFreeRoomBackgroundOpcode, ScriptFreeRoomBackground},
-    ControlBinding{ScriptSetBackgroundOffsetOpcode, ScriptSetBackgroundOffset},
-    ControlBinding{ScriptSetFirstPersonViewOpcode, ScriptSetFirstPersonView},
-    ControlBinding{ScriptSetBackgroundParallaxOpcode,
-                   ScriptSetBackgroundParallax},
-    ControlBinding{ScriptFadeOutAndWaitOpcode, ScriptFadeOutAndWait},
-    ControlBinding{ScriptFadeInOpcode, ScriptFadeIn},
-    ControlBinding{ScriptSetWipeAngleOpcode, ScriptSetWipeAngle},
-    ControlBinding{ScriptConfigureScreenTransitionOpcode,
-                   ScriptConfigureScreenTransition},
-    ControlBinding{ScriptSetRoomDisplayFlagsOpcode, ScriptSetRoomDisplayFlags},
-    ControlBinding{ScriptWaitForScreenTransitionOpcode,
-                   ScriptWaitForScreenTransition},
-    ControlBinding{ScriptTogglePaletteHookOpcode, ScriptTogglePaletteHook},
-    ControlBinding{ScriptTransformPalettesOpcode, ScriptTransformPalettes},
-    ControlBinding{ScriptWaitForSplashFileOpcode, ScriptWaitForSplashFile},
-    ControlBinding{ScriptLoadSplashImageOpcode, ScriptLoadSplashImage},
-    ControlBinding{ScriptConfigureSplashLayerOpcode,
-                   ScriptConfigureSplashLayer},
-    ControlBinding{ScriptTweenSplashLayerOpcode, ScriptTweenSplashLayer},
-    ControlBinding{ScriptFreeSplashImageOpcode, ScriptFreeSplashImage},
-    ControlBinding{ScriptWaitForSplashTweenOpcode, ScriptWaitForSplashTween},
-    ControlBinding{ScriptSetEnvironmentParticlesOpcode,
-                   ScriptSetEnvironmentParticles},
-    ControlBinding{ScriptSetParticleVariationEnabledOpcode,
-                   ScriptSetParticleVariationEnabled},
-    ControlBinding{ScriptMuteEnvironmentSoundOpcode,
-                   ScriptMuteEnvironmentSound},
-    ControlBinding{ScriptControlRoomAnimationOpcode,
-                   ScriptControlRoomAnimation},
-};
-
-ScriptControlOpcode NativeControl(ScriptOpcodeHandler handler) {
-  for (const auto& binding : kControlBindings) {
-    if (binding.slot == handler) {
-      return binding.typed;
-    }
-  }
-  return nullptr;
-}
-
-struct OpcodeInvocation {
-  ScriptInstruction instruction{};
-  ScriptFlow result = ScriptFlow::Of(ScriptFlowKind::kStop);
-  bool active = false;
-  bool handled = false;
-};
-
 // 4A0A8.c / 573B8.c. Only scalar compatibility state remains in the module;
-// source ownership, file destinations, return positions and cursors do not.
+// source ownership, file destinations, cursors, return positions and the
+// execution state (ScriptExecution) do not.
 class LiveVmHost final : public ScriptVmHost {
  public:
   LiveVmHost() noexcept = default;
@@ -238,11 +122,14 @@ class LiveVmHost final : public ScriptVmHost {
   RoomEventLease room;
   std::array<ScriptLocation, kScriptThreadCount> cursors{};
   ScriptLocation return_to;
+  ScriptExecution execution;
   ScriptDataLease strings;
   std::array<ScriptDataLease, kTextBoxFrameStyleCount> frames{};
   std::array<ScriptDataLease, kVibrationPatternSlots> patterns{};
   std::array<EasingCurve, kCustomEasingCurveCount> curves{};
-  OpcodeInvocation invocation;
+  std::array<ScriptOpcodeTable, 2> opcodes{
+      RegisteredScriptOpcodes(ScriptDispatch::kNormal),
+      RegisteredScriptOpcodes(ScriptDispatch::kSkip)};
 
   void Refuse(ScriptVmRefusal reason, int value) override {
     VS::Core::Warnf("event", "Script VM refused: reason=%d value=%d",
@@ -317,9 +204,11 @@ class LiveVmHost final : public ScriptVmHost {
   }
   std::int16_t EventId() const override { return eventId; }
   void SetEventId(std::int16_t id) override { eventId = id; }
-  bool MainThreadFinished() const override { return isMainThreadFinished != 0; }
+  bool MainThreadFinished() const override {
+    return execution.main_thread_finished;
+  }
   void SetMainThreadFinished(bool value) override {
-    isMainThreadFinished = value;
+    execution.main_thread_finished = value;
   }
   bool ChainedEventLoaded() const override { return isChainedEventLoaded != 0; }
   void SetChainedEventLoaded(bool value) override {
@@ -363,36 +252,34 @@ class LiveVmHost final : public ScriptVmHost {
     cursors.at(static_cast<std::size_t>(thread)) = cursor;
   }
   std::int16_t WaitFrames(int thread) const override {
-    return threadWaitFrames[thread];
+    return execution.wait_frames.at(static_cast<std::size_t>(thread));
   }
   void SetWaitFrames(int thread, std::int16_t frames_left) override {
-    threadWaitFrames[thread] = frames_left;
+    execution.wait_frames.at(static_cast<std::size_t>(thread)) = frames_left;
   }
   ScriptLocation SubroutineReturn() const override { return return_to; }
   void SetSubroutineReturn(ScriptLocation location) override {
     return_to = location;
   }
   std::uint8_t LoopCounter(int counter) const override {
-    return loopCounters[counter];
+    return execution.loop_counters.at(static_cast<std::size_t>(counter));
   }
   void SetLoopCounter(int counter, std::uint8_t value) override {
-    loopCounters[counter] = value;
+    execution.loop_counters.at(static_cast<std::size_t>(counter)) = value;
   }
-  std::int8_t CachedFlag() const override { return cachedFlagValue; }
-  void SetCachedFlag(std::int8_t value) override { cachedFlagValue = value; }
-  CutsceneSkip SkipState() const override {
-    return static_cast<CutsceneSkip>(skipState);
+  std::int8_t CachedFlag() const override { return execution.cached_flag; }
+  void SetCachedFlag(std::int8_t value) override {
+    execution.cached_flag = value;
   }
-  void SetSkipState(CutsceneSkip state) override {
-    skipState = static_cast<char>(state);
+  CutsceneSkip SkipState() const override { return execution.skip; }
+  void SetSkipState(CutsceneSkip state) override { execution.skip = state; }
+  bool SkipForced() const override { return execution.skip_forced; }
+  void SetSkipForced(bool value) override { execution.skip_forced = value; }
+  bool StopsMusicOnSkip() const override {
+    return execution.stops_music_on_skip;
   }
-  bool SkipForced() const override { return isSkipForced != 0; }
-  void SetSkipForced(bool value) override {
-    isSkipForced = static_cast<std::uint8_t>(value);
-  }
-  bool StopsMusicOnSkip() const override { return stopsMusicOnSkip != 0; }
   void SetStopsMusicOnSkip(bool value) override {
-    stopsMusicOnSkip = static_cast<std::uint8_t>(value);
+    execution.stops_music_on_skip = value;
   }
   void SetDialogStrings(ScriptLocation location) override {
     BindData(strings, location);
@@ -1043,35 +930,17 @@ ScriptFlow LiveVmHost::RunOpcode(ScriptLocation location, int thread) {
     Game::RecordSceneResult(trace_command, result);
     return result;
   };
-  const ScriptOpcodeHandler handler = SkipState() == CutsceneSkip::kSkipping
-                                          ? skipOpcodeHandlers[command.front()]
-                                          : opcodeHandlers[command.front()];
+  const ScriptDispatch dispatch = SkipState() == CutsceneSkip::kSkipping
+                                      ? ScriptDispatch::kSkip
+                                      : ScriptDispatch::kNormal;
+  const ScriptOpcode handler =
+      opcodes.at(static_cast<std::size_t>(dispatch)).at(command.front());
+  const ScriptInstruction instruction{command, location, thread};
   if (handler == nullptr) {
-    NoteInvalidOpcode({command, location, thread});
+    NoteInvalidOpcode(instruction);
     return complete(ScriptFlow::Of(ScriptFlowKind::kStop));
   }
-  if (const auto control = NativeControl(handler)) {
-    return complete(control({command, location, thread}, *this));
-  }
-  static_assert(std::is_trivially_destructible_v<OpcodeInvocation>);
-  const OpcodeInvocation previous = invocation;
-  invocation = {.instruction = {command, location, thread}, .active = true};
-  const auto legacy_result = handler(const_cast<std::uint8_t*>(command.data()),
-                                     static_cast<std::int16_t>(thread));
-  ScriptFlow result = invocation.result;
-  if (!invocation.handled) {
-    constexpr std::intptr_t kLastStatus = 4;
-    if (legacy_result < 0 || legacy_result > kLastStatus) {
-      VS::Core::Warnf("event",
-                      "Pointer-valued opcode result refused: %" PRIdPTR,
-                      legacy_result);
-      result = ScriptFlow::Of(ScriptFlowKind::kStop);
-    } else {
-      result = ScriptFlow::Of(static_cast<ScriptFlowKind>(legacy_result));
-    }
-  }
-  invocation = previous;
-  return complete(result);
+  return complete(handler(instruction, *this));
 }
 
 template <typename Operation>
@@ -1107,20 +976,21 @@ std::expected<ScriptDataLease, ScriptSourceError> LeaseData(
 
 ScriptVmHost& LiveScriptVm() { return liveHost; }
 
-std::intptr_t DispatchLiveScriptControlOpcode(std::uint8_t* instruction,
-                                              std::int16_t thread,
-                                              ScriptControlOpcode opcode) {
-  const ScriptInstruction current = liveHost.invocation.instruction;
-  if (!liveHost.invocation.active || opcode == nullptr ||
-      instruction != current.bytes.data() || thread != current.thread ||
-      current.location.generation !=
-          liveHost.RegionGeneration(current.location.region)) {
-    liveHost.Refuse(ScriptVmRefusal::kMissingCursor, thread);
-    return static_cast<std::intptr_t>(ScriptFlowKind::kStop);
+ScriptExecution& LiveScriptExecution() { return liveHost.execution; }
+
+bool LiveCutsceneSkipping() {
+  return liveHost.execution.skip == CutsceneSkip::kSkipping;
+}
+
+ScriptOpcodeTable& LiveScriptOpcodes(ScriptDispatch dispatch) {
+  return liveHost.opcodes.at(static_cast<std::size_t>(dispatch));
+}
+
+void RestoreLiveScriptOpcodes() {
+  for (const ScriptDispatch dispatch :
+       {ScriptDispatch::kNormal, ScriptDispatch::kSkip}) {
+    LiveScriptOpcodes(dispatch) = RegisteredScriptOpcodes(dispatch);
   }
-  liveHost.invocation.result = opcode(current, liveHost);
-  liveHost.invocation.handled = true;
-  return static_cast<std::intptr_t>(ScriptFlowKind::kAdvance);
 }
 
 std::expected<ScriptSource, ScriptSourceError> LeaseLiveScriptSource(
@@ -1191,28 +1061,28 @@ bool ExecuteLiveScriptThread(int thread) {
 
 void ReleaseLiveScriptActorControl() { ReleaseScriptActorControl(liveHost); }
 
-void ResetLiveScriptRuntime() {
+void CancelLiveScriptExecution() {
   liveHost.CancelEventFile();
   liveHost.DiscardChainedEventBuffer();
-  liveHost.sources.Reset();
-  liveHost.room.reset();
   liveHost.cursors = {};
   liveHost.return_to = {};
+  liveHost.execution = {};
+  liveHost.SetPhase(PlaybackPhase::kIdle);
+  liveHost.SetStartConfirmed(false);
+  liveHost.SetChainedEventLoaded(false);
+}
+
+void ResetLiveScriptRuntime() {
+  CancelLiveScriptExecution();
+  liveHost.sources.Reset();
+  liveHost.room.reset();
   liveHost.strings = {};
   liveHost.frames = {};
   liveHost.patterns = {};
   liveHost.curves = {};
-  liveHost.invocation = {};
-  liveHost.SetPhase(PlaybackPhase::kIdle);
-  liveHost.SetStartConfirmed(false);
-  liveHost.SetMainThreadFinished(false);
-  liveHost.SetChainedEventLoaded(false);
 }
 
-void AbandonLiveScriptUses() {
-  liveHost.invocation = {};
-  liveHost.sources.AbandonUses();
-}
+void AbandonLiveScriptUses() { liveHost.sources.AbandonUses(); }
 
 // decomp: BATTLE.PRG resolveActorId (src/BATTLE/BATTLE.PRG/573B8.c:110; was
 // func_800BFE50).
@@ -1221,516 +1091,3 @@ int ResolveLiveScriptActorReference(std::uint16_t reference) {
 }
 
 }  // namespace VS::Event
-
-// decomp: BATTLE.PRG vs_battle_script_nop (src/BATTLE/BATTLE.PRG/4DEA8.c:368;
-// was func_800B66E4).
-std::intptr_t VS::Event::ScriptNoOperationOpcode(std::uint8_t* instruction,
-                                                 std::int16_t thread_index) {
-  return VS::Event::DispatchLiveScriptControlOpcode(
-      instruction, thread_index, VS::Event::ScriptNoOperation);
-}
-
-// decomp: BATTLE.PRG vs_battle_script_yield (src/BATTLE/BATTLE.PRG/4DEA8.c:373;
-// was func_800B66EC).
-std::intptr_t VS::Event::ScriptYieldFrameOpcode(std::uint8_t* instruction,
-                                                std::int16_t thread_index) {
-  return VS::Event::DispatchLiveScriptControlOpcode(
-      instruction, thread_index, VS::Event::ScriptYieldFrame);
-}
-
-// decomp: BATTLE.PRG vs_battle_script_F0 (src/BATTLE/BATTLE.PRG/4DEA8.c:3448;
-// was func_800BB474).
-std::intptr_t VS::Event::CommandWaitFramesOpcode(std::uint8_t* instruction,
-                                                 std::int16_t thread_index) {
-  return VS::Event::DispatchLiveScriptControlOpcode(
-      instruction, thread_index, VS::Event::CommandWaitFrames);
-}
-
-// decomp: BATTLE.PRG vs_battle_script_F1 (src/BATTLE/BATTLE.PRG/4DEA8.c:3464;
-// was func_800BB4CC).
-std::intptr_t VS::Event::CommandSetTickSpeedOpcode(std::uint8_t* instruction,
-                                                   std::int16_t thread_index) {
-  return VS::Event::DispatchLiveScriptControlOpcode(
-      instruction, thread_index, VS::Event::CommandSetTickSpeed);
-}
-
-// decomp: BATTLE.PRG vs_battle_script_F4 (src/BATTLE/BATTLE.PRG/4DEA8.c:3476;
-// was func_800BB504).
-std::intptr_t VS::Event::CommandWaitScriptContextOpcode(
-    std::uint8_t* instruction, std::int16_t thread_index) {
-  return VS::Event::DispatchLiveScriptControlOpcode(
-      instruction, thread_index, VS::Event::CommandWaitScriptContext);
-}
-
-// decomp: BATTLE.PRG vs_battle_script_F5 (src/BATTLE/BATTLE.PRG/4DEA8.c:3486;
-// was func_800BB554).
-std::intptr_t VS::Event::CommandStartScriptContextOpcode(
-    std::uint8_t* instruction, std::int16_t thread_index) {
-  return VS::Event::DispatchLiveScriptControlOpcode(
-      instruction, thread_index, VS::Event::CommandStartScriptContext);
-}
-
-// decomp: BATTLE.PRG vs_battle_script_F6 (src/BATTLE/BATTLE.PRG/4DEA8.c:3492;
-// was func_800BB5A4).
-std::intptr_t VS::Event::CommandStopScriptContextOpcode(
-    std::uint8_t* instruction, std::int16_t thread_index) {
-  return VS::Event::DispatchLiveScriptControlOpcode(
-      instruction, thread_index, VS::Event::CommandStopScriptContext);
-}
-
-// decomp: BATTLE.PRG vs_battle_script_46_switchOnFlag
-// (src/BATTLE/BATTLE.PRG/4DEA8.c:1972; was vs_battle_script_setFlagImmContext).
-std::intptr_t VS::Event::ScriptCacheFlagValueOpcode(std::uint8_t* instruction,
-                                                    std::int16_t thread_index) {
-  return VS::Event::DispatchLiveScriptControlOpcode(
-      instruction, thread_index, VS::Event::ScriptCacheFlagValue);
-}
-
-// decomp: BATTLE.PRG vs_battle_script_47_jumpFwdCase
-// (src/BATTLE/BATTLE.PRG/4DEA8.c:1985; was
-// vs_battle_script_jumpFwdIfFlagContext).
-std::intptr_t VS::Event::ScriptBranchOnCachedFlagOpcode(
-    std::uint8_t* instruction, std::int16_t thread_index) {
-  return VS::Event::DispatchLiveScriptControlOpcode(
-      instruction, thread_index, VS::Event::ScriptBranchOnCachedFlag);
-}
-
-// decomp: BATTLE.PRG vs_battle_script_49_setLoopCounter
-// (src/BATTLE/BATTLE.PRG/4DEA8.c:2009; was func_800B8C54).
-std::intptr_t VS::Event::ScriptSetLoopCounterOpcode(std::uint8_t* instruction,
-                                                    std::int16_t thread_index) {
-  return VS::Event::DispatchLiveScriptControlOpcode(
-      instruction, thread_index, VS::Event::ScriptSetLoopCounter);
-}
-
-// decomp: BATTLE.PRG vs_battle_script_4A_loopCondition
-// (src/BATTLE/BATTLE.PRG/4DEA8.c:2024; was vs_battle_script_jumpBackIf).
-std::intptr_t VS::Event::ScriptLoopBackwardOpcode(std::uint8_t* instruction,
-                                                  std::int16_t thread_index) {
-  return VS::Event::DispatchLiveScriptControlOpcode(
-      instruction, thread_index, VS::Event::ScriptLoopBackward);
-}
-
-// decomp: BATTLE.PRG vs_battle_script_50_modifyFlagImm
-// (src/BATTLE/BATTLE.PRG/4DEA8.c:2066; was vs_battle_script_setFlagImm).
-std::intptr_t VS::Event::ScriptApplyImmediateFlagOperationOpcode(
-    std::uint8_t* instruction, std::int16_t thread_index) {
-  return VS::Event::DispatchLiveScriptControlOpcode(
-      instruction, thread_index, VS::Event::ScriptApplyImmediateFlagOperation);
-}
-
-// decomp: BATTLE.PRG vs_battle_script_51_modifyFlag
-// (src/BATTLE/BATTLE.PRG/4DEA8.c:2119; was vs_battle_script_setFlag).
-std::intptr_t VS::Event::ScriptApplyFlagPairOperationOpcode(
-    std::uint8_t* instruction, std::int16_t thread_index) {
-  return VS::Event::DispatchLiveScriptControlOpcode(
-      instruction, thread_index, VS::Event::ScriptApplyFlagPairOperation);
-}
-
-// decomp: BATTLE.PRG vs_battle_script_40_jumpFwdUnlessFlagImm
-// (src/BATTLE/BATTLE.PRG/4DEA8.c:1835; was vs_battle_script_jumpFwdIfFlag).
-std::intptr_t VS::Event::ScriptBranchOnFlagImmediateOpcode(
-    std::uint8_t* instruction, std::int16_t thread_index) {
-  return VS::Event::DispatchLiveScriptControlOpcode(
-      instruction, thread_index, VS::Event::ScriptBranchOnFlagImmediate);
-}
-
-// decomp: BATTLE.PRG vs_battle_script_41_jumpFwdUnlessFlag
-// (src/BATTLE/BATTLE.PRG/4DEA8.c:1899; was vs_battle_script_jumpFwdIfFlags).
-std::intptr_t VS::Event::ScriptBranchOnFlagPairOpcode(
-    std::uint8_t* instruction, std::int16_t thread_index) {
-  return VS::Event::DispatchLiveScriptControlOpcode(
-      instruction, thread_index, VS::Event::ScriptBranchOnFlagPair);
-}
-
-// decomp: BATTLE.PRG jumpFwd aliases (4A0A8.c:1630/1635/1675/1680).
-std::intptr_t VS::Event::ScriptJumpForwardOpcode(std::uint8_t* instruction,
-                                                 std::int16_t thread_index) {
-  return VS::Event::DispatchLiveScriptControlOpcode(
-      instruction, thread_index, VS::Event::ScriptJumpForward);
-}
-
-// decomp: BATTLE.PRG vs_battle_script_48_endSceneReset
-// (src/BATTLE/BATTLE.PRG/4DEA8.c:1997; was func_800B8C44).
-std::intptr_t VS::Event::ScriptReturnToSavedAddressOpcode(
-    std::uint8_t* instruction, std::int16_t thread_index) {
-  return VS::Event::DispatchLiveScriptControlOpcode(
-      instruction, thread_index, VS::Event::ScriptReturnToSavedAddress);
-}
-
-// decomp: BATTLE.PRG vs_battle_script_52_setFlagToItemCount
-// (src/BATTLE/BATTLE.PRG/4DEA8.c:2181; was
-// vs_battle_script_setFlagIfItemInInventory).
-std::intptr_t VS::Event::ScriptStoreInventoryItemPresenceOpcode(
-    std::uint8_t* instruction, std::int16_t thread_index) {
-  return VS::Event::DispatchLiveScriptControlOpcode(
-      instruction, thread_index, VS::Event::ScriptStoreInventoryItemPresence);
-}
-
-// decomp: BATTLE.PRG vs_battle_script_56_setFlagToButtons
-// (src/BATTLE/BATTLE.PRG/4DEA8.c:2237; was vs_battle_script_setFlagIfButton).
-std::intptr_t VS::Event::ScriptStoreButtonStateOpcode(
-    std::uint8_t* instruction, std::int16_t thread_index) {
-  return VS::Event::DispatchLiveScriptControlOpcode(
-      instruction, thread_index, VS::Event::ScriptStoreButtonState);
-}
-
-// decomp: BATTLE.PRG vs_battle_script_0D_beginSkippable
-// (src/BATTLE/BATTLE.PRG/4DEA8.c:400; was func_800B6744).
-std::intptr_t VS::Event::ScriptBeginSkippableCutsceneOpcode(
-    std::uint8_t* instruction, std::int16_t thread_index) {
-  return VS::Event::DispatchLiveScriptControlOpcode(
-      instruction, thread_index, VS::Event::ScriptBeginSkippableCutscene);
-}
-
-// decomp: BATTLE.PRG vs_battle_script_0E_endSkippableBody
-// (src/BATTLE/BATTLE.PRG/4DEA8.c:447; was func_800B6868).
-std::intptr_t VS::Event::ScriptEndCutsceneAndJumpOpcode(
-    std::uint8_t* instruction, std::int16_t thread_index) {
-  return VS::Event::DispatchLiveScriptControlOpcode(
-      instruction, thread_index, VS::Event::ScriptEndCutsceneAndJump);
-}
-
-// decomp: BATTLE.PRG vs_battle_script_0F_endSkipHandler
-// (src/BATTLE/BATTLE.PRG/4DEA8.c:464; was func_800B68C4).
-std::intptr_t VS::Event::ScriptEndCutsceneOpcode(std::uint8_t* instruction,
-                                                 std::int16_t thread_index) {
-  return VS::Event::DispatchLiveScriptControlOpcode(
-      instruction, thread_index, VS::Event::ScriptEndCutscene);
-}
-
-// decomp: BATTLE.PRG vs_battle_script_15_waitButtonPressed
-// (src/BATTLE/BATTLE.PRG/4DEA8.c:693; was vs_battle_script_buttonPressed).
-std::intptr_t VS::Event::ScriptWaitForButtonAndYieldOpcode(
-    std::uint8_t* instruction, std::int16_t thread_index) {
-  return VS::Event::DispatchLiveScriptControlOpcode(
-      instruction, thread_index, VS::Event::ScriptWaitForButtonAndYield);
-}
-
-// decomp: BATTLE.PRG vs_battle_script_5E_waitFramesOrButton
-// (src/BATTLE/BATTLE.PRG/4DEA8.c:2458; was func_800B96B0).
-std::intptr_t VS::Event::ScriptWaitForButtonOrTimeoutOpcode(
-    std::uint8_t* instruction, std::int16_t thread_index) {
-  return VS::Event::DispatchLiveScriptControlOpcode(
-      instruction, thread_index, VS::Event::ScriptWaitForButtonOrTimeout);
-}
-
-// decomp: BATTLE.PRG vs_battle_script_5A_setBattleTimer
-// (src/BATTLE/BATTLE.PRG/4DEA8.c:2387; was func_800B94D8).
-std::intptr_t VS::Event::ScriptConfigureTimerOpcode(std::uint8_t* instruction,
-                                                    std::int16_t thread_index) {
-  return VS::Event::DispatchLiveScriptControlOpcode(
-      instruction, thread_index, VS::Event::ScriptConfigureTimer);
-}
-
-// decomp: BATTLE.PRG vs_battle_script_5F_defineEasing
-// (src/BATTLE/BATTLE.PRG/4DEA8.c:2483; was func_800B9724).
-std::intptr_t VS::Event::ScriptConfigureEasingCurveOpcode(
-    std::uint8_t* instruction, std::int16_t thread_index) {
-  return VS::Event::DispatchLiveScriptControlOpcode(
-      instruction, thread_index, VS::Event::ScriptConfigureEasingCurve);
-}
-
-// decomp: BATTLE.PRG vs_battle_script_invalidOpcode
-// (src/BATTLE/BATTLE.PRG/4DEA8.c:356; was vs_battle_invalidOpcode).
-std::intptr_t VS::Event::ScriptReportInvalidOpcodeOpcode(
-    std::uint8_t* instruction, std::int16_t thread_index) {
-  return VS::Event::DispatchLiveScriptControlOpcode(
-      instruction, thread_index, VS::Event::ScriptReportInvalidOpcode);
-}
-
-// decomp: BATTLE.PRG vs_battle_script_0A_waitEvtLoad
-// (src/BATTLE/BATTLE.PRG/4DEA8.c:378; was func_800B66F4).
-std::intptr_t VS::Event::ScriptWaitForEventFileOpcode(
-    std::uint8_t* instruction, std::int16_t thread_index) {
-  return VS::Event::DispatchLiveScriptControlOpcode(
-      instruction, thread_index, VS::Event::ScriptWaitForEventFile);
-}
-
-// decomp: BATTLE.PRG vs_battle_script_F7 (src/BATTLE/BATTLE.PRG/4DEA8.c:3494;
-// was func_800BB5AC).
-std::intptr_t VS::Event::CommandLoadNextEventOpcode(std::uint8_t* instruction,
-                                                    std::int16_t thread_index) {
-  return VS::Event::DispatchLiveScriptControlOpcode(
-      instruction, thread_index, VS::Event::CommandLoadNextEvent);
-}
-
-// decomp: BATTLE.PRG vs_battle_script_FE_FF
-// (src/BATTLE/BATTLE.PRG/4DEA8.c:3503; was func_800BB604).
-std::intptr_t VS::Event::CommandFinishEventOpcode(std::uint8_t* instruction,
-                                                  std::int16_t thread_index) {
-  return VS::Event::DispatchLiveScriptControlOpcode(
-      instruction, thread_index, VS::Event::CommandFinishEvent);
-}
-
-// decomp: BATTLE.PRG vs_battle_script_B7_specialOp
-// (src/BATTLE/BATTLE.PRG/4DEA8.c:3300; was vs_battle_script_specialOp).
-std::intptr_t VS::Event::CommandSpecialOperationOpcode(
-    std::uint8_t* instruction, std::int16_t thread_index) {
-  return VS::Event::DispatchLiveScriptControlOpcode(
-      instruction, thread_index, VS::Event::CommandSpecialOperation);
-}
-
-// decomp: BATTLE.PRG vs_battle_script_60_setCloudstoneMoving
-// (src/BATTLE/BATTLE.PRG/4DEA8.c:2508; was func_800B9770).
-std::intptr_t VS::Event::ScriptSetGimmickVisibilityOpcode(
-    std::uint8_t* instruction, std::int16_t thread_index) {
-  return VS::Event::DispatchLiveScriptControlOpcode(
-      instruction, thread_index, VS::Event::ScriptSetGimmickVisibility);
-}
-
-// decomp: BATTLE.PRG vs_battle_script_61_overrideFogDepth
-// (src/BATTLE/BATTLE.PRG/4DEA8.c:2520; was func_800B979C).
-std::intptr_t VS::Event::ScriptOverrideDepthCueDistanceOpcode(
-    std::uint8_t* instruction, std::int16_t thread_index) {
-  return VS::Event::DispatchLiveScriptControlOpcode(
-      instruction, thread_index, VS::Event::ScriptOverrideDepthCueDistance);
-}
-
-// decomp: BATTLE.PRG vs_battle_script_62_setFirstPersonRendering
-// (src/BATTLE/BATTLE.PRG/4DEA8.c:2539; was func_800B97E4).
-std::intptr_t VS::Event::ScriptSetRoomLightingModeOpcode(
-    std::uint8_t* instruction, std::int16_t thread_index) {
-  return VS::Event::DispatchLiveScriptControlOpcode(
-      instruction, thread_index, VS::Event::ScriptSetRoomLightingMode);
-}
-
-// decomp: BATTLE.PRG vs_battle_script_64_showGeometry
-// (src/BATTLE/BATTLE.PRG/4DEA8.c:2559; was func_800B9818).
-std::intptr_t VS::Event::ScriptShowGeometryGroupOpcode(
-    std::uint8_t* instruction, std::int16_t thread_index) {
-  return VS::Event::DispatchLiveScriptControlOpcode(
-      instruction, thread_index, VS::Event::ScriptShowGeometryGroup);
-}
-
-// decomp: BATTLE.PRG vs_battle_script_65_hideGeometry
-// (src/BATTLE/BATTLE.PRG/4DEA8.c:2571; was func_800B983C).
-std::intptr_t VS::Event::ScriptHideGeometryGroupOpcode(
-    std::uint8_t* instruction, std::int16_t thread_index) {
-  return VS::Event::DispatchLiveScriptControlOpcode(
-      instruction, thread_index, VS::Event::ScriptHideGeometryGroup);
-}
-
-// decomp: BATTLE.PRG vs_battle_script_66_swapGeometryFlags
-// (src/BATTLE/BATTLE.PRG/4DEA8.c:2583; was func_800B9860).
-std::intptr_t VS::Event::ScriptSwapGeometryGroupFlagsOpcode(
-    std::uint8_t* instruction, std::int16_t thread_index) {
-  return VS::Event::DispatchLiveScriptControlOpcode(
-      instruction, thread_index, VS::Event::ScriptSwapGeometryGroupFlags);
-}
-
-// decomp: BATTLE.PRG vs_battle_script_67_setTileBlocked
-// (src/BATTLE/BATTLE.PRG/4DEA8.c:2598; was func_800B988C).
-std::intptr_t VS::Event::ScriptSetCollisionTileModeOpcode(
-    std::uint8_t* instruction, std::int16_t thread_index) {
-  return VS::Event::DispatchLiveScriptControlOpcode(
-      instruction, thread_index, VS::Event::ScriptSetCollisionTileMode);
-}
-
-// decomp: BATTLE.PRG vs_battle_script_7D (src/BATTLE/BATTLE.PRG/4DEA8.c:2916;
-// was func_800BA288).
-std::intptr_t VS::Event::ScriptAdjustGeometryDepthBiasOpcode(
-    std::uint8_t* instruction, std::int16_t thread_index) {
-  return VS::Event::DispatchLiveScriptControlOpcode(
-      instruction, thread_index, VS::Event::ScriptAdjustGeometryDepthBias);
-}
-
-// decomp: BATTLE.PRG vs_battle_script_73 (src/BATTLE/BATTLE.PRG/4DEA8.c:2805;
-// was func_800B9F28).
-std::intptr_t VS::Event::ScriptSetRoomBackgroundVisibleOpcode(
-    std::uint8_t* instruction, std::int16_t thread_index) {
-  return VS::Event::DispatchLiveScriptControlOpcode(
-      instruction, thread_index, VS::Event::ScriptSetRoomBackgroundVisible);
-}
-
-// decomp: BATTLE.PRG vs_battle_script_74 (src/BATTLE/BATTLE.PRG/4DEA8.c:2811;
-// was func_800B9F4C).
-std::intptr_t VS::Event::ScriptLoadRoomBackgroundOpcode(
-    std::uint8_t* instruction, std::int16_t thread_index) {
-  return VS::Event::DispatchLiveScriptControlOpcode(
-      instruction, thread_index, VS::Event::ScriptLoadRoomBackground);
-}
-
-// decomp: BATTLE.PRG vs_battle_script_75 (src/BATTLE/BATTLE.PRG/4DEA8.c:2817;
-// was func_800B9F70).
-std::intptr_t VS::Event::ScriptWaitForRoomBackgroundOpcode(
-    std::uint8_t* instruction, std::int16_t thread_index) {
-  return VS::Event::DispatchLiveScriptControlOpcode(
-      instruction, thread_index, VS::Event::ScriptWaitForRoomBackground);
-}
-
-// decomp: BATTLE.PRG vs_battle_script_76 (src/BATTLE/BATTLE.PRG/4DEA8.c:2822;
-// was func_800B9F90).
-std::intptr_t VS::Event::ScriptFreeRoomBackgroundOpcode(
-    std::uint8_t* instruction, std::int16_t thread_index) {
-  return VS::Event::DispatchLiveScriptControlOpcode(
-      instruction, thread_index, VS::Event::ScriptFreeRoomBackground);
-}
-
-// decomp: BATTLE.PRG vs_battle_script_7B (src/BATTLE/BATTLE.PRG/4DEA8.c:2904;
-// was func_800BA218).
-std::intptr_t VS::Event::ScriptSetBackgroundOffsetOpcode(
-    std::uint8_t* instruction, std::int16_t thread_index) {
-  return VS::Event::DispatchLiveScriptControlOpcode(
-      instruction, thread_index, VS::Event::ScriptSetBackgroundOffset);
-}
-
-// decomp: BATTLE.PRG vs_battle_script_7C (src/BATTLE/BATTLE.PRG/4DEA8.c:2910;
-// was func_800BA264).
-std::intptr_t VS::Event::ScriptSetFirstPersonViewOpcode(
-    std::uint8_t* instruction, std::int16_t thread_index) {
-  return VS::Event::DispatchLiveScriptControlOpcode(
-      instruction, thread_index, VS::Event::ScriptSetFirstPersonView);
-}
-
-// decomp: BATTLE.PRG vs_battle_script_7E (src/BATTLE/BATTLE.PRG/4DEA8.c:2922;
-// was func_800BA2B4).
-std::intptr_t VS::Event::ScriptSetBackgroundParallaxOpcode(
-    std::uint8_t* instruction, std::int16_t thread_index) {
-  return VS::Event::DispatchLiveScriptControlOpcode(
-      instruction, thread_index, VS::Event::ScriptSetBackgroundParallax);
-}
-
-// decomp: BATTLE.PRG vs_battle_script_69 (src/BATTLE/BATTLE.PRG/4DEA8.c:2636;
-// was func_800B9A40).
-std::intptr_t VS::Event::ScriptFadeOutAndWaitOpcode(std::uint8_t* instruction,
-                                                    std::int16_t thread_index) {
-  return VS::Event::DispatchLiveScriptControlOpcode(
-      instruction, thread_index, VS::Event::ScriptFadeOutAndWait);
-}
-
-// decomp: BATTLE.PRG vs_battle_script_6A (src/BATTLE/BATTLE.PRG/4DEA8.c:2648;
-// was func_800B9A94).
-std::intptr_t VS::Event::ScriptFadeInOpcode(std::uint8_t* instruction,
-                                            std::int16_t thread_index) {
-  return VS::Event::DispatchLiveScriptControlOpcode(instruction, thread_index,
-                                                    VS::Event::ScriptFadeIn);
-}
-
-// decomp: BATTLE.PRG vs_battle_script_6B (src/BATTLE/BATTLE.PRG/4DEA8.c:2654;
-// was func_800B9AC4).
-std::intptr_t VS::Event::ScriptSetWipeAngleOpcode(std::uint8_t* instruction,
-                                                  std::int16_t thread_index) {
-  return VS::Event::DispatchLiveScriptControlOpcode(
-      instruction, thread_index, VS::Event::ScriptSetWipeAngle);
-}
-
-// decomp: BATTLE.PRG vs_battle_script_6C (src/BATTLE/BATTLE.PRG/4DEA8.c:2660;
-// was func_800B9AE8).
-std::intptr_t VS::Event::ScriptConfigureScreenTransitionOpcode(
-    std::uint8_t* instruction, std::int16_t thread_index) {
-  return VS::Event::DispatchLiveScriptControlOpcode(
-      instruction, thread_index, VS::Event::ScriptConfigureScreenTransition);
-}
-
-// decomp: BATTLE.PRG vs_battle_script_6D (src/BATTLE/BATTLE.PRG/4DEA8.c:2666;
-// was func_800B9B18).
-std::intptr_t VS::Event::ScriptSetRoomDisplayFlagsOpcode(
-    std::uint8_t* instruction, std::int16_t thread_index) {
-  return VS::Event::DispatchLiveScriptControlOpcode(
-      instruction, thread_index, VS::Event::ScriptSetRoomDisplayFlags);
-}
-
-// decomp: BATTLE.PRG vs_battle_script_6E (src/BATTLE/BATTLE.PRG/4DEA8.c:2697;
-// was func_800B9BF8).
-std::intptr_t VS::Event::ScriptWaitForScreenTransitionOpcode(
-    std::uint8_t* instruction, std::int16_t thread_index) {
-  return VS::Event::DispatchLiveScriptControlOpcode(
-      instruction, thread_index, VS::Event::ScriptWaitForScreenTransition);
-}
-
-// decomp: BATTLE.PRG vs_battle_script_6F (src/BATTLE/BATTLE.PRG/4DEA8.c:2702;
-// was func_800B9C18).
-std::intptr_t VS::Event::ScriptTogglePaletteHookOpcode(
-    std::uint8_t* instruction, std::int16_t thread_index) {
-  return VS::Event::DispatchLiveScriptControlOpcode(
-      instruction, thread_index, VS::Event::ScriptTogglePaletteHook);
-}
-
-// decomp: BATTLE.PRG vs_battle_script_70 (src/BATTLE/BATTLE.PRG/4DEA8.c:2712;
-// was func_800B9C58).
-std::intptr_t VS::Event::ScriptTransformPalettesOpcode(
-    std::uint8_t* instruction, std::int16_t thread_index) {
-  return VS::Event::DispatchLiveScriptControlOpcode(
-      instruction, thread_index, VS::Event::ScriptTransformPalettes);
-}
-
-// decomp: BATTLE.PRG vs_battle_script_0C_waitGimLoad
-// (src/BATTLE/BATTLE.PRG/4DEA8.c:390; was func_800B6724).
-std::intptr_t VS::Event::ScriptWaitForSplashFileOpcode(
-    std::uint8_t* instruction, std::int16_t thread_index) {
-  return VS::Event::DispatchLiveScriptControlOpcode(
-      instruction, thread_index, VS::Event::ScriptWaitForSplashFile);
-}
-
-// decomp: BATTLE.PRG vs_battle_script_16_loadGim
-// (src/BATTLE/BATTLE.PRG/4DEA8.c:708; was vs_battle_script_loadGim).
-std::intptr_t VS::Event::ScriptLoadSplashImageOpcode(
-    std::uint8_t* instruction, std::int16_t thread_index) {
-  return VS::Event::DispatchLiveScriptControlOpcode(
-      instruction, thread_index, VS::Event::ScriptLoadSplashImage);
-}
-
-// decomp: BATTLE.PRG vs_battle_script_17_showGimImage
-// (src/BATTLE/BATTLE.PRG/4DEA8.c:725; was func_800B7014).
-std::intptr_t VS::Event::ScriptConfigureSplashLayerOpcode(
-    std::uint8_t* instruction, std::int16_t thread_index) {
-  return VS::Event::DispatchLiveScriptControlOpcode(
-      instruction, thread_index, VS::Event::ScriptConfigureSplashLayer);
-}
-
-// decomp: BATTLE.PRG vs_battle_script_18_tweenGimImage
-// (src/BATTLE/BATTLE.PRG/4DEA8.c:762; was func_800B70E8).
-std::intptr_t VS::Event::ScriptTweenSplashLayerOpcode(
-    std::uint8_t* instruction, std::int16_t thread_index) {
-  return VS::Event::DispatchLiveScriptControlOpcode(
-      instruction, thread_index, VS::Event::ScriptTweenSplashLayer);
-}
-
-// decomp: BATTLE.PRG vs_battle_script_19_unloadGim
-// (src/BATTLE/BATTLE.PRG/4DEA8.c:791; was func_800B71C4).
-std::intptr_t VS::Event::ScriptFreeSplashImageOpcode(
-    std::uint8_t* instruction, std::int16_t thread_index) {
-  return VS::Event::DispatchLiveScriptControlOpcode(
-      instruction, thread_index, VS::Event::ScriptFreeSplashImage);
-}
-
-// decomp: BATTLE.PRG vs_battle_script_1A_waitGimTweens
-// (src/BATTLE/BATTLE.PRG/4DEA8.c:801; was func_800B71F4).
-std::intptr_t VS::Event::ScriptWaitForSplashTweenOpcode(
-    std::uint8_t* instruction, std::int16_t thread_index) {
-  return VS::Event::DispatchLiveScriptControlOpcode(
-      instruction, thread_index, VS::Event::ScriptWaitForSplashTween);
-}
-
-// decomp: BATTLE.PRG vs_battle_script_77 (src/BATTLE/BATTLE.PRG/4DEA8.c:2828;
-// was func_800B9FC0).
-std::intptr_t VS::Event::ScriptSetEnvironmentParticlesOpcode(
-    std::uint8_t* instruction, std::int16_t thread_index) {
-  return VS::Event::DispatchLiveScriptControlOpcode(
-      instruction, thread_index, VS::Event::ScriptSetEnvironmentParticles);
-}
-
-// decomp: BATTLE.PRG vs_battle_script_78 (src/BATTLE/BATTLE.PRG/4DEA8.c:2859;
-// was func_800BA0E4).
-std::intptr_t VS::Event::ScriptSetParticleVariationEnabledOpcode(
-    std::uint8_t* instruction, std::int16_t thread_index) {
-  return VS::Event::DispatchLiveScriptControlOpcode(
-      instruction, thread_index, VS::Event::ScriptSetParticleVariationEnabled);
-}
-
-// decomp: BATTLE.PRG vs_battle_script_7A (src/BATTLE/BATTLE.PRG/4DEA8.c:2865;
-// was func_800BA108).
-std::intptr_t VS::Event::ScriptMuteEnvironmentSoundOpcode(
-    std::uint8_t* instruction, std::int16_t thread_index) {
-  return VS::Event::DispatchLiveScriptControlOpcode(
-      instruction, thread_index, VS::Event::ScriptMuteEnvironmentSound);
-}
-
-// decomp: BATTLE.PRG vs_battle_script_79 (src/BATTLE/BATTLE.PRG/4DEA8.c:2886;
-// was func_800BA194).
-std::intptr_t VS::Event::ScriptControlRoomAnimationOpcode(
-    std::uint8_t* instruction, std::int16_t thread_index) {
-  return VS::Event::DispatchLiveScriptControlOpcode(
-      instruction, thread_index, VS::Event::ScriptControlRoomAnimation);
-}

@@ -49,6 +49,7 @@
 #include "Event/ScriptActors.hpp"
 #include "Event/ScriptEffectOpcodes.hpp"
 #include "Event/ScriptEffects.hpp"
+#include "Event/ScriptVmLive.hpp"
 #include "Field/CameraLiveState.hpp"
 #include "Field/GimmickPlacementLive.hpp"
 #include "Field/Gimmicks.hpp"
@@ -66,6 +67,7 @@
 #include "Render/Render.hpp"
 #include "Render/TexturePagesLive.hpp"
 #include "Render/Textures.hpp"
+#include "TestSupport/ScriptOpcodes.hpp"
 
 using VS::Core::Gte::CVECTOR;
 using VS::Core::Gte::MATRIX;
@@ -212,7 +214,7 @@ struct MorphBindingScope {
   std::uint8_t page;
   void* data;
   char resolved;
-  char skip;
+  VS::Event::CutsceneSkip skip;
 };
 
 static void BeginMorphBindings(MorphBindingScope* scope) {
@@ -221,7 +223,7 @@ static void BeginMorphBindings(MorphBindingScope* scope) {
   scope->page = VS::Actors::sharedSequenceBankTexturePages[2];
   scope->data = VS::Actors::sharedSequenceData[2];
   scope->resolved = VS::Actors::lastResolvedSequenceIndex;
-  scope->skip = VS::Event::skipState;
+  scope->skip = VS::Event::LiveScriptExecution().skip;
   for (int i = 0; i < 17; ++i) {
     scope->actors[i] = VS::Actors::actorRecords[i];
     VS::Actors::actorRecords[i] = nullptr;
@@ -230,7 +232,7 @@ static void BeginMorphBindings(MorphBindingScope* scope) {
   VS::Actors::animationEventLengths[36] = 3;
   VS::Actors::sharedSequenceBankTexturePages[2] = 0;
   VS::Actors::sharedSequenceData[2] = nullptr;
-  VS::Event::skipState = 0;
+  VS::Event::LiveScriptExecution().skip = VS::Event::CutsceneSkip::kNone;
 }
 
 static void EndMorphBindings(const MorphBindingScope* scope) {
@@ -242,7 +244,7 @@ static void EndMorphBindings(const MorphBindingScope* scope) {
   VS::Actors::sharedSequenceBankTexturePages[2] = scope->page;
   VS::Actors::sharedSequenceData[2] = scope->data;
   VS::Actors::lastResolvedSequenceIndex = scope->resolved;
-  VS::Event::skipState = scope->skip;
+  VS::Event::LiveScriptExecution().skip = scope->skip;
 }
 
 static int MorphIsRetired(const MorphAnimationFixture* fixture) {
@@ -302,8 +304,8 @@ int TestSharedSequenceRetirementControl(int scenario) {
   int status;
   if (scenario == 4) {
     std::uint8_t instruction[] = {0x82, 3};
-    status = static_cast<int>(
-        VS::Event::ScriptReleaseObjectModelOpcode(instruction, 0));
+    status = VS::test_support::RunLiveOpcode(
+        VS::Event::ScriptReleaseObjectModelOpcode, instruction);
   } else {
     status = VS::Actors::UnloadLiveSharedSequence(scenario == 3 ? 0 : 3);
   }
@@ -989,16 +991,17 @@ int TestOptionalActorScriptSlide(int present, int rate, int skip) {
   VS::Actors::ActorRecord actor = {};
   VS::Actors::ActorRecord* saved_actor = VS::Actors::actorRecords[kSlot];
   const char saved_control = VS::Event::scriptControlledActors[kSlot];
-  const char saved_skip = VS::Event::skipState;
+  const auto saved_skip = VS::Event::LiveScriptExecution().skip;
   std::uint8_t instruction[] = {0x28, kSlot, 0x10, 234, 0, 128, 254, 114, 1, 0};
   instruction[9] = static_cast<std::uint8_t>(rate);
   VS::Actors::actorRecords[kSlot] = present ? &actor : nullptr;
   actor.move_rate = kDefaultRate;
   actor.instance.position = (SVECTOR){100, 200, 300, 0};
-  VS::Event::skipState = skip ? 2 : 0;
+  VS::Event::LiveScriptExecution().skip =
+      static_cast<VS::Event::CutsceneSkip>(skip ? 2 : 0);
   VS::Event::scriptControlledActors[kSlot] = 0;
-  const intptr_t status =
-      VS::Event::ScriptSlideActorToWorldPosOpcode(instruction, 0);
+  const int status = VS::test_support::RunLiveOpcode(
+      VS::Event::ScriptSlideActorToWorldPosOpcode, instruction);
   int passed = status == 0 && VS::Event::scriptControlledActors[kSlot] == 1;
   if (present) {
     passed &= actor.move_rate == kDefaultRate;
@@ -1018,7 +1021,7 @@ int TestOptionalActorScriptSlide(int present, int rate, int skip) {
   }
   VS::Actors::actorRecords[kSlot] = saved_actor;
   VS::Event::scriptControlledActors[kSlot] = saved_control;
-  VS::Event::skipState = saved_skip;
+  VS::Event::LiveScriptExecution().skip = saved_skip;
   return passed;
 }
 
@@ -1096,8 +1099,8 @@ int TestScriptedEffectTargetBinding(int scenario) {
                                 static_cast<std::uint8_t>(selector),
                                 static_cast<std::uint8_t>(selector >> 8)};
   VS::Effects::primaryPhase = 3;
-  const intptr_t result =
-      VS::Event::CommandPlayActorEffectOpcode(instruction, 0);
+  const int result = VS::test_support::RunLiveOpcode(
+      VS::Event::CommandPlayActorEffectOpcode, instruction);
   memcpy(request_after, &VS::Effects::actionRequest, sizeof request_after);
   // Absent model (3) and direct slot references to an empty slot (4, 10) start
   // like the original: func_800BFE50 returns type-1 slots unchecked.

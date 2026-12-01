@@ -14,6 +14,7 @@
 #include "Event/ScriptCommand.hpp"
 #include "Event/ScriptControlOpcodes.hpp"
 #include "State/Timers.hpp"
+#include "TestSupport/ScriptOpcodes.hpp"
 
 namespace {
 namespace event = VS::Event;
@@ -47,9 +48,9 @@ class FakeLensHost final : public event::EventCameraLensHost {
   }
 };
 
-std::optional<std::intptr_t> Run(const std::vector<std::uint8_t>& bytes,
-                                 event::EventCameraLenses& lenses,
-                                 event::EventCameraShake& shake) {
+std::optional<event::CameraLensOutcome> Run(
+    const std::vector<std::uint8_t>& bytes, event::EventCameraLenses& lenses,
+    event::EventCameraShake& shake) {
   return event::CommandCameraLensOrShake(event::ScriptCommand{bytes}, lenses,
                                          shake);
 }
@@ -90,10 +91,8 @@ TEST_CASE("Camera lens opcode sets an immediate value for a zero duration",
   event::EventCameraLenses lenses;
   event::EventCameraShake shake;
   lenses.projection_distance.start_value = 77;
-  const std::optional<std::intptr_t> result =
-      Run({0xEA, 0x40, 3, 0}, lenses, shake);
-  REQUIRE(result.has_value());
-  CHECK(result.value_or(-1) == 0);
+  CHECK(Run({0xEA, 0x40, 3, 0}, lenses, shake) ==
+        event::CameraLensOutcome::kApplied);
   CHECK(lenses.projection_distance.value == 0x100);
   CHECK(lenses.projection_distance.changed == 1);
   CHECK(lenses.projection_distance.start_value == 77);
@@ -174,12 +173,12 @@ TEST_CASE("Camera shake opcode with zero amplitude stops both oscillators",
   CHECK(shake.oscillators.at(1).cycles == 9);
 }
 
-TEST_CASE("Camera lens opcode returns the fall-through value for other bytes",
+TEST_CASE("Camera lens opcode reports other bytes as unserved",
           "[event][camera][lens]") {
   event::EventCameraLenses lenses;
   event::EventCameraShake shake;
-  CHECK(Run({0xEE}, lenses, shake) == std::optional<std::intptr_t>{0xEF});
-  CHECK(Run({0x10}, lenses, shake) == std::optional<std::intptr_t>{0xEA});
+  CHECK(Run({0xEE}, lenses, shake) == event::CameraLensOutcome::kUnserved);
+  CHECK(Run({0x10}, lenses, shake) == event::CameraLensOutcome::kUnserved);
   CHECK_FALSE(Run({0xEA, 1, 2}, lenses, shake).has_value());
   CHECK_FALSE(Run({0xEF, 1, 2, 3, 4}, lenses, shake).has_value());
   CHECK(lenses == event::EventCameraLenses{});
@@ -356,7 +355,8 @@ TEST_CASE("Live camera lens opcode writes the workspace",
   const LiveLensFixture fixture;
   event::cameraWorkspace->near_clip.value = 0x20;
   std::array<std::uint8_t, 4> lens{0xEB, 0x60, 2, 6};
-  CHECK(VS::Event::CommandCameraLensOrShakeOpcode(lens.data(), 0) == 0);
+  CHECK(VS::test_support::RunLiveOpcode(
+            VS::Event::CommandCameraLensOrShakeOpcode, lens, 0) == 0);
   CHECK(event::cameraWorkspace->near_clip.start_value == 0x20);
   CHECK(event::cameraWorkspace->near_clip.delta_value == 0x40);
   CHECK(event::cameraWorkspace->near_clip.duration_frames == 6);
@@ -366,7 +366,8 @@ TEST_CASE("Live camera shake opcode fills the first idle oscillator",
           "[event][camera][lens]") {
   const LiveLensFixture fixture;
   std::array<std::uint8_t, 6> start{0xEF, 2, 0x40, 0x07, 1, 30};
-  CHECK(VS::Event::CommandCameraLensOrShakeOpcode(start.data(), 0) == 0);
+  CHECK(VS::test_support::RunLiveOpcode(
+            VS::Event::CommandCameraLensOrShakeOpcode, start, 0) == 0);
   const VS::Event::ShakeOscillator& first =
       event::cameraWorkspace->shake_oscillators.at(0);
   CHECK(first.cycles == 2);
@@ -383,7 +384,8 @@ TEST_CASE("Live camera shake entry updates the workspace and scratch",
   const LiveLensFixture fixture;
   VS::State::tickSpeed = 2;
   std::array<std::uint8_t, 6> start{0xEF, 0, 0x40, (2 << 2) | 1, 0, 30};
-  REQUIRE(VS::Event::CommandCameraLensOrShakeOpcode(start.data(), 0) == 0);
+  REQUIRE(VS::test_support::RunLiveOpcode(
+              VS::Event::CommandCameraLensOrShakeOpcode, start, 0) == 0);
   event::LiveEventCameraScratch().envelope = 5;
   VS::Event::UpdateEventCameraShakeEntry();
   CHECK(event::cameraWorkspace->shake_active_count == 1);
@@ -405,8 +407,10 @@ TEST_CASE("Live camera shake routes each axis bit to its workspace offset",
       0xEF, 1, 0x40, (2 << 2) | (1 << 4) | (1 << 6) | 1, 0, 4};
   std::array<std::uint8_t, 6> eye{
       0xEF, 1, 0x20, (1 << 2) | (2 << 4) | (1 << 6) | 2, 0, 4};
-  REQUIRE(VS::Event::CommandCameraLensOrShakeOpcode(look_at.data(), 0) == 0);
-  REQUIRE(VS::Event::CommandCameraLensOrShakeOpcode(eye.data(), 0) == 0);
+  REQUIRE(VS::test_support::RunLiveOpcode(
+              VS::Event::CommandCameraLensOrShakeOpcode, look_at, 0) == 0);
+  REQUIRE(VS::test_support::RunLiveOpcode(
+              VS::Event::CommandCameraLensOrShakeOpcode, eye, 0) == 0);
   VS::Event::UpdateEventCameraShakeEntry();
   CHECK(event::cameraWorkspace->shake_active_count == 2);
   CHECK(event::cameraWorkspace->shake_look_at_offset == Position3{.x = 0x40});
@@ -451,7 +455,8 @@ TEST_CASE("Live shake with an unknown envelope reuses the lens tween fraction",
   // A quarter cycle on the first tick swings by the whole amplitude along +x.
   std::array<std::uint8_t, 6> start{
       0xEF, 1, 0x40, (2 << 2) | (1 << 4) | (1 << 6) | 1, 9, 4};
-  REQUIRE(VS::Event::CommandCameraLensOrShakeOpcode(start.data(), 0) == 0);
+  REQUIRE(VS::test_support::RunLiveOpcode(
+              VS::Event::CommandCameraLensOrShakeOpcode, start, 0) == 0);
   VS::Event::UpdateEventCameraShakeEntry();
   CHECK(event::LiveEventCameraScratch().envelope == fraction);
   CHECK(event::cameraWorkspace->shake_look_at_offset ==

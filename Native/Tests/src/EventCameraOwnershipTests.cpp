@@ -18,6 +18,7 @@
 #include "Field/CameraLive.hpp"
 #include "Render/FramebufferEffects.hpp"
 #include "Render/ScreenOverlayLive.hpp"
+#include "TestSupport/ScriptOpcodes.hpp"
 
 using VS::Core::Gte::CVECTOR;
 using VS::Core::Gte::VECTOR;
@@ -444,8 +445,8 @@ TEST_CASE("Event camera origin command entry resolves a world reference",
           "[event][camera][ownership]") {
   LiveOriginWorkspace workspace;
   std::array<std::uint8_t, 3> instruction{0xE8, 0x00, 0x20};
-  CHECK(VS::Event::CommandSetCameraOriginActorOpcode(instruction.data(), 0) ==
-        0);
+  CHECK(VS::test_support::RunLiveOpcode(
+            VS::Event::CommandSetCameraOriginActorOpcode, instruction, 0) == 0);
   workspace.RequireWorldWithOffsetApplied();
 }
 

@@ -260,24 +260,17 @@ std::uint64_t RefusedEventCameraFrameCount() noexcept {
 // decomp: BATTLE.PRG vs_battle_script_E0 (F01197,
 // src/BATTLE/BATTLE.PRG/4DEA8.c:3437; was func_800BB41C,
 // 0x800BB41C-0x800BB450), opcode 0xE0.
-std::intptr_t VS::Event::CommandWaitCameraTracksOpcode(
-    std::uint8_t* instruction, std::int16_t /*thread_index*/) {
+VS::Event::ScriptFlow VS::Event::CommandWaitCameraTracksOpcode(
+    const ScriptInstruction& instruction, ScriptVmHost& vm) {
   namespace event = VS::Event;
-  constexpr const char* kOperation = "CommandWaitCameraTracks";
-  if (instruction == nullptr) {
-    event::Skip(kOperation, "missing instruction");
-    return 0;
-  }
-  VS::Event::CameraState* camera = event::LiveCamera(kOperation);
-  if (camera == nullptr) return 0;
+  const auto command =
+      InstructionOperands(instruction, kWaitCameraTracksLength, vm);
+  if (!command) return ScriptFlow::Of(ScriptFlowKind::kStop);
+  VS::Event::CameraState* camera = event::LiveCamera("CommandWaitCameraTracks");
+  if (camera == nullptr) return ScriptFlow::Of(ScriptFlowKind::kAdvance);
   const auto completion = static_cast<std::uint8_t>(
       event::EventCameraCompletionMask(event::LoadProgress(*camera)));
-  const std::optional<std::intptr_t> result = event::CommandWaitCameraTracks(
-      event::ScriptCommand{instruction, event::kWaitCameraTracksLength},
-      completion);
-  if (!result.has_value()) {
-    event::Skip(kOperation, "short instruction");
-    return 0;
-  }
-  return *result;
+  const auto step = event::CommandWaitCameraTracks(*command, completion);
+  if (!step) return ScriptFlow::Of(ScriptFlowKind::kStop);
+  return FlowOf(*step);
 }

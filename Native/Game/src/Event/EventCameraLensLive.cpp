@@ -184,19 +184,32 @@ void UpdateEventCameraShakeEntry() {
 // 0x800BDC9C-0x800BDF6C), opcodes 0xEA-0xEC, 0xEE and 0xEF in the normal and
 // skip tables. 0xEE returns the original's fall-through value 0xEF, which the
 // script VM refuses as a pointer result.
-std::intptr_t VS::Event::CommandCameraLensOrShakeOpcode(
-    std::uint8_t* instruction, std::int16_t /*thread_index*/) {
+VS::Event::ScriptFlow VS::Event::CommandCameraLensOrShakeOpcode(
+    const ScriptInstruction& instruction, ScriptVmHost& vm) {
   namespace event = VS::Event;
   constexpr const char* kOperation = "CommandCameraLensOrShake";
-  if (instruction == nullptr) event::Refuse(kOperation, "missing instruction");
+  if (instruction.bytes.empty()) {
+    vm.Refuse(ScriptVmRefusal::kShortInstruction, 0);
+    return ScriptFlow::Of(ScriptFlowKind::kStop);
+  }
+  const auto command = InstructionOperands(
+      instruction, event::CommandLength(instruction.bytes.front()), vm);
+  if (!command) return ScriptFlow::Of(ScriptFlowKind::kStop);
   VS::Event::CameraState& camera = event::RequiredCamera(kOperation);
   event::EventCameraLenses lenses = event::LoadLenses(camera);
   event::EventCameraShake shake = event::LoadShake(camera);
-  const std::optional<std::intptr_t> result = event::CommandCameraLensOrShake(
-      event::ScriptCommand{instruction, event::CommandLength(instruction[0])},
-      lenses, shake);
-  if (!result.has_value()) event::Refuse(kOperation, "short instruction");
+  const std::optional<event::CameraLensOutcome> outcome =
+      event::CommandCameraLensOrShake(*command, lenses, shake);
+  if (!outcome.has_value()) {
+    vm.Refuse(ScriptVmRefusal::kShortInstruction,
+              static_cast<int>(command->size()));
+    return ScriptFlow::Of(ScriptFlowKind::kStop);
+  }
   event::StoreLenses(camera, lenses);
   event::StoreShake(camera, shake);
-  return *result;
+  if (*outcome == event::CameraLensOutcome::kUnserved) {
+    vm.NoteInvalidOpcode(instruction);
+    return ScriptFlow::Of(ScriptFlowKind::kStop);
+  }
+  return ScriptFlow::Of(ScriptFlowKind::kAdvance);
 }

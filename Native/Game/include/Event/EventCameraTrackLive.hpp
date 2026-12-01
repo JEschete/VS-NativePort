@@ -43,12 +43,6 @@ class LiveEventCameraTrackHost final : public EventCameraTrackHost {
       int actor, int tag) override;
 };
 
-// decomp: BATTLE.PRG vs_battle_script_Cx_Dx_camera (F01221,
-// src/BATTLE/BATTLE.PRG/4DEA8.c:3850; was func_800BC2E8), opcodes 0xC0-0xDF
-// Operation 6 has no case: it warns and returns -1 where the original
-// returned its epilogue address.
-std::intptr_t CommandCameraMotionEntry(std::uint8_t* instruction,
-                                       std::int16_t thread_index);
 // decomp: BATTLE.PRG func_800BCA8C (F01223, src/BATTLE/BATTLE.PRG/4DEA8.c:4039)
 // `other` is the original's unread second argument.
 void UpdateEventCameraTrackEntry(CameraTrack* track, CameraTrack* other);

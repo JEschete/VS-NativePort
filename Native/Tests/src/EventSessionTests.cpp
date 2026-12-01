@@ -25,9 +25,9 @@
 #include "Event/EventCameraTrack.hpp"
 #include "Event/EventCameraTrackLive.hpp"
 #include "Event/Script.hpp"
-#include "Event/ScriptActors.hpp"
 #include "Event/ScriptAudio.hpp"
 #include "Event/ScriptCamera.hpp"
+#include "Event/ScriptControlOpcodes.hpp"
 #include "Event/ScriptEffects.hpp"
 #include "Event/ScriptVmLive.hpp"
 #include "Event/ScriptVmLiveState.hpp"
@@ -36,6 +36,7 @@
 #include "Menu/SceneNotificationsLive.hpp"
 #include "Menu/TextBox.hpp"
 #include "State/Timers.hpp"
+#include "TestSupport/ScriptOpcodes.hpp"
 #include "TestSupport/ScriptSources.hpp"
 
 namespace {
@@ -47,31 +48,21 @@ struct EventSessionFixture {
   decltype(VS::Event::playbackPhase) saved_phase = VS::Event::playbackPhase;
   decltype(VS::Event::isStartConfirmed) saved_start =
       VS::Event::isStartConfirmed;
-  decltype(VS::Event::isMainThreadFinished) saved_finished =
-      VS::Event::isMainThreadFinished;
   decltype(VS::Event::roomChangeState) saved_room = VS::Event::roomChangeState;
   decltype(VS::Event::isAmbientSoundSuspended) saved_ambient =
       VS::Event::isAmbientSoundSuspended;
-  decltype(std::to_array(VS::Event::threadWaitFrames)) saved_waits =
-      std::to_array(VS::Event::threadWaitFrames);
-  decltype(std::to_array(VS::Event::opcodeHandlers)) saved_handlers =
-      std::to_array(VS::Event::opcodeHandlers);
   decltype(std::to_array(VS::Event::opcodeSizes)) saved_sizes =
       std::to_array(VS::Event::opcodeSizes);
-  char saved_skip = VS::Event::skipState;
+  VS::Event::ScriptExecution saved_execution = VS::Event::LiveScriptExecution();
 
   ~EventSessionFixture() {
     VS::Event::playbackPhase = saved_phase;
     VS::Event::isStartConfirmed = saved_start;
-    VS::Event::isMainThreadFinished = saved_finished;
     VS::Event::roomChangeState = saved_room;
     VS::Event::isAmbientSoundSuspended = saved_ambient;
-    std::copy(saved_waits.begin(), saved_waits.end(),
-              VS::Event::threadWaitFrames);
-    std::copy(saved_handlers.begin(), saved_handlers.end(),
-              VS::Event::opcodeHandlers);
+    VS::Event::RestoreLiveScriptOpcodes();
     std::copy(saved_sizes.begin(), saved_sizes.end(), VS::Event::opcodeSizes);
-    VS::Event::skipState = saved_skip;
+    VS::Event::LiveScriptExecution() = saved_execution;
   }
 };
 
@@ -307,12 +298,6 @@ VS::Event::ScriptFlow TransferScriptToTitle(const VS::Event::ScriptInstruction&,
   VS::Boot::JumpToLiveTitle();
 }
 
-std::intptr_t SessionTransferOpcode(std::uint8_t* instruction,
-                                    std::int16_t thread) {
-  return VS::Event::DispatchLiveScriptControlOpcode(instruction, thread,
-                                                    TransferScriptToTitle);
-}
-
 int EnterScriptTitle() {
   if (++scriptTitleEntries > 1) {
     return scriptSessionOwner.expired() && SessionUiIsClear() ? 41 : -1;
@@ -342,8 +327,10 @@ TEST_CASE("Orbit return tracks retain original easing and 85-tick completion",
   EventCameraFixture fixture;
   VS::Event::OrbitCommand eye = VS::Event::kOrbitReturnEyeCommand;
   VS::Event::LinearCommand look_at = VS::Event::kOrbitReturnLookAtCommand;
-  VS::Event::CommandCameraMotionEntry(eye.data(), 0);
-  VS::Event::CommandCameraMotionEntry(look_at.data(), 0);
+  static_cast<void>(VS::test_support::RunLiveOpcode(
+      VS::Event::CommandCameraMotionOpcode, eye));
+  static_cast<void>(VS::test_support::RunLiveOpcode(
+      VS::Event::CommandCameraMotionOpcode, look_at));
   fixture.CheckStarted();
   for (int frame = 0; frame < 85; ++frame) {
     VS::Event::UpdateEventCameraTrackEntry(&fixture.camera.look_at,
@@ -361,27 +348,26 @@ TEST_CASE("Gameplay initialization cannot resume a previous Game Over event",
   const auto old_script =
       VS::test_support::MountLiveEventScript(std::vector<std::uint8_t>(16));
   auto& host = VS::Event::LiveScriptVm();
+  auto& execution = VS::Event::LiveScriptExecution();
   VS::Event::playbackPhase = 4;
   VS::Event::isStartConfirmed = 1;
-  VS::Event::isMainThreadFinished = 1;
+  execution.main_thread_finished = true;
   VS::Event::roomChangeState = 3;
   for (int thread = 0; thread < VS::Event::kScriptThreadCount; ++thread) {
     host.SetThreadCursor(thread, old_script);
   }
-  std::fill(std::begin(VS::Event::threadWaitFrames),
-            std::end(VS::Event::threadWaitFrames), 30);
+  execution.wait_frames.fill(30);
 
   REQUIRE(VS::Event::InitializeLiveScriptOpcodeTable());
 
   REQUIRE(VS::Event::playbackPhase == 0);
   CHECK(VS::Event::isStartConfirmed == 0);
-  CHECK(VS::Event::isMainThreadFinished == 0);
+  CHECK_FALSE(execution.main_thread_finished);
   for (int thread = 0; thread < VS::Event::kScriptThreadCount; ++thread) {
     CHECK_FALSE(host.ThreadCursor(thread).Present());
   }
-  CHECK(std::all_of(std::begin(VS::Event::threadWaitFrames),
-                    std::end(VS::Event::threadWaitFrames),
-                    [](auto wait) { return wait == 0; }));
+  CHECK(std::ranges::all_of(execution.wait_frames,
+                            [](auto wait) { return wait == 0; }));
   CHECK(VS::Event::UpdateLiveEventPlayback() == 0);
 }
 
@@ -451,8 +437,8 @@ TEST_CASE("Native session transfer abandons the active owned VM source",
   const UiSessionFixture ui_fixture;
   scriptTitleEntries = 0;
   scriptFallthrough = 0;
-  VS::Event::skipState = 0;
-  VS::Event::opcodeHandlers[0xFE] = SessionTransferOpcode;
+  VS::Event::LiveScriptExecution().skip = VS::Event::CutsceneSkip::kNone;
+  VS::test_support::NormalOpcodes()[0xFE] = TransferScriptToTitle;
   VS::Event::opcodeSizes[0xFE] = 1;
   CHECK(VS::Boot::RunLiveSessionLoop(EnterScriptTitle, EnterScriptTitle) == 41);
   CHECK(scriptTitleEntries == 2);

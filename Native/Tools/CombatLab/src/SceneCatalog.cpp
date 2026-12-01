@@ -19,6 +19,8 @@
 #include "CombatLab/DoorTests.hpp"
 #include "Content/DataStore.hpp"
 #include "Event/ScriptControlOpcodes.hpp"
+#include "Event/ScriptVm.hpp"
+#include "Event/ScriptVmLive.hpp"
 #include "Event/ScriptVmLiveState.hpp"
 #include "Legacy/Psx.hpp"
 
@@ -65,38 +67,38 @@ SceneOpcodes ProductionOpcodes() {
   for (std::size_t index = 0; index < result.size(); ++index) {
     auto& opcode = result[index];
     opcode.size = VS::Event::opcodeSizes[index];
-    const auto handler = VS::Event::opcodeHandlers[index];
-    if (handler == VS::Event::ScriptReportInvalidOpcodeOpcode ||
-        handler == nullptr) {
+    const auto handler = VS::Event::RegisteredScriptOpcodes(
+        VS::Event::ScriptDispatch::kNormal)[index];
+    if (handler == VS::Event::ScriptReportInvalidOpcode || handler == nullptr) {
       opcode.size = 0;
-    } else if (handler == VS::Event::ScriptBranchOnFlagImmediateOpcode ||
-               handler == VS::Event::ScriptBranchOnFlagPairOpcode) {
+    } else if (handler == VS::Event::ScriptBranchOnFlagImmediate ||
+               handler == VS::Event::ScriptBranchOnFlagPair) {
       opcode.flow = SceneFlow::kBranch;
       opcode.branch_operand = kFlagBranchOperand;
-    } else if (handler == VS::Event::ScriptBranchOnCachedFlagOpcode) {
+    } else if (handler == VS::Event::ScriptBranchOnCachedFlag) {
       opcode.flow = SceneFlow::kBranch;
       opcode.branch_operand = 2;
-    } else if (handler == VS::Event::ScriptEndCutsceneAndJumpOpcode) {
+    } else if (handler == VS::Event::ScriptEndCutsceneAndJump) {
       opcode.flow = SceneFlow::kBranch;
       opcode.branch_operand = 1;
-    } else if (handler == VS::Event::ScriptJumpForwardOpcode) {
+    } else if (handler == VS::Event::ScriptJumpForward) {
       opcode.flow = SceneFlow::kJump;
       opcode.branch_operand = 1;
-    } else if (handler == VS::Event::ScriptLoopBackwardOpcode) {
+    } else if (handler == VS::Event::ScriptLoopBackward) {
       opcode.flow = SceneFlow::kLoop;
       opcode.branch_operand = 2;
-    } else if (handler == VS::Event::CommandStartScriptContextOpcode) {
+    } else if (handler == VS::Event::CommandStartScriptContext) {
       opcode.flow = SceneFlow::kThread;
       opcode.branch_operand = 2;
-    } else if (handler == VS::Event::ScriptReturnToSavedAddressOpcode) {
+    } else if (handler == VS::Event::ScriptReturnToSavedAddress) {
       opcode.flow = SceneFlow::kReturn;
-    } else if (handler == VS::Event::CommandFinishEventOpcode ||
-               handler == VS::Event::CommandStopScriptContextOpcode) {
+    } else if (handler == VS::Event::CommandFinishEvent ||
+               handler == VS::Event::CommandStopScriptContext) {
       opcode.flow = SceneFlow::kFinish;
-    } else if (handler == VS::Event::CommandSpecialOperationOpcode) {
+    } else if (handler == VS::Event::CommandSpecialOperation) {
       opcode.flow = SceneFlow::kSpecial;
     }
-    if (handler == VS::Event::CommandLoadNextEventOpcode) {
+    if (handler == VS::Event::CommandLoadNextEvent) {
       opcode.operation = SceneOperation::kChainEvent;
     } else if (handler == VS::Event::ScriptChangeRoomOpcode) {
       opcode.operation = SceneOperation::kChangeRoom;

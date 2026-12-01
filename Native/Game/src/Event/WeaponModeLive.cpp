@@ -16,7 +16,7 @@
 #include "Battle/BattleModeLive.hpp"
 #include "Battle/Damage.hpp"
 #include "Event/Actors.hpp"
-#include "Event/ScriptActors.hpp"
+#include "Event/ScriptVmLive.hpp"
 #include "Event/ScriptVmLiveState.hpp"
 #include "Event/WeaponMode.hpp"
 #include "Event/WeaponModeOpcode.hpp"
@@ -27,7 +27,6 @@ namespace event = VS::Event;
 
 constexpr int kAshley = 0;
 constexpr int kWeaponModeGate = 0xAC;
-constexpr int kSkipActive = 2;
 constexpr int kBlendFrames = 10;
 constexpr std::uint32_t kAnimationHeld = 0x80;
 constexpr std::uint32_t kWeaponVisibility = 0x1800;
@@ -49,7 +48,7 @@ class LiveWeaponModeHost final : public event::WeaponModeHost {
     event::weaponTransitionPending = pending ? 1 : 0;
   }
   [[nodiscard]] bool SkipActive() const override {
-    return event::skipState == kSkipActive;
+    return event::LiveCutsceneSkipping();
   }
   [[nodiscard]] bool WeaponModeGateOpen() const override {
     return VS::State::LiveScriptFlag(kWeaponModeGate) != 0;
@@ -90,12 +89,15 @@ class LiveWeaponModeHost final : public event::WeaponModeHost {
 // decomp: vs_battle_script_72 (src/BATTLE/BATTLE.PRG/4DEA8.c:2747; was
 // func_800B9DB4): the opcode reads its mode at byte 1 and its transition
 // variant at byte 2.
-std::intptr_t VS::Event::ScriptSetAshleyBattleModeOpcode(std::uint8_t* command,
-                                                         std::int16_t) {
-  Require(command != nullptr, "Script weapon-mode command is missing");
+VS::Event::ScriptFlow VS::Event::ScriptSetAshleyBattleModeOpcode(
+    const ScriptInstruction& instruction, ScriptVmHost& vm) {
+  constexpr std::size_t kCommandLength = 3;
+  const auto command = InstructionOperands(instruction, kCommandLength, vm);
+  if (!command) {
+    return ScriptFlow::Of(ScriptFlowKind::kStop);
+  }
   LiveWeaponModeHost host;
-  const event::WeaponModeCommand decoded{.mode = command[1],
-                                         .transition = command[2]};
-  return static_cast<std::intptr_t>(
-      event::ScriptSetAshleyBattleMode(decoded, host));
+  const event::WeaponModeCommand decoded{.mode = (*command)[1],
+                                         .transition = (*command)[2]};
+  return FlowOf(event::ScriptSetAshleyBattleMode(decoded, host));
 }

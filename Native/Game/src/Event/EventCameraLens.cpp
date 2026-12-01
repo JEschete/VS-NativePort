@@ -26,9 +26,6 @@ constexpr std::size_t kAmplitudeOperand = 2;
 constexpr std::size_t kAxisMaskOperand = 3;
 constexpr std::size_t kEnvelopeOperand = 4;
 constexpr std::size_t kShakeDurationOperand = 5;
-// The fall-through return values of an opcode the handler does not serve.
-constexpr std::intptr_t kUnservedBelowFarClip = 0xEA;
-constexpr std::intptr_t kUnservedFromFarClip = 0xEF;
 constexpr int kFixedShift = 12;
 constexpr int kQ12One = 0x1000;
 constexpr int kQuarterTurnShift = 10;
@@ -140,9 +137,8 @@ Position3 AddPositions(Position3 left, Position3 right) {
 
 // decomp: BATTLE.PRG vs_battle_script_EA_EB_EC_EE_EF_camera (F01232,
 // src/BATTLE/BATTLE.PRG/4DEA8.c:4512; was func_800BDC9C, 0x800BDC9C-0x800BDF6C)
-std::optional<std::intptr_t> CommandCameraLensOrShake(ScriptCommand command,
-                                                      EventCameraLenses& lenses,
-                                                      EventCameraShake& shake) {
+std::optional<CameraLensOutcome> CommandCameraLensOrShake(
+    ScriptCommand command, EventCameraLenses& lenses, EventCameraShake& shake) {
   if (command.empty()) return std::nullopt;
   const std::uint8_t opcode = command.front();
   switch (opcode) {
@@ -158,14 +154,13 @@ std::optional<std::intptr_t> CommandCameraLensOrShake(ScriptCommand command,
       } else {
         CommandLens(command, kFarClipRule, lenses.far_clip);
       }
-      return 0;
+      return CameraLensOutcome::kApplied;
     case kOpcodeStartCameraShake:
       if (command.size() < kCameraShakeCommandLength) return std::nullopt;
       CommandShake(command, shake);
-      return 0;
+      return CameraLensOutcome::kApplied;
     default:
-      return opcode < kOpcodeTweenFarClip ? kUnservedBelowFarClip
-                                          : kUnservedFromFarClip;
+      return CameraLensOutcome::kUnserved;
   }
 }
 

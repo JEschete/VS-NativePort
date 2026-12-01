@@ -22,6 +22,7 @@
 #include "Menu/TextBox.hpp"
 #include "Menu/TextBoxStateLive.hpp"
 #include "State/StateFlags.hpp"
+#include "TestSupport/ScriptOpcodes.hpp"
 #include "TestSupport/ScriptSources.hpp"
 
 namespace {
@@ -77,13 +78,15 @@ void BindDialogTable(Bytes bytes,
 
 void ShowNativeDialog(std::uint8_t box) {
   std::array<std::uint8_t, 4> command{0x11, box, 0, 1};
-  CHECK(VS::Event::ScriptShowDialogTextOpcode(command.data(), 0) == 0);
+  CHECK(VS::test_support::RunLiveOpcode(VS::Event::ScriptShowDialogTextOpcode,
+                                        command, 0) == 0);
 }
 
 void DismissNativeDialog(std::uint8_t box) {
   VS::Menu::textBoxes[box].state = 0;
   std::array<std::uint8_t, 2> command{0x12, box};
-  CHECK(VS::Event::ScriptDismissDialogBoxOpcode(command.data(), 0) == 0);
+  CHECK(VS::test_support::RunLiveOpcode(VS::Event::ScriptDismissDialogBoxOpcode,
+                                        command, 0) == 0);
 }
 
 std::weak_ptr<const Bytes> sessionDialogOwner;
@@ -273,7 +276,8 @@ TEST_CASE("Native dialog reinitialization releases the previous text owner",
   CHECK_FALSE(lifetime.expired());
   std::array<std::uint8_t, event::kInitDialogBoxLength> command{
       0x10, 0, 7, 0, 0, 0, 20, 2, 0, 0, 0};
-  CHECK(VS::Event::ScriptInitDialogBoxOpcode(command.data(), 0) == 0);
+  CHECK(VS::test_support::RunLiveOpcode(VS::Event::ScriptInitDialogBoxOpcode,
+                                        command, 0) == 0);
   CHECK(lifetime.expired());
   CHECK(VS::Menu::textBoxes[0].text == nullptr);
   CHECK(VS::Menu::textBoxes[0].speed == 0);

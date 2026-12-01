@@ -18,6 +18,7 @@
 #include "Event/ScriptCommand.hpp"
 #include "Event/ScriptControlOpcodes.hpp"
 #include "State/Timers.hpp"
+#include "TestSupport/ScriptOpcodes.hpp"
 
 namespace {
 namespace ev = VS::Event;
@@ -354,9 +355,11 @@ TEST_CASE("Live screen tween entries skip a missing camera or tween",
   VS::Event::cameraWorkspace = nullptr;
   const std::uint64_t before = ev::RefusedEventScreenTweenCount();
   std::array<std::uint8_t, 5> instruction{0xE4, 1, 2, 3, 0};
-  CHECK(VS::Event::CommandScreenTransformOpcode(instruction.data(), 0) == 0);
+  CHECK(VS::test_support::RunLiveOpcode(VS::Event::CommandScreenTransformOpcode,
+                                        instruction, 0) == 0);
   instruction[0] = 0xE2;
-  CHECK(VS::Event::CommandTweenCameraRollOpcode(instruction.data(), 0) == 0);
+  CHECK(VS::test_support::RunLiveOpcode(VS::Event::CommandTweenCameraRollOpcode,
+                                        instruction, 0) == 0);
   ev::UpdateEventScreenTransformsEntry();
   ev::UpdateEventAngleTweenEntry(nullptr);
   CHECK(ev::UpdateEventTripleTweenEntry(nullptr) == 0);
@@ -372,7 +375,8 @@ TEST_CASE("Live screen tween entries keep the workspace layout",
   VS::Event::cameraWorkspace = &camera;
   camera.captured_screen_roll.angle = 0x700;
   std::array<std::uint8_t, 5> roll{0xE3, 0x00, 0x01, 0x2F, 4};
-  CHECK(VS::Event::CommandTweenCameraRollOpcode(roll.data(), 0) == 0);
+  CHECK(VS::test_support::RunLiveOpcode(VS::Event::CommandTweenCameraRollOpcode,
+                                        roll, 0) == 0);
   CHECK(camera.captured_screen_roll.delta_angle == -0x600 + 0x1000);
   CHECK(camera.captured_screen_roll.easing_mode == 0xF);
   VS::State::tickSpeed = 4;

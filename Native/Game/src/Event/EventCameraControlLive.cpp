@@ -113,51 +113,50 @@ void StartEventCameraOrbitReturnEntry(char orbit_side) {
 // src/BATTLE/BATTLE.PRG/4DEA8.c:3410; was func_800BB33C,
 // 0x800BB33C-0x800BB35C), opcode 0xDE in the normal and skip tables. It reads
 // no operand.
-std::intptr_t VS::Event::CommandStopCameraMotionOpcode(
-    std::uint8_t* /*instruction*/, std::int16_t /*thread_index*/) {
+VS::Event::ScriptFlow VS::Event::CommandStopCameraMotionOpcode(
+    const ScriptInstruction& /*instruction*/, ScriptVmHost& /*vm*/) {
   namespace event = VS::Event;
   VS::Event::CameraState& camera =
       event::RequiredCamera("CommandStopCameraMotion");
   event::EventCameraTracks tracks = event::LoadLiveEventCameraTracks(camera);
   event::CommandStopCameraMotion(tracks);
   event::StoreLiveEventCameraTracks(camera, tracks);
-  return 0;
+  return ScriptFlow::Of(ScriptFlowKind::kAdvance);
 }
 
 // decomp: BATTLE.PRG vs_battle_script_DF (F01194,
 // src/BATTLE/BATTLE.PRG/4DEA8.c:3416; was func_800BB35C,
 // 0x800BB35C-0x800BB38C), opcode 0xDF in the normal and skip tables.
-std::intptr_t VS::Event::CommandSetCameraFollowingOpcode(
-    std::uint8_t* instruction, std::int16_t /*thread_index*/) {
+VS::Event::ScriptFlow VS::Event::CommandSetCameraFollowingOpcode(
+    const ScriptInstruction& instruction, ScriptVmHost& vm) {
   namespace event = VS::Event;
-  constexpr const char* kOperation = "CommandSetCameraFollowing";
-  if (instruction == nullptr) event::Refuse(kOperation, "missing instruction");
-  VS::Event::CameraState& camera = event::RequiredCamera(kOperation);
+  const auto command =
+      InstructionOperands(instruction, kSetCameraFollowingLength, vm);
+  if (!command) return ScriptFlow::Of(ScriptFlowKind::kStop);
+  VS::Event::CameraState& camera =
+      event::RequiredCamera("CommandSetCameraFollowing");
   event::EventCameraTracks tracks = event::LoadLiveEventCameraTracks(camera);
-  static_cast<void>(event::CommandSetCameraFollowing(
-      event::ScriptCommand{instruction, event::kSetCameraFollowingLength},
-      tracks));
+  static_cast<void>(event::CommandSetCameraFollowing(*command, tracks));
   event::StoreLiveEventCameraTracks(camera, tracks);
-  return 0;
+  return ScriptFlow::Of(ScriptFlowKind::kAdvance);
 }
 
 // decomp: BATTLE.PRG vs_battle_script_E9 (F01196,
 // src/BATTLE/BATTLE.PRG/4DEA8.c:3429; was func_800BB3BC,
 // 0x800BB3BC-0x800BB41C), opcode 0xE9 in the normal and skip tables. Marks the
 // restore as scripted even when the field camera override skipped it.
-std::intptr_t VS::Event::CommandRestoreFieldCameraOpcode(
-    std::uint8_t* instruction, std::int16_t /*thread_index*/) {
+VS::Event::ScriptFlow VS::Event::CommandRestoreFieldCameraOpcode(
+    const ScriptInstruction& instruction, ScriptVmHost& vm) {
   namespace event = VS::Event;
-  if (instruction == nullptr) {
-    event::Refuse("CommandRestoreFieldCamera", "missing instruction");
-  }
+  const auto command =
+      InstructionOperands(instruction, kRestoreFieldCameraLength, vm);
+  if (!command) return ScriptFlow::Of(ScriptFlowKind::kStop);
   const std::optional<event::FieldCameraReturnRequest> request =
-      event::CommandRestoreFieldCamera(
-          event::ScriptCommand{instruction, event::kRestoreFieldCameraLength});
+      event::CommandRestoreFieldCamera(*command);
   if (request.has_value()) {
     event::RestoreEventFieldCameraEntry(request->facing,
                                         request->distance_mode);
   }
-  VS::Event::isFieldCameraRestoreScripted = 1;
-  return 0;
+  vm.SetFieldCameraRestoreScripted(true);
+  return ScriptFlow::Of(ScriptFlowKind::kAdvance);
 }

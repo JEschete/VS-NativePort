@@ -31,12 +31,6 @@ namespace {
   std::abort();
 }
 
-ScriptCommand RequiredCommand(const std::uint8_t* instruction,
-                              std::size_t length, const char* operation) {
-  if (instruction == nullptr) Refuse(operation, "missing instruction");
-  return ScriptCommand{instruction, length};
-}
-
 VS::Field::MpdDoorRecord PackedDoor(const Field::DoorRecord& door) {
   VS::Field::MpdDoorRecord record{};
   Field::StoreDoorRecord(door, record);
@@ -119,26 +113,23 @@ SceneTransitionHost& LiveSceneTransitionHost() {
 // decomp: BATTLE.PRG vs_battle_script_53_forgetZoneEnemies (F01099,
 // src/BATTLE/BATTLE.PRG/4DEA8.c:2196; was func_800B91C4,
 // 0x800B91C4-0x800B91F0), opcode 0x53 in the normal and skip tables.
-std::intptr_t VS::Event::ScriptClearRoomActorCacheOpcode(
-    std::uint8_t* instruction, std::int16_t /*thread_index*/) {
-  namespace event = VS::Event;
-  const event::ScriptCommand command =
-      event::RequiredCommand(instruction, event::kClearRoomActorCacheLength,
-                             "ScriptClearRoomActorCache");
-  return static_cast<std::intptr_t>(event::ScriptClearRoomActorCache(
-      command, event::LiveSceneTransitionHost()));
+VS::Event::ScriptFlow VS::Event::ScriptClearRoomActorCacheOpcode(
+    const ScriptInstruction& instruction, ScriptVmHost& vm) {
+  const auto command =
+      InstructionOperands(instruction, kClearRoomActorCacheLength, vm);
+  if (!command) return ScriptFlow::Of(ScriptFlowKind::kStop);
+  return FlowOf(ScriptClearRoomActorCache(*command, LiveSceneTransitionHost()));
 }
 
 // decomp: BATTLE.PRG vs_battle_script_58_setUiVisible (F01104,
 // src/BATTLE/BATTLE.PRG/4DEA8.c:2267; was func_800B92D0,
 // 0x800B92D0-0x800B92F4), opcode 0x58 in the normal and skip tables.
-std::intptr_t VS::Event::ScriptSetHudVisibleOpcode(
-    std::uint8_t* instruction, std::int16_t /*thread_index*/) {
-  namespace event = VS::Event;
-  const event::ScriptCommand command = event::RequiredCommand(
-      instruction, event::kSetHudVisibleLength, "ScriptSetHudVisible");
-  return static_cast<std::intptr_t>(
-      event::ScriptSetHudVisible(command, event::LiveSceneTransitionHost()));
+VS::Event::ScriptFlow VS::Event::ScriptSetHudVisibleOpcode(
+    const ScriptInstruction& instruction, ScriptVmHost& vm) {
+  const auto command =
+      InstructionOperands(instruction, kSetHudVisibleLength, vm);
+  if (!command) return ScriptFlow::Of(ScriptFlowKind::kStop);
+  return FlowOf(ScriptSetHudVisible(*command, LiveSceneTransitionHost()));
 }
 
 // decomp: BATTLE.PRG vs_battle_script_59_openMenu (F01105,
@@ -146,30 +137,29 @@ std::intptr_t VS::Event::ScriptSetHudVisibleOpcode(
 // 0x800B92F4-0x800B94D8), opcode 0x59 in the normal and skip tables. The
 // active flag is written only when the opcode sets or clears it, as the
 // original wrote it, so a hold keeps whatever nonzero byte it found.
-std::intptr_t VS::Event::ScriptRunMenuTransitionOpcode(
-    std::uint8_t* instruction, std::int16_t /*thread_index*/) {
-  namespace event = VS::Event;
-  const event::ScriptCommand command = event::RequiredCommand(
-      instruction, event::kRunMenuTransitionLength, "ScriptRunMenuTransition");
-  const bool was_active = VS::Event::isMenuTransitionActive != 0;
+VS::Event::ScriptFlow VS::Event::ScriptRunMenuTransitionOpcode(
+    const ScriptInstruction& instruction, ScriptVmHost& vm) {
+  const auto command =
+      InstructionOperands(instruction, kRunMenuTransitionLength, vm);
+  if (!command) return ScriptFlow::Of(ScriptFlowKind::kStop);
+  const bool was_active = vm.MenuTransitionActive();
   bool active = was_active;
-  const event::ScriptStep step = event::ScriptRunMenuTransition(
-      command, active, event::LiveSceneTransitionHost());
-  if (active != was_active) VS::Event::isMenuTransitionActive = active ? 1 : 0;
-  return static_cast<std::intptr_t>(step);
+  const ScriptStep step =
+      ScriptRunMenuTransition(*command, active, LiveSceneTransitionHost());
+  if (active != was_active) vm.SetMenuTransitionActive(active);
+  return FlowOf(step);
 }
 
 // decomp: BATTLE.PRG vs_battle_script_68 (F01120,
 // src/BATTLE/BATTLE.PRG/4DEA8.c:2605; was func_800B98C0,
 // 0x800B98C0-0x800B9A40), opcode 0x68 in the normal and skip tables.
-std::intptr_t VS::Event::ScriptChangeRoomOpcode(std::uint8_t* instruction,
-                                                std::int16_t /*thread_index*/) {
-  namespace event = VS::Event;
-  const event::ScriptCommand command = event::RequiredCommand(
-      instruction, event::kChangeRoomLength, "ScriptChangeRoom");
-  std::int16_t state = VS::Event::roomChangeState;
-  const event::ScriptStep step =
-      event::ScriptChangeRoom(command, state, event::LiveSceneTransitionHost());
-  VS::Event::roomChangeState = state;
-  return static_cast<std::intptr_t>(step);
+VS::Event::ScriptFlow VS::Event::ScriptChangeRoomOpcode(
+    const ScriptInstruction& instruction, ScriptVmHost& vm) {
+  const auto command = InstructionOperands(instruction, kChangeRoomLength, vm);
+  if (!command) return ScriptFlow::Of(ScriptFlowKind::kStop);
+  std::int16_t state = vm.RoomChangeState();
+  const ScriptStep step =
+      ScriptChangeRoom(*command, state, LiveSceneTransitionHost());
+  vm.SetRoomChangeState(state);
+  return FlowOf(step);
 }

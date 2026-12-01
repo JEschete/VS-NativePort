@@ -238,7 +238,6 @@ be61930f278d,DIV-ZERO,medium,pattern,,LiveDrawVisitedRooms,Native/Game/src/Menu/
 e8cd5a414e5c,DIV-ZERO,medium,pattern,F01330,SelectTextBoxChoice,Native/Game/src/Menu/TextBoxState.cpp,251,count,60,34,open,
 3871d5c13bc4,DIV-ZERO,low,pattern,,Stats,Native/Game/src/Save/NativeFilePresentation.cpp,487,(kClockRadix * kClockRadix),45,3,open,
 047be567d8a3,GUARD-AFTER-READ,medium,pattern,,RelocateTable,Native/Content/src/ModuleLoader.cpp,234,samples,47,6,open,
-daf4b56a8811,GUARD-AFTER-READ,medium,pattern,,UpdateTrack,Native/Game/src/Event/EventCameraTrackLive.cpp,198,camera,59,26,open,
 533e06691dc7,NARROW-ID,medium,pattern,,InventoryWeaponView,Native/Game/include/Actors/ActorSpawning.hpp,603,InventoryWeaponView.blade,55,14,open,
 46fcd307899b,NARROW-ID,medium,pattern,,ShieldItem,Native/Game/include/Items/InventoryModel.hpp,139,ShieldItem.legacy_index,58,15,accepted,"A source byte kept so the record adapter round-trips it; instances are identified by slot and generation-checked ItemHandle, never by this byte (#58)."
 d19c60287e7d,NARROW-ID,medium,pattern,,EquipmentPart,Native/Game/include/Items/ItemRecords.hpp,189,EquipmentPart.sub_id,58,15,open,
@@ -285,7 +284,7 @@ d426f31fcbb0,NULL-TABLE,medium,pattern,,SnapLiveRoomActorsToSupport,Native/Game/
 ecbe1cc8caba,POINTER-INT,high,compiler,,RefusalReason,Native/Engine/src/Audio/Driver/SoundDriverLive.cpp,97,-Wshorten-64-to-32: implicit conversion loses integer precision: 'size_t' (aka 'unsigned long long') to 'unsigned long',253,30A,open,
 7909d7cef64a,POINTER-INT,high,compiler,,RefusalReason,Native/Engine/src/Audio/Driver/SoundDriverLive.cpp,101,-Wshorten-64-to-32: implicit conversion loses integer precision: 'size_t' (aka 'unsigned long long') to 'unsigned long',253,30A,open,
 ffa66d0d8f75,POINTER-INT,high,compiler,F03467,InitializeHeap,Native/Engine/src/Core/Memory/Heap.cpp,189,-Wshorten-64-to-32: implicit conversion loses integer precision: 'const std::size_t' (aka 'const unsigned long long') to 'std::uint32_t' (ak,45,3,open,
-7b532634919b,POINTER-INT,high,compiler,,TableEntry,Native/Game/src/Event/ScriptControl.cpp,353,-Wshorten-64-to-32: implicit conversion loses integer precision: 'std::size_t' (aka 'unsigned long long') to 'std::uint32_t' (aka 'unsigned ,59,26,open,
+7b532634919b,POINTER-INT,high,compiler,,TableEntry,Native/Game/src/Event/ScriptControl.cpp,353,-Wshorten-64-to-32: implicit conversion loses integer precision: 'std::size_t' (aka 'unsigned long long') to 'std::uint32_t' (aka 'unsigned ,59,26,fixed,TableEntry bounds the entry offset to the 32-bit script extent before reading it (#59); the file now compiles without -Wshorten-64-to-32 warnings. The next full-build --compiler-log refresh drops this row.
 a5225283351a,UNSIZED-ARRAY,medium,pattern,,previewWeaponModelAliases,Native/Game/src/Battle/StatusEffects.cpp,39,previewWeaponModelAliases,56,24,open,
 c1c90964c4e1,UNSIZED-ARRAY,medium,pattern,,VS::Content::plg074TrailEmissionCounter,Native/Game/src/Boot/ModuleData.cpp,148,VS::Content::plg074TrailEmissionCounter,44,4,open,
 583cc3f09c20,UNSIZED-ARRAY,medium,pattern,,VS::Content::battleAiHesitationLengths,Native/Game/src/Boot/ModuleData.cpp,159,VS::Content::battleAiHesitationLengths,44,4,open,

@@ -16,6 +16,7 @@
 #include "Event/ScriptCommand.hpp"
 #include "Event/ScriptControlOpcodes.hpp"
 #include "Field/CameraLive.hpp"
+#include "TestSupport/ScriptOpcodes.hpp"
 
 using VS::Core::Gte::VECTOR;
 
@@ -169,16 +170,16 @@ TEST_CASE("Camera wait opcode waits for every requested bit",
   std::array<std::uint8_t, 2> instruction{0xE0, 0x05};
   const ev::ScriptCommand command{instruction.data(), instruction.size()};
   CHECK(ev::CommandWaitCameraTracks(command, 0x05) ==
-        std::optional<std::intptr_t>{0});
+        std::optional{ev::ScriptStep::kAdvance});
   CHECK(ev::CommandWaitCameraTracks(command, 0xFF) ==
-        std::optional<std::intptr_t>{0});
+        std::optional{ev::ScriptStep::kAdvance});
   CHECK(ev::CommandWaitCameraTracks(command, 0x04) ==
-        std::optional<std::intptr_t>{1});
+        std::optional{ev::ScriptStep::kHold});
   CHECK(ev::CommandWaitCameraTracks(command, 0xFA) ==
-        std::optional<std::intptr_t>{1});
+        std::optional{ev::ScriptStep::kHold});
   instruction[1] = 0;
   CHECK(ev::CommandWaitCameraTracks(command, 0) ==
-        std::optional<std::intptr_t>{0});
+        std::optional{ev::ScriptStep::kAdvance});
   CHECK_FALSE(
       ev::CommandWaitCameraTracks({instruction.data(), 1}, 0xFF).has_value());
 }
@@ -282,12 +283,15 @@ TEST_CASE("Live camera frame entries skip a missing camera or instruction",
   VS::Event::cameraWorkspace = nullptr;
   const std::uint64_t before = ev::RefusedEventCameraFrameCount();
   std::array<std::uint8_t, 2> instruction{0xE0, 0x01};
-  CHECK(VS::Event::CommandWaitCameraTracksOpcode(instruction.data(), 0) == 0);
-  CHECK(VS::Event::CommandWaitCameraTracksOpcode(nullptr, 0) == 0);
+  CHECK(VS::test_support::RunLiveOpcode(
+            VS::Event::CommandWaitCameraTracksOpcode, instruction, 0) == 0);
+  // An empty instruction is refused by the VM and stops the thread.
+  CHECK(VS::test_support::RunLiveOpcode(
+            VS::Event::CommandWaitCameraTracksOpcode, {}, 0) == 3);
   ev::ApplyEventCameraStateEntry();
   ev::UpdateEventCameraTracksEntry();
   CHECK(ev::EventCameraCompletionMaskEntry() == 0);
-  CHECK(ev::RefusedEventCameraFrameCount() == before + 5);
+  CHECK(ev::RefusedEventCameraFrameCount() == before + 4);
   VS::Event::cameraWorkspace = saved;
 }
 
@@ -305,9 +309,11 @@ TEST_CASE("Live camera completion reads the workspace bytes unsigned",
   camera.screen_effect_tween.duration_frames = 0x100;
   CHECK(ev::EventCameraCompletionMaskEntry() == 0x1F);
   std::array<std::uint8_t, 2> instruction{0xE0, 0x1F};
-  CHECK(VS::Event::CommandWaitCameraTracksOpcode(instruction.data(), 0) == 0);
+  CHECK(VS::test_support::RunLiveOpcode(
+            VS::Event::CommandWaitCameraTracksOpcode, instruction, 0) == 0);
   instruction[1] = 0x9F;
-  CHECK(VS::Event::CommandWaitCameraTracksOpcode(instruction.data(), 0) == 1);
+  CHECK(VS::test_support::RunLiveOpcode(
+            VS::Event::CommandWaitCameraTracksOpcode, instruction, 0) == 1);
   VS::Event::cameraWorkspace = saved;
 }
 

@@ -26,7 +26,6 @@
 #include "Effects/ScreenEffectState.hpp"
 #include "Effects/ScriptedEffectTriggersLive.hpp"
 #include "Event/InterpolationCurveLive.hpp"
-#include "Event/ScriptActors.hpp"
 #include "Event/ScriptEffectCommands.hpp"
 #include "Event/ScriptEffectOpcodes.hpp"
 #include "Event/ScriptEffects.hpp"
@@ -67,20 +66,12 @@ static_assert(event::kSplashTweenExtent >= event::kImageTweenCount);
 // line's x0, a packet's length further.
 static_assert(offsetof(LINE_F2, x0) == sizeof(DR_TPAGE));
 
-constexpr char kSkipActive = 2;
 // Vibration patterns open with an 8-byte header; the controller plays all
 // motors and the script owns the request.
 constexpr std::size_t kVibrationHeaderBytes = 8;
 constexpr std::uint32_t kAllMotors = 0xFF;
 constexpr int kScriptVibrationOwner = 2;
 constexpr std::size_t kPrimitiveBufferBytes = 0x20000;
-
-void Require(bool valid, const char* message) {
-  if (!valid) {
-    VS::Core::Errorf("event", "%s", message);
-    std::abort();
-  }
-}
 
 const char* RefusalText(event::ScriptEffectRefusal refusal) {
   switch (refusal) {
@@ -103,7 +94,7 @@ class LiveScriptEffectHost final : public event::ScriptEffectHost {
     return VS::Event::ResolveLiveScriptActorReference(reference);
   }
   [[nodiscard]] bool SkipActive() const override {
-    return event::skipState == kSkipActive;
+    return event::LiveCutsceneSkipping();
   }
   // The core checks the actor against kEffectActorSlots first.
   [[nodiscard]] event::EffectActorSlot ActorSlot(int actor) const override {
@@ -211,12 +202,15 @@ class LiveScriptEffectHost final : public event::ScriptEffectHost {
 using Handler = event::ScriptStep (*)(event::ScriptCommand,
                                       event::ScriptEffectHost&);
 
-intptr_t RunCommand(Handler handler, const std::uint8_t* command,
-                    std::size_t length) {
-  Require(command != nullptr, "Script effect command is missing");
+event::ScriptFlow RunCommand(Handler handler,
+                             const event::ScriptInstruction& instruction,
+                             std::size_t length, event::ScriptVmHost& vm) {
+  const auto operands = event::InstructionOperands(instruction, length, vm);
+  if (!operands) {
+    return event::ScriptFlow::Of(event::ScriptFlowKind::kStop);
+  }
   LiveScriptEffectHost host;
-  return static_cast<intptr_t>(
-      handler(event::ScriptCommand{command, length}, host));
+  return event::FlowOf(handler(*operands, host));
 }
 
 // The current frame's primitive buffer and overlay ordering table. A packet
@@ -389,120 +383,120 @@ void StoreLiveWeatherTween(const WeatherTween& tween) {
 
 // decomp: vs_battle_script_A0 (src/BATTLE/BATTLE.PRG/4DEA8.c:3102; was
 // func_800BA8BC), opcode 0xA0
-std::intptr_t VS::Event::CommandPlayActorEffectOpcode(
-    std::uint8_t* command, std::int16_t /*thread_id*/) {
-  return RunCommand(event::CommandPlayActorEffect, command,
-                    event::kPlayActorEffectLength);
+VS::Event::ScriptFlow VS::Event::CommandPlayActorEffectOpcode(
+    const ScriptInstruction& instruction, ScriptVmHost& vm) {
+  return RunCommand(event::CommandPlayActorEffect, instruction,
+                    event::kPlayActorEffectLength, vm);
 }
 
 // decomp: vs_battle_script_A1 (src/BATTLE/BATTLE.PRG/4DEA8.c:3108; was
 // func_800BA90C), opcode 0xA1
-std::intptr_t VS::Event::CommandAdvanceEffectStageOpcode(
-    std::uint8_t* command, std::int16_t /*thread_id*/) {
-  return RunCommand(event::CommandAdvanceEffectStage, command,
-                    event::kAdvanceEffectStageLength);
+VS::Event::ScriptFlow VS::Event::CommandAdvanceEffectStageOpcode(
+    const ScriptInstruction& instruction, ScriptVmHost& vm) {
+  return RunCommand(event::CommandAdvanceEffectStage, instruction,
+                    event::kAdvanceEffectStageLength, vm);
 }
 
 // decomp: vs_battle_script_A2 (src/BATTLE/BATTLE.PRG/4DEA8.c:3117; was
 // func_800BA94C), opcode 0xA2
-std::intptr_t VS::Event::CommandWaitEffectStateOpcode(
-    std::uint8_t* command, std::int16_t /*thread_id*/) {
-  return RunCommand(event::CommandWaitEffectState, command,
-                    event::kWaitEffectStateLength);
+VS::Event::ScriptFlow VS::Event::CommandWaitEffectStateOpcode(
+    const ScriptInstruction& instruction, ScriptVmHost& vm) {
+  return RunCommand(event::CommandWaitEffectState, instruction,
+                    event::kWaitEffectStateLength, vm);
 }
 
 // decomp: vs_battle_script_A3 (src/BATTLE/BATTLE.PRG/4DEA8.c:3134; was
 // func_800BAA04), opcode 0xA3
-std::intptr_t VS::Event::CommandYieldEffectReleaseOpcode(
-    std::uint8_t* command, std::int16_t /*thread_id*/) {
-  return RunCommand(event::CommandYieldEffectRelease, command,
-                    event::kYieldEffectReleaseLength);
+VS::Event::ScriptFlow VS::Event::CommandYieldEffectReleaseOpcode(
+    const ScriptInstruction& instruction, ScriptVmHost& vm) {
+  return RunCommand(event::CommandYieldEffectRelease, instruction,
+                    event::kYieldEffectReleaseLength, vm);
 }
 
 // decomp: vs_battle_script_A4 (src/BATTLE/BATTLE.PRG/4DEA8.c:3140; was
 // func_800BAA34), opcode 0xA4
-std::intptr_t VS::Event::CommandWaitEffectContinuationOpcode(
-    std::uint8_t* command, std::int16_t /*thread_id*/) {
-  return RunCommand(event::CommandWaitEffectContinuation, command,
-                    event::kWaitEffectContinuationLength);
+VS::Event::ScriptFlow VS::Event::CommandWaitEffectContinuationOpcode(
+    const ScriptInstruction& instruction, ScriptVmHost& vm) {
+  return RunCommand(event::CommandWaitEffectContinuation, instruction,
+                    event::kWaitEffectContinuationLength, vm);
 }
 
 // decomp: vs_battle_script_A5 (src/BATTLE/BATTLE.PRG/4DEA8.c:3145; was
 // func_800BAA58), opcode 0xA5
-std::intptr_t VS::Event::CommandWaitEffectReleaseOpcode(
-    std::uint8_t* command, std::int16_t /*thread_id*/) {
-  return RunCommand(event::CommandWaitEffectRelease, command,
-                    event::kWaitEffectReleaseLength);
+VS::Event::ScriptFlow VS::Event::CommandWaitEffectReleaseOpcode(
+    const ScriptInstruction& instruction, ScriptVmHost& vm) {
+  return RunCommand(event::CommandWaitEffectRelease, instruction,
+                    event::kWaitEffectReleaseLength, vm);
 }
 
 // decomp: vs_battle_script_A6 (src/BATTLE/BATTLE.PRG/4DEA8.c:3157; was
 // func_800BAACC), opcode 0xA6
-std::intptr_t VS::Event::CommandMarkEffectStageReadyOpcode(
-    std::uint8_t* command, std::int16_t /*thread_id*/) {
-  return RunCommand(event::CommandMarkEffectStageReady, command,
-                    event::kMarkEffectStageReadyLength);
+VS::Event::ScriptFlow VS::Event::CommandMarkEffectStageReadyOpcode(
+    const ScriptInstruction& instruction, ScriptVmHost& vm) {
+  return RunCommand(event::CommandMarkEffectStageReady, instruction,
+                    event::kMarkEffectStageReadyLength, vm);
 }
 
 // decomp: vs_battle_script_A9 (src/BATTLE/BATTLE.PRG/4DEA8.c:3169; was
 // func_800BAB14), opcode 0xA9
-std::intptr_t VS::Event::CommandPlayVibrationPatternOpcode(
-    std::uint8_t* command, std::int16_t /*thread_id*/) {
-  return RunCommand(event::CommandPlayVibrationPattern, command,
-                    event::kPlayVibrationPatternLength);
+VS::Event::ScriptFlow VS::Event::CommandPlayVibrationPatternOpcode(
+    const ScriptInstruction& instruction, ScriptVmHost& vm) {
+  return RunCommand(event::CommandPlayVibrationPattern, instruction,
+                    event::kPlayVibrationPatternLength, vm);
 }
 
 // decomp: vs_battle_script_AA (src/BATTLE/BATTLE.PRG/4DEA8.c:3187; was
 // func_800BABCC), opcode 0xAA
-std::intptr_t VS::Event::CommandSetActorTrailOpcode(
-    std::uint8_t* command, std::int16_t /*thread_id*/) {
-  return RunCommand(event::CommandSetActorTrail, command,
-                    event::kSetActorTrailLength);
+VS::Event::ScriptFlow VS::Event::CommandSetActorTrailOpcode(
+    const ScriptInstruction& instruction, ScriptVmHost& vm) {
+  return RunCommand(event::CommandSetActorTrail, instruction,
+                    event::kSetActorTrailLength, vm);
 }
 
 // decomp: vs_battle_script_B8 (src/BATTLE/BATTLE.PRG/4DEA8.c:3382; was
 // func_800BB288), opcode 0xB8
-std::intptr_t VS::Event::CommandWaitScreenEffectLoadOpcode(
-    std::uint8_t* command, std::int16_t /*thread_id*/) {
-  return RunCommand(event::CommandWaitScreenEffectLoad, command,
-                    event::kWaitScreenEffectLoadLength);
+VS::Event::ScriptFlow VS::Event::CommandWaitScreenEffectLoadOpcode(
+    const ScriptInstruction& instruction, ScriptVmHost& vm) {
+  return RunCommand(event::CommandWaitScreenEffectLoad, instruction,
+                    event::kWaitScreenEffectLoadLength, vm);
 }
 
 // decomp: vs_battle_script_BB (src/BATTLE/BATTLE.PRG/4DEA8.c:3390; was
 // func_800BB2B8), opcode 0xBB
-std::intptr_t VS::Event::CommandSetScreenDistortionOpcode(
-    std::uint8_t* command, std::int16_t /*thread_id*/) {
-  return RunCommand(event::CommandSetScreenDistortion, command,
-                    event::kSetScreenDistortionLength);
+VS::Event::ScriptFlow VS::Event::CommandSetScreenDistortionOpcode(
+    const ScriptInstruction& instruction, ScriptVmHost& vm) {
+  return RunCommand(event::CommandSetScreenDistortion, instruction,
+                    event::kSetScreenDistortionLength, vm);
 }
 
 // decomp: vs_battle_script_BC (src/BATTLE/BATTLE.PRG/4DEA8.c:3396; was
 // func_800BB2E4), opcode 0xBC
-std::intptr_t VS::Event::CommandLoadScreenEffectsOpcode(
-    std::uint8_t* command, std::int16_t /*thread_id*/) {
-  return RunCommand(event::CommandLoadScreenEffects, command,
-                    event::kLoadScreenEffectsLength);
+VS::Event::ScriptFlow VS::Event::CommandLoadScreenEffectsOpcode(
+    const ScriptInstruction& instruction, ScriptVmHost& vm) {
+  return RunCommand(event::CommandLoadScreenEffects, instruction,
+                    event::kLoadScreenEffectsLength, vm);
 }
 
 // decomp: vs_battle_script_BD (src/BATTLE/BATTLE.PRG/4DEA8.c:3402; was
 // func_800BB304), opcode 0xBD
-std::intptr_t VS::Event::CommandReservedScreenEffectOpcode(
-    std::uint8_t* command, std::int16_t /*thread_id*/) {
-  return RunCommand(event::CommandReservedScreenEffect, command,
-                    event::kReservedScreenEffectLength);
+VS::Event::ScriptFlow VS::Event::CommandReservedScreenEffectOpcode(
+    const ScriptInstruction& instruction, ScriptVmHost& vm) {
+  return RunCommand(event::CommandReservedScreenEffect, instruction,
+                    event::kReservedScreenEffectLength, vm);
 }
 
 // decomp: vs_battle_script_BE (src/BATTLE/BATTLE.PRG/4DEA8.c:3404; was
 // func_800BB30C), opcode 0xBE
-std::intptr_t VS::Event::CommandFreeScreenEffectsOpcode(
-    std::uint8_t* command, std::int16_t /*thread_id*/) {
-  return RunCommand(event::CommandFreeScreenEffects, command,
-                    event::kFreeScreenEffectsLength);
+VS::Event::ScriptFlow VS::Event::CommandFreeScreenEffectsOpcode(
+    const ScriptInstruction& instruction, ScriptVmHost& vm) {
+  return RunCommand(event::CommandFreeScreenEffects, instruction,
+                    event::kFreeScreenEffectsLength, vm);
 }
 
 // decomp: vs_battle_script_F3 (src/BATTLE/BATTLE.PRG/4DEA8.c:3470; was
 // func_800BB4F0), opcode 0xF3
-std::intptr_t VS::Event::CommandSetScanlineOverlayOpcode(
-    std::uint8_t* command, std::int16_t /*thread_id*/) {
-  return RunCommand(event::CommandSetScanlineOverlay, command,
-                    event::kSetScanlineOverlayLength);
+VS::Event::ScriptFlow VS::Event::CommandSetScanlineOverlayOpcode(
+    const ScriptInstruction& instruction, ScriptVmHost& vm) {
+  return RunCommand(event::CommandSetScanlineOverlay, instruction,
+                    event::kSetScanlineOverlayLength, vm);
 }

@@ -11,7 +11,6 @@
 #include "Audio/SfxLive.hpp"
 #include "Audio/SoundBanksLive.hpp"
 #include "Core/Diagnostics.hpp"
-#include "Event/ScriptActors.hpp"
 #include "Event/ScriptAudio.hpp"
 #include "Event/ScriptAudioCommands.hpp"
 #include "Event/ScriptAudioOpcodes.hpp"
@@ -23,15 +22,6 @@
 namespace {
 namespace event = VS::Event;
 namespace audio = VS::Audio;
-
-constexpr char kSkipActive = 2;
-
-void Require(bool valid, const char* message) {
-  if (!valid) {
-    VS::Core::Errorf("event", "%s", message);
-    std::abort();
-  }
-}
 
 const char* RefusalText(event::ScriptAudioRefusal refusal) {
   switch (refusal) {
@@ -56,7 +46,7 @@ class LiveScriptAudioHost final : public event::ScriptAudioHost {
     return VS::Event::ResolveLiveScriptActorReference(reference);
   }
   [[nodiscard]] bool SkipActive() const override {
-    return event::skipState == kSkipActive;
+    return event::LiveCutsceneSkipping();
   }
 
   [[nodiscard]] std::uint8_t MusicSlot() const override {
@@ -156,245 +146,253 @@ class LiveScriptAudioHost final : public event::ScriptAudioHost {
 using Handler = event::ScriptStep (*)(event::ScriptCommand,
                                       event::ScriptAudioHost&);
 
-intptr_t RunCommand(Handler handler, const std::uint8_t* command,
-                    std::size_t length) {
-  Require(command != nullptr, "Script sound command is missing");
+event::ScriptFlow RunCommand(Handler handler,
+                             const event::ScriptInstruction& instruction,
+                             std::size_t length, event::ScriptVmHost& vm) {
+  const auto operands = event::InstructionOperands(instruction, length, vm);
+  if (!operands) {
+    return event::ScriptFlow::Of(event::ScriptFlowKind::kStop);
+  }
   LiveScriptAudioHost host;
-  return static_cast<intptr_t>(
-      handler(event::ScriptCommand{command, length}, host));
+  return event::FlowOf(handler(*operands, host));
 }
 }  // namespace
 
 // decomp: vs_battle_script_80_playSfx (src/BATTLE/BATTLE.PRG/4DEA8.c:2928; was
 // func_800BA2E0), opcode 0x80
-std::intptr_t VS::Event::ScriptPlaySoundCommandOpcode(
-    std::uint8_t* command, std::int16_t /*thread_id*/) {
-  return RunCommand(event::ScriptPlaySoundCommand, command,
-                    event::kPlaySoundLength);
+VS::Event::ScriptFlow VS::Event::ScriptPlaySoundCommandOpcode(
+    const ScriptInstruction& instruction, ScriptVmHost& vm) {
+  return RunCommand(event::ScriptPlaySoundCommand, instruction,
+                    event::kPlaySoundLength, vm);
 }
 
 // decomp: vs_battle_script_81 (src/BATTLE/BATTLE.PRG/4DEA8.c:2940; was
 // func_800BA35C), opcode 0x81
-std::intptr_t VS::Event::CommandPlayActorSfxOpcode(std::uint8_t* command,
-                                                   std::int16_t /*thread_id*/) {
-  return RunCommand(event::CommandPlayActorSfx, command,
-                    event::kPlayActorSfxLength);
+VS::Event::ScriptFlow VS::Event::CommandPlayActorSfxOpcode(
+    const ScriptInstruction& instruction, ScriptVmHost& vm) {
+  return RunCommand(event::CommandPlayActorSfx, instruction,
+                    event::kPlayActorSfxLength, vm);
 }
 
 // decomp: vs_battle_script_82_fadeSfxVolume
 // (src/BATTLE/BATTLE.PRG/4DEA8.c:2946; was func_800BA39C), opcode 0x82
-std::intptr_t VS::Event::CommandSlideSfxVolumeOpcode(
-    std::uint8_t* command, std::int16_t /*thread_id*/) {
-  return RunCommand(event::CommandSlideSfxVolume, command,
-                    event::kSlideSfxVolumeLength);
+VS::Event::ScriptFlow VS::Event::CommandSlideSfxVolumeOpcode(
+    const ScriptInstruction& instruction, ScriptVmHost& vm) {
+  return RunCommand(event::CommandSlideSfxVolume, instruction,
+                    event::kSlideSfxVolumeLength, vm);
 }
 
 // decomp: vs_battle_script_83_stopAllSfx (src/BATTLE/BATTLE.PRG/4DEA8.c:2952;
 // was func_800BA3E4), opcode 0x83
-std::intptr_t VS::Event::CommandStopAllSfxOpcode(std::uint8_t* command,
-                                                 std::int16_t /*thread_id*/) {
-  return RunCommand(event::CommandStopAllSfx, command,
-                    event::kStopAllSfxLength);
+VS::Event::ScriptFlow VS::Event::CommandStopAllSfxOpcode(
+    const ScriptInstruction& instruction, ScriptVmHost& vm) {
+  return RunCommand(event::CommandStopAllSfx, instruction,
+                    event::kStopAllSfxLength, vm);
 }
 
 // decomp: vs_battle_script_84_evictSfx (src/BATTLE/BATTLE.PRG/4DEA8.c:2958; was
 // func_800BA404), opcode 0x84
-std::intptr_t VS::Event::CommandStopSfxOpcode(std::uint8_t* command,
-                                              std::int16_t /*thread_id*/) {
-  return RunCommand(event::CommandStopSfx, command, event::kStopSfxLength);
+VS::Event::ScriptFlow VS::Event::CommandStopSfxOpcode(
+    const ScriptInstruction& instruction, ScriptVmHost& vm) {
+  return RunCommand(event::CommandStopSfx, instruction, event::kStopSfxLength,
+                    vm);
 }
 
 // decomp: vs_battle_script_85_loadSfxSlot (src/BATTLE/BATTLE.PRG/4DEA8.c:2964;
 // was vs_battle_script_loadSfxSlot), opcode 0x85
-std::intptr_t VS::Event::CommandLoadSfxSlotOpcode(std::uint8_t* command,
-                                                  std::int16_t /*thread_id*/) {
-  return RunCommand(event::CommandLoadSfxSlot, command,
-                    event::kLoadSfxSlotLength);
+VS::Event::ScriptFlow VS::Event::CommandLoadSfxSlotOpcode(
+    const ScriptInstruction& instruction, ScriptVmHost& vm) {
+  return RunCommand(event::CommandLoadSfxSlot, instruction,
+                    event::kLoadSfxSlotLength, vm);
 }
 
 // decomp: vs_battle_script_86_freeSfxSlot (src/BATTLE/BATTLE.PRG/4DEA8.c:2970;
 // was vs_battle_script_freeSfxSlot), opcode 0x86
-std::intptr_t VS::Event::CommandWaitSfxSlotReleaseOpcode(
-    std::uint8_t* command, std::int16_t /*thread_id*/) {
-  return RunCommand(event::CommandWaitSfxSlotRelease, command,
-                    event::kWaitSfxSlotReleaseLength);
+VS::Event::ScriptFlow VS::Event::CommandWaitSfxSlotReleaseOpcode(
+    const ScriptInstruction& instruction, ScriptVmHost& vm) {
+  return RunCommand(event::CommandWaitSfxSlotRelease, instruction,
+                    event::kWaitSfxSlotReleaseLength, vm);
 }
 
 // decomp: vs_battle_script_87_freeSfx (src/BATTLE/BATTLE.PRG/4DEA8.c:2975; was
 // vs_battle_script_freeSfx), opcode 0x87
-std::intptr_t VS::Event::CommandFreeSfxOpcode(std::uint8_t* command,
-                                              std::int16_t /*thread_id*/) {
-  return RunCommand(event::CommandFreeSfx, command, event::kFreeSfxLength);
+VS::Event::ScriptFlow VS::Event::CommandFreeSfxOpcode(
+    const ScriptInstruction& instruction, ScriptVmHost& vm) {
+  return RunCommand(event::CommandFreeSfx, instruction, event::kFreeSfxLength,
+                    vm);
 }
 
 // decomp: vs_battle_script_88_setCurrentSfx
 // (src/BATTLE/BATTLE.PRG/4DEA8.c:2981; was vs_battle_script_setCurrentSfx),
 // opcode 0x88
-std::intptr_t VS::Event::CommandSelectSfxBankOpcode(
-    std::uint8_t* command, std::int16_t /*thread_id*/) {
-  return RunCommand(event::CommandSelectSfxBank, command,
-                    event::kSelectSfxBankLength);
+VS::Event::ScriptFlow VS::Event::CommandSelectSfxBankOpcode(
+    const ScriptInstruction& instruction, ScriptVmHost& vm) {
+  return RunCommand(event::CommandSelectSfxBank, instruction,
+                    event::kSelectSfxBankLength, vm);
 }
 
 // decomp: vs_battle_script_89_loadSoundFile
 // (src/BATTLE/BATTLE.PRG/4DEA8.c:2987; was vs_battle_script_loadSoundFile),
 // opcode 0x89
-std::intptr_t VS::Event::CommandLoadEventMusicOpcode(
-    std::uint8_t* command, std::int16_t /*thread_id*/) {
-  return RunCommand(event::CommandLoadEventMusic, command,
-                    event::kLoadEventMusicLength);
+VS::Event::ScriptFlow VS::Event::CommandLoadEventMusicOpcode(
+    const ScriptInstruction& instruction, ScriptVmHost& vm) {
+  return RunCommand(event::CommandLoadEventMusic, instruction,
+                    event::kLoadEventMusicLength, vm);
 }
 
 // decomp: vs_battle_script_8F_crossfadeMusic
 // (src/BATTLE/BATTLE.PRG/4DEA8.c:2995; was func_800BA52C), opcode 0x8F
-std::intptr_t VS::Event::CommandCrossfadeMusicOpcode(
-    std::uint8_t* command, std::int16_t /*thread_id*/) {
-  return RunCommand(event::CommandCrossfadeMusic, command,
-                    event::kCrossfadeMusicLength);
+VS::Event::ScriptFlow VS::Event::CommandCrossfadeMusicOpcode(
+    const ScriptInstruction& instruction, ScriptVmHost& vm) {
+  return RunCommand(event::CommandCrossfadeMusic, instruction,
+                    event::kCrossfadeMusicLength, vm);
 }
 
 // decomp: vs_battle_script_90_loadMusicSlot
 // (src/BATTLE/BATTLE.PRG/4DEA8.c:3002; was vs_battle_script_loadMusicSlot),
 // opcode 0x90
-std::intptr_t VS::Event::CommandLoadMusicSlotOpcode(
-    std::uint8_t* command, std::int16_t /*thread_id*/) {
-  return RunCommand(event::CommandLoadMusicSlot, command,
-                    event::kLoadMusicSlotLength);
+VS::Event::ScriptFlow VS::Event::CommandLoadMusicSlotOpcode(
+    const ScriptInstruction& instruction, ScriptVmHost& vm) {
+  return RunCommand(event::CommandLoadMusicSlot, instruction,
+                    event::kLoadMusicSlotLength, vm);
 }
 
 // decomp: vs_battle_script_91_freeMusic (src/BATTLE/BATTLE.PRG/4DEA8.c:3008;
 // was vs_battle_script_freeMusic), opcode 0x91
-std::intptr_t VS::Event::CommandFreeMusicOpcode(std::uint8_t* command,
-                                                std::int16_t /*thread_id*/) {
-  return RunCommand(event::CommandFreeMusic, command, event::kFreeMusicLength);
+VS::Event::ScriptFlow VS::Event::CommandFreeMusicOpcode(
+    const ScriptInstruction& instruction, ScriptVmHost& vm) {
+  return RunCommand(event::CommandFreeMusic, instruction,
+                    event::kFreeMusicLength, vm);
 }
 
 // decomp: vs_battle_script_92_playMusic (src/BATTLE/BATTLE.PRG/4DEA8.c:3014;
 // was func_800BA5E8), opcode 0x92
-std::intptr_t VS::Event::CommandPlayMusicOpcode(std::uint8_t* command,
-                                                std::int16_t /*thread_id*/) {
-  return RunCommand(event::CommandPlayMusic, command, event::kPlayMusicLength);
+VS::Event::ScriptFlow VS::Event::CommandPlayMusicOpcode(
+    const ScriptInstruction& instruction, ScriptVmHost& vm) {
+  return RunCommand(event::CommandPlayMusic, instruction,
+                    event::kPlayMusicLength, vm);
 }
 
 // decomp: vs_battle_script_93_fadeMusicVolume
 // (src/BATTLE/BATTLE.PRG/4DEA8.c:3020; was func_800BA61C), opcode 0x93
-std::intptr_t VS::Event::CommandSlideMusicVolumeOpcode(
-    std::uint8_t* command, std::int16_t /*thread_id*/) {
-  return RunCommand(event::CommandSlideMusicVolume, command,
-                    event::kSlideMusicVolumeLength);
+VS::Event::ScriptFlow VS::Event::CommandSlideMusicVolumeOpcode(
+    const ScriptInstruction& instruction, ScriptVmHost& vm) {
+  return RunCommand(event::CommandSlideMusicVolume, instruction,
+                    event::kSlideMusicVolumeLength, vm);
 }
 
 // decomp: vs_battle_script_94_fadeMusicTempo
 // (src/BATTLE/BATTLE.PRG/4DEA8.c:3026; was func_800BA650), opcode 0x94
-std::intptr_t VS::Event::CommandSlideMusicTempoOpcode(
-    std::uint8_t* command, std::int16_t /*thread_id*/) {
-  return RunCommand(event::CommandSlideMusicTempo, command,
-                    event::kSlideMusicTempoLength);
+VS::Event::ScriptFlow VS::Event::CommandSlideMusicTempoOpcode(
+    const ScriptInstruction& instruction, ScriptVmHost& vm) {
+  return RunCommand(event::CommandSlideMusicTempo, instruction,
+                    event::kSlideMusicTempoLength, vm);
 }
 
 // decomp: vs_battle_script_95_fadeMusicPitch
 // (src/BATTLE/BATTLE.PRG/4DEA8.c:3032; was func_800BA684), opcode 0x95
-std::intptr_t VS::Event::CommandSlideMusicPitchOpcode(
-    std::uint8_t* command, std::int16_t /*thread_id*/) {
-  return RunCommand(event::CommandSlideMusicPitch, command,
-                    event::kSlideMusicPitchLength);
+VS::Event::ScriptFlow VS::Event::CommandSlideMusicPitchOpcode(
+    const ScriptInstruction& instruction, ScriptVmHost& vm) {
+  return RunCommand(event::CommandSlideMusicPitch, instruction,
+                    event::kSlideMusicPitchLength, vm);
 }
 
 // decomp: vs_battle_script_96_stopMusic (src/BATTLE/BATTLE.PRG/4DEA8.c:3038;
 // was func_800BA6B8), opcode 0x96
-std::intptr_t VS::Event::CommandStopMusicOpcode(std::uint8_t* command,
-                                                std::int16_t /*thread_id*/) {
-  return RunCommand(event::CommandStopMusic, command, event::kStopMusicLength);
+VS::Event::ScriptFlow VS::Event::CommandStopMusicOpcode(
+    const ScriptInstruction& instruction, ScriptVmHost& vm) {
+  return RunCommand(event::CommandStopMusic, instruction,
+                    event::kStopMusicLength, vm);
 }
 
 // decomp: vs_battle_script_97_waitMusicSilent
 // (src/BATTLE/BATTLE.PRG/4DEA8.c:3044; was func_800BA6E0), opcode 0x97
-std::intptr_t VS::Event::CommandWaitMusicSlotOpcode(
-    std::uint8_t* command, std::int16_t /*thread_id*/) {
-  return RunCommand(event::CommandWaitMusicSlot, command,
-                    event::kWaitMusicSlotLength);
+VS::Event::ScriptFlow VS::Event::CommandWaitMusicSlotOpcode(
+    const ScriptInstruction& instruction, ScriptVmHost& vm) {
+  return RunCommand(event::CommandWaitMusicSlot, instruction,
+                    event::kWaitMusicSlotLength, vm);
 }
 
 // decomp: vs_battle_script_98_pushMusicState
 // (src/BATTLE/BATTLE.PRG/4DEA8.c:3056; was func_800BA72C), opcode 0x98
-std::intptr_t VS::Event::CommandPushMusicStateOpcode(
-    std::uint8_t* command, std::int16_t /*thread_id*/) {
-  return RunCommand(event::CommandPushMusicState, command,
-                    event::kPushMusicStateLength);
+VS::Event::ScriptFlow VS::Event::CommandPushMusicStateOpcode(
+    const ScriptInstruction& instruction, ScriptVmHost& vm) {
+  return RunCommand(event::CommandPushMusicState, instruction,
+                    event::kPushMusicStateLength, vm);
 }
 
 // decomp: vs_battle_script_99_clearMusicLoadSlot
 // (src/BATTLE/BATTLE.PRG/4DEA8.c:3062; was
 // vs_battle_script_clearMusicLoadSlot), opcode 0x99
-std::intptr_t VS::Event::CommandWaitMusicSlotLoadOpcode(
-    std::uint8_t* command, std::int16_t /*thread_id*/) {
-  return RunCommand(event::CommandWaitMusicSlotLoad, command,
-                    event::kWaitMusicSlotLoadLength);
+VS::Event::ScriptFlow VS::Event::CommandWaitMusicSlotLoadOpcode(
+    const ScriptInstruction& instruction, ScriptVmHost& vm) {
+  return RunCommand(event::CommandWaitMusicSlotLoad, instruction,
+                    event::kWaitMusicSlotLoadLength, vm);
 }
 
 // decomp: vs_battle_script_9D_loadSoundFile2
 // (src/BATTLE/BATTLE.PRG/4DEA8.c:3067; was vs_battle_script_loadSoundFile2),
 // opcode 0x9D
-std::intptr_t VS::Event::CommandLoadSoundFileOpcode(
-    std::uint8_t* command, std::int16_t /*thread_id*/) {
-  return RunCommand(event::CommandLoadSoundFile, command,
-                    event::kLoadSoundFileLength);
+VS::Event::ScriptFlow VS::Event::CommandLoadSoundFileOpcode(
+    const ScriptInstruction& instruction, ScriptVmHost& vm) {
+  return RunCommand(event::CommandLoadSoundFile, instruction,
+                    event::kLoadSoundFileLength, vm);
 }
 
 // decomp: vs_battle_script_9E_processSoundQueue
 // (src/BATTLE/BATTLE.PRG/4DEA8.c:3073; was vs_battle_script_processSoundQueue),
 // opcode 0x9E
-std::intptr_t VS::Event::CommandWaitSoundQueueOpcode(
-    std::uint8_t* command, std::int16_t /*thread_id*/) {
-  return RunCommand(event::CommandWaitSoundQueue, command,
-                    event::kWaitSoundQueueLength);
+VS::Event::ScriptFlow VS::Event::CommandWaitSoundQueueOpcode(
+    const ScriptInstruction& instruction, ScriptVmHost& vm) {
+  return RunCommand(event::CommandWaitSoundQueue, instruction,
+                    event::kWaitSoundQueueLength, vm);
 }
 
 // decomp: vs_battle_script_9A_waitMusicBar (src/BATTLE/BATTLE.PRG/4DEA8.c:3078;
 // was func_800BA7BC), opcode 0x9A
-std::intptr_t VS::Event::CommandWaitMusicTimerOpcode(
-    std::uint8_t* command, std::int16_t /*thread_id*/) {
-  return RunCommand(event::CommandWaitMusicTimer, command,
-                    event::kWaitMusicTimerLength);
+VS::Event::ScriptFlow VS::Event::CommandWaitMusicTimerOpcode(
+    const ScriptInstruction& instruction, ScriptVmHost& vm) {
+  return RunCommand(event::CommandWaitMusicTimer, instruction,
+                    event::kWaitMusicTimerLength, vm);
 }
 
 // decomp: vs_battle_script_9B_fadeSfxPitch (src/BATTLE/BATTLE.PRG/4DEA8.c:3084;
 // was func_800BA800), opcode 0x9B
-std::intptr_t VS::Event::CommandSlideSfxPitchOpcode(
-    std::uint8_t* command, std::int16_t /*thread_id*/) {
-  return RunCommand(event::CommandSlideSfxPitch, command,
-                    event::kSlideSfxPitchLength);
+VS::Event::ScriptFlow VS::Event::CommandSlideSfxPitchOpcode(
+    const ScriptInstruction& instruction, ScriptVmHost& vm) {
+  return RunCommand(event::CommandSlideSfxPitch, instruction,
+                    event::kSlideSfxPitchLength, vm);
 }
 
 // decomp: vs_battle_script_9C_fadeSfxPan (src/BATTLE/BATTLE.PRG/4DEA8.c:3090;
 // was func_800BA848), opcode 0x9C
-std::intptr_t VS::Event::CommandSlideSfxPanOpcode(std::uint8_t* command,
-                                                  std::int16_t /*thread_id*/) {
-  return RunCommand(event::CommandSlideSfxPan, command,
-                    event::kSlideSfxPanLength);
+VS::Event::ScriptFlow VS::Event::CommandSlideSfxPanOpcode(
+    const ScriptInstruction& instruction, ScriptVmHost& vm) {
+  return RunCommand(event::CommandSlideSfxPan, instruction,
+                    event::kSlideSfxPanLength, vm);
 }
 
 // decomp: vs_battle_script_9F_queueMusic (src/BATTLE/BATTLE.PRG/4DEA8.c:3096;
 // was func_800BA890), opcode 0x9F
-std::intptr_t VS::Event::CommandResumeMusicSlotOpcode(
-    std::uint8_t* command, std::int16_t /*thread_id*/) {
-  return RunCommand(event::CommandResumeMusicSlot, command,
-                    event::kResumeMusicSlotLength);
+VS::Event::ScriptFlow VS::Event::CommandResumeMusicSlotOpcode(
+    const ScriptInstruction& instruction, ScriptVmHost& vm) {
+  return RunCommand(event::CommandResumeMusicSlot, instruction,
+                    event::kResumeMusicSlotLength, vm);
 }
 
 // decomp: vs_battle_script_A8_setMusicJumpThreshold
 // (src/BATTLE/BATTLE.PRG/4DEA8.c:3163; was func_800BAAF0), opcode 0xA8
-std::intptr_t VS::Event::CommandSetMusicJumpThresholdOpcode(
-    std::uint8_t* command, std::int16_t /*thread_id*/) {
-  return RunCommand(event::CommandSetMusicJumpThreshold, command,
-                    event::kSetMusicJumpThresholdLength);
+VS::Event::ScriptFlow VS::Event::CommandSetMusicJumpThresholdOpcode(
+    const ScriptInstruction& instruction, ScriptVmHost& vm) {
+  return RunCommand(event::CommandSetMusicJumpThreshold, instruction,
+                    event::kSetMusicJumpThresholdLength, vm);
 }
 
 // decomp: vs_battle_script_F2_playMenuSelectSfx
 // (src/BATTLE/BATTLE.PRG/4DEA8.c:3523; was vs_battle_script_playMenuSelectSfx),
 // opcode 0xF2
-std::intptr_t VS::Event::CommandPlayMenuSelectSfxOpcode(
-    std::uint8_t* command, std::int16_t /*thread_id*/) {
-  return RunCommand(event::CommandPlayMenuSelectSfx, command,
-                    event::kPlayMenuSelectSfxLength);
+VS::Event::ScriptFlow VS::Event::CommandPlayMenuSelectSfxOpcode(
+    const ScriptInstruction& instruction, ScriptVmHost& vm) {
+  return RunCommand(event::CommandPlayMenuSelectSfx, instruction,
+                    event::kPlayMenuSelectSfxLength, vm);
 }

@@ -17,6 +17,7 @@
 #include "Event/ScriptVmLiveState.hpp"
 #include "Field/DoorRecord.hpp"
 #include "State/RoomMemory.hpp"
+#include "TestSupport/ScriptOpcodes.hpp"
 
 namespace {
 namespace event = VS::Event;
@@ -180,7 +181,8 @@ TEST_CASE("ScriptClearRoomActorCache opcode clears the live room records",
   VS::State::recentRoomEnemyStates[2].map_id = 8;
   VS::State::currentRoomStateSlot = 0;
   std::array<std::uint8_t, 3> bytes{0x53, 12, 9};
-  CHECK(VS::Event::ScriptClearRoomActorCacheOpcode(bytes.data(), 0) == 0);
+  CHECK(VS::test_support::RunLiveOpcode(
+            VS::Event::ScriptClearRoomActorCacheOpcode, bytes, 0) == 0);
   const auto first_byte = [](const VS::State::RoomEnemyStates& record) {
     unsigned char value = 0;
     std::memcpy(&value, record.actor_states, sizeof(value));
@@ -400,7 +402,8 @@ TEST_CASE(
   event::isMenuTransitionActive = 5;
   std::array<std::uint8_t, event::kRunMenuTransitionLength> bytes =
       MenuCommand(event::kTimeAttackStartMode);
-  CHECK(VS::Event::ScriptRunMenuTransitionOpcode(bytes.data(), 0) == 4);
+  CHECK(VS::test_support::RunLiveOpcode(
+            VS::Event::ScriptRunMenuTransitionOpcode, bytes, 0) == 4);
   CHECK(event::isMenuTransitionActive == 0);
   event::isMenuTransitionActive = saved_active;
   VS::Battle::actionFlowMode = saved_phase;
@@ -518,10 +521,12 @@ TEST_CASE("ScriptChangeRoom opcode maps the live room change state",
   std::array<std::uint8_t, event::kChangeRoomLength> bytes{0x68, 3, 4,    5, 1,
                                                            6,    2, 0x04, 0, 0};
   event::roomChangeState = event::kRoomChangeKeepsEvent;
-  CHECK(VS::Event::ScriptChangeRoomOpcode(bytes.data(), 0) == 1);
+  CHECK(VS::test_support::RunLiveOpcode(VS::Event::ScriptChangeRoomOpcode,
+                                        bytes, 0) == 1);
   CHECK(event::roomChangeState == event::kRoomChangeKeepsEvent);
   event::roomChangeState = event::kRoomChangeArrived;
-  CHECK(VS::Event::ScriptChangeRoomOpcode(bytes.data(), 0) == 0);
+  CHECK(VS::test_support::RunLiveOpcode(VS::Event::ScriptChangeRoomOpcode,
+                                        bytes, 0) == 0);
   CHECK(event::roomChangeState == event::kRoomChangeIdle);
   event::roomChangeState = saved;
 }

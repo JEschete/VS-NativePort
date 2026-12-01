@@ -16,7 +16,6 @@
 #include "Battle/TextBoxes.hpp"
 #include "Core/Diagnostics.hpp"
 #include "Event/ScriptActorCommandsLive.hpp"
-#include "Event/ScriptActors.hpp"
 #include "Event/ScriptDialogCommands.hpp"
 #include "Event/ScriptDialogOpcodes.hpp"
 #include "Event/ScriptVmLive.hpp"
@@ -40,7 +39,6 @@ static_assert(std::size(event::isTextBoxAwaitingClose) >=
 static_assert(std::size(VS::Battle::stringContext.integers) ==
               static_cast<std::size_t>(event::kDialogIntegerCount));
 
-constexpr char kSkipActive = 2;
 constexpr unsigned kAlignmentMask = 0x3;
 constexpr unsigned kFramePartMask = 0xF;
 std::array<event::ScriptDataLease, event::kTextBoxCount + 1> dialogOwners{};
@@ -142,7 +140,7 @@ class LiveScriptDialogHost final : public event::ScriptDialogHost {
     return VS::Event::ResolveLiveScriptActorReference(reference);
   }
   [[nodiscard]] bool SkipActive() const override {
-    return event::skipState == kSkipActive;
+    return event::LiveCutsceneSkipping();
   }
   [[nodiscard]] event::DialogOrigin ActorDialogOrigin(int actor) override {
     SVECTOR anchor{};
@@ -254,12 +252,15 @@ class LiveScriptDialogHost final : public event::ScriptDialogHost {
 using Handler = event::ScriptStep (*)(event::ScriptCommand,
                                       event::ScriptDialogHost&);
 
-intptr_t RunCommand(Handler handler, const std::uint8_t* command,
-                    std::size_t length) {
-  Require(command != nullptr, "Script dialog command is missing");
+event::ScriptFlow RunCommand(Handler handler,
+                             const event::ScriptInstruction& instruction,
+                             std::size_t length, event::ScriptVmHost& vm) {
+  const auto operands = event::InstructionOperands(instruction, length, vm);
+  if (!operands) {
+    return event::ScriptFlow::Of(event::ScriptFlowKind::kStop);
+  }
   LiveScriptDialogHost host;
-  return static_cast<intptr_t>(
-      handler(event::ScriptCommand{command, length}, host));
+  return event::FlowOf(handler(*operands, host));
 }
 }  // namespace
 
@@ -278,74 +279,74 @@ void ReleaseLiveScriptDialogText() noexcept {
 
 // decomp: vs_battle_script_10_initTextBox (src/BATTLE/BATTLE.PRG/4DEA8.c:489;
 // was vs_battle_script_initTextBox), opcode 0x10
-std::intptr_t VS::Event::ScriptInitDialogBoxOpcode(std::uint8_t* command,
-                                                   std::int16_t /*thread_id*/) {
-  return RunCommand(event::ScriptInitDialogBox, command,
-                    event::kInitDialogBoxLength);
+VS::Event::ScriptFlow VS::Event::ScriptInitDialogBoxOpcode(
+    const ScriptInstruction& instruction, ScriptVmHost& vm) {
+  return RunCommand(event::ScriptInitDialogBox, instruction,
+                    event::kInitDialogBoxLength, vm);
 }
 
 // decomp: vs_battle_script_11_showTextBox (src/BATTLE/BATTLE.PRG/4DEA8.c:529;
 // was vs_battle_script_showTextBox), opcode 0x11
-std::intptr_t VS::Event::ScriptShowDialogTextOpcode(
-    std::uint8_t* command, std::int16_t /*thread_id*/) {
-  return RunCommand(event::ScriptShowDialogText, command,
-                    event::kShowDialogTextLength);
+VS::Event::ScriptFlow VS::Event::ScriptShowDialogTextOpcode(
+    const ScriptInstruction& instruction, ScriptVmHost& vm) {
+  return RunCommand(event::ScriptShowDialogText, instruction,
+                    event::kShowDialogTextLength, vm);
 }
 
 // decomp: vs_battle_script_12_dismissTextBox
 // (src/BATTLE/BATTLE.PRG/4DEA8.c:567; was vs_battle_script_dismissTextBox),
 // opcode 0x12
-std::intptr_t VS::Event::ScriptDismissDialogBoxOpcode(
-    std::uint8_t* command, std::int16_t /*thread_id*/) {
-  return RunCommand(event::ScriptDismissDialogBox, command,
-                    event::kDismissDialogBoxLength);
+VS::Event::ScriptFlow VS::Event::ScriptDismissDialogBoxOpcode(
+    const ScriptInstruction& instruction, ScriptVmHost& vm) {
+  return RunCommand(event::ScriptDismissDialogBox, instruction,
+                    event::kDismissDialogBoxLength, vm);
 }
 
 // decomp: vs_battle_script_13_initTextBoxNearActor
 // (src/BATTLE/BATTLE.PRG/4DEA8.c:630; was func_800B6D48), opcode 0x13
-std::intptr_t VS::Event::ScriptInitActorDialogBoxOpcode(
-    std::uint8_t* command, std::int16_t /*thread_id*/) {
-  return RunCommand(event::ScriptInitActorDialogBox, command,
-                    event::kInitActorDialogBoxLength);
+VS::Event::ScriptFlow VS::Event::ScriptInitActorDialogBoxOpcode(
+    const ScriptInstruction& instruction, ScriptVmHost& vm) {
+  return RunCommand(event::ScriptInitActorDialogBox, instruction,
+                    event::kInitActorDialogBoxLength, vm);
 }
 
 // decomp: vs_battle_script_14_dismissTextBoxAndWait
 // (src/BATTLE/BATTLE.PRG/4DEA8.c:683; was func_800B6F8C), opcode 0x14
-std::intptr_t VS::Event::ScriptWaitForDialogDismissalOpcode(
-    std::uint8_t* command, std::int16_t /*thread_id*/) {
-  return RunCommand(event::ScriptWaitForDialogDismissal, command,
-                    event::kWaitForDialogDismissalLength);
+VS::Event::ScriptFlow VS::Event::ScriptWaitForDialogDismissalOpcode(
+    const ScriptInstruction& instruction, ScriptVmHost& vm) {
+  return RunCommand(event::ScriptWaitForDialogDismissal, instruction,
+                    event::kWaitForDialogDismissalLength, vm);
 }
 
 // decomp: vs_battle_script_1B_setPrintfArgInt
 // (src/BATTLE/BATTLE.PRG/4DEA8.c:816; was
 // vs_battle_script_setStringContextInt), opcode 0x1B
-std::intptr_t VS::Event::ScriptSetDialogIntegerOpcode(
-    std::uint8_t* command, std::int16_t /*thread_id*/) {
-  return RunCommand(event::ScriptSetDialogInteger, command,
-                    event::kSetDialogIntegerLength);
+VS::Event::ScriptFlow VS::Event::ScriptSetDialogIntegerOpcode(
+    const ScriptInstruction& instruction, ScriptVmHost& vm) {
+  return RunCommand(event::ScriptSetDialogInteger, instruction,
+                    event::kSetDialogIntegerLength, vm);
 }
 
 // decomp: vs_battle_script_1D_setTextBoxAnimationDuration
 // (src/BATTLE/BATTLE.PRG/4DEA8.c:848; was func_800B7358), opcode 0x1D
-std::intptr_t VS::Event::ScriptSetDialogTransitionDurationOpcode(
-    std::uint8_t* command, std::int16_t /*thread_id*/) {
-  return RunCommand(event::ScriptSetDialogTransitionDuration, command,
-                    event::kSetDialogTransitionDurationLength);
+VS::Event::ScriptFlow VS::Event::ScriptSetDialogTransitionDurationOpcode(
+    const ScriptInstruction& instruction, ScriptVmHost& vm) {
+  return RunCommand(event::ScriptSetDialogTransitionDuration, instruction,
+                    event::kSetDialogTransitionDurationLength, vm);
 }
 
 // decomp: vs_battle_script_1C_selectTextBox (src/BATTLE/BATTLE.PRG/4DEA8.c:861;
 // was vs_battle_script_selectTextBox), opcode 0x1C
-std::intptr_t VS::Event::ScriptSelectDialogChoiceOpcode(
-    std::uint8_t* command, std::int16_t /*thread_id*/) {
-  return RunCommand(event::ScriptSelectDialogChoice, command,
-                    event::kSelectDialogChoiceLength);
+VS::Event::ScriptFlow VS::Event::ScriptSelectDialogChoiceOpcode(
+    const ScriptInstruction& instruction, ScriptVmHost& vm) {
+  return RunCommand(event::ScriptSelectDialogChoice, instruction,
+                    event::kSelectDialogChoiceLength, vm);
 }
 
 // decomp: vs_battle_script_5B_setTextBoxSpeaker
 // (src/BATTLE/BATTLE.PRG/4DEA8.c:2405; was func_800B9564), opcode 0x5B
-std::intptr_t VS::Event::ScriptSetDialogSpeakerOpcode(
-    std::uint8_t* command, std::int16_t /*thread_id*/) {
-  return RunCommand(event::ScriptSetDialogSpeaker, command,
-                    event::kSetDialogSpeakerLength);
+VS::Event::ScriptFlow VS::Event::ScriptSetDialogSpeakerOpcode(
+    const ScriptInstruction& instruction, ScriptVmHost& vm) {
+  return RunCommand(event::ScriptSetDialogSpeaker, instruction,
+                    event::kSetDialogSpeakerLength, vm);
 }

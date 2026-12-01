@@ -73,11 +73,12 @@ std::uint8_t EventCameraCompletionMask(
 
 // decomp: BATTLE.PRG vs_battle_script_E0 (F01197,
 // src/BATTLE/BATTLE.PRG/4DEA8.c:3437; was func_800BB41C)
-std::optional<std::intptr_t> CommandWaitCameraTracks(ScriptCommand command,
-                                                     std::uint8_t completion) {
+std::optional<ScriptStep> CommandWaitCameraTracks(ScriptCommand command,
+                                                  std::uint8_t completion) {
   if (command.size() < kWaitCameraTracksLength) return std::nullopt;
   const std::uint8_t awaited = OperandByte(command, 1);
-  return (awaited & completion) != awaited ? 1 : 0;
+  return (awaited & completion) != awaited ? ScriptStep::kHold
+                                           : ScriptStep::kAdvance;
 }
 
 // decomp: BATTLE.PRG applyCameraState (F01219,

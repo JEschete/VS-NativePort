@@ -7,6 +7,7 @@
 // easing curves. A script position is an offset into one of the script
 // regions the host lends, never an address; the host checks every jump and
 // cursor against its region.
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -14,6 +15,7 @@
 
 #include "Event/ScriptCommand.hpp"
 #include "Event/ScriptEffectCommands.hpp"
+#include "Event/ScriptStep.hpp"
 
 namespace VS::Event {
 
@@ -98,6 +100,18 @@ struct ScriptFlow {
                                    const ScriptFlow&) = default;
 };
 
+// A family handler's step as the dispatch loop's flow; ScriptStep keeps the
+// same return codes.
+[[nodiscard]] constexpr ScriptFlow FlowOf(ScriptStep step) {
+  static_assert(static_cast<int>(ScriptStep::kAdvance) ==
+                static_cast<int>(ScriptFlowKind::kAdvance));
+  static_assert(static_cast<int>(ScriptStep::kHold) ==
+                static_cast<int>(ScriptFlowKind::kHold));
+  static_assert(static_cast<int>(ScriptStep::kAdvanceAndYield) ==
+                static_cast<int>(ScriptFlowKind::kAdvanceAndYield));
+  return ScriptFlow::Of(static_cast<ScriptFlowKind>(step));
+}
+
 // One instruction where it runs: its bytes up to the end of its region, its
 // position and the thread running it.
 struct ScriptInstruction {
@@ -105,6 +119,13 @@ struct ScriptInstruction {
   ScriptLocation location{};
   int thread = 0;
 };
+
+class ScriptVmHost;
+
+// An opcode table entry: runs one instruction and returns the thread's flow.
+using ScriptOpcode = ScriptFlow (*)(const ScriptInstruction&, ScriptVmHost&);
+inline constexpr std::size_t kScriptOpcodeCount = 256;
+using ScriptOpcodeTable = std::array<ScriptOpcode, kScriptOpcodeCount>;
 
 enum class PlaybackPhase : std::uint8_t {
   kIdle = 0,
@@ -724,6 +745,16 @@ void ReleaseScriptActorControl(ScriptVmHost& host);
   host.Refuse(ScriptVmRefusal::kShortInstruction,
               static_cast<int>(instruction.bytes.size()));
   return false;
+}
+// The first `length` bytes of `instruction`, or nothing (refused as
+// kShortInstruction) when it is shorter.
+[[nodiscard]] inline std::optional<ScriptCommand> InstructionOperands(
+    const ScriptInstruction& instruction, std::size_t length,
+    ScriptVmHost& host) {
+  if (!InstructionFits(instruction, length, host)) {
+    return std::nullopt;
+  }
+  return instruction.bytes.first(length);
 }
 // decomp: BATTLE.PRG func_800BFE34 (src/BATTLE/BATTLE.PRG/573B8.c:108)
 [[nodiscard]] int OpcodeSize(std::uint8_t opcode, const ScriptVmHost& host);

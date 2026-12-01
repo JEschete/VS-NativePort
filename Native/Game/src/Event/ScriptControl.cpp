@@ -345,12 +345,13 @@ enum class CurveFamily : std::uint8_t {
   }
   const std::uint64_t at = std::uint64_t{table.offset} +
                            static_cast<std::uint64_t>(entry) * kHalfBytes;
-  if (at > bytes.size() || bytes.size() - at < kHalfBytes) {
+  if (at > bytes.size() || bytes.size() - at < kHalfBytes ||
+      at > std::numeric_limits<std::uint32_t>::max()) {
     valid = false;
     host.Refuse(ScriptVmRefusal::kScriptHeader, static_cast<int>(at));
     return {};
   }
-  const std::uint16_t value = ReadHalf(bytes, static_cast<std::size_t>(at));
+  const std::uint16_t value = ReadHalf(bytes, static_cast<std::uint32_t>(at));
   if (value == 0) {
     return {};
   }

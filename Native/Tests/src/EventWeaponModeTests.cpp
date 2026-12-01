@@ -21,16 +21,16 @@
 #include "Content/ModuleData.hpp"
 #include "Event/Actors.hpp"
 #include "Event/Script.hpp"
-#include "Event/ScriptActors.hpp"
 #include "Event/ScriptControlOpcodes.hpp"
+#include "Event/ScriptVmLive.hpp"
 #include "Event/ScriptVmLiveState.hpp"
 #include "Event/WeaponModeOpcode.hpp"
 #include "Legacy/Psx.hpp"
 #include "State/ScriptFlagsLive.hpp"
+#include "TestSupport/ScriptOpcodes.hpp"
 #include "TestSupport/ScriptSources.hpp"
 
 namespace {
-using Handler = intptr_t (*)(std::uint8_t*, std::int16_t);
 
 auto RecordBytes(const VS::Actors::ActorRecord& record) {
   std::array<std::byte, sizeof(record)> bytes{};
@@ -46,15 +46,11 @@ struct WeaponModeFixture {
       VS::Actors::weaponModels[0], VS::Actors::weaponModels[1]};
   decltype(std::to_array(VS::Event::weaponDrawStates)) saved_modes =
       std::to_array(VS::Event::weaponDrawStates);
-  decltype(std::to_array(VS::Event::opcodeHandlers)) saved_handlers =
-      std::to_array(VS::Event::opcodeHandlers);
-  decltype(std::to_array(VS::Event::skipOpcodeHandlers)) saved_native_skip =
-      std::to_array(VS::Event::skipOpcodeHandlers);
   decltype(std::to_array(VS::Event::opcodeSizes)) saved_sizes =
       std::to_array(VS::Event::opcodeSizes);
   std::uint8_t& pending = VS::Event::weaponTransitionPending;
   std::uint8_t saved_pending = pending;
-  char saved_skip = VS::Event::skipState;
+  VS::Event::CutsceneSkip saved_skip = VS::Event::LiveScriptExecution().skip;
   std::uint8_t saved_phase = VS::Event::playbackPhase;
   std::uint8_t saved_gate = VS::State::LiveScriptFlag(0xAC);
   char saved_sequence = VS::Actors::lastResolvedSequenceIndex;
@@ -75,7 +71,7 @@ struct WeaponModeFixture {
     VS::Event::weaponDrawStates[0] = 0;
     VS::Event::weaponDrawStates[1] = 1;
     VS::State::SetLiveScriptFlag(0xAC, 1);
-    VS::Event::skipState = 0;
+    VS::Event::LiveScriptExecution().skip = VS::Event::CutsceneSkip::kNone;
     VS::Event::playbackPhase = 4;
     pending = 0;
     record.common_sequence = MakeBank(common);
@@ -100,13 +96,10 @@ struct WeaponModeFixture {
               VS::Actors::weaponModels);
     std::copy(saved_modes.begin(), saved_modes.end(),
               VS::Event::weaponDrawStates);
-    std::copy(saved_handlers.begin(), saved_handlers.end(),
-              VS::Event::opcodeHandlers);
-    std::copy(saved_native_skip.begin(), saved_native_skip.end(),
-              VS::Event::skipOpcodeHandlers);
+    VS::Event::RestoreLiveScriptOpcodes();
     std::copy(saved_sizes.begin(), saved_sizes.end(), VS::Event::opcodeSizes);
     pending = saved_pending;
-    VS::Event::skipState = saved_skip;
+    VS::Event::LiveScriptExecution().skip = saved_skip;
     VS::Event::playbackPhase = saved_phase;
     VS::State::SetLiveScriptFlag(0xAC, saved_gate);
     VS::Actors::lastResolvedSequenceIndex = saved_sequence;
@@ -208,24 +201,16 @@ struct WeaponModeFixture {
     CheckImmediate(mode);
   }
 
-  static Handler ResolveHandler() {
-    const auto symbols = VS::Content::ModuleSymbols();
-    void* resolved = VS::Content::ResolveModuleAddress(
-        symbols, "BATTLE/BATTLE.PRG", 0x800B9DB4u);
-    REQUIRE(resolved != nullptr);
-    const auto handler = reinterpret_cast<Handler>(resolved);
-    CHECK(handler == VS::Event::ScriptSetAshleyBattleModeOpcode);
-    CHECK(VS::Content::ResolveModuleAddress(symbols, "BATTLE/BATTLE.PRG",
-                                            0x800B9DB5u) == nullptr);
-    return handler;
-  }
-
-  static std::uint8_t Opcode(Handler handler) {
-    auto* found = std::find(std::begin(VS::Event::skipOpcodeHandlers),
-                            std::end(VS::Event::skipOpcodeHandlers), handler);
-    REQUIRE(found != std::end(VS::Event::skipOpcodeHandlers));
-    return static_cast<std::uint8_t>(found -
-                                     std::begin(VS::Event::skipOpcodeHandlers));
+  // The opcode byte both registered tables run `handler` for.
+  static std::uint8_t Opcode(VS::Event::ScriptOpcode handler) {
+    const auto& skip =
+        VS::Event::RegisteredScriptOpcodes(VS::Event::ScriptDispatch::kSkip);
+    const auto found = std::ranges::find(skip, handler);
+    REQUIRE(found != skip.end());
+    const auto opcode = static_cast<std::uint8_t>(found - skip.begin());
+    CHECK(VS::Event::RegisteredScriptOpcodes(
+              VS::Event::ScriptDispatch::kNormal)[opcode] == handler);
+    return opcode;
   }
 };
 }  // namespace
@@ -237,7 +222,8 @@ TEST_CASE("Script weapon mode honors its story gate without changing actors",
   VS::State::SetLiveScriptFlag(0xAC, 0);
   const auto before = RecordBytes(fixture.record);
   std::array<std::uint8_t, 3> command{0, 1, 1};
-  CHECK(VS::Event::ScriptSetAshleyBattleModeOpcode(command.data(), 0) == 0);
+  CHECK(VS::test_support::RunLiveOpcode(
+            VS::Event::ScriptSetAshleyBattleModeOpcode, command, 0) == 0);
   CHECK(fixture.pending == 0);
   CHECK((fixture.actor.weapon_drawn & 1) == 0);
   CHECK(RecordBytes(fixture.record) == before);
@@ -249,10 +235,12 @@ TEST_CASE("Script weapon mode applies immediate and skipped final visibility",
   const int skip = GENERATE(0, 2);
   WeaponModeFixture fixture;
   fixture.Prepare(mode);
-  VS::Event::skipState = static_cast<char>(skip);
+  VS::Event::LiveScriptExecution().skip =
+      static_cast<VS::Event::CutsceneSkip>(skip);
   std::array<std::uint8_t, 3> command{0, static_cast<std::uint8_t>(mode),
                                       static_cast<std::uint8_t>(skip ? 3 : 0)};
-  REQUIRE(VS::Event::ScriptSetAshleyBattleModeOpcode(command.data(), 0) == 0);
+  REQUIRE(VS::test_support::RunLiveOpcode(
+              VS::Event::ScriptSetAshleyBattleModeOpcode, command, 0) == 0);
   fixture.CheckImmediate(mode);
 }
 
@@ -267,12 +255,15 @@ TEST_CASE("Script weapon mode waits for real skeletal animation completion",
   VS::Event::playbackPhase = static_cast<std::uint8_t>(phase);
   std::array<std::uint8_t, 3> command{0, static_cast<std::uint8_t>(mode),
                                       static_cast<std::uint8_t>(variant)};
-  REQUIRE(VS::Event::ScriptSetAshleyBattleModeOpcode(command.data(), 0) == 1);
+  REQUIRE(VS::test_support::RunLiveOpcode(
+              VS::Event::ScriptSetAshleyBattleModeOpcode, command, 0) == 1);
   fixture.CheckAnimatedStart(mode, variant, phase);
-  CHECK(VS::Event::ScriptSetAshleyBattleModeOpcode(command.data(), 0) == 1);
+  CHECK(VS::test_support::RunLiveOpcode(
+            VS::Event::ScriptSetAshleyBattleModeOpcode, command, 0) == 1);
   CHECK(fixture.record.pose.frame == 0);
   fixture.FinishAnimation(phase == 0 && variant == 2 ? 10 : 5);
-  REQUIRE(VS::Event::ScriptSetAshleyBattleModeOpcode(command.data(), 0) == 0);
+  REQUIRE(VS::test_support::RunLiveOpcode(
+              VS::Event::ScriptSetAshleyBattleModeOpcode, command, 0) == 0);
   fixture.CheckAnimatedFinish(mode, phase == 0 && variant == 2 && mode == 1);
 }
 
@@ -283,16 +274,19 @@ TEST_CASE("Script weapon mode also waits for the original queued idle",
   fixture.Prepare(mode);
   VS::Event::playbackPhase = 0;
   std::array<std::uint8_t, 3> command{0, static_cast<std::uint8_t>(mode), 2};
-  REQUIRE(VS::Event::ScriptSetAshleyBattleModeOpcode(command.data(), 0) == 1);
+  REQUIRE(VS::test_support::RunLiveOpcode(
+              VS::Event::ScriptSetAshleyBattleModeOpcode, command, 0) == 1);
   CHECK(fixture.record.queued_animation == 1);
   fixture.AdvanceFrames(5);
   CHECK(fixture.record.animation_id == (mode ? 101 : 1));
   CHECK(fixture.record.queued_animation == 0);
   CHECK(fixture.record.pose.frame == 0);
-  REQUIRE(VS::Event::ScriptSetAshleyBattleModeOpcode(command.data(), 0) == 1);
+  REQUIRE(VS::test_support::RunLiveOpcode(
+              VS::Event::ScriptSetAshleyBattleModeOpcode, command, 0) == 1);
   CHECK(fixture.pending == 1);
   fixture.FinishAnimation();
-  REQUIRE(VS::Event::ScriptSetAshleyBattleModeOpcode(command.data(), 0) == 0);
+  REQUIRE(VS::test_support::RunLiveOpcode(
+              VS::Event::ScriptSetAshleyBattleModeOpcode, command, 0) == 0);
   fixture.CheckAnimatedFinish(mode, mode == 1);
 }
 
@@ -302,11 +296,13 @@ TEST_CASE("Skipping an active weapon transition clears its wait without replay",
   WeaponModeFixture fixture;
   fixture.Prepare(mode);
   std::array<std::uint8_t, 3> command{0, static_cast<std::uint8_t>(mode), 1};
-  REQUIRE(VS::Event::ScriptSetAshleyBattleModeOpcode(command.data(), 0) == 1);
+  REQUIRE(VS::test_support::RunLiveOpcode(
+              VS::Event::ScriptSetAshleyBattleModeOpcode, command, 0) == 1);
   const auto animation = fixture.record.animation_id;
-  VS::Event::skipState = 2;
+  VS::Event::LiveScriptExecution().skip = VS::Event::CutsceneSkip::kSkipping;
   VS::State::SetLiveScriptFlag(0xAC, 0);
-  REQUIRE(VS::Event::ScriptSetAshleyBattleModeOpcode(command.data(), 0) == 0);
+  REQUIRE(VS::test_support::RunLiveOpcode(
+              VS::Event::ScriptSetAshleyBattleModeOpcode, command, 0) == 0);
   fixture.CheckImmediate(mode);
   CHECK(fixture.record.animation_id == animation);
 }
@@ -319,15 +315,12 @@ TEST_CASE("Production event dispatch holds then advances the weapon opcode",
   const VS::test_support::LiveScriptRuntimeScope runtime;
   fixture.Prepare(mode);
   VS::Event::playbackPhase = 4;
-  VS::Event::skipState = static_cast<char>(skip);
+  VS::Event::LiveScriptExecution().skip =
+      static_cast<VS::Event::CutsceneSkip>(skip);
   const auto weapon =
       WeaponModeFixture::Opcode(VS::Event::ScriptSetAshleyBattleModeOpcode);
   const auto stop =
-      WeaponModeFixture::Opcode(VS::Event::CommandStopScriptContextOpcode);
-  VS::Event::skipOpcodeHandlers[weapon] = VS::Event::opcodeHandlers[weapon] =
-      WeaponModeFixture::ResolveHandler();
-  VS::Event::skipOpcodeHandlers[stop] = VS::Event::opcodeHandlers[stop] =
-      VS::Event::CommandStopScriptContextOpcode;
+      WeaponModeFixture::Opcode(VS::Event::CommandStopScriptContext);
   VS::Event::opcodeSizes[weapon] = 3;
   VS::Event::opcodeSizes[stop] = 1;
   const auto script = VS::test_support::MountLiveEventScript(
@@ -353,10 +346,11 @@ TEST_CASE(
   fixture.Prepare(0);
   constexpr auto kOperand = std::size(VS::Event::weaponDrawStates) - 1;
   VS::Event::weaponDrawStates[kOperand] = 0;
-  VS::Event::skipState = 2;
+  VS::Event::LiveScriptExecution().skip = VS::Event::CutsceneSkip::kSkipping;
   std::array<std::uint8_t, 3> command{0, static_cast<std::uint8_t>(kOperand),
                                       255};
-  REQUIRE(VS::Event::ScriptSetAshleyBattleModeOpcode(command.data(), 0) == 0);
+  REQUIRE(VS::test_support::RunLiveOpcode(
+              VS::Event::ScriptSetAshleyBattleModeOpcode, command, 0) == 0);
   CHECK(fixture.pending == 0);
   CHECK((fixture.actor.weapon_drawn & 1) == 0);
   CHECK(fixture.record.instance.weapon_drawn == 0);

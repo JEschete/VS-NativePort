@@ -1,106 +1,106 @@
 #pragma once
 // Hand-maintained (tools/port/owned.csv).
 // The event VM opcode slots of the typed actor commands
-// (Event/ScriptActorCommands.hpp). The opcode tables and the BATTLE.PRG
-// module image hold these adapters; each hands its instruction, sized by the
-// opcode's length, to the typed command with the live actor, script, item and
-// battle state (ScriptActorCommandsLive.cpp).
+// (Event/ScriptActorCommands.hpp). The typed opcode tables
+// (ScriptOpcodeTables.cpp) hold these adapters; each hands its instruction,
+// sized by the opcode's length, to the typed command with the live actor,
+// script, item and battle state (ScriptActorCommandsLive.cpp).
 
-#include <cstdint>
+#include "Event/ScriptVm.hpp"
 
 namespace VS::Event {
-std::intptr_t ScriptResetActorGroupStateOpcode(std::uint8_t* command,
-                                               std::int16_t thread_id);
-std::intptr_t ScriptStoreActorTileOpcode(std::uint8_t* command,
-                                         std::int16_t thread_id);
-std::intptr_t ScriptSpawnActorOpcode(std::uint8_t* command,
-                                     std::int16_t thread_id);
-std::intptr_t ScriptNavigateActorToTileOpcode(std::uint8_t* command,
-                                              std::int16_t thread_id);
-std::intptr_t ScriptPlayActorAnimationOpcode(std::uint8_t* command,
-                                             std::int16_t thread_id);
-std::intptr_t ScriptSetActorGroupFlagsOpcode(std::uint8_t* command,
-                                             std::int16_t thread_id);
-std::intptr_t ScriptSetActorSoundMixOpcode(std::uint8_t* command,
-                                           std::int16_t thread_id);
-std::intptr_t ScriptWalkActorToTileOpcode(std::uint8_t* command,
-                                          std::int16_t thread_id);
-std::intptr_t ScriptWalkActorToWorldPosOpcode(std::uint8_t* command,
-                                              std::int16_t thread_id);
-std::intptr_t ScriptSlideActorToTileOpcode(std::uint8_t* command,
-                                           std::int16_t thread_id);
-std::intptr_t ScriptSlideActorToWorldPosOpcode(std::uint8_t* command,
-                                               std::int16_t thread_id);
-std::intptr_t ScriptSetActorAttachmentOpcode(std::uint8_t* command,
-                                             std::int16_t thread_id);
-std::intptr_t ScriptNavigateActorToWorldPosOpcode(std::uint8_t* command,
-                                                  std::int16_t thread_id);
-std::intptr_t ScriptTurnActorToFacingOpcode(std::uint8_t* command,
-                                            std::int16_t thread_id);
-std::intptr_t ScriptFaceOtherActorOpcode(std::uint8_t* command,
-                                         std::int16_t thread_id);
-std::intptr_t ScriptFaceTileOpcode(std::uint8_t* command,
-                                   std::int16_t thread_id);
-std::intptr_t ScriptScaleActorOpcode(std::uint8_t* command,
-                                     std::int16_t thread_id);
-std::intptr_t ScriptRemoveActorGroupOpcode(std::uint8_t* command,
-                                           std::int16_t thread_id);
-std::intptr_t ScriptWaitForActorFlagsOpcode(std::uint8_t* command,
-                                            std::int16_t thread_id);
-std::intptr_t ScriptSetActorColorOverrideOpcode(std::uint8_t* command,
-                                                std::int16_t thread_id);
-std::intptr_t ScriptQueueActorAnimationOpcode(std::uint8_t* command,
-                                              std::int16_t thread_id);
-std::intptr_t ScriptRotateActorAxesOpcode(std::uint8_t* command,
-                                          std::int16_t thread_id);
-std::intptr_t ScriptSetActorHeadAnglesOpcode(std::uint8_t* command,
-                                             std::int16_t thread_id);
-std::intptr_t ScriptPlayActorAnimationAtFrameOpcode(std::uint8_t* command,
-                                                    std::int16_t thread_id);
-std::intptr_t ScriptQueueActorAnimationAtFrameOpcode(std::uint8_t* command,
-                                                     std::int16_t thread_id);
-std::intptr_t ScriptSetActorIdleAnimationOpcode(std::uint8_t* command,
-                                                std::int16_t thread_id);
-std::intptr_t ScriptLookAtActorOpcode(std::uint8_t* command,
-                                      std::int16_t thread_id);
-std::intptr_t ScriptLookAtWorldPosOpcode(std::uint8_t* command,
-                                         std::int16_t thread_id);
-std::intptr_t ScriptLoadObjectModelOpcode(std::uint8_t* command,
-                                          std::int16_t thread_id);
-std::intptr_t ScriptWaitForObjectLoadOpcode(std::uint8_t* command,
-                                            std::int16_t thread_id);
-std::intptr_t ScriptReleaseObjectModelOpcode(std::uint8_t* command,
-                                             std::int16_t thread_id);
-std::intptr_t ScriptSelectObjectTextureBankOpcode(std::uint8_t* command,
-                                                  std::int16_t thread_id);
-std::intptr_t ScriptSetActorOverlayPassOpcode(std::uint8_t* command,
-                                              std::int16_t thread_id);
-std::intptr_t ScriptSetActorWeaponDrawnOpcode(std::uint8_t* command,
-                                              std::int16_t thread_id);
-std::intptr_t ScriptPlayActorAnimationSoundOpcode(std::uint8_t* command,
-                                                  std::int16_t thread_id);
-std::intptr_t ScriptSetNpcUpdatesEnabledOpcode(std::uint8_t* command,
-                                               std::int16_t thread_id);
-std::intptr_t ScriptRestoreActorVitalsOpcode(std::uint8_t* command,
-                                             std::int16_t thread_id);
-std::intptr_t ScriptSetActorEquipmentModelsOpcode(std::uint8_t* command,
-                                                  std::int16_t thread_id);
-std::intptr_t ScriptSetActorYawOscillationOpcode(std::uint8_t* command,
-                                                 std::int16_t thread_id);
-std::intptr_t ScriptClearAshleyStatusEffectsOpcode(std::uint8_t* command,
-                                                   std::int16_t thread_id);
-std::intptr_t ScriptSetActorRenderModeOpcode(std::uint8_t* command,
-                                             std::int16_t thread_id);
-std::intptr_t CommandSetEnteredDoorOpcode(std::uint8_t* command,
-                                          std::int16_t thread_id);
-std::intptr_t CommandStoreActorRangeBearingOpcode(std::uint8_t* command,
-                                                  std::int16_t thread_id);
-std::intptr_t CommandSetActorActivityOpcode(std::uint8_t* command,
-                                            std::int16_t thread_id);
-std::intptr_t CommandAwardMiscLootOpcode(std::uint8_t* command,
-                                         std::int16_t thread_id);
-std::intptr_t CommandConsumeMiscItemOpcode(std::uint8_t* command,
-                                           std::int16_t thread_id);
-std::intptr_t CommandStoreActorDistanceOpcode(std::uint8_t* command,
-                                              std::int16_t thread_id);
+ScriptFlow ScriptResetActorGroupStateOpcode(
+    const ScriptInstruction& instruction, ScriptVmHost& vm);
+ScriptFlow ScriptStoreActorTileOpcode(const ScriptInstruction& instruction,
+                                      ScriptVmHost& vm);
+ScriptFlow ScriptSpawnActorOpcode(const ScriptInstruction& instruction,
+                                  ScriptVmHost& vm);
+ScriptFlow ScriptNavigateActorToTileOpcode(const ScriptInstruction& instruction,
+                                           ScriptVmHost& vm);
+ScriptFlow ScriptPlayActorAnimationOpcode(const ScriptInstruction& instruction,
+                                          ScriptVmHost& vm);
+ScriptFlow ScriptSetActorGroupFlagsOpcode(const ScriptInstruction& instruction,
+                                          ScriptVmHost& vm);
+ScriptFlow ScriptSetActorSoundMixOpcode(const ScriptInstruction& instruction,
+                                        ScriptVmHost& vm);
+ScriptFlow ScriptWalkActorToTileOpcode(const ScriptInstruction& instruction,
+                                       ScriptVmHost& vm);
+ScriptFlow ScriptWalkActorToWorldPosOpcode(const ScriptInstruction& instruction,
+                                           ScriptVmHost& vm);
+ScriptFlow ScriptSlideActorToTileOpcode(const ScriptInstruction& instruction,
+                                        ScriptVmHost& vm);
+ScriptFlow ScriptSlideActorToWorldPosOpcode(
+    const ScriptInstruction& instruction, ScriptVmHost& vm);
+ScriptFlow ScriptSetActorAttachmentOpcode(const ScriptInstruction& instruction,
+                                          ScriptVmHost& vm);
+ScriptFlow ScriptNavigateActorToWorldPosOpcode(
+    const ScriptInstruction& instruction, ScriptVmHost& vm);
+ScriptFlow ScriptTurnActorToFacingOpcode(const ScriptInstruction& instruction,
+                                         ScriptVmHost& vm);
+ScriptFlow ScriptFaceOtherActorOpcode(const ScriptInstruction& instruction,
+                                      ScriptVmHost& vm);
+ScriptFlow ScriptFaceTileOpcode(const ScriptInstruction& instruction,
+                                ScriptVmHost& vm);
+ScriptFlow ScriptScaleActorOpcode(const ScriptInstruction& instruction,
+                                  ScriptVmHost& vm);
+ScriptFlow ScriptRemoveActorGroupOpcode(const ScriptInstruction& instruction,
+                                        ScriptVmHost& vm);
+ScriptFlow ScriptWaitForActorFlagsOpcode(const ScriptInstruction& instruction,
+                                         ScriptVmHost& vm);
+ScriptFlow ScriptSetActorColorOverrideOpcode(
+    const ScriptInstruction& instruction, ScriptVmHost& vm);
+ScriptFlow ScriptQueueActorAnimationOpcode(const ScriptInstruction& instruction,
+                                           ScriptVmHost& vm);
+ScriptFlow ScriptRotateActorAxesOpcode(const ScriptInstruction& instruction,
+                                       ScriptVmHost& vm);
+ScriptFlow ScriptSetActorHeadAnglesOpcode(const ScriptInstruction& instruction,
+                                          ScriptVmHost& vm);
+ScriptFlow ScriptPlayActorAnimationAtFrameOpcode(
+    const ScriptInstruction& instruction, ScriptVmHost& vm);
+ScriptFlow ScriptQueueActorAnimationAtFrameOpcode(
+    const ScriptInstruction& instruction, ScriptVmHost& vm);
+ScriptFlow ScriptSetActorIdleAnimationOpcode(
+    const ScriptInstruction& instruction, ScriptVmHost& vm);
+ScriptFlow ScriptLookAtActorOpcode(const ScriptInstruction& instruction,
+                                   ScriptVmHost& vm);
+ScriptFlow ScriptLookAtWorldPosOpcode(const ScriptInstruction& instruction,
+                                      ScriptVmHost& vm);
+ScriptFlow ScriptLoadObjectModelOpcode(const ScriptInstruction& instruction,
+                                       ScriptVmHost& vm);
+ScriptFlow ScriptWaitForObjectLoadOpcode(const ScriptInstruction& instruction,
+                                         ScriptVmHost& vm);
+ScriptFlow ScriptReleaseObjectModelOpcode(const ScriptInstruction& instruction,
+                                          ScriptVmHost& vm);
+ScriptFlow ScriptSelectObjectTextureBankOpcode(
+    const ScriptInstruction& instruction, ScriptVmHost& vm);
+ScriptFlow ScriptSetActorOverlayPassOpcode(const ScriptInstruction& instruction,
+                                           ScriptVmHost& vm);
+ScriptFlow ScriptSetActorWeaponDrawnOpcode(const ScriptInstruction& instruction,
+                                           ScriptVmHost& vm);
+ScriptFlow ScriptPlayActorAnimationSoundOpcode(
+    const ScriptInstruction& instruction, ScriptVmHost& vm);
+ScriptFlow ScriptSetNpcUpdatesEnabledOpcode(
+    const ScriptInstruction& instruction, ScriptVmHost& vm);
+ScriptFlow ScriptRestoreActorVitalsOpcode(const ScriptInstruction& instruction,
+                                          ScriptVmHost& vm);
+ScriptFlow ScriptSetActorEquipmentModelsOpcode(
+    const ScriptInstruction& instruction, ScriptVmHost& vm);
+ScriptFlow ScriptSetActorYawOscillationOpcode(
+    const ScriptInstruction& instruction, ScriptVmHost& vm);
+ScriptFlow ScriptClearAshleyStatusEffectsOpcode(
+    const ScriptInstruction& instruction, ScriptVmHost& vm);
+ScriptFlow ScriptSetActorRenderModeOpcode(const ScriptInstruction& instruction,
+                                          ScriptVmHost& vm);
+ScriptFlow CommandSetEnteredDoorOpcode(const ScriptInstruction& instruction,
+                                       ScriptVmHost& vm);
+ScriptFlow CommandStoreActorRangeBearingOpcode(
+    const ScriptInstruction& instruction, ScriptVmHost& vm);
+ScriptFlow CommandSetActorActivityOpcode(const ScriptInstruction& instruction,
+                                         ScriptVmHost& vm);
+ScriptFlow CommandAwardMiscLootOpcode(const ScriptInstruction& instruction,
+                                      ScriptVmHost& vm);
+ScriptFlow CommandConsumeMiscItemOpcode(const ScriptInstruction& instruction,
+                                        ScriptVmHost& vm);
+ScriptFlow CommandStoreActorDistanceOpcode(const ScriptInstruction& instruction,
+                                           ScriptVmHost& vm);
 }  // namespace VS::Event

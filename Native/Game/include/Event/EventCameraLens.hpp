@@ -122,11 +122,12 @@ class EventCameraLensHost {
 // src/BATTLE/BATTLE.PRG/4DEA8.c:4512; was func_800BDC9C, 0x800BDC9C-0x800BDF6C)
 // Opcodes 0xEA-0xEC start a lens tween or set the lens value at once; 0xEF
 // starts the first idle shake oscillator, or stops both when its amplitude is
-// zero. The result is the opcode's return value: 0 for those opcodes, and for
-// any other opcode byte the register value the original fell through with (0xEA
-// below 0xEC, 0xEF from 0xEC up). Nullopt for a command shorter than its
-// opcode's length, with nothing changed.
-[[nodiscard]] std::optional<std::intptr_t> CommandCameraLensOrShake(
+// zero. Any other opcode byte is unserved: the original fell through with a
+// register value (0xEA below 0xEC, 0xEF from 0xEC up) that the dispatch loop
+// does not accept, so the native VM stops the thread. Nullopt for a command
+// shorter than its opcode's length, with nothing changed.
+enum class CameraLensOutcome : std::uint8_t { kApplied, kUnserved };
+[[nodiscard]] std::optional<CameraLensOutcome> CommandCameraLensOrShake(
     ScriptCommand command, EventCameraLenses& lenses, EventCameraShake& shake);
 
 // decomp: BATTLE.PRG func_800BDF6C (F01233, src/BATTLE/BATTLE.PRG/4DEA8.c:4577,
