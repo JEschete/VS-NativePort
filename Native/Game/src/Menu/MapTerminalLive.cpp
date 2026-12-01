@@ -305,8 +305,7 @@ class LiveFrame final : public MapFrameHost {
       auto* const scene =
           static_cast<Field::MapScene*>(VS::Battle::sceneBuffer);
       if (view_ != nullptr) {
-        LiveDrawVisitedRoomsOwned(scene, view_->geometry_offset_x,
-                                  view_->geometry_offset_y);
+        LiveDrawVisitedRoomsOwned(scene, *view_);
       } else {
         LiveDrawVisitedRooms(scene);
       }
@@ -476,6 +475,11 @@ class LiveMapMenu final : public MapMenuHost {
     return ReleaseScene(owns_state_ ? &screen_ : nullptr);
   }
   std::int32_t InitialRoom() override {
+    if (owns_state_) {
+      return LiveInitialRoomIndexOwned(
+          static_cast<Field::MapScene*>(VS::Battle::sceneBuffer),
+          state_.view.current_scene_room);
+    }
     int room = 0;
     Call([&] {
       room = LiveInitialRoomIndex(

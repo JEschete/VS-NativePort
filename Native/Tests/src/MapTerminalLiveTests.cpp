@@ -1270,7 +1270,10 @@ TEST_CASE("Owned Map room drawing uses its screen geometry offsets",
     map::geomOffsetX = legacy_x;
     map::geomOffsetY = legacy_y;
     world.ResetFrame();
-    map::LiveDrawVisitedRoomsOwned(scene, geometry_x, geometry_y);
+    auto view = screen.menu.view;
+    view.geometry_offset_x = geometry_x;
+    view.geometry_offset_y = geometry_y;
+    map::LiveDrawVisitedRoomsOwned(scene, view);
     const auto* const begin = world.primitives.data() + 1;
     const auto* const end = static_cast<const std::uint32_t*>(
         VS::Render::FrameScratchpad().primitive_cursor);

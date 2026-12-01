@@ -343,7 +343,8 @@ void LiveScaleRoomVertices(Field::MapScene* scene, int factor) {
 
 // decomp: MENU5.PRG getCurrentRoomIndex (src/MENU/MENU5.PRG/4D8.c:1839; was
 // _getCurrentRoomIndex).
-int LiveInitialRoomIndex(Field::MapScene* scene) {
+std::int32_t LiveInitialRoomIndexOwned(Field::MapScene* scene,
+                                       std::int32_t& current_scene_room) {
   constexpr std::string_view kCall = "InitialRoomIndex";
   const auto live = LiveSceneOf(kCall, scene);
   if (!live.has_value()) return 0;
@@ -358,8 +359,16 @@ int LiveInitialRoomIndex(Field::MapScene* scene) {
   }
   const InitialRoom initial =
       InitialRoomOf(RoomsOf(live->bytes, live->room_count), current);
-  isCurrentScene = initial.current;
+  current_scene_room = initial.current;
   return initial.selected;
+}
+
+int LiveInitialRoomIndex(Field::MapScene* scene) {
+  std::int32_t current_scene_room = isCurrentScene;
+  const std::int32_t selected =
+      LiveInitialRoomIndexOwned(scene, current_scene_room);
+  isCurrentScene = current_scene_room;
+  return selected;
 }
 
 // decomp: MENU5.PRG updateRoomIndex (src/MENU/MENU5.PRG/4D8.c:1867; was

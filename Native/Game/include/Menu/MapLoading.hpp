@@ -251,6 +251,7 @@ struct SceneMapView {
   MapAngles camera_position;
   MapPoint center_point;
   std::int32_t current_room = 0;
+  std::int32_t current_scene_room = 0;
   std::int32_t current_scene = 0;
   std::int32_t current_scene_row = 0;
   std::int32_t menu_state = 0;

@@ -302,13 +302,20 @@ class LiveRoomHost final : public RoomDrawHost {
   static constexpr std::string_view kCall = "DrawRoom";
 };
 
+struct RoomDrawingState {
+  std::int32_t current_room;
+  std::int32_t scene_room;
+  std::int32_t frame_counter;
+};
+
 [[nodiscard]] int DrawRoomBytes(std::span<const std::byte> room, int room_index,
-                                int zone_id, int map_id) {
+                                int zone_id, int map_id,
+                                const RoomDrawingState& state) {
   const RoomContext context{.room_index = room_index,
-                            .current_room = currentRoomIndex,
-                            .scene_room = isCurrentScene,
+                            .current_room = state.current_room,
+                            .scene_room = state.scene_room,
                             .entered_door = VS::Field::enteredDoorId,
-                            .frame_counter = menuFramesCounter,
+                            .frame_counter = state.frame_counter,
                             .zone_id = zone_id,
                             .map_id = map_id,
                             .brightness = std::span{kAshleyIconBrightness}};
@@ -327,8 +334,8 @@ class LiveRoomHost final : public RoomDrawHost {
 
 class LiveVisitedRoomsHost final : public VisitedRoomsHost {
  public:
-  explicit LiveVisitedRoomsHost(std::span<const std::byte> scene)
-      : scene_(scene) {}
+  LiveVisitedRoomsHost(std::span<const std::byte> scene, RoomDrawingState state)
+      : scene_(scene), state_(state) {}
 
   ScreenOffset GetScreenOffset() override {
     const VS::Render::ScreenOffset offset =
@@ -355,14 +362,47 @@ class LiveVisitedRoomsHost final : public VisitedRoomsHost {
       return;
     }
     static_cast<void>(DrawRoomBytes(scene_.subspan(record + relative),
-                                    static_cast<int>(index), zone_id, map_id));
+                                    static_cast<int>(index), zone_id, map_id,
+                                    state_));
   }
 
   void DrawLabels() override { LiveDrawLabels(); }
 
  private:
   std::span<const std::byte> scene_;
+  RoomDrawingState state_;
 };
+
+void DrawVisitedScene(Field::MapScene* scene, std::int32_t geometry_x,
+                      std::int32_t geometry_y, RoomDrawingState state) {
+  constexpr std::string_view kCall = "DrawVisitedRooms";
+  const auto bytes = SceneBytes(scene);
+  if (!bytes || bytes->size() < kWordBytes) {
+    Refuse(kCall, "scene is not the menu's loaded scene");
+    return;
+  }
+  std::int32_t count = 0;
+  std::memcpy(&count, bytes->data(), sizeof(count));
+  const std::size_t rooms = count <= 0 ? 0 : static_cast<std::size_t>(count);
+  if (rooms > (bytes->size() - kWordBytes) / Field::kMapSceneRoomRecordBytes) {
+    Refuse(kCall, "room records reach past the scene");
+    return;
+  }
+  std::vector<MapRoom> records(rooms);
+  for (std::size_t room = 0; room < rooms; ++room) {
+    Field::MapRoomRecord record{};
+    std::memcpy(
+        &record,
+        bytes->subspan(kWordBytes + (room * Field::kMapSceneRoomRecordBytes))
+            .data(),
+        sizeof(record));
+    records[room] = {.visited = record.visited,
+                     .zone_id = record.zone_id,
+                     .map_id = record.map_id};
+  }
+  LiveVisitedRoomsHost host(*bytes, state);
+  DrawVisitedRooms(host, geometry_x, geometry_y, records);
+}
 
 class LiveLabelHost final : public LabelDrainHost {
  public:
@@ -535,38 +575,18 @@ class LiveControlsHost final : public ControlsHost {
 
 // decomp: MENU5.PRG renderMap (src/MENU/MENU5.PRG/4D8.c:1086; was _renderMap).
 void LiveDrawVisitedRooms(Field::MapScene* scene) {
-  LiveDrawVisitedRoomsOwned(scene, geomOffsetX, geomOffsetY);
+  DrawVisitedScene(scene, geomOffsetX, geomOffsetY,
+                   {.current_room = currentRoomIndex,
+                    .scene_room = isCurrentScene,
+                    .frame_counter = menuFramesCounter});
 }
 
-void LiveDrawVisitedRoomsOwned(Field::MapScene* scene, std::int32_t geometry_x,
-                               std::int32_t geometry_y) {
-  constexpr std::string_view kCall = "DrawVisitedRooms";
-  const auto bytes = SceneBytes(scene);
-  if (!bytes || bytes->size() < kWordBytes) {
-    Refuse(kCall, "scene is not the menu's loaded scene");
-    return;
-  }
-  std::int32_t count = 0;
-  std::memcpy(&count, bytes->data(), sizeof(count));
-  const std::size_t rooms = count <= 0 ? 0 : static_cast<std::size_t>(count);
-  if (rooms > (bytes->size() - kWordBytes) / Field::kMapSceneRoomRecordBytes) {
-    Refuse(kCall, "room records reach past the scene");
-    return;
-  }
-  std::vector<MapRoom> records(rooms);
-  for (std::size_t room = 0; room < rooms; ++room) {
-    Field::MapRoomRecord record{};
-    std::memcpy(
-        &record,
-        bytes->subspan(kWordBytes + (room * Field::kMapSceneRoomRecordBytes))
-            .data(),
-        sizeof(record));
-    records[room] = {.visited = record.visited,
-                     .zone_id = record.zone_id,
-                     .map_id = record.map_id};
-  }
-  LiveVisitedRoomsHost host(*bytes);
-  DrawVisitedRooms(host, geometry_x, geometry_y, records);
+void LiveDrawVisitedRoomsOwned(Field::MapScene* scene,
+                               const SceneMapView& view) {
+  DrawVisitedScene(scene, view.geometry_offset_x, view.geometry_offset_y,
+                   {.current_room = view.current_room,
+                    .scene_room = view.current_scene_room,
+                    .frame_counter = view.menu_frames});
 }
 
 // decomp: MENU5.PRG renderRoom (src/MENU/MENU5.PRG/4D8.c:1117; was
@@ -577,7 +597,10 @@ int LiveDrawRoom(int room_index, void* room_data, int zone_id, int map_id) {
     Refuse("DrawRoom", "room data outside the menu's loaded scene");
     return 0;
   }
-  return DrawRoomBytes(*room, room_index, zone_id, map_id);
+  return DrawRoomBytes(*room, room_index, zone_id, map_id,
+                       {.current_room = currentRoomIndex,
+                        .scene_room = isCurrentScene,
+                        .frame_counter = menuFramesCounter});
 }
 
 // decomp: MENU5.PRG drawUIControlsBackground (src/MENU/MENU5.PRG/4D8.c:1970;

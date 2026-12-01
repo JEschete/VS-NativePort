@@ -315,6 +315,25 @@ SceneImage TwoRoomScene() {
                     {{.x = 100, .y = 0, .z = 0}}},
                    {{.visited = 0}, {.visited = 0}}, {}, kSceneBytes);
 }
+
+struct InitialRoomScenes {
+  SceneImage minimap;
+  SceneImage arm;
+};
+
+InitialRoomScenes MakeInitialRoomScenes() {
+  const auto size = static_cast<std::size_t>(nav::kSceneArmFiles[1].size);
+  REQUIRE(size >= kSceneBytes);
+  return {
+      .minimap = MakeScene({{}}, {{.visited = 1, .zone_id = 7, .map_id = 9}},
+                           {}, kSceneBytes),
+      .arm = MakeScene({{}, {}, {}},
+                       {{.visited = 0, .zone_id = 7, .map_id = 8},
+                        {.visited = 1, .zone_id = 1, .map_id = 1},
+                        {.visited = 0, .zone_id = 7, .map_id = 9}},
+                       {}, size)};
+}
+
 constexpr std::size_t kFirstVertex = 4 + (2 * kRecord) + 4;
 constexpr std::size_t kSecondVertex = kFirstVertex + (2 * kVertex) + 4;
 
@@ -405,24 +424,16 @@ TEST_CASE("The live map refuses unknown scenes rooms and blocks",
 TEST_CASE("The live initial room matches the minimap scene's first room",
           "[map-navigation][map-navigation-live]") {
   LiveMapState state;
-  SceneImage minimap = MakeScene(
-      {{}}, {{.visited = 1, .zone_id = 7, .map_id = 9}}, {}, kSceneBytes);
-  LiveMapState::UseMinimap(minimap);
-  const auto size = static_cast<std::size_t>(nav::kSceneArmFiles[1].size);
-  REQUIRE(size >= kSceneBytes);
-  SceneImage scene = MakeScene({{}, {}, {}},
-                               {{.visited = 0, .zone_id = 7, .map_id = 8},
-                                {.visited = 1, .zone_id = 1, .map_id = 1},
-                                {.visited = 0, .zone_id = 7, .map_id = 9}},
-                               {}, size);
-  VS::Battle::sceneBuffer = scene.bytes.data();
+  InitialRoomScenes scenes = MakeInitialRoomScenes();
+  LiveMapState::UseMinimap(scenes.minimap);
+  VS::Battle::sceneBuffer = scenes.arm.bytes.data();
   nav::currentScene = 1;
   auto* data = static_cast<VS::Field::MapScene*>(VS::Battle::sceneBuffer);
   CHECK(nav::LiveInitialRoomIndex(data) == 2);
   CHECK(nav::isCurrentScene == 2);
 
   // The minimap's first room moves to map 4, which the scene lacks.
-  Put(minimap.bytes, 4 + 10, std::int16_t{4});
+  Put(scenes.minimap.bytes, 4 + 10, std::int16_t{4});
   CHECK(nav::LiveInitialRoomIndex(data) == 1);
   CHECK(nav::isCurrentScene == -1);
 
@@ -430,6 +441,22 @@ TEST_CASE("The live initial room matches the minimap scene's first room",
   nav::isCurrentScene = 5;
   CHECK(nav::LiveInitialRoomIndex(data) == 1);
   CHECK(nav::isCurrentScene == -1);
+}
+
+TEST_CASE("Owned live initial room keeps its scene match in caller state",
+          "[map-navigation][map-navigation-live]") {
+  LiveMapState state;
+  InitialRoomScenes scenes = MakeInitialRoomScenes();
+  LiveMapState::UseMinimap(scenes.minimap);
+  VS::Battle::sceneBuffer = scenes.arm.bytes.data();
+  nav::currentScene = 1;
+  auto* const data = static_cast<VS::Field::MapScene*>(VS::Battle::sceneBuffer);
+  nav::isCurrentScene = 5;
+  std::int32_t current_scene_room = 6;
+
+  CHECK(nav::LiveInitialRoomIndexOwned(data, current_scene_room) == 2);
+  CHECK(current_scene_room == 2);
+  CHECK(nav::isCurrentScene == 5);
 }
 
 TEST_CASE("The live room step follows the ARM scene's name links",

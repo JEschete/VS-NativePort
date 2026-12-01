@@ -32,6 +32,9 @@ void LiveAnimateCenteringOwned(Field::MapScene* scene, MapPoint& center);
 void LiveScaleRoomVertices(Field::MapScene* scene, int factor);
 // A missing or empty minimap scene is refused and matches no room.
 int LiveInitialRoomIndex(Field::MapScene* scene);
+// The owned result leaves the current-scene room match in caller state.
+[[nodiscard]] std::int32_t LiveInitialRoomIndexOwned(
+    Field::MapScene* scene, std::int32_t& current_scene_room);
 // The legacy adapter reads and updates currentRoomIndex.
 void LiveSelectAdjacentVisitedRoom(int search_forward);
 // The owned step returns its selection and does not read or write

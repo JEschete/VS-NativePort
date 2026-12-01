@@ -361,11 +361,15 @@ class LiveSceneMap final : public SceneMapHost {
   void ScaleRooms(std::int32_t factor) override {
     LiveScaleRoomVertices(Scene(), factor);
   }
-  std::int32_t InitialRoom() override { return LiveInitialRoomIndex(Scene()); }
+  std::int32_t InitialRoom() override {
+    return legacy_
+               ? LiveInitialRoomIndex(Scene())
+               : LiveInitialRoomIndexOwned(Scene(), view_.current_scene_room);
+  }
   void CenterOnRoom(std::int32_t room) override {
     view_.current_room = room;
-    currentRoomIndex = room;
     if (legacy_) {
+      currentRoomIndex = room;
       LiveCenterOnRoom(Scene(), room);
     } else {
       LiveCenterOnRoomOwned(Scene(), room, view_.center_point);
@@ -419,6 +423,7 @@ class LiveSceneMap final : public SceneMapHost {
                            .y = centerPoint.vy,
                            .z = centerPoint.vz},
           .current_room = currentRoomIndex,
+          .current_scene_room = isCurrentScene,
           .current_scene = currentScene,
           .current_scene_row = currentSceneRow,
           .menu_state = menuState,
@@ -448,6 +453,7 @@ void StoreView(const SceneMapView& view) {
   centerPoint.vy = view.center_point.y;
   centerPoint.vz = view.center_point.z;
   currentRoomIndex = view.current_room;
+  isCurrentScene = view.current_scene_room;
   currentScene = view.current_scene;
   currentSceneRow = view.current_scene_row;
   menuState = view.menu_state;
