@@ -160,14 +160,20 @@ TEST_CASE("Framework status dispatch owns its terminal controller state",
   CHECK(st::RefusedLiveTerminalControllerCount() == refused);
 
   const auto owned_frame = st::terminal_live::LoadFrame();
+  const auto owned_view = st::terminal_live::LoadView();
   CHECK(owned_frame.selected_actor == 1);
   auto mutated_frame = owned_frame;
   mutated_frame.selected_actor = 0;
+  auto mutated_view = owned_view;
+  ++mutated_view.camera.far_clip;
   st::terminal_live::StoreFrame(mutated_frame);
+  st::terminal_live::StoreView(mutated_view);
+  fw::submenuStates[kStatusStateIndex] = 7;
   REQUIRE(fw::RunLiveSubmenu(static_cast<int>(fw::Submenu::kStatus),
                              static_cast<int>(kStatusStateIndex)) == 0);
   CHECK(st::terminal_live::LoadFrame().selected_actor ==
         owned_frame.selected_actor);
+  CHECK(st::terminal_live::LoadView() == owned_view);
   CHECK(st::RefusedLiveTerminalControllerCount() == refused);
   fw::DestroyLiveMenuScreens();
 }

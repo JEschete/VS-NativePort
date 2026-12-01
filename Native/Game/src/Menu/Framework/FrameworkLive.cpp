@@ -333,6 +333,7 @@ OwnedScreen<InventoryScreenInstance> inventoryScreen;
 struct StatusScreenInstance {
   Status::StatusTerminalState screen{};
   Status::TerminalFrame frame{};
+  Status::TerminalView view{};
 };
 OwnedScreen<StatusScreenInstance> statusScreen;
 OwnedScreen<Options::Screen> optionsScreen;
@@ -1183,12 +1184,13 @@ class LiveHost final : public Host {
       return 0;
     }
     StatusScreenInstance* current = statusScreen.Get();
-    if (current == nullptr) current = &statusScreen.Enter();
+    const bool initializeView = current == nullptr;
+    if (initializeView) current = &statusScreen.Enter();
     int result = 0;
     {
       const CallOutScope scope;
       result = Status::LiveUpdateOwnedStatusTerminal(
-          current->screen, current->frame,
+          current->screen, current->frame, current->view, initializeView,
           reinterpret_cast<std::uint8_t*>(&entry_state));
     }
     frameworkState.submenu_states[index] = Byte(entry_state);

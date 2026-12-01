@@ -66,8 +66,12 @@ template <typename Interface>
 class HostBase : public Interface {
  public:
   HostBase() : frame(LoadFrame()), view(LoadView()) {}
-  explicit HostBase(TerminalFrame& ownedFrame)
-      : frame(ownedFrame), view(LoadView()), ownedFrame(&ownedFrame) {}
+  HostBase(TerminalFrame& ownedFrame, TerminalView& ownedView,
+           bool initializeView)
+      : frame(ownedFrame),
+        view(initializeView ? LoadView() : ownedView),
+        ownedFrame(&ownedFrame),
+        ownedView(&ownedView) {}
   ~HostBase() override { Publish(); }
   TerminalFrame& Frame() override { return frame; }
   TerminalTables Tables() override {
@@ -179,6 +183,9 @@ class HostBase : public Interface {
     if (ownedFrame != nullptr) {
       *ownedFrame = frame;
     }
+    if (ownedView != nullptr) {
+      *ownedView = view;
+    }
   }
   template <typename Function>
   auto Invoke(Function&& function) {
@@ -195,5 +202,6 @@ class HostBase : public Interface {
     }
   }
   TerminalFrame* ownedFrame = nullptr;
+  TerminalView* ownedView = nullptr;
 };
 }  // namespace VS::Menu::Status::terminal_live
