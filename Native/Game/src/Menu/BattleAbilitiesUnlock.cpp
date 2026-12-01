@@ -325,8 +325,9 @@ int UpdateAbilityUnlock(AbilityUnlockState& state, UnlockProgress& progress,
 
 // decomp: vs_menu2_actionUnlock (src/MENU/MENU2.PRG/143C.c:426;
 // MENU2.PRG 0x80104578-0x80104690).
-int UpdateUnlockNotifications(std::uint8_t& state,
+int UpdateUnlockNotifications(UnlockNotificationScreen& screen,
                               UnlockNotificationHost& host) {
+  std::uint8_t& state = screen.step;
   switch (state) {
     case 0:
       host.InitializeInformationBox();

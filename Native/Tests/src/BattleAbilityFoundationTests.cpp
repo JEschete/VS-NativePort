@@ -310,13 +310,15 @@ TEST_CASE("F02616 invalid state counts and selection never index beyond arrays",
 TEST_CASE("F02617 absent rewards initialize once then dismiss and reset",
           "[menu][battle-abilities][F02617]") {
   Notifications host;
-  std::uint8_t state = 0;
-  CHECK(abilities::UpdateUnlockNotifications(state, host) == 0);
-  CHECK(state == 3);
-  CHECK(abilities::UpdateUnlockNotifications(state, host) == 0);
-  CHECK(state == 5);
-  CHECK(abilities::UpdateUnlockNotifications(state, host) == 1);
-  CHECK(state == 0);
+  abilities::UnlockNotificationScreen screen;
+  abilities::UnlockNotificationScreen independent;
+  CHECK(abilities::UpdateUnlockNotifications(screen, host) == 0);
+  CHECK(screen.step == 3);
+  CHECK(independent.step == 0);
+  CHECK(abilities::UpdateUnlockNotifications(screen, host) == 0);
+  CHECK(screen.step == 5);
+  CHECK(abilities::UpdateUnlockNotifications(screen, host) == 1);
+  CHECK(screen.step == 0);
   CHECK(host.calls == std::vector<int>{0, 5});
 }
 
@@ -325,28 +327,30 @@ TEST_CASE(
     "[menu][battle-abilities][F02617]") {
   Notifications host;
   const bool art = GENERATE(false, true);
-  std::uint8_t state = art ? 1 : 3;
+  abilities::UnlockNotificationScreen screen{
+      .step = static_cast<std::uint8_t>(art ? 1 : 3)};
   host.art_pending = host.ability_pending = true;
-  CHECK(abilities::UpdateUnlockNotifications(state, host) == 0);
-  CHECK(state == (art ? 2 : 4));
-  CHECK(abilities::UpdateUnlockNotifications(state, host) == 0);
-  CHECK(state == (art ? 2 : 4));
+  CHECK(abilities::UpdateUnlockNotifications(screen, host) == 0);
+  CHECK(screen.step == (art ? 2 : 4));
+  CHECK(abilities::UpdateUnlockNotifications(screen, host) == 0);
+  CHECK(screen.step == (art ? 2 : 4));
   host.art_result = host.ability_result = 1;
-  CHECK(abilities::UpdateUnlockNotifications(state, host) == 0);
-  CHECK(state == (art ? 1 : 3));
-  CHECK(abilities::UpdateUnlockNotifications(state, host) == 0);
-  CHECK(state == (art ? 3 : 5));
+  CHECK(abilities::UpdateUnlockNotifications(screen, host) == 0);
+  CHECK(screen.step == (art ? 1 : 3));
+  CHECK(abilities::UpdateUnlockNotifications(screen, host) == 0);
+  CHECK(screen.step == (art ? 3 : 5));
 }
 
 TEST_CASE("F02617 busy dismissal and unknown state preserve the notification",
           "[menu][battle-abilities][F02617]") {
   Notifications host;
-  auto state = static_cast<std::uint8_t>(GENERATE(5, 6, 255));
-  const auto before = state;
+  abilities::UnlockNotificationScreen screen{
+      .step = static_cast<std::uint8_t>(GENERATE(5, 6, 255))};
+  const auto before = screen;
   host.dismiss_result = 1;
-  CHECK(abilities::UpdateUnlockNotifications(state, host) == 0);
-  CHECK(state == before);
-  CHECK(host.calls.size() == (state == 5 ? 1 : 0));
+  CHECK(abilities::UpdateUnlockNotifications(screen, host) == 0);
+  CHECK(screen == before);
+  CHECK(host.calls.size() == (screen.step == 5 ? 1 : 0));
 }
 
 TEST_CASE("F02618 formats the entire unsigned-byte cost domain including zero",

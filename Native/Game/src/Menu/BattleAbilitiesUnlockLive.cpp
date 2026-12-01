@@ -383,11 +383,15 @@ int LiveUpdateUnlockNotifications(char* state) {
     Refuse("missing unlock notification state");
     return 1;
   }
-  auto phase = static_cast<std::uint8_t>(*state);
-  LiveNotificationHost host;
-  const int result = UpdateUnlockNotifications(phase, host);
-  *state = LegacyByte(phase);
+  UnlockNotificationScreen screen{.step = static_cast<std::uint8_t>(*state)};
+  const int result = LiveUpdateUnlockNotificationScreen(screen);
+  *state = LegacyByte(screen.step);
   return result;
+}
+
+int LiveUpdateUnlockNotificationScreen(UnlockNotificationScreen& screen) {
+  LiveNotificationHost host;
+  return UpdateUnlockNotifications(screen, host);
 }
 
 // decomp binding: setRiskCost (src/MENU/MENU2.PRG/64.c:22; was _setRiskCost).

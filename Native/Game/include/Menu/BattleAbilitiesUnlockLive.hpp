@@ -3,11 +3,14 @@
 #include <cstdint>
 #include <span>
 
+#include "Menu/BattleAbilities.hpp"
+
 namespace VS::Menu::BattleAbilities {  // NOLINT(readability-identifier-naming)
 int LiveUpdateBreakArtUnlock(int initialize);
 [[nodiscard]] char* LiveUnlockDescription(int ability);
 int LiveUpdateAbilityUnlock(int initialize);
 int LiveUpdateUnlockNotifications(char* state);
+int LiveUpdateUnlockNotificationScreen(UnlockNotificationScreen& screen);
 void LiveSetRiskCost(int action);
 int LiveCreateAbilityRows(int count, int type,
                           std::span<std::uint16_t* const> menu_text);

@@ -125,7 +125,14 @@ class UnlockNotificationHost {
   virtual int DismissInformationBox() = 0;
 };
 
-int UpdateUnlockNotifications(std::uint8_t& state,
+struct UnlockNotificationScreen {
+  std::uint8_t step = 0;
+
+  friend bool operator==(const UnlockNotificationScreen&,
+                         const UnlockNotificationScreen&) = default;
+};
+
+int UpdateUnlockNotifications(UnlockNotificationScreen& screen,
                               UnlockNotificationHost& host);
 
 struct RiskCostState {

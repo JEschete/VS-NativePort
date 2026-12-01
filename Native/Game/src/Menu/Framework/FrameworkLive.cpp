@@ -320,6 +320,7 @@ State frameworkState;
 OwnedScreen<break_arts::Screen> breakArtsScreen;
 OwnedScreen<Options::Screen> optionsScreen;
 OwnedScreen<Rename::Screen> renameScreen;
+OwnedScreen<BattleAbilities::UnlockNotificationScreen> unlockNotificationScreen;
 
 // The item lists' blocks and their entry counts.
 struct TrackedItems {
@@ -458,6 +459,7 @@ void ResetLoadedSubmenu(int lba) {
       Magic::ResetTeleportMenuLiveState();
       break;
     case Locate("MENU/MENU2.PRG").lba:
+      unlockNotificationScreen.Destroy();
       VS::Boot::ResetMenu2Statics();
       break;
     case Locate("MENU/MENU3.PRG").lba:
@@ -1026,8 +1028,21 @@ class LiveHost final : public Host {
         return VS::Menu::manual::LiveUpdateScreen(bytes);
       case Submenu::kResults:
         return Results::LiveUpdateResultsScreen(bytes);
-      case Submenu::kUnlockNotifications:
-        return BattleAbilities::LiveUpdateUnlockNotifications(&state);
+      case Submenu::kUnlockNotifications: {
+        BattleAbilities::UnlockNotificationScreen* current =
+            unlockNotificationScreen.Get();
+        if (current == nullptr) {
+          current = &unlockNotificationScreen.Enter(
+              static_cast<std::uint8_t>(*bytes));
+        }
+        const int result =
+            BattleAbilities::LiveUpdateUnlockNotificationScreen(*current);
+        *bytes = current->step;
+        if (result != 0) {
+          unlockNotificationScreen.Destroy();
+        }
+        return result;
+      }
       case Submenu::kContainer:
         return VS::Menu::container::LiveUpdateScreen(bytes);
       case Submenu::kRename:
@@ -1050,6 +1065,7 @@ class LiveHost final : public Host {
     breakArtsScreen.Destroy();
     optionsScreen.Destroy();
     renameScreen.Destroy();
+    unlockNotificationScreen.Destroy();
   }
 
   void BindInventoryViews() override {
@@ -1373,6 +1389,7 @@ void DestroyLiveMenuScreens() {
   breakArtsScreen.Destroy();
   optionsScreen.Destroy();
   renameScreen.Destroy();
+  unlockNotificationScreen.Destroy();
 }
 
 int RunLiveSubmenu(int submenu, int state_index) {
