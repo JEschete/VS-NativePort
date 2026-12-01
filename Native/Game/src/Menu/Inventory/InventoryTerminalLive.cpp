@@ -62,7 +62,6 @@ namespace menub_menu_text = VS::Content::text::menub_prg::menu_text;
 namespace VS::Menu::Inventory {
 namespace {
 using Category = TerminalCategory;
-constexpr std::size_t kControllerCount = 5;
 constexpr std::size_t kContextCount = 2;
 constexpr std::size_t kInformationBox = 7;
 constexpr std::size_t kLootTextModuleOffset = 0x7A80;
@@ -94,18 +93,17 @@ enum class Controller : std::size_t {
   kShortcut,
   kScreen
 };
-struct ContextState {
-  InventorySortState sort;
-  InventoryDiscardState discard;
-  InventoryDiscardPresentation presentation;
-  InventoryNavigationState navigation;
-  std::array<bool, kControllerCount> active{};
-};
+static_assert(static_cast<std::size_t>(Controller::kScreen) + 1 ==
+              kInventoryTerminalControllerCount);
+using ContextState = InventoryTerminalContextState;
 std::array<ContextState, kContextCount> contexts;
 MiscShortcutState miscShortcut;
 InventoryScreenState legacyInventoryScreen;
 LootInventoryText lootText;
 std::uint64_t refusals = 0;
+
+int NavigateLive(ItemRowsContext context, int initialize,
+                 ContextState& context_state);
 
 [[noreturn]] void Refuse(std::string_view reason) {
   ++refusals;
@@ -247,8 +245,9 @@ struct RowStorage {
 class LiveTerminalHost final : public InventoryTerminalHost,
                                public ItemRowsWorld {
  public:
-  explicit LiveTerminalHost(ItemRowsContext context, bool shortcut = false)
-      : context_(context), shortcut_(shortcut) {
+  explicit LiveTerminalHost(ItemRowsContext context,
+                            ContextState& context_state, bool shortcut = false)
+      : context_(context), context_state_(context_state), shortcut_(shortcut) {
     ReadRuntime(runtime_);
   }
   void Publish() { WriteRuntime(runtime_); }
@@ -709,10 +708,10 @@ class LiveTerminalHost final : public InventoryTerminalHost,
   }
   std::int32_t Discard(std::optional<InventoryDiscardEntry> entry) override {
     return Call([&] {
-      auto& state = contexts[ContextIndex(context_)];
+      auto& state = context_state_;
       const CallGuard guard(
           state.active[static_cast<std::size_t>(Controller::kDiscard)]);
-      LiveTerminalHost host(context_);
+      LiveTerminalHost host(context_, state);
       const auto result =
           UpdateDiscardMenu(state.discard, state.presentation, host, entry);
       host.Publish();
@@ -721,10 +720,10 @@ class LiveTerminalHost final : public InventoryTerminalHost,
   }
   std::int32_t SortMenu(std::optional<Category> category) override {
     return Call([&] {
-      auto& state = contexts[ContextIndex(context_)];
+      auto& state = context_state_;
       const CallGuard guard(
           state.active[static_cast<std::size_t>(Controller::kSort)]);
-      LiveTerminalHost host(context_);
+      LiveTerminalHost host(context_, state);
       const auto result = UpdateSortMenu(state.sort, host, category);
       host.Publish();
       return result;
@@ -759,7 +758,8 @@ class LiveTerminalHost final : public InventoryTerminalHost,
     Call([&] { Framework::RenderLiveAshley(mode); });
   }
   std::int32_t Navigation(std::int32_t initialize) override {
-    return Call([&] { return UpdateLiveItemList(initialize); });
+    return Call(
+        [&] { return NavigateLive(context_, initialize, context_state_); });
   }
   std::int32_t EquipmentMenu(bool initialize) override {
     return Call([&] { return UpdateLiveEquipmentMenu(initialize ? 1 : 0); });
@@ -857,6 +857,7 @@ class LiveTerminalHost final : public InventoryTerminalHost,
     return bytes.subspan(reference.offset);
   }
   ItemRowsContext context_;
+  ContextState& context_state_;
   bool shortcut_;
   TerminalRuntime runtime_;
   std::unique_ptr<RowStorage> storage_;
@@ -877,12 +878,14 @@ std::optional<InventoryDiscardEntry> DiscardEntry(int initialize) {
       static_cast<std::uint8_t>(packed >> kKindShift)};
 }
 template <typename Function>
-int Execute(ItemRowsContext context, Controller controller,
-            Function&& function) {
-  auto& state = contexts[ContextIndex(context)];
+int Execute(ItemRowsContext context, Controller controller, Function&& function,
+            ContextState* context_override = nullptr) {
+  ContextState& state = context_override == nullptr
+                            ? contexts[ContextIndex(context)]
+                            : *context_override;
   const CallGuard guard(state.active[static_cast<std::size_t>(controller)]);
   try {
-    LiveTerminalHost host(context, controller == Controller::kShortcut);
+    LiveTerminalHost host(context, state, controller == Controller::kShortcut);
     const int result = function(host, state);
     host.Publish();
     return result;
@@ -902,10 +905,16 @@ int DiscardLive(ItemRowsContext context, int initialize) {
   });
 }
 int NavigateLive(ItemRowsContext context, int initialize) {
+  return NavigateLive(context, initialize, contexts[ContextIndex(context)]);
+}
+int NavigateLive(ItemRowsContext context, int initialize,
+                 ContextState& context_state) {
   return Execute(
-      context, Controller::kNavigation, [&](auto& host, auto& state) {
+      context, Controller::kNavigation,
+      [&](auto& host, auto& state) {
         return UpdateItemList(state.navigation, host, context, initialize);
-      });
+      },
+      &context_state);
 }
 }  // namespace
 
@@ -968,15 +977,19 @@ void UpdateLiveMiscItemShortcut(int initialize) {
 }
 // decomp: vs_menu3_exec (src/MENU/MENU3.PRG/16C.c:1236).
 int UpdateLiveInventoryScreen(unsigned char* step) {
-  return UpdateLiveOwnedInventoryScreen(legacyInventoryScreen, step);
+  if (step == nullptr) Refuse("inventory screen without a menu state");
+  return UpdateLiveOwnedInventoryScreen(legacyInventoryScreen, contexts[0],
+                                        *step);
 }
 int UpdateLiveOwnedInventoryScreen(InventoryScreenState& screen,
-                                   unsigned char* step) {
-  if (step == nullptr) Refuse("inventory screen without a menu state");
-  return Execute(ItemRowsContext::kItemMenu, Controller::kScreen,
-                 [&](auto& host, auto&) {
-                   return UpdateInventoryScreen(screen, *step, host);
-                 });
+                                   InventoryTerminalContextState& context,
+                                   std::uint8_t& step) {
+  return Execute(
+      ItemRowsContext::kItemMenu, Controller::kScreen,
+      [&](auto& host, auto&) {
+        return UpdateInventoryScreen(screen, step, host);
+      },
+      &context);
 }
 void ResetInventoryTerminalModuleData() {
   RequireIdleContext(contexts[0]);

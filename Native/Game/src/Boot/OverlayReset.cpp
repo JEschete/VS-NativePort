@@ -51,6 +51,7 @@ void ResetMenu2Statics() {
 
 // MENU3.PRG.
 void ResetMenu3Statics() {
+  VS::Menu::Framework::ResetLiveInventoryScreenState();
   VS::Menu::Inventory::ResetMenu3Statics();
   VS::Menu::Inventory::ResetEquipmentRowsLive();
   VS::Menu::Inventory::ResetEquipmentMenusLive();

@@ -140,6 +140,14 @@ struct InventoryNavigationState {
   std::uint8_t ignore_cursor_memory = 0;
   std::int32_t selected_row = 0;
 };
+inline constexpr std::size_t kInventoryTerminalControllerCount = 5;
+struct InventoryTerminalContextState {
+  InventorySortState sort;
+  InventoryDiscardState discard;
+  InventoryDiscardPresentation presentation;
+  InventoryNavigationState navigation;
+  std::array<bool, kInventoryTerminalControllerCount> active{};
+};
 struct MiscShortcutState {
   std::array<std::uint8_t, kTerminalRows> actions{};
   std::int32_t selected_row = 0;

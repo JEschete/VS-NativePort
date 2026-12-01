@@ -324,7 +324,12 @@ State frameworkState;
 OwnedScreen<break_arts::Screen> breakArtsScreen;
 OwnedScreen<Magic::ScreenState> magicScreen;
 OwnedScreen<BattleAbilities::AbilityScreenState> battleAbilitiesScreen;
-OwnedScreen<Inventory::InventoryScreenState> inventoryScreen;
+struct InventoryScreenInstance {
+  Inventory::InventoryScreenState screen{};
+  Inventory::InventoryTerminalContextState terminal{};
+  std::uint8_t step = 0;
+};
+OwnedScreen<InventoryScreenInstance> inventoryScreen;
 OwnedScreen<Status::StatusTerminalState> statusScreen;
 OwnedScreen<Options::Screen> optionsScreen;
 OwnedScreen<Rename::Screen> renameScreen;
@@ -1247,15 +1252,23 @@ class LiveHost final : public Host {
       const auto index =
           static_cast<std::size_t>(state_index & kSubmenuStateMask);
       char& entry_state = submenuStates[index];
-      Inventory::InventoryScreenState* current = inventoryScreen.Get();
-      if (current == nullptr) current = &inventoryScreen.Enter();
+      if (entry_state == 0) {
+        inventoryScreen.Destroy();
+        return 0;
+      }
+      InventoryScreenInstance* current = inventoryScreen.Get();
+      if (current == nullptr) {
+        current = &inventoryScreen.Enter();
+        current->step = Byte(entry_state);
+      }
       int result = 0;
       {
         const CallOutScope scope;
         result = Inventory::UpdateLiveOwnedInventoryScreen(
-            *current, reinterpret_cast<unsigned char*>(&entry_state));
+            current->screen, current->terminal, current->step);
       }
-      frameworkState.submenu_states[index] = Byte(entry_state);
+      entry_state = Char(current->step);
+      frameworkState.submenu_states[index] = current->step;
       if (result != 0) {
         entry_state = 0;
         frameworkState.submenu_states[index] = 0;
@@ -1354,6 +1367,7 @@ class LiveHost final : public Host {
                          "map screen cleanup refused during interface reset");
       std::abort();
     }
+    inventoryScreen.Destroy();
     statusScreen.Destroy();
     breakArtsScreen.Destroy();
     magicScreen.Destroy();
@@ -1724,6 +1738,12 @@ bool DrainLiveMapScreen() { return DrainMapScreenOwner(); }
 
 void ResetLiveStatusScreenState() {
   if (Status::StatusTerminalState* current = statusScreen.Get()) {
+    *current = {};
+  }
+}
+
+void ResetLiveInventoryScreenState() {
+  if (InventoryScreenInstance* current = inventoryScreen.Get()) {
     *current = {};
   }
 }

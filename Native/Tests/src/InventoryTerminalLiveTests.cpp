@@ -498,8 +498,13 @@ TEST_CASE("Inventory framework path retains its screen state across frames",
               static_cast<int>(framework::Submenu::kInventory), kStateIndex) ==
           0);
   REQUIRE(framework::submenuStates[kStateIndex] == kInventoryCountdown);
+  framework::submenuStates[kStateIndex] = static_cast<char>(0x7f);
+  REQUIRE(framework::RunLiveSubmenu(
+              static_cast<int>(framework::Submenu::kInventory), kStateIndex) ==
+          0);
+  REQUIRE(framework::submenuStates[kStateIndex] == kInventoryCountdown);
   bool remained_active = true;
-  for (int frame = 0; frame < 10; ++frame) {
+  for (int frame = 0; frame < 9; ++frame) {
     const int result = framework::RunLiveSubmenu(
         static_cast<int>(framework::Submenu::kInventory), kStateIndex);
     remained_active = remained_active && result == 0;
