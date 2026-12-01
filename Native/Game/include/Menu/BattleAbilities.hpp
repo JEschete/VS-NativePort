@@ -40,6 +40,9 @@ class UnlockProgress {
 
 struct BreakArtUnlockState {
   std::uint8_t timeout = 0;
+
+  friend bool operator==(const BreakArtUnlockState&,
+                         const BreakArtUnlockState&) = default;
 };
 
 class BreakArtUnlockHost {
@@ -78,6 +81,9 @@ struct AbilityUnlockState {
   AbilityUnlockPhase phase = AbilityUnlockPhase::kInit;
   std::uint8_t timeout = 0;
   std::uint8_t first_visit = 0;
+
+  friend bool operator==(const AbilityUnlockState&,
+                         const AbilityUnlockState&) = default;
 };
 
 struct AbilityCategoryRow {
@@ -120,13 +126,15 @@ class UnlockNotificationHost {
   virtual void InitializeInformationBox() = 0;
   [[nodiscard]] virtual bool BreakArtPending() const = 0;
   [[nodiscard]] virtual bool AbilityPending() const = 0;
-  virtual int UpdateBreakArt(bool initialize) = 0;
-  virtual int UpdateAbility(bool initialize) = 0;
+  virtual int UpdateBreakArt(BreakArtUnlockState& state, bool initialize) = 0;
+  virtual int UpdateAbility(AbilityUnlockState& state, bool initialize) = 0;
   virtual int DismissInformationBox() = 0;
 };
 
 struct UnlockNotificationScreen {
   std::uint8_t step = 0;
+  BreakArtUnlockState break_art;
+  AbilityUnlockState ability;
 
   friend bool operator==(const UnlockNotificationScreen&,
                          const UnlockNotificationScreen&) = default;

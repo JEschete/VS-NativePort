@@ -334,21 +334,27 @@ int UpdateUnlockNotifications(UnlockNotificationScreen& screen,
       [[fallthrough]];
     case kCheckBreakArt:
       state = kCheckAbility;
-      if (host.BreakArtPending() && host.UpdateBreakArt(true) == 0) {
+      if (host.BreakArtPending() &&
+          host.UpdateBreakArt(screen.break_art, true) == 0) {
         state = kUpdateBreakArt;
       }
       break;
     case kUpdateBreakArt:
-      if (host.UpdateBreakArt(false) != 0) state = kCheckBreakArt;
+      if (host.UpdateBreakArt(screen.break_art, false) != 0) {
+        state = kCheckBreakArt;
+      }
       break;
     case kCheckAbility:
       state = kDismiss;
-      if (host.AbilityPending() && host.UpdateAbility(true) == 0) {
+      if (host.AbilityPending() &&
+          host.UpdateAbility(screen.ability, true) == 0) {
         state = kUpdateAbility;
       }
       break;
     case kUpdateAbility:
-      if (host.UpdateAbility(false) != 0) state = kCheckAbility;
+      if (host.UpdateAbility(screen.ability, false) != 0) {
+        state = kCheckAbility;
+      }
       break;
     case kDismiss:
       if (host.DismissInformationBox() == 0) {

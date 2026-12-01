@@ -202,11 +202,15 @@ struct Notifications final : abilities::UnlockNotificationHost {
   void InitializeInformationBox() override { calls.push_back(0); }
   bool BreakArtPending() const override { return art_pending; }
   bool AbilityPending() const override { return ability_pending; }
-  int UpdateBreakArt(bool initialize) override {
+  int UpdateBreakArt(abilities::BreakArtUnlockState& state,
+                     bool initialize) override {
+    ++state.timeout;
     calls.push_back(initialize ? 1 : 2);
     return art_result;
   }
-  int UpdateAbility(bool initialize) override {
+  int UpdateAbility(abilities::AbilityUnlockState& state,
+                    bool initialize) override {
+    ++state.first_visit;
     calls.push_back(initialize ? 3 : 4);
     return ability_result;
   }

@@ -228,8 +228,34 @@ class LiveAbilityHost final : public AbilityUnlockHost {
   }
 };
 
+int UpdateLiveBreakArt(BreakArtUnlockState& state, bool initialize) {
+  LiveProgress progress;
+  if (initialize) {
+    const int weapon = progress.EquippedWeaponCategory();
+    if (InRange(battleAbilityMenuStrings, weapon) &&
+        MenuText(battleAbilityMenuStrings[weapon]) == nullptr) {
+      Refuse("Break Art category text outside menu table");
+      return 1;
+    }
+  }
+  LiveBreakArtHost host;
+  return UpdateBreakArtUnlock(state, progress, host, initialize);
+}
+
+int UpdateLiveAbility(AbilityUnlockState& state, bool initialize) {
+  LiveProgress progress;
+  LiveAbilityHost host;
+  return UpdateAbilityUnlock(state, progress, host, initialize);
+}
+
 class LiveNotificationHost final : public UnlockNotificationHost {
  public:
+  LiveNotificationHost() = default;
+  LiveNotificationHost(BreakArtUnlockState& legacy_break_art,
+                       AbilityUnlockState& legacy_ability)
+      : legacy_break_art_(&legacy_break_art),
+        legacy_ability_(&legacy_ability) {}
+
   void InitializeInformationBox() override {
     Framework::InitializeLiveInformationBox();
   }
@@ -239,15 +265,21 @@ class LiveNotificationHost final : public UnlockNotificationHost {
   bool AbilityPending() const override {
     return VS::Menu::Framework::unlockedBattleAbility != 0;
   }
-  int UpdateBreakArt(bool initialize) override {
-    return LiveUpdateBreakArtUnlock(initialize ? 1 : 0);
+  int UpdateBreakArt(BreakArtUnlockState& state, bool initialize) override {
+    return UpdateLiveBreakArt(
+        legacy_break_art_ != nullptr ? *legacy_break_art_ : state, initialize);
   }
-  int UpdateAbility(bool initialize) override {
-    return LiveUpdateAbilityUnlock(initialize ? 1 : 0);
+  int UpdateAbility(AbilityUnlockState& state, bool initialize) override {
+    return UpdateLiveAbility(
+        legacy_ability_ != nullptr ? *legacy_ability_ : state, initialize);
   }
   int DismissInformationBox() override {
     return DismissLiveTextBox(kInformationBox);
   }
+
+ private:
+  BreakArtUnlockState* legacy_break_art_ = nullptr;
+  AbilityUnlockState* legacy_ability_ = nullptr;
 };
 
 class LiveRowsHost final : public AbilityRowsHost {
@@ -343,17 +375,7 @@ struct StagedRows {
 // decomp binding: breakArtUnlocked (src/MENU/MENU2.PRG/143C.c:31; was
 // _breakArtUnlocked).
 int LiveUpdateBreakArtUnlock(int initialize) {
-  LiveProgress progress;
-  if (initialize != 0) {
-    const int weapon = progress.EquippedWeaponCategory();
-    if (InRange(battleAbilityMenuStrings, weapon) &&
-        MenuText(battleAbilityMenuStrings[weapon]) == nullptr) {
-      Refuse("Break Art category text outside menu table");
-      return 1;
-    }
-  }
-  LiveBreakArtHost host;
-  return UpdateBreakArtUnlock(breakArtUnlock, progress, host, initialize != 0);
+  return UpdateLiveBreakArt(breakArtUnlock, initialize != 0);
 }
 
 // decomp binding: getAbilityDescription (src/MENU/MENU2.PRG/143C.c:85; was
@@ -372,9 +394,7 @@ char* LiveUnlockDescription(int ability) {
 // decomp binding: battleAbilityUnlocked (src/MENU/MENU2.PRG/143C.c:129; was
 // _battleAbilityUnlocked).
 int LiveUpdateAbilityUnlock(int initialize) {
-  LiveProgress progress;
-  LiveAbilityHost host;
-  return UpdateAbilityUnlock(abilityUnlock, progress, host, initialize != 0);
+  return UpdateLiveAbility(abilityUnlock, initialize != 0);
 }
 
 // decomp binding: vs_menu2_actionUnlock (src/MENU/MENU2.PRG/143C.c:426).
@@ -383,8 +403,10 @@ int LiveUpdateUnlockNotifications(char* state) {
     Refuse("missing unlock notification state");
     return 1;
   }
-  UnlockNotificationScreen screen{.step = static_cast<std::uint8_t>(*state)};
-  const int result = LiveUpdateUnlockNotificationScreen(screen);
+  UnlockNotificationScreen screen;
+  screen.step = static_cast<std::uint8_t>(*state);
+  LiveNotificationHost host(breakArtUnlock, abilityUnlock);
+  const int result = UpdateUnlockNotifications(screen, host);
   *state = LegacyByte(screen.step);
   return result;
 }

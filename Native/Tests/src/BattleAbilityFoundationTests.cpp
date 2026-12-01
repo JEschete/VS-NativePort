@@ -327,8 +327,8 @@ TEST_CASE(
     "[menu][battle-abilities][F02617]") {
   Notifications host;
   const bool art = GENERATE(false, true);
-  abilities::UnlockNotificationScreen screen{
-      .step = static_cast<std::uint8_t>(art ? 1 : 3)};
+  abilities::UnlockNotificationScreen screen;
+  screen.step = static_cast<std::uint8_t>(art ? 1 : 3);
   host.art_pending = host.ability_pending = true;
   CHECK(abilities::UpdateUnlockNotifications(screen, host) == 0);
   CHECK(screen.step == (art ? 2 : 4));
@@ -341,11 +341,43 @@ TEST_CASE(
   CHECK(screen.step == (art ? 3 : 5));
 }
 
+TEST_CASE("F02617 keeps unlock reward progress per notification screen",
+          "[menu][battle-abilities][F02617]") {
+  Notifications host;
+  abilities::UnlockNotificationScreen first;
+  abilities::UnlockNotificationScreen second;
+  host.art_pending = true;
+  CHECK(abilities::UpdateUnlockNotifications(first, host) == 0);
+  CHECK(abilities::UpdateUnlockNotifications(second, host) == 0);
+  CHECK(first.break_art.timeout == 1);
+  CHECK(second.break_art.timeout == 1);
+  CHECK(abilities::UpdateUnlockNotifications(first, host) == 0);
+  CHECK(first.break_art.timeout == 2);
+  CHECK(second.break_art.timeout == 1);
+}
+
+TEST_CASE("F02617 keeps ability reward progress per notification screen",
+          "[menu][battle-abilities][F02617]") {
+  Notifications host;
+  abilities::UnlockNotificationScreen first;
+  abilities::UnlockNotificationScreen second;
+  host.ability_pending = true;
+  for (int frame = 0; frame < 2; ++frame) {
+    CHECK(abilities::UpdateUnlockNotifications(first, host) == 0);
+    CHECK(abilities::UpdateUnlockNotifications(second, host) == 0);
+  }
+  CHECK(first.ability.first_visit == 1);
+  CHECK(second.ability.first_visit == 1);
+  CHECK(abilities::UpdateUnlockNotifications(first, host) == 0);
+  CHECK(first.ability.first_visit == 2);
+  CHECK(second.ability.first_visit == 1);
+}
+
 TEST_CASE("F02617 busy dismissal and unknown state preserve the notification",
           "[menu][battle-abilities][F02617]") {
   Notifications host;
-  abilities::UnlockNotificationScreen screen{
-      .step = static_cast<std::uint8_t>(GENERATE(5, 6, 255))};
+  abilities::UnlockNotificationScreen screen;
+  screen.step = static_cast<std::uint8_t>(GENERATE(5, 6, 255));
   const auto before = screen;
   host.dismiss_result = 1;
   CHECK(abilities::UpdateUnlockNotifications(screen, host) == 0);
