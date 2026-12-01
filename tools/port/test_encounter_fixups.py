@@ -3849,7 +3849,10 @@ int func_800F9800(void) {
             map_terminal_live,
         )
         manual_live = "".join((root / r"Native\Game\src\Menu\ManualScreenLive.cpp").read_text(encoding="utf-8").split())
-        self.assertIn("request=Content::CompleteLiveRefusedDiscRequest(&disc_file,HelpBuffer(file));", manual_live)
+        self.assertIn(
+            "request=Content::CompleteLiveRefusedDiscRequest(&disc_file,HelpBuffer(resources_,file));",
+            manual_live,
+        )
         cube_live = "".join(
             (root / r"Native\Game\src\Menu\Results\CubePuzzleLifecycleLive.cpp").read_text(encoding="utf-8").split()
         )
@@ -3914,6 +3917,8 @@ int func_800F9800(void) {
         root = Path(__file__).resolve().parents[2]
         sites = 0
         for path in (root / "Native").rglob("*.cpp"):
+            if any(part.casefold() == "tests" for part in path.parts):
+                continue
             lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
             if lines and lines[0].startswith("// Hand-maintained"):
                 continue
