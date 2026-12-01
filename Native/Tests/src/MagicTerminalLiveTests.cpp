@@ -376,6 +376,34 @@ TEST_CASE("Magic framework teleport uses the typed menu context",
   CHECK(magic::RefusedMagicMenuCount() == refusals);
 }
 
+TEST_CASE("Magic framework rank drawing uses the owned screen context",
+          "[magic-terminal-live][menu-screen]") {
+  MagicLiveFixture fixture;
+  VS::Battle::actionDefinitions[kActions[0] + 1].unlocked = 1;
+  VS::Menu::Framework::submenuStates[0] = 7;
+
+  REQUIRE(framework::RunLiveSubmenu(
+              static_cast<int>(framework::Submenu::kMagic), 0) == 0);
+  fixture.IdleRows();
+  REQUIRE(VS::Menu::Framework::subMenuRowCount == 1);
+
+  VS::Menu::Framework::selectedRow = 0;
+  static_cast<void>(framework::CloseLiveRowsAndRememberCursor());
+  REQUIRE(framework::RunLiveSubmenu(
+              static_cast<int>(framework::Submenu::kMagic), 0) == 0);
+  fixture.IdleRows();
+  REQUIRE(framework::RunLiveSubmenu(
+              static_cast<int>(framework::Submenu::kMagic), 0) == 0);
+  fixture.IdleRows();
+  INFO("Magic rank count after framework initialization: "
+       << static_cast<int>(framework::LiveMenuCursorMemory()[kRankCount]));
+  REQUIRE(framework::LiveMenuCursorMemory()[kRankCount] == 2);
+  fixture.ResetFrame();
+  REQUIRE(framework::RunLiveSubmenu(
+              static_cast<int>(framework::Submenu::kMagic), 0) == 0);
+  CheckRankPackets(fixture);
+}
+
 TEST_CASE("Warlock rank drawing preserves native packet chains and glyph style",
           "[magic-terminal-live][F02604]") {
   MagicLiveFixture fixture;
