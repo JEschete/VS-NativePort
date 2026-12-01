@@ -175,6 +175,16 @@ TEST_CASE("Framework status dispatch owns its terminal controller state",
         owned_frame.selected_actor);
   CHECK(st::terminal_live::LoadView() == owned_view);
   CHECK(st::RefusedLiveTerminalControllerCount() == refused);
+
+  fw::ResetLiveStatusScreenState();
+  auto entry_view = st::terminal_live::LoadView();
+  entry_view.translation.x += 123;
+  st::terminal_live::StoreView(entry_view);
+  fw::submenuStates[kStatusStateIndex] = 3;
+  REQUIRE(fw::RunLiveSubmenu(static_cast<int>(fw::Submenu::kStatus),
+                             static_cast<int>(kStatusStateIndex)) == 0);
+  CHECK(st::terminal_live::LoadView().translation.x ==
+        entry_view.translation.x);
   fw::DestroyLiveMenuScreens();
 }
 

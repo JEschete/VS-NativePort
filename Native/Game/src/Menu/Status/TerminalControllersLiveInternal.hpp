@@ -67,11 +67,13 @@ class HostBase : public Interface {
  public:
   HostBase() : frame(LoadFrame()), view(LoadView()) {}
   HostBase(TerminalFrame& ownedFrame, TerminalView& ownedView,
-           bool initializeView)
+           bool& viewInitialized)
       : frame(ownedFrame),
-        view(initializeView ? LoadView() : ownedView),
+        view(viewInitialized ? ownedView : LoadView()),
         ownedFrame(&ownedFrame),
-        ownedView(&ownedView) {}
+        ownedView(&ownedView) {
+    viewInitialized = true;
+  }
   ~HostBase() override { Publish(); }
   TerminalFrame& Frame() override { return frame; }
   TerminalTables Tables() override {
