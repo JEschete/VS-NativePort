@@ -415,4 +415,9 @@ int Update(Context& ctx, std::uint8_t& step) {
   }
   return 0;
 }
+
+int Screen::Update(Host& host) {
+  Context ctx{.state = state_, .host = host};
+  return Options::Update(ctx, step_);
+}
 }  // namespace VS::Menu::Options

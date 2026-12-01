@@ -120,6 +120,19 @@ struct Context {
   Host& host;
 };
 
+class Screen {
+ public:
+  explicit Screen(std::uint8_t step) : step_(step) {}
+
+  int Update(Host& host);
+  [[nodiscard]] std::uint8_t Step() const { return step_; }
+  [[nodiscard]] State& Model() { return state_; }
+
+ private:
+  State state_;
+  std::uint8_t step_ = 0;
+};
+
 // MENU8.PRG _simpleMapOptionMenu .. _vibrationOptionMenu (88.c:20-486): the
 // choice under a settings row. 0 while it runs, then the chosen row from 1,
 // -2 to leave for the battle or -1 to go back.

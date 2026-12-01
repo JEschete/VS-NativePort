@@ -1203,9 +1203,11 @@ TEST_CASE("Options retain the real Puzzle Mode availability gate",
   PuzzleOptionsFixture fixture;
   VS::State::stateFlags.puzzle_mode_disabled = disabled;
   VS::Input::settings.cursor_memory = 0;
-  std::uint8_t state = 4;
-  CHECK(VS::Menu::Options::UpdateLiveOptions(state) == 0);
-  CHECK(state == 5);
+  VS::Menu::Framework::DestroyLiveMenuScreens();
+  VS::Menu::Framework::submenuStates[0] = 4;
+  CHECK(VS::Menu::Framework::RunLiveSubmenu(
+            static_cast<int>(VS::Menu::Framework::Submenu::kOptions), 0) == 0);
+  CHECK(VS::Menu::Framework::submenuStates[0] == 4);
   CHECK(VS::Input::settings.cursor_memory == 0);
   REQUIRE(VS::Menu::Framework::itemsText != nullptr);
   const auto* rows = reinterpret_cast<const VS::Menu::Framework::ItemText*>(
@@ -1215,6 +1217,7 @@ TEST_CASE("Options retain the real Puzzle Mode availability gate",
     CHECK(rows[row].flags ==
           (row == 6 && disabled ? VS::Menu::Framework::kRowDisabled : 0));
   }
+  VS::Menu::Framework::DestroyLiveMenuScreens();
 }
 
 TEST_CASE(

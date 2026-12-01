@@ -11,6 +11,7 @@
 
 #include "Content/ModuleData.hpp"
 #include "Input/Settings.hpp"
+#include "Menu/Framework/FrameworkLive.hpp"
 #include "Menu/Framework/FrameworkLiveState.hpp"
 #include "Menu/Options.hpp"
 #include "Menu/OptionsLive.hpp"
@@ -428,26 +429,51 @@ TEST_CASE("Options choice entry points share one choice state each",
   CHECK(fixture.host.refusals.empty());
 }
 
+TEST_CASE("Options screen owns its step and nested choice state",
+          "[menu-files][menu][menu-options][menu-screen]") {
+  FakeHost host;
+  options::Screen screen{StepByte(Step::kInit)};
+
+  CHECK(screen.Update(host) == 0);
+  CHECK(screen.Step() == StepByte(Step::kHandleInput));
+  CHECK(host.created.back().count == static_cast<int>(options::kChoiceCount));
+
+  host.selected_row = 0;
+  CHECK(screen.Update(host) == 0);
+  CHECK(screen.Step() == StepByte(Step::kSimpleMap));
+  CHECK(screen.Model().choices[0].step == 0);
+
+  CHECK(screen.Update(host) == 0);
+  CHECK(screen.Step() == StepByte(Step::kSimpleMap));
+  CHECK(host.created.back().row_info == 0x246);
+}
+
 TEST_CASE("Options live binding returns to the battle through the menu state",
           "[menu-files][menu][menu-options]") {
   const auto saved_state = VS::Menu::Framework::menuState;
   VS::Menu::Framework::MenuRow* const saved_items =
       VS::Menu::Framework::menuItems;
+  const char saved_submenu_state = VS::Menu::Framework::submenuStates[0];
   VS::Menu::Framework::menuItems = nullptr;
   VS::Menu::Framework::menuState.control.current_menu = 0;
-  options::ResetLiveOptionsStatics();
-  std::uint8_t step = StepByte(Step::kExitToBattle);
-  CHECK(options::UpdateLiveOptions(step) == 1);
-  CHECK(step == StepByte(Step::kNone));
+  VS::Menu::Framework::submenuStates[0] =
+      static_cast<char>(StepByte(Step::kExitToBattle));
+  CHECK(framework::RunLiveSubmenu(
+            static_cast<int>(framework::Submenu::kOptions), 0) == 1);
+  CHECK(VS::Menu::Framework::submenuStates[0] == 0);
   CHECK(VS::Menu::Framework::menuState.control.current_menu == 8);
   VS::Menu::Framework::menuState.control.current_menu = 0;
-  step = StepByte(Step::kExitToMenu);
-  CHECK(options::UpdateLiveOptions(step) == 1);
-  CHECK(step == StepByte(Step::kNone));
+  VS::Menu::Framework::submenuStates[0] =
+      static_cast<char>(StepByte(Step::kExitToMenu));
+  CHECK(framework::RunLiveSubmenu(
+            static_cast<int>(framework::Submenu::kOptions), 0) == 1);
+  CHECK(VS::Menu::Framework::submenuStates[0] == 0);
   CHECK(VS::Menu::Framework::menuState.control.current_menu == 0);
-  CHECK(options::UpdateLiveOptions(step) == 0);
+  CHECK(framework::RunLiveSubmenu(
+            static_cast<int>(framework::Submenu::kOptions), 0) == 0);
   VS::Menu::Framework::menuItems = saved_items;
   VS::Menu::Framework::menuState = saved_state;
+  VS::Menu::Framework::submenuStates[0] = saved_submenu_state;
 }
 
 TEST_CASE("Options retires the MENU8.PRG options module symbols",

@@ -74,6 +74,7 @@
 #include "Menu/MagicTerminalLive.hpp"
 #include "Menu/ManualScreenLive.hpp"
 #include "Menu/MapTerminalLive.hpp"
+#include "Menu/Options.hpp"
 #include "Menu/OptionsLive.hpp"
 #include "Menu/RenameLive.hpp"
 #include "Menu/Results/TimeAttackTerminalLive.hpp"
@@ -317,6 +318,7 @@ State frameworkState;
 // The framework-owned screens (Screen.hpp); InitGameInterface and a scene
 // change destroy them.
 OwnedScreen<break_arts::Screen> breakArtsScreen;
+OwnedScreen<Options::Screen> optionsScreen;
 
 // The item lists' blocks and their entry counts.
 struct TrackedItems {
@@ -993,6 +995,12 @@ class LiveHost final : public Host {
       return break_arts::RunScreen(ctx, breakArtsScreen,
                                    state_index & kSubmenuStateMask);
     }
+    if (submenu == Submenu::kOptions) {
+      const Tables tables = LiveTables();
+      Context ctx{.state = frameworkState, .host = *this, .tables = tables};
+      return Options::RunLiveScreen(ctx, optionsScreen,
+                                    state_index & kSubmenuStateMask);
+    }
     char& state = submenuStates[state_index & kSubmenuStateMask];
     auto* const bytes = reinterpret_cast<std::uint8_t*>(&state);
     const CallOutScope scope;
@@ -1010,7 +1018,7 @@ class LiveHost final : public Host {
       case Submenu::kData:
         return VS::Menu::Files::UpdateLiveDataMenu(*bytes);
       case Submenu::kOptions:
-        return VS::Menu::Options::UpdateLiveOptions(*bytes);
+        break;
       case Submenu::kScore:
         return VS::Menu::Score::UpdateLiveGazetteScreen(bytes);
       case Submenu::kManual:
@@ -1037,7 +1045,10 @@ class LiveHost final : public Host {
     return 0;
   }
 
-  void DestroyScreens() override { breakArtsScreen.Destroy(); }
+  void DestroyScreens() override {
+    breakArtsScreen.Destroy();
+    optionsScreen.Destroy();
+  }
 
   void BindInventoryViews() override {
     VS::Items::InventoryContents& inventory = VS::Items::inventory;
@@ -1356,7 +1367,10 @@ void ResumeLiveAfterActionSelection() {
   ResumeAfterActionSelection(call.Ctx());
 }
 
-void DestroyLiveMenuScreens() { breakArtsScreen.Destroy(); }
+void DestroyLiveMenuScreens() {
+  breakArtsScreen.Destroy();
+  optionsScreen.Destroy();
+}
 
 int RunLiveSubmenu(int submenu, int state_index) {
   if (submenu < 0 || submenu > static_cast<int>(Submenu::kManual)) {

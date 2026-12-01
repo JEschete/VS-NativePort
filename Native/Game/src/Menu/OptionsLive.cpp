@@ -15,12 +15,8 @@
 #include "Input/Settings.hpp"
 #include "Legacy/Psx.hpp"
 #include "Menu/Framework/Framework.hpp"
-#include "Menu/Framework/FrameworkLive.hpp"
-#include "Menu/Framework/FrameworkLiveState.hpp"
 #include "Menu/Options.hpp"
 #include "Menu/OptionsLiveState.hpp"
-#include "Menu/TextBox.hpp"
-#include "Menu/TextBoxStateLive.hpp"
 #include "State/StateFlags.hpp"
 
 // decomp: menuStringTable (src/MENU/MENU8.PRG/88.c:12; was _menuStrings)
@@ -37,8 +33,7 @@ constexpr std::uint8_t kPuzzleModeOffBit = 0x08;
 constexpr std::uint8_t kAbilityTimingBit = 0x20;
 constexpr std::uint8_t kWeaponStatusBit = 0x40;
 constexpr std::uint8_t kArmorStatusBit = 0x80;
-// The information text box and vs_battle_menuState.currentMenu's battle value.
-constexpr std::size_t kInformationTextBox = 7;
+// vs_battle_menuState.currentMenu's battle value.
 constexpr char kBattleMenu = 8;
 
 std::uint8_t FlagByte() {
@@ -51,52 +46,61 @@ void SetFlag(std::uint8_t& flags, std::uint8_t bit, bool on) {
   flags = static_cast<std::uint8_t>(on ? (flags | bit) : (flags & ~bit));
 }
 
-State optionsState{};
-
 class LiveHost final : public Host {
  public:
+  explicit LiveHost(Framework::Context& ctx) : ctx_(ctx) {}
+
   void Refuse(std::string_view what) override {
     VS::Core::LogWarn("menu.options", "{}", what);
   }
   std::span<const std::uint16_t> MenuStrings() override { return menuStrings; }
-  bool RowsIdle() override { return Framework::AreLiveMenuRowsIdle() != 0; }
+  bool RowsIdle() override { return Framework::AreMenuRowsIdle(ctx_); }
   void CreateRows(int row_count, int row_info, std::span<const RowText> texts,
                   std::span<const std::int32_t> row_types) override {
-    std::array<char*, kChoiceCount * 2> strings{};
-    std::array<int, kChoiceCount> types{};
-    for (std::size_t row = 0; row < texts.size() && row < types.size(); ++row) {
-      strings[row * 2] = Text(texts[row].name);
-      strings[(row * 2) + 1] = Text(texts[row].description);
-      types[row] = row_types[row];
+    std::array<Framework::RowText, kChoiceCount> rows{};
+    if (texts.size() > rows.size() || row_types.size() < texts.size()) {
+      Refuse("options row request exceeds the owned row capacity");
+      return;
     }
-    Framework::CreateLiveMenuRows(row_count, row_info, strings.data(),
-                                  types.data());
+    for (std::size_t row = 0; row < texts.size(); ++row) {
+      rows[row] = {.name = Text(texts[row].name),
+                   .description = Text(texts[row].description)};
+    }
+    Framework::CreateMenuRows(ctx_, row_count, row_info,
+                              std::span(rows).first(texts.size()), row_types);
   }
-  int SelectedRow() override { return Framework::LiveSelectedRow(); }
-  int HighlightedRow() override { return Framework::LiveHighlightedRow(); }
+  int SelectedRow() override { return Framework::GetSelectedRow(ctx_); }
+  int HighlightedRow() override { return Framework::HighlightedRow(ctx_); }
   void ClearRowsExcept(int row) override {
-    Framework::ClearLiveMenuExcept(row);
+    Framework::ClearMenuExcept(ctx_, row);
   }
   void FlyOutRowsAndHoistSelection(int row, int offset) override {
-    Framework::FlyOutLiveRowsAndHoistSelection(row, offset);
+    Framework::FlyOutRowsAndHoistSelection(ctx_, row, offset);
   }
   int RememberedRow() override {
-    return VS::Menu::Framework::menuMemory.options_row;
+    const auto memory = ctx_.host.MenuMemory();
+    constexpr std::size_t kOffset =
+        Framework::menu_memory_layout::kOptionsRowOffset;
+    if (kOffset >= memory.size()) {
+      Refuse("options cursor memory is outside the menu memory record");
+      return 0;
+    }
+    return memory[kOffset];
   }
   void DismissInformationBox() override {
-    Framework::DismissLiveInformationBox();
+    Framework::DismissInformationBox(ctx_);
   }
   void InitializeInformationBox() override {
-    Framework::InitializeLiveInformationBox();
+    Framework::InitializeInformationBox(ctx_);
   }
   void SetCommandLabel(Framework::MenuCommand action) override {
-    Framework::SetLiveCommandLabel(action);
+    Framework::SetCommandLabel(ctx_, action);
   }
   void InitInformationTextBox(Framework::InformationHeader header) override {
-    VS::Menu::InitLiveInformationTextBox(header);
+    ctx_.host.InitInformationBox(header);
   }
   void SetInformationTextBoxState(int state) override {
-    textBoxes[kInformationTextBox].state = static_cast<std::int16_t>(state);
+    ctx_.host.SetInformationBoxState(static_cast<std::uint8_t>(state));
   }
   Settings LoadSettings() override {
     const std::uint8_t flags = FlagByte();
@@ -134,22 +138,51 @@ class LiveHost final : public Host {
     Input::PlayLiveVibrationPreset(preset);
   }
   void ReturnToBattle() override {
-    VS::Menu::Framework::menuState.control.current_menu = kBattleMenu;
+    ctx_.state.control.current_menu = kBattleMenu;
   }
 
  private:
-  static char* Text(std::uint16_t offset) {
-    // The row texts are byte strings inside the halfword table.
-    return reinterpret_cast<char*>(&menuStrings[offset]);
+  static std::span<const std::uint8_t> Text(std::uint16_t offset) {
+    const std::size_t byte_offset =
+        static_cast<std::size_t>(offset) * sizeof(std::uint16_t);
+    const auto bytes = std::as_bytes(std::span(menuStrings));
+    if (byte_offset >= bytes.size()) {
+      return {};
+    }
+    return {reinterpret_cast<const std::uint8_t*>(bytes.data() + byte_offset),
+            bytes.size() - byte_offset};
   }
+
+  Framework::Context& ctx_;
 };
 }  // namespace
 
-int UpdateLiveOptions(std::uint8_t& step) {
-  LiveHost host;
-  Context ctx{.state = optionsState, .host = host};
-  return Update(ctx, step);
+int RunLiveScreen(Framework::Context& ctx,
+                  Framework::OwnedScreen<Screen>& screen, int state_index) {
+  if (state_index < 0 || static_cast<std::size_t>(state_index) >=
+                             ctx.state.submenu_states.size()) {
+    VS::Core::LogWarn("menu.options", "Options state {} outside the menu",
+                      state_index);
+    return 0;
+  }
+  std::uint8_t& byte =
+      ctx.state.submenu_states[static_cast<std::size_t>(state_index)];
+  if (byte == static_cast<std::uint8_t>(Step::kNone)) {
+    screen.Destroy();
+    return 0;
+  }
+  Screen* current = screen.Get();
+  if (current == nullptr) {
+    current = &screen.Enter(byte);
+  }
+  LiveHost host(ctx);
+  if (current->Update(host) == 0) {
+    return 0;
+  }
+  screen.Destroy();
+  return Framework::ApplyScreenExit(
+      ctx, state_index,
+      {.outcome = Framework::ScreenOutcome::kReturn,
+       .screen = Framework::Submenu::kOptions});
 }
-
-void ResetLiveOptionsStatics() { optionsState = {}; }
 }  // namespace VS::Menu::Options
