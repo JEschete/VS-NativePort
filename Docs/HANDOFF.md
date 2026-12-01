@@ -4,30 +4,29 @@
 
 Code revision: `5bd1f3842835f3a2282bd757660303aa9e077b11` ([CI](https://github.com/JEschete/VS-NativePort/actions/runs/46588378495) green).
 
-[#60](https://github.com/JEschete/VS-NativePort/issues/60) is complete:
-- `Menu/Framework/Screen.hpp` adds `OwnedScreen<T>` and `ScreenOutcome`. `Framework::ApplyScreenExit` maps an outcome
-  onto the framework: return, close, or execute an action with a resume step.
-- Break Arts (MENU1) runs as an owned `break_arts::Screen`:
-  - It takes entry facts at `Enter` and reaches the framework only through typed calls on the caller's `Context`.
-  - `DestroyScreens` and `DestroyLiveMenuScreens` destroy it once.
-  - The global `breakArtsState`, its module pointers and its reset fan-out work are retired.
-
-Evidence is on the [issue](https://github.com/JEschete/VS-NativePort/issues/60#issuecomment-7302620610): tests, and a
-Release controller route that is frame-identical to the pre-change build.
+[#60](https://github.com/JEschete/VS-NativePort/issues/60) is reopened. Its closure covered Break Arts alone, and the
+[reopen comment](https://github.com/JEschete/VS-NativePort/issues/60#issuecomment-7302773229) lists what remains:
+- Break Arts (MENU1) is the reference adoption:
+  - `Menu/Framework/Screen.hpp` provides `OwnedScreen<T>` and `ScreenOutcome`.
+  - `Framework::ApplyScreenExit` applies a screen's exit.
+  - `break_arts::RunScreen` reaches the framework only through typed calls, and the screen is destroyed once.
+- The other 17 submenus still run in `RunSubmenu` on their global `submenuStates` byte inside a `CallOutScope`.
+  `ResetLoadedSubmenu` still fans out to 10 programs.
+- The framework is still one global `frameworkState` that `CallOutScope` mirrors to the legacy globals, and Break Arts
+  still mirrors its step into the shared `submenu_states` byte. Criteria 1, 2 and 6 are unticked.
 
 ## Work in progress
 
-None.
+#60: no screen beyond Break Arts has been started.
 
 ## Next
 
-[#203](https://github.com/JEschete/VS-NativePort/issues/203), step 16 of #217 (actor shapes), unless #4's
-maintained-code priorities say otherwise.
+Continue #60 as the owner directed: move the next screen onto `OwnedScreen`, following `break_arts::RunScreen`, with
+identical-input controller parity against the pre-change build. After #60, [#203](https://github.com/JEschete/VS-NativePort/issues/203)
+(step 16 of #217) is next, unless #4's maintained-code priorities say otherwise.
 
 ## Open limits
 
-- [#543](https://github.com/JEschete/VS-NativePort/issues/543): the other menu screens still run on global submenu bytes
-  through `CallOutScope` and the `ResetLoadedSubmenu` fan-out. Break Arts is the reference adoption.
 - [#542](https://github.com/JEschete/VS-NativePort/issues/542) covers the remaining inventory work:
   - The live game-memory inventory is still PS1-shaped `InventoryContents`, which menus, loot staging, the workshop,
     battle equipment reads and the storage chest's container save read directly.
