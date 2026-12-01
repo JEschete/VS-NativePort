@@ -2,11 +2,11 @@
 
 ## Current state
 
-Code revision: `dce2005fe82370bf56e6554b26eab00b8312eb9f` ([Source Quality CI](https://github.com/JEschete/VS-NativePort/actions/runs/46603172580) green).
+Code revision: `1bfd697c839e38bfa6922834cf2210b0766e1b9b` ([Source Quality CI](https://github.com/JEschete/VS-NativePort/actions/runs/46604852986) green).
 
-[#60](https://github.com/JEschete/VS-NativePort/issues/60) is open. The owner-directed scope is to migrate the 17 menu screens beyond Break Arts. Options, Rename, Unlock Notifications and a Manual slice now use framework-owned instances. Manual owns its lifecycle/topic state and help resources, but shared presentation/cursor compatibility state remains. Thirteen screens remain; controller parity is not demonstrated. The latest evidence is [the Unlock and Manual checkpoint](https://github.com/JEschete/VS-NativePort/issues/60#issuecomment-7304832690).
+[#60](https://github.com/JEschete/VS-NativePort/issues/60) is open. The owner-directed scope is to migrate the 17 menu screens beyond Break Arts. Options, Rename, Unlock Notifications and a Manual slice now use framework-owned instances. Rename dispatch uses a typed framework context and bypasses the outer live callout; Manual owns its lifecycle/topic state and help resources, but shared presentation/cursor compatibility state remains. Thirteen screens remain; controller parity is not demonstrated. See the [Unlock and Manual checkpoint](https://github.com/JEschete/VS-NativePort/issues/60#issuecomment-7304832690) and [Rename checkpoint](https://github.com/JEschete/VS-NativePort/issues/60#issuecomment-7305059340).
 
-The exact-head CI for the Manual resource commit first found a stale source assertion and then a guard scanner that included test fixtures. Both were fixed in `dce2005fe`; the full encounter adaptation suite and the exact-revision CI now pass.
+The exact-head CI for the Manual resource commit first found a stale source assertion and then a guard scanner that included test fixtures. Both were fixed in `dce2005fe`; the full encounter adaptation suite and exact-revision CI pass. Rename's Debug/Release focused tests, source checks and exact-head CI also pass.
 
 ## Next
 
