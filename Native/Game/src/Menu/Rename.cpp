@@ -172,8 +172,6 @@ constexpr int kTitleRow = 0;
 constexpr int kRenamedEffect = 0xD;
 constexpr std::uint8_t kEditorDelay = 8;
 
-enum Step : std::uint8_t { kOpen, kStartEditor, kEdit, kClose };
-
 [[nodiscard]] std::uint32_t Word(int value) {
   return static_cast<std::uint32_t>(value);
 }
@@ -998,26 +996,26 @@ int UpdateNameEditor(Context& ctx, bool initialize) {
 int Update(Context& ctx, std::uint8_t& step) {
   State& state = ctx.state;
   switch (step) {
-    case kOpen:
+    case static_cast<std::uint8_t>(ScreenStep::kOpen):
       OpenScreen(ctx);
-      step = kStartEditor;
+      step = static_cast<std::uint8_t>(ScreenStep::kStartEditor);
       break;
-    case kStartEditor:
+    case static_cast<std::uint8_t>(ScreenStep::kStartEditor):
       UpdateNameEditor(ctx, true);
       state.show_interface = true;
-      step = kEdit;
+      step = static_cast<std::uint8_t>(ScreenStep::kEdit);
       break;
-    case kEdit:
+    case static_cast<std::uint8_t>(ScreenStep::kEdit):
       if (UpdateNameEditor(ctx, false) != 0) {
         ctx.host.FlyOutRowRight(kInformationRow);
         ctx.host.FlyOutRowLeft(kTitleRow);
         ctx.host.InitializeInformationBox();
-        step = kClose;
+        step = static_cast<std::uint8_t>(ScreenStep::kClose);
       }
       break;
-    case kClose:
+    case static_cast<std::uint8_t>(ScreenStep::kClose):
       if (state.animation_step == kHiddenStep) {
-        step = kOpen;
+        step = static_cast<std::uint8_t>(ScreenStep::kOpen);
         ctx.host.ReturnToMenu();
       }
       break;
@@ -1026,5 +1024,16 @@ int Update(Context& ctx, std::uint8_t& step) {
   }
   DrawSlide(ctx);
   return 0;
+}
+
+ScreenFrame Screen::Update(Host& host) {
+  const std::uint8_t previous_step = step_;
+  Context ctx{.state = state_, .host = host};
+  Rename::Update(ctx, step_);
+  if (previous_step == static_cast<std::uint8_t>(ScreenStep::kClose) &&
+      step_ == static_cast<std::uint8_t>(ScreenStep::kOpen)) {
+    return ScreenFrame::kReturnedToWeaponMenu;
+  }
+  return ScreenFrame::kRunning;
 }
 }  // namespace VS::Menu::Rename

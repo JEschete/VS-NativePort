@@ -64,18 +64,14 @@ constexpr int kBladeSlots = static_cast<int>(std::extent_v<Blades>);
 constexpr std::size_t kItemNameFileBytes = Locate("MENU/ITEMNAME.BIN").size;
 constexpr std::size_t kItemNames = kItemNameFileBytes / kNameBytes;
 constexpr int kItemNameCount = static_cast<int>(kItemNames);
-// The information text box and vs_battle_menuState.currentMenu's weapon
-// menu.
+// The information text box and vs_battle_menuState.currentMenu's weapon menu.
 constexpr int kInformationTextBox = 7;
 constexpr char kWeaponMenu = 13;
 
-State renameState{};
-// _nameEditorNameBuffer as the battle string context's first string: the
-// confirmed name with a terminator after it.
-std::array<std::uint8_t, kNameBytes + 1> promptName{};
-
 class LiveHost final : public Host {
  public:
+  explicit LiveHost(State& state) : state_(state) {}
+
   void Refuse(std::string_view what) override {
     VS::Core::LogWarn("menu.rename", "{}", what);
   }
@@ -149,11 +145,11 @@ class LiveHost final : public Host {
   void ShowConfirmPrompt(std::span<const std::uint8_t> name,
                          std::span<const std::uint8_t> prompt) override {
     VS::Menu::InitLiveInformationTextBox(InformationHeader::kCaution);
-    promptName.fill(Render::kTextTerminator);
-    std::memcpy(promptName.data(), name.data(),
+    state_.prompt_name.fill(Render::kTextTerminator);
+    std::memcpy(state_.prompt_name.data(), name.data(),
                 std::min(name.size(), kNameBytes));
     VS::Battle::stringContext.strings[0] =
-        reinterpret_cast<char*>(promptName.data());
+        reinterpret_cast<char*>(state_.prompt_name.data());
     if (VS::Menu::Framework::stringBuf == nullptr) {
       Refuse("rename prompt without the menu's string buffer");
       return;
@@ -243,38 +239,36 @@ class LiveHost final : public Host {
   }
 
   std::optional<Render::LivePacketQueue> queue_;
+  State& state_;
 };
 }  // namespace
 
-int UpdateLiveRename(std::uint8_t& step) {
-  LiveHost host;
-  Context ctx{.state = renameState, .host = host};
-  return Update(ctx, step);
+int RunLiveScreen(Framework::OwnedScreen<Screen>& screen,
+                  std::uint8_t& entry_step) {
+  Screen* current = screen.Get();
+  if (current == nullptr) {
+    current = &screen.Enter(entry_step);
+  }
+  ScreenFrame frame = ScreenFrame::kRunning;
+  {
+    LiveHost host(current->Model());
+    frame = current->Update(host);
+  }
+  if (frame == ScreenFrame::kReturnedToWeaponMenu) {
+    screen.Destroy();
+  }
+  return 0;
 }
 
-void DrawLiveFrame(int x_offset) {
-  LiveHost host;
-  Context ctx{.state = renameState, .host = host};
+void DrawLiveFrame(State& state, int x_offset) {
+  LiveHost host(state);
+  Context ctx{.state = state, .host = host};
   DrawFrame(ctx, x_offset);
 }
 
-void DrawLiveSelectionBox(const Box& box) {
-  LiveHost host;
-  Context ctx{.state = renameState, .host = host};
+void DrawLiveSelectionBox(State& state, const Box& box) {
+  LiveHost host(state);
+  Context ctx{.state = state, .host = host};
   DrawSelectionBox(ctx, box);
-}
-
-State& LiveRenameState() { return renameState; }
-
-void ResetLiveRenameStatics() {
-  // The statics with an initial value; the zero-initialised ones were not
-  // cleared by a reload.
-  renameState.nav_icon_pulse = false;
-  renameState.nav_icon_animation = 0;
-  renameState.selected_action = 0;
-  renameState.action_counters = {};
-  renameState.confirmation_cursor = 0;
-  renameState.confirmed_name = {};
-  promptName = {};
 }
 }  // namespace VS::Menu::Rename

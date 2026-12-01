@@ -177,11 +177,11 @@ struct EquipmentFixture {
 
 struct RenameFrameFixture {
   EquipmentFixture frame{0};
+  VS::Menu::Rename::State state{};
   VS::Menu::Framework::MenuRow* saved_rows = VS::Menu::Framework::menuItems;
   decltype(std::to_array(
       VS::Menu::Rename::renderRenameMenuStrings)) saved_strings =
       std::to_array(VS::Menu::Rename::renderRenameMenuStrings);
-  VS::Menu::Rename::State saved_state = VS::Menu::Rename::LiveRenameState();
   void* saved_table = VS::Render::legacyOrderingTables[0];
   std::array<VS::Menu::Framework::MenuRow, 40> rows{};
 
@@ -203,7 +203,6 @@ struct RenameFrameFixture {
         VS::Menu::Rename::renderRenameMenuStrings +
         menu8_rename::offset::kCharTable);
     std::fill_n(grid, 15 * 9, 10);
-    VS::Menu::Rename::State& state = VS::Menu::Rename::LiveRenameState();
     state.name.fill(VS::Core::TextCode::kSpace);
     state.name[0] = 10;
     state.selected_action = 0;
@@ -214,7 +213,6 @@ struct RenameFrameFixture {
     VS::Render::legacyOrderingTables[0] = saved_table;
     std::copy(saved_strings.begin(), saved_strings.end(),
               VS::Menu::Rename::renderRenameMenuStrings);
-    VS::Menu::Rename::LiveRenameState() = saved_state;
   }
 
   std::vector<const std::uint32_t*> Packets() const {
@@ -291,7 +289,7 @@ TEST_CASE("Weapon naming frame retains its grid name commands and backdrops",
   RenameFrameFixture fixture;
   REQUIRE(reinterpret_cast<std::uintptr_t>(fixture.frame.storage.data()) >
           UINT32_MAX);
-  VS::Menu::Rename::DrawLiveFrame(offset);
+  VS::Menu::Rename::DrawLiveFrame(fixture.state, offset);
   CHECK(fixture.frame.ReachesLastEntry());
   const auto packets = fixture.Packets();
   const auto glyphs = std::count_if(
@@ -317,7 +315,8 @@ TEST_CASE("Weapon naming frame retains its grid name commands and backdrops",
 TEST_CASE("Weapon naming selection highlight retains the lower UI chain",
           "[render][menu][equipment][rename]") {
   RenameFrameFixture fixture;
-  VS::Menu::Rename::DrawLiveSelectionBox({.x = 128, .y = 76, .w = 10, .h = 18});
+  VS::Menu::Rename::DrawLiveSelectionBox(fixture.state,
+                                         {.x = 128, .y = 76, .w = 10, .h = 18});
   CHECK(fixture.frame.ReachesLastEntry());
   const auto packets = fixture.Packets();
   REQUIRE(packets.size() == 1);

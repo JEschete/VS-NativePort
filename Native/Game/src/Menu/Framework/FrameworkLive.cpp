@@ -319,6 +319,7 @@ State frameworkState;
 // change destroy them.
 OwnedScreen<break_arts::Screen> breakArtsScreen;
 OwnedScreen<Options::Screen> optionsScreen;
+OwnedScreen<Rename::Screen> renameScreen;
 
 // The item lists' blocks and their entry counts.
 struct TrackedItems {
@@ -1030,7 +1031,7 @@ class LiveHost final : public Host {
       case Submenu::kContainer:
         return VS::Menu::container::LiveUpdateScreen(bytes);
       case Submenu::kRename:
-        return VS::Menu::Rename::UpdateLiveRename(*bytes);
+        return VS::Menu::Rename::RunLiveScreen(renameScreen, *bytes);
       case Submenu::kSetup:
         return VS::Menu::Setup::UpdateLiveSetup(*bytes);
       case Submenu::kLoot:
@@ -1048,6 +1049,7 @@ class LiveHost final : public Host {
   void DestroyScreens() override {
     breakArtsScreen.Destroy();
     optionsScreen.Destroy();
+    renameScreen.Destroy();
   }
 
   void BindInventoryViews() override {
@@ -1370,6 +1372,7 @@ void ResumeLiveAfterActionSelection() {
 void DestroyLiveMenuScreens() {
   breakArtsScreen.Destroy();
   optionsScreen.Destroy();
+  renameScreen.Destroy();
 }
 
 int RunLiveSubmenu(int submenu, int state_index) {

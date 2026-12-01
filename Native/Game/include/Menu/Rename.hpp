@@ -66,6 +66,8 @@ struct State {
   std::uint8_t row = 0;
   std::uint8_t position = 0;
   std::array<std::uint8_t, kNameBytes> confirmed_name{};
+  // The temporary name referenced while formatting the confirmation prompt.
+  std::array<std::uint8_t, kNameBytes + 1> prompt_name{};
   // vs_menu8_execRename's: the weapon, the frame's visibility and slide.
   std::uint8_t weapon = 0;
   bool show_interface = false;
@@ -161,6 +163,31 @@ class Host {
 struct Context {
   State& state;
   Host& host;
+};
+
+enum class ScreenStep : std::uint8_t {
+  kOpen,
+  kStartEditor,
+  kEdit,
+  kClose,
+};
+
+enum class ScreenFrame : std::uint8_t {
+  kRunning,
+  kReturnedToWeaponMenu,
+};
+
+class Screen {
+ public:
+  explicit Screen(std::uint8_t step) : step_(step) {}
+
+  ScreenFrame Update(Host& host);
+  [[nodiscard]] std::uint8_t Step() const { return step_; }
+  [[nodiscard]] State& Model() { return state_; }
+
+ private:
+  State state_;
+  std::uint8_t step_ = 0;
 };
 
 // MENU8.PRG _insertDeleteHandler (21A0.c:29): Triangle inserts a space,

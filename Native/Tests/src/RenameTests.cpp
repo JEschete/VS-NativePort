@@ -490,27 +490,28 @@ TEST_CASE("Rename screen slides its frame in after loading the name",
   CHECK(fixture.host.refusals.empty());
 }
 
-TEST_CASE("Rename live statics reset keeps the edited name",
-          "[menu-files][menu][menu-rename]") {
-  rename::State& live = rename::LiveRenameState();
-  const rename::State saved = live;
-  live.name[0] = 5;
-  live.selected_action = 3;
-  live.nav_icon_pulse = true;
-  live.confirmation_cursor = 2;
-  live.confirmed_name[0] = 9;
-  live.action_counters[1] = 4;
-  live.editor_step = rename::EditorStep::kGrid;
-  rename::ResetLiveRenameStatics();
-  CHECK(live.name[0] == 5);
-  CHECK(live.selected_action == 0);
-  CHECK_FALSE(live.nav_icon_pulse);
-  CHECK(live.confirmation_cursor == 0);
-  CHECK(live.confirmed_name[0] == 0);
-  CHECK(live.action_counters[1] == 0);
-  CHECK(live.editor_step == rename::EditorStep::kGrid);
-  CHECK(&rename::LiveRenameState() == &live);
-  live = saved;
+TEST_CASE("Rename screens own their model and step independently",
+          "[menu-files][menu][menu-rename][menu-screen]") {
+  FakeHost first_host;
+  rename::Screen first{0};
+  rename::Screen second{0};
+
+  CHECK(first.Update(first_host) == rename::ScreenFrame::kRunning);
+  CHECK(first.Step() == 1);
+  CHECK(first.Model().name[0] == kSpace);
+  CHECK(second.Step() == 0);
+  CHECK(second.Model().name[0] == 0);
+}
+
+TEST_CASE("Rename screen reports its return after sliding closed",
+          "[menu-files][menu][menu-rename][menu-screen]") {
+  FakeHost host;
+  rename::Screen screen{static_cast<std::uint8_t>(rename::ScreenStep::kClose)};
+  screen.Model().animation_step = 10;
+
+  CHECK(screen.Update(host) == rename::ScreenFrame::kReturnedToWeaponMenu);
+  CHECK(screen.Step() == static_cast<std::uint8_t>(rename::ScreenStep::kOpen));
+  CHECK(host.menu_returns == 1);
 }
 
 TEST_CASE("Rename retires the MENU8.PRG naming module symbols",
