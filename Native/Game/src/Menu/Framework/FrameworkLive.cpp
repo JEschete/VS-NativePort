@@ -374,6 +374,8 @@ OwnedScreen<VS::Menu::Setup::Session> setupScreen;
 OwnedScreen<VS::Menu::container::TransferScreenState> containerScreen;
 // The loot screen's nested controllers last while MENUB.PRG stays loaded.
 OwnedScreen<Loot::LootControllers> lootScreen;
+// The score screen's controller state lasts while MENU9.PRG stays loaded.
+OwnedScreen<Score::GazetteScreenInstance> scoreScreen;
 
 bool ReleaseMapScreenOwner() {
   map::MapScreenInstance* const current = mapScreen.Get();
@@ -444,6 +446,7 @@ void DestroyOwnedScreensExceptMap() {
   setupScreen.Destroy();
   containerScreen.Destroy();
   lootScreen.Destroy();
+  scoreScreen.Destroy();
   DestroyManualScreen();
   DestroyDataMenuScreen();
   DestroyGameOverScreen();
@@ -461,6 +464,16 @@ int RunOwnedContainerSaveScreen(char& state) {
     DestroyContainerSaveScreen();
   }
   return result;
+}
+
+// Unlike the container-save screen, the score screen keeps its state after it
+// exits; only a completed MENU9.PRG load or teardown destroys it.
+int RunOwnedScoreScreen(std::uint8_t& phase) {
+  Score::GazetteScreenInstance* current = scoreScreen.Get();
+  if (current == nullptr) {
+    current = &scoreScreen.Enter();
+  }
+  return Score::UpdateLiveOwnedGazetteScreen(phase, *current);
 }
 
 // The item lists' blocks and their entry counts.
@@ -658,6 +671,7 @@ void ResetLoadedSubmenu(int lba) {
                            "enemy-preview cleanup refused before MENU9 reload");
         std::abort();
       }
+      scoreScreen.Destroy();
       VS::Boot::ResetMenu9Statics();
       break;
     case Locate("MENU/MENUB.PRG").lba:
@@ -1357,7 +1371,7 @@ class LiveHost final : public Host {
         return result;
       }
       case Submenu::kScore:
-        return VS::Menu::Score::UpdateLiveGazetteScreen(bytes);
+        return RunOwnedScoreScreen(*bytes);
       case Submenu::kManual: {
         ManualScreenInstance* current = manualScreen.Get();
         if (current == nullptr) {
@@ -1779,6 +1793,9 @@ VS::Menu::container::TransferScreenState* LiveContainerScreen() {
   return containerScreen.Get();
 }
 VS::Menu::Loot::LootControllers* LiveLootScreen() { return lootScreen.Get(); }
+VS::Menu::Score::GazetteScreenInstance* LiveScoreScreen() {
+  return scoreScreen.Get();
+}
 
 bool DrainLiveMapScreen() { return DrainMapScreenOwner(); }
 

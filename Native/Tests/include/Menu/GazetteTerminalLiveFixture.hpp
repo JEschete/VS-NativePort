@@ -27,6 +27,7 @@
 #include "Field/MapProgress.hpp"
 #include "Field/RoomRenderingLiveState.hpp"
 #include "Input/ControllerLiveState.hpp"
+#include "Menu/Framework/FrameworkLive.hpp"
 #include "Menu/Framework/Menus.hpp"
 #include "Menu/GazetteStatisticsLiveFixture.hpp"
 #include "Menu/Score/Encyclopedia.hpp"
@@ -188,6 +189,7 @@ class TerminalFixture
     if (!score::ResetLiveGazetteTerminalModuleState()) {
       throw std::runtime_error("terminal fixture could not reset its owner");
     }
+    fw::DestroyLiveMenuScreens();
     fw::ResetLiveMainMenuStatics();
     score::ResetGazetteRowsLive();
     VS::Menu::Framework::itemsText = nullptr;
@@ -204,6 +206,7 @@ class TerminalFixture
     Input();
   }
   ~TerminalFixture() {
+    fw::DestroyLiveMenuScreens();
     if (VS::Menu::Framework::itemsText != nullptr) {
       static_cast<void>(fw::CloseLiveRowsAndRememberCursor());
     }

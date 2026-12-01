@@ -2,6 +2,7 @@
 
 #include "Menu/Container/ContainerListTransfer.hpp"
 #include "Menu/Loot/LootTerminal.hpp"
+#include "Menu/Score/GazetteTerminal.hpp"
 #include "Menu/Setup/SetupLive.hpp"
 
 // The framework-owned screens (Screen.hpp) whose state outlives a visit, as
@@ -14,4 +15,6 @@ namespace VS::Menu::Framework {
 [[nodiscard]] VS::Menu::container::TransferScreenState* LiveContainerScreen();
 // The loot screen's nested controllers (MENUB.PRG).
 [[nodiscard]] VS::Menu::Loot::LootControllers* LiveLootScreen();
+// The score screen's controller state (MENU9.PRG).
+[[nodiscard]] VS::Menu::Score::GazetteScreenInstance* LiveScoreScreen();
 }  // namespace VS::Menu::Framework

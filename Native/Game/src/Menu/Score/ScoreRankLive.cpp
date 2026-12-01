@@ -14,6 +14,7 @@
 #include "Field/MapProgress.hpp"
 #include "Input/ControllerLiveState.hpp"
 #include "Legacy/Psx.hpp"
+#include "Menu/Score/GazetteTerminal.hpp"
 #include "Menu/Score/Records.hpp"
 #include "Menu/Score/ScoreRank.hpp"
 #include "Menu/Score/ScoreScreen.hpp"
@@ -55,7 +56,15 @@ bool IsSet(std::uint8_t flag) { return flag != 0; }
 
 class LiveProgressHost final : public ProgressHost {
  public:
+  LiveProgressHost() = default;
+  explicit LiveProgressHost(GazetteState& menu) : menu_(&menu) {}
+
   void ResetScreen() override {
+    if (menu_ != nullptr) {
+      menu_->phase = GazettePhase::kInitialize;
+      menu_->hide_ui = 0;
+      return;
+    }
     menuState = 0;
     hideUi = 0;
   }
@@ -73,6 +82,9 @@ class LiveProgressHost final : public ProgressHost {
                                        &scratch->camera.angles.vx,
                                        sizeof cameraAnglesBackup);
   }
+
+ private:
+  GazetteState* menu_ = nullptr;
 };
 
 ProgressWorld ReadLiveProgressWorld() {
@@ -92,6 +104,24 @@ ProgressWorld ReadLiveProgressWorld() {
   world.conditions = ReadLiveTitleConditions();
   world.record = ReadLiveScoreRecord();
   return world;
+}
+
+void RunLiveProgress(LiveProgressHost& host) {
+  ProgressWorld world = ReadLiveProgressWorld();
+  const ScoreScreenProgress progress = CalculateProgress(world, host);
+
+  VS::State::roomVisitProgress.room_flags[1] =
+      static_cast<int>(world.room_flags[1]);
+  mapCompletion = progress.map_completion;
+  openedChestCount = progress.opened_chest_count;
+  clearCount = progress.clear_count;
+  VS::State::scoreData.map_completion = world.record.map_completion;
+  VS::State::scoreData.opened_chest_count = world.record.opened_chest_count;
+  VS::State::scoreData.titles = static_cast<int>(world.record.titles);
+  VS::Menu::Score::score = progress.score;
+  if (progress.rank.has_value()) {
+    characterRank = *progress.rank;
+  }
 }
 }  // namespace
 
@@ -163,22 +193,14 @@ void DetermineLiveRiskbreakerRank() {
 // decomp: MENU9.PRG calculateProgress (src/MENU/MENU9.PRG/238.c:425; was
 // _calculateProgress).
 int CalculateLiveProgress() {
-  ProgressWorld world = ReadLiveProgressWorld();
   LiveProgressHost host;
-  const ScoreScreenProgress progress = CalculateProgress(world, host);
+  RunLiveProgress(host);
+  return 1;
+}
 
-  VS::State::roomVisitProgress.room_flags[1] =
-      static_cast<int>(world.room_flags[1]);
-  mapCompletion = progress.map_completion;
-  openedChestCount = progress.opened_chest_count;
-  clearCount = progress.clear_count;
-  VS::State::scoreData.map_completion = world.record.map_completion;
-  VS::State::scoreData.opened_chest_count = world.record.opened_chest_count;
-  VS::State::scoreData.titles = static_cast<int>(world.record.titles);
-  VS::Menu::Score::score = progress.score;
-  if (progress.rank.has_value()) {
-    characterRank = *progress.rank;
-  }
+int CalculateLiveProgressFor(GazetteState& menu) {
+  LiveProgressHost host(menu);
+  RunLiveProgress(host);
   return 1;
 }
 }  // namespace VS::Menu::Score

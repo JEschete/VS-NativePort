@@ -20,4 +20,9 @@ void CalculateLiveScore();
 void DetermineLiveRiskbreakerRank();
 // _calculateProgress: always returns 1.
 int CalculateLiveProgress();
+struct GazetteState;
+// The framework-owned score screen's _calculateProgress: its screen reset
+// (the phase and hidden UI) applies to `menu` instead of the module's
+// statics.
+int CalculateLiveProgressFor(GazetteState& menu);
 }  // namespace VS::Menu::Score

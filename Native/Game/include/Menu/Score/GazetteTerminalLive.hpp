@@ -5,6 +5,7 @@
 #include <string_view>
 
 #include "Menu/Score/GazetteEncyclopedia.hpp"
+#include "Menu/Score/GazetteTerminal.hpp"
 
 namespace VS::Menu::Score {  // NOLINT(readability-identifier-naming)
 // MENU9's terminal entries. The encyclopedia owns native catalog/text
@@ -19,6 +20,13 @@ void RenderLiveEnemyViewer(int step, int transition);
 void DrawLiveEnemyNavigation(int direction);
 int UpdateLiveGazette();
 int UpdateLiveGazetteScreen(std::uint8_t* phase);
+
+// The menu framework's score screen: vs_menu9_exec and menuInput on `owned`
+// instead of the module's statics and MENU9.PRG's state globals, which it
+// leaves untouched. BATTLE's cursor memory and the native bestiary snapshot
+// are shared with the registered entries.
+int UpdateLiveOwnedGazetteScreen(std::uint8_t& phase,
+                                 GazetteScreenInstance& owned);
 
 // Releases the native snapshot and any frame-owned text. The separate model
 // preview owner must still be cancelled before its compatibility heap resets.

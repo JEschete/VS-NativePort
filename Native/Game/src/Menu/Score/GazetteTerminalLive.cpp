@@ -304,6 +304,9 @@ class LiveEnemyNavigationHost final : public EnemyNavigationHost {
 
 class LiveEnemyViewerHost final : public EnemyViewerHost {
  public:
+  explicit LiveEnemyViewerHost(const ViewerCameraSettings& camera)
+      : camera_(camera) {}
+
   Framework::MenuRow& CreateNativeRow(const Framework::RowPlacement& placement,
                                       std::string_view id) override {
     return NativeRow(placement, id, true);
@@ -317,8 +320,9 @@ class LiveEnemyViewerHost final : public EnemyViewerHost {
     Render::SetLiveProjectionScreenOffset({offset.x, offset.y});
   }
   Core::Math::Transform3 BuildCamera() override {
+    // The matrix round trip of _buildCameraMatrix's MATRIX output.
     MATRIX matrix{};
-    BuildLiveViewerCamera(&matrix);
+    Core::Math::StoreTransform(matrix, BuildLiveViewerCameraFrom(camera_));
     return Core::Math::TransformOf(matrix);
   }
   void DrawPreview(const Core::Math::Transform3& camera) override {
@@ -357,6 +361,9 @@ class LiveEnemyViewerHost final : public EnemyViewerHost {
     DrawLiveGradientPanel(rect.x, rect.y, rect.width, rect.height, gradient);
   }
   void Refuse(std::string_view reason) override { Score::Refuse(reason); }
+
+ private:
+  ViewerCameraSettings camera_;
 };
 
 GazetteState ReadState() {
@@ -483,13 +490,70 @@ bool FinishRead() {
   return true;
 }
 
+// The bodies of the registered enemy-list entries, which read the module's
+// state; the framework-owned screen passes its own.
+void ShowEnemyDescriptionFor(std::int16_t selected) {
+  EnemyRows enemies;
+  LiveEnemyListHost host;
+  if (!ReadEnemies(enemies)) {
+    Refuse("enemy description without an active native bestiary");
+    return;
+  }
+  static_cast<void>(ShowEnemyDescription(enemies, selected, {}, host));
+}
+
+void RenderEnemyListWith(int step, const GazetteRecordCursor& cursor,
+                         GazetteRecordAnimation& animation) {
+  EnemyRows enemies;
+  if (!ReadEnemies(enemies)) {
+    Refuse("enemy menu without an active native bestiary");
+    return;
+  }
+  LiveEnemyListHost host;
+  if (RenderEnemyList(enemies, cursor, step, animation, {}, {}, host)) {
+    StoreEnemies(enemies, false);
+    QueueEnemyText();
+  }
+}
+
+void RenderEnemyViewerWith(const GazetteState& state, int step,
+                           int transition) {
+  EnemyRows enemies;
+  if (state.hide_ui == 0 && !ReadEnemies(enemies)) {
+    Refuse("viewer UI without an active native bestiary");
+    return;
+  }
+  LiveEnemyViewerHost host(state.camera);
+  static_cast<void>(RenderEnemyViewer(
+      enemies,
+      {state.selected_enemy, step, transition, state.hide_ui != 0,
+       state.rotation_color, state.zoom_color},
+      host));
+  QueueEnemyText();
+}
+
+void DrawEnemyNavigationWith(int direction, const GazetteState& state) {
+  LiveEnemyNavigationHost host;
+  if (!DrawEnemyNavigation(direction, state.navigation_step, state.hide_ui != 0,
+                           host)) {
+    Refuse("enemy navigation direction or primitive/ordering capacity");
+  }
+}
+
 class LiveGazetteHost final : public GazetteHost {
  public:
-  LiveGazetteHost(GazetteState& state, GazetteCursorMemory& cursor)
-      : state_(state), cursor_(cursor) {}
+  // `publish_state` keeps the MENU9.PRG globals in step with `state` for the
+  // registered entries, which read them; the framework-owned screen passes
+  // its state to them directly.
+  LiveGazetteHost(GazetteState& state, GazetteCursorMemory& cursor,
+                  GazetteRecordAnimation& animation, bool publish_state)
+      : state_(state),
+        cursor_(cursor),
+        animation_(animation),
+        publish_state_(publish_state) {}
 
   void Publish() {
-    WriteState(state_);
+    if (publish_state_) WriteState(state_);
     WriteCursor(cursor_);
   }
   void SetBackgroundPriority(int offset, int brightness) override {
@@ -555,7 +619,7 @@ class LiveGazetteHost final : public GazetteHost {
   }
   void DrawOverview(std::int32_t step) override {
     Publish();
-    RenderLiveOverview(step);
+    RenderLiveOverviewWith(step, state_.camera);
   }
   void ReleaseAshleyPreview() override {
     Publish();
@@ -607,7 +671,7 @@ class LiveGazetteHost final : public GazetteHost {
         RenderLiveTimeTrialRecords(step);
         break;
       case GazettePage::kEnemies:
-        RenderLiveEnemyList(step);
+        RenderEnemyListWith(step, cursor_.enemies, animation_);
         break;
     }
   }
@@ -658,11 +722,11 @@ class LiveGazetteHost final : public GazetteHost {
   }
   void ShowEnemyDescription(std::int32_t selected) override {
     Publish();
-    if (selected != selectedEnemy) {
+    if (selected != state_.selected_enemy) {
       Refuse("enemy description selection was not published");
       return;
     }
-    ShowLiveEnemyDescription();
+    ShowEnemyDescriptionFor(state_.selected_enemy);
   }
   bool ShowListDescription(std::int32_t selected) override {
     Publish();
@@ -680,20 +744,41 @@ class LiveGazetteHost final : public GazetteHost {
   }
   void DrawNavigation(int direction) override {
     Publish();
-    DrawLiveEnemyNavigation(direction);
+    DrawEnemyNavigationWith(direction, state_);
   }
   void DrawViewer(std::int32_t step, std::int32_t transition) override {
     Publish();
-    RenderLiveEnemyViewer(step, transition);
+    RenderEnemyViewerWith(state_, step, transition);
   }
   void Refuse(std::string_view reason) override { Score::Refuse(reason); }
 
  private:
   GazetteState& state_;
   GazetteCursorMemory& cursor_;
+  GazetteRecordAnimation& animation_;
+  bool publish_state_;
   EnemyRows enemies_{};
   std::array<std::uint8_t, kTimeTrialCount> delays_{};
 };
+
+// menuInput's frame on `state` and `animation`.
+std::int32_t RunGazette(GazetteState& state, GazetteRecordAnimation& animation,
+                        bool publish_state) {
+  auto cursor = ReadCursor();
+  LiveGazetteHost host(state, cursor, animation, publish_state);
+  const GazetteInput input{
+      static_cast<std::uint32_t>(VS::Input::buttonsPressed),
+      static_cast<std::uint32_t>(VS::Input::buttonRepeat),
+      static_cast<std::uint32_t>(VS::Input::previousButtons),
+      static_cast<std::uint32_t>(VS::Input::releasedButtons),
+      VS::Input::stickPosBuf.l_stick_x,
+      VS::Input::stickPosBuf.l_stick_y,
+      VS::Input::stickPosBuf.r_stick_x,
+      VS::Input::stickPosBuf.r_stick_y};
+  const auto result = UpdateGazette(state, cursor, input, host);
+  host.Publish();
+  return result.value_or(0);
+}
 
 GazetteScreenEnvironment ReadScreenEnvironment() {
   return {VS::Battle::hudSlideOffset, VS::Menu::Framework::backgroundFadeStep,
@@ -710,15 +795,18 @@ void WriteScreenEnvironment(const GazetteScreenEnvironment& environment) {
 
 class LiveScreenHost final : public GazetteScreenHost {
  public:
-  explicit LiveScreenHost(GazetteScreenEnvironment& environment)
-      : environment_(environment) {}
+  // A null `owned` runs the registered entries on the module's state.
+  LiveScreenHost(GazetteScreenEnvironment& environment,
+                 GazetteScreenInstance* owned)
+      : environment_(environment), owned_(owned) {}
   void SetBackgroundFade(bool enabled) override {
     Publish();
     Framework::SetLiveBackgroundFade(enabled ? 1 : 0);
   }
   std::int32_t CalculateProgress() override {
     Publish();
-    return CalculateLiveProgress();
+    return owned_ != nullptr ? CalculateLiveProgressFor(owned_->menu)
+                             : CalculateLiveProgress();
   }
   void SetFieldRendering(bool enabled) override {
     Publish();
@@ -734,7 +822,10 @@ class LiveScreenHost final : public GazetteScreenHost {
   }
   std::int32_t UpdateMenu() override {
     Publish();
-    const auto result = UpdateLiveGazette();
+    const auto result =
+        owned_ != nullptr
+            ? RunGazette(owned_->menu, owned_->enemy_animation, false)
+            : UpdateLiveGazette();
     environment_ = ReadScreenEnvironment();
     return result;
   }
@@ -754,20 +845,13 @@ class LiveScreenHost final : public GazetteScreenHost {
  private:
   void Publish() { WriteScreenEnvironment(environment_); }
   GazetteScreenEnvironment& environment_;
+  GazetteScreenInstance* owned_;
 };
 }  // namespace
 
 // decomp: setEnemyDescription (src/MENU/MENU9.PRG/238.c:1419; was
 // _setEnemyDescription).
-void ShowLiveEnemyDescription() {
-  EnemyRows enemies;
-  LiveEnemyListHost host;
-  if (!ReadEnemies(enemies)) {
-    Refuse("enemy description without an active native bestiary");
-    return;
-  }
-  static_cast<void>(ShowEnemyDescription(enemies, selectedEnemy, {}, host));
-}
+void ShowLiveEnemyDescription() { ShowEnemyDescriptionFor(selectedEnemy); }
 
 // decomp: renderEnemyNo (src/MENU/MENU9.PRG/238.c:1883; was _renderEnemyNo).
 void DrawLiveEnemyNumber(int x, int y, int number, int dimmed) {
@@ -798,64 +882,25 @@ void InitializeLiveEnemyList() {
 // decomp: renderEnemyMenu (src/MENU/MENU9.PRG/238.c:1977; was
 // _renderEnemyMenu).
 void RenderLiveEnemyList(int step) {
-  EnemyRows enemies;
-  if (!ReadEnemies(enemies)) {
-    Refuse("enemy menu without an active native bestiary");
-    return;
-  }
-  LiveEnemyListHost host;
-  if (RenderEnemyList(enemies, ReadCursor().enemies, step, enemyAnimation, {},
-                      {}, host)) {
-    StoreEnemies(enemies, false);
-    QueueEnemyText();
-  }
+  RenderEnemyListWith(step, ReadCursor().enemies, enemyAnimation);
 }
 
 // decomp: renderEnemyDetailScreen (src/MENU/MENU9.PRG/238.c:2074; was
 // _renderEnemyDetailScreen).
 void RenderLiveEnemyViewer(int step, int transition) {
-  EnemyRows enemies;
-  if (hideUi == 0 && !ReadEnemies(enemies)) {
-    Refuse("viewer UI without an active native bestiary");
-    return;
-  }
-  LiveEnemyViewerHost host;
-  static_cast<void>(
-      RenderEnemyViewer(enemies,
-                        {selectedEnemy, step, transition, hideUi != 0,
-                         static_cast<std::uint32_t>(rotationColor),
-                         static_cast<std::uint32_t>(zoomColor)},
-                        host));
-  QueueEnemyText();
+  RenderEnemyViewerWith(ReadState(), step, transition);
 }
 
 // decomp: renderEnemyNavigation (src/MENU/MENU9.PRG/238.c:2785; was
 // _renderEnemyNavigation).
 void DrawLiveEnemyNavigation(int direction) {
-  LiveEnemyNavigationHost host;
-  if (!DrawEnemyNavigation(direction, enemyNavigationState, hideUi != 0,
-                           host)) {
-    Refuse("enemy navigation direction or primitive/ordering capacity");
-  }
+  DrawEnemyNavigationWith(direction, ReadState());
 }
 
 // decomp: menuInput (src/MENU/MENU9.PRG/238.c:553; was _menuInput).
 int UpdateLiveGazette() {
   auto state = ReadState();
-  auto cursor = ReadCursor();
-  LiveGazetteHost host(state, cursor);
-  const GazetteInput input{
-      static_cast<std::uint32_t>(VS::Input::buttonsPressed),
-      static_cast<std::uint32_t>(VS::Input::buttonRepeat),
-      static_cast<std::uint32_t>(VS::Input::previousButtons),
-      static_cast<std::uint32_t>(VS::Input::releasedButtons),
-      VS::Input::stickPosBuf.l_stick_x,
-      VS::Input::stickPosBuf.l_stick_y,
-      VS::Input::stickPosBuf.r_stick_x,
-      VS::Input::stickPosBuf.r_stick_y};
-  const auto result = UpdateGazette(state, cursor, input, host);
-  host.Publish();
-  return result.value_or(0);
+  return RunGazette(state, enemyAnimation, true);
 }
 
 // decomp: vs_menu9_exec (src/MENU/MENU9.PRG/238.c:276).
@@ -865,9 +910,19 @@ int UpdateLiveGazetteScreen(std::uint8_t* phase) {
     return 0;
   }
   auto environment = ReadScreenEnvironment();
-  LiveScreenHost host(environment);
+  LiveScreenHost host(environment, nullptr);
   const auto result =
       UpdateGazetteScreen(*phase, screenState, environment, host);
+  WriteScreenEnvironment(environment);
+  return result;
+}
+
+int UpdateLiveOwnedGazetteScreen(std::uint8_t& phase,
+                                 GazetteScreenInstance& owned) {
+  auto environment = ReadScreenEnvironment();
+  LiveScreenHost host(environment, &owned);
+  const auto result =
+      UpdateGazetteScreen(phase, owned.screen, environment, host);
   WriteScreenEnvironment(environment);
   return result;
 }

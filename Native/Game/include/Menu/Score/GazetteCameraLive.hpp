@@ -4,6 +4,7 @@
 #include <cstdint>
 
 #include "Legacy/Psx.hpp"
+#include "Menu/Score/GazetteCamera.hpp"
 
 // Binds the gazette camera and panels (GazetteCamera.hpp) to the frame's
 // primitive buffer and scene ordering table (VS::Render::FrameScratchpad(),
@@ -26,6 +27,14 @@ void DrawLiveGradientPanel(int x, int y, int width, int height, int gradient);
 void DrawLiveFooterBackground(int top);
 void RenderLiveOverview(int animation_step);
 void DrawLiveViewerEdgeFade();
+
+// The framework-owned score screen's forms of BuildLiveViewerCamera and
+// RenderLiveOverview: the viewer camera comes from `settings` instead of the
+// module's camera globals.
+Core::Math::Transform3 BuildLiveViewerCameraFrom(
+    const ViewerCameraSettings& settings);
+void RenderLiveOverviewWith(int animation_step,
+                            const ViewerCameraSettings& camera);
 
 // Inputs the binding refused since start-up.
 [[nodiscard]] std::uint64_t LiveGazetteCameraRefusals() noexcept;

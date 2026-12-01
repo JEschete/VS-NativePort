@@ -185,6 +185,14 @@ struct GazetteScreenEnvironment {
   std::uint8_t hide_menu = 0;
 };
 
+// The score screen's controller state: vs_menu9_exec's, menuInput's and the
+// enemy list animation's statics, which last while MENU9.PRG stays loaded.
+struct GazetteScreenInstance {
+  GazetteScreenState screen{};
+  GazetteState menu{};
+  GazetteRecordAnimation enemy_animation{};
+};
+
 class GazetteScreenHost {
  public:
   virtual ~GazetteScreenHost() = default;

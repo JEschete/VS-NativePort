@@ -155,13 +155,9 @@ void StoreCameraVector(VECTOR& vector, const CameraVector& words) {
 
 // The viewer camera from the score screen's settings; the frame camera's
 // position and angles take its eye and angles, their pads untouched.
-Core::Math::Transform3 BuildAndStoreViewerCamera() {
-  const ViewerCamera camera =
-      BuildViewerCamera({.pitch = cameraAngles.vx,
-                         .yaw = cameraAngles.vy,
-                         .roll = cameraAngles.vz,
-                         .distance = cameraDistance,
-                         .height_offset = cameraHeightOffset});
+Core::Math::Transform3 BuildAndStoreViewerCamera(
+    const ViewerCameraSettings& settings) {
+  const ViewerCamera camera = BuildViewerCamera(settings);
   VS::Render::Camera& frame_camera = VS::Render::FrameScratchpad().camera;
   frame_camera.position.vx = camera.position.x;
   frame_camera.position.vy = camera.position.y;
@@ -172,8 +168,19 @@ Core::Math::Transform3 BuildAndStoreViewerCamera() {
   return camera.view;
 }
 
+ViewerCameraSettings ModuleCameraSettings() {
+  return {.pitch = cameraAngles.vx,
+          .yaw = cameraAngles.vy,
+          .roll = cameraAngles.vz,
+          .distance = cameraDistance,
+          .height_offset = cameraHeightOffset};
+}
+
 class LiveOverviewHost final : public OverviewHost {
  public:
+  explicit LiveOverviewHost(const ViewerCameraSettings& camera)
+      : camera_(camera) {}
+
   void DrawViewerEdgeFade() override { DrawEdgeFade(); }
   ProjectionOffset GetProjectionOffset() override {
     const VS::Render::ScreenOffset offset =
@@ -185,7 +192,7 @@ class LiveOverviewHost final : public OverviewHost {
         VS::Render::ScreenOffset{.x = offset.x, .y = offset.y});
   }
   Core::Math::Transform3 BuildViewerCamera() override {
-    return BuildAndStoreViewerCamera();
+    return BuildAndStoreViewerCamera(camera_);
   }
   void DrawActorPreview(const Core::Math::Transform3& camera) override {
     MATRIX matrix{};
@@ -210,6 +217,9 @@ class LiveOverviewHost final : public OverviewHost {
     DrawPanel(rect, gradient);
   }
   void DrawFooterBackground(std::int32_t top) override { DrawFooter(top); }
+
+ private:
+  ViewerCameraSettings camera_;
 };
 }  // namespace
 
@@ -233,7 +243,13 @@ void BuildLiveViewerCamera(MATRIX* camera_matrix) {
     Refuse("null viewer camera matrix");
     return;
   }
-  Core::Math::StoreTransform(*camera_matrix, BuildAndStoreViewerCamera());
+  Core::Math::StoreTransform(*camera_matrix,
+                             BuildAndStoreViewerCamera(ModuleCameraSettings()));
+}
+
+Core::Math::Transform3 BuildLiveViewerCameraFrom(
+    const ViewerCameraSettings& settings) {
+  return BuildAndStoreViewerCamera(settings);
 }
 
 // decomp: MENU9.PRG renderEnemyInfoBg (src/MENU/MENU9.PRG/238.c:1557; was
@@ -259,7 +275,12 @@ void DrawLiveFooterBackground(int top) { DrawFooter(top); }
 // decomp: MENU9.PRG renderTopMenu (src/MENU/MENU9.PRG/238.c:1684; was
 // _renderTopMenu)
 void RenderLiveOverview(int animation_step) {
-  LiveOverviewHost host;
+  RenderLiveOverviewWith(animation_step, ModuleCameraSettings());
+}
+
+void RenderLiveOverviewWith(int animation_step,
+                            const ViewerCameraSettings& camera) {
+  LiveOverviewHost host(camera);
   RenderOverview(host, animation_step, VS::Menu::Score::score);
 }
 

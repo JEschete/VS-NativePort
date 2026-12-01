@@ -12,10 +12,14 @@
 #include "Boot/SessionLive.hpp"
 #include "Content/DiscLayout.hpp"
 #include "Event/ScriptVmLiveState.hpp"
+#include "Menu/Framework/FrameworkLive.hpp"
+#include "Menu/Framework/OwnedScreensLive.hpp"
 #include "Menu/GameClearLifecycleLiveFixture.hpp"
 #include "Menu/GazetteTerminalLiveFixture.hpp"
 #include "Menu/GazetteTerminalPreviewFixture.hpp"
 #include "Menu/OverlayLoadFixture.hpp"
+#include "Menu/Score/GazetteCamera.hpp"
+#include "Render/Render.hpp"
 #include "State/Progress.hpp"
 
 using VS::Content::disc::Locate;
@@ -308,6 +312,100 @@ shared::Sprite DrawEnemyCursor(live::PreviewFixture& fixture) {
   fixture.ResetFrame();
   score::RenderLiveEnemyList(8);
   return fixture.Cursor();
+}
+
+// The framework's score screen, run frame by frame through the production
+// submenu dispatch from vs_menu9_exec's first step.
+struct OwnedScore : live::PreviewFixture {
+  static constexpr std::int32_t kPoisonedPhase = 9;
+  static constexpr std::int32_t kPoisonedDistance = 4321;
+
+  game_clear_live_tests::SavedGlobals<fw::submenuStates> saved;
+  std::uint8_t step = 3;
+
+  OwnedScore() {
+    LoadSourceActor();
+    score::menuState = kPoisonedPhase;
+    score::hideUi = 1;
+    score::cameraDistance = kPoisonedDistance;
+  }
+
+  void Frame() {
+    ResetFrame();
+    content::UpdateLiveDiscQueue();
+    fw::UpdateLiveScreen();
+    fw::submenuStates[kGazetteScreen] = static_cast<char>(step);
+    REQUIRE(fw::RunLiveSubmenu(static_cast<int>(fw::Submenu::kScore),
+                               kGazetteScreen) == 0);
+    step = static_cast<std::uint8_t>(fw::submenuStates[kGazetteScreen]);
+    Input();
+  }
+
+  // Runs frames until the framework's screen reaches `phase`.
+  const score::GazetteScreenInstance& AdvanceTo(score::GazettePhase phase) {
+    for (std::size_t tick = 0; tick < live::kFrameBudget; ++tick) {
+      Frame();
+      const auto* owned = fw::LiveScoreScreen();
+      if (owned != nullptr && owned->menu.phase == phase) return *owned;
+    }
+    throw std::runtime_error("framework score screen did not reach its phase");
+  }
+
+  // MENU9.PRG's state globals still hold what the test put there.
+  static bool ModuleUntouched() {
+    return score::menuState == kPoisonedPhase && score::hideUi == 1 &&
+           score::cameraDistance == kPoisonedDistance;
+  }
+};
+
+// The frame camera holds the viewer camera built from `settings`.
+bool FrameCameraFollows(const score::ViewerCameraSettings& settings) {
+  const score::ViewerCamera expected = score::BuildViewerCamera(settings);
+  const VS::Render::Camera& camera = VS::Render::FrameScratchpad().camera;
+  return camera.position.vx == expected.position.x &&
+         camera.position.vy == expected.position.y &&
+         camera.position.vz == expected.position.z &&
+         camera.angles.vx == expected.angles.x &&
+         camera.angles.vy == expected.angles.y &&
+         camera.angles.vz == expected.angles.z;
+}
+
+TEST_CASE("The framework score screen owns the Gazette controller state",
+          "[gazette-terminal-integration][score-owner][F04156][F02803]") {
+  OwnedScore run;
+  REQUIRE(fw::LiveScoreScreen() == nullptr);
+  const score::GazetteScreenInstance& owned =
+      run.AdvanceTo(score::GazettePhase::kOverview);
+  run.Frame();
+  CHECK(owned.menu.animation_step == 1);
+  CHECK(FrameCameraFollows(owned.menu.camera));
+  CHECK(OwnedScore::ModuleUntouched());
+  CHECK(run.step == 6);
+  CHECK(fw::LiveScoreScreen() == &owned);
+  CHECK(run.GuardsIntact());
+}
+
+TEST_CASE("The framework score screen lasts while MENU9.PRG stays loaded",
+          "[gazette-terminal-integration][score-owner][F04156]") {
+  OwnedScore run;
+  const score::GazetteScreenInstance& owned =
+      run.AdvanceTo(score::GazettePhase::kOverview);
+  {
+    menu_overlay_tests::Load other(
+        3, {Locate("MENU/MENU2.PRG").lba, Locate("MENU/MENU2.PRG").size});
+    REQUIRE(other.Complete() == 1);
+  }
+  CHECK(fw::LiveScoreScreen() == &owned);
+  {
+    menu_overlay_tests::Load menu(
+        kGazetteScreen,
+        {Locate("MENU/MENU9.PRG").lba, Locate("MENU/MENU9.PRG").size});
+    REQUIRE(menu.Complete() == 1);
+  }
+  CHECK(fw::LiveScoreScreen() == nullptr);
+  static_cast<void>(run.AdvanceTo(score::GazettePhase::kPrepareOverview));
+  fw::DestroyLiveMenuScreens();
+  CHECK(fw::LiveScoreScreen() == nullptr);
 }
 
 TEST_CASE(

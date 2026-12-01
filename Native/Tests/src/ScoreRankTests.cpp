@@ -16,6 +16,7 @@
 #include "Legacy/Psx.hpp"
 #include "Menu/Results/Results.hpp"
 #include "Menu/Results/ResultsRankLive.hpp"
+#include "Menu/Score/GazetteTerminal.hpp"
 #include "Menu/Score/Records.hpp"
 #include "Menu/Score/ScoreRank.hpp"
 #include "Menu/Score/ScoreRankLive.hpp"
@@ -468,5 +469,21 @@ TEST_CASE("F04157 live progress binds the room chest and score globals",
   CHECK(VS::Battle::menu9CursorMemory.gazette_row == 0);
   CHECK(s::cameraPositionBackup.vy == 1234);
   CHECK(s::cameraAnglesBackup.vz == -56);
+  CHECK(s::score == 200000);
+}
+
+TEST_CASE("The owned score screen's progress resets only its own state",
+          "[score-rank-live][score-owner][F04157]") {
+  const LiveGlobals globals;
+  SetLiveProgressInputs();
+  s::GazetteState menu;
+  menu.phase = s::GazettePhase::kViewer;
+  menu.hide_ui = 1;
+  CHECK(s::CalculateLiveProgressFor(menu) == 1);
+  CHECK(menu.phase == s::GazettePhase::kInitialize);
+  CHECK(menu.hide_ui == 0);
+  CHECK(s::menuState == 7);
+  CHECK(s::hideUi == 1);
+  CHECK(s::mapCompletion == 6);
   CHECK(s::score == 200000);
 }
