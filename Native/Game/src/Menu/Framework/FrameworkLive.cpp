@@ -1303,7 +1303,20 @@ class LiveHost final : public Host {
   }
 
   Render::PacketQueue& Queue(Layer layer) override {
-    return queue_.emplace(Chain(layer));
+    for (QueueSlot& slot : queue_slots_) {
+      if (slot.queue && slot.layer.base == layer.base &&
+          slot.layer.slot == layer.slot) {
+        return *slot.queue;
+      }
+    }
+    const auto empty = std::ranges::find_if(
+        queue_slots_, [](const QueueSlot& slot) { return !slot.queue; });
+    if (empty == queue_slots_.end()) {
+      Refuse("live menu requested too many packet queue layers in one call");
+      std::abort();
+    }
+    empty->layer = layer;
+    return empty->queue.emplace(Chain(layer));
   }
 
   Render::FontStyle& FontStyle() override {
@@ -1407,6 +1420,12 @@ class LiveHost final : public Host {
   }
 
  private:
+  struct QueueSlot {
+    Layer layer{};
+    std::optional<VS::Render::LivePacketQueue> queue;
+  };
+  static constexpr std::size_t kPacketQueueLayerCapacity = 16;
+
   // The ordering table entry a layer links into; null when it lies outside
   // the frame's table.
   [[nodiscard]] std::uint32_t* Chain(Layer layer) const {
@@ -1424,7 +1443,7 @@ class LiveHost final : public Host {
   }
 
   std::uint32_t* caller_chain_;
-  std::optional<VS::Render::LivePacketQueue> queue_;
+  std::array<QueueSlot, kPacketQueueLayerCapacity> queue_slots_{};
 };
 
 // One Live entry: the State loaded from the live variables, the typed call,

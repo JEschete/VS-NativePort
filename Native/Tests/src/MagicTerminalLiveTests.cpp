@@ -26,6 +26,7 @@
 #include "Menu/MagicMenusLive.hpp"
 #include "Menu/MagicTerminalLive.hpp"
 #include "Menu/OverlayLoadFixture.hpp"
+#include "Render/UiPacketsLive.hpp"
 #include "State/StateFlags.hpp"
 
 using VS::Content::disc::Locate;
@@ -229,31 +230,41 @@ SchoolEntry ResolveSchoolEntry(std::size_t school) {
   return reinterpret_cast<SchoolEntry>(address);
 }
 
-void CheckRankPackets(const MagicLiveFixture& fixture) {
-  const void* packet = &fixture.ordering.back();
+struct RankPacketCounts {
   std::size_t glyphs = 0;
   std::size_t arrows = 0;
+};
+
+RankPacketCounts CountRankPackets(const MagicLiveFixture& fixture,
+                                  const void* first_packet) {
+  const void* packet = first_packet;
+  RankPacketCounts counts;
   for (std::size_t visits = 0; packet != nullptr && visits < kPacketLimit;
        ++visits) {
     if (!fixture.Owns(packet)) {
       FAIL("rank drawing linked outside the active frame");
-      return;
+      return counts;
     }
     const auto* words = static_cast<const std::uint32_t*>(packet);
     const auto length = static_cast<const P_TAG*>(packet)->len;
     if (length == kGlyphWords &&
         (words[1] >> VS::Render::kPacketLengthShift) == kRankGlyphCommand) {
-      ++glyphs;
+      ++counts.glyphs;
       CHECK((words[3] >> framework::kHalfwordShift) == kRankClut);
     }
     if (length == kArrowWords) {
-      ++arrows;
+      ++counts.arrows;
     }
     packet = isendprim(packet) ? nullptr : nextPrim(packet);
   }
   CHECK(packet == nullptr);
-  CHECK(glyphs == kExpectedGlyphs);
-  CHECK(arrows == 1);
+  return counts;
+}
+
+void CheckRankPackets(const MagicLiveFixture& fixture) {
+  const auto counts = CountRankPackets(fixture, &fixture.ordering.back());
+  CHECK(counts.glyphs == kExpectedGlyphs);
+  CHECK(counts.arrows == 1);
 }
 }  // namespace
 
@@ -402,6 +413,19 @@ TEST_CASE("Magic framework rank drawing uses the owned screen context",
   REQUIRE(framework::RunLiveSubmenu(
               static_cast<int>(framework::Submenu::kMagic), 0) == 0);
   CheckRankPackets(fixture);
+
+  const auto* text_layer = VS::Render::LiveFrameOrderingEntry(
+      VS::Render::LiveOrderingBase::kOverlay, 0);
+  const auto* icon_layer = VS::Render::LiveFrameOrderingEntry(
+      VS::Render::LiveOrderingBase::kScene, -1);
+  REQUIRE(text_layer != nullptr);
+  REQUIRE(icon_layer != nullptr);
+  const auto text_counts = CountRankPackets(fixture, text_layer);
+  const auto icon_counts = CountRankPackets(fixture, icon_layer);
+  CHECK(text_counts.glyphs == kExpectedGlyphs);
+  CHECK(text_counts.arrows == 0);
+  CHECK(icon_counts.glyphs == kExpectedGlyphs);
+  CHECK(icon_counts.arrows == 1);
 }
 
 TEST_CASE("Warlock rank drawing preserves native packet chains and glyph style",

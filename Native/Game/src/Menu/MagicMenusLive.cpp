@@ -312,22 +312,35 @@ class LiveHost final : public MenuHost {
     }
   }
   std::optional<RankTarget> RankDrawing() override {
-    auto* text =
-        Render::LiveFrameOrderingEntry(Render::LiveOrderingBase::kOverlay, 0);
-    auto* icons =
-        Render::LiveFrameOrderingEntry(Render::LiveOrderingBase::kScene, -1);
     const auto brightness =
         context_ != nullptr
             ? context_->tables.cursor_brightness
             : Bytes(VS::Menu::Framework::cursorBrightnessAnimation);
-    if (text == nullptr || icons == nullptr ||
-        brightness.size() < kBlinkSteps) {
+    if (brightness.size() < kBlinkSteps) {
       return std::nullopt;
     }
-    text_queue_ = Render::LivePacketQueue(text);
-    icon_queue_ = Render::LivePacketQueue(icons);
-    return RankTarget{text_queue_,
-                      icon_queue_,
+    Render::PacketQueue* text_queue = nullptr;
+    Render::PacketQueue* icon_queue = nullptr;
+    if (context_ != nullptr) {
+      text_queue = &context_->host.Queue(
+          {.base = Framework::LayerBase::kOverlay, .slot = 0});
+      icon_queue = &context_->host.Queue(
+          {.base = Framework::LayerBase::kScene, .slot = -1});
+    } else {
+      auto* text =
+          Render::LiveFrameOrderingEntry(Render::LiveOrderingBase::kOverlay, 0);
+      auto* icons =
+          Render::LiveFrameOrderingEntry(Render::LiveOrderingBase::kScene, -1);
+      if (text == nullptr || icons == nullptr) {
+        return std::nullopt;
+      }
+      text_queue_ = Render::LivePacketQueue(text);
+      icon_queue_ = Render::LivePacketQueue(icons);
+      text_queue = &text_queue_;
+      icon_queue = &icon_queue_;
+    }
+    return RankTarget{*text_queue,
+                      *icon_queue,
                       {.widths = VS::Render::compactGlyphWidths,
                        .left_trim = VS::Render::compactGlyphLeftTrim,
                        .indices = VS::Render::compactGlyphIndices},
