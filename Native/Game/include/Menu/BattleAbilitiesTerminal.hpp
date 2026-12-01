@@ -144,6 +144,10 @@ struct AbilityScreenAnimation {
 struct AbilityScreenState {
   std::uint8_t phase = 0;
   AbilityScreenAnimation animation{};
+  AbilityListState chain_list{};
+  AbilityListState defense_list{};
+  AssignmentState assignment{};
+  AbilityRowsState ability_rows{};
   std::uint64_t module_generation = 0;
 };
 

@@ -1114,53 +1114,10 @@ class LiveHost final : public Host {
   }
 
   int RunSubmenu(Submenu submenu, int state_index) override {
-    if (submenu == Submenu::kBreakArts) {
-      // The owned screen runs on this call's typed state, with no callout.
-      const Tables tables = LiveTables();
-      Context ctx{.state = frameworkState, .host = *this, .tables = tables};
-      return break_arts::RunScreen(ctx, breakArtsScreen,
-                                   state_index & kSubmenuStateMask);
-    }
-    if (submenu == Submenu::kOptions) {
-      const Tables tables = LiveTables();
-      Context ctx{.state = frameworkState, .host = *this, .tables = tables};
-      return Options::RunLiveScreen(ctx, optionsScreen,
-                                    state_index & kSubmenuStateMask);
-    }
-    if (submenu == Submenu::kRename) {
-      const Tables tables = LiveTables();
-      Context ctx{.state = frameworkState, .host = *this, .tables = tables};
-      return Rename::RunLiveScreen(ctx, renameScreen,
-                                   state_index & kSubmenuStateMask);
-    }
-    if (submenu == Submenu::kGameOver) {
-      return RunOwnedGameOverScreen(state_index);
-    }
-    if (submenu == Submenu::kMagic) {
-      const auto index =
-          static_cast<std::size_t>(state_index & kSubmenuStateMask);
-      char& entry_state = submenuStates[index];
-      if (entry_state == 0) {
-        magicScreen.Destroy();
-        return 0;
-      }
-      Magic::ScreenState* current = magicScreen.Get();
-      if (current == nullptr) {
-        current = &magicScreen.Enter();
-        current->step = Byte(entry_state);
-      }
-      const Tables tables = LiveTables();
-      Context context{.state = frameworkState, .host = *this, .tables = tables};
-      const int result = Magic::UpdateOwnedScreen(*current, context);
-      if (result != 0) {
-        entry_state = 0;
-        frameworkState.submenu_states[index] = 0;
-        magicScreen.Destroy();
-      }
-      return result;
-    }
-    if (submenu == Submenu::kBattleAbilities) {
-      return RunOwnedBattleAbilitiesScreen(state_index);
+    // Owned paths run before the legacy callout scope below.
+    int owned_result = 0;
+    if (TryRunOwnedSubmenu(submenu, state_index, owned_result)) {
+      return owned_result;
     }
     char& state = submenuStates[state_index & kSubmenuStateMask];
     auto* const bytes = reinterpret_cast<std::uint8_t*>(&state);
@@ -1229,15 +1186,67 @@ class LiveHost final : public Host {
         return Loot::UpdateLiveLootScreen(bytes);
       case Submenu::kContainerSave:
         return RunOwnedContainerSaveScreen(state);
-      case Submenu::kMagic:
-        break;
-      case Submenu::kOptions:
-      case Submenu::kRename:
-      case Submenu::kGameOver:
-      case Submenu::kBreakArts:
+      default:
         break;
     }
     return 0;
+  }
+
+  bool TryRunOwnedSubmenu(Submenu submenu, int state_index, int& result) {
+    if (submenu == Submenu::kBreakArts) {
+      const Tables tables = LiveTables();
+      Context ctx{.state = frameworkState, .host = *this, .tables = tables};
+      result = break_arts::RunScreen(ctx, breakArtsScreen,
+                                     state_index & kSubmenuStateMask);
+      return true;
+    }
+    if (submenu == Submenu::kOptions) {
+      const Tables tables = LiveTables();
+      Context ctx{.state = frameworkState, .host = *this, .tables = tables};
+      result = Options::RunLiveScreen(ctx, optionsScreen,
+                                      state_index & kSubmenuStateMask);
+      return true;
+    }
+    if (submenu == Submenu::kRename) {
+      const Tables tables = LiveTables();
+      Context ctx{.state = frameworkState, .host = *this, .tables = tables};
+      result = Rename::RunLiveScreen(ctx, renameScreen,
+                                     state_index & kSubmenuStateMask);
+      return true;
+    }
+    if (submenu == Submenu::kGameOver) {
+      result = RunOwnedGameOverScreen(state_index);
+      return true;
+    }
+    if (submenu == Submenu::kMagic) {
+      const auto index =
+          static_cast<std::size_t>(state_index & kSubmenuStateMask);
+      char& entry_state = submenuStates[index];
+      if (entry_state == 0) {
+        magicScreen.Destroy();
+        result = 0;
+        return true;
+      }
+      Magic::ScreenState* current = magicScreen.Get();
+      if (current == nullptr) {
+        current = &magicScreen.Enter();
+        current->step = Byte(entry_state);
+      }
+      const Tables tables = LiveTables();
+      Context context{.state = frameworkState, .host = *this, .tables = tables};
+      result = Magic::UpdateOwnedScreen(*current, context);
+      if (result != 0) {
+        entry_state = 0;
+        frameworkState.submenu_states[index] = 0;
+        magicScreen.Destroy();
+      }
+      return true;
+    }
+    if (submenu == Submenu::kBattleAbilities) {
+      result = RunOwnedBattleAbilitiesScreen(state_index);
+      return true;
+    }
+    return false;
   }
 
   void DestroyScreens() override {

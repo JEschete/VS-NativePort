@@ -67,6 +67,19 @@ std::span<std::uint8_t> LearnedActions(AbilityKind kind) {
                                      : std::span(unlockedDefenseAbilities);
 }
 
+AbilityRowsState LiveAbilityRowsState() {
+  return {.count = menuAbilityCount,
+          .menu_state = abilityMenuState,
+          .type = static_cast<AbilityMenuType>(selectedAbilityType),
+          .cursor = {.highlighted = highlightedAbility, .first = firstAbility}};
+}
+
+void StoreLiveAbilityRowsState(const AbilityRowsState& state) {
+  abilityMenuState = state.menu_state;
+  highlightedAbility = state.cursor.highlighted;
+  firstAbility = static_cast<std::uint8_t>(state.cursor.first);
+}
+
 char* MenuText(std::size_t offset) {
   if (offset >= std::size(battleAbilityStrings)) {
     Refuse("ability terminal text offset outside its table");
@@ -204,6 +217,9 @@ class LiveAssignmentHost final : public AssignmentHost {
 
 class LiveListHost final : public AbilityListHost {
  public:
+  explicit LiveListHost(AbilityScreenState* screen_state = nullptr)
+      : screen_state_(screen_state) {}
+
   void Refuse(std::string_view reason) override {
     BattleAbilities::Refuse(reason);
   }
@@ -253,11 +269,25 @@ class LiveListHost final : public AbilityListHost {
                                                ? AbilityMenuType::kChain
                                                : AbilityMenuType::kDefense),
                           text);
+    if (screen_state_ != nullptr) {
+      screen_state_->ability_rows = LiveAbilityRowsState();
+      screen_state_->assignment = {};
+    }
   }
-  int UpdateAssignments() override { return LiveUpdateAssignments(); }
+  int UpdateAssignments() override {
+    if (screen_state_ == nullptr) return LiveUpdateAssignments();
+    LiveAssignmentHost host;
+    const int result = VS::Menu::BattleAbilities::UpdateAssignments(
+        screen_state_->ability_rows, screen_state_->assignment, host);
+    StoreLiveAbilityRowsState(screen_state_->ability_rows);
+    return result;
+  }
   void ClearAbilityRows() override {
     Framework::ClearLiveMenuExcept(kPreservedCategory);
   }
+
+ private:
+  AbilityScreenState* screen_state_;
 };
 
 class LivePointsHost final : public UnlockPointsHost {
@@ -288,6 +318,9 @@ class LivePointsHost final : public UnlockPointsHost {
 
 class LiveScreenHost final : public AbilityScreenHost {
  public:
+  explicit LiveScreenHost(AbilityScreenState* screen_state = nullptr)
+      : screen_state_(screen_state) {}
+
   void Refuse(std::string_view reason) override {
     BattleAbilities::Refuse(reason);
   }
@@ -347,9 +380,17 @@ class LiveScreenHost final : public AbilityScreenHost {
   }
   int SelectedCategory() override { return Framework::LiveSelectedRow(); }
   int UpdateAbilityList(AbilityKind kind, bool initialize) override {
+    if (screen_state_ == nullptr) {
+      return kind == AbilityKind::kChain
+                 ? LiveUpdateChainAbilityMenu(initialize ? 1 : 0)
+                 : LiveUpdateDefenseAbilityMenu(initialize ? 1 : 0);
+    }
+    LiveListHost host(screen_state_);
     return kind == AbilityKind::kChain
-               ? LiveUpdateChainAbilityMenu(initialize ? 1 : 0)
-               : LiveUpdateDefenseAbilityMenu(initialize ? 1 : 0);
+               ? UpdateChainAbilityMenu(screen_state_->chain_list, host,
+                                        initialize)
+               : UpdateDefenseAbilityMenu(screen_state_->defense_list, host,
+                                          initialize);
   }
   void ClearMenu() override {
     Framework::ClearLiveMenuExcept(Framework::kNoRow);
@@ -373,6 +414,9 @@ class LiveScreenHost final : public AbilityScreenHost {
   void DrawNextUnlockPoints(int x_offset) override {
     LiveDrawNextUnlockPoints(x_offset);
   }
+
+ private:
+  AbilityScreenState* screen_state_;
 };
 }  // namespace
 
@@ -431,21 +475,20 @@ int LiveUpdateAbilityScreen(std::uint8_t* phase) {
     Refuse("ability screen has no state byte");
     return 1;
   }
-  AbilityScreenState state{.phase = *phase,
-                           .animation = screenAnimation,
-                           .module_generation = abilityScreenModuleGeneration};
-  const int result = LiveUpdateOwnedAbilityScreen(state);
-  *phase = state.phase;
-  screenAnimation = state.animation;
-  return result;
+  LiveScreenHost host;
+  return UpdateAbilityScreen(*phase, screenAnimation, host);
 }
 
 int LiveUpdateOwnedAbilityScreen(AbilityScreenState& state) {
   if (state.module_generation != abilityScreenModuleGeneration) {
     state.animation = {};
+    state.chain_list = {};
+    state.defense_list = {};
+    state.assignment = {};
+    state.ability_rows = {};
     state.module_generation = abilityScreenModuleGeneration;
   }
-  LiveScreenHost host;
+  LiveScreenHost host(&state);
   return UpdateAbilityScreen(state.phase, state.animation, host);
 }
 

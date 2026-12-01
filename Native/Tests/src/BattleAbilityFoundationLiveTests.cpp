@@ -298,7 +298,7 @@ TEST_CASE("F02625 actual screen entry creates categories from its caller byte",
   CHECK(VS::Menu::Framework::itemsText != nullptr);
 }
 
-TEST_CASE("F02625 framework submenu owns the ability screen phase",
+TEST_CASE("F02625 framework submenu opens and owns the ability screen",
           "[battle-ability-terminal-live][menu-screen]") {
   LiveTerminalFixture fixture;
   VS::Menu::Framework::shortcutInvoked = 0;
@@ -309,7 +309,15 @@ TEST_CASE("F02625 framework submenu owns the ability screen phase",
   CHECK(VS::Menu::Framework::submenuStates[0] == 5);
   CHECK(VS::Menu::Framework::subMenuRowCount == 2);
   CHECK(VS::Menu::Framework::itemsText != nullptr);
+}
 
+TEST_CASE("F02625 framework submenu exits back to battle",
+          "[battle-ability-terminal-live][menu-screen]") {
+  LiveTerminalFixture fixture;
+  VS::Menu::Framework::shortcutInvoked = 0;
+  VS::Menu::Framework::submenuStates[0] = 3;
+  REQUIRE(framework::RunLiveSubmenu(
+              static_cast<int>(framework::Submenu::kBattleAbilities), 0) == 0);
   fixture.IdleRows();
   VS::Menu::Framework::selectedRow = -3;
   static_cast<void>(framework::CloseLiveRowsAndRememberCursor());
@@ -321,12 +329,45 @@ TEST_CASE("F02625 framework submenu owns the ability screen phase",
               static_cast<int>(framework::Submenu::kBattleAbilities), 0) == 1);
   CHECK(VS::Menu::Framework::submenuStates[0] == 0);
   CHECK(VS::Menu::Framework::menuState.control.current_menu == 3);
+}
 
+TEST_CASE("F02625 framework ability submenu can reenter after exit",
+          "[battle-ability-terminal-live][menu-screen]") {
+  LiveTerminalFixture fixture;
+  VS::Menu::Framework::shortcutInvoked = 0;
   VS::Menu::Framework::submenuStates[0] = 3;
   REQUIRE(framework::RunLiveSubmenu(
               static_cast<int>(framework::Submenu::kBattleAbilities), 0) == 0);
   CHECK(VS::Menu::Framework::submenuStates[0] == 5);
   CHECK(VS::Menu::Framework::subMenuRowCount == 2);
+}
+
+TEST_CASE("Owned ability screen retains its nested list and row state",
+          "[battle-ability-terminal-live][menu-screen]") {
+  LiveTerminalFixture fixture;
+  VS::Menu::Framework::shortcutInvoked = 0;
+  VS::Menu::Framework::submenuStates[0] = 3;
+
+  REQUIRE(framework::RunLiveSubmenu(
+              static_cast<int>(framework::Submenu::kBattleAbilities), 0) == 0);
+  fixture.IdleRows();
+  VS::Menu::Framework::selectedRow = 0;
+  static_cast<void>(framework::CloseLiveRowsAndRememberCursor());
+  REQUIRE(framework::LiveSelectedRow() == 0);
+
+  REQUIRE(framework::RunLiveSubmenu(
+              static_cast<int>(framework::Submenu::kBattleAbilities), 0) == 0);
+  CHECK(VS::Menu::Framework::submenuStates[0] == 6);
+  fixture.IdleRows();
+  REQUIRE(framework::RunLiveSubmenu(
+              static_cast<int>(framework::Submenu::kBattleAbilities), 0) == 0);
+  REQUIRE(abilities::abilityText != nullptr);
+  CHECK(abilities::menuAbilityCount == 1);
+
+  fixture.IdleRows();
+  REQUIRE(framework::RunLiveSubmenu(
+              static_cast<int>(framework::Submenu::kBattleAbilities), 0) == 0);
+  CHECK(abilities::abilityMenuState != 0);
 }
 
 TEST_CASE("MENU2 reload resets owned ability screen animation",
@@ -348,6 +389,25 @@ TEST_CASE("MENU2 reload resets owned ability screen animation",
   CHECK(screen.phase == 5);
   CHECK(screen.animation.menu_animating);
   CHECK(screen.animation.points_step == 0);
+}
+
+TEST_CASE("MENU2 reload resets owned ability list and row state",
+          "[battle-ability-terminal-live][reload]") {
+  LiveTerminalFixture fixture;
+  VS::Menu::Framework::shortcutInvoked = 0;
+  abilities::AbilityScreenState screen{.phase = 3};
+  REQUIRE(abilities::LiveUpdateOwnedAbilityScreen(screen) == 0);
+
+  screen.chain_list.phase = abilities::AbilityListPhase::kAssignments;
+  screen.defense_list.phase = abilities::AbilityListPhase::kAssignments;
+  screen.assignment.cursor_animation = 3;
+  screen.ability_rows.menu_state = 1;
+  abilities::ResetLiveAbilityTerminalModuleState();
+  REQUIRE(abilities::LiveUpdateOwnedAbilityScreen(screen) == 0);
+  CHECK(screen.chain_list.phase == abilities::AbilityListPhase::kInit);
+  CHECK(screen.defense_list.phase == abilities::AbilityListPhase::kInit);
+  CHECK(screen.assignment.cursor_animation == 0);
+  CHECK(screen.ability_rows.menu_state == 0);
 }
 
 TEST_CASE("Ability terminal cold reset preserves foundation row ownership",
