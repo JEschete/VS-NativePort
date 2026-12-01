@@ -322,6 +322,7 @@ State frameworkState;
 // change destroy them.
 OwnedScreen<break_arts::Screen> breakArtsScreen;
 OwnedScreen<Magic::ScreenState> magicScreen;
+OwnedScreen<BattleAbilities::AbilityScreenState> battleAbilitiesScreen;
 OwnedScreen<Options::Screen> optionsScreen;
 OwnedScreen<Rename::Screen> renameScreen;
 OwnedScreen<BattleAbilities::UnlockNotificationScreen> unlockNotificationScreen;
@@ -528,6 +529,29 @@ class CallOutScope {
   CallOutScope(CallOutScope&&) = delete;
   CallOutScope& operator=(CallOutScope&&) = delete;
 };
+
+int RunOwnedBattleAbilitiesScreen(int state_index) {
+  const auto index = static_cast<std::size_t>(state_index & kSubmenuStateMask);
+  char& entry_state = submenuStates[index];
+  if (entry_state == 0) {
+    battleAbilitiesScreen.Destroy();
+    return 0;
+  }
+  BattleAbilities::AbilityScreenState* current = battleAbilitiesScreen.Get();
+  if (current == nullptr) {
+    current = &battleAbilitiesScreen.Enter();
+    current->phase = Byte(entry_state);
+  }
+  const CallOutScope scope;
+  const int result = BattleAbilities::LiveUpdateOwnedAbilityScreen(*current);
+  entry_state = Char(current->phase);
+  if (result != 0) {
+    entry_state = 0;
+    frameworkState.submenu_states[index] = 0;
+    battleAbilitiesScreen.Destroy();
+  }
+  return result;
+}
 
 int RunOwnedGameOverScreen(int state_index) {
   char& state = submenuStates[state_index & kSubmenuStateMask];
@@ -1135,6 +1159,9 @@ class LiveHost final : public Host {
       }
       return result;
     }
+    if (submenu == Submenu::kBattleAbilities) {
+      return RunOwnedBattleAbilitiesScreen(state_index);
+    }
     char& state = submenuStates[state_index & kSubmenuStateMask];
     auto* const bytes = reinterpret_cast<std::uint8_t*>(&state);
     const CallOutScope scope;
@@ -1564,6 +1591,7 @@ void ResumeLiveAfterActionSelection() {
 void DestroyLiveMenuScreens() {
   breakArtsScreen.Destroy();
   magicScreen.Destroy();
+  battleAbilitiesScreen.Destroy();
   optionsScreen.Destroy();
   renameScreen.Destroy();
   unlockNotificationScreen.Destroy();

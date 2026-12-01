@@ -141,6 +141,12 @@ struct AbilityScreenAnimation {
   std::uint8_t points_step = 0;
 };
 
+struct AbilityScreenState {
+  std::uint8_t phase = 0;
+  AbilityScreenAnimation animation{};
+  std::uint64_t module_generation = 0;
+};
+
 struct AbilityShortcutRow {
   AbilityKind kind{};
   int row = 0;

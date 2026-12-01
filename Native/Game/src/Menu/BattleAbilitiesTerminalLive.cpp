@@ -50,6 +50,7 @@ AssignmentState assignments;
 AbilityListState chainAbilityList;
 AbilityListState defenseAbilityList;
 AbilityScreenAnimation screenAnimation;
+std::uint64_t abilityScreenModuleGeneration = 0;
 
 void Refuse(std::string_view reason) {
   VS::Core::LogWarn("menu.battle-abilities", "Ability terminal refused: {}",
@@ -430,8 +431,22 @@ int LiveUpdateAbilityScreen(std::uint8_t* phase) {
     Refuse("ability screen has no state byte");
     return 1;
   }
+  AbilityScreenState state{.phase = *phase,
+                           .animation = screenAnimation,
+                           .module_generation = abilityScreenModuleGeneration};
+  const int result = LiveUpdateOwnedAbilityScreen(state);
+  *phase = state.phase;
+  screenAnimation = state.animation;
+  return result;
+}
+
+int LiveUpdateOwnedAbilityScreen(AbilityScreenState& state) {
+  if (state.module_generation != abilityScreenModuleGeneration) {
+    state.animation = {};
+    state.module_generation = abilityScreenModuleGeneration;
+  }
   LiveScreenHost host;
-  return UpdateAbilityScreen(*phase, screenAnimation, host);
+  return UpdateAbilityScreen(state.phase, state.animation, host);
 }
 
 // vs_battle_loadMenuPrg (src/BATTLE/BATTLE.PRG/5BF94.c) reads six sectors.
@@ -442,6 +457,7 @@ void ResetLiveAbilityTerminalModuleState() {
   chainAbilityList = {};
   defenseAbilityList = {};
   screenAnimation = {};
+  ++abilityScreenModuleGeneration;
   std::ranges::fill(LearnedActions(AbilityKind::kChain), std::uint8_t{0});
   std::ranges::fill(LearnedActions(AbilityKind::kDefense), std::uint8_t{0});
 }

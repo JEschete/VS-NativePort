@@ -166,6 +166,7 @@ struct LiveTerminalFixture : LiveFoundationFixture {
     VS::Battle::actionDefinitions[kDefenseAction].name[0] = 2;
   }
   ~LiveTerminalFixture() {
+    framework::DestroyLiveMenuScreens();
     abilities::ResetLiveAbilityTerminalColdState();
     framework::ResetLiveMainMenuStatics();
   }
@@ -295,6 +296,58 @@ TEST_CASE("F02625 actual screen entry creates categories from its caller byte",
   REQUIRE(reinterpret_cast<int (*)(std::uint8_t*)>(address)(&phase) == 0);
   CHECK(phase == 5);
   CHECK(VS::Menu::Framework::itemsText != nullptr);
+}
+
+TEST_CASE("F02625 framework submenu owns the ability screen phase",
+          "[battle-ability-terminal-live][menu-screen]") {
+  LiveTerminalFixture fixture;
+  VS::Menu::Framework::shortcutInvoked = 0;
+  VS::Menu::Framework::submenuStates[0] = 3;
+
+  REQUIRE(framework::RunLiveSubmenu(
+              static_cast<int>(framework::Submenu::kBattleAbilities), 0) == 0);
+  CHECK(VS::Menu::Framework::submenuStates[0] == 5);
+  CHECK(VS::Menu::Framework::subMenuRowCount == 2);
+  CHECK(VS::Menu::Framework::itemsText != nullptr);
+
+  fixture.IdleRows();
+  VS::Menu::Framework::selectedRow = -3;
+  static_cast<void>(framework::CloseLiveRowsAndRememberCursor());
+  CHECK(framework::LiveSelectedRow() == -3);
+  REQUIRE(framework::RunLiveSubmenu(
+              static_cast<int>(framework::Submenu::kBattleAbilities), 0) == 0);
+  CHECK(VS::Menu::Framework::submenuStates[0] == 9);
+  REQUIRE(framework::RunLiveSubmenu(
+              static_cast<int>(framework::Submenu::kBattleAbilities), 0) == 1);
+  CHECK(VS::Menu::Framework::submenuStates[0] == 0);
+  CHECK(VS::Menu::Framework::menuState.control.current_menu == 3);
+
+  VS::Menu::Framework::submenuStates[0] = 3;
+  REQUIRE(framework::RunLiveSubmenu(
+              static_cast<int>(framework::Submenu::kBattleAbilities), 0) == 0);
+  CHECK(VS::Menu::Framework::submenuStates[0] == 5);
+  CHECK(VS::Menu::Framework::subMenuRowCount == 2);
+}
+
+TEST_CASE("MENU2 reload resets owned ability screen animation",
+          "[battle-ability-terminal-live][reload]") {
+  LiveTerminalFixture fixture;
+  VS::Menu::Framework::shortcutInvoked = 0;
+  abilities::ResetLiveAbilityTerminalModuleState();
+  abilities::AbilityScreenState screen{
+      .phase = 3, .animation = {.menu_animating = true, .points_step = 4}};
+
+  REQUIRE(abilities::LiveUpdateOwnedAbilityScreen(screen) == 0);
+  REQUIRE(screen.phase == 5);
+  CHECK_FALSE(screen.animation.menu_animating);
+  CHECK(screen.animation.points_step == 10);
+
+  screen.animation = {.menu_animating = true, .points_step = 4};
+  abilities::ResetLiveAbilityTerminalModuleState();
+  REQUIRE(abilities::LiveUpdateOwnedAbilityScreen(screen) == 0);
+  CHECK(screen.phase == 5);
+  CHECK(screen.animation.menu_animating);
+  CHECK(screen.animation.points_step == 0);
 }
 
 TEST_CASE("Ability terminal cold reset preserves foundation row ownership",
