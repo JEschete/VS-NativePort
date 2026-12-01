@@ -2,13 +2,13 @@
 
 ## Current state
 
-Code revision: `b3de29d388739f94d8866baabe561bfda96dbfdd` on `main`; exact-revision [Source Quality CI](https://github.com/JEschete/VS-NativePort/actions/runs/46665152134) passed.
+Code revision: `145e0cf91fe64391ab0e5995def432d6e402a435` on `main`; exact-revision [Source Quality CI](https://github.com/JEschete/VS-NativePort/actions/runs/46667822440) passed.
 
 [#60](https://github.com/JEschete/VS-NativePort/issues/60) remains open. The owner-directed scope is to migrate all 17 menu screens beyond Break Arts. The Status controller record now lives in a framework-owned `OwnedScreen<StatusTerminalState>` for the framework dispatch path. MENU4 reload resets that record in place, avoiding invalidation if reset is nested during a callback; normal completion, interface reset and session teardown destroy the owner. The mapped legacy entry still uses the module-owned compatibility state, and shared framework/menu state remains. See the [Status checkpoint evidence](https://github.com/JEschete/VS-NativePort/issues/60#issuecomment-7314005484).
 
 Map's lifecycle/resources and `MapMenuState` are framework-owned; pending scene reads are canceled before destination release, normal exit restores projection/UI without discarding the active scene, and reset/teardown paths drain the owner. Its navigation/view globals and mapped legacy entry remain. See the [Map checkpoint](https://github.com/JEschete/VS-NativePort/issues/60#issuecomment-7313130575).
 
-Inventory's `InventoryScreenState` is framework-owned, but its legacy phase byte and other global terminal state remain. See the [Inventory checkpoint](https://github.com/JEschete/VS-NativePort/issues/60#issuecomment-7312005145).
+Inventory's framework-owned instance now holds `InventoryScreenState`, terminal sort/discard/navigation state and its phase. Nested controller calls use that same owner context; the mapped legacy updater retains module state and its phase-byte pointer. Shared presentation state remains. See the [Inventory checkpoint](https://github.com/JEschete/VS-NativePort/issues/60#issuecomment-7314391927).
 
 Break Arts and Options use owned screens and `ScreenOutcome`; Rename, Unlock Notifications, a Manual slice, Data, Game Over, Container Save, Title and Magic have owned state or resources to varying degrees. Data still depends on shared MCMAN text and GPU/save-summary resources. Game Over retains nested load and framework callout compatibility paths. Unlock Notifications retains its legacy MENU2 path and live callout. Manual retains shared presentation/cursor state.
 
@@ -22,7 +22,7 @@ Earlier checkpoints: [Options](https://github.com/JEschete/VS-NativePort/issues/
 
 ## Next
 
-Continue the 17-screen migration by moving the remaining Inventory phase/controller state and its reset/lifecycle behavior into its owner, then work through the other partially owned screens. Keep ownership, behavior, lifecycle, parity and compatibility retirement as separate gates.
+Continue Status ownership by moving `TerminalFrame` and its persistent actor/selection/animation state into the screen owner while preserving the mapped legacy entry. Then work through the other partially owned screens and shared presentation state. Keep ownership, behavior, lifecycle, parity and compatibility retirement as separate gates.
 
 Do not close #60 until all 17 screens and the framework meet the owner-directed acceptance criteria.
 
