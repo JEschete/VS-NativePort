@@ -1990,7 +1990,8 @@ void NavigateRows(Context& ctx, MenuRow& row) {
 // (src/MENU/MAINMENU.PRG/58EC.c:809)
 void CreateMenuRows(Context& ctx, int row_count, int row_info,
                     std::span<const RowText> texts,
-                    std::span<const std::int32_t> row_types) {
+                    std::span<const std::int32_t> row_types,
+                    bool force_cursor_memory) {
   MainMenuStatics& menu = ctx.state.main_menu;
   const int sub_menu_id = row_info & kCountMask;
   menu.menu_row_y_offset =
@@ -1998,7 +1999,7 @@ void CreateMenuRows(Context& ctx, int row_count, int row_info,
   menu.sub_menu_id = static_cast<std::uint8_t>(sub_menu_id);
   const int info = (row_info >> kByteShift) & kStateIndexMask;
   CursorMemory cursor;
-  if (ctx.host.MenuSettings().cursor_memory != 0) {
+  if (force_cursor_memory || ctx.host.MenuSettings().cursor_memory != 0) {
     cursor = RecalledCursor(ctx, sub_menu_id);
   }
   cursor = PlaceListCursor(cursor, row_count, info);

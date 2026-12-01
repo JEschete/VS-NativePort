@@ -507,11 +507,9 @@ class LiveScreenHost final : public AbilityScreenHost {
                     : menu2_battle_abilities::offset::kNoDefenseAbilities)}}};
       const std::array<std::int32_t, kCategoryCount> types{
           0, defense_available ? 0 : 1};
-      const auto remembered = VS::Input::settings.cursor_memory;
-      if (force_cursor_memory) VS::Input::settings.cursor_memory = 1;
       Framework::CreateMenuRows(*context_, static_cast<int>(kCategoryCount),
-                                kCategoryRowInfo, texts, types);
-      VS::Input::settings.cursor_memory = remembered;
+                                kCategoryRowInfo, texts, types,
+                                force_cursor_memory);
       return;
     }
     auto* chain_name =

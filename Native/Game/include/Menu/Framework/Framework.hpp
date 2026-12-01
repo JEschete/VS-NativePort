@@ -722,7 +722,8 @@ void UpdateActionMenu(Context& ctx);
 // NOLINTNEXTLINE(bugprone-easily-swappable-parameters): the original order.
 void CreateMenuRows(Context& ctx, int row_count, int row_info,
                     std::span<const RowText> texts,
-                    std::span<const std::int32_t> row_types);
+                    std::span<const std::int32_t> row_types,
+                    bool force_cursor_memory = false);
 int CloseRowsAndRememberCursor(Context& ctx);
 [[nodiscard]] int HighlightedRow(Context& ctx);
 [[nodiscard]] int GetSelectedRow(Context& ctx);

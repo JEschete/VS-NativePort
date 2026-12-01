@@ -458,21 +458,25 @@ int LiveUpdateUnlockNotificationScreen(UnlockNotificationScreen& screen) {
 }
 
 namespace {
-void UpdateLiveRiskCost(int action, Framework::Context* context) {
+void UpdateLiveRiskCost(int action, Framework::Context* context,
+                        RiskCostState& state) {
   if (!InRange(VS::Battle::actionDefinitions, action)) {
     Refuse("Risk action outside action table");
     return;
   }
   LiveRiskHost host(context);
-  SetRiskCost(riskCost, VS::Battle::actionDefinitions[action].cost, host);
+  SetRiskCost(state, VS::Battle::actionDefinitions[action].cost, host);
 }
 }  // namespace
 
 // decomp binding: setRiskCost (src/MENU/MENU2.PRG/64.c:22; was _setRiskCost).
-void LiveSetRiskCost(int action) { UpdateLiveRiskCost(action, nullptr); }
+void LiveSetRiskCost(int action) {
+  UpdateLiveRiskCost(action, nullptr, riskCost);
+}
 
 void LiveSetRiskCostInContext(int action, Framework::Context& context) {
-  UpdateLiveRiskCost(action, &context);
+  RiskCostState state{};
+  UpdateLiveRiskCost(action, &context, state);
 }
 
 // decomp binding: initAbilityMenu (src/MENU/MENU2.PRG/64.c:73; was

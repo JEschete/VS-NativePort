@@ -75,7 +75,7 @@ class FakeHost final : public fw::Host {
   }
   void FreeItems(fw::ItemList /*list*/) override {}
   fw::Buttons Input() override { return {}; }
-  fw::Settings MenuSettings() override { return {}; }
+  fw::Settings MenuSettings() override { return settings; }
   void SetMenuFlags(std::uint32_t /*flags*/) override {}
   void PlaySound(fw::MenuSound sound) override { sounds.push_back(sound); }
   void InitInformationBox(fw::InformationHeader /*header*/) override {}
@@ -145,6 +145,7 @@ class FakeHost final : public fw::Host {
   int FindFreeActorAssetRequest() override { return 0; }
 
   bool workspace = true;
+  fw::Settings settings{};
   std::array<fw::MenuRow, fw::kRowCount> rows{};
   std::array<std::uint8_t, fw::kStringBufferBytes> strings{};
   std::array<std::int32_t, fw::kRowTypeCount> row_types{};
@@ -195,6 +196,27 @@ void IdleRows(Fixture& f) {
     row.state = fw::RowState::kIdle;
     row.w = kRowWidth;
   }
+}
+
+TEST_CASE("Menu framework can force cursor memory for a screen",
+          "[menu-framework][menu]") {
+  Fixture fixture;
+  constexpr int kMenuId = 3;
+  fixture.host.memory[static_cast<std::size_t>(kMenuId) * 2] = 1;
+  const std::array<fw::RowText, 2> texts{};
+  const std::array<std::int32_t, 2> row_types{};
+
+  fixture.host.settings.cursor_memory = 1;
+  fw::CreateMenuRows(fixture.ctx, 2, kMenuId, texts, row_types);
+  CHECK(fixture.state.main_menu.selected_row == 1);
+
+  fixture.host.settings.cursor_memory = 0;
+  fw::CreateMenuRows(fixture.ctx, 2, kMenuId, texts, row_types, true);
+  CHECK(fixture.state.main_menu.selected_row == 1);
+  CHECK(fixture.host.settings.cursor_memory == 0);
+
+  fw::CreateMenuRows(fixture.ctx, 2, kMenuId, texts, row_types);
+  CHECK(fixture.state.main_menu.selected_row == 0);
 }
 
 // func_800CABE0's state bits and restriction flags (BATTLE.PRG
