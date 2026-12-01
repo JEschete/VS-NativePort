@@ -300,24 +300,26 @@ class LiveBackground final : public BackgroundLoadHost {
 class LiveSceneMap final : public SceneMapHost {
  public:
   LiveSceneMap(MapInitialSceneRead& state, SceneMapView& view,
-               Field::MapRoomName*& room_names, bool legacy,
-               Framework::Context* context = nullptr)
+               void*& scene_buffer, Field::MapRoomName*& room_names,
+               bool legacy, Framework::Context* context = nullptr)
       : state_(state),
         view_(view),
+        scene_buffer_(scene_buffer),
         room_names_(room_names),
         legacy_(legacy),
         context_(context) {}
 
-  bool HasSceneBuffer() override { return VS::Battle::sceneBuffer != nullptr; }
+  bool HasSceneBuffer() override { return scene_buffer_ != nullptr; }
   std::uint16_t CameraYaw() override {
     return static_cast<std::uint16_t>(
         VS::Render::FrameScratchpad().camera.angles.vy);
   }
   std::int32_t CurrentSceneId() override { return Field::LiveCurrentSceneId(); }
   void AllocateSceneBuffer(std::int32_t bytes) override {
-    VS::Battle::sceneBuffer =
+    scene_buffer_ =
         Core::Memory::AllocateLiveFromHighEnd(static_cast<std::size_t>(bytes));
-    BindLiveMapScene(VS::Battle::sceneBuffer, static_cast<std::size_t>(bytes));
+    VS::Battle::sceneBuffer = scene_buffer_;
+    BindLiveMapScene(scene_buffer_, static_cast<std::size_t>(bytes));
   }
   void AllocateSceneRead(std::int32_t scene) override {
     file_ = &kSceneArmFiles[scene];
@@ -325,13 +327,13 @@ class LiveSceneMap final : public SceneMapHost {
   }
   void EnqueueSceneRead() override {
     if (state_.request != nullptr) {
-      Content::EnqueueLiveDiscRequest(state_.request, VS::Battle::sceneBuffer);
+      Content::EnqueueLiveDiscRequest(state_.request, scene_buffer_);
     } else {
-      state_.request = Content::CompleteLiveRefusedDiscRequest(
-          file_, VS::Battle::sceneBuffer);
+      state_.request =
+          Content::CompleteLiveRefusedDiscRequest(file_, scene_buffer_);
     }
     state_.generation = Content::LiveDiscRequestGeneration(state_.request);
-    state_.destination = VS::Battle::sceneBuffer;
+    state_.destination = scene_buffer_;
     state_.bytes = static_cast<std::size_t>(file_->size);
     if (legacy_) sceneCdQueueSlot = state_.request;
   }
@@ -352,11 +354,10 @@ class LiveSceneMap final : public SceneMapHost {
     state_ = {};
   }
   void ResolveRoomNames() override {
-    room_names_ =
-        Field::ResolveLiveSceneRoomData(VS::Battle::sceneBuffer, SceneBytes());
+    room_names_ = Field::ResolveLiveSceneRoomData(scene_buffer_, SceneBytes());
   }
   void RestoreRoomVisits() override {
-    Field::RestoreLiveSceneRoomVisits(VS::Battle::sceneBuffer, SceneBytes());
+    Field::RestoreLiveSceneRoomVisits(scene_buffer_, SceneBytes());
   }
   void ScaleRooms(std::int32_t factor) override {
     LiveScaleRoomVertices(Scene(), factor);
@@ -394,12 +395,13 @@ class LiveSceneMap final : public SceneMapHost {
  private:
   MapInitialSceneRead& state_;
   SceneMapView& view_;
+  void*& scene_buffer_;
   Field::MapRoomName*& room_names_;
   bool legacy_;
   Framework::Context* context_;
 
-  [[nodiscard]] static Field::MapScene* Scene() {
-    return static_cast<Field::MapScene*>(VS::Battle::sceneBuffer);
+  [[nodiscard]] Field::MapScene* Scene() const {
+    return static_cast<Field::MapScene*>(scene_buffer_);
   }
   // The loaded scene's ARM file size (the owned view is checked before
   // polling).
@@ -485,16 +487,25 @@ int LoadSceneMapLive(Framework::Context* context,
   } else {
     legacy_view = ViewOfGlobals();
   }
-  if (VS::Battle::sceneBuffer != nullptr &&
-      (view->current_scene < 0 || view->current_scene >= kSceneCount)) {
-    Refuse("LoadSceneMap", "scene outside the ARM files");
-    return 0;
-  }
   MapInitialSceneRead& state =
       screen != nullptr ? screen->initial_scene_read : legacyInitialSceneRead;
   Field::MapRoomName*& room_names =
       screen != nullptr ? screen->room_names : roomNamesTable;
-  LiveSceneMap host(state, *view, room_names, screen == nullptr, context);
+  void*& scene_buffer =
+      screen != nullptr ? screen->scene_buffer : VS::Battle::sceneBuffer;
+  const bool has_scene_buffer =
+      scene_buffer != nullptr ||
+      (screen != nullptr && VS::Battle::sceneBuffer != nullptr);
+  if (has_scene_buffer &&
+      (view->current_scene < 0 || view->current_scene >= kSceneCount)) {
+    Refuse("LoadSceneMap", "scene outside the ARM files");
+    return 0;
+  }
+  if (screen != nullptr && scene_buffer == nullptr) {
+    scene_buffer = VS::Battle::sceneBuffer;
+  }
+  LiveSceneMap host(state, *view, scene_buffer, room_names, screen == nullptr,
+                    context);
   std::uint8_t* paling = VS::State::stateFlags.map_paling;
   SceneMapProgress progress{
       .map_paling = {paling, static_cast<std::size_t>(kSceneCount)},
@@ -709,14 +720,16 @@ bool DrainInitialSceneRead(MapInitialSceneRead& state,
   }
   if (state.destination != nullptr) {
     ForgetLiveMapScene(state.destination);
-    if (VS::Battle::sceneBuffer == state.destination) {
-      VS::Battle::sceneBuffer = nullptr;
-      if (screen != nullptr) {
-        if (roomNamesTable == screen->room_names) roomNamesTable = nullptr;
-        screen->room_names = nullptr;
-      } else {
-        roomNamesTable = nullptr;
-      }
+    const bool screen_owns_scene =
+        screen != nullptr && screen->scene_buffer == state.destination;
+    const bool legacy_owns_scene = VS::Battle::sceneBuffer == state.destination;
+    if (screen_owns_scene) screen->scene_buffer = nullptr;
+    if (legacy_owns_scene) VS::Battle::sceneBuffer = nullptr;
+    if (screen_owns_scene) {
+      if (roomNamesTable == screen->room_names) roomNamesTable = nullptr;
+      screen->room_names = nullptr;
+    } else if (screen == nullptr && legacy_owns_scene) {
+      roomNamesTable = nullptr;
     }
     Core::Memory::FreeLiveFromHighEnd(state.destination);
   }

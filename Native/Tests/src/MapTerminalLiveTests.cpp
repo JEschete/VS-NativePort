@@ -573,6 +573,7 @@ void CompleteOwnedScreen(LiveWorld& world, map::MapScreenInstance& screen) {
   REQUIRE(map::ReleaseMapScreenInstance(screen));
   CHECK(screen.screen == map::MapScreenState{});
   CHECK(screen.resources.background == nullptr);
+  CHECK(screen.scene_buffer == nullptr);
   CHECK(screen.menu.view == map::SceneMapView{});
   CHECK(screen.menu.selected_map == 0);
   CHECK(screen.menu.label_y == 0);
@@ -1262,9 +1263,9 @@ TEST_CASE("Owned Map room drawing uses its screen geometry offsets",
   REQUIRE(StartOwnedScreen(world, screen));
   const game_clear_live_tests::SavedGlobals<map::geomOffsetX, map::geomOffsetY>
       saved;
-  auto* const scene =
-      static_cast<VS::Field::MapScene*>(VS::Battle::sceneBuffer);
-  map::LiveMarkAllRoomsVisited(static_cast<int*>(VS::Battle::sceneBuffer));
+  auto* const scene = static_cast<VS::Field::MapScene*>(screen.scene_buffer);
+  REQUIRE(scene != nullptr);
+  map::LiveMarkAllRoomsVisited(static_cast<int*>(screen.scene_buffer));
   const auto draw = [&](std::int32_t legacy_x, std::int32_t legacy_y,
                         std::int32_t geometry_x, std::int32_t geometry_y) {
     map::geomOffsetX = legacy_x;
@@ -1273,7 +1274,11 @@ TEST_CASE("Owned Map room drawing uses its screen geometry offsets",
     auto view = screen.menu.view;
     view.geometry_offset_x = geometry_x;
     view.geometry_offset_y = geometry_y;
+    auto* const legacy_scene_buffer = VS::Battle::sceneBuffer;
+    std::array<std::byte, 8> unrelated_scene{};
+    VS::Battle::sceneBuffer = unrelated_scene.data();
     map::LiveDrawVisitedRoomsOwned(scene, view);
+    VS::Battle::sceneBuffer = legacy_scene_buffer;
     const auto* const begin = world.primitives.data() + 1;
     const auto* const end = static_cast<const std::uint32_t*>(
         VS::Render::FrameScratchpad().primitive_cursor);
@@ -1297,7 +1302,7 @@ bool OwnedSceneReadDrainsWithScreen() {
   const std::int32_t scene = screen.menu.view.current_scene;
   const bool request_matches =
       request != nullptr &&
-      screen.initial_scene_read.destination == VS::Battle::sceneBuffer &&
+      screen.initial_scene_read.destination == screen.scene_buffer &&
       screen.initial_scene_read.generation ==
           content::LiveDiscRequestGeneration(request) &&
       map::sceneCdQueueSlot == nullptr;
@@ -1311,7 +1316,7 @@ bool OwnedSceneReadDrainsWithScreen() {
   const bool released = map::ReleaseMapScreenInstance(screen);
   return result == 0 && request_matches && view_survived_global_poison &&
          released && memory::GameHeap().Empty() &&
-         VS::Battle::sceneBuffer == nullptr &&
+         screen.scene_buffer == nullptr && VS::Battle::sceneBuffer == nullptr &&
          map::sceneCdQueueSlot == nullptr && !HasPendingRead(file);
 }
 }  // namespace
@@ -1320,6 +1325,21 @@ TEST_CASE("Owned Map keeps the initial scene read on its screen instance",
           "[map-terminal-integration][map-terminal-framework][F04149]") {
   LiveWorld world(true);
   CHECK(OwnedSceneReadDrainsWithScreen());
+}
+
+TEST_CASE("Releasing a loaded owned Map frees its screen scene buffer",
+          "[map-terminal-integration][map-terminal-framework][F04149]") {
+  LiveWorld world(true);
+  map::MapScreenInstance screen;
+  REQUIRE(StartOwnedScreen(world, screen));
+  void* const scene_buffer = screen.scene_buffer;
+  REQUIRE(scene_buffer != nullptr);
+
+  REQUIRE(map::ReleaseMapScreenInstance(screen));
+  CHECK(screen.scene_buffer == nullptr);
+  CHECK(VS::Battle::sceneBuffer == nullptr);
+  CHECK_FALSE(memory::LivePayloadCapacity(scene_buffer));
+  CHECK(memory::GameHeap().Empty());
 }
 
 TEST_CASE("Draining the owned Map cancels its pending background request",

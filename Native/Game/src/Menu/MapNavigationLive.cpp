@@ -77,8 +77,8 @@ void Write(std::span<std::byte> bytes, std::size_t offset, T value) {
 [[nodiscard]] std::optional<std::span<std::byte>> SceneBytes(
     const void* scene) {
   if (scene == nullptr) return std::nullopt;
+  if (const auto loaded = BoundLiveMapScene(scene)) return loaded;
   if (scene == VS::Battle::sceneBuffer) {
-    if (const auto loaded = BoundLiveMapScene(scene)) return loaded;
     if (currentScene < 0 || currentScene >= kSceneCount) {
       return std::nullopt;
     }

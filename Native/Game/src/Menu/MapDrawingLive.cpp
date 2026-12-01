@@ -154,8 +154,8 @@ void StoreCompassBounds(const CompassCorners& corners) {
 [[nodiscard]] std::optional<std::span<const std::byte>> SceneBytes(
     const void* scene) {
   if (scene == nullptr) return std::nullopt;
+  if (const auto loaded = BoundLiveMapScene(scene)) return *loaded;
   if (scene == VS::Battle::sceneBuffer) {
-    if (const auto loaded = BoundLiveMapScene(scene)) return *loaded;
     if (currentScene < 0 || currentScene >= kSceneCount) {
       return std::nullopt;
     }
