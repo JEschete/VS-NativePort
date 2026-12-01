@@ -3866,7 +3866,15 @@ int func_800F9800(void) {
             map_loading_live,
         )
         self.assertIn(
-            "state_.request=Content::CompleteLiveRefusedDiscRequest(file_,VS::Battle::sceneBuffer);",
+            "void*&scene_buffer=screen!=nullptr?screen->scene_buffer:VS::Battle::sceneBuffer;",
+            map_loading_live,
+        )
+        self.assertIn(
+            "state_.request=Content::CompleteLiveRefusedDiscRequest(file_,scene_buffer_);",
+            map_loading_live,
+        )
+        self.assertIn(
+            "Content::EnqueueLiveDiscRequest(state_.request,scene_buffer_);",
             map_loading_live,
         )
         map_terminal_live = "".join(
