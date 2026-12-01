@@ -2,9 +2,9 @@
 
 ## Current state
 
-Code revision: `0578a3fc3e02946ed9d044910f19d7692e2a646b` on `main`; exact-head [Source Quality CI](https://github.com/JEschete/VS-NativePort/actions/runs/46651651373) passed.
+Code revision: `7961745295843a4a86ef4c138c1ec86bbfc6db19` on `main`; exact-revision [Source Quality CI](https://github.com/JEschete/VS-NativePort/actions/runs/46659352669) passed.
 
-[#60](https://github.com/JEschete/VS-NativePort/issues/60) remains open. The owner-directed scope is the migration of all 17 menu screens beyond Break Arts. The latest inventory checkpoint moves `InventoryScreenState` into a framework-owned `OwnedScreen`; its legacy phase byte and other global terminal state remain. The behavior, commands, and CI evidence are recorded in the [inventory checkpoint](https://github.com/JEschete/VS-NativePort/issues/60#issuecomment-7312005145).
+[#60](https://github.com/JEschete/VS-NativePort/issues/60) remains open. The owner-directed scope is the migration of all 17 menu screens beyond Break Arts. The latest Map checkpoint moves `MapScreenInstance` into framework-owned `OwnedScreen`, covering screen state, background/projection capture, pending scene reads, and teardown. Map navigation/presentation state and the mapped legacy entry remain shared. See the [Map checkpoint evidence](https://github.com/JEschete/VS-NativePort/issues/60#issuecomment-7313130575). The preceding inventory checkpoint moves `InventoryScreenState` into a framework-owned `OwnedScreen`; its legacy phase byte and other global terminal state remain. See the [inventory checkpoint](https://github.com/JEschete/VS-NativePort/issues/60#issuecomment-7312005145).
 
 Break Arts and Options use owned screens and `ScreenOutcome`; Rename, Unlock Notifications, a Manual slice, Data, Game Over, Container Save, Title and Magic have owned state or resources to varying degrees. Data still depends on shared MCMAN text and GPU/save-summary resources. Game Over retains nested load and framework callout compatibility paths. Unlock Notifications retains its legacy MENU2 path and live callout. Manual retains shared presentation/cursor state.
 
@@ -12,7 +12,7 @@ Magic owns its terminal step, per-school spell state and nested teleport state. 
 
 Battle Abilities routes through an owned `AbilityScreenState` containing phase/animation, Chain and Defense list phases, assignment animation, row state, learned action arrays and row-text storage. MENU2 generation changes reset the owned records; cursor forcing is explicit and risk-cost text uses local scratch. The typed path still uses the live framework host, and the mapped legacy entry retains global and heap-backed behavior. Lifecycle/parity and compatibility retirement remain open. See the [latest typed-context checkpoint](https://github.com/JEschete/VS-NativePort/issues/60#issuecomment-7311556097).
 
-Map is not yet framework-owned. Its `MapScreenState`, background resources, pending asynchronous scene read and screen state remain module-owned; a safe migration must preserve drain/cancel-before-release ordering through MENU5 reload and session teardown rather than merely wrapping the state record.
+Map's screen lifecycle/resources are framework-owned, with cancellation-before-free enforced through MENU5 reload, room reset, session teardown, and normal exit. Its navigation/view globals remain module-owned, and the mapped legacy entry remains for compatibility; ownership and compatibility retirement are still separate gates.
 
 The framework still shares menu rows, strings, cursors, action state, ordering tables, submenu bytes and background storage, with central overlay reset fan-out. Most `RunSubmenu` paths remain live wrappers; the result is still an `int`, and `ApplyScreenExit` still clears shared submenu state. Controller parity and compatibility retirement are not demonstrated.
 
@@ -20,7 +20,7 @@ Earlier checkpoints: [Options](https://github.com/JEschete/VS-NativePort/issues/
 
 ## Next
 
-Migrate Map as a complete resource/lifecycle slice: screen state, captured background, pending scene read, drain/cancel behavior, MENU5 reload, re-entry and teardown. Then continue the remaining menu screens and Battle Abilities compatibility retirement. Keep each slice's ownership, behavior, lifecycle, parity and retirement evidence distinct.
+Continue the 17-screen migration by moving Map navigation/view state into its owned instance, then proceed through the remaining screens and Battle Abilities compatibility retirement. Keep each slice's ownership, behavior, lifecycle, parity and retirement evidence distinct.
 
 Do not close #60 until all 17 screens and the framework meet the owner-directed acceptance criteria.
 
