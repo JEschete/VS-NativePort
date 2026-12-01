@@ -225,6 +225,14 @@ struct ScreenState {
   std::uint8_t capacity_slide = 0;
 };
 
+// The transfer screen's controller state: vs_menuD_exec's and its item list
+// and direction menu's statics, which last while MENUD.PRG stays loaded.
+struct TransferScreenState {
+  ItemListState item_list{};
+  TransferDirectionState direction{};
+  ScreenState screen{};
+};
+
 // The equipment rows' stat build status and formatted text.
 struct WeaponRow {
   Framework::ItemRowText text{};

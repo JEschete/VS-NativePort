@@ -55,6 +55,7 @@
 #include "Menu/BattleAbilitiesTerminalLive.hpp"
 #include "Menu/BattleAbilitiesUnlockLive.hpp"
 #include "Menu/BreakArtsLive.hpp"
+#include "Menu/Container/ContainerListTransfer.hpp"
 #include "Menu/Container/ContainerListTransferLive.hpp"
 #include "Menu/Container/ItemView.hpp"
 #include "Menu/FilesLive.hpp"
@@ -367,6 +368,9 @@ OwnedScreen<ContainerSaveScreenInstance> containerSaveScreen;
 // The workshop session lives while MENUC.PRG stays loaded, as its statics
 // did: a reload of the program ends it (#544), as do the teardowns.
 OwnedScreen<VS::Menu::Setup::Session> setupScreen;
+// The container transfer screen's controllers likewise last while MENUD.PRG
+// stays loaded: a later visit resumes their cursors and direction memory.
+OwnedScreen<VS::Menu::container::TransferScreenState> containerScreen;
 
 bool ReleaseMapScreenOwner() {
   map::MapScreenInstance* const current = mapScreen.Get();
@@ -435,6 +439,7 @@ void DestroyOwnedScreensExceptMap() {
   renameScreen.Destroy();
   unlockNotificationScreen.Destroy();
   setupScreen.Destroy();
+  containerScreen.Destroy();
   DestroyManualScreen();
   DestroyDataMenuScreen();
   DestroyGameOverScreen();
@@ -655,6 +660,7 @@ void ResetLoadedSubmenu(int lba) {
       VS::Boot::ResetMenubStatics();
       break;
     case Locate("MENU/MENUD.PRG").lba:
+      containerScreen.Destroy();
       VS::Boot::ResetMenudStatics();
       break;
     case Locate("MENU/MENUE.PRG").lba:
@@ -1378,8 +1384,14 @@ class LiveHost final : public Host {
         }
         return result;
       }
-      case Submenu::kContainer:
-        return VS::Menu::container::LiveUpdateScreen(bytes);
+      case Submenu::kContainer: {
+        VS::Menu::container::TransferScreenState* current =
+            containerScreen.Get();
+        if (current == nullptr) {
+          current = &containerScreen.Enter();
+        }
+        return VS::Menu::container::LiveUpdateOwnedScreen(*bytes, *current);
+      }
       case Submenu::kSetup: {
         VS::Menu::Setup::Session* current = setupScreen.Get();
         if (current == nullptr) {
@@ -1752,6 +1764,10 @@ void DestroyLiveMenuScreens() {
 }
 
 VS::Menu::Setup::Session* LiveSetupSession() { return setupScreen.Get(); }
+
+VS::Menu::container::TransferScreenState* LiveContainerScreen() {
+  return containerScreen.Get();
+}
 
 bool DrainLiveMapScreen() { return DrainMapScreenOwner(); }
 

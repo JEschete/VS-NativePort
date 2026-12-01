@@ -22,7 +22,14 @@ int LiveUpdateItemList(int transfer_direction_selection);
 int LiveUpdateTransferDirection(int initialize_direction_menu);
 // decomp: vs_menuD_exec (src/MENU/MENUD.PRG/234.c:3133), 80108C6C.
 int LiveUpdateScreen(std::uint8_t* screen_step);
+struct TransferScreenState;
+// The menu framework's transfer screen: one step of `screen_step` on the
+// screen state it owns instead of the module's statics.
+int LiveUpdateOwnedScreen(std::uint8_t& screen_step,
+                          TransferScreenState& owned);
 // Restores the controllers' MENUD statics to their load-time values; a
 // MENUD.PRG reload (VS::Boot::ResetMenudStatics) must call it.
 void ResetLiveContainerTransferStatics();
+// Calls the entries above have refused so far.
+[[nodiscard]] std::uint64_t RefusedLiveContainerTransferCount();
 }  // namespace VS::Menu::container

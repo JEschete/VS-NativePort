@@ -17,6 +17,10 @@ namespace VS::Menu::Setup {
 struct Session;
 }  // namespace VS::Menu::Setup
 
+namespace VS::Menu::container {
+struct TransferScreenState;
+}  // namespace VS::Menu::container
+
 namespace VS::Menu::Framework {
 struct ActionSelection;
 enum class AshleyRenderMode : std::int32_t;
@@ -53,6 +57,10 @@ void DestroyLiveMenuScreens();
 // The framework-owned workshop session (SetupLive.hpp): null before the first
 // workshop frame and after a MENUC.PRG reload or a teardown ends it.
 [[nodiscard]] VS::Menu::Setup::Session* LiveSetupSession();
+// The framework-owned container transfer screen (ContainerListTransfer.hpp):
+// null before the first container frame and after a MENUD.PRG reload or a
+// teardown ends it.
+[[nodiscard]] VS::Menu::container::TransferScreenState* LiveContainerScreen();
 // Drains and destroys the framework-owned Map screen before a module or room
 // reset replaces its scene/resource storage.
 [[nodiscard]] bool DrainLiveMapScreen();

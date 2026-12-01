@@ -9,14 +9,19 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include "Content/DiscLayout.hpp"
 #include "Core/Memory/HeapLive.hpp"
 #include "Items/ItemRecordsLive.hpp"
+#include "Menu/Container/ContainerListTransfer.hpp"
 #include "Menu/Container/ContainerListTransferLive.hpp"
 #include "Menu/Container/ItemView.hpp"
 #include "Menu/ContainerListTransferWorld.hpp"
 #include "Menu/ContainerPendingRowsLiveFixture.hpp"
 #include "Menu/ContainerPendingRowsWorld.hpp"
+#include "Menu/Framework/Framework.hpp"
 #include "Menu/Framework/FrameworkLive.hpp"
+#include "Menu/Framework/FrameworkLiveState.hpp"
+#include "Menu/OverlayLoadFixture.hpp"
 
 namespace {
 namespace world_data = container_list_transfer_tests;
@@ -1232,4 +1237,140 @@ TEST_CASE("F02985 F02987 live entries refuse missing storage and steps",
   REQUIRE(transfer::LiveUpdateScreen(&step) == 0);
   REQUIRE(step == 6);
   transfer::ResetLiveContainerTransferStatics();
+}
+
+namespace {
+using VS::Content::DiscFile;
+using VS::Content::disc::LocateAs;
+constexpr auto kMenu2Program = LocateAs<DiscFile>("MENU/MENU2.PRG");
+constexpr auto kMenudProgram = LocateAs<DiscFile>("MENU/MENUD.PRG");
+
+// The menu framework's own transfer screen, driven as UpdateMainMenu
+// dispatches menu 14 through submenu state 14.
+struct ContainerOwnerFixture : LiveFixture {
+  static constexpr int kStateIndex = 14;
+  static constexpr std::uint8_t kOpenDirection = 2;
+  static constexpr std::uint8_t kDirection = 3;
+  static constexpr std::uint16_t kRemembered = 2;
+
+  live::equipment::ValueRestore<char> saved_state{
+      VS::Menu::Framework::submenuStates[kStateIndex]};
+  live::equipment::ValueRestore<std::uint8_t> saved_memory{
+      VS::Input::settings.cursor_memory};
+  std::uint64_t refusals = transfer::RefusedLiveContainerTransferCount();
+
+  ContainerOwnerFixture() {
+    VS::Menu::Framework::DestroyLiveMenuScreens();
+    transfer::ResetLiveContainerTransferStatics();
+    VS::Input::settings.cursor_memory = 0;
+  }
+  ~ContainerOwnerFixture() {
+    VS::Menu::Framework::DestroyLiveMenuScreens();
+    transfer::ResetLiveContainerTransferStatics();
+  }
+  ContainerOwnerFixture(const ContainerOwnerFixture&) = delete;
+  ContainerOwnerFixture& operator=(const ContainerOwnerFixture&) = delete;
+  ContainerOwnerFixture(ContainerOwnerFixture&&) = delete;
+  ContainerOwnerFixture& operator=(ContainerOwnerFixture&&) = delete;
+
+  // One framework frame from `step`.
+  std::uint8_t Run(std::uint8_t step) {
+    Frame();
+    VS::Menu::Framework::submenuStates[kStateIndex] = static_cast<char>(step);
+    REQUIRE(VS::Menu::Framework::RunLiveSubmenu(
+                static_cast<int>(VS::Menu::Framework::Submenu::kContainer),
+                kStateIndex) == 0);
+    return static_cast<std::uint8_t>(
+        VS::Menu::Framework::submenuStates[kStateIndex]);
+  }
+
+  // Opens the direction menu with a remembered direction; returns whether
+  // the entry forgot it.
+  bool OpenDirectionForgets() {
+    VS::Menu::Framework::menuMemory.direction_selection = kRemembered;
+    REQUIRE(Run(kOpenDirection) == kDirection);
+    return VS::Menu::Framework::menuMemory.direction_selection == 0;
+  }
+
+  // The module's own controllers have not been entered.
+  static bool ModuleUntouched() {
+    VS::Menu::Framework::menuMemory.direction_selection = kRemembered;
+    REQUIRE(transfer::LiveUpdateTransferDirection(1) == 0);
+    const bool forgot =
+        VS::Menu::Framework::menuMemory.direction_selection == 0;
+    transfer::ResetLiveContainerTransferStatics();
+    return forgot;
+  }
+
+  // The first framework entry creates the screen, which forgets the
+  // remembered direction once.
+  transfer::TransferScreenState& Enter() {
+    REQUIRE(VS::Menu::Framework::LiveContainerScreen() == nullptr);
+    REQUIRE(OpenDirectionForgets());
+    transfer::TransferScreenState* const owned =
+        VS::Menu::Framework::LiveContainerScreen();
+    REQUIRE(owned != nullptr);
+    REQUIRE_FALSE(owned->direction.cursor_reset_pending);
+    return *owned;
+  }
+
+  void RunDirectionFrames(int frames) {
+    for (int frame = 0; frame < frames; ++frame) {
+      REQUIRE(Run(kDirection) == kDirection);
+    }
+  }
+
+  // `owned` is still the framework's screen and nothing was refused.
+  void CheckOwned(const transfer::TransferScreenState& owned) const {
+    CHECK(VS::Menu::Framework::LiveContainerScreen() == &owned);
+    CHECK(transfer::RefusedLiveContainerTransferCount() == refusals);
+  }
+};
+}  // namespace
+
+TEST_CASE("The framework container screen owns its transfer controllers",
+          "[container-transfer-live][container-owner][F02986][F02987]") {
+  ContainerOwnerFixture fixture;
+  transfer::TransferScreenState& owned = fixture.Enter();
+  CHECK(ContainerOwnerFixture::ModuleUntouched());
+  fixture.RunDirectionFrames(4);
+  CHECK(owned.direction.step != 0);
+  owned.screen.reopen_delay = 2;
+  REQUIRE(fixture.Run(ContainerOwnerFixture::kOpenDirection) ==
+          ContainerOwnerFixture::kOpenDirection);
+  CHECK(owned.screen.reopen_delay == 1);
+  fixture.CheckOwned(owned);
+}
+
+TEST_CASE("The framework container screen persists across exits and reloads",
+          "[container-transfer-live][container-owner][F02986]") {
+  ContainerOwnerFixture fixture;
+  const transfer::TransferScreenState& owned = fixture.Enter();
+  CHECK_FALSE(fixture.OpenDirectionForgets());
+  {
+    menu_overlay_tests::Load other(3, kMenu2Program);
+    REQUIRE(other.Complete() == 1);
+  }
+  fixture.CheckOwned(owned);
+  {
+    menu_overlay_tests::Load pending(14, kMenudProgram);
+    REQUIRE(pending.Poll() == 0);
+    fixture.CheckOwned(owned);
+  }
+  CHECK_FALSE(fixture.OpenDirectionForgets());
+  fixture.CheckOwned(owned);
+  VS::Menu::Framework::DestroyLiveMenuScreens();
+  CHECK(VS::Menu::Framework::LiveContainerScreen() == nullptr);
+}
+
+TEST_CASE("A completed MENUD load replaces the framework container screen",
+          "[container-transfer-live][container-owner][F02986]") {
+  ContainerOwnerFixture fixture;
+  static_cast<void>(fixture.Enter());
+  {
+    menu_overlay_tests::Load reload(14, kMenudProgram);
+    REQUIRE(reload.Complete() == 1);
+  }
+  CHECK(VS::Menu::Framework::LiveContainerScreen() == nullptr);
+  fixture.CheckOwned(fixture.Enter());
 }
