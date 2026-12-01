@@ -8,6 +8,10 @@
 #include "Content/DiscQueue.hpp"
 #include "Menu/MapTerminal.hpp"
 
+namespace VS::Field {
+struct MapRoomName;
+}
+
 namespace VS::Content {
 struct DiscQueueSlot;
 }
@@ -66,6 +70,7 @@ struct MapScreenInstance {
   std::int32_t current_map_row = -1;
   MapBackgroundLoad background_load;
   MapInitialSceneRead initial_scene_read;
+  VS::Field::MapRoomName* room_names = nullptr;
   bool menu_state_initialized = false;
   std::uint8_t step = 0;
 };

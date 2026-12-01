@@ -3,13 +3,15 @@
 // Binds MapNavigation.hpp to the generated map menu: the ARM scene buffer
 // (VS::Battle::sceneBuffer, sized by kSceneArmFiles) or the room's
 // minimap scene, centerPoint, currentRoomIndex,
-// isCurrentScene and roomNamesTable. Each entry keeps the
-// original call shape. A scene that is neither buffer, a room record or vertex
-// block outside it and a room index outside the scene are refused and logged,
-// where the original reads or writes unchecked.
+// isCurrentScene and the legacy roomNamesTable. Owned Map navigation receives
+// its room-name records from its screen instance. Each entry keeps the original
+// call shape. A scene that is neither buffer, a room record or vertex block
+// outside it and a room index outside the scene are refused and logged, where
+// the original reads or writes unchecked.
 
 namespace VS::Field {
 struct MapScene;
+struct MapRoomName;
 }  // namespace VS::Field
 
 namespace VS::Menu::map {
@@ -22,4 +24,6 @@ void LiveScaleRoomVertices(Field::MapScene* scene, int factor);
 int LiveInitialRoomIndex(Field::MapScene* scene);
 // A refused step leaves currentRoomIndex unchanged.
 void LiveSelectAdjacentVisitedRoom(int search_forward);
+void LiveSelectAdjacentVisitedRoomOwned(int search_forward,
+                                        Field::MapRoomName* room_names);
 }  // namespace VS::Menu::map

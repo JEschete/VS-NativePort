@@ -346,10 +346,15 @@ int LiveInitialRoomIndex(Field::MapScene* scene) {
 // decomp: MENU5.PRG updateRoomIndex (src/MENU/MENU5.PRG/4D8.c:1867; was
 // _updateRoomIndex).
 void LiveSelectAdjacentVisitedRoom(int search_forward) {
+  LiveSelectAdjacentVisitedRoomOwned(search_forward, roomNamesTable);
+}
+
+void LiveSelectAdjacentVisitedRoomOwned(int search_forward,
+                                        Field::MapRoomName* room_names) {
   constexpr std::string_view kCall = "SelectAdjacentVisitedRoom";
   const auto live = LiveSceneOf(kCall, VS::Battle::sceneBuffer);
   if (!live.has_value()) return;
-  const auto* names = reinterpret_cast<const std::byte*>(roomNamesTable);
+  const auto* names = reinterpret_cast<const std::byte*>(room_names);
   const std::byte* scene_begin = live->bytes.data();
   const std::byte* scene_end = scene_begin + live->bytes.size();
   if (names == nullptr || names < scene_begin || names > scene_end ||

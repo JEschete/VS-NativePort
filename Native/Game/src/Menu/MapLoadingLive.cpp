@@ -299,9 +299,14 @@ class LiveBackground final : public BackgroundLoadHost {
 
 class LiveSceneMap final : public SceneMapHost {
  public:
-  LiveSceneMap(MapInitialSceneRead& state, SceneMapView& view, bool legacy,
+  LiveSceneMap(MapInitialSceneRead& state, SceneMapView& view,
+               Field::MapRoomName*& room_names, bool legacy,
                Framework::Context* context = nullptr)
-      : state_(state), view_(view), legacy_(legacy), context_(context) {}
+      : state_(state),
+        view_(view),
+        room_names_(room_names),
+        legacy_(legacy),
+        context_(context) {}
 
   bool HasSceneBuffer() override { return VS::Battle::sceneBuffer != nullptr; }
   std::uint16_t CameraYaw() override {
@@ -347,7 +352,7 @@ class LiveSceneMap final : public SceneMapHost {
     state_ = {};
   }
   void ResolveRoomNames() override {
-    roomNamesTable =
+    room_names_ =
         Field::ResolveLiveSceneRoomData(VS::Battle::sceneBuffer, SceneBytes());
   }
   void RestoreRoomVisits() override {
@@ -381,6 +386,7 @@ class LiveSceneMap final : public SceneMapHost {
  private:
   MapInitialSceneRead& state_;
   SceneMapView& view_;
+  Field::MapRoomName*& room_names_;
   bool legacy_;
   Framework::Context* context_;
 
@@ -470,7 +476,9 @@ int LoadSceneMapLive(Framework::Context* context,
   }
   MapInitialSceneRead& state =
       screen != nullptr ? screen->initial_scene_read : legacyInitialSceneRead;
-  LiveSceneMap host(state, *view, screen == nullptr, context);
+  Field::MapRoomName*& room_names =
+      screen != nullptr ? screen->room_names : roomNamesTable;
+  LiveSceneMap host(state, *view, room_names, screen == nullptr, context);
   std::uint8_t* paling = VS::State::stateFlags.map_paling;
   SceneMapProgress progress{
       .map_paling = {paling, static_cast<std::size_t>(kSceneCount)},
@@ -660,7 +668,8 @@ bool DrainBackgroundLoad(MapBackgroundLoad& state) {
   return true;
 }
 
-bool DrainInitialSceneRead(MapInitialSceneRead& state, bool legacy) {
+bool DrainInitialSceneRead(MapInitialSceneRead& state,
+                           MapScreenInstance* screen) {
   if (state.destination != nullptr) {
     const auto capacity = Core::Memory::LivePayloadCapacity(state.destination);
     if (!capacity || *capacity < state.bytes) {
@@ -679,14 +688,19 @@ bool DrainInitialSceneRead(MapInitialSceneRead& state, bool legacy) {
       Content::LiveDiscRequestGeneration(state.request) == state.generation) {
     Content::ReleaseLiveDiscRequest(state.request);
   }
-  if (legacy && sceneCdQueueSlot == state.request) {
+  if (screen == nullptr && sceneCdQueueSlot == state.request) {
     sceneCdQueueSlot = nullptr;
   }
   if (state.destination != nullptr) {
     ForgetLiveMapScene(state.destination);
     if (VS::Battle::sceneBuffer == state.destination) {
       VS::Battle::sceneBuffer = nullptr;
-      roomNamesTable = nullptr;
+      if (screen != nullptr) {
+        if (roomNamesTable == screen->room_names) roomNamesTable = nullptr;
+        screen->room_names = nullptr;
+      } else {
+        roomNamesTable = nullptr;
+      }
     }
     Core::Memory::FreeLiveFromHighEnd(state.destination);
   }
@@ -697,12 +711,12 @@ bool DrainInitialSceneRead(MapInitialSceneRead& state, bool legacy) {
 
 bool DrainMapScreenLoadingLive(MapScreenInstance& screen) {
   return DrainBackgroundLoad(screen.background_load) &&
-         DrainInitialSceneRead(screen.initial_scene_read, false);
+         DrainInitialSceneRead(screen.initial_scene_read, &screen);
 }
 
 bool DrainMapLoadingLive() {
   return DrainBackgroundLoad(legacyBackground) &&
-         DrainInitialSceneRead(legacyInitialSceneRead, true);
+         DrainInitialSceneRead(legacyInitialSceneRead, nullptr);
 }
 
 bool ResetMapLoadingModuleData() {

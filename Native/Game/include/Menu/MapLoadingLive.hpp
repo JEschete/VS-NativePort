@@ -4,9 +4,9 @@
 // VS::State::roomVisitProgress.area_flags, sceneRowIdMap, currentMapRow,
 // mapNames and the framework's menu rows; the background over its own disc
 // request and image; and the ARM scene map over VS::Battle::sceneBuffer and
-// MapNavigationLive.hpp's room rules. Owned screens hold the loader view and
-// initial ARM read; legacy entry points retain the module queue slot and view
-// aliases. Each entry keeps the original call shape.
+// MapNavigationLive.hpp's room rules. Owned screens hold the loader view,
+// room-name alias and initial ARM read; legacy entry points retain the module
+// queue slot and view aliases. Each entry keeps the original call shape.
 // Missing menu text or names, a name offset or scene outside its table, a
 // missing disc request and a missing menu row are refused and logged, where the
 // original reads or writes unchecked.

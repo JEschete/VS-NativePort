@@ -1173,8 +1173,14 @@ TEST_CASE("Production framework dispatch owns Map and builds rows on Context",
       VS::Menu::Framework::submenuStates, map::currentMapRow,
       map::sceneRowIdMap>
       saved;
+  auto* const legacy_room_names =
+      reinterpret_cast<VS::Field::MapRoomName*>(std::uintptr_t{1});
+  map::roomNamesTable = legacy_room_names;
   StartFrameworkMapScreen();
   REQUIRE(AdvanceFrameworkMapToInput(world));
+  CHECK(map::roomNamesTable == legacy_room_names);
+  CHECK(VS::Menu::ReadLiveTextBox(0).text != nullptr);
+  map::roomNamesTable = nullptr;
   OpenFrameworkAreaChooser(world);
   CheckFrameworkMapScreenDrained();
 }
