@@ -2,25 +2,27 @@
 
 ## Current state
 
-Code revision: `8d82538eb75e2fbcdff97db9e9c7a7603c1f6982` (exact-head [Source Quality CI](https://github.com/JEschete/VS-NativePort/actions/runs/46620834415) green).
+Code revision: `10ed634e8ff4e06ad52ae649669a3ae809fe5a3e` on `main`.
 
-[#60](https://github.com/JEschete/VS-NativePort/issues/60) remains open. The owner-directed scope is migrating the 17 menu screens beyond Break Arts. Options, Rename, Unlock Notifications, a Manual slice, and Game Over have framework-owned instances. Unlock Notifications now owns its Break Art and Ability reward progress on the owned path; the legacy MENU2 entry retains separate compatibility state, and its UI still uses the shared live callout. Data's `DataMenuScreen`, `Files::State`, and nested `FileMenuLiveResources` now live in its framework-owned instance. The picker owns its session, files, summaries, preview cache, confirmed selection, native prompt layouts/text, and mutable card cursor/message/unsaved/progress/transfer state. Reset and overlay drawing receive the owned state; normal exit, MENU7 reload, and framework teardown release picker resources. Game Over owns its lifecycle step, choice animation, settings backup, palette buffers and GAMEOVER.BIN request/image, with pending reads cancelled before teardown.
+[#60](https://github.com/JEschete/VS-NativePort/issues/60) remains open. The owner-directed scope is migrating the 17 menu screens beyond Break Arts. Break Arts, Options, Rename, Unlock Notifications, a Manual slice, Data and Game Over have owned-screen state to varying degrees. Container Save now owns its file-menu state and picker resources; its lifecycle byte and shared MCMAN/GPU resources remain shared. See the [Container Save checkpoint](https://github.com/JEschete/VS-NativePort/issues/60#issuecomment-7307941771).
 
-Data remains partial: shared legacy MCMAN text and GPU/save-summary resources remain, and Game Over, Title and Container Save still use the default picker path. Game Over's nested load and framework callout remain compatibility paths. Manual still has shared presentation/cursor state. Twelve requested screens still need full migration, and controller parity is not demonstrated. See the [Unlock and Manual checkpoint](https://github.com/JEschete/VS-NativePort/issues/60#issuecomment-7304832690), [Rename checkpoint](https://github.com/JEschete/VS-NativePort/issues/60#issuecomment-7305059340), and Game Over commit `f32971fab`.
+Data owns its `DataMenuScreen`, `Files::State` and nested file-picker resources, but still depends on shared MCMAN text and GPU/save-summary resources. Game Over owns its picker and game-over resources; its nested load and framework callout remain compatibility paths. Unlock Notifications owns Break Art and Ability progress on its owned path, while the legacy MENU2 path and live callout remain. Manual still has shared presentation/cursor state.
 
-Validation: Debug and Release `[save-menu]` each pass (2,061 assertions, 42 cases); Debug and Release `[render][menu][data]` each pass (36 assertions, 2 cases). Debug and Release `[native-text]` each pass (230 assertions, 15 cases). Debug and Release `[menu][battle-abilities]` each pass (2,679 assertions, 31 cases); `[battle-abilities-live]` each pass (40 assertions, 4 cases). `tools\port\test_encounter_fixups.py` passes (227 tests); scoped quality/tidy and since-push quality each report 0 new findings. Exact-head CI is green. No controller replay or compatibility retirement is claimed.
+Title still uses the default picker. The framework continues to share menu rows, strings, cursors, action state, ordering tables, submenu state and background storage, with central overlay reset fan-out. Other requested screens remain to migrate. Controller parity and compatibility retirement are not demonstrated.
+
+Related checkpoints: [Options](https://github.com/JEschete/VS-NativePort/issues/60#issuecomment-7303808131), [Rename](https://github.com/JEschete/VS-NativePort/issues/60#issuecomment-7304033745), [Unlock and Manual](https://github.com/JEschete/VS-NativePort/issues/60#issuecomment-7304832690), [Game Over and Data](https://github.com/JEschete/VS-NativePort/issues/60#issuecomment-7305744663), [Data picker](https://github.com/JEschete/VS-NativePort/issues/60#issuecomment-7307111179), [Unlock progress](https://github.com/JEschete/VS-NativePort/issues/60#issuecomment-7307458830).
 
 ## Next
 
-Continue Data's remaining legacy presentation/resource dependencies and route other file screens away from the default picker. Then migrate the remaining requested menu screens with nested/back/cancel and reset coverage. Preserve Game Over's load caller and Container Save's separate caller; do not close #60 until all acceptance evidence is demonstrated.
+Move Title's default file-picker session and state into its owned screen resources, including exit/reset coverage. Then continue the remaining menu migrations with nested, back/cancel, reload and teardown coverage. Preserve compatibility callers that are not yet migrated. Do not close #60 until the full owner-directed scope and its behavior, ownership and retirement evidence are demonstrated.
 
 ## Open limits
 
-- The framework still shares menu rows, strings, cursors, action state, ordering tables, submenu state and background storage, with central overlay reset fan-out.
-- [#542](https://github.com/JEschete/VS-NativePort/issues/542): live inventory remains PS1-shaped `InventoryContents`; capacity/narrow-ID hazards and material/workshop limits remain open.
-- [#540](https://github.com/JEschete/VS-NativePort/issues/540): AI state, room AI storage and arena orbit remain in the game heap behind slot-indexed globals.
-- [#541](https://github.com/JEschete/VS-NativePort/issues/541): hit-resolution scratch and damage calculators still bind live action state and stats.
-- [#488](https://github.com/JEschete/VS-NativePort/issues/488): the overlay arena retains overlapping slot offsets (EC-05).
+- Shared live MCMAN/GPU resources and framework-global state remain in migrated paths.
+- #542: live inventory remains PS1-shaped `InventoryContents`; capacity/narrow-ID hazards and material/workshop limits remain open.
+- #540: AI state, room AI storage and arena orbit remain in the game heap behind slot-indexed globals.
+- #541: hit-resolution scratch and damage calculators still bind live action state and stats.
+- #488: the overlay arena retains overlapping slot offsets (EC-05).
 - Re-entered prologue captures after soft reset differ in animated sprite/background-effect pixels while the event VM timeline matches; presentation timing is outside the VM.
 - Release Desktop builds intentionally omit frame traces and detailed logs.
 
