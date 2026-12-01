@@ -357,6 +357,9 @@ void CheckNoSceneOwners() {
 void CheckFrameworkMapScreenDrained() {
   REQUIRE(framework::DrainLiveMapScreen());
   CHECK(memory::GameHeap().Empty());
+  CHECK(map::currentMapRow == 23);
+  CHECK(std::ranges::all_of(map::sceneRowIdMap,
+                            [](std::int32_t scene) { return scene == -7; }));
 }
 
 void StartFrameworkMapScreen() {
@@ -368,13 +371,16 @@ void StartFrameworkMapScreen() {
   VS::Menu::Framework::submenuStates[kMapScreen] = 3;
   VS::Menu::Framework::submenuStates[kMapScreen - 1] = static_cast<char>(0xAA);
   map::currentMapRow = 23;
+  std::ranges::fill(map::sceneRowIdMap, -7);
   REQUIRE(VS::Save::MemoryCard::LiveMenuAssetPhase() ==
           VS::Save::MemoryCard::MenuAssetPhase::kIdle);
   framework::UpdateLiveMainMenu(kMapScreen);
   CHECK(VS::Menu::Framework::submenuStates[kMapScreen] == 4);
   CHECK(static_cast<unsigned char>(
             VS::Menu::Framework::submenuStates[kMapScreen - 1]) == 0xAA);
-  CHECK(map::currentMapRow == -1);
+  CHECK(map::currentMapRow == 23);
+  CHECK(std::ranges::all_of(map::sceneRowIdMap,
+                            [](std::int32_t scene) { return scene == -7; }));
   CHECK(VS::Content::discRequestCounts.waiting != 0);
   CHECK(
       std::ranges::any_of(VS::Content::discRequestSlots, [](const auto& slot) {
@@ -1155,7 +1161,8 @@ TEST_CASE("Production framework dispatch owns Map and builds rows on Context",
       VS::Menu::Framework::loadedSubMenu,
       VS::Menu::Framework::openedWithoutMainMenu,
       VS::Menu::Framework::actionRestrictions,
-      VS::Menu::Framework::submenuStates>
+      VS::Menu::Framework::submenuStates, map::currentMapRow,
+      map::sceneRowIdMap>
       saved;
   StartFrameworkMapScreen();
   REQUIRE(AdvanceFrameworkMapToInput(world));
@@ -1170,7 +1177,8 @@ TEST_CASE("Framework Map Triangle exit drains its Context-owned screen",
       VS::Menu::Framework::loadedSubMenu,
       VS::Menu::Framework::openedWithoutMainMenu,
       VS::Menu::Framework::actionRestrictions,
-      VS::Menu::Framework::submenuStates>
+      VS::Menu::Framework::submenuStates, map::currentMapRow,
+      map::sceneRowIdMap>
       saved;
   StartFrameworkMapScreen();
   REQUIRE(AdvanceFrameworkMapToInput(world));
@@ -1180,6 +1188,9 @@ TEST_CASE("Framework Map Triangle exit drains its Context-owned screen",
   CHECK(VS::Menu::Framework::submenuStates[kMapScreen] == 0);
   CHECK(VS::Menu::Framework::subMenuRowCount == 0);
   CHECK(memory::GameHeap().Empty());
+  CHECK(map::currentMapRow == 23);
+  CHECK(std::ranges::all_of(map::sceneRowIdMap,
+                            [](std::int32_t scene) { return scene == -7; }));
 }
 
 TEST_CASE("Only completed MENU5 drains map reads and restores its module state",

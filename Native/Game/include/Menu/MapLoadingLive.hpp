@@ -12,7 +12,8 @@
 
 namespace VS::Menu::map {
 struct SceneMapView;
-}
+struct MapScreenInstance;
+}  // namespace VS::Menu::map
 
 namespace VS::Menu::Framework {
 struct Context;
@@ -36,7 +37,8 @@ int LiveLoadBackgroundContext(Framework::Context& context,
 int LiveLoadSceneMap();
 int LiveLoadSceneMapContext(Framework::Context& context);
 int LiveUpdateAreaSelection(int initialize);
-int LiveUpdateAreaSelectionContext(Framework::Context& context, int initialize);
+int LiveUpdateAreaSelectionContext(Framework::Context& context,
+                                   MapScreenInstance& screen, int initialize);
 // Cancel writes before freeing their buffers; false retains ownership.
 // Call before a MENU5 reload or heap replacement, not after heap reset.
 [[nodiscard]] bool DrainMapLoadingLive();

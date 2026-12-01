@@ -320,7 +320,8 @@ class LiveMapMenu final : public MapMenuHost {
   std::int32_t PollAreas(bool initialize) override {
     int result = kAreaSelectionPending;
     if (context_ != nullptr) {
-      result = LiveUpdateAreaSelectionContext(*context_, initialize ? 1 : 0);
+      result = LiveUpdateAreaSelectionContext(*context_, screen_,
+                                              initialize ? 1 : 0);
     } else {
       Call([&] { result = LiveUpdateAreaSelection(initialize ? 1 : 0); });
     }
@@ -481,7 +482,11 @@ class LiveScreen final : public MapScreenHost {
   bool CaptureBackground() override {
     MapScreenResources& resources = screen_.resources;
     if (resources.background != nullptr) return false;
-    currentMapRow = -1;
+    if (owns_menu_state_) {
+      screen_.current_map_row = -1;
+    } else {
+      currentMapRow = -1;
+    }
     resources.background = memory::AllocateLiveFromHighEnd(kBackgroundBytes);
     if (resources.background == nullptr) return false;
     const auto projection = Render::GetLiveProjectionScreenOffset();
@@ -667,11 +672,14 @@ int UpdateMapMenuLive(MapScreenInstance& screen, bool owns_menu_state,
     for (std::size_t index = 0; index < files.size(); ++index) {
       files[index] = {kSceneArmFiles[index].lba, kSceneArmFiles[index].size};
     }
+    const std::span<const std::int32_t> area_rows =
+        owns_menu_state ? std::span<const std::int32_t>{screen.scene_rows}
+                        : std::span<const std::int32_t>{sceneRowIdMap};
     const auto result = UpdateMapMenu(host, state, input,
                                       {reinterpret_cast<const std::uint8_t*>(
                                            VS::State::stateFlags.map_paling),
                                        kSceneCount},
-                                      sceneRowIdMap, files);
+                                      area_rows, files);
     StoreState(state);
     if (!result) Refuse("UpdateMapMenu", "scene, selection or owned resource");
     return result.value_or(0);
@@ -851,6 +859,9 @@ bool ReleaseMapScreenInstanceImpl(MapScreenInstance& instance,
   instance.screen = {};
   instance.resources = {};
   instance.menu = {};
+  instance.area_selection = {};
+  instance.scene_rows.fill(0);
+  instance.current_map_row = -1;
   instance.menu_state_initialized = false;
   instance.step = 0;
   return true;
@@ -885,6 +896,9 @@ bool DrainMapTerminalLive(MapScreenInstance& instance) {
   instance.screen = {};
   instance.resources = {};
   instance.menu = {};
+  instance.area_selection = {};
+  instance.scene_rows.fill(0);
+  instance.current_map_row = -1;
   instance.menu_state_initialized = false;
   instance.step = 0;
   return true;

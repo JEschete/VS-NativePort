@@ -31,6 +31,7 @@
 #include "Menu/MapLoading.hpp"
 #include "Menu/MapNavigationLive.hpp"
 #include "Menu/MapSceneStorageLive.hpp"
+#include "Menu/MapTerminalLive.hpp"
 #include "Render/Camera.hpp"
 #include "Render/DepthCueLive.hpp"
 #include "Render/EncodedTextLive.hpp"
@@ -457,7 +458,7 @@ void StoreView(const SceneMapView& view) {
   isPaling = view.is_paling;
 }
 
-AreaSelection areaSelection;
+AreaSelection legacyAreaSelection;
 
 int LoadSceneMapLive(Framework::Context* context) {
   if (VS::Battle::sceneBuffer != nullptr &&
@@ -482,8 +483,19 @@ int LoadSceneMapLive(Framework::Context* context) {
   return result == SceneMapLoad::kLoaded ? 1 : 0;
 }
 
-int UpdateAreaSelectionLive(Framework::Context* context, int initialize) {
-  if (initialize != 0 || areaSelection.step == 0) {
+int UpdateAreaSelectionLive(Framework::Context* context,
+                            MapScreenInstance* screen, int initialize) {
+  AreaSelection& selection =
+      screen != nullptr ? screen->area_selection : legacyAreaSelection;
+  std::span<std::int32_t> scene_rows =
+      screen != nullptr ? std::span<std::int32_t>{screen->scene_rows}
+                        : std::span<std::int32_t>{sceneRowIdMap};
+  std::int32_t& current_row =
+      screen != nullptr ? screen->current_map_row : currentMapRow;
+  const SceneMapView view = screen != nullptr && screen->menu_state_initialized
+                                ? screen->menu.view
+                                : ViewOfGlobals();
+  if (initialize != 0 || selection.step == 0) {
     for (std::int32_t scene = 1; scene < kSceneCount; ++scene) {
       const bool visited = (static_cast<std::uint32_t>(
                                 VS::State::roomVisitProgress.area_flags[0]) &
@@ -497,16 +509,16 @@ int UpdateAreaSelectionLive(Framework::Context* context, int initialize) {
   const AreaSelectionInput input{
       .visited_areas = static_cast<std::uint32_t>(
           VS::State::roomVisitProgress.area_flags[0]),
-      .current_scene = currentScene,
-      .current_scene_row = currentSceneRow};
+      .current_scene = view.current_scene,
+      .current_scene_row = view.current_scene_row};
   if (context == nullptr) {
     LiveAreaMenu host(nullptr);
-    return UpdateAreaSelection(host, areaSelection, input, sceneRowIdMap,
-                               currentMapRow, initialize);
+    return UpdateAreaSelection(host, selection, input, scene_rows, current_row,
+                               initialize);
   }
   ContextAreaMenu host(*context);
-  return UpdateAreaSelection(host, areaSelection, input, sceneRowIdMap,
-                             currentMapRow, initialize);
+  return UpdateAreaSelection(host, selection, input, scene_rows, current_row,
+                             initialize);
 }
 }  // namespace
 
@@ -613,12 +625,12 @@ int LiveLoadSceneMapContext(Framework::Context& context) {
 // decomp: MENU5.PRG mapSelectionMenu (src/MENU/MENU5.PRG/4D8.c:984; was
 // _mapSelectionMenu).
 int LiveUpdateAreaSelection(int initialize) {
-  return UpdateAreaSelectionLive(nullptr, initialize);
+  return UpdateAreaSelectionLive(nullptr, nullptr, initialize);
 }
 
 int LiveUpdateAreaSelectionContext(Framework::Context& context,
-                                   int initialize) {
-  return UpdateAreaSelectionLive(&context, initialize);
+                                   MapScreenInstance& screen, int initialize) {
+  return UpdateAreaSelectionLive(&context, &screen, initialize);
 }
 
 bool DrainMapLoadingLive() {
@@ -685,7 +697,7 @@ bool ResetMapLoadingModuleData() {
     return false;
   }
   background = {};
-  areaSelection = {};
+  legacyAreaSelection = {};
   return true;
 }
 }  // namespace VS::Menu::map

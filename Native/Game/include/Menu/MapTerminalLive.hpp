@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <cstdint>
 #include <span>
 
@@ -43,6 +44,9 @@ struct MapScreenInstance {
   MapScreenResources resources;
   PendingSceneRead pending_scene;
   MapMenuState menu;
+  AreaSelection area_selection;
+  std::array<std::int32_t, kSceneCount> scene_rows{};
+  std::int32_t current_map_row = -1;
   bool menu_state_initialized = false;
   std::uint8_t step = 0;
 };
