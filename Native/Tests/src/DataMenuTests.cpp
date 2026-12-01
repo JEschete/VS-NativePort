@@ -206,16 +206,36 @@ TEST_CASE("Data play time uses mutable digits and retains overflow formatting",
   const auto expected =
       hours >= 100 ? "100:00:00:00" : std::format("{:02}:34:56:00", hours);
   files::Context context = LiveFiles();
-  files::DrawPlayTime(context);
+  files::DataMenuScreen screen;
+  files::DrawPlayTime(context, screen);
   CHECK(fixture.Clock() == expected);
   CHECK(VS::State::playTime == saved);
   CHECK(fixture.storage.front() == 0xDEADBEEF);
   CHECK(fixture.storage.back() == 0xDEADBEEF);
   files::ResetLiveFilesStatics();
   fixture.ResetPackets();
-  files::DrawPlayTime(context);
+  files::DrawPlayTime(context, screen);
   CHECK(fixture.Clock() == expected);
   CHECK(VS::State::playTime == saved);
+}
+
+TEST_CASE("Data menu clock text belongs to its screen instance",
+          "[render][menu][data][ownership]") {
+  ClockFixture fixture;
+  files::Context context = LiveFiles();
+  files::DataMenuScreen screen;
+  files::DataMenuScreen other_screen;
+  other_screen.play_time[0] = 'X';
+
+  files::DrawPlayTime(context, screen);
+  const auto first_text = screen.play_time;
+  CHECK(other_screen.play_time[0] == 'X');
+  CHECK(other_screen.play_time != first_text);
+
+  fixture.ResetPackets();
+  files::DrawPlayTime(context, other_screen);
+  CHECK(screen.play_time == first_text);
+  CHECK(other_screen.play_time == first_text);
 }
 
 TEST_CASE("Game Over fade links packets through native handles",

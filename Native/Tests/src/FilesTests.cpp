@@ -472,12 +472,10 @@ TEST_CASE("Files animations settle and the statics reset",
   CHECK(files::AreAnimationsComplete(state));
   state.text_arrow = 5;
   state.container_cursor = 3;
-  state.play_time[0] = '9';
   state.cursor_color = 4;
   files::ResetStatics(state);
   CHECK(state.text_arrow == 0);
   CHECK(state.container_cursor == 0);
-  CHECK(std::string_view(state.play_time.data()) == "00:00:00:00");
   CHECK(state.cursor_color == 4);
 }
 
@@ -648,12 +646,10 @@ TEST_CASE("Files live statics reset restores the play time",
   const files::State saved = live;
   live.text_arrow = 7;
   live.container_cursor = 2;
-  live.play_time[0] = '5';
   live.reminder_step = 3;
   files::ResetLiveFilesStatics();
   CHECK(live.text_arrow == 0);
   CHECK(live.container_cursor == 0);
-  CHECK(live.play_time[0] == '0');
   CHECK(live.reminder_step == 3);
   CHECK(&files::LiveFilesState() == &live);
   CHECK(&files::LiveFilesHost() == &files::LiveFilesHost());

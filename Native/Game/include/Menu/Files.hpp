@@ -230,6 +230,9 @@ struct GameOverScreen {
 struct DataMenuScreen {
   // Mirrored to the legacy submenu byte by framework dispatch.
   std::uint8_t step = 0;
+  // _drawPlayTime's text buffer.
+  std::array<char, kPlayTimeBytes> play_time{'0', '0', ':', '0', '0', ':',
+                                             '0', '0', ':', '0', '0', '\0'};
 };
 
 struct State {
@@ -269,9 +272,6 @@ struct State {
   std::uint8_t container_step = 0;
   std::uint8_t container_cancel_with_menu = 0;
   std::uint8_t container_cursor = 0;
-  // _drawPlayTime's text.
-  std::array<char, kPlayTimeBytes> play_time{'0', '0', ':', '0', '0', ':',
-                                             '0', '0', ':', '0', '0', '\0'};
   // TITLE.PRG's _findCurrentSave and _saveScreenConfirmation statics.
   SaveSearch title_save_search{};
   std::uint8_t reminder_step = 0;
@@ -549,7 +549,7 @@ void CopySelectedContainerItems(ContainerData& target,
                                 const ContainerData& source,
                                 const ContainerIndices& to_copy);
 // MENU7.PRG _drawPlayTime (260.c:4157).
-void DrawPlayTime(Context& context);
+void DrawPlayTime(Context& context, DataMenuScreen& screen);
 // MENU7.PRG vs_menu7_dataMenu (260.c:4187).
 int UpdateDataMenu(Context& context, DataMenuScreen& screen);
 

@@ -1289,10 +1289,6 @@ constexpr std::int32_t kNibbleMask = 0xF;
 constexpr std::uint32_t kPlayTimeHundredPosition = 0xC800D8;
 constexpr std::uint32_t kPlayTimePosition = 0xC800E0;
 constexpr std::uint32_t kPlayTimeLabelPosition = 0xBC00E0;
-constexpr std::array<char, kPlayTimeBytes> kInitialPlayTime{
-    '0', '0', ':', '0', '0', ':', '0', '0', ':', '0', '0', '\0',
-};
-
 // vs_menu7_dataMenu: two rows (save, load), the menu's row info, the row
 // kept while a file screen opens, the cancel that returns to the main menu
 // and the information box's caution state.
@@ -3130,9 +3126,9 @@ void CopySelectedContainerItems(ContainerData& target,
 
 // decomp: MENU7.PRG drawPlayTime (src/MENU/MENU7.PRG/260.c:913; was
 // _drawPlayTime)
-void DrawPlayTime(Context& context) {
+void DrawPlayTime(Context& context, DataMenuScreen& screen) {
   Host& host = context.host;
-  std::array<char, kPlayTimeBytes>& text = context.state.play_time;
+  std::array<char, kPlayTimeBytes>& text = screen.play_time;
   const std::uint32_t time = host.PlayTime();
   std::array<std::uint8_t, kPlayTimeFields> fields{};
   for (std::size_t i = 0; i < kPlayTimeFields; ++i) {
@@ -3165,7 +3161,7 @@ int UpdateDataMenu(Context& context, DataMenuScreen& screen) {
   Host& host = context.host;
   std::uint8_t& step = screen.step;
   if (step < kDataClose) {
-    DrawPlayTime(context);
+    DrawPlayTime(context, screen);
   }
   switch (step) {
     case kDataOpen:
@@ -3324,6 +3320,5 @@ void DrawExitFade(TitleHost& host) {
 void ResetStatics(State& state) {
   state.text_arrow = 0;
   state.container_cursor = 0;
-  state.play_time = kInitialPlayTime;
 }
 }  // namespace VS::Menu::Files
