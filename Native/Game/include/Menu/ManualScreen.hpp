@@ -15,8 +15,9 @@
 // lists the topics, loads the chosen topic's illustration assets and text
 // from disc, pages through the text and releases both on the way out. The
 // cores reach the menu framework, the help buffers, disc requests, display
-// state, buttons and drawing through hosts; the live binding maps them onto
-// the module statics (ManualScreenLive.cpp).
+// state, buttons and drawing through hosts; ManualScreenLive.cpp binds those
+// operations while the framework owns the screen and its lifecycle/help-page
+// state.
 namespace VS::Menu::manual {
 // --- Screen (vs_menuE_exec) -------------------------------------------------
 
@@ -248,6 +249,12 @@ struct HelpPagesState {
 
   friend bool operator==(const HelpPagesState&,
                          const HelpPagesState&) = default;
+};
+
+struct Screen {
+  std::uint8_t step = kScreenClosed;
+  ScreenState state{};
+  HelpPagesState help_pages{};
 };
 
 // The calls the help pages make. The page drawing and text calls read the

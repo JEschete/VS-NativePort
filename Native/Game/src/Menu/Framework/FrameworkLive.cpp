@@ -72,6 +72,7 @@
 #include "Menu/MagicCostsLive.hpp"
 #include "Menu/MagicMenusLive.hpp"
 #include "Menu/MagicTerminalLive.hpp"
+#include "Menu/ManualScreen.hpp"
 #include "Menu/ManualScreenLive.hpp"
 #include "Menu/MapTerminalLive.hpp"
 #include "Menu/Options.hpp"
@@ -321,6 +322,7 @@ OwnedScreen<break_arts::Screen> breakArtsScreen;
 OwnedScreen<Options::Screen> optionsScreen;
 OwnedScreen<Rename::Screen> renameScreen;
 OwnedScreen<BattleAbilities::UnlockNotificationScreen> unlockNotificationScreen;
+OwnedScreen<manual::Screen> manualScreen;
 
 // The item lists' blocks and their entry counts.
 struct TrackedItems {
@@ -486,6 +488,7 @@ void ResetLoadedSubmenu(int lba) {
       VS::Boot::ResetMenudStatics();
       break;
     case Locate("MENU/MENUE.PRG").lba:
+      manualScreen.Destroy();
       VS::Boot::ResetMenueStatics();
       break;
     case Locate("MENU/MENUF.PRG").lba:
@@ -1024,8 +1027,18 @@ class LiveHost final : public Host {
         break;
       case Submenu::kScore:
         return VS::Menu::Score::UpdateLiveGazetteScreen(bytes);
-      case Submenu::kManual:
-        return VS::Menu::manual::LiveUpdateScreen(bytes);
+      case Submenu::kManual: {
+        manual::Screen* current = manualScreen.Get();
+        if (current == nullptr) {
+          current = &manualScreen.Enter(static_cast<std::uint8_t>(*bytes));
+        }
+        const int result = manual::LiveUpdateOwnedScreen(*current);
+        *bytes = current->step;
+        if (result != 0) {
+          manualScreen.Destroy();
+        }
+        return result;
+      }
       case Submenu::kResults:
         return Results::LiveUpdateResultsScreen(bytes);
       case Submenu::kUnlockNotifications: {
@@ -1066,6 +1079,7 @@ class LiveHost final : public Host {
     optionsScreen.Destroy();
     renameScreen.Destroy();
     unlockNotificationScreen.Destroy();
+    manualScreen.Destroy();
   }
 
   void BindInventoryViews() override {
@@ -1390,6 +1404,7 @@ void DestroyLiveMenuScreens() {
   optionsScreen.Destroy();
   renameScreen.Destroy();
   unlockNotificationScreen.Destroy();
+  manualScreen.Destroy();
 }
 
 int RunLiveSubmenu(int submenu, int state_index) {

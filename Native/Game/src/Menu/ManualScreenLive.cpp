@@ -52,7 +52,7 @@ constexpr std::uint32_t kRefusalLogInterval = 1024;
 constexpr std::size_t kCursorRowMemory = 4;
 constexpr std::size_t kCursorScrollMemory = 5;
 std::uint64_t refusals = 0;
-ScreenState manualScreen;
+Screen compatibilityScreen;
 
 void RefuseLive(std::string_view reason) {
   ++refusals;
@@ -63,6 +63,8 @@ void RefuseLive(std::string_view reason) {
 
 class LiveScreenHost final : public ScreenHost {
  public:
+  explicit LiveScreenHost(Screen& screen) : screen_(screen) {}
+
   void ClearMenuExcept(std::int32_t row) override {
     Framework::ClearLiveMenuExcept(row);
   }
@@ -73,10 +75,10 @@ class LiveScreenHost final : public ScreenHost {
     Framework::SetLiveBackgroundFade(fade);
   }
   [[nodiscard]] std::int32_t InitializeHelp() override {
-    return LiveInitHelpState();
+    return LiveInitOwnedHelpState(screen_.help_pages);
   }
   [[nodiscard]] std::int32_t UpdateHelpPages() override {
-    return LiveUpdateHelpPages();
+    return LiveUpdateOwnedHelpPages(screen_.help_pages);
   }
   void SetFieldRenderingEnabled(std::int32_t enabled) override {
     VS::Field::LiveSetFieldRenderingEnabled(enabled);
@@ -102,6 +104,9 @@ class LiveScreenHost final : public ScreenHost {
         static_cast<std::uint8_t>(menu);
   }
   void RevealMenu() override { VS::Menu::Framework::hideMenu = 0; }
+
+ private:
+  Screen& screen_;
 };
 
 [[nodiscard]] HelpPagesState LoadHelpState() {
@@ -387,14 +392,16 @@ class LiveHelpPagesHost final : public HelpPagesHost {
 
 // decomp: MENUE.PRG func_80102E9C (src/MENU/MENUE.PRG/494.c:138), 0x80102E9C
 void LiveClearMenuExceptRow8() {
-  LiveScreenHost host;
+  Screen screen;
+  LiveScreenHost host(screen);
   ClearMenuExceptRow8(host);
 }
 
 // decomp: MENUE.PRG menuReady (src/MENU/MENUE.PRG/494.c:140; was _menuReady),
 // 0x80102EBC
 void LivePollMenuReady() {
-  LiveScreenHost host;
+  Screen screen;
+  LiveScreenHost host(screen);
   PollMenuReady(host);
 }
 
@@ -404,33 +411,46 @@ int LiveUpdateScreen(std::uint8_t* state) {
     RefuseLive("Manual screen step is null");
     return 0;
   }
-  LiveScreenHost host;
-  return UpdateScreen(host, *state, manualScreen);
+  compatibilityScreen.step = *state;
+  const int result = LiveUpdateOwnedScreen(compatibilityScreen);
+  *state = compatibilityScreen.step;
+  return result;
+}
+
+int LiveUpdateOwnedScreen(Screen& screen) {
+  LiveScreenHost host(screen);
+  return UpdateScreen(host, screen.step, screen.state);
 }
 
 // decomp: MENUE.PRG initMenuState (src/MENU/MENUE.PRG/494.c:225; was
 // _initMenuState), 0x801030A4
-int LiveInitHelpState() {
-  HelpPagesState state = LoadHelpState();
+int LiveInitOwnedHelpState(HelpPagesState& state) {
   LiveHelpPagesHost host(state);
   const std::int32_t result = InitHelpState(host, state);
   StoreHelpState(state);
   return result;
 }
 
+int LiveInitHelpState() {
+  HelpPagesState state = LoadHelpState();
+  return LiveInitOwnedHelpState(state);
+}
+
 // decomp: MENUE.PRG showMenu (src/MENU/MENUE.PRG/494.c:251; was _showMenu),
 // 0x80103110
-int LiveUpdateHelpPages() {
-  HelpPagesState state = LoadHelpState();
+int LiveUpdateOwnedHelpPages(HelpPagesState& state) {
   LiveHelpPagesHost host(state);
   const std::int32_t result = UpdateHelpPages(host, state);
   StoreHelpState(state);
   return result;
 }
 
-void ResetLiveManualScreenStatics() { manualScreen = {}; }
+int LiveUpdateHelpPages() {
+  HelpPagesState state = LoadHelpState();
+  return LiveUpdateOwnedHelpPages(state);
+}
 
-ScreenState& LiveManualScreenState() noexcept { return manualScreen; }
+void ResetLiveManualScreenStatics() { compatibilityScreen = {}; }
 
 std::uint64_t LiveManualScreenRefusalCount() noexcept { return refusals; }
 }  // namespace VS::Menu::manual

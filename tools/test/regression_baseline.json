@@ -4905,6 +4905,7 @@
    "F04161 LiveUpdateScreen initializes the help and hides the HUD",
    "F04161 LiveUpdateScreen leaves the help for the game",
    "F04161 LiveUpdateScreen refuses a null step",
+   "F04161 LiveUpdateScreen advances an owned screen",
    "F04161 LiveUpdateScreen waits for the fade to reach the game menu",
    "F04161 UpdateScreen adds the menu ready answer to its step byte",
    "F04161 UpdateScreen closes the help and restores the HUD",

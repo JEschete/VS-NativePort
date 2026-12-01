@@ -15,7 +15,8 @@
 // game heap, an upload past its asset buffer and a missing ordering-table
 // entry are refused with a throttled warning on the "menu.manual" channel.
 namespace VS::Menu::manual {
-struct ScreenState;
+struct HelpPagesState;
+struct Screen;
 
 // decomp: MENUE.PRG func_80102E9C (src/MENU/MENUE.PRG/494.c:138).
 void LiveClearMenuExceptRow8();
@@ -23,17 +24,17 @@ void LiveClearMenuExceptRow8();
 void LivePollMenuReady();
 // decomp: MENUE.PRG vs_menuE_exec (src/MENU/MENUE.PRG/494.c:148).
 int LiveUpdateScreen(std::uint8_t* state);
+int LiveUpdateOwnedScreen(Screen& screen);
 // decomp: MENUE.PRG initMenuState (src/MENU/MENUE.PRG/494.c:225; was
 // _initMenuState).
 int LiveInitHelpState();
+int LiveInitOwnedHelpState(HelpPagesState& state);
 // decomp: MENUE.PRG showMenu (src/MENU/MENUE.PRG/494.c:251; was _showMenu).
 int LiveUpdateHelpPages();
+int LiveUpdateOwnedHelpPages(HelpPagesState& state);
 
-// Call where MENUE.PRG loads (VS::Boot::ResetMenueStatics): its reload zeroes
-// vs_menuE_exec's statics.
+// Call where MENUE.PRG loads; clears the compatibility entry's private state.
 void ResetLiveManualScreenStatics();
-// The bound screen state, for the reset and tests.
-[[nodiscard]] ScreenState& LiveManualScreenState() noexcept;
 // Inputs the binding refused since start-up.
 [[nodiscard]] std::uint64_t LiveManualScreenRefusalCount() noexcept;
 }  // namespace VS::Menu::manual
