@@ -336,6 +336,33 @@ TEST_CASE("Save text layers load transactionally and views own reset snapshots",
   CHECK_NOTHROW(VS::Game::Save::BeginNativeFileText());
 }
 
+TEST_CASE("Native save text sessions are isolated per picker",
+          "[native-text]") {
+  ImportedTextFixture fixture;
+  fixture.Write(
+      "mod/text/strings.en.json",
+      Bytes(
+          R"({"schema":"vs.strings","schema_version":1,"font":"font.ui.save","scale":1.25,"strings":{"text.save.confirm.load":"Load this longer native save confirmation after checking it"}})"));
+  fixture.Write(
+      "catalog-layers.json",
+      Bytes(
+          R"({"schema":"vs.catalog-layers","schema_version":1,"layers":["mod"]})"));
+  const auto opened = text::DataStore::Open(fixture.root);
+  INFO((opened ? "" : opened.error()));
+  REQUIRE(opened);
+  VS::Game::Save::NativeFileTextResources first;
+  VS::Game::Save::NativeFileTextResources second;
+  CHECK_NOTHROW(VS::Game::Save::BeginNativeFileText(first));
+  CHECK_NOTHROW(VS::Game::Save::BeginNativeFileText(second));
+  CHECK_NOTHROW(
+      VS::Game::Save::SelectNativeFileText(first, "text.save.confirm.load"));
+  CHECK_NOTHROW(
+      VS::Game::Save::SelectNativeFileText(second, "text.save.confirm.load"));
+  VS::Game::Save::ResetNativeFileText(first);
+  CHECK_NOTHROW(
+      VS::Game::Save::SelectNativeFileText(second, "text.save.confirm.load"));
+}
+
 namespace {
 void Contribute(const ImportedTextFixture& fixture,
                 const VS::Extract::TextContribution& contribution,

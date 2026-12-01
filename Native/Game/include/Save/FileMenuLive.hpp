@@ -15,6 +15,7 @@
 
 #include "Save/FileMenu.hpp"
 #include "Save/NativeFilePresentation.hpp"
+#include "Save/NativeFileText.hpp"
 #include "Save/NativeFiles.hpp"
 
 namespace VS::Menu::Files {
@@ -37,6 +38,7 @@ struct FileMenuLiveResources {
       previews{};
   std::optional<FileInfo> confirmed;
   std::string status_id;
+  NativeFileTextResources text;
   Menu::Files::State* files_state = nullptr;
 };
 

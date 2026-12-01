@@ -106,7 +106,7 @@ bool BankEmpty(const VS::Items::ContainerData& bank) {
 
 void Status(FileMenuLiveResources& picker, FileMenuScreen screen,
             std::string_view text) {
-  SelectNativeFileText(text);
+  SelectNativeFileText(picker.text, text);
   picker.status_id = text;
   if (screen == FileMenuScreen::kTitle) {
     VS::Title::memoryCardMessage = nullptr;
@@ -303,7 +303,7 @@ class LiveFileMenuHost final : public file_menu::FileMenuHost {
 
   void BeginScreen(FileMenuScreen screen) override {
     ForgetPicker(picker_);
-    BeginNativeFileText();
+    BeginNativeFileText(picker_.text);
     if (screen == FileMenuScreen::kTitle) {
       file_menu::ResetLiveTitleElements();
       VS::Title::selectionCursorPosition = 0;
@@ -529,7 +529,7 @@ int RunPicker(PickerEntry entry, int init, FileMenuLiveResources& picker) {
   const auto result = entry(picker.session, host, init, input);
   if (picker.session.menu.phase == file_menu::FileMenuPhase::kInactive) {
     picker.status_id.clear();
-    ResetNativeFileText();
+    ResetNativeFileText(picker.text);
   }
   return static_cast<int>(result);
 }
@@ -576,8 +576,8 @@ void ResetFileMenuSession(FileMenuLiveResources& resources) {
   resources.session = {};
   ForgetPicker(resources);
   resources.status_id.clear();
+  ResetNativeFileText(resources.text);
   resources.files_state = nullptr;
-  ResetNativeFileText();
 }
 
 std::optional<NativeFileScreen> FileMenuPresentation() {
@@ -613,16 +613,18 @@ int SelectContainer(int init) {
 
 void DrawFileOverlay(bool title) {
   const auto screen = FileMenuPresentation();
-  if (screen && screen->title == title) DrawNativeFileScreen(*screen);
+  if (screen && screen->title == title) {
+    DrawNativeFileScreen(*screen, DefaultPicker().text);
+  }
 }
 
 void DrawFileOverlay(FileMenuLiveResources& resources, bool title) {
   const auto screen = FileMenuPresentation(resources);
   if (!screen || screen->title != title) return;
   if (resources.files_state != nullptr) {
-    DrawNativeFileScreen(*screen, *resources.files_state);
+    DrawNativeFileScreen(*screen, *resources.files_state, resources.text);
   } else {
-    DrawNativeFileScreen(*screen);
+    DrawNativeFileScreen(*screen, resources.text);
   }
 }
 

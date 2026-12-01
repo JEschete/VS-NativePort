@@ -15,6 +15,7 @@ struct State;
 }
 
 namespace VS::Game::Save {
+class NativeFileTextResources;
 
 inline constexpr std::size_t kNativeFileRoomNameBytes = 32;
 
@@ -50,5 +51,10 @@ std::optional<NativeFileScreen> FileMenuPresentation(
 void DrawNativeFileScreen(const NativeFileScreen& screen);
 void DrawNativeFileScreen(const NativeFileScreen& screen,
                           VS::Menu::Files::State& state);
+void DrawNativeFileScreen(const NativeFileScreen& screen,
+                          NativeFileTextResources& text);
+void DrawNativeFileScreen(const NativeFileScreen& screen,
+                          VS::Menu::Files::State& state,
+                          NativeFileTextResources& text);
 
 }  // namespace VS::Game::Save

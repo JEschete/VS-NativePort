@@ -2968,8 +2968,11 @@ int func_800F9800(void) {
         )
         self.assertIn("ResetLiveElements(*picker_.files_state)", save_live)
         self.assertIn(
-            "DrawNativeFileScreen(*screen, *resources.files_state)", save_live
+            "DrawNativeFileScreen(*screen, *resources.files_state, resources.text)",
+            save_live,
         )
+        self.assertIn("SelectNativeFileText(picker.text, text)", save_live)
+        self.assertIn("ResetNativeFileText(resources.text)", save_live)
 
     def test_file_pickers_promote_to_typed_core_with_live_callers(self):
         owned = self.owned_items()

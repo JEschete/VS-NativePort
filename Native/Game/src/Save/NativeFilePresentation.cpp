@@ -609,7 +609,8 @@ std::expected<NativeFileSummary, std::string> DescribeNativeFile(
 
 namespace {
 void DrawNativeFileScreenImpl(const NativeFileScreen& screen,
-                              VS::Menu::Files::State* state) {
+                              VS::Menu::Files::State* state,
+                              NativeFileTextResources* text) {
   constexpr Point kOperationHeader{180, 34}, kLocalHeader{180, 50};
   constexpr Point kOperationText{186, 34}, kLocalText{186, 50};
   constexpr Extent kHeaderSize{140, 12};
@@ -639,17 +640,32 @@ void DrawNativeFileScreenImpl(const NativeFileScreen& screen,
   frontend.Sprite(kCautionPosition, kCaution);
   Controls(frontend);
   if (screen.confirmation) Confirmation(frontend, screen.affirmative);
-  DrawNativeFileText(screen.confirmation);
+  if (text != nullptr) {
+    DrawNativeFileText(*text, screen.confirmation);
+  } else {
+    DrawNativeFileText(screen.confirmation);
+  }
 }
 }  // namespace
 
 void DrawNativeFileScreen(const NativeFileScreen& screen) {
-  DrawNativeFileScreenImpl(screen, nullptr);
+  DrawNativeFileScreenImpl(screen, nullptr, nullptr);
 }
 
 void DrawNativeFileScreen(const NativeFileScreen& screen,
                           VS::Menu::Files::State& state) {
-  DrawNativeFileScreenImpl(screen, &state);
+  DrawNativeFileScreenImpl(screen, &state, nullptr);
+}
+
+void DrawNativeFileScreen(const NativeFileScreen& screen,
+                          NativeFileTextResources& text) {
+  DrawNativeFileScreenImpl(screen, nullptr, &text);
+}
+
+void DrawNativeFileScreen(const NativeFileScreen& screen,
+                          VS::Menu::Files::State& state,
+                          NativeFileTextResources& text) {
+  DrawNativeFileScreenImpl(screen, &state, &text);
 }
 
 }  // namespace VS::Game::Save
