@@ -61,7 +61,6 @@ class FakeHost final : public options::Host {
   std::vector<bool> puzzle_modes;
   std::vector<VS::Input::SoundOutput> sound_outputs;
   std::vector<int> vibrations;
-  int battle_returns = 0;
 
   FakeHost() {
     for (std::size_t i = 0; i < kTextIndexes; ++i) {
@@ -112,7 +111,6 @@ class FakeHost final : public options::Host {
   void PlayVibrationPreset(int preset) override {
     vibrations.push_back(preset);
   }
-  void ReturnToBattle() override { ++battle_returns; }
 };
 
 struct OptionsFixture {
@@ -121,14 +119,14 @@ struct OptionsFixture {
   options::Context ctx{.state = state, .host = host};
   std::uint8_t step = 0;
 
-  int Run(Step at) {
+  framework::ScreenOutcome Run(Step at) {
     step = StepByte(at);
     return options::Update(ctx, step);
   }
 
   // Opens the choice from its settings row, lets its rows appear and picks
   // `row` (from 0).
-  int Choose(Step choice, int row) {
+  framework::ScreenOutcome Choose(Step choice, int row) {
     host.selected_row = StepByte(choice) - StepByte(Step::kSimpleMap);
     Run(Step::kHandleInput);
     const std::uint8_t opened = step;
@@ -137,7 +135,7 @@ struct OptionsFixture {
     host.selected_row = row;
     options::Update(ctx, step);
     host.selected_row = kNoSelection;
-    const int result = options::Update(ctx, step);
+    const framework::ScreenOutcome result = options::Update(ctx, step);
     CHECK(opened == StepByte(choice));
     return result;
   }
@@ -160,7 +158,7 @@ TEST_CASE("Options opens nine settings rows",
   OptionsFixture fixture;
   fixture.host.puzzle_disabled = true;
   fixture.host.settings.cursor_memory = 0;
-  CHECK(fixture.Run(Step::kInit) == 0);
+  CHECK(fixture.Run(Step::kInit) == framework::ScreenOutcome::kRunning);
   CHECK(fixture.step == StepByte(Step::kHandleInput));
   REQUIRE(fixture.host.created.size() == 1);
   const CreatedRows& rows = fixture.host.created[0];
@@ -190,11 +188,12 @@ TEST_CASE("Options waits for idle rows before its first settings list",
           "[menu-files][menu][menu-options]") {
   OptionsFixture fixture;
   fixture.host.rows_idle = false;
-  CHECK(fixture.Run(Step::kWaitReady) == 0);
+  CHECK(fixture.Run(Step::kWaitReady) == framework::ScreenOutcome::kRunning);
   CHECK(fixture.step == StepByte(Step::kWaitReady));
   CHECK(fixture.host.created.empty());
   fixture.host.rows_idle = true;
-  CHECK(options::Update(fixture.ctx, fixture.step) == 0);
+  CHECK(options::Update(fixture.ctx, fixture.step) ==
+        framework::ScreenOutcome::kRunning);
   CHECK(fixture.host.info_boxes == 1);
   CHECK(fixture.step == StepByte(Step::kHandleInput));
 }
@@ -230,7 +229,8 @@ TEST_CASE("Options choice reads its rows and marks the current value",
   fixture.host.selected_row = 1;
   fixture.Run(Step::kHandleInput);
   fixture.host.selected_row = kNoSelection;
-  CHECK(options::Update(fixture.ctx, fixture.step) == 0);
+  CHECK(options::Update(fixture.ctx, fixture.step) ==
+        framework::ScreenOutcome::kRunning);
   REQUIRE(fixture.host.created.size() == 1);
   const CreatedRows& rows = fixture.host.created[0];
   CHECK(rows.count == 2);
@@ -245,13 +245,16 @@ TEST_CASE("Options applies a two-row choice and reopens the settings list",
   OptionsFixture fixture;
   fixture.host.settings.ability_timing = true;
   fixture.host.settings.weapon_status = false;
-  CHECK(fixture.Choose(Step::kAbilityTiming, 1) == 0);
+  CHECK(fixture.Choose(Step::kAbilityTiming, 1) ==
+        framework::ScreenOutcome::kRunning);
   CHECK(fixture.step == StepByte(Step::kInit));
   CHECK_FALSE(fixture.host.settings.ability_timing);
   CHECK(fixture.host.cleared == std::vector<int>{7});
-  CHECK(fixture.Choose(Step::kWeaponStatus, 0) == 0);
+  CHECK(fixture.Choose(Step::kWeaponStatus, 0) ==
+        framework::ScreenOutcome::kRunning);
   CHECK(fixture.host.settings.weapon_status);
-  CHECK(fixture.Choose(Step::kCursorMemory, 0) == 0);
+  CHECK(fixture.Choose(Step::kCursorMemory, 0) ==
+        framework::ScreenOutcome::kRunning);
   CHECK(fixture.host.settings.cursor_memory == 1);
   CHECK(fixture.host.vibrations.empty());
 }
@@ -270,9 +273,11 @@ TEST_CASE("Options simple map choice stores the value its row selects",
   CHECK(fixture.host.created[0].row_info == 0x246);
   CHECK(fixture.host.created[0].row_types ==
         std::vector<std::int32_t>{0, 4, 0});
-  CHECK(fixture.Choose(Step::kSimpleMap, 2) == 0);
+  CHECK(fixture.Choose(Step::kSimpleMap, 2) ==
+        framework::ScreenOutcome::kRunning);
   CHECK(fixture.host.settings.simple_map == 0);
-  CHECK(fixture.Choose(Step::kSimpleMap, 0) == 0);
+  CHECK(fixture.Choose(Step::kSimpleMap, 0) ==
+        framework::ScreenOutcome::kRunning);
   CHECK(fixture.host.settings.simple_map == 3);
 }
 
@@ -280,9 +285,9 @@ TEST_CASE("Options sound choices drive the audio output",
           "[menu-files][menu][menu-options]") {
   using VS::Input::SoundOutput;
   OptionsFixture fixture;
-  CHECK(fixture.Choose(Step::kSound, 1) == 0);
+  CHECK(fixture.Choose(Step::kSound, 1) == framework::ScreenOutcome::kRunning);
   CHECK(fixture.host.settings.device.sound_output == SoundOutput::kMono);
-  CHECK(fixture.Choose(Step::kSound, 0) == 0);
+  CHECK(fixture.Choose(Step::kSound, 0) == framework::ScreenOutcome::kRunning);
   CHECK(fixture.host.sound_outputs ==
         std::vector{SoundOutput::kMono, SoundOutput::kStereo});
   CHECK(fixture.host.settings.device.sound_output == SoundOutput::kStereo);
@@ -293,7 +298,8 @@ TEST_CASE("Options sound choices drive the audio output",
 TEST_CASE("Options puzzle choice drives the puzzle mode",
           "[menu-files][menu][menu-options]") {
   OptionsFixture fixture;
-  CHECK(fixture.Choose(Step::kPuzzleMode, 1) == 0);
+  CHECK(fixture.Choose(Step::kPuzzleMode, 1) ==
+        framework::ScreenOutcome::kRunning);
   CHECK(fixture.host.settings.puzzle_mode_off);
   CHECK(fixture.host.puzzle_modes == std::vector<bool>{false});
 }
@@ -303,15 +309,18 @@ TEST_CASE("Options vibration and information choices drive their outputs",
   using VS::Input::Vibration;
   OptionsFixture fixture;
   fixture.host.settings.device.vibration = Vibration::kOff;
-  CHECK(fixture.Choose(Step::kVibration, 0) == 0);
+  CHECK(fixture.Choose(Step::kVibration, 0) ==
+        framework::ScreenOutcome::kRunning);
   CHECK(fixture.host.vibrations == std::vector<int>{0});
   CHECK(fixture.host.settings.device.vibration == Vibration::kOn);
-  CHECK(fixture.Choose(Step::kVibration, 1) == 0);
+  CHECK(fixture.Choose(Step::kVibration, 1) ==
+        framework::ScreenOutcome::kRunning);
   CHECK(fixture.host.settings.device.vibration == Vibration::kOff);
   using Marks = std::vector<std::vector<std::int32_t>>;
   CHECK(TwoRowMarks(fixture.host) == Marks{{0, 4}, {4, 0}});
   fixture.host.settings.information = 1;
-  CHECK(fixture.Choose(Step::kInformation, 1) == 0);
+  CHECK(fixture.Choose(Step::kInformation, 1) ==
+        framework::ScreenOutcome::kRunning);
   CHECK(fixture.host.settings.information == 0);
   CHECK(fixture.host.info_boxes == 1);
 }
@@ -323,8 +332,7 @@ TEST_CASE("Options cancel closes the screen back to the menu",
   fixture.Run(Step::kHandleInput);
   CHECK(fixture.step == StepByte(Step::kExitToMenu));
   CHECK(fixture.host.cleared == std::vector<int>{framework::kNoRow});
-  CHECK(fixture.Run(Step::kExitToMenu) == 1);
-  CHECK(fixture.host.battle_returns == 0);
+  CHECK(fixture.Run(Step::kExitToMenu) == framework::ScreenOutcome::kReturn);
 }
 
 TEST_CASE("Options battle request closes the screen once its rows are idle",
@@ -334,14 +342,13 @@ TEST_CASE("Options battle request closes the screen once its rows are idle",
   fixture.Run(Step::kHandleInput);
   CHECK(fixture.step == StepByte(Step::kExitToBattle));
   fixture.host.rows_idle = false;
-  CHECK(options::Update(fixture.ctx, fixture.step) == 0);
-  CHECK(fixture.host.battle_returns == 0);
+  CHECK(options::Update(fixture.ctx, fixture.step) ==
+        framework::ScreenOutcome::kRunning);
   fixture.host.rows_idle = true;
-  CHECK(options::Update(fixture.ctx, fixture.step) == 1);
+  CHECK(options::Update(fixture.ctx, fixture.step) ==
+        framework::ScreenOutcome::kClose);
   CHECK(fixture.step == StepByte(Step::kNone));
-  CHECK(fixture.host.battle_returns == 1);
-  CHECK(fixture.Run(Step::kExitToMenu) == 1);
-  CHECK(fixture.host.battle_returns == 1);
+  CHECK(fixture.Run(Step::kExitToMenu) == framework::ScreenOutcome::kReturn);
 }
 
 TEST_CASE("Options choice leaves for the battle without applying a setting",
@@ -359,7 +366,8 @@ TEST_CASE("Options choice leaves for the battle without applying a setting",
   CHECK(fixture.host.command_labels ==
         std::vector{framework::MenuCommand::kNone});
   fixture.host.selected_row = kNoSelection;
-  CHECK(options::Update(fixture.ctx, fixture.step) == 0);
+  CHECK(options::Update(fixture.ctx, fixture.step) ==
+        framework::ScreenOutcome::kRunning);
   CHECK(fixture.step == StepByte(Step::kExitToBattle));
   CHECK(fixture.host.settings.armor_status);
   CHECK(fixture.host.stored.empty());
@@ -390,7 +398,7 @@ TEST_CASE("Options refuses row texts outside its string table",
           "[menu-files][menu][menu-options]") {
   OptionsFixture fixture;
   fixture.host.strings.resize(12);
-  CHECK(fixture.Run(Step::kInit) == 0);
+  CHECK(fixture.Run(Step::kInit) == framework::ScreenOutcome::kRunning);
   CHECK(fixture.step == StepByte(Step::kInit));
   CHECK(fixture.host.created.empty());
   REQUIRE(fixture.host.refusals.size() == 1);
@@ -434,16 +442,16 @@ TEST_CASE("Options screen owns its step and nested choice state",
   FakeHost host;
   options::Screen screen{StepByte(Step::kInit)};
 
-  CHECK(screen.Update(host) == 0);
+  CHECK(screen.Update(host) == framework::ScreenOutcome::kRunning);
   CHECK(screen.Step() == StepByte(Step::kHandleInput));
   CHECK(host.created.back().count == static_cast<int>(options::kChoiceCount));
 
   host.selected_row = 0;
-  CHECK(screen.Update(host) == 0);
+  CHECK(screen.Update(host) == framework::ScreenOutcome::kRunning);
   CHECK(screen.Step() == StepByte(Step::kSimpleMap));
   CHECK(screen.Model().choices[0].step == 0);
 
-  CHECK(screen.Update(host) == 0);
+  CHECK(screen.Update(host) == framework::ScreenOutcome::kRunning);
   CHECK(screen.Step() == StepByte(Step::kSimpleMap));
   CHECK(host.created.back().row_info == 0x246);
 }

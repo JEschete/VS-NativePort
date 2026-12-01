@@ -9,6 +9,7 @@
 
 #include "Input/Settings.hpp"
 #include "Menu/Framework/Framework.hpp"
+#include "Menu/Framework/Screen.hpp"
 
 // MENU8.PRG's options screen (88.c): the nine-row settings list and the
 // choice list each row opens. Every function works on a Context: the
@@ -111,8 +112,6 @@ class Host {
   virtual void SetPuzzleMode(bool enabled) = 0;
   virtual void SetSoundOutput(VS::Input::SoundOutput output) = 0;
   virtual void PlayVibrationPreset(int preset) = 0;
-  // vs_battle_menuState.currentMenu = 8: leave the menus for the battle.
-  virtual void ReturnToBattle() = 0;
 };
 
 struct Context {
@@ -124,7 +123,7 @@ class Screen {
  public:
   explicit Screen(std::uint8_t step) : step_(step) {}
 
-  int Update(Host& host);
+  Framework::ScreenOutcome Update(Host& host);
   [[nodiscard]] std::uint8_t Step() const { return step_; }
   [[nodiscard]] State& Model() { return state_; }
 
@@ -146,7 +145,6 @@ int UpdatePuzzleModeChoice(Context& ctx, int init);
 int UpdateSoundChoice(Context& ctx, int init);
 int UpdateVibrationChoice(Context& ctx, int init);
 
-// MENU8.PRG vs_menu8_exec (88.c:551): one frame of the options screen; 1
-// once it closes.
-int Update(Context& ctx, std::uint8_t& step);
+// MENU8.PRG vs_menu8_exec (88.c:551): one frame of the options screen.
+Framework::ScreenOutcome Update(Context& ctx, std::uint8_t& step);
 }  // namespace VS::Menu::Options

@@ -312,17 +312,16 @@ void RunChoice(Context& ctx, std::uint8_t& step) {
 
 // decomp: vs_menu8_exec's ExitToMenu and ExitToBattle states
 // (src/MENU/MENU8.PRG/88.c:799-815).
-int CloseScreen(Context& ctx, std::uint8_t& step, bool to_battle) {
+Framework::ScreenOutcome CloseScreen(Context& ctx, std::uint8_t& step,
+                                     bool to_battle) {
   ctx.host.DismissInformationBox();
   ctx.host.SetCommandLabel(Framework::MenuCommand::kNone);
   if (!ctx.host.RowsIdle()) {
-    return 0;
-  }
-  if (to_battle) {
-    ctx.host.ReturnToBattle();
+    return Framework::ScreenOutcome::kRunning;
   }
   step = static_cast<std::uint8_t>(Step::kNone);
-  return 1;
+  return to_battle ? Framework::ScreenOutcome::kClose
+                   : Framework::ScreenOutcome::kReturn;
 }
 }  // namespace
 
@@ -381,7 +380,7 @@ int UpdateVibrationChoice(Context& ctx, int init) {
 }
 
 // decomp: MENU8.PRG vs_menu8_exec (src/MENU/MENU8.PRG/88.c:553)
-int Update(Context& ctx, std::uint8_t& step) {
+Framework::ScreenOutcome Update(Context& ctx, std::uint8_t& step) {
   switch (static_cast<Step>(step)) {
     case Step::kWaitReady:
       if (!ctx.host.RowsIdle()) {
@@ -413,10 +412,10 @@ int Update(Context& ctx, std::uint8_t& step) {
     case Step::kNone:
       break;
   }
-  return 0;
+  return Framework::ScreenOutcome::kRunning;
 }
 
-int Screen::Update(Host& host) {
+Framework::ScreenOutcome Screen::Update(Host& host) {
   Context ctx{.state = state_, .host = host};
   return Options::Update(ctx, step_);
 }

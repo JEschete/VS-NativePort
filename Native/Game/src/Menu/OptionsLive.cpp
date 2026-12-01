@@ -33,9 +33,6 @@ constexpr std::uint8_t kPuzzleModeOffBit = 0x08;
 constexpr std::uint8_t kAbilityTimingBit = 0x20;
 constexpr std::uint8_t kWeaponStatusBit = 0x40;
 constexpr std::uint8_t kArmorStatusBit = 0x80;
-// vs_battle_menuState.currentMenu's battle value.
-constexpr char kBattleMenu = 8;
-
 std::uint8_t FlagByte() {
   std::uint8_t flags = 0;
   std::memcpy(&flags, &VS::Input::settings, sizeof flags);
@@ -137,9 +134,6 @@ class LiveHost final : public Host {
   void PlayVibrationPreset(int preset) override {
     Input::PlayLiveVibrationPreset(preset);
   }
-  void ReturnToBattle() override {
-    ctx_.state.control.current_menu = kBattleMenu;
-  }
 
  private:
   static std::span<const std::uint8_t> Text(std::uint16_t offset) {
@@ -176,13 +170,13 @@ int RunLiveScreen(Framework::Context& ctx,
     current = &screen.Enter(byte);
   }
   LiveHost host(ctx);
-  if (current->Update(host) == 0) {
+  const Framework::ScreenOutcome outcome = current->Update(host);
+  if (outcome == Framework::ScreenOutcome::kRunning) {
     return 0;
   }
   screen.Destroy();
   return Framework::ApplyScreenExit(
       ctx, state_index,
-      {.outcome = Framework::ScreenOutcome::kReturn,
-       .screen = Framework::Submenu::kOptions});
+      {.outcome = outcome, .screen = Framework::Submenu::kOptions});
 }
 }  // namespace VS::Menu::Options
