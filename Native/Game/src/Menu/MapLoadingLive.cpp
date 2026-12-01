@@ -1,6 +1,7 @@
 // Hand-maintained (tools/port/owned.csv).
 #include "Menu/MapLoadingLive.hpp"
 
+#include <algorithm>
 #include <array>
 #include <bit>
 #include <cstddef>
@@ -23,6 +24,7 @@
 #include "Field/RoomLoadingLive.hpp"
 #include "Input/ControllerLiveState.hpp"
 #include "Legacy/Psx.hpp"
+#include "Menu/Framework/Framework.hpp"
 #include "Menu/Framework/FrameworkLive.hpp"
 #include "Menu/Framework/FrameworkLiveState.hpp"
 #include "Menu/Map.hpp"
@@ -31,6 +33,7 @@
 #include "Menu/MapSceneStorageLive.hpp"
 #include "Render/Camera.hpp"
 #include "Render/DepthCueLive.hpp"
+#include "Render/EncodedTextLive.hpp"
 #include "Render/PaletteAnimationLive.hpp"
 #include "Render/Render.hpp"
 #include "Render/UiPacketsLive.hpp"
@@ -70,6 +73,19 @@ void Refuse(std::string_view call, std::string_view reason) {
   if (offset >= kMapNameHalfwords) return nullptr;
   // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
   return reinterpret_cast<char*>(&mapNames[offset]);
+}
+
+[[nodiscard]] std::span<const std::uint8_t> AreaNameBytes(std::int32_t scene) {
+  if (scene < 0 || static_cast<std::size_t>(scene) >= kMapNameHalfwords) {
+    return {};
+  }
+  const std::size_t offset = mapNames[scene];
+  if (offset >= kMapNameHalfwords) return {};
+  const auto* const text =
+      reinterpret_cast<const std::uint8_t*>(&mapNames[offset]);
+  const std::size_t available =
+      (kMapNameHalfwords - offset) * sizeof(mapNames[0]);
+  return {text, std::min(available, Render::kTrustedEncodedTextBytes)};
 }
 
 [[nodiscard]] std::span<const DiscFileRange> SceneFiles() {
@@ -135,6 +151,65 @@ class LiveAreaMenu final : public AreaMenuHost {
   std::vector<char*> listed_text_;
 };
 
+class ContextAreaMenu final : public AreaMenuHost {
+ public:
+  explicit ContextAreaMenu(Framework::Context& context) : context_(context) {}
+
+  void ListAreas(std::span<const std::int32_t> areas) override {
+    row_texts_.assign(areas.size(), {});
+    for (std::size_t row = 0; row < areas.size(); ++row) {
+      row_texts_[row].name = AreaNameBytes(areas[row]);
+    }
+  }
+  void SetAreaCursor(AreaListCursor cursor) override {
+    const auto memory = context_.host.MenuMemory();
+    if (memory.size() < 2) {
+      context_.host.Refuse("map area cursor memory is unavailable");
+      return;
+    }
+    memory[0] = cursor.row;
+    memory[1] = cursor.first_row;
+  }
+  std::uint8_t AreaCursorRow() override {
+    const auto memory = context_.host.MenuMemory();
+    if (memory.empty()) {
+      context_.host.Refuse("map area cursor memory is unavailable");
+      return 0;
+    }
+    return memory[0];
+  }
+  std::uint8_t CursorMemorySetting() override {
+    return static_cast<std::uint8_t>(VS::Input::settings.cursor_memory);
+  }
+  void SetCursorMemorySetting(std::uint8_t setting) override {
+    VS::Input::settings.cursor_memory = static_cast<char>(setting);
+  }
+  void ShowAreaRows(std::int32_t row_info,
+                    std::span<const std::int32_t> row_types) override {
+    if (row_types.size() > row_texts_.size()) {
+      context_.host.Refuse("map area row text count is too small");
+      return;
+    }
+    Framework::CreateMenuRows(
+        context_, static_cast<int>(row_types.size()), row_info,
+        std::span<const Framework::RowText>(row_texts_).first(row_types.size()),
+        row_types);
+  }
+  std::int32_t SelectedRow() override {
+    return Framework::GetSelectedRow(context_);
+  }
+  void ClearMenuExcept(std::int32_t row) override {
+    Framework::ClearMenuExcept(context_, row);
+  }
+  void FlyOutAndHoist(std::int32_t row, std::int32_t offset) override {
+    Framework::FlyOutRowsAndHoistSelection(context_, row, offset);
+  }
+
+ private:
+  Framework::Context& context_;
+  std::vector<Framework::RowText> row_texts_;
+};
+
 class LiveMenuReady final : public MenuReadyHost {
  public:
   std::int32_t MenuRowsIdle() override {
@@ -159,6 +234,9 @@ std::size_t initialSceneBytes = 0;
 
 class LiveBackground final : public BackgroundLoadHost {
  public:
+  explicit LiveBackground(Framework::Context* context = nullptr)
+      : context_(context) {}
+
   void AllocateBackgroundRead(DiscFileRange file) override {
     background.file = DiscFileOf(file);
     background.request = Content::AllocateLiveDiscRequest(&background.file);
@@ -207,7 +285,11 @@ class LiveBackground final : public BackgroundLoadHost {
   }
   void SetBackgroundPriority(std::int32_t order_offset,
                              std::int32_t brightness) override {
-    Framework::SetLiveBackgroundPriority(order_offset, brightness);
+    if (context_ != nullptr) {
+      Framework::SetBackgroundPriority(*context_, order_offset, brightness);
+    } else {
+      Framework::SetLiveBackgroundPriority(order_offset, brightness);
+    }
   }
   void FreeBackgroundImage() override {
     if (background.image == nullptr) {
@@ -219,6 +301,8 @@ class LiveBackground final : public BackgroundLoadHost {
   }
 
  private:
+  Framework::Context* context_;
+
   [[nodiscard]] static const std::uint16_t* Image() {
     return static_cast<const std::uint16_t*>(background.image);
   }
@@ -226,6 +310,9 @@ class LiveBackground final : public BackgroundLoadHost {
 
 class LiveSceneMap final : public SceneMapHost {
  public:
+  explicit LiveSceneMap(Framework::Context* context = nullptr)
+      : context_(context) {}
+
   bool HasSceneBuffer() override { return VS::Battle::sceneBuffer != nullptr; }
   std::uint16_t CameraYaw() override {
     return static_cast<std::uint16_t>(
@@ -298,10 +385,16 @@ class LiveSceneMap final : public SceneMapHost {
     VS::Core::Gte::SetFarColor(red, green, blue);
   }
   void ShowAreaName(std::int32_t scene, std::int32_t font_color) override {
-    LiveShowAreaName(AreaNameOf(scene), static_cast<char>(font_color));
+    if (context_ != nullptr) {
+      LiveShowAreaNameContext(*context_, scene, static_cast<char>(font_color));
+    } else {
+      LiveShowAreaName(AreaNameOf(scene), static_cast<char>(font_color));
+    }
   }
 
  private:
+  Framework::Context* context_;
+
   [[nodiscard]] static Field::MapScene* Scene() {
     return static_cast<Field::MapScene*>(VS::Battle::sceneBuffer);
   }
@@ -365,6 +458,56 @@ void StoreView(const SceneMapView& view) {
 }
 
 AreaSelection areaSelection;
+
+int LoadSceneMapLive(Framework::Context* context) {
+  if (VS::Battle::sceneBuffer != nullptr &&
+      (currentScene < 0 || currentScene >= kSceneCount)) {
+    Refuse("LoadSceneMap", "scene outside the ARM files");
+    return 0;
+  }
+  LiveSceneMap host(context);
+  SceneMapView view = ViewOfGlobals();
+  std::uint8_t* paling = VS::State::stateFlags.map_paling;
+  SceneMapProgress progress{
+      .map_paling = {paling, static_cast<std::size_t>(kSceneCount)},
+      .room_flags = static_cast<std::uint32_t>(
+          VS::State::roomVisitProgress.room_flags[1])};
+  const SceneMapLoad result = LoadSceneMap(host, view, progress, SceneFiles());
+  VS::State::roomVisitProgress.room_flags[1] =
+      static_cast<int>(progress.room_flags);
+  StoreView(view);
+  if (result == SceneMapLoad::kRefused) {
+    Refuse("LoadSceneMap", "scene outside the ARM files");
+  }
+  return result == SceneMapLoad::kLoaded ? 1 : 0;
+}
+
+int UpdateAreaSelectionLive(Framework::Context* context, int initialize) {
+  if (initialize != 0 || areaSelection.step == 0) {
+    for (std::int32_t scene = 1; scene < kSceneCount; ++scene) {
+      const bool visited = (static_cast<std::uint32_t>(
+                                VS::State::roomVisitProgress.area_flags[0]) &
+                            (1U << static_cast<unsigned>(scene))) != 0;
+      if (visited && AreaNameOf(scene) == nullptr) {
+        Refuse("UpdateAreaSelection", "area name outside the table");
+        return kNoVisitedAreas;
+      }
+    }
+  }
+  const AreaSelectionInput input{
+      .visited_areas = static_cast<std::uint32_t>(
+          VS::State::roomVisitProgress.area_flags[0]),
+      .current_scene = currentScene,
+      .current_scene_row = currentSceneRow};
+  if (context == nullptr) {
+    LiveAreaMenu host(nullptr);
+    return UpdateAreaSelection(host, areaSelection, input, sceneRowIdMap,
+                               currentMapRow, initialize);
+  }
+  ContextAreaMenu host(*context);
+  return UpdateAreaSelection(host, areaSelection, input, sceneRowIdMap,
+                             currentMapRow, initialize);
+}
 }  // namespace
 
 SceneMapView ReadLiveMapView() { return ViewOfGlobals(); }
@@ -414,6 +557,32 @@ void LiveShowAreaName(char* map_name, char font_color) {
   row->font_color = area.font_color;
 }
 
+void LiveShowAreaNameContext(Framework::Context& context, int scene,
+                             char font_color) {
+  const auto text = AreaNameBytes(scene);
+  if (text.empty()) {
+    Refuse("ShowAreaName", "area name outside the table");
+    return;
+  }
+  if (context.host.Rows().empty()) {
+    Refuse("ShowAreaName", "no menu row");
+    return;
+  }
+  const AreaNameRow area = AreaNameRowOf(font_color);
+  Framework::MenuRow& row = Framework::SetMenuItem(
+      context,
+      {.row = area.placement.row,
+       .x = area.placement.x,
+       .y = area.placement.y,
+       .w = area.placement.width,
+       .background_width = area.placement.background_width},
+      text);
+  row.state = area.state;
+  row.target0 = area.target_x;
+  row.selected = area.selected;
+  row.font_color = area.font_color;
+}
+
 // decomp: MENU5.PRG menuReady (src/MENU/MENU5.PRG/4D8.c:214; was _menuReady).
 void LivePollMenuReady() {
   LiveMenuReady host;
@@ -427,53 +596,29 @@ int LiveLoadBackground(int begin_background_load) {
   return LoadBackground(host, background.step, begin_background_load);
 }
 
+int LiveLoadBackgroundContext(Framework::Context& context,
+                              int begin_background_load) {
+  LiveBackground host(&context);
+  return LoadBackground(host, background.step, begin_background_load);
+}
+
 // decomp: MENU5.PRG loadArmFile (src/MENU/MENU5.PRG/4D8.c:458; was
 // _loadArmFile).
-int LiveLoadSceneMap() {
-  if (VS::Battle::sceneBuffer != nullptr &&
-      (currentScene < 0 || currentScene >= kSceneCount)) {
-    Refuse("LoadSceneMap", "scene outside the ARM files");
-    return 0;
-  }
-  LiveSceneMap host;
-  SceneMapView view = ViewOfGlobals();
-  std::uint8_t* paling = VS::State::stateFlags.map_paling;
-  SceneMapProgress progress{
-      .map_paling = {paling, static_cast<std::size_t>(kSceneCount)},
-      .room_flags = static_cast<std::uint32_t>(
-          VS::State::roomVisitProgress.room_flags[1])};
-  const SceneMapLoad result = LoadSceneMap(host, view, progress, SceneFiles());
-  VS::State::roomVisitProgress.room_flags[1] =
-      static_cast<int>(progress.room_flags);
-  StoreView(view);
-  if (result == SceneMapLoad::kRefused) {
-    Refuse("LoadSceneMap", "scene outside the ARM files");
-  }
-  return result == SceneMapLoad::kLoaded ? 1 : 0;
+int LiveLoadSceneMap() { return LoadSceneMapLive(nullptr); }
+
+int LiveLoadSceneMapContext(Framework::Context& context) {
+  return LoadSceneMapLive(&context);
 }
 
 // decomp: MENU5.PRG mapSelectionMenu (src/MENU/MENU5.PRG/4D8.c:984; was
 // _mapSelectionMenu).
 int LiveUpdateAreaSelection(int initialize) {
-  if (initialize != 0 || areaSelection.step == 0) {
-    for (std::int32_t scene = 1; scene < kSceneCount; ++scene) {
-      const bool visited = (static_cast<std::uint32_t>(
-                                VS::State::roomVisitProgress.area_flags[0]) &
-                            (1U << static_cast<unsigned>(scene))) != 0;
-      if (visited && AreaNameOf(scene) == nullptr) {
-        Refuse("UpdateAreaSelection", "area name outside the table");
-        return kNoVisitedAreas;
-      }
-    }
-  }
-  const AreaSelectionInput input{
-      .visited_areas = static_cast<std::uint32_t>(
-          VS::State::roomVisitProgress.area_flags[0]),
-      .current_scene = currentScene,
-      .current_scene_row = currentSceneRow};
-  LiveAreaMenu host(nullptr);
-  return UpdateAreaSelection(host, areaSelection, input, sceneRowIdMap,
-                             currentMapRow, initialize);
+  return UpdateAreaSelectionLive(nullptr, initialize);
+}
+
+int LiveUpdateAreaSelectionContext(Framework::Context& context,
+                                   int initialize) {
+  return UpdateAreaSelectionLive(&context, initialize);
 }
 
 bool DrainMapLoadingLive() {

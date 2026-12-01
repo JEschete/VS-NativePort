@@ -87,6 +87,7 @@ constexpr std::uint32_t kUnwritten = 0xDEADBEEF;
 constexpr std::uint32_t kLinkMask = 0xFFFFFF;
 constexpr std::size_t kTickBudget = 128;
 constexpr std::byte kCancelledReadPoison{0xA5};
+constexpr std::uint8_t kMenuReturnTransition = 0x7F;
 constexpr int kMapScreen = static_cast<int>(framework::Submenu::kMap) + 1;
 
 struct RestoreMapView {
@@ -356,6 +357,84 @@ void CheckNoSceneOwners() {
 void CheckFrameworkMapScreenDrained() {
   REQUIRE(framework::DrainLiveMapScreen());
   CHECK(memory::GameHeap().Empty());
+}
+
+void StartFrameworkMapScreen() {
+  VS::Menu::Framework::loadedSubMenu = kMapScreen;
+  VS::Menu::Framework::openedWithoutMainMenu = 1;
+  VS::Menu::Framework::menuState.control.current_menu = kMapScreen;
+  VS::Menu::Framework::menuState.control.loading = 0;
+  VS::Menu::Framework::actionRestrictions = 0;
+  VS::Menu::Framework::submenuStates[kMapScreen] = 3;
+  VS::Menu::Framework::submenuStates[kMapScreen - 1] = static_cast<char>(0xAA);
+  map::currentMapRow = 23;
+  REQUIRE(VS::Save::MemoryCard::LiveMenuAssetPhase() ==
+          VS::Save::MemoryCard::MenuAssetPhase::kIdle);
+  framework::UpdateLiveMainMenu(kMapScreen);
+  CHECK(VS::Menu::Framework::submenuStates[kMapScreen] == 4);
+  CHECK(static_cast<unsigned char>(
+            VS::Menu::Framework::submenuStates[kMapScreen - 1]) == 0xAA);
+  CHECK(map::currentMapRow == -1);
+  CHECK(VS::Content::discRequestCounts.waiting != 0);
+  CHECK(
+      std::ranges::any_of(VS::Content::discRequestSlots, [](const auto& slot) {
+        return slot.file.lba == Locate("MENU/MAPBG.BIN").lba &&
+               slot.file.size == Locate("MENU/MAPBG.BIN").size &&
+               slot.destination != nullptr &&
+               memory::LivePayloadCapacity(slot.destination).has_value();
+      }));
+  CHECK(VS::Save::MemoryCard::LiveMenuAssetPhase() ==
+        VS::Save::MemoryCard::MenuAssetPhase::kIdle);
+}
+
+bool AdvanceFrameworkMapToInput(LiveWorld& world) {
+  for (std::size_t tick = 0; tick < kTickBudget; ++tick) {
+    content::UpdateLiveDiscQueue();
+    world.ResetFrame();
+    framework::UpdateLiveScreen();
+    framework::UpdateLiveMainMenu(kMapScreen);
+    if (static_cast<unsigned char>(
+            VS::Menu::Framework::submenuStates[kMapScreen]) == 7 &&
+        map::menuState == 1) {
+      return true;
+    }
+  }
+  return false;
+}
+
+void OpenFrameworkAreaChooser(LiveWorld& world) {
+  VS::State::roomVisitProgress.area_flags[0] = (1 << 1) | (1 << 11);
+  world.ResetFrame();
+  framework::UpdateLiveScreen();
+  VS::Input::buttonsPressed = 0x20;
+  framework::UpdateLiveMainMenu(kMapScreen);
+  VS::Input::buttonsPressed = 0;
+  REQUIRE(map::menuState == 2);
+  CHECK(VS::Menu::Framework::subMenuRowCount == 2);
+  for (std::size_t tick = 0; tick < 40; ++tick) {
+    world.ResetFrame();
+    framework::UpdateLiveScreen();
+    framework::UpdateLiveMainMenu(kMapScreen);
+  }
+  CHECK(VS::Menu::Framework::subMenuRowCount == 2);
+}
+
+bool ExitFrameworkMapThroughTriangle(LiveWorld& world) {
+  world.ResetFrame();
+  framework::UpdateLiveScreen();
+  VS::Input::buttonsPressed = 0x10;
+  framework::UpdateLiveMainMenu(kMapScreen);
+  VS::Input::buttonsPressed = 0;
+  for (std::size_t tick = 0; tick < kTickBudget; ++tick) {
+    world.ResetFrame();
+    framework::UpdateLiveScreen();
+    framework::UpdateLiveMainMenu(kMapScreen);
+    if (VS::Menu::Framework::menuState.control.current_menu ==
+        kMenuReturnTransition) {
+      return true;
+    }
+  }
+  return false;
 }
 
 void HideResetAndCancel(LiveWorld& world) {
@@ -1069,7 +1148,7 @@ TEST_CASE("Original map controller entries consume native loading and input",
   CHECK(map::cameraDistance == 784);
 }
 
-TEST_CASE("Production framework dispatch uses the real map state byte",
+TEST_CASE("Production framework dispatch owns Map and builds rows on Context",
           "[map-terminal-integration][map-terminal-framework][F04149]") {
   LiveWorld world(true);
   const game_clear_live_tests::SavedGlobals<
@@ -1078,32 +1157,29 @@ TEST_CASE("Production framework dispatch uses the real map state byte",
       VS::Menu::Framework::actionRestrictions,
       VS::Menu::Framework::submenuStates>
       saved;
-  VS::Menu::Framework::loadedSubMenu = kMapScreen;
-  VS::Menu::Framework::openedWithoutMainMenu = 1;
-  VS::Menu::Framework::menuState.control.current_menu = kMapScreen;
-  VS::Menu::Framework::menuState.control.loading = 0;
-  VS::Menu::Framework::actionRestrictions = 0;
-  VS::Menu::Framework::submenuStates[kMapScreen] = 3;
-  VS::Menu::Framework::submenuStates[kMapScreen - 1] = static_cast<char>(0xAA);
-  map::currentMapRow = 23;
-  REQUIRE(VS::Save::MemoryCard::LiveMenuAssetPhase() ==
-          VS::Save::MemoryCard::MenuAssetPhase::kIdle);
-  framework::UpdateLiveMainMenu(kMapScreen);
-  CHECK(VS::Menu::Framework::submenuStates[kMapScreen] == 4);
-  CHECK(static_cast<unsigned char>(
-            VS::Menu::Framework::submenuStates[kMapScreen - 1]) == 0xAA);
-  CHECK(map::currentMapRow == -1);
-  CHECK(VS::Content::discRequestCounts.waiting != 0);
-  CHECK(
-      std::ranges::any_of(VS::Content::discRequestSlots, [](const auto& slot) {
-        return slot.file.lba == Locate("MENU/MAPBG.BIN").lba &&
-               slot.file.size == Locate("MENU/MAPBG.BIN").size &&
-               slot.destination != nullptr &&
-               memory::LivePayloadCapacity(slot.destination).has_value();
-      }));
-  CHECK(VS::Save::MemoryCard::LiveMenuAssetPhase() ==
-        VS::Save::MemoryCard::MenuAssetPhase::kIdle);
+  StartFrameworkMapScreen();
+  REQUIRE(AdvanceFrameworkMapToInput(world));
+  OpenFrameworkAreaChooser(world);
   CheckFrameworkMapScreenDrained();
+}
+
+TEST_CASE("Framework Map Triangle exit drains its Context-owned screen",
+          "[map-terminal-integration][map-terminal-framework][F04149]") {
+  LiveWorld world(true);
+  const game_clear_live_tests::SavedGlobals<
+      VS::Menu::Framework::loadedSubMenu,
+      VS::Menu::Framework::openedWithoutMainMenu,
+      VS::Menu::Framework::actionRestrictions,
+      VS::Menu::Framework::submenuStates>
+      saved;
+  StartFrameworkMapScreen();
+  REQUIRE(AdvanceFrameworkMapToInput(world));
+  REQUIRE(ExitFrameworkMapThroughTriangle(world));
+  CHECK(VS::Menu::Framework::menuState.control.current_menu ==
+        kMenuReturnTransition);
+  CHECK(VS::Menu::Framework::submenuStates[kMapScreen] == 0);
+  CHECK(VS::Menu::Framework::subMenuRowCount == 0);
+  CHECK(memory::GameHeap().Empty());
 }
 
 TEST_CASE("Only completed MENU5 drains map reads and restores its module state",

@@ -393,6 +393,9 @@ bool DrainMapScreenOwner() {
   if (current == nullptr) return true;
   if (!map::DrainMapTerminalLive(*current)) return false;
   mapScreen.Destroy();
+  if (itemsText != nullptr) {
+    static_cast<void>(CloseLiveRowsAndRememberCursor());
+  }
   return true;
 }
 
@@ -1183,36 +1186,6 @@ class LiveHost final : public Host {
     Inventory::UpdateLiveMiscItemShortcut(mode);
   }
 
-  int RunOwnedMapScreen(int state_index) {
-    const auto index =
-        static_cast<std::size_t>(state_index & kSubmenuStateMask);
-    const char entry_state = submenuStates[index];
-    if (entry_state == 0) {
-      if (!ReleaseMapScreenOwner()) {
-        VS::Core::LogError("menu.framework",
-                           "map screen cleanup refused after exit");
-        std::abort();
-      }
-      return 0;
-    }
-    map::MapScreenInstance* current = mapScreen.Get();
-    if (current == nullptr) {
-      current = &mapScreen.Enter();
-      current->step = Byte(entry_state);
-    }
-    const int result = map::LiveUpdateOwnedScreen(*current);
-    frameworkState.submenu_states[index] = current->step;
-    if (result != 0) {
-      if (!ReleaseMapScreenOwner()) {
-        VS::Core::LogError("menu.framework",
-                           "map screen cleanup refused after completion");
-        std::abort();
-      }
-      frameworkState.submenu_states[index] = 0;
-    }
-    return result;
-  }
-
   int RunOwnedStatusTerminalScreen(int state_index) {
     const auto index =
         static_cast<std::size_t>(state_index & kSubmenuStateMask);
@@ -1250,6 +1223,7 @@ class LiveHost final : public Host {
       case Submenu::kResults:
       case Submenu::kUnlockNotifications:
       case Submenu::kRename:
+      case Submenu::kMap:
         return true;
       default:
         return false;
@@ -1277,6 +1251,8 @@ class LiveHost final : public Host {
             ctx, unlockNotificationScreen, index);
       case Submenu::kRename:
         return Rename::RunLiveScreen(ctx, renameScreen, index);
+      case Submenu::kMap:
+        return map::RunLiveScreen(ctx, mapScreen, index);
       default:
         VS::Core::LogError("menu.framework",
                            "submenu does not run on the framework context");
@@ -1285,9 +1261,6 @@ class LiveHost final : public Host {
   }
 
   std::optional<int> TryRunOwnedSubmenu(Submenu submenu, int state_index) {
-    if (submenu == Submenu::kMap) {
-      return RunOwnedMapScreen(state_index);
-    }
     if (submenu == Submenu::kStatus) {
       return RunOwnedStatusTerminalScreen(state_index);
     }

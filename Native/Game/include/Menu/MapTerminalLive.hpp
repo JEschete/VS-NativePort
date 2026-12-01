@@ -9,6 +9,12 @@ namespace VS::Content {
 struct DiscQueueSlot;
 }
 
+namespace VS::Menu::Framework {
+struct Context;
+template <class T>
+class OwnedScreen;
+}  // namespace VS::Menu::Framework
+
 namespace VS::Menu::map {
 struct PendingSceneRead {
   VS::Content::DiscQueueSlot* request = nullptr;
@@ -48,8 +54,13 @@ void LiveDrawPalingDistortion();
 int LiveUpdateScreen(unsigned char* step);
 int LiveUpdateOwnedScreen(MapScreenInstance& instance);
 int LiveUpdateMapMenu();
+int RunLiveScreen(Framework::Context& context,
+                  Framework::OwnedScreen<MapScreenInstance>& screen,
+                  int state_index);
 
 [[nodiscard]] bool ReleaseMapScreenInstance(MapScreenInstance& instance);
+[[nodiscard]] bool ReleaseMapScreenInstance(MapScreenInstance& instance,
+                                            Framework::Context& context);
 // Drain before replacing the game heap or abandoning a map. Failed
 // cancellation retains the destination and must block the caller's teardown.
 [[nodiscard]] bool DrainMapTerminalLive();

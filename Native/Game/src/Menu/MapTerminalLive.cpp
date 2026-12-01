@@ -29,6 +29,7 @@
 #include "Field/MinimapSceneLive.hpp"
 #include "Field/RoomRenderingLive.hpp"
 #include "Input/ControllerLiveState.hpp"
+#include "Menu/Framework/Framework.hpp"
 #include "Menu/Framework/FrameworkLive.hpp"
 #include "Menu/Framework/FrameworkLiveState.hpp"
 #include "Menu/Map.hpp"
@@ -237,7 +238,15 @@ class LiveFramebuffer final : public FramebufferHost {
 
 class LiveFrame final : public MapFrameHost {
  public:
-  void DrawControls() override { LiveDrawControls(); }
+  explicit LiveFrame(Framework::Context* context) : context_(context) {}
+
+  void DrawControls() override {
+    if (context_ != nullptr) {
+      LiveDrawControlsContext(*context_);
+    } else {
+      LiveDrawControls();
+    }
+  }
   bool EnableMaskWrite() override {
     auto* entry = Render::LiveFrameOrderingEntry(
         Render::LiveOrderingBase::kScene, kMaskSlot);
@@ -265,20 +274,34 @@ class LiveFrame final : public MapFrameHost {
       Refuse("DrawRooms", "no owned loaded scene");
     }
   }
+
+ private:
+  Framework::Context* context_;
 };
+
+void DrawMapFrame(Framework::Context* context);
 
 class LiveMapMenu final : public MapMenuHost {
  public:
-  LiveMapMenu(MapMenuState& state, MapScreenInstance& screen)
-      : state_(state), screen_(screen) {}
+  LiveMapMenu(MapMenuState& state, MapScreenInstance& screen,
+              Framework::Context* context)
+      : state_(state), screen_(screen), context_(context) {}
 
   void SetFarColorBlack() override { VS::Core::Gte::SetFarColor(0, 0, 0); }
   void SetBackgroundPriority(std::int32_t slot,
                              std::int32_t brightness) override {
-    Call([&] { Framework::SetLiveBackgroundPriority(slot, brightness); });
+    if (context_ != nullptr) {
+      Framework::SetBackgroundPriority(*context_, slot, brightness);
+    } else {
+      Call([&] { Framework::SetLiveBackgroundPriority(slot, brightness); });
+    }
   }
   void SetVisible(bool visible) override {
-    Call([&] { Framework::SetLiveMenuVisible(visible ? 1 : 0); });
+    if (context_ != nullptr) {
+      Framework::SetMenuVisible(*context_, visible ? 1 : 0);
+    } else {
+      Call([&] { Framework::SetLiveMenuVisible(visible ? 1 : 0); });
+    }
   }
   void PlaySound(std::int32_t volume) override {
     Audio::LivePlaySfxCentered(kMenuSound, volume);
@@ -296,11 +319,19 @@ class LiveMapMenu final : public MapMenuHost {
   void DismissRoomText() override { DismissLiveTextBox(0); }
   std::int32_t PollAreas(bool initialize) override {
     int result = kAreaSelectionPending;
-    Call([&] { result = LiveUpdateAreaSelection(initialize ? 1 : 0); });
+    if (context_ != nullptr) {
+      result = LiveUpdateAreaSelectionContext(*context_, initialize ? 1 : 0);
+    } else {
+      Call([&] { result = LiveUpdateAreaSelection(initialize ? 1 : 0); });
+    }
     return result;
   }
   void ShowAreaName(std::int32_t scene, bool current) override {
     if (!ValidScene(scene)) return;
+    if (context_ != nullptr) {
+      LiveShowAreaNameContext(*context_, scene, static_cast<char>(current));
+      return;
+    }
     const std::size_t offset = mapNames[scene];
     if (offset >= std::size(mapNames)) {
       Refuse("ShowAreaName", "offset outside names");
@@ -415,7 +446,7 @@ class LiveMapMenu final : public MapMenuHost {
     });
   }
   void DrawFrame() override {
-    Call([] { LiveDrawFrame(); });
+    Call([&] { DrawMapFrame(context_); });
   }
   void AnimateCentering() override {
     Call([] {
@@ -435,14 +466,17 @@ class LiveMapMenu final : public MapMenuHost {
   }
   MapMenuState& state_;
   MapScreenInstance& screen_;
+  Framework::Context* context_;
 };
 
-int UpdateMapMenuLive(MapScreenInstance& screen, bool owns_menu_state);
+int UpdateMapMenuLive(MapScreenInstance& screen, bool owns_menu_state,
+                      Framework::Context* context);
 
 class LiveScreen final : public MapScreenHost {
  public:
-  LiveScreen(MapScreenInstance& screen, bool owns_menu_state)
-      : screen_(screen), owns_menu_state_(owns_menu_state) {}
+  LiveScreen(MapScreenInstance& screen, bool owns_menu_state,
+             Framework::Context* context)
+      : screen_(screen), owns_menu_state_(owns_menu_state), context_(context) {}
 
   bool CaptureBackground() override {
     MapScreenResources& resources = screen_.resources;
@@ -462,11 +496,20 @@ class LiveScreen final : public MapScreenHost {
     return true;
   }
   std::int32_t LoadBackground(bool begin) override {
-    return LiveLoadBackground(begin ? 1 : 0);
+    return context_ != nullptr
+               ? LiveLoadBackgroundContext(*context_, begin ? 1 : 0)
+               : LiveLoadBackground(begin ? 1 : 0);
   }
-  std::int32_t LoadScene() override { return LiveLoadSceneMap(); }
+  std::int32_t LoadScene() override {
+    return context_ != nullptr ? LiveLoadSceneMapContext(*context_)
+                               : LiveLoadSceneMap();
+  }
   void FadeBackground(bool fade) override {
-    Framework::SetLiveBackgroundFade(fade ? 1 : 0);
+    if (context_ != nullptr) {
+      Framework::SetBackgroundFade(*context_, fade ? 1 : 0);
+    } else {
+      Framework::SetLiveBackgroundFade(fade ? 1 : 0);
+    }
   }
   void SetFieldRendering(bool enabled) override {
     Field::LiveSetFieldRenderingEnabled(enabled ? 1 : 0);
@@ -479,20 +522,34 @@ class LiveScreen final : public MapScreenHost {
     VS::Battle::hudSlideOffset = offset;
   }
   std::int32_t MenuRowsIdle() override {
-    return Framework::AreLiveMenuRowsIdle();
+    return context_ != nullptr ? Framework::AreMenuRowsIdle(*context_)
+                               : Framework::AreLiveMenuRowsIdle();
   }
   std::int32_t UpdateMenu() override {
-    return UpdateMapMenuLive(screen_, owns_menu_state_);
+    return UpdateMapMenuLive(screen_, owns_menu_state_, context_);
   }
   void RestoreMenuPriority() override {
-    Framework::SetLiveBackgroundPriority(kBackgroundOrderOffset,
-                                         kBackgroundBrightness);
+    if (context_ != nullptr) {
+      Framework::SetBackgroundPriority(*context_, kBackgroundOrderOffset,
+                                       kBackgroundBrightness);
+    } else {
+      Framework::SetLiveBackgroundPriority(kBackgroundOrderOffset,
+                                           kBackgroundBrightness);
+    }
   }
   void ClearCommand() override {
-    Framework::SetLiveCommandLabel(Framework::MenuCommand::kNone);
+    if (context_ != nullptr) {
+      Framework::SetCommandLabel(*context_, Framework::MenuCommand::kNone);
+    } else {
+      Framework::SetLiveCommandLabel(Framework::MenuCommand::kNone);
+    }
   }
   void ClearRows() override {
-    Framework::ClearLiveMenuExcept(Framework::kNoRow);
+    if (context_ != nullptr) {
+      Framework::ClearMenuExcept(*context_, Framework::kNoRow);
+    } else {
+      Framework::ClearLiveMenuExcept(Framework::kNoRow);
+    }
   }
   bool RestoreBackground() override {
     const MapScreenResources& resources = screen_.resources;
@@ -521,14 +578,24 @@ class LiveScreen final : public MapScreenHost {
     return true;
   }
   void SetDestination(std::uint8_t menu) override {
-    VS::Menu::Framework::menuState.control.current_menu =
-        static_cast<std::uint8_t>(menu);
+    if (context_ != nullptr) {
+      context_->state.control.current_menu = menu;
+    } else {
+      VS::Menu::Framework::menuState.control.current_menu = menu;
+    }
   }
-  void ShowMenu() override { VS::Menu::Framework::hideMenu = 0; }
+  void ShowMenu() override {
+    if (context_ != nullptr) {
+      Framework::SetMenuVisible(*context_, 1);
+    } else {
+      VS::Menu::Framework::hideMenu = 0;
+    }
+  }
 
  private:
   MapScreenInstance& screen_;
   bool owns_menu_state_;
+  Framework::Context* context_;
 };
 
 bool DrainPendingScene(MapScreenInstance& screen) {
@@ -551,8 +618,9 @@ bool DrainPendingScene(MapScreenInstance& screen) {
   return true;
 }
 
-bool RestoreAndReleaseScreenResources(MapScreenInstance& screen) {
-  LiveScreen host(screen, true);
+bool RestoreAndReleaseScreenResources(MapScreenInstance& screen,
+                                      Framework::Context* context) {
+  LiveScreen host(screen, true, context);
   if (screen.resources.background != nullptr) {
     if (!host.RestoreBackground() || !host.ReleaseBackground()) return false;
     host.RestoreMenuPriority();
@@ -568,7 +636,8 @@ bool RestoreAndReleaseScreenResources(MapScreenInstance& screen) {
   return true;
 }
 
-int UpdateMapMenuLive(MapScreenInstance& screen, bool owns_menu_state) {
+int UpdateMapMenuLive(MapScreenInstance& screen, bool owns_menu_state,
+                      Framework::Context* context) {
   try {
     const PendingSceneRead& pending = screen.pending_scene;
     if (!LoadedScene() &&
@@ -583,7 +652,7 @@ int UpdateMapMenuLive(MapScreenInstance& screen, bool owns_menu_state) {
       screen.menu_state_initialized = owns_menu_state;
     }
     MapMenuState& state = screen.menu;
-    LiveMapMenu host(state, screen);
+    LiveMapMenu host(state, screen, context);
     const MapInput input{
         .pressed = VS::Input::buttonsPressed,
         .held = static_cast<std::uint32_t>(VS::Input::previousButtons),
@@ -611,20 +680,22 @@ int UpdateMapMenuLive(MapScreenInstance& screen, bool owns_menu_state) {
     return 0;
   }
 }
-}  // namespace
 
-// F02689: _renderScreen, src/MENU/MENU5.PRG/4D8.c:905.
-void LiveDrawFrame() {
+void DrawMapFrame(Framework::Context* context) {
   if (!ValidScene(currentScene)) {
     Refuse("DrawFrame", "scene outside Paling flags");
     return;
   }
-  LiveFrame host;
+  LiveFrame host(context);
   if (!DrawFrame(host, VS::State::stateFlags.map_paling[currentScene] != 0,
                  isPaling != 0)) {
     Refuse("DrawFrame", "mask command has no frame capacity");
   }
 }
+}  // namespace
+
+// F02689: _renderScreen, src/MENU/MENU5.PRG/4D8.c:905.
+void LiveDrawFrame() { DrawMapFrame(nullptr); }
 
 // F02690: _setCamera, src/MENU/MENU5.PRG/4D8.c:948.
 void LiveApplyCamera() {
@@ -655,15 +726,19 @@ void LiveDrawPalingDistortion() {
 }
 
 // F04151: _menuManager, src/MENU/MENU5.PRG/4D8.c:523.
-int LiveUpdateMapMenu() { return UpdateMapMenuLive(legacyScreen, false); }
+int LiveUpdateMapMenu() {
+  return UpdateMapMenuLive(legacyScreen, false, nullptr);
+}
 
 namespace {
 int UpdateScreenLive(MapScreenInstance& screen, std::uint8_t& step,
-                     bool owns_menu_state) {
+                     bool owns_menu_state, Framework::Context* context) {
   try {
-    LiveScreen host(screen, owns_menu_state);
-    const auto result = UpdateScreen(host, screen.screen, step,
-                                     VS::Menu::Framework::backgroundFadeStep);
+    LiveScreen host(screen, owns_menu_state, context);
+    const auto result = UpdateScreen(
+        host, screen.screen, step,
+        context != nullptr ? context->state.main_menu.background_fade_step
+                           : VS::Menu::Framework ::backgroundFadeStep);
     if (!result) Refuse("UpdateScreen", "background is not owned");
     return result.value_or(0);
   } catch (const std::exception& error) {
@@ -679,7 +754,7 @@ int LiveUpdateScreen(unsigned char* step) {
     Refuse("UpdateScreen", "missing step");
     return 0;
   }
-  const int result = UpdateScreenLive(legacyScreen, *step, false);
+  const int result = UpdateScreenLive(legacyScreen, *step, false, nullptr);
   if (result != 0) {
     legacyScreen.menu = {};
     legacyScreen.menu_state_initialized = false;
@@ -688,7 +763,55 @@ int LiveUpdateScreen(unsigned char* step) {
 }
 
 int LiveUpdateOwnedScreen(MapScreenInstance& instance) {
-  return UpdateScreenLive(instance, instance.step, true);
+  return UpdateScreenLive(instance, instance.step, true, nullptr);
+}
+
+int RunLiveScreen(Framework::Context& context,
+                  Framework::OwnedScreen<MapScreenInstance>& owned_screen,
+                  int state_index) {
+  if (state_index < 0 || static_cast<std::size_t>(state_index) >=
+                             context.state.submenu_states.size()) {
+    Refuse("RunScreen", "submenu state outside the framework");
+    return 0;
+  }
+  std::uint8_t& entry_state =
+      context.state.submenu_states[static_cast<std::size_t>(state_index)];
+  if (entry_state == 0) {
+    if (context.host.HasItems(Framework::ItemList::kRows)) {
+      static_cast<void>(Framework::CloseRowsAndRememberCursor(context));
+    }
+    MapScreenInstance* const current = owned_screen.Get();
+    if (current != nullptr && !ReleaseMapScreenInstance(*current, context)) {
+      VS::Core::LogError("menu.framework",
+                         "map screen cleanup refused after exit");
+      std::abort();
+    }
+    owned_screen.Destroy();
+    return 0;
+  }
+
+  MapScreenInstance* current = owned_screen.Get();
+  if (current == nullptr) current = &owned_screen.Enter();
+  if (current->step == 0) current->step = entry_state;
+
+  const int result = UpdateScreenLive(*current, current->step, true, &context);
+  if (result == 0) {
+    entry_state = current->step;
+    return 0;
+  }
+  if (!ReleaseMapScreenInstance(*current, context)) {
+    VS::Core::LogError("menu.framework",
+                       "map screen cleanup refused after completion");
+    std::abort();
+  }
+  if (context.host.HasItems(Framework::ItemList::kRows)) {
+    static_cast<void>(Framework::CloseRowsAndRememberCursor(context));
+  }
+  owned_screen.Destroy();
+  return Framework::ApplyScreenExit(
+      context, state_index,
+      {.outcome = Framework::ScreenOutcome::kReturn,
+       .screen = Framework::Submenu::kMap});
 }
 
 std::span<const std::uint8_t> LiveMapPalingText() {
@@ -717,9 +840,11 @@ std::span<const std::uint8_t> LiveMapPalingText() {
 
 bool DrainMapTerminalLive() { return DrainMapTerminalLive(legacyScreen); }
 
-bool ReleaseMapScreenInstance(MapScreenInstance& instance) {
+namespace {
+bool ReleaseMapScreenInstanceImpl(MapScreenInstance& instance,
+                                  Framework::Context* context) {
   if (!DrainPendingScene(instance) ||
-      !RestoreAndReleaseScreenResources(instance)) {
+      !RestoreAndReleaseScreenResources(instance, context)) {
     Refuse("ReleaseScreen", "pending scene or screen resource");
     return false;
   }
@@ -729,6 +854,16 @@ bool ReleaseMapScreenInstance(MapScreenInstance& instance) {
   instance.menu_state_initialized = false;
   instance.step = 0;
   return true;
+}
+}  // namespace
+
+bool ReleaseMapScreenInstance(MapScreenInstance& instance) {
+  return ReleaseMapScreenInstanceImpl(instance, nullptr);
+}
+
+bool ReleaseMapScreenInstance(MapScreenInstance& instance,
+                              Framework::Context& context) {
+  return ReleaseMapScreenInstanceImpl(instance, &context);
 }
 
 bool DrainMapTerminalLive(MapScreenInstance& instance) {
@@ -742,7 +877,7 @@ bool DrainMapTerminalLive(MapScreenInstance& instance) {
     Refuse("Drain", "cancel writes before releasing their destination");
     return false;
   }
-  if (!RestoreAndReleaseScreenResources(instance)) {
+  if (!RestoreAndReleaseScreenResources(instance, nullptr)) {
     Refuse("Drain", "background is not owned");
     return false;
   }

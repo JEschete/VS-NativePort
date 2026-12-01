@@ -13,6 +13,10 @@ namespace VS::Field {
 struct MapScene;
 }  // namespace VS::Field
 
+namespace VS::Menu::Framework {
+struct Context;
+}
+
 namespace VS::Menu::map {
 void LiveDrawVisitedRooms(Field::MapScene* scene);
 // `room_data` must lie in the ARM scene the menu loaded or the current
@@ -20,6 +24,7 @@ void LiveDrawVisitedRooms(Field::MapScene* scene);
 int LiveDrawRoom(int room_index, void* room_data, int zone_id, int map_id);
 void LiveDrawControlBackdrop(int x, int y, int w, int h);
 void LiveDrawControls();
+void LiveDrawControlsContext(Framework::Context& context);
 void LiveDrawCompass(int x, int y, int angle);
 // Leaves the corners in compassBounds.
 void LiveComputeCompassCorners(int center_x, int center_y, int width,

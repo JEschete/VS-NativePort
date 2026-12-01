@@ -4933,7 +4933,10 @@ VS::Core::Memory::CopyAlignedWords(s1, VS::Field::gimmickInstances[arg0->dataAdd
             "constCallOutScopescope;switch(submenu)", branch
         )
         self.assertLess(branch, call_out)
-        self.assertIn("caseSubmenu::kRename:returntrue;", framework_live)
+        self.assertIn(
+            "caseSubmenu::kRename:caseSubmenu::kMap:returntrue;",
+            framework_live,
+        )
         self.assertIn(
             "caseSubmenu::kRename:returnRename::RunLiveScreen(ctx,renameScreen,index);",
             framework_live,

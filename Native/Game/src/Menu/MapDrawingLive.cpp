@@ -22,6 +22,7 @@
 #include "Field/MinimapScene.hpp"
 #include "Field/Room.hpp"
 #include "Legacy/Psx.hpp"
+#include "Menu/Framework/Framework.hpp"
 #include "Menu/Framework/FrameworkLive.hpp"
 #include "Menu/Framework/TextBoxes.hpp"
 #include "Menu/Map.hpp"
@@ -439,6 +440,9 @@ class LiveCompassHost final : public CompassHost {
 
 class LiveControlsHost final : public ControlsHost {
  public:
+  explicit LiveControlsHost(Framework::Context* context = nullptr)
+      : context_(context) {}
+
   void ShiftTextBox(std::int32_t delta) override {
     TextBoxState* box = LiveTextBox(0);
     if (box == nullptr) return;
@@ -459,7 +463,13 @@ class LiveControlsHost final : public ControlsHost {
   void DrawButton(Framework::ButtonIcon button, std::int32_t x,
                   std::int32_t y) override {
     if (std::uint32_t* entry = LegendEntry(); entry != nullptr) {
-      Framework::DrawLiveButtonIcon(button, x, y, entry);
+      if (context_ != nullptr) {
+        Framework::DrawButtonIcon(
+            *context_, button, x, y,
+            {.base = Framework::LayerBase::kScene, .slot = kLegendSlot});
+      } else {
+        Framework::DrawLiveButtonIcon(button, x, y, entry);
+      }
     }
   }
 
@@ -499,6 +509,7 @@ class LiveControlsHost final : public ControlsHost {
 
  private:
   static constexpr std::string_view kCall = "DrawControls";
+  Framework::Context* context_;
 
   [[nodiscard]] static std::uint32_t* LegendEntry() {
     std::uint32_t* entry = Render::LiveFrameOrderingEntry(
@@ -571,6 +582,18 @@ void LiveDrawControls() {
                             .commands_state = menuCommandsState,
                             .compass_angle = cameraAngles.vy};
   LiveControlsHost host;
+  static_cast<void>(DrawControls(host, state, frame));
+  uiAnimationState = state.animation_state;
+  legendOffset = state.x_offset;
+}
+
+void LiveDrawControlsContext(Framework::Context& context) {
+  ControlsState state{.animation_state = uiAnimationState,
+                      .x_offset = legendOffset};
+  const ControlsFrame frame{.hide_ui = triggerHideUi != 0,
+                            .commands_state = menuCommandsState,
+                            .compass_angle = cameraAngles.vy};
+  LiveControlsHost host(&context);
   static_cast<void>(DrawControls(host, state, frame));
   uiAnimationState = state.animation_state;
   legendOffset = state.x_offset;
