@@ -2,19 +2,23 @@
 
 ## Current state
 
-Code revision: `10ed634e8ff4e06ad52ae649669a3ae809fe5a3e` on `main`.
+Code revision: `ed0f8686e2460836cf4bba4badc0947937cc92b9` on `main`; exact-head [Source Quality CI](https://github.com/JEschete/VS-NativePort/actions/runs/46629002401) passed.
 
-[#60](https://github.com/JEschete/VS-NativePort/issues/60) remains open. The owner-directed scope is migrating the 17 menu screens beyond Break Arts. Break Arts, Options, Rename, Unlock Notifications, a Manual slice, Data and Game Over have owned-screen state to varying degrees. Container Save now owns its file-menu state and picker resources; its lifecycle byte and shared MCMAN/GPU resources remain shared. See the [Container Save checkpoint](https://github.com/JEschete/VS-NativePort/issues/60#issuecomment-7307941771).
+[#60](https://github.com/JEschete/VS-NativePort/issues/60) remains open. The owner-directed scope is migrating the 17 menu screens beyond Break Arts. Break Arts and Options use owned screens and `ScreenOutcome`; Rename, Unlock Notifications, a Manual slice, Data, Game Over and Container Save have owned state/resources to varying degrees. See the [latest ownership checkpoints](https://github.com/JEschete/VS-NativePort/issues/60#issuecomment-7308623618).
 
 Data owns its `DataMenuScreen`, `Files::State` and nested file-picker resources, but still depends on shared MCMAN text and GPU/save-summary resources. Game Over owns its picker and game-over resources; its nested load and framework callout remain compatibility paths. Unlock Notifications owns Break Art and Ability progress on its owned path, while the legacy MENU2 path and live callout remain. Manual still has shared presentation/cursor state.
 
-Title still uses the default picker. The framework continues to share menu rows, strings, cursors, action state, ordering tables, submenu state and background storage, with central overlay reset fan-out. Other requested screens remain to migrate. Controller parity and compatibility retirement are not demonstrated.
+Title now owns its file-screen state and picker resources for load/save/draw, with reset on run/session reset. This is adjacent to, but does not complete, the 17-screen migration. Container Save owns picker state/resources but still has a shared lifecycle byte and MCMAN/GPU dependencies.
 
-Related checkpoints: [Options](https://github.com/JEschete/VS-NativePort/issues/60#issuecomment-7303808131), [Rename](https://github.com/JEschete/VS-NativePort/issues/60#issuecomment-7304033745), [Unlock and Manual](https://github.com/JEschete/VS-NativePort/issues/60#issuecomment-7304832690), [Game Over and Data](https://github.com/JEschete/VS-NativePort/issues/60#issuecomment-7305744663), [Data picker](https://github.com/JEschete/VS-NativePort/issues/60#issuecomment-7307111179), [Unlock progress](https://github.com/JEschete/VS-NativePort/issues/60#issuecomment-7307458830).
+The framework still shares menu rows, strings, cursors, action state, ordering tables, submenu bytes and background storage, with central overlay reset fan-out. Most `RunSubmenu` paths still use `CallOutScope` and live wrappers; its result is still an `int`, and `ApplyScreenExit` still clears shared submenu state. Controller parity and compatibility retirement are not demonstrated.
+
+Related checkpoints: [Options](https://github.com/JEschete/VS-NativePort/issues/60#issuecomment-7303808131), [Rename](https://github.com/JEschete/VS-NativePort/issues/60#issuecomment-7304033745), [Unlock and Manual](https://github.com/JEschete/VS-NativePort/issues/60#issuecomment-7304832690), [Game Over and Data](https://github.com/JEschete/VS-NativePort/issues/60#issuecomment-7305744663), [Data picker](https://github.com/JEschete/VS-NativePort/issues/60#issuecomment-7307111179), [Unlock progress](https://github.com/JEschete/VS-NativePort/issues/60#issuecomment-7307458830), [Container Save](https://github.com/JEschete/VS-NativePort/issues/60#issuecomment-7307941771), [Title and Options](https://github.com/JEschete/VS-NativePort/issues/60#issuecomment-7308623618).
 
 ## Next
 
-Move Title's default file-picker session and state into its owned screen resources, including exit/reset coverage. Then continue the remaining menu migrations with nested, back/cancel, reload and teardown coverage. Preserve compatibility callers that are not yet migrated. Do not close #60 until the full owner-directed scope and its behavior, ownership and retirement evidence are demonstrated.
+Start with Magic, the first remaining main-menu screen in `RunSubmenu`: move its top-level step and school-menu state into an owned screen, then replace the global `MenuHost` adapter path with a typed framework context. Trace shortcut, nested school/teleport, action-return, MENU0 reload and teardown paths. Preserve the legacy entry until its migrated consumers and parity are verified.
+
+Do not close #60 until all 17 screens and the framework meet the owner-directed ownership, behavior, lifecycle, parity and compatibility-retirement criteria.
 
 ## Open limits
 
