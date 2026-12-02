@@ -243,6 +243,24 @@ TEST_CASE("AI frame unlink resolves engaged links through captured actor IDs",
   CheckFrameUnlinkResult(fixture, frame);
 }
 
+TEST_CASE("AI frame disengagement poses a member unlinked from the room list",
+          "[ai][engagement][query-context][issue-553]") {
+  EngagementFixture fixture;
+  fixture.room.engagement_limit = 2;
+  REQUIRE(VS::Battle::Ai::TryEngageLiveActor(&fixture.states[1]));
+  REQUIRE(VS::Battle::Ai::TryEngageLiveActor(&fixture.states[2]));
+  fixture.actors[1].next = VS::Actors::SpawnedActor::kNone;
+  auto frame = fixture.CaptureFrame();
+  REQUIRE(frame.RosterInputs().order.count == 2);
+
+  VS::Battle::Ai::DisengageLiveActorInFrame(frame, &fixture.states[2]);
+
+  fixture.CheckSingleMember(1);
+  CHECK(fixture.states[2].engagement_phase == 0);
+  CHECK((fixture.actors[2].command_flags & 0x0Cu) == 0x08u);
+  CHECK(frame.RosterInputs().command_flags[5] == 0);
+}
+
 TEST_CASE("AI frame engagement animation uses captured actor bindings",
           "[ai][engagement][query-context][issue-57]") {
   EngagementFixture fixture;

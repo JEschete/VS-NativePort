@@ -134,23 +134,18 @@ class FrameEngagedList final : public EngagedList {
   }
   void SetPose(int actor_id, unsigned pose) override {
     CheckActorId(actor_id);
-    const auto& order = frame_.RosterInputs().order;
-    for (std::size_t slot = 0; slot < order.count; ++slot) {
-      if (order.ids[slot] != actor_id) continue;
-      FrameBattleActorBinding binding(frame_,
-                                      static_cast<std::size_t>(actor_id));
-      auto* actor = binding.Get();
-      Require(actor != nullptr,
-              "AI engagement pose requires its captured actor");
-      actor->command_flags =
-          static_cast<std::uint8_t>((actor->command_flags & ~kPoseMask) |
-                                    ((pose << kPoseShift) & kPoseMask));
-      frame_.roster->inputs.command_flags[static_cast<std::size_t>(actor_id)] =
-          actor->command_flags;
-      state_dirty_ = true;
-      return;
+    const auto slot = static_cast<std::size_t>(actor_id);
+    const bool in_roster = InRoster(actor_id);
+    auto* actor = in_roster ? FrameBattleActorBinding(frame_, slot).Get()
+                            : UnlinkedMemberActor(actor_id);
+    Require(actor != nullptr, "AI engagement pose requires its captured actor");
+    actor->command_flags =
+        static_cast<std::uint8_t>((actor->command_flags & ~kPoseMask) |
+                                  ((pose << kPoseShift) & kPoseMask));
+    if (in_roster) {
+      frame_.roster->inputs.command_flags[slot] = actor->command_flags;
     }
-    Require(false, "AI engagement pose requires its actor in the roster");
+    state_dirty_ = true;
   }
   [[nodiscard]] unsigned AshleyClassification(int actor_id) const override {
     return StateAt(actor_id).relations[0].classification;
@@ -243,6 +238,26 @@ class FrameEngagedList final : public EngagedList {
     auto* state = frame_.Actor(static_cast<std::size_t>(actor_id));
     Require(state != nullptr, "AI engaged list requires the member's state");
     return *state;
+  }
+
+  [[nodiscard]] bool InRoster(int actor_id) const {
+    const auto& order = frame_.RosterInputs().order;
+    for (std::size_t index = 0; index < order.count; ++index) {
+      if (order.ids[index] == actor_id) return true;
+    }
+    return false;
+  }
+
+  // An event can unlink a member from the room list before disengaging it, as
+  // the prologue does with the defeated guards. The roster no longer holds the
+  // member, but its pose still belongs to the actor that owns its AI state.
+  [[nodiscard]] VS::Battle::Actor* UnlinkedMemberActor(int actor_id) const {
+    static_cast<void>(StateAt(actor_id));
+    const auto slot = static_cast<std::size_t>(actor_id);
+    if (const auto& binding = frame_.actor_bindings[slot]) {
+      return Actors::ResolveLiveActorAllocation(binding->actor);
+    }
+    return Actors::CaptureLiveActorInstanceBindings()[slot].actor;
   }
 
   VS::Battle::Ai::ActorAiState* ResolveLink(
