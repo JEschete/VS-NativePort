@@ -184,8 +184,11 @@ void LiveDrawIllustration(std::int16_t* data) {
 // decomp: MENUE.PRG drawContentLines (src/MENU/MENUE.PRG/494.c:887; was
 // _drawContentLines).
 void LiveDrawDiagramLines() {
-  const auto help_text =
-      LivePayloadTail(reinterpret_cast<std::int16_t*>(helpText));
+  LiveDrawOwnedDiagramLines(reinterpret_cast<std::int16_t*>(helpText));
+}
+
+void LiveDrawOwnedDiagramLines(std::int16_t* help_text_buffer) {
+  const auto help_text = LivePayloadTail(help_text_buffer);
   if (!help_text) {
     Refuse("Manual help text is outside the game heap");
     return;

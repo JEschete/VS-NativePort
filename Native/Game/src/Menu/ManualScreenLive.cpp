@@ -385,7 +385,7 @@ class LiveHelpPagesHost final : public HelpPagesHost {
   }
   void DrawPageContent() override {
     Publish();
-    LiveDrawPageContent();
+    LiveDrawOwnedPageContent(resources_.help_text);
   }
   void CopyPageText() override {
     LiveCopyOwnedPageText(resources_, state_.scroll);

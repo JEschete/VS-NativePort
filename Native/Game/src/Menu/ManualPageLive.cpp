@@ -150,8 +150,9 @@ PageArrowState ArrowState() {
 }
 
 // The help text from its first halfword to the end of its heap payload.
-std::optional<std::span<const std::int16_t>> HelpText() {
-  const auto* first = reinterpret_cast<const std::byte*>(helpText);
+std::optional<std::span<const std::int16_t>> HelpText(
+    const std::int32_t* help_text) {
+  const auto* first = reinterpret_cast<const std::byte*>(help_text);
   const auto payload = Core::Memory::LivePayloadContaining(first);
   if (first == nullptr || !payload.has_value() || first < payload->data() ||
       first >= payload->data() + payload->size()) {
@@ -180,7 +181,7 @@ class LiveContentTarget final : public PageContentTarget {
                    static_cast<std::uint32_t>(packet.code[0]),
                    static_cast<std::uint32_t>(packet.code[1])});
   }
-  void DrawDiagramLines() override { LiveDrawDiagramLines(); }
+  void DrawDiagramLines() override { LiveDrawOwnedDiagramLines(help_text_); }
   void DrawIllustration(std::size_t halfword_offset) override {
     // DrawPageContent only hands over offsets inside the help text.
     LiveDrawIllustration(help_text_ + halfword_offset);
@@ -193,8 +194,10 @@ class LiveContentTarget final : public PageContentTarget {
 
 // decomp: MENUE.PRG drawContent (src/MENU/MENUE.PRG/494.c:581; was
 // _drawContent)
-void LiveDrawPageContent() {
-  const auto help_text = HelpText();
+void LiveDrawPageContent() { LiveDrawOwnedPageContent(helpText); }
+
+void LiveDrawOwnedPageContent(std::int32_t* help_text_buffer) {
+  const auto help_text = HelpText(help_text_buffer);
   if (!help_text) {
     Refuse("Manual help text is outside the game heap");
     return;
@@ -210,7 +213,7 @@ void LiveDrawPageContent() {
       .height =
           VS::Render::legacyDrawEnvironments[(VS::Render::frameBuf + 1) & 1]
               .clip.h};
-  LiveContentTarget target(reinterpret_cast<std::int16_t*>(helpText));
+  LiveContentTarget target(reinterpret_cast<std::int16_t*>(help_text_buffer));
   if (DrawPageContent(*help_text, clip, target) == PageDrawResult::kRefused) {
     Refuse("Manual illustration list lies past its help text");
   }

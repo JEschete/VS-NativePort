@@ -24,6 +24,8 @@ void LiveDrawIllustration(std::int16_t* data);
 // decomp: MENUE.PRG drawContentLines (src/MENU/MENUE.PRG/494.c:887; was
 // _drawContentLines).
 void LiveDrawDiagramLines();
+// LiveDrawDiagramLines over an owned help text instead of helpText.
+void LiveDrawOwnedDiagramLines(std::int16_t* help_text);
 // decomp: MENUE.PRG getAnimationState (src/MENU/MENUE.PRG/494.c:944; was
 // _getAnimationState). Returns 0 after a logged refusal of a null state.
 std::int16_t LiveAdvanceVisibilityAnimation(VisibilityAnimation* state);

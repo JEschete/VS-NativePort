@@ -34,6 +34,9 @@
 #include "Menu/Framework/FrameworkLive.hpp"
 #include "Menu/Framework/FrameworkLiveState.hpp"
 #include "Menu/Manual.hpp"
+#include "Menu/ManualIllustrationLive.hpp"
+#include "Menu/ManualPage.hpp"
+#include "Menu/ManualPageLive.hpp"
 #include "Menu/ManualScreen.hpp"
 #include "Menu/ManualScreenLive.hpp"
 #include "Menu/ManualTopics.hpp"
@@ -47,6 +50,7 @@
 using VS::Legacy::ClearOTagR;
 using VS::Legacy::DRAWENV;
 using VS::Legacy::nextPrim;
+using VS::Legacy::setRECT;
 
 // Contracts of the manual screen's lifecycle and help pages (MENUE.PRG
 // 494.c:132-448): the unused menu wrappers, the screen's open, wait, show and
@@ -1452,6 +1456,31 @@ TEST_CASE("F04163 LiveUpdateHelpPages draws a page into the frame",
   CHECK(fixture.Linked(manual::kControlsLayer));
   CHECK(fixture.Linked(manual::kPageNumberLayer));
   CHECK(manual::LiveManualScreenRefusalCount() == refusals);
+}
+
+// #550: an owned screen keeps its help text in its resources, never in
+// helpText, so its page content must be drawn from them.
+TEST_CASE("F04163 owned help pages draw their content from the owned text",
+          "[manual-screen-live]") {
+  LiveManualFixture fixture;
+  // A 10-byte text section, then no illustrations and no diagram lines.
+  std::array<std::uint8_t, 58> content{};
+  content[0] = 10;
+  fixture.resources.help_text = LiveManualFixture::Payload<int>(content);
+  fixture.screen.help_pages = {.step = manual::kHelpShowPage,
+                               .scroll = 10,
+                               .line_count = 20,
+                               .load_counter = manual::kPageContentDelay};
+  setRECT(&VS::Render::legacyDrawEnvironments[1].clip, 320, 0, 320, 240);
+  const std::uint64_t page_refusals = manual::LivePageRefusalCount();
+  const std::uint64_t illustration_refusals =
+      manual::LiveIllustrationRefusalCount();
+  CHECK(manual::LiveUpdateOwnedHelpPages(fixture.screen, fixture.resources) ==
+        0);
+  CHECK(manual::helpText == nullptr);
+  CHECK(manual::LivePageRefusalCount() == page_refusals);
+  CHECK(manual::LiveIllustrationRefusalCount() == illustration_refusals);
+  CHECK(fixture.Linked(manual::kPageContentSlot));
 }
 
 TEST_CASE("F04163 LiveUpdateHelpPages refuses drawing without a frame table",

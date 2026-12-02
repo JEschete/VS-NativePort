@@ -16,6 +16,9 @@ namespace VS::Menu::manual {
 // decomp: MENUE.PRG drawContent (src/MENU/MENUE.PRG/494.c:581; was
 // _drawContent).
 void LiveDrawPageContent();
+// LiveDrawPageContent over an owned help text instead of helpText; its
+// illustrations and diagram lines read the same text.
+void LiveDrawOwnedPageContent(std::int32_t* help_text);
 // decomp: MENUE.PRG setPageBg (src/MENU/MENUE.PRG/494.c:720; was _setPageBg).
 // NOLINTNEXTLINE(bugprone-easily-swappable-parameters): the original order.
 void LiveDrawPageBackground(int x, int y, int w, int h, int color);
