@@ -143,6 +143,10 @@ class ScreenHost final : public HostBase<StatusTerminalHost> {
     return Invoke([] { return VitalsChecked(); });
   }
   bool ReleasePreview() override {
+    if (framework_context != nullptr) {
+      framework_context->host.ReleaseActorPreview();
+      return true;
+    }
     Invoke([] { Framework::ReleaseLiveActorPreview(); });
     return true;
   }

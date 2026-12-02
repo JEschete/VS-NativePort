@@ -174,6 +174,10 @@ class HostBase : public Interface {
     return true;
   }
   bool CommandLabel(Framework::MenuCommand command) override {
+    if (framework_context != nullptr) {
+      Framework::SetCommandLabel(*framework_context, command);
+      return true;
+    }
     Invoke([command] { Framework::SetLiveCommandLabel(command); });
     return true;
   }
