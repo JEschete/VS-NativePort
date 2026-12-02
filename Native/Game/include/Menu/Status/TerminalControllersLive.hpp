@@ -8,8 +8,11 @@
 namespace VS::Menu::Status {
 int LiveUpdateEquipmentDetails(int row);
 int LiveUpdateEquipmentList(int element);
-int LiveUpdateOwnedEquipmentList(EquipmentListState& list,
-                                 EquipmentDetailState& detail, int element);
+int LiveUpdateOwnedEquipmentList(Framework::Context& context,
+                                 EquipmentListState& list,
+                                 EquipmentDetailState& detail,
+                                 TerminalFrame& frame, TerminalView& view,
+                                 int element);
 void LiveDrawModelSlideFade();
 void LiveDrawBackground();
 void LiveDrawFrame();

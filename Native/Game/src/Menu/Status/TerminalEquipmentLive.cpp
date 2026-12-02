@@ -59,10 +59,18 @@ constexpr std::int32_t kEquipmentListStyle = 0x19142;
 
 class EquipmentHost final : public HostBase<EquipmentTerminalHost> {
  public:
+  EquipmentHost() = default;
+  EquipmentHost(TerminalFrame& frame, TerminalView& view,
+                Framework::Context& context)
+      : HostBase(frame, view, &context) {}
+
   std::span<Framework::MenuRow> Rows() override {
-    return Workspace()
-               ? std::span(&Framework::LiveMenuRow(0), Framework::kRowCount)
-               : std::span<Framework::MenuRow>{};
+    if (!Workspace()) {
+      return {};
+    }
+    return framework_context != nullptr
+               ? framework_context->host.Rows()
+               : std::span(&Framework::LiveMenuRow(0), Framework::kRowCount);
   }
   bool HideHud() override {
     Invoke([] { Battle::SetLiveHudHidden(1); });
@@ -136,12 +144,21 @@ class EquipmentHost final : public HostBase<EquipmentTerminalHost> {
     if (!Workspace()) {
       return false;
     }
-    Invoke([row] { Framework::DeactivateLiveRow(row); });
+    Invoke([this, row] {
+      if (framework_context != nullptr) {
+        Framework::DeactivateRow(*framework_context, row);
+      } else {
+        Framework::DeactivateLiveRow(row);
+      }
+    });
     return true;
   }
   std::span<std::uint8_t> DescriptionBuffer() override {
     if (!Workspace()) {
       return {};
+    }
+    if (framework_context != nullptr) {
+      return framework_context->host.Strings();
     }
     return {reinterpret_cast<std::uint8_t*>(VS::Menu::Framework::stringBuf),
             Framework::kStringBufferBytes};
@@ -175,8 +192,13 @@ class EquipmentHost final : public HostBase<EquipmentTerminalHost> {
         Encoded(text).empty()) {
       return nullptr;
     }
-    return Invoke(
-        [&] { return &Framework::SetLiveMenuItemText(placement, text); });
+    return Invoke([this, &placement, text] {
+      if (framework_context != nullptr) {
+        return &Framework::SetMenuItem(*framework_context, placement,
+                                       Encoded(text));
+      }
+      return &Framework::SetLiveMenuItemText(placement, text);
+    });
   }
   bool CreateList(std::span<const TerminalRowText> rows,
                   std::span<const std::int32_t> flags) override {
@@ -185,6 +207,7 @@ class EquipmentHost final : public HostBase<EquipmentTerminalHost> {
         rows.size() != flags.size()) {
       return false;
     }
+    std::array<Framework::RowText, kMaxEquipmentRows> row_text{};
     std::array<char*, kMaxEquipmentRows * 2> strings{};
     std::array<int, kMaxEquipmentRows> types{};
     for (std::size_t index = 0; index < rows.size(); ++index) {
@@ -197,7 +220,19 @@ class EquipmentHost final : public HostBase<EquipmentTerminalHost> {
           const_cast<std::uint8_t*>(rows[index].name.data()));
       strings[index * 2 + 1] = reinterpret_cast<char*>(
           const_cast<std::uint8_t*>(rows[index].description.data()));
+      row_text[index] = {.name = rows[index].name,
+                         .description = rows[index].description};
       types[index] = flags[index];
+    }
+    if (framework_context != nullptr) {
+      Invoke([&] {
+        Framework::CreateMenuRows(
+            *framework_context, static_cast<int>(rows.size()),
+            kEquipmentListStyle,
+            std::span<const Framework::RowText>{row_text}.first(rows.size()),
+            flags.first(rows.size()));
+      });
+      return framework_context->host.HasItems(Framework::ItemList::kRows);
     }
     Invoke([&] {
       Framework::CreateLiveMenuRows(static_cast<int>(rows.size()),
@@ -264,7 +299,13 @@ class EquipmentHost final : public HostBase<EquipmentTerminalHost> {
     if (!RenderSpace()) {
       return false;
     }
-    Invoke([] { Framework::DrawLiveTabNavigation(1); });
+    Invoke([this] {
+      if (framework_context != nullptr) {
+        Framework::DrawTabNavigation(*framework_context, 1);
+      } else {
+        Framework::DrawLiveTabNavigation(1);
+      }
+    });
     return true;
   }
   bool ExitDetail() override {
@@ -286,14 +327,24 @@ class EquipmentHost final : public HostBase<EquipmentTerminalHost> {
     if (!Workspace()) {
       return std::nullopt;
     }
-    return Invoke([] { return Framework::LiveSelectedRow(); });
+    return Invoke([this] {
+      return framework_context != nullptr
+                 ? Framework::GetSelectedRow(*framework_context)
+                 : Framework::LiveSelectedRow();
+    });
   }
   bool StoreCursor() override {
     if (!Workspace()) {
       return false;
     }
-    Invoke(
-        [] { static_cast<void>(Framework::CloseLiveRowsAndRememberCursor()); });
+    Invoke([this] {
+      if (framework_context != nullptr) {
+        static_cast<void>(
+            Framework::CloseRowsAndRememberCursor(*framework_context));
+      } else {
+        static_cast<void>(Framework::CloseLiveRowsAndRememberCursor());
+      }
+    });
     return true;
   }
 
@@ -339,15 +390,24 @@ int LiveUpdateEquipmentDetails(int row) {
 }
 // decomp: equipmentScreen (src/MENU/MENU4.PRG/120.c:1877; was _equipmentScreen)
 int LiveUpdateEquipmentList(int element) {
-  return LiveUpdateOwnedEquipmentList(terminal_live::listState,
-                                      terminal_live::detailState, element);
-}
-int LiveUpdateOwnedEquipmentList(EquipmentListState& list,
-                                 EquipmentDetailState& detail, int element) {
   if (!terminal_live::Workspace()) {
     return 0;
   }
   terminal_live::EquipmentHost host;
+  return terminal_live::Report(
+      "equipment list",
+      UpdateEquipmentList(terminal_live::listState, terminal_live::detailState,
+                          host, element));
+}
+int LiveUpdateOwnedEquipmentList(Framework::Context& context,
+                                 EquipmentListState& list,
+                                 EquipmentDetailState& detail,
+                                 TerminalFrame& frame, TerminalView& view,
+                                 int element) {
+  if (!terminal_live::Workspace()) {
+    return 0;
+  }
+  terminal_live::EquipmentHost host(frame, view, context);
   return terminal_live::Report(
       "equipment list", UpdateEquipmentList(list, detail, host, element));
 }

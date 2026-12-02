@@ -67,6 +67,13 @@ class HostBase : public Interface {
  public:
   HostBase() : frame(LoadFrame()), view(LoadView()) {}
   HostBase(TerminalFrame& frame_storage, TerminalView& view_storage,
+           Framework::Context* context)
+      : frame(frame_storage),
+        view(view_storage),
+        owned_frame(&frame_storage),
+        owned_view(&view_storage),
+        framework_context(context) {}
+  HostBase(TerminalFrame& frame_storage, TerminalView& view_storage,
            bool& view_initialized, Framework::Context* context = nullptr)
       : frame(frame_storage),
         view(view_initialized ? view_storage : LoadView()),
