@@ -333,6 +333,7 @@ struct InventoryScreenInstance {
 };
 OwnedScreen<InventoryScreenInstance> inventoryScreen;
 struct StatusScreenInstance {
+  std::uint8_t step = 0;
   bool view_initialized = false;
   Status::StatusTerminalState screen{};
   Status::EquipmentDetailState equipment_detail{};
@@ -1198,6 +1199,7 @@ class LiveHost final : public Host {
     }
     StatusScreenInstance* current = statusScreen.Get();
     if (current == nullptr) current = &statusScreen.Enter();
+    current->step = Byte(entry_state);
     const Tables tables = LiveTables();
     Context context{.state = frameworkState, .host = *this, .tables = tables};
     int result = 0;
@@ -1206,10 +1208,10 @@ class LiveHost final : public Host {
       result = Status::LiveUpdateOwnedStatusTerminal(
           context, current->screen, current->equipment_detail,
           current->equipment_list, current->frame, current->view,
-          current->view_initialized,
-          reinterpret_cast<std::uint8_t*>(&entry_state));
+          current->view_initialized, current->step);
     }
-    frameworkState.submenu_states[index] = Byte(entry_state);
+    entry_state = Char(current->step);
+    frameworkState.submenu_states[index] = current->step;
     if (result != 0) {
       entry_state = 0;
       frameworkState.submenu_states[index] = 0;

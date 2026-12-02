@@ -200,17 +200,8 @@ int UpdateStatusTerminalLive(StatusTerminalState& screen,
                              EquipmentDetailState* equipment_detail,
                              EquipmentListState* equipment_list,
                              TerminalFrame* frame, TerminalView* view,
-                             bool* view_initialized, std::uint8_t* state,
+                             bool* view_initialized, std::uint8_t& state,
                              Framework::Context* context) {
-  const auto address = reinterpret_cast<std::uintptr_t>(state);
-  const auto start =
-      reinterpret_cast<std::uintptr_t>(VS::Menu::Framework::submenuStates);
-  if (state == nullptr || address < start ||
-      address - start >= std::size(VS::Menu::Framework::submenuStates)) {
-    terminal_live::Refuse(
-        "entry state is not a live BATTLE submenu-state byte");
-    return 0;
-  }
   if (!terminal_live::Workspace()) {
     return 0;
   }
@@ -220,7 +211,7 @@ int UpdateStatusTerminalLive(StatusTerminalState& screen,
   if (frame == nullptr || view == nullptr || view_initialized == nullptr) {
     terminal_live::ScreenHost host;
     return terminal_live::Report("update",
-                                 UpdateStatusTerminal(screen, host, *state));
+                                 UpdateStatusTerminal(screen, host, state));
   }
   if (context != nullptr) {
     if (equipment_detail == nullptr || equipment_list == nullptr) {
@@ -230,18 +221,27 @@ int UpdateStatusTerminalLive(StatusTerminalState& screen,
     terminal_live::ScreenHost host(*context, *frame, *view, *view_initialized,
                                    *equipment_detail, *equipment_list);
     return terminal_live::Report("update",
-                                 UpdateStatusTerminal(screen, host, *state));
+                                 UpdateStatusTerminal(screen, host, state));
   }
   terminal_live::ScreenHost host(*frame, *view, *view_initialized);
   return terminal_live::Report("update",
-                               UpdateStatusTerminal(screen, host, *state));
+                               UpdateStatusTerminal(screen, host, state));
 }
 }  // namespace
 
 // decomp: vs_menu4_exec (src/MENU/MENU4.PRG/120.c:2272)
 int LiveUpdateStatusTerminal(std::uint8_t* state) {
+  const auto address = reinterpret_cast<std::uintptr_t>(state);
+  const auto start =
+      reinterpret_cast<std::uintptr_t>(VS::Menu::Framework::submenuStates);
+  if (state == nullptr || address < start ||
+      address - start >= std::size(VS::Menu::Framework::submenuStates)) {
+    terminal_live::Refuse(
+        "entry state is not a live BATTLE submenu-state byte");
+    return 0;
+  }
   return UpdateStatusTerminalLive(terminal_live::screenState, nullptr, nullptr,
-                                  nullptr, nullptr, nullptr, state, nullptr);
+                                  nullptr, nullptr, nullptr, *state, nullptr);
 }
 
 int LiveUpdateOwnedStatusTerminal(Framework::Context& context,
@@ -249,7 +249,7 @@ int LiveUpdateOwnedStatusTerminal(Framework::Context& context,
                                   EquipmentDetailState& equipment_detail,
                                   EquipmentListState& equipment_list,
                                   TerminalFrame& frame, TerminalView& view,
-                                  bool& view_initialized, std::uint8_t* state) {
+                                  bool& view_initialized, std::uint8_t& state) {
   return UpdateStatusTerminalLive(screen, &equipment_detail, &equipment_list,
                                   &frame, &view, &view_initialized, state,
                                   &context);

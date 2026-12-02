@@ -20,7 +20,7 @@ int LiveUpdateOwnedStatusTerminal(Framework::Context& context,
                                   EquipmentDetailState& equipment_detail,
                                   EquipmentListState& equipment_list,
                                   TerminalFrame& frame, TerminalView& view,
-                                  bool& view_initialized, std::uint8_t* state);
+                                  bool& view_initialized, std::uint8_t& state);
 
 // MENU4 file-backed zeros: cursor 801080C7; controller bytes 80108180..85;
 // wait/enabled/cursor 8010812C..37; projection 80108188; view/camera
