@@ -572,28 +572,20 @@ class LiveTransferWorld final : public TransferWorld {
         });
   }
   void UpdateActionMenu() override {
-    Route([](Framework::Context& ctx) { Framework::UpdateActionMenu(ctx); },
-          [] { Framework::UpdateLiveActionMenu(); });
+    Route(Framework::UpdateActionMenu, Framework::UpdateLiveActionMenu);
   }
   std::int32_t ActionSelectionResult() override {
-    return Route(
-        [](Framework::Context& ctx) {
-          return Framework::ActionSelectionResult(ctx);
-        },
-        [] { return Framework::LiveActionSelectionResult(); });
+    return Route(Framework::ActionSelectionResult,
+                 Framework::LiveActionSelectionResult);
   }
 
   void InitializeInformationBox() override {
-    Route(
-        [](Framework::Context& ctx) {
-          Framework::InitializeInformationBox(ctx);
-        },
-        [] { Framework::InitializeLiveInformationBox(); });
+    Route(Framework::InitializeInformationBox,
+          Framework::InitializeLiveInformationBox);
   }
   void DismissInformationBox() override {
-    Route(
-        [](Framework::Context& ctx) { Framework::DismissInformationBox(ctx); },
-        [] { Framework::DismissLiveInformationBox(); });
+    Route(Framework::DismissInformationBox,
+          Framework::DismissLiveInformationBox);
   }
   void SetInformationMessage(TransferText text) override {
     char* const message = MenuTextPointer(text);

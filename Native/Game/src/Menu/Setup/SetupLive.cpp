@@ -401,16 +401,12 @@ class LiveHost final : public Host {
         static_cast<InformationHeader>(header));
   }
   void InitializeInformationBox() override {
-    Route(
-        [](Framework::Context& ctx) {
-          Framework::InitializeInformationBox(ctx);
-        },
-        [] { Framework::InitializeLiveInformationBox(); });
+    Route(Framework::InitializeInformationBox,
+          Framework::InitializeLiveInformationBox);
   }
   void DismissInformationBox() override {
-    Route(
-        [](Framework::Context& ctx) { Framework::DismissInformationBox(ctx); },
-        [] { Framework::DismissLiveInformationBox(); });
+    Route(Framework::DismissInformationBox,
+          Framework::DismissLiveInformationBox);
   }
   void CloseInformationTextBox() override {
     textBoxes[kInformationTextBox].state = 0;
