@@ -5005,10 +5005,9 @@ VS::Core::Memory::CopyAlignedWords(s1, VS::Field::gimmickInstances[arg0->dataAdd
             .split()
         )
         branch = framework_live.index("if(RunsOnContext(submenu)){returnRunContextScreen(submenu,state_index);}")
-        call_out = framework_live.index(
-            "constCallOutScopescope;switch(submenu)", branch
-        )
-        self.assertLess(branch, call_out)
+        self.assertGreater(branch, 0)
+        self.assertNotIn("CallOutScopescope;switch(submenu)", framework_live)
+        self.assertIn("returnTryRunOwnedSubmenu(submenu,state_index).value_or(0);}", framework_live)
         self.assertIn(
             "caseSubmenu::kRename:caseSubmenu::kMap:returntrue;",
             framework_live,

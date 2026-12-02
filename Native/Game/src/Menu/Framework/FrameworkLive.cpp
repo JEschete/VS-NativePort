@@ -1462,25 +1462,8 @@ class LiveHost final : public Host {
   }
 
   int RunSubmenu(Submenu submenu, int state_index) override {
-    // Owned paths run before the legacy callout scope below.
-    const auto owned_result = TryRunOwnedSubmenu(submenu, state_index);
-    if (owned_result) {
-      return *owned_result;
-    }
-    char& state = submenuStates[state_index & kSubmenuStateMask];
-    auto* const bytes = reinterpret_cast<std::uint8_t*>(&state);
-    const CallOutScope scope;
-    switch (submenu) {
-      case Submenu::kInventory:
-        return Inventory::UpdateLiveInventoryScreen(bytes);
-      case Submenu::kStatus:
-        return Status::LiveUpdateStatusTerminal(bytes);
-      case Submenu::kMap:
-        return map::LiveUpdateScreen(bytes);
-      default:
-        break;
-    }
-    return 0;
+    // Every submenu runs as an owned screen on the framework State.
+    return TryRunOwnedSubmenu(submenu, state_index).value_or(0);
   }
 
   void DestroyScreens() override {
