@@ -35,8 +35,19 @@ bool RowsAvailable() {
 
 class LiveTransitionHost final : public DetailTransitionHost {
  public:
-  void Refuse(std::string_view reason) override { Status::Refuse(reason); }
+  explicit LiveTransitionHost(Framework::Context* context = nullptr)
+      : context_(context) {}
+  void Refuse(std::string_view reason) override {
+    if (context_ != nullptr) {
+      context_->host.Refuse(reason);
+    } else {
+      Status::Refuse(reason);
+    }
+  }
   std::span<Framework::MenuRow> Rows() override {
+    if (context_ != nullptr) {
+      return context_->host.Rows();
+    }
     return VS::Menu::Framework::menuItems == nullptr
                ? std::span<Framework::MenuRow>{}
                : std::span{&Framework::LiveMenuRow(0), Framework::kRowCount};
@@ -47,26 +58,54 @@ class LiveTransitionHost final : public DetailTransitionHost {
   }
   Framework::MenuRow* CreateTitle(const Framework::RowPlacement& placement,
                                   std::span<const std::uint8_t> text) override {
+    if (context_ != nullptr) {
+      return &Framework::SetMenuItem(*context_, placement, text);
+    }
     if (!RowsAvailable()) {
       return nullptr;
     }
     return &Framework::SetLiveMenuItemText(placement, text);
   }
-  void FlyOutRight(int row) override { Framework::FlyOutLiveRowRight(row); }
+  void FlyOutRight(int row) override {
+    if (context_ != nullptr) {
+      Framework::FlyOutRowRight(*context_, row);
+      return;
+    }
+    Framework::FlyOutLiveRowRight(row);
+  }
   void SetStatPages(int command) override {
     Framework::UpdateLiveEquipmentStatPages(command);
   }
   void AnimatePrimaryStats(int command) override {
     Framework::UpdateLivePrimaryStatPanel(command);
   }
-  void PlayLeaveSound() override { Menu::PlayLeaveSound(); }
+  void PlayLeaveSound() override {
+    if (context_ != nullptr) {
+      context_->host.PlaySound(Framework::MenuSound::kLeave);
+      return;
+    }
+    Menu::PlayLeaveSound();
+  }
   void ClearRowsExcept(int row) override {
+    if (context_ != nullptr) {
+      Framework::ClearMenuExcept(*context_, row);
+      return;
+    }
     Framework::ClearLiveMenuExcept(row);
   }
-  void FlyOutLeft(int row) override { Framework::FlyOutLiveRowLeft(row); }
+  void FlyOutLeft(int row) override {
+    if (context_ != nullptr) {
+      Framework::FlyOutRowLeft(*context_, row);
+      return;
+    }
+    Framework::FlyOutLiveRowLeft(row);
+  }
   void AnimateDpPpBars(int command) override {
     Framework::UpdateLiveDpPpBars(command);
   }
+
+ private:
+  Framework::Context* context_ = nullptr;
 };
 }  // namespace
 
@@ -97,6 +136,10 @@ void HoistLiveEquipmentRow(int row) {
   LiveTransitionHost host;
   static_cast<void>(HoistEquipmentRow(host, row));
 }
+void HoistOwnedEquipmentRow(Framework::Context& context, int row) {
+  LiveTransitionHost host(&context);
+  static_cast<void>(HoistEquipmentRow(host, row));
+}
 
 // decomp: animateEquipmentDetailTransition (src/MENU/MENU4.PRG/120.c:1321; was
 // _animateEquipmentDetailTransition)
@@ -108,6 +151,11 @@ void BeginLiveDetailTransition(int row) {
 // decomp: initUi (src/MENU/MENU4.PRG/120.c:1351; was _initUi)
 void InitializeLiveDetailPanel(int row, int class_affinity) {
   LiveTransitionHost host;
+  static_cast<void>(InitializeDetailPanel(host, row, class_affinity));
+}
+void InitializeOwnedDetailPanel(Framework::Context& context, int row,
+                                int class_affinity) {
+  LiveTransitionHost host(&context);
   static_cast<void>(InitializeDetailPanel(host, row, class_affinity));
 }
 

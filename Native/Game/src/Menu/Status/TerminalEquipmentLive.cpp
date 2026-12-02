@@ -80,7 +80,13 @@ class EquipmentHost final : public HostBase<EquipmentTerminalHost> {
     if (!Workspace()) {
       return false;
     }
-    Invoke([row] { HoistLiveEquipmentRow(row); });
+    Invoke([this, row] {
+      if (framework_context != nullptr) {
+        HoistOwnedEquipmentRow(*framework_context, row);
+      } else {
+        HoistLiveEquipmentRow(row);
+      }
+    });
     return true;
   }
   bool InitializeDetail(int row, int pages) override {
@@ -91,7 +97,13 @@ class EquipmentHost final : public HostBase<EquipmentTerminalHost> {
                             .empty()) {
       return false;
     }
-    Invoke([=] { InitializeLiveDetailPanel(row, pages); });
+    Invoke([this, row, pages] {
+      if (framework_context != nullptr) {
+        InitializeOwnedDetailPanel(*framework_context, row, pages);
+      } else {
+        InitializeLiveDetailPanel(row, pages);
+      }
+    });
     return true;
   }
   bool DpPpBars(int command) override {

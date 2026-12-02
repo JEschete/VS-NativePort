@@ -16,6 +16,7 @@
 #include "Menu/Framework/Framework.hpp"
 #include "Menu/Framework/FrameworkLive.hpp"
 #include "Menu/Framework/FrameworkLiveState.hpp"
+#include "Menu/Status/DetailTransitionsLive.hpp"
 #include "Render/GameFont.hpp"
 #include "Render/UiPackets.hpp"
 
@@ -217,6 +218,18 @@ TEST_CASE("Menu framework can force cursor memory for a screen",
 
   fw::CreateMenuRows(fixture.ctx, 2, kMenuId, texts, row_types);
   CHECK(fixture.state.main_menu.selected_row == 0);
+}
+
+TEST_CASE("Owned Status detail transitions use Context rows",
+          "[menu-framework][status-terminal-framework]") {
+  Fixture fixture;
+  auto& row = fixture.host.rows[13];
+  row.x = 47;
+  VS::Menu::Status::HoistOwnedEquipmentRow(fixture.ctx, 3);
+  CHECK(row.state == fw::RowState::kSlideX);
+  CHECK(row.target0 == 155);
+  CHECK(row.selected == 1);
+  CHECK(row.x == 47);
 }
 
 // func_800CABE0's state bits and restriction flags (BATTLE.PRG
