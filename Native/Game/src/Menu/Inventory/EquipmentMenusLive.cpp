@@ -25,6 +25,7 @@
 #include "Menu/Framework/FrameworkLive.hpp"
 #include "Menu/Framework/ItemRowsLive.hpp"
 #include "Menu/Framework/ItemRowsLiveState.hpp"
+#include "Menu/Framework/Program.hpp"
 #include "Menu/Inventory/DetailsPoliciesLive.hpp"
 #include "Menu/Inventory/EquipmentMenus.hpp"
 #include "Menu/Inventory/EquipmentRowsLive.hpp"
@@ -48,13 +49,21 @@ std::uint64_t refusals = 0;
 // decomp: the slot menus' statics (src/MENU/MENU3.PRG/16C.c:347-350, 507-511,
 // 687-691, 864-867), _dispatchEquipMenu's currentEquipMenu
 // (src/MENU/MENU3.PRG/16C.c:1028) and _equipMenu's selectedRow and state
-// (src/MENU/MENU3.PRG/16C.c:30).
-AccessoryMenuState accessoryMenu;
-WeaponMenuState weaponMenu;
-ShieldMenuState shieldMenu;
-ArmorMenuState armorMenu;
-std::uint8_t currentMenu = 0;
-EquipmentMenuState equipmentMenu;
+// (src/MENU/MENU3.PRG/16C.c:30), MENU3.PRG program state.
+struct SlotMenus {
+  static constexpr Framework::ProgramSet kPrograms{
+      Framework::MenuProgram::kMenu3};
+  AccessoryMenuState accessory;
+  WeaponMenuState weapon;
+  ShieldMenuState shield;
+  ArmorMenuState armor;
+  std::uint8_t current = 0;
+  EquipmentMenuState equipment;
+};
+
+[[nodiscard]] SlotMenus& Menus() {
+  return Framework::ProgramState<SlotMenus>();
+}
 
 // decomp: _dispatchEquipMenu's equipMenuHandlers
 // (src/MENU/MENU3.PRG/16C.c:1025).
@@ -335,7 +344,7 @@ class LiveEquipmentMenusHost final : public EquipmentMenusHost {
     Framework::ContinueLiveItemDetailsTransition(row);
   }
   void SetPreviewState(std::int32_t state) override {
-    VS::Menu::Inventory::ashleyRenderState = state;
+    VS::Menu::Inventory::AshleyPreview().render_state = state;
   }
   void SetCategoryIconsEnabled(std::uint8_t enabled) override {
     VS::Menu::Inventory::itemCategoryIconsEnabled =
@@ -375,55 +384,46 @@ class LiveEquipmentMenusHost final : public EquipmentMenusHost {
 
 int UpdateLiveAccessoryMenu(int initialize) {
   LiveEquipmentMenusHost host;
-  return Resolve(UpdateAccessoryMenu(accessoryMenu, host, initialize),
+  return Resolve(UpdateAccessoryMenu(Menus().accessory, host, initialize),
                  "accessory menu: an armor count, listed slot or chosen "
                  "accessory outside the inventory");
 }
 
 int UpdateLiveWeaponMenu(int initialize) {
   LiveEquipmentMenusHost host;
-  return Resolve(UpdateWeaponMenu(weaponMenu, host, initialize),
+  return Resolve(UpdateWeaponMenu(Menus().weapon, host, initialize),
                  "weapon menu: a weapon count, listed slot, chosen weapon, "
                  "blade or category outside the inventory");
 }
 
 int UpdateLiveShieldMenu(int initialize) {
   LiveEquipmentMenusHost host;
-  return Resolve(UpdateShieldMenu(shieldMenu, host, initialize),
+  return Resolve(UpdateShieldMenu(Menus().shield, host, initialize),
                  "shield menu: a shield count, listed slot or chosen shield "
                  "outside the inventory, or no battle stats for Ashley");
 }
 
 int UpdateLiveArmorMenu(int body_part) {
   LiveEquipmentMenusHost host;
-  return Resolve(UpdateArmorMenu(armorMenu, host, body_part),
+  return Resolve(UpdateArmorMenu(Menus().armor, host, body_part),
                  "armor menu: a body part, armor count, listed slot or "
                  "chosen armor outside the inventory");
 }
 
 int DispatchLiveEquipmentMenu(int row) {
-  return Resolve(DispatchEquipmentMenu(currentMenu, kLiveHandlers, row),
+  return Resolve(DispatchEquipmentMenu(Menus().current, kLiveHandlers, row),
                  "dispatch: a row outside the equipment menu");
 }
 
 int UpdateLiveEquipmentMenu(int initialize) {
   LiveEquipmentMenusHost host;
-  return Resolve(UpdateEquipmentMenu(equipmentMenu, host, initialize),
+  return Resolve(UpdateEquipmentMenu(Menus().equipment, host, initialize),
                  "equipment menu: a selected row, hint or none text outside "
                  "the menu");
 }
 
 const EquipmentMenuHandlers& LiveEquipmentMenuHandlers() {
   return kLiveHandlers;
-}
-
-void ResetEquipmentMenusLive() {
-  accessoryMenu = {};
-  weaponMenu = {};
-  shieldMenu = {};
-  armorMenu = {};
-  currentMenu = 0;
-  equipmentMenu = {};
 }
 
 std::uint64_t LiveEquipmentMenusRefusalCount() { return refusals; }

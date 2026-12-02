@@ -321,7 +321,8 @@ class LiveDispatcherWorld final
         static_cast<std::uint8_t>(visibility);
   }
   void SetPreviewLayout(PreviewLayout layout) override {
-    VS::Menu::Inventory::ashleyRenderState = static_cast<int>(layout);
+    VS::Menu::Inventory::AshleyPreview().render_state =
+        static_cast<int>(layout);
   }
   [[noreturn]] void Refuse(std::string_view reason) override {
     VS::Core::Errorf("menu.inventory", "Item details refused: %.*s",

@@ -29,6 +29,7 @@
 #include "Menu/Framework/ItemRows.hpp"
 #include "Menu/Framework/ItemRowsLive.hpp"
 #include "Menu/Framework/ItemRowsLiveState.hpp"
+#include "Menu/Framework/Program.hpp"
 #include "Menu/Framework/TextBoxes.hpp"
 #include "Menu/Inventory/InventoryTerminalLive.hpp"
 #include "Menu/Inventory/ItemDetailLiveSupport.hpp"
@@ -65,16 +66,16 @@ constexpr auto kCautionHeader = InformationHeader::kCaution;
 
 std::uint64_t refusals = 0;
 
-// _discardItems' and _organizeInventory's statics.
-struct PolicyStatics {
+// _discardItems' and _organizeInventory's statics, MENUB.PRG program state
+// that its reload restarts.
+struct PolicyPrompts {
+  static constexpr Framework::ProgramSet kPrograms{
+      Framework::MenuProgram::kMenuB};
   LeaveConfirmation leave;
   OrganizeMenu organize;
 };
 
-PolicyStatics& Statics() {
-  static PolicyStatics statics;
-  return statics;
-}
+PolicyPrompts& Prompts() { return Framework::ProgramState<PolicyPrompts>(); }
 
 void Refuse(std::string_view reason) {
   ++refusals;
@@ -380,7 +381,7 @@ void RenderBagCapacities(int edge_x) {
       .rows = rows,
       .cursor = LiveCursor(),
       .previewed = previewedLoot,
-      .controls_enabled = controlsEnabled,
+      .controls_enabled = ScreenControls().controls_enabled,
       .capacities = std::span(VS::Items::kCategoryCapacities)};
   LiveCapacityHost host(rows);
   if (!VS::Menu::Loot::RenderBagCapacities(edge_x, panel, host)) {
@@ -391,15 +392,16 @@ void RenderBagCapacities(int edge_x) {
 void RenderLootRows(int x) {
   if (!HaveLootList("RenderLootRows")) return;
   auto rows = LoadRows();
-  LootRowsView view{.rows = rows,
-                    .cursor = LiveCursor(),
-                    .gradient_state_index = gradientStateIndex};
+  LootRowsView view{
+      .rows = rows,
+      .cursor = LiveCursor(),
+      .gradient_state_index = ScreenControls().gradient_state_index};
   const auto inventory = *stagedInventory;
   LiveLootRowsHost host;
   item_live::WarnRefusal("RenderLootRows", VS::Menu::Loot::RenderLootRows(
                                                x, view, inventory, host));
   StoreRows(rows);
-  gradientStateIndex = view.gradient_state_index;
+  ScreenControls().gradient_state_index = view.gradient_state_index;
 }
 
 void ShowLootDescription(int loot_index) {
@@ -420,7 +422,7 @@ void ShowLootDescription(int loot_index) {
 }
 
 int UpdateLeaveConfirmation(int init) {
-  auto& prompt = Statics().leave;
+  auto& prompt = Prompts().leave;
   const bool claimed = lootClaimed != 0;
   if (init != 0) {
     if (!HaveLootList("UpdateLeaveConfirmation")) return 0;
@@ -446,7 +448,7 @@ int UpdateLeaveConfirmation(int init) {
 }
 
 int UpdateOrganizationMenu(LootRow* loot) {
-  auto& menu = Statics().organize;
+  auto& menu = Prompts().organize;
   LivePromptHost host;
   if (loot != nullptr) {
     if (stagedInventory == nullptr) {
@@ -466,8 +468,4 @@ int UpdateOrganizationMenu(LootRow* loot) {
   return *result;
 }
 
-void ResetPolicyStatics() {
-  Statics() = {};
-  refusals = 0;
-}
 }  // namespace VS::Menu::Loot::Live

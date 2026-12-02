@@ -67,6 +67,7 @@
 #include "Legacy/Psx.hpp"
 #include "Menu/Framework/FrameworkLiveState.hpp"
 #include "Menu/Framework/ItemRowsLiveState.hpp"
+#include "Menu/Framework/Program.hpp"
 #include "Menu/Framework/TextBoxes.hpp"
 #include "Menu/Inventory/InventoryTerminalLive.hpp"
 #include "Menu/Inventory/ItemList.hpp"
@@ -1138,8 +1139,8 @@ struct LootPagingMenuFixture : EquipmentStagingFixture {
   int saved_sound_group = VS::Audio::nextSfxChannelGroup7E;
   decltype(VS::Menu::Loot::lootClaimed) saved_claimed =
       VS::Menu::Loot::lootClaimed;
-  decltype(VS::Menu::Loot::controlsEnabled) saved_controls =
-      VS::Menu::Loot::controlsEnabled;
+  decltype(VS::Menu::Loot::ScreenControls().controls_enabled) saved_controls =
+      VS::Menu::Loot::ScreenControls().controls_enabled;
   decltype(VS::Menu::Loot::showLoot) saved_show = VS::Menu::Loot::showLoot;
   decltype(VS::Menu::Loot::previewedLoot) saved_preview =
       VS::Menu::Loot::previewedLoot;
@@ -1161,7 +1162,8 @@ struct LootPagingMenuFixture : EquipmentStagingFixture {
     VS::Menu::Inventory::ResetInventoryTerminalSession();
     VS::Menu::Inventory::BindLiveLootInventoryText(
         VS::tests::inventory_terminal::LootText());
-    VS::Menu::Loot::ResetLootTerminalModuleData();
+    VS::Menu::Framework::EndProgramState(
+        VS::Menu::Framework::MenuProgram::kMenuB);
     VS::Menu::Framework::menuItems = menu_rows.data();
     VS::Menu::Framework::itemNames = item_names;
     VS::Menu::textBoxes[7] = {};
@@ -1182,7 +1184,8 @@ struct LootPagingMenuFixture : EquipmentStagingFixture {
   }
 
   ~LootPagingMenuFixture() {
-    VS::Menu::Loot::ResetLootTerminalModuleData();
+    VS::Menu::Framework::EndProgramState(
+        VS::Menu::Framework::MenuProgram::kMenuB);
     VS::Menu::Inventory::ResetInventoryTerminalSession();
     VS::Input::settings = saved_settings;
     VS::Input::buttonsPressed = saved_buttons;
@@ -1197,7 +1200,7 @@ struct LootPagingMenuFixture : EquipmentStagingFixture {
     VS::Render::frameBuf = saved_framebuffer;
     VS::Audio::nextSfxChannelGroup7E = saved_sound_group;
     VS::Menu::Loot::lootClaimed = saved_claimed;
-    VS::Menu::Loot::controlsEnabled = saved_controls;
+    VS::Menu::Loot::ScreenControls().controls_enabled = saved_controls;
     VS::Menu::Loot::showLoot = saved_show;
     VS::Menu::Loot::previewedLoot = saved_preview;
     VS::Menu::Loot::lootLeftEdge = saved_edge;
@@ -1222,7 +1225,7 @@ struct LootPagingMenuFixture : EquipmentStagingFixture {
     CHECK(VS::Menu::Loot::lootListCount == 8);
     CHECK(VS::Menu::Loot::selectedLoot == 0);
     CHECK(VS::Menu::Loot::lootListOffset == 0);
-    CHECK(VS::Menu::Loot::controlsEnabled == 0);
+    CHECK(VS::Menu::Loot::ScreenControls().controls_enabled == 0);
     CHECK(VS::Menu::Loot::showLoot == 1);
   }
 

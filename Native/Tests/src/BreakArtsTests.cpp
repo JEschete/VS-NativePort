@@ -632,14 +632,23 @@ TEST_CASE("Owned screens run their release contract before every end",
   CHECK(owned.Destroy());
   CHECK(releasedValues == std::vector{1, 2});
   CHECK_FALSE(owned.Destroy());
+  CHECK(destroyed == 2);
+}
+
+TEST_CASE("Owned screens ended with a named release skip their contract",
+          "[menu-break-arts][menu-screen]") {
+  releasedValues.clear();
+  int destroyed = 0;
+  VS::Menu::Framework::OwnedScreen<Counted> owned{
+      VS::Menu::Framework::MenuProgram::kMenu7, RecordRelease};
   owned.Enter(destroyed, 3);
   int named = 0;
   CHECK(owned.DestroyWith([&](Counted& screen) { named = screen.Value(); }));
   CHECK(named == 3);
-  CHECK(releasedValues == std::vector{1, 2});
+  CHECK(releasedValues.empty());
   CHECK_FALSE(owned.DestroyWith([&](Counted&) { named = 0; }));
   CHECK(named == 3);
-  CHECK(destroyed == 3);
+  CHECK(destroyed == 1);
 }
 
 TEST_CASE("Break Arts screen re-enters with an empty model",

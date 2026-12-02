@@ -458,8 +458,7 @@ struct StoryFlags {
   std::int32_t game_over = 0;
 };
 
-// VS::Menu::Inventory::ashleyYOffset and
-// VS::Menu::Inventory::ashleyRenderState.
+// Ashley's preview slide (VS::Menu::Inventory::AshleyPreview).
 struct AshleyPreviewState {
   std::int32_t y_offset = 0;
   std::int32_t render_state = 0;

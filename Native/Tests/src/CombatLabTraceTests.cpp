@@ -1780,8 +1780,8 @@ TEST_CASE("Earned ability menus are observed without changing combat mode",
 
 namespace {
 struct ItemInspectionFixture : ReactionInspectionFixture {
-  decltype(VS::Menu::Loot::controlsEnabled) saved_loot_controls =
-      VS::Menu::Loot::controlsEnabled;
+  decltype(VS::Menu::Loot::ScreenControls().controls_enabled)
+      saved_loot_controls = VS::Menu::Loot::ScreenControls().controls_enabled;
   decltype(VS::Menu::Loot::lootListCount) saved_loot_count =
       VS::Menu::Loot::lootListCount;
   decltype(VS::Items::inventory.misc) saved_items = VS::Items::inventory.misc;
@@ -1814,7 +1814,7 @@ struct ItemInspectionFixture : ReactionInspectionFixture {
     VS::Menu::Framework::SessionState().main_menu.items_list_row = saved_list;
     VS::Menu::Framework::SessionState().main_menu.sub_menu_row_count =
         saved_rows;
-    VS::Menu::Loot::controlsEnabled = saved_loot_controls;
+    VS::Menu::Loot::ScreenControls().controls_enabled = saved_loot_controls;
     VS::Menu::Loot::lootListCount = saved_loot_count;
   }
 };
@@ -1887,7 +1887,7 @@ TEST_CASE("Loot input readiness is observed without claiming the drop",
   VS::Menu::Framework::menuItems = rows.data();
   VS::Menu::Framework::SessionState().control.current_menu = 12;
   VS::Battle::actionFlowMode = 12;
-  VS::Menu::Loot::controlsEnabled = 1;
+  VS::Menu::Loot::ScreenControls().controls_enabled = 1;
   VS::Menu::Loot::lootListCount = 1;
   const auto state =
       VS::Game::InspectPlayerObservation(VS::Game::InspectGameplay());
@@ -1907,7 +1907,7 @@ TEST_CASE(
   VS::Field::controlMode = 3;
   VS::Battle::actionFlowMode = 4;
   VS::Event::isMenuTransitionActive = 1;
-  VS::Menu::Loot::controlsEnabled = 1;
+  VS::Menu::Loot::ScreenControls().controls_enabled = 1;
   VS::Menu::Loot::lootListCount = 2;
   const auto base = VS::Game::InspectGameplay();
   TraceScope scope;

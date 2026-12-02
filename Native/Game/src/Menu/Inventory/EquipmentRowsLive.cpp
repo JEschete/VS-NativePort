@@ -38,6 +38,7 @@
 #include "Menu/Framework/EquipmentDetailsLiveState.hpp"
 #include "Menu/Framework/Framework.hpp"
 #include "Menu/Framework/FrameworkLive.hpp"
+#include "Menu/Framework/Program.hpp"
 #include "Menu/Inventory/EquipmentRows.hpp"
 #include "Menu/Inventory/Inventory.hpp"
 #include "Menu/Sounds.hpp"
@@ -62,8 +63,18 @@ constexpr int kPreviewActor = 1;
 constexpr int kAdvanceAllBones = 1;
 constexpr int kWeaponDrawTransition = 1;
 std::uint64_t refusals = 0;
-// decomp: _processEquipSubMenu's cursor static (src/MENU/MENU3.PRG/16C.c:113).
-std::uint8_t cursorAnimation = 0;
+// MENU3.PRG program state, which its reload restarts.
+struct EquipCursor {
+  static constexpr Framework::ProgramSet kPrograms{
+      Framework::MenuProgram::kMenu3};
+  // decomp: _processEquipSubMenu's cursor static
+  // (src/MENU/MENU3.PRG/16C.c:113).
+  std::uint8_t animation = 0;
+};
+
+[[nodiscard]] std::uint8_t& CursorAnimation() {
+  return Framework::ProgramState<EquipCursor>().animation;
+}
 
 void Refuse(std::string_view reason) {
   ++refusals;
@@ -108,7 +119,7 @@ void Refuse(std::string_view reason) {
   state.row_count = VS::Menu::Inventory::menuRowCount;
   state.first_row = VS::Menu::Inventory::itemsFirstRow;
   state.equipped_item = VS::Menu::Inventory::equippedItem;
-  state.cursor_animation = cursorAnimation;
+  state.cursor_animation = CursorAnimation();
   return state;
 }
 
@@ -132,7 +143,7 @@ void StoreState(const EquipmentRowsState& state) {
   VS::Menu::Inventory::menuRowCount = state.row_count;
   VS::Menu::Inventory::itemsFirstRow = state.first_row;
   VS::Menu::Inventory::equippedItem = state.equipped_item;
-  cursorAnimation = state.cursor_animation;
+  CursorAnimation() = state.cursor_animation;
 }
 
 class LiveRowsHost final : public EquipmentRowsHost {
@@ -400,8 +411,6 @@ void QueueLiveEquipmentModel(int wep_id, int material) {
     Refuse("an equipment model without Ashley's model slots");
   }
 }
-
-void ResetEquipmentRowsLive() { cursorAnimation = 0; }
 
 std::uint64_t LiveEquipmentRowsRefusalCount() { return refusals; }
 }  // namespace VS::Menu::Inventory

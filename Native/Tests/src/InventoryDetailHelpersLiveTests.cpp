@@ -32,8 +32,8 @@ struct LiveFixture {
   int previous_repeat = VS::Input::buttonRepeat;
   decltype(VS::Input::buttonsPressed) previous_pressed =
       VS::Input::buttonsPressed;
-  int previous_preview = VS::Menu::Inventory::ashleyRenderState;
-  int previous_y = VS::Menu::Inventory::ashleyYOffset;
+  int previous_preview = VS::Menu::Inventory::AshleyPreview().render_state;
+  int previous_y = VS::Menu::Inventory::AshleyPreview().y_offset;
   int previous_return = VS::Menu::Inventory::exitToBattle;
   std::uint8_t previous_title = VS::Menu::Inventory::secondaryTitleEnabled;
   std::uint8_t previous_categories =
@@ -56,8 +56,8 @@ struct LiveFixture {
     VS::Input::buttonsState = 0;
     VS::Input::buttonRepeat = 0;
     VS::Input::buttonsPressed = 0;
-    VS::Menu::Inventory::ashleyRenderState = 0;
-    VS::Menu::Inventory::ashleyYOffset = 5;
+    VS::Menu::Inventory::AshleyPreview().render_state = 0;
+    VS::Menu::Inventory::AshleyPreview().y_offset = 5;
     VS::Menu::Inventory::secondaryTitleEnabled = 7;
     VS::Menu::Inventory::itemCategoryIconsEnabled = 8;
     VS::Menu::Inventory::statusCommandState = 9;
@@ -71,8 +71,8 @@ struct LiveFixture {
     VS::Input::buttonsState = previous_held;
     VS::Input::buttonRepeat = previous_repeat;
     VS::Input::buttonsPressed = previous_pressed;
-    VS::Menu::Inventory::ashleyRenderState = previous_preview;
-    VS::Menu::Inventory::ashleyYOffset = previous_y;
+    VS::Menu::Inventory::AshleyPreview().render_state = previous_preview;
+    VS::Menu::Inventory::AshleyPreview().y_offset = previous_y;
     VS::Menu::Inventory::exitToBattle = previous_return;
     VS::Menu::Inventory::secondaryTitleEnabled = previous_title;
     VS::Menu::Inventory::itemCategoryIconsEnabled = previous_categories;
@@ -102,7 +102,7 @@ TEST_CASE("F02566 live panels need no row or actor owner",
   CHECK(VS::Menu::Inventory::secondaryTitleEnabled == 0xFF);
   CHECK(VS::Menu::Inventory::itemCategoryIconsEnabled == 0xFF);
   CHECK(VS::Menu::Inventory::statusCommandState == 0xFF);
-  CHECK(VS::Menu::Inventory::ashleyYOffset == 5);
+  CHECK(VS::Menu::Inventory::AshleyPreview().y_offset == 5);
 }
 
 TEST_CASE("F02567 live paging uses the production inventory count lazily",
@@ -141,8 +141,8 @@ TEST_CASE("F02571 live layout uses real transition and stat page helpers",
           "[inventory-detail-helpers-live][F02571]") {
   LiveFixture fixture;
   inventory::InitializeLiveDetailsLayout(kSelectedRow, 7);
-  CHECK(VS::Menu::Inventory::ashleyRenderState == 1);
-  CHECK(VS::Menu::Inventory::ashleyYOffset == 5);
+  CHECK(VS::Menu::Inventory::AshleyPreview().render_state == 1);
+  CHECK(VS::Menu::Inventory::AshleyPreview().y_offset == 5);
   CHECK(VS::Menu::Inventory::secondaryTitleEnabled == 7);
   CHECK(VS::Menu::Inventory::itemCategoryIconsEnabled == 0);
   CHECK(VS::Menu::Inventory::statusCommandState == 0);

@@ -75,13 +75,15 @@ struct CursorFixture {
       VS::Menu::Framework::SessionState().main_menu.selected_row;
   int saved_animation =
       VS::Menu::Framework::SessionState().main_menu_cursor_animation;
-  char saved_root = VS::Menu::Framework::SessionState().submenu_states[0];
-  char saved_page = VS::Menu::Framework::SessionState().main_menu.sub_menu_page;
-  char saved_row_info =
+  std::uint8_t saved_root =
+      VS::Menu::Framework::SessionState().submenu_states[0];
+  std::uint8_t saved_page =
+      VS::Menu::Framework::SessionState().main_menu.sub_menu_page;
+  std::uint8_t saved_row_info =
       VS::Menu::Framework::SessionState().main_menu.sub_menu_row_info;
-  char saved_row_y =
+  std::uint8_t saved_row_y =
       VS::Menu::Framework::SessionState().main_menu.menu_row_y_offset;
-  char saved_list_row =
+  std::uint8_t saved_list_row =
       VS::Menu::Framework::SessionState().main_menu.items_list_row;
   std::uint8_t saved_id =
       VS::Menu::Framework::SessionState().main_menu.sub_menu_id;
@@ -173,7 +175,7 @@ struct BreakArtMenuFixture {
   menu_session_tests::SavedMenuControl saved_control;
   VS::Menu::Framework::ActionSelection saved_selection =
       VS::Menu::Framework::SessionState().action_selection;
-  char saved_state =
+  std::uint8_t saved_state =
       VS::Menu::Framework::SessionState().submenu_states[kStateIndex];
   VS::Battle::Actor actor{};
   VS::Battle::ActorStats stats{};

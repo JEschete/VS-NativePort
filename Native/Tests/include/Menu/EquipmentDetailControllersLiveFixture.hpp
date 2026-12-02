@@ -133,8 +133,9 @@ struct LiveFixture {
   ValueRestore<int> saved_repeat{VS::Input::buttonRepeat};
   ValueRestore<decltype(VS::Input::buttonsPressed)> saved_pressed{
       VS::Input::buttonsPressed};
-  ValueRestore<int> saved_preview{VS::Menu::Inventory::ashleyRenderState};
-  ValueRestore<int> saved_y{VS::Menu::Inventory::ashleyYOffset};
+  ValueRestore<int> saved_preview{
+      VS::Menu::Inventory::AshleyPreview().render_state};
+  ValueRestore<int> saved_y{VS::Menu::Inventory::AshleyPreview().y_offset};
   ValueRestore<int> saved_return{VS::Menu::Inventory::exitToBattle};
   ValueRestore<std::uint8_t> saved_title{
       VS::Menu::Inventory::secondaryTitleEnabled};
@@ -270,8 +271,8 @@ struct LiveFixture {
     VS::Input::buttonsPressed = 0;
     VS::Menu::Inventory::selectedItemCategoryIconOnTop = 1;
     VS::Menu::Inventory::exitToBattle = 0;
-    VS::Menu::Inventory::ashleyRenderState = 0;
-    VS::Menu::Inventory::ashleyYOffset = kPreviewOffset;
+    VS::Menu::Inventory::AshleyPreview().render_state = 0;
+    VS::Menu::Inventory::AshleyPreview().y_offset = kPreviewOffset;
   }
   void BuildText() {
     constexpr std::size_t kTextOffset = 2048;

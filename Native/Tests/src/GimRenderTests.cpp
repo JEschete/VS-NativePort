@@ -426,7 +426,7 @@ int CheckMenuWorkspaceReset(void) {
   int* const saved_types = VS::Menu::Framework::rowTypeBuf;
   const std::uint16_t saved_flags = VS::Input::settings.menu_flags;
   const unsigned int saved_memory = VS::Input::settings.cursor_memory;
-  const char saved_selection =
+  const std::uint8_t saved_selection =
       VS::Menu::Framework::SessionState().submenu_states[0];
   const int saved_cursor =
       VS::Menu::Framework::SessionState().main_menu_cursor_animation;
@@ -471,9 +471,9 @@ int CheckMenuReloadClosingDelay(void) {
   std::uint32_t* saved_background = VS::Menu::Framework::menuBackgroundBuffer;
   const signed char saved_loaded =
       VS::Menu::Framework::SessionState().loaded_sub_menu;
-  const char saved_shortcut =
+  const std::uint8_t saved_shortcut =
       VS::Menu::Framework::SessionState().shortcut_invoked;
-  const char saved_without_main =
+  const std::uint8_t saved_without_main =
       VS::Menu::Framework::SessionState().opened_without_main_menu;
   VS::Menu::Framework::MenuRow rows[kRows] = {};
   // The overlay read is a queue slot, as the menu's own reads are.
@@ -596,7 +596,7 @@ int CheckMenuPromptPanelLinks(void) {
   enum { kOrderingWords = 0x822, kPacketWords = 256, kAnimationFrames = 8 };
   const std::uint32_t guard = 0xDEADBEEF;
   const VS::Render::FrameScratch saved_frame = VS::Render::FrameScratchpad();
-  const char saved_display =
+  const std::uint8_t saved_display =
       VS::Menu::Framework::SessionState().main_menu.display_action_cost;
   const auto saved_headers = VS::Menu::Framework::SessionState().text_headers;
   std::uint32_t ordering[kOrderingWords];

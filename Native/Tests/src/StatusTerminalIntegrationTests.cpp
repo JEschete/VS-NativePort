@@ -161,7 +161,7 @@ struct DispatchFixture : Fixture {
     fw::SessionState().submenu_states[kStateIndex] = state;
     REQUIRE(fw::RunLiveSubmenu(static_cast<int>(fw::Submenu::kStatus),
                                static_cast<int>(kStateIndex)) == 0);
-    return fw::SessionState().submenu_states[kStateIndex];
+    return static_cast<char>(fw::SessionState().submenu_states[kStateIndex]);
   }
 
   // Runs frames from `state` until it changes or `limit` frames pass.
@@ -374,7 +374,8 @@ TEST_CASE("A main menu Status entry runs from the step its raise sets",
   for (int frame = 0; frame < 64 && state == kRunning; ++frame) {
     fixture.BeginFrame();
     fw::UpdateLiveMainMenu(kStatusMenu);
-    state = fw::SessionState().submenu_states[DispatchFixture::kStateIndex];
+    state = static_cast<char>(
+        fw::SessionState().submenu_states[DispatchFixture::kStateIndex]);
   }
   CHECK(state == kInspect);
 }

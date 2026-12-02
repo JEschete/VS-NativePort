@@ -34,6 +34,7 @@
 #include "Menu/Framework/ItemRowsLive.hpp"
 #include "Menu/Framework/ItemRowsLiveState.hpp"
 #include "Menu/Framework/Menus.hpp"
+#include "Menu/Framework/Program.hpp"
 #include "Menu/Inventory/DetailsPoliciesLive.hpp"
 #include "Menu/Inventory/Inventory.hpp"
 #include "Menu/Inventory/InventoryTerminalLive.hpp"
@@ -87,9 +88,6 @@ struct WorkspaceViews {
   std::array<LootRow, kLootRowCapacity> rows{};
   std::array<LootRow, kLootRowCapacity> working_rows{};
 };
-// The registered MENUB entries' controllers; the framework's loot screen owns
-// its own (UpdateLiveOwnedLootScreen).
-LootControllers moduleControllers;
 std::array<bool, kControllerCount> activeControllers{};
 std::unique_ptr<WorkspaceViews> workspaceViews;
 std::uint64_t refusals = 0;
@@ -104,6 +102,18 @@ void RequireIdleControllers() {
   if (std::ranges::find(activeControllers, true) != activeControllers.end()) {
     Refuse("reset during an active loot terminal call");
   }
+}
+// The registered MENUB entries' controllers, MENUB.PRG program state that its
+// reload restarts; the framework's loot screen owns its own
+// (UpdateLiveOwnedLootScreen).
+struct RegisteredEntries {
+  static constexpr Framework::ProgramSet kPrograms{
+      Framework::MenuProgram::kMenuB};
+  LootControllers controllers;
+  void Release() const { RequireIdleControllers(); }
+};
+LootControllers& RegisteredControllers() {
+  return Framework::ProgramState<RegisteredEntries>().controllers;
 }
 void RequireRows() {
   if (VS::Menu::Framework::menuItems == nullptr) {
@@ -129,14 +139,14 @@ void ReadRuntime(LootTerminalRuntime& runtime,
                           VS::Menu::Inventory::itemCategoryIconsAnimationStep,
                           VS::Menu::Inventory::statusCommandAnimationStep,
                           VS::Menu::Inventory::selectedItemCategoryIconOnTop,
-                          VS::Menu::Inventory::ashleyRenderState};
+                          VS::Menu::Inventory::AshleyPreview().render_state};
   runtime.inventory_category =
       VS::Menu::Framework::menuMemory.inventory_cursors.category;
   runtime.show_inventory = showInventory;
   runtime.inventory_step = inventoryCapacityFlyinTimer;
   runtime.show_loot = showLoot;
   runtime.loot_step = lootLeftEdge;
-  runtime.controls_enabled = controlsEnabled;
+  runtime.controls_enabled = ScreenControls().controls_enabled;
   runtime.previewed = previewedLoot;
   runtime.claimed = lootClaimed;
   runtime.information_shown =
@@ -168,14 +178,14 @@ void WriteRuntime(const LootTerminalRuntime& runtime,
       static_cast<std::uint8_t>(ui.status_step);
   VS::Menu::Inventory::selectedItemCategoryIconOnTop =
       static_cast<std::uint8_t>(ui.icon_on_top);
-  VS::Menu::Inventory::ashleyRenderState = ui.ashley_layout;
+  VS::Menu::Inventory::AshleyPreview().render_state = ui.ashley_layout;
   VS::Menu::Framework::menuMemory.inventory_cursors.category =
       runtime.inventory_category;
   showInventory = runtime.show_inventory;
   inventoryCapacityFlyinTimer = runtime.inventory_step;
   showLoot = runtime.show_loot;
   lootLeftEdge = runtime.loot_step;
-  controlsEnabled = runtime.controls_enabled;
+  ScreenControls().controls_enabled = runtime.controls_enabled;
   previewedLoot = runtime.previewed;
   lootClaimed = runtime.claimed;
   VS::Input::settings.information =
@@ -859,26 +869,26 @@ int RunLootSelection(LootControllers& controllers,
 // decomp: topLevelMenuTransition (src/MENU/MENUB.PRG/260.c:64; was
 // _topLevelMenuTransition).
 int UpdateLiveInventoryTransition(int initialize) {
-  return RunInventoryTransition(moduleControllers, nullptr, initialize);
+  return RunInventoryTransition(RegisteredControllers(), nullptr, initialize);
 }
 // decomp: disassembleItem (src/MENU/MENUB.PRG/260.c:235; was _disassembleItem).
 int UpdateLiveDisassembly(int initialize) {
-  return RunDisassembly(moduleControllers, nullptr, initialize);
+  return RunDisassembly(RegisteredControllers(), nullptr, initialize);
 }
 // decomp: consolidateMiscItems (src/MENU/MENUB.PRG/260.c:461; was
 // _consolidateMiscItems).
 int UpdateLiveStackConsolidation(int initialize) {
-  return RunStackConsolidation(moduleControllers, nullptr, initialize);
+  return RunStackConsolidation(RegisteredControllers(), nullptr, initialize);
 }
 // decomp: processLootMenu (src/MENU/MENUB.PRG/260.c:1625; was
 // _processLootMenu).
 int UpdateLiveLootSelection(int initialize) {
-  return RunLootSelection(moduleControllers, nullptr, initialize);
+  return RunLootSelection(RegisteredControllers(), nullptr, initialize);
 }
 // decomp: vs_menuB_exec (src/MENU/MENUB.PRG/260.c:1954).
 int UpdateLiveLootScreen(unsigned char* step) {
   if (step == nullptr) Refuse("loot screen without a caller-owned state");
-  return Execute(Controller::kScreen, moduleControllers, nullptr,
+  return Execute(Controller::kScreen, RegisteredControllers(), nullptr,
                  [&](auto& host) { return UpdateLootScreen(*step, host); });
 }
 int UpdateLiveOwnedLootScreen(Framework::Context& framework, std::uint8_t& step,
@@ -886,21 +896,17 @@ int UpdateLiveOwnedLootScreen(Framework::Context& framework, std::uint8_t& step,
   return Execute(Controller::kScreen, owned, &framework,
                  [&](auto& host) { return UpdateLootScreen(step, host); });
 }
-void ResetLootTerminalModuleData() {
-  RequireIdleControllers();
-  moduleControllers = {};
-}
 void ResetLootTerminalSession() {
   RequireIdleControllers();
   VS::Menu::Loot::Live::ResetPaging();
   InvalidateWorkspace();
-  moduleControllers = {};
+  RegisteredControllers() = {};
   lootListCount = 0;
   lootListOffset = 0;
   selectedLoot = 0;
   previewedLoot = 0;
   lootClaimed = 0;
-  controlsEnabled = 0;
+  ScreenControls().controls_enabled = 0;
   showInventory = 0;
   showLoot = 0;
   inventoryCapacityFlyinTimer = 0;

@@ -14,6 +14,4 @@ void ShowLootDescription(int loot_index);
 [[nodiscard]] int UpdateLeaveConfirmation(int init);
 // decomp: MENUB.PRG _organizeInventory, 80109444
 [[nodiscard]] int UpdateOrganizationMenu(LootRow* loot);
-// Restores the leave and organize prompts' statics (MENUB.PRG reload).
-void ResetPolicyStatics();
 }  // namespace VS::Menu::Loot::Live

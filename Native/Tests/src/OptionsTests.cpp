@@ -462,7 +462,7 @@ TEST_CASE("Options live binding returns to the battle through the menu state",
   menu_session_tests::SavedMenuControl saved_state;
   VS::Menu::Framework::MenuRow* const saved_items =
       VS::Menu::Framework::menuItems;
-  const char saved_submenu_state =
+  const std::uint8_t saved_submenu_state =
       VS::Menu::Framework::SessionState().submenu_states[0];
   VS::Menu::Framework::menuItems = nullptr;
   VS::Menu::Framework::SessionState().control.current_menu = 0;

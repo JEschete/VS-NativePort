@@ -37,6 +37,7 @@
 #include "Menu/Framework/ItemRowsLiveHost.hpp"
 #include "Menu/Framework/ItemRowsLiveState.hpp"
 #include "Menu/Framework/Menus.hpp"
+#include "Menu/Framework/Program.hpp"
 #include "Menu/Inventory/EquipmentMenusLive.hpp"
 #include "Menu/Inventory/Inventory.hpp"
 #include "Menu/Inventory/InventorySortingLive.hpp"
@@ -63,7 +64,6 @@ namespace menub_menu_text = VS::Content::text::menub_prg::menu_text;
 namespace VS::Menu::Inventory {
 namespace {
 using Category = TerminalCategory;
-constexpr std::size_t kContextCount = 2;
 constexpr std::size_t kInformationBox = 7;
 constexpr std::size_t kLootTextModuleOffset = 0x7A80;
 constexpr std::int32_t kQuantityFont = 5;
@@ -97,9 +97,7 @@ enum class Controller : std::size_t {
 static_assert(static_cast<std::size_t>(Controller::kScreen) + 1 ==
               kInventoryTerminalControllerCount);
 using ContextState = InventoryTerminalContextState;
-std::array<ContextState, kContextCount> contexts;
 MiscShortcutState miscShortcut;
-InventoryScreenState legacyInventoryScreen;
 LootInventoryText lootText;
 std::uint64_t refusals = 0;
 
@@ -117,6 +115,22 @@ void RequireIdleContext(const ContextState& context) {
     Refuse("reset during an active inventory terminal call");
   }
 }
+// MENU3.PRG's controllers: the item menu's, which MAINMENU's misc shortcut
+// also runs on, and the registered entry's screen. Its reload restarts them.
+struct ItemMenuTerminal {
+  static constexpr Framework::ProgramSet kPrograms{
+      Framework::MenuProgram::kMenu3};
+  ContextState context;
+  InventoryScreenState screen;
+  void Release() const { RequireIdleContext(context); }
+};
+// MENUB.PRG's controllers, which its reload restarts.
+struct LootMenuTerminal {
+  static constexpr Framework::ProgramSet kPrograms{
+      Framework::MenuProgram::kMenuB};
+  ContextState context;
+  void Release() const { RequireIdleContext(context); }
+};
 void RequireRows() {
   if (VS::Menu::Framework::menuItems == nullptr) {
     Refuse("missing menu row workspace");
@@ -148,8 +162,11 @@ std::span<const std::uint8_t> EntryText(std::span<const std::uint8_t> table,
   if (!text) Refuse("text entry outside its loaded asset");
   return table.subspan(text->offset);
 }
-std::size_t ContextIndex(ItemRowsContext context) {
-  return context == ItemRowsContext::kItemMenu ? 0 : 1;
+ContextState& ContextOf(ItemRowsContext context) {
+  if (context == ItemRowsContext::kItemMenu) {
+    return Framework::ProgramState<ItemMenuTerminal>().context;
+  }
+  return Framework::ProgramState<LootMenuTerminal>().context;
 }
 std::span<std::uint8_t> FixedOrder(Category category) {
   auto& indices = VS::Items::inventoryIndices;
@@ -177,7 +194,7 @@ void ReadRuntime(TerminalRuntime& runtime, Framework::Context* framework) {
                           VS::Menu::Inventory::itemCategoryIconsAnimationStep,
                           VS::Menu::Inventory::statusCommandAnimationStep,
                           VS::Menu::Inventory::selectedItemCategoryIconOnTop,
-                          VS::Menu::Inventory::ashleyRenderState};
+                          VS::Menu::Inventory::AshleyPreview().render_state};
   const auto& control = state.control;
   runtime.control.current_menu = control.current_menu;
   runtime.control.return_state = control.return_state;
@@ -212,7 +229,7 @@ void WriteRuntime(const TerminalRuntime& runtime,
       static_cast<std::uint8_t>(panels.status_step);
   VS::Menu::Inventory::selectedItemCategoryIconOnTop =
       static_cast<std::uint8_t>(panels.icon_on_top);
-  VS::Menu::Inventory::ashleyRenderState = panels.ashley_layout;
+  VS::Menu::Inventory::AshleyPreview().render_state = panels.ashley_layout;
   auto& control = state.control;
   control.current_menu = runtime.control.current_menu;
   control.return_state = runtime.control.return_state;
@@ -905,9 +922,8 @@ template <typename Function>
 int Execute(ItemRowsContext context, Controller controller, Function&& function,
             ContextState* context_override = nullptr,
             Framework::Context* framework = nullptr) {
-  ContextState& state = context_override == nullptr
-                            ? contexts[ContextIndex(context)]
-                            : *context_override;
+  ContextState& state =
+      context_override == nullptr ? ContextOf(context) : *context_override;
   const CallGuard guard(state.active[static_cast<std::size_t>(controller)]);
   try {
     LiveTerminalHost host(context, state, controller == Controller::kShortcut,
@@ -931,7 +947,7 @@ int DiscardLive(ItemRowsContext context, int initialize) {
   });
 }
 int NavigateLive(ItemRowsContext context, int initialize) {
-  return NavigateLive(context, initialize, contexts[ContextIndex(context)]);
+  return NavigateLive(context, initialize, ContextOf(context));
 }
 int NavigateLive(ItemRowsContext context, int initialize,
                  ContextState& context_state) {
@@ -1013,7 +1029,8 @@ void UpdateLiveMiscItemShortcut(int initialize) {
 // decomp: vs_menu3_exec (src/MENU/MENU3.PRG/16C.c:1236).
 int UpdateLiveInventoryScreen(unsigned char* step) {
   if (step == nullptr) Refuse("inventory screen without a menu state");
-  return RunScreen(legacyInventoryScreen, contexts[0], *step, nullptr);
+  auto& terminal = Framework::ProgramState<ItemMenuTerminal>();
+  return RunScreen(terminal.screen, terminal.context, *step, nullptr);
 }
 int UpdateLiveOwnedInventoryScreen(Framework::Context& framework,
                                    InventoryScreenState& screen,
@@ -1021,28 +1038,21 @@ int UpdateLiveOwnedInventoryScreen(Framework::Context& framework,
                                    std::uint8_t& step) {
   return RunScreen(screen, context, step, &framework);
 }
-void ResetInventoryTerminalModuleData() {
-  RequireIdleContext(contexts[0]);
-  contexts[0] = {};
-  legacyInventoryScreen = {};
-}
-void ResetLootInventoryTerminalModuleData() {
-  RequireIdleContext(contexts[1]);
-  contexts[1] = {};
-}
 void ResetMiscItemShortcutModuleData() {
-  if (contexts[0].active[static_cast<std::size_t>(Controller::kShortcut)]) {
+  if (ContextOf(ItemRowsContext::kItemMenu)
+          .active[static_cast<std::size_t>(Controller::kShortcut)]) {
     Refuse("MAINMENU reload during an active shortcut call");
   }
   miscShortcut = {};
 }
 void ResetInventoryTerminalSession() {
-  for (const auto& context : contexts) {
-    RequireIdleContext(context);
-  }
-  contexts = {};
+  auto& item_menu = Framework::ProgramState<ItemMenuTerminal>();
+  auto& loot = Framework::ProgramState<LootMenuTerminal>();
+  RequireIdleContext(item_menu.context);
+  RequireIdleContext(loot.context);
+  item_menu = {};
+  loot = {};
   miscShortcut = {};
-  legacyInventoryScreen = {};
   lootText = {};
 }
 std::uint64_t InventoryTerminalLiveRefusalCount() noexcept { return refusals; }

@@ -9,6 +9,7 @@
 
 #include "Boot/OverlayReset.hpp"
 #include "Items/InventoryLive.hpp"
+#include "Menu/Framework/Program.hpp"
 #include "Menu/Inventory/InventorySortingLive.hpp"
 #include "Menu/InventorySortingLiveFixture.hpp"
 #include "Menu/SortingKeysFixture.hpp"
@@ -168,12 +169,14 @@ TEST_CASE(
   order[2] = items::kGemSlots;
   VS::Menu::Inventory::categoryOrders[kGem] = order.data();
   sorting::SortLiveEquipment(kGem, kStrength);
-  VS::Boot::ResetMenu3Statics();
+  VS::Menu::Framework::EndProgramState(
+      VS::Menu::Framework::MenuProgram::kMenu3);
   CHECK(VS::Menu::Inventory::categoryOrders[kGem] == order.data());
   CHECK(order[0] == items::kGemSlots);
   CHECK(order[1] == items::kGemSlots);
   CHECK(order[2] == 1);
-  VS::Boot::ResetMenubStatics();
+  VS::Menu::Framework::EndProgramState(
+      VS::Menu::Framework::MenuProgram::kMenuB);
   CHECK(VS::Menu::Inventory::categoryOrders[kGem] == order.data());
   CHECK(order[2] == 1);
   records.gems[0].strength = kHigh;

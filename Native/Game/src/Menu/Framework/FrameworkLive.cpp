@@ -434,9 +434,6 @@ void ResetLoadedSubmenu(int lba) {
   });
   EndProgramState(*program);
   switch (*program) {
-    case MenuProgram::kMenu3:
-      VS::Boot::ResetMenu3Statics();
-      break;
     case MenuProgram::kMenu4:
       VS::Boot::ResetMenu4Statics();
       break;
@@ -445,9 +442,6 @@ void ResetLoadedSubmenu(int lba) {
       break;
     case MenuProgram::kMenu9:
       VS::Boot::ResetMenu9Statics();
-      break;
-    case MenuProgram::kMenuB:
-      VS::Boot::ResetMenubStatics();
       break;
     default:
       break;
@@ -1309,13 +1303,11 @@ class LiveHost final : public Host {
   }
 
   AshleyPreviewState AshleyPreview() override {
-    return {.y_offset = VS::Menu::Inventory::ashleyYOffset,
-            .render_state = VS::Menu::Inventory::ashleyRenderState};
+    return VS::Menu::Inventory::AshleyPreview();
   }
 
   void SetAshleyPreview(const AshleyPreviewState& preview) override {
-    VS::Menu::Inventory::ashleyYOffset = preview.y_offset;
-    VS::Menu::Inventory::ashleyRenderState = preview.render_state;
+    VS::Menu::Inventory::AshleyPreview() = preview;
   }
 
   std::optional<AshleyMetrics> Ashley() override {

@@ -31,9 +31,8 @@ int UpdateLiveOwnedInventoryScreen(Framework::Context& framework,
                                    InventoryTerminalContextState& context,
                                    std::uint8_t& step);
 
-// Each overlay restores its own file-backed controller state.
-void ResetInventoryTerminalModuleData();
-void ResetLootInventoryTerminalModuleData();
+// MAINMENU.PRG's reload restarts the misc shortcut's controller; MENU3.PRG's
+// and MENUB.PRG's restart their own (Menu/Framework/Program.hpp).
 void ResetMiscItemShortcutModuleData();
 // Explicit cold-session/test reset, not an ordinary overlay-load hook.
 void ResetInventoryTerminalSession();

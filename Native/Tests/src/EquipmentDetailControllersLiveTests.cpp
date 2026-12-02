@@ -26,7 +26,7 @@ TEST_CASE("F02575 live initialization uses production weapon stats and layout",
   CHECK(VS::Menu::Framework::enabledStatPages == 7);
   CHECK(fixture.rows[31].target0 == 16);
   CHECK(fixture.rows[20].target0 == 18);
-  CHECK(VS::Menu::Inventory::ashleyYOffset == 5);
+  CHECK(VS::Menu::Inventory::AshleyPreview().y_offset == 5);
 }
 
 TEST_CASE(

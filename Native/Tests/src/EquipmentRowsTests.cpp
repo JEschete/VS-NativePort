@@ -28,6 +28,7 @@
 #include "Menu/Framework/Framework.hpp"
 #include "Menu/Framework/FrameworkLive.hpp"
 #include "Menu/Framework/FrameworkLiveState.hpp"
+#include "Menu/Framework/Program.hpp"
 #include "Menu/Inventory/EquipmentRows.hpp"
 #include "Menu/Inventory/EquipmentRowsLive.hpp"
 #include "Menu/Inventory/Inventory.hpp"
@@ -906,13 +907,15 @@ struct LiveRowsFixture {
     texts[1] = reinterpret_cast<std::uint16_t*>(first.description.data());
     texts[2] = reinterpret_cast<std::uint16_t*>(second.name.data());
     texts[3] = nullptr;
-    inv::ResetEquipmentRowsLive();
+    VS::Menu::Framework::EndProgramState(
+        VS::Menu::Framework::MenuProgram::kMenu3);
   }
   ~LiveRowsFixture() {
     if (VS::Menu::Inventory::itemsText != nullptr) {
       VS::Core::Memory::FreeLiveFromHighEnd(VS::Menu::Inventory::itemsText);
     }
-    inv::ResetEquipmentRowsLive();
+    VS::Menu::Framework::EndProgramState(
+        VS::Menu::Framework::MenuProgram::kMenu3);
   }
   LiveRowsFixture(const LiveRowsFixture&) = delete;
   LiveRowsFixture& operator=(const LiveRowsFixture&) = delete;

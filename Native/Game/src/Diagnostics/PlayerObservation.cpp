@@ -300,7 +300,8 @@ EncounterMenuState InspectPlayerMenu(const EncounterState& state) {
   result.loading = VS::Menu::Framework::SessionState().control.loading != 0;
   result.shortcut = VS::Menu::Framework::SessionState().shortcut_invoked;
   if ((state.menu_state & kMenuIdMask) == kLootPhase) {
-    result.loot_input_ready = VS::Menu::Loot::controlsEnabled != 0;
+    result.loot_input_ready =
+        VS::Menu::Loot::ScreenControls().controls_enabled != 0;
     result.loot_count = VS::Menu::Loot::lootListCount;
   }
   result.selected_menu = static_cast<int>(state.menu_state & kMenuIdMask);

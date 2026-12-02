@@ -5,13 +5,22 @@
 #include <cstdint>
 
 #include "Items/ItemRecords.hpp"
+#include "Menu/Framework/Program.hpp"
 #include "Menu/Loot/LootRows.hpp"
 
-// decomp: _gradientStateIndex (_gradientStateIndex@src/MENU/MENUB.PRG/260.c)
-std::uint8_t VS::Menu::Loot::gradientStateIndex = 0;
+namespace {
+struct ControlsState {
+  static constexpr VS::Menu::Framework::ProgramSet kPrograms{
+      VS::Menu::Framework::MenuProgram::kMenuB};
+  // decomp: _gradientStateIndex (_gradientStateIndex@src/MENU/MENUB.PRG/260.c)
+  // decomp: _controlsEnabled (_controlsEnabled@src/MENU/MENUB.PRG/260.c)
+  VS::Menu::Loot::LootScreenControls controls;
+};
+}  // namespace
 
-// decomp: _controlsEnabled (_controlsEnabled@src/MENU/MENUB.PRG/260.c)
-std::uint8_t VS::Menu::Loot::controlsEnabled = 0;
+VS::Menu::Loot::LootScreenControls& VS::Menu::Loot::ScreenControls() {
+  return VS::Menu::Framework::ProgramState<ControlsState>().controls;
+}
 
 // decomp: _lootList (_lootList@src/MENU/MENUB.PRG/260.c)
 VS::Menu::Loot::LootRow* VS::Menu::Loot::lootList;
@@ -57,8 +66,3 @@ std::uint8_t VS::Menu::Loot::lootClaimed;
 const std::array<const char*, VS::Menu::Loot::kCategoryHeaderCount>
     VS::Menu::Loot::kItemCategoryHeaders = {"WEAPON", "BLADE", "GRIP", "SHIELD",
                                             "ARMOR",  "GEM",   "MISC"};
-
-void VS::Menu::Loot::ResetMenubStatics() {
-  gradientStateIndex = 0;
-  controlsEnabled = 0;
-}

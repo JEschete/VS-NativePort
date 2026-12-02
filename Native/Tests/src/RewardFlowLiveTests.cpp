@@ -132,11 +132,13 @@ struct LiveMenuFixture : LiveFixture {
   VS::Menu::Framework::MenuRow* saved_rows = VS::Menu::Framework::menuItems;
   int saved_restrictions =
       VS::Menu::Framework::SessionState().action_restrictions;
-  char saved_shortcut = VS::Menu::Framework::SessionState().shortcut_invoked;
-  char saved_opened =
+  std::uint8_t saved_shortcut =
+      VS::Menu::Framework::SessionState().shortcut_invoked;
+  std::uint8_t saved_opened =
       VS::Menu::Framework::SessionState().opened_without_main_menu;
-  char saved_art = VS::Menu::Framework::SessionState().unlocked_break_art;
-  char saved_ability =
+  std::uint8_t saved_art =
+      VS::Menu::Framework::SessionState().unlocked_break_art;
+  std::uint8_t saved_ability =
       VS::Menu::Framework::SessionState().unlocked_battle_ability;
   std::array<VS::Menu::Framework::MenuRow, 40> rows{};
 

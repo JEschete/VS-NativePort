@@ -16,8 +16,6 @@ int UpdateLiveLootScreen(unsigned char* step);
 int UpdateLiveOwnedLootScreen(Framework::Context& framework, std::uint8_t& step,
                               LootControllers& owned);
 
-// Restores file-backed controllers without releasing the owned workspace.
-void ResetLootTerminalModuleData();
 // Cold-session reset releases native-owned storage and invalidates its
 // borrowed globals; never use this as the ordinary overlay reload hook.
 void ResetLootTerminalSession();

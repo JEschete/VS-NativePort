@@ -13,6 +13,7 @@
 #include "Menu/Framework/Framework.hpp"
 #include "Menu/Framework/FrameworkLive.hpp"
 #include "Menu/Framework/FrameworkLiveState.hpp"
+#include "Menu/Framework/Program.hpp"
 #include "Menu/Inventory/InventoryTerminalLive.hpp"
 #include "Menu/InventoryTerminalWorld.hpp"
 #include "Menu/Loot/LootPolicies.hpp"
@@ -259,7 +260,8 @@ struct LivePoliciesFixture {
     VS::Menu::Inventory::ResetInventoryTerminalSession();
     VS::Menu::Inventory::BindLiveLootInventoryText(
         VS::tests::inventory_terminal::LootText());
-    live::ResetPolicyStatics();
+    VS::Menu::Framework::EndProgramState(
+        VS::Menu::Framework::MenuProgram::kMenuB);
     VS::Menu::Framework::menuItems = menu_rows.data();
     loot::stagedInventory = &staged;
     loot::inventoryBackup = &backup;
@@ -272,7 +274,8 @@ struct LivePoliciesFixture {
 
   ~LivePoliciesFixture() {
     VS::Menu::Inventory::ResetInventoryTerminalSession();
-    live::ResetPolicyStatics();
+    VS::Menu::Framework::EndProgramState(
+        VS::Menu::Framework::MenuProgram::kMenuB);
     VS::Menu::Framework::menuItems = previous_menu_rows;
     loot::stagedInventory = previous_inventory;
     loot::inventoryBackup = previous_backup;
@@ -676,7 +679,8 @@ TEST_CASE("Live loot policy reset reopens the prompts",
           "[loot-policies-live][F02862][F02863]") {
   LivePoliciesFixture fixture;
   CHECK(live::UpdateLeaveConfirmation(1) == 0);
-  live::ResetPolicyStatics();
+  VS::Menu::Framework::EndProgramState(
+      VS::Menu::Framework::MenuProgram::kMenuB);
   CHECK(live::UpdateLeaveConfirmation(0) == 0);
   CHECK(VS::Menu::Framework::LiveMenuRow(30).state == RowState::kSlideX);
   CHECK(VS::Menu::Framework::LiveMenuRow(30).target0 == 0xC2);

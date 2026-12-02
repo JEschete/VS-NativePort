@@ -310,7 +310,7 @@ TEST_CASE("F02947 live layout integrates native transition and stat helpers",
   CHECK(VS::Menu::container::categoryTitleVisible == 7);
   CHECK(VS::Menu::container::categoryIconsVisible == 0);
   CHECK(VS::Menu::container::controlsPanelMode == 0);
-  CHECK(VS::Menu::Inventory::ashleyRenderState == 0);
+  CHECK(VS::Menu::Inventory::AshleyPreview().render_state == 0);
   CHECK(fixture.rows[kHeader].w == 164);
   CHECK(fixture.rows[kHeader].target0 == 16);
   CHECK(fixture.rows[kSelected].target0 == 18);

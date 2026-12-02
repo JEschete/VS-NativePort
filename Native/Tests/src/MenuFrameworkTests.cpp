@@ -816,6 +816,17 @@ struct SharedProgramProbe {
                                             fw::MenuProgram::kMenuB};
   int value = 0;
 };
+struct PeerProgramProbe {
+  static constexpr fw::ProgramSet kPrograms{fw::MenuProgram::kMenuA};
+  int value = 0;
+};
+struct ReleasingProgramProbe {
+  static constexpr fw::ProgramSet kPrograms{fw::MenuProgram::kMenuA};
+  int* seen = nullptr;
+  void Release() const {
+    if (seen != nullptr) *seen = fw::ProgramState<PeerProgramProbe>().value;
+  }
+};
 }  // namespace
 
 TEST_CASE("Program state lasts until its own program reloads",
@@ -826,17 +837,28 @@ TEST_CASE("Program state lasts until its own program reloads",
   CHECK(state.value == 7);
   state.value = 9;
   state.releases = &releases;
-  CHECK(&fw::ProgramState<ContainerProgramProbe>() == &state);
   fw::EndProgramState(fw::MenuProgram::kMenu3);
   fw::EndProgramState(fw::MenuProgram::kMainMenu);
-  CHECK(fw::ProgramState<ContainerProgramProbe>().value == 9);
+  CHECK(state.value == 9);
   CHECK(releases.empty());
   fw::EndProgramState(fw::MenuProgram::kMenuD);
   CHECK(releases == std::vector{9});
-  CHECK(fw::ProgramState<ContainerProgramProbe>().value == 7);
-  CHECK(fw::ProgramState<ContainerProgramProbe>().releases == nullptr);
+  CHECK(state.value == 7);
+  CHECK(state.releases == nullptr);
   fw::EndProgramState(fw::MenuProgram::kMenuD);
   CHECK(releases == std::vector{9});
+}
+
+TEST_CASE("Program state keeps its address across reloads",
+          "[menu-framework][menu][menu-program]") {
+  ContainerProgramProbe* const state =
+      &fw::ProgramState<ContainerProgramProbe>();
+  CHECK(&fw::ProgramState<ContainerProgramProbe>() == state);
+  state->value = 3;
+  // The reload restarts the state where it was, as it re-read the statics.
+  fw::EndProgramState(fw::MenuProgram::kMenuD);
+  CHECK(&fw::ProgramState<ContainerProgramProbe>() == state);
+  CHECK(state->value == 7);
 }
 
 TEST_CASE("Program state shared by two programs ends with either",
@@ -849,6 +871,17 @@ TEST_CASE("Program state shared by two programs ends with either",
   CHECK(fw::ProgramState<SharedProgramProbe>().value == 5);
   fw::EndProgramState(fw::MenuProgram::kMenu3);
   CHECK(fw::ProgramState<SharedProgramProbe>().value == 0);
+}
+
+TEST_CASE("Program state releases before any of the program's state restarts",
+          "[menu-framework][menu][menu-program]") {
+  int seen = -1;
+  fw::ProgramState<ReleasingProgramProbe>().seen = &seen;
+  fw::ProgramState<PeerProgramProbe>().value = 6;
+  fw::EndProgramState(fw::MenuProgram::kMenuA);
+  CHECK(seen == 6);
+  CHECK(fw::ProgramState<PeerProgramProbe>().value == 0);
+  CHECK(fw::ProgramState<ReleasingProgramProbe>().seen == nullptr);
 }
 
 TEST_CASE("Menu programs are found by their disc image",

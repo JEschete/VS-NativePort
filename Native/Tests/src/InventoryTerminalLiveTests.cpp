@@ -18,7 +18,6 @@
 #include "Audio/SoundPlaybackLive.hpp"
 #include "Battle/Actor.hpp"
 #include "Battle/Hud.hpp"
-#include "Boot/OverlayReset.hpp"
 #include "Boot/SessionLive.hpp"
 #include "Content/CdDriveLive.hpp"
 #include "Content/DataStore.hpp"
@@ -35,6 +34,7 @@
 #include "Menu/Framework/ItemRowsLive.hpp"
 #include "Menu/Framework/Menus.hpp"
 #include "Menu/Framework/OwnedScreensLive.hpp"
+#include "Menu/Framework/Program.hpp"
 #include "Menu/Inventory/Inventory.hpp"
 #include "Menu/Inventory/InventoryTerminalLive.hpp"
 #include "Menu/InventoryTerminalWorld.hpp"
@@ -261,7 +261,8 @@ struct LootFixture : TextLoadingFixture {
   ValueRestore<std::uint8_t> saved_selected{loot::selectedLoot};
   ValueRestore<std::uint8_t> saved_previewed{loot::previewedLoot};
   ValueRestore<std::uint8_t> saved_claimed{loot::lootClaimed};
-  ValueRestore<std::uint8_t> saved_controls{loot::controlsEnabled};
+  ValueRestore<std::uint8_t> saved_controls{
+      loot::ScreenControls().controls_enabled};
   ValueRestore<std::uint8_t> saved_show_inventory{loot::showInventory};
   ValueRestore<std::uint8_t> saved_show_loot{loot::showLoot};
   ValueRestore<std::uint8_t> saved_inventory_step{
@@ -436,7 +437,8 @@ TEST_CASE("F02597 Live Manage uses independent MENU3 and MENUB text and flags",
   CHECK(fixture.FirstItem().name[0] == 1);
   CHECK(fixture.FirstItem().flags == 0);
   fixture.CloseList();
-  VS::Boot::ResetMenubStatics();
+  VS::Menu::Framework::EndProgramState(
+      VS::Menu::Framework::MenuProgram::kMenuB);
   REQUIRE(Navigate(kLootModule, kLootNavigation, 1) == 0);
   REQUIRE(Navigate(kLootModule, kLootNavigation, 0) == 0);
   CHECK(fixture.FirstItem().name[0] == 2);
@@ -506,7 +508,8 @@ TEST_CASE("MENUB text loads its original module bytes again after a cold reset",
   CHECK(std::ranges::equal(inventory::LiveLootInventoryText(), expected));
   inventory::BindLiveLootInventoryText(
       VS::tests::inventory_terminal::LootText());
-  VS::Boot::ResetMenubStatics();
+  VS::Menu::Framework::EndProgramState(
+      VS::Menu::Framework::MenuProgram::kMenuB);
   CHECK(std::ranges::equal(inventory::LiveLootInventoryText(),
                            VS::tests::inventory_terminal::LootText()));
   inventory::ResetInventoryTerminalSession();
@@ -548,9 +551,11 @@ TEST_CASE("F02636 only MENU3 reload clears the live exit countdown",
   std::uint8_t step = kContainerReturn;
   REQUIRE(inventory::UpdateLiveInventoryScreen(&step) == 0);
   REQUIRE(step == kInventoryCountdown);
-  VS::Boot::ResetMenubStatics();
+  VS::Menu::Framework::EndProgramState(
+      VS::Menu::Framework::MenuProgram::kMenuB);
   CHECK(inventory::UpdateLiveInventoryScreen(&step) == 0);
-  VS::Boot::ResetMenu3Statics();
+  VS::Menu::Framework::EndProgramState(
+      VS::Menu::Framework::MenuProgram::kMenu3);
   CHECK(inventory::UpdateLiveInventoryScreen(&step) == 1);
   CHECK(VS::Menu::Framework::SessionState().control.current_menu ==
         kBattleMenu);
@@ -690,7 +695,7 @@ TEST_CASE("The framework loot screen owns its nested controllers",
   loot::LootControllers& owned = fixture.Enter();
   fixture.RunPanelWait(owned);
   CHECK(owned.selection.step == LootOwnerFixture::kSelectionInitialize);
-  CHECK(loot::controlsEnabled == 1);
+  CHECK(loot::ScreenControls().controls_enabled == 1);
   owned.selection.step = LootOwnerFixture::kSelectionWaitPanels;
   REQUIRE(loot::UpdateLiveLootSelection(1) == 0);
   CHECK(owned.selection.step == LootOwnerFixture::kSelectionWaitPanels);

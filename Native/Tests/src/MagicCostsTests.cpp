@@ -601,7 +601,7 @@ struct TeleportLiveFixture {
       VS::Menu::Framework::SessionState().main_menu.selected_row;
   int saved_restrictions =
       VS::Menu::Framework::SessionState().action_restrictions;
-  char saved_display_cost =
+  std::uint8_t saved_display_cost =
       VS::Menu::Framework::SessionState().main_menu.display_action_cost;
   VS::Battle::Actor* saved_character = VS::Battle::characterState;
   std::array<char, 48> saved_states{};
@@ -662,7 +662,7 @@ struct TeleportLiveFixture {
 
 TEST_CASE("Magic SetSpellMpCostLive refuses invalid ids without cost text",
           "[magic-costs-live]") {
-  const char saved =
+  const std::uint8_t saved =
       VS::Menu::Framework::SessionState().main_menu.display_action_cost;
   VS::Battle::Actor* const saved_character = VS::Battle::characterState;
   VS::Menu::Framework::SessionState().main_menu.display_action_cost = 0;
@@ -678,7 +678,7 @@ TEST_CASE("Magic SetSpellMpCostLive refuses invalid ids without cost text",
 
 TEST_CASE("Magic SetTeleportMpCostLive publishes only formattable costs",
           "[magic-costs-live]") {
-  const char saved =
+  const std::uint8_t saved =
       VS::Menu::Framework::SessionState().main_menu.display_action_cost;
   VS::Menu::Framework::SessionState().main_menu.display_action_cost = 0;
   magic::SetTeleportMpCostLive(-1, 0);

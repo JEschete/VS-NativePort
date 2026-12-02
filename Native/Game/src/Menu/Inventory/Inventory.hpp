@@ -2,7 +2,7 @@
 // The item menus' shared statics. MENU3.PRG (the item menu) and MENUB.PRG (the
 // loot screen) each compile src/MENU/items1.h and toggleUi.h: Ashley's preview
 // slide, the panel toggles and their animation steps. Natively the overlays
-// share one copy, and an overlay reload restores the initialized ones.
+// share one copy, and either program's reload restarts the preview slide.
 // MENU3.PRG's own statics (src/MENU/MENU3.PRG/16C.c) hold the equipment list
 // and the misc rows' actions. The original compiled its char statics unsigned
 // (-funsigned-char).
@@ -15,10 +15,8 @@
 namespace VS::Menu::Inventory {
 inline constexpr std::size_t kMenuTextWords = 472;
 
-// decomp: ashleyYOffset (src/MENU/items1.h:20)
-extern std::int32_t ashleyYOffset;
-// decomp: ashleyRenderState (src/MENU/items1.h:21)
-extern std::int32_t ashleyRenderState;
+// Ashley's preview slide, MENU3.PRG and MENUB.PRG program state.
+[[nodiscard]] Framework::AshleyPreviewState& AshleyPreview();
 // decomp: secondaryTitleAnimationStep (src/MENU/items1.h:68)
 extern std::uint8_t secondaryTitleAnimationStep;
 // decomp: itemCategoryIconsAnimationStep (src/MENU/items1.h:69)
@@ -54,8 +52,4 @@ extern std::uint8_t equippedItem;
 // decomp: menuTextTable (src/MENU/items0.h:120, MENU3.PRG's)
 extern std::uint16_t menuText[kMenuTextWords];
 
-// MENU3.PRG and MENUB.PRG reloads restore items1.h's initialized statics
-// (PORTING_WATCHLIST.md §1).
-void ResetMenu3Statics();
-void ResetMenubStatics();
 }  // namespace VS::Menu::Inventory

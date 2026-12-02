@@ -24,6 +24,7 @@
 #include "Menu/Framework/FrameworkLive.hpp"
 #include "Menu/Framework/FrameworkLiveState.hpp"
 #include "Menu/Framework/ItemRowsLiveState.hpp"
+#include "Menu/Framework/Program.hpp"
 #include "Menu/Inventory/EquipmentMenus.hpp"
 #include "Menu/Inventory/EquipmentMenusLive.hpp"
 #include "Menu/Inventory/EquipmentRowsLive.hpp"
@@ -1285,12 +1286,12 @@ struct MenuGlobals {
     VS::Menu::Inventory::itemsText = nullptr;
     VS::Menu::Inventory::equipListStep = 0;
     std::ranges::fill(VS::Menu::Framework::weaponHands, std::uint8_t{0});
-    inv::ResetEquipmentRowsLive();
-    inv::ResetEquipmentMenusLive();
+    VS::Menu::Framework::EndProgramState(
+        VS::Menu::Framework::MenuProgram::kMenu3);
   }
   ~MenuGlobals() {
-    inv::ResetEquipmentRowsLive();
-    inv::ResetEquipmentMenusLive();
+    VS::Menu::Framework::EndProgramState(
+        VS::Menu::Framework::MenuProgram::kMenu3);
   }
   MenuGlobals(const MenuGlobals&) = delete;
   MenuGlobals& operator=(const MenuGlobals&) = delete;
@@ -1432,7 +1433,7 @@ struct Snapshot {
                          bytes.begin() + kRowBytes);
     snapshot.sub_texts.push_back(fixture.Classify(row.sub_text));
   }
-  snapshot.scalars = {VS::Menu::Inventory::ashleyRenderState,
+  snapshot.scalars = {VS::Menu::Inventory::AshleyPreview().render_state,
                       VS::Menu::Inventory::itemCategoryIconsEnabled,
                       VS::Menu::Inventory::statusCommandState,
                       VS::Menu::Inventory::selectedItemCategoryIconOnTop,
@@ -1729,7 +1730,8 @@ TEST_CASE("Live equipment menu reset forgets the open slot menu",
   std::uint64_t before = inv::LiveEquipmentMenusRefusalCount();
   CHECK(inv::DispatchLiveEquipmentMenu(0) == 0);
   CHECK(inv::LiveEquipmentMenusRefusalCount() == before);
-  inv::ResetEquipmentMenusLive();
+  VS::Menu::Framework::EndProgramState(
+      VS::Menu::Framework::MenuProgram::kMenu3);
   before = inv::LiveEquipmentMenusRefusalCount();
   // The reset menu is the armor menu with no body part chosen yet.
   CHECK(inv::DispatchLiveEquipmentMenu(0) == 0);

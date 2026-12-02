@@ -57,6 +57,8 @@ class ProgramSet {
 // statics did. T::kPrograms names the programs whose reload ends it; it starts
 // from its member initializers, and T::Release, when present, releases its
 // outside resources before it ends (and aborts when they cannot be released).
+// Like the statics, it keeps one address for the process: a reload restarts it
+// in place.
 template <class T>
 concept ProgramStateType = std::default_initializable<T> && requires {
   { T::kPrograms } -> std::convertible_to<ProgramSet>;
@@ -65,15 +67,19 @@ concept ProgramStateType = std::default_initializable<T> && requires {
 namespace detail {
 class ProgramStateSlot {
  public:
-  explicit ProgramStateSlot(ProgramSet programs) : programs_(programs) {}
   ProgramStateSlot(const ProgramStateSlot&) = delete;
   ProgramStateSlot& operator=(const ProgramStateSlot&) = delete;
   ProgramStateSlot(ProgramStateSlot&&) = delete;
   ProgramStateSlot& operator=(ProgramStateSlot&&) = delete;
-  virtual ~ProgramStateSlot() = default;
 
   virtual void Release() = 0;
+  virtual void Restart() = 0;
   [[nodiscard]] ProgramSet Programs() const { return programs_; }
+
+ protected:
+  // Joins the framework's store, which keeps the slot for the process.
+  explicit ProgramStateSlot(ProgramSet programs);
+  ~ProgramStateSlot() = default;
 
  private:
   ProgramSet programs_;
@@ -90,27 +96,23 @@ class TypedProgramStateSlot final : public ProgramStateSlot {
     }
   }
 
+  void Restart() override {
+    std::destroy_at(&state);
+    std::construct_at(&state);
+  }
+
   T state{};
 };
-
-// Adds a slot to the framework's store. `cache` is the accessor's pointer to
-// it, which EndProgramState clears when the slot ends.
-ProgramStateSlot& AddProgramState(std::unique_ptr<ProgramStateSlot> slot,
-                                  ProgramStateSlot** cache);
 }  // namespace detail
 
 // The framework-owned instance of T, entered on first use.
 template <ProgramStateType T>
 [[nodiscard]] T& ProgramState() {
-  static constinit detail::ProgramStateSlot* slot = nullptr;
-  if (slot == nullptr) {
-    detail::AddProgramState(
-        std::make_unique<detail::TypedProgramStateSlot<T>>(), &slot);
-  }
-  return static_cast<detail::TypedProgramStateSlot<T>*>(slot)->state;
+  static detail::TypedProgramStateSlot<T> slot;
+  return slot.state;
 }
 
-// Ends every state instance `program`'s reload ends, newest first: each
-// releases its outside resources and the next use starts a fresh one.
+// Ends every state instance `program`'s reload ends: each releases its outside
+// resources, newest first, and then restarts from its member initializers.
 void EndProgramState(MenuProgram program);
 }  // namespace VS::Menu::Framework

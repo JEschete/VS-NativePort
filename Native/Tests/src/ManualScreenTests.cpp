@@ -947,7 +947,7 @@ struct LiveManualFixture {
       VS::Menu::Framework::menuMemory;
   char saved_hud_hidden = VS::Battle::hudHidden;
   char saved_lower_screen = VS::Battle::lowerScreenUiState;
-  char saved_hide_menu =
+  std::uint8_t saved_hide_menu =
       VS::Menu::Framework::SessionState().main_menu.hide_menu;
   VS::Render::TexturePageTable saved_pages = VS::Render::LiveTexturePages();
 
@@ -1328,7 +1328,7 @@ TEST_CASE("Manual framework path leaves through the framework State",
   LiveManualFixture fixture;
   constexpr int kStateIndex = 0;
   struct ScreenCleanup {
-    char saved = fw::SessionState().submenu_states[kStateIndex];
+    std::uint8_t saved = fw::SessionState().submenu_states[kStateIndex];
     ScreenCleanup() = default;
     ScreenCleanup(const ScreenCleanup&) = delete;
     ScreenCleanup& operator=(const ScreenCleanup&) = delete;

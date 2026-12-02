@@ -3,10 +3,8 @@
 #include "Menu/Framework/Program.hpp"
 
 #include <array>
-#include <memory>
 #include <optional>
 #include <ranges>
-#include <utility>
 #include <vector>
 
 #include "Content/DiscLayout.hpp"
@@ -55,13 +53,11 @@ constexpr std::array kProgramFiles = {
                 .program = MenuProgram::kMenuF},
 };
 
-struct StoredState {
-  std::unique_ptr<detail::ProgramStateSlot> slot;
-  detail::ProgramStateSlot** cache = nullptr;
-};
-
 // Oldest first.
-std::vector<StoredState> programStates;
+std::vector<detail::ProgramStateSlot*>& ProgramStates() {
+  static std::vector<detail::ProgramStateSlot*> states;
+  return states;
+}
 }  // namespace
 
 std::optional<MenuProgram> ProgramAt(int lba) {
@@ -74,29 +70,28 @@ std::optional<MenuProgram> ProgramAt(int lba) {
 }
 
 namespace detail {
-ProgramStateSlot& AddProgramState(std::unique_ptr<ProgramStateSlot> slot,
-                                  ProgramStateSlot** cache) {
-  ProgramStateSlot& added = *slot;
-  programStates.push_back({.slot = std::move(slot), .cache = cache});
-  *cache = &added;
-  return added;
+ProgramStateSlot::ProgramStateSlot(ProgramSet programs) : programs_(programs) {
+  ProgramStates().push_back(this);
 }
 }  // namespace detail
 
 void EndProgramState(MenuProgram program) {
-  // Taken out first: a release that uses another state of the program starts
-  // a fresh instance, as the reloaded program would.
-  std::vector<StoredState> kept;
-  std::vector<StoredState> ending;
-  for (StoredState& stored : programStates) {
-    (stored.slot->Programs().Contains(program) ? ending : kept)
-        .push_back(std::move(stored));
+  // Every release runs before any state restarts, so a release still sees the
+  // program's other state as the program left it.
+  std::vector<detail::ProgramStateSlot*> ending;
+  for (detail::ProgramStateSlot* slot : ProgramStates()) {
+    if (slot->Programs().Contains(program)) {
+      ending.push_back(slot);
+    }
   }
-  programStates = std::move(kept);
-  for (StoredState& stored : std::views::reverse(ending)) {
-    stored.slot->Release();
-    *stored.cache = nullptr;
-    stored.slot.reset();
+  for (detail::ProgramStateSlot* slot : std::views::reverse(ending)) {
+    slot->Release();
+  }
+  // A state a release entered first restarts with the rest.
+  for (detail::ProgramStateSlot* slot : ProgramStates()) {
+    if (slot->Programs().Contains(program)) {
+      slot->Restart();
+    }
   }
 }
 }  // namespace VS::Menu::Framework

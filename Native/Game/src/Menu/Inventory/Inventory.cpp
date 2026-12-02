@@ -2,22 +2,24 @@
 
 #include <cstdint>
 
+#include "Menu/Framework/Program.hpp"
+
 namespace VS::Menu::Inventory {
 namespace {
-// items1.h:20-21 initialize the preview slide.
-constexpr std::int32_t kInitialAshleyYOffset = 0;
-constexpr std::int32_t kInitialAshleyRenderState = 0;
-
-void ResetItemMenuStatics() {
-  ashleyYOffset = kInitialAshleyYOffset;
-  ashleyRenderState = kInitialAshleyRenderState;
-}
+// items1.h:20-21 start the slide at 0 when either program loads.
+struct PreviewSlide {
+  static constexpr Framework::ProgramSet kPrograms{
+      Framework::MenuProgram::kMenu3, Framework::MenuProgram::kMenuB};
+  // decomp: ashleyYOffset (src/MENU/items1.h:20)
+  // decomp: ashleyRenderState (src/MENU/items1.h:21)
+  Framework::AshleyPreviewState preview;
+};
 }  // namespace
 
-// decomp: ashleyYOffset (src/MENU/items1.h:20)
-std::int32_t ashleyYOffset = kInitialAshleyYOffset;
-// decomp: ashleyRenderState (src/MENU/items1.h:21)
-std::int32_t ashleyRenderState = kInitialAshleyRenderState;
+Framework::AshleyPreviewState& AshleyPreview() {
+  return Framework::ProgramState<PreviewSlide>().preview;
+}
+
 // decomp: secondaryTitleAnimationStep (src/MENU/items1.h:68)
 std::uint8_t secondaryTitleAnimationStep;
 // decomp: itemCategoryIconsAnimationStep (src/MENU/items1.h:69)
@@ -53,6 +55,4 @@ std::uint8_t equippedItem;
 // (ModuleData.cpp).
 std::uint16_t menuText[kMenuTextWords];
 
-void ResetMenu3Statics() { ResetItemMenuStatics(); }
-void ResetMenubStatics() { ResetItemMenuStatics(); }
 }  // namespace VS::Menu::Inventory

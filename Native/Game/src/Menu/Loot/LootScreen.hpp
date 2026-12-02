@@ -13,10 +13,15 @@
 namespace VS::Menu::Loot {  // NOLINT(readability-identifier-naming)
 inline constexpr std::size_t kCategoryHeaderCount = 7;
 
-// decomp: gradientStateIndex (src/MENU/MENUB.PRG/260.c:34)
-extern std::uint8_t gradientStateIndex;
-// decomp: controlsEnabled (src/MENU/MENUB.PRG/260.c:35)
-extern std::uint8_t controlsEnabled;
+// The loot rows' gradient step and the screen's input gate, MENUB.PRG program
+// state that its reload restarts.
+struct LootScreenControls {
+  // decomp: gradientStateIndex (src/MENU/MENUB.PRG/260.c:34)
+  std::uint8_t gradient_state_index = 0;
+  // decomp: controlsEnabled (src/MENU/MENUB.PRG/260.c:35)
+  std::uint8_t controls_enabled = 0;
+};
+[[nodiscard]] LootScreenControls& ScreenControls();
 // decomp: lootList (src/MENU/MENUB.PRG/260.c:37)
 extern LootRow* lootList;
 // decomp: lootListWorkingCopy (src/MENU/MENUB.PRG/260.c:38)
@@ -48,6 +53,4 @@ extern std::uint8_t lootClaimed;
 // decomp: itemCategoryHeaders (src/MENU/MENUB.PRG/260.c:961)
 extern const std::array<const char*, kCategoryHeaderCount> kItemCategoryHeaders;
 
-// MENUB.PRG reloads restore the initialized statics (PORTING_WATCHLIST.md §1).
-void ResetMenubStatics();
 }  // namespace VS::Menu::Loot

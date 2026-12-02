@@ -165,7 +165,7 @@ TEST_CASE("F02581 normal close restores list commands and Ashley presentation",
   CHECK(VS::Menu::Inventory::itemCategoryIconsEnabled == 1);
   CHECK(VS::Menu::Inventory::selectedItemCategoryIconOnTop == 0);
   CHECK(VS::Menu::Inventory::statusCommandState == 1);
-  CHECK(VS::Menu::Inventory::ashleyRenderState == 0);
+  CHECK(VS::Menu::Inventory::AshleyPreview().render_state == 0);
 }
 
 TEST_CASE("F02581 battle close consumes the actual triangle return intent",

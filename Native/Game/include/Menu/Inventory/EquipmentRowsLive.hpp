@@ -38,9 +38,6 @@ int LiveIsTwoHandedWeapon(int category);
 // decomp: MENU3.PRG populateDataSlot (src/MENU/MENU3.PRG/68C4.c:103; was
 // _populateDataSlot).
 void QueueLiveEquipmentModel(int wep_id, int material);
-// MENU3.PRG reloads restore _processEquipSubMenu's cursor static
-// (VS::Boot::ResetMenu3Statics).
-void ResetEquipmentRowsLive();
 // Refusals logged since start-up.
 [[nodiscard]] std::uint64_t LiveEquipmentRowsRefusalCount();
 }  // namespace VS::Menu::Inventory

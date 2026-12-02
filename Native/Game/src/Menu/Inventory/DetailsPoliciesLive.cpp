@@ -79,7 +79,8 @@ class LiveWorld final : public Framework::LiveDetailInputWorld<DetailsWorld> {
     return Framework::LiveMenuRow(row.index);
   }
   void SetPreviewLayout(PreviewLayout layout) override {
-    VS::Menu::Inventory::ashleyRenderState = static_cast<int>(layout);
+    VS::Menu::Inventory::AshleyPreview().render_state =
+        static_cast<int>(layout);
   }
   void SetCategoryVisibility(std::uint8_t visibility) override {
     VS::Menu::Inventory::itemCategoryIconsEnabled =
