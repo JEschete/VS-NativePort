@@ -189,6 +189,10 @@ class FakeHost final : public setup::Host {
     if (!queue_asset) return std::nullopt;
     return static_cast<Content::ActorAssetTicket>(next_ticket++);
   }
+  void UpdateAssetQueue() override {
+    ++pumps;
+    if (load_on_pump) asset_outcome = Content::ActorAssetOutcome::kLoaded;
+  }
   Content::ActorAssetOutcome AssetOutcome(
       Content::ActorAssetTicket /*ticket*/) override {
     return asset_outcome;
@@ -210,6 +214,8 @@ class FakeHost final : public setup::Host {
   std::vector<int> released_models;
   int queued_model = 0;
   bool queue_asset = true;
+  bool load_on_pump = false;
+  int pumps = 0;
   Content::ActorAssetOutcome asset_outcome =
       Content::ActorAssetOutcome::kPending;
   std::uint32_t next_ticket = 1;
@@ -594,6 +600,21 @@ TEST_CASE("Workshop weapon reload waits on its animation ticket",
   CHECK(setup::ReloadAshleyEquipment(shop.context, kWeaponReload) == 1);
   shop.host.asset_outcome = Content::ActorAssetOutcome::kLoaded;
   CHECK(setup::ReloadAshleyEquipment(shop.context, kWeaponReload) == 0);
+  CHECK(shop.host.load_step == 0);
+  CHECK(shop.host.forgotten_assets.size() == 1);
+}
+
+TEST_CASE("Workshop weapon reload runs the asset queue while it waits",
+          "[menu][menu-setup]") {
+  constexpr int kWeaponReload = 0;
+  constexpr int kFieldModel = 3;
+  Workshop shop;
+  shop.host.ashley_model = kFieldModel;
+  shop.host.load_on_pump = true;
+  CHECK(setup::ReloadAshleyEquipment(shop.context, kWeaponReload) == 1);
+  CHECK(shop.host.pumps == 0);
+  CHECK(setup::ReloadAshleyEquipment(shop.context, kWeaponReload) == 0);
+  CHECK(shop.host.pumps == 1);
   CHECK(shop.host.load_step == 0);
   CHECK(shop.host.forgotten_assets.size() == 1);
 }

@@ -1665,6 +1665,7 @@ int ReloadAshleyEquipment(Context& context, int mode) {
           Content::ActorAssetTicket::kNone) {
         const Content::ActorAssetTicket previous =
             context.state.equipment_reload_ticket;
+        context.host.UpdateAssetQueue();
         const Content::ActorAssetOutcome outcome =
             context.host.AssetOutcome(previous);
         if (outcome == Content::ActorAssetOutcome::kPending) return 1;
@@ -1709,6 +1710,7 @@ int ReloadAshleyEquipment(Context& context, int mode) {
       }
       const Content::ActorAssetTicket ticket =
           context.state.equipment_reload_ticket;
+      context.host.UpdateAssetQueue();
       const Content::ActorAssetOutcome outcome =
           context.host.AssetOutcome(ticket);
       if (outcome == Content::ActorAssetOutcome::kPending) return 1;

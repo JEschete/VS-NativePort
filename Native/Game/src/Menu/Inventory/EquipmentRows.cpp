@@ -428,6 +428,7 @@ enum class ReloadAssets : std::uint8_t { kLoaded, kPending, kFailed };
 
 ReloadAssets SettleReloadAssets(EquipmentModelReloadState& state,
                                 EquipmentModelHost& host) {
+  host.UpdateAssetQueue();
   bool pending = false;
   bool failed = state.request_refused;
   for (const Content::ActorAssetTicket ticket : state.tickets) {

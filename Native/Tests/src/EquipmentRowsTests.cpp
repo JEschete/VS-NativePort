@@ -633,6 +633,8 @@ class RecordingModelHost final : public inv::EquipmentModelHost {
   std::array<bool, 2> slots{true, true};
   Content::ActorAssetOutcome asset_outcome =
       Content::ActorAssetOutcome::kPending;
+  bool load_on_pump = false;
+  int pumps = 0;
   std::vector<ActorAssetRequest> requests;
   std::vector<std::string> log;
   std::vector<Content::ActorAssetTicket> forgotten;
@@ -668,6 +670,10 @@ class RecordingModelHost final : public inv::EquipmentModelHost {
   }
   void SetWeaponDrawn(bool drawn) override {
     log.emplace_back(drawn ? "drawn" : "sheathed");
+  }
+  void UpdateAssetQueue() override {
+    ++pumps;
+    if (load_on_pump) asset_outcome = Content::ActorAssetOutcome::kLoaded;
   }
   Content::ActorAssetOutcome AssetOutcome(
       Content::ActorAssetTicket /*ticket*/) override {
@@ -734,6 +740,26 @@ TEST_CASE("ReloadEquipmentModels waits for the assets and the idle preview",
         inv::ModelReload::kLoading);
   CHECK(step == 2);
   CHECK(host.log.back() == "equipment pose");
+}
+
+TEST_CASE("ReloadEquipmentModels runs the asset queue while it waits",
+          "[equipment-rows]") {
+  constexpr std::int32_t kUnarmed = 10;
+  RecordingModelHost host;
+  host.load_on_pump = true;
+  host.animation = 1;
+  inv::EquipmentModelReloadState state;
+  std::uint8_t step = 0;
+  const inv::EquipmentModelChoice unarmed{kUnarmed, 0, 0};
+  CHECK(inv::ReloadEquipmentModels(step, state, host, unarmed) ==
+        inv::ModelReload::kLoading);
+  CHECK(step == 1);
+  CHECK(host.pumps == 0);
+  CHECK(inv::ReloadEquipmentModels(step, state, host, unarmed) ==
+        inv::ModelReload::kLoading);
+  CHECK(host.pumps == 1);
+  CHECK(step == 2);
+  CHECK(host.forgotten.size() == 1);
 }
 
 TEST_CASE("ReloadEquipmentModels refuses a failed owned asset",

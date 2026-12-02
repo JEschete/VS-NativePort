@@ -180,6 +180,9 @@ class EquipmentModelHost {
   [[nodiscard]] virtual std::optional<Content::ActorAssetTicket> SubmitAsset(
       const Content::ActorAssetRequest& request) = 0;
   virtual void SetWeaponDrawn(bool drawn) = 0;
+  // Advances the actor-asset queue. Nothing else runs it while a menu is
+  // open, so the reload's tickets settle only through this (#551).
+  virtual void UpdateAssetQueue() = 0;
   [[nodiscard]] virtual Content::ActorAssetOutcome AssetOutcome(
       Content::ActorAssetTicket ticket) = 0;
   virtual void ForgetAsset(Content::ActorAssetTicket ticket) = 0;

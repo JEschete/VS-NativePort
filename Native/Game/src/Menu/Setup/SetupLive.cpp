@@ -625,6 +625,7 @@ class LiveHost final : public Host {
     Commit();
     return Framework::SubmitLiveAshleyWeaponAnimations(sequence_model);
   }
+  void UpdateAssetQueue() override { Content::UpdateLiveActorAssetQueue(); }
   Content::ActorAssetOutcome AssetOutcome(
       Content::ActorAssetTicket ticket) override {
     return Content::LiveActorAssetCompletion(ticket).outcome;

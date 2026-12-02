@@ -427,6 +427,9 @@ class Host {
   virtual void ReleaseWeaponModel(int slot) = 0;
   [[nodiscard]] virtual std::optional<Content::ActorAssetTicket>
   QueueWeaponAnimations(int sequence_model) = 0;
+  // Advances the actor-asset queue, which nothing else runs while the menu is
+  // open (#551).
+  virtual void UpdateAssetQueue() = 0;
   [[nodiscard]] virtual Content::ActorAssetOutcome AssetOutcome(
       Content::ActorAssetTicket ticket) = 0;
   virtual void ForgetAsset(Content::ActorAssetTicket ticket) = 0;

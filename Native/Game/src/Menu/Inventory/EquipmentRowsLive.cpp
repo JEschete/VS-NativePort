@@ -288,6 +288,7 @@ class LiveModelHost final : public EquipmentModelHost {
     Actors::SetLiveActorWeaponDrawn(kPreviewActor, drawn ? 1 : 0,
                                     kWeaponDrawTransition);
   }
+  void UpdateAssetQueue() override { Content::UpdateLiveActorAssetQueue(); }
   Content::ActorAssetOutcome AssetOutcome(
       Content::ActorAssetTicket ticket) override {
     return Content::LiveActorAssetCompletion(ticket).outcome;
