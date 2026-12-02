@@ -2,7 +2,7 @@
 
 ## Current state
 
-Source revision: `2483d6845` on `main` (CI Source Quality run 46908721792, success). [#60](https://github.com/JEschete/VS-NativePort/issues/60) is complete; the closing evidence for ownership, contracts, C++ promotion, quality, behavior parity and retirement is in [the final #60 comment](https://github.com/JEschete/VS-NativePort/issues/60#issuecomment-7349801105).
+Source revision: `023138396` on `main` (CI Source Quality run 46921201202, success). [#60](https://github.com/JEschete/VS-NativePort/issues/60) is complete; the closing evidence for ownership, contracts, C++ promotion, quality, behavior parity and retirement is in [the final #60 comment](https://github.com/JEschete/VS-NativePort/issues/60#issuecomment-7349801105). [#553](https://github.com/JEschete/VS-NativePort/issues/553) (prologue abort when the event detached the defeated guards) is fixed and closed. A Circle-only New Game replay now reaches the post-battle scene and MAP004.
 
 - All 18 MAINMENU.PRG submenus run as owned screens through `TryRunOwnedSubmenu`. The central `OverlayReset` fan-out is gone; each program resets its own reload state.
 - The presentation workspace, cursor memory, container session, text box ordering, equipment details and shown item tables are session objects in `Menu/Framework/FrameworkLiveState.hpp`, lent to screens.
