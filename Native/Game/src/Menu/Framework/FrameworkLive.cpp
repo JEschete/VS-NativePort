@@ -1304,6 +1304,23 @@ class LiveHost final : public Host {
     return result;
   }
 
+  // The loot screen keeps its controllers across exits; reloading MENUB and
+  // the interface teardown release them.
+  int RunOwnedLootScreen(int state_index) {
+    Loot::LootControllers* current = lootScreen.Get();
+    if (current == nullptr) {
+      current = &lootScreen.Enter();
+    }
+    const Tables tables = LiveTables();
+    Context context{.state = frameworkState, .host = *this, .tables = tables};
+    // The screen runs on the State; its host opens a LiveCallOut around each
+    // call into copied code.
+    std::uint8_t step = SubmenuStep(state_index);
+    const int result = Loot::UpdateLiveOwnedLootScreen(context, step, *current);
+    SetSubmenuStep(state_index, step);
+    return result;
+  }
+
   // Screens that run on the caller's typed framework context.
   [[nodiscard]] static bool RunsOnContext(Submenu submenu) {
     switch (submenu) {
@@ -1370,6 +1387,9 @@ class LiveHost final : public Host {
     if (submenu == Submenu::kContainerSave) {
       return RunOwnedContainerSaveScreen(state_index);
     }
+    if (submenu == Submenu::kLoot) {
+      return RunOwnedLootScreen(state_index);
+    }
     if (RunsOnContext(submenu)) {
       return RunContextScreen(submenu, state_index);
     }
@@ -1429,13 +1449,6 @@ class LiveHost final : public Host {
           current = &setupScreen.Enter();
         }
         return VS::Menu::Setup::UpdateLiveSetup(*current, *bytes);
-      }
-      case Submenu::kLoot: {
-        Loot::LootControllers* current = lootScreen.Get();
-        if (current == nullptr) {
-          current = &lootScreen.Enter();
-        }
-        return Loot::UpdateLiveOwnedLootScreen(*bytes, *current);
       }
       default:
         break;

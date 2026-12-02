@@ -4029,6 +4029,13 @@ int func_800F9800(void) {
             framework,
         )
         self.assertNotIn("caseSubmenu::kContainerSave:", framework)
+        self.assertIn("if(submenu==Submenu::kLoot){returnRunOwnedLootScreen(state_index);}", framework)
+        self.assertNotIn("caseSubmenu::kLoot:", framework)
+        self.assertIn(
+            "std::uint8_tstep=SubmenuStep(state_index);constintresult="
+            "Loot::UpdateLiveOwnedLootScreen(context,step,*current);SetSubmenuStep(state_index,step);",
+            framework,
+        )
         self.assertIn(
             "std::uint8_tstep=SubmenuStep(state_index);constintresult=VS::Menu::Files::UpdateLiveContainerSave("
             "context,step,current->state,current->picker);SetSubmenuStep(state_index,step);"

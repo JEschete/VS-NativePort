@@ -27,6 +27,7 @@
 #include "Items/ItemRecordsLive.hpp"
 #include "Items/LootLive.hpp"
 #include "Menu/Framework/EquipmentDetailsLive.hpp"
+#include "Menu/Framework/Framework.hpp"
 #include "Menu/Framework/FrameworkLive.hpp"
 #include "Menu/Framework/FrameworkLiveState.hpp"
 #include "Menu/Framework/ItemRows.hpp"
@@ -116,7 +117,10 @@ void RequireFrame() {
     Refuse("missing loot presentation frame");
   }
 }
-void ReadRuntime(LootTerminalRuntime& runtime) {
+// On the framework's screen the action selection is the State's; the
+// registered entries keep the live variable.
+void ReadRuntime(LootTerminalRuntime& runtime,
+                 const Framework::Context* framework) {
   runtime.cursor = {lootListCount, lootListOffset, selectedLoot};
   runtime.inventory_ui = {VS::Menu::Inventory::secondaryTitleEnabled,
                           VS::Menu::Inventory::itemCategoryIconsEnabled,
@@ -139,9 +143,13 @@ void ReadRuntime(LootTerminalRuntime& runtime) {
       static_cast<std::uint8_t>(VS::Input::settings.information);
   runtime.hud_hidden = static_cast<std::uint8_t>(VS::Battle::hudHidden);
   runtime.hud_slide_offset = VS::Battle::hudSlideOffset;
-  runtime.result_kind = VS::Menu::Framework::actionSelection.selection_kind;
+  runtime.result_kind =
+      framework != nullptr
+          ? framework->state.action_selection.selection_kind
+          : VS::Menu::Framework::actionSelection.selection_kind;
 }
-void WriteRuntime(const LootTerminalRuntime& runtime) {
+void WriteRuntime(const LootTerminalRuntime& runtime,
+                  Framework::Context* framework) {
   lootListCount = runtime.cursor.count;
   lootListOffset = runtime.cursor.offset;
   selectedLoot = runtime.cursor.selected;
@@ -174,7 +182,11 @@ void WriteRuntime(const LootTerminalRuntime& runtime) {
       static_cast<char>(runtime.information_shown);
   VS::Battle::hudHidden = static_cast<char>(runtime.hud_hidden);
   VS::Battle::hudSlideOffset = runtime.hud_slide_offset;
-  VS::Menu::Framework::actionSelection.selection_kind = runtime.result_kind;
+  if (framework != nullptr) {
+    framework->state.action_selection.selection_kind = runtime.result_kind;
+  } else {
+    VS::Menu::Framework::actionSelection.selection_kind = runtime.result_kind;
+  }
 }
 void InvalidateWorkspace() {
   if (workspaceViews) {
@@ -233,17 +245,25 @@ class CallGuard {
 };
 
 // The controllers below run on `controllers`: the module's for the registered
-// entries, the framework's for its owned screen.
-int RunInventoryTransition(LootControllers& controllers, int initialize);
-int RunDisassembly(LootControllers& controllers, int initialize);
-int RunStackConsolidation(LootControllers& controllers, int initialize);
-int RunLootSelection(LootControllers& controllers, int initialize);
+// entries, the framework's for its owned screen, which also passes its
+// context.
+int RunInventoryTransition(LootControllers& controllers,
+                           Framework::Context* framework, int initialize);
+int RunDisassembly(LootControllers& controllers, Framework::Context* framework,
+                   int initialize);
+int RunStackConsolidation(LootControllers& controllers,
+                          Framework::Context* framework, int initialize);
+int RunLootSelection(LootControllers& controllers,
+                     Framework::Context* framework, int initialize);
 
 class LiveTerminalHost final : public LootTerminalHost {
  public:
-  explicit LiveTerminalHost(LootControllers& controllers)
-      : controllers_(controllers) {
-    ReadRuntime(runtime_);
+  // With a framework context the screen runs on its State: framework
+  // operations take the context and each call into copied code is a
+  // Framework::LiveCallOut.
+  LiveTerminalHost(LootControllers& controllers, Framework::Context* framework)
+      : controllers_(controllers), framework_(framework) {
+    ReadRuntime(runtime_, framework_);
   }
   LootTerminalRuntime& Runtime() override { return runtime_; }
   LootTerminalWorkspace& Workspace() override {
@@ -272,7 +292,7 @@ class LiveTerminalHost final : public LootTerminalHost {
     }
   }
   void Publish() {
-    WriteRuntime(runtime_);
+    WriteRuntime(runtime_, framework_);
     if (primary_loaded_) {
       if (stagedInventory == nullptr || lootList == nullptr) {
         Refuse("staged workspace was invalidated during a loot call");
@@ -302,19 +322,35 @@ class LiveTerminalHost final : public LootTerminalHost {
   template <typename Function, typename... Arguments>
   auto Call(Function&& function, Arguments&&... arguments)
       -> std::invoke_result_t<Function, Arguments...> {
+    return OnState([&]() -> std::invoke_result_t<Function, Arguments...> {
+      const Framework::LiveCallOut call_out(framework_);
+      return std::invoke(std::forward<Function>(function),
+                         std::forward<Arguments>(arguments)...);
+    });
+  }
+  // Publishes the runtime and workspace, runs `function`, then reads them
+  // back.
+  template <typename Function>
+  auto OnState(Function&& function) -> std::invoke_result_t<Function> {
     Publish();
-    if constexpr (std::is_void_v<
-                      std::invoke_result_t<Function, Arguments...>>) {
-      std::invoke(std::forward<Function>(function),
-                  std::forward<Arguments>(arguments)...);
+    if constexpr (std::is_void_v<std::invoke_result_t<Function>>) {
+      std::invoke(std::forward<Function>(function));
       Refresh();
     } else {
-      std::invoke_result_t<Function, Arguments...> result =
-          std::invoke(std::forward<Function>(function),
-                      std::forward<Arguments>(arguments)...);
+      std::invoke_result_t<Function> result =
+          std::invoke(std::forward<Function>(function));
       Refresh();
       return result;
     }
+  }
+  // A framework operation: `typed` on the owned screen's context, `live`
+  // through the Live entry for the registered module entries.
+  template <typename Typed, typename Live>
+  auto Route(Typed&& typed, Live&& live) -> std::invoke_result_t<Live> {
+    if (framework_ == nullptr) return Call(std::forward<Live>(live));
+    return OnState([&]() -> std::invoke_result_t<Live> {
+      return std::invoke(std::forward<Typed>(typed), *framework_);
+    });
   }
   Items::InventoryContents AshleyInventory() override {
     return VS::Items::inventory;
@@ -326,7 +362,9 @@ class LiveTerminalHost final : public LootTerminalHost {
   }
   bool RowsReady() override {
     RequireRows();
-    return Call(Framework::AreLiveMenuRowsIdle) != 0;
+    return Route(
+        [](Framework::Context& ctx) { return Framework::AreMenuRowsIdle(ctx); },
+        [] { return Framework::AreLiveMenuRowsIdle() != 0; });
   }
   bool InformationDone() override {
     return textBoxes[kInformationBox].flags.done != 0;
@@ -366,13 +404,20 @@ class LiveTerminalHost final : public LootTerminalHost {
     if (row < 0 || static_cast<std::size_t>(row) >= Framework::kRowCount) {
       Refuse("loot menu row outside the active table");
     }
+    if (framework_ != nullptr) return Framework::MenuItem(*framework_, row);
     return Framework::LiveMenuRow(row);
   }
   Framework::MenuRow& SetRow(const Framework::RowPlacement& placement,
                              std::span<const std::uint8_t> text) override {
     static_cast<void>(Row(placement.row));
     if (text.empty()) Refuse("loot menu row has no encoded text");
-    return Call(Framework::SetLiveMenuItemText, placement, text);
+    return Route(
+        [&](Framework::Context& ctx) -> Framework::MenuRow& {
+          return Framework::SetMenuItemText(ctx, placement, text);
+        },
+        [&]() -> Framework::MenuRow& {
+          return Framework::SetLiveMenuItemText(placement, text);
+        });
   }
   void SetWeaponName(std::size_t slot) override {
     static_cast<void>(Workspace());
@@ -392,23 +437,34 @@ class LiveTerminalHost final : public LootTerminalHost {
     VS::Battle::stringContext.strings[0] = VS::Menu::Framework::itemNames[id];
   }
   void InitializeInformation(bool caution) override {
-    Call([&] {
-      if (caution) {
+    if (caution) {
+      Call([] {
         Menu::InitLiveInformationTextBox(InformationHeader::kCaution);
-      } else {
-        Framework::InitializeLiveInformationBox();
-      }
-    });
+      });
+      return;
+    }
+    Route(
+        [](Framework::Context& ctx) {
+          Framework::InitializeInformationBox(ctx);
+        },
+        [] { Framework::InitializeLiveInformationBox(); });
   }
   void SetInformation(std::span<const std::uint8_t> text) override {
-    Call([&] { Framework::SetLiveInformationMessageText(text); });
+    Route(
+        [&](Framework::Context& ctx) {
+          Framework::SetInformationMessage(ctx, text);
+        },
+        [&] { Framework::SetLiveInformationMessageText(text); });
   }
   void DismissInformation() override {
-    Call([] { Framework::DismissLiveInformationBox(); });
+    Route(
+        [](Framework::Context& ctx) { Framework::DismissInformationBox(ctx); },
+        [] { Framework::DismissLiveInformationBox(); });
   }
   void FlyOutRight(std::int32_t row) override {
     static_cast<void>(Row(row));
-    Call([&] { Framework::FlyOutLiveRowRight(row); });
+    Route([&](Framework::Context& ctx) { Framework::FlyOutRowRight(ctx, row); },
+          [&] { Framework::FlyOutLiveRowRight(row); });
   }
   void PlaySound(LootTerminalSound sound) override {
     Call([&] {
@@ -440,36 +496,56 @@ class LiveTerminalHost final : public LootTerminalHost {
   std::uint8_t DrawPromptCursor(std::uint8_t animation,
                                 std::int32_t position) override {
     RequireFrame();
-    return Call([&] {
-      return static_cast<std::uint8_t>(
-          Framework::DrawLiveMainMenuCursor(animation, position));
-    });
+    return static_cast<std::uint8_t>(Route(
+        [&](Framework::Context& ctx) {
+          return Framework::DrawMainMenuCursor(ctx, animation, position);
+        },
+        [&] {
+          return Framework::DrawLiveMainMenuCursor(animation, position);
+        }));
   }
   std::uint8_t DrawLootCursor(std::uint8_t animation, std::int32_t x,
                               std::int32_t y) override {
     RequireFrame();
-    return Call([&] {
-      return static_cast<std::uint8_t>(Framework::DrawLiveCursor(
-          animation, static_cast<int>(Framework::PackXy(x, y))));
-    });
+    const auto position = Framework::PackXy(x, y);
+    return static_cast<std::uint8_t>(Route(
+        [&](Framework::Context& ctx) {
+          return Framework::DrawCursor(ctx, animation,
+                                       static_cast<std::uint32_t>(position));
+        },
+        [&] {
+          return Framework::DrawLiveCursor(animation,
+                                           static_cast<int>(position));
+        }));
   }
   void SetBackgroundFade(bool enabled) override {
-    Call([&] { Framework::SetLiveBackgroundFade(enabled ? 1 : 0); });
+    const int fade = enabled ? 1 : 0;
+    Route(
+        [&](Framework::Context& ctx) {
+          Framework::SetBackgroundFade(ctx, fade);
+        },
+        [&] { Framework::SetLiveBackgroundFade(fade); });
   }
   void SetMenuCommand(bool enabled) override {
-    Call([&] {
-      Framework::SetLiveCommandLabel(enabled ? Framework::MenuCommand::kMenu
-                                             : Framework::MenuCommand::kNone);
-    });
+    const auto command =
+        enabled ? Framework::MenuCommand::kMenu : Framework::MenuCommand::kNone;
+    Route(
+        [&](Framework::Context& ctx) {
+          Framework::SetCommandLabel(ctx, command);
+        },
+        [&] { Framework::SetLiveCommandLabel(command); });
   }
   void HideInventoryPanels() override {
     Call([] { Inventory::SetLivePanelVisibility(0); });
   }
   void ClearMenu() override {
     RequireRows();
-    Call([] {
-      Framework::ClearLiveMenuExcept(static_cast<int>(Framework::kRowCount));
-    });
+    constexpr auto kAllRows = static_cast<int>(Framework::kRowCount);
+    Route(
+        [](Framework::Context& ctx) {
+          Framework::ClearMenuExcept(ctx, kAllRows);
+        },
+        [] { Framework::ClearLiveMenuExcept(kAllRows); });
   }
   void SetFieldRenderingEnabled(bool enabled) override {
     Call(Field::LiveSetFieldRenderingEnabled, enabled ? 1 : 0);
@@ -479,7 +555,8 @@ class LiveTerminalHost final : public LootTerminalHost {
   }
   void RenderAshley(Framework::AshleyRenderMode mode) override {
     if (mode == Framework::AshleyRenderMode::kRender) RequireFrame();
-    Call([&] { Framework::RenderLiveAshley(mode); });
+    Route([&](Framework::Context& ctx) { Framework::RenderAshley(ctx, mode); },
+          [&] { Framework::RenderLiveAshley(mode); });
   }
   std::int32_t LootInventory(bool initialize) override {
     return Call(
@@ -513,17 +590,26 @@ class LiveTerminalHost final : public LootTerminalHost {
     const auto text_position =
         Framework::PackXy(kStatusTextX - offset, kStatusBackgroundY);
     const auto color = kStatusColor << (state & kShiftMask);
-    Call([&] {
-      Framework::DrawLiveButtonPromptBackground(
-          kStatusBackgroundX - offset, kStatusBackgroundY,
-          kStatusBackgroundWidth, kStatusBackgroundHeight);
-      Framework::DrawLiveButtonIcon(Framework::ButtonIcon::kSquare,
+    const Framework::Box background{.x = kStatusBackgroundX - offset,
+                                    .y = kStatusBackgroundY,
+                                    .w = kStatusBackgroundWidth,
+                                    .h = kStatusBackgroundHeight};
+    Route(
+        [&](Framework::Context& ctx) {
+          Framework::DrawButtonPromptBackground(ctx, background);
+          Framework::DrawButtonIcon(ctx, Framework::ButtonIcon::kSquare,
                                     kStatusButtonX - offset, kStatusButtonY,
-                                    nullptr);
-      Render::DrawLiveCompactTextColor("STATUS",
-                                       static_cast<int>(text_position),
-                                       static_cast<int>(color), nullptr);
-    });
+                                    Framework::Layer{});
+        },
+        [&] {
+          Framework::DrawLiveButtonPromptBackground(background.x, background.y,
+                                                    background.w, background.h);
+          Framework::DrawLiveButtonIcon(Framework::ButtonIcon::kSquare,
+                                        kStatusButtonX - offset, kStatusButtonY,
+                                        nullptr);
+        });
+    Render::DrawLiveCompactTextColor("STATUS", static_cast<int>(text_position),
+                                     static_cast<int>(color), nullptr);
   }
   void RefreshClaimableRows() override {
     static_cast<void>(Workspace());
@@ -568,17 +654,21 @@ class LiveTerminalHost final : public LootTerminalHost {
   }
   std::int32_t InventoryTransition(
       std::optional<LootCategory> category) override {
-    return Call([&] {
+    return OnState([&] {
       return RunInventoryTransition(
-          controllers_, category ? static_cast<int>(*category) + 1 : 0);
+          controllers_, framework_,
+          category ? static_cast<int>(*category) + 1 : 0);
     });
   }
   std::int32_t Disassemble(std::optional<std::size_t> row) override {
-    return Call([&] { return RunDisassembly(controllers_, LegacyRow(row)); });
+    return OnState([&] {
+      return RunDisassembly(controllers_, framework_, LegacyRow(row));
+    });
   }
   std::int32_t Consolidate(std::optional<std::size_t> row) override {
-    return Call(
-        [&] { return RunStackConsolidation(controllers_, LegacyRow(row)); });
+    return OnState([&] {
+      return RunStackConsolidation(controllers_, framework_, LegacyRow(row));
+    });
   }
   bool AdvanceBatch() override {
     static_cast<void>(Workspace());
@@ -606,7 +696,7 @@ class LiveTerminalHost final : public LootTerminalHost {
     lootList = workspaceViews->rows.data();
     lootListWorkingCopy = workspaceViews->working_rows.data();
     ForgetWorkspace();
-    ReadRuntime(runtime_);
+    ReadRuntime(runtime_, framework_);
   }
   void ReleaseWorkspace() override {
     Publish();
@@ -621,6 +711,9 @@ class LiveTerminalHost final : public LootTerminalHost {
     Call([] { Live::BuildStagedInventory(VS::Menu::Framework::lootLists); });
   }
   bool HaveRoomLoot() override {
+    if (framework_ != nullptr) {
+      return framework_->state.loot_lists != Framework::LootListId{};
+    }
     return VS::Menu::Framework::lootLists != nullptr;
   }
   void ClearRoomLoot() override {
@@ -637,8 +730,9 @@ class LiveTerminalHost final : public LootTerminalHost {
     return Call([] { return Menu::DismissLiveTextBox(kInformationBox) != 0; });
   }
   std::int32_t Selection(bool initialize) override {
-    return Call(
-        [&] { return RunLootSelection(controllers_, initialize ? 1 : 0); });
+    return OnState([&] {
+      return RunLootSelection(controllers_, framework_, initialize ? 1 : 0);
+    });
   }
   void RenderCapacities(std::int32_t x) override {
     RequireFrame();
@@ -676,7 +770,7 @@ class LiveTerminalHost final : public LootTerminalHost {
     }
   }
   void Refresh() {
-    ReadRuntime(runtime_);
+    ReadRuntime(runtime_, framework_);
     if (primary_loaded_) ReadPrimary();
     if (rows_backup_loaded_) ReadRowBackup();
     if (inventory_backup_loaded_) {
@@ -694,6 +788,7 @@ class LiveTerminalHost final : public LootTerminalHost {
   LootTerminalRuntime runtime_;
   LootTerminalWorkspace workspace_;
   LootControllers& controllers_;
+  Framework::Context* framework_;
   bool primary_loaded_ = false;
   bool rows_backup_loaded_ = false;
   bool inventory_backup_loaded_ = false;
@@ -701,10 +796,10 @@ class LiveTerminalHost final : public LootTerminalHost {
 
 template <typename Function>
 int Execute(Controller controller, LootControllers& controllers,
-            Function&& function) {
+            Framework::Context* framework, Function&& function) {
   const CallGuard guard(controller);
   try {
-    LiveTerminalHost host(controllers);
+    LiveTerminalHost host(controllers, framework);
     const auto result = std::invoke(std::forward<Function>(function), host);
     host.Publish();
     return result;
@@ -720,62 +815,74 @@ std::optional<std::size_t> RowEntry(int initialize) {
   return static_cast<std::size_t>(initialize - 1);
 }
 
-int RunInventoryTransition(LootControllers& controllers, int initialize) {
+int RunInventoryTransition(LootControllers& controllers,
+                           Framework::Context* framework, int initialize) {
   if (initialize < 0 || initialize > static_cast<int>(LootCategory::kManage)) {
     Refuse("loot inventory entry is not an item category");
   }
   const auto category =
       initialize != 0 ? std::optional(static_cast<LootCategory>(initialize - 1))
                       : std::nullopt;
-  return Execute(Controller::kTransition, controllers, [&](auto& host) {
-    return UpdateInventoryTransition(controllers.transition, host, category);
-  });
+  return Execute(Controller::kTransition, controllers, framework,
+                 [&](auto& host) {
+                   return UpdateInventoryTransition(controllers.transition,
+                                                    host, category);
+                 });
 }
-int RunDisassembly(LootControllers& controllers, int initialize) {
+int RunDisassembly(LootControllers& controllers, Framework::Context* framework,
+                   int initialize) {
   const auto row = RowEntry(initialize);
-  return Execute(Controller::kDisassembly, controllers, [&](auto& host) {
-    return UpdateDisassembly(controllers.disassembly, host, row);
-  });
+  return Execute(Controller::kDisassembly, controllers, framework,
+                 [&](auto& host) {
+                   return UpdateDisassembly(controllers.disassembly, host, row);
+                 });
 }
-int RunStackConsolidation(LootControllers& controllers, int initialize) {
+int RunStackConsolidation(LootControllers& controllers,
+                          Framework::Context* framework, int initialize) {
   const auto row = RowEntry(initialize);
-  return Execute(Controller::kConsolidation, controllers, [&](auto& host) {
-    return UpdateStackConsolidation(controllers.consolidation, host, row);
-  });
+  return Execute(
+      Controller::kConsolidation, controllers, framework, [&](auto& host) {
+        return UpdateStackConsolidation(controllers.consolidation, host, row);
+      });
 }
-int RunLootSelection(LootControllers& controllers, int initialize) {
-  return Execute(Controller::kSelection, controllers, [&](auto& host) {
-    return UpdateLootSelection(controllers.selection, host, initialize != 0);
-  });
+int RunLootSelection(LootControllers& controllers,
+                     Framework::Context* framework, int initialize) {
+  return Execute(Controller::kSelection, controllers, framework,
+                 [&](auto& host) {
+                   return UpdateLootSelection(controllers.selection, host,
+                                              initialize != 0);
+                 });
 }
 }  // namespace
 
 // decomp: topLevelMenuTransition (src/MENU/MENUB.PRG/260.c:64; was
 // _topLevelMenuTransition).
 int UpdateLiveInventoryTransition(int initialize) {
-  return RunInventoryTransition(moduleControllers, initialize);
+  return RunInventoryTransition(moduleControllers, nullptr, initialize);
 }
 // decomp: disassembleItem (src/MENU/MENUB.PRG/260.c:235; was _disassembleItem).
 int UpdateLiveDisassembly(int initialize) {
-  return RunDisassembly(moduleControllers, initialize);
+  return RunDisassembly(moduleControllers, nullptr, initialize);
 }
 // decomp: consolidateMiscItems (src/MENU/MENUB.PRG/260.c:461; was
 // _consolidateMiscItems).
 int UpdateLiveStackConsolidation(int initialize) {
-  return RunStackConsolidation(moduleControllers, initialize);
+  return RunStackConsolidation(moduleControllers, nullptr, initialize);
 }
 // decomp: processLootMenu (src/MENU/MENUB.PRG/260.c:1625; was
 // _processLootMenu).
 int UpdateLiveLootSelection(int initialize) {
-  return RunLootSelection(moduleControllers, initialize);
+  return RunLootSelection(moduleControllers, nullptr, initialize);
 }
 // decomp: vs_menuB_exec (src/MENU/MENUB.PRG/260.c:1954).
 int UpdateLiveLootScreen(unsigned char* step) {
   if (step == nullptr) Refuse("loot screen without a caller-owned state");
-  return UpdateLiveOwnedLootScreen(*step, moduleControllers);
+  return Execute(Controller::kScreen, moduleControllers, nullptr,
+                 [&](auto& host) { return UpdateLootScreen(*step, host); });
 }
-int UpdateLiveOwnedLootScreen(std::uint8_t& step, LootControllers& owned) {
-  return Execute(Controller::kScreen, owned,
+int UpdateLiveOwnedLootScreen(Framework::Context& framework, std::uint8_t& step,
+                              LootControllers& owned) {
+  return Execute(Controller::kScreen, owned, &framework,
                  [&](auto& host) { return UpdateLootScreen(step, host); });
 }
 void ResetLootTerminalModuleData() {

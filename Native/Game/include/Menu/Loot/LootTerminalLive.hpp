@@ -2,6 +2,7 @@
 
 #include <cstdint>
 
+#include "Menu/Framework/Framework.hpp"
 #include "Menu/Loot/LootTerminal.hpp"
 
 namespace VS::Menu::Loot {
@@ -11,8 +12,9 @@ int UpdateLiveStackConsolidation(int initialize_row);
 int UpdateLiveLootSelection(int initialize);
 int UpdateLiveLootScreen(unsigned char* step);
 // The menu framework's loot screen: one step of `step` on the controllers it
-// owns instead of the module's statics.
-int UpdateLiveOwnedLootScreen(std::uint8_t& step, LootControllers& owned);
+// owns instead of the module's statics, over the framework context's State.
+int UpdateLiveOwnedLootScreen(Framework::Context& framework, std::uint8_t& step,
+                              LootControllers& owned);
 
 // Restores file-backed controllers without releasing the owned workspace.
 void ResetLootTerminalModuleData();

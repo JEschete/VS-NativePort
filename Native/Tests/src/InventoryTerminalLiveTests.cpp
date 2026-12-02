@@ -38,6 +38,7 @@
 #include "Menu/Inventory/Inventory.hpp"
 #include "Menu/Inventory/InventoryTerminalLive.hpp"
 #include "Menu/InventoryTerminalWorld.hpp"
+#include "Menu/Loot/LootPoliciesLive.hpp"
 #include "Menu/Loot/LootScreen.hpp"
 #include "Menu/Loot/LootTerminal.hpp"
 #include "Menu/Loot/LootTerminalLive.hpp"
@@ -343,6 +344,7 @@ struct LootOwnerFixture : LootFixture {
   static constexpr std::uint8_t kLoadText = 1;
   static constexpr std::uint8_t kSelection = 3;
   static constexpr std::uint8_t kSelectionInitialize = 0;
+  static constexpr std::uint8_t kSelectionLeave = 2;
   static constexpr std::uint8_t kSelectionWaitPanels = 8;
   static constexpr std::uint8_t kMarker = 3;
 
@@ -717,6 +719,26 @@ TEST_CASE("A completed MENUB load replaces the framework loot screen",
   }
   CHECK(framework::LiveLootScreen() == nullptr);
   CHECK(fixture.Enter().consolidation.saved_count == 0);
+}
+
+// The screen runs on the framework State, so the result it leaves for the
+// main menu must reach the State; RunLiveSubmenu stores that State over the
+// live variables when it returns.
+TEST_CASE("The framework loot screen reports its result on the State",
+          "[loot-terminal-live][loot-owner][F02864][F02865]") {
+  LootOwnerFixture fixture;
+  const ValueRestore<decltype(framework::actionSelection)> saved_selection{
+      framework::actionSelection};
+  loot::LootControllers& owned = fixture.Enter();
+  loot::lootListCount = 0;
+  REQUIRE(loot::Live::UpdateLeaveConfirmation(1) == 0);
+  owned.selection.step = LootOwnerFixture::kSelectionLeave;
+  framework::actionSelection.selection_kind = 0;
+  REQUIRE(fixture.Run(LootOwnerFixture::kSelection) == 0);
+  CHECK(LootOwnerFixture::Step() == kLootTeardown);
+  CHECK(framework::actionSelection.selection_kind == 1);
+  fixture.Leave();
+  CHECK(framework::actionSelection.selection_kind == 1);
 }
 
 TEST_CASE(
