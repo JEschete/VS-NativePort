@@ -898,8 +898,7 @@ TEST_CASE("Owned Map room stepping uses its view's current room",
   LiveWorld world(true);
   map::MapScreenInstance screen;
   REQUIRE(StartOwnedScreen(world, screen));
-  auto* const scene =
-      static_cast<VS::Field::MapScene*>(VS::Battle::sceneBuffer);
+  auto* const scene = static_cast<VS::Field::MapScene*>(screen.scene_buffer);
   REQUIRE(scene != nullptr);
   REQUIRE(scene->room_count > 1);
   auto* const records = reinterpret_cast<VS::Field::MapRoomRecord*>(
@@ -1297,9 +1296,12 @@ TEST_CASE("Owned Map room drawing uses its screen geometry offsets",
 namespace {
 bool OwnedSceneReadDrainsWithScreen() {
   map::MapScreenInstance screen;
+  void* const legacy_scene_buffer = VS::Battle::sceneBuffer;
   const int result = map::LiveLoadSceneMapOwned(nullptr, screen);
   const auto* const request = screen.initial_scene_read.request;
   const std::int32_t scene = screen.menu.view.current_scene;
+  const bool alias_unchanged_during_load =
+      VS::Battle::sceneBuffer == legacy_scene_buffer;
   const bool request_matches =
       request != nullptr &&
       screen.initial_scene_read.destination == screen.scene_buffer &&
@@ -1315,8 +1317,9 @@ bool OwnedSceneReadDrainsWithScreen() {
       map::currentScene == scene;
   const bool released = map::ReleaseMapScreenInstance(screen);
   return result == 0 && request_matches && view_survived_global_poison &&
-         released && memory::GameHeap().Empty() &&
-         screen.scene_buffer == nullptr && VS::Battle::sceneBuffer == nullptr &&
+         alias_unchanged_during_load && released &&
+         memory::GameHeap().Empty() && screen.scene_buffer == nullptr &&
+         VS::Battle::sceneBuffer == legacy_scene_buffer &&
          map::sceneCdQueueSlot == nullptr && !HasPendingRead(file);
 }
 }  // namespace
@@ -1331,13 +1334,17 @@ TEST_CASE("Releasing a loaded owned Map frees its screen scene buffer",
           "[map-terminal-integration][map-terminal-framework][F04149]") {
   LiveWorld world(true);
   map::MapScreenInstance screen;
+  void* const legacy_scene_buffer = VS::Battle::sceneBuffer;
   REQUIRE(StartOwnedScreen(world, screen));
   void* const scene_buffer = screen.scene_buffer;
   REQUIRE(scene_buffer != nullptr);
+  const bool alias_unchanged_after_load =
+      VS::Battle::sceneBuffer == legacy_scene_buffer;
 
   REQUIRE(map::ReleaseMapScreenInstance(screen));
   CHECK(screen.scene_buffer == nullptr);
-  CHECK(VS::Battle::sceneBuffer == nullptr);
+  CHECK((alias_unchanged_after_load &&
+         VS::Battle::sceneBuffer == legacy_scene_buffer));
   CHECK_FALSE(memory::LivePayloadCapacity(scene_buffer));
   CHECK(memory::GameHeap().Empty());
 }

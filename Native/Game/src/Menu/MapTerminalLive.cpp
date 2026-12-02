@@ -467,7 +467,7 @@ class LiveMapMenu final : public MapMenuHost {
     pending = {};
     if (!owns_state_) armFileBuff = nullptr;
     SceneBuffer() = destination;
-    VS::Battle::sceneBuffer = destination;
+    if (!owns_state_) VS::Battle::sceneBuffer = destination;
     BindLiveMapScene(destination, static_cast<std::size_t>(file.bytes));
     Field::MapRoomName* const names = Field::ResolveLiveSceneRoomData(
         destination, static_cast<std::size_t>(file.bytes));

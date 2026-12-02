@@ -318,7 +318,7 @@ class LiveSceneMap final : public SceneMapHost {
   void AllocateSceneBuffer(std::int32_t bytes) override {
     scene_buffer_ =
         Core::Memory::AllocateLiveFromHighEnd(static_cast<std::size_t>(bytes));
-    VS::Battle::sceneBuffer = scene_buffer_;
+    if (legacy_) VS::Battle::sceneBuffer = scene_buffer_;
     BindLiveMapScene(scene_buffer_, static_cast<std::size_t>(bytes));
   }
   void AllocateSceneRead(std::int32_t scene) override {
