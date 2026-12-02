@@ -59,7 +59,6 @@ class LiveTransitionHost final : public DetailTransitionHost {
   Framework::MenuRow* CreateTitle(const Framework::RowPlacement& placement,
                                   std::span<const std::uint8_t> text) override {
     if (context_ != nullptr) {
-      const Framework::LiveContextSync sync(*context_);
       return &Framework::SetMenuItem(*context_, placement, text);
     }
     if (!RowsAvailable()) {
@@ -69,16 +68,17 @@ class LiveTransitionHost final : public DetailTransitionHost {
   }
   void FlyOutRight(int row) override {
     if (context_ != nullptr) {
-      const Framework::LiveContextSync sync(*context_);
       Framework::FlyOutRowRight(*context_, row);
       return;
     }
     Framework::FlyOutLiveRowRight(row);
   }
   void SetStatPages(int command) override {
+    const Framework::LiveCallOut call_out(context_);
     Framework::UpdateLiveEquipmentStatPages(command);
   }
   void AnimatePrimaryStats(int command) override {
+    const Framework::LiveCallOut call_out(context_);
     Framework::UpdateLivePrimaryStatPanel(command);
   }
   void PlayLeaveSound() override {
@@ -90,7 +90,6 @@ class LiveTransitionHost final : public DetailTransitionHost {
   }
   void ClearRowsExcept(int row) override {
     if (context_ != nullptr) {
-      const Framework::LiveContextSync sync(*context_);
       Framework::ClearMenuExcept(*context_, row);
       return;
     }
@@ -98,13 +97,13 @@ class LiveTransitionHost final : public DetailTransitionHost {
   }
   void FlyOutLeft(int row) override {
     if (context_ != nullptr) {
-      const Framework::LiveContextSync sync(*context_);
       Framework::FlyOutRowLeft(*context_, row);
       return;
     }
     Framework::FlyOutLiveRowLeft(row);
   }
   void AnimateDpPpBars(int command) override {
+    const Framework::LiveCallOut call_out(context_);
     Framework::UpdateLiveDpPpBars(command);
   }
 

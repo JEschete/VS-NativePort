@@ -75,7 +75,9 @@ class HostBase : public Interface {
         view(view_storage),
         owned_frame(&frame_storage),
         owned_view(&view_storage),
-        framework_context(context) {}
+        framework_context(context) {
+    AdoptContextFields();
+  }
   HostBase(TerminalFrame& frame_storage, TerminalView& view_storage,
            bool& view_initialized, Framework::Context* context = nullptr)
       : frame(BorrowFrame(frame_storage)),
@@ -84,6 +86,7 @@ class HostBase : public Interface {
         owned_view(&view_storage),
         framework_context(context) {
     view_initialized = true;
+    AdoptContextFields();
   }
   ~HostBase() override { Publish(); }
   TerminalFrame& Frame() override { return frame; }
@@ -233,6 +236,10 @@ class HostBase : public Interface {
   void Publish() {
     StoreFrame(frame);
     StoreView(view);
+    if (framework_context != nullptr) {
+      framework_context->state.main_menu.cursor_color = frame.cursor_color;
+      framework_context->state.control.current_menu = frame.current_menu;
+    }
     if (owned_frame != nullptr) {
       *owned_frame = frame;
     }
@@ -240,32 +247,52 @@ class HostBase : public Interface {
       *owned_view = view;
     }
   }
+  // A call into copied code. A screen on the framework context runs on its
+  // State, so the call is a Framework::LiveCallOut.
   template <typename Function>
   auto Invoke(Function&& function) {
+    return Nest([this, &function] {
+      const Framework::LiveCallOut call_out(framework_context);
+      return std::forward<Function>(function)();
+    });
+  }
+  // A call that takes this host's context when it has one; the frame and
+  // view are published before it and reborrowed after it.
+  template <typename Function>
+  auto Nest(Function&& function) {
     Publish();
     if constexpr (std::is_void_v<std::invoke_result_t<Function>>) {
       std::forward<Function>(function)();
-      frame = LoadFrame();
-      view = LoadView();
+      Reload();
     } else {
       auto result = std::forward<Function>(function)();
-      frame = LoadFrame();
-      view = LoadView();
+      Reload();
       return result;
     }
   }
-  // A typed framework operation on the screen's context. The owned screen
-  // runs inside a call-out scope, so the operation syncs the State with the
-  // live variables around it (Framework::LiveContextSync).
+  // A typed framework operation on the screen's context.
   template <typename Function>
   auto OnContext(Function&& function) {
-    return Invoke([this, &function] {
-      const Framework::LiveContextSync sync(*framework_context);
+    return Nest([this, &function] {
       return std::forward<Function>(function)(*framework_context);
     });
   }
   TerminalFrame* owned_frame = nullptr;
   TerminalView* owned_view = nullptr;
   Framework::Context* framework_context = nullptr;
+
+ private:
+  // The State owns the menu fields the frame carries.
+  void AdoptContextFields() {
+    if (framework_context != nullptr) {
+      frame.cursor_color = framework_context->state.main_menu.cursor_color;
+      frame.current_menu = framework_context->state.control.current_menu;
+    }
+  }
+  void Reload() {
+    frame = LoadFrame();
+    view = LoadView();
+    AdoptContextFields();
+  }
 };
 }  // namespace VS::Menu::Status::terminal_live

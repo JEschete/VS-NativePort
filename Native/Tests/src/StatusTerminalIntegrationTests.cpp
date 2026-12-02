@@ -175,6 +175,32 @@ struct DispatchFixture : Fixture {
     return state;
   }
 
+  // RunWhile over frames that each start a fresh primitive buffer.
+  char DrawWhile(char state, int limit) {
+    for (int frame = 0; frame < limit; ++frame) {
+      BeginFrame();
+      const char next = Run(state);
+      if (next != state) {
+        return next;
+      }
+    }
+    return state;
+  }
+
+  // Runs drawn frames from `state` until the screen reports its exit; true
+  // when it exits within `limit` frames and clears its state byte.
+  bool DrawUntilExit(char state, int limit) {
+    fw::submenuStates[kStateIndex] = state;
+    for (int frame = 0; frame < limit; ++frame) {
+      BeginFrame();
+      if (fw::RunLiveSubmenu(static_cast<int>(fw::Submenu::kStatus),
+                             static_cast<int>(kStateIndex)) != 0) {
+        return fw::submenuStates[kStateIndex] == 0;
+      }
+    }
+    return false;
+  }
+
   // The equipment list holds the rows it created and its cursor is fresh.
   static void CheckListHeld() {
     CHECK(fw::itemsText != nullptr);
@@ -192,6 +218,39 @@ struct DispatchFixture : Fixture {
     ++mutated_view.camera.far_clip;
     st::terminal_live::StoreFrame(mutated_frame);
     st::terminal_live::StoreView(mutated_view);
+  }
+};
+
+// A Status screen opened over another menu and left with Triangle.
+struct QuitFixture : DispatchFixture {
+  static constexpr std::uint8_t kOpenStatus = 0x42;
+  static constexpr std::uint8_t kBattleMenu = 5;
+  static constexpr std::uint32_t kTriangle = 16;
+  static constexpr char kInspect = 5;
+  static constexpr char kWaitQuitBattle = 13;
+  static constexpr char kQuitBattle = 14;
+  static constexpr int kFrameLimit = 64;
+  status_terminal_live_tests::ValueRestore<std::uint32_t> saved_pressed{
+      VS::Input::buttonsPressed};
+  status_terminal_live_tests::ValueRestore<decltype(fw::cursorColor)>
+      saved_cursor{fw::cursorColor};
+  status_terminal_live_tests::ArrayRestore<char*,
+                                           std::size(VS::Battle::limbNames)>
+      saved_limb_names{VS::Battle::limbNames.data()};
+  // The fixture's limbs all use name 1, which the limb panel draws.
+  std::array<char, 2> limb_name{0x51, static_cast<char>(0xE7)};
+
+  QuitFixture() {
+    VS::Battle::limbNames[1] = limb_name.data();
+    fw::menuState.control.current_menu = kOpenStatus;
+    fw::cursorColor = 1;
+    VS::Input::buttonsPressed = 0;
+  }
+
+  // Holds Triangle on Inspect until its shown limb panel takes it.
+  char QuitFromInspect() {
+    VS::Input::buttonsPressed = kTriangle;
+    return DrawWhile(kInspect, kFrameLimit);
   }
 };
 }  // namespace
@@ -260,6 +319,23 @@ TEST_CASE("Framework status frames borrow fields their owners keep",
   // Defense reads this frame's press before its first call-out.
   VS::Input::buttonsPressed = kTriangle;
   CHECK(DispatchFixture::Run(9) == kWaitQuitBattle);
+}
+
+TEST_CASE("Framework status frames hand the State the menu fields it owns",
+          "[status-terminal][status-terminal-framework][F02682]") {
+  using Quit = QuitFixture;
+  Quit fixture;
+  const auto refused = st::RefusedLiveTerminalControllerCount();
+  REQUIRE(DispatchFixture::Run(3) == Quit::kInspect);
+  // An inspected limb clears the colour the screen opened with.
+  REQUIRE(DispatchFixture::Run(Quit::kInspect) == Quit::kInspect);
+  CHECK(fw::cursorColor == 0);
+  REQUIRE(fixture.QuitFromInspect() == Quit::kWaitQuitBattle);
+  REQUIRE(DispatchFixture::Run(Quit::kWaitQuitBattle) == Quit::kQuitBattle);
+  CHECK(fw::menuState.control.current_menu == Quit::kOpenStatus);
+  CHECK(fixture.DrawUntilExit(Quit::kQuitBattle, Quit::kFrameLimit));
+  CHECK(fw::menuState.control.current_menu == Quit::kBattleMenu);
+  CHECK(st::RefusedLiveTerminalControllerCount() == refused);
 }
 
 TEST_CASE("A main menu Status entry runs from the step its raise sets",

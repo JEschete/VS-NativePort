@@ -134,15 +134,15 @@ class ScreenHost final : public HostBase<StatusTerminalHost> {
   }
   std::optional<int> EquipmentList(int request) override {
     const auto refused = RefusedLiveTerminalControllerCount();
-    const int result = Invoke([this, request] {
-      if (framework_context != nullptr && equipment_detail_ != nullptr &&
-          equipment_list_ != nullptr) {
-        return LiveUpdateOwnedEquipmentList(
-            *framework_context, *equipment_list_, *equipment_detail_, frame,
-            view, request);
-      }
-      return LiveUpdateEquipmentList(request);
-    });
+    const int result =
+        framework_context != nullptr && equipment_detail_ != nullptr &&
+                equipment_list_ != nullptr
+            ? Nest([this, request] {
+                return LiveUpdateOwnedEquipmentList(
+                    *framework_context, *equipment_list_, *equipment_detail_,
+                    frame, view, request);
+              })
+            : Invoke([request] { return LiveUpdateEquipmentList(request); });
     return RefusedLiveTerminalControllerCount() == refused
                ? std::optional<int>{result}
                : std::nullopt;

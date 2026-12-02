@@ -80,7 +80,7 @@ class EquipmentHost final : public HostBase<EquipmentTerminalHost> {
     if (!Workspace()) {
       return false;
     }
-    Invoke([this, row] {
+    Nest([this, row] {
       if (framework_context != nullptr) {
         HoistOwnedEquipmentRow(*framework_context, row);
       } else {
@@ -97,7 +97,7 @@ class EquipmentHost final : public HostBase<EquipmentTerminalHost> {
                             .empty()) {
       return false;
     }
-    Invoke([this, row, pages] {
+    Nest([this, row, pages] {
       if (framework_context != nullptr) {
         InitializeOwnedDetailPanel(*framework_context, row, pages);
       } else {
@@ -145,7 +145,7 @@ class EquipmentHost final : public HostBase<EquipmentTerminalHost> {
                                            actor->weapon.grip.gem_slots)
             : part > static_cast<std::uint8_t>(actor->shield.base.gem_slots);
     auto* context = framework_context;
-    auto* row = Invoke([=] {
+    auto* row = Nest([=] {
       Framework::LiveItemRowsHost items(context);
       return equipment == kWeapon
                  ? SetWeaponComponentRow(items, part, actor->weapon, slide)
@@ -184,8 +184,7 @@ class EquipmentHost final : public HostBase<EquipmentTerminalHost> {
       return std::nullopt;
     }
     Framework::LiveItemRowsHost items(framework_context);
-    const auto text =
-        Invoke([&] { return Format(*actor, row, buffer, items); });
+    const auto text = Nest([&] { return Format(*actor, row, buffer, items); });
     if (!text.name || !text.description) {
       return std::nullopt;
     }
@@ -323,7 +322,7 @@ class EquipmentHost final : public HostBase<EquipmentTerminalHost> {
     if (!Workspace()) {
       return false;
     }
-    Invoke([this] {
+    Nest([this] {
       if (framework_context != nullptr) {
         ExitOwnedEquipmentDetails(*framework_context, true);
       } else {

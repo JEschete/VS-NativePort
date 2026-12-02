@@ -22,18 +22,19 @@ struct MenuRow;
 struct RowPlacement;
 struct RowText;
 
-// Around one typed framework operation on a screen's context while a call-out
-// scope has made the live variables current again: the State is loaded from
-// them before the operation and stored back after it, as a Live entry does.
-// For another State, or while the State is current, it does nothing.
-class LiveContextSync {
+// Around one call from a screen that runs on the framework context into copied
+// code that reads or writes the live variables (or enters a Live entry): the
+// State is stored into them before the call and loaded back after it. Without
+// a context, for another State, or while the live variables are already
+// current, it does nothing.
+class LiveCallOut {
  public:
-  explicit LiveContextSync(const Context& context);
-  ~LiveContextSync();
-  LiveContextSync(const LiveContextSync&) = delete;
-  LiveContextSync& operator=(const LiveContextSync&) = delete;
-  LiveContextSync(LiveContextSync&&) = delete;
-  LiveContextSync& operator=(LiveContextSync&&) = delete;
+  explicit LiveCallOut(const Context* context);
+  ~LiveCallOut();
+  LiveCallOut(const LiveCallOut&) = delete;
+  LiveCallOut& operator=(const LiveCallOut&) = delete;
+  LiveCallOut(LiveCallOut&&) = delete;
+  LiveCallOut& operator=(LiveCallOut&&) = delete;
 
  private:
   bool active_ = false;

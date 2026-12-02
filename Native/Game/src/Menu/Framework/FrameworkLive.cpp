@@ -1229,14 +1229,12 @@ class LiveHost final : public Host {
     current->step = entry_state;
     const Tables tables = LiveTables();
     Context context{.state = frameworkState, .host = *this, .tables = tables};
-    int result = 0;
-    {
-      const CallOutScope scope;
-      result = Status::LiveUpdateOwnedStatusTerminal(
-          context, current->screen, current->equipment_detail,
-          current->equipment_list, current->frame, current->view,
-          current->view_initialized, current->step);
-    }
+    // The screen runs on the State; its hosts open a LiveCallOut around each
+    // call into copied code.
+    const int result = Status::LiveUpdateOwnedStatusTerminal(
+        context, current->screen, current->equipment_detail,
+        current->equipment_list, current->frame, current->view,
+        current->view_initialized, current->step);
     SetSubmenuStep(state_index, result != 0 ? 0 : current->step);
     if (result != 0) {
       statusScreen.Destroy();
@@ -1670,21 +1668,22 @@ void CopyRotation(const Core::Math::Mat3& rotation, MATRIX& matrix) {
 }
 }  // namespace
 
-LiveContextSync::LiveContextSync(const Context& context) {
-  if (&context.state != &frameworkState || !liveVariablesCurrent) {
+LiveCallOut::LiveCallOut(const Context* context) {
+  if (context == nullptr || &context->state != &frameworkState ||
+      liveVariablesCurrent) {
     return;
   }
   active_ = true;
-  previous_ = std::exchange(liveVariablesCurrent, false);
-  Load();
+  previous_ = std::exchange(liveVariablesCurrent, true);
+  Store();
 }
 
-LiveContextSync::~LiveContextSync() {
+LiveCallOut::~LiveCallOut() {
   if (!active_) {
     return;
   }
   liveVariablesCurrent = previous_;
-  Store();
+  Load();
 }
 
 // BATTLE.PRG (5BF94.c).
