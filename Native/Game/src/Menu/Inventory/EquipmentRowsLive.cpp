@@ -180,17 +180,14 @@ class LiveRowsHost final : public EquipmentRowsHost {
   }
 };
 
-// vs_mainMenu_armor: Ashley's armor or the open container's.
+// The armor the menus show: Ashley's or the open container's.
 [[nodiscard]] std::span<const VS::Items::InventoryArmor> BoundArmor() {
-  const VS::Items::InventoryArmor* table = VS::Menu::Framework::armor;
-  if (table == nullptr) {
-    return {};
-  }
-  if (table == VS::Items::inventory.armor.data()) {
+  const Framework::ShownItems& shown = Framework::SessionShownItems();
+  if (shown.Shows(VS::Items::inventory)) {
     return VS::Items::inventory.armor;
   }
   if (VS::Menu::container::containerData != nullptr &&
-      table == VS::Menu::container::containerData->items.armor.data()) {
+      shown.Shows(VS::Menu::container::containerData->items)) {
     return VS::Menu::container::containerData->items.armor;
   }
   return {};

@@ -392,8 +392,8 @@ struct WorkshopChoicesFixture {
   VS::Menu::Framework::ItemNameRows saved_names =
       VS::Menu::Framework::ItemNames();
   std::uint16_t* saved_help = VS::Menu::Framework::itemHelp;
-  decltype(VS::Menu::Framework::shields) saved_shields =
-      VS::Menu::Framework::shields;
+  VS::Menu::Framework::ShownItems saved_shown =
+      VS::Menu::Framework::SessionShownItems();
   std::array<std::uint16_t, 2048> strings{};
   std::array<std::uint16_t, 16384> help{};
   char names[512][24]{};
@@ -412,7 +412,7 @@ struct WorkshopChoicesFixture {
     VS::Menu::Framework::itemHelp = help.data();
     VS::Menu::Framework::ItemNames() = names;
     VS::Menu::Framework::SessionWorkspace().row_types = types;
-    VS::Menu::Framework::shields = VS::Items::inventory.shields.data();
+    VS::Menu::Framework::SessionShownItems().Show(VS::Items::inventory);
     setup.session.state.combination.workshop = 6;
     VS::Items::inventoryIndices = {};
     FillParts();
@@ -427,7 +427,7 @@ struct WorkshopChoicesFixture {
     VS::Battle::stringContext = saved_context;
     VS::Menu::Framework::ItemNames() = saved_names;
     VS::Menu::Framework::itemHelp = saved_help;
-    VS::Menu::Framework::shields = saved_shields;
+    VS::Menu::Framework::SessionShownItems() = saved_shown;
   }
 
   void FillParts() {

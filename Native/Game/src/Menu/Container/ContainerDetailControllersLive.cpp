@@ -104,9 +104,8 @@ auto& Referenced(Table& table, ContainerSlot item) {
   return table[item.one_based - 1];
 }
 
-template <typename Record, typename Table>
-void RequireBound(const Record* bound, Table& current) {
-  if (bound != std::data(current)) {
+void RequireShown(const VS::Items::ContainerData& current) {
+  if (!Framework::SessionShownItems().Shows(current)) {
     Refuse("container detail bound table is not the current container");
   }
 }
@@ -203,9 +202,9 @@ void RequireGem(std::uint8_t reference) {
   if (reference == 0) {
     return;
   }
-  auto& table = Records().gems;
-  RequireBound(VS::Menu::Framework::gems, table);
-  (void)Referenced(table, {reference});
+  auto& records = Records();
+  RequireShown(records);
+  (void)Referenced(records.gems, {reference});
 }
 
 class LiveControllerWorld final : public ControllerWorld {
@@ -235,7 +234,7 @@ class LiveControllerWorld final : public ControllerWorld {
       case Category::kWeapon:
         if (item.one_based != 0) {
           auto& table = Records().weapons;
-          RequireBound(VS::Menu::Framework::weapons, table);
+          RequireShown(Records());
           if (Referenced(table, item).is_equipped != 0) {
             RequireAshleyStats();
           }
@@ -243,19 +242,19 @@ class LiveControllerWorld final : public ControllerWorld {
         Framework::SetLiveWeaponStats(item.one_based);
         break;
       case Category::kBlade:
-        RequireBound(VS::Menu::Framework::blades, Records().blades);
+        RequireShown(Records());
         (void)Referenced(Records().blades, item);
         Framework::SetLiveBladeStats(item.one_based);
         break;
       case Category::kGrip:
-        RequireBound(VS::Menu::Framework::grips, Records().grips);
+        RequireShown(Records());
         (void)Referenced(Records().grips, item);
         Framework::SetLiveGripStats(item.one_based);
         break;
       case Category::kShield:
         if (item.one_based != 0) {
           auto& table = Records().shields;
-          RequireBound(VS::Menu::Framework::shields, table);
+          RequireShown(Records());
           if (Referenced(table, item).is_equipped != 0) {
             RequireAshleyStats();
           }
@@ -266,7 +265,7 @@ class LiveControllerWorld final : public ControllerWorld {
         SetArmorStatistics(item);
         break;
       case Category::kGem:
-        RequireBound(VS::Menu::Framework::gems, Records().gems);
+        RequireShown(Records());
         (void)Referenced(Records().gems, item);
         Framework::SetLiveGemStats(item.one_based);
         break;
@@ -375,7 +374,7 @@ class LiveControllerWorld final : public ControllerWorld {
   }
   void SetArmorStatistics(ContainerSlot item) const {
     if (item.one_based != 0) {
-      RequireBound(VS::Menu::Framework::armor, Records().armor);
+      RequireShown(Records());
       const auto armor = Referenced(Records().armor, item);
       if (armor.limb >= 1 && armor.limb <= Items::kLimbCount) {
         RequireAshleyStats();
@@ -389,7 +388,7 @@ class LiveControllerWorld final : public ControllerWorld {
     char* const buffer = VS::Menu::Framework::SessionWorkspace().strings.data();
     switch (category_) {
       case Category::kWeapon:
-        RequireBound(VS::Menu::Framework::weapons, records.weapons);
+        RequireShown(records);
         Framework::FormatLiveInventoryWeaponRow(
             &Referenced(records.weapons, item), text.data(), &row_type, buffer);
         break;
@@ -402,7 +401,7 @@ class LiveControllerWorld final : public ControllerWorld {
                                      text.data(), &row_type, buffer);
         break;
       case Category::kShield:
-        RequireBound(VS::Menu::Framework::shields, records.shields);
+        RequireShown(records);
         Framework::FormatLiveInventoryShieldRow(
             &Referenced(records.shields, item), text.data(), &row_type, buffer);
         break;
@@ -419,15 +418,13 @@ class LiveControllerWorld final : public ControllerWorld {
     }
   }
   void RequireWeaponRow(int row, ContainerSlot item) const {
-    RequireBound(VS::Menu::Framework::weapons, Records().weapons);
+    RequireShown(Records());
     const auto weapon = Referenced(Records().weapons, item);
     if (row == 1) {
-      RequireBound(VS::Menu::Framework::blades, Records().blades);
       (void)Referenced(Records().blades, {weapon.blade});
       RequireText(true, true);
       return;
     }
-    RequireBound(VS::Menu::Framework::grips, Records().grips);
     const auto grip = Referenced(Records().grips, {weapon.grip});
     if (row == 2) {
       RequireText(false, true);
@@ -444,7 +441,7 @@ class LiveControllerWorld final : public ControllerWorld {
     }
   }
   void RequireShieldRow(int row, ContainerSlot item) const {
-    RequireBound(VS::Menu::Framework::shields, Records().shields);
+    RequireShown(Records());
     const auto shield = Referenced(Records().shields, item);
     if (row >= 1 && std::cmp_less_equal(row, Items::kWeaponGemCount) &&
         row - 1 < shield.base.gem_slots) {

@@ -23,6 +23,7 @@
 #include "Core/Memory/HeapLive.hpp"
 #include "Input/ControllerLiveState.hpp"
 #include "Items/InventoryLive.hpp"
+#include "Items/ItemRecords.hpp"
 #include "Legacy/Psx.hpp"
 #include "Menu/Framework/EquipmentDetailsLiveState.hpp"
 #include "Menu/Framework/Framework.hpp"
@@ -1012,7 +1013,7 @@ TEST_CASE("UpdateLiveEquipmentChoices refuses text outside the game heap",
 }
 
 struct LiveAccessoryFixture {
-  Restore<VS::Items::InventoryArmor*> saved_armor{VS::Menu::Framework::armor};
+  Restore<fw::ShownItems> saved_shown{fw::SessionShownItems()};
   Restore<VS::Items::InventoryContents> saved_inventory{VS::Items::inventory};
   Restore<fw::EquipmentDetailsState> saved_details{
       fw::SessionEquipmentDetails()};
@@ -1027,7 +1028,7 @@ TEST_CASE("SetLiveAccessoryPreviewStats spreads Ashley's accessory",
   accessory.classes[0] = 6;
   accessory.affinities[2] = -4;
   accessory.types[1] = -7;
-  VS::Menu::Framework::armor = VS::Items::inventory.armor.data();
+  fw::SessionShownItems().Show(VS::Items::inventory);
   inv::SetLiveAccessoryPreviewStats(2);
   CHECK(VS::Menu::Framework::SessionEquipmentDetails().stats[0] == 6);
   CHECK(VS::Menu::Framework::SessionEquipmentDetails().stats[8] == 6);
@@ -1041,12 +1042,12 @@ TEST_CASE("SetLiveAccessoryPreviewStats spreads Ashley's accessory",
 TEST_CASE("SetLiveAccessoryPreviewStats refuses an unbound armor table",
           "[equipment-rows-live]") {
   LiveAccessoryFixture fixture;
-  std::array<VS::Items::InventoryArmor, 4> foreign{};
-  VS::Menu::Framework::armor = foreign.data();
+  auto foreign = std::make_unique<VS::Items::ContainerData>();
+  fw::SessionShownItems().Show(*foreign);
   VS::Menu::Framework::SessionEquipmentDetails().subtype = 5;
   const std::uint64_t before = inv::LiveEquipmentRowsRefusalCount();
   inv::SetLiveAccessoryPreviewStats(1);
-  VS::Menu::Framework::armor = VS::Items::inventory.armor.data();
+  fw::SessionShownItems().Show(VS::Items::inventory);
   inv::SetLiveAccessoryPreviewStats(17);
   CHECK(inv::LiveEquipmentRowsRefusalCount() == before + 2);
   CHECK(VS::Menu::Framework::SessionEquipmentDetails().subtype == 5);

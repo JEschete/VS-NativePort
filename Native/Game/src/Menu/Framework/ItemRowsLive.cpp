@@ -155,17 +155,24 @@ void Warn(std::string_view what) {
   return empty.data();
 }
 
-// The record a 1-based reference names in the bound table: Ashley's
-// inventory's or the open container's, told apart by address (the only
-// tables the menus bind).
+[[nodiscard]] VS::Items::ContainerData* OpenContainer() {
+  return VS::Menu::container::containerData == nullptr
+             ? nullptr
+             : &VS::Menu::container::containerData->items;
+}
+
+// The record a 1-based reference names in the shown table: Ashley's
+// inventory's or the open container's.
 template <typename Record>
 [[nodiscard]] std::optional<Record> Referenced(
-    const Record* table, std::span<const Record> inventory,
-    std::span<const Record> container, int reference) {
+    std::span<const Record> inventory, std::span<const Record> container,
+    int reference) {
+  const ShownItems& shown = SessionShownItems();
+  const VS::Items::ContainerData* open = OpenContainer();
   std::span<const Record> bound;
-  if (table != nullptr && table == inventory.data()) {
+  if (shown.Shows(VS::Items::inventory)) {
     bound = inventory;
-  } else if (table != nullptr && table == container.data()) {
+  } else if (open != nullptr && shown.Shows(*open)) {
     bound = container;
   } else {
     Warn(
@@ -179,12 +186,6 @@ template <typename Record>
     return std::nullopt;
   }
   return *record;
-}
-
-[[nodiscard]] VS::Items::ContainerData* OpenContainer() {
-  return VS::Menu::container::containerData == nullptr
-             ? nullptr
-             : &VS::Menu::container::containerData->items;
 }
 
 template <typename Record, std::size_t Count>
@@ -338,7 +339,7 @@ void LiveItemRowsHost::SetStringArgument(std::size_t slot,
 std::optional<Items::WeaponLoadout> LiveItemRowsHost::InventoryWeaponLoadout(
     const Items::InventoryWeapon& weapon) {
   VS::Items::WeaponLoadout loadout{};
-  if (VS::Menu::Framework::weapons == VS::Items::inventory.weapons.data()) {
+  if (SessionShownItems().Shows(VS::Items::inventory)) {
     Items::LoadLiveInventoryWeaponStats(&loadout, &weapon);
   } else if (VS::Items::ContainerData* container = OpenContainer()) {
     VS::Menu::container::BuildLiveWeaponStats(&loadout, &weapon, container);
@@ -351,7 +352,7 @@ std::optional<Items::WeaponLoadout> LiveItemRowsHost::InventoryWeaponLoadout(
 std::optional<Items::ShieldLoadout> LiveItemRowsHost::InventoryShieldLoadout(
     const Items::InventoryShield& shield) {
   VS::Items::ShieldLoadout loadout{};
-  if (VS::Menu::Framework::shields == VS::Items::inventory.shields.data()) {
+  if (SessionShownItems().Shows(VS::Items::inventory)) {
     Items::LoadLiveInventoryShieldStats(&loadout, &shield);
   } else if (VS::Items::ContainerData* container = OpenContainer()) {
     VS::Menu::container::BuildLiveShieldStats(&loadout, &shield, container);
@@ -363,37 +364,37 @@ std::optional<Items::ShieldLoadout> LiveItemRowsHost::InventoryShieldLoadout(
 
 std::optional<Items::InventoryWeapon> LiveItemRowsHost::Weapon(int reference) {
   return Referenced<VS::Items::InventoryWeapon>(
-      VS::Menu::Framework::weapons, VS::Items::inventory.weapons,
+      VS::Items::inventory.weapons,
       ContainerTable(&VS::Items::ContainerData::weapons), reference);
 }
 
 std::optional<Items::InventoryBlade> LiveItemRowsHost::Blade(int reference) {
   return Referenced<VS::Items::InventoryBlade>(
-      VS::Menu::Framework::blades, VS::Items::inventory.blades,
+      VS::Items::inventory.blades,
       ContainerTable(&VS::Items::ContainerData::blades), reference);
 }
 
 std::optional<Items::InventoryGrip> LiveItemRowsHost::Grip(int reference) {
   return Referenced<VS::Items::InventoryGrip>(
-      VS::Menu::Framework::grips, VS::Items::inventory.grips,
+      VS::Items::inventory.grips,
       ContainerTable(&VS::Items::ContainerData::grips), reference);
 }
 
 std::optional<Items::InventoryShield> LiveItemRowsHost::Shield(int reference) {
   return Referenced<VS::Items::InventoryShield>(
-      VS::Menu::Framework::shields, VS::Items::inventory.shields,
+      VS::Items::inventory.shields,
       ContainerTable(&VS::Items::ContainerData::shields), reference);
 }
 
 std::optional<Items::InventoryArmor> LiveItemRowsHost::Armor(int reference) {
   return Referenced<VS::Items::InventoryArmor>(
-      VS::Menu::Framework::armor, VS::Items::inventory.armor,
+      VS::Items::inventory.armor,
       ContainerTable(&VS::Items::ContainerData::armor), reference);
 }
 
 std::optional<Items::InventoryGem> LiveItemRowsHost::Gem(int reference) {
   return Referenced<VS::Items::InventoryGem>(
-      VS::Menu::Framework::gems, VS::Items::inventory.gems,
+      VS::Items::inventory.gems,
       ContainerTable(&VS::Items::ContainerData::gems), reference);
 }
 

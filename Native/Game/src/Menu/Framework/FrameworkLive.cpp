@@ -1147,13 +1147,7 @@ class LiveHost final : public Host {
   }
 
   void BindInventoryViews() override {
-    VS::Items::InventoryContents& inventory = VS::Items::inventory;
-    VS::Menu::Framework::weapons = inventory.weapons.data();
-    VS::Menu::Framework::blades = inventory.blades.data();
-    VS::Menu::Framework::grips = inventory.grips.data();
-    VS::Menu::Framework::shields = inventory.shields.data();
-    VS::Menu::Framework::armor = inventory.armor.data();
-    VS::Menu::Framework::gems = inventory.gems.data();
+    SessionShownItems().Show(VS::Items::inventory);
   }
 
   void UpdateStatPanels() override {

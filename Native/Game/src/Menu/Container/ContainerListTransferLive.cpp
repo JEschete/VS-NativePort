@@ -367,12 +367,7 @@ class LiveTransferWorld final : public TransferWorld {
   void PublishActiveRecords() override {
     auto* const container = containerData;
     if (container == nullptr) Refuse("missing active container");
-    VS::Menu::Framework::weapons = container->items.weapons.data();
-    VS::Menu::Framework::blades = container->items.blades.data();
-    VS::Menu::Framework::grips = container->items.grips.data();
-    VS::Menu::Framework::shields = container->items.shields.data();
-    VS::Menu::Framework::armor = container->items.armor.data();
-    VS::Menu::Framework::gems = container->items.gems.data();
+    VS::Menu::Framework::SessionShownItems().Show(container->items);
   }
   void StoreContainerSnapshot() override {
     auto& storage = Storage();

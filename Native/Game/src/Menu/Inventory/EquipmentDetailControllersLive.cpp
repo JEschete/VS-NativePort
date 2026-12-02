@@ -68,10 +68,8 @@ Record& Referenced(std::array<Record, Count>& table, std::uint32_t reference) {
   return table[reference - 1];
 }
 
-template <typename Record, std::size_t Count>
-void RequireBoundTable(const Record* bound,
-                       const std::array<Record, Count>& table) {
-  if (bound != table.data()) {
+void RequireInventoryShown() {
+  if (!VS::Menu::Framework::SessionShownItems().Shows(VS::Items::inventory)) {
     Refuse("equipment table is not the current inventory");
   }
 }
@@ -92,13 +90,12 @@ void RequireGem(std::uint8_t reference) {
   if (reference == 0) {
     return;
   }
-  RequireBoundTable(VS::Menu::Framework::gems, VS::Items::inventory.gems);
+  RequireInventoryShown();
   (void)Referenced(VS::Items::inventory.gems, reference);
 }
 
 void RequireWeaponParts(const VS::Items::InventoryWeapon& weapon) {
-  RequireBoundTable(VS::Menu::Framework::blades, VS::Items::inventory.blades);
-  RequireBoundTable(VS::Menu::Framework::grips, VS::Items::inventory.grips);
+  RequireInventoryShown();
   (void)Referenced(VS::Items::inventory.blades, weapon.blade);
   (void)Referenced(VS::Items::inventory.grips, weapon.grip);
   for (std::size_t gem = 0; gem < Items::kWeaponGemCount; ++gem) {
@@ -151,8 +148,7 @@ class LiveWorld final : public LiveDetailWorld<EquipmentDetailWorld> {
     switch (category_) {
       case Category::kWeapon:
         if (reference != 0) {
-          RequireBoundTable(VS::Menu::Framework::weapons,
-                            VS::Items::inventory.weapons);
+          RequireInventoryShown();
           const auto& weapon =
               Referenced(VS::Items::inventory.weapons, reference);
           if (weapon.is_equipped != 0) {
@@ -164,21 +160,18 @@ class LiveWorld final : public LiveDetailWorld<EquipmentDetailWorld> {
         Framework::SetLiveWeaponStats(reference);
         break;
       case Category::kBlade:
-        RequireBoundTable(VS::Menu::Framework::blades,
-                          VS::Items::inventory.blades);
+        RequireInventoryShown();
         (void)Referenced(VS::Items::inventory.blades, reference);
         Framework::SetLiveBladeStats(reference);
         break;
       case Category::kGrip:
-        RequireBoundTable(VS::Menu::Framework::grips,
-                          VS::Items::inventory.grips);
+        RequireInventoryShown();
         (void)Referenced(VS::Items::inventory.grips, reference);
         Framework::SetLiveGripStats(reference);
         break;
       case Category::kShield:
         if (reference != 0) {
-          RequireBoundTable(VS::Menu::Framework::shields,
-                            VS::Items::inventory.shields);
+          RequireInventoryShown();
           const auto& shield =
               Referenced(VS::Items::inventory.shields, reference);
           if (shield.is_equipped != 0) {
@@ -233,8 +226,7 @@ class LiveWorld final : public LiveDetailWorld<EquipmentDetailWorld> {
     switch (category_) {
       case Category::kWeapon: {
         auto& weapon = Referenced(VS::Items::inventory.weapons, slot.one_based);
-        RequireBoundTable(VS::Menu::Framework::weapons,
-                          VS::Items::inventory.weapons);
+        RequireInventoryShown();
         RequireWeaponParts(weapon);
         weapon_name = weapon.name;
         Framework::FormatLiveInventoryWeaponRow(&weapon, text.data(), &row_type,
@@ -253,8 +245,7 @@ class LiveWorld final : public LiveDetailWorld<EquipmentDetailWorld> {
         break;
       case Category::kShield: {
         auto& shield = Referenced(VS::Items::inventory.shields, slot.one_based);
-        RequireBoundTable(VS::Menu::Framework::shields,
-                          VS::Items::inventory.shields);
+        RequireInventoryShown();
         for (std::size_t gem = 0; gem < Items::kWeaponGemCount; ++gem) {
           RequireGem(shield.gems[gem]);
         }
@@ -312,18 +303,16 @@ class LiveWorld final : public LiveDetailWorld<EquipmentDetailWorld> {
     }
   }
   void RequireWeaponRow(int row, InventorySlot slot) const {
-    RequireBoundTable(VS::Menu::Framework::weapons,
-                      VS::Items::inventory.weapons);
+    RequireInventoryShown();
     const auto& weapon =
         Referenced(VS::Items::inventory.weapons, slot.one_based);
     if (row == 1) {
-      RequireBoundTable(VS::Menu::Framework::blades,
-                        VS::Items::inventory.blades);
+      RequireInventoryShown();
       (void)Referenced(VS::Items::inventory.blades, weapon.blade);
       RequireText(true, true);
       return;
     }
-    RequireBoundTable(VS::Menu::Framework::grips, VS::Items::inventory.grips);
+    RequireInventoryShown();
     const auto& grip = Referenced(VS::Items::inventory.grips, weapon.grip);
     if (row == 2) {
       RequireText(false, true);
@@ -335,8 +324,7 @@ class LiveWorld final : public LiveDetailWorld<EquipmentDetailWorld> {
     }
   }
   void RequireShieldRow(int row, InventorySlot slot) const {
-    RequireBoundTable(VS::Menu::Framework::shields,
-                      VS::Items::inventory.shields);
+    RequireInventoryShown();
     const auto& shield =
         Referenced(VS::Items::inventory.shields, slot.one_based);
     if (row >= 1 && row <= kLastShieldGemRow &&

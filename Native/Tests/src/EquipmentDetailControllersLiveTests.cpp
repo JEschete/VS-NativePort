@@ -79,7 +79,6 @@ TEST_CASE("F02577 live grip stats are type-only without requiring gem owners",
           "[equipment-detail-controllers-live][F02577]") {
   LiveFixture fixture;
   fixture.AddParts();
-  VS::Menu::Framework::gems = nullptr;
   fixture.Open(inventory::UpdateLiveGripDetails);
   CHECK(VS::Menu::Framework::SessionEquipmentDetails().subtype == 4);
   CHECK(VS::Menu::Framework::SessionEquipmentDetails().enabled_pages == 4);

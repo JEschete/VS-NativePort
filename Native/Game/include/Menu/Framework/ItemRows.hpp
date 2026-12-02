@@ -117,8 +117,8 @@ class ItemTextHost {
   virtual void SetStringArgument(std::size_t slot,
                                  std::span<const std::uint8_t> text) = 0;
   // vs_battle_applyWeapon over Ashley's inventory or the container's
-  // _initUiWeapon, by the table vs_mainMenu_weapons points at; nothing when
-  // neither applies.
+  // _initUiWeapon, by whose tables the menus show; nothing when neither
+  // applies.
   [[nodiscard]] virtual std::optional<Items::WeaponLoadout>
   InventoryWeaponLoadout(const Items::InventoryWeapon& weapon) = 0;
   [[nodiscard]] virtual std::optional<Items::ShieldLoadout>

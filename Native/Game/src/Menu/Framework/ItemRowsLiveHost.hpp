@@ -16,9 +16,9 @@
 namespace VS::Menu::Framework {
 struct Context;
 
-// ItemRowsHost over the item texts (ItemRowsLiveState.hpp), the tables
-// vs_mainMenu_weapons .. vs_mainMenu_gems point at (Ashley's inventory or the
-// open container), vs_battle_stringContext, vs_battle_stringBuf and the menu
+// ItemRowsHost over the item texts (ItemRowsLiveState.hpp), the item tables
+// the session shows (SessionShownItems: Ashley's inventory's or the open
+// container's), vs_battle_stringContext, vs_battle_stringBuf and the menu
 // rows. A Context routes string-buffer access and row writes through its host;
 // legacy callers use the compatibility globals. Refusals are logged on the
 // "menu.framework" channel.

@@ -47,12 +47,7 @@ struct ContainerLiveFixture : item_detail_tests::DispatchLiveFixture {
 
   static void Bind(VS::Items::Container& owner) {
     VS::Menu::container::containerData = &owner;
-    VS::Menu::Framework::weapons = owner.items.weapons.data();
-    VS::Menu::Framework::blades = owner.items.blades.data();
-    VS::Menu::Framework::grips = owner.items.grips.data();
-    VS::Menu::Framework::shields = owner.items.shields.data();
-    VS::Menu::Framework::armor = owner.items.armor.data();
-    VS::Menu::Framework::gems = owner.items.gems.data();
+    VS::Menu::Framework::SessionShownItems().Show(owner.items);
   }
   void AddContainerWeapon() {
     AddWeapon();

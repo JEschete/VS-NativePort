@@ -20,12 +20,35 @@ namespace VS::Menu::Framework {
 // decomp: vs_mainMenu_weapons .. vs_mainMenu_armor (MENU/MAINMENU.PRG
 // src/MENU/MAINMENU.PRG/C48.c:47): the item tables the menus show, Ashley's
 // inventory's or the open container's.
-extern VS::Items::InventoryWeapon* weapons;
-extern VS::Items::InventoryBlade* blades;
-extern VS::Items::InventoryGrip* grips;
-extern VS::Items::InventoryShield* shields;
-extern VS::Items::InventoryArmor* armor;
-extern VS::Items::InventoryGem* gems;
+// The original pointed six variables at one owner's tables; this records the
+// owner. MAINMENU.PRG shows the inventory when it starts and the container
+// menu shows its container; nothing is shown before either.
+class ShownItems {
+ public:
+  void Show(VS::Items::InventoryContents& inventory) noexcept {
+    inventory_ = &inventory;
+    container_ = nullptr;
+  }
+  void Show(VS::Items::ContainerData& container) noexcept {
+    inventory_ = nullptr;
+    container_ = &container;
+  }
+  [[nodiscard]] bool Shows(
+      const VS::Items::InventoryContents& inventory) const noexcept {
+    return inventory_ == &inventory;
+  }
+  [[nodiscard]] bool Shows(
+      const VS::Items::ContainerData& container) const noexcept {
+    return container_ == &container;
+  }
+
+ private:
+  const VS::Items::InventoryContents* inventory_ = nullptr;
+  const VS::Items::ContainerData* container_ = nullptr;
+};
+// The session's shown item tables; they last, like the original variables,
+// for the session.
+[[nodiscard]] ShownItems& SessionShownItems();
 // decomp: vs_mainMenu_statusViewCursorPositions (MENU/MAINMENU.PRG
 // src/MENU/MAINMENU.PRG/2D10.c:832): vs_getXY words.
 // MAINMENU.PRG program state (Framework/Program.hpp), which its reload

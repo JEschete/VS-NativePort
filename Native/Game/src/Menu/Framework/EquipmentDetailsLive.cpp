@@ -49,6 +49,9 @@ constexpr int kPageSoundEffect = 0x7E;
 // The details the menus fill and read, kept for the session like the
 // MAINMENU.PRG variables they replace.
 EquipmentDetailsState sessionDetails;
+// The item tables the menus show, kept for the session like the six
+// MAINMENU.PRG pointers it replaces.
+ShownItems sessionShownItems;
 
 // The screen's cursor, panels and bars with the status view tables, which
 // were module statics: MAINMENU.PRG program state, which its reload restores
@@ -288,6 +291,8 @@ void LiveCall(Body body) {
 
 EquipmentDetailsState& SessionEquipmentDetails() { return sessionDetails; }
 
+ShownItems& SessionShownItems() { return sessionShownItems; }
+
 void ResetLiveEquipmentStats() {
   LiveCall([](EquipmentDetailsContext& ctx) {
     ResetEquipmentStats(ctx.state, ctx.display);
@@ -503,11 +508,3 @@ StatusViewNavigation& StatusViewNavigationTable() {
   return LiveDetailsDisplay().navigation;
 }
 }  // namespace VS::Menu::Framework
-
-// decomp: vs_mainMenu_weapons .. vs_mainMenu_gems (MENU/MAINMENU.PRG)
-VS::Items::InventoryWeapon* VS::Menu::Framework::weapons;
-VS::Items::InventoryBlade* VS::Menu::Framework::blades;
-VS::Items::InventoryGrip* VS::Menu::Framework::grips;
-VS::Items::InventoryShield* VS::Menu::Framework::shields;
-VS::Items::InventoryArmor* VS::Menu::Framework::armor;
-VS::Items::InventoryGem* VS::Menu::Framework::gems;

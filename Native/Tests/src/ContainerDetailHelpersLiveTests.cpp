@@ -172,8 +172,8 @@ TEST_CASE("F02925 actual item-row host reloads its current container owner",
           "[container-detail-helpers-live][F02925]") {
   LiveFixture fixture;
   fixture.AddContainerWeapon();
-  VS::Menu::Framework::weapons =
-      fixture.containers.storage->container.items.weapons.data();
+  VS::Menu::Framework::SessionShownItems().Show(
+      fixture.containers.storage->container.items);
   fw::LiveItemRowsHost host;
   auto loadout = host.InventoryWeaponLoadout(samples::kWeapon);
   if (!loadout) {
@@ -234,7 +234,7 @@ TEST_CASE("F02926 actual item-row host uses flagged container gem records",
   LiveFixture fixture;
   auto& owner = fixture.containers.storage->container.items;
   owner.gems[samples::kFlaggedGemIndex] = samples::kShieldGem;
-  VS::Menu::Framework::shields = owner.shields.data();
+  VS::Menu::Framework::SessionShownItems().Show(owner);
   fw::LiveItemRowsHost host;
   const auto loadout = host.InventoryShieldLoadout(samples::kShield);
   if (!loadout) {

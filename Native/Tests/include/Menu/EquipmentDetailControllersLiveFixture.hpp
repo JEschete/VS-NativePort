@@ -149,17 +149,8 @@ struct LiveFixture {
       VS::Menu::Inventory::selectedItemCategoryIconOnTop};
   ValueRestore<fw::EquipmentDetailsState> saved_details{
       fw::SessionEquipmentDetails()};
-  ValueRestore<VS::Items::InventoryWeapon*> saved_weapons{
-      VS::Menu::Framework::weapons};
-  ValueRestore<VS::Items::InventoryBlade*> saved_blades{
-      VS::Menu::Framework::blades};
-  ValueRestore<VS::Items::InventoryGrip*> saved_grips{
-      VS::Menu::Framework::grips};
-  ValueRestore<VS::Items::InventoryShield*> saved_shields{
-      VS::Menu::Framework::shields};
-  ValueRestore<VS::Items::InventoryArmor*> saved_armor{
-      VS::Menu::Framework::armor};
-  ValueRestore<VS::Items::InventoryGem*> saved_gems{VS::Menu::Framework::gems};
+  ValueRestore<VS::Menu::Framework::ShownItems> saved_shown{
+      VS::Menu::Framework::SessionShownItems()};
   ValueRestore<std::uint16_t*> saved_help{VS::Menu::Framework::itemHelp};
   ValueRestore<VS::Menu::Framework::ItemNameRows> saved_names{
       VS::Menu::Framework::ItemNames()};
@@ -238,12 +229,7 @@ struct LiveFixture {
     VS::Menu::Framework::SessionWorkspace().rows = rows;
     VS::Items::inventory = {};
     VS::Items::inventoryIndices = {};
-    VS::Menu::Framework::weapons = VS::Items::inventory.weapons.data();
-    VS::Menu::Framework::blades = VS::Items::inventory.blades.data();
-    VS::Menu::Framework::grips = VS::Items::inventory.grips.data();
-    VS::Menu::Framework::shields = VS::Items::inventory.shields.data();
-    VS::Menu::Framework::armor = VS::Items::inventory.armor.data();
-    VS::Menu::Framework::gems = VS::Items::inventory.gems.data();
+    VS::Menu::Framework::SessionShownItems().Show(VS::Items::inventory);
     const std::array<std::uint8_t*, kIndexedCategories> orders{
         VS::Items::inventoryIndices.weapons.data(),
         VS::Items::inventoryIndices.blades.data(),

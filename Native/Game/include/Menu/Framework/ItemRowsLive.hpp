@@ -3,11 +3,11 @@
 // Hand-maintained (tools/port/owned.csv).
 
 // Binds the item rows (ItemRows.hpp) to their texts (ItemRowsLiveState.hpp),
-// the inventory and container tables the menus show (vs_mainMenu_weapons ..
-// vs_mainMenu_gems), the battle string context, vs_battle_stringBuf, the menu
-// rows and the disc queue, in the shapes the copied menus call. A null record
-// or text array, a reference outside the bound table and a table that is
-// neither the inventory's nor the container's are refused and reported.
+// the inventory's or container's tables the menus show, the battle string
+// context, vs_battle_stringBuf, the menu rows and the disc queue, in the shapes
+// the copied menus call. A null record or text array, a reference outside the
+// shown table and tables shown from neither the inventory nor the open
+// container are refused and reported.
 namespace VS::Menu::Framework {
 struct MenuRow;
 struct TextRef;

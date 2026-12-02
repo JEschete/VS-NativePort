@@ -68,10 +68,8 @@ Record& Referenced(std::array<Record, Count>& table, InventorySlot slot) {
   return table[slot.one_based - 1];
 }
 
-template <typename Record, std::size_t Count>
-void RequireBoundTable(const Record* bound,
-                       const std::array<Record, Count>& table) {
-  if (bound != table.data()) {
+void RequireInventoryShown() {
+  if (!VS::Menu::Framework::SessionShownItems().Shows(VS::Items::inventory)) {
     Refuse("item detail table is not the current inventory");
   }
 }
@@ -159,8 +157,7 @@ class LiveItemWorld final : public LiveDetailWorld<ItemDetailWorld> {
   void SetStatistics(InventorySlot slot) override {
     if (category_ == Category::kArmor) {
       if (slot.one_based != 0) {
-        RequireBoundTable(VS::Menu::Framework::armor,
-                          VS::Items::inventory.armor);
+        RequireInventoryShown();
         const auto armor = Referenced(VS::Items::inventory.armor, slot);
         if (armor.limb >= 1 && armor.limb <= Items::kLimbCount &&
             (VS::Battle::characterState == nullptr ||
@@ -170,7 +167,7 @@ class LiveItemWorld final : public LiveDetailWorld<ItemDetailWorld> {
       }
       Framework::SetLiveArmorStats(slot.one_based);
     } else {
-      RequireBoundTable(VS::Menu::Framework::gems, VS::Items::inventory.gems);
+      RequireInventoryShown();
       (void)Referenced(VS::Items::inventory.gems, slot);
       Framework::SetLiveGemStats(slot.one_based);
     }
