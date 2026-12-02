@@ -237,7 +237,6 @@ def needs_c_headers(project: str, path: str) -> bool:
             or project == "VS.CombatLab"
             or project == "VS.Game" and path in (
                 r"src\Battle\Ai\RoomState.cpp",
-                r"src\Boot\OverlayReset.cpp",
                 r"src\Boot\PlayerSettings.cpp",
                 r"src\Boot\Encounter.cpp",
                 r"src\Diagnostics\PlayerObservation.cpp",

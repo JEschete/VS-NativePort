@@ -18,7 +18,6 @@
 #include "Battle/Feedback.hpp"
 #include "Battle/Hud.hpp"
 #include "Battle/StatusEffects.hpp"
-#include "Boot/OverlayReset.hpp"
 #include "Boot/SessionLive.hpp"
 #include "Content/CdDriveLive.hpp"
 #include "Content/DataStore.hpp"

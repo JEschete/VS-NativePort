@@ -1050,12 +1050,6 @@
     <ClCompile Include="src\Boot\ModulePointers.cpp">
       <Filter>src\Boot</Filter>
     </ClCompile>
-    <ClCompile Include="src\Boot\OverlayReset.cpp">
-      <Filter>src\Boot</Filter>
-    </ClCompile>
-    <ClInclude Include="src\Boot\OverlayReset.hpp">
-      <Filter>src\Boot</Filter>
-    </ClInclude>
     <ClCompile Include="src\Boot\PlayerSettings.cpp">
       <Filter>src\Boot</Filter>
     </ClCompile>

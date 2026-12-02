@@ -112,11 +112,8 @@ class LiveTransitionHost final : public DetailTransitionHost {
 // decomp: updateEquipmentDetailSelection (src/MENU/MENU4.PRG/120.c:466; was
 // _updateEquipmentDetailSelection)
 int NavigateLiveDetailElements(unsigned int selected, int flags) {
-  Framework::StatusViewNavigation links{};
-  for (std::size_t row = 0; row < links.size(); ++row) {
-    std::ranges::copy(VS::Menu::Framework::statusViewNavigationMap[row],
-                      links[row].begin());
-  }
+  const Framework::StatusViewNavigation links =
+      VS::Menu::Framework::StatusViewNavigationTable();
   const auto result = NavigateDetailElements(
       {.selected = selected,
        .flags = static_cast<std::uint32_t>(flags),

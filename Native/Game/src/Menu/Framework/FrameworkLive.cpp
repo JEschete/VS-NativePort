@@ -32,7 +32,6 @@
 #include "Battle/Sphere.hpp"
 #include "Battle/TargetingState.hpp"
 #include "Battle/TextBoxes.hpp"
-#include "Boot/OverlayReset.hpp"
 #include "Boot/SessionLive.hpp"
 #include "Content/ActorAssetsLive.hpp"
 #include "Content/CdDriveLive.hpp"
@@ -247,11 +246,15 @@ constexpr std::array<std::uint32_t, kSubmenuStateCount> kMenuFiles = {
 
 State frameworkState;
 
-// The item lists' blocks and their entry counts.
-std::array<TrackedItems, 2> trackedItems{};
+// The item lists' blocks and their entry counts, MAINMENU.PRG program state:
+// its reload drops both lists' pointers without freeing them (Program.hpp).
+struct TrackedItemLists {
+  static constexpr ProgramSet kPrograms{MenuProgram::kMainMenu};
+  std::array<TrackedItems, 2> lists{};
+};
 
 [[nodiscard]] TrackedItems& Tracked(ItemList list) {
-  return trackedItems[static_cast<std::size_t>(list)];
+  return ProgramState<TrackedItemLists>().lists[static_cast<std::size_t>(list)];
 }
 
 [[noreturn]] void RefuseScreenRelease(std::string_view message) {
@@ -855,13 +858,9 @@ class LiveHost final : public Host {
 
   void ForgetOverlayLoad() override { overlayRequest = nullptr; }
 
-  // The other MAINMENU.PRG files' statics; the original dropped both lists'
-  // pointers without freeing them.
+  // MAINMENU.PRG's other files' state (Program.hpp).
   void ResetMainMenuOverlay() override {
-    trackedItems = {};
-    VS::Boot::ResetMainMenuStatics();
-    ResetLiveItemRowsStatics();
-    ResetLiveEquipmentDetailsStatics();
+    EndProgramState(MenuProgram::kMainMenu);
   }
 
   bool ReleaseBackgroundBuffer() override {
@@ -1281,7 +1280,7 @@ class LiveHost final : public Host {
   int FrameBufferIndex() override { return VS::Render::frameBuf; }
 
   bool TabArrowsFrozen() override {
-    return VS::Menu::Inventory::freezeTabArrows != 0;
+    return VS::Menu::Inventory::FreezeTabArrows() != 0;
   }
 
   AshleyPreviewState AshleyPreview() override {
@@ -2015,6 +2014,6 @@ void ShowLiveSecondaryTitle(char* text) {
 
 void ResetLiveMainMenuStatics() {
   frameworkState.main_menu = {};
-  trackedItems = {};
+  ProgramState<TrackedItemLists>() = {};
 }
 }  // namespace VS::Menu::Framework

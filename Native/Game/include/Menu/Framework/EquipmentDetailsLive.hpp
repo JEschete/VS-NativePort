@@ -47,9 +47,4 @@ void PopulateLiveAccessoryStats(
 void PopulateLiveBladeStats(const VS::Items::WeaponLoadout* weapon);
 void PopulateLiveGripStats(const VS::Items::EquipmentPart* grip);
 void PopulateLiveGemStats(const VS::Items::EquipmentPart* gem);
-
-// MAINMENU.PRG reloads restore the module image values of the screen's
-// statics (the DP/PP bars, the cursor and the panels' slides); the shared
-// variables are not reset.
-void ResetLiveEquipmentDetailsStatics();
 }  // namespace VS::Menu::Framework

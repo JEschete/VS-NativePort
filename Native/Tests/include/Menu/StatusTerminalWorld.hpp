@@ -99,7 +99,7 @@ class World final : public status::EquipmentTerminalHost,
       animation[index] = static_cast<std::uint8_t>(index < 10 ? index + 1 : 10);
     }
     for (std::size_t index = 0; index < cursors.size(); ++index) {
-      cursors[index] = static_cast<std::int32_t>(0x10000 + index * 0x10007);
+      cursors[index] = static_cast<std::uint32_t>(0x10000 + index * 0x10007);
     }
     for (std::size_t index = 0; index < status_text.size(); ++index) {
       status_text[index] = MakeText(seed, index);
@@ -140,7 +140,7 @@ class World final : public status::EquipmentTerminalHost,
   std::array<fw::MenuRow, fw::kRowCount> rows{};
   std::array<std::uint8_t, 36> offsets{};
   std::array<std::uint8_t, 244> animation{};
-  std::array<std::int32_t, 21> cursors{};
+  std::array<std::uint32_t, 21> cursors{};
   std::array<std::uint8_t, 96> description{};
   std::array<std::uint32_t, 9> row_flags{};
   std::array<Text, kStatusEntries> status_text{};

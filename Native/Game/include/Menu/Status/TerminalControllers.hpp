@@ -70,7 +70,7 @@ struct TerminalFrame {
 struct TerminalTables {
   std::span<const std::uint8_t> row_offsets;
   std::span<const std::uint8_t> animation_indices;
-  std::span<const std::int32_t> detail_cursor_positions;
+  std::span<const std::uint32_t> detail_cursor_positions;
 };
 
 // All byte fields are LBU/SB in the original, including declarations spelled

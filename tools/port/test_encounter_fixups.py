@@ -5342,9 +5342,7 @@ VS::Core::Memory::CopyAlignedWords(s1, VS::Field::gimmickInstances[arg0->dataAdd
         pointers = (root / "Native/Game/src/Boot/ModulePointers.cpp").read_text()
         self.assertNotIn("Results::", pointers)
         # A MENUF reload ends the screen, releasing its load owners, instead of resetting module state.
-        reset = (root / "Native/Game/src/Boot/OverlayReset.cpp").read_text()
-        self.assertNotIn("ResetMenufStatics", reset)
-        self.assertNotIn("Menu/Results/", reset)
+        self.assertFalse((root / "Native/Game/src/Boot/OverlayReset.cpp").exists())
         self.assertIn("if(!Results::CleanupLiveResultsResources(screen.resources)){", compact)
         self.assertIn("if(owner.Program()==*program){owner.Destroy();}", compact)
 
@@ -5371,9 +5369,7 @@ VS::Core::Memory::CopyAlignedWords(s1, VS::Field::gimmickInstances[arg0->dataAdd
             self.assertNotIn(retired, state, retired)
         pointers = (root / "Native/Game/src/Boot/ModulePointers.cpp").read_text()
         self.assertNotIn("BattleAbilities::", pointers)
-        reset = (root / "Native/Game/src/Boot/OverlayReset.cpp").read_text()
-        self.assertNotIn("ResetMenu2Statics", reset)
-        self.assertNotIn("BattleAbilities", reset)
+        self.assertFalse((root / "Native/Game/src/Boot/OverlayReset.cpp").exists())
 
     def test_encounter_trace_uses_action_actor_not_targeting_mode(self):
         root = Path(__file__).resolve().parents[2]

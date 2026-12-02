@@ -19,14 +19,12 @@ values for the whole run.
 - Scale: 1,296 `state` globals live in reloadable modules (MENU 775, BATTLE 356, TITLE 76, EFFECT 47, ENDING 32).
   285 of them have an initial value (MENU 274, TITLE 8).
 
-**How:** the copy tool generates the reset. Initialised statics of each reloadable module (284 rows) are restored
-from `static const` copies of their initial values; the 158 function-local ones are hoisted to file scope so the
-reset reaches them. `Boot/OverlayReset.c` has one `Boot_Reset<Overlay>Statics()` per module (16); Boot calls it at
-the points where the original loads that module (menu overlay load, title/battle/ending entry, effect plugin load).
-That wiring is the first 1b task. Four statics are not reset because their initial value names something local to
-the function: `Menu::Status::animateActorSwitchState` and `Menu::BreakArts::weaponCategoriesState` (local enum
-values) and the two inventory sort tables (built from other local statics, never written). During development, any
-bug that shows up "the second time a screen opens" should first be checked against this list.
+**How:** each menu program holds its reloadable state as program state (`Menu/Framework/Program.hpp`, #60).
+`EndProgramState` runs each tagged slot's `Release` step and restarts the slot with its initial values when that
+program's overlay reloads or the session resets, as the reloaded module image would. The copier-generated
+`Boot_Reset<Overlay>Statics()` resets are gone: TITLE's emptied with the MDEC retirement (#276) and #60 removed the
+last menu one with `Boot/OverlayReset`. During development, any bug that shows up "the second time a screen opens"
+should first be checked against the owning program state.
 
 Native session boundaries also invalidate borrowed scene UI before the next
 title/battle initialization replaces the game heap. This covers all eight

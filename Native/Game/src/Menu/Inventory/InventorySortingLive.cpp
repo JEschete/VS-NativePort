@@ -59,7 +59,7 @@ class LiveSortingWorld final : public Framework::LiveSortingKeys<SortingWorld> {
   std::span<std::uint8_t> EquipmentOrder(
       Items::ItemCategory category) override {
     return KnownOrder(
-        VS::Menu::Inventory::categoryOrders[static_cast<std::size_t>(
+        VS::Menu::Inventory::CategoryOrders()[static_cast<std::size_t>(
             category)]);
   }
   std::uint8_t Capacity(Items::ItemCategory category) override {

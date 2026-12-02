@@ -186,7 +186,7 @@ class LiveMenuDialogWorld final : public MenuDialogWorld,
   std::uint8_t TransferDirection() override { return browsingGadgetBag; }
   void PrepareTransferControls() override {
     controlsPanelMode = kTransferControls;
-    VS::Menu::Inventory::freezeTabArrows = 0;
+    VS::Menu::Inventory::FreezeTabArrows() = 0;
   }
   void FlyOutAction(std::int32_t row) override {
     RequireRows();

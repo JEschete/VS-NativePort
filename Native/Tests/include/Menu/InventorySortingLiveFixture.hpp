@@ -26,18 +26,18 @@ struct LiveFixture {
   std::array<std::uint8_t*, kOrderTables> saved_routes{};
 
   LiveFixture() {
-    saved_routes = VS::Menu::Inventory::categoryOrders;
+    saved_routes = VS::Menu::Inventory::CategoryOrders();
     VS::Items::inventory = {};
     VS::Items::inventoryIndices = {};
     const auto tables = LiveOrders();
     for (std::size_t row = 0; row < tables.size(); ++row) {
-      VS::Menu::Inventory::categoryOrders[row] = tables[row].data();
+      VS::Menu::Inventory::CategoryOrders()[row] = tables[row].data();
     }
   }
   ~LiveFixture() {
     VS::Items::inventory = saved_inventory;
     VS::Items::inventoryIndices = saved_indices;
-    VS::Menu::Inventory::categoryOrders = saved_routes;
+    VS::Menu::Inventory::CategoryOrders() = saved_routes;
   }
   LiveFixture(const LiveFixture&) = delete;
   LiveFixture& operator=(const LiveFixture&) = delete;

@@ -98,7 +98,8 @@ constexpr std::uint8_t kDetails = 5;
   if (element < 0 || static_cast<std::size_t>(element) >= positions.size()) {
     return false;
   }
-  std::int32_t position = positions[static_cast<std::size_t>(element)];
+  std::int32_t position =
+      static_cast<std::int32_t>(positions[static_cast<std::size_t>(element)]);
   if (state.selected_row == 1 &&
       static_cast<std::uint32_t>(state.selected_element - kAnimationFrames) <
           2U) {

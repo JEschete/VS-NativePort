@@ -9,12 +9,12 @@ namespace container_transfers_tests {
 LiveFixture::LiveFixture() {
   saved_capacities = VS::Menu::container::ContainerItemCapacities();
   VS::Menu::container::ContainerItemCapacities() = items::kContainerCapacities;
-  saved_indices = VS::Menu::Inventory::categoryOrders;
+  saved_indices = VS::Menu::Inventory::CategoryOrders();
   const std::array<unsigned char*, items::kItemCategoryCount - 1> indices{
       order.weapons.data(), order.blades.data(), order.grips.data(),
       order.shields.data(), order.armor.data(),  order.gems.data(),
       order.misc.data()};
-  VS::Menu::Inventory::categoryOrders = indices;
+  VS::Menu::Inventory::CategoryOrders() = indices;
   VS::Menu::Framework::inventoryStorage = storage.get();
   VS::Menu::container::containerData = &storage->container;
   VS::Menu::container::otherStorage = &storage->container;
@@ -23,7 +23,7 @@ LiveFixture::LiveFixture() {
 
 LiveFixture::~LiveFixture() {
   VS::Menu::container::ContainerItemCapacities() = saved_capacities;
-  VS::Menu::Inventory::categoryOrders = saved_indices;
+  VS::Menu::Inventory::CategoryOrders() = saved_indices;
   VS::Items::inventory = saved_inventory;
   VS::Menu::container::transferredMiscCount = saved_count;
   VS::Menu::Framework::inventoryStorage = saved_storage;

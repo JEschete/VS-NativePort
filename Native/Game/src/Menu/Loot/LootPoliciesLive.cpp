@@ -112,12 +112,12 @@ void StoreRows(std::span<const LootRow> rows) {
 }
 
 [[nodiscard]] std::span<const std::uint8_t> ItemNameText(std::uint16_t id) {
-  if (Framework::itemNames == nullptr || id >= kItemNameCount) {
+  if (Framework::ItemNames() == nullptr || id >= kItemNameCount) {
     Refuse("an item name outside vs_mainMenu_itemNames");
     return {};
   }
   const auto* names =
-      reinterpret_cast<const std::uint8_t*>(Framework::itemNames);
+      reinterpret_cast<const std::uint8_t*>(Framework::ItemNames());
   const std::size_t first = std::size_t{id} * kItemNameRowBytes;
   return std::span(names, Framework::kItemNamesBytes).subspan(first);
 }
@@ -348,11 +348,11 @@ class LivePromptHost final : public PromptHost {
         Framework::DrawLiveMainMenuCursor(step, position));
   }
   void SetStringItem(std::uint16_t item_id) override {
-    if (Framework::itemNames == nullptr || item_id >= kItemNameCount) {
+    if (Framework::ItemNames() == nullptr || item_id >= kItemNameCount) {
       Refuse("a kept item outside vs_mainMenu_itemNames");
       return;
     }
-    VS::Battle::stringContext.strings[0] = Framework::itemNames[item_id];
+    VS::Battle::stringContext.strings[0] = Framework::ItemNames()[item_id];
   }
 };
 

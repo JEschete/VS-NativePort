@@ -74,7 +74,7 @@ class LiveBag final : public GadgetBagWorld {
   }
   std::span<std::uint8_t> InventoryOrder(ItemCategory category) override {
     const auto value = static_cast<std::size_t>(category);
-    auto* pointer = VS::Menu::Inventory::categoryOrders[value];
+    auto* pointer = VS::Menu::Inventory::CategoryOrders()[value];
     if (pointer == nullptr) return {};
     return {pointer, kCategoryCapacities[value]};
   }

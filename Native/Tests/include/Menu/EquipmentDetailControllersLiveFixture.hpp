@@ -28,6 +28,7 @@
 #include "Menu/Framework/FrameworkLiveState.hpp"
 #include "Menu/Framework/ItemRows.hpp"
 #include "Menu/Framework/ItemRowsLiveState.hpp"
+#include "Menu/Framework/Program.hpp"
 #include "Menu/Framework/TextBoxes.hpp"
 #include "Menu/Inventory/EquipmentDetailControllersLive.hpp"
 #include "Menu/Inventory/Inventory.hpp"
@@ -127,8 +128,8 @@ struct LiveFixture {
       VS::Items::inventoryIndices};
   ValueRestore<VS::Menu::Framework::MenuMemory> saved_memory{
       VS::Menu::Framework::menuMemory};
-  ValueRestore<decltype(VS::Menu::Inventory::categoryOrders)> saved_orders{
-      VS::Menu::Inventory::categoryOrders};
+  ValueRestore<VS::Menu::Inventory::CategoryOrderTable> saved_orders{
+      VS::Menu::Inventory::CategoryOrders()};
   ValueRestore<int> saved_held{VS::Input::buttonsState};
   ValueRestore<int> saved_repeat{VS::Input::buttonRepeat};
   ValueRestore<decltype(VS::Input::buttonsPressed)> saved_pressed{
@@ -175,8 +176,8 @@ struct LiveFixture {
       VS::Menu::Framework::armor};
   ValueRestore<VS::Items::InventoryGem*> saved_gems{VS::Menu::Framework::gems};
   ValueRestore<std::uint16_t*> saved_help{VS::Menu::Framework::itemHelp};
-  ValueRestore<decltype(VS::Menu::Framework::itemNames)> saved_names{
-      VS::Menu::Framework::itemNames};
+  ValueRestore<VS::Menu::Framework::ItemNameRows> saved_names{
+      VS::Menu::Framework::ItemNames()};
   ValueRestore<char*> saved_buffer{VS::Menu::Framework::stringBuf};
   ValueRestore<decltype(VS::Battle::stringContext)> saved_arguments{
       VS::Battle::stringContext};
@@ -209,7 +210,7 @@ struct LiveFixture {
 
   LiveFixture() {
     inventory::ResetLiveEquipmentDetailControllers();
-    fw::ResetLiveEquipmentDetailsStatics();
+    fw::EndProgramState(fw::MenuProgram::kMainMenu);
     BindInventory();
     BuildText();
     LoadFonts();
@@ -244,7 +245,7 @@ struct LiveFixture {
   }
   ~LiveFixture() {
     inventory::ResetLiveEquipmentDetailControllers();
-    fw::ResetLiveEquipmentDetailsStatics();
+    fw::EndProgramState(fw::MenuProgram::kMainMenu);
   }
 
   void BindInventory() {
@@ -265,7 +266,7 @@ struct LiveFixture {
         VS::Items::inventoryIndices.armor.data(),
         VS::Items::inventoryIndices.gems.data(),
         VS::Items::inventoryIndices.misc.data()};
-    VS::Menu::Inventory::categoryOrders = orders;
+    VS::Menu::Inventory::CategoryOrders() = orders;
     VS::Input::buttonsState = 0;
     VS::Input::buttonRepeat = 0;
     VS::Input::buttonsPressed = 0;
@@ -287,7 +288,7 @@ struct LiveFixture {
       name[0] = 1;
     }
     VS::Menu::Framework::itemHelp = help.data();
-    VS::Menu::Framework::itemNames =
+    VS::Menu::Framework::ItemNames() =
         reinterpret_cast<char (*)[fw::kItemNameRowBytes]>(names.data());
     VS::Menu::Framework::stringBuf = description.data();
   }

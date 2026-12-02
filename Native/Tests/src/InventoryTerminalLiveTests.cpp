@@ -30,13 +30,18 @@
 #include "Field/RoomRenderingLiveState.hpp"
 #include "Items/InventoryLive.hpp"
 #include "Menu/EquipmentDetailControllersLiveFixture.hpp"
+#include "Menu/Framework/EquipmentDetails.hpp"
+#include "Menu/Framework/EquipmentDetailsLiveState.hpp"
+#include "Menu/Framework/Framework.hpp"
 #include "Menu/Framework/FrameworkLive.hpp"
 #include "Menu/Framework/ItemRowsLive.hpp"
+#include "Menu/Framework/ItemRowsLiveState.hpp"
 #include "Menu/Framework/Menus.hpp"
 #include "Menu/Framework/OwnedScreensLive.hpp"
 #include "Menu/Framework/Program.hpp"
 #include "Menu/Inventory/Inventory.hpp"
 #include "Menu/Inventory/InventoryTerminalLive.hpp"
+#include "Menu/Inventory/ItemList.hpp"
 #include "Menu/InventoryTerminalWorld.hpp"
 #include "Menu/Loot/LootPoliciesLive.hpp"
 #include "Menu/Loot/LootScreen.hpp"
@@ -128,7 +133,8 @@ struct TerminalFixture : equipment_detail_tests::LiveFixture {
   ValueRestore<VS::Menu::Framework::TrackedItems> saved_items{
       VS::Menu::Framework::SessionItemRows()};
   ValueRestore<int*> saved_types{VS::Menu::Framework::rowTypeBuf};
-  ValueRestore<std::uint8_t> saved_freeze{VS::Menu::Inventory::freezeTabArrows};
+  ValueRestore<std::uint8_t> saved_freeze{
+      VS::Menu::Inventory::FreezeTabArrows()};
   ValueRestore<std::uint8_t> saved_title_step{
       VS::Menu::Inventory::secondaryTitleAnimationStep};
   ValueRestore<std::uint8_t> saved_icons_step{
@@ -212,7 +218,8 @@ struct TextLoadingFixture : TerminalFixture {
     content::InitializeLiveDiscQueue();
   }
   ~TextLoadingFixture() {
-    if (VS::Core::Memory::LivePayloadCapacity(VS::Menu::Framework::itemNames) &&
+    if (VS::Core::Memory::LivePayloadCapacity(
+            VS::Menu::Framework::ItemNames()) &&
         !UnloadText()) {
       VS::Core::Errorf("tests",
                        "menu terminal fixture could not drain its item text");
@@ -531,22 +538,56 @@ TEST_CASE("F02553 MAINMENU reload restarts the live shortcut title phase",
     CHECK(load.Complete() == 1);
   }
   inventory::UpdateLiveMiscItemShortcut(0);
-  CHECK(VS::Menu::Framework::itemNames == nullptr);
+  CHECK(VS::Menu::Framework::ItemNames() == nullptr);
   menu_overlay_tests::Load load(
       logical_submenu,
       {Locate("MENU/MAINMENU.PRG").lba, Locate("MENU/MAINMENU.PRG").size});
   VS::Menu::Framework::SessionState().shortcut_invoked = kItemShortcut;
   CHECK(load.Complete() == 0);
   inventory::UpdateLiveMiscItemShortcut(0);
-  CHECK(VS::Core::Memory::LivePayloadCapacity(VS::Menu::Framework::itemNames)
+  CHECK(VS::Core::Memory::LivePayloadCapacity(VS::Menu::Framework::ItemNames())
             .has_value());
   REQUIRE(fixture.UnloadText());
+}
+
+TEST_CASE("MAINMENU reload restarts only MAINMENU program state",
+          "[inventory-terminal-live][inventory-reload][menu-overlay-reload]"
+          "[menu-program]") {
+  const int logical_submenu = GENERATE(0, 4);
+  ValueRestore<framework::ItemNameRows> saved_names{framework::ItemNames()};
+  ValueRestore<inventory::CategoryOrderTable> saved_orders{
+      inventory::CategoryOrders()};
+  ValueRestore<framework::AshleyPreviewState> saved_preview{
+      inventory::AshleyPreview()};
+  inventory::FreezeTabArrows() = 1;
+  inventory::CategoryOrders()[0] = nullptr;
+  framework::BladeCategoryHands()[0] = 9;
+  framework::StatusViewCursorTable()[0] = 0;
+  framework::StatusViewNavigationTable()[3][0] = 9;
+  inventory::AshleyPreview().y_offset = 5;
+  {
+    menu_overlay_tests::Load load(
+        logical_submenu,
+        {Locate("MENU/MAINMENU.PRG").lba, Locate("MENU/MAINMENU.PRG").size});
+    CHECK(load.Complete() == 1);
+  }
+  CHECK(inventory::FreezeTabArrows() == 0);
+  CHECK(inventory::CategoryOrders()[0] ==
+        VS::Items::inventoryIndices.weapons.data());
+  CHECK(framework::BladeCategoryHands() ==
+        framework::WeaponHandTable{0, 0, 1, 0, 1, 0, 1, 1, 1, 0});
+  CHECK(framework::StatusViewCursorTable() ==
+        framework::kStatusViewCursorPositions);
+  CHECK(framework::StatusViewNavigationTable() ==
+        framework::kStatusViewNavigation);
+  CHECK(framework::ItemNames() == nullptr);
+  CHECK(inventory::AshleyPreview().y_offset == 5);
 }
 
 TEST_CASE("F02636 only MENU3 reload clears the live exit countdown",
           "[inventory-terminal-live][inventory-reload][F02636]") {
   TerminalFixture fixture;
-  VS::Menu::Framework::itemNames = nullptr;
+  VS::Menu::Framework::ItemNames() = nullptr;
   VS::Menu::Framework::SessionState().control.return_state = 1;
   std::uint8_t step = kContainerReturn;
   REQUIRE(inventory::UpdateLiveInventoryScreen(&step) == 0);
@@ -609,9 +650,8 @@ TEST_CASE("Inventory framework path leaves through the framework State",
   } cleanup;
   ValueRestore<std::uint8_t> saved_submenu{
       framework::SessionState().submenu_states[kStateIndex]};
-  ValueRestore<decltype(framework::itemNames)> saved_names{
-      framework::itemNames};
-  framework::itemNames = nullptr;
+  ValueRestore<framework::ItemNameRows> saved_names{framework::ItemNames()};
+  framework::ItemNames() = nullptr;
   framework::SessionState().submenu_states[kStateIndex] = kContainerReturn;
   framework::SessionState().control.return_state = 1;
 

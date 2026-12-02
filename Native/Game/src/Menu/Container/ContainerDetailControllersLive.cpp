@@ -120,7 +120,7 @@ void RequireAshleyStats() {
 
 void RequireText(bool names, bool buffer) {
   if (VS::Menu::Framework::itemHelp == nullptr ||
-      (names && VS::Menu::Framework::itemNames == nullptr)) {
+      (names && VS::Menu::Framework::ItemNames() == nullptr)) {
     Refuse("missing used container item name or help text");
   }
   if (buffer && VS::Menu::Framework::stringBuf == nullptr) {
@@ -175,8 +175,8 @@ TextOwners BorrowTextOwners(std::span<char> weapon_name) {
                       VS::Menu::Framework::itemHelp == nullptr
                           ? 0
                           : Framework::kItemHelpBytes},
-      std::span<char>{reinterpret_cast<char*>(VS::Menu::Framework::itemNames),
-                      VS::Menu::Framework::itemNames == nullptr
+      std::span<char>{reinterpret_cast<char*>(VS::Menu::Framework::ItemNames()),
+                      VS::Menu::Framework::ItemNames() == nullptr
                           ? 0
                           : Framework::kItemNamesBytes}};
 }

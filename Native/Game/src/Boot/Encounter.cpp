@@ -652,7 +652,8 @@ void InitializeEncounterPlayerWeapon(EncounterWeapon choice) {
   VS::Items::BuildLiveWeaponStatsFromParts(&stats, &*source);
   VS::Items::StoreLiveInventoryWeaponStats(&weapon, &stats);
   // Match MAINMENU/2D10.c's weapon equip restriction (staves are one-handed).
-  if (VS::Menu::Framework::weaponHands[static_cast<int>(choice) - 1] != 0) {
+  if (VS::Menu::Framework::BladeCategoryHands()
+          [static_cast<std::size_t>(choice) - 1] != 0) {
     for (auto& shield : inventory.shields) shield.is_equipped = 0;
   }
 }

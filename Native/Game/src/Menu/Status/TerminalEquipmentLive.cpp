@@ -253,11 +253,8 @@ class EquipmentHost final : public HostBase<EquipmentTerminalHost> {
   }
   std::optional<int> NavigateDetail(std::uint8_t selected,
                                     std::uint32_t flags) override {
-    Framework::StatusViewNavigation links{};
-    for (std::size_t row = 0; row < links.size(); ++row) {
-      std::ranges::copy(VS::Menu::Framework::statusViewNavigationMap[row],
-                        links[row].begin());
-    }
+    const Framework::StatusViewNavigation links =
+        VS::Menu::Framework::StatusViewNavigationTable();
     return NavigateDetailElements(
         {selected, flags, frame.repeat, frame.stat_page, links});
   }

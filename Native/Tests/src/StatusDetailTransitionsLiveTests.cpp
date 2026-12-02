@@ -25,14 +25,15 @@ using equipment_detail_tests::ValueRestore;
 struct LiveTransitionFixture : equipment_detail_tests::LiveFixture {
   ArrayRestore<std::uint16_t, std::size(status::statusStrings)> saved_status{
       status::statusStrings};
-  ArrayRestore<std::uint8_t, std::size(VS::Menu::Framework::weaponHands)>
-      saved_hands{VS::Menu::Framework::weaponHands};
+  ArrayRestore<std::uint8_t, VS::Menu::Framework::kWeaponHandCategories>
+      saved_hands{VS::Menu::Framework::BladeCategoryHands().data()};
   vs_test::status_components::World text;
 
   LiveTransitionFixture() {
     std::memcpy(help.data(), text.help.data(), text.help.size());
     std::memcpy(names.data(), text.names.data(), text.names.size());
-    std::ranges::copy(text.hands, VS::Menu::Framework::weaponHands);
+    std::ranges::copy(text.hands,
+                      VS::Menu::Framework::BladeCategoryHands().begin());
     VS::Battle::stringContext = {};
     std::fill_n(status::statusStrings, 48, std::uint16_t{74});
     status::statusStrings[74] = 0xE701;
@@ -54,7 +55,7 @@ Entry ModuleEntry(unsigned address, Entry expected) {
 TEST_CASE("Status navigation module entry reads the current framework map",
           "[status-transitions-live][F02655]") {
   LiveTransitionFixture fixture;
-  auto& link = VS::Menu::Framework::statusViewNavigationMap[3][0];
+  auto& link = VS::Menu::Framework::StatusViewNavigationTable()[3][0];
   ValueRestore saved_link{link};
   link = 9;
   VS::Input::buttonRepeat = 0x1000;

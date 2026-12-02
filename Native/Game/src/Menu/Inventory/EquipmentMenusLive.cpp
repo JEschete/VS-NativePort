@@ -197,7 +197,7 @@ class LiveEquipmentMenusHost final : public EquipmentMenusHost {
         category > VS::Menu::Framework::kWeaponHandCategories) {
       return false;
     }
-    return std::span(VS::Menu::Framework::weaponHands)[category - 1U] != 0;
+    return VS::Menu::Framework::BladeCategoryHands()[category - 1U] != 0;
   }
 
   bool RowsIdle() override { return Framework::AreLiveMenuRowsIdle() != 0; }

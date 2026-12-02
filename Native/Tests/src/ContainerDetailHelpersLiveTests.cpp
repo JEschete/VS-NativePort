@@ -18,6 +18,7 @@
 #include "Menu/Framework/FrameworkLive.hpp"
 #include "Menu/Framework/ItemRowsLiveHost.hpp"
 #include "Menu/Framework/Menus.hpp"
+#include "Menu/Framework/Program.hpp"
 #include "Menu/Inventory/Inventory.hpp"
 
 using VS::Legacy::isendprim;
@@ -339,7 +340,7 @@ TEST_CASE(
   DrawClassPage(fixture);
   const auto actual = CompletePageSprites(fixture);
   CheckTabGlyphs(actual);
-  fw::ResetLiveEquipmentDetailsStatics();
+  fw::EndProgramState(fw::MenuProgram::kMainMenu);
   VS::Render::LiveFontStyle() = font_before;
   fw::ContinueLiveItemDetailsTransition(kSelected);
   fw::UpdateLiveEquipmentStatPages(samples::kClassAffinityPages);

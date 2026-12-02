@@ -252,7 +252,7 @@ class LiveTransferWorld final : public TransferWorld {
     VS::Input::settings.container_empty = empty ? 1U : 0U;
   }
   void SetFreezeTabArrows(std::uint8_t value) override {
-    VS::Menu::Inventory::freezeTabArrows = value;
+    VS::Menu::Inventory::FreezeTabArrows() = value;
   }
   std::uint8_t CategoryToken() override {
     return VS::Menu::Framework::menuMemory.container_cursors.category;

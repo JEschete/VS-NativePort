@@ -105,7 +105,7 @@ class HostBase : public Interface {
   TerminalTables Tables() override {
     return {VS::Menu::Framework::rowAnimationSteps,
             VS::Menu::Framework::animationIndices,
-            VS::Menu::Framework::statusViewCursorPositions};
+            VS::Menu::Framework::StatusViewCursorTable()};
   }
   std::optional<TerminalActor> Actor(int slot) override {
     return ActorView(slot);

@@ -30,6 +30,7 @@
 #include "Menu/Framework/FrameworkLive.hpp"
 #include "Menu/Framework/ItemRowsLiveHost.hpp"
 #include "Menu/Framework/Menus.hpp"
+#include "Menu/Framework/Program.hpp"
 #include "Menu/Sounds.hpp"
 #include "Menu/Status/EquipmentStats.hpp"
 #include "Render/GameFontLive.hpp"
@@ -45,9 +46,18 @@ constexpr std::size_t kArmorStatsLimbCount = 5;
 constexpr int kPageSoundGroup = 14;
 constexpr int kPageSoundEffect = 0x7E;
 
-// The screen's variables between calls: the shared ones are reloaded from
-// EquipmentDetailsLiveState.hpp around each call, the rest were module statics.
-EquipmentDetailsState equipmentDetailsState;
+// The screen's variables between calls, MAINMENU.PRG program state: the
+// shared ones are reloaded from EquipmentDetailsLiveState.hpp around each
+// call; the rest, with the status view tables, were module statics, which its
+// reload restores (Program.hpp).
+struct DetailsProgramState {
+  static constexpr ProgramSet kPrograms{MenuProgram::kMainMenu};
+  EquipmentDetailsState state;
+};
+
+[[nodiscard]] EquipmentDetailsState& LiveDetailsState() {
+  return ProgramState<DetailsProgramState>().state;
+}
 
 void Warn(std::string_view what) {
   VS::Core::LogWarn("menu.framework", "equipment details: {}", what);
@@ -58,7 +68,7 @@ void Warn(std::string_view what) {
 }
 
 void Load() {
-  auto& state = equipmentDetailsState;
+  auto& state = LiveDetailsState();
   std::ranges::copy(equipmentStats, state.stats.begin());
   std::ranges::copy(strIntAgi, state.primary.begin());
   std::ranges::transform(rangeRiskData, state.range_risk.begin(), Byte);
@@ -71,16 +81,10 @@ void Load() {
   state.enabled_pages = Byte(enabledStatPages);
   state.page = Byte(itemStatPage);
   state.selected = selectedStatusViewElement;
-  std::ranges::transform(statusViewCursorPositions,
-                         state.cursor_positions.begin(),
-                         [](int xy) { return static_cast<std::uint32_t>(xy); });
-  for (std::size_t i = 0; i < kStatusViewElementCount; ++i) {
-    std::ranges::copy(statusViewNavigationMap[i], state.navigation[i].begin());
-  }
 }
 
 void Store() {
-  const auto& state = equipmentDetailsState;
+  const auto& state = LiveDetailsState();
   std::ranges::copy(state.stats, equipmentStats);
   std::ranges::copy(state.primary, strIntAgi);
   std::ranges::transform(
@@ -94,26 +98,7 @@ void Store() {
   enabledStatPages = static_cast<char>(state.enabled_pages);
   itemStatPage = static_cast<char>(state.page);
   selectedStatusViewElement = state.selected;
-  std::ranges::transform(state.cursor_positions, statusViewCursorPositions,
-                         [](std::uint32_t xy) { return static_cast<int>(xy); });
-  for (std::size_t i = 0; i < kStatusViewElementCount; ++i) {
-    std::ranges::copy(state.navigation[i], statusViewNavigationMap[i]);
-  }
 }
-
-// Writes the status view tables' module image values (2D10.c:823,
-// 2D10.c:830), as loading the overlay did; the game only reads them.
-bool LoadStatusViewTables() noexcept {
-  std::ranges::transform(kStatusViewCursorPositions, statusViewCursorPositions,
-                         [](std::uint32_t xy) { return static_cast<int>(xy); });
-  for (std::size_t i = 0; i < kStatusViewElementCount; ++i) {
-    std::ranges::copy(kStatusViewNavigation[i], statusViewNavigationMap[i]);
-  }
-  return true;
-}
-
-// The tables hold their image values before any menu reads them.
-[[maybe_unused]] const bool kStatusViewTablesLoaded = LoadStatusViewTables();
 
 // Ashley's statistics; null before they are loaded.
 [[nodiscard]] VS::Battle::ActorStats* AshleyStats() {
@@ -329,7 +314,7 @@ template <typename Body>
 void LiveCall(Body body) {
   Load();
   LiveEquipmentDetailsHost host;
-  EquipmentDetailsContext ctx{.state = equipmentDetailsState, .host = host};
+  EquipmentDetailsContext ctx{.state = LiveDetailsState(), .host = host};
   body(ctx);
   Store();
 }
@@ -536,24 +521,16 @@ void PopulateLiveGemStats(const VS::Items::EquipmentPart* gem) {
   });
 }
 
-void ResetLiveEquipmentDetailsStatics() {
-  const EquipmentDetailsState initial;
-  auto& state = equipmentDetailsState;
-  state.current_dp = initial.current_dp;
-  state.max_dp = initial.max_dp;
-  state.current_pp = initial.current_pp;
-  state.max_pp = initial.max_pp;
-  state.element15_enabled = initial.element15_enabled;
-  state.bars_animation = initial.bars_animation;
-  state.bars_state = initial.bars_state;
-  state.bars_target = initial.bars_target;
-  state.cursor_step = initial.cursor_step;
-  state.previous_item = initial.previous_item;
-  state.panel_direction = initial.panel_direction;
-  state.panel_slide = initial.panel_slide;
-  state.primary_slide = initial.primary_slide;
-  state.primary_animation = initial.primary_animation;
-  LoadStatusViewTables();
+// decomp: vs_mainMenu_statusViewCursorPositions (MENU/MAINMENU.PRG
+// src/MENU/MAINMENU.PRG/2D10.c:832): the module image values.
+StatusViewCursorPositions& StatusViewCursorTable() {
+  return LiveDetailsState().cursor_positions;
+}
+
+// decomp: vs_mainMenu_statusViewNavigationMap (MENU/MAINMENU.PRG
+// src/MENU/MAINMENU.PRG/2D10.c:825): the module image values.
+StatusViewNavigation& StatusViewNavigationTable() {
+  return LiveDetailsState().navigation;
 }
 }  // namespace VS::Menu::Framework
 
@@ -589,15 +566,6 @@ char VS::Menu::Framework::equipmentSubtype;
 char VS::Menu::Framework::itemStatPage;
 // decomp: vs_mainMenu_selectedStatusViewElement (MENU/MAINMENU.PRG)
 std::uint8_t VS::Menu::Framework::selectedStatusViewElement;
-// decomp: vs_mainMenu_statusViewCursorPositions (MENU/MAINMENU.PRG
-// src/MENU/MAINMENU.PRG/2D10.c:832): the module image values.
-int VS::Menu::Framework::statusViewCursorPositions
-    [VS::Menu::Framework::kStatusViewElementCount];
-// decomp: vs_mainMenu_statusViewNavigationMap (MENU/MAINMENU.PRG
-// src/MENU/MAINMENU.PRG/2D10.c:825): the module image values.
-std::uint8_t VS::Menu::Framework::statusViewNavigationMap
-    [VS::Menu::Framework::kStatusViewElementCount]
-    [VS::Menu::Framework::kStatusViewDirections];
 // decomp: vs_mainMenu_strIntAgi (MENU/MAINMENU.PRG)
 std::int16_t
     VS::Menu::Framework::strIntAgi[VS::Menu::Framework::kPrimaryStatCount];

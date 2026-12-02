@@ -1278,14 +1278,14 @@ struct MenuGlobals {
   detail::ValueRestore<std::uint8_t> load{VS::Content::objectDataLoadStep};
   detail::ArrayRestore<std::uint16_t, std::size(VS::Menu::Inventory::menuText)>
       text{VS::Menu::Inventory::menuText};
-  detail::ArrayRestore<std::uint8_t,
-                       std::size(VS::Menu::Framework::weaponHands)>
-      hands{VS::Menu::Framework::weaponHands};
+  detail::ArrayRestore<std::uint8_t, VS::Menu::Framework::kWeaponHandCategories>
+      hands{VS::Menu::Framework::BladeCategoryHands().data()};
 
   MenuGlobals() {
     VS::Menu::Inventory::itemsText = nullptr;
     VS::Menu::Inventory::equipListStep = 0;
-    std::ranges::fill(VS::Menu::Framework::weaponHands, std::uint8_t{0});
+    std::ranges::fill(VS::Menu::Framework::BladeCategoryHands(),
+                      std::uint8_t{0});
     VS::Menu::Framework::EndProgramState(
         VS::Menu::Framework::MenuProgram::kMenu3);
   }
@@ -1607,7 +1607,7 @@ TEST_CASE("Live weapon menu matches the frozen MENU3 digest",
   const auto setup = [](MenusFixture& fixture) {
     fixture.AddEquipment();
     VS::Items::inventory.shields[0].is_equipped = 1;
-    VS::Menu::Framework::weaponHands[0] = 1;
+    VS::Menu::Framework::BladeCategoryHands()[0] = 1;
   };
   const auto steps = [](Script& script) { BackThenChoose(script, 1); };
   const MenuRun live = Play(inv::UpdateLiveWeaponMenu, setup, steps);
@@ -1623,7 +1623,7 @@ TEST_CASE("Live shield menu matches the frozen MENU3 digest",
     fixture.AddEquipment();
     fixture.stats.weapon.blade.id = 1;
     fixture.stats.weapon.blade.category = 1;
-    VS::Menu::Framework::weaponHands[0] = 1;
+    VS::Menu::Framework::BladeCategoryHands()[0] = 1;
   };
   const auto steps = [](Script& script) { BackThenChoose(script, 1); };
   const MenuRun live = Play(inv::UpdateLiveShieldMenu, setup, steps);

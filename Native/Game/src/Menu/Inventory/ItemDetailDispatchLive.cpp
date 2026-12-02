@@ -146,7 +146,7 @@ std::span<char> TextView(char* text, std::span<char> borrowed_buffer) {
 
 void RequireRowText(bool buffer) {
   if (VS::Menu::Framework::itemHelp == nullptr ||
-      VS::Menu::Framework::itemNames == nullptr) {
+      VS::Menu::Framework::ItemNames() == nullptr) {
     Refuse("missing current item help or name text");
   }
   if (buffer && VS::Menu::Framework::stringBuf == nullptr) {

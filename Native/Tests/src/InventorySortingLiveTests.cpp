@@ -7,7 +7,6 @@
 
 #include <catch2/catch_test_macros.hpp>
 
-#include "Boot/OverlayReset.hpp"
 #include "Items/InventoryLive.hpp"
 #include "Menu/Framework/Program.hpp"
 #include "Menu/Inventory/InventorySortingLive.hpp"
@@ -48,7 +47,7 @@ TEST_CASE("F02583 checked Live uses real weapon stats and fixed byte orders",
   order[0] = items::kWeaponSlots;
   order[1] = 1;
   order[2] = items::kWeaponSlots;
-  VS::Menu::Inventory::categoryOrders[kWeapon] = nullptr;
+  VS::Menu::Inventory::CategoryOrders()[kWeapon] = nullptr;
   const auto before = std::bit_cast<RecordBytes>(records);
   sorting::SortLiveWeapons(kMaterial);
   CHECK(order[0] == 1);
@@ -167,17 +166,17 @@ TEST_CASE(
   order[0] = 1;
   order[1] = items::kGemSlots;
   order[2] = items::kGemSlots;
-  VS::Menu::Inventory::categoryOrders[kGem] = order.data();
+  VS::Menu::Inventory::CategoryOrders()[kGem] = order.data();
   sorting::SortLiveEquipment(kGem, kStrength);
   VS::Menu::Framework::EndProgramState(
       VS::Menu::Framework::MenuProgram::kMenu3);
-  CHECK(VS::Menu::Inventory::categoryOrders[kGem] == order.data());
+  CHECK(VS::Menu::Inventory::CategoryOrders()[kGem] == order.data());
   CHECK(order[0] == items::kGemSlots);
   CHECK(order[1] == items::kGemSlots);
   CHECK(order[2] == 1);
   VS::Menu::Framework::EndProgramState(
       VS::Menu::Framework::MenuProgram::kMenuB);
-  CHECK(VS::Menu::Inventory::categoryOrders[kGem] == order.data());
+  CHECK(VS::Menu::Inventory::CategoryOrders()[kGem] == order.data());
   CHECK(order[2] == 1);
   records.gems[0].strength = kHigh;
   std::span(records.gems).back().strength = kLow;
@@ -193,9 +192,10 @@ TEST_CASE(
   auto& order = VS::Items::inventoryIndices;
   order.misc[0] = items::kMiscSlots;
   VS::Items::inventory.misc[0].id = kWide;
-  VS::Menu::Inventory::categoryOrders[kBlade] = order.misc.data();
-  VS::Boot::ResetMainMenuStatics();
-  CHECK(VS::Menu::Inventory::categoryOrders[kBlade] == order.blades.data());
+  VS::Menu::Inventory::CategoryOrders()[kBlade] = order.misc.data();
+  VS::Menu::Framework::EndProgramState(
+      VS::Menu::Framework::MenuProgram::kMainMenu);
+  CHECK(VS::Menu::Inventory::CategoryOrders()[kBlade] == order.blades.data());
   CHECK(order.misc[0] == items::kMiscSlots);
   CHECK(VS::Items::inventory.misc[0].id == kWide);
 }

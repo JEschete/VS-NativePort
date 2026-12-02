@@ -1397,7 +1397,7 @@ TEST_CASE("The framework container screen returns through the State",
   live::equipment::ValueRestore<VS::Menu::Framework::MenuControl> control{
       VS::Menu::Framework::SessionState().control};
   // No item text to release on the close frame.
-  VS::Menu::Framework::itemNames = nullptr;
+  VS::Menu::Framework::ItemNames() = nullptr;
   VS::Menu::Framework::SessionState().control.current_menu =
       ContainerOwnerFixture::kStateIndex;
   VS::Menu::Framework::SessionState().control.return_state = kCaller;

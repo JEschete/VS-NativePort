@@ -53,12 +53,14 @@ extern char itemStatPage;
 extern std::uint8_t selectedStatusViewElement;
 // decomp: vs_mainMenu_statusViewCursorPositions (MENU/MAINMENU.PRG
 // src/MENU/MAINMENU.PRG/2D10.c:832): vs_getXY words.
-extern int statusViewCursorPositions[kStatusViewElementCount];
+// MAINMENU.PRG program state (Framework/Program.hpp), which its reload
+// restores to the module image values; the game only reads it.
+[[nodiscard]] StatusViewCursorPositions& StatusViewCursorTable();
 // decomp: vs_mainMenu_statusViewNavigationMap (MENU/MAINMENU.PRG
 // src/MENU/MAINMENU.PRG/2D10.c:825): the element up, down, left and right of
 // each element.
-using StatusViewNeighbours = std::uint8_t[kStatusViewDirections];
-extern StatusViewNeighbours statusViewNavigationMap[kStatusViewElementCount];
+// MAINMENU.PRG program state, like the cursor positions.
+[[nodiscard]] StatusViewNavigation& StatusViewNavigationTable();
 // decomp: vs_mainMenu_strIntAgi (MENU/MAINMENU.PRG
 // src/MENU/MAINMENU.PRG/58EC.c:49)
 extern int16_t strIntAgi[kPrimaryStatCount];

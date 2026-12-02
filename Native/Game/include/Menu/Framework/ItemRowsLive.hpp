@@ -43,8 +43,4 @@ void FormatLiveMiscItemRow(VS::Items::InventoryMisc* misc, char* menu_text[],
                            int* row_type, void* buffer);
 int LoadLiveItemText(int load);
 int UnloadLiveItemTextWhenReady();
-
-// MAINMENU.PRG reloads restore the module image values: no text block (the
-// block itself is not freed) and the hand table.
-void ResetLiveItemRowsStatics();
 }  // namespace VS::Menu::Framework

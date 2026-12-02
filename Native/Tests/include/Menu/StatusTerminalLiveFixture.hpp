@@ -262,8 +262,8 @@ struct Fixture {
   ValueRestore<int*> saved_types{VS::Menu::Framework::rowTypeBuf};
   ValueRestore<VS::Menu::Framework::TrackedItems> saved_list_text{
       VS::Menu::Framework::SessionItemRows()};
-  ValueRestore<decltype(VS::Menu::Framework::itemNames)> saved_names{
-      VS::Menu::Framework::itemNames};
+  ValueRestore<VS::Menu::Framework::ItemNameRows> saved_names{
+      VS::Menu::Framework::ItemNames()};
   ValueRestore<std::uint16_t*> saved_help{VS::Menu::Framework::itemHelp};
   ValueRestore<std::uint16_t*> saved_menu12{VS::Menu::Framework::menu12Text};
   ValueRestore<VS::Menu::Framework::MenuMemory> saved_memory{
@@ -454,7 +454,7 @@ struct Fixture {
     auto bytes =
         std::span(static_cast<std::uint8_t*>(text), fw::kItemTextBytes);
     std::ranges::fill(bytes, std::uint8_t{0xE7});
-    VS::Menu::Framework::itemNames =
+    VS::Menu::Framework::ItemNames() =
         static_cast<char (*)[fw::kItemNameRowBytes]>(text);
     VS::Menu::Framework::itemHelp =
         reinterpret_cast<std::uint16_t*>(bytes.data() + fw::kItemNamesBytes);

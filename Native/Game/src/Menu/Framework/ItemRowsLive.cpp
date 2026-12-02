@@ -10,6 +10,7 @@
 #include <optional>
 #include <span>
 #include <string_view>
+#include <type_traits>
 
 #include "Battle/StringContextLive.hpp"
 #include "Battle/TargetingState.hpp"
@@ -34,6 +35,7 @@
 #include "Menu/Framework/ItemRows.hpp"
 #include "Menu/Framework/ItemRowsLiveHost.hpp"
 #include "Menu/Framework/ItemRowsLiveState.hpp"
+#include "Menu/Framework/Program.hpp"
 #include "Render/EncodedText.hpp"
 #include "Render/EncodedTextLive.hpp"
 
@@ -98,12 +100,24 @@ static_assert(item_text::kNoGemsOffset == itemhelp_text::offset::kNoGems);
 static_assert(item_text::kEndsSetupOffset == itemhelp_text::offset::kEndsSetup);
 static_assert(item_text::kItem0Name == itemname_text::index::kItem0);
 static_assert(item_text::kWoodName == itemname_text::index::kWood);
-static_assert(sizeof(*itemNames) == kItemNameRowBytes);
+static_assert(sizeof(std::remove_pointer_t<ItemNameRows>) == kItemNameRowBytes);
 
 // decomp: vs_mainMenu_weaponHands' module image values
 // (src/MENU/MAINMENU.PRG/2D10.c:157).
-constexpr std::array<std::uint8_t, kWeaponHandCategories> kInitialWeaponHands{
+constexpr WeaponHandTable kInitialWeaponHands{
     0, 0, 1, 0, 1, 0, 1, 1, 1, 0,
+};
+
+// The texts MAINMENU.PRG's reload restarts: the block pointer, whose block
+// the reload dropped without freeing, and the hand texts.
+struct ItemTextProgramState {
+  static constexpr ProgramSet kPrograms{MenuProgram::kMainMenu};
+  // decomp: vs_mainMenu_itemNames (MENU/MAINMENU.PRG
+  // src/MENU/MAINMENU.PRG/2D10.h:235): the module image value is null.
+  ItemNameRows item_names = nullptr;
+  // decomp: vs_mainMenu_weaponHands (MENU/MAINMENU.PRG
+  // src/MENU/MAINMENU.PRG/2D10.c:131)
+  WeaponHandTable weapon_hands = kInitialWeaponHands;
 };
 
 // The read the last load queued (_itemNamesCdQueueSlot, 2D10.c:1138) and the
@@ -128,10 +142,10 @@ void Warn(std::string_view what) {
 }
 
 [[nodiscard]] std::span<const std::uint8_t> NameBytes() {
-  if (itemNames == nullptr) {
+  if (ItemNames() == nullptr) {
     return {};
   }
-  return {Bytes(itemNames), kItemNamesBytes};
+  return {Bytes(ItemNames()), kItemNamesBytes};
 }
 
 // The empty text a refused row shows.
@@ -191,7 +205,7 @@ template <typename Record, std::size_t Count>
     case TextSource::kHelp:
       return reinterpret_cast<char*>(itemHelp) + text.offset;
     case TextSource::kNames:
-      return reinterpret_cast<char*>(itemNames) + text.offset;
+      return reinterpret_cast<char*>(ItemNames()) + text.offset;
     case TextSource::kBuffer:
       return static_cast<char*>(buffer);
     case TextSource::kWeaponName:
@@ -243,7 +257,7 @@ class LiveItemTextLoadHost final : public ItemTextLoadHost {
       Warn("item text: no memory for the text block");
       return;
     }
-    itemNames = static_cast<char (*)[kItemNameRowBytes]>(block);
+    ItemNames() = static_cast<ItemNameRows>(block);
     itemHelp = reinterpret_cast<std::uint16_t*>(Bytes(block) + kItemNamesBytes);
     menu12Text = reinterpret_cast<std::uint16_t*>(
         Bytes(block) + kItemNamesBytes + kItemHelpBytes);
@@ -271,15 +285,23 @@ class LiveItemTextLoadHost final : public ItemTextLoadHost {
   }
 
   [[nodiscard]] bool ItemTextAllocated() override {
-    return itemNames != nullptr;
+    return ItemNames() != nullptr;
   }
 
   void FreeItemText() override {
-    Core::Memory::FreeLiveFromHighEnd(itemNames);
-    itemNames = nullptr;
+    Core::Memory::FreeLiveFromHighEnd(ItemNames());
+    ItemNames() = nullptr;
   }
 };
 }  // namespace
+
+ItemNameRows& ItemNames() {
+  return ProgramState<ItemTextProgramState>().item_names;
+}
+
+WeaponHandTable& BladeCategoryHands() {
+  return ProgramState<ItemTextProgramState>().weapon_hands;
+}
 
 char* ResolveLiveItemRowText(TextRef text, void* buffer, char* weapon_name) {
   return LegacyText(text, buffer, weapon_name);
@@ -296,7 +318,7 @@ std::span<const std::uint8_t> LiveItemRowsHost::NameText() {
 }
 
 std::span<const std::uint8_t> LiveItemRowsHost::WeaponHands() {
-  return weaponHands;
+  return BladeCategoryHands();
 }
 
 Render::EncodedTextArguments LiveItemRowsHost::TextArguments() {
@@ -507,25 +529,11 @@ int UnloadLiveItemTextWhenReady() {
   LiveItemTextLoadHost host;
   return UnloadItemTextWhenReady(itemTextLoad, host);
 }
-
-void ResetLiveItemRowsStatics() {
-  itemNames = nullptr;
-  std::ranges::copy(kInitialWeaponHands, weaponHands);
-}
 }  // namespace VS::Menu::Framework
 
 // decomp: vs_mainMenu_itemHelp (MENU/MAINMENU.PRG
 // src/MENU/MAINMENU.PRG/58EC.c:54)
 std::uint16_t* VS::Menu::Framework::itemHelp = nullptr;
-// decomp: vs_mainMenu_itemNames (MENU/MAINMENU.PRG
-// src/MENU/MAINMENU.PRG/2D10.h:235): the module image value is null.
-char (*VS::Menu::Framework::itemNames)[VS::Menu::Framework::kItemNameRowBytes] =
-    nullptr;
 // decomp: vs_mainMenu_menu12Text (MENU/MAINMENU.PRG
 // src/MENU/MAINMENU.PRG/58EC.c:48)
 std::uint16_t* VS::Menu::Framework::menu12Text = nullptr;
-// decomp: vs_mainMenu_weaponHands (MENU/MAINMENU.PRG
-// src/MENU/MAINMENU.PRG/2D10.c:131)
-std::uint8_t VS::Menu::Framework::weaponHands
-    [VS::Menu::Framework::kWeaponHandCategories] = {0, 0, 1, 0, 1,
-                                                    0, 1, 1, 1, 0};

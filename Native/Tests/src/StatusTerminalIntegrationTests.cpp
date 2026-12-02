@@ -77,7 +77,7 @@ struct ReloadFixture : Fixture {
 
   void CheckBorrowedOwners(bool cold) {
     CHECK(VS::Menu::Framework::menuItems == workspace);
-    CHECK(VS::Menu::Framework::itemNames == text);
+    CHECK(VS::Menu::Framework::ItemNames() == text);
     CHECK(memory::LivePayloadCapacity(workspace).has_value());
     CHECK(memory::LivePayloadCapacity(text).has_value());
     CHECK(VS::Battle::actors[0] == &actor);

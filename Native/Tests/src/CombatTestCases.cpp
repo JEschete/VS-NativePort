@@ -486,13 +486,13 @@ struct ArtResolutionFixture : AbilityEffectFixture {
 struct LootInventoryFixture {
   VS::Items::InventoryContents saved_inventory = VS::Items::inventory;
   VS::Items::InventoryIndices saved_indices = VS::Items::inventoryIndices;
-  std::uint8_t* saved_index_pointer = VS::Menu::Inventory::categoryOrders[6];
+  std::uint8_t* saved_index_pointer = VS::Menu::Inventory::CategoryOrders()[6];
   VS::Items::InventoryContents source{};
 
   LootInventoryFixture() {
     VS::Items::inventory = {};
     VS::Items::inventoryIndices = {};
-    VS::Menu::Inventory::categoryOrders[6] =
+    VS::Menu::Inventory::CategoryOrders()[6] =
         VS::Items::inventoryIndices.misc.data();
     for (auto& item : VS::Items::inventory.misc) {
       item.id = 324;
@@ -507,7 +507,7 @@ struct LootInventoryFixture {
   ~LootInventoryFixture() {
     VS::Items::inventory = saved_inventory;
     VS::Items::inventoryIndices = saved_indices;
-    VS::Menu::Inventory::categoryOrders[6] = saved_index_pointer;
+    VS::Menu::Inventory::CategoryOrders()[6] = saved_index_pointer;
   }
 
   int Copy(bool write) {
@@ -1127,8 +1127,8 @@ struct LootPagingMenuFixture : EquipmentStagingFixture {
   decltype(VS::Input::buttonRepeat) saved_repeat = VS::Input::buttonRepeat;
   VS::Menu::Framework::MenuRow* saved_menu_rows =
       VS::Menu::Framework::menuItems;
-  decltype(VS::Menu::Framework::itemNames) saved_names =
-      VS::Menu::Framework::itemNames;
+  VS::Menu::Framework::ItemNameRows saved_names =
+      VS::Menu::Framework::ItemNames();
   decltype(VS::Battle::stringContext) saved_string_context =
       VS::Battle::stringContext;
   VS::Menu::TextBoxState saved_box = VS::Menu::textBoxes[7];
@@ -1165,7 +1165,7 @@ struct LootPagingMenuFixture : EquipmentStagingFixture {
     VS::Menu::Framework::EndProgramState(
         VS::Menu::Framework::MenuProgram::kMenuB);
     VS::Menu::Framework::menuItems = menu_rows.data();
-    VS::Menu::Framework::itemNames = item_names;
+    VS::Menu::Framework::ItemNames() = item_names;
     VS::Menu::textBoxes[7] = {};
     VS::Menu::InitLiveInformationTextBox(
         VS::Menu::InformationHeader::kInformation);
@@ -1191,7 +1191,7 @@ struct LootPagingMenuFixture : EquipmentStagingFixture {
     VS::Input::buttonsPressed = saved_buttons;
     VS::Input::buttonRepeat = saved_repeat;
     VS::Menu::Framework::menuItems = saved_menu_rows;
-    VS::Menu::Framework::itemNames = saved_names;
+    VS::Menu::Framework::ItemNames() = saved_names;
     VS::Battle::stringContext = saved_string_context;
     VS::Menu::textBoxes[7] = saved_box;
     VS::Render::FrameScratchpad() = saved_frame;

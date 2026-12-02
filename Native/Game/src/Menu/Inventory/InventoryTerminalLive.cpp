@@ -97,7 +97,6 @@ enum class Controller : std::size_t {
 static_assert(static_cast<std::size_t>(Controller::kScreen) + 1 ==
               kInventoryTerminalControllerCount);
 using ContextState = InventoryTerminalContextState;
-MiscShortcutState miscShortcut;
 LootInventoryText lootText;
 std::uint64_t refusals = 0;
 
@@ -131,6 +130,22 @@ struct LootMenuTerminal {
   ContextState context;
   void Release() const { RequireIdleContext(context); }
 };
+// MAINMENU.PRG's misc item shortcut, which runs on the item menu's
+// controllers; MAINMENU's reload restarts it, but not during a shortcut call.
+struct ShortcutProgramState {
+  static constexpr Framework::ProgramSet kPrograms{
+      Framework::MenuProgram::kMainMenu};
+  MiscShortcutState shortcut;
+  static void Release() {
+    if (Framework::ProgramState<ItemMenuTerminal>()
+            .context.active[static_cast<std::size_t>(Controller::kShortcut)]) {
+      Refuse("MAINMENU reload during an active shortcut call");
+    }
+  }
+};
+MiscShortcutState& MiscShortcut() {
+  return Framework::ProgramState<ShortcutProgramState>().shortcut;
+}
 void RequireRows() {
   if (VS::Menu::Framework::menuItems == nullptr) {
     Refuse("missing menu row workspace");
@@ -206,7 +221,7 @@ void ReadRuntime(TerminalRuntime& runtime, Framework::Context* framework) {
                  VS::Items::miscItemInvoked};
   runtime.cursor_memory_enabled =
       static_cast<std::uint8_t>(VS::Input::settings.cursor_memory);
-  runtime.freeze_tabs = VS::Menu::Inventory::freezeTabArrows;
+  runtime.freeze_tabs = VS::Menu::Inventory::FreezeTabArrows();
   runtime.restrictions = state.action_restrictions;
   runtime.hud_slide_offset = VS::Battle::hudSlideOffset;
 }
@@ -242,7 +257,7 @@ void WriteRuntime(const TerminalRuntime& runtime,
   VS::Items::miscItemInvoked = runtime.use.slot;
   VS::Input::settings.cursor_memory =
       static_cast<char>(runtime.cursor_memory_enabled);
-  VS::Menu::Inventory::freezeTabArrows = runtime.freeze_tabs;
+  VS::Menu::Inventory::FreezeTabArrows() = runtime.freeze_tabs;
   state.action_restrictions = runtime.restrictions;
   VS::Battle::hudSlideOffset = runtime.hud_slide_offset;
 }
@@ -512,7 +527,7 @@ class LiveTerminalHost final : public InventoryTerminalHost,
     if (index >= static_cast<std::size_t>(Category::kManage)) {
       Refuse("inventory order category outside bound tables");
     }
-    auto* pointer = VS::Menu::Inventory::categoryOrders[index];
+    auto* pointer = VS::Menu::Inventory::CategoryOrders()[index];
     for (std::size_t table = 0;
          table < static_cast<std::size_t>(Category::kManage); ++table) {
       const auto entries = FixedOrder(static_cast<Category>(table));
@@ -763,7 +778,7 @@ class LiveTerminalHost final : public InventoryTerminalHost,
     });
   }
   bool ItemNamesLoaded() override {
-    return VS::Menu::Framework::itemNames != nullptr;
+    return VS::Menu::Framework::ItemNames() != nullptr;
   }
   bool LoadItemText(bool initialize) override {
     return Call(
@@ -1021,7 +1036,7 @@ int UpdateLiveLootItemList(int initialize) {
 void UpdateLiveMiscItemShortcut(int initialize) {
   static_cast<void>(Execute(ItemRowsContext::kItemMenu, Controller::kShortcut,
                             [&](auto& host, auto&) {
-                              UpdateMiscItemShortcut(miscShortcut, host,
+                              UpdateMiscItemShortcut(MiscShortcut(), host,
                                                      initialize);
                               return 0;
                             }));
@@ -1038,13 +1053,6 @@ int UpdateLiveOwnedInventoryScreen(Framework::Context& framework,
                                    std::uint8_t& step) {
   return RunScreen(screen, context, step, &framework);
 }
-void ResetMiscItemShortcutModuleData() {
-  if (ContextOf(ItemRowsContext::kItemMenu)
-          .active[static_cast<std::size_t>(Controller::kShortcut)]) {
-    Refuse("MAINMENU reload during an active shortcut call");
-  }
-  miscShortcut = {};
-}
 void ResetInventoryTerminalSession() {
   auto& item_menu = Framework::ProgramState<ItemMenuTerminal>();
   auto& loot = Framework::ProgramState<LootMenuTerminal>();
@@ -1052,7 +1060,7 @@ void ResetInventoryTerminalSession() {
   RequireIdleContext(loot.context);
   item_menu = {};
   loot = {};
-  miscShortcut = {};
+  MiscShortcut() = {};
   lootText = {};
 }
 std::uint64_t InventoryTerminalLiveRefusalCount() noexcept { return refusals; }

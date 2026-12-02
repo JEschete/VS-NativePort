@@ -33,7 +33,6 @@ int UpdateLiveOwnedInventoryScreen(Framework::Context& framework,
 
 // MAINMENU.PRG's reload restarts the misc shortcut's controller; MENU3.PRG's
 // and MENUB.PRG's restart their own (Menu/Framework/Program.hpp).
-void ResetMiscItemShortcutModuleData();
 // Explicit cold-session/test reset, not an ordinary overlay-load hook.
 void ResetInventoryTerminalSession();
 [[nodiscard]] std::uint64_t InventoryTerminalLiveRefusalCount() noexcept;

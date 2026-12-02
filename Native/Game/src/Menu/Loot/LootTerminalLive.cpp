@@ -440,10 +440,10 @@ class LiveTerminalHost final : public LootTerminalHost {
   void SetItemName(std::uint16_t id) override {
     constexpr auto kItemNameCount =
         Framework::kItemNamesBytes / Framework::kItemNameRowBytes;
-    if (VS::Menu::Framework::itemNames == nullptr || id >= kItemNameCount) {
+    if (VS::Menu::Framework::ItemNames() == nullptr || id >= kItemNameCount) {
       Refuse("loot item name outside its loaded table");
     }
-    VS::Battle::stringContext.strings[0] = VS::Menu::Framework::itemNames[id];
+    VS::Battle::stringContext.strings[0] = VS::Menu::Framework::ItemNames()[id];
   }
   void InitializeInformation(bool caution) override {
     if (caution) {

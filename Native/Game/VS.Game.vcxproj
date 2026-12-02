@@ -480,9 +480,6 @@
     <ClCompile Include="src\Boot\ModulePointers.cpp">
       <AdditionalIncludeDirectories>$(VSCopiedCIncludes);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ClCompile>
-    <ClCompile Include="src\Boot\OverlayReset.cpp">
-      <AdditionalIncludeDirectories>$(VSCopiedCIncludes);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
-    </ClCompile>
     <ClCompile Include="src\Boot\PlayerSettings.cpp">
       <AdditionalIncludeDirectories>$(VSCopiedCIncludes);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ClCompile>
@@ -1597,7 +1594,6 @@
     <ClInclude Include="src\Battle\TextBoxes.hpp" />
     <ClInclude Include="src\Battle\ValueLabels.hpp" />
     <ClInclude Include="src\Boot\GameLoop.hpp" />
-    <ClInclude Include="src\Boot\OverlayReset.hpp" />
     <ClInclude Include="src\Boot\PlayerSettings.hpp" />
     <ClInclude Include="src\Effects\ActionRequest.hpp" />
     <ClInclude Include="src\Effects\BoneTrailLiveState.hpp" />

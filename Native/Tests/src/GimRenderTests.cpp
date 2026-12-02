@@ -11,7 +11,6 @@
 #include "Actors/Spawning.hpp"
 #include "Battle/StringContextLive.hpp"
 #include "Battle/TargetingState.hpp"
-#include "Boot/OverlayReset.hpp"
 #include "Content/DiscLayout.hpp"
 #include "Content/DiscQueue.hpp"
 #include "Content/StringTables.hpp"
@@ -25,6 +24,7 @@
 #include "Legacy/Psx.hpp"
 #include "Menu/Framework/FrameworkLive.hpp"
 #include "Menu/Framework/FrameworkLiveState.hpp"
+#include "Menu/Framework/Program.hpp"
 #include "Menu/Inventory/Inventory.hpp"
 #include "Menu/MenuSessionRestore.hpp"
 #include "Menu/Status/ActorStatus.hpp"
@@ -481,7 +481,8 @@ int CheckMenuReloadClosingDelay(void) {
       &VS::Content::discRequestSlots[31];
   const VS::Content::DiscQueueSlot saved_slot = *request;
   int passed = 1;
-  VS::Boot::ResetMainMenuStatics();
+  VS::Menu::Framework::EndProgramState(
+      VS::Menu::Framework::MenuProgram::kMainMenu);
   VS::Menu::Framework::ResetLiveMainMenuStatics();
   VS::Menu::Framework::menuItems = rows;
   VS::Menu::Framework::menuBackgroundBuffer = nullptr;
@@ -504,7 +505,8 @@ int CheckMenuReloadClosingDelay(void) {
     }
   }
 
-  VS::Boot::ResetMainMenuStatics();
+  VS::Menu::Framework::EndProgramState(
+      VS::Menu::Framework::MenuProgram::kMainMenu);
   VS::Menu::Framework::ResetLiveMainMenuStatics();
   VS::Menu::Framework::menuItems = saved_items;
   VS::Menu::Framework::menuBackgroundBuffer = saved_background;

@@ -13,6 +13,7 @@
 #include "Menu/Framework/EquipmentDetailsLiveState.hpp"
 #include "Menu/Framework/Framework.hpp"
 #include "Menu/Framework/FrameworkLiveState.hpp"
+#include "Menu/Framework/Program.hpp"
 #include "Menu/Inventory/DetailsPoliciesLive.hpp"
 #include "Menu/Inventory/Inventory.hpp"
 #include "Menu/Inventory/ItemList.hpp"
@@ -49,7 +50,7 @@ struct LiveFixture {
 
   LiveFixture() {
     for (std::size_t i = 0; i < previous_orders.size(); ++i) {
-      previous_orders[i] = VS::Menu::Inventory::categoryOrders[i];
+      previous_orders[i] = VS::Menu::Inventory::CategoryOrders()[i];
     }
     VS::Menu::Framework::menuItems = rows.data();
     VS::Items::inventory = {};
@@ -61,7 +62,7 @@ struct LiveFixture {
     VS::Menu::Inventory::secondaryTitleEnabled = 7;
     VS::Menu::Inventory::itemCategoryIconsEnabled = 8;
     VS::Menu::Inventory::statusCommandState = 9;
-    fw::ResetLiveEquipmentDetailsStatics();
+    fw::EndProgramState(fw::MenuProgram::kMainMenu);
   }
 
   ~LiveFixture() {
@@ -78,11 +79,11 @@ struct LiveFixture {
     VS::Menu::Inventory::itemCategoryIconsEnabled = previous_categories;
     VS::Menu::Inventory::statusCommandState = previous_command;
     VS::Menu::Inventory::selectedItemCategoryIconOnTop = previous_header;
-    fw::ResetLiveEquipmentDetailsStatics();
+    fw::EndProgramState(fw::MenuProgram::kMainMenu);
     VS::Menu::Framework::enabledStatPages = previous_pages;
     VS::Menu::Framework::itemStatPage = previous_page;
     for (std::size_t i = 0; i < previous_orders.size(); ++i) {
-      VS::Menu::Inventory::categoryOrders[i] = previous_orders[i];
+      VS::Menu::Inventory::CategoryOrders()[i] = previous_orders[i];
     }
   }
 };
@@ -159,7 +160,7 @@ TEST_CASE("F02573 live selection preserves the full cursor record and peers",
   initial.fill(0xA5);
   VS::Menu::Framework::menuMemory =
       std::bit_cast<VS::Menu::Framework::MenuMemory>(initial);
-  VS::Menu::Inventory::categoryOrders[5] = fixture.order.data();
+  VS::Menu::Inventory::CategoryOrders()[5] = fixture.order.data();
   fixture.order[47] = 48;
   auto expected = initial;
   expected[0x3C + 5 * 2] = 0;

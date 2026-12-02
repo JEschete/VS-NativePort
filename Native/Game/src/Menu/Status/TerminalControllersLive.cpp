@@ -90,7 +90,7 @@ TerminalFrame LoadFrame() {
       .selected_stat = screen.selected_stat_row,
       .cursor_color =
           VS::Menu::Framework::SessionState().main_menu.cursor_color,
-      .freeze_tabs = VS::Menu::Inventory::freezeTabArrows,
+      .freeze_tabs = VS::Menu::Inventory::FreezeTabArrows(),
       .stat_page = static_cast<std::uint8_t>(VS::Menu::Framework::itemStatPage),
       .enabled_pages =
           static_cast<std::uint8_t>(VS::Menu::Framework::enabledStatPages),
@@ -139,7 +139,7 @@ void StoreFrame(const TerminalFrame& frame) {
   screen.selected_stat_row = frame.selected_stat;
   VS::Menu::Framework::SessionState().main_menu.cursor_color =
       frame.cursor_color;
-  VS::Menu::Inventory::freezeTabArrows = frame.freeze_tabs;
+  VS::Menu::Inventory::FreezeTabArrows() = frame.freeze_tabs;
   VS::Menu::Framework::itemStatPage = static_cast<char>(frame.stat_page);
   VS::Menu::Framework::enabledStatPages =
       static_cast<char>(frame.enabled_pages);
@@ -202,12 +202,12 @@ bool Workspace() {
   return true;
 }
 bool ItemText() {
-  if (!InPayload(VS::Menu::Framework::itemNames, Framework::kItemTextBytes)) {
+  if (!InPayload(VS::Menu::Framework::ItemNames(), Framework::kItemTextBytes)) {
     Refuse("missing or expired MAINMENU item text allocation");
     return false;
   }
   const auto* names =
-      reinterpret_cast<const std::uint8_t*>(VS::Menu::Framework::itemNames);
+      reinterpret_cast<const std::uint8_t*>(VS::Menu::Framework::ItemNames());
   if (reinterpret_cast<const std::uint8_t*>(VS::Menu::Framework::itemHelp) !=
       names + Framework::kItemNamesBytes) {
     Refuse("ITEMHELP is not the current MAINMENU text owner's view");

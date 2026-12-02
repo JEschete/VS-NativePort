@@ -59,7 +59,7 @@ class LiveWorld final : public Framework::LiveDetailInputWorld<DetailsWorld> {
   std::span<const std::uint8_t> DisplayOrder() override {
     RequireCategory(kIndexedCategories);
     const auto index = static_cast<std::size_t>(category_);
-    const auto* order = VS::Menu::Inventory::categoryOrders[index];
+    const auto* order = VS::Menu::Inventory::CategoryOrders()[index];
     if (order == nullptr) {
       Inventory::Refuse("missing current inventory display order");
     }

@@ -195,7 +195,7 @@ H0193,header,Native/Game/src/Battle/TextBoxes.hpp,generated,no,pragma-once,0,0,0
 H0194,header,Native/Game/src/Battle/ValueLabels.hpp,generated,no,pragma-once,0,0,0,0,0,0,0,0,0,done,
 H0195,header,Native/Game/src/Boot/GameLoop.hpp,generated,no,pragma-once,0,0,0,0,0,0,0,0,0,done,
 H0196,header,Native/Game/src/Boot/GameplayInit.h,generated,yes,split,0,0,0,0,0,0,2,3,0,retired,deleted: G00245 G00257 are write-only (#347)
-H0197,header,Native/Game/src/Boot/OverlayReset.hpp,generated,no,pragma-once,0,0,0,0,0,0,0,0,0,done,
+H0197,header,Native/Game/src/Boot/OverlayReset.hpp,generated,no,pragma-once,0,0,0,0,0,0,0,0,0,retired,"deleted: each menu program's state is restarted by EndProgramState through Menu/Framework/Program.hpp, so no Boot per-overlay reset remains (#60)"
 H0198,header,Native/Game/src/Boot/PlayerSettings.hpp,owned,no,pragma-once,0,0,0,0,0,0,0,0,0,done,
 H0199,header,Native/Game/src/Effects/Camera.h,generated,yes,pragma-once,0,0,0,0,0,0,2,0,0,retired,merged into Native/Game/src/Effects/CameraLiveState.hpp (#441)
 H0200,header,Native/Game/src/Effects/CameraLiveState.hpp,owned,no,pragma-once,0,0,0,0,0,0,0,0,0,done,
@@ -671,7 +671,7 @@ S0234,source,Native/Game/src/Boot/GameplayLoopLive.cpp,owned,no,,0,,,,,,,,,done,
 S0235,source,Native/Game/src/Boot/GameplayOverlayLive.cpp,owned,no,,0,,,,,,,,,done,
 S0236,source,Native/Game/src/Boot/ModuleData.cpp,generated,yes,,0,,,,,,,,,done,
 S0237,source,Native/Game/src/Boot/ModulePointers.cpp,generated,yes,,0,,,,,,,,,done,
-S0238,source,Native/Game/src/Boot/OverlayReset.cpp,generated,no,,0,,,,,,,,,done,
+S0238,source,Native/Game/src/Boot/OverlayReset.cpp,generated,no,,0,,,,,,,,,retired,"deleted: each menu program's state is restarted by EndProgramState through Menu/Framework/Program.hpp, so no Boot per-overlay reset remains (#60)"
 S0239,source,Native/Game/src/Boot/PlayerSettings.cpp,owned,no,,0,,,,,,,,,done,
 S0240,source,Native/Game/src/Boot/SessionLive.cpp,owned,no,,0,,,,,,,,,done,
 S0241,source,Native/Game/src/Diagnostics/PlayerObservation.cpp,owned,no,,0,,,,,,,,,done,

@@ -49,8 +49,8 @@ inline std::span<char> FindLiveItemDetailText(char* text,
                       VS::Menu::Framework::itemHelp == nullptr
                           ? 0
                           : Framework::kItemHelpBytes},
-      std::span<char>{reinterpret_cast<char*>(VS::Menu::Framework::itemNames),
-                      VS::Menu::Framework::itemNames == nullptr
+      std::span<char>{reinterpret_cast<char*>(VS::Menu::Framework::ItemNames()),
+                      VS::Menu::Framework::ItemNames() == nullptr
                           ? 0
                           : Framework::kItemNamesBytes}};
   for (const auto table : tables) {

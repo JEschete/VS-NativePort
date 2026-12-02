@@ -1,7 +1,0 @@
-#pragma once
-// Restore the statics a menu overlay's reload re-read from the disc. Call each
-// where the original loads that overlay.
-
-namespace VS::Boot {
-void ResetMainMenuStatics();
-}  // namespace VS::Boot

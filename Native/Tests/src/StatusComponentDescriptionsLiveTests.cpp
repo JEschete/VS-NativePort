@@ -42,14 +42,15 @@ constexpr std::size_t kGripArgument = 5;
 
 struct LiveFixture : equipment_detail_tests::LiveFixture {
   equipment_detail_tests::ArrayRestore<
-      std::uint8_t, std::size(VS::Menu::Framework::weaponHands)>
-      saved_hands{VS::Menu::Framework::weaponHands};
+      std::uint8_t, VS::Menu::Framework::kWeaponHandCategories>
+      saved_hands{VS::Menu::Framework::BladeCategoryHands().data()};
   data::World text;
 
   LiveFixture() {
     std::memcpy(help.data(), text.help.data(), text.help.size());
     std::memcpy(names.data(), text.names.data(), text.names.size());
-    std::ranges::copy(text.hands, VS::Menu::Framework::weaponHands);
+    std::ranges::copy(text.hands,
+                      VS::Menu::Framework::BladeCategoryHands().begin());
     VS::Battle::stringContext = {};
   }
   char* HelpEntry(std::size_t index) {

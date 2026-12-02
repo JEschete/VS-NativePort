@@ -287,12 +287,12 @@ class LiveHost final : public Host {
     return VS::Items::inventory.blades[blade].id;
   }
   std::span<const std::uint8_t> ItemName(int item) override {
-    if (VS::Menu::Framework::itemNames == nullptr || item < 0 ||
+    if (VS::Menu::Framework::ItemNames() == nullptr || item < 0 ||
         item >= kItemNameCount) {
       return {};
     }
     return {reinterpret_cast<const std::uint8_t*>(
-                VS::Menu::Framework::itemNames[item]),
+                VS::Menu::Framework::ItemNames()[item]),
             kNameBytes};
   }
   void StoreWeaponName(int weapon,

@@ -177,7 +177,7 @@ TEST_CASE(
   LiveFixture fixture;
   REQUIRE(dialogs::UpdateLiveTransferConfirmation(1) == 0);
   REQUIRE(VS::Menu::container::controlsPanelMode == 5);
-  REQUIRE(VS::Menu::Inventory::freezeTabArrows == 0);
+  REQUIRE(VS::Menu::Inventory::FreezeTabArrows() == 0);
   fixture.RunFrames(dialogs::UpdateLiveTransferConfirmation);
   REQUIRE(fixture.Frame(dialogs::UpdateLiveTransferConfirmation,
                         input::Circle) == 0);

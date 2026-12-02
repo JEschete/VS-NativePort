@@ -99,7 +99,7 @@ TEST_CASE(
   REQUIRE(fixture.Build(kPendingCategory) == 1);
   REQUIRE(replacement.items_to_transfer[0] == data::kMiscPendingToken);
   REQUIRE(fixture.workspace.texts[0] ==
-          VS::Menu::Framework::itemNames[data::kMiscId + 1]);
+          VS::Menu::Framework::ItemNames()[data::kMiscId + 1]);
   REQUIRE(fixture.containers.storage->items_to_transfer[0] == 0);
 }
 
@@ -151,7 +151,7 @@ TEST_CASE(
   }
   REQUIRE(fixture.Build(kMiscCategory) == data::kRowCount);
   REQUIRE(fixture.workspace.texts[fixture.workspace.texts.size() - 2] ==
-          VS::Menu::Framework::itemNames[data::kMiscId]);
+          VS::Menu::Framework::ItemNames()[data::kMiscId]);
   REQUIRE(fixture.workspace.texts.back() ==
           fixture.workspace.descriptions.data() +
               (data::kRowCount - 1) * framework::kRowDescriptionBufferBytes);

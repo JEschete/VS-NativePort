@@ -24,6 +24,7 @@
 #include "Menu/Framework/ItemRows.hpp"
 #include "Menu/Framework/ItemRowsLive.hpp"
 #include "Menu/Framework/ItemRowsLiveState.hpp"
+#include "Menu/Framework/Program.hpp"
 #include "Render/EncodedText.hpp"
 #include "Render/UiPackets.hpp"
 #include "TestSupport/ChannelWarnings.hpp"
@@ -888,10 +889,10 @@ TEST_CASE("Live gem rows point into the loaded text block",
           "[menu][menu-rows-details]") {
   std::vector<std::uint16_t> block(
       (fw::kItemNamesBytes + fw::kItemHelpBytes) / 2, 0xE7E7);
-  auto* const saved_names = VS::Menu::Framework::itemNames;
+  auto* const saved_names = VS::Menu::Framework::ItemNames();
   auto* const saved_help = VS::Menu::Framework::itemHelp;
-  VS::Menu::Framework::itemNames =
-      reinterpret_cast<decltype(VS::Menu::Framework::itemNames)>(block.data());
+  VS::Menu::Framework::ItemNames() =
+      reinterpret_cast<VS::Menu::Framework::ItemNameRows>(block.data());
   VS::Menu::Framework::itemHelp = block.data() + (fw::kItemNamesBytes / 2);
   VS::Menu::Framework::itemHelp[122] = 2000;
   VS::Items::InventoryGem gem{};
@@ -900,7 +901,7 @@ TEST_CASE("Live gem rows point into the loaded text block",
   int row_type = 0;
   std::array<std::uint8_t, fw::kRowDescriptionBufferBytes> buffer{};
   fw::FormatLiveGemRow(&gem, menu_text.data(), &row_type, buffer.data());
-  VS::Menu::Framework::itemNames = saved_names;
+  VS::Menu::Framework::ItemNames() = saved_names;
   VS::Menu::Framework::itemHelp = saved_help;
   CHECK(menu_text[0] ==
         reinterpret_cast<char*>(block.data()) + (262 * fw::kItemNameRowBytes));
@@ -911,32 +912,28 @@ TEST_CASE("Live gem rows point into the loaded text block",
 
 TEST_CASE("Live item text unloads with no block report it freed",
           "[menu][menu-rows-details]") {
-  auto* const saved_names = VS::Menu::Framework::itemNames;
-  VS::Menu::Framework::itemNames = nullptr;
+  auto* const saved_names = VS::Menu::Framework::ItemNames();
+  VS::Menu::Framework::ItemNames() = nullptr;
   CHECK(fw::UnloadLiveItemTextWhenReady() == 1);
-  CHECK(VS::Menu::Framework::itemNames == nullptr);
-  VS::Menu::Framework::itemNames = saved_names;
+  CHECK(VS::Menu::Framework::ItemNames() == nullptr);
+  VS::Menu::Framework::ItemNames() = saved_names;
 }
 
 TEST_CASE("Live item row statics reset the hand table",
           "[menu][menu-rows-details]") {
-  auto* const saved_names = VS::Menu::Framework::itemNames;
+  auto* const saved_names = VS::Menu::Framework::ItemNames();
   auto* const saved_help = VS::Menu::Framework::itemHelp;
   auto* const saved_menu12 = VS::Menu::Framework::menu12Text;
-  const std::vector<std::uint8_t> saved_hands(
-      std::begin(VS::Menu::Framework::weaponHands),
-      std::end(VS::Menu::Framework::weaponHands));
-  VS::Menu::Framework::weaponHands[0] = 9;
-  fw::ResetLiveItemRowsStatics();
-  const std::vector<std::uint8_t> hands(
-      std::begin(VS::Menu::Framework::weaponHands),
-      std::end(VS::Menu::Framework::weaponHands));
-  CHECK(hands == std::vector<std::uint8_t>{0, 0, 1, 0, 1, 0, 1, 1, 1, 0});
-  CHECK(VS::Menu::Framework::itemNames == nullptr);
-  VS::Menu::Framework::itemNames = saved_names;
+  const fw::WeaponHandTable saved_hands = fw::BladeCategoryHands();
+  fw::BladeCategoryHands()[0] = 9;
+  fw::EndProgramState(fw::MenuProgram::kMainMenu);
+  CHECK(fw::BladeCategoryHands() ==
+        fw::WeaponHandTable{0, 0, 1, 0, 1, 0, 1, 1, 1, 0});
+  CHECK(VS::Menu::Framework::ItemNames() == nullptr);
+  VS::Menu::Framework::ItemNames() = saved_names;
   VS::Menu::Framework::itemHelp = saved_help;
   VS::Menu::Framework::menu12Text = saved_menu12;
-  std::ranges::copy(saved_hands, std::begin(VS::Menu::Framework::weaponHands));
+  fw::BladeCategoryHands() = saved_hands;
 }
 
 // ---------------------------------------------------------------- details
@@ -2365,9 +2362,9 @@ TEST_CASE("Live equipment detail statics reset the DP/PP bars",
           "[menu][menu-rows-details]") {
   VS::test_support::ChannelWarnings warnings{"menu.framework"};
   fw::UpdateLiveDpPpBars(11);
-  fw::ResetLiveEquipmentDetailsStatics();
+  fw::EndProgramState(fw::MenuProgram::kMainMenu);
   fw::UpdateLiveDpPpBars(0);
-  fw::ResetLiveEquipmentDetailsStatics();
+  fw::EndProgramState(fw::MenuProgram::kMainMenu);
   CHECK(warnings.messages.empty());
 }
 

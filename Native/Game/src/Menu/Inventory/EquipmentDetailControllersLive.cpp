@@ -80,7 +80,7 @@ void RequireText(bool names, bool buffer) {
   if (VS::Menu::Framework::itemHelp == nullptr) {
     Refuse("missing item help text");
   }
-  if (names && VS::Menu::Framework::itemNames == nullptr) {
+  if (names && VS::Menu::Framework::ItemNames() == nullptr) {
     Refuse("missing item name text");
   }
   if (buffer && VS::Menu::Framework::stringBuf == nullptr) {
