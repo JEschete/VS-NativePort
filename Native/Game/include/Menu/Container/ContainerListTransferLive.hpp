@@ -3,6 +3,10 @@
 #include "Items/ItemRecords.hpp"
 #include "Legacy/Psx.hpp"
 
+namespace VS::Menu::Framework {
+struct Context;
+}  // namespace VS::Menu::Framework
+
 // Binds the container list transfer (ContainerListTransfer.hpp) to MENUD's
 // variables, the menu framework and the container helpers in the shapes the
 // copied callers use. An invalid input is refused with a throttled warning
@@ -24,8 +28,10 @@ int LiveUpdateTransferDirection(int initialize_direction_menu);
 int LiveUpdateScreen(std::uint8_t* screen_step);
 struct TransferScreenState;
 // The menu framework's transfer screen: one step of `screen_step` on the
-// screen state it owns instead of the module's statics.
-int LiveUpdateOwnedScreen(std::uint8_t& screen_step,
+// screen state it owns instead of the module's statics, running on the
+// framework's context.
+int LiveUpdateOwnedScreen(Framework::Context& framework,
+                          std::uint8_t& screen_step,
                           TransferScreenState& owned);
 // Restores the controllers' MENUD statics to their load-time values; a
 // MENUD.PRG reload (VS::Boot::ResetMenudStatics) must call it.

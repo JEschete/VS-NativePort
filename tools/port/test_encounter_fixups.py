@@ -4032,6 +4032,28 @@ int func_800F9800(void) {
         self.assertIn("if(submenu==Submenu::kLoot){returnRunOwnedLootScreen(state_index);}", framework)
         self.assertNotIn("caseSubmenu::kLoot:", framework)
         self.assertIn(
+            "if(submenu==Submenu::kContainer){returnRunOwnedContainerScreen(state_index);}",
+            framework,
+        )
+        self.assertNotIn("caseSubmenu::kContainer:", framework)
+        self.assertIn(
+            "std::uint8_tstep=SubmenuStep(state_index);constintresult="
+            "VS::Menu::container::LiveUpdateOwnedScreen(context,step,*current);"
+            "SetSubmenuStep(state_index,step);",
+            framework,
+        )
+        container = "".join(
+            (root / r"Native\Game\src\Menu\Container\ContainerListTransferLive.cpp")
+            .read_text(encoding="utf-8")
+            .split()
+        )
+        self.assertIn(
+            "Framework::MenuControl&control=framework_!=nullptr?framework_->state.control"
+            ":VS::Menu::Framework::menuState.control;",
+            container,
+        )
+        self.assertNotIn("CallOutScope", container)
+        self.assertIn(
             "std::uint8_tstep=SubmenuStep(state_index);constintresult="
             "Loot::UpdateLiveOwnedLootScreen(context,step,*current);SetSubmenuStep(state_index,step);",
             framework,

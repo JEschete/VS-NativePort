@@ -1321,6 +1321,24 @@ class LiveHost final : public Host {
     return result;
   }
 
+  // The transfer screen keeps its controllers across exits; reloading MENUD
+  // and the interface teardown release them.
+  int RunOwnedContainerScreen(int state_index) {
+    VS::Menu::container::TransferScreenState* current = containerScreen.Get();
+    if (current == nullptr) {
+      current = &containerScreen.Enter();
+    }
+    const Tables tables = LiveTables();
+    Context context{.state = frameworkState, .host = *this, .tables = tables};
+    // The screen runs on the State; its world opens a LiveCallOut around each
+    // call into copied code.
+    std::uint8_t step = SubmenuStep(state_index);
+    const int result =
+        VS::Menu::container::LiveUpdateOwnedScreen(context, step, *current);
+    SetSubmenuStep(state_index, step);
+    return result;
+  }
+
   // Screens that run on the caller's typed framework context.
   [[nodiscard]] static bool RunsOnContext(Submenu submenu) {
     switch (submenu) {
@@ -1390,6 +1408,9 @@ class LiveHost final : public Host {
     if (submenu == Submenu::kLoot) {
       return RunOwnedLootScreen(state_index);
     }
+    if (submenu == Submenu::kContainer) {
+      return RunOwnedContainerScreen(state_index);
+    }
     if (RunsOnContext(submenu)) {
       return RunContextScreen(submenu, state_index);
     }
@@ -1435,14 +1456,6 @@ class LiveHost final : public Host {
         return Status::LiveUpdateStatusTerminal(bytes);
       case Submenu::kMap:
         return map::LiveUpdateScreen(bytes);
-      case Submenu::kContainer: {
-        VS::Menu::container::TransferScreenState* current =
-            containerScreen.Get();
-        if (current == nullptr) {
-          current = &containerScreen.Enter();
-        }
-        return VS::Menu::container::LiveUpdateOwnedScreen(*bytes, *current);
-      }
       case Submenu::kSetup: {
         VS::Menu::Setup::Session* current = setupScreen.Get();
         if (current == nullptr) {

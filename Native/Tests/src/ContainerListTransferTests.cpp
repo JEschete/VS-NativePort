@@ -1250,8 +1250,10 @@ constexpr auto kMenudProgram = LocateAs<DiscFile>("MENU/MENUD.PRG");
 // dispatches menu 14 through submenu state 14.
 struct ContainerOwnerFixture : LiveFixture {
   static constexpr int kStateIndex = 14;
+  static constexpr std::uint8_t kOpen = 0;
   static constexpr std::uint8_t kOpenDirection = 2;
   static constexpr std::uint8_t kDirection = 3;
+  static constexpr std::uint8_t kClose = 6;
   static constexpr std::uint16_t kRemembered = 2;
 
   live::equipment::ValueRestore<char> saved_state{
@@ -1374,4 +1376,27 @@ TEST_CASE("A completed MENUD load replaces the framework container screen",
   }
   CHECK(VS::Menu::Framework::LiveContainerScreen() == nullptr);
   fixture.CheckOwned(fixture.Enter());
+}
+
+// The screen runs on the framework State, so its return must reach the State
+// rather than the legacy bytes the State is stored over after the frame.
+TEST_CASE("The framework container screen returns through the State",
+          "[container-transfer-live][container-owner][F02986]") {
+  constexpr std::uint8_t kCaller = 5;
+  constexpr std::uint32_t kResult = 1;
+  ContainerOwnerFixture fixture;
+  transfer::TransferScreenState& owned = fixture.Enter();
+  live::equipment::ValueRestore<VS::Menu::Framework::MenuControl> control{
+      VS::Menu::Framework::menuState.control};
+  // No item text to release on the close frame.
+  VS::Menu::Framework::itemNames = nullptr;
+  VS::Menu::Framework::menuState.control.current_menu =
+      ContainerOwnerFixture::kStateIndex;
+  VS::Menu::Framework::menuState.control.return_state = kCaller;
+  owned.screen.result = kResult;
+  REQUIRE(fixture.Run(ContainerOwnerFixture::kClose) ==
+          ContainerOwnerFixture::kOpen);
+  CHECK(VS::Menu::Framework::menuState.control.current_menu == kCaller);
+  CHECK(VS::Menu::Framework::menuState.control.return_state == kResult + 2);
+  fixture.CheckOwned(owned);
 }

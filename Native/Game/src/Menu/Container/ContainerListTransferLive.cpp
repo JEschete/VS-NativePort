@@ -4,6 +4,7 @@
 #include <bit>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <iterator>
 #include <new>
 #include <optional>
@@ -11,6 +12,8 @@
 #include <string>
 #include <string_view>
 #include <type_traits>
+#include <utility>
+#include <vector>
 
 #include "Core/Log.hpp"
 #include "Core/Memory/CopyLive.hpp"
@@ -30,6 +33,7 @@
 #include "Menu/Container/ItemView.hpp"
 #include "Menu/Container/Storage.hpp"
 #include "Menu/Framework/EquipmentDetailsLiveState.hpp"
+#include "Menu/Framework/Framework.hpp"
 #include "Menu/Framework/FrameworkLive.hpp"
 #include "Menu/Framework/FrameworkLiveState.hpp"
 #include "Menu/Framework/ItemRowsLive.hpp"
@@ -38,6 +42,7 @@
 #include "Menu/Framework/Menus.hpp"
 #include "Menu/Inventory/ItemList.hpp"
 #include "Menu/Sounds.hpp"
+#include "Render/EncodedTextLive.hpp"
 #include "Render/GameFontLive.hpp"
 #include "Render/UiPacketsLive.hpp"
 
@@ -136,10 +141,23 @@ VS::Items::ContainerData* Data(TransferStorage storage) {
   }
 }
 
-Framework::MenuRow& Row(std::int32_t row) {
-  auto* const item = Framework::LiveMenuItem(row);
-  if (item == nullptr) Refuse("menu row outside the current row workspace");
-  return *item;
+// The framework's text builders trust kTrustedEncodedTextBytes from each
+// pointer; a null pointer is no text.
+std::span<const std::uint8_t> TrustedText(const char* text) {
+  if (text == nullptr) return {};
+  return {reinterpret_cast<const std::uint8_t*>(text),
+          Render::kTrustedEncodedTextBytes};
+}
+
+// The name and description pairs of `count` rows.
+std::vector<Framework::RowText> RowTexts(char* const* texts,
+                                         std::size_t count) {
+  std::vector<Framework::RowText> rows(count);
+  for (std::size_t row = 0; row < count; ++row) {
+    rows[row] = {.name = TrustedText(texts[row * kTextsPerRow]),
+                 .description = TrustedText(texts[(row * kTextsPerRow) + 1])};
+  }
+  return rows;
 }
 
 char* MenuTextPointer(TransferText text) {
@@ -196,7 +214,11 @@ void PlayMenuSoundFor(TransferSound sound) {
 
 class LiveTransferWorld final : public TransferWorld {
  public:
-  explicit LiveTransferWorld(TransferScreenState& owned) : owned_(owned) {}
+  // Without a framework context each framework call is a Live entry. On the
+  // framework's context the framework calls run on its State, and each call
+  // into copied MENUD code opens a Framework::LiveCallOut.
+  LiveTransferWorld(TransferScreenState& owned, Framework::Context* framework)
+      : owned_(owned), framework_(framework) {}
   LiveTransferWorld(const LiveTransferWorld&) = delete;
   LiveTransferWorld& operator=(const LiveTransferWorld&) = delete;
   LiveTransferWorld(LiveTransferWorld&&) = delete;
@@ -251,9 +273,11 @@ class LiveTransferWorld final : public TransferWorld {
     VS::Menu::Framework::menuMemory.direction_selection = selection;
   }
   void ReturnFromMenu(std::uint8_t return_state) override {
-    VS::Menu::Framework::menuState.control.current_menu =
-        VS::Menu::Framework::menuState.control.return_state;
-    VS::Menu::Framework::menuState.control.return_state = return_state;
+    Framework::MenuControl& control =
+        framework_ != nullptr ? framework_->state.control
+                              : VS::Menu::Framework::menuState.control;
+    control.current_menu = control.return_state;
+    control.return_state = return_state;
   }
   std::uint32_t PressedButtons() override {
     return static_cast<std::uint32_t>(VS::Input::buttonsPressed);
@@ -356,7 +380,7 @@ class LiveTransferWorld final : public TransferWorld {
     Items::RebuildLiveContainerCategoryIndices(static_cast<int>(category),
                                                container);
   }
-  void RebuildPendingTransfers() override { RebuildLivePendingTransfers(); }
+  void RebuildPendingTransfers() override { Call(RebuildLivePendingTransfers); }
   void PreviewTransferredMisc() override {
     Items::PreviewLiveTransferredMisc();
   }
@@ -374,13 +398,13 @@ class LiveTransferWorld final : public TransferWorld {
   }
   std::int32_t TransferCapacityError(Category category,
                                      std::int32_t slot) override {
-    return LiveTransferCapacityError(static_cast<int>(category), slot);
+    return Call(LiveTransferCapacityError, static_cast<int>(category), slot);
   }
   void StageItemTransfer(Category category, std::int32_t slot) override {
-    StageLiveItemTransfer(static_cast<int>(category), slot);
+    Call(StageLiveItemTransfer, static_cast<int>(category), slot);
   }
   void UndoPendingTransfer(std::int32_t row) override {
-    UndoLivePendingTransfer(row);
+    Call(UndoLivePendingTransfer, row);
   }
 
   void AcquireItemRows() override {
@@ -392,8 +416,8 @@ class LiveTransferWorld final : public TransferWorld {
   }
   std::int32_t BuildItemRows(Category category) override {
     auto& rows = Workspace();
-    return BuildLiveItemRows(static_cast<int>(category), rows.texts.data(),
-                             rows.types.data(), rows.descriptions.data());
+    return Call(BuildLiveItemRows, static_cast<int>(category),
+                rows.texts.data(), rows.types.data(), rows.descriptions.data());
   }
   void MarkItemRow(std::size_t row, std::uint32_t flags) override {
     auto& rows = Workspace();
@@ -406,8 +430,17 @@ class LiveTransferWorld final : public TransferWorld {
     if (count < 0 || static_cast<std::size_t>(count) > rows.types.size()) {
       Refuse("item row count outside row workspace");
     }
-    Framework::CreateLiveMenuRows(count, row_info, rows.texts.data(),
-                                  rows.types.data());
+    Route(
+        [&](Framework::Context& ctx) {
+          const auto rows_shown = static_cast<std::size_t>(count);
+          Framework::CreateMenuRows(
+              ctx, count, row_info, RowTexts(rows.texts.data(), rows_shown),
+              std::span<const std::int32_t>(rows.types).first(rows_shown));
+        },
+        [&] {
+          Framework::CreateLiveMenuRows(count, row_info, rows.texts.data(),
+                                        rows.types.data());
+        });
   }
   void ReleaseItemRows() override {
     if (workspace_ == nullptr) return;
@@ -415,14 +448,28 @@ class LiveTransferWorld final : public TransferWorld {
     workspace_ = nullptr;
   }
   void RestoreItemRows(Category category) override {
-    RestoreLiveItemRows(static_cast<int>(category));
+    Call(RestoreLiveItemRows, static_cast<int>(category));
   }
   void SetMenuItem(const MenuItemPlacement& placement) override {
-    if (Framework::SetLiveMenuItem(
-            placement.row, placement.x, placement.y, placement.width,
-            placement.flags, MenuTextPointer(placement.text)) == nullptr) {
-      Refuse("menu row outside the current row workspace");
-    }
+    char* const text = MenuTextPointer(placement.text);
+    Route(
+        [&](Framework::Context& ctx) {
+          static_cast<void>(
+              Framework::SetMenuItem(ctx,
+                                     {.row = placement.row,
+                                      .x = placement.x,
+                                      .y = placement.y,
+                                      .w = placement.width,
+                                      .background_width = placement.flags},
+                                     TrustedText(text)));
+        },
+        [&] {
+          if (Framework::SetLiveMenuItem(placement.row, placement.x,
+                                         placement.y, placement.width,
+                                         placement.flags, text) == nullptr) {
+            Refuse("menu row outside the current row workspace");
+          }
+        });
   }
   void SetRowSelected(std::int32_t row, bool selected) override {
     Row(row).selected = selected ? 1U : 0U;
@@ -445,15 +492,33 @@ class LiveTransferWorld final : public TransferWorld {
     item.count = count;
   }
   void ClearMenuExcept(std::int32_t row) override {
-    Framework::ClearLiveMenuExcept(row);
+    Route(
+        [&](Framework::Context& ctx) { Framework::ClearMenuExcept(ctx, row); },
+        [&] { Framework::ClearLiveMenuExcept(row); });
   }
   void FlyOutRowsLeftExcept(std::int32_t row) override {
-    Framework::FlyOutLiveRowsLeftExcept(row);
+    Route(
+        [&](Framework::Context& ctx) {
+          Framework::FlyOutRowsLeftExcept(ctx, row);
+        },
+        [&] { Framework::FlyOutLiveRowsLeftExcept(row); });
   }
-  std::int32_t SelectedRow() override { return Framework::LiveSelectedRow(); }
-  bool RowsIdle() override { return Framework::AreLiveMenuRowsIdle() != 0; }
+  std::int32_t SelectedRow() override {
+    return Route(
+        [](Framework::Context& ctx) { return Framework::GetSelectedRow(ctx); },
+        [] { return Framework::LiveSelectedRow(); });
+  }
+  bool RowsIdle() override {
+    return Route(
+        [](Framework::Context& ctx) { return Framework::AreMenuRowsIdle(ctx); },
+        [] { return Framework::AreLiveMenuRowsIdle() != 0; });
+  }
   std::int32_t CloseRowsAndRememberCursor() override {
-    return Framework::CloseLiveRowsAndRememberCursor();
+    return Route(
+        [](Framework::Context& ctx) {
+          return Framework::CloseRowsAndRememberCursor(ctx);
+        },
+        [] { return Framework::CloseLiveRowsAndRememberCursor(); });
   }
   void CreateActionRows(std::int32_t count, std::int32_t menu,
                         std::span<const TransferText> texts,
@@ -476,51 +541,89 @@ class LiveTransferWorld final : public TransferWorld {
     for (std::size_t row = 0; row < kActionRowCapacity; ++row) {
       row_types[row] = row < types.size() ? types[row] : 0;
     }
-    Framework::CreateLiveActionRows(count, menu, pointers.data(),
-                                    VS::Menu::Framework::rowTypeBuf);
+    Route(
+        [&](Framework::Context& ctx) {
+          const auto rows_shown = static_cast<std::size_t>(count);
+          Framework::CreateActionRows(
+              ctx, count, menu, RowTexts(pointers.data(), rows_shown),
+              std::span<const std::int32_t>(row_types).first(rows_shown));
+        },
+        [&] {
+          Framework::CreateLiveActionRows(count, menu, pointers.data(),
+                                          VS::Menu::Framework::rowTypeBuf);
+        });
   }
   std::int32_t HighlightedActionRow() override {
-    return Framework::LiveHighlightedActionRow();
+    return Route(
+        [](Framework::Context& ctx) {
+          return Framework::HighlightedActionRow(ctx);
+        },
+        [] { return Framework::LiveHighlightedActionRow(); });
   }
   void ShowActionInformation(std::int32_t row) override {
-    Framework::UpdateLiveInformationVisibility(
-        row, VS::Menu::Framework::actionMenuState);
+    Route(
+        [&](Framework::Context& ctx) {
+          Framework::UpdateInformationVisibility(
+              ctx, row, ctx.state.main_menu.action_menu_state);
+        },
+        [&] {
+          Framework::UpdateLiveInformationVisibility(
+              row, VS::Menu::Framework::actionMenuState);
+        });
   }
-  void UpdateActionMenu() override { Framework::UpdateLiveActionMenu(); }
+  void UpdateActionMenu() override {
+    Route([](Framework::Context& ctx) { Framework::UpdateActionMenu(ctx); },
+          [] { Framework::UpdateLiveActionMenu(); });
+  }
   std::int32_t ActionSelectionResult() override {
-    return Framework::LiveActionSelectionResult();
+    return Route(
+        [](Framework::Context& ctx) {
+          return Framework::ActionSelectionResult(ctx);
+        },
+        [] { return Framework::LiveActionSelectionResult(); });
   }
 
   void InitializeInformationBox() override {
-    Framework::InitializeLiveInformationBox();
+    Route(
+        [](Framework::Context& ctx) {
+          Framework::InitializeInformationBox(ctx);
+        },
+        [] { Framework::InitializeLiveInformationBox(); });
   }
   void DismissInformationBox() override {
-    Framework::DismissLiveInformationBox();
+    Route(
+        [](Framework::Context& ctx) { Framework::DismissInformationBox(ctx); },
+        [] { Framework::DismissLiveInformationBox(); });
   }
   void SetInformationMessage(TransferText text) override {
-    Framework::SetLiveInformationMessage(MenuTextPointer(text));
+    char* const message = MenuTextPointer(text);
+    Route(
+        [&](Framework::Context& ctx) {
+          Framework::SetInformationMessage(ctx, TrustedText(message));
+        },
+        [&] { Framework::SetLiveInformationMessage(message); });
   }
   void SetPanelVisibility(std::uint8_t visibility) override {
-    SetLivePanelVisibility(static_cast<char>(visibility));
+    Call(SetLivePanelVisibility, static_cast<char>(visibility));
   }
   void PlaySound(TransferSound sound) override { PlayMenuSoundFor(sound); }
   std::int32_t LoadItemText(std::int32_t load) override {
-    return Framework::LoadLiveItemText(load);
+    return Call(Framework::LoadLiveItemText, load);
   }
   bool UnloadItemTextWhenReady() override {
-    return Framework::UnloadLiveItemTextWhenReady() != 0;
+    return Call(Framework::UnloadLiveItemTextWhenReady) != 0;
   }
   std::int32_t UpdateItemDetails(std::int32_t selection) override {
-    return UpdateLiveItemDetails(selection);
+    return Call(UpdateLiveItemDetails, selection);
   }
   std::int32_t UpdateTransferConfirmation(std::int32_t initialize) override {
-    return UpdateLiveTransferConfirmation(initialize);
+    return Call(UpdateLiveTransferConfirmation, initialize);
   }
   std::int32_t UpdateDiscardMenu(std::int32_t selection) override {
-    return UpdateLiveDiscardMenu(selection);
+    return Call(UpdateLiveDiscardMenu, selection);
   }
   std::int32_t UpdateSortMenu(std::int32_t selection) override {
-    return UpdateLiveSortMenu(selection);
+    return Call(UpdateLiveSortMenu, selection);
   }
   std::int32_t UpdateItemList(std::int32_t direction) override {
     return container::UpdateItemList(direction, owned_.item_list, *this);
@@ -549,25 +652,42 @@ class LiveTransferWorld final : public TransferWorld {
   }
   std::uint8_t DrawCursor(std::uint8_t animation,
                           std::int32_t position) override {
-    return static_cast<std::uint8_t>(
-        Framework::DrawLiveCursor(animation, position));
+    return static_cast<std::uint8_t>(Route(
+        [&](Framework::Context& ctx) {
+          return Framework::DrawCursor(ctx, animation,
+                                       static_cast<std::uint32_t>(position));
+        },
+        [&] { return Framework::DrawLiveCursor(animation, position); }));
   }
-  void DrawStorageCapacities() override { DrawLiveStorageCapacities(); }
+  void DrawStorageCapacities() override { Call(DrawLiveStorageCapacities); }
   void DrawCategoryIcons(std::uint8_t step, std::uint8_t phase) override {
-    DrawLiveCategoryIcons(step, phase);
+    Call(DrawLiveCategoryIcons, step, phase);
   }
   void DrawButtonPromptBackground(std::int32_t x, std::int32_t y,
                                   std::int32_t width,
                                   std::int32_t height) override {
-    Framework::DrawLiveButtonPromptBackground(x, y, width, height);
+    Route(
+        [&](Framework::Context& ctx) {
+          Framework::DrawButtonPromptBackground(
+              ctx, {.x = x, .y = y, .w = width, .h = height});
+        },
+        [&] {
+          Framework::DrawLiveButtonPromptBackground(x, y, width, height);
+        });
   }
+  // The Live entry's null `before` is the overlay table's head, which is the
+  // default Layer.
   void DrawButtonIcon(Framework::ButtonIcon button, std::int32_t x,
                       std::int32_t y) override {
-    Framework::DrawLiveButtonIcon(button, x, y, nullptr);
+    Route(
+        [&](Framework::Context& ctx) {
+          Framework::DrawButtonIcon(ctx, button, x, y, Framework::Layer{});
+        },
+        [&] { Framework::DrawLiveButtonIcon(button, x, y, nullptr); });
   }
   void DrawCapacityCount(std::int32_t limit, std::int32_t xy,
                          std::int32_t count) override {
-    DrawLiveCapacityCount(limit, xy, count);
+    Call(DrawLiveCapacityCount, limit, xy, count);
   }
 
  private:
@@ -576,9 +696,35 @@ class LiveTransferWorld final : public TransferWorld {
     return *workspace_;
   }
 
+  Framework::MenuRow& Row(std::int32_t row) {
+    return Route(
+        [&](Framework::Context& ctx) -> Framework::MenuRow& {
+          return Framework::MenuItem(ctx, row);
+        },
+        [&]() -> Framework::MenuRow& { return Framework::LiveMenuRow(row); });
+  }
+
+  // `live` without a framework context, otherwise `typed` on its State.
+  template <typename Typed, typename Live>
+  auto Route(Typed&& typed, Live&& live) -> std::invoke_result_t<Live> {
+    if (framework_ == nullptr) return std::invoke(std::forward<Live>(live));
+    return std::invoke(std::forward<Typed>(typed), *framework_);
+  }
+
+  // A call into copied MENUD code, which reads and writes the live
+  // variables.
+  template <typename Function, typename... Arguments>
+  auto Call(Function&& function, Arguments&&... arguments)
+      -> std::invoke_result_t<Function, Arguments...> {
+    const Framework::LiveCallOut call_out(framework_);
+    return std::invoke(std::forward<Function>(function),
+                       std::forward<Arguments>(arguments)...);
+  }
+
   ItemRowsWorkspace* workspace_ = nullptr;
   std::array<std::optional<RecordView>, kStorageCount> records_;
   TransferScreenState& owned_;
+  Framework::Context* framework_;
 };
 
 struct RowArguments {
@@ -664,7 +810,7 @@ void LiveBuildShieldRow(VS::Items::ContainerData* container, char** row_strings,
 
 int LiveUpdateItemList(int transfer_direction_selection) {
   return Guard("UpdateItemList", [&] {
-    LiveTransferWorld world(moduleScreen);
+    LiveTransferWorld world(moduleScreen, nullptr);
     return UpdateItemList(transfer_direction_selection, moduleScreen.item_list,
                           world);
   });
@@ -672,7 +818,7 @@ int LiveUpdateItemList(int transfer_direction_selection) {
 
 int LiveUpdateTransferDirection(int initialize_direction_menu) {
   return Guard("UpdateTransferDirection", [&] {
-    LiveTransferWorld world(moduleScreen);
+    LiveTransferWorld world(moduleScreen, nullptr);
     return UpdateTransferDirection(initialize_direction_menu,
                                    moduleScreen.direction, world);
   });
@@ -681,15 +827,16 @@ int LiveUpdateTransferDirection(int initialize_direction_menu) {
 int LiveUpdateScreen(std::uint8_t* screen_step) {
   return Guard("UpdateScreen", [&] {
     if (screen_step == nullptr) Refuse("missing screen step");
-    LiveTransferWorld world(moduleScreen);
+    LiveTransferWorld world(moduleScreen, nullptr);
     return UpdateScreen(*screen_step, moduleScreen.screen, world);
   });
 }
 
-int LiveUpdateOwnedScreen(std::uint8_t& screen_step,
+int LiveUpdateOwnedScreen(Framework::Context& framework,
+                          std::uint8_t& screen_step,
                           TransferScreenState& owned) {
   return Guard("UpdateOwnedScreen", [&] {
-    LiveTransferWorld world(owned);
+    LiveTransferWorld world(owned, &framework);
     return UpdateScreen(screen_step, owned.screen, world);
   });
 }
