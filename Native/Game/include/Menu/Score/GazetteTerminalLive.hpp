@@ -7,6 +7,10 @@
 #include "Menu/Score/GazetteEncyclopedia.hpp"
 #include "Menu/Score/GazetteTerminal.hpp"
 
+namespace VS::Menu::Framework {
+struct Context;
+}  // namespace VS::Menu::Framework
+
 namespace VS::Menu::Score {  // NOLINT(readability-identifier-naming)
 // MENU9's terminal entries. The encyclopedia owns native catalog/text
 // snapshots and derived UI state; no MON.BIN bytes enter the runtime.
@@ -23,9 +27,12 @@ int UpdateLiveGazetteScreen(std::uint8_t* phase);
 
 // The menu framework's score screen: vs_menu9_exec and menuInput on `owned`
 // instead of the module's statics and MENU9.PRG's state globals, which it
-// leaves untouched. BATTLE's cursor memory and the native bestiary snapshot
-// are shared with the registered entries.
-int UpdateLiveOwnedGazetteScreen(std::uint8_t& phase,
+// leaves untouched. The screen runs on `framework`'s State; the menu frame
+// and the other calls into copied code each open a LiveCallOut. BATTLE's
+// cursor memory and the native bestiary snapshot are shared with the
+// registered entries.
+int UpdateLiveOwnedGazetteScreen(Framework::Context& framework,
+                                 std::uint8_t& phase,
                                  GazetteScreenInstance& owned);
 
 // Releases the native snapshot and any frame-owned text. The separate model

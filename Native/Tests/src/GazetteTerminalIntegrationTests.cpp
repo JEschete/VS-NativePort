@@ -13,6 +13,7 @@
 #include "Content/DiscLayout.hpp"
 #include "Event/ScriptVmLiveState.hpp"
 #include "Menu/Framework/FrameworkLive.hpp"
+#include "Menu/Framework/FrameworkLiveState.hpp"
 #include "Menu/Framework/OwnedScreensLive.hpp"
 #include "Menu/GameClearLifecycleLiveFixture.hpp"
 #include "Menu/GazetteTerminalLiveFixture.hpp"
@@ -406,6 +407,42 @@ TEST_CASE("The framework score screen lasts while MENU9.PRG stays loaded",
   static_cast<void>(run.AdvanceTo(score::GazettePhase::kPrepareOverview));
   fw::DestroyLiveMenuScreens();
   CHECK(fw::LiveScoreScreen() == nullptr);
+}
+
+// The framework runs the score screen on its State: the exit reveals the menu
+// through the State, which the framework entry stores last.
+TEST_CASE("Score framework path leaves through the framework State",
+          "[gazette-terminal-integration][score-owner][menu-screen]") {
+  // vs_menu9_exec's leave step and the step that waits for the fade.
+  constexpr std::uint8_t kLeave = 7;
+  constexpr std::uint8_t kFade = 8;
+  const game_clear_live_tests::SavedGlobals<fw::submenuStates, fw::hideMenu,
+                                            fw::backgroundFadeStep>
+      saved;
+  struct ScreenCleanup {
+    ScreenCleanup() = default;
+    ScreenCleanup(const ScreenCleanup&) = delete;
+    ScreenCleanup& operator=(const ScreenCleanup&) = delete;
+    ScreenCleanup(ScreenCleanup&&) = delete;
+    ScreenCleanup& operator=(ScreenCleanup&&) = delete;
+    ~ScreenCleanup() { fw::DestroyLiveMenuScreens(); }
+  } cleanup;
+  const auto run = [] {
+    return fw::RunLiveSubmenu(static_cast<int>(fw::Submenu::kScore),
+                              kGazetteScreen);
+  };
+  fw::hideMenu = 1;
+  fw::backgroundFadeStep = 2;
+  fw::submenuStates[kGazetteScreen] = static_cast<char>(kLeave);
+
+  REQUIRE(run() == 0);
+  REQUIRE(fw::submenuStates[kGazetteScreen] == static_cast<char>(kFade));
+  REQUIRE(run() == 0);
+  CHECK(fw::hideMenu == 1);
+  fw::backgroundFadeStep = 0;
+  CHECK(run() == 1);
+  CHECK(fw::hideMenu == 0);
+  CHECK(fw::submenuStates[kGazetteScreen] == 0);
 }
 
 TEST_CASE(

@@ -27,6 +27,7 @@
 #include "Field/RoomRenderingLive.hpp"
 #include "Input/ControllerLiveState.hpp"
 #include "Menu/Framework/ActorPreviewLive.hpp"
+#include "Menu/Framework/Framework.hpp"
 #include "Menu/Framework/FrameworkLive.hpp"
 #include "Menu/Framework/FrameworkLiveState.hpp"
 #include "Menu/Score/Encyclopedia.hpp"
@@ -793,59 +794,113 @@ void WriteScreenEnvironment(const GazetteScreenEnvironment& environment) {
   VS::Menu::Framework::hideMenu = static_cast<char>(environment.hide_menu);
 }
 
+// The framework-owned screen's environment: the menu fields come from the
+// framework State, the HUD offset from the battle interface.
+GazetteScreenEnvironment ReadScreenEnvironment(
+    const Framework::Context& framework) {
+  return {VS::Battle::hudSlideOffset,
+          framework.state.main_menu.background_fade_step,
+          framework.state.control.current_menu,
+          framework.state.main_menu.hide_menu};
+}
+
+void WriteScreenEnvironment(Framework::Context& framework,
+                            const GazetteScreenEnvironment& environment) {
+  VS::Battle::hudSlideOffset = environment.hud_slide_offset;
+  framework.state.control.current_menu = environment.current_menu;
+  framework.state.main_menu.hide_menu = environment.hide_menu;
+}
+
+// With a framework context the host acts on the context's State and opens a
+// LiveCallOut around each call into copied code. Without one it uses the
+// Live entries.
 class LiveScreenHost final : public GazetteScreenHost {
  public:
   // A null `owned` runs the registered entries on the module's state.
   LiveScreenHost(GazetteScreenEnvironment& environment,
-                 GazetteScreenInstance* owned)
-      : environment_(environment), owned_(owned) {}
+                 GazetteScreenInstance* owned,
+                 Framework::Context* framework = nullptr)
+      : environment_(environment), owned_(owned), framework_(framework) {}
   void SetBackgroundFade(bool enabled) override {
     Publish();
+    if (framework_ != nullptr) {
+      Framework::SetBackgroundFade(*framework_, enabled ? 1 : 0);
+      return;
+    }
     Framework::SetLiveBackgroundFade(enabled ? 1 : 0);
   }
   std::int32_t CalculateProgress() override {
     Publish();
+    const Framework::LiveCallOut call_out(framework_);
     return owned_ != nullptr ? CalculateLiveProgressFor(owned_->menu)
                              : CalculateLiveProgress();
   }
   void SetFieldRendering(bool enabled) override {
     Publish();
+    const Framework::LiveCallOut call_out(framework_);
     Field::LiveSetFieldRenderingEnabled(enabled ? 1 : 0);
   }
   void SetHudHidden(bool hidden) override {
     Publish();
+    const Framework::LiveCallOut call_out(framework_);
     Battle::SetLiveHudHidden(hidden ? 1 : 0);
   }
   std::int32_t RowsIdle() override {
     Publish();
+    if (framework_ != nullptr) {
+      return Framework::AreMenuRowsIdle(*framework_) ? 1 : 0;
+    }
     return Framework::AreLiveMenuRowsIdle();
   }
   std::int32_t UpdateMenu() override {
     Publish();
-    const auto result =
-        owned_ != nullptr
-            ? RunGazette(owned_->menu, owned_->enemy_animation, false)
-            : UpdateLiveGazette();
-    environment_ = ReadScreenEnvironment();
+    std::int32_t result = 0;
+    {
+      const Framework::LiveCallOut call_out(framework_);
+      result = owned_ != nullptr
+                   ? RunGazette(owned_->menu, owned_->enemy_animation, false)
+                   : UpdateLiveGazette();
+    }
+    environment_ = framework_ != nullptr ? ReadScreenEnvironment(*framework_)
+                                         : ReadScreenEnvironment();
     return result;
   }
   void SetBackgroundPriority(int offset, int brightness) override {
     Publish();
+    if (framework_ != nullptr) {
+      Framework::SetBackgroundPriority(*framework_, offset, brightness);
+      return;
+    }
     Framework::SetLiveBackgroundPriority(offset, brightness);
   }
   void ClearCommand() override {
     Publish();
+    if (framework_ != nullptr) {
+      Framework::SetCommandLabel(*framework_, Framework::MenuCommand::kNone);
+      return;
+    }
     Framework::SetLiveCommandLabel(Framework::MenuCommand::kNone);
   }
   void ClearRows(int except_row) override {
     Publish();
+    if (framework_ != nullptr) {
+      Framework::ClearMenuExcept(*framework_, except_row);
+      return;
+    }
     Framework::ClearLiveMenuExcept(except_row);
   }
 
  private:
-  void Publish() { WriteScreenEnvironment(environment_); }
+  void Publish() {
+    if (framework_ != nullptr) {
+      WriteScreenEnvironment(*framework_, environment_);
+      return;
+    }
+    WriteScreenEnvironment(environment_);
+  }
   GazetteScreenEnvironment& environment_;
   GazetteScreenInstance* owned_;
+  Framework::Context* framework_;
 };
 }  // namespace
 
@@ -917,13 +972,14 @@ int UpdateLiveGazetteScreen(std::uint8_t* phase) {
   return result;
 }
 
-int UpdateLiveOwnedGazetteScreen(std::uint8_t& phase,
+int UpdateLiveOwnedGazetteScreen(Framework::Context& framework,
+                                 std::uint8_t& phase,
                                  GazetteScreenInstance& owned) {
-  auto environment = ReadScreenEnvironment();
-  LiveScreenHost host(environment, &owned);
+  auto environment = ReadScreenEnvironment(framework);
+  LiveScreenHost host(environment, &owned, &framework);
   const auto result =
       UpdateGazetteScreen(phase, owned.screen, environment, host);
-  WriteScreenEnvironment(environment);
+  WriteScreenEnvironment(framework, environment);
   return result;
 }
 

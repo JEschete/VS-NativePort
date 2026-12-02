@@ -488,16 +488,6 @@ int RunOwnedContainerSaveScreen(char& state) {
   return result;
 }
 
-// Unlike the container-save screen, the score screen keeps its state after it
-// exits; only a completed MENU9.PRG load or teardown destroys it.
-int RunOwnedScoreScreen(std::uint8_t& phase) {
-  Score::GazetteScreenInstance* current = scoreScreen.Get();
-  if (current == nullptr) {
-    current = &scoreScreen.Enter();
-  }
-  return Score::UpdateLiveOwnedGazetteScreen(phase, *current);
-}
-
 // The item lists' blocks and their entry counts.
 struct TrackedItems {
   ItemText* items = nullptr;
@@ -1264,6 +1254,24 @@ class LiveHost final : public Host {
     return result;
   }
 
+  // Unlike the container-save screen, the score screen keeps its state after
+  // it exits; only a completed MENU9.PRG load or teardown destroys it.
+  int RunOwnedScoreScreen(int state_index) {
+    Score::GazetteScreenInstance* current = scoreScreen.Get();
+    if (current == nullptr) {
+      current = &scoreScreen.Enter();
+    }
+    const Tables tables = LiveTables();
+    Context context{.state = frameworkState, .host = *this, .tables = tables};
+    // The screen runs on the State; its host opens a LiveCallOut around the
+    // menu frame and the other calls into copied code.
+    std::uint8_t phase = SubmenuStep(state_index);
+    const int result =
+        Score::UpdateLiveOwnedGazetteScreen(context, phase, *current);
+    SetSubmenuStep(state_index, phase);
+    return result;
+  }
+
   // Screens that run on the caller's typed framework context.
   [[nodiscard]] static bool RunsOnContext(Submenu submenu) {
     switch (submenu) {
@@ -1317,6 +1325,9 @@ class LiveHost final : public Host {
     }
     if (submenu == Submenu::kManual) {
       return RunOwnedManualScreen(state_index);
+    }
+    if (submenu == Submenu::kScore) {
+      return RunOwnedScoreScreen(state_index);
     }
     if (RunsOnContext(submenu)) {
       return RunContextScreen(submenu, state_index);
@@ -1380,8 +1391,6 @@ class LiveHost final : public Host {
         }
         return result;
       }
-      case Submenu::kScore:
-        return RunOwnedScoreScreen(*bytes);
       case Submenu::kContainer: {
         VS::Menu::container::TransferScreenState* current =
             containerScreen.Get();
