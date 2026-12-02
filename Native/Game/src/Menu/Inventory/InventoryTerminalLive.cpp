@@ -101,7 +101,8 @@ LootInventoryText lootText;
 std::uint64_t refusals = 0;
 
 int NavigateLive(ItemRowsContext context, int initialize,
-                 ContextState& context_state);
+                 ContextState& context_state,
+                 Framework::Context* framework = nullptr);
 
 [[noreturn]] void Refuse(std::string_view reason) {
   ++refusals;
@@ -311,6 +312,17 @@ class LiveTerminalHost final : public InventoryTerminalHost,
       return result;
     }
   }
+  // A framework operation: the typed call on the screen's context, or the
+  // Live entry when the controller runs without one.
+  template <typename Typed, typename Live>
+  auto Route(Typed&& typed, Live&& live) -> std::invoke_result_t<Live> {
+    return Call([&]() -> std::invoke_result_t<Live> {
+      if (framework_ != nullptr) {
+        return std::invoke(std::forward<Typed>(typed), *framework_);
+      }
+      return std::invoke(std::forward<Live>(live));
+    });
+  }
   TerminalRuntime& Runtime() override { return runtime_; }
   Input::PadState Buttons() override {
     return {.held = static_cast<std::uint32_t>(VS::Input::buttonsState),
@@ -320,7 +332,9 @@ class LiveTerminalHost final : public InventoryTerminalHost,
   }
   bool RowsReady() override {
     RequireRows();
-    return Call([] { return Framework::AreLiveMenuRowsIdle() != 0; });
+    return Route(
+        [](Framework::Context& ctx) { return Framework::AreMenuRowsIdle(ctx); },
+        [] { return Framework::AreLiveMenuRowsIdle() != 0; });
   }
   bool InformationDone() override {
     return textBoxes[kInformationBox].flags.done != 0;
@@ -403,59 +417,112 @@ class LiveTerminalHost final : public InventoryTerminalHost,
     Refuse("unknown inventory text selector");
   }
   void InitializeInformation() override {
-    Call([] { Framework::InitializeLiveInformationBox(); });
+    Route(
+        [](Framework::Context& ctx) {
+          Framework::InitializeInformationBox(ctx);
+        },
+        [] { Framework::InitializeLiveInformationBox(); });
   }
   void InitializeDiscardInformation() override {
-    Call([] { Menu::InitLiveInformationTextBox(InformationHeader::kCaution); });
+    Route(
+        [](Framework::Context& ctx) {
+          ctx.host.InitInformationBox(InformationHeader::kCaution);
+        },
+        [] { Menu::InitLiveInformationTextBox(InformationHeader::kCaution); });
   }
   void DismissInformation() override {
-    Call([] { Framework::DismissLiveInformationBox(); });
+    Route(
+        [](Framework::Context& ctx) { Framework::DismissInformationBox(ctx); },
+        [] { Framework::DismissLiveInformationBox(); });
   }
   void SetInformation(std::span<const std::uint8_t> text) override {
-    Call([&] { Framework::SetLiveInformationMessageText(text); });
+    Route(
+        [&](Framework::Context& ctx) {
+          Framework::SetInformationMessage(ctx, text);
+        },
+        [&] { Framework::SetLiveInformationMessageText(text); });
   }
   void PlaySound(TerminalSound sound) override {
-    Call([&] {
-      switch (sound) {
-        case TerminalSound::kSelect:
-          Menu::PlaySelectSound();
-          break;
-        case TerminalSound::kLeave:
-          Menu::PlayLeaveSound();
-          break;
-        case TerminalSound::kChange:
-          Menu::PlayChangeSound();
-          break;
-        case TerminalSound::kInvalid:
-          Menu::PlayInvalidSound();
-          break;
-        case TerminalSound::kDiscard:
-          Audio::LivePlaySfxCentered(kDiscardSound, kDiscardSoundArgument);
-          break;
-      }
-    });
+    if (sound == TerminalSound::kDiscard) {
+      Call([] {
+        Audio::LivePlaySfxCentered(kDiscardSound, kDiscardSoundArgument);
+      });
+      return;
+    }
+    Route(
+        [sound](Framework::Context& ctx) {
+          ctx.host.PlaySound(FrameworkSoundFor(sound));
+        },
+        [sound] {
+          switch (sound) {
+            case TerminalSound::kSelect:
+              Menu::PlaySelectSound();
+              break;
+            case TerminalSound::kLeave:
+              Menu::PlayLeaveSound();
+              break;
+            case TerminalSound::kChange:
+              Menu::PlayChangeSound();
+              break;
+            case TerminalSound::kInvalid:
+            case TerminalSound::kDiscard:
+              Menu::PlayInvalidSound();
+              break;
+          }
+        });
+  }
+  [[nodiscard]] static Framework::MenuSound FrameworkSoundFor(
+      TerminalSound sound) {
+    switch (sound) {
+      case TerminalSound::kSelect:
+        return Framework::MenuSound::kSelect;
+      case TerminalSound::kLeave:
+        return Framework::MenuSound::kLeave;
+      case TerminalSound::kChange:
+        return Framework::MenuSound::kChange;
+      case TerminalSound::kInvalid:
+      case TerminalSound::kDiscard:
+        break;
+    }
+    return Framework::MenuSound::kInvalid;
   }
   void UpdateActions() override {
     RequireRows();
     RequireFrame();
-    Call([] { Framework::UpdateLiveActionMenu(); });
+    Route([](Framework::Context& ctx) { Framework::UpdateActionMenu(ctx); },
+          [] { Framework::UpdateLiveActionMenu(); });
   }
   std::int32_t ActionResult() override {
-    return Call([] { return Framework::LiveActionSelectionResult(); });
+    return Route(
+        [](Framework::Context& ctx) {
+          return Framework::ActionSelectionResult(ctx);
+        },
+        [] { return Framework::LiveActionSelectionResult(); });
   }
   void CreateActions(std::int32_t menu,
                      std::span<const Framework::RowText> rows,
                      std::span<const std::int32_t> flags) override {
     RequireRows();
     if (rows.size() != flags.size()) Refuse("action text/type extent mismatch");
-    Call([&] { Framework::CreateLiveActionRowsText(menu, rows, flags); });
+    Route(
+        [&](Framework::Context& ctx) {
+          Framework::CreateActionRows(ctx, static_cast<int>(rows.size()), menu,
+                                      rows, flags);
+        },
+        [&] { Framework::CreateLiveActionRowsText(menu, rows, flags); });
   }
   void UpdateActionInformation() override {
-    Call([] {
-      Framework::UpdateLiveInformationVisibility(
-          Framework::LiveHighlightedActionRow(),
-          VS::Menu::Framework::SessionState().main_menu.action_menu_state);
-    });
+    Route(
+        [](Framework::Context& ctx) {
+          Framework::UpdateInformationVisibility(
+              ctx, Framework::HighlightedActionRow(ctx),
+              ctx.state.main_menu.action_menu_state);
+        },
+        [] {
+          Framework::UpdateLiveInformationVisibility(
+              Framework::LiveHighlightedActionRow(),
+              VS::Menu::Framework::SessionState().main_menu.action_menu_state);
+        });
   }
   void Sort(Category category, std::int32_t stat) override {
     Call([&] {
@@ -486,17 +553,27 @@ class LiveTerminalHost final : public InventoryTerminalHost,
   Framework::MenuRow& SetRow(const Framework::RowPlacement& placement,
                              std::span<const std::uint8_t> text) override {
     static_cast<void>(Row(placement.row));
-    return Call([&]() -> Framework::MenuRow& {
-      return Framework::SetLiveMenuItemText(placement, text);
-    });
+    return Route(
+        [&](Framework::Context& ctx) -> Framework::MenuRow& {
+          return Framework::SetMenuItemText(ctx, placement, text);
+        },
+        [&]() -> Framework::MenuRow& {
+          return Framework::SetLiveMenuItemText(placement, text);
+        });
   }
   void ClearExcept(std::int32_t row) override {
     RequireRows();
-    Call([&] { Framework::ClearLiveMenuExcept(row); });
+    Route(
+        [&](Framework::Context& ctx) { Framework::ClearMenuExcept(ctx, row); },
+        [&] { Framework::ClearLiveMenuExcept(row); });
   }
   void FlyOutExcept(std::int32_t row) override {
     RequireRows();
-    Call([&] { Framework::FlyOutLiveRowsLeftExcept(row); });
+    Route(
+        [&](Framework::Context& ctx) {
+          Framework::FlyOutRowsLeftExcept(ctx, row);
+        },
+        [&] { Framework::FlyOutLiveRowsLeftExcept(row); });
   }
   void SetQuantityFont() override {
     Render::SetLiveMenuFontStyle(kQuantityFont);
@@ -515,10 +592,14 @@ class LiveTerminalHost final : public InventoryTerminalHost,
   std::int32_t DrawQuantityCursor(std::uint8_t animation, std::int32_t x,
                                   std::int32_t y) override {
     RequireFrame();
-    return Call([&] {
-      return Framework::DrawLiveCursor(
-          animation, static_cast<int>(Framework::PackXy(x, y)));
-    });
+    return Route(
+        [&](Framework::Context& ctx) {
+          return Framework::DrawCursor(ctx, animation, Framework::PackXy(x, y));
+        },
+        [&] {
+          return Framework::DrawLiveCursor(
+              animation, static_cast<int>(Framework::PackXy(x, y)));
+        });
   }
   Items::InventoryContents Inventory() override { return VS::Items::inventory; }
   std::span<std::uint8_t> Order(Category category) override {
@@ -712,6 +793,7 @@ class LiveTerminalHost final : public InventoryTerminalHost,
                kTerminalRows>
         descriptions{};
     std::array<char*, kTerminalRows * 2> text{};
+    std::array<Framework::RowText, kTerminalRows> row_text{};
     std::array<int, kTerminalRows> types{};
     for (std::size_t row = 0; row < rows.size(); ++row) {
       names[row].fill(Render::kTextTerminator);
@@ -725,12 +807,20 @@ class LiveTerminalHost final : public InventoryTerminalHost,
           descriptions[row].begin());
       text[row * 2] = reinterpret_cast<char*>(names[row].data());
       text[row * 2 + 1] = reinterpret_cast<char*>(descriptions[row].data());
+      row_text[row] = {.name = names[row], .description = descriptions[row]};
       types[row] = flags[row];
     }
-    Call([&] {
-      Framework::CreateLiveMenuRows(static_cast<int>(rows.size()), menu,
-                                    text.data(), types.data());
-    });
+    Route(
+        [&](Framework::Context& ctx) {
+          Framework::CreateMenuRows(
+              ctx, static_cast<int>(rows.size()), menu,
+              std::span<const Framework::RowText>(row_text).first(rows.size()),
+              std::span<const std::int32_t>(types).first(rows.size()));
+        },
+        [&] {
+          Framework::CreateLiveMenuRows(static_cast<int>(rows.size()), menu,
+                                        text.data(), types.data());
+        });
   }
   void RestoreRows(Category category) override {
     RequireRows();
@@ -738,11 +828,17 @@ class LiveTerminalHost final : public InventoryTerminalHost,
   }
   std::int32_t SelectedRow() override {
     RequireRows();
-    return Call([] { return Framework::LiveSelectedRow(); });
+    return Route(
+        [](Framework::Context& ctx) { return Framework::GetSelectedRow(ctx); },
+        [] { return Framework::LiveSelectedRow(); });
   }
   std::int32_t StoreCursor() override {
     RequireRows();
-    return Call([] { return Framework::CloseLiveRowsAndRememberCursor(); });
+    return Route(
+        [](Framework::Context& ctx) {
+          return Framework::CloseRowsAndRememberCursor(ctx);
+        },
+        [] { return Framework::CloseLiveRowsAndRememberCursor(); });
   }
   std::int32_t Details(std::optional<ItemDetailRequest> request) override {
     std::uint32_t packed = 0;
@@ -759,7 +855,7 @@ class LiveTerminalHost final : public InventoryTerminalHost,
       auto& state = context_state_;
       const CallGuard guard(
           state.active[static_cast<std::size_t>(Controller::kDiscard)]);
-      LiveTerminalHost host(context_, state);
+      LiveTerminalHost host(context_, state, false, framework_);
       const auto result =
           UpdateDiscardMenu(state.discard, state.presentation, host, entry);
       host.Publish();
@@ -771,7 +867,7 @@ class LiveTerminalHost final : public InventoryTerminalHost,
       auto& state = context_state_;
       const CallGuard guard(
           state.active[static_cast<std::size_t>(Controller::kSort)]);
-      LiveTerminalHost host(context_, state);
+      LiveTerminalHost host(context_, state, false, framework_);
       const auto result = UpdateSortMenu(state.sort, host, category);
       host.Publish();
       return result;
@@ -790,7 +886,8 @@ class LiveTerminalHost final : public InventoryTerminalHost,
   void RenderScreen() override {
     RequireRows();
     RequireFrame();
-    Call([] { Framework::UpdateLiveScreen(); });
+    Route([](Framework::Context& ctx) { Framework::UpdateScreen(ctx); },
+          [] { Framework::UpdateLiveScreen(); });
   }
   void PopulateBaseStats(std::int32_t actor) override {
     Call([&] { Framework::SetLiveActorComparisonStats(actor); });
@@ -803,24 +900,35 @@ class LiveTerminalHost final : public InventoryTerminalHost,
   }
   void RenderAshley(Framework::AshleyRenderMode mode) override {
     if (mode == Framework::AshleyRenderMode::kRender) RequireFrame();
-    Call([&] { Framework::RenderLiveAshley(mode); });
+    Route([&](Framework::Context& ctx) { Framework::RenderAshley(ctx, mode); },
+          [&] { Framework::RenderLiveAshley(mode); });
   }
   std::int32_t Navigation(std::int32_t initialize) override {
-    return Call(
-        [&] { return NavigateLive(context_, initialize, context_state_); });
+    return Call([&] {
+      return NavigateLive(context_, initialize, context_state_, framework_);
+    });
   }
   std::int32_t EquipmentMenu(bool initialize) override {
     return Call([&] { return UpdateLiveEquipmentMenu(initialize ? 1 : 0); });
   }
   void SetBackgroundPriority(std::int32_t offset,
                              std::int32_t brightness) override {
-    Call([&] { Framework::SetLiveBackgroundPriority(offset, brightness); });
+    Route(
+        [&](Framework::Context& ctx) {
+          Framework::SetBackgroundPriority(ctx, offset, brightness);
+        },
+        [&] { Framework::SetLiveBackgroundPriority(offset, brightness); });
   }
   void CloseBackground() override {
-    Call([] { Framework::SetLiveBackgroundFade(0); });
+    Route([](Framework::Context& ctx) { Framework::SetBackgroundFade(ctx, 0); },
+          [] { Framework::SetLiveBackgroundFade(0); });
   }
   void ClearCommand() override {
-    Call([] { Framework::SetLiveCommandLabel(Framework::MenuCommand::kNone); });
+    Route(
+        [](Framework::Context& ctx) {
+          Framework::SetCommandLabel(ctx, Framework::MenuCommand::kNone);
+        },
+        [] { Framework::SetLiveCommandLabel(Framework::MenuCommand::kNone); });
   }
   std::int32_t BackgroundFadeStep() override {
     if (framework_ != nullptr) {
@@ -853,13 +961,24 @@ class LiveTerminalHost final : public InventoryTerminalHost,
   }
   void DrawStatusCommand(std::int32_t offset, std::uint8_t state) override {
     RequireFrame();
+    const Framework::Box box{.x = kStatusBackgroundX - offset,
+                             .y = kStatusBackgroundY,
+                             .w = kStatusBackgroundWidth,
+                             .h = kStatusBackgroundHeight};
     Call([&] {
-      Framework::DrawLiveButtonPromptBackground(
-          kStatusBackgroundX - offset, kStatusBackgroundY,
-          kStatusBackgroundWidth, kStatusBackgroundHeight);
-      Framework::DrawLiveButtonIcon(Framework::ButtonIcon::kSquare,
-                                    kStatusButtonX - offset, kStatusButtonY,
-                                    nullptr);
+      if (framework_ != nullptr) {
+        Framework::DrawButtonPromptBackground(*framework_, box);
+        // The Live entry's null `before` is the overlay table's head, which
+        // is the default Layer.
+        Framework::DrawButtonIcon(*framework_, Framework::ButtonIcon::kSquare,
+                                  kStatusButtonX - offset, kStatusButtonY,
+                                  Framework::Layer{});
+      } else {
+        Framework::DrawLiveButtonPromptBackground(box.x, box.y, box.w, box.h);
+        Framework::DrawLiveButtonIcon(Framework::ButtonIcon::kSquare,
+                                      kStatusButtonX - offset, kStatusButtonY,
+                                      nullptr);
+      }
       Render::DrawLiveCompactTextColor(
           "STATUS",
           static_cast<int>(
@@ -965,13 +1084,13 @@ int NavigateLive(ItemRowsContext context, int initialize) {
   return NavigateLive(context, initialize, ContextOf(context));
 }
 int NavigateLive(ItemRowsContext context, int initialize,
-                 ContextState& context_state) {
+                 ContextState& context_state, Framework::Context* framework) {
   return Execute(
       context, Controller::kNavigation,
       [&](auto& host, auto& state) {
         return UpdateItemList(state.navigation, host, context, initialize);
       },
-      &context_state);
+      &context_state, framework);
 }
 int RunScreen(InventoryScreenState& screen, ContextState& context,
               std::uint8_t& step, Framework::Context* framework) {

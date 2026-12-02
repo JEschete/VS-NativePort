@@ -164,7 +164,14 @@ class HostBase : public Interface {
     }
     const auto dropped = Render::DroppedLiveUiPacketCount();
     const auto result =
-        Invoke([&] { return Framework::DrawLiveCursor(animation, position); });
+        framework_context != nullptr
+            ? OnContext([&](Framework::Context& context) {
+                return Framework::DrawCursor(
+                    context, animation, static_cast<std::uint32_t>(position));
+              })
+            : Invoke([&] {
+                return Framework::DrawLiveCursor(animation, position);
+              });
     if (Render::DroppedLiveUiPacketCount() != dropped) {
       return std::nullopt;
     }

@@ -172,23 +172,35 @@ class ScreenHost final : public HostBase<StatusTerminalHost> {
     return Invoke([] { return DrawFrameChecked(); });
   }
   bool Prompt(int offset, bool available) override {
+    constexpr int kPromptX = 16;
+    constexpr int kPromptY = 38;
+    constexpr int kPromptWidth = 88;
+    constexpr int kPromptHeight = 10;
+    constexpr int kButtonX = 8;
+    constexpr int kButtonY = 36;
+    constexpr int kTextX = 28;
+    constexpr int kTextColor = 0x404040;
     if (!RenderSpace()) {
       return false;
     }
+    const Framework::Box box{.x = kPromptX - offset,
+                             .y = kPromptY,
+                             .w = kPromptWidth,
+                             .h = kPromptHeight};
     const auto dropped = Render::DroppedLiveUiPacketCount();
-    Invoke([=] {
-      constexpr int kPromptX = 16;
-      constexpr int kPromptY = 38;
-      constexpr int kPromptWidth = 88;
-      constexpr int kPromptHeight = 10;
-      constexpr int kButtonX = 8;
-      constexpr int kButtonY = 36;
-      constexpr int kTextX = 28;
-      constexpr int kTextColor = 0x404040;
-      Framework::DrawLiveButtonPromptBackground(kPromptX - offset, kPromptY,
-                                                kPromptWidth, kPromptHeight);
-      Framework::DrawLiveButtonIcon(Framework::ButtonIcon::kSquare,
-                                    kButtonX - offset, kButtonY, nullptr);
+    Nest([this, box, offset, available] {
+      if (framework_context != nullptr) {
+        Framework::DrawButtonPromptBackground(*framework_context, box);
+        // The Live entry's null `before` is the overlay table's head, which
+        // is the default Layer.
+        Framework::DrawButtonIcon(
+            *framework_context, Framework::ButtonIcon::kSquare,
+            kButtonX - offset, kButtonY, Framework::Layer{});
+      } else {
+        Framework::DrawLiveButtonPromptBackground(box.x, box.y, box.w, box.h);
+        Framework::DrawLiveButtonIcon(Framework::ButtonIcon::kSquare,
+                                      kButtonX - offset, kButtonY, nullptr);
+      }
       Render::DrawLiveCompactTextColor(
           "STATUS", Render::PackScreenWord(kTextX - offset, kPromptY),
           kTextColor << static_cast<int>(available), nullptr);
