@@ -30,7 +30,6 @@
 #include "State/Timers.hpp"
 
 using VS::Battle::ActionDefinition;
-using VS::Legacy::ClearOTag;
 
 namespace {
 namespace menu = VS::Menu;
@@ -85,10 +84,7 @@ struct NotificationFixture : equipment_detail_tests::LiveFixture {
     menu::kNotificationItemNames[0][0] = 7;
     menu::kNotificationItemNames[0][1] = 8;
     menu::kNotificationItemNames[0][2] = kEnd;
-    VS::Menu::textBoxBufferIndex = 0;
-    menu::activeTextBoxOrderingTable = VS::Menu::textBoxOrderingTables;
-    ClearOTag(menu::activeTextBoxOrderingTable,
-              static_cast<int>(menu::kTextBoxOrderingTags));
+    menu::SessionTextBoxOrdering().Begin(0);
     VS::State::tickSpeed = 2;
     VS::Battle::lowerScreenUiState = 0;
     VS::Effects::screenEffectOverlay = nullptr;

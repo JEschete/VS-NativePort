@@ -57,10 +57,6 @@ using VS::Legacy::setlen;
 
 namespace menu4_status = VS::Content::text::menu4_prg::status;
 
-static_assert(sizeof VS::Menu::textBoxOrderingTables ==
-                  102 * sizeof(std::uint32_t),
-              "three textbox ordering buffers");
-
 int Tests_EncodedTextFormatting(void) {
   const VS::Menu::StringContext saved = VS::Battle::stringContext;
   std::uint8_t nested[] = {10, 0, VS::Core::TextCode::kPrintDecimal, 1,
@@ -151,16 +147,16 @@ int Tests_ScaledDialogueGlyphs(void) {
   const VS::Render::FrameScratch saved_frame = VS::Render::FrameScratchpad();
   void* saved_buffer = VS::Render::legacyPrimitiveBuffers[0];
   const int saved_frame_index = VS::Render::frameBuf;
-  std::uint32_t* saved_ordering = VS::Menu::activeTextBoxOrderingTable;
+  const VS::Menu::TextBoxOrdering saved_ordering =
+      VS::Menu::SessionTextBoxOrdering();
   const VS::Render::FontStyle saved_style = VS::Render::LiveFontStyle();
   const std::uint8_t saved_width = VS::Render::variableFontGlyphWidths[5];
   const std::uint8_t saved_space_width =
       VS::Render::variableFontGlyphWidths[0x8F];
   const VS::Menu::TextBoxState saved_box = VS::Menu::textBoxes[2];
   std::uint8_t* saved_shape = VS::Event::textBoxFrameStyles[0];
-  std::uint32_t ordering[34];
-  ClearOTag(ordering, 34);
-  VS::Menu::activeTextBoxOrderingTable = ordering;
+  VS::Menu::SessionTextBoxOrdering().Begin(0);
+  std::uint32_t* ordering = VS::Menu::SessionTextBoxOrdering().Active().data();
   VS::Render::legacyPrimitiveBuffers[0] = memory + 8;
   VS::Render::frameBuf = 0;
   VS::Render::FrameScratchpad().primitive_cursor = memory + 8;
@@ -234,7 +230,7 @@ int Tests_ScaledDialogueGlyphs(void) {
   VS::Render::FrameScratchpad() = saved_frame;
   VS::Render::legacyPrimitiveBuffers[0] = saved_buffer;
   VS::Render::frameBuf = saved_frame_index;
-  VS::Menu::activeTextBoxOrderingTable = saved_ordering;
+  VS::Menu::SessionTextBoxOrdering() = saved_ordering;
   VS::Render::LiveFontStyle() = saved_style;
   VS::Render::variableFontGlyphWidths[5] = saved_width;
   VS::Render::variableFontGlyphWidths[0x8F] = saved_space_width;

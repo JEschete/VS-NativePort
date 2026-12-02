@@ -4,7 +4,6 @@
 #include <cinttypes>
 #include <cstddef>
 #include <cstdint>
-#include <iterator>
 #include <span>
 
 #include "Battle/Hud.hpp"
@@ -13,7 +12,6 @@
 #include "Core/RandomLive.hpp"
 #include "Effects/ScreenDistortion/ScreenOverlaysLive.hpp"
 #include "Legacy/Psx.hpp"
-#include "Menu/Framework/FrameworkLiveState.hpp"
 #include "Menu/TextBox.hpp"
 #include "Menu/TextBoxFramesLive.hpp"
 #include "Menu/TextBoxStateLive.hpp"
@@ -23,15 +21,12 @@
 #include "State/Timers.hpp"
 
 using VS::Legacy::AddPrims;
-using VS::Legacy::ClearOTag;
 
 namespace VS::Menu {
 namespace {
 constexpr int kTextOrderingSlot = -6;
 constexpr int kTimerVisible = 1;
 std::uint64_t refusedUpdates = 0;
-static_assert(std::size(textBoxOrderingTables) ==
-              kTextBoxOrderingBufferCount * kTextBoxOrderingTags);
 
 void RefuseUpdate() {
   ++refusedUpdates;
@@ -46,8 +41,9 @@ void RefuseUpdate() {
 
 class LiveUpdateHost final : public TextBoxUpdateHost {
  public:
-  explicit LiveUpdateHost(std::uint32_t* destination)
-      : destination_(destination) {}
+  // The ordering must be bound: SubmitOrdering submits its active buffer.
+  LiveUpdateHost(std::uint32_t* destination, TextBoxOrdering& ordering)
+      : destination_(destination), ordering_(ordering) {}
 
   TextBox ReadBox(std::size_t index) const override {
     return ReadLiveTextBox(index);
@@ -72,20 +68,14 @@ class LiveUpdateHost final : public TextBoxUpdateHost {
     DrawLiveScaledTextBoxText(&std::span(textBoxes)[index], scale);
   }
   void SubmitOrdering() override {
-    AddPrims(destination_, activeTextBoxOrderingTable,
-             activeTextBoxOrderingTable + kTextBoxOrderingTags - 1);
+    const auto tags = ordering_.Active();
+    AddPrims(destination_, tags.data(), &tags.back());
   }
   std::uint8_t OrderingBufferIndex() const override {
-    return static_cast<std::uint8_t>(textBoxBufferIndex);
+    return ordering_.Buffer();
   }
   void BeginOrderingBuffer(std::uint8_t index) override {
-    textBoxBufferIndex = static_cast<char>(index);
-    activeTextBoxOrderingTable =
-        std::span(textBoxOrderingTables)
-            .subspan(index * kTextBoxOrderingTags, kTextBoxOrderingTags)
-            .data();
-    ClearOTag(activeTextBoxOrderingTable,
-              static_cast<int>(kTextBoxOrderingTags));
+    ordering_.Begin(index);
   }
   bool TimerVisible() const override {
     return VS::Battle::lowerScreenUiState == kTimerVisible;
@@ -100,6 +90,7 @@ class LiveUpdateHost final : public TextBoxUpdateHost {
 
  private:
   std::uint32_t* destination_;
+  TextBoxOrdering& ordering_;
 };
 }  // namespace
 
@@ -107,16 +98,12 @@ class LiveUpdateHost final : public TextBoxUpdateHost {
 void UpdateLiveTextBoxes() {
   auto* destination = Render::LiveFrameOrderingEntry(
       Render::LiveOrderingBase::kScene, kTextOrderingSlot);
-  const auto buffer = static_cast<std::uint8_t>(textBoxBufferIndex);
-  if (destination == nullptr || buffer >= kTextBoxOrderingBufferCount ||
-      activeTextBoxOrderingTable !=
-          std::span(textBoxOrderingTables)
-              .subspan(buffer * kTextBoxOrderingTags, kTextBoxOrderingTags)
-              .data()) {
+  auto& ordering = SessionTextBoxOrdering();
+  if (destination == nullptr || !ordering.Bound()) {
     RefuseUpdate();
     return;
   }
-  LiveUpdateHost host(destination);
+  LiveUpdateHost host(destination, ordering);
   if (UpdateTextBoxes(host) != TextBoxUpdateStatus::kComplete) {
     RefuseUpdate();
   }

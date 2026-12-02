@@ -15,13 +15,13 @@
 #include "Menu/ContainerMenuDialogsLiveFixture.hpp"
 #include "Menu/ContainerPendingRowsLiveFixture.hpp"
 #include "Menu/EquipmentDetailControllersLiveFixture.hpp"
+#include "Menu/TextBox.hpp"
 #include "Menu/TextBoxStateLive.hpp"
 #include "Menu/TextBoxUpdate.hpp"
 #include "Menu/TextBoxUpdateLive.hpp"
 #include "Menu/TextBoxUpdateLiveRestore.hpp"
 #include "State/Timers.hpp"
 
-using VS::Legacy::ClearOTag;
 using VS::Legacy::GpuHandle;
 
 namespace {
@@ -47,11 +47,7 @@ struct LiveUpdateFixture {
   explicit LiveUpdateFixture(std::uint8_t buffer = 0) {
     std::ranges::fill(menu::textBoxes, menu::TextBoxState{});
     std::ranges::fill(ordering, kTerminator);
-    VS::Menu::textBoxBufferIndex = static_cast<char>(buffer);
-    menu::activeTextBoxOrderingTable =
-        VS::Menu::textBoxOrderingTables + buffer * menu::kTextBoxOrderingTags;
-    ClearOTag(menu::activeTextBoxOrderingTable,
-              static_cast<int>(menu::kTextBoxOrderingTags));
+    REQUIRE(menu::SessionTextBoxOrdering().Begin(buffer));
     VS::Render::frameBuf = 0;
     VS::Render::legacyOrderingTables[0] = ordering.data();
     VS::Render::FrameScratchpad().ordering_table =
@@ -70,6 +66,16 @@ struct LiveUpdateFixture {
     box.y = 60;
   }
 };
+
+void CheckRotatedTo(std::uint8_t next) {
+  auto& ordering = menu::SessionTextBoxOrdering();
+  CHECK(ordering.Buffer() == next);
+  const auto active = ordering.Active();
+  REQUIRE(active.size() == menu::kTextBoxOrderingTags);
+  CHECK(active.data() ==
+        ordering.Tables().subspan(next * menu::kTextBoxOrderingTags).data());
+  CHECK(active.back() == kTerminator);
+}
 }  // namespace
 
 TEST_CASE(
@@ -77,20 +83,17 @@ TEST_CASE(
     "[text-box-update-live][F01392]") {
   const auto buffer = static_cast<std::uint8_t>(GENERATE(0, 1, 2));
   LiveUpdateFixture fixture(buffer);
-  auto* submitted = menu::activeTextBoxOrderingTable;
+  const auto submitted = menu::SessionTextBoxOrdering().Active();
+  REQUIRE(submitted.size() == menu::kTextBoxOrderingTags);
   const auto next = static_cast<std::uint8_t>((buffer + 1) % 3);
   auto expected_random = kRandomSeed;
   VS::Core::Random::NextInterfaceRandomBits(expected_random, 0);
   menu::UpdateLiveTextBoxes();
   CHECK(menu::textBoxes[0].state == 3);
   CHECK(menu::textBoxes[0].frame_x == 40);
-  CHECK(fixture.ordering[kTextEntry] == GpuHandle(submitted));
-  CHECK(submitted[menu::kTextBoxOrderingTags - 1] == kTerminator);
-  CHECK(static_cast<std::uint8_t>(VS::Menu::textBoxBufferIndex) == next);
-  CHECK(menu::activeTextBoxOrderingTable ==
-        VS::Menu::textBoxOrderingTables + next * menu::kTextBoxOrderingTags);
-  CHECK(menu::activeTextBoxOrderingTable[menu::kTextBoxOrderingTags - 1] ==
-        kTerminator);
+  CHECK(fixture.ordering[kTextEntry] == GpuHandle(submitted.data()));
+  CHECK(submitted.back() == kTerminator);
+  CheckRotatedTo(next);
   CHECK(VS::Core::interfaceRandomState == expected_random);
 }
 
@@ -98,19 +101,10 @@ TEST_CASE(
     "F01392 Live refuses invalid ordering bindings without updating boxes",
     "[text-box-update-live][F01392]") {
   LiveUpdateFixture fixture;
-  switch (GENERATE(0, 1, 2, 3)) {
-    case 0:
-      VS::Render::FrameScratchpad().ordering_table = nullptr;
-      break;
-    case 1:
-      VS::Menu::textBoxBufferIndex = 3;
-      break;
-    case 2:
-      menu::activeTextBoxOrderingTable = fixture.ordering.data();
-      break;
-    default:
-      menu::activeTextBoxOrderingTable = nullptr;
-      break;
+  if (GENERATE(false, true)) {
+    VS::Render::FrameScratchpad().ordering_table = nullptr;
+  } else {
+    menu::SessionTextBoxOrdering() = {};
   }
   const auto box = menu::ReadLiveTextBox(0);
   const auto ordering = fixture.ordering;
@@ -120,16 +114,30 @@ TEST_CASE(
   CHECK(VS::Core::interfaceRandomState == kRandomSeed);
 }
 
+TEST_CASE("Text-box ordering refuses a fourth buffer and keeps the bound one",
+          "[text-box-update-live][F01392]") {
+  constexpr std::uint32_t kMarker = 0x123456;
+  LiveUpdateFixture fixture(1);
+  auto& ordering = menu::SessionTextBoxOrdering();
+  const auto bound = ordering.Active();
+  REQUIRE_FALSE(bound.empty());
+  bound.front() = kMarker;
+  CHECK_FALSE(ordering.Begin(menu::kTextBoxOrderingBufferCount));
+  CHECK(ordering.Buffer() == 1);
+  CHECK(ordering.Active().data() == bound.data());
+  CHECK(bound.front() == kMarker);
+}
+
 TEST_CASE("Original text-box update module entry advances the production frame",
           "[scene-notification-integration][text-box-update-live][F01392]") {
   LiveUpdateFixture fixture;
-  auto* const submitted = menu::activeTextBoxOrderingTable;
+  auto* const submitted = menu::SessionTextBoxOrdering().Active().data();
   auto* resolved = VS::Content::ResolveModuleAddress(
       VS::Content::ModuleSymbols(), "BATTLE/BATTLE.PRG", 0x800CB83C);
   REQUIRE(resolved == reinterpret_cast<void*>(&menu::UpdateLiveTextBoxes));
   reinterpret_cast<decltype(&menu::UpdateLiveTextBoxes)>(resolved)();
   CHECK(menu::textBoxes[0].state == 3);
-  CHECK(VS::Menu::textBoxBufferIndex == 1);
+  CHECK(menu::SessionTextBoxOrdering().Buffer() == 1);
   CHECK(fixture.ordering[kTextEntry] == GpuHandle(submitted));
 }
 
@@ -137,7 +145,7 @@ namespace {
 template <typename Fixture>
 void CheckContainerFrameAfterRotation() {
   LiveUpdateFixture prior(2);
-  auto* const prior_ordering = menu::activeTextBoxOrderingTable;
+  auto* const prior_ordering = menu::SessionTextBoxOrdering().Active().data();
   {
     Fixture fixture;
     auto& box = menu::textBoxes[0];
@@ -148,8 +156,8 @@ void CheckContainerFrameAfterRotation() {
     menu::UpdateLiveTextBoxes();
     CHECK(box.state == 2);
   }
-  CHECK(VS::Menu::textBoxBufferIndex == 2);
-  CHECK(menu::activeTextBoxOrderingTable == prior_ordering);
+  CHECK(menu::SessionTextBoxOrdering().Buffer() == 2);
+  CHECK(menu::SessionTextBoxOrdering().Active().data() == prior_ordering);
 }
 }  // namespace
 

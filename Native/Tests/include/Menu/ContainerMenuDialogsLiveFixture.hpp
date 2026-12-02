@@ -25,6 +25,7 @@
 #include "Menu/Framework/Program.hpp"
 #include "Menu/Inventory/EquipmentMenusLive.hpp"
 #include "Menu/Inventory/Inventory.hpp"
+#include "Menu/TextBox.hpp"
 #include "Menu/TextBoxUpdateLive.hpp"
 #include "Render/EncodedTextLive.hpp"
 #include "Render/UiPacketsLive.hpp"
@@ -40,7 +41,6 @@ inline constexpr int kQuantityRow = 34;
 inline constexpr int kQuantityY = 130;
 inline constexpr std::size_t kMenuTextOffset = 0x6D2C;
 inline constexpr std::size_t kVisitLimit = 1024;
-inline constexpr int kTextOrderingTags = 34;
 inline constexpr int kMiscItemId = 321;
 inline constexpr int kOtherMiscItemId = 322;
 inline constexpr int kMiscSortMenu = 7;
@@ -72,12 +72,8 @@ struct DialogLiveFixture : equipment::LiveFixture {
       VS::Menu::Inventory::FreezeTabArrows()};
   equipment::ValueRestore<std::uint8_t> saved_animation{
       VS::Menu::Framework::SessionState().main_menu.items_list_row};
-  equipment::ValueRestore<std::uint32_t*> saved_text_ordering{
-      VS::Menu::activeTextBoxOrderingTable};
-  equipment::ValueRestore<char> saved_text_index{VS::Menu::textBoxBufferIndex};
-  equipment::ArrayRestore<std::uint32_t,
-                          std::size(VS::Menu::textBoxOrderingTables)>
-      saved_text_tables{VS::Menu::textBoxOrderingTables};
+  equipment::ValueRestore<VS::Menu::TextBoxOrdering> saved_text_ordering{
+      VS::Menu::SessionTextBoxOrdering()};
 
   DialogLiveFixture() {
     framework::ResetLiveMainMenuStatics();
@@ -89,10 +85,7 @@ struct DialogLiveFixture : equipment::LiveFixture {
     VS::Input::previousButtons = 0;
     std::ranges::fill(VS::Input::buttonHeldFrames, 0U);
     VS::State::tickSpeed = 2;
-    VS::Menu::textBoxBufferIndex = 0;
-    VS::Menu::activeTextBoxOrderingTable = VS::Menu::textBoxOrderingTables;
-    VS::Legacy::ClearOTag(VS::Menu::activeTextBoxOrderingTable,
-                          kTextOrderingTags);
+    VS::Menu::SessionTextBoxOrdering().Begin(0);
     VS::Input::ResetLivePadLinks();
     Buttons(0);
   }
@@ -211,8 +204,9 @@ struct DialogLiveFixture : equipment::LiveFixture {
     const auto cursor = reinterpret_cast<std::uintptr_t>(
         VS::Render::FrameScratchpad().primitive_cursor);
     const auto table = reinterpret_cast<std::uintptr_t>(ordering.data());
+    const auto text_tables = VS::Menu::SessionTextBoxOrdering().Tables();
     const auto text_table =
-        reinterpret_cast<std::uintptr_t>(VS::Menu::textBoxOrderingTables);
+        reinterpret_cast<std::uintptr_t>(text_tables.data());
     const auto bytes = words * sizeof(std::uint32_t);
     if (first >= primitive && first <= cursor && bytes <= cursor - first) {
       return true;
@@ -222,8 +216,8 @@ struct DialogLiveFixture : equipment::LiveFixture {
       return true;
     }
     return first >= text_table &&
-           first <= text_table + sizeof VS::Menu::textBoxOrderingTables &&
-           bytes <= text_table + sizeof VS::Menu::textBoxOrderingTables - first;
+           first <= text_table + text_tables.size_bytes() &&
+           bytes <= text_table + text_tables.size_bytes() - first;
   }
 };
 

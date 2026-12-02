@@ -34,7 +34,7 @@ struct InformationFixture {
   VS::Render::FrameScratch saved_frame = VS::Render::FrameScratchpad();
   void* saved_buffer = VS::Render::legacyPrimitiveBuffers[0];
   int saved_framebuffer = VS::Render::frameBuf;
-  std::uint32_t* saved_ordering = VS::Menu::activeTextBoxOrderingTable;
+  VS::Menu::TextBoxOrdering saved_ordering = VS::Menu::SessionTextBoxOrdering();
   VS::Render::FontStyle saved_style = VS::Render::LiveFontStyle();
   VS::Menu::TextBoxState saved_box = VS::Menu::textBoxes[7];
   std::uint8_t saved_setting = VS::Input::settings.information;
@@ -44,7 +44,6 @@ struct InformationFixture {
   std::span<VS::Menu::Framework::MenuRow> saved_items =
       VS::Menu::Framework::SessionWorkspace().rows;
   std::array<unsigned char, 0x20010> memory{};
-  std::array<std::uint32_t, 34> ordering{};
   std::array<char, 96> message{};
   // The row types live in the open menu's workspace, beside its rows.
   std::array<VS::Menu::Framework::MenuRow, VS::Menu::Framework::kRowCount>
@@ -59,7 +58,7 @@ struct InformationFixture {
     message[2] = 6;
     VS::Render::legacyPrimitiveBuffers[0] = memory.data() + 8;
     VS::Render::frameBuf = 0;
-    VS::Menu::activeTextBoxOrderingTable = ordering.data();
+    VS::Menu::SessionTextBoxOrdering().Begin(0);
     VS::Menu::Framework::SessionWorkspace().rows = rows;
     VS::Menu::Framework::SessionWorkspace().row_types = row_types;
     VS::Input::buttonsState = 0;
@@ -74,7 +73,7 @@ struct InformationFixture {
     VS::Render::FrameScratchpad() = saved_frame;
     VS::Render::legacyPrimitiveBuffers[0] = saved_buffer;
     VS::Render::frameBuf = saved_framebuffer;
-    VS::Menu::activeTextBoxOrderingTable = saved_ordering;
+    VS::Menu::SessionTextBoxOrdering() = saved_ordering;
     VS::Render::LiveFontStyle() = saved_style;
     VS::Input::settings.information = saved_setting;
     VS::Input::buttonsState = saved_buttons;
@@ -84,7 +83,7 @@ struct InformationFixture {
 
   void ResetPackets() {
     VS::Render::FrameScratchpad().primitive_cursor = memory.data() + 8;
-    ClearOTag(ordering.data(), static_cast<int>(ordering.size()));
+    VS::Menu::SessionTextBoxOrdering().Begin(0);
   }
 };
 }  // namespace

@@ -24,9 +24,6 @@
 
 namespace VS::Menu {
 namespace {
-// Each text box draws into four entries of the active text box ordering
-// table (D_800F51B8).
-constexpr std::size_t kTextBoxLayers = 4;
 constexpr int kTextSoundGroup = 0x7E;
 
 std::uint64_t textBoxProblems = 0;
@@ -41,15 +38,18 @@ void ReportTextBox(const TextBoxState* box, const char* problem) {
   }
 }
 
-// The box's layers: its index in textBoxes selects them (the original
-// kept the index in D_800F4E80 while drawing the box).
+// The box's layers in the bound text box ordering buffer: its index in
+// textBoxes selects them (the original kept the index in D_800F4E80 while
+// drawing the box).
 std::uint32_t* TextBoxLayers(const TextBoxState* box) {
   const std::span boxes(textBoxes);
   for (std::size_t index = 0; index < boxes.size(); ++index) {
     if (&boxes[index] == box) {
-      return activeTextBoxOrderingTable != nullptr
-                 ? activeTextBoxOrderingTable + (index * kTextBoxLayers)
-                 : nullptr;
+      const auto tags = SessionTextBoxOrdering().Active();
+      return tags.empty() ? nullptr
+                          : tags.subspan(index * kTextBoxOrderingTagsPerBox,
+                                         kTextBoxOrderingTagsPerBox)
+                                .data();
     }
   }
   return nullptr;

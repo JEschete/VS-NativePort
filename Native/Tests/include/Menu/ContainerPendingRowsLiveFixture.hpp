@@ -17,6 +17,7 @@
 #include "Menu/EquipmentDetailControllersLiveFixture.hpp"
 #include "Menu/Framework/FrameworkLive.hpp"
 #include "Menu/Framework/Program.hpp"
+#include "Menu/TextBox.hpp"
 #include "Menu/TextBoxUpdateLive.hpp"
 #include "Render/UiPacketsLive.hpp"
 #include "State/Timers.hpp"
@@ -32,7 +33,6 @@ inline constexpr int kListMenu = 81;
 inline constexpr int kListInfo = 0x19200;
 inline constexpr int kSettleFrames = 48;
 inline constexpr int kFirstListRow = 20;
-inline constexpr int kTextOrderingEntries = 34;
 inline constexpr std::size_t kPacketLimit = 4096;
 inline constexpr std::size_t kHelpPayloadBytes = 27580;
 inline constexpr std::size_t kOldAllocationBytes = 0x6C00;
@@ -54,12 +54,8 @@ struct PendingRowsLiveFixture : equipment::LiveFixture {
       VS::State::tickSpeed};
   equipment::ArrayRestore<std::uint32_t, std::size(VS::Input::buttonHeldFrames)>
       saved_held{VS::Input::buttonHeldFrames};
-  equipment::ValueRestore<std::uint32_t*> saved_text_ordering{
-      VS::Menu::activeTextBoxOrderingTable};
-  equipment::ValueRestore<char> saved_text_index{VS::Menu::textBoxBufferIndex};
-  equipment::ArrayRestore<std::uint32_t,
-                          std::size(VS::Menu::textBoxOrderingTables)>
-      saved_text_tables{VS::Menu::textBoxOrderingTables};
+  equipment::ValueRestore<VS::Menu::TextBoxOrdering> saved_text_ordering{
+      VS::Menu::SessionTextBoxOrdering()};
   std::array<int, framework::kRowTypeCount> row_types{};
   RowWorkspace workspace;
 
@@ -76,10 +72,7 @@ struct PendingRowsLiveFixture : equipment::LiveFixture {
     VS::Input::previousButtons = 0;
     std::ranges::fill(VS::Input::buttonHeldFrames, 0U);
     VS::State::tickSpeed = 2;
-    VS::Menu::textBoxBufferIndex = 0;
-    VS::Menu::activeTextBoxOrderingTable = VS::Menu::textBoxOrderingTables;
-    VS::Legacy::ClearOTag(VS::Menu::activeTextBoxOrderingTable,
-                          kTextOrderingEntries);
+    VS::Menu::SessionTextBoxOrdering().Begin(0);
     VS::Input::ResetLivePadLinks();
     Buttons(0);
   }
@@ -140,12 +133,11 @@ struct PendingRowsLiveFixture : equipment::LiveFixture {
       const auto end = reinterpret_cast<std::uintptr_t>(last);
       return address >= begin && address <= end && bytes <= end - address;
     };
+    const auto text_tables = VS::Menu::SessionTextBoxOrdering().Tables();
     return within(primitives.data() + 1,
                   VS::Render::FrameScratchpad().primitive_cursor) ||
            within(ordering.data(), ordering.data() + ordering.size()) ||
-           within(VS::Menu::textBoxOrderingTables,
-                  VS::Menu::textBoxOrderingTables +
-                      std::size(VS::Menu::textBoxOrderingTables));
+           within(text_tables.data(), text_tables.data() + text_tables.size());
   }
   std::vector<std::vector<std::uint32_t>> Packets() const {
     const auto cursor = reinterpret_cast<std::uintptr_t>(

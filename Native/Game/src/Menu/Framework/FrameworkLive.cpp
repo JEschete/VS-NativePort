@@ -111,7 +111,6 @@ using VS::Content::disc::Locate;
 
 using VS::Core::Gte::MATRIX;
 
-using VS::Legacy::ClearOTag;
 using VS::Legacy::RECT;
 
 namespace VS::Menu::Framework {
@@ -124,13 +123,6 @@ constexpr std::size_t kHelpTextWords = 80;
 // decomp: D_800EBA78 (BATTLE/BATTLE.PRG src/BATTLE/BATTLE.PRG/5BF94.c:365): the
 // main menu help text is VS::Content::battleMainMenuHelpText, filled from the
 // module image (ModuleData.cpp); its last word opens the gradient window.
-
-// decomp: D_800EB9CE (BATTLE/BATTLE.PRG src/BATTLE/BATTLE.PRG/5BF94.c:361): the
-// module image byte is 0.
-char VS::Menu::textBoxBufferIndex = 0;
-// decomp: D_800F4CD0 (BATTLE/BATTLE.PRG src/BATTLE/BATTLE.PRG/5BF94.c:420)
-std::uint32_t
-    VS::Menu::textBoxOrderingTables[VS::Menu::kTextBoxOrderingTableCount] = {};
 
 namespace VS::Menu::Framework {
 namespace {
@@ -168,8 +160,6 @@ constexpr std::size_t kClutColorBytes = sizeof(std::uint16_t);
 constexpr std::size_t kBackgroundClutBytes = kClutColors * kClutColorBytes;
 // VS::Battle::statusIconCarousel with no icon highlighted.
 constexpr int kStatusIconCarouselIdle = 0xFFFFFF;
-// The text boxes' ordering table tags ClearOTag sets.
-constexpr int kTextBoxOrderingTags = 0x22;
 // The information box and its portrait.
 constexpr int kInformationBox = 7;
 constexpr std::uint32_t kInformationPortrait = 32;
@@ -1211,7 +1201,6 @@ class LiveHost final : public Host {
     VS::Effects::screenEffectOverlay = nullptr;
     VS::Battle::targetSphere = nullptr;
     VS::Render::ForgetLiveGimImages();
-    VS::Menu::textBoxBufferIndex = 0;
     VS::Battle::lowerScreenUiState = 0;
     VS::Battle::hudHidden = 0;
     VS::Battle::hudBattleMode = 0;
@@ -1221,8 +1210,7 @@ class LiveHost final : public Host {
     VS::Effects::ScreenDistortion::ResetLiveScreenOverlay();
     VS::Battle::actionSelection = &frameworkState.action_selection;
     textBoxes[0] = TextBoxState{};
-    activeTextBoxOrderingTable = VS::Menu::textBoxOrderingTables;
-    ClearOTag(activeTextBoxOrderingTable, kTextBoxOrderingTags);
+    SessionTextBoxOrdering().Begin(0);
   }
 
   void SetBackgroundRaised(bool raised) override {

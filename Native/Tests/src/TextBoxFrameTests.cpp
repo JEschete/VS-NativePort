@@ -101,20 +101,20 @@ class LiveFrameFixture {
  public:
   LiveFrameFixture()
       : saved_box_(VS::Menu::textBoxes[0]),
-        saved_table_(VS::Menu::activeTextBoxOrderingTable),
+        saved_ordering_(VS::Menu::SessionTextBoxOrdering()),
         saved_frame_(VS::Render::FrameScratchpad()),
         slot_(VS::Render::frameBuf & 1),
         saved_buffer_(VS::Render::legacyPrimitiveBuffers[slot_]),
         storage_(kPrimitiveWords) {
     std::ranges::copy(VS::Event::textBoxFrameStyles, saved_styles_.begin());
-    VS::Menu::activeTextBoxOrderingTable = ordering_.data();
+    VS::Menu::SessionTextBoxOrdering().Begin(0);
     VS::Render::legacyPrimitiveBuffers[slot_] = storage_.data();
   }
 
   ~LiveFrameFixture() {
     VS::Menu::textBoxes[0] = saved_box_;
     std::ranges::copy(saved_styles_, VS::Event::textBoxFrameStyles);
-    VS::Menu::activeTextBoxOrderingTable = saved_table_;
+    VS::Menu::SessionTextBoxOrdering() = saved_ordering_;
     VS::Render::FrameScratchpad() = saved_frame_;
     VS::Render::legacyPrimitiveBuffers[slot_] = saved_buffer_;
   }
@@ -162,6 +162,7 @@ class LiveFrameFixture {
   std::uint32_t* BeginDraw(std::size_t capacity_words) {
     REQUIRE(capacity_words <= kPrimitiveWords);
     ordering_.fill(0xFFFFFF);
+    VS::Menu::SessionTextBoxOrdering().Begin(0);
     auto* start = storage_.data() + kPrimitiveWords - capacity_words;
     VS::Render::FrameScratchpad().primitive_cursor = start;
     VS::Render::FrameScratchpad().overlay_ordering_table = ordering_.data();
@@ -191,11 +192,12 @@ class LiveFrameFixture {
   VS::Core::Memory::ScopedLiveGameHeap heap_{arena_};
   VS::Menu::TextBoxState saved_box_;
   std::array<unsigned char*, 16> saved_styles_{};
-  decltype(VS::Menu::activeTextBoxOrderingTable) saved_table_;
+  VS::Menu::TextBoxOrdering saved_ordering_;
   VS::Render::FrameScratch saved_frame_;
   int slot_;
   void* saved_buffer_;
   std::vector<std::uint32_t> storage_;
+  // The information headers' overlay tags.
   std::array<std::uint32_t, 4> ordering_{};
 };
 

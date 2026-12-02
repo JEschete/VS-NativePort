@@ -28,7 +28,6 @@ namespace VS::Menu {
 namespace {
 
 using FrameBytes = std::span<const std::uint8_t>;
-constexpr std::size_t kBoxOrderingStride = 4;
 std::uint64_t refusedFrames = 0;
 
 void RefuseFrame(int index, int reason) {
@@ -38,6 +37,14 @@ void RefuseFrame(int index, int reason) {
                     "Text-box frame refused: box=%d reason=%d count=%" PRIu64,
                     index, reason, refusedFrames);
   }
+}
+
+// Box `index`'s tag `layer` in the bound text box ordering buffer, or null
+// while none is bound.
+std::uint32_t* BoxTag(std::size_t index, std::size_t layer) {
+  const auto tags = SessionTextBoxOrdering().Active();
+  const auto entry = index * kTextBoxOrderingTagsPerBox + layer;
+  return entry < tags.size() ? &tags[entry] : nullptr;
 }
 
 std::uint32_t PackHalfwords(std::int32_t low, std::int32_t high) {
@@ -50,10 +57,7 @@ class LiveInformationBoxWorld final : public InformationBoxWorld {
  public:
   explicit LiveInformationBoxWorld(std::size_t index)
       : index_(index),
-        backdrop_(activeTextBoxOrderingTable == nullptr
-                      ? nullptr
-                      : activeTextBoxOrderingTable +
-                            index * kBoxOrderingStride + 1),
+        backdrop_(BoxTag(index, 1)),
         headers_(static_cast<std::uint32_t*>(
             VS::Render::FrameScratchpad().overlay_ordering_table)) {}
 
@@ -139,7 +143,7 @@ FrameBytes CompatibilityStyleBytes(const void* pointer) {
 
 void DrawFrame(int index) {
   if (index < 0 || static_cast<std::size_t>(index) >= std::size(textBoxes) ||
-      activeTextBoxOrderingTable == nullptr) {
+      !SessionTextBoxOrdering().Bound()) {
     RefuseFrame(index, -1);
     return;
   }
@@ -167,10 +171,9 @@ void DrawFrame(int index) {
       static_cast<std::uint8_t>(box.flags.alignment),
       box.brightness,
       box.flags.frame_part};
-  auto* ordering = activeTextBoxOrderingTable +
-                   static_cast<std::size_t>(index) * kBoxOrderingStride;
-  VS::Render::LivePacketQueue foreground(ordering + 2);
-  VS::Render::LivePacketQueue shadow(ordering + 1);
+  const auto box_index = static_cast<std::size_t>(index);
+  VS::Render::LivePacketQueue foreground(BoxTag(box_index, 2));
+  VS::Render::LivePacketQueue shadow(BoxTag(box_index, 1));
   const auto result =
       VS::Menu::DrawTextBoxFrame(foreground, shadow, bytes, request);
   if (!result) {
