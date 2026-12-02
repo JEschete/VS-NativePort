@@ -2,27 +2,19 @@
 
 ## Current state
 
-Source revision: `414d29067` on `main`. The verified milestones, exact checks and CI for each are in the [#60 evidence comments](https://github.com/JEschete/VS-NativePort/issues/60). [#60](https://github.com/JEschete/VS-NativePort/issues/60) remains open.
+Source revision: `2483d6845` on `main` (CI Source Quality run 46908721792, success). [#60](https://github.com/JEschete/VS-NativePort/issues/60) is complete; the closing evidence for ownership, contracts, C++ promotion, quality, behavior parity and retirement is in [the final #60 comment](https://github.com/JEschete/VS-NativePort/issues/60#issuecomment-7349801105).
 
-All 18 MAINMENU.PRG submenus are dispatched through `TryRunOwnedSubmenu` as owned screens on the framework State. The framework's copied globals mirror is retired: `SessionState()` (`Menu/Framework/FrameworkLiveState.hpp`) is the only storage for menu control, submenu states, the main-menu presentation statics, restrictions, unlocks and loot. The list rows are `SessionItemRows()` (rows with their count) and the overlay read is `MenuOverlayRequest()`. `LiveCallOut`, `CallOutScope` and the Load/Store functions no longer exist.
-
-- Map owns chooser progress, rows, background loading, the loader view, room-name records and its scene-buffer pointer.
-- Status owns its screen instance, step, terminal controller states, frame and view, and destroys the instance when MENU4 reloads.
-- Inventory, Manual, Score, Data, GameOver, ContainerSave, Loot, Container, Setup, Break Arts, Options, Rename, MENU2 Battle Abilities/Unlock Notifications and MENUF Results run as owned screens.
-- Tests save and restore the session with `menu_session_tests` helpers (`Native/Tests/include/Menu/MenuSessionRestore.hpp`).
-
-Ownership, behavior verification, C++ promotion and compatibility retirement remain separate gates. This handoff describes the state of the work, not completion of #60.
+- All 18 MAINMENU.PRG submenus run as owned screens through `TryRunOwnedSubmenu`. The central `OverlayReset` fan-out is gone; each program resets its own reload state.
+- The presentation workspace, cursor memory, container session, text box ordering, equipment details and shown item tables are session objects in `Menu/Framework/FrameworkLiveState.hpp`, lent to screens.
+- Owned-screen helpers take the screen's `Framework::Context`. `LiveBridgeCallsInOwnedFrames()` (`FrameworkLive.cpp`) counts context-free framework calls inside an owned menu frame, and the test runner's `OwnedFrameBridgeCheck` listener fails the run on any.
+- Menu replays start from the first save point (`build\Debug\replay-saves\first-save`; route in `.github\copilot-instructions.md`). From the main menu: Items is row 0, Status 1, Map 2, Data 3, Options 4, Score 5, Manual 6. In the Items list, Left/Right (L1/R1) change category, Circle enters the list, a second Circle opens the highlighted item's actions, and Sort is the last action.
 
 ## Next
 
-- Criterion 2: replace the central `ResetLoadedSubmenu` LBA switch and the `Boot::ResetMenu*Statics` fan-out with per-overlay reset contracts. Screen state must still persist across exits and reset only when its overlay reloads.
-- Criterion 1: move module statics into owned instances and decide workspace ownership (rows, strings and text boxes are shared with the main menu by design).
-- Replace the remaining Status `Invoke` and Inventory `Call` bodies with typed Context APIs.
+- Follow #217's order: [#209](https://github.com/JEschete/VS-NativePort/issues/209) (layered artwork: PNG atlases and composition definitions) is the step after #60.
+- [#552](https://github.com/JEschete/VS-NativePort/issues/552): Setup list cancel passes the -2 sentinel to `UpdateInformationVisibility` (pre-existing, open).
 
 ## Open limits
 
-- `VS::Battle::sceneBuffer` remains for legacy callers and existing-screen adoption. Map's `legendOffset`, remaining `LiveMapMenu::Call` paths and other aliases are not retired.
-- The workspace the copied menus address directly (menu table, string buffer, row types, item lists, text boxes, inventory cursors, item names) remains shared storage.
-- Live entries remain for registered IDs (F02636 `Inventory::UpdateLiveInventoryScreen`, F02682 `Status::LiveUpdateStatusTerminal`, F04149 `map::LiveUpdateScreen`).
-- ContainerSave, Loot, Container and Setup have State unit tests but no replay: no route from the first save point is known to reach them. GameOver has neither a State-specific test nor a replay (it needs a legitimate death). Menu replays load the first save point instead of replaying the prologue (route in `.github\copilot-instructions.md`, Replay saves).
-- #60 requires explicit view-model/domain-command and entry/exit/reset contracts across its owner-directed scope, plus separate ownership, behavior, quality and retirement evidence. No single screen conversion closes it.
+- The registered context-free menu entries (for example F02636, F02682, F04149, F02689) remain original-address bindings in `ModulePointers.cpp`, which is EC-04 bridge debt. Only their tests call them; production `RunSubmenu` never does. Map's `LegacyScreen()` path keeps `VS::Battle::sceneBuffer` for them.
+- Container, Loot, ContainerSave and Setup have unit tests under the listener but no replay: the first save point has no route to them. GameOver has no replay (it needs a legitimate death).
