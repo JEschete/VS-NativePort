@@ -4024,13 +4024,16 @@ int func_800F9800(void) {
             framework,
         )
         self.assertIn("OwnedScreen<DataMenuScreenInstance>dataMenuScreen;", framework)
+        self.assertIn("if(submenu==Submenu::kData){returnRunOwnedDataScreen(state_index);}", framework)
+        self.assertNotIn("caseSubmenu::kData:", framework)
         self.assertIn(
-            "caseSubmenu::kData:{DataMenuScreenInstance*current=dataMenuScreen.Get();",
+            "DataMenuScreenInstance*current=dataMenuScreen.Get();if(current==nullptr){"
+            "current=&dataMenuScreen.Enter();current->screen.step=SubmenuStep(state_index);}",
             framework,
         )
         self.assertIn(
-            "UpdateLiveDataMenu(current->screen,current->state,current->picker);"
-            "*bytes=Char(current->screen.step);if(result!=0){DestroyDataMenuScreen();}",
+            "UpdateLiveDataMenu(context,current->screen,current->state,current->picker);"
+            "SetSubmenuStep(state_index,current->screen.step);if(result!=0){DestroyDataMenuScreen();}",
             framework,
         )
         self.assertIn(
