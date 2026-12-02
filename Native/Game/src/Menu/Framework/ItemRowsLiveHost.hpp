@@ -14,12 +14,18 @@
 #include "Render/EncodedText.hpp"
 
 namespace VS::Menu::Framework {
+struct Context;
+
 // ItemRowsHost over the item texts (ItemRowsLiveState.hpp), the tables
 // vs_mainMenu_weapons .. vs_mainMenu_gems point at (Ashley's inventory or the
 // open container), vs_battle_stringContext, vs_battle_stringBuf and the menu
-// rows. Refusals are logged on the "menu.framework" channel.
+// rows. A Context routes string-buffer access and row writes through its host;
+// legacy callers use the compatibility globals. Refusals are logged on the
+// "menu.framework" channel.
 class LiveItemRowsHost final : public ItemRowsHost {
  public:
+  explicit LiveItemRowsHost(Context* context = nullptr) : context_(context) {}
+
   void Refuse(std::string_view what) override;
   [[nodiscard]] std::span<const std::uint8_t> HelpText() override;
   [[nodiscard]] std::span<const std::uint8_t> NameText() override;
@@ -49,5 +55,8 @@ class LiveItemRowsHost final : public ItemRowsHost {
   // The bytes `text` names: the empty text for kEmpty, nothing for kNone and
   // kWeaponName (the caller holds the weapon).
   [[nodiscard]] std::span<const std::uint8_t> TextBytes(TextRef text);
+
+ private:
+  Context* context_ = nullptr;
 };
 }  // namespace VS::Menu::Framework

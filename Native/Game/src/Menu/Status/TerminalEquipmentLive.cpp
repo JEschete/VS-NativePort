@@ -144,8 +144,9 @@ class EquipmentHost final : public HostBase<EquipmentTerminalHost> {
             ? part >= 3 && part - 3 >= static_cast<std::uint8_t>(
                                            actor->weapon.grip.gem_slots)
             : part > static_cast<std::uint8_t>(actor->shield.base.gem_slots);
+    auto* context = framework_context;
     auto* row = Invoke([=] {
-      Framework::LiveItemRowsHost items;
+      Framework::LiveItemRowsHost items(context);
       return equipment == kWeapon
                  ? SetWeaponComponentRow(items, part, actor->weapon, slide)
                  : SetShieldGemRow(items, part, actor->shield, slide);
@@ -182,7 +183,7 @@ class EquipmentHost final : public HostBase<EquipmentTerminalHost> {
         buffer.size() < Framework::kRowDescriptionBufferBytes) {
       return std::nullopt;
     }
-    Framework::LiveItemRowsHost items;
+    Framework::LiveItemRowsHost items(framework_context);
     const auto text =
         Invoke([&] { return Format(*actor, row, buffer, items); });
     if (!text.name || !text.description) {

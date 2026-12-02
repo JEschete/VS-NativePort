@@ -376,16 +376,29 @@ std::optional<Items::InventoryGem> LiveItemRowsHost::Gem(int reference) {
 }
 
 std::span<std::uint8_t> LiveItemRowsHost::StringBuffer() {
+  if (context_ != nullptr) {
+    return context_->host.Strings();
+  }
   if (stringBuf == nullptr) {
     return {};
   }
   return {Bytes(stringBuf), kStringBufferBytes};
 }
 
-void LiveItemRowsHost::DeactivateRow(int row) { DeactivateLiveRow(row); }
+void LiveItemRowsHost::DeactivateRow(int row) {
+  if (context_ != nullptr) {
+    ::VS::Menu::Framework::DeactivateRow(*context_, row);
+    return;
+  }
+  DeactivateLiveRow(row);
+}
 
 MenuRow* LiveItemRowsHost::SetMenuItem(const RowPlacement& placement,
                                        TextRef text) {
+  if (context_ != nullptr) {
+    return &::VS::Menu::Framework::SetMenuItem(*context_, placement,
+                                               TextBytes(text));
+  }
   return &SetLiveMenuItemText(placement, TextBytes(text));
 }
 

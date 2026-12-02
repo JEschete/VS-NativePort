@@ -16,6 +16,7 @@
 #include "Menu/Framework/Framework.hpp"
 #include "Menu/Framework/FrameworkLive.hpp"
 #include "Menu/Framework/FrameworkLiveState.hpp"
+#include "Menu/Framework/ItemRowsLiveHost.hpp"
 #include "Menu/Status/DetailTransitionsLive.hpp"
 #include "Render/GameFont.hpp"
 #include "Render/UiPackets.hpp"
@@ -230,6 +231,34 @@ TEST_CASE("Owned Status detail transitions use Context rows",
   CHECK(row.target0 == 155);
   CHECK(row.selected == 1);
   CHECK(row.x == 47);
+}
+
+TEST_CASE("Owned Status item rows use Context storage",
+          "[menu-framework][status-terminal-framework]") {
+  Fixture fixture;
+  fw::LiveItemRowsHost host(&fixture.ctx);
+
+  const auto strings = host.StringBuffer();
+  CHECK(strings.data() == fixture.host.strings.data());
+  CHECK(strings.size() == fw::kStringBufferBytes);
+
+  host.DeactivateRow(5);
+  CHECK(fixture.host.rows[5].state == fw::RowState::kInactive);
+
+  std::copy(kSampleText.begin(), kSampleText.end(),
+            fixture.host.strings.begin());
+  const auto* row = host.SetMenuItem({.row = 6,
+                                      .x = kRowX,
+                                      .y = kRowY,
+                                      .w = kRowWidth,
+                                      .background_width = kRowBackground},
+                                     {.source = fw::TextSource::kBuffer});
+  REQUIRE(row == &fixture.host.rows[6]);
+  CHECK(row->state == fw::RowState::kIdle);
+  CHECK(row->x == kRowX);
+  CHECK(row->y == kRowY);
+  CHECK(row->text[0] == kGlyphA);
+  CHECK(row->text[1] == kGlyphB);
 }
 
 // func_800CABE0's state bits and restriction flags (BATTLE.PRG
