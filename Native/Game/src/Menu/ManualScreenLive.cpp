@@ -24,6 +24,7 @@
 #include "Field/RoomRenderingLive.hpp"
 #include "Input/ControllerLiveState.hpp"
 #include "Legacy/Psx.hpp"
+#include "Menu/Framework/Framework.hpp"
 #include "Menu/Framework/FrameworkLive.hpp"
 #include "Menu/Framework/FrameworkLiveState.hpp"
 #include "Menu/Manual.hpp"
@@ -63,24 +64,41 @@ void RefuseLive(std::string_view reason) {
   }
 }
 
+// With a framework context the host acts on the context's State; the help
+// pages still run on the live variables, so each call into them opens a
+// LiveCallOut. Without one it uses the Live entries.
 class LiveScreenHost final : public ScreenHost {
  public:
-  LiveScreenHost(Screen& screen, LiveResources& resources)
-      : screen_(screen), resources_(resources) {}
+  LiveScreenHost(Screen& screen, LiveResources& resources,
+                 Framework::Context* framework = nullptr)
+      : screen_(screen), resources_(resources), framework_(framework) {}
 
   void ClearMenuExcept(std::int32_t row) override {
+    if (framework_ != nullptr) {
+      Framework::ClearMenuExcept(*framework_, row);
+      return;
+    }
     Framework::ClearLiveMenuExcept(row);
   }
   [[nodiscard]] std::int32_t MenuRowsIdle() override {
+    if (framework_ != nullptr) {
+      return Framework::AreMenuRowsIdle(*framework_) ? 1 : 0;
+    }
     return Framework::AreLiveMenuRowsIdle();
   }
   void SetBackgroundFade(std::int32_t fade) override {
+    if (framework_ != nullptr) {
+      Framework::SetBackgroundFade(*framework_, fade);
+      return;
+    }
     Framework::SetLiveBackgroundFade(fade);
   }
   [[nodiscard]] std::int32_t InitializeHelp() override {
+    const Framework::LiveCallOut call_out(framework_);
     return LiveInitOwnedHelpState(screen_, resources_);
   }
   [[nodiscard]] std::int32_t UpdateHelpPages() override {
+    const Framework::LiveCallOut call_out(framework_);
     return LiveUpdateOwnedHelpPages(screen_, resources_);
   }
   void SetFieldRenderingEnabled(std::int32_t enabled) override {
@@ -94,23 +112,47 @@ class LiveScreenHost final : public ScreenHost {
   }
   void SetBackgroundPriority(std::int32_t layer,
                              std::int32_t brightness) override {
+    if (framework_ != nullptr) {
+      Framework::SetBackgroundPriority(*framework_, layer, brightness);
+      return;
+    }
     Framework::SetLiveBackgroundPriority(layer, brightness);
   }
   void SetMenuCommand(Framework::MenuCommand command) override {
+    if (framework_ != nullptr) {
+      Framework::SetCommandLabel(*framework_, command);
+      return;
+    }
     Framework::SetLiveCommandLabel(command);
   }
   [[nodiscard]] std::int32_t BackgroundFadeStep() const override {
+    if (framework_ != nullptr) {
+      return framework_->state.main_menu.background_fade_step;
+    }
     return VS::Menu::Framework::backgroundFadeStep;
   }
   void SetCurrentMenu(std::int32_t menu) override {
-    VS::Menu::Framework::menuState.control.current_menu =
-        static_cast<std::uint8_t>(menu);
+    Control().current_menu = static_cast<std::uint8_t>(menu);
   }
-  void RevealMenu() override { VS::Menu::Framework::hideMenu = 0; }
+  void RevealMenu() override {
+    if (framework_ != nullptr) {
+      framework_->state.main_menu.hide_menu = 0;
+      return;
+    }
+    VS::Menu::Framework::hideMenu = 0;
+  }
 
  private:
+  [[nodiscard]] Framework::MenuControl& Control() const {
+    if (framework_ != nullptr) {
+      return framework_->state.control;
+    }
+    return VS::Menu::Framework::menuState.control;
+  }
+
   Screen& screen_;
   LiveResources& resources_;
+  Framework::Context* framework_;
 };
 
 [[nodiscard]] HelpPagesState LoadHelpState() {
@@ -459,6 +501,12 @@ int LiveUpdateOwnedScreen(Screen& screen) {
 
 int LiveUpdateOwnedScreen(Screen& screen, LiveResources& resources) {
   LiveScreenHost host(screen, resources);
+  return UpdateScreen(host, screen.step, screen.state);
+}
+
+int LiveUpdateOwnedScreen(Framework::Context& framework, Screen& screen,
+                          LiveResources& resources) {
+  LiveScreenHost host(screen, resources, &framework);
   return UpdateScreen(host, screen.step, screen.state);
 }
 

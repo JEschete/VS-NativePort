@@ -11,6 +11,10 @@ namespace VS::Content {
 struct DiscQueueSlot;
 }  // namespace VS::Content
 
+namespace VS::Menu::Framework {
+struct Context;
+}  // namespace VS::Menu::Framework
+
 // Bindings from the manual screen and help page cores (ManualScreen.hpp) to
 // the menu framework, HUD, game heap, disc queue, display state, buttons and
 // frame ordering table. Legacy module entries retain their original call
@@ -38,6 +42,11 @@ void LivePollMenuReady();
 int LiveUpdateScreen(std::uint8_t* state);
 int LiveUpdateOwnedScreen(Screen& screen);
 int LiveUpdateOwnedScreen(Screen& screen, LiveResources& resources);
+// For a screen that runs on the framework context: the host acts on the
+// context's State and opens a LiveCallOut around the help pages, which still
+// run on the live variables.
+int LiveUpdateOwnedScreen(Framework::Context& framework, Screen& screen,
+                          LiveResources& resources);
 // decomp: MENUE.PRG initMenuState (src/MENU/MENUE.PRG/494.c:225; was
 // _initMenuState).
 int LiveInitHelpState();

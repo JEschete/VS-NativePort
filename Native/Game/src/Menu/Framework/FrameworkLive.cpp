@@ -1242,6 +1242,28 @@ class LiveHost final : public Host {
     return result;
   }
 
+  int RunOwnedManualScreen(int state_index) {
+    ManualScreenInstance* current = manualScreen.Get();
+    if (current == nullptr) {
+      current = &manualScreen.Enter();
+      current->screen.step = SubmenuStep(state_index);
+    }
+    const Tables tables = LiveTables();
+    Context context{.state = frameworkState, .host = *this, .tables = tables};
+    // The screen runs on the State; its host opens a LiveCallOut around the
+    // help pages.
+    const int result = manual::LiveUpdateOwnedScreen(context, current->screen,
+                                                     current->resources);
+    SetSubmenuStep(state_index, current->screen.step);
+    if (result != 0) {
+      // The resource cleanup dismisses the information box through a Live
+      // entry.
+      const LiveCallOut call_out(&context);
+      DestroyManualScreen();
+    }
+    return result;
+  }
+
   // Screens that run on the caller's typed framework context.
   [[nodiscard]] static bool RunsOnContext(Submenu submenu) {
     switch (submenu) {
@@ -1292,6 +1314,9 @@ class LiveHost final : public Host {
   std::optional<int> TryRunOwnedSubmenu(Submenu submenu, int state_index) {
     if (submenu == Submenu::kStatus) {
       return RunOwnedStatusTerminalScreen(state_index);
+    }
+    if (submenu == Submenu::kManual) {
+      return RunOwnedManualScreen(state_index);
     }
     if (RunsOnContext(submenu)) {
       return RunContextScreen(submenu, state_index);
@@ -1357,20 +1382,6 @@ class LiveHost final : public Host {
       }
       case Submenu::kScore:
         return RunOwnedScoreScreen(*bytes);
-      case Submenu::kManual: {
-        ManualScreenInstance* current = manualScreen.Get();
-        if (current == nullptr) {
-          current = &manualScreen.Enter();
-          current->screen.step = static_cast<std::uint8_t>(*bytes);
-        }
-        const int result =
-            manual::LiveUpdateOwnedScreen(current->screen, current->resources);
-        *bytes = current->screen.step;
-        if (result != 0) {
-          DestroyManualScreen();
-        }
-        return result;
-      }
       case Submenu::kContainer: {
         VS::Menu::container::TransferScreenState* current =
             containerScreen.Get();

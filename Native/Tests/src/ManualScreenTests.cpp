@@ -1317,6 +1317,44 @@ TEST_CASE("F04161 LiveUpdateScreen waits for the fade to reach the game menu",
   CHECK(VS::Menu::Framework::hideMenu == 0);
 }
 
+// The owned screen runs on the framework State: its exit reveals the menu
+// through the State, which the framework entry stores last.
+TEST_CASE("Manual framework path leaves through the framework State",
+          "[manual-screen-live][menu-screen]") {
+  LiveManualFixture fixture;
+  constexpr int kStateIndex = 0;
+  struct ScreenCleanup {
+    char saved = fw::submenuStates[kStateIndex];
+    ScreenCleanup() = default;
+    ScreenCleanup(const ScreenCleanup&) = delete;
+    ScreenCleanup& operator=(const ScreenCleanup&) = delete;
+    ScreenCleanup(ScreenCleanup&&) = delete;
+    ScreenCleanup& operator=(ScreenCleanup&&) = delete;
+    ~ScreenCleanup() {
+      fw::DestroyLiveMenuScreens();
+      fw::submenuStates[kStateIndex] = saved;
+    }
+  } cleanup;
+  const auto run = [] {
+    return fw::RunLiveSubmenu(static_cast<int>(fw::Submenu::kManual),
+                              kStateIndex);
+  };
+  fw::hideMenu = 1;
+  fw::submenuStates[kStateIndex] = static_cast<char>(manual::kScreenShutDown);
+
+  REQUIRE(run() == 0);
+  REQUIRE(fw::submenuStates[kStateIndex] ==
+          static_cast<char>(manual::kScreenExit));
+  fw::backgroundFadeStep = 2;
+  REQUIRE(run() == 0);
+  CHECK(fw::hideMenu == 1);
+  fw::backgroundFadeStep = 0;
+  CHECK(run() == 1);
+  CHECK(fw::hideMenu == 0);
+  CHECK(fw::submenuStates[kStateIndex] ==
+        static_cast<char>(manual::kScreenClosed));
+}
+
 TEST_CASE("F04162 LiveInitHelpState resets the statics and lends the pages",
           "[manual-screen-live]") {
   LiveManualFixture fixture;
