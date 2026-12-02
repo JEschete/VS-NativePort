@@ -1307,12 +1307,12 @@ class LiveHost final : public Host {
         current = &inventoryScreen.Enter();
         current->step = entry_state;
       }
-      int result = 0;
-      {
-        const CallOutScope scope;
-        result = Inventory::UpdateLiveOwnedInventoryScreen(
-            current->screen, current->terminal, current->step);
-      }
+      const Tables tables = LiveTables();
+      Context context{.state = frameworkState, .host = *this, .tables = tables};
+      // The screen runs on the State; its host opens a LiveCallOut around
+      // each call into copied code.
+      const int result = Inventory::UpdateLiveOwnedInventoryScreen(
+          context, current->screen, current->terminal, current->step);
       SetSubmenuStep(state_index, result != 0 ? 0 : current->step);
       if (result != 0) {
         inventoryScreen.Destroy();

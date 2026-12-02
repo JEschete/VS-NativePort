@@ -3,6 +3,10 @@
 #include <cstdint>
 #include <span>
 
+namespace VS::Menu::Framework {
+struct Context;
+}  // namespace VS::Menu::Framework
+
 namespace VS::Menu::Inventory {
 struct InventoryScreenState;
 struct InventoryTerminalContextState;
@@ -21,7 +25,10 @@ int UpdateLiveItemList(int initialize);
 int UpdateLiveLootItemList(int initialize);
 void UpdateLiveMiscItemShortcut(int initialize);
 int UpdateLiveInventoryScreen(unsigned char* step);
-int UpdateLiveOwnedInventoryScreen(InventoryScreenState& screen,
+// The owned screen runs on the framework context's State; each call into
+// copied code is a Framework::LiveCallOut.
+int UpdateLiveOwnedInventoryScreen(Framework::Context& framework,
+                                   InventoryScreenState& screen,
                                    InventoryTerminalContextState& context,
                                    std::uint8_t& step);
 

@@ -576,6 +576,37 @@ TEST_CASE("Inventory framework path retains its screen state across frames",
   CHECK(framework::submenuStates[kStateIndex] == kInventoryCountdown);
 }
 
+// The owned screen runs on the framework State: its exit reaches the menu
+// control through the State, which the framework entry stores last.
+TEST_CASE("Inventory framework path leaves through the framework State",
+          "[inventory-terminal-live][menu-screen]") {
+  TerminalFixture fixture;
+  constexpr int kStateIndex = 0;
+  constexpr int kFrameBudget = 16;
+  constexpr int kExitFrame = 12;
+  struct ScreenCleanup {
+    ~ScreenCleanup() { framework::DestroyLiveMenuScreens(); }
+  } cleanup;
+  ValueRestore<char> saved_submenu{framework::submenuStates[kStateIndex]};
+  ValueRestore<decltype(framework::itemNames)> saved_names{
+      framework::itemNames};
+  framework::itemNames = nullptr;
+  framework::submenuStates[kStateIndex] = kContainerReturn;
+  framework::menuState.control.return_state = 1;
+
+  int frames = 0;
+  int result = 0;
+  while (result == 0 && frames < kFrameBudget) {
+    result = framework::RunLiveSubmenu(
+        static_cast<int>(framework::Submenu::kInventory), kStateIndex);
+    ++frames;
+  }
+  CHECK(result == 1);
+  CHECK(frames == kExitFrame);
+  CHECK(framework::menuState.control.current_menu == kBattleMenu);
+  CHECK(framework::submenuStates[kStateIndex] == 0);
+}
+
 TEST_CASE("Loot terminal module entries retain their distinct call shapes",
           "[loot-terminal-live][F02843][F02844][F02845][F02864][F02865]") {
   CHECK(IsBound(kLootModule, 0x801066CC, &loot::UpdateLiveInventoryTransition));
