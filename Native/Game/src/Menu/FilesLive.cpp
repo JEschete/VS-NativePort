@@ -1080,11 +1080,11 @@ int UpdateLiveDataMenu(Framework::Context& framework, DataMenuScreen& screen,
 }
 
 int UpdateLiveGameOver(
-    GameOverScreen& screen, State& state,
+    Framework::Context& framework, GameOverScreen& screen, State& state,
     VS::Game::Save::FileMenuLiveResources& file_menu_resources,
     GameOverLiveResources& resources) {
   file_menu_resources.files_state = &state;
-  LiveHost host(&resources, &file_menu_resources, &state);
+  LiveHost host(&resources, &file_menu_resources, &state, &framework);
   Context context{.state = state, .host = host};
   return UpdateGameOver(context, screen);
 }
@@ -1127,6 +1127,12 @@ int UpdateLiveContainerConfirmation(int init) {
   return WithLiveContext([init](Context& context) {
     return UpdateContainerConfirmation(context, init);
   });
+}
+
+int UpdateLiveContainerConfirmation(Framework::Context& framework, int init) {
+  LiveHost host(nullptr, nullptr, nullptr, &framework);
+  Context context{.state = filesState, .host = host};
+  return UpdateContainerConfirmation(context, init);
 }
 
 void ResetLiveElements() {

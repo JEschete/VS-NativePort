@@ -475,19 +475,6 @@ void DestroyOwnedScreensExceptMap() {
   DestroyContainerSaveScreen();
 }
 
-int RunOwnedContainerSaveScreen(char& state) {
-  ContainerSaveScreenInstance* current = containerSaveScreen.Get();
-  if (current == nullptr) {
-    current = &containerSaveScreen.Enter();
-  }
-  const int result = VS::Menu::Files::UpdateLiveContainerSave(
-      state, current->state, current->picker);
-  if (result != 0) {
-    DestroyContainerSaveScreen();
-  }
-  return result;
-}
-
 // The item lists' blocks and their entry counts.
 struct TrackedItems {
   ItemText* items = nullptr;
@@ -642,20 +629,6 @@ void SetSubmenuStep(int state_index, std::uint8_t step) {
   const auto index = static_cast<std::size_t>(state_index & kSubmenuStateMask);
   frameworkState.submenu_states[index] = step;
   submenuStates[index] = Char(step);
-}
-
-int RunOwnedGameOverScreen(int state_index) {
-  char& state = submenuStates[state_index & kSubmenuStateMask];
-  GameOverScreenInstance* current = gameOverScreen.Get();
-  if (current == nullptr) {
-    current = &gameOverScreen.Enter();
-    current->screen.step = Byte(state);
-  }
-  const CallOutScope scope;
-  const int result = VS::Menu::Files::UpdateLiveGameOver(
-      current->screen, current->state, current->picker, current->resources);
-  state = Char(current->screen.step);
-  return result;
 }
 
 // Original vs_battle_loadMenuPrg (5BF94.c:2576) replaces image-backed
@@ -1292,6 +1265,45 @@ class LiveHost final : public Host {
     return result;
   }
 
+  // The game-over screen keeps its image and picker until a load, the title
+  // or a teardown leaves it.
+  int RunOwnedGameOverScreen(int state_index) {
+    GameOverScreenInstance* current = gameOverScreen.Get();
+    if (current == nullptr) {
+      current = &gameOverScreen.Enter();
+      current->screen.step = SubmenuStep(state_index);
+    }
+    const Tables tables = LiveTables();
+    Context context{.state = frameworkState, .host = *this, .tables = tables};
+    // The screen runs on the State; its host opens a LiveCallOut around each
+    // call into copied code, including the resets that leave the session.
+    const int result = VS::Menu::Files::UpdateLiveGameOver(
+        context, current->screen, current->state, current->picker,
+        current->resources);
+    SetSubmenuStep(state_index, current->screen.step);
+    return result;
+  }
+
+  // The container save keeps its picker until it finishes.
+  int RunOwnedContainerSaveScreen(int state_index) {
+    ContainerSaveScreenInstance* current = containerSaveScreen.Get();
+    if (current == nullptr) {
+      current = &containerSaveScreen.Enter();
+    }
+    const Tables tables = LiveTables();
+    Context context{.state = frameworkState, .host = *this, .tables = tables};
+    // The screen runs on the State; its host opens a LiveCallOut around the
+    // save picker.
+    std::uint8_t step = SubmenuStep(state_index);
+    const int result = VS::Menu::Files::UpdateLiveContainerSave(
+        context, step, current->state, current->picker);
+    SetSubmenuStep(state_index, step);
+    if (result != 0) {
+      DestroyContainerSaveScreen();
+    }
+    return result;
+  }
+
   // Screens that run on the caller's typed framework context.
   [[nodiscard]] static bool RunsOnContext(Submenu submenu) {
     switch (submenu) {
@@ -1352,6 +1364,12 @@ class LiveHost final : public Host {
     if (submenu == Submenu::kData) {
       return RunOwnedDataScreen(state_index);
     }
+    if (submenu == Submenu::kGameOver) {
+      return RunOwnedGameOverScreen(state_index);
+    }
+    if (submenu == Submenu::kContainerSave) {
+      return RunOwnedContainerSaveScreen(state_index);
+    }
     if (RunsOnContext(submenu)) {
       return RunContextScreen(submenu, state_index);
     }
@@ -1382,9 +1400,6 @@ class LiveHost final : public Host {
   }
 
   int RunSubmenu(Submenu submenu, int state_index) override {
-    if (submenu == Submenu::kGameOver) {
-      return RunOwnedGameOverScreen(state_index);
-    }
     // Owned paths run before the legacy callout scope below.
     const auto owned_result = TryRunOwnedSubmenu(submenu, state_index);
     if (owned_result) {
@@ -1422,8 +1437,6 @@ class LiveHost final : public Host {
         }
         return Loot::UpdateLiveOwnedLootScreen(*bytes, *current);
       }
-      case Submenu::kContainerSave:
-        return RunOwnedContainerSaveScreen(state);
       default:
         break;
     }

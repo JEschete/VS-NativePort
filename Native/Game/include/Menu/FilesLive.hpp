@@ -29,15 +29,18 @@ struct GameOverLiveResources {
 int UpdateLiveDataMenu(Framework::Context& framework, DataMenuScreen& screen,
                        State& state,
                        VS::Game::Save::FileMenuLiveResources& resources);
-// MENU7.PRG vs_menu7_gameOver (260.c:3603) over an owned screen and resources.
+// MENU7.PRG vs_menu7_gameOver (260.c:3603) over an owned screen and resources
+// and the framework context the screen runs on.
 int UpdateLiveGameOver(
-    GameOverScreen& screen, State& state,
+    Framework::Context& framework, GameOverScreen& screen, State& state,
     VS::Game::Save::FileMenuLiveResources& file_menu_resources,
     GameOverLiveResources& resources);
 // Cancels pending reads before releasing the screen's image and request.
 bool CleanupLiveGameOverResources(GameOverLiveResources& resources);
-// MENU7.PRG _promptYesNo (260.c:3727) over the live State.
+// MENU7.PRG _promptYesNo (260.c:3727) over the live State, with its rows on
+// the live menu variables or on a screen's framework context.
 int UpdateLiveContainerConfirmation(int init);
+int UpdateLiveContainerConfirmation(Framework::Context& framework, int init);
 // MENU7.PRG _initFileMenu (260.c:1447) over the live State.
 void ResetLiveElements();
 void ResetLiveElements(State& state);

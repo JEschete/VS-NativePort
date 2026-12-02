@@ -4015,6 +4015,26 @@ int func_800F9800(void) {
         framework = "".join((root / r"Native\Game\src\Menu\Framework\FrameworkLive.cpp").read_text(encoding="utf-8").split())
         self.assertIn("OwnedScreen<GameOverScreenInstance>gameOverScreen;", framework)
         self.assertIn("if(submenu==Submenu::kGameOver){returnRunOwnedGameOverScreen(state_index);}", framework)
+        self.assertIn(
+            "current=&gameOverScreen.Enter();current->screen.step=SubmenuStep(state_index);}",
+            framework,
+        )
+        self.assertIn(
+            "UpdateLiveGameOver(context,current->screen,current->state,current->picker,"
+            "current->resources);SetSubmenuStep(state_index,current->screen.step);",
+            framework,
+        )
+        self.assertIn(
+            "if(submenu==Submenu::kContainerSave){returnRunOwnedContainerSaveScreen(state_index);}",
+            framework,
+        )
+        self.assertNotIn("caseSubmenu::kContainerSave:", framework)
+        self.assertIn(
+            "std::uint8_tstep=SubmenuStep(state_index);constintresult=VS::Menu::Files::UpdateLiveContainerSave("
+            "context,step,current->state,current->picker);SetSubmenuStep(state_index,step);"
+            "if(result!=0){DestroyContainerSaveScreen();}",
+            framework,
+        )
         self.assertIn("CleanupLiveGameOverResources(current->resources)", framework)
         self.assertGreaterEqual(framework.count("DestroyGameOverScreen();"), 2)
         self.assertIn(

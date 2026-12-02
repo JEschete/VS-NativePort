@@ -8,9 +8,11 @@
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <memory>
 #include <span>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <system_error>
 #include <vector>
 
@@ -34,9 +36,13 @@
 #include "Items/Categories.hpp"
 #include "Items/InventoryLive.hpp"
 #include "Items/InventoryModel.hpp"
+#include "Menu/Container/Storage.hpp"
 #include "Menu/Files.hpp"
 #include "Menu/FilesLive.hpp"
 #include "Menu/FilesLiveState.hpp"
+#include "Menu/Framework/Framework.hpp"
+#include "Menu/Framework/FrameworkLive.hpp"
+#include "Menu/Framework/FrameworkLiveState.hpp"
 #include "Save/FileMenuLive.hpp"
 #include "Save/NativeContainerLive.hpp"
 #include "Save/NativeFilePresentation.hpp"
@@ -1271,4 +1277,97 @@ TEST_CASE("Invalid container menu states are diagnosed without mutating state",
   CHECK(result == 0);
   CHECK(static_cast<unsigned char>(state) == 255);
   CHECK(diagnosed);
+}
+
+namespace {
+namespace fw = VS::Menu::Framework;
+
+// Restores the framework variables and the container storage the container
+// save's hand-off writes, and ends any screen a failed check leaves open.
+class SavedContainerSave {
+ public:
+  SavedContainerSave() {
+    std::memcpy(states_.data(), fw::submenuStates, states_.size());
+  }
+  ~SavedContainerSave() {
+    fw::DestroyLiveMenuScreens();
+    fw::inventoryStorage = storage_;
+    std::memcpy(fw::submenuStates, states_.data(), states_.size());
+    fw::menuState = control_;
+    VS::Game::Save::ReleaseContainer();
+  }
+  SavedContainerSave(const SavedContainerSave&) = delete;
+  SavedContainerSave& operator=(const SavedContainerSave&) = delete;
+  SavedContainerSave(SavedContainerSave&&) = delete;
+  SavedContainerSave& operator=(SavedContainerSave&&) = delete;
+
+ private:
+  std::array<char, sizeof fw::submenuStates> states_{};
+  fw::LiveMenuControl control_ = fw::menuState;
+  VS::Menu::container::InventoryStorage* storage_ = fw::inventoryStorage;
+};
+
+// Stages an empty container file through the picker and puts one misc item
+// in it.
+void StageContainer() {
+  BeginPicker(VS::Game::Save::SelectContainer, 1);
+  ChooseYes(VS::Game::Save::SelectContainer);
+  Buttons(0);
+  REQUIRE(VS::Game::Save::SelectContainer(0) == 1);
+  VS::Items::ContainerData* const bank = VS::Game::Save::ContainerData();
+  bank->misc[0].id = 323;
+  bank->misc[0].count = 2;
+}
+
+// The container screen's storage holds the inventory and the staged container.
+void CheckStoredForContainerScreen(
+    const VS::Menu::container::InventoryStorage& storage) {
+  CHECK(storage.stored_container.misc[0].id == 323);
+  CHECK(storage.stored_container.misc[0].count == 2);
+  CHECK(std::memcmp(&storage.saved_inventory, &VS::Items::inventory,
+                    sizeof storage.saved_inventory) == 0);
+}
+}  // namespace
+
+// The framework runs the container save on its State: the hand-off to the
+// container screen sets the current and return menus in the State, which the
+// framework entry stores last, after copying the inventory and the staged
+// container into the screen's storage.
+TEST_CASE("Container save hands off to the container screen through the State",
+          "[save-menu][menu-screen]") {
+  // vs_menu7_containerSave's staging step, the step that waits for the
+  // container screen, the data menu's index and the container screen's menu.
+  constexpr std::uint8_t kStageItems = 7;
+  constexpr std::uint8_t kWaitForScreen = 8;
+  constexpr int kDataMenu = 7;
+  constexpr int kContainerMenu = 14;
+  const MenuFixture fixture;
+  StageContainer();
+  const SavedContainerSave saved;
+  const auto storage =
+      std::make_unique<VS::Menu::container::InventoryStorage>();
+  fw::inventoryStorage = storage.get();
+  fw::menuState.control.current_menu = kDataMenu;
+  fw::menuState.control.return_state = 0;
+  fw::submenuStates[kDataMenu] = static_cast<char>(kStageItems);
+  // No asset load runs here, so the release before the hand-off reports it.
+  bool release_reported = false;
+  const auto previous = VS::Core::SetLogObserver(
+      [&release_reported](const VS::Core::LogRecord& record) {
+        release_reported |=
+            record.channel == "save.assets" &&
+            record.message.find("release with nothing loaded") !=
+                std::string_view::npos;
+      });
+
+  const int result = fw::RunLiveSubmenu(
+      static_cast<int>(fw::Submenu::kContainerSave), kDataMenu);
+  VS::Core::SetLogObserver(previous);
+
+  CHECK(result == 0);
+  CHECK(fw::submenuStates[kDataMenu] == static_cast<char>(kWaitForScreen));
+  CHECK(fw::menuState.control.current_menu == kContainerMenu);
+  CHECK(fw::menuState.control.return_state == kDataMenu);
+  CheckStoredForContainerScreen(*storage);
+  CHECK(release_reported);
 }
