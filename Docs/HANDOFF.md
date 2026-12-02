@@ -2,19 +2,21 @@
 
 ## Current state
 
-Source revision: `023138396` on `main` (CI Source Quality run 46921201202, success). [#60](https://github.com/JEschete/VS-NativePort/issues/60) is complete; the closing evidence for ownership, contracts, C++ promotion, quality, behavior parity and retirement is in [the final #60 comment](https://github.com/JEschete/VS-NativePort/issues/60#issuecomment-7349801105). [#553](https://github.com/JEschete/VS-NativePort/issues/553) (prologue abort when the event detached the defeated guards) is fixed and closed. A Circle-only New Game replay now reaches the post-battle scene and MAP004.
+Source revision: `1396126bb` on `main` (CI Source Quality run 46968895937, success). [#61](https://github.com/JEschete/VS-NativePort/issues/61) is complete. The evidence for its six acceptance criteria and the adoption report are in [the #61 evidence comment](https://github.com/JEschete/VS-NativePort/issues/61#issuecomment-7360367918).
 
-- All 18 MAINMENU.PRG submenus run as owned screens through `TryRunOwnedSubmenu`. The central `OverlayReset` fan-out is gone; each program resets its own reload state.
-- The presentation workspace, cursor memory, container session, text box ordering, equipment details and shown item tables are session objects in `Menu/Framework/FrameworkLiveState.hpp`, lent to screens.
-- Owned-screen helpers take the screen's `Framework::Context`. `LiveBridgeCallsInOwnedFrames()` (`FrameworkLive.cpp`) counts context-free framework calls inside an owned menu frame, and the test runner's `OwnedFrameBridgeCheck` listener fails the run on any.
-- Menu replays start from the first save point (`build\Debug\replay-saves\first-save`; route in `.github\copilot-instructions.md`). From the main menu: Items is row 0, Status 1, Map 2, Data 3, Options 4, Score 5, Manual 6. In the Items list, Left/Right (L1/R1) change category, Circle enters the list, a second Circle opens the highlighted item's actions, and Sort is the last action.
+- Effect renderer slots run through the typed behavior catalog (`Effects/BehaviorId.hpp`, `Effects/Behaviors.hpp`). Each slot owns a `BehaviorId` and a typed `RendererState`.
+- The action-effect session (`Effects/EffectRuntime.cpp`) owns its loads, package, texture pages, particle pool, token, overlays, audio bindings and camera motion. `FailLoad`, `AbandonActionEffect` and `ReleaseEffect` release them once.
+- SCREFF2 (feedback tiles, vignette, radial warp) draws through the Engine contracts `Render/FrameCapture`, `Render/PolygonPackets` and `Render/FrameWarp`. `Effects/ScreenDistortion` builds no GPU packet and walks no ordering table.
+- Deterministic replays and CombatLab comparisons need `--fixed-frame-ticks 7`. Without it, the wall-clock `ElapsedFrameCounterTicks` feeds the AI budget, so combat diverges from about tick 12348. This is by design.
 
 ## Next
 
-- Follow #217's order: [#209](https://github.com/JEschete/VS-NativePort/issues/209) (layered artwork: PNG atlases and composition definitions) is the step after #60.
-- [#552](https://github.com/JEschete/VS-NativePort/issues/552): Setup list cancel passes the -2 sentinel to `UpdateInformationVisibility` (pre-existing, open).
+- Follow #217's order: [#216](https://github.com/JEschete/VS-NativePort/issues/216) (effect packages: typed definitions, behaviors and resource budgets) is the step after #61. [#209](https://github.com/JEschete/VS-NativePort/issues/209) (step 35) follows #60. Steps 16-22 and 27-30A are also still open.
+- [#552](https://github.com/JEschete/VS-NativePort/issues/552): cancelling the Setup list passes the -2 sentinel to `UpdateInformationVisibility` (pre-existing, open).
 
 ## Open limits
 
-- The registered context-free menu entries (for example F02636, F02682, F04149, F02689) remain original-address bindings in `ModulePointers.cpp`, which is EC-04 bridge debt. Only their tests call them; production `RunSubmenu` never does. Map's `LegacyScreen()` path keeps `VS::Battle::sceneBuffer` for them.
-- Container, Loot, ContainerSave and Setup have unit tests under the listener but no replay: the first save point has no route to them. GameOver has no replay (it needs a legitimate death).
+- `LiveFrameCaptureTarget` reads the frame's drawing area from `legacyDrawEnvironments` and binds the frame primitive buffer. This is Engine render-submission debt in the EC register, not an effect-side packet assumption.
+- A menu reload that ends in `DiscRequestState::kError` is never treated as finished, as in the original. Whether hit resolution needs the effect's scripts on the failed-load path is unverified.
+- `HAZARD_LEDGER.csv` routes 17 open `DIV-ZERO` candidates in effect code to #61. [#502](https://github.com/JEschete/VS-NativePort/issues/502) (module data blobs as typed tables) remains open as its own sub-issue.
+- The registered context-free menu entries (F02636, F02682, F04149, F02689 and others) remain original-address bindings in `ModulePointers.cpp` (EC-04). Container, Loot, ContainerSave, Setup and GameOver have unit tests but no replay.
