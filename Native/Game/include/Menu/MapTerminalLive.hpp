@@ -94,10 +94,8 @@ int RunLiveScreen(Framework::Context& context,
 // cancellation retains the destination and must block the caller's teardown.
 [[nodiscard]] bool DrainMapTerminalLive();
 [[nodiscard]] bool DrainMapTerminalLive(MapScreenInstance& instance);
-// Completed MENU5 reload: drain owners, restore its physical image state.
-// Progression, camera ownership outside MENU5, and immutable text survive.
-[[nodiscard]] bool ResetMapTerminalModuleData();
-// Cold session: additionally invalidate immutable cached caption bytes.
+// Cold session: drain the legacy screen, end MENU5.PRG's program state (as its
+// reload does) and invalidate the cached caption bytes.
 [[nodiscard]] bool ResetMapTerminalColdState();
 [[nodiscard]] const MapScreenState& LiveMapScreenState() noexcept;
 [[nodiscard]] std::span<const std::uint8_t> LiveMapPalingText();

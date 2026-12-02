@@ -79,10 +79,10 @@ void Write(std::span<std::byte> bytes, std::size_t offset, T value) {
   if (scene == nullptr) return std::nullopt;
   if (const auto loaded = BoundLiveMapScene(scene)) return loaded;
   if (scene == VS::Battle::sceneBuffer) {
-    if (currentScene < 0 || currentScene >= kSceneCount) {
+    if (AreaMap().current_scene < 0 || AreaMap().current_scene >= kSceneCount) {
       return std::nullopt;
     }
-    const int size = kSceneArmFiles[currentScene].size;
+    const int size = kSceneArmFiles[AreaMap().current_scene].size;
     if (size < 0) return std::nullopt;
     return std::span{static_cast<std::byte*>(VS::Battle::sceneBuffer),
                      static_cast<std::size_t>(size)};
@@ -227,13 +227,15 @@ struct LiveScene {
 }
 
 [[nodiscard]] MapPoint CenterPoint() {
-  return {.x = centerPoint.vx, .y = centerPoint.vy, .z = centerPoint.vz};
+  return {.x = AreaMap().center_point.vx,
+          .y = AreaMap().center_point.vy,
+          .z = AreaMap().center_point.vz};
 }
 
 void SetCenterPoint(MapPoint center) {
-  centerPoint.vx = center.x;
-  centerPoint.vy = center.y;
-  centerPoint.vz = center.z;
+  AreaMap().center_point.vx = center.x;
+  AreaMap().center_point.vy = center.y;
+  AreaMap().center_point.vz = center.z;
 }
 
 class LiveMapNavigationHost final : public MapNavigationHost {
@@ -364,10 +366,10 @@ std::int32_t LiveInitialRoomIndexOwned(Field::MapScene* scene,
 }
 
 int LiveInitialRoomIndex(Field::MapScene* scene) {
-  std::int32_t current_scene_room = isCurrentScene;
+  std::int32_t current_scene_room = AreaMap().is_current_scene;
   const std::int32_t selected =
       LiveInitialRoomIndexOwned(scene, current_scene_room);
-  isCurrentScene = current_scene_room;
+  AreaMap().is_current_scene = current_scene_room;
   return selected;
 }
 
@@ -375,9 +377,9 @@ int LiveInitialRoomIndex(Field::MapScene* scene) {
 // _updateRoomIndex).
 void LiveSelectAdjacentVisitedRoom(int search_forward) {
   const auto selected = LiveSelectAdjacentVisitedRoomOwned(
-      static_cast<Field::MapScene*>(VS::Battle::sceneBuffer), currentRoomIndex,
-      search_forward, roomNamesTable);
-  if (selected.has_value()) currentRoomIndex = *selected;
+      static_cast<Field::MapScene*>(VS::Battle::sceneBuffer),
+      AreaMap().current_room_index, search_forward, AreaMap().room_names_table);
+  if (selected.has_value()) AreaMap().current_room_index = *selected;
 }
 
 std::optional<std::int32_t> LiveSelectAdjacentVisitedRoomOwned(

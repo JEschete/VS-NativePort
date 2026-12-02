@@ -1,12 +1,13 @@
 #pragma once
 // Hand-maintained (tools/port/owned.csv).
 // Binds MapLoading.hpp to the generated map menu: the area chooser over
-// VS::State::roomVisitProgress.area_flags, sceneRowIdMap, currentMapRow,
-// mapNames and the framework's menu rows; the background over its own disc
-// request and image; and the ARM scene map over VS::Battle::sceneBuffer and
-// MapNavigationLive.hpp's room rules. Owned screens hold the loader view,
-// room-name alias and initial ARM read; legacy entry points retain the module
-// queue slot and view aliases. Each entry keeps the original call shape.
+// VS::State::roomVisitProgress.area_flags, the area map's scene rows and
+// current row (Menu/Map.hpp), mapNames and the framework's menu rows; the
+// background over its own disc request and image; and the ARM scene map over
+// VS::Battle::sceneBuffer and MapNavigationLive.hpp's room rules. Owned
+// screens hold the loader view, room-name alias and initial ARM read; legacy
+// entry points keep theirs in MENU5.PRG program state, which a reload drains
+// and restarts. Each entry keeps the original call shape.
 // Missing menu text or names, a name offset or scene outside its table, a
 // missing disc request and a missing menu row are refused and logged, where the
 // original reads or writes unchecked.
@@ -46,7 +47,4 @@ int LiveUpdateAreaSelectionContext(Framework::Context& context,
 // Call before a MENU5 reload or heap replacement, not after heap reset.
 [[nodiscard]] bool DrainMapLoadingLive();
 [[nodiscard]] bool DrainMapScreenLoadingLive(MapScreenInstance& screen);
-// Requires successful drainage; restores the file-backed chooser/background
-// controllers without touching progression, text or the active scene owner.
-[[nodiscard]] bool ResetMapLoadingModuleData();
 }  // namespace VS::Menu::map

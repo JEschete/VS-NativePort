@@ -101,7 +101,6 @@ static_assert(std::size(VS::State::StateFlags{}.map_paling) ==
               kMapPalingScenes);
 
 std::uint64_t refusedCalls = 0;
-int legendOffset = 0;
 RoomWorkspace roomWorkspace{};
 
 void Refuse(std::string_view call, std::string_view reason) {
@@ -143,10 +142,12 @@ void Link(std::uint32_t* entry, Primitive* packet) {
   VS::Render::FrameScratchpad().primitive_cursor = packet + 1;
 }
 
-[[nodiscard]] std::span<const MapLabel> Labels() { return mapLabels; }
+[[nodiscard]] std::span<const MapLabel> Labels() {
+  return AreaMap().map_labels;
+}
 
 void StoreCompassBounds(const CompassCorners& corners) {
-  std::ranges::copy(corners, compassBounds);
+  std::ranges::copy(corners, AreaMap().compass_bounds.begin());
 }
 
 // The buffer `scene` was loaded into: the ARM scene the menu loaded or the
@@ -156,10 +157,10 @@ void StoreCompassBounds(const CompassCorners& corners) {
   if (scene == nullptr) return std::nullopt;
   if (const auto loaded = BoundLiveMapScene(scene)) return *loaded;
   if (scene == VS::Battle::sceneBuffer) {
-    if (currentScene < 0 || currentScene >= kSceneCount) {
+    if (AreaMap().current_scene < 0 || AreaMap().current_scene >= kSceneCount) {
       return std::nullopt;
     }
-    const int size = kSceneArmFiles[currentScene].size;
+    const int size = kSceneArmFiles[AreaMap().current_scene].size;
     if (size < 0) return std::nullopt;
     return std::span{static_cast<const std::byte*>(VS::Battle::sceneBuffer),
                      static_cast<std::size_t>(size)};
@@ -347,7 +348,7 @@ class LiveVisitedRoomsHost final : public VisitedRoomsHost {
     Render::SetLiveProjectionScreenOffset({.x = offset.x, .y = offset.y});
   }
 
-  void ClearLabels() override { mapLabelCount = 0; }
+  void ClearLabels() override { AreaMap().map_label_count = 0; }
 
   void DrawRoom(std::size_t index, std::int32_t zone_id,
                 std::int32_t map_id) override {
@@ -499,7 +500,7 @@ class LiveControlsHost final : public ControlsHost {
   }
 
   std::optional<bool> IsJammed() override {
-    const std::int32_t scene = current_scene_.value_or(currentScene);
+    const std::int32_t scene = current_scene_.value_or(AreaMap().current_scene);
     if (scene < 0 || scene >= kMapPalingScenes) {
       Refuse(kCall, "scene outside the map paling flags");
       return std::nullopt;
@@ -553,7 +554,8 @@ class LiveControlsHost final : public ControlsHost {
                    std::int32_t angle) override {
     LiveCompassHost host;
     StoreCompassBounds(::VS::Menu::map::DrawCompass(
-        host, x, y, angle, camera_angle_z_.value_or(cameraAngles.vz)));
+        host, x, y, angle,
+        camera_angle_z_.value_or(AreaMap().camera_angles.vz)));
   }
 
  private:
@@ -575,10 +577,10 @@ class LiveControlsHost final : public ControlsHost {
 
 // decomp: MENU5.PRG renderMap (src/MENU/MENU5.PRG/4D8.c:1086; was _renderMap).
 void LiveDrawVisitedRooms(Field::MapScene* scene) {
-  DrawVisitedScene(scene, geomOffsetX, geomOffsetY,
-                   {.current_room = currentRoomIndex,
-                    .scene_room = isCurrentScene,
-                    .frame_counter = menuFramesCounter});
+  DrawVisitedScene(scene, AreaMap().geom_offset_x, AreaMap().geom_offset_y,
+                   {.current_room = AreaMap().current_room_index,
+                    .scene_room = AreaMap().is_current_scene,
+                    .frame_counter = AreaMap().menu_frames_counter});
 }
 
 void LiveDrawVisitedRoomsOwned(Field::MapScene* scene,
@@ -598,9 +600,9 @@ int LiveDrawRoom(int room_index, void* room_data, int zone_id, int map_id) {
     return 0;
   }
   return DrawRoomBytes(*room, room_index, zone_id, map_id,
-                       {.current_room = currentRoomIndex,
-                        .scene_room = isCurrentScene,
-                        .frame_counter = menuFramesCounter});
+                       {.current_room = AreaMap().current_room_index,
+                        .scene_room = AreaMap().is_current_scene,
+                        .frame_counter = AreaMap().menu_frames_counter});
 }
 
 // decomp: MENU5.PRG drawUIControlsBackground (src/MENU/MENU5.PRG/4D8.c:1970;
@@ -615,27 +617,29 @@ void LiveDrawControlBackdrop(int x, int y, int w, int h) {
 // decomp: MENU5.PRG drawUIControls (src/MENU/MENU5.PRG/4D8.c:1996; was
 // _drawUIControls).
 void LiveDrawControls() {
-  ControlsState state{.animation_state = uiAnimationState,
-                      .x_offset = legendOffset};
-  const ControlsFrame frame{.hide_ui = triggerHideUi != 0,
-                            .commands_state = menuCommandsState,
-                            .compass_angle = cameraAngles.vy};
+  AreaMapState& area = AreaMap();
+  ControlsState state{.animation_state = area.ui_animation_state,
+                      .x_offset = area.legend_offset};
+  const ControlsFrame frame{.hide_ui = area.trigger_hide_ui != 0,
+                            .commands_state = area.menu_commands_state,
+                            .compass_angle = area.camera_angles.vy};
   LiveControlsHost host;
   static_cast<void>(DrawControls(host, state, frame));
-  uiAnimationState = state.animation_state;
-  legendOffset = state.x_offset;
+  area.ui_animation_state = state.animation_state;
+  area.legend_offset = state.x_offset;
 }
 
 void LiveDrawControlsContext(Framework::Context& context) {
-  ControlsState state{.animation_state = uiAnimationState,
-                      .x_offset = legendOffset};
-  const ControlsFrame frame{.hide_ui = triggerHideUi != 0,
-                            .commands_state = menuCommandsState,
-                            .compass_angle = cameraAngles.vy};
+  AreaMapState& area = AreaMap();
+  ControlsState state{.animation_state = area.ui_animation_state,
+                      .x_offset = area.legend_offset};
+  const ControlsFrame frame{.hide_ui = area.trigger_hide_ui != 0,
+                            .commands_state = area.menu_commands_state,
+                            .compass_angle = area.camera_angles.vy};
   LiveControlsHost host(&context);
   static_cast<void>(DrawControls(host, state, frame));
-  uiAnimationState = state.animation_state;
-  legendOffset = state.x_offset;
+  area.ui_animation_state = state.animation_state;
+  area.legend_offset = state.x_offset;
 }
 
 void LiveDrawControlsOwned(Framework::Context* context, SceneMapView& view) {
@@ -654,7 +658,8 @@ void LiveDrawControlsOwned(Framework::Context* context, SceneMapView& view) {
 // _renderCompass).
 void LiveDrawCompass(int x, int y, int angle) {
   LiveCompassHost host;
-  StoreCompassBounds(DrawCompass(host, x, y, angle, cameraAngles.vz));
+  StoreCompassBounds(
+      DrawCompass(host, x, y, angle, AreaMap().camera_angles.vz));
 }
 
 // decomp: MENU5.PRG computeRotatedRect (src/MENU/MENU5.PRG/4D8.c:2382; was
@@ -670,16 +675,15 @@ void LiveComputeCompassCorners(int center_x, int center_y, int width,
 // decomp: MENU5.PRG renderMapLabels (src/MENU/MENU5.PRG/4D8.c:2455).
 void LiveDrawLabels() {
   LiveLabelHost host;
-  if (!DrawLabels(host, menuCommandsState, triggerHideUi != 0, Labels(),
-                  mapLabelCount)) {
+  if (!DrawLabels(host, AreaMap().menu_commands_state,
+                  AreaMap().trigger_hide_ui != 0, Labels(),
+                  AreaMap().map_label_count)) {
     Refuse("DrawLabels", "label count past _mapLabels");
   }
 }
 
 void ResetMapDrawingLive() {
-  legendOffset = kHiddenLegendOffset;
+  AreaMap().legend_offset = kHiddenLegendOffset;
   roomWorkspace = {};
 }
-
-void ResetMapDrawingModuleData() { legendOffset = 0; }
 }  // namespace VS::Menu::map

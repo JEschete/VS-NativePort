@@ -2,13 +2,13 @@
 // Hand-maintained (tools/port/owned.csv).
 // Binds MapNavigation.hpp to the generated map menu: the ARM scene buffer
 // (VS::Battle::sceneBuffer, sized by kSceneArmFiles) or the room's
-// minimap scene, centerPoint, currentRoomIndex,
-// isCurrentScene and the legacy roomNamesTable. Owned Map navigation receives
-// its center offset, current room and room-name records from its screen
-// instance. Each legacy entry keeps its original call shape. A scene that is
-// neither buffer, a room record or vertex block outside it and a room index
-// outside the scene are refused and logged, where the original reads or writes
-// unchecked.
+// minimap scene and the area map's center_point, current_room_index,
+// is_current_scene and legacy room_names_table (Menu/Map.hpp). Owned Map
+// navigation receives its center offset, current room and room-name records
+// from its screen instance. Each legacy entry keeps its original call shape. A
+// scene that is neither buffer, a room record or vertex block outside it and a
+// room index outside the scene are refused and logged, where the original
+// reads or writes unchecked.
 
 #include <optional>
 

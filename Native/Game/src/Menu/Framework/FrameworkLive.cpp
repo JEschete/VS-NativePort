@@ -434,9 +434,6 @@ void ResetLoadedSubmenu(int lba) {
   });
   EndProgramState(*program);
   switch (*program) {
-    case MenuProgram::kMenu5:
-      VS::Boot::ResetMenu5Statics();
-      break;
     case MenuProgram::kMenu9:
       VS::Boot::ResetMenu9Statics();
       break;

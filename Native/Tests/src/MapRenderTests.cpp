@@ -60,7 +60,7 @@ struct MapFixture {
   std::uint32_t saved_minimap_length =
       VS::Field::roomData.header.minimap_scene_length;
   int saved_framebuffer = VS::Render::frameBuf;
-  int saved_room = VS::Menu::map::currentRoomIndex;
+  int saved_room = VS::Menu::map::AreaMap().current_room_index;
   std::vector<std::uint32_t> storage = std::vector<std::uint32_t>(
       0x20000 / sizeof(std::uint32_t) + 2, 0xDEADBEEF);
   std::array<std::uint32_t, 2084> ordering{};
@@ -78,7 +78,7 @@ struct MapFixture {
     VS::Render::FrameScratchpad().overlay_ordering_table = ordering.data() + 2;
     VS::Render::FrameScratchpad().ordering_table = ordering.data() + 18;
     ClearOTagR(ordering.data(), static_cast<int>(ordering.size()));
-    VS::Menu::map::currentRoomIndex = 0;
+    VS::Menu::map::AreaMap().current_room_index = 0;
     VS::Menu::map::ResetMapDrawingLive();
   }
 
@@ -92,7 +92,7 @@ struct MapFixture {
     VS::Field::roomData.header.minimap_scene_length = saved_minimap_length;
     VS::Menu::map::ResetMapDrawingLive();
     VS::Render::frameBuf = saved_framebuffer;
-    VS::Menu::map::currentRoomIndex = saved_room;
+    VS::Menu::map::AreaMap().current_room_index = saved_room;
     VS::Core::Gte::Reset();
   }
 

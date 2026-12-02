@@ -300,7 +300,6 @@ TEST_CASE("A door state marker shows below flag 2 unless its sigil is open",
 
 struct LiveLabelState {
   LiveLabelState() {
-    std::memcpy(labels.data(), map::mapLabels, sizeof(labels));
     std::memcpy(&flags, &VS::State::stateFlags, sizeof(flags));
   }
   LiveLabelState(const LiveLabelState&) = delete;
@@ -308,29 +307,30 @@ struct LiveLabelState {
   LiveLabelState(LiveLabelState&&) = delete;
   LiveLabelState& operator=(LiveLabelState&&) = delete;
   ~LiveLabelState() {
-    std::memcpy(map::mapLabels, labels.data(), sizeof(labels));
+    map::AreaMap().map_labels = labels;
     std::memcpy(&VS::State::stateFlags, &flags, sizeof(flags));
-    map::mapLabelCount = count;
-    map::mapLabelY = label_y;
+    map::AreaMap().map_label_count = count;
+    map::AreaMap().map_label_y = label_y;
   }
 
-  std::array<map::MapLabel, map::kMapLabelCapacity> labels{};
+  std::array<map::MapLabel, map::kMapLabelCapacity> labels =
+      map::AreaMap().map_labels;
   VS::State::StateFlags flags{};
-  int count = map::mapLabelCount;
-  int label_y = map::mapLabelY;
+  int count = map::AreaMap().map_label_count;
+  int label_y = map::AreaMap().map_label_y;
 };
 
 TEST_CASE("The live label queue refuses an append past its capacity",
           "[map-markers][map-markers-live]") {
   const LiveLabelState state;
-  map::mapLabelCount = 7;
+  map::AreaMap().map_label_count = 7;
   map::LiveQueueLabel(11, 22, 1, 33);
-  CHECK(map::mapLabelCount == 8);
-  CHECK(map::mapLabels[7].x == 11);
-  CHECK(map::mapLabels[7].y == 22);
+  CHECK(map::AreaMap().map_label_count == 8);
+  CHECK(map::AreaMap().map_labels[7].x == 11);
+  CHECK(map::AreaMap().map_labels[7].y == 22);
   map::LiveQueueLabel(44, 55, 0, 66);
-  CHECK(map::mapLabelCount == 8);
-  CHECK(map::mapLabels[7].x == 11);
+  CHECK(map::AreaMap().map_label_count == 8);
+  CHECK(map::AreaMap().map_labels[7].x == 11);
 }
 
 TEST_CASE("The live door state test reads its flag unsigned",
@@ -346,8 +346,8 @@ TEST_CASE("The live door state test reads its flag unsigned",
 TEST_CASE("The live markers refuse states icons and names outside tables",
           "[map-markers][map-markers-live]") {
   const LiveLabelState state;
-  map::mapLabelCount = 0;
-  map::mapLabelY = 77;
+  map::AreaMap().map_label_count = 0;
+  map::AreaMap().map_label_y = 77;
   CHECK(map::LiveShouldDrawDoorStateMarker(0x100000, 0, 0) == 0);
   CHECK(map::LiveShouldDrawDoorStateMarker(-0x400, 0, 0) == 0);
   map::LiveDrawDoorStateMarker(0, 0, 0x100000);
@@ -355,7 +355,7 @@ TEST_CASE("The live markers refuse states icons and names outside tables",
   map::LiveDrawFeatureMarker(-1, 0, 0);
   map::LiveDrawDoorLabel(0, 0, 0x10000);
   map::LiveDrawConnectingAreaLabel(0, 0, 64);
-  CHECK(map::mapLabelCount == 0);
-  CHECK(map::mapLabelY == 77);
+  CHECK(map::AreaMap().map_label_count == 0);
+  CHECK(map::AreaMap().map_label_y == 77);
 }
 }  // namespace

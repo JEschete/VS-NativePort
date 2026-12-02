@@ -1,10 +1,11 @@
 #pragma once
 // Hand-maintained (tools/port/owned.csv).
 // Binds MapMarkers.hpp to the generated map menu: the frame's primitive
-// cursor and ordering tables, row 0 of the menu framework, _mapLabels and
-// its count (mapLabels, mapLabelCount), mapLabelY,
-// the icon RECT tables, the door and connecting-area name tables, the area
-// visit flags and the state flags. Each entry keeps the original call shape.
+// cursor and ordering tables, row 0 of the menu framework, the area map's label
+// queue, count and row (map_labels, map_label_count, map_label_y in
+// Menu/Map.hpp), the icon RECT tables, the door and connecting-area name
+// tables, the area visit flags and the state flags. Each entry keeps the
+// original call shape.
 // An icon, name, area or state flag outside its table, a full label queue
 // and a primitive buffer without room are refused and logged, where the
 // original reads or writes unchecked.

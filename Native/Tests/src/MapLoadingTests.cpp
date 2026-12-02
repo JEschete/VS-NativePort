@@ -452,28 +452,26 @@ TEST_CASE("The scene map waits for its read then prepares the rooms",
 struct LiveLoadingState {
   LiveLoadingState()
       : arm(VS::Battle::sceneBuffer),
-        slot(map::sceneCdQueueSlot),
-        scene(map::currentScene),
-        scene_row(map::currentSceneRow),
-        room(map::currentRoomIndex),
-        map_row(map::currentMapRow),
+        slot(map::AreaMap().scene_cd_queue_slot),
+        scene(map::AreaMap().current_scene),
+        scene_row(map::AreaMap().current_scene_row),
+        room(map::AreaMap().current_room_index),
+        map_row(map::AreaMap().current_map_row),
         areas(VS::State::roomVisitProgress.area_flags[0]),
-        rows(std::to_array(map::sceneRowIdMap)) {}
+        rows(map::AreaMap().scene_row_id_map) {}
   LiveLoadingState(const LiveLoadingState&) = delete;
   LiveLoadingState& operator=(const LiveLoadingState&) = delete;
   LiveLoadingState(LiveLoadingState&&) = delete;
   LiveLoadingState& operator=(LiveLoadingState&&) = delete;
   ~LiveLoadingState() {
     VS::Battle::sceneBuffer = arm;
-    map::sceneCdQueueSlot = slot;
-    map::currentScene = scene;
-    map::currentSceneRow = scene_row;
-    map::currentRoomIndex = room;
-    map::currentMapRow = map_row;
+    map::AreaMap().scene_cd_queue_slot = slot;
+    map::AreaMap().current_scene = scene;
+    map::AreaMap().current_scene_row = scene_row;
+    map::AreaMap().current_room_index = room;
+    map::AreaMap().current_map_row = map_row;
     VS::State::roomVisitProgress.area_flags[0] = areas;
-    for (std::size_t row = 0; row < rows.size(); ++row) {
-      map::sceneRowIdMap[row] = rows[row];
-    }
+    map::AreaMap().scene_row_id_map = rows;
   }
 
   void* arm;
@@ -483,30 +481,30 @@ struct LiveLoadingState {
   int room;
   int map_row;
   int areas;
-  std::array<int, 32> rows;
+  std::array<std::int32_t, map::kSceneCount> rows;
 };
 
 TEST_CASE("The live chooser without visited areas lists nothing",
           "[map-loading-live]") {
   const LiveLoadingState saved;
   VS::State::roomVisitProgress.area_flags[0] = 1;
-  map::sceneRowIdMap[0] = 17;
-  map::currentMapRow = -1;
+  map::AreaMap().scene_row_id_map[0] = 17;
+  map::AreaMap().current_map_row = -1;
   CHECK(map::LiveUpdateAreaSelection(1) == map::kNoVisitedAreas);
-  CHECK(map::sceneRowIdMap[0] == 17);
-  CHECK(map::currentMapRow == -1);
+  CHECK(map::AreaMap().scene_row_id_map[0] == 17);
+  CHECK(map::AreaMap().current_map_row == -1);
 }
 
 TEST_CASE("The live area list refuses missing text and names",
           "[map-loading-live]") {
   const LiveLoadingState saved;
-  map::currentMapRow = -1;
+  map::AreaMap().current_map_row = -1;
   map::LiveConfigureAreaList(2, 1, nullptr);
   map::LiveConfigureAreaList(-1, 1, nullptr);
-  CHECK(map::currentMapRow == -1);
+  CHECK(map::AreaMap().current_map_row == -1);
   map::LiveShowAreaName(nullptr, 1);
   map::LiveConfigureAreaList(-3, 0, nullptr);
-  CHECK(map::currentMapRow == -1);
+  CHECK(map::AreaMap().current_map_row == -1);
 }
 
 TEST_CASE("The live scene map refuses a missing read or scene",
@@ -514,16 +512,16 @@ TEST_CASE("The live scene map refuses a missing read or scene",
   const LiveLoadingState saved;
   std::array<std::byte, 16> buffer{};
   VS::Battle::sceneBuffer = buffer.data();
-  map::currentRoomIndex = 3;
-  map::currentScene = 40;
+  map::AreaMap().current_room_index = 3;
+  map::AreaMap().current_scene = 40;
   CHECK(map::LiveLoadSceneMap() == 0);
-  map::currentScene = -1;
+  map::AreaMap().current_scene = -1;
   CHECK(map::LiveLoadSceneMap() == 0);
-  map::currentScene = 2;
-  map::sceneCdQueueSlot = nullptr;
+  map::AreaMap().current_scene = 2;
+  map::AreaMap().scene_cd_queue_slot = nullptr;
   CHECK(map::LiveLoadSceneMap() == 0);
-  CHECK(map::currentRoomIndex == 3);
-  CHECK(map::currentScene == 2);
+  CHECK(map::AreaMap().current_room_index == 3);
+  CHECK(map::AreaMap().current_scene == 2);
 }
 
 struct LiveBackgroundState {

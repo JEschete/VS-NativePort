@@ -54,7 +54,7 @@ void Refuse(std::string_view call, std::string_view reason) {
   }
 }
 
-[[nodiscard]] std::span<MapLabel> Labels() { return mapLabels; }
+[[nodiscard]] std::span<MapLabel> Labels() { return AreaMap().map_labels; }
 
 // The state flag byte for `state_id`, read unsigned as the original's lbu;
 // false when it lies outside the state flags.
@@ -194,7 +194,8 @@ void LiveDrawDoorStateMarker(int x, int y, int id) {
   }
   LiveMapMarkerHost host(kCall);
   if (!DrawDoorStateMarker(host, kDoorMarkerUpperRects, kDoorMarkerLowerRects,
-                           Labels(), mapLabelCount, x, y, id, flag)) {
+                           Labels(), AreaMap().map_label_count, x, y, id,
+                           flag)) {
     Refuse(kCall, "label queue full");
   }
 }
@@ -204,7 +205,7 @@ void LiveDrawDoorStateMarker(int x, int y, int id) {
 void LiveDrawDoorLabel(int x, int y, int door_id) {
   constexpr std::string_view kCall = "DrawDoorLabel";
   LiveMapMarkerHost host(kCall);
-  if (!DrawDoorLabel(host, doors, mapLabelY, x, y, door_id)) {
+  if (!DrawDoorLabel(host, doors, AreaMap().map_label_y, x, y, door_id)) {
     Refuse(kCall, "door name outside _doors");
   }
 }
@@ -225,8 +226,8 @@ void LiveDrawConnectingAreaLabel(int x, int y, int map_id) {
   std::memcpy(flags.data(), VS::State::roomVisitProgress.area_flags,
               sizeof(flags));
   LiveMapMarkerHost host(kCall);
-  if (!DrawConnectingAreaLabel(host, connectingMaps, flags, mapLabelY, x, y,
-                               map_id)) {
+  if (!DrawConnectingAreaLabel(host, connectingMaps, flags,
+                               AreaMap().map_label_y, x, y, map_id)) {
     Refuse(kCall, "area outside the visit flags or _connectingMaps");
   }
 }
@@ -234,7 +235,7 @@ void LiveDrawConnectingAreaLabel(int x, int y, int map_id) {
 // decomp: MENU5.PRG addMapLabel (src/MENU/MENU5.PRG/4D8.c:2446; was
 // _addMapLabel).
 void LiveQueueLabel(int x, int y, int type, int label_id) {
-  if (!QueueLabel(Labels(), mapLabelCount, x, y, type, label_id)) {
+  if (!QueueLabel(Labels(), AreaMap().map_label_count, x, y, type, label_id)) {
     Refuse("QueueLabel", "label queue full");
   }
 }

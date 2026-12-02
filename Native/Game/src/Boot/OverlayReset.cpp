@@ -6,8 +6,6 @@
 
 #include "Menu/Inventory/InventoryTerminalLive.hpp"
 #include "Menu/Inventory/ItemList.hpp"
-#include "Menu/Map.hpp"
-#include "Menu/MapTerminalLive.hpp"
 #include "Menu/Score/GazetteRowsLive.hpp"
 #include "Menu/Score/GazetteStatisticsLive.hpp"
 #include "Menu/Score/GazetteTerminalLive.hpp"
@@ -18,14 +16,6 @@ namespace VS::Boot {
 void ResetMainMenuStatics() {
   VS::Menu::Inventory::ResetItemListStatics();
   VS::Menu::Inventory::ResetMiscItemShortcutModuleData();
-}
-
-// MENU5.PRG.
-void ResetMenu5Statics() {
-  if (!VS::Menu::map::ResetMapTerminalModuleData()) {
-    std::abort();
-  }
-  VS::Menu::map::ResetMenu5Statics();
 }
 
 // MENU9.PRG.

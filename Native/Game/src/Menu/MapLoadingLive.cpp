@@ -6,6 +6,7 @@
 #include <bit>
 #include <cstddef>
 #include <cstdint>
+#include <cstdlib>
 #include <iterator>
 #include <span>
 #include <string_view>
@@ -27,6 +28,7 @@
 #include "Menu/Framework/Framework.hpp"
 #include "Menu/Framework/FrameworkLive.hpp"
 #include "Menu/Framework/FrameworkLiveState.hpp"
+#include "Menu/Framework/Program.hpp"
 #include "Menu/Map.hpp"
 #include "Menu/MapLoading.hpp"
 #include "Menu/MapNavigationLive.hpp"
@@ -52,7 +54,6 @@ constexpr std::size_t kMapNameHalfwords = std::size(mapNames);
 constexpr std::size_t kMenuTextPerRow = 2;
 
 static_assert(sizeof(VS::Content::DiscFile) == sizeof(DiscFileRange));
-static_assert(std::size(sceneRowIdMap) == kSceneCount);
 static_assert(sizeof(VS::State::stateFlags.map_paling) == kSceneCount);
 
 std::uint64_t refusedCalls = 0;
@@ -218,8 +219,21 @@ class LiveMenuReady final : public MenuReadyHost {
   }
 };
 
-MapBackgroundLoad legacyBackground;
-MapInitialSceneRead legacyInitialSceneRead;
+// The legacy entries' loads and area chooser, MENU5.PRG program state: its
+// reload drains the loads and restarts them.
+struct LegacyLoads {
+  static constexpr Framework::ProgramSet kPrograms{
+      Framework::MenuProgram::kMenu5};
+  MapBackgroundLoad background;
+  MapInitialSceneRead initial_scene_read;
+  AreaSelection area_selection;
+
+  void Release();
+};
+
+[[nodiscard]] LegacyLoads& Legacy() {
+  return Framework::ProgramState<LegacyLoads>();
+}
 
 class LiveBackground final : public BackgroundLoadHost {
  public:
@@ -335,7 +349,7 @@ class LiveSceneMap final : public SceneMapHost {
     state_.generation = Content::LiveDiscRequestGeneration(state_.request);
     state_.destination = scene_buffer_;
     state_.bytes = static_cast<std::size_t>(file_->size);
-    if (legacy_) sceneCdQueueSlot = state_.request;
+    if (legacy_) AreaMap().scene_cd_queue_slot = state_.request;
   }
   std::int32_t SceneReadState() override {
     if (state_.request == nullptr || state_.generation == 0 ||
@@ -348,8 +362,8 @@ class LiveSceneMap final : public SceneMapHost {
   }
   void ReleaseSceneRead() override {
     Content::ReleaseLiveDiscRequest(state_.request);
-    if (legacy_ && sceneCdQueueSlot == state_.request) {
-      sceneCdQueueSlot = nullptr;
+    if (legacy_ && AreaMap().scene_cd_queue_slot == state_.request) {
+      AreaMap().scene_cd_queue_slot = nullptr;
     }
     state_ = {};
   }
@@ -370,7 +384,7 @@ class LiveSceneMap final : public SceneMapHost {
   void CenterOnRoom(std::int32_t room) override {
     view_.current_room = room;
     if (legacy_) {
-      currentRoomIndex = room;
+      AreaMap().current_room_index = room;
       LiveCenterOnRoom(Scene(), room);
     } else {
       LiveCenterOnRoomOwned(Scene(), room, view_.center_point);
@@ -413,31 +427,32 @@ class LiveSceneMap final : public SceneMapHost {
 };
 
 [[nodiscard]] SceneMapView ViewOfGlobals() {
+  const AreaMapState& area = AreaMap();
   const auto angles = [](const SVECTOR& value) {
     return MapAngles{
         .x = value.vx, .y = value.vy, .z = value.vz, .pad = value.pad};
   };
-  return {.trigger_hide_ui = triggerHideUi,
-          .hide_ui = hideUi,
-          .camera_angles = angles(cameraAngles),
-          .camera_position = angles(cameraPos),
-          .center_point = {.x = centerPoint.vx,
-                           .y = centerPoint.vy,
-                           .z = centerPoint.vz},
-          .current_room = currentRoomIndex,
-          .current_scene_room = isCurrentScene,
-          .current_scene = currentScene,
-          .current_scene_row = currentSceneRow,
-          .menu_state = menuState,
-          .background_brightness = backgroundBrightness,
-          .menu_frames = menuFramesCounter,
-          .geometry_offset_x = geomOffsetX,
-          .geometry_offset_y = geomOffsetY,
-          .quit_state = quitState,
-          .camera_distance = cameraDistance,
-          .menu_commands_state = menuCommandsState,
-          .ui_animation_state = uiAnimationState,
-          .is_paling = isPaling};
+  return {.trigger_hide_ui = area.trigger_hide_ui,
+          .hide_ui = area.hide_ui,
+          .camera_angles = angles(area.camera_angles),
+          .camera_position = angles(area.camera_pos),
+          .center_point = {.x = area.center_point.vx,
+                           .y = area.center_point.vy,
+                           .z = area.center_point.vz},
+          .current_room = area.current_room_index,
+          .current_scene_room = area.is_current_scene,
+          .current_scene = area.current_scene,
+          .current_scene_row = area.current_scene_row,
+          .menu_state = area.menu_state,
+          .background_brightness = area.background_brightness,
+          .menu_frames = area.menu_frames_counter,
+          .geometry_offset_x = area.geom_offset_x,
+          .geometry_offset_y = area.geom_offset_y,
+          .quit_state = area.quit_state,
+          .camera_distance = area.camera_distance,
+          .menu_commands_state = area.menu_commands_state,
+          .ui_animation_state = area.ui_animation_state,
+          .is_paling = area.is_paling};
 }
 
 void StoreView(const SceneMapView& view) {
@@ -447,30 +462,29 @@ void StoreView(const SceneMapView& view) {
     target.vz = value.z;
     target.pad = value.pad;
   };
-  triggerHideUi = view.trigger_hide_ui;
-  hideUi = view.hide_ui;
-  store(cameraAngles, view.camera_angles);
-  store(cameraPos, view.camera_position);
-  centerPoint.vx = view.center_point.x;
-  centerPoint.vy = view.center_point.y;
-  centerPoint.vz = view.center_point.z;
-  currentRoomIndex = view.current_room;
-  isCurrentScene = view.current_scene_room;
-  currentScene = view.current_scene;
-  currentSceneRow = view.current_scene_row;
-  menuState = view.menu_state;
-  backgroundBrightness = view.background_brightness;
-  menuFramesCounter = view.menu_frames;
-  geomOffsetX = view.geometry_offset_x;
-  geomOffsetY = view.geometry_offset_y;
-  quitState = view.quit_state;
-  cameraDistance = view.camera_distance;
-  menuCommandsState = view.menu_commands_state;
-  uiAnimationState = view.ui_animation_state;
-  isPaling = view.is_paling;
+  AreaMapState& area = AreaMap();
+  area.trigger_hide_ui = view.trigger_hide_ui;
+  area.hide_ui = view.hide_ui;
+  store(area.camera_angles, view.camera_angles);
+  store(area.camera_pos, view.camera_position);
+  area.center_point.vx = view.center_point.x;
+  area.center_point.vy = view.center_point.y;
+  area.center_point.vz = view.center_point.z;
+  area.current_room_index = view.current_room;
+  area.is_current_scene = view.current_scene_room;
+  area.current_scene = view.current_scene;
+  area.current_scene_row = view.current_scene_row;
+  area.menu_state = view.menu_state;
+  area.background_brightness = view.background_brightness;
+  area.menu_frames_counter = view.menu_frames;
+  area.geom_offset_x = view.geometry_offset_x;
+  area.geom_offset_y = view.geometry_offset_y;
+  area.quit_state = view.quit_state;
+  area.camera_distance = view.camera_distance;
+  area.menu_commands_state = view.menu_commands_state;
+  area.ui_animation_state = view.ui_animation_state;
+  area.is_paling = view.is_paling;
 }
-
-AreaSelection legacyAreaSelection;
 
 int LoadSceneMapLive(Framework::Context* context,
                      MapScreenInstance* screen = nullptr) {
@@ -479,18 +493,18 @@ int LoadSceneMapLive(Framework::Context* context,
   if (screen != nullptr) {
     if (!screen->menu_state_initialized) {
       screen->menu = {.view = ViewOfGlobals(),
-                      .selected_map = chosenMap,
-                      .label_y = mapLabelY};
+                      .selected_map = AreaMap().chosen_map,
+                      .label_y = AreaMap().map_label_y};
       screen->menu_state_initialized = true;
     }
     view = &screen->menu.view;
   } else {
     legacy_view = ViewOfGlobals();
   }
-  MapInitialSceneRead& state =
-      screen != nullptr ? screen->initial_scene_read : legacyInitialSceneRead;
+  MapInitialSceneRead& state = screen != nullptr ? screen->initial_scene_read
+                                                 : Legacy().initial_scene_read;
   Field::MapRoomName*& room_names =
-      screen != nullptr ? screen->room_names : roomNamesTable;
+      screen != nullptr ? screen->room_names : AreaMap().room_names_table;
   void*& scene_buffer =
       screen != nullptr ? screen->scene_buffer : VS::Battle::sceneBuffer;
   const bool has_scene_buffer =
@@ -524,12 +538,12 @@ int LoadSceneMapLive(Framework::Context* context,
 int UpdateAreaSelectionLive(Framework::Context* context,
                             MapScreenInstance* screen, int initialize) {
   AreaSelection& selection =
-      screen != nullptr ? screen->area_selection : legacyAreaSelection;
+      screen != nullptr ? screen->area_selection : Legacy().area_selection;
   std::span<std::int32_t> scene_rows =
       screen != nullptr ? std::span<std::int32_t>{screen->scene_rows}
-                        : std::span<std::int32_t>{sceneRowIdMap};
+                        : std::span<std::int32_t>{AreaMap().scene_row_id_map};
   std::int32_t& current_row =
-      screen != nullptr ? screen->current_map_row : currentMapRow;
+      screen != nullptr ? screen->current_map_row : AreaMap().current_map_row;
   const SceneMapView view = screen != nullptr && screen->menu_state_initialized
                                 ? screen->menu.view
                                 : ViewOfGlobals();
@@ -576,7 +590,7 @@ void LiveConfigureAreaList(int row_count, int current_map, char* menu_text[]) {
     return;
   }
   LiveAreaMenu host(menu_text);
-  ConfigureAreaList(host, row_count, current_map, currentMapRow);
+  ConfigureAreaList(host, row_count, current_map, AreaMap().current_map_row);
 }
 
 // decomp: MENU5.PRG mapSelection (src/MENU/MENU5.PRG/4D8.c:185; was
@@ -642,8 +656,9 @@ void LivePollMenuReady() {
 // decomp: MENU5.PRG loadMapBackground (src/MENU/MENU5.PRG/4D8.c:216; was
 // _loadMapBackground).
 int LiveLoadBackground(int begin_background_load) {
-  LiveBackground host(legacyBackground);
-  return LoadBackground(host, legacyBackground.step, begin_background_load);
+  MapBackgroundLoad& background = Legacy().background;
+  LiveBackground host(background);
+  return LoadBackground(host, background.step, begin_background_load);
 }
 
 int LiveLoadBackgroundContext(Framework::Context& context,
@@ -715,8 +730,8 @@ bool DrainInitialSceneRead(MapInitialSceneRead& state,
       Content::LiveDiscRequestGeneration(state.request) == state.generation) {
     Content::ReleaseLiveDiscRequest(state.request);
   }
-  if (screen == nullptr && sceneCdQueueSlot == state.request) {
-    sceneCdQueueSlot = nullptr;
+  if (screen == nullptr && AreaMap().scene_cd_queue_slot == state.request) {
+    AreaMap().scene_cd_queue_slot = nullptr;
   }
   if (state.destination != nullptr) {
     ForgetLiveMapScene(state.destination);
@@ -725,16 +740,26 @@ bool DrainInitialSceneRead(MapInitialSceneRead& state,
     const bool legacy_owns_scene = VS::Battle::sceneBuffer == state.destination;
     if (screen_owns_scene) screen->scene_buffer = nullptr;
     if (legacy_owns_scene) VS::Battle::sceneBuffer = nullptr;
+    Field::MapRoomName*& legacy_names = AreaMap().room_names_table;
     if (screen_owns_scene) {
-      if (roomNamesTable == screen->room_names) roomNamesTable = nullptr;
+      if (legacy_names == screen->room_names) legacy_names = nullptr;
       screen->room_names = nullptr;
     } else if (screen == nullptr && legacy_owns_scene) {
-      roomNamesTable = nullptr;
+      legacy_names = nullptr;
     }
     Core::Memory::FreeLiveFromHighEnd(state.destination);
   }
   state = {};
   return true;
+}
+
+void LegacyLoads::Release() {
+  if (!DrainBackgroundLoad(background) ||
+      !DrainInitialSceneRead(initial_scene_read, nullptr)) {
+    VS::Core::LogError("menu.map",
+                       "map load cleanup refused before MENU5 reload");
+    std::abort();
+  }
 }
 }  // namespace
 
@@ -744,21 +769,8 @@ bool DrainMapScreenLoadingLive(MapScreenInstance& screen) {
 }
 
 bool DrainMapLoadingLive() {
-  return DrainBackgroundLoad(legacyBackground) &&
-         DrainInitialSceneRead(legacyInitialSceneRead, nullptr);
-}
-
-bool ResetMapLoadingModuleData() {
-  if (legacyBackground.image != nullptr ||
-      legacyBackground.request != nullptr ||
-      legacyInitialSceneRead.destination != nullptr ||
-      legacyInitialSceneRead.request != nullptr) {
-    Refuse("Reset", "drain map loads before restoring module data");
-    return false;
-  }
-  legacyBackground = {};
-  legacyInitialSceneRead = {};
-  legacyAreaSelection = {};
-  return true;
+  LegacyLoads& legacy = Legacy();
+  return DrainBackgroundLoad(legacy.background) &&
+         DrainInitialSceneRead(legacy.initial_scene_read, nullptr);
 }
 }  // namespace VS::Menu::map
