@@ -3,9 +3,9 @@
 
 #include <catch2/catch_test_macros.hpp>
 
-#include "Boot/OverlayReset.hpp"
 #include "Content/ModuleData.hpp"
 #include "Items/ContainerIndexingLiveFixture.hpp"
+#include "Menu/Framework/Program.hpp"
 
 namespace {
 namespace items = VS::Items;
@@ -72,14 +72,15 @@ TEST_CASE(
     "Container policies preserve ordinary MENUD table reload and retained BSS",
     "[container-indexing-module][F02927][F02930][F02932][F02933]") {
   LiveFixture fixture;
-  VS::Menu::container::containerItemCapacities[0] = 0;
-  VS::Menu::container::containerItemCapacities[6] = 0;
+  VS::Menu::container::ContainerItemCapacities()[0] = 0;
+  VS::Menu::container::ContainerItemCapacities()[6] = 0;
   VS::Menu::container::transferredMiscCount = 91;
   VS::Menu::container::containerData = &fixture.owner;
   fixture.owner.items.misc[0].id = 65535;
   fixture.owner.indices.misc[0] = 256;
   CHECK(items::CountLiveContainerItems(6, &fixture.owner.items) == 0);
-  VS::Boot::ResetMenudStatics();
+  VS::Menu::Framework::EndProgramState(
+      VS::Menu::Framework::MenuProgram::kMenuD);
   CHECK(items::CountLiveContainerItems(6, &fixture.owner.items) == 1);
   CHECK(items::FindLiveEmptyContainerSlot(6, &fixture.owner.items) == 1);
   CHECK(VS::Menu::container::transferredMiscCount == 91);

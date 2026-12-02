@@ -11,12 +11,14 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
 
+#include "Content/DiscLayout.hpp"
 #include "Core/Math/ScalarMath.hpp"
 #include "Legacy/Psx.hpp"
 #include "Menu/Framework/Framework.hpp"
 #include "Menu/Framework/FrameworkLive.hpp"
 #include "Menu/Framework/FrameworkLiveState.hpp"
 #include "Menu/Framework/ItemRowsLiveHost.hpp"
+#include "Menu/Framework/Program.hpp"
 #include "Menu/Status/DetailTransitionsLive.hpp"
 #include "Render/GameFont.hpp"
 #include "Render/UiPackets.hpp"
@@ -797,4 +799,64 @@ TEST_CASE("Menu framework destroys owned screens with the interface",
   fw::InitGameInterface(f.ctx, {});
   CHECK(f.host.screens_destroyed == 1);
   CHECK(f.state.submenu_states[1] == 0);
+}
+
+namespace {
+// Module state as a program keeps it (Program.hpp).
+struct ContainerProgramProbe {
+  static constexpr fw::ProgramSet kPrograms{fw::MenuProgram::kMenuD};
+  int value = 7;
+  std::vector<int>* releases = nullptr;
+  void Release() const {
+    if (releases != nullptr) releases->push_back(value);
+  }
+};
+struct SharedProgramProbe {
+  static constexpr fw::ProgramSet kPrograms{fw::MenuProgram::kMenu3,
+                                            fw::MenuProgram::kMenuB};
+  int value = 0;
+};
+}  // namespace
+
+TEST_CASE("Program state lasts until its own program reloads",
+          "[menu-framework][menu][menu-program]") {
+  fw::EndProgramState(fw::MenuProgram::kMenuD);
+  std::vector<int> releases;
+  ContainerProgramProbe& state = fw::ProgramState<ContainerProgramProbe>();
+  CHECK(state.value == 7);
+  state.value = 9;
+  state.releases = &releases;
+  CHECK(&fw::ProgramState<ContainerProgramProbe>() == &state);
+  fw::EndProgramState(fw::MenuProgram::kMenu3);
+  fw::EndProgramState(fw::MenuProgram::kMainMenu);
+  CHECK(fw::ProgramState<ContainerProgramProbe>().value == 9);
+  CHECK(releases.empty());
+  fw::EndProgramState(fw::MenuProgram::kMenuD);
+  CHECK(releases == std::vector{9});
+  CHECK(fw::ProgramState<ContainerProgramProbe>().value == 7);
+  CHECK(fw::ProgramState<ContainerProgramProbe>().releases == nullptr);
+  fw::EndProgramState(fw::MenuProgram::kMenuD);
+  CHECK(releases == std::vector{9});
+}
+
+TEST_CASE("Program state shared by two programs ends with either",
+          "[menu-framework][menu][menu-program]") {
+  fw::ProgramState<SharedProgramProbe>().value = 4;
+  fw::EndProgramState(fw::MenuProgram::kMenuB);
+  CHECK(fw::ProgramState<SharedProgramProbe>().value == 0);
+  fw::ProgramState<SharedProgramProbe>().value = 5;
+  fw::EndProgramState(fw::MenuProgram::kMenu4);
+  CHECK(fw::ProgramState<SharedProgramProbe>().value == 5);
+  fw::EndProgramState(fw::MenuProgram::kMenu3);
+  CHECK(fw::ProgramState<SharedProgramProbe>().value == 0);
+}
+
+TEST_CASE("Menu programs are found by their disc image",
+          "[menu-framework][menu][menu-program]") {
+  using VS::Content::disc::Locate;
+  CHECK(fw::ProgramAt(Locate("MENU/MAINMENU.PRG").lba) ==
+        fw::MenuProgram::kMainMenu);
+  CHECK(fw::ProgramAt(Locate("MENU/MENU9.PRG").lba) == fw::MenuProgram::kMenu9);
+  CHECK(fw::ProgramAt(Locate("MENU/MENUD.PRG").lba) == fw::MenuProgram::kMenuD);
+  CHECK_FALSE(fw::ProgramAt(Locate("MENU/MENUBG.BIN").lba).has_value());
 }

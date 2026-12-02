@@ -40,6 +40,7 @@
 #include "Menu/Framework/ItemRowsLiveHost.hpp"
 #include "Menu/Framework/ItemRowsLiveState.hpp"
 #include "Menu/Framework/Menus.hpp"
+#include "Menu/Framework/Program.hpp"
 #include "Menu/Inventory/ItemList.hpp"
 #include "Menu/Sounds.hpp"
 #include "Render/EncodedTextLive.hpp"
@@ -64,9 +65,18 @@ static_assert(kAboveMenuChainBytes % sizeof(std::uint32_t) == 0);
 constexpr auto kChainSlots = kAboveMenuChainBytes / sizeof(std::uint32_t);
 constexpr int kAboveMenuChainSlot = -static_cast<int>(kChainSlots);
 
-// The registered MENUD entries' controller state; the framework's transfer
-// screen owns its own (LiveUpdateOwnedScreen).
-TransferScreenState moduleScreen{};
+// The registered MENUD entries' controller state, which lasts while MENUD.PRG
+// stays loaded; the framework's transfer screen owns its own
+// (LiveUpdateOwnedScreen).
+struct ModuleEntryState {
+  static constexpr Framework::ProgramSet kPrograms{
+      Framework::MenuProgram::kMenuD};
+  TransferScreenState screen{};
+};
+
+[[nodiscard]] TransferScreenState& ModuleScreen() {
+  return Framework::ProgramState<ModuleEntryState>().screen;
+}
 std::uint64_t refusals = 0;
 
 struct Refusal {
@@ -317,7 +327,7 @@ class LiveTransferWorld final : public TransferWorld {
     if (index >= Items::kItemCategoryCount) {
       Refuse("container capacity outside its table");
     }
-    return containerItemCapacities[index];
+    return ContainerItemCapacities()[index];
   }
   std::uint16_t TransferredMiscCount() override { return transferredMiscCount; }
 
@@ -800,25 +810,28 @@ void LiveBuildShieldRow(VS::Items::ContainerData* container, char** row_strings,
 
 int LiveUpdateItemList(int transfer_direction_selection) {
   return Guard("UpdateItemList", [&] {
-    LiveTransferWorld world(moduleScreen, nullptr);
-    return UpdateItemList(transfer_direction_selection, moduleScreen.item_list,
+    TransferScreenState& screen = ModuleScreen();
+    LiveTransferWorld world(screen, nullptr);
+    return UpdateItemList(transfer_direction_selection, screen.item_list,
                           world);
   });
 }
 
 int LiveUpdateTransferDirection(int initialize_direction_menu) {
   return Guard("UpdateTransferDirection", [&] {
-    LiveTransferWorld world(moduleScreen, nullptr);
-    return UpdateTransferDirection(initialize_direction_menu,
-                                   moduleScreen.direction, world);
+    TransferScreenState& screen = ModuleScreen();
+    LiveTransferWorld world(screen, nullptr);
+    return UpdateTransferDirection(initialize_direction_menu, screen.direction,
+                                   world);
   });
 }
 
 int LiveUpdateScreen(std::uint8_t* screen_step) {
   return Guard("UpdateScreen", [&] {
     if (screen_step == nullptr) Refuse("missing screen step");
-    LiveTransferWorld world(moduleScreen, nullptr);
-    return UpdateScreen(*screen_step, moduleScreen.screen, world);
+    TransferScreenState& screen = ModuleScreen();
+    LiveTransferWorld world(screen, nullptr);
+    return UpdateScreen(*screen_step, screen.screen, world);
   });
 }
 
@@ -830,8 +843,6 @@ int LiveUpdateOwnedScreen(Framework::Context& framework,
     return UpdateScreen(screen_step, owned.screen, world);
   });
 }
-
-void ResetLiveContainerTransferStatics() { moduleScreen = {}; }
 
 std::uint64_t RefusedLiveContainerTransferCount() { return refusals; }
 }  // namespace VS::Menu::container

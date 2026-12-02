@@ -257,11 +257,7 @@ void LiveHidePrimaryRoomGeometry() {
 }
 
 void LiveInitializeRoomRuntimeState() {
-  if (!Menu::Framework::DrainLiveMapScreen()) {
-    VS::Core::LogError(kChannel,
-                       "map screen cleanup refused before room runtime reset");
-    std::abort();
-  }
+  Menu::Framework::DrainLiveMapScreen();
   if (!Menu::map::DrainMapTerminalLive()) {
     VS::Core::LogError(kChannel,
                        "map cleanup refused before room runtime reset");

@@ -19,11 +19,12 @@ struct LiveFixture {
   VS::Items::Container replacement{};
 
   LiveFixture() {
-    saved_capacities = VS::Menu::container::containerItemCapacities;
-    VS::Menu::container::containerItemCapacities = items::kContainerCapacities;
+    saved_capacities = VS::Menu::container::ContainerItemCapacities();
+    VS::Menu::container::ContainerItemCapacities() =
+        items::kContainerCapacities;
   }
   ~LiveFixture() {
-    VS::Menu::container::containerItemCapacities = saved_capacities;
+    VS::Menu::container::ContainerItemCapacities() = saved_capacities;
     VS::Menu::container::transferredMiscCount = saved_misc_count;
     VS::Menu::container::containerData = saved_owner;
   }

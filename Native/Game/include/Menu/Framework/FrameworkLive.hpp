@@ -51,12 +51,8 @@ void ResumeLiveAfterActionSelection();
 // change, the session reset.
 void DestroyLiveMenuScreens();
 // Drains and destroys the framework-owned Map screen before a module or room
-// reset replaces its scene/resource storage.
-[[nodiscard]] bool DrainLiveMapScreen();
-// Resets the owned Inventory record when MENU3 is reloaded.
-void ResetLiveInventoryScreenState();
-// Ends the owned Status screen when MENU4 is reloaded.
-void DestroyLiveStatusScreen();
+// reset replaces its scene/resource storage; a refused drain aborts.
+void DrainLiveMapScreen();
 // One RunSubmenu frame of a main-menu or event screen through the live host,
 // as UpdateMainMenu dispatches it.
 int RunLiveSubmenu(int submenu, int state_index);

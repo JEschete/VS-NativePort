@@ -583,7 +583,8 @@ class Counted {
 TEST_CASE("Owned screens replace their instance on entry",
           "[menu-break-arts][menu-screen]") {
   int destroyed = 0;
-  VS::Menu::Framework::OwnedScreen<Counted> owned;
+  VS::Menu::Framework::OwnedScreen<Counted> owned{
+      VS::Menu::Framework::MenuProgram::kMenu1};
   CHECK_FALSE(owned.Active());
   CHECK(owned.Enter(destroyed, 1).Value() == 1);
   CHECK(owned.Enter(destroyed, 2).Value() == 2);
@@ -597,7 +598,8 @@ TEST_CASE("Owned screens are destroyed once",
           "[menu-break-arts][menu-screen]") {
   int destroyed = 0;
   {
-    VS::Menu::Framework::OwnedScreen<Counted> owned;
+    VS::Menu::Framework::OwnedScreen<Counted> owned{
+        VS::Menu::Framework::MenuProgram::kMenu1};
     CHECK_FALSE(owned.Destroy());
     owned.Enter(destroyed, 1);
     CHECK(owned.Destroy());
@@ -609,11 +611,43 @@ TEST_CASE("Owned screens are destroyed once",
   CHECK(destroyed == 2);
 }
 
+namespace {
+std::vector<int> releasedValues;
+
+void RecordRelease(Counted& screen) {
+  releasedValues.push_back(screen.Value());
+}
+}  // namespace
+
+TEST_CASE("Owned screens run their release contract before every end",
+          "[menu-break-arts][menu-screen]") {
+  releasedValues.clear();
+  int destroyed = 0;
+  VS::Menu::Framework::OwnedScreen<Counted> owned{
+      VS::Menu::Framework::MenuProgram::kMenu7, RecordRelease};
+  CHECK(owned.Program() == VS::Menu::Framework::MenuProgram::kMenu7);
+  owned.Enter(destroyed, 1);
+  owned.Enter(destroyed, 2);
+  CHECK(releasedValues == std::vector{1});
+  CHECK(owned.Destroy());
+  CHECK(releasedValues == std::vector{1, 2});
+  CHECK_FALSE(owned.Destroy());
+  owned.Enter(destroyed, 3);
+  int named = 0;
+  CHECK(owned.DestroyWith([&](Counted& screen) { named = screen.Value(); }));
+  CHECK(named == 3);
+  CHECK(releasedValues == std::vector{1, 2});
+  CHECK_FALSE(owned.DestroyWith([&](Counted&) { named = 0; }));
+  CHECK(named == 3);
+  CHECK(destroyed == 3);
+}
+
 TEST_CASE("Break Arts screen re-enters with an empty model",
           "[menu-break-arts][menu-screen]") {
   FakeHost host;
   host.unlocked[184] = true;
-  VS::Menu::Framework::OwnedScreen<break_arts::Screen> screens;
+  VS::Menu::Framework::OwnedScreen<break_arts::Screen> screens{
+      VS::Menu::Framework::MenuProgram::kMenu1};
   OpenArtList(screens.Enter(break_arts::EntryFacts{}), host);
   const break_arts::Screen* opened = screens.Get();
   REQUIRE(opened != nullptr);

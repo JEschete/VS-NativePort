@@ -1187,6 +1187,7 @@
       <AdditionalIncludeDirectories>$(VSCopiedCIncludes);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ClCompile>
     <ClCompile Include="src\Menu\Framework\Menus.cpp" />
+    <ClCompile Include="src\Menu\Framework\Program.cpp" />
     <ClCompile Include="src\Menu\Framework\TextBoxes.cpp">
       <AdditionalIncludeDirectories>$(VSCopiedCIncludes);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ClCompile>
@@ -2222,6 +2223,7 @@
     <ClInclude Include="include\Menu\Framework\ItemRows.hpp" />
     <ClInclude Include="include\Menu\Framework\ItemRowsLive.hpp" />
     <ClInclude Include="include\Menu\Framework\OwnedScreensLive.hpp" />
+    <ClInclude Include="include\Menu\Framework\Program.hpp" />
     <ClInclude Include="include\Menu\Framework\Prompts.hpp" />
     <ClInclude Include="include\Menu\Framework\Screen.hpp" />
     <ClInclude Include="include\Menu\Framework\SortingKeys.hpp" />

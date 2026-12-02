@@ -4,11 +4,6 @@
 
 #include <cstdlib>
 
-#include "Core/Log.hpp"
-#include "Menu/Container/ContainerListTransferLive.hpp"
-#include "Menu/Container/ContainerMenuDialogsLive.hpp"
-#include "Menu/Container/Storage.hpp"
-#include "Menu/Framework/FrameworkLive.hpp"
 #include "Menu/Inventory/EquipmentMenusLive.hpp"
 #include "Menu/Inventory/EquipmentRowsLive.hpp"
 #include "Menu/Inventory/Inventory.hpp"
@@ -17,7 +12,6 @@
 #include "Menu/Loot/LootPoliciesLive.hpp"
 #include "Menu/Loot/LootScreen.hpp"
 #include "Menu/Loot/LootTerminalLive.hpp"
-#include "Menu/ManualScreenLive.hpp"
 #include "Menu/Map.hpp"
 #include "Menu/MapTerminalLive.hpp"
 #include "Menu/Score/GazetteRowsLive.hpp"
@@ -38,7 +32,6 @@ void ResetMainMenuStatics() {
 
 // MENU3.PRG.
 void ResetMenu3Statics() {
-  VS::Menu::Framework::ResetLiveInventoryScreenState();
   VS::Menu::Inventory::ResetMenu3Statics();
   VS::Menu::Inventory::ResetEquipmentRowsLive();
   VS::Menu::Inventory::ResetEquipmentMenusLive();
@@ -47,7 +40,6 @@ void ResetMenu3Statics() {
 
 // MENU4.PRG.
 void ResetMenu4Statics() {
-  VS::Menu::Framework::DestroyLiveStatusScreen();
   VS::Menu::Status::ResetMenu4Statics();
   VS::Menu::Status::ResetLiveActorSwitchPhase();
   VS::Menu::Status::ResetLiveLimbControllersModuleData();
@@ -56,10 +48,6 @@ void ResetMenu4Statics() {
 
 // MENU5.PRG.
 void ResetMenu5Statics() {
-  if (!VS::Menu::Framework::DrainLiveMapScreen()) {
-    VS::Core::LogError("boot", "map screen cleanup refused before MENU5 reset");
-    std::abort();
-  }
   if (!VS::Menu::map::ResetMapTerminalModuleData()) {
     std::abort();
   }
@@ -85,13 +73,5 @@ void ResetMenubStatics() {
   VS::Menu::Inventory::ResetLootInventoryTerminalModuleData();
 }
 
-// MENUD.PRG.
-void ResetMenudStatics() {
-  VS::Menu::container::ResetMenudStatics();
-  VS::Menu::container::ResetLiveContainerDialogStatics();
-  VS::Menu::container::ResetLiveContainerTransferStatics();
-}
-
 // MENUE.PRG.
-void ResetMenueStatics() { VS::Menu::manual::ResetLiveManualScreenStatics(); }
 }  // namespace VS::Boot

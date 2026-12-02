@@ -13,7 +13,6 @@
 
 #include <catch2/catch_test_macros.hpp>
 
-#include "Boot/OverlayReset.hpp"
 #include "Core/Log.hpp"
 #include "Items/ContainerGemCountsLive.hpp"
 #include "Items/ContainerIndexingLive.hpp"
@@ -22,6 +21,7 @@
 #include "Menu/Container/ContainerDetailHelpersLive.hpp"
 #include "Menu/ContainerCapacityLiveFixture.hpp"
 #include "Menu/Framework/Framework.hpp"
+#include "Menu/Framework/Program.hpp"
 #include "Platform/App.hpp"
 #include "Render/GameFont.hpp"
 #include "Render/Sprites.hpp"
@@ -235,7 +235,7 @@ TEST_CASE(
     "F02975 live empty capacities never dereference missing record owners",
     "[container-capacity-live][F02975]") {
   LiveFixture fixture;
-  VS::Menu::container::containerItemCapacities.fill(0);
+  VS::Menu::container::ContainerItemCapacities().fill(0);
   VS::Menu::container::otherStorage = nullptr;
   VS::Menu::Framework::inventoryStorage = nullptr;
   VS::Menu::container::browsingGadgetBag = 1;
@@ -378,14 +378,15 @@ TEST_CASE(
   storage.items_to_transfer[0] = kToken;
   storage.staged_transfer.gems[live::kLastGem].id = 2;
   VS::Menu::container::browsingGadgetBag = 2;
-  VS::Menu::container::containerItemCapacities[0] = 0;
-  VS::Boot::ResetMenudStatics();
+  VS::Menu::container::ContainerItemCapacities()[0] = 0;
+  VS::Menu::Framework::EndProgramState(
+      VS::Menu::Framework::MenuProgram::kMenuD);
   CHECK(VS::Menu::container::containerData == &storage.container);
   CHECK(VS::Menu::container::otherStorage == &storage.gadget_bag);
   CHECK(VS::Menu::Framework::inventoryStorage == &storage);
   CHECK(VS::Menu::container::browsingGadgetBag == 2);
   CHECK(storage.items_to_transfer[0] == kToken);
   CHECK(storage.staged_transfer.gems[live::kLastGem].id == 2);
-  CHECK(VS::Menu::container::containerItemCapacities[0] ==
+  CHECK(VS::Menu::container::ContainerItemCapacities()[0] ==
         items::kContainerCapacities.front());
 }

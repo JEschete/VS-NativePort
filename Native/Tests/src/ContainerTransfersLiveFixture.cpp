@@ -7,8 +7,8 @@
 
 namespace container_transfers_tests {
 LiveFixture::LiveFixture() {
-  saved_capacities = VS::Menu::container::containerItemCapacities;
-  VS::Menu::container::containerItemCapacities = items::kContainerCapacities;
+  saved_capacities = VS::Menu::container::ContainerItemCapacities();
+  VS::Menu::container::ContainerItemCapacities() = items::kContainerCapacities;
   saved_indices = VS::Menu::Inventory::categoryOrders;
   const std::array<unsigned char*, items::kItemCategoryCount - 1> indices{
       order.weapons.data(), order.blades.data(), order.grips.data(),
@@ -22,7 +22,7 @@ LiveFixture::LiveFixture() {
 }
 
 LiveFixture::~LiveFixture() {
-  VS::Menu::container::containerItemCapacities = saved_capacities;
+  VS::Menu::container::ContainerItemCapacities() = saved_capacities;
   VS::Menu::Inventory::categoryOrders = saved_indices;
   VS::Items::inventory = saved_inventory;
   VS::Menu::container::transferredMiscCount = saved_count;

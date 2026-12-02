@@ -244,7 +244,7 @@ struct LiveWorld {
   }
 
   ~LiveWorld() {
-    if (!framework::DrainLiveMapScreen()) std::terminate();
+    framework::DrainLiveMapScreen();
     if (!map::ResetMapTerminalColdState()) std::terminate();
     if (VS::Menu::Framework::SessionItemRows().items != nullptr) {
       static_cast<void>(framework::CloseLiveRowsAndRememberCursor());
@@ -366,7 +366,7 @@ void CheckNoSceneOwners() {
 }
 
 void CheckFrameworkMapScreenDrained() {
-  REQUIRE(framework::DrainLiveMapScreen());
+  framework::DrainLiveMapScreen();
   CHECK(memory::GameHeap().Empty());
   CHECK(map::currentMapRow == 23);
   CHECK(std::ranges::all_of(map::sceneRowIdMap,

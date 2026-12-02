@@ -56,8 +56,6 @@ static_assert(sizeof(InventoryStorage) == kInventoryStorageBytes);
 extern std::uint16_t transferredMiscCount;
 // decomp: containerItemCapacities (src/MENU/MENUD.PRG/234.c:87): starts as
 // Items::kContainerCapacities.
-extern Items::ContainerCapacities containerItemCapacities;
-
-// MENUD.PRG reloads restore the initialized statics (PORTING_WATCHLIST.md §1).
-void ResetMenudStatics();
+// The capacities last while MENUD.PRG stays loaded (Framework/Program.hpp).
+[[nodiscard]] Items::ContainerCapacities& ContainerItemCapacities();
 }  // namespace VS::Menu::container

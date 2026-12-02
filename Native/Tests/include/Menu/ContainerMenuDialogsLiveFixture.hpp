@@ -12,7 +12,6 @@
 #include <vector>
 
 #include "Battle/Actor.hpp"
-#include "Boot/OverlayReset.hpp"
 #include "Core/Memory/HeapLive.hpp"
 #include "Input/Controller.hpp"
 #include "Input/ControllerLive.hpp"
@@ -23,6 +22,7 @@
 #include "Menu/Container/ContainerMenuDialogsLive.hpp"
 #include "Menu/EquipmentDetailControllersLiveFixture.hpp"
 #include "Menu/Framework/FrameworkLive.hpp"
+#include "Menu/Framework/Program.hpp"
 #include "Menu/Inventory/EquipmentMenusLive.hpp"
 #include "Menu/Inventory/Inventory.hpp"
 #include "Menu/TextBoxUpdateLive.hpp"

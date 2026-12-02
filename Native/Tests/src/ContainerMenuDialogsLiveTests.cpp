@@ -194,7 +194,8 @@ TEST_CASE(
   fixture.OpenMiscSort();
   fixture.Frame(dialogs::UpdateLiveSortMenu, input::Down);
   fixture.Frame(dialogs::UpdateLiveSortMenu);
-  VS::Boot::ResetMenudStatics();
+  VS::Menu::Framework::EndProgramState(
+      VS::Menu::Framework::MenuProgram::kMenuD);
   REQUIRE(fixture.Frame(dialogs::UpdateLiveSortMenu, input::Circle) == 2);
   REQUIRE(owner.indices.misc[0] == 256);
 }
@@ -245,7 +246,8 @@ TEST_CASE(
   fixture.OpenQuantity(kSmallStack);
   fixture.Frame(dialogs::UpdateLiveDiscardMenu, input::Up);
   fixture.Frame(dialogs::UpdateLiveDiscardMenu);
-  VS::Boot::ResetMenudStatics();
+  VS::Menu::Framework::EndProgramState(
+      VS::Menu::Framework::MenuProgram::kMenuD);
   REQUIRE(fixture.Frame(dialogs::UpdateLiveDiscardMenu, input::Circle) == 0);
   REQUIRE(fixture.rows[34].text[4] == 1);
   REQUIRE(fixture.rows[34].text[6] == 0);

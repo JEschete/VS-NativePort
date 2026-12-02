@@ -166,7 +166,8 @@ TEST_CASE("F02985 controller allocates the full native row workspace",
   std::vector<std::byte> backing(tests::kHeapBytes + kOutsideBytes, kCanary);
   VS::Core::Memory::ScopedLiveGameHeap bounded{
       std::span(backing).first(tests::kHeapBytes)};
-  VS::Boot::ResetMenudStatics();
+  VS::Menu::Framework::EndProgramState(
+      VS::Menu::Framework::MenuProgram::kMenuD);
   for (auto& item : fixture.containers.storage->container.items.misc) {
     item.id = data::kMiscId;
     item.count = 1;
@@ -231,7 +232,8 @@ TEST_CASE(
   storage.staged_transfer.misc[0].id = data::kMiscId;
   storage.items_to_transfer[0] = data::kMiscPendingToken;
   const auto* const owner = VS::Menu::container::containerData;
-  VS::Boot::ResetMenudStatics();
+  VS::Menu::Framework::EndProgramState(
+      VS::Menu::Framework::MenuProgram::kMenuD);
   REQUIRE(VS::Menu::Framework::inventoryStorage == &storage);
   REQUIRE(VS::Menu::container::containerData == owner);
   REQUIRE(rows::FindLivePendingTransfer(kMiscCategory, 0) == 1);

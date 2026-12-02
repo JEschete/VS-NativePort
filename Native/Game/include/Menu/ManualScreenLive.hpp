@@ -58,9 +58,6 @@ int LiveUpdateOwnedHelpPages(HelpPagesState& state);
 int LiveUpdateOwnedHelpPages(Screen& screen);
 int LiveUpdateOwnedHelpPages(Screen& screen, LiveResources& resources);
 
-// Call where MENUE.PRG loads; releases compatibility resources and resets
-// state.
-void ResetLiveManualScreenStatics();
 [[nodiscard]] bool LiveCleanupOwnedResources(Screen& screen,
                                              LiveResources& resources);
 // Inputs the binding refused since start-up.

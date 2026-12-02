@@ -63,8 +63,8 @@ static_assert(offsetof(VS::Items::Container, indices) ==
 LiveContainerWorld::LiveContainerWorld(VS::Items::ContainerData* owner)
     : owner_(owner) {}
 std::uint16_t LiveContainerWorld::Capacity(ItemCategory category) {
-  return VS::Menu::container::containerItemCapacities[static_cast<std::size_t>(
-      category)];
+  return VS::Menu::container::ContainerItemCapacities()
+      [static_cast<std::size_t>(category)];
 }
 ContainerRecord LiveContainerWorld::Read(ItemCategory category,
                                          std::size_t index) {

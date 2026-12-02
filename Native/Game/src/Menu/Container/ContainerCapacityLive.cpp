@@ -41,7 +41,7 @@ std::uint16_t Limit(StorageArea area, Items::ItemCategory category) {
     Refuse("capacity category outside container categories");
   }
   return area == StorageArea::kGadgetBag ? VS::Items::kCategoryCapacities[index]
-                                         : containerItemCapacities[index];
+                                         : ContainerItemCapacities()[index];
 }
 
 class LiveWorld final : public StorageCapacityWorld,

@@ -1,8 +1,11 @@
 #pragma once
 
+#include <concepts>
 #include <cstdint>
 #include <optional>
 #include <utility>
+
+#include "Menu/Framework/Program.hpp"
 
 namespace VS::Menu::Framework {
 // What a screen's frame asks of the framework (ApplyScreenExit).
@@ -18,15 +21,26 @@ enum class ScreenOutcome : std::uint8_t {
   kExecuteAction,
 };
 
-// One screen instance the framework owns. Enter replaces any previous
-// instance; Destroy ends the current one and reports whether one existed, so a
-// screen is destroyed once however many teardown paths reach it.
+// One screen instance the framework owns for its program. Enter replaces any
+// previous instance; Destroy ends the current one and reports whether one
+// existed, so a screen is destroyed once however many teardown paths reach it.
+// Every end runs one release contract first: the owner's own, or the one a
+// caller names with DestroyWith. A contract releases the instance's outside
+// resources and aborts when they cannot be released.
 template <class T>
 class OwnedScreen {
  public:
+  using Release = void (*)(T&);
+
+  constexpr explicit OwnedScreen(MenuProgram program,
+                                 Release release = nullptr) noexcept
+      : program_(program), release_(release) {}
+
+  [[nodiscard]] constexpr MenuProgram Program() const { return program_; }
+
   template <class... Args>
   T& Enter(Args&&... args) {
-    screen_.reset();
+    Destroy();
     return screen_.emplace(std::forward<Args>(args)...);
   }
 
@@ -38,11 +52,26 @@ class OwnedScreen {
     if (!screen_) {
       return false;
     }
+    if (release_ != nullptr) {
+      release_(*screen_);
+    }
+    screen_.reset();
+    return true;
+  }
+
+  template <std::invocable<T&> F>
+  bool DestroyWith(F&& release) {
+    if (!screen_) {
+      return false;
+    }
+    std::forward<F>(release)(*screen_);
     screen_.reset();
     return true;
   }
 
  private:
   std::optional<T> screen_;
+  MenuProgram program_;
+  Release release_;
 };
 }  // namespace VS::Menu::Framework

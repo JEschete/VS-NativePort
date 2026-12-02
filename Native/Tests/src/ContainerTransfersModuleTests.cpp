@@ -2,10 +2,10 @@
 
 #include <catch2/catch_test_macros.hpp>
 
-#include "Boot/OverlayReset.hpp"
 #include "Content/ModuleData.hpp"
 #include "Items/ContainerIndexingLive.hpp"
 #include "Items/ContainerTransfersLiveFixture.hpp"
+#include "Menu/Framework/Program.hpp"
 
 namespace {
 namespace items = VS::Items;
@@ -83,8 +83,9 @@ TEST_CASE(
   owner.indices.misc[0] = 256;
   fixture.storage->items_to_transfer[0] = 0x600;
   VS::Menu::container::transferredMiscCount = 91;
-  VS::Menu::container::containerItemCapacities[6] = 0;
-  VS::Boot::ResetMenudStatics();
+  VS::Menu::container::ContainerItemCapacities()[6] = 0;
+  VS::Menu::Framework::EndProgramState(
+      VS::Menu::Framework::MenuProgram::kMenuD);
   CHECK(VS::Menu::Framework::inventoryStorage == fixture.storage.get());
   CHECK(VS::Menu::container::otherStorage == &owner);
   CHECK(VS::Menu::container::containerData == &owner);

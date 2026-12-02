@@ -4014,7 +4014,10 @@ int func_800F9800(void) {
         self.assertIn("}else{game_over_resources_->request=Content::CompleteLiveRefusedDiscRequest(&file,", files)
         self.assertNotIn("gameOverRequest", files)
         framework = "".join((root / r"Native\Game\src\Menu\Framework\FrameworkLive.cpp").read_text(encoding="utf-8").split())
-        self.assertIn("OwnedScreen<GameOverScreenInstance>gameOverScreen;", framework)
+        self.assertIn(
+            "OwnedScreen<GameOverScreenInstance>gameOverScreen(MenuProgram::kMenu7,ReleaseGameOverScreen);",
+            framework,
+        )
         self.assertIn("if(submenu==Submenu::kGameOver){returnRunOwnedGameOverScreen(state_index);}", framework)
         self.assertIn(
             "current=&gameOverScreen.Enter();current->screen.step=SubmenuStep(state_index);}",
@@ -4078,18 +4081,27 @@ int func_800F9800(void) {
         self.assertIn(
             "std::uint8_tstep=SubmenuStep(state_index);constintresult=VS::Menu::Files::UpdateLiveContainerSave("
             "context,step,current->state,current->picker);SetSubmenuStep(state_index,step);"
-            "if(result!=0){DestroyContainerSaveScreen();}",
+            "if(result!=0){containerSaveScreen.Destroy();}",
             framework,
         )
-        self.assertIn("CleanupLiveGameOverResources(current->resources)", framework)
-        self.assertGreaterEqual(framework.count("DestroyGameOverScreen();"), 2)
+        # Every end of the game-over screen, a reload or a teardown, runs its release contract.
+        self.assertIn(
+            "voidReleaseGameOverScreen(GameOverScreenInstance&screen){"
+            "if(!VS::Menu::Files::CleanupLiveGameOverResources(screen.resources)){",
+            framework,
+        )
+        self.assertIn("unlockNotificationScreen,setupScreen,containerScreen,lootScreen,scoreScreen,"
+                      "resultsScreen,manualScreen,dataMenuScreen,gameOverScreen,containerSaveScreen));", framework)
         self.assertIn(
             "structDataMenuScreenInstance{VS::Menu::Files::DataMenuScreenscreen{};"
             "VS::Menu::Files::Statestate{};"
             "VS::Game::Save::FileMenuLiveResourcespicker{};};",
             framework,
         )
-        self.assertIn("OwnedScreen<DataMenuScreenInstance>dataMenuScreen;", framework)
+        self.assertIn(
+            "OwnedScreen<DataMenuScreenInstance>dataMenuScreen(MenuProgram::kMenu7,ReleaseDataMenuScreen);",
+            framework,
+        )
         self.assertIn("if(submenu==Submenu::kData){returnRunOwnedDataScreen(state_index);}", framework)
         self.assertNotIn("caseSubmenu::kData:", framework)
         self.assertIn(
@@ -4099,14 +4111,16 @@ int func_800F9800(void) {
         )
         self.assertIn(
             "UpdateLiveDataMenu(context,current->screen,current->state,current->picker);"
-            "SetSubmenuStep(state_index,current->screen.step);if(result!=0){DestroyDataMenuScreen();}",
+            "SetSubmenuStep(state_index,current->screen.step);if(result!=0){dataMenuScreen.Destroy();}",
             framework,
         )
+        # A MENU7 reload ends its screens through their program tag.
+        self.assertIn("if(owner.Program()==*program){owner.Destroy();}", framework)
         self.assertIn(
-            "caseLocate(\"MENU/MENU7.PRG\").lba:DestroyDataMenuScreen();",
+            "voidReleaseDataMenuScreen(DataMenuScreenInstance&screen){"
+            "VS::Game::Save::ResetFileMenuSession(screen.picker);}",
             framework,
         )
-        self.assertIn("ResetFileMenuSession(current->picker)", framework)
         spawning = "".join((root / r"Native\Game\src\Actors\ActorSpawningLive.cpp").read_text(encoding="utf-8").split())
         self.assertIn("if(request!=nullptr){Content::EnqueueLivePriorityDiscRequest(request,", spawning)
         self.assertIn("}else{request=Content::CompleteLiveRefusedDiscRequest(&disc,VS::Field::zoneContext.zud_data);}", spawning)
@@ -5246,7 +5260,7 @@ VS::Core::Memory::CopyAlignedWords(s1, VS::Field::gimmickInstances[arg0->dataAdd
         self.assertIn("Framework::OwnedScreen<ScreenState>& screen", live)
         self.assertNotIn("Framework::Live", live)
         self.assertNotIn("CallOutScope", live)
-        self.assertIn("OwnedScreen<Magic::ScreenState> magicScreen;", framework)
+        self.assertIn("OwnedScreen<Magic::ScreenState> magicScreen(MenuProgram::kMenu0);", framework)
         self.assertIn("case Submenu::kMagic:", framework)
         self.assertIn("Magic::RunLiveScreen(ctx, magicScreen, index);", framework)
         self.assertNotIn("ResetMagicMenusLiveState", session)
@@ -5291,7 +5305,7 @@ VS::Core::Memory::CopyAlignedWords(s1, VS::Field::gimmickInstances[arg0->dataAdd
         self.assertNotIn("Menu_BreakArts_artListActionIds", live)
         self.assertNotIn("Menu_BreakArts_ResetMenu1Statics", live)
         framework = (root / "Native/Game/src/Menu/Framework/FrameworkLive.cpp").read_text()
-        self.assertIn("OwnedScreen<break_arts::Screen> breakArtsScreen;", framework)
+        self.assertIn("OwnedScreen<break_arts::Screen> breakArtsScreen(MenuProgram::kMenu1);", framework)
         self.assertIn("break_arts::RunScreen(ctx, breakArtsScreen, index);", framework)
         pointers = (root / "Native/Game/src/Boot/ModulePointers.cpp").read_text()
         self.assertNotIn("break_arts::", pointers)
@@ -5306,7 +5320,11 @@ VS::Core::Memory::CopyAlignedWords(s1, VS::Field::gimmickInstances[arg0->dataAdd
         for retired in ("CubePuzzle.cpp", "CubePuzzle.hpp", "ResultsRankLive.cpp"):
             self.assertFalse((results / retired).exists(), retired)
         framework = (root / "Native/Game/src/Menu/Framework/FrameworkLive.cpp").read_text()
-        self.assertIn("OwnedScreen<Results::ResultsScreen> resultsScreen;", framework)
+        compact = "".join(framework.split())
+        self.assertIn(
+            "OwnedScreen<Results::ResultsScreen>resultsScreen(MenuProgram::kMenuF,ReleaseResultsScreen);",
+            compact,
+        )
         self.assertIn("Results::RunLiveResultsScreen(ctx, resultsScreen, index);", framework)
         for name in (
             "GameClearLifecycleLive.cpp",
@@ -5323,27 +5341,27 @@ VS::Core::Memory::CopyAlignedWords(s1, VS::Field::gimmickInstances[arg0->dataAdd
             self.assertNotIn("ResetMenufStatics", live, name)
         pointers = (root / "Native/Game/src/Boot/ModulePointers.cpp").read_text()
         self.assertNotIn("Results::", pointers)
-        # A MENUF reload ends the screen instead of resetting module state.
+        # A MENUF reload ends the screen, releasing its load owners, instead of resetting module state.
         reset = (root / "Native/Game/src/Boot/OverlayReset.cpp").read_text()
         self.assertNotIn("ResetMenufStatics", reset)
         self.assertNotIn("Menu/Results/", reset)
-        self.assertIn("DestroyResultsScreen();", framework)
+        self.assertIn("if(!Results::CleanupLiveResultsResources(screen.resources)){", compact)
+        self.assertIn("if(owner.Program()==*program){owner.Destroy();}", compact)
 
     def test_battle_ability_screens_run_on_framework_screens(self):
         root = Path(__file__).resolve().parents[2]
         menu = root / "Native/Game/src/Menu"
         framework = (menu / "Framework/FrameworkLive.cpp").read_text()
         # MENU2's rows, lists and unlock timers live with the framework screens, not module statics (#60).
-        self.assertIn("BattleAbilities::AbilityScreenState> battleAbilitiesScreen;", framework)
-        self.assertIn("BattleAbilities::UnlockNotificationScreen> unlockNotificationScreen;", framework)
         compact = "".join(framework.split())
+        self.assertIn("BattleAbilities::AbilityScreenState>battleAbilitiesScreen(MenuProgram::kMenu2);", compact)
+        self.assertIn(
+            "BattleAbilities::UnlockNotificationScreen>unlockNotificationScreen(MenuProgram::kMenu2);", compact
+        )
         self.assertIn("BattleAbilities::RunLiveAbilityScreen(ctx,battleAbilitiesScreen,index);", compact)
         self.assertIn("BattleAbilities::RunLiveUnlockNotifications(ctx,unlockNotificationScreen,index);", compact)
-        self.assertIn(
-            'case Locate("MENU/MENU2.PRG").lba:' + chr(10) + "      battleAbilitiesScreen.Destroy();" + chr(10)
-            + "      unlockNotificationScreen.Destroy();",
-            framework,
-        )
+        # A MENU2 reload ends both screens through their program tag.
+        self.assertIn("if(owner.Program()==*program){owner.Destroy();}", compact)
         for name in ("BattleAbilitiesTerminalLive.cpp", "BattleAbilitiesUnlockLive.cpp"):
             live = (menu / name).read_text()
             self.assertNotIn("FrameworkLive.hpp", live, name)

@@ -33,6 +33,7 @@
 #include "Menu/Framework/Framework.hpp"
 #include "Menu/Framework/FrameworkLive.hpp"
 #include "Menu/Framework/FrameworkLiveState.hpp"
+#include "Menu/Framework/Program.hpp"
 #include "Menu/Manual.hpp"
 #include "Menu/ManualIllustrationLive.hpp"
 #include "Menu/ManualPage.hpp"
@@ -1257,9 +1258,8 @@ TEST_CASE("F04161 LiveCleanupOwnedResources cancels before freeing buffers",
   CHECK(VS::Menu::LiveTextBox(manual::kPageTextBox)->state == 0);
 }
 
-TEST_CASE(
-    "F04161 ResetLiveManualScreenStatics releases compatibility resources",
-    "[manual-screen-live]") {
+TEST_CASE("F04161 a MENUE.PRG reload releases compatibility resources",
+          "[manual-screen-live]") {
   LiveManualFixture fixture;
   const std::array<std::uint8_t, 16> bytes{};
   std::int32_t* const buffer = LiveManualFixture::Payload<std::int32_t>(bytes);
@@ -1273,7 +1273,8 @@ TEST_CASE(
   std::uint8_t state = manual::kScreenClosed;
   CHECK(manual::LiveUpdateScreen(&state) == 0);
 
-  manual::ResetLiveManualScreenStatics();
+  VS::Menu::Framework::EndProgramState(
+      VS::Menu::Framework::MenuProgram::kMenuE);
 
   CHECK(
       (Freed(buffer) && VS::Content::LiveDiscRequestGeneration(request) == 0));

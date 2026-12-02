@@ -891,13 +891,13 @@ int RunLiveScreen(Framework::Context& context,
     if (context.host.HasItems(Framework::ItemList::kRows)) {
       static_cast<void>(Framework::CloseRowsAndRememberCursor(context));
     }
-    MapScreenInstance* const current = owned_screen.Get();
-    if (current != nullptr && !ReleaseMapScreenInstance(*current, context)) {
-      VS::Core::LogError("menu.framework",
-                         "map screen cleanup refused after exit");
-      std::abort();
-    }
-    owned_screen.Destroy();
+    owned_screen.DestroyWith([&](MapScreenInstance& screen) {
+      if (!ReleaseMapScreenInstance(screen, context)) {
+        VS::Core::LogError("menu.framework",
+                           "map screen cleanup refused after exit");
+        std::abort();
+      }
+    });
     return 0;
   }
 
@@ -910,15 +910,16 @@ int RunLiveScreen(Framework::Context& context,
     entry_state = current->step;
     return 0;
   }
-  if (!ReleaseMapScreenInstance(*current, context)) {
-    VS::Core::LogError("menu.framework",
-                       "map screen cleanup refused after completion");
-    std::abort();
-  }
-  if (context.host.HasItems(Framework::ItemList::kRows)) {
-    static_cast<void>(Framework::CloseRowsAndRememberCursor(context));
-  }
-  owned_screen.Destroy();
+  owned_screen.DestroyWith([&](MapScreenInstance& screen) {
+    if (!ReleaseMapScreenInstance(screen, context)) {
+      VS::Core::LogError("menu.framework",
+                         "map screen cleanup refused after completion");
+      std::abort();
+    }
+    if (context.host.HasItems(Framework::ItemList::kRows)) {
+      static_cast<void>(Framework::CloseRowsAndRememberCursor(context));
+    }
+  });
   return Framework::ApplyScreenExit(
       context, state_index,
       {.outcome = Framework::ScreenOutcome::kReturn,

@@ -33,9 +33,6 @@ struct TransferScreenState;
 int LiveUpdateOwnedScreen(Framework::Context& framework,
                           std::uint8_t& screen_step,
                           TransferScreenState& owned);
-// Restores the controllers' MENUD statics to their load-time values; a
-// MENUD.PRG reload (VS::Boot::ResetMenudStatics) must call it.
-void ResetLiveContainerTransferStatics();
 // Calls the entries above have refused so far.
 [[nodiscard]] std::uint64_t RefusedLiveContainerTransferCount();
 }  // namespace VS::Menu::container

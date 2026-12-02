@@ -5,15 +5,23 @@
 #include <cstdint>
 
 #include "Items/ContainerIndexing.hpp"
+#include "Menu/Framework/Program.hpp"
 
 // decomp: D_80109A82 (D_80109A82@src/MENU/MENUD.PRG/234.c)
 std::uint16_t VS::Menu::container::transferredMiscCount;
 
+namespace VS::Menu::container {
+namespace {
 // decomp: containerItemCapacities
 // (containerItemCapacities@src/MENU/MENUD.PRG/234.c)
-VS::Items::ContainerCapacities VS::Menu::container::containerItemCapacities =
-    VS::Items::kContainerCapacities;
+struct CapacityState {
+  static constexpr Framework::ProgramSet kPrograms{
+      Framework::MenuProgram::kMenuD};
+  Items::ContainerCapacities capacities = Items::kContainerCapacities;
+};
+}  // namespace
 
-void VS::Menu::container::ResetMenudStatics() {
-  containerItemCapacities = Items::kContainerCapacities;
+Items::ContainerCapacities& ContainerItemCapacities() {
+  return Framework::ProgramState<CapacityState>().capacities;
 }
+}  // namespace VS::Menu::container

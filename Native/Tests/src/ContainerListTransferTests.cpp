@@ -22,6 +22,7 @@
 #include "Menu/Framework/FrameworkLive.hpp"
 #include "Menu/Framework/FrameworkLiveState.hpp"
 #include "Menu/Framework/OwnedScreensLive.hpp"
+#include "Menu/Framework/Program.hpp"
 #include "Menu/OverlayLoadFixture.hpp"
 
 namespace {
@@ -36,6 +37,12 @@ using world_data::TransferFlag;
 using world_data::TransferSound;
 using world_data::TransferStorage;
 using world_data::TransferText;
+
+// A MENUD.PRG reload ends the program's state.
+void ReloadMenud() {
+  VS::Menu::Framework::EndProgramState(
+      VS::Menu::Framework::MenuProgram::kMenuD);
+}
 using world_data::World;
 namespace rows_data = container_pending_rows_tests;
 using transfer::ItemListState;
@@ -1145,11 +1152,11 @@ TEST_CASE("F02951 F02952 live rows refuse missing outputs and records",
 
 TEST_CASE("F02986 live direction menu replays after its MENUD reset",
           "[container-transfer-live][F02986]") {
-  transfer::ResetLiveContainerTransferStatics();
+  ReloadMenud();
   const auto expected = RunDirection(transfer::LiveUpdateTransferDirection);
-  transfer::ResetLiveContainerTransferStatics();
+  ReloadMenud();
   const auto actual = RunDirection(transfer::LiveUpdateTransferDirection);
-  transfer::ResetLiveContainerTransferStatics();
+  ReloadMenud();
   REQUIRE(actual == expected);
   REQUIRE(std::ranges::count_if(actual, [](const DirectionFrame& frame) {
             return frame.result > 0;
@@ -1162,17 +1169,17 @@ TEST_CASE("F02986 live reset restores the first-entry direction reset",
   live::equipment::ValueRestore<std::uint8_t> memory{
       VS::Input::settings.cursor_memory};
   VS::Input::settings.cursor_memory = 0;
-  transfer::ResetLiveContainerTransferStatics();
+  ReloadMenud();
   VS::Menu::Framework::menuMemory.direction_selection = 2;
   REQUIRE(transfer::LiveUpdateTransferDirection(1) == 0);
   REQUIRE(VS::Menu::Framework::menuMemory.direction_selection == 0);
   VS::Menu::Framework::menuMemory.direction_selection = 2;
   REQUIRE(transfer::LiveUpdateTransferDirection(1) == 0);
   REQUIRE(VS::Menu::Framework::menuMemory.direction_selection == 2);
-  transfer::ResetLiveContainerTransferStatics();
+  ReloadMenud();
   REQUIRE(transfer::LiveUpdateTransferDirection(1) == 0);
   REQUIRE(VS::Menu::Framework::menuMemory.direction_selection == 0);
-  transfer::ResetLiveContainerTransferStatics();
+  ReloadMenud();
 }
 
 struct ListFrame {
@@ -1212,11 +1219,11 @@ std::vector<ListFrame> RunItemList(Entry entry) {
 
 TEST_CASE("F02985 live item list replays after its MENUD reset",
           "[container-transfer-live][F02985]") {
-  transfer::ResetLiveContainerTransferStatics();
+  ReloadMenud();
   const auto expected = RunItemList(transfer::LiveUpdateItemList);
-  transfer::ResetLiveContainerTransferStatics();
+  ReloadMenud();
   const auto actual = RunItemList(transfer::LiveUpdateItemList);
-  transfer::ResetLiveContainerTransferStatics();
+  ReloadMenud();
   REQUIRE(actual == expected);
   REQUIRE(std::ranges::any_of(actual.back().rows, [](const auto& row) {
     return row[0] != static_cast<int>(VS::Menu::Framework::RowState::kInactive);
@@ -1225,7 +1232,7 @@ TEST_CASE("F02985 live item list replays after its MENUD reset",
 TEST_CASE("F02985 F02987 live entries refuse missing storage and steps",
           "[container-transfer-live][F02985][F02987]") {
   LiveFixture fixture;
-  transfer::ResetLiveContainerTransferStatics();
+  ReloadMenud();
   live::equipment::ValueRestore<VS::Menu::container::InventoryStorage*> storage{
       VS::Menu::Framework::inventoryStorage};
   VS::Menu::Framework::inventoryStorage = nullptr;
@@ -1237,7 +1244,7 @@ TEST_CASE("F02985 F02987 live entries refuse missing storage and steps",
   VS::Menu::container::containerData = nullptr;
   REQUIRE(transfer::LiveUpdateScreen(&step) == 0);
   REQUIRE(step == 6);
-  transfer::ResetLiveContainerTransferStatics();
+  ReloadMenud();
 }
 
 namespace {
@@ -1264,12 +1271,12 @@ struct ContainerOwnerFixture : LiveFixture {
 
   ContainerOwnerFixture() {
     VS::Menu::Framework::DestroyLiveMenuScreens();
-    transfer::ResetLiveContainerTransferStatics();
+    ReloadMenud();
     VS::Input::settings.cursor_memory = 0;
   }
   ~ContainerOwnerFixture() {
     VS::Menu::Framework::DestroyLiveMenuScreens();
-    transfer::ResetLiveContainerTransferStatics();
+    ReloadMenud();
   }
   ContainerOwnerFixture(const ContainerOwnerFixture&) = delete;
   ContainerOwnerFixture& operator=(const ContainerOwnerFixture&) = delete;
@@ -1302,7 +1309,7 @@ struct ContainerOwnerFixture : LiveFixture {
     REQUIRE(transfer::LiveUpdateTransferDirection(1) == 0);
     const bool forgot =
         VS::Menu::Framework::menuMemory.direction_selection == 0;
-    transfer::ResetLiveContainerTransferStatics();
+    ReloadMenud();
     return forgot;
   }
 

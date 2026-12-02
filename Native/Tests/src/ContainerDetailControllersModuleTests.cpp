@@ -6,9 +6,9 @@
 
 #include <catch2/catch_test_macros.hpp>
 
-#include "Boot/OverlayReset.hpp"
 #include "Content/ModuleData.hpp"
 #include "Menu/ContainerDetailControllersLiveFixture.hpp"
+#include "Menu/Framework/Program.hpp"
 
 namespace {
 namespace detail = container_detail_controllers_tests::detail;
@@ -66,7 +66,8 @@ TEST_CASE("Ordinary MENUD reload retains weapon controller BSS animation",
   fixture.Open(detail::UpdateLiveWeaponDetails);
   fixture.containers.storage->container.items.blades[kContainerPart].strength =
       kChangedStrength;
-  VS::Boot::ResetMenudStatics();
+  VS::Menu::Framework::EndProgramState(
+      VS::Menu::Framework::MenuProgram::kMenuD);
   fixture.IdleRows();
   CHECK(detail::UpdateLiveWeaponDetails(0) == 0);
   CHECK(VS::Menu::Framework::strIntAgi[0] == kWeaponStrength);
@@ -87,7 +88,8 @@ TEST_CASE(
   fixture.Open(detail::UpdateLiveGemDetails);
   fixture.containers.storage->container.items.gems[kContainerGem].strength =
       kChangedStrength;
-  VS::Boot::ResetMenudStatics();
+  VS::Menu::Framework::EndProgramState(
+      VS::Menu::Framework::MenuProgram::kMenuD);
   fixture.IdleRows();
   CHECK(detail::UpdateLiveGemDetails(0) == 0);
   CHECK(VS::Menu::Framework::strIntAgi[0] == 9);
@@ -106,7 +108,8 @@ TEST_CASE("F02957 ordinary reload preserves full-domain armor countdown",
   fixture.Open(detail::UpdateLiveArmorDetails);
   const auto strength = VS::Menu::Framework::strIntAgi[0];
   owner.items.armor[kContainerPart].strength = kChangedStrength;
-  VS::Boot::ResetMenudStatics();
+  VS::Menu::Framework::EndProgramState(
+      VS::Menu::Framework::MenuProgram::kMenuD);
   fixture.IdleRows();
   CHECK(detail::UpdateLiveArmorDetails(0) == 0);
   CHECK(VS::Menu::Framework::strIntAgi[0] == strength);
@@ -123,7 +126,8 @@ TEST_CASE("F02959 ordinary reload retains selected category and panel BSS",
   fixture.AddContainerGems();
   constexpr int kGemEntry = (((kContainerRow << fw::kByteShift) | 1) << 4) | 5;
   CHECK(detail::UpdateLiveItemDetails(kGemEntry) == 0);
-  VS::Boot::ResetMenudStatics();
+  VS::Menu::Framework::EndProgramState(
+      VS::Menu::Framework::MenuProgram::kMenuD);
   fixture.IdleRows();
   CHECK(detail::UpdateLiveItemDetails(0) == 0);
   CHECK(VS::Menu::Framework::equipmentSubtype == fw::equipment_subtype::kGem);

@@ -3,12 +3,12 @@
 
 #include <catch2/catch_test_macros.hpp>
 
-#include "Boot/OverlayReset.hpp"
 #include "Content/ModuleData.hpp"
 #include "Input/Pad.hpp"
 #include "Items/ContainerTransfersLiveFixture.hpp"
 #include "Menu/Container/ContainerDetailHelpersLive.hpp"
 #include "Menu/ContainerDetailHelpersSamples.hpp"
+#include "Menu/Framework/Program.hpp"
 
 namespace {
 namespace detail = VS::Menu::container;
@@ -96,7 +96,8 @@ TEST_CASE("Container detail helpers retain normal MENUD BSS across reload",
   VS::Menu::container::detailsViewPhase = samples::kOldPhase;
   VS::Menu::container::detailsClosedWithTriangle =
       static_cast<int>(VS::Input::Triangle);
-  VS::Boot::ResetMenudStatics();
+  VS::Menu::Framework::EndProgramState(
+      VS::Menu::Framework::MenuProgram::kMenuD);
   CHECK(VS::Menu::container::categoryTitleVisible == 2);
   CHECK(VS::Menu::container::categoryIconsVisible == 2);
   CHECK(VS::Menu::container::controlsPanelMode == 2);
@@ -116,10 +117,11 @@ TEST_CASE("Ordinary MENUD reload retains detail owner and halfword orders",
   const auto memory = VS::Menu::Framework::menuMemory;
   std::span(fixture.storage->container.indices.misc).back() =
       samples::kHalfwordToken;
-  VS::Menu::container::containerItemCapacities[samples::kMiscCategory] = 0;
-  VS::Boot::ResetMenudStatics();
+  VS::Menu::container::ContainerItemCapacities()[samples::kMiscCategory] = 0;
+  VS::Menu::Framework::EndProgramState(
+      VS::Menu::Framework::MenuProgram::kMenuD);
   CHECK(VS::Menu::container::containerData == &fixture.storage->container);
-  CHECK(VS::Menu::container::containerItemCapacities[6] == 256);
+  CHECK(VS::Menu::container::ContainerItemCapacities()[6] == 256);
   CHECK(detail::SelectLiveDetailsItem(6, 255) == 65535);
   VS::Menu::Framework::menuMemory = memory;
 }

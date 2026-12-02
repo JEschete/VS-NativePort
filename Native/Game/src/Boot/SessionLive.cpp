@@ -89,10 +89,7 @@ constexpr std::int16_t kVramWidth = 1024;
 constexpr std::int16_t kVramHeight = 512;
 
 void CleanupMenuOwners() {
-  if (!Menu::Framework::DrainLiveMapScreen()) {
-    VS::Core::Errorf("boot", "map screen cleanup refused before session reset");
-    std::abort();
-  }
+  Menu::Framework::DrainLiveMapScreen();
   if (!Menu::map::ResetMapTerminalColdState()) {
     VS::Core::Errorf("boot", "map cleanup refused before session reset");
     std::abort();

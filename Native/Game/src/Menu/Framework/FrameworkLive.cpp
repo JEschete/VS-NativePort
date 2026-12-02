@@ -16,6 +16,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <type_traits>
 #include <vector>
 
@@ -66,6 +67,8 @@
 #include "Menu/Framework/ItemRowsLive.hpp"
 #include "Menu/Framework/Menus.hpp"
 #include "Menu/Framework/OwnedScreensLive.hpp"
+#include "Menu/Framework/Program.hpp"
+#include "Menu/Framework/Screen.hpp"
 #include "Menu/Inventory/Inventory.hpp"
 #include "Menu/Inventory/InventoryTerminal.hpp"
 #include "Menu/Inventory/InventoryTerminalLive.hpp"
@@ -244,17 +247,24 @@ constexpr std::array<std::uint32_t, kSubmenuStateCount> kMenuFiles = {
 };
 
 State frameworkState;
-// The framework-owned screens (Screen.hpp); InitGameInterface and a scene
-// change destroy them.
-OwnedScreen<break_arts::Screen> breakArtsScreen;
-OwnedScreen<Magic::ScreenState> magicScreen;
-OwnedScreen<BattleAbilities::AbilityScreenState> battleAbilitiesScreen;
+
+// The item lists' blocks and their entry counts.
+std::array<TrackedItems, 2> trackedItems{};
+
+[[nodiscard]] TrackedItems& Tracked(ItemList list) {
+  return trackedItems[static_cast<std::size_t>(list)];
+}
+
+[[noreturn]] void RefuseScreenRelease(std::string_view message) {
+  VS::Core::LogError("menu.framework", "{}", message);
+  std::abort();
+}
+
 struct InventoryScreenInstance {
   Inventory::InventoryScreenState screen{};
   Inventory::InventoryTerminalContextState terminal{};
   std::uint8_t step = 0;
 };
-OwnedScreen<InventoryScreenInstance> inventoryScreen;
 struct StatusScreenInstance {
   std::uint8_t step = 0;
   bool view_initialized = false;
@@ -264,144 +274,125 @@ struct StatusScreenInstance {
   Status::TerminalFrame frame{};
   Status::TerminalView view{};
 };
-OwnedScreen<StatusScreenInstance> statusScreen;
-OwnedScreen<Options::Screen> optionsScreen;
-OwnedScreen<Rename::Screen> renameScreen;
-OwnedScreen<map::MapScreenInstance> mapScreen;
-OwnedScreen<BattleAbilities::UnlockNotificationScreen> unlockNotificationScreen;
 struct ManualScreenInstance {
   manual::Screen screen{};
   manual::LiveResources resources{};
 };
-OwnedScreen<ManualScreenInstance> manualScreen;
 struct DataMenuScreenInstance {
   VS::Menu::Files::DataMenuScreen screen{};
   VS::Menu::Files::State state{};
   VS::Game::Save::FileMenuLiveResources picker{};
 };
-OwnedScreen<DataMenuScreenInstance> dataMenuScreen;
 struct GameOverScreenInstance {
   VS::Menu::Files::GameOverScreen screen{};
   VS::Menu::Files::State state{};
   VS::Menu::Files::GameOverLiveResources resources{};
   VS::Game::Save::FileMenuLiveResources picker{};
 };
-OwnedScreen<GameOverScreenInstance> gameOverScreen;
 struct ContainerSaveScreenInstance {
   VS::Menu::Files::State state{};
   VS::Game::Save::FileMenuLiveResources picker{};
 };
-OwnedScreen<ContainerSaveScreenInstance> containerSaveScreen;
-// The workshop session lives while MENUC.PRG stays loaded, as its statics
-// did: a reload of the program ends it (#544), as do the teardowns.
-OwnedScreen<VS::Menu::Setup::Session> setupScreen;
-// The container transfer screen's controllers likewise last while MENUD.PRG
-// stays loaded: a later visit resumes their cursors and direction memory.
-OwnedScreen<VS::Menu::container::TransferScreenState> containerScreen;
-// The loot screen's nested controllers last while MENUB.PRG stays loaded.
-OwnedScreen<Loot::LootControllers> lootScreen;
-// The score screen's controller state lasts while MENU9.PRG stays loaded.
-OwnedScreen<Score::GazetteScreenInstance> scoreScreen;
-// The game-clear, time-attack and cube-puzzle presentation record and its load
-// owners last while MENUF.PRG stays loaded, as its statics did.
-OwnedScreen<Results::ResultsScreen> resultsScreen;
 
-// The item lists' blocks and their entry counts.
-std::array<TrackedItems, 2> trackedItems{};
-
-[[nodiscard]] TrackedItems& Tracked(ItemList list) {
-  return trackedItems[static_cast<std::size_t>(list)];
-}
-
-bool ReleaseMapScreenOwner() {
-  map::MapScreenInstance* const current = mapScreen.Get();
-  if (current == nullptr) return true;
-  if (!map::ReleaseMapScreenInstance(*current)) return false;
-  mapScreen.Destroy();
-  return true;
-}
-
-bool DrainMapScreenOwner() {
-  map::MapScreenInstance* const current = mapScreen.Get();
-  if (current == nullptr) return true;
-  if (!map::DrainMapTerminalLive(*current)) return false;
-  mapScreen.Destroy();
+// The owners' release contracts (Screen.hpp). The Map screen's default one
+// drains it, as a teardown or a MENU5 reload does; its own exit and the
+// interface reset release it instead.
+void DrainMapScreen(map::MapScreenInstance& screen) {
+  if (!map::DrainMapTerminalLive(screen)) {
+    RefuseScreenRelease("map screen cleanup refused during teardown");
+  }
   if (Tracked(ItemList::kRows).items != nullptr) {
     static_cast<void>(CloseLiveRowsAndRememberCursor());
   }
-  return true;
 }
 
-void DestroyDataMenuScreen() {
-  if (DataMenuScreenInstance* current = dataMenuScreen.Get()) {
-    VS::Game::Save::ResetFileMenuSession(current->picker);
+void ReleaseMapScreen(map::MapScreenInstance& screen) {
+  if (!map::ReleaseMapScreenInstance(screen)) {
+    RefuseScreenRelease("map screen cleanup refused during interface reset");
   }
-  dataMenuScreen.Destroy();
 }
 
-void DestroyManualScreen() {
-  ManualScreenInstance* const current = manualScreen.Get();
-  if (current != nullptr &&
-      !manual::LiveCleanupOwnedResources(current->screen, current->resources)) {
-    VS::Core::LogError("menu.framework",
-                       "manual resource cleanup refused during teardown");
-    std::abort();
+void ReleaseManualScreen(ManualScreenInstance& screen) {
+  if (!manual::LiveCleanupOwnedResources(screen.screen, screen.resources)) {
+    RefuseScreenRelease("manual resource cleanup refused during teardown");
   }
-  manualScreen.Destroy();
 }
 
-void DestroyGameOverScreen() {
-  GameOverScreenInstance* const current = gameOverScreen.Get();
-  if (current != nullptr &&
-      !VS::Menu::Files::CleanupLiveGameOverResources(current->resources)) {
-    VS::Core::LogError("menu.framework",
-                       "Game Over resource cleanup refused during teardown");
-    std::abort();
-  }
-  if (current != nullptr) {
-    VS::Game::Save::ResetFileMenuSession(current->picker);
-  }
-  gameOverScreen.Destroy();
+void ReleaseDataMenuScreen(DataMenuScreenInstance& screen) {
+  VS::Game::Save::ResetFileMenuSession(screen.picker);
 }
 
-void DestroyResultsScreen() {
-  Results::ResultsScreen* const current = resultsScreen.Get();
-  if (current != nullptr &&
-      !Results::CleanupLiveResultsResources(current->resources)) {
-    VS::Core::LogError("menu.framework",
-                       "results resource cleanup refused during teardown");
-    std::abort();
+void ReleaseGameOverScreen(GameOverScreenInstance& screen) {
+  if (!VS::Menu::Files::CleanupLiveGameOverResources(screen.resources)) {
+    RefuseScreenRelease("Game Over resource cleanup refused during teardown");
   }
-  resultsScreen.Destroy();
+  VS::Game::Save::ResetFileMenuSession(screen.picker);
 }
 
-void DestroyContainerSaveScreen() {
-  if (ContainerSaveScreenInstance* current = containerSaveScreen.Get()) {
-    VS::Game::Save::ResetFileMenuSession(current->picker);
-  }
-  containerSaveScreen.Destroy();
+void ReleaseContainerSaveScreen(ContainerSaveScreenInstance& screen) {
+  VS::Game::Save::ResetFileMenuSession(screen.picker);
 }
 
-// Every owner except the Map screen, which the interface reset releases and
-// the scene teardown drains.
-void DestroyOwnedScreensExceptMap() {
-  inventoryScreen.Destroy();
-  statusScreen.Destroy();
-  breakArtsScreen.Destroy();
-  magicScreen.Destroy();
-  battleAbilitiesScreen.Destroy();
-  optionsScreen.Destroy();
-  renameScreen.Destroy();
-  unlockNotificationScreen.Destroy();
-  setupScreen.Destroy();
-  containerScreen.Destroy();
-  lootScreen.Destroy();
-  scoreScreen.Destroy();
-  DestroyResultsScreen();
-  DestroyManualScreen();
-  DestroyDataMenuScreen();
-  DestroyGameOverScreen();
-  DestroyContainerSaveScreen();
+void ReleaseResultsScreen(Results::ResultsScreen& screen) {
+  if (!Results::CleanupLiveResultsResources(screen.resources)) {
+    RefuseScreenRelease("results resource cleanup refused during teardown");
+  }
+}
+
+// The framework-owned screens (Screen.hpp), each with its program: a
+// completed load of that program ends them, as do InitGameInterface and a
+// scene change.
+OwnedScreen<map::MapScreenInstance> mapScreen(MenuProgram::kMenu5,
+                                              DrainMapScreen);
+OwnedScreen<InventoryScreenInstance> inventoryScreen(MenuProgram::kMenu3);
+OwnedScreen<StatusScreenInstance> statusScreen(MenuProgram::kMenu4);
+OwnedScreen<break_arts::Screen> breakArtsScreen(MenuProgram::kMenu1);
+OwnedScreen<Magic::ScreenState> magicScreen(MenuProgram::kMenu0);
+OwnedScreen<BattleAbilities::AbilityScreenState> battleAbilitiesScreen(
+    MenuProgram::kMenu2);
+OwnedScreen<Options::Screen> optionsScreen(MenuProgram::kMenu8);
+OwnedScreen<Rename::Screen> renameScreen(MenuProgram::kMenu8);
+OwnedScreen<BattleAbilities::UnlockNotificationScreen> unlockNotificationScreen(
+    MenuProgram::kMenu2);
+// The workshop session lives while MENUC.PRG stays loaded, as its statics
+// did (#544).
+OwnedScreen<VS::Menu::Setup::Session> setupScreen(MenuProgram::kMenuC);
+// The container transfer screen's controllers likewise last while MENUD.PRG
+// stays loaded: a later visit resumes their cursors and direction memory.
+OwnedScreen<VS::Menu::container::TransferScreenState> containerScreen(
+    MenuProgram::kMenuD);
+// The loot screen's nested controllers last while MENUB.PRG stays loaded.
+OwnedScreen<Loot::LootControllers> lootScreen(MenuProgram::kMenuB);
+// The score screen's controller state lasts while MENU9.PRG stays loaded.
+OwnedScreen<Score::GazetteScreenInstance> scoreScreen(MenuProgram::kMenu9);
+// The game-clear, time-attack and cube-puzzle presentation record and its load
+// owners last while MENUF.PRG stays loaded, as its statics did.
+OwnedScreen<Results::ResultsScreen> resultsScreen(MenuProgram::kMenuF,
+                                                  ReleaseResultsScreen);
+OwnedScreen<ManualScreenInstance> manualScreen(MenuProgram::kMenuE,
+                                               ReleaseManualScreen);
+OwnedScreen<DataMenuScreenInstance> dataMenuScreen(MenuProgram::kMenu7,
+                                                   ReleaseDataMenuScreen);
+OwnedScreen<GameOverScreenInstance> gameOverScreen(MenuProgram::kMenu7,
+                                                   ReleaseGameOverScreen);
+OwnedScreen<ContainerSaveScreenInstance> containerSaveScreen(
+    MenuProgram::kMenu7, ReleaseContainerSaveScreen);
+
+// Every owner, the Map screen first: its drain runs before the other
+// screens' releases, as the teardowns always ordered it.
+template <class F>
+void ForEachOwner(const F& visit) {
+  std::apply(
+      [&](auto&... owner) { (visit(owner), ...); },
+      std::tie(mapScreen, inventoryScreen, statusScreen, breakArtsScreen,
+               magicScreen, battleAbilitiesScreen, optionsScreen, renameScreen,
+               unlockNotificationScreen, setupScreen, containerScreen,
+               lootScreen, scoreScreen, resultsScreen, manualScreen,
+               dataMenuScreen, gameOverScreen, containerSaveScreen));
+}
+
+void DestroyOwners() {
+  ForEachOwner([](auto& owner) { owner.Destroy(); });
 }
 
 // The menu overlay read in flight.
@@ -423,65 +414,42 @@ void SetSubmenuStep(int state_index, std::uint8_t step) {
 }
 
 // Original vs_battle_loadMenuPrg (5BF94.c:2576) replaces image-backed
-// statics with the program bytes. Native owners live outside that image.
+// statics with the program bytes: a completed load ends the program's
+// screens, then its state (Program.hpp).
 void ResetLoadedSubmenu(int lba) {
-  switch (lba) {
-    case Locate("MENU/MENU0.PRG").lba:
-      magicScreen.Destroy();
-      break;
-    case Locate("MENU/MENU2.PRG").lba:
-      battleAbilitiesScreen.Destroy();
-      unlockNotificationScreen.Destroy();
-      break;
-    case Locate("MENU/MENU3.PRG").lba:
-      inventoryScreen.Destroy();
+  const std::optional<MenuProgram> program = ProgramAt(lba);
+  if (!program) {
+    VS::Core::LogWarn("menu.framework", "unknown completed menu program LBA {}",
+                      lba);
+    return;
+  }
+  if (*program == MenuProgram::kMenu9 &&
+      !Score::CleanupLiveEnemyPreviewOwnedState()) {
+    RefuseScreenRelease("enemy-preview cleanup refused before MENU9 reload");
+  }
+  ForEachOwner([&](auto& owner) {
+    if (owner.Program() == *program) {
+      owner.Destroy();
+    }
+  });
+  EndProgramState(*program);
+  switch (*program) {
+    case MenuProgram::kMenu3:
       VS::Boot::ResetMenu3Statics();
       break;
-    case Locate("MENU/MENU4.PRG").lba:
+    case MenuProgram::kMenu4:
       VS::Boot::ResetMenu4Statics();
       break;
-    case Locate("MENU/MENU5.PRG").lba:
+    case MenuProgram::kMenu5:
       VS::Boot::ResetMenu5Statics();
       break;
-    case Locate("MENU/MENU9.PRG").lba:
-      if (!Score::CleanupLiveEnemyPreviewOwnedState()) {
-        VS::Core::LogError("menu.framework",
-                           "enemy-preview cleanup refused before MENU9 reload");
-        std::abort();
-      }
-      scoreScreen.Destroy();
+    case MenuProgram::kMenu9:
       VS::Boot::ResetMenu9Statics();
       break;
-    case Locate("MENU/MENUB.PRG").lba:
-      lootScreen.Destroy();
+    case MenuProgram::kMenuB:
       VS::Boot::ResetMenubStatics();
       break;
-    case Locate("MENU/MENUD.PRG").lba:
-      containerScreen.Destroy();
-      VS::Boot::ResetMenudStatics();
-      break;
-    case Locate("MENU/MENUE.PRG").lba:
-      DestroyManualScreen();
-      VS::Boot::ResetMenueStatics();
-      break;
-    case Locate("MENU/MENU7.PRG").lba:
-      DestroyDataMenuScreen();
-      DestroyGameOverScreen();
-      DestroyContainerSaveScreen();
-      break;
-    case Locate("MENU/MENUF.PRG").lba:
-      DestroyResultsScreen();
-      break;
-    case Locate("MENU/MENUC.PRG").lba:
-      setupScreen.Destroy();
-      break;
-    case Locate("MENU/MENU1.PRG").lba:
-    case Locate("MENU/MENU8.PRG").lba:
-    case Locate("MENU/MENUA.PRG").lba:
-      break;
     default:
-      VS::Core::LogWarn("menu.framework",
-                        "unknown completed menu program LBA {}", lba);
       break;
   }
 }
@@ -992,7 +960,7 @@ class LiveHost final : public Host {
                                                      current->resources);
     SetSubmenuStep(state_index, current->screen.step);
     if (result != 0) {
-      DestroyManualScreen();
+      manualScreen.Destroy();
     }
     return result;
   }
@@ -1026,7 +994,7 @@ class LiveHost final : public Host {
         context, current->screen, current->state, current->picker);
     SetSubmenuStep(state_index, current->screen.step);
     if (result != 0) {
-      DestroyDataMenuScreen();
+      dataMenuScreen.Destroy();
     }
     return result;
   }
@@ -1061,7 +1029,7 @@ class LiveHost final : public Host {
         context, step, current->state, current->picker);
     SetSubmenuStep(state_index, step);
     if (result != 0) {
-      DestroyContainerSaveScreen();
+      containerSaveScreen.Destroy();
     }
     return result;
   }
@@ -1221,12 +1189,8 @@ class LiveHost final : public Host {
   }
 
   void DestroyScreens() override {
-    if (!ReleaseMapScreenOwner()) {
-      VS::Core::LogError("menu.framework",
-                         "map screen cleanup refused during interface reset");
-      std::abort();
-    }
-    DestroyOwnedScreensExceptMap();
+    mapScreen.DestroyWith(ReleaseMapScreen);
+    DestroyOwners();
   }
 
   void BindInventoryViews() override {
@@ -1585,14 +1549,7 @@ void ResumeLiveAfterActionSelection() {
   ResumeAfterActionSelection(call.Ctx());
 }
 
-void DestroyLiveMenuScreens() {
-  if (!DrainMapScreenOwner()) {
-    VS::Core::LogError("menu.framework",
-                       "map screen cleanup refused during teardown");
-    std::abort();
-  }
-  DestroyOwnedScreensExceptMap();
-}
+void DestroyLiveMenuScreens() { DestroyOwners(); }
 
 const VS::Menu::BattleAbilities::AbilityScreenState*
 LiveBattleAbilitiesScreen() {
@@ -1618,15 +1575,7 @@ bool CleanupLiveResultsScreen() {
          Results::CleanupLiveResultsResources(current->resources);
 }
 
-bool DrainLiveMapScreen() { return DrainMapScreenOwner(); }
-
-void DestroyLiveStatusScreen() { statusScreen.Destroy(); }
-
-void ResetLiveInventoryScreenState() {
-  if (InventoryScreenInstance* current = inventoryScreen.Get()) {
-    *current = {};
-  }
-}
+void DrainLiveMapScreen() { mapScreen.Destroy(); }
 
 int RunLiveSubmenu(int submenu, int state_index) {
   if (submenu < 0 || submenu > static_cast<int>(Submenu::kGameOver)) {

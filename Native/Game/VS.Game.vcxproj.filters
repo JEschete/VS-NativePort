@@ -2541,6 +2541,9 @@
     <ClInclude Include="src\Menu\Framework\Menus.hpp">
       <Filter>src\Menu\Framework</Filter>
     </ClInclude>
+    <ClCompile Include="src\Menu\Framework\Program.cpp">
+      <Filter>src\Menu\Framework</Filter>
+    </ClCompile>
     <ClInclude Include="src\Menu\Framework\SortingKeysLive.hpp">
       <Filter>src\Menu\Framework</Filter>
     </ClInclude>
@@ -4444,6 +4447,9 @@
       <Filter>include\Menu\Framework</Filter>
     </ClInclude>
     <ClInclude Include="include\Menu\Framework\OwnedScreensLive.hpp">
+      <Filter>include\Menu\Framework</Filter>
+    </ClInclude>
+    <ClInclude Include="include\Menu\Framework\Program.hpp">
       <Filter>include\Menu\Framework</Filter>
     </ClInclude>
     <ClInclude Include="include\Menu\Framework\Prompts.hpp">

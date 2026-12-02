@@ -21,6 +21,7 @@
 #include "Menu/Framework/FrameworkLive.hpp"
 #include "Menu/Framework/FrameworkLiveState.hpp"
 #include "Menu/Framework/ItemRowsLiveHost.hpp"
+#include "Menu/Framework/Program.hpp"
 #include "Menu/Inventory/ItemList.hpp"
 #include "Menu/Sounds.hpp"
 #include "Menu/TextBox.hpp"
@@ -47,7 +48,13 @@ constexpr std::uint32_t kCategoryMask = 15;
 constexpr std::uint8_t kTransferControls = 5;
 SortMenuState sortMenu;
 DiscardMenuState discardMenu;
-DiscardPresentation discardPresentation;
+// The discard dialog's presentation lasts while MENUD.PRG stays loaded; the
+// dialogs' other state is the module's BSS, which a reload keeps.
+struct DialogProgramState {
+  static constexpr Framework::ProgramSet kPrograms{
+      Framework::MenuProgram::kMenuD};
+  DiscardPresentation discard_presentation{};
+};
 TransferConfirmationState transferMenu;
 
 [[noreturn]] void Refuse(std::string_view reason) {
@@ -241,7 +248,10 @@ int UpdateLiveDiscardMenu(int packed_selection) {
                          static_cast<std::uint8_t>(command - 1U),
                          static_cast<std::uint8_t>(command >> kKindShift)};
   }
-  return UpdateDiscardMenu(discardMenu, discardPresentation, world, entry);
+  return UpdateDiscardMenu(
+      discardMenu,
+      Framework::ProgramState<DialogProgramState>().discard_presentation, world,
+      entry);
 }
 
 // decomp: func_801071D8 (src/MENU/MENUD.PRG/234.c:2310), 801071D8.
@@ -256,12 +266,10 @@ int UpdateLiveTransferConfirmation(int initialize) {
   return UpdateTransferConfirmation(transferMenu, world, initialize != 0);
 }
 
-void ResetLiveContainerDialogStatics() { discardPresentation = {}; }
-
 void ResetLiveContainerDialogSession() {
   sortMenu = {};
   discardMenu = {};
   transferMenu = {};
-  ResetLiveContainerDialogStatics();
+  Framework::ProgramState<DialogProgramState>().discard_presentation = {};
 }
 }  // namespace VS::Menu::container

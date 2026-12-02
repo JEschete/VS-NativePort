@@ -27,6 +27,7 @@
 #include "Menu/Framework/Framework.hpp"
 #include "Menu/Framework/FrameworkLive.hpp"
 #include "Menu/Framework/FrameworkLiveState.hpp"
+#include "Menu/Framework/Program.hpp"
 #include "Menu/Manual.hpp"
 #include "Menu/ManualIllustrationLive.hpp"
 #include "Menu/ManualPageLive.hpp"
@@ -54,8 +55,6 @@ constexpr std::uint32_t kRefusalLogInterval = 1024;
 constexpr std::size_t kCursorRowMemory = 4;
 constexpr std::size_t kCursorScrollMemory = 5;
 std::uint64_t refusals = 0;
-Screen compatibilityScreen;
-LiveResources compatibilityResources;
 
 void RefuseLive(std::string_view reason) {
   ++refusals;
@@ -180,6 +179,28 @@ void StoreCompatibilityResources(const LiveResources& resources) {
   helpAssets = resources.help_assets;
   helpTextCdQueue = resources.help_text_request;
   helpAssetsCdQueue = resources.help_assets_request;
+}
+
+// The registered MENUE entries' screen and resources, which last while
+// MENUE.PRG stays loaded; its reload releases the resources.
+struct CompatibilityState {
+  static constexpr Framework::ProgramSet kPrograms{
+      Framework::MenuProgram::kMenuE};
+  Screen screen;
+  LiveResources resources;
+
+  void Release() {
+    if (!LiveCleanupOwnedResources(screen, resources)) {
+      VS::Core::LogError("menu.manual",
+                         "compatibility resource cleanup refused on reload");
+      std::abort();
+    }
+    StoreCompatibilityResources(resources);
+  }
+};
+
+[[nodiscard]] CompatibilityState& Compatibility() {
+  return Framework::ProgramState<CompatibilityState>();
 }
 
 [[nodiscard]] void* HelpBuffer(const LiveResources& resources, HelpFile file) {
@@ -483,16 +504,17 @@ int LiveUpdateScreen(std::uint8_t* state) {
     RefuseLive("Manual screen step is null");
     return 0;
   }
-  compatibilityScreen.step = *state;
-  const int result = LiveUpdateOwnedScreen(compatibilityScreen);
-  *state = compatibilityScreen.step;
+  Screen& screen = Compatibility().screen;
+  screen.step = *state;
+  const int result = LiveUpdateOwnedScreen(screen);
+  *state = screen.step;
   return result;
 }
 
 int LiveUpdateOwnedScreen(Screen& screen) {
-  LoadCompatibilityResources(compatibilityResources);
-  const int result = LiveUpdateOwnedScreen(screen, compatibilityResources);
-  StoreCompatibilityResources(compatibilityResources);
+  LoadCompatibilityResources(Compatibility().resources);
+  const int result = LiveUpdateOwnedScreen(screen, Compatibility().resources);
+  StoreCompatibilityResources(Compatibility().resources);
   return result;
 }
 
@@ -510,18 +532,18 @@ int LiveUpdateOwnedScreen(Framework::Context& framework, Screen& screen,
 // decomp: MENUE.PRG initMenuState (src/MENU/MENUE.PRG/494.c:225; was
 // _initMenuState), 0x801030A4
 int LiveInitOwnedHelpState(HelpPagesState& state) {
-  LoadCompatibilityResources(compatibilityResources);
-  LiveHelpPagesHost host(state, compatibilityResources);
+  LoadCompatibilityResources(Compatibility().resources);
+  LiveHelpPagesHost host(state, Compatibility().resources);
   const std::int32_t result = InitHelpState(host, state);
   StoreHelpState(state);
-  StoreCompatibilityResources(compatibilityResources);
+  StoreCompatibilityResources(Compatibility().resources);
   return result;
 }
 
 int LiveInitOwnedHelpState(Screen& screen) {
-  LoadCompatibilityResources(compatibilityResources);
-  const int result = LiveInitOwnedHelpState(screen, compatibilityResources);
-  StoreCompatibilityResources(compatibilityResources);
+  LoadCompatibilityResources(Compatibility().resources);
+  const int result = LiveInitOwnedHelpState(screen, Compatibility().resources);
+  StoreCompatibilityResources(Compatibility().resources);
   return result;
 }
 
@@ -540,18 +562,19 @@ int LiveInitHelpState() {
 // decomp: MENUE.PRG showMenu (src/MENU/MENUE.PRG/494.c:251; was _showMenu),
 // 0x80103110
 int LiveUpdateOwnedHelpPages(HelpPagesState& state) {
-  LoadCompatibilityResources(compatibilityResources);
-  LiveHelpPagesHost host(state, compatibilityResources);
+  LoadCompatibilityResources(Compatibility().resources);
+  LiveHelpPagesHost host(state, Compatibility().resources);
   const std::int32_t result = UpdateHelpPages(host, state);
   StoreHelpState(state);
-  StoreCompatibilityResources(compatibilityResources);
+  StoreCompatibilityResources(Compatibility().resources);
   return result;
 }
 
 int LiveUpdateOwnedHelpPages(Screen& screen) {
-  LoadCompatibilityResources(compatibilityResources);
-  const int result = LiveUpdateOwnedHelpPages(screen, compatibilityResources);
-  StoreCompatibilityResources(compatibilityResources);
+  LoadCompatibilityResources(Compatibility().resources);
+  const int result =
+      LiveUpdateOwnedHelpPages(screen, Compatibility().resources);
+  StoreCompatibilityResources(Compatibility().resources);
   return result;
 }
 
@@ -565,16 +588,6 @@ int LiveUpdateOwnedHelpPages(Screen& screen, LiveResources& resources) {
 int LiveUpdateHelpPages() {
   HelpPagesState state = LoadHelpState();
   return LiveUpdateOwnedHelpPages(state);
-}
-
-void ResetLiveManualScreenStatics() {
-  if (!LiveCleanupOwnedResources(compatibilityScreen, compatibilityResources)) {
-    VS::Core::LogError("menu.manual",
-                       "compatibility resource cleanup refused during reset");
-    std::abort();
-  }
-  StoreCompatibilityResources(compatibilityResources);
-  compatibilityScreen = {};
 }
 
 bool LiveCleanupOwnedResources(Screen& screen, LiveResources& resources) {

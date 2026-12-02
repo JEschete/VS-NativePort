@@ -8,7 +8,6 @@
 #include <stdexcept>
 #include <vector>
 
-#include "Boot/OverlayReset.hpp"
 #include "Core/Memory/HeapLive.hpp"
 #include "Input/Controller.hpp"
 #include "Input/ControllerLive.hpp"
@@ -17,6 +16,7 @@
 #include "Menu/ContainerPendingRowsWorld.hpp"
 #include "Menu/EquipmentDetailControllersLiveFixture.hpp"
 #include "Menu/Framework/FrameworkLive.hpp"
+#include "Menu/Framework/Program.hpp"
 #include "Menu/TextBoxUpdateLive.hpp"
 #include "Render/UiPacketsLive.hpp"
 #include "State/Timers.hpp"

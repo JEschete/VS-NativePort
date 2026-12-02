@@ -176,10 +176,10 @@ TEST_CASE(
     "[container-sorting-live][F02968]") {
   LiveFixture fixture;
   VS::Menu::container::containerData = nullptr;
-  VS::Menu::container::containerItemCapacities[kBlade] = 0;
+  VS::Menu::container::ContainerItemCapacities()[kBlade] = 0;
   CHECK_NOTHROW(sorting::SortLiveEquipment(kBlade, kStrength));
   VS::Menu::container::containerData = &fixture.owner;
-  VS::Menu::container::containerItemCapacities[kBlade] =
+  VS::Menu::container::ContainerItemCapacities()[kBlade] =
       items::kContainerCapacities[kBlade];
   fixture.owner.items.blades[kLastBlade].strength = kPositive;
   fixture.owner.items.blades[0].strength = kNegative;

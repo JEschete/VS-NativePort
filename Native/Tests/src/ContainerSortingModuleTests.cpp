@@ -5,10 +5,10 @@
 
 #include <catch2/catch_test_macros.hpp>
 
-#include "Boot/OverlayReset.hpp"
 #include "Content/ModuleData.hpp"
 #include "Items/ContainerIndexingLiveFixture.hpp"
 #include "Menu/Container/ContainerSortingLive.hpp"
+#include "Menu/Framework/Program.hpp"
 
 namespace {
 namespace sorting = VS::Menu::container;
@@ -65,12 +65,13 @@ TEST_CASE(
   owner.indices.gems[1] = kLast;
   owner.indices.gems[2] = kLast;
   sorting::SortLiveEquipment(kGem, kStrength);
-  VS::Boot::ResetMenudStatics();
+  VS::Menu::Framework::EndProgramState(
+      VS::Menu::Framework::MenuProgram::kMenuD);
   CHECK(VS::Menu::container::containerData == &owner);
   CHECK(owner.indices.gems[0] == kLast);
   CHECK(owner.indices.gems[1] == kLast);
   CHECK(owner.indices.gems[2] == 1);
-  CHECK(VS::Menu::container::containerItemCapacities[kGem] == kLast);
+  CHECK(VS::Menu::container::ContainerItemCapacities()[kGem] == kLast);
   owner.items.gems[0].strength = kPositive;
   std::span(owner.items.gems).back().strength = kNegative;
   sorting::SortLiveEquipment(kGem, kStrength);

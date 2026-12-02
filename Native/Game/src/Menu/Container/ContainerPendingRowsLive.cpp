@@ -58,7 +58,7 @@ class LiveWorld final : public ContainerItemRowsWorld {
     return staged_.emplace(staged_owner_);
   }
   std::uint16_t Capacity(Items::ItemCategory category) override {
-    return containerItemCapacities[static_cast<std::size_t>(category)];
+    return ContainerItemCapacities()[static_cast<std::size_t>(category)];
   }
   std::span<const std::uint16_t> CaptureOrder(
       Items::ItemCategory category) override {
