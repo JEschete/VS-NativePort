@@ -46,7 +46,9 @@ TEST_CASE("weapon status details populate loadout and comparison fields",
   weapon.risk = 7;
 
   framework::EquipmentDetailsState state{};
-  const auto effects = status::PopulateWeaponStats(state, weapon, true);
+  framework::EquipmentDetailsDisplay display{};
+  const auto effects =
+      status::PopulateWeaponStats(state, display, weapon, true);
 
   CHECK(effects.enabled_pages == 7);
   CHECK(effects.dp_pp_bars == 0);
@@ -54,7 +56,8 @@ TEST_CASE("weapon status details populate loadout and comparison fields",
   CHECK((state.stats[0] == 1 && state.stats[8] == 11 && state.stats[16] == 21 &&
          state.stats[24] == 31 && state.stats[32] == -1 &&
          state.stats[36] == 5 && state.stats[63] == 1));
-  CHECK((state.current_dp == 3 && state.max_dp == 5 && state.current_pp == 17));
+  CHECK((display.current_dp == 3 && display.max_dp == 5 &&
+         display.current_pp == 17));
   CHECK((state.primary[0] == 61 && state.primary[4] == 71));
   CHECK((state.range_risk[0] == 6 && state.range_risk[1] == 7));
 }
@@ -63,14 +66,16 @@ TEST_CASE("empty weapon resets stats but keeps its range panel enabled",
           "[equipment-stat-details]") {
   items::WeaponLoadout weapon{};
   framework::EquipmentDetailsState state{};
+  framework::EquipmentDetailsDisplay display{};
   state.stats.fill(99);
 
-  const auto effects = status::PopulateWeaponStats(state, weapon, false);
+  const auto effects =
+      status::PopulateWeaponStats(state, display, weapon, false);
 
   CHECK(effects.enabled_pages == 7);
   CHECK(state.subtype == framework::equipment_subtype::kWeapon);
   CHECK((state.stats[0] == 0 && state.stats[63] == 0));
-  CHECK(state.current_dp == 0);
+  CHECK(display.current_dp == 0);
   CHECK(state.primary[3] == 1);
   CHECK(state.range_risk[3] == 1);
 }
@@ -92,14 +97,16 @@ TEST_CASE("shield details preserve byte type values and equipped status",
                        .base_agility = 15};
 
   framework::EquipmentDetailsState state{};
-  const auto effects = status::PopulateShieldStats(state, shield, true);
+  framework::EquipmentDetailsDisplay display{};
+  const auto effects =
+      status::PopulateShieldStats(state, display, shield, true);
 
   CHECK(effects.enabled_pages == 7);
   CHECK(state.subtype == framework::equipment_subtype::kShield);
   CHECK(state.stats[32] == 255);
   CHECK(state.stats[63] == 1);
-  CHECK(state.current_dp == 1);
-  CHECK(state.max_pp == 9);
+  CHECK(display.current_dp == 1);
+  CHECK(display.max_pp == 9);
   CHECK(state.primary[2] == 14);
   CHECK(state.primary[6] == 15);
 }
@@ -119,14 +126,15 @@ TEST_CASE("armor detail marks the equipped limb and keeps four type values",
                       .base_agility = 17};
 
   framework::EquipmentDetailsState state{};
-  const auto effects = status::PopulateArmorStats(state, armor, true);
+  framework::EquipmentDetailsDisplay display{};
+  const auto effects = status::PopulateArmorStats(state, display, armor, true);
 
   CHECK(effects.enabled_pages == 7);
   CHECK(state.subtype == framework::equipment_subtype::kArmor);
   CHECK((state.stats[32] == 0x1001 && state.stats[35] == 0x1004));
   CHECK(state.stats[63] == 1);
-  CHECK(state.current_dp == 2);
-  CHECK(state.current_pp == 0);
+  CHECK(display.current_dp == 2);
+  CHECK(display.current_pp == 0);
   CHECK(state.primary[4] == 15);
 }
 
@@ -142,8 +150,10 @@ TEST_CASE("accessory status copies only its four type values",
   accessory.current_agility = 33;
 
   framework::EquipmentDetailsState state{};
+  framework::EquipmentDetailsDisplay display{};
   state.stats.fill(99);
-  const auto effects = status::PopulateAccessoryStats(state, accessory);
+  const auto effects =
+      status::PopulateAccessoryStats(state, display, accessory);
   const std::array<std::int16_t, 16> expected_types{1, 2, 3, 4, 0, 0, 0, 0,
                                                     0, 0, 0, 0, 0, 0, 0, 0};
 
@@ -169,16 +179,18 @@ TEST_CASE("blade details set range, Risk, DP, PP, and bars",
   blade.cost = 25;
 
   framework::EquipmentDetailsState state{};
+  framework::EquipmentDetailsDisplay display{};
   state.stats.fill(77);
-  const auto effects = status::PopulateBladeStats(state, blade, 26, 27);
+  const auto effects =
+      status::PopulateBladeStats(state, display, blade, 26, 27);
 
   CHECK((effects.enabled_pages == 3 && effects.dp_pp_bars == 11));
   CHECK(state.subtype == framework::equipment_subtype::kBlade);
   CHECK(
       (state.stats[0] == -1 && state.stats[8] == -1 && state.stats[16] == -11));
   CHECK(state.stats[32] == 77);
-  CHECK((state.current_dp == 1 && state.max_dp == 2 && state.current_pp == 26 &&
-         state.max_pp == 27));
+  CHECK((display.current_dp == 1 && display.max_dp == 2 &&
+         display.current_pp == 26 && display.max_pp == 27));
   CHECK(state.primary[0] == 21);
   CHECK((state.range_risk[0] == 24 && state.range_risk[1] == 25));
 }

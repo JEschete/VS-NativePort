@@ -3,14 +3,14 @@
 
 #include "Items/ItemRecords.hpp"
 
-// Binds the equipment details (EquipmentDetails.hpp) to the variables the
-// copied menus share (EquipmentDetailsLiveState.hpp), the item tables and texts
-// (ItemRowsLive.hpp), Ashley's equipment, the battle actors, the controller,
-// the menu rows and the frame's ordering tables, in the shapes the copied
-// menus call. Each entry loads the shared variables into the typed state,
-// runs the typed function and stores them back. A reference outside the bound
-// table, a missing actor or loadout and a draw outside the frame's table are
-// refused and reported.
+// Binds the equipment details (EquipmentDetails.hpp) to the session's details
+// (EquipmentDetailsLiveState.hpp), the screen's MAINMENU.PRG display state,
+// the item tables and texts (ItemRowsLive.hpp), Ashley's equipment, the
+// battle actors, the controller, the menu rows and the frame's ordering
+// tables, in the shapes the copied menus call. Each entry runs the typed
+// function over the session's details and the display state. A reference
+// outside the bound table, a missing actor or loadout and a draw outside the
+// frame's table are refused and reported.
 namespace VS::Menu::Framework {
 // MAINMENU.PRG 2D10.c: the stats of the 1-based item of each table.
 void ResetLiveEquipmentStats();

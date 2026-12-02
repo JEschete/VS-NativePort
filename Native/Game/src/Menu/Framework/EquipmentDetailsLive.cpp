@@ -1,9 +1,9 @@
 // Hand-maintained (tools/port/owned.csv).
-// Live binding for the equipment details (EquipmentDetails.hpp): defines the
-// variables the copied menus share (EquipmentDetailsLiveState.hpp) and the
-// screen's statics, and implements the host over the item rows' host,
-// Ashley's equipment, the battle actors, the controller, the menu rows and the
-// frame's ordering tables.
+// Live binding for the equipment details (EquipmentDetails.hpp): owns the
+// session's details (EquipmentDetailsLiveState.hpp) and the screen's display
+// state, and implements the host over the item rows' host, Ashley's
+// equipment, the battle actors, the controller, the menu rows and the frame's
+// ordering tables.
 #include "Menu/Framework/EquipmentDetailsLive.hpp"
 
 #include <algorithm>
@@ -46,58 +46,24 @@ constexpr std::size_t kArmorStatsLimbCount = 5;
 constexpr int kPageSoundGroup = 14;
 constexpr int kPageSoundEffect = 0x7E;
 
-// The screen's variables between calls, MAINMENU.PRG program state: the
-// shared ones are reloaded from EquipmentDetailsLiveState.hpp around each
-// call; the rest, with the status view tables, were module statics, which its
-// reload restores (Program.hpp).
+// The details the menus fill and read, kept for the session like the
+// MAINMENU.PRG variables they replace.
+EquipmentDetailsState sessionDetails;
+
+// The screen's cursor, panels and bars with the status view tables, which
+// were module statics: MAINMENU.PRG program state, which its reload restores
+// (Program.hpp).
 struct DetailsProgramState {
   static constexpr ProgramSet kPrograms{MenuProgram::kMainMenu};
-  EquipmentDetailsState state;
+  EquipmentDetailsDisplay display;
 };
 
-[[nodiscard]] EquipmentDetailsState& LiveDetailsState() {
-  return ProgramState<DetailsProgramState>().state;
+[[nodiscard]] EquipmentDetailsDisplay& LiveDetailsDisplay() {
+  return ProgramState<DetailsProgramState>().display;
 }
 
 void Warn(std::string_view what) {
   VS::Core::LogWarn("menu.framework", "equipment details: {}", what);
-}
-
-[[nodiscard]] std::uint8_t Byte(char value) {
-  return static_cast<std::uint8_t>(value);
-}
-
-void Load() {
-  auto& state = LiveDetailsState();
-  std::ranges::copy(equipmentStats, state.stats.begin());
-  std::ranges::copy(strIntAgi, state.primary.begin());
-  std::ranges::transform(rangeRiskData, state.range_risk.begin(), Byte);
-  std::ranges::copy(comparisonStatDeltas, state.comparison_deltas.begin());
-  std::ranges::copy(comparisonStatTotals, state.comparison_totals.begin());
-  std::ranges::copy(comparisonAccessoryStats,
-                    state.comparison_accessory.begin());
-  state.subtype = Byte(equipmentSubtype);
-  state.item = Byte(currentStatusViewItem);
-  state.enabled_pages = Byte(enabledStatPages);
-  state.page = Byte(itemStatPage);
-  state.selected = selectedStatusViewElement;
-}
-
-void Store() {
-  const auto& state = LiveDetailsState();
-  std::ranges::copy(state.stats, equipmentStats);
-  std::ranges::copy(state.primary, strIntAgi);
-  std::ranges::transform(
-      state.range_risk, rangeRiskData,
-      [](std::uint8_t value) { return static_cast<char>(value); });
-  std::ranges::copy(state.comparison_deltas, comparisonStatDeltas);
-  std::ranges::copy(state.comparison_totals, comparisonStatTotals);
-  std::ranges::copy(state.comparison_accessory, comparisonAccessoryStats);
-  equipmentSubtype = static_cast<char>(state.subtype);
-  currentStatusViewItem = static_cast<char>(state.item);
-  enabledStatPages = static_cast<char>(state.enabled_pages);
-  itemStatPage = static_cast<char>(state.page);
-  selectedStatusViewElement = state.selected;
 }
 
 // Ashley's statistics; null before they are loaded.
@@ -309,20 +275,23 @@ class LiveEquipmentDetailsHost final : public EquipmentDetailsHost {
   std::optional<Render::LivePacketQueue> queue_;
 };
 
-// Runs `body` over the loaded state and the Live host, then stores the state.
+// Runs `body` over the session's details, the screen's display and the Live
+// host.
 template <typename Body>
 void LiveCall(Body body) {
-  Load();
   LiveEquipmentDetailsHost host;
-  EquipmentDetailsContext ctx{.state = LiveDetailsState(), .host = host};
+  EquipmentDetailsContext ctx{
+      .state = sessionDetails, .display = LiveDetailsDisplay(), .host = host};
   body(ctx);
-  Store();
 }
 }  // namespace
 
+EquipmentDetailsState& SessionEquipmentDetails() { return sessionDetails; }
+
 void ResetLiveEquipmentStats() {
-  LiveCall(
-      [](EquipmentDetailsContext& ctx) { ResetEquipmentStats(ctx.state); });
+  LiveCall([](EquipmentDetailsContext& ctx) {
+    ResetEquipmentStats(ctx.state, ctx.display);
+  });
 }
 
 void SetLiveWeaponStats(int weapon_index) {
@@ -415,7 +384,7 @@ void UpdateLivePrimaryStatPanel(int animate) {
 
 void SetLiveDpPp(int current_dp, int max_dp, int current_pp, int max_pp) {
   LiveCall([&](EquipmentDetailsContext& ctx) {
-    SetDpPp(ctx.state, {current_dp, max_dp, current_pp, max_pp});
+    SetDpPp(ctx.display, {current_dp, max_dp, current_pp, max_pp});
   });
 }
 
@@ -432,8 +401,8 @@ void PopulateLiveWeaponStats(const VS::Items::WeaponLoadout* weapon) {
   const VS::Battle::ActorStats* const ashley = AshleyStats();
   const bool equipped = ashley != nullptr && weapon == &ashley->weapon;
   LiveCall([&](EquipmentDetailsContext& ctx) {
-    const auto effects =
-        VS::Menu::Status::PopulateWeaponStats(ctx.state, *weapon, equipped);
+    const auto effects = VS::Menu::Status::PopulateWeaponStats(
+        ctx.state, ctx.display, *weapon, equipped);
     SetEnabledStatPages(ctx, effects.enabled_pages);
   });
 }
@@ -446,8 +415,8 @@ void PopulateLiveShieldStats(const VS::Items::ShieldLoadout* shield) {
   const VS::Battle::ActorStats* const ashley = AshleyStats();
   const bool equipped = ashley != nullptr && shield == &ashley->shield;
   LiveCall([&](EquipmentDetailsContext& ctx) {
-    const auto effects =
-        VS::Menu::Status::PopulateShieldStats(ctx.state, *shield, equipped);
+    const auto effects = VS::Menu::Status::PopulateShieldStats(
+        ctx.state, ctx.display, *shield, equipped);
     SetEnabledStatPages(ctx, effects.enabled_pages);
   });
 }
@@ -465,8 +434,8 @@ void PopulateLiveArmorStats(const VS::Items::ArmorLoadout* armor) {
     }
   }
   LiveCall([&](EquipmentDetailsContext& ctx) {
-    const auto effects =
-        VS::Menu::Status::PopulateArmorStats(ctx.state, *armor, equipped);
+    const auto effects = VS::Menu::Status::PopulateArmorStats(
+        ctx.state, ctx.display, *armor, equipped);
     SetEnabledStatPages(ctx, effects.enabled_pages);
   });
 }
@@ -478,8 +447,8 @@ void PopulateLiveAccessoryStats(
     return;
   }
   LiveCall([&](EquipmentDetailsContext& ctx) {
-    const auto effects =
-        VS::Menu::Status::PopulateAccessoryStats(ctx.state, *accessory);
+    const auto effects = VS::Menu::Status::PopulateAccessoryStats(
+        ctx.state, ctx.display, *accessory);
     SetEnabledStatPages(ctx, effects.enabled_pages);
   });
 }
@@ -491,7 +460,8 @@ void PopulateLiveBladeStats(const VS::Items::WeaponLoadout* weapon) {
   }
   LiveCall([&](EquipmentDetailsContext& ctx) {
     const auto effects = VS::Menu::Status::PopulateBladeStats(
-        ctx.state, weapon->blade, weapon->current_pp, weapon->max_pp);
+        ctx.state, ctx.display, weapon->blade, weapon->current_pp,
+        weapon->max_pp);
     SetEnabledStatPages(ctx, effects.enabled_pages);
     UpdateDpPpBars(ctx, effects.dp_pp_bars);
   });
@@ -524,28 +494,16 @@ void PopulateLiveGemStats(const VS::Items::EquipmentPart* gem) {
 // decomp: vs_mainMenu_statusViewCursorPositions (MENU/MAINMENU.PRG
 // src/MENU/MAINMENU.PRG/2D10.c:832): the module image values.
 StatusViewCursorPositions& StatusViewCursorTable() {
-  return LiveDetailsState().cursor_positions;
+  return LiveDetailsDisplay().cursor_positions;
 }
 
 // decomp: vs_mainMenu_statusViewNavigationMap (MENU/MAINMENU.PRG
 // src/MENU/MAINMENU.PRG/2D10.c:825): the module image values.
 StatusViewNavigation& StatusViewNavigationTable() {
-  return LiveDetailsState().navigation;
+  return LiveDetailsDisplay().navigation;
 }
 }  // namespace VS::Menu::Framework
 
-// decomp: D_80102488 (MENU/MAINMENU.PRG src/MENU/MAINMENU.PRG/58EC.c:36)
-std::int16_t VS::Menu::Framework::comparisonStatDeltas
-    [VS::Menu::Framework::kComparisonStatCount];
-// decomp: D_80102490 (MENU/MAINMENU.PRG src/MENU/MAINMENU.PRG/58EC.c:39)
-std::int16_t VS::Menu::Framework::comparisonStatTotals
-    [VS::Menu::Framework::kComparisonStatCount];
-// decomp: D_80102498 (MENU/MAINMENU.PRG src/MENU/MAINMENU.PRG/58EC.c:42)
-std::int16_t VS::Menu::Framework::comparisonAccessoryStats
-    [VS::Menu::Framework::kComparisonStatCount];
-// decomp: rangeRiskData (MENU/MAINMENU.PRG src/MENU/MAINMENU.PRG/58EC.c:33; was
-// _rangeRiskData)
-char VS::Menu::Framework::rangeRiskData[VS::Menu::Framework::kRangeRiskBytes];
 // decomp: vs_mainMenu_weapons .. vs_mainMenu_gems (MENU/MAINMENU.PRG)
 VS::Items::InventoryWeapon* VS::Menu::Framework::weapons;
 VS::Items::InventoryBlade* VS::Menu::Framework::blades;
@@ -553,19 +511,3 @@ VS::Items::InventoryGrip* VS::Menu::Framework::grips;
 VS::Items::InventoryShield* VS::Menu::Framework::shields;
 VS::Items::InventoryArmor* VS::Menu::Framework::armor;
 VS::Items::InventoryGem* VS::Menu::Framework::gems;
-// decomp: vs_mainMenu_currentStatusViewItem (MENU/MAINMENU.PRG)
-char VS::Menu::Framework::currentStatusViewItem;
-// decomp: vs_mainMenu_enabledStatPages (MENU/MAINMENU.PRG)
-char VS::Menu::Framework::enabledStatPages;
-// decomp: vs_mainMenu_equipmentStats (MENU/MAINMENU.PRG)
-std::int16_t VS::Menu::Framework::equipmentStats
-    [VS::Menu::Framework::kEquipmentStatCount];
-// decomp: vs_mainMenu_equipmentSubtype (MENU/MAINMENU.PRG)
-char VS::Menu::Framework::equipmentSubtype;
-// decomp: vs_mainMenu_itemStatPage (MENU/MAINMENU.PRG)
-char VS::Menu::Framework::itemStatPage;
-// decomp: vs_mainMenu_selectedStatusViewElement (MENU/MAINMENU.PRG)
-std::uint8_t VS::Menu::Framework::selectedStatusViewElement;
-// decomp: vs_mainMenu_strIntAgi (MENU/MAINMENU.PRG)
-std::int16_t
-    VS::Menu::Framework::strIntAgi[VS::Menu::Framework::kPrimaryStatCount];

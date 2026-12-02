@@ -302,8 +302,8 @@ struct Fixture {
       st::statusStrings};
   ArrayRestore<std::uint16_t, std::size(VS::Battle::statusStrings)>
       saved_battle_text{VS::Battle::statusStrings.data()};
-  ArrayRestore<int16_t, fw::kEquipmentStatCount> saved_stats{
-      VS::Menu::Framework::equipmentStats};
+  ValueRestore<fw::EquipmentDetailsState> saved_details{
+      fw::SessionEquipmentDetails()};
   ArrayRestore<std::uint8_t, std::size(VS::Menu::Framework::animationIndices)>
       saved_animation{VS::Menu::Framework::animationIndices};
   std::vector<std::byte> arena = std::vector<std::byte>(kArenaBytes);

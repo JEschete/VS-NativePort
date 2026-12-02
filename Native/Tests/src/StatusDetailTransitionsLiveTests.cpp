@@ -106,10 +106,11 @@ TEST_CASE("Status title module entry creates real category and equipment rows",
 TEST_CASE("Status initialization module entry binds actual stat page ownership",
           "[status-transitions-live][F02671]") {
   LiveTransitionFixture fixture;
-  VS::Menu::Framework::enabledStatPages = 0;
+  VS::Menu::Framework::SessionEquipmentDetails().enabled_pages = 0;
   ModuleEntry(0x80104C0C, &status::InitializeLiveDetailPanel)(1, 5);
-  CHECK(VS::Menu::Framework::enabledStatPages == 5);
-  CHECK(VS::Menu::Framework::itemStatPage == fw::stat_page::kClass);
+  CHECK(VS::Menu::Framework::SessionEquipmentDetails().enabled_pages == 5);
+  CHECK(VS::Menu::Framework::SessionEquipmentDetails().page ==
+        fw::stat_page::kClass);
   CHECK(fw::LiveMenuRow(32).row_icon == 27);
   CHECK(fw::LiveMenuRow(11).target0 == 18);
   CHECK(VS::Menu::Framework::SessionWorkspace().strings.data() ==

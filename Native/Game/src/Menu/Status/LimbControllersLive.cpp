@@ -436,12 +436,12 @@ void LivePopulateSelectedLimbDefense() {
   }
   const LimbStats* const limb = *selected;
   LiveSelection host;
-  Report(
-      "PopulateSelectedLimbDefense",
-      PopulateSelectedLimbDefense(StatusScreen().selected_element,
-                                  {.affinities = std::span(limb->affinities),
-                                   .damage_types = std::span(limb->types)},
-                                  VS::Menu::Framework::equipmentStats, host));
+  Report("PopulateSelectedLimbDefense",
+         PopulateSelectedLimbDefense(
+             StatusScreen().selected_element,
+             {.affinities = std::span(limb->affinities),
+              .damage_types = std::span(limb->types)},
+             VS::Menu::Framework::SessionEquipmentDetails().stats, host));
 }
 
 const LimbPanelState& LiveLimbPanelControllerState() {

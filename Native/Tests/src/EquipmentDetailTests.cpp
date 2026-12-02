@@ -43,32 +43,15 @@ using VS::Legacy::P_TAG;
 namespace menu8_rename = VS::Content::text::menu8_prg::rename;
 
 namespace {
-static_assert(sizeof VS::Menu::Framework::comparisonStatTotals == 8);
-
 struct ComparisonFixture {
   VS::Battle::Actor* saved_actor = VS::Battle::actors[0];
   VS::Battle::Actor actor{};
   VS::Battle::ActorStats stats{};
-  std::array<int16_t, 4> saved_deltas{};
-  std::array<unsigned char, 8> saved_totals{};
-  std::array<int16_t, 4> saved_accessory{};
-  std::array<int16_t, 8> saved_primary{};
-  std::array<char, 8> saved_range{};
-  char saved_subtype = VS::Menu::Framework::equipmentSubtype;
+  VS::Menu::Framework::EquipmentDetailsState saved_details =
+      VS::Menu::Framework::SessionEquipmentDetails();
 
   ComparisonFixture() {
-    std::copy_n(VS::Menu::Framework::comparisonStatDeltas, saved_deltas.size(),
-                saved_deltas.begin());
-    std::memcpy(saved_totals.data(), VS::Menu::Framework::comparisonStatTotals,
-                sizeof saved_totals);
-    std::copy_n(VS::Menu::Framework::comparisonAccessoryStats,
-                saved_accessory.size(), saved_accessory.begin());
-    std::copy_n(VS::Menu::Framework::strIntAgi, saved_primary.size(),
-                saved_primary.begin());
-    std::copy_n(VS::Menu::Framework::rangeRiskData, saved_range.size(),
-                saved_range.begin());
-    std::memset(VS::Menu::Framework::comparisonStatTotals, 0,
-                sizeof saved_totals);
+    VS::Menu::Framework::SessionEquipmentDetails().comparison_totals.fill(0);
     stats.strength = stats.intelligence = stats.agility = 100;
     stats.total_strength = stats.total_intelligence = stats.total_agility = 100;
     stats.accessory.current_intelligence = 1;
@@ -78,17 +61,7 @@ struct ComparisonFixture {
 
   ~ComparisonFixture() {
     VS::Battle::actors[0] = saved_actor;
-    std::copy(saved_deltas.begin(), saved_deltas.end(),
-              VS::Menu::Framework::comparisonStatDeltas);
-    std::memcpy(VS::Menu::Framework::comparisonStatTotals, saved_totals.data(),
-                sizeof saved_totals);
-    std::copy(saved_accessory.begin(), saved_accessory.end(),
-              VS::Menu::Framework::comparisonAccessoryStats);
-    std::copy(saved_primary.begin(), saved_primary.end(),
-              VS::Menu::Framework::strIntAgi);
-    std::copy(saved_range.begin(), saved_range.end(),
-              VS::Menu::Framework::rangeRiskData);
-    VS::Menu::Framework::equipmentSubtype = saved_subtype;
+    VS::Menu::Framework::SessionEquipmentDetails() = saved_details;
   }
 };
 
@@ -98,21 +71,18 @@ struct EquipmentFixture {
   void* saved_ordering = VS::Render::legacyOrderingTables[0];
   int saved_framebuffer = VS::Render::frameBuf;
   VS::Render::FontStyle saved_style = VS::Render::LiveFontStyle();
-  char saved_page = VS::Menu::Framework::itemStatPage;
-  char saved_pages = VS::Menu::Framework::enabledStatPages;
-  char saved_subtype = VS::Menu::Framework::equipmentSubtype;
-  std::array<int16_t, 64> saved_stats{};
+  VS::Menu::Framework::EquipmentDetailsState saved_details =
+      VS::Menu::Framework::SessionEquipmentDetails();
   std::vector<std::uint32_t> storage =
       std::vector<std::uint32_t>(0x20000 / 4 + 2, 0xDEADBEEF);
   std::array<std::uint32_t, 32> ordering{};
 
   explicit EquipmentFixture(int page) {
-    std::copy_n(VS::Menu::Framework::equipmentStats, saved_stats.size(),
-                saved_stats.begin());
-    std::fill_n(VS::Menu::Framework::equipmentStats, saved_stats.size(), 0);
-    VS::Menu::Framework::itemStatPage = static_cast<char>(page);
-    VS::Menu::Framework::enabledStatPages = 7;
-    VS::Menu::Framework::equipmentSubtype = 0;
+    auto& details = VS::Menu::Framework::SessionEquipmentDetails();
+    details.stats.fill(0);
+    details.page = static_cast<std::uint8_t>(page);
+    details.enabled_pages = 7;
+    details.subtype = 0;
     VS::Render::frameBuf = 0;
     VS::Render::legacyPrimitiveBuffers[0] = storage.data() + 1;
     VS::Render::FrameScratchpad().primitive_cursor = storage.data() + 1;
@@ -124,11 +94,7 @@ struct EquipmentFixture {
   }
 
   ~EquipmentFixture() {
-    std::copy(saved_stats.begin(), saved_stats.end(),
-              VS::Menu::Framework::equipmentStats);
-    VS::Menu::Framework::itemStatPage = saved_page;
-    VS::Menu::Framework::enabledStatPages = saved_pages;
-    VS::Menu::Framework::equipmentSubtype = saved_subtype;
+    VS::Menu::Framework::SessionEquipmentDetails() = saved_details;
     VS::Render::FrameScratchpad() = saved_frame;
     VS::Render::legacyPrimitiveBuffers[0] = saved_buffer;
     VS::Render::legacyOrderingTables[0] = saved_ordering;
@@ -336,18 +302,17 @@ TEST_CASE(
   fixture.stats.strength = fixture.stats.intelligence = fixture.stats.agility =
       static_cast<int16_t>(100 + modifier);
   VS::Menu::Framework::SetLiveActorComparisonStats(mode);
-  std::array<int16_t, 4> totals{};
-  std::memcpy(totals.data(), VS::Menu::Framework::comparisonStatTotals,
-              sizeof totals);
+  const auto& details = VS::Menu::Framework::SessionEquipmentDetails();
+  const std::array<int16_t, 4> totals = details.comparison_totals;
   const int16_t expected =
       static_cast<int16_t>(modifier + (mode == 0 ? 0 : 100));
   const int16_t expected_total = mode == 0 ? 0 : 100;
   const std::array<int16_t, 4> expected_totals{expected_total, expected_total,
                                                expected_total, 0};
   CHECK(totals == expected_totals);
-  CHECK(VS::Menu::Framework::comparisonStatDeltas[0] == expected);
-  CHECK(VS::Menu::Framework::comparisonStatDeltas[1] == expected);
-  CHECK(VS::Menu::Framework::comparisonStatDeltas[2] == expected);
+  CHECK(details.comparison_deltas[0] == expected);
+  CHECK(details.comparison_deltas[1] == expected);
+  CHECK(details.comparison_deltas[2] == expected);
   CHECK(fixture.stats.strength == 100 + modifier);
 }
 
@@ -360,11 +325,12 @@ TEST_CASE("Primary comparison columns apply actor and accessory values once",
       static_cast<int16_t>(100 + modifier);
   VS::Menu::Framework::SetLiveActorComparisonStats(weapon ? 16 : 0);
   if (weapon) VS::Menu::Framework::SetLivePrimaryStats(10, 1, -4, 1);
+  const auto& details = VS::Menu::Framework::SessionEquipmentDetails();
   std::array<int, 3> equipped{};
   for (size_t index = 0; index < equipped.size(); ++index) {
-    equipped[index] = VS::Menu::Framework::strIntAgi[index] +
-                      VS::Menu::Framework::comparisonStatDeltas[index] +
-                      VS::Menu::Framework::comparisonAccessoryStats[index];
+    equipped[index] = details.primary[index] +
+                      details.comparison_deltas[index] +
+                      details.comparison_accessory[index];
   }
   const std::array<int, 3> expected =
       weapon ? std::array{110 + modifier, 102 + modifier, 96 + modifier}

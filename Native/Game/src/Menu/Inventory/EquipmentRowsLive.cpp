@@ -222,12 +222,11 @@ class LiveAccessoryHost final : public AccessoryPreviewHost {
     return stats;
   }
   void StoreStatColumns(const AccessoryStatColumns& columns) override {
+    auto& stats = Framework::SessionEquipmentDetails().stats;
     for (std::size_t i = 0; i < kAccessoryStatColumn; ++i) {
-      VS::Menu::Framework::equipmentStats[i] = columns.classes[i];
-      VS::Menu::Framework::equipmentStats[i + kAccessoryStatColumn] =
-          columns.affinities[i];
-      VS::Menu::Framework::equipmentStats[i + 2 * kAccessoryStatColumn] =
-          columns.types[i];
+      stats[i] = columns.classes[i];
+      stats[i + kAccessoryStatColumn] = columns.affinities[i];
+      stats[i + 2 * kAccessoryStatColumn] = columns.types[i];
     }
   }
   void SetPrimaryStats(std::int32_t strength, std::int32_t intelligence,
@@ -235,8 +234,9 @@ class LiveAccessoryHost final : public AccessoryPreviewHost {
     Framework::SetLivePrimaryStats(strength, intelligence, agility, known);
   }
   void SetStatusItem(std::uint8_t subtype, std::uint8_t item) override {
-    VS::Menu::Framework::equipmentSubtype = static_cast<char>(subtype);
-    VS::Menu::Framework::currentStatusViewItem = static_cast<char>(item);
+    auto& details = Framework::SessionEquipmentDetails();
+    details.subtype = subtype;
+    details.item = item;
   }
   void SetStatPages(std::int32_t pages) override {
     Framework::SetLiveEnabledStatPages(pages);

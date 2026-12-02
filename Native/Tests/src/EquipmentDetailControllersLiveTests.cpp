@@ -21,9 +21,9 @@ TEST_CASE("F02575 live initialization uses production weapon stats and layout",
   LiveFixture fixture;
   fixture.AddWeapon();
   fixture.Open(inventory::UpdateLiveWeaponDetails);
-  CHECK(VS::Menu::Framework::equipmentSubtype == 1);
-  CHECK(VS::Menu::Framework::currentStatusViewItem == 1);
-  CHECK(VS::Menu::Framework::enabledStatPages == 7);
+  CHECK(VS::Menu::Framework::SessionEquipmentDetails().subtype == 1);
+  CHECK(VS::Menu::Framework::SessionEquipmentDetails().item == 1);
+  CHECK(VS::Menu::Framework::SessionEquipmentDetails().enabled_pages == 7);
   CHECK(fixture.rows[31].target0 == 16);
   CHECK(fixture.rows[20].target0 == 18);
   CHECK(VS::Menu::Inventory::AshleyPreview().y_offset == 5);
@@ -49,12 +49,12 @@ TEST_CASE("F02576 live blade stats retain sign and class affinity-only pages",
   LiveFixture fixture;
   fixture.AddParts();
   fixture.Open(inventory::UpdateLiveBladeDetails);
-  CHECK(VS::Menu::Framework::currentStatusViewItem == 16);
-  CHECK(VS::Menu::Framework::enabledStatPages == 3);
-  CHECK(VS::Menu::Framework::equipmentSubtype == 2);
-  CHECK(VS::Menu::Framework::equipmentStats[0] == -3);
-  CHECK(VS::Menu::Framework::equipmentStats[16] == 4);
-  CHECK(VS::Menu::Framework::strIntAgi[0] == 9);
+  CHECK(VS::Menu::Framework::SessionEquipmentDetails().item == 16);
+  CHECK(VS::Menu::Framework::SessionEquipmentDetails().enabled_pages == 3);
+  CHECK(VS::Menu::Framework::SessionEquipmentDetails().subtype == 2);
+  CHECK(VS::Menu::Framework::SessionEquipmentDetails().stats[0] == -3);
+  CHECK(VS::Menu::Framework::SessionEquipmentDetails().stats[16] == 4);
+  CHECK(VS::Menu::Framework::SessionEquipmentDetails().primary[0] == 9);
 }
 
 TEST_CASE(
@@ -66,13 +66,13 @@ TEST_CASE(
   fixture.Wait(inventory::UpdateLiveBladeDetails);
   VS::Input::buttonRepeat = VS::Input::R1;
   CHECK(inventory::UpdateLiveBladeDetails(0) == 0);
-  CHECK(VS::Menu::Framework::currentStatusViewItem == 1);
+  CHECK(VS::Menu::Framework::SessionEquipmentDetails().item == 1);
   CHECK(VS::Menu::Framework::SessionMenuMemory()
             .inventory_cursors.positions[1]
             .page == 1);
   CHECK(fixture.rows[31].item_page == 2);
   CHECK(fixture.rows[20].selected == 1);
-  CHECK(VS::Menu::Framework::strIntAgi[0] == 7);
+  CHECK(VS::Menu::Framework::SessionEquipmentDetails().primary[0] == 7);
 }
 
 TEST_CASE("F02577 live grip stats are type-only without requiring gem owners",
@@ -81,11 +81,11 @@ TEST_CASE("F02577 live grip stats are type-only without requiring gem owners",
   fixture.AddParts();
   VS::Menu::Framework::gems = nullptr;
   fixture.Open(inventory::UpdateLiveGripDetails);
-  CHECK(VS::Menu::Framework::equipmentSubtype == 4);
-  CHECK(VS::Menu::Framework::enabledStatPages == 4);
-  CHECK(VS::Menu::Framework::equipmentStats[33] == -2);
-  CHECK(VS::Menu::Framework::strIntAgi[0] == 5);
-  CHECK(VS::Menu::Framework::currentStatusViewItem == 1);
+  CHECK(VS::Menu::Framework::SessionEquipmentDetails().subtype == 4);
+  CHECK(VS::Menu::Framework::SessionEquipmentDetails().enabled_pages == 4);
+  CHECK(VS::Menu::Framework::SessionEquipmentDetails().stats[33] == -2);
+  CHECK(VS::Menu::Framework::SessionEquipmentDetails().primary[0] == 5);
+  CHECK(VS::Menu::Framework::SessionEquipmentDetails().item == 1);
 }
 
 TEST_CASE(
@@ -141,8 +141,8 @@ TEST_CASE("F02578 live shield initializes exactly three gem rows",
   fixture.AddShield();
   fixture.Open(inventory::UpdateLiveShieldDetails);
   fixture.Wait(inventory::UpdateLiveShieldDetails, kShieldGemRows);
-  CHECK(VS::Menu::Framework::equipmentSubtype == 8);
-  CHECK(VS::Menu::Framework::enabledStatPages == 7);
+  CHECK(VS::Menu::Framework::SessionEquipmentDetails().subtype == 8);
+  CHECK(VS::Menu::Framework::SessionEquipmentDetails().enabled_pages == 7);
   CHECK(fixture.rows[11].unselectable == 1);
   CHECK(fixture.rows[12].unselectable == 1);
   CHECK(fixture.rows[13].unselectable == 1);

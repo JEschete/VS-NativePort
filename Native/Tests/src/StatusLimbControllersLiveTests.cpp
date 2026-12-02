@@ -48,23 +48,14 @@ struct LiveLimbFixture {
   ValueRestore<status::StatusScreenState> saved_screen{status::StatusScreen()};
   ValueRestore<std::uint8_t> saved_cursor{
       VS::Menu::Framework::SessionState().main_menu.cursor_color};
-  ValueRestore<char> saved_subtype{VS::Menu::Framework::equipmentSubtype};
+  ValueRestore<fw::EquipmentDetailsState> saved_details{
+      fw::SessionEquipmentDetails()};
   ValueRestore<std::span<char>> saved_buffer{
       VS::Menu::Framework::SessionWorkspace().strings};
   ValueRestore<VS::Menu::Framework::MenuMemory> saved_memory{
       VS::Menu::Framework::SessionMenuMemory()};
   ValueRestore<VS::Menu::StringContext> saved_context{
       VS::Battle::stringContext};
-  ArrayRestore<int16_t, fw::kEquipmentStatCount> saved_stats{
-      VS::Menu::Framework::equipmentStats};
-  ArrayRestore<int16_t, fw::kPrimaryStatCount> saved_primary{
-      VS::Menu::Framework::strIntAgi};
-  ArrayRestore<int16_t, fw::kComparisonStatCount> saved_deltas{
-      VS::Menu::Framework::comparisonStatDeltas};
-  ArrayRestore<int16_t, fw::kComparisonStatCount> saved_totals{
-      VS::Menu::Framework::comparisonStatTotals};
-  ArrayRestore<int16_t, fw::kComparisonStatCount> saved_accessory{
-      VS::Menu::Framework::comparisonAccessoryStats};
   ArrayRestore<VS::Menu::TextBoxState, std::size(VS::Menu::textBoxes)>
       saved_boxes{VS::Menu::textBoxes};
   ArrayRestore<std::uint16_t, std::size(status::statusStrings)>
@@ -264,15 +255,16 @@ TEST_CASE("F02681 Live writes the selected limb not the first limb",
   status::StatusScreen().selected_element = 4;
   fixture.stats.limbs[4].affinities[0] = -32768;
   fixture.stats.limbs[4].types[3] = -123;
-  std::ranges::fill(VS::Menu::Framework::equipmentStats, std::int16_t{444});
+  std::ranges::fill(VS::Menu::Framework::SessionEquipmentDetails().stats,
+                    std::int16_t{444});
   const auto refused = status::RefusedLiveLimbControllerCount();
   ModuleEntry(0x801063F8, &status::LivePopulateSelectedLimbDefense)();
   CHECK(status::RefusedLiveLimbControllerCount() == refused);
-  CHECK(VS::Menu::Framework::equipmentStats[15] == 444);
-  CHECK(VS::Menu::Framework::equipmentStats[16] == -32768);
-  CHECK(VS::Menu::Framework::equipmentStats[24] == -32768);
-  CHECK(VS::Menu::Framework::equipmentStats[35] == -123);
-  CHECK(VS::Menu::Framework::equipmentStats[36] == 444);
+  CHECK(VS::Menu::Framework::SessionEquipmentDetails().stats[15] == 444);
+  CHECK(VS::Menu::Framework::SessionEquipmentDetails().stats[16] == -32768);
+  CHECK(VS::Menu::Framework::SessionEquipmentDetails().stats[24] == -32768);
+  CHECK(VS::Menu::Framework::SessionEquipmentDetails().stats[35] == -123);
+  CHECK(VS::Menu::Framework::SessionEquipmentDetails().stats[36] == 444);
   CHECK(VS::Menu::Framework::SessionMenuMemory().limb_selection_and_dimming ==
         0x84);
 }

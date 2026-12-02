@@ -1433,6 +1433,7 @@ struct Snapshot {
                          bytes.begin() + kRowBytes);
     snapshot.sub_texts.push_back(fixture.Classify(row.sub_text));
   }
+  const fw::EquipmentDetailsState& details = fw::SessionEquipmentDetails();
   snapshot.scalars = {VS::Menu::Inventory::AshleyPreview().render_state,
                       VS::Menu::Inventory::itemCategoryIconsEnabled,
                       VS::Menu::Inventory::statusCommandState,
@@ -1444,19 +1445,19 @@ struct Snapshot {
                       VS::Menu::Inventory::itemsFirstRow,
                       fixture.Classify(VS::Menu::Inventory::itemsText),
                       VS::Content::objectDataLoadStep,
-                      VS::Menu::Framework::enabledStatPages,
-                      VS::Menu::Framework::itemStatPage,
-                      VS::Menu::Framework::equipmentSubtype,
-                      VS::Menu::Framework::currentStatusViewItem,
+                      details.enabled_pages,
+                      details.page,
+                      details.subtype,
+                      details.item,
                       fw::LiveHighlightedRow()};
   const auto append = [&snapshot](std::span<const std::int16_t> values) {
     snapshot.panels.insert(snapshot.panels.end(), values.begin(), values.end());
   };
-  append(VS::Menu::Framework::equipmentStats);
-  append(VS::Menu::Framework::strIntAgi);
-  append(VS::Menu::Framework::comparisonStatDeltas);
-  append(VS::Menu::Framework::comparisonStatTotals);
-  append(VS::Menu::Framework::comparisonAccessoryStats);
+  append(details.stats);
+  append(details.primary);
+  append(details.comparison_deltas);
+  append(details.comparison_totals);
+  append(details.comparison_accessory);
   const auto heap = std::span(
       reinterpret_cast<const std::uint8_t*>(fixture.heap_bytes.data()),
       fixture.heap_bytes.size());
@@ -1711,7 +1712,7 @@ TEST_CASE("Live equipment menus refuse slots, parts and rows outside",
   MenusFixture fixture;
   fixture.AddEquipment();
   const std::uint64_t before = inv::LiveEquipmentMenusRefusalCount();
-  const char pages = VS::Menu::Framework::enabledStatPages;
+  const std::uint8_t pages = fw::SessionEquipmentDetails().enabled_pages;
   VS::Items::inventoryIndices.armor[0] = 17;
   CHECK(inv::UpdateLiveArmorMenu(1) == 0);
   CHECK(inv::UpdateLiveAccessoryMenu(1) == 0);
@@ -1719,7 +1720,7 @@ TEST_CASE("Live equipment menus refuse slots, parts and rows outside",
   CHECK(inv::DispatchLiveEquipmentMenu(9) == 0);
   CHECK(inv::DispatchLiveEquipmentMenu(-1) == 0);
   CHECK(inv::LiveEquipmentMenusRefusalCount() == before + 5);
-  CHECK(VS::Menu::Framework::enabledStatPages == pages);
+  CHECK(VS::Menu::Framework::SessionEquipmentDetails().enabled_pages == pages);
 }
 
 TEST_CASE("Live equipment menu reset forgets the open slot menu",

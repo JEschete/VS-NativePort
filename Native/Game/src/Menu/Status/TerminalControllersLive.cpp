@@ -16,6 +16,7 @@
 #include "Input/ControllerLiveState.hpp"
 #include "Input/Settings.hpp"
 #include "Menu/Framework/ActorPreviewLive.hpp"
+#include "Menu/Framework/EquipmentDetailsLiveState.hpp"
 #include "Menu/Framework/ItemRows.hpp"
 #include "Menu/Framework/ItemRowsLiveState.hpp"
 #include "Menu/Framework/Program.hpp"
@@ -91,9 +92,9 @@ TerminalFrame LoadFrame() {
       .cursor_color =
           VS::Menu::Framework::SessionState().main_menu.cursor_color,
       .freeze_tabs = VS::Menu::Inventory::FreezeTabArrows(),
-      .stat_page = static_cast<std::uint8_t>(VS::Menu::Framework::itemStatPage),
+      .stat_page = VS::Menu::Framework::SessionEquipmentDetails().page,
       .enabled_pages =
-          static_cast<std::uint8_t>(VS::Menu::Framework::enabledStatPages),
+          VS::Menu::Framework::SessionEquipmentDetails().enabled_pages,
       .selected_equipment =
           VS::Menu::Framework::SessionMenuMemory().selected_equipment,
       .cursor_memory =
@@ -141,9 +142,9 @@ void StoreFrame(const TerminalFrame& frame) {
   VS::Menu::Framework::SessionState().main_menu.cursor_color =
       frame.cursor_color;
   VS::Menu::Inventory::FreezeTabArrows() = frame.freeze_tabs;
-  VS::Menu::Framework::itemStatPage = static_cast<char>(frame.stat_page);
-  VS::Menu::Framework::enabledStatPages =
-      static_cast<char>(frame.enabled_pages);
+  VS::Menu::Framework::SessionEquipmentDetails().page = frame.stat_page;
+  VS::Menu::Framework::SessionEquipmentDetails().enabled_pages =
+      frame.enabled_pages;
   VS::Menu::Framework::SessionMenuMemory().selected_equipment =
       frame.selected_equipment;
   VS::Input::settings.cursor_memory = static_cast<char>(frame.cursor_memory);

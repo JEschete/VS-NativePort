@@ -71,12 +71,14 @@ TEST_CASE("F02953 live weapon uses container records beyond inventory capacity",
   LiveFixture fixture;
   fixture.AddContainerWeapon();
   fixture.Open(detail::UpdateLiveWeaponDetails);
-  CHECK(VS::Menu::Framework::currentStatusViewItem == kContainerWeapon + 1);
-  CHECK(VS::Menu::Framework::strIntAgi[0] == kWeaponStrength);
+  CHECK(VS::Menu::Framework::SessionEquipmentDetails().item ==
+        kContainerWeapon + 1);
+  CHECK(VS::Menu::Framework::SessionEquipmentDetails().primary[0] ==
+        kWeaponStrength);
   fixture.Advance(detail::UpdateLiveWeaponDetails);
   VS::Input::buttonRepeat = input::R1;
   CHECK(detail::UpdateLiveWeaponDetails(0) == 0);
-  CHECK(VS::Menu::Framework::currentStatusViewItem == 1);
+  CHECK(VS::Menu::Framework::SessionEquipmentDetails().item == 1);
   CHECK(fixture.rows[kContainerRow].sub_text == nullptr);
   CHECK(fixture.rows[kHeader].item_page == 2);
 }
@@ -87,13 +89,14 @@ TEST_CASE(
   LiveFixture fixture;
   fixture.AddContainerBlade();
   fixture.Open(detail::UpdateLiveBladeDetails);
-  CHECK(VS::Menu::Framework::currentStatusViewItem == kContainerPart + 1);
-  CHECK(VS::Menu::Framework::strIntAgi[0] ==
+  CHECK(VS::Menu::Framework::SessionEquipmentDetails().item ==
+        kContainerPart + 1);
+  CHECK(VS::Menu::Framework::SessionEquipmentDetails().primary[0] ==
         equipment_detail_tests::kSecondBladeStrength);
   fixture.Advance(detail::UpdateLiveBladeDetails);
   VS::Input::buttonRepeat = input::R1;
   CHECK(detail::UpdateLiveBladeDetails(0) == 0);
-  CHECK(VS::Menu::Framework::strIntAgi[0] ==
+  CHECK(VS::Menu::Framework::SessionEquipmentDetails().primary[0] ==
         equipment_detail_tests::kBladeStrength);
   CHECK(fixture.rows[kHeader].item_page == 2);
 }
@@ -129,13 +132,14 @@ TEST_CASE("F02956 actual shield helpers support unoccupied container gem slots",
   LiveFixture fixture;
   fixture.AddContainerShield();
   fixture.Open(detail::UpdateLiveShieldDetails);
-  CHECK(VS::Menu::Framework::currentStatusViewItem == kContainerWeapon + 1);
+  CHECK(VS::Menu::Framework::SessionEquipmentDetails().item ==
+        kContainerWeapon + 1);
   fixture.Advance(detail::UpdateLiveShieldDetails);
   VS::Input::buttonRepeat = input::R1;
   CHECK(detail::UpdateLiveShieldDetails(0) == 0);
-  CHECK(VS::Menu::Framework::currentStatusViewItem == 1);
+  CHECK(VS::Menu::Framework::SessionEquipmentDetails().item == 1);
   CHECK(fixture.rows[kHeader].item_page == 2);
-  CHECK(VS::Menu::Framework::equipmentSubtype ==
+  CHECK(VS::Menu::Framework::SessionEquipmentDetails().subtype ==
         fw::equipment_subtype::kShield);
 }
 
@@ -144,11 +148,12 @@ TEST_CASE("F02957 actual armor paging reaches container record sixty four",
   LiveFixture fixture;
   fixture.AddContainerArmor();
   fixture.Open(detail::UpdateLiveArmorDetails);
-  CHECK(VS::Menu::Framework::currentStatusViewItem == 1);
+  CHECK(VS::Menu::Framework::SessionEquipmentDetails().item == 1);
   fixture.Advance(detail::UpdateLiveArmorDetails);
   VS::Input::buttonRepeat = input::R1;
   CHECK(detail::UpdateLiveArmorDetails(0) == 0);
-  CHECK(VS::Menu::Framework::currentStatusViewItem == kContainerPart + 1);
+  CHECK(VS::Menu::Framework::SessionEquipmentDetails().item ==
+        kContainerPart + 1);
   CHECK(fixture.rows[kHeader].item_page == 2);
 }
 
@@ -179,10 +184,9 @@ TEST_CASE(
         fixture.ResetFrame();
         fw::UpdateLiveDpPpBars(0);
       }
-      CHECK(static_cast<std::uint8_t>(
-                VS::Menu::Framework::currentStatusViewItem) == reference);
+      CHECK(VS::Menu::Framework::SessionEquipmentDetails().item == reference);
       CHECK(fixture.Sprites().empty() == accessory);
-      CHECK(static_cast<std::uint8_t>(VS::Menu::Framework::equipmentSubtype) ==
+      CHECK(VS::Menu::Framework::SessionEquipmentDetails().subtype ==
             (accessory ? fw::equipment_subtype::kAccessory
                        : fw::equipment_subtype::kArmor));
     }
@@ -197,7 +201,8 @@ TEST_CASE("F02957 real reentry resolves replacement container-only armor",
   previous.items.armor[kLastInventoryArmor - 1] = previous.items.armor[0];
   previous.indices.armor[0] = kLastInventoryArmor;
   fixture.Open(detail::UpdateLiveArmorDetails);
-  CHECK(VS::Menu::Framework::currentStatusViewItem == kLastInventoryArmor);
+  CHECK(VS::Menu::Framework::SessionEquipmentDetails().item ==
+        kLastInventoryArmor);
   auto& next = fixture.containers.replacement->container;
   auto& selected = next.items.armor[kFirstContainerOnlyArmor - 1];
   selected = previous.items.armor[0];
@@ -210,8 +215,10 @@ TEST_CASE("F02957 real reentry resolves replacement container-only armor",
         0);
   fixture.IdleRows();
   CHECK(detail::UpdateLiveArmorDetails(0) == 0);
-  CHECK(VS::Menu::Framework::currentStatusViewItem == kFirstContainerOnlyArmor);
-  CHECK(VS::Menu::Framework::strIntAgi[0] == kChangedStrength);
+  CHECK(VS::Menu::Framework::SessionEquipmentDetails().item ==
+        kFirstContainerOnlyArmor);
+  CHECK(VS::Menu::Framework::SessionEquipmentDetails().primary[0] ==
+        kChangedStrength);
 }
 
 TEST_CASE("F02958 gem statistics preserve container reference one ninety two",
@@ -219,13 +226,13 @@ TEST_CASE("F02958 gem statistics preserve container reference one ninety two",
   LiveFixture fixture;
   fixture.AddContainerGems();
   fixture.Open(detail::UpdateLiveGemDetails);
-  CHECK(static_cast<std::uint8_t>(VS::Menu::Framework::currentStatusViewItem) ==
+  CHECK(VS::Menu::Framework::SessionEquipmentDetails().item ==
         kContainerGem + 1);
-  CHECK(VS::Menu::Framework::strIntAgi[0] == 9);
+  CHECK(VS::Menu::Framework::SessionEquipmentDetails().primary[0] == 9);
   fixture.Advance(detail::UpdateLiveGemDetails);
   VS::Input::buttonRepeat = input::R1;
   CHECK(detail::UpdateLiveGemDetails(0) == 0);
-  CHECK(VS::Menu::Framework::strIntAgi[0] == 5);
+  CHECK(VS::Menu::Framework::SessionEquipmentDetails().primary[0] == 5);
   CHECK(fixture.rows[kHeader].item_page == 2);
 }
 
@@ -242,7 +249,8 @@ TEST_CASE("F02958 live re-entry resolves the new owner before loading stats",
         0);
   fixture.IdleRows();
   CHECK(detail::UpdateLiveGemDetails(0) == 0);
-  CHECK(VS::Menu::Framework::strIntAgi[0] == kChangedStrength);
+  CHECK(VS::Menu::Framework::SessionEquipmentDetails().primary[0] ==
+        kChangedStrength);
 }
 
 TEST_CASE("F02944 real queue traversal preserves container layer and palettes",

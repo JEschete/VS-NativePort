@@ -116,8 +116,7 @@ int NavigateLiveDetailElements(unsigned int selected, int flags) {
       {.selected = selected,
        .flags = static_cast<std::uint32_t>(flags),
        .repeat = static_cast<std::uint32_t>(VS::Input::buttonRepeat),
-       .stat_page =
-           static_cast<std::uint8_t>(VS::Menu::Framework::itemStatPage),
+       .stat_page = VS::Menu::Framework::SessionEquipmentDetails().page,
        .links = links});
   if (!result) {
     Refuse("status transition: invalid or cyclic detail navigation");

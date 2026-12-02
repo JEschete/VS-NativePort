@@ -1082,7 +1082,9 @@ class FakeDetails final : public fw::EquipmentDetailsHost {
 struct Details {
   FakeDetails host;
   fw::EquipmentDetailsState state;
-  fw::EquipmentDetailsContext ctx{.state = state, .host = host};
+  fw::EquipmentDetailsDisplay display;
+  fw::EquipmentDetailsContext ctx{
+      .state = state, .display = display, .host = host};
 };
 
 std::vector<std::int16_t> StatRange(const fw::EquipmentDetailsState& state,
@@ -1092,8 +1094,9 @@ std::vector<std::int16_t> StatRange(const fw::EquipmentDetailsState& state,
 }
 
 // The shown current DP, max DP, current PP and max PP.
-fw::DpPpValues DpPp(const fw::EquipmentDetailsState& state) {
-  return {state.current_dp, state.max_dp, state.current_pp, state.max_pp};
+fw::DpPpValues DpPp(const fw::EquipmentDetailsDisplay& display) {
+  return {display.current_dp, display.max_dp, display.current_pp,
+          display.max_pp};
 }
 
 // The packet's words after its tag.
@@ -1181,15 +1184,16 @@ std::string ReachableElements(fw::EquipmentDetailsContext& ctx) {
 
 TEST_CASE("Equipment stats reset the stats", "[menu][menu-rows-details]") {
   fw::EquipmentDetailsState state;
+  fw::EquipmentDetailsDisplay display;
   state.stats.fill(5);
   state.range_risk.fill(4);
-  state.max_dp = 9;
-  fw::ResetEquipmentStats(state);
+  display.max_dp = 9;
+  fw::ResetEquipmentStats(state, display);
   CHECK(state.stats == Stats{});
   CHECK(state.primary == Primary{0, 0, 0, 1, 0, 0, 0, 1});
   // The original leaves the comparison half of the range data (C48.c:973).
   CHECK(state.range_risk == RangeRisk{0, 0, 0, 0, 4, 4, 4, 4});
-  CHECK(state.max_dp == 0);
+  CHECK(display.max_dp == 0);
 }
 
 TEST_CASE("Equipment stat setters set the primary, range and DP/PP stats",
@@ -1200,8 +1204,9 @@ TEST_CASE("Equipment stat setters set the primary, range and DP/PP stats",
   CHECK(state.primary == Primary{11, 12, 13, 1, 11, 12, 13, 1});
   fw::SetRangeAndRisk(state, {300, 5, 9, 1});
   CHECK(state.range_risk == RangeRisk{44, 5, 9, 1, 4, 4, 4, 4});
-  fw::SetDpPp(state, {250, 1000, 7, 20});
-  CHECK(DpPp(state) == fw::DpPpValues{3, 10, 7, 20});
+  fw::EquipmentDetailsDisplay display;
+  fw::SetDpPp(display, {250, 1000, 7, 20});
+  CHECK(DpPp(display) == fw::DpPpValues{3, 10, 7, 20});
   fw::ResetItemDetailCursor(state);
   CHECK(state.selected == 9);
 }
@@ -1261,7 +1266,7 @@ TEST_CASE("Weapon stats copy the inventory weapon's loadout",
   CHECK(d.state.stats[9] == 60);
   CHECK(d.state.stats[26] == 25);
   CHECK(StatRange(d.state, 32, 5) == std::vector<std::int16_t>{1, 2, 3, 4, 2});
-  CHECK(DpPp(d.state) == fw::DpPpValues{3, 10, 7, 20});
+  CHECK(DpPp(d.display) == fw::DpPpValues{3, 10, 7, 20});
   CHECK(d.state.primary == Primary{11, 12, 13, 1, 21, 22, 23, 1});
   CHECK(d.state.range_risk == RangeRisk{5, 9, 0, 1, 0, 0, 0, 0});
 }
@@ -1326,7 +1331,7 @@ TEST_CASE("Shield stats copy the shield's loadout",
   ShowShieldStats(d);
   CHECK(d.state.stats[9] == 60);
   CHECK(StatRange(d.state, 32, 5) == std::vector<std::int16_t>{5, 6, 7, 8, 0});
-  CHECK(DpPp(d.state) == fw::DpPpValues{2, 2, 3, 4});
+  CHECK(DpPp(d.display) == fw::DpPpValues{2, 2, 3, 4});
   CHECK(d.state.primary == Primary{1, 3, 5, 1, 2, 4, 6, 1});
   CHECK(d.state.range_risk == RangeRisk{});
 }
@@ -1377,7 +1382,7 @@ TEST_CASE("Armor stats read the limb's equipped armour",
   CHECK(d.host.calls == std::vector<std::string>{"EquippedArmor(1)"});
   CHECK(d.state.stats[26] == 25);
   CHECK(StatRange(d.state, 32, 4) == std::vector<std::int16_t>{1, 2, 3, 4});
-  CHECK(DpPp(d.state) == fw::DpPpValues{5, 8, 0, 0});
+  CHECK(DpPp(d.display) == fw::DpPpValues{5, 8, 0, 0});
   CHECK(d.state.primary == Primary{4, 5, 6, 1, 1, 2, 3, 1});
 }
 
@@ -1453,7 +1458,7 @@ TEST_CASE("Blade stats copy the blade's parts", "[menu][menu-rows-details]") {
         std::vector<std::int16_t>{-1, -2, -3, -4, -5, -6, -7, -8, -1, -2, -3,
                                   -4, -5, -6, -7, -8});
   CHECK(d.state.stats[33] == 9);
-  CHECK(DpPp(d.state) == fw::DpPpValues{2, 3, 4, 8});
+  CHECK(DpPp(d.display) == fw::DpPpValues{2, 3, 4, 8});
   CHECK(d.state.primary == Primary{3, -2, 1, 1, 3, -2, 1, 1});
   CHECK(d.state.range_risk == RangeRisk{6, 12, 0, 1, 0, 0, 0, 0});
 }
@@ -1570,7 +1575,7 @@ TEST_CASE("Weapon detail rows show the weapon and its blade",
   CHECK(fw::SelectWeaponDetailRow(d.ctx, 1) == kBufferText);
   CHECK(d.state.subtype == fw::equipment_subtype::kWeapon);
   CHECK(d.state.enabled_pages == 3);
-  CHECK(d.state.bars_target == 3);
+  CHECK(d.display.bars_target == 3);
   CHECK(d.host.calls ==
         std::vector<std::string>{"RowSelected(10,1)", "RowSelected(11,1)"});
   CHECK(d.host.refusals.empty());
@@ -1580,10 +1585,10 @@ TEST_CASE("Weapon detail rows show the grip's types and the gem's pages",
           "[menu][menu-rows-details]") {
   Details d;
   ShowWeaponDetails(d);
-  d.state.bars_target = 3;
+  d.display.bars_target = 3;
   CHECK(fw::SelectWeaponDetailRow(d.ctx, 2) == kBufferText);
   CHECK(d.state.enabled_pages == fw::stat_page::kTypeEnabled);
-  CHECK(d.state.bars_target == 0);
+  CHECK(d.display.bars_target == 0);
   CHECK(fw::SelectWeaponDetailRow(d.ctx, 3) == kBufferText);
   CHECK(d.state.enabled_pages == 3);
   CHECK(d.host.calls ==
@@ -1641,7 +1646,7 @@ TEST_CASE("Shield detail rows show the shield and its first gem",
   CHECK(fw::SelectShieldDetailRow(d.ctx, 1) == kBufferText);
   CHECK(d.state.subtype == fw::equipment_subtype::kShield);
   CHECK(d.state.enabled_pages == 3);
-  CHECK(d.state.bars_state == 2);
+  CHECK(d.display.bars_state == 2);
   CHECK(d.host.calls ==
         std::vector<std::string>{"RowSelected(10,1)", "RowSelected(11,1)"});
   CHECK(d.host.refusals.empty());
@@ -1672,7 +1677,7 @@ TEST_CASE("Weapon details reach the grip's gem slots",
   CHECK(ReachableElements(d.ctx) == "TTTTTTTTFTTTTTFFTTTTT");
   d.state.page = fw::stat_page::kAffinity;
   CHECK(fw::IsItemDetailElementReachable(d.ctx, 8));
-  d.state.element15_enabled = 1;
+  d.display.element15_enabled = 1;
   CHECK(fw::IsItemDetailElementReachable(d.ctx, 15));
   CHECK_FALSE(fw::IsItemDetailElementReachable(d.ctx, 21));
   CHECK_FALSE(fw::IsItemDetailElementReachable(d.ctx, -1));
@@ -1708,10 +1713,10 @@ TEST_CASE("Item details keep a selection the input cannot move",
   d.host.input.repeat = 0x1000;
   fw::UpdateItemDetails(d.ctx);
   CHECK(d.state.selected == 9);
-  CHECK(d.state.previous_item == 1);
-  CHECK(d.state.bars_state == 2);
-  CHECK(d.state.bars_target == 1);
-  CHECK(d.state.cursor_step == 1);
+  CHECK(d.display.previous_item == 1);
+  CHECK(d.display.bars_state == 2);
+  CHECK(d.display.bars_target == 1);
+  CHECK(d.display.cursor_step == 1);
   CHECK(d.host.messages == std::vector<TextRef>{kBufferText});
   CHECK(d.host.calls == DetailFrame({}, {Call("Cursor", {0, Xy(141, 10)})}));
   CHECK(d.host.refusals.empty());
@@ -1721,7 +1726,7 @@ TEST_CASE("Item details skip unreachable elements and play the move",
           "[menu][menu-rows-details]") {
   Details d;
   ShowArmor(d);
-  d.state.previous_item = 1;
+  d.display.previous_item = 1;
   d.host.input.repeat = 0x4000;
   fw::UpdateItemDetails(d.ctx);
   CHECK(d.state.selected == 18);
@@ -1735,7 +1740,7 @@ TEST_CASE("Item details step off an unreachable selection",
   Details d;
   ShowArmor(d);
   d.state.selected = 10;
-  d.state.previous_item = 1;
+  d.display.previous_item = 1;
   fw::UpdateItemDetails(d.ctx);
   CHECK(d.state.selected == 9);
   CHECK(d.host.calls ==
@@ -1757,7 +1762,7 @@ TEST_CASE("Item detail help follows the selected element",
   CHECK(d.host.messages == std::vector<TextRef>{Entry(415), Entry(414),
                                                 Entry(422), Entry(432),
                                                 Entry(659)});
-  CHECK(d.state.bars_target == 3);
+  CHECK(d.display.bars_target == 3);
   CHECK(d.state.page == fw::stat_page::kAffinity);
   CHECK(d.host.refusals.empty());
 }
@@ -1788,12 +1793,12 @@ TEST_CASE("Item detail cursor offsets the unused element",
   Details d;
   ShowArmor(d);
   d.state.selected = 15;
-  d.state.element15_enabled = 1;
+  d.display.element15_enabled = 1;
   fw::UpdateItemDetails(d.ctx);
   CHECK(d.host.messages ==
         std::vector<TextRef>{Help(fw::item_text::kEndsSetupOffset)});
   CHECK(d.host.calls.back() == Call("Cursor", {0, Xy(180, 24) + (1U << 20)}));
-  CHECK(d.state.element15_enabled == 0);
+  CHECK(d.display.element15_enabled == 0);
 }
 
 TEST_CASE("Shield details describe the selected gem slot",
@@ -1804,7 +1809,7 @@ TEST_CASE("Shield details describe the selected gem slot",
   d.state.subtype = fw::equipment_subtype::kShield;
   d.state.item = 1;
   d.state.selected = 10;
-  d.state.previous_item = 1;
+  d.display.previous_item = 1;
   fw::UpdateItemDetails(d.ctx);
   CHECK(d.host.messages == std::vector<TextRef>{kBufferText});
   CHECK(d.host.calls ==
@@ -1812,7 +1817,7 @@ TEST_CASE("Shield details describe the selected gem slot",
             {}, {"RowSelected(11,1)", Call("Cursor", {0, Xy(148, 26) + 7})}));
   CHECK(d.state.subtype == fw::equipment_subtype::kShield);
   CHECK(d.state.item == 1);
-  CHECK(d.state.bars_target == 0);
+  CHECK(d.display.bars_target == 0);
   CHECK(d.host.refusals.empty());
 }
 
@@ -1823,13 +1828,13 @@ TEST_CASE("Item details refuse selections and maps past the elements",
   d.state.selected = 21;
   fw::UpdateItemDetails(d.ctx);
   d.state.selected = 9;
-  d.state.navigation[9][0] = 30;
+  d.display.navigation[9][0] = 30;
   d.host.input.repeat = 0x1000;
   fw::UpdateItemDetails(d.ctx);
   CHECK(d.state.selected == 9);
-  d.state.navigation[9][0] = 10;
-  d.state.navigation[10][0] = 11;
-  d.state.navigation[11][0] = 10;
+  d.display.navigation[9][0] = 10;
+  d.display.navigation[10][0] = 11;
+  d.display.navigation[11][0] = 10;
   fw::UpdateItemDetails(d.ctx);
   CHECK(d.host.refusals ==
         std::vector<std::string>{
@@ -2000,8 +2005,8 @@ TEST_CASE("Stat page panels start sliding in", "[menu][menu-rows-details]") {
   fw::UpdateEquipmentStatPages(d.ctx, 3);
   CHECK(d.state.page == fw::stat_page::kClass);
   CHECK(d.state.enabled_pages == 3);
-  CHECK(d.state.panel_direction == 3);
-  CHECK(d.state.panel_slide == 10);
+  CHECK(d.display.panel_direction == 3);
+  CHECK(d.display.panel_slide == 10);
   CHECK(d.host.draws.empty());
   CHECK(d.host.refusals.empty());
 }
@@ -2010,7 +2015,7 @@ TEST_CASE("Stat page panels slide in by a step", "[menu][menu-rows-details]") {
   Details d;
   fw::UpdateEquipmentStatPages(d.ctx, 3);
   fw::UpdateEquipmentStatPages(d.ctx, 0);
-  CHECK(d.state.panel_slide == 9);
+  CHECK(d.display.panel_slide == 9);
   REQUIRE_FALSE(d.host.draws.empty());
   CHECK(d.host.draws[0] == Call("Compared", {0, Xy(8, 64), 0, kStatSlot}));
 }
@@ -2019,10 +2024,10 @@ TEST_CASE("Stat page panels slide out by a step", "[menu][menu-rows-details]") {
   Details d;
   fw::UpdateEquipmentStatPages(d.ctx, 3);
   fw::UpdateEquipmentStatPages(d.ctx, -1);
-  CHECK(d.state.panel_direction == -1);
-  CHECK(d.state.panel_slide == 10);
+  CHECK(d.display.panel_direction == -1);
+  CHECK(d.display.panel_slide == 10);
   fw::UpdateEquipmentStatPages(d.ctx, 0);
-  CHECK(d.state.panel_slide == 9);
+  CHECK(d.display.panel_slide == 9);
   REQUIRE_FALSE(d.host.draws.empty());
   CHECK(d.host.draws[0] == Call("Compared", {0, Xy(64, 64), 0, kStatSlot}));
 }
@@ -2030,8 +2035,8 @@ TEST_CASE("Stat page panels slide out by a step", "[menu][menu-rows-details]") {
 TEST_CASE("Stat page panels draw nothing once slid out",
           "[menu][menu-rows-details]") {
   Details d;
-  d.state.panel_direction = -1;
-  d.state.panel_slide = 0;
+  d.display.panel_direction = -1;
+  d.display.panel_slide = 0;
   fw::UpdateEquipmentStatPages(d.ctx, 0);
   CHECK(d.host.draws.empty());
   CHECK(d.host.queue.packets.empty());
@@ -2042,7 +2047,7 @@ TEST_CASE("Stat page panels turn to the next enabled page",
           "[menu][menu-rows-details]") {
   Details d;
   d.state.enabled_pages = 3;
-  d.state.panel_direction = 3;
+  d.display.panel_direction = 3;
   d.host.input.pressed = 0x80;
   fw::UpdateEquipmentStatPages(d.ctx, 0);
   CHECK(d.state.page == fw::stat_page::kAffinity);
@@ -2051,7 +2056,7 @@ TEST_CASE("Stat page panels turn to the next enabled page",
   CHECK(d.host.draws[1] == TextCall("#HUMAN", Xy(64, 64), kGray, kStatSlot));
   Details single;
   single.state.enabled_pages = fw::stat_page::kClassEnabled;
-  single.state.panel_direction = 3;
+  single.display.panel_direction = 3;
   single.host.input.pressed = 0x80;
   fw::UpdateEquipmentStatPages(single.ctx, 0);
   CHECK(single.state.page == fw::stat_page::kClass);
@@ -2061,14 +2066,14 @@ TEST_CASE("Stat page panels turn to the next enabled page",
 TEST_CASE("Stat page panels refuse turns and slides they cannot make",
           "[menu][menu-rows-details]") {
   Details d;
-  d.state.panel_direction = 3;
+  d.display.panel_direction = 3;
   d.host.input.pressed = 0x80;
   fw::UpdateEquipmentStatPages(d.ctx, 0);
   CHECK(d.host.calls == std::vector<std::string>{"Queue(-3)"});
   d.host.steps = {0, 1};
-  d.state.panel_slide = 5;
+  d.display.panel_slide = 5;
   fw::UpdateEquipmentStatPages(d.ctx, 0);
-  CHECK(d.state.panel_slide == 5);
+  CHECK(d.display.panel_slide == 5);
   CHECK(d.host.refusals ==
         std::vector<std::string>{"stat page turn with none enabled",
                                  "stat page slide past the animation steps"});
@@ -2129,14 +2134,14 @@ TEST_CASE("Primary stat panels start their animations",
           "[menu][menu-rows-details]") {
   Details d;
   fw::UpdatePrimaryStatPanel(d.ctx, 1);
-  CHECK(d.state.primary_animation == 1);
-  CHECK(d.state.primary_slide == 11);
-  d.state.primary_slide = 3;
+  CHECK(d.display.primary_animation == 1);
+  CHECK(d.display.primary_slide == 11);
+  d.display.primary_slide = 3;
   fw::UpdatePrimaryStatPanel(d.ctx, 1);
-  CHECK(d.state.primary_slide == 3);
+  CHECK(d.display.primary_slide == 3);
   fw::UpdatePrimaryStatPanel(d.ctx, 2);
-  CHECK(d.state.primary_animation == 2);
-  CHECK(d.state.primary_slide == 7);
+  CHECK(d.display.primary_animation == 2);
+  CHECK(d.display.primary_slide == 7);
   CHECK(d.host.draws.empty());
 }
 
@@ -2145,7 +2150,7 @@ TEST_CASE("Primary stat panels move by a step of their animation",
   Details d;
   fw::UpdatePrimaryStatPanel(d.ctx, 2);
   fw::UpdatePrimaryStatPanel(d.ctx, 0);
-  CHECK(d.state.primary_slide == 6);
+  CHECK(d.display.primary_slide == 6);
   REQUIRE_FALSE(d.host.draws.empty());
   CHECK(d.host.draws[0] ==
         TextCall("ORG/EQP", Xy(284, 146), kGray, kPanelSlot));
@@ -2154,15 +2159,15 @@ TEST_CASE("Primary stat panels move by a step of their animation",
 TEST_CASE("Primary stat panels draw nothing settled or past their steps",
           "[menu][menu-rows-details]") {
   Details d;
-  d.state.primary_animation = 2;
+  d.display.primary_animation = 2;
   fw::UpdatePrimaryStatPanel(d.ctx, 0);
   CHECK(d.host.draws.empty());
-  d.state.primary_animation = 1;
-  d.state.primary_slide = 11;
+  d.display.primary_animation = 1;
+  d.display.primary_slide = 11;
   d.host.steps = {0, 1};
   fw::UpdatePrimaryStatPanel(d.ctx, 0);
   CHECK(d.host.draws.empty());
-  CHECK(d.state.primary_slide == 11);
+  CHECK(d.display.primary_slide == 11);
   CHECK(d.host.refusals == std::vector<std::string>{
                                "primary stat slide past the animation steps"});
 }
@@ -2174,10 +2179,10 @@ TEST_CASE("Primary stat panels compare the stats with the equipment",
   d.state.comparison_totals = {1, 2, 3, 0};
   d.state.comparison_deltas = {4, 5, 6, 0};
   d.state.comparison_accessory = {7, 8, 9, 0};
-  d.state.primary_animation = 1;
-  d.state.primary_slide = 11;
+  d.display.primary_animation = 1;
+  d.display.primary_slide = 11;
   fw::UpdatePrimaryStatPanel(d.ctx, 0);
-  CHECK(d.state.primary_slide == 10);
+  CHECK(d.display.primary_slide == 10);
   std::vector<std::string> expected{
       TextCall("ORG/EQP", Xy(348, 146), kGray, kPanelSlot)};
   const std::array<const char*, 3> names{"#STRENGTH", "#INTELLIGENCE",
@@ -2203,7 +2208,7 @@ void ShowRangeAndRisk(Details& d) {
   d.state.primary[3] = 1;
   d.state.range_risk = {5, 9, 0, 1, 0, 0, 0, 0};
   d.state.comparison_deltas[3] = 2;
-  d.state.primary_animation = 1;
+  d.display.primary_animation = 1;
   fw::ActorComparisonStats actor;
   actor.current_range = 7;
   actor.weapon_range = 4;
@@ -2267,13 +2272,13 @@ TEST_CASE("Primary stat panels hide unknown stats",
 TEST_CASE("DP/PP bars draw both bars once static",
           "[menu][menu-rows-details]") {
   Details d;
-  fw::SetDpPp(d.state, {250, 1000, 7, 20});
+  fw::SetDpPp(d.display, {250, 1000, 7, 20});
   fw::UpdateDpPpBars(d.ctx, 11);
-  CHECK(d.state.bars_state == 2);
-  CHECK(d.state.bars_target == 3);
+  CHECK(d.display.bars_state == 2);
+  CHECK(d.display.bars_target == 3);
   CHECK(d.host.draws.empty());
   fw::UpdateDpPpBars(d.ctx, 0);
-  CHECK(d.state.bars_animation == 5);
+  CHECK(d.display.bars_animation == 5);
   const std::uint32_t y = Xy(0, 32);
   const std::uint32_t label = y + Xy(0, -1);
   const std::uint32_t dp_end = (y | 66U) - 6;
@@ -2295,18 +2300,18 @@ TEST_CASE("DP/PP bars draw both bars once static",
 TEST_CASE("DP/PP bars slide in and out", "[menu][menu-rows-details]") {
   Details d;
   fw::UpdateDpPpBars(d.ctx, 1);
-  CHECK(d.state.bars_state == 0);
-  CHECK(d.state.bars_target == 1);
+  CHECK(d.display.bars_state == 0);
+  CHECK(d.display.bars_target == 1);
   fw::UpdateDpPpBars(d.ctx, 0);
-  CHECK(d.state.bars_animation == 1);
+  CHECK(d.display.bars_animation == 1);
   REQUIRE(d.host.draws.size() == 5);
   CHECK(d.host.draws.back() == Call("Gauge", {0, 0, Xy(10, 8), kStatSlot}));
   d.host.draws.clear();
   fw::UpdateDpPpBars(d.ctx, 6);
-  CHECK(d.state.bars_state == 1);
-  CHECK(d.state.bars_target == 1);
+  CHECK(d.display.bars_state == 1);
+  CHECK(d.display.bars_target == 1);
   fw::UpdateDpPpBars(d.ctx, 0);
-  CHECK(d.state.bars_animation == 0);
+  CHECK(d.display.bars_animation == 0);
   CHECK(d.host.draws.empty());
 }
 
@@ -2314,48 +2319,33 @@ TEST_CASE("DP/PP bars slide in and out", "[menu][menu-rows-details]") {
 
 TEST_CASE("Live range, risk and primary stats reach the shared variables",
           "[menu][menu-rows-details]") {
-  const std::vector<char> saved_range(
-      std::begin(VS::Menu::Framework::rangeRiskData),
-      std::end(VS::Menu::Framework::rangeRiskData));
-  const std::vector<std::int16_t> saved_primary(
-      std::begin(VS::Menu::Framework::strIntAgi),
-      std::end(VS::Menu::Framework::strIntAgi));
-  std::ranges::fill(VS::Menu::Framework::rangeRiskData, '\0');
+  auto& details = fw::SessionEquipmentDetails();
+  const fw::EquipmentDetailsState saved = details;
+  details.range_risk.fill(0);
   fw::SetLiveRangeAndRisk(300, 5, 9, 1);
-  const std::vector<int> range(std::begin(VS::Menu::Framework::rangeRiskData),
-                               std::end(VS::Menu::Framework::rangeRiskData));
-  CHECK(range == std::vector<int>{44, 5, 9, 1, 0, 0, 0, 0});
+  CHECK(details.range_risk == RangeRisk{44, 5, 9, 1, 0, 0, 0, 0});
   fw::SetLivePrimaryStats(11, 12, 13, 1);
-  const std::vector<int> primary(std::begin(VS::Menu::Framework::strIntAgi),
-                                 std::end(VS::Menu::Framework::strIntAgi));
-  CHECK(primary == std::vector<int>{11, 12, 13, 1, 11, 12, 13, 1});
-  CHECK(std::ranges::all_of(VS::Menu::Framework::rangeRiskData,
-                            [](char value) { return value == 0; }));
-  std::ranges::copy(saved_range,
-                    std::begin(VS::Menu::Framework::rangeRiskData));
-  std::ranges::copy(saved_primary, std::begin(VS::Menu::Framework::strIntAgi));
+  CHECK(details.primary == Primary{11, 12, 13, 1, 11, 12, 13, 1});
+  CHECK(details.range_risk == RangeRisk{});
+  details = saved;
 }
 
 TEST_CASE("Live stat pages and the detail cursor reach the shared variables",
           "[menu][menu-rows-details]") {
-  const char saved_page = VS::Menu::Framework::itemStatPage;
-  const char saved_enabled = VS::Menu::Framework::enabledStatPages;
-  const std::uint8_t saved_selected =
-      VS::Menu::Framework::selectedStatusViewElement;
+  auto& details = fw::SessionEquipmentDetails();
+  const fw::EquipmentDetailsState saved = details;
   VS::test_support::ChannelWarnings warnings{"menu.framework"};
-  VS::Menu::Framework::itemStatPage = 2;
+  details.page = 2;
   fw::SetLiveEnabledStatPages(3);
-  CHECK(VS::Menu::Framework::enabledStatPages == 3);
-  CHECK(VS::Menu::Framework::itemStatPage == 0);
+  CHECK(details.enabled_pages == 3);
+  CHECK(details.page == 0);
   fw::SetLiveEnabledStatPages(0);
   fw::ResetLiveItemDetailCursor();
-  CHECK(VS::Menu::Framework::selectedStatusViewElement == 9);
+  CHECK(details.selected == 9);
   CHECK(warnings.messages ==
         std::vector<std::string>{
             "equipment details: stat pages with none enabled"});
-  VS::Menu::Framework::itemStatPage = saved_page;
-  VS::Menu::Framework::enabledStatPages = saved_enabled;
-  VS::Menu::Framework::selectedStatusViewElement = saved_selected;
+  details = saved;
 }
 
 TEST_CASE("Live equipment detail statics reset the DP/PP bars",

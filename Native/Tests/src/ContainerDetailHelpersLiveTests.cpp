@@ -315,7 +315,7 @@ TEST_CASE("F02947 live layout integrates native transition and stat helpers",
   CHECK(fixture.rows[kHeader].w == 164);
   CHECK(fixture.rows[kHeader].target0 == 16);
   CHECK(fixture.rows[kSelected].target0 == 18);
-  CHECK(VS::Menu::Framework::enabledStatPages == 3);
+  CHECK(VS::Menu::Framework::SessionEquipmentDetails().enabled_pages == 3);
 }
 
 TEST_CASE("F02947 live selected-header alias keeps continuation write order",
@@ -325,7 +325,7 @@ TEST_CASE("F02947 live selected-header alias keeps continuation write order",
                                       samples::kTypePage);
   CHECK(fixture.rows[kHeader].state == fw::RowState::kSlideY);
   CHECK(fixture.rows[kHeader].target0 == 18);
-  CHECK(VS::Menu::Framework::enabledStatPages == 4);
+  CHECK(VS::Menu::Framework::SessionEquipmentDetails().enabled_pages == 4);
 }
 
 TEST_CASE(

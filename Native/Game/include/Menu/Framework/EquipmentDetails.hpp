@@ -17,10 +17,11 @@
 // (class, affinity and type totals, DP/PP, strength/intelligence/agility,
 // range and risk), the detail screen's element selection and its help texts,
 // the class/affinity/type stat page, the primary stat panel and the DP/PP
-// bars. The functions keep their state in an EquipmentDetailsState and reach
-// the item rows, Ashley's equipment, the battle actors, the input, the menu
-// rows and the draws through an EquipmentDetailsHost
-// (EquipmentDetailsLive.hpp binds both).
+// bars. The functions keep what the screen shows in an EquipmentDetailsState,
+// its cursor, panels and bars in an EquipmentDetailsDisplay, and reach the
+// item rows, Ashley's equipment, the battle actors, the input, the menu rows
+// and the draws through an EquipmentDetailsHost (EquipmentDetailsLive.hpp
+// binds all three).
 namespace VS::Menu::Framework {
 // vs_mainMenu_equipmentSubtype's bits.
 namespace equipment_subtype {
@@ -106,8 +107,8 @@ inline constexpr StatusViewNavigation kStatusViewNavigation{{
     {19, 20, 8, 20},
 }};
 
-// The equipment details' variables. The first group is shared with the
-// copied menus (EquipmentDetailsLiveState.hpp); the rest were module statics.
+// What the equipment details show and select. The menus that fill and read it
+// share one for the session (SessionEquipmentDetails()).
 struct EquipmentDetailsState {
   // vs_mainMenu_equipmentStats: the class (0-15) and affinity (16-31)
   // totals, the types (32-35) and the damage type (36); entries 48-62 hold a
@@ -131,6 +132,12 @@ struct EquipmentDetailsState {
   std::uint8_t page = 0;
   // vs_mainMenu_selectedStatusViewElement.
   std::uint8_t selected = 0;
+};
+
+// The detail screen's cursor, stat page panel, primary stat panel and DP/PP
+// bars between calls. They were MAINMENU.PRG module statics, so the live
+// binding keeps them as that program's state, which its reload restarts.
+struct EquipmentDetailsDisplay {
   StatusViewCursorPositions cursor_positions = kStatusViewCursorPositions;
   StatusViewNavigation navigation = kStatusViewNavigation;
 
@@ -236,12 +243,14 @@ class EquipmentDetailsHost {
 
 struct EquipmentDetailsContext {
   EquipmentDetailsState& state;
+  EquipmentDetailsDisplay& display;
   EquipmentDetailsHost& host;
 };
 
 // MAINMENU.PRG 2D10.c: the stats of the 1-based item of each table (0 for
 // none where the original allowed it).
-void ResetEquipmentStats(EquipmentDetailsState& state);
+void ResetEquipmentStats(EquipmentDetailsState& state,
+                         EquipmentDetailsDisplay& display);
 void SetWeaponStats(EquipmentDetailsContext& ctx, int weapon);
 void SetBladeStats(EquipmentDetailsContext& ctx, int blade);
 void SetGripStats(EquipmentDetailsContext& ctx, int grip);
@@ -287,7 +296,7 @@ void SetActorComparisonStats(EquipmentDetailsContext& ctx, int actor);
 // A nonzero `animate` starts the panel's slide (1 in, otherwise out); 0
 // animates and draws it.
 void UpdatePrimaryStatPanel(EquipmentDetailsContext& ctx, int animate);
-void SetDpPp(EquipmentDetailsState& state, const DpPpValues& dp_pp);
+void SetDpPp(EquipmentDetailsDisplay& display, const DpPpValues& dp_pp);
 // Nonzero flags set the bars' state and target; 0 animates and draws them.
 void UpdateDpPpBars(EquipmentDetailsContext& ctx, int flags);
 }  // namespace VS::Menu::Framework

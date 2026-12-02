@@ -44,10 +44,11 @@ TEST_CASE("F02579 armor details use production stats and native row layout",
   DispatchLiveFixture fixture;
   fixture.AddArmor();
   fixture.Open(inv::UpdateLiveArmorDetails);
-  CHECK(VS::Menu::Framework::equipmentSubtype == fw::equipment_subtype::kArmor);
-  CHECK(VS::Menu::Framework::currentStatusViewItem == 16);
-  CHECK(VS::Menu::Framework::enabledStatPages == 7);
-  CHECK(VS::Menu::Framework::strIntAgi[0] == -7);
+  CHECK(VS::Menu::Framework::SessionEquipmentDetails().subtype ==
+        fw::equipment_subtype::kArmor);
+  CHECK(VS::Menu::Framework::SessionEquipmentDetails().item == 16);
+  CHECK(VS::Menu::Framework::SessionEquipmentDetails().enabled_pages == 7);
+  CHECK(VS::Menu::Framework::SessionEquipmentDetails().primary[0] == -7);
   CHECK(fixture.rows[31].target0 == 16);
   CHECK(fixture.rows[20].target0 == 18);
 }
@@ -57,10 +58,10 @@ TEST_CASE("F02579 accessory details keep their real subtype",
   DispatchLiveFixture fixture;
   fixture.AddArmor(true);
   fixture.Open(inv::UpdateLiveArmorDetails);
-  CHECK(VS::Menu::Framework::equipmentSubtype ==
+  CHECK(VS::Menu::Framework::SessionEquipmentDetails().subtype ==
         fw::equipment_subtype::kAccessory);
-  CHECK(VS::Menu::Framework::currentStatusViewItem == 16);
-  CHECK(VS::Menu::Framework::enabledStatPages == 7);
+  CHECK(VS::Menu::Framework::SessionEquipmentDetails().item == 16);
+  CHECK(VS::Menu::Framework::SessionEquipmentDetails().enabled_pages == 7);
 }
 
 TEST_CASE("F02579 paging integrates the real armor formatter and cursor memory",
@@ -71,7 +72,7 @@ TEST_CASE("F02579 paging integrates the real armor formatter and cursor memory",
   fixture.Wait(inv::UpdateLiveArmorDetails);
   VS::Input::buttonRepeat = VS::Input::R1;
   CHECK(inv::UpdateLiveArmorDetails(0) == 0);
-  CHECK(VS::Menu::Framework::currentStatusViewItem == 1);
+  CHECK(VS::Menu::Framework::SessionEquipmentDetails().item == 1);
   CHECK(VS::Menu::Framework::SessionMenuMemory()
             .inventory_cursors.positions[4]
             .page == 1);
@@ -85,12 +86,13 @@ TEST_CASE(
   DispatchLiveFixture fixture;
   fixture.AddGems();
   fixture.Open(inv::UpdateLiveGemDetails);
-  CHECK(VS::Menu::Framework::equipmentSubtype == fw::equipment_subtype::kGem);
-  CHECK(VS::Menu::Framework::currentStatusViewItem == 48);
-  CHECK(VS::Menu::Framework::enabledStatPages == 3);
-  CHECK(VS::Menu::Framework::equipmentStats[0] == -4);
-  CHECK(VS::Menu::Framework::equipmentStats[16] == 7);
-  CHECK(VS::Menu::Framework::strIntAgi[0] == 9);
+  CHECK(VS::Menu::Framework::SessionEquipmentDetails().subtype ==
+        fw::equipment_subtype::kGem);
+  CHECK(VS::Menu::Framework::SessionEquipmentDetails().item == 48);
+  CHECK(VS::Menu::Framework::SessionEquipmentDetails().enabled_pages == 3);
+  CHECK(VS::Menu::Framework::SessionEquipmentDetails().stats[0] == -4);
+  CHECK(VS::Menu::Framework::SessionEquipmentDetails().stats[16] == 7);
+  CHECK(VS::Menu::Framework::SessionEquipmentDetails().primary[0] == 9);
 }
 
 TEST_CASE(
@@ -102,12 +104,12 @@ TEST_CASE(
   fixture.Wait(inv::UpdateLiveGemDetails);
   VS::Input::buttonRepeat = VS::Input::R1;
   CHECK(inv::UpdateLiveGemDetails(0) == 0);
-  CHECK(VS::Menu::Framework::currentStatusViewItem == 1);
+  CHECK(VS::Menu::Framework::SessionEquipmentDetails().item == 1);
   CHECK(VS::Menu::Framework::SessionMenuMemory()
             .inventory_cursors.positions[5]
             .page == 1);
   CHECK(fixture.rows[31].item_page == 2);
-  CHECK(VS::Menu::Framework::strIntAgi[0] == 5);
+  CHECK(VS::Menu::Framework::SessionEquipmentDetails().primary[0] == 5);
 }
 
 TEST_CASE("F02581 packed list selection enters the real gem controller",
@@ -116,11 +118,11 @@ TEST_CASE("F02581 packed list selection enters the real gem controller",
   fixture.AddGems();
   CHECK(inv::UpdateLiveItemDetails(kGemDispatchEntry) == 0);
   CHECK(fixture.rows[31].item_page == 1);
-  CHECK(VS::Menu::Framework::selectedStatusViewElement == 9);
+  CHECK(VS::Menu::Framework::SessionEquipmentDetails().selected == 9);
   CHECK(VS::Menu::Inventory::exitToBattle == 0);
   fixture.IdleRows();
   CHECK(inv::UpdateLiveItemDetails(0) == 0);
-  CHECK(VS::Menu::Framework::currentStatusViewItem == 48);
+  CHECK(VS::Menu::Framework::SessionEquipmentDetails().item == 48);
 }
 
 TEST_CASE(
@@ -147,7 +149,7 @@ TEST_CASE(
   fixture.IdleRows();
   CHECK(inv::UpdateLiveGemDetails(0) == 0);
   CHECK(inv::UpdateLiveItemDetails(5) == 0);
-  CHECK(VS::Menu::Framework::currentStatusViewItem == 1);
+  CHECK(VS::Menu::Framework::SessionEquipmentDetails().item == 1);
   CHECK(fixture.rows[31].item_page == 0);
 }
 

@@ -497,22 +497,24 @@ class LiveHost final : public Host {
     Call(Framework::UpdateLiveDpPpBars, flags);
   }
   void SetEquipmentSubtype(int subtype) override {
-    VS::Menu::Framework::equipmentSubtype = static_cast<char>(subtype);
+    Framework::SessionEquipmentDetails().subtype =
+        static_cast<std::uint8_t>(subtype);
   }
   void SetEquipmentStat(std::size_t index, int value) override {
-    if (index >= std::size(VS::Menu::Framework::equipmentStats)) {
+    auto& stats = Framework::SessionEquipmentDetails().stats;
+    if (index >= stats.size()) {
       Refuse("workshop equipment stat outside the details table");
       return;
     }
-    VS::Menu::Framework::equipmentStats[index] =
-        static_cast<std::int16_t>(value);
+    stats[index] = static_cast<std::int16_t>(value);
   }
   void SetPrimaryStatValue(std::size_t index, int value) override {
-    if (index >= std::size(VS::Menu::Framework::strIntAgi)) {
+    auto& primary = Framework::SessionEquipmentDetails().primary;
+    if (index >= primary.size()) {
       Refuse("workshop primary stat outside the details table");
       return;
     }
-    VS::Menu::Framework::strIntAgi[index] = static_cast<std::int16_t>(value);
+    primary[index] = static_cast<std::int16_t>(value);
   }
 
   std::span<const std::uint8_t> Menu12() override {

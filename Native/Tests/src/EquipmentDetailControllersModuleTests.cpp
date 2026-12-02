@@ -63,7 +63,7 @@ TEST_CASE("F02576 MENU3 reload retains zero-initialized controller state",
   fixture.IdleRows();
   VS::Input::buttonsPressed = 0;
   CHECK(inventory::UpdateLiveBladeDetails(0) == 1);
-  CHECK(VS::Menu::Framework::enabledStatPages == 3);
+  CHECK(VS::Menu::Framework::SessionEquipmentDetails().enabled_pages == 3);
 }
 
 TEST_CASE(
@@ -80,5 +80,5 @@ TEST_CASE(
   fixture.IdleRows();
   VS::Input::buttonsPressed = 0;
   CHECK(inventory::UpdateLiveBladeDetails(0) == 1);
-  CHECK(VS::Menu::Framework::enabledStatPages == 3);
+  CHECK(VS::Menu::Framework::SessionEquipmentDetails().enabled_pages == 3);
 }

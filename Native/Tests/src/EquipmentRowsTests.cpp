@@ -1014,19 +1014,8 @@ TEST_CASE("UpdateLiveEquipmentChoices refuses text outside the game heap",
 struct LiveAccessoryFixture {
   Restore<VS::Items::InventoryArmor*> saved_armor{VS::Menu::Framework::armor};
   Restore<VS::Items::InventoryContents> saved_inventory{VS::Items::inventory};
-  Restore<char> saved_pages{VS::Menu::Framework::enabledStatPages};
-  Restore<char> saved_page{VS::Menu::Framework::itemStatPage};
-  Restore<char> saved_subtype{VS::Menu::Framework::equipmentSubtype};
-  Restore<char> saved_item{VS::Menu::Framework::currentStatusViewItem};
-  Restore<std::uint8_t> saved_selection{
-      VS::Menu::Framework::selectedStatusViewElement};
-  GlobalArrayRestore<VS::Menu::Framework::equipmentStats> saved_stats;
-  GlobalArrayRestore<VS::Menu::Framework::strIntAgi> saved_primary;
-  GlobalArrayRestore<VS::Menu::Framework::rangeRiskData> saved_range;
-  GlobalArrayRestore<VS::Menu::Framework::comparisonStatDeltas> saved_deltas;
-  GlobalArrayRestore<VS::Menu::Framework::comparisonStatTotals> saved_totals;
-  GlobalArrayRestore<VS::Menu::Framework::comparisonAccessoryStats>
-      saved_accessory;
+  Restore<fw::EquipmentDetailsState> saved_details{
+      fw::SessionEquipmentDetails()};
 };
 
 TEST_CASE("SetLiveAccessoryPreviewStats spreads Ashley's accessory",
@@ -1040,13 +1029,13 @@ TEST_CASE("SetLiveAccessoryPreviewStats spreads Ashley's accessory",
   accessory.types[1] = -7;
   VS::Menu::Framework::armor = VS::Items::inventory.armor.data();
   inv::SetLiveAccessoryPreviewStats(2);
-  CHECK(VS::Menu::Framework::equipmentStats[0] == 6);
-  CHECK(VS::Menu::Framework::equipmentStats[8] == 6);
-  CHECK(VS::Menu::Framework::equipmentStats[16 + 2] == -4);
-  CHECK(VS::Menu::Framework::equipmentStats[32 + 1] == -7);
-  CHECK(VS::Menu::Framework::equipmentStats[32 + 4] == 0);
-  CHECK(VS::Menu::Framework::equipmentSubtype == 32);
-  CHECK(VS::Menu::Framework::currentStatusViewItem == 2);
+  CHECK(VS::Menu::Framework::SessionEquipmentDetails().stats[0] == 6);
+  CHECK(VS::Menu::Framework::SessionEquipmentDetails().stats[8] == 6);
+  CHECK(VS::Menu::Framework::SessionEquipmentDetails().stats[16 + 2] == -4);
+  CHECK(VS::Menu::Framework::SessionEquipmentDetails().stats[32 + 1] == -7);
+  CHECK(VS::Menu::Framework::SessionEquipmentDetails().stats[32 + 4] == 0);
+  CHECK(VS::Menu::Framework::SessionEquipmentDetails().subtype == 32);
+  CHECK(VS::Menu::Framework::SessionEquipmentDetails().item == 2);
 }
 
 TEST_CASE("SetLiveAccessoryPreviewStats refuses an unbound armor table",
@@ -1054,13 +1043,13 @@ TEST_CASE("SetLiveAccessoryPreviewStats refuses an unbound armor table",
   LiveAccessoryFixture fixture;
   std::array<VS::Items::InventoryArmor, 4> foreign{};
   VS::Menu::Framework::armor = foreign.data();
-  VS::Menu::Framework::equipmentSubtype = 5;
+  VS::Menu::Framework::SessionEquipmentDetails().subtype = 5;
   const std::uint64_t before = inv::LiveEquipmentRowsRefusalCount();
   inv::SetLiveAccessoryPreviewStats(1);
   VS::Menu::Framework::armor = VS::Items::inventory.armor.data();
   inv::SetLiveAccessoryPreviewStats(17);
   CHECK(inv::LiveEquipmentRowsRefusalCount() == before + 2);
-  CHECK(VS::Menu::Framework::equipmentSubtype == 5);
+  CHECK(VS::Menu::Framework::SessionEquipmentDetails().subtype == 5);
 }
 
 struct LiveModelFixture {

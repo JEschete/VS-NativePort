@@ -37,7 +37,7 @@ class LiveDetailDispatcherWorld : public World {
     return AreLiveMenuRowsIdle();
   }
   std::uint8_t SelectedDetailElement() override {
-    return selectedStatusViewElement;
+    return SessionEquipmentDetails().selected;
   }
   void SetCursorBright(bool bright) override {
     SessionState().main_menu.cursor_color = bright ? 1 : 0;
@@ -48,7 +48,7 @@ class LiveDetailDispatcherWorld : public World {
   }
   void DrawItemDetails() override {
     CheckRows();
-    if (selectedStatusViewElement >= kStatusViewElementCount) {
+    if (SessionEquipmentDetails().selected >= kStatusViewElementCount) {
       this->Refuse(cursor_error_);
     }
     UpdateLiveItemDetails();

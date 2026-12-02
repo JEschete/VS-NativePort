@@ -147,6 +147,6 @@ char* LiveAccessoryDescription(VS::Items::AccessorySpawnLoadout* accessory) {
 int IsLiveDetailElementSelectable(int element, int flags) {
   return static_cast<int>(IsDetailElementSelectable(
       element, static_cast<std::uint32_t>(flags),
-      static_cast<std::uint8_t>(VS::Menu::Framework::itemStatPage)));
+      VS::Menu::Framework::SessionEquipmentDetails().page));
 }
 }  // namespace VS::Menu::Status

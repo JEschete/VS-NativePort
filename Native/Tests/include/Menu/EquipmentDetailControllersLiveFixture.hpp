@@ -147,24 +147,8 @@ struct LiveFixture {
       VS::Menu::Inventory::statusCommandState};
   ValueRestore<std::uint8_t> saved_header{
       VS::Menu::Inventory::selectedItemCategoryIconOnTop};
-  ValueRestore<char> saved_pages{VS::Menu::Framework::enabledStatPages};
-  ValueRestore<char> saved_page{VS::Menu::Framework::itemStatPage};
-  ValueRestore<char> saved_subtype{VS::Menu::Framework::equipmentSubtype};
-  ValueRestore<char> saved_item{VS::Menu::Framework::currentStatusViewItem};
-  ValueRestore<std::uint8_t> saved_selection{
-      VS::Menu::Framework::selectedStatusViewElement};
-  ArrayRestore<int16_t, fw::kEquipmentStatCount> saved_stats{
-      VS::Menu::Framework::equipmentStats};
-  ArrayRestore<int16_t, fw::kPrimaryStatCount> saved_primary{
-      VS::Menu::Framework::strIntAgi};
-  ArrayRestore<char, fw::kRangeRiskBytes> saved_range{
-      VS::Menu::Framework::rangeRiskData};
-  ArrayRestore<int16_t, fw::kComparisonStatCount> saved_deltas{
-      VS::Menu::Framework::comparisonStatDeltas};
-  ArrayRestore<int16_t, fw::kComparisonStatCount> saved_totals{
-      VS::Menu::Framework::comparisonStatTotals};
-  ArrayRestore<int16_t, fw::kComparisonStatCount> saved_accessory{
-      VS::Menu::Framework::comparisonAccessoryStats};
+  ValueRestore<fw::EquipmentDetailsState> saved_details{
+      fw::SessionEquipmentDetails()};
   ValueRestore<VS::Items::InventoryWeapon*> saved_weapons{
       VS::Menu::Framework::weapons};
   ValueRestore<VS::Items::InventoryBlade*> saved_blades{

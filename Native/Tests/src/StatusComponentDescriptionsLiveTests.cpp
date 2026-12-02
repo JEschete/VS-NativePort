@@ -114,7 +114,8 @@ TEST_CASE("Status weapon module entry publishes real blade stats and highlight",
   auto weapon = typed;
   auto entry = ModuleEntry(0x8010317C, &status::SelectLiveWeaponComponent);
   CHECK(entry(1, &weapon) == fixture.description.data());
-  CHECK(VS::Menu::Framework::strIntAgi[0] == kWeaponStrength);
+  CHECK(VS::Menu::Framework::SessionEquipmentDetails().primary[0] ==
+        kWeaponStrength);
   CHECK(fixture.rows[kComponentRow].selected == 1);
   CHECK(weapon == typed);
 }
@@ -123,10 +124,10 @@ TEST_CASE("Status shield module entry clears an empty socket but not its owner",
           "[status-components-live][F02651]") {
   LiveFixture fixture;
   VS::Items::ShieldLoadout shield{};
-  VS::Menu::Framework::equipmentStats[0] = 37;
+  VS::Menu::Framework::SessionEquipmentDetails().stats[0] = 37;
   auto entry = ModuleEntry(0x801032C4, &status::SelectLiveShieldComponent);
   CHECK(entry(1, &shield) == fixture.NoGems());
-  CHECK(VS::Menu::Framework::equipmentStats[0] == 0);
+  CHECK(VS::Menu::Framework::SessionEquipmentDetails().stats[0] == 0);
   CHECK(fixture.rows[kComponentRow].selected == 1);
   CHECK(VS::Menu::Framework::SessionWorkspace().strings.data() ==
         fixture.description.data());
@@ -173,9 +174,9 @@ TEST_CASE("Status selectable module entry reads the current stat page",
   LiveFixture fixture;
   const auto entry =
       ModuleEntry(0x8010341C, &status::IsLiveDetailElementSelectable);
-  VS::Menu::Framework::itemStatPage = fw::stat_page::kType;
+  VS::Menu::Framework::SessionEquipmentDetails().page = fw::stat_page::kType;
   CHECK(entry(5, 0xFFFF) == 0);
-  VS::Menu::Framework::itemStatPage = fw::stat_page::kClass;
+  VS::Menu::Framework::SessionEquipmentDetails().page = fw::stat_page::kClass;
   CHECK(entry(5, 0) == 1);
   CHECK(entry(12, 3) == 1);
   CHECK(entry(13, 3) == 0);

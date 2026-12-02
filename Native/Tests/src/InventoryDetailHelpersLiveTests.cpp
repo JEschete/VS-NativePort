@@ -43,8 +43,7 @@ struct LiveFixture {
   std::uint8_t previous_command = VS::Menu::Inventory::statusCommandState;
   std::uint8_t previous_header =
       VS::Menu::Inventory::selectedItemCategoryIconOnTop;
-  char previous_pages = VS::Menu::Framework::enabledStatPages;
-  char previous_page = VS::Menu::Framework::itemStatPage;
+  fw::EquipmentDetailsState previous_details = fw::SessionEquipmentDetails();
   std::array<std::uint8_t*, kIndexedCategories> previous_orders{};
   std::array<fw::MenuRow, fw::kRowCount> rows{};
   std::array<std::uint8_t, 48> order{};
@@ -81,8 +80,7 @@ struct LiveFixture {
     VS::Menu::Inventory::statusCommandState = previous_command;
     VS::Menu::Inventory::selectedItemCategoryIconOnTop = previous_header;
     fw::EndProgramState(fw::MenuProgram::kMainMenu);
-    VS::Menu::Framework::enabledStatPages = previous_pages;
-    VS::Menu::Framework::itemStatPage = previous_page;
+    fw::SessionEquipmentDetails() = previous_details;
     for (std::size_t i = 0; i < previous_orders.size(); ++i) {
       VS::Menu::Inventory::CategoryOrders()[i] = previous_orders[i];
     }
@@ -151,7 +149,7 @@ TEST_CASE("F02571 live layout uses real transition and stat page helpers",
   CHECK(fixture.rows[31].w == 164);
   CHECK(fixture.rows[31].target0 == 16);
   CHECK(fixture.rows[kSelectedRow].target0 == 18);
-  CHECK(VS::Menu::Framework::enabledStatPages == 7);
+  CHECK(VS::Menu::Framework::SessionEquipmentDetails().enabled_pages == 7);
 }
 
 TEST_CASE("F02573 live selection preserves the full cursor record and peers",

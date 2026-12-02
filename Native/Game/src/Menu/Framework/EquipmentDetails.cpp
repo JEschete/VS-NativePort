@@ -345,7 +345,7 @@ std::optional<Items::ArmorLoadout> ArmorLoadoutOf(EquipmentDetailsContext& ctx,
 // The 1-based gem's row and stats; no gem resets the stats.
 std::optional<TextRef> SelectGemDetail(EquipmentDetailsContext& ctx, int gem) {
   if (gem == 0) {
-    ResetEquipmentStats(ctx.state);
+    ResetEquipmentStats(ctx.state, ctx.display);
     return std::nullopt;
   }
   auto& rows = ctx.host.Rows();
@@ -446,7 +446,7 @@ std::optional<TextRef> NoGemsText(EquipmentDetailsContext& ctx) {
 // The element `direction` leads to from `element`; nothing past the map.
 std::optional<std::uint8_t> NavigateFrom(EquipmentDetailsContext& ctx,
                                          std::uint8_t element, int direction) {
-  const auto& map = ctx.state.navigation;
+  const auto& map = ctx.display.navigation;
   if (element >= map.size() || direction < kDirectionUp ||
       direction > kDirectionRight) {
     ctx.host.Refuse("detail navigation past the map");
@@ -608,21 +608,21 @@ std::optional<TextRef> ItemDetailHelp(EquipmentDetailsContext& ctx) {
 }
 
 void DrawItemDetailCursor(EquipmentDetailsContext& ctx) {
-  auto& state = ctx.state;
-  const std::uint8_t element = state.selected;
-  std::uint32_t position = state.cursor_positions[element];
+  auto& display = ctx.display;
+  const std::uint8_t element = ctx.state.selected;
+  std::uint32_t position = display.cursor_positions[element];
   if (element == kUnusedElement) {
-    position += static_cast<std::uint32_t>(state.element15_enabled)
+    position += static_cast<std::uint32_t>(display.element15_enabled)
                 << kElement15Shift;
   }
-  if ((state.subtype & equipment_subtype::kShield) != 0 &&
+  if ((ctx.state.subtype & equipment_subtype::kShield) != 0 &&
       static_cast<std::uint32_t>(element) - kShieldFirstGemElement <
           kShieldSlotNudgeSpan) {
     position += kShieldSlotNudge;
   }
-  state.cursor_step = static_cast<std::uint8_t>(
-      ctx.host.DrawCursor(state.cursor_step, position));
-  state.element15_enabled = 0;
+  display.cursor_step = static_cast<std::uint8_t>(
+      ctx.host.DrawCursor(display.cursor_step, position));
+  display.element15_enabled = 0;
 }
 
 struct StatPageView {
@@ -889,9 +889,10 @@ void DrawPrimaryStatRows(EquipmentDetailsContext& ctx, std::uint32_t position,
 
 // decomp: MAINMENU.PRG vs_mainMenu_resetStats
 // (src/MENU/MAINMENU.PRG/2D10.c:353)
-void ResetEquipmentStats(EquipmentDetailsState& state) {
+void ResetEquipmentStats(EquipmentDetailsState& state,
+                         EquipmentDetailsDisplay& display) {
   state.stats.fill(0);
-  SetDpPp(state, {0, 0, 0, 0});
+  SetDpPp(display, {0, 0, 0, 0});
   SetPrimaryStats(state, {0, 0, 0, 1});
 }
 
@@ -899,15 +900,15 @@ void ResetEquipmentStats(EquipmentDetailsState& state) {
 // (src/MENU/MAINMENU.PRG/2D10.c:360)
 void SetWeaponStats(EquipmentDetailsContext& ctx, int weapon) {
   auto& state = ctx.state;
-  ResetEquipmentStats(state);
+  ResetEquipmentStats(state, ctx.display);
   SetRangeAndRisk(state, {0, 0, 0, 1});
   if (weapon != 0) {
     if (const auto loadout = WeaponLoadoutOf(ctx, weapon)) {
       CopyClassAffinityTotals(state, loadout->class_affinity);
       CopyTypes(state, loadout->grip.types);
       state.stats[kDamageTypeStat] = loadout->damage_type;
-      SetDpPp(state, {loadout->current_dp, loadout->max_dp, loadout->current_pp,
-                      loadout->max_pp});
+      SetDpPp(ctx.display, {loadout->current_dp, loadout->max_dp,
+                            loadout->current_pp, loadout->max_pp});
       SetCurrentStats(state, loadout->attributes, 1);
       SetRangeAndRisk(state, {loadout->range.range, loadout->risk, 0, 1});
       SetBaseStats(state, loadout->attributes);
@@ -928,8 +929,8 @@ void SetBladeStats(EquipmentDetailsContext& ctx, int blade) {
     return;
   }
   CopyPartClassAffinity(state, record->classes, record->affinities);
-  SetDpPp(state, {record->current_dp, record->max_dp, record->current_pp,
-                  record->max_pp});
+  SetDpPp(ctx.display, {record->current_dp, record->max_dp, record->current_pp,
+                        record->max_pp});
   SetPrimaryStats(state,
                   {record->strength, record->intelligence, record->agility, 1});
   SetRangeAndRisk(state, {record->range.range, record->cost, 0, 1});
@@ -960,13 +961,13 @@ void SetGripStats(EquipmentDetailsContext& ctx, int grip) {
 // (src/MENU/MAINMENU.PRG/2D10.c:445)
 void SetShieldStats(EquipmentDetailsContext& ctx, int shield) {
   auto& state = ctx.state;
-  ResetEquipmentStats(state);
+  ResetEquipmentStats(state, ctx.display);
   if (shield != 0) {
     if (const auto loadout = ShieldLoadoutOf(ctx, shield)) {
       CopyClassAffinityTotals(state, loadout->class_affinity);
       CopyTypes(state, loadout->types);
-      SetDpPp(state, {loadout->current_dp, loadout->max_dp, loadout->current_pp,
-                      loadout->max_pp});
+      SetDpPp(ctx.display, {loadout->current_dp, loadout->max_dp,
+                            loadout->current_pp, loadout->max_pp});
       SetCurrentStats(state, loadout->attributes, 1);
       SetBaseStats(state, loadout->attributes);
     }
@@ -981,13 +982,13 @@ void SetShieldStats(EquipmentDetailsContext& ctx, int shield) {
 void SetArmorStats(EquipmentDetailsContext& ctx, int armor) {
   auto& state = ctx.state;
   bool accessory = false;
-  ResetEquipmentStats(state);
+  ResetEquipmentStats(state, ctx.display);
   if (armor != 0) {
     if (const auto loadout = ArmorLoadoutOf(ctx, armor)) {
       accessory = loadout->armor.category == kAccessoryCategory;
       CopyClassAffinityTotals(state, loadout->class_affinity);
       CopyTypes(state, loadout->types);
-      SetDpPp(state, {loadout->current_dp, loadout->max_dp, 0, 0});
+      SetDpPp(ctx.display, {loadout->current_dp, loadout->max_dp, 0, 0});
       SetCurrentStats(state, loadout->attributes, accessory ? 2 : 1);
       SetBaseStats(state, loadout->attributes);
     }
@@ -1144,7 +1145,7 @@ bool IsItemDetailElementReachable(EquipmentDetailsContext& ctx, int element) {
     case kLastGaugeElement:
       return (state.subtype & kPpElementSubtypes) != 0;
     case kUnusedElement:
-      return state.element15_enabled != 0;
+      return ctx.display.element15_enabled != 0;
     case kFirstRangeElement:
     case kFirstRangeElement + 1:
       return (state.subtype & kRangeRiskSubtypes) != 0;
@@ -1166,12 +1167,12 @@ void UpdateItemDetails(EquipmentDetailsContext& ctx) {
   if (!SelectReachableElement(ctx, InputDirection(ctx.host.Input().repeat))) {
     return;
   }
-  if (state.previous_item == state.item) {
+  if (ctx.display.previous_item == state.item) {
     if (original != state.selected) {
       ctx.host.PlaySound(MenuSound::kChange);
     }
   } else {
-    state.previous_item = state.item;
+    ctx.display.previous_item = state.item;
   }
   for (int row = kFirstComponentMenuRow; row <= kLastComponentMenuRow; ++row) {
     ctx.host.SetRowSelected(row, false);
@@ -1242,26 +1243,27 @@ void SetEnabledStatPages(EquipmentDetailsContext& ctx, int enabled) {
 // (src/MENU/MAINMENU.PRG/C48.c:920)
 void UpdateEquipmentStatPages(EquipmentDetailsContext& ctx, int command) {
   auto& state = ctx.state;
+  auto& display = ctx.display;
   if (command != 0) {
     if (command > 0) {
       state.page = stat_page::kNone;
       SetEnabledStatPages(ctx, command);
     }
-    state.panel_direction = command;
-    state.panel_slide = kPanelSlideSteps;
+    display.panel_direction = command;
+    display.panel_slide = kPanelSlideSteps;
     return;
   }
   std::uint8_t page = state.page;
   int x_offset = 1;
-  if (state.panel_direction > 0) {
+  if (display.panel_direction > 0) {
     const auto steps = ctx.host.RowAnimationSteps();
-    if (state.panel_slide >= steps.size()) {
+    if (display.panel_slide >= steps.size()) {
       ctx.host.Refuse("stat page slide past the animation steps");
       return;
     }
-    x_offset = -static_cast<int>(steps[state.panel_slide]);
-    if (state.panel_slide != 0) {
-      --state.panel_slide;
+    x_offset = -static_cast<int>(steps[display.panel_slide]);
+    if (display.panel_slide != 0) {
+      --display.panel_slide;
     } else if ((ctx.host.Input().pressed & kPadSquare) != 0) {
       const auto next = NextEnabledStatPage(state, page);
       if (!next) {
@@ -1273,9 +1275,9 @@ void UpdateEquipmentStatPages(EquipmentDetailsContext& ctx, int command) {
         ctx.host.PlaySound(MenuSound::kInvalid);
       }
     }
-  } else if (state.panel_slide != 0) {
-    --state.panel_slide;
-    x_offset = (state.panel_slide - kPanelSlideSteps) * kPanelSlidePitch;
+  } else if (display.panel_slide != 0) {
+    --display.panel_slide;
+    x_offset = (display.panel_slide - kPanelSlideSteps) * kPanelSlidePitch;
   }
   if (x_offset <= 0) {
     DrawEquipmentStatPage(ctx, x_offset);
@@ -1337,34 +1339,35 @@ void SetActorComparisonStats(EquipmentDetailsContext& ctx, int actor) {
 // decomp: MAINMENU.PRG vs_mainMenu_renderEquipStats
 // (src/MENU/MAINMENU.PRG/C48.c:1025)
 void UpdatePrimaryStatPanel(EquipmentDetailsContext& ctx, int animate) {
-  auto& state = ctx.state;
+  const auto& state = ctx.state;
+  auto& display = ctx.display;
   if (animate != 0) {
-    if (static_cast<int>(state.primary_animation) != animate) {
-      state.primary_animation = static_cast<std::uint8_t>(animate);
-      state.primary_slide = static_cast<std::uint8_t>(
+    if (static_cast<int>(display.primary_animation) != animate) {
+      display.primary_animation = static_cast<std::uint8_t>(animate);
+      display.primary_slide = static_cast<std::uint8_t>(
           kPrimarySlideBase - animate * kPrimarySlidePerStep);
     }
     return;
   }
   const int known = state.primary[kPrimaryKnown];
   std::uint32_t position = kPrimaryPanelOrigin;
-  if (state.primary_animation == 1) {
-    if (state.primary_slide != 0) {
+  if (display.primary_animation == 1) {
+    if (display.primary_slide != 0) {
       const auto steps = ctx.host.RowAnimationSteps();
-      if (state.primary_slide >= steps.size()) {
+      if (display.primary_slide >= steps.size()) {
         ctx.host.Refuse("primary stat slide past the animation steps");
         return;
       }
-      position += steps[state.primary_slide];
-      --state.primary_slide;
+      position += steps[display.primary_slide];
+      --display.primary_slide;
     }
-  } else if (state.primary_slide == 0) {
+  } else if (display.primary_slide == 0) {
     return;
   } else {
     position +=
-        static_cast<std::uint32_t>(kPrimarySlideEnd - state.primary_slide)
+        static_cast<std::uint32_t>(kPrimarySlideEnd - display.primary_slide)
         << kPrimarySlideShift;
-    --state.primary_slide;
+    --display.primary_slide;
   }
   if (state.range_risk[kRangeRiskShown] != 0) {
     DrawRangeRiskRows(ctx, position, known != 0);
@@ -1377,47 +1380,49 @@ void UpdatePrimaryStatPanel(EquipmentDetailsContext& ctx, int animate) {
 }
 
 // decomp: MAINMENU.PRG vs_mainMenu_setDpPp (src/MENU/MAINMENU.PRG/C48.c:1118)
-void SetDpPp(EquipmentDetailsState& state, const DpPpValues& dp_pp) {
+void SetDpPp(EquipmentDetailsDisplay& display, const DpPpValues& dp_pp) {
   const auto [current_dp, max_dp, current_pp, max_pp] = dp_pp;
-  state.current_pp = static_cast<std::uint16_t>(current_pp);
-  state.max_pp = static_cast<std::uint16_t>(max_pp);
-  state.current_dp =
+  display.current_pp = static_cast<std::uint16_t>(current_pp);
+  display.max_pp = static_cast<std::uint16_t>(max_pp);
+  display.current_dp =
       static_cast<std::uint16_t>((current_dp + kDpRounding) / kDpPercent);
-  state.max_dp =
+  display.max_dp =
       static_cast<std::uint16_t>((max_dp + kDpRounding) / kDpPercent);
 }
 
 // decomp: MAINMENU.PRG vs_mainMenu_renderDpPpBars
 // (src/MENU/MAINMENU.PRG/C48.c:1134)
 void UpdateDpPpBars(EquipmentDetailsContext& ctx, int flags) {
-  auto& state = ctx.state;
+  auto& display = ctx.display;
   auto& host = ctx.host;
   if (flags != 0) {
-    state.bars_state = static_cast<std::uint8_t>(flags >> kBarsStateShift);
-    if ((state.bars_state & 1) == 0) {
-      state.bars_target = static_cast<std::uint8_t>(
+    display.bars_state = static_cast<std::uint8_t>(flags >> kBarsStateShift);
+    if ((display.bars_state & 1) == 0) {
+      display.bars_target = static_cast<std::uint8_t>(
           static_cast<std::uint32_t>(flags) & kBarsTargetMask);
     }
     return;
   }
-  if (state.bars_state == kBarsSlideIn && state.bars_animation < kBarsShown) {
-    ++state.bars_animation;
-  } else if (state.bars_state == kBarsSlideOut && state.bars_animation != 0) {
-    --state.bars_animation;
-  } else if (state.bars_state == kBarsStatic) {
-    state.bars_animation = kBarsShown;
+  if (display.bars_state == kBarsSlideIn &&
+      display.bars_animation < kBarsShown) {
+    ++display.bars_animation;
+  } else if (display.bars_state == kBarsSlideOut &&
+             display.bars_animation != 0) {
+    --display.bars_animation;
+  } else if (display.bars_state == kBarsStatic) {
+    display.bars_animation = kBarsShown;
   }
-  if (state.bars_animation == 0) {
+  if (display.bars_animation == 0) {
     return;
   }
-  const std::array<bool, 2> shown{(state.bars_target & dp_pp_bars::kDp) != 0,
-                                  (state.bars_target & dp_pp_bars::kPp) != 0};
+  const std::array<bool, 2> shown{(display.bars_target & dp_pp_bars::kDp) != 0,
+                                  (display.bars_target & dp_pp_bars::kPp) != 0};
   const std::array<std::uint32_t, 2> label_x{kDpLabelX, kPpLabelX};
   const std::array<std::uint32_t, 2> number_x{kDpNumberX, kPpNumberX};
-  const std::array<int, 2> current{state.current_dp, state.current_pp};
-  const std::array<int, 2> maximum{state.max_dp, state.max_pp};
+  const std::array<int, 2> current{display.current_dp, display.current_pp};
+  const std::array<int, 2> maximum{display.max_dp, display.max_pp};
   const std::array<const char*, 2> labels{"DP", "PP"};
-  std::uint32_t y = Line(state.bars_animation * kBarsPitch - kBarsPitch);
+  std::uint32_t y = Line(display.bars_animation * kBarsPitch - kBarsPitch);
   for (std::size_t bar = 0; bar < shown.size(); ++bar) {
     if (!shown[bar]) {
       continue;
