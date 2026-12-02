@@ -23,8 +23,12 @@ class ScreenHost final : public HostBase<StatusTerminalHost> {
   ScreenHost(TerminalFrame& frame, TerminalView& view, bool& view_initialized)
       : HostBase(frame, view, view_initialized) {}
   ScreenHost(Framework::Context& context, TerminalFrame& frame,
-             TerminalView& view, bool& view_initialized)
-      : HostBase(frame, view, view_initialized, &context) {}
+             TerminalView& view, bool& view_initialized,
+             EquipmentDetailState& equipment_detail,
+             EquipmentListState& equipment_list)
+      : HostBase(frame, view, view_initialized, &context),
+        equipment_detail_(&equipment_detail),
+        equipment_list_(&equipment_list) {}
 
   bool HasItemText() override {
     return VS::Menu::Framework::itemNames != nullptr;
@@ -124,8 +128,13 @@ class ScreenHost final : public HostBase<StatusTerminalHost> {
   }
   std::optional<int> EquipmentList(int request) override {
     const auto refused = RefusedLiveTerminalControllerCount();
-    const int result =
-        Invoke([request] { return LiveUpdateEquipmentList(request); });
+    const int result = Invoke([this, request] {
+      if (equipment_detail_ != nullptr && equipment_list_ != nullptr) {
+        return LiveUpdateOwnedEquipmentList(*equipment_list_,
+                                            *equipment_detail_, request);
+      }
+      return LiveUpdateEquipmentList(request);
+    });
     return RefusedLiveTerminalControllerCount() == refused
                ? std::optional<int>{result}
                : std::nullopt;
@@ -172,6 +181,10 @@ class ScreenHost final : public HostBase<StatusTerminalHost> {
     });
     return Render::DroppedLiveUiPacketCount() == dropped;
   }
+
+ private:
+  EquipmentDetailState* equipment_detail_ = nullptr;
+  EquipmentListState* equipment_list_ = nullptr;
 };
 }  // namespace
 }  // namespace VS::Menu::Status::terminal_live
@@ -179,9 +192,12 @@ class ScreenHost final : public HostBase<StatusTerminalHost> {
 // NOLINTNEXTLINE(readability-identifier-naming): the catalog's component.
 namespace VS::Menu::Status {
 namespace {
-int UpdateStatusTerminalLive(StatusTerminalState& screen, TerminalFrame* frame,
-                             TerminalView* view, bool* view_initialized,
-                             std::uint8_t* state, Framework::Context* context) {
+int UpdateStatusTerminalLive(StatusTerminalState& screen,
+                             EquipmentDetailState* equipment_detail,
+                             EquipmentListState* equipment_list,
+                             TerminalFrame* frame, TerminalView* view,
+                             bool* view_initialized, std::uint8_t* state,
+                             Framework::Context* context) {
   const auto address = reinterpret_cast<std::uintptr_t>(state);
   const auto start =
       reinterpret_cast<std::uintptr_t>(VS::Menu::Framework::submenuStates);
@@ -203,7 +219,12 @@ int UpdateStatusTerminalLive(StatusTerminalState& screen, TerminalFrame* frame,
                                  UpdateStatusTerminal(screen, host, *state));
   }
   if (context != nullptr) {
-    terminal_live::ScreenHost host(*context, *frame, *view, *view_initialized);
+    if (equipment_detail == nullptr || equipment_list == nullptr) {
+      terminal_live::Refuse("owned Status screen has no equipment state");
+      return 0;
+    }
+    terminal_live::ScreenHost host(*context, *frame, *view, *view_initialized,
+                                   *equipment_detail, *equipment_list);
     return terminal_live::Report("update",
                                  UpdateStatusTerminal(screen, host, *state));
   }
@@ -216,14 +237,17 @@ int UpdateStatusTerminalLive(StatusTerminalState& screen, TerminalFrame* frame,
 // decomp: vs_menu4_exec (src/MENU/MENU4.PRG/120.c:2272)
 int LiveUpdateStatusTerminal(std::uint8_t* state) {
   return UpdateStatusTerminalLive(terminal_live::screenState, nullptr, nullptr,
-                                  nullptr, state, nullptr);
+                                  nullptr, nullptr, nullptr, state, nullptr);
 }
 
 int LiveUpdateOwnedStatusTerminal(Framework::Context& context,
                                   StatusTerminalState& screen,
+                                  EquipmentDetailState& equipment_detail,
+                                  EquipmentListState& equipment_list,
                                   TerminalFrame& frame, TerminalView& view,
                                   bool& view_initialized, std::uint8_t* state) {
-  return UpdateStatusTerminalLive(screen, &frame, &view, &view_initialized,
-                                  state, &context);
+  return UpdateStatusTerminalLive(screen, &equipment_detail, &equipment_list,
+                                  &frame, &view, &view_initialized, state,
+                                  &context);
 }
 }  // namespace VS::Menu::Status

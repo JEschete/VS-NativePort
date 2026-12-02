@@ -188,6 +188,14 @@ TEST_CASE("Framework status dispatch owns its terminal controller state",
 TEST_CASE("Framework status frames keep their owned frame and view",
           "[status-terminal][status-terminal-framework][F02682]") {
   DispatchFixture fixture;
+  status_terminal_live_tests::ValueRestore<st::EquipmentDetailState>
+      saved_detail{st::terminal_live::detailState};
+  status_terminal_live_tests::ValueRestore<st::EquipmentListState> saved_list{
+      st::terminal_live::listState};
+  const st::EquipmentDetailState legacy_detail{7, 2, 4, 5, 6};
+  const st::EquipmentListState legacy_list{3, 8};
+  st::terminal_live::detailState = legacy_detail;
+  st::terminal_live::listState = legacy_list;
   const auto refused = st::RefusedLiveTerminalControllerCount();
   REQUIRE(DispatchFixture::Run(3) == 5);
   const auto owned_frame = st::terminal_live::LoadFrame();
@@ -198,6 +206,10 @@ TEST_CASE("Framework status frames keep their owned frame and view",
   CHECK(st::terminal_live::LoadFrame().selected_actor ==
         owned_frame.selected_actor);
   CHECK(st::terminal_live::LoadView() == owned_view);
+  static_cast<void>(DispatchFixture::Run(7));
+  static_cast<void>(DispatchFixture::Run(7));
+  CHECK(st::LiveEquipmentDetailControllerState() == legacy_detail);
+  CHECK(st::LiveEquipmentListControllerState() == legacy_list);
   CHECK(st::RefusedLiveTerminalControllerCount() == refused);
 }
 

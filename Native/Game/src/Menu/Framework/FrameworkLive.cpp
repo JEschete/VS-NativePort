@@ -335,6 +335,8 @@ OwnedScreen<InventoryScreenInstance> inventoryScreen;
 struct StatusScreenInstance {
   bool view_initialized = false;
   Status::StatusTerminalState screen{};
+  Status::EquipmentDetailState equipment_detail{};
+  Status::EquipmentListState equipment_list{};
   Status::TerminalFrame frame{};
   Status::TerminalView view{};
 };
@@ -1202,7 +1204,8 @@ class LiveHost final : public Host {
     {
       const CallOutScope scope;
       result = Status::LiveUpdateOwnedStatusTerminal(
-          context, current->screen, current->frame, current->view,
+          context, current->screen, current->equipment_detail,
+          current->equipment_list, current->frame, current->view,
           current->view_initialized,
           reinterpret_cast<std::uint8_t*>(&entry_state));
     }

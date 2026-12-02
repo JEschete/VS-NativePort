@@ -339,13 +339,16 @@ int LiveUpdateEquipmentDetails(int row) {
 }
 // decomp: equipmentScreen (src/MENU/MENU4.PRG/120.c:1877; was _equipmentScreen)
 int LiveUpdateEquipmentList(int element) {
+  return LiveUpdateOwnedEquipmentList(terminal_live::listState,
+                                      terminal_live::detailState, element);
+}
+int LiveUpdateOwnedEquipmentList(EquipmentListState& list,
+                                 EquipmentDetailState& detail, int element) {
   if (!terminal_live::Workspace()) {
     return 0;
   }
   terminal_live::EquipmentHost host;
   return terminal_live::Report(
-      "equipment list",
-      UpdateEquipmentList(terminal_live::listState, terminal_live::detailState,
-                          host, element));
+      "equipment list", UpdateEquipmentList(list, detail, host, element));
 }
 }  // namespace VS::Menu::Status
