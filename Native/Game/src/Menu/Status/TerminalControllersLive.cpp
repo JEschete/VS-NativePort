@@ -103,6 +103,23 @@ TerminalFrame LoadFrame() {
       .stick_x = VS::Input::stickPosBuf.r_stick_x,
       .stick_y = VS::Input::stickPosBuf.r_stick_y};
 }
+TerminalFrame BorrowFrame(const TerminalFrame& owned) {
+  TerminalFrame frame = LoadFrame();
+  frame.selected_actor = owned.selected_actor;
+  frame.previous_actor = owned.previous_actor;
+  frame.animation_step = owned.animation_step;
+  frame.yaw = owned.yaw;
+  frame.pitch = owned.pitch;
+  frame.background_first = owned.background_first;
+  frame.fade = owned.fade;
+  frame.vitals_phase = owned.vitals_phase;
+  frame.vitals_slide = owned.vitals_slide;
+  frame.initialized_actor = owned.initialized_actor;
+  frame.model_delay = owned.model_delay;
+  frame.selected_element = owned.selected_element;
+  frame.selected_stat = owned.selected_stat;
+  return frame;
+}
 void StoreFrame(const TerminalFrame& frame) {
   selectedActor = frame.selected_actor;
   previousActor = frame.previous_actor;

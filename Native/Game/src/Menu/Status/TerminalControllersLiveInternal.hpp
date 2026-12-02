@@ -31,6 +31,9 @@ extern StatusTerminalState screenState;
 void Refuse(std::string_view reason);
 [[nodiscard]] int Report(std::string_view entry, const TerminalResult& result);
 [[nodiscard]] TerminalFrame LoadFrame();
+// An owned screen keeps only its own fields between frames. The menu,
+// settings, HUD and pad fields are read from their owners on every frame.
+[[nodiscard]] TerminalFrame BorrowFrame(const TerminalFrame& owned);
 void StoreFrame(const TerminalFrame& frame);
 [[nodiscard]] TerminalView LoadView();
 void StoreView(const TerminalView& view);
@@ -68,14 +71,14 @@ class HostBase : public Interface {
   HostBase() : frame(LoadFrame()), view(LoadView()) {}
   HostBase(TerminalFrame& frame_storage, TerminalView& view_storage,
            Framework::Context* context)
-      : frame(frame_storage),
+      : frame(BorrowFrame(frame_storage)),
         view(view_storage),
         owned_frame(&frame_storage),
         owned_view(&view_storage),
         framework_context(context) {}
   HostBase(TerminalFrame& frame_storage, TerminalView& view_storage,
            bool& view_initialized, Framework::Context* context = nullptr)
-      : frame(frame_storage),
+      : frame(BorrowFrame(frame_storage)),
         view(view_initialized ? view_storage : LoadView()),
         owned_frame(&frame_storage),
         owned_view(&view_storage),

@@ -8,6 +8,7 @@
 
 #include "Boot/SessionLive.hpp"
 #include "Content/DiscLayout.hpp"
+#include "Input/ControllerLiveState.hpp"
 #include "Menu/OverlayLoadFixture.hpp"
 #include "Menu/StatusTerminalLiveFixture.hpp"
 
@@ -211,6 +212,73 @@ TEST_CASE("Framework status frames keep their owned frame and view",
   CHECK(st::LiveEquipmentDetailControllerState() == legacy_detail);
   CHECK(st::LiveEquipmentListControllerState() == legacy_list);
   CHECK(st::RefusedLiveTerminalControllerCount() == refused);
+}
+
+TEST_CASE("Framework status frames borrow fields their owners keep",
+          "[status-terminal][status-terminal-framework][F02682]") {
+  DispatchFixture fixture;
+  status_terminal_live_tests::ValueRestore<std::uint32_t> saved_pressed{
+      VS::Input::buttonsPressed};
+  status_terminal_live_tests::ValueRestore<VS::Input::Settings> saved_settings{
+      VS::Input::settings};
+  constexpr std::uint8_t kOpenStatus = 0x42;
+  constexpr std::uint32_t kTriangle = 16;
+  constexpr char kWaitQuitBattle = 13;
+  fw::menuState.control.current_menu = kOpenStatus;
+  VS::Input::settings.cursor_memory = 1;
+  fw::menuMemory.selected_equipment = 3;
+  VS::Input::buttonsPressed = 0;
+  REQUIRE(DispatchFixture::Run(3) == 5);
+  CHECK(fw::menuState.control.current_menu == kOpenStatus);
+  CHECK(VS::Input::settings.cursor_memory == 1);
+  CHECK(fw::menuMemory.selected_equipment == 3);
+  char state = 7;
+  for (int frame = 0; frame < 64 && state == 7; ++frame) {
+    state = DispatchFixture::Run(7);
+  }
+  REQUIRE(state == 8);
+  // Defense reads this frame's press before its first call-out.
+  VS::Input::buttonsPressed = kTriangle;
+  CHECK(DispatchFixture::Run(9) == kWaitQuitBattle);
+}
+
+TEST_CASE("A main menu Status entry runs from the step its raise sets",
+          "[status-terminal][status-terminal-framework][F02682]") {
+  DispatchFixture fixture;
+  status_terminal_live_tests::ValueRestore<signed char> saved_loaded{
+      fw::loadedSubMenu};
+  status_terminal_live_tests::ValueRestore<char> saved_event{
+      fw::openedWithoutMainMenu};
+  status_terminal_live_tests::ValueRestore<int> saved_restrictions{
+      fw::actionRestrictions};
+  status_terminal_live_tests::ValueRestore<VS::Battle::Actor*> saved_character{
+      VS::Battle::characterState};
+  constexpr int kStatusMenu = static_cast<int>(DispatchFixture::kStateIndex);
+  constexpr char kRaising = 1;
+  constexpr char kRunning = 3;
+  constexpr char kInspect = 5;
+  fw::loadedSubMenu = static_cast<signed char>(kStatusMenu);
+  fw::openedWithoutMainMenu = 0;
+  fw::actionRestrictions = 0;
+  fw::menuState.control.loading = 0;
+  VS::Battle::characterState = &fixture.actor;
+  fw::submenuStates[DispatchFixture::kStateIndex] = kRaising;
+  constexpr std::uint8_t kRowTextEnd = 0xFF;
+  fw::MenuRow& title = fw::LiveMenuRow(static_cast<int>(fw::Submenu::kStatus));
+  title.state = fw::RowState::kIdle;
+  title.text[0] = kRowTextEnd;
+  fixture.BindFrame();
+  // The overlay is already loaded, so the raise and the first Status frame
+  // share one framework frame; the title still slides.
+  fw::UpdateLiveMainMenu(kStatusMenu);
+  REQUIRE(fw::submenuStates[DispatchFixture::kStateIndex] == kRunning);
+  char state = kRunning;
+  for (int frame = 0; frame < 64 && state == kRunning; ++frame) {
+    fixture.BeginFrame();
+    fw::UpdateLiveMainMenu(kStatusMenu);
+    state = fw::submenuStates[DispatchFixture::kStateIndex];
+  }
+  CHECK(state == kInspect);
 }
 
 TEST_CASE("A reset framework status screen reloads the entry view",

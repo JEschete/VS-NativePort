@@ -625,6 +625,19 @@ class CallOutScope {
   CallOutScope& operator=(CallOutScope&&) = delete;
 };
 
+// While the framework runs, its context holds the submenu steps; the legacy
+// bytes match it only inside a call-out scope.
+[[nodiscard]] std::uint8_t SubmenuStep(int state_index) {
+  return frameworkState.submenu_states[static_cast<std::size_t>(
+      state_index & kSubmenuStateMask)];
+}
+
+void SetSubmenuStep(int state_index, std::uint8_t step) {
+  const auto index = static_cast<std::size_t>(state_index & kSubmenuStateMask);
+  frameworkState.submenu_states[index] = step;
+  submenuStates[index] = Char(step);
+}
+
 int RunOwnedGameOverScreen(int state_index) {
   char& state = submenuStates[state_index & kSubmenuStateMask];
   GameOverScreenInstance* current = gameOverScreen.Get();
@@ -1190,16 +1203,14 @@ class LiveHost final : public Host {
   }
 
   int RunOwnedStatusTerminalScreen(int state_index) {
-    const auto index =
-        static_cast<std::size_t>(state_index & kSubmenuStateMask);
-    char& entry_state = submenuStates[index];
+    const std::uint8_t entry_state = SubmenuStep(state_index);
     if (entry_state == 0) {
       statusScreen.Destroy();
       return 0;
     }
     StatusScreenInstance* current = statusScreen.Get();
     if (current == nullptr) current = &statusScreen.Enter();
-    current->step = Byte(entry_state);
+    current->step = entry_state;
     const Tables tables = LiveTables();
     Context context{.state = frameworkState, .host = *this, .tables = tables};
     int result = 0;
@@ -1210,11 +1221,8 @@ class LiveHost final : public Host {
           current->equipment_list, current->frame, current->view,
           current->view_initialized, current->step);
     }
-    entry_state = Char(current->step);
-    frameworkState.submenu_states[index] = current->step;
+    SetSubmenuStep(state_index, result != 0 ? 0 : current->step);
     if (result != 0) {
-      entry_state = 0;
-      frameworkState.submenu_states[index] = 0;
       statusScreen.Destroy();
     }
     return result;
@@ -1275,9 +1283,7 @@ class LiveHost final : public Host {
       return RunContextScreen(submenu, state_index);
     }
     if (submenu == Submenu::kInventory) {
-      const auto index =
-          static_cast<std::size_t>(state_index & kSubmenuStateMask);
-      char& entry_state = submenuStates[index];
+      const std::uint8_t entry_state = SubmenuStep(state_index);
       if (entry_state == 0) {
         inventoryScreen.Destroy();
         return 0;
@@ -1285,7 +1291,7 @@ class LiveHost final : public Host {
       InventoryScreenInstance* current = inventoryScreen.Get();
       if (current == nullptr) {
         current = &inventoryScreen.Enter();
-        current->step = Byte(entry_state);
+        current->step = entry_state;
       }
       int result = 0;
       {
@@ -1293,11 +1299,8 @@ class LiveHost final : public Host {
         result = Inventory::UpdateLiveOwnedInventoryScreen(
             current->screen, current->terminal, current->step);
       }
-      entry_state = Char(current->step);
-      frameworkState.submenu_states[index] = current->step;
+      SetSubmenuStep(state_index, result != 0 ? 0 : current->step);
       if (result != 0) {
-        entry_state = 0;
-        frameworkState.submenu_states[index] = 0;
         inventoryScreen.Destroy();
       }
       return result;
