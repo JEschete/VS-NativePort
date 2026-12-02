@@ -566,16 +566,20 @@ class LiveCardHost : public LiveGpuHost {
   }
 };
 
-// The menu framework, the boot transitions and the game-over image.
+// The menu framework, the boot transitions and the game-over image. With a
+// framework context the host acts on the context's State and opens a
+// LiveCallOut around each call into copied code; without one it uses the
+// Live entries.
 class LiveHost : public LiveCardHost {
  public:
   explicit LiveHost(
       GameOverLiveResources* game_over_resources = nullptr,
       VS::Game::Save::FileMenuLiveResources* file_menu_resources = nullptr,
-      State* owned_state = nullptr)
+      State* owned_state = nullptr, Framework::Context* framework = nullptr)
       : LiveCardHost(file_menu_resources, owned_state),
         game_over_resources_(game_over_resources),
-        file_menu_resources_(file_menu_resources) {}
+        file_menu_resources_(file_menu_resources),
+        framework_(framework) {}
 
   void PlaySound(MenuSound sound) override { PlayMenuSound(sound); }
   void PlaySoundEffect(int effect) override {
@@ -583,16 +587,34 @@ class LiveHost : public LiveCardHost {
   }
   Framework::MenuRow& SetMenuItem(const Framework::RowPlacement& placement,
                                   std::span<const std::uint8_t> text) override {
+    if (framework_ != nullptr) {
+      return Framework::SetMenuItemText(*framework_, placement, text);
+    }
     return Framework::SetLiveMenuItemText(placement, text);
   }
   Framework::MenuRow& MenuItem(int row) override {
+    if (framework_ != nullptr) {
+      return Framework::MenuItem(*framework_, row);
+    }
     return Framework::LiveMenuRow(row);
   }
-  bool RowsIdle() override { return Framework::AreLiveMenuRowsIdle() != 0; }
+  bool RowsIdle() override {
+    if (framework_ != nullptr) {
+      return Framework::AreMenuRowsIdle(*framework_);
+    }
+    return Framework::AreLiveMenuRowsIdle() != 0;
+  }
   void ClearMenuExcept(int row) override {
+    if (framework_ != nullptr) {
+      Framework::ClearMenuExcept(*framework_, row);
+      return;
+    }
     Framework::ClearLiveMenuExcept(row);
   }
   int DrawMainMenuCursor(int step, int position) override {
+    if (framework_ != nullptr) {
+      return Framework::DrawMainMenuCursor(*framework_, step, position);
+    }
     return Framework::DrawLiveMainMenuCursor(step, position);
   }
   void CreateMenuRows(std::span<const std::span<const std::uint8_t>> strings,
@@ -613,21 +635,57 @@ class LiveHost : public LiveCardHost {
       }
       pointers[i] = reinterpret_cast<char*>(textTable) + *offset;
     }
+    if (framework_ != nullptr) {
+      std::array<Framework::RowText, kMaxRowStrings / 2> texts{};
+      for (std::size_t row = 0; row < row_types.size(); ++row) {
+        texts[row] = {.name = strings[row * 2],
+                      .description = strings[(row * 2) + 1]};
+      }
+      Framework::CreateMenuRows(
+          *framework_, static_cast<int>(row_types.size()), row_info,
+          std::span(texts).first(row_types.size()), row_types);
+      return;
+    }
     Framework::CreateLiveMenuRows(static_cast<int>(row_types.size()), row_info,
                                   pointers.data(), row_types.data());
   }
-  int SelectedRow() override { return Framework::LiveSelectedRow(); }
-  int HighlightedRow() override { return Framework::LiveHighlightedRow(); }
+  int SelectedRow() override {
+    if (framework_ != nullptr) {
+      return Framework::GetSelectedRow(*framework_);
+    }
+    return Framework::LiveSelectedRow();
+  }
+  int HighlightedRow() override {
+    if (framework_ != nullptr) {
+      return Framework::HighlightedRow(*framework_);
+    }
+    return Framework::LiveHighlightedRow();
+  }
   void ClearCommandLabel() override {
+    if (framework_ != nullptr) {
+      Framework::SetCommandLabel(*framework_, Framework::MenuCommand::kNone);
+      return;
+    }
     Framework::SetLiveCommandLabel(Framework::MenuCommand::kNone);
   }
   void DismissInformationBox() override {
+    if (framework_ != nullptr) {
+      Framework::DismissInformationBox(*framework_);
+      return;
+    }
     Framework::DismissLiveInformationBox();
   }
   void SetBackgroundFade(int fade) override {
+    if (framework_ != nullptr) {
+      Framework::SetBackgroundFade(*framework_, fade);
+      return;
+    }
     Framework::SetLiveBackgroundFade(fade);
   }
   int BackgroundFadeStep() override {
+    if (framework_ != nullptr) {
+      return framework_->state.main_menu.background_fade_step;
+    }
     return VS::Menu::Framework::backgroundFadeStep;
   }
   void InitInformationBox(Framework::InformationHeader header) override {
@@ -637,17 +695,30 @@ class LiveHost : public LiveCardHost {
     textBoxes[kInformationTextBox].state = static_cast<std::int16_t>(state);
   }
   void SetInformationMessage(std::uint16_t offset) override {
-    if (char* message = TableMessage(textTable, offset, *this)) {
-      Framework::SetLiveInformationMessage(message);
+    char* const message = TableMessage(textTable, offset, *this);
+    if (message == nullptr) {
+      return;
     }
+    if (framework_ != nullptr) {
+      Framework::SetInformationMessage(*framework_, TextTail(message));
+      return;
+    }
+    Framework::SetLiveInformationMessage(message);
   }
   int CurrentSavePointId() override {
     return VS::Field::LiveCurrentSavePointId();
   }
   int SaveLocationId() override {
+    if (framework_ != nullptr) {
+      return framework_->state.save_location_id;
+    }
     return static_cast<unsigned char>(VS::Menu::saveLocationId);
   }
   void SetSaveLocationId(int id) override {
+    if (framework_ != nullptr) {
+      framework_->state.save_location_id = static_cast<std::uint8_t>(id);
+      return;
+    }
     VS::Menu::saveLocationId = static_cast<char>(id);
   }
   GameFlags Flags() override {
@@ -674,26 +745,37 @@ class LiveHost : public LiveCardHost {
   }
 
   int UpdateDataSaveMenu(int init) override {
+    const Framework::LiveCallOut call_out(framework_);
     if (file_menu_resources_ != nullptr) {
       return VS::Menu::UpdateLiveDataSaveMenu(init, *file_menu_resources_);
     }
     return VS::Menu::UpdateLiveDataSaveMenu(init);
   }
   int UpdateDataLoadMenu(int init) override {
+    const Framework::LiveCallOut call_out(framework_);
     if (file_menu_resources_ != nullptr) {
       return VS::Menu::UpdateLiveDataLoadMenu(init, *file_menu_resources_);
     }
     return VS::Menu::UpdateLiveDataLoadMenu(init);
   }
   int StepMenuResources(int init) override {
+    const Framework::LiveCallOut call_out(framework_);
     return VS::Save::MemoryCard::StepLiveMenuResources(init);
   }
   void ReleaseMenuResources() override {
+    const Framework::LiveCallOut call_out(framework_);
     VS::Save::MemoryCard::ReleaseLiveMenuResources();
   }
-  void EnterBattle() override { Boot::EnterBattleLive(); }
-  void ResetToTitle() override { Boot::ResetToTitleLive(); }
+  void EnterBattle() override {
+    const Framework::LiveCallOut call_out(framework_);
+    Boot::EnterBattleLive();
+  }
+  void ResetToTitle() override {
+    const Framework::LiveCallOut call_out(framework_);
+    Boot::ResetToTitleLive();
+  }
   void SetFieldRendering(bool enabled) override {
+    const Framework::LiveCallOut call_out(framework_);
     VS::Field::LiveSetFieldRenderingEnabled(enabled ? 1 : 0);
   }
   void FreeMusicSlot(int slot) override { Audio::LiveFreeMusicSlot(slot); }
@@ -704,9 +786,14 @@ class LiveHost : public LiveCardHost {
     Audio::LiveSetSoundOutput(output);
   }
   int LoadIntroSnapshotStep(int action) override {
+    const Framework::LiveCallOut call_out(framework_);
     return VS::Save::MemoryCard::LoadLiveIntroSnapshotStep(action);
   }
   void SetCurrentMenu(int menu) override {
+    if (framework_ != nullptr) {
+      framework_->state.control.current_menu = static_cast<std::uint8_t>(menu);
+      return;
+    }
     VS::Menu::Framework::menuState.control.current_menu =
         static_cast<std::uint8_t>(menu);
   }
@@ -770,6 +857,7 @@ class LiveHost : public LiveCardHost {
  private:
   GameOverLiveResources* game_over_resources_ = nullptr;
   VS::Game::Save::FileMenuLiveResources* file_menu_resources_ = nullptr;
+  Framework::Context* framework_ = nullptr;
 };
 
 // TITLE.PRG's MCMAN.BIN message table, message pointer and card check (22C.c)
@@ -982,10 +1070,11 @@ auto WithLiveContext(Function&& function) {
 }
 }  // namespace
 
-int UpdateLiveDataMenu(DataMenuScreen& screen, State& state,
+int UpdateLiveDataMenu(Framework::Context& framework, DataMenuScreen& screen,
+                       State& state,
                        VS::Game::Save::FileMenuLiveResources& resources) {
   resources.files_state = &state;
-  LiveHost host(nullptr, &resources);
+  LiveHost host(nullptr, &resources, nullptr, &framework);
   Context context{.state = state, .host = host};
   return UpdateDataMenu(context, screen);
 }

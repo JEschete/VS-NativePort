@@ -53,6 +53,9 @@ MenuRow* SetLiveMenuItem(int row, int x, int y, int w, int background_width,
 // kTrustedEncodedTextBytes, so it reads a terminator-padded copy of `text`.
 MenuRow& SetLiveMenuItemText(const RowPlacement& placement,
                              std::span<const std::uint8_t> text);
+// SetLiveMenuItemText on a screen's framework context.
+MenuRow& SetMenuItemText(Context& ctx, const RowPlacement& placement,
+                         std::span<const std::uint8_t> text);
 // LiveMenuItem for typed hosts.
 MenuRow& LiveMenuRow(int row);
 [[nodiscard]] std::span<std::uint8_t> LiveMenuCursorMemory();

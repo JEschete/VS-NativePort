@@ -14,6 +14,9 @@
 #include "Core/Memory/HeapLive.hpp"
 #include "Legacy/Psx.hpp"
 #include "Menu/FilesLiveState.hpp"
+#include "Menu/Framework/Framework.hpp"
+#include "Menu/Framework/FrameworkLive.hpp"
+#include "Menu/Framework/FrameworkLiveState.hpp"
 #include "Render/TexturePagesLive.hpp"
 #include "Save/MemoryCard/CardResources.hpp"
 #include "Save/MenuAssets.hpp"
@@ -514,4 +517,65 @@ TEST_CASE("Live release after a refused asset buffer leaves views alone",
   const AssetViews after;
   CHECK(after == before);
   CHECK_FALSE(AnyReadQueued());
+}
+
+namespace {
+namespace fw = VS::Menu::Framework;
+
+// Restores the framework variables the data screen's exit writes and ends
+// any screen a failed check leaves open.
+class SavedDataExit {
+ public:
+  SavedDataExit() {
+    std::memcpy(states_.data(), fw::submenuStates, states_.size());
+  }
+  ~SavedDataExit() {
+    fw::DestroyLiveMenuScreens();
+    std::memcpy(fw::submenuStates, states_.data(), states_.size());
+    fw::menuState = control_;
+    fw::backgroundFadeStep = fade_step_;
+  }
+  SavedDataExit(const SavedDataExit&) = delete;
+  SavedDataExit& operator=(const SavedDataExit&) = delete;
+  SavedDataExit(SavedDataExit&&) = delete;
+  SavedDataExit& operator=(SavedDataExit&&) = delete;
+
+ private:
+  std::array<char, sizeof fw::submenuStates> states_{};
+  fw::LiveMenuControl control_ = fw::menuState;
+  int fade_step_ = fw::backgroundFadeStep;
+};
+}  // namespace
+
+// The framework runs the data screen on its State: the exit to the main menu
+// sets the current menu in the State, which the framework entry stores last,
+// and releases the assets through a call-out.
+TEST_CASE("Data framework path leaves through the framework State",
+          "[menu-assets][menu-screen]") {
+  // vs_menu7_dataMenu's close-to-menu step, the step that waits for the fade
+  // and the menu it returns to.
+  constexpr std::uint8_t kCloseToMenu = 12;
+  constexpr std::uint8_t kFadeToMenu = 14;
+  constexpr std::uint8_t kMainMenu = 7;
+  constexpr int kDataState = static_cast<int>(fw::Submenu::kData) + 1;
+  const LiveAssetFixture fixture;
+  LoadLive(&VS::Save::MemoryCard::StepLiveMenuResources);
+  const SavedDataExit saved;
+  const auto run = [] {
+    return fw::RunLiveSubmenu(static_cast<int>(fw::Submenu::kData), kDataState);
+  };
+  fw::menuState.control.current_menu = 0;
+  fw::backgroundFadeStep = 2;
+  fw::submenuStates[kDataState] = static_cast<char>(kCloseToMenu);
+
+  REQUIRE(run() == 0);
+  REQUIRE(fw::submenuStates[kDataState] == static_cast<char>(kFadeToMenu));
+  REQUIRE(run() == 0);
+  CHECK(fw::menuState.control.current_menu == 0);
+  CHECK(LiveMenuAssetPhase() == MenuAssetPhase::kReady);
+  fw::backgroundFadeStep = 0;
+  CHECK(run() == 1);
+  CHECK(fw::menuState.control.current_menu == kMainMenu);
+  CHECK(fw::submenuStates[kDataState] == 0);
+  CheckViewsCleared();
 }

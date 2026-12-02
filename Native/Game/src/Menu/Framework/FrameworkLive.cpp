@@ -1272,6 +1272,26 @@ class LiveHost final : public Host {
     return result;
   }
 
+  // The data screen keeps its picker while it runs and ends with its result.
+  int RunOwnedDataScreen(int state_index) {
+    DataMenuScreenInstance* current = dataMenuScreen.Get();
+    if (current == nullptr) {
+      current = &dataMenuScreen.Enter();
+      current->screen.step = SubmenuStep(state_index);
+    }
+    const Tables tables = LiveTables();
+    Context context{.state = frameworkState, .host = *this, .tables = tables};
+    // The screen runs on the State; its host opens a LiveCallOut around each
+    // call into copied code.
+    const int result = VS::Menu::Files::UpdateLiveDataMenu(
+        context, current->screen, current->state, current->picker);
+    SetSubmenuStep(state_index, current->screen.step);
+    if (result != 0) {
+      DestroyDataMenuScreen();
+    }
+    return result;
+  }
+
   // Screens that run on the caller's typed framework context.
   [[nodiscard]] static bool RunsOnContext(Submenu submenu) {
     switch (submenu) {
@@ -1329,6 +1349,9 @@ class LiveHost final : public Host {
     if (submenu == Submenu::kScore) {
       return RunOwnedScoreScreen(state_index);
     }
+    if (submenu == Submenu::kData) {
+      return RunOwnedDataScreen(state_index);
+    }
     if (RunsOnContext(submenu)) {
       return RunContextScreen(submenu, state_index);
     }
@@ -1377,20 +1400,6 @@ class LiveHost final : public Host {
         return Status::LiveUpdateStatusTerminal(bytes);
       case Submenu::kMap:
         return map::LiveUpdateScreen(bytes);
-      case Submenu::kData: {
-        DataMenuScreenInstance* current = dataMenuScreen.Get();
-        if (current == nullptr) {
-          current = &dataMenuScreen.Enter();
-          current->screen.step = static_cast<std::uint8_t>(*bytes);
-        }
-        const int result = VS::Menu::Files::UpdateLiveDataMenu(
-            current->screen, current->state, current->picker);
-        *bytes = Char(current->screen.step);
-        if (result != 0) {
-          DestroyDataMenuScreen();
-        }
-        return result;
-      }
       case Submenu::kContainer: {
         VS::Menu::container::TransferScreenState* current =
             containerScreen.Get();
@@ -1729,13 +1738,18 @@ MenuRow* SetLiveMenuItem(int row, int x, int y, int w, int background_width,
                       Trusted(text));
 }
 
-MenuRow& SetLiveMenuItemText(const RowPlacement& placement,
-                             std::span<const std::uint8_t> text) {
+MenuRow& SetMenuItemText(Context& ctx, const RowPlacement& placement,
+                         std::span<const std::uint8_t> text) {
   std::array<char, VS::Render::kTrustedEncodedTextBytes> copy{};
   copy.fill(static_cast<char>(VS::Render::kTextTerminator));
   std::memcpy(copy.data(), text.data(), std::min(text.size(), copy.size() - 1));
+  return SetMenuItem(ctx, placement, Trusted(copy.data()));
+}
+
+MenuRow& SetLiveMenuItemText(const RowPlacement& placement,
+                             std::span<const std::uint8_t> text) {
   LiveCall call;
-  return SetMenuItem(call.Ctx(), placement, Trusted(copy.data()));
+  return SetMenuItemText(call.Ctx(), placement, text);
 }
 
 MenuRow& LiveMenuRow(int row) {
