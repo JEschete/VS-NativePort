@@ -534,6 +534,27 @@ TEST_CASE("F02676 Live enters real list phase and resets before repeated entry",
   CHECK(VS::Menu::Framework::menuMemory.selected_equipment == 2);
 }
 
+TEST_CASE("Live equipment list names an equipped weapon from the actor",
+          "[status-terminal][status-terminal-live][F02676]") {
+  Fixture fixture;
+  constexpr char kWeaponLetter = 0x52;
+  auto& blade = fixture.stats.weapon.blade;
+  blade.id = 1;
+  blade.category = 1;
+  blade.material = 1;
+  blade.damage_type = 1;
+  std::ranges::fill(fixture.stats.weapon.name, static_cast<char>(0xE7));
+  fixture.stats.weapon.name[0] = kWeaponLetter;
+  const auto refused = st::RefusedLiveTerminalControllerCount();
+  REQUIRE(st::LiveUpdateEquipmentList(0) == 0);
+  CHECK(st::RefusedLiveTerminalControllerCount() == refused);
+  CHECK(st::LiveEquipmentListControllerState().phase == 1);
+  const auto* rows =
+      reinterpret_cast<const fw::ItemText*>(VS::Menu::Framework::itemsText);
+  REQUIRE(rows != nullptr);
+  CHECK(rows[0].name[0] == static_cast<std::uint8_t>(kWeaponLetter));
+}
+
 TEST_CASE("F02677 and F02678 Live draw into the registered frame storage",
           "[status-terminal][status-terminal-live][F02677][F02678]") {
   Fixture fixture;

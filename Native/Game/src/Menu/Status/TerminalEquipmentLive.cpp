@@ -189,9 +189,7 @@ class EquipmentHost final : public HostBase<EquipmentTerminalHost> {
     if (!text.name || !text.description) {
       return std::nullopt;
     }
-    auto name = row == kWeapon ? Encoded(ByteView(actor->weapon.name.data(),
-                                                  actor->weapon.name.size()))
-                               : Resolve(*text.name, buffer, *actor, items);
+    auto name = Resolve(*text.name, buffer, *actor, items);
     auto description = Resolve(*text.description, buffer, *actor, items);
     if (name.empty() || description.empty()) {
       return std::nullopt;
@@ -377,7 +375,10 @@ class EquipmentHost final : public HostBase<EquipmentTerminalHost> {
                                        int row, std::span<std::uint8_t> buffer,
                                        Framework::LiveItemRowsHost& items) {
     if (row == kWeapon) {
-      return Framework::FormatWeaponRow(items, actor.weapon, buffer);
+      auto text = Framework::FormatWeaponRow(items, actor.weapon, buffer);
+      text.name =
+          Framework::TextRef{.source = Framework::TextSource::kWeaponName};
+      return text;
     }
     if (row == kShield) {
       return Framework::FormatShieldRow(items, actor.shield, buffer);
