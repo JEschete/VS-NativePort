@@ -1125,8 +1125,8 @@ struct LootPagingMenuFixture : EquipmentStagingFixture {
   VS::Input::Settings saved_settings = VS::Input::settings;
   decltype(VS::Input::buttonsPressed) saved_buttons = VS::Input::buttonsPressed;
   decltype(VS::Input::buttonRepeat) saved_repeat = VS::Input::buttonRepeat;
-  VS::Menu::Framework::MenuRow* saved_menu_rows =
-      VS::Menu::Framework::menuItems;
+  std::span<VS::Menu::Framework::MenuRow> saved_menu_rows =
+      VS::Menu::Framework::SessionWorkspace().rows;
   VS::Menu::Framework::ItemNameRows saved_names =
       VS::Menu::Framework::ItemNames();
   decltype(VS::Battle::stringContext) saved_string_context =
@@ -1164,7 +1164,7 @@ struct LootPagingMenuFixture : EquipmentStagingFixture {
         VS::tests::inventory_terminal::LootText());
     VS::Menu::Framework::EndProgramState(
         VS::Menu::Framework::MenuProgram::kMenuB);
-    VS::Menu::Framework::menuItems = menu_rows.data();
+    VS::Menu::Framework::SessionWorkspace().rows = menu_rows;
     VS::Menu::Framework::ItemNames() = item_names;
     VS::Menu::textBoxes[7] = {};
     VS::Menu::InitLiveInformationTextBox(
@@ -1190,7 +1190,7 @@ struct LootPagingMenuFixture : EquipmentStagingFixture {
     VS::Input::settings = saved_settings;
     VS::Input::buttonsPressed = saved_buttons;
     VS::Input::buttonRepeat = saved_repeat;
-    VS::Menu::Framework::menuItems = saved_menu_rows;
+    VS::Menu::Framework::SessionWorkspace().rows = saved_menu_rows;
     VS::Menu::Framework::ItemNames() = saved_names;
     VS::Battle::stringContext = saved_string_context;
     VS::Menu::textBoxes[7] = saved_box;

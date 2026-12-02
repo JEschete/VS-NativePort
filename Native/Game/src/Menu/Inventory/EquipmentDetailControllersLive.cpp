@@ -55,7 +55,7 @@ std::array gemCountText{'X', ' ', ' ', ' ', ' ', ' ', '0', '\0'};
 }
 
 void RequireRows() {
-  if (VS::Menu::Framework::menuItems == nullptr) {
+  if (VS::Menu::Framework::SessionWorkspace().rows.empty()) {
     Refuse("missing menu row workspace");
   }
 }
@@ -83,7 +83,7 @@ void RequireText(bool names, bool buffer) {
   if (names && VS::Menu::Framework::ItemNames() == nullptr) {
     Refuse("missing item name text");
   }
-  if (buffer && VS::Menu::Framework::stringBuf == nullptr) {
+  if (buffer && VS::Menu::Framework::SessionWorkspace().strings.empty()) {
     Refuse("missing item description workspace");
   }
 }
@@ -229,6 +229,7 @@ class LiveWorld final : public LiveDetailWorld<EquipmentDetailWorld> {
     int row_type = 0;
     std::span<char> weapon_name;
     RequireText(category_ != Category::kGrip, true);
+    char* const buffer = VS::Menu::Framework::SessionWorkspace().strings.data();
     switch (category_) {
       case Category::kWeapon: {
         auto& weapon = Referenced(VS::Items::inventory.weapons, slot.one_based);
@@ -237,18 +238,18 @@ class LiveWorld final : public LiveDetailWorld<EquipmentDetailWorld> {
         RequireWeaponParts(weapon);
         weapon_name = weapon.name;
         Framework::FormatLiveInventoryWeaponRow(&weapon, text.data(), &row_type,
-                                                VS::Menu::Framework::stringBuf);
+                                                buffer);
         break;
       }
       case Category::kBlade:
         Framework::FormatLiveBladeRow(
             &Referenced(VS::Items::inventory.blades, slot.one_based),
-            text.data(), &row_type, VS::Menu::Framework::stringBuf);
+            text.data(), &row_type, buffer);
         break;
       case Category::kGrip:
         Framework::FormatLiveGripRow(
             &Referenced(VS::Items::inventory.grips, slot.one_based),
-            text.data(), &row_type, VS::Menu::Framework::stringBuf);
+            text.data(), &row_type, buffer);
         break;
       case Category::kShield: {
         auto& shield = Referenced(VS::Items::inventory.shields, slot.one_based);
@@ -258,7 +259,7 @@ class LiveWorld final : public LiveDetailWorld<EquipmentDetailWorld> {
           RequireGem(shield.gems[gem]);
         }
         Framework::FormatLiveInventoryShieldRow(&shield, text.data(), &row_type,
-                                                VS::Menu::Framework::stringBuf);
+                                                buffer);
         break;
       }
       default:

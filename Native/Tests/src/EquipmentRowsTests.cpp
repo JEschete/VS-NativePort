@@ -884,7 +884,8 @@ struct LiveRowsFixture {
   Restore<std::uint8_t> saved_count{VS::Menu::Inventory::menuRowCount};
   Restore<std::uint8_t> saved_first{VS::Menu::Inventory::itemsFirstRow};
   Restore<std::uint8_t> saved_equipped{VS::Menu::Inventory::equippedItem};
-  Restore<fw::MenuRow*> saved_rows{VS::Menu::Framework::menuItems};
+  Restore<std::span<fw::MenuRow>> saved_rows{
+      VS::Menu::Framework::SessionWorkspace().rows};
   Restore<decltype(VS::Input::buttonsPressed)> saved_pressed{
       VS::Input::buttonsPressed};
   Restore<int> saved_repeat{VS::Input::buttonRepeat};
@@ -899,7 +900,7 @@ struct LiveRowsFixture {
   std::array<int, 2> flags{Flags(0, 0, 3, 1, 4), Flags(1, 0, 0, 2, 0)};
 
   LiveRowsFixture() {
-    VS::Menu::Framework::menuItems = rows.data();
+    VS::Menu::Framework::SessionWorkspace().rows = rows;
     VS::Menu::Inventory::itemsText = nullptr;
     VS::Input::buttonsPressed = 0;
     VS::Input::buttonRepeat = 0;

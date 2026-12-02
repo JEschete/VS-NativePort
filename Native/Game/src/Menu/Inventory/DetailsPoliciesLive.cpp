@@ -27,20 +27,6 @@ constexpr std::size_t kIndexedCategories = Items::kItemCategoryCount - 1;
   std::abort();
 }
 
-void RequireRows() {
-  if (VS::Menu::Framework::menuItems == nullptr) {
-    Refuse("missing menu row workspace");
-  }
-}
-
-void RequireRow(DetailRowId row) {
-  RequireRows();
-  if (row.index < 0 ||
-      static_cast<std::size_t>(row.index) >= Framework::kRowCount) {
-    Refuse("detail row outside the menu row workspace");
-  }
-}
-
 class LiveWorld final : public Framework::LiveDetailInputWorld<DetailsWorld> {
  public:
   explicit LiveWorld(int category = -1) : category_(category) {}
@@ -71,11 +57,11 @@ class LiveWorld final : public Framework::LiveDetailInputWorld<DetailsWorld> {
     std::abort();
   }
   void ClearRows() override {
-    RequireRows();
+    RequireLiveDetailRows();
     Framework::ClearLiveMenuExcept(Framework::kNoRow);
   }
   Framework::MenuRow& Row(DetailRowId row) override {
-    RequireRow(row);
+    RequireLiveDetailRow(row);
     return Framework::LiveMenuRow(row.index);
   }
   void SetPreviewLayout(PreviewLayout layout) override {
@@ -91,7 +77,7 @@ class LiveWorld final : public Framework::LiveDetailInputWorld<DetailsWorld> {
         static_cast<std::uint8_t>(visibility);
   }
   void ContinueTransition(DetailRowId row) override {
-    RequireRow(row);
+    RequireLiveDetailRow(row);
     Framework::ContinueLiveItemDetailsTransition(row.index);
   }
   void ShowStatPages(std::int32_t pages) override {
@@ -103,7 +89,7 @@ class LiveWorld final : public Framework::LiveDetailInputWorld<DetailsWorld> {
   void PlayLeaveSound() override { Menu::PlayLeaveSound(); }
   void PlayInvalidSound() override { Menu::PlayInvalidSound(); }
   void DismissCommandRow() override {
-    RequireRows();
+    RequireLiveDetailRows();
     Framework::FlyOutLiveRowLeft(-1);
   }
   void SetHeaderPlacement(CategoryHeaderPlacement placement) override {
@@ -127,6 +113,20 @@ class LiveWorld final : public Framework::LiveDetailInputWorld<DetailsWorld> {
   int category_;
 };
 }  // namespace
+
+void RequireLiveDetailRows() {
+  if (VS::Menu::Framework::SessionWorkspace().rows.empty()) {
+    Refuse("missing menu row workspace");
+  }
+}
+
+void RequireLiveDetailRow(DetailRowId row) {
+  RequireLiveDetailRows();
+  if (row.index < 0 ||
+      static_cast<std::size_t>(row.index) >= Framework::kRowCount) {
+    Refuse("detail row outside the menu row workspace");
+  }
+}
 
 // decomp: _toggleMenuUi (src/MENU/_toggleUi.h:9-14).
 void SetLivePanelVisibility(char visibility) {

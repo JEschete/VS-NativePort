@@ -330,7 +330,7 @@ int CheckMenuRowNativeLinks(int scrolling) {
   void* const saved_table = VS::Render::legacyOrderingTables[0];
   const VS::Render::FontStyle saved_style = VS::Render::LiveFontStyle();
   const std::uint8_t saved_width = VS::Render::variableFontGlyphWidths[5];
-  VS::Menu::Framework::MenuRow* saved_items = VS::Menu::Framework::menuItems;
+  const auto saved_items = VS::Menu::Framework::SessionWorkspace().rows;
   VS::Menu::Framework::MenuRow rows[40] = {};
   // The Live menu links only into the current frame's ordering table, which
   // holds the overlay and scene tables as in the game loop.
@@ -360,7 +360,7 @@ int CheckMenuRowNativeLinks(int scrolling) {
   VS::Render::legacyPrimitiveBuffers[0] = storage + 1;
   VS::Render::legacyOrderingTables[0] = frame_table;
   VS::Render::variableFontGlyphWidths[5] = 7;
-  VS::Menu::Framework::menuItems = rows;
+  VS::Menu::Framework::SessionWorkspace().rows = rows;
 
   if (scrolling) {
     VS::Menu::Framework::DrawLiveScrollableRow(&row);
@@ -399,7 +399,7 @@ int CheckMenuRowNativeLinks(int scrolling) {
   VS::Render::legacyOrderingTables[0] = saved_table;
   VS::Render::LiveFontStyle() = saved_style;
   VS::Render::variableFontGlyphWidths[5] = saved_width;
-  VS::Menu::Framework::menuItems = saved_items;
+  VS::Menu::Framework::SessionWorkspace().rows = saved_items;
   return passed;
 }
 
@@ -421,31 +421,34 @@ int CheckMenuWorkspaceReset(void) {
     return 0;
   }
   memset(storage, guard, allocation_bytes);
-  VS::Menu::Framework::MenuRow* saved_items = VS::Menu::Framework::menuItems;
-  char* const saved_strings = VS::Menu::Framework::stringBuf;
-  int* const saved_types = VS::Menu::Framework::rowTypeBuf;
+  const auto saved_items = VS::Menu::Framework::SessionWorkspace().rows;
+  const auto saved_strings = VS::Menu::Framework::SessionWorkspace().strings;
+  const auto saved_types = VS::Menu::Framework::SessionWorkspace().row_types;
   const std::uint16_t saved_flags = VS::Input::settings.menu_flags;
   const unsigned int saved_memory = VS::Input::settings.cursor_memory;
   const std::uint8_t saved_selection =
       VS::Menu::Framework::SessionState().submenu_states[0];
   const int saved_cursor =
       VS::Menu::Framework::SessionState().main_menu_cursor_animation;
-  VS::Menu::Framework::menuItems =
+  auto* const rows =
       reinterpret_cast<VS::Menu::Framework::MenuRow*>((storage + kGuardBytes));
   // The workspace layout the menu's allocation sets: the string buffer, then
   // the row types, after the rows.
-  VS::Menu::Framework::stringBuf =
-      reinterpret_cast<char*>(VS::Menu::Framework::menuItems + kRows);
-  VS::Menu::Framework::rowTypeBuf =
-      reinterpret_cast<int*>(VS::Menu::Framework::stringBuf + kStringBytes);
+  auto* const strings = reinterpret_cast<char*>(rows + kRows);
+  VS::Menu::Framework::Workspace& workspace =
+      VS::Menu::Framework::SessionWorkspace();
+  workspace.rows = {rows, kRows};
+  workspace.strings = {strings, kStringBytes};
+  workspace.row_types = {reinterpret_cast<int*>(strings + kStringBytes),
+                         (kScratchBytes - kStringBytes) / sizeof(int)};
   VS::Input::settings.menu_flags = 1;
   VS::Input::settings.cursor_memory = 0;
   VS::Menu::Framework::SessionState().submenu_states[0] = 0;
 
   int passed = VS::Menu::Framework::UpdateLiveMainMenuSelection(2) == 0 &&
-               VS::Menu::Framework::menuItems[kRows - 1].sub_text == nullptr;
-  const unsigned char* tail = reinterpret_cast<const unsigned char*>(
-      VS::Menu::Framework::menuItems + kRows);
+               workspace.rows[kRows - 1].sub_text == nullptr;
+  const unsigned char* tail =
+      reinterpret_cast<const unsigned char*>(rows + kRows);
   for (int index = 0; index < kScratchBytes; ++index) {
     passed = passed && tail[index] == 0;
   }
@@ -453,9 +456,9 @@ int CheckMenuWorkspaceReset(void) {
     passed = passed && storage[index] == guard &&
              storage[kGuardBytes + workspace_bytes + index] == guard;
   }
-  VS::Menu::Framework::menuItems = saved_items;
-  VS::Menu::Framework::stringBuf = saved_strings;
-  VS::Menu::Framework::rowTypeBuf = saved_types;
+  VS::Menu::Framework::SessionWorkspace().rows = saved_items;
+  VS::Menu::Framework::SessionWorkspace().strings = saved_strings;
+  VS::Menu::Framework::SessionWorkspace().row_types = saved_types;
   VS::Input::settings.menu_flags = saved_flags;
   VS::Input::settings.cursor_memory = saved_memory;
   VS::Menu::Framework::SessionState().submenu_states[0] = saved_selection;
@@ -467,8 +470,9 @@ int CheckMenuWorkspaceReset(void) {
 int CheckMenuReloadClosingDelay(void) {
   enum { kRows = 40, kVisits = 3, kClosingTicks = 5 };
   menu_session_tests::SavedMenuControl saved_state;
-  VS::Menu::Framework::MenuRow* saved_items = VS::Menu::Framework::menuItems;
-  std::uint32_t* saved_background = VS::Menu::Framework::menuBackgroundBuffer;
+  const auto saved_items = VS::Menu::Framework::SessionWorkspace().rows;
+  const auto saved_background =
+      VS::Menu::Framework::SessionWorkspace().background;
   const signed char saved_loaded =
       VS::Menu::Framework::SessionState().loaded_sub_menu;
   const std::uint8_t saved_shortcut =
@@ -484,8 +488,8 @@ int CheckMenuReloadClosingDelay(void) {
   VS::Menu::Framework::EndProgramState(
       VS::Menu::Framework::MenuProgram::kMainMenu);
   VS::Menu::Framework::ResetLiveMainMenuStatics();
-  VS::Menu::Framework::menuItems = rows;
-  VS::Menu::Framework::menuBackgroundBuffer = nullptr;
+  VS::Menu::Framework::SessionWorkspace().rows = rows;
+  VS::Menu::Framework::SessionWorkspace().background = {};
   VS::Menu::Framework::SessionState().loaded_sub_menu = 0;
   VS::Menu::Framework::SessionState().shortcut_invoked = 0;
   VS::Menu::Framework::SessionState().opened_without_main_menu = 1;
@@ -508,8 +512,8 @@ int CheckMenuReloadClosingDelay(void) {
   VS::Menu::Framework::EndProgramState(
       VS::Menu::Framework::MenuProgram::kMainMenu);
   VS::Menu::Framework::ResetLiveMainMenuStatics();
-  VS::Menu::Framework::menuItems = saved_items;
-  VS::Menu::Framework::menuBackgroundBuffer = saved_background;
+  VS::Menu::Framework::SessionWorkspace().rows = saved_items;
+  VS::Menu::Framework::SessionWorkspace().background = saved_background;
   VS::Menu::Framework::SessionState().loaded_sub_menu = saved_loaded;
   VS::Menu::Framework::SessionState().shortcut_invoked = saved_shortcut;
   VS::Menu::Framework::SessionState().opened_without_main_menu =

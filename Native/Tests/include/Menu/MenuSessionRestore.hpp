@@ -47,4 +47,18 @@ inline void ClearMenuControl() {
   VS::Menu::Framework::MenuOverlayRequest() = nullptr;
 }
 
+// Restores the session's presentation workspace: the row, string, row-type and
+// background views a test lends the framework in place of its allocations.
+class SavedWorkspace {
+ public:
+  SavedWorkspace() = default;
+  SavedWorkspace(const SavedWorkspace&) = delete;
+  SavedWorkspace& operator=(const SavedWorkspace&) = delete;
+  ~SavedWorkspace() { VS::Menu::Framework::SessionWorkspace() = workspace_; }
+
+ private:
+  VS::Menu::Framework::Workspace workspace_ =
+      VS::Menu::Framework::SessionWorkspace();
+};
+
 }  // namespace menu_session_tests

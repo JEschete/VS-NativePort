@@ -661,25 +661,25 @@ TEST_CASE("Inventory live rows refuse categories without an order table",
 TEST_CASE("Inventory live restore settles the live menu rows",
           "[inventory-rows-live][F02596]") {
   std::array<VS::Menu::Framework::MenuRow, framework::kRowCount> rows{};
-  auto* const saved_rows = VS::Menu::Framework::menuItems;
+  const auto saved_rows = VS::Menu::Framework::SessionWorkspace().rows;
   const auto saved_list_row =
       VS::Menu::Framework::SessionState().main_menu.items_list_row;
   const auto memory = framework::LiveMenuCursorMemory();
   const auto saved_cursor = memory[CursorIndex(kArmor)];
   rows[kSlidingRow].state = framework::RowState::kSlideX;
   rows[kSlidingRow].target0 = kTargetX;
-  VS::Menu::Framework::menuItems = rows.data();
+  VS::Menu::Framework::SessionWorkspace().rows = rows;
   VS::Menu::Framework::SessionState().main_menu.items_list_row = 16;
   memory[CursorIndex(kArmor)] = kRememberedRow;
   inventory::LiveRestoreItemRows(kArmor);
   CHECK(rows[kSlidingRow].state == framework::RowState::kIdle);
   CHECK(rows[kSlidingRow].x == kTargetX);
   CHECK(rows[inventory::kFirstItemListRow + kRememberedRow].selected == 1);
-  VS::Menu::Framework::menuItems = nullptr;
+  VS::Menu::Framework::SessionWorkspace().rows = {};
   const auto before = inventory::ItemListRowsLiveRefusalCount();
   inventory::LiveRestoreItemRows(kArmor);
   CHECK(inventory::ItemListRowsLiveRefusalCount() == before + 1);
-  VS::Menu::Framework::menuItems = saved_rows;
+  VS::Menu::Framework::SessionWorkspace().rows = saved_rows;
   VS::Menu::Framework::SessionState().main_menu.items_list_row = saved_list_row;
   memory[CursorIndex(kArmor)] = saved_cursor;
 }

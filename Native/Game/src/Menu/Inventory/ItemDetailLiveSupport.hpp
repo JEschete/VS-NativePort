@@ -40,11 +40,7 @@ inline std::span<char> FindLiveItemDetailText(char* text,
                                               std::span<char> borrowed_buffer) {
   const auto address = reinterpret_cast<std::uintptr_t>(text);
   const std::array tables{
-      borrowed_buffer,
-      std::span<char>{VS::Menu::Framework::stringBuf,
-                      VS::Menu::Framework::stringBuf == nullptr
-                          ? 0
-                          : Framework::kStringBufferBytes},
+      borrowed_buffer, VS::Menu::Framework::SessionWorkspace().strings,
       std::span<char>{reinterpret_cast<char*>(VS::Menu::Framework::itemHelp),
                       VS::Menu::Framework::itemHelp == nullptr
                           ? 0

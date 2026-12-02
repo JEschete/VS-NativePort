@@ -184,17 +184,20 @@ bool Workspace() {
   constexpr std::size_t kWorkspaceBytes =
       kRowsBytes + Framework::kStringBufferBytes +
       Framework::kRowTypeCount * sizeof(int);
+  const Framework::Workspace& workspace = Framework::SessionWorkspace();
   if (VS::Content::overlayWorkspaceOwner != kWorkspaceOwner ||
-      !InPayload(VS::Menu::Framework::menuItems, kWorkspaceBytes)) {
+      workspace.rows.size() != Framework::kRowCount ||
+      !InPayload(workspace.rows.data(), kWorkspaceBytes)) {
     Refuse("missing or foreign MAINMENU workspace owner");
     return false;
   }
   const auto* expected =
-      reinterpret_cast<const char*>(VS::Menu::Framework::menuItems) +
-      kRowsBytes;
-  if (VS::Menu::Framework::stringBuf != expected ||
-      reinterpret_cast<const char*>(VS::Menu::Framework::rowTypeBuf) !=
-          expected + Framework::kStringBufferBytes) {
+      reinterpret_cast<const char*>(workspace.rows.data()) + kRowsBytes;
+  if (workspace.strings.data() != expected ||
+      workspace.strings.size() != Framework::kStringBufferBytes ||
+      reinterpret_cast<const char*>(workspace.row_types.data()) !=
+          expected + Framework::kStringBufferBytes ||
+      workspace.row_types.size() != Framework::kRowTypeCount) {
     Refuse(
         "description or row-type buffer is not the MAINMENU workspace borrow");
     return false;

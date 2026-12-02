@@ -132,7 +132,8 @@ struct TerminalFixture : equipment_detail_tests::LiveFixture {
       VS::Menu::Framework::SessionState().action_restrictions};
   ValueRestore<VS::Menu::Framework::TrackedItems> saved_items{
       VS::Menu::Framework::SessionItemRows()};
-  ValueRestore<int*> saved_types{VS::Menu::Framework::rowTypeBuf};
+  ValueRestore<std::span<int>> saved_types{
+      VS::Menu::Framework::SessionWorkspace().row_types};
   ValueRestore<std::uint8_t> saved_freeze{
       VS::Menu::Inventory::FreezeTabArrows()};
   ValueRestore<std::uint8_t> saved_title_step{
@@ -170,7 +171,7 @@ struct TerminalFixture : equipment_detail_tests::LiveFixture {
     VS::Menu::Framework::menuMemory = {};
     VS::Menu::Framework::SessionState().action_restrictions = 0;
     VS::Menu::Framework::SessionItemRows() = {};
-    VS::Menu::Framework::rowTypeBuf = row_types.data();
+    VS::Menu::Framework::SessionWorkspace().row_types = row_types;
     VS::Menu::Inventory::secondaryTitleEnabled = 0;
     VS::Menu::Inventory::itemCategoryIconsEnabled = 0;
     VS::Menu::Inventory::statusCommandState = 0;

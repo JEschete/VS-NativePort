@@ -456,7 +456,8 @@ TEST_CASE("RenderLiveScrollableRow refuses a null row or ordering table",
 // The menu rows, cursor memory, settings, gazette row and top menu strings,
 // with a game heap for the rows' text.
 struct LiveMenuFixture {
-  fw::MenuRow* saved_rows = VS::Menu::Framework::menuItems;
+  std::span<VS::Menu::Framework::MenuRow> saved_rows =
+      VS::Menu::Framework::SessionWorkspace().rows;
   VS::Menu::Framework::MenuMemory saved_memory =
       VS::Menu::Framework::menuMemory;
   VS::Input::Settings saved_settings = VS::Input::settings;
@@ -472,7 +473,7 @@ struct LiveMenuFixture {
 
   LiveMenuFixture() {
     std::copy_n(score::menuText, saved_text.size(), saved_text.begin());
-    VS::Menu::Framework::menuItems = rows.data();
+    VS::Menu::Framework::SessionWorkspace().rows = rows;
     VS::Input::settings.cursor_memory = 0;
     for (std::size_t i = 0; i < names.size(); ++i) {
       names[i][0] = static_cast<char>(10 + i);
@@ -489,7 +490,7 @@ struct LiveMenuFixture {
   ~LiveMenuFixture() {
     if (fw::LiveSelectedRow() == -1) fw::CloseLiveRowsAndRememberCursor();
     std::ranges::copy(saved_text, score::menuText);
-    VS::Menu::Framework::menuItems = saved_rows;
+    VS::Menu::Framework::SessionWorkspace().rows = saved_rows;
     VS::Menu::Framework::menuMemory = saved_memory;
     VS::Input::settings = saved_settings;
     VS::Battle::menu9CursorMemory = saved_cursor;

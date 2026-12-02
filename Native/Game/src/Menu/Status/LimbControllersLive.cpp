@@ -393,7 +393,9 @@ void LiveShowSelectedLimbCondition() {
     Refuse("ShowSelectedLimbCondition", selected.error());
     return;
   }
-  if (VS::Menu::Framework::stringBuf == nullptr) {
+  const std::span<char> strings =
+      VS::Menu::Framework::SessionWorkspace().strings;
+  if (strings.empty()) {
     Refuse("ShowSelectedLimbCondition", LimbControllerError::kInvalidText);
     return;
   }
@@ -417,9 +419,8 @@ void LiveShowSelectedLimbCondition() {
   }
   Render::EncodedTextArguments arguments;
   LiveSelection host(&arguments);
-  const std::span output(
-      reinterpret_cast<std::uint8_t*>(VS::Menu::Framework::stringBuf),
-      Framework::kStringBufferBytes);
+  const std::span output(reinterpret_cast<std::uint8_t*>(strings.data()),
+                         strings.size());
   Report("ShowSelectedLimbCondition",
          ShowSelectedLimbCondition(StatusScreen().selected_element, text,
                                    arguments, output, host));

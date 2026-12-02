@@ -183,7 +183,7 @@ class LiveRestoreWorld final : public ItemRowsRestoreWorld {
   }
   void AdvanceListRows() override { Framework::UpdateLiveRowSelection(); }
   Framework::MenuRow* Row(std::int32_t index) override {
-    if (VS::Menu::Framework::menuItems == nullptr || index < 0 ||
+    if (VS::Menu::Framework::SessionWorkspace().rows.empty() || index < 0 ||
         static_cast<std::size_t>(index) >= Framework::kRowCount) {
       return nullptr;
     }

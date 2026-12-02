@@ -39,8 +39,10 @@ struct InformationFixture {
   VS::Menu::TextBoxState saved_box = VS::Menu::textBoxes[7];
   std::uint8_t saved_setting = VS::Input::settings.information;
   int saved_buttons = VS::Input::buttonsState;
-  int* saved_rows = VS::Menu::Framework::rowTypeBuf;
-  VS::Menu::Framework::MenuRow* saved_items = VS::Menu::Framework::menuItems;
+  std::span<std::int32_t> saved_rows =
+      VS::Menu::Framework::SessionWorkspace().row_types;
+  std::span<VS::Menu::Framework::MenuRow> saved_items =
+      VS::Menu::Framework::SessionWorkspace().rows;
   std::array<unsigned char, 0x20010> memory{};
   std::array<std::uint32_t, 34> ordering{};
   std::array<char, 96> message{};
@@ -58,8 +60,8 @@ struct InformationFixture {
     VS::Render::legacyPrimitiveBuffers[0] = memory.data() + 8;
     VS::Render::frameBuf = 0;
     VS::Menu::activeTextBoxOrderingTable = ordering.data();
-    VS::Menu::Framework::menuItems = rows.data();
-    VS::Menu::Framework::rowTypeBuf = row_types.data();
+    VS::Menu::Framework::SessionWorkspace().rows = rows;
+    VS::Menu::Framework::SessionWorkspace().row_types = row_types;
     VS::Input::buttonsState = 0;
     VS::Menu::textBoxes[7] = {};
     VS::Menu::InitLiveInformationTextBox(
@@ -76,8 +78,8 @@ struct InformationFixture {
     VS::Render::LiveFontStyle() = saved_style;
     VS::Input::settings.information = saved_setting;
     VS::Input::buttonsState = saved_buttons;
-    VS::Menu::Framework::rowTypeBuf = saved_rows;
-    VS::Menu::Framework::menuItems = saved_items;
+    VS::Menu::Framework::SessionWorkspace().row_types = saved_rows;
+    VS::Menu::Framework::SessionWorkspace().rows = saved_items;
   }
 
   void ResetPackets() {

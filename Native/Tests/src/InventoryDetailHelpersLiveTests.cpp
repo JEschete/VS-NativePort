@@ -25,7 +25,8 @@ constexpr std::size_t kIndexedCategories = 7;
 constexpr int kSelectedRow = 20;
 
 struct LiveFixture {
-  fw::MenuRow* previous_rows = VS::Menu::Framework::menuItems;
+  std::span<VS::Menu::Framework::MenuRow> previous_rows =
+      VS::Menu::Framework::SessionWorkspace().rows;
   VS::Menu::Framework::MenuMemory previous_memory =
       VS::Menu::Framework::menuMemory;
   VS::Items::InventoryContents previous_inventory = VS::Items::inventory;
@@ -52,7 +53,7 @@ struct LiveFixture {
     for (std::size_t i = 0; i < previous_orders.size(); ++i) {
       previous_orders[i] = VS::Menu::Inventory::CategoryOrders()[i];
     }
-    VS::Menu::Framework::menuItems = rows.data();
+    VS::Menu::Framework::SessionWorkspace().rows = rows;
     VS::Items::inventory = {};
     VS::Input::buttonsState = 0;
     VS::Input::buttonRepeat = 0;
@@ -66,7 +67,7 @@ struct LiveFixture {
   }
 
   ~LiveFixture() {
-    VS::Menu::Framework::menuItems = previous_rows;
+    VS::Menu::Framework::SessionWorkspace().rows = previous_rows;
     VS::Menu::Framework::menuMemory = previous_memory;
     VS::Items::inventory = previous_inventory;
     VS::Input::buttonsState = previous_held;
@@ -98,7 +99,7 @@ auto MemoryBytes(const VS::Menu::Framework::MenuMemory& memory) {
 TEST_CASE("F02566 live panels need no row or actor owner",
           "[inventory-detail-helpers-live][F02566]") {
   LiveFixture fixture;
-  VS::Menu::Framework::menuItems = nullptr;
+  VS::Menu::Framework::SessionWorkspace().rows = {};
   inventory::SetLivePanelVisibility(static_cast<char>(0xFF));
   CHECK(VS::Menu::Inventory::secondaryTitleEnabled == 0xFF);
   CHECK(VS::Menu::Inventory::itemCategoryIconsEnabled == 0xFF);
@@ -116,7 +117,7 @@ TEST_CASE("F02567 live paging uses the production inventory count lazily",
   VS::Input::buttonRepeat = VS::Input::R1;
   CHECK(inventory::PollLiveDetailsPaging(0, 1) == 0);
   VS::Input::buttonsState = VS::Input::L1 | VS::Input::R1;
-  VS::Menu::Framework::menuItems = nullptr;
+  VS::Menu::Framework::SessionWorkspace().rows = {};
   CHECK(inventory::PollLiveDetailsPaging(-1, 17) == 17);
 }
 

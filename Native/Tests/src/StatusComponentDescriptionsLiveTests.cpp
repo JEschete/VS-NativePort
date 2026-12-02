@@ -128,7 +128,8 @@ TEST_CASE("Status shield module entry clears an empty socket but not its owner",
   CHECK(entry(1, &shield) == fixture.NoGems());
   CHECK(VS::Menu::Framework::equipmentStats[0] == 0);
   CHECK(fixture.rows[kComponentRow].selected == 1);
-  CHECK(VS::Menu::Framework::stringBuf == fixture.description.data());
+  CHECK(VS::Menu::Framework::SessionWorkspace().strings.data() ==
+        fixture.description.data());
 }
 
 TEST_CASE("Status armor and accessory module entries use real item text",
@@ -191,7 +192,9 @@ TEST_CASE("MENU4 completion preserves borrowed component text and row owners",
       5, {Locate("MENU/MENU4.PRG").lba, Locate("MENU/MENU4.PRG").size});
   CHECK(load.Complete() == 1);
   CHECK(VS::Menu::Framework::itemHelp == fixture.help.data());
-  CHECK(VS::Menu::Framework::stringBuf == fixture.description.data());
-  CHECK(VS::Menu::Framework::menuItems == fixture.rows.data());
+  CHECK(VS::Menu::Framework::SessionWorkspace().strings.data() ==
+        fixture.description.data());
+  CHECK(VS::Menu::Framework::SessionWorkspace().rows.data() ==
+        fixture.rows.data());
   CHECK(fixture.description == buffer);
 }

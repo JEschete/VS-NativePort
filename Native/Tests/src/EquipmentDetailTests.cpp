@@ -178,7 +178,8 @@ struct EquipmentFixture {
 struct RenameFrameFixture {
   EquipmentFixture frame{0};
   VS::Menu::Rename::State state{};
-  VS::Menu::Framework::MenuRow* saved_rows = VS::Menu::Framework::menuItems;
+  std::span<VS::Menu::Framework::MenuRow> saved_rows =
+      VS::Menu::Framework::SessionWorkspace().rows;
   decltype(std::to_array(
       VS::Menu::Rename::renderRenameMenuStrings)) saved_strings =
       std::to_array(VS::Menu::Rename::renderRenameMenuStrings);
@@ -186,7 +187,7 @@ struct RenameFrameFixture {
   std::array<VS::Menu::Framework::MenuRow, 40> rows{};
 
   RenameFrameFixture() {
-    VS::Menu::Framework::menuItems = rows.data();
+    VS::Menu::Framework::SessionWorkspace().rows = rows;
     // The live chain lookups only accept the frame's own ordering table.
     VS::Render::legacyOrderingTables[0] = frame.ordering.data();
     VS::Render::FrameScratchpad().ordering_table = frame.ordering.data() + 24;
@@ -209,7 +210,7 @@ struct RenameFrameFixture {
   }
 
   ~RenameFrameFixture() {
-    VS::Menu::Framework::menuItems = saved_rows;
+    VS::Menu::Framework::SessionWorkspace().rows = saved_rows;
     VS::Render::legacyOrderingTables[0] = saved_table;
     std::copy(saved_strings.begin(), saved_strings.end(),
               VS::Menu::Rename::renderRenameMenuStrings);

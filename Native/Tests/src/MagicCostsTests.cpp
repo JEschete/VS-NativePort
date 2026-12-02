@@ -22,6 +22,7 @@
 #include "Menu/Magic.hpp"
 #include "Menu/MagicCosts.hpp"
 #include "Menu/MagicCostsLive.hpp"
+#include "Menu/MenuSessionRestore.hpp"
 #include "State/StateFlags.hpp"
 
 namespace {
@@ -594,7 +595,7 @@ struct TeleportLiveFixture {
   VS::Input::Settings saved_settings = VS::Input::settings;
   VS::Menu::Framework::MenuMemory saved_memory =
       VS::Menu::Framework::menuMemory;
-  VS::Menu::Framework::MenuRow* saved_items = VS::Menu::Framework::menuItems;
+  menu_session_tests::SavedWorkspace saved_workspace;
   VS::Menu::Framework::TrackedItems saved_text =
       VS::Menu::Framework::SessionItemRows();
   int saved_selected =
@@ -619,7 +620,7 @@ struct TeleportLiveFixture {
     std::ranges::copy(magic::teleportationStrings, saved_strings.begin());
     std::fill_n(VS::State::stateFlags.save_point_states, 48, char{0});
     std::ranges::fill(magic::teleportationStrings, std::uint16_t{0});
-    VS::Menu::Framework::menuItems = rows.data();
+    VS::Menu::Framework::SessionWorkspace().rows = rows;
     VS::Menu::Framework::SessionItemRows() = {};
     VS::Menu::Framework::menuMemory = {};
     VS::Menu::Framework::SessionState().action_restrictions = 0;
@@ -641,7 +642,6 @@ struct TeleportLiveFixture {
               magic::teleportationStrings);
     VS::Input::settings = saved_settings;
     VS::Menu::Framework::menuMemory = saved_memory;
-    VS::Menu::Framework::menuItems = saved_items;
     VS::Menu::Framework::SessionItemRows() = saved_text;
     VS::Menu::Framework::SessionState().main_menu.selected_row = saved_selected;
     VS::Menu::Framework::SessionState().action_restrictions =

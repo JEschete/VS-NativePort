@@ -147,7 +147,7 @@ MiscShortcutState& MiscShortcut() {
   return Framework::ProgramState<ShortcutProgramState>().shortcut;
 }
 void RequireRows() {
-  if (VS::Menu::Framework::menuItems == nullptr) {
+  if (VS::Menu::Framework::SessionWorkspace().rows.empty()) {
     Refuse("missing menu row workspace");
   }
 }

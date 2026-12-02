@@ -85,7 +85,8 @@ struct LiveFoundationFixture : equipment_detail_tests::LiveFixture {
       framework::SessionState().main_menu.display_action_cost};
   ValueRestore<VS::Menu::Framework::TrackedItems> saved_items{
       framework::SessionItemRows()};
-  ValueRestore<int*> saved_types{framework::rowTypeBuf};
+  ValueRestore<std::span<int>> saved_types{
+      framework::SessionWorkspace().row_types};
   ValueRestore<decltype(VS::Menu::Framework::State::submenu_states)>
       saved_states{framework::SessionState().submenu_states};
   ValueRestore<decltype(framework::SessionState().shortcut_invoked)>
@@ -104,7 +105,7 @@ struct LiveFoundationFixture : equipment_detail_tests::LiveFixture {
     VS::Input::settings.cursor_memory = 0;
     framework::menuMemory = {};
     framework::SessionItemRows() = {};
-    framework::rowTypeBuf = types.data();
+    framework::SessionWorkspace().row_types = types;
     framework::SessionState().submenu_states.fill(0);
     std::ranges::fill(VS::Battle::actionDefinitions, ActionDefinition{});
     std::ranges::fill(abilities::battleAbilityStrings, std::uint16_t{0xE7E7});

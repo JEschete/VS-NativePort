@@ -380,17 +380,12 @@ class LiveHost final : public Host {
         VS::Menu::Framework::SessionState().main_menu.items_list_row);
   }
   std::span<std::int32_t> RowTypes() override {
-    if (VS::Menu::Framework::rowTypeBuf == nullptr) {
-      return {};
-    }
-    return {VS::Menu::Framework::rowTypeBuf, Framework::kRowTypeCount};
+    return VS::Menu::Framework::SessionWorkspace().row_types;
   }
   std::span<std::uint8_t> StringBuffer() override {
-    if (VS::Menu::Framework::stringBuf == nullptr) {
-      return {};
-    }
-    return {reinterpret_cast<std::uint8_t*>(VS::Menu::Framework::stringBuf),
-            Framework::kStringBufferBytes};
+    const std::span<char> strings =
+        VS::Menu::Framework::SessionWorkspace().strings;
+    return {reinterpret_cast<std::uint8_t*>(strings.data()), strings.size()};
   }
   int CursorMemory() override { return VS::Input::settings.cursor_memory; }
   void SetCursorMemory(int value) override {

@@ -129,7 +129,8 @@ struct LiveMenuFixture : LiveFixture {
   VS::Items::LootListNode* saved_lists =
       VS::Menu::Framework::SessionLootLists();
   VS::Items::BattleLoot* saved_entry = VS::Menu::Framework::SessionLootEntry();
-  VS::Menu::Framework::MenuRow* saved_rows = VS::Menu::Framework::menuItems;
+  std::span<VS::Menu::Framework::MenuRow> saved_rows =
+      VS::Menu::Framework::SessionWorkspace().rows;
   int saved_restrictions =
       VS::Menu::Framework::SessionState().action_restrictions;
   std::uint8_t saved_shortcut =
@@ -146,7 +147,7 @@ struct LiveMenuFixture : LiveFixture {
     menu_session_tests::ClearMenuControl();
     VS::Menu::Framework::SessionState().control.current_menu = 0x3F;
     VS::Menu::Framework::SessionState().action_selection = {};
-    VS::Menu::Framework::menuItems = rows.data();
+    VS::Menu::Framework::SessionWorkspace().rows = rows;
     VS::Menu::Framework::SetSessionLootLists(nullptr);
     VS::Menu::Framework::SetSessionLootEntry(nullptr);
   }
@@ -154,7 +155,7 @@ struct LiveMenuFixture : LiveFixture {
     VS::Menu::Framework::SessionState().action_selection = saved_selection;
     VS::Menu::Framework::SetSessionLootLists(saved_lists);
     VS::Menu::Framework::SetSessionLootEntry(saved_entry);
-    VS::Menu::Framework::menuItems = saved_rows;
+    VS::Menu::Framework::SessionWorkspace().rows = saved_rows;
     VS::Menu::Framework::SessionState().action_restrictions =
         saved_restrictions;
     VS::Menu::Framework::SessionState().shortcut_invoked = saved_shortcut;
@@ -303,7 +304,7 @@ TEST_CASE("F00223 live menu updates retain busy state or complete the return",
           "[reward-flow][reward-live][F00223]") {
   LiveMenuFixture fixture;
   const bool returning = GENERATE(false, true);
-  VS::Menu::Framework::menuItems = nullptr;
+  VS::Menu::Framework::SessionWorkspace().rows = {};
   VS::Menu::Framework::SessionState().control.current_menu =
       returning ? 0x7F : 0x3F;
   VS::Menu::Framework::SessionState().action_selection.menu_status = 1;
@@ -318,7 +319,7 @@ TEST_CASE("F00223 live menu updates retain busy state or complete the return",
 TEST_CASE("F00196 live continuation resumes field and actual ability recovery",
           "[reward-dialogs][reward-live][F00196]") {
   LiveDialogFixture fixture;
-  VS::Menu::Framework::menuItems = nullptr;
+  VS::Menu::Framework::SessionWorkspace().rows = {};
   VS::Menu::Framework::SessionState().control.current_menu = 0x7F;
   VS::Menu::Framework::SessionState().action_selection.menu_status = 1;
   VS::Field::isMinimapVisible = 0;
@@ -364,7 +365,7 @@ TEST_CASE("F00197 live busy delay needs no unused action or character owner",
 TEST_CASE("F00198 live notice blocks field restoration and ability recovery",
           "[reward-dialogs][reward-live][F00198]") {
   LiveDialogFixture fixture;
-  VS::Menu::Framework::menuItems = nullptr;
+  VS::Menu::Framework::SessionWorkspace().rows = {};
   VS::Menu::Framework::SessionState().control.current_menu = 0x7F;
   VS::Menu::Framework::SessionState().action_selection.menu_status = 1;
   VS::Menu::sceneNotificationBuffer = fixture.notice.data();
@@ -382,7 +383,7 @@ TEST_CASE("F00198 live notice blocks field restoration and ability recovery",
 TEST_CASE("F00198 live absent notice proceeds to actual older ability recovery",
           "[reward-dialogs][reward-live][F00198]") {
   LiveDialogFixture fixture;
-  VS::Menu::Framework::menuItems = nullptr;
+  VS::Menu::Framework::SessionWorkspace().rows = {};
   VS::Menu::Framework::SessionState().control.current_menu = 0x7F;
   VS::Menu::Framework::SessionState().action_selection.menu_status = 1;
   VS::Field::isMinimapVisible = 0;
@@ -416,7 +417,7 @@ TEST_CASE("F00198 live busy menu never advances the scene notice timer",
 TEST_CASE("F00224 live loot branch uses actual reward resume not field resume",
           "[reward-dialogs][reward-live][F00224]") {
   LiveDialogFixture fixture;
-  VS::Menu::Framework::menuItems = nullptr;
+  VS::Menu::Framework::SessionWorkspace().rows = {};
   VS::Menu::Framework::SessionState().control.current_menu = 0x7F;
   VS::Menu::Framework::SessionState().action_selection.menu_status = 1;
   VS::Battle::lootMenuOpened = INT32_MIN;
@@ -437,7 +438,7 @@ TEST_CASE("F00224 live loot branch uses actual reward resume not field resume",
 TEST_CASE("F00224 live empty loot selects actual pending unlock policy lazily",
           "[reward-dialogs][reward-live][F00224]") {
   LiveDialogFixture fixture;
-  VS::Menu::Framework::menuItems = nullptr;
+  VS::Menu::Framework::SessionWorkspace().rows = {};
   VS::Menu::Framework::SessionState().control.current_menu = 0x7F;
   VS::Menu::Framework::SessionState().action_selection.menu_status = 1;
   VS::Battle::actionState = nullptr;
@@ -509,7 +510,7 @@ TEST_CASE("F00226 live busy menu preserves production notice timing",
 }
 
 void PrepareClosedUnlock() {
-  VS::Menu::Framework::menuItems = nullptr;
+  VS::Menu::Framework::SessionWorkspace().rows = {};
   VS::Menu::Framework::SessionState().control.current_menu = 0x7F;
   VS::Menu::Framework::SessionState().action_selection.menu_status = 1;
   VS::Battle::actionState = nullptr;
@@ -609,7 +610,7 @@ TEST_CASE("F00229 live completed handler returns one before next idle dispatch",
           "[reward-dispatch][reward-live][F00229]") {
   LiveDialogFixture fixture;
   VS::Battle::actionFlowMode = 3;
-  VS::Menu::Framework::menuItems = nullptr;
+  VS::Menu::Framework::SessionWorkspace().rows = {};
   VS::Menu::Framework::SessionState().control.current_menu = 0x7F;
   VS::Menu::Framework::SessionState().action_selection.menu_status = 1;
   VS::Battle::actionState = nullptr;

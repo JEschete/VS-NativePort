@@ -293,7 +293,7 @@ EncounterMenuState InspectPlayerMenu(const EncounterState& state) {
           state.action_phase == kLootPhase)) &&
        !(state.control_mode == kChestControl &&
          state.action_phase == kChestContentsPhase)) ||
-      VS::Menu::Framework::menuItems == nullptr) {
+      VS::Menu::Framework::SessionWorkspace().rows.empty()) {
     return result;
   }
   result.available = true;
@@ -329,7 +329,8 @@ EncounterMenuState InspectPlayerMenu(const EncounterState& state) {
   if (result.selected_menu == 0) {
     for (int index = 0; index < kMainMenuEntries; ++index) {
       if ((VS::Input::settings.menu_flags & (1u << index)) == 0) continue;
-      const auto& row = VS::Menu::Framework::menuItems[index];
+      const auto& row = VS::Menu::Framework::SessionWorkspace()
+                            .rows[static_cast<std::size_t>(index)];
       result.rows.push_back(
           {index, InspectGameText(std::as_bytes(std::span(row.text))),
            row.unselectable != 0, row.selected != 0});

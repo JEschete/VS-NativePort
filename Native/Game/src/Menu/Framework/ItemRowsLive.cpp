@@ -401,10 +401,8 @@ std::span<std::uint8_t> LiveItemRowsHost::StringBuffer() {
   if (context_ != nullptr) {
     return context_->host.Strings();
   }
-  if (stringBuf == nullptr) {
-    return {};
-  }
-  return {Bytes(stringBuf), kStringBufferBytes};
+  const std::span<char> strings = SessionWorkspace().strings;
+  return {Bytes(strings.data()), strings.size()};
 }
 
 void LiveItemRowsHost::DeactivateRow(int row) {

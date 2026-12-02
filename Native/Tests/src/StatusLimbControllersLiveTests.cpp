@@ -49,7 +49,8 @@ struct LiveLimbFixture {
   ValueRestore<std::uint8_t> saved_cursor{
       VS::Menu::Framework::SessionState().main_menu.cursor_color};
   ValueRestore<char> saved_subtype{VS::Menu::Framework::equipmentSubtype};
-  ValueRestore<char*> saved_buffer{VS::Menu::Framework::stringBuf};
+  ValueRestore<std::span<char>> saved_buffer{
+      VS::Menu::Framework::SessionWorkspace().strings};
   ValueRestore<VS::Menu::Framework::MenuMemory> saved_memory{
       VS::Menu::Framework::menuMemory};
   ValueRestore<VS::Menu::StringContext> saved_context{
@@ -80,7 +81,7 @@ struct LiveLimbFixture {
     VS::Battle::actors[0] = &actor;
     VS::Battle::actors[1] = &actor;
     status::StatusScreen().selected_actor = 1;
-    VS::Menu::Framework::stringBuf = output.data();
+    VS::Menu::Framework::SessionWorkspace().strings = output;
     output.fill(static_cast<char>(0xAA));
     stats.statuses =
         std::bit_cast<decltype(stats.statuses)>(std::uint32_t{0x60});
@@ -120,7 +121,7 @@ struct LiveLimbFixture {
     CHECK(status::StatusScreen().selected_element == 0);
   }
   void CheckBorrowedOwners(char* workspace, std::uint64_t heap_refusals) {
-    CHECK(VS::Menu::Framework::stringBuf == workspace);
+    CHECK(VS::Menu::Framework::SessionWorkspace().strings.data() == workspace);
     CHECK(VS::Core::Memory::LivePayloadCapacity(workspace).has_value());
     CHECK(VS::Core::Memory::RefusedLiveHeapRequestCount() == heap_refusals);
     CHECK(VS::Battle::actors[1] == &actor);
@@ -185,7 +186,8 @@ TEST_CASE(
   CHECK(std::ranges::all_of(state.active,
                             [](auto effect) { return effect == 0; }));
   CHECK(status::StatusScreen().selected_element == 0);
-  CHECK(VS::Menu::Framework::stringBuf == fixture.output.data());
+  CHECK(VS::Menu::Framework::SessionWorkspace().strings.data() ==
+        fixture.output.data());
   CHECK(status::statusStrings[74] == 0xE741);
   CHECK(VS::Menu::Framework::menuMemory.limb_selection_and_dimming == 0x85);
 }
@@ -276,7 +278,7 @@ TEST_CASE(
     "[status-limbs][status-limbs-live][F02680]") {
   LiveLimbFixture fixture;
   VS::Battle::stringContext.strings[0] = fixture.output.data();
-  VS::Menu::Framework::stringBuf = nullptr;
+  VS::Menu::Framework::SessionWorkspace().strings = {};
   const auto refused = status::RefusedLiveLimbControllerCount();
   status::LiveShowSelectedLimbCondition();
   CHECK(status::RefusedLiveLimbControllerCount() == refused + 1);
@@ -325,13 +327,15 @@ TEST_CASE("Production MENU4 completion and cold entry reset limb state",
           VS::Core::Memory::AllocateLiveFromHighEnd(fw::kStringBufferBytes)),
       release};
   REQUIRE(workspace != nullptr);
-  VS::Menu::Framework::stringBuf = workspace.get();
+  VS::Menu::Framework::SessionWorkspace().strings = {workspace.get(),
+                                                     fw::kStringBufferBytes};
   const auto heap_refusals = VS::Core::Memory::RefusedLiveHeapRequestCount();
   fixture.PrimeReloadState();
   fixture.ResetThroughBoundary(cold);
   fixture.CheckResetState();
   fixture.CheckBorrowedOwners(workspace.get(), heap_refusals);
-  CHECK(VS::Menu::Framework::menuItems == frame.rows.data());
+  CHECK(VS::Menu::Framework::SessionWorkspace().rows.data() ==
+        frame.rows.data());
   REQUIRE(status::LiveNavigateStatusEffects(&fixture.stats, 0) == 0);
   CHECK(status::LiveStatusEffectNavigationControllerState().count == 2);
   // MENU4 also resets the outer caller's actor choice before fresh entry.

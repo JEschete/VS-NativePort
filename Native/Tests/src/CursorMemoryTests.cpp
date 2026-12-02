@@ -68,7 +68,8 @@ struct CursorFixture {
   VS::Input::Settings saved_settings = VS::Input::settings;
   VS::Menu::Framework::MenuMemory saved_memory =
       VS::Menu::Framework::menuMemory;
-  VS::Menu::Framework::MenuRow* saved_items = VS::Menu::Framework::menuItems;
+  std::span<VS::Menu::Framework::MenuRow> saved_items =
+      VS::Menu::Framework::SessionWorkspace().rows;
   VS::Menu::Framework::TrackedItems saved_text =
       VS::Menu::Framework::SessionItemRows();
   int saved_selected =
@@ -100,7 +101,7 @@ struct CursorFixture {
   std::array<int, 20> row_types{};
 
   CursorFixture() {
-    VS::Menu::Framework::menuItems = workspace.rows.data();
+    VS::Menu::Framework::SessionWorkspace().rows = workspace.rows;
     VS::Menu::Framework::SessionItemRows() = {};
     VS::Menu::Framework::menuMemory = {};
     VS::Input::settings.menu_flags = 0x3FF;
@@ -113,7 +114,7 @@ struct CursorFixture {
     }
     VS::Input::settings = saved_settings;
     VS::Menu::Framework::menuMemory = saved_memory;
-    VS::Menu::Framework::menuItems = saved_items;
+    VS::Menu::Framework::SessionWorkspace().rows = saved_items;
     VS::Menu::Framework::SessionItemRows() = saved_text;
     VS::Menu::Framework::SessionState().main_menu.selected_row = saved_selected;
     VS::Menu::Framework::SessionState().main_menu_cursor_animation =
@@ -336,7 +337,8 @@ struct WorkshopGateFixture {
   CursorFixture rows;
   decltype(VS::Items::inventory) saved_inventory = VS::Items::inventory;
   std::uint16_t* saved_text = VS::Menu::Framework::menu12Text;
-  int* saved_types = VS::Menu::Framework::rowTypeBuf;
+  std::span<std::int32_t> saved_types =
+      VS::Menu::Framework::SessionWorkspace().row_types;
   VS::Field::MpdEnvironment* saved_environment =
       VS::Field::roomData.environment;
   std::uint32_t saved_environment_length =
@@ -349,7 +351,7 @@ struct WorkshopGateFixture {
     std::fill(strings.begin(), strings.end(), 0xE7E7);
     std::fill_n(strings.begin(), 16, 32);
     VS::Menu::Framework::menu12Text = strings.data();
-    VS::Menu::Framework::rowTypeBuf = rows.row_types.data();
+    VS::Menu::Framework::SessionWorkspace().row_types = rows.row_types;
     VS::Field::roomData.environment = &environment;
     VS::Field::roomData.header.environment_length = sizeof environment;
     VS::Items::inventory = {};
@@ -365,7 +367,7 @@ struct WorkshopGateFixture {
   ~WorkshopGateFixture() {
     VS::Items::inventory = saved_inventory;
     VS::Menu::Framework::menu12Text = saved_text;
-    VS::Menu::Framework::rowTypeBuf = saved_types;
+    VS::Menu::Framework::SessionWorkspace().row_types = saved_types;
     VS::Field::roomData.environment = saved_environment;
     VS::Field::roomData.header.environment_length = saved_environment_length;
   }
@@ -409,7 +411,7 @@ struct WorkshopChoicesFixture {
     VS::Menu::Framework::menu12Text = strings.data();
     VS::Menu::Framework::itemHelp = help.data();
     VS::Menu::Framework::ItemNames() = names;
-    VS::Menu::Framework::rowTypeBuf = types.data();
+    VS::Menu::Framework::SessionWorkspace().row_types = types;
     VS::Menu::Framework::shields = VS::Items::inventory.shields.data();
     setup.session.state.combination.workshop = 6;
     VS::Items::inventoryIndices = {};

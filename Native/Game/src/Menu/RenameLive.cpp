@@ -226,19 +226,20 @@ class LiveHost final : public Host {
                 std::min(name.size(), kNameBytes));
     VS::Battle::stringContext.strings[0] =
         reinterpret_cast<char*>(state_.prompt_name.data());
-    if (VS::Menu::Framework::stringBuf == nullptr) {
+    const std::span<char> strings =
+        VS::Menu::Framework::SessionWorkspace().strings;
+    if (strings.empty()) {
       Refuse("rename prompt without the menu's string buffer");
       return;
     }
     const std::span<std::uint8_t> message(
-        reinterpret_cast<std::uint8_t*>(VS::Menu::Framework::stringBuf),
-        Framework::kStringBufferBytes);
+        reinterpret_cast<std::uint8_t*>(strings.data()), strings.size());
     if (!Render::FormatEncodedText(message, prompt,
                                    VS::Battle::LiveEncodedTextArguments())) {
       Refuse("rename prompt does not fit the menu's string buffer");
       message[0] = Render::kTextTerminator;
     }
-    Framework::SetLiveInformationMessage(VS::Menu::Framework::stringBuf);
+    Framework::SetLiveInformationMessage(strings.data());
   }
   void DismissConfirmPrompt() override {
     if (ctx_ != nullptr) {
@@ -263,12 +264,13 @@ class LiveHost final : public Host {
       }
       return Request{.edit_existing = strings[0] == 1, .weapon = strings[1]};
     }
-    if (VS::Menu::Framework::stringBuf == nullptr) {
+    const std::span<const char> strings =
+        VS::Menu::Framework::SessionWorkspace().strings;
+    if (strings.size() < 2) {
       return std::nullopt;
     }
-    return Request{
-        .edit_existing = VS::Menu::Framework::stringBuf[0] == 1,
-        .weapon = static_cast<std::uint8_t>(VS::Menu::Framework::stringBuf[1])};
+    return Request{.edit_existing = strings[0] == 1,
+                   .weapon = static_cast<std::uint8_t>(strings[1])};
   }
   std::optional<Weapon> LoadWeapon(int weapon) override {
     if (weapon < 0 || weapon >= kWeaponSlots) {

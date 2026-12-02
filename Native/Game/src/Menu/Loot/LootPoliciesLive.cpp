@@ -261,36 +261,35 @@ class LiveDescriptionHost final : public DescriptionHost {
     std::array<char*, 2> text{};
     int row_type = 0;
     auto& ashley = VS::Items::inventory;
+    char* const buffer = Framework::SessionWorkspace().strings.data();
     switch (category) {
       case items::ItemCategory::kWeapon:
         Framework::FormatLiveInventoryWeaponRow(&ashley.weapons[index],
-                                                text.data(), &row_type,
-                                                Framework::stringBuf);
+                                                text.data(), &row_type, buffer);
         break;
       case items::ItemCategory::kBlade:
         Framework::FormatLiveBladeRow(&ashley.blades[index], text.data(),
-                                      &row_type, Framework::stringBuf);
+                                      &row_type, buffer);
         break;
       case items::ItemCategory::kGrip:
         Framework::FormatLiveGripRow(&ashley.grips[index], text.data(),
-                                     &row_type, Framework::stringBuf);
+                                     &row_type, buffer);
         break;
       case items::ItemCategory::kShield:
         Framework::FormatLiveInventoryShieldRow(&ashley.shields[index],
-                                                text.data(), &row_type,
-                                                Framework::stringBuf);
+                                                text.data(), &row_type, buffer);
         break;
       case items::ItemCategory::kArmor:
-        Framework::FormatLiveInventoryArmorRow(
-            &ashley.armor[index], text.data(), &row_type, Framework::stringBuf);
+        Framework::FormatLiveInventoryArmorRow(&ashley.armor[index],
+                                               text.data(), &row_type, buffer);
         break;
       case items::ItemCategory::kGem:
         Framework::FormatLiveGemRow(&ashley.gems[index], text.data(), &row_type,
-                                    Framework::stringBuf);
+                                    buffer);
         break;
       case items::ItemCategory::kMisc:
         Framework::FormatLiveMiscItemRow(&ashley.misc[index], text.data(),
-                                         &row_type, Framework::stringBuf);
+                                         &row_type, buffer);
         break;
       case items::ItemCategory::kManage:
         break;

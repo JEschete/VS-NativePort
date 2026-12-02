@@ -95,7 +95,7 @@ inline auto ControlOwners() {
                     BytesOf(VS::Menu::Framework::SessionState()),
                     BytesOf(VS::Menu::Framework::MenuOverlayRequest()),
                     BytesOf(VS::Menu::Framework::SessionItemRows()),
-                    BytesOf(VS::Menu::Framework::rowTypeBuf),
+                    BytesOf(VS::Menu::Framework::SessionWorkspace().row_types),
                     BytesOf(VS::Menu::textBoxSelector),
                     BytesOf(VS::Battle::hudHidden),
                     BytesOf(VS::Battle::hudSlideOffset),
@@ -161,7 +161,7 @@ class TerminalFixture
     fw::DestroyLiveMenuScreens();
     fw::ResetLiveMainMenuStatics();
     VS::Menu::Framework::SessionItemRows() = {};
-    VS::Menu::Framework::rowTypeBuf = row_types_.data();
+    VS::Menu::Framework::SessionWorkspace().row_types = row_types_;
     menu_session_tests::ClearMenuControl();
     VS::Menu::Framework::SessionState().action_selection = {};
     VS::Menu::Framework::SessionState().action_restrictions = 0;

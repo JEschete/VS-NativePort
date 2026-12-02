@@ -55,22 +55,8 @@ ItemDetailDispatcherState detailDispatcher;
   std::abort();
 }
 
-void RequireRows() {
-  if (VS::Menu::Framework::menuItems == nullptr) {
-    Refuse("missing menu row workspace");
-  }
-}
-
-void RequireRow(DetailRowId row) {
-  RequireRows();
-  if (row.index < 0 ||
-      static_cast<std::size_t>(row.index) >= Framework::kRowCount) {
-    Refuse("item detail row outside its menu workspace");
-  }
-}
-
 Framework::MenuRow& Row(DetailRowId row) {
-  RequireRow(row);
+  RequireLiveDetailRow(row);
   return Framework::LiveMenuRow(row.index);
 }
 
@@ -149,7 +135,7 @@ void RequireRowText(bool buffer) {
       VS::Menu::Framework::ItemNames() == nullptr) {
     Refuse("missing current item help or name text");
   }
-  if (buffer && VS::Menu::Framework::stringBuf == nullptr) {
+  if (buffer && VS::Menu::Framework::SessionWorkspace().strings.empty()) {
     Refuse("missing current item description workspace");
   }
 }
@@ -157,7 +143,7 @@ void RequireRowText(bool buffer) {
 class LiveItemWorld final : public LiveDetailWorld<ItemDetailWorld> {
  public:
   explicit LiveItemWorld(Category category)
-      : LiveDetailWorld(RequireRows), category_(category) {}
+      : LiveDetailWorld(RequireLiveDetailRows), category_(category) {}
 
   InventorySlot CurrentItem(DetailPage page) override {
     const std::span<const std::uint8_t> order =
@@ -213,9 +199,9 @@ class LiveItemWorld final : public LiveDetailWorld<ItemDetailWorld> {
   DetailRowView FormatItem(InventorySlot slot) override {
     std::array<char*, 2> text{};
     int row_type = 0;
-    char* const buffer = VS::Menu::Framework::stringBuf;
-    const std::span<char> borrowed_buffer{
-        buffer, buffer == nullptr ? 0 : Framework::kStringBufferBytes};
+    const std::span<char> borrowed_buffer =
+        VS::Menu::Framework::SessionWorkspace().strings;
+    char* const buffer = borrowed_buffer.data();
     if (category_ == Category::kArmor) {
       auto& record = Referenced(VS::Items::inventory.armor, slot);
       const auto armor = record;
@@ -236,7 +222,7 @@ class LiveItemWorld final : public LiveDetailWorld<ItemDetailWorld> {
   }
   void ChangePage(DetailRowId row, const DetailRowView& text,
                   DetailPage page) override {
-    RequireRow(row);
+    RequireLiveDetailRow(row);
     std::array<char*, 2> borrowed{text.name.data(), text.description.data()};
     Framework::UpdateLiveItemDetailsSelection(row.index, borrowed.data(),
                                               text.row_type, page.index);
@@ -275,10 +261,11 @@ class LiveIconWorld final : public CategoryIconWorld {
 };
 
 class LiveDispatcherWorld final
-    : public Framework::LiveDetailDispatcherWorld<ItemDetailDispatcherWorld,
-                                                  RequireRows, RequireFrame> {
-  using Base = Framework::LiveDetailDispatcherWorld<ItemDetailDispatcherWorld,
-                                                    RequireRows, RequireFrame>;
+    : public Framework::LiveDetailDispatcherWorld<
+          ItemDetailDispatcherWorld, RequireLiveDetailRows, RequireFrame> {
+  using Base =
+      Framework::LiveDetailDispatcherWorld<ItemDetailDispatcherWorld,
+                                           RequireLiveDetailRows, RequireFrame>;
 
  public:
   LiveDispatcherWorld() : Base("used detail cursor outside its elements") {}

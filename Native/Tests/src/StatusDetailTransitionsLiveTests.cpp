@@ -64,7 +64,8 @@ TEST_CASE("Status navigation module entry reads the current framework map",
   VS::Input::buttonRepeat = 0;
   CHECK(entry(9, 0) == 9);
   CHECK(entry(21, 0) == 21);
-  CHECK(VS::Menu::Framework::stringBuf == fixture.description.data());
+  CHECK(VS::Menu::Framework::SessionWorkspace().strings.data() ==
+        fixture.description.data());
 }
 
 TEST_CASE("Status hoist module entry preserves text and flies the name row out",
@@ -111,7 +112,8 @@ TEST_CASE("Status initialization module entry binds actual stat page ownership",
   CHECK(VS::Menu::Framework::itemStatPage == fw::stat_page::kClass);
   CHECK(fw::LiveMenuRow(32).row_icon == 27);
   CHECK(fw::LiveMenuRow(11).target0 == 18);
-  CHECK(VS::Menu::Framework::stringBuf == fixture.description.data());
+  CHECK(VS::Menu::Framework::SessionWorkspace().strings.data() ==
+        fixture.description.data());
 }
 
 TEST_CASE("Status weapon module entry formats real parts and empty sockets",
@@ -129,7 +131,8 @@ TEST_CASE("Status weapon module entry formats real parts and empty sockets",
   CHECK(row.unselectable == (component == 4));
   CHECK(row.x == (init != 0 ? 320 : component < 3 ? 162 : 169));
   CHECK(weapon == typed);
-  CHECK(VS::Menu::Framework::stringBuf == fixture.description.data());
+  CHECK(VS::Menu::Framework::SessionWorkspace().strings.data() ==
+        fixture.description.data());
 }
 
 TEST_CASE("Status shield module entry masks slide flags and preserves loadouts",
@@ -148,7 +151,8 @@ TEST_CASE("Status shield module entry masks slide flags and preserves loadouts",
   CHECK(row.state ==
         ((init & 1) != 0 ? fw::RowState::kSlideX : fw::RowState::kIdle));
   CHECK(shield == typed);
-  CHECK(VS::Menu::Framework::stringBuf == fixture.description.data());
+  CHECK(VS::Menu::Framework::SessionWorkspace().strings.data() ==
+        fixture.description.data());
 }
 
 TEST_CASE("Status exit module entry drives real rows and optional DP PP hiding",
@@ -171,7 +175,8 @@ TEST_CASE("Status exit module entry drives real rows and optional DP PP hiding",
     fw::UpdateLiveDpPpBars(0);
   }
   CHECK(fixture.Sprites().empty() == clear);
-  CHECK(VS::Menu::Framework::stringBuf == fixture.description.data());
+  CHECK(VS::Menu::Framework::SessionWorkspace().strings.data() ==
+        fixture.description.data());
 }
 
 TEST_CASE("Status Live transitions refuse absent workspace without text writes",
@@ -181,7 +186,7 @@ TEST_CASE("Status Live transitions refuse absent workspace without text writes",
   auto shield = data::Shield();
   fixture.description.fill('Q');
   const auto before = fixture.description;
-  VS::Menu::Framework::menuItems = nullptr;
+  VS::Menu::Framework::SessionWorkspace().rows = {};
   status::HoistLiveEquipmentRow(0);
   status::BeginLiveDetailTransition(0);
   status::InitializeLiveDetailPanel(0, 7);
@@ -189,5 +194,5 @@ TEST_CASE("Status Live transitions refuse absent workspace without text writes",
   status::SetLiveShieldGemRow(1, &shield, 1);
   status::ExitLiveEquipmentDetails(1);
   CHECK(fixture.description == before);
-  CHECK(VS::Menu::Framework::menuItems == nullptr);
+  CHECK(VS::Menu::Framework::SessionWorkspace().rows.data() == nullptr);
 }

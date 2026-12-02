@@ -136,8 +136,8 @@ struct LiveWorld {
   ValueRestore<decltype(VS::Input::stickPosBuf)> saved_sticks{
       VS::Input::stickPosBuf};
   menu_session_tests::SavedMenuControl saved_menu;
-  ValueRestore<VS::Menu::Framework::MenuRow*> saved_rows{
-      VS::Menu::Framework::menuItems};
+  ValueRestore<std::span<VS::Menu::Framework::MenuRow>> saved_rows{
+      VS::Menu::Framework::SessionWorkspace().rows};
   ValueRestore<std::uint8_t> saved_hide{
       VS::Menu::Framework::SessionState().main_menu.hide_menu};
   ValueRestore<int> saved_fade{
@@ -181,7 +181,7 @@ struct LiveWorld {
     content::InitializeLiveDiscQueue();
     REQUIRE(map::ResetMapTerminalColdState());
     framework::ResetLiveMainMenuStatics();
-    VS::Menu::Framework::menuItems = rows.data();
+    VS::Menu::Framework::SessionWorkspace().rows = rows;
     menu_session_tests::ClearMenuControl();
     VS::Menu::Framework::SessionState().main_menu.background_fade_step = 0;
     VS::Menu::Framework::SessionState().main_menu.hide_menu = 0;

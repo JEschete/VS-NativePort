@@ -38,7 +38,7 @@ class LiveComponentDisplay final : public ComponentDisplay {
   }
   void ClearComponentStats() override { Framework::ResetLiveEquipmentStats(); }
   bool SelectRow(int row) override {
-    if (VS::Menu::Framework::menuItems == nullptr || row < 0 ||
+    if (VS::Menu::Framework::SessionWorkspace().rows.empty() || row < 0 ||
         static_cast<std::size_t>(row) >= Framework::kRowCount) {
       return false;
     }

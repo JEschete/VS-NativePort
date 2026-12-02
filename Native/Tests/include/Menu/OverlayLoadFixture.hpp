@@ -23,9 +23,8 @@ struct Load {
   equipment_detail_tests::ValueRestore<
       decltype(VS::Menu::Framework::SessionState().shortcut_invoked)>
       saved_shortcut{VS::Menu::Framework::SessionState().shortcut_invoked};
-  equipment_detail_tests::ValueRestore<
-      decltype(VS::Menu::Framework::menuBackgroundBuffer)>
-      saved_background{VS::Menu::Framework::menuBackgroundBuffer};
+  equipment_detail_tests::ValueRestore<std::span<std::uint32_t>>
+      saved_background{VS::Menu::Framework::SessionWorkspace().background};
   VS::Content::DiscQueueSlot* request;
   std::uint64_t generation = 0;
   int submenu;
@@ -42,7 +41,7 @@ struct Load {
         static_cast<signed char>(menu);
     VS::Menu::Framework::SessionState().shortcut_invoked = 0;
     VS::Menu::Framework::SessionState().opened_without_main_menu = 1;
-    VS::Menu::Framework::menuBackgroundBuffer = nullptr;
+    VS::Menu::Framework::SessionWorkspace().background = {};
     VS::Menu::Framework::SessionState().control.loading = 1;
     VS::Menu::Framework::MenuOverlayRequest() = request;
   }

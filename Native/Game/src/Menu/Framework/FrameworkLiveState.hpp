@@ -2,11 +2,13 @@
 // Hand-maintained (tools/port/owned.csv).
 // The menu framework's session: the typed State (Framework.hpp) the main menu,
 // its submenus, the battle flow and the diagnostics read and write, the list
-// rows and overlay read its host keeps, and the workspace the copied menus
-// still address directly (the menu table, the string buffer, the row types and
-// the item lists stay where the workspace allocation put them).
+// rows and overlay read its host keeps, and the presentation workspace it lends
+// the screens (the menu table, the string buffer, the row types and the
+// background stay where their allocations put them).
 
 #include <cstddef>
+#include <cstdint>
+#include <span>
 
 #include "Items/ItemRecords.hpp"
 #include "Legacy/Psx.hpp"
@@ -48,19 +50,29 @@ struct TrackedItems {
 void SetSessionLootLists(VS::Items::LootListNode* lists);
 void SetSessionLootEntry(VS::Items::BattleLoot* entry);
 
-// decomp: vs_battle_menuItems (BATTLE/BATTLE.PRG
-// src/BATTLE/BATTLE.PRG/battleUi.h:277): the forty rows of the workspace block,
-// or null with no workspace.
-extern MenuRow* menuItems;
-// decomp: menuBgUnpackedBuf (BATTLE/BATTLE.PRG
-// src/BATTLE/BATTLE.PRG/5BF94.c:363; was _menuBgUnpackedBuf)
-extern std::uint32_t* menuBackgroundBuffer;
-// decomp: vs_battle_rowTypeBuf (BATTLE/BATTLE.PRG
-// src/BATTLE/BATTLE.PRG/battleUi.h:294)
-extern int* rowTypeBuf;
-// decomp: vs_battle_stringBuf (BATTLE/BATTLE.PRG
-// src/BATTLE/BATTLE.PRG/battleUi.h:296)
-extern char* stringBuf;
+// The session's presentation workspace: the menu table, string buffer and row
+// types the framework Host lends every screen (Host::Rows, Strings and
+// RowTypes), and the unpacked menu background. The live host points the first
+// three into one high-end block it allocates when a menu opens (the forty rows,
+// then the strings, then the row types) and the background into a block of its
+// own; releasing or forgetting a block empties every view of it.
+struct Workspace {
+  // decomp: vs_battle_menuItems (BATTLE/BATTLE.PRG
+  // src/BATTLE/BATTLE.PRG/battleUi.h:277): the forty rows of the workspace
+  // block, or null with no workspace.
+  std::span<MenuRow> rows;
+  // decomp: vs_battle_stringBuf (BATTLE/BATTLE.PRG
+  // src/BATTLE/BATTLE.PRG/battleUi.h:296)
+  std::span<char> strings;
+  // decomp: vs_battle_rowTypeBuf (BATTLE/BATTLE.PRG
+  // src/BATTLE/BATTLE.PRG/battleUi.h:294)
+  std::span<std::int32_t> row_types;
+  // decomp: menuBgUnpackedBuf (BATTLE/BATTLE.PRG
+  // src/BATTLE/BATTLE.PRG/5BF94.c:363; was _menuBgUnpackedBuf)
+  std::span<std::uint32_t> background;
+};
+[[nodiscard]] Workspace& SessionWorkspace();
+
 // decomp: D_800F4EE8 (BATTLE/BATTLE.PRG src/BATTLE/BATTLE.PRG/battleUi.h:301)
 extern MenuMemory menuMemory;
 // decomp: vs_mainMenu_containerEmptyBackup (MENU/MAINMENU.PRG

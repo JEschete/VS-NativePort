@@ -460,11 +460,10 @@ TEST_CASE("Options screen owns its step and nested choice state",
 TEST_CASE("Options live binding returns to the battle through the menu state",
           "[menu-files][menu][menu-options]") {
   menu_session_tests::SavedMenuControl saved_state;
-  VS::Menu::Framework::MenuRow* const saved_items =
-      VS::Menu::Framework::menuItems;
+  const auto saved_items = VS::Menu::Framework::SessionWorkspace().rows;
   const std::uint8_t saved_submenu_state =
       VS::Menu::Framework::SessionState().submenu_states[0];
-  VS::Menu::Framework::menuItems = nullptr;
+  VS::Menu::Framework::SessionWorkspace().rows = {};
   VS::Menu::Framework::SessionState().control.current_menu = 0;
   VS::Menu::Framework::SessionState().submenu_states[0] =
       static_cast<char>(StepByte(Step::kExitToBattle));
@@ -481,7 +480,7 @@ TEST_CASE("Options live binding returns to the battle through the menu state",
   CHECK(VS::Menu::Framework::SessionState().control.current_menu == 0);
   CHECK(framework::RunLiveSubmenu(
             static_cast<int>(framework::Submenu::kOptions), 0) == 0);
-  VS::Menu::Framework::menuItems = saved_items;
+  VS::Menu::Framework::SessionWorkspace().rows = saved_items;
   VS::Menu::Framework::SessionState().submenu_states[0] = saved_submenu_state;
 }
 

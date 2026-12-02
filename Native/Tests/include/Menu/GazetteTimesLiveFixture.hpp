@@ -83,7 +83,7 @@ inline auto MutableOwners() {
       BytesOf(score::LiveScrollableRowAnimation()),
       BytesOf(VS::State::scoreData),
       BytesOf(VS::Battle::menu9CursorMemory),
-      BytesOf(VS::Menu::Framework::menuItems),
+      BytesOf(VS::Menu::Framework::SessionWorkspace().rows),
       BytesOf(VS::Menu::Framework::menuMemory),
       BytesOf(VS::Menu::Framework::SessionState().main_menu.cursor_color),
       BytesOf(VS::Menu::Framework::SessionState().main_menu.hide_menu),
@@ -276,7 +276,7 @@ class Fixture {
   Fixture() {
     ReloadBorrowedTables();
     fw::EndProgramState(fw::MenuProgram::kMenu9);
-    VS::Menu::Framework::menuItems = rows.data();
+    VS::Menu::Framework::SessionWorkspace().rows = rows;
     VS::Menu::Framework::SessionState().main_menu.cursor_color = 0;
     VS::Menu::Framework::SessionState().main_menu.hide_menu = 0;
     VS::Menu::textBoxes[kInformationBox] = {};

@@ -257,9 +257,12 @@ struct Fixture {
   ValueRestore<decltype(VS::Field::isFieldRenderingEnabled)> saved_field{
       VS::Field::isFieldRenderingEnabled};
   menu_session_tests::SavedMenuControl saved_control;
-  ValueRestore<fw::MenuRow*> saved_rows{VS::Menu::Framework::menuItems};
-  ValueRestore<char*> saved_strings{VS::Menu::Framework::stringBuf};
-  ValueRestore<int*> saved_types{VS::Menu::Framework::rowTypeBuf};
+  ValueRestore<std::span<fw::MenuRow>> saved_rows{
+      VS::Menu::Framework::SessionWorkspace().rows};
+  ValueRestore<std::span<char>> saved_strings{
+      VS::Menu::Framework::SessionWorkspace().strings};
+  ValueRestore<std::span<int>> saved_types{
+      VS::Menu::Framework::SessionWorkspace().row_types};
   ValueRestore<VS::Menu::Framework::TrackedItems> saved_list_text{
       VS::Menu::Framework::SessionItemRows()};
   ValueRestore<VS::Menu::Framework::ItemNameRows> saved_names{
@@ -332,11 +335,13 @@ struct Fixture {
       throw std::runtime_error("terminal Live fixture allocation failed");
     }
     std::memset(workspace, 0, kWorkspaceBytes);
-    VS::Menu::Framework::menuItems = static_cast<fw::MenuRow*>(workspace);
-    VS::Menu::Framework::stringBuf =
-        reinterpret_cast<char*>(VS::Menu::Framework::menuItems + fw::kRowCount);
-    VS::Menu::Framework::rowTypeBuf = reinterpret_cast<int*>(
-        VS::Menu::Framework::stringBuf + fw::kStringBufferBytes);
+    auto* const rows = static_cast<fw::MenuRow*>(workspace);
+    auto* const strings = reinterpret_cast<char*>(rows + fw::kRowCount);
+    fw::Workspace& lent = fw::SessionWorkspace();
+    lent.rows = {rows, fw::kRowCount};
+    lent.strings = {strings, fw::kStringBufferBytes};
+    lent.row_types = {reinterpret_cast<int*>(strings + fw::kStringBufferBytes),
+                      fw::kRowTypeCount};
     VS::Content::overlayWorkspaceOwner = 6;
     BindText();
     BindFrame();

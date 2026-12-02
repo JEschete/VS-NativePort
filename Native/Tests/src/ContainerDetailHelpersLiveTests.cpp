@@ -201,7 +201,7 @@ TEST_CASE("F02925 zero optional parts do not require a container owner",
   source.name[std::size(source.name) - 1] = 'z';
   VS::Items::WeaponLoadout target{};
   VS::Menu::container::containerData = nullptr;
-  VS::Menu::Framework::menuItems = nullptr;
+  VS::Menu::Framework::SessionWorkspace().rows = {};
   detail::BuildLiveWeaponStats(&target, &source, nullptr);
   CHECK(target.name[23] == 'z');
   CHECK(target.blade.id == 0);
@@ -250,7 +250,7 @@ TEST_CASE(
     "F02942 live byte visibility does not touch unrelated inventory state",
     "[container-detail-helpers-live][F02942]") {
   LiveFixture fixture;
-  VS::Menu::Framework::menuItems = nullptr;
+  VS::Menu::Framework::SessionWorkspace().rows = {};
   VS::Menu::container::containerData = nullptr;
   detail::SetLivePanelVisibility(static_cast<char>(samples::kByteMax));
   CHECK(static_cast<std::uint8_t>(VS::Menu::container::categoryTitleVisible) ==
@@ -365,7 +365,7 @@ TEST_CASE("F02949 live selection preserves exact container cursor bytes",
   expected[samples::kCursorBase + samples::kMiscCategory * 2] = 0;
   expected[samples::kCursorBase + samples::kMiscCategory * 2 + 1] =
       samples::kByteMax;
-  VS::Menu::Framework::menuItems = nullptr;
+  VS::Menu::Framework::SessionWorkspace().rows = {};
   CHECK(detail::SelectLiveDetailsItem(6, 255) == 65535);
   CHECK(std::bit_cast<MemoryBytes>(VS::Menu::Framework::menuMemory) ==
         expected);

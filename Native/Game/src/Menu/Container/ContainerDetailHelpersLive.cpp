@@ -40,7 +40,7 @@ Items::ItemCategory Category(int category) {
 }
 
 void RequireRows() {
-  if (VS::Menu::Framework::menuItems == nullptr) {
+  if (VS::Menu::Framework::SessionWorkspace().rows.empty()) {
     Refuse("missing current menu row workspace");
   }
 }

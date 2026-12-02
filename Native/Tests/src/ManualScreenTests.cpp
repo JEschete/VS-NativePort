@@ -899,7 +899,8 @@ constexpr int kInformationBox = 7;
 struct LiveManualFixture {
   alignas(VS::Core::Memory::kHeapUnitBytes)
       std::array<std::byte, VS::Core::Memory::kHeapUnitBytes * 1024> arena{};
-  fw::MenuRow* saved_rows = VS::Menu::Framework::menuItems;
+  std::span<VS::Menu::Framework::MenuRow> saved_rows =
+      VS::Menu::Framework::SessionWorkspace().rows;
   int* saved_text = manual::helpText;
   std::uint32_t* saved_assets = manual::helpAssets;
   VS::Content::DiscQueueSlot* saved_text_request = manual::helpTextCdQueue;
@@ -955,7 +956,7 @@ struct LiveManualFixture {
     std::ranges::fill(VS::Content::discRequestSlots,
                       VS::Content::DiscQueueSlot{});
     VS::Content::discRequestCounts = VS::Content::DiscRequestCounts{};
-    VS::Menu::Framework::menuItems = rows.data();
+    VS::Menu::Framework::SessionWorkspace().rows = rows;
     VS::Input::buttonsPressed = 0;
     VS::Input::previousButtons = 0;
     VS::Input::buttonRepeat = 0;
@@ -994,7 +995,7 @@ struct LiveManualFixture {
     VS::Menu::Framework::SessionState().main_menu.background_fade_step =
         saved_fade_step;
     VS::Menu::Framework::menuMemory = saved_memory;
-    VS::Menu::Framework::menuItems = saved_rows;
+    VS::Menu::Framework::SessionWorkspace().rows = saved_rows;
     VS::Menu::Framework::SessionState().main_menu.selected_row = saved_selected;
     VS::Input::settings = saved_settings;
     VS::Input::buttonsPressed = saved_pressed;

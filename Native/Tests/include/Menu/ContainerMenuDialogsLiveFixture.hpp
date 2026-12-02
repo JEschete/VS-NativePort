@@ -230,7 +230,8 @@ struct DialogLiveFixture : equipment::LiveFixture {
 struct EquippedFixture : DialogLiveFixture {
   equipment::ValueRestore<VS::Battle::Actor*> saved_actor{
       VS::Battle::characterState};
-  equipment::ValueRestore<int*> saved_types{VS::Menu::Framework::rowTypeBuf};
+  equipment::ValueRestore<std::span<int>> saved_types{
+      VS::Menu::Framework::SessionWorkspace().row_types};
   std::array<int, framework::kRowTypeCount> row_types{};
   VS::Battle::Actor actor{};
   VS::Battle::ActorStats stats{};
@@ -238,7 +239,7 @@ struct EquippedFixture : DialogLiveFixture {
   EquippedFixture() {
     actor.stats = &stats;
     VS::Battle::characterState = &actor;
-    VS::Menu::Framework::rowTypeBuf = row_types.data();
+    VS::Menu::Framework::SessionWorkspace().row_types = row_types;
     AddWeapon();
     const auto module = ReadData(R"(Native\data\disc\MENU\MENU3.PRG)");
     const auto entries = VS::Content::ModuleDataEntries();

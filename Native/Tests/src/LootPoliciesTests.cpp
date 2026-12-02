@@ -246,8 +246,8 @@ struct LivePoliciesFixture {
   VS::Items::InventoryContents backup{};
   std::array<loot::LootRow, VS::Menu::Loot::kRowCapacity> rows{};
   std::array<VS::Menu::Framework::MenuRow, 40> menu_rows{};
-  VS::Menu::Framework::MenuRow* previous_menu_rows{
-      VS::Menu::Framework::menuItems};
+  std::span<VS::Menu::Framework::MenuRow> previous_menu_rows{
+      VS::Menu::Framework::SessionWorkspace().rows};
   VS::Items::InventoryContents* previous_inventory{loot::stagedInventory};
   VS::Items::InventoryContents* previous_backup{loot::inventoryBackup};
   loot::LootRow* previous_rows{loot::lootList};
@@ -262,7 +262,7 @@ struct LivePoliciesFixture {
         VS::tests::inventory_terminal::LootText());
     VS::Menu::Framework::EndProgramState(
         VS::Menu::Framework::MenuProgram::kMenuB);
-    VS::Menu::Framework::menuItems = menu_rows.data();
+    VS::Menu::Framework::SessionWorkspace().rows = menu_rows;
     loot::stagedInventory = &staged;
     loot::inventoryBackup = &backup;
     loot::lootList = rows.data();
@@ -276,7 +276,7 @@ struct LivePoliciesFixture {
     VS::Menu::Inventory::ResetInventoryTerminalSession();
     VS::Menu::Framework::EndProgramState(
         VS::Menu::Framework::MenuProgram::kMenuB);
-    VS::Menu::Framework::menuItems = previous_menu_rows;
+    VS::Menu::Framework::SessionWorkspace().rows = previous_menu_rows;
     loot::stagedInventory = previous_inventory;
     loot::inventoryBackup = previous_backup;
     loot::lootList = previous_rows;

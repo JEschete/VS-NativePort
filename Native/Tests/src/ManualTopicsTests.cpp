@@ -18,6 +18,7 @@
 #include "Menu/Manual.hpp"
 #include "Menu/ManualTopics.hpp"
 #include "Menu/ManualTopicsLive.hpp"
+#include "Menu/MenuSessionRestore.hpp"
 #include "Menu/TextBoxStateLive.hpp"
 
 // Contracts of the manual's topic menu and page text (MENUE.PRG 494.c:76-118,
@@ -438,7 +439,7 @@ struct LiveTopicFixture {
   VS::Input::Settings saved_settings = VS::Input::settings;
   VS::Menu::Framework::MenuMemory saved_memory =
       VS::Menu::Framework::menuMemory;
-  VS::Menu::Framework::MenuRow* saved_items = VS::Menu::Framework::menuItems;
+  menu_session_tests::SavedWorkspace saved_workspace;
   VS::Menu::Framework::TrackedItems saved_text =
       VS::Menu::Framework::SessionItemRows();
   int saved_selected =
@@ -459,7 +460,7 @@ struct LiveTopicFixture {
   } workspace;
 
   LiveTopicFixture() {
-    VS::Menu::Framework::menuItems = workspace.rows.data();
+    VS::Menu::Framework::SessionWorkspace().rows = workspace.rows;
     VS::Menu::Framework::SessionItemRows() = {};
     VS::Menu::Framework::menuMemory = {};
     VS::Input::settings.menu_flags = 0x3FF;
@@ -476,7 +477,6 @@ struct LiveTopicFixture {
     ReleaseRows();
     VS::Input::settings = saved_settings;
     VS::Menu::Framework::menuMemory = saved_memory;
-    VS::Menu::Framework::menuItems = saved_items;
     VS::Menu::Framework::SessionItemRows() = saved_text;
     VS::Menu::Framework::SessionState().main_menu.selected_row = saved_selected;
     VS::Menu::Framework::SessionState().main_menu.sub_menu_row_count =

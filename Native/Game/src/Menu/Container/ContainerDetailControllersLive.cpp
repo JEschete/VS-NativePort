@@ -75,7 +75,7 @@ ControllerState& State(Category category) {
 }
 
 void RequireRows() {
-  if (VS::Menu::Framework::menuItems == nullptr) {
+  if (VS::Menu::Framework::SessionWorkspace().rows.empty()) {
     Refuse("missing current container menu row workspace");
   }
 }
@@ -123,7 +123,7 @@ void RequireText(bool names, bool buffer) {
       (names && VS::Menu::Framework::ItemNames() == nullptr)) {
     Refuse("missing used container item name or help text");
   }
-  if (buffer && VS::Menu::Framework::stringBuf == nullptr) {
+  if (buffer && VS::Menu::Framework::SessionWorkspace().strings.empty()) {
     Refuse("missing current container row description workspace");
   }
 }
@@ -166,11 +166,7 @@ using TextOwners = std::array<std::span<char>, kTextOwnerCount>;
 
 TextOwners BorrowTextOwners(std::span<char> weapon_name) {
   return {
-      weapon_name,
-      std::span<char>{VS::Menu::Framework::stringBuf,
-                      VS::Menu::Framework::stringBuf == nullptr
-                          ? 0
-                          : Framework::kStringBufferBytes},
+      weapon_name, VS::Menu::Framework::SessionWorkspace().strings,
       std::span<char>{reinterpret_cast<char*>(VS::Menu::Framework::itemHelp),
                       VS::Menu::Framework::itemHelp == nullptr
                           ? 0
@@ -390,7 +386,7 @@ class LiveControllerWorld final : public ControllerWorld {
   void FormatRecord(ContainerSlot item, std::array<char*, 2>& text,
                     int& row_type) const {
     auto& records = Records();
-    char* const buffer = VS::Menu::Framework::stringBuf;
+    char* const buffer = VS::Menu::Framework::SessionWorkspace().strings.data();
     switch (category_) {
       case Category::kWeapon:
         RequireBound(VS::Menu::Framework::weapons, records.weapons);

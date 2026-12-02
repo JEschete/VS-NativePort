@@ -537,7 +537,9 @@ class LiveTransferWorld final : public TransferWorld {
         types.size() > kActionRowCapacity) {
       Refuse("action rows outside their workspace");
     }
-    if (VS::Menu::Framework::rowTypeBuf == nullptr) {
+    const std::span<int> workspace_types =
+        VS::Menu::Framework::SessionWorkspace().row_types;
+    if (workspace_types.size() < kActionRowCapacity) {
       Refuse("missing row type buffer");
     }
     std::array<char*, kActionRowCapacity * kTextsPerRow> pointers{};
@@ -545,8 +547,7 @@ class LiveTransferWorld final : public TransferWorld {
          ++text) {
       pointers.at(text) = MenuTextPointer(texts[text]);
     }
-    const std::span<int> row_types(VS::Menu::Framework::rowTypeBuf,
-                                   kActionRowCapacity);
+    const std::span<int> row_types = workspace_types.first(kActionRowCapacity);
     for (std::size_t row = 0; row < kActionRowCapacity; ++row) {
       row_types[row] = row < types.size() ? types[row] : 0;
     }
@@ -559,7 +560,7 @@ class LiveTransferWorld final : public TransferWorld {
         },
         [&] {
           Framework::CreateLiveActionRows(count, menu, pointers.data(),
-                                          VS::Menu::Framework::rowTypeBuf);
+                                          row_types.data());
         });
   }
   std::int32_t HighlightedActionRow() override {

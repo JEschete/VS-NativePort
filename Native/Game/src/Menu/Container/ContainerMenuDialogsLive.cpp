@@ -64,7 +64,7 @@ TransferConfirmationState transferMenu;
 }
 
 void RequireRows() {
-  if (VS::Menu::Framework::menuItems == nullptr) {
+  if (VS::Menu::Framework::SessionWorkspace().rows.empty()) {
     Refuse("missing current container dialog menu rows");
   }
 }

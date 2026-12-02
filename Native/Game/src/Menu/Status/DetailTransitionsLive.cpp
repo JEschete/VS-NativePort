@@ -26,7 +26,7 @@ void Refuse(std::string_view reason) {
 }
 
 bool RowsAvailable() {
-  if (VS::Menu::Framework::menuItems == nullptr) {
+  if (VS::Menu::Framework::SessionWorkspace().rows.empty()) {
     Refuse("status transition: missing menu workspace");
     return false;
   }
@@ -48,9 +48,7 @@ class LiveTransitionHost final : public DetailTransitionHost {
     if (context_ != nullptr) {
       return context_->host.Rows();
     }
-    return VS::Menu::Framework::menuItems == nullptr
-               ? std::span<Framework::MenuRow>{}
-               : std::span{&Framework::LiveMenuRow(0), Framework::kRowCount};
+    return VS::Menu::Framework::SessionWorkspace().rows;
   }
   std::span<const std::uint8_t> StatusText() override {
     const auto bytes = std::as_bytes(std::span(statusStrings));

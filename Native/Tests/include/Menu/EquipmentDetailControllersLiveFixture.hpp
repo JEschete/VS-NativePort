@@ -121,7 +121,8 @@ struct DrawnSprite {
 };
 
 struct LiveFixture {
-  ValueRestore<fw::MenuRow*> saved_rows{VS::Menu::Framework::menuItems};
+  ValueRestore<std::span<fw::MenuRow>> saved_rows{
+      VS::Menu::Framework::SessionWorkspace().rows};
   ValueRestore<VS::Items::InventoryContents> saved_inventory{
       VS::Items::inventory};
   ValueRestore<VS::Items::InventoryIndices> saved_indices{
@@ -178,7 +179,8 @@ struct LiveFixture {
   ValueRestore<std::uint16_t*> saved_help{VS::Menu::Framework::itemHelp};
   ValueRestore<VS::Menu::Framework::ItemNameRows> saved_names{
       VS::Menu::Framework::ItemNames()};
-  ValueRestore<char*> saved_buffer{VS::Menu::Framework::stringBuf};
+  ValueRestore<std::span<char>> saved_buffer{
+      VS::Menu::Framework::SessionWorkspace().strings};
   ValueRestore<decltype(VS::Battle::stringContext)> saved_arguments{
       VS::Battle::stringContext};
   ArrayRestore<VS::Menu::TextBoxState, std::size(VS::Menu::textBoxes)>
@@ -249,7 +251,7 @@ struct LiveFixture {
   }
 
   void BindInventory() {
-    VS::Menu::Framework::menuItems = rows.data();
+    VS::Menu::Framework::SessionWorkspace().rows = rows;
     VS::Items::inventory = {};
     VS::Items::inventoryIndices = {};
     VS::Menu::Framework::weapons = VS::Items::inventory.weapons.data();
@@ -290,7 +292,7 @@ struct LiveFixture {
     VS::Menu::Framework::itemHelp = help.data();
     VS::Menu::Framework::ItemNames() =
         reinterpret_cast<char (*)[fw::kItemNameRowBytes]>(names.data());
-    VS::Menu::Framework::stringBuf = description.data();
+    VS::Menu::Framework::SessionWorkspace().strings = description;
   }
   void ResetFrame() {
     VS::Render::frameBuf = 0;

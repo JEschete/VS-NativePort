@@ -363,7 +363,7 @@ struct LiveActorSlot {
 // when the test ends.
 struct LiveSwitchScene {
   LiveSwitchScene() {
-    VS::Menu::Framework::menuItems = rows.data();
+    VS::Menu::Framework::SessionWorkspace().rows = rows;
     fw::EndProgramState(fw::MenuProgram::kMenu4);
   }
   LiveSwitchScene(const LiveSwitchScene&) = delete;
@@ -372,13 +372,14 @@ struct LiveSwitchScene {
   LiveSwitchScene& operator=(LiveSwitchScene&&) = delete;
   ~LiveSwitchScene() {
     fw::EndProgramState(fw::MenuProgram::kMenu4);
-    VS::Menu::Framework::menuItems = saved_rows;
+    VS::Menu::Framework::SessionWorkspace().rows = saved_rows;
     st::StatusScreen() = saved_screen;
   }
 
   std::array<VS::Menu::Framework::MenuRow, VS::Menu::Framework::kRowCount>
       rows{};
-  VS::Menu::Framework::MenuRow* saved_rows = VS::Menu::Framework::menuItems;
+  std::span<VS::Menu::Framework::MenuRow> saved_rows =
+      VS::Menu::Framework::SessionWorkspace().rows;
   st::StatusScreenState saved_screen = st::StatusScreen();
 };
 }  // namespace

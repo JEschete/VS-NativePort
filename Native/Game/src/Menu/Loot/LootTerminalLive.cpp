@@ -116,7 +116,7 @@ LootControllers& RegisteredControllers() {
   return Framework::ProgramState<RegisteredEntries>().controllers;
 }
 void RequireRows() {
-  if (VS::Menu::Framework::menuItems == nullptr) {
+  if (VS::Menu::Framework::SessionWorkspace().rows.empty()) {
     Refuse("missing menu row workspace");
   }
 }

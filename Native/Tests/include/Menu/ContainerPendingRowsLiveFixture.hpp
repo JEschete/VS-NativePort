@@ -47,7 +47,8 @@ struct PendingRowsLiveFixture : equipment::LiveFixture {
   container_transfers_tests::LiveFixture containers;
   std::vector<std::byte> heap_bytes = std::vector<std::byte>(kHeapBytes);
   VS::Core::Memory::ScopedLiveGameHeap heap{heap_bytes};
-  equipment::ValueRestore<int*> saved_types{VS::Menu::Framework::rowTypeBuf};
+  equipment::ValueRestore<std::span<int>> saved_types{
+      VS::Menu::Framework::SessionWorkspace().row_types};
   equipment::ValueRestore<int> saved_previous{VS::Input::previousButtons};
   equipment::ValueRestore<decltype(VS::State::tickSpeed)> saved_tick{
       VS::State::tickSpeed};
@@ -69,7 +70,7 @@ struct PendingRowsLiveFixture : equipment::LiveFixture {
     CopyText(R"(Native\data\disc\MENU\ITEMNAME.BIN)",
              std::as_writable_bytes(std::span(names)),
              framework::kItemNamesBytes);
-    VS::Menu::Framework::rowTypeBuf = row_types.data();
+    VS::Menu::Framework::SessionWorkspace().row_types = row_types;
     VS::Menu::container::containerData = &containers.storage->container;
     VS::Menu::container::otherStorage = &containers.storage->container;
     VS::Input::previousButtons = 0;

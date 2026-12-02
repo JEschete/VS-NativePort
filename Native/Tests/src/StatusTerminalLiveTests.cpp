@@ -487,14 +487,17 @@ TEST_CASE(
   Fixture fixture;
   const auto refused = st::RefusedLiveTerminalControllerCount();
   std::array<fw::MenuRow, fw::kRowCount> forged{};
-  VS::Menu::Framework::menuItems = forged.data();
+  VS::Menu::Framework::SessionWorkspace().rows = forged;
   CHECK(st::LiveUpdateEquipmentList(-1) == 0);
   CHECK(st::RefusedLiveTerminalControllerCount() == refused + 1);
-  VS::Menu::Framework::menuItems = static_cast<fw::MenuRow*>(fixture.workspace);
-  ++VS::Menu::Framework::rowTypeBuf;
+  fw::Workspace& workspace = fw::SessionWorkspace();
+  workspace.rows = {static_cast<fw::MenuRow*>(fixture.workspace),
+                    fw::kRowCount};
+  const std::span<int> row_types = workspace.row_types;
+  workspace.row_types = row_types.subspan(1);
   CHECK(st::LiveUpdateEquipmentDetails(1) == 0);
   CHECK(st::RefusedLiveTerminalControllerCount() == refused + 2);
-  --VS::Menu::Framework::rowTypeBuf;
+  workspace.row_types = row_types;
   memory::FreeLiveFromHighEnd(fixture.workspace);
   CHECK(st::LiveUpdateEquipmentList(-1) == 0);
   CHECK(st::RefusedLiveTerminalControllerCount() == refused + 3);
@@ -706,7 +709,8 @@ TEST_CASE(
   REQUIRE(st::LiveLimbPanelControllerState().phase != 0);
   st::StatusScreen().selected_element = 4;
   VS::Menu::Framework::menuMemory.limb_selection_and_dimming = 0x85;
-  VS::Battle::stringContext.strings[0] = VS::Menu::Framework::stringBuf;
+  VS::Battle::stringContext.strings[0] =
+      VS::Menu::Framework::SessionWorkspace().strings.data();
   fw::EndProgramState(fw::MenuProgram::kMenu4);
   CHECK(st::LiveEquipmentDetailControllerState() == st::EquipmentDetailState{});
   const auto& limb = st::LiveLimbPanelControllerState();
@@ -716,15 +720,18 @@ TEST_CASE(
   CHECK(limb_ended);
   CHECK(st::StatusScreen().selected_element == 0);
   CHECK(VS::Menu::Framework::menuMemory.limb_selection_and_dimming == 0x85);
-  CHECK(VS::Battle::stringContext.strings[0] == VS::Menu::Framework::stringBuf);
+  CHECK(VS::Battle::stringContext.strings[0] ==
+        VS::Menu::Framework::SessionWorkspace().strings.data());
 }
 
 TEST_CASE("Terminal reload retains the actual allocations and text arguments",
           "[status-terminal][status-terminal-live]") {
   Fixture fixture;
-  VS::Battle::stringContext.strings[0] = VS::Menu::Framework::stringBuf;
+  VS::Battle::stringContext.strings[0] =
+      VS::Menu::Framework::SessionWorkspace().strings.data();
   fw::EndProgramState(fw::MenuProgram::kMenu4);
   CHECK(memory::LivePayloadCapacity(fixture.workspace).has_value());
   CHECK(memory::LivePayloadCapacity(fixture.text).has_value());
-  CHECK(VS::Battle::stringContext.strings[0] == VS::Menu::Framework::stringBuf);
+  CHECK(VS::Battle::stringContext.strings[0] ==
+        VS::Menu::Framework::SessionWorkspace().strings.data());
 }

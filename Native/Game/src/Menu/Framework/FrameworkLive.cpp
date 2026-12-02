@@ -125,24 +125,12 @@ constexpr std::size_t kHelpTextWords = 80;
 // main menu help text is VS::Content::battleMainMenuHelpText, filled from the
 // module image (ModuleData.cpp); its last word opens the gradient window.
 
-// decomp: vs_battle_menuItems (BATTLE/BATTLE.PRG
-// src/BATTLE/BATTLE.PRG/battleUi.h:277)
-VS::Menu::Framework::MenuRow* VS::Menu::Framework::menuItems = nullptr;
 // decomp: D_800EB9CE (BATTLE/BATTLE.PRG src/BATTLE/BATTLE.PRG/5BF94.c:361): the
 // module image byte is 0.
 char VS::Menu::textBoxBufferIndex = 0;
-// decomp: menuBgUnpackedBuf (BATTLE/BATTLE.PRG
-// src/BATTLE/BATTLE.PRG/5BF94.c:363; was _menuBgUnpackedBuf)
-std::uint32_t* VS::Menu::Framework::menuBackgroundBuffer = nullptr;
 // decomp: D_800F4CD0 (BATTLE/BATTLE.PRG src/BATTLE/BATTLE.PRG/5BF94.c:420)
 std::uint32_t
     VS::Menu::textBoxOrderingTables[VS::Menu::kTextBoxOrderingTableCount] = {};
-// decomp: vs_battle_rowTypeBuf (BATTLE/BATTLE.PRG
-// src/BATTLE/BATTLE.PRG/battleUi.h:294)
-int* VS::Menu::Framework::rowTypeBuf = nullptr;
-// decomp: vs_battle_stringBuf (BATTLE/BATTLE.PRG
-// src/BATTLE/BATTLE.PRG/battleUi.h:296)
-char* VS::Menu::Framework::stringBuf = nullptr;
 // decomp: D_800F4EE8 (BATTLE/BATTLE.PRG src/BATTLE/BATTLE.PRG/battleUi.h:301)
 VS::Menu::Framework::MenuMemory VS::Menu::Framework::menuMemory = {};
 // decomp: vs_mainMenu_containerEmptyBackup (MENU/MAINMENU.PRG
@@ -245,6 +233,7 @@ constexpr std::array<std::uint32_t, kSubmenuStateCount> kMenuFiles = {
 };
 
 State frameworkState;
+Workspace frameworkWorkspace;
 
 // The item lists' blocks and their entry counts, MAINMENU.PRG program state:
 // its reload drops both lists' pointers without freeing them (Program.hpp).
@@ -588,25 +577,22 @@ class LiveHost final : public Host {
     VS::Core::LogWarn("menu.framework", "{}", what);
   }
 
-  std::span<MenuRow> Rows() override {
-    if (menuItems == nullptr) {
-      return {};
-    }
-    return {menuItems, kRowCount};
-  }
+  std::span<MenuRow> Rows() override { return frameworkWorkspace.rows; }
 
   std::span<std::uint8_t> Strings() override {
-    if (menuItems == nullptr || stringBuf == nullptr) {
+    const Workspace& workspace = frameworkWorkspace;
+    if (workspace.rows.empty()) {
       return {};
     }
-    return {reinterpret_cast<std::uint8_t*>(stringBuf), kStringBufferBytes};
+    return {reinterpret_cast<std::uint8_t*>(workspace.strings.data()),
+            workspace.strings.size()};
   }
 
   std::span<std::int32_t> RowTypes() override {
-    if (menuItems == nullptr || rowTypeBuf == nullptr) {
+    if (frameworkWorkspace.rows.empty()) {
       return {};
     }
-    return {rowTypeBuf, kRowTypeCount};
+    return frameworkWorkspace.row_types;
   }
 
   std::span<std::uint8_t> MenuMemory() override {
@@ -619,28 +605,33 @@ class LiveHost final : public Host {
         VS::Core::Memory::AllocateLiveFromHighEnd(kWorkspaceBytes);
     if (block == nullptr) {
       VS::Content::ReleaseLiveOverlayWorkspace(kMenuWorkspaceOwner);
-      menuItems = nullptr;
-      stringBuf = nullptr;
-      rowTypeBuf = nullptr;
+      ForgetWorkspace();
       return false;
     }
     auto* const rows = static_cast<MenuRow*>(block);
-    menuItems = rows;
-    stringBuf = reinterpret_cast<char*>(rows + kRowCount);
-    rowTypeBuf = reinterpret_cast<int*>(stringBuf + kStringBufferBytes);
+    auto* const strings = reinterpret_cast<char*>(rows + kRowCount);
+    frameworkWorkspace.rows = {rows, kRowCount};
+    frameworkWorkspace.strings = {strings, kStringBufferBytes};
+    frameworkWorkspace.row_types = {
+        reinterpret_cast<std::int32_t*>(strings + kStringBufferBytes),
+        kRowTypeCount};
     return true;
   }
 
   void ReleaseWorkspace() override {
-    if (menuItems == nullptr) {
+    if (frameworkWorkspace.rows.empty()) {
       return;
     }
     VS::Content::ReleaseLiveOverlayWorkspace(kMenuWorkspaceOwner);
-    VS::Core::Memory::FreeLiveFromHighEnd(menuItems);
-    menuItems = nullptr;
+    VS::Core::Memory::FreeLiveFromHighEnd(frameworkWorkspace.rows.data());
+    ForgetWorkspace();
   }
 
-  void ForgetWorkspace() override { menuItems = nullptr; }
+  void ForgetWorkspace() override {
+    frameworkWorkspace.rows = {};
+    frameworkWorkspace.strings = {};
+    frameworkWorkspace.row_types = {};
+  }
 
   std::span<ItemText> Items(ItemList list) override {
     const TrackedItems& tracked = Tracked(list);
@@ -864,11 +855,11 @@ class LiveHost final : public Host {
   }
 
   bool ReleaseBackgroundBuffer() override {
-    if (menuBackgroundBuffer == nullptr) {
+    if (frameworkWorkspace.background.empty()) {
       return false;
     }
-    VS::Core::Memory::FreeLiveFromHighEnd(menuBackgroundBuffer);
-    menuBackgroundBuffer = nullptr;
+    VS::Core::Memory::FreeLiveFromHighEnd(frameworkWorkspace.background.data());
+    frameworkWorkspace.background = {};
     return true;
   }
 
@@ -877,16 +868,18 @@ class LiveHost final : public Host {
   }
 
   std::span<std::uint32_t> AllocateBackgroundBuffer() override {
-    menuBackgroundBuffer =
+    auto* const background =
         static_cast<std::uint32_t*>(VS::Core::Memory::AllocateLiveFromHighEnd(
             kBackgroundWords * sizeof(std::uint32_t)));
-    if (menuBackgroundBuffer == nullptr) {
+    if (background == nullptr) {
+      frameworkWorkspace.background = {};
       return {};
     }
-    return {menuBackgroundBuffer, kBackgroundWords};
+    frameworkWorkspace.background = {background, kBackgroundWords};
+    return frameworkWorkspace.background;
   }
 
-  void ForgetBackgroundBuffer() override { menuBackgroundBuffer = nullptr; }
+  void ForgetBackgroundBuffer() override { frameworkWorkspace.background = {}; }
 
   std::span<const std::uint8_t> BackgroundSource() override {
     const auto* const source = static_cast<const std::uint8_t*>(
@@ -1408,6 +1401,8 @@ void CopyRotation(const Core::Math::Mat3& rotation, MATRIX& matrix) {
 }  // namespace
 
 State& SessionState() { return frameworkState; }
+
+Workspace& SessionWorkspace() { return frameworkWorkspace; }
 
 TrackedItems& SessionItemRows() { return Tracked(ItemList::kRows); }
 

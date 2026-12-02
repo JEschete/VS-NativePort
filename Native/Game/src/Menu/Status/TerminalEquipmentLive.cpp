@@ -173,8 +173,9 @@ class EquipmentHost final : public HostBase<EquipmentTerminalHost> {
     if (framework_context != nullptr) {
       return framework_context->host.Strings();
     }
-    return {reinterpret_cast<std::uint8_t*>(VS::Menu::Framework::stringBuf),
-            Framework::kStringBufferBytes};
+    const std::span<char> strings =
+        VS::Menu::Framework::SessionWorkspace().strings;
+    return {reinterpret_cast<std::uint8_t*>(strings.data()), strings.size()};
   }
   std::optional<TerminalRowText> FormatRow(
       int row, std::span<std::uint8_t> buffer) override {

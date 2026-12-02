@@ -364,10 +364,10 @@ constexpr std::int16_t kQuarterTurn = 0x400;
 // Points the generated row table at local rows for one test.
 class LiveRows {
  public:
-  LiveRows() : saved_(VS::Menu::Framework::menuItems) {
-    VS::Menu::Framework::menuItems = rows.data();
+  LiveRows() : saved_(VS::Menu::Framework::SessionWorkspace().rows) {
+    VS::Menu::Framework::SessionWorkspace().rows = rows;
   }
-  ~LiveRows() { VS::Menu::Framework::menuItems = saved_; }
+  ~LiveRows() { VS::Menu::Framework::SessionWorkspace().rows = saved_; }
   LiveRows(const LiveRows&) = delete;
   LiveRows& operator=(const LiveRows&) = delete;
   LiveRows(LiveRows&&) = delete;
@@ -376,7 +376,7 @@ class LiveRows {
   std::array<fw::MenuRow, fw::kRowCount> rows{};
 
  private:
-  fw::MenuRow* saved_;
+  std::span<fw::MenuRow> saved_;
 };
 
 fw::MenuRow* SetLiveSampleRow() {
@@ -660,7 +660,7 @@ TEST_CASE("Menu framework live rows outside the table land in the discard row",
   CHECK(std::none_of(
       live.rows.begin(), live.rows.end(),
       [past_end](const fw::MenuRow& entry) { return &entry == past_end; }));
-  VS::Menu::Framework::menuItems = nullptr;
+  VS::Menu::Framework::SessionWorkspace().rows = {};
   CHECK(fw::LiveMenuItem(0) != nullptr);
   CHECK(fw::AreLiveMenuRowsIdle() == 1);
 }

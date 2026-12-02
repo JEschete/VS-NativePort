@@ -920,8 +920,8 @@ struct GameplayInspectionFixture {
   decltype(VS::Field::roomData.header.doors_length) saved_door_length =
       VS::Field::roomData.header.doors_length;
   decltype(VS::Field::roomData) saved_room = VS::Field::roomData;
-  decltype(VS::Menu::Framework::menuItems) saved_menu_items =
-      VS::Menu::Framework::menuItems;
+  std::span<VS::Menu::Framework::MenuRow> saved_menu_items =
+      VS::Menu::Framework::SessionWorkspace().rows;
   VS::Menu::Framework::TrackedItems saved_text =
       VS::Menu::Framework::SessionItemRows();
   menu_session_tests::SavedMenuControl saved_menu;
@@ -949,7 +949,7 @@ struct GameplayInspectionFixture {
     VS::Field::roomData.header.doors_length = 0;
     VS::Field::roomData.collision_map = nullptr;
     VS::Field::roomData.tile_cells = nullptr;
-    VS::Menu::Framework::menuItems = nullptr;
+    VS::Menu::Framework::SessionWorkspace().rows = {};
     VS::Menu::Framework::SessionItemRows() = {};
     VS::Menu::Framework::SessionState().control.current_menu =
         VS::Menu::Framework::kMenuClosed;
@@ -978,7 +978,7 @@ struct GameplayInspectionFixture {
     VS::Field::roomData.doors = saved_doors;
     VS::Field::roomData.header.doors_length = saved_door_length;
     VS::Field::roomData = saved_room;
-    VS::Menu::Framework::menuItems = saved_menu_items;
+    VS::Menu::Framework::SessionWorkspace().rows = saved_menu_items;
     VS::Menu::Framework::SessionItemRows() = saved_text;
     VS::Event::isMenuTransitionActive = saved_event_menu;
     VS::State::stateFlags.menu_f_submenu = saved_results_kind;
@@ -1463,10 +1463,10 @@ TEST_CASE("Gameplay inspection reads copied plain chars as unsigned bytes",
     decltype(VS::Menu::Framework::menuMemory) memory =
         VS::Menu::Framework::menuMemory;
     decltype(VS::State::stateFlags) flags = VS::State::stateFlags;
-    decltype(VS::Menu::Framework::menuItems) items =
-        VS::Menu::Framework::menuItems;
+    std::span<VS::Menu::Framework::MenuRow> items =
+        VS::Menu::Framework::SessionWorkspace().rows;
     ~MenuGuard() {
-      VS::Menu::Framework::menuItems = items;
+      VS::Menu::Framework::SessionWorkspace().rows = items;
       VS::Menu::Framework::menuMemory = memory;
       VS::State::stateFlags = flags;
     }
@@ -1474,9 +1474,8 @@ TEST_CASE("Gameplay inspection reads copied plain chars as unsigned bytes",
   // Copied code compiles with an unsigned char; C++ readers must agree with it.
   constexpr int kMenuControl = 5;
   constexpr int kResultsMenu = 15;
-  std::array<std::remove_pointer_t<decltype(VS::Menu::Framework::menuItems)>, 1>
-      rows{};
-  VS::Menu::Framework::menuItems = rows.data();
+  std::array<VS::Menu::Framework::MenuRow, 1> rows{};
+  VS::Menu::Framework::SessionWorkspace().rows = rows;
   VS::Field::controlMode = kMenuControl;
   VS::Menu::Framework::SessionState().control.current_menu = kResultsMenu;
   VS::State::stateFlags.menu_f_submenu = static_cast<char>(200);
@@ -1764,7 +1763,7 @@ TEST_CASE("Earned ability menus are observed without changing combat mode",
           "[player][diagnostics][inspection]") {
   ReactionInspectionFixture fixture;
   std::array<VS::Menu::Framework::MenuRow, 10> rows{};
-  VS::Menu::Framework::menuItems = rows.data();
+  VS::Menu::Framework::SessionWorkspace().rows = rows;
   VS::Menu::Framework::SessionState().control.current_menu = 3;
   VS::Battle::actionFlowMode = 14;
   const auto reward =
@@ -1863,7 +1862,7 @@ TEST_CASE("Consumable menu rows retain native inventory identity and bounds",
   std::array<VS::Menu::Framework::MenuRow, 10> rows{};
   std::array<VS::Menu::Framework::ItemText, 1> text{};
   VS::Field::controlMode = 5;
-  VS::Menu::Framework::menuItems = rows.data();
+  VS::Menu::Framework::SessionWorkspace().rows = rows;
   VS::Menu::Framework::SessionItemRows() = {text.data(), text.size()};
   VS::Menu::Framework::SessionState().control.current_menu = 4;
   VS::Menu::Framework::SessionState().shortcut_invoked = 5;
@@ -1884,7 +1883,7 @@ TEST_CASE("Loot input readiness is observed without claiming the drop",
           "[player][diagnostics][inspection]") {
   ItemInspectionFixture fixture;
   std::array<VS::Menu::Framework::MenuRow, 10> rows{};
-  VS::Menu::Framework::menuItems = rows.data();
+  VS::Menu::Framework::SessionWorkspace().rows = rows;
   VS::Menu::Framework::SessionState().control.current_menu = 12;
   VS::Battle::actionFlowMode = 12;
   VS::Menu::Loot::ScreenControls().controls_enabled = 1;
@@ -1902,7 +1901,7 @@ TEST_CASE(
     "[player][diagnostics][event-reward]") {
   ItemInspectionFixture fixture;
   std::array<VS::Menu::Framework::MenuRow, 10> rows{};
-  VS::Menu::Framework::menuItems = rows.data();
+  VS::Menu::Framework::SessionWorkspace().rows = rows;
   VS::Menu::Framework::SessionState().control.current_menu = 12;
   VS::Field::controlMode = 3;
   VS::Battle::actionFlowMode = 4;
