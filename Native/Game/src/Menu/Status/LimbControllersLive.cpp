@@ -24,6 +24,7 @@
 #include "Menu/Framework/FrameworkLive.hpp"
 #include "Menu/Framework/FrameworkLiveState.hpp"
 #include "Menu/Framework/Menus.hpp"
+#include "Menu/Framework/Program.hpp"
 #include "Menu/Sounds.hpp"
 #include "Menu/Status/ActorStatus.hpp"
 #include "Render/GameFontLive.hpp"
@@ -46,8 +47,19 @@ constexpr int kPreviewActor = 1;
 constexpr std::array<const char*, kLimbConditionCount> kLimbStatuses{
     "DYING", "BAD", "AVERAGE", "GOOD", "EXCELLENT",
 };
-LimbPanelState panelState;
-StatusEffectNavigationState navigationState;
+// The panel's and the navigation's statics: MENU4 bytes 801080C4..C6,
+// 80108138..815F and 80108168..817F, zeros in its 80102800..80108208 image
+// (#420), so its reload restarts them. The BATTLE-owned selection/dimming byte
+// and the MAINMENU workspace and text are not part of them.
+struct LimbProgramState {
+  static constexpr Framework::ProgramSet kPrograms{
+      Framework::MenuProgram::kMenu4};
+  LimbPanelState panel;
+  StatusEffectNavigationState navigation;
+};
+[[nodiscard]] LimbProgramState& LimbState() {
+  return Framework::ProgramState<LimbProgramState>();
+}
 std::uint64_t refusedCalls = 0;
 
 void Refuse(std::string_view call, LimbControllerError error) {
@@ -83,15 +95,16 @@ void Report(std::string_view call, const LimbControllerResult& result) {
 }
 [[nodiscard]] std::expected<LimbStats*, LimbControllerError> SelectedLimb() {
   const auto slot = std::bit_cast<std::int32_t>(
-      static_cast<std::uint32_t>(selectedActor) - 1U);
+      static_cast<std::uint32_t>(StatusScreen().selected_actor) - 1U);
   VS::Battle::ActorStats* const stats = StatsOf(slot);
   if (stats == nullptr) {
     return std::unexpected(LimbControllerError::kMissingActor);
   }
-  if (selectedElement >= kStatusLimbSlots) {
+  const std::uint8_t element = StatusScreen().selected_element;
+  if (element >= kStatusLimbSlots) {
     return std::unexpected(LimbControllerError::kInvalidLimb);
   }
-  return &stats->limbs[selectedElement];
+  return &stats->limbs[element];
 }
 
 [[nodiscard]] std::span<const std::uint8_t> TextAt(
@@ -248,18 +261,19 @@ class LiveNavigation final : public StatusEffectNavigationHost {
 };
 
 [[nodiscard]] LimbPanelFrame PanelFrame() {
-  return {.selected_actor = selectedActor,
+  const StatusScreenState& screen = StatusScreen();
+  return {.selected_actor = screen.selected_actor,
           .selection_and_dimming =
               VS::Menu::Framework::menuMemory.limb_selection_and_dimming,
-          .fade_screen = fadeScreen,
-          .background_first = drawBackgroundFirst,
+          .fade_screen = screen.fade_screen,
+          .background_first = screen.draw_background_first,
           .row_offsets = VS::Menu::Framework::rowAnimationSteps};
 }
 [[nodiscard]] std::expected<std::int32_t, LimbControllerError> UpdateLivePanel(
     int request) {
   LimbPanelFrame frame = PanelFrame();
   LivePanel host;
-  const auto result = UpdateLimbPanel(panelState, frame, request, host);
+  const auto result = UpdateLimbPanel(LimbState().panel, frame, request, host);
   VS::Menu::Framework::menuMemory.limb_selection_and_dimming =
       frame.selection_and_dimming;
   return result;
@@ -290,11 +304,12 @@ class LiveSelection final : public SelectedLimbHost {
 };
 
 [[nodiscard]] StatusEffectNavigationFrame NavigationFrame() {
-  return {.selected_element = selectedElement,
+  const StatusScreenState& screen = StatusScreen();
+  return {.selected_element = screen.selected_element,
           .cursor_color =
               VS::Menu::Framework::SessionState().main_menu.cursor_color,
-          .yaw = screenXPos,
-          .pitch = screenYPos,
+          .yaw = screen.screen_x_pos,
+          .pitch = screen.screen_y_pos,
           .pressed = VS::Input::buttonsPressed,
           .held = static_cast<std::uint32_t>(VS::Input::buttonsState),
           .repeat = static_cast<std::uint32_t>(VS::Input::buttonRepeat),
@@ -302,11 +317,12 @@ class LiveSelection final : public SelectedLimbHost {
           .stick_y = VS::Input::stickPosBuf.r_stick_y};
 }
 void StoreNavigationFrame(const StatusEffectNavigationFrame& frame) {
-  selectedElement = frame.selected_element;
+  StatusScreenState& screen = StatusScreen();
+  screen.selected_element = frame.selected_element;
   VS::Menu::Framework::SessionState().main_menu.cursor_color =
       frame.cursor_color;
-  screenXPos = frame.yaw;
-  screenYPos = frame.pitch;
+  screen.screen_x_pos = frame.yaw;
+  screen.screen_y_pos = frame.pitch;
 }
 }  // namespace
 
@@ -350,8 +366,8 @@ int LiveNavigateStatusEffects(VS::Battle::ActorStats* actor,
   }
   auto frame = NavigationFrame();
   LiveNavigation host;
-  const auto result = NavigateStatusEffects(navigationState, frame, target,
-                                            selection_active != 0, host);
+  const auto result = NavigateStatusEffects(
+      LimbState().navigation, frame, target, selection_active != 0, host);
   StoreNavigationFrame(frame);
   if (!result) {
     Refuse("NavigateStatusEffects", result.error());
@@ -405,8 +421,8 @@ void LiveShowSelectedLimbCondition() {
       reinterpret_cast<std::uint8_t*>(VS::Menu::Framework::stringBuf),
       Framework::kStringBufferBytes);
   Report("ShowSelectedLimbCondition",
-         ShowSelectedLimbCondition(selectedElement, text, arguments, output,
-                                   host));
+         ShowSelectedLimbCondition(StatusScreen().selected_element, text,
+                                   arguments, output, host));
 }
 // decomp: renderSelectedLimbStats (MENU4.PRG src/MENU/MENU4.PRG/120.c:2248; was
 // _renderSelectedLimbStats).
@@ -420,20 +436,17 @@ void LivePopulateSelectedLimbDefense() {
   LiveSelection host;
   Report(
       "PopulateSelectedLimbDefense",
-      PopulateSelectedLimbDefense(selectedElement,
+      PopulateSelectedLimbDefense(StatusScreen().selected_element,
                                   {.affinities = std::span(limb->affinities),
                                    .damage_types = std::span(limb->types)},
                                   VS::Menu::Framework::equipmentStats, host));
 }
 
-void ResetLiveLimbControllersModuleData() {
-  panelState = {};
-  navigationState = {};
-  selectedElement = 0;
+const LimbPanelState& LiveLimbPanelControllerState() {
+  return LimbState().panel;
 }
-const LimbPanelState& LiveLimbPanelControllerState() { return panelState; }
 const StatusEffectNavigationState& LiveStatusEffectNavigationControllerState() {
-  return navigationState;
+  return LimbState().navigation;
 }
 std::uint64_t RefusedLiveLimbControllerCount() { return refusedCalls; }
 }  // namespace VS::Menu::Status

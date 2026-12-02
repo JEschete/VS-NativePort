@@ -37,6 +37,7 @@
 #include "Field/RoomRenderingLiveState.hpp"
 #include "Menu/EquipmentDetailControllersLiveFixture.hpp"
 #include "Menu/Framework/ActorPreviewLive.hpp"
+#include "Menu/Framework/Program.hpp"
 #include "Menu/MenuSessionRestore.hpp"
 #include "Menu/Status/ActorStatus.hpp"
 #include "Menu/Status/ActorSwitchingLive.hpp"
@@ -238,11 +239,8 @@ struct Fixture {
   equipment_detail_tests::LiveFixture framework;
   MainMenuScope main_menu;
   FrameRestore saved_frame;
-  ValueRestore<st::EquipmentDetailState> saved_detail{
-      st::terminal_live::detailState};
-  ValueRestore<st::EquipmentListState> saved_list{st::terminal_live::listState};
-  ValueRestore<st::StatusTerminalState> saved_screen{
-      st::terminal_live::screenState};
+  ValueRestore<st::terminal_live::TerminalProgramState> saved_terminal{
+      st::terminal_live::TerminalState()};
   ValueRestore<VS::Render::FrameScratch> saved_scratch{
       VS::Render::FrameScratchpad()};
   ValueRestore<int> saved_projection{VS::Render::projectionDistance};
@@ -317,9 +315,7 @@ struct Fixture {
   void* text = nullptr;
 
   Fixture() {
-    st::ResetLiveTerminalControllersModuleData();
-    st::ResetLiveLimbControllersModuleData();
-    st::ResetLiveActorSwitchPhase();
+    fw::EndProgramState(fw::MenuProgram::kMenu4);
     st::terminal_live::StoreFrame({.selected_actor = 1});
     actor.stats = &stats;
     actor.kind = 1;
@@ -348,8 +344,7 @@ struct Fixture {
     BindFrame();
   }
   ~Fixture() {
-    st::ResetLiveLimbControllersModuleData();
-    st::ResetLiveActorSwitchPhase();
+    fw::EndProgramState(fw::MenuProgram::kMenu4);
     // The preview draw sets the GTE screen distance.
     // VS::Render::projectionDistance is not that distance's previous value (0
     // versus 1000 at start-up), so reset the GTE; saved_projection and geometry

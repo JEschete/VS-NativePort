@@ -248,8 +248,9 @@ int LiveUpdateStatusTerminal(std::uint8_t* state) {
     terminal_live::Refuse("entry state is not a framework submenu-state byte");
     return 0;
   }
-  return UpdateStatusTerminalLive(terminal_live::screenState, nullptr, nullptr,
-                                  nullptr, nullptr, nullptr, *state, nullptr);
+  return UpdateStatusTerminalLive(terminal_live::TerminalState().screen,
+                                  nullptr, nullptr, nullptr, nullptr, nullptr,
+                                  *state, nullptr);
 }
 
 int LiveUpdateOwnedStatusTerminal(Framework::Context& context,

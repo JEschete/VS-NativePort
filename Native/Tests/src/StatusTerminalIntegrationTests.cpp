@@ -35,21 +35,21 @@ struct ReloadFixture : Fixture {
   void Prime() {
     REQUIRE(st::LiveUpdateEquipmentDetails(2) == 0);
     REQUIRE(st::LiveUpdateEquipmentList(0) == 0);
-    st::terminal_live::detailState = {7, 2, 4, 5, 6};
-    st::terminal_live::listState = {3, 8};
-    st::terminal_live::screenState = {.animation_wait = 9,
-                                      .screen_enabled = 1,
-                                      .cursor_animation = 10,
-                                      .saved_projection = 333,
-                                      .prompt_animation = 6};
-    auto& saved = st::terminal_live::screenState.saved_view;
+    st::terminal_live::TerminalState().detail = {7, 2, 4, 5, 6};
+    st::terminal_live::TerminalState().list = {3, 8};
+    st::terminal_live::TerminalState().screen = {.animation_wait = 9,
+                                                 .screen_enabled = 1,
+                                                 .cursor_animation = 10,
+                                                 .saved_projection = 333,
+                                                 .prompt_animation = 6};
+    auto& saved = st::terminal_live::TerminalState().screen.saved_view;
     for (auto& row : saved.rotation.m) {
       row.fill(-17);
     }
     saved.rotation_padding = 23;
     saved.translation = {1, 2, 3};
     saved.camera = {{4, 5, 6}, 7, {8, 9, 10}, 11, {12, 13, 14}, 15, 16};
-    st::selectedStatRow = 6;
+    st::StatusScreen().selected_stat_row = 6;
     VS::Render::projectionDistance = 777;
     VS::Render::FrameScratchpad().camera.position.vx = 1234;
     VS::Render::FrameScratchpad().camera.angles.pad = 77;
@@ -64,7 +64,7 @@ struct ReloadFixture : Fixture {
     CHECK(st::LiveEquipmentDetailControllerState() == detail);
     CHECK(st::LiveEquipmentListControllerState() == list);
     CHECK(st::LiveStatusTerminalControllerState() == screen);
-    CHECK(st::selectedStatRow == 6);
+    CHECK(st::StatusScreen().selected_stat_row == 6);
   }
 
   static void CheckReset() {
@@ -72,7 +72,7 @@ struct ReloadFixture : Fixture {
           st::EquipmentDetailState{});
     CHECK(st::LiveEquipmentListControllerState() == st::EquipmentListState{});
     CHECK(st::LiveStatusTerminalControllerState() == st::StatusTerminalState{});
-    CHECK(st::selectedStatRow == 0);
+    CHECK(st::StatusScreen().selected_stat_row == 0);
   }
 
   void CheckBorrowedOwners(bool cold) {
@@ -270,13 +270,13 @@ TEST_CASE("Framework status frames keep their owned frame and view",
           "[status-terminal][status-terminal-framework][F02682]") {
   DispatchFixture fixture;
   status_terminal_live_tests::ValueRestore<st::EquipmentDetailState>
-      saved_detail{st::terminal_live::detailState};
+      saved_detail{st::terminal_live::TerminalState().detail};
   status_terminal_live_tests::ValueRestore<st::EquipmentListState> saved_list{
-      st::terminal_live::listState};
+      st::terminal_live::TerminalState().list};
   const st::EquipmentDetailState legacy_detail{7, 2, 4, 5, 6};
   const st::EquipmentListState legacy_list{3, 8};
-  st::terminal_live::detailState = legacy_detail;
-  st::terminal_live::listState = legacy_list;
+  st::terminal_live::TerminalState().detail = legacy_detail;
+  st::terminal_live::TerminalState().list = legacy_list;
   const auto refused = st::RefusedLiveTerminalControllerCount();
   REQUIRE(DispatchFixture::Run(3) == 5);
   const auto owned_frame = st::terminal_live::LoadFrame();
@@ -414,7 +414,7 @@ TEST_CASE(
     "[status-terminal][status-terminal-production][F02677][F02678][F02679]") {
   Fixture fixture;
   const auto refused = st::RefusedLiveTerminalControllerCount();
-  st::fadeScreen = 1;
+  st::StatusScreen().fade_screen = 1;
   ModuleEntry(0x80105E94, &st::LiveDrawModelSlideFade)();
   CHECK(VS::Render::FrameScratchpad().primitive_cursor ==
         fixture.primitives.data() + 14);
@@ -422,12 +422,12 @@ TEST_CASE(
   CHECK(VS::Render::FrameScratchpad().primitive_cursor ==
         fixture.primitives.data() + 51);
   fixture.BindFrame();
-  st::fadeScreen = 0;
-  st::delayScreenUpdate = 2;
+  st::StatusScreen().fade_screen = 0;
+  st::StatusScreen().delay_screen_update = 2;
   VS::Actors::actorRecords[1]->collision_height = 32768;
   ModuleEntry(0x80106150, &st::LiveDrawFrame)();
   CHECK(VS::Render::FrameScratchpad().camera.look_at.vy == -67108864);
-  CHECK(st::delayScreenUpdate == 1);
+  CHECK(st::StatusScreen().delay_screen_update == 1);
   CHECK(VS::Render::FrameScratchpad().primitive_cursor ==
         fixture.primitives.data() + 37);
   CHECK(st::RefusedLiveTerminalControllerCount() == refused);

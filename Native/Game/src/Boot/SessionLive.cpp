@@ -45,6 +45,7 @@
 #include "Menu/Framework/ActorPreviewLive.hpp"
 #include "Menu/Framework/FrameworkLive.hpp"
 #include "Menu/Framework/OwnedScreensLive.hpp"
+#include "Menu/Framework/Program.hpp"
 #include "Menu/Inventory/InventoryTerminalLive.hpp"
 #include "Menu/Loot/LootTerminalLive.hpp"
 #include "Menu/MagicCostsLive.hpp"
@@ -55,8 +56,6 @@
 #include "Menu/Score/GazetteStatisticsLive.hpp"
 #include "Menu/Score/GazetteTerminalLive.hpp"
 #include "Menu/Score/GazetteTimesLive.hpp"
-#include "Menu/Status/LimbControllersLive.hpp"
-#include "Menu/Status/TerminalControllersLive.hpp"
 #include "Menu/TextBox.hpp"
 #include "Platform/LogicalTicks.hpp"
 #include "Render/Display.hpp"
@@ -140,8 +139,8 @@ class LiveSessionHost final : public SessionHost {
     Menu::Loot::ResetLootTerminalSession();
     Menu::Inventory::ResetInventoryTerminalSession();
     Menu::Framework::DestroyLiveMenuScreens();
-    Menu::Status::ResetLiveLimbControllersModuleData();
-    Menu::Status::ResetLiveTerminalControllersModuleData();
+    // The next status screen reloads MENU4.PRG, which would end this state.
+    Menu::Framework::EndProgramState(Menu::Framework::MenuProgram::kMenu4);
     Menu::Score::ResetLiveGazetteStatisticsStatics();
     Menu::Score::ResetLiveTimeTrialStatics();
     Event::ResetLiveScriptRuntime();

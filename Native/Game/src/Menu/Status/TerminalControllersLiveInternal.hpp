@@ -17,6 +17,7 @@
 #include "Menu/Framework/FrameworkLive.hpp"
 #include "Menu/Framework/FrameworkLiveState.hpp"
 #include "Menu/Framework/Menus.hpp"
+#include "Menu/Framework/Program.hpp"
 #include "Menu/Sounds.hpp"
 #include "Menu/Status/ActorSwitchingLive.hpp"
 #include "Menu/Status/TerminalControllersLive.hpp"
@@ -24,9 +25,20 @@
 
 // NOLINTNEXTLINE(readability-identifier-naming): the catalog's component.
 namespace VS::Menu::Status::terminal_live {
-extern EquipmentDetailState detailState;
-extern EquipmentListState listState;
-extern StatusTerminalState screenState;
+// The equipment detail, equipment list and terminal screen controllers'
+// statics: MENU4 file-backed zeros at cursor 801080C7, controller bytes
+// 80108180..85, wait/enabled/cursor 8010812C..37, projection 80108188,
+// view/camera 80108198..81EB and prompt 801081EC (#422), so its reload restarts
+// them. The reload never restores the saved camera, frees borrowed storage or
+// resets the limb packet's state.
+struct TerminalProgramState {
+  static constexpr Framework::ProgramSet kPrograms{
+      Framework::MenuProgram::kMenu4};
+  EquipmentDetailState detail;
+  EquipmentListState list;
+  StatusTerminalState screen;
+};
+[[nodiscard]] TerminalProgramState& TerminalState();
 
 void Refuse(std::string_view reason);
 [[nodiscard]] int Report(std::string_view entry, const TerminalResult& result);

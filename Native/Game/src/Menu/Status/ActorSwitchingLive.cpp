@@ -19,6 +19,7 @@
 #include "Menu/Framework/ActorPreviewLive.hpp"
 #include "Menu/Framework/Framework.hpp"
 #include "Menu/Framework/FrameworkLive.hpp"
+#include "Menu/Framework/Program.hpp"
 #include "Menu/Sounds.hpp"
 #include "Menu/Status/ActorStatus.hpp"
 #include "Menu/Status/ActorSwitching.hpp"
@@ -36,8 +37,17 @@ constexpr std::ptrdiff_t kVitalsChainBytes = 0xC;
 // The sprite packet word holding the packed uv and CLUT.
 constexpr std::size_t kSpriteUvClutWord = 4;
 
-// _switchCurrentActor's function-local state word.
-std::uint32_t actorSwitchPhaseWord = actor_switch_phase::kMenuLoaded;
+// _switchCurrentActor's function-local state word, in the MENU4.PRG image: its
+// reload restarts it.
+struct SwitchPhase {
+  static constexpr Framework::ProgramSet kPrograms{
+      Framework::MenuProgram::kMenu4};
+  std::uint32_t word = actor_switch_phase::kMenuLoaded;
+};
+
+[[nodiscard]] std::uint32_t& SwitchPhaseWord() {
+  return Framework::ProgramState<SwitchPhase>().word;
+}
 
 std::uint64_t refusedCalls = 0;
 
@@ -160,35 +170,39 @@ class LiveActorSwitchHost final : public ActorSwitchHost {
 };
 
 [[nodiscard]] VitalsPanelState LoadVitalsState() {
-  return {.phase = renderBasicStatsState,
-          .slide = basicStatsAnimState,
-          .delay = basicStatsAnimDelay,
-          .shown_actor = initializedActor};
+  const StatusScreenState& screen = StatusScreen();
+  return {.phase = screen.render_basic_stats_state,
+          .slide = screen.basic_stats_anim_state,
+          .delay = screen.basic_stats_anim_delay,
+          .shown_actor = screen.initialized_actor};
 }
 
 void StoreVitalsState(const VitalsPanelState& state) {
-  renderBasicStatsState = state.phase;
-  basicStatsAnimState = state.slide;
-  basicStatsAnimDelay = state.delay;
-  initializedActor = state.shown_actor;
+  StatusScreenState& screen = StatusScreen();
+  screen.render_basic_stats_state = state.phase;
+  screen.basic_stats_anim_state = state.slide;
+  screen.basic_stats_anim_delay = state.delay;
+  screen.initialized_actor = state.shown_actor;
 }
 
 [[nodiscard]] ActorSwitchState LoadSwitchState() {
-  return {.phase = actorSwitchPhaseWord,
-          .selected_actor = selectedActor,
-          .animation_step = screenAnimationStep,
-          .draw_background_first = drawBackgroundFirst,
-          .fade_screen = fadeScreen,
-          .delay_screen_update = delayScreenUpdate};
+  const StatusScreenState& screen = StatusScreen();
+  return {.phase = SwitchPhaseWord(),
+          .selected_actor = screen.selected_actor,
+          .animation_step = screen.screen_animation_step,
+          .draw_background_first = screen.draw_background_first,
+          .fade_screen = screen.fade_screen,
+          .delay_screen_update = screen.delay_screen_update};
 }
 
 void StoreSwitchState(const ActorSwitchState& state) {
-  actorSwitchPhaseWord = state.phase;
-  selectedActor = state.selected_actor;
-  screenAnimationStep = state.animation_step;
-  drawBackgroundFirst = state.draw_background_first;
-  fadeScreen = state.fade_screen;
-  delayScreenUpdate = state.delay_screen_update;
+  StatusScreenState& screen = StatusScreen();
+  SwitchPhaseWord() = state.phase;
+  screen.selected_actor = state.selected_actor;
+  screen.screen_animation_step = state.animation_step;
+  screen.draw_background_first = state.draw_background_first;
+  screen.fade_screen = state.fade_screen;
+  screen.delay_screen_update = state.delay_screen_update;
 }
 
 [[nodiscard]] VitalsLabelLayout LiveLabelLayout() {
@@ -205,8 +219,8 @@ void StoreSwitchState(const ActorSwitchState& state) {
 
 // The selected actor's slot, (_selectedActor - 1).
 [[nodiscard]] std::int32_t SelectedSlot() {
-  return static_cast<std::int32_t>(static_cast<std::uint32_t>(selectedActor) -
-                                   1U);
+  return static_cast<std::int32_t>(
+      static_cast<std::uint32_t>(StatusScreen().selected_actor) - 1U);
 }
 }  // namespace
 
@@ -260,11 +274,12 @@ void LiveDrawVitalBar(int color_index, int current, int max, int xy) {
 // _renderBasicStats).
 void LiveDrawVitals() {
   VitalsPanelState state = LoadVitalsState();
-  const VitalsFrame frame{.selected = VitalsOf(SelectedSlot()),
-                          .previous = VitalsOf(static_cast<std::int32_t>(
-                              static_cast<std::uint32_t>(previousActor) - 1U)),
-                          .hud_slide_offset = VS::Battle::hudSlideOffset,
-                          .labels = LiveLabelLayout()};
+  const VitalsFrame frame{
+      .selected = VitalsOf(SelectedSlot()),
+      .previous = VitalsOf(static_cast<std::int32_t>(
+          static_cast<std::uint32_t>(StatusScreen().previous_actor) - 1U)),
+      .hud_slide_offset = VS::Battle::hudSlideOffset,
+      .labels = LiveLabelLayout()};
   LiveVitalsHost host(VitalsChain());
   const bool drawn = DrawVitals(state, frame, host);
   StoreVitalsState(state);
@@ -291,9 +306,5 @@ int LiveEquipmentRowCount() {
     return 0;
   }
   return EquipmentRowCount(LimbNamesOf(*stats), stats->accessory.accessory.id);
-}
-
-void ResetLiveActorSwitchPhase() {
-  actorSwitchPhaseWord = actor_switch_phase::kMenuLoaded;
 }
 }  // namespace VS::Menu::Status

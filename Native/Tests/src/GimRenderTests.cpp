@@ -558,11 +558,12 @@ int CheckStatusPacketLinks(int background_first) {
   };
   const std::uint32_t guard = 0xDEADBEEF;
   const VS::Render::FrameScratch saved_frame = VS::Render::FrameScratchpad();
-  const std::int32_t saved_background = VS::Menu::Status::drawBackgroundFirst;
+  const std::int32_t saved_background =
+      VS::Menu::Status::StatusScreen().draw_background_first;
   std::uint32_t ordering[kOrderingWords];
   std::uint32_t storage[kPacketWords];
   PrepareMenuPacketCapture(ordering, storage, guard);
-  VS::Menu::Status::drawBackgroundFirst = background_first;
+  VS::Menu::Status::StatusScreen().draw_background_first = background_first;
   void* const saved_buffer =
       VS::Render::legacyPrimitiveBuffers[VS::Render::frameBuf & 1];
   void* const saved_table =
@@ -585,7 +586,7 @@ int CheckStatusPacketLinks(int background_first) {
                VS::Render::FrameScratchpad().primitive_cursor ==
                    storage + 1 + kWrittenWords &&
                storage[0] == guard && storage[1 + kWrittenWords] == guard;
-  VS::Menu::Status::drawBackgroundFirst = saved_background;
+  VS::Menu::Status::StatusScreen().draw_background_first = saved_background;
   VS::Render::legacyPrimitiveBuffers[VS::Render::frameBuf & 1] = saved_buffer;
   VS::Render::legacyOrderingTables[VS::Render::frameBuf & 1] = saved_table;
   VS::Render::FrameScratchpad() = saved_frame;

@@ -25,12 +25,7 @@ int LiveUpdateOwnedStatusTerminal(Framework::Context& context,
                                   TerminalFrame& frame, TerminalView& view,
                                   bool& view_initialized, std::uint8_t& state);
 
-// MENU4 file-backed zeros: cursor 801080C7; controller bytes 80108180..85;
-// wait/enabled/cursor 8010812C..37; projection 80108188; view/camera
-// 80108198..81EB; prompt 801081EC and selected-stat row 801081EE (#422).
-// Invoke on every MENU4 reload and on cold reset. Never restore the saved
-// camera here, free borrowed storage, or reset the limb packet's state.
-void ResetLiveTerminalControllersModuleData();
+// The controllers' MENU4.PRG program state.
 [[nodiscard]] const EquipmentDetailState& LiveEquipmentDetailControllerState();
 [[nodiscard]] const EquipmentListState& LiveEquipmentListControllerState();
 [[nodiscard]] const StatusTerminalState& LiveStatusTerminalControllerState();

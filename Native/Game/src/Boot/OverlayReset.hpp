@@ -4,7 +4,6 @@
 
 namespace VS::Boot {
 void ResetMainMenuStatics();
-void ResetMenu4Statics();
 void ResetMenu5Statics();
 void ResetMenu9Statics();
 }  // namespace VS::Boot

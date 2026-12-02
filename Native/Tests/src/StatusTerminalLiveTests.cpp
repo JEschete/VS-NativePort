@@ -512,7 +512,7 @@ TEST_CASE("F02675 Live uses real transition rows and diagnoses missing actors",
   fixture.IdleRows();
   REQUIRE(st::LiveUpdateEquipmentDetails(0) == 0);
   CHECK(st::LiveEquipmentDetailControllerState().phase == 1);
-  st::selectedActor = std::numeric_limits<std::int32_t>::min();
+  st::StatusScreen().selected_actor = std::numeric_limits<std::int32_t>::min();
   CHECK(st::LiveUpdateEquipmentDetails(0) == 0);
   CHECK(st::RefusedLiveTerminalControllerCount() == refused + 1);
 }
@@ -526,10 +526,11 @@ TEST_CASE("F02676 Live enters real list phase and resets before repeated entry",
   CHECK(st::RefusedLiveTerminalControllerCount() == refused);
   CHECK(st::LiveEquipmentListControllerState().phase == 1);
   CHECK(static_cast<std::uint8_t>(VS::Input::settings.cursor_memory) == 0xA7);
-  st::selectedStatRow = 250;
-  st::ResetLiveTerminalControllersModuleData();
+  st::StatusScreen().selected_stat_row = 250;
+  fw::EndProgramState(fw::MenuProgram::kMenu4);
   CHECK(st::LiveEquipmentListControllerState() == st::EquipmentListState{});
-  CHECK(st::selectedStatRow == 0);
+  CHECK(st::StatusScreen().selected_stat_row == 0);
+  st::StatusScreen().selected_actor = 1;
   REQUIRE(st::LiveUpdateEquipmentList(257) == 0);
   CHECK(VS::Menu::Framework::menuMemory.selected_equipment == 2);
 }
@@ -557,8 +558,8 @@ TEST_CASE("Live equipment list names an equipped weapon from the actor",
 TEST_CASE("F02677 and F02678 Live draw into the registered frame storage",
           "[status-terminal][status-terminal-live][F02677][F02678]") {
   Fixture fixture;
-  st::fadeScreen = 1;
-  st::drawBackgroundFirst = 0;
+  st::StatusScreen().fade_screen = 1;
+  st::StatusScreen().draw_background_first = 0;
   const auto refused = st::RefusedLiveTerminalControllerCount();
   st::LiveDrawModelSlideFade();
   CHECK(VS::Render::FrameScratchpad().primitive_cursor ==
@@ -578,12 +579,12 @@ TEST_CASE(
     "F02679 Live uses real preview dimensions and rejects missing preview",
     "[status-terminal][status-terminal-live][F02679]") {
   Fixture fixture;
-  st::delayScreenUpdate = 2;
+  st::StatusScreen().delay_screen_update = 2;
   VS::Actors::actorRecords[1]->collision_height = 32768;
   const auto refused = st::RefusedLiveTerminalControllerCount();
   st::LiveDrawFrame();
   CHECK(st::RefusedLiveTerminalControllerCount() == refused);
-  CHECK(st::delayScreenUpdate == 1);
+  CHECK(st::StatusScreen().delay_screen_update == 1);
   CHECK(VS::Render::FrameScratchpad().camera.look_at.vy == -67108864);
   CHECK(VS::Render::FrameScratchpad().primitive_cursor ==
         fixture.primitives.data() + 37);
@@ -610,10 +611,11 @@ TEST_CASE("Terminal fixture leaves the GTE projection at its baseline",
   RotTransPers(&point, &before, &cue, &flags);
   REQUIRE(before != 0);
   {
-    equipment_detail_tests::ValueRestore<decltype(st::delayScreenUpdate)> delay{
-        st::delayScreenUpdate};
+    equipment_detail_tests::ValueRestore<
+        decltype(st::StatusScreen().delay_screen_update)>
+        delay{st::StatusScreen().delay_screen_update};
     Fixture fixture;
-    st::delayScreenUpdate = 2;
+    st::StatusScreen().delay_screen_update = 2;
     st::LiveDrawFrame();
   }
   RotTransPers(&point, &after, &cue, &flags);
@@ -670,7 +672,7 @@ TEST_CASE(
   CHECK(st::LiveStatusTerminalControllerState().saved_projection == 333);
   CHECK(st::LiveStatusTerminalControllerState().screen_enabled == 0);
   const auto current = st::terminal_live::LoadView();
-  st::ResetLiveTerminalControllersModuleData();
+  fw::EndProgramState(fw::MenuProgram::kMenu4);
   CHECK(st::LiveStatusTerminalControllerState() == st::StatusTerminalState{});
   CHECK(st::terminal_live::LoadView() == current);
   CHECK(VS::Render::projectionDistance == 512);
@@ -695,30 +697,33 @@ TEST_CASE("Terminal fixture restores production module bindings",
   CHECK(VS::Actors::SequenceBankBytes(sequence).empty());
 }
 
-TEST_CASE("MENU4 terminal reload preserves BATTLE limb and MAINMENU ownership",
-          "[status-terminal][status-terminal-live]") {
+TEST_CASE(
+    "MENU4 reload ends the limb panel but keeps BATTLE and MAINMENU state",
+    "[status-terminal][status-terminal-live]") {
   Fixture fixture;
   REQUIRE(st::LiveUpdateEquipmentDetails(2) == 0);
   REQUIRE(st::LiveUpdateLimbPanel(-1) == 0);
-  const auto limb = st::LiveLimbPanelControllerState();
-  st::selectedElement = 4;
+  REQUIRE(st::LiveLimbPanelControllerState().phase != 0);
+  st::StatusScreen().selected_element = 4;
   VS::Menu::Framework::menuMemory.limb_selection_and_dimming = 0x85;
   VS::Battle::stringContext.strings[0] = VS::Menu::Framework::stringBuf;
-  st::ResetLiveTerminalControllersModuleData();
+  fw::EndProgramState(fw::MenuProgram::kMenu4);
   CHECK(st::LiveEquipmentDetailControllerState() == st::EquipmentDetailState{});
-  CHECK(st::LiveLimbPanelControllerState().phase == limb.phase);
-  CHECK(st::LiveLimbPanelControllerState().actor_slot == limb.actor_slot);
-  CHECK(st::LiveLimbPanelControllerState().animation_steps ==
-        limb.animation_steps);
-  CHECK(st::selectedElement == 4);
+  const auto& limb = st::LiveLimbPanelControllerState();
+  const bool limb_ended =
+      limb.phase == 0 && limb.actor_slot == 0 &&
+      limb.animation_steps == st::LimbPanelState{}.animation_steps;
+  CHECK(limb_ended);
+  CHECK(st::StatusScreen().selected_element == 0);
   CHECK(VS::Menu::Framework::menuMemory.limb_selection_and_dimming == 0x85);
+  CHECK(VS::Battle::stringContext.strings[0] == VS::Menu::Framework::stringBuf);
 }
 
 TEST_CASE("Terminal reload retains the actual allocations and text arguments",
           "[status-terminal][status-terminal-live]") {
   Fixture fixture;
   VS::Battle::stringContext.strings[0] = VS::Menu::Framework::stringBuf;
-  st::ResetLiveTerminalControllersModuleData();
+  fw::EndProgramState(fw::MenuProgram::kMenu4);
   CHECK(memory::LivePayloadCapacity(fixture.workspace).has_value());
   CHECK(memory::LivePayloadCapacity(fixture.text).has_value());
   CHECK(VS::Battle::stringContext.strings[0] == VS::Menu::Framework::stringBuf);

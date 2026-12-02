@@ -18,6 +18,7 @@
 #include "Menu/Framework/ActorPreviewLive.hpp"
 #include "Menu/Framework/ItemRows.hpp"
 #include "Menu/Framework/ItemRowsLiveState.hpp"
+#include "Menu/Framework/Program.hpp"
 #include "Menu/Inventory/ItemList.hpp"
 #include "Menu/Status/ActorStatus.hpp"
 #include "Menu/Status/LimbControllersLive.hpp"
@@ -34,9 +35,9 @@ using VS::Core::Gte::MATRIX;
 
 // NOLINTNEXTLINE(readability-identifier-naming): the catalog's component.
 namespace VS::Menu::Status::terminal_live {
-EquipmentDetailState detailState;
-EquipmentListState listState;
-StatusTerminalState screenState;
+TerminalProgramState& TerminalState() {
+  return Framework::ProgramState<TerminalProgramState>();
+}
 namespace {
 std::uint64_t refused = 0;
 constexpr int kWorkspaceOwner = 6;
@@ -72,20 +73,21 @@ int Report(std::string_view entry, const TerminalResult& result) {
 }
 
 TerminalFrame LoadFrame() {
+  const StatusScreenState& screen = StatusScreen();
   return {
-      .selected_actor = selectedActor,
-      .previous_actor = previousActor,
-      .animation_step = screenAnimationStep,
-      .yaw = screenXPos,
-      .pitch = screenYPos,
-      .background_first = drawBackgroundFirst,
-      .fade = fadeScreen,
-      .vitals_phase = renderBasicStatsState,
-      .vitals_slide = basicStatsAnimState,
-      .initialized_actor = initializedActor,
-      .model_delay = delayScreenUpdate,
-      .selected_element = selectedElement,
-      .selected_stat = selectedStatRow,
+      .selected_actor = screen.selected_actor,
+      .previous_actor = screen.previous_actor,
+      .animation_step = screen.screen_animation_step,
+      .yaw = screen.screen_x_pos,
+      .pitch = screen.screen_y_pos,
+      .background_first = screen.draw_background_first,
+      .fade = screen.fade_screen,
+      .vitals_phase = screen.render_basic_stats_state,
+      .vitals_slide = screen.basic_stats_anim_state,
+      .initialized_actor = screen.initialized_actor,
+      .model_delay = screen.delay_screen_update,
+      .selected_element = screen.selected_element,
+      .selected_stat = screen.selected_stat_row,
       .cursor_color =
           VS::Menu::Framework::SessionState().main_menu.cursor_color,
       .freeze_tabs = VS::Menu::Inventory::freezeTabArrows,
@@ -121,19 +123,20 @@ TerminalFrame BorrowFrame(const TerminalFrame& owned) {
   return frame;
 }
 void StoreFrame(const TerminalFrame& frame) {
-  selectedActor = frame.selected_actor;
-  previousActor = frame.previous_actor;
-  screenAnimationStep = frame.animation_step;
-  screenXPos = frame.yaw;
-  screenYPos = frame.pitch;
-  drawBackgroundFirst = frame.background_first;
-  fadeScreen = frame.fade;
-  renderBasicStatsState = frame.vitals_phase;
-  basicStatsAnimState = frame.vitals_slide;
-  initializedActor = frame.initialized_actor;
-  delayScreenUpdate = frame.model_delay;
-  selectedElement = frame.selected_element;
-  selectedStatRow = frame.selected_stat;
+  StatusScreenState& screen = StatusScreen();
+  screen.selected_actor = frame.selected_actor;
+  screen.previous_actor = frame.previous_actor;
+  screen.screen_animation_step = frame.animation_step;
+  screen.screen_x_pos = frame.yaw;
+  screen.screen_y_pos = frame.pitch;
+  screen.draw_background_first = frame.background_first;
+  screen.fade_screen = frame.fade;
+  screen.render_basic_stats_state = frame.vitals_phase;
+  screen.basic_stats_anim_state = frame.vitals_slide;
+  screen.initialized_actor = frame.initialized_actor;
+  screen.delay_screen_update = frame.model_delay;
+  screen.selected_element = frame.selected_element;
+  screen.selected_stat_row = frame.selected_stat;
   VS::Menu::Framework::SessionState().main_menu.cursor_color =
       frame.cursor_color;
   VS::Menu::Inventory::freezeTabArrows = frame.freeze_tabs;
@@ -277,7 +280,7 @@ std::span<const std::uint8_t> StatusText(int index, bool indexed) {
                   words.size_bytes()});
 }
 bool DrawFadeChecked() {
-  if (fadeScreen == 0) {
+  if (StatusScreen().fade_screen == 0) {
     return true;
   }
   auto* chain =
@@ -289,20 +292,22 @@ bool DrawFadeChecked() {
 bool DrawBackgroundChecked() {
   auto* chain = Render::LiveFrameOrderingEntry(
       Render::LiveOrderingBase::kScene,
-      drawBackgroundFirst != 0 ? -1 : kBackgroundEntry);
+      StatusScreen().draw_background_first != 0 ? -1 : kBackgroundEntry);
   Render::LivePacketQueue queue(chain);
   return chain != nullptr && queue.CanEmit(kBackgroundWords) &&
          DrawBackground(queue, VS::Render::frameBuf != 0);
 }
 bool VitalsChecked() {
-  const auto selected = Core::Math::WrappingSubtract(selectedActor, 1);
+  const StatusScreenState& screen = StatusScreen();
+  const auto selected = Core::Math::WrappingSubtract(screen.selected_actor, 1);
   if (Stats(selected) == nullptr || !RenderSpace()) {
     return false;
   }
-  const auto phase = renderBasicStatsState;
+  const auto phase = screen.render_basic_stats_state;
   if ((phase == vitals_phase::kHiding || phase == vitals_phase::kSwapping) &&
-      basicStatsAnimState > 1 &&
-      Stats(Core::Math::WrappingSubtract(previousActor, 1)) == nullptr) {
+      screen.basic_stats_anim_state > 1 &&
+      Stats(Core::Math::WrappingSubtract(screen.previous_actor, 1)) ==
+          nullptr) {
     return false;
   }
   const auto dropped = Render::DroppedLiveUiPacketCount();
@@ -402,20 +407,14 @@ void LiveDrawBackground() {
 // decomp: drawScreen (src/MENU/MENU4.PRG/120.c:2192; was _drawScreen)
 void LiveDrawFrame() { static_cast<void>(terminal_live::DrawFrameChecked()); }
 
-void ResetLiveTerminalControllersModuleData() {
-  terminal_live::detailState = {};
-  terminal_live::listState = {};
-  terminal_live::screenState = {};
-  selectedStatRow = 0;
-}
 const EquipmentDetailState& LiveEquipmentDetailControllerState() {
-  return terminal_live::detailState;
+  return terminal_live::TerminalState().detail;
 }
 const EquipmentListState& LiveEquipmentListControllerState() {
-  return terminal_live::listState;
+  return terminal_live::TerminalState().list;
 }
 const StatusTerminalState& LiveStatusTerminalControllerState() {
-  return terminal_live::screenState;
+  return terminal_live::TerminalState().screen;
 }
 std::uint64_t RefusedLiveTerminalControllerCount() {
   return terminal_live::refused;

@@ -23,11 +23,7 @@ int LiveUpdateLimbPanel(int request);
 void LiveShowSelectedLimbCondition();
 void LivePopulateSelectedLimbDefense();
 
-// MENU4 bytes at 801080C4..C6, 80108138..815F, 80108168..817F and
-// 801081ED are physically zero in its 80102800..80108208 image (#420).
-// Invoke on every MENU4 overlay load AND cold reset. The BATTLE-owned
-// selection/dimming byte and MAINMENU workspace/text are not reset here.
-void ResetLiveLimbControllersModuleData();
+// The panel's and the navigation's MENU4.PRG program state.
 [[nodiscard]] const LimbPanelState& LiveLimbPanelControllerState();
 [[nodiscard]] const StatusEffectNavigationState&
 LiveStatusEffectNavigationControllerState();

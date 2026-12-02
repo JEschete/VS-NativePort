@@ -406,7 +406,7 @@ int LiveUpdateEquipmentDetails(int row) {
   terminal_live::EquipmentHost host;
   return terminal_live::Report(
       "equipment details",
-      UpdateEquipmentDetails(terminal_live::detailState, host, row));
+      UpdateEquipmentDetails(terminal_live::TerminalState().detail, host, row));
 }
 // decomp: equipmentScreen (src/MENU/MENU4.PRG/120.c:1877; was _equipmentScreen)
 int LiveUpdateEquipmentList(int element) {
@@ -416,8 +416,9 @@ int LiveUpdateEquipmentList(int element) {
   terminal_live::EquipmentHost host;
   return terminal_live::Report(
       "equipment list",
-      UpdateEquipmentList(terminal_live::listState, terminal_live::detailState,
-                          host, element));
+      UpdateEquipmentList(terminal_live::TerminalState().list,
+                          terminal_live::TerminalState().detail, host,
+                          element));
 }
 int LiveUpdateOwnedEquipmentList(Framework::Context& context,
                                  EquipmentListState& list,

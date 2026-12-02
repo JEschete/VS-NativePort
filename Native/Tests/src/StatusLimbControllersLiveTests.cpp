@@ -16,6 +16,7 @@
 #include "Boot/SessionLive.hpp"
 #include "Content/DiscLayout.hpp"
 #include "Menu/EquipmentDetailControllersLiveFixture.hpp"
+#include "Menu/Framework/Program.hpp"
 #include "Menu/OverlayLoadFixture.hpp"
 #include "Menu/Status/ActorStatus.hpp"
 #include "Menu/Status/LimbControllersLive.hpp"
@@ -44,10 +45,7 @@ Entry ModuleEntry(unsigned address, Entry expected) {
 struct LiveLimbFixture {
   ValueRestore<VS::Battle::Actor*> saved_actor{VS::Battle::actors[0]};
   ValueRestore<VS::Battle::Actor*> saved_second_actor{VS::Battle::actors[1]};
-  ValueRestore<std::int32_t> saved_selected{status::selectedActor};
-  ValueRestore<std::uint8_t> saved_element{status::selectedElement};
-  ValueRestore<std::int32_t> saved_x{status::screenXPos};
-  ValueRestore<std::int32_t> saved_y{status::screenYPos};
+  ValueRestore<status::StatusScreenState> saved_screen{status::StatusScreen()};
   ValueRestore<std::uint8_t> saved_cursor{
       VS::Menu::Framework::SessionState().main_menu.cursor_color};
   ValueRestore<char> saved_subtype{VS::Menu::Framework::equipmentSubtype};
@@ -77,11 +75,11 @@ struct LiveLimbFixture {
   std::array<char, fw::kStringBufferBytes> output{};
 
   LiveLimbFixture() {
-    status::ResetLiveLimbControllersModuleData();
+    fw::EndProgramState(fw::MenuProgram::kMenu4);
     actor.stats = &stats;
     VS::Battle::actors[0] = &actor;
     VS::Battle::actors[1] = &actor;
-    status::selectedActor = 1;
+    status::StatusScreen().selected_actor = 1;
     VS::Menu::Framework::stringBuf = output.data();
     output.fill(static_cast<char>(0xAA));
     stats.statuses =
@@ -92,18 +90,18 @@ struct LiveLimbFixture {
     }
     BuildText();
   }
-  ~LiveLimbFixture() { status::ResetLiveLimbControllersModuleData(); }
+  ~LiveLimbFixture() { fw::EndProgramState(fw::MenuProgram::kMenu4); }
 
   void PrimeReloadState() {
-    status::selectedElement = 6;
+    status::StatusScreen().selected_element = 6;
     REQUIRE(status::LiveNavigateStatusEffects(&stats, 1) == 0);
     CHECK(status::LiveStatusEffectNavigationControllerState().selected == 1);
     CHECK(
         status::LiveStatusEffectNavigationControllerState().cursor_animation !=
         0);
-    status::selectedActor = 2;
+    status::StatusScreen().selected_actor = 2;
     REQUIRE(status::LiveUpdateLimbPanel(-1) == 0);
-    status::selectedElement = 11;
+    status::StatusScreen().selected_element = 11;
     VS::Menu::Framework::menuMemory.limb_selection_and_dimming = 0x85;
   }
   static void CheckResetState() {
@@ -119,7 +117,7 @@ struct LiveLimbFixture {
     CHECK(status::LiveLimbPanelControllerState().actor_slot == 0);
     CHECK(status::LiveLimbPanelControllerState().animation_steps ==
           std::array<std::int32_t, 6>{});
-    CHECK(status::selectedElement == 0);
+    CHECK(status::StatusScreen().selected_element == 0);
   }
   void CheckBorrowedOwners(char* workspace, std::uint64_t heap_refusals) {
     CHECK(VS::Menu::Framework::stringBuf == workspace);
@@ -171,37 +169,38 @@ struct LiveLimbFixture {
 }  // namespace
 
 TEST_CASE(
-    "F02665 owner hook resets file backed navigation without releasing peers",
+    "F02665 MENU4 reload resets file backed navigation without releasing peers",
     "[status-limbs][status-limbs-live][F02665]") {
   LiveLimbFixture fixture;
   const auto navigate =
       ModuleEntry(0x80104134, &status::LiveNavigateStatusEffects);
   CHECK(navigate(&fixture.stats, 0) == 0);
   CHECK(status::LiveStatusEffectNavigationControllerState().count == 2);
-  status::selectedElement = 11;
+  status::StatusScreen().selected_element = 11;
   VS::Menu::Framework::menuMemory.limb_selection_and_dimming = 0x85;
-  status::ResetLiveLimbControllersModuleData();
+  fw::EndProgramState(fw::MenuProgram::kMenu4);
   const auto& state = status::LiveStatusEffectNavigationControllerState();
   CHECK(state.count == 0);
   CHECK_FALSE(state.target_slot.has_value());
   CHECK(std::ranges::all_of(state.active,
                             [](auto effect) { return effect == 0; }));
-  CHECK(status::selectedElement == 0);
+  CHECK(status::StatusScreen().selected_element == 0);
   CHECK(VS::Menu::Framework::stringBuf == fixture.output.data());
   CHECK(status::statusStrings[74] == 0xE741);
   CHECK(VS::Menu::Framework::menuMemory.limb_selection_and_dimming == 0x85);
 }
 
-TEST_CASE("F02668 owner hook clears steps and phase before reentry",
+TEST_CASE("F02668 MENU4 reload clears steps and phase before reentry",
           "[status-limbs][status-limbs-live][F02668]") {
   LiveLimbFixture fixture;
-  status::selectedActor = 2;
+  status::StatusScreen().selected_actor = 2;
   const auto panel = ModuleEntry(0x801045B8, &status::LiveUpdateLimbPanel);
   CHECK(panel(-1) == 0);
   CHECK(status::LiveUpdateLimbPanel(-3) == 1);
   CHECK(status::LiveLimbPanelControllerState().animation_steps.back() == 17);
   CHECK(status::LiveUpdateLimbPanel(-2) == 0);
-  status::ResetLiveLimbControllersModuleData();
+  fw::EndProgramState(fw::MenuProgram::kMenu4);
+  status::StatusScreen().selected_actor = 2;
   CHECK(status::LiveUpdateLimbPanel(-3) == 0);
   CHECK(status::LiveLimbPanelControllerState().animation_steps ==
         std::array<std::int32_t, 6>{});
@@ -209,13 +208,14 @@ TEST_CASE("F02668 owner hook clears steps and phase before reentry",
   CHECK(status::LiveLimbPanelControllerState().animation_steps.front() == 12);
 }
 
-TEST_CASE("F02668 owner hook forgets actor identity without freeing its owner",
-          "[status-limbs][status-limbs-live][F02668]") {
+TEST_CASE(
+    "F02668 MENU4 reload forgets actor identity without freeing its owner",
+    "[status-limbs][status-limbs-live][F02668]") {
   LiveLimbFixture fixture;
-  status::selectedActor = 2;
+  status::StatusScreen().selected_actor = 2;
   CHECK(status::LiveUpdateLimbPanel(-1) == 0);
   CHECK(status::LiveLimbPanelControllerState().actor_slot == 1);
-  status::ResetLiveLimbControllersModuleData();
+  fw::EndProgramState(fw::MenuProgram::kMenu4);
   CHECK(status::LiveLimbPanelControllerState().actor_slot == 0);
   CHECK(VS::Battle::actors[1] == &fixture.actor);
   CHECK(fixture.actor.stats == &fixture.stats);
@@ -237,7 +237,7 @@ TEST_CASE(
     "F02680 Live publishes bounded text and original table pointer relations",
     "[status-limbs][status-limbs-live][F02680]") {
   LiveLimbFixture fixture;
-  status::selectedElement = 2;
+  status::StatusScreen().selected_element = 2;
   const auto refused = status::RefusedLiveLimbControllerCount();
   ModuleEntry(0x80106308, &status::LiveShowSelectedLimbCondition)();
   CHECK(status::RefusedLiveLimbControllerCount() == refused);
@@ -256,7 +256,7 @@ TEST_CASE(
 TEST_CASE("F02681 Live writes the selected limb not the first limb",
           "[status-limbs][status-limbs-live][F02681]") {
   LiveLimbFixture fixture;
-  status::selectedElement = 4;
+  status::StatusScreen().selected_element = 4;
   fixture.stats.limbs[4].affinities[0] = -32768;
   fixture.stats.limbs[4].types[3] = -123;
   std::ranges::fill(VS::Menu::Framework::equipmentStats, std::int16_t{444});
@@ -335,7 +335,7 @@ TEST_CASE("Production MENU4 completion and cold entry reset limb state",
   REQUIRE(status::LiveNavigateStatusEffects(&fixture.stats, 0) == 0);
   CHECK(status::LiveStatusEffectNavigationControllerState().count == 2);
   // MENU4 also resets the outer caller's actor choice before fresh entry.
-  status::selectedActor = 2;
+  status::StatusScreen().selected_actor = 2;
   REQUIRE(status::LiveUpdateLimbPanel(-1) == 0);
   CHECK(status::LiveLimbPanelControllerState().phase == 1);
 }
@@ -348,12 +348,12 @@ TEST_CASE(
   status::LiveDrawLimbConditionIndicator(-1, 0, 0);
   status::LiveDrawLimbLeaderLine(6, 0, 8, 0);
   status::LiveDrawStatusEffectIcons(nullptr, 0);
-  status::selectedElement = 6;
+  status::StatusScreen().selected_element = 6;
   status::LivePopulateSelectedLimbDefense();
-  status::selectedElement = 0;
+  status::StatusScreen().selected_element = 0;
   VS::Battle::statusStrings[1] = 0xFFFF;
   status::LiveShowSelectedLimbCondition();
-  status::selectedActor = 0;
+  status::StatusScreen().selected_actor = 0;
   status::LiveShowSelectedLimbCondition();
   CHECK(status::RefusedLiveLimbControllerCount() == refused + 6);
   CHECK(static_cast<std::uint8_t>(fixture.output[0]) == 0xAA);

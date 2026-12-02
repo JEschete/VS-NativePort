@@ -12,6 +12,7 @@
 #include "Battle/Damage.hpp"
 #include "Menu/Framework/Framework.hpp"
 #include "Menu/Framework/FrameworkLiveState.hpp"
+#include "Menu/Framework/Program.hpp"
 #include "Menu/Status/ActorStatus.hpp"
 #include "Menu/Status/ActorSwitching.hpp"
 #include "Menu/Status/ActorSwitchingLive.hpp"
@@ -20,6 +21,7 @@ namespace {
 namespace st = VS::Menu::Status;
 namespace vp = VS::Menu::Status::vitals_phase;
 namespace sp = VS::Menu::Status::actor_switch_phase;
+namespace fw = VS::Menu::Framework;
 using Calls = std::vector<std::string>;
 
 class FakeVitalsHost final : public st::VitalsHost {
@@ -335,7 +337,7 @@ struct LiveActorSlot {
   explicit LiveActorSlot(int slot)
       : slot(slot),
         saved(VS::Battle::actors[slot]),
-        saved_selected(st::selectedActor) {
+        saved_selected(st::StatusScreen().selected_actor) {
     actor->stats = stats.get();
     VS::Battle::actors[slot] = actor.get();
   }
@@ -345,7 +347,7 @@ struct LiveActorSlot {
   LiveActorSlot& operator=(LiveActorSlot&&) = delete;
   ~LiveActorSlot() {
     VS::Battle::actors[slot] = saved;
-    st::selectedActor = saved_selected;
+    st::StatusScreen().selected_actor = saved_selected;
   }
 
   int slot;
@@ -357,32 +359,27 @@ struct LiveActorSlot {
       std::make_unique<VS::Battle::Actor>();
 };
 
-// A local menu table and the switch globals, restored when the test ends.
+// A local menu table over a freshly loaded MENU4.PRG's state, both restored
+// when the test ends.
 struct LiveSwitchScene {
   LiveSwitchScene() {
     VS::Menu::Framework::menuItems = rows.data();
-    st::ResetLiveActorSwitchPhase();
+    fw::EndProgramState(fw::MenuProgram::kMenu4);
   }
   LiveSwitchScene(const LiveSwitchScene&) = delete;
   LiveSwitchScene& operator=(const LiveSwitchScene&) = delete;
   LiveSwitchScene(LiveSwitchScene&&) = delete;
   LiveSwitchScene& operator=(LiveSwitchScene&&) = delete;
   ~LiveSwitchScene() {
-    st::ResetLiveActorSwitchPhase();
+    fw::EndProgramState(fw::MenuProgram::kMenu4);
     VS::Menu::Framework::menuItems = saved_rows;
-    st::screenAnimationStep = saved_step;
-    st::drawBackgroundFirst = saved_first;
-    st::fadeScreen = saved_fade;
-    st::delayScreenUpdate = saved_delay;
+    st::StatusScreen() = saved_screen;
   }
 
   std::array<VS::Menu::Framework::MenuRow, VS::Menu::Framework::kRowCount>
       rows{};
   VS::Menu::Framework::MenuRow* saved_rows = VS::Menu::Framework::menuItems;
-  int saved_step = st::screenAnimationStep;
-  int saved_first = st::drawBackgroundFirst;
-  int saved_fade = st::fadeScreen;
-  std::uint8_t saved_delay = st::delayScreenUpdate;
+  st::StatusScreenState saved_screen = st::StatusScreen();
 };
 }  // namespace
 
@@ -392,7 +389,7 @@ TEST_CASE("Live limb and row counts read the actor's stats record",
   live.stats->limbs[0].name_index = 4;
   live.stats->limbs[1].name_index = 9;
   live.stats->accessory.accessory.id = 7;
-  st::selectedActor = 4;
+  st::StatusScreen().selected_actor = 4;
   CHECK(st::LiveLimbCount(3) == 2);
   CHECK(st::LiveEquipmentRowCount() == 5);
   CHECK(st::LiveLimbCount(-1) == 0);
@@ -402,30 +399,23 @@ TEST_CASE("Live limb and row counts read the actor's stats record",
   CHECK(st::LiveEquipmentRowCount() == 0);
 }
 
-TEST_CASE("Live vitals transition and switch keep the copied globals",
+TEST_CASE("Live vitals transition and switch store the screen state",
           "[status-switching-live]") {
-  const std::uint8_t saved_state = st::renderBasicStatsState;
-  const std::uint8_t saved_shown = st::initializedActor;
-  const std::uint8_t saved_delay = st::basicStatsAnimDelay;
-  const int saved_step = st::screenAnimationStep;
-  const int saved_first = st::drawBackgroundFirst;
-  st::initializedActor = 2;
+  const st::StatusScreenState saved = st::StatusScreen();
+  st::StatusScreen().initialized_actor = 2;
   st::LiveBeginVitalsTransition(0);
-  CHECK(st::renderBasicStatsState == vp::kHiding);
-  CHECK(st::basicStatsAnimDelay == 4);
-  CHECK(st::initializedActor == 0);
+  CHECK(st::StatusScreen().render_basic_stats_state == vp::kHiding);
+  CHECK(st::StatusScreen().basic_stats_anim_delay == 4);
+  CHECK(st::StatusScreen().initialized_actor == 0);
 
-  st::ResetLiveActorSwitchPhase();
-  st::screenAnimationStep = 0;
+  fw::EndProgramState(fw::MenuProgram::kMenu4);
+  CHECK(st::StatusScreen().render_basic_stats_state == 0);
   CHECK(st::LiveAnimateActorSwitch(0) == 0);
-  CHECK(st::screenAnimationStep == 32);
-  CHECK(st::drawBackgroundFirst == 1);
+  CHECK(st::StatusScreen().screen_animation_step == 32);
+  CHECK(st::StatusScreen().draw_background_first == 1);
 
-  st::renderBasicStatsState = saved_state;
-  st::initializedActor = saved_shown;
-  st::basicStatsAnimDelay = saved_delay;
-  st::screenAnimationStep = saved_step;
-  st::drawBackgroundFirst = saved_first;
+  fw::EndProgramState(fw::MenuProgram::kMenu4);
+  st::StatusScreen() = saved;
 }
 
 TEST_CASE("Live actor switch names only an actor with a record",
@@ -438,24 +428,22 @@ TEST_CASE("Live actor switch names only an actor with a record",
 
   row.x = 7;
   CHECK(st::LiveAnimateActorSwitch(0x10) == 0);
-  CHECK(st::selectedActor == 0);
+  CHECK(st::StatusScreen().selected_actor == 0);
   CHECK(row.x == 7);
   CHECK(st::LiveAnimateActorSwitch(3) == 0);
-  CHECK(st::selectedActor == 3);
+  CHECK(st::StatusScreen().selected_actor == 3);
   CHECK(row.x == 7);
   CHECK(st::LiveAnimateActorSwitch(2) == 0);
-  CHECK(st::selectedActor == 2);
+  CHECK(st::StatusScreen().selected_actor == 2);
   CHECK(row.x == 180);
 }
 
 TEST_CASE("Live vitals refuse a selected actor without a record",
           "[status-switching-live]") {
-  const int saved_selected = st::selectedActor;
-  const std::uint8_t saved_slide = st::basicStatsAnimState;
-  st::selectedActor = 0;
-  st::basicStatsAnimState = 3;
+  const st::StatusScreenState saved = st::StatusScreen();
+  st::StatusScreen().selected_actor = 0;
+  st::StatusScreen().basic_stats_anim_state = 3;
   st::LiveDrawVitals();
-  CHECK(st::basicStatsAnimState == 3);
-  st::selectedActor = saved_selected;
-  st::basicStatsAnimState = saved_slide;
+  CHECK(st::StatusScreen().basic_stats_anim_state == 3);
+  st::StatusScreen() = saved;
 }

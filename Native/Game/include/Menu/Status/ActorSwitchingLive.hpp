@@ -32,7 +32,4 @@ void LiveDrawVitals();
 int LiveLimbCount(int actor);
 // _getEquipmentListRowCount (120.c:1132): 0 when refused.
 int LiveEquipmentRowCount();
-// Returns _switchCurrentActor's state to menuLoaded, as a MENU4.PRG reload
-// does.
-void ResetLiveActorSwitchPhase();
 }  // namespace VS::Menu::Status
