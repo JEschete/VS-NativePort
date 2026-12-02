@@ -157,13 +157,13 @@ class EquipmentHost final : public HostBase<EquipmentTerminalHost> {
     if (!Workspace()) {
       return false;
     }
-    Invoke([this, row] {
-      if (framework_context != nullptr) {
-        Framework::DeactivateRow(*framework_context, row);
-      } else {
-        Framework::DeactivateLiveRow(row);
-      }
-    });
+    if (framework_context != nullptr) {
+      OnContext([row](Framework::Context& context) {
+        Framework::DeactivateRow(context, row);
+      });
+      return true;
+    }
+    Invoke([row] { Framework::DeactivateLiveRow(row); });
     return true;
   }
   std::span<std::uint8_t> DescriptionBuffer() override {
@@ -203,11 +203,12 @@ class EquipmentHost final : public HostBase<EquipmentTerminalHost> {
         Encoded(text).empty()) {
       return nullptr;
     }
-    return Invoke([this, &placement, text] {
-      if (framework_context != nullptr) {
-        return &Framework::SetMenuItem(*framework_context, placement,
-                                       Encoded(text));
-      }
+    if (framework_context != nullptr) {
+      return OnContext([&placement, text](Framework::Context& context) {
+        return &Framework::SetMenuItem(context, placement, Encoded(text));
+      });
+    }
+    return Invoke([&placement, text] {
       return &Framework::SetLiveMenuItemText(placement, text);
     });
   }
@@ -236,14 +237,13 @@ class EquipmentHost final : public HostBase<EquipmentTerminalHost> {
       types[index] = flags[index];
     }
     if (framework_context != nullptr) {
-      Invoke([&] {
+      return OnContext([&](Framework::Context& context) {
         Framework::CreateMenuRows(
-            *framework_context, static_cast<int>(rows.size()),
-            kEquipmentListStyle,
+            context, static_cast<int>(rows.size()), kEquipmentListStyle,
             std::span<const Framework::RowText>{row_text}.first(rows.size()),
             flags.first(rows.size()));
+        return context.host.HasItems(Framework::ItemList::kRows);
       });
-      return framework_context->host.HasItems(Framework::ItemList::kRows);
     }
     Invoke([&] {
       Framework::CreateLiveMenuRows(static_cast<int>(rows.size()),
@@ -310,13 +310,13 @@ class EquipmentHost final : public HostBase<EquipmentTerminalHost> {
     if (!RenderSpace()) {
       return false;
     }
-    Invoke([this] {
-      if (framework_context != nullptr) {
-        Framework::DrawTabNavigation(*framework_context, 1);
-      } else {
-        Framework::DrawLiveTabNavigation(1);
-      }
-    });
+    if (framework_context != nullptr) {
+      OnContext([](Framework::Context& context) {
+        Framework::DrawTabNavigation(context, 1);
+      });
+      return true;
+    }
+    Invoke([] { Framework::DrawLiveTabNavigation(1); });
     return true;
   }
   bool ExitDetail() override {
@@ -344,24 +344,25 @@ class EquipmentHost final : public HostBase<EquipmentTerminalHost> {
     if (!Workspace()) {
       return std::nullopt;
     }
-    return Invoke([this] {
-      return framework_context != nullptr
-                 ? Framework::GetSelectedRow(*framework_context)
-                 : Framework::LiveSelectedRow();
-    });
+    if (framework_context != nullptr) {
+      return OnContext([](Framework::Context& context) {
+        return Framework::GetSelectedRow(context);
+      });
+    }
+    return Invoke([] { return Framework::LiveSelectedRow(); });
   }
   bool StoreCursor() override {
     if (!Workspace()) {
       return false;
     }
-    Invoke([this] {
-      if (framework_context != nullptr) {
-        static_cast<void>(
-            Framework::CloseRowsAndRememberCursor(*framework_context));
-      } else {
-        static_cast<void>(Framework::CloseLiveRowsAndRememberCursor());
-      }
-    });
+    if (framework_context != nullptr) {
+      OnContext([](Framework::Context& context) {
+        static_cast<void>(Framework::CloseRowsAndRememberCursor(context));
+      });
+      return true;
+    }
+    Invoke(
+        [] { static_cast<void>(Framework::CloseLiveRowsAndRememberCursor()); });
     return true;
   }
 

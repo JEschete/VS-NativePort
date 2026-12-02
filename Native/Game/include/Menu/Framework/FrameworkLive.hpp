@@ -17,9 +17,28 @@ namespace VS::Menu::Framework {
 struct ActionSelection;
 enum class AshleyRenderMode : std::int32_t;
 struct Buttons;
+struct Context;
 struct MenuRow;
 struct RowPlacement;
 struct RowText;
+
+// Around one typed framework operation on a screen's context while a call-out
+// scope has made the live variables current again: the State is loaded from
+// them before the operation and stored back after it, as a Live entry does.
+// For another State, or while the State is current, it does nothing.
+class LiveContextSync {
+ public:
+  explicit LiveContextSync(const Context& context);
+  ~LiveContextSync();
+  LiveContextSync(const LiveContextSync&) = delete;
+  LiveContextSync& operator=(const LiveContextSync&) = delete;
+  LiveContextSync(LiveContextSync&&) = delete;
+  LiveContextSync& operator=(LiveContextSync&&) = delete;
+
+ private:
+  bool active_ = false;
+  bool previous_ = false;
+};
 
 // The live pad state (Input/ControllerLiveState.hpp) in the menus' shape.
 [[nodiscard]] Buttons LiveButtons();

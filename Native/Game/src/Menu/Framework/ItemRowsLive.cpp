@@ -387,6 +387,7 @@ std::span<std::uint8_t> LiveItemRowsHost::StringBuffer() {
 
 void LiveItemRowsHost::DeactivateRow(int row) {
   if (context_ != nullptr) {
+    const LiveContextSync sync(*context_);
     ::VS::Menu::Framework::DeactivateRow(*context_, row);
     return;
   }
@@ -396,6 +397,7 @@ void LiveItemRowsHost::DeactivateRow(int row) {
 MenuRow* LiveItemRowsHost::SetMenuItem(const RowPlacement& placement,
                                        TextRef text) {
   if (context_ != nullptr) {
+    const LiveContextSync sync(*context_);
     return &::VS::Menu::Framework::SetMenuItem(*context_, placement,
                                                TextBytes(text));
   }

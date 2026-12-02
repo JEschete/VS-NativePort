@@ -100,7 +100,9 @@ class HostBase : public Interface {
       return std::nullopt;
     }
     if (framework_context != nullptr) {
-      return Framework::AreMenuRowsIdle(*framework_context);
+      return OnContext([](Framework::Context& context) {
+        return Framework::AreMenuRowsIdle(context);
+      });
     }
     return Invoke([] { return Framework::AreLiveMenuRowsIdle() != 0; });
   }
@@ -185,7 +187,9 @@ class HostBase : public Interface {
   }
   bool CommandLabel(Framework::MenuCommand command) override {
     if (framework_context != nullptr) {
-      Framework::SetCommandLabel(*framework_context, command);
+      OnContext([command](Framework::Context& context) {
+        Framework::SetCommandLabel(context, command);
+      });
       return true;
     }
     Invoke([command] { Framework::SetLiveCommandLabel(command); });
@@ -196,7 +200,9 @@ class HostBase : public Interface {
       return false;
     }
     if (framework_context != nullptr) {
-      Framework::ClearMenuExcept(*framework_context, except);
+      OnContext([except](Framework::Context& context) {
+        Framework::ClearMenuExcept(context, except);
+      });
       return true;
     }
     Invoke([except] { Framework::ClearLiveMenuExcept(except); });
@@ -208,7 +214,9 @@ class HostBase : public Interface {
       return false;
     }
     if (framework_context != nullptr) {
-      Framework::SetInformationMessage(*framework_context, bounded);
+      OnContext([bounded](Framework::Context& context) {
+        Framework::SetInformationMessage(context, bounded);
+      });
       return true;
     }
     Invoke([bounded] { Framework::SetLiveInformationMessageText(bounded); });
@@ -245,6 +253,16 @@ class HostBase : public Interface {
       view = LoadView();
       return result;
     }
+  }
+  // A typed framework operation on the screen's context. The owned screen
+  // runs inside a call-out scope, so the operation syncs the State with the
+  // live variables around it (Framework::LiveContextSync).
+  template <typename Function>
+  auto OnContext(Function&& function) {
+    return Invoke([this, &function] {
+      const Framework::LiveContextSync sync(*framework_context);
+      return std::forward<Function>(function)(*framework_context);
+    });
   }
   TerminalFrame* owned_frame = nullptr;
   TerminalView* owned_view = nullptr;

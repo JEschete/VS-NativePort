@@ -18,6 +18,7 @@
 #include <string>
 #include <string_view>
 #include <type_traits>
+#include <utility>
 #include <vector>
 
 #include "Actors/ActorRecord.hpp"
@@ -612,17 +613,32 @@ void Store() {
   StoreMainMenu();
 }
 
+// Whether the live variables hold the current values: outside the framework
+// and inside a call-out scope. A Live entry makes the State current.
+bool liveVariablesCurrent = true;
+
 // Around a call into copied code that reads or writes the live variables
 // (or re-enters a Live entry): the State is stored before it and loaded
 // after it.
 class CallOutScope {
  public:
-  CallOutScope() { Store(); }
-  ~CallOutScope() { Load(); }
+  CallOutScope() : previous_(std::exchange(liveVariablesCurrent, true)) {
+    // Inside another call-out scope the live variables are already current.
+    if (!previous_) {
+      Store();
+    }
+  }
+  ~CallOutScope() {
+    liveVariablesCurrent = previous_;
+    Load();
+  }
   CallOutScope(const CallOutScope&) = delete;
   CallOutScope& operator=(const CallOutScope&) = delete;
   CallOutScope(CallOutScope&&) = delete;
   CallOutScope& operator=(CallOutScope&&) = delete;
+
+ private:
+  bool previous_;
 };
 
 // While the framework runs, its context holds the submenu steps; the legacy
@@ -1622,10 +1638,15 @@ class LiveHost final : public Host {
 class LiveCall {
  public:
   explicit LiveCall(std::uint32_t* caller_chain = nullptr)
-      : host_(caller_chain), tables_(LiveTables()) {
+      : host_(caller_chain),
+        tables_(LiveTables()),
+        previous_(std::exchange(liveVariablesCurrent, false)) {
     Load();
   }
-  ~LiveCall() { Store(); }
+  ~LiveCall() {
+    liveVariablesCurrent = previous_;
+    Store();
+  }
   LiveCall(const LiveCall&) = delete;
   LiveCall& operator=(const LiveCall&) = delete;
   LiveCall(LiveCall&&) = delete;
@@ -1637,6 +1658,7 @@ class LiveCall {
   LiveHost host_;
   Tables tables_;
   Context ctx_{.state = frameworkState, .host = host_, .tables = tables_};
+  bool previous_;
 };
 
 void CopyRotation(const Core::Math::Mat3& rotation, MATRIX& matrix) {
@@ -1647,6 +1669,23 @@ void CopyRotation(const Core::Math::Mat3& rotation, MATRIX& matrix) {
   }
 }
 }  // namespace
+
+LiveContextSync::LiveContextSync(const Context& context) {
+  if (&context.state != &frameworkState || !liveVariablesCurrent) {
+    return;
+  }
+  active_ = true;
+  previous_ = std::exchange(liveVariablesCurrent, false);
+  Load();
+}
+
+LiveContextSync::~LiveContextSync() {
+  if (!active_) {
+    return;
+  }
+  liveVariablesCurrent = previous_;
+  Store();
+}
 
 // BATTLE.PRG (5BF94.c).
 int LoadLiveMenuOverlay(int packed_menu_state) {

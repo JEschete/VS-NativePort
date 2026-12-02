@@ -145,6 +145,7 @@ struct ReloadFixture : Fixture {
 struct DispatchFixture : Fixture {
   static constexpr auto kStateIndex =
       static_cast<std::size_t>(fw::Submenu::kStatus) + 1;
+  static constexpr int kStaleRow = 77;
   status_terminal_live_tests::ValueRestore<char> saved_state{
       fw::submenuStates[kStateIndex]};
 
@@ -161,6 +162,25 @@ struct DispatchFixture : Fixture {
     REQUIRE(fw::RunLiveSubmenu(static_cast<int>(fw::Submenu::kStatus),
                                static_cast<int>(kStateIndex)) == 0);
     return fw::submenuStates[kStateIndex];
+  }
+
+  // Runs frames from `state` until it changes or `limit` frames pass.
+  static char RunWhile(char state, int limit) {
+    for (int frame = 0; frame < limit; ++frame) {
+      const char next = Run(state);
+      if (next != state) {
+        return next;
+      }
+    }
+    return state;
+  }
+
+  // The equipment list holds the rows it created and its cursor is fresh.
+  static void CheckListHeld() {
+    CHECK(fw::itemsText != nullptr);
+    CHECK(fw::subMenuRowCount != 0);
+    CHECK(fw::selectedRow != kStaleRow);
+    CHECK(fw::LiveSelectedRow() == -1);
   }
 
   // Changes the published frame and view behind the owned screen's back.
@@ -353,4 +373,20 @@ TEST_CASE(
   CHECK(memory::RefusedLiveHeapRequestCount() == refused);
   fixture.Reenter(cold);
   fixture.AdvanceReentry();
+}
+
+TEST_CASE("Framework status equipment list keeps the rows it creates",
+          "[status-terminal][status-terminal-framework][F02682]") {
+  DispatchFixture fixture;
+  REQUIRE(DispatchFixture::Run(3) == 5);
+  REQUIRE(DispatchFixture::RunWhile(7, 64) == 8);
+  fixture.IdleRows();
+  // No list is held and the cursor is stale until the list replaces them.
+  fw::itemsText = nullptr;
+  fw::subMenuRowCount = 0;
+  fw::selectedRow = DispatchFixture::kStaleRow;
+  const auto refused = st::RefusedLiveTerminalControllerCount();
+  CHECK(DispatchFixture::RunWhile(8, 16) == 8);
+  CHECK(st::RefusedLiveTerminalControllerCount() == refused);
+  DispatchFixture::CheckListHeld();
 }
