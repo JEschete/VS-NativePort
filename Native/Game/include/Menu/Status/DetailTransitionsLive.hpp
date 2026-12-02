@@ -18,4 +18,5 @@ void SetLiveWeaponComponentRow(int row, VS::Items::WeaponLoadout* weapon,
                                int init);
 void SetLiveShieldGemRow(int row, VS::Items::ShieldLoadout* shield, int init);
 void ExitLiveEquipmentDetails(int clear_dp_pp);
+void ExitOwnedEquipmentDetails(Framework::Context& context, bool clear_dp_pp);
 }  // namespace VS::Menu::Status

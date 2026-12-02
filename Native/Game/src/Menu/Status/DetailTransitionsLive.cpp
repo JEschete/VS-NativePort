@@ -195,4 +195,9 @@ void ExitLiveEquipmentDetails(int clear_dp_pp) {
   LiveTransitionHost host;
   ExitEquipmentDetails(host, clear_dp_pp != 0);
 }
+
+void ExitOwnedEquipmentDetails(Framework::Context& context, bool clear_dp_pp) {
+  LiveTransitionHost host(&context);
+  ExitEquipmentDetails(host, clear_dp_pp);
+}
 }  // namespace VS::Menu::Status

@@ -325,7 +325,13 @@ class EquipmentHost final : public HostBase<EquipmentTerminalHost> {
     if (!Workspace()) {
       return false;
     }
-    Invoke([] { ExitLiveEquipmentDetails(1); });
+    Invoke([this] {
+      if (framework_context != nullptr) {
+        ExitOwnedEquipmentDetails(*framework_context, true);
+      } else {
+        ExitLiveEquipmentDetails(1);
+      }
+    });
     return true;
   }
   bool ComparisonStats(int actor) override {

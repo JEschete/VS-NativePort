@@ -261,6 +261,23 @@ TEST_CASE("Owned Status item rows use Context storage",
   CHECK(row->text[1] == kGlyphB);
 }
 
+TEST_CASE("Owned Status detail exit uses Context rows and sound",
+          "[menu-framework][status-terminal-framework]") {
+  Fixture fixture;
+  IdleRows(fixture);
+  fixture.host.rows[Index(fw::kActionRowBase)].w = 80;
+
+  VS::Menu::Status::ExitOwnedEquipmentDetails(fixture.ctx, false);
+
+  CHECK(fixture.host.sounds.size() == 1);
+  CHECK(fixture.host.sounds[0] == fw::MenuSound::kLeave);
+  CHECK(fixture.host.rows[0].state == fw::RowState::kSlideX);
+  CHECK(fixture.host.rows[0].target0 == kScreenWidth);
+  CHECK(fixture.host.rows[Index(fw::kActionRowBase)].state ==
+        fw::RowState::kDismiss);
+  CHECK(fixture.host.rows[Index(fw::kActionRowBase)].target0 == -80);
+}
+
 // func_800CABE0's state bits and restriction flags (BATTLE.PRG
 // 5BF94.c:3535).
 constexpr std::uint32_t kLocked = 0x80000;
