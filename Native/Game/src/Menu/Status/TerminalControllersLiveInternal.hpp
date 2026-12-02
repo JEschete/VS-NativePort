@@ -95,6 +95,23 @@ class HostBase : public Interface {
     return Invoke([] { return Framework::AreLiveMenuRowsIdle() != 0; });
   }
   bool Sound(TerminalSound sound) override {
+    if (framework_context != nullptr) {
+      switch (sound) {
+        case TerminalSound::kChange:
+          framework_context->host.PlaySound(Framework::MenuSound::kChange);
+          break;
+        case TerminalSound::kLeave:
+          framework_context->host.PlaySound(Framework::MenuSound::kLeave);
+          break;
+        case TerminalSound::kSelect:
+          framework_context->host.PlaySound(Framework::MenuSound::kSelect);
+          break;
+        case TerminalSound::kInvalid:
+          framework_context->host.PlaySound(Framework::MenuSound::kInvalid);
+          break;
+      }
+      return true;
+    }
     Invoke([sound] {
       switch (sound) {
         case TerminalSound::kChange:
@@ -175,6 +192,10 @@ class HostBase : public Interface {
     const auto bounded = Encoded(text);
     if (bounded.empty() || !Workspace()) {
       return false;
+    }
+    if (framework_context != nullptr) {
+      Framework::SetInformationMessage(*framework_context, bounded);
+      return true;
     }
     Invoke([bounded] { Framework::SetLiveInformationMessageText(bounded); });
     return true;

@@ -44,6 +44,10 @@ class ScreenHost final : public HostBase<StatusTerminalHost> {
     return true;
   }
   bool BackgroundPriority(int offset, int brightness) override {
+    if (framework_context != nullptr) {
+      Framework::SetBackgroundPriority(*framework_context, offset, brightness);
+      return true;
+    }
     Invoke([=] { Framework::SetLiveBackgroundPriority(offset, brightness); });
     return true;
   }
@@ -59,12 +63,20 @@ class ScreenHost final : public HostBase<StatusTerminalHost> {
     if (!Workspace()) {
       return false;
     }
+    if (framework_context != nullptr) {
+      Framework::InitializeInformationBox(*framework_context);
+      return true;
+    }
     Invoke([] { Framework::InitializeLiveInformationBox(); });
     return true;
   }
   bool DismissInformation() override {
     if (!Workspace()) {
       return false;
+    }
+    if (framework_context != nullptr) {
+      Framework::DismissInformationBox(*framework_context);
+      return true;
     }
     Invoke([] { Framework::DismissLiveInformationBox(); });
     return true;
@@ -126,6 +138,10 @@ class ScreenHost final : public HostBase<StatusTerminalHost> {
     return true;
   }
   bool BackgroundFade() override {
+    if (framework_context != nullptr) {
+      Framework::SetBackgroundFade(*framework_context, 0);
+      return true;
+    }
     Invoke([] { Framework::SetLiveBackgroundFade(0); });
     return true;
   }
