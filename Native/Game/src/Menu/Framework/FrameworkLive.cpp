@@ -1196,11 +1196,13 @@ class LiveHost final : public Host {
     }
     StatusScreenInstance* current = statusScreen.Get();
     if (current == nullptr) current = &statusScreen.Enter();
+    const Tables tables = LiveTables();
+    Context context{.state = frameworkState, .host = *this, .tables = tables};
     int result = 0;
     {
       const CallOutScope scope;
       result = Status::LiveUpdateOwnedStatusTerminal(
-          current->screen, current->frame, current->view,
+          context, current->screen, current->frame, current->view,
           current->view_initialized,
           reinterpret_cast<std::uint8_t*>(&entry_state));
     }

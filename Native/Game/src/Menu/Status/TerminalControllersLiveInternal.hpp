@@ -67,11 +67,12 @@ class HostBase : public Interface {
  public:
   HostBase() : frame(LoadFrame()), view(LoadView()) {}
   HostBase(TerminalFrame& frame_storage, TerminalView& view_storage,
-           bool& view_initialized)
+           bool& view_initialized, Framework::Context* context = nullptr)
       : frame(frame_storage),
         view(view_initialized ? view_storage : LoadView()),
         owned_frame(&frame_storage),
-        owned_view(&view_storage) {
+        owned_view(&view_storage),
+        framework_context(context) {
     view_initialized = true;
   }
   ~HostBase() override { Publish(); }
@@ -87,6 +88,9 @@ class HostBase : public Interface {
   std::optional<bool> MenuReady() override {
     if (!Workspace()) {
       return std::nullopt;
+    }
+    if (framework_context != nullptr) {
+      return Framework::AreMenuRowsIdle(*framework_context);
     }
     return Invoke([] { return Framework::AreLiveMenuRowsIdle() != 0; });
   }
@@ -160,6 +164,10 @@ class HostBase : public Interface {
     if (!Workspace()) {
       return false;
     }
+    if (framework_context != nullptr) {
+      Framework::ClearMenuExcept(*framework_context, except);
+      return true;
+    }
     Invoke([except] { Framework::ClearLiveMenuExcept(except); });
     return true;
   }
@@ -205,5 +213,6 @@ class HostBase : public Interface {
   }
   TerminalFrame* owned_frame = nullptr;
   TerminalView* owned_view = nullptr;
+  Framework::Context* framework_context = nullptr;
 };
 }  // namespace VS::Menu::Status::terminal_live

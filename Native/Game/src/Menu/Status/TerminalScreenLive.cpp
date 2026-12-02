@@ -22,6 +22,9 @@ class ScreenHost final : public HostBase<StatusTerminalHost> {
   ScreenHost() = default;
   ScreenHost(TerminalFrame& frame, TerminalView& view, bool& view_initialized)
       : HostBase(frame, view, view_initialized) {}
+  ScreenHost(Framework::Context& context, TerminalFrame& frame,
+             TerminalView& view, bool& view_initialized)
+      : HostBase(frame, view, view_initialized, &context) {}
 
   bool HasItemText() override {
     return VS::Menu::Framework::itemNames != nullptr;
@@ -162,7 +165,7 @@ namespace VS::Menu::Status {
 namespace {
 int UpdateStatusTerminalLive(StatusTerminalState& screen, TerminalFrame* frame,
                              TerminalView* view, bool* view_initialized,
-                             std::uint8_t* state) {
+                             std::uint8_t* state, Framework::Context* context) {
   const auto address = reinterpret_cast<std::uintptr_t>(state);
   const auto start =
       reinterpret_cast<std::uintptr_t>(VS::Menu::Framework::submenuStates);
@@ -183,6 +186,11 @@ int UpdateStatusTerminalLive(StatusTerminalState& screen, TerminalFrame* frame,
     return terminal_live::Report("update",
                                  UpdateStatusTerminal(screen, host, *state));
   }
+  if (context != nullptr) {
+    terminal_live::ScreenHost host(*context, *frame, *view, *view_initialized);
+    return terminal_live::Report("update",
+                                 UpdateStatusTerminal(screen, host, *state));
+  }
   terminal_live::ScreenHost host(*frame, *view, *view_initialized);
   return terminal_live::Report("update",
                                UpdateStatusTerminal(screen, host, *state));
@@ -192,13 +200,14 @@ int UpdateStatusTerminalLive(StatusTerminalState& screen, TerminalFrame* frame,
 // decomp: vs_menu4_exec (src/MENU/MENU4.PRG/120.c:2272)
 int LiveUpdateStatusTerminal(std::uint8_t* state) {
   return UpdateStatusTerminalLive(terminal_live::screenState, nullptr, nullptr,
-                                  nullptr, state);
+                                  nullptr, state, nullptr);
 }
 
-int LiveUpdateOwnedStatusTerminal(StatusTerminalState& screen,
+int LiveUpdateOwnedStatusTerminal(Framework::Context& context,
+                                  StatusTerminalState& screen,
                                   TerminalFrame& frame, TerminalView& view,
                                   bool& view_initialized, std::uint8_t* state) {
   return UpdateStatusTerminalLive(screen, &frame, &view, &view_initialized,
-                                  state);
+                                  state, &context);
 }
 }  // namespace VS::Menu::Status

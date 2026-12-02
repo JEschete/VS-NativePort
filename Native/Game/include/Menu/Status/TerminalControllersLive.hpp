@@ -13,7 +13,8 @@ void LiveDrawBackground();
 void LiveDrawFrame();
 // The pointer must be one of Framework's live submenu-state bytes.
 int LiveUpdateStatusTerminal(std::uint8_t* state);
-int LiveUpdateOwnedStatusTerminal(StatusTerminalState& screen,
+int LiveUpdateOwnedStatusTerminal(Framework::Context& context,
+                                  StatusTerminalState& screen,
                                   TerminalFrame& frame, TerminalView& view,
                                   bool& view_initialized, std::uint8_t* state);
 
