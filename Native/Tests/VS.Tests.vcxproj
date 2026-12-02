@@ -584,6 +584,7 @@
     <ClInclude Include="include\Menu\ItemDetailDispatchWorld.hpp" />
     <ClInclude Include="include\Menu\LootTerminalWorld.hpp" />
     <ClInclude Include="include\Menu\MagicMenusTestWorld.hpp" />
+    <ClInclude Include="include\Menu\MenuSessionRestore.hpp" />
     <ClInclude Include="include\Menu\OverlayLoadFixture.hpp" />
     <ClInclude Include="include\Menu\SceneNotificationWorld.hpp" />
     <ClInclude Include="include\Menu\SortingKeysFixture.hpp" />

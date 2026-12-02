@@ -70,8 +70,8 @@ struct DialogLiveFixture : equipment::LiveFixture {
       VS::Menu::container::controlsPanelMode};
   equipment::ValueRestore<std::uint8_t> saved_freeze{
       VS::Menu::Inventory::freezeTabArrows};
-  equipment::ValueRestore<char> saved_animation{
-      VS::Menu::Framework::itemsListRow};
+  equipment::ValueRestore<std::uint8_t> saved_animation{
+      VS::Menu::Framework::SessionState().main_menu.items_list_row};
   equipment::ValueRestore<std::uint32_t*> saved_text_ordering{
       VS::Menu::activeTextBoxOrderingTable};
   equipment::ValueRestore<char> saved_text_index{VS::Menu::textBoxBufferIndex};

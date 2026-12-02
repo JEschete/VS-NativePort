@@ -43,6 +43,7 @@
 #include "Menu/Framework/Framework.hpp"
 #include "Menu/Framework/FrameworkLive.hpp"
 #include "Menu/Framework/FrameworkLiveState.hpp"
+#include "Menu/MenuSessionRestore.hpp"
 #include "Save/FileMenuLive.hpp"
 #include "Save/NativeContainerLive.hpp"
 #include "Save/NativeFilePresentation.hpp"
@@ -1286,14 +1287,11 @@ namespace fw = VS::Menu::Framework;
 // save's hand-off writes, and ends any screen a failed check leaves open.
 class SavedContainerSave {
  public:
-  SavedContainerSave() {
-    std::memcpy(states_.data(), fw::submenuStates, states_.size());
-  }
+  SavedContainerSave() = default;
   ~SavedContainerSave() {
     fw::DestroyLiveMenuScreens();
     fw::inventoryStorage = storage_;
-    std::memcpy(fw::submenuStates, states_.data(), states_.size());
-    fw::menuState = control_;
+    fw::SessionState().submenu_states = states_;
     VS::Game::Save::ReleaseContainer();
   }
   SavedContainerSave(const SavedContainerSave&) = delete;
@@ -1302,8 +1300,9 @@ class SavedContainerSave {
   SavedContainerSave& operator=(SavedContainerSave&&) = delete;
 
  private:
-  std::array<char, sizeof fw::submenuStates> states_{};
-  fw::LiveMenuControl control_ = fw::menuState;
+  decltype(fw::State::submenu_states) states_ =
+      fw::SessionState().submenu_states;
+  menu_session_tests::SavedMenuControl control_;
   VS::Menu::container::InventoryStorage* storage_ = fw::inventoryStorage;
 };
 
@@ -1347,9 +1346,9 @@ TEST_CASE("Container save hands off to the container screen through the State",
   const auto storage =
       std::make_unique<VS::Menu::container::InventoryStorage>();
   fw::inventoryStorage = storage.get();
-  fw::menuState.control.current_menu = kDataMenu;
-  fw::menuState.control.return_state = 0;
-  fw::submenuStates[kDataMenu] = static_cast<char>(kStageItems);
+  fw::SessionState().control.current_menu = kDataMenu;
+  fw::SessionState().control.return_state = 0;
+  fw::SessionState().submenu_states[kDataMenu] = static_cast<char>(kStageItems);
   // No asset load runs here, so the release before the hand-off reports it.
   bool release_reported = false;
   const auto previous = VS::Core::SetLogObserver(
@@ -1365,9 +1364,10 @@ TEST_CASE("Container save hands off to the container screen through the State",
   VS::Core::SetLogObserver(previous);
 
   CHECK(result == 0);
-  CHECK(fw::submenuStates[kDataMenu] == static_cast<char>(kWaitForScreen));
-  CHECK(fw::menuState.control.current_menu == kContainerMenu);
-  CHECK(fw::menuState.control.return_state == kDataMenu);
+  CHECK(fw::SessionState().submenu_states[kDataMenu] ==
+        static_cast<char>(kWaitForScreen));
+  CHECK(fw::SessionState().control.current_menu == kContainerMenu);
+  CHECK(fw::SessionState().control.return_state == kDataMenu);
   CheckStoredForContainerScreen(*storage);
   CHECK(release_reported);
 }

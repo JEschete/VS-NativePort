@@ -161,27 +161,14 @@ std::span<std::uint8_t> FixedOrder(Category category) {
   return tables[index];
 }
 
-// The fields the framework State mirrors: the State's while the screen runs
-// on it, the live variables otherwise.
-struct MirroredFields {
-  Framework::MenuControl& control;
-  Framework::ActionSelection& use;
-  std::int32_t& restrictions;
-};
-MirroredFields Mirrored(Framework::Context* framework) {
-  if (framework == nullptr) {
-    return {.control = VS::Menu::Framework::menuState.control,
-            .use = VS::Menu::Framework::actionSelection,
-            .restrictions = VS::Menu::Framework::actionRestrictions};
-  }
-  auto& state = framework->state;
-  return {.control = state.control,
-          .use = state.action_selection,
-          .restrictions = state.action_restrictions};
+// The framework State the screen runs on: its context's, or the session's.
+Framework::State& StateOf(Framework::Context* framework) {
+  return framework != nullptr ? framework->state
+                              : VS::Menu::Framework::SessionState();
 }
 
 void ReadRuntime(TerminalRuntime& runtime, Framework::Context* framework) {
-  const auto mirrored = Mirrored(framework);
+  const Framework::State& state = StateOf(framework);
   runtime.cursor = VS::Menu::Framework::menuMemory.inventory_cursors;
   runtime.presentation = {VS::Menu::Inventory::secondaryTitleEnabled,
                           VS::Menu::Inventory::itemCategoryIconsEnabled,
@@ -191,11 +178,11 @@ void ReadRuntime(TerminalRuntime& runtime, Framework::Context* framework) {
                           VS::Menu::Inventory::statusCommandAnimationStep,
                           VS::Menu::Inventory::selectedItemCategoryIconOnTop,
                           VS::Menu::Inventory::ashleyRenderState};
-  const auto& control = mirrored.control;
+  const auto& control = state.control;
   runtime.control.current_menu = control.current_menu;
   runtime.control.return_state = control.return_state;
   runtime.control.execute_ability_type = control.execute_ability_type;
-  const auto& use = mirrored.use;
+  const auto& use = state.action_selection;
   runtime.use = {use.menu_status, use.selection_kind,
                  VS::Menu::Framework::ExecuteAbilityAction(use),
                  VS::Menu::Framework::ExecuteAbilityItem(use),
@@ -203,12 +190,12 @@ void ReadRuntime(TerminalRuntime& runtime, Framework::Context* framework) {
   runtime.cursor_memory_enabled =
       static_cast<std::uint8_t>(VS::Input::settings.cursor_memory);
   runtime.freeze_tabs = VS::Menu::Inventory::freezeTabArrows;
-  runtime.restrictions = mirrored.restrictions;
+  runtime.restrictions = state.action_restrictions;
   runtime.hud_slide_offset = VS::Battle::hudSlideOffset;
 }
 void WriteRuntime(const TerminalRuntime& runtime,
                   Framework::Context* framework) {
-  const auto mirrored = Mirrored(framework);
+  Framework::State& state = StateOf(framework);
   VS::Menu::Framework::menuMemory.inventory_cursors = runtime.cursor;
   const auto& panels = runtime.presentation;
   VS::Menu::Inventory::secondaryTitleEnabled =
@@ -226,11 +213,11 @@ void WriteRuntime(const TerminalRuntime& runtime,
   VS::Menu::Inventory::selectedItemCategoryIconOnTop =
       static_cast<std::uint8_t>(panels.icon_on_top);
   VS::Menu::Inventory::ashleyRenderState = panels.ashley_layout;
-  auto& control = mirrored.control;
+  auto& control = state.control;
   control.current_menu = runtime.control.current_menu;
   control.return_state = runtime.control.return_state;
   control.execute_ability_type = runtime.control.execute_ability_type;
-  auto& use = mirrored.use;
+  auto& use = state.action_selection;
   use.menu_status = runtime.use.command;
   use.selection_kind = runtime.use.kind;
   VS::Menu::Framework::SetExecuteAbility(use, runtime.use.action,
@@ -239,7 +226,7 @@ void WriteRuntime(const TerminalRuntime& runtime,
   VS::Input::settings.cursor_memory =
       static_cast<char>(runtime.cursor_memory_enabled);
   VS::Menu::Inventory::freezeTabArrows = runtime.freeze_tabs;
-  mirrored.restrictions = runtime.restrictions;
+  state.action_restrictions = runtime.restrictions;
   VS::Battle::hudSlideOffset = runtime.hud_slide_offset;
 }
 
@@ -268,8 +255,7 @@ struct RowStorage {
 class LiveTerminalHost final : public InventoryTerminalHost,
                                public ItemRowsWorld {
  public:
-  // With a framework context the screen runs on its State, and each call into
-  // copied code is a Framework::LiveCallOut.
+  // With a framework context the screen runs on its State.
   explicit LiveTerminalHost(ItemRowsContext context,
                             ContextState& context_state, bool shortcut = false,
                             Framework::Context* framework = nullptr)
@@ -436,7 +422,7 @@ class LiveTerminalHost final : public InventoryTerminalHost,
     Call([] {
       Framework::UpdateLiveInformationVisibility(
           Framework::LiveHighlightedActionRow(),
-          VS::Menu::Framework::actionMenuState);
+          VS::Menu::Framework::SessionState().main_menu.action_menu_state);
     });
   }
   void Sort(Category category, std::int32_t stat) override {
@@ -808,7 +794,7 @@ class LiveTerminalHost final : public InventoryTerminalHost,
     if (framework_ != nullptr) {
       return framework_->state.main_menu.background_fade_step;
     }
-    return VS::Menu::Framework::backgroundFadeStep;
+    return VS::Menu::Framework::SessionState().main_menu.background_fade_step;
   }
   std::int32_t AnimationOffset(std::size_t step) override {
     const auto offsets = std::span(VS::Menu::Framework::rowAnimationSteps);
@@ -856,7 +842,6 @@ class LiveTerminalHost final : public InventoryTerminalHost,
  private:
   template <typename Function>
   auto CallOut(Function&& function) -> std::invoke_result_t<Function> {
-    const Framework::LiveCallOut call_out(framework_);
     return std::invoke(std::forward<Function>(function));
   }
   std::span<const std::uint8_t> ResolveText(Framework::TextRef reference,

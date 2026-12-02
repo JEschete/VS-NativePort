@@ -74,11 +74,9 @@ class LiveTransitionHost final : public DetailTransitionHost {
     Framework::FlyOutLiveRowRight(row);
   }
   void SetStatPages(int command) override {
-    const Framework::LiveCallOut call_out(context_);
     Framework::UpdateLiveEquipmentStatPages(command);
   }
   void AnimatePrimaryStats(int command) override {
-    const Framework::LiveCallOut call_out(context_);
     Framework::UpdateLivePrimaryStatPanel(command);
   }
   void PlayLeaveSound() override {
@@ -103,7 +101,6 @@ class LiveTransitionHost final : public DetailTransitionHost {
     Framework::FlyOutLiveRowLeft(row);
   }
   void AnimateDpPpBars(int command) override {
-    const Framework::LiveCallOut call_out(context_);
     Framework::UpdateLiveDpPpBars(command);
   }
 

@@ -25,8 +25,7 @@ int UpdateLiveItemList(int initialize);
 int UpdateLiveLootItemList(int initialize);
 void UpdateLiveMiscItemShortcut(int initialize);
 int UpdateLiveInventoryScreen(unsigned char* step);
-// The owned screen runs on the framework context's State; each call into
-// copied code is a Framework::LiveCallOut.
+// The owned screen runs on the framework context's State.
 int UpdateLiveOwnedInventoryScreen(Framework::Context& framework,
                                    InventoryScreenState& screen,
                                    InventoryTerminalContextState& context,

@@ -200,10 +200,10 @@ void BuildStagedInventory(VS::Items::LootListNode* node) {
   sources.clear();
   for (; node != nullptr; node = node->next) sources.push_back(&node->loot);
   if (sources.empty()) {
-    if (VS::Menu::Framework::lootEntry == nullptr) {
+    if (VS::Menu::Framework::SessionLootEntry() == nullptr) {
       item_live::WarnNullRecord(kOperation);
     } else {
-      sources.push_back(VS::Menu::Framework::lootEntry);
+      sources.push_back(VS::Menu::Framework::SessionLootEntry());
     }
   }
   const auto records = TypedSources();

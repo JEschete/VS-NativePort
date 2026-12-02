@@ -48,7 +48,8 @@ struct LiveLimbFixture {
   ValueRestore<std::uint8_t> saved_element{status::selectedElement};
   ValueRestore<std::int32_t> saved_x{status::screenXPos};
   ValueRestore<std::int32_t> saved_y{status::screenYPos};
-  ValueRestore<char> saved_cursor{VS::Menu::Framework::cursorColor};
+  ValueRestore<std::uint8_t> saved_cursor{
+      VS::Menu::Framework::SessionState().main_menu.cursor_color};
   ValueRestore<char> saved_subtype{VS::Menu::Framework::equipmentSubtype};
   ValueRestore<char*> saved_buffer{VS::Menu::Framework::stringBuf};
   ValueRestore<VS::Menu::Framework::MenuMemory> saved_memory{

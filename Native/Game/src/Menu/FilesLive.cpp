@@ -567,9 +567,8 @@ class LiveCardHost : public LiveGpuHost {
 };
 
 // The menu framework, the boot transitions and the game-over image. With a
-// framework context the host acts on the context's State and opens a
-// LiveCallOut around each call into copied code; without one it uses the
-// Live entries.
+// framework context the host acts on the context's State; without one it uses
+// the Live entries.
 class LiveHost : public LiveCardHost {
  public:
   explicit LiveHost(
@@ -686,7 +685,7 @@ class LiveHost : public LiveCardHost {
     if (framework_ != nullptr) {
       return framework_->state.main_menu.background_fade_step;
     }
-    return VS::Menu::Framework::backgroundFadeStep;
+    return VS::Menu::Framework::SessionState().main_menu.background_fade_step;
   }
   void InitInformationBox(Framework::InformationHeader header) override {
     VS::Menu::InitLiveInformationTextBox(header);
@@ -712,14 +711,15 @@ class LiveHost : public LiveCardHost {
     if (framework_ != nullptr) {
       return framework_->state.save_location_id;
     }
-    return static_cast<unsigned char>(VS::Menu::saveLocationId);
+    return VS::Menu::Framework::SessionState().save_location_id;
   }
   void SetSaveLocationId(int id) override {
     if (framework_ != nullptr) {
       framework_->state.save_location_id = static_cast<std::uint8_t>(id);
       return;
     }
-    VS::Menu::saveLocationId = static_cast<char>(id);
+    VS::Menu::Framework::SessionState().save_location_id =
+        static_cast<std::uint8_t>(id);
   }
   GameFlags Flags() override {
     const VS::State::StateFlags& flags = VS::State::stateFlags;
@@ -745,37 +745,26 @@ class LiveHost : public LiveCardHost {
   }
 
   int UpdateDataSaveMenu(int init) override {
-    const Framework::LiveCallOut call_out(framework_);
     if (file_menu_resources_ != nullptr) {
       return VS::Menu::UpdateLiveDataSaveMenu(init, *file_menu_resources_);
     }
     return VS::Menu::UpdateLiveDataSaveMenu(init);
   }
   int UpdateDataLoadMenu(int init) override {
-    const Framework::LiveCallOut call_out(framework_);
     if (file_menu_resources_ != nullptr) {
       return VS::Menu::UpdateLiveDataLoadMenu(init, *file_menu_resources_);
     }
     return VS::Menu::UpdateLiveDataLoadMenu(init);
   }
   int StepMenuResources(int init) override {
-    const Framework::LiveCallOut call_out(framework_);
     return VS::Save::MemoryCard::StepLiveMenuResources(init);
   }
   void ReleaseMenuResources() override {
-    const Framework::LiveCallOut call_out(framework_);
     VS::Save::MemoryCard::ReleaseLiveMenuResources();
   }
-  void EnterBattle() override {
-    const Framework::LiveCallOut call_out(framework_);
-    Boot::EnterBattleLive();
-  }
-  void ResetToTitle() override {
-    const Framework::LiveCallOut call_out(framework_);
-    Boot::ResetToTitleLive();
-  }
+  void EnterBattle() override { Boot::EnterBattleLive(); }
+  void ResetToTitle() override { Boot::ResetToTitleLive(); }
   void SetFieldRendering(bool enabled) override {
-    const Framework::LiveCallOut call_out(framework_);
     VS::Field::LiveSetFieldRenderingEnabled(enabled ? 1 : 0);
   }
   void FreeMusicSlot(int slot) override { Audio::LiveFreeMusicSlot(slot); }
@@ -786,7 +775,6 @@ class LiveHost : public LiveCardHost {
     Audio::LiveSetSoundOutput(output);
   }
   int LoadIntroSnapshotStep(int action) override {
-    const Framework::LiveCallOut call_out(framework_);
     return VS::Save::MemoryCard::LoadLiveIntroSnapshotStep(action);
   }
   void SetCurrentMenu(int menu) override {
@@ -794,7 +782,7 @@ class LiveHost : public LiveCardHost {
       framework_->state.control.current_menu = static_cast<std::uint8_t>(menu);
       return;
     }
-    VS::Menu::Framework::menuState.control.current_menu =
+    VS::Menu::Framework::SessionState().control.current_menu =
         static_cast<std::uint8_t>(menu);
   }
 

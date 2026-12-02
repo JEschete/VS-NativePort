@@ -191,7 +191,7 @@ class LiveMenuDialogWorld final : public MenuDialogWorld,
   }
   void HideTransferPanels() override { SetLivePanelVisibility(0); }
   std::uint8_t ListAnimationRow() override {
-    return static_cast<std::uint8_t>(VS::Menu::Framework::itemsListRow);
+    return VS::Menu::Framework::SessionState().main_menu.items_list_row;
   }
   void AdvanceListRows() override {
     RequireRows();

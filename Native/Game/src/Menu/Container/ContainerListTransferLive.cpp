@@ -215,8 +215,7 @@ void PlayMenuSoundFor(TransferSound sound) {
 class LiveTransferWorld final : public TransferWorld {
  public:
   // Without a framework context each framework call is a Live entry. On the
-  // framework's context the framework calls run on its State, and each call
-  // into copied MENUD code opens a Framework::LiveCallOut.
+  // framework's context the framework calls run on its State.
   LiveTransferWorld(TransferScreenState& owned, Framework::Context* framework)
       : owned_(owned), framework_(framework) {}
   LiveTransferWorld(const LiveTransferWorld&) = delete;
@@ -275,7 +274,7 @@ class LiveTransferWorld final : public TransferWorld {
   void ReturnFromMenu(std::uint8_t return_state) override {
     Framework::MenuControl& control =
         framework_ != nullptr ? framework_->state.control
-                              : VS::Menu::Framework::menuState.control;
+                              : VS::Menu::Framework::SessionState().control;
     control.current_menu = control.return_state;
     control.return_state = return_state;
   }
@@ -568,7 +567,8 @@ class LiveTransferWorld final : public TransferWorld {
         },
         [&] {
           Framework::UpdateLiveInformationVisibility(
-              row, VS::Menu::Framework::actionMenuState);
+              row,
+              VS::Menu::Framework::SessionState().main_menu.action_menu_state);
         });
   }
   void UpdateActionMenu() override {
@@ -703,12 +703,10 @@ class LiveTransferWorld final : public TransferWorld {
     return std::invoke(std::forward<Typed>(typed), *framework_);
   }
 
-  // A call into copied MENUD code, which reads and writes the live
-  // variables.
+  // A call into copied MENUD code.
   template <typename Function, typename... Arguments>
   auto Call(Function&& function, Arguments&&... arguments)
       -> std::invoke_result_t<Function, Arguments...> {
-    const Framework::LiveCallOut call_out(framework_);
     return std::invoke(std::forward<Function>(function),
                        std::forward<Arguments>(arguments)...);
   }

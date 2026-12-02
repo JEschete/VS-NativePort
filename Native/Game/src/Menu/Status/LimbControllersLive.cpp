@@ -292,7 +292,7 @@ class LiveSelection final : public SelectedLimbHost {
 [[nodiscard]] StatusEffectNavigationFrame NavigationFrame() {
   return {.selected_element = selectedElement,
           .cursor_color =
-              static_cast<std::uint8_t>(VS::Menu::Framework::cursorColor),
+              VS::Menu::Framework::SessionState().main_menu.cursor_color,
           .yaw = screenXPos,
           .pitch = screenYPos,
           .pressed = VS::Input::buttonsPressed,
@@ -303,7 +303,8 @@ class LiveSelection final : public SelectedLimbHost {
 }
 void StoreNavigationFrame(const StatusEffectNavigationFrame& frame) {
   selectedElement = frame.selected_element;
-  VS::Menu::Framework::cursorColor = static_cast<char>(frame.cursor_color);
+  VS::Menu::Framework::SessionState().main_menu.cursor_color =
+      frame.cursor_color;
   screenXPos = frame.yaw;
   screenYPos = frame.pitch;
 }

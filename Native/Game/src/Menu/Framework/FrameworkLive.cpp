@@ -1,9 +1,8 @@
 // Hand-maintained (tools/port/owned.csv).
-// Live binding for the menu framework (Framework.hpp): defines the
-// framework's variables (FrameworkLiveState.hpp), mirrors the scalar ones with
-// the typed State around each call and implements the Host over the workspace
-// block, the frame ordering tables, the disc queue, the text boxes, the
-// battle interface, the camera and the submenus.
+// Live binding for the menu framework (Framework.hpp): keeps the session's
+// State and the workspace variables (FrameworkLiveState.hpp) and implements
+// the Host over the workspace block, the frame ordering tables, the disc
+// queue, the text boxes, the battle interface, the camera and the submenus.
 #include "Menu/Framework/FrameworkLive.hpp"
 
 #include <algorithm>
@@ -18,7 +17,6 @@
 #include <string>
 #include <string_view>
 #include <type_traits>
-#include <utility>
 #include <vector>
 
 #include "Actors/ActorRecord.hpp"
@@ -126,105 +124,29 @@ constexpr std::size_t kHelpTextWords = 80;
 // main menu help text is VS::Content::battleMainMenuHelpText, filled from the
 // module image (ModuleData.cpp); its last word opens the gradient window.
 
-// decomp: loadedSubMenu (BATTLE/BATTLE.PRG src/BATTLE/BATTLE.PRG/5BF94.c:358;
-// was _loadedSubMenu): the module image byte is 0.
-signed char VS::Menu::Framework::loadedSubMenu = 0;
 // decomp: vs_battle_menuItems (BATTLE/BATTLE.PRG
 // src/BATTLE/BATTLE.PRG/battleUi.h:277)
 VS::Menu::Framework::MenuRow* VS::Menu::Framework::menuItems = nullptr;
-// decomp: D_800EB9C4 (BATTLE/BATTLE.PRG src/BATTLE/BATTLE.PRG/battleUi.h:275)
-VS::Items::LootListNode* VS::Menu::Framework::lootLists = nullptr;
-// decomp: D_800EB9C8 (BATTLE/BATTLE.PRG src/BATTLE/BATTLE.PRG/battleUi.h:276)
-VS::Items::BattleLoot* VS::Menu::Framework::lootEntry = nullptr;
 // decomp: D_800EB9CE (BATTLE/BATTLE.PRG src/BATTLE/BATTLE.PRG/5BF94.c:361): the
 // module image byte is 0.
 char VS::Menu::textBoxBufferIndex = 0;
 // decomp: menuBgUnpackedBuf (BATTLE/BATTLE.PRG
 // src/BATTLE/BATTLE.PRG/5BF94.c:363; was _menuBgUnpackedBuf)
 std::uint32_t* VS::Menu::Framework::menuBackgroundBuffer = nullptr;
-// decomp: D_800F4CC0 (BATTLE/BATTLE.PRG src/BATTLE/BATTLE.PRG/5BF94.c:419)
-int VS::Menu::Framework::mainMenuCursorAnimation = 0;
 // decomp: D_800F4CD0 (BATTLE/BATTLE.PRG src/BATTLE/BATTLE.PRG/5BF94.c:420)
 std::uint32_t
     VS::Menu::textBoxOrderingTables[VS::Menu::kTextBoxOrderingTableCount] = {};
-// decomp: vs_battle_shortcutInvoked (BATTLE/BATTLE.PRG
-// src/BATTLE/BATTLE.PRG/battleUi.h:292)
-char VS::Menu::Framework::shortcutInvoked = 0;
-// decomp: D_800F4E6B (BATTLE/BATTLE.PRG src/BATTLE/BATTLE.PRG/battleUi.h:293)
-char VS::Menu::saveLocationId = 0;
-// decomp: vs_battle_submenuStates (BATTLE/BATTLE.PRG
-// src/BATTLE/BATTLE.PRG/battleUi.h:297)
-char VS::Menu::Framework::submenuStates
-    [VS::Menu::Framework::kSubmenuStateCount] = {};
 // decomp: vs_battle_rowTypeBuf (BATTLE/BATTLE.PRG
 // src/BATTLE/BATTLE.PRG/battleUi.h:294)
 int* VS::Menu::Framework::rowTypeBuf = nullptr;
-// decomp: vs_battle_unlockedBreakArt (BATTLE/BATTLE.PRG
-// src/BATTLE/BATTLE.PRG/battleUi.h:295)
-char VS::Menu::Framework::unlockedBreakArt = 0;
 // decomp: vs_battle_stringBuf (BATTLE/BATTLE.PRG
 // src/BATTLE/BATTLE.PRG/battleUi.h:296)
 char* VS::Menu::Framework::stringBuf = nullptr;
-// decomp: D_800F4E98 (BATTLE/BATTLE.PRG src/BATTLE/BATTLE.PRG/battleUi.h:299)
-VS::Menu::Framework::ActionSelection VS::Menu::Framework::actionSelection = {};
-// decomp: D_800F4EA0 (BATTLE/BATTLE.PRG src/BATTLE/BATTLE.PRG/battleUi.h:300)
-int VS::Menu::Framework::actionRestrictions = 0;
 // decomp: D_800F4EE8 (BATTLE/BATTLE.PRG src/BATTLE/BATTLE.PRG/battleUi.h:301)
 VS::Menu::Framework::MenuMemory VS::Menu::Framework::menuMemory = {};
-// decomp: vs_battle_unlockedBattleAbility (BATTLE/BATTLE.PRG
-// src/BATTLE/BATTLE.PRG/battleUi.h:302)
-char VS::Menu::Framework::unlockedBattleAbility = 0;
-// decomp: D_800F4FDB (BATTLE/BATTLE.PRG src/BATTLE/BATTLE.PRG/battleUi.h:303)
-char VS::Menu::Framework::openedWithoutMainMenu = 0;
-// decomp: vs_battle_menuState (BATTLE/BATTLE.PRG
-// src/BATTLE/BATTLE.PRG/battleUi.h:307)
-VS::Menu::Framework::LiveMenuControl VS::Menu::Framework::menuState = {};
-// decomp: itemsText (MENU/MAINMENU.PRG src/MENU/MAINMENU.PRG/58EC.c:801; was
-// _itemsText)
-std::uint16_t* VS::Menu::Framework::itemsText = nullptr;
-// decomp: menuRowYOffset (MENU/MAINMENU.PRG src/MENU/MAINMENU.PRG/58EC.c:806;
-// was _menuRowYOffset)
-char VS::Menu::Framework::menuRowYOffset = 0;
-// decomp: selectedRow (MENU/MAINMENU.PRG src/MENU/MAINMENU.PRG/58EC.c:802; was
-// _selectedRow)
-int VS::Menu::Framework::selectedRow = 0;
-// decomp: currentSubMenuId (MENU/MAINMENU.PRG src/MENU/MAINMENU.PRG/58EC.c:803;
-// was _subMenuId)
-std::uint8_t VS::Menu::Framework::subMenuId = 0;
-// decomp: subMenuPage (MENU/MAINMENU.PRG src/MENU/MAINMENU.PRG/58EC.c:805; was
-// _subMenuPage)
-char VS::Menu::Framework::subMenuPage = 0;
-// decomp: subMenuRowCount (MENU/MAINMENU.PRG src/MENU/MAINMENU.PRG/58EC.c:807;
-// was _subMenuRowCount)
-std::uint16_t VS::Menu::Framework::subMenuRowCount = 0;
-// decomp: subMenuRowInfo (MENU/MAINMENU.PRG src/MENU/MAINMENU.PRG/58EC.c:804;
-// was _subMenuRowInfo)
-char VS::Menu::Framework::subMenuRowInfo = 0;
-// decomp: _textHeaders (MENU/MAINMENU.PRG 58EC.c)
-std::array<VS::Menu::Framework::TextHeader,
-           VS::Menu::Framework::kTextHeaderCount>
-    VS::Menu::Framework::textHeaders = {};
-// decomp: vs_mainMenu_actionMenuState (MENU/MAINMENU.PRG
-// src/MENU/MAINMENU.PRG/58EC.c:26)
-char VS::Menu::Framework::actionMenuState = 0;
-// decomp: vs_mainMenu_backgroundFadeStep (MENU/MAINMENU.PRG
-// src/MENU/MAINMENU.PRG/58EC.c:405)
-int VS::Menu::Framework::backgroundFadeStep = 0;
 // decomp: vs_mainMenu_containerEmptyBackup (MENU/MAINMENU.PRG
 // src/MENU/MAINMENU.PRG/58EC.c:59)
 char VS::Menu::Framework::containerEmptyBackup = 0;
-// decomp: vs_mainMenu_cursorColor (MENU/MAINMENU.PRG
-// src/MENU/MAINMENU.PRG/58EC.c:403)
-char VS::Menu::Framework::cursorColor = 0;
-// decomp: vs_mainMenu_displayActionCost (MENU/MAINMENU.PRG
-// src/MENU/MAINMENU.PRG/58EC.c:402)
-char VS::Menu::Framework::displayActionCost = 0;
-// decomp: vs_mainMenu_hideMenu (MENU/MAINMENU.PRG
-// src/MENU/MAINMENU.PRG/58EC.c:404)
-char VS::Menu::Framework::hideMenu = 0;
-// decomp: vs_mainMenu_itemsListRow (MENU/MAINMENU.PRG
-// src/MENU/MAINMENU.PRG/58EC.c:800)
-char VS::Menu::Framework::itemsListRow = 0;
 // decomp: vs_menu_inventoryStorage (MENU/MAINMENU.PRG
 // src/MENU/MAINMENU.PRG/C48.c:44)
 VS::Menu::container::InventoryStorage* VS::Menu::Framework::inventoryStorage =
@@ -384,6 +306,13 @@ OwnedScreen<Score::GazetteScreenInstance> scoreScreen;
 // owners last while MENUF.PRG stays loaded, as its statics did.
 OwnedScreen<Results::ResultsScreen> resultsScreen;
 
+// The item lists' blocks and their entry counts.
+std::array<TrackedItems, 2> trackedItems{};
+
+[[nodiscard]] TrackedItems& Tracked(ItemList list) {
+  return trackedItems[static_cast<std::size_t>(list)];
+}
+
 bool ReleaseMapScreenOwner() {
   map::MapScreenInstance* const current = mapScreen.Get();
   if (current == nullptr) return true;
@@ -397,7 +326,7 @@ bool DrainMapScreenOwner() {
   if (current == nullptr) return true;
   if (!map::DrainMapTerminalLive(*current)) return false;
   mapScreen.Destroy();
-  if (itemsText != nullptr) {
+  if (Tracked(ItemList::kRows).items != nullptr) {
     static_cast<void>(CloseLiveRowsAndRememberCursor());
   }
   return true;
@@ -475,151 +404,14 @@ void DestroyOwnedScreensExceptMap() {
   DestroyContainerSaveScreen();
 }
 
-// The item lists' blocks and their entry counts.
-struct TrackedItems {
-  ItemText* items = nullptr;
-  std::size_t count = 0;
-};
-std::array<TrackedItems, 2> trackedItems{};
-
-[[nodiscard]] TrackedItems& Tracked(ItemList list) {
-  return trackedItems[static_cast<std::size_t>(list)];
-}
-
-// The copied code reads plain char as unsigned (/J).
-[[nodiscard]] std::uint8_t Byte(char value) {
-  return static_cast<std::uint8_t>(value);
-}
-
-[[nodiscard]] char Char(std::uint8_t value) { return static_cast<char>(value); }
+// The menu overlay read in flight.
+VS::Content::DiscQueueSlot* overlayRequest = nullptr;
 
 // The record's signed bytes widen with their sign (lb).
 [[nodiscard]] std::int32_t Signed(signed char value) {
   return static_cast<std::int32_t>(value);
 }
 
-void LoadControl() {
-  frameworkState.loaded_sub_menu = loadedSubMenu;
-  frameworkState.control = menuState.control;
-  frameworkState.action_selection = actionSelection;
-  frameworkState.shortcut_invoked = Byte(shortcutInvoked);
-  frameworkState.opened_without_main_menu = Byte(openedWithoutMainMenu);
-  frameworkState.unlocked_break_art = Byte(unlockedBreakArt);
-  frameworkState.unlocked_battle_ability = Byte(unlockedBattleAbility);
-  frameworkState.save_location_id = Byte(VS::Menu::saveLocationId);
-  frameworkState.action_restrictions = actionRestrictions;
-  frameworkState.main_menu_cursor_animation = mainMenuCursorAnimation;
-  std::memcpy(frameworkState.submenu_states.data(), submenuStates,
-              sizeof(submenuStates));
-  frameworkState.text_headers = textHeaders;
-  frameworkState.loot_lists =
-      LootListId{reinterpret_cast<std::uintptr_t>(lootLists)};
-  frameworkState.loot_entry =
-      LootEntryId{reinterpret_cast<std::uintptr_t>(lootEntry)};
-}
-
-void LoadMainMenu() {
-  MainMenuStatics& menu = frameworkState.main_menu;
-  menu.menu_row_y_offset = Byte(menuRowYOffset);
-  menu.selected_row = selectedRow;
-  menu.sub_menu_id = subMenuId;
-  menu.sub_menu_page = Byte(subMenuPage);
-  menu.sub_menu_row_count = subMenuRowCount;
-  menu.sub_menu_row_info = Byte(subMenuRowInfo);
-  menu.action_menu_state = Byte(actionMenuState);
-  menu.background_fade_step = backgroundFadeStep;
-  menu.cursor_color = Byte(cursorColor);
-  menu.display_action_cost = Byte(displayActionCost);
-  menu.hide_menu = Byte(hideMenu);
-  menu.items_list_row = Byte(itemsListRow);
-
-  // A list another writer left in _itemsText holds the rows it counts.
-  auto* const items = reinterpret_cast<ItemText*>(itemsText);
-  TrackedItems& rows = Tracked(ItemList::kRows);
-  if (items != rows.items) {
-    rows = {.items = items, .count = items != nullptr ? subMenuRowCount : 0U};
-  }
-}
-
-void StoreControl() {
-  loadedSubMenu = frameworkState.loaded_sub_menu;
-  menuState.control = frameworkState.control;
-  actionSelection = frameworkState.action_selection;
-  shortcutInvoked = Char(frameworkState.shortcut_invoked);
-  openedWithoutMainMenu = Char(frameworkState.opened_without_main_menu);
-  unlockedBreakArt = Char(frameworkState.unlocked_break_art);
-  unlockedBattleAbility = Char(frameworkState.unlocked_battle_ability);
-  VS::Menu::saveLocationId = Char(frameworkState.save_location_id);
-  actionRestrictions = frameworkState.action_restrictions;
-  mainMenuCursorAnimation = frameworkState.main_menu_cursor_animation;
-  std::memcpy(submenuStates, frameworkState.submenu_states.data(),
-              sizeof(submenuStates));
-  textHeaders = frameworkState.text_headers;
-  lootLists = reinterpret_cast<VS::Items::LootListNode*>(
-      static_cast<std::uintptr_t>(frameworkState.loot_lists));
-  lootEntry = reinterpret_cast<VS::Items::BattleLoot*>(
-      static_cast<std::uintptr_t>(frameworkState.loot_entry));
-}
-
-void StoreMainMenu() {
-  const MainMenuStatics& menu = frameworkState.main_menu;
-  menuRowYOffset = Char(menu.menu_row_y_offset);
-  selectedRow = menu.selected_row;
-  subMenuId = menu.sub_menu_id;
-  subMenuPage = Char(menu.sub_menu_page);
-  subMenuRowCount = menu.sub_menu_row_count;
-  subMenuRowInfo = Char(menu.sub_menu_row_info);
-  actionMenuState = Char(menu.action_menu_state);
-  backgroundFadeStep = menu.background_fade_step;
-  cursorColor = Char(menu.cursor_color);
-  displayActionCost = Char(menu.display_action_cost);
-  hideMenu = Char(menu.hide_menu);
-  itemsListRow = Char(menu.items_list_row);
-  itemsText = reinterpret_cast<std::uint16_t*>(Tracked(ItemList::kRows).items);
-}
-
-// The live variables into the State.
-void Load() {
-  LoadControl();
-  LoadMainMenu();
-}
-
-// The State back into the live variables.
-void Store() {
-  StoreControl();
-  StoreMainMenu();
-}
-
-// Whether the live variables hold the current values: outside the framework
-// and inside a call-out scope. A Live entry makes the State current.
-bool liveVariablesCurrent = true;
-
-// Around a call into copied code that reads or writes the live variables
-// (or re-enters a Live entry): the State is stored before it and loaded
-// after it.
-class CallOutScope {
- public:
-  CallOutScope() : previous_(std::exchange(liveVariablesCurrent, true)) {
-    // Inside another call-out scope the live variables are already current.
-    if (!previous_) {
-      Store();
-    }
-  }
-  ~CallOutScope() {
-    liveVariablesCurrent = previous_;
-    Load();
-  }
-  CallOutScope(const CallOutScope&) = delete;
-  CallOutScope& operator=(const CallOutScope&) = delete;
-  CallOutScope(CallOutScope&&) = delete;
-  CallOutScope& operator=(CallOutScope&&) = delete;
-
- private:
-  bool previous_;
-};
-
-// While the framework runs, its context holds the submenu steps; the legacy
-// bytes match it only inside a call-out scope.
 [[nodiscard]] std::uint8_t SubmenuStep(int state_index) {
   return frameworkState.submenu_states[static_cast<std::size_t>(
       state_index & kSubmenuStateMask)];
@@ -628,7 +420,6 @@ class CallOutScope {
 void SetSubmenuStep(int state_index, std::uint8_t step) {
   const auto index = static_cast<std::size_t>(state_index & kSubmenuStateMask);
   frameworkState.submenu_states[index] = step;
-  submenuStates[index] = Char(step);
 }
 
 // Original vs_battle_loadMenuPrg (5BF94.c:2576) replaces image-backed
@@ -922,9 +713,6 @@ class LiveHost final : public Host {
         VS::Core::Memory::AllocateLiveFromHighEnd(entries * sizeof(ItemText)));
     TrackedItems& tracked = Tracked(list);
     tracked = {.items = items, .count = items != nullptr ? entries : 0};
-    if (list == ItemList::kRows) {
-      itemsText = reinterpret_cast<std::uint16_t*>(items);
-    }
     if (items == nullptr) {
       return {};
     }
@@ -937,9 +725,6 @@ class LiveHost final : public Host {
       VS::Core::Memory::FreeLiveFromHighEnd(tracked.items);
     }
     tracked = {};
-    if (list == ItemList::kRows) {
-      itemsText = nullptr;
-    }
   }
 
   Buttons Input() override { return LiveButtons(); }
@@ -975,7 +760,6 @@ class LiveHost final : public Host {
   }
 
   void InitInformationBox(InformationHeader header) override {
-    const CallOutScope scope;
     VS::Menu::InitLiveInformationTextBox(header);
   }
 
@@ -988,7 +772,6 @@ class LiveHost final : public Host {
       Refuse("information box text without text");
       return;
     }
-    const CallOutScope scope;
     VS::Menu::SetLiveTextBoxText(kInformationBox, Mutable(text));
   }
 
@@ -998,12 +781,10 @@ class LiveHost final : public Host {
       return;
     }
     textBoxes[kInformationBox].flags.speaker_texture = kInformationPortrait;
-    const CallOutScope scope;
     VS::Menu::SetLiveTextBoxText(kInformationBox, Mutable(text));
   }
 
   void DismissInformationBox() override {
-    const CallOutScope scope;
     VS::Menu::DismissLiveTextBox(kInformationBox);
   }
 
@@ -1074,7 +855,7 @@ class LiveHost final : public Host {
   }
 
   void BeginOverlayLoad(int sub_menu, bool main_menu_program) override {
-    VS::Content::DiscQueueSlot*& request = menuState.cd_queue;
+    VS::Content::DiscQueueSlot*& request = overlayRequest;
     std::uint32_t file_data = MainMenuProgram();
     if (!main_menu_program) {
       if (sub_menu < 0 ||
@@ -1101,14 +882,14 @@ class LiveHost final : public Host {
   }
 
   bool IsOverlayLoaded() override {
-    const VS::Content::DiscQueueSlot* const request = menuState.cd_queue;
+    const VS::Content::DiscQueueSlot* const request = overlayRequest;
     return request == nullptr ||
            request->state == VS::Content::DiscRequestState::kLoaded;
   }
 
   void FinishOverlayLoad() override {
     std::optional<int> loaded_lba;
-    if (auto* request = menuState.cd_queue) {
+    if (auto* request = overlayRequest) {
       loaded_lba = request->file.lba;
       VS::Content::ReleaseLiveDiscRequest(request);
     }
@@ -1125,17 +906,15 @@ class LiveHost final : public Host {
       }
       return;
     }
-    const CallOutScope scope;
     ResetLoadedSubmenu(*loaded_lba);
   }
 
-  void ForgetOverlayLoad() override { menuState.cd_queue = nullptr; }
+  void ForgetOverlayLoad() override { overlayRequest = nullptr; }
 
   // The other MAINMENU.PRG files' statics; the original dropped both lists'
   // pointers without freeing them.
   void ResetMainMenuOverlay() override {
     trackedItems = {};
-    const CallOutScope scope;
     VS::Boot::ResetMainMenuStatics();
     ResetLiveItemRowsStatics();
     ResetLiveEquipmentDetailsStatics();
@@ -1151,7 +930,6 @@ class LiveHost final : public Host {
   }
 
   void StoreEquippedStats() override {
-    const CallOutScope scope;
     VS::Items::Inventory::StoreLiveEquippedStats();
   }
 
@@ -1177,7 +955,6 @@ class LiveHost final : public Host {
   }
 
   void UpdateMiscItemShortcut(int mode) override {
-    const CallOutScope scope;
     Inventory::UpdateLiveMiscItemShortcut(mode);
   }
 
@@ -1192,8 +969,6 @@ class LiveHost final : public Host {
     current->step = entry_state;
     const Tables tables = LiveTables();
     Context context{.state = frameworkState, .host = *this, .tables = tables};
-    // The screen runs on the State; its hosts open a LiveCallOut around each
-    // call into copied code.
     const int result = Status::LiveUpdateOwnedStatusTerminal(
         context, current->screen, current->equipment_detail,
         current->equipment_list, current->frame, current->view,
@@ -1213,15 +988,10 @@ class LiveHost final : public Host {
     }
     const Tables tables = LiveTables();
     Context context{.state = frameworkState, .host = *this, .tables = tables};
-    // The screen runs on the State; its host opens a LiveCallOut around the
-    // help pages.
     const int result = manual::LiveUpdateOwnedScreen(context, current->screen,
                                                      current->resources);
     SetSubmenuStep(state_index, current->screen.step);
     if (result != 0) {
-      // The resource cleanup dismisses the information box through a Live
-      // entry.
-      const LiveCallOut call_out(&context);
       DestroyManualScreen();
     }
     return result;
@@ -1236,8 +1006,6 @@ class LiveHost final : public Host {
     }
     const Tables tables = LiveTables();
     Context context{.state = frameworkState, .host = *this, .tables = tables};
-    // The screen runs on the State; its host opens a LiveCallOut around the
-    // menu frame and the other calls into copied code.
     std::uint8_t phase = SubmenuStep(state_index);
     const int result =
         Score::UpdateLiveOwnedGazetteScreen(context, phase, *current);
@@ -1254,8 +1022,6 @@ class LiveHost final : public Host {
     }
     const Tables tables = LiveTables();
     Context context{.state = frameworkState, .host = *this, .tables = tables};
-    // The screen runs on the State; its host opens a LiveCallOut around each
-    // call into copied code.
     const int result = VS::Menu::Files::UpdateLiveDataMenu(
         context, current->screen, current->state, current->picker);
     SetSubmenuStep(state_index, current->screen.step);
@@ -1275,8 +1041,6 @@ class LiveHost final : public Host {
     }
     const Tables tables = LiveTables();
     Context context{.state = frameworkState, .host = *this, .tables = tables};
-    // The screen runs on the State; its host opens a LiveCallOut around each
-    // call into copied code, including the resets that leave the session.
     const int result = VS::Menu::Files::UpdateLiveGameOver(
         context, current->screen, current->state, current->picker,
         current->resources);
@@ -1292,8 +1056,6 @@ class LiveHost final : public Host {
     }
     const Tables tables = LiveTables();
     Context context{.state = frameworkState, .host = *this, .tables = tables};
-    // The screen runs on the State; its host opens a LiveCallOut around the
-    // save picker.
     std::uint8_t step = SubmenuStep(state_index);
     const int result = VS::Menu::Files::UpdateLiveContainerSave(
         context, step, current->state, current->picker);
@@ -1313,8 +1075,6 @@ class LiveHost final : public Host {
     }
     const Tables tables = LiveTables();
     Context context{.state = frameworkState, .host = *this, .tables = tables};
-    // The screen runs on the State; its host opens a LiveCallOut around each
-    // call into copied code.
     std::uint8_t step = SubmenuStep(state_index);
     const int result = Loot::UpdateLiveOwnedLootScreen(context, step, *current);
     SetSubmenuStep(state_index, step);
@@ -1330,8 +1090,6 @@ class LiveHost final : public Host {
     }
     const Tables tables = LiveTables();
     Context context{.state = frameworkState, .host = *this, .tables = tables};
-    // The screen runs on the State; its world opens a LiveCallOut around each
-    // call into copied code.
     std::uint8_t step = SubmenuStep(state_index);
     const int result =
         VS::Menu::container::LiveUpdateOwnedScreen(context, step, *current);
@@ -1348,8 +1106,6 @@ class LiveHost final : public Host {
     }
     const Tables tables = LiveTables();
     Context context{.state = frameworkState, .host = *this, .tables = tables};
-    // The menu runs on the State; its host opens a LiveCallOut around each
-    // call that re-enters a Live entry.
     std::uint8_t step = SubmenuStep(state_index);
     const int result =
         VS::Menu::Setup::UpdateLiveOwnedSetup(context, *current, step);
@@ -1448,8 +1204,6 @@ class LiveHost final : public Host {
       }
       const Tables tables = LiveTables();
       Context context{.state = frameworkState, .host = *this, .tables = tables};
-      // The screen runs on the State; its host opens a LiveCallOut around
-      // each call into copied code.
       const int result = Inventory::UpdateLiveOwnedInventoryScreen(
           context, current->screen, current->terminal, current->step);
       SetSubmenuStep(state_index, result != 0 ? 0 : current->step);
@@ -1486,7 +1240,6 @@ class LiveHost final : public Host {
   }
 
   void UpdateStatPanels() override {
-    const CallOutScope scope;
     UpdateLiveEquipmentStatPages(0);
     UpdateLivePrimaryStatPanel(0);
     UpdateLiveDpPpBars(0);
@@ -1525,7 +1278,6 @@ class LiveHost final : public Host {
 
   // func_800CA9C0's resets outside the menu (BATTLE.PRG 5BF94.c:3484).
   void ResetBattleInterface() override {
-    const CallOutScope scope;
     VS::Battle::reuseSphereVolumes = 0;
     VS::Battle::hudStatusIconsHidden = 0;
     VS::Battle::hudSlideOffset = 0;
@@ -1540,7 +1292,7 @@ class LiveHost final : public Host {
     VS::Battle::statusIconCarousel.word = kStatusIconCarouselIdle;
     sceneNotificationBuffer = nullptr;
     VS::Effects::ScreenDistortion::ResetLiveScreenOverlay();
-    VS::Battle::actionSelection = &actionSelection;
+    VS::Battle::actionSelection = &frameworkState.action_selection;
     textBoxes[0] = TextBoxState{};
     activeTextBoxOrderingTable = VS::Menu::textBoxOrderingTables;
     ClearOTag(activeTextBoxOrderingTable, kTextBoxOrderingTags);
@@ -1626,15 +1378,9 @@ class LiveHost final : public Host {
     VS::Render::BuildLiveCameraViewMatrix();
   }
 
-  void LoadActorPreview() override {
-    const CallOutScope scope;
-    LoadLiveActorPreview(0);
-  }
+  void LoadActorPreview() override { LoadLiveActorPreview(0); }
 
-  void ReleaseActorPreview() override {
-    const CallOutScope scope;
-    ReleaseLiveActorPreview();
-  }
+  void ReleaseActorPreview() override { ReleaseLiveActorPreview(); }
 
   void EndAshleyPreview() override {
     VS::Render::SetLiveCameraProjectionDistance(
@@ -1657,7 +1403,6 @@ class LiveHost final : public Host {
     camera.angles.vz = 0;
     camera.far_clip = kPreviewFarClip;
     VS::Render::BuildLiveCameraViewMatrix();
-    const CallOutScope scope;
     DrawLiveActorPreview(&VS::Render::FrameScratchpad().view_matrix);
   }
 
@@ -1696,20 +1441,13 @@ class LiveHost final : public Host {
   std::array<QueueSlot, kPacketQueueLayerCapacity> queue_slots_{};
 };
 
-// One Live entry: the State loaded from the live variables, the typed call,
-// then the State stored back.
+// One Live entry: the typed call on the session's State through a host for
+// the caller's ordering table.
 class LiveCall {
  public:
   explicit LiveCall(std::uint32_t* caller_chain = nullptr)
-      : host_(caller_chain),
-        tables_(LiveTables()),
-        previous_(std::exchange(liveVariablesCurrent, false)) {
-    Load();
-  }
-  ~LiveCall() {
-    liveVariablesCurrent = previous_;
-    Store();
-  }
+      : host_(caller_chain), tables_(LiveTables()) {}
+  ~LiveCall() = default;
   LiveCall(const LiveCall&) = delete;
   LiveCall& operator=(const LiveCall&) = delete;
   LiveCall(LiveCall&&) = delete;
@@ -1721,7 +1459,6 @@ class LiveCall {
   LiveHost host_;
   Tables tables_;
   Context ctx_{.state = frameworkState, .host = host_, .tables = tables_};
-  bool previous_;
 };
 
 void CopyRotation(const Core::Math::Mat3& rotation, MATRIX& matrix) {
@@ -1733,22 +1470,30 @@ void CopyRotation(const Core::Math::Mat3& rotation, MATRIX& matrix) {
 }
 }  // namespace
 
-LiveCallOut::LiveCallOut(const Context* context) {
-  if (context == nullptr || &context->state != &frameworkState ||
-      liveVariablesCurrent) {
-    return;
-  }
-  active_ = true;
-  previous_ = std::exchange(liveVariablesCurrent, true);
-  Store();
+State& SessionState() { return frameworkState; }
+
+TrackedItems& SessionItemRows() { return Tracked(ItemList::kRows); }
+
+VS::Content::DiscQueueSlot*& MenuOverlayRequest() { return overlayRequest; }
+
+VS::Items::LootListNode* SessionLootLists() {
+  return reinterpret_cast<VS::Items::LootListNode*>(
+      static_cast<std::uintptr_t>(frameworkState.loot_lists));
 }
 
-LiveCallOut::~LiveCallOut() {
-  if (!active_) {
-    return;
-  }
-  liveVariablesCurrent = previous_;
-  Load();
+VS::Items::BattleLoot* SessionLootEntry() {
+  return reinterpret_cast<VS::Items::BattleLoot*>(
+      static_cast<std::uintptr_t>(frameworkState.loot_entry));
+}
+
+void SetSessionLootLists(VS::Items::LootListNode* lists) {
+  frameworkState.loot_lists =
+      LootListId{reinterpret_cast<std::uintptr_t>(lists)};
+}
+
+void SetSessionLootEntry(VS::Items::BattleLoot* entry) {
+  frameworkState.loot_entry =
+      LootEntryId{reinterpret_cast<std::uintptr_t>(entry)};
 }
 
 // BATTLE.PRG (5BF94.c).
@@ -1945,7 +1690,7 @@ ActionSelection* LiveActionSelectionState() {
     LiveCall call;
     static_cast<void>(ActionSelectionState(call.Ctx()));
   }
-  return &actionSelection;
+  return &frameworkState.action_selection;
 }
 
 int DrawLiveMainMenuCursor(int step, int position) {
@@ -2346,9 +2091,7 @@ void ShowLiveSecondaryTitle(char* text) {
 }
 
 void ResetLiveMainMenuStatics() {
-  Load();
   frameworkState.main_menu = {};
   trackedItems = {};
-  Store();
 }
 }  // namespace VS::Menu::Framework

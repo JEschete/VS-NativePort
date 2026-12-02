@@ -684,14 +684,14 @@ class LiveScreen final : public MapScreenHost {
     if (context_ != nullptr) {
       context_->state.control.current_menu = menu;
     } else {
-      VS::Menu::Framework::menuState.control.current_menu = menu;
+      VS::Menu::Framework::SessionState().control.current_menu = menu;
     }
   }
   void ShowMenu() override {
     if (context_ != nullptr) {
       Framework::SetMenuVisible(*context_, 1);
     } else {
-      VS::Menu::Framework::hideMenu = 0;
+      VS::Menu::Framework::SessionState().main_menu.hide_menu = 0;
     }
   }
 
@@ -848,7 +848,8 @@ int UpdateScreenLive(MapScreenInstance& screen, std::uint8_t& step,
     const auto result = UpdateScreen(
         host, screen.screen, step,
         context != nullptr ? context->state.main_menu.background_fade_step
-                           : VS::Menu::Framework ::backgroundFadeStep);
+                           : VS::Menu::Framework::SessionState()
+                                 .main_menu.background_fade_step);
     if (!result) Refuse("UpdateScreen", "background is not owned");
     return result.value_or(0);
   } catch (const std::exception& error) {

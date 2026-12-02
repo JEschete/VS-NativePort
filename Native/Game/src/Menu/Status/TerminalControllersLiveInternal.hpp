@@ -247,14 +247,11 @@ class HostBase : public Interface {
       *owned_view = view;
     }
   }
-  // A call into copied code. A screen on the framework context runs on its
-  // State, so the call is a Framework::LiveCallOut.
+  // A call into copied code, between the frame and view's publication and
+  // reload.
   template <typename Function>
   auto Invoke(Function&& function) {
-    return Nest([this, &function] {
-      const Framework::LiveCallOut call_out(framework_context);
-      return std::forward<Function>(function)();
-    });
+    return Nest(std::forward<Function>(function));
   }
   // A call that takes this host's context when it has one; the frame and
   // view are published before it and reborrowed after it.

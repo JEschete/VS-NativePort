@@ -241,13 +241,11 @@ int UpdateStatusTerminalLive(StatusTerminalState& screen,
 
 // decomp: vs_menu4_exec (src/MENU/MENU4.PRG/120.c:2272)
 int LiveUpdateStatusTerminal(std::uint8_t* state) {
+  const auto& steps = VS::Menu::Framework::SessionState().submenu_states;
   const auto address = reinterpret_cast<std::uintptr_t>(state);
-  const auto start =
-      reinterpret_cast<std::uintptr_t>(VS::Menu::Framework::submenuStates);
-  if (state == nullptr || address < start ||
-      address - start >= std::size(VS::Menu::Framework::submenuStates)) {
-    terminal_live::Refuse(
-        "entry state is not a live BATTLE submenu-state byte");
+  const auto start = reinterpret_cast<std::uintptr_t>(steps.data());
+  if (state == nullptr || address < start || address - start >= steps.size()) {
+    terminal_live::Refuse("entry state is not a framework submenu-state byte");
     return 0;
   }
   return UpdateStatusTerminalLive(terminal_live::screenState, nullptr, nullptr,

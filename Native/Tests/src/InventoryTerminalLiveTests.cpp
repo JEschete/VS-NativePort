@@ -42,6 +42,7 @@
 #include "Menu/Loot/LootScreen.hpp"
 #include "Menu/Loot/LootTerminal.hpp"
 #include "Menu/Loot/LootTerminalLive.hpp"
+#include "Menu/MenuSessionRestore.hpp"
 #include "Menu/OverlayLoadFixture.hpp"
 #include "State/StateFlags.hpp"
 
@@ -90,7 +91,7 @@ int Navigate(std::string_view module, unsigned address, int initialize) {
 void EnterEmptyNavigation(std::string_view module, unsigned address) {
   REQUIRE(Navigate(module, address, 2) == 0);
   REQUIRE(Navigate(module, address, 0) == 0);
-  REQUIRE(VS::Menu::Framework::itemsText == nullptr);
+  REQUIRE(VS::Menu::Framework::SessionItemRows().items == nullptr);
 }
 
 struct TerminalSession {
@@ -111,19 +112,21 @@ struct TerminalFixture : equipment_detail_tests::LiveFixture {
       VS::State::stateFlags};
   ValueRestore<decltype(VS::Input::settings)> saved_settings{
       VS::Input::settings};
-  ValueRestore<decltype(VS::Menu::Framework::menuState)> saved_control{
-      VS::Menu::Framework::menuState};
-  ValueRestore<decltype(VS::Menu::Framework::actionSelection)> saved_action{
-      VS::Menu::Framework::actionSelection};
+  menu_session_tests::SavedMenuControl saved_control;
+  ValueRestore<decltype(VS::Menu::Framework::SessionState().action_selection)>
+      saved_action{VS::Menu::Framework::SessionState().action_selection};
   ValueRestore<decltype(VS::Battle::hudHidden)> saved_hud{
       VS::Battle::hudHidden};
   ValueRestore<decltype(VS::Battle::hudSlideOffset)> saved_hud_offset{
       VS::Battle::hudSlideOffset};
   ValueRestore<decltype(VS::Field::isFieldRenderingEnabled)> saved_field{
       VS::Field::isFieldRenderingEnabled};
-  ValueRestore<int> saved_background{VS::Menu::Framework::backgroundFadeStep};
-  ValueRestore<int> saved_restrictions{VS::Menu::Framework::actionRestrictions};
-  ValueRestore<std::uint16_t*> saved_items{VS::Menu::Framework::itemsText};
+  ValueRestore<int> saved_background{
+      VS::Menu::Framework::SessionState().main_menu.background_fade_step};
+  ValueRestore<int> saved_restrictions{
+      VS::Menu::Framework::SessionState().action_restrictions};
+  ValueRestore<VS::Menu::Framework::TrackedItems> saved_items{
+      VS::Menu::Framework::SessionItemRows()};
   ValueRestore<int*> saved_types{VS::Menu::Framework::rowTypeBuf};
   ValueRestore<std::uint8_t> saved_freeze{VS::Menu::Inventory::freezeTabArrows};
   ValueRestore<std::uint8_t> saved_title_step{
@@ -155,12 +158,12 @@ struct TerminalFixture : equipment_detail_tests::LiveFixture {
     sound_offsets.fill(std::numeric_limits<std::uint32_t>::max());
     VS::State::stateFlags.intro_state = 3;
     VS::Input::settings.cursor_memory = 0;
-    VS::Menu::Framework::menuState = {};
-    VS::Menu::Framework::actionSelection = {};
-    VS::Menu::Framework::backgroundFadeStep = 0;
+    menu_session_tests::ClearMenuControl();
+    VS::Menu::Framework::SessionState().action_selection = {};
+    VS::Menu::Framework::SessionState().main_menu.background_fade_step = 0;
     VS::Menu::Framework::menuMemory = {};
-    VS::Menu::Framework::actionRestrictions = 0;
-    VS::Menu::Framework::itemsText = nullptr;
+    VS::Menu::Framework::SessionState().action_restrictions = 0;
+    VS::Menu::Framework::SessionItemRows() = {};
     VS::Menu::Framework::rowTypeBuf = row_types.data();
     VS::Menu::Inventory::secondaryTitleEnabled = 0;
     VS::Menu::Inventory::itemCategoryIconsEnabled = 0;
@@ -183,7 +186,7 @@ struct TerminalFixture : equipment_detail_tests::LiveFixture {
   }
 
   void CloseList() {
-    if (VS::Menu::Framework::itemsText != nullptr) {
+    if (VS::Menu::Framework::SessionItemRows().items != nullptr) {
       static_cast<void>(framework::CloseLiveRowsAndRememberCursor());
     }
     framework::ClearLiveMenuExcept(framework::kNoRow);
@@ -247,11 +250,12 @@ struct LootFixture : TextLoadingFixture {
       loot::inventoryBackup};
   ValueRestore<loot::LootRow*> saved_loot_rows{loot::lootList};
   ValueRestore<loot::LootRow*> saved_working{loot::lootListWorkingCopy};
-  ValueRestore<decltype(VS::Menu::Framework::lootLists)> saved_room_loot{
-      VS::Menu::Framework::lootLists};
-  ValueRestore<decltype(VS::Menu::Framework::lootEntry)> saved_chest{
-      VS::Menu::Framework::lootEntry};
-  std::remove_pointer_t<decltype(VS::Menu::Framework::lootEntry)> chest{};
+  ValueRestore<VS::Menu::Framework::LootListId> saved_room_loot{
+      VS::Menu::Framework::SessionState().loot_lists};
+  ValueRestore<VS::Menu::Framework::LootEntryId> saved_chest{
+      VS::Menu::Framework::SessionState().loot_entry};
+  std::remove_pointer_t<decltype(VS::Menu::Framework::SessionLootEntry())>
+      chest{};
   ValueRestore<std::uint8_t> saved_count{loot::lootListCount};
   ValueRestore<std::uint8_t> saved_offset{loot::lootListOffset};
   ValueRestore<std::uint8_t> saved_selected{loot::selectedLoot};
@@ -270,8 +274,8 @@ struct LootFixture : TextLoadingFixture {
       throw std::runtime_error("loot integration requires an unused workspace");
     }
     loot::ResetLootTerminalSession();
-    VS::Menu::Framework::lootLists = nullptr;
-    VS::Menu::Framework::lootEntry = &chest;
+    VS::Menu::Framework::SetSessionLootLists(nullptr);
+    VS::Menu::Framework::SetSessionLootEntry(&chest);
     std::ranges::fill(VS::Menu::textBoxes, VS::Menu::TextBoxState{});
   }
   ~LootFixture() { loot::ResetLootTerminalSession(); }
@@ -348,7 +352,8 @@ struct LootOwnerFixture : LootFixture {
   static constexpr std::uint8_t kSelectionWaitPanels = 8;
   static constexpr std::uint8_t kMarker = 3;
 
-  ValueRestore<char> saved_state{framework::submenuStates[kStateIndex]};
+  ValueRestore<std::uint8_t> saved_state{
+      framework::SessionState().submenu_states[kStateIndex]};
 
   LootOwnerFixture() { framework::DestroyLiveMenuScreens(); }
   ~LootOwnerFixture() { framework::DestroyLiveMenuScreens(); }
@@ -360,12 +365,14 @@ struct LootOwnerFixture : LootFixture {
   // One framework frame from `step`.
   int Run(std::uint8_t step) {
     ResetFrame();
-    framework::submenuStates[kStateIndex] = static_cast<char>(step);
+    framework::SessionState().submenu_states[kStateIndex] =
+        static_cast<char>(step);
     return framework::RunLiveSubmenu(
         static_cast<int>(framework::Submenu::kLoot), kStateIndex);
   }
   [[nodiscard]] static std::uint8_t Step() {
-    return static_cast<std::uint8_t>(framework::submenuStates[kStateIndex]);
+    return static_cast<std::uint8_t>(
+        framework::SessionState().submenu_states[kStateIndex]);
   }
 
   // Opens the screen through the framework and loads its workspace and text.
@@ -440,7 +447,7 @@ TEST_CASE("F02597 Live loot does not inherit item-menu global restrictions",
           "[inventory-terminal-live][F02597]") {
   TerminalFixture fixture;
   fixture.AddWeapon();
-  VS::Menu::Framework::actionRestrictions = 7;
+  VS::Menu::Framework::SessionState().action_restrictions = 7;
   VS::Menu::Framework::menuMemory.inventory_cursors.category = 1;
   REQUIRE(Navigate(kItemModule, kItemNavigation, 2) == 0);
   REQUIRE(Navigate(kItemModule, kItemNavigation, 0) == 0);
@@ -471,12 +478,12 @@ TEST_CASE(
   fixture.AddWeapon();
   CHECK(load.Poll() == 0);
   CHECK(Navigate(module, address, 0) == 0);
-  CHECK(VS::Menu::Framework::itemsText == nullptr);
+  CHECK(VS::Menu::Framework::SessionItemRows().items == nullptr);
   CHECK(load.Complete() == 1);
   CHECK(Navigate(other_module, other_address, 0) == 0);
-  CHECK(VS::Menu::Framework::itemsText == nullptr);
+  CHECK(VS::Menu::Framework::SessionItemRows().items == nullptr);
   REQUIRE(Navigate(module, address, 0) == 0);
-  CHECK(VS::Menu::Framework::itemsText != nullptr);
+  CHECK(VS::Menu::Framework::SessionItemRows().items != nullptr);
 }
 
 TEST_CASE("MENUB text loads its original module bytes again after a cold reset",
@@ -525,7 +532,7 @@ TEST_CASE("F02553 MAINMENU reload restarts the live shortcut title phase",
   menu_overlay_tests::Load load(
       logical_submenu,
       {Locate("MENU/MAINMENU.PRG").lba, Locate("MENU/MAINMENU.PRG").size});
-  VS::Menu::Framework::shortcutInvoked = kItemShortcut;
+  VS::Menu::Framework::SessionState().shortcut_invoked = kItemShortcut;
   CHECK(load.Complete() == 0);
   inventory::UpdateLiveMiscItemShortcut(0);
   CHECK(VS::Core::Memory::LivePayloadCapacity(VS::Menu::Framework::itemNames)
@@ -537,7 +544,7 @@ TEST_CASE("F02636 only MENU3 reload clears the live exit countdown",
           "[inventory-terminal-live][inventory-reload][F02636]") {
   TerminalFixture fixture;
   VS::Menu::Framework::itemNames = nullptr;
-  VS::Menu::Framework::menuState.control.return_state = 1;
+  VS::Menu::Framework::SessionState().control.return_state = 1;
   std::uint8_t step = kContainerReturn;
   REQUIRE(inventory::UpdateLiveInventoryScreen(&step) == 0);
   REQUIRE(step == kInventoryCountdown);
@@ -545,7 +552,8 @@ TEST_CASE("F02636 only MENU3 reload clears the live exit countdown",
   CHECK(inventory::UpdateLiveInventoryScreen(&step) == 0);
   VS::Boot::ResetMenu3Statics();
   CHECK(inventory::UpdateLiveInventoryScreen(&step) == 1);
-  CHECK(VS::Menu::Framework::menuState.control.current_menu == kBattleMenu);
+  CHECK(VS::Menu::Framework::SessionState().control.current_menu ==
+        kBattleMenu);
 }
 
 TEST_CASE("Inventory framework path retains its screen state across frames",
@@ -555,19 +563,23 @@ TEST_CASE("Inventory framework path retains its screen state across frames",
   struct ScreenCleanup {
     ~ScreenCleanup() { framework::DestroyLiveMenuScreens(); }
   } cleanup;
-  ValueRestore<char> saved_submenu{framework::submenuStates[kStateIndex]};
-  framework::submenuStates[kStateIndex] = kContainerReturn;
-  framework::menuState.control.return_state = 1;
+  ValueRestore<std::uint8_t> saved_submenu{
+      framework::SessionState().submenu_states[kStateIndex]};
+  framework::SessionState().submenu_states[kStateIndex] = kContainerReturn;
+  framework::SessionState().control.return_state = 1;
 
   REQUIRE(framework::RunLiveSubmenu(
               static_cast<int>(framework::Submenu::kInventory), kStateIndex) ==
           0);
-  REQUIRE(framework::submenuStates[kStateIndex] == kInventoryCountdown);
-  framework::submenuStates[kStateIndex] = static_cast<char>(0x7f);
+  REQUIRE(framework::SessionState().submenu_states[kStateIndex] ==
+          kInventoryCountdown);
+  framework::SessionState().submenu_states[kStateIndex] =
+      static_cast<char>(0x7f);
   REQUIRE(framework::RunLiveSubmenu(
               static_cast<int>(framework::Submenu::kInventory), kStateIndex) ==
           0);
-  REQUIRE(framework::submenuStates[kStateIndex] == kInventoryCountdown);
+  REQUIRE(framework::SessionState().submenu_states[kStateIndex] ==
+          kInventoryCountdown);
   bool remained_active = true;
   for (int frame = 0; frame < 9; ++frame) {
     const int result = framework::RunLiveSubmenu(
@@ -575,7 +587,8 @@ TEST_CASE("Inventory framework path retains its screen state across frames",
     remained_active = remained_active && result == 0;
   }
   CHECK(remained_active);
-  CHECK(framework::submenuStates[kStateIndex] == kInventoryCountdown);
+  CHECK(framework::SessionState().submenu_states[kStateIndex] ==
+        kInventoryCountdown);
 }
 
 // The owned screen runs on the framework State: its exit reaches the menu
@@ -589,12 +602,13 @@ TEST_CASE("Inventory framework path leaves through the framework State",
   struct ScreenCleanup {
     ~ScreenCleanup() { framework::DestroyLiveMenuScreens(); }
   } cleanup;
-  ValueRestore<char> saved_submenu{framework::submenuStates[kStateIndex]};
+  ValueRestore<std::uint8_t> saved_submenu{
+      framework::SessionState().submenu_states[kStateIndex]};
   ValueRestore<decltype(framework::itemNames)> saved_names{
       framework::itemNames};
   framework::itemNames = nullptr;
-  framework::submenuStates[kStateIndex] = kContainerReturn;
-  framework::menuState.control.return_state = 1;
+  framework::SessionState().submenu_states[kStateIndex] = kContainerReturn;
+  framework::SessionState().control.return_state = 1;
 
   int frames = 0;
   int result = 0;
@@ -605,8 +619,8 @@ TEST_CASE("Inventory framework path leaves through the framework State",
   }
   CHECK(result == 1);
   CHECK(frames == kExitFrame);
-  CHECK(framework::menuState.control.current_menu == kBattleMenu);
-  CHECK(framework::submenuStates[kStateIndex] == 0);
+  CHECK(framework::SessionState().control.current_menu == kBattleMenu);
+  CHECK(framework::SessionState().submenu_states[kStateIndex] == 0);
 }
 
 TEST_CASE("Loot terminal module entries retain their distinct call shapes",
@@ -727,18 +741,18 @@ TEST_CASE("A completed MENUB load replaces the framework loot screen",
 TEST_CASE("The framework loot screen reports its result on the State",
           "[loot-terminal-live][loot-owner][F02864][F02865]") {
   LootOwnerFixture fixture;
-  const ValueRestore<decltype(framework::actionSelection)> saved_selection{
-      framework::actionSelection};
+  const ValueRestore<decltype(framework::SessionState().action_selection)>
+      saved_selection{framework::SessionState().action_selection};
   loot::LootControllers& owned = fixture.Enter();
   loot::lootListCount = 0;
   REQUIRE(loot::Live::UpdateLeaveConfirmation(1) == 0);
   owned.selection.step = LootOwnerFixture::kSelectionLeave;
-  framework::actionSelection.selection_kind = 0;
+  framework::SessionState().action_selection.selection_kind = 0;
   REQUIRE(fixture.Run(LootOwnerFixture::kSelection) == 0);
   CHECK(LootOwnerFixture::Step() == kLootTeardown);
-  CHECK(framework::actionSelection.selection_kind == 1);
+  CHECK(framework::SessionState().action_selection.selection_kind == 1);
   fixture.Leave();
-  CHECK(framework::actionSelection.selection_kind == 1);
+  CHECK(framework::SessionState().action_selection.selection_kind == 1);
 }
 
 TEST_CASE(

@@ -134,8 +134,9 @@ class LiveHost final : public Host {
   }
   std::uint32_t ActionRestrictions() override {
     return static_cast<std::uint32_t>(
-        context_ != nullptr ? context_->state.action_restrictions
-                            : VS::Menu::Framework::actionRestrictions);
+        context_ != nullptr
+            ? context_->state.action_restrictions
+            : VS::Menu::Framework::SessionState().action_restrictions);
   }
   void SetTeleportCursorMemory(std::uint8_t row, std::uint8_t scroll) override {
     const auto memory = context_ != nullptr ? context_->host.MenuMemory()
@@ -199,7 +200,8 @@ class LiveHost final : public Host {
       context_->state.main_menu.display_action_cost =
           static_cast<std::uint8_t>(enabled);
     } else {
-      VS::Menu::Framework::displayActionCost = static_cast<char>(enabled);
+      VS::Menu::Framework::SessionState().main_menu.display_action_cost =
+          static_cast<std::uint8_t>(enabled);
     }
   }
   void ClearRowsExcept(int row) override {

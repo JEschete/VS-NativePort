@@ -405,7 +405,7 @@ class Host : public Render::ImmediatePacketTarget, public CardHost {
   virtual void SetInformationBoxState(int state) = 0;
   // vs_mainmenu_setMessage with the text table's text at `offset`.
   virtual void SetInformationMessage(std::uint16_t offset) = 0;
-  // VS::Menu::saveLocationId and the room's save point.
+  // The framework State's save location and the room's save point.
   [[nodiscard]] virtual int CurrentSavePointId() = 0;
   [[nodiscard]] virtual int SaveLocationId() = 0;
   virtual void SetSaveLocationId(int id) = 0;

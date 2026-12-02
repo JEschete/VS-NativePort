@@ -439,9 +439,12 @@ struct LiveTopicFixture {
   VS::Menu::Framework::MenuMemory saved_memory =
       VS::Menu::Framework::menuMemory;
   VS::Menu::Framework::MenuRow* saved_items = VS::Menu::Framework::menuItems;
-  std::uint16_t* saved_text = VS::Menu::Framework::itemsText;
-  int saved_selected = VS::Menu::Framework::selectedRow;
-  std::uint16_t saved_count = VS::Menu::Framework::subMenuRowCount;
+  VS::Menu::Framework::TrackedItems saved_text =
+      VS::Menu::Framework::SessionItemRows();
+  int saved_selected =
+      VS::Menu::Framework::SessionState().main_menu.selected_row;
+  std::uint16_t saved_count =
+      VS::Menu::Framework::SessionState().main_menu.sub_menu_row_count;
   std::array<std::uint16_t, 516> saved_table =
       std::to_array(manual::menuTextTable);
   int saved_step = manual::topMenuState;
@@ -457,7 +460,7 @@ struct LiveTopicFixture {
 
   LiveTopicFixture() {
     VS::Menu::Framework::menuItems = workspace.rows.data();
-    VS::Menu::Framework::itemsText = nullptr;
+    VS::Menu::Framework::SessionItemRows() = {};
     VS::Menu::Framework::menuMemory = {};
     VS::Input::settings.menu_flags = 0x3FF;
     std::fill(std::begin(manual::menuTextTable),
@@ -474,9 +477,10 @@ struct LiveTopicFixture {
     VS::Input::settings = saved_settings;
     VS::Menu::Framework::menuMemory = saved_memory;
     VS::Menu::Framework::menuItems = saved_items;
-    VS::Menu::Framework::itemsText = saved_text;
-    VS::Menu::Framework::selectedRow = saved_selected;
-    VS::Menu::Framework::subMenuRowCount = saved_count;
+    VS::Menu::Framework::SessionItemRows() = saved_text;
+    VS::Menu::Framework::SessionState().main_menu.selected_row = saved_selected;
+    VS::Menu::Framework::SessionState().main_menu.sub_menu_row_count =
+        saved_count;
     std::copy(saved_table.begin(), saved_table.end(), manual::menuTextTable);
     manual::topMenuState = saved_step;
     manual::menuSelectedRow = saved_row;
@@ -484,9 +488,10 @@ struct LiveTopicFixture {
   }
 
   static void ReleaseRows() {
-    if (VS::Menu::Framework::itemsText != nullptr) {
-      VS::Core::Memory::FreeLiveFromHighEnd(VS::Menu::Framework::itemsText);
-      VS::Menu::Framework::itemsText = nullptr;
+    if (VS::Menu::Framework::SessionItemRows().items != nullptr) {
+      VS::Core::Memory::FreeLiveFromHighEnd(
+          VS::Menu::Framework::SessionItemRows().items);
+      VS::Menu::Framework::SessionItemRows() = {};
     }
   }
 };
@@ -542,7 +547,7 @@ TEST_CASE("Live topic menu lists the module's topic rows then polls",
   CHECK(VS::Menu::Framework::menuMemory.cursor_memories[5] == 5);
   CHECK(VS::Input::settings.cursor_memory ==
         fixture.saved_settings.cursor_memory);
-  REQUIRE(VS::Menu::Framework::itemsText != nullptr);
+  REQUIRE(VS::Menu::Framework::SessionItemRows().items != nullptr);
   CHECK(manual::LiveUpdateTopicMenu(0) == -1);
   CHECK(manual::topMenuState == 1);
 }
@@ -551,11 +556,11 @@ TEST_CASE("Live topic selection returns chosen and cancelled rows",
           "[manual-topics-live]") {
   LiveTopicFixture fixture;
   VS::Menu::Framework::menuMemory.cursor_memories[4] = 3;
-  VS::Menu::Framework::selectedRow = 2;
+  VS::Menu::Framework::SessionState().main_menu.selected_row = 2;
   manual::topMenuState = 1;
   CHECK(manual::LiveUpdateTopicMenu(0) == 2);
   CHECK(manual::menuSelectedRow == 2);
-  VS::Menu::Framework::selectedRow = -2;
+  VS::Menu::Framework::SessionState().main_menu.selected_row = -2;
   CHECK(manual::LiveGetSelectedTopicRow() == -2);
 }
 
@@ -568,7 +573,7 @@ TEST_CASE("Live topic menu refuses an unterminated table as a cancel",
   CHECK(manual::LiveUpdateTopicMenu(1) == -2);
   CHECK(manual::LiveTopicRefusalCount() == refusals + 1);
   CHECK(manual::topMenuState == 0);
-  CHECK(VS::Menu::Framework::itemsText == nullptr);
+  CHECK(VS::Menu::Framework::SessionItemRows().items == nullptr);
 }
 
 TEST_CASE("Live topic rows refuse strings outside the topic table",
@@ -581,7 +586,7 @@ TEST_CASE("Live topic rows refuse strings outside the topic table",
   manual::LiveSetTopicRows(1, 0, strings.data());
   manual::LiveSetTopicRows(0, 0, strings.data());
   CHECK(manual::LiveTopicRefusalCount() == refusals + 2);
-  CHECK(VS::Menu::Framework::itemsText == nullptr);
+  CHECK(VS::Menu::Framework::SessionItemRows().items == nullptr);
 }
 
 TEST_CASE("Live topic rows list strings inside the topic table",
@@ -592,7 +597,7 @@ TEST_CASE("Live topic rows list strings inside the topic table",
   const auto refusals = manual::LiveTopicRefusalCount();
   manual::LiveSetTopicRows(1, 0, strings.data());
   CHECK(manual::LiveTopicRefusalCount() == refusals);
-  CHECK(VS::Menu::Framework::itemsText != nullptr);
+  CHECK(VS::Menu::Framework::SessionItemRows().items != nullptr);
   CHECK(VS::Menu::Framework::menuMemory.cursor_memories[4] == 0);
 }
 

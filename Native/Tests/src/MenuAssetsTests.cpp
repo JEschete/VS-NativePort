@@ -17,6 +17,7 @@
 #include "Menu/Framework/Framework.hpp"
 #include "Menu/Framework/FrameworkLive.hpp"
 #include "Menu/Framework/FrameworkLiveState.hpp"
+#include "Menu/MenuSessionRestore.hpp"
 #include "Render/TexturePagesLive.hpp"
 #include "Save/MemoryCard/CardResources.hpp"
 #include "Save/MenuAssets.hpp"
@@ -526,14 +527,11 @@ namespace fw = VS::Menu::Framework;
 // any screen a failed check leaves open.
 class SavedDataExit {
  public:
-  SavedDataExit() {
-    std::memcpy(states_.data(), fw::submenuStates, states_.size());
-  }
+  SavedDataExit() = default;
   ~SavedDataExit() {
     fw::DestroyLiveMenuScreens();
-    std::memcpy(fw::submenuStates, states_.data(), states_.size());
-    fw::menuState = control_;
-    fw::backgroundFadeStep = fade_step_;
+    fw::SessionState().submenu_states = states_;
+    fw::SessionState().main_menu.background_fade_step = fade_step_;
   }
   SavedDataExit(const SavedDataExit&) = delete;
   SavedDataExit& operator=(const SavedDataExit&) = delete;
@@ -541,9 +539,10 @@ class SavedDataExit {
   SavedDataExit& operator=(SavedDataExit&&) = delete;
 
  private:
-  std::array<char, sizeof fw::submenuStates> states_{};
-  fw::LiveMenuControl control_ = fw::menuState;
-  int fade_step_ = fw::backgroundFadeStep;
+  decltype(fw::State::submenu_states) states_ =
+      fw::SessionState().submenu_states;
+  menu_session_tests::SavedMenuControl control_;
+  int fade_step_ = fw::SessionState().main_menu.background_fade_step;
 };
 }  // namespace
 
@@ -564,18 +563,20 @@ TEST_CASE("Data framework path leaves through the framework State",
   const auto run = [] {
     return fw::RunLiveSubmenu(static_cast<int>(fw::Submenu::kData), kDataState);
   };
-  fw::menuState.control.current_menu = 0;
-  fw::backgroundFadeStep = 2;
-  fw::submenuStates[kDataState] = static_cast<char>(kCloseToMenu);
+  fw::SessionState().control.current_menu = 0;
+  fw::SessionState().main_menu.background_fade_step = 2;
+  fw::SessionState().submenu_states[kDataState] =
+      static_cast<char>(kCloseToMenu);
 
   REQUIRE(run() == 0);
-  REQUIRE(fw::submenuStates[kDataState] == static_cast<char>(kFadeToMenu));
+  REQUIRE(fw::SessionState().submenu_states[kDataState] ==
+          static_cast<char>(kFadeToMenu));
   REQUIRE(run() == 0);
-  CHECK(fw::menuState.control.current_menu == 0);
+  CHECK(fw::SessionState().control.current_menu == 0);
   CHECK(LiveMenuAssetPhase() == MenuAssetPhase::kReady);
-  fw::backgroundFadeStep = 0;
+  fw::SessionState().main_menu.background_fade_step = 0;
   CHECK(run() == 1);
-  CHECK(fw::menuState.control.current_menu == kMainMenu);
-  CHECK(fw::submenuStates[kDataState] == 0);
+  CHECK(fw::SessionState().control.current_menu == kMainMenu);
+  CHECK(fw::SessionState().submenu_states[kDataState] == 0);
   CheckViewsCleared();
 }

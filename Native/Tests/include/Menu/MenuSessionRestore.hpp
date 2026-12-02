@@ -1,0 +1,50 @@
+#pragma once
+
+#include "Content/DiscQueue.hpp"
+#include "Menu/Framework/Framework.hpp"
+#include "Menu/Framework/FrameworkLiveState.hpp"
+
+namespace menu_session_tests {
+
+// Restores the session's menu control and its menu overlay read.
+class SavedMenuControl {
+ public:
+  SavedMenuControl() = default;
+  SavedMenuControl(const SavedMenuControl&) = delete;
+  SavedMenuControl& operator=(const SavedMenuControl&) = delete;
+  ~SavedMenuControl() {
+    VS::Menu::Framework::SessionState().control = control_;
+    VS::Menu::Framework::MenuOverlayRequest() = request_;
+  }
+
+ private:
+  VS::Menu::Framework::MenuControl control_ =
+      VS::Menu::Framework::SessionState().control;
+  VS::Content::DiscQueueSlot* request_ =
+      VS::Menu::Framework::MenuOverlayRequest();
+};
+
+// Restores the session's State and its menu overlay read.
+class SavedMenuState {
+ public:
+  SavedMenuState() = default;
+  SavedMenuState(const SavedMenuState&) = delete;
+  SavedMenuState& operator=(const SavedMenuState&) = delete;
+  ~SavedMenuState() {
+    VS::Menu::Framework::SessionState() = state_;
+    VS::Menu::Framework::MenuOverlayRequest() = request_;
+  }
+
+ private:
+  VS::Menu::Framework::State state_ = VS::Menu::Framework::SessionState();
+  VS::Content::DiscQueueSlot* request_ =
+      VS::Menu::Framework::MenuOverlayRequest();
+};
+
+// Closes the session's menu control and forgets its menu overlay read.
+inline void ClearMenuControl() {
+  VS::Menu::Framework::SessionState().control = {};
+  VS::Menu::Framework::MenuOverlayRequest() = nullptr;
+}
+
+}  // namespace menu_session_tests

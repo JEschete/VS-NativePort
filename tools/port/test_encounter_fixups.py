@@ -4004,7 +4004,8 @@ int func_800F9800(void) {
         self.assertIn("}else{slot=VS::Content::CompleteLiveRefusedDiscRequest(", session)
         menu = (root / r"Native\Game\src\Menu\Framework\FrameworkLive.cpp").read_text(encoding="utf-8")
         menu = "".join(menu.split())
-        self.assertIn("VS::Content::DiscQueueSlot*&request=menuState.cd_queue;", menu)
+        self.assertIn("VS::Content::DiscQueueSlot*&request=overlayRequest;", menu)
+        self.assertNotIn("LiveCallOut", menu)
         self.assertIn("request=VS::Content::AllocateLiveDiscRequest(&file);"
                       "if(request!=nullptr){VS::Content::EnqueueLiveDiscRequest(request,", menu)
         self.assertIn("}else{request=VS::Content::CompleteLiveRefusedDiscRequest(", menu)
@@ -4049,7 +4050,7 @@ int func_800F9800(void) {
         )
         self.assertIn(
             "Framework::MenuControl&control=framework_!=nullptr?framework_->state.control"
-            ":VS::Menu::Framework::menuState.control;",
+            ":VS::Menu::Framework::SessionState().control;",
             container,
         )
         self.assertNotIn("CallOutScope", container)
@@ -4064,10 +4065,10 @@ int func_800F9800(void) {
         setup = "".join((root / r"Native\Game\src\Menu\Setup\SetupLive.cpp").read_text(encoding="utf-8").split())
         self.assertIn(
             "Framework::MenuControl&Control(){returnframework_!=nullptr?framework_->state.control"
-            ":VS::Menu::Framework::menuState.control;}",
+            ":VS::Menu::Framework::SessionState().control;}",
             setup,
         )
-        self.assertIn("constFramework::LiveCallOutcall_out(framework_);", setup)
+        self.assertNotIn("LiveCallOut", setup)
         self.assertNotIn("CallOutScope", setup)
         self.assertIn(
             "std::uint8_tstep=SubmenuStep(state_index);constintresult="

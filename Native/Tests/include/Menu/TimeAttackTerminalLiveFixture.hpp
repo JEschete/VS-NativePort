@@ -14,6 +14,7 @@
 #include "Menu/Framework/FrameworkLiveState.hpp"
 #include "Menu/Framework/OwnedScreensLive.hpp"
 #include "Menu/GameClearLifecycleLiveFixture.hpp"
+#include "Menu/MenuSessionRestore.hpp"
 #include "Menu/Results/ResultsScreenLive.hpp"
 #include "Menu/Results/TimeAttack.hpp"
 #include "Menu/Results/TimeAttackTerminal.hpp"
@@ -173,7 +174,7 @@ struct ScreensTeardown {
 // stays idle; production cleanup reaches only the framework's.
 class OwnedResultsFixture : public TimeAttackFixture {
  private:
-  game_clear_live_tests::SavedGlobals<fw::submenuStates> saved_states_;
+  menu_session_tests::SavedMenuState saved_states_;
   ScreensTeardown teardown_;
 
  public:
@@ -186,10 +187,12 @@ class OwnedResultsFixture : public TimeAttackFixture {
   }
 
   int Frame() {
-    fw::submenuStates[kResultsScreen] = static_cast<char>(phase);
+    fw::SessionState().submenu_states[kResultsScreen] =
+        static_cast<char>(phase);
     const int result = fw::RunLiveSubmenu(
         static_cast<int>(fw::Submenu::kResults), kResultsScreen);
-    phase = static_cast<std::uint8_t>(fw::submenuStates[kResultsScreen]);
+    phase = static_cast<std::uint8_t>(
+        fw::SessionState().submenu_states[kResultsScreen]);
     return result;
   }
 

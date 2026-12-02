@@ -24,6 +24,7 @@
 #include "Menu/MagicCostsLive.hpp"
 #include "Menu/MagicMenusLive.hpp"
 #include "Menu/MagicTerminalLive.hpp"
+#include "Menu/MenuSessionRestore.hpp"
 #include "Menu/OverlayLoadFixture.hpp"
 #include "Render/UiPacketsLive.hpp"
 #include "State/StateFlags.hpp"
@@ -66,18 +67,21 @@ struct MagicLiveFixture : equipment_detail_tests::LiveFixture {
       VS::State::stateFlags};
   ValueRestore<decltype(VS::Input::settings)> saved_settings{
       VS::Input::settings};
-  ValueRestore<decltype(VS::Menu::Framework::menuState)> saved_control{
-      VS::Menu::Framework::menuState};
-  ValueRestore<decltype(VS::Menu::Framework::actionSelection)> saved_action{
-      VS::Menu::Framework::actionSelection};
-  ValueRestore<decltype(VS::Menu::Framework::shortcutInvoked)> saved_shortcut{
-      VS::Menu::Framework::shortcutInvoked};
-  ValueRestore<decltype(VS::Menu::Framework::itemsText)> saved_items{
-      VS::Menu::Framework::itemsText};
-  ValueRestore<decltype(VS::Menu::Framework::displayActionCost)> saved_cost{
-      VS::Menu::Framework::displayActionCost};
-  ValueRestore<decltype(VS::Menu::Framework::actionRestrictions)>
-      saved_restrictions{VS::Menu::Framework::actionRestrictions};
+  menu_session_tests::SavedMenuControl saved_control;
+  ValueRestore<decltype(VS::Menu::Framework::SessionState().action_selection)>
+      saved_action{VS::Menu::Framework::SessionState().action_selection};
+  ValueRestore<decltype(VS::Menu::Framework::SessionState().shortcut_invoked)>
+      saved_shortcut{VS::Menu::Framework::SessionState().shortcut_invoked};
+  ValueRestore<VS::Menu::Framework::TrackedItems> saved_items{
+      VS::Menu::Framework::SessionItemRows()};
+  ValueRestore<decltype(VS::Menu::Framework::SessionState()
+                            .main_menu.display_action_cost)>
+      saved_cost{
+          VS::Menu::Framework::SessionState().main_menu.display_action_cost};
+  ValueRestore<
+      decltype(VS::Menu::Framework::SessionState().action_restrictions)>
+      saved_restrictions{
+          VS::Menu::Framework::SessionState().action_restrictions};
   ArrayRestore<ActionDefinition, std::size(VS::Battle::actionDefinitions)>
       saved_actions{VS::Battle::actionDefinitions.data()};
   ArrayRestore<std::uint16_t, std::size(magic::magicStrings)> saved_magic{
@@ -108,11 +112,11 @@ struct MagicLiveFixture : equipment_detail_tests::LiveFixture {
     stats.current_mp = 500;
     VS::State::stateFlags = {};
     VS::Input::settings.cursor_memory = 0;
-    VS::Menu::Framework::menuState = {};
-    VS::Menu::Framework::actionSelection = {};
-    VS::Menu::Framework::shortcutInvoked = 0;
+    menu_session_tests::ClearMenuControl();
+    VS::Menu::Framework::SessionState().action_selection = {};
+    VS::Menu::Framework::SessionState().shortcut_invoked = 0;
     VS::Menu::Framework::menuMemory = {};
-    VS::Menu::Framework::actionRestrictions = 0;
+    VS::Menu::Framework::SessionState().action_restrictions = 0;
     std::ranges::fill(VS::Battle::actionDefinitions, ActionDefinition{});
     InitializeStrings();
     InitializeSpells();
@@ -151,31 +155,34 @@ struct MagicLiveFixture : equipment_detail_tests::LiveFixture {
     }
   }
   void CloseList() {
-    if (VS::Menu::Framework::itemsText != nullptr) {
+    if (VS::Menu::Framework::SessionItemRows().items != nullptr) {
       static_cast<void>(framework::CloseLiveRowsAndRememberCursor());
     }
     framework::ClearLiveMenuExcept(framework::kNoRow);
   }
   void OpenSchool(std::size_t school) {
-    VS::Menu::Framework::submenuStates[0] = static_cast<char>(6 + school * 2);
+    VS::Menu::Framework::SessionState().submenu_states[0] =
+        static_cast<char>(6 + school * 2);
     REQUIRE(RunFrameworkMagicFrame() == 0);
     IdleRows();
     REQUIRE(RunFrameworkMagicFrame() == 0);
-    REQUIRE(VS::Menu::Framework::subMenuRowCount == 1);
+    REQUIRE(VS::Menu::Framework::SessionState().main_menu.sub_menu_row_count ==
+            1);
     IdleRows();
   }
   void CheckSchoolRow(std::size_t school, int flags) const {
     const auto item = FirstItem();
-    CHECK(VS::Menu::Framework::subMenuRowCount == 1);
+    CHECK(VS::Menu::Framework::SessionState().main_menu.sub_menu_row_count ==
+          1);
     CHECK(item.flags == flags);
     CHECK(item.name[0] == (school == 0 ? 1 : 2));
   }
   void EnterRanks() {
     VS::Battle::actionDefinitions[kActions[0] + 1].unlocked = 1;
-    VS::Menu::Framework::submenuStates[0] = 7;
+    VS::Menu::Framework::SessionState().submenu_states[0] = 7;
     REQUIRE(RunFrameworkMagicFrame() == 0);
     IdleRows();
-    VS::Menu::Framework::selectedRow = 0;
+    VS::Menu::Framework::SessionState().main_menu.selected_row = 0;
     static_cast<void>(framework::CloseLiveRowsAndRememberCursor());
     REQUIRE(RunFrameworkMagicFrame() == 0);
     IdleRows();
@@ -238,7 +245,7 @@ int RunFrameworkMagicFrame() {
 }
 
 int ConfirmFirstMagicRow(MagicLiveFixture& fixture) {
-  VS::Menu::Framework::selectedRow = 0;
+  VS::Menu::Framework::SessionState().main_menu.selected_row = 0;
   static_cast<void>(framework::CloseLiveRowsAndRememberCursor());
   int result = 0;
   for (int frame = 0; frame < 8 && result == 0; ++frame) {
@@ -249,29 +256,32 @@ int ConfirmFirstMagicRow(MagicLiveFixture& fixture) {
 }
 
 void ResumeMagicAfterAction() {
-  VS::Menu::Framework::submenuStates[0] = std::bit_cast<char>(
-      VS::Menu::Framework::menuState.control.execute_ability_type);
-  VS::Menu::Framework::menuState.control.current_menu =
-      VS::Menu::Framework::menuState.control.return_state;
+  VS::Menu::Framework::SessionState().submenu_states[0] = std::bit_cast<char>(
+      VS::Menu::Framework::SessionState().control.execute_ability_type);
+  VS::Menu::Framework::SessionState().control.current_menu =
+      VS::Menu::Framework::SessionState().control.return_state;
 }
 
 void CheckMagicActionSelection() {
-  CHECK(VS::Menu::Framework::actionSelection.execute_ability == kActions[0]);
-  CHECK(VS::Menu::Framework::actionSelection.selection_kind == 7);
-  CHECK(VS::Menu::Framework::menuState.control.current_menu == 1);
-  CHECK(VS::Menu::Framework::menuState.control.return_state == 0);
-  CHECK(VS::Menu::Framework::menuState.control.execute_ability_type == 6);
-  CHECK(VS::Menu::Framework::submenuStates[0] == 0);
+  CHECK(VS::Menu::Framework::SessionState().action_selection.execute_ability ==
+        kActions[0]);
+  CHECK(VS::Menu::Framework::SessionState().action_selection.selection_kind ==
+        7);
+  CHECK(VS::Menu::Framework::SessionState().control.current_menu == 1);
+  CHECK(VS::Menu::Framework::SessionState().control.return_state == 0);
+  CHECK(VS::Menu::Framework::SessionState().control.execute_ability_type == 6);
+  CHECK(VS::Menu::Framework::SessionState().submenu_states[0] == 0);
 }
 
 // Framework frames open the Warlock ranks until both learned ranks count.
 void EnterFrameworkRanks(MagicLiveFixture& fixture) {
   VS::Battle::actionDefinitions[kActions[0] + 1].unlocked = 1;
-  VS::Menu::Framework::submenuStates[0] = 7;
+  VS::Menu::Framework::SessionState().submenu_states[0] = 7;
   REQUIRE(RunFrameworkMagicFrame() == 0);
   fixture.IdleRows();
-  REQUIRE(VS::Menu::Framework::subMenuRowCount == 1);
-  VS::Menu::Framework::selectedRow = 0;
+  REQUIRE(VS::Menu::Framework::SessionState().main_menu.sub_menu_row_count ==
+          1);
+  VS::Menu::Framework::SessionState().main_menu.selected_row = 0;
   static_cast<void>(framework::CloseLiveRowsAndRememberCursor());
   REQUIRE(RunFrameworkMagicFrame() == 0);
   fixture.IdleRows();
@@ -305,7 +315,7 @@ TEST_CASE("Magic framework opens populated restricted school rows",
   MagicLiveFixture fixture;
   const std::size_t school = GENERATE(0U, 1U, 2U, 3U);
   const auto refusals = magic::RefusedMagicMenuCount();
-  VS::Menu::Framework::actionRestrictions = 7;
+  VS::Menu::Framework::SessionState().action_restrictions = 7;
   fixture.OpenSchool(school);
   fixture.CheckSchoolRow(school, 1);
   CHECK(VS::Input::settings.cursor_memory == 0);
@@ -316,33 +326,34 @@ TEST_CASE("Magic framework path owns its step outside the submenu byte",
           "[magic-terminal-live][menu-screen]") {
   MagicLiveFixture fixture;
   constexpr int kStateIndex = 0;
-  VS::Menu::Framework::submenuStates[kStateIndex] = 3;
+  VS::Menu::Framework::SessionState().submenu_states[kStateIndex] = 3;
 
   CHECK(framework::RunLiveSubmenu(static_cast<int>(framework::Submenu::kMagic),
                                   kStateIndex) == 0);
-  CHECK(VS::Menu::Framework::submenuStates[kStateIndex] == 3);
-  CHECK(VS::Menu::Framework::subMenuRowCount == 4);
+  CHECK(VS::Menu::Framework::SessionState().submenu_states[kStateIndex] == 3);
+  CHECK(VS::Menu::Framework::SessionState().main_menu.sub_menu_row_count == 4);
 
-  VS::Menu::Framework::submenuStates[kStateIndex] = 15;
+  VS::Menu::Framework::SessionState().submenu_states[kStateIndex] = 15;
   CHECK(framework::RunLiveSubmenu(static_cast<int>(framework::Submenu::kMagic),
                                   kStateIndex) == 0);
-  CHECK(VS::Menu::Framework::submenuStates[kStateIndex] == 15);
-  CHECK(VS::Menu::Framework::subMenuRowCount == 4);
+  CHECK(VS::Menu::Framework::SessionState().submenu_states[kStateIndex] == 15);
+  CHECK(VS::Menu::Framework::SessionState().main_menu.sub_menu_row_count == 4);
 }
 
 TEST_CASE("Magic action exit applies the framework resume contract",
           "[magic-terminal-live][menu-screen]") {
   MagicLiveFixture fixture;
-  VS::Menu::Framework::submenuStates[0] = 7;
+  VS::Menu::Framework::SessionState().submenu_states[0] = 7;
 
   REQUIRE(RunFrameworkMagicFrame() == 0);
-  REQUIRE(VS::Menu::Framework::subMenuRowCount == 1);
+  REQUIRE(VS::Menu::Framework::SessionState().main_menu.sub_menu_row_count ==
+          1);
   CHECK(ConfirmFirstMagicRow(fixture) == 1);
   CheckMagicActionSelection();
 
   ResumeMagicAfterAction();
   CHECK(RunFrameworkMagicFrame() == 0);
-  CHECK(VS::Menu::Framework::subMenuRowCount == 1);
+  CHECK(VS::Menu::Framework::SessionState().main_menu.sub_menu_row_count == 1);
   fixture.IdleRows();
   CHECK(RunFrameworkMagicFrame() == 0);
   CHECK(fixture.FirstItem().name[0] == 1);
@@ -359,7 +370,7 @@ TEST_CASE("MENU0 completion and cold sessions restart every school owner",
         3, {Locate("MENU/MENU2.PRG").lba, Locate("MENU/MENU2.PRG").size});
     REQUIRE(other.Complete() == 1);
   }
-  CHECK(VS::Menu::Framework::subMenuRowCount == 1);
+  CHECK(VS::Menu::Framework::SessionState().main_menu.sub_menu_row_count == 1);
   framework::LiveMenuCursorMemory()[kRetainedCursor] = 3;
   fixture.ResetThroughBoundary(cold);
   fixture.OpenSchool(school);
@@ -374,14 +385,15 @@ TEST_CASE("MENU0 completion and cold sessions also restore teleport ownership",
   const bool cold = GENERATE(false, true);
   VS::State::stateFlags.teleportation_state = 1;
   VS::State::stateFlags.save_point_states[kSavePoint] = 1;
-  VS::Menu::Framework::submenuStates[0] = 14;
+  VS::Menu::Framework::SessionState().submenu_states[0] = 14;
   REQUIRE(RunFrameworkMagicFrame() == 0);
   fixture.IdleRows();
   fixture.ResetThroughBoundary(cold);
-  VS::Menu::Framework::submenuStates[0] = 14;
+  VS::Menu::Framework::SessionState().submenu_states[0] = 14;
   REQUIRE(RunFrameworkMagicFrame() == 0);
-  CHECK(VS::Menu::Framework::subMenuRowCount == 1);
-  CHECK(VS::Core::Memory::LivePayloadCapacity(VS::Menu::Framework::itemsText)
+  CHECK(VS::Menu::Framework::SessionState().main_menu.sub_menu_row_count == 1);
+  CHECK(VS::Core::Memory::LivePayloadCapacity(
+            VS::Menu::Framework::SessionItemRows().items)
             .has_value());
   CHECK(VS::State::stateFlags.save_point_states[kSavePoint] == 1);
 }
@@ -399,7 +411,7 @@ TEST_CASE("owned teleport update uses its screen state",
   REQUIRE(magic::UpdateOwnedTeleportMenuLive(0, first) == 0);
   CHECK(first.step == magic::TeleportStep::kHandleInput);
   CHECK(second.step == magic::TeleportStep::kInit);
-  CHECK(VS::Menu::Framework::subMenuRowCount == 1);
+  CHECK(VS::Menu::Framework::SessionState().main_menu.sub_menu_row_count == 1);
 }
 
 TEST_CASE("Magic framework teleport uses the typed menu context",
@@ -408,11 +420,11 @@ TEST_CASE("Magic framework teleport uses the typed menu context",
   const auto refusals = magic::RefusedMagicMenuCount();
   VS::State::stateFlags.teleportation_state = 1;
   VS::State::stateFlags.save_point_states[kSavePoint] = 1;
-  VS::Menu::Framework::submenuStates[0] = 14;
+  VS::Menu::Framework::SessionState().submenu_states[0] = 14;
 
   REQUIRE(framework::RunLiveSubmenu(
               static_cast<int>(framework::Submenu::kMagic), 0) == 0);
-  CHECK(VS::Menu::Framework::subMenuRowCount == 1);
+  CHECK(VS::Menu::Framework::SessionState().main_menu.sub_menu_row_count == 1);
   fixture.IdleRows();
   const int result = ConfirmFirstMagicRow(fixture);
   const auto& save_point = magic::OriginalSavePoints()[kSavePoint];
@@ -420,15 +432,16 @@ TEST_CASE("Magic framework teleport uses the typed menu context",
       kSavePoint, VS::Field::LiveCurrentRoomId(), magic::OriginalSavePoints());
   REQUIRE(cost.has_value());
   CHECK(result == 1);
-  CHECK(VS::Menu::Framework::actionSelection.execute_ability ==
+  CHECK(VS::Menu::Framework::SessionState().action_selection.execute_ability ==
         magic::PackTeleportDestination(
             {.save_point = 0,
              .location = save_point.location,
              .tile_x = save_point.tile_x,
              .tile_z = save_point.tile_z,
              .mp_cost = static_cast<std::uint16_t>(*cost)}));
-  CHECK(VS::Menu::Framework::actionSelection.selection_kind == 10);
-  CHECK(VS::Menu::Framework::submenuStates[0] == 0);
+  CHECK(VS::Menu::Framework::SessionState().action_selection.selection_kind ==
+        10);
+  CHECK(VS::Menu::Framework::SessionState().submenu_states[0] == 0);
   CHECK(magic::RefusedMagicMenuCount() == refusals);
 }
 

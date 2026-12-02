@@ -11,8 +11,8 @@
 // Binds the menu framework (Framework.hpp) to its variables
 // (FrameworkLiveState.hpp), the frame ordering tables, the disc queue, the text
 // boxes, the battle interface and the submenus, in the shapes the copied
-// menus and the battle flow call. Each entry runs the typed function over the
-// live State and writes the State back before it returns.
+// menus and the battle flow call. Each entry runs the typed function on the
+// session's State (SessionState()).
 namespace VS::Menu::Framework {
 struct ActionSelection;
 enum class AshleyRenderMode : std::int32_t;
@@ -21,25 +21,6 @@ struct Context;
 struct MenuRow;
 struct RowPlacement;
 struct RowText;
-
-// Around one call from a screen that runs on the framework context into copied
-// code that reads or writes the live variables (or enters a Live entry): the
-// State is stored into them before the call and loaded back after it. Without
-// a context, for another State, or while the live variables are already
-// current, it does nothing.
-class LiveCallOut {
- public:
-  explicit LiveCallOut(const Context* context);
-  ~LiveCallOut();
-  LiveCallOut(const LiveCallOut&) = delete;
-  LiveCallOut& operator=(const LiveCallOut&) = delete;
-  LiveCallOut(LiveCallOut&&) = delete;
-  LiveCallOut& operator=(LiveCallOut&&) = delete;
-
- private:
-  bool active_ = false;
-  bool previous_ = false;
-};
 
 // The live pad state (Input/ControllerLiveState.hpp) in the menus' shape.
 [[nodiscard]] Buttons LiveButtons();

@@ -124,7 +124,8 @@ std::optional<EncounterRouletteState> InspectRoulette(int menu) {
       owned != nullptr ? owned->record.screen
                        : VS::Menu::Results::GameClearScreen{};
   return EncounterRouletteState{
-      .entry_phase = VS::Menu::Framework::submenuStates[kResultsMenu],
+      .entry_phase =
+          VS::Menu::Framework::SessionState().submenu_states[kResultsMenu],
       .screen_state = screen.phase,
       .timer = screen.timer,
       .animation = screen.reel.speed,
@@ -815,7 +816,7 @@ std::expected<EncounterAdjustmentResult, std::string> AdjustEncounterPlayer(
   constexpr int kFieldControl = 1;
   if (VS::Field::controlMode != kFieldControl ||
       VS::Battle::actionFlowMode != 0 ||
-      VS::Menu::Framework::menuState.control.current_menu !=
+      VS::Menu::Framework::SessionState().control.current_menu !=
           VS::Menu::Framework::kMenuClosed) {
     return reject("RETURN TO IDLE FIELD BEFORE ADJUSTING ASHLEY");
   }
@@ -903,9 +904,9 @@ EncounterState InspectGameplay() {
   state.game_over = VS::State::stateFlags.game_over != 0;
   state.field_rendering_enabled =
       VS::Field::LiveRoomRenderState().field_rendering_enabled;
-  state.menu_state = VS::Menu::Framework::menuState.control.current_menu;
+  state.menu_state = VS::Menu::Framework::SessionState().control.current_menu;
   if (state.menu_state != VS::Menu::Framework::kMenuClosed &&
-      VS::Menu::Framework::itemsText != nullptr) {
+      VS::Menu::Framework::SessionItemRows().items != nullptr) {
     state.menu_highlighted_row = VS::Menu::Framework::LiveHighlightedRow();
   }
   state.roulette = InspectRoulette(state.menu_state);

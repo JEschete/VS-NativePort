@@ -26,6 +26,7 @@
 #include "Menu/EquipmentDetailControllersLiveFixture.hpp"
 #include "Menu/Framework/FrameworkLive.hpp"
 #include "Menu/Framework/OwnedScreensLive.hpp"
+#include "Menu/MenuSessionRestore.hpp"
 #include "Menu/OverlayLoadFixture.hpp"
 #include "Menu/UnlockNotificationsLiveFixture.hpp"
 #include "State/Progress.hpp"
@@ -78,17 +79,18 @@ struct LiveFoundationFixture : equipment_detail_tests::LiveFixture {
       saved_ability_text{abilities::battleAbilityStrings};
   ArrayRestore<std::uint16_t, std::size(abilities::battleAbilityMenuStrings)>
       saved_menu_text{abilities::battleAbilityMenuStrings};
-  ValueRestore<decltype(framework::textHeaders)> saved_headers{
-      framework::textHeaders};
-  ValueRestore<char> saved_cost_display{framework::displayActionCost};
-  ValueRestore<std::uint16_t*> saved_items{framework::itemsText};
+  ValueRestore<decltype(framework::SessionState().text_headers)> saved_headers{
+      framework::SessionState().text_headers};
+  ValueRestore<std::uint8_t> saved_cost_display{
+      framework::SessionState().main_menu.display_action_cost};
+  ValueRestore<VS::Menu::Framework::TrackedItems> saved_items{
+      framework::SessionItemRows()};
   ValueRestore<int*> saved_types{framework::rowTypeBuf};
-  ArrayRestore<char, std::size(framework::submenuStates)> saved_states{
-      framework::submenuStates};
-  ValueRestore<decltype(framework::shortcutInvoked)> saved_shortcut{
-      framework::shortcutInvoked};
-  ValueRestore<decltype(framework::menuState)> saved_control{
-      framework::menuState};
+  ValueRestore<decltype(VS::Menu::Framework::State::submenu_states)>
+      saved_states{framework::SessionState().submenu_states};
+  ValueRestore<decltype(framework::SessionState().shortcut_invoked)>
+      saved_shortcut{framework::SessionState().shortcut_invoked};
+  menu_session_tests::SavedMenuControl saved_control;
   std::array<int, framework::kRowTypeCount> types{};
   VS::Battle::Actor actor{};
 
@@ -101,9 +103,9 @@ struct LiveFoundationFixture : equipment_detail_tests::LiveFixture {
     VS::State::artsStatus.kills.total_kills = 65535;
     VS::Input::settings.cursor_memory = 0;
     framework::menuMemory = {};
-    framework::itemsText = nullptr;
+    framework::SessionItemRows() = {};
     framework::rowTypeBuf = types.data();
-    std::ranges::fill(framework::submenuStates, char{0});
+    framework::SessionState().submenu_states.fill(0);
     std::ranges::fill(VS::Battle::actionDefinitions, ActionDefinition{});
     std::ranges::fill(abilities::battleAbilityStrings, std::uint16_t{0xE7E7});
     std::fill_n(abilities::battleAbilityStrings, 34, std::uint16_t{64});
@@ -120,7 +122,7 @@ struct LiveFoundationFixture : equipment_detail_tests::LiveFixture {
   LiveFoundationFixture& operator=(const LiveFoundationFixture&) = delete;
   ~LiveFoundationFixture() {
     framework::DestroyLiveMenuScreens();
-    if (framework::itemsText != nullptr) {
+    if (framework::SessionItemRows().items != nullptr) {
       static_cast<void>(framework::CloseLiveRowsAndRememberCursor());
     }
     framework::ClearLiveMenuExcept(framework::kNoRow);
@@ -135,7 +137,7 @@ struct LiveTerminalFixture : LiveFoundationFixture {
 
   LiveTerminalFixture() {
     framework::ResetLiveMainMenuStatics();
-    framework::shortcutInvoked = 0;
+    framework::SessionState().shortcut_invoked = 0;
     std::ranges::fill(VS::Battle::chainAbilityActionIds, char{0});
     std::ranges::fill(VS::Battle::defenseAbilityActionIds, char{0});
     VS::Battle::chainAbilityActionIds[0] = kAction;
@@ -160,10 +162,11 @@ struct LiveTerminalFixture : LiveFoundationFixture {
   }
   // Shows the categories, then picks one as the framework's row close does.
   void SelectCategory(int row) {
-    framework::submenuStates[kAbilitiesState] = kCategoriesPhase;
+    framework::SessionState().submenu_states[kAbilitiesState] =
+        kCategoriesPhase;
     REQUIRE(RunAbilities() == 0);
     IdleRows();
-    framework::selectedRow = row;
+    framework::SessionState().main_menu.selected_row = row;
     static_cast<void>(framework::CloseLiveRowsAndRememberCursor());
   }
   // Runs frames, with every row settled, until the screen satisfies `done`.
@@ -199,17 +202,18 @@ struct LiveTerminalFixture : LiveFoundationFixture {
           return state.ability_rows.menu_state == kAssignmentsState;
         });
     if (assignments == nullptr || RunAbilities() != 0) return {};
-    return {HeaderText(framework::textHeaders[0]),
-            HeaderText(framework::textHeaders[1])};
+    return {HeaderText(framework::SessionState().text_headers[0]),
+            HeaderText(framework::SessionState().text_headers[1])};
   }
 };
 
 // Opens the chain list from the main menu's Battle Abilities entry and runs
 // it to its assignments, as the player does.
 bool OpenAssignmentsFromMainMenu(LiveTerminalFixture& fixture) {
-  framework::shortcutInvoked = 0;
-  framework::submenuStates[kMainMenuAbilities] = kCategoriesPhase;
-  framework::menuState.control.current_menu = kMainMenuAbilities;
+  framework::SessionState().shortcut_invoked = 0;
+  framework::SessionState().submenu_states[kMainMenuAbilities] =
+      kCategoriesPhase;
+  framework::SessionState().control.current_menu = kMainMenuAbilities;
   const auto run = [] {
     return framework::RunLiveSubmenu(
         static_cast<int>(framework::Submenu::kBattleAbilities),
@@ -217,14 +221,14 @@ bool OpenAssignmentsFromMainMenu(LiveTerminalFixture& fixture) {
   };
   if (run() != 0) return false;
   fixture.IdleRows();
-  framework::selectedRow = 0;
+  framework::SessionState().main_menu.selected_row = 0;
   static_cast<void>(framework::CloseLiveRowsAndRememberCursor());
   constexpr int kFramesToAssignments = 4;
   for (int frame = 0; frame < kFramesToAssignments; ++frame) {
     fixture.IdleRows();
     if (run() != 0) return false;
   }
-  return framework::submenuStates[kMainMenuAbilities] == 6;
+  return framework::SessionState().submenu_states[kMainMenuAbilities] == 6;
 }
 }  // namespace
 
@@ -303,19 +307,19 @@ TEST_CASE("A cold session ends the ability screen and keeps mapped abilities",
   CHECK(framework::LiveBattleAbilitiesScreen() == nullptr);
   CHECK(VS::Input::settings.mapped_chain_abilities[0] == kAction);
   // The rows lived on the heap the session replaced.
-  framework::itemsText = nullptr;
+  framework::SessionItemRows() = {};
 }
 
 TEST_CASE("Framework submenu opens and owns the ability screen",
           "[battle-ability-terminal-live][menu-screen]") {
   const LiveTerminalFixture fixture;
   CHECK(framework::LiveBattleAbilitiesScreen() == nullptr);
-  framework::submenuStates[kAbilitiesState] = kCategoriesPhase;
+  framework::SessionState().submenu_states[kAbilitiesState] = kCategoriesPhase;
 
   REQUIRE(LiveTerminalFixture::RunAbilities() == 0);
-  CHECK(framework::submenuStates[kAbilitiesState] == 5);
-  CHECK(framework::subMenuRowCount == 2);
-  CHECK(framework::itemsText != nullptr);
+  CHECK(framework::SessionState().submenu_states[kAbilitiesState] == 5);
+  CHECK(framework::SessionState().main_menu.sub_menu_row_count == 2);
+  CHECK(framework::SessionItemRows().items != nullptr);
   CHECK(framework::LiveBattleAbilitiesScreen() != nullptr);
 }
 
@@ -325,10 +329,10 @@ TEST_CASE("Framework submenu exits back to battle and ends the screen",
   fixture.SelectCategory(-3);
   CHECK(framework::LiveSelectedRow() == -3);
   REQUIRE(LiveTerminalFixture::RunAbilities() == 0);
-  CHECK(framework::submenuStates[kAbilitiesState] == 9);
+  CHECK(framework::SessionState().submenu_states[kAbilitiesState] == 9);
   REQUIRE(LiveTerminalFixture::RunAbilities() == 1);
-  CHECK(framework::submenuStates[kAbilitiesState] == 0);
-  CHECK(framework::menuState.control.current_menu == 3);
+  CHECK(framework::SessionState().submenu_states[kAbilitiesState] == 0);
+  CHECK(framework::SessionState().control.current_menu == 3);
   CHECK(framework::LiveBattleAbilitiesScreen() == nullptr);
 }
 
@@ -340,10 +344,10 @@ TEST_CASE("Framework ability submenu reenters after exit",
   REQUIRE(LiveTerminalFixture::RunAbilities() == 1);
   REQUIRE(framework::LiveBattleAbilitiesScreen() == nullptr);
 
-  framework::submenuStates[kAbilitiesState] = kCategoriesPhase;
+  framework::SessionState().submenu_states[kAbilitiesState] = kCategoriesPhase;
   REQUIRE(LiveTerminalFixture::RunAbilities() == 0);
-  CHECK(framework::submenuStates[kAbilitiesState] == 5);
-  CHECK(framework::subMenuRowCount == 2);
+  CHECK(framework::SessionState().submenu_states[kAbilitiesState] == 5);
+  CHECK(framework::SessionState().main_menu.sub_menu_row_count == 2);
   CHECK(framework::LiveBattleAbilitiesScreen() != nullptr);
 }
 
@@ -354,7 +358,7 @@ TEST_CASE("Owned ability screen retains its nested list state",
   REQUIRE(framework::LiveSelectedRow() == 0);
 
   REQUIRE(LiveTerminalFixture::RunAbilities() == 0);
-  CHECK(framework::submenuStates[kAbilitiesState] == 6);
+  CHECK(framework::SessionState().submenu_states[kAbilitiesState] == 6);
 }
 
 TEST_CASE("Player observation reads the owned ability assignment state",

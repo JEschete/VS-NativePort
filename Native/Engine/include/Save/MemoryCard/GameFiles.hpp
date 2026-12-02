@@ -338,7 +338,7 @@ class SaveStateHost {
   virtual std::uint8_t SaveLocation() = 0;
   // vs_battle_getMapCompletion, stored as the statistics' one byte.
   virtual std::uint8_t MapCompletion() = 0;
-  // VS::Menu::Framework::actionRestrictions & 0x400: a container save keeps the
+  // Framework State::action_restrictions & 0x400: a container save keeps the
   // container data of a first save.
   virtual bool KeepsContainerData() = 0;
   // The keystream that draws the slot identity, the cipher key and the

@@ -43,6 +43,7 @@
 #include "Menu/Inventory/Inventory.hpp"
 #include "Menu/Inventory/InventoryTerminalLive.hpp"
 #include "Menu/Inventory/ItemList.hpp"
+#include "Menu/MenuSessionRestore.hpp"
 #include "Menu/OptionsLive.hpp"
 #include "Menu/OptionsLiveState.hpp"
 #include "Menu/OverlayLoadFixture.hpp"
@@ -68,16 +69,24 @@ struct CursorFixture {
   VS::Menu::Framework::MenuMemory saved_memory =
       VS::Menu::Framework::menuMemory;
   VS::Menu::Framework::MenuRow* saved_items = VS::Menu::Framework::menuItems;
-  std::uint16_t* saved_text = VS::Menu::Framework::itemsText;
-  int saved_selected = VS::Menu::Framework::selectedRow;
-  int saved_animation = VS::Menu::Framework::mainMenuCursorAnimation;
-  char saved_root = VS::Menu::Framework::submenuStates[0];
-  char saved_page = VS::Menu::Framework::subMenuPage;
-  char saved_row_info = VS::Menu::Framework::subMenuRowInfo;
-  char saved_row_y = VS::Menu::Framework::menuRowYOffset;
-  char saved_list_row = VS::Menu::Framework::itemsListRow;
-  std::uint8_t saved_id = VS::Menu::Framework::subMenuId;
-  std::uint16_t saved_count = VS::Menu::Framework::subMenuRowCount;
+  VS::Menu::Framework::TrackedItems saved_text =
+      VS::Menu::Framework::SessionItemRows();
+  int saved_selected =
+      VS::Menu::Framework::SessionState().main_menu.selected_row;
+  int saved_animation =
+      VS::Menu::Framework::SessionState().main_menu_cursor_animation;
+  char saved_root = VS::Menu::Framework::SessionState().submenu_states[0];
+  char saved_page = VS::Menu::Framework::SessionState().main_menu.sub_menu_page;
+  char saved_row_info =
+      VS::Menu::Framework::SessionState().main_menu.sub_menu_row_info;
+  char saved_row_y =
+      VS::Menu::Framework::SessionState().main_menu.menu_row_y_offset;
+  char saved_list_row =
+      VS::Menu::Framework::SessionState().main_menu.items_list_row;
+  std::uint8_t saved_id =
+      VS::Menu::Framework::SessionState().main_menu.sub_menu_id;
+  std::uint16_t saved_count =
+      VS::Menu::Framework::SessionState().main_menu.sub_menu_row_count;
   alignas(VS::Core::Memory::kHeapUnitBytes)
       std::array<std::byte, VS::Core::Memory::kHeapUnitBytes * 768> arena{};
   VS::Core::Memory::ScopedLiveGameHeap heap{arena};
@@ -90,28 +99,34 @@ struct CursorFixture {
 
   CursorFixture() {
     VS::Menu::Framework::menuItems = workspace.rows.data();
-    VS::Menu::Framework::itemsText = nullptr;
+    VS::Menu::Framework::SessionItemRows() = {};
     VS::Menu::Framework::menuMemory = {};
     VS::Input::settings.menu_flags = 0x3FF;
   }
 
   ~CursorFixture() {
-    if (VS::Menu::Framework::itemsText != nullptr) {
-      VS::Core::Memory::FreeLiveFromHighEnd(VS::Menu::Framework::itemsText);
+    if (VS::Menu::Framework::SessionItemRows().items != nullptr) {
+      VS::Core::Memory::FreeLiveFromHighEnd(
+          VS::Menu::Framework::SessionItemRows().items);
     }
     VS::Input::settings = saved_settings;
     VS::Menu::Framework::menuMemory = saved_memory;
     VS::Menu::Framework::menuItems = saved_items;
-    VS::Menu::Framework::itemsText = saved_text;
-    VS::Menu::Framework::selectedRow = saved_selected;
-    VS::Menu::Framework::mainMenuCursorAnimation = saved_animation;
-    VS::Menu::Framework::submenuStates[0] = saved_root;
-    VS::Menu::Framework::subMenuPage = saved_page;
-    VS::Menu::Framework::subMenuRowInfo = saved_row_info;
-    VS::Menu::Framework::menuRowYOffset = saved_row_y;
-    VS::Menu::Framework::itemsListRow = saved_list_row;
-    VS::Menu::Framework::subMenuId = saved_id;
-    VS::Menu::Framework::subMenuRowCount = saved_count;
+    VS::Menu::Framework::SessionItemRows() = saved_text;
+    VS::Menu::Framework::SessionState().main_menu.selected_row = saved_selected;
+    VS::Menu::Framework::SessionState().main_menu_cursor_animation =
+        saved_animation;
+    VS::Menu::Framework::SessionState().submenu_states[0] = saved_root;
+    VS::Menu::Framework::SessionState().main_menu.sub_menu_page = saved_page;
+    VS::Menu::Framework::SessionState().main_menu.sub_menu_row_info =
+        saved_row_info;
+    VS::Menu::Framework::SessionState().main_menu.menu_row_y_offset =
+        saved_row_y;
+    VS::Menu::Framework::SessionState().main_menu.items_list_row =
+        saved_list_row;
+    VS::Menu::Framework::SessionState().main_menu.sub_menu_id = saved_id;
+    VS::Menu::Framework::SessionState().main_menu.sub_menu_row_count =
+        saved_count;
   }
 
   void OpenRows(int count) {
@@ -147,17 +162,19 @@ struct BreakArtMenuFixture {
   std::array<ActionDefinition, 4> saved_actions{};
   VS::Battle::Actor* saved_character = VS::Battle::characterState;
   VS::Battle::Actor* saved_actor = VS::Battle::actors[0];
-  decltype(VS::Menu::Framework::shortcutInvoked) saved_shortcut =
-      VS::Menu::Framework::shortcutInvoked;
-  decltype(VS::Menu::Framework::actionRestrictions) saved_restrictions =
-      VS::Menu::Framework::actionRestrictions;
-  decltype(VS::Menu::Framework::displayActionCost) saved_cost =
-      VS::Menu::Framework::displayActionCost;
-  VS::Menu::Framework::LiveMenuControl saved_control =
-      VS::Menu::Framework::menuState;
+  decltype(VS::Menu::Framework::SessionState().shortcut_invoked)
+      saved_shortcut = VS::Menu::Framework::SessionState().shortcut_invoked;
+  decltype(VS::Menu::Framework::SessionState()
+               .action_restrictions) saved_restrictions =
+      VS::Menu::Framework::SessionState().action_restrictions;
+  decltype(VS::Menu::Framework::SessionState()
+               .main_menu.display_action_cost) saved_cost =
+      VS::Menu::Framework::SessionState().main_menu.display_action_cost;
+  menu_session_tests::SavedMenuControl saved_control;
   VS::Menu::Framework::ActionSelection saved_selection =
-      VS::Menu::Framework::actionSelection;
-  char saved_state = VS::Menu::Framework::submenuStates[kStateIndex];
+      VS::Menu::Framework::SessionState().action_selection;
+  char saved_state =
+      VS::Menu::Framework::SessionState().submenu_states[kStateIndex];
   VS::Battle::Actor actor{};
   VS::Battle::ActorStats stats{};
   int category;
@@ -180,8 +197,8 @@ struct BreakArtMenuFixture {
     actor.equipped_weapon_category = static_cast<std::uint8_t>(category);
     actor.weapon_drawn = 1;
     stats.current_hp = 999;
-    VS::Menu::Framework::actionRestrictions = 0;
-    VS::Menu::Framework::shortcutInvoked = 0;
+    VS::Menu::Framework::SessionState().action_restrictions = 0;
+    VS::Menu::Framework::SessionState().shortcut_invoked = 0;
     for (int index = 0; index < 4; ++index) {
       auto& action = VS::Battle::actionDefinitions[first_action + index];
       saved_actions[index] = action;
@@ -196,18 +213,20 @@ struct BreakArtMenuFixture {
 
   ~BreakArtMenuFixture() {
     VS::Menu::Framework::DestroyLiveMenuScreens();
-    VS::Menu::Framework::menuState = saved_control;
-    VS::Menu::Framework::actionSelection = saved_selection;
-    VS::Menu::Framework::submenuStates[kStateIndex] = saved_state;
+    VS::Menu::Framework::SessionState().action_selection = saved_selection;
+    VS::Menu::Framework::SessionState().submenu_states[kStateIndex] =
+        saved_state;
     std::copy(saved_strings.begin(), saved_strings.end(),
               VS::Menu::break_arts::strings);
     std::copy(saved_actions.begin(), saved_actions.end(),
               &VS::Battle::actionDefinitions[first_action]);
     VS::Battle::characterState = saved_character;
     VS::Battle::actors[0] = saved_actor;
-    VS::Menu::Framework::shortcutInvoked = saved_shortcut;
-    VS::Menu::Framework::actionRestrictions = saved_restrictions;
-    VS::Menu::Framework::displayActionCost = saved_cost;
+    VS::Menu::Framework::SessionState().shortcut_invoked = saved_shortcut;
+    VS::Menu::Framework::SessionState().action_restrictions =
+        saved_restrictions;
+    VS::Menu::Framework::SessionState().main_menu.display_action_cost =
+        saved_cost;
     VS::State::artsStatus.arts_learned[category % 10] = saved_arts;
   }
 
@@ -227,14 +246,14 @@ struct BreakArtMenuFixture {
   static VS::Menu::break_arts::ScreenStep Step() {
     return static_cast<VS::Menu::break_arts::ScreenStep>(
         static_cast<std::uint8_t>(
-            VS::Menu::Framework::submenuStates[kStateIndex]));
+            VS::Menu::Framework::SessionState().submenu_states[kStateIndex]));
   }
 
   // Enters the screen: the first frame titles the equipped category's arts,
   // etween runs before the rows are created on the second.
   template <class Between>
   void Open(Between between) {
-    VS::Menu::Framework::submenuStates[kStateIndex] =
+    VS::Menu::Framework::SessionState().submenu_states[kStateIndex] =
         static_cast<char>(VS::Menu::break_arts::ScreenStep::kInit);
     REQUIRE(RunFrame() == 0);
     REQUIRE(Step() == VS::Menu::break_arts::ScreenStep::kArtsMenu);
@@ -248,7 +267,7 @@ struct BreakArtMenuFixture {
 
   // Chooses a row and runs until the screen leaves its art list.
   VS::Menu::break_arts::ScreenStep SelectRow(int row) {
-    VS::Menu::Framework::selectedRow = row;
+    VS::Menu::Framework::SessionState().main_menu.selected_row = row;
     VS::Menu::Framework::CloseLiveRowsAndRememberCursor();
     REQUIRE(RunFrame() == 0);
     FinishRowAnimations();
@@ -266,8 +285,9 @@ struct EquipmentGateFixture {
   decltype(VS::Items::inventoryIndices) saved_indices =
       VS::Items::inventoryIndices;
   VS::Battle::Actor* saved_character = VS::Battle::characterState;
-  decltype(VS::Menu::Framework::actionRestrictions) saved_restrictions =
-      VS::Menu::Framework::actionRestrictions;
+  decltype(VS::Menu::Framework::SessionState()
+               .action_restrictions) saved_restrictions =
+      VS::Menu::Framework::SessionState().action_restrictions;
   VS::Battle::Actor actor{};
   VS::Battle::ActorStats stats{};
 
@@ -289,7 +309,8 @@ struct EquipmentGateFixture {
     VS::Items::inventory = saved_inventory;
     VS::Items::inventoryIndices = saved_indices;
     VS::Battle::characterState = saved_character;
-    VS::Menu::Framework::actionRestrictions = saved_restrictions;
+    VS::Menu::Framework::SessionState().action_restrictions =
+        saved_restrictions;
   }
 };
 
@@ -351,9 +372,9 @@ struct WorkshopGateFixture {
     std::uint8_t state = 2;
     REQUIRE(setup::UpdateLiveSetup(session, state) == 0);
     REQUIRE(state == 3);
-    REQUIRE(VS::Menu::Framework::subMenuRowCount == 6);
-    const auto* items = reinterpret_cast<const VS::Menu::Framework::ItemText*>(
-        VS::Menu::Framework::itemsText);
+    REQUIRE(VS::Menu::Framework::SessionState().main_menu.sub_menu_row_count ==
+            6);
+    const auto* items = VS::Menu::Framework::SessionItemRows().items;
     REQUIRE(items != nullptr);
     return items;
   }
@@ -739,8 +760,8 @@ struct SetupOwnerFixture {
   static constexpr std::uint8_t kReturn = 10;
 
   WorkshopGateFixture gate{6, 1, false};
-  equipment_detail_tests::ValueRestore<char> saved_state{
-      VS::Menu::Framework::submenuStates[kStateIndex]};
+  equipment_detail_tests::ValueRestore<std::uint8_t> saved_state{
+      VS::Menu::Framework::SessionState().submenu_states[kStateIndex]};
   equipment_detail_tests::ValueRestore<VS::Menu::TextBoxState> saved_box{
       VS::Menu::textBoxes[7]};
 
@@ -753,7 +774,8 @@ struct SetupOwnerFixture {
 
   // One framework frame from `step` with every row animation finished.
   std::uint8_t Frame(std::uint8_t step) {
-    VS::Menu::Framework::submenuStates[kStateIndex] = static_cast<char>(step);
+    VS::Menu::Framework::SessionState().submenu_states[kStateIndex] =
+        static_cast<char>(step);
     for (auto& row : gate.rows.workspace.rows) {
       row.state = VS::Menu::Framework::RowState::kIdle;
     }
@@ -761,7 +783,7 @@ struct SetupOwnerFixture {
                 static_cast<int>(VS::Menu::Framework::Submenu::kSetup),
                 kStateIndex) == 0);
     return static_cast<std::uint8_t>(
-        VS::Menu::Framework::submenuStates[kStateIndex]);
+        VS::Menu::Framework::SessionState().submenu_states[kStateIndex]);
   }
 
   // Opens the workshop's top rows through the framework and stages gems and
@@ -772,7 +794,8 @@ struct SetupOwnerFixture {
     setup::Session* const session = VS::Menu::Framework::LiveSetupSession();
     REQUIRE(session != nullptr);
     CHECK(session->state.combination.workshop == 6);
-    CHECK(VS::Menu::Framework::subMenuRowCount == 6);
+    CHECK(VS::Menu::Framework::SessionState().main_menu.sub_menu_row_count ==
+          6);
     session->state.assembly.gems = kStaged;
     session->state.item_list.cursor = kStagedCursor;
     return *session;
@@ -1249,18 +1272,19 @@ TEST_CASE("The framework workshop session returns through the State",
   SetupOwnerFixture fixture;
   static_cast<void>(fixture.EnterStaged());
   equipment_detail_tests::ValueRestore<VS::Menu::Framework::MenuControl>
-      control{VS::Menu::Framework::menuState.control};
+      control{VS::Menu::Framework::SessionState().control};
   equipment_detail_tests::ValueRestore<int> restrictions{
-      VS::Menu::Framework::actionRestrictions};
-  VS::Menu::Framework::menuState.control.current_menu =
+      VS::Menu::Framework::SessionState().action_restrictions};
+  VS::Menu::Framework::SessionState().control.current_menu =
       SetupOwnerFixture::kStateIndex;
-  VS::Menu::Framework::menuState.control.return_state = kCaller;
-  VS::Menu::Framework::actionRestrictions =
+  VS::Menu::Framework::SessionState().control.return_state = kCaller;
+  VS::Menu::Framework::SessionState().action_restrictions =
       kWorkshopRestriction | kOtherRestriction;
   REQUIRE(fixture.Frame(kLeave) == 0);
-  CHECK(VS::Menu::Framework::menuState.control.current_menu == kCaller);
-  CHECK(VS::Menu::Framework::menuState.control.return_state == 1);
-  CHECK(VS::Menu::Framework::actionRestrictions == kOtherRestriction);
+  CHECK(VS::Menu::Framework::SessionState().control.current_menu == kCaller);
+  CHECK(VS::Menu::Framework::SessionState().control.return_state == 1);
+  CHECK(VS::Menu::Framework::SessionState().action_restrictions ==
+        kOtherRestriction);
   CHECK(VS::Menu::Framework::LiveSetupSession() != nullptr);
 }
 
@@ -1272,13 +1296,13 @@ TEST_CASE("Equipment management obeys progression tarnish and action gates",
   EquipmentGateFixture fixture;
   VS::State::stateFlags.intro_state = static_cast<char>(intro);
   fixture.stats.statuses = tarnished ? 0x80000 : 0;
-  VS::Menu::Framework::actionRestrictions = restrictions;
+  VS::Menu::Framework::SessionState().action_restrictions = restrictions;
   REQUIRE(VS::Menu::Inventory::UpdateLiveItemList(1) == 0);
   REQUIRE(VS::Menu::Inventory::UpdateLiveItemList(0) == 0);
-  REQUIRE(VS::Menu::Framework::subMenuRowCount == 2);
-  REQUIRE(VS::Menu::Framework::itemsText != nullptr);
-  const auto* rows = reinterpret_cast<const VS::Menu::Framework::ItemText*>(
-      VS::Menu::Framework::itemsText);
+  REQUIRE(VS::Menu::Framework::SessionState().main_menu.sub_menu_row_count ==
+          2);
+  REQUIRE(VS::Menu::Framework::SessionItemRows().items != nullptr);
+  const auto* rows = VS::Menu::Framework::SessionItemRows().items;
   const bool disabled = intro < 3 || tarnished || (restrictions & 7) != 0;
   for (int row = 0; row < 2; ++row) {
     CHECK(((rows[row].flags & 1) != 0) == disabled);
@@ -1294,9 +1318,9 @@ TEST_CASE("Cursor Memory controls the actual root selection consumer",
   VS::Input::settings.cursor_memory = enabled;
   VS::Input::settings.menu_flags = flags;
   for (int visit = 0; visit < 3; ++visit) {
-    VS::Menu::Framework::submenuStates[0] = 7;
+    VS::Menu::Framework::SessionState().submenu_states[0] = 7;
     CHECK(VS::Menu::Framework::UpdateLiveMainMenuSelection(2) == 0);
-    CHECK(VS::Menu::Framework::submenuStates[0] ==
+    CHECK(VS::Menu::Framework::SessionState().submenu_states[0] ==
           (enabled ? 7 : (flags == 0x3F8 ? 3 : 0)));
     CHECK(VS::Input::settings.cursor_memory == enabled);
   }
@@ -1310,16 +1334,16 @@ TEST_CASE("Cursor Memory restores shared row and scroll positions",
   VS::Menu::Framework::menuMemory.cursor_memories[0] = 3;
   VS::Menu::Framework::menuMemory.cursor_memories[1] = 5;
   fixture.OpenRows(20);
-  REQUIRE(VS::Menu::Framework::itemsText != nullptr);
+  REQUIRE(VS::Menu::Framework::SessionItemRows().items != nullptr);
   CHECK(VS::Menu::Framework::LiveHighlightedRow() == (enabled ? 8 : 0));
-  VS::Menu::Framework::selectedRow = 4;
-  VS::Menu::Framework::subMenuPage = 6;
+  VS::Menu::Framework::SessionState().main_menu.selected_row = 4;
+  VS::Menu::Framework::SessionState().main_menu.sub_menu_page = 6;
   VS::Menu::Framework::CloseLiveRowsAndRememberCursor();
-  CHECK(VS::Menu::Framework::itemsText == nullptr);
+  CHECK(VS::Menu::Framework::SessionItemRows().items == nullptr);
   CHECK(VS::Menu::Framework::menuMemory.cursor_memories[0] == 4);
   CHECK(VS::Menu::Framework::menuMemory.cursor_memories[1] == 6);
   fixture.OpenRows(20);
-  REQUIRE(VS::Menu::Framework::itemsText != nullptr);
+  REQUIRE(VS::Menu::Framework::SessionItemRows().items != nullptr);
   CHECK(VS::Menu::Framework::LiveHighlightedRow() == (enabled ? 10 : 0));
 }
 
@@ -1330,7 +1354,7 @@ TEST_CASE("Cursor Memory clamps a remembered selection after rows shrink",
   VS::Menu::Framework::menuMemory.cursor_memories[0] = 4;
   VS::Menu::Framework::menuMemory.cursor_memories[1] = 6;
   fixture.OpenRows(3);
-  REQUIRE(VS::Menu::Framework::itemsText != nullptr);
+  REQUIRE(VS::Menu::Framework::SessionItemRows().items != nullptr);
   CHECK(VS::Menu::Framework::LiveHighlightedRow() == 0);
 }
 
@@ -1341,14 +1365,13 @@ TEST_CASE("Options retain the real Puzzle Mode availability gate",
   VS::State::stateFlags.puzzle_mode_disabled = disabled;
   VS::Input::settings.cursor_memory = 0;
   VS::Menu::Framework::DestroyLiveMenuScreens();
-  VS::Menu::Framework::submenuStates[0] = 4;
+  VS::Menu::Framework::SessionState().submenu_states[0] = 4;
   CHECK(VS::Menu::Framework::RunLiveSubmenu(
             static_cast<int>(VS::Menu::Framework::Submenu::kOptions), 0) == 0);
-  CHECK(VS::Menu::Framework::submenuStates[0] == 4);
+  CHECK(VS::Menu::Framework::SessionState().submenu_states[0] == 4);
   CHECK(VS::Input::settings.cursor_memory == 0);
-  REQUIRE(VS::Menu::Framework::itemsText != nullptr);
-  const auto* rows = reinterpret_cast<const VS::Menu::Framework::ItemText*>(
-      VS::Menu::Framework::itemsText);
+  REQUIRE(VS::Menu::Framework::SessionItemRows().items != nullptr);
+  const auto* rows = VS::Menu::Framework::SessionItemRows().items;
   for (int row = 0; row < 9; ++row) {
     CAPTURE(disabled, row);
     CHECK(rows[row].flags ==
@@ -1366,7 +1389,7 @@ TEST_CASE(
   const bool equipped = (flags & 2) != 0;
   const auto cursor_memory = static_cast<std::uint8_t>((flags >> 2) & 1);
   BreakArtMenuFixture fixture(category);
-  VS::Menu::Framework::shortcutInvoked = shortcut;
+  VS::Menu::Framework::SessionState().shortcut_invoked = shortcut;
   VS::Input::settings.cursor_memory = cursor_memory;
   VS::Menu::Framework::menuMemory
       .cursor_memories[static_cast<std::size_t>(category + 11) * 2] = 3;
@@ -1377,12 +1400,12 @@ TEST_CASE(
           static_cast<std::uint8_t>(category % 10 + 1);
     }
   });
-  REQUIRE(VS::Menu::Framework::itemsText != nullptr);
-  REQUIRE(VS::Menu::Framework::subMenuRowCount == (shortcut ? 4 : 5));
+  REQUIRE(VS::Menu::Framework::SessionItemRows().items != nullptr);
+  REQUIRE(VS::Menu::Framework::SessionState().main_menu.sub_menu_row_count ==
+          (shortcut ? 4 : 5));
   REQUIRE(VS::Menu::Framework::LiveHighlightedRow() == (cursor_memory ? 3 : 0));
   CHECK(VS::Input::settings.cursor_memory == cursor_memory);
-  const auto* rows = reinterpret_cast<const VS::Menu::Framework::ItemText*>(
-      VS::Menu::Framework::itemsText);
+  const auto* rows = VS::Menu::Framework::SessionItemRows().items;
   for (int index = 0; index < 4; ++index) {
     CHECK(rows[index].flags ==
           (equipped ? 0 : VS::Menu::Framework::kRowDisabled));
@@ -1399,16 +1422,17 @@ TEST_CASE("The fourth learned Break Art remains an action in every category",
   const int category = GENERATE(1, 2, 3, 4, 5, 6, 7, 8, 9, 10);
   const char shortcut = GENERATE(char{0}, char{1});
   BreakArtMenuFixture fixture(category);
-  VS::Menu::Framework::shortcutInvoked = shortcut;
+  VS::Menu::Framework::SessionState().shortcut_invoked = shortcut;
   fixture.Open();
   REQUIRE(fixture.SelectRow(3) ==
           VS::Menu::break_arts::ScreenStep::kExecuteArt);
   fixture.FinishRowAnimations();
   CHECK(BreakArtMenuFixture::RunFrame() == 1);
-  CHECK(VS::Menu::Framework::submenuStates[BreakArtMenuFixture::kStateIndex] ==
-        0);
+  CHECK(VS::Menu::Framework::SessionState()
+            .submenu_states[BreakArtMenuFixture::kStateIndex] == 0);
   CHECK(VS::Menu::Framework::ExecuteAbilityAction(
-            VS::Menu::Framework::actionSelection) == fixture.first_action + 3);
-  CHECK(VS::Menu::Framework::actionSelection.selection_kind ==
+            VS::Menu::Framework::SessionState().action_selection) ==
+        fixture.first_action + 3);
+  CHECK(VS::Menu::Framework::SessionState().action_selection.selection_kind ==
         VS::Menu::break_arts::kSelectionKind);
 }

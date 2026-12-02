@@ -26,6 +26,7 @@
 #include "Menu/Framework/FrameworkLive.hpp"
 #include "Menu/Framework/FrameworkLiveState.hpp"
 #include "Menu/Inventory/Inventory.hpp"
+#include "Menu/MenuSessionRestore.hpp"
 #include "Menu/Status/ActorStatus.hpp"
 #include "Menu/Status/LimbControllersLive.hpp"
 #include "Menu/Status/TerminalControllersLive.hpp"
@@ -425,8 +426,10 @@ int CheckMenuWorkspaceReset(void) {
   int* const saved_types = VS::Menu::Framework::rowTypeBuf;
   const std::uint16_t saved_flags = VS::Input::settings.menu_flags;
   const unsigned int saved_memory = VS::Input::settings.cursor_memory;
-  const char saved_selection = VS::Menu::Framework::submenuStates[0];
-  const int saved_cursor = VS::Menu::Framework::mainMenuCursorAnimation;
+  const char saved_selection =
+      VS::Menu::Framework::SessionState().submenu_states[0];
+  const int saved_cursor =
+      VS::Menu::Framework::SessionState().main_menu_cursor_animation;
   VS::Menu::Framework::menuItems =
       reinterpret_cast<VS::Menu::Framework::MenuRow*>((storage + kGuardBytes));
   // The workspace layout the menu's allocation sets: the string buffer, then
@@ -437,7 +440,7 @@ int CheckMenuWorkspaceReset(void) {
       reinterpret_cast<int*>(VS::Menu::Framework::stringBuf + kStringBytes);
   VS::Input::settings.menu_flags = 1;
   VS::Input::settings.cursor_memory = 0;
-  VS::Menu::Framework::submenuStates[0] = 0;
+  VS::Menu::Framework::SessionState().submenu_states[0] = 0;
 
   int passed = VS::Menu::Framework::UpdateLiveMainMenuSelection(2) == 0 &&
                VS::Menu::Framework::menuItems[kRows - 1].sub_text == nullptr;
@@ -455,21 +458,23 @@ int CheckMenuWorkspaceReset(void) {
   VS::Menu::Framework::rowTypeBuf = saved_types;
   VS::Input::settings.menu_flags = saved_flags;
   VS::Input::settings.cursor_memory = saved_memory;
-  VS::Menu::Framework::submenuStates[0] = saved_selection;
-  VS::Menu::Framework::mainMenuCursorAnimation = saved_cursor;
+  VS::Menu::Framework::SessionState().submenu_states[0] = saved_selection;
+  VS::Menu::Framework::SessionState().main_menu_cursor_animation = saved_cursor;
   free(storage);
   return passed;
 }
 
 int CheckMenuReloadClosingDelay(void) {
   enum { kRows = 40, kVisits = 3, kClosingTicks = 5 };
-  const VS::Menu::Framework::LiveMenuControl saved_state =
-      VS::Menu::Framework::menuState;
+  menu_session_tests::SavedMenuControl saved_state;
   VS::Menu::Framework::MenuRow* saved_items = VS::Menu::Framework::menuItems;
   std::uint32_t* saved_background = VS::Menu::Framework::menuBackgroundBuffer;
-  const signed char saved_loaded = VS::Menu::Framework::loadedSubMenu;
-  const char saved_shortcut = VS::Menu::Framework::shortcutInvoked;
-  const char saved_without_main = VS::Menu::Framework::openedWithoutMainMenu;
+  const signed char saved_loaded =
+      VS::Menu::Framework::SessionState().loaded_sub_menu;
+  const char saved_shortcut =
+      VS::Menu::Framework::SessionState().shortcut_invoked;
+  const char saved_without_main =
+      VS::Menu::Framework::SessionState().opened_without_main_menu;
   VS::Menu::Framework::MenuRow rows[kRows] = {};
   // The overlay read is a queue slot, as the menu's own reads are.
   VS::Content::DiscQueueSlot* const request =
@@ -480,19 +485,19 @@ int CheckMenuReloadClosingDelay(void) {
   VS::Menu::Framework::ResetLiveMainMenuStatics();
   VS::Menu::Framework::menuItems = rows;
   VS::Menu::Framework::menuBackgroundBuffer = nullptr;
-  VS::Menu::Framework::loadedSubMenu = 0;
-  VS::Menu::Framework::shortcutInvoked = 0;
-  VS::Menu::Framework::openedWithoutMainMenu = 1;
-  VS::Menu::Framework::menuState.cd_queue = request;
+  VS::Menu::Framework::SessionState().loaded_sub_menu = 0;
+  VS::Menu::Framework::SessionState().shortcut_invoked = 0;
+  VS::Menu::Framework::SessionState().opened_without_main_menu = 1;
+  VS::Menu::Framework::MenuOverlayRequest() = request;
 
   for (int visit = 0; visit < kVisits; ++visit) {
     request->state = VS::Content::DiscRequestState::kLoaded;
     request->file = {Locate("MENU/MAINMENU.PRG").lba,
                      Locate("MENU/MAINMENU.PRG").size};
-    VS::Menu::Framework::menuState.control.loading = 1;
+    VS::Menu::Framework::SessionState().control.loading = 1;
     passed &= VS::Menu::Framework::LoadLiveMenuOverlay(0) == 1 &&
               request->state == VS::Content::DiscRequestState::kFree &&
-              VS::Menu::Framework::menuState.control.loading == 0;
+              VS::Menu::Framework::SessionState().control.loading == 0;
     for (int tick = 1; tick <= kClosingTicks; ++tick) {
       passed &= VS::Menu::Framework::LoadLiveMenuOverlay(0) == 1;
       passed &= VS::Menu::Framework::LiveQuitDelay() == (tick == kClosingTicks);
@@ -501,12 +506,12 @@ int CheckMenuReloadClosingDelay(void) {
 
   VS::Boot::ResetMainMenuStatics();
   VS::Menu::Framework::ResetLiveMainMenuStatics();
-  VS::Menu::Framework::menuState = saved_state;
   VS::Menu::Framework::menuItems = saved_items;
   VS::Menu::Framework::menuBackgroundBuffer = saved_background;
-  VS::Menu::Framework::loadedSubMenu = saved_loaded;
-  VS::Menu::Framework::shortcutInvoked = saved_shortcut;
-  VS::Menu::Framework::openedWithoutMainMenu = saved_without_main;
+  VS::Menu::Framework::SessionState().loaded_sub_menu = saved_loaded;
+  VS::Menu::Framework::SessionState().shortcut_invoked = saved_shortcut;
+  VS::Menu::Framework::SessionState().opened_without_main_menu =
+      saved_without_main;
   *request = saved_slot;
   return passed;
 }
@@ -591,13 +596,14 @@ int CheckMenuPromptPanelLinks(void) {
   enum { kOrderingWords = 0x822, kPacketWords = 256, kAnimationFrames = 8 };
   const std::uint32_t guard = 0xDEADBEEF;
   const VS::Render::FrameScratch saved_frame = VS::Render::FrameScratchpad();
-  const char saved_display = VS::Menu::Framework::displayActionCost;
-  const auto saved_headers = VS::Menu::Framework::textHeaders;
+  const char saved_display =
+      VS::Menu::Framework::SessionState().main_menu.display_action_cost;
+  const auto saved_headers = VS::Menu::Framework::SessionState().text_headers;
   std::uint32_t ordering[kOrderingWords];
   std::uint32_t storage[kPacketWords];
   PrepareMenuPacketCapture(ordering, storage, guard);
-  VS::Menu::Framework::displayActionCost = 1;
-  VS::Menu::Framework::textHeaders = {};
+  VS::Menu::Framework::SessionState().main_menu.display_action_cost = 1;
+  VS::Menu::Framework::SessionState().text_headers = {};
   // The typed HUD packets reserve their words in the current frame's buffer
   // and link only into the current frame's ordering table.
   void* const saved_buffer =
@@ -624,8 +630,9 @@ int CheckMenuPromptPanelLinks(void) {
                nextPrim(ordering + 15) == storage + 15 && end > storage + 1 &&
                end < storage + kPacketWords && storage[0] == guard &&
                *end == guard;
-  VS::Menu::Framework::textHeaders = saved_headers;
-  VS::Menu::Framework::displayActionCost = saved_display;
+  VS::Menu::Framework::SessionState().text_headers = saved_headers;
+  VS::Menu::Framework::SessionState().main_menu.display_action_cost =
+      saved_display;
   VS::Render::FrameScratchpad() = saved_frame;
   VS::Render::legacyPrimitiveBuffers[VS::Render::frameBuf & 1] = saved_buffer;
   VS::Render::legacyOrderingTables[VS::Render::frameBuf & 1] = saved_table;

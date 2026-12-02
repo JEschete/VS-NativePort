@@ -43,8 +43,7 @@ int LiveUpdateScreen(std::uint8_t* state);
 int LiveUpdateOwnedScreen(Screen& screen);
 int LiveUpdateOwnedScreen(Screen& screen, LiveResources& resources);
 // For a screen that runs on the framework context: the host acts on the
-// context's State and opens a LiveCallOut around the help pages, which still
-// run on the live variables.
+// context's State.
 int LiveUpdateOwnedScreen(Framework::Context& framework, Screen& screen,
                           LiveResources& resources);
 // decomp: MENUE.PRG initMenuState (src/MENU/MENUE.PRG/494.c:225; was

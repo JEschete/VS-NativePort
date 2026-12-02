@@ -1350,7 +1350,8 @@ struct MenusFixture : MenuGlobals, dialogs::EquippedFixture {
   // already freed.
   void MaskTextTails(std::span<std::uint8_t> heap) {
     Track(VS::Menu::Inventory::itemsText, VS::Menu::Inventory::menuRowCount);
-    Track(VS::Menu::Framework::itemsText, VS::Menu::Framework::subMenuRowCount);
+    Track(VS::Menu::Framework::SessionItemRows().items,
+          VS::Menu::Framework::SessionState().main_menu.sub_menu_row_count);
     for (const std::size_t record : text_records) {
       if (record + sizeof(fw::ItemText) > heap.size()) {
         continue;

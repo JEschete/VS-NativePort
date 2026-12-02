@@ -18,6 +18,7 @@
 #include "Menu/GameClearLifecycleLiveFixture.hpp"
 #include "Menu/GazetteTerminalLiveFixture.hpp"
 #include "Menu/GazetteTerminalPreviewFixture.hpp"
+#include "Menu/MenuSessionRestore.hpp"
 #include "Menu/OverlayLoadFixture.hpp"
 #include "Menu/Score/GazetteCamera.hpp"
 #include "Render/Render.hpp"
@@ -172,27 +173,24 @@ TEST_CASE(
     "[gazette-terminal-integration][gazette-terminal-framework]"
     "[F04156]") {
   live::Fixture fixture;
-  const game_clear_live_tests::SavedGlobals<
-      VS::Menu::Framework::menuState, VS::Menu::Framework::loadedSubMenu,
-      VS::Menu::Framework::openedWithoutMainMenu,
-      VS::Menu::Framework::actionRestrictions,
-      VS::Menu::Framework::submenuStates>
-      saved;
-  VS::Menu::Framework::loadedSubMenu = kGazetteScreen;
-  VS::Menu::Framework::openedWithoutMainMenu = 1;
-  VS::Menu::Framework::menuState.control.current_menu = kGazetteScreen;
-  VS::Menu::Framework::menuState.control.loading = 0;
-  VS::Menu::Framework::actionRestrictions = 0;
-  VS::Menu::Framework::submenuStates[kGazetteScreen] = 3;
-  VS::Menu::Framework::submenuStates[kGazetteScreen - 1] =
+  const menu_session_tests::SavedMenuState saved;
+  VS::Menu::Framework::SessionState().loaded_sub_menu = kGazetteScreen;
+  VS::Menu::Framework::SessionState().opened_without_main_menu = 1;
+  VS::Menu::Framework::SessionState().control.current_menu = kGazetteScreen;
+  VS::Menu::Framework::SessionState().control.loading = 0;
+  VS::Menu::Framework::SessionState().action_restrictions = 0;
+  VS::Menu::Framework::SessionState().submenu_states[kGazetteScreen] = 3;
+  VS::Menu::Framework::SessionState().submenu_states[kGazetteScreen - 1] =
       static_cast<char>(0xAA);
   score::score = 12345;
   score::characterRank = 0xFF;
   fw::UpdateLiveMainMenu(kGazetteScreen);
-  CHECK(VS::Menu::Framework::submenuStates[kGazetteScreen] == 4);
-  CHECK(static_cast<unsigned char>(
-            VS::Menu::Framework::submenuStates[kGazetteScreen - 1]) == 0xAA);
-  CHECK(VS::Menu::Framework::backgroundFadeStep > 0);
+  CHECK(VS::Menu::Framework::SessionState().submenu_states[kGazetteScreen] ==
+        4);
+  CHECK(static_cast<unsigned char>(VS::Menu::Framework::SessionState()
+                                       .submenu_states[kGazetteScreen - 1]) ==
+        0xAA);
+  CHECK(VS::Menu::Framework::SessionState().main_menu.background_fade_step > 0);
   fw::UpdateLiveMainMenu(kGazetteScreen);
   CHECK(score::score == 0);
   CHECK(score::characterRank == 15);
@@ -321,7 +319,7 @@ struct OwnedScore : live::PreviewFixture {
   static constexpr std::int32_t kPoisonedPhase = 9;
   static constexpr std::int32_t kPoisonedDistance = 4321;
 
-  game_clear_live_tests::SavedGlobals<fw::submenuStates> saved;
+  menu_session_tests::SavedMenuState saved;
   std::uint8_t step = 3;
 
   OwnedScore() {
@@ -335,10 +333,11 @@ struct OwnedScore : live::PreviewFixture {
     ResetFrame();
     content::UpdateLiveDiscQueue();
     fw::UpdateLiveScreen();
-    fw::submenuStates[kGazetteScreen] = static_cast<char>(step);
+    fw::SessionState().submenu_states[kGazetteScreen] = static_cast<char>(step);
     REQUIRE(fw::RunLiveSubmenu(static_cast<int>(fw::Submenu::kScore),
                                kGazetteScreen) == 0);
-    step = static_cast<std::uint8_t>(fw::submenuStates[kGazetteScreen]);
+    step = static_cast<std::uint8_t>(
+        fw::SessionState().submenu_states[kGazetteScreen]);
     Input();
   }
 
@@ -416,9 +415,7 @@ TEST_CASE("Score framework path leaves through the framework State",
   // vs_menu9_exec's leave step and the step that waits for the fade.
   constexpr std::uint8_t kLeave = 7;
   constexpr std::uint8_t kFade = 8;
-  const game_clear_live_tests::SavedGlobals<fw::submenuStates, fw::hideMenu,
-                                            fw::backgroundFadeStep>
-      saved;
+  const menu_session_tests::SavedMenuState saved;
   struct ScreenCleanup {
     ScreenCleanup() = default;
     ScreenCleanup(const ScreenCleanup&) = delete;
@@ -431,18 +428,19 @@ TEST_CASE("Score framework path leaves through the framework State",
     return fw::RunLiveSubmenu(static_cast<int>(fw::Submenu::kScore),
                               kGazetteScreen);
   };
-  fw::hideMenu = 1;
-  fw::backgroundFadeStep = 2;
-  fw::submenuStates[kGazetteScreen] = static_cast<char>(kLeave);
+  fw::SessionState().main_menu.hide_menu = 1;
+  fw::SessionState().main_menu.background_fade_step = 2;
+  fw::SessionState().submenu_states[kGazetteScreen] = static_cast<char>(kLeave);
 
   REQUIRE(run() == 0);
-  REQUIRE(fw::submenuStates[kGazetteScreen] == static_cast<char>(kFade));
+  REQUIRE(fw::SessionState().submenu_states[kGazetteScreen] ==
+          static_cast<char>(kFade));
   REQUIRE(run() == 0);
-  CHECK(fw::hideMenu == 1);
-  fw::backgroundFadeStep = 0;
+  CHECK(fw::SessionState().main_menu.hide_menu == 1);
+  fw::SessionState().main_menu.background_fade_step = 0;
   CHECK(run() == 1);
-  CHECK(fw::hideMenu == 0);
-  CHECK(fw::submenuStates[kGazetteScreen] == 0);
+  CHECK(fw::SessionState().main_menu.hide_menu == 0);
+  CHECK(fw::SessionState().submenu_states[kGazetteScreen] == 0);
 }
 
 TEST_CASE(

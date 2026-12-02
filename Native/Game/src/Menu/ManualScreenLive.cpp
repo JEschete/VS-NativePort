@@ -64,9 +64,8 @@ void RefuseLive(std::string_view reason) {
   }
 }
 
-// With a framework context the host acts on the context's State; the help
-// pages still run on the live variables, so each call into them opens a
-// LiveCallOut. Without one it uses the Live entries.
+// With a framework context the host acts on the context's State. Without one
+// it uses the Live entries.
 class LiveScreenHost final : public ScreenHost {
  public:
   LiveScreenHost(Screen& screen, LiveResources& resources,
@@ -94,11 +93,9 @@ class LiveScreenHost final : public ScreenHost {
     Framework::SetLiveBackgroundFade(fade);
   }
   [[nodiscard]] std::int32_t InitializeHelp() override {
-    const Framework::LiveCallOut call_out(framework_);
     return LiveInitOwnedHelpState(screen_, resources_);
   }
   [[nodiscard]] std::int32_t UpdateHelpPages() override {
-    const Framework::LiveCallOut call_out(framework_);
     return LiveUpdateOwnedHelpPages(screen_, resources_);
   }
   void SetFieldRenderingEnabled(std::int32_t enabled) override {
@@ -129,7 +126,7 @@ class LiveScreenHost final : public ScreenHost {
     if (framework_ != nullptr) {
       return framework_->state.main_menu.background_fade_step;
     }
-    return VS::Menu::Framework::backgroundFadeStep;
+    return VS::Menu::Framework::SessionState().main_menu.background_fade_step;
   }
   void SetCurrentMenu(std::int32_t menu) override {
     Control().current_menu = static_cast<std::uint8_t>(menu);
@@ -139,7 +136,7 @@ class LiveScreenHost final : public ScreenHost {
       framework_->state.main_menu.hide_menu = 0;
       return;
     }
-    VS::Menu::Framework::hideMenu = 0;
+    VS::Menu::Framework::SessionState().main_menu.hide_menu = 0;
   }
 
  private:
@@ -147,7 +144,7 @@ class LiveScreenHost final : public ScreenHost {
     if (framework_ != nullptr) {
       return framework_->state.control;
     }
-    return VS::Menu::Framework::menuState.control;
+    return VS::Menu::Framework::SessionState().control;
   }
 
   Screen& screen_;

@@ -27,10 +27,9 @@ int UpdateLiveGazetteScreen(std::uint8_t* phase);
 
 // The menu framework's score screen: vs_menu9_exec and menuInput on `owned`
 // instead of the module's statics and MENU9.PRG's state globals, which it
-// leaves untouched. The screen runs on `framework`'s State; the menu frame
-// and the other calls into copied code each open a LiveCallOut. BATTLE's
-// cursor memory and the native bestiary snapshot are shared with the
-// registered entries.
+// leaves untouched. The screen runs on `framework`'s State. BATTLE's cursor
+// memory and the native bestiary snapshot are shared with the registered
+// entries.
 int UpdateLiveOwnedGazetteScreen(Framework::Context& framework,
                                  std::uint8_t& phase,
                                  GazetteScreenInstance& owned);

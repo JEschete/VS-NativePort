@@ -179,7 +179,7 @@ class LiveItemRowsWorld final : public ItemRowsWorld {
 class LiveRestoreWorld final : public ItemRowsRestoreWorld {
  public:
   std::uint8_t ListAnimationRow() override {
-    return static_cast<std::uint8_t>(VS::Menu::Framework::itemsListRow);
+    return VS::Menu::Framework::SessionState().main_menu.items_list_row;
   }
   void AdvanceListRows() override { Framework::UpdateLiveRowSelection(); }
   Framework::MenuRow* Row(std::int32_t index) override {

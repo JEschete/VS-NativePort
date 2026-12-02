@@ -132,7 +132,7 @@ TEST_CASE(
   fixture.IdleRows();
   fixture.ResetFrame();
   CHECK(inv::UpdateLiveItemDetails(0) == 0);
-  CHECK(VS::Menu::Framework::cursorColor == 0);
+  CHECK(VS::Menu::Framework::SessionState().main_menu.cursor_color == 0);
   CHECK_FALSE(fixture.Sprites().empty());
 }
 

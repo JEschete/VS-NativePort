@@ -33,6 +33,7 @@
 #include "Field/RoomRenderingLiveState.hpp"
 #include "Items/LootLiveState.hpp"
 #include "Menu/Framework/FrameworkLiveState.hpp"
+#include "Menu/MenuSessionRestore.hpp"
 #include "Menu/SceneNotifications.hpp"
 #include "Menu/SceneNotificationsLive.hpp"
 #include "Menu/TextBox.hpp"
@@ -122,39 +123,42 @@ struct LiveFixture {
 };
 
 struct LiveMenuFixture : LiveFixture {
-  decltype(VS::Menu::Framework::menuState) saved_menu =
-      VS::Menu::Framework::menuState;
-  decltype(VS::Menu::Framework::actionSelection) saved_selection =
-      VS::Menu::Framework::actionSelection;
-  VS::Items::LootListNode* saved_lists = VS::Menu::Framework::lootLists;
-  VS::Items::BattleLoot* saved_entry = VS::Menu::Framework::lootEntry;
+  menu_session_tests::SavedMenuControl saved_menu;
+  decltype(VS::Menu::Framework::SessionState().action_selection)
+      saved_selection = VS::Menu::Framework::SessionState().action_selection;
+  VS::Items::LootListNode* saved_lists =
+      VS::Menu::Framework::SessionLootLists();
+  VS::Items::BattleLoot* saved_entry = VS::Menu::Framework::SessionLootEntry();
   VS::Menu::Framework::MenuRow* saved_rows = VS::Menu::Framework::menuItems;
-  int saved_restrictions = VS::Menu::Framework::actionRestrictions;
-  char saved_shortcut = VS::Menu::Framework::shortcutInvoked;
-  char saved_opened = VS::Menu::Framework::openedWithoutMainMenu;
-  char saved_art = VS::Menu::Framework::unlockedBreakArt;
-  char saved_ability = VS::Menu::Framework::unlockedBattleAbility;
+  int saved_restrictions =
+      VS::Menu::Framework::SessionState().action_restrictions;
+  char saved_shortcut = VS::Menu::Framework::SessionState().shortcut_invoked;
+  char saved_opened =
+      VS::Menu::Framework::SessionState().opened_without_main_menu;
+  char saved_art = VS::Menu::Framework::SessionState().unlocked_break_art;
+  char saved_ability =
+      VS::Menu::Framework::SessionState().unlocked_battle_ability;
   std::array<VS::Menu::Framework::MenuRow, 40> rows{};
 
   LiveMenuFixture() {
-    VS::Menu::Framework::menuState = {};
-    VS::Menu::Framework::menuState.control.current_menu = 0x3F;
-    VS::Menu::Framework::actionSelection = {};
+    menu_session_tests::ClearMenuControl();
+    VS::Menu::Framework::SessionState().control.current_menu = 0x3F;
+    VS::Menu::Framework::SessionState().action_selection = {};
     VS::Menu::Framework::menuItems = rows.data();
-    VS::Menu::Framework::lootLists = nullptr;
-    VS::Menu::Framework::lootEntry = nullptr;
+    VS::Menu::Framework::SetSessionLootLists(nullptr);
+    VS::Menu::Framework::SetSessionLootEntry(nullptr);
   }
   ~LiveMenuFixture() {
-    VS::Menu::Framework::menuState = saved_menu;
-    VS::Menu::Framework::actionSelection = saved_selection;
-    VS::Menu::Framework::lootLists = saved_lists;
-    VS::Menu::Framework::lootEntry = saved_entry;
+    VS::Menu::Framework::SessionState().action_selection = saved_selection;
+    VS::Menu::Framework::SetSessionLootLists(saved_lists);
+    VS::Menu::Framework::SetSessionLootEntry(saved_entry);
     VS::Menu::Framework::menuItems = saved_rows;
-    VS::Menu::Framework::actionRestrictions = saved_restrictions;
-    VS::Menu::Framework::shortcutInvoked = saved_shortcut;
-    VS::Menu::Framework::openedWithoutMainMenu = saved_opened;
-    VS::Menu::Framework::unlockedBreakArt = saved_art;
-    VS::Menu::Framework::unlockedBattleAbility = saved_ability;
+    VS::Menu::Framework::SessionState().action_restrictions =
+        saved_restrictions;
+    VS::Menu::Framework::SessionState().shortcut_invoked = saved_shortcut;
+    VS::Menu::Framework::SessionState().opened_without_main_menu = saved_opened;
+    VS::Menu::Framework::SessionState().unlocked_break_art = saved_art;
+    VS::Menu::Framework::SessionState().unlocked_battle_ability = saved_ability;
   }
 };
 
@@ -257,10 +261,10 @@ TEST_CASE("F00220 live acquisition uses the actual pending and menu policies",
   b::ShowLivePendingRewardUnlock();
   CHECK(VS::Battle::actionFlowMode == 6);
   CHECK(VS::Field::isInteractionPaused == 1);
-  CHECK(VS::Menu::Framework::menuState.control.current_menu == 3);
-  CHECK(VS::Menu::Framework::actionSelection.menu_status == 1);
-  CHECK(VS::Menu::Framework::unlockedBreakArt == 0);
-  CHECK(VS::Menu::Framework::unlockedBattleAbility == 1);
+  CHECK(VS::Menu::Framework::SessionState().control.current_menu == 3);
+  CHECK(VS::Menu::Framework::SessionState().action_selection.menu_status == 1);
+  CHECK(VS::Menu::Framework::SessionState().unlocked_break_art == 0);
+  CHECK(VS::Menu::Framework::SessionState().unlocked_battle_ability == 1);
   CHECK(VS::State::artsStatus.kills.battle_abilities_unlocked == 0);
 }
 
@@ -274,9 +278,9 @@ TEST_CASE("F00221 live loot uses the actual native list owner and menu",
   b::OpenLivePendingLootRewards();
   CHECK(VS::Battle::actionFlowMode == 4);
   CHECK(VS::Field::isInteractionPaused == 1);
-  CHECK(VS::Menu::Framework::menuState.control.current_menu == 12);
-  CHECK(VS::Menu::Framework::lootLists == &node);
-  CHECK(VS::Menu::Framework::lootEntry == nullptr);
+  CHECK(VS::Menu::Framework::SessionState().control.current_menu == 12);
+  CHECK(VS::Menu::Framework::SessionLootLists() == &node);
+  CHECK(VS::Menu::Framework::SessionLootEntry() == nullptr);
   CHECK(VS::Items::lootListHead == &node);
 }
 
@@ -288,9 +292,9 @@ TEST_CASE("F00222 live results use the production challenge menu",
   b::OpenLiveRewardResults();
   CHECK(VS::Battle::actionFlowMode == 3);
   CHECK(VS::Field::isInteractionPaused == 1);
-  CHECK(VS::Menu::Framework::menuState.control.current_menu == 15);
-  CHECK(VS::Menu::Framework::openedWithoutMainMenu == 1);
-  CHECK(VS::Menu::Framework::actionSelection.menu_status == 1);
+  CHECK(VS::Menu::Framework::SessionState().control.current_menu == 15);
+  CHECK(VS::Menu::Framework::SessionState().opened_without_main_menu == 1);
+  CHECK(VS::Menu::Framework::SessionState().action_selection.menu_status == 1);
 }
 
 TEST_CASE("F00223 live menu updates retain busy state or complete the return",
@@ -298,12 +302,13 @@ TEST_CASE("F00223 live menu updates retain busy state or complete the return",
   LiveMenuFixture fixture;
   const bool returning = GENERATE(false, true);
   VS::Menu::Framework::menuItems = nullptr;
-  VS::Menu::Framework::menuState.control.current_menu = returning ? 0x7F : 0x3F;
-  VS::Menu::Framework::actionSelection.menu_status = 1;
+  VS::Menu::Framework::SessionState().control.current_menu =
+      returning ? 0x7F : 0x3F;
+  VS::Menu::Framework::SessionState().action_selection.menu_status = 1;
   VS::Battle::actionState = nullptr;
   b::UpdateLiveRewardResultsDialog();
   CHECK(VS::Battle::actionFlowMode == (returning ? 2 : 99));
-  CHECK(VS::Menu::Framework::actionSelection.menu_status ==
+  CHECK(VS::Menu::Framework::SessionState().action_selection.menu_status ==
         (returning ? 2 : 1));
   CHECK(VS::Field::isInteractionPaused == (returning ? 0 : 77));
 }
@@ -312,12 +317,12 @@ TEST_CASE("F00196 live continuation resumes field and actual ability recovery",
           "[reward-dialogs][reward-live][F00196]") {
   LiveDialogFixture fixture;
   VS::Menu::Framework::menuItems = nullptr;
-  VS::Menu::Framework::menuState.control.current_menu = 0x7F;
-  VS::Menu::Framework::actionSelection.menu_status = 1;
+  VS::Menu::Framework::SessionState().control.current_menu = 0x7F;
+  VS::Menu::Framework::SessionState().action_selection.menu_status = 1;
   VS::Field::isMinimapVisible = 0;
   VS::Field::areMovingPlatformsPaused = 1;
   b::UpdateLiveLootResults();
-  CHECK(VS::Menu::Framework::actionSelection.menu_status == 2);
+  CHECK(VS::Menu::Framework::SessionState().action_selection.menu_status == 2);
   CHECK(VS::Field::isInteractionPaused == 0);
   CHECK(VS::Field::areRoomUpdatesPaused == 0);
   CHECK(VS::Field::areMovingPlatformsPaused == 0);
@@ -336,10 +341,10 @@ TEST_CASE("F00197 live delay uses older ability grant not reward phase six",
   CHECK(VS::Battle::actionFlowMode == 14);
   CHECK(VS::Field::isInteractionPaused == 1);
   CHECK(VS::Field::areMovingPlatformsPaused == 1);
-  CHECK(VS::Menu::Framework::menuState.control.current_menu == 3);
-  CHECK(VS::Menu::Framework::actionSelection.menu_status == 1);
-  CHECK(VS::Menu::Framework::unlockedBreakArt == 0);
-  CHECK(VS::Menu::Framework::unlockedBattleAbility == 1);
+  CHECK(VS::Menu::Framework::SessionState().control.current_menu == 3);
+  CHECK(VS::Menu::Framework::SessionState().action_selection.menu_status == 1);
+  CHECK(VS::Menu::Framework::SessionState().unlocked_break_art == 0);
+  CHECK(VS::Menu::Framework::SessionState().unlocked_battle_ability == 1);
 }
 
 TEST_CASE("F00197 live busy delay needs no unused action or character owner",
@@ -351,22 +356,22 @@ TEST_CASE("F00197 live busy delay needs no unused action or character owner",
   b::UpdateLiveAbilityUnlockDelay();
   CHECK(VS::Battle::actionFlowMode == 99);
   CHECK(VS::Field::isInteractionPaused == 77);
-  CHECK(VS::Menu::Framework::menuState.control.current_menu == 0x3F);
+  CHECK(VS::Menu::Framework::SessionState().control.current_menu == 0x3F);
 }
 
 TEST_CASE("F00198 live notice blocks field restoration and ability recovery",
           "[reward-dialogs][reward-live][F00198]") {
   LiveDialogFixture fixture;
   VS::Menu::Framework::menuItems = nullptr;
-  VS::Menu::Framework::menuState.control.current_menu = 0x7F;
-  VS::Menu::Framework::actionSelection.menu_status = 1;
+  VS::Menu::Framework::SessionState().control.current_menu = 0x7F;
+  VS::Menu::Framework::SessionState().action_selection.menu_status = 1;
   VS::Menu::sceneNotificationBuffer = fixture.notice.data();
   VS::Menu::textBoxes[7].flags.done = 0;
   VS::Battle::actionState = nullptr;
   const auto refusals = VS::Menu::RefusedLiveSceneNotificationCount();
   b::UpdateLiveAbilityUnlockResults();
   CHECK(VS::Menu::RefusedLiveSceneNotificationCount() == refusals);
-  CHECK(VS::Menu::Framework::actionSelection.menu_status == 2);
+  CHECK(VS::Menu::Framework::SessionState().action_selection.menu_status == 2);
   CHECK(VS::Menu::sceneNotificationBuffer == fixture.notice.data());
   CHECK(VS::Field::isInteractionPaused == 77);
   CHECK(VS::Battle::actionFlowMode == 99);
@@ -376,11 +381,11 @@ TEST_CASE("F00198 live absent notice proceeds to actual older ability recovery",
           "[reward-dialogs][reward-live][F00198]") {
   LiveDialogFixture fixture;
   VS::Menu::Framework::menuItems = nullptr;
-  VS::Menu::Framework::menuState.control.current_menu = 0x7F;
-  VS::Menu::Framework::actionSelection.menu_status = 1;
+  VS::Menu::Framework::SessionState().control.current_menu = 0x7F;
+  VS::Menu::Framework::SessionState().action_selection.menu_status = 1;
   VS::Field::isMinimapVisible = 0;
   b::UpdateLiveAbilityUnlockResults();
-  CHECK(VS::Menu::Framework::actionSelection.menu_status == 2);
+  CHECK(VS::Menu::Framework::SessionState().action_selection.menu_status == 2);
   CHECK(VS::Menu::sceneNotificationBuffer == nullptr);
   CHECK(VS::Field::isInteractionPaused == 0);
   CHECK(VS::Field::isMinimapVisible == 1);
@@ -393,7 +398,7 @@ TEST_CASE("F00198 live absent notice proceeds to actual older ability recovery",
 TEST_CASE("F00198 live busy menu never advances the scene notice timer",
           "[reward-dialogs][reward-live][F00198]") {
   LiveDialogFixture fixture;
-  VS::Menu::Framework::actionSelection.menu_status = 1;
+  VS::Menu::Framework::SessionState().action_selection.menu_status = 1;
   VS::Menu::sceneNotificationBuffer = fixture.notice.data();
   VS::Menu::textBoxes[7].flags.done = 1;
   VS::Menu::sceneNotificationTimed = 1;
@@ -410,8 +415,8 @@ TEST_CASE("F00224 live loot branch uses actual reward resume not field resume",
           "[reward-dialogs][reward-live][F00224]") {
   LiveDialogFixture fixture;
   VS::Menu::Framework::menuItems = nullptr;
-  VS::Menu::Framework::menuState.control.current_menu = 0x7F;
-  VS::Menu::Framework::actionSelection.menu_status = 1;
+  VS::Menu::Framework::SessionState().control.current_menu = 0x7F;
+  VS::Menu::Framework::SessionState().action_selection.menu_status = 1;
   VS::Battle::lootMenuOpened = INT32_MIN;
   VS::Battle::rewardsFollowAction = 0x10000;
   VS::Battle::actionState = nullptr;
@@ -419,7 +424,7 @@ TEST_CASE("F00224 live loot branch uses actual reward resume not field resume",
   VS::Field::isMinimapVisible = 0;
   VS::Field::areMovingPlatformsPaused = 1;
   b::UpdateLivePendingLootDialog();
-  CHECK(VS::Menu::Framework::actionSelection.menu_status == 2);
+  CHECK(VS::Menu::Framework::SessionState().action_selection.menu_status == 2);
   CHECK(VS::Battle::actionFlowMode == 2);
   CHECK(VS::Field::isInteractionPaused == 0);
   CHECK(VS::Field::isMinimapVisible == 0);
@@ -431,12 +436,12 @@ TEST_CASE("F00224 live empty loot selects actual pending unlock policy lazily",
           "[reward-dialogs][reward-live][F00224]") {
   LiveDialogFixture fixture;
   VS::Menu::Framework::menuItems = nullptr;
-  VS::Menu::Framework::menuState.control.current_menu = 0x7F;
-  VS::Menu::Framework::actionSelection.menu_status = 1;
+  VS::Menu::Framework::SessionState().control.current_menu = 0x7F;
+  VS::Menu::Framework::SessionState().action_selection.menu_status = 1;
   VS::Battle::actionState = nullptr;
   fixture.actor.stats = nullptr;
   b::UpdateLivePendingLootDialog();
-  CHECK(VS::Menu::Framework::actionSelection.menu_status == 2);
+  CHECK(VS::Menu::Framework::SessionState().action_selection.menu_status == 2);
   CHECK(VS::Battle::actionFlowMode == 5);
   CHECK(VS::Field::areMovingPlatformsPaused == 1);
   CHECK(VS::Field::isInteractionPaused == 77);
@@ -466,9 +471,9 @@ TEST_CASE("F00225 live wait opens new reward phase six through actual services",
   b::WaitForLiveRewardUnlockEffects();
   CHECK(VS::Battle::actionFlowMode == 6);
   CHECK(VS::Field::isInteractionPaused == 1);
-  CHECK(VS::Menu::Framework::menuState.control.current_menu == 3);
-  CHECK(VS::Menu::Framework::actionSelection.menu_status == 1);
-  CHECK(VS::Menu::Framework::unlockedBattleAbility == 1);
+  CHECK(VS::Menu::Framework::SessionState().control.current_menu == 3);
+  CHECK(VS::Menu::Framework::SessionState().action_selection.menu_status == 1);
+  CHECK(VS::Menu::Framework::SessionState().unlocked_battle_ability == 1);
   CHECK(VS::Battle::recoveryRewardMode == 0);
 }
 
@@ -481,20 +486,20 @@ TEST_CASE("F00225 live busy mask does not require action or ability owners",
   b::WaitForLiveRewardUnlockEffects();
   CHECK(VS::Battle::actionFlowMode == 99);
   CHECK(VS::Field::isInteractionPaused == 77);
-  CHECK(VS::Menu::Framework::menuState.control.current_menu == 0x3F);
+  CHECK(VS::Menu::Framework::SessionState().control.current_menu == 0x3F);
 }
 
 TEST_CASE("F00226 live busy menu preserves production notice timing",
           "[reward-dispatch][reward-live][F00226]") {
   LiveDialogFixture fixture;
-  VS::Menu::Framework::actionSelection.menu_status = 1;
+  VS::Menu::Framework::SessionState().action_selection.menu_status = 1;
   VS::Menu::sceneNotificationBuffer = fixture.notice.data();
   VS::Menu::textBoxes[7].flags.done = 1;
   VS::Menu::sceneNotificationTimed = 1;
   VS::Menu::sceneNotificationTimer = 12;
   VS::Battle::actionState = nullptr;
   b::UpdateLiveRewardUnlockDialog();
-  CHECK(VS::Menu::Framework::actionSelection.menu_status == 1);
+  CHECK(VS::Menu::Framework::SessionState().action_selection.menu_status == 1);
   CHECK(VS::Menu::sceneNotificationTimer == 12);
   CHECK(VS::Menu::sceneNotificationBuffer == fixture.notice.data());
   CHECK(VS::Battle::actionFlowMode == 99);
@@ -503,8 +508,8 @@ TEST_CASE("F00226 live busy menu preserves production notice timing",
 
 void PrepareClosedUnlock() {
   VS::Menu::Framework::menuItems = nullptr;
-  VS::Menu::Framework::menuState.control.current_menu = 0x7F;
-  VS::Menu::Framework::actionSelection.menu_status = 1;
+  VS::Menu::Framework::SessionState().control.current_menu = 0x7F;
+  VS::Menu::Framework::SessionState().action_selection.menu_status = 1;
   VS::Battle::actionState = nullptr;
   VS::Field::controlMode = 0x89ABCDEF;
   VS::Field::isMinimapVisible = 0;
@@ -515,7 +520,7 @@ TEST_CASE("F00226 live close ends reward pause then checks actual unlocks",
   LiveDialogFixture fixture;
   PrepareClosedUnlock();
   b::UpdateLiveRewardUnlockDialog();
-  CHECK(VS::Menu::Framework::actionSelection.menu_status == 2);
+  CHECK(VS::Menu::Framework::SessionState().action_selection.menu_status == 2);
   CHECK(VS::Menu::sceneNotificationBuffer == nullptr);
   CHECK(VS::Battle::actionFlowMode == 5);
   CHECK(VS::Field::isInteractionPaused == 0);
@@ -545,8 +550,8 @@ TEST_CASE("F00227 live event start resets full flags before challenge results",
   CHECK(VS::Battle::lootMenuOpened == 0);
   CHECK(VS::Battle::rewardsFollowAction == 0);
   CHECK(VS::Battle::actionFlowMode == 3);
-  CHECK(VS::Menu::Framework::menuState.control.current_menu == 15);
-  CHECK(VS::Menu::Framework::actionSelection.menu_status == 1);
+  CHECK(VS::Menu::Framework::SessionState().control.current_menu == 15);
+  CHECK(VS::Menu::Framework::SessionState().action_selection.menu_status == 1);
   CHECK(VS::Field::isInteractionPaused == 1);
 }
 
@@ -565,8 +570,8 @@ TEST_CASE(
   CHECK(VS::Battle::lootMenuOpened == 0);
   CHECK(VS::Battle::rewardsFollowAction == 1);
   CHECK(VS::Battle::actionFlowMode == 4);
-  CHECK(VS::Menu::Framework::menuState.control.current_menu == 12);
-  CHECK(VS::Menu::Framework::lootLists == &node);
+  CHECK(VS::Menu::Framework::SessionState().control.current_menu == 12);
+  CHECK(VS::Menu::Framework::SessionLootLists() == &node);
   CHECK(VS::Field::isInteractionPaused == 1);
 }
 
@@ -580,7 +585,7 @@ TEST_CASE("F00229 live unknown full phases are not narrowed or booleanized",
   VS::Battle::characterState = nullptr;
   CHECK(b::UpdateLiveRewardSequence() == 0);
   CHECK(VS::Battle::actionFlowMode == phase);
-  CHECK(VS::Menu::Framework::actionSelection.menu_status == 0);
+  CHECK(VS::Menu::Framework::SessionState().action_selection.menu_status == 0);
   CHECK(VS::Field::isInteractionPaused == 77);
 }
 
@@ -589,7 +594,7 @@ TEST_CASE("F00229 live handled waiting phases preserve the original int result",
   LiveDialogFixture fixture;
   const std::uint32_t phase = GENERATE(3U, 4U, 5U, 6U);
   VS::Battle::actionFlowMode = phase;
-  VS::Menu::Framework::actionSelection.menu_status = 1;
+  VS::Menu::Framework::SessionState().action_selection.menu_status = 1;
   VS::Effects::effectBusyFlags = 2;
   VS::Battle::actionState = nullptr;
   VS::Battle::characterState = nullptr;
@@ -603,8 +608,8 @@ TEST_CASE("F00229 live completed handler returns one before next idle dispatch",
   LiveDialogFixture fixture;
   VS::Battle::actionFlowMode = 3;
   VS::Menu::Framework::menuItems = nullptr;
-  VS::Menu::Framework::menuState.control.current_menu = 0x7F;
-  VS::Menu::Framework::actionSelection.menu_status = 1;
+  VS::Menu::Framework::SessionState().control.current_menu = 0x7F;
+  VS::Menu::Framework::SessionState().action_selection.menu_status = 1;
   VS::Battle::actionState = nullptr;
   VS::Battle::characterState = nullptr;
   CHECK(b::UpdateLiveRewardSequence() == 1);

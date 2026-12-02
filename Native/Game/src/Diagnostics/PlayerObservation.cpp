@@ -297,19 +297,19 @@ EncounterMenuState InspectPlayerMenu(const EncounterState& state) {
     return result;
   }
   result.available = true;
-  result.loading = VS::Menu::Framework::menuState.control.loading != 0;
-  result.shortcut =
-      static_cast<unsigned char>(VS::Menu::Framework::shortcutInvoked);
+  result.loading = VS::Menu::Framework::SessionState().control.loading != 0;
+  result.shortcut = VS::Menu::Framework::SessionState().shortcut_invoked;
   if ((state.menu_state & kMenuIdMask) == kLootPhase) {
     result.loot_input_ready = VS::Menu::Loot::controlsEnabled != 0;
     result.loot_count = VS::Menu::Loot::lootListCount;
   }
   result.selected_menu = static_cast<int>(state.menu_state & kMenuIdMask);
   result.submenu_phase = static_cast<unsigned char>(
-      VS::Menu::Framework::submenuStates[state.menu_state & kSubmenuStateMask]);
+      VS::Menu::Framework::SessionState()
+          .submenu_states[state.menu_state & kSubmenuStateMask]);
   result.selected_row = state.menu_highlighted_row;
   result.list_phase =
-      static_cast<unsigned char>(VS::Menu::Framework::itemsListRow);
+      VS::Menu::Framework::SessionState().main_menu.items_list_row;
   if (const auto* abilities =
           VS::Menu::Framework::LiveBattleAbilitiesScreen()) {
     const auto& rows = abilities->ability_rows;
@@ -334,14 +334,17 @@ EncounterMenuState InspectPlayerMenu(const EncounterState& state) {
            row.unselectable != 0, row.selected != 0});
       if (row.selected != 0) result.selected_row = index;
     }
-  } else if (!result.loading && VS::Menu::Framework::itemsText != nullptr) {
+  } else if (!result.loading &&
+             VS::Menu::Framework::SessionItemRows().items != nullptr) {
     constexpr unsigned kMaximumObservedRows = 256;
-    if (VS::Menu::Framework::subMenuRowCount > kMaximumObservedRows) {
+    if (VS::Menu::Framework::SessionState().main_menu.sub_menu_row_count >
+        kMaximumObservedRows) {
       throw std::runtime_error("menu inspection exceeds supported row count");
     }
-    const auto* text = reinterpret_cast<const VS::Menu::Framework::ItemText*>(
-        VS::Menu::Framework::itemsText);
-    for (unsigned index = 0; index < VS::Menu::Framework::subMenuRowCount;
+    const auto* text = VS::Menu::Framework::SessionItemRows().items;
+    for (unsigned index = 0;
+         index <
+         VS::Menu::Framework::SessionState().main_menu.sub_menu_row_count;
          ++index) {
       result.rows.push_back(
           {static_cast<int>(index),

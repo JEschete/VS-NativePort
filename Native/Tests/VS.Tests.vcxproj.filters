@@ -1533,6 +1533,9 @@
     <ClInclude Include="include\Menu\MagicMenusTestWorld.hpp">
       <Filter>include\Menu</Filter>
     </ClInclude>
+    <ClInclude Include="include\Menu\MenuSessionRestore.hpp">
+      <Filter>include\Menu</Filter>
+    </ClInclude>
     <ClInclude Include="include\Menu\OverlayLoadFixture.hpp">
       <Filter>include\Menu</Filter>
     </ClInclude>

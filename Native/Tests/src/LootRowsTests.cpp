@@ -121,7 +121,8 @@ struct LiveRowsFixture {
   loot::LootRow* previous_rows{loot::lootList};
   VS::Items::InventoryContents previous_ashley{VS::Items::inventory};
   VS::Items::InventoryIndices previous_indices{VS::Items::inventoryIndices};
-  VS::Items::BattleLoot* previous_entry{VS::Menu::Framework::lootEntry};
+  VS::Items::BattleLoot* previous_entry{
+      VS::Menu::Framework::SessionLootEntry()};
   std::uint8_t previous_difficulty{VS::State::stateFlags.difficulty};
 
   LiveRowsFixture() {
@@ -143,7 +144,7 @@ struct LiveRowsFixture {
     loot::lootListCount = 0;
     VS::Items::inventory = previous_ashley;
     VS::Items::inventoryIndices = previous_indices;
-    VS::Menu::Framework::lootEntry = previous_entry;
+    VS::Menu::Framework::SetSessionLootEntry(previous_entry);
     VS::State::stateFlags.difficulty = previous_difficulty;
   }
 
@@ -448,7 +449,7 @@ TEST_CASE("Live chest staging pages the single loot entry",
   typed.misc[0] = {.item_id = 323, .difficulty_flags = 3, .count = 2};
   typed.misc[1] = {.item_id = 467, .difficulty_flags = 3, .count = 1};
   chest = typed;
-  VS::Menu::Framework::lootEntry = &chest;
+  VS::Menu::Framework::SetSessionLootEntry(&chest);
   live::BuildStagedInventory(nullptr);
   REQUIRE(loot::lootListCount == 2);
   CHECK(fixture.rows[0].state == 1);

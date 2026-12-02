@@ -12,6 +12,7 @@
 #include "Menu/Framework/FrameworkLive.hpp"
 #include "Menu/Framework/FrameworkLiveState.hpp"
 #include "Menu/Framework/OwnedScreensLive.hpp"
+#include "Menu/MenuSessionRestore.hpp"
 #include "Menu/OverlayLoadFixture.hpp"
 #include "Menu/TimeAttackTerminalLiveFixture.hpp"
 #include "Render/Frame.hpp"
@@ -233,26 +234,22 @@ TEST_CASE(
     "Production framework dispatch consumes the actual results state byte",
     "[time-attack-integration][time-attack-framework][results-owner][F03008]") {
   tests::Fixture fixture;
-  const game_clear_live_tests::SavedGlobals<
-      VS::Menu::Framework::menuState, VS::Menu::Framework::loadedSubMenu,
-      VS::Menu::Framework::openedWithoutMainMenu,
-      VS::Menu::Framework::actionRestrictions,
-      VS::Menu::Framework::submenuStates>
-      saved;
+  const menu_session_tests::SavedMenuState saved;
   const tests::ScreensTeardown teardown;
-  VS::Menu::Framework::loadedSubMenu = 15;
-  VS::Menu::Framework::openedWithoutMainMenu = 1;
-  VS::Menu::Framework::menuState.control.current_menu = 15;
-  VS::Menu::Framework::menuState.control.loading = 0;
-  VS::Menu::Framework::actionRestrictions = 0x200;
-  VS::Menu::Framework::submenuStates[15] = 2;
-  VS::Menu::Framework::submenuStates[14] = static_cast<char>(0xAA);
+  VS::Menu::Framework::SessionState().loaded_sub_menu = 15;
+  VS::Menu::Framework::SessionState().opened_without_main_menu = 1;
+  VS::Menu::Framework::SessionState().control.current_menu = 15;
+  VS::Menu::Framework::SessionState().control.loading = 0;
+  VS::Menu::Framework::SessionState().action_restrictions = 0x200;
+  VS::Menu::Framework::SessionState().submenu_states[15] = 2;
+  VS::Menu::Framework::SessionState().submenu_states[14] =
+      static_cast<char>(0xAA);
   VS::State::stateFlags.menu_f_submenu = 3;
   VS::State::scoreData.misc_score = 99;
   VS::Menu::Framework::UpdateLiveMainMenu(15);
-  CHECK(VS::Menu::Framework::submenuStates[15] == 0);
-  CHECK(static_cast<unsigned char>(VS::Menu::Framework::submenuStates[14]) ==
-        0xAA);
+  CHECK(VS::Menu::Framework::SessionState().submenu_states[15] == 0);
+  CHECK(static_cast<unsigned char>(
+            VS::Menu::Framework::SessionState().submenu_states[14]) == 0xAA);
   CHECK(VS::State::scoreData.misc_score == 99);
   // The exited screen keeps its record while MENUF.PRG stays loaded.
   CHECK(fw::LiveResultsScreen() != nullptr);

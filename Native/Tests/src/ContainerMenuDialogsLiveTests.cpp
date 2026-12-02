@@ -162,7 +162,9 @@ TEST_CASE(
   framework::CreateLiveMenuRows(2, kContainerListInfo, texts.data(),
                                 types.data());
   dialogs::RestoreLiveItemRows(0);
-  REQUIRE(static_cast<std::uint8_t>(VS::Menu::Framework::itemsListRow) >= 16);
+  REQUIRE(static_cast<std::uint8_t>(
+              VS::Menu::Framework::SessionState().main_menu.items_list_row) >=
+          16);
   REQUIRE(fixture.rows[20].state == VS::Menu::Framework::RowState::kIdle);
   REQUIRE(fixture.rows[20].x == fixture.rows[20].target0);
   REQUIRE(fixture.rows[20].selected == 1);

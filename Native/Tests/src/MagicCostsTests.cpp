@@ -595,10 +595,14 @@ struct TeleportLiveFixture {
   VS::Menu::Framework::MenuMemory saved_memory =
       VS::Menu::Framework::menuMemory;
   VS::Menu::Framework::MenuRow* saved_items = VS::Menu::Framework::menuItems;
-  std::uint16_t* saved_text = VS::Menu::Framework::itemsText;
-  int saved_selected = VS::Menu::Framework::selectedRow;
-  int saved_restrictions = VS::Menu::Framework::actionRestrictions;
-  char saved_display_cost = VS::Menu::Framework::displayActionCost;
+  VS::Menu::Framework::TrackedItems saved_text =
+      VS::Menu::Framework::SessionItemRows();
+  int saved_selected =
+      VS::Menu::Framework::SessionState().main_menu.selected_row;
+  int saved_restrictions =
+      VS::Menu::Framework::SessionState().action_restrictions;
+  char saved_display_cost =
+      VS::Menu::Framework::SessionState().main_menu.display_action_cost;
   VS::Battle::Actor* saved_character = VS::Battle::characterState;
   std::array<char, 48> saved_states{};
   std::array<std::uint16_t, magic::kTeleportationStringWords> saved_strings{};
@@ -616,9 +620,9 @@ struct TeleportLiveFixture {
     std::fill_n(VS::State::stateFlags.save_point_states, 48, char{0});
     std::ranges::fill(magic::teleportationStrings, std::uint16_t{0});
     VS::Menu::Framework::menuItems = rows.data();
-    VS::Menu::Framework::itemsText = nullptr;
+    VS::Menu::Framework::SessionItemRows() = {};
     VS::Menu::Framework::menuMemory = {};
-    VS::Menu::Framework::actionRestrictions = 0;
+    VS::Menu::Framework::SessionState().action_restrictions = 0;
     VS::Input::settings.menu_flags = 0x3FF;
     VS::Input::settings.cursor_memory = 0;
     VS::Battle::characterState = &actor;
@@ -627,8 +631,9 @@ struct TeleportLiveFixture {
   }
 
   ~TeleportLiveFixture() {
-    if (VS::Menu::Framework::itemsText != nullptr) {
-      VS::Core::Memory::FreeLiveFromHighEnd(VS::Menu::Framework::itemsText);
+    if (VS::Menu::Framework::SessionItemRows().items != nullptr) {
+      VS::Core::Memory::FreeLiveFromHighEnd(
+          VS::Menu::Framework::SessionItemRows().items);
     }
     std::copy(saved_states.begin(), saved_states.end(),
               VS::State::stateFlags.save_point_states);
@@ -637,10 +642,12 @@ struct TeleportLiveFixture {
     VS::Input::settings = saved_settings;
     VS::Menu::Framework::menuMemory = saved_memory;
     VS::Menu::Framework::menuItems = saved_items;
-    VS::Menu::Framework::itemsText = saved_text;
-    VS::Menu::Framework::selectedRow = saved_selected;
-    VS::Menu::Framework::actionRestrictions = saved_restrictions;
-    VS::Menu::Framework::displayActionCost = saved_display_cost;
+    VS::Menu::Framework::SessionItemRows() = saved_text;
+    VS::Menu::Framework::SessionState().main_menu.selected_row = saved_selected;
+    VS::Menu::Framework::SessionState().action_restrictions =
+        saved_restrictions;
+    VS::Menu::Framework::SessionState().main_menu.display_action_cost =
+        saved_display_cost;
     VS::Battle::characterState = saved_character;
   }
 
@@ -655,29 +662,31 @@ struct TeleportLiveFixture {
 
 TEST_CASE("Magic SetSpellMpCostLive refuses invalid ids without cost text",
           "[magic-costs-live]") {
-  const char saved = VS::Menu::Framework::displayActionCost;
+  const char saved =
+      VS::Menu::Framework::SessionState().main_menu.display_action_cost;
   VS::Battle::Actor* const saved_character = VS::Battle::characterState;
-  VS::Menu::Framework::displayActionCost = 0;
+  VS::Menu::Framework::SessionState().main_menu.display_action_cost = 0;
   magic::SetSpellMpCostLive(std::numeric_limits<int>::min());
   magic::SetSpellMpCostLive(256);
   magic::SetSpellMpCostLive(-256);
   VS::Battle::characterState = nullptr;
   magic::SetSpellMpCostLive(1);
-  CHECK(VS::Menu::Framework::displayActionCost == 0);
+  CHECK(VS::Menu::Framework::SessionState().main_menu.display_action_cost == 0);
   VS::Battle::characterState = saved_character;
-  VS::Menu::Framework::displayActionCost = saved;
+  VS::Menu::Framework::SessionState().main_menu.display_action_cost = saved;
 }
 
 TEST_CASE("Magic SetTeleportMpCostLive publishes only formattable costs",
           "[magic-costs-live]") {
-  const char saved = VS::Menu::Framework::displayActionCost;
-  VS::Menu::Framework::displayActionCost = 0;
+  const char saved =
+      VS::Menu::Framework::SessionState().main_menu.display_action_cost;
+  VS::Menu::Framework::SessionState().main_menu.display_action_cost = 0;
   magic::SetTeleportMpCostLive(-1, 0);
   magic::SetTeleportMpCostLive(0x10000, 0);
-  CHECK(VS::Menu::Framework::displayActionCost == 0);
+  CHECK(VS::Menu::Framework::SessionState().main_menu.display_action_cost == 0);
   magic::SetTeleportMpCostLive(15, 1);
-  CHECK(VS::Menu::Framework::displayActionCost == 1);
-  VS::Menu::Framework::displayActionCost = saved;
+  CHECK(VS::Menu::Framework::SessionState().main_menu.display_action_cost == 1);
+  VS::Menu::Framework::SessionState().main_menu.display_action_cost = saved;
 }
 
 TEST_CASE("Magic TeleportMpCostLive refuses targets outside the table",
@@ -701,10 +710,10 @@ TEST_CASE("Magic owned teleport update packs the confirmed destination",
   CHECK(magic::UpdateOwnedTeleportMenuLive(0, state) == 0);
   CHECK(VS::Input::settings.cursor_memory == 0);
 
-  VS::Menu::Framework::selectedRow = 1;
+  VS::Menu::Framework::SessionState().main_menu.selected_row = 1;
   VS::Menu::Framework::CloseLiveRowsAndRememberCursor();
   CHECK(magic::UpdateOwnedTeleportMenuLive(0, state) == 0);
-  CHECK(VS::Menu::Framework::displayActionCost == 0);
+  CHECK(VS::Menu::Framework::SessionState().main_menu.display_action_cost == 0);
   fixture.FinishRowAnimations();
   const int packed = magic::UpdateOwnedTeleportMenuLive(0, state);
   const magic::SavePoint& target = magic::OriginalSavePoints()[10];

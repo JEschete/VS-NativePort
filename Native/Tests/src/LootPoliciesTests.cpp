@@ -250,7 +250,8 @@ struct LivePoliciesFixture {
   VS::Items::InventoryContents* previous_inventory{loot::stagedInventory};
   VS::Items::InventoryContents* previous_backup{loot::inventoryBackup};
   loot::LootRow* previous_rows{loot::lootList};
-  VS::Items::BattleLoot* previous_entry{VS::Menu::Framework::lootEntry};
+  VS::Items::BattleLoot* previous_entry{
+      VS::Menu::Framework::SessionLootEntry()};
   VS::Items::InventoryContents previous_ashley{VS::Items::inventory};
   std::uint8_t previous_claimed{loot::lootClaimed};
 
@@ -266,7 +267,7 @@ struct LivePoliciesFixture {
     loot::lootListCount = 0;
     loot::lootListOffset = 0;
     loot::lootClaimed = 0;
-    VS::Menu::Framework::lootEntry = nullptr;
+    VS::Menu::Framework::SetSessionLootEntry(nullptr);
   }
 
   ~LivePoliciesFixture() {
@@ -277,7 +278,7 @@ struct LivePoliciesFixture {
     loot::inventoryBackup = previous_backup;
     loot::lootList = previous_rows;
     loot::lootListCount = 0;
-    VS::Menu::Framework::lootEntry = previous_entry;
+    VS::Menu::Framework::SetSessionLootEntry(previous_entry);
     VS::Items::inventory = previous_ashley;
     loot::lootClaimed = previous_claimed;
   }
@@ -645,7 +646,7 @@ TEST_CASE("Live leave confirmation returns the empty and single-entry results",
   CHECK(live::UpdateLeaveConfirmation(1) == 0);
   CHECK(live::UpdateLeaveConfirmation(0) == 1);
   VS::Items::BattleLoot chest{};
-  VS::Menu::Framework::lootEntry = &chest;
+  VS::Menu::Framework::SetSessionLootEntry(&chest);
   loot::lootListCount = 1;
   CHECK(live::UpdateLeaveConfirmation(1) == 0);
   CHECK(live::UpdateLeaveConfirmation(0) == 2);

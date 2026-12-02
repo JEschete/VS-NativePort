@@ -608,7 +608,7 @@ struct EnemyLootFixture : LootInventoryFixture {
   VS::Items::LootListNode* saved_head = VS::Items::lootListHead;
   VS::Battle::Actor* saved_actor = VS::Battle::actors[1];
   VS::Items::InventoryContents* saved_staging = VS::Menu::Loot::stagedInventory;
-  VS::Items::BattleLoot* saved_entry = VS::Menu::Framework::lootEntry;
+  VS::Items::BattleLoot* saved_entry = VS::Menu::Framework::SessionLootEntry();
   VS::Menu::Loot::LootRow* saved_rows = VS::Menu::Loot::lootList;
   std::uint8_t saved_count = VS::Menu::Loot::lootListCount;
   std::uint8_t saved_offset = VS::Menu::Loot::lootListOffset;
@@ -627,7 +627,7 @@ struct EnemyLootFixture : LootInventoryFixture {
     VS::Items::inventory = {};
     source = {};
     VS::Menu::Loot::stagedInventory = &source;
-    VS::Menu::Framework::lootEntry = nullptr;
+    VS::Menu::Framework::SetSessionLootEntry(nullptr);
     VS::Menu::Loot::lootList = rows.data();
     VS::Menu::Loot::lootListCount = 0;
     VS::Menu::Loot::lootListOffset = 0;
@@ -640,7 +640,7 @@ struct EnemyLootFixture : LootInventoryFixture {
     VS::Items::lootListHead = saved_head;
     VS::Battle::actors[1] = saved_actor;
     VS::Menu::Loot::stagedInventory = saved_staging;
-    VS::Menu::Framework::lootEntry = saved_entry;
+    VS::Menu::Framework::SetSessionLootEntry(saved_entry);
     VS::Menu::Loot::lootList = saved_rows;
     VS::Menu::Loot::lootListCount = saved_count;
     VS::Menu::Loot::lootListOffset = saved_offset;
@@ -1397,16 +1397,18 @@ struct LootPresentationFixture : EnemyLootFixture {
   std::uint32_t saved_control = VS::Field::controlMode;
   std::uint32_t saved_flow = VS::Battle::actionFlowMode;
   VS::Actors::ActorRecord* saved_player = VS::Actors::actorRecords[0];
-  VS::Items::LootListNode* saved_menu_list = VS::Menu::Framework::lootLists;
-  VS::Items::BattleLoot* saved_menu_entry = VS::Menu::Framework::lootEntry;
+  VS::Items::LootListNode* saved_menu_list =
+      VS::Menu::Framework::SessionLootLists();
+  VS::Items::BattleLoot* saved_menu_entry =
+      VS::Menu::Framework::SessionLootEntry();
   VS::Actors::ActorRecord locked_player_pose{};
 
   LootPresentationFixture() {
     // A locked pose keeps this presentation-gate test independent of model I/O.
     locked_player_pose.animation_id = 0x63;
     VS::Actors::actorRecords[0] = &locked_player_pose;
-    VS::Menu::Framework::lootLists = nullptr;
-    VS::Menu::Framework::lootEntry = nullptr;
+    VS::Menu::Framework::SetSessionLootLists(nullptr);
+    VS::Menu::Framework::SetSessionLootEntry(nullptr);
     VS::Field::controlMode = 1;
     VS::Battle::actionFlowMode = 11;
   }
@@ -1416,8 +1418,8 @@ struct LootPresentationFixture : EnemyLootFixture {
     VS::Field::controlMode = saved_control;
     VS::Battle::actionFlowMode = saved_flow;
     VS::Actors::actorRecords[0] = saved_player;
-    VS::Menu::Framework::lootLists = saved_menu_list;
-    VS::Menu::Framework::lootEntry = saved_menu_entry;
+    VS::Menu::Framework::SetSessionLootLists(saved_menu_list);
+    VS::Menu::Framework::SetSessionLootEntry(saved_menu_entry);
   }
 };
 
@@ -2696,8 +2698,8 @@ TEST_CASE("Prologue progression suppresses presentation without losing loot",
   VS::Items::OpenLivePendingEnemyLoot();
   CHECK(VS::Field::controlMode == 12);
   CHECK(VS::Battle::actionFlowMode == 0);
-  CHECK(VS::Menu::Framework::lootLists == nullptr);
-  CHECK(VS::Menu::Framework::lootEntry == nullptr);
+  CHECK(VS::Menu::Framework::SessionLootLists() == nullptr);
+  CHECK(VS::Menu::Framework::SessionLootEntry() == nullptr);
   CHECK(VS::Items::lootListHead == queued);
   if (queued != nullptr) fixture.CheckQueued(1, false, false);
   fixture.CheckCleared();
@@ -2984,7 +2986,7 @@ TEST_CASE("Single chest loot remains intact when staging is abandoned",
   VS::Items::BattleLoot chest{};
   chest.misc[0] = {323, 3, 2};
   chest.misc[1] = {467, 3, 1};
-  VS::Menu::Framework::lootEntry = &chest;
+  VS::Menu::Framework::SetSessionLootEntry(&chest);
   const auto before = chest;
   VS::Menu::Loot::Live::BuildStagedInventory(nullptr);
   REQUIRE(VS::Menu::Loot::lootListCount == 2);

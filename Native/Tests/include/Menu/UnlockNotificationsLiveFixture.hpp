@@ -24,9 +24,10 @@ class UnlockNotifications {
   static constexpr std::uint8_t kDismiss = 5;
 
   UnlockNotifications(bool break_art, bool ability) {
-    VS::Menu::Framework::unlockedBreakArt = break_art ? 1 : 0;
-    VS::Menu::Framework::unlockedBattleAbility = ability ? 1 : 0;
-    VS::Menu::Framework::submenuStates[kStateIndex] = 0;
+    VS::Menu::Framework::SessionState().unlocked_break_art = break_art ? 1 : 0;
+    VS::Menu::Framework::SessionState().unlocked_battle_ability =
+        ability ? 1 : 0;
+    VS::Menu::Framework::SessionState().submenu_states[kStateIndex] = 0;
   }
   UnlockNotifications(const UnlockNotifications&) = delete;
   UnlockNotifications& operator=(const UnlockNotifications&) = delete;
@@ -39,18 +40,18 @@ class UnlockNotifications {
   }
   [[nodiscard]] static std::uint8_t Step() {
     return static_cast<std::uint8_t>(
-        VS::Menu::Framework::submenuStates[kStateIndex]);
+        VS::Menu::Framework::SessionState().submenu_states[kStateIndex]);
   }
   // Runs one frame and returns the step it leaves, or -1 if the screen ended.
   [[nodiscard]] static int Advance() { return Frame() == 0 ? Step() : -1; }
 
  private:
-  equipment_detail_tests::ValueRestore<char> saved_state_{
-      VS::Menu::Framework::submenuStates[kStateIndex]};
-  equipment_detail_tests::ValueRestore<char> saved_break_art_{
-      VS::Menu::Framework::unlockedBreakArt};
-  equipment_detail_tests::ValueRestore<char> saved_ability_{
-      VS::Menu::Framework::unlockedBattleAbility};
+  equipment_detail_tests::ValueRestore<std::uint8_t> saved_state_{
+      VS::Menu::Framework::SessionState().submenu_states[kStateIndex]};
+  equipment_detail_tests::ValueRestore<std::uint8_t> saved_break_art_{
+      VS::Menu::Framework::SessionState().unlocked_break_art};
+  equipment_detail_tests::ValueRestore<std::uint8_t> saved_ability_{
+      VS::Menu::Framework::SessionState().unlocked_battle_ability};
   equipment_detail_tests::ArrayRestore<VS::Menu::TextBoxState,
                                        std::size(VS::Menu::textBoxes)>
       saved_boxes_{VS::Menu::textBoxes};

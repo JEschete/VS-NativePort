@@ -146,8 +146,8 @@ struct DispatchFixture : Fixture {
   static constexpr auto kStateIndex =
       static_cast<std::size_t>(fw::Submenu::kStatus) + 1;
   static constexpr int kStaleRow = 77;
-  status_terminal_live_tests::ValueRestore<char> saved_state{
-      fw::submenuStates[kStateIndex]};
+  status_terminal_live_tests::ValueRestore<std::uint8_t> saved_state{
+      fw::SessionState().submenu_states[kStateIndex]};
 
   DispatchFixture() = default;
   ~DispatchFixture() { fw::DestroyLiveMenuScreens(); }
@@ -158,10 +158,10 @@ struct DispatchFixture : Fixture {
 
   // One framework frame from `state`; returns the state it leaves.
   static char Run(char state) {
-    fw::submenuStates[kStateIndex] = state;
+    fw::SessionState().submenu_states[kStateIndex] = state;
     REQUIRE(fw::RunLiveSubmenu(static_cast<int>(fw::Submenu::kStatus),
                                static_cast<int>(kStateIndex)) == 0);
-    return fw::submenuStates[kStateIndex];
+    return fw::SessionState().submenu_states[kStateIndex];
   }
 
   // Runs frames from `state` until it changes or `limit` frames pass.
@@ -190,12 +190,12 @@ struct DispatchFixture : Fixture {
   // Runs drawn frames from `state` until the screen reports its exit; true
   // when it exits within `limit` frames and clears its state byte.
   bool DrawUntilExit(char state, int limit) {
-    fw::submenuStates[kStateIndex] = state;
+    fw::SessionState().submenu_states[kStateIndex] = state;
     for (int frame = 0; frame < limit; ++frame) {
       BeginFrame();
       if (fw::RunLiveSubmenu(static_cast<int>(fw::Submenu::kStatus),
                              static_cast<int>(kStateIndex)) != 0) {
-        return fw::submenuStates[kStateIndex] == 0;
+        return fw::SessionState().submenu_states[kStateIndex] == 0;
       }
     }
     return false;
@@ -203,9 +203,9 @@ struct DispatchFixture : Fixture {
 
   // The equipment list holds the rows it created and its cursor is fresh.
   static void CheckListHeld() {
-    CHECK(fw::itemsText != nullptr);
-    CHECK(fw::subMenuRowCount != 0);
-    CHECK(fw::selectedRow != kStaleRow);
+    CHECK(fw::SessionItemRows().items != nullptr);
+    CHECK(fw::SessionState().main_menu.sub_menu_row_count != 0);
+    CHECK(fw::SessionState().main_menu.selected_row != kStaleRow);
     CHECK(fw::LiveSelectedRow() == -1);
   }
 
@@ -232,8 +232,9 @@ struct QuitFixture : DispatchFixture {
   static constexpr int kFrameLimit = 64;
   status_terminal_live_tests::ValueRestore<std::uint32_t> saved_pressed{
       VS::Input::buttonsPressed};
-  status_terminal_live_tests::ValueRestore<decltype(fw::cursorColor)>
-      saved_cursor{fw::cursorColor};
+  status_terminal_live_tests::ValueRestore<
+      decltype(fw::SessionState().main_menu.cursor_color)>
+      saved_cursor{fw::SessionState().main_menu.cursor_color};
   status_terminal_live_tests::ArrayRestore<char*,
                                            std::size(VS::Battle::limbNames)>
       saved_limb_names{VS::Battle::limbNames.data()};
@@ -242,8 +243,8 @@ struct QuitFixture : DispatchFixture {
 
   QuitFixture() {
     VS::Battle::limbNames[1] = limb_name.data();
-    fw::menuState.control.current_menu = kOpenStatus;
-    fw::cursorColor = 1;
+    fw::SessionState().control.current_menu = kOpenStatus;
+    fw::SessionState().main_menu.cursor_color = 1;
     VS::Input::buttonsPressed = 0;
   }
 
@@ -303,12 +304,12 @@ TEST_CASE("Framework status frames borrow fields their owners keep",
   constexpr std::uint8_t kOpenStatus = 0x42;
   constexpr std::uint32_t kTriangle = 16;
   constexpr char kWaitQuitBattle = 13;
-  fw::menuState.control.current_menu = kOpenStatus;
+  fw::SessionState().control.current_menu = kOpenStatus;
   VS::Input::settings.cursor_memory = 1;
   fw::menuMemory.selected_equipment = 3;
   VS::Input::buttonsPressed = 0;
   REQUIRE(DispatchFixture::Run(3) == 5);
-  CHECK(fw::menuState.control.current_menu == kOpenStatus);
+  CHECK(fw::SessionState().control.current_menu == kOpenStatus);
   CHECK(VS::Input::settings.cursor_memory == 1);
   CHECK(fw::menuMemory.selected_equipment == 3);
   char state = 7;
@@ -329,12 +330,12 @@ TEST_CASE("Framework status frames hand the State the menu fields it owns",
   REQUIRE(DispatchFixture::Run(3) == Quit::kInspect);
   // An inspected limb clears the colour the screen opened with.
   REQUIRE(DispatchFixture::Run(Quit::kInspect) == Quit::kInspect);
-  CHECK(fw::cursorColor == 0);
+  CHECK(fw::SessionState().main_menu.cursor_color == 0);
   REQUIRE(fixture.QuitFromInspect() == Quit::kWaitQuitBattle);
   REQUIRE(DispatchFixture::Run(Quit::kWaitQuitBattle) == Quit::kQuitBattle);
-  CHECK(fw::menuState.control.current_menu == Quit::kOpenStatus);
+  CHECK(fw::SessionState().control.current_menu == Quit::kOpenStatus);
   CHECK(fixture.DrawUntilExit(Quit::kQuitBattle, Quit::kFrameLimit));
-  CHECK(fw::menuState.control.current_menu == Quit::kBattleMenu);
+  CHECK(fw::SessionState().control.current_menu == Quit::kBattleMenu);
   CHECK(st::RefusedLiveTerminalControllerCount() == refused);
 }
 
@@ -342,23 +343,23 @@ TEST_CASE("A main menu Status entry runs from the step its raise sets",
           "[status-terminal][status-terminal-framework][F02682]") {
   DispatchFixture fixture;
   status_terminal_live_tests::ValueRestore<signed char> saved_loaded{
-      fw::loadedSubMenu};
-  status_terminal_live_tests::ValueRestore<char> saved_event{
-      fw::openedWithoutMainMenu};
+      fw::SessionState().loaded_sub_menu};
+  status_terminal_live_tests::ValueRestore<std::uint8_t> saved_event{
+      fw::SessionState().opened_without_main_menu};
   status_terminal_live_tests::ValueRestore<int> saved_restrictions{
-      fw::actionRestrictions};
+      fw::SessionState().action_restrictions};
   status_terminal_live_tests::ValueRestore<VS::Battle::Actor*> saved_character{
       VS::Battle::characterState};
   constexpr int kStatusMenu = static_cast<int>(DispatchFixture::kStateIndex);
   constexpr char kRaising = 1;
   constexpr char kRunning = 3;
   constexpr char kInspect = 5;
-  fw::loadedSubMenu = static_cast<signed char>(kStatusMenu);
-  fw::openedWithoutMainMenu = 0;
-  fw::actionRestrictions = 0;
-  fw::menuState.control.loading = 0;
+  fw::SessionState().loaded_sub_menu = static_cast<signed char>(kStatusMenu);
+  fw::SessionState().opened_without_main_menu = 0;
+  fw::SessionState().action_restrictions = 0;
+  fw::SessionState().control.loading = 0;
   VS::Battle::characterState = &fixture.actor;
-  fw::submenuStates[DispatchFixture::kStateIndex] = kRaising;
+  fw::SessionState().submenu_states[DispatchFixture::kStateIndex] = kRaising;
   constexpr std::uint8_t kRowTextEnd = 0xFF;
   fw::MenuRow& title = fw::LiveMenuRow(static_cast<int>(fw::Submenu::kStatus));
   title.state = fw::RowState::kIdle;
@@ -367,12 +368,13 @@ TEST_CASE("A main menu Status entry runs from the step its raise sets",
   // The overlay is already loaded, so the raise and the first Status frame
   // share one framework frame; the title still slides.
   fw::UpdateLiveMainMenu(kStatusMenu);
-  REQUIRE(fw::submenuStates[DispatchFixture::kStateIndex] == kRunning);
+  REQUIRE(fw::SessionState().submenu_states[DispatchFixture::kStateIndex] ==
+          kRunning);
   char state = kRunning;
   for (int frame = 0; frame < 64 && state == kRunning; ++frame) {
     fixture.BeginFrame();
     fw::UpdateLiveMainMenu(kStatusMenu);
-    state = fw::submenuStates[DispatchFixture::kStateIndex];
+    state = fw::SessionState().submenu_states[DispatchFixture::kStateIndex];
   }
   CHECK(state == kInspect);
 }
@@ -402,7 +404,7 @@ TEST_CASE("Status terminal module entries drive real detail and list rows",
   CHECK(fw::LiveMenuRow(11).target0 == 155);
   REQUIRE(ModuleEntry(0x80105970, &st::LiveUpdateEquipmentList)(0) == 0);
   CHECK(st::LiveEquipmentListControllerState().phase == 1);
-  CHECK(VS::Menu::Framework::itemsText != nullptr);
+  CHECK(VS::Menu::Framework::SessionItemRows().items != nullptr);
   CHECK(st::RefusedLiveTerminalControllerCount() == refused);
 }
 
@@ -458,9 +460,9 @@ TEST_CASE("Framework status equipment list keeps the rows it creates",
   REQUIRE(DispatchFixture::RunWhile(7, 64) == 8);
   fixture.IdleRows();
   // No list is held and the cursor is stale until the list replaces them.
-  fw::itemsText = nullptr;
-  fw::subMenuRowCount = 0;
-  fw::selectedRow = DispatchFixture::kStaleRow;
+  fw::SessionItemRows() = {};
+  fw::SessionState().main_menu.sub_menu_row_count = 0;
+  fw::SessionState().main_menu.selected_row = DispatchFixture::kStaleRow;
   const auto refused = st::RefusedLiveTerminalControllerCount();
   CHECK(DispatchFixture::RunWhile(8, 16) == 8);
   CHECK(st::RefusedLiveTerminalControllerCount() == refused);

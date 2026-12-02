@@ -40,6 +40,7 @@
 #include "Menu/ManualScreen.hpp"
 #include "Menu/ManualScreenLive.hpp"
 #include "Menu/ManualTopics.hpp"
+#include "Menu/MenuSessionRestore.hpp"
 #include "Menu/TextBoxStateLive.hpp"
 #include "Render/Display.hpp"
 #include "Render/Frame.hpp"
@@ -904,8 +905,7 @@ struct LiveManualFixture {
   VS::Content::DiscQueueSlot* saved_assets_request = manual::helpAssetsCdQueue;
   void* saved_primitives = VS::Render::legacyPrimitiveBuffers[0];
   void* saved_ordering = VS::Render::legacyOrderingTables[0];
-  VS::Menu::Framework::LiveMenuControl saved_menu_state =
-      VS::Menu::Framework::menuState;
+  menu_session_tests::SavedMenuControl saved_menu_state;
   std::vector<std::uint32_t> storage =
       std::vector<std::uint32_t>(kPacketWords, 0xDEADBEEF);
   std::vector<std::uint32_t> ordering = std::vector<std::uint32_t>(kTableWords);
@@ -922,8 +922,10 @@ struct LiveManualFixture {
   manual::LiveResources resources{};
   int saved_hud_slide = VS::Battle::hudSlideOffset;
   int saved_field_rendering = VS::Field::isFieldRenderingEnabled;
-  int saved_fade_step = VS::Menu::Framework::backgroundFadeStep;
-  int saved_selected = VS::Menu::Framework::selectedRow;
+  int saved_fade_step =
+      VS::Menu::Framework::SessionState().main_menu.background_fade_step;
+  int saved_selected =
+      VS::Menu::Framework::SessionState().main_menu.selected_row;
   std::uint32_t saved_pressed = VS::Input::buttonsPressed;
   int saved_previous = VS::Input::previousButtons;
   int saved_repeat = VS::Input::buttonRepeat;
@@ -944,7 +946,8 @@ struct LiveManualFixture {
       VS::Menu::Framework::menuMemory;
   char saved_hud_hidden = VS::Battle::hudHidden;
   char saved_lower_screen = VS::Battle::lowerScreenUiState;
-  char saved_hide_menu = VS::Menu::Framework::hideMenu;
+  char saved_hide_menu =
+      VS::Menu::Framework::SessionState().main_menu.hide_menu;
   VS::Render::TexturePageTable saved_pages = VS::Render::LiveTexturePages();
 
   LiveManualFixture() {
@@ -986,12 +989,12 @@ struct LiveManualFixture {
     VS::Battle::hudSlideOffset = saved_hud_slide;
     VS::Battle::lowerScreenUiState = saved_lower_screen;
     VS::Field::isFieldRenderingEnabled = saved_field_rendering;
-    VS::Menu::Framework::hideMenu = saved_hide_menu;
-    VS::Menu::Framework::menuState = saved_menu_state;
-    VS::Menu::Framework::backgroundFadeStep = saved_fade_step;
+    VS::Menu::Framework::SessionState().main_menu.hide_menu = saved_hide_menu;
+    VS::Menu::Framework::SessionState().main_menu.background_fade_step =
+        saved_fade_step;
     VS::Menu::Framework::menuMemory = saved_memory;
     VS::Menu::Framework::menuItems = saved_rows;
-    VS::Menu::Framework::selectedRow = saved_selected;
+    VS::Menu::Framework::SessionState().main_menu.selected_row = saved_selected;
     VS::Input::settings = saved_settings;
     VS::Input::buttonsPressed = saved_pressed;
     VS::Input::previousButtons = saved_previous;
@@ -1167,7 +1170,7 @@ TEST_CASE("F04161 LiveUpdateScreen advances an owned screen",
 TEST_CASE("F04161 LiveUpdateScreen fades in and arms the open delay",
           "[manual-screen-live]") {
   LiveManualFixture fixture;
-  VS::Menu::Framework::backgroundFadeStep = 0;
+  VS::Menu::Framework::SessionState().main_menu.background_fade_step = 0;
   fixture.screen.step = manual::kScreenOpen;
   CHECK(manual::LiveUpdateOwnedScreen(fixture.screen, fixture.resources) == 0);
   CHECK(fixture.screen.step == manual::kScreenInitialize);
@@ -1201,7 +1204,7 @@ TEST_CASE("F04161 LiveUpdateScreen keeps topic navigation in its owned screen",
   fixture.screen.help_pages.step = manual::kHelpSelectTopic;
   fixture.screen.topic_menu.step = manual::kTopicStepSelectRow;
   fixture.screen.topic_menu.selected_row = 7;
-  VS::Menu::Framework::selectedRow = -1;
+  VS::Menu::Framework::SessionState().main_menu.selected_row = -1;
   manual::topMenuState = manual::kTopicStepListRows;
   manual::menuSelectedRow = 9;
 
@@ -1301,20 +1304,20 @@ TEST_CASE("F04161 LiveUpdateScreen waits for the fade to reach the game menu",
           "[manual-screen-live]") {
   LiveManualFixture fixture;
   fixture.screen.state.help_result = manual::kHelpExitToGame;
-  VS::Menu::Framework::hideMenu = 1;
-  VS::Menu::Framework::menuState.control.current_menu = 0;
+  VS::Menu::Framework::SessionState().main_menu.hide_menu = 1;
+  VS::Menu::Framework::SessionState().control.current_menu = 0;
   fixture.screen.step = manual::kScreenShutDown;
   CHECK(manual::LiveUpdateOwnedScreen(fixture.screen, fixture.resources) == 0);
   CHECK(fixture.screen.step == manual::kScreenExit);
-  VS::Menu::Framework::backgroundFadeStep = 2;
+  VS::Menu::Framework::SessionState().main_menu.background_fade_step = 2;
   CHECK(manual::LiveUpdateOwnedScreen(fixture.screen, fixture.resources) == 0);
-  CHECK(VS::Menu::Framework::hideMenu == 1);
-  VS::Menu::Framework::backgroundFadeStep = 0;
+  CHECK(VS::Menu::Framework::SessionState().main_menu.hide_menu == 1);
+  VS::Menu::Framework::SessionState().main_menu.background_fade_step = 0;
   CHECK(manual::LiveUpdateOwnedScreen(fixture.screen, fixture.resources) == 1);
   CHECK(fixture.screen.step == manual::kScreenClosed);
-  CHECK(VS::Menu::Framework::menuState.control.current_menu ==
+  CHECK(VS::Menu::Framework::SessionState().control.current_menu ==
         manual::kGameMenu);
-  CHECK(VS::Menu::Framework::hideMenu == 0);
+  CHECK(VS::Menu::Framework::SessionState().main_menu.hide_menu == 0);
 }
 
 // The owned screen runs on the framework State: its exit reveals the menu
@@ -1324,7 +1327,7 @@ TEST_CASE("Manual framework path leaves through the framework State",
   LiveManualFixture fixture;
   constexpr int kStateIndex = 0;
   struct ScreenCleanup {
-    char saved = fw::submenuStates[kStateIndex];
+    char saved = fw::SessionState().submenu_states[kStateIndex];
     ScreenCleanup() = default;
     ScreenCleanup(const ScreenCleanup&) = delete;
     ScreenCleanup& operator=(const ScreenCleanup&) = delete;
@@ -1332,26 +1335,27 @@ TEST_CASE("Manual framework path leaves through the framework State",
     ScreenCleanup& operator=(ScreenCleanup&&) = delete;
     ~ScreenCleanup() {
       fw::DestroyLiveMenuScreens();
-      fw::submenuStates[kStateIndex] = saved;
+      fw::SessionState().submenu_states[kStateIndex] = saved;
     }
   } cleanup;
   const auto run = [] {
     return fw::RunLiveSubmenu(static_cast<int>(fw::Submenu::kManual),
                               kStateIndex);
   };
-  fw::hideMenu = 1;
-  fw::submenuStates[kStateIndex] = static_cast<char>(manual::kScreenShutDown);
+  fw::SessionState().main_menu.hide_menu = 1;
+  fw::SessionState().submenu_states[kStateIndex] =
+      static_cast<char>(manual::kScreenShutDown);
 
   REQUIRE(run() == 0);
-  REQUIRE(fw::submenuStates[kStateIndex] ==
+  REQUIRE(fw::SessionState().submenu_states[kStateIndex] ==
           static_cast<char>(manual::kScreenExit));
-  fw::backgroundFadeStep = 2;
+  fw::SessionState().main_menu.background_fade_step = 2;
   REQUIRE(run() == 0);
-  CHECK(fw::hideMenu == 1);
-  fw::backgroundFadeStep = 0;
+  CHECK(fw::SessionState().main_menu.hide_menu == 1);
+  fw::SessionState().main_menu.background_fade_step = 0;
   CHECK(run() == 1);
-  CHECK(fw::hideMenu == 0);
-  CHECK(fw::submenuStates[kStateIndex] ==
+  CHECK(fw::SessionState().main_menu.hide_menu == 0);
+  CHECK(fw::SessionState().submenu_states[kStateIndex] ==
         static_cast<char>(manual::kScreenClosed));
 }
 
@@ -1406,7 +1410,7 @@ TEST_CASE("F04163 LiveUpdateHelpPages chooses a cancel from the topic rows",
   const auto [selected, step] = GENERATE(
       std::pair{-2, manual::kHelpLeaveToMenu},
       std::pair{manual::kTopicMenuExitToGame, manual::kHelpLeaveToGame});
-  VS::Menu::Framework::selectedRow = selected;
+  VS::Menu::Framework::SessionState().main_menu.selected_row = selected;
   VS::Menu::Framework::menuMemory.cursor_memories[4] = 4;
   VS::Menu::Framework::menuMemory.cursor_memories[5] = 6;
   CHECK(manual::LiveUpdateHelpPages() == 0);
@@ -1686,7 +1690,7 @@ TEST_CASE(
   MissingHelpFiles missing;
   manual::showMenuState = manual::kHelpSelectTopic;
   manual::topMenuState = manual::kTopicStepSelectRow;
-  VS::Menu::Framework::selectedRow = 0;
+  VS::Menu::Framework::SessionState().main_menu.selected_row = 0;
   CHECK(manual::LiveUpdateHelpPages() == 0);
   REQUIRE(manual::showMenuState == manual::kHelpLoadAssets);
   int* const text = manual::helpText;

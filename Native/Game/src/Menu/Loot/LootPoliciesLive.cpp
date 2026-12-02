@@ -425,10 +425,11 @@ int UpdateLeaveConfirmation(int init) {
   if (init != 0) {
     if (!HaveLootList("UpdateLeaveConfirmation")) return 0;
     const auto rows = LoadRows();
-    const LeaveContext context{.rows = rows,
-                               .count = lootListCount,
-                               .claimed = claimed,
-                               .single_entry = Framework::lootEntry != nullptr};
+    const LeaveContext context{
+        .rows = rows,
+        .count = lootListCount,
+        .claimed = claimed,
+        .single_entry = Framework::SessionLootEntry() != nullptr};
     item_live::WarnRefusal(
         "UpdateLeaveConfirmation",
         InitLeaveConfirmation(prompt, context, *stagedInventory));

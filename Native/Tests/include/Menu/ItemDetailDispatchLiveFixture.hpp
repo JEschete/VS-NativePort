@@ -8,8 +8,8 @@ namespace item_detail_tests {
 namespace inventory = VS::Menu::Inventory;
 struct DispatchLiveFixture : equipment_detail_tests::LiveFixture {
   equipment_detail_tests::ValueRestore<
-      decltype(VS::Menu::Framework::cursorColor)>
-      saved_cursor{VS::Menu::Framework::cursorColor};
+      decltype(VS::Menu::Framework::SessionState().main_menu.cursor_color)>
+      saved_cursor{VS::Menu::Framework::SessionState().main_menu.cursor_color};
 
   DispatchLiveFixture() { inventory::ResetLiveItemDetailDispatch(); }
   ~DispatchLiveFixture() { inventory::ResetLiveItemDetailDispatch(); }

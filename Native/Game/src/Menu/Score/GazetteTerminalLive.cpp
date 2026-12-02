@@ -782,16 +782,18 @@ std::int32_t RunGazette(GazetteState& state, GazetteRecordAnimation& animation,
 }
 
 GazetteScreenEnvironment ReadScreenEnvironment() {
-  return {VS::Battle::hudSlideOffset, VS::Menu::Framework::backgroundFadeStep,
-          VS::Menu::Framework::menuState.control.current_menu,
-          static_cast<std::uint8_t>(VS::Menu::Framework::hideMenu)};
+  return {VS::Battle::hudSlideOffset,
+          VS::Menu::Framework::SessionState().main_menu.background_fade_step,
+          VS::Menu::Framework::SessionState().control.current_menu,
+          VS::Menu::Framework::SessionState().main_menu.hide_menu};
 }
 
 void WriteScreenEnvironment(const GazetteScreenEnvironment& environment) {
   VS::Battle::hudSlideOffset = environment.hud_slide_offset;
-  VS::Menu::Framework::menuState.control.current_menu =
+  VS::Menu::Framework::SessionState().control.current_menu =
       environment.current_menu;
-  VS::Menu::Framework::hideMenu = static_cast<char>(environment.hide_menu);
+  VS::Menu::Framework::SessionState().main_menu.hide_menu =
+      environment.hide_menu;
 }
 
 // The framework-owned screen's environment: the menu fields come from the
@@ -811,9 +813,8 @@ void WriteScreenEnvironment(Framework::Context& framework,
   framework.state.main_menu.hide_menu = environment.hide_menu;
 }
 
-// With a framework context the host acts on the context's State and opens a
-// LiveCallOut around each call into copied code. Without one it uses the
-// Live entries.
+// With a framework context the host acts on the context's State. Without one
+// it uses the Live entries.
 class LiveScreenHost final : public GazetteScreenHost {
  public:
   // A null `owned` runs the registered entries on the module's state.
@@ -831,18 +832,15 @@ class LiveScreenHost final : public GazetteScreenHost {
   }
   std::int32_t CalculateProgress() override {
     Publish();
-    const Framework::LiveCallOut call_out(framework_);
     return owned_ != nullptr ? CalculateLiveProgressFor(owned_->menu)
                              : CalculateLiveProgress();
   }
   void SetFieldRendering(bool enabled) override {
     Publish();
-    const Framework::LiveCallOut call_out(framework_);
     Field::LiveSetFieldRenderingEnabled(enabled ? 1 : 0);
   }
   void SetHudHidden(bool hidden) override {
     Publish();
-    const Framework::LiveCallOut call_out(framework_);
     Battle::SetLiveHudHidden(hidden ? 1 : 0);
   }
   std::int32_t RowsIdle() override {
@@ -856,7 +854,6 @@ class LiveScreenHost final : public GazetteScreenHost {
     Publish();
     std::int32_t result = 0;
     {
-      const Framework::LiveCallOut call_out(framework_);
       result = owned_ != nullptr
                    ? RunGazette(owned_->menu, owned_->enemy_animation, false)
                    : UpdateLiveGazette();

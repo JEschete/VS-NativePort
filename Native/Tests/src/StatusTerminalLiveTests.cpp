@@ -549,8 +549,7 @@ TEST_CASE("Live equipment list names an equipped weapon from the actor",
   REQUIRE(st::LiveUpdateEquipmentList(0) == 0);
   CHECK(st::RefusedLiveTerminalControllerCount() == refused);
   CHECK(st::LiveEquipmentListControllerState().phase == 1);
-  const auto* rows =
-      reinterpret_cast<const fw::ItemText*>(VS::Menu::Framework::itemsText);
+  const auto* rows = VS::Menu::Framework::SessionItemRows().items;
   REQUIRE(rows != nullptr);
   CHECK(rows[0].name[0] == static_cast<std::uint8_t>(kWeaponLetter));
 }

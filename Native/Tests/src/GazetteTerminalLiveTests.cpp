@@ -434,7 +434,7 @@ void DrawActiveGazetteScreen(live::PreviewFixture& fixture,
     REQUIRE(score::UpdateLiveGazetteScreen(&phase) == 0);
   }
   REQUIRE(score::menuState == 2);
-  CHECK(VS::Menu::Framework::backgroundFadeStep > 0);
+  CHECK(VS::Menu::Framework::SessionState().main_menu.background_fade_step > 0);
 }
 void RequestScreenExit(live::PreviewFixture& fixture, std::uint8_t& phase) {
   live::Fixture::Input(live::kTriangle);
@@ -458,7 +458,8 @@ void CheckScreenRestoredField() {
 void BeginScreenFade(std::uint8_t& phase) {
   REQUIRE(score::UpdateLiveGazetteScreen(&phase) == 0);
   REQUIRE(phase == 8);
-  const int initial_fade = VS::Menu::Framework::backgroundFadeStep;
+  const int initial_fade =
+      VS::Menu::Framework::SessionState().main_menu.background_fade_step;
   REQUIRE(initial_fade > 0);
 }
 void FinishScreenFade(live::PreviewFixture& fixture, std::uint8_t& phase) {
@@ -470,9 +471,10 @@ void FinishScreenFade(live::PreviewFixture& fixture, std::uint8_t& phase) {
   }
   CHECK(result == 1);
   CHECK(phase == 0);
-  CHECK(VS::Menu::Framework::backgroundFadeStep == 0);
-  CHECK(VS::Menu::Framework::menuState.control.current_menu == 9);
-  CHECK(VS::Menu::Framework::hideMenu == 0);
+  CHECK(VS::Menu::Framework::SessionState().main_menu.background_fade_step ==
+        0);
+  CHECK(VS::Menu::Framework::SessionState().control.current_menu == 9);
+  CHECK(VS::Menu::Framework::SessionState().main_menu.hide_menu == 0);
 }
 TEST_CASE(
     "F04156 Live calculates progress and leaves through real fade and "

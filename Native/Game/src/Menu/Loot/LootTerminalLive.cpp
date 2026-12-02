@@ -146,7 +146,7 @@ void ReadRuntime(LootTerminalRuntime& runtime,
   runtime.result_kind =
       framework != nullptr
           ? framework->state.action_selection.selection_kind
-          : VS::Menu::Framework::actionSelection.selection_kind;
+          : VS::Menu::Framework::SessionState().action_selection.selection_kind;
 }
 void WriteRuntime(const LootTerminalRuntime& runtime,
                   Framework::Context* framework) {
@@ -185,7 +185,8 @@ void WriteRuntime(const LootTerminalRuntime& runtime,
   if (framework != nullptr) {
     framework->state.action_selection.selection_kind = runtime.result_kind;
   } else {
-    VS::Menu::Framework::actionSelection.selection_kind = runtime.result_kind;
+    VS::Menu::Framework::SessionState().action_selection.selection_kind =
+        runtime.result_kind;
   }
 }
 void InvalidateWorkspace() {
@@ -259,8 +260,7 @@ int RunLootSelection(LootControllers& controllers,
 class LiveTerminalHost final : public LootTerminalHost {
  public:
   // With a framework context the screen runs on its State: framework
-  // operations take the context and each call into copied code is a
-  // Framework::LiveCallOut.
+  // operations take the context.
   LiveTerminalHost(LootControllers& controllers, Framework::Context* framework)
       : controllers_(controllers), framework_(framework) {
     ReadRuntime(runtime_, framework_);
@@ -323,7 +323,6 @@ class LiveTerminalHost final : public LootTerminalHost {
   auto Call(Function&& function, Arguments&&... arguments)
       -> std::invoke_result_t<Function, Arguments...> {
     return OnState([&]() -> std::invoke_result_t<Function, Arguments...> {
-      const Framework::LiveCallOut call_out(framework_);
       return std::invoke(std::forward<Function>(function),
                          std::forward<Arguments>(arguments)...);
     });
@@ -708,13 +707,15 @@ class LiveTerminalHost final : public LootTerminalHost {
     Call([] { VS::Menu::Loot::Live::ResetPaging(); });
   }
   void BuildStagedInventory() override {
-    Call([] { Live::BuildStagedInventory(VS::Menu::Framework::lootLists); });
+    Call([] {
+      Live::BuildStagedInventory(VS::Menu::Framework::SessionLootLists());
+    });
   }
   bool HaveRoomLoot() override {
     if (framework_ != nullptr) {
       return framework_->state.loot_lists != Framework::LootListId{};
     }
-    return VS::Menu::Framework::lootLists != nullptr;
+    return VS::Menu::Framework::SessionLootLists() != nullptr;
   }
   void ClearRoomLoot() override {
     Call([] { Items::ClearLiveRoomLootList(); });

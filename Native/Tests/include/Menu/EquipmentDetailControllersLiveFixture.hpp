@@ -308,13 +308,14 @@ struct LiveFixture {
     }
   }
   fw::ItemText FirstItem() const {
-    const auto capacity =
-        VS::Core::Memory::LivePayloadCapacity(VS::Menu::Framework::itemsText);
+    const auto capacity = VS::Core::Memory::LivePayloadCapacity(
+        VS::Menu::Framework::SessionItemRows().items);
     if (!capacity || *capacity < sizeof(fw::ItemText)) {
       throw std::runtime_error("menu did not produce an owned row");
     }
     fw::ItemText result;
-    std::memcpy(&result, VS::Menu::Framework::itemsText, sizeof result);
+    std::memcpy(&result, VS::Menu::Framework::SessionItemRows().items,
+                sizeof result);
     return result;
   }
   void AddParts() {

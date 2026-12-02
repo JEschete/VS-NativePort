@@ -78,10 +78,8 @@ VS::Menu::container::InventoryStorage& Storage() {
   return *VS::Menu::Framework::inventoryStorage;
 }
 
-// With a framework context the host acts on the context's State and opens a
-// LiveCallOut around the save picker, which reads the save location and the
-// action restrictions from the live variables; without one it uses the Live
-// entries.
+// With a framework context the host acts on the context's State; without one
+// it uses the Live entries.
 class LiveContainerSave final : public ContainerSaveHost {
  public:
   explicit LiveContainerSave(
@@ -183,7 +181,6 @@ class LiveContainerSave final : public ContainerSaveHost {
     VS::Battle::SetLiveHudHidden(1);
     VS::Battle::hudSlideOffset = kContainerHiddenHudOffset;
     SetBackgroundPriority(kContainerBackgroundPriority);
-    const Framework::LiveCallOut call_out(framework_);
     if (file_state_ != nullptr && file_menu_resources_ != nullptr) {
       file_menu_resources_->files_state = file_state_;
       VS::Menu::Files::ResetLiveElements(*file_state_);
@@ -195,14 +192,12 @@ class LiveContainerSave final : public ContainerSaveHost {
   }
 
   int PollFilePicker() override {
-    const Framework::LiveCallOut call_out(framework_);
     return file_menu_resources_ != nullptr
                ? VS::Game::Save::SelectContainer(0, *file_menu_resources_)
                : VS::Game::Save::SelectContainer(0);
   }
 
   void DrawFiles() override {
-    const Framework::LiveCallOut call_out(framework_);
     if (file_state_ != nullptr && file_menu_resources_ != nullptr) {
       VS::Menu::Files::DrawLiveFrame(VS::Render::frameBuf, *file_state_,
                                      *file_menu_resources_);
@@ -244,7 +239,6 @@ class LiveContainerSave final : public ContainerSaveHost {
     VS::Menu::Files::CopyLiveSelectedContainerItems(
         VS::Game::Save::ContainerData(), &storage.container.items,
         &storage.container.indices);
-    const Framework::LiveCallOut call_out(framework_);
     if (file_menu_resources_ != nullptr) {
       UpdateLiveDataSaveMenu(kContainerSaveInit, *file_menu_resources_);
     } else {
@@ -253,7 +247,6 @@ class LiveContainerSave final : public ContainerSaveHost {
   }
 
   int PollWrite() override {
-    const Framework::LiveCallOut call_out(framework_);
     return file_menu_resources_ != nullptr
                ? UpdateLiveDataSaveMenu(0, *file_menu_resources_)
                : UpdateLiveDataSaveMenu(0);
@@ -304,7 +297,8 @@ class LiveContainerSave final : public ContainerSaveHost {
   bool InformationBoxClosed() override {
     const int fade_step = framework_ != nullptr
                               ? framework_->state.main_menu.background_fade_step
-                              : VS::Menu::Framework::backgroundFadeStep;
+                              : VS::Menu::Framework::SessionState()
+                                    .main_menu.background_fade_step;
     return VS::Menu::DismissLiveTextBox(kContainerInformationBox) == 0 &&
            fade_step == 0;
   }
@@ -325,7 +319,7 @@ class LiveContainerSave final : public ContainerSaveHost {
     if (framework_ != nullptr) {
       return framework_->state.control;
     }
-    return VS::Menu::Framework::menuState.control;
+    return VS::Menu::Framework::SessionState().control;
   }
 
   void SetBackgroundPriority(int ot_offset) {

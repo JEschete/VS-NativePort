@@ -87,7 +87,7 @@ TerminalFrame LoadFrame() {
       .selected_element = selectedElement,
       .selected_stat = selectedStatRow,
       .cursor_color =
-          static_cast<std::uint8_t>(VS::Menu::Framework::cursorColor),
+          VS::Menu::Framework::SessionState().main_menu.cursor_color,
       .freeze_tabs = VS::Menu::Inventory::freezeTabArrows,
       .stat_page = static_cast<std::uint8_t>(VS::Menu::Framework::itemStatPage),
       .enabled_pages =
@@ -96,7 +96,7 @@ TerminalFrame LoadFrame() {
       .cursor_memory =
           static_cast<std::uint8_t>(VS::Input::settings.cursor_memory),
       .hud_hidden = static_cast<std::uint8_t>(VS::Battle::hudStatusIconsHidden),
-      .current_menu = VS::Menu::Framework::menuState.control.current_menu,
+      .current_menu = VS::Menu::Framework::SessionState().control.current_menu,
       .pressed = VS::Input::buttonsPressed,
       .held = static_cast<std::uint32_t>(VS::Input::buttonsState),
       .repeat = static_cast<std::uint32_t>(VS::Input::buttonRepeat),
@@ -134,7 +134,8 @@ void StoreFrame(const TerminalFrame& frame) {
   delayScreenUpdate = frame.model_delay;
   selectedElement = frame.selected_element;
   selectedStatRow = frame.selected_stat;
-  VS::Menu::Framework::cursorColor = static_cast<char>(frame.cursor_color);
+  VS::Menu::Framework::SessionState().main_menu.cursor_color =
+      frame.cursor_color;
   VS::Menu::Inventory::freezeTabArrows = frame.freeze_tabs;
   VS::Menu::Framework::itemStatPage = static_cast<char>(frame.stat_page);
   VS::Menu::Framework::enabledStatPages =
@@ -142,7 +143,7 @@ void StoreFrame(const TerminalFrame& frame) {
   VS::Menu::Framework::menuMemory.selected_equipment = frame.selected_equipment;
   VS::Input::settings.cursor_memory = static_cast<char>(frame.cursor_memory);
   VS::Battle::hudStatusIconsHidden = static_cast<char>(frame.hud_hidden);
-  VS::Menu::Framework::menuState.control.current_menu = frame.current_menu;
+  VS::Menu::Framework::SessionState().control.current_menu = frame.current_menu;
 }
 TerminalView LoadView() {
   const MATRIX& view = VS::Render::FrameScratchpad().view_matrix;

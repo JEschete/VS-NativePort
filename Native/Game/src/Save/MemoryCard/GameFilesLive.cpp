@@ -374,13 +374,13 @@ class LiveSaveState final : public SaveStateHost {
     VS::Audio::LiveSetSoundOutput(output);
   }
   std::uint8_t SaveLocation() override {
-    return static_cast<std::uint8_t>(VS::Menu::saveLocationId);
+    return VS::Menu::Framework::SessionState().save_location_id;
   }
   std::uint8_t MapCompletion() override {
     return static_cast<std::uint8_t>(VS::Field::LiveMapCompletionPercent());
   }
   bool KeepsContainerData() override {
-    return (VS::Menu::Framework::actionRestrictions &
+    return (VS::Menu::Framework::SessionState().action_restrictions &
             kKeepContainerRestriction) != 0;
   }
   std::uint32_t NextKeystreamBits(std::int32_t bits) override {

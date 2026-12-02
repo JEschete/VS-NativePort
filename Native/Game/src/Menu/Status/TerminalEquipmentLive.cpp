@@ -249,7 +249,7 @@ class EquipmentHost final : public HostBase<EquipmentTerminalHost> {
                                     kEquipmentListStyle, strings.data(),
                                     types.data());
     });
-    return VS::Menu::Framework::itemsText != nullptr;
+    return VS::Menu::Framework::SessionItemRows().items != nullptr;
   }
   std::optional<int> NavigateDetail(std::uint8_t selected,
                                     std::uint32_t flags) override {

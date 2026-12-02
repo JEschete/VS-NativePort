@@ -39,7 +39,9 @@ class LiveDetailDispatcherWorld : public World {
   std::uint8_t SelectedDetailElement() override {
     return selectedStatusViewElement;
   }
-  void SetCursorBright(bool bright) override { cursorColor = bright ? 1 : 0; }
+  void SetCursorBright(bool bright) override {
+    SessionState().main_menu.cursor_color = bright ? 1 : 0;
+  }
   void DrawDetailTabNavigation() override {
     CheckFrame(true);
     DrawLiveTabNavigation(1);

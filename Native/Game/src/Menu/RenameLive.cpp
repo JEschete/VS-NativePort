@@ -252,7 +252,7 @@ class LiveHost final : public Host {
       ctx_->state.control.current_menu = kWeaponMenu;
       return;
     }
-    VS::Menu::Framework::menuState.control.current_menu = kWeaponMenu;
+    VS::Menu::Framework::SessionState().control.current_menu = kWeaponMenu;
   }
 
   std::optional<Request> RenameRequest() override {

@@ -201,8 +201,7 @@ std::vector<Framework::RowText> RowTexts(const std::vector<char*>& pointers) {
 }
 
 // Without a framework context each framework call is a Live entry. On the
-// framework's context the framework calls run on its State, and each call
-// into code that re-enters a Live entry opens a Framework::LiveCallOut.
+// framework's context the framework calls run on its State.
 class LiveHost final : public Host {
  public:
   LiveHost(RecipeStore& recipes, Framework::Context* framework)
@@ -369,14 +368,16 @@ class LiveHost final : public Host {
           static_cast<std::uint8_t>(color);
       return;
     }
-    VS::Menu::Framework::cursorColor = static_cast<char>(color);
+    VS::Menu::Framework::SessionState().main_menu.cursor_color =
+        static_cast<std::uint8_t>(color);
   }
   // _itemsListRow is a signed byte.
   int ItemsListRow() override {
     if (framework_ != nullptr) {
       return static_cast<char>(framework_->state.main_menu.items_list_row);
     }
-    return VS::Menu::Framework::itemsListRow;
+    return static_cast<char>(
+        VS::Menu::Framework::SessionState().main_menu.items_list_row);
   }
   std::span<std::int32_t> RowTypes() override {
     if (VS::Menu::Framework::rowTypeBuf == nullptr) {
@@ -438,7 +439,8 @@ class LiveHost final : public Host {
     if (framework_ != nullptr) {
       framework_->state.action_restrictions &= ~kWorkshopRestriction;
     } else {
-      VS::Menu::Framework::actionRestrictions &= ~kWorkshopRestriction;
+      VS::Menu::Framework::SessionState().action_restrictions &=
+          ~kWorkshopRestriction;
     }
   }
   void OpenMenu(int menu) override {
@@ -652,7 +654,7 @@ class LiveHost final : public Host {
 
   Framework::MenuControl& Control() {
     return framework_ != nullptr ? framework_->state.control
-                                 : VS::Menu::Framework::menuState.control;
+                                 : VS::Menu::Framework::SessionState().control;
   }
 
   template <typename Typed, typename Live>
@@ -667,7 +669,6 @@ class LiveHost final : public Host {
   template <typename Function, typename... Arguments>
   auto Call(Function&& function, Arguments&&... arguments)
       -> std::invoke_result_t<Function, Arguments...> {
-    const Framework::LiveCallOut call_out(framework_);
     return std::invoke(std::forward<Function>(function),
                        std::forward<Arguments>(arguments)...);
   }

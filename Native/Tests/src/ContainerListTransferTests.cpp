@@ -1256,8 +1256,8 @@ struct ContainerOwnerFixture : LiveFixture {
   static constexpr std::uint8_t kClose = 6;
   static constexpr std::uint16_t kRemembered = 2;
 
-  live::equipment::ValueRestore<char> saved_state{
-      VS::Menu::Framework::submenuStates[kStateIndex]};
+  live::equipment::ValueRestore<std::uint8_t> saved_state{
+      VS::Menu::Framework::SessionState().submenu_states[kStateIndex]};
   live::equipment::ValueRestore<std::uint8_t> saved_memory{
       VS::Input::settings.cursor_memory};
   std::uint64_t refusals = transfer::RefusedLiveContainerTransferCount();
@@ -1279,12 +1279,13 @@ struct ContainerOwnerFixture : LiveFixture {
   // One framework frame from `step`.
   std::uint8_t Run(std::uint8_t step) {
     Frame();
-    VS::Menu::Framework::submenuStates[kStateIndex] = static_cast<char>(step);
+    VS::Menu::Framework::SessionState().submenu_states[kStateIndex] =
+        static_cast<char>(step);
     REQUIRE(VS::Menu::Framework::RunLiveSubmenu(
                 static_cast<int>(VS::Menu::Framework::Submenu::kContainer),
                 kStateIndex) == 0);
     return static_cast<std::uint8_t>(
-        VS::Menu::Framework::submenuStates[kStateIndex]);
+        VS::Menu::Framework::SessionState().submenu_states[kStateIndex]);
   }
 
   // Opens the direction menu with a remembered direction; returns whether
@@ -1387,16 +1388,17 @@ TEST_CASE("The framework container screen returns through the State",
   ContainerOwnerFixture fixture;
   transfer::TransferScreenState& owned = fixture.Enter();
   live::equipment::ValueRestore<VS::Menu::Framework::MenuControl> control{
-      VS::Menu::Framework::menuState.control};
+      VS::Menu::Framework::SessionState().control};
   // No item text to release on the close frame.
   VS::Menu::Framework::itemNames = nullptr;
-  VS::Menu::Framework::menuState.control.current_menu =
+  VS::Menu::Framework::SessionState().control.current_menu =
       ContainerOwnerFixture::kStateIndex;
-  VS::Menu::Framework::menuState.control.return_state = kCaller;
+  VS::Menu::Framework::SessionState().control.return_state = kCaller;
   owned.screen.result = kResult;
   REQUIRE(fixture.Run(ContainerOwnerFixture::kClose) ==
           ContainerOwnerFixture::kOpen);
-  CHECK(VS::Menu::Framework::menuState.control.current_menu == kCaller);
-  CHECK(VS::Menu::Framework::menuState.control.return_state == kResult + 2);
+  CHECK(VS::Menu::Framework::SessionState().control.current_menu == kCaller);
+  CHECK(VS::Menu::Framework::SessionState().control.return_state ==
+        kResult + 2);
   fixture.CheckOwned(owned);
 }

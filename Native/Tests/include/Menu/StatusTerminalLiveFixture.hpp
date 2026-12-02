@@ -37,6 +37,7 @@
 #include "Field/RoomRenderingLiveState.hpp"
 #include "Menu/EquipmentDetailControllersLiveFixture.hpp"
 #include "Menu/Framework/ActorPreviewLive.hpp"
+#include "Menu/MenuSessionRestore.hpp"
 #include "Menu/Status/ActorStatus.hpp"
 #include "Menu/Status/ActorSwitchingLive.hpp"
 #include "Menu/Status/LimbControllersLive.hpp"
@@ -90,31 +91,44 @@ struct GeometryRestore {
 };
 
 struct MainMenuScope {
-  ValueRestore<decltype(VS::Menu::Framework::menuRowYOffset)> y{
-      VS::Menu::Framework::menuRowYOffset};
-  ValueRestore<decltype(VS::Menu::Framework::selectedRow)> selected{
-      VS::Menu::Framework::selectedRow};
-  ValueRestore<decltype(VS::Menu::Framework::subMenuId)> submenu{
-      VS::Menu::Framework::subMenuId};
-  ValueRestore<decltype(VS::Menu::Framework::subMenuPage)> page{
-      VS::Menu::Framework::subMenuPage};
-  ValueRestore<decltype(VS::Menu::Framework::subMenuRowCount)> rows{
-      VS::Menu::Framework::subMenuRowCount};
-  ValueRestore<decltype(VS::Menu::Framework::subMenuRowInfo)> info{
-      VS::Menu::Framework::subMenuRowInfo};
-  ValueRestore<decltype(VS::Menu::Framework::actionMenuState)> action{
-      VS::Menu::Framework::actionMenuState};
-  ValueRestore<decltype(VS::Menu::Framework::backgroundFadeStep)> fade{
-      VS::Menu::Framework::backgroundFadeStep};
-  ValueRestore<decltype(VS::Menu::Framework::cursorColor)> cursor{
-      VS::Menu::Framework::cursorColor};
-  ValueRestore<decltype(VS::Menu::Framework::displayActionCost)> cost{
-      VS::Menu::Framework::displayActionCost};
-  ValueRestore<decltype(VS::Menu::Framework::hideMenu)> hidden{
-      VS::Menu::Framework::hideMenu};
-  ValueRestore<decltype(VS::Menu::Framework::itemsListRow)> list{
-      VS::Menu::Framework::itemsListRow};
-  ValueRestore<std::uint16_t*> items{VS::Menu::Framework::itemsText};
+  ValueRestore<
+      decltype(VS::Menu::Framework::SessionState().main_menu.menu_row_y_offset)>
+      y{VS::Menu::Framework::SessionState().main_menu.menu_row_y_offset};
+  ValueRestore<
+      decltype(VS::Menu::Framework::SessionState().main_menu.selected_row)>
+      selected{VS::Menu::Framework::SessionState().main_menu.selected_row};
+  ValueRestore<
+      decltype(VS::Menu::Framework::SessionState().main_menu.sub_menu_id)>
+      submenu{VS::Menu::Framework::SessionState().main_menu.sub_menu_id};
+  ValueRestore<
+      decltype(VS::Menu::Framework::SessionState().main_menu.sub_menu_page)>
+      page{VS::Menu::Framework::SessionState().main_menu.sub_menu_page};
+  ValueRestore<decltype(VS::Menu::Framework::SessionState()
+                            .main_menu.sub_menu_row_count)>
+      rows{VS::Menu::Framework::SessionState().main_menu.sub_menu_row_count};
+  ValueRestore<
+      decltype(VS::Menu::Framework::SessionState().main_menu.sub_menu_row_info)>
+      info{VS::Menu::Framework::SessionState().main_menu.sub_menu_row_info};
+  ValueRestore<
+      decltype(VS::Menu::Framework::SessionState().main_menu.action_menu_state)>
+      action{VS::Menu::Framework::SessionState().main_menu.action_menu_state};
+  ValueRestore<decltype(VS::Menu::Framework::SessionState()
+                            .main_menu.background_fade_step)>
+      fade{VS::Menu::Framework::SessionState().main_menu.background_fade_step};
+  ValueRestore<
+      decltype(VS::Menu::Framework::SessionState().main_menu.cursor_color)>
+      cursor{VS::Menu::Framework::SessionState().main_menu.cursor_color};
+  ValueRestore<decltype(VS::Menu::Framework::SessionState()
+                            .main_menu.display_action_cost)>
+      cost{VS::Menu::Framework::SessionState().main_menu.display_action_cost};
+  ValueRestore<
+      decltype(VS::Menu::Framework::SessionState().main_menu.hide_menu)>
+      hidden{VS::Menu::Framework::SessionState().main_menu.hide_menu};
+  ValueRestore<
+      decltype(VS::Menu::Framework::SessionState().main_menu.items_list_row)>
+      list{VS::Menu::Framework::SessionState().main_menu.items_list_row};
+  ValueRestore<VS::Menu::Framework::TrackedItems> items{
+      VS::Menu::Framework::SessionItemRows()};
   MainMenuScope() { fw::ResetLiveMainMenuStatics(); }
   ~MainMenuScope() { fw::ResetLiveMainMenuStatics(); }
 };
@@ -244,12 +258,12 @@ struct Fixture {
       VS::Battle::lowerScreenUiState};
   ValueRestore<decltype(VS::Field::isFieldRenderingEnabled)> saved_field{
       VS::Field::isFieldRenderingEnabled};
-  ValueRestore<VS::Menu::Framework::LiveMenuControl> saved_control{
-      VS::Menu::Framework::menuState};
+  menu_session_tests::SavedMenuControl saved_control;
   ValueRestore<fw::MenuRow*> saved_rows{VS::Menu::Framework::menuItems};
   ValueRestore<char*> saved_strings{VS::Menu::Framework::stringBuf};
   ValueRestore<int*> saved_types{VS::Menu::Framework::rowTypeBuf};
-  ValueRestore<std::uint16_t*> saved_list_text{VS::Menu::Framework::itemsText};
+  ValueRestore<VS::Menu::Framework::TrackedItems> saved_list_text{
+      VS::Menu::Framework::SessionItemRows()};
   ValueRestore<decltype(VS::Menu::Framework::itemNames)> saved_names{
       VS::Menu::Framework::itemNames};
   ValueRestore<std::uint16_t*> saved_help{VS::Menu::Framework::itemHelp};
@@ -258,8 +272,8 @@ struct Fixture {
       VS::Menu::Framework::menuMemory};
   ValueRestore<VS::Menu::StringContext> saved_context{
       VS::Battle::stringContext};
-  ArrayRestore<char, VS::Menu::Framework::kSubmenuStateCount> saved_submenus{
-      VS::Menu::Framework::submenuStates};
+  ValueRestore<decltype(VS::Menu::Framework::State::submenu_states)>
+      saved_submenus{VS::Menu::Framework::SessionState().submenu_states};
   ArrayRestore<VS::Battle::Actor*, std::size(VS::Battle::actors)> saved_actors{
       VS::Battle::actors.data()};
   ArrayRestore<VS::Actors::ActorRecord*, std::size(VS::Actors::actorRecords)>
@@ -487,8 +501,7 @@ struct Fixture {
     }
   }
   [[nodiscard]] std::uint8_t* State() const {
-    return reinterpret_cast<std::uint8_t*>(
-        &VS::Menu::Framework::submenuStates[4]);
+    return &VS::Menu::Framework::SessionState().submenu_states[4];
   }
 };
 }  // namespace status_terminal_live_tests

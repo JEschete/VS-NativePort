@@ -72,20 +72,21 @@ inline auto TableOwners() {
 }
 
 inline auto MutableOwners() {
-  return std::array{BytesOf(score::gazetteRows),
-                    BytesOf(score::clearCount),
-                    BytesOf(VS::State::scoreData),
-                    BytesOf(VS::Battle::menu9CursorMemory),
-                    BytesOf(VS::Menu::Framework::menuItems),
-                    BytesOf(VS::Menu::Framework::menuMemory),
-                    BytesOf(VS::Menu::Framework::cursorColor),
-                    BytesOf(VS::Menu::Framework::hideMenu),
-                    BytesOf(VS::Menu::textBoxes),
-                    BytesOf(VS::Render::FrameScratchpad()),
-                    BytesOf(VS::Render::legacyPrimitiveBuffers),
-                    BytesOf(VS::Render::legacyOrderingTables),
-                    BytesOf(VS::Render::frameBuf),
-                    BytesOf(VS::Render::LiveFontStyle())};
+  return std::array{
+      BytesOf(score::gazetteRows),
+      BytesOf(score::clearCount),
+      BytesOf(VS::State::scoreData),
+      BytesOf(VS::Battle::menu9CursorMemory),
+      BytesOf(VS::Menu::Framework::menuItems),
+      BytesOf(VS::Menu::Framework::menuMemory),
+      BytesOf(VS::Menu::Framework::SessionState().main_menu.cursor_color),
+      BytesOf(VS::Menu::Framework::SessionState().main_menu.hide_menu),
+      BytesOf(VS::Menu::textBoxes),
+      BytesOf(VS::Render::FrameScratchpad()),
+      BytesOf(VS::Render::legacyPrimitiveBuffers),
+      BytesOf(VS::Render::legacyOrderingTables),
+      BytesOf(VS::Render::frameBuf),
+      BytesOf(VS::Render::LiveFontStyle())};
 }
 
 inline std::vector<std::span<std::byte>> BorrowedOwners() {
@@ -269,8 +270,8 @@ class Fixture {
   Fixture() {
     ReloadBorrowedTables();
     VS::Menu::Framework::menuItems = rows.data();
-    VS::Menu::Framework::cursorColor = 0;
-    VS::Menu::Framework::hideMenu = 0;
+    VS::Menu::Framework::SessionState().main_menu.cursor_color = 0;
+    VS::Menu::Framework::SessionState().main_menu.hide_menu = 0;
     VS::Menu::textBoxes[kInformationBox] = {};
     VS::Battle::menu9CursorMemory.gazette_page = 0;
     std::ranges::fill(score::gazetteRows, score::ListRow{});

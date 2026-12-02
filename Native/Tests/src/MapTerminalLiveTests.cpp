@@ -52,6 +52,7 @@
 #include "Menu/MapNavigationLive.hpp"
 #include "Menu/MapSceneStorageLive.hpp"
 #include "Menu/MapTerminalLive.hpp"
+#include "Menu/MenuSessionRestore.hpp"
 #include "Menu/OverlayLoadFixture.hpp"
 #include "Menu/TextBoxStateLive.hpp"
 #include "Render/PageSpace.hpp"
@@ -152,12 +153,13 @@ struct LiveWorld {
   ValueRestore<int> saved_repeat{VS::Input::buttonRepeat};
   ValueRestore<decltype(VS::Input::stickPosBuf)> saved_sticks{
       VS::Input::stickPosBuf};
-  ValueRestore<decltype(VS::Menu::Framework::menuState)> saved_menu{
-      VS::Menu::Framework::menuState};
+  menu_session_tests::SavedMenuControl saved_menu;
   ValueRestore<VS::Menu::Framework::MenuRow*> saved_rows{
       VS::Menu::Framework::menuItems};
-  ValueRestore<char> saved_hide{VS::Menu::Framework::hideMenu};
-  ValueRestore<int> saved_fade{VS::Menu::Framework::backgroundFadeStep};
+  ValueRestore<std::uint8_t> saved_hide{
+      VS::Menu::Framework::SessionState().main_menu.hide_menu};
+  ValueRestore<int> saved_fade{
+      VS::Menu::Framework::SessionState().main_menu.background_fade_step};
   ValueRestore<decltype(VS::Battle::hudHidden)> saved_hud{
       VS::Battle::hudHidden};
   ValueRestore<int> saved_hud_slide{VS::Battle::hudSlideOffset};
@@ -198,9 +200,9 @@ struct LiveWorld {
     REQUIRE(map::ResetMapTerminalColdState());
     framework::ResetLiveMainMenuStatics();
     VS::Menu::Framework::menuItems = rows.data();
-    VS::Menu::Framework::menuState = {};
-    VS::Menu::Framework::backgroundFadeStep = 0;
-    VS::Menu::Framework::hideMenu = 0;
+    menu_session_tests::ClearMenuControl();
+    VS::Menu::Framework::SessionState().main_menu.background_fade_step = 0;
+    VS::Menu::Framework::SessionState().main_menu.hide_menu = 0;
     VS::Battle::hudHidden = 0;
     VS::Battle::hudSlideOffset = 0;
     VS::Field::isFieldRenderingEnabled = 1;
@@ -244,7 +246,7 @@ struct LiveWorld {
   ~LiveWorld() {
     if (!framework::DrainLiveMapScreen()) std::terminate();
     if (!map::ResetMapTerminalColdState()) std::terminate();
-    if (VS::Menu::Framework::itemsText != nullptr) {
+    if (VS::Menu::Framework::SessionItemRows().items != nullptr) {
       static_cast<void>(framework::CloseLiveRowsAndRememberCursor());
     }
     framework::ClearLiveMenuExcept(framework::kNoRow);
@@ -372,21 +374,24 @@ void CheckFrameworkMapScreenDrained() {
 }
 
 void StartFrameworkMapScreen() {
-  VS::Menu::Framework::loadedSubMenu = kMapScreen;
-  VS::Menu::Framework::openedWithoutMainMenu = 1;
-  VS::Menu::Framework::menuState.control.current_menu = kMapScreen;
-  VS::Menu::Framework::menuState.control.loading = 0;
-  VS::Menu::Framework::actionRestrictions = 0;
-  VS::Menu::Framework::submenuStates[kMapScreen] = 3;
-  VS::Menu::Framework::submenuStates[kMapScreen - 1] = static_cast<char>(0xAA);
+  VS::Menu::Framework::SessionState().loaded_sub_menu = kMapScreen;
+  VS::Menu::Framework::SessionState().opened_without_main_menu = 1;
+  VS::Menu::Framework::SessionState().control.current_menu = kMapScreen;
+  VS::Menu::Framework::SessionState().control.loading = 0;
+  VS::Menu::Framework::SessionState().action_restrictions = 0;
+  VS::Menu::Framework::SessionState().submenu_states[kMapScreen] = 3;
+  VS::Menu::Framework::SessionState().submenu_states[kMapScreen - 1] =
+      static_cast<char>(0xAA);
   map::currentMapRow = 23;
   std::ranges::fill(map::sceneRowIdMap, -7);
   REQUIRE(VS::Save::MemoryCard::LiveMenuAssetPhase() ==
           VS::Save::MemoryCard::MenuAssetPhase::kIdle);
   framework::UpdateLiveMainMenu(kMapScreen);
-  CHECK(VS::Menu::Framework::submenuStates[kMapScreen] == 4);
-  CHECK(static_cast<unsigned char>(
-            VS::Menu::Framework::submenuStates[kMapScreen - 1]) == 0xAA);
+  CHECK(VS::Menu::Framework::SessionState().submenu_states[kMapScreen] == 4);
+  CHECK(
+      static_cast<unsigned char>(
+          VS::Menu::Framework::SessionState().submenu_states[kMapScreen - 1]) ==
+      0xAA);
   CHECK(map::currentMapRow == 23);
   CHECK(std::ranges::all_of(map::sceneRowIdMap,
                             [](std::int32_t scene) { return scene == -7; }));
@@ -409,7 +414,8 @@ bool AdvanceFrameworkMapToInput(LiveWorld& world) {
     framework::UpdateLiveScreen();
     framework::UpdateLiveMainMenu(kMapScreen);
     if (static_cast<unsigned char>(
-            VS::Menu::Framework::submenuStates[kMapScreen]) == 7 &&
+            VS::Menu::Framework::SessionState().submenu_states[kMapScreen]) ==
+            7 &&
         map::menuState == 1) {
       return true;
     }
@@ -425,13 +431,13 @@ void OpenFrameworkAreaChooser(LiveWorld& world) {
   framework::UpdateLiveMainMenu(kMapScreen);
   VS::Input::buttonsPressed = 0;
   REQUIRE(map::menuState == 2);
-  CHECK(VS::Menu::Framework::subMenuRowCount == 2);
+  CHECK(VS::Menu::Framework::SessionState().main_menu.sub_menu_row_count == 2);
   for (std::size_t tick = 0; tick < 40; ++tick) {
     world.ResetFrame();
     framework::UpdateLiveScreen();
     framework::UpdateLiveMainMenu(kMapScreen);
   }
-  CHECK(VS::Menu::Framework::subMenuRowCount == 2);
+  CHECK(VS::Menu::Framework::SessionState().main_menu.sub_menu_row_count == 2);
 }
 
 bool ExitFrameworkMapThroughTriangle(LiveWorld& world) {
@@ -444,7 +450,7 @@ bool ExitFrameworkMapThroughTriangle(LiveWorld& world) {
     world.ResetFrame();
     framework::UpdateLiveScreen();
     framework::UpdateLiveMainMenu(kMapScreen);
-    if (VS::Menu::Framework::menuState.control.current_menu ==
+    if (VS::Menu::Framework::SessionState().control.current_menu ==
         kMenuReturnTransition) {
       return true;
     }
@@ -454,8 +460,10 @@ bool ExitFrameworkMapThroughTriangle(LiveWorld& world) {
 
 void HideResetAndCancel(LiveWorld& world) {
   REQUIRE(world.Tick(0x100) == 0);
-  CHECK(std::pair<int, int>{map::triggerHideUi,
-                            VS::Menu::Framework::hideMenu} == std::pair{1, 1});
+  CHECK(std::pair<int, int>{
+            map::triggerHideUi,
+            VS::Menu::Framework::SessionState().main_menu.hide_menu} ==
+        std::pair{1, 1});
   REQUIRE(world.Tick(0, 0x800) == 0);
   CHECK(std::pair<int, int>{map::geomOffsetX, map::cameraDistance} ==
         std::pair{0, 768});
@@ -553,7 +561,7 @@ void CheckRestoredDisplay() {
   CHECK(VS::Field::isFieldRenderingEnabled == 1);
   CHECK(VS::Battle::hudHidden == 0);
   CHECK(VS::Battle::hudSlideOffset == 0);
-  CHECK(VS::Menu::Framework::hideMenu == 0);
+  CHECK(VS::Menu::Framework::SessionState().main_menu.hide_menu == 0);
 }
 
 void CheckRestoredPixels() {
@@ -567,7 +575,7 @@ void CheckRestoredPixels() {
 void CompleteOwnedScreen(LiveWorld& world, map::MapScreenInstance& screen) {
   VS::Render::GamePages().Fill({640, 256, 160, 240}, 255, 0, 0);
   ExitOwnedScreen(world, screen);
-  CHECK(VS::Menu::Framework::menuState.control.current_menu == 6);
+  CHECK(VS::Menu::Framework::SessionState().control.current_menu == 6);
   CheckRestoredDisplay();
   CheckRestoredPixels();
   REQUIRE(map::ReleaseMapScreenInstance(screen));
@@ -835,7 +843,7 @@ TEST_CASE(
   CHECK(VS::Battle::hudSlideOffset == 0x200000);
   VS::Render::GamePages().Fill({640, 256, 160, 240}, 255, 0, 0);
   ExitScreen(world, step);
-  CHECK(VS::Menu::Framework::menuState.control.current_menu == 6);
+  CHECK(VS::Menu::Framework::SessionState().control.current_menu == 6);
   CheckRestoredDisplay();
   CheckRestoredPixels();
   CHECK(memory::GameHeap().Empty());
@@ -929,8 +937,9 @@ TEST_CASE(
   auto* scene = VS::Battle::sceneBuffer;
   REQUIRE(world.Tick(0x100) == 0);
   REQUIRE(world.OpenChooser());
-  CHECK(std::pair<int, int>{VS::Menu::Framework::hideMenu,
-                            map::triggerHideUi} == std::pair{0, 1});
+  CHECK(std::pair<int, int>{
+            VS::Menu::Framework::SessionState().main_menu.hide_menu,
+            map::triggerHideUi} == std::pair{0, 1});
   const bool triangle = GENERATE(false, true);
   REQUIRE(world.Tick(triangle ? 0x10U : 0x40U, 0, 0, true) == 0);
   for (std::size_t tick = 0; tick < 40 && map::menuState == 2; ++tick) {
@@ -1235,12 +1244,9 @@ TEST_CASE("Original map controller entries consume native loading and input",
 TEST_CASE("Production framework dispatch owns Map and builds rows on Context",
           "[map-terminal-integration][map-terminal-framework][F04149]") {
   LiveWorld world(true);
-  const game_clear_live_tests::SavedGlobals<
-      VS::Menu::Framework::loadedSubMenu,
-      VS::Menu::Framework::openedWithoutMainMenu,
-      VS::Menu::Framework::actionRestrictions,
-      VS::Menu::Framework::submenuStates, map::currentMapRow,
-      map::sceneRowIdMap>
+  const menu_session_tests::SavedMenuState saved_menu;
+  const game_clear_live_tests::SavedGlobals<map::currentMapRow,
+                                            map::sceneRowIdMap>
       saved;
   auto* const legacy_room_names =
       reinterpret_cast<VS::Field::MapRoomName*>(std::uintptr_t{1});
@@ -1352,12 +1358,9 @@ TEST_CASE("Releasing a loaded owned Map frees its screen scene buffer",
 TEST_CASE("Draining the owned Map cancels its pending background request",
           "[map-terminal-integration][map-terminal-framework][F04149]") {
   LiveWorld world(true);
-  const game_clear_live_tests::SavedGlobals<
-      VS::Menu::Framework::loadedSubMenu,
-      VS::Menu::Framework::openedWithoutMainMenu,
-      VS::Menu::Framework::actionRestrictions,
-      VS::Menu::Framework::submenuStates, map::currentMapRow,
-      map::sceneRowIdMap>
+  const menu_session_tests::SavedMenuState saved_menu;
+  const game_clear_live_tests::SavedGlobals<map::currentMapRow,
+                                            map::sceneRowIdMap>
       saved;
   StartFrameworkMapScreen();
   const auto background_file = Locate("MENU/MAPBG.BIN");
@@ -1370,20 +1373,17 @@ TEST_CASE("Draining the owned Map cancels its pending background request",
 TEST_CASE("Framework Map Triangle exit drains its Context-owned screen",
           "[map-terminal-integration][map-terminal-framework][F04149]") {
   LiveWorld world(true);
-  const game_clear_live_tests::SavedGlobals<
-      VS::Menu::Framework::loadedSubMenu,
-      VS::Menu::Framework::openedWithoutMainMenu,
-      VS::Menu::Framework::actionRestrictions,
-      VS::Menu::Framework::submenuStates, map::currentMapRow,
-      map::sceneRowIdMap>
+  const menu_session_tests::SavedMenuState saved_menu;
+  const game_clear_live_tests::SavedGlobals<map::currentMapRow,
+                                            map::sceneRowIdMap>
       saved;
   StartFrameworkMapScreen();
   REQUIRE(AdvanceFrameworkMapToInput(world));
   REQUIRE(ExitFrameworkMapThroughTriangle(world));
-  CHECK(VS::Menu::Framework::menuState.control.current_menu ==
+  CHECK(VS::Menu::Framework::SessionState().control.current_menu ==
         kMenuReturnTransition);
-  CHECK(VS::Menu::Framework::submenuStates[kMapScreen] == 0);
-  CHECK(VS::Menu::Framework::subMenuRowCount == 0);
+  CHECK(VS::Menu::Framework::SessionState().submenu_states[kMapScreen] == 0);
+  CHECK(VS::Menu::Framework::SessionState().main_menu.sub_menu_row_count == 0);
   CHECK(memory::GameHeap().Empty());
   CHECK(map::currentMapRow == 23);
   CHECK(std::ranges::all_of(map::sceneRowIdMap,

@@ -30,6 +30,7 @@
 #include "Menu/Framework/FrameworkLive.hpp"
 #include "Menu/Framework/Menus.hpp"
 #include "Menu/GazetteStatisticsLiveFixture.hpp"
+#include "Menu/MenuSessionRestore.hpp"
 #include "Menu/Score/Encyclopedia.hpp"
 #include "Menu/Score/GazetteCameraLive.hpp"
 #include "Menu/Score/GazetteRows.hpp"
@@ -107,22 +108,10 @@ inline auto ControlOwners() {
                     BytesOf(score::score),
                     BytesOf(score::cameraPositionBackup),
                     BytesOf(score::cameraAnglesBackup),
-                    BytesOf(VS::Menu::Framework::menuState),
-                    BytesOf(VS::Menu::Framework::actionSelection),
-                    BytesOf(VS::Menu::Framework::backgroundFadeStep),
-                    BytesOf(VS::Menu::Framework::actionRestrictions),
-                    BytesOf(VS::Menu::Framework::itemsText),
+                    BytesOf(VS::Menu::Framework::SessionState()),
+                    BytesOf(VS::Menu::Framework::MenuOverlayRequest()),
+                    BytesOf(VS::Menu::Framework::SessionItemRows()),
                     BytesOf(VS::Menu::Framework::rowTypeBuf),
-                    BytesOf(VS::Menu::Framework::selectedRow),
-                    BytesOf(VS::Menu::Framework::subMenuId),
-                    BytesOf(VS::Menu::Framework::subMenuPage),
-                    BytesOf(VS::Menu::Framework::subMenuRowCount),
-                    BytesOf(VS::Menu::Framework::subMenuRowInfo),
-                    BytesOf(VS::Menu::Framework::itemsListRow),
-                    BytesOf(VS::Menu::Framework::menuRowYOffset),
-                    BytesOf(VS::Menu::Framework::textHeaders),
-                    BytesOf(VS::Menu::Framework::actionMenuState),
-                    BytesOf(VS::Menu::Framework::displayActionCost),
                     BytesOf(VS::Menu::textBoxSelector),
                     BytesOf(VS::Battle::hudHidden),
                     BytesOf(VS::Battle::hudSlideOffset),
@@ -192,12 +181,12 @@ class TerminalFixture
     fw::DestroyLiveMenuScreens();
     fw::ResetLiveMainMenuStatics();
     score::ResetGazetteRowsLive();
-    VS::Menu::Framework::itemsText = nullptr;
+    VS::Menu::Framework::SessionItemRows() = {};
     VS::Menu::Framework::rowTypeBuf = row_types_.data();
-    VS::Menu::Framework::menuState = {};
-    VS::Menu::Framework::actionSelection = {};
-    VS::Menu::Framework::actionRestrictions = 0;
-    VS::Menu::Framework::backgroundFadeStep = 0;
+    menu_session_tests::ClearMenuControl();
+    VS::Menu::Framework::SessionState().action_selection = {};
+    VS::Menu::Framework::SessionState().action_restrictions = 0;
+    VS::Menu::Framework::SessionState().main_menu.background_fade_step = 0;
     score::characterRank = 0;
     VS::Input::settings.cursor_memory = 1;
     VS::State::stateFlags.intro_state = 3;
@@ -207,7 +196,7 @@ class TerminalFixture
   }
   ~TerminalFixture() {
     fw::DestroyLiveMenuScreens();
-    if (VS::Menu::Framework::itemsText != nullptr) {
+    if (VS::Menu::Framework::SessionItemRows().items != nullptr) {
       static_cast<void>(fw::CloseLiveRowsAndRememberCursor());
     }
     ReleaseBorrowedMon();

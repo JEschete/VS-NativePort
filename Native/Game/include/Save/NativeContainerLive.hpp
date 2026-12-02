@@ -22,8 +22,7 @@ int UpdateLiveContainerSave(
     char& state, State& file_state,
     VS::Game::Save::FileMenuLiveResources& file_menu_resources);
 // The same over a screen's framework context: the rows, labels, background
-// and menu control act on its State, and the save picker runs in a
-// LiveCallOut.
+// and menu control act on its State.
 int UpdateLiveContainerSave(
     Framework::Context& framework, std::uint8_t& step, State& file_state,
     VS::Game::Save::FileMenuLiveResources& file_menu_resources);
