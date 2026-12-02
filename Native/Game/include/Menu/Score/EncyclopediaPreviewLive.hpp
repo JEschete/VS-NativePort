@@ -10,10 +10,11 @@
 // table (zudLbas, zudSizes, paletteFlags),
 // the disc queue, the game heap, the battle asset queue and the actor
 // records, in the shapes the copied score screen calls. The preview's state
-// lives here instead of 592C.c's statics. An id past the file table, a file
-// or section the heap block cannot hold, a missing record and a read while
-// an earlier preview still holds its blocks are refused and reported on the
-// "menu.score" channel.
+// is MENU9.PRG program state instead of 592C.c's statics: the program's reload
+// runs the checked cleanup below and restarts it. An id past the file table, a
+// file or section the heap block cannot hold, a missing record and a read
+// while an earlier preview still holds its blocks are refused and reported on
+// the "menu.score" channel.
 namespace VS::Menu::Score {  // NOLINT(readability-identifier-naming)
 struct EnemyPreviewState;
 
@@ -39,11 +40,8 @@ void FreeLiveEnemyModelBuffer();
 // requests/records survive.
 [[nodiscard]] bool CleanupLiveEnemyPreviewOwnedState();
 
-// State reset only (592C.c's bss). At MENU9 reload, checked cleanup must
-// succeed before this reset can discard the native resource identities.
-void ResetLiveEnemyPreview();
-// The bound state, for the reset and tests.
-[[nodiscard]] EnemyPreviewState& LiveEnemyPreviewState() noexcept;
+// The bound state, for tests.
+[[nodiscard]] EnemyPreviewState& LiveEnemyPreviewState();
 // Inputs the binding refused since start-up.
 [[nodiscard]] std::uint64_t LiveEnemyPreviewRefusals() noexcept;
 }  // namespace VS::Menu::Score

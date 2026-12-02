@@ -26,6 +26,7 @@
 #include "Core/Memory/HeapLive.hpp"
 #include "Legacy/Psx.hpp"
 #include "Menu/Framework/ActorPreviewLive.hpp"
+#include "Menu/Framework/Program.hpp"
 #include "Menu/Score/Encyclopedia.hpp"
 #include "Menu/Score/EncyclopediaPreview.hpp"
 
@@ -44,8 +45,25 @@ constexpr std::size_t kShieldOffset = kRecordBytes + kWeaponBytes;
 constexpr std::size_t kCompanionBufferBytes = 2 * kRecordBytes;
 constexpr std::size_t kEquippedBufferBytes = kRecordBytes + (2 * kWeaponBytes);
 
-EnemyPreviewState liveState;
 std::uint64_t refusals = 0;
+
+// The preview's state, MENU9.PRG program state (592C.c's statics are bss):
+// the reload cancels its queued parts and read and releases its blocks first.
+struct PreviewProgramState {
+  static constexpr Framework::ProgramSet kPrograms{
+      Framework::MenuProgram::kMenu9};
+  EnemyPreviewState state;
+  void Release() {
+    if (!CleanupLiveEnemyPreviewOwnedState()) {
+      VS::Core::LogError("menu.score",
+                         "enemy preview cleanup refused before MENU9 reload");
+      std::abort();
+    }
+  }
+};
+EnemyPreviewState& Preview() {
+  return Framework::ProgramState<PreviewProgramState>().state;
+}
 
 void Report(std::string_view what) {
   ++refusals;
@@ -164,7 +182,7 @@ class LiveEnemyPreviewHost final : public EnemyPreviewHost {
       const EnemyPreviewFile& file) override {
     const VS::Content::DiscFile disc = DiscFile(file);
     auto* request = Content::AllocateLiveDiscRequest(&disc);
-    liveState.read_generation = Content::LiveDiscRequestGeneration(request);
+    Preview().read_generation = Content::LiveDiscRequestGeneration(request);
     return Address(request);
   }
 
@@ -178,16 +196,16 @@ class LiveEnemyPreviewHost final : public EnemyPreviewHost {
     const VS::Content::DiscFile disc = DiscFile(file);
     auto* request =
         Content::CompleteLiveRefusedDiscRequest(&disc, Pointer(destination));
-    liveState.read_generation = Content::LiveDiscRequestGeneration(request);
+    Preview().read_generation = Content::LiveDiscRequestGeneration(request);
     return Address(request);
   }
 
   [[nodiscard]] EnemyPreviewRead ReadStatus(AssetAddress read) const override {
     const auto* request = Pointer<const VS::Content::DiscQueueSlot>(read);
     // A request recycled for another read is not this preview's.
-    if (request == nullptr || liveState.read_generation == 0 ||
+    if (request == nullptr || Preview().read_generation == 0 ||
         Content::LiveDiscRequestGeneration(request) !=
-            liveState.read_generation) {
+            Preview().read_generation) {
       Report("ZUD read no longer belongs to the preview");
       return EnemyPreviewRead::kFailed;
     }
@@ -203,12 +221,12 @@ class LiveEnemyPreviewHost final : public EnemyPreviewHost {
 
   void ReleaseRead(AssetAddress read) override {
     auto* request = Pointer<VS::Content::DiscQueueSlot>(read);
-    if (liveState.read_generation != 0 &&
+    if (Preview().read_generation != 0 &&
         Content::LiveDiscRequestGeneration(request) ==
-            liveState.read_generation) {
+            Preview().read_generation) {
       Content::ReleaseLiveDiscRequest(request);
     }
-    liveState.read_generation = 0;
+    Preview().read_generation = 0;
   }
 
   [[nodiscard]] AssetAddress AllocateFile(std::uint32_t bytes) override {
@@ -414,11 +432,11 @@ void ReleasePreviewRecords(std::span<const std::byte> buffer) {
 
 // decomp: MENU9.PRG vs_menu9_loadZud (F02836, src/MENU/MENU9.PRG/57BC.c:10)
 int LoadLiveEnemyPreview(int zud_id) {
-  return LoadEnemyPreview(Host(), liveState, zud_id);
+  return LoadEnemyPreview(Host(), Preview(), zud_id);
 }
 
 // decomp: MENU9.PRG vs_menu9_freeZud (F02837, src/MENU/MENU9.PRG/57BC.c:44)
-void FreeLiveEnemyPreview() { FreeEnemyPreview(Host(), liveState); }
+void FreeLiveEnemyPreview() { FreeEnemyPreview(Host(), Preview()); }
 
 // decomp: MENU9.PRG func_801080C8 (F02838, src/MENU/MENU9.PRG/57BC.c:53)
 void InitializeLiveAshleyPreviewPose() { InitializeAshleyPreviewPose(Host()); }
@@ -426,16 +444,16 @@ void InitializeLiveAshleyPreviewPose() { InitializeAshleyPreviewPose(Host()); }
 // decomp: MENU9.PRG vs_menu9_loadZudFile (F02839,
 // src/MENU/MENU9.PRG/592C.c:172)
 bool QueueLiveEnemyModelRead(int zud_id) {
-  return QueueEnemyModelRead(Host(), liveState, zud_id);
+  return QueueEnemyModelRead(Host(), Preview(), zud_id);
 }
 
 // decomp: MENU9.PRG vs_menu9_parseZudFile (F02840,
 // src/MENU/MENU9.PRG/592C.c:206)
-int LoadLiveEnemyModelParts() { return LoadEnemyModelParts(Host(), liveState); }
+int LoadLiveEnemyModelParts() { return LoadEnemyModelParts(Host(), Preview()); }
 
 // decomp: MENU9.PRG vs_menu9_freeZudFile (F02841,
 // src/MENU/MENU9.PRG/592C.c:300)
-void FreeLiveEnemyModelBuffer() { FreeEnemyModelBuffer(Host(), liveState); }
+void FreeLiveEnemyModelBuffer() { FreeEnemyModelBuffer(Host(), Preview()); }
 
 AssetAddress LiveEnemyPreviewRecordMemory(Content::ActorAssetOwner owner,
                                           Content::ActorRecordTable table,
@@ -443,15 +461,16 @@ AssetAddress LiveEnemyPreviewRecordMemory(Content::ActorAssetOwner owner,
   if (owner != Content::kEnemyPreviewActorAssetOwner) {
     return AssetAddress::kNone;
   }
-  return EnemyPreviewRecordMemory(Host(), liveState, table, slot);
+  return EnemyPreviewRecordMemory(Host(), Preview(), table, slot);
 }
 
 bool CleanupLiveEnemyPreviewOwnedState() {
-  const bool owned = liveState.read != AssetAddress::kNone ||
-                     liveState.file != AssetAddress::kNone ||
-                     liveState.model_buffer != AssetAddress::kNone;
-  const auto file = PreviewAllocation(liveState.file, liveState.file_bytes);
-  const auto model = PreviewAllocation(liveState.model_buffer, kRecordBytes);
+  auto& preview = Preview();
+  const bool owned = preview.read != AssetAddress::kNone ||
+                     preview.file != AssetAddress::kNone ||
+                     preview.model_buffer != AssetAddress::kNone;
+  const auto file = PreviewAllocation(preview.file, preview.file_bytes);
+  const auto model = PreviewAllocation(preview.model_buffer, kRecordBytes);
   if (!file || !model || !ValidatePreviewRecords(*model)) return false;
   if (!file->empty() && !Content::CancelLiveDiscWrites(*file)) return false;
   if (!Content::CancelLiveActorAssetRequests(
@@ -459,13 +478,12 @@ bool CleanupLiveEnemyPreviewOwnedState() {
     Report("cleanup could not cancel the preview's parts");
     return false;
   }
-  auto* request = Pointer<VS::Content::DiscQueueSlot>(liveState.read);
-  if (liveState.read_generation != 0 &&
-      Content::LiveDiscRequestGeneration(request) ==
-          liveState.read_generation) {
+  auto* request = Pointer<VS::Content::DiscQueueSlot>(preview.read);
+  if (preview.read_generation != 0 &&
+      Content::LiveDiscRequestGeneration(request) == preview.read_generation) {
     Content::ReleaseLiveDiscRequest(request);
   }
-  for (const Content::ActorAssetTicket ticket : liveState.tickets) {
+  for (const Content::ActorAssetTicket ticket : preview.tickets) {
     if (ticket != Content::ActorAssetTicket::kNone) {
       Content::ForgetLiveActorAsset(ticket);
     }
@@ -473,14 +491,12 @@ bool CleanupLiveEnemyPreviewOwnedState() {
   ReleasePreviewRecords(*model);
   if (!file->empty()) Core::Memory::FreeLiveFromHighEnd(file->data());
   if (!model->empty()) Core::Memory::FreeLiveFromHighEnd(model->data());
-  liveState = {};
+  preview = {};
   if (owned) Host().SetLoadStep(0);
   return true;
 }
 
-void ResetLiveEnemyPreview() { liveState = {}; }
-
-EnemyPreviewState& LiveEnemyPreviewState() noexcept { return liveState; }
+EnemyPreviewState& LiveEnemyPreviewState() { return Preview(); }
 
 std::uint64_t LiveEnemyPreviewRefusals() noexcept { return refusals; }
 }  // namespace VS::Menu::Score

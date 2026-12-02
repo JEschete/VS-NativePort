@@ -21,9 +21,13 @@
 #include "Menu/Framework/FrameworkLive.hpp"
 #include "Menu/Framework/FrameworkLiveState.hpp"
 #include "Menu/Framework/Menus.hpp"
+#include "Menu/Framework/Program.hpp"
+#include "Menu/Score/GazetteRows.hpp"
+#include "Menu/Score/GazetteRowsLive.hpp"
 #include "Menu/Score/GazetteTimes.hpp"
 #include "Menu/Score/GazetteTimesLive.hpp"
 #include "Menu/Score/Records.hpp"
+#include "Menu/Score/ScoreScreen.hpp"
 #include "Menu/TextBox.hpp"
 #include "Render/Display.hpp"
 #include "Render/Frame.hpp"
@@ -71,10 +75,12 @@ inline auto TableOwners() {
                     BytesOf(VS::Menu::Framework::cursorBrightnessAnimation)};
 }
 
+// The score screen and row animation are MENU9.PRG program state: the fixture
+// ends that state around each test and then restores what it found.
 inline auto MutableOwners() {
   return std::array{
-      BytesOf(score::gazetteRows),
-      BytesOf(score::clearCount),
+      BytesOf(score::ScoreScreen()),
+      BytesOf(score::LiveScrollableRowAnimation()),
       BytesOf(VS::State::scoreData),
       BytesOf(VS::Battle::menu9CursorMemory),
       BytesOf(VS::Menu::Framework::menuItems),
@@ -269,12 +275,12 @@ class Fixture {
 
   Fixture() {
     ReloadBorrowedTables();
+    fw::EndProgramState(fw::MenuProgram::kMenu9);
     VS::Menu::Framework::menuItems = rows.data();
     VS::Menu::Framework::SessionState().main_menu.cursor_color = 0;
     VS::Menu::Framework::SessionState().main_menu.hide_menu = 0;
     VS::Menu::textBoxes[kInformationBox] = {};
     VS::Battle::menu9CursorMemory.gazette_page = 0;
-    std::ranges::fill(score::gazetteRows, score::ListRow{});
     for (auto& trial : VS::State::scoreData.boss_time_trial_scores) {
       for (auto& record : trial) {
         record = {};
@@ -282,11 +288,10 @@ class Fixture {
       }
     }
     VS::Render::SetLiveMenuFontStyle(0);
-    score::ResetLiveTimeTrialStatics();
     ResetFrame();
   }
   ~Fixture() {
-    score::ResetLiveTimeTrialStatics();
+    fw::EndProgramState(fw::MenuProgram::kMenu9);
     saved_.Restore();
   }
   Fixture(const Fixture&) = delete;
@@ -332,7 +337,8 @@ class Fixture {
       fw::UpdateAndDrawLiveRows();
       bool idle = true;
       for (std::size_t i = 0; i < score::kTimeTrialCount; ++i) {
-        idle = idle && score::gazetteRows[i].animation_state == 0 &&
+        idle = idle &&
+               score::ScoreScreen().gazette_rows[i].animation_state == 0 &&
                Row(i).state == fw::RowState::kIdle && Row(i).x == 194;
       }
       if (idle) return;
@@ -453,7 +459,8 @@ class Fixture {
           row.target0,
           row.selected,
           row.unselectable,
-          static_cast<std::uint8_t>(score::gazetteRows[i].animation_state),
+          static_cast<std::uint8_t>(
+              score::ScoreScreen().gazette_rows[i].animation_state),
           row.text};
     }
     return state;

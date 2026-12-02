@@ -1,7 +1,6 @@
 #pragma once
 // MENU9.PRG's score screen (src/MENU/MENU9.PRG/238.c): the Gazette's list
-// rows, remembered list cursors and the screen's
-// module state.
+// rows, remembered list cursors and the screen's program state.
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -47,43 +46,60 @@ static_assert(sizeof(CursorMemory) == screen_layout::kCursorMemoryBytes);
 // The string tables' lengths in halfwords (ModuleData.cpp fills them).
 inline constexpr std::size_t kMenuTextWords = 34;
 inline constexpr std::size_t kRankTextWords = 192;
+inline constexpr std::size_t kGazetteRowCount = 32;
 
-// decomp: _buttonHeld (src/MENU/MENU9.PRG/238.c:1088)
-extern std::int32_t buttonHeld;
-// decomp: _cameraAngles (src/MENU/MENU9.PRG/238.c:579)
-extern VS::Core::Gte::SVECTOR cameraAngles;
-// decomp: _cameraAnglesBackup (src/MENU/MENU9.PRG/238.c:466)
-extern VS::Core::Gte::VECTOR cameraAnglesBackup;
-// decomp: _cameraDistance (src/MENU/MENU9.PRG/238.c:576)
-extern std::int32_t cameraDistance;
-// decomp: _cameraHeightOffset (src/MENU/MENU9.PRG/238.c:577)
-extern std::int16_t cameraHeightOffset;
-// decomp: _cameraPositionBackup (src/MENU/MENU9.PRG/238.c:463)
-extern VS::Core::Gte::VECTOR cameraPositionBackup;
-// decomp: _characterRank (src/MENU/MENU9.PRG/238.c:584)
-extern std::uint16_t characterRank;
-// decomp: _enemySkipDelay (src/MENU/MENU9.PRG/238.c:1248)
-extern std::int16_t enemySkipDelay;
-// decomp: _hideUi (src/MENU/MENU9.PRG/238.c:428)
-extern std::int32_t hideUi;
-// decomp: _initCameraDistance (src/MENU/MENU9.PRG/238.c:578)
-extern std::uint16_t initCameraDistance;
-// decomp: _mapCompletion (src/MENU/MENU9.PRG/238.c:434)
-extern std::uint16_t mapCompletion;
-// decomp: _menuState (src/MENU/MENU9.PRG/238.c:427)
-extern std::int32_t menuState;
+// The score screen's statics, MENU9.PRG program state that its reload
+// restarts: the program image holds zeros for all of them. The score screen
+// recomputes the progress, rank and score fields on every entry
+// (CalculateLiveProgress).
+struct ScoreScreenState {
+  // decomp: _menuState (src/MENU/MENU9.PRG/238.c:427)
+  std::int32_t menu_state = 0;
+  // decomp: _nextState (src/MENU/MENU9.PRG/238.c:608)
+  std::int32_t next_state = 0;
+  // decomp: _hideUi (src/MENU/MENU9.PRG/238.c:428)
+  std::int32_t hide_ui = 0;
+  // decomp: _buttonHeld (src/MENU/MENU9.PRG/238.c:1088)
+  std::int32_t button_held = 0;
+  // decomp: _selectedEnemy (src/MENU/MENU9.PRG/238.c:1091)
+  std::int16_t selected_enemy = 0;
+  // decomp: _enemySkipDelay (src/MENU/MENU9.PRG/238.c:1248)
+  std::int16_t enemy_skip_delay = 0;
+  // decomp: _enemyNavigationState (src/MENU/MENU9.PRG/238.c:1103)
+  std::int32_t enemy_navigation_state = 0;
+  // decomp: _rotationColor (src/MENU/MENU9.PRG/238.c:1127)
+  std::int32_t rotation_color = 0;
+  // decomp: _zoomColor (src/MENU/MENU9.PRG/238.c:1128)
+  std::int32_t zoom_color = 0;
+  // decomp: _cameraAngles (src/MENU/MENU9.PRG/238.c:579)
+  VS::Core::Gte::SVECTOR camera_angles{};
+  // decomp: _cameraDistance (src/MENU/MENU9.PRG/238.c:576)
+  std::int32_t camera_distance = 0;
+  // decomp: _cameraHeightOffset (src/MENU/MENU9.PRG/238.c:577)
+  std::int16_t camera_height_offset = 0;
+  // decomp: _initCameraDistance (src/MENU/MENU9.PRG/238.c:578)
+  std::uint16_t init_camera_distance = 0;
+  // decomp: _cameraPositionBackup (src/MENU/MENU9.PRG/238.c:463)
+  VS::Core::Gte::VECTOR camera_position_backup{};
+  // decomp: _cameraAnglesBackup (src/MENU/MENU9.PRG/238.c:466)
+  VS::Core::Gte::VECTOR camera_angles_backup{};
+  // decomp: _mapCompletion (src/MENU/MENU9.PRG/238.c:434)
+  std::uint16_t map_completion = 0;
+  // decomp: _openedChestCount (src/MENU/MENU9.PRG/238.c:446)
+  std::uint16_t opened_chest_count = 0;
+  // decomp: _clearCount (src/MENU/MENU9.PRG/238.c:454)
+  std::uint16_t clear_count = 0;
+  // decomp: _characterRank (src/MENU/MENU9.PRG/238.c:584)
+  std::uint16_t character_rank = 0;
+  // decomp: _score (src/MENU/MENU9.PRG/238.c:1701)
+  std::uint32_t score = 0;
+  // decomp: _gazetteRows (src/MENU/MENU9.PRG/238.c:924)
+  std::array<ListRow, kGazetteRowCount> gazette_rows{};
+};
+[[nodiscard]] ScoreScreenState& ScoreScreen();
+
 // decomp: _menuText (src/MENU/MENU9.PRG/238.c:1446)
 extern std::uint16_t menuText[kMenuTextWords];
-// decomp: _nextState (src/MENU/MENU9.PRG/238.c:608)
-extern std::int32_t nextState;
-// decomp: _openedChestCount (src/MENU/MENU9.PRG/238.c:446)
-extern std::uint16_t openedChestCount;
 // decomp: _rankText (src/MENU/MENU9.PRG/238.c:584)
 extern std::uint16_t rankText[kRankTextWords];
-// decomp: _rotationColor (src/MENU/MENU9.PRG/238.c:1127)
-extern std::int32_t rotationColor;
-// decomp: _selectedEnemy (src/MENU/MENU9.PRG/238.c:1091)
-extern std::int16_t selectedEnemy;
-// decomp: _zoomColor (src/MENU/MENU9.PRG/238.c:1128)
-extern std::int32_t zoomColor;
 }  // namespace VS::Menu::Score

@@ -12,10 +12,6 @@
 
 using VS::Content::disc::LocateAs;
 
-// decomp: _enemyNavigationState
-// (_enemyNavigationState@src/MENU/MENU9.PRG/238.c)
-std::int32_t VS::Menu::Score::enemyNavigationState;
-
 // decomp: _paletteFlags (_paletteFlags@src/MENU/MENU9.PRG/592C.c)
 std::uint8_t
     VS::Menu::Score::paletteFlags[VS::Menu::Score::kEnemyPreviewFiles] = {

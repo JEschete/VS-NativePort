@@ -169,11 +169,12 @@ Core::Math::Transform3 BuildAndStoreViewerCamera(
 }
 
 ViewerCameraSettings ModuleCameraSettings() {
-  return {.pitch = cameraAngles.vx,
-          .yaw = cameraAngles.vy,
-          .roll = cameraAngles.vz,
-          .distance = cameraDistance,
-          .height_offset = cameraHeightOffset};
+  const auto& screen = ScoreScreen();
+  return {.pitch = screen.camera_angles.vx,
+          .yaw = screen.camera_angles.vy,
+          .roll = screen.camera_angles.vz,
+          .distance = screen.camera_distance,
+          .height_offset = screen.camera_height_offset};
 }
 
 class LiveOverviewHost final : public OverviewHost {
@@ -229,9 +230,10 @@ void RestoreLiveCamera() {
   VS::Render::Camera& frame_camera = VS::Render::FrameScratchpad().camera;
   CameraPose camera{.position = CameraVectorOf(frame_camera.position),
                     .angles = CameraVectorOf(frame_camera.angles)};
-  RestoreCamera({.position = CameraVectorOf(cameraPositionBackup),
-                 .angles = CameraVectorOf(cameraAnglesBackup)},
-                camera);
+  RestoreCamera(
+      {.position = CameraVectorOf(ScoreScreen().camera_position_backup),
+       .angles = CameraVectorOf(ScoreScreen().camera_angles_backup)},
+      camera);
   StoreCameraVector(frame_camera.position, camera.position);
   StoreCameraVector(frame_camera.angles, camera.angles);
 }
@@ -281,7 +283,7 @@ void RenderLiveOverview(int animation_step) {
 void RenderLiveOverviewWith(int animation_step,
                             const ViewerCameraSettings& camera) {
   LiveOverviewHost host(camera);
-  RenderOverview(host, animation_step, VS::Menu::Score::score);
+  RenderOverview(host, animation_step, ScoreScreen().score);
 }
 
 // decomp: MENU9.PRG renderScreenEdgeFade (src/MENU/MENU9.PRG/238.c:2151; was

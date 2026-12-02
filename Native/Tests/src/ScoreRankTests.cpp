@@ -23,8 +23,6 @@
 #include "State/Progress.hpp"
 #include "State/StateFlags.hpp"
 
-using VS::Core::Gte::VECTOR;
-
 using VS::Battle::ActionDefinition;
 
 namespace {
@@ -109,8 +107,7 @@ class LiveGlobals {
         rooms_(VS::State::roomVisitProgress),
         settings_(VS::Input::settings),
         cursor_(VS::Battle::menu9CursorMemory),
-        position_(s::cameraPositionBackup),
-        angles_(s::cameraAnglesBackup),
+        screen_(s::ScoreScreen()),
         frame_(VS::Render::FrameScratchpad()) {
     masks_ = VS::Field::countableRoomMask;
     std::memcpy(actions_.data(), VS::Battle::actionDefinitions.data(),
@@ -137,8 +134,7 @@ class LiveGlobals {
     VS::State::roomVisitProgress = rooms_;
     VS::Input::settings = settings_;
     VS::Battle::menu9CursorMemory = cursor_;
-    s::cameraPositionBackup = position_;
-    s::cameraAnglesBackup = angles_;
+    s::ScoreScreen() = screen_;
     VS::Field::countableRoomMask = masks_;
     std::memcpy(VS::Battle::actionDefinitions.data(), actions_.data(),
                 sizeof VS::Battle::actionDefinitions);
@@ -151,8 +147,7 @@ class LiveGlobals {
   VS::State::RoomVisitFlags rooms_;
   VS::Input::Settings settings_;
   s::CursorMemory cursor_;
-  VECTOR position_;
-  VECTOR angles_;
+  s::ScoreScreenState screen_;
   VS::Field::RoomVisitFlags masks_{};
   std::array<std::byte, sizeof VS::Battle::actionDefinitions> actions_{};
   VS::Render::FrameScratch frame_;
@@ -267,11 +262,11 @@ constexpr std::uint32_t kLiveScore = 3'459'218;
 constexpr std::uint32_t kLiveTitles = 0x00171A01;
 
 void CheckProgressStatics() {
-  CHECK(s::mapCompletion == 6);
-  CHECK(s::openedChestCount == 3);
-  CHECK(s::clearCount == 2);
-  CHECK(s::menuState == 0);
-  CHECK(s::hideUi == 0);
+  CHECK(s::ScoreScreen().map_completion == 6);
+  CHECK(s::ScoreScreen().opened_chest_count == 3);
+  CHECK(s::ScoreScreen().clear_count == 2);
+  CHECK(s::ScoreScreen().menu_state == 0);
+  CHECK(s::ScoreScreen().hide_ui == 0);
   CHECK(VS::State::roomVisitProgress.room_flags[1] == 0xC00000);
   CHECK(VS::State::scoreData.map_completion == 6);
   CHECK(VS::State::scoreData.opened_chest_count == 10);
@@ -292,8 +287,8 @@ void SetLiveProgressInputs() {
   VS::State::scoreData.completion_time_minutes = 1000;
   VS::State::scoreData.map_completion = 5;
   VS::State::scoreData.opened_chest_count = 10;
-  s::menuState = 7;
-  s::hideUi = 1;
+  s::ScoreScreen().menu_state = 7;
+  s::ScoreScreen().hide_ui = 1;
 }
 }  // namespace
 
@@ -426,14 +421,14 @@ TEST_CASE("F02833 F02835 F02832 live entries bind the score screen globals",
           "[score-rank-live][F02833][F02835][F02832]") {
   const LiveGlobals globals;
   SetLiveScoreInputs();
-  s::clearCount = 1;
-  s::characterRank = 0xFF;
+  s::ScoreScreen().clear_count = 1;
+  s::ScoreScreen().character_rank = 0xFF;
   VS::Menu::Score::AwardLiveTitles();
   CHECK(static_cast<std::uint32_t>(VS::State::scoreData.titles) == kLiveTitles);
   VS::Menu::Score::CalculateLiveScore();
-  CHECK(s::score == kLiveScore);
+  CHECK(s::ScoreScreen().score == kLiveScore);
   VS::Menu::Score::DetermineLiveRiskbreakerRank();
-  CHECK(s::characterRank == 11);
+  CHECK(s::ScoreScreen().character_rank == 11);
 }
 
 TEST_CASE("F04157 live progress binds the room chest and score globals",
@@ -452,9 +447,9 @@ TEST_CASE("F04157 live progress binds the room chest and score globals",
   CheckProgressStatics();
   CHECK(VS::Battle::menu9CursorMemory.title_page == 0);
   CHECK(VS::Battle::menu9CursorMemory.gazette_row == 0);
-  CHECK(s::cameraPositionBackup.vy == 1234);
-  CHECK(s::cameraAnglesBackup.vz == -56);
-  CHECK(s::score == 200000);
+  CHECK(s::ScoreScreen().camera_position_backup.vy == 1234);
+  CHECK(s::ScoreScreen().camera_angles_backup.vz == -56);
+  CHECK(s::ScoreScreen().score == 200000);
 }
 
 TEST_CASE("The owned score screen's progress resets only its own state",
@@ -467,8 +462,8 @@ TEST_CASE("The owned score screen's progress resets only its own state",
   CHECK(s::CalculateLiveProgressFor(menu) == 1);
   CHECK(menu.phase == s::GazettePhase::kInitialize);
   CHECK(menu.hide_ui == 0);
-  CHECK(s::menuState == 7);
-  CHECK(s::hideUi == 1);
-  CHECK(s::mapCompletion == 6);
-  CHECK(s::score == 200000);
+  CHECK(s::ScoreScreen().menu_state == 7);
+  CHECK(s::ScoreScreen().hide_ui == 1);
+  CHECK(s::ScoreScreen().map_completion == 6);
+  CHECK(s::ScoreScreen().score == 200000);
 }

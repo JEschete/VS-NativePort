@@ -49,20 +49,27 @@ struct Fixture : live::StatisticsFixture {
     return Cursor();
   }
 
-  std::array<shared::Sprite, 4> PrimeCursor(Page page) {
-    VS::State::scoreData.titles = -1;
-    VS::State::scoreData.completion_time_minutes = 60;
-    score::clearCount = 3;
-    score::mapCompletion = 180;
-    score::openedChestCount = 26;
+  // Entering the score screen recomputes the MENU9 progress and rows.
+  static void Enter(Page page) {
+    score::ScoreScreen().clear_count = 3;
+    score::ScoreScreen().map_completion = 180;
+    score::ScoreScreen().opened_chest_count = 26;
     if (page == Page::kTitles) {
       score::CreateLiveTitleRows();
     } else {
       score::CreateLiveStatisticRows();
     }
+  }
+
+  std::array<shared::Sprite, 4> PrimeCursor(Page page) {
+    VS::State::scoreData.titles = -1;
+    VS::State::scoreData.completion_time_minutes = 60;
+    Enter(page);
     std::array<shared::Sprite, 4> sequence{};
     for (auto& cursor : sequence) cursor = DrawCursor(page);
-    score::ResetLiveGazetteStatisticsStatics();
+    VS::Menu::Framework::EndProgramState(
+        VS::Menu::Framework::MenuProgram::kMenu9);
+    Enter(page);
     CHECK(DrawCursor(page) == sequence[0]);
     CHECK(DrawCursor(page) == sequence[1]);
     REQUIRE(sequence[0] != sequence[1]);
@@ -79,14 +86,15 @@ struct ResidentState {
     cursor.assign(bytes.begin(), bytes.end());
   }
 
+  // Ending MENU9 state clears its progress; foreign owners survive.
   void Check() const {
     CHECK(std::ranges::equal(shared::BytesOf(VS::Battle::menu9CursorMemory),
                              cursor));
     CHECK(VS::State::scoreData.titles == -1);
     CHECK(VS::State::scoreData.completion_time_minutes == 60);
-    CHECK(score::clearCount == 3);
-    CHECK(score::mapCompletion == 180);
-    CHECK(score::openedChestCount == 26);
+    CHECK(score::ScoreScreen().clear_count == 0);
+    CHECK(score::ScoreScreen().map_completion == 0);
+    CHECK(score::ScoreScreen().opened_chest_count == 0);
     for (std::size_t i = 0; i < rows.rows.size(); ++i) {
       CHECK(Fixture::Row(i).text == rows.rows[i].text);
       CHECK(Fixture::Row(i).x == rows.rows[i].x);
@@ -97,7 +105,7 @@ struct ResidentState {
 void CheckTitleModuleEntries(const Fixture& fixture) {
   VS::State::scoreData.titles = -1;
   ModuleEntry(0x801056B8, &score::CreateLiveTitleRows)();
-  CHECK(score::gazetteRows[31].row_index == 32);
+  CHECK(score::ScoreScreen().gazette_rows[31].row_index == 32);
   ModuleEntry(0x8010579C, &score::RenderLiveTitles)(8);
   CHECK(fixture.Cursor().position == 0x00300030);
   CHECK(Fixture::InformationText() ==
@@ -106,7 +114,7 @@ void CheckTitleModuleEntries(const Fixture& fixture) {
 
 void CheckStatisticModuleEntries(Fixture& fixture) {
   ModuleEntry(0x80106780, &score::CreateLiveStatisticRows)();
-  CHECK(score::gazetteRows[22].row_index == 23);
+  CHECK(score::ScoreScreen().gazette_rows[22].row_index == 23);
   fixture.ResetFrame();
   ModuleEntry(0x80106808, &score::RenderLiveStatistics)(8);
   CHECK(fixture.Cursor().position == 0x00300004);
@@ -150,8 +158,9 @@ TEST_CASE("Completed MENU9 restores both statistics cursors without row loss",
     CHECK(fixture.DrawCursor(page) == sequence[3]);
     REQUIRE(loaded.Complete() == 1);
   }
-  CHECK(fixture.DrawCursor(page) == sequence[0]);
   before.Check();
+  Fixture::Enter(page);
+  CHECK(fixture.DrawCursor(page) == sequence[0]);
   CHECK(Fixture::InformationText() == before.rows.information);
   CHECK(fixture.GuardsIntact());
 }
@@ -173,9 +182,11 @@ TEST_CASE("Cold session restores both statistics cursors with foreign owners",
   REQUIRE(foreign != nullptr);
   const auto entry = +[] { return 0; };
   REQUIRE(VS::Boot::RunLiveSessionLoop(entry, entry) == 0);
-  CHECK(fixture.DrawCursor(page) == sequence[0]);
   before.Check();
   CHECK(VS::Menu::textBoxes[shared::kInformationBox].text == nullptr);
+  Fixture::Enter(page);
+  CHECK(fixture.DrawCursor(page) == sequence[0]);
+  CHECK(Fixture::InformationText() == before.rows.information);
   CHECK(memory::LivePayloadCapacity(foreign).has_value());
   memory::FreeLiveFromLowEnd(foreign);
   CHECK(fixture.GuardsIntact());

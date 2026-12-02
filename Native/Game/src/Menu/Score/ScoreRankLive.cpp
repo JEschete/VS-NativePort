@@ -65,8 +65,8 @@ class LiveProgressHost final : public ProgressHost {
       menu_->hide_ui = 0;
       return;
     }
-    menuState = 0;
-    hideUi = 0;
+    ScoreScreen().menu_state = 0;
+    ScoreScreen().hide_ui = 0;
   }
   void ClearCursorMemory() override {
     Core::Memory::ZeroLiveAlignedWords(
@@ -75,12 +75,13 @@ class LiveProgressHost final : public ProgressHost {
   }
   void BackupCamera() override {
     VS::Render::FrameScratch* scratch = &VS::Render::FrameScratchpad();
-    Core::Memory::CopyLiveAlignedWords(&cameraPositionBackup,
+    auto& screen = ScoreScreen();
+    Core::Memory::CopyLiveAlignedWords(&screen.camera_position_backup,
                                        &scratch->camera.position,
-                                       sizeof cameraPositionBackup);
-    Core::Memory::CopyLiveAlignedWords(&cameraAnglesBackup,
+                                       sizeof screen.camera_position_backup);
+    Core::Memory::CopyLiveAlignedWords(&screen.camera_angles_backup,
                                        &scratch->camera.angles.vx,
-                                       sizeof cameraAnglesBackup);
+                                       sizeof screen.camera_angles_backup);
   }
 
  private:
@@ -112,15 +113,16 @@ void RunLiveProgress(LiveProgressHost& host) {
 
   VS::State::roomVisitProgress.room_flags[1] =
       static_cast<int>(world.room_flags[1]);
-  mapCompletion = progress.map_completion;
-  openedChestCount = progress.opened_chest_count;
-  clearCount = progress.clear_count;
+  auto& screen = ScoreScreen();
+  screen.map_completion = progress.map_completion;
+  screen.opened_chest_count = progress.opened_chest_count;
+  screen.clear_count = progress.clear_count;
   VS::State::scoreData.map_completion = world.record.map_completion;
   VS::State::scoreData.opened_chest_count = world.record.opened_chest_count;
   VS::State::scoreData.titles = static_cast<int>(world.record.titles);
-  VS::Menu::Score::score = progress.score;
+  screen.score = progress.score;
   if (progress.rank.has_value()) {
-    characterRank = *progress.rank;
+    screen.character_rank = *progress.rank;
   }
 }
 }  // namespace
@@ -169,14 +171,16 @@ TitleConditions ReadLiveTitleConditions() {
 // _setTitleFlags).
 void AwardLiveTitles() {
   const std::uint32_t titles =
-      AwardTitles(ReadLiveScoreRecord(), clearCount, ReadLiveTitleConditions());
+      AwardTitles(ReadLiveScoreRecord(), ScoreScreen().clear_count,
+                  ReadLiveTitleConditions());
   VS::State::scoreData.titles = static_cast<int>(titles);
 }
 
 // decomp: MENU9.PRG calculateScore (src/MENU/MENU9.PRG/238.c:2845; was
 // _calculateScore).
 void CalculateLiveScore() {
-  VS::Menu::Score::score = CalculateScore(ReadLiveScoreRecord(), clearCount);
+  ScoreScreen().score =
+      CalculateScore(ReadLiveScoreRecord(), ScoreScreen().clear_count);
 }
 
 // decomp: MENU9.PRG determineCharacterRank (src/MENU/MENU9.PRG/238.c:2636; was
@@ -184,9 +188,9 @@ void CalculateLiveScore() {
 void DetermineLiveRiskbreakerRank() {
   const auto rank = DetermineRiskbreakerRank(
       static_cast<std::uint32_t>(VS::State::scoreData.titles),
-      VS::Menu::Score::score);
+      ScoreScreen().score);
   if (rank.has_value()) {
-    characterRank = *rank;
+    ScoreScreen().character_rank = *rank;
   }
 }
 

@@ -29,6 +29,7 @@
 #include "Input/ControllerLiveState.hpp"
 #include "Menu/Framework/FrameworkLive.hpp"
 #include "Menu/Framework/Menus.hpp"
+#include "Menu/Framework/Program.hpp"
 #include "Menu/GazetteStatisticsLiveFixture.hpp"
 #include "Menu/MenuSessionRestore.hpp"
 #include "Menu/Score/Encyclopedia.hpp"
@@ -91,23 +92,6 @@ inline auto ControlOwners() {
                     BytesOf(VS::Input::settings),
                     BytesOf(VS::State::stateFlags),
                     BytesOf(VS::Audio::nextSfxChannelGroup7E),
-                    BytesOf(score::menuState),
-                    BytesOf(score::nextState),
-                    BytesOf(score::cameraAngles),
-                    BytesOf(score::cameraDistance),
-                    BytesOf(score::cameraHeightOffset),
-                    BytesOf(score::initCameraDistance),
-                    BytesOf(score::selectedEnemy),
-                    BytesOf(score::enemySkipDelay),
-                    BytesOf(score::enemyNavigationState),
-                    BytesOf(score::buttonHeld),
-                    BytesOf(score::hideUi),
-                    BytesOf(score::rotationColor),
-                    BytesOf(score::zoomColor),
-                    BytesOf(score::characterRank),
-                    BytesOf(score::score),
-                    BytesOf(score::cameraPositionBackup),
-                    BytesOf(score::cameraAnglesBackup),
                     BytesOf(VS::Menu::Framework::SessionState()),
                     BytesOf(VS::Menu::Framework::MenuOverlayRequest()),
                     BytesOf(VS::Menu::Framework::SessionItemRows()),
@@ -121,8 +105,7 @@ inline auto ControlOwners() {
                     BytesOf(VS::Battle::actionDefinitions),
                     BytesOf(VS::Content::discRequestSlots),
                     BytesOf(VS::Content::discRequestCounts),
-                    BytesOf(VS::Content::discDriveState),
-                    BytesOf(score::LiveTopMenuState())};
+                    BytesOf(VS::Content::discDriveState)};
 }
 
 inline std::uint16_t Halfword(std::span<const std::byte> bytes,
@@ -175,19 +158,15 @@ class TerminalFixture
     }
     content::ResetLiveDiscDrive();
     content::InitializeLiveDiscQueue();
-    if (!score::ResetLiveGazetteTerminalModuleState()) {
-      throw std::runtime_error("terminal fixture could not reset its owner");
-    }
     fw::DestroyLiveMenuScreens();
     fw::ResetLiveMainMenuStatics();
-    score::ResetGazetteRowsLive();
     VS::Menu::Framework::SessionItemRows() = {};
     VS::Menu::Framework::rowTypeBuf = row_types_.data();
     menu_session_tests::ClearMenuControl();
     VS::Menu::Framework::SessionState().action_selection = {};
     VS::Menu::Framework::SessionState().action_restrictions = 0;
     VS::Menu::Framework::SessionState().main_menu.background_fade_step = 0;
-    score::characterRank = 0;
+    score::ScoreScreen().character_rank = 0;
     VS::Input::settings.cursor_memory = 1;
     VS::State::stateFlags.intro_state = 3;
     sound_offsets_.fill(std::numeric_limits<std::uint32_t>::max());
@@ -200,11 +179,8 @@ class TerminalFixture
       static_cast<void>(fw::CloseLiveRowsAndRememberCursor());
     }
     ReleaseBorrowedMon();
-    if (!score::ResetLiveGazetteTerminalModuleState()) {
-      VS::Core::Errorf("tests",
-                       "terminal fixture retained an unsafe MON owner");
-      std::abort();
-    }
+    // Release the bestiary session before its heap and the disc drive go.
+    fw::EndProgramState(fw::MenuProgram::kMenu9);
     content::ResetLiveDiscDrive();
     VS::Render::SetLiveProjectionScreenOffset(projection_);
     saved_.Restore();

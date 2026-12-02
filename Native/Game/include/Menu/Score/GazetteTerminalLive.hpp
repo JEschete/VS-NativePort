@@ -26,7 +26,7 @@ int UpdateLiveGazette();
 int UpdateLiveGazetteScreen(std::uint8_t* phase);
 
 // The menu framework's score screen: vs_menu9_exec and menuInput on `owned`
-// instead of the module's statics and MENU9.PRG's state globals, which it
+// instead of the module's statics and MENU9.PRG's program state, which it
 // leaves untouched. The screen runs on `framework`'s State. BATTLE's cursor
 // memory and the native bestiary snapshot are shared with the registered
 // entries.
@@ -36,18 +36,15 @@ int UpdateLiveOwnedGazetteScreen(Framework::Context& framework,
 
 // Releases the native snapshot and any frame-owned text. The separate model
 // preview owner must still be cancelled before its compatibility heap resets.
+// The terminal's state and the snapshot are MENU9.PRG program state, which the
+// program's reload ends (Framework::EndProgramState).
 [[nodiscard]] bool ReleaseLiveGazetteEnemyData();
 
-// MENU9's physical original image includes the terminal locals and state,
-// all initially zero. Does not reset BATTLE cursor memory, Gazette row/text
-// owners, camera backups, progression, or the enemy-preview owner.
-// Call after preview teardown, and before replacing the game heap.
-[[nodiscard]] bool ResetLiveGazetteTerminalModuleState();
 [[nodiscard]] std::uint64_t LiveGazetteTerminalRefusals() noexcept;
 [[nodiscard]] bool BeginLiveBestiary();
 [[nodiscard]] bool FinishLiveBestiary();
-[[nodiscard]] std::uint64_t LiveBestiaryGeneration() noexcept;
-[[nodiscard]] std::span<const GazetteEnemy> LiveBestiaryEnemies() noexcept;
-[[nodiscard]] std::string_view LiveBestiaryDescription() noexcept;
+[[nodiscard]] std::uint64_t LiveBestiaryGeneration();
+[[nodiscard]] std::span<const GazetteEnemy> LiveBestiaryEnemies();
+[[nodiscard]] std::string_view LiveBestiaryDescription();
 [[nodiscard]] bool LiveBestiaryInformationVisible();
 }  // namespace VS::Menu::Score

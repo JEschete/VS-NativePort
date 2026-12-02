@@ -54,7 +54,7 @@ struct MonOwner {
     CHECK(score::LiveBestiaryGeneration() == 0);
     CHECK(score::LiveBestiaryEnemies().empty());
     CHECK(score::LiveBestiaryDescription().empty());
-    CHECK(score::menuState == 0);
+    CHECK(score::ScoreScreen().menu_state == 0);
   }
 };
 
@@ -121,7 +121,7 @@ TEST_CASE("Gazette enemy module entries use real links descriptions and digits",
   std::ranges::fill(VS::State::scoreData.enemy_kill_flags, -1);
   ModuleEntry(0x80105D8C, &score::InitializeLiveEnemyList)();
   fw::InitializeLiveInformationBox();
-  score::selectedEnemy = 0;
+  score::ScoreScreen().selected_enemy = 0;
   ModuleEntry(0x80104B40, &score::ShowLiveEnemyDescription)();
   CHECK(score::LiveBestiaryDescription() == "text.bestiary.zombie.description");
   fixture.ResetFrame();
@@ -157,9 +157,9 @@ TEST_CASE("Gazette terminal module entries initialize real preview and screen",
   live::PreviewFixture fixture;
   fixture.LoadSourceActor();
   CHECK(ModuleEntry(0x8010337C, &score::UpdateLiveGazette)() == 0);
-  CHECK(score::menuState == 1);
+  CHECK(score::ScoreScreen().menu_state == 1);
   CHECK(ModuleEntry(0x8010337C, &score::UpdateLiveGazette)() == 0);
-  CHECK(score::menuState == 2);
+  CHECK(score::ScoreScreen().menu_state == 2);
   CHECK(VS::Actors::actorRecords[1] != nullptr);
   std::array<std::uint8_t, 2> phase{3, 0xAA};
   CHECK(ModuleEntry(0x80102FF8,
@@ -182,8 +182,8 @@ TEST_CASE(
   VS::Menu::Framework::SessionState().submenu_states[kGazetteScreen] = 3;
   VS::Menu::Framework::SessionState().submenu_states[kGazetteScreen - 1] =
       static_cast<char>(0xAA);
-  score::score = 12345;
-  score::characterRank = 0xFF;
+  score::ScoreScreen().score = 12345;
+  score::ScoreScreen().character_rank = 0xFF;
   fw::UpdateLiveMainMenu(kGazetteScreen);
   CHECK(VS::Menu::Framework::SessionState().submenu_states[kGazetteScreen] ==
         4);
@@ -192,8 +192,8 @@ TEST_CASE(
         0xAA);
   CHECK(VS::Menu::Framework::SessionState().main_menu.background_fade_step > 0);
   fw::UpdateLiveMainMenu(kGazetteScreen);
-  CHECK(score::score == 0);
-  CHECK(score::characterRank == 15);
+  CHECK(score::ScoreScreen().score == 0);
+  CHECK(score::ScoreScreen().character_rank == 15);
   CHECK(fixture.GuardsIntact());
 }
 
@@ -324,9 +324,9 @@ struct OwnedScore : live::PreviewFixture {
 
   OwnedScore() {
     LoadSourceActor();
-    score::menuState = kPoisonedPhase;
-    score::hideUi = 1;
-    score::cameraDistance = kPoisonedDistance;
+    score::ScoreScreen().menu_state = kPoisonedPhase;
+    score::ScoreScreen().hide_ui = 1;
+    score::ScoreScreen().camera_distance = kPoisonedDistance;
   }
 
   void Frame() {
@@ -353,8 +353,9 @@ struct OwnedScore : live::PreviewFixture {
 
   // MENU9.PRG's state globals still hold what the test put there.
   static bool ModuleUntouched() {
-    return score::menuState == kPoisonedPhase && score::hideUi == 1 &&
-           score::cameraDistance == kPoisonedDistance;
+    return score::ScoreScreen().menu_state == kPoisonedPhase &&
+           score::ScoreScreen().hide_ui == 1 &&
+           score::ScoreScreen().camera_distance == kPoisonedDistance;
   }
 };
 

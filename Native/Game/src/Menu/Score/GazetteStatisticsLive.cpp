@@ -12,6 +12,7 @@
 #include "Content/StringTables.hpp"
 #include "Core/Log.hpp"
 #include "Menu/Framework/FrameworkLive.hpp"
+#include "Menu/Framework/Program.hpp"
 #include "Menu/Score/GazetteRowsLive.hpp"
 #include "Menu/Score/GazetteStatistics.hpp"
 #include "Menu/Score/Records.hpp"
@@ -26,8 +27,16 @@ namespace menu9_misc_info = VS::Content::text::menu9_prg::misc_info;
 
 namespace VS::Menu::Score {
 namespace {
-GazetteRecordAnimation titleAnimation;
-GazetteRecordAnimation statisticAnimation;
+// The title and statistic lists' cursor animations, MENU9.PRG program state.
+struct StatisticsProgramState {
+  static constexpr Framework::ProgramSet kPrograms{
+      Framework::MenuProgram::kMenu9};
+  GazetteRecordAnimation title_animation;
+  GazetteRecordAnimation statistic_animation;
+};
+StatisticsProgramState& Statistics() {
+  return Framework::ProgramState<StatisticsProgramState>();
+}
 std::uint64_t refusals = 0;
 
 void Refuse(std::string_view reason) {
@@ -68,7 +77,7 @@ GazetteText BorrowedText(const std::uint8_t* pointer) {
 std::array<GazetteRecordRow, kGazetteTitleCount> Rows() {
   std::array<GazetteRecordRow, kGazetteTitleCount> rows{};
   for (std::size_t index = 0; index < rows.size(); ++index) {
-    const auto& original = gazetteRows[index];
+    const auto& original = ScoreScreen().gazette_rows[index];
     rows[index] = {.selected = original.selected,
                    .unlocked = original.unlocked,
                    .highlight_step = original.animation_state,
@@ -89,7 +98,7 @@ std::uint8_t* OriginalPointer(GazetteText text) {
 void StoreRows(std::span<const GazetteRecordRow> rows, bool labels) {
   for (std::size_t index = 0; index < rows.size(); ++index) {
     const auto& row = rows[index];
-    auto& original = gazetteRows[index];
+    auto& original = ScoreScreen().gazette_rows[index];
     original.selected = row.selected;
     original.animation_state = row.highlight_step;
     if (labels) {
@@ -197,7 +206,7 @@ void RenderLiveTitles(std::int32_t presentation_step) {
   if (RenderTitles(rows,
                    {VS::Battle::menu9CursorMemory.title_page,
                     VS::Battle::menu9CursorMemory.title_row},
-                   presentation_step, titleAnimation, host)) {
+                   presentation_step, Statistics().title_animation, host)) {
     StoreRows(rows, false);
   }
 }
@@ -227,10 +236,11 @@ void CreateLiveStatisticRows() {
 // _renderBossRushDetails), 80106808.
 void RenderLiveStatistics(std::int32_t presentation_step) {
   auto rows = Rows();
+  const auto& screen = ScoreScreen();
   const GazetteStatisticsValues values{
-      .current = {.map_completion = mapCompletion,
-                  .opened_chest_count = openedChestCount,
-                  .clear_count = clearCount,
+      .current = {.map_completion = screen.map_completion,
+                  .opened_chest_count = screen.opened_chest_count,
+                  .clear_count = screen.clear_count,
                   .rank = {}},
       .best = ReadLiveScoreRecord(),
       .best_clear_round = VS::State::scoreData.clear_count,
@@ -239,14 +249,10 @@ void RenderLiveStatistics(std::int32_t presentation_step) {
   if (RenderStatistics(rows, values,
                        {VS::Battle::menu9CursorMemory.record_time_page,
                         VS::Battle::menu9CursorMemory.record_time_row},
-                       presentation_step, statisticAnimation, host)) {
+                       presentation_step, Statistics().statistic_animation,
+                       host)) {
     StoreRows(std::span(rows).first(kGazetteStatisticCount), false);
   }
-}
-
-void ResetLiveGazetteStatisticsStatics() noexcept {
-  titleAnimation = {};
-  statisticAnimation = {};
 }
 
 std::uint64_t LiveGazetteStatisticsRefusals() noexcept { return refusals; }

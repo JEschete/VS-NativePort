@@ -512,12 +512,12 @@ struct LiveFrameFixture {
   void* saved_buffer = VS::Render::legacyPrimitiveBuffers[0];
   void* saved_table = VS::Render::legacyOrderingTables[0];
   int saved_framebuffer = VS::Render::frameBuf;
-  SVECTOR saved_angles = score::cameraAngles;
-  int saved_distance = score::cameraDistance;
-  std::int16_t saved_height = score::cameraHeightOffset;
-  VECTOR saved_position_backup = score::cameraPositionBackup;
-  VECTOR saved_angles_backup = score::cameraAnglesBackup;
-  std::uint32_t saved_score = score::score;
+  SVECTOR saved_angles = score::ScoreScreen().camera_angles;
+  int saved_distance = score::ScoreScreen().camera_distance;
+  std::int16_t saved_height = score::ScoreScreen().camera_height_offset;
+  VECTOR saved_position_backup = score::ScoreScreen().camera_position_backup;
+  VECTOR saved_angles_backup = score::ScoreScreen().camera_angles_backup;
+  std::uint32_t saved_score = score::ScoreScreen().score;
   VS::Render::ScreenOffset saved_offset =
       VS::Render::GetLiveProjectionScreenOffset();
   VS::Actors::ActorRecord* saved_preview =
@@ -553,12 +553,12 @@ struct LiveFrameFixture {
     VS::Render::legacyPrimitiveBuffers[0] = saved_buffer;
     VS::Render::legacyOrderingTables[0] = saved_table;
     VS::Render::frameBuf = saved_framebuffer;
-    score::cameraAngles = saved_angles;
-    score::cameraDistance = saved_distance;
-    score::cameraHeightOffset = saved_height;
-    score::cameraPositionBackup = saved_position_backup;
-    score::cameraAnglesBackup = saved_angles_backup;
-    score::score = saved_score;
+    score::ScoreScreen().camera_angles = saved_angles;
+    score::ScoreScreen().camera_distance = saved_distance;
+    score::ScoreScreen().camera_height_offset = saved_height;
+    score::ScoreScreen().camera_position_backup = saved_position_backup;
+    score::ScoreScreen().camera_angles_backup = saved_angles_backup;
+    score::ScoreScreen().score = saved_score;
     VS::Render::SetLiveProjectionScreenOffset(saved_offset);
     VS::Actors::actorRecords[VS::Menu::Framework::kPreviewActorSlot] =
         saved_preview;
@@ -755,9 +755,9 @@ TEST_CASE("Live panels refuse a call the primitive buffer cannot hold",
 
 void SetCameraSettings(std::int16_t pitch, std::int16_t yaw, int distance,
                        std::int16_t height) {
-  score::cameraAngles = SVECTOR{pitch, yaw, 33, 0};
-  score::cameraDistance = distance;
-  score::cameraHeightOffset = height;
+  score::ScoreScreen().camera_angles = SVECTOR{pitch, yaw, 33, 0};
+  score::ScoreScreen().camera_distance = distance;
+  score::ScoreScreen().camera_height_offset = height;
 }
 
 TEST_CASE("BuildLiveViewerCamera matches the copied body",
@@ -789,8 +789,9 @@ TEST_CASE("BuildLiveViewerCamera refuses a null matrix before any write",
 TEST_CASE("RestoreLiveCamera matches the copied body on every entry",
           "[gazette-camera-live]") {
   LiveFrameFixture fixture;
-  score::cameraPositionBackup = VECTOR{-0x100000, 0x2000, 0x7000, 0x55};
-  score::cameraAnglesBackup = VECTOR{-12, 3000, 4, 0x66};
+  score::ScoreScreen().camera_position_backup =
+      VECTOR{-0x100000, 0x2000, 0x7000, 0x55};
+  score::ScoreScreen().camera_angles_backup = VECTOR{-12, 3000, 4, 0x66};
   const auto restore_twice = [](auto restore) {
     return [restore] {
       restore();
@@ -804,7 +805,7 @@ TEST_CASE("RestoreLiveCamera matches the copied body on every entry",
   CHECK(fixture.Capture().camera ==
         std::array<std::int64_t, 8>{-0x100000, 0x2000, 0x7000, 0x55, -12, 3000,
                                     4, 0x66});
-  CHECK(score::cameraPositionBackup.vx == -0x100000);
+  CHECK(score::ScoreScreen().camera_position_backup.vx == -0x100000);
 }
 
 TEST_CASE("RenderLiveOverview matches the copied body and restores the offset",
@@ -815,7 +816,7 @@ TEST_CASE("RenderLiveOverview matches the copied body and restores the offset",
                                        std::pair{8, 0x3202E8A764875E52ULL},
                                        std::pair{12, 0xCC61E3F789251562ULL});
   SetCameraSettings(-300, 900, 0xA00, 0x40);
-  score::score = 0xFFFFFF00;
+  score::ScoreScreen().score = 0xFFFFFF00;
   const VS::Render::ScreenOffset offset{.x = 160, .y = 112};
   fixture.CheckFrame(copied, [&offset, step] {
     VS::Render::SetLiveProjectionScreenOffset(offset);

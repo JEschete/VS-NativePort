@@ -862,7 +862,7 @@ struct LivePreviewFixture {
     saved_requests = VS::Content::legacyActorAssetRequests;
     VS::Content::legacyActorAssetRequests.fill({});
     VS::Content::objectDataLoadStep = 0;
-    score::ResetLiveEnemyPreview();
+    score::LiveEnemyPreviewState() = {};
   }
   ~LivePreviewFixture() {
     // Completion entries outlive the queue; a test's pending tickets would
@@ -975,7 +975,7 @@ void DiscardUnparsedPreview(const score::EnemyPreviewState& before,
   if (VS::Core::Memory::LivePayloadCapacity(model).has_value()) {
     VS::Core::Memory::FreeLiveFromHighEnd(model);
   }
-  score::ResetLiveEnemyPreview();
+  score::LiveEnemyPreviewState() = {};
   VS::Content::objectDataLoadStep = 0;
 }
 

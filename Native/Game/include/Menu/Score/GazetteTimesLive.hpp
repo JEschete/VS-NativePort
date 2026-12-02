@@ -14,8 +14,5 @@ void CreateLiveTimeTrialRows();
 void LeaveLiveTimeTrialMenu();
 void RenderLiveTimeTrialRecords(std::int32_t presentation_step);
 
-// Wire into both MENU9 reload and cold-session reset. Only the original
-// function-local cursor byte is owned here; the shared gazette rows are not.
-void ResetLiveTimeTrialStatics() noexcept;
 [[nodiscard]] std::uint64_t LiveTimeTrialRefusals() noexcept;
 }  // namespace VS::Menu::Score

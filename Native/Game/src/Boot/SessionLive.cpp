@@ -52,10 +52,6 @@
 #include "Menu/MagicMenusLive.hpp"
 #include "Menu/MapTerminalLive.hpp"
 #include "Menu/SceneNotificationsLive.hpp"
-#include "Menu/Score/EncyclopediaPreviewLive.hpp"
-#include "Menu/Score/GazetteStatisticsLive.hpp"
-#include "Menu/Score/GazetteTerminalLive.hpp"
-#include "Menu/Score/GazetteTimesLive.hpp"
 #include "Menu/TextBox.hpp"
 #include "Platform/LogicalTicks.hpp"
 #include "Render/Display.hpp"
@@ -103,15 +99,9 @@ void CleanupMenuOwners() {
                      "actor-preview cleanup refused before session reset");
     std::abort();
   }
-  if (!Menu::Score::CleanupLiveEnemyPreviewOwnedState()) {
-    VS::Core::Errorf("boot",
-                     "enemy-preview cleanup refused before session reset");
-    std::abort();
-  }
-  if (!Menu::Score::ResetLiveGazetteTerminalModuleState()) {
-    VS::Core::Errorf("boot", "Gazette cleanup refused before session reset");
-    std::abort();
-  }
+  // The next score screen reloads MENU9.PRG, which would end this state; the
+  // enemy preview's checked cleanup aborts when it refuses.
+  Menu::Framework::EndProgramState(Menu::Framework::MenuProgram::kMenu9);
   if (!Menu::Framework::CleanupLiveResultsScreen()) {
     VS::Core::Errorf("boot", "results cleanup refused before session reset");
     std::abort();
@@ -141,8 +131,6 @@ class LiveSessionHost final : public SessionHost {
     Menu::Framework::DestroyLiveMenuScreens();
     // The next status screen reloads MENU4.PRG, which would end this state.
     Menu::Framework::EndProgramState(Menu::Framework::MenuProgram::kMenu4);
-    Menu::Score::ResetLiveGazetteStatisticsStatics();
-    Menu::Score::ResetLiveTimeTrialStatics();
     Event::ResetLiveScriptRuntime();
   }
   void ResetGameplayInspection() override {

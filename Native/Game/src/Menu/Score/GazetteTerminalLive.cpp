@@ -30,6 +30,7 @@
 #include "Menu/Framework/Framework.hpp"
 #include "Menu/Framework/FrameworkLive.hpp"
 #include "Menu/Framework/FrameworkLiveState.hpp"
+#include "Menu/Framework/Program.hpp"
 #include "Menu/Score/Encyclopedia.hpp"
 #include "Menu/Score/EncyclopediaPreview.hpp"
 #include "Menu/Score/EncyclopediaPreviewLive.hpp"
@@ -85,18 +86,32 @@ struct EnemySession {
   std::string description;
   bool ready = false;
 };
-std::optional<EnemySession>& EnemiesSession() {
-  static std::optional<EnemySession> session;
-  return session;
-}
 // The Encyclopaedia cursor's native widening, which lives as long as BATTLE's
 // bookmark rather than MENU9.PRG (RememberedEnemyCursor).
 std::optional<GazetteRecordCursor> enemyCursor;
 std::uint64_t bestiaryGeneration = 0;
-GazetteRecordAnimation enemyAnimation;
-GazetteScreenState screenState;
-std::int32_t menuAnimation = 0;
 std::uint64_t refusals = 0;
+
+// The terminal's statics, MENU9.PRG program state: the enemy list's and
+// screen's animations, and the native bestiary snapshot, which its reload
+// releases with the frame's queued text.
+struct TerminalProgramState {
+  static constexpr Framework::ProgramSet kPrograms{
+      Framework::MenuProgram::kMenu9};
+  GazetteRecordAnimation enemy_animation;
+  GazetteScreenState screen_state;
+  std::int32_t menu_animation = 0;
+  std::optional<EnemySession> enemies;
+
+  void Release() {
+    Render::ResetQueuedNativeText();
+    enemies.reset();
+  }
+};
+TerminalProgramState& Terminal() {
+  return Framework::ProgramState<TerminalProgramState>();
+}
+std::optional<EnemySession>& EnemiesSession() { return Terminal().enemies; }
 
 void Refuse(std::string_view reason) {
   if (std::has_single_bit(++refusals)) {
@@ -368,40 +383,42 @@ class LiveEnemyViewerHost final : public EnemyViewerHost {
 };
 
 GazetteState ReadState() {
-  return {.phase = static_cast<GazettePhase>(menuState),
-          .next_result = nextState,
-          .animation_step = menuAnimation,
-          .camera = {cameraAngles.vx, cameraAngles.vy, cameraAngles.vz,
-                     cameraDistance, cameraHeightOffset},
-          .initial_camera_distance = initCameraDistance,
-          .selected_enemy = selectedEnemy,
-          .enemy_skip_delay = enemySkipDelay,
-          .navigation_step = enemyNavigationState,
-          .enemy_button_or_slide = buttonHeld,
-          .hide_ui = hideUi,
-          .rotation_color = static_cast<std::uint32_t>(rotationColor),
-          .zoom_color = static_cast<std::uint32_t>(zoomColor)};
+  const auto& screen = ScoreScreen();
+  return {.phase = static_cast<GazettePhase>(screen.menu_state),
+          .next_result = screen.next_state,
+          .animation_step = Terminal().menu_animation,
+          .camera = {screen.camera_angles.vx, screen.camera_angles.vy,
+                     screen.camera_angles.vz, screen.camera_distance,
+                     screen.camera_height_offset},
+          .initial_camera_distance = screen.init_camera_distance,
+          .selected_enemy = screen.selected_enemy,
+          .enemy_skip_delay = screen.enemy_skip_delay,
+          .navigation_step = screen.enemy_navigation_state,
+          .enemy_button_or_slide = screen.button_held,
+          .hide_ui = screen.hide_ui,
+          .rotation_color = static_cast<std::uint32_t>(screen.rotation_color),
+          .zoom_color = static_cast<std::uint32_t>(screen.zoom_color)};
 }
 
 void WriteState(const GazetteState& state) {
-  menuState = static_cast<int>(state.phase);
-  nextState = state.next_result;
-  menuAnimation = state.animation_step;
-  cameraAngles.vx = state.camera.pitch;
-  cameraAngles.vy = state.camera.yaw;
-  cameraAngles.vz = state.camera.roll;
-  cameraDistance = state.camera.distance;
-  cameraHeightOffset = state.camera.height_offset;
-  initCameraDistance = state.initial_camera_distance;
-  selectedEnemy = state.selected_enemy;
-  enemySkipDelay = state.enemy_skip_delay;
-  enemyNavigationState = state.navigation_step;
-  buttonHeld = state.enemy_button_or_slide;
-  hideUi = state.hide_ui;
-  rotationColor = std::bit_cast<std::int32_t>(state.rotation_color);
-  zoomColor = std::bit_cast<std::int32_t>(state.zoom_color);
+  auto& screen = ScoreScreen();
+  screen.menu_state = static_cast<int>(state.phase);
+  screen.next_state = state.next_result;
+  Terminal().menu_animation = state.animation_step;
+  screen.camera_angles.vx = state.camera.pitch;
+  screen.camera_angles.vy = state.camera.yaw;
+  screen.camera_angles.vz = state.camera.roll;
+  screen.camera_distance = state.camera.distance;
+  screen.camera_height_offset = state.camera.height_offset;
+  screen.init_camera_distance = state.initial_camera_distance;
+  screen.selected_enemy = state.selected_enemy;
+  screen.enemy_skip_delay = state.enemy_skip_delay;
+  screen.enemy_navigation_state = state.navigation_step;
+  screen.button_held = state.enemy_button_or_slide;
+  screen.hide_ui = state.hide_ui;
+  screen.rotation_color = std::bit_cast<std::int32_t>(state.rotation_color);
+  screen.zoom_color = std::bit_cast<std::int32_t>(state.zoom_color);
 }
-
 GazetteCursorMemory ReadCursor() {
   const auto& cursor = VS::Battle::menu9CursorMemory;
   return {{cursor.title_page, cursor.title_row},
@@ -577,8 +594,8 @@ class LiveGazetteHost final : public GazetteHost {
         std::bit_cast<std::int16_t>(actor->collision_height)};
   }
   GazetteText RankText() override {
-    if (characterRank >= kRiskbreakerRankCount) return {};
-    return Label(rankText, characterRank);
+    if (ScoreScreen().character_rank >= kRiskbreakerRankCount) return {};
+    return Label(rankText, ScoreScreen().character_rank);
   }
   void InitializeRankBox(const GazetteRankBox& placement) override {
     Publish();
@@ -682,8 +699,8 @@ class LiveGazetteHost final : public GazetteHost {
   }
   std::span<const std::uint8_t> TimeTrialDelays() override {
     for (std::size_t index = 0; index < delays_.size(); ++index) {
-      delays_[index] =
-          static_cast<std::uint8_t>(gazetteRows[index].animation_state);
+      delays_[index] = static_cast<std::uint8_t>(
+          ScoreScreen().gazette_rows[index].animation_state);
     }
     return delays_;
   }
@@ -903,7 +920,9 @@ class LiveScreenHost final : public GazetteScreenHost {
 
 // decomp: setEnemyDescription (src/MENU/MENU9.PRG/238.c:1419; was
 // _setEnemyDescription).
-void ShowLiveEnemyDescription() { ShowEnemyDescriptionFor(selectedEnemy); }
+void ShowLiveEnemyDescription() {
+  ShowEnemyDescriptionFor(ScoreScreen().selected_enemy);
+}
 
 // decomp: renderEnemyNo (src/MENU/MENU9.PRG/238.c:1883; was _renderEnemyNo).
 void DrawLiveEnemyNumber(int x, int y, int number, int dimmed) {
@@ -934,7 +953,7 @@ void InitializeLiveEnemyList() {
 // decomp: renderEnemyMenu (src/MENU/MENU9.PRG/238.c:1977; was
 // _renderEnemyMenu).
 void RenderLiveEnemyList(int step) {
-  RenderEnemyListWith(step, ReadCursor().enemies, enemyAnimation);
+  RenderEnemyListWith(step, ReadCursor().enemies, Terminal().enemy_animation);
 }
 
 // decomp: renderEnemyDetailScreen (src/MENU/MENU9.PRG/238.c:2074; was
@@ -952,7 +971,7 @@ void DrawLiveEnemyNavigation(int direction) {
 // decomp: menuInput (src/MENU/MENU9.PRG/238.c:553; was _menuInput).
 int UpdateLiveGazette() {
   auto state = ReadState();
-  return RunGazette(state, enemyAnimation, true);
+  return RunGazette(state, Terminal().enemy_animation, true);
 }
 
 // decomp: vs_menu9_exec (src/MENU/MENU9.PRG/238.c:276).
@@ -964,7 +983,7 @@ int UpdateLiveGazetteScreen(std::uint8_t* phase) {
   auto environment = ReadScreenEnvironment();
   LiveScreenHost host(environment, nullptr);
   const auto result =
-      UpdateGazetteScreen(*phase, screenState, environment, host);
+      UpdateGazetteScreen(*phase, Terminal().screen_state, environment, host);
   WriteScreenEnvironment(environment);
   return result;
 }
@@ -986,27 +1005,18 @@ bool ReleaseLiveGazetteEnemyData() {
   return true;
 }
 
-bool ResetLiveGazetteTerminalModuleState() {
-  if (!ReleaseLiveGazetteEnemyData()) return false;
-  WriteState({});
-  cameraAngles.pad = 0;
-  screenState = {};
-  enemyAnimation = {};
-  return true;
-}
-
 std::uint64_t LiveGazetteTerminalRefusals() noexcept { return refusals; }
 bool BeginLiveBestiary() { return BeginRead(); }
 bool FinishLiveBestiary() { return FinishRead(); }
-std::uint64_t LiveBestiaryGeneration() noexcept {
+std::uint64_t LiveBestiaryGeneration() {
   return EnemiesSession() ? bestiaryGeneration : 0;
 }
-std::span<const GazetteEnemy> LiveBestiaryEnemies() noexcept {
+std::span<const GazetteEnemy> LiveBestiaryEnemies() {
   const auto& session = EnemiesSession();
   return session ? std::span<const GazetteEnemy>(session->rows)
                  : std::span<const GazetteEnemy>{};
 }
-std::string_view LiveBestiaryDescription() noexcept {
+std::string_view LiveBestiaryDescription() {
   const auto& session = EnemiesSession();
   return session ? std::string_view(session->description) : std::string_view{};
 }

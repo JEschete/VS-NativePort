@@ -84,7 +84,6 @@
 #include "Menu/OptionsLive.hpp"
 #include "Menu/RenameLive.hpp"
 #include "Menu/Results/TimeAttackTerminalLive.hpp"
-#include "Menu/Score/EncyclopediaPreviewLive.hpp"
 #include "Menu/Score/GazetteTerminalLive.hpp"
 #include "Menu/Setup/SetupLive.hpp"
 #include "Menu/Sounds.hpp"
@@ -423,23 +422,12 @@ void ResetLoadedSubmenu(int lba) {
                       lba);
     return;
   }
-  if (*program == MenuProgram::kMenu9 &&
-      !Score::CleanupLiveEnemyPreviewOwnedState()) {
-    RefuseScreenRelease("enemy-preview cleanup refused before MENU9 reload");
-  }
   ForEachOwner([&](auto& owner) {
     if (owner.Program() == *program) {
       owner.Destroy();
     }
   });
   EndProgramState(*program);
-  switch (*program) {
-    case MenuProgram::kMenu9:
-      VS::Boot::ResetMenu9Statics();
-      break;
-    default:
-      break;
-  }
 }
 
 // _renderAshley's camera backups (MENU _renderAshley.h:27).

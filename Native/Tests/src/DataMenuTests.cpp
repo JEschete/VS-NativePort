@@ -369,7 +369,8 @@ TEST_CASE("Score encyclopedia viewer retains the complete original ID header",
           "[render][menu][score][viewer]") {
   const int selected = GENERATE(0, 77, 12, 24, 10, 16, 18);
   ScoreViewerFixture fixture;
-  VS::Menu::Score::selectedEnemy = static_cast<int16_t>(selected);
+  VS::Menu::Score::ScoreScreen().selected_enemy =
+      static_cast<int16_t>(selected);
   VS::Menu::Score::RenderLiveEnemyViewer(8, 3);
   CHECK(fixture.clock.Clock(160) ==
         std::format("NO.   {:03}/078", selected + 1));

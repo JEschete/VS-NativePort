@@ -15,6 +15,7 @@
 #include "Core/Log.hpp"
 #include "Core/String/GameText.hpp"
 #include "Menu/Framework/FrameworkLive.hpp"
+#include "Menu/Framework/Program.hpp"
 #include "Menu/Score/GazetteCameraLive.hpp"
 #include "Menu/Score/GazetteTimes.hpp"
 #include "Menu/Score/Records.hpp"
@@ -32,7 +33,15 @@ constexpr unsigned kMinutesShift = 16;
 constexpr unsigned kSecondsShift = 8;
 constexpr std::size_t kTextOrderingSlot = 7;
 
-TimeTrialAnimation liveAnimation;
+// The time trial list's cursor animation, MENU9.PRG program state.
+struct TimesProgramState {
+  static constexpr Framework::ProgramSet kPrograms{
+      Framework::MenuProgram::kMenu9};
+  TimeTrialAnimation animation;
+};
+TimeTrialAnimation& Animation() {
+  return Framework::ProgramState<TimesProgramState>().animation;
+}
 std::uint64_t refusals = 0;
 
 void Refuse(std::string_view reason) {
@@ -105,7 +114,7 @@ TimeTrialScores Scores() {
 std::array<TimeTrialRow, kTimeTrialCount> Rows() {
   std::array<TimeTrialRow, kTimeTrialCount> rows{};
   for (std::size_t index = 0; index < rows.size(); ++index) {
-    const auto& original = gazetteRows[index];
+    const auto& original = ScoreScreen().gazette_rows[index];
     rows[index] = {.selected = original.selected,
                    .enabled_style = original.unlocked,
                    .entrance_delay = original.animation_state,
@@ -124,9 +133,10 @@ std::uint8_t* OriginalPointer(TimeTrialText text) {
 }
 
 void StoreAnimation(const std::array<TimeTrialRow, kTimeTrialCount>& rows) {
+  auto& rows_state = ScoreScreen().gazette_rows;
   for (std::size_t index = 0; index < rows.size(); ++index) {
-    gazetteRows[index].selected = rows[index].selected;
-    gazetteRows[index].animation_state = rows[index].entrance_delay;
+    rows_state[index].selected = rows[index].selected;
+    rows_state[index].animation_state = rows[index].entrance_delay;
   }
 }
 
@@ -176,7 +186,7 @@ std::size_t FormatLiveFastestClearTime(std::span<char> destination,
   const std::span bytes(reinterpret_cast<std::uint8_t*>(destination.data()),
                         destination.size());
   const std::size_t written = FormatFastestClearTime(
-      bytes, {clearCount, round_index, completion_minutes},
+      bytes, {ScoreScreen().clear_count, round_index, completion_minutes},
       Label(miscInfo, menu9_misc_info::index::kNoneClear));
   if (written == 0) Refuse("fastest clear text does not fit or has no end");
   return written;
@@ -191,7 +201,7 @@ void CreateLiveTimeTrialRows() {
     return;
   }
   for (std::size_t index = 0; index < rows.size(); ++index) {
-    auto& original = gazetteRows[index];
+    auto& original = ScoreScreen().gazette_rows[index];
     const TimeTrialRow& row = rows[index];
     original.x = row.x;
     original.disabled = row.disabled;
@@ -219,12 +229,10 @@ void RenderLiveTimeTrialRecords(std::int32_t presentation_step) {
   if (RenderTimeTrialRecords(
           rows, Scores(),
           static_cast<TimeTrialId>(VS::Battle::menu9CursorMemory.gazette_page),
-          presentation_step, liveAnimation, host)) {
+          presentation_step, Animation(), host)) {
     StoreAnimation(rows);
   }
 }
-
-void ResetLiveTimeTrialStatics() noexcept { liveAnimation = {}; }
 
 std::uint64_t LiveTimeTrialRefusals() noexcept { return refusals; }
 }  // namespace VS::Menu::Score

@@ -137,7 +137,7 @@ class PreviewFixture : public TerminalFixture {
     ImportTable(VS::Actors::animationEventPoints);
     ImportTable(VS::Actors::sharedSequenceIdsByKind);
     VS::Actors::InitializeLiveActorModelResources();
-    score::ResetLiveEnemyPreview();
+    score::LiveEnemyPreviewState() = {};
   }
 
   ~PreviewFixture() {
@@ -163,7 +163,7 @@ class PreviewFixture : public TerminalFixture {
         memory::FreeLiveFromLowEnd(allocation);
       }
     }
-    score::ResetLiveEnemyPreview();
+    score::LiveEnemyPreviewState() = {};
     saved_.Restore();
   }
   PreviewFixture(const PreviewFixture&) = delete;
@@ -268,7 +268,7 @@ class PreviewFixture : public TerminalFixture {
 
   void AdvanceTo(int phase, bool pump_disc = true) {
     for (std::size_t tick = 0; tick < kFrameBudget; ++tick) {
-      if (VS::Menu::Score::menuState == phase) return;
+      if (VS::Menu::Score::ScoreScreen().menu_state == phase) return;
       if (TickGazette(pump_disc) != 0) break;
     }
     throw std::runtime_error("terminal controller did not reach phase " +
@@ -296,7 +296,7 @@ class PreviewFixture : public TerminalFixture {
     }
     Input(kCircle);
     static_cast<void>(TickGazette(pump_disc));
-    if (VS::Menu::Score::menuState != 3) {
+    if (VS::Menu::Score::ScoreScreen().menu_state != 3) {
       throw std::runtime_error("real confirmation did not leave overview");
     }
   }

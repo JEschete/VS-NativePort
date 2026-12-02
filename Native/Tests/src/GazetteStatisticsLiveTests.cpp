@@ -139,9 +139,9 @@ std::vector<shared::Packet> TitleDigits(
 }
 
 void Progress() {
-  score::clearCount = 3;
-  score::mapCompletion = 180;
-  score::openedChestCount = 26;
+  score::ScoreScreen().clear_count = 3;
+  score::ScoreScreen().map_completion = 180;
+  score::ScoreScreen().opened_chest_count = 26;
   VS::State::scoreData.clear_count = 2;
   VS::State::scoreData.completion_time_minutes = 60;
   VS::State::scoreData.map_completion = 361;
@@ -223,7 +223,7 @@ TEST_CASE("F02814 Live title creation borrows original tables and bit 31",
   VS::State::scoreData.titles = -2147483643;
   score::CreateLiveTitleRows();
   for (std::size_t index = 0; index < 32; ++index) {
-    const auto& row = score::gazetteRows[index];
+    const auto& row = score::ScoreScreen().gazette_rows[index];
     const bool unlocked = index == 0 || index == 2 || index == 31;
     CHECK(std::array<int, 6>{row.selected, row.unlocked, row.animation_state,
                              row.disabled, row.x, row.row_index} ==
@@ -250,13 +250,13 @@ TEST_CASE("F02814 Live malformed chosen label leaves the actual rows intact",
   live::StatisticsFixture fixture;
   VS::State::scoreData.titles = -1;
   score::CreateLiveTitleRows();
-  const auto before = std::to_array(score::gazetteRows);
+  const auto before = score::ScoreScreen().gazette_rows;
   const auto refused = score::LiveGazetteStatisticsRefusals();
   score::titleText[31] =
       static_cast<std::uint16_t>(std::size(score::titleText));
   score::CreateLiveTitleRows();
   CHECK(score::LiveGazetteStatisticsRefusals() == refused + 1);
-  CHECK(SameRows(score::gazetteRows, before));
+  CHECK(SameRows(score::ScoreScreen().gazette_rows, before));
   CHECK(fixture.UsedWords() == 0);
 }
 
@@ -271,8 +271,8 @@ TEST_CASE(
   const auto refused = score::LiveGazetteStatisticsRefusals();
   score::RenderLiveTitles(8);
   CHECK(score::LiveGazetteStatisticsRefusals() == refused);
-  CHECK(score::gazetteRows[31].selected == 1);
-  CHECK(score::gazetteRows[31].animation_state == 8);
+  CHECK(score::ScoreScreen().gazette_rows[31].selected == 1);
+  CHECK(score::ScoreScreen().gazette_rows[31].animation_state == 8);
   CHECK(fixture.Cursor().position == 0x00A00030);
   CheckTitleGlyphs(fixture);
   const auto digits = TitleDigits(fixture);
@@ -290,14 +290,14 @@ TEST_CASE("F02815 Live refuses an out-of-owner visible title before drawing",
   VS::State::scoreData.titles = -1;
   score::CreateLiveTitleRows();
   std::array<std::uint8_t, 2> outside{1, 0xE7};
-  score::gazetteRows[0].title = outside.data();
+  score::ScoreScreen().gazette_rows[0].title = outside.data();
   VS::Battle::menu9CursorMemory.title_page = 0;
   VS::Battle::menu9CursorMemory.title_row = 0;
-  const auto before = std::to_array(score::gazetteRows);
+  const auto before = score::ScoreScreen().gazette_rows;
   const auto refused = score::LiveGazetteStatisticsRefusals();
   score::RenderLiveTitles(8);
   CHECK(score::LiveGazetteStatisticsRefusals() == refused + 1);
-  CHECK(SameRows(score::gazetteRows, before));
+  CHECK(SameRows(score::ScoreScreen().gazette_rows, before));
   CHECK(fixture.UsedWords() == 0);
   CHECK(shared::Fixture::InformationText().empty());
 }
@@ -349,17 +349,17 @@ TEST_CASE(
   live::StatisticsFixture fixture;
   VS::State::scoreData.titles = -1;
   score::CreateLiveTitleRows();
-  const auto before = std::to_array(score::gazetteRows);
+  const auto before = score::ScoreScreen().gazette_rows;
   score::CreateLiveStatisticRows();
   for (std::size_t index = 0; index < 23; ++index) {
-    const auto& row = score::gazetteRows[index];
+    const auto& row = score::ScoreScreen().gazette_rows[index];
     CHECK(std::array<int, 6>{row.selected, row.unlocked, row.animation_state,
                              row.disabled, row.x, row.row_index} ==
           std::array<int, 6>{0, 1, 0, 0, 16, static_cast<int>(index + 1)});
     CHECK(row.title == LabelPointer(score::statHeaders, index));
     CHECK(row.description == LabelPointer(score::statDescriptions, index));
   }
-  CHECK(SameRows(std::span(score::gazetteRows).subspan(23),
+  CHECK(SameRows(std::span(score::ScoreScreen().gazette_rows).subspan(23),
                  std::span(before).subspan(23)));
   Progress();
   VS::Battle::menu9CursorMemory.record_time_page = 0;
@@ -375,13 +375,13 @@ TEST_CASE("F02824 Live invalid final description is an atomic native refusal",
           "[gazette-statistics][gazette-statistics-live][F02824]") {
   live::StatisticsFixture fixture;
   score::CreateLiveStatisticRows();
-  const auto before = std::to_array(score::gazetteRows);
+  const auto before = score::ScoreScreen().gazette_rows;
   const auto refused = score::LiveGazetteStatisticsRefusals();
   score::statDescriptions[22] =
       static_cast<std::uint16_t>(std::size(score::statDescriptions));
   score::CreateLiveStatisticRows();
   CHECK(score::LiveGazetteStatisticsRefusals() == refused + 1);
-  CHECK(SameRows(score::gazetteRows, before));
+  CHECK(SameRows(score::ScoreScreen().gazette_rows, before));
   CHECK(fixture.UsedWords() == 0);
 }
 
@@ -399,8 +399,8 @@ TEST_CASE(
   CHECK(score::LiveGazetteStatisticsRefusals() == refused);
   CheckSummaryGlyphs(fixture);
   CHECK(fixture.Cursor().position == 0x00300004);
-  CHECK(score::gazetteRows[0].selected == 1);
-  CHECK(score::gazetteRows[0].animation_state == 8);
+  CHECK(score::ScoreScreen().gazette_rows[0].selected == 1);
+  CHECK(score::ScoreScreen().gazette_rows[0].animation_state == 8);
   CHECK(shared::Fixture::Row(0).state == fw::RowState::kInactive);
   CHECK(fixture.GuardsIntact());
 }
@@ -432,7 +432,7 @@ TEST_CASE("F02825 Live no-clear text and invalid page retain bounded owners",
           "[gazette-statistics][gazette-statistics-live][F02825]") {
   live::StatisticsFixture fixture;
   Progress();
-  score::clearCount = 0;
+  score::ScoreScreen().clear_count = 0;
   score::CreateLiveStatisticRows();
   VS::Battle::menu9CursorMemory.record_time_page = 0;
   VS::Battle::menu9CursorMemory.record_time_row = 1;
@@ -445,12 +445,12 @@ TEST_CASE("F02825 Live no-clear text and invalid page retain bounded owners",
   CHECK(ValueGlyphs(fixture, 72) == expected);
   fixture.ResetFrame();
   VS::Battle::menu9CursorMemory.record_time_page = 16;
-  const auto before = std::to_array(score::gazetteRows);
+  const auto before = score::ScoreScreen().gazette_rows;
   const auto refused = score::LiveGazetteStatisticsRefusals();
   const auto information = shared::Fixture::InformationText();
   score::RenderLiveStatistics(8);
   CHECK(score::LiveGazetteStatisticsRefusals() == refused + 1);
-  CHECK(SameRows(score::gazetteRows, before));
+  CHECK(SameRows(score::ScoreScreen().gazette_rows, before));
   CHECK(shared::Fixture::InformationText() == information);
   CHECK(fixture.UsedWords() == 0);
 }

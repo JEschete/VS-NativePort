@@ -40,7 +40,7 @@ Entry ModuleEntry(unsigned address, Entry expected) {
 void CheckModuleFormatter() {
   std::array<char, 34> storage{};
   storage.fill('Q');
-  score::clearCount = 1;
+  score::ScoreScreen().clear_count = 1;
   const auto format =
       ModuleEntry(0x80106DE0, &score::FormatLiveFastestClearTime);
   const auto output = std::span(storage).subspan(1, 30);
@@ -62,13 +62,20 @@ struct Fixture : live::Fixture {
     return Cursor();
   }
 
-  std::array<live::Sprite, 4> PrimeCursor() {
-    SetScore(0, 0, 0x010203, 7);
+  // Entering the score screen rebuilds the MENU9 rows; the cursor starts
+  // once they settle.
+  void Enter() {
     score::CreateLiveTimeTrialRows();
     SettleEntrance();
+  }
+
+  std::array<live::Sprite, 4> PrimeCursor() {
+    SetScore(0, 0, 0x010203, 7);
+    Enter();
     std::array<live::Sprite, 4> sequence{};
     for (auto& cursor : sequence) cursor = DrawCursor();
-    score::ResetLiveTimeTrialStatics();
+    fw::EndProgramState(fw::MenuProgram::kMenu9);
+    Enter();
     CHECK(DrawCursor() == sequence[0]);
     CHECK(DrawCursor() == sequence[1]);
     REQUIRE(sequence[0] != sequence[1]);
@@ -92,12 +99,13 @@ void LoadStatisticsLabels() {
   }
 }
 
+// Ending MENU9 state clears its clear count; foreign owners survive.
 void CheckResidentState(const live::ObservableState& before) {
   CHECK(VS::Battle::menu9CursorMemory.gazette_page == 0);
   CHECK(VS::Battle::menu9CursorMemory.record_time_page == 5);
   CHECK(VS::Battle::menu9CursorMemory.record_time_row == 2);
   CHECK(VS::State::scoreData.boss_time_trial_scores[0][0].time == 0x010203);
-  CHECK(score::clearCount == 3);
+  CHECK(score::ScoreScreen().clear_count == 0);
   for (std::size_t i = 0; i < score::kTimeTrialCount; ++i) {
     CHECK(Fixture::Row(i).text == before.rows[i].text);
     CHECK(Fixture::Row(i).x == before.rows[i].x);
@@ -114,16 +122,16 @@ TEST_CASE("Gazette time module entries use bounded text and real row services",
   CheckModuleFormatter();
   Fixture::SetScore(0, 0, 0x010203);
   ModuleEntry(0x80106F9C, &score::CreateLiveTimeTrialRows)();
-  CHECK(score::gazetteRows[0].disabled == 0);
-  CHECK(score::gazetteRows[1].disabled == 1);
+  CHECK(score::ScoreScreen().gazette_rows[0].disabled == 0);
+  CHECK(score::ScoreScreen().gazette_rows[1].disabled == 1);
   ModuleEntry(0x80107120, &score::RenderLiveTimeTrialRecords)(1);
   fw::UpdateAndDrawLiveRows();
   CHECK(Fixture::Row(0).x < 320);
   CHECK(Fixture::Row(0).target0 == 194);
   ModuleEntry(0x80107090, &score::LeaveLiveTimeTrialMenu)();
   CHECK(Fixture::Row(0).target0 == 320);
-  CHECK(static_cast<std::uint8_t>(score::gazetteRows[1].animation_state) ==
-        255);
+  CHECK(static_cast<std::uint8_t>(
+            score::ScoreScreen().gazette_rows[1].animation_state) == 255);
   CHECK(fixture.GuardsIntact());
   CHECK(score::LiveTimeTrialRefusals() == refusals);
 }
@@ -133,7 +141,7 @@ TEST_CASE("Production statistics caller supplies the remaining time text span",
   const game_clear_live_tests::SavedModuleData saved_module;
   Fixture fixture;
   LoadStatisticsLabels();
-  score::clearCount = 1;
+  score::ScoreScreen().clear_count = 1;
   VS::State::scoreData.clear_count = 127;
   VS::State::scoreData.completion_time_minutes = 6000;
   VS::Battle::menu9CursorMemory.record_time_page = 0;
@@ -160,7 +168,7 @@ TEST_CASE("Completed MENU9 resets only the time cursor before fresh rendering",
   const auto sequence = fixture.PrimeCursor();
   VS::Battle::menu9CursorMemory.record_time_page = 5;
   VS::Battle::menu9CursorMemory.record_time_row = 2;
-  score::clearCount = 3;
+  score::ScoreScreen().clear_count = 3;
   const auto before = fixture.Observe();
   {
     menu_overlay_tests::Load other(
@@ -175,8 +183,9 @@ TEST_CASE("Completed MENU9 resets only the time cursor before fresh rendering",
     CHECK(fixture.DrawCursor() == sequence[3]);
     REQUIRE(loaded.Complete() == 1);
   }
-  CHECK(fixture.DrawCursor() == sequence[0]);
   CheckResidentState(before);
+  fixture.Enter();
+  CHECK(fixture.DrawCursor() == sequence[0]);
   CHECK(Fixture::InformationText() == before.information);
   CHECK(fixture.GuardsIntact());
 }
@@ -193,15 +202,16 @@ TEST_CASE("Actual cold session resets the time cursor without replacing rows",
   const auto sequence = fixture.PrimeCursor();
   VS::Battle::menu9CursorMemory.record_time_page = 5;
   VS::Battle::menu9CursorMemory.record_time_row = 2;
-  score::clearCount = 3;
+  score::ScoreScreen().clear_count = 3;
   const auto before = fixture.Observe();
   void* const foreign = memory::AllocateLiveFromLowEnd(64);
   REQUIRE(foreign != nullptr);
   const auto entry = +[] { return 0; };
   REQUIRE(VS::Boot::RunLiveSessionLoop(entry, entry) == 0);
-  CHECK(fixture.DrawCursor() == sequence[0]);
   CheckResidentState(before);
   CHECK(VS::Menu::textBoxes[live::kInformationBox].text == nullptr);
+  fixture.Enter();
+  CHECK(fixture.DrawCursor() == sequence[0]);
   CHECK(memory::LivePayloadCapacity(foreign).has_value());
   memory::FreeLiveFromLowEnd(foreign);
   CHECK(fixture.GuardsIntact());

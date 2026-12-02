@@ -79,14 +79,14 @@ TEST_CASE(
   const std::array<std::uint8_t, 3> old_text{0x10, 0x11, 0xE7};
   fw::SetLiveInformationMessageText(old_text);
   live::Fixture::UnlockAll();
-  score::selectedEnemy = 0;
+  score::ScoreScreen().selected_enemy = 0;
   score::ShowLiveEnemyDescription();
   auto box = VS::Menu::ReadLiveTextBox(VS::Menu::kInformationTextBox);
   CHECK(box.text == nullptr);
   CHECK_FALSE(score::LiveBestiaryInformationVisible());
   box.state = static_cast<std::int16_t>(box.open_duration + 1);
   VS::Menu::WriteLiveTextBox(VS::Menu::kInformationTextBox, box);
-  score::hideUi = 1;
+  score::ScoreScreen().hide_ui = 1;
   CHECK(score::LiveBestiaryInformationVisible());
   VS::Input::settings.information = 0;
   CHECK_FALSE(score::LiveBestiaryInformationVisible());
@@ -102,7 +102,7 @@ TEST_CASE(
   live::Fixture fixture;
   fixture.BorrowMon();
   fw::InitializeLiveInformationBox();
-  score::selectedEnemy = 0;
+  score::ScoreScreen().selected_enemy = 0;
   live::Fixture::UnlockAll();
   score::ShowLiveEnemyDescription();
   CHECK(score::LiveBestiaryDescription() == "text.bestiary.zombie.description");
@@ -198,7 +198,7 @@ TEST_CASE(
   live::Fixture fixture;
   fixture.BorrowMon();
   live::Fixture::UnlockAll();
-  score::selectedEnemy = 0;
+  score::ScoreScreen().selected_enemy = 0;
   const auto projection = VS::Render::GetLiveProjectionScreenOffset();
   const auto refusals = score::LiveGazetteTerminalRefusals();
   score::RenderLiveEnemyViewer(8, 3);
@@ -214,11 +214,11 @@ TEST_CASE("F02834 Live navigation emits its real arrow and directional font",
           "[gazette-terminal][gazette-terminal-live][F02834]") {
   live::Fixture fixture;
   const auto direction = GENERATE(0, 1, 2, 3);
-  score::hideUi = 0;
+  score::ScoreScreen().hide_ui = 0;
   score::DrawLiveEnemyNavigation(direction);
   CHECK_FALSE(fixture.Packets().empty());
   fixture.ResetFrame();
-  score::hideUi = 1;
+  score::ScoreScreen().hide_ui = 1;
   score::DrawLiveEnemyNavigation(direction);
   CHECK(fixture.Packets().empty());
   CHECK(fixture.GuardsIntact());
@@ -233,7 +233,7 @@ TEST_CASE(
   fixture.BorrowMon();
   live::Fixture::UnlockAll();
   fixture.LoadEnemy(score::LiveBestiaryEnemies()[0].model_id);
-  score::selectedEnemy = 0;
+  score::ScoreScreen().selected_enemy = 0;
   const auto projection = VS::Render::GetLiveProjectionScreenOffset();
   score::RenderLiveEnemyViewer(8, 0);
   CHECK(VS::Actors::actorRecords[1] != nullptr);
@@ -249,7 +249,8 @@ TEST_CASE("F02803 Live prepares the real overview rank and actor preview",
   live::PreviewFixture fixture;
   fixture.LoadSourceActor();
   fixture.SettleOverview();
-  CHECK(score::menuState == static_cast<int>(score::GazettePhase::kOverview));
+  CHECK(score::ScoreScreen().menu_state ==
+        static_cast<int>(score::GazettePhase::kOverview));
   CHECK(VS::Actors::actorRecords[1] != nullptr);
   CHECK_FALSE(live::Fixture::RankText().empty());
   CHECK(score::LiveBestiaryGeneration() == 0);
@@ -269,7 +270,7 @@ TEST_CASE(
   live::Fixture::Input();
   fixture.AdvanceTo(static_cast<int>(score::GazettePhase::kViewer));
   CHECK(VS::Actors::actorRecords[1] != nullptr);
-  CHECK(score::selectedEnemy == 0);
+  CHECK(score::ScoreScreen().selected_enemy == 0);
   CHECK(score::LiveBestiaryDescription() == "text.bestiary.zombie.description");
   live::Fixture::Input(live::kCross);
   fixture.TickGazette();
@@ -312,7 +313,7 @@ TEST_CASE("Completed MENU9 reopens the Encyclopaedia on its remembered row",
              content::disc::Locate("MENU/MENU9.PRG").size});
     REQUIRE(loaded.Complete() == 1);
   }
-  CHECK(score::menuState == 0);
+  CHECK(score::ScoreScreen().menu_state == 0);
   CHECK(ReopenedEnemyRow(fixture) == 3);
   CHECK(score::LiveGazetteTerminalRefusals() == refusals);
   CHECK(fixture.GuardsIntact());
@@ -361,7 +362,7 @@ TEST_CASE(
   REQUIRE(score::BeginLiveBestiary());
   if (ready) REQUIRE(score::FinishLiveBestiary());
   CHECK_FALSE(score::BeginLiveBestiary());
-  CHECK(score::ResetLiveGazetteTerminalModuleState());
+  fw::EndProgramState(fw::MenuProgram::kMenu9);
   CHECK(score::LiveBestiaryGeneration() == 0);
   CHECK(score::LiveBestiaryDescription().empty());
   REQUIRE(score::BeginLiveBestiary());
@@ -420,8 +421,8 @@ void PrepareGazetteScreen(live::PreviewFixture& fixture, std::uint8_t& phase) {
   REQUIRE(phase == 6);
 }
 void CheckScreenProgress() {
-  CHECK(score::score == 0);
-  CHECK(score::characterRank == 15);
+  CHECK(score::ScoreScreen().score == 0);
+  CHECK(score::ScoreScreen().character_rank == 15);
   CHECK(VS::Battle::hudHidden == 1);
   CHECK(VS::Battle::hudSlideOffset == 0x200000);
   CHECK(VS::Field::isFieldRenderingEnabled == 0);
@@ -433,7 +434,7 @@ void DrawActiveGazetteScreen(live::PreviewFixture& fixture,
     live::fw::UpdateLiveScreen();
     REQUIRE(score::UpdateLiveGazetteScreen(&phase) == 0);
   }
-  REQUIRE(score::menuState == 2);
+  REQUIRE(score::ScoreScreen().menu_state == 2);
   CHECK(VS::Menu::Framework::SessionState().main_menu.background_fade_step > 0);
 }
 void RequestScreenExit(live::PreviewFixture& fixture, std::uint8_t& phase) {

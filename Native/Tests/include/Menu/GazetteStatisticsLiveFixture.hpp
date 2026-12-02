@@ -17,14 +17,10 @@ namespace gazette_statistics_live_tests {
 namespace shared = gazette_times_live_tests;
 
 inline auto AdditionalOwners() {
-  return std::array{
-      shared::BytesOf(VS::Menu::Score::titleText),
-      shared::BytesOf(VS::Menu::Score::titleDescriptions),
-      shared::BytesOf(VS::Menu::Score::statHeaders),
-      shared::BytesOf(VS::Menu::Score::statDescriptions),
-      shared::BytesOf(VS::Menu::Score::mapCompletion),
-      shared::BytesOf(VS::Menu::Score::openedChestCount),
-      shared::BytesOf(VS::Menu::Score::LiveScrollableRowAnimation())};
+  return std::array{shared::BytesOf(VS::Menu::Score::titleText),
+                    shared::BytesOf(VS::Menu::Score::titleDescriptions),
+                    shared::BytesOf(VS::Menu::Score::statHeaders),
+                    shared::BytesOf(VS::Menu::Score::statDescriptions)};
 }
 
 inline std::vector<std::byte> SnapshotBorrowedInputs() {
@@ -74,8 +70,8 @@ inline void ReloadAdditionalTables() {
   }
 }
 
-// The shared fixture owns the score, clear count, rows, fonts and frame.
-// Only statistics-specific tables/progress and the reused scroller are added.
+// The shared fixture owns the MENU9 program state (score, progress, rows and
+// animations), fonts and frame. Only the statistics tables are added.
 class StatisticsFixture : public shared::Fixture {
  private:
   SavedAdditionalInputs saved_;
@@ -83,11 +79,9 @@ class StatisticsFixture : public shared::Fixture {
  public:
   StatisticsFixture() {
     ReloadAdditionalTables();
-    VS::Menu::Score::ResetLiveGazetteStatisticsStatics();
-    VS::Menu::Score::LiveScrollableRowAnimation() = {};
     std::ranges::fill(VS::Render::variableFontGlyphWidths, char{6});
   }
-  ~StatisticsFixture() { VS::Menu::Score::ResetLiveGazetteStatisticsStatics(); }
+  ~StatisticsFixture() = default;
   StatisticsFixture(const StatisticsFixture&) = delete;
   StatisticsFixture& operator=(const StatisticsFixture&) = delete;
 };

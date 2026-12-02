@@ -21,6 +21,7 @@
 #include "Menu/Framework/Framework.hpp"
 #include "Menu/Framework/FrameworkLive.hpp"
 #include "Menu/Framework/FrameworkLiveState.hpp"
+#include "Menu/Framework/Program.hpp"
 #include "Menu/Score/GazetteRows.hpp"
 #include "Menu/Score/ScoreScreen.hpp"
 #include "Render/Display.hpp"
@@ -52,8 +53,17 @@ constexpr std::size_t kTextPerRow = 2;
 constexpr std::size_t kTopMenuCursorRow = 2;
 constexpr std::size_t kTopMenuFirstRow = 3;
 
-ScrollableRowAnimation liveAnimation;
-TopMenuState liveTopMenu;
+// The arrow animation and the top menu's step, MENU9.PRG program state (238.c's
+// statics are bss).
+struct RowsProgramState {
+  static constexpr Framework::ProgramSet kPrograms{
+      Framework::MenuProgram::kMenu9};
+  ScrollableRowAnimation animation;
+  TopMenuState top_menu;
+};
+RowsProgramState& RowsState() {
+  return Framework::ProgramState<RowsProgramState>();
+}
 std::uint64_t refusals = 0;
 
 void Refuse(std::string_view what) {
@@ -199,7 +209,7 @@ void RenderLiveScrollableRow(Framework::MenuRow* row) {
     return;
   }
   LiveScrollableRow host(row, before);
-  RenderScrollableRow(host, liveAnimation, *row);
+  RenderScrollableRow(host, RowsState().animation, *row);
 }
 
 // decomp: MENU9.PRG setRows (src/MENU/MENU9.PRG/238.c:203; was _setRows),
@@ -224,7 +234,7 @@ int LiveSelectedTopMenuRow() {
 // 80104BD0
 int UpdateLiveTopMenu(int initialize) {
   LiveGazetteMenu host;
-  return UpdateTopMenu(host, liveTopMenu, initialize);
+  return UpdateTopMenu(host, RowsState().top_menu, initialize);
 }
 
 // decomp: MENU9.PRG clearMenuExceptRow8 (src/MENU/MENU9.PRG/238.c:265; was
@@ -241,16 +251,11 @@ void PollLiveMenuReady() {
   PollMenuReady(host);
 }
 
-void ResetGazetteRowsLive() {
-  liveAnimation = {};
-  liveTopMenu = {};
+ScrollableRowAnimation& LiveScrollableRowAnimation() {
+  return RowsState().animation;
 }
 
-ScrollableRowAnimation& LiveScrollableRowAnimation() noexcept {
-  return liveAnimation;
-}
-
-TopMenuState& LiveTopMenuState() noexcept { return liveTopMenu; }
+TopMenuState& LiveTopMenuState() { return RowsState().top_menu; }
 
 std::uint64_t LiveGazetteRowsRefusals() noexcept { return refusals; }
 }  // namespace VS::Menu::Score

@@ -414,7 +414,7 @@ struct LivePacketsFixture {
 TEST_CASE("RenderLiveScrollableRow links the row's packets and its arrow",
           "[gazette-rows-live]") {
   LivePacketsFixture fixture;
-  score::ResetGazetteRowsLive();
+  score::LiveScrollableRowAnimation() = {};
   fw::MenuRow row{};
   row.state = fw::RowState::kIdle;
   row.x = 60;
@@ -483,7 +483,8 @@ struct LiveMenuFixture {
       score::menuText[4 + (2 * i)] =
           static_cast<std::uint16_t>(0xE700 | (10 + i));
     }
-    score::ResetGazetteRowsLive();
+    score::LiveScrollableRowAnimation() = {};
+    score::LiveTopMenuState() = {};
   }
   ~LiveMenuFixture() {
     if (fw::LiveSelectedRow() == -1) fw::CloseLiveRowsAndRememberCursor();

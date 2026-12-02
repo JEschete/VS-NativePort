@@ -4,19 +4,9 @@
 
 #include <cstdint>
 
-// decomp: _clearCount (_clearCount@src/MENU/MENU9.PRG/238.c)
-std::uint16_t VS::Menu::Score::clearCount;
-
-// decomp: _gazetteRows (_gazetteRows@src/MENU/MENU9.PRG/238.c)
-VS::Menu::Score::ListRow
-    VS::Menu::Score::gazetteRows[VS::Menu::Score::kGazetteRowCount];
-
 // decomp: _miscInfo (_miscInfo@src/MENU/MENU9.PRG/238.c)
 // contents: disc string table (ModuleData.cpp)
 std::uint16_t VS::Menu::Score::miscInfo[VS::Menu::Score::kMiscInfoWords];
-
-// decomp: _score (_score@src/MENU/MENU9.PRG/238.c)
-std::uint32_t VS::Menu::Score::score;
 
 // decomp: _statDescriptions (_statDescriptions@src/MENU/MENU9.PRG/238.c)
 // contents: disc string table (ModuleData.cpp)

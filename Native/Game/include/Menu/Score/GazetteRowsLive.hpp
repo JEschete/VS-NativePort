@@ -14,7 +14,8 @@ struct MenuRow;
 // (VS::Input::settings), the gazette's remembered row
 // (VS::Battle::menu9CursorMemory) and the top menu strings
 // (Score::menuText), in the shapes the copied score screen calls. The arrow
-// animation and the top menu's step live here instead of 238.c's statics. A
+// animation and the top menu's step are MENU9.PRG program state, which the
+// program's reload restarts (238.c's statics are bss). A
 // null row, text or ordering table, a row count outside 0-256, a full primitive
 // buffer and row text without an end are refused and reported on the
 // "menu.score" channel.
@@ -30,12 +31,9 @@ int UpdateLiveTopMenu(int initialize);
 void ClearLiveMenuExceptRow8();
 void PollLiveMenuReady();
 
-// Call where MENU9.PRG loads (VS::Boot::ResetMenu9Statics): its reload zeroes
-// the arrow animation and the top menu's step (238.c's statics are bss).
-void ResetGazetteRowsLive();
-// The bound state, for the reset and tests.
-[[nodiscard]] ScrollableRowAnimation& LiveScrollableRowAnimation() noexcept;
-[[nodiscard]] TopMenuState& LiveTopMenuState() noexcept;
+// The bound state, for tests.
+[[nodiscard]] ScrollableRowAnimation& LiveScrollableRowAnimation();
+[[nodiscard]] TopMenuState& LiveTopMenuState();
 // Inputs the binding refused since start-up.
 [[nodiscard]] std::uint64_t LiveGazetteRowsRefusals() noexcept;
 }  // namespace VS::Menu::Score
