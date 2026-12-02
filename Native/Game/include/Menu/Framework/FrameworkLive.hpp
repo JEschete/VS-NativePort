@@ -51,8 +51,8 @@ void DestroyLiveMenuScreens();
 [[nodiscard]] bool DrainLiveMapScreen();
 // Resets the owned Inventory record when MENU3 is reloaded.
 void ResetLiveInventoryScreenState();
-// Resets the owned Status controller state when MENU4 is reloaded.
-void ResetLiveStatusScreenState();
+// Ends the owned Status screen when MENU4 is reloaded.
+void DestroyLiveStatusScreen();
 // One RunSubmenu frame of a main-menu or event screen through the live host,
 // as UpdateMainMenu dispatches it.
 int RunLiveSubmenu(int submenu, int state_index);

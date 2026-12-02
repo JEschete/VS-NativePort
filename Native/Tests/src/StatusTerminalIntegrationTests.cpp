@@ -208,7 +208,7 @@ TEST_CASE("A reset framework status screen reloads the entry view",
   DispatchFixture::Disturb(st::terminal_live::LoadFrame(),
                            st::terminal_live::LoadView());
   static_cast<void>(DispatchFixture::Run(7));
-  fw::ResetLiveStatusScreenState();
+  fw::DestroyLiveStatusScreen();
   auto entry_view = st::terminal_live::LoadView();
   entry_view.translation.x += 123;
   st::terminal_live::StoreView(entry_view);

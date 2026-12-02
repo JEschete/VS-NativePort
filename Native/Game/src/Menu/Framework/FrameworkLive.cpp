@@ -1757,7 +1757,7 @@ bool CleanupLiveResultsScreen() {
 
 bool DrainLiveMapScreen() { return DrainMapScreenOwner(); }
 
-void ResetLiveStatusScreenState() { statusScreen.Destroy(); }
+void DestroyLiveStatusScreen() { statusScreen.Destroy(); }
 
 void ResetLiveInventoryScreenState() {
   if (InventoryScreenInstance* current = inventoryScreen.Get()) {
