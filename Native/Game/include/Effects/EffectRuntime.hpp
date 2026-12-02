@@ -5,6 +5,7 @@
 #include <cstdint>
 
 #include "Effects/EffectInstances.hpp"
+#include "Effects/EffectResources.hpp"
 #include "Effects/PrimaryEffect.hpp"
 
 namespace VS::Content {
@@ -116,11 +117,15 @@ class PrimaryEffectRuntime : public EffectInstancePlayback {
   [[nodiscard]] virtual VS::Content::DiscQueueSlot* MenuReloadSlot() = 0;
   virtual void SetMenuReloadSlot(VS::Content::DiscQueueSlot* slot) = 0;
 
-  // Each poll advances its loader; true once it has finished.
-  [[nodiscard]] virtual bool PollPurgeOverlay() = 0;
-  [[nodiscard]] virtual bool PollTextures() = 0;
-  [[nodiscard]] virtual bool PollPlugins() = 0;
-  [[nodiscard]] virtual bool PollPackage() = 0;
+  // Each poll advances its loader. A failed load stops the action's effect:
+  // its resources are released and the effect ends.
+  [[nodiscard]] virtual LoadProgress PollPurgeOverlay() = 0;
+  [[nodiscard]] virtual LoadProgress PollTextures() = 0;
+  [[nodiscard]] virtual LoadProgress PollPlugins() = 0;
+  [[nodiscard]] virtual LoadProgress PollPackage() = 0;
+  // Stops the load in flight and frees what the loads hold
+  // (AbandonEffectResourceLoads).
+  virtual void AbandonLoads() = 0;
   virtual void WaitForOverlay() = 0;
   virtual void ConfigureResources() = 0;
   // Whether the stored action request names an effect.
@@ -139,6 +144,8 @@ class PrimaryEffectRuntime : public EffectInstancePlayback {
   virtual void EnqueueMenuReload(VS::Content::DiscQueueSlot& slot) = 0;
   [[nodiscard]] virtual bool MenuReloadLoaded(
       VS::Content::DiscQueueSlot& slot) = 0;
+  // Stops a reload still queued or reading before its release.
+  virtual void CancelMenuReload(VS::Content::DiscQueueSlot& slot) = 0;
   virtual void ReleaseMenuReload(VS::Content::DiscQueueSlot& slot) = 0;
 
   // Starts a primary instance at `script_offset` in the package's script
@@ -177,6 +184,8 @@ class PrimaryEffectRuntime : public EffectInstancePlayback {
 
 // func_800CE9B0 (5BF94.c:5170): advances the primary effect a frame. False
 // once it idles: when idle, and on the frame its menu reload completes.
+// Native: a load that fails releases what the effect holds, and the effect
+// idles on the next frame without a reload (#61).
 [[nodiscard]] bool UpdatePrimaryEffects(PrimaryEffectRuntime& runtime);
 
 // What StartEffectTrack did.
@@ -205,13 +214,22 @@ struct ActionEffectStart {
 // variant's low byte for an actor-bone source, takes a token, selects the
 // action package, captures both cameras and starts loading. Returns the
 // token. The original also kept the third argument's low byte at D_800F54A9,
-// which nothing reads (#445).
+// which nothing reads (#445). Native: an effect still loading, playing or
+// reloading the menu is abandoned first (AbandonActionEffect); the original
+// overwrote its records and leaked what it held (#61).
 [[nodiscard]] std::uint8_t BeginActionEffect(const ActionEffectStart& start,
                                              PrimaryEffectRuntime& runtime);
 
 // func_800CF1A8 (5BF94.c:5462): stops the vibration, then frees each primary
 // instance's timeline and destroys the instance, first to last.
 void ClearPrimaryEffects(PrimaryEffectRuntime& runtime);
+
+// Native: ends the action's effect at once from any phase (#61). Destroys
+// the primary instances, releases what the phase holds in the order the
+// action's release does (sound, vibration, loads or package, particle pool,
+// token, purge overlay, camera), cancels and releases the menu reload and
+// idles. An idle effect is left alone, so a second call releases nothing.
+void AbandonActionEffect(PrimaryEffectRuntime& runtime);
 
 // The secondary effects' chain and the renderers and particles it drives.
 class SecondaryEffectRuntime : public EffectInstancePlayback,

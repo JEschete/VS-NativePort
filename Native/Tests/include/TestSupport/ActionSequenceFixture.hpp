@@ -22,6 +22,8 @@ inline constexpr Word kLook = 0x80077DF0, kResume = 0x8006C40C;
 inline constexpr Word kHud = 0x800CB654, kIdle = 0x8009E5C4;
 inline constexpr Word kResolve = 0x800792E4, kEvent = 0x800BEC58;
 inline constexpr Word kCutscene = 0x80073898, kLoot = 0x8006FB48;
+// A native query with no original address.
+inline constexpr Word kEffectEnded = 0xFFFF0001;
 
 struct World;
 struct Action final : b::SequenceAction {
@@ -50,6 +52,7 @@ struct World final : b::ActionSequenceWorld {
   std::array<Word, 42> flags{};
   std::array<int, 42> busy{}, defeats{};
   int pending{}, free_asset{}, can_start = 1, plan_result{};
+  bool effect_ended{};
   Word effect_flags{}, control = 3;
   std::int32_t camera_mode{}, projection = 512, distance = -9, event_result{};
   int look = 1;
@@ -102,6 +105,10 @@ struct World final : b::ActionSequenceWorld {
   int CanStartEffect() override {
     Event(kCanStart);
     return can_start;
+  }
+  bool EffectEnded() override {
+    Event(kEffectEnded);
+    return effect_ended;
   }
   void AdvanceEffectPhase() override { Event(kAdvance); }
   Word EffectBusyFlags() override { return effect_flags; }

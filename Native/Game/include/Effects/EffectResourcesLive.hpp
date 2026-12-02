@@ -67,16 +67,19 @@ void LiveSaveEffectResourceContext();
 void LiveRestoreEffectResourceContext();
 // func_800D78F0 (6F014.c:477).
 void LiveUpdateParticleGravityAndDrag();
+// The loads report where they left the load; a refusal is logged.
 // vs_battle_loadEffPurge (6F014.c:570).
-int LiveLoadEffectPurgeOverlay();
+[[nodiscard]] LoadProgress LiveLoadEffectPurgeOverlay();
 // func_800D7BF8 (6F014.c:580).
-int LiveLoadEffectPackage();
+[[nodiscard]] LoadProgress LiveLoadEffectPackage();
 // func_800D7C5C (6F014.c:592).
 void LiveReleaseEffectPackageResources();
+// AbandonEffectResourceLoads over the live loader state.
+void LiveAbandonEffectResourceLoads();
 // func_800D7CFC (6F014.c:612).
-int LiveUpdateEffectTextureLoading();
+[[nodiscard]] LoadProgress LiveUpdateEffectTextureLoading();
 // func_800D7EF4 (6F014.c:681).
-int LiveUpdateEffectPluginLoading();
+[[nodiscard]] LoadProgress LiveUpdateEffectPluginLoading();
 // vs_battle_setEffectExec (6F014.c:725): installs plugin entry `entry` as
 // renderer `index`; false (refused) past either table.
 bool LiveSetEffectRenderer(PluginEntry entry, int index);

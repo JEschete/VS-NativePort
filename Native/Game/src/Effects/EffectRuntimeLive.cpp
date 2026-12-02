@@ -130,10 +130,17 @@ class LivePrimary final : public LivePlayback<PrimaryEffectRuntime> {
     menuReloadSlot = slot;
   }
 
-  bool PollPurgeOverlay() override { return LiveLoadEffectPurgeOverlay() == 0; }
-  bool PollTextures() override { return LiveUpdateEffectTextureLoading() == 0; }
-  bool PollPlugins() override { return LiveUpdateEffectPluginLoading() == 0; }
-  bool PollPackage() override { return LiveLoadEffectPackage() == 0; }
+  LoadProgress PollPurgeOverlay() override {
+    return LiveLoadEffectPurgeOverlay();
+  }
+  LoadProgress PollTextures() override {
+    return LiveUpdateEffectTextureLoading();
+  }
+  LoadProgress PollPlugins() override {
+    return LiveUpdateEffectPluginLoading();
+  }
+  LoadProgress PollPackage() override { return LiveLoadEffectPackage(); }
+  void AbandonLoads() override { LiveAbandonEffectResourceLoads(); }
   void WaitForOverlay() override { Boot::WaitForOverlayReadyLive(); }
   void ConfigureResources() override { LiveConfigureEffectResources(); }
   bool ActionHasEffect() override { return actionRequest.effect_id != 0; }
@@ -165,6 +172,9 @@ class LivePrimary final : public LivePlayback<PrimaryEffectRuntime> {
   }
   bool MenuReloadLoaded(VS::Content::DiscQueueSlot& slot) override {
     return slot.state == Content::DiscRequestState::kLoaded;
+  }
+  void CancelMenuReload(VS::Content::DiscQueueSlot& slot) override {
+    Content::CancelLiveDiscRequest(&slot);
   }
   void ReleaseMenuReload(VS::Content::DiscQueueSlot& slot) override {
     Content::ReleaseLiveDiscRequest(&slot);
@@ -451,6 +461,12 @@ int LiveBeginCombatActionEffect(LiveActionEffectRequest* request,
     Refuse("action effect", "no action request");
     return 0;
   }
+  if (const PrimaryEffectPhase phase = LivePrimaryEffectState().phase;
+      phase != PrimaryEffectPhase::kIdle) {
+    VS::Core::LogInfo("effects",
+                      "effect runtime: action effect replaced in phase {}",
+                      std::to_underlying(phase));
+  }
   LivePrimary primary(*request, action);
   return BeginActionEffect(
       {.source_type = request->source.type, .variant = action_variant},
@@ -460,6 +476,19 @@ int LiveBeginCombatActionEffect(LiveActionEffectRequest* request,
 void LiveClearPrimaryEffects() {
   LivePrimary primary;
   ClearPrimaryEffects(primary);
+  primaryCombatAction = {};
+}
+
+void LiveAbandonActionEffect() {
+  const PrimaryEffectPhase phase = LivePrimaryEffectState().phase;
+  if (phase == PrimaryEffectPhase::kIdle) {
+    return;
+  }
+  VS::Core::LogInfo("effects",
+                    "effect runtime: action effect abandoned in phase {}",
+                    std::to_underlying(phase));
+  LivePrimary primary;
+  AbandonActionEffect(primary);
   primaryCombatAction = {};
 }
 

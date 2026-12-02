@@ -39,12 +39,19 @@ struct PrimaryEffectState {
   std::int32_t started_tracks = 0;
   std::uint32_t pending_tracks = 0;
   bool loaded = false;
+
+  friend bool operator==(const PrimaryEffectState&,
+                         const PrimaryEffectState&) = default;
 };
 
 // func_800CEEBC (5BF94.c:5373): whether a track can start: the effect plays
 // or awaits a track, fewer tracks started than the package has (a signed
 // comparison, as the original's) and a track is pending.
 [[nodiscard]] bool CanStartTrack(const PrimaryEffectState& state);
+
+// Native: whether the effect has ended (it idles or reloads the menu), so no
+// track of it can start any more. A load that failed rolls back to this.
+[[nodiscard]] bool PrimaryEffectEnded(const PrimaryEffectState& state);
 
 // func_800CEF0C (5BF94.c:5382): the package's track count while the effect
 // plays or awaits a track, and 0 otherwise.

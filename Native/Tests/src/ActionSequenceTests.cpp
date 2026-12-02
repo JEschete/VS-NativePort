@@ -27,10 +27,20 @@ TEST_CASE("F00187 short circuits each effect readiness gate",
       {kNotification, kFlags, 0},
       {kNotification, kFlags, 0},
       {kNotification, kFlags, 0, kAsset},
-      {kNotification, kFlags, 0, kAsset, kCanStart},
+      {kNotification, kFlags, 0, kAsset, kCanStart, kEffectEnded},
       {kNotification, kFlags, 0, kAsset, kCanStart, kAdvance}};
   CHECK(world.events == expected.at(gate));
   CHECK(world.queued_reads == 1);
+}
+TEST_CASE("F00187 advances past an action effect that ended without a track",
+          "[action-sequence][F00187][issue-61]") {
+  World world;
+  world.flags[0] = 0x08000100;
+  world.can_start = 0;
+  world.effect_ended = true;
+  b::WaitForActionEffectReady(world);
+  CHECK(world.events == std::vector<Word>{kNotification, kFlags, 0, kAsset,
+                                          kCanStart, kEffectEnded, kAdvance});
 }
 TEST_CASE("F00187 retains the queue owner before the notification callback",
           "[action-sequence][F00187]") {

@@ -65,9 +65,80 @@ void AdvanceFrame(LiveEffectInstance& instance,
                     static_cast<std::uint16_t>(playback.Frame(instance) + 1U));
 }
 
+// The phases whose loads are still in flight: their release abandons the
+// loads instead of releasing a bound package.
+[[nodiscard]] bool LoadsInFlight(PrimaryEffectPhase phase) {
+  return phase == PrimaryEffectPhase::kLoadingPurgeOverlay ||
+         phase == PrimaryEffectPhase::kLoadingTextures ||
+         phase == PrimaryEffectPhase::kLoadingPlugins ||
+         phase == PrimaryEffectPhase::kLoadingPackage;
+}
+
+// The phases after ConfigureResources took the particle pool, until the
+// action's release returned it.
+[[nodiscard]] bool HoldsParticlePool(PrimaryEffectPhase phase) {
+  return phase != PrimaryEffectPhase::kIdle &&
+         phase != PrimaryEffectPhase::kLoadingPurgeOverlay &&
+         phase != PrimaryEffectPhase::kReloadingMenu;
+}
+
+// Releases what an effect in `phase` holds, in the order the action's
+// release did (5BF94.c:5258).
+void ReleaseEffect(PrimaryEffectRuntime& runtime, PrimaryEffectPhase phase) {
+  if (runtime.HasSfxBank()) {
+    runtime.UnbindSfxBank();
+  }
+  if (runtime.HasCutsceneStream()) {
+    runtime.UnbindCutsceneStream();
+  }
+  runtime.StopVibration();
+  if (LoadsInFlight(phase)) {
+    runtime.AbandonLoads();
+  } else {
+    runtime.ReleasePackageResources();
+  }
+  if (HoldsParticlePool(phase)) {
+    runtime.ReleaseParticlePool();
+  }
+  runtime.ReleaseToken(runtime.PrimaryToken());
+  PrimaryEffectState state = runtime.Primary();
+  state.loaded = false;
+  runtime.SetPrimary(state);
+  runtime.SetPrimaryToken(0);
+  if (runtime.PurgeOverlayHeld()) {
+    runtime.ReleasePurgeOverlay();
+  }
+  runtime.ResetCameraMotion();
+}
+
+// Native: a load in `phase` that failed releases what the effect holds and
+// ends it through the menu reload, which has no request (#61). The original
+// treated a refused read as loaded and played whatever its buffer held.
+void FailLoad(PrimaryEffectRuntime& runtime, PrimaryEffectPhase phase) {
+  ReleaseEffect(runtime, phase);
+  PrimaryEffectState state = runtime.Primary();
+  state.pending_tracks = 0;
+  state.track_count = 0;
+  state.started_tracks = 0;
+  SetPrimaryEffectPhase(state, PrimaryEffectPhase::kReloadingMenu);
+  runtime.SetPrimary(state);
+}
+
+// True once the load polled in `phase` has finished; a failed load ends the
+// effect.
+[[nodiscard]] bool LoadFinished(PrimaryEffectRuntime& runtime,
+                                LoadProgress progress,
+                                PrimaryEffectPhase phase) {
+  if (progress == LoadProgress::kFailed) {
+    FailLoad(runtime, phase);
+  }
+  return progress == LoadProgress::kDone;
+}
+
 // Phase kLoadingPurgeOverlay (5BF94.c:5184).
 void FinishPurgeOverlay(PrimaryEffectRuntime& runtime) {
-  if (!runtime.PollPurgeOverlay()) {
+  if (!LoadFinished(runtime, runtime.PollPurgeOverlay(),
+                    PrimaryEffectPhase::kLoadingPurgeOverlay)) {
     return;
   }
   runtime.WaitForOverlay();
@@ -88,7 +159,8 @@ void FinishPurgeOverlay(PrimaryEffectRuntime& runtime) {
 
 // Phase kLoadingPackage (5BF94.c:5217).
 void FinishPackage(PrimaryEffectRuntime& runtime) {
-  if (!runtime.PollPackage()) {
+  if (!LoadFinished(runtime, runtime.PollPackage(),
+                    PrimaryEffectPhase::kLoadingPackage)) {
     return;
   }
   runtime.BindPackage();
@@ -112,24 +184,7 @@ void FinishPackage(PrimaryEffectRuntime& runtime) {
 // The end of phase kPlayingTracks once every track has played
 // (5BF94.c:5258).
 void ReleaseAction(PrimaryEffectRuntime& runtime) {
-  if (runtime.HasSfxBank()) {
-    runtime.UnbindSfxBank();
-  }
-  if (runtime.HasCutsceneStream()) {
-    runtime.UnbindCutsceneStream();
-  }
-  runtime.StopVibration();
-  runtime.ReleasePackageResources();
-  runtime.ReleaseParticlePool();
-  runtime.ReleaseToken(runtime.PrimaryToken());
-  PrimaryEffectState state = runtime.Primary();
-  state.loaded = false;
-  runtime.SetPrimary(state);
-  runtime.SetPrimaryToken(0);
-  if (runtime.PurgeOverlayHeld()) {
-    runtime.ReleasePurgeOverlay();
-  }
-  runtime.ResetCameraMotion();
+  ReleaseEffect(runtime, PrimaryEffectPhase::kPlayingTracks);
   SetPhase(runtime, PrimaryEffectPhase::kReloadingMenu);
 }
 
@@ -228,12 +283,14 @@ bool UpdatePrimaryEffects(PrimaryEffectRuntime& runtime) {
       FinishPurgeOverlay(runtime);
       return true;
     case PrimaryEffectPhase::kLoadingTextures:
-      if (runtime.PollTextures()) {
+      if (LoadFinished(runtime, runtime.PollTextures(),
+                       PrimaryEffectPhase::kLoadingTextures)) {
         SetPhase(runtime, PrimaryEffectPhase::kLoadingPlugins);
       }
       return true;
     case PrimaryEffectPhase::kLoadingPlugins:
-      if (runtime.PollPlugins()) {
+      if (LoadFinished(runtime, runtime.PollPlugins(),
+                       PrimaryEffectPhase::kLoadingPlugins)) {
         SetPhase(runtime, PrimaryEffectPhase::kLoadingPackage);
         runtime.WaitForOverlay();
       }
@@ -307,6 +364,7 @@ std::uint8_t UpdateEffectRuntime(EffectRuntimeFrame& frame) {
 // decomp: func_800CF0E8 (src/BATTLE/BATTLE.PRG/5BF94.c:5009)
 std::uint8_t BeginActionEffect(const ActionEffectStart& start,
                                PrimaryEffectRuntime& runtime) {
+  AbandonActionEffect(runtime);
   runtime.StoreActionRequest();
   if (start.variant != 0 && start.source_type == kActorBoneEndpoint) {
     // The original also stored the third argument's low byte at the
@@ -333,6 +391,33 @@ void ClearPrimaryEffects(PrimaryEffectRuntime& runtime) {
     runtime.DestroyPrimary(*instance);
     instance = next;
   }
+}
+
+void AbandonActionEffect(PrimaryEffectRuntime& runtime) {
+  const PrimaryEffectPhase phase = runtime.Primary().phase;
+  if (phase == PrimaryEffectPhase::kIdle) {
+    return;
+  }
+  runtime.SelectPackage(ActivePackage::kAction);
+  if (phase != PrimaryEffectPhase::kReloadingMenu) {
+    ClearPrimaryEffects(runtime);
+    ReleaseEffect(runtime, phase);
+  }
+  if (VS::Content::DiscQueueSlot* slot = runtime.MenuReloadSlot();
+      slot != nullptr) {
+    if (!runtime.MenuReloadLoaded(*slot)) {
+      runtime.CancelMenuReload(*slot);
+    }
+    runtime.ReleaseMenuReload(*slot);
+    runtime.SetMenuReloadSlot(nullptr);
+  }
+  PrimaryEffectState state = runtime.Primary();
+  SetPrimaryEffectPhase(state, PrimaryEffectPhase::kIdle);
+  state.pending_tracks = 0;
+  state.track_count = 0;
+  state.started_tracks = 0;
+  state.loaded = false;
+  runtime.SetPrimary(state);
 }
 
 bool EmitsTowardSource(std::uint16_t effect_id) {

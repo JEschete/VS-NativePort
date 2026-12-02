@@ -556,6 +556,70 @@ TEST_CASE(
   CHECK(host.cancellations.empty());
 }
 
+TEST_CASE("Disc request cancellation fails one waiting request and its gap",
+          "[content][disc-queue][disc-cancel][issue-61]") {
+  Content::DiscRequestQueue queue = TwoWaitingRequests();
+  FakeDiscQueueHost host;
+  REQUIRE(Content::EnqueueDiscRequest(queue, 2, DiscDestination::kNone));
+  REQUIRE(Content::CancelDiscRequest(queue, 1, host));
+  CHECK(host.cancellations.empty());
+  CHECK(queue.requests[1].state == DiscRequestState::kError);
+  CHECK(queue.requests[1].destination == DiscDestination::kNone);
+  CHECK(queue.requests[2].priority == 1);
+  CHECK(Counts(queue) == std::pair{0, 2});
+  REQUIRE(Content::ReleaseDiscRequest(queue, 1));
+  CHECK(Counts(queue) == std::pair{0, 2});
+}
+
+TEST_CASE("Disc request cancellation stops a read in flight",
+          "[content][disc-queue][disc-cancel][issue-61]") {
+  Content::DiscRequestQueue queue;
+  REQUIRE(Content::EnqueueDiscRequest(queue, 0, DestinationAt(0x100)));
+  REQUIRE(Content::EnqueueDiscRequest(queue, 1, DiscDestination::kNone));
+  FakeDiscQueueHost host;
+  host.read_frames = 1;
+  Content::UpdateDiscQueue(queue, host);
+  REQUIRE(queue.requests[0].state == DiscRequestState::kReading);
+  REQUIRE(Content::CancelDiscRequest(queue, 0, host));
+  CHECK(host.cancellations == std::vector{DestinationAt(0x100)});
+  CHECK(host.state == DiscDriveState::kIdle);
+  CHECK(queue.requests[0].state == DiscRequestState::kError);
+  CHECK(Counts(queue) == std::pair{0, 1});
+  Content::UpdateDiscQueue(queue, host);
+  CHECK(queue.requests[1].state == DiscRequestState::kReading);
+}
+
+TEST_CASE("Disc request cancellation fails a null read in flight",
+          "[content][disc-queue][disc-cancel][issue-61]") {
+  Content::DiscRequestQueue queue;
+  REQUIRE(Content::EnqueueDiscRequest(queue, 0, DiscDestination::kNone));
+  FakeDiscQueueHost host;
+  host.read_frames = 1;
+  Content::UpdateDiscQueue(queue, host);
+  REQUIRE(queue.requests[0].state == DiscRequestState::kReading);
+  REQUIRE(Content::CancelDiscRequest(queue, 0, host));
+  CHECK(host.cancellations.empty());
+  CHECK(queue.requests[0].state == DiscRequestState::kError);
+  CHECK(Counts(queue) == std::pair{0, 0});
+}
+
+TEST_CASE(
+    "Disc request cancellation leaves finished requests and refuses "
+    "an index outside the queue",
+    "[content][disc-queue][disc-cancel][issue-61]") {
+  Content::DiscRequestQueue queue = TwoWaitingRequests();
+  queue.requests[0].state = DiscRequestState::kLoaded;
+  queue.requests[2].state = DiscRequestState::kAllocated;
+  FakeDiscQueueHost host;
+  REQUIRE(Content::CancelDiscRequest(queue, 0, host));
+  REQUIRE(Content::CancelDiscRequest(queue, 2, host));
+  CHECK(queue.requests[0].state == DiscRequestState::kLoaded);
+  CHECK(queue.requests[2].state == DiscRequestState::kAllocated);
+  CHECK_FALSE(Content::CancelDiscRequest(queue, queue.requests.size(), host));
+  CHECK(host.cancellations.empty());
+  CHECK(Counts(queue) == std::pair{0, 1});
+}
+
 TEST_CASE("Cancellation during a blocking frame is not successful completion",
           "[content][disc-queue][disc-cancel]") {
   Content::DiscRequestQueue queue;
@@ -914,6 +978,28 @@ TEST_CASE("Live cancellation prevents a deferred destination write",
   CHECK(bytes == before);
   CHECK(VS::Content::discDriveState.failure_count == 0);
   CHECK(Content::LiveDiscState() == VS::Content::DiscDriveState::kIdle);
+}
+
+TEST_CASE(
+    "Live request cancellation fails a null-destination request so it "
+    "releases without a stale count",
+    "[content][disc-queue][disc-cancel][issue-61]") {
+  const LiveDiscQueueFixture fixture;
+  const VS::Content::DiscFile file{.lba = 0, .size = 0};
+  auto* request = Content::AllocateLiveDiscRequest(&file);
+  REQUIRE(request != nullptr);
+  Content::EnqueueLiveDiscRequest(request, nullptr);
+  REQUIRE(VS::Content::discRequestCounts.waiting == 1);
+  Content::CancelLiveDiscRequest(request);
+  CHECK(request->state == VS::Content::DiscRequestState::kError);
+  CHECK(VS::Content::discRequestCounts.waiting == 0);
+  Content::CancelLiveDiscRequest(request);
+  CHECK(request->state == VS::Content::DiscRequestState::kError);
+  Content::ReleaseLiveDiscRequest(request);
+  CHECK(request->state == VS::Content::DiscRequestState::kFree);
+  CHECK(VS::Content::discRequestCounts.reading == 0);
+  CHECK(VS::Content::discRequestCounts.waiting == 0);
+  Content::CancelLiveDiscRequest(nullptr);
 }
 
 TEST_CASE("Live request generations distinguish reused queue slots",

@@ -43,6 +43,10 @@ void ReleaseLiveDiscRequest(DiscQueueSlot* request);
 // can then release their handles and storage; unrelated destinations are
 // untouched.
 [[nodiscard]] bool CancelLiveDiscWrites(std::span<std::byte> destination);
+// Game-thread cancellation of one request still enqueued or reading, its
+// destination null included: stops its deferred command and marks it Error,
+// so the owner can release it. A completed or refused request is left.
+void CancelLiveDiscRequest(DiscQueueSlot* request);
 void EnqueueLiveDiscRequest(DiscQueueSlot* request, void* destination);
 void EnqueueLivePriorityDiscRequest(DiscQueueSlot* request, void* destination);
 void InitializeLiveDiscQueue();

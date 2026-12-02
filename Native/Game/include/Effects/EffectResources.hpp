@@ -189,12 +189,32 @@ enum class ResourceRefusal : std::uint8_t {
   kTextureMissing,
   // A texture page whose converted image does not fill one page.
   kTextureSize,
+  // A disc read that ended in an error.
+  kReadFailed,
 };
 
 // A load step's result: pending is the original's return value.
 struct ResourcePoll {
   bool pending{};
   ResourceRefusal refusal{ResourceRefusal::kNone};
+};
+
+// Where a load step left its load. A texture the host could not convert is
+// skipped rather than failing the load, as the original drew whatever its
+// page held; a load without a buffer or a read fails.
+enum class LoadProgress : std::uint8_t {
+  kPending,
+  kDone,
+  kFailed,
+};
+
+[[nodiscard]] LoadProgress ProgressOf(const ResourcePoll& poll) noexcept;
+
+// What a queued disc read has reached.
+enum class DiscReadStatus : std::uint8_t {
+  kPending,
+  kLoaded,
+  kFailed,
 };
 
 // The disc, heap and VRAM the loaders drive.
@@ -208,7 +228,10 @@ class EffectResourceHost {
   // A request the full queue refused, completed by the host.
   [[nodiscard]] virtual DiscReadId CompleteRefusedRead(
       DiscRead read, EffectBufferId destination) = 0;
-  [[nodiscard]] virtual bool ReadLoaded(DiscReadId read) = 0;
+  [[nodiscard]] virtual DiscReadStatus ReadStatus(DiscReadId read) = 0;
+  // Stops `read` while it is still queued or reading, so its release leaves
+  // no destination to write and no queue count behind.
+  virtual void CancelRead(DiscReadId read) = 0;
   virtual void ReleaseRead(DiscReadId read) = 0;
   [[nodiscard]] virtual EffectBuffer AllocateBuffer(std::size_t bytes) = 0;
   virtual void FreeBuffer(EffectBufferId buffer) = 0;
@@ -487,7 +510,9 @@ ParticleForceStatus UpdateParticleGravityAndDrag(
     std::span<const std::int32_t> curve_samples, ParticleForceHost& host);
 
 // _loadfile (6F014.c:549): issues `read` into `destination` when no request
-// is in flight (pending), then reports pending until it has loaded.
+// is in flight (pending), then reports pending until it has loaded. A read
+// that failed is released and refused (kReadFailed); the original waited for
+// it forever.
 ResourcePoll PollEffectResourceRead(EffectResourceState& state,
                                     EffectResourceHost& host, DiscRead read,
                                     EffectBuffer destination);
@@ -501,11 +526,18 @@ ResourcePoll LoadEffectPackage(EffectResourceState& state,
 // the package buffer.
 void ReleaseEffectPackageResources(EffectResourceState& state,
                                    EffectResourceHost& host);
+// Native: stops the load in flight. Cancels and releases its read, frees the
+// texture staging buffer, idles the texture and plugin loads and releases
+// the package resources. Each release clears what it freed, so a second call
+// frees nothing.
+void AbandonEffectResourceLoads(EffectResourceState& state,
+                                EffectResourceHost& host);
 // func_800D7CFC (6F014.c:612): loads and uploads one texture asset per
 // completed read.
 ResourcePoll UpdateEffectTextureLoading(EffectResourceState& state,
                                         EffectResourceHost& host);
-// func_800D7EF4 (6F014.c:681).
+// func_800D7EF4 (6F014.c:681). A plugin read refused or failed idles the
+// plugin load instead of marking it loaded.
 ResourcePoll UpdateEffectPluginLoading(EffectResourceState& state,
                                        EffectResourceHost& host);
 

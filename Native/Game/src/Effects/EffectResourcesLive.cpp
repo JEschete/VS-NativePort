@@ -464,9 +464,19 @@ class LiveResourceHost final : public EffectResourceHost {
         &file, PointerOf<void>(destination)));
   }
 
-  bool ReadLoaded(DiscReadId read) override {
-    return PointerOf<const VS::Content::DiscQueueSlot>(read)->state ==
-           VS::Content::DiscRequestState::kLoaded;
+  DiscReadStatus ReadStatus(DiscReadId read) override {
+    switch (PointerOf<const VS::Content::DiscQueueSlot>(read)->state) {
+      case VS::Content::DiscRequestState::kLoaded:
+        return DiscReadStatus::kLoaded;
+      case VS::Content::DiscRequestState::kError:
+        return DiscReadStatus::kFailed;
+      default:
+        return DiscReadStatus::kPending;
+    }
+  }
+
+  void CancelRead(DiscReadId read) override {
+    Content::CancelLiveDiscRequest(PointerOf<VS::Content::DiscQueueSlot>(read));
   }
 
   void ReleaseRead(DiscReadId read) override {
@@ -676,6 +686,8 @@ void PublishRenderers(const EffectRendererTable& renderers) {
       return "a texture page without a loadable converted image";
     case ResourceRefusal::kTextureSize:
       return "a texture page image that does not fill one 64x256-word page";
+    case ResourceRefusal::kReadFailed:
+      return "a disc read that failed";
     case ResourceRefusal::kNone:
       break;
   }
@@ -684,15 +696,15 @@ void PublishRenderers(const EffectRendererTable& renderers) {
 
 using LoadStep = ResourcePoll (*)(EffectResourceState&, EffectResourceHost&);
 
-// One load step over the mirrored loader state; the original's int result.
-int PollLoader(const char* entry, LoadStep step) {
+// One load step over the mirrored loader state.
+LoadProgress PollLoader(const char* entry, LoadStep step) {
   EffectResourceState state = LoadLiveEffectResourceState();
   const ResourcePoll poll = step(state, ResourceHost());
   StoreLiveEffectResourceState(state);
   if (poll.refusal != ResourceRefusal::kNone) {
     ReportRefusal(entry, RefusalReason(poll.refusal));
   }
-  return poll.pending ? 1 : 0;
+  return ProgressOf(poll);
 }
 
 using ContextStep = void (*)(EffectResourceContext&) noexcept;
@@ -853,12 +865,12 @@ void LiveUpdateParticleGravityAndDrag() {
 
 // decomp: BATTLE.PRG loadEffPurge (src/BATTLE/BATTLE.PRG/6E4CC.c:199; was
 // vs_battle_loadEffPurge)
-int LiveLoadEffectPurgeOverlay() {
+LoadProgress LiveLoadEffectPurgeOverlay() {
   return PollLoader("purge overlay load", &LoadEffectPurgeOverlay);
 }
 
 // decomp: BATTLE.PRG func_800D7BF8 (src/BATTLE/BATTLE.PRG/6E4CC.c:209)
-int LiveLoadEffectPackage() {
+LoadProgress LiveLoadEffectPackage() {
   return PollLoader("package load", &LoadEffectPackage);
 }
 
@@ -869,13 +881,19 @@ void LiveReleaseEffectPackageResources() {
   StoreLiveEffectResourceState(state);
 }
 
+void LiveAbandonEffectResourceLoads() {
+  EffectResourceState state = LoadLiveEffectResourceState();
+  AbandonEffectResourceLoads(state, ResourceHost());
+  StoreLiveEffectResourceState(state);
+}
+
 // decomp: BATTLE.PRG func_800D7CFC (src/BATTLE/BATTLE.PRG/6E4CC.c:241)
-int LiveUpdateEffectTextureLoading() {
+LoadProgress LiveUpdateEffectTextureLoading() {
   return PollLoader("texture load", &UpdateEffectTextureLoading);
 }
 
 // decomp: BATTLE.PRG func_800D7EF4 (src/BATTLE/BATTLE.PRG/6E4CC.c:310)
-int LiveUpdateEffectPluginLoading() {
+LoadProgress LiveUpdateEffectPluginLoading() {
   return PollLoader("plugin load", &UpdateEffectPluginLoading);
 }
 

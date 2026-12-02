@@ -455,6 +455,19 @@ ParticleForceStatus UpdateParticleGravityAndDrag(
   return ParticleForceStatus::kApplied;
 }
 
+LoadProgress ProgressOf(const ResourcePoll& poll) noexcept {
+  if (poll.pending) return LoadProgress::kPending;
+  switch (poll.refusal) {
+    case ResourceRefusal::kNoBuffer:
+    case ResourceRefusal::kReadTooLarge:
+    case ResourceRefusal::kReadFailed:
+    case ResourceRefusal::kUnknownState:
+      return LoadProgress::kFailed;
+    default:
+      return LoadProgress::kDone;
+  }
+}
+
 // decomp: BATTLE.PRG loadfile (src/BATTLE/BATTLE.PRG/6E4CC.c:178; was
 // _loadfile)
 ResourcePoll PollEffectResourceRead(EffectResourceState& state,
@@ -476,10 +489,17 @@ ResourcePoll PollEffectResourceRead(EffectResourceState& state,
     }
     return {.pending = true};
   }
-  if (host.ReadLoaded(state.read)) {
-    host.ReleaseRead(state.read);
-    state.read = DiscReadId::kNone;
-    return {.pending = false};
+  switch (host.ReadStatus(state.read)) {
+    case DiscReadStatus::kPending:
+      return {.pending = true};
+    case DiscReadStatus::kLoaded:
+      host.ReleaseRead(state.read);
+      state.read = DiscReadId::kNone;
+      return {.pending = false};
+    case DiscReadStatus::kFailed:
+      host.ReleaseRead(state.read);
+      state.read = DiscReadId::kNone;
+      return {.pending = false, .refusal = ResourceRefusal::kReadFailed};
   }
   return {.pending = true};
 }
@@ -524,6 +544,23 @@ void ReleaseEffectPackageResources(EffectResourceState& state,
   }
 }
 
+void AbandonEffectResourceLoads(EffectResourceState& state,
+                                EffectResourceHost& host) {
+  if (state.read != DiscReadId::kNone) {
+    host.CancelRead(state.read);
+    host.ReleaseRead(state.read);
+    state.read = DiscReadId::kNone;
+  }
+  if (state.texture_buffer.id != EffectBufferId::kNone) {
+    host.FreeBuffer(state.texture_buffer.id);
+    state.texture_buffer = {};
+  }
+  state.texture_index = 0;
+  SetEffectTextureLoadState(state, TextureLoadState::kIdle);
+  SetEffectPluginLoadState(state, PluginLoadState::kIdle);
+  ReleaseEffectPackageResources(state, host);
+}
+
 // decomp: BATTLE.PRG func_800D7CFC (src/BATTLE/BATTLE.PRG/6E4CC.c:241)
 ResourcePoll UpdateEffectTextureLoading(EffectResourceState& state,
                                         EffectResourceHost& host) {
@@ -564,7 +601,11 @@ ResourcePoll UpdateEffectPluginLoading(EffectResourceState& state,
       const auto poll =
           PollEffectResourceRead(state, host, read, host.PurgeOverlayBuffer());
       if (!poll.pending) {
-        SetEffectPluginLoadState(state, PluginLoadState::kLoaded);
+        if (ProgressOf(poll) == LoadProgress::kFailed) {
+          RefusePluginLoad(state);
+        } else {
+          SetEffectPluginLoadState(state, PluginLoadState::kLoaded);
+        }
       }
       return poll;
     }

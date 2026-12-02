@@ -17,6 +17,8 @@ void StoreLivePrimaryEffectState(const PrimaryEffectState& state);
 
 // func_800CEEBC (5BF94.c:5373): 1 when a track can start.
 int LiveCanStartEffectTrack();
+// Native: whether the primary effect has ended (PrimaryEffectEnded).
+[[nodiscard]] bool LivePrimaryEffectEnded();
 // func_800CEF0C (5BF94.c:5382).
 int LivePrimaryEffectTrackCount();
 // func_800CEF38 (5BF94.c:5391).

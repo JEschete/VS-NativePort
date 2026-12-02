@@ -27,6 +27,8 @@ class ActionSequenceWorld {
   virtual std::uint32_t ActorFlags(int actor) = 0;
   virtual int FreeAssetRequest() = 0;
   virtual int CanStartEffect() = 0;
+  // Native: the action effect has ended, so none of its tracks can start.
+  virtual bool EffectEnded() = 0;
   virtual void AdvanceEffectPhase() = 0;
   virtual std::uint32_t EffectBusyFlags() = 0;
   virtual void StartAnimation() = 0;

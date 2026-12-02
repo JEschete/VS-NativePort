@@ -123,6 +123,7 @@ class LiveWorld final : public ActionSequenceWorld {
     return Content::FindLiveFreeActorAssetRequest();
   }
   int CanStartEffect() override { return Effects::LiveCanStartEffectTrack(); }
+  bool EffectEnded() override { return Effects::LivePrimaryEffectEnded(); }
   void AdvanceEffectPhase() override { AdvanceLiveActionEffectPhase(); }
   std::uint32_t EffectBusyFlags() override {
     return VS::Effects::effectBusyFlags;

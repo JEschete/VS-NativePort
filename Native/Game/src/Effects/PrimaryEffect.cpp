@@ -53,6 +53,11 @@ bool CanStartTrack(const PrimaryEffectState& state) {
          state.pending_tracks != 0;
 }
 
+bool PrimaryEffectEnded(const PrimaryEffectState& state) {
+  return state.phase == PrimaryEffectPhase::kIdle ||
+         state.phase == PrimaryEffectPhase::kReloadingMenu;
+}
+
 // decomp: func_800CEF0C (src/BATTLE/BATTLE.PRG/5BF94.c:4947)
 std::int32_t PlayableTrackCount(const PrimaryEffectState& state) {
   return PlaysTracks(state.phase) ? state.track_count : 0;

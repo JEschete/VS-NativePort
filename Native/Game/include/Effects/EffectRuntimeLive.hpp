@@ -34,6 +34,7 @@ int LiveStartEffectTrack(int track);
 int LiveUpdateEffectRuntime();
 // func_800CF0E8 (5BF94.c:5444): the action's effect token; 0 when refused.
 // The third argument only reached the write-only D_800F54A9 and is unused.
+// An effect still in flight is abandoned first and logged.
 int LiveBeginActionEffect(LiveActionEffectRequest* request, int action_variant,
                           int variant_argument);
 int LiveBeginCombatActionEffect(LiveActionEffectRequest* request,
@@ -41,6 +42,9 @@ int LiveBeginCombatActionEffect(LiveActionEffectRequest* request,
                                 Battle::CombatActionId action);
 // func_800CF1A8 (5BF94.c:5462).
 void LiveClearPrimaryEffects();
+// AbandonActionEffect over the live records; the session's heap reset calls
+// it before the heap's blocks are dropped. An abandon is logged.
+void LiveAbandonActionEffect();
 // func_800CF218 (5BF94.c:5479): the secondary instances' token; 0 when the
 // request or package is missing. The second argument is unused.
 int LiveSpawnSecondaryEffects(LiveActionEffectRequest* request, int unused,

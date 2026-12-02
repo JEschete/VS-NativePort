@@ -43,6 +43,25 @@ void RecountRequests(DiscRequestQueue& queue) {
     if (request.state == DiscRequestState::kEnqueued) ++queue.waiting;
   }
 }
+
+// Fails a pending request: an enqueued one leaves the waiting order, closing
+// the gap its priority held.
+void FailPendingRequest(DiscRequestQueue& queue, DiscRequest& request) {
+  if (request.state == DiscRequestState::kEnqueued) {
+    const auto removed_priority = request.priority;
+    request.state = DiscRequestState::kError;
+    request.destination = DiscDestination::kNone;
+    for (DiscRequest& waiting : queue.requests) {
+      if (waiting.state == DiscRequestState::kEnqueued &&
+          waiting.priority > removed_priority) {
+        --waiting.priority;
+      }
+    }
+  } else if (request.state == DiscRequestState::kReading) {
+    request.state = DiscRequestState::kError;
+    request.destination = DiscDestination::kNone;
+  }
+}
 }  // namespace
 
 // decomp: SLUS_010.40 diskReadCallback (src/SLUS_010.40/main.c:1907; was
@@ -322,21 +341,21 @@ bool CancelDiscWrites(DiscRequestQueue& queue, DiscDestination destination,
   host.CancelRead(destination);
   for (DiscRequest& request : queue.requests) {
     if (request.destination != destination) continue;
-    if (request.state == DiscRequestState::kEnqueued) {
-      const auto removed_priority = request.priority;
-      request.state = DiscRequestState::kError;
-      request.destination = DiscDestination::kNone;
-      for (DiscRequest& waiting : queue.requests) {
-        if (waiting.state == DiscRequestState::kEnqueued &&
-            waiting.priority > removed_priority) {
-          --waiting.priority;
-        }
-      }
-    } else if (request.state == DiscRequestState::kReading) {
-      request.state = DiscRequestState::kError;
-      request.destination = DiscDestination::kNone;
-    }
+    FailPendingRequest(queue, request);
   }
+  RecountRequests(queue);
+  return true;
+}
+
+bool CancelDiscRequest(DiscRequestQueue& queue, std::size_t index,
+                       DiscQueueHost& host) {
+  DiscRequest* const request = At(queue, index);
+  if (request == nullptr) return false;
+  if (request->state == DiscRequestState::kReading &&
+      request->destination != DiscDestination::kNone) {
+    host.CancelRead(request->destination);
+  }
+  FailPendingRequest(queue, *request);
   RecountRequests(queue);
   return true;
 }

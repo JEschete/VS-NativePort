@@ -169,6 +169,11 @@ bool ResolveFailedDiscRequest(DiscRequestQueue& queue, DiscQueueHost& host);
 [[nodiscard]] bool CancelDiscWrites(DiscRequestQueue& queue,
                                     DiscDestination destination,
                                     DiscQueueHost& host);
+// Marks request `index` Error when it is still enqueued or reading, stopping
+// its read first, so its owner can release it without leaving it counted. Any
+// other state is left. False (no change) for an index outside the queue.
+bool CancelDiscRequest(DiscRequestQueue& queue, std::size_t index,
+                       DiscQueueHost& host);
 
 // vs_main_diskLoadFile (main.c:9334): starts a read and runs frames until
 // the drive leaves its seek/read phases. Acceptance and completion are

@@ -131,10 +131,11 @@ class FakePrimary final : public FakePlayback<fx::PrimaryEffectRuntime> {
     reload = slot;
   }
 
-  bool PollPurgeOverlay() override { return Poll("purge"); }
-  bool PollTextures() override { return Poll("textures"); }
-  bool PollPlugins() override { return Poll("plugins"); }
-  bool PollPackage() override { return Poll("package"); }
+  fx::LoadProgress PollPurgeOverlay() override { return Poll("purge"); }
+  fx::LoadProgress PollTextures() override { return Poll("textures"); }
+  fx::LoadProgress PollPlugins() override { return Poll("plugins"); }
+  fx::LoadProgress PollPackage() override { return Poll("package"); }
+  void AbandonLoads() override { Record("abandon loads"); }
   void WaitForOverlay() override { Record("wait"); }
   void ConfigureResources() override { Record("configure"); }
   bool ActionHasEffect() override { return has_effect; }
@@ -155,6 +156,9 @@ class FakePrimary final : public FakePlayback<fx::PrimaryEffectRuntime> {
   }
   bool MenuReloadLoaded(VS::Content::DiscQueueSlot& /*slot*/) override {
     return reload_loaded;
+  }
+  void CancelMenuReload(VS::Content::DiscQueueSlot& /*slot*/) override {
+    Record("cancel reload");
   }
   void ReleaseMenuReload(VS::Content::DiscQueueSlot& /*slot*/) override {
     Record("release reload");
@@ -203,6 +207,7 @@ class FakePrimary final : public FakePlayback<fx::PrimaryEffectRuntime> {
   VS::Content::DiscQueueSlot* reload = nullptr;
   VS::Content::DiscQueueSlot* reload_slot = nullptr;
   std::set<std::string> done;
+  std::set<std::string> failed;
   bool has_effect = false;
   bool on_disc = true;
   bool purge_held = false;
@@ -215,9 +220,11 @@ class FakePrimary final : public FakePlayback<fx::PrimaryEffectRuntime> {
   std::set<const Instance*> timelines;
 
  private:
-  bool Poll(const std::string& loader) {
+  fx::LoadProgress Poll(const std::string& loader) {
     Record("poll " + loader);
-    return done.contains(loader);
+    if (failed.contains(loader)) return fx::LoadProgress::kFailed;
+    return done.contains(loader) ? fx::LoadProgress::kDone
+                                 : fx::LoadProgress::kPending;
   }
 };
 
@@ -627,6 +634,56 @@ TEST_CASE("F01425 the menu reload idles the effect once loaded",
   }
 }
 
+namespace {
+// The calls a load failing in `phase` makes: it stops the effect, frees what
+// the phase holds and ends the effect.
+Log FailedLoadLog(PrimaryEffectPhase phase, const std::string& loader) {
+  const bool purging = phase == PrimaryEffectPhase::kLoadingPurgeOverlay;
+  Log expected{"poll " + loader, "stop vibration", "abandon loads"};
+  if (!purging) {
+    expected.emplace_back("release pool");
+  }
+  expected.insert(
+      expected.end(),
+      {"release token 70",
+       "primary " + std::to_string(std::to_underlying(phase)), "token 0"});
+  if (purging) {
+    expected.emplace_back("release purge");
+  }
+  expected.insert(expected.end(), {"reset camera", "primary 9"});
+  return expected;
+}
+}  // namespace
+
+TEST_CASE("A failed effect load releases what it holds and idles the effect",
+          "[effect-runtime][issue-61]") {
+  std::array<Instance, 1> instances{};
+  Log log;
+  FakePrimary primary(instances, log);
+  const auto [phase, loader] =
+      GENERATE(std::pair{PrimaryEffectPhase::kLoadingPurgeOverlay, "purge"},
+               std::pair{PrimaryEffectPhase::kLoadingTextures, "textures"},
+               std::pair{PrimaryEffectPhase::kLoadingPlugins, "plugins"},
+               std::pair{PrimaryEffectPhase::kLoadingPackage, "package"});
+  primary.state = {.phase = phase,
+                   .track_count = 4,
+                   .started_tracks = 2,
+                   .pending_tracks = 0x30};
+  primary.token = 70;
+  primary.purge_held = phase == PrimaryEffectPhase::kLoadingPurgeOverlay;
+  primary.failed.insert(loader);
+  CHECK(fx::UpdatePrimaryEffects(primary));
+  CHECK(log == FailedLoadLog(phase, loader));
+  CHECK(primary.state == InPhase(PrimaryEffectPhase::kReloadingMenu));
+  CHECK(fx::PrimaryEffectEnded(primary.state));
+  CHECK(primary.token == 0);
+  CHECK_FALSE(primary.purge_held);
+
+  log.clear();
+  CHECK_FALSE(fx::UpdatePrimaryEffects(primary));
+  CHECK(log == Log{"primary 0"});
+}
+
 TEST_CASE("F01426 the secondary instances start, play and end",
           "[effect-runtime][F01426]") {
   std::array<Instance, 4> instances{};
@@ -799,6 +856,162 @@ TEST_CASE("F01434 the clear frees each primary instance's timeline",
   CHECK(log == Log{"stop vibration", "free timeline i2", "destroy i2",
                    "free timeline i0", "destroy i0", "destroy i1"});
   CHECK(primary.FirstPrimary() == nullptr);
+}
+
+namespace {
+struct PlayingEffect {
+  std::array<Instance, 2> instances{};
+  VS::Content::DiscQueueSlot slot{};
+  Log log;
+  FakePrimary primary{instances, log};
+
+  explicit PlayingEffect(PrimaryEffectPhase phase) {
+    primary.chain.Link({0, 1});
+    primary.timelines = {instances.data()};
+    primary.sfx_bank = true;
+    primary.token = 70;
+    primary.reload = &slot;
+    primary.state = {.phase = phase,
+                     .track_count = 3,
+                     .started_tracks = 2,
+                     .pending_tracks = 0x4,
+                     .loaded = true};
+  }
+};
+}  // namespace
+
+TEST_CASE("An abandoned action effect releases what it holds once",
+          "[effect-runtime][issue-61]") {
+  const auto phase = GENERATE(PrimaryEffectPhase::kPlayingTracks,
+                              PrimaryEffectPhase::kAwaitingTrack);
+  PlayingEffect playing(phase);
+  FakePrimary& primary = playing.primary;
+  primary.reload_loaded = GENERATE(false, true);
+  fx::AbandonActionEffect(primary);
+  Log expected{"select 1",
+               "stop vibration",
+               "free timeline i0",
+               "destroy i0",
+               "destroy i1",
+               "unbind sfx",
+               "stop vibration",
+               "release package",
+               "release pool",
+               "release token 70",
+               "primary " + std::to_string(std::to_underlying(phase)),
+               "token 0",
+               "reset camera"};
+  if (!primary.reload_loaded) {
+    expected.emplace_back("cancel reload");
+  }
+  expected.insert(expected.end(),
+                  {"release reload", "reload slot none", "primary 0"});
+  CHECK(playing.log == expected);
+  CHECK(primary.state == PrimaryEffectState{});
+  CHECK(primary.FirstPrimary() == nullptr);
+  CHECK(primary.reload == nullptr);
+  CHECK(primary.token == 0);
+
+  fx::AbandonActionEffect(primary);
+  CHECK(playing.log == expected);
+}
+
+TEST_CASE("An abandoned menu reload is cancelled and released",
+          "[effect-runtime][issue-61]") {
+  std::array<Instance, 1> instances{};
+  VS::Content::DiscQueueSlot slot{};
+  Log log;
+  FakePrimary primary(instances, log);
+  primary.state = InPhase(PrimaryEffectPhase::kReloadingMenu);
+
+  SECTION("a reload in flight") {
+    primary.reload = &slot;
+    fx::AbandonActionEffect(primary);
+    CHECK(log == Log{"select 1", "cancel reload", "release reload",
+                     "reload slot none", "primary 0"});
+    CHECK(primary.reload == nullptr);
+  }
+  SECTION("no reload") {
+    fx::AbandonActionEffect(primary);
+    CHECK(log == Log{"select 1", "primary 0"});
+  }
+}
+
+TEST_CASE("An idle action effect has nothing to abandon",
+          "[effect-runtime][issue-61]") {
+  std::array<Instance, 1> instances{};
+  Log log;
+  FakePrimary primary(instances, log);
+  fx::AbandonActionEffect(primary);
+  CHECK(log.empty());
+}
+
+TEST_CASE("A new action effect replaces one still loading",
+          "[effect-runtime][F01433][issue-61]") {
+  std::array<Instance, 1> instances{};
+  Log log;
+  FakePrimary primary(instances, log);
+  primary.state = {.phase = PrimaryEffectPhase::kLoadingPackage,
+                   .track_count = 4,
+                   .pending_tracks = 0x100};
+  primary.token = 70;
+  primary.allocated_token = 200;
+  CHECK(fx::BeginActionEffect({}, primary) == 200);
+  CHECK(log == Log{"select 1", "stop vibration", "stop vibration",
+                   "abandon loads", "release pool", "release token 70",
+                   "primary 3", "token 0", "reset camera", "primary 0",
+                   "store request", "token 200", "select 1", "capture saved",
+                   "capture effect", "primary 6"});
+  CHECK(primary.state.phase == PrimaryEffectPhase::kLoadingPurgeOverlay);
+  CHECK(primary.state.pending_tracks == 0);
+  CHECK(primary.state.track_count == 0);
+}
+
+namespace {
+// Begins an action effect, loads it, plays its one track to the end and
+// returns the calls that cycle made.
+Log PlayActionEffect(FakePrimary& primary, Log& log) {
+  constexpr int kFrameLimit = 8;
+  log.clear();
+  CHECK(fx::BeginActionEffect({}, primary) == primary.allocated_token);
+  int frames = 0;
+  while (primary.state.phase != PrimaryEffectPhase::kAwaitingTrack) {
+    REQUIRE(fx::UpdatePrimaryEffects(primary));
+    REQUIRE(++frames < kFrameLimit);
+  }
+  REQUIRE(fx::StartEffectTrack(0, primary) == fx::TrackStart::kStarted);
+  primary.chain.Link({0});
+  while (fx::UpdatePrimaryEffects(primary)) {
+    REQUIRE(++frames < kFrameLimit);
+  }
+  return log;
+}
+}  // namespace
+
+TEST_CASE("Repeated action effects load, play and release alike",
+          "[effect-runtime][issue-61]") {
+  std::array<Instance, 1> instances{};
+  VS::Content::DiscQueueSlot slot{};
+  Log log;
+  FakePrimary primary(instances, log);
+  primary.allocated_token = 200;
+  primary.done = {"purge", "textures", "plugins", "package"};
+  primary.track_count = 1;
+  primary.reload_slot = &slot;
+  primary.reload_loaded = true;
+  primary.curves = false;
+  primary.ended.insert(instances.data());
+  std::array<Log, 2> cycles;
+  for (Log& cycle : cycles) {
+    cycle = PlayActionEffect(primary, log);
+    CHECK(primary.token == 0);
+    CHECK(primary.reload == nullptr);
+    CHECK(primary.FirstPrimary() == nullptr);
+  }
+  CHECK(cycles[0] == cycles[1]);
+  CHECK(std::ranges::count(cycles[0], "release token 200") == 1);
+  CHECK(std::ranges::count(cycles[0], "release pool") == 1);
+  CHECK(std::ranges::count(cycles[0], "release reload") == 1);
 }
 
 TEST_CASE(
@@ -1191,4 +1404,41 @@ TEST_CASE("Primary tracks capture combat identity at request submission",
   REQUIRE(fx::primaryInstances != nullptr);
   CHECK(fx::primaryInstances->context.combat_action ==
         VS::Battle::CombatActionId::kNone);
+}
+
+namespace {
+// Begins a combat action effect and starts its first track, as the action
+// sequence does once the effect has loaded.
+void PlayLiveActionEffect(fx::LiveActionEffectRequest& request) {
+  // NOLINTNEXTLINE(clang-analyzer-optin.core.EnumCastOutOfRange)
+  const auto id = static_cast<VS::Battle::CombatActionId>(31);
+  REQUIRE(fx::LiveBeginCombatActionEffect(&request, 0, id) != 0);
+  fx::StoreLivePrimaryEffectState({.phase = PrimaryEffectPhase::kAwaitingTrack,
+                                   .track_count = 2,
+                                   .pending_tracks = 3,
+                                   .loaded = true});
+  REQUIRE(fx::LiveStartEffectTrack(0) == 1);
+  REQUIRE(fx::primaryInstances != nullptr);
+}
+}  // namespace
+
+TEST_CASE("The Live abandon ends a playing action effect once",
+          "[effect-runtime][combat-live][issue-61]") {
+  LivePrimaryScope scope;
+  constexpr std::size_t kTokenWords = 4;
+  const auto live_tokens = std::span(fx::tokenBitmaps).first<kTokenWords>();
+  std::array<int, kTokenWords> tokens{};
+  std::ranges::copy(live_tokens, tokens.begin());
+  auto request = TwoTargetRequest();
+  PlayLiveActionEffect(request);
+  fx::LiveAbandonActionEffect();
+  CHECK(fx::primaryInstances == nullptr);
+  CHECK(fx::LivePrimaryEffectState() == PrimaryEffectState{});
+  CHECK(fx::primaryToken == 0);
+  CHECK(std::ranges::equal(live_tokens, tokens));
+  CHECK(fx::LiveStartEffectTrack(1) == 0);
+
+  fx::LiveAbandonActionEffect();
+  CHECK(fx::LivePrimaryEffectState() == PrimaryEffectState{});
+  CHECK(std::ranges::equal(live_tokens, tokens));
 }

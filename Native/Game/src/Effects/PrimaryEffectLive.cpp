@@ -68,6 +68,8 @@ void StoreLivePrimaryEffectState(const PrimaryEffectState& state) {
 
 int LiveCanStartEffectTrack() { return CanStartTrack(LiveState()) ? 1 : 0; }
 
+bool LivePrimaryEffectEnded() { return PrimaryEffectEnded(LiveState()); }
+
 int LivePrimaryEffectTrackCount() { return PlayableTrackCount(LiveState()); }
 
 void LiveRequeueEffectTrack(int track) {

@@ -30,6 +30,7 @@
 #include "Core/Memory/HeapLive.hpp"
 #include "Core/Overlays.hpp"
 #include "Core/RandomLive.hpp"
+#include "Effects/EffectRuntimeLive.hpp"
 #include "Effects/Particles.hpp"
 #include "Ending/EndingLive.hpp"
 #include "Event/EventCameraLensLive.hpp"
@@ -443,6 +444,10 @@ void ResetLiveSessionState() {
 
 void ResetLiveSessionHeap() {
   CleanupMenuOwners();
+  // The action's effect holds disc reads, heap blocks, texture pages, the
+  // particle pool, a token and the purge overlay; it lets them go before the
+  // heap and the queue are replaced (#61).
+  Effects::LiveAbandonActionEffect();
   Battle::ResetLiveCombatActions();
   Actors::ResetLiveActorHandles();
   if (!Render::AbandonLiveFrameBeforeHeapReset()) {

@@ -77,13 +77,16 @@ void ResolveSources(ActionSequenceWorld& world) {
 }  // namespace
 
 // decomp: func_80078748 (src/BATTLE/BATTLE.PRG/146C.c:6872).
+// Native: an effect that ended without a track to start (its load failed and
+// rolled back) also advances; the original waited for a track forever.
 void WaitForActionEffectReady(ActionSequenceWorld& world) {
   auto& action = world.Queued();
   constexpr std::uint32_t kEffectReady = 0x08000100;
   if (world.NotificationPending() == 0 &&
       (world.ActorFlags(action.Primary().target_actor) & kEffectReady) ==
           kEffectReady &&
-      world.FreeAssetRequest() == 0 && world.CanStartEffect() != 0) {
+      world.FreeAssetRequest() == 0 &&
+      (world.CanStartEffect() != 0 || world.EffectEnded())) {
     world.AdvanceEffectPhase();
   }
 }

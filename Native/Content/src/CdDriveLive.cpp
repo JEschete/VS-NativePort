@@ -407,6 +407,22 @@ bool CancelLiveDiscWrites(std::span<std::byte> destination) {
   return true;
 }
 
+void CancelLiveDiscRequest(DiscQueueSlot* request) {
+  if (request == nullptr) return;
+  const std::optional<std::size_t> index = IndexOf(request);
+  if (!index) {
+    // A refused request (#282) completed when it was made.
+    if (FindRefusedRecord(request) == nullptr) {
+      WarnForeignRequest("CancelDiscRequest", request);
+    }
+    return;
+  }
+  DiscRequestQueue queue = LoadQueue();
+  LiveDiscQueueHost host;
+  CancelDiscRequest(queue, *index, host);
+  CommitQueue(queue);
+}
+
 DiscQueueSlot* CompleteLiveRefusedDiscRequest(const DiscFile* file,
                                               void* destination) {
   if (file == nullptr) {

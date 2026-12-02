@@ -236,6 +236,8 @@ class FakeResourceHost final : public Effects::EffectResourceHost {
   bool queue_full = false;
   int refused_completions = 0;
   bool loaded = false;
+  bool failed = false;
+  std::vector<Effects::DiscReadId> cancelled;
   std::vector<Effects::DiscReadId> released;
   std::vector<std::size_t> allocations;
   std::vector<Effects::EffectBufferId> freed;
@@ -285,7 +287,14 @@ class FakeResourceHost final : public Effects::EffectResourceHost {
     ++refused_completions;
     return ReadId(0x900);
   }
-  bool ReadLoaded(Effects::DiscReadId /*read*/) override { return loaded; }
+  Effects::DiscReadStatus ReadStatus(Effects::DiscReadId /*read*/) override {
+    if (failed) return Effects::DiscReadStatus::kFailed;
+    return loaded ? Effects::DiscReadStatus::kLoaded
+                  : Effects::DiscReadStatus::kPending;
+  }
+  void CancelRead(Effects::DiscReadId read) override {
+    cancelled.push_back(read);
+  }
   void ReleaseRead(Effects::DiscReadId read) override {
     released.push_back(read);
   }
@@ -1432,6 +1441,95 @@ TEST_CASE("Effect resource reads complete a read the queue refuses",
   CHECK(state.read == ReadId(0x900));
 }
 
+TEST_CASE("Effect resource reads release and refuse a failed read",
+          "[effects][effects-resources-transforms][issue-61]") {
+  Effects::EffectResourceState state{};
+  FakeResourceHost host;
+  const auto destination = ReadDestination();
+  static_cast<void>(
+      Effects::PollEffectResourceRead(state, host, kResourceRead, destination));
+  const auto issued = state.read;
+  host.failed = true;
+  const auto poll =
+      Effects::PollEffectResourceRead(state, host, kResourceRead, destination);
+  CHECK_FALSE(poll.pending);
+  CHECK(poll.refusal == Effects::ResourceRefusal::kReadFailed);
+  CHECK(Effects::ProgressOf(poll) == Effects::LoadProgress::kFailed);
+  CHECK(host.released == std::vector{issued});
+  CHECK(state.read == Effects::DiscReadId::kNone);
+}
+
+TEST_CASE("Effect load progress fails only on a missing buffer or read",
+          "[effects][effects-resources-transforms][issue-61]") {
+  using Refusal = Effects::ResourceRefusal;
+  using Progress = Effects::LoadProgress;
+  CHECK(Effects::ProgressOf({.pending = true}) == Progress::kPending);
+  CHECK(Effects::ProgressOf({.pending = true, .refusal = Refusal::kNoBuffer}) ==
+        Progress::kPending);
+  CHECK(Effects::ProgressOf({}) == Progress::kDone);
+  const auto [refusal, progress] =
+      GENERATE(std::pair{Refusal::kNoBuffer, Progress::kFailed},
+               std::pair{Refusal::kReadTooLarge, Progress::kFailed},
+               std::pair{Refusal::kReadFailed, Progress::kFailed},
+               std::pair{Refusal::kUnknownState, Progress::kFailed},
+               std::pair{Refusal::kAssetIndex, Progress::kDone},
+               std::pair{Refusal::kTextureMissing, Progress::kDone});
+  CHECK(Effects::ProgressOf({.refusal = refusal}) == progress);
+}
+
+namespace {
+// A package read in flight, a texture buffer and page, and plugins loading,
+// as a replaced action effect holds them, then abandoned.
+struct AbandonedLoads {
+  Effects::EffectResourceState state{};
+  FakeResourceHost host;
+  Effects::DiscReadId read = Effects::DiscReadId::kNone;
+  Effects::EffectBufferId package = Effects::EffectBufferId::kNone;
+
+  AbandonedLoads() {
+    Effects::ConfigureEffectPackageLoad(state, {.lba = 3, .size = 0x1800});
+    static_cast<void>(Effects::LoadEffectPackage(state, host));
+    read = state.read;
+    package = state.package_buffer.id;
+    state.texture_buffer = {.id = BufferId(0x700), .capacity = 0x8000};
+    state.texture_index = 2;
+    state.texture_state = Effects::TextureLoadState::kLoading;
+    state.plugin_state = Effects::PluginLoadState::kLoading;
+    state.loaded_texture_pages = 1U << 25;
+    Effects::AbandonEffectResourceLoads(state, host);
+  }
+};
+}  // namespace
+
+TEST_CASE("Abandoned effect loads free what they hold once",
+          "[effects][effects-resources-transforms][issue-61]") {
+  AbandonedLoads loads;
+  const FakeResourceHost& host = loads.host;
+  CHECK(host.cancelled == std::vector{loads.read});
+  CHECK(host.released == std::vector{loads.read});
+  CHECK(host.freed == std::vector{BufferId(0x700), loads.package});
+  CHECK(host.retired == std::vector<std::uint32_t>{25});
+
+  Effects::AbandonEffectResourceLoads(loads.state, loads.host);
+  CHECK(host.cancelled.size() == 1);
+  CHECK(host.released.size() == 1);
+  CHECK(host.freed.size() == 2);
+  CHECK(host.retired.size() == 1);
+}
+
+TEST_CASE("Abandoned effect loads leave the loader idle",
+          "[effects][effects-resources-transforms][issue-61]") {
+  const AbandonedLoads loads;
+  const Effects::EffectResourceState& state = loads.state;
+  CHECK(state.read == Effects::DiscReadId::kNone);
+  CHECK(state.texture_buffer == Effects::EffectBuffer{});
+  CHECK(state.package_buffer == Effects::EffectBuffer{});
+  CHECK(state.texture_index == 0);
+  CHECK(state.texture_state == Effects::TextureLoadState::kIdle);
+  CHECK(state.plugin_state == Effects::PluginLoadState::kIdle);
+  CHECK(state.loaded_texture_pages == 0);
+}
+
 TEST_CASE("Effect packages load into a buffer",
           "[effects][effects-resources-transforms]") {
   Effects::EffectResourceState state{};
@@ -2188,6 +2286,22 @@ TEST_CASE("Effect plugins finish loading once and refuse unknown states",
   Effects::SetEffectPluginLoadState(state, static_cast<Plugin>(9));
   CHECK(Effects::UpdateEffectPluginLoading(state, host).refusal ==
         Effects::ResourceRefusal::kUnknownState);
+}
+
+TEST_CASE("Effect plugins idle when their read fails",
+          "[effects][effects-resources-transforms][issue-61]") {
+  Effects::EffectResourceState state{};
+  FakeResourceHost host;
+  using Plugin = Effects::PluginLoadState;
+  Effects::ConfigureEffectPluginLoad(state, {.lba = 9, .size = 0x400}, 2);
+  Effects::SetEffectPluginLoadState(state, Plugin::kAcquireOverlay);
+  static_cast<void>(Effects::UpdateEffectPluginLoading(state, host));
+  host.failed = true;
+  const auto poll = Effects::UpdateEffectPluginLoading(state, host);
+  CHECK(poll.refusal == Effects::ResourceRefusal::kReadFailed);
+  CHECK(state.plugin_state == Plugin::kIdle);
+  CHECK(state.plugin_entry_count == 0);
+  CHECK(state.purge_overlay_loaded);
 }
 
 namespace {
