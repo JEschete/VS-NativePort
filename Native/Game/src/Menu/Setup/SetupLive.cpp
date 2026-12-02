@@ -182,9 +182,33 @@ void CopyTrusted(TrustedText& copy, std::span<const std::uint8_t> text) {
   std::memcpy(copy.data(), text.data(), bytes);
 }
 
+// The framework's copies of a row builder's texts: kTrustedEncodedTextBytes
+// from each copy, or no text.
+std::vector<Framework::RowText> RowTexts(const std::vector<char*>& pointers) {
+  const auto text = [](const char* pointer) -> std::span<const std::uint8_t> {
+    if (pointer == nullptr) {
+      return {};
+    }
+    return {reinterpret_cast<const std::uint8_t*>(pointer),
+            Render::kTrustedEncodedTextBytes};
+  };
+  std::vector<Framework::RowText> texts(pointers.size() / 2);
+  for (std::size_t row = 0; row < texts.size(); ++row) {
+    texts[row] = {.name = text(pointers[row * 2]),
+                  .description = text(pointers[(row * 2) + 1])};
+  }
+  return texts;
+}
+
+// Without a framework context each framework call is a Live entry. On the
+// framework's context the framework calls run on its State, and each call
+// into code that re-enters a Live entry opens a Framework::LiveCallOut.
 class LiveHost final : public Host {
  public:
-  explicit LiveHost(RecipeStore& recipes) : recipes_(recipes) { Reload(); }
+  LiveHost(RecipeStore& recipes, Framework::Context* framework)
+      : recipes_(recipes), framework_(framework), rows_(framework) {
+    Reload();
+  }
 
   // Writes the inventory and its display order back.
   void Commit() {
@@ -202,22 +226,58 @@ class LiveHost final : public Host {
   }
 
   Framework::MenuRow& MenuItem(int row) override {
-    return Framework::LiveMenuRow(row);
+    return Route(
+        [row](Framework::Context& ctx) -> Framework::MenuRow& {
+          return Framework::MenuItem(ctx, row);
+        },
+        [row]() -> Framework::MenuRow& { return Framework::LiveMenuRow(row); });
   }
   Framework::MenuRow& SetMenuItem(const Framework::RowPlacement& placement,
                                   std::span<const std::uint8_t> text) override {
-    return Framework::SetLiveMenuItemText(placement, text);
+    return Route(
+        [&](Framework::Context& ctx) -> Framework::MenuRow& {
+          return Framework::SetMenuItemText(ctx, placement, text);
+        },
+        [&]() -> Framework::MenuRow& {
+          return Framework::SetLiveMenuItemText(placement, text);
+        });
   }
-  bool RowsIdle() override { return Framework::AreLiveMenuRowsIdle() != 0; }
+  bool RowsIdle() override {
+    return Route(
+        [](Framework::Context& ctx) { return Framework::AreMenuRowsIdle(ctx); },
+        [] { return Framework::AreLiveMenuRowsIdle() != 0; });
+  }
   void ClearMenuExcept(int row) override {
-    Framework::ClearLiveMenuExcept(row);
+    Route(
+        [row](Framework::Context& ctx) {
+          Framework::ClearMenuExcept(ctx, row);
+        },
+        [row] { Framework::ClearLiveMenuExcept(row); });
   }
-  void FlyOutRowLeft(int row) override { Framework::FlyOutLiveRowLeft(row); }
-  void FlyOutRowRight(int row) override { Framework::FlyOutLiveRowRight(row); }
+  void FlyOutRowLeft(int row) override {
+    Route(
+        [row](Framework::Context& ctx) { Framework::FlyOutRowLeft(ctx, row); },
+        [row] { Framework::FlyOutLiveRowLeft(row); });
+  }
+  void FlyOutRowRight(int row) override {
+    Route(
+        [row](Framework::Context& ctx) { Framework::FlyOutRowRight(ctx, row); },
+        [row] { Framework::FlyOutLiveRowRight(row); });
+  }
   void FlyOutRowsAndHoistSelection(int row, int offset) override {
-    Framework::FlyOutLiveRowsAndHoistSelection(row, offset);
+    Route(
+        [row, offset](Framework::Context& ctx) {
+          Framework::FlyOutRowsAndHoistSelection(ctx, row, offset);
+        },
+        [row, offset] {
+          Framework::FlyOutLiveRowsAndHoistSelection(row, offset);
+        });
   }
-  void DeactivateRow(int row) override { Framework::DeactivateLiveRow(row); }
+  void DeactivateRow(int row) override {
+    Route(
+        [row](Framework::Context& ctx) { Framework::DeactivateRow(ctx, row); },
+        [row] { Framework::DeactivateLiveRow(row); });
+  }
   void CreateMenuRows(int row_info, std::span<const Framework::RowText> texts,
                       std::span<const std::int32_t> row_types) override {
     if (row_types.size() != texts.size()) {
@@ -239,17 +299,44 @@ class LiveHost final : public Host {
       }
     }
     std::vector<int> types(row_types.begin(), row_types.end());
-    Framework::CreateLiveMenuRows(static_cast<int>(texts.size()), row_info,
-                                  pointers.data(), types.data());
+    Route(
+        [&](Framework::Context& ctx) {
+          Framework::CreateMenuRows(ctx, static_cast<int>(texts.size()),
+                                    row_info, RowTexts(pointers), row_types);
+        },
+        [&] {
+          Framework::CreateLiveMenuRows(static_cast<int>(texts.size()),
+                                        row_info, pointers.data(),
+                                        types.data());
+        });
   }
-  int SelectedRow() override { return Framework::LiveSelectedRow(); }
-  int HighlightedRow() override { return Framework::LiveHighlightedRow(); }
+  int SelectedRow() override {
+    return Route(
+        [](Framework::Context& ctx) { return Framework::GetSelectedRow(ctx); },
+        [] { return Framework::LiveSelectedRow(); });
+  }
+  int HighlightedRow() override {
+    return Route(
+        [](Framework::Context& ctx) { return Framework::HighlightedRow(ctx); },
+        [] { return Framework::LiveHighlightedRow(); });
+  }
   int DrawCursor(int step, std::uint32_t position) override {
-    return Framework::DrawLiveCursor(static_cast<std::uint32_t>(step),
-                                     static_cast<int>(position));
+    return Route(
+        [=](Framework::Context& ctx) {
+          return Framework::DrawCursor(ctx, static_cast<std::uint32_t>(step),
+                                       position);
+        },
+        [=] {
+          return Framework::DrawLiveCursor(static_cast<std::uint32_t>(step),
+                                           static_cast<int>(position));
+        });
   }
   int DrawMainMenuCursor(int step, int position) override {
-    return Framework::DrawLiveMainMenuCursor(step, position);
+    return Route(
+        [=](Framework::Context& ctx) {
+          return Framework::DrawMainMenuCursor(ctx, step, position);
+        },
+        [=] { return Framework::DrawLiveMainMenuCursor(step, position); });
   }
   void DrawConfirmationText(std::uint32_t position,
                             std::uint32_t color) override {
@@ -263,15 +350,34 @@ class LiveHost final : public Host {
                                      static_cast<int>(color), chain);
   }
   void SetMenuCommandLabel() override {
-    Framework::SetLiveCommandLabel(Framework::MenuCommand::kMenu);
+    Route(
+        [](Framework::Context& ctx) {
+          Framework::SetCommandLabel(ctx, Framework::MenuCommand::kMenu);
+        },
+        [] { Framework::SetLiveCommandLabel(Framework::MenuCommand::kMenu); });
   }
   void SetBackgroundPriority(int ot_offset, int brightness) override {
-    Framework::SetLiveBackgroundPriority(ot_offset, brightness);
+    Route(
+        [=](Framework::Context& ctx) {
+          Framework::SetBackgroundPriority(ctx, ot_offset, brightness);
+        },
+        [=] { Framework::SetLiveBackgroundPriority(ot_offset, brightness); });
   }
   void SetCursorColor(int color) override {
+    if (framework_ != nullptr) {
+      framework_->state.main_menu.cursor_color =
+          static_cast<std::uint8_t>(color);
+      return;
+    }
     VS::Menu::Framework::cursorColor = static_cast<char>(color);
   }
-  int ItemsListRow() override { return VS::Menu::Framework::itemsListRow; }
+  // _itemsListRow is a signed byte.
+  int ItemsListRow() override {
+    if (framework_ != nullptr) {
+      return static_cast<char>(framework_->state.main_menu.items_list_row);
+    }
+    return VS::Menu::Framework::itemsListRow;
+  }
   std::span<std::int32_t> RowTypes() override {
     if (VS::Menu::Framework::rowTypeBuf == nullptr) {
       return {};
@@ -295,10 +401,16 @@ class LiveHost final : public Host {
         static_cast<InformationHeader>(header));
   }
   void InitializeInformationBox() override {
-    Framework::InitializeLiveInformationBox();
+    Route(
+        [](Framework::Context& ctx) {
+          Framework::InitializeInformationBox(ctx);
+        },
+        [] { Framework::InitializeLiveInformationBox(); });
   }
   void DismissInformationBox() override {
-    Framework::DismissLiveInformationBox();
+    Route(
+        [](Framework::Context& ctx) { Framework::DismissInformationBox(ctx); },
+        [] { Framework::DismissLiveInformationBox(); });
   }
   void CloseInformationTextBox() override {
     textBoxes[kInformationTextBox].state = 0;
@@ -306,74 +418,90 @@ class LiveHost final : public Host {
   void SetInformationMessage(std::span<const std::uint8_t> text) override {
     TrustedText copy{};
     CopyTrusted(copy, text);
-    Framework::SetLiveInformationMessage(copy.data());
+    Route(
+        [&](Framework::Context& ctx) {
+          Framework::SetInformationMessage(
+              ctx, std::span<const std::uint8_t>(
+                       reinterpret_cast<const std::uint8_t*>(copy.data()),
+                       copy.size()));
+        },
+        [&] { Framework::SetLiveInformationMessage(copy.data()); });
   }
   void UpdateInformationVisibility(int row, int state) override {
-    Framework::UpdateLiveInformationVisibility(row, state);
+    Route(
+        [=](Framework::Context& ctx) {
+          Framework::UpdateInformationVisibility(ctx, row, state);
+        },
+        [=] { Framework::UpdateLiveInformationVisibility(row, state); });
   }
 
   void ReturnFromSetup(int return_state) override {
-    VS::Menu::Framework::menuState.control.current_menu =
-        VS::Menu::Framework::menuState.control.return_state;
-    VS::Menu::Framework::menuState.control.return_state =
-        static_cast<std::uint8_t>(return_state);
-    VS::Menu::Framework::actionRestrictions &= ~kWorkshopRestriction;
+    Framework::MenuControl& control = Control();
+    control.current_menu = control.return_state;
+    control.return_state = static_cast<std::uint8_t>(return_state);
+    if (framework_ != nullptr) {
+      framework_->state.action_restrictions &= ~kWorkshopRestriction;
+    } else {
+      VS::Menu::Framework::actionRestrictions &= ~kWorkshopRestriction;
+    }
   }
   void OpenMenu(int menu) override {
-    VS::Menu::Framework::menuState.control.current_menu =
-        static_cast<std::uint8_t>(menu);
+    Control().current_menu = static_cast<std::uint8_t>(menu);
   }
 
-  void ResetEquipmentStats() override { Framework::ResetLiveEquipmentStats(); }
+  void ResetEquipmentStats() override {
+    Call(Framework::ResetLiveEquipmentStats);
+  }
   void SetWeaponStats(int weapon) override {
     Commit();
-    Framework::SetLiveWeaponStats(weapon);
+    Call(Framework::SetLiveWeaponStats, weapon);
   }
   void SetBladeStats(int blade) override {
     Commit();
-    Framework::SetLiveBladeStats(blade);
+    Call(Framework::SetLiveBladeStats, blade);
   }
   void SetGripStats(int grip) override {
     Commit();
-    Framework::SetLiveGripStats(grip);
+    Call(Framework::SetLiveGripStats, grip);
   }
   void SetShieldStats(int shield) override {
     Commit();
-    Framework::SetLiveShieldStats(shield);
+    Call(Framework::SetLiveShieldStats, shield);
   }
   void SetArmorStats(int armor) override {
     Commit();
-    Framework::SetLiveArmorStats(armor);
+    Call(Framework::SetLiveArmorStats, armor);
   }
   void SetGemStats(int gem) override {
     Commit();
-    Framework::SetLiveGemStats(gem);
+    Call(Framework::SetLiveGemStats, gem);
   }
   void SetEnabledStatPages(int pages) override {
-    Framework::SetLiveEnabledStatPages(pages);
+    Call(Framework::SetLiveEnabledStatPages, pages);
   }
   void UpdateEquipmentStatPages(int command) override {
-    Framework::UpdateLiveEquipmentStatPages(command);
+    Call(Framework::UpdateLiveEquipmentStatPages, command);
   }
   // NOLINTNEXTLINE(bugprone-easily-swappable-parameters): the original order.
   void SetRangeAndRisk(int range, int risk, int unused, int shown) override {
-    Framework::SetLiveRangeAndRisk(range, risk, unused, shown);
+    Call(Framework::SetLiveRangeAndRisk, range, risk, unused, shown);
   }
   // NOLINTNEXTLINE(bugprone-easily-swappable-parameters): the original order.
   void SetPrimaryStats(int strength, int intelligence, int agility,
                        int shown) override {
-    Framework::SetLivePrimaryStats(strength, intelligence, agility, shown);
+    Call(Framework::SetLivePrimaryStats, strength, intelligence, agility,
+         shown);
   }
   void UpdatePrimaryStatPanel(int command) override {
-    Framework::UpdateLivePrimaryStatPanel(command);
+    Call(Framework::UpdateLivePrimaryStatPanel, command);
   }
   // NOLINTNEXTLINE(bugprone-easily-swappable-parameters): the original order.
   void SetDpPp(int current_dp, int max_dp, int current_pp,
                int max_pp) override {
-    Framework::SetLiveDpPp(current_dp, max_dp, current_pp, max_pp);
+    Call(Framework::SetLiveDpPp, current_dp, max_dp, current_pp, max_pp);
   }
   void UpdateDpPpBars(int flags) override {
-    Framework::UpdateLiveDpPpBars(flags);
+    Call(Framework::UpdateLiveDpPpBars, flags);
   }
   void SetEquipmentSubtype(int subtype) override {
     VS::Menu::Framework::equipmentSubtype = static_cast<char>(subtype);
@@ -526,7 +654,30 @@ class LiveHost final : public Host {
     indices_ = VS::Items::inventoryIndices;
   }
 
+  Framework::MenuControl& Control() {
+    return framework_ != nullptr ? framework_->state.control
+                                 : VS::Menu::Framework::menuState.control;
+  }
+
+  template <typename Typed, typename Live>
+  auto Route(Typed&& typed, Live&& live) -> std::invoke_result_t<Live> {
+    if (framework_ == nullptr) {
+      return std::invoke(std::forward<Live>(live));
+    }
+    return std::invoke(std::forward<Typed>(typed), *framework_);
+  }
+
+  // A call into code that re-enters the framework's Live entries.
+  template <typename Function, typename... Arguments>
+  auto Call(Function&& function, Arguments&&... arguments)
+      -> std::invoke_result_t<Function, Arguments...> {
+    const Framework::LiveCallOut call_out(framework_);
+    return std::invoke(std::forward<Function>(function),
+                       std::forward<Arguments>(arguments)...);
+  }
+
   RecipeStore& recipes_;
+  Framework::Context* framework_;
   Items::InventoryContents inventory_{};
   Items::InventoryIndices indices_{};
   Framework::LiveItemRowsHost rows_;
@@ -578,8 +729,9 @@ void LiveHost::ReleaseRecipeRequest() {
 }
 
 template <typename Call>
-int RunWithLiveHost(Session& session, const Call& call) {
-  LiveHost host(session.recipes);
+int RunWithLiveHost(Session& session, Framework::Context* framework,
+                    const Call& call) {
+  LiveHost host(session.recipes, framework);
   Context ctx{.state = session.state, .host = host};
   const int result = call(ctx);
   host.Commit();
@@ -595,11 +747,17 @@ Session::~Session() {
 
 // decomp: MENUC.PRG vs_menuC_exec (src/MENU/MENUC.PRG/168.c:4554)
 int UpdateLiveSetup(Session& session, std::uint8_t& step) {
-  return RunWithLiveHost(session,
+  return RunWithLiveHost(session, nullptr,
+                         [&step](Context& ctx) { return Update(ctx, step); });
+}
+
+int UpdateLiveOwnedSetup(Framework::Context& framework, Session& session,
+                         std::uint8_t& step) {
+  return RunWithLiveHost(session, &framework,
                          [&step](Context& ctx) { return Update(ctx, step); });
 }
 
 int RunLiveSetup(Session& session, const std::function<int(Context&)>& call) {
-  return RunWithLiveHost(session, call);
+  return RunWithLiveHost(session, nullptr, call);
 }
 }  // namespace VS::Menu::Setup

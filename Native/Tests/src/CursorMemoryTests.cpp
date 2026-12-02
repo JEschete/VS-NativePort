@@ -1238,6 +1238,32 @@ TEST_CASE("A completed MENUC load replaces the framework workshop session",
   CHECK(fresh->state.item_list.cursor == 0);
 }
 
+// The workshop runs on the framework State, so leaving it must reach the
+// State rather than the legacy bytes the State is stored over after the frame.
+TEST_CASE("The framework workshop session returns through the State",
+          "[menu][workshop][menu-setup][setup-owner]") {
+  constexpr std::uint8_t kLeave = 11;
+  constexpr std::uint8_t kCaller = 5;
+  constexpr int kOtherRestriction = 1;
+  constexpr int kWorkshopRestriction = 0x200;
+  SetupOwnerFixture fixture;
+  static_cast<void>(fixture.EnterStaged());
+  equipment_detail_tests::ValueRestore<VS::Menu::Framework::MenuControl>
+      control{VS::Menu::Framework::menuState.control};
+  equipment_detail_tests::ValueRestore<int> restrictions{
+      VS::Menu::Framework::actionRestrictions};
+  VS::Menu::Framework::menuState.control.current_menu =
+      SetupOwnerFixture::kStateIndex;
+  VS::Menu::Framework::menuState.control.return_state = kCaller;
+  VS::Menu::Framework::actionRestrictions =
+      kWorkshopRestriction | kOtherRestriction;
+  REQUIRE(fixture.Frame(kLeave) == 0);
+  CHECK(VS::Menu::Framework::menuState.control.current_menu == kCaller);
+  CHECK(VS::Menu::Framework::menuState.control.return_state == 1);
+  CHECK(VS::Menu::Framework::actionRestrictions == kOtherRestriction);
+  CHECK(VS::Menu::Framework::LiveSetupSession() != nullptr);
+}
+
 TEST_CASE("Equipment management obeys progression tarnish and action gates",
           "[menu][equipment][restrictions]") {
   const int intro = GENERATE(0, 1, 2, 3, 4);

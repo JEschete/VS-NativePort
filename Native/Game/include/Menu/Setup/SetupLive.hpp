@@ -45,6 +45,12 @@ struct Session {
 
 // MENUC.PRG vs_menuC_exec (168.c:4550) over `session`.
 int UpdateLiveSetup(Session& session, std::uint8_t& step);
+// UpdateLiveSetup on the framework's `framework` context: the menu rows, the
+// information box, the cursor and the menu control run on its State, and each
+// call into copied code that reads the live variables opens a
+// Framework::LiveCallOut.
+int UpdateLiveOwnedSetup(Framework::Context& framework, Session& session,
+                         std::uint8_t& step);
 // Runs `call` over `session` and the live host, as UpdateLiveSetup runs the
 // menu (tests and tools).
 int RunLiveSetup(Session& session, const std::function<int(Context&)>& call);
