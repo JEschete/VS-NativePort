@@ -6,6 +6,7 @@
 
 #include "Input/ControllerLiveState.hpp"
 #include "Menu/Framework/EquipmentDetails.hpp"
+#include "Menu/Framework/Framework.hpp"
 #include "Menu/Framework/FrameworkLiveState.hpp"
 #include "Menu/Framework/ItemRowsLive.hpp"
 #include "Menu/Framework/ItemRowsLiveState.hpp"
@@ -13,26 +14,30 @@
 #include "Menu/Inventory/EquipmentDetailControllers.hpp"
 
 namespace VS::Menu::Inventory {
+// A detail controller's world on its screen's framework context.
 template <typename World>
 class LiveDetailWorld : public World {
  public:
   std::int32_t RowsReady() override {
     require_rows_();
-    return Framework::AreLiveMenuRowsIdle();
+    return Framework::AreMenuRowsIdle(framework_) ? 1 : 0;
   }
   std::uint32_t PressedButtons() override { return VS::Input::buttonsPressed; }
   void BeginTransition(DetailRowId row) override {
-    BeginLiveDetailsTransition(row.index);
+    BeginOwnedDetailsTransition(framework_, row.index);
   }
   void InitializeLayout(DetailRowId row, DetailStatPages pages) override {
-    InitializeLiveDetailsLayout(row.index, static_cast<int>(pages));
+    InitializeOwnedDetailsLayout(framework_, row.index,
+                                 static_cast<int>(pages));
   }
 
  protected:
-  explicit LiveDetailWorld(void (*require_rows)())
-      : require_rows_(require_rows) {}
+  LiveDetailWorld(Framework::Context& framework, void (*require_rows)())
+      : framework_(framework), require_rows_(require_rows) {}
+  [[nodiscard]] Framework::Context& FrameworkContext() { return framework_; }
 
  private:
+  Framework::Context& framework_;
   void (*require_rows_)();
 };
 

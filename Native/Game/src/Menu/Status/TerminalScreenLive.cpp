@@ -96,7 +96,13 @@ class ScreenHost final : public HostBase<StatusTerminalHost> {
       return false;
     }
     const auto refused = RefusedLiveLimbControllerCount();
-    Invoke([] { LiveShowSelectedLimbCondition(); });
+    if (framework_context != nullptr) {
+      OnContext([](Framework::Context& context) {
+        ShowOwnedSelectedLimbCondition(context);
+      });
+    } else {
+      Invoke([] { LiveShowSelectedLimbCondition(); });
+    }
     return RefusedLiveLimbControllerCount() == refused;
   }
   bool Defense() override {
@@ -125,9 +131,16 @@ class ScreenHost final : public HostBase<StatusTerminalHost> {
       return std::nullopt;
     }
     const auto refused = RefusedLiveLimbControllerCount();
-    const int result = Invoke([=] {
-      return LiveNavigateStatusEffects(target, static_cast<int>(selection));
-    });
+    const int result =
+        framework_context != nullptr
+            ? OnContext([=](Framework::Context& context) {
+                return NavigateOwnedStatusEffects(context, target,
+                                                  static_cast<int>(selection));
+              })
+            : Invoke([=] {
+                return LiveNavigateStatusEffects(target,
+                                                 static_cast<int>(selection));
+              });
     return RefusedLiveLimbControllerCount() == refused
                ? std::optional<int>{result}
                : std::nullopt;

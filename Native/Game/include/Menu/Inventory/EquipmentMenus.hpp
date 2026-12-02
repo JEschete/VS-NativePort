@@ -243,6 +243,17 @@ class EquipmentMenusHost {
 using EquipmentMenuHandler = int (*)(int);
 using EquipmentMenuHandlers = std::array<EquipmentMenuHandler, kEquipmentMenus>;
 
+// The slot menu a top-menu row opens and the argument it is called with: row
+// 1 opens the weapon menu, 2 the shield's, 3-7 the armor's (part 1-5) and 8
+// the accessory's; 0 keeps `current` with argument 0. nullopt for a row
+// outside 0..8 or a menu outside the handler table.
+struct EquipmentMenuRoute {
+  std::uint8_t menu = 0;
+  std::int32_t argument = 0;
+};
+[[nodiscard]] std::optional<EquipmentMenuRoute> RouteEquipmentMenu(
+    std::uint8_t current, std::int32_t row);
+
 // decomp: MENU3.PRG dispatchEquipMenu (src/MENU/MENU3.PRG/16C.c:1023; was
 // _dispatchEquipMenu) Row 1 opens the weapon menu, 2 the shield's, 3-7 the
 // armor's (part 1-5) and 8 the accessory's; 0 updates the open one through

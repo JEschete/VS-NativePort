@@ -333,10 +333,13 @@ struct RoomDrawingState {
   return 0;
 }
 
+void DrawLabelsWith(Framework::Context* context);
+
 class LiveVisitedRoomsHost final : public VisitedRoomsHost {
  public:
-  LiveVisitedRoomsHost(std::span<const std::byte> scene, RoomDrawingState state)
-      : scene_(scene), state_(state) {}
+  LiveVisitedRoomsHost(std::span<const std::byte> scene, RoomDrawingState state,
+                       Framework::Context* context)
+      : scene_(scene), state_(state), context_(context) {}
 
   ScreenOffset GetScreenOffset() override {
     const VS::Render::ScreenOffset offset =
@@ -367,15 +370,17 @@ class LiveVisitedRoomsHost final : public VisitedRoomsHost {
                                     state_));
   }
 
-  void DrawLabels() override { LiveDrawLabels(); }
+  void DrawLabels() override { DrawLabelsWith(context_); }
 
  private:
   std::span<const std::byte> scene_;
   RoomDrawingState state_;
+  Framework::Context* context_;
 };
 
 void DrawVisitedScene(Field::MapScene* scene, std::int32_t geometry_x,
-                      std::int32_t geometry_y, RoomDrawingState state) {
+                      std::int32_t geometry_y, RoomDrawingState state,
+                      Framework::Context* context = nullptr) {
   constexpr std::string_view kCall = "DrawVisitedRooms";
   const auto bytes = SceneBytes(scene);
   if (!bytes || bytes->size() < kWordBytes) {
@@ -401,22 +406,44 @@ void DrawVisitedScene(Field::MapScene* scene, std::int32_t geometry_x,
                      .zone_id = record.zone_id,
                      .map_id = record.map_id};
   }
-  LiveVisitedRoomsHost host(*bytes, state);
+  LiveVisitedRoomsHost host(*bytes, state, context);
   DrawVisitedRooms(host, geometry_x, geometry_y, records);
 }
 
 class LiveLabelHost final : public LabelDrainHost {
  public:
+  explicit LiveLabelHost(Framework::Context* context) : context_(context) {}
+
   void DrawDoorLabel(std::int32_t x, std::int32_t y,
                      std::int32_t door_id) override {
+    if (context_ != nullptr) {
+      LiveDrawDoorLabelContext(*context_, x, y, door_id);
+      return;
+    }
     LiveDrawDoorLabel(x, y, door_id);
   }
 
   void DrawAreaLabel(std::int32_t x, std::int32_t y,
                      std::int32_t area_id) override {
+    if (context_ != nullptr) {
+      LiveDrawConnectingAreaLabelContext(*context_, x, y, area_id);
+      return;
+    }
     LiveDrawConnectingAreaLabel(x, y, area_id);
   }
+
+ private:
+  Framework::Context* context_;
 };
+
+void DrawLabelsWith(Framework::Context* context) {
+  LiveLabelHost host(context);
+  if (!DrawLabels(host, AreaMap().menu_commands_state,
+                  AreaMap().trigger_hide_ui != 0, Labels(),
+                  AreaMap().map_label_count)) {
+    Refuse("DrawLabels", "label count past _mapLabels");
+  }
+}
 
 class LiveBackdropHost final : public BackdropHost {
  public:
@@ -583,12 +610,13 @@ void LiveDrawVisitedRooms(Field::MapScene* scene) {
                     .frame_counter = AreaMap().menu_frames_counter});
 }
 
-void LiveDrawVisitedRoomsOwned(Field::MapScene* scene,
-                               const SceneMapView& view) {
+void LiveDrawVisitedRoomsOwned(Field::MapScene* scene, const SceneMapView& view,
+                               Framework::Context* context) {
   DrawVisitedScene(scene, view.geometry_offset_x, view.geometry_offset_y,
                    {.current_room = view.current_room,
                     .scene_room = view.current_scene_room,
-                    .frame_counter = view.menu_frames});
+                    .frame_counter = view.menu_frames},
+                   context);
 }
 
 // decomp: MENU5.PRG renderRoom (src/MENU/MENU5.PRG/4D8.c:1117; was
@@ -673,14 +701,7 @@ void LiveComputeCompassCorners(int center_x, int center_y, int width,
 }
 
 // decomp: MENU5.PRG renderMapLabels (src/MENU/MENU5.PRG/4D8.c:2455).
-void LiveDrawLabels() {
-  LiveLabelHost host;
-  if (!DrawLabels(host, AreaMap().menu_commands_state,
-                  AreaMap().trigger_hide_ui != 0, Labels(),
-                  AreaMap().map_label_count)) {
-    Refuse("DrawLabels", "label count past _mapLabels");
-  }
-}
+void LiveDrawLabels() { DrawLabelsWith(nullptr); }
 
 void ResetMapDrawingLive() {
   AreaMap().legend_offset = kHiddenLegendOffset;

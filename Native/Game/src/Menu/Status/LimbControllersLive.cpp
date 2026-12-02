@@ -245,19 +245,25 @@ class LivePanel final : public LimbPanelHost {
 
 class LiveNavigation final : public StatusEffectNavigationHost {
  public:
+  explicit LiveNavigation(Framework::Context& framework)
+      : framework_(framework) {}
   void PlayChangeSound() override { Menu::PlayChangeSound(); }
   bool ShowStatusDescription(std::uint8_t effect) override {
     const auto text = IndexedText(
         statusStrings,
         static_cast<std::size_t>(menu4_status::index::kStrDown) + effect);
     if (text.empty()) return false;
-    Framework::SetLiveInformationMessageText(text);
+    Framework::SetInformationMessage(framework_, text);
     return true;
   }
   std::int32_t DrawCursor(std::uint8_t animation,
                           std::int32_t position) override {
-    return Framework::DrawLiveCursor(animation, position);
+    return Framework::DrawCursor(framework_, animation,
+                                 static_cast<std::uint32_t>(position));
   }
+
+ private:
+  Framework::Context& framework_;
 };
 
 [[nodiscard]] LimbPanelFrame PanelFrame() {
@@ -282,18 +288,20 @@ class LiveNavigation final : public StatusEffectNavigationHost {
 
 class LiveSelection final : public SelectedLimbHost {
  public:
-  explicit LiveSelection(
-      const Render::EncodedTextArguments* arguments = nullptr)
-      : arguments_(arguments) {}
+  // Without a context and arguments, it shows no information.
+  LiveSelection() = default;
+  LiveSelection(Framework::Context& framework,
+                const Render::EncodedTextArguments& arguments)
+      : framework_(&framework), arguments_(&arguments) {}
   bool ShowInformation(std::span<const std::uint8_t> text) override {
-    if (arguments_ == nullptr) return false;
+    if (framework_ == nullptr || arguments_ == nullptr) return false;
     for (std::size_t index = 0; index < 2; ++index) {
       // These views borrow immutable module tables; the legacy context does
       // not own or modify them, but its ABI still has mutable char pointers.
       VS::Battle::stringContext.strings[index] = reinterpret_cast<char*>(
           const_cast<std::uint8_t*>(arguments_->strings[index].data()));
     }
-    Framework::SetLiveInformationMessageText(text);
+    Framework::SetInformationMessage(*framework_, text);
     return true;
   }
   bool SelectLimb(std::int32_t request) override {
@@ -301,7 +309,8 @@ class LiveSelection final : public SelectedLimbHost {
   }
 
  private:
-  const Render::EncodedTextArguments* arguments_;
+  Framework::Context* framework_ = nullptr;
+  const Render::EncodedTextArguments* arguments_ = nullptr;
 };
 
 [[nodiscard]] StatusEffectNavigationFrame NavigationFrame() {
@@ -354,6 +363,14 @@ void LiveDrawStatusEffectIcons(VS::Battle::ActorStats* actor,
 // _navigateStatusModifiers).
 int LiveNavigateStatusEffects(VS::Battle::ActorStats* actor,
                               int selection_active) {
+  return Framework::WithLiveContext([&](Framework::Context& framework) {
+    return NavigateOwnedStatusEffects(framework, actor, selection_active);
+  });
+}
+
+int NavigateOwnedStatusEffects(Framework::Context& framework,
+                               VS::Battle::ActorStats* actor,
+                               int selection_active) {
   std::optional<StatusEffectTarget> target;
   if (actor != nullptr) {
     const auto slot = SlotOf(actor);
@@ -366,7 +383,7 @@ int LiveNavigateStatusEffects(VS::Battle::ActorStats* actor,
                                     Battle::LiveStatusIconFlags(actor))};
   }
   auto frame = NavigationFrame();
-  LiveNavigation host;
+  LiveNavigation host(framework);
   const auto result = NavigateStatusEffects(
       LimbState().navigation, frame, target, selection_active != 0, host);
   StoreNavigationFrame(frame);
@@ -389,6 +406,12 @@ int LiveUpdateLimbPanel(int request) {
 // decomp: renderSelectedLimbCondition (MENU4.PRG src/MENU/MENU4.PRG/120.c:2231;
 // was _renderSelectedLimbCondition).
 void LiveShowSelectedLimbCondition() {
+  Framework::WithLiveContext([](Framework::Context& framework) {
+    ShowOwnedSelectedLimbCondition(framework);
+  });
+}
+
+void ShowOwnedSelectedLimbCondition(Framework::Context& framework) {
   const auto selected = SelectedLimb();
   if (!selected) {
     Refuse("ShowSelectedLimbCondition", selected.error());
@@ -419,7 +442,7 @@ void LiveShowSelectedLimbCondition() {
     return;
   }
   Render::EncodedTextArguments arguments;
-  LiveSelection host(&arguments);
+  LiveSelection host(framework, arguments);
   const std::span output(reinterpret_cast<std::uint8_t*>(strings.data()),
                          strings.size());
   Report("ShowSelectedLimbCondition",

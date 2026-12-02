@@ -17,6 +17,7 @@
 #include "Menu/Framework/EquipmentDetails.hpp"
 #include "Menu/Framework/EquipmentDetailsLive.hpp"
 #include "Menu/Framework/EquipmentDetailsLiveState.hpp"
+#include "Menu/Framework/Framework.hpp"
 #include "Menu/Framework/FrameworkLive.hpp"
 #include "Menu/Framework/FrameworkLiveState.hpp"
 #include "Menu/Framework/ItemRows.hpp"
@@ -132,8 +133,8 @@ std::span<char> TextView(char* text, std::span<char> weapon_name = {}) {
 
 class LiveWorld final : public LiveDetailWorld<EquipmentDetailWorld> {
  public:
-  explicit LiveWorld(Category category)
-      : LiveDetailWorld(RequireRows), category_(category) {}
+  LiveWorld(Framework::Context& framework, Category category)
+      : LiveDetailWorld(framework, RequireRows), category_(category) {}
 
   InventorySlot CurrentItem(DetailPage page) override {
     const auto order = CurrentOrder();
@@ -196,26 +197,26 @@ class LiveWorld final : public LiveDetailWorld<EquipmentDetailWorld> {
     RequireRows();
     if (category_ == Category::kWeapon) {
       RequireWeaponRow(row, slot);
-      (void)Framework::CreateLiveWeaponComponentRow(row, slot.one_based,
-                                                    slide_in ? 1 : 0);
+      (void)Framework::CreateOwnedWeaponComponentRow(
+          FrameworkContext(), row, slot.one_based, slide_in ? 1 : 0);
     } else if (category_ == Category::kShield) {
       RequireShieldRow(row, slot);
-      (void)Framework::CreateLiveShieldGemRow(row, slot.one_based,
-                                              slide_in ? 1 : 0);
+      (void)Framework::CreateOwnedShieldGemRow(
+          FrameworkContext(), row, slot.one_based, slide_in ? 1 : 0);
     } else {
       Refuse("component rows requested for a component-only item");
     }
   }
   void Exit(bool clear_dp_pp) override {
-    ExitLiveDetailsView(clear_dp_pp ? 1 : 0);
+    ExitOwnedDetailsView(FrameworkContext(), clear_dp_pp ? 1 : 0);
   }
   DetailPage PollPaging(DetailPage page) override {
-    return DetailPage{
-        PollLiveDetailsPaging(static_cast<int>(category_), page.index)};
+    return DetailPage{PollOwnedDetailsPaging(
+        FrameworkContext(), static_cast<int>(category_), page.index)};
   }
   InventorySlot SelectItem(DetailPage page) override {
-    return InventorySlot{static_cast<std::uint8_t>(
-        SelectLiveDetailsItem(static_cast<int>(category_), page.index))};
+    return InventorySlot{static_cast<std::uint8_t>(SelectOwnedDetailsItem(
+        FrameworkContext(), static_cast<int>(category_), page.index))};
   }
   DetailRowView FormatItem(InventorySlot slot) override {
     std::array<char*, 2> text{};
@@ -268,8 +269,10 @@ class LiveWorld final : public LiveDetailWorld<EquipmentDetailWorld> {
       Refuse("equipment selection row outside its menu workspace");
     }
     std::array<char*, 2> legacy_text{text.name.data(), text.description.data()};
-    Framework::UpdateLiveItemDetailsSelection(row.index, legacy_text.data(),
-                                              text.row_type, page.index);
+    Framework::UpdateItemDetailsSelection(
+        FrameworkContext(), row.index,
+        Framework::LegacyRowTexts(legacy_text.data(), 1).front(), text.row_type,
+        page.index);
   }
   std::uint8_t GripGemSlots(InventorySlot slot) override {
     return Referenced(VS::Items::inventory.grips, slot.one_based).gem_slots;
@@ -281,7 +284,8 @@ class LiveWorld final : public LiveDetailWorld<EquipmentDetailWorld> {
         VS::Render::FrameScratchpad().overlay_ordering_table == nullptr) {
       Refuse("missing current equipment presentation frame");
     }
-    Framework::DrawLiveRowIcon(kGemCountIcon, kGemIconX, kGemIconY);
+    Framework::DrawRowIcon(FrameworkContext(), kGemCountIcon, kGemIconX,
+                           kGemIconY);
     Render::DrawLiveCompactText(
         gemCountText.data(),
         static_cast<int>(Framework::PackXy(kGemTextX, kGemTextY)), nullptr);
@@ -339,25 +343,49 @@ class LiveWorld final : public LiveDetailWorld<EquipmentDetailWorld> {
 
 // decomp: weaponStatusView (src/MENU/items1.h:103-190; was _weaponStatusView).
 int UpdateLiveWeaponDetails(int item_info) {
-  LiveWorld world(Category::kWeapon);
+  return Framework::WithLiveContext([item_info](Framework::Context& framework) {
+    return UpdateOwnedWeaponDetails(framework, item_info);
+  });
+}
+
+int UpdateOwnedWeaponDetails(Framework::Context& framework, int item_info) {
+  LiveWorld world(framework, Category::kWeapon);
   return UpdateWeaponDetails(detailStates[0], world, Selection(item_info));
 }
 
 // decomp: bladeStatusView (src/MENU/items1.h:200-270; was _bladeStatusView).
 int UpdateLiveBladeDetails(int item_info) {
-  LiveWorld world(Category::kBlade);
+  return Framework::WithLiveContext([item_info](Framework::Context& framework) {
+    return UpdateOwnedBladeDetails(framework, item_info);
+  });
+}
+
+int UpdateOwnedBladeDetails(Framework::Context& framework, int item_info) {
+  LiveWorld world(framework, Category::kBlade);
   return UpdateBladeDetails(detailStates[1], world, Selection(item_info));
 }
 
 // decomp: gripStatusView (src/MENU/items1.h:280-360; was _gripStatusView).
 int UpdateLiveGripDetails(int item_info) {
-  LiveWorld world(Category::kGrip);
+  return Framework::WithLiveContext([item_info](Framework::Context& framework) {
+    return UpdateOwnedGripDetails(framework, item_info);
+  });
+}
+
+int UpdateOwnedGripDetails(Framework::Context& framework, int item_info) {
+  LiveWorld world(framework, Category::kGrip);
   return UpdateGripDetails(detailStates[2], world, Selection(item_info));
 }
 
 // decomp: shieldStatusView (src/MENU/items1.h:370-459; was _shieldStatusView).
 int UpdateLiveShieldDetails(int item_info) {
-  LiveWorld world(Category::kShield);
+  return Framework::WithLiveContext([item_info](Framework::Context& framework) {
+    return UpdateOwnedShieldDetails(framework, item_info);
+  });
+}
+
+int UpdateOwnedShieldDetails(Framework::Context& framework, int item_info) {
+  LiveWorld world(framework, Category::kShield);
   return UpdateShieldDetails(detailStates[kShieldControllerIndex], world,
                              Selection(item_info));
 }

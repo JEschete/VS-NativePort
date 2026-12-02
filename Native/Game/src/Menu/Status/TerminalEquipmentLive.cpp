@@ -266,12 +266,18 @@ class EquipmentHost final : public HostBase<EquipmentTerminalHost> {
         !ItemText()) {
       return {};
     }
-    const char* text = Invoke([=] {
+    const char* text = Invoke([=, this] {
       if (equipment == kWeapon) {
-        return SelectLiveWeaponComponent(component, &actor->weapon);
+        return framework_context != nullptr
+                   ? SelectOwnedWeaponComponent(*framework_context, component,
+                                                &actor->weapon)
+                   : SelectLiveWeaponComponent(component, &actor->weapon);
       }
       if (equipment == kShield) {
-        return SelectLiveShieldComponent(component, &actor->shield);
+        return framework_context != nullptr
+                   ? SelectOwnedShieldComponent(*framework_context, component,
+                                                &actor->shield)
+                   : SelectLiveShieldComponent(component, &actor->shield);
       }
       if (equipment - kFirstArmor < LimbRows(*actor)) {
         return LiveArmorDescription(

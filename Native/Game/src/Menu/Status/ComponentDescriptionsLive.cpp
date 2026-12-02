@@ -24,6 +24,8 @@ void Refuse(std::string_view message) {
 
 class LiveComponentDisplay final : public ComponentDisplay {
  public:
+  explicit LiveComponentDisplay(Framework::Context& framework)
+      : framework_(framework) {}
   void ShowBladeStats(const Items::WeaponLoadout& weapon) override {
     Framework::PopulateLiveBladeStats(&weapon);
   }
@@ -38,13 +40,16 @@ class LiveComponentDisplay final : public ComponentDisplay {
   }
   void ClearComponentStats() override { Framework::ResetLiveEquipmentStats(); }
   bool SelectRow(int row) override {
-    if (VS::Menu::Framework::SessionWorkspace().rows.empty() || row < 0 ||
+    if (framework_.host.Rows().empty() || row < 0 ||
         static_cast<std::size_t>(row) >= Framework::kRowCount) {
       return false;
     }
-    Framework::LiveMenuRow(row).selected = 1;
+    Framework::MenuItem(framework_, row).selected = 1;
     return true;
   }
+
+ private:
+  Framework::Context& framework_;
 };
 
 char* Resolve(ComponentDescription description,
@@ -96,12 +101,19 @@ void CopyLiveGemDescription(VS::Items::EquipmentPart* gem, char* menu_text[],
 // decomp: drawWeaponInfoRow (src/MENU/MENU4.PRG/120.c:297; was
 // _drawWeaponInfoRow)
 char* SelectLiveWeaponComponent(int row, VS::Items::WeaponLoadout* weapon) {
+  return Framework::WithLiveContext([&](Framework::Context& framework) {
+    return SelectOwnedWeaponComponent(framework, row, weapon);
+  });
+}
+
+char* SelectOwnedWeaponComponent(Framework::Context& framework, int row,
+                                 VS::Items::WeaponLoadout* weapon) {
   if (weapon == nullptr) {
     Refuse("status component: missing weapon");
     return nullptr;
   }
-  Framework::LiveItemRowsHost host;
-  LiveComponentDisplay display;
+  Framework::LiveItemRowsHost host(&framework);
+  LiveComponentDisplay display(framework);
   ComponentContext context{host, host.StringBuffer(), display};
   return Resolve(SelectWeaponComponent(context, row, *weapon), host);
 }
@@ -109,12 +121,19 @@ char* SelectLiveWeaponComponent(int row, VS::Items::WeaponLoadout* weapon) {
 // decomp: drawShieldInfoRow (src/MENU/MENU4.PRG/120.c:343; was
 // _drawShieldInfoRow)
 char* SelectLiveShieldComponent(int row, VS::Items::ShieldLoadout* shield) {
+  return Framework::WithLiveContext([&](Framework::Context& framework) {
+    return SelectOwnedShieldComponent(framework, row, shield);
+  });
+}
+
+char* SelectOwnedShieldComponent(Framework::Context& framework, int row,
+                                 VS::Items::ShieldLoadout* shield) {
   if (shield == nullptr) {
     Refuse("status component: missing shield");
     return nullptr;
   }
-  Framework::LiveItemRowsHost host;
-  LiveComponentDisplay display;
+  Framework::LiveItemRowsHost host(&framework);
+  LiveComponentDisplay display(framework);
   ComponentContext context{host, host.StringBuffer(), display};
   return Resolve(SelectShieldComponent(context, row, *shield), host);
 }

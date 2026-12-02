@@ -2,6 +2,10 @@
 
 #include <cstdint>
 
+namespace VS::Menu::Framework {
+struct Context;
+}  // namespace VS::Menu::Framework
+
 // Binds the item list rows (ItemListRows.hpp) to the inventory, its display
 // order, the misc action map, the battle action table, the menu rows and the
 // caller's heap row buffers, keeping the original call shapes. Invalid
@@ -26,6 +30,7 @@ int LiveBuildLootItemRows(int item_category, char* menu_text[], int row_types[],
 // decomp: MENU3.PRG restoreItemMenu (src/MENU/items2.h:180; was
 // _restoreItemMenu).
 void LiveRestoreItemRows(int item_category);
+void RestoreOwnedItemRows(Framework::Context& framework, int item_category);
 // Refusals since start-up.
 [[nodiscard]] std::uint64_t ItemListRowsLiveRefusalCount() noexcept;
 }  // namespace VS::Menu::Inventory

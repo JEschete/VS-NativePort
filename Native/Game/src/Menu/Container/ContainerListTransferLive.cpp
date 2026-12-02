@@ -452,7 +452,8 @@ class LiveTransferWorld final : public TransferWorld {
     workspace_ = nullptr;
   }
   void RestoreItemRows(Category category) override {
-    Call(RestoreLiveItemRows, static_cast<int>(category));
+    Either(RestoreOwnedItemRows, RestoreLiveItemRows,
+           static_cast<int>(category));
   }
   void SetMenuItem(const MenuItemPlacement& placement) override {
     char* const text = MenuTextPointer(placement.text);
@@ -612,16 +613,18 @@ class LiveTransferWorld final : public TransferWorld {
     return Call(Framework::UnloadLiveItemTextWhenReady) != 0;
   }
   std::int32_t UpdateItemDetails(std::int32_t selection) override {
-    return Call(UpdateLiveItemDetails, selection);
+    return Either(UpdateOwnedItemDetailDispatch, UpdateLiveItemDetails,
+                  selection);
   }
   std::int32_t UpdateTransferConfirmation(std::int32_t initialize) override {
-    return Call(UpdateLiveTransferConfirmation, initialize);
+    return Either(UpdateOwnedTransferConfirmation,
+                  UpdateLiveTransferConfirmation, initialize);
   }
   std::int32_t UpdateDiscardMenu(std::int32_t selection) override {
-    return Call(UpdateLiveDiscardMenu, selection);
+    return Either(UpdateOwnedDiscardMenu, UpdateLiveDiscardMenu, selection);
   }
   std::int32_t UpdateSortMenu(std::int32_t selection) override {
-    return Call(UpdateLiveSortMenu, selection);
+    return Either(UpdateOwnedSortMenu, UpdateLiveSortMenu, selection);
   }
   std::int32_t UpdateItemList(std::int32_t direction) override {
     return container::UpdateItemList(direction, owned_.item_list, *this);
@@ -657,9 +660,12 @@ class LiveTransferWorld final : public TransferWorld {
         },
         [&] { return Framework::DrawLiveCursor(animation, position); }));
   }
-  void DrawStorageCapacities() override { Call(DrawLiveStorageCapacities); }
+  void DrawStorageCapacities() override {
+    Either(DrawOwnedStorageCapacities, DrawLiveStorageCapacities);
+  }
   void DrawCategoryIcons(std::uint8_t step, std::uint8_t phase) override {
-    Call(DrawLiveCategoryIcons, step, phase);
+    Either(DrawOwnedCategoryIcons, DrawLiveCategoryIcons, int{step},
+           int{phase});
   }
   void DrawButtonPromptBackground(std::int32_t x, std::int32_t y,
                                   std::int32_t width,
@@ -685,7 +691,7 @@ class LiveTransferWorld final : public TransferWorld {
   }
   void DrawCapacityCount(std::int32_t limit, std::int32_t xy,
                          std::int32_t count) override {
-    Call(DrawLiveCapacityCount, limit, xy, count);
+    Either(DrawOwnedCapacityCount, DrawLiveCapacityCount, limit, xy, count);
   }
 
  private:
@@ -707,6 +713,17 @@ class LiveTransferWorld final : public TransferWorld {
   auto Route(Typed&& typed, Live&& live) -> std::invoke_result_t<Live> {
     if (framework_ == nullptr) return std::invoke(std::forward<Live>(live));
     return std::invoke(std::forward<Typed>(typed), *framework_);
+  }
+
+  // `live(arguments...)` without a framework context, otherwise
+  // `owned(context, arguments...)`.
+  template <typename Owned, typename Live, typename... Arguments>
+  auto Either(Owned&& owned, Live&& live, Arguments... arguments)
+      -> std::invoke_result_t<Live, Arguments...> {
+    if (framework_ == nullptr) {
+      return std::invoke(std::forward<Live>(live), arguments...);
+    }
+    return std::invoke(std::forward<Owned>(owned), *framework_, arguments...);
   }
 
   // A call into copied MENUD code.

@@ -176,22 +176,29 @@ class LiveItemRowsWorld final : public ItemRowsWorld {
   char* text_buf_;
 };
 
+// Restores the list on a screen's framework context.
 class LiveRestoreWorld final : public ItemRowsRestoreWorld {
  public:
+  explicit LiveRestoreWorld(Framework::Context& framework)
+      : framework_(framework) {}
+
   std::uint8_t ListAnimationRow() override {
     return VS::Menu::Framework::SessionState().main_menu.items_list_row;
   }
-  void AdvanceListRows() override { Framework::UpdateLiveRowSelection(); }
+  void AdvanceListRows() override { Framework::UpdateRowSelection(framework_); }
   Framework::MenuRow* Row(std::int32_t index) override {
     if (VS::Menu::Framework::SessionWorkspace().rows.empty() || index < 0 ||
         static_cast<std::size_t>(index) >= Framework::kRowCount) {
       return nullptr;
     }
-    return &Framework::LiveMenuRow(index);
+    return &Framework::MenuItem(framework_, index);
   }
   std::span<const std::uint8_t> CursorMemory() override {
-    return Framework::LiveMenuCursorMemory();
+    return framework_.host.MenuMemory();
   }
+
+ private:
+  Framework::Context& framework_;
 };
 
 int BuildLiveRows(ItemRowsContext context, int item_category, char* menu_text[],
@@ -272,7 +279,13 @@ int LiveBuildLootItemRows(int item_category, char* menu_text[], int row_types[],
 // decomp: MENU3.PRG restoreItemMenu (src/MENU/items2.h:180; was
 // _restoreItemMenu), 80105314.
 void LiveRestoreItemRows(int item_category) {
-  LiveRestoreWorld world;
+  Framework::WithLiveContext([item_category](Framework::Context& framework) {
+    RestoreOwnedItemRows(framework, item_category);
+  });
+}
+
+void RestoreOwnedItemRows(Framework::Context& framework, int item_category) {
+  LiveRestoreWorld world(framework);
   const auto restored = RestoreItemRows(world, item_category);
   if (!restored) Refuse(Describe(restored.error()));
 }

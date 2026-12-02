@@ -146,6 +146,8 @@ class LiveRoster final : public InspectableActorRoster {
 
 class LiveActorSwitchHost final : public ActorSwitchHost {
  public:
+  explicit LiveActorSwitchHost(Framework::Context& framework)
+      : framework_(framework) {}
   void PlaySwitchSound() override { PlayOpenSound(); }
   void ShowActorName(std::int32_t slot, const ActorNameRow& row) override {
     const VS::Battle::ActorStats* const stats = StatsOf(slot);
@@ -154,7 +156,8 @@ class LiveActorSwitchHost final : public ActorSwitchHost {
       return;
     }
     const auto name = std::as_bytes(std::span(stats->name));
-    Framework::MenuRow& menu_row = Framework::SetLiveMenuItemText(
+    Framework::MenuRow& menu_row = Framework::SetMenuItemText(
+        framework_,
         {.row = row.row,
          .x = row.x,
          .y = row.y,
@@ -167,6 +170,9 @@ class LiveActorSwitchHost final : public ActorSwitchHost {
   void LoadActorPreview(std::int32_t slot) override {
     Framework::LoadLiveActorPreview(slot);
   }
+
+ private:
+  Framework::Context& framework_;
 };
 
 [[nodiscard]] VitalsPanelState LoadVitalsState() {
@@ -249,8 +255,14 @@ int LiveFindNextInspectableActor(int current_actor, int target_actor) {
 // decomp: MENU4.PRG switchCurrentActor (src/MENU/MENU4.PRG/120.c:583; was
 // _switchCurrentActor).
 int LiveAnimateActorSwitch(int init) {
+  return Framework::WithLiveContext([init](Framework::Context& framework) {
+    return AnimateOwnedActorSwitch(framework, init);
+  });
+}
+
+int AnimateOwnedActorSwitch(Framework::Context& framework, int init) {
   ActorSwitchState state = LoadSwitchState();
-  LiveActorSwitchHost host;
+  LiveActorSwitchHost host(framework);
   const bool complete = AnimateActorSwitch(state, init, host);
   StoreSwitchState(state);
   return complete ? 1 : 0;

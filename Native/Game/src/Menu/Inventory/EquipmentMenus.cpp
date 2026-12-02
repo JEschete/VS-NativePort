@@ -646,28 +646,36 @@ std::optional<std::int32_t> UpdateArmorMenu(ArmorMenuState& state,
   return 0;
 }
 
-std::optional<std::int32_t> DispatchEquipmentMenu(
-    std::uint8_t& current, const EquipmentMenuHandlers& handlers,
-    std::int32_t row) {
+std::optional<EquipmentMenuRoute> RouteEquipmentMenu(std::uint8_t current,
+                                                     std::int32_t row) {
   if (row < 0 || row > static_cast<std::int32_t>(kEquipmentTopRows)) {
     return std::nullopt;
   }
-  std::uint8_t next = current;
-  std::int32_t argument = row;
+  EquipmentMenuRoute route{.menu = current, .argument = row};
   if (row == kAccessoryRow) {
-    next = static_cast<std::uint8_t>(EquipmentMenu::kAccessory);
+    route.menu = static_cast<std::uint8_t>(EquipmentMenu::kAccessory);
   } else if (row > kShieldRow) {
     // Rows 3-7 open the armor menu on body parts 1-5.
-    argument = row - kArmorRowOffset;
-    next = static_cast<std::uint8_t>(EquipmentMenu::kArmor);
+    route.argument = row - kArmorRowOffset;
+    route.menu = static_cast<std::uint8_t>(EquipmentMenu::kArmor);
   } else if (row != 0) {
-    next = static_cast<std::uint8_t>(row);
+    route.menu = static_cast<std::uint8_t>(row);
   }
-  if (next >= handlers.size() || handlers.at(next) == nullptr) {
+  if (route.menu >= kEquipmentMenus) {
     return std::nullopt;
   }
-  current = next;
-  return handlers.at(next)(argument);
+  return route;
+}
+
+std::optional<std::int32_t> DispatchEquipmentMenu(
+    std::uint8_t& current, const EquipmentMenuHandlers& handlers,
+    std::int32_t row) {
+  const auto route = RouteEquipmentMenu(current, row);
+  if (!route || handlers.at(route->menu) == nullptr) {
+    return std::nullopt;
+  }
+  current = route->menu;
+  return handlers.at(route->menu)(route->argument);
 }
 
 namespace {

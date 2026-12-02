@@ -9,6 +9,7 @@
 // shown table and tables shown from neither the inventory nor the open
 // container are refused and reported.
 namespace VS::Menu::Framework {
+struct Context;
 struct MenuRow;
 struct TextRef;
 // Reuses the item formatters' resolver for caller-owned row buffers and names.
@@ -18,6 +19,11 @@ struct TextRef;
 // kRowDescriptionBufferBytes long.
 MenuRow* CreateLiveWeaponComponentRow(int row, int weapon_index, int slide);
 MenuRow* CreateLiveShieldGemRow(int row, int shield_index, int slide);
+// The two above on a screen's framework context.
+MenuRow* CreateOwnedWeaponComponentRow(Context& framework, int row,
+                                       int weapon_index, int slide);
+MenuRow* CreateOwnedShieldGemRow(Context& framework, int row, int shield_index,
+                                 int slide);
 void FormatLiveWeaponRow(VS::Items::WeaponLoadout* weapon, char* menu_text[],
                          int* row_type, void* buffer);
 void FormatLiveInventoryWeaponRow(VS::Items::InventoryWeapon* weapon,

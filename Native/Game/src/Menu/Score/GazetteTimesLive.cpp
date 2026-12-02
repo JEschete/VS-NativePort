@@ -14,6 +14,7 @@
 #include "Content/StringTables.hpp"
 #include "Core/Log.hpp"
 #include "Core/String/GameText.hpp"
+#include "Menu/Framework/Framework.hpp"
 #include "Menu/Framework/FrameworkLive.hpp"
 #include "Menu/Framework/Program.hpp"
 #include "Menu/Score/GazetteCameraLive.hpp"
@@ -142,19 +143,21 @@ void StoreAnimation(const std::array<TimeTrialRow, kTimeTrialCount>& rows) {
 
 class LiveTimeTrialHost final : public TimeTrialHost {
  public:
+  explicit LiveTimeTrialHost(Framework::Context& framework)
+      : framework_(framework) {}
+
   Framework::MenuRow& Row(TimeTrialId trial) override {
-    return Framework::LiveMenuRow(static_cast<int>(trial));
+    return Framework::MenuItem(framework_, static_cast<int>(trial));
   }
   Framework::MenuRow& CreateRow(const Framework::RowPlacement& placement,
                                 TimeTrialText title) override {
-    return Framework::SetLiveMenuItemText(placement, title);
+    return Framework::SetMenuItemText(framework_, placement, title);
   }
   void SetInformation(TimeTrialText description) override {
-    Framework::SetLiveInformationMessageText(description);
+    Framework::SetInformationMessage(framework_, description);
   }
   std::int32_t DrawCursor(std::uint8_t step, int x, int y) override {
-    return Framework::DrawLiveCursor(
-        step, std::bit_cast<std::int32_t>(Framework::PackXy(x, y)));
+    return Framework::DrawCursor(framework_, step, Framework::PackXy(x, y));
   }
   void DrawText(std::string_view text, int x, int y,
                 std::uint32_t color) override {
@@ -174,6 +177,9 @@ class LiveTimeTrialHost final : public TimeTrialHost {
     DrawLiveGradientPanel(rect.x, rect.y, rect.width, rect.height, gradient);
   }
   void Refuse(std::string_view reason) override { Score::Refuse(reason); }
+
+ private:
+  Framework::Context& framework_;
 };
 }  // namespace
 
@@ -215,8 +221,14 @@ void CreateLiveTimeTrialRows() {
 // decomp: leaveBossRushMenu (src/MENU/MENU9.PRG/238.c:2492; was
 // _leaveBossRushMenu), MENU9.PRG 80107090.
 void LeaveLiveTimeTrialMenu() {
+  Framework::WithLiveContext([](Framework::Context& framework) {
+    LeaveOwnedTimeTrialMenu(framework);
+  });
+}
+
+void LeaveOwnedTimeTrialMenu(Framework::Context& framework) {
   auto rows = Rows();
-  LiveTimeTrialHost host;
+  LiveTimeTrialHost host(framework);
   if (LeaveTimeTrialMenu(rows, host)) StoreAnimation(rows);
 }
 
@@ -224,8 +236,16 @@ void LeaveLiveTimeTrialMenu() {
 // _renderBossRushRecords), MENU9.PRG 80107120; cursorAnimStep at 801098A0
 // starts at zero on reload.
 void RenderLiveTimeTrialRecords(std::int32_t presentation_step) {
+  Framework::WithLiveContext(
+      [presentation_step](Framework::Context& framework) {
+        RenderOwnedTimeTrialRecords(framework, presentation_step);
+      });
+}
+
+void RenderOwnedTimeTrialRecords(Framework::Context& framework,
+                                 std::int32_t presentation_step) {
   auto rows = Rows();
-  LiveTimeTrialHost host;
+  LiveTimeTrialHost host(framework);
   if (RenderTimeTrialRecords(
           rows, Scores(),
           static_cast<TimeTrialId>(VS::Battle::menu9CursorMemory.gazette_page),

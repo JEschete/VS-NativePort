@@ -171,6 +171,30 @@ void StoreRows(std::span<const LootRow> rows) {
   return {};
 }
 
+// The row and information-box calls the hosts share: on the screen's
+// framework context when given, otherwise through the Live entries.
+MenuRow& RowOf(Framework::Context* framework, int row) {
+  return framework != nullptr ? Framework::MenuItem(*framework, row)
+                              : Framework::LiveMenuRow(row);
+}
+
+MenuRow& SetRowText(Framework::Context* framework,
+                    const RowPlacement& placement,
+                    std::span<const std::uint8_t> text) {
+  return framework != nullptr
+             ? Framework::SetMenuItemText(*framework, placement, text)
+             : Framework::SetLiveMenuItemText(placement, text);
+}
+
+void Inform(Framework::Context* framework,
+            std::span<const std::uint8_t> message) {
+  if (framework != nullptr) {
+    Framework::SetInformationMessage(*framework, message);
+    return;
+  }
+  Framework::SetLiveInformationMessageText(message);
+}
+
 class LiveCapacityHost final : public CapacityHost {
  public:
   void DrawLabel(CapacityLabel label, std::uint32_t xy) override {
@@ -189,21 +213,39 @@ class LiveCapacityHost final : public CapacityHost {
                               const LootRow& row) override {
     return Live::CountContainedCategory(category, LiveRow(row));
   }
+  // The Live entries' null `before` is the caller's chain for integers and
+  // the overlay table's head, the default Layer, for buttons.
   void DrawInteger(std::int32_t value, std::uint32_t xy,
                    std::uint32_t color) override {
+    if (framework_ != nullptr) {
+      (void)Framework::DrawColoredInteger(
+          *framework_, {.value = value, .position = xy, .color = color},
+          Framework::Layer{.base = Framework::LayerBase::kCaller});
+      return;
+    }
     (void)Framework::DrawLiveColoredInteger(value, static_cast<int>(xy),
                                             static_cast<int>(color), nullptr);
   }
   void DrawButtonBackground(std::int32_t x, std::int32_t y, std::int32_t w,
                             std::int32_t h) override {
+    if (framework_ != nullptr) {
+      Framework::DrawButtonPromptBackground(*framework_,
+                                            {.x = x, .y = y, .w = w, .h = h});
+      return;
+    }
     Framework::DrawLiveButtonPromptBackground(x, y, w, h);
   }
   void DrawButton(Framework::ButtonIcon button, std::int32_t x,
                   std::int32_t y) override {
+    if (framework_ != nullptr) {
+      Framework::DrawButtonIcon(*framework_, button, x, y, Framework::Layer{});
+      return;
+    }
     Framework::DrawLiveButtonIcon(button, x, y, nullptr);
   }
 
-  explicit LiveCapacityHost(std::span<const LootRow> rows) : rows_(rows) {}
+  LiveCapacityHost(std::span<const LootRow> rows, Framework::Context* framework)
+      : rows_(rows), framework_(framework) {}
 
  private:
   [[nodiscard]] static const char* Label(CapacityLabel label,
@@ -232,22 +274,30 @@ class LiveCapacityHost final : public CapacityHost {
   }
 
   std::span<const LootRow> rows_;
+  Framework::Context* framework_;
 };
 
 class LiveLootRowsHost final : public LootRowsHost {
  public:
-  MenuRow& Row(int row) override { return Framework::LiveMenuRow(row); }
+  explicit LiveLootRowsHost(Framework::Context* framework)
+      : framework_(framework) {}
+  MenuRow& Row(int row) override { return RowOf(framework_, row); }
   MenuRow& SetRow(const RowPlacement& placement,
                   std::span<const std::uint8_t> text) override {
-    return Framework::SetLiveMenuItemText(placement, text);
+    return SetRowText(framework_, placement, text);
   }
   std::span<const std::uint8_t> ItemName(std::uint16_t id) override {
     return ItemNameText(id);
   }
+
+ private:
+  Framework::Context* framework_;
 };
 
 class LiveDescriptionHost final : public DescriptionHost {
  public:
+  explicit LiveDescriptionHost(Framework::Context* framework)
+      : framework_(framework) {}
   void BackupInventory() override {
     Core::Memory::CopyLiveHalfwordBlocks(inventoryBackup, &VS::Items::inventory,
                                          sizeof *inventoryBackup);
@@ -297,7 +347,7 @@ class LiveDescriptionHost final : public DescriptionHost {
     return DescriptionBytes(text[1]);
   }
   void ShowInformation(std::span<const std::uint8_t> message) override {
-    Framework::SetLiveInformationMessageText(message);
+    Inform(framework_, message);
   }
   void RestoreInventory() override {
     Core::Memory::CopyLiveHalfwordBlocks(&VS::Items::inventory, inventoryBackup,
@@ -314,26 +364,47 @@ class LiveDescriptionHost final : public DescriptionHost {
     if (found.empty()) found = {text, Render::kTrustedEncodedTextBytes};
     return {reinterpret_cast<const std::uint8_t*>(found.data()), found.size()};
   }
+
+  Framework::Context* framework_;
 };
 
 class LivePromptHost final : public PromptHost {
  public:
+  explicit LivePromptHost(Framework::Context* framework)
+      : framework_(framework) {}
   MenuRow& SetRow(const RowPlacement& placement, PromptText text) override {
-    return Framework::SetLiveMenuItemText(placement, PromptTextBytes(text));
+    return SetRowText(framework_, placement, PromptTextBytes(text));
   }
-  MenuRow& Row(int row) override { return Framework::LiveMenuRow(row); }
+  MenuRow& Row(int row) override { return RowOf(framework_, row); }
   void InitInformationTextBox() override {
     InitLiveInformationTextBox(kCautionHeader);
   }
   void InitInformationBox() override {
+    if (framework_ != nullptr) {
+      Framework::InitializeInformationBox(*framework_);
+      return;
+    }
     Framework::InitializeLiveInformationBox();
   }
   void ShowInformation(PromptText text) override {
-    Framework::SetLiveInformationMessageText(PromptTextBytes(text));
+    Inform(framework_, PromptTextBytes(text));
   }
-  bool RowsIdle() override { return Framework::AreLiveMenuRowsIdle() != 0; }
-  void FlyOutRight(int row) override { Framework::FlyOutLiveRowRight(row); }
+  bool RowsIdle() override {
+    return framework_ != nullptr ? Framework::AreMenuRowsIdle(*framework_)
+                                 : Framework::AreLiveMenuRowsIdle() != 0;
+  }
+  void FlyOutRight(int row) override {
+    if (framework_ != nullptr) {
+      Framework::FlyOutRowRight(*framework_, row);
+      return;
+    }
+    Framework::FlyOutLiveRowRight(row);
+  }
   void DismissInformationBox() override {
+    if (framework_ != nullptr) {
+      Framework::DismissInformationBox(*framework_);
+      return;
+    }
     Framework::DismissLiveInformationBox();
   }
   void PlayLeaveSound() override { Menu::PlayLeaveSound(); }
@@ -344,7 +415,9 @@ class LivePromptHost final : public PromptHost {
   }
   std::uint8_t DrawCursor(std::uint8_t step, int position) override {
     return static_cast<std::uint8_t>(
-        Framework::DrawLiveMainMenuCursor(step, position));
+        framework_ != nullptr
+            ? Framework::DrawMainMenuCursor(*framework_, step, position)
+            : Framework::DrawLiveMainMenuCursor(step, position));
   }
   void SetStringItem(std::uint16_t item_id) override {
     if (Framework::ItemNames() == nullptr || item_id >= kItemNameCount) {
@@ -353,6 +426,9 @@ class LivePromptHost final : public PromptHost {
     }
     VS::Battle::stringContext.strings[0] = Framework::ItemNames()[item_id];
   }
+
+ private:
+  Framework::Context* framework_;
 };
 
 [[nodiscard]] PromptInput LiveInput() {
@@ -368,9 +444,8 @@ class LivePromptHost final : public PromptHost {
   }
   return true;
 }
-}  // namespace
 
-void RenderBagCapacities(int edge_x) {
+void BagCapacities(Framework::Context* framework, int edge_x) {
   if (lootList == nullptr) {
     item_live::WarnNullRecord("RenderBagCapacities");
     return;
@@ -382,13 +457,13 @@ void RenderBagCapacities(int edge_x) {
       .previewed = previewedLoot,
       .controls_enabled = ScreenControls().controls_enabled,
       .capacities = std::span(VS::Items::kCategoryCapacities)};
-  LiveCapacityHost host(rows);
+  LiveCapacityHost host(rows, framework);
   if (!VS::Menu::Loot::RenderBagCapacities(edge_x, panel, host)) {
     Refuse("the previewed loot row is outside the loot list");
   }
 }
 
-void RenderLootRows(int x) {
+void LootRows(Framework::Context* framework, int x) {
   if (!HaveLootList("RenderLootRows")) return;
   auto rows = LoadRows();
   LootRowsView view{
@@ -396,14 +471,14 @@ void RenderLootRows(int x) {
       .cursor = LiveCursor(),
       .gradient_state_index = ScreenControls().gradient_state_index};
   const auto inventory = *stagedInventory;
-  LiveLootRowsHost host;
+  LiveLootRowsHost host(framework);
   item_live::WarnRefusal("RenderLootRows", VS::Menu::Loot::RenderLootRows(
                                                x, view, inventory, host));
   StoreRows(rows);
   ScreenControls().gradient_state_index = view.gradient_state_index;
 }
 
-void ShowLootDescription(int loot_index) {
+void LootDescription(Framework::Context* framework, int loot_index) {
   if (!HaveLootList("ShowLootDescription")) return;
   if (inventoryBackup == nullptr) {
     item_live::WarnNullRecord("ShowLootDescription");
@@ -415,12 +490,12 @@ void ShowLootDescription(int loot_index) {
     return;
   }
   const auto row = LiveRows()[static_cast<std::size_t>(loot_index)];
-  LiveDescriptionHost host;
+  LiveDescriptionHost host(framework);
   item_live::WarnRefusal("ShowLootDescription",
                          VS::Menu::Loot::ShowLootDescription(row, host));
 }
 
-int UpdateLeaveConfirmation(int init) {
+int LeaveConfirmation(Framework::Context* framework, int init) {
   auto& prompt = Prompts().leave;
   const bool claimed = lootClaimed != 0;
   if (init != 0) {
@@ -436,7 +511,7 @@ int UpdateLeaveConfirmation(int init) {
         InitLeaveConfirmation(prompt, context, *stagedInventory));
     return 0;
   }
-  LivePromptHost host;
+  LivePromptHost host(framework);
   const auto result = VS::Menu::Loot::UpdateLeaveConfirmation(
       prompt, claimed, LiveInput(), host);
   if (!result) {
@@ -446,9 +521,9 @@ int UpdateLeaveConfirmation(int init) {
   return *result;
 }
 
-int UpdateOrganizationMenu(LootRow* loot) {
+int OrganizationMenu(Framework::Context* framework, LootRow* loot) {
   auto& menu = Prompts().organize;
-  LivePromptHost host;
+  LivePromptHost host(framework);
   if (loot != nullptr) {
     if (stagedInventory == nullptr) {
       item_live::WarnNullRecord("UpdateOrganizationMenu");
@@ -466,5 +541,41 @@ int UpdateOrganizationMenu(LootRow* loot) {
   }
   return *result;
 }
+}  // namespace
 
+void RenderBagCapacities(int edge_x) { BagCapacities(nullptr, edge_x); }
+
+void RenderOwnedBagCapacities(Framework::Context& framework, int edge_x) {
+  BagCapacities(&framework, edge_x);
+}
+
+void RenderLootRows(int x) { LootRows(nullptr, x); }
+
+void RenderOwnedLootRows(Framework::Context& framework, int x) {
+  LootRows(&framework, x);
+}
+
+void ShowLootDescription(int loot_index) {
+  LootDescription(nullptr, loot_index);
+}
+
+void ShowOwnedLootDescription(Framework::Context& framework, int loot_index) {
+  LootDescription(&framework, loot_index);
+}
+
+int UpdateLeaveConfirmation(int init) {
+  return LeaveConfirmation(nullptr, init);
+}
+
+int UpdateOwnedLeaveConfirmation(Framework::Context& framework, int init) {
+  return LeaveConfirmation(&framework, init);
+}
+
+int UpdateOrganizationMenu(LootRow* loot) {
+  return OrganizationMenu(nullptr, loot);
+}
+
+int UpdateOwnedOrganizationMenu(Framework::Context& framework, LootRow* loot) {
+  return OrganizationMenu(&framework, loot);
+}
 }  // namespace VS::Menu::Loot::Live

@@ -18,6 +18,7 @@
 #include "Menu/Container/ContainerMenuDialogs.hpp"
 #include "Menu/Container/ContainerSortingLive.hpp"
 #include "Menu/Container/ItemView.hpp"
+#include "Menu/Framework/Framework.hpp"
 #include "Menu/Framework/FrameworkLive.hpp"
 #include "Menu/Framework/FrameworkLiveState.hpp"
 #include "Menu/Framework/ItemRowsLiveHost.hpp"
@@ -77,11 +78,19 @@ void RequirePresentationFrame() {
   }
 }
 
+// Runs on the screen's framework context when one is given; otherwise
+// through the Live entries.
 class LiveMenuDialogWorld final : public MenuDialogWorld,
                                   public ItemRowRestoreWorld {
  public:
+  explicit LiveMenuDialogWorld(Framework::Context* framework = nullptr)
+      : framework_(framework) {}
+
   std::int32_t RowsReady() override {
     RequireRows();
+    if (framework_ != nullptr) {
+      return Framework::AreMenuRowsIdle(*framework_) ? 1 : 0;
+    }
     return Framework::AreLiveMenuRowsIdle();
   }
   void InitializeInformationBox() override {
@@ -91,29 +100,43 @@ class LiveMenuDialogWorld final : public MenuDialogWorld,
     return textBoxes[kInformationBox].flags.done != 0;
   }
   std::span<const std::uint8_t> HelpText() override {
-    Framework::LiveItemRowsHost texts;
+    Framework::LiveItemRowsHost texts(framework_);
     return texts.HelpText();
   }
   std::span<const std::uint8_t> ContainerText() override {
     return {reinterpret_cast<const std::uint8_t*>(menuText), sizeof menuText};
   }
   void SetInformation(std::span<const std::uint8_t> text) override {
+    if (framework_ != nullptr) {
+      Framework::SetInformationMessage(*framework_, text);
+      return;
+    }
     Framework::SetLiveInformationMessageText(text);
   }
   void CreateActions(std::int32_t menu,
                      std::span<const Framework::RowText> rows) override {
     const std::array<std::int32_t, kMaximumActions> types{};
     if (rows.size() > types.size()) Refuse("too many container dialog actions");
-    Framework::CreateLiveActionRowsText(menu, rows,
-                                        std::span(types).first(rows.size()));
+    const auto row_types = std::span(types).first(rows.size());
+    if (framework_ != nullptr) {
+      Framework::CreateActionRows(*framework_, static_cast<int>(rows.size()),
+                                  menu, rows, row_types);
+      return;
+    }
+    Framework::CreateLiveActionRowsText(menu, rows, row_types);
   }
   void UpdateActions() override {
     RequireRows();
     RequirePresentationFrame();
+    if (framework_ != nullptr) {
+      Framework::UpdateActionMenu(*framework_);
+      return;
+    }
     Framework::UpdateLiveActionMenu();
   }
   std::int32_t ActionResult() override {
-    return Framework::LiveActionSelectionResult();
+    return framework_ != nullptr ? Framework::ActionSelectionResult(*framework_)
+                                 : Framework::LiveActionSelectionResult();
   }
   void PlaySound(DialogSound sound) override {
     switch (sound) {
@@ -132,6 +155,10 @@ class LiveMenuDialogWorld final : public MenuDialogWorld,
     }
   }
   void Sort(Items::ItemCategory category, std::int32_t stat) override {
+    if (framework_ != nullptr) {
+      SortOwnedCategory(*framework_, category, stat);
+      return;
+    }
     switch (category) {
       case Items::ItemCategory::kWeapon:
         SortLiveWeapons(stat);
@@ -154,9 +181,11 @@ class LiveMenuDialogWorld final : public MenuDialogWorld,
   Framework::MenuRow& QuantityRow(std::span<const std::uint8_t> text,
                                   std::int32_t x) override {
     RequireRows();
-    return Framework::SetLiveMenuItemText(
-        {.row = kQuantityRow, .x = x, .y = kQuantityY, .w = kQuantityWidth},
-        text);
+    const Framework::RowPlacement placement{
+        .row = kQuantityRow, .x = x, .y = kQuantityY, .w = kQuantityWidth};
+    return framework_ != nullptr
+               ? Framework::SetMenuItemText(*framework_, placement, text)
+               : Framework::SetLiveMenuItemText(placement, text);
   }
   std::uint32_t PressedButtons() override { return VS::Input::buttonsPressed; }
   std::uint32_t RepeatedButtons() override { return VS::Input::buttonRepeat; }
@@ -181,7 +210,10 @@ class LiveMenuDialogWorld final : public MenuDialogWorld,
   std::int32_t DrawQuantityCursor(std::uint8_t animation,
                                   std::int32_t position) override {
     RequirePresentationFrame();
-    return Framework::DrawLiveCursor(animation, position);
+    return framework_ != nullptr
+               ? Framework::DrawCursor(*framework_, animation,
+                                       static_cast<std::uint32_t>(position))
+               : Framework::DrawLiveCursor(animation, position);
   }
   std::uint8_t TransferDirection() override { return browsingGadgetBag; }
   void PrepareTransferControls() override {
@@ -190,10 +222,18 @@ class LiveMenuDialogWorld final : public MenuDialogWorld,
   }
   void FlyOutAction(std::int32_t row) override {
     RequireRows();
+    if (framework_ != nullptr) {
+      Framework::FlyOutRowLeft(*framework_, row);
+      return;
+    }
     Framework::FlyOutLiveRowLeft(row);
   }
   void ClearTransferRows() override {
     RequireRows();
+    if (framework_ != nullptr) {
+      Framework::ClearMenuExcept(*framework_, 0);
+      return;
+    }
     Framework::ClearLiveMenuExcept(0);
   }
   void HideTransferPanels() override { SetLivePanelVisibility(0); }
@@ -203,6 +243,10 @@ class LiveMenuDialogWorld final : public MenuDialogWorld,
   void AdvanceListRows() override {
     RequireRows();
     RequirePresentationFrame();
+    if (framework_ != nullptr) {
+      Framework::UpdateRowSelection(*framework_);
+      return;
+    }
     Framework::UpdateLiveRowSelection();
   }
   Framework::MenuRow& Row(std::int32_t index) override {
@@ -210,48 +254,68 @@ class LiveMenuDialogWorld final : public MenuDialogWorld,
     if (index < 0 || static_cast<std::size_t>(index) >= Framework::kRowCount) {
       Refuse("restored row outside the current container menu");
     }
-    return Framework::LiveMenuRow(index);
+    return framework_ != nullptr ? Framework::MenuItem(*framework_, index)
+                                 : Framework::LiveMenuRow(index);
   }
   std::span<const std::uint8_t> CursorMemory() override {
-    return Framework::LiveMenuCursorMemory();
+    return framework_ != nullptr ? framework_->host.MenuMemory()
+                                 : Framework::LiveMenuCursorMemory();
   }
   [[noreturn]] void Refuse(std::string_view reason) override {
     container::Refuse(reason);
   }
 
  private:
+  Framework::Context* framework_;
   std::optional<Items::LiveContainerWorld> active_;
 };
+
+std::optional<Items::ItemCategory> SortEntry(int category_selection) {
+  if (category_selection == 0) return {};
+  return static_cast<Items::ItemCategory>(static_cast<std::uint8_t>(
+      Core::Math::WrappingSubtract(category_selection, 1)));
+}
+
+std::optional<DiscardEntry> UnpackDiscard(int packed_selection) {
+  if (packed_selection == 0) return {};
+  const auto command = static_cast<std::uint32_t>(packed_selection);
+  return DiscardEntry{static_cast<Items::ItemCategory>(
+                          (command >> kCategoryShift) & kCategoryMask),
+                      static_cast<std::uint8_t>(command - 1U),
+                      static_cast<std::uint8_t>(command >> kKindShift)};
+}
+
+int DiscardMenu(LiveMenuDialogWorld& world, int packed_selection) {
+  return UpdateDiscardMenu(
+      discardMenu,
+      Framework::ProgramState<DialogProgramState>().discard_presentation, world,
+      UnpackDiscard(packed_selection));
+}
 }  // namespace
 
 // decomp: displaySortMenu (src/MENU/MENUD.PRG/234.c:1602; was
 // _displaySortMenu), 80105ACC.
 int UpdateLiveSortMenu(int category_selection) {
   LiveMenuDialogWorld world;
-  const auto entry =
-      category_selection == 0
-          ? std::optional<Items::ItemCategory>{}
-          : static_cast<Items::ItemCategory>(static_cast<std::uint8_t>(
-                Core::Math::WrappingSubtract(category_selection, 1)));
-  return UpdateSortMenu(sortMenu, world, entry);
+  return UpdateSortMenu(sortMenu, world, SortEntry(category_selection));
+}
+
+int UpdateOwnedSortMenu(Framework::Context& framework, int category_selection) {
+  LiveMenuDialogWorld world(&framework);
+  return UpdateSortMenu(sortMenu, world, SortEntry(category_selection));
 }
 
 // decomp: discardMenu (src/MENU/MENUD.PRG/234.c:1681; was _discardMenu),
 // 80105D24.
 int UpdateLiveDiscardMenu(int packed_selection) {
   LiveMenuDialogWorld world;
-  std::optional<DiscardEntry> entry;
-  if (packed_selection != 0) {
-    const auto command = static_cast<std::uint32_t>(packed_selection);
-    entry = DiscardEntry{static_cast<Items::ItemCategory>(
-                             (command >> kCategoryShift) & kCategoryMask),
-                         static_cast<std::uint8_t>(command - 1U),
-                         static_cast<std::uint8_t>(command >> kKindShift)};
-  }
-  return UpdateDiscardMenu(
-      discardMenu,
-      Framework::ProgramState<DialogProgramState>().discard_presentation, world,
-      entry);
+  return DiscardMenu(world, packed_selection);
+}
+
+int UpdateOwnedDiscardMenu(Framework::Context& framework,
+                           int packed_selection) {
+  LiveMenuDialogWorld world(&framework);
+  return DiscardMenu(world, packed_selection);
 }
 
 // decomp: func_801071D8 (src/MENU/MENUD.PRG/234.c:2310), 801071D8.
@@ -260,9 +324,20 @@ void RestoreLiveItemRows(int category) {
   RestoreItemRows(world, category);
 }
 
+void RestoreOwnedItemRows(Framework::Context& framework, int category) {
+  LiveMenuDialogWorld world(&framework);
+  RestoreItemRows(world, category);
+}
+
 // decomp: func_801072B0 (src/MENU/MENUD.PRG/234.c:2333), 801072B0.
 int UpdateLiveTransferConfirmation(int initialize) {
   LiveMenuDialogWorld world;
+  return UpdateTransferConfirmation(transferMenu, world, initialize != 0);
+}
+
+int UpdateOwnedTransferConfirmation(Framework::Context& framework,
+                                    int initialize) {
+  LiveMenuDialogWorld world(&framework);
   return UpdateTransferConfirmation(transferMenu, world, initialize != 0);
 }
 

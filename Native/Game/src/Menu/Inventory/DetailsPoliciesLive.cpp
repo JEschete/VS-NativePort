@@ -11,6 +11,7 @@
 #include "Menu/Framework/DetailInputLive.hpp"
 #include "Menu/Framework/EquipmentDetails.hpp"
 #include "Menu/Framework/EquipmentDetailsLive.hpp"
+#include "Menu/Framework/Framework.hpp"
 #include "Menu/Framework/FrameworkLive.hpp"
 #include "Menu/Framework/FrameworkLiveState.hpp"
 #include "Menu/Inventory/DetailsPolicies.hpp"
@@ -27,9 +28,11 @@ constexpr std::size_t kIndexedCategories = Items::kItemCategoryCount - 1;
   std::abort();
 }
 
+// The detail policies on a screen's framework context.
 class LiveWorld final : public Framework::LiveDetailInputWorld<DetailsWorld> {
  public:
-  explicit LiveWorld(int category = -1) : category_(category) {}
+  explicit LiveWorld(Framework::Context& framework, int category = -1)
+      : framework_(framework), category_(category) {}
 
   std::int32_t ItemCount() override {
     RequireCategory(Items::kItemCategoryCount);
@@ -59,11 +62,11 @@ class LiveWorld final : public Framework::LiveDetailInputWorld<DetailsWorld> {
   }
   void ClearRows() override {
     RequireLiveDetailRows();
-    Framework::ClearLiveMenuExcept(Framework::kNoRow);
+    Framework::ClearMenuExcept(framework_, Framework::kNoRow);
   }
   Framework::MenuRow& Row(DetailRowId row) override {
     RequireLiveDetailRow(row);
-    return Framework::LiveMenuRow(row.index);
+    return Framework::MenuItem(framework_, row.index);
   }
   void SetPreviewLayout(PreviewLayout layout) override {
     VS::Menu::Inventory::AshleyPreview().render_state =
@@ -79,19 +82,20 @@ class LiveWorld final : public Framework::LiveDetailInputWorld<DetailsWorld> {
   }
   void ContinueTransition(DetailRowId row) override {
     RequireLiveDetailRow(row);
-    Framework::ContinueLiveItemDetailsTransition(row.index);
+    Framework::ContinueItemDetailsTransition(framework_, row.index);
   }
   void ShowStatPages(std::int32_t pages) override {
-    Framework::UpdateLiveEquipmentStatPages(pages);
+    Framework::UpdateOwnedEquipmentStatPages(framework_, pages);
   }
   void MovePrimaryStats(StatPanelMotion motion) override {
-    Framework::UpdateLivePrimaryStatPanel(static_cast<int>(motion));
+    Framework::UpdateOwnedPrimaryStatPanel(framework_,
+                                           static_cast<int>(motion));
   }
   void PlayLeaveSound() override { Menu::PlayLeaveSound(); }
   void PlayInvalidSound() override { Menu::PlayInvalidSound(); }
   void DismissCommandRow() override {
     RequireLiveDetailRows();
-    Framework::FlyOutLiveRowLeft(-1);
+    Framework::FlyOutRowLeft(framework_, -1);
   }
   void SetHeaderPlacement(CategoryHeaderPlacement placement) override {
     VS::Menu::Inventory::selectedItemCategoryIconOnTop =
@@ -111,6 +115,7 @@ class LiveWorld final : public Framework::LiveDetailInputWorld<DetailsWorld> {
       Inventory::Refuse("detail category outside the inventory tables");
     }
   }
+  Framework::Context& framework_;
   int category_;
 };
 }  // namespace
@@ -143,32 +148,66 @@ void SetLivePanelVisibility(char visibility) {
 
 // decomp: itemPaging (src/MENU/items0.h:15-41; was _itemPaging).
 int PollLiveDetailsPaging(int category, int page) {
-  LiveWorld world(category);
+  return Framework::WithLiveContext([&](Framework::Context& framework) {
+    return PollOwnedDetailsPaging(framework, category, page);
+  });
+}
+
+int PollOwnedDetailsPaging(Framework::Context& framework, int category,
+                           int page) {
+  LiveWorld world(framework, category);
   return PollDetailsPaging(world, DetailPage{page}).index;
 }
 
 // decomp: startMenuTransition (src/MENU/items0.h:87-102; was
 // _startMenuTransition).
 void BeginLiveDetailsTransition(int selected_row) {
-  LiveWorld world;
+  Framework::WithLiveContext([selected_row](Framework::Context& framework) {
+    BeginOwnedDetailsTransition(framework, selected_row);
+  });
+}
+
+void BeginOwnedDetailsTransition(Framework::Context& framework,
+                                 int selected_row) {
+  LiveWorld world(framework);
   BeginDetailsTransition(world, DetailRowId{selected_row});
 }
 
 // decomp: initMenuLayout (src/MENU/items1.h:26-35; was _initMenuLayout).
 void InitializeLiveDetailsLayout(int selected_row, int stat_pages) {
-  LiveWorld world;
+  Framework::WithLiveContext([&](Framework::Context& framework) {
+    InitializeOwnedDetailsLayout(framework, selected_row, stat_pages);
+  });
+}
+
+void InitializeOwnedDetailsLayout(Framework::Context& framework,
+                                  int selected_row, int stat_pages) {
+  LiveWorld world(framework);
   InitializeDetailsLayout(world, DetailRowId{selected_row}, stat_pages);
 }
 
 // decomp: getItemIndex (src/MENU/items1.h:59-66; was _getItemIndex).
 int SelectLiveDetailsItem(int category, int page) {
-  LiveWorld world(category);
+  return Framework::WithLiveContext([&](Framework::Context& framework) {
+    return SelectOwnedDetailsItem(framework, category, page);
+  });
+}
+
+int SelectOwnedDetailsItem(Framework::Context& framework, int category,
+                           int page) {
+  LiveWorld world(framework, category);
   return SelectDetailsItem(world, DetailPage{page}).one_based;
 }
 
 // decomp: exitStatusView (src/MENU/items1.h:79-93; was _exitStatusView).
 void ExitLiveDetailsView(int clear_dp_pp) {
-  LiveWorld world;
+  Framework::WithLiveContext([clear_dp_pp](Framework::Context& framework) {
+    ExitOwnedDetailsView(framework, clear_dp_pp);
+  });
+}
+
+void ExitOwnedDetailsView(Framework::Context& framework, int clear_dp_pp) {
+  LiveWorld world(framework);
   ExitDetailsView(world, clear_dp_pp != 0);
 }
 }  // namespace VS::Menu::Inventory

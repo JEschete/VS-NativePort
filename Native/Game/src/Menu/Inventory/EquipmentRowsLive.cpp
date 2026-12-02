@@ -148,6 +148,9 @@ void StoreState(const EquipmentRowsState& state) {
 
 class LiveRowsHost final : public EquipmentRowsHost {
  public:
+  explicit LiveRowsHost(Framework::Context& framework)
+      : framework_(framework) {}
+
   std::span<ItemText> AllocateText(std::size_t count) override {
     void* text =
         Core::Memory::AllocateLiveFromHighEnd(count * sizeof(ItemText));
@@ -161,13 +164,15 @@ class LiveRowsHost final : public EquipmentRowsHost {
   }
   MenuRow& SetRow(const RowPlacement& placement,
                   std::span<const std::uint8_t> text) override {
-    return Framework::SetLiveMenuItemText(placement, text);
+    return Framework::SetMenuItemText(framework_, placement, text);
   }
-  MenuRow& Row(int row) override { return Framework::LiveMenuRow(row); }
+  MenuRow& Row(int row) override {
+    return Framework::MenuItem(framework_, row);
+  }
   void ShowInformation(std::span<const std::uint8_t> message) override {
-    Framework::SetLiveInformationMessageText(message);
+    Framework::SetInformationMessage(framework_, message);
   }
-  bool RowsIdle() override { return Framework::AreLiveMenuRowsIdle() != 0; }
+  bool RowsIdle() override { return Framework::AreMenuRowsIdle(framework_); }
   void PlayLeaveSound() override { Menu::PlayLeaveSound(); }
   void PlayInvalidSound() override { Menu::PlayInvalidSound(); }
   void PlayChangeSound() override { Menu::PlayChangeSound(); }
@@ -176,8 +181,12 @@ class LiveRowsHost final : public EquipmentRowsHost {
   }
   std::int32_t DrawCursor(std::uint8_t animation,
                           std::int32_t position) override {
-    return Framework::DrawLiveCursor(animation, position);
+    return Framework::DrawCursor(framework_, animation,
+                                 static_cast<std::uint32_t>(position));
   }
+
+ private:
+  Framework::Context& framework_;
 };
 
 // The armor the menus show: Ashley's or the open container's.
@@ -329,6 +338,13 @@ class LiveModelHost final : public EquipmentModelHost {
 
 void LiveCreateEquipmentRows(int count, std::uint16_t** menu_text,
                              int* row_types) {
+  Framework::WithLiveContext([&](Framework::Context& framework) {
+    CreateOwnedEquipmentRows(framework, count, menu_text, row_types);
+  });
+}
+
+void CreateOwnedEquipmentRows(Framework::Context& framework, int count,
+                              std::uint16_t** menu_text, int* row_types) {
   if (count < 1 || static_cast<std::size_t>(count) > kEquipmentRowCapacity) {
     Refuse("a row count outside the list's capacity");
     return;
@@ -346,7 +362,7 @@ void LiveCreateEquipmentRows(int count, std::uint16_t** menu_text,
     rows[i].flags = row_types[i];
   }
   EquipmentRowsState state = LoadScalars();
-  LiveRowsHost host;
+  LiveRowsHost host(framework);
   if (!CreateEquipmentRows(state, host, std::span(rows.data(), rows_count))) {
     Refuse("the list text could not be allocated");
   }
@@ -361,11 +377,17 @@ int LiveSelectedEquipmentRow() {
 }
 
 void UpdateLiveEquipmentChoices(int has_sfx) {
+  Framework::WithLiveContext([has_sfx](Framework::Context& framework) {
+    UpdateOwnedEquipmentChoices(framework, has_sfx);
+  });
+}
+
+void UpdateOwnedEquipmentChoices(Framework::Context& framework, int has_sfx) {
   auto state = LoadState();
   if (!state) {
     return;
   }
-  LiveRowsHost host;
+  LiveRowsHost host(framework);
   const EquipmentChoiceInput input{
       VS::Input::buttonsPressed,
       static_cast<std::uint32_t>(VS::Input::buttonRepeat)};

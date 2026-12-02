@@ -526,19 +526,16 @@ class LiveTerminalHost final : public InventoryTerminalHost,
   }
   void Sort(Category category, std::int32_t stat) override {
     Call([&] {
-      switch (category) {
-        case Category::kWeapon:
-          SortLiveWeapons(stat);
-          break;
-        case Category::kShield:
-          SortLiveShields(stat);
-          break;
-        case Category::kMisc:
-          SortLiveMisc(stat);
-          break;
-        default:
-          SortLiveEquipment(static_cast<int>(category), stat);
-          break;
+      if (framework_ != nullptr) {
+        SortOwnedCategory(*framework_, category, stat);
+      } else if (category == Category::kMisc) {
+        SortLiveMisc(stat);
+      } else if (category == Category::kWeapon) {
+        SortLiveWeapons(stat);
+      } else if (category == Category::kShield) {
+        SortLiveShields(stat);
+      } else {
+        SortLiveEquipment(static_cast<int>(category), stat);
       }
     });
   }
@@ -824,7 +821,11 @@ class LiveTerminalHost final : public InventoryTerminalHost,
   }
   void RestoreRows(Category category) override {
     RequireRows();
-    Call([&] { LiveRestoreItemRows(static_cast<int>(category)); });
+    Route(
+        [&](Framework::Context& ctx) {
+          RestoreOwnedItemRows(ctx, static_cast<int>(category));
+        },
+        [&] { LiveRestoreItemRows(static_cast<int>(category)); });
   }
   std::int32_t SelectedRow() override {
     RequireRows();
@@ -847,7 +848,10 @@ class LiveTerminalHost final : public InventoryTerminalHost,
                 << kDetailsShift) |
                static_cast<std::uint32_t>(request->category);
     }
-    return Call(
+    return Route(
+        [&](Framework::Context& ctx) {
+          return UpdateOwnedItemDetailDispatch(ctx, static_cast<int>(packed));
+        },
         [&] { return UpdateLiveItemDetails(static_cast<int>(packed)); });
   }
   std::int32_t Discard(std::optional<InventoryDiscardEntry> entry) override {
@@ -909,7 +913,11 @@ class LiveTerminalHost final : public InventoryTerminalHost,
     });
   }
   std::int32_t EquipmentMenu(bool initialize) override {
-    return Call([&] { return UpdateLiveEquipmentMenu(initialize ? 1 : 0); });
+    return Route(
+        [&](Framework::Context& ctx) {
+          return UpdateOwnedEquipmentMenu(ctx, initialize ? 1 : 0);
+        },
+        [&] { return UpdateLiveEquipmentMenu(initialize ? 1 : 0); });
   }
   void SetBackgroundPriority(std::int32_t offset,
                              std::int32_t brightness) override {
@@ -957,7 +965,11 @@ class LiveTerminalHost final : public InventoryTerminalHost,
   }
   void DrawCategoryIcons(std::uint8_t step, std::uint8_t on_top) override {
     RequireFrame();
-    Call([&] { DrawLiveItemCategoryIcons(step, on_top); });
+    Route(
+        [&](Framework::Context& ctx) {
+          DrawOwnedItemCategoryIcons(ctx, step, on_top);
+        },
+        [&] { DrawLiveItemCategoryIcons(step, on_top); });
   }
   void DrawStatusCommand(std::int32_t offset, std::uint8_t state) override {
     RequireFrame();
@@ -1150,6 +1162,10 @@ int UpdateLiveItemList(int initialize) {
 }
 int UpdateLiveLootItemList(int initialize) {
   return NavigateLive(ItemRowsContext::kLoot, initialize);
+}
+int UpdateOwnedLootItemList(Framework::Context& framework, int initialize) {
+  return NavigateLive(ItemRowsContext::kLoot, initialize,
+                      ContextOf(ItemRowsContext::kLoot), &framework);
 }
 // decomp: vs_mainMenu_miscItemsShortcutMenu (src/MENU/MAINMENU.PRG/C48.c:480).
 void UpdateLiveMiscItemShortcut(int initialize) {

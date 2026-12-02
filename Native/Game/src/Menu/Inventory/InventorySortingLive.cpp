@@ -50,6 +50,8 @@ bool OverlapsInventory(const VS::Items::EquipmentPart* target) {
 
 class LiveSortingWorld final : public Framework::LiveSortingKeys<SortingWorld> {
  public:
+  using LiveSortingKeys::LiveSortingKeys;
+
   Items::InventoryContents CurrentInventory() override {
     return VS::Items::inventory;
   }
@@ -68,6 +70,13 @@ class LiveSortingWorld final : public Framework::LiveSortingKeys<SortingWorld> {
   [[noreturn]] void Refuse(std::string_view reason) override {
     Inventory::Refuse(reason);
   }
+};
+
+constexpr Framework::CategorySorts<SortingWorld> kCategorySorts{
+    .weapons = SortWeapons,
+    .shields = SortShields,
+    .misc = SortMisc,
+    .equipment = SortEquipment,
 };
 }  // namespace
 
@@ -107,5 +116,11 @@ void CopyLiveEquipmentStats(VS::Items::EquipmentPart* target, int category,
 void SortLiveEquipment(int category, int stat) {
   LiveSortingWorld world;
   SortEquipment(world, category, stat);
+}
+
+void SortOwnedCategory(Framework::Context& framework,
+                       Items::ItemCategory category, int stat) {
+  LiveSortingWorld world(&framework);
+  kCategorySorts.Sort(world, category, stat);
 }
 }  // namespace VS::Menu::Inventory

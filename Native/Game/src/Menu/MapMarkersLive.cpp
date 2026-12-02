@@ -1,6 +1,7 @@
 // Hand-maintained (tools/port/owned.csv).
 #include "Menu/MapMarkersLive.hpp"
 
+#include <algorithm>
 #include <array>
 #include <bit>
 #include <cstddef>
@@ -16,6 +17,7 @@
 #include "Menu/Framework/FrameworkLive.hpp"
 #include "Menu/Map.hpp"
 #include "Menu/MapMarkers.hpp"
+#include "Render/EncodedTextLive.hpp"
 #include "Render/Render.hpp"
 #include "Render/Sprites.hpp"
 #include "Render/SpritesLive.hpp"
@@ -79,11 +81,33 @@ template <typename Primitive>
       Render::ReserveLivePrimitiveWords(kWords));
 }
 
+// Row 0 drawn as a label on an owned screen's framework context; the text
+// runs to its terminator inside the name table.
+void DrawLabelOnContext(Framework::Context& context,
+                        std::span<const std::uint16_t> table,
+                        const LabelText& text) {
+  const auto bytes = std::as_bytes(table);
+  const std::size_t offset = text.text_offset * sizeof(std::uint16_t);
+  if (offset >= bytes.size()) {
+    Refuse("DrawLabelText", "label text outside its name table");
+    return;
+  }
+  const auto rest = bytes.subspan(offset);
+  Framework::MenuRow& row = Framework::SetMenuItem(
+      context, {.row = 0, .x = text.x, .y = text.y, .w = text.width},
+      {reinterpret_cast<const std::uint8_t*>(rest.data()),
+       std::min(rest.size(), Render::kTrustedEncodedTextBytes)});
+  row.background_width = text.background_width;
+  Framework::DrawMenuItem(context, row);
+  Framework::MenuItem(context, 0).state = Framework::RowState::kInactive;
+}
+
 class LiveMapMarkerHost final : public MapMarkerHost {
  public:
   explicit LiveMapMarkerHost(std::string_view call,
-                             std::uint32_t* caller = nullptr)
-      : call_(call), caller_(caller) {}
+                             std::uint32_t* caller = nullptr,
+                             Framework::Context* context = nullptr)
+      : call_(call), caller_(caller), context_(context) {}
 
   void AddMarkerQuad(const MarkerQuad& quad) override {
     auto* poly = ReservePrimitive<POLY_FT4>();
@@ -143,6 +167,14 @@ class LiveMapMarkerHost final : public MapMarkerHost {
   }
 
   void DrawLabelText(const LabelText& text) override {
+    if (context_ != nullptr) {
+      DrawLabelOnContext(*context_,
+                         text.table == LabelTextTable::kDoorNames
+                             ? std::span<const std::uint16_t>(doors)
+                             : std::span<const std::uint16_t>(connectingMaps),
+                         text);
+      return;
+    }
     std::uint16_t* table =
         text.table == LabelTextTable::kDoorNames ? doors : connectingMaps;
     Framework::MenuRow* row = Framework::SetLiveMenuItem(
@@ -161,7 +193,30 @@ class LiveMapMarkerHost final : public MapMarkerHost {
  private:
   std::string_view call_;
   std::uint32_t* caller_;
+  Framework::Context* context_;
 };
+
+void DoorLabel(Framework::Context* context, int x, int y, int door_id) {
+  constexpr std::string_view kCall = "DrawDoorLabel";
+  LiveMapMarkerHost host(kCall, nullptr, context);
+  if (!DrawDoorLabel(host, doors, AreaMap().map_label_y, x, y, door_id)) {
+    Refuse(kCall, "door name outside _doors");
+  }
+}
+
+void ConnectingAreaLabel(Framework::Context* context, int x, int y,
+                         int map_id) {
+  constexpr std::string_view kCall = "DrawConnectingAreaLabel";
+  std::array<std::uint32_t, std::size(VS::State::roomVisitProgress.area_flags)>
+      flags{};
+  std::memcpy(flags.data(), VS::State::roomVisitProgress.area_flags,
+              sizeof(flags));
+  LiveMapMarkerHost host(kCall, nullptr, context);
+  if (!DrawConnectingAreaLabel(host, connectingMaps, flags,
+                               AreaMap().map_label_y, x, y, map_id)) {
+    Refuse(kCall, "area outside the visit flags or _connectingMaps");
+  }
+}
 }  // namespace
 
 // decomp: MENU5.PRG renderDefaultIcon (src/MENU/MENU5.PRG/4D8.c:116; was
@@ -203,11 +258,12 @@ void LiveDrawDoorStateMarker(int x, int y, int id) {
 // decomp: MENU5.PRG renderDoorName (src/MENU/MENU5.PRG/4D8.c:2232; was
 // _renderDoorName).
 void LiveDrawDoorLabel(int x, int y, int door_id) {
-  constexpr std::string_view kCall = "DrawDoorLabel";
-  LiveMapMarkerHost host(kCall);
-  if (!DrawDoorLabel(host, doors, AreaMap().map_label_y, x, y, door_id)) {
-    Refuse(kCall, "door name outside _doors");
-  }
+  DoorLabel(nullptr, x, y, door_id);
+}
+
+void LiveDrawDoorLabelContext(Framework::Context& context, int x, int y,
+                              int door_id) {
+  DoorLabel(&context, x, y, door_id);
 }
 
 // decomp: MENU5.PRG insertLine (src/MENU/MENU5.PRG/4D8.c:2263; was
@@ -220,16 +276,12 @@ void LiveAppendLabelLine(int x0, int y0, int x1, int y1) {
 // decomp: MENU5.PRG renderConnectingMapName (src/MENU/MENU5.PRG/4D8.c:2408; was
 // _renderConnectingMapName).
 void LiveDrawConnectingAreaLabel(int x, int y, int map_id) {
-  constexpr std::string_view kCall = "DrawConnectingAreaLabel";
-  std::array<std::uint32_t, std::size(VS::State::roomVisitProgress.area_flags)>
-      flags{};
-  std::memcpy(flags.data(), VS::State::roomVisitProgress.area_flags,
-              sizeof(flags));
-  LiveMapMarkerHost host(kCall);
-  if (!DrawConnectingAreaLabel(host, connectingMaps, flags,
-                               AreaMap().map_label_y, x, y, map_id)) {
-    Refuse(kCall, "area outside the visit flags or _connectingMaps");
-  }
+  ConnectingAreaLabel(nullptr, x, y, map_id);
+}
+
+void LiveDrawConnectingAreaLabelContext(Framework::Context& context, int x,
+                                        int y, int map_id) {
+  ConnectingAreaLabel(&context, x, y, map_id);
 }
 
 // decomp: MENU5.PRG addMapLabel (src/MENU/MENU5.PRG/4D8.c:2446; was

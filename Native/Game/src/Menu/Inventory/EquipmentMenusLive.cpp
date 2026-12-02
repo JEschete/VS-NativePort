@@ -116,8 +116,14 @@ template <typename T, std::size_t N>
   return std::min<std::size_t>(offset, kEquipmentMenuTextEntries - 1);
 }
 
+int DispatchOwnedEquipmentMenu(Framework::Context& framework, int row);
+
+// The equipment menus on a screen's framework context.
 class LiveEquipmentMenusHost final : public EquipmentMenusHost {
  public:
+  explicit LiveEquipmentMenusHost(Framework::Context& framework)
+      : framework_(framework) {}
+
   std::int32_t CountItems(std::int32_t category) override {
     return Items::Inventory::CountLiveItems(category, nullptr);
   }
@@ -200,7 +206,7 @@ class LiveEquipmentMenusHost final : public EquipmentMenusHost {
     return VS::Menu::Framework::BladeCategoryHands()[category - 1U] != 0;
   }
 
-  bool RowsIdle() override { return Framework::AreLiveMenuRowsIdle() != 0; }
+  bool RowsIdle() override { return Framework::AreMenuRowsIdle(framework_); }
   void SetRowText(std::int32_t row, std::uint16_t name,
                   std::uint16_t description) override {
     const auto texts = RowTexts(row);
@@ -247,12 +253,12 @@ class LiveEquipmentMenusHost final : public EquipmentMenusHost {
     std::array<int, kEquipmentChoiceRows> row_types{};
     const std::size_t count = std::min(flags.size(), row_types.size());
     std::copy_n(flags.begin(), count, row_types.begin());
-    LiveCreateEquipmentRows(static_cast<int>(count),
-                            reinterpret_cast<std::uint16_t**>(text_.data()),
-                            row_types.data());
+    CreateOwnedEquipmentRows(framework_, static_cast<int>(count),
+                             reinterpret_cast<std::uint16_t**>(text_.data()),
+                             row_types.data());
   }
   void UpdateChoices(std::int32_t has_sfx) override {
-    UpdateLiveEquipmentChoices(has_sfx);
+    UpdateOwnedEquipmentChoices(framework_, has_sfx);
   }
   std::int32_t SelectedChoice() override { return LiveSelectedEquipmentRow(); }
   std::uint8_t HighlightedItem() override {
@@ -276,19 +282,19 @@ class LiveEquipmentMenusHost final : public EquipmentMenusHost {
     }
   }
   void UpdateStatPages(std::int32_t command) override {
-    Framework::UpdateLiveEquipmentStatPages(command);
+    Framework::UpdateOwnedEquipmentStatPages(framework_, command);
   }
   void UpdateDpPpBars(std::int32_t flags) override {
     Framework::UpdateLiveDpPpBars(flags);
   }
   void UpdatePrimaryStatPanel(std::int32_t animate) override {
-    Framework::UpdateLivePrimaryStatPanel(animate);
+    Framework::UpdateOwnedPrimaryStatPanel(framework_, animate);
   }
   void ClearMenuExcept(std::int32_t row) override {
-    Framework::ClearLiveMenuExcept(row);
+    Framework::ClearMenuExcept(framework_, row);
   }
   void FlyOutRowLeft(std::int32_t row) override {
-    Framework::FlyOutLiveRowLeft(row);
+    Framework::FlyOutRowLeft(framework_, row);
   }
 
   void UnequipWeapon() override { Items::Inventory::UnequipLiveWeapon(); }
@@ -318,30 +324,31 @@ class LiveEquipmentMenusHost final : public EquipmentMenusHost {
     const auto bytes = std::as_bytes(std::span(VS::Menu::Inventory::menuText))
                            .subspan(MenuTextIndex(text) *
                                     sizeof(VS::Menu::Inventory::menuText[0]));
-    return Framework::SetLiveMenuItemText(
-        placement,
+    return Framework::SetMenuItemText(
+        framework_, placement,
         {reinterpret_cast<const std::uint8_t*>(bytes.data()), bytes.size()});
   }
   void CreateTopRows(std::span<const std::int32_t, kEquipmentTopRows> flags,
                      std::int32_t row_info) override {
-    std::array<int, kEquipmentTopRows> row_types{};
-    std::copy(flags.begin(), flags.end(), row_types.begin());
-    Framework::CreateLiveMenuRows(static_cast<int>(kEquipmentTopRows), row_info,
-                                  text_.data(), row_types.data());
+    Framework::CreateMenuRows(
+        framework_, static_cast<int>(kEquipmentTopRows), row_info,
+        Framework::LegacyRowTexts(text_.data(), kEquipmentTopRows), flags);
   }
   bool SquarePressed() override {
     return (VS::Input::buttonsPressed & VS::Input::Square) != 0;
   }
   void PlayInvalidSound() override { Menu::PlayInvalidSound(); }
-  std::int32_t SelectedRow() override { return Framework::LiveSelectedRow(); }
+  std::int32_t SelectedRow() override {
+    return Framework::GetSelectedRow(framework_);
+  }
   std::int32_t HighlightedRow() override {
-    return Framework::LiveHighlightedRow();
+    return Framework::HighlightedRow(framework_);
   }
   void StartTransition(std::int32_t row) override {
-    BeginLiveDetailsTransition(row);
+    BeginOwnedDetailsTransition(framework_, row);
   }
   void ContinueTransition(std::int32_t row) override {
-    Framework::ContinueLiveItemDetailsTransition(row);
+    Framework::ContinueItemDetailsTransition(framework_, row);
   }
   void SetPreviewState(std::int32_t state) override {
     VS::Menu::Inventory::AshleyPreview().render_state = state;
@@ -358,7 +365,7 @@ class LiveEquipmentMenusHost final : public EquipmentMenusHost {
         static_cast<std::uint8_t>(icon);
   }
   std::int32_t Dispatch(std::int32_t row) override {
-    return DispatchLiveEquipmentMenu(row);
+    return DispatchOwnedEquipmentMenu(framework_, row);
   }
 
  private:
@@ -374,49 +381,117 @@ class LiveEquipmentMenusHost final : public EquipmentMenusHost {
         &std::span(VS::Menu::Inventory::menuText)[MenuTextIndex(offset)]);
   }
 
+  Framework::Context& framework_;
   // The rows' texts and description buffers, as the original's stack
   // arrays: built and handed to the row builder within one call.
   std::array<char*, kEquipmentChoiceRows * 2> text_{};
   std::array<std::array<char, kRowBufferBytes>, kEquipmentChoiceRows>
       buffers_{};
 };
+
+constexpr std::string_view kAccessoryRefusal{
+    "accessory menu: an armor count, listed slot or chosen accessory outside "
+    "the inventory",
+};
+constexpr std::string_view kWeaponRefusal{
+    "weapon menu: a weapon count, listed slot, chosen weapon, blade or "
+    "category outside the inventory",
+};
+constexpr std::string_view kShieldRefusal{
+    "shield menu: a shield count, listed slot or chosen shield outside the "
+    "inventory, or no battle stats for Ashley",
+};
+constexpr std::string_view kArmorRefusal{
+    "armor menu: a body part, armor count, listed slot or chosen armor "
+    "outside the inventory",
+};
+constexpr std::string_view kDispatchRefusal{
+    "dispatch: a row outside the equipment menu",
+};
+
+int UpdateOwnedAccessoryMenu(Framework::Context& framework, int initialize) {
+  LiveEquipmentMenusHost host(framework);
+  return Resolve(UpdateAccessoryMenu(Menus().accessory, host, initialize),
+                 kAccessoryRefusal);
+}
+
+int UpdateOwnedWeaponMenu(Framework::Context& framework, int initialize) {
+  LiveEquipmentMenusHost host(framework);
+  return Resolve(UpdateWeaponMenu(Menus().weapon, host, initialize),
+                 kWeaponRefusal);
+}
+
+int UpdateOwnedShieldMenu(Framework::Context& framework, int initialize) {
+  LiveEquipmentMenusHost host(framework);
+  return Resolve(UpdateShieldMenu(Menus().shield, host, initialize),
+                 kShieldRefusal);
+}
+
+int UpdateOwnedArmorMenu(Framework::Context& framework, int body_part) {
+  LiveEquipmentMenusHost host(framework);
+  return Resolve(UpdateArmorMenu(Menus().armor, host, body_part),
+                 kArmorRefusal);
+}
+
+// DispatchLiveEquipmentMenu's routing on the screen's context: the slot menus
+// it opens are this file's, so it calls them directly.
+int DispatchOwnedEquipmentMenu(Framework::Context& framework, int row) {
+  const auto route = RouteEquipmentMenu(Menus().current, row);
+  if (!route) {
+    return Resolve(std::nullopt, kDispatchRefusal);
+  }
+  Menus().current = route->menu;
+  switch (static_cast<EquipmentMenu>(route->menu)) {
+    case EquipmentMenu::kArmor:
+      return UpdateOwnedArmorMenu(framework, route->argument);
+    case EquipmentMenu::kWeapon:
+      return UpdateOwnedWeaponMenu(framework, route->argument);
+    case EquipmentMenu::kShield:
+      return UpdateOwnedShieldMenu(framework, route->argument);
+    case EquipmentMenu::kAccessory:
+      return UpdateOwnedAccessoryMenu(framework, route->argument);
+  }
+  return Resolve(std::nullopt, kDispatchRefusal);
+}
 }  // namespace
 
 int UpdateLiveAccessoryMenu(int initialize) {
-  LiveEquipmentMenusHost host;
-  return Resolve(UpdateAccessoryMenu(Menus().accessory, host, initialize),
-                 "accessory menu: an armor count, listed slot or chosen "
-                 "accessory outside the inventory");
+  return Framework::WithLiveContext([initialize](Framework::Context& ctx) {
+    return UpdateOwnedAccessoryMenu(ctx, initialize);
+  });
 }
 
 int UpdateLiveWeaponMenu(int initialize) {
-  LiveEquipmentMenusHost host;
-  return Resolve(UpdateWeaponMenu(Menus().weapon, host, initialize),
-                 "weapon menu: a weapon count, listed slot, chosen weapon, "
-                 "blade or category outside the inventory");
+  return Framework::WithLiveContext([initialize](Framework::Context& ctx) {
+    return UpdateOwnedWeaponMenu(ctx, initialize);
+  });
 }
 
 int UpdateLiveShieldMenu(int initialize) {
-  LiveEquipmentMenusHost host;
-  return Resolve(UpdateShieldMenu(Menus().shield, host, initialize),
-                 "shield menu: a shield count, listed slot or chosen shield "
-                 "outside the inventory, or no battle stats for Ashley");
+  return Framework::WithLiveContext([initialize](Framework::Context& ctx) {
+    return UpdateOwnedShieldMenu(ctx, initialize);
+  });
 }
 
 int UpdateLiveArmorMenu(int body_part) {
-  LiveEquipmentMenusHost host;
-  return Resolve(UpdateArmorMenu(Menus().armor, host, body_part),
-                 "armor menu: a body part, armor count, listed slot or "
-                 "chosen armor outside the inventory");
+  return Framework::WithLiveContext([body_part](Framework::Context& ctx) {
+    return UpdateOwnedArmorMenu(ctx, body_part);
+  });
 }
 
 int DispatchLiveEquipmentMenu(int row) {
   return Resolve(DispatchEquipmentMenu(Menus().current, kLiveHandlers, row),
-                 "dispatch: a row outside the equipment menu");
+                 kDispatchRefusal);
 }
 
 int UpdateLiveEquipmentMenu(int initialize) {
-  LiveEquipmentMenusHost host;
+  return Framework::WithLiveContext([initialize](Framework::Context& ctx) {
+    return UpdateOwnedEquipmentMenu(ctx, initialize);
+  });
+}
+
+int UpdateOwnedEquipmentMenu(Framework::Context& framework, int initialize) {
+  LiveEquipmentMenusHost host(framework);
   return Resolve(UpdateEquipmentMenu(Menus().equipment, host, initialize),
                  "equipment menu: a selected row, hint or none text outside "
                  "the menu");

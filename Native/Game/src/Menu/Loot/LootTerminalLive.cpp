@@ -568,7 +568,10 @@ class LiveTerminalHost final : public LootTerminalHost {
           [&] { Framework::RenderLiveAshley(mode); });
   }
   std::int32_t LootInventory(bool initialize) override {
-    return Call(
+    return Route(
+        [&](Framework::Context& ctx) {
+          return Inventory::UpdateOwnedLootItemList(ctx, initialize ? 1 : 0);
+        },
         [&] { return Inventory::UpdateLiveLootItemList(initialize ? 1 : 0); });
   }
   std::int32_t AnimationOffset(std::size_t step) override {
@@ -592,7 +595,11 @@ class LiveTerminalHost final : public LootTerminalHost {
   }
   void DrawCategoryIcons(std::uint8_t step, std::uint8_t on_top) override {
     RequireFrame();
-    Call([&] { Inventory::DrawLiveItemCategoryIcons(step, on_top); });
+    Route(
+        [&](Framework::Context& ctx) {
+          Inventory::DrawOwnedItemCategoryIcons(ctx, step, on_top);
+        },
+        [&] { Inventory::DrawLiveItemCategoryIcons(step, on_top); });
   }
   void DrawStatusCommand(std::int32_t offset, std::uint8_t state) override {
     RequireFrame();
@@ -632,7 +639,11 @@ class LiveTerminalHost final : public LootTerminalHost {
     if (row >= runtime_.cursor.count) {
       Refuse("description outside staged loot rows");
     }
-    Call([&] { Live::ShowLootDescription(static_cast<int>(row)); });
+    Route(
+        [&](Framework::Context& ctx) {
+          Live::ShowOwnedLootDescription(ctx, static_cast<int>(row));
+        },
+        [&] { Live::ShowLootDescription(static_cast<int>(row)); });
   }
   bool ClaimItem(const LootRow& row) override {
     static_cast<void>(Workspace());
@@ -648,7 +659,10 @@ class LiveTerminalHost final : public LootTerminalHost {
   }
   std::int32_t LeaveMenu(bool initialize) override {
     static_cast<void>(Workspace());
-    return Call(
+    return Route(
+        [&](Framework::Context& ctx) {
+          return Live::UpdateOwnedLeaveConfirmation(ctx, initialize ? 1 : 0);
+        },
         [&] { return Live::UpdateLeaveConfirmation(initialize ? 1 : 0); });
   }
   std::int32_t OrganizeMenu(std::optional<std::size_t> row) override {
@@ -656,10 +670,12 @@ class LiveTerminalHost final : public LootTerminalHost {
     if (row && *row >= runtime_.cursor.count) {
       Refuse("organization row outside loot");
     }
-    return Call([&] {
-      auto* entry = row ? &lootList[*row] : nullptr;
-      return Live::UpdateOrganizationMenu(entry);
-    });
+    auto* const entry = row ? &lootList[*row] : nullptr;
+    return Route(
+        [&](Framework::Context& ctx) {
+          return Live::UpdateOwnedOrganizationMenu(ctx, entry);
+        },
+        [&] { return Live::UpdateOrganizationMenu(entry); });
   }
   std::int32_t InventoryTransition(
       std::optional<LootCategory> category) override {
@@ -748,13 +764,18 @@ class LiveTerminalHost final : public LootTerminalHost {
   void RenderCapacities(std::int32_t x) override {
     RequireFrame();
     static_cast<void>(Workspace());
-    Call([&] { Live::RenderBagCapacities(x); });
+    Route(
+        [&](Framework::Context& ctx) {
+          Live::RenderOwnedBagCapacities(ctx, x);
+        },
+        [&] { Live::RenderBagCapacities(x); });
   }
   void RenderLoot(std::int32_t x) override {
     RequireRows();
     RequireFrame();
     static_cast<void>(Workspace());
-    Call([&] { Live::RenderLootRows(x); });
+    Route([&](Framework::Context& ctx) { Live::RenderOwnedLootRows(ctx, x); },
+          [&] { Live::RenderLootRows(x); });
   }
   [[noreturn]] void Refuse(std::string_view reason) override {
     Loot::Refuse(reason);

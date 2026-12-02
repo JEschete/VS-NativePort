@@ -72,9 +72,17 @@ class LiveTransitionHost final : public DetailTransitionHost {
     Framework::FlyOutLiveRowRight(row);
   }
   void SetStatPages(int command) override {
+    if (context_ != nullptr) {
+      Framework::UpdateOwnedEquipmentStatPages(*context_, command);
+      return;
+    }
     Framework::UpdateLiveEquipmentStatPages(command);
   }
   void AnimatePrimaryStats(int command) override {
+    if (context_ != nullptr) {
+      Framework::UpdateOwnedPrimaryStatPanel(*context_, command);
+      return;
+    }
     Framework::UpdateLivePrimaryStatPanel(command);
   }
   void PlayLeaveSound() override {

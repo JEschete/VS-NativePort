@@ -47,7 +47,16 @@ std::uint16_t Limit(StorageArea area, Items::ItemCategory category) {
 class LiveWorld final : public StorageCapacityWorld,
                         public CapacityTransferWorld {
  public:
+  explicit LiveWorld(Framework::Context* framework = nullptr)
+      : framework_(framework) {}
+  // The Live entry's null `before` is the calling frame's chain.
   void DrawNumber(const Framework::NumberText& number) override {
+    if (framework_ != nullptr) {
+      static_cast<void>(Framework::DrawColoredInteger(
+          *framework_, number,
+          Framework::Layer{.base = Framework::LayerBase::kCaller}));
+      return;
+    }
     Framework::DrawLiveColoredInteger(number.value,
                                       static_cast<int>(number.position),
                                       static_cast<int>(number.color), nullptr);
@@ -101,6 +110,7 @@ class LiveWorld final : public StorageCapacityWorld,
   }
 
  private:
+  Framework::Context* framework_;
   std::optional<Items::LiveContainerWorld> active_;
   std::optional<Items::LiveContainerWorld> receiving_;
   std::optional<Items::LiveContainerWorld> staging_;
@@ -115,9 +125,22 @@ void DrawLiveCapacityCount(int limit, int position, int occupied) {
                             .occupied = occupied});
 }
 
+void DrawOwnedCapacityCount(Framework::Context& framework, int limit,
+                            int position, int occupied) {
+  LiveWorld world(&framework);
+  DrawCapacityCount(world, {.limit = limit,
+                            .position = static_cast<std::uint32_t>(position),
+                            .occupied = occupied});
+}
+
 // decomp: func_80106504 (src/MENU/MENUD.PRG/234.c:1941)
 void DrawLiveStorageCapacities() {
   LiveWorld world;
+  DrawStorageCapacities(world);
+}
+
+void DrawOwnedStorageCapacities(Framework::Context& framework) {
+  LiveWorld world(&framework);
   DrawStorageCapacities(world);
 }
 

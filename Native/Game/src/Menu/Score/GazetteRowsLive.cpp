@@ -38,6 +38,10 @@ namespace {
 // arrow before its second (238.c:79, 107).
 constexpr std::size_t kRowOrderingEntry = 2;
 constexpr std::size_t kArrowOrderingEntry = 1;
+constexpr Framework::Layer kRowLayer{
+    .base = Framework::LayerBase::kOverlay,
+    .slot = static_cast<int>(kRowOrderingEntry),
+};
 constexpr std::size_t kLineWords = 7;
 constexpr std::uint32_t kLineTag = 0x06000000U;
 constexpr std::uint32_t kLinkMask = 0xFFFFFFU;
@@ -81,8 +85,9 @@ void Refuse(std::string_view what) {
 
 class LiveScrollableRow final : public ScrollableRowHost {
  public:
-  LiveScrollableRow(Framework::MenuRow* row, std::uint32_t* before)
-      : row_(row), before_(before) {}
+  LiveScrollableRow(Framework::Context& framework, Framework::MenuRow& row,
+                    std::uint32_t* before)
+      : framework_(framework), row_(row), before_(before) {}
 
   int FrameBufferIndex() override { return VS::Render::frameBuf; }
   void DrawScrollArrow(const ScrollArrowSprite& arrow) override {
@@ -93,14 +98,14 @@ class LiveScrollableRow final : public ScrollableRowHost {
     packet[kSpriteTextureWord] = arrow.texture;
   }
   int DrawGlyph(std::uint32_t character, int x) override {
-    return Framework::DrawLiveFeatheredRowCharacter(character, x, row_,
-                                                    before_);
+    return Framework::DrawFeatheredRowCharacter(framework_, character, x, row_,
+                                                kRowLayer);
   }
   std::uint32_t GradientStopColor(std::uint32_t gradient,
                                   std::uint32_t color_index,
                                   int brightness) override {
-    return static_cast<std::uint32_t>(
-        Framework::LiveGradientStopColor(gradient, color_index, brightness));
+    return Framework::GradientStopColor(framework_, gradient, color_index,
+                                        brightness);
   }
   void AddGradientLine(const GradientLine& line) override {
     std::uint32_t* packet = Render::ReserveLivePrimitiveWords(kLineWords);
@@ -128,7 +133,8 @@ class LiveScrollableRow final : public ScrollableRowHost {
   void Refuse(const char* reason) override { Score::Refuse(reason); }
 
  private:
-  Framework::MenuRow* row_;
+  Framework::Context& framework_;
+  Framework::MenuRow& row_;
   std::uint32_t* before_;
 };
 
@@ -144,7 +150,8 @@ class LiveScrollableRow final : public ScrollableRowHost {
 
 class LiveGazetteMenu final : public GazetteMenuHost {
  public:
-  explicit LiveGazetteMenu(char** text = nullptr) : text_(text) {}
+  explicit LiveGazetteMenu(Framework::Context& framework, char** text = nullptr)
+      : framework_(framework), text_(text) {}
 
   void ListTopMenuChoices() override {
     listed_.assign(kTopMenuChoiceCount * kTextPerRow, nullptr);
@@ -177,25 +184,26 @@ class LiveGazetteMenu final : public GazetteMenuHost {
   }
   void ShowRows(std::int32_t row_info,
                 std::span<const std::int32_t> row_types) override {
-    std::vector<int> types(row_types.begin(), row_types.end());
-    int no_rows = 0;
-    Framework::CreateLiveMenuRows(static_cast<int>(row_types.size()), row_info,
-                                  text_,
-                                  types.empty() ? &no_rows : types.data());
+    Framework::CreateMenuRows(
+        framework_, static_cast<int>(row_types.size()), row_info,
+        Framework::LegacyRowTexts(text_, row_types.size()), row_types);
   }
-  std::int32_t SelectedRow() override { return Framework::LiveSelectedRow(); }
+  std::int32_t SelectedRow() override {
+    return Framework::GetSelectedRow(framework_);
+  }
   void ClearMenuExcept(std::int32_t row) override {
-    Framework::ClearLiveMenuExcept(row);
+    Framework::ClearMenuExcept(framework_, row);
   }
   void FlyOutAndHoist(std::int32_t row, std::int32_t offset) override {
-    Framework::FlyOutLiveRowsAndHoistSelection(row, offset);
+    Framework::FlyOutRowsAndHoistSelection(framework_, row, offset);
   }
   std::int32_t MenuRowsIdle() override {
-    return Framework::AreLiveMenuRowsIdle();
+    return Framework::AreMenuRowsIdle(framework_) ? 1 : 0;
   }
   void Refuse(const char* reason) override { Score::Refuse(reason); }
 
  private:
+  Framework::Context& framework_;
   char** text_;
   std::vector<char*> listed_;
 };
@@ -204,13 +212,24 @@ class LiveGazetteMenu final : public GazetteMenuHost {
 // decomp: MENU9.PRG renderScrollableMenuItem
 // (src/MENU/MENU9.PRG/238.c:61; was _renderScrollableMenuItem), 80102A7C
 void RenderLiveScrollableRow(Framework::MenuRow* row) {
-  std::uint32_t* before = RowOrderingEntry();
-  if (row == nullptr || before == nullptr) {
+  if (row == nullptr) {
     Refuse("scrollable row without a row or an ordering table");
     return;
   }
-  LiveScrollableRow host(row, before);
-  RenderScrollableRow(host, RowsState().animation, *row);
+  Framework::WithLiveContext([row](Framework::Context& framework) {
+    RenderOwnedScrollableRow(framework, *row);
+  });
+}
+
+void RenderOwnedScrollableRow(Framework::Context& framework,
+                              Framework::MenuRow& row) {
+  std::uint32_t* before = RowOrderingEntry();
+  if (before == nullptr) {
+    Refuse("scrollable row without a row or an ordering table");
+    return;
+  }
+  LiveScrollableRow host(framework, row, before);
+  RenderScrollableRow(host, RowsState().animation, row);
 }
 
 // decomp: MENU9.PRG setRows (src/MENU/MENU9.PRG/238.c:203; was _setRows),
@@ -220,36 +239,51 @@ void RestoreLiveTopMenuCursor(int row_count, int absolute_row, char* text[]) {
     Refuse("top menu rows without text");
     return;
   }
-  LiveGazetteMenu host(text);
-  RestoreTopMenuCursor(host, row_count, absolute_row);
+  Framework::WithLiveContext([&](Framework::Context& framework) {
+    LiveGazetteMenu host(framework, text);
+    RestoreTopMenuCursor(host, row_count, absolute_row);
+  });
 }
 
 // decomp: MENU9.PRG getSelectedRow (src/MENU/MENU9.PRG/238.c:235; was
 // _getSelectedRow), 80102F0C
 int LiveSelectedTopMenuRow() {
-  LiveGazetteMenu host;
-  return GetSelectedTopMenuRow(host);
+  return Framework::WithLiveContext([](Framework::Context& framework) {
+    LiveGazetteMenu host(framework);
+    return GetSelectedTopMenuRow(host);
+  });
 }
 
 // decomp: MENU9.PRG topMenu (src/MENU/MENU9.PRG/238.c:1435; was _topMenu),
 // 80104BD0
 int UpdateLiveTopMenu(int initialize) {
-  LiveGazetteMenu host;
+  return Framework::WithLiveContext(
+      [initialize](Framework::Context& framework) {
+        return UpdateOwnedTopMenu(framework, initialize);
+      });
+}
+
+int UpdateOwnedTopMenu(Framework::Context& framework, int initialize) {
+  LiveGazetteMenu host(framework);
   return UpdateTopMenu(host, RowsState().top_menu, initialize);
 }
 
 // decomp: MENU9.PRG clearMenuExceptRow8 (src/MENU/MENU9.PRG/238.c:265; was
 // _clearMenuExceptRow8), 80102FB8
 void ClearLiveMenuExceptRow8() {
-  LiveGazetteMenu host;
-  ClearMenuExceptRow8(host);
+  Framework::WithLiveContext([](Framework::Context& framework) {
+    LiveGazetteMenu host(framework);
+    ClearMenuExceptRow8(host);
+  });
 }
 
 // decomp: MENU9.PRG menuReady (src/MENU/MENU9.PRG/238.c:271; was _menuReady),
 // 80102FD8
 void PollLiveMenuReady() {
-  LiveGazetteMenu host;
-  PollMenuReady(host);
+  Framework::WithLiveContext([](Framework::Context& framework) {
+    LiveGazetteMenu host(framework);
+    PollMenuReady(host);
+  });
 }
 
 ScrollableRowAnimation& LiveScrollableRowAnimation() {

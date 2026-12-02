@@ -19,6 +19,9 @@
 #include "Menu/Framework/FrameworkLiveState.hpp"
 #include "Menu/Framework/ItemRowsLiveHost.hpp"
 #include "Menu/Framework/Program.hpp"
+#include "Menu/Framework/SortingKeysLive.hpp"
+#include "Menu/Map.hpp"
+#include "Menu/MapMarkersLive.hpp"
 #include "Menu/Status/DetailTransitionsLive.hpp"
 #include "Render/GameFont.hpp"
 #include "Render/UiPackets.hpp"
@@ -261,6 +264,67 @@ TEST_CASE("Owned Status item rows use Context storage",
   CHECK(row->y == kRowY);
   CHECK(row->text[0] == kGlyphA);
   CHECK(row->text[1] == kGlyphB);
+}
+
+// The door-name table and label row the map labels read, restored after.
+class SavedDoorNames {
+ public:
+  SavedDoorNames() {
+    std::copy(std::begin(VS::Menu::map::doors), std::end(VS::Menu::map::doors),
+              doors_.begin());
+  }
+  ~SavedDoorNames() {
+    std::copy(doors_.begin(), doors_.end(), std::begin(VS::Menu::map::doors));
+    VS::Menu::map::AreaMap().map_label_y = label_y_;
+  }
+  SavedDoorNames(const SavedDoorNames&) = delete;
+  SavedDoorNames& operator=(const SavedDoorNames&) = delete;
+  SavedDoorNames(SavedDoorNames&&) = delete;
+  SavedDoorNames& operator=(SavedDoorNames&&) = delete;
+
+ private:
+  std::array<std::uint16_t, VS::Menu::map::kDoorNameWords> doors_{};
+  int label_y_ = VS::Menu::map::AreaMap().map_label_y;
+};
+
+// Door 0's text starts two halfwords in: A, B and the terminator.
+void ArmDoorZeroLabel(int label_y) {
+  VS::Menu::map::doors[0] = 2;
+  VS::Menu::map::doors[2] =
+      static_cast<std::uint16_t>(kGlyphA | (kGlyphB << 8));
+  VS::Menu::map::doors[3] = kTerminator;
+  VS::Menu::map::AreaMap().map_label_y = label_y;
+}
+
+void CheckDoorLabelRow(const fw::MenuRow& row, int label_y) {
+  constexpr int kLabelRowX = 194;
+  constexpr int kDoorRowWidth = 128;
+  constexpr int kDoorRowBackground = 16;
+  CHECK(row.text[0] == kGlyphA);
+  CHECK(row.text[1] == kGlyphB);
+  CHECK(row.x == kLabelRowX);
+  CHECK(row.y == label_y);
+  CHECK(row.w == kDoorRowWidth);
+  CHECK(row.background_width == kDoorRowBackground);
+  CHECK(row.state == fw::RowState::kInactive);
+}
+
+TEST_CASE("Owned Map door labels draw on Context rows",
+          "[menu-framework][map-markers-live]") {
+  constexpr int kLabelY = 40;
+  constexpr int kLabelRowStep = 16;
+  const SavedDoorNames saved;
+  Fixture fixture;
+  const std::array<std::uint32_t, fw::kGradientWindowWords> gradient{};
+  fixture.tables.gradient_colors = gradient;
+  ArmDoorZeroLabel(kLabelY);
+
+  VS::Menu::map::LiveDrawDoorLabelContext(fixture.ctx, 0, 0, 0);
+
+  CheckDoorLabelRow(fixture.host.rows[0], kLabelY);
+  CHECK(fixture.host.queue.words > 0);
+  CHECK(fixture.host.refusals.empty());
+  CHECK(VS::Menu::map::AreaMap().map_label_y == kLabelY - kLabelRowStep);
 }
 
 TEST_CASE("Owned Status detail exit uses Context rows and sound",
@@ -584,6 +648,43 @@ TEST_CASE("Menu framework shield and equipment sort keys read the stats",
   CHECK(fw::EquipmentSortValue(f.ctx, kStatShieldFirstClass, stats) ==
         kSortValue);
   CHECK(f.host.refusals.empty());
+}
+
+// The sorts a category reached: which list, the category the equipment sort
+// was given (-1 for the others) and the stat.
+struct SortCalls {
+  std::vector<std::array<std::int32_t, 3>> made;
+};
+
+TEST_CASE("Owned category sorts run the sort for each category's list",
+          "[menu-framework][menu]") {
+  using Category = VS::Items::ItemCategory;
+  constexpr fw::CategorySorts<SortCalls> kSorts{
+      .weapons = [](SortCalls& calls,
+                    std::int32_t stat) { calls.made.push_back({0, -1, stat}); },
+      .shields = [](SortCalls& calls,
+                    std::int32_t stat) { calls.made.push_back({1, -1, stat}); },
+      .misc = [](SortCalls& calls,
+                 std::int32_t stat) { calls.made.push_back({2, -1, stat}); },
+      .equipment =
+          [](SortCalls& calls, std::int32_t category, std::int32_t stat) {
+            calls.made.push_back({3, category, stat});
+          },
+  };
+  SortCalls calls;
+  kSorts.Sort(calls, Category::kWeapon, kStatStrength);
+  kSorts.Sort(calls, Category::kShield, kStatMaterial);
+  kSorts.Sort(calls, Category::kMisc, kStatCategory);
+  kSorts.Sort(calls, Category::kGem, kStatRange);
+  kSorts.Sort(calls, Category::kBlade, kStatStrength);
+  const std::vector<std::array<std::int32_t, 3>> expected{
+      {0, -1, kStatStrength},
+      {1, -1, kStatMaterial},
+      {2, -1, kStatCategory},
+      {3, static_cast<std::int32_t>(Category::kGem), kStatRange},
+      {3, static_cast<std::int32_t>(Category::kBlade), kStatStrength},
+  };
+  CHECK(calls.made == expected);
 }
 
 TEST_CASE("Menu framework sort keys refuse elements past the record",

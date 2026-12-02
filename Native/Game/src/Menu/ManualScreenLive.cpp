@@ -92,9 +92,15 @@ class LiveScreenHost final : public ScreenHost {
     Framework::SetLiveBackgroundFade(fade);
   }
   [[nodiscard]] std::int32_t InitializeHelp() override {
+    if (framework_ != nullptr) {
+      return LiveInitOwnedHelpState(*framework_, screen_, resources_);
+    }
     return LiveInitOwnedHelpState(screen_, resources_);
   }
   [[nodiscard]] std::int32_t UpdateHelpPages() override {
+    if (framework_ != nullptr) {
+      return LiveUpdateOwnedHelpPages(*framework_, screen_, resources_);
+    }
     return LiveUpdateOwnedHelpPages(screen_, resources_);
   }
   void SetFieldRenderingEnabled(std::int32_t enabled) override {
@@ -247,10 +253,13 @@ void SetHelpBuffer(LiveResources& resources, HelpFile file, void* buffer) {
 
 class LiveHelpPagesHost final : public HelpPagesHost {
  public:
-  explicit LiveHelpPagesHost(const HelpPagesState& state,
-                             LiveResources& resources,
-                             TopicMenuState* topic_menu = nullptr)
-      : state_(state), resources_(resources), topic_menu_(topic_menu) {}
+  LiveHelpPagesHost(Framework::Context& framework, const HelpPagesState& state,
+                    LiveResources& resources,
+                    TopicMenuState* topic_menu = nullptr)
+      : framework_(framework),
+        state_(state),
+        resources_(resources),
+        topic_menu_(topic_menu) {}
 
   // The other manual bindings read the help page statics.
   void Publish() const { StoreHelpState(state_); }
@@ -269,20 +278,20 @@ class LiveHelpPagesHost final : public HelpPagesHost {
   }
   void SetBackgroundPriority(std::int32_t layer,
                              std::int32_t brightness) override {
-    Framework::SetLiveBackgroundPriority(layer, brightness);
+    Framework::SetBackgroundPriority(framework_, layer, brightness);
   }
   void InitializeInformationBox() override {
-    Framework::InitializeLiveInformationBox();
+    Framework::InitializeInformationBox(framework_);
   }
   void DismissInformationBox() override {
-    Framework::DismissLiveInformationBox();
+    Framework::DismissInformationBox(framework_);
   }
   [[nodiscard]] std::int32_t UpdateTopicMenu(std::int32_t init) override {
     Publish();
     if (topic_menu_ != nullptr) {
-      return LiveUpdateOwnedTopicMenu(*topic_menu_, init);
+      return LiveUpdateOwnedTopicMenu(framework_, *topic_menu_, init);
     }
-    return LiveUpdateTopicMenu(init);
+    return LiveUpdateCompatibilityTopicMenu(framework_, init);
   }
   [[nodiscard]] TopicCursor TopicMenuCursor() const override {
     return {.row = VS::Menu::Framework::SessionMenuMemory()
@@ -415,8 +424,10 @@ class LiveHelpPagesHost final : public HelpPagesHost {
   }
   void DrawButtonIcon(Framework::ButtonIcon button, std::int32_t x,
                       std::int32_t y, std::int32_t layer) override {
-    if (std::uint32_t* const entry = OrderingEntry(layer); entry != nullptr) {
-      Framework::DrawLiveButtonIcon(button, x, y, entry);
+    if (OrderingEntry(layer) != nullptr) {
+      Framework::DrawButtonIcon(
+          framework_, button, x, y,
+          {.base = Framework::LayerBase::kScene, .slot = layer});
     }
   }
   void DrawText(std::string_view text, std::int32_t xy, std::int32_t color,
@@ -474,6 +485,7 @@ class LiveHelpPagesHost final : public HelpPagesHost {
         reinterpret_cast<std::byte*>(resources_.help_assets) + byte_offset);
   }
 
+  Framework::Context& framework_;
   const HelpPagesState& state_;
   LiveResources& resources_;
   TopicMenuState* topic_menu_;
@@ -531,12 +543,14 @@ int LiveUpdateOwnedScreen(Framework::Context& framework, Screen& screen,
 // decomp: MENUE.PRG initMenuState (src/MENU/MENUE.PRG/494.c:225; was
 // _initMenuState), 0x801030A4
 int LiveInitOwnedHelpState(HelpPagesState& state) {
-  LoadCompatibilityResources(Compatibility().resources);
-  LiveHelpPagesHost host(state, Compatibility().resources);
-  const std::int32_t result = InitHelpState(host, state);
-  StoreHelpState(state);
-  StoreCompatibilityResources(Compatibility().resources);
-  return result;
+  return Framework::WithLiveContext([&state](Framework::Context& framework) {
+    LoadCompatibilityResources(Compatibility().resources);
+    LiveHelpPagesHost host(framework, state, Compatibility().resources);
+    const std::int32_t result = InitHelpState(host, state);
+    StoreHelpState(state);
+    StoreCompatibilityResources(Compatibility().resources);
+    return result;
+  });
 }
 
 int LiveInitOwnedHelpState(Screen& screen) {
@@ -547,7 +561,15 @@ int LiveInitOwnedHelpState(Screen& screen) {
 }
 
 int LiveInitOwnedHelpState(Screen& screen, LiveResources& resources) {
-  LiveHelpPagesHost host(screen.help_pages, resources, &screen.topic_menu);
+  return Framework::WithLiveContext([&](Framework::Context& framework) {
+    return LiveInitOwnedHelpState(framework, screen, resources);
+  });
+}
+
+int LiveInitOwnedHelpState(Framework::Context& framework, Screen& screen,
+                           LiveResources& resources) {
+  LiveHelpPagesHost host(framework, screen.help_pages, resources,
+                         &screen.topic_menu);
   const std::int32_t result = InitHelpState(host, screen.help_pages);
   StoreHelpState(screen.help_pages);
   return result;
@@ -561,12 +583,14 @@ int LiveInitHelpState() {
 // decomp: MENUE.PRG showMenu (src/MENU/MENUE.PRG/494.c:251; was _showMenu),
 // 0x80103110
 int LiveUpdateOwnedHelpPages(HelpPagesState& state) {
-  LoadCompatibilityResources(Compatibility().resources);
-  LiveHelpPagesHost host(state, Compatibility().resources);
-  const std::int32_t result = UpdateHelpPages(host, state);
-  StoreHelpState(state);
-  StoreCompatibilityResources(Compatibility().resources);
-  return result;
+  return Framework::WithLiveContext([&state](Framework::Context& framework) {
+    LoadCompatibilityResources(Compatibility().resources);
+    LiveHelpPagesHost host(framework, state, Compatibility().resources);
+    const std::int32_t result = UpdateHelpPages(host, state);
+    StoreHelpState(state);
+    StoreCompatibilityResources(Compatibility().resources);
+    return result;
+  });
 }
 
 int LiveUpdateOwnedHelpPages(Screen& screen) {
@@ -578,7 +602,15 @@ int LiveUpdateOwnedHelpPages(Screen& screen) {
 }
 
 int LiveUpdateOwnedHelpPages(Screen& screen, LiveResources& resources) {
-  LiveHelpPagesHost host(screen.help_pages, resources, &screen.topic_menu);
+  return Framework::WithLiveContext([&](Framework::Context& framework) {
+    return LiveUpdateOwnedHelpPages(framework, screen, resources);
+  });
+}
+
+int LiveUpdateOwnedHelpPages(Framework::Context& framework, Screen& screen,
+                             LiveResources& resources) {
+  LiveHelpPagesHost host(framework, screen.help_pages, resources,
+                         &screen.topic_menu);
   const std::int32_t result = UpdateHelpPages(host, screen.help_pages);
   StoreHelpState(screen.help_pages);
   return result;
@@ -630,27 +662,30 @@ bool LiveCleanupOwnedResources(Screen& screen, LiveResources& resources) {
     return false;
   }
 
-  LiveHelpPagesHost host(screen.help_pages, resources, &screen.topic_menu);
-  if (touch_ui) {
-    host.HideTextBox(kPageTextBox);
-    host.DismissInformationBox();
-  }
-  for (const HelpFile file : {HelpFile::kText, HelpFile::kAssets}) {
-    void* const buffer = HelpBuffer(resources, file);
-    bool live_buffer = false;
-    if (buffer != nullptr) {
-      const auto capacity = Core::Memory::LivePayloadCapacity(buffer);
-      live_buffer = capacity.has_value();
+  Framework::WithLiveContext([&](Framework::Context& framework) {
+    LiveHelpPagesHost host(framework, screen.help_pages, resources,
+                           &screen.topic_menu);
+    if (touch_ui) {
+      host.HideTextBox(kPageTextBox);
+      host.DismissInformationBox();
     }
-    if (HelpRequest(resources, file) != nullptr) {
-      host.CancelHelpFile(file);
+    for (const HelpFile file : {HelpFile::kText, HelpFile::kAssets}) {
+      void* const buffer = HelpBuffer(resources, file);
+      bool live_buffer = false;
+      if (buffer != nullptr) {
+        const auto capacity = Core::Memory::LivePayloadCapacity(buffer);
+        live_buffer = capacity.has_value();
+      }
+      if (HelpRequest(resources, file) != nullptr) {
+        host.CancelHelpFile(file);
+      }
+      host.ReleaseHelpFile(file);
+      if (live_buffer) {
+        host.FreeHelpBuffer(file);
+      }
+      host.ForgetHelpBuffer(file);
     }
-    host.ReleaseHelpFile(file);
-    if (live_buffer) {
-      host.FreeHelpBuffer(file);
-    }
-    host.ForgetHelpBuffer(file);
-  }
+  });
   if (owns_texture_pages) {
     if (Render::RetireLiveTexturePageRange(kHelpTexturePage,
                                            kHelpTexturePageCount,

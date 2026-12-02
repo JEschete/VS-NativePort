@@ -1,4 +1,5 @@
 #include <csignal>
+#include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <optional>
@@ -9,9 +10,11 @@
 #include <catch2/reporters/catch_reporter_registrars.hpp>
 
 #include "Content/DataStore.hpp"
+#include "Menu/Framework/FrameworkLive.hpp"
 
 namespace {
 char runningTest[256];
+bool bridgeCallsInOwnedFrames = false;
 
 // A production abort() (a missing catalog, for example) ends the process
 // without a Catch2 report, so name the test case that was running.
@@ -43,9 +46,38 @@ class DataStoreIsolation final : public Catch::EventListenerBase {
  private:
   std::optional<VS::Content::DataStore::ScopedOverride> guard_;
 };
+
+// The owned screens act on their own contexts, so no test case may leave a
+// menu frame or submenu run having entered a context-free Live entry; such a
+// case is named and fails the run.
+class OwnedFrameBridgeCheck final : public Catch::EventListenerBase {
+ public:
+  using Catch::EventListenerBase::EventListenerBase;
+
+  void testCaseStarting(const Catch::TestCaseInfo&) override {
+    before_ = VS::Menu::Framework::LiveBridgeCallsInOwnedFrames();
+  }
+  void testCaseEnded(const Catch::TestCaseStats& stats) override {
+    if (VS::Menu::Framework::LiveBridgeCallsInOwnedFrames() == before_) {
+      return;
+    }
+    std::fprintf(stderr,
+                 "\nA menu frame entered a context-free Live entry in: %s\n",
+                 stats.testInfo->name.c_str());
+    bridgeCallsInOwnedFrames = true;
+  }
+
+ private:
+  std::uint64_t before_ = 0;
+};
 }  // namespace
 
 // NOLINTNEXTLINE(bugprone-throwing-static-initialization): Catch2 registrar.
 CATCH_REGISTER_LISTENER(DataStoreIsolation)
+// NOLINTNEXTLINE(bugprone-throwing-static-initialization): Catch2 registrar.
+CATCH_REGISTER_LISTENER(OwnedFrameBridgeCheck)
 
-int main(int argc, char** argv) { return Catch::Session().run(argc, argv); }
+int main(int argc, char** argv) {
+  const int result = Catch::Session().run(argc, argv);
+  return result == 0 && bridgeCallsInOwnedFrames ? 1 : result;
+}

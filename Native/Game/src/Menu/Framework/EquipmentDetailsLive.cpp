@@ -76,8 +76,13 @@ void Warn(std::string_view what) {
              : VS::Battle::characterState->stats;
 }
 
+// With a screen's framework context the rows and the framework's draws go
+// through that context; without one, through the Live entries.
 class LiveEquipmentDetailsHost final : public EquipmentDetailsHost {
  public:
+  explicit LiveEquipmentDetailsHost(Context* framework = nullptr)
+      : framework_(framework), rows_(framework) {}
+
   void Refuse(std::string_view what) override { Warn(what); }
 
   ItemRowsHost& Rows() override { return rows_; }
@@ -168,7 +173,9 @@ class LiveEquipmentDetailsHost final : public EquipmentDetailsHost {
   }
 
   void SetRowSelected(int row, bool selected) override {
-    LiveMenuRow(row).selected = selected ? 1 : 0;
+    MenuRow& target =
+        framework_ != nullptr ? MenuItem(*framework_, row) : LiveMenuRow(row);
+    target.selected = selected ? 1 : 0;
   }
 
   void SetInformationMessage(TextRef text) override {
@@ -177,11 +184,18 @@ class LiveEquipmentDetailsHost final : public EquipmentDetailsHost {
       Warn("an information message outside its text");
       return;
     }
+    if (framework_ != nullptr) {
+      Framework::SetInformationMessage(*framework_, bytes);
+      return;
+    }
     SetLiveInformationMessage(
         reinterpret_cast<char*>(const_cast<std::uint8_t*>(bytes.data())));
   }
 
   int DrawCursor(std::uint32_t step, std::uint32_t position) override {
+    if (framework_ != nullptr) {
+      return Framework::DrawCursor(*framework_, step, position);
+    }
     return DrawLiveCursor(step, static_cast<int>(position));
   }
 
@@ -197,22 +211,40 @@ class LiveEquipmentDetailsHost final : public EquipmentDetailsHost {
     if (chain == nullptr) {
       return xy;
     }
+    if (framework_ != nullptr) {
+      return Framework::DrawComparedInteger(*framework_, value, xy, threshold,
+                                            SceneLayer(slot));
+    }
     return static_cast<std::uint32_t>(
         DrawLiveComparedInteger(value, static_cast<int>(xy), threshold, chain));
   }
 
   void DrawColoredInteger(int value, std::uint32_t xy, std::uint32_t color,
                           int slot) override {
-    if (std::uint32_t* const chain = Entry(slot)) {
-      DrawLiveColoredInteger(value, static_cast<int>(xy),
-                             static_cast<int>(color), chain);
+    std::uint32_t* const chain = Entry(slot);
+    if (chain == nullptr) {
+      return;
     }
+    if (framework_ != nullptr) {
+      (void)Framework::DrawColoredInteger(
+          *framework_, {.value = value, .position = xy, .color = color},
+          SceneLayer(slot));
+      return;
+    }
+    DrawLiveColoredInteger(value, static_cast<int>(xy), static_cast<int>(color),
+                           chain);
   }
 
   void DrawNeutralInteger(int value, std::uint32_t xy, int slot) override {
-    if (std::uint32_t* const chain = Entry(slot)) {
-      DrawLiveNeutralInteger(value, static_cast<int>(xy), chain);
+    std::uint32_t* const chain = Entry(slot);
+    if (chain == nullptr) {
+      return;
     }
+    if (framework_ != nullptr) {
+      Framework::DrawNeutralInteger(*framework_, value, xy, SceneLayer(slot));
+      return;
+    }
+    DrawLiveNeutralInteger(value, static_cast<int>(xy), chain);
   }
 
   void DrawCompactText(const char* text, std::uint32_t xy, std::uint32_t color,
@@ -241,13 +273,24 @@ class LiveEquipmentDetailsHost final : public EquipmentDetailsHost {
   }
 
   void DrawButtonPromptBackground(int x, int y, int w, int h) override {
+    if (framework_ != nullptr) {
+      Framework::DrawButtonPromptBackground(*framework_,
+                                            {.x = x, .y = y, .w = w, .h = h});
+      return;
+    }
     DrawLiveButtonPromptBackground(x, y, w, h);
   }
 
   void DrawButtonIcon(ButtonIcon button, int x, int y, int slot) override {
-    if (std::uint32_t* const chain = Entry(slot)) {
-      DrawLiveButtonIcon(button, x, y, chain);
+    std::uint32_t* const chain = Entry(slot);
+    if (chain == nullptr) {
+      return;
     }
+    if (framework_ != nullptr) {
+      Framework::DrawButtonIcon(*framework_, button, x, y, SceneLayer(slot));
+      return;
+    }
+    DrawLiveButtonIcon(button, x, y, chain);
   }
 
   void SetFontStyle(int palette_offset) override {
@@ -274,6 +317,11 @@ class LiveEquipmentDetailsHost final : public EquipmentDetailsHost {
     return chain;
   }
 
+  [[nodiscard]] static Layer SceneLayer(int slot) {
+    return {.base = LayerBase::kScene, .slot = slot};
+  }
+
+  Context* framework_;
   LiveItemRowsHost rows_;
   std::optional<Render::LivePacketQueue> queue_;
 };
@@ -283,6 +331,15 @@ class LiveEquipmentDetailsHost final : public EquipmentDetailsHost {
 template <typename Body>
 void LiveCall(Body body) {
   LiveEquipmentDetailsHost host;
+  EquipmentDetailsContext ctx{
+      .state = sessionDetails, .display = LiveDetailsDisplay(), .host = host};
+  body(ctx);
+}
+
+// LiveCall on a screen's framework context.
+template <typename Body>
+void OwnedCall(Context& framework, Body body) {
+  LiveEquipmentDetailsHost host(&framework);
   EquipmentDetailsContext ctx{
       .state = sessionDetails, .display = LiveDetailsDisplay(), .host = host};
   body(ctx);
@@ -344,8 +401,19 @@ void UpdateLiveItemDetails() {
   LiveCall([](EquipmentDetailsContext& ctx) { UpdateItemDetails(ctx); });
 }
 
+void UpdateOwnedItemDetails(Context& framework) {
+  OwnedCall(framework,
+            [](EquipmentDetailsContext& ctx) { UpdateItemDetails(ctx); });
+}
+
 void DrawLiveEquipmentStatPage(int x_offset) {
   LiveCall([x_offset](EquipmentDetailsContext& ctx) {
+    DrawEquipmentStatPage(ctx, x_offset);
+  });
+}
+
+void DrawOwnedEquipmentStatPage(Context& framework, int x_offset) {
+  OwnedCall(framework, [x_offset](EquipmentDetailsContext& ctx) {
     DrawEquipmentStatPage(ctx, x_offset);
   });
 }
@@ -358,6 +426,12 @@ void SetLiveEnabledStatPages(int enabled) {
 
 void UpdateLiveEquipmentStatPages(int command) {
   LiveCall([command](EquipmentDetailsContext& ctx) {
+    UpdateEquipmentStatPages(ctx, command);
+  });
+}
+
+void UpdateOwnedEquipmentStatPages(Context& framework, int command) {
+  OwnedCall(framework, [command](EquipmentDetailsContext& ctx) {
     UpdateEquipmentStatPages(ctx, command);
   });
 }
@@ -383,6 +457,12 @@ void SetLiveActorComparisonStats(int actor) {
 
 void UpdateLivePrimaryStatPanel(int animate) {
   LiveCall([animate](EquipmentDetailsContext& ctx) {
+    UpdatePrimaryStatPanel(ctx, animate);
+  });
+}
+
+void UpdateOwnedPrimaryStatPanel(Context& framework, int animate) {
+  OwnedCall(framework, [animate](EquipmentDetailsContext& ctx) {
     UpdatePrimaryStatPanel(ctx, animate);
   });
 }

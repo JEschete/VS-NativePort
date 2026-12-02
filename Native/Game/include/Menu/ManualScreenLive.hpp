@@ -52,11 +52,15 @@ int LiveInitHelpState();
 int LiveInitOwnedHelpState(HelpPagesState& state);
 int LiveInitOwnedHelpState(Screen& screen);
 int LiveInitOwnedHelpState(Screen& screen, LiveResources& resources);
+int LiveInitOwnedHelpState(Framework::Context& framework, Screen& screen,
+                           LiveResources& resources);
 // decomp: MENUE.PRG showMenu (src/MENU/MENUE.PRG/494.c:251; was _showMenu).
 int LiveUpdateHelpPages();
 int LiveUpdateOwnedHelpPages(HelpPagesState& state);
 int LiveUpdateOwnedHelpPages(Screen& screen);
 int LiveUpdateOwnedHelpPages(Screen& screen, LiveResources& resources);
+int LiveUpdateOwnedHelpPages(Framework::Context& framework, Screen& screen,
+                             LiveResources& resources);
 
 [[nodiscard]] bool LiveCleanupOwnedResources(Screen& screen,
                                              LiveResources& resources);

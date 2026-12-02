@@ -5,6 +5,10 @@
 
 #include "Legacy/Psx.hpp"
 
+namespace VS::Menu::Framework {
+struct Context;
+}  // namespace VS::Menu::Framework
+
 // Bindings from the equipment choice list and preview model reload
 // (EquipmentRows.hpp) to MENU3.PRG's list globals (Inventory.hpp), the game
 // heap, the menu rows, the controller, the equipment stat panel, the preview
@@ -19,12 +23,16 @@ namespace VS::Menu::Inventory {
 // per row.
 void LiveCreateEquipmentRows(int count, std::uint16_t** menu_text,
                              int* row_types);
+// LiveCreateEquipmentRows on a screen's framework context.
+void CreateOwnedEquipmentRows(Framework::Context& framework, int count,
+                              std::uint16_t** menu_text, int* row_types);
 // decomp: MENU3.PRG getSelectedItemRow (src/MENU/MENU3.PRG/16C.c:100; was
 // _getSelectedItemRow).
 int LiveSelectedEquipmentRow();
 // decomp: MENU3.PRG processEquipSubMenu (src/MENU/MENU3.PRG/16C.c:107; was
 // _processEquipSubMenu).
 void UpdateLiveEquipmentChoices(int has_sfx);
+void UpdateOwnedEquipmentChoices(Framework::Context& framework, int has_sfx);
 // decomp: MENU3.PRG populateUiAccessory (src/MENU/MENU3.PRG/16C.c:306; was
 // _populateUiAccessory).
 void SetLiveAccessoryPreviewStats(int accessory_id);

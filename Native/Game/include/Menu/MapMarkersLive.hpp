@@ -12,6 +12,10 @@
 
 #include "Legacy/Psx.hpp"
 
+namespace VS::Menu::Framework {
+struct Context;
+}  // namespace VS::Menu::Framework
+
 namespace VS::Menu::map {
 void LiveDrawAshleyMarker(int id, int xy, int brightness,
                           std::uint32_t* next_prim);
@@ -20,6 +24,11 @@ void LiveDrawDoorStateMarker(int x, int y, int id);
 void LiveDrawDoorLabel(int x, int y, int door_id);
 void LiveAppendLabelLine(int x0, int y0, int x1, int y1);
 void LiveDrawConnectingAreaLabel(int x, int y, int map_id);
+// The labels' row 0 on an owned screen's framework context.
+void LiveDrawDoorLabelContext(Framework::Context& context, int x, int y,
+                              int door_id);
+void LiveDrawConnectingAreaLabelContext(Framework::Context& context, int x,
+                                        int y, int map_id);
 void LiveQueueLabel(int x, int y, int type, int label_id);
 // A state outside the state flags is refused and not drawn.
 int LiveShouldDrawDoorStateMarker(int door_state_id, int zone_id, int map_id);

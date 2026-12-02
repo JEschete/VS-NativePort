@@ -335,7 +335,7 @@ class LiveFrame final : public MapFrameHost {
     if (LoadedScene(scene_buffer_)) {
       auto* const scene = static_cast<Field::MapScene*>(scene_buffer_);
       if (view_ != nullptr) {
-        LiveDrawVisitedRoomsOwned(scene, *view_);
+        LiveDrawVisitedRoomsOwned(scene, *view_, context_);
       } else {
         LiveDrawVisitedRooms(scene);
       }

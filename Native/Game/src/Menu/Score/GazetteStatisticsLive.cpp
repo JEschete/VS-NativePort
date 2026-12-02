@@ -2,7 +2,6 @@
 
 #include <algorithm>
 #include <array>
-#include <bit>
 #include <cstddef>
 #include <cstdint>
 #include <span>
@@ -11,6 +10,7 @@
 #include "Battle/StatusEffects.hpp"
 #include "Content/StringTables.hpp"
 #include "Core/Log.hpp"
+#include "Menu/Framework/Framework.hpp"
 #include "Menu/Framework/FrameworkLive.hpp"
 #include "Menu/Framework/Program.hpp"
 #include "Menu/Score/GazetteRowsLive.hpp"
@@ -153,28 +153,32 @@ class LiveNumberTarget final : public TitleNumberTarget {
 
 class LiveRecordHost final : public GazetteRecordHost {
  public:
+  explicit LiveRecordHost(Framework::Context& framework)
+      : framework_(framework) {}
+
   Framework::MenuRow& CreateRow(const Framework::RowPlacement& placement,
                                 GazetteText text) override {
-    return Framework::SetLiveMenuItemText(placement, text);
+    return Framework::SetMenuItemText(framework_, placement, text);
   }
-  Framework::MenuRow& Row() override { return Framework::LiveMenuRow(0); }
+  Framework::MenuRow& Row() override {
+    return Framework::MenuItem(framework_, 0);
+  }
   void SetInformation(GazetteText description) override {
-    Framework::SetLiveInformationMessageText(description);
+    Framework::SetInformationMessage(framework_, description);
   }
   std::int32_t DrawCursor(std::uint8_t step, int x, int y) override {
-    return Framework::DrawLiveCursor(
-        step, std::bit_cast<std::int32_t>(Framework::PackXy(x, y)));
+    return Framework::DrawCursor(framework_, step, Framework::PackXy(x, y));
   }
   void DrawNumber(const TitleNumber& number) override {
     DrawLiveTitleNumber(number.x, number.y, number.value,
                         number.dimmed ? 1 : 0);
   }
   void DrawRow(bool scrolling) override {
-    auto* row = Framework::LiveMenuItem(0);
+    auto& row = Framework::MenuItem(framework_, 0);
     if (scrolling) {
-      RenderLiveScrollableRow(row);
+      RenderOwnedScrollableRow(framework_, row);
     } else {
-      Framework::DrawLiveMenuItem(row);
+      Framework::DrawMenuItem(framework_, row);
     }
   }
   std::int32_t MeasureText(GazetteText text) override {
@@ -182,6 +186,9 @@ class LiveRecordHost final : public GazetteRecordHost {
         text, Render::LiveVariableFontGlyphWidths());
   }
   void Refuse(std::string_view reason) override { Score::Refuse(reason); }
+
+ private:
+  Framework::Context& framework_;
 };
 }  // namespace
 
@@ -201,8 +208,16 @@ void CreateLiveTitleRows() {
 // decomp: renderTitleMenu (src/MENU/MENU9.PRG/238.c:1761; was
 // _renderTitleMenu), 8010579C.
 void RenderLiveTitles(std::int32_t presentation_step) {
+  Framework::WithLiveContext(
+      [presentation_step](Framework::Context& framework) {
+        RenderOwnedTitles(framework, presentation_step);
+      });
+}
+
+void RenderOwnedTitles(Framework::Context& framework,
+                       std::int32_t presentation_step) {
   auto rows = Rows();
-  LiveRecordHost host;
+  LiveRecordHost host(framework);
   if (RenderTitles(rows,
                    {VS::Battle::menu9CursorMemory.title_page,
                     VS::Battle::menu9CursorMemory.title_row},
@@ -235,6 +250,14 @@ void CreateLiveStatisticRows() {
 // decomp: renderBossRushDetails (src/MENU/MENU9.PRG/238.c:2231; was
 // _renderBossRushDetails), 80106808.
 void RenderLiveStatistics(std::int32_t presentation_step) {
+  Framework::WithLiveContext(
+      [presentation_step](Framework::Context& framework) {
+        RenderOwnedStatistics(framework, presentation_step);
+      });
+}
+
+void RenderOwnedStatistics(Framework::Context& framework,
+                           std::int32_t presentation_step) {
   auto rows = Rows();
   const auto& screen = ScoreScreen();
   const GazetteStatisticsValues values{
@@ -245,7 +268,7 @@ void RenderLiveStatistics(std::int32_t presentation_step) {
       .best = ReadLiveScoreRecord(),
       .best_clear_round = VS::State::scoreData.clear_count,
       .no_clear = Label(miscInfo, menu9_misc_info::index::kNoneClear)};
-  LiveRecordHost host;
+  LiveRecordHost host(framework);
   if (RenderStatistics(rows, values,
                        {VS::Battle::menu9CursorMemory.record_time_page,
                         VS::Battle::menu9CursorMemory.record_time_row},

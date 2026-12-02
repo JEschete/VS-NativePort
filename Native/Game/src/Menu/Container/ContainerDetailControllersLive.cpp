@@ -80,13 +80,13 @@ void RequireRows() {
   }
 }
 
-Framework::MenuRow& Row(DetailRow row) {
+Framework::MenuRow& Row(Framework::Context& framework, DetailRow row) {
   RequireRows();
   if (row.index < 0 ||
       static_cast<std::size_t>(row.index) >= Framework::kRowCount) {
     Refuse("container detail row outside current menu workspace");
   }
-  return Framework::LiveMenuRow(row.index);
+  return Framework::MenuItem(framework, row.index);
 }
 
 VS::Items::ContainerData& Records() {
@@ -209,17 +209,18 @@ void RequireGem(std::uint8_t reference) {
 
 class LiveControllerWorld final : public ControllerWorld {
  public:
-  explicit LiveControllerWorld(Category category) : category_(category) {}
+  LiveControllerWorld(Framework::Context& framework, Category category)
+      : framework_(framework), category_(category) {}
   std::int32_t RowsReady() override {
     RequireRows();
-    return Framework::AreLiveMenuRowsIdle();
+    return Framework::AreMenuRowsIdle(framework_) ? 1 : 0;
   }
   std::uint32_t PressedButtons() override { return VS::Input::buttonsPressed; }
   void BeginTransition(DetailRow row) override {
-    BeginLiveDetailsTransition(row.index);
+    BeginOwnedDetailsTransition(framework_, row.index);
   }
   void InitializeLayout(DetailRow row, std::int32_t pages) override {
-    InitializeLiveDetailsLayout(row.index, pages);
+    InitializeOwnedDetailsLayout(framework_, row.index, pages);
   }
   ContainerSlot CurrentItem(DetailPage page) override {
     const auto order = CurrentOrder();
@@ -284,28 +285,29 @@ class LiveControllerWorld final : public ControllerWorld {
     RequireRows();
     if (category_ == Category::kWeapon) {
       RequireWeaponRow(row, item);
-      (void)Framework::CreateLiveWeaponComponentRow(row, item.one_based,
-                                                    slide_in ? 1 : 0);
+      (void)Framework::CreateOwnedWeaponComponentRow(
+          framework_, row, item.one_based, slide_in ? 1 : 0);
     } else if (category_ == Category::kShield) {
       RequireShieldRow(row, item);
-      (void)Framework::CreateLiveShieldGemRow(row, item.one_based,
-                                              slide_in ? 1 : 0);
+      (void)Framework::CreateOwnedShieldGemRow(framework_, row, item.one_based,
+                                               slide_in ? 1 : 0);
     } else {
       Refuse("component row requested for a container component");
     }
   }
   void Exit(bool hide_dp_pp) override {
-    ExitLiveDetailsView(hide_dp_pp ? 1 : 0);
+    ExitOwnedDetailsView(framework_, hide_dp_pp);
   }
   void RememberTriangleClose(bool triangle) override {
     detailsClosedWithTriangle = triangle ? Input::Triangle : 0;
   }
   DetailPage PollPaging(DetailPage page) override {
-    return {PollLiveDetailsPaging(static_cast<int>(category_), page.index)};
+    return {PollOwnedDetailsPaging(framework_, static_cast<int>(category_),
+                                   page.index)};
   }
   ContainerSlot SelectItem(DetailPage page) override {
-    return {static_cast<std::uint16_t>(
-        SelectLiveDetailsItem(static_cast<int>(category_), page.index))};
+    return {static_cast<std::uint16_t>(SelectOwnedDetailsItem(
+        framework_, static_cast<int>(category_), page.index))};
   }
   DetailRowText FormatItem(ContainerSlot item) override {
     std::array<char*, 2> text{};
@@ -327,10 +329,12 @@ class LiveControllerWorld final : public ControllerWorld {
   }
   void ChangePage(DetailRow row, const DetailRowText& text,
                   DetailPage page) override {
-    (void)Row(row);
+    (void)Row(framework_, row);
     std::array<char*, 2> borrowed{text.name.data(), text.description.data()};
-    Framework::UpdateLiveItemDetailsSelection(row.index, borrowed.data(),
-                                              text.row_type, page.index);
+    Framework::UpdateItemDetailsSelection(
+        framework_, row.index,
+        Framework::LegacyRowTexts(borrowed.data(), 1).front(), text.row_type,
+        page.index);
   }
   std::uint8_t GripGemSlots(ContainerSlot item) override {
     return Referenced(Records().grips, item).gem_slots;
@@ -339,7 +343,7 @@ class LiveControllerWorld final : public ControllerWorld {
     gemCountText[kGemDigit] =
         static_cast<char>(static_cast<std::uint8_t>(slots + kDigitZero));
     RequireFrame(true);
-    Framework::DrawLiveRowIcon(kGemCountIcon, kGemIconX, kGemIconY);
+    Framework::DrawRowIcon(framework_, kGemCountIcon, kGemIconX, kGemIconY);
     Render::DrawLiveCompactText(
         gemCountText.data(),
         static_cast<int>(Framework::PackXy(kGemTextX, kGemTextY)), nullptr);
@@ -452,20 +456,23 @@ class LiveControllerWorld final : public ControllerWorld {
       }
     }
   }
+  Framework::Context& framework_;
   Category category_;
 };
 
 class LiveIconWorld final : public CategoryIconWorld {
  public:
+  explicit LiveIconWorld(Framework::Context& framework)
+      : framework_(framework) {}
   std::uint8_t CurrentCategory() override {
     return VS::Menu::Framework::SessionMenuMemory().container_cursors.category;
   }
   void DrawListTabNavigation() override {
     RequireFrame(true);
-    Framework::DrawLiveTabNavigation(0);
+    Framework::DrawTabNavigation(framework_, 0);
   }
   Framework::MenuRow& CategoryHeader() override {
-    return Row({kCategoryHeader});
+    return Row(framework_, {kCategoryHeader});
   }
   void DrawIcon(CategoryIcon icon) override {
     RequireFrame(icon.overlay);
@@ -488,6 +495,9 @@ class LiveIconWorld final : public CategoryIconWorld {
         (kIconV << Framework::kByteShift) |
         (icon.selected_palette ? kSelectedIconPalette : kIdleIconPalette);
   }
+
+ private:
+  Framework::Context& framework_;
 };
 
 class LiveDispatcherWorld final
@@ -497,8 +507,8 @@ class LiveDispatcherWorld final
                                                     RequireRows, RequireFrame>;
 
  public:
-  LiveDispatcherWorld()
-      : Base("used container detail cursor outside its elements") {}
+  explicit LiveDispatcherWorld(Framework::Context& framework)
+      : Base(framework, "used container detail cursor outside its elements") {}
   void SetViewMode(DetailViewMode mode) override {
     detailsViewPhase = static_cast<std::uint8_t>(mode);
   }
@@ -506,19 +516,23 @@ class LiveDispatcherWorld final
     detailsClosedWithTriangle = triangle ? Input::Triangle : 0;
   }
   Framework::MenuRow& CategoryHeader() override {
-    return Row({kCategoryHeader});
+    return Row(FrameworkContext(), {kCategoryHeader});
   }
   void SetCommand(DetailCommand command) override {
-    Framework::SetLiveDetailCommand(command == DetailCommand::kMenu);
+    Framework::SetOwnedDetailCommand(FrameworkContext(),
+                                     command == DetailCommand::kMenu);
   }
   std::int32_t RunController(
       Category category, std::optional<ControllerEntry> selection) override {
     const int command = ControllerCommand(selection);
-    static constexpr std::array kControllers{
-        UpdateLiveWeaponDetails, UpdateLiveBladeDetails, UpdateLiveGripDetails,
-        UpdateLiveShieldDetails, UpdateLiveArmorDetails, UpdateLiveGemDetails};
-    const auto result = Framework::RunLiveDetailController(
-        static_cast<std::uint8_t>(category), command, kControllers);
+    static constexpr std::array<Framework::OwnedDetailController,
+                                kControllerCount>
+        kControllers{UpdateOwnedWeaponDetails, UpdateOwnedBladeDetails,
+                     UpdateOwnedGripDetails,   UpdateOwnedShieldDetails,
+                     UpdateOwnedArmorDetails,  UpdateOwnedGemDetails};
+    const auto result = Framework::RunOwnedDetailController(
+        FrameworkContext(), static_cast<std::uint8_t>(category), command,
+        kControllers);
     if (!result.has_value()) {
       container::Refuse("container dispatcher category outside controllers");
     }
@@ -539,35 +553,66 @@ class LiveDispatcherWorld final
 
 // decomp: func_80103E24 (src/MENU/MENUD.PRG/234.c:701).
 void DrawLiveCategoryIcons(int animation_step, int details_phase) {
-  LiveIconWorld world;
+  Framework::WithLiveContext([&](Framework::Context& framework) {
+    DrawOwnedCategoryIcons(framework, animation_step, details_phase);
+  });
+}
+
+void DrawOwnedCategoryIcons(Framework::Context& framework, int animation_step,
+                            int details_phase) {
+  LiveIconWorld world(framework);
   DrawCategoryIcons(world, animation_step, details_phase);
 }
 
 // decomp: weaponNavigation (src/MENU/MENUD.PRG/234.c:830; was
 // _weaponNavigation).
 int UpdateLiveWeaponDetails(int selection) {
-  LiveControllerWorld world(Category::kWeapon);
+  return Framework::WithLiveContext([selection](Framework::Context& framework) {
+    return UpdateOwnedWeaponDetails(framework, selection);
+  });
+}
+
+int UpdateOwnedWeaponDetails(Framework::Context& framework, int selection) {
+  LiveControllerWorld world(framework, Category::kWeapon);
   return UpdateWeaponDetails(State(Category::kWeapon), world,
                              Selection(selection));
 }
 
 // decomp: bladeNavigation (src/MENU/MENUD.PRG/234.c:903; was _bladeNavigation).
 int UpdateLiveBladeDetails(int selection) {
-  LiveControllerWorld world(Category::kBlade);
+  return Framework::WithLiveContext([selection](Framework::Context& framework) {
+    return UpdateOwnedBladeDetails(framework, selection);
+  });
+}
+
+int UpdateOwnedBladeDetails(Framework::Context& framework, int selection) {
+  LiveControllerWorld world(framework, Category::kBlade);
   return UpdateBladeDetails(State(Category::kBlade), world,
                             Selection(selection));
 }
 
 // decomp: gripNavigation (src/MENU/MENUD.PRG/234.c:966; was _gripNavigation).
 int UpdateLiveGripDetails(int selection) {
-  LiveControllerWorld world(Category::kGrip);
+  return Framework::WithLiveContext([selection](Framework::Context& framework) {
+    return UpdateOwnedGripDetails(framework, selection);
+  });
+}
+
+int UpdateOwnedGripDetails(Framework::Context& framework, int selection) {
+  LiveControllerWorld world(framework, Category::kGrip);
   return UpdateGripDetails(State(Category::kGrip), world, Selection(selection));
 }
 
 // decomp: shieldNavigation (src/MENU/MENUD.PRG/234.c:1038; was
 // _shieldNavigation).
 int UpdateLiveShieldDetails(int selection) {
-  LiveControllerWorld world(Category::kShield);
+  return Framework::WithLiveContext([selection](Framework::Context& framework) {
+    return UpdateOwnedShieldDetails(framework, selection);
+  });
+}
+
+int UpdateOwnedShieldDetails(Framework::Context& framework, int selection) {
+  LiveControllerWorld world(framework, Category::kShield);
   return UpdateShieldDetails(State(Category::kShield), world,
                              Selection(selection));
 }
@@ -575,20 +620,39 @@ int UpdateLiveShieldDetails(int selection) {
 // decomp: armorNavigation (src/MENU/MENUD.PRG/234.c:1111; was
 // _armorNavigation).
 int UpdateLiveArmorDetails(int selection) {
-  LiveControllerWorld world(Category::kArmor);
+  return Framework::WithLiveContext([selection](Framework::Context& framework) {
+    return UpdateOwnedArmorDetails(framework, selection);
+  });
+}
+
+int UpdateOwnedArmorDetails(Framework::Context& framework, int selection) {
+  LiveControllerWorld world(framework, Category::kArmor);
   return UpdateArmorDetails(State(Category::kArmor), world,
                             Selection(selection));
 }
 
 // decomp: gemNavigation (src/MENU/MENUD.PRG/234.c:1177; was _gemNavigation).
 int UpdateLiveGemDetails(int selection) {
-  LiveControllerWorld world(Category::kGem);
+  return Framework::WithLiveContext([selection](Framework::Context& framework) {
+    return UpdateOwnedGemDetails(framework, selection);
+  });
+}
+
+int UpdateOwnedGemDetails(Framework::Context& framework, int selection) {
+  LiveControllerWorld world(framework, Category::kGem);
   return UpdateGemDetails(State(Category::kGem), world, Selection(selection));
 }
 
 // decomp: func_80105008 (src/MENU/MENUD.PRG/234.c:1236).
 int UpdateLiveItemDetails(int selection) {
-  LiveDispatcherWorld world;
+  return Framework::WithLiveContext([selection](Framework::Context& framework) {
+    return UpdateOwnedItemDetailDispatch(framework, selection);
+  });
+}
+
+int UpdateOwnedItemDetailDispatch(Framework::Context& framework,
+                                  int selection) {
+  LiveDispatcherWorld world(framework);
   return UpdateItemDetails(detailDispatcher, world, Dispatch(selection));
 }
 

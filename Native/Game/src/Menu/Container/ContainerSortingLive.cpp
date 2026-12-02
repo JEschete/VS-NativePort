@@ -38,6 +38,8 @@ bool Overlap(const void* first, std::size_t first_bytes, const void* second,
 
 class LiveSortingWorld final : public Framework::LiveSortingKeys<SortingWorld> {
  public:
+  using LiveSortingKeys::LiveSortingKeys;
+
   Items::ContainerWorld& SourceRecords() override {
     source_.emplace(CurrentData());
     return source_.value();
@@ -65,6 +67,13 @@ class LiveSortingWorld final : public Framework::LiveSortingKeys<SortingWorld> {
  private:
   std::optional<Items::LiveContainerWorld> source_;
   std::optional<Items::LiveContainerWorld> current_;
+};
+
+constexpr Framework::CategorySorts<SortingWorld> kCategorySorts{
+    .weapons = SortWeapons,
+    .shields = SortShields,
+    .misc = SortMisc,
+    .equipment = SortEquipment,
 };
 }  // namespace
 
@@ -118,5 +127,11 @@ void CopyLiveEquipmentStats(VS::Items::EquipmentPart* target, int category,
 void SortLiveEquipment(int category, int stat) {
   LiveSortingWorld world;
   SortEquipment(world, category, stat);
+}
+
+void SortOwnedCategory(Framework::Context& framework,
+                       Items::ItemCategory category, int stat) {
+  LiveSortingWorld world(&framework);
+  kCategorySorts.Sort(world, category, stat);
 }
 }  // namespace VS::Menu::container

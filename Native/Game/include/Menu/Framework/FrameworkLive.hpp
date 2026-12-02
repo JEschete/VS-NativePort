@@ -1,8 +1,13 @@
 #pragma once
 // Hand-maintained (tools/port/owned.csv).
 
+#include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <span>
+#include <type_traits>
+#include <utility>
+#include <vector>
 
 #include "Items/ItemRecords.hpp"
 #include "Legacy/Psx.hpp"
@@ -21,9 +26,90 @@ struct Context;
 struct MenuRow;
 struct RowPlacement;
 struct RowText;
+struct SortStats;
 
 // The live pad state (Input/ControllerLiveState.hpp) in the menus' shape.
 [[nodiscard]] Buttons LiveButtons();
+
+// Work a registered entry runs on a context over the session's State.
+class LiveWork {
+ public:
+  virtual void Run(Context& ctx) = 0;
+
+ protected:
+  LiveWork() = default;
+  ~LiveWork() = default;
+  LiveWork(const LiveWork&) = default;
+  LiveWork& operator=(const LiveWork&) = default;
+  LiveWork(LiveWork&&) = default;
+  LiveWork& operator=(LiveWork&&) = default;
+};
+
+// Runs `work` as one Live entry: on the session's State (SessionState())
+// through a host for the overlay ordering table.
+void RunInLiveContext(LiveWork& work);
+
+// A registered entry's body on one context over the session's State. The
+// screens' helpers take their screen's Context; their registered entries,
+// which have none, run them here.
+template <typename Body>
+auto WithLiveContext(Body&& body) -> std::invoke_result_t<Body&, Context&> {
+  using Result = std::invoke_result_t<Body&, Context&>;
+  using Function = std::remove_reference_t<Body>;
+  if constexpr (std::is_void_v<Result>) {
+    class Work final : public LiveWork {
+     public:
+      explicit Work(Function& body) : body_(&body) {}
+      void Run(Context& ctx) override { (*body_)(ctx); }
+
+     private:
+      Function* body_;
+    };
+    Work work(body);
+    RunInLiveContext(work);
+  } else if constexpr (std::is_reference_v<Result>) {
+    class Work final : public LiveWork {
+     public:
+      explicit Work(Function& body) : body_(&body) {}
+      void Run(Context& ctx) override { result_ = &(*body_)(ctx); }
+      [[nodiscard]] Result Get() const { return *result_; }
+
+     private:
+      Function* body_;
+      std::remove_reference_t<Result>* result_ = nullptr;
+    };
+    Work work(body);
+    RunInLiveContext(work);
+    return work.Get();
+  } else {
+    class Work final : public LiveWork {
+     public:
+      explicit Work(Function& body) : body_(&body) {}
+      void Run(Context& ctx) override { result_.emplace((*body_)(ctx)); }
+      [[nodiscard]] Result Take() { return *std::move(result_); }
+
+     private:
+      Function* body_;
+      std::optional<Result> result_;
+    };
+    Work work(body);
+    RunInLiveContext(work);
+    return work.Take();
+  }
+}
+
+// The name and description pairs of a legacy row builder's text array, two
+// strings per row read as trusted encoded text; a null array gives rows
+// without text.
+[[nodiscard]] std::vector<RowText> LegacyRowTexts(char* const* text,
+                                                  std::size_t count);
+
+// The fields the sort keys (WeaponSortValue, ShieldSortValue,
+// EquipmentSortValue) read from a loadout or an equipment part.
+[[nodiscard]] SortStats WeaponSortStats(const VS::Items::WeaponLoadout& weapon);
+[[nodiscard]] SortStats ShieldSortStats(const VS::Items::ShieldLoadout& shield);
+[[nodiscard]] SortStats EquipmentSortStats(
+    const VS::Items::EquipmentPart& part);
 
 // BATTLE.PRG (5BF94.c).
 int LoadLiveMenuOverlay(int packed_menu_state);
@@ -56,6 +142,10 @@ void DrainLiveMapScreen();
 // One RunSubmenu frame of a main-menu or event screen through the live host,
 // as UpdateMainMenu dispatches it.
 int RunLiveSubmenu(int submenu, int state_index);
+// The Live entries (each a context-free call on the session's State) entered
+// inside UpdateLiveMenuOverlay or RunLiveSubmenu since start-up; the owned
+// screens those run act on their own contexts, so this stays zero.
+[[nodiscard]] std::uint64_t LiveBridgeCallsInOwnedFrames();
 int LiveActionRestrictionFlags(int mode);
 int OpenLiveGameMenu(int menu_state, int mode);
 int OpenLiveShortcutMenu(int shortcut);

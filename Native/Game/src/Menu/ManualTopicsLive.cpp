@@ -18,6 +18,7 @@
 #include "Field/Manual.hpp"
 #include "Input/ControllerLiveState.hpp"
 #include "Legacy/Psx.hpp"
+#include "Menu/Framework/Framework.hpp"
 #include "Menu/Framework/FrameworkLive.hpp"
 #include "Menu/Framework/FrameworkLiveState.hpp"
 #include "Menu/Manual.hpp"
@@ -50,6 +51,9 @@ std::span<const std::uint16_t> TopicTable() {
 
 class LiveTopicMenuHost final : public TopicMenuHost {
  public:
+  explicit LiveTopicMenuHost(Framework::Context& framework)
+      : framework_(framework) {}
+
   void SetTopicCursor(TopicCursor cursor) override {
     VS::Menu::Framework::SessionMenuMemory().cursor_memories[kCursorRowMemory] =
         cursor.row;
@@ -77,19 +81,24 @@ class LiveTopicMenuHost final : public TopicMenuHost {
       strings.push_back(
           table + std::min<std::size_t>(offset, TopicTable().size_bytes() - 1));
     }
-    std::vector<int> types(row_types.begin(), row_types.end());
-    Framework::CreateLiveMenuRows(row_count, row_info, strings.data(),
-                                  types.data());
+    const auto count = static_cast<std::size_t>(std::max(row_count, 0));
+    Framework::CreateMenuRows(
+        framework_, row_count, row_info,
+        Framework::LegacyRowTexts(strings.data(), count),
+        row_types.first(std::min(count, row_types.size())));
   }
   [[nodiscard]] std::int32_t SelectedRow() override {
-    return Framework::LiveSelectedRow();
+    return Framework::GetSelectedRow(framework_);
   }
   void ClearMenuExcept(std::int32_t row) override {
-    Framework::ClearLiveMenuExcept(row);
+    Framework::ClearMenuExcept(framework_, row);
   }
   void FlyOutAndHoistSelection(std::int32_t row, std::int32_t offset) override {
-    Framework::FlyOutLiveRowsAndHoistSelection(row, offset);
+    Framework::FlyOutRowsAndHoistSelection(framework_, row, offset);
   }
+
+ private:
+  Framework::Context& framework_;
 };
 
 // The topic table byte offsets of `strings`, or nothing when one lies
@@ -162,22 +171,27 @@ void LiveSetTopicRows(int row_count, int highlighted_row, char** strings) {
     Refuse("Manual topic strings lie outside the topic table");
     return;
   }
-  LiveTopicMenuHost host;
-  if (!SetTopicRows(host, row_count, highlighted_row, *offsets).has_value()) {
-    Refuse("Manual topic rows refused");
-  }
+  Framework::WithLiveContext([&](Framework::Context& framework) {
+    LiveTopicMenuHost host(framework);
+    if (!SetTopicRows(host, row_count, highlighted_row, *offsets).has_value()) {
+      Refuse("Manual topic rows refused");
+    }
+  });
 }
 
 // decomp: MENUE.PRG getSelectedRow (src/MENU/MENUE.PRG/494.c:110; was
 // _getSelectedRow).
 int LiveGetSelectedTopicRow() {
-  LiveTopicMenuHost host;
-  return GetSelectedTopicRow(host);
+  return Framework::WithLiveContext([](Framework::Context& framework) {
+    LiveTopicMenuHost host(framework);
+    return GetSelectedTopicRow(host);
+  });
 }
 
 // decomp: MENUE.PRG topMenu (src/MENU/MENUE.PRG/494.c:454; was _topMenu).
-int LiveUpdateOwnedTopicMenu(TopicMenuState& state, int init) {
-  LiveTopicMenuHost host;
+int LiveUpdateOwnedTopicMenu(Framework::Context& framework,
+                             TopicMenuState& state, int init) {
+  LiveTopicMenuHost host(framework);
   const auto result =
       UpdateTopicMenu(state, init != 0, TopicTable(),
                       VS::Field::manualDisplayState.current_manual, host);
@@ -189,8 +203,14 @@ int LiveUpdateOwnedTopicMenu(TopicMenuState& state, int init) {
 }
 
 int LiveUpdateTopicMenu(int init) {
+  return Framework::WithLiveContext([init](Framework::Context& framework) {
+    return LiveUpdateCompatibilityTopicMenu(framework, init);
+  });
+}
+
+int LiveUpdateCompatibilityTopicMenu(Framework::Context& framework, int init) {
   TopicMenuState state{.step = topMenuState, .selected_row = menuSelectedRow};
-  const int result = LiveUpdateOwnedTopicMenu(state, init);
+  const int result = LiveUpdateOwnedTopicMenu(framework, state, init);
   topMenuState = state.step;
   menuSelectedRow = state.selected_row;
   return result;

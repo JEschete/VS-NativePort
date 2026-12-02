@@ -12,6 +12,10 @@
 // 120.c:528-843 and 1114-1142). A slot outside VS::Battle::actors, a missing
 // actor or stats record, and a search that would never stop are refused with a
 // diagnostic instead of being read through.
+namespace VS::Menu::Framework {
+struct Context;
+}  // namespace VS::Menu::Framework
+
 // NOLINTNEXTLINE(readability-identifier-naming): the catalog's component.
 namespace VS::Menu::Status {
 // _initEquipmentScreen (120.c:528).
@@ -21,6 +25,8 @@ void LiveBeginVitalsTransition(int actor);
 int LiveFindNextInspectableActor(int current_actor, int target_actor);
 // _switchCurrentActor (120.c:579).
 int LiveAnimateActorSwitch(int init);
+// The switch on a screen's framework context.
+int AnimateOwnedActorSwitch(Framework::Context& framework, int init);
 // _renderUnknownValue (120.c:692).
 void LiveDrawUnanalyzedValue(int xy, int with_max, std::uint32_t* before);
 // _renderStatBar (120.c:721).

@@ -4,6 +4,7 @@
 #include <cstdint>
 
 namespace VS::Menu::Framework {
+struct Context;
 struct MenuRow;
 }  // namespace VS::Menu::Framework
 
@@ -28,6 +29,11 @@ void RenderLiveScrollableRow(Framework::MenuRow* row);
 void RestoreLiveTopMenuCursor(int row_count, int absolute_row, char* text[]);
 int LiveSelectedTopMenuRow();
 int UpdateLiveTopMenu(int initialize);
+// The scrollable row and the top menu on a screen's framework context; the
+// registered entries run them on the session's.
+void RenderOwnedScrollableRow(Framework::Context& framework,
+                              Framework::MenuRow& row);
+int UpdateOwnedTopMenu(Framework::Context& framework, int initialize);
 void ClearLiveMenuExceptRow8();
 void PollLiveMenuReady();
 

@@ -213,6 +213,11 @@ constexpr std::array<std::uint32_t, kSubmenuStateCount> kMenuFiles = {
     SquashLba(Locate("MENU/MENUF.PRG")),
 };
 
+// The menu frames and submenu runs in progress, and the Live entries entered
+// inside them: an owned screen runs on its own context, so each such entry is
+// a screen reaching the session's context-free bridge.
+int ownedFrameDepth = 0;
+std::uint64_t bridgeCallsInOwnedFrames = 0;
 State frameworkState;
 Workspace frameworkWorkspace;
 // decomp: D_800F4EE8 (BATTLE/BATTLE.PRG src/BATTLE/BATTLE.PRG/battleUi.h:301)
@@ -458,20 +463,6 @@ template <typename T>
 
 [[nodiscard]] char* Mutable(std::span<const std::uint8_t> text) {
   return const_cast<char*>(reinterpret_cast<const char*>(text.data()));
-}
-
-// The name and description pairs of a row builder's text array.
-[[nodiscard]] std::vector<RowText> RowTexts(char* const* text,
-                                            std::size_t count) {
-  std::vector<RowText> texts(count);
-  if (text == nullptr) {
-    return texts;
-  }
-  for (std::size_t i = 0; i < count; ++i) {
-    texts[i] = {.name = Trusted(text[i * 2]),
-                .description = Trusted(text[(i * 2) + 1])};
-  }
-  return texts;
 }
 
 [[nodiscard]] std::span<const std::int32_t> RowTypeSpan(const int* row_types,
@@ -1151,8 +1142,10 @@ class LiveHost final : public Host {
   }
 
   void UpdateStatPanels() override {
-    UpdateLiveEquipmentStatPages(0);
-    UpdateLivePrimaryStatPanel(0);
+    const Tables tables = LiveTables();
+    Context ctx{.state = frameworkState, .host = *this, .tables = tables};
+    UpdateOwnedEquipmentStatPages(ctx, 0);
+    UpdateOwnedPrimaryStatPanel(ctx, 0);
     UpdateLiveDpPpBars(0);
   }
 
@@ -1348,12 +1341,35 @@ class LiveHost final : public Host {
   std::array<QueueSlot, kPacketQueueLayerCapacity> queue_slots_{};
 };
 
+// A menu frame or submenu run: the screens it runs act on their contexts.
+class OwnedFrame {
+ public:
+  OwnedFrame() { ++ownedFrameDepth; }
+  ~OwnedFrame() { --ownedFrameDepth; }
+  OwnedFrame(const OwnedFrame&) = delete;
+  OwnedFrame& operator=(const OwnedFrame&) = delete;
+  OwnedFrame(OwnedFrame&&) = delete;
+  OwnedFrame& operator=(OwnedFrame&&) = delete;
+};
+
+void CountBridgeCall() {
+  if (ownedFrameDepth == 0) {
+    return;
+  }
+  if (bridgeCallsInOwnedFrames++ == 0) {
+    VS::Core::LogWarn("menu.framework",
+                      "a context-free Live entry ran inside a menu frame");
+  }
+}
+
 // One Live entry: the typed call on the session's State through a host for
 // the caller's ordering table.
 class LiveCall {
  public:
   explicit LiveCall(std::uint32_t* caller_chain = nullptr)
-      : host_(caller_chain), tables_(LiveTables()) {}
+      : host_(caller_chain), tables_(LiveTables()) {
+    CountBridgeCall();
+  }
   ~LiveCall() = default;
   LiveCall(const LiveCall&) = delete;
   LiveCall& operator=(const LiveCall&) = delete;
@@ -1378,6 +1394,27 @@ void CopyRotation(const Core::Math::Mat3& rotation, MATRIX& matrix) {
 }  // namespace
 
 State& SessionState() { return frameworkState; }
+
+std::uint64_t LiveBridgeCallsInOwnedFrames() {
+  return bridgeCallsInOwnedFrames;
+}
+
+void RunInLiveContext(LiveWork& work) {
+  LiveCall call;
+  work.Run(call.Ctx());
+}
+
+std::vector<RowText> LegacyRowTexts(char* const* text, std::size_t count) {
+  std::vector<RowText> texts(count);
+  if (text == nullptr) {
+    return texts;
+  }
+  for (std::size_t i = 0; i < count; ++i) {
+    texts[i] = {.name = Trusted(text[i * 2]),
+                .description = Trusted(text[(i * 2) + 1])};
+  }
+  return texts;
+}
 
 Workspace& SessionWorkspace() { return frameworkWorkspace; }
 
@@ -1480,6 +1517,7 @@ int UpdateLiveMainMenuSelection(int mode) {
 
 void UpdateLiveMenuOverlay() {
   LiveCall call;
+  const OwnedFrame frame;
   UpdateMenuOverlay(call.Ctx());
 }
 
@@ -1533,6 +1571,7 @@ int RunLiveSubmenu(int submenu, int state_index) {
     return 0;
   }
   LiveCall call;
+  const OwnedFrame frame;
   return call.Ctx().host.RunSubmenu(static_cast<Submenu>(submenu), state_index);
 }
 
@@ -1600,7 +1639,7 @@ int DrawLiveMainMenuCursor(int step, int position) {
 void CreateLiveActionRows(int row_count, int sub_menu_id, char* menu_text[],
                           int row_types[]) {
   const std::size_t count = static_cast<std::uint32_t>(row_count) & kByteMask;
-  const std::vector<RowText> texts = RowTexts(menu_text, count);
+  const std::vector<RowText> texts = LegacyRowTexts(menu_text, count);
   LiveCall call;
   CreateActionRows(call.Ctx(), row_count, sub_menu_id, texts,
                    RowTypeSpan(row_types, count));
@@ -1779,7 +1818,7 @@ void LoadLiveBackgroundTexture(std::uint32_t* buffer) {
 void CreateLiveMenuRows(int row_count, int row_info, char* strings[],
                         int row_types[]) {
   const auto count = static_cast<std::size_t>(std::max(row_count, 0));
-  const std::vector<RowText> texts = RowTexts(strings, count);
+  const std::vector<RowText> texts = LegacyRowTexts(strings, count);
   LiveCall call;
   CreateMenuRows(call.Ctx(), row_count, row_info, texts,
                  RowTypeSpan(row_types, count));
@@ -1937,6 +1976,18 @@ int LiveShieldSortValue(int stat, const VS::Items::ShieldLoadout* shield) {
   }
   LiveCall call;
   return ShieldSortValue(call.Ctx(), stat, ShieldStats(*shield));
+}
+
+SortStats WeaponSortStats(const VS::Items::WeaponLoadout& weapon) {
+  return WeaponStats(weapon);
+}
+
+SortStats ShieldSortStats(const VS::Items::ShieldLoadout& shield) {
+  return ShieldStats(shield);
+}
+
+SortStats EquipmentSortStats(const VS::Items::EquipmentPart& part) {
+  return EquipmentStats(part);
 }
 
 int LiveMiscSortValue(int stat, const VS::Items::InventoryMisc* misc) {

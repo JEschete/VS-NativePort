@@ -190,6 +190,11 @@ class HostBase : public Interface {
     if (Stats(slot) == nullptr || !Workspace()) {
       return std::nullopt;
     }
+    if (framework_context != nullptr) {
+      return OnContext([request](Framework::Context& context) {
+        return AnimateOwnedActorSwitch(context, request);
+      });
+    }
     return Invoke([request] { return LiveAnimateActorSwitch(request); });
   }
   bool BeginVitals(int actor) override {
@@ -200,10 +205,22 @@ class HostBase : public Interface {
     return true;
   }
   bool PrimaryStats(int command) override {
+    if (framework_context != nullptr) {
+      OnContext([command](Framework::Context& context) {
+        Framework::UpdateOwnedPrimaryStatPanel(context, command);
+      });
+      return true;
+    }
     Invoke([command] { Framework::UpdateLivePrimaryStatPanel(command); });
     return true;
   }
   bool StatPages(int command) override {
+    if (framework_context != nullptr) {
+      OnContext([command](Framework::Context& context) {
+        Framework::UpdateOwnedEquipmentStatPages(context, command);
+      });
+      return true;
+    }
     Invoke([command] { Framework::UpdateLiveEquipmentStatPages(command); });
     return true;
   }

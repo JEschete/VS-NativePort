@@ -455,6 +455,18 @@ MenuRow* CreateLiveShieldGemRow(int row, int shield_index, int slide) {
   return CreateShieldGemRow(host, row, shield_index, (slide & 1) != 0);
 }
 
+MenuRow* CreateOwnedWeaponComponentRow(Context& framework, int row,
+                                       int weapon_index, int slide) {
+  LiveItemRowsHost host(&framework);
+  return CreateWeaponComponentRow(host, row, weapon_index, (slide & 1) != 0);
+}
+
+MenuRow* CreateOwnedShieldGemRow(Context& framework, int row, int shield_index,
+                                 int slide) {
+  LiveItemRowsHost host(&framework);
+  return CreateShieldGemRow(host, row, shield_index, (slide & 1) != 0);
+}
+
 void FormatLiveWeaponRow(VS::Items::WeaponLoadout* weapon, char* menu_text[],
                          int* row_type, void* buffer) {
   FormatRecordRow<VS::Items::WeaponLoadout>(FormatWeaponRow, weapon, menu_text,

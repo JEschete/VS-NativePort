@@ -5,6 +5,10 @@
 
 #include "Menu/Inventory/EquipmentMenus.hpp"
 
+namespace VS::Menu::Framework {
+struct Context;
+}  // namespace VS::Menu::Framework
+
 // Bindings from the equipment menu (EquipmentMenus.hpp) to Ashley's
 // inventory, MENU3.PRG's globals (Inventory.hpp), the menu rows, the equipment
 // stat panels, the choice list (EquipmentRowsLive.hpp) and Ashley's
@@ -32,6 +36,9 @@ int UpdateLiveArmorMenu(int body_part);
 int DispatchLiveEquipmentMenu(int row);
 // decomp: MENU3.PRG equipMenu (src/MENU/MENU3.PRG/16C.c:1049; was _equipMenu)
 int UpdateLiveEquipmentMenu(int initialize);
+// UpdateLiveEquipmentMenu on a screen's framework context; its slot menus run
+// on the same context.
+int UpdateOwnedEquipmentMenu(Framework::Context& framework, int initialize);
 // _dispatchEquipMenu's handler table bound to the Live slot menus, in the
 // original's order (armor, weapon, shield, accessory).
 [[nodiscard]] const EquipmentMenuHandlers& LiveEquipmentMenuHandlers();
