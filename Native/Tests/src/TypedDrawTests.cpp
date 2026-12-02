@@ -2,6 +2,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <iterator>
 #include <optional>
 #include <span>
 #include <utility>
@@ -12,9 +13,13 @@
 #include <catch2/generators/catch_generators_range.hpp>
 
 #include "Legacy/Render/LibGpu.hpp"
+#include "Render/DisplayControl.hpp"
 #include "Render/DrawList.hpp"
 #include "Render/DrawPolygon.hpp"
+#include "Render/FrameWarp.hpp"
 #include "Render/PageSpace.hpp"
+#include "Render/PolygonPackets.hpp"
+#include "Render/UiPackets.hpp"
 
 namespace {
 using VS::u16;
@@ -113,6 +118,54 @@ void Prepare(PageSpace& pages, bool offset) {
     pages.SetDrawOffset(5, 3);
   }
 }
+
+// Every packet queued, tag word included, in queueing order. The chain head
+// stays at kLink so each tag's link is known.
+class CapturedPackets final : public VS::Render::PacketQueue {
+ public:
+  static constexpr u32 kLink = 0xABCDEF;
+
+  [[nodiscard]] u32 ChainLink() const override { return kLink; }
+  bool Emit(std::span<const u32> packet) override {
+    packets.emplace_back(packet.begin(), packet.end());
+    return true;
+  }
+
+  std::vector<std::vector<u32>> packets;
+};
+
+// Moves every point by a fixed offset.
+class ShiftWarp final : public VS::Render::ScreenPointWarp {
+ public:
+  static constexpr std::int16_t kDx = 7;
+  static constexpr std::int16_t kDy = -3;
+
+  [[nodiscard]] VS::Render::ScreenVertex Warp(
+      VS::Render::ScreenVertex point) const override {
+    return {.x = static_cast<std::int16_t>(point.x + kDx),
+            .y = static_cast<std::int16_t>(point.y + kDy)};
+  }
+};
+
+// A frame holding a single packet's payload.
+class OnePacket final : public VS::Render::PrimitivePacketCursor {
+ public:
+  explicit OnePacket(std::vector<u32> payload) : words(std::move(payload)) {}
+
+  [[nodiscard]] bool Advance() override { return !std::exchange(seen_, true); }
+  [[nodiscard]] std::size_t WordCount() const override { return words.size(); }
+  [[nodiscard]] u32 Word(std::size_t index) const override {
+    return words.at(index);
+  }
+  void SetWord(std::size_t index, u32 value) override {
+    words.at(index) = value;
+  }
+
+  std::vector<u32> words;
+
+ private:
+  bool seen_ = false;
+};
 
 // An untextured semi-transparent quad: it blends in whichever mode the last
 // textured polygon made current.
@@ -248,6 +301,67 @@ TEST_CASE("Typed polygons rasterize exactly like their GP0 packets",
   CHECK(packet.Execute(SemiFollower()) == SemiFollower().size());
   CHECK(typed.Execute(SemiFollower()) == SemiFollower().size());
   CHECK(SamePixels(packet, typed));
+}
+
+TEST_CASE("Typed polygons queue the GP0 packets they rasterize like",
+          "[render][gpu][typed-draw][polygon-packets]") {
+  const u32 command = GENERATE(range(0x20u, 0x40u));
+  CAPTURE(command);
+  CapturedPackets queue;
+  REQUIRE(VS::Render::QueuePolygon(queue, Typed(command), std::nullopt));
+  REQUIRE(VS::Render::QueuePolygon(
+      queue, Typed(command),
+      VS::Render::DrawModeSetting{.page = {.word = kPage}, .dither = true}));
+  std::vector<u32> plain{VS::Render::PackTagWord(
+      static_cast<u32>(Packet(command).size()), CapturedPackets::kLink)};
+  std::ranges::copy(Packet(command), std::back_inserter(plain));
+  std::vector<u32> moded{
+      VS::Render::PackTagWord(static_cast<u32>(Packet(command).size() + 1),
+                              CapturedPackets::kLink),
+      0xE1000200u | (kPage & 0x1FFu)};
+  std::ranges::copy(Packet(command), std::back_inserter(moded));
+  REQUIRE(queue.packets.size() == 2);
+  CHECK(queue.packets[0] == plain);
+  CHECK(queue.packets[1] == moded);
+
+  DrawPolygon invalid = Typed(command);
+  invalid.corner_count = 2;
+  CHECK_FALSE(VS::Render::QueuePolygon(queue, invalid, std::nullopt));
+  CHECK(queue.packets.size() == 2);
+}
+
+TEST_CASE("A frame warp moves typed corners as it moves packet positions",
+          "[render][gpu][typed-draw][frame-warp]") {
+  const u32 command = GENERATE(range(0x20u, 0x40u));
+  CAPTURE(command);
+  const ShiftWarp warp;
+  OnePacket packet({0xE1000000u | kPage, 0xE2000000u});
+  std::ranges::copy(Packet(command), std::back_inserter(packet.words));
+  REQUIRE(packet.Advance());
+  VS::Render::WarpPacketPolygon(warp, packet);
+  std::vector<u32> expected{0xE1000000u | kPage, 0xE2000000u};
+  std::ranges::copy(Packet(command, ShiftWarp::kDx, ShiftWarp::kDy),
+                    std::back_inserter(expected));
+  CHECK(packet.words == expected);
+
+  DrawPolygon typed = Typed(command);
+  VS::Render::WarpPolygon(warp, typed);
+  DrawPolygon moved = Typed(command, ShiftWarp::kDx, ShiftWarp::kDy);
+  // A triangle's unused fourth corner is left alone.
+  if (moved.corner_count == VS::Render::kDrawTriangleCorners) {
+    moved.corners[3] = Typed(command).corners[3];
+  }
+  CHECK(typed == moved);
+}
+
+TEST_CASE("A frame warp leaves other draw commands untouched",
+          "[render][gpu][frame-warp]") {
+  const ShiftWarp warp;
+  const std::vector<u32> line{0x40010203u, 0x00100010u, 0x00200020u};
+  OnePacket packet(line);
+  REQUIRE(packet.Advance());
+  VS::Render::WarpPacketPolygon(warp, packet);
+  CHECK(packet.words == line);
 }
 
 TEST_CASE("A typed draw into a target writes only inside it",

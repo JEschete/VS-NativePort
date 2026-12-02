@@ -266,6 +266,16 @@ int CheckFeedbackEffectDialogueLinks(int framebuffer, int feedback_layer) {
   effect.feedback_layer = feedback_layer;
   VS::Effects::screenEffectOverlay = &effect;
   VS::Render::frameBuf = framebuffer;
+  // The field's drawing areas: the frame being built is drawn into the other
+  // buffer, whose area the restore packet reselects.
+  const VS::Legacy::RECT saved_clips[2] = {
+      VS::Render::legacyDrawEnvironments[0].clip,
+      VS::Render::legacyDrawEnvironments[1].clip};
+  VS::Render::legacyDrawEnvironments[0].clip = {0, 0, 320, 224};
+  VS::Render::legacyDrawEnvironments[1].clip = {320, 0, 320, 224};
+  const std::uint32_t original_restore[2][4] = {
+      {0xE3000140, 0xE4037E7F, 0xE5000140, 0xE6000000},
+      {0xE3000000, 0xE4037D3F, 0xE5000000, 0xE6000000}};
   ClearOTagR(ordering, kOrderingEntries);
   setlen(dialogue, 3);
   AddPrim(ordering + kTextOrderingEntry, dialogue);
@@ -291,6 +301,10 @@ int CheckFeedbackEffectDialogueLinks(int framebuffer, int feedback_layer) {
                VS::Render::FrameScratchpad().primitive_cursor ==
                    storage + 1 + kPacketWords &&
                storage[0] == guard && storage[kPacketWords + 1] == guard;
+  for (int word = 0; word < 4; ++word) {
+    passed =
+        passed && restore[word + 1] == original_restore[framebuffer & 1][word];
+  }
   int saw_dialogue = 0;
   int visited = 0;
   void* packet = ordering + kOrderingEntries - 1;
@@ -306,6 +320,8 @@ int CheckFeedbackEffectDialogueLinks(int framebuffer, int feedback_layer) {
   VS::Render::legacyPrimitiveBuffers[framebuffer & 1] = saved_buffer;
   VS::Render::legacyOrderingTables[framebuffer & 1] = saved_ordering;
   VS::Render::frameBuf = saved_framebuffer;
+  VS::Render::legacyDrawEnvironments[0].clip = saved_clips[0];
+  VS::Render::legacyDrawEnvironments[1].clip = saved_clips[1];
   VS::Effects::screenEffectOverlay = saved_effect;
   return passed;
 }

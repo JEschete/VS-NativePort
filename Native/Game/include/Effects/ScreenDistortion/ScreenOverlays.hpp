@@ -1,16 +1,21 @@
 #pragma once
 // Hand-maintained (tools/port/owned.csv).
 
+#include <cstddef>
 #include <cstdint>
 
 #include "Effects/ScreenDistortion/RadialWarp.hpp"
+#include "Render/DisplayControl.hpp"
+#include "Render/FrameCapture.hpp"
 #include "Render/UiPackets.hpp"
 
 // The SCREFF2 controls that select the screen overlays, and the two 2D
 // overlays drawn from them: the framebuffer feedback tiles and the elliptical
-// vignette. The cores read and write a typed copy of the controller words and
-// link packets through Render::PacketQueue chains, so they reach no overlay
-// controller, ordering table or primitive cursor (ScreenOverlaysLive.cpp).
+// vignette. The cores read and write a typed copy of the controller words,
+// plan the feedback as an Engine frame capture (Render/FrameCapture.hpp) and
+// queue the vignette as typed polygons (Render/PolygonPackets.hpp), so they
+// build no GPU command word and reach no overlay controller, ordering table,
+// frame-buffer index or primitive cursor (ScreenOverlaysLive.cpp).
 namespace VS::Effects::ScreenDistortion {
 // The controller words SCREFF2 owns (D_800EB9B4_t +1 to +0xB).
 struct ScreenOverlayControls {
@@ -71,17 +76,19 @@ void SetVignetteEnabled(ScreenOverlayControls& controls,
 [[nodiscard]] std::int32_t FeedbackOrderingSlot(
     std::uint16_t feedback_layer) noexcept;
 
-// func_800F986C: 315 sprites that blend the captured frame back from the
-// feedback pages at (704, 256), then the capture packet in front of
-// `feedback_entry` (which redirects drawing to the capture area and clears
-// it) and the packet that restores the display buffer's drawing area in front
-// of `scene_head`. `frame_buffer` is the frame's buffer index; the restored
-// area starts at x 320 for buffer 0 and x 0 otherwise. The two queues may be
-// the same chain.
-// NOLINTNEXTLINE(bugprone-easily-swappable-parameters): the original order.
-void DrawFeedbackTiles(std::int32_t frame_buffer,
-                       Render::PacketQueue& scene_head,
-                       Render::PacketQueue& feedback_entry);
+// The feedback capture area: the lent pages 27-31 from row 256, the size of
+// the display.
+inline constexpr Render::ScreenRect kFeedbackCaptureArea{704, 256, 320, 224};
+inline constexpr std::size_t kFeedbackCompositeCount = 315;
+
+// func_800F986C: submits a capture of the scene from the target's capture
+// point into kFeedbackCaptureArea, blended back over the display by 315
+// composites at brightness 0x60. In drawing order, each 32x32 tile (bottom
+// row first, left column first) is copied opaque, then averaged outset by 2
+// and quarter-added inset by 2; then quarter-added strips cover the right and
+// bottom edges of each 64-pixel page column. False when the target dropped a
+// packet.
+bool DrawFeedbackTiles(Render::FrameCaptureTarget& target);
 
 // func_800F9DF8: the packed screen point (x in the low halfword, y in the
 // high) at `angular_step` (64 per turn) on an ellipse of `radius` around

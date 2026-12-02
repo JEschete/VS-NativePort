@@ -14,11 +14,6 @@
 
 namespace VS::Effects::ScreenDistortion {
 namespace {
-constexpr unsigned kCommandGroupShift = 26;
-constexpr unsigned kFirstDrawGroup = 8;
-constexpr unsigned kEndDrawGroup = 56;
-constexpr unsigned kPolygonGroups = 8;
-constexpr unsigned kCoordinateBits = 16;
 constexpr unsigned kWordShiftMask = 31;
 constexpr unsigned kRootNormalizeShift = 24;
 constexpr std::ptrdiff_t kRootIndexBias = 64;
@@ -94,11 +89,11 @@ unsigned RadiusIndex(std::span<const std::uint8_t> root_table, std::int32_t x,
              : static_cast<unsigned>(radius);
 }
 
-std::uint32_t WarpPoint(std::uint32_t packed, const RadialScales& scales,
-                        std::span<const std::uint8_t> root_table) {
-  const std::int32_t x = Core::Math::WrapSigned16(packed) - kCenterX;
-  const std::int32_t y =
-      Core::Math::WrapSigned16(packed >> kCoordinateBits) - kCenterY;
+Render::ScreenVertex WarpPoint(Render::ScreenVertex point,
+                               const RadialScales& scales,
+                               std::span<const std::uint8_t> root_table) {
+  const std::int32_t x = std::int32_t{point.x} - kCenterX;
+  const std::int32_t y = std::int32_t{point.y} - kCenterY;
   const auto scale = scales[RadiusIndex(root_table, x, y)];
   const auto scaled_x =
       SignedWord(static_cast<std::uint32_t>(std::int64_t{x} * scale)) >>
@@ -106,34 +101,10 @@ std::uint32_t WarpPoint(std::uint32_t packed, const RadialScales& scales,
   const auto scaled_y =
       SignedWord(static_cast<std::uint32_t>(std::int64_t{y} * scale)) >>
       kVertexScaleShift;
-  return static_cast<std::uint16_t>(scaled_x + kCenterX) |
-         (static_cast<std::uint32_t>(
-              static_cast<std::uint16_t>(scaled_y + kCenterY))
-          << kCoordinateBits);
-}
-
-void WarpPacket(PrimitivePacketCursor& packet, const RadialWarpField& field) {
-  const std::size_t words = packet.WordCount();
-  std::size_t command = 0;
-  unsigned group = 0;
-  for (; command < words; ++command) {
-    group = packet.Word(command) >> kCommandGroupShift;
-    if (group >= kFirstDrawGroup && group < kEndDrawGroup) break;
-  }
-  if (command == words || group - kFirstDrawGroup >= kPolygonGroups) {
-    return;
-  }
-  const unsigned kind = group - kFirstDrawGroup;
-  const unsigned vertices = 3 + ((kind >> 1) & 1);
-  const std::size_t stride = 1 + (kind & 1) + ((kind >> 2) & 1);
-  const std::size_t first = command + 1;
-  if (first >= words || (vertices - 1) * stride >= words - first) {
-    InvalidWarp("polygon coordinates exceed the declared packet length");
-  }
-  for (unsigned vertex = 0; vertex < vertices; ++vertex) {
-    const std::size_t index = first + std::size_t{vertex} * stride;
-    packet.SetWord(index, field.WarpPoint(packet.Word(index)));
-  }
+  return {.x = Core::Math::WrapSigned16(
+              static_cast<std::uint32_t>(scaled_x + kCenterX)),
+          .y = Core::Math::WrapSigned16(
+              static_cast<std::uint32_t>(scaled_y + kCenterY))};
 }
 }  // namespace
 
@@ -141,26 +112,13 @@ RadialWarpField::RadialWarpField(RadialWarpSettings settings,
                                  std::span<const std::uint8_t> root_table)
     : scales_(BuildScales(settings)), root_table_(root_table) {}
 
-std::uint32_t RadialWarpField::WarpPoint(std::uint32_t packed) const {
-  return ScreenDistortion::WarpPoint(packed, scales_, root_table_);
-}
-
-void RadialWarpField::Warp(Render::DrawPolygon& polygon) const {
-  if (!polygon.HasValidCornerCount()) return;
-  for (std::size_t i = 0; i < polygon.corner_count; ++i) {
-    Render::DrawCorner& corner = polygon.corners[i];
-    const std::uint32_t warped = WarpPoint(
-        static_cast<std::uint16_t>(corner.x) |
-        (static_cast<std::uint32_t>(static_cast<std::uint16_t>(corner.y))
-         << kCoordinateBits));
-    corner.x = static_cast<std::int16_t>(static_cast<std::uint16_t>(warped));
-    corner.y = static_cast<std::int16_t>(warped >> kCoordinateBits);
-  }
+Render::ScreenVertex RadialWarpField::Warp(Render::ScreenVertex point) const {
+  return ScreenDistortion::WarpPoint(point, scales_, root_table_);
 }
 
 // decomp: SCREFF2.PRG func_800F9BD8 (src/GIM/SCREFF2.PRG/0.c:126).
 void WarpPolygonVertices(const RadialWarpField& field,
-                         PrimitivePacketCursor& packets) {
-  while (packets.Advance()) WarpPacket(packets, field);
+                         Render::PrimitivePacketCursor& packets) {
+  while (packets.Advance()) Render::WarpPacketPolygon(field, packets);
 }
 }  // namespace VS::Effects::ScreenDistortion

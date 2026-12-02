@@ -458,8 +458,8 @@ void QueueSharedSequenceWithTextures(AnimationControlHost& host, int index,
 }
 
 // decomp: BATTLE.PRG enqueueEtm (src/BATTLE/BATTLE.PRG/146C.c:8988; was
-// vs_battle_loadEtm) NOLINTNEXTLINE(bugprone-easily-swappable-parameters): the
-// original order.
+// vs_battle_loadEtm)
+// NOLINTNEXTLINE(bugprone-easily-swappable-parameters): the original order.
 void QueueSequenceEffectTextures(AnimationControlHost& host, int index,
                                  int weapon_id, int texture_slot) {
   ActorAssetRequest request;
@@ -812,8 +812,8 @@ std::optional<int> ActorTravelAnimation(AnimationControlHost& host,
 }
 
 // decomp: BATTLE.PRG queueActorAnimation (src/BATTLE/BATTLE.PRG/30DB0.c:3811;
-// was func_800A01C8) NOLINTNEXTLINE(bugprone-easily-swappable-parameters): the
-// original order.
+// was func_800A01C8)
+// NOLINTNEXTLINE(bugprone-easily-swappable-parameters): the original order.
 int QueueActorAnimation(AnimationControlHost& host, int actor_id, int animation,
                         int blend_frames, int start_frame) {
   AnimationActor* actor = host.Actor(actor_id);

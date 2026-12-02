@@ -89,13 +89,6 @@ struct FramebufferEffect {
                          const FramebufferEffect&) = default;
 };
 
-struct ScreenVertex {
-  std::int16_t x = 0;
-  std::int16_t y = 0;
-
-  friend bool operator==(const ScreenVertex&, const ScreenVertex&) = default;
-};
-
 // kTransformed when the effect is rolled or scaled: each strip is a textured
 // quad through the GTE transform. kFlat draws each strip as a sprite.
 enum class FramebufferEffectLayout : std::uint8_t { kFlat, kTransformed };

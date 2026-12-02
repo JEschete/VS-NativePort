@@ -21,6 +21,14 @@ struct ScreenRect {
   friend bool operator==(const ScreenRect&, const ScreenRect&) = default;
 };
 
+// A screen position before the draw offset.
+struct ScreenVertex {
+  std::int16_t x = 0;
+  std::int16_t y = 0;
+
+  friend bool operator==(const ScreenVertex&, const ScreenVertex&) = default;
+};
+
 struct ClearColor {
   std::uint8_t red = 0;
   std::uint8_t green = 0;

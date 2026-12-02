@@ -9,8 +9,8 @@
 #include "Effects/ScreenDistortion/ScreenOverlays.hpp"
 #include "Effects/ScreenDistortion/ScreenOverlaysLive.hpp"
 #include "Effects/ScreenEffectState.hpp"
-#include "Legacy/Psx.hpp"
-#include "Render/Render.hpp"
+#include "Render/DisplayControl.hpp"
+#include "Render/FrameCapture.hpp"
 #include "Render/UiPackets.hpp"
 
 namespace {
@@ -41,6 +41,30 @@ class RecordingQueue final : public VS::Render::PacketQueue {
   std::uint32_t base_;
   std::vector<std::vector<std::uint32_t>> packets_;
 };
+
+// Records the capture into `capture` and the scene end into `scene`, which may
+// be the same queue.
+class RecordingTarget final : public VS::Render::FrameCaptureTarget {
+ public:
+  RecordingTarget(RecordingQueue& capture, RecordingQueue& scene,
+                  VS::Render::ScreenRect frame)
+      : capture_(capture), scene_(scene), frame_(frame) {}
+
+  VS::Render::PacketQueue& CaptureStart() override { return capture_; }
+  VS::Render::PacketQueue& SceneEnd() override { return scene_; }
+  [[nodiscard]] VS::Render::ScreenRect FrameArea() const override {
+    return frame_;
+  }
+
+ private:
+  RecordingQueue& capture_;
+  RecordingQueue& scene_;
+  VS::Render::ScreenRect frame_;
+};
+
+// The field's drawing areas for the frame drawn into each buffer.
+constexpr VS::Render::ScreenRect kSecondBufferArea{0x140, 0, 320, 224};
+constexpr VS::Render::ScreenRect kFirstBufferArea{0, 0, 320, 224};
 
 class RecordingPages final : public sd::FeedbackTexturePages {
  public:
@@ -210,11 +234,11 @@ TEST_CASE("Vignette links corners then rim quads in front of the overlay",
   CHECK(packets[79][9] == sd::EllipsePoint(63, 0x60));
 }
 
-TEST_CASE("Feedback tiles queue edge strips then three tile passes",
-          "[screen-distortion]") {
+TEST_CASE("Feedback tiles queue edge strips first", "[screen-distortion]") {
   RecordingQueue scene(kHead, kSceneBase);
   RecordingQueue feedback(0x123456, kFeedbackBase);
-  sd::DrawFeedbackTiles(0, scene, feedback);
+  RecordingTarget target(feedback, scene, kSecondBufferArea);
+  CHECK(sd::DrawFeedbackTiles(target));
 
   const auto& sprites = scene.Packets();
   REQUIRE(sprites.size() == 316);
@@ -227,6 +251,17 @@ TEST_CASE("Feedback tiles queue edge strips then three tile passes",
   CHECK(sprites[105] ==
         std::vector<std::uint32_t>{Tag(scene.Handle(104), 6), 0xE100037F,
                                    0x66606060, 0x00C20122, 0xC020, 0x001C001C});
+}
+
+TEST_CASE("Feedback tiles then queue three passes per tile",
+          "[screen-distortion]") {
+  RecordingQueue scene(kHead, kSceneBase);
+  RecordingQueue feedback(0x123456, kFeedbackBase);
+  RecordingTarget target(feedback, scene, kSecondBufferArea);
+  CHECK(sd::DrawFeedbackTiles(target));
+
+  const auto& sprites = scene.Packets();
+  REQUIRE(sprites.size() == 316);
   CHECK(sprites[106][1] == 0xE100031F);
   CHECK(sprites[106][3] == 0x00BE011E);
   CHECK(sprites[107][2] == 0x64606060);
@@ -240,7 +275,8 @@ TEST_CASE("Feedback capture and restore packets follow the frame buffer",
           "[screen-distortion]") {
   RecordingQueue scene(kHead, kSceneBase);
   RecordingQueue feedback(0x89123456, kFeedbackBase);
-  sd::DrawFeedbackTiles(0, scene, feedback);
+  RecordingTarget target(feedback, scene, kSecondBufferArea);
+  CHECK(sd::DrawFeedbackTiles(target));
 
   REQUIRE(feedback.Packets().size() == 1);
   CHECK(feedback.Packets()[0] ==
@@ -252,7 +288,8 @@ TEST_CASE("Feedback capture and restore packets follow the frame buffer",
                                    0xE4037E7F, 0xE5000140, 0xE6000000});
 
   RecordingQueue second(kHead, kSceneBase);
-  sd::DrawFeedbackTiles(1, second, second);
+  RecordingTarget same_chain(second, second, kFirstBufferArea);
+  CHECK(sd::DrawFeedbackTiles(same_chain));
   REQUIRE(second.Packets().size() == 317);
   CHECK(second.Packets()[315][0] == Tag(second.Handle(314), 8));
   CHECK(second.Packets().back() ==
@@ -280,7 +317,7 @@ TEST_CASE("Live screen overlay setters write the controller",
   CHECK(controller.overlay.feedback_pages_reserved == 0);
 }
 
-TEST_CASE("Live screen overlays refuse a missing controller or cursor",
+TEST_CASE("Live screen overlays refuse a missing controller",
           "[screen-distortion]") {
   OverlayController controller;
   VS::Effects::screenEffectOverlay = nullptr;
@@ -288,12 +325,4 @@ TEST_CASE("Live screen overlays refuse a missing controller or cursor",
   sd::SetLiveRadialWarpWords(1, 1);
   CHECK(controller.overlay.vignette_enabled == 0);
   CHECK(controller.overlay.radial_warp_scale == 0);
-
-  std::vector<int> words(8, 0x5A5A5A5A);
-  std::uint32_t head = 0x77;
-  int* const result =
-      sd::AppendLiveVignetteCorner(0, 0, words.data() + 1, &head);
-  CHECK(result == words.data() + 1);
-  CHECK(head == 0x77);
-  CHECK(words[1] == 0x5A5A5A5A);
 }

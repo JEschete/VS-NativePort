@@ -196,6 +196,8 @@ def needs_c_headers(project: str, path: str) -> bool:
                 r"src\Render\TexturePagesLive.cpp",
                 r"src\Render\TimImageLive.cpp",
                 r"src\Render\ScreenOverlayLive.cpp",
+                r"src\Render\FrameCaptureLive.cpp",
+                r"src\Render\FrameWarpLive.cpp",
                 r"src\Render\PaletteAnimationLive.cpp",
                 r"src\Render\GimImagesLive.cpp",
                 r"src\Render\GameFontLive.cpp",

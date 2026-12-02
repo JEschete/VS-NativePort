@@ -277,6 +277,14 @@
     <ClCompile Include="src\Render\Frame.cpp">
       <AdditionalIncludeDirectories>$(VSLegacyIncludes);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ClCompile>
+    <ClCompile Include="src\Render\FrameCapture.cpp" />
+    <ClCompile Include="src\Render\FrameCaptureLive.cpp">
+      <AdditionalIncludeDirectories>$(VSLegacyIncludes);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+    </ClCompile>
+    <ClCompile Include="src\Render\FrameWarp.cpp" />
+    <ClCompile Include="src\Render\FrameWarpLive.cpp">
+      <AdditionalIncludeDirectories>$(VSLegacyIncludes);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+    </ClCompile>
     <ClCompile Include="src\Render\GameFont.cpp" />
     <ClCompile Include="src\Render\GameFontLive.cpp">
       <AdditionalIncludeDirectories>$(VSLegacyIncludes);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
@@ -301,6 +309,7 @@
     <ClCompile Include="src\Render\PaletteAnimationLive.cpp">
       <AdditionalIncludeDirectories>$(VSCopiedCIncludes);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ClCompile>
+    <ClCompile Include="src\Render\PolygonPackets.cpp" />
     <ClCompile Include="src\Render\RoomDraw.cpp" />
     <ClCompile Include="src\Render\RoomDrawLive.cpp">
       <AdditionalIncludeDirectories>$(VSLegacyIncludes);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
@@ -526,6 +535,10 @@
     <ClInclude Include="include\Render\DrawPolygon.hpp" />
     <ClInclude Include="include\Render\EncodedText.hpp" />
     <ClInclude Include="include\Render\EncodedTextLive.hpp" />
+    <ClInclude Include="include\Render\FrameCapture.hpp" />
+    <ClInclude Include="include\Render\FrameCaptureLive.hpp" />
+    <ClInclude Include="include\Render\FrameWarp.hpp" />
+    <ClInclude Include="include\Render\FrameWarpLive.hpp" />
     <ClInclude Include="include\Render\GameFont.hpp" />
     <ClInclude Include="include\Render\GameFontLive.hpp" />
     <ClInclude Include="include\Render\GimImages.hpp" />
@@ -540,6 +553,7 @@
     <ClInclude Include="include\Render\Palette.hpp" />
     <ClInclude Include="include\Render\PaletteAnimation.hpp" />
     <ClInclude Include="include\Render\PaletteAnimationLive.hpp" />
+    <ClInclude Include="include\Render\PolygonPackets.hpp" />
     <ClInclude Include="include\Render\RoomDraw.hpp" />
     <ClInclude Include="include\Render\RoomDrawLive.hpp" />
     <ClInclude Include="include\Render\RoomLighting.hpp" />

@@ -1779,6 +1779,9 @@ int func_800F9800(void) {
                 "VS.Game", r"src\Effects\ScreenDistortion\RadialWarpLive.cpp"
             )
         )
+        self.assertTrue(
+            scaffold["needs_c_headers"]("VS.Engine", r"src\Render\FrameWarpLive.cpp")
+        )
         self.assertEqual(
             self.owned_items()["F02458"]["path"],
             r"Native\Game\src\Effects\ScreenDistortion\RadialWarp.cpp",

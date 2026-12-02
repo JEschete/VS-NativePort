@@ -621,7 +621,6 @@ NATIVE_HELPER_HEADERS = {
     "VS::Effects::ScreenDistortion::DrawLiveFeedbackTiles": r"Native\Game\include\Effects\ScreenDistortion\ScreenOverlaysLive.hpp",
     "VS::Effects::ScreenDistortion::SetLiveRadialWarpWords": r"Native\Game\include\Effects\ScreenDistortion\ScreenOverlaysLive.hpp",
     "VS::Effects::ScreenDistortion::SetLiveVignetteEnabled": r"Native\Game\include\Effects\ScreenDistortion\ScreenOverlaysLive.hpp",
-    "VS::Effects::ScreenDistortion::AppendLiveVignetteCorner": r"Native\Game\include\Effects\ScreenDistortion\ScreenOverlaysLive.hpp",
     "VS::Effects::ScreenDistortion::DrawLiveVignette": r"Native\Game\include\Effects\ScreenDistortion\ScreenOverlaysLive.hpp",
     "VS::Effects::ScreenDistortion::ResetLiveScreenOverlay": r"Native\Game\include\Effects\ScreenDistortion\ScreenOverlaysLive.hpp",
     "VS::Effects::ScreenDistortion::DrawLiveScreenOverlay": r"Native\Game\include\Effects\ScreenDistortion\ScreenOverlaysLive.hpp",
@@ -2908,7 +2907,6 @@ OWNED_CALL_BINDINGS["F02455"] = "VS::Effects::ScreenDistortion::SetLiveFeedbackL
 OWNED_CALL_BINDINGS["F02456"] = "VS::Effects::ScreenDistortion::DrawLiveFeedbackTiles"
 OWNED_CALL_BINDINGS["F02457"] = "VS::Effects::ScreenDistortion::SetLiveRadialWarpWords"
 OWNED_CALL_BINDINGS["F02459"] = "VS::Effects::ScreenDistortion::SetLiveVignetteEnabled"
-OWNED_CALL_BINDINGS["F02461"] = "VS::Effects::ScreenDistortion::AppendLiveVignetteCorner"
 OWNED_CALL_BINDINGS["F02462"] = "VS::Effects::ScreenDistortion::DrawLiveVignette"
 OWNED_CALL_BINDINGS["F01363"] = "VS::Effects::ScreenDistortion::ResetLiveScreenOverlay"
 OWNED_CALL_BINDINGS["F01389"] = "VS::Effects::ScreenDistortion::DrawLiveScreenOverlay"

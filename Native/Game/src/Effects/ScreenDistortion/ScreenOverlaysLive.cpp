@@ -14,11 +14,9 @@
 #include "Effects/ScreenDistortion/ScreenOverlayLifetime.hpp"
 #include "Effects/ScreenDistortion/ScreenOverlays.hpp"
 #include "Effects/ScreenEffectState.hpp"
-#include "Render/Display.hpp"
-#include "Render/Render.hpp"
+#include "Render/FrameCaptureLive.hpp"
 #include "Render/TexturePagesLive.hpp"
 #include "Render/UiPacketsLive.hpp"
-#include "Render/UiPrimitives.hpp"
 
 using VS::Content::disc::Locate;
 
@@ -89,12 +87,9 @@ void DrawLiveFeedbackTiles() {
   if (overlay == nullptr) {
     return;
   }
-  Render::LivePacketQueue scene_head(
-      Render::LiveFrameOrderingEntry(Render::LiveOrderingBase::kScene, 0));
-  Render::LivePacketQueue feedback_entry(Render::LiveFrameOrderingEntry(
-      Render::LiveOrderingBase::kScene,
-      FeedbackOrderingSlot(overlay->feedback_layer)));
-  DrawFeedbackTiles(VS::Render::frameBuf, scene_head, feedback_entry);
+  Render::LiveFrameCaptureTarget target(
+      FeedbackOrderingSlot(overlay->feedback_layer));
+  static_cast<void>(DrawFeedbackTiles(target));
 }
 
 void SetLiveRadialWarp(RadialWarpSettings settings) {
@@ -111,23 +106,6 @@ void SetLiveVignetteEnabled(int enabled) {
   UpdateLiveControls("vignette", [&](ScreenOverlayControls& controls) {
     SetVignetteEnabled(controls, enabled);
   });
-}
-
-int* AppendLiveVignetteCorner(int packed_corner_xy, int first_angular_step,
-                              int* packet_words, std::uint32_t* ordering_head) {
-  if (packet_words == nullptr ||
-      static_cast<void*>(packet_words) !=
-          VS::Render::FrameScratchpad().primitive_cursor) {
-    VS::Core::LogError(
-        "effects",
-        "vignette corner refused: packets must start at the frame "
-        "primitive cursor");
-    return packet_words;
-  }
-  Render::LivePacketQueue overlay(ordering_head);
-  AppendVignetteCorner(static_cast<std::uint32_t>(packed_corner_xy),
-                       first_angular_step, overlay);
-  return static_cast<int*>(VS::Render::FrameScratchpad().primitive_cursor);
 }
 
 void DrawLiveVignette() {

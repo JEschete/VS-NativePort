@@ -597,6 +597,18 @@
     <ClInclude Include="src\Render\FramebufferEffects.hpp">
       <Filter>src\Render</Filter>
     </ClInclude>
+    <ClCompile Include="src\Render\FrameCapture.cpp">
+      <Filter>src\Render</Filter>
+    </ClCompile>
+    <ClCompile Include="src\Render\FrameCaptureLive.cpp">
+      <Filter>src\Render</Filter>
+    </ClCompile>
+    <ClCompile Include="src\Render\FrameWarp.cpp">
+      <Filter>src\Render</Filter>
+    </ClCompile>
+    <ClCompile Include="src\Render\FrameWarpLive.cpp">
+      <Filter>src\Render</Filter>
+    </ClCompile>
     <ClCompile Include="src\Render\GameFont.cpp">
       <Filter>src\Render</Filter>
     </ClCompile>
@@ -646,6 +658,9 @@
       <Filter>src\Render</Filter>
     </ClCompile>
     <ClCompile Include="src\Render\PaletteAnimationLive.cpp">
+      <Filter>src\Render</Filter>
+    </ClCompile>
+    <ClCompile Include="src\Render\PolygonPackets.cpp">
       <Filter>src\Render</Filter>
     </ClCompile>
     <ClInclude Include="src\Render\Primitives.hpp">
@@ -1113,6 +1128,18 @@
     <ClInclude Include="include\Render\EncodedTextLive.hpp">
       <Filter>include\Render</Filter>
     </ClInclude>
+    <ClInclude Include="include\Render\FrameCapture.hpp">
+      <Filter>include\Render</Filter>
+    </ClInclude>
+    <ClInclude Include="include\Render\FrameCaptureLive.hpp">
+      <Filter>include\Render</Filter>
+    </ClInclude>
+    <ClInclude Include="include\Render\FrameWarp.hpp">
+      <Filter>include\Render</Filter>
+    </ClInclude>
+    <ClInclude Include="include\Render\FrameWarpLive.hpp">
+      <Filter>include\Render</Filter>
+    </ClInclude>
     <ClInclude Include="include\Render\GameFont.hpp">
       <Filter>include\Render</Filter>
     </ClInclude>
@@ -1153,6 +1180,9 @@
       <Filter>include\Render</Filter>
     </ClInclude>
     <ClInclude Include="include\Render\PaletteAnimationLive.hpp">
+      <Filter>include\Render</Filter>
+    </ClInclude>
+    <ClInclude Include="include\Render\PolygonPackets.hpp">
       <Filter>include\Render</Filter>
     </ClInclude>
     <ClInclude Include="include\Render\RoomDraw.hpp">

@@ -43,7 +43,7 @@ std::vector<std::uint8_t> RootTable() {
   return table;
 }
 
-class FakePackets final : public warp::PrimitivePacketCursor {
+class FakePackets final : public VS::Render::PrimitivePacketCursor {
  public:
   explicit FakePackets(std::vector<std::vector<std::uint32_t>> packets)
       : packets_(std::move(packets)) {}
