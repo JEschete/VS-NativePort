@@ -49,7 +49,8 @@ TEST_CASE("F02979 live searches the current workspace and all 64 entries",
       data::kLastGemPendingToken;
   REQUIRE(rows::FindLivePendingTransfer(5, data::kLastGemSlot) ==
           kLastPendingPosition);
-  VS::Menu::Framework::inventoryStorage = fixture.containers.replacement.get();
+  VS::Menu::Framework::SessionContainer().storage =
+      fixture.containers.replacement.get();
   fixture.containers.replacement->items_to_transfer[1] =
       data::kLastGemPendingToken;
   REQUIRE(rows::FindLivePendingTransfer(5, data::kLastGemSlot) == 2);
@@ -63,7 +64,8 @@ TEST_CASE(
   rows::AppendLivePendingTransfer(kMiscCategory, data::kLastMiscSlot);
   REQUIRE(fixture.containers.storage->items_to_transfer[0] ==
           data::kLastMiscPendingToken);
-  VS::Menu::Framework::inventoryStorage = fixture.containers.replacement.get();
+  VS::Menu::Framework::SessionContainer().storage =
+      fixture.containers.replacement.get();
   rows::AppendLivePendingTransfer(1, 0);
   REQUIRE(fixture.containers.replacement->items_to_transfer[0] ==
           data::kBladePendingToken);
@@ -94,7 +96,7 @@ TEST_CASE(
   auto& replacement = *fixture.containers.replacement;
   replacement.staged_transfer.misc[0] = {
       .id = data::kMiscId + 1, .count = 2, .index = 1};
-  VS::Menu::Framework::inventoryStorage = &replacement;
+  VS::Menu::Framework::SessionContainer().storage = &replacement;
   rows::RebuildLivePendingTransfers();
   REQUIRE(fixture.Build(kPendingCategory) == 1);
   REQUIRE(replacement.items_to_transfer[0] == data::kMiscPendingToken);
@@ -173,7 +175,7 @@ TEST_CASE("F02985 controller allocates the full native row workspace",
     item.count = 1;
   }
   REQUIRE(VS::Menu::container::LiveUpdateItemList(1) == 0);
-  VS::Menu::Framework::menuMemory.container_cursors.category = 7;
+  VS::Menu::Framework::SessionMenuMemory().container_cursors.category = 7;
   const auto guard_before = VS::Core::Memory::DamagedLiveHeapGuardCount();
   REQUIRE(VS::Menu::container::LiveUpdateItemList(0) == 0);
   CHECK(VS::Core::Memory::DamagedLiveHeapGuardCount() == guard_before);
@@ -234,7 +236,7 @@ TEST_CASE(
   const auto* const owner = VS::Menu::container::containerData;
   VS::Menu::Framework::EndProgramState(
       VS::Menu::Framework::MenuProgram::kMenuD);
-  REQUIRE(VS::Menu::Framework::inventoryStorage == &storage);
+  REQUIRE(VS::Menu::Framework::SessionContainer().storage == &storage);
   REQUIRE(VS::Menu::container::containerData == owner);
   REQUIRE(rows::FindLivePendingTransfer(kMiscCategory, 0) == 1);
   rows::AppendLivePendingTransfer(kMiscCategory, data::kLastMiscSlot);

@@ -201,7 +201,7 @@ Framework::State& StateOf(Framework::Context* framework) {
 
 void ReadRuntime(TerminalRuntime& runtime, Framework::Context* framework) {
   const Framework::State& state = StateOf(framework);
-  runtime.cursor = VS::Menu::Framework::menuMemory.inventory_cursors;
+  runtime.cursor = VS::Menu::Framework::SessionMenuMemory().inventory_cursors;
   runtime.presentation = {VS::Menu::Inventory::secondaryTitleEnabled,
                           VS::Menu::Inventory::itemCategoryIconsEnabled,
                           VS::Menu::Inventory::statusCommandState,
@@ -228,7 +228,7 @@ void ReadRuntime(TerminalRuntime& runtime, Framework::Context* framework) {
 void WriteRuntime(const TerminalRuntime& runtime,
                   Framework::Context* framework) {
   Framework::State& state = StateOf(framework);
-  VS::Menu::Framework::menuMemory.inventory_cursors = runtime.cursor;
+  VS::Menu::Framework::SessionMenuMemory().inventory_cursors = runtime.cursor;
   const auto& panels = runtime.presentation;
   VS::Menu::Inventory::secondaryTitleEnabled =
       static_cast<std::uint8_t>(panels.secondary_title);

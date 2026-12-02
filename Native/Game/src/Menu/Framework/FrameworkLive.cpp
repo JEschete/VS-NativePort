@@ -131,15 +131,6 @@ char VS::Menu::textBoxBufferIndex = 0;
 // decomp: D_800F4CD0 (BATTLE/BATTLE.PRG src/BATTLE/BATTLE.PRG/5BF94.c:420)
 std::uint32_t
     VS::Menu::textBoxOrderingTables[VS::Menu::kTextBoxOrderingTableCount] = {};
-// decomp: D_800F4EE8 (BATTLE/BATTLE.PRG src/BATTLE/BATTLE.PRG/battleUi.h:301)
-VS::Menu::Framework::MenuMemory VS::Menu::Framework::menuMemory = {};
-// decomp: vs_mainMenu_containerEmptyBackup (MENU/MAINMENU.PRG
-// src/MENU/MAINMENU.PRG/58EC.c:59)
-char VS::Menu::Framework::containerEmptyBackup = 0;
-// decomp: vs_menu_inventoryStorage (MENU/MAINMENU.PRG
-// src/MENU/MAINMENU.PRG/C48.c:44)
-VS::Menu::container::InventoryStorage* VS::Menu::Framework::inventoryStorage =
-    nullptr;
 
 namespace VS::Menu::Framework {
 namespace {
@@ -234,6 +225,9 @@ constexpr std::array<std::uint32_t, kSubmenuStateCount> kMenuFiles = {
 
 State frameworkState;
 Workspace frameworkWorkspace;
+// decomp: D_800F4EE8 (BATTLE/BATTLE.PRG src/BATTLE/BATTLE.PRG/battleUi.h:301)
+MenuMemory frameworkMenuMemory{};
+ContainerSession frameworkContainer;
 
 // The item lists' blocks and their entry counts, MAINMENU.PRG program state:
 // its reload drops both lists' pointers without freeing them (Program.hpp).
@@ -596,7 +590,8 @@ class LiveHost final : public Host {
   }
 
   std::span<std::uint8_t> MenuMemory() override {
-    return {reinterpret_cast<std::uint8_t*>(&menuMemory), kMenuMemoryBytes};
+    return {reinterpret_cast<std::uint8_t*>(&frameworkMenuMemory),
+            kMenuMemoryBytes};
   }
 
   bool AllocateWorkspace() override {
@@ -1403,6 +1398,10 @@ void CopyRotation(const Core::Math::Mat3& rotation, MATRIX& matrix) {
 State& SessionState() { return frameworkState; }
 
 Workspace& SessionWorkspace() { return frameworkWorkspace; }
+
+MenuMemory& SessionMenuMemory() { return frameworkMenuMemory; }
+
+ContainerSession& SessionContainer() { return frameworkContainer; }
 
 TrackedItems& SessionItemRows() { return Tracked(ItemList::kRows); }
 

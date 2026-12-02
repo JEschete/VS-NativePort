@@ -51,13 +51,14 @@ std::span<const std::uint16_t> TopicTable() {
 class LiveTopicMenuHost final : public TopicMenuHost {
  public:
   void SetTopicCursor(TopicCursor cursor) override {
-    VS::Menu::Framework::menuMemory.cursor_memories[kCursorRowMemory] =
+    VS::Menu::Framework::SessionMenuMemory().cursor_memories[kCursorRowMemory] =
         cursor.row;
-    VS::Menu::Framework::menuMemory.cursor_memories[kCursorScrollMemory] =
-        cursor.scroll;
+    VS::Menu::Framework::SessionMenuMemory()
+        .cursor_memories[kCursorScrollMemory] = cursor.scroll;
   }
   [[nodiscard]] std::uint8_t TopicCursorRow() const override {
-    return VS::Menu::Framework::menuMemory.cursor_memories[kCursorRowMemory];
+    return VS::Menu::Framework::SessionMenuMemory()
+        .cursor_memories[kCursorRowMemory];
   }
   [[nodiscard]] std::uint8_t CursorMemorySetting() const override {
     return static_cast<std::uint8_t>(VS::Input::settings.cursor_memory);

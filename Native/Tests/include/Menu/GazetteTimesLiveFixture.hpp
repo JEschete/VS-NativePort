@@ -84,7 +84,7 @@ inline auto MutableOwners() {
       BytesOf(VS::State::scoreData),
       BytesOf(VS::Battle::menu9CursorMemory),
       BytesOf(VS::Menu::Framework::SessionWorkspace().rows),
-      BytesOf(VS::Menu::Framework::menuMemory),
+      BytesOf(VS::Menu::Framework::SessionMenuMemory()),
       BytesOf(VS::Menu::Framework::SessionState().main_menu.cursor_color),
       BytesOf(VS::Menu::Framework::SessionState().main_menu.hide_menu),
       BytesOf(VS::Menu::textBoxes),

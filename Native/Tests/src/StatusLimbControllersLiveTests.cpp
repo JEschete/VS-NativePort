@@ -52,7 +52,7 @@ struct LiveLimbFixture {
   ValueRestore<std::span<char>> saved_buffer{
       VS::Menu::Framework::SessionWorkspace().strings};
   ValueRestore<VS::Menu::Framework::MenuMemory> saved_memory{
-      VS::Menu::Framework::menuMemory};
+      VS::Menu::Framework::SessionMenuMemory()};
   ValueRestore<VS::Menu::StringContext> saved_context{
       VS::Battle::stringContext};
   ArrayRestore<int16_t, fw::kEquipmentStatCount> saved_stats{
@@ -103,7 +103,7 @@ struct LiveLimbFixture {
     status::StatusScreen().selected_actor = 2;
     REQUIRE(status::LiveUpdateLimbPanel(-1) == 0);
     status::StatusScreen().selected_element = 11;
-    VS::Menu::Framework::menuMemory.limb_selection_and_dimming = 0x85;
+    VS::Menu::Framework::SessionMenuMemory().limb_selection_and_dimming = 0x85;
   }
   static void CheckResetState() {
     const auto& navigation =
@@ -127,7 +127,8 @@ struct LiveLimbFixture {
     CHECK(VS::Battle::actors[1] == &actor);
     CHECK(actor.stats == &stats);
     CHECK(status::statusStrings[74] == 0xE741);
-    CHECK(VS::Menu::Framework::menuMemory.limb_selection_and_dimming == 0x85);
+    CHECK(VS::Menu::Framework::SessionMenuMemory().limb_selection_and_dimming ==
+          0x85);
   }
   static void ResetThroughBoundary(bool cold) {
     {
@@ -178,7 +179,7 @@ TEST_CASE(
   CHECK(navigate(&fixture.stats, 0) == 0);
   CHECK(status::LiveStatusEffectNavigationControllerState().count == 2);
   status::StatusScreen().selected_element = 11;
-  VS::Menu::Framework::menuMemory.limb_selection_and_dimming = 0x85;
+  VS::Menu::Framework::SessionMenuMemory().limb_selection_and_dimming = 0x85;
   fw::EndProgramState(fw::MenuProgram::kMenu4);
   const auto& state = status::LiveStatusEffectNavigationControllerState();
   CHECK(state.count == 0);
@@ -189,7 +190,8 @@ TEST_CASE(
   CHECK(VS::Menu::Framework::SessionWorkspace().strings.data() ==
         fixture.output.data());
   CHECK(status::statusStrings[74] == 0xE741);
-  CHECK(VS::Menu::Framework::menuMemory.limb_selection_and_dimming == 0x85);
+  CHECK(VS::Menu::Framework::SessionMenuMemory().limb_selection_and_dimming ==
+        0x85);
 }
 
 TEST_CASE("F02668 MENU4 reload clears steps and phase before reentry",
@@ -252,7 +254,8 @@ TEST_CASE(
         reinterpret_cast<char*>(&VS::Battle::statusStrings[64]));
   CHECK(VS::Battle::stringContext.strings[1] ==
         reinterpret_cast<char*>(&status::statusStrings[70]));
-  CHECK(VS::Menu::Framework::menuMemory.limb_selection_and_dimming == 2);
+  CHECK(VS::Menu::Framework::SessionMenuMemory().limb_selection_and_dimming ==
+        2);
 }
 
 TEST_CASE("F02681 Live writes the selected limb not the first limb",
@@ -270,7 +273,8 @@ TEST_CASE("F02681 Live writes the selected limb not the first limb",
   CHECK(VS::Menu::Framework::equipmentStats[24] == -32768);
   CHECK(VS::Menu::Framework::equipmentStats[35] == -123);
   CHECK(VS::Menu::Framework::equipmentStats[36] == 444);
-  CHECK(VS::Menu::Framework::menuMemory.limb_selection_and_dimming == 0x84);
+  CHECK(VS::Menu::Framework::SessionMenuMemory().limb_selection_and_dimming ==
+        0x84);
 }
 
 TEST_CASE(

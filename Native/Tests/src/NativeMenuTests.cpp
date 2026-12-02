@@ -1290,7 +1290,7 @@ class SavedContainerSave {
   SavedContainerSave() = default;
   ~SavedContainerSave() {
     fw::DestroyLiveMenuScreens();
-    fw::inventoryStorage = storage_;
+    fw::SessionContainer().storage = storage_;
     fw::SessionState().submenu_states = states_;
     VS::Game::Save::ReleaseContainer();
   }
@@ -1303,7 +1303,8 @@ class SavedContainerSave {
   decltype(fw::State::submenu_states) states_ =
       fw::SessionState().submenu_states;
   menu_session_tests::SavedMenuControl control_;
-  VS::Menu::container::InventoryStorage* storage_ = fw::inventoryStorage;
+  VS::Menu::container::InventoryStorage* storage_ =
+      fw::SessionContainer().storage;
 };
 
 // Stages an empty container file through the picker and puts one misc item
@@ -1345,7 +1346,7 @@ TEST_CASE("Container save hands off to the container screen through the State",
   const SavedContainerSave saved;
   const auto storage =
       std::make_unique<VS::Menu::container::InventoryStorage>();
-  fw::inventoryStorage = storage.get();
+  fw::SessionContainer().storage = storage.get();
   fw::SessionState().control.current_menu = kDataMenu;
   fw::SessionState().control.return_state = 0;
   fw::SessionState().submenu_states[kDataMenu] = static_cast<char>(kStageItems);

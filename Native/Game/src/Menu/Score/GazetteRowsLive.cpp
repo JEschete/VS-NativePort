@@ -160,13 +160,14 @@ class LiveGazetteMenu final : public GazetteMenuHost {
     return VS::Battle::menu9CursorMemory.gazette_row;
   }
   void SetTopMenuCursor(TopMenuCursor cursor) override {
-    VS::Menu::Framework::menuMemory.cursor_memories[kTopMenuCursorRow] =
-        cursor.row;
-    VS::Menu::Framework::menuMemory.cursor_memories[kTopMenuFirstRow] =
+    VS::Menu::Framework::SessionMenuMemory()
+        .cursor_memories[kTopMenuCursorRow] = cursor.row;
+    VS::Menu::Framework::SessionMenuMemory().cursor_memories[kTopMenuFirstRow] =
         cursor.first_row;
   }
   std::uint8_t TopMenuCursorRow() override {
-    return VS::Menu::Framework::menuMemory.cursor_memories[kTopMenuCursorRow];
+    return VS::Menu::Framework::SessionMenuMemory()
+        .cursor_memories[kTopMenuCursorRow];
   }
   std::uint8_t CursorMemorySetting() override {
     return static_cast<std::uint8_t>(VS::Input::settings.cursor_memory);

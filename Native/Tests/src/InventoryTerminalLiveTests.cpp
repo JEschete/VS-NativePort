@@ -168,7 +168,7 @@ struct TerminalFixture : equipment_detail_tests::LiveFixture {
     menu_session_tests::ClearMenuControl();
     VS::Menu::Framework::SessionState().action_selection = {};
     VS::Menu::Framework::SessionState().main_menu.background_fade_step = 0;
-    VS::Menu::Framework::menuMemory = {};
+    VS::Menu::Framework::SessionMenuMemory() = {};
     VS::Menu::Framework::SessionState().action_restrictions = 0;
     VS::Menu::Framework::SessionItemRows() = {};
     VS::Menu::Framework::SessionWorkspace().row_types = row_types;
@@ -458,7 +458,7 @@ TEST_CASE("F02597 Live loot does not inherit item-menu global restrictions",
   TerminalFixture fixture;
   fixture.AddWeapon();
   VS::Menu::Framework::SessionState().action_restrictions = 7;
-  VS::Menu::Framework::menuMemory.inventory_cursors.category = 1;
+  VS::Menu::Framework::SessionMenuMemory().inventory_cursors.category = 1;
   REQUIRE(Navigate(kItemModule, kItemNavigation, 2) == 0);
   REQUIRE(Navigate(kItemModule, kItemNavigation, 0) == 0);
   CHECK((fixture.FirstItem().flags & 1) != 0);
@@ -482,7 +482,7 @@ TEST_CASE(
       loot ? 12 : 4, loot ? VS::Content::DiscFile{Locate("MENU/MENUB.PRG").lba,
                                                   Locate("MENU/MENUB.PRG").size}
                           : LocateAs<VS::Content::DiscFile>("MENU/MENU3.PRG"));
-  VS::Menu::Framework::menuMemory.inventory_cursors.category = 1;
+  VS::Menu::Framework::SessionMenuMemory().inventory_cursors.category = 1;
   EnterEmptyNavigation(other_module, other_address);
   EnterEmptyNavigation(module, address);
   fixture.AddWeapon();

@@ -103,7 +103,7 @@ struct LiveFoundationFixture : equipment_detail_tests::LiveFixture {
     VS::State::artsStatus.kills.weapon_category_kills[1] = 65535;
     VS::State::artsStatus.kills.total_kills = 65535;
     VS::Input::settings.cursor_memory = 0;
-    framework::menuMemory = {};
+    framework::SessionMenuMemory() = {};
     framework::SessionItemRows() = {};
     framework::SessionWorkspace().row_types = types;
     framework::SessionState().submenu_states.fill(0);

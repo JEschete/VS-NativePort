@@ -945,7 +945,7 @@ struct LiveManualFixture {
       VS::Content::discRequestCounts;
   VS::Field::ManualDisplayState saved_display = VS::Field::manualDisplayState;
   VS::Menu::Framework::MenuMemory saved_memory =
-      VS::Menu::Framework::menuMemory;
+      VS::Menu::Framework::SessionMenuMemory();
   char saved_hud_hidden = VS::Battle::hudHidden;
   char saved_lower_screen = VS::Battle::lowerScreenUiState;
   std::uint8_t saved_hide_menu =
@@ -994,7 +994,7 @@ struct LiveManualFixture {
     VS::Menu::Framework::SessionState().main_menu.hide_menu = saved_hide_menu;
     VS::Menu::Framework::SessionState().main_menu.background_fade_step =
         saved_fade_step;
-    VS::Menu::Framework::menuMemory = saved_memory;
+    VS::Menu::Framework::SessionMenuMemory() = saved_memory;
     VS::Menu::Framework::SessionWorkspace().rows = saved_rows;
     VS::Menu::Framework::SessionState().main_menu.selected_row = saved_selected;
     VS::Input::settings = saved_settings;
@@ -1413,8 +1413,8 @@ TEST_CASE("F04163 LiveUpdateHelpPages chooses a cancel from the topic rows",
       std::pair{-2, manual::kHelpLeaveToMenu},
       std::pair{manual::kTopicMenuExitToGame, manual::kHelpLeaveToGame});
   VS::Menu::Framework::SessionState().main_menu.selected_row = selected;
-  VS::Menu::Framework::menuMemory.cursor_memories[4] = 4;
-  VS::Menu::Framework::menuMemory.cursor_memories[5] = 6;
+  VS::Menu::Framework::SessionMenuMemory().cursor_memories[4] = 4;
+  VS::Menu::Framework::SessionMenuMemory().cursor_memories[5] = 6;
   CHECK(manual::LiveUpdateHelpPages() == 0);
   CHECK(manual::showMenuState == step);
   CHECK(VS::Field::manualDisplayState.current_manual == 10);

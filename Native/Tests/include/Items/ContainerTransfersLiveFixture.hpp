@@ -22,7 +22,7 @@ struct LiveFixture {
   items::InventoryContents saved_inventory = VS::Items::inventory;
   std::uint16_t saved_count = VS::Menu::container::transferredMiscCount;
   VS::Menu::container::InventoryStorage* saved_storage =
-      VS::Menu::Framework::inventoryStorage;
+      VS::Menu::Framework::SessionContainer().storage;
   VS::Items::Container* saved_owner = VS::Menu::container::containerData;
   VS::Items::Container* saved_other = VS::Menu::container::otherStorage;
   std::unique_ptr<VS::Menu::container::InventoryStorage> storage =

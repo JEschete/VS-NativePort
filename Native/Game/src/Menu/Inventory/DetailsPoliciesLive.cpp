@@ -37,8 +37,9 @@ class LiveWorld final : public Framework::LiveDetailInputWorld<DetailsWorld> {
   }
   void RememberPage(CursorMemory memory) override {
     RequireCategory(kIndexedCategories);
-    auto& cursor = VS::Menu::Framework::menuMemory.inventory_cursors
-                       .positions[static_cast<std::size_t>(category_)];
+    auto& cursor =
+        VS::Menu::Framework::SessionMenuMemory()
+            .inventory_cursors.positions[static_cast<std::size_t>(category_)];
     cursor.row = memory.row;
     cursor.page = memory.page;
   }

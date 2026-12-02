@@ -20,7 +20,7 @@ TEST_CASE(
   items::PreviewLiveTransferredMisc();
   CHECK(fixture.storage->transfer_preview.misc[0].count == 100);
   CHECK(fixture.storage->transfer_preview.misc[1].count == 1);
-  VS::Menu::Framework::inventoryStorage = fixture.replacement.get();
+  VS::Menu::Framework::SessionContainer().storage = fixture.replacement.get();
   VS::Menu::container::otherStorage = &fixture.replacement->gadget_bag;
   fixture.replacement->gadget_bag.items.misc[2].id = 15;
   items::PreviewLiveTransferredMisc();
@@ -36,7 +36,7 @@ TEST_CASE(
   VS::Menu::container::transferredMiscCount = 99;
   items::RefreshLiveMiscTransferCount();
   CHECK(VS::Menu::container::transferredMiscCount == 1);
-  VS::Menu::Framework::inventoryStorage = fixture.replacement.get();
+  VS::Menu::Framework::SessionContainer().storage = fixture.replacement.get();
   VS::Menu::container::otherStorage = &fixture.replacement->container;
   items::RefreshLiveMiscTransferCount();
   CHECK(VS::Menu::container::transferredMiscCount == 0);

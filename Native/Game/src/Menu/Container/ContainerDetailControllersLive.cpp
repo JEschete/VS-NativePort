@@ -461,7 +461,7 @@ class LiveControllerWorld final : public ControllerWorld {
 class LiveIconWorld final : public CategoryIconWorld {
  public:
   std::uint8_t CurrentCategory() override {
-    return VS::Menu::Framework::menuMemory.container_cursors.category;
+    return VS::Menu::Framework::SessionMenuMemory().container_cursors.category;
   }
   void DrawListTabNavigation() override {
     RequireFrame(true);

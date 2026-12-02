@@ -61,7 +61,7 @@ class LiveWorld final : public StorageCapacityWorld,
   }
   std::int32_t Occupied(StorageArea area,
                         Items::ItemCategory category) override {
-    auto* const storage = VS::Menu::Framework::inventoryStorage;
+    auto* const storage = VS::Menu::Framework::SessionContainer().storage;
     VS::Items::Container* const owner = storage == nullptr ? nullptr
                                         : area == StorageArea::kGadgetBag
                                             ? &storage->gadget_bag
@@ -82,12 +82,12 @@ class LiveWorld final : public StorageCapacityWorld,
     return receiving_.emplace(owner == nullptr ? nullptr : &owner->items);
   }
   Items::ContainerWorld& Staging() override {
-    auto* const storage = VS::Menu::Framework::inventoryStorage;
+    auto* const storage = VS::Menu::Framework::SessionContainer().storage;
     return staging_.emplace(storage == nullptr ? nullptr
                                                : &storage->staged_transfer);
   }
   std::span<const std::uint16_t> PendingTransfers() override {
-    auto* const storage = VS::Menu::Framework::inventoryStorage;
+    auto* const storage = VS::Menu::Framework::SessionContainer().storage;
     if (storage == nullptr) Refuse("missing pending-transfer owner");
     return storage->items_to_transfer;
   }

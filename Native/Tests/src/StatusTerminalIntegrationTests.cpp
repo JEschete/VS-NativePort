@@ -53,7 +53,7 @@ struct ReloadFixture : Fixture {
     VS::Render::projectionDistance = 777;
     VS::Render::FrameScratchpad().camera.position.vx = 1234;
     VS::Render::FrameScratchpad().camera.angles.pad = 77;
-    VS::Menu::Framework::menuMemory.selected_equipment = 5;
+    VS::Menu::Framework::SessionMenuMemory().selected_equipment = 5;
     VS::Battle::stringContext.strings[0] =
         VS::Menu::Framework::SessionWorkspace().strings.data();
     *State() = 7;
@@ -83,7 +83,7 @@ struct ReloadFixture : Fixture {
     CHECK(memory::LivePayloadCapacity(text).has_value());
     CHECK(VS::Battle::actors[0] == &actor);
     CHECK(actor.stats == &stats);
-    CHECK(VS::Menu::Framework::menuMemory.selected_equipment == 5);
+    CHECK(VS::Menu::Framework::SessionMenuMemory().selected_equipment == 5);
     CHECK(VS::Battle::stringContext.strings[0] ==
           (cold ? nullptr
                 : VS::Menu::Framework::SessionWorkspace().strings.data()));
@@ -308,12 +308,12 @@ TEST_CASE("Framework status frames borrow fields their owners keep",
   constexpr char kWaitQuitBattle = 13;
   fw::SessionState().control.current_menu = kOpenStatus;
   VS::Input::settings.cursor_memory = 1;
-  fw::menuMemory.selected_equipment = 3;
+  fw::SessionMenuMemory().selected_equipment = 3;
   VS::Input::buttonsPressed = 0;
   REQUIRE(DispatchFixture::Run(3) == 5);
   CHECK(fw::SessionState().control.current_menu == kOpenStatus);
   CHECK(VS::Input::settings.cursor_memory == 1);
-  CHECK(fw::menuMemory.selected_equipment == 3);
+  CHECK(fw::SessionMenuMemory().selected_equipment == 3);
   char state = 7;
   for (int frame = 0; frame < 64 && state == 7; ++frame) {
     state = DispatchFixture::Run(7);

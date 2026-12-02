@@ -28,7 +28,7 @@ struct LiveFixture {
   std::span<VS::Menu::Framework::MenuRow> previous_rows =
       VS::Menu::Framework::SessionWorkspace().rows;
   VS::Menu::Framework::MenuMemory previous_memory =
-      VS::Menu::Framework::menuMemory;
+      VS::Menu::Framework::SessionMenuMemory();
   VS::Items::InventoryContents previous_inventory = VS::Items::inventory;
   int previous_held = VS::Input::buttonsState;
   int previous_repeat = VS::Input::buttonRepeat;
@@ -68,7 +68,7 @@ struct LiveFixture {
 
   ~LiveFixture() {
     VS::Menu::Framework::SessionWorkspace().rows = previous_rows;
-    VS::Menu::Framework::menuMemory = previous_memory;
+    VS::Menu::Framework::SessionMenuMemory() = previous_memory;
     VS::Items::inventory = previous_inventory;
     VS::Input::buttonsState = previous_held;
     VS::Input::buttonRepeat = previous_repeat;
@@ -159,7 +159,7 @@ TEST_CASE("F02573 live selection preserves the full cursor record and peers",
   LiveFixture fixture;
   std::array<std::uint8_t, sizeof(VS::Menu::Framework::MenuMemory)> initial{};
   initial.fill(0xA5);
-  VS::Menu::Framework::menuMemory =
+  VS::Menu::Framework::SessionMenuMemory() =
       std::bit_cast<VS::Menu::Framework::MenuMemory>(initial);
   VS::Menu::Inventory::CategoryOrders()[5] = fixture.order.data();
   fixture.order[47] = 48;
@@ -167,7 +167,7 @@ TEST_CASE("F02573 live selection preserves the full cursor record and peers",
   expected[0x3C + 5 * 2] = 0;
   expected[0x3C + 5 * 2 + 1] = 47;
   CHECK(inventory::SelectLiveDetailsItem(5, 47) == 48);
-  CHECK(MemoryBytes(VS::Menu::Framework::menuMemory) == expected);
+  CHECK(MemoryBytes(VS::Menu::Framework::SessionMenuMemory()) == expected);
   fixture.order[47] = 1;
   CHECK(inventory::SelectLiveDetailsItem(5, 47) == 1);
 }

@@ -459,7 +459,7 @@ struct LiveMenuFixture {
   std::span<VS::Menu::Framework::MenuRow> saved_rows =
       VS::Menu::Framework::SessionWorkspace().rows;
   VS::Menu::Framework::MenuMemory saved_memory =
-      VS::Menu::Framework::menuMemory;
+      VS::Menu::Framework::SessionMenuMemory();
   VS::Input::Settings saved_settings = VS::Input::settings;
   score::CursorMemory saved_cursor = VS::Battle::menu9CursorMemory;
   std::array<std::uint16_t, std::size(score::menuText)> saved_text{};
@@ -491,7 +491,7 @@ struct LiveMenuFixture {
     if (fw::LiveSelectedRow() == -1) fw::CloseLiveRowsAndRememberCursor();
     std::ranges::copy(saved_text, score::menuText);
     VS::Menu::Framework::SessionWorkspace().rows = saved_rows;
-    VS::Menu::Framework::menuMemory = saved_memory;
+    VS::Menu::Framework::SessionMenuMemory() = saved_memory;
     VS::Input::settings = saved_settings;
     VS::Battle::menu9CursorMemory = saved_cursor;
     score::LiveTopMenuState() = saved_top_menu;
@@ -504,8 +504,8 @@ TEST_CASE("RestoreLiveTopMenuCursor recalls the row and restores the setting",
           "[gazette-rows-live]") {
   LiveMenuFixture fixture;
   score::RestoreLiveTopMenuCursor(4, 2, fixture.text.data());
-  CHECK(VS::Menu::Framework::menuMemory.cursor_memories[2] == 2);
-  CHECK(VS::Menu::Framework::menuMemory.cursor_memories[3] == 0);
+  CHECK(VS::Menu::Framework::SessionMenuMemory().cursor_memories[2] == 2);
+  CHECK(VS::Menu::Framework::SessionMenuMemory().cursor_memories[3] == 0);
   CHECK(VS::Input::settings.cursor_memory == 0);
   CHECK(fw::LiveSelectedRow() == -1);
   CHECK(fw::LiveHighlightedRow() == 2);
@@ -514,12 +514,12 @@ TEST_CASE("RestoreLiveTopMenuCursor recalls the row and restores the setting",
 TEST_CASE("RestoreLiveTopMenuCursor refuses missing text and bad counts",
           "[gazette-rows-live]") {
   LiveMenuFixture fixture;
-  VS::Menu::Framework::menuMemory.cursor_memories[2] = 6;
+  VS::Menu::Framework::SessionMenuMemory().cursor_memories[2] = 6;
   const std::uint64_t refused = score::LiveGazetteRowsRefusals();
   score::RestoreLiveTopMenuCursor(2, 1, nullptr);
   score::RestoreLiveTopMenuCursor(-1, 1, fixture.text.data());
   CHECK(score::LiveGazetteRowsRefusals() == refused + 2);
-  CHECK(VS::Menu::Framework::menuMemory.cursor_memories[2] == 6);
+  CHECK(VS::Menu::Framework::SessionMenuMemory().cursor_memories[2] == 6);
   CHECK(fixture.rows[10].state == fw::RowState::kInactive);
 }
 
@@ -529,7 +529,7 @@ TEST_CASE("UpdateLiveTopMenu shows the choices and returns the chosen row",
   VS::Battle::menu9CursorMemory.gazette_row = 3;
   CHECK(score::UpdateLiveTopMenu(1) == score::kTopMenuPending);
   CHECK(score::LiveTopMenuState() == score::TopMenuState{1, 0});
-  CHECK(VS::Menu::Framework::menuMemory.cursor_memories[2] == 3);
+  CHECK(VS::Menu::Framework::SessionMenuMemory().cursor_memories[2] == 3);
   CHECK(fw::LiveHighlightedRow() == 3);
   CHECK(fw::LiveSelectedRow() == -1);
   CHECK(score::UpdateLiveTopMenu(0) == score::kTopMenuPending);

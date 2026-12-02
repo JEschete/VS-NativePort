@@ -270,7 +270,7 @@ struct Fixture {
   ValueRestore<std::uint16_t*> saved_help{VS::Menu::Framework::itemHelp};
   ValueRestore<std::uint16_t*> saved_menu12{VS::Menu::Framework::menu12Text};
   ValueRestore<VS::Menu::Framework::MenuMemory> saved_memory{
-      VS::Menu::Framework::menuMemory};
+      VS::Menu::Framework::SessionMenuMemory()};
   ValueRestore<VS::Menu::StringContext> saved_context{
       VS::Battle::stringContext};
   ValueRestore<decltype(VS::Menu::Framework::State::submenu_states)>

@@ -1156,8 +1156,6 @@ const VS::Content::ModuleSymbol VS::Content::kModuleSymbols[] = {
      sizeof VS::Menu::textBoxSelector, 1u, 1u},
     {"BATTLE/BATTLE.PRG", 0x800F4ED8u, 16u, &VS::Effects::screenEffectDefaults,
      sizeof VS::Effects::screenEffectDefaults, 0u, 0u},
-    {"BATTLE/BATTLE.PRG", 0x800F4EE8u, 242u, &VS::Menu::Framework::menuMemory,
-     sizeof VS::Menu::Framework::menuMemory, 0u, 0u},
     {"BATTLE/BATTLE.PRG", 0x800F4FE0u, 384u, &VS::Menu::textBoxes,
      sizeof VS::Menu::textBoxes, 0u, 0u},
     {"BATTLE/BATTLE.PRG", 0x800F5168u, 56u, &VS::Battle::stringContext,

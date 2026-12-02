@@ -71,11 +71,11 @@ std::span<const std::uint8_t> ContainerText(int offset) {
 }
 
 VS::Menu::container::InventoryStorage& Storage() {
-  if (VS::Menu::Framework::inventoryStorage == nullptr) {
+  if (VS::Menu::Framework::SessionContainer().storage == nullptr) {
     VS::Core::Errorf("save", "Container save submenu used without its storage");
     std::abort();
   }
-  return *VS::Menu::Framework::inventoryStorage;
+  return *VS::Menu::Framework::SessionContainer().storage;
 }
 
 // With a framework context the host acts on the context's State; without one
@@ -92,12 +92,12 @@ class LiveContainerSave final : public ContainerSaveHost {
 
   void BeginSession() override {
     VS::Menu::PlayOpenSound();
-    VS::Menu::Framework::containerEmptyBackup =
+    VS::Menu::Framework::SessionContainer().empty_backup =
         static_cast<char>(VS::Input::settings.container_empty);
-    VS::Menu::Framework::inventoryStorage =
+    VS::Menu::Framework::SessionContainer().storage =
         static_cast<VS::Menu::container::InventoryStorage*>(
             VS::Core::Memory::AllocateLiveFromHighEnd(
-                sizeof *VS::Menu::Framework::inventoryStorage));
+                sizeof *VS::Menu::Framework::SessionContainer().storage));
     static_assert(sizeof(VS::Menu::container::InventoryStorage) %
                       sizeof(std::uint32_t) ==
                   0);
@@ -257,7 +257,7 @@ class LiveContainerSave final : public ContainerSaveHost {
   void RestoreInventory() override {
     VS::Menu::container::InventoryStorage& storage = Storage();
     VS::Input::settings.container_empty =
-        VS::Menu::Framework::containerEmptyBackup;
+        VS::Menu::Framework::SessionContainer().empty_backup;
     VS::Core::Memory::CopyLiveHalfwordBlocks(&VS::Items::inventory,
                                              &storage.saved_inventory,
                                              sizeof storage.saved_inventory);
@@ -305,8 +305,8 @@ class LiveContainerSave final : public ContainerSaveHost {
 
   void EndSession() override {
     VS::Core::Memory::FreeLiveFromHighEnd(
-        VS::Menu::Framework::inventoryStorage);
-    VS::Menu::Framework::inventoryStorage = nullptr;
+        VS::Menu::Framework::SessionContainer().storage);
+    VS::Menu::Framework::SessionContainer().storage = nullptr;
     VS::Game::Save::ReleaseContainer();
   }
 

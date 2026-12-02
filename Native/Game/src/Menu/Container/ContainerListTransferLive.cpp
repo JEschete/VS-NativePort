@@ -120,7 +120,7 @@ class RecordView final : public Items::ContainerWorld {
 };
 
 InventoryStorage& Storage() {
-  auto* const storage = VS::Menu::Framework::inventoryStorage;
+  auto* const storage = VS::Menu::Framework::SessionContainer().storage;
   if (storage == nullptr) Refuse("missing inventory storage");
   return *storage;
 }
@@ -255,20 +255,20 @@ class LiveTransferWorld final : public TransferWorld {
     VS::Menu::Inventory::FreezeTabArrows() = value;
   }
   std::uint8_t CategoryToken() override {
-    return VS::Menu::Framework::menuMemory.container_cursors.category;
+    return VS::Menu::Framework::SessionMenuMemory().container_cursors.category;
   }
   void SetCategoryToken(std::uint8_t token) override {
-    VS::Menu::Framework::menuMemory.container_cursors.category = token;
+    VS::Menu::Framework::SessionMenuMemory().container_cursors.category = token;
   }
   void ClearCategoryMemory() override {
-    VS::Menu::Framework::menuMemory.container_cursors = {};
+    VS::Menu::Framework::SessionMenuMemory().container_cursors = {};
   }
   // The original wrote cursorMemories[(category + 0x51) * 2], past that
   // array's end into container_cursors' position for the category.
   void SetCategoryCursor(Category category, std::uint8_t row,
                          std::uint8_t page) override {
     auto& positions =
-        VS::Menu::Framework::menuMemory.container_cursors.positions;
+        VS::Menu::Framework::SessionMenuMemory().container_cursors.positions;
     const auto index = static_cast<std::size_t>(category);
     if (index >= positions.size()) {
       Refuse("category cursor outside menu memory");
@@ -276,10 +276,10 @@ class LiveTransferWorld final : public TransferWorld {
     positions[index] = {.row = row, .page = page};
   }
   std::uint16_t DirectionSelection() override {
-    return VS::Menu::Framework::menuMemory.direction_selection;
+    return VS::Menu::Framework::SessionMenuMemory().direction_selection;
   }
   void SetDirectionSelection(std::uint16_t selection) override {
-    VS::Menu::Framework::menuMemory.direction_selection = selection;
+    VS::Menu::Framework::SessionMenuMemory().direction_selection = selection;
   }
   void ReturnFromMenu(std::uint8_t return_state) override {
     Framework::MenuControl& control =

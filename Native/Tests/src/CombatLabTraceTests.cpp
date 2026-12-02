@@ -1460,14 +1460,14 @@ TEST_CASE("Gameplay inspection reads copied plain chars as unsigned bytes",
   ReactionInspectionFixture fixture;
   struct MenuGuard {
     menu_session_tests::SavedMenuControl state;
-    decltype(VS::Menu::Framework::menuMemory) memory =
-        VS::Menu::Framework::menuMemory;
+    VS::Menu::Framework::MenuMemory memory =
+        VS::Menu::Framework::SessionMenuMemory();
     decltype(VS::State::stateFlags) flags = VS::State::stateFlags;
     std::span<VS::Menu::Framework::MenuRow> items =
         VS::Menu::Framework::SessionWorkspace().rows;
     ~MenuGuard() {
       VS::Menu::Framework::SessionWorkspace().rows = items;
-      VS::Menu::Framework::menuMemory = memory;
+      VS::Menu::Framework::SessionMenuMemory() = memory;
       VS::State::stateFlags = flags;
     }
   } guard;
@@ -1479,8 +1479,8 @@ TEST_CASE("Gameplay inspection reads copied plain chars as unsigned bytes",
   VS::Field::controlMode = kMenuControl;
   VS::Menu::Framework::SessionState().control.current_menu = kResultsMenu;
   VS::State::stateFlags.menu_f_submenu = static_cast<char>(200);
-  VS::Menu::Framework::menuMemory.cursor_memories[12] = 200;
-  VS::Menu::Framework::menuMemory.cursor_memories[13] = 201;
+  VS::Menu::Framework::SessionMenuMemory().cursor_memories[12] = 200;
+  VS::Menu::Framework::SessionMenuMemory().cursor_memories[13] = 201;
   const auto state =
       VS::Game::InspectPlayerObservation(VS::Game::InspectGameplay());
   CHECK(state.results_screen == 200);

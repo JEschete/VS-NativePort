@@ -358,7 +358,7 @@ TEST_CASE("F02949 live selection preserves exact container cursor bytes",
   LiveFixture fixture;
   MemoryBytes expected{};
   expected.fill(samples::kReservedByte);
-  VS::Menu::Framework::menuMemory =
+  VS::Menu::Framework::SessionMenuMemory() =
       std::bit_cast<VS::Menu::Framework::MenuMemory>(expected);
   std::span(fixture.containers.storage->container.indices.misc).back() =
       samples::kHalfwordToken;
@@ -367,7 +367,7 @@ TEST_CASE("F02949 live selection preserves exact container cursor bytes",
       samples::kByteMax;
   VS::Menu::Framework::SessionWorkspace().rows = {};
   CHECK(detail::SelectLiveDetailsItem(6, 255) == 65535);
-  CHECK(std::bit_cast<MemoryBytes>(VS::Menu::Framework::menuMemory) ==
+  CHECK(std::bit_cast<MemoryBytes>(VS::Menu::Framework::SessionMenuMemory()) ==
         expected);
   VS::Menu::container::containerData =
       &fixture.containers.replacement->container;

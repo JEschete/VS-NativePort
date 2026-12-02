@@ -67,7 +67,7 @@ namespace {
 struct CursorFixture {
   VS::Input::Settings saved_settings = VS::Input::settings;
   VS::Menu::Framework::MenuMemory saved_memory =
-      VS::Menu::Framework::menuMemory;
+      VS::Menu::Framework::SessionMenuMemory();
   std::span<VS::Menu::Framework::MenuRow> saved_items =
       VS::Menu::Framework::SessionWorkspace().rows;
   VS::Menu::Framework::TrackedItems saved_text =
@@ -103,7 +103,7 @@ struct CursorFixture {
   CursorFixture() {
     VS::Menu::Framework::SessionWorkspace().rows = workspace.rows;
     VS::Menu::Framework::SessionItemRows() = {};
-    VS::Menu::Framework::menuMemory = {};
+    VS::Menu::Framework::SessionMenuMemory() = {};
     VS::Input::settings.menu_flags = 0x3FF;
   }
 
@@ -113,7 +113,7 @@ struct CursorFixture {
           VS::Menu::Framework::SessionItemRows().items);
     }
     VS::Input::settings = saved_settings;
-    VS::Menu::Framework::menuMemory = saved_memory;
+    VS::Menu::Framework::SessionMenuMemory() = saved_memory;
     VS::Menu::Framework::SessionWorkspace().rows = saved_items;
     VS::Menu::Framework::SessionItemRows() = saved_text;
     VS::Menu::Framework::SessionState().main_menu.selected_row = saved_selected;
@@ -1335,8 +1335,8 @@ TEST_CASE("Cursor Memory restores shared row and scroll positions",
   const std::uint8_t enabled = GENERATE(std::uint8_t{0}, std::uint8_t{1});
   CursorFixture fixture;
   VS::Input::settings.cursor_memory = enabled;
-  VS::Menu::Framework::menuMemory.cursor_memories[0] = 3;
-  VS::Menu::Framework::menuMemory.cursor_memories[1] = 5;
+  VS::Menu::Framework::SessionMenuMemory().cursor_memories[0] = 3;
+  VS::Menu::Framework::SessionMenuMemory().cursor_memories[1] = 5;
   fixture.OpenRows(20);
   REQUIRE(VS::Menu::Framework::SessionItemRows().items != nullptr);
   CHECK(VS::Menu::Framework::LiveHighlightedRow() == (enabled ? 8 : 0));
@@ -1344,8 +1344,8 @@ TEST_CASE("Cursor Memory restores shared row and scroll positions",
   VS::Menu::Framework::SessionState().main_menu.sub_menu_page = 6;
   VS::Menu::Framework::CloseLiveRowsAndRememberCursor();
   CHECK(VS::Menu::Framework::SessionItemRows().items == nullptr);
-  CHECK(VS::Menu::Framework::menuMemory.cursor_memories[0] == 4);
-  CHECK(VS::Menu::Framework::menuMemory.cursor_memories[1] == 6);
+  CHECK(VS::Menu::Framework::SessionMenuMemory().cursor_memories[0] == 4);
+  CHECK(VS::Menu::Framework::SessionMenuMemory().cursor_memories[1] == 6);
   fixture.OpenRows(20);
   REQUIRE(VS::Menu::Framework::SessionItemRows().items != nullptr);
   CHECK(VS::Menu::Framework::LiveHighlightedRow() == (enabled ? 10 : 0));
@@ -1355,8 +1355,8 @@ TEST_CASE("Cursor Memory clamps a remembered selection after rows shrink",
           "[menu][options][cursor]") {
   CursorFixture fixture;
   VS::Input::settings.cursor_memory = 1;
-  VS::Menu::Framework::menuMemory.cursor_memories[0] = 4;
-  VS::Menu::Framework::menuMemory.cursor_memories[1] = 6;
+  VS::Menu::Framework::SessionMenuMemory().cursor_memories[0] = 4;
+  VS::Menu::Framework::SessionMenuMemory().cursor_memories[1] = 6;
   fixture.OpenRows(3);
   REQUIRE(VS::Menu::Framework::SessionItemRows().items != nullptr);
   CHECK(VS::Menu::Framework::LiveHighlightedRow() == 0);
@@ -1395,7 +1395,7 @@ TEST_CASE(
   BreakArtMenuFixture fixture(category);
   VS::Menu::Framework::SessionState().shortcut_invoked = shortcut;
   VS::Input::settings.cursor_memory = cursor_memory;
-  VS::Menu::Framework::menuMemory
+  VS::Menu::Framework::SessionMenuMemory()
       .cursor_memories[static_cast<std::size_t>(category + 11) * 2] = 3;
   // Another equipped weapon disables the listed category's arts.
   fixture.Open([&] {

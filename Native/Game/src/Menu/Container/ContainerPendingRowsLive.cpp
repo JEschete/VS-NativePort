@@ -48,12 +48,12 @@ class LiveWorld final : public ContainerItemRowsWorld {
       : text_(text), types_(types), descriptions_(descriptions) {}
 
   std::span<std::uint16_t> PendingTransfers() override {
-    auto* const owner = VS::Menu::Framework::inventoryStorage;
+    auto* const owner = VS::Menu::Framework::SessionContainer().storage;
     if (owner == nullptr) Refuse("missing pending-transfer owner");
     return owner->items_to_transfer;
   }
   Items::ContainerWorld& StagingRecords() override {
-    auto* const owner = VS::Menu::Framework::inventoryStorage;
+    auto* const owner = VS::Menu::Framework::SessionContainer().storage;
     staged_owner_ = owner == nullptr ? nullptr : &owner->staged_transfer;
     return staged_.emplace(staged_owner_);
   }

@@ -54,8 +54,9 @@ class LiveWorld final : public Framework::LiveDetailInputWorld<DetailsWorld> {
   }
   void RememberPage(DetailCursor cursor) override {
     const auto category = static_cast<std::size_t>(Category(category_));
-    VS::Menu::Framework::menuMemory.container_cursors.positions[category] = {
-        .row = cursor.row, .page = cursor.page};
+    VS::Menu::Framework::SessionMenuMemory()
+        .container_cursors.positions[category] = {.row = cursor.row,
+                                                  .page = cursor.page};
   }
   std::span<const std::uint16_t> DisplayOrder() override {
     return Items::LiveContainerCategoryOrder(Category(category_),

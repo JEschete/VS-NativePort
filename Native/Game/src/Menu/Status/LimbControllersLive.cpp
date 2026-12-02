@@ -262,19 +262,20 @@ class LiveNavigation final : public StatusEffectNavigationHost {
 
 [[nodiscard]] LimbPanelFrame PanelFrame() {
   const StatusScreenState& screen = StatusScreen();
-  return {.selected_actor = screen.selected_actor,
-          .selection_and_dimming =
-              VS::Menu::Framework::menuMemory.limb_selection_and_dimming,
-          .fade_screen = screen.fade_screen,
-          .background_first = screen.draw_background_first,
-          .row_offsets = VS::Menu::Framework::rowAnimationSteps};
+  return {
+      .selected_actor = screen.selected_actor,
+      .selection_and_dimming =
+          VS::Menu::Framework::SessionMenuMemory().limb_selection_and_dimming,
+      .fade_screen = screen.fade_screen,
+      .background_first = screen.draw_background_first,
+      .row_offsets = VS::Menu::Framework::rowAnimationSteps};
 }
 [[nodiscard]] std::expected<std::int32_t, LimbControllerError> UpdateLivePanel(
     int request) {
   LimbPanelFrame frame = PanelFrame();
   LivePanel host;
   const auto result = UpdateLimbPanel(LimbState().panel, frame, request, host);
-  VS::Menu::Framework::menuMemory.limb_selection_and_dimming =
+  VS::Menu::Framework::SessionMenuMemory().limb_selection_and_dimming =
       frame.selection_and_dimming;
   return result;
 }

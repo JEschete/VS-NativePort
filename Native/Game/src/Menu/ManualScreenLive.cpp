@@ -285,11 +285,10 @@ class LiveHelpPagesHost final : public HelpPagesHost {
     return LiveUpdateTopicMenu(init);
   }
   [[nodiscard]] TopicCursor TopicMenuCursor() const override {
-    return {
-        .row =
-            VS::Menu::Framework::menuMemory.cursor_memories[kCursorRowMemory],
-        .scroll = VS::Menu::Framework::menuMemory
-                      .cursor_memories[kCursorScrollMemory]};
+    return {.row = VS::Menu::Framework::SessionMenuMemory()
+                       .cursor_memories[kCursorRowMemory],
+            .scroll = VS::Menu::Framework::SessionMenuMemory()
+                          .cursor_memories[kCursorScrollMemory]};
   }
   [[nodiscard]] std::uint16_t CurrentManual() const override {
     return VS::Field::manualDisplayState.current_manual;

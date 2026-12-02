@@ -10,7 +10,7 @@ struct MenuRow;
 // Binds the gazette rows (GazetteRows.hpp) to the frame's primitive buffer
 // and overlay ordering table (VS::Render::FrameScratchpad()), vs_main_frameBuf
 // (VS::Render::frameBuf), the menu framework's rows and cursor memory
-// (VS::Menu::Framework::menuMemory), the cursor memory setting
+// (VS::Menu::Framework::SessionMenuMemory()), the cursor memory setting
 // (VS::Input::settings), the gazette's remembered row
 // (VS::Battle::menu9CursorMemory) and the top menu strings
 // (Score::menuText), in the shapes the copied score screen calls. The arrow

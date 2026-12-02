@@ -86,7 +86,8 @@ TEST_CASE(
   VS::Menu::container::ContainerItemCapacities()[6] = 0;
   VS::Menu::Framework::EndProgramState(
       VS::Menu::Framework::MenuProgram::kMenuD);
-  CHECK(VS::Menu::Framework::inventoryStorage == fixture.storage.get());
+  CHECK(VS::Menu::Framework::SessionContainer().storage ==
+        fixture.storage.get());
   CHECK(VS::Menu::container::otherStorage == &owner);
   CHECK(VS::Menu::container::containerData == &owner);
   CHECK(VS::Menu::container::transferredMiscCount == 91);

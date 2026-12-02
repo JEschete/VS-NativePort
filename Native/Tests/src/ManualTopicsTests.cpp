@@ -438,7 +438,7 @@ namespace {
 struct LiveTopicFixture {
   VS::Input::Settings saved_settings = VS::Input::settings;
   VS::Menu::Framework::MenuMemory saved_memory =
-      VS::Menu::Framework::menuMemory;
+      VS::Menu::Framework::SessionMenuMemory();
   menu_session_tests::SavedWorkspace saved_workspace;
   VS::Menu::Framework::TrackedItems saved_text =
       VS::Menu::Framework::SessionItemRows();
@@ -462,7 +462,7 @@ struct LiveTopicFixture {
   LiveTopicFixture() {
     VS::Menu::Framework::SessionWorkspace().rows = workspace.rows;
     VS::Menu::Framework::SessionItemRows() = {};
-    VS::Menu::Framework::menuMemory = {};
+    VS::Menu::Framework::SessionMenuMemory() = {};
     VS::Input::settings.menu_flags = 0x3FF;
     std::fill(std::begin(manual::menuTextTable),
               std::end(manual::menuTextTable), std::uint16_t{0});
@@ -476,7 +476,7 @@ struct LiveTopicFixture {
   ~LiveTopicFixture() {
     ReleaseRows();
     VS::Input::settings = saved_settings;
-    VS::Menu::Framework::menuMemory = saved_memory;
+    VS::Menu::Framework::SessionMenuMemory() = saved_memory;
     VS::Menu::Framework::SessionItemRows() = saved_text;
     VS::Menu::Framework::SessionState().main_menu.selected_row = saved_selected;
     VS::Menu::Framework::SessionState().main_menu.sub_menu_row_count =
@@ -543,8 +543,8 @@ TEST_CASE("Live topic menu lists the module's topic rows then polls",
   VS::Field::manualDisplayState.current_manual = 10;
   CHECK(manual::LiveUpdateTopicMenu(1) == -1);
   CHECK(manual::topMenuState == 1);
-  CHECK(VS::Menu::Framework::menuMemory.cursor_memories[4] == 5);
-  CHECK(VS::Menu::Framework::menuMemory.cursor_memories[5] == 5);
+  CHECK(VS::Menu::Framework::SessionMenuMemory().cursor_memories[4] == 5);
+  CHECK(VS::Menu::Framework::SessionMenuMemory().cursor_memories[5] == 5);
   CHECK(VS::Input::settings.cursor_memory ==
         fixture.saved_settings.cursor_memory);
   REQUIRE(VS::Menu::Framework::SessionItemRows().items != nullptr);
@@ -555,7 +555,7 @@ TEST_CASE("Live topic menu lists the module's topic rows then polls",
 TEST_CASE("Live topic selection returns chosen and cancelled rows",
           "[manual-topics-live]") {
   LiveTopicFixture fixture;
-  VS::Menu::Framework::menuMemory.cursor_memories[4] = 3;
+  VS::Menu::Framework::SessionMenuMemory().cursor_memories[4] = 3;
   VS::Menu::Framework::SessionState().main_menu.selected_row = 2;
   manual::topMenuState = 1;
   CHECK(manual::LiveUpdateTopicMenu(0) == 2);
@@ -598,7 +598,7 @@ TEST_CASE("Live topic rows list strings inside the topic table",
   manual::LiveSetTopicRows(1, 0, strings.data());
   CHECK(manual::LiveTopicRefusalCount() == refusals);
   CHECK(VS::Menu::Framework::SessionItemRows().items != nullptr);
-  CHECK(VS::Menu::Framework::menuMemory.cursor_memories[4] == 0);
+  CHECK(VS::Menu::Framework::SessionMenuMemory().cursor_memories[4] == 0);
 }
 
 TEST_CASE("Live page text hands the composed page to text box zero",

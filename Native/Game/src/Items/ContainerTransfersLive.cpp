@@ -45,10 +45,10 @@ ItemCategory Category(int category) {
 }
 
 VS::Menu::container::InventoryStorage& Storage() {
-  if (VS::Menu::Framework::inventoryStorage == nullptr) {
+  if (VS::Menu::Framework::SessionContainer().storage == nullptr) {
     Refuse("missing inventory-storage owner");
   }
-  return *VS::Menu::Framework::inventoryStorage;
+  return *VS::Menu::Framework::SessionContainer().storage;
 }
 
 OrderTables Orders(VS::Items::ContainerIndices& indices) {

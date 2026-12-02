@@ -153,7 +153,7 @@ TEST_CASE("F02972 isolated callback retains the original workspace and packets",
   LogScope observer([&](const VS::Core::LogRecord& record) {
     if (record.channel == "render" && !replaced) {
       replaced = true;
-      VS::Menu::Framework::inventoryStorage = &next;
+      VS::Menu::Framework::SessionContainer().storage = &next;
       VS::Render::legacyPrimitiveBuffers[0] = fixture.primitives.data() + 1;
     }
   });
@@ -237,7 +237,7 @@ TEST_CASE(
   LiveFixture fixture;
   VS::Menu::container::ContainerItemCapacities().fill(0);
   VS::Menu::container::otherStorage = nullptr;
-  VS::Menu::Framework::inventoryStorage = nullptr;
+  VS::Menu::Framework::SessionContainer().storage = nullptr;
   VS::Menu::container::browsingGadgetBag = 1;
   constexpr int kMisc = static_cast<int>(items::ItemCategory::kMisc);
   CHECK(capacity::WouldExceedLiveCapacity(kMisc, 0) == 0);
@@ -383,7 +383,7 @@ TEST_CASE(
       VS::Menu::Framework::MenuProgram::kMenuD);
   CHECK(VS::Menu::container::containerData == &storage.container);
   CHECK(VS::Menu::container::otherStorage == &storage.gadget_bag);
-  CHECK(VS::Menu::Framework::inventoryStorage == &storage);
+  CHECK(VS::Menu::Framework::SessionContainer().storage == &storage);
   CHECK(VS::Menu::container::browsingGadgetBag == 2);
   CHECK(storage.items_to_transfer[0] == kToken);
   CHECK(storage.staged_transfer.gems[live::kLastGem].id == 2);

@@ -115,7 +115,7 @@ struct MagicLiveFixture : equipment_detail_tests::LiveFixture {
     menu_session_tests::ClearMenuControl();
     VS::Menu::Framework::SessionState().action_selection = {};
     VS::Menu::Framework::SessionState().shortcut_invoked = 0;
-    VS::Menu::Framework::menuMemory = {};
+    VS::Menu::Framework::SessionMenuMemory() = {};
     VS::Menu::Framework::SessionState().action_restrictions = 0;
     std::ranges::fill(VS::Battle::actionDefinitions, ActionDefinition{});
     InitializeStrings();

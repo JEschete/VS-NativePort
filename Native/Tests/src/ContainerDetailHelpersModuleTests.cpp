@@ -114,7 +114,7 @@ TEST_CASE("Container detail helpers retain normal MENUD BSS across reload",
 TEST_CASE("Ordinary MENUD reload retains detail owner and halfword orders",
           "[container-detail-helpers-module][F02943][F02949]") {
   LiveFixture fixture;
-  const auto memory = VS::Menu::Framework::menuMemory;
+  const auto memory = VS::Menu::Framework::SessionMenuMemory();
   std::span(fixture.storage->container.indices.misc).back() =
       samples::kHalfwordToken;
   VS::Menu::container::ContainerItemCapacities()[samples::kMiscCategory] = 0;
@@ -123,5 +123,5 @@ TEST_CASE("Ordinary MENUD reload retains detail owner and halfword orders",
   CHECK(VS::Menu::container::containerData == &fixture.storage->container);
   CHECK(VS::Menu::container::ContainerItemCapacities()[6] == 256);
   CHECK(detail::SelectLiveDetailsItem(6, 255) == 65535);
-  VS::Menu::Framework::menuMemory = memory;
+  VS::Menu::Framework::SessionMenuMemory() = memory;
 }

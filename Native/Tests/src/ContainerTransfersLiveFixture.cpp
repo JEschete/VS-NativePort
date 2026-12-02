@@ -15,7 +15,7 @@ LiveFixture::LiveFixture() {
       order.shields.data(), order.armor.data(),  order.gems.data(),
       order.misc.data()};
   VS::Menu::Inventory::CategoryOrders() = indices;
-  VS::Menu::Framework::inventoryStorage = storage.get();
+  VS::Menu::Framework::SessionContainer().storage = storage.get();
   VS::Menu::container::containerData = &storage->container;
   VS::Menu::container::otherStorage = &storage->container;
   VS::Items::inventory = items::InventoryContents{};
@@ -26,7 +26,7 @@ LiveFixture::~LiveFixture() {
   VS::Menu::Inventory::CategoryOrders() = saved_indices;
   VS::Items::inventory = saved_inventory;
   VS::Menu::container::transferredMiscCount = saved_count;
-  VS::Menu::Framework::inventoryStorage = saved_storage;
+  VS::Menu::Framework::SessionContainer().storage = saved_storage;
   VS::Menu::container::containerData = saved_owner;
   VS::Menu::container::otherStorage = saved_other;
 }

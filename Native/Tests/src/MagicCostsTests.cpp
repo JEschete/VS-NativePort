@@ -594,7 +594,7 @@ namespace {
 struct TeleportLiveFixture {
   VS::Input::Settings saved_settings = VS::Input::settings;
   VS::Menu::Framework::MenuMemory saved_memory =
-      VS::Menu::Framework::menuMemory;
+      VS::Menu::Framework::SessionMenuMemory();
   menu_session_tests::SavedWorkspace saved_workspace;
   VS::Menu::Framework::TrackedItems saved_text =
       VS::Menu::Framework::SessionItemRows();
@@ -622,7 +622,7 @@ struct TeleportLiveFixture {
     std::ranges::fill(magic::teleportationStrings, std::uint16_t{0});
     VS::Menu::Framework::SessionWorkspace().rows = rows;
     VS::Menu::Framework::SessionItemRows() = {};
-    VS::Menu::Framework::menuMemory = {};
+    VS::Menu::Framework::SessionMenuMemory() = {};
     VS::Menu::Framework::SessionState().action_restrictions = 0;
     VS::Input::settings.menu_flags = 0x3FF;
     VS::Input::settings.cursor_memory = 0;
@@ -641,7 +641,7 @@ struct TeleportLiveFixture {
     std::copy(saved_strings.begin(), saved_strings.end(),
               magic::teleportationStrings);
     VS::Input::settings = saved_settings;
-    VS::Menu::Framework::menuMemory = saved_memory;
+    VS::Menu::Framework::SessionMenuMemory() = saved_memory;
     VS::Menu::Framework::SessionItemRows() = saved_text;
     VS::Menu::Framework::SessionState().main_menu.selected_row = saved_selected;
     VS::Menu::Framework::SessionState().action_restrictions =

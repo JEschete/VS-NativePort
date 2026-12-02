@@ -128,7 +128,7 @@ struct LiveFixture {
   ValueRestore<VS::Items::InventoryIndices> saved_indices{
       VS::Items::inventoryIndices};
   ValueRestore<VS::Menu::Framework::MenuMemory> saved_memory{
-      VS::Menu::Framework::menuMemory};
+      VS::Menu::Framework::SessionMenuMemory()};
   ValueRestore<VS::Menu::Inventory::CategoryOrderTable> saved_orders{
       VS::Menu::Inventory::CategoryOrders()};
   ValueRestore<int> saved_held{VS::Input::buttonsState};

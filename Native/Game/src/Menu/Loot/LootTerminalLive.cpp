@@ -141,7 +141,7 @@ void ReadRuntime(LootTerminalRuntime& runtime,
                           VS::Menu::Inventory::selectedItemCategoryIconOnTop,
                           VS::Menu::Inventory::AshleyPreview().render_state};
   runtime.inventory_category =
-      VS::Menu::Framework::menuMemory.inventory_cursors.category;
+      VS::Menu::Framework::SessionMenuMemory().inventory_cursors.category;
   runtime.show_inventory = showInventory;
   runtime.inventory_step = inventoryCapacityFlyinTimer;
   runtime.show_loot = showLoot;
@@ -179,7 +179,7 @@ void WriteRuntime(const LootTerminalRuntime& runtime,
   VS::Menu::Inventory::selectedItemCategoryIconOnTop =
       static_cast<std::uint8_t>(ui.icon_on_top);
   VS::Menu::Inventory::AshleyPreview().render_state = ui.ashley_layout;
-  VS::Menu::Framework::menuMemory.inventory_cursors.category =
+  VS::Menu::Framework::SessionMenuMemory().inventory_cursors.category =
       runtime.inventory_category;
   showInventory = runtime.show_inventory;
   inventoryCapacityFlyinTimer = runtime.inventory_step;

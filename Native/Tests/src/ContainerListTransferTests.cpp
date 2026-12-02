@@ -1049,16 +1049,20 @@ template <typename Entry>
 std::vector<DirectionFrame> RunDirection(Entry entry) {
   LiveFixture fixture;
   VS::Menu::Framework::ResetLiveMainMenuStatics();
-  VS::Menu::Framework::menuMemory.direction_selection = 1;
+  VS::Menu::Framework::SessionMenuMemory().direction_selection = 1;
   std::vector<DirectionFrame> frames;
   frames.push_back(
-      {entry(1), VS::Menu::Framework::menuMemory.direction_selection, {}, {}});
+      {entry(1),
+       VS::Menu::Framework::SessionMenuMemory().direction_selection,
+       {},
+       {}});
   for (int frame = 0; frame < kDirectionFrames; ++frame) {
     fixture.Frame();
     PressForFrame(frame);
     DirectionFrame record{};
     record.result = entry(0);
-    record.selection = VS::Menu::Framework::menuMemory.direction_selection;
+    record.selection =
+        VS::Menu::Framework::SessionMenuMemory().direction_selection;
     for (std::size_t row = 0; row < 2; ++row) {
       const auto& item = fixture.rows.at(kFirstDirectionRow + row);
       record.x.at(row) = item.x;
@@ -1170,15 +1174,15 @@ TEST_CASE("F02986 live reset restores the first-entry direction reset",
       VS::Input::settings.cursor_memory};
   VS::Input::settings.cursor_memory = 0;
   ReloadMenud();
-  VS::Menu::Framework::menuMemory.direction_selection = 2;
+  VS::Menu::Framework::SessionMenuMemory().direction_selection = 2;
   REQUIRE(transfer::LiveUpdateTransferDirection(1) == 0);
-  REQUIRE(VS::Menu::Framework::menuMemory.direction_selection == 0);
-  VS::Menu::Framework::menuMemory.direction_selection = 2;
+  REQUIRE(VS::Menu::Framework::SessionMenuMemory().direction_selection == 0);
+  VS::Menu::Framework::SessionMenuMemory().direction_selection = 2;
   REQUIRE(transfer::LiveUpdateTransferDirection(1) == 0);
-  REQUIRE(VS::Menu::Framework::menuMemory.direction_selection == 2);
+  REQUIRE(VS::Menu::Framework::SessionMenuMemory().direction_selection == 2);
   ReloadMenud();
   REQUIRE(transfer::LiveUpdateTransferDirection(1) == 0);
-  REQUIRE(VS::Menu::Framework::menuMemory.direction_selection == 0);
+  REQUIRE(VS::Menu::Framework::SessionMenuMemory().direction_selection == 0);
   ReloadMenud();
 }
 
@@ -1200,7 +1204,8 @@ std::vector<ListFrame> RunItemList(Entry entry) {
   fixture.AddMisc();
   std::vector<ListFrame> frames;
   frames.push_back({entry(1), {}});
-  VS::Menu::Framework::menuMemory.container_cursors.category = kMiscToken;
+  VS::Menu::Framework::SessionMenuMemory().container_cursors.category =
+      kMiscToken;
   const auto guard_before = VS::Core::Memory::DamagedLiveHeapGuardCount();
   for (int frame = 0; frame < kListFrames; ++frame) {
     ListFrame record{entry(0), {}};
@@ -1234,8 +1239,8 @@ TEST_CASE("F02985 F02987 live entries refuse missing storage and steps",
   LiveFixture fixture;
   ReloadMenud();
   live::equipment::ValueRestore<VS::Menu::container::InventoryStorage*> storage{
-      VS::Menu::Framework::inventoryStorage};
-  VS::Menu::Framework::inventoryStorage = nullptr;
+      VS::Menu::Framework::SessionContainer().storage};
+  VS::Menu::Framework::SessionContainer().storage = nullptr;
   REQUIRE(transfer::LiveUpdateItemList(1) == 0);
   REQUIRE(transfer::LiveUpdateScreen(nullptr) == 0);
   live::equipment::ValueRestore<VS::Items::Container*> active{
@@ -1298,17 +1303,17 @@ struct ContainerOwnerFixture : LiveFixture {
   // Opens the direction menu with a remembered direction; returns whether
   // the entry forgot it.
   bool OpenDirectionForgets() {
-    VS::Menu::Framework::menuMemory.direction_selection = kRemembered;
+    VS::Menu::Framework::SessionMenuMemory().direction_selection = kRemembered;
     REQUIRE(Run(kOpenDirection) == kDirection);
-    return VS::Menu::Framework::menuMemory.direction_selection == 0;
+    return VS::Menu::Framework::SessionMenuMemory().direction_selection == 0;
   }
 
   // The module's own controllers have not been entered.
   static bool ModuleUntouched() {
-    VS::Menu::Framework::menuMemory.direction_selection = kRemembered;
+    VS::Menu::Framework::SessionMenuMemory().direction_selection = kRemembered;
     REQUIRE(transfer::LiveUpdateTransferDirection(1) == 0);
     const bool forgot =
-        VS::Menu::Framework::menuMemory.direction_selection == 0;
+        VS::Menu::Framework::SessionMenuMemory().direction_selection == 0;
     ReloadMenud();
     return forgot;
   }

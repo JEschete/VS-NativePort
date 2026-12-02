@@ -535,7 +535,7 @@ TEST_CASE("F02676 Live enters real list phase and resets before repeated entry",
   CHECK(st::StatusScreen().selected_stat_row == 0);
   st::StatusScreen().selected_actor = 1;
   REQUIRE(st::LiveUpdateEquipmentList(257) == 0);
-  CHECK(VS::Menu::Framework::menuMemory.selected_equipment == 2);
+  CHECK(VS::Menu::Framework::SessionMenuMemory().selected_equipment == 2);
 }
 
 TEST_CASE("Live equipment list names an equipped weapon from the actor",
@@ -708,7 +708,7 @@ TEST_CASE(
   REQUIRE(st::LiveUpdateLimbPanel(-1) == 0);
   REQUIRE(st::LiveLimbPanelControllerState().phase != 0);
   st::StatusScreen().selected_element = 4;
-  VS::Menu::Framework::menuMemory.limb_selection_and_dimming = 0x85;
+  VS::Menu::Framework::SessionMenuMemory().limb_selection_and_dimming = 0x85;
   VS::Battle::stringContext.strings[0] =
       VS::Menu::Framework::SessionWorkspace().strings.data();
   fw::EndProgramState(fw::MenuProgram::kMenu4);
@@ -719,7 +719,8 @@ TEST_CASE(
       limb.animation_steps == st::LimbPanelState{}.animation_steps;
   CHECK(limb_ended);
   CHECK(st::StatusScreen().selected_element == 0);
-  CHECK(VS::Menu::Framework::menuMemory.limb_selection_and_dimming == 0x85);
+  CHECK(VS::Menu::Framework::SessionMenuMemory().limb_selection_and_dimming ==
+        0x85);
   CHECK(VS::Battle::stringContext.strings[0] ==
         VS::Menu::Framework::SessionWorkspace().strings.data());
 }

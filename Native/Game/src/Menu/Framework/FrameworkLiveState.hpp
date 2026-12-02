@@ -4,7 +4,8 @@
 // its submenus, the battle flow and the diagnostics read and write, the list
 // rows and overlay read its host keeps, and the presentation workspace it lends
 // the screens (the menu table, the string buffer, the row types and the
-// background stay where their allocations put them).
+// background stay where their allocations put them), the remembered
+// cursors and the container save submenu's session.
 
 #include <cstddef>
 #include <cstdint>
@@ -73,17 +74,25 @@ struct Workspace {
 };
 [[nodiscard]] Workspace& SessionWorkspace();
 
+// The remembered menu cursors, item categories and selected equipment. They
+// last the whole session: no menu program's reload resets them.
 // decomp: D_800F4EE8 (BATTLE/BATTLE.PRG src/BATTLE/BATTLE.PRG/battleUi.h:301)
-extern MenuMemory menuMemory;
-// decomp: vs_mainMenu_containerEmptyBackup (MENU/MAINMENU.PRG
-// src/MENU/MAINMENU.PRG/58EC.c:59). The container save submenu keeps the
-// "container empty" setting here for the session and restores it on exit
-// (MENU7.PRG src/MENU/MENU7.PRG/260.c:710, 876).
-extern char containerEmptyBackup;
-// decomp: vs_menu_inventoryStorage (MENU/MAINMENU.PRG
-// src/MENU/MAINMENU.PRG/C48.c:44). The container session's heap storage: the
-// inventory snapshot restored on exit and the container copies the transfer
-// screens edit (MENU7.PRG src/MENU/MENU7.PRG/260.c:711-901, MENUD.PRG
-// 234.c:266-599).
-extern VS::Menu::container::InventoryStorage* inventoryStorage;
+[[nodiscard]] MenuMemory& SessionMenuMemory();
+
+// The container save submenu's session. BeginSession fills both fields and
+// EndSession frees the storage and empties the pointer.
+struct ContainerSession {
+  // decomp: vs_mainMenu_containerEmptyBackup (MENU/MAINMENU.PRG
+  // src/MENU/MAINMENU.PRG/58EC.c:59). The container save submenu keeps the
+  // "container empty" setting here for the session and restores it on exit
+  // (MENU7.PRG src/MENU/MENU7.PRG/260.c:710, 876).
+  char empty_backup = 0;
+  // decomp: vs_menu_inventoryStorage (MENU/MAINMENU.PRG
+  // src/MENU/MAINMENU.PRG/C48.c:44). The container session's heap storage: the
+  // inventory snapshot restored on exit and the container copies the transfer
+  // screens edit (MENU7.PRG src/MENU/MENU7.PRG/260.c:711-901, MENUD.PRG
+  // 234.c:266-599); null outside the session.
+  VS::Menu::container::InventoryStorage* storage = nullptr;
+};
+[[nodiscard]] ContainerSession& SessionContainer();
 }  // namespace VS::Menu::Framework
