@@ -30,6 +30,7 @@
 #include "Effects/TrailEmitter.hpp"
 #include "Effects/Trails.hpp"
 #include "Legacy/Psx.hpp"
+#include "TestSupport/EffectBehaviors.hpp"
 
 namespace {
 namespace trails = VS::Effects::Templates;
@@ -522,13 +523,12 @@ void MarkTrails(const trails::TrailDefinition& /*definition*/,
 
 TEST_CASE("Live trail entries refuse definitions and name their overlay",
           "[effects-trail-templates][effects]") {
-  const auto [entry, overlay] =
-      GENERATE(std::pair{&trails::UpdateLivePlg057Trail, "PLG057"},
-               std::pair{&trails::UpdateLivePlg291Trail, "PLG291"});
+  const auto [entry, overlay] = GENERATE(std::pair{"PLG057.Trail", "PLG057"},
+                                         std::pair{"PLG291.Trail", "PLG291"});
   const LiveTrailScope scope;
   VS::Effects::LiveRendererSlot slot{};
-  CHECK(entry(&slot, 1, 0x0102) == 1);
-  CHECK(slot.renderer_state == nullptr);
+  CHECK(VS::test_support::RunBehavior(entry, slot, 1, 0x0102));
+  CHECK(slot.state.Empty());
   CHECK(scope.Logged(std::string(overlay) +
                      " trail emitter: definition 1 is outside"));
 }

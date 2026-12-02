@@ -138,7 +138,6 @@
 #include "Core/Runtime.hpp"
 #include "Core/RuntimeLive.hpp"
 #include "Effects/ActionEffectCallbacksLive.hpp"
-#include "Effects/AnalyzeGridLive.hpp"
 #include "Effects/BoneTrailLive.hpp"
 #include "Effects/BoneTrailLiveState.hpp"
 #include "Effects/CameraLiveState.hpp"
@@ -151,16 +150,12 @@
 #include "Effects/ParticlePoolLive.hpp"
 #include "Effects/ParticleTextureAnimationLive.hpp"
 #include "Effects/Particles.hpp"
-#include "Effects/Plugins/Plg128CameraLive.hpp"
 #include "Effects/PrimaryEffectLive.hpp"
 #include "Effects/Runtime.hpp"
 #include "Effects/ScreenDistortion/ScreenOverlaysLive.hpp"
 #include "Effects/ScreenEffectState.hpp"
 #include "Effects/ScriptedEffectTriggersLive.hpp"
 #include "Effects/SecondaryEffectRequestsLive.hpp"
-#include "Effects/Templates/RepeatingRingsLive.hpp"
-#include "Effects/Templates/RingsLive.hpp"
-#include "Effects/Templates/SurfacesLive.hpp"
 #include "Effects/TimelineCommandsLive.hpp"
 #include "Effects/TimelinePlaybackLive.hpp"
 #include "Effects/TimelineTracksLive.hpp"
@@ -733,9 +728,11 @@ const VS::Content::ModuleSymbol VS::Content::kModuleSymbols[] = {
      sizeof VS::Effects::trailAdditiveColors, 1u, 1u},
     {"BATTLE/BATTLE.PRG", 0x800EC308u, 28u, &VS::Effects::trailColors,
      sizeof VS::Effects::trailColors, 1u, 1u},
-    {"BATTLE/BATTLE.PRG", 0x800EC324u, 4u, &VS::Effects::scriptRenderers,
-     sizeof VS::Effects::scriptRenderers, 4u,
-     sizeof VS::Effects::scriptRenderers[0]},
+    {"BATTLE/BATTLE.PRG", 0x800EC324u, 4u,
+     const_cast<void*>(
+         static_cast<const void*>(&VS::Effects::kScriptBehaviors)),
+     sizeof VS::Effects::kScriptBehaviors, 4u,
+     sizeof VS::Effects::kScriptBehaviors[0]},
     {"BATTLE/BATTLE.PRG", 0x800EC328u, 4u, &VS::Effects::emissionCounter,
      sizeof VS::Effects::emissionCounter, 1u, 1u},
     {"BATTLE/BATTLE.PRG", 0x800EC32Cu, 4u, &VS::Effects::actionVariantValues,
@@ -3135,45 +3132,6 @@ const VS::Content::ModuleSymbol VS::Content::kModuleSymbols[] = {
     {"BATTLE/BATTLE.PRG", 0x80082FF4u, 0u,
      reinterpret_cast<void*>(&VS::Field::CalculateLiveHealingPanelRecovery), 0u,
      0u, 0u},
-    {"EFFECT/PLG074.BIN", 0x800F98F8u, 0u,
-     reinterpret_cast<void*>(
-         &VS::Effects::Templates::UpdateLivePlg073TiledRing),
-     0u, 0u, 0u},
-    {"EFFECT/PLG074.BIN", 0x800FA7F0u, 0u,
-     reinterpret_cast<void*>(&VS::Effects::Templates::UpdateLivePlg073Ring), 0u,
-     0u, 0u},
-    {"EFFECT/PLG074.BIN", 0x800FD534u, 0u,
-     reinterpret_cast<void*>(
-         &VS::Effects::Templates::UpdateLivePlg073RotatingSurface),
-     0u, 0u, 0u},
-    {"EFFECT/PLG052.BIN", 0x800F9800u, 0u,
-     reinterpret_cast<void*>(
-         &VS::Effects::Templates::UpdateLivePlg052RepeatingRing),
-     0u, 0u, 0u},
-    {"EFFECT/PLG077.BIN", 0x800FA324u, 0u,
-     reinterpret_cast<void*>(
-         &VS::Effects::Templates::UpdateLivePlg077RepeatingRing),
-     0u, 0u, 0u},
-    {"EFFECT/PLG162.BIN", 0x800F9800u, 0u,
-     reinterpret_cast<void*>(
-         &VS::Effects::Templates::UpdateLivePlg162TransposedRing),
-     0u, 0u, 0u},
-    {"EFFECT/PLG236.BIN", 0x800FB62Cu, 0u,
-     reinterpret_cast<void*>(
-         &VS::Effects::Templates::UpdateLivePlg236TransposedRing),
-     0u, 0u, 0u},
-    {"EFFECT/PLG263.BIN", 0x800FB0CCu, 0u,
-     reinterpret_cast<void*>(
-         &VS::Effects::Templates::UpdateLivePlg263TransposedRing),
-     0u, 0u, 0u},
-    {"EFFECT/PLG300.BIN", 0x800FC228u, 0u,
-     reinterpret_cast<void*>(
-         &VS::Effects::Templates::UpdateLivePlg300RepeatingRing),
-     0u, 0u, 0u},
-    {"EFFECT/PLG300.BIN", 0x800FD198u, 0u,
-     reinterpret_cast<void*>(
-         &VS::Effects::Templates::UpdateLivePlg300ForegroundRepeatingRing),
-     0u, 0u, 0u},
     {"BATTLE/BATTLE.PRG", 0x800D46DCu, 0u,
      reinterpret_cast<void*>(&VS::Effects::LiveBranchEffectScriptIf), 0u, 0u,
      0u},
@@ -3497,8 +3455,6 @@ const VS::Content::ModuleSymbol VS::Content::kModuleSymbols[] = {
      0u, 0u, 0u},
     {"BATTLE/BATTLE.PRG", 0x800CDCBCu, 0u,
      reinterpret_cast<void*>(&VS::Effects::LiveDrawTrailSegment), 0u, 0u, 0u},
-    {"BATTLE/BATTLE.PRG", 0x800CE174u, 0u,
-     reinterpret_cast<void*>(&VS::Effects::LiveUpdateBoneTrail), 0u, 0u, 0u},
     {"BATTLE/BATTLE.PRG", 0x800CF7A8u, 0u,
      reinterpret_cast<void*>(&VS::Effects::LiveSpawnBoneTrail), 0u, 0u, 0u},
     {"BATTLE/BATTLE.PRG", 0x800CF830u, 0u,
@@ -3913,9 +3869,6 @@ const VS::Content::ModuleSymbol VS::Content::kModuleSymbols[] = {
      reinterpret_cast<void*>(&VS::Menu::InitLiveTextBox), 0u, 0u, 0u},
     {"BATTLE/BATTLE.PRG", 0x800CD064u, 0u,
      reinterpret_cast<void*>(&VS::Menu::DismissLiveTextBox), 0u, 0u, 0u},
-    {"EFFECT/PLG128.BIN", 0x800FDEC4u, 0u,
-     reinterpret_cast<void*>(&VS::Effects::Plg128::UpdateLiveEffectCamera), 0u,
-     0u, 0u},
     {"BATTLE/BATTLE.PRG", 0x800CA97Cu, 0u,
      reinterpret_cast<void*>(
          &VS::Effects::ScreenDistortion::ResetLiveScreenOverlay),
@@ -4018,18 +3971,6 @@ const VS::Content::ModuleSymbol VS::Content::kModuleSymbols[] = {
     {"BATTLE/BATTLE.PRG", 0x80090434u, 0u,
      reinterpret_cast<void*>(&VS::Effects::LiveDrawScreenWeatherParticles), 0u,
      0u, 0u},
-    {"EFFECT/PLG005.BIN", 0x800F9818u, 0u,
-     reinterpret_cast<void*>(&VS::Effects::UpdateLivePlg005AnalyzeGrid), 0u, 0u,
-     0u},
-    {"EFFECT/PLG054.BIN", 0x800F9818u, 0u,
-     reinterpret_cast<void*>(&VS::Effects::UpdateLivePlg054AnalyzeGrid), 0u, 0u,
-     0u},
-    {"EFFECT/PLG055.BIN", 0x800F9818u, 0u,
-     reinterpret_cast<void*>(&VS::Effects::UpdateLivePlg055AnalyzeGrid), 0u, 0u,
-     0u},
-    {"EFFECT/PLG074.BIN", 0x800FE3ECu, 0u,
-     reinterpret_cast<void*>(&VS::Effects::UpdateLivePlg074AnalyzeGrid), 0u, 0u,
-     0u},
     {"BATTLE/BATTLE.PRG", 0x800D2ADCu, 0u,
      reinterpret_cast<void*>(&VS::Effects::EmitLiveParticleEvent), 0u, 0u, 0u},
     {"MENU/MENU5.PRG", 0x8010467Cu, 0u,
@@ -4477,11 +4418,6 @@ const VS::Content::ModulePointerTable VS::Content::kModulePointers[] = {
      sizeof VS::Battle::spellClassSpellIds /
          sizeof VS::Battle::spellClassSpellIds[0],
      nullptr},  // G00206 _spellIds
-    {"BATTLE/BATTLE.PRG", 0x83B24, 2u,
-     reinterpret_cast<void**>(VS::Effects::scriptRenderers),
-     sizeof VS::Effects::scriptRenderers /
-         sizeof VS::Effects::scriptRenderers[0],
-     nullptr},  // G00222 D_800EC324
     {"BATTLE/BATTLE.PRG", 0x83BF4, 49u,
      reinterpret_cast<void**>(VS::Effects::scriptOpcodeHandlers),
      sizeof VS::Effects::scriptOpcodeHandlers /

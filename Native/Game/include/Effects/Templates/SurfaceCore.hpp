@@ -34,7 +34,7 @@ inline constexpr std::size_t kColorChannels = 3;
 // other sheets fill the first five rows.
 inline constexpr auto kSheetPoints = kMirrorSurfaceRows * kSurfaceColumns;
 
-// Renderer slot commands (EffectRenderer).
+// Renderer slot commands, numbered as RendererCommand (EffectInstances.hpp).
 enum class SurfaceCommand : std::uint32_t {
   kCreate = 1,
   kTick = 2,

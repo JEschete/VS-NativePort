@@ -639,7 +639,6 @@ NATIVE_HELPER_HEADERS = {
     "VS::Field::TraceLiveActorAndTerrainCollision": r"Native\Game\include\Field\SegmentCollisionLive.hpp",
     "VS::Effects::DrawLiveEffectParticleList": r"Native\Game\include\Effects\ParticleRenderLive.hpp",
     "VS::Effects::DrawLiveAnimatedSpriteParticles": r"Native\Game\include\Effects\ParticleRenderLive.hpp",
-    "VS::Effects::UpdateLivePlg074TrailEmitter": r"Native\Game\include\Effects\TrailEmitterLive.hpp",
     "VS::Effects::LiveBranchEffectScriptIf": r"Native\Game\include\Effects\EffectScriptLive.hpp",
     "VS::Effects::LiveYieldEffectScriptAtOffset": r"Native\Game\include\Effects\EffectScriptLive.hpp",
     "VS::Effects::LiveJumpEffectScript": r"Native\Game\include\Effects\EffectScriptLive.hpp",
@@ -752,7 +751,6 @@ NATIVE_HELPER_HEADERS = {
     "VS::Effects::LiveInitializeParticleTextureAnimation": r"Native\Game\include\Effects\ParticleTextureAnimationLive.hpp",
     "VS::Effects::LiveAdvanceParticleTextureAnimation": r"Native\Game\include\Effects\ParticleTextureAnimationLive.hpp",
     "VS::Effects::LiveDrawTrailSegment": r"Native\Game\include\Effects\BoneTrailLive.hpp",
-    "VS::Effects::LiveUpdateBoneTrail": r"Native\Game\include\Effects\BoneTrailLive.hpp",
     "VS::Effects::LiveSpawnBoneTrail": r"Native\Game\include\Effects\BoneTrailLive.hpp",
     "VS::Effects::LiveFadeBoneTrails": r"Native\Game\include\Effects\BoneTrailLive.hpp",
     "VS::Effects::LiveClampTrailTexturePoint": r"Native\Game\include\Effects\BoneTrailLive.hpp",
@@ -1671,7 +1669,6 @@ NATIVE_HELPER_HEADERS = {
     "VS::Menu::LiveTextBoxAnchor": r"Native\Game\include\Menu\TextBoxStateLive.hpp",
     "VS::Menu::InitLiveTextBox": r"Native\Game\include\Menu\TextBoxStateLive.hpp",
     "VS::Menu::DismissLiveTextBox": r"Native\Game\include\Menu\TextBoxStateLive.hpp",
-    "VS::Effects::Plg128::UpdateLiveEffectCamera": r"Native\Game\include\Effects\Plugins\Plg128CameraLive.hpp",
     "VS::Effects::LiveQueueActionHitEffect": r"Native\Game\include\Effects\SecondaryEffectRequestsLive.hpp",
     "VS::Effects::LiveQueueActionImpactEffects": r"Native\Game\include\Effects\SecondaryEffectRequestsLive.hpp",
     "VS::Effects::LiveSpawnGroundPlaneImpactEffect": r"Native\Game\include\Effects\SecondaryEffectRequestsLive.hpp",
@@ -1700,10 +1697,6 @@ NATIVE_HELPER_HEADERS = {
     "VS::Effects::LiveDrawRisingEmberParticles": r"Native\Game\include\Effects\WeatherRenderLive.hpp",
     "VS::Effects::LiveDrawSnowParticles": r"Native\Game\include\Effects\WeatherRenderLive.hpp",
     "VS::Effects::LiveDrawScreenWeatherParticles": r"Native\Game\include\Effects\WeatherRenderLive.hpp",
-    "VS::Effects::UpdateLivePlg005AnalyzeGrid": r"Native\Game\include\Effects\AnalyzeGridLive.hpp",
-    "VS::Effects::UpdateLivePlg054AnalyzeGrid": r"Native\Game\include\Effects\AnalyzeGridLive.hpp",
-    "VS::Effects::UpdateLivePlg055AnalyzeGrid": r"Native\Game\include\Effects\AnalyzeGridLive.hpp",
-    "VS::Effects::UpdateLivePlg074AnalyzeGrid": r"Native\Game\include\Effects\AnalyzeGridLive.hpp",
     "VS::Effects::EmitLiveParticleEvent": r"Native\Game\include\Effects\ParticleEmitterLive.hpp",
     "VS::Menu::map::LiveMarkAllRoomsVisited": r"Native\Game\include\Menu\MapNavigationLive.hpp",
     "VS::Menu::map::LiveCenterOnRoom": r"Native\Game\include\Menu\MapNavigationLive.hpp",
@@ -1841,13 +1834,6 @@ NATIVE_HELPER_HEADERS = {
     "VS::Menu::DrawLiveInformationBoxBackdrop": r"Native\Game\include\Menu\TextBoxFramesLive.hpp",
     "VS::Menu::FlipLiveTextBoxShapePoint": r"Native\Game\include\Menu\TextBoxFramesLive.hpp",
     "VS::Menu::DrawLiveTextBoxFrame": r"Native\Game\include\Menu\TextBoxFramesLive.hpp",
-    "VS::Effects::Templates::UpdateLivePlg052RepeatingRing": r"Native\Game\include\Effects\Templates\RepeatingRingsLive.hpp",
-    "VS::Effects::Templates::UpdateLivePlg077RepeatingRing": r"Native\Game\include\Effects\Templates\RepeatingRingsLive.hpp",
-    "VS::Effects::Templates::UpdateLivePlg162TransposedRing": r"Native\Game\include\Effects\Templates\RepeatingRingsLive.hpp",
-    "VS::Effects::Templates::UpdateLivePlg236TransposedRing": r"Native\Game\include\Effects\Templates\RepeatingRingsLive.hpp",
-    "VS::Effects::Templates::UpdateLivePlg263TransposedRing": r"Native\Game\include\Effects\Templates\RepeatingRingsLive.hpp",
-    "VS::Effects::Templates::UpdateLivePlg300RepeatingRing": r"Native\Game\include\Effects\Templates\RepeatingRingsLive.hpp",
-    "VS::Effects::Templates::UpdateLivePlg300ForegroundRepeatingRing": r"Native\Game\include\Effects\Templates\RepeatingRingsLive.hpp",
     "VS::Menu::ShowLiveSceneNotification": r"Native\Game\include\Menu\SceneNotificationsLive.hpp",
     "VS::Menu::IsLiveSceneNotificationPending": r"Native\Game\include\Menu\SceneNotificationsLive.hpp",
     "VS::Menu::ReleaseLiveSceneNotification": r"Native\Game\include\Menu\SceneNotificationsLive.hpp",
@@ -2462,239 +2448,6 @@ OWNED_CALL_BINDINGS |= {
     )
 }
 
-# #276 effects-ring-templates: the ring, closed-ring and tiled-ring instances keep the renderer-slot entry shape
-# (slot, command, packed parameter) in generated renderer tables and plugin updates; each live binding passes its
-# overlay's palette to the typed instance and binds the slot, package, scratch, GTE and frame to RingHost.
-# Duplicate catalog rows bind to their canonical instance.
-EFFECT_RING_LIVE_BINDINGS = {
-    "F01894": "UpdateLivePlg044TiledRing",
-    "F01900": "UpdateLivePlg047ClosedRing",
-    "F01908": "UpdateLivePlg049Ring",
-    "F01909": "UpdateLivePlg049TiledRing",
-    "F01911": "UpdateLivePlg050Ring",
-    "F01919": "UpdateLivePlg051ClosedRing",
-    "F01925": "UpdateLivePlg053ClosedRing",
-    "F01927": "UpdateLivePlg053ClosedRing",
-    "F01929": "UpdateLivePlg053ClosedRing",
-    "F01951": "UpdateLivePlg061Ring",
-    "F01952": "UpdateLivePlg061ClosedRing",
-    "F01954": "UpdateLivePlg065ClosedRing",
-    "F01955": "UpdateLivePlg065Ring",
-    "F01974": "UpdateLivePlg069TiledRing",
-    "F01975": "UpdateLivePlg073TiledRing",
-    "F01976": "UpdateLivePlg073Ring",
-    "F01986": "UpdateLivePlg073TiledRing",
-    "F01987": "UpdateLivePlg073Ring",
-    "F02001": "UpdateLivePlg053ClosedRing",
-    "F02003": "UpdateLivePlg081Ring",
-    "F02004": "UpdateLivePlg081ClosedRing",
-    "F02011": "UpdateLivePlg082ClosedRing",
-    "F02013": "UpdateLivePlg085TiledRing",
-    "F02014": "UpdateLivePlg086ClosedRing",
-    "F02025": "UpdateLivePlg087ClosedRing",
-    "F02060": "UpdateLivePlg128ClosedRing",
-    "F02076": "UpdateLivePlg129Ring",
-    "F02079": "UpdateLivePlg129Ring2",
-    "F02088": "UpdateLivePlg134ClosedRing",
-    "F02089": "UpdateLivePlg135ClosedRing",
-    "F02106": "UpdateLivePlg137TiledRing",
-    "F02108": "UpdateLivePlg138Ring",
-    "F02110": "UpdateLivePlg138TiledRing",
-    "F02111": "UpdateLivePlg139TiledRing",
-    "F02121": "UpdateLivePlg142ClosedRing",
-    "F02122": "UpdateLivePlg142Ring",
-    "F02124": "UpdateLivePlg143TiledRing",
-    "F02125": "UpdateLivePlg143ClosedRing",
-    "F02126": "UpdateLivePlg146TiledRing",
-    "F02138": "UpdateLivePlg146Ring",
-    "F02146": "UpdateLivePlg147Ring",
-    "F02164": "UpdateLivePlg148TiledRing",
-    "F02165": "UpdateLivePlg149Ring",
-    "F02166": "UpdateLivePlg150TiledRing",
-    "F02169": "UpdateLivePlg150Ring",
-    "F02176": "UpdateLivePlg152ClosedRing",
-    "F02178": "UpdateLivePlg153Ring",
-    "F02185": "UpdateLivePlg154ClosedRing",
-    "F02194": "UpdateLivePlg158ClosedRing",
-    "F02196": "UpdateLivePlg160TiledRing",
-    "F02197": "UpdateLivePlg160Ring",
-    "F02199": "UpdateLivePlg161Ring",
-    "F02208": "UpdateLivePlg161Ring2",
-    "F02211": "UpdateLivePlg162Ring",
-    "F02212": "UpdateLivePlg162ClosedRing",
-    "F02222": "UpdateLivePlg165ClosedRing",
-    "F02225": "UpdateLivePlg166ClosedRing",
-    "F02226": "UpdateLivePlg166Ring",
-    "F02227": "UpdateLivePlg167ClosedRing",
-    "F02261": "UpdateLivePlg169Ring",
-    "F02262": "UpdateLivePlg169ClosedRing",
-    "F02265": "UpdateLivePlg170Ring",
-    "F02268": "UpdateLivePlg170ClosedRing",
-    "F02269": "UpdateLivePlg198Ring",
-    "F02287": "UpdateLivePlg236ClosedRing",
-    "F02290": "UpdateLivePlg236Ring",
-    "F02291": "UpdateLivePlg242TiledRing",
-    "F02302": "UpdateLivePlg250ClosedRing",
-    "F02322": "UpdateLivePlg263Ring",
-    "F02329": "UpdateLivePlg265TiledRing",
-    "F02375": "UpdateLivePlg272ClosedRing",
-    "F02386": "UpdateLivePlg291ClosedRing",
-    "F02388": "UpdateLivePlg297ClosedRing",
-    "F02390": "UpdateLivePlg297Ring",
-    "F02404": "UpdateLivePlg301ClosedRing",
-}
-OWNED_CALL_BINDINGS |= {fid: f"VS::Effects::Templates::{name}" for fid, name in EFFECT_RING_LIVE_BINDINGS.items()}
-NATIVE_HELPER_HEADERS |= {
-    f"VS::Effects::Templates::{name}": r"Native\Game\include\Effects\Templates\RingsLive.hpp"
-    for name in EFFECT_RING_LIVE_BINDINGS.values()
-}
-
-# #276 effects-particle-templates: the particle-set dispatchers keep the renderer-slot entry shape (slot, command,
-# packed parameter) in generated renderer tables and plugin updates; each live binding passes its overlay's typed
-# dispatch options (origin, target, control and render stages, texturing and counter) and binds the slot, package,
-# scratch, control points, GTE and frame to ParticleSetHost.
-EFFECT_PARTICLE_LIVE_BINDINGS = {
-    "F01899": "UpdateLivePlg045ParticleDispatch",
-    "F01934": "UpdateLivePlg057ParticleDispatch",
-    "F01965": "UpdateLivePlg065ParticleDispatch",
-    "F02009": "UpdateLivePlg082ParticleDispatch",
-    "F02043": "UpdateLivePlg087ParticleDispatch",
-    "F02048": "UpdateLivePlg114ParticleDispatch",
-    "F02058": "UpdateLivePlg114ParticleDispatch2",
-    "F02137": "UpdateLivePlg146ParticleDispatch",
-    "F02156": "UpdateLivePlg147ParticleDispatch",
-    "F02175": "UpdateLivePlg152ParticleDispatch",
-    "F02183": "UpdateLivePlg153ParticleDispatch",
-    "F02190": "UpdateLivePlg156ParticleDispatch",
-    "F02252": "UpdateLivePlg168ParticleDispatch",
-    "F02279": "UpdateLivePlg224ParticleDispatch",
-    "F02319": "UpdateLivePlg255ParticleDispatch",
-    "F02328": "UpdateLivePlg263ParticleDispatch",
-    "F02339": "UpdateLivePlg265ParticleDispatch",
-    "F02351": "UpdateLivePlg265ParticleDispatch2",
-    "F02356": "UpdateLivePlg266ParticleDispatch",
-    "F02366": "UpdateLivePlg266ParticleDispatch2",
-    "F02396": "UpdateLivePlg300ParticleDispatch",
-    "F02403": "UpdateLivePlg301ParticleDispatch",
-}
-OWNED_CALL_BINDINGS |= {
-    fid: f"VS::Effects::Templates::{name}" for fid, name in EFFECT_PARTICLE_LIVE_BINDINGS.items()
-}
-NATIVE_HELPER_HEADERS |= {
-    f"VS::Effects::Templates::{name}": r"Native\Game\include\Effects\Templates\ParticlesLive.hpp"
-    for name in EFFECT_PARTICLE_LIVE_BINDINGS.values()
-}
-
-# #276 effects-trail-templates: each overlay's five-sample trail dispatch instance keeps the renderer-slot entry shape
-# in generated renderer tables and plugin updates; its live binding runs the typed emitter lifecycle
-# (TrailEmitter.cpp) with that overlay's emission cursor and typed target, control, init, update and render stages.
-# PLG074's dispatch (F01994) keeps its own binding, UpdateLivePlg074TrailEmitter.
-EFFECT_TRAIL_LIVE_BINDINGS = {
-    "F01948": "UpdateLivePlg057Trail",
-    "F01983": "UpdateLivePlg073Trail",
-    "F02023": "UpdateLivePlg086Trail",
-    "F02033": "UpdateLivePlg087Trail",
-    "F02075": "UpdateLivePlg128Trail",
-    "F02087": "UpdateLivePlg134Trail",
-    "F02104": "UpdateLivePlg137Trail",
-    "F02119": "UpdateLivePlg141Trail",
-    "F02145": "UpdateLivePlg146Trail",
-    "F02163": "UpdateLivePlg148Trail",
-    "F02299": "UpdateLivePlg242Trail",
-    "F02309": "UpdateLivePlg255Trail",
-    "F02346": "UpdateLivePlg265Trail",
-    "F02373": "UpdateLivePlg266Trail",
-    "F02384": "UpdateLivePlg291Trail",
-}
-OWNED_CALL_BINDINGS |= {fid: f"VS::Effects::Templates::{name}" for fid, name in EFFECT_TRAIL_LIVE_BINDINGS.items()}
-NATIVE_HELPER_HEADERS |= {
-    f"VS::Effects::Templates::{name}": r"Native\Game\include\Effects\Templates\TrailsLive.hpp"
-    for name in EFFECT_TRAIL_LIVE_BINDINGS.values()
-}
-
-# #276 effects-surface-templates: the grid, ten-vertex mesh, surface, mirrored-surface and rotating-surface instances
-# keep the renderer-slot entry shape (slot, command, packed parameter) in generated renderer tables and plugin updates;
-# each live binding passes its overlay's profile or mesh model to the typed instance and binds the slot, package,
-# scratch, GTE, heap and frame to SurfaceHost. Duplicate catalog rows bind to their canonical instance.
-EFFECT_SURFACE_LIVE_BINDINGS = {
-    "F01910": "UpdateLivePlg049RotatingSurface",
-    "F01924": "UpdateLivePlg053Grid",
-    "F01949": "UpdateLivePlg061Surface",
-    "F01950": "UpdateLivePlg061Grid",
-    "F01953": "UpdateLivePlg065RotatingSurface",
-    "F01966": "UpdateLivePlg069Mesh10",
-    "F01984": "UpdateLivePlg073RotatingSurface",
-    "F01985": "UpdateLivePlg073Grid",
-    "F01995": "UpdateLivePlg073RotatingSurface",
-    "F01997": "UpdateLivePlg077Mesh10",
-    "F01999": "UpdateLivePlg077Grid",
-    "F02000": "UpdateLivePlg077Surface",
-    "F02002": "UpdateLivePlg081RotatingSurface",
-    "F02010": "UpdateLivePlg082Grid",
-    "F02012": "UpdateLivePlg085Grid",
-    "F02015": "UpdateLivePlg086RotatingSurface",
-    "F02016": "UpdateLivePlg086Grid",
-    "F02024": "UpdateLivePlg087Surface",
-    "F02026": "UpdateLivePlg087Grid",
-    "F02059": "UpdateLivePlg128Surface",
-    "F02061": "UpdateLivePlg128RotatingSurface",
-    "F02062": "UpdateLivePlg128Grid",
-    "F02063": "UpdateLivePlg128Surface2",
-    "F02077": "UpdateLivePlg129Mesh10",
-    "F02078": "UpdateLivePlg129Surface",
-    "F02080": "UpdateLivePlg129RotatingSurface",
-    "F02097": "UpdateLivePlg137Mesh10",
-    "F02105": "UpdateLivePlg137Grid",
-    "F02107": "UpdateLivePlg138RotatingSurface",
-    "F02109": "UpdateLivePlg138Grid",
-    "F02112": "UpdateLivePlg139Grid",
-    "F02120": "UpdateLivePlg142Grid",
-    "F02123": "UpdateLivePlg142RotatingSurface",
-    "F02127": "UpdateLivePlg146MirrorSurface",
-    "F02167": "UpdateLivePlg150Grid",
-    "F02168": "UpdateLivePlg150Surface",
-    "F02170": "UpdateLivePlg152Grid",
-    "F02177": "UpdateLivePlg153Mesh10",
-    "F02184": "UpdateLivePlg154Mesh10",
-    "F02191": "UpdateLivePlg156Grid",
-    "F02192": "UpdateLivePlg158Surface",
-    "F02193": "UpdateLivePlg158MirrorSurface",
-    "F02195": "UpdateLivePlg158RotatingSurface",
-    "F02198": "UpdateLivePlg161RotatingSurface",
-    "F02207": "UpdateLivePlg161Grid",
-    "F02210": "UpdateLivePlg162RotatingSurface",
-    "F02220": "UpdateLivePlg165RotatingSurface",
-    "F02221": "UpdateLivePlg165Grid",
-    "F02223": "UpdateLivePlg166RotatingSurface",
-    "F02224": "UpdateLivePlg166MirrorSurface",
-    "F02228": "UpdateLivePlg167RotatingSurface",
-    "F02253": "UpdateLivePlg168Grid",
-    "F02263": "UpdateLivePlg170MirrorSurface",
-    "F02264": "UpdateLivePlg170RotatingSurface",
-    "F02266": "UpdateLivePlg170Grid",
-    "F02267": "UpdateLivePlg170Surface",
-    "F02288": "UpdateLivePlg236RotatingSurface",
-    "F02292": "UpdateLivePlg242Grid",
-    "F02300": "UpdateLivePlg246RotatingSurface",
-    "F02301": "UpdateLivePlg250RotatingSurface",
-    "F02320": "UpdateLivePlg260Mesh10",
-    "F02321": "UpdateLivePlg263Surface",
-    "F02374": "UpdateLivePlg272Grid",
-    "F02376": "UpdateLivePlg272Surface",
-    "F02377": "UpdateLivePlg273MirrorSurface",
-    "F02385": "UpdateLivePlg291Grid",
-    "F02387": "UpdateLivePlg297MirrorSurface",
-    "F02389": "UpdateLivePlg297Grid",
-    "F02391": "UpdateLivePlg300MirrorSurface",
-}
-OWNED_CALL_BINDINGS |= {
-    fid: f"VS::Effects::Templates::{name}" for fid, name in EFFECT_SURFACE_LIVE_BINDINGS.items()
-}
-NATIVE_HELPER_HEADERS |= {
-    f"VS::Effects::Templates::{name}": r"Native\Game\include\Effects\Templates\SurfacesLive.hpp"
-    for name in EFFECT_SURFACE_LIVE_BINDINGS.values()
-}
-
 # #276 slice 38 (effects-resources-transforms): the generated effect runtime, timeline, script and PLG callers keep
 # the original curve-sampling call shapes (5BF94.c:6314-6365); the live bindings sample the current package's bound
 # curve block and block-11 table into Effects_curveSamples.
@@ -3145,14 +2898,12 @@ OWNED_CALL_BINDINGS["F01590"] = "VS::Effects::LiveClearParticleTextureState"
 OWNED_CALL_BINDINGS["F01591"] = "VS::Effects::LiveInitializeParticleTextureAnimation"
 OWNED_CALL_BINDINGS["F01592"] = "VS::Effects::LiveAdvanceParticleTextureAnimation"
 OWNED_CALL_BINDINGS["F01417"] = "VS::Effects::LiveDrawTrailSegment"
-OWNED_CALL_BINDINGS["F01418"] = "VS::Effects::LiveUpdateBoneTrail"
 OWNED_CALL_BINDINGS["F01447"] = "VS::Effects::LiveSpawnBoneTrail"
 OWNED_CALL_BINDINGS["F01448"] = "VS::Effects::LiveFadeBoneTrails"
 OWNED_CALL_BINDINGS["F01451"] = "VS::Effects::LiveClampTrailTexturePoint"
 OWNED_CALL_BINDINGS["F01452"] = "VS::Effects::LiveMapTrailFramebufferTexture"
 OWNED_CALL_BINDINGS["F00056"] = "VS::Effects::LiveStartWeaponTrail"
 OWNED_CALL_BINDINGS["F00057"] = "VS::Effects::LiveFadeWeaponTrails"
-OWNED_CALL_BINDINGS["F02068"] = "VS::Effects::Plg128::UpdateLiveEffectCamera"
 OWNED_CALL_BINDINGS["F02455"] = "VS::Effects::ScreenDistortion::SetLiveFeedbackLayer"
 OWNED_CALL_BINDINGS["F02456"] = "VS::Effects::ScreenDistortion::DrawLiveFeedbackTiles"
 OWNED_CALL_BINDINGS["F02457"] = "VS::Effects::ScreenDistortion::SetLiveRadialWarpWords"
@@ -3192,10 +2943,6 @@ OWNED_CALL_BINDINGS["F00652"] = "VS::Effects::LiveResetRisingEmberParticle"
 OWNED_CALL_BINDINGS["F00653"] = "VS::Effects::LiveDrawRisingEmberParticles"
 OWNED_CALL_BINDINGS["F00654"] = "VS::Effects::LiveDrawSnowParticles"
 OWNED_CALL_BINDINGS["F00655"] = "VS::Effects::LiveDrawScreenWeatherParticles"
-OWNED_CALL_BINDINGS["F01893"] = "VS::Effects::UpdateLivePlg005AnalyzeGrid"
-OWNED_CALL_BINDINGS["F01926"] = "VS::Effects::UpdateLivePlg054AnalyzeGrid"
-OWNED_CALL_BINDINGS["F01928"] = "VS::Effects::UpdateLivePlg055AnalyzeGrid"
-OWNED_CALL_BINDINGS["F01996"] = "VS::Effects::UpdateLivePlg074AnalyzeGrid"
 OWNED_CALL_BINDINGS["F01515"] = "VS::Effects::EmitLiveParticleEvent"
 OWNED_CALL_BINDINGS["F02692"] = "VS::Menu::map::LiveMarkAllRoomsVisited"
 OWNED_CALL_BINDINGS["F02693"] = "VS::Menu::map::LiveCenterOnRoom"
@@ -3333,13 +3080,6 @@ OWNED_CALL_BINDINGS["F01413"] = "VS::Menu::DrawLiveInformationBoxHeader"
 OWNED_CALL_BINDINGS["F01414"] = "VS::Menu::DrawLiveInformationBoxBackdrop"
 OWNED_CALL_BINDINGS["F01415"] = "VS::Menu::FlipLiveTextBoxShapePoint"
 OWNED_CALL_BINDINGS["F01416"] = "VS::Menu::DrawLiveTextBoxFrame"
-OWNED_CALL_BINDINGS["F01920"] = "VS::Effects::Templates::UpdateLivePlg052RepeatingRing"
-OWNED_CALL_BINDINGS["F01998"] = "VS::Effects::Templates::UpdateLivePlg077RepeatingRing"
-OWNED_CALL_BINDINGS["F02209"] = "VS::Effects::Templates::UpdateLivePlg162TransposedRing"
-OWNED_CALL_BINDINGS["F02289"] = "VS::Effects::Templates::UpdateLivePlg236TransposedRing"
-OWNED_CALL_BINDINGS["F02323"] = "VS::Effects::Templates::UpdateLivePlg263TransposedRing"
-OWNED_CALL_BINDINGS["F02397"] = "VS::Effects::Templates::UpdateLivePlg300RepeatingRing"
-OWNED_CALL_BINDINGS["F02398"] = "VS::Effects::Templates::UpdateLivePlg300ForegroundRepeatingRing"
 OWNED_CALL_BINDINGS["F01379"] = "VS::Menu::ShowLiveSceneNotification"
 OWNED_CALL_BINDINGS["F01380"] = "VS::Menu::IsLiveSceneNotificationPending"
 OWNED_CALL_BINDINGS["F01381"] = "VS::Menu::ReleaseLiveSceneNotification"
@@ -3494,31 +3234,6 @@ OWNED_CALL_BINDINGS |= {fid: f"VS::Actors::{name}" for fid, name in ACTOR_STATE_
 NATIVE_HELPER_HEADERS |= {
     f"VS::Actors::{name}": r"Native\Game\include\Actors\ActorStateLive.hpp"
     for name in ACTOR_STATE_LIVE_BINDINGS.values()
-}
-
-# #276 effects-trail-nine-templates: each overlay's nine-sample trail dispatch instance (trails9.h:685) keeps the
-# renderer-slot entry shape in generated renderer tables; its live binding runs the same typed emitter lifecycle over
-# Effects_Trail9State with that overlay's emission cursor and the shared nine-sample stages (TrailNineTarget ...
-# TrailNineRender).
-EFFECT_TRAIL_NINE_LIVE_BINDINGS = {
-    "F01907": "UpdateLivePlg049TrailNine",
-    "F01918": "UpdateLivePlg050TrailNine",
-    "F01941": "UpdateLivePlg057TrailNine",
-    "F01973": "UpdateLivePlg069TrailNine",
-    "F02096": "UpdateLivePlg135TrailNine",
-    "F02206": "UpdateLivePlg161TrailNine",
-    "F02219": "UpdateLivePlg165TrailNine",
-    "F02235": "UpdateLivePlg167TrailNine",
-    "F02242": "UpdateLivePlg168TrailNine",
-    "F02260": "UpdateLivePlg169TrailNine",
-    "F02286": "UpdateLivePlg232TrailNine",
-}
-OWNED_CALL_BINDINGS |= {
-    fid: f"VS::Effects::Templates::{name}" for fid, name in EFFECT_TRAIL_NINE_LIVE_BINDINGS.items()
-}
-NATIVE_HELPER_HEADERS |= {
-    f"VS::Effects::Templates::{name}": r"Native\Game\include\Effects\Templates\TrailsLive.hpp"
-    for name in EFFECT_TRAIL_NINE_LIVE_BINDINGS.values()
 }
 
 # #276 menu-framework: the generated menus, battle flow and MENU*.PRG overlays keep the original row, text, ordering
@@ -4916,16 +4631,6 @@ MODULE_BINDING_ENTRIES = (
     ("MENU/MENUD.PRG", 0x80106684, "VS::Items::CountLiveContainerShieldGems"),  # F02974
     ("BATTLE/BATTLE.PRG", 0x8008255C, "VS::Field::CalculateLiveTrapPanelDamage"),  # F00420 Battle_statCalculators[12]
     ("BATTLE/BATTLE.PRG", 0x80082FF4, "VS::Field::CalculateLiveHealingPanelRecovery"),  # F00422 [14]
-    ("EFFECT/PLG074.BIN", 0x800F98F8, "VS::Effects::Templates::UpdateLivePlg073TiledRing"),  # F01986
-    ("EFFECT/PLG074.BIN", 0x800FA7F0, "VS::Effects::Templates::UpdateLivePlg073Ring"),  # F01987
-    ("EFFECT/PLG074.BIN", 0x800FD534, "VS::Effects::Templates::UpdateLivePlg073RotatingSurface"),  # F01995
-    ("EFFECT/PLG052.BIN", 0x800F9800, "VS::Effects::Templates::UpdateLivePlg052RepeatingRing"),  # F01920
-    ("EFFECT/PLG077.BIN", 0x800FA324, "VS::Effects::Templates::UpdateLivePlg077RepeatingRing"),  # F01998
-    ("EFFECT/PLG162.BIN", 0x800F9800, "VS::Effects::Templates::UpdateLivePlg162TransposedRing"),  # F02209
-    ("EFFECT/PLG236.BIN", 0x800FB62C, "VS::Effects::Templates::UpdateLivePlg236TransposedRing"),  # F02289
-    ("EFFECT/PLG263.BIN", 0x800FB0CC, "VS::Effects::Templates::UpdateLivePlg263TransposedRing"),  # F02323
-    ("EFFECT/PLG300.BIN", 0x800FC228, "VS::Effects::Templates::UpdateLivePlg300RepeatingRing"),  # F02397
-    ("EFFECT/PLG300.BIN", 0x800FD198, "VS::Effects::Templates::UpdateLivePlg300ForegroundRepeatingRing"),  # F02398
     ("BATTLE/BATTLE.PRG", 0x800D46DC, "VS::Effects::LiveBranchEffectScriptIf"),  # F01516
     ("BATTLE/BATTLE.PRG", 0x800D4720, "VS::Effects::LiveYieldEffectScriptAtOffset"),  # F01517
     ("BATTLE/BATTLE.PRG", 0x800D474C, "VS::Effects::LiveJumpEffectScript"),  # F01518
@@ -5038,7 +4743,6 @@ MODULE_BINDING_ENTRIES = (
     ("BATTLE/BATTLE.PRG", 0x800D6CF0, "VS::Effects::LiveInitializeParticleTextureAnimation"),  # F01591
     ("BATTLE/BATTLE.PRG", 0x800D6D24, "VS::Effects::LiveAdvanceParticleTextureAnimation"),  # F01592
     ("BATTLE/BATTLE.PRG", 0x800CDCBC, "VS::Effects::LiveDrawTrailSegment"),  # F01417
-    ("BATTLE/BATTLE.PRG", 0x800CE174, "VS::Effects::LiveUpdateBoneTrail"),  # F01418
     ("BATTLE/BATTLE.PRG", 0x800CF7A8, "VS::Effects::LiveSpawnBoneTrail"),  # F01447
     ("BATTLE/BATTLE.PRG", 0x800CF830, "VS::Effects::LiveFadeBoneTrails"),  # F01448
     ("BATTLE/BATTLE.PRG", 0x800CF92C, "VS::Effects::LiveClampTrailTexturePoint"),  # F01451
@@ -5185,7 +4889,6 @@ MODULE_BINDING_ENTRIES = (
     ("BATTLE/BATTLE.PRG", 0x800CCE10, "VS::Menu::LiveTextBoxAnchor"),  # F01410
     ("BATTLE/BATTLE.PRG", 0x800CCF08, "VS::Menu::InitLiveTextBox"),  # F01411
     ("BATTLE/BATTLE.PRG", 0x800CD064, "VS::Menu::DismissLiveTextBox"),  # F01412
-    ("EFFECT/PLG128.BIN", 0x800FDEC4, "VS::Effects::Plg128::UpdateLiveEffectCamera"),  # F02068
     ("BATTLE/BATTLE.PRG", 0x800CA97C, "VS::Effects::ScreenDistortion::ResetLiveScreenOverlay"),  # F01363
     ("BATTLE/BATTLE.PRG", 0x800CB708, "VS::Effects::ScreenDistortion::DrawLiveScreenOverlay"),  # F01389
     ("BATTLE/BATTLE.PRG", 0x800CB79C, "VS::Effects::ScreenDistortion::AcquireLiveScreenOverlay"),  # F01390
@@ -5219,10 +4922,6 @@ MODULE_BINDING_ENTRIES = (
     ("BATTLE/BATTLE.PRG", 0x8008FAC8, "VS::Effects::LiveDrawRisingEmberParticles"),  # F00653
     ("BATTLE/BATTLE.PRG", 0x8008FDC4, "VS::Effects::LiveDrawSnowParticles"),  # F00654
     ("BATTLE/BATTLE.PRG", 0x80090434, "VS::Effects::LiveDrawScreenWeatherParticles"),  # F00655
-    ("EFFECT/PLG005.BIN", 0x800F9818, "VS::Effects::UpdateLivePlg005AnalyzeGrid"),  # F01893
-    ("EFFECT/PLG054.BIN", 0x800F9818, "VS::Effects::UpdateLivePlg054AnalyzeGrid"),  # F01926
-    ("EFFECT/PLG055.BIN", 0x800F9818, "VS::Effects::UpdateLivePlg055AnalyzeGrid"),  # F01928
-    ("EFFECT/PLG074.BIN", 0x800FE3EC, "VS::Effects::UpdateLivePlg074AnalyzeGrid"),  # F01996
     ("BATTLE/BATTLE.PRG", 0x800D2ADC, "VS::Effects::EmitLiveParticleEvent"),  # F01515
     ("MENU/MENU5.PRG", 0x8010467C, "VS::Menu::map::LiveMarkAllRoomsVisited"),  # F02692
     ("MENU/MENU5.PRG", 0x80105B18, "VS::Menu::map::LiveCenterOnRoom"),  # F02693
@@ -5947,9 +5646,6 @@ REGEX_FIXES: list[tuple[str, str, str, str]] = [
      "assets to the validated instrument run"),
     (r"", r"\bVS::Audio::UnbindRoomCutsceneStream\(\s*\)", r"VS::Audio::UnbindLiveRoomCutsceneStream()",
      "F03546 #46 typed promotion: the stream binding stops the room stream's voices before clearing its slot"),
-    (r"", r"\bVS::Effects::UpdateTrailEmitter\b", r"VS::Effects::UpdateLivePlg074TrailEmitter",
-     "F01994 #46 typed promotion: the renderer table and plugin update bind PLG074's slot entry, which checks "
-     "the emitter against the current package's recorded extents before running the typed lifecycle (#271)"),
     (r"", r"\bVS::Actors::AdvanceSkeletalAnimation\((\w+), &\1->pose, ",
      r"VS::Actors::AdvanceLiveSkeletalAnimation(*\1, ",
      "F04128 #46 typed promotion: the actor binding steps the actor's own pose and bounds its SEQ reads by the "

@@ -50,8 +50,10 @@ void GenerateLiveTrailOrigins(const LiveParticleDefinition& definition,
                               const LiveTrailOverlay& overlay);
 // trails5.h:677 VS_TRAIL_DISPATCH_FUNCTION: one lifecycle command for the
 // overlay's renderer slot; returns whether the emitter stays attached.
-int UpdateLiveTrailEmitter(LiveRendererSlot* slot, unsigned int command,
-                           int packed, const LiveTrailOverlay& overlay);
+[[nodiscard]] bool RunTrailBehavior(LiveRendererSlot& slot,
+                                    TrailEmitterCommand command,
+                                    std::int32_t packed,
+                                    const LiveTrailOverlay& overlay);
 
 // trails9.h:27 VS_TRAIL_ORIGIN_FUNCTION over a nine-sample emitter.
 void GenerateLiveTrailNineOrigins(const LiveParticleDefinition& definition,
@@ -61,16 +63,18 @@ void GenerateLiveTrailNineOrigins(const LiveParticleDefinition& definition,
                                   const LiveTrailNineOverlay& overlay);
 // trails9.h:685 VS_TRAIL_DISPATCH_FUNCTION: the lifecycle of a nine-sample
 // emitter, which holds at most eight trails and nine transparency samples.
-int UpdateLiveTrailNineEmitter(LiveRendererSlot* slot, unsigned int command,
-                               int packed, const LiveTrailNineOverlay& overlay);
+[[nodiscard]] bool RunTrailNineBehavior(LiveRendererSlot& slot,
+                                        TrailEmitterCommand command,
+                                        std::int32_t packed,
+                                        const LiveTrailNineOverlay& overlay);
 
+// PLG074 reuses PLG073's byte-identical stage instances (F01989-F01993 are
+// duplicates of F01978-F01982) with its own emission cursor; its behavior
+// (PLG074.Trail, EFFPURGE.BIN entry 89) runs them.
+extern const Templates::TrailStages kPlg074TrailStages;
 // PLG074 func_800FB414: places the first spline point of each trail.
 void GenerateLivePlg074TrailOrigins(const LiveParticleDefinition& definition,
                                     LiveParticleEmitterScratch& scratch,
                                     LiveEffectInstance& instance,
                                     LiveTrailState& state);
-// PLG074 func_800FCFEC: the renderer slot entry (EFFPURGE.BIN entry 89), with
-// PLG074's own cursor and PLG073's byte-identical stages.
-int UpdateLivePlg074TrailEmitter(LiveRendererSlot* slot, unsigned int command,
-                                 int packed);
 }  // namespace VS::Effects

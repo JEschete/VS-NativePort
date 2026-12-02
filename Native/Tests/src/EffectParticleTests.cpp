@@ -28,6 +28,7 @@
 #include "Effects/Templates/ParticleTarget.hpp"
 #include "Effects/Templates/ParticlesLive.hpp"
 #include "Legacy/Psx.hpp"
+#include "TestSupport/EffectBehaviors.hpp"
 
 namespace {
 namespace fx = VS::Effects;
@@ -1214,8 +1215,9 @@ TEST_CASE("Live particle entries refuse definitions the package lacks",
           "[effects-particles][effects]") {
   const LiveParticleScope scope;
   fx::LiveRendererSlot slot{};
-  CHECK(particles::UpdateLivePlg045ParticleDispatch(&slot, 1, 0x0105) == 1);
-  CHECK(slot.renderer_state == nullptr);
+  CHECK(VS::test_support::RunBehavior("PLG045.ParticleDispatch", slot, 1,
+                                      0x0105));
+  CHECK(slot.state.Empty());
   CHECK(scope.Warned("definition 1 is outside"));
 }
 
@@ -1225,26 +1227,28 @@ TEST_CASE("Live particle entries stop sets their package no longer holds",
   VS::Effects::LiveParticleQuadSet live{};
   live.definition_index = 1;
   live.lifetime = 3;
+  using VS::test_support::RunBehavior;
   fx::LiveRendererSlot slot{};
-  slot.renderer_state = &live;
-  CHECK(particles::UpdateLivePlg065ParticleDispatch(&slot, 2, 0) == 0);
+  slot.state.Adopt(&live);
+  CHECK_FALSE(RunBehavior("PLG065.ParticleDispatch", slot, 2, 0));
   CHECK(scope.Warned("no longer holds definition 1"));
-  CHECK(particles::UpdateLivePlg065ParticleDispatch(&slot, 3, 0) == 1);
+  CHECK(RunBehavior("PLG065.ParticleDispatch", slot, 3, 0));
   CHECK(live.lifetime == 1);
   fx::currentInstance = nullptr;
-  CHECK(particles::UpdateLivePlg152ParticleDispatch(&slot, 2, 0) == 0);
+  CHECK_FALSE(RunBehavior("PLG152.ParticleDispatch", slot, 2, 0));
   CHECK(scope.Warned("no current effect instance"));
   CHECK(live.age == 0);
+  slot.state.Forget();
 }
 
 TEST_CASE("Live particle entries answer commands without a set state",
           "[effects-particles][effects]") {
+  using VS::test_support::RunBehavior;
   const LiveParticleScope scope;
   fx::LiveRendererSlot slot{};
-  CHECK(particles::UpdateLivePlg114ParticleDispatch2(&slot, 3, 0) == 1);
-  CHECK(particles::UpdateLivePlg265ParticleDispatch(&slot, 9, 0) == 1);
-  CHECK(particles::UpdateLivePlg300ParticleDispatch(&slot, 2, 0) == 0);
-  CHECK(particles::UpdateLivePlg266ParticleDispatch2(&slot, 4, 0) == 0);
-  CHECK(particles::UpdateLivePlg301ParticleDispatch(nullptr, 2, 0) == 0);
-  CHECK(slot.renderer_state == nullptr);
+  CHECK(RunBehavior("PLG114.ParticleDispatch2", slot, 3, 0));
+  CHECK_FALSE(RunBehavior("PLG265.ParticleDispatch", slot, 9, 0));
+  CHECK_FALSE(RunBehavior("PLG300.ParticleDispatch", slot, 2, 0));
+  CHECK_FALSE(RunBehavior("PLG266.ParticleDispatch2", slot, 4, 0));
+  CHECK(slot.state.Empty());
 }

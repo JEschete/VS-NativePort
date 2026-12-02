@@ -25,6 +25,7 @@
 #include "Effects/Templates/TrailsLive.hpp"
 #include "Effects/TrailEmitter.hpp"
 #include "TestSupport/ChannelWarnings.hpp"
+#include "TestSupport/EffectBehaviors.hpp"
 
 namespace {
 namespace trails = VS::Effects::Templates;
@@ -361,22 +362,22 @@ void MarkNine(const trails::TrailDefinition& /*definition*/,
 TEST_CASE("Nine-sample live trail entries refuse definitions by overlay",
           "[effects-trail-nine-templates][effects]") {
   const auto [entry, overlay] =
-      GENERATE(std::pair{&trails::UpdateLivePlg049TrailNine, "PLG049"},
-               std::pair{&trails::UpdateLivePlg050TrailNine, "PLG050"},
-               std::pair{&trails::UpdateLivePlg057TrailNine, "PLG057"},
-               std::pair{&trails::UpdateLivePlg069TrailNine, "PLG069"},
-               std::pair{&trails::UpdateLivePlg135TrailNine, "PLG135"},
-               std::pair{&trails::UpdateLivePlg161TrailNine, "PLG161"},
-               std::pair{&trails::UpdateLivePlg165TrailNine, "PLG165"},
-               std::pair{&trails::UpdateLivePlg167TrailNine, "PLG167"},
-               std::pair{&trails::UpdateLivePlg168TrailNine, "PLG168"},
-               std::pair{&trails::UpdateLivePlg169TrailNine, "PLG169"},
-               std::pair{&trails::UpdateLivePlg232TrailNine, "PLG232"});
+      GENERATE(std::pair{"PLG049.TrailNine", "PLG049"},
+               std::pair{"PLG050.TrailNine", "PLG050"},
+               std::pair{"PLG057.TrailNine", "PLG057"},
+               std::pair{"PLG069.TrailNine", "PLG069"},
+               std::pair{"PLG135.TrailNine", "PLG135"},
+               std::pair{"PLG161.TrailNine", "PLG161"},
+               std::pair{"PLG165.TrailNine", "PLG165"},
+               std::pair{"PLG167.TrailNine", "PLG167"},
+               std::pair{"PLG168.TrailNine", "PLG168"},
+               std::pair{"PLG169.TrailNine", "PLG169"},
+               std::pair{"PLG232.TrailNine", "PLG232"});
   const VS::test_support::ChannelWarnings warnings("effects");
   const EmptyPackageScope package;
   VS::Effects::LiveRendererSlot slot{};
-  CHECK(entry(&slot, 1, 0x0102) == 1);
-  CHECK(slot.renderer_state == nullptr);
+  CHECK(VS::test_support::RunBehavior(entry, slot, 1, 0x0102));
+  CHECK(slot.state.Empty());
   CHECK(
       Logged(warnings.messages,
              std::string(overlay) + " trail emitter: definition 1 is outside"));

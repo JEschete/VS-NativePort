@@ -1605,6 +1605,9 @@
     <ClInclude Include="include\TestSupport\ChannelWarnings.hpp">
       <Filter>include\TestSupport</Filter>
     </ClInclude>
+    <ClInclude Include="include\TestSupport\EffectBehaviors.hpp">
+      <Filter>include\TestSupport</Filter>
+    </ClInclude>
     <ClInclude Include="include\TestSupport\EffectProgramScope.hpp">
       <Filter>include\TestSupport</Filter>
     </ClInclude>

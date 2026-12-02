@@ -8,6 +8,7 @@
 #include <optional>
 #include <span>
 #include <type_traits>
+#include <utility>
 
 #include "Core/Gte.hpp"
 #include "Core/Log.hpp"
@@ -278,44 +279,39 @@ class LiveCameraEffectHost final : public CameraEffectHost {
 // not write as the heap held them; this clears them. Neither frees the state:
 // the effect runtime's slot release (EffectInstancesLive.cpp) does once a
 // command returns 0.
-int UpdateLiveEffectCamera(LiveRendererSlot* slot, unsigned int command,
-                           int packed) {
-  if (slot == nullptr) {
-    VS::Core::LogWarn("effects", "plg128 camera: command {} without a slot",
-                      command);
-    return 0;
-  }
-  const auto kind = static_cast<CameraCommand>(command);
-  if (kind == CameraCommand::kCreate) {
+bool RunEffectCameraBehavior(LiveRendererSlot& slot, CameraCommand command,
+                             std::int32_t packed) {
+  if (command == CameraCommand::kCreate) {
     void* storage =
         Core::Memory::AllocateLiveFromHighEnd(sizeof(LiveCameraRecord));
     if (storage == nullptr) {
       VS::Core::LogError("effects", "plg128 camera: heap exhausted for state");
-      return 0;
+      return false;
     }
-    slot->renderer_state =
-        std::construct_at(static_cast<LiveCameraRecord*>(storage));
-  } else if (kind == CameraCommand::kTick || kind == CameraCommand::kRelease) {
-    if (slot->renderer_state == nullptr) {
-      VS::Core::LogWarn("effects", "plg128 camera: command {} without a state",
-                        command);
-      return 0;
-    }
-  } else {
-    return kind == CameraCommand::kStop ? 0 : 1;
+    slot.state.Adopt(
+        std::construct_at(static_cast<LiveCameraRecord*>(storage)));
+  } else if (command == CameraCommand::kStop) {
+    return false;
   }
-  auto& live = *static_cast<LiveCameraRecord*>(slot->renderer_state);
+  auto* record = slot.state.As<LiveCameraRecord>();
+  if (record == nullptr) {
+    VS::Core::LogWarn("effects", "plg128 camera: command {} without a state",
+                      std::to_underlying(command));
+    return false;
+  }
+  LiveCameraRecord& live = *record;
   LiveParticleEmitterScratch& live_scratch = EmitterWorkspace();
   CameraEffectState state = StateOf(live);
   CameraScratch scratch = ScratchOf(live_scratch);
   LiveCameraEffectHost host(currentInstance);
   const std::int32_t age = state.age;
-  const std::int32_t alive =
-      UpdateEffectCamera(host, state, scratch, command, packed);
+  const bool alive =
+      UpdateEffectCamera(host, state, scratch, std::to_underlying(command),
+                         packed) != 0;
   StoreState(live, state);
   StoreScratch(live_scratch, scratch);
   // Only a refused tick leaves the age alone.
-  if (kind == CameraCommand::kTick && state.age != age) {
+  if (command == CameraCommand::kTick && state.age != age) {
     // The original left its view in the GTE's rotation and translation.
     SetRotMatrix(&live.view);
     SetTransMatrix(&live.view);

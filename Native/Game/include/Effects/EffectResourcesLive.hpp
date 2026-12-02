@@ -27,7 +27,6 @@
 // diagnostic. The C-shaped entries keep the original signatures for the
 // copied effect runtime.
 namespace VS::Effects {
-struct LiveRendererSlot;
 // The current package's view of a bound block, or an empty view when the
 // package is unbound, lacks the block or no longer points at it. Texture
 // tables are bound by TextureBindings.hpp and have no view here.
@@ -83,10 +82,9 @@ int LiveUpdateEffectPluginLoading();
 bool LiveSetEffectRenderer(PluginEntry entry, int index);
 // func_800D8060 (6F014.c:746): the package buffer or the empty package.
 void LiveBindEffectPackageBlocks(void* package);
-// func_800F9800 (EFFPURGE 0.c:590): the renderer shape the entry-point
-// table uses; the arguments are ignored, as in the original.
-int LiveInvokeAllPluginUpdates(LiveRendererSlot* slot, unsigned int command,
-                               int packed);
+// func_800F9800 (EFFPURGE 0.c:590): updates every named entry point without
+// a renderer slot, which each behavior refuses; 0.
+int LiveInvokeAllPluginUpdates();
 // vs_effpurge_exec (EFFPURGE 0.c:911): the action request's effect.
 void LiveConfigureEffectResources();
 }  // namespace VS::Effects

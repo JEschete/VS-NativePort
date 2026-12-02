@@ -1337,6 +1337,7 @@ int func_800F9800(void) {
             encoding="utf-8", newline=""
         ) as handle:
             catalog = {row["id"]: row for row in csv.DictReader(handle)}
+        purge_table = (root / r"Native\Game\src\Effects\PurgeTables.cpp").read_text(encoding="utf-8")
         addresses = (
             0x800F98F8, 0x800FA7F0, 0x800FB414, 0x800FBBB0, 0x800FBDC8,
             0x800FC28C, 0x800FC404, 0x800FC590, 0x800FCFEC, 0x800FD534,
@@ -1359,24 +1360,14 @@ int func_800F9800(void) {
                     self.assertTrue(self.owned_items()[identity]["name"].startswith("VS::Effects::"))
                     self.assertNotIn("native-template:", row["notes"])
                 elif offset in (0, 1, 9):
-                    # #276: the tiled and open rings and the rotating surface are typed template instances; the
-                    # overlay image's entry addresses resolve to PLG073's live slot bindings, which PLG074 shares
-                    # byte for byte.
-                    live = {
-                        0: "UpdateLivePlg073TiledRing",
-                        1: "UpdateLivePlg073Ring",
-                        9: "UpdateLivePlg073RotatingSurface",
-                    }[offset]
-                    self.assertIn(
-                        ("EFFECT/PLG074.BIN", address, f"VS::Effects::Templates::{live}"),
-                        copy_fixups.MODULE_BINDING_ENTRIES,
-                    )
-                    self.assertNotIn(
-                        ("EFFECT/PLG074.BIN", address, identity),
-                        copy_fixups.MODULE_FUNCTION_ENTRIES,
-                    )
-                    self.assertEqual(copy_fixups.OWNED_CALL_BINDINGS[identity],
-                                     f"VS::Effects::Templates::{live}")
+                    # #276: the tiled and open rings and the rotating surface are typed template instances that
+                    # PLG074 shares byte for byte with PLG073. #61: EFFPURGE names PLG073's catalogued behaviors for
+                    # them, so no module entry resolves to the overlay addresses.
+                    behavior = {0: "PLG073.TiledRing", 1: "PLG073.Ring", 9: "PLG073.RotatingSurface"}[offset]
+                    self.assertIn(f'"{behavior}"', purge_table)
+                    for entries in (copy_fixups.MODULE_BINDING_ENTRIES, copy_fixups.MODULE_FUNCTION_ENTRIES):
+                        self.assertFalse(any(entry[:2] == ("EFFECT/PLG074.BIN", address) for entry in entries))
+                    self.assertNotIn(identity, copy_fixups.OWNED_CALL_BINDINGS)
                     self.assertEqual(
                         audit_assembly_gaps.canonical_id(row, catalog),
                         f"F{1975 + offset:05}",
@@ -3336,16 +3327,24 @@ int func_800F9800(void) {
         live = (root / r"Native\Game\src\Effects\ParticleTextureAnimationLive.cpp").read_text(encoding="utf-8")
         clear = live[live.index("void LiveClearParticleTextureState("):]
         self.assertIn("*animation = {};", clear[:clear.index("\n}\n")])
-        for fid in ("F01920", "F01998", "F02209", "F02289", "F02323", "F02397", "F02398"):
+        # #61: each ring plugin is a catalogued behavior bound to its typed repeating ring.
+        behaviors = (root / r"Native\Game\src\Effects\Behaviors.cpp").read_text(encoding="utf-8")
+        behaviors = " ".join(behaviors.split())
+        for fid, behavior in (
+            ("F01920", "PLG052.RepeatingRing"), ("F01998", "PLG077.RepeatingRing"),
+            ("F02209", "PLG162.TransposedRing"), ("F02289", "PLG236.TransposedRing"),
+            ("F02323", "PLG263.TransposedRing"), ("F02397", "PLG300.RepeatingRing"),
+            ("F02398", "PLG300.ForegroundRepeatingRing"),
+        ):
             with self.subTest(fid=fid):
                 self.assertNotIn(fid, copy_fixups.FIXES)
-                self.assertIn(fid, copy_fixups.OWNED_CALL_BINDINGS)
+                self.assertIn(f'{{"{behavior}", RepeatingRingBinding{{', behaviors)
         rings = (root / r"Native\Game\src\Effects\Templates\RingsLive.cpp").read_text(encoding="utf-8")
         create = rings.split("void LiveRingHost::Create(", 1)[1].split("\n}\n", 1)[0]
-        self.assertIn("AllocateLiveFromHighEnd(sizeof(LiveRingState))", create)
+        self.assertIn("services_.AllocateState(sizeof(LiveRingState))", create)
         self.assertLess(
             create.index("*live = LiveRingState{};"),
-            create.index("LiveInitializeParticleTextureAnimation(&live->texture, table, program);"),
+            create.index("services_.StartAnimation(live->texture,"),
         )
 
     def test_unbound_texture_diagnostics_do_not_invent_a_frame(self):
@@ -5231,11 +5230,12 @@ VS::Core::Memory::CopyAlignedWords(s1, VS::Field::gimmickInstances[arg0->dataAdd
         root = Path(__file__).resolve().parents[2]
         source = (root / "Native/Game/src/Effects/PurgeTables.cpp").read_text()
         table = source.split(
-            "const EffectRenderer kEffectEntryPoints[kEntryPointCount] = {", 1
+            "const std::string_view kEffectEntryPoints[kEntryPointCount] = {", 1
         )[1]
         table = table.split("};", 1)[0]
         self.assertNotIn("InvokeAllPluginUpdates", table)
-        self.assertIn("VS::Effects::Templates::UpdateLivePlg198Ring", table)
+        # #61: entries name catalogued behaviors instead of code pointers.
+        self.assertIn('"PLG198.Ring"', table)
 
     def test_rank_menu_uses_native_packet_queue_links(self):
         root = Path(__file__).resolve().parents[2]

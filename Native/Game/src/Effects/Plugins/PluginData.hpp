@@ -6,10 +6,10 @@
 #include <cstddef>
 #include <cstdint>
 
+#include "Core/Gte.hpp"
 #include "Effects/Templates/Mesh10.hpp"
 #include "Effects/Templates/RingCore.hpp"
 #include "Effects/Templates/SurfaceCore.hpp"
-#include "Legacy/Psx.hpp"
 
 namespace VS::Effects::plugins {
 // A palette entry's four bytes: the intensities of a ring's three rows

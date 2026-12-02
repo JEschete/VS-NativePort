@@ -123,9 +123,9 @@ void DestroySecondaryEffectInstance(LiveEffectInstance& instance,
 
 // decomp: BATTLE.PRG func_800CF694 (src/BATTLE/BATTLE.PRG/5BF94.c:5201)
 LiveRendererSlot* AttachEffectRenderer(RendererChain& renderers,
-                                       EffectRenderer renderer,
+                                       BehaviorId behavior,
                                        std::int32_t parameters) {
-  LiveRendererSlot* slot = renderers.NewSlot(renderer);
+  LiveRendererSlot* slot = renderers.NewSlot(behavior);
   if (slot == nullptr) {
     return nullptr;
   }

@@ -24,6 +24,7 @@
 #include "Effects/Templates/SurfacesLive.hpp"
 #include "Legacy/Psx.hpp"
 #include "TestSupport/ChannelWarnings.hpp"
+#include "TestSupport/EffectBehaviors.hpp"
 
 namespace {
 namespace surfaces = VS::Effects::Templates;
@@ -839,11 +840,12 @@ TEST_CASE("Live surface entries refuse definitions the package lacks",
   const BlankLivePackage package;
   VS::test_support::ChannelWarnings warnings("effects");
   VS::Effects::LiveRendererSlot slot{};
-  CHECK(surfaces::UpdateLivePlg053Grid(&slot, 1, 0x0105) == 1);
-  CHECK(surfaces::UpdateLivePlg061Surface(&slot, 1, 0x0205) == 1);
-  CHECK(surfaces::UpdateLivePlg069Mesh10(&slot, 1, 0x0305) == 1);
-  CHECK(surfaces::UpdateLivePlg146MirrorSurface(&slot, 1, 0x0405) == 1);
-  CHECK(slot.renderer_state == nullptr);
+  using VS::test_support::RunBehavior;
+  CHECK(RunBehavior("PLG053.Grid", slot, 1, 0x0105));
+  CHECK(RunBehavior("PLG061.Surface", slot, 1, 0x0205));
+  CHECK(RunBehavior("PLG069.Mesh10", slot, 1, 0x0305));
+  CHECK(RunBehavior("PLG146.MirrorSurface", slot, 1, 0x0405));
+  CHECK(slot.state.Empty());
   REQUIRE(warnings.messages.size() == 4);
   CHECK(warnings.messages.front().find("grid: definition 1") !=
         std::string::npos);
@@ -852,14 +854,14 @@ TEST_CASE("Live surface entries refuse definitions the package lacks",
 
 TEST_CASE("Live surface entries answer commands without a state",
           "[effects-surface-templates][effects]") {
+  using VS::test_support::RunBehavior;
   const BlankLivePackage package;
   VS::Effects::LiveRendererSlot slot{};
-  CHECK(surfaces::UpdateLivePlg073RotatingSurface(&slot, 3, 0) == 1);
-  CHECK(surfaces::UpdateLivePlg073RotatingSurface(&slot, 9, 0) == 1);
-  CHECK(surfaces::UpdateLivePlg073RotatingSurface(&slot, 2, 0) == 0);
-  CHECK(surfaces::UpdateLivePlg073RotatingSurface(&slot, 4, 0) == 0);
-  CHECK(surfaces::UpdateLivePlg077Mesh10(&slot, 2, 0) == 0);
-  CHECK(surfaces::UpdateLivePlg300MirrorSurface(&slot, 3, 0) == 1);
-  CHECK(surfaces::UpdateLivePlg061Grid(nullptr, 2, 0) == 0);
-  CHECK(slot.renderer_state == nullptr);
+  CHECK(RunBehavior("PLG073.RotatingSurface", slot, 3, 0));
+  CHECK_FALSE(RunBehavior("PLG073.RotatingSurface", slot, 9, 0));
+  CHECK_FALSE(RunBehavior("PLG073.RotatingSurface", slot, 2, 0));
+  CHECK_FALSE(RunBehavior("PLG073.RotatingSurface", slot, 4, 0));
+  CHECK_FALSE(RunBehavior("PLG077.Mesh10", slot, 2, 0));
+  CHECK(RunBehavior("PLG300.MirrorSurface", slot, 3, 0));
+  CHECK(slot.state.Empty());
 }

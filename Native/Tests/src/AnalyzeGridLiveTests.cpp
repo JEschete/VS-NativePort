@@ -4,6 +4,7 @@
 #include <cstring>
 #include <span>
 #include <stdexcept>
+#include <string_view>
 
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
@@ -22,10 +23,13 @@
 #include "Render/Frame.hpp"
 #include "Render/Render.hpp"
 #include "Render/UiPrimitives.hpp"
+#include "TestSupport/EffectBehaviors.hpp"
 
 using VS::Core::Gte::MATRIX;
 using VS::Core::Gte::SetGeomOffset;
 using VS::Core::Gte::SetGeomScreen;
+using VS::test_support::ReleaseTestState;
+using VS::test_support::RunBehavior;
 
 namespace {
 namespace effects = VS::Effects;
@@ -75,9 +79,7 @@ class LiveGrid {
     SetGeomOffset(160, 120);
   }
   ~LiveGrid() {
-    if (memory::LivePayloadCapacity(slot.renderer_state).has_value()) {
-      memory::FreeLiveFromHighEnd(slot.renderer_state);
-    }
+    ReleaseTestState(slot);
     VS::Effects::package = &package;
     effects::ForgetLivePackageExtents();
     VS::Effects::package = saved_package_;
@@ -96,12 +98,13 @@ class LiveGrid {
   LiveGrid& operator=(LiveGrid&&) = delete;
 
   effects::AnalyzeGridState& State() {
-    const auto capacity = memory::LivePayloadCapacity(slot.renderer_state);
-    if (!capacity.has_value() ||
+    const auto capacity = memory::LivePayloadCapacity(slot.state.Payload());
+    auto* state = slot.state.As<effects::AnalyzeGridState>();
+    if (state == nullptr || !capacity.has_value() ||
         *capacity < sizeof(effects::AnalyzeGridState)) {
       throw std::logic_error("grid test has no complete state");
     }
-    return *static_cast<effects::AnalyzeGridState*>(slot.renderer_state);
+    return *state;
   }
 
   std::array<std::byte, 4096> arena{};
@@ -127,54 +130,52 @@ class LiveGrid {
   void* saved_ordering_ = VS::Render::legacyOrderingTables[0];
 };
 
-void CheckLiveLifecycle(VS::Effects::EffectRenderer entry) {
+void CheckLiveLifecycle(std::string_view entry) {
   LiveGrid live;
-  REQUIRE(entry(&live.slot, 1, 0x0102) == 1);
+  REQUIRE(RunBehavior(entry, live.slot, 1, 0x0102));
   CHECK(live.State().u == 37);
-  void* allocation = live.slot.renderer_state;
+  void* allocation = live.slot.state.Payload();
   live.State().age = 99;
-  REQUIRE(entry(&live.slot, 1, 0x0102) == 1);
-  CHECK(live.slot.renderer_state == allocation);
+  REQUIRE(RunBehavior(entry, live.slot, 1, 0x0102));
+  CHECK(live.slot.state.Payload() == allocation);
   CHECK(live.State().age == 0);
-  REQUIRE(entry(&live.slot, 3, 0) == 1);
+  REQUIRE(RunBehavior(entry, live.slot, 3, 0));
   CHECK(live.State().lifetime == 1);
-  CHECK(entry(&live.slot, 2, 0) == 0);
+  CHECK_FALSE(RunBehavior(entry, live.slot, 2, 0));
   CHECK(live.State().lifetime == 0);
 }
 
-void CheckLiveCleanup(VS::Effects::EffectRenderer entry) {
+void CheckLiveCleanup(std::string_view entry) {
   LiveGrid live;
-  REQUIRE(entry(&live.slot, 1, 0) == 1);
-  void* allocation = live.slot.renderer_state;
-  CHECK(entry(&live.slot, 4, 0) == 0);
-  CHECK(live.slot.renderer_state == allocation);
+  REQUIRE(RunBehavior(entry, live.slot, 1, 0));
+  void* allocation = live.slot.state.Payload();
+  CHECK_FALSE(RunBehavior(entry, live.slot, 4, 0));
+  CHECK(live.slot.state.Payload() == allocation);
   CHECK(memory::LivePayloadCapacity(allocation).has_value());
   // EffectInstancesLive::LiveRendererChain::Free owns both allocations.
-  memory::FreeLiveFromHighEnd(allocation);
-  live.slot.renderer_state = nullptr;
+  live.slot.state.Release();
   CHECK_FALSE(memory::LivePayloadCapacity(allocation).has_value());
-  CHECK(entry(&live.slot, 2, 0) == 0);
-  CHECK(entry(&live.slot, 3, 0) == 0);
+  CHECK_FALSE(RunBehavior(entry, live.slot, 2, 0));
+  CHECK_FALSE(RunBehavior(entry, live.slot, 3, 0));
 }
 
-void CheckLiveUnknownCommands(VS::Effects::EffectRenderer entry) {
+void CheckLiveUnknownCommands(std::string_view entry) {
   const unsigned int command = GENERATE(0U, 5U, 0xFFFFFFFFU);
   LiveGrid live;
-  CHECK(entry(&live.slot, command, 0) == 1);
-  CHECK(live.slot.renderer_state == nullptr);
-  REQUIRE(entry(&live.slot, 1, 5) == 1);
+  CHECK_FALSE(RunBehavior(entry, live.slot, command, 0));
+  CHECK(live.slot.state.Empty());
+  REQUIRE(RunBehavior(entry, live.slot, 1, 5));
   const auto before = live.State();
-  CHECK(entry(&live.slot, command, 0) == 1);
+  CHECK_FALSE(RunBehavior(entry, live.slot, command, 0));
   CHECK(live.State() == before);
   CHECK(VS::Render::FrameScratchpad().primitive_cursor ==
         live.primitives.data());
 }
 
-void CheckLiveRefusals(VS::Effects::EffectRenderer entry) {
+void CheckLiveRefusals(std::string_view entry) {
   const int failure = GENERATE(0, 1, 2, 3, 4);
   LiveGrid live;
-  CHECK(entry(nullptr, 1, 0) == 0);
-  REQUIRE(entry(&live.slot, 1, 0x0105) == 1);
+  REQUIRE(RunBehavior(entry, live.slot, 1, 0x0105));
   const auto before = live.State();
   if (failure == 0) {
     VS::Effects::package = nullptr;
@@ -187,39 +188,46 @@ void CheckLiveRefusals(VS::Effects::EffectRenderer entry) {
   } else {
     effects::ForgetLivePackageExtents();
   }
-  CHECK(entry(&live.slot, 2, 0) == 0);
+  CHECK_FALSE(RunBehavior(entry, live.slot, 2, 0));
   CHECK(live.State() == before);
   CHECK(VS::Render::FrameScratchpad().primitive_cursor ==
         live.primitives.data());
 }
 
-void CheckLiveCreateRefusals(VS::Effects::EffectRenderer entry) {
+void CheckLiveCreateRefusals(std::string_view entry) {
   LiveGrid live;
-  CHECK(entry(&live.slot, 1, 0x0201) == 0);
-  CHECK(live.slot.renderer_state == nullptr);
+  CHECK_FALSE(RunBehavior(entry, live.slot, 1, 0x0201));
+  CHECK(live.slot.state.Empty());
   std::array<std::byte, 32> exhausted_arena{};
   memory::ScopedLiveGameHeap exhausted(exhausted_arena);
-  CHECK(entry(&live.slot, 1, 1) == 0);
-  CHECK(live.slot.renderer_state == nullptr);
+  CHECK_FALSE(RunBehavior(entry, live.slot, 1, 1));
+  CHECK(live.slot.state.Empty());
 }
 
-void CheckLiveStateExtent(VS::Effects::EffectRenderer entry) {
+void CheckLiveStateExtent(std::string_view entry) {
   LiveGrid live;
   effects::AnalyzeGridState outside_heap{};
-  live.slot.renderer_state = &outside_heap;
-  CHECK(entry(&live.slot, 2, 0) == 0);
-  CHECK(entry(&live.slot, 3, 0) == 0);
-  CHECK(entry(&live.slot, 1, 0) == 0);
-  live.slot.renderer_state = memory::AllocateLiveFromHighEnd(1);
-  REQUIRE(live.slot.renderer_state != nullptr);
-  CHECK(entry(&live.slot, 2, 0) == 0);
-  CHECK(entry(&live.slot, 1, 0) == 0);
+  live.slot.state.Adopt(&outside_heap);
+  CHECK_FALSE(RunBehavior(entry, live.slot, 2, 0));
+  CHECK_FALSE(RunBehavior(entry, live.slot, 3, 0));
+  CHECK_FALSE(RunBehavior(entry, live.slot, 1, 0));
+  live.slot.state.Adopt(static_cast<effects::AnalyzeGridState*>(
+      memory::AllocateLiveFromHighEnd(1)));
+  REQUIRE_FALSE(live.slot.state.Empty());
+  CHECK_FALSE(RunBehavior(entry, live.slot, 2, 0));
+  CHECK_FALSE(RunBehavior(entry, live.slot, 1, 0));
+  live.slot.state.Release();
+  live.slot.state.Adopt(static_cast<std::uint32_t*>(
+      memory::AllocateLiveFromHighEnd(sizeof(effects::AnalyzeGridState))));
+  REQUIRE_FALSE(live.slot.state.Empty());
+  CHECK_FALSE(RunBehavior(entry, live.slot, 2, 0));
+  CHECK_FALSE(RunBehavior(entry, live.slot, 1, 0));
 }
 
-void CheckLiveDrawCapacity(VS::Effects::EffectRenderer entry) {
+void CheckLiveDrawCapacity(std::string_view entry) {
   const int capacity = GENERATE(0, 1, 2);
   LiveGrid live;
-  REQUIRE(entry(&live.slot, 1, 0) == 1);
+  REQUIRE(RunBehavior(entry, live.slot, 1, 0));
   if (capacity == 1) {
     VS::Render::FrameScratchpad().primitive_cursor =
         live.primitives.data() + live.primitives.size() - 1;
@@ -227,7 +235,7 @@ void CheckLiveDrawCapacity(VS::Effects::EffectRenderer entry) {
     VS::Render::legacyOrderingTables[0] = nullptr;
   }
   void* before = VS::Render::FrameScratchpad().primitive_cursor;
-  REQUIRE(entry(&live.slot, 2, 0) == 1);
+  REQUIRE(RunBehavior(entry, live.slot, 2, 0));
   CHECK(live.State().age == 1);
   if (capacity != 0) {
     CHECK(VS::Render::FrameScratchpad().primitive_cursor == before);
@@ -244,135 +252,135 @@ void CheckLiveDrawCapacity(VS::Effects::EffectRenderer entry) {
 
 TEST_CASE("F01893 Live Analyze resets and expires its own slot",
           "[effects-analyze-grid][F01893][live]") {
-  CheckLiveLifecycle(effects::UpdateLivePlg005AnalyzeGrid);
+  CheckLiveLifecycle("PLG005.AnalyzeGrid");
 }
 TEST_CASE("F01893 Live Analyze leaves deallocation to the renderer owner",
           "[effects-analyze-grid][F01893][live]") {
-  CheckLiveCleanup(effects::UpdateLivePlg005AnalyzeGrid);
+  CheckLiveCleanup("PLG005.AnalyzeGrid");
 }
-TEST_CASE("F01893 Live Analyze ignores unknown legacy commands",
+TEST_CASE("F01893 Live Analyze refuses unknown commands",
           "[effects-analyze-grid][F01893][live]") {
-  CheckLiveUnknownCommands(effects::UpdateLivePlg005AnalyzeGrid);
+  CheckLiveUnknownCommands("PLG005.AnalyzeGrid");
 }
 TEST_CASE("F01893 Live Analyze refuses missing or stale tick inputs",
           "[effects-analyze-grid][F01893][live]") {
-  CheckLiveRefusals(effects::UpdateLivePlg005AnalyzeGrid);
+  CheckLiveRefusals("PLG005.AnalyzeGrid");
 }
 TEST_CASE(
     "F01893 Live Analyze refuses invalid definitions and allocation failure",
     "[effects-analyze-grid][F01893][live]") {
-  CheckLiveCreateRefusals(effects::UpdateLivePlg005AnalyzeGrid);
+  CheckLiveCreateRefusals("PLG005.AnalyzeGrid");
 }
 TEST_CASE("F01893 Live Analyze validates state extents",
           "[effects-analyze-grid][F01893][live]") {
-  CheckLiveStateExtent(effects::UpdateLivePlg005AnalyzeGrid);
+  CheckLiveStateExtent("PLG005.AnalyzeGrid");
 }
 TEST_CASE("F01893 Live Analyze draws only within frame capacity",
           "[effects-analyze-grid][F01893][live]") {
-  CheckLiveDrawCapacity(effects::UpdateLivePlg005AnalyzeGrid);
+  CheckLiveDrawCapacity("PLG005.AnalyzeGrid");
 }
 
 TEST_CASE("F01926 Live Analyze resets and expires its own slot",
           "[effects-analyze-grid][F01926][live]") {
-  CheckLiveLifecycle(effects::UpdateLivePlg054AnalyzeGrid);
+  CheckLiveLifecycle("PLG054.AnalyzeGrid");
 }
 TEST_CASE("F01926 Live Analyze leaves deallocation to the renderer owner",
           "[effects-analyze-grid][F01926][live]") {
-  CheckLiveCleanup(effects::UpdateLivePlg054AnalyzeGrid);
+  CheckLiveCleanup("PLG054.AnalyzeGrid");
 }
-TEST_CASE("F01926 Live Analyze ignores unknown legacy commands",
+TEST_CASE("F01926 Live Analyze refuses unknown commands",
           "[effects-analyze-grid][F01926][live]") {
-  CheckLiveUnknownCommands(effects::UpdateLivePlg054AnalyzeGrid);
+  CheckLiveUnknownCommands("PLG054.AnalyzeGrid");
 }
 TEST_CASE("F01926 Live Analyze refuses missing or stale tick inputs",
           "[effects-analyze-grid][F01926][live]") {
-  CheckLiveRefusals(effects::UpdateLivePlg054AnalyzeGrid);
+  CheckLiveRefusals("PLG054.AnalyzeGrid");
 }
 TEST_CASE(
     "F01926 Live Analyze refuses invalid definitions and allocation failure",
     "[effects-analyze-grid][F01926][live]") {
-  CheckLiveCreateRefusals(effects::UpdateLivePlg054AnalyzeGrid);
+  CheckLiveCreateRefusals("PLG054.AnalyzeGrid");
 }
 TEST_CASE("F01926 Live Analyze validates state extents",
           "[effects-analyze-grid][F01926][live]") {
-  CheckLiveStateExtent(effects::UpdateLivePlg054AnalyzeGrid);
+  CheckLiveStateExtent("PLG054.AnalyzeGrid");
 }
 TEST_CASE("F01926 Live Analyze draws only within frame capacity",
           "[effects-analyze-grid][F01926][live]") {
-  CheckLiveDrawCapacity(effects::UpdateLivePlg054AnalyzeGrid);
+  CheckLiveDrawCapacity("PLG054.AnalyzeGrid");
 }
 
 TEST_CASE("F01928 Live Analyze resets and expires its own slot",
           "[effects-analyze-grid][F01928][live]") {
-  CheckLiveLifecycle(effects::UpdateLivePlg055AnalyzeGrid);
+  CheckLiveLifecycle("PLG055.AnalyzeGrid");
 }
 TEST_CASE("F01928 Live Analyze leaves deallocation to the renderer owner",
           "[effects-analyze-grid][F01928][live]") {
-  CheckLiveCleanup(effects::UpdateLivePlg055AnalyzeGrid);
+  CheckLiveCleanup("PLG055.AnalyzeGrid");
 }
-TEST_CASE("F01928 Live Analyze ignores unknown legacy commands",
+TEST_CASE("F01928 Live Analyze refuses unknown commands",
           "[effects-analyze-grid][F01928][live]") {
-  CheckLiveUnknownCommands(effects::UpdateLivePlg055AnalyzeGrid);
+  CheckLiveUnknownCommands("PLG055.AnalyzeGrid");
 }
 TEST_CASE("F01928 Live Analyze refuses missing or stale tick inputs",
           "[effects-analyze-grid][F01928][live]") {
-  CheckLiveRefusals(effects::UpdateLivePlg055AnalyzeGrid);
+  CheckLiveRefusals("PLG055.AnalyzeGrid");
 }
 TEST_CASE(
     "F01928 Live Analyze refuses invalid definitions and allocation failure",
     "[effects-analyze-grid][F01928][live]") {
-  CheckLiveCreateRefusals(effects::UpdateLivePlg055AnalyzeGrid);
+  CheckLiveCreateRefusals("PLG055.AnalyzeGrid");
 }
 TEST_CASE("F01928 Live Analyze validates state extents",
           "[effects-analyze-grid][F01928][live]") {
-  CheckLiveStateExtent(effects::UpdateLivePlg055AnalyzeGrid);
+  CheckLiveStateExtent("PLG055.AnalyzeGrid");
 }
 TEST_CASE("F01928 Live Analyze draws only within frame capacity",
           "[effects-analyze-grid][F01928][live]") {
-  CheckLiveDrawCapacity(effects::UpdateLivePlg055AnalyzeGrid);
+  CheckLiveDrawCapacity("PLG055.AnalyzeGrid");
 }
 
 TEST_CASE("F01996 Live Analyze resets and expires its own slot",
           "[effects-analyze-grid][F01996][live]") {
-  CheckLiveLifecycle(effects::UpdateLivePlg074AnalyzeGrid);
+  CheckLiveLifecycle("PLG074.AnalyzeGrid");
 }
 TEST_CASE("F01996 Live Analyze leaves deallocation to the renderer owner",
           "[effects-analyze-grid][F01996][live]") {
-  CheckLiveCleanup(effects::UpdateLivePlg074AnalyzeGrid);
+  CheckLiveCleanup("PLG074.AnalyzeGrid");
 }
-TEST_CASE("F01996 Live Analyze ignores unknown legacy commands",
+TEST_CASE("F01996 Live Analyze refuses unknown commands",
           "[effects-analyze-grid][F01996][live]") {
-  CheckLiveUnknownCommands(effects::UpdateLivePlg074AnalyzeGrid);
+  CheckLiveUnknownCommands("PLG074.AnalyzeGrid");
 }
 TEST_CASE("F01996 Live Analyze refuses missing or stale tick inputs",
           "[effects-analyze-grid][F01996][live]") {
-  CheckLiveRefusals(effects::UpdateLivePlg074AnalyzeGrid);
+  CheckLiveRefusals("PLG074.AnalyzeGrid");
 }
 TEST_CASE(
     "F01996 Live Analyze refuses invalid definitions and allocation failure",
     "[effects-analyze-grid][F01996][live]") {
-  CheckLiveCreateRefusals(effects::UpdateLivePlg074AnalyzeGrid);
+  CheckLiveCreateRefusals("PLG074.AnalyzeGrid");
 }
 TEST_CASE("F01996 Live Analyze validates state extents",
           "[effects-analyze-grid][F01996][live]") {
-  CheckLiveStateExtent(effects::UpdateLivePlg074AnalyzeGrid);
+  CheckLiveStateExtent("PLG074.AnalyzeGrid");
 }
 TEST_CASE("F01996 Live Analyze draws only within frame capacity",
           "[effects-analyze-grid][F01996][live]") {
-  CheckLiveDrawCapacity(effects::UpdateLivePlg074AnalyzeGrid);
+  CheckLiveDrawCapacity("PLG074.AnalyzeGrid");
 }
 
 TEST_CASE("Analyze plugin dispatch retains overlay lifecycle bindings",
           "[effects-analyze-grid][integration]") {
   struct Binding {
     std::size_t index;
-    VS::Effects::EffectRenderer entry;
+    std::string_view entry;
   };
   constexpr std::array<Binding, 4> kBindings{{
-      {0, effects::UpdateLivePlg005AnalyzeGrid},
-      {16, effects::UpdateLivePlg054AnalyzeGrid},
-      {18, effects::UpdateLivePlg055AnalyzeGrid},
-      {91, effects::UpdateLivePlg074AnalyzeGrid},
+      {0, "PLG005.AnalyzeGrid"},
+      {16, "PLG054.AnalyzeGrid"},
+      {18, "PLG055.AnalyzeGrid"},
+      {91, "PLG074.AnalyzeGrid"},
   }};
   for (const auto& binding : kBindings) {
     CAPTURE(binding.index);

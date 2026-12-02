@@ -86,15 +86,6 @@ using OverlayOf = typename EmitterLayout<Emitter>::Overlay;
 template <typename Emitter>
 using SamplesOf = decltype(Emitter::transparency);
 
-// PLG074 reuses PLG073's byte-identical stage instances (F01989-F01993 are
-// duplicates of F01978-F01982) with its own emission cursor.
-const Templates::TrailStages& Plg074Stages() {
-  static constexpr Templates::TrailStages kStages{
-      &Plg073::TrailTarget, &Plg073::TrailControl, &Plg073::TrailInit,
-      &Plg073::TrailUpdate, &Plg073::TrailRender};
-  return kStages;
-}
-
 [[noreturn]] void InvalidEmitter(std::string_view overlay, const char* reason) {
   VS::Core::LogError("effects", "{} trail emitter: {}", overlay, reason);
   std::abort();
@@ -315,9 +306,7 @@ class LiveTrailEmitterHost final : public TrailEmitterHost {
  private:
   using Layout = EmitterLayout<Emitter>;
 
-  [[nodiscard]] Emitter* State() const {
-    return static_cast<Emitter*>(slot_.renderer_state);
-  }
+  [[nodiscard]] Emitter* State() const { return slot_.state.As<Emitter>(); }
 
   void EmitTickEvents(std::size_t event);
 
@@ -367,7 +356,7 @@ void LiveTrailEmitterHost<Emitter>::Create(TrailEmitterPlan plan) {
   // The original left the trail buffer uninitialized; the "no placement" box
   // mode then offset whatever the heap held.
   std::fill_n(trails, *count, Trail{});
-  slot_.renderer_state = state;
+  slot_.state.Adopt(state);
   state->effect = plan.definition_index;
   state->lifetime = plan.lifetime;
   state->curve_sample_distance = 0;
@@ -476,25 +465,20 @@ void LiveTrailEmitterHost<Emitter>::EmitTickEvents(std::size_t event) {
 }
 
 template <typename Emitter>
-int UpdateEmitter(LiveRendererSlot* slot, unsigned int command, int packed,
-                  const OverlayOf<Emitter>& overlay) {
+bool UpdateEmitter(LiveRendererSlot& slot, TrailEmitterCommand command,
+                   std::int32_t packed, const OverlayOf<Emitter>& overlay) {
   if (overlay.corner == nullptr || overlay.stages == nullptr) {
     InvalidEmitter(overlay.name, "overlay binding is incomplete");
   }
-  // EFFPURGE's update sweep (F01889) calls every entry without a slot.
-  if (slot == nullptr) {
-    VS::Core::LogError(
-        "effects", "{} trail emitter: renderer called without a slot; ignored",
-        overlay.name);
-    return 0;
-  }
-  LiveTrailEmitterHost<Emitter> host(*slot, overlay);
-  return UpdateTrailEmitter(static_cast<TrailEmitterCommand>(command), packed,
-                            host)
-             ? 1
-             : 0;
+  LiveTrailEmitterHost<Emitter> host(slot, overlay);
+  return UpdateTrailEmitter(command, packed, host);
 }
 }  // namespace
+
+constexpr Templates::TrailStages kPlg074TrailStages{
+    &Plg073::TrailTarget, &Plg073::TrailControl, &Plg073::TrailInit,
+    &Plg073::TrailUpdate, &Plg073::TrailRender,
+};
 
 // decomp: src/EFFECT/trailEffect.h:72 VS_TRAIL_ORIGIN_FUNCTION.
 void GenerateLiveTrailOrigins(const LiveParticleDefinition& definition,
@@ -506,8 +490,8 @@ void GenerateLiveTrailOrigins(const LiveParticleDefinition& definition,
 }
 
 // decomp: src/EFFECT/trailEffect.h:713 VS_TRAIL_DISPATCH_FUNCTION.
-int UpdateLiveTrailEmitter(LiveRendererSlot* slot, unsigned int command,
-                           int packed, const LiveTrailOverlay& overlay) {
+bool RunTrailBehavior(LiveRendererSlot& slot, TrailEmitterCommand command,
+                      std::int32_t packed, const LiveTrailOverlay& overlay) {
   return UpdateEmitter<LiveTrailState>(slot, command, packed, overlay);
 }
 
@@ -521,9 +505,9 @@ void GenerateLiveTrailNineOrigins(const LiveParticleDefinition& definition,
 }
 
 // decomp: src/EFFECT/trailEffect.h:713 VS_TRAIL_DISPATCH_FUNCTION.
-int UpdateLiveTrailNineEmitter(LiveRendererSlot* slot, unsigned int command,
-                               int packed,
-                               const LiveTrailNineOverlay& overlay) {
+bool RunTrailNineBehavior(LiveRendererSlot& slot, TrailEmitterCommand command,
+                          std::int32_t packed,
+                          const LiveTrailNineOverlay& overlay) {
   return UpdateEmitter<LiveTrailNineState>(slot, command, packed, overlay);
 }
 
@@ -534,14 +518,7 @@ void GenerateLivePlg074TrailOrigins(const LiveParticleDefinition& definition,
                                     LiveTrailState& state) {
   GenerateLiveTrailOrigins(
       definition, scratch, instance, state,
-      {"PLG074", &VS::Content::plg074TrailEmissionCounter[0], &Plg074Stages()});
-}
-
-// decomp: PLG074 func_800FCFEC (src/EFFECT/trails5.h:677).
-int UpdateLivePlg074TrailEmitter(LiveRendererSlot* slot, unsigned int command,
-                                 int packed) {
-  return UpdateLiveTrailEmitter(
-      slot, command, packed,
-      {"PLG074", &VS::Content::plg074TrailEmissionCounter[0], &Plg074Stages()});
+      {"PLG074", &VS::Content::plg074TrailEmissionCounter[0],
+       &kPlg074TrailStages});
 }
 }  // namespace VS::Effects

@@ -4,6 +4,9 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <typeinfo>
+
+#include "Effects/BehaviorId.hpp"
 
 // Effect instance lifecycle (BATTLE.PRG 5BF94.c:5074-5160, 5548, 5593-5665).
 // The primary and the secondary effects each run a chain of instances ordered
@@ -98,7 +101,7 @@ class RecordChain {
   RecordChain& operator=(RecordChain&&) = default;
 };
 
-// The commands an effect renderer takes (EffectRenderer's second argument).
+// The commands an effect renderer takes (RunBehavior's command).
 enum class RendererCommand : std::uint32_t {
   kStart = 1,   // the slot was attached; the parameters are the attach's
   kUpdate = 2,  // each frame; the renderer returns 0 once it has finished
@@ -106,29 +109,55 @@ enum class RendererCommand : std::uint32_t {
   kStop = 4,    // the slot's instance is being destroyed
 };
 
-struct LiveRendererSlot;
+// What a renderer keeps between frames (a bone trail, or a template's state):
+// one game heap allocation of a single type, or nothing. The slot owns it;
+// Release frees it once, and As refuses a state of another type.
+class RendererState {
+ public:
+  // Takes `state`, a game heap allocation (or null for nothing); whatever the
+  // slot held before is the caller's to have released.
+  template <typename T>
+  void Adopt(T* state) {
+    payload_ = state;
+    type_ = state != nullptr ? &typeid(T) : nullptr;
+  }
+  // The state as a T; null when it is empty or of another type.
+  template <typename T>
+  [[nodiscard]] T* As() const {
+    return type_ != nullptr && *type_ == typeid(T) ? static_cast<T*>(payload_)
+                                                   : nullptr;
+  }
+  [[nodiscard]] void* Payload() const { return payload_; }
+  [[nodiscard]] bool Empty() const { return payload_ == nullptr; }
+  // Frees the state to the game heap and empties it; nothing when empty.
+  void Release();
+  // Empties it without freeing (state the caller owns).
+  void Forget() {
+    payload_ = nullptr;
+    type_ = nullptr;
+  }
 
-// decomp: effectExec (src/BATTLE/BATTLE.PRG/battleEffect.h:37): a renderer,
-// given its slot, a command and the command's parameters.
-using EffectRenderer = int (*)(LiveRendererSlot* slot, unsigned int command,
-                               int parameters);
+ private:
+  void* payload_ = nullptr;
+  const std::type_info* type_ = nullptr;
+};
 
 // decomp: func_800D4910_t (src/BATTLE/BATTLE.PRG/battleEffect.h:39): one of
 // an instance's renderers, in the game heap.
 struct LiveRendererSlot {
   LiveRendererSlot* next;
-  EffectRenderer renderer;
-  // What the renderer keeps between frames (a bone trail, or a template's
-  // state); null when it keeps nothing. Freed with the slot.
-  void* renderer_state;
+  // The renderer: a behavior of the effect behavior catalog.
+  BehaviorId behavior;
+  // Freed with the slot.
+  RendererState state;
 };
 
 // An instance's renderers, newest first (LiveEffectInstanceTargets::renderer).
 class RendererChain : public RecordChain<LiveRendererSlot> {
  public:
-  // A slot running `renderer`, without renderer state; null (refused) when
+  // A slot running `behavior`, without renderer state; null (refused) when
   // the heap has no room.
-  [[nodiscard]] virtual LiveRendererSlot* NewSlot(EffectRenderer renderer) = 0;
+  [[nodiscard]] virtual LiveRendererSlot* NewSlot(BehaviorId behavior) = 0;
   // Sends `command` to the slot's renderer.
   virtual void Run(LiveRendererSlot& slot, RendererCommand command,
                    std::int32_t parameters) = 0;
@@ -180,11 +209,11 @@ void DestroyPrimaryEffectInstance(LiveEffectInstance& instance,
 void DestroySecondaryEffectInstance(LiveEffectInstance& instance,
                                     EffectInstanceChain& secondaries);
 
-// func_800CF694 (5BF94.c:5636): attaches a slot running `renderer` as the
+// func_800CF694 (5BF94.c:5636): attaches a slot running `behavior` as the
 // newest and starts it with `parameters`. Null (refused) when the heap has no
 // room.
 [[nodiscard]] LiveRendererSlot* AttachEffectRenderer(RendererChain& renderers,
-                                                     EffectRenderer renderer,
+                                                     BehaviorId behavior,
                                                      std::int32_t parameters);
 
 // func_800CF70C (5BF94.c:5647): frees the slot's renderer state, unlinks the

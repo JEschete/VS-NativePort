@@ -22,6 +22,7 @@
 #include "Effects/PackageExtents.hpp"
 #include "Effects/Particles.hpp"
 #include "Effects/Runtime.hpp"
+#include "Effects/Templates/TemplateServicesLive.hpp"
 #include "Effects/TransformsLiveState.hpp"
 #include "Render/Camera.hpp"
 #include "Render/Render.hpp"
@@ -29,17 +30,10 @@
 #include "Render/UiPacketsLive.hpp"
 #include "Render/UiPrimitives.hpp"
 
-// GTE callers share this using list; it is not copy/paste to extract.
-// jscpd:ignore-start
-using VS::Core::Gte::LoadV0;
 using VS::Core::Gte::MATRIX;
-using VS::Core::Gte::Rtps;
 using VS::Core::Gte::SetRotMatrix;
 using VS::Core::Gte::SetTransMatrix;
-using VS::Core::Gte::StoreSxy2;
-using VS::Core::Gte::StoreSz3Otz;
 using VS::Core::Gte::SVECTOR;
-// jscpd:ignore-end
 
 using VS::Legacy::GpuHandle;
 
@@ -47,6 +41,8 @@ namespace VS::Effects {
 namespace {
 namespace math = Core::Math;
 namespace grid = Templates;
+using grid::PlaneRange;
+using grid::VectorRange;
 
 using InstanceTransforms = decltype(LiveEffectInstance::transforms);
 constexpr std::size_t kTransformCount = std::tuple_size_v<InstanceTransforms>;
@@ -74,17 +70,6 @@ void Refuse(std::string_view detail) {
     VS::Core::LogWarn("effects", "Analyze grid: {} ({} refusals)", detail,
                       refusals);
   }
-}
-
-grid::RingVectorRange VectorRange(
-    std::span<const std::int16_t, math::kVectorRangeHalfwords> values) {
-  return {math::RangePair(values, 0), math::RangePair(values, 1),
-          math::RangePair(values, 2)};
-}
-
-std::array<math::ScalarSpan, 2> PlaneRange(
-    std::span<const std::int16_t, math::kPlaneRangeHalfwords> values) {
-  return {math::RangePair(values, 0), math::RangePair(values, 1)};
 }
 
 grid::SurfaceDefinition DefinitionOf(const LiveParticleDefinition& source) {
@@ -158,7 +143,7 @@ class LiveAnalyzeGridHost final : public AnalyzeGridHost {
                                  : std::nullopt;
   }
   bool Create(const AnalyzeGridState& state) override {
-    if (slot_.renderer_state != nullptr) {
+    if (!slot_.state.Empty()) {
       AnalyzeGridState* live = LiveState();
       if (live == nullptr) {
         return false;
@@ -171,8 +156,8 @@ class LiveAnalyzeGridHost final : public AnalyzeGridHost {
       Refuse("state allocation failed");
       return false;
     }
-    slot_.renderer_state =
-        std::construct_at(static_cast<AnalyzeGridState*>(storage), state);
+    slot_.state.Adopt(
+        std::construct_at(static_cast<AnalyzeGridState*>(storage), state));
     return true;
   }
   std::optional<AnalyzeGridState> State() const override {
@@ -214,7 +199,11 @@ class LiveAnalyzeGridHost final : public AnalyzeGridHost {
   std::int32_t SampleCurve(std::uint8_t curve, std::int32_t age) override {
     return curve == 0 ? 0 : LiveSampleEffectCurve(curve, age);
   }
-  void PublishScratch(const grid::SurfaceScratch& values) override;
+  // The grid never samples the attraction, aim-angle or aim fields, which
+  // the shared publisher leaves untouched when unset.
+  void PublishScratch(const grid::SurfaceScratch& values) override {
+    grid::PublishSurfaceScratch(values);
+  }
   void BeginProjection(bool effect_view) override {
     if (effect_view) {
       const MATRIX& view =
@@ -226,67 +215,30 @@ class LiveAnalyzeGridHost final : public AnalyzeGridHost {
     }
   }
   AnalyzeGridProjection Project(grid::RingPoint point) override {
-    const SVECTOR vertex{point.x, point.y, point.z, 0};
-    VS::Core::Gte::Word screen = 0;
-    VS::Core::Gte::Word depth = 0;
-    LoadV0(&vertex);
-    Rtps();
-    StoreSxy2(&screen);
-    StoreSz3Otz(&depth);
-    const auto xy = static_cast<std::uint32_t>(screen);
+    const grid::RingProjection projected = grid::ProjectPoint(point);
+    const std::uint32_t xy = projected.screen;
     return {{math::WrapSigned16(xy), math::WrapSigned16(xy >> kHalfwordBits)},
-            static_cast<std::int32_t>(depth)};
+            projected.depth};
   }
   void Draw(const AnalyzeGridQuad& quad) override;
 
  private:
   AnalyzeGridState* LiveState() const {
     const auto capacity =
-        Core::Memory::LivePayloadCapacity(slot_.renderer_state);
-    if (!capacity.has_value() || *capacity < sizeof(AnalyzeGridState)) {
+        Core::Memory::LivePayloadCapacity(slot_.state.Payload());
+    AnalyzeGridState* state = slot_.state.As<AnalyzeGridState>();
+    if (state == nullptr || !capacity.has_value() ||
+        *capacity < sizeof(AnalyzeGridState)) {
       Refuse("state is absent or outside a complete heap payload");
       return nullptr;
     }
-    return static_cast<AnalyzeGridState*>(slot_.renderer_state);
+    return state;
   }
 
   LiveRendererSlot& slot_;
   const LiveParticleDefinition* definition_ = nullptr;
   const LiveEffectInstance* instance_ = nullptr;
 };
-
-void LiveAnalyzeGridHost::PublishScratch(const grid::SurfaceScratch& values) {
-  LiveParticleEmitterScratch& scratch = EmitterWorkspace();
-  scratch.flags = values.flags;
-  math::StoreVector(scratch.position, values.position);
-  math::StoreVector(scratch.extent, values.extent);
-  if (values.forces.has_value()) {
-    math::StoreVector(scratch.force_min, values.forces->force_min);
-    math::StoreVector(scratch.force_max, values.forces->force_max);
-    math::StoreVector(scratch.acceleration_min,
-                      values.forces->acceleration_min);
-    math::StoreVector(scratch.acceleration_max,
-                      values.forces->acceleration_max);
-  }
-  if (values.base_direction.has_value()) {
-    math::StoreVector(scratch.base_direction, *values.base_direction);
-  }
-  if (values.direction_jitter.has_value()) {
-    math::StoreVector(scratch.direction_jitter, *values.direction_jitter);
-  }
-  if (values.speed.has_value()) {
-    scratch.speed_range[0] = values.speed->x;
-    scratch.speed_range[1] = values.speed->y;
-  }
-  if (values.mass.has_value()) {
-    scratch.mass_range[0] = values.mass->x;
-    scratch.mass_range[1] = values.mass->y;
-  }
-  if (values.gravity.has_value()) {
-    scratch.gravity_scale_range[0] = values.gravity->x;
-    scratch.gravity_scale_range[1] = values.gravity->y;
-  }
-}
 
 void LiveAnalyzeGridHost::Draw(const AnalyzeGridQuad& quad) {
   std::uint32_t* entry = Render::LiveFrameOrderingEntry(
@@ -318,49 +270,13 @@ void LiveAnalyzeGridHost::Draw(const AnalyzeGridQuad& quad) {
   VS::Render::FrameScratchpad().primitive_cursor = packet + words.size();
 }
 
-using AnalyzeGridEntry = bool (*)(AnalyzeGridCommand, AnalyzeGridPlan,
-                                  AnalyzeGridHost&);
-
-int RunLiveAnalyzeGrid(LiveRendererSlot* slot, unsigned int command, int packed,
-                       AnalyzeGridEntry entry) {
-  if (slot == nullptr) {
-    Refuse("renderer called without a slot");
-    return 0;
-  }
-  if (command < static_cast<unsigned int>(AnalyzeGridCommand::kCreate) ||
-      command > static_cast<unsigned int>(AnalyzeGridCommand::kStop)) {
-    return 1;
-  }
-  const grid::RingPlan decoded = grid::PlanSurface(packed);
-  LiveAnalyzeGridHost host(*slot);
-  return entry(static_cast<AnalyzeGridCommand>(command),
-               {decoded.lifetime, {decoded.definition_index}}, host)
-             ? 1
-             : 0;
-}
 }  // namespace
 
-// decomp: vs_effect_analyze_0 (src/EFFECT/grids.h:40; was vs_effect_analyze).
-int UpdateLivePlg005AnalyzeGrid(LiveRendererSlot* slot, unsigned int command,
-                                int packed) {
-  return RunLiveAnalyzeGrid(slot, command, packed, Plg005::UpdateAnalyzeGrid);
-}
-
-// decomp: func_800F9818 (src/EFFECT/PLG054.BIN/18.c:3).
-int UpdateLivePlg054AnalyzeGrid(LiveRendererSlot* slot, unsigned int command,
-                                int packed) {
-  return RunLiveAnalyzeGrid(slot, command, packed, Plg054::UpdateAnalyzeGrid);
-}
-
-// decomp: func_800F9818 (src/EFFECT/PLG055.BIN/18.c:3).
-int UpdateLivePlg055AnalyzeGrid(LiveRendererSlot* slot, unsigned int command,
-                                int packed) {
-  return RunLiveAnalyzeGrid(slot, command, packed, Plg055::UpdateAnalyzeGrid);
-}
-
-// decomp: func_800FE3EC (src/EFFECT/PLG074.BIN/F8.c:23).
-int UpdateLivePlg074AnalyzeGrid(LiveRendererSlot* slot, unsigned int command,
-                                int packed) {
-  return RunLiveAnalyzeGrid(slot, command, packed, Plg074::UpdateAnalyzeGrid);
+bool RunAnalyzeGridBehavior(LiveRendererSlot& slot, AnalyzeGridCommand command,
+                            std::int32_t packed, AnalyzeGridInstance instance) {
+  const grid::RingPlan decoded = grid::PlanSurface(packed);
+  LiveAnalyzeGridHost host(slot);
+  return instance(command, {decoded.lifetime, {decoded.definition_index}},
+                  host);
 }
 }  // namespace VS::Effects

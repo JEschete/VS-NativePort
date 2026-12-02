@@ -18,6 +18,8 @@
 #include "Core/Log.hpp"
 #include "Core/Memory/HeapLive.hpp"
 #include "Effects/ActionRequest.hpp"
+#include "Effects/BehaviorId.hpp"
+#include "Effects/Behaviors.hpp"
 #include "Effects/BoneTrail.hpp"
 #include "Effects/BoneTrailLiveState.hpp"
 #include "Effects/EffectInstances.hpp"
@@ -59,7 +61,6 @@ using Templates::RingUv;
 constexpr std::size_t kTrailStateBytes = 0xB4;
 static_assert(sizeof(BoneTrail) <= kTrailStateBytes);
 static_assert(std::is_trivially_destructible_v<BoneTrail>);
-static_assert(std::is_same_v<decltype(&LiveUpdateBoneTrail), EffectRenderer>);
 constexpr std::uint32_t kOrderingHighMask = ~kRingLinkMask;
 constexpr unsigned kByteBits = 8;
 
@@ -188,9 +189,7 @@ class LiveBoneTrailHost final : public BoneTrailHost {
  public:
   explicit LiveBoneTrailHost(LiveRendererSlot& slot) : slot_(&slot) {}
 
-  BoneTrail* Trail() override {
-    return static_cast<BoneTrail*>(slot_->renderer_state);
-  }
+  BoneTrail* Trail() override { return slot_->state.As<BoneTrail>(); }
   BoneTrail* Allocate() override {
     void* const storage =
         Core::Memory::AllocateLiveFromHighEnd(kTrailStateBytes);
@@ -199,15 +198,10 @@ class LiveBoneTrailHost final : public BoneTrailHost {
     }
     BoneTrail* const trail =
         std::construct_at(static_cast<BoneTrail*>(storage));
-    slot_->renderer_state = trail;
+    slot_->state.Adopt(trail);
     return trail;
   }
-  void Release() override {
-    if (slot_->renderer_state != nullptr) {
-      Core::Memory::FreeLiveFromHighEnd(slot_->renderer_state);
-    }
-    slot_->renderer_state = nullptr;
-  }
+  void Release() override { slot_->state.Release(); }
   // decomp: src/BATTLE/BATTLE.PRG/5BF94.c:4973-4974 (func_800A1AF8; a refused
   // bone leaves the sample as it was).
   void SampleBone(std::uint8_t actor, std::uint8_t bone,
@@ -246,11 +240,11 @@ class LiveBoneTrailChains final : public BoneTrailChains {
     return slot.next;
   }
   bool RunsBoneTrail(LiveRendererSlot& slot) override {
-    return slot.renderer == &LiveUpdateBoneTrail;
+    return slot.behavior == BehaviorId::Of(kBoneTrailBehavior);
   }
   void Fade(LiveRendererSlot& slot) override {
     static_cast<void>(
-        slot.renderer(&slot, std::to_underlying(RendererCommand::kFade), 0));
+        RunBehavior(slot.behavior, slot, RendererCommand::kFade, 0));
   }
 };
 
@@ -282,17 +276,10 @@ void LiveDrawTrailSegment(const BoneTrail* trail, int base_weight,
 }
 
 // decomp: BATTLE.PRG func_800CE174 (src/BATTLE/BATTLE.PRG/5BF94.c:4523).
-int LiveUpdateBoneTrail(LiveRendererSlot* slot, unsigned int command,
-                        int parameter) {
-  if (slot == nullptr) {
-    Refuse("renderer command", "no slot");
-    return 0;
-  }
-  LiveBoneTrailHost host(*slot);
-  return UpdateBoneTrail(static_cast<RendererCommand>(command),
-                         static_cast<std::uint32_t>(parameter), host)
-             ? 1
-             : 0;
+bool RunBoneTrailBehavior(LiveRendererSlot& slot, RendererCommand command,
+                          std::int32_t parameter) {
+  LiveBoneTrailHost host(slot);
+  return UpdateBoneTrail(command, static_cast<std::uint32_t>(parameter), host);
 }
 
 // decomp: BATTLE.PRG func_800CF7A8 (src/BATTLE/BATTLE.PRG/5BF94.c:5231).

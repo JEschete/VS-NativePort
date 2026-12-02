@@ -366,8 +366,8 @@ class InstanceEffectHost final : public ScriptEffectHost {
     (void)LiveCreatePrimaryEffectInstance(&spawn);
   }
   void AttachRenderer(std::uint8_t index, std::int32_t parameters) override {
-    (void)LiveAttachEffectRenderer(instance_, std::span(scriptRenderers)[index],
-                                   parameters);
+    (void)LiveAttachEffectRenderer(
+        instance_, std::span(kScriptBehaviors)[index], parameters);
   }
   void UpdateRenderers() override { LiveUpdateEffectRenderers(instance_); }
   void EmitParticles(std::uint8_t event) override {

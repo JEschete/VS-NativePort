@@ -20,6 +20,7 @@
 #include "Effects/Templates/RingsLive.hpp"
 #include "Effects/Templates/TiledRing.hpp"
 #include "Legacy/Psx.hpp"
+#include "TestSupport/EffectBehaviors.hpp"
 
 namespace {
 namespace rings = VS::Effects::Templates;
@@ -621,8 +622,8 @@ TEST_CASE("Live ring entries refuse definitions the package lacks",
         }
       });
   VS::Effects::LiveRendererSlot slot{};
-  CHECK(rings::UpdateLivePlg049Ring(&slot, 1, 0x0105) == 1);
-  CHECK(slot.renderer_state == nullptr);
+  CHECK(VS::test_support::RunBehavior("PLG049.Ring", slot, 1, 0x0105));
+  CHECK(slot.state.Empty());
   VS::Core::SetLogObserver(std::move(previous));
   REQUIRE_FALSE(warnings.empty());
   CHECK(warnings.front().find("definition 1") != std::string::npos);
@@ -630,12 +631,12 @@ TEST_CASE("Live ring entries refuse definitions the package lacks",
 
 TEST_CASE("Live ring entries answer commands without a ring state",
           "[effects-rings][effects]") {
+  using VS::test_support::RunBehavior;
   const EmptyLivePackage package;
   VS::Effects::LiveRendererSlot slot{};
-  CHECK(rings::UpdateLivePlg049Ring(&slot, 3, 0) == 1);
-  CHECK(rings::UpdateLivePlg049Ring(&slot, 9, 0) == 1);
-  CHECK(rings::UpdateLivePlg053ClosedRing(&slot, 2, 0) == 0);
-  CHECK(rings::UpdateLivePlg044TiledRing(&slot, 4, 0) == 0);
-  CHECK(rings::UpdateLivePlg049Ring(nullptr, 2, 0) == 0);
-  CHECK(slot.renderer_state == nullptr);
+  CHECK(RunBehavior("PLG049.Ring", slot, 3, 0));
+  CHECK_FALSE(RunBehavior("PLG049.Ring", slot, 9, 0));
+  CHECK_FALSE(RunBehavior("PLG053.ClosedRing", slot, 2, 0));
+  CHECK_FALSE(RunBehavior("PLG044.TiledRing", slot, 4, 0));
+  CHECK(slot.state.Empty());
 }

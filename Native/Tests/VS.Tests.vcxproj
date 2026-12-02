@@ -608,6 +608,7 @@
     <ClInclude Include="include\TestSupport\AudioConversionFixture.hpp" />
     <ClInclude Include="include\TestSupport\BattleCatalogRoot.hpp" />
     <ClInclude Include="include\TestSupport\ChannelWarnings.hpp" />
+    <ClInclude Include="include\TestSupport\EffectBehaviors.hpp" />
     <ClInclude Include="include\TestSupport\EffectProgramScope.hpp" />
     <ClInclude Include="include\TestSupport\EndingDisplayRecorder.hpp" />
     <ClInclude Include="include\TestSupport\FloatingLabelProducersFixture.hpp" />

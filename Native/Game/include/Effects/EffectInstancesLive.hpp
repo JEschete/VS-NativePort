@@ -8,7 +8,7 @@
 // an instance's renderers its context.renderer, and the records live in the
 // game heap. The entries keep the original signatures for the effect runtime,
 // script and module pointers. A missing spawn request, endpoint, instance,
-// renderer or slot is refused with a diagnostic, as are a phase the runtime
+// behavior or slot is refused with a diagnostic, as are a phase the runtime
 // never sets and the detach of a slot the instance does not hold.
 namespace VS::Effects {
 struct LiveEffectInstance;
@@ -32,15 +32,17 @@ void LiveDestroyPrimaryEffectInstance(LiveEffectInstance* instance);
 void LiveDestroySecondaryEffectInstance(LiveEffectInstance* instance);
 // func_800CF484 (5BF94.c:5548).
 void LiveSetSecondaryEffectPhase(int phase, LiveEffectInstance* instance);
-// func_800CF694 (5BF94.c:5636): null when refused or the heap has no room.
+// func_800CF694 (5BF94.c:5636): null when refused (no instance, or an id
+// naming no behavior) or the heap has no room.
 LiveRendererSlot* LiveAttachEffectRenderer(LiveEffectInstance* instance,
-                                           EffectRenderer renderer,
+                                           BehaviorId behavior,
                                            int renderer_parameters);
 // func_800CF70C (5BF94.c:5647).
 void LiveDetachEffectRenderer(LiveEffectInstance* instance,
                               LiveRendererSlot* slot);
-// Sends the slot's renderer RendererCommand::kUpdate; false once it has
-// finished. A slot without a renderer is refused and counts as finished.
+// Sends the slot's behavior RendererCommand::kUpdate (RunBehavior); false
+// once it has finished. A slot without a behavior is refused and counts as
+// finished.
 [[nodiscard]] bool LiveUpdateEffectRenderer(LiveRendererSlot& slot);
 // func_800D4910 (5BF94.c:7582): UpdateEffectRenderers over the instance's
 // renderers.

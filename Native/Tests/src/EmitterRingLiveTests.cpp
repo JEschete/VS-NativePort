@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <memory>
 #include <span>
+#include <string_view>
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -24,13 +25,14 @@
 #include "Effects/TransformsLiveState.hpp"
 #include "Legacy/Psx.hpp"
 #include "Render/Render.hpp"
+#include "TestSupport/EffectBehaviors.hpp"
 
 namespace {
 namespace effects = VS::Effects;
 namespace rings = VS::Effects::Templates;
 namespace memory = VS::Core::Memory;
 namespace math = VS::Core::Math;
-using LiveRing = int (*)(VS::Effects::LiveRendererSlot*, unsigned int, int);
+using VS::test_support::RunBehavior;
 VS::Effects::LiveParticleEmitterScratch& Scratch() {
   return VS::Effects::EmitterWorkspace();
 }
@@ -141,54 +143,53 @@ class RingSlot {
   RingSlot& operator=(const RingSlot&) = delete;
   RingSlot& operator=(RingSlot&&) = delete;
   ~RingSlot() { Release(); }
-  void Release() {
-    if (slot.renderer_state != nullptr) {
-      memory::FreeLiveFromHighEnd(slot.renderer_state);
-      slot.renderer_state = nullptr;
-    }
-  }
+  void Release() { slot.state.Release(); }
 };
 
-void CheckLiveBindings(LiveRing ring, LiveEmission& fixture, RingSlot& owner) {
-  auto* state = static_cast<effects::LiveRingState*>(owner.slot.renderer_state);
+void CheckLiveBindings(std::string_view ring, LiveEmission& fixture,
+                       RingSlot& owner, const effects::LiveRingState& state) {
   SECTION("missing current curve refuses without sampling a zero replacement") {
     fixture.definitions.values[0].position_curve = 1;
     fixture.package.curves[0] = nullptr;
-    CHECK(ring(&owner.slot, 2, 0) == 0);
-    CHECK(state->age == 0);
+    CHECK_FALSE(RunBehavior(ring, owner.slot, 2, 0));
+    CHECK(state.age == 0);
   }
   SECTION("unbound transform refuses before drawing or ageing") {
     fixture.definitions.values[0].transform_index = 16;
-    CHECK(ring(&owner.slot, 2, 0) == 0);
-    CHECK(state->lifetime == 2);
+    CHECK_FALSE(RunBehavior(ring, owner.slot, 2, 0));
+    CHECK(state.lifetime == 2);
   }
 }
 
-void CheckLiveLifecycle(LiveRing ring, RingSlot& owner) {
-  auto* state = static_cast<effects::LiveRingState*>(owner.slot.renderer_state);
+void CheckLiveLifecycle(std::string_view ring, RingSlot& owner,
+                        const effects::LiveRingState& state) {
   SECTION("repeated create does not overwrite or leak the existing state") {
-    CHECK(ring(&owner.slot, 1, 3) == 0);
-    CHECK(owner.slot.renderer_state == state);
+    CHECK_FALSE(RunBehavior(ring, owner.slot, 1, 3));
+    CHECK(owner.slot.state.As<effects::LiveRingState>() == &state);
   }
   SECTION("state expires without texture data and cleanup remains with owner") {
-    CHECK(ring(&owner.slot, 2, 0) == 1);
-    CHECK(ring(&owner.slot, 2, 0) == 0);
-    CHECK(state->age == 2);
-    CHECK(ring(&owner.slot, 4, 0) == 0);
-    CHECK(owner.slot.renderer_state == state);
+    CHECK(RunBehavior(ring, owner.slot, 2, 0));
+    CHECK_FALSE(RunBehavior(ring, owner.slot, 2, 0));
+    CHECK(state.age == 2);
+    CHECK_FALSE(RunBehavior(ring, owner.slot, 4, 0));
+    CHECK(owner.slot.state.As<effects::LiveRingState>() == &state);
   }
 }
 
-void CheckLiveRing(LiveRing ring) {
+void CheckLiveRing(std::string_view ring) {
   LiveEmission fixture;
   RingSlot owner;
   fixture.definitions.values[0].flags = rings::kRingEffectView;
-  REQUIRE(ring(&owner.slot, 1, 2) == 1);
-  REQUIRE(owner.slot.renderer_state != nullptr);
-  SECTION("checked current bindings") {
-    CheckLiveBindings(ring, fixture, owner);
+  REQUIRE(RunBehavior(ring, owner.slot, 1, 2));
+  const auto* state = owner.slot.state.As<effects::LiveRingState>();
+  REQUIRE(state != nullptr);
+  if (state == nullptr) {
+    return;
   }
-  SECTION("created-state lifetime") { CheckLiveLifecycle(ring, owner); }
+  SECTION("checked current bindings") {
+    CheckLiveBindings(ring, fixture, owner, *state);
+  }
+  SECTION("created-state lifetime") { CheckLiveLifecycle(ring, owner, *state); }
   owner.Release();
   CHECK(memory::GameHeap().Empty());
 }
@@ -324,56 +325,56 @@ TEST_CASE(
 
 TEST_CASE("F01920 Live PLG052 checks current bindings and owner cleanup",
           "[F01920][emitter-rings-live][effects]") {
-  CheckLiveRing(&rings::UpdateLivePlg052RepeatingRing);
+  CheckLiveRing("PLG052.RepeatingRing");
 }
 TEST_CASE("F01998 Live PLG077 checks current bindings and owner cleanup",
           "[F01998][emitter-rings-live][effects]") {
-  CheckLiveRing(&rings::UpdateLivePlg077RepeatingRing);
+  CheckLiveRing("PLG077.RepeatingRing");
 }
 TEST_CASE("F02209 Live PLG162 checks current bindings and owner cleanup",
           "[F02209][emitter-rings-live][effects]") {
-  CheckLiveRing(&rings::UpdateLivePlg162TransposedRing);
+  CheckLiveRing("PLG162.TransposedRing");
 }
 TEST_CASE("F02289 Live PLG236 checks current bindings and owner cleanup",
           "[F02289][emitter-rings-live][effects]") {
-  CheckLiveRing(&rings::UpdateLivePlg236TransposedRing);
+  CheckLiveRing("PLG236.TransposedRing");
 }
 TEST_CASE("F02323 Live PLG263 checks current bindings and owner cleanup",
           "[F02323][emitter-rings-live][effects]") {
-  CheckLiveRing(&rings::UpdateLivePlg263TransposedRing);
+  CheckLiveRing("PLG263.TransposedRing");
 }
 TEST_CASE("F02397 Live PLG300 checks current bindings and owner cleanup",
           "[F02397][emitter-rings-live][effects]") {
-  CheckLiveRing(&rings::UpdateLivePlg300RepeatingRing);
+  CheckLiveRing("PLG300.RepeatingRing");
 }
 TEST_CASE(
     "F02398 Live foreground PLG300 checks current bindings and owner cleanup",
     "[F02398][emitter-rings-live][effects]") {
-  CheckLiveRing(&rings::UpdateLivePlg300ForegroundRepeatingRing);
+  CheckLiveRing("PLG300.ForegroundRepeatingRing");
 }
 
 TEST_CASE("EFFPURGE dispatches all repeating ring lifecycles to their overlays",
           "[emitter-rings-live][effects]") {
   struct Binding {
     std::size_t entry;
-    LiveRing callback;
+    std::string_view behavior;
   };
   constexpr std::array kBindings{
-      Binding{13, &rings::UpdateLivePlg052RepeatingRing},
-      Binding{103, &rings::UpdateLivePlg077RepeatingRing},
-      Binding{108, &rings::UpdateLivePlg077RepeatingRing},
-      Binding{113, &rings::UpdateLivePlg077RepeatingRing},
-      Binding{118, &rings::UpdateLivePlg077RepeatingRing},
-      Binding{236, &rings::UpdateLivePlg162TransposedRing},
-      Binding{276, &rings::UpdateLivePlg236TransposedRing},
-      Binding{307, &rings::UpdateLivePlg263TransposedRing},
-      Binding{338, &rings::UpdateLivePlg300RepeatingRing},
-      Binding{339, &rings::UpdateLivePlg300ForegroundRepeatingRing}};
+      Binding{13, "PLG052.RepeatingRing"},
+      Binding{103, "PLG077.RepeatingRing"},
+      Binding{108, "PLG077.RepeatingRing"},
+      Binding{113, "PLG077.RepeatingRing"},
+      Binding{118, "PLG077.RepeatingRing"},
+      Binding{236, "PLG162.TransposedRing"},
+      Binding{276, "PLG236.TransposedRing"},
+      Binding{307, "PLG263.TransposedRing"},
+      Binding{338, "PLG300.RepeatingRing"},
+      Binding{339, "PLG300.ForegroundRepeatingRing"}};
   for (const auto& binding : kBindings) {
     DYNAMIC_SECTION("entry " << binding.entry) {
-      const auto callback = VS::Effects::kEffectEntryPoints[binding.entry];
-      REQUIRE(callback == binding.callback);
-      CheckLiveRing(callback);
+      REQUIRE(VS::Effects::kEffectEntryPoints[binding.entry] ==
+              binding.behavior);
+      CheckLiveRing(binding.behavior);
     }
   }
 }

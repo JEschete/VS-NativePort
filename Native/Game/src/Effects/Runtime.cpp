@@ -3,6 +3,7 @@
 #include "Effects/Runtime.hpp"
 
 #include "Content/DiscQueue.hpp"
+#include "Effects/Behaviors.hpp"
 #include "Effects/Particles.hpp"
 #include "Effects/TransformsLiveState.hpp"
 #include "Legacy/Psx.hpp"
@@ -12,9 +13,10 @@
 std::uint8_t VS::Effects::effectBufferIndex;
 
 // decomp: D_800EC324 (D_800EC324@BATTLE/BATTLE.PRG)
-// contents: module image, relocated (ModulePointers.cpp)
-VS::Effects::EffectRenderer
-    VS::Effects::scriptRenderers[VS::Effects::kScriptRenderers];
+// contents: the module image's bone trail entry, as its behavior
+constinit const VS::Effects::BehaviorId
+    VS::Effects::kScriptBehaviors[VS::Effects::kScriptRenderers] = {
+        VS::Effects::BehaviorId::Of(VS::Effects::kBoneTrailBehavior), {}};
 
 // decomp: D_800EC32C (D_800EC32C@BATTLE/BATTLE.PRG)
 // contents: module image (ModuleData.cpp)
@@ -105,7 +107,7 @@ VS::Effects::LiveEffectPackage* VS::Effects::package;
 
 // decomp: vs_battle_effectRenderers
 // (vs_battle_effectRenderers@BATTLE/BATTLE.PRG)
-VS::Effects::EffectRenderer
+VS::Effects::BehaviorId
     VS::Effects::effectRenderers[VS::Effects::kEffectRenderers];
 
 // decomp: D_800F56C8 (D_800F56C8@BATTLE/BATTLE.PRG)

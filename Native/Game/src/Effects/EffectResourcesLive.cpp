@@ -31,6 +31,8 @@
 #include "Core/Math/ScalarMath.hpp"
 #include "Core/Memory/HeapLive.hpp"
 #include "Core/Overlays.hpp"
+#include "Effects/BehaviorId.hpp"
+#include "Effects/Behaviors.hpp"
 #include "Effects/CurvesLive.hpp"
 #include "Effects/EffectResources.hpp"
 #include "Effects/EffectResourcesLiveState.hpp"
@@ -91,8 +93,6 @@ constexpr std::size_t kPackageRecords = 4;
 constexpr std::size_t kPurgeOverlaySlot = 3;
 // The owner tag of the overlay workspace and the effect texture pages.
 constexpr int kEffectOwnerTag = 2;
-// func_800F9800 calls each plugin entry with message 2 (update).
-constexpr unsigned int kPluginUpdateMessage = 2;
 
 std::uint64_t refusedCalls = 0;
 std::uint64_t walkReports = 0;
@@ -597,28 +597,59 @@ class LiveParticleForceHost final : public ParticleForceHost {
   }
 };
 
-[[nodiscard]] std::span<const EffectRenderer> EntryPoints() {
+[[nodiscard]] std::span<const std::string_view> EntryPoints() {
   return kEffectEntryPoints;
 }
 
-// EFFPURGE.BIN's entry points, called as updates.
+// EFFPURGE.BIN's entry points, called as updates. The original passed each
+// renderer a null slot, which a behavior cannot run on: every set entry is
+// refused and counts as 0.
 class LivePluginUpdateHost final : public PluginUpdateHost {
  public:
   std::size_t EntryCount() override { return EntryPoints().size(); }
 
   bool HasPluginEntry(std::size_t entry) override {
-    return EntryPoints()[entry] != nullptr;
+    return !EntryPoints()[entry].empty();
   }
 
   std::int32_t UpdatePlugin(std::size_t entry) override {
-    return EntryPoints()[entry](nullptr, kPluginUpdateMessage, 0);
+    if (ShouldReport(slotlessUpdates)) {
+      VS::Core::LogWarn("effects",
+                        "plugin update: behavior {} called without a renderer "
+                        "slot; refused ({} refusals)",
+                        EntryPoints()[entry], slotlessUpdates);
+    }
+    return 0;
   }
+
+ private:
+  static inline std::uint64_t slotlessUpdates = 0;
 };
+
+// The behavior entry point `entry` names; none for a null entry or a name
+// the catalog lacks (reported).
+[[nodiscard]] BehaviorId EntryBehavior(std::size_t entry) {
+  const std::string_view name = EntryPoints()[entry];
+  if (name.empty()) {
+    return {};
+  }
+  if (const std::optional<BehaviorId> behavior = FindBehavior(name)) {
+    return *behavior;
+  }
+  static std::uint64_t unknown = 0;
+  if (ShouldReport(unknown)) {
+    VS::Core::LogWarn("effects",
+                      "entry point {} names {}, which no behavior has; "
+                      "published as none ({} unresolved)",
+                      entry, name, unknown);
+  }
+  return {};
+}
 
 void PublishRenderers(const EffectRendererTable& renderers) {
   for (std::size_t i = 0; i < renderers.size(); ++i) {
     if (const std::optional<PluginEntry> entry = renderers.at(i)) {
-      effectRenderers[i] = EntryPoints()[static_cast<std::size_t>(*entry)];
+      effectRenderers[i] = EntryBehavior(static_cast<std::size_t>(*entry));
     }
   }
 }
@@ -873,8 +904,7 @@ void LiveBindEffectPackageBlocks(void* package) {
 }
 
 // decomp: EFFPURGE.BIN func_800F9800 (src/EFFECT/EFFPURGE.BIN/0.c:609)
-int LiveInvokeAllPluginUpdates(LiveRendererSlot* /*slot*/,
-                               unsigned int /*command*/, int /*packed*/) {
+int LiveInvokeAllPluginUpdates() {
   LivePluginUpdateHost host;
   return InvokeAllPluginUpdates(host).result;
 }

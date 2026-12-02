@@ -5,6 +5,7 @@
 #include <initializer_list>
 #include <map>
 #include <memory>
+#include <set>
 #include <span>
 #include <string>
 #include <string_view>
@@ -16,9 +17,12 @@
 
 #include "Battle/CombatActionSession.hpp"
 #include "Core/Memory/HeapLive.hpp"
+#include "Effects/BehaviorId.hpp"
+#include "Effects/Behaviors.hpp"
 #include "Effects/EffectInstances.hpp"
 #include "Effects/EffectInstancesLive.hpp"
 #include "Effects/EffectScriptLive.hpp"
+#include "Effects/PurgeTables.hpp"
 #include "Effects/Runtime.hpp"
 #include "Effects/SpawnRequest.hpp"
 #include "TestSupport/EffectProgramScope.hpp"
@@ -77,7 +81,7 @@ class FakeRenderers final : public fx::RendererChain {
   void SetFirst(Slot* slot) override { links.first = slot; }
   Slot* Next(Slot& slot) override { return links.next[&slot]; }
   void SetNext(Slot& slot, Slot* next) override { links.next[&slot] = next; }
-  Slot* NewSlot(fx::EffectRenderer /*renderer*/) override { return spare; }
+  Slot* NewSlot(fx::BehaviorId /*behavior*/) override { return spare; }
   void Run(Slot& slot, fx::RendererCommand command,
            std::int32_t parameters) override {
     const bool start = command == fx::RendererCommand::kStart;
@@ -176,24 +180,42 @@ std::vector<RendererCall>& RendererCalls() {
   return calls;
 }
 
-// Records its commands and keeps renderer state from its start.
-int RecordingRenderer(Slot* slot, unsigned int command, int parameters) {
-  RendererCalls().push_back({slot, command, parameters});
-  if (command == std::to_underlying(fx::RendererCommand::kStart)) {
-    slot->renderer_state = Memory::AllocateLiveFromHighEnd(16);
+struct RecordedState {
+  std::array<std::byte, 16> bytes;
+};
+
+// Records the command and keeps renderer state from the start.
+void Record(Slot& slot, fx::RendererCommand command, std::int32_t parameters) {
+  RendererCalls().push_back({&slot, std::to_underlying(command), parameters});
+  if (command == fx::RendererCommand::kStart) {
+    slot.state.Adopt(static_cast<RecordedState*>(
+        Memory::AllocateLiveFromHighEnd(sizeof(RecordedState))));
   }
-  return 1;
 }
 
-// Records its commands, keeps renderer state from its start and finishes on
-// its first update.
-int FinishingRenderer(Slot* slot, unsigned int command, int parameters) {
-  RendererCalls().push_back({slot, command, parameters});
-  if (command == std::to_underlying(fx::RendererCommand::kStart)) {
-    slot->renderer_state = Memory::AllocateLiveFromHighEnd(16);
-  }
-  return command == std::to_underlying(fx::RendererCommand::kUpdate) ? 0 : 1;
+bool RunRecording(Slot& slot, fx::RendererCommand command,
+                  std::int32_t parameters) {
+  Record(slot, command, parameters);
+  return true;
 }
+
+// Finishes on its first update.
+bool RunFinishing(Slot& slot, fx::RendererCommand command,
+                  std::int32_t parameters) {
+  Record(slot, command, parameters);
+  return command != fx::RendererCommand::kUpdate;
+}
+
+constexpr fx::EffectBehavior kRecordingBehavior{
+    "TEST.Recording",
+    fx::NativeBinding{&RunRecording},
+};
+constexpr fx::EffectBehavior kFinishingBehavior{
+    "TEST.Finishing",
+    fx::NativeBinding{&RunFinishing},
+};
+constexpr fx::BehaviorId kRecording = fx::BehaviorId::Of(kRecordingBehavior);
+constexpr fx::BehaviorId kFinishing = fx::BehaviorId::Of(kFinishingBehavior);
 
 // The game heap, the effect chains and the token pool's first word, restored
 // afterwards.
@@ -355,10 +377,9 @@ TEST_CASE("Renderer attach starts the newest slot with its parameters",
   std::array<Slot, 3> slots{};
   FakeRenderers renderers(slots, log);
   renderers.links.Link({0});
-  CHECK(fx::AttachEffectRenderer(renderers, &RecordingRenderer, 77) == nullptr);
+  CHECK(fx::AttachEffectRenderer(renderers, kRecording, 77) == nullptr);
   renderers.spare = &slots[1];
-  CHECK(fx::AttachEffectRenderer(renderers, &RecordingRenderer, 77) ==
-        &slots[1]);
+  CHECK(fx::AttachEffectRenderer(renderers, kRecording, 77) == &slots[1]);
   CHECK(renderers.links.Order() == std::vector<std::size_t>{1, 0});
   CHECK(log == Log{"start 1 77"});
 }
@@ -508,8 +529,8 @@ TEST_CASE("Live renderers start on attach and stop newest first at the end",
   LiveInstances live;
   Instance* instance = fx::LiveCreatePrimaryEffectInstance(live.Spawn(0));
   REQUIRE(instance != nullptr);
-  Slot* first = fx::LiveAttachEffectRenderer(instance, &RecordingRenderer, 11);
-  Slot* second = fx::LiveAttachEffectRenderer(instance, &RecordingRenderer, 22);
+  Slot* first = fx::LiveAttachEffectRenderer(instance, kRecording, 11);
+  Slot* second = fx::LiveAttachEffectRenderer(instance, kRecording, 22);
   REQUIRE(first != nullptr);
   REQUIRE(second != nullptr);
   CHECK((instance->context.renderer == second && second->next == first));
@@ -526,10 +547,9 @@ TEST_CASE("Live renderer updates detach each finished renderer, newest first",
   LiveInstances live;
   Instance* instance = fx::LiveCreatePrimaryEffectInstance(live.Spawn(0));
   REQUIRE(instance != nullptr);
-  Slot* oldest = fx::LiveAttachEffectRenderer(instance, &RecordingRenderer, 1);
-  Slot* finishing =
-      fx::LiveAttachEffectRenderer(instance, &FinishingRenderer, 2);
-  Slot* newest = fx::LiveAttachEffectRenderer(instance, &RecordingRenderer, 3);
+  Slot* oldest = fx::LiveAttachEffectRenderer(instance, kRecording, 1);
+  Slot* finishing = fx::LiveAttachEffectRenderer(instance, kFinishing, 2);
+  Slot* newest = fx::LiveAttachEffectRenderer(instance, kRecording, 3);
   REQUIRE((oldest != nullptr && finishing != nullptr && newest != nullptr));
   RendererCalls().clear();
   fx::LiveUpdateEffectRenderers(instance);
@@ -549,8 +569,8 @@ TEST_CASE("Live renderer detach refuses a slot its instance does not hold",
   Instance* holder = fx::LiveCreatePrimaryEffectInstance(live.Spawn(0));
   Instance* other = fx::LiveCreatePrimaryEffectInstance(live.Spawn(0));
   REQUIRE((holder != nullptr && other != nullptr));
-  Slot* slot = fx::LiveAttachEffectRenderer(holder, &RecordingRenderer, 0);
-  CHECK(fx::LiveAttachEffectRenderer(other, nullptr, 0) == nullptr);
+  Slot* slot = fx::LiveAttachEffectRenderer(holder, kRecording, 0);
+  CHECK(fx::LiveAttachEffectRenderer(other, fx::BehaviorId{}, 0) == nullptr);
   fx::LiveDetachEffectRenderer(other, slot);
   CHECK(holder->context.renderer == slot);
   fx::LiveDetachEffectRenderer(holder, slot);
@@ -574,5 +594,104 @@ TEST_CASE("Live secondary instances take known phases and return their token",
   fx::LiveDestroySecondaryEffectInstance(instance);
   CHECK(fx::secondaryInstances == nullptr);
   CHECK((fx::tokenBitmaps[0] & (1 << kToken)) == 0);
+  CHECK(Memory::GameHeap().Empty());
+}
+
+TEST_CASE("The behavior catalog resolves every behavior by its name",
+          "[effect-instances][effect-behaviors][issue-61]") {
+  const auto catalog = fx::BehaviorCatalog();
+  CHECK(catalog.size() == 199);
+  CHECK(std::ranges::is_sorted(catalog, {}, &fx::EffectBehavior::name));
+  for (const fx::EffectBehavior& behavior : catalog) {
+    INFO(behavior.name);
+    CHECK(behavior.Complete());
+    const fx::BehaviorId id = fx::BehaviorId::Of(behavior);
+    CHECK(fx::FindBehavior(behavior.name) == id);
+    CHECK(fx::BehaviorName(id) == behavior.name);
+  }
+}
+
+TEST_CASE("Every effect entry point names one catalog behavior",
+          "[effect-instances][effect-behaviors][issue-61]") {
+  std::size_t named = 0;
+  std::set<std::string_view> distinct;
+  for (const std::string_view name : fx::kEffectEntryPoints) {
+    if (name.empty()) {
+      continue;
+    }
+    INFO(name);
+    ++named;
+    distinct.insert(name);
+    CHECK(fx::FindBehavior(name).has_value());
+  }
+  CHECK(named == 314);
+  CHECK(distinct.size() == fx::BehaviorCatalog().size());
+}
+
+TEST_CASE("Effect scripts attach the bone trail or no behavior",
+          "[effect-instances][effect-behaviors][issue-61]") {
+  const fx::BehaviorId bone_trail = fx::BehaviorId::Of(fx::kBoneTrailBehavior);
+  CHECK(fx::FindBehavior("BATTLE.BoneTrail") == bone_trail);
+  CHECK(fx::kScriptBehaviors[0] == bone_trail);
+  CHECK_FALSE(fx::kScriptBehaviors[1].Valid());
+  CHECK_FALSE(fx::FindBehavior("PLG999.Ring").has_value());
+  CHECK_FALSE(fx::FindBehavior("").has_value());
+  CHECK(fx::BehaviorName(fx::BehaviorId{}).empty());
+}
+
+TEST_CASE("Behaviors refuse an invalid id, command or binding",
+          "[effect-instances][effect-behaviors][issue-61]") {
+  RendererCalls().clear();
+  Slot slot{};
+  CHECK_FALSE(
+      fx::RunBehavior(fx::BehaviorId{}, slot, fx::RendererCommand::kStart, 0));
+  for (const std::uint32_t command : {0U, 5U, 0xFFFFFFFFU}) {
+    // NOLINTNEXTLINE(clang-analyzer-optin.core.EnumCastOutOfRange)
+    CHECK_FALSE(fx::RunBehavior(kRecording, slot,
+                                static_cast<fx::RendererCommand>(command), 0));
+  }
+  constexpr fx::EffectBehavior kUnbound{"TEST.Unbound", fx::NativeBinding{}};
+  STATIC_REQUIRE_FALSE(kUnbound.Complete());
+  CHECK_FALSE(fx::RunBehavior(fx::BehaviorId::Of(kUnbound), slot,
+                              fx::RendererCommand::kUpdate, 0));
+  CHECK(RendererCalls().empty());
+  CHECK(fx::RunBehavior(kRecording, slot, fx::RendererCommand::kUpdate, 9));
+  CHECK(RendererCalls() == std::vector<RendererCall>{{&slot, 2, 9}});
+  CHECK(slot.state.Empty());
+}
+
+TEST_CASE("Renderer state is typed and freed once with its slot",
+          "[effect-instances][effect-behaviors][issue-61]") {
+  LiveInstances live;
+  Slot slot{};
+  slot.state.Release();
+  CHECK(slot.state.Empty());
+  auto* state = static_cast<RecordedState*>(
+      Memory::AllocateLiveFromHighEnd(sizeof(RecordedState)));
+  REQUIRE(state != nullptr);
+  slot.state.Adopt(state);
+  CHECK(slot.state.As<RecordedState>() == state);
+  CHECK(slot.state.As<RendererCall>() == nullptr);
+  CHECK(slot.state.Payload() == state);
+  slot.state.Release();
+  CHECK(slot.state.Empty());
+  CHECK(slot.state.As<RecordedState>() == nullptr);
+  CHECK(Memory::GameHeap().Empty());
+  slot.state.Release();
+  CHECK(Memory::GameHeap().Empty());
+}
+
+TEST_CASE("Forgotten or null renderer state is never freed",
+          "[effect-instances][effect-behaviors][issue-61]") {
+  LiveInstances live;
+  Slot slot{};
+  RecordedState owned{};
+  slot.state.Adopt(&owned);
+  slot.state.Forget();
+  CHECK(slot.state.Empty());
+  CHECK(Memory::GameHeap().Empty());
+  slot.state.Adopt<RecordedState>(nullptr);
+  CHECK(slot.state.As<RecordedState>() == nullptr);
+  slot.state.Release();
   CHECK(Memory::GameHeap().Empty());
 }

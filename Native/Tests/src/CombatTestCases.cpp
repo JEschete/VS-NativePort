@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <cstring>
 #include <iterator>
+#include <string_view>
 #include <type_traits>
 #include <utility>
 #include <vector>
@@ -47,10 +48,9 @@
 #include "Core/Memory/HeapLive.hpp"
 #include "Core/Random.hpp"
 #include "Core/RandomLive.hpp"
-#include "Effects/EffectResourcesLive.hpp"
+#include "Effects/Behaviors.hpp"
 #include "Effects/PurgeTables.hpp"
 #include "Effects/Runtime.hpp"
-#include "Effects/Templates/RingsLive.hpp"
 #include "Field/Interactions.hpp"
 #include "Input/Actions.hpp"
 #include "Input/Buttons.hpp"
@@ -1655,16 +1655,15 @@ TEST_CASE("Stat item effects bind plugin-local renderers, not EFFPURGE",
   const auto count = VS::Effects::kEffectEntryPointIndices
       [std::size(VS::Effects::kEffectEntryPointIndices) - 1];
   for (unsigned slot = 0; slot < count; ++slot) {
-    CAPTURE(slot);
-    CHECK(VS::Effects::kEffectEntryPoints[slot] !=
-          &VS::Effects::LiveInvokeAllPluginUpdates);
+    const std::string_view name = VS::Effects::kEffectEntryPoints[slot];
+    CAPTURE(slot, name);
+    CHECK((name.empty() || (name.starts_with("PLG") &&
+                            VS::Effects::FindBehavior(name).has_value())));
   }
   CHECK(VS::Effects::kEffectEntryPoints
-            [VS::Effects::kEffectEntryPointIndices[198]] ==
-        &VS::Effects::Templates::UpdateLivePlg198Ring);
+            [VS::Effects::kEffectEntryPointIndices[198]] == "PLG198.Ring");
   CHECK(VS::Effects::kEffectEntryPoints
-            [VS::Effects::kEffectEntryPointIndices[199]] ==
-        &VS::Effects::Templates::UpdateLivePlg198Ring);
+            [VS::Effects::kEffectEntryPointIndices[199]] == "PLG198.Ring");
 }
 
 TEST_CASE("Ability rewards use all original cumulative thresholds",

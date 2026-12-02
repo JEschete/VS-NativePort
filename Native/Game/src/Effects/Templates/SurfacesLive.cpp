@@ -3,114 +3,29 @@
 
 #include <algorithm>
 #include <array>
-#include <bit>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <span>
 #include <string_view>
-#include <type_traits>
-#include <utility>
 
-#include "Core/Gte.hpp"
-#include "Core/Log.hpp"
-#include "Core/Math/InterpolationLive.hpp"
-#include "Core/Math/MatrixLive.hpp"
 #include "Core/Math/ScalarMath.hpp"
-#include "Core/Memory/HeapLive.hpp"
 #include "Core/RandomLive.hpp"
-#include "Effects/CurvesLive.hpp"
-#include "Effects/Package.hpp"
-#include "Effects/PackageExtents.hpp"
-#include "Effects/ParticleEmitterLive.hpp"
-#include "Effects/ParticleTextureAnimationLive.hpp"
-#include "Effects/Particles.hpp"
-#include "Effects/Plugins/Plg061.hpp"
-#include "Effects/Plugins/Plg069.hpp"
-#include "Effects/Plugins/Plg077.hpp"
-#include "Effects/Plugins/Plg087.hpp"
-#include "Effects/Plugins/Plg128.hpp"
-#include "Effects/Plugins/Plg129.hpp"
-#include "Effects/Plugins/Plg137.hpp"
-#include "Effects/Plugins/Plg146.hpp"
-#include "Effects/Plugins/Plg150.hpp"
-#include "Effects/Plugins/Plg153.hpp"
-#include "Effects/Plugins/Plg154.hpp"
-#include "Effects/Plugins/Plg158.hpp"
-#include "Effects/Plugins/Plg166.hpp"
-#include "Effects/Plugins/Plg170.hpp"
-#include "Effects/Plugins/Plg260.hpp"
-#include "Effects/Plugins/Plg263.hpp"
-#include "Effects/Plugins/Plg272.hpp"
-#include "Effects/Plugins/Plg273.hpp"
-#include "Effects/Plugins/Plg297.hpp"
-#include "Effects/Plugins/Plg300.hpp"
-#include "Effects/Plugins/PluginData.hpp"
-#include "Effects/Runtime.hpp"
+#include "Effects/EffectInstances.hpp"
 #include "Effects/Templates/Grid.hpp"
 #include "Effects/Templates/Mesh10.hpp"
-#include "Effects/Templates/MirrorSurface.hpp"
 #include "Effects/Templates/RingCore.hpp"
-#include "Effects/Templates/RotatingSurface.hpp"
-#include "Effects/Templates/Surface.hpp"
 #include "Effects/Templates/SurfaceCore.hpp"
 #include "Effects/Templates/TemplateLiveState.hpp"
-#include "Effects/TransformsLiveState.hpp"
-#include "Legacy/Psx.hpp"
-#include "Render/Camera.hpp"
-#include "Render/Frame.hpp"
+#include "Effects/Templates/TemplateServicesLive.hpp"
 #include "Render/LegacyPackets.hpp"
-#include "Render/Render.hpp"
-#include "Render/SpritesLive.hpp"
-#include "Render/UiPacketsLive.hpp"
-#include "Render/UiPrimitives.hpp"
-
-using VS::Core::Gte::LoadV0;
-using VS::Core::Gte::MATRIX;
-using VS::Core::Gte::Rtps;
-using VS::Core::Gte::Rtv0Tr;
-using VS::Core::Gte::SetRotMatrix;
-using VS::Core::Gte::SetTransMatrix;
-using VS::Core::Gte::StoreLvnl;
-using VS::Core::Gte::StoreSxy2;
-using VS::Core::Gte::StoreSz3Otz;
-using VS::Core::Gte::SVECTOR;
-using VS::Core::Gte::VECTOR;
-
-using VS::Legacy::GpuHandle;
 
 namespace VS::Effects::Templates {
 namespace {
-namespace math = Core::Math;
-using math::Vec3;
+using Core::Math::Vec3;
 
-using InstanceTransforms = decltype(LiveEffectInstance::transforms);
-using TextureTables = decltype(LiveEffectPackage::texture_tables);
-constexpr std::size_t kTransformCount = std::tuple_size_v<InstanceTransforms>;
-constexpr std::size_t kTextureTableCount = std::tuple_size_v<TextureTables>;
-constexpr std::uint32_t kOrderingHighMask = ~kRingLinkMask;
 constexpr std::size_t kWordBytes = 4;
-// vectorRanges[] and pairRanges[] rows of a particle definition the
-// templates read.
-constexpr std::size_t kDirectionRange = 0;
-constexpr std::size_t kDirectionJitterRange = 1;
-constexpr std::size_t kForceMinRange = 2;
-constexpr std::size_t kForceMaxRange = 3;
-constexpr std::size_t kAccelerationMinRange = 4;
-constexpr std::size_t kAccelerationMaxRange = 5;
-constexpr std::size_t kAttractionJitterRange = 7;
-constexpr std::size_t kMassRange = 0;
-constexpr std::size_t kGravityRange = 1;
-constexpr std::size_t kSpeedRange = 2;
-constexpr std::size_t kGridOriginRange = 3;
-// The halfwords of a pair range holding the first and the second value's
-// start.
-constexpr std::size_t kFirstStart = 0;
-constexpr std::size_t kSecondStart = 2;
-// The second colour's curve ids: the minimum force range's start halfwords.
-constexpr std::size_t kSecondColorBlue = 4;
 
-static_assert(sizeof(LiveParticleDefinition) == kParticleDefinitionBytes);
 static_assert(sizeof(VS::Render::GridPacket) == kGridPacketWords * kWordBytes);
 static_assert(sizeof(VS::Render::Mesh10Packet) ==
               kMesh10PacketWords * kWordBytes);
@@ -120,427 +35,6 @@ static_assert(sizeof(VS::Render::MirrorSurfacePacket) ==
               kRingPacketWords * kWordBytes);
 static_assert(sizeof(VS::Render::RotatingSurfacePacket) ==
               kRingPacketWords * kWordBytes);
-static_assert(sizeof(plugins::SurfaceProfile) ==
-              kSurfaceProfilePoints * sizeof(SVECTOR));
-
-std::uint64_t refusedCurves = 0;
-std::uint64_t refusedTextures = 0;
-std::uint64_t droppedPrimitives = 0;
-
-// True on the 1st, 2nd, 4th, 8th... occurrence, to keep repeated
-// diagnostics readable.
-[[nodiscard]] bool ShouldReport(std::uint64_t& count) {
-  return std::has_single_bit(++count);
-}
-
-// The current package's definition `index`, or null when its recorded
-// definition block does not hold it.
-const LiveParticleDefinition* Definition(std::size_t index) {
-  if (VS::Effects::package == nullptr ||
-      VS::Effects::package->particle_definitions == nullptr ||
-      index >= LiveParticleDefinitionCount()) {
-    return nullptr;
-  }
-  return &VS::Effects::package->particle_definitions->Definitions()[index];
-}
-
-[[nodiscard]] Vec3 Wide(const VECTOR& value) {
-  return {static_cast<std::int32_t>(value.vx),
-          static_cast<std::int32_t>(value.vy),
-          static_cast<std::int32_t>(value.vz)};
-}
-
-[[nodiscard]] RingVectorRange VectorRange(
-    std::span<const std::int16_t, math::kVectorRangeHalfwords> ranges) {
-  return {math::RangePair(ranges, 0), math::RangePair(ranges, 1),
-          math::RangePair(ranges, 2)};
-}
-
-[[nodiscard]] std::array<math::ScalarSpan, 2> PlaneRange(
-    std::span<const std::int16_t, math::kPlaneRangeHalfwords> ranges) {
-  return {math::RangePair(ranges, 0), math::RangePair(ranges, 1)};
-}
-
-[[nodiscard]] SurfaceCurves TypedCurves(
-    const LiveParticleDefinition& definition) {
-  const std::span<const std::int16_t, math::kVectorRangeHalfwords> second =
-      definition.vector_ranges[kForceMinRange];
-  return {.position = definition.position_curve,
-          .extent = definition.extent_curve,
-          .inner_extent = definition.inner_extent_curve,
-          .direction = definition.direction_curve,
-          .direction_jitter = definition.direction_jitter_curve,
-          .speed = definition.speed_curve,
-          .force = definition.force_curve,
-          .acceleration = definition.acceleration_curve,
-          .attraction_jitter = definition.attraction_jitter_curve,
-          .mass = definition.mass_curve,
-          .gravity = definition.gravity_scale_curve,
-          .color = {definition.r_curve, definition.g_curve, definition.b_curve},
-          .second_color = {second[kFirstStart], second[kSecondStart],
-                           second[kSecondColorBlue]}};
-}
-
-[[nodiscard]] SurfaceDefinition TypedDefinition(
-    const LiveParticleDefinition& definition) {
-  const auto& vectors = definition.vector_ranges;
-  const auto& pairs = definition.pair_ranges;
-  const std::span<const std::int16_t, math::kPlaneRangeHalfwords> mass =
-      pairs[kMassRange];
-  const std::span<const std::int16_t, math::kPlaneRangeHalfwords> origin =
-      pairs[kGridOriginRange];
-  return {.flags = definition.flags,
-          .tick_event = definition.tick_event,
-          .texture_index = definition.texture_index,
-          .animation_id = definition.animation_id,
-          .transparency_curve =
-              static_cast<std::uint8_t>(definition.transparency_curve),
-          .ring_segments = definition.ring_segments,
-          .ring_positions = definition.ring_positions,
-          .curves = TypedCurves(definition),
-          .position = VectorRange(definition.position_range),
-          .extent = VectorRange(definition.extent_range),
-          .inner_extent = math::RangePair(definition.inner_extent_range, 0),
-          .direction = VectorRange(vectors[kDirectionRange]),
-          .direction_jitter = VectorRange(vectors[kDirectionJitterRange]),
-          .force_min = VectorRange(vectors[kForceMinRange]),
-          .force_max = VectorRange(vectors[kForceMaxRange]),
-          .acceleration_min = VectorRange(vectors[kAccelerationMinRange]),
-          .acceleration_max = VectorRange(vectors[kAccelerationMaxRange]),
-          .attraction_jitter = VectorRange(vectors[kAttractionJitterRange]),
-          .speed = PlaneRange(pairs[kSpeedRange]),
-          .mass = PlaneRange(mass),
-          .gravity = PlaneRange(pairs[kGravityRange]),
-          // The texture origin is the low byte of each halfword.
-          .grid_u = static_cast<std::uint8_t>(origin[kFirstStart]),
-          .grid_v = static_cast<std::uint8_t>(origin[kSecondStart]),
-          .grid_width = mass[kFirstStart],
-          .grid_height = mass[kSecondStart]};
-}
-
-// The services every template's host shares: the package, the scratch, the
-// GTE, the texture animation and the frame. `name` labels diagnostics.
-class LiveSurfaceServices {
- public:
-  explicit LiveSurfaceServices(std::string_view name) : name_(name) {}
-
-  [[nodiscard]] std::string_view Name() const { return name_; }
-  [[nodiscard]] std::optional<SurfaceDefinition> CreateDefinition(
-      std::uint8_t definition_index) const;
-  [[nodiscard]] std::span<const std::uint8_t> FactorCurve(
-      std::uint8_t curve) const;
-  [[nodiscard]] std::optional<SurfaceTickInputs> BeginTick(
-      std::uint8_t definition_index);
-  [[nodiscard]] std::int32_t SampleCurve(std::int32_t curve,
-                                         std::int32_t distance) const;
-  static void PublishScratch(const SurfaceScratch& values);
-  void BeginProjection(bool effect_view) const;
-  [[nodiscard]] static RingProjection Project(RingPoint point);
-  [[nodiscard]] std::optional<RingTexture> AdvanceTexture(
-      LiveParticleTextureAnimation& animation) const;
-  void Submit(std::span<const std::uint32_t> words, std::int32_t depth) const;
-  [[nodiscard]] Vec3 TransformByActor(RingPoint point) const;
-  void EmitParticleEvent(std::uint8_t event, Vec3 position) const;
-  // A cleared state record of `bytes`, or null with a diagnostic.
-  [[nodiscard]] void* AllocateState(std::size_t bytes) const;
-  void StartAnimation(LiveParticleTextureAnimation& animation,
-                      SurfaceAnimation source) const;
-
- private:
-  std::string_view name_;
-  const LiveParticleDefinition* definition_ = nullptr;
-  LiveEffectInstance* instance_ = nullptr;
-};
-
-std::optional<SurfaceDefinition> LiveSurfaceServices::CreateDefinition(
-    std::uint8_t definition_index) const {
-  const LiveParticleDefinition* definition = Definition(definition_index);
-  if (definition == nullptr) {
-    VS::Core::LogWarn(
-        "effects",
-        "{}: definition {} is outside the package's {} definitions; "
-        "{} refused",
-        name_, definition_index, LiveParticleDefinitionCount(), name_);
-    return std::nullopt;
-  }
-  return TypedDefinition(*definition);
-}
-
-// decomp: src/EFFECT/surfaces.h:69-90, mirroredSurfaces.h:69-90 and
-// src/EFFECT/rotatingSurfaces.h:78-99 (the row intensities). The original read
-// the transparency curve unchecked, from index 0 rather than the sampler's 1;
-// a curve the package lacks, or one without entries, leaves every row at
-// full intensity here.
-std::span<const std::uint8_t> LiveSurfaceServices::FactorCurve(
-    std::uint8_t curve) const {
-  const std::size_t bound = LiveEffectCurveCount();
-  if (curve >= bound || VS::Effects::package->curves[curve] == nullptr ||
-      VS::Effects::package->curve_block->Size(curve) == 0) {
-    VS::Core::LogWarn(
-        "effects",
-        "{}: transparency curve {} is outside the package's {} bound "
-        "curves or empty; rows drawn at full intensity",
-        name_, curve, bound);
-    return {};
-  }
-  return {VS::Effects::package->curves[curve],
-          VS::Effects::package->curve_block->Size(curve)};
-}
-
-std::optional<SurfaceTickInputs> LiveSurfaceServices::BeginTick(
-    std::uint8_t definition_index) {
-  instance_ = currentInstance;
-  if (instance_ == nullptr) {
-    VS::Core::LogWarn("effects", "{}: no current effect instance; {} stopped",
-                      name_, name_);
-    return std::nullopt;
-  }
-  definition_ = Definition(definition_index);
-  if (definition_ == nullptr) {
-    VS::Core::LogWarn(
-        "effects",
-        "{}: the current package no longer holds definition {}; {} "
-        "stopped",
-        name_, definition_index, name_);
-    return std::nullopt;
-  }
-  if (definition_->transform_index >= kTransformCount) {
-    VS::Core::LogWarn("effects",
-                      "{}: definition {} names transform {} of {}; {} stopped",
-                      name_, definition_index, definition_->transform_index,
-                      kTransformCount, name_);
-    return std::nullopt;
-  }
-  // The original stored the flags before sampling anything.
-  EmitterWorkspace().flags = definition_->flags;
-  const MATRIX& world =
-      instance_->transforms[definition_->transform_index].world;
-  // The effect origin (D_800F5310): the action request's focus point.
-  const SVECTOR& origin = actionRequest.position;
-  return SurfaceTickInputs{
-      .definition = TypedDefinition(*definition_),
-      .effect_origin = {origin.vx, origin.vy, origin.vz},
-      .actor_translation = {static_cast<std::int32_t>(world.t[0]),
-                            static_cast<std::int32_t>(world.t[1]),
-                            static_cast<std::int32_t>(world.t[2])},
-      .near_clip = VS::Render::nearClip};
-}
-
-// Curve 0 samples 0 without reading the package, as the original's sampler
-// does. A curve the package's recorded curve block lacks, one without
-// entries (the sampler's modulo divisor) or a negative id (the mesh's second
-// colour reads its ids from halfwords) samples 0 with a diagnostic.
-std::int32_t LiveSurfaceServices::SampleCurve(std::int32_t curve,
-                                              std::int32_t distance) const {
-  if (curve == 0) {
-    return 0;
-  }
-  const std::size_t bound = LiveEffectCurveCount();
-  if (curve < 0 || std::cmp_greater(curve, bound) ||
-      VS::Effects::package->curve_block->Size(curve - 1) == 0) {
-    if (ShouldReport(refusedCurves)) {
-      VS::Core::LogWarn(
-          "effects",
-          "{}: curve {} is outside the package's {} bound curves or "
-          "empty; sampled as 0 ({} refusals)",
-          name_, curve, bound, refusedCurves);
-    }
-    return 0;
-  }
-  // The promoted curve sampler (#276 row 38) through its Live entry.
-  return VS::Effects::LiveSampleEffectCurve(curve, distance);
-}
-
-void LiveSurfaceServices::PublishScratch(const SurfaceScratch& values) {
-  LiveParticleEmitterScratch& scratch = EmitterWorkspace();
-  scratch.flags = values.flags;
-  math::StoreVector(scratch.position, values.position);
-  math::StoreVector(scratch.extent, values.extent);
-  if (values.forces.has_value()) {
-    math::StoreVector(scratch.force_min, values.forces->force_min);
-    math::StoreVector(scratch.force_max, values.forces->force_max);
-    math::StoreVector(scratch.acceleration_min,
-                      values.forces->acceleration_min);
-    math::StoreVector(scratch.acceleration_max,
-                      values.forces->acceleration_max);
-  }
-  if (values.base_direction.has_value()) {
-    math::StoreVector(scratch.base_direction, *values.base_direction);
-  }
-  if (values.direction_jitter.has_value()) {
-    math::StoreVector(scratch.direction_jitter, *values.direction_jitter);
-  }
-  if (values.speed.has_value()) {
-    scratch.speed_range[0] = values.speed->x;
-    scratch.speed_range[1] = values.speed->y;
-  }
-  if (values.mass.has_value()) {
-    scratch.mass_range[0] = values.mass->x;
-    scratch.mass_range[1] = values.mass->y;
-  }
-  if (values.gravity.has_value()) {
-    scratch.gravity_scale_range[0] = values.gravity->x;
-    scratch.gravity_scale_range[1] = values.gravity->y;
-  }
-  if (values.attraction_jitter.has_value()) {
-    math::StoreVector(scratch.attraction_jitter, *values.attraction_jitter);
-  }
-  if (values.aim_angles.has_value()) {
-    scratch.vector.vx = values.aim_angles->x;
-    scratch.vector.vy = values.aim_angles->y;
-    scratch.vector.vz = values.aim_angles->z;
-  }
-  if (values.aim.has_value()) {
-    math::StoreTransform(scratch.aim_matrix, *values.aim);
-  }
-}
-
-void LiveSurfaceServices::BeginProjection(bool effect_view) const {
-  if (!effect_view) {
-    Render::LoadLiveFrameViewMatrix();
-    return;
-  }
-  const MATRIX& view = instance_->transforms[definition_->transform_index].view;
-  SetRotMatrix(&view);
-  SetTransMatrix(&view);
-}
-
-RingProjection LiveSurfaceServices::Project(RingPoint point) {
-  const SVECTOR vertex{point.x, point.y, point.z, 0};
-  LoadV0(&vertex);
-  Rtps();
-  VS::Core::Gte::Word screen = 0;
-  VS::Core::Gte::Word depth = 0;
-  StoreSxy2(&screen);
-  StoreSz3Otz(&depth);
-  return {.screen = static_cast<std::uint32_t>(screen),
-          .depth = static_cast<std::int32_t>(depth)};
-}
-
-// The original stepped the animation and indexed the frame's texture
-// unchecked; a texture table the package lacks, or a frame without texture
-// info, leaves this tick undrawn here.
-std::optional<RingTexture> LiveSurfaceServices::AdvanceTexture(
-    LiveParticleTextureAnimation& animation) const {
-  const std::size_t table = animation.texture_index;
-  const bool bound =
-      VS::Effects::package->textures != nullptr && table < kTextureTableCount &&
-      std::cmp_less(table, VS::Effects::package->texture_table_count) &&
-      VS::Effects::package->texture_tables[table] != nullptr;
-  if (bound) {
-    LiveAdvanceParticleTextureAnimation(&animation);
-  }
-  if (!bound || animation.texture_info == nullptr) {
-    if (ShouldReport(refusedTextures)) {
-      VS::Core::LogWarn(
-          "effects",
-          "{}: texture table {} of {} has no frame; drawn without "
-          "primitives ({} refusals)",
-          name_, table, VS::Effects::package->texture_table_count,
-          refusedTextures);
-    }
-    return std::nullopt;
-  }
-  const LivePackageTexture& texture =
-      VS::Effects::package->textures[animation.texture_info->first_texture];
-  return RingTexture{.clut = texture.clut,
-                     .tpage = texture.tpage,
-                     .u = texture.u,
-                     .v = texture.v,
-                     .w = texture.w,
-                     .h = texture.h};
-}
-
-// decomp: src/EFFECT/grids.h:237-257, src/EFFECT/meshes10.h:208-233,
-// src/EFFECT/surfaces.h:200-247, mirroredSurfaces.h:220-268 and
-// src/EFFECT/rotatingSurfaces.h:236-286 (addPrim at the primitive's depth). The
-// original wrote past the primitive buffer when it was full; a primitive
-// without room or outside the scene table is dropped here.
-void LiveSurfaceServices::Submit(std::span<const std::uint32_t> words,
-                                 std::int32_t depth) const {
-  std::uint32_t* const entry =
-      Render::LiveFrameOrderingEntry(Render::LiveOrderingBase::kScene, depth);
-  std::uint32_t* const packet =
-      entry != nullptr ? Render::ReserveLivePrimitiveWords(words.size())
-                       : nullptr;
-  if (packet == nullptr) {
-    if (ShouldReport(droppedPrimitives)) {
-      VS::Core::LogWarn(
-          "effects",
-          "{}: primitive at depth {} has no ordering entry or buffer "
-          "room; dropped ({} drops)",
-          name_, depth, droppedPrimitives);
-    }
-    return;
-  }
-  std::ranges::copy(words, packet);
-  packet[0] |= *entry & kRingLinkMask;
-  *entry = (*entry & kOrderingHighMask) | (GpuHandle(packet) & kRingLinkMask);
-  VS::Render::FrameScratchpad().primitive_cursor = packet + words.size();
-}
-
-// decomp: src/EFFECT/meshes10.h:236-248 (the tick event through the transform's
-// world matrix, by way of the scratch vector and aim point).
-Vec3 LiveSurfaceServices::TransformByActor(RingPoint point) const {
-  const MATRIX& world =
-      instance_->transforms[definition_->transform_index].world;
-  SetRotMatrix(&world);
-  SetTransMatrix(&world);
-  LiveParticleEmitterScratch& scratch = EmitterWorkspace();
-  scratch.vector.vx = point.x;
-  scratch.vector.vy = point.y;
-  scratch.vector.vz = point.z;
-  LoadV0(&scratch.vector);
-  Rtv0Tr();
-  StoreLvnl(&scratch.aim_point);
-  return Wide(scratch.aim_point);
-}
-
-void LiveSurfaceServices::EmitParticleEvent(std::uint8_t event,
-                                            Vec3 position) const {
-  const std::size_t bound = LiveParticleDefinitionCount();
-  if (event >= bound) {
-    VS::Core::LogWarn(
-        "effects",
-        "{}: tick event {} is outside the package's {} definitions; "
-        "event skipped",
-        name_, event, bound);
-    return;
-  }
-  // The original left the context's other fields as stack contents; they
-  // start cleared here.
-  LiveParticle context{};
-  math::StoreVector(context.motion.position, position);
-  // Cross-slice calls: retarget when those rows are promoted.
-  EmitLiveParticleEvent(instance_, event, 0, 0, &context);
-}
-
-void* LiveSurfaceServices::AllocateState(std::size_t bytes) const {
-  void* state = Core::Memory::AllocateLiveFromHighEnd(bytes);
-  if (state == nullptr) {
-    VS::Core::LogError("effects", "{}: heap exhausted for state", name_);
-  }
-  return state;
-}
-
-// decomp: src/EFFECT/meshes10.h:52-256, src/EFFECT/surfaces.h:91-93,
-// mirroredSurfaces.h:91-93 and src/EFFECT/rotatingSurfaces.h:100-102 (the
-// animation a create starts).
-void LiveSurfaceServices::StartAnimation(
-    LiveParticleTextureAnimation& animation, SurfaceAnimation source) const {
-  const int tables = VS::Effects::package->texture_table_count;
-  if (source.table >= tables ||
-      std::cmp_greater_equal(source.table, kTextureTableCount) ||
-      VS::Effects::package->texture_tables[source.table] == nullptr) {
-    VS::Core::LogDebug("effects",
-                       "{}: create names unbound texture table {} of {}", name_,
-                       source.table, tables);
-  }
-  // Clearing the record also cleared the texture animation, as
-  // func_800D6CCC did.
-  LiveInitializeParticleTextureAnimation(&animation, source.table,
-                                         source.program);
-}
 
 template <typename Live>
 concept AnimatedRecord = requires(Live& live) { live.texture; };
@@ -636,7 +130,7 @@ void StoreRecord(Live& live, const SheetState& state) {
 }
 
 // One template's host over its state (`Live`) in the slot; every
-// service is LiveSurfaceServices'.
+// service is LiveTemplateServices'.
 template <typename Record, typename Live>
 class LiveSurfaceHost final : public SurfaceRecordHost<Record> {
  public:
@@ -655,7 +149,7 @@ class LiveSurfaceHost final : public SurfaceRecordHost<Record> {
       return;
     }
     *live = Live{};
-    slot_.renderer_state = live;
+    slot_.state.Adopt(live);
     StoreState(state);
     if constexpr (AnimatedRecord<Live>) {
       if (animation.has_value()) {
@@ -699,13 +193,13 @@ class LiveSurfaceHost final : public SurfaceRecordHost<Record> {
     return VS::Core::NextBiosRand();
   }
   void PublishScratch(const SurfaceScratch& scratch) override {
-    LiveSurfaceServices::PublishScratch(scratch);
+    PublishSurfaceScratch(scratch);
   }
   void BeginProjection(bool effect_view) override {
     services_.BeginProjection(effect_view);
   }
   [[nodiscard]] RingProjection Project(RingPoint point) override {
-    return LiveSurfaceServices::Project(point);
+    return ProjectPoint(point);
   }
   [[nodiscard]] std::optional<RingTexture> AdvanceTexture() override {
     if constexpr (AnimatedRecord<Live>) {
@@ -728,514 +222,55 @@ class LiveSurfaceHost final : public SurfaceRecordHost<Record> {
   }
 
  private:
-  [[nodiscard]] Live* LiveState() const {
-    return static_cast<Live*>(slot_.renderer_state);
-  }
+  [[nodiscard]] Live* LiveState() const { return slot_.state.As<Live>(); }
 
   LiveRendererSlot& slot_;
-  LiveSurfaceServices services_;
+  LiveTemplateServices services_;
 };
 
 // Runs one renderer command of `instance` over the slot's `Live` state;
 // `inputs` (a profile or a model) go between the packed parameter and the
 // host.
 template <typename Record, typename Live, typename Instance, typename... Args>
-int RunSurfaceEntry(LiveRendererSlot* slot, unsigned int command, int packed,
-                    std::string_view name, Instance instance,
-                    const Args&... inputs) {
-  if (slot == nullptr) {
-    VS::Core::LogError("effects", "{}: renderer called without a slot; ignored",
-                       name);
-    return 0;
-  }
-  LiveSurfaceHost<Record, Live> host(*slot, name);
-  return instance(static_cast<SurfaceCommand>(command), packed, inputs..., host)
-             ? 1
-             : 0;
+bool RunSurfaceEntry(LiveRendererSlot& slot, SurfaceCommand command,
+                     std::int32_t packed, std::string_view name,
+                     Instance instance, const Args&... inputs) {
+  LiveSurfaceHost<Record, Live> host(slot, name);
+  return instance(command, packed, inputs..., host);
 }
+}  // namespace
 
-using SurfaceProfilePoints = std::array<RingPoint, kSurfaceProfilePoints>;
-
-// An overlay's profile table as points, row by row.
-[[nodiscard]] SurfaceProfilePoints ProfileOf(
-    const plugins::SurfaceProfile& rows) {
-  SurfaceProfilePoints profile{};
-  std::size_t next = 0;
-  for (const auto& row : rows) {
-    for (const SVECTOR& point : row) {
-      profile.at(next++) = {point.vx, point.vy, point.vz};
-    }
-  }
-  return profile;
-}
-
-// An overlay's mesh tables: each vertex's pad holds its colour, each face
-// its three vertices and then its three texture offsets.
-struct LiveMesh10Model {
-  std::array<Mesh10Vertex, kMesh10Vertices> vertices{};
-  std::array<Mesh10Face, kMesh10Faces> faces{};
-};
-
-[[nodiscard]] LiveMesh10Model ModelOf(
-    const plugins::Mesh10VertexTable& vertices,
-    const plugins::Mesh10FaceTable& faces) {
-  LiveMesh10Model model{};
-  std::size_t next = 0;
-  for (const SVECTOR& vertex : vertices) {
-    model.vertices.at(next++) = {
-        .point = {vertex.vx, vertex.vy, vertex.vz},
-        .color = static_cast<std::uint16_t>(vertex.pad)};
-  }
-  next = 0;
-  for (const auto& face : faces) {
-    const std::span<const std::uint8_t, plugins::kMesh10FaceBytes> bytes = face;
-    model.faces.at(next++) = {
-        .vertices = {bytes[0], bytes[1], bytes[2]},
-        .uvs = {bytes[kMesh10Corners], bytes[kMesh10Corners + 1],
-                bytes[kMesh10Corners + 2]}};
-  }
-  return model;
-}
-
-using GridInstance = bool (*)(SurfaceCommand, std::int32_t, GridHost&);
-using SheetInstance = bool (*)(SurfaceCommand, std::int32_t, SurfaceProfile,
-                               SheetHost&);
-using RotatingSurfaceInstance = bool (*)(SurfaceCommand, std::int32_t,
-                                         SheetHost&);
-using Mesh10Instance = bool (*)(SurfaceCommand, std::int32_t, Mesh10Model,
-                                Mesh10Host&);
-
-int RunGrid(LiveRendererSlot* slot, unsigned int command, int packed,
-            GridInstance instance) {
+bool RunGridBehavior(LiveRendererSlot& slot, SurfaceCommand command,
+                     std::int32_t packed, GridInstance instance) {
   return RunSurfaceEntry<GridState, LiveGridState>(slot, command, packed,
                                                    "grid", instance);
 }
 
-int RunSurface(LiveRendererSlot* slot, unsigned int command, int packed,
-               const SurfaceProfilePoints& profile, SheetInstance instance) {
+bool RunSurfaceBehavior(LiveRendererSlot& slot, SurfaceCommand command,
+                        std::int32_t packed, SurfaceProfile profile,
+                        SheetInstance instance) {
   return RunSurfaceEntry<SheetState, LiveSurfaceState>(
-      slot, command, packed, "surface", instance, SurfaceProfile(profile));
+      slot, command, packed, "surface", instance, profile);
 }
 
-int RunMirrorSurface(LiveRendererSlot* slot, unsigned int command, int packed,
-                     const SurfaceProfilePoints& profile,
-                     SheetInstance instance) {
+bool RunMirrorSurfaceBehavior(LiveRendererSlot& slot, SurfaceCommand command,
+                              std::int32_t packed, SurfaceProfile profile,
+                              SheetInstance instance) {
   return RunSurfaceEntry<SheetState, LiveMirrorSurfaceState>(
-      slot, command, packed, "mirrored surface", instance,
-      SurfaceProfile(profile));
+      slot, command, packed, "mirrored surface", instance, profile);
 }
 
-int RunRotatingSurface(LiveRendererSlot* slot, unsigned int command, int packed,
-                       RotatingSurfaceInstance instance) {
+bool RunRotatingSurfaceBehavior(LiveRendererSlot& slot, SurfaceCommand command,
+                                std::int32_t packed,
+                                RotatingSurfaceInstance instance) {
   return RunSurfaceEntry<SheetState, LiveRotatingSurfaceState>(
       slot, command, packed, "rotating surface", instance);
 }
 
-int RunMesh10(LiveRendererSlot* slot, unsigned int command, int packed,
-              const LiveMesh10Model& model, Mesh10Instance instance) {
-  return RunSurfaceEntry<Mesh10State, LiveMesh10State>(
-      slot, command, packed, "mesh", instance,
-      Mesh10Model{.vertices = model.vertices, .faces = model.faces});
-}
-}  // namespace
-
-// Each entry passes its overlay's profile or model to the instance in
-// Grid.cpp, Mesh10.cpp, Surface.cpp, MirrorSurface.cpp or
-// RotatingSurface.cpp, which carries the decomp provenance.
-int UpdateLivePlg049RotatingSurface(LiveRendererSlot* slot,
-                                    unsigned int command, int packed) {
-  return RunRotatingSurface(slot, command, packed, &Plg049::RotatingSurface);
-}
-
-int UpdateLivePlg053Grid(LiveRendererSlot* slot, unsigned int command,
-                         int packed) {
-  return RunGrid(slot, command, packed, &Plg053::Grid);
-}
-
-int UpdateLivePlg061Grid(LiveRendererSlot* slot, unsigned int command,
-                         int packed) {
-  return RunGrid(slot, command, packed, &Plg061::Grid);
-}
-
-int UpdateLivePlg061Surface(LiveRendererSlot* slot, unsigned int command,
-                            int packed) {
-  return RunSurface(slot, command, packed,
-                    ProfileOf(Effects::Plg061::surfaceVertices),
-                    &Plg061::Surface);
-}
-
-int UpdateLivePlg065RotatingSurface(LiveRendererSlot* slot,
-                                    unsigned int command, int packed) {
-  return RunRotatingSurface(slot, command, packed, &Plg065::RotatingSurface);
-}
-
-int UpdateLivePlg069Mesh10(LiveRendererSlot* slot, unsigned int command,
-                           int packed) {
-  return RunMesh10(
-      slot, command, packed,
-      ModelOf(Effects::Plg069::mesh10Vertices, Effects::Plg069::mesh10Faces),
-      &Plg069::Mesh10);
-}
-
-int UpdateLivePlg073Grid(LiveRendererSlot* slot, unsigned int command,
-                         int packed) {
-  return RunGrid(slot, command, packed, &Plg073::Grid);
-}
-
-int UpdateLivePlg073RotatingSurface(LiveRendererSlot* slot,
-                                    unsigned int command, int packed) {
-  return RunRotatingSurface(slot, command, packed, &Plg073::RotatingSurface);
-}
-
-int UpdateLivePlg077Grid(LiveRendererSlot* slot, unsigned int command,
-                         int packed) {
-  return RunGrid(slot, command, packed, &Plg077::Grid);
-}
-
-int UpdateLivePlg077Surface(LiveRendererSlot* slot, unsigned int command,
-                            int packed) {
-  return RunSurface(slot, command, packed,
-                    ProfileOf(Effects::Plg077::surfaceVertices),
-                    &Plg077::Surface);
-}
-
-int UpdateLivePlg077Mesh10(LiveRendererSlot* slot, unsigned int command,
-                           int packed) {
-  return RunMesh10(
-      slot, command, packed,
-      ModelOf(Effects::Plg077::mesh10Vertices, Effects::Plg077::mesh10Faces),
-      &Plg077::Mesh10);
-}
-
-int UpdateLivePlg081RotatingSurface(LiveRendererSlot* slot,
-                                    unsigned int command, int packed) {
-  return RunRotatingSurface(slot, command, packed, &Plg081::RotatingSurface);
-}
-
-int UpdateLivePlg082Grid(LiveRendererSlot* slot, unsigned int command,
-                         int packed) {
-  return RunGrid(slot, command, packed, &Plg082::Grid);
-}
-
-int UpdateLivePlg085Grid(LiveRendererSlot* slot, unsigned int command,
-                         int packed) {
-  return RunGrid(slot, command, packed, &Plg085::Grid);
-}
-
-int UpdateLivePlg086Grid(LiveRendererSlot* slot, unsigned int command,
-                         int packed) {
-  return RunGrid(slot, command, packed, &Plg086::Grid);
-}
-
-int UpdateLivePlg086RotatingSurface(LiveRendererSlot* slot,
-                                    unsigned int command, int packed) {
-  return RunRotatingSurface(slot, command, packed, &Plg086::RotatingSurface);
-}
-
-int UpdateLivePlg087Grid(LiveRendererSlot* slot, unsigned int command,
-                         int packed) {
-  return RunGrid(slot, command, packed, &Plg087::Grid);
-}
-
-int UpdateLivePlg087Surface(LiveRendererSlot* slot, unsigned int command,
-                            int packed) {
-  return RunSurface(slot, command, packed,
-                    ProfileOf(Effects::Plg087::surfaceVertices),
-                    &Plg087::Surface);
-}
-
-int UpdateLivePlg128Grid(LiveRendererSlot* slot, unsigned int command,
-                         int packed) {
-  return RunGrid(slot, command, packed, &Plg128::Grid);
-}
-
-int UpdateLivePlg128Surface(LiveRendererSlot* slot, unsigned int command,
-                            int packed) {
-  return RunSurface(slot, command, packed,
-                    ProfileOf(Effects::Plg128::surfaceVertices),
-                    &Plg128::Surface);
-}
-
-int UpdateLivePlg128Surface2(LiveRendererSlot* slot, unsigned int command,
-                             int packed) {
-  return RunSurface(slot, command, packed,
-                    ProfileOf(Effects::Plg128::surfaceVertices2),
-                    &Plg128::Surface2);
-}
-
-int UpdateLivePlg128RotatingSurface(LiveRendererSlot* slot,
-                                    unsigned int command, int packed) {
-  return RunRotatingSurface(slot, command, packed, &Plg128::RotatingSurface);
-}
-
-int UpdateLivePlg129Surface(LiveRendererSlot* slot, unsigned int command,
-                            int packed) {
-  return RunSurface(slot, command, packed,
-                    ProfileOf(Effects::Plg129::surfaceVertices),
-                    &Plg129::Surface);
-}
-
-int UpdateLivePlg129RotatingSurface(LiveRendererSlot* slot,
-                                    unsigned int command, int packed) {
-  return RunRotatingSurface(slot, command, packed, &Plg129::RotatingSurface);
-}
-
-int UpdateLivePlg129Mesh10(LiveRendererSlot* slot, unsigned int command,
-                           int packed) {
-  return RunMesh10(
-      slot, command, packed,
-      ModelOf(Effects::Plg129::mesh10Vertices, Effects::Plg129::mesh10Faces),
-      &Plg129::Mesh10);
-}
-
-int UpdateLivePlg137Grid(LiveRendererSlot* slot, unsigned int command,
-                         int packed) {
-  return RunGrid(slot, command, packed, &Plg137::Grid);
-}
-
-int UpdateLivePlg137Mesh10(LiveRendererSlot* slot, unsigned int command,
-                           int packed) {
-  return RunMesh10(
-      slot, command, packed,
-      ModelOf(Effects::Plg137::mesh10Vertices, Effects::Plg137::mesh10Faces),
-      &Plg137::Mesh10);
-}
-
-int UpdateLivePlg138Grid(LiveRendererSlot* slot, unsigned int command,
-                         int packed) {
-  return RunGrid(slot, command, packed, &Plg138::Grid);
-}
-
-int UpdateLivePlg138RotatingSurface(LiveRendererSlot* slot,
-                                    unsigned int command, int packed) {
-  return RunRotatingSurface(slot, command, packed, &Plg138::RotatingSurface);
-}
-
-int UpdateLivePlg139Grid(LiveRendererSlot* slot, unsigned int command,
-                         int packed) {
-  return RunGrid(slot, command, packed, &Plg139::Grid);
-}
-
-int UpdateLivePlg142Grid(LiveRendererSlot* slot, unsigned int command,
-                         int packed) {
-  return RunGrid(slot, command, packed, &Plg142::Grid);
-}
-
-int UpdateLivePlg142RotatingSurface(LiveRendererSlot* slot,
-                                    unsigned int command, int packed) {
-  return RunRotatingSurface(slot, command, packed, &Plg142::RotatingSurface);
-}
-
-int UpdateLivePlg146MirrorSurface(LiveRendererSlot* slot, unsigned int command,
-                                  int packed) {
-  return RunMirrorSurface(slot, command, packed,
-                          ProfileOf(Effects::Plg146::mirrorSurfaceVertices),
-                          &Plg146::MirrorSurface);
-}
-
-int UpdateLivePlg150Grid(LiveRendererSlot* slot, unsigned int command,
-                         int packed) {
-  return RunGrid(slot, command, packed, &Plg150::Grid);
-}
-
-int UpdateLivePlg150Surface(LiveRendererSlot* slot, unsigned int command,
-                            int packed) {
-  return RunSurface(slot, command, packed,
-                    ProfileOf(Effects::Plg150::surfaceVertices),
-                    &Plg150::Surface);
-}
-
-int UpdateLivePlg152Grid(LiveRendererSlot* slot, unsigned int command,
-                         int packed) {
-  return RunGrid(slot, command, packed, &Plg152::Grid);
-}
-
-int UpdateLivePlg153Mesh10(LiveRendererSlot* slot, unsigned int command,
-                           int packed) {
-  return RunMesh10(
-      slot, command, packed,
-      ModelOf(Effects::Plg153::mesh10Vertices, Effects::Plg153::mesh10Faces),
-      &Plg153::Mesh10);
-}
-
-int UpdateLivePlg154Mesh10(LiveRendererSlot* slot, unsigned int command,
-                           int packed) {
-  return RunMesh10(
-      slot, command, packed,
-      ModelOf(Effects::Plg154::mesh10Vertices, Effects::Plg154::mesh10Faces),
-      &Plg154::Mesh10);
-}
-
-int UpdateLivePlg156Grid(LiveRendererSlot* slot, unsigned int command,
-                         int packed) {
-  return RunGrid(slot, command, packed, &Plg156::Grid);
-}
-
-int UpdateLivePlg158Surface(LiveRendererSlot* slot, unsigned int command,
-                            int packed) {
-  return RunSurface(slot, command, packed,
-                    ProfileOf(Effects::Plg158::surfaceVertices),
-                    &Plg158::Surface);
-}
-
-int UpdateLivePlg158MirrorSurface(LiveRendererSlot* slot, unsigned int command,
-                                  int packed) {
-  return RunMirrorSurface(slot, command, packed,
-                          ProfileOf(Effects::Plg158::mirrorSurfaceVertices),
-                          &Plg158::MirrorSurface);
-}
-
-int UpdateLivePlg158RotatingSurface(LiveRendererSlot* slot,
-                                    unsigned int command, int packed) {
-  return RunRotatingSurface(slot, command, packed, &Plg158::RotatingSurface);
-}
-
-int UpdateLivePlg161Grid(LiveRendererSlot* slot, unsigned int command,
-                         int packed) {
-  return RunGrid(slot, command, packed, &Plg161::Grid);
-}
-
-int UpdateLivePlg161RotatingSurface(LiveRendererSlot* slot,
-                                    unsigned int command, int packed) {
-  return RunRotatingSurface(slot, command, packed, &Plg161::RotatingSurface);
-}
-
-int UpdateLivePlg162RotatingSurface(LiveRendererSlot* slot,
-                                    unsigned int command, int packed) {
-  return RunRotatingSurface(slot, command, packed, &Plg162::RotatingSurface);
-}
-
-int UpdateLivePlg165Grid(LiveRendererSlot* slot, unsigned int command,
-                         int packed) {
-  return RunGrid(slot, command, packed, &Plg165::Grid);
-}
-
-int UpdateLivePlg165RotatingSurface(LiveRendererSlot* slot,
-                                    unsigned int command, int packed) {
-  return RunRotatingSurface(slot, command, packed, &Plg165::RotatingSurface);
-}
-
-int UpdateLivePlg166MirrorSurface(LiveRendererSlot* slot, unsigned int command,
-                                  int packed) {
-  return RunMirrorSurface(slot, command, packed,
-                          ProfileOf(Effects::Plg166::mirrorSurfaceVertices),
-                          &Plg166::MirrorSurface);
-}
-
-int UpdateLivePlg166RotatingSurface(LiveRendererSlot* slot,
-                                    unsigned int command, int packed) {
-  return RunRotatingSurface(slot, command, packed, &Plg166::RotatingSurface);
-}
-
-int UpdateLivePlg167RotatingSurface(LiveRendererSlot* slot,
-                                    unsigned int command, int packed) {
-  return RunRotatingSurface(slot, command, packed, &Plg167::RotatingSurface);
-}
-
-int UpdateLivePlg168Grid(LiveRendererSlot* slot, unsigned int command,
-                         int packed) {
-  return RunGrid(slot, command, packed, &Plg168::Grid);
-}
-
-int UpdateLivePlg170Grid(LiveRendererSlot* slot, unsigned int command,
-                         int packed) {
-  return RunGrid(slot, command, packed, &Plg170::Grid);
-}
-
-int UpdateLivePlg170Surface(LiveRendererSlot* slot, unsigned int command,
-                            int packed) {
-  return RunSurface(slot, command, packed,
-                    ProfileOf(Effects::Plg170::surfaceVertices),
-                    &Plg170::Surface);
-}
-
-int UpdateLivePlg170MirrorSurface(LiveRendererSlot* slot, unsigned int command,
-                                  int packed) {
-  return RunMirrorSurface(slot, command, packed,
-                          ProfileOf(Effects::Plg170::mirrorSurfaceVertices),
-                          &Plg170::MirrorSurface);
-}
-
-int UpdateLivePlg170RotatingSurface(LiveRendererSlot* slot,
-                                    unsigned int command, int packed) {
-  return RunRotatingSurface(slot, command, packed, &Plg170::RotatingSurface);
-}
-
-int UpdateLivePlg236RotatingSurface(LiveRendererSlot* slot,
-                                    unsigned int command, int packed) {
-  return RunRotatingSurface(slot, command, packed, &Plg236::RotatingSurface);
-}
-
-int UpdateLivePlg242Grid(LiveRendererSlot* slot, unsigned int command,
-                         int packed) {
-  return RunGrid(slot, command, packed, &Plg242::Grid);
-}
-
-int UpdateLivePlg246RotatingSurface(LiveRendererSlot* slot,
-                                    unsigned int command, int packed) {
-  return RunRotatingSurface(slot, command, packed, &Plg246::RotatingSurface);
-}
-
-int UpdateLivePlg250RotatingSurface(LiveRendererSlot* slot,
-                                    unsigned int command, int packed) {
-  return RunRotatingSurface(slot, command, packed, &Plg250::RotatingSurface);
-}
-
-int UpdateLivePlg260Mesh10(LiveRendererSlot* slot, unsigned int command,
-                           int packed) {
-  return RunMesh10(
-      slot, command, packed,
-      ModelOf(Effects::Plg260::mesh10Vertices, Effects::Plg260::mesh10Faces),
-      &Plg260::Mesh10);
-}
-
-int UpdateLivePlg263Surface(LiveRendererSlot* slot, unsigned int command,
-                            int packed) {
-  return RunSurface(slot, command, packed,
-                    ProfileOf(Effects::Plg263::surfaceVertices),
-                    &Plg263::Surface);
-}
-
-int UpdateLivePlg272Grid(LiveRendererSlot* slot, unsigned int command,
-                         int packed) {
-  return RunGrid(slot, command, packed, &Plg272::Grid);
-}
-
-int UpdateLivePlg272Surface(LiveRendererSlot* slot, unsigned int command,
-                            int packed) {
-  return RunSurface(slot, command, packed,
-                    ProfileOf(Effects::Plg272::surfaceVertices),
-                    &Plg272::Surface);
-}
-
-int UpdateLivePlg273MirrorSurface(LiveRendererSlot* slot, unsigned int command,
-                                  int packed) {
-  return RunMirrorSurface(slot, command, packed,
-                          ProfileOf(Effects::Plg273::mirrorSurfaceVertices),
-                          &Plg273::MirrorSurface);
-}
-
-int UpdateLivePlg291Grid(LiveRendererSlot* slot, unsigned int command,
-                         int packed) {
-  return RunGrid(slot, command, packed, &Plg291::Grid);
-}
-
-int UpdateLivePlg297Grid(LiveRendererSlot* slot, unsigned int command,
-                         int packed) {
-  return RunGrid(slot, command, packed, &Plg297::Grid);
-}
-
-int UpdateLivePlg297MirrorSurface(LiveRendererSlot* slot, unsigned int command,
-                                  int packed) {
-  return RunMirrorSurface(slot, command, packed,
-                          ProfileOf(Effects::Plg297::mirrorSurfaceVertices),
-                          &Plg297::MirrorSurface);
-}
-
-int UpdateLivePlg300MirrorSurface(LiveRendererSlot* slot, unsigned int command,
-                                  int packed) {
-  return RunMirrorSurface(slot, command, packed,
-                          ProfileOf(Effects::Plg300::mirrorSurfaceVertices),
-                          &Plg300::MirrorSurface);
+bool RunMesh10Behavior(LiveRendererSlot& slot, SurfaceCommand command,
+                       std::int32_t packed, Mesh10Model model,
+                       Mesh10Instance instance) {
+  return RunSurfaceEntry<Mesh10State, LiveMesh10State>(slot, command, packed,
+                                                       "mesh", instance, model);
 }
 }  // namespace VS::Effects::Templates

@@ -1,15 +1,15 @@
 #pragma once
 // EFFPURGE.BIN's purge tables (src/EFFECT/EFFPURGE.BIN/0.c): for each effect,
 // the CLUT (FBC), texture page (FBT), package and plugin files it loads and
-// its renderer entry points. PurgeTables.cpp defines them;
+// its renderer entry points, by behavior name. PurgeTables.cpp defines them;
 // LiveEffectPurgeTables (EffectResourcesLive.hpp) views them as
 // EffectPurgeTables.
 
 #include <cstddef>
 #include <cstdint>
+#include <string_view>
 
 #include "Effects/EffectResources.hpp"
-#include "Effects/Runtime.hpp"
 
 namespace VS::Effects {
 // kFbcClutRows, kFbcFiles, kFbcSlots, kFbtCounts, kPackageFiles and
@@ -20,7 +20,7 @@ inline constexpr std::size_t kTextureFileCount = 755;
 inline constexpr std::size_t kTextureSlotCount = 756;
 // kPluginFiles: effects past it have no plugin.
 inline constexpr std::size_t kPluginFileCount = 302;
-// kEffectEntryPoints: 343 entries, 314 of them set.
+// kEffectEntryPoints: 343 entries, 314 of them naming a behavior.
 inline constexpr std::size_t kEntryPointCount = 343;
 
 // decomp: fbcClutRows (src/EFFECT/EFFPURGE.BIN/0.c:125): the CLUT rows of
@@ -30,7 +30,7 @@ extern const std::uint8_t kFbcClutRows[kEffectCount];
 // effect's first entry point; the next effect's ends it.
 extern const std::uint16_t kEffectEntryPointIndices[kEffectCount];
 // decomp: effectEntryPoints (src/EFFECT/EFFPURGE.BIN/0.c:459).
-extern const EffectRenderer kEffectEntryPoints[kEntryPointCount];
+extern const std::string_view kEffectEntryPoints[kEntryPointCount];
 // decomp: fbcFiles (src/EFFECT/EFFPURGE.BIN/0.c:160).
 extern const EffectFileExtent kFbcFiles[kEffectCount];
 // decomp: fbcSlots (src/EFFECT/EFFPURGE.BIN/0.c:141).

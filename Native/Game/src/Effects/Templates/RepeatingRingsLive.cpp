@@ -12,14 +12,8 @@
 #include "Effects/Package.hpp"
 #include "Effects/PackageExtents.hpp"
 #include "Effects/Particles.hpp"
-#include "Effects/Plugins/Plg077.hpp"
-#include "Effects/Plugins/Plg162.hpp"
-#include "Effects/Plugins/Plg236.hpp"
-#include "Effects/Plugins/Plg263.hpp"
-#include "Effects/Plugins/Plg300.hpp"
-#include "Effects/Plugins/PluginData.hpp"
 #include "Effects/Runtime.hpp"
-#include "Effects/Templates/RepeatingRings.hpp"
+#include "Effects/Templates/RingsLive.hpp"
 #include "Effects/Templates/TemplateLiveState.hpp"
 #include "Effects/TransformsLiveState.hpp"
 #include "Legacy/Psx.hpp"
@@ -69,26 +63,21 @@ std::uint64_t refusedRings = 0;
   return true;
 }
 
-[[nodiscard]] bool Ready(const LiveRendererSlot* slot, RingCommand command,
+[[nodiscard]] bool Ready(const LiveRendererSlot& slot, RingCommand command,
                          std::int32_t packed) {
-  if (slot == nullptr) return Refuse("missing renderer slot");
-  if (command == RingCommand::kStop ||
-      (command != RingCommand::kCreate && command != RingCommand::kTick &&
-       command != RingCommand::kExpire)) {
-    return true;
-  }
+  if (command == RingCommand::kStop) return true;
+  const LiveRingState* state = slot.state.As<LiveRingState>();
   if (command == RingCommand::kCreate) {
-    if (slot->renderer_state != nullptr) {
+    if (!slot.state.Empty()) {
       return Refuse("create requires an empty renderer slot");
     }
-  } else if (slot->renderer_state == nullptr) {
+  } else if (state == nullptr) {
     return Refuse("tick or expire without a created state");
   }
   if (command == RingCommand::kExpire) return true;
-  const auto index =
-      command == RingCommand::kCreate
-          ? PlanRing(packed).definition_index
-          : static_cast<const LiveRingState*>(slot->renderer_state)->effect;
+  const auto index = command == RingCommand::kCreate
+                         ? PlanRing(packed).definition_index
+                         : state->effect;
   if (VS::Effects::package == nullptr ||
       VS::Effects::package->particle_definitions == nullptr ||
       index >= LiveParticleDefinitionCount()) {
@@ -99,77 +88,17 @@ std::uint64_t refusedRings = 0;
              VS::Effects::package->particle_definitions->Definitions()[index]);
 }
 
-[[nodiscard]] std::array<RingPaletteEntry, kRingPaletteEntries> Palette(
-    const plugins::RingPaletteBytes& live) {
-  std::array<RingPaletteEntry, kRingPaletteEntries> palette{};
-  for (std::size_t index = 0; index < palette.size(); ++index) {
-    palette.at(index).rows = {live[index][0], live[index][1], live[index][2]};
-  }
-  return palette;
-}
-
-int Run(LiveRendererSlot* slot, unsigned int command, int packed,
-        const plugins::RingPaletteBytes& palette, LiveRingInstance instance) {
-  const auto operation = static_cast<RingCommand>(command);
-  if (!Ready(slot, operation, packed)) return 0;
-  const auto alive =
-      RunLiveRing(slot, command, packed, Palette(palette), instance);
-  if (operation == RingCommand::kCreate && slot->renderer_state == nullptr) {
-    static_cast<void>(Refuse("state allocation did not create a ring"));
-    return 0;
-  }
-  return alive;
-}
 }  // namespace
 
-// F01920, PLG052.BIN func_800F9800, src/EFFECT/PLG052.BIN/0.c:3 INCLUDE_ASM.
-// The original 800FA770 palette equals PLG077's 800FD9B8 palette byte for
-// byte; only its native data binding is shared, not the original verification.
-int UpdateLivePlg052RepeatingRing(LiveRendererSlot* slot, unsigned int command,
-                                  int packed) {
-  return Run(slot, command, packed, Effects::Plg077::ringColorFactors,
-             &Plg052::RepeatingRing);
-}
-
-// F01998, PLG077.BIN func_800FA324, src/EFFECT/PLG077.BIN/18.c:37.
-int UpdateLivePlg077RepeatingRing(LiveRendererSlot* slot, unsigned int command,
-                                  int packed) {
-  return Run(slot, command, packed, Effects::Plg077::ringColorFactors,
-             &Plg077::RepeatingRing);
-}
-
-// F02209, PLG162.BIN func_800F9800, src/EFFECT/PLG162.BIN/0.c:32.
-int UpdateLivePlg162TransposedRing(LiveRendererSlot* slot, unsigned int command,
-                                   int packed) {
-  return Run(slot, command, packed, Effects::Plg162::ringColorFactors,
-             &Plg162::TransposedRing);
-}
-
-// F02289, PLG236.BIN func_800FB62C, src/EFFECT/PLG236.BIN/0.c:41.
-int UpdateLivePlg236TransposedRing(LiveRendererSlot* slot, unsigned int command,
-                                   int packed) {
-  return Run(slot, command, packed, Effects::Plg236::ringColorFactors,
-             &Plg236::TransposedRing);
-}
-
-// F02323, PLG263.BIN func_800FB0CC, src/EFFECT/PLG263.BIN/110.c:40.
-int UpdateLivePlg263TransposedRing(LiveRendererSlot* slot, unsigned int command,
-                                   int packed) {
-  return Run(slot, command, packed, Effects::Plg263::ringColorFactors2,
-             &Plg263::TransposedRing);
-}
-
-// F02397, PLG300.BIN func_800FC228, src/EFFECT/PLG300.BIN/110.c:48.
-int UpdateLivePlg300RepeatingRing(LiveRendererSlot* slot, unsigned int command,
-                                  int packed) {
-  return Run(slot, command, packed, Effects::Plg300::ringColorFactors,
-             &Plg300::RepeatingRing);
-}
-
-// F02398, PLG300.BIN func_800FD198, src/EFFECT/PLG300.BIN/110.c:355.
-int UpdateLivePlg300ForegroundRepeatingRing(LiveRendererSlot* slot,
-                                            unsigned int command, int packed) {
-  return Run(slot, command, packed, Effects::Plg300::ringColorFactors2,
-             &Plg300::ForegroundRepeatingRing);
+bool RunRepeatingRingBehavior(LiveRendererSlot& slot, RingCommand command,
+                              std::int32_t packed,
+                              std::span<const RingPaletteEntry> palette,
+                              RingInstance instance) {
+  if (!Ready(slot, command, packed)) return false;
+  const bool alive = RunRingBehavior(slot, command, packed, palette, instance);
+  if (command == RingCommand::kCreate && slot.state.Empty()) {
+    return Refuse("state allocation did not create a ring");
+  }
+  return alive;
 }
 }  // namespace VS::Effects::Templates

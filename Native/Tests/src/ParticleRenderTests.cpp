@@ -8,6 +8,7 @@
 #include <span>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -20,6 +21,7 @@
 #include "Core/Memory/HeapLive.hpp"
 #include "Core/Random.hpp"
 #include "Core/RandomLive.hpp"
+#include "Effects/Behaviors.hpp"
 #include "Effects/EffectInstancesLive.hpp"
 #include "Effects/EffectResourcesLive.hpp"
 #include "Effects/EffectScriptLive.hpp"
@@ -60,6 +62,7 @@
 #include "Render/PageSpace.hpp"
 #include "Render/Render.hpp"
 #include "Render/UiPrimitives.hpp"
+#include "TestSupport/EffectBehaviors.hpp"
 #include "nlohmann/json.hpp"
 
 using VS::Core::Gte::CVECTOR;
@@ -73,6 +76,8 @@ using VS::Legacy::DrawPrim;
 using VS::Legacy::GpuHandle;
 using VS::Legacy::nextPrim;
 using VS::Legacy::POLY_GT4;
+using VS::test_support::RunBehavior;
+using VS::test_support::SlotState;
 
 namespace {
 struct EffectTraceScope {
@@ -661,21 +666,22 @@ TEST_CASE("Textured ribbon dispatchers allocate and initialize native textures",
   VS::Effects::LiveRendererSlot renderer{};
   fixture.package.texture_table_count = 1;
   fixture.package.animation_count = 1;
-  const auto dispatch =
-      GENERATE(&VS::Effects::Templates::UpdateLivePlg045ParticleDispatch,
-               &VS::Effects::Templates::UpdateLivePlg265ParticleDispatch2);
-  REQUIRE(dispatch(&renderer, 1, 30) == 1);
-  REQUIRE(renderer.renderer_state != nullptr);
-  const auto capacity = DispatchHeap::Capacity(renderer.renderer_state);
+  const std::string_view dispatch =
+      GENERATE("PLG045.ParticleDispatch", "PLG265.ParticleDispatch2");
+  REQUIRE(RunBehavior(dispatch, renderer, 1, 30));
+  auto* state = renderer.state.As<VS::Effects::LiveParticleQuadSet>();
+  REQUIRE(state != nullptr);
+  if (state == nullptr) {
+    return;
+  }
+  const auto capacity = DispatchHeap::Capacity(state);
   CHECK(capacity >= sizeof(VS::Effects::LiveParticleQuadSet));
-  auto* state =
-      static_cast<VS::Effects::LiveParticleQuadSet*>(renderer.renderer_state);
   DispatchHeap::CheckPrefix(*state);
   if (capacity >= sizeof(VS::Effects::LiveParticleQuadSet)) {
     fixture.CheckTexture(*state);
   }
-  CHECK(dispatch(&renderer, 4, 0) == 0);
-  VS::Core::Memory::FreeLiveFromHighEnd(renderer.renderer_state);
+  CHECK_FALSE(RunBehavior(dispatch, renderer, 4, 0));
+  renderer.state.Release();
   CHECK(VS::Core::Memory::GameHeap().Empty());
 }
 
@@ -685,31 +691,30 @@ TEST_CASE("Untextured line dispatchers retain only the complete native prefix",
   const RecordedDefinitions recorded{fixture};
   DispatchHeap heap;
   VS::Effects::LiveRendererSlot renderer{};
-  const auto dispatch =
-      &VS::Effects::Templates::UpdateLivePlg265ParticleDispatch;
-  REQUIRE(dispatch(&renderer, 1, 30) == 1);
+  constexpr std::string_view kDispatch = "PLG265.ParticleDispatch";
+  REQUIRE(RunBehavior(kDispatch, renderer, 1, 30));
   const auto prefix =
       offsetof(VS::Effects::LiveParticleQuadSet, texture_animation);
   constexpr auto kUnit = VS::Core::Memory::kHeapUnitBytes;
   const auto rounded = (prefix + kUnit - 1) / kUnit * kUnit;
-  CHECK(DispatchHeap::Capacity(renderer.renderer_state) == rounded);
-  const auto* state =
-      static_cast<VS::Effects::LiveParticleQuadSet*>(renderer.renderer_state);
+  CHECK(DispatchHeap::Capacity(renderer.state.Payload()) == rounded);
+  const auto* state = renderer.state.As<VS::Effects::LiveParticleQuadSet>();
+  REQUIRE(state != nullptr);
+  if (state == nullptr) {
+    return;
+  }
   DispatchHeap::CheckPrefix(*state);
   CHECK(state->cooldown == 0);
-  CHECK(dispatch(&renderer, 4, 0) == 0);
-  VS::Core::Memory::FreeLiveFromHighEnd(renderer.renderer_state);
+  CHECK_FALSE(RunBehavior(kDispatch, renderer, 4, 0));
+  renderer.state.Release();
   CHECK(VS::Core::Memory::GameHeap().Empty());
 }
 
 namespace {
-using LiveParticleDispatch = int (*)(VS::Effects::LiveRendererSlot*,
-                                     unsigned int, int);
-
 // A particle-set entry, the GPU words and code of each segment it draws and
 // the overlay global its origin steps.
 struct LiveParticleCase {
-  LiveParticleDispatch dispatch;
+  std::string_view dispatch;
   std::size_t words;
   std::uint32_t code;
   int* counter;
@@ -741,10 +746,14 @@ void PrepareLiveCornerSet(EmissionFixture& fixture) {
   definition.vector_ranges[6][4] = definition.vector_ranges[6][5] = 1024;
 }
 
-// The first segment's packet opens with its draw-mode word, carries the
-// set's grey and the segment's GPU code, and closes with the reset word.
+// The set's first segment was linked at the scene table's head: its packet
+// opens with its draw-mode word, carries the set's grey and the segment's GPU
+// code, and closes with the reset word, and the primitive cursor stands past
+// all eight segments.
 void CheckLiveSegmentPacket(const std::uint32_t* packet,
                             const LiveParticleCase& live) {
+  CHECK(VS::Render::FrameScratchpad().primitive_cursor ==
+        packet + (8 * live.words));
   CHECK(packet[1] >> 24 == 0xE1);
   CHECK(packet[2] == ((live.code << 24) | 0x808080));
   CHECK(packet[live.words - 1] == 0xE1000200);
@@ -753,16 +762,13 @@ void CheckLiveSegmentPacket(const std::uint32_t* packet,
 
 TEST_CASE("Live particle ticks link every ribbon segment into the scene table",
           "[effects][particle-dispatch][effects-particles]") {
-  const auto live = GENERATE(
-      LiveParticleCase{
-          &VS::Effects::Templates::UpdateLivePlg045ParticleDispatch, 15, 0x3E,
-          &VS::Effects::Plg045::particleEmissionCounter},
-      LiveParticleCase{
-          &VS::Effects::Templates::UpdateLivePlg065ParticleDispatch, 6, 0x42,
-          &VS::Effects::Plg065::particleEmissionCounter},
-      LiveParticleCase{
-          &VS::Effects::Templates::UpdateLivePlg152ParticleDispatch, 15, 0x3E,
-          &VS::Effects::Plg082::particleEmissionCounter});
+  const auto live =
+      GENERATE(LiveParticleCase{"PLG045.ParticleDispatch", 15, 0x3E,
+                                &VS::Effects::Plg045::particleEmissionCounter},
+               LiveParticleCase{"PLG065.ParticleDispatch", 6, 0x42,
+                                &VS::Effects::Plg065::particleEmissionCounter},
+               LiveParticleCase{"PLG152.ParticleDispatch", 15, 0x3E,
+                                &VS::Effects::Plg082::particleEmissionCounter});
   EmissionFixture fixture;
   const RecordedDefinitions recorded{fixture};
   DispatchHeap heap;
@@ -770,19 +776,18 @@ TEST_CASE("Live particle ticks link every ribbon segment into the scene table",
   *live.counter = 3;
   PrepareLiveCornerSet(fixture);
   VS::Effects::LiveRendererSlot renderer{};
-  REQUIRE(live.dispatch(&renderer, 1, 0) == 1);
-  REQUIRE(live.dispatch(&renderer, 2, 0) == 1);
-  const auto* state =
-      static_cast<VS::Effects::LiveParticleQuadSet*>(renderer.renderer_state);
+  REQUIRE(RunBehavior(live.dispatch, renderer, 1, 0));
+  REQUIRE(RunBehavior(live.dispatch, renderer, 2, 0));
+  const auto* state = renderer.state.As<VS::Effects::LiveParticleQuadSet>();
   REQUIRE(state != nullptr);
+  if (state == nullptr) {
+    return;
+  }
   CHECK(state->age == 1);
   CHECK(*live.counter == 4);
-  const std::uint32_t* packet = fixture.storage.data() + 1;
-  CHECK(VS::Render::FrameScratchpad().primitive_cursor ==
-        packet + (8 * live.words));
-  CheckLiveSegmentPacket(packet, live);
-  CHECK(live.dispatch(&renderer, 4, 0) == 0);
-  VS::Core::Memory::FreeLiveFromHighEnd(renderer.renderer_state);
+  CheckLiveSegmentPacket(fixture.storage.data() + 1, live);
+  CHECK_FALSE(RunBehavior(live.dispatch, renderer, 4, 0));
+  renderer.state.Release();
   CHECK(VS::Core::Memory::GameHeap().Empty());
 }
 
@@ -818,7 +823,7 @@ TEST_CASE("Particle emission respects empty bursts and exhausted capacity",
   VS::Core::SeedBiosRand(1);
 }
 
-TEST_CASE("Effect renderer slots retain eight independent native callbacks",
+TEST_CASE("Effect renderer slots retain eight independent behaviors",
           "[effects][renderer-registry]") {
   STATIC_REQUIRE(std::size(VS::Effects::effectRenderers) == 8);
   const auto saved = std::to_array(VS::Effects::effectRenderers);
@@ -830,7 +835,7 @@ TEST_CASE("Effect renderer slots retain eight independent native callbacks",
         static_cast<VS::Effects::PluginEntry>(index), index));
   }
   for (int index = 0; index < 8; ++index) {
-    CHECK(VS::Effects::effectRenderers[index] ==
+    CHECK(VS::Effects::BehaviorName(VS::Effects::effectRenderers[index]) ==
           VS::Effects::kEffectEntryPoints[index]);
   }
   std::array<std::byte, sizeof(VS::Effects::actionPackage)> package_after;
@@ -1307,12 +1312,10 @@ TEST_CASE("Nine-sample trail ribbons retain source geometry and render spaces",
 }
 
 namespace {
-template <class Function>
-Function Plg074Entry(unsigned address, Function expected) {
-  auto* actual = VS::Content::ResolveModuleAddress(
-      VS::Content::ModuleSymbols(), "EFFECT/PLG074.BIN", address);
-  REQUIRE(actual == reinterpret_cast<void*>(expected));
-  return reinterpret_cast<Function>(actual);
+// PLG074's purge-table entry `index` names the behavior `expected`.
+std::string_view Plg074Entry(std::size_t index, std::string_view expected) {
+  REQUIRE(VS::Effects::kEffectEntryPoints[index] == expected);
+  return expected;
 }
 
 struct Plg074Fixture : EmissionFixture {
@@ -1401,33 +1404,35 @@ void CheckPlg074RingInitialState(const State& state) {
 }
 
 template <class State>
-void StopPlg074Ring(VS::Effects::EffectRenderer renderer,
-                    VS::Effects::LiveRendererSlot& slot) {
-  auto* state = static_cast<State*>(slot.renderer_state);
-  CHECK(renderer(&slot, 3, 0) == 1);
-  CHECK(renderer(&slot, 2, 0) == 0);
-  CHECK(state->age == 2);
-  CHECK(state->lifetime == 0);
-  CHECK(renderer(&slot, 4, 0) == 0);
+void StopPlg074Ring(std::string_view renderer,
+                    VS::Effects::LiveRendererSlot& slot, const State& state) {
+  CHECK(RunBehavior(renderer, slot, 3, 0));
+  CHECK_FALSE(RunBehavior(renderer, slot, 2, 0));
+  CHECK(state.age == 2);
+  CHECK(state.lifetime == 0);
+  CHECK_FALSE(RunBehavior(renderer, slot, 4, 0));
 }
 
 template <class State>
-void CheckPlg074RingLifecycle(VS::Effects::EffectRenderer renderer,
+void CheckPlg074RingLifecycle(std::string_view renderer,
                               Plg074Fixture& fixture) {
   DispatchHeap heap;
   for (const int lifetime : {2, 0}) {
     VS::Effects::LiveRendererSlot slot{};
-    REQUIRE(renderer(&slot, 1, lifetime) == 1);
-    REQUIRE(slot.renderer_state != nullptr);
-    REQUIRE(DispatchHeap::Capacity(slot.renderer_state) >= sizeof(State));
-    auto* state = static_cast<State*>(slot.renderer_state);
+    REQUIRE(RunBehavior(renderer, slot, 1, lifetime));
+    const auto* state = slot.state.As<State>();
+    REQUIRE(state != nullptr);
+    if (state == nullptr) {
+      return;
+    }
+    REQUIRE(DispatchHeap::Capacity(state) >= sizeof(State));
     CheckPlg074RingInitialState(*state);
-    REQUIRE(renderer(&slot, 2, 0) == 1);
+    REQUIRE(RunBehavior(renderer, slot, 2, 0));
     CHECK(state->age == 1);
     CHECK(state->lifetime == (lifetime == 0 ? 0 : 1));
     fixture.ResetPackets();
-    StopPlg074Ring<State>(renderer, slot);
-    VS::Core::Memory::FreeLiveFromHighEnd(state);
+    StopPlg074Ring(renderer, slot, *state);
+    slot.state.Release();
     CHECK(VS::Core::Memory::GameHeap().Empty());
     fixture.ResetPackets();
   }
@@ -1483,39 +1488,35 @@ void CheckGravityRingMaterial(const VS::Render::ClosedRingPacket* packets) {
 
 TEST_CASE("PLG074 F01986 draws tiled rings through the production slot",
           "[effects][plg074][f01986]") {
-  const auto entry = Plg074Entry(
-      0x800F98F8, &VS::Effects::Templates::UpdateLivePlg073TiledRing);
-  REQUIRE(VS::Effects::kEffectEntryPoints[87] == entry);
+  const auto entry = Plg074Entry(87, "PLG073.TiledRing");
   Plg074Fixture fixture;
   fixture.ConfigureRing();
   DispatchHeap heap;
   VS::Effects::LiveRendererSlot slot{};
-  REQUIRE(entry(&slot, 1, 2) == 1);
-  REQUIRE(entry(&slot, 2, 0) == 1);
+  REQUIRE(RunBehavior(entry, slot, 1, 2));
+  REQUIRE(RunBehavior(entry, slot, 2, 0));
   const auto* packets = reinterpret_cast<const VS::Render::TiledRingPacket*>(
       fixture.storage.data() + 1);
   CHECK(VS::Render::FrameScratchpad().primitive_cursor == packets + 32);
   CheckPlg074TiledRingGeometry(packets);
   CheckPlg074TiledRingPackets(packets);
   fixture.CheckGuards();
-  VS::Core::Memory::FreeLiveFromHighEnd(slot.renderer_state);
+  slot.state.Release();
   fixture.ResetPackets();
   CheckPlg074RingLifecycle<VS::Effects::LiveRingState>(entry, fixture);
 }
 
 TEST_CASE("PLG074 F01987 draws an eight-segment arc with continuous UVs",
           "[effects][plg074][f01987]") {
-  const auto entry =
-      Plg074Entry(0x800FA7F0, &VS::Effects::Templates::UpdateLivePlg073Ring);
-  REQUIRE(VS::Effects::kEffectEntryPoints[88] == entry);
+  const auto entry = Plg074Entry(88, "PLG073.Ring");
   const auto mode = GENERATE(0, 1, 2, 3, 4, 5, 6, 7);
   Plg074Fixture fixture;
   fixture.ConfigureRing();
   fixture.Definition().transparency_curve = static_cast<std::uint32_t>(mode);
   DispatchHeap heap;
   VS::Effects::LiveRendererSlot slot{};
-  REQUIRE(entry(&slot, 1, 2) == 1);
-  REQUIRE(entry(&slot, 2, 0) == 1);
+  REQUIRE(RunBehavior(entry, slot, 1, 2));
+  REQUIRE(RunBehavior(entry, slot, 2, 0));
   const auto* packets = reinterpret_cast<const VS::Render::RingPacket*>(
       fixture.storage.data() + 1);
   CHECK(VS::Render::FrameScratchpad().primitive_cursor == packets + 16);
@@ -1524,7 +1525,7 @@ TEST_CASE("PLG074 F01987 draws an eight-segment arc with continuous UVs",
   CHECK(packets[0].poly.y0 == 120);
   CHECK(packets[7].poly.x1 == packets[0].poly.x0);
   fixture.CheckGuards();
-  VS::Core::Memory::FreeLiveFromHighEnd(slot.renderer_state);
+  slot.state.Release();
   fixture.ResetPackets();
   CheckPlg074RingLifecycle<VS::Effects::LiveRingState>(entry, fixture);
 }
@@ -1682,13 +1683,13 @@ void CheckPlg074EmitterTick(const VS::Effects::LiveTrailState& state, int count,
   CHECK(VS::Effects::Plg073::trailEmissionCounter == 0);
 }
 
-void StopPlg074Emitter(VS::Effects::EffectRenderer entry,
+void StopPlg074Emitter(std::string_view entry,
                        VS::Effects::LiveRendererSlot& slot, bool cancel) {
   if (cancel) {
-    CHECK(entry(&slot, 4, 0) == 0);
+    CHECK_FALSE(RunBehavior(entry, slot, 4, 0));
   } else {
-    CHECK(entry(&slot, 3, 0) == 1);
-    CHECK(entry(&slot, 2, 0) == 0);
+    CHECK(RunBehavior(entry, slot, 3, 0));
+    CHECK_FALSE(RunBehavior(entry, slot, 2, 0));
   }
 }
 
@@ -1751,9 +1752,7 @@ TEST_CASE(
 
 TEST_CASE("PLG074 F01994 owns trail buffers across expiry cancel and reentry",
           "[effects][plg074][f01994]") {
-  const VS::Effects::EffectRenderer entry =
-      &VS::Effects::UpdateLivePlg074TrailEmitter;
-  REQUIRE(VS::Effects::kEffectEntryPoints[89] == entry);
+  const auto entry = Plg074Entry(89, "PLG074.Trail");
   const std::int16_t count = GENERATE(0, 1, 16, 20);
   const bool cancel = GENERATE(false, true);
   Plg074Fixture fixture;
@@ -1763,15 +1762,17 @@ TEST_CASE("PLG074 F01994 owns trail buffers across expiry cancel and reentry",
   std::ranges::fill(fixture.Definition().pair_ranges[4], 12);
   for (int cycle = 0; cycle < 2; ++cycle) {
     VS::Effects::LiveRendererSlot slot{};
-    REQUIRE(entry(&slot, 1, 2) == 1);
-    auto* state =
-        static_cast<VS::Effects::LiveTrailState*>(slot.renderer_state);
+    REQUIRE(RunBehavior(entry, slot, 1, 2));
+    const auto* state = slot.state.As<VS::Effects::LiveTrailState>();
     REQUIRE(state != nullptr);
+    if (state == nullptr) {
+      return;
+    }
     CheckPlg074EmitterInitialization(*state, count);
-    REQUIRE(entry(&slot, 2, 0) == 1);
+    REQUIRE(RunBehavior(entry, slot, 2, 0));
     CheckPlg074EmitterTick(*state, count, cycle);
     StopPlg074Emitter(entry, slot, cancel);
-    VS::Core::Memory::FreeLiveFromHighEnd(state);
+    slot.state.Release();
     CHECK(VS::Core::Memory::GameHeap().Empty());
     fixture.ResetPackets();
   }
@@ -1822,12 +1823,11 @@ std::array<std::uint8_t, 5> CreatedTransparency(Plg074Fixture& fixture,
                                                 std::uint8_t curve) {
   fixture.Definition().transparency_curve = curve;
   VS::Effects::LiveRendererSlot slot{};
-  REQUIRE(VS::Effects::UpdateLivePlg074TrailEmitter(&slot, 1, 0) == 1);
-  auto* state = static_cast<VS::Effects::LiveTrailState*>(slot.renderer_state);
-  REQUIRE(state != nullptr);
+  REQUIRE(RunBehavior("PLG074.Trail", slot, 1, 0));
+  auto* state = SlotState<VS::Effects::LiveTrailState>(slot);
   std::array<std::uint8_t, 5> samples = state->transparency;
-  REQUIRE(VS::Effects::UpdateLivePlg074TrailEmitter(&slot, 4, 0) == 0);
-  VS::Core::Memory::FreeLiveFromHighEnd(state);
+  REQUIRE_FALSE(RunBehavior("PLG074.Trail", slot, 4, 0));
+  slot.state.Release();
   return samples;
 }
 }  // namespace
@@ -1849,10 +1849,10 @@ TEST_CASE("PLG074 trail emitter refuses definitions the package lacks",
   DispatchHeap heap;
   LogCapture log;
   VS::Effects::LiveRendererSlot slot{};
-  CHECK(VS::Effects::UpdateLivePlg074TrailEmitter(&slot, 1, 0x102) == 1);
-  CHECK(slot.renderer_state == nullptr);
+  CHECK(RunBehavior("PLG074.Trail", slot, 1, 0x102));
+  CHECK(slot.state.Empty());
   CHECK(log.Contains("definition 1 is outside"));
-  CHECK(VS::Effects::UpdateLivePlg074TrailEmitter(&slot, 2, 0) == 0);
+  CHECK_FALSE(RunBehavior("PLG074.Trail", slot, 2, 0));
   CHECK(VS::Core::Memory::GameHeap().Empty());
 }
 
@@ -1863,8 +1863,8 @@ TEST_CASE("PLG074 trail emitter refuses negative trail counts",
   LogCapture log;
   VS::Effects::LiveRendererSlot slot{};
   fixture.Definition().interval_range[0] = -1;
-  CHECK(VS::Effects::UpdateLivePlg074TrailEmitter(&slot, 1, 0) == 1);
-  CHECK(slot.renderer_state == nullptr);
+  CHECK(RunBehavior("PLG074.Trail", slot, 1, 0));
+  CHECK(slot.state.Empty());
   CHECK(log.Contains("negative trail count"));
   CHECK(VS::Core::Memory::GameHeap().Empty());
 }
@@ -1876,14 +1876,13 @@ TEST_CASE("PLG074 trail emitter stops when its package is replaced",
   LogCapture log;
   VS::Effects::LiveRendererSlot slot{};
   fixture.Definition().interval_range[0] = 2;
-  REQUIRE(VS::Effects::UpdateLivePlg074TrailEmitter(&slot, 1, 0) == 1);
-  auto* state = static_cast<VS::Effects::LiveTrailState*>(slot.renderer_state);
-  REQUIRE(state != nullptr);
+  REQUIRE(RunBehavior("PLG074.Trail", slot, 1, 0));
+  auto* state = SlotState<VS::Effects::LiveTrailState>(slot);
   VS::Effects::ForgetLivePackageExtents();
-  CHECK(VS::Effects::UpdateLivePlg074TrailEmitter(&slot, 2, 0) == 0);
+  CHECK_FALSE(RunBehavior("PLG074.Trail", slot, 2, 0));
   CHECK(state->trails == nullptr);
   CHECK(log.Contains("no longer holds definition 0"));
-  VS::Core::Memory::FreeLiveFromHighEnd(state);
+  slot.state.Release();
   CHECK(VS::Core::Memory::GameHeap().Empty());
 }
 
@@ -1915,13 +1914,12 @@ TEST_CASE("PLG074 trail tick events stay within the package's definitions",
   fixture.Definition().interval_range[0] = 1;
   fixture.Definition().tick_event = 2;
   VS::Effects::LiveRendererSlot slot{};
-  REQUIRE(VS::Effects::UpdateLivePlg074TrailEmitter(&slot, 1, 0) == 1);
-  auto* state = static_cast<VS::Effects::LiveTrailState*>(slot.renderer_state);
-  REQUIRE(state != nullptr);
-  CHECK(VS::Effects::UpdateLivePlg074TrailEmitter(&slot, 2, 0) == 1);
+  REQUIRE(RunBehavior("PLG074.Trail", slot, 1, 0));
+  REQUIRE(slot.state.As<VS::Effects::LiveTrailState>() != nullptr);
+  CHECK(RunBehavior("PLG074.Trail", slot, 2, 0));
   CHECK(log.Contains("tick event 1 is outside"));
-  CHECK(VS::Effects::UpdateLivePlg074TrailEmitter(&slot, 4, 0) == 0);
-  VS::Core::Memory::FreeLiveFromHighEnd(state);
+  CHECK_FALSE(RunBehavior("PLG074.Trail", slot, 4, 0));
+  slot.state.Release();
   CHECK(VS::Core::Memory::GameHeap().Empty());
   fixture.ResetPackets();
 }
@@ -1945,13 +1943,11 @@ std::array<std::uint8_t, 9> NineSampleTrailTransparency(Plg074Fixture& fixture,
                                                         std::uint8_t curve) {
   fixture.Definition().transparency_curve = curve;
   VS::Effects::LiveRendererSlot slot{};
-  REQUIRE(VS::Effects::Templates::UpdateLivePlg049TrailNine(&slot, 1, 0) == 1);
-  auto* state =
-      static_cast<VS::Effects::LiveTrailNineState*>(slot.renderer_state);
-  REQUIRE(state != nullptr);
+  REQUIRE(RunBehavior("PLG049.TrailNine", slot, 1, 0));
+  auto* state = SlotState<VS::Effects::LiveTrailNineState>(slot);
   std::array<std::uint8_t, 9> samples = state->transparency;
-  REQUIRE(VS::Effects::Templates::UpdateLivePlg049TrailNine(&slot, 4, 0) == 0);
-  VS::Core::Memory::FreeLiveFromHighEnd(state);
+  REQUIRE_FALSE(RunBehavior("PLG049.TrailNine", slot, 4, 0));
+  slot.state.Release();
   return samples;
 }
 
@@ -1959,14 +1955,11 @@ std::array<int, 5> RotatingSurfaceRows(Plg074Fixture& fixture,
                                        std::uint8_t curve) {
   fixture.Definition().transparency_curve = curve;
   VS::Effects::LiveRendererSlot slot{};
-  REQUIRE(VS::Effects::Templates::UpdateLivePlg073RotatingSurface(&slot, 1,
-                                                                  0) == 1);
-  auto* state =
-      static_cast<VS::Effects::LiveRotatingSurfaceState*>(slot.renderer_state);
-  REQUIRE(state != nullptr);
+  REQUIRE(RunBehavior("PLG073.RotatingSurface", slot, 1, 0));
+  auto* state = SlotState<VS::Effects::LiveRotatingSurfaceState>(slot);
   std::array<int, 5> rows{};
   std::ranges::copy(state->factors, rows.begin());
-  VS::Core::Memory::FreeLiveFromHighEnd(state);
+  slot.state.Release();
   return rows;
 }
 
@@ -2023,19 +2016,17 @@ TEST_CASE("Nine-sample emitters aim and spread their trails on the first tick",
                     definition.pair_ranges[2].begin());
   std::ranges::fill(definition.pair_ranges[4], 12);
   VS::Effects::LiveRendererSlot slot{};
-  REQUIRE(VS::Effects::Templates::UpdateLivePlg049TrailNine(&slot, 1, 0) == 1);
-  auto* state =
-      static_cast<VS::Effects::LiveTrailNineState*>(slot.renderer_state);
-  REQUIRE(state != nullptr);
+  REQUIRE(RunBehavior("PLG049.TrailNine", slot, 1, 0));
+  auto* state = SlotState<VS::Effects::LiveTrailNineState>(slot);
   REQUIRE(state->trail_count == 3);
-  CHECK(VS::Effects::Templates::UpdateLivePlg049TrailNine(&slot, 2, 0) == 1);
+  CHECK(RunBehavior("PLG049.TrailNine", slot, 2, 0));
   CHECK(state->initialized == 1);
   for (const VS::Effects::LiveTrail9& trail :
        std::span(state->trails, state->trail_count)) {
     CheckFirstTickNineSampleTrail(trail);
   }
-  CHECK(VS::Effects::Templates::UpdateLivePlg049TrailNine(&slot, 4, 0) == 0);
-  VS::Core::Memory::FreeLiveFromHighEnd(state);
+  CHECK_FALSE(RunBehavior("PLG049.TrailNine", slot, 4, 0));
+  slot.state.Release();
   CHECK(VS::Core::Memory::GameHeap().Empty());
   VS::Effects::Plg049::trailEmissionCounter = saved_corner;
   fixture.ResetPackets();
@@ -2049,22 +2040,21 @@ TEST_CASE("Trail emitters stop on a missing instance or transform",
   LogCapture log;
   fixture.Definition().interval_range[0] = 2;
   VS::Effects::LiveRendererSlot slot{};
-  REQUIRE(VS::Effects::UpdateLivePlg074TrailEmitter(&slot, 1, 0) == 1);
-  auto* state = static_cast<VS::Effects::LiveTrailState*>(slot.renderer_state);
-  REQUIRE(state != nullptr);
+  REQUIRE(RunBehavior("PLG074.Trail", slot, 1, 0));
+  auto* state = SlotState<VS::Effects::LiveTrailState>(slot);
   if (missing_instance) {
     VS::Effects::currentInstance = nullptr;
   } else {
     fixture.Definition().transform_index = 16;
   }
   const void* before = VS::Render::FrameScratchpad().primitive_cursor;
-  CHECK(VS::Effects::UpdateLivePlg074TrailEmitter(&slot, 2, 0) == 0);
+  CHECK_FALSE(RunBehavior("PLG074.Trail", slot, 2, 0));
   CHECK(state->trails == nullptr);
   CHECK(state->initialized == 0);
   CHECK(VS::Render::FrameScratchpad().primitive_cursor == before);
   CHECK(log.Contains(missing_instance ? "no current effect instance"
                                       : "names transform 16 of 16"));
-  VS::Core::Memory::FreeLiveFromHighEnd(state);
+  slot.state.Release();
   CHECK(VS::Core::Memory::GameHeap().Empty());
 }
 
@@ -2081,21 +2071,12 @@ TEST_CASE("Trail emitters refuse an exhausted heap without a partial state",
   VS::Core::Memory::ScopedLiveGameHeap exhausted(
       std::span(arena).first(state_fits ? kArenaBytes : 32));
   VS::Effects::LiveRendererSlot slot{};
-  CHECK(VS::Effects::UpdateLivePlg074TrailEmitter(&slot, 1, 0) == 1);
-  CHECK(slot.renderer_state == nullptr);
+  CHECK(RunBehavior("PLG074.Trail", slot, 1, 0));
+  CHECK(slot.state.Empty());
   CHECK(log.Contains(state_fits ? "heap exhausted for 16 trails"
                                 : "heap exhausted for state"));
   CHECK(VS::Core::Memory::GameHeap().Empty());
-  CHECK(VS::Effects::UpdateLivePlg074TrailEmitter(&slot, 2, 0) == 0);
-}
-
-TEST_CASE("Trail emitters ignore a call without a slot",
-          "[effects][trail-emitter][trail-surface-refusals]") {
-  LogCapture log;
-  CHECK(VS::Effects::UpdateLivePlg074TrailEmitter(nullptr, 2, 0) == 0);
-  CHECK(VS::Effects::Templates::UpdateLivePlg049TrailNine(nullptr, 1, 0) == 0);
-  CHECK(log.Contains("PLG074 trail emitter: renderer called without a slot"));
-  CHECK(log.Contains("PLG049 trail emitter: renderer called without a slot"));
+  CHECK_FALSE(RunBehavior("PLG074.Trail", slot, 2, 0));
 }
 
 TEST_CASE("Live surfaces draw full-intensity rows for curves the package lacks",
@@ -2121,26 +2102,25 @@ TEST_CASE("Live surfaces draw full-intensity rows for curves the package lacks",
 
 TEST_CASE("Live surfaces stop on a missing instance or transform",
           "[effects][plg074][trail-surface-refusals]") {
-  const VS::Effects::EffectRenderer entry =
-      &VS::Effects::Templates::UpdateLivePlg073RotatingSurface;
+  constexpr std::string_view kEntry = "PLG073.RotatingSurface";
   const bool missing_instance = GENERATE(false, true);
   Plg074Fixture fixture;
   DispatchHeap heap;
   LogCapture log;
   VS::Effects::LiveRendererSlot slot{};
-  REQUIRE(entry(&slot, 1, 0) == 1);
-  REQUIRE(slot.renderer_state != nullptr);
+  REQUIRE(RunBehavior(kEntry, slot, 1, 0));
+  REQUIRE_FALSE(slot.state.Empty());
   if (missing_instance) {
     VS::Effects::currentInstance = nullptr;
   } else {
     fixture.Definition().transform_index = 16;
   }
   const void* before = VS::Render::FrameScratchpad().primitive_cursor;
-  CHECK(entry(&slot, 2, 0) == 0);
+  CHECK_FALSE(RunBehavior(kEntry, slot, 2, 0));
   CHECK(VS::Render::FrameScratchpad().primitive_cursor == before);
   CHECK(log.Contains(missing_instance ? "no current effect instance"
                                       : "names transform 16 of 16"));
-  VS::Core::Memory::FreeLiveFromHighEnd(slot.renderer_state);
+  slot.state.Release();
   CHECK(VS::Core::Memory::GameHeap().Empty());
 }
 
@@ -2151,12 +2131,10 @@ TEST_CASE("Live surfaces refuse an exhausted heap",
   std::array<std::byte, 32> arena{};
   VS::Core::Memory::ScopedLiveGameHeap exhausted(arena);
   VS::Effects::LiveRendererSlot slot{};
-  CHECK(VS::Effects::Templates::UpdateLivePlg073RotatingSurface(&slot, 1, 0) ==
-        1);
-  CHECK(slot.renderer_state == nullptr);
+  CHECK(RunBehavior("PLG073.RotatingSurface", slot, 1, 0));
+  CHECK(slot.state.Empty());
   CHECK(log.Contains("heap exhausted for state"));
-  CHECK(VS::Effects::Templates::UpdateLivePlg073RotatingSurface(&slot, 2, 0) ==
-        0);
+  CHECK_FALSE(RunBehavior("PLG073.RotatingSurface", slot, 2, 0));
 }
 
 TEST_CASE("EFFPURGE's update sweep reaches no renderer state without a slot",
@@ -2164,30 +2142,28 @@ TEST_CASE("EFFPURGE's update sweep reaches no renderer state without a slot",
   Plg074Fixture fixture;
   DispatchHeap heap;
   LogCapture log;
-  CHECK(VS::Effects::LiveInvokeAllPluginUpdates(nullptr, 2, 0) == 0);
-  CHECK(log.Contains("PLG074 trail emitter: renderer called without a slot"));
+  CHECK(VS::Effects::LiveInvokeAllPluginUpdates() == 0);
+  CHECK(log.Contains("called without a renderer slot; refused"));
   CHECK(VS::Core::Memory::GameHeap().Empty());
 }
 
 TEST_CASE("PLG074 F01995 draws five accelerating surface rows",
           "[effects][plg074][f01995]") {
-  const auto entry = Plg074Entry(
-      0x800FD534, &VS::Effects::Templates::UpdateLivePlg073RotatingSurface);
-  REQUIRE(VS::Effects::kEffectEntryPoints[90] == entry);
+  const auto entry = Plg074Entry(90, "PLG073.RotatingSurface");
   Plg074Fixture fixture;
   fixture.ConfigureRing();
   std::ranges::fill(fixture.Definition().vector_ranges[1], 0);
   DispatchHeap heap;
   VS::Effects::LiveRendererSlot slot{};
-  REQUIRE(entry(&slot, 1, 2) == 1);
-  REQUIRE(entry(&slot, 2, 0) == 1);
+  REQUIRE(RunBehavior(entry, slot, 1, 2));
+  REQUIRE(RunBehavior(entry, slot, 2, 0));
   const auto* packets =
       reinterpret_cast<const VS::Render::RotatingSurfacePacket*>(
           fixture.storage.data() + 1);
   CHECK(VS::Render::FrameScratchpad().primitive_cursor == packets + 64);
   CheckPlg074SurfacePackets(packets);
   fixture.CheckGuards();
-  VS::Core::Memory::FreeLiveFromHighEnd(slot.renderer_state);
+  slot.state.Release();
   fixture.ResetPackets();
   CheckPlg074RingLifecycle<VS::Effects::LiveRotatingSurfaceState>(entry,
                                                                   fixture);
@@ -2202,9 +2178,11 @@ TEST_CASE(
   for (int cycle = 0; cycle < 3; ++cycle) {
     for (int index = 87; index <= 90; ++index) {
       auto* slot = VS::Effects::LiveAttachEffectRenderer(
-          &fixture.instance, VS::Effects::kEffectEntryPoints[index], 2);
+          &fixture.instance,
+          VS::test_support::Behavior(VS::Effects::kEffectEntryPoints[index]),
+          2);
       REQUIRE(slot != nullptr);
-      REQUIRE(slot->renderer_state != nullptr);
+      REQUIRE_FALSE(slot->state.Empty());
     }
 
     CHECK(VS::Effects::LiveTickEffectRenderers(&fixture.instance) == 1);
@@ -2231,8 +2209,7 @@ TEST_CASE("Gravity closed rings emit textured geometry and release on reentry",
   DispatchHeap heap;
   for (int cycle = 0; cycle < 3; ++cycle) {
     auto* slot = VS::Effects::LiveAttachEffectRenderer(
-        &fixture.instance, &VS::Effects::Templates::UpdateLivePlg053ClosedRing,
-        2);
+        &fixture.instance, VS::test_support::Behavior("PLG053.ClosedRing"), 2);
     REQUIRE(slot != nullptr);
     CHECK(VS::Effects::LiveTickEffectRenderers(&fixture.instance) == 1);
     const auto* packets = reinterpret_cast<const VS::Render::ClosedRingPacket*>(

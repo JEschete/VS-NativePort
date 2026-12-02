@@ -8,6 +8,7 @@
 #include <cstdint>
 
 #include "Effects/ActionRequest.hpp"
+#include "Effects/BehaviorId.hpp"
 #include "Effects/EffectInstances.hpp"
 #include "Effects/EffectScript.hpp"
 #include "Effects/Instance.hpp"
@@ -38,9 +39,10 @@ inline constexpr std::size_t kCurveSampleExtent = 211;
 // decomp: D_800EC2E4 (D_800EC2E4@BATTLE/BATTLE.PRG)
 extern std::uint8_t effectBufferIndex;
 
-// Gives the renderer an effect script attaches by index.
+// Gives the behavior an effect script attaches by index: the bone trail, then
+// none.
 // decomp: D_800EC324 (D_800EC324@BATTLE/BATTLE.PRG)
-extern EffectRenderer scriptRenderers[kScriptRenderers];
+extern const BehaviorId kScriptBehaviors[kScriptRenderers];
 
 // Gives the script register value for each action variant below 4.
 // decomp: D_800EC32C (D_800EC32C@BATTLE/BATTLE.PRG)
@@ -145,9 +147,9 @@ extern LiveEffectPackage* savedPackage;
 // decomp: D_800F569C (D_800F569C@BATTLE/BATTLE.PRG)
 extern LiveEffectPackage* package;
 
-// Gives the renderer bound to each renderer index by the plugin.
+// Gives the behavior bound to each renderer index by the plugin.
 // decomp: effectRenderers (src/BATTLE/BATTLE.PRG/5BF94Private.h:140)
-extern EffectRenderer effectRenderers[kEffectRenderers];
+extern BehaviorId effectRenderers[kEffectRenderers];
 
 // Holds the action effect package.
 // decomp: D_800F56C8 (D_800F56C8@BATTLE/BATTLE.PRG)

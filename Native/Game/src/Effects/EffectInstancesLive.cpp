@@ -14,6 +14,8 @@
 
 #include "Core/Log.hpp"
 #include "Core/Memory/HeapLive.hpp"
+#include "Effects/BehaviorId.hpp"
+#include "Effects/Behaviors.hpp"
 #include "Effects/EffectInstances.hpp"
 #include "Effects/ParticlePoolLive.hpp"
 #include "Effects/Particles.hpp"
@@ -121,28 +123,21 @@ class LiveRendererChain final : public RendererChain {
   void SetFirst(Slot* slot) override { instance_->context.renderer = slot; }
   Slot* Next(Slot& slot) override { return slot.next; }
   void SetNext(Slot& slot, Slot* next) override { slot.next = next; }
-  Slot* NewSlot(EffectRenderer renderer) override {
+  Slot* NewSlot(BehaviorId behavior) override {
     void* storage = Core::Memory::AllocateLiveFromHighEnd(sizeof(Slot));
     if (storage == nullptr) {
       return nullptr;
     }
     return std::construct_at(
         static_cast<Slot*>(storage),
-        Slot{.next = nullptr, .renderer = renderer, .renderer_state = nullptr});
+        Slot{.next = nullptr, .behavior = behavior, .state = {}});
   }
   void Run(Slot& slot, RendererCommand command,
            std::int32_t parameters) override {
-    if (slot.renderer == nullptr) {
-      Refuse("renderer command", "a slot without a renderer");
-      return;
-    }
-    static_cast<void>(
-        slot.renderer(&slot, std::to_underlying(command), parameters));
+    static_cast<void>(RunBehavior(slot.behavior, slot, command, parameters));
   }
   void Free(Slot& slot) override {
-    if (slot.renderer_state != nullptr) {
-      Core::Memory::FreeLiveFromHighEnd(slot.renderer_state);
-    }
+    slot.state.Release();
     Core::Memory::FreeLiveFromHighEnd(&slot);
   }
 
@@ -223,6 +218,13 @@ class LiveRendererUpdates final : public EffectRendererUpdates {
 };
 }  // namespace
 
+void RendererState::Release() {
+  if (payload_ != nullptr) {
+    Core::Memory::FreeLiveFromHighEnd(payload_);
+  }
+  Forget();
+}
+
 void LiveInitEffectInstance(LiveEffectSpawnRequest* spawn_request,
                             LiveEffectInstance* instance) {
   if (instance == nullptr) {
@@ -275,14 +277,14 @@ void LiveSetSecondaryEffectPhase(int phase, LiveEffectInstance* instance) {
 }
 
 LiveRendererSlot* LiveAttachEffectRenderer(LiveEffectInstance* instance,
-                                           EffectRenderer renderer,
+                                           BehaviorId behavior,
                                            int renderer_parameters) {
-  if (instance == nullptr || renderer == nullptr) {
-    Refuse("attach renderer", "no effect instance or renderer");
+  if (instance == nullptr || !behavior.Valid()) {
+    Refuse("attach renderer", "no effect instance or behavior");
     return nullptr;
   }
   LiveRendererChain renderers(*instance);
-  return AttachEffectRenderer(renderers, renderer, renderer_parameters);
+  return AttachEffectRenderer(renderers, behavior, renderer_parameters);
 }
 
 void LiveDetachEffectRenderer(LiveEffectInstance* instance,
@@ -298,12 +300,11 @@ void LiveDetachEffectRenderer(LiveEffectInstance* instance,
 }
 
 bool LiveUpdateEffectRenderer(LiveRendererSlot& slot) {
-  if (slot.renderer == nullptr) {
-    Refuse("renderer update", "the slot has no renderer; detached");
+  if (!slot.behavior.Valid()) {
+    Refuse("renderer update", "the slot has no behavior; detached");
     return false;
   }
-  return slot.renderer(&slot, std::to_underlying(RendererCommand::kUpdate),
-                       0) != 0;
+  return RunBehavior(slot.behavior, slot, RendererCommand::kUpdate, 0);
 }
 
 void LiveUpdateEffectRenderers(LiveEffectInstance* instance) {

@@ -3,7 +3,6 @@
 
 #include <algorithm>
 #include <array>
-#include <bit>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -45,7 +44,7 @@
 #include "Effects/Plugins/Plg301.hpp"
 #include "Effects/Runtime.hpp"
 #include "Effects/Templates/ParticleCore.hpp"
-#include "Effects/Templates/ParticleDispatch.hpp"
+#include "Effects/Templates/TemplateServicesLive.hpp"
 #include "Effects/TransformsLiveState.hpp"
 #include "Legacy/Psx.hpp"
 #include "Render/Camera.hpp"
@@ -56,17 +55,10 @@
 #include "Render/UiPacketsLive.hpp"
 #include "Render/UiPrimitives.hpp"
 
-// GTE callers share this using list; it is not copy/paste to extract.
-// jscpd:ignore-start
-using VS::Core::Gte::LoadV0;
 using VS::Core::Gte::MATRIX;
-using VS::Core::Gte::Rtps;
 using VS::Core::Gte::SetRotMatrix;
 using VS::Core::Gte::SetTransMatrix;
-using VS::Core::Gte::StoreSxy2;
-using VS::Core::Gte::StoreSz3Otz;
 using VS::Core::Gte::SVECTOR;
-// jscpd:ignore-end
 
 using VS::Legacy::GpuHandle;
 
@@ -108,34 +100,6 @@ static_assert(sizeof(SVECTOR) * kParticleControlPoints ==
 std::uint64_t refusedCurves = 0;
 std::uint64_t refusedTextures = 0;
 std::uint64_t droppedPackets = 0;
-
-// True on the 1st, 2nd, 4th, 8th... occurrence, to keep repeated
-// diagnostics readable.
-[[nodiscard]] bool ShouldReport(std::uint64_t& count) {
-  return std::has_single_bit(++count);
-}
-
-// The current package's definition `index`, or null when its recorded
-// definition block does not hold it.
-const LiveParticleDefinition* PackageDefinition(std::size_t index) {
-  if (VS::Effects::package == nullptr ||
-      VS::Effects::package->particle_definitions == nullptr ||
-      index >= LiveParticleDefinitionCount()) {
-    return nullptr;
-  }
-  return &VS::Effects::package->particle_definitions->Definitions()[index];
-}
-
-[[nodiscard]] ParticleVectorRange VectorRange(
-    std::span<const std::int16_t, math::kVectorRangeHalfwords> ranges) {
-  return {math::RangePair(ranges, 0), math::RangePair(ranges, 1),
-          math::RangePair(ranges, 2)};
-}
-
-[[nodiscard]] ParticlePlaneRange PlaneRange(
-    std::span<const std::int16_t> ranges) {
-  return {math::RangePair(ranges, 0), math::RangePair(ranges, 1)};
-}
 
 [[nodiscard]] ParticleSetCurves TypedCurves(
     const LiveParticleDefinition& definition) {
@@ -336,15 +300,9 @@ class LiveParticleHost final : public ParticleSetHost {
   }
 
   [[nodiscard]] ParticleProjection Project(ParticlePoint point) override {
-    const SVECTOR vertex{point.x, point.y, point.z, 0};
-    LoadV0(&vertex);
-    Rtps();
-    VS::Core::Gte::Word screen = 0;
-    VS::Core::Gte::Word depth = 0;
-    StoreSxy2(&screen);
-    StoreSz3Otz(&depth);
-    return {.screen = static_cast<std::uint32_t>(screen),
-            .depth = static_cast<std::int32_t>(depth)};
+    const RingProjection projected =
+        ProjectPoint({.x = point.x, .y = point.y, .z = point.z});
+    return {.screen = projected.screen, .depth = projected.depth};
   }
 
   [[nodiscard]] std::optional<ParticleTexture> AdvanceTexture() override;
@@ -353,7 +311,7 @@ class LiveParticleHost final : public ParticleSetHost {
 
  private:
   [[nodiscard]] LiveParticleQuadSet* LiveState() const {
-    return static_cast<LiveParticleQuadSet*>(slot_.renderer_state);
+    return slot_.state.As<LiveParticleQuadSet>();
   }
 
   // The control point records the set's buffer holds, at most
@@ -402,12 +360,12 @@ void LiveParticleHost::Create(const ParticleSetState& state,
   void* storage = Core::Memory::AllocateLiveFromHighEnd(bytes);
   if (storage == nullptr) {
     VS::Core::LogError("effects", "particle set: heap exhausted for state");
-    slot_.renderer_state = nullptr;
+    slot_.state.Forget();
     return;
   }
   std::memset(storage, 0, bytes);
   auto* live = static_cast<LiveParticleQuadSet*>(storage);
-  slot_.renderer_state = live;
+  slot_.state.Adopt(live);
   StoreState(state);
   if (capacity > 0) {
     live->control_points =
@@ -418,7 +376,7 @@ void LiveParticleHost::Create(const ParticleSetState& state,
           "effects", "particle set: heap exhausted for {} ribbons; set refused",
           capacity);
       Core::Memory::FreeLiveFromHighEnd(live);
-      slot_.renderer_state = nullptr;
+      slot_.state.Forget();
       return;
     }
   }
@@ -689,130 +647,11 @@ void LiveParticleHost::SubmitLine(const ParticleLine& line,
   Link(entry, packet, kParticleLineWords);
 }
 
-using ParticleInstance = bool (*)(ParticleCommand, std::int32_t,
-                                  ParticleSetHost&);
-
-int RunParticleSet(LiveRendererSlot* slot, unsigned int command, int packed,
-                   ParticleInstance instance) {
-  if (slot == nullptr) {
-    VS::Core::LogError("effects",
-                       "particle set: renderer called without a slot; ignored");
-    return 0;
-  }
-  LiveParticleHost host(*slot);
-  return instance(static_cast<ParticleCommand>(command), packed, host) ? 1 : 0;
-}
 }  // namespace
 
-// Each entry runs the instance in ParticleDispatch.cpp, which carries the
-// decomp provenance.
-int UpdateLivePlg045ParticleDispatch(LiveRendererSlot* slot,
-                                     unsigned int command, int packed) {
-  return RunParticleSet(slot, command, packed, &Plg045::ParticleDispatch);
-}
-
-int UpdateLivePlg057ParticleDispatch(LiveRendererSlot* slot,
-                                     unsigned int command, int packed) {
-  return RunParticleSet(slot, command, packed, &Plg057::ParticleDispatch);
-}
-
-int UpdateLivePlg065ParticleDispatch(LiveRendererSlot* slot,
-                                     unsigned int command, int packed) {
-  return RunParticleSet(slot, command, packed, &Plg065::ParticleDispatch);
-}
-
-int UpdateLivePlg082ParticleDispatch(LiveRendererSlot* slot,
-                                     unsigned int command, int packed) {
-  return RunParticleSet(slot, command, packed, &Plg082::ParticleDispatch);
-}
-
-int UpdateLivePlg087ParticleDispatch(LiveRendererSlot* slot,
-                                     unsigned int command, int packed) {
-  return RunParticleSet(slot, command, packed, &Plg087::ParticleDispatch);
-}
-
-int UpdateLivePlg114ParticleDispatch(LiveRendererSlot* slot,
-                                     unsigned int command, int packed) {
-  return RunParticleSet(slot, command, packed, &Plg114::ParticleDispatch);
-}
-
-int UpdateLivePlg114ParticleDispatch2(LiveRendererSlot* slot,
-                                      unsigned int command, int packed) {
-  return RunParticleSet(slot, command, packed, &Plg114::ParticleDispatch2);
-}
-
-int UpdateLivePlg146ParticleDispatch(LiveRendererSlot* slot,
-                                     unsigned int command, int packed) {
-  return RunParticleSet(slot, command, packed, &Plg146::ParticleDispatch);
-}
-
-int UpdateLivePlg147ParticleDispatch(LiveRendererSlot* slot,
-                                     unsigned int command, int packed) {
-  return RunParticleSet(slot, command, packed, &Plg147::ParticleDispatch);
-}
-
-int UpdateLivePlg152ParticleDispatch(LiveRendererSlot* slot,
-                                     unsigned int command, int packed) {
-  return RunParticleSet(slot, command, packed, &Plg152::ParticleDispatch);
-}
-
-int UpdateLivePlg153ParticleDispatch(LiveRendererSlot* slot,
-                                     unsigned int command, int packed) {
-  return RunParticleSet(slot, command, packed, &Plg153::ParticleDispatch);
-}
-
-int UpdateLivePlg156ParticleDispatch(LiveRendererSlot* slot,
-                                     unsigned int command, int packed) {
-  return RunParticleSet(slot, command, packed, &Plg156::ParticleDispatch);
-}
-
-int UpdateLivePlg168ParticleDispatch(LiveRendererSlot* slot,
-                                     unsigned int command, int packed) {
-  return RunParticleSet(slot, command, packed, &Plg168::ParticleDispatch);
-}
-
-int UpdateLivePlg224ParticleDispatch(LiveRendererSlot* slot,
-                                     unsigned int command, int packed) {
-  return RunParticleSet(slot, command, packed, &Plg224::ParticleDispatch);
-}
-
-int UpdateLivePlg255ParticleDispatch(LiveRendererSlot* slot,
-                                     unsigned int command, int packed) {
-  return RunParticleSet(slot, command, packed, &Plg255::ParticleDispatch);
-}
-
-int UpdateLivePlg263ParticleDispatch(LiveRendererSlot* slot,
-                                     unsigned int command, int packed) {
-  return RunParticleSet(slot, command, packed, &Plg263::ParticleDispatch);
-}
-
-int UpdateLivePlg265ParticleDispatch(LiveRendererSlot* slot,
-                                     unsigned int command, int packed) {
-  return RunParticleSet(slot, command, packed, &Plg265::ParticleDispatch);
-}
-
-int UpdateLivePlg265ParticleDispatch2(LiveRendererSlot* slot,
-                                      unsigned int command, int packed) {
-  return RunParticleSet(slot, command, packed, &Plg265::ParticleDispatch2);
-}
-
-int UpdateLivePlg266ParticleDispatch(LiveRendererSlot* slot,
-                                     unsigned int command, int packed) {
-  return RunParticleSet(slot, command, packed, &Plg266::ParticleDispatch);
-}
-
-int UpdateLivePlg266ParticleDispatch2(LiveRendererSlot* slot,
-                                      unsigned int command, int packed) {
-  return RunParticleSet(slot, command, packed, &Plg266::ParticleDispatch2);
-}
-
-int UpdateLivePlg300ParticleDispatch(LiveRendererSlot* slot,
-                                     unsigned int command, int packed) {
-  return RunParticleSet(slot, command, packed, &Plg300::ParticleDispatch);
-}
-
-int UpdateLivePlg301ParticleDispatch(LiveRendererSlot* slot,
-                                     unsigned int command, int packed) {
-  return RunParticleSet(slot, command, packed, &Plg301::ParticleDispatch);
+bool RunParticleSetBehavior(LiveRendererSlot& slot, ParticleCommand command,
+                            std::int32_t packed, ParticleInstance instance) {
+  LiveParticleHost host(slot);
+  return instance(command, packed, host);
 }
 }  // namespace VS::Effects::Templates

@@ -8,6 +8,8 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include "Actors/ModelDrawing.hpp"
+#include "Effects/BehaviorId.hpp"
+#include "Effects/Behaviors.hpp"
 #include "Effects/BoneTrail.hpp"
 #include "Effects/BoneTrailLive.hpp"
 #include "Effects/EffectInstances.hpp"
@@ -16,6 +18,7 @@
 #include "Legacy/Psx.hpp"
 #include "Render/Display.hpp"
 #include "Render/LegacyPackets.hpp"
+#include "TestSupport/EffectBehaviors.hpp"
 
 namespace {
 namespace fx = VS::Effects;
@@ -170,11 +173,18 @@ bool Tick(TestTrailHost& host, int count) {
 
 int otherRendererCalls = 0;
 
-int OtherRenderer(fx::LiveRendererSlot* /*slot*/, std::uint32_t /*command*/,
-                  int /*parameter*/) {
+bool RunOther(fx::LiveRendererSlot& /*slot*/, RendererCommand /*command*/,
+              std::int32_t /*parameter*/) {
   ++otherRendererCalls;
-  return 1;
+  return true;
 }
+
+constexpr fx::EffectBehavior kOtherBehavior{
+    "TEST.Other",
+    fx::NativeBinding{&RunOther},
+};
+constexpr fx::BehaviorId kOther = fx::BehaviorId::Of(kOtherBehavior);
+constexpr auto kBoneTrail = fx::BehaviorId::Of(fx::kBoneTrailBehavior);
 
 // Secondary instances and slots in chain order: instance 0 runs slots 0 and
 // 1, instance 1 runs slot 2.
@@ -190,8 +200,8 @@ struct TestChain {
     slots[0].next = &slots[1];
     for (std::size_t index = 0; index < slots.size(); ++index) {
       trails.at(index).config.life = fx::kEndlessTrailLife;
-      slots.at(index).renderer = &fx::LiveUpdateBoneTrail;
-      slots.at(index).renderer_state = &trails.at(index);
+      slots.at(index).behavior = kBoneTrail;
+      slots.at(index).state.Adopt(&trails.at(index));
     }
   }
 };
@@ -216,7 +226,7 @@ class TestChains final : public fx::BoneTrailChains {
     return slot.next;
   }
   bool RunsBoneTrail(fx::LiveRendererSlot& slot) override {
-    return slot.renderer == &fx::LiveUpdateBoneTrail;
+    return slot.behavior == kBoneTrail;
   }
   void Fade(fx::LiveRendererSlot& slot) override {
     faded.push_back(&slot);
@@ -601,13 +611,13 @@ TEST_CASE("Trail requests pack an endless effect 54 at the origin",
 TEST_CASE("A fade walks every instance's renderers after each fade",
           "[bone-trail][F01448][F00057]") {
   TestChains chains;
-  chains.chain.slots[1].renderer = &OtherRenderer;
+  chains.chain.slots[1].behavior = kOther;
   fx::FadeBoneTrails(chains);
   // Slot 0's fade unlinked slot 1; instance 1 still followed.
   CHECK(chains.faded ==
         std::vector{&chains.chain.slots[0], &chains.chain.slots[2]});
   chains.faded.clear();
-  chains.chain.slots[0].renderer = &OtherRenderer;
+  chains.chain.slots[0].behavior = kOther;
   fx::FadeWeaponTrails(chains);
   CHECK(chains.faded == std::vector{&chains.chain.slots[2]});
 }
@@ -615,7 +625,7 @@ TEST_CASE("A fade walks every instance's renderers after each fade",
 TEST_CASE("The live fade commands only the secondary bone trails",
           "[bone-trail][F01448][F00057][F01418]") {
   TestChain chain;
-  chain.slots[1].renderer = &OtherRenderer;
+  chain.slots[1].behavior = kOther;
   fx::LiveEffectInstance* const saved = fx::secondaryInstances;
   fx::secondaryInstances = chain.instances.data();
   otherRendererCalls = 0;
@@ -630,15 +640,15 @@ TEST_CASE("The live fade commands only the secondary bone trails",
   CHECK(otherRendererCalls == 0);
 }
 
-TEST_CASE("The live renderer refuses a missing slot or trail",
+TEST_CASE("The live renderer refuses a missing trail or command",
           "[bone-trail][F01418]") {
-  CHECK(fx::LiveUpdateBoneTrail(nullptr, 2, 0) == 0);
+  using VS::test_support::RunBehavior;
   fx::LiveRendererSlot slot{};
-  slot.renderer = &fx::LiveUpdateBoneTrail;
-  CHECK(fx::LiveUpdateBoneTrail(&slot, 2, 0) == 0);
-  CHECK(fx::LiveUpdateBoneTrail(&slot, 3, 0) == 0);
-  CHECK(fx::LiveUpdateBoneTrail(&slot, 0, 0) == 1);
-  CHECK(fx::LiveUpdateBoneTrail(&slot, 4, 0) == 0);
-  CHECK(slot.renderer_state == nullptr);
+  slot.behavior = kBoneTrail;
+  CHECK_FALSE(RunBehavior("BATTLE.BoneTrail", slot, 2, 0));
+  CHECK_FALSE(RunBehavior("BATTLE.BoneTrail", slot, 3, 0));
+  CHECK_FALSE(RunBehavior("BATTLE.BoneTrail", slot, 0, 0));
+  CHECK_FALSE(RunBehavior("BATTLE.BoneTrail", slot, 4, 0));
+  CHECK(slot.state.Empty());
   fx::LiveDrawTrailSegment(nullptr, 1, 1);
 }
