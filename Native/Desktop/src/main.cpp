@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <charconv>
 #include <climits>
+#include <cstdint>
 #include <cstdio>
 #include <exception>
 #include <filesystem>
@@ -17,6 +18,7 @@
 #include <vector>
 
 #include "Audio/AudioDevice.hpp"
+#include "Battle/Encounter.hpp"
 #include "Boot/GameApp.hpp"
 #include "Content/DataStore.hpp"
 #include "Content/Disc.hpp"
@@ -24,6 +26,8 @@
 #include "Core/FrameTiming.hpp"
 #include "Core/Log.hpp"
 #include "Diagnostics/GameplayTrace.hpp"
+#include "Event/EventSceneTransitionLive.hpp"
+#include "Field/DoorRecord.hpp"
 #include "Input/Bindings.hpp"
 #include "Input/Pad.hpp"
 #include "Movie/IntroPlayerLive.hpp"
@@ -337,6 +341,91 @@ InputScript ParseInputScript(int argc, char** argv) {
   return s;
 }
 
+// --debug-zone-jump <tick:zone:room:x:z>: a verification route for content
+// no saved state reaches, such as the ending (#62). From `tick` on, once the
+// field has been in free control for kStableTicks with no transition, starts
+// the scripted zone transition of event opcode 0x68 to tile (x, z) of
+// zone/room, with the surface, facing, music switch, effect and speed of
+// MAP136's handoff into the ending (op 0x68 [66,0,4,0,2,0,8,1,16], which
+// enters tile 4,2). Flags, HP and progress stay as the session has them; the
+// destination's original entry events and everything after them run
+// unchanged.
+struct DebugZoneJump {
+  static constexpr int kStableTicks = 30;
+  u64 from_tick = 0;
+  VS::Field::DoorRecord door;
+  mutable int stable_ticks = 0;
+  mutable bool started = false;
+
+  void Poll(u64 tick, const fs::path& report_dir) const {
+    if (started || tick < from_tick) return;
+    const auto state = Game::InspectGameplay();
+    constexpr std::uint32_t kExploration = 1;
+    if (!state.ready || state.control_mode != kExploration ||
+        state.transition != 0) {
+      stable_ticks = 0;
+      return;
+    }
+    if (++stable_ticks < kStableTicks) return;
+    constexpr std::uint8_t kEffect = 1;
+    constexpr std::uint8_t kSpeed = 16;
+    auto& host = VS::Event::LiveSceneTransitionHost();
+    host.SetZoneMusicSwitchEnabled(true);
+    host.BeginScriptedZoneTransition(door, kEffect, kSpeed);
+    started = true;
+    VS::Core::LogInfo("debug.jump",
+                      "zone jump to zone {} room {} tile {},{} at tick {} "
+                      "from zone {} room {}",
+                      door.destination_zone_id, door.destination_room_id,
+                      door.entry_tile_x, door.entry_tile_z, tick, state.zone,
+                      state.room);
+    if (report_dir.empty()) return;
+    fs::create_directories(report_dir);
+    std::ofstream stream(report_dir / "debug-zone-jump.json");
+    stream << nlohmann::json{{"tick", tick},
+                             {"from_zone", state.zone},
+                             {"from_room", state.room},
+                             {"zone", door.destination_zone_id},
+                             {"room", door.destination_room_id},
+                             {"tile_x", door.entry_tile_x},
+                             {"tile_z", door.entry_tile_z}}
+                  .dump()
+           << '\n';
+  }
+};
+
+std::optional<DebugZoneJump> ParseDebugZoneJump(int argc, char** argv) {
+  const auto text = Option(argc, argv, "--debug-zone-jump");
+  if (!text) return std::nullopt;
+  std::vector<u64> fields;
+  bool valid = true;
+  std::string_view list = *text;
+  for (usize colon = 0; valid && colon != std::string_view::npos;) {
+    colon = list.find(':');
+    const auto value = ParseTick(list.substr(0, colon));
+    valid = value.has_value();
+    if (valid) fields.push_back(*value);
+    if (colon != std::string_view::npos) list = list.substr(colon + 1);
+  }
+  constexpr u64 kLastZone = Game::EncounterLimits::kLastZone;
+  constexpr u64 kLastTile = Game::EncounterLimits::kTiles - 1;
+  constexpr u64 kLastRoom = 255;
+  if (!valid || fields.size() != 5 || fields[1] == 0 ||
+      fields[1] > kLastZone || fields[2] > kLastRoom || fields[3] > kLastTile ||
+      fields[4] > kLastTile) {
+    throw std::runtime_error(
+        "--debug-zone-jump expects tick:zone:room:x:z with zone 1-255 and "
+        "tiles 0-31");
+  }
+  DebugZoneJump jump;
+  jump.from_tick = fields[0];
+  jump.door.destination_zone_id = static_cast<std::uint8_t>(fields[1]);
+  jump.door.destination_room_id = static_cast<std::uint8_t>(fields[2]);
+  jump.door.entry_tile_x = static_cast<std::uint8_t>(fields[3]);
+  jump.door.entry_tile_z = static_cast<std::uint8_t>(fields[4]);
+  return jump;
+}
+
 struct RunSettings {
   u64 max_ticks = 0;
   u32 speed = 1;
@@ -345,6 +434,7 @@ struct RunSettings {
   bool gpu_validation = false;
   Capture capture;
   InputScript script;
+  std::optional<DebugZoneJump> zone_jump;
   std::optional<fs::path> save_directory;
   // The key and gamepad bindings, read only when the devices are.
   fs::path input_config;
@@ -367,6 +457,7 @@ RunSettings ParseRunSettings(int argc, char** argv) {
   }
   settings.capture = ParseCapture(argc, argv);
   settings.script = ParseInputScript(argc, argv);
+  settings.zone_jump = ParseDebugZoneJump(argc, argv);
   for (int i = 1; i < argc; ++i) {
     const std::string_view option = argv[i];
     if (option == "--fixed-frame-ticks") {
@@ -506,6 +597,9 @@ bool RunLogicalTick(Game::GameApp& game, Input::InputSystem& input,
   const bool trace_frames = trace != nullptr && trace->FramesEnabled();
   BeginLogicalTick(game.Ticks() + 1, trace_frames);
   input.Inject(settings.script.MaskAt(game.Ticks() + 1));
+  if (settings.zone_jump) {
+    settings.zone_jump->Poll(game.Ticks() + 1, settings.capture.dir);
+  }
   input.RequestRumble(game.Rumble());
   const auto& pad = input.Update();
   if (pad.pressed) {
