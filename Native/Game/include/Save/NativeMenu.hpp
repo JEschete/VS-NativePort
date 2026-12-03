@@ -2,6 +2,7 @@
 
 #include <filesystem>
 
+#include "Boot/Session.hpp"
 #include "Items/ItemRecords.hpp"
 
 namespace VS::Game::Save {
@@ -26,8 +27,8 @@ void DrawFileOverlay(FileMenuLiveResources& resources, bool title);
 // The selected file's container storage; aborts without a selection.
 VS::Items::ContainerData* ContainerData();
 void ReleaseContainer();
-// TITLE calls only while VS::Boot::isClearSavePending still identifies the
-// ending. Reset/return to title/shutdown release the owned staging copy.
-void StageClearGame();
+// TITLE stages the clear save its session offered after the ending committed
+// the clear. Reset/return to title/shutdown release the owned staging copy.
+void StageClearGame(const VS::Boot::ClearSaveOffer& offer);
 
 }  // namespace VS::Game::Save

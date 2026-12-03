@@ -816,6 +816,10 @@ class LiveCreditsHost final : public LiveDisplay<Credits::StaffRollHost> {
   void ShowClearResults() override {
     if (results_) RunLiveClearResults(*results_);
   }
+  // The committed clear's results; nothing before the commit or when refused.
+  [[nodiscard]] const std::optional<ClearResults>& Results() const {
+    return results_;
+  }
 
  private:
   // The disc illustrations' locations and sizes, from the first disc
@@ -883,7 +887,7 @@ std::span<const std::byte> LiveCreditsHost::IllustrationResource(
 EndingInspection LiveEndingInspection() { return liveRun; }
 
 // decomp: ENDING.PRG vs_ending_exec (src/ENDING/ENDING.PRG/D4.c:999)
-bool LiveRunStaffRoll() {
+std::optional<ClearResults> LiveRunStaffRoll() {
   liveRun = {};
   Credits::State state;
   std::ranges::copy(VS::Ending::Credits::illustrationHoldFrames,
@@ -891,7 +895,8 @@ bool LiveRunStaffRoll() {
   LiveCreditsHost host(state);
   const bool committed = Credits::RunStaffRoll(state, host);
   host.PublishState();
-  return committed;
+  if (!committed) return std::nullopt;
+  return host.Results();
 }
 
 // decomp: ENDING.PRG do_updateClearGameStats (src/ENDING/ENDING.PRG/D4.c:1560;

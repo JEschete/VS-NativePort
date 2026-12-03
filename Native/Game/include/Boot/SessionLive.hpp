@@ -20,6 +20,9 @@ void RunLiveGame();
 int RunLiveSessionLoop(SessionEntry title, SessionEntry battle);
 // The running session's mode; nullopt with no session running.
 [[nodiscard]] std::optional<Mode> LiveSessionMode();
+// The clear save the next title will offer, for the Combat Lab's scene trials;
+// it is kept after the session ends.
+[[nodiscard]] std::optional<ClearSaveOffer> LiveClearSaveOffer();
 [[noreturn]] void JumpToLiveTitle();
 [[noreturn]] void JumpToLiveGameLoop();
 void LoadBattleOverlaysLive();

@@ -3,6 +3,7 @@
 #include <expected>
 #include <string>
 
+#include "Boot/Session.hpp"
 #include "Save/NativeSnapshot.hpp"
 
 namespace VS::Game::Save {
@@ -32,7 +33,9 @@ std::expected<VS::Items::ContainerData, std::string> StorageRecords(
 // TITLE 22C.c:616, after ENDING D4.c:1502 and the original Ashley capture.
 // Uses only persistent values; never follows actors left by the ending overlay.
 // Storage ownership remains per native file. No campaign completion is forged.
-std::expected<Document, std::string> CaptureClearGame();
+// Refused unless the game's clear count is still the one `offer` committed.
+std::expected<Document, std::string> CaptureClearGame(
+    const VS::Boot::ClearSaveOffer& offer);
 
 // After confirmation, before the C-only boot transition. Stages an owned copy
 // and installs the persistent inputs consumed by the original boot/spawn code.

@@ -11,8 +11,6 @@ extern std::int32_t titleReturnStackPointer;
 extern std::int32_t isSoftResetEnabled;
 // decomp: sp (sp@SLUS_010.40)
 extern std::int32_t battleReturnStackPointer;
-// decomp: vs_main_saveGameClearData (vs_main_saveGameClearData@SLUS_010.40)
-extern std::int32_t isClearSavePending;
 // decomp: _inGame (_inGame@SLUS_010.40)
 extern std::int32_t isGameplayActive;
 }  // namespace VS::Boot

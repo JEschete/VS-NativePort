@@ -1089,12 +1089,18 @@ std::expected<void, std::string> ValidateContent(const Document& document) {
   return ValidateContentImpl(state, &entry);
 }
 
-std::expected<Document, std::string> CaptureClearGame() {
-  if (pending || VS::Boot::isGameplayActive || !VS::Boot::isClearSavePending ||
+std::expected<Document, std::string> CaptureClearGame(
+    const VS::Boot::ClearSaveOffer& offer) {
+  if (pending || VS::Boot::isGameplayActive ||
       VS::State::savedEntryDoor.destination_zone_id != 1 ||
       VS::State::savedEntryDoor.destination_room_id != 0 ||
       VS::State::stateFlags.clear_count <= 0) {
     return std::unexpected("no original ending clear-save inputs are pending");
+  }
+  if (int{VS::State::stateFlags.clear_count} != offer.clear_count) {
+    return std::unexpected(
+        std::format("the clear count {} is not the committed clear's {}",
+                    int{VS::State::stateFlags.clear_count}, offer.clear_count));
   }
   Document document;
   document.generation = 1;

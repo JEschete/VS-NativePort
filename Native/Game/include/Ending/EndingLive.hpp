@@ -22,8 +22,9 @@ struct EndingInspection {
 
 [[nodiscard]] EndingInspection LiveEndingInspection();
 // vs_ending_exec: the staff roll, then the clear-progress commit and the
-// results screen. False when the clear was refused and nothing was committed.
-[[nodiscard]] bool LiveRunStaffRoll();
+// results screen. The committed clear's results, or nothing when the clear
+// was refused and nothing was committed.
+[[nodiscard]] std::optional<ClearResults> LiveRunStaffRoll();
 // _do_updateClearGameStats over the game's records: resolves the clear from
 // them and, when it is valid, writes the committed records back in one step.
 // The results to show, or nothing when the clear was refused (logged) and the

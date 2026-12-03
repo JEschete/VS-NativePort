@@ -344,9 +344,11 @@ class LiveHost final : public Host {
 
   int VisitCount() override { return titleScreenVisitCount; }
   void SetVisitCount(int count) override { titleScreenVisitCount = count; }
-  bool ClearSavePending() override { return VS::Boot::isClearSavePending != 0; }
-  void ClearPendingClearSave() override { VS::Boot::isClearSavePending = 0; }
-  void StageClearGame() override { VS::Game::Save::StageClearGame(); }
+  bool ClearSavePending() override { return clear_save_.has_value(); }
+  void ClearPendingClearSave() override { clear_save_.reset(); }
+  void StageClearGame() override {
+    if (clear_save_) VS::Game::Save::StageClearGame(*clear_save_);
+  }
   int InitialTitleSelection() override {
     return VS::Game::Save::InitialTitleSelection();
   }
@@ -393,6 +395,10 @@ class LiveHost final : public Host {
 
   void ResetFileMenuResources() {
     VS::Game::Save::ResetFileMenuSession(file_menu_resources_);
+  }
+  // The clear save this run of the title offers, given by its session.
+  void OfferClearSave(std::optional<VS::Boot::ClearSaveOffer> clear_save) {
+    clear_save_ = clear_save;
   }
   void ResetSession() override {
     ResetFileMenuResources();
@@ -480,6 +486,7 @@ class LiveHost final : public Host {
 
   VS::Menu::Files::State title_file_state_{};
   VS::Game::Save::FileMenuLiveResources file_menu_resources_{};
+  std::optional<VS::Boot::ClearSaveOffer> clear_save_;
 };
 
 struct TitleScreenInstance {
@@ -496,8 +503,9 @@ TitleScreenInstance& LiveTitleScreen() {
 }
 }  // namespace
 
-int RunLive() {
+int RunLive(std::optional<VS::Boot::ClearSaveOffer> clear_save) {
   TitleScreenInstance& screen = LiveTitleScreen();
+  screen.host.OfferClearSave(clear_save);
   Context context{.state = screen.menu, .host = screen.host};
   const int result = Run(context);
   screen.host.ResetFileMenuResources();

@@ -15,6 +15,7 @@
 #include "Platform/GameFiber.hpp"
 
 namespace {
+using VS::Boot::ClearSaveOffer;
 using VS::Boot::Mode;
 using VS::Boot::SessionRefusal;
 using VS::Boot::SessionState;
@@ -125,18 +126,19 @@ class RecordingTitleHost final : public VS::Boot::TitleSessionHost {
  public:
   Calls calls;
   int entry_mode = -1;
+  std::optional<ClearSaveOffer> offered;
 
   void InitializeTitleSession() override { calls.emplace_back("init"); }
   void LoadTitleOverlay() override { calls.emplace_back("overlay"); }
-  int RunTitle() override {
+  int RunTitle(std::optional<ClearSaveOffer> clear_save) override {
     calls.emplace_back("title");
+    offered = clear_save;
     return 3;
   }
   void SetGameEntryMode(int mode) override {
     calls.emplace_back("mode");
     entry_mode = mode;
   }
-  void ClearPendingClearSave() override { calls.emplace_back("clear"); }
   void ShowLoadingScreen() override { calls.emplace_back("loading"); }
   void LoadBattleOverlays() override { calls.emplace_back("battle"); }
 };
@@ -180,7 +182,12 @@ class RecordingLifecycleHost final : public VS::Boot::OverlayLoadHost,
                                      public VS::Boot::TitleSessionInitHost {
  public:
   std::vector<std::string> calls;
-  bool clear_committed = true;
+  // What the staff roll commits; nothing is a refused clear.
+  std::optional<ClearSaveOffer> clear = ClearSaveOffer{.clear_count = 1};
+  // A soft reset during the staff roll leaves the ending by a transfer.
+  bool reset_during_staff_roll = false;
+  // The session whose offer the jump to the title reports, if any.
+  const SessionState* session = nullptr;
 
   void Load(VS::Boot::OverlayRequest request) override {
     calls.emplace_back(std::string("load-") + ProgramName(request.program) +
@@ -212,14 +219,15 @@ class RecordingLifecycleHost final : public VS::Boot::OverlayLoadHost,
   void CaptureAshleySnapshot() override {
     calls.emplace_back("capture-ashley");
   }
-  bool RunStaffRoll() override {
+  std::optional<ClearSaveOffer> RunStaffRoll() override {
     calls.emplace_back("staff-roll");
-    return clear_committed;
+    if (reset_during_staff_roll) throw VS::Boot::SessionTransfer{Mode::kTitle};
+    return clear;
   }
-  void SetClearSavePending(bool pending) override {
-    calls.emplace_back(pending ? "clear-save-on" : "clear-save-off");
+  void JumpToTitle() override {
+    const bool offered = session != nullptr && session->clear_save;
+    calls.emplace_back(offered ? "jump-title-offered" : "jump-title");
   }
-  void JumpToTitle() override { calls.emplace_back("jump-title"); }
   void JumpToGameLoop() override { calls.emplace_back("jump-game"); }
   void JumpToEnding() override { calls.emplace_back("jump-ending"); }
   void InitializeMemoryCard() override { calls.emplace_back("init-card"); }
@@ -246,7 +254,6 @@ class RecordingLifecycleHost final : public VS::Boot::OverlayLoadHost,
   void StoreSoftResetEnabled(bool enabled) override {
     calls.emplace_back(enabled ? "soft-reset-on" : "soft-reset-off");
   }
-  void ClearPendingClearSave() override { calls.emplace_back("clear-save"); }
   void ClearFramebuffer() override { calls.emplace_back("clear-framebuffer"); }
   void EnableReverb() override { calls.emplace_back("reverb-on"); }
   void ResetGameHeap() override { calls.emplace_back("reset-heap"); }
@@ -500,11 +507,26 @@ TEST_CASE("boot initializes the platform before the title", "[session]") {
 }
 
 TEST_CASE("title mode runs in the original order", "[session]") {
+  SessionState state;
   RecordingTitleHost host;
-  CHECK(VS::Boot::RunTitleMode(host) == Mode::kGameplay);
+  CHECK(VS::Boot::RunTitleMode(state, host) == Mode::kGameplay);
   CHECK(host.entry_mode == 3);
-  CHECK(host.calls == Calls{"init", "overlay", "title", "mode", "clear",
-                            "loading", "battle"});
+  CHECK_FALSE(host.offered);
+  CHECK(host.calls ==
+        Calls{"init", "overlay", "title", "mode", "loading", "battle"});
+}
+
+TEST_CASE("the title takes the clear-save offer once", "[session]") {
+  SessionState state;
+  state.clear_save = ClearSaveOffer{.clear_count = 2};
+  RecordingTitleHost host;
+  CHECK(VS::Boot::RunTitleMode(state, host) == Mode::kGameplay);
+  CHECK(host.offered == ClearSaveOffer{.clear_count = 2});
+  CHECK_FALSE(state.clear_save);
+
+  RecordingTitleHost again;
+  CHECK(VS::Boot::RunTitleMode(state, again) == Mode::kGameplay);
+  CHECK_FALSE(again.offered);
 }
 
 TEST_CASE("overlay loading uses typed programs and original slots",
@@ -552,33 +574,54 @@ TEST_CASE("ending leaves the game loop and returns to title after staff roll",
                             "capture-ashley", "jump-ending"});
 
   host.calls.clear();
-  VS::Boot::RunEndingMode(host, host);
+  SessionState state;
+  host.session = &state;
+  VS::Boot::RunEndingMode(state, host, host);
   CHECK(host.calls == Calls{"load-ending-0", "staff-roll", "hide",
                             "stop-motors", "refresh-input", "shutdown-audio",
-                            "clear-save-on", "jump-title"});
+                            "jump-title-offered"});
+  CHECK(state.clear_save == ClearSaveOffer{.clear_count = 1});
 }
 
 TEST_CASE("a refused clear returns to title without the clear save",
           "[session]") {
   RecordingLifecycleHost host;
-  host.clear_committed = false;
-  VS::Boot::RunEndingMode(host, host);
+  host.clear = std::nullopt;
+  SessionState state;
+  state.clear_save = ClearSaveOffer{.clear_count = 1};
+  host.session = &state;
+  VS::Boot::RunEndingMode(state, host, host);
   CHECK(host.calls == Calls{"load-ending-0", "staff-roll", "hide",
                             "stop-motors", "refresh-input", "shutdown-audio",
-                            "clear-save-off", "jump-title"});
+                            "jump-title"});
+  CHECK_FALSE(state.clear_save);
+}
+
+TEST_CASE("a reset during the ending reaches the title with no clear save",
+          "[session]") {
+  RecordingLifecycleHost host;
+  host.reset_during_staff_roll = true;
+  SessionState state;
+  CHECK_THROWS_AS(VS::Boot::RunEndingMode(state, host, host),
+                  VS::Boot::SessionTransfer);
+  CHECK(host.calls == Calls{"load-ending-0", "staff-roll"});
+  CHECK_FALSE(state.clear_save);
 }
 
 TEST_CASE("platform initialization enables reset after services start",
           "[session]") {
   RecordingLifecycleHost host;
+  SessionState session;
+  session.clear_save = ClearSaveOffer{.clear_count = 1};
   VS::Boot::SoftResetState state;
-  VS::Boot::InitializePlatformServices(state, host);
+  VS::Boot::InitializePlatformServices(session, state, host);
   CHECK(state.enabled);
+  CHECK_FALSE(session.clear_save);
   CHECK(host.calls == std::vector<std::string>{
                           "hide", "init-card", "start-card", "init-controllers",
                           "start-comms", "unlock-analog", "reset-vibration",
                           "reverb-off", "init-cd", "init-random",
-                          "soft-reset-on", "clear-save"});
+                          "soft-reset-on"});
 
   VS::Boot::SetSoftResetEnabled(state, false);
   CHECK_FALSE(state.enabled);

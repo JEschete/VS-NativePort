@@ -1,6 +1,9 @@
 #pragma once
 // Hand-maintained (tools/port/owned.csv).
 
+#include <optional>
+
+#include "Boot/Session.hpp"
 #include "Title/TitleMenu.hpp"
 
 // Binds the title (TitleMenu.hpp) to the game: the pad and player settings,
@@ -10,7 +13,8 @@
 // starts from.
 namespace VS::Title {
 // TITLE.PRG vs_title_exec (22C.c:4491) over the live game: the selection.
-int RunLive();
+// Stages the clear save `clear_save` offers before the title menu, if any.
+int RunLive(std::optional<VS::Boot::ClearSaveOffer> clear_save);
 // TITLE.PRG _initGameData (22C.c:4698) over the live game state.
 void InitializeLiveNewGameData();
 // TITLE.PRG _setTitleExitFlags (22C.c:4741) over the live state flags and

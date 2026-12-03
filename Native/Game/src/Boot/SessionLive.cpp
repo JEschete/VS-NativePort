@@ -238,9 +238,11 @@ class LiveLifecycleHost final : public OverlayLoadHost,
   void CaptureAshleySnapshot() override {
     VS::Save::CaptureLiveAshleySnapshot();
   }
-  bool RunStaffRoll() override { return VS::Ending::LiveRunStaffRoll(); }
-  void SetClearSavePending(bool pending) override {
-    VS::Boot::isClearSavePending = pending ? 1 : 0;
+  std::optional<ClearSaveOffer> RunStaffRoll() override {
+    const std::optional<VS::Ending::ClearResults> results =
+        VS::Ending::LiveRunStaffRoll();
+    if (!results) return std::nullopt;
+    return ClearSaveOffer{.clear_count = results->clear_count};
   }
   void JumpToTitle() override { JumpToLiveTitle(); }
   void JumpToGameLoop() override { JumpToLiveGameLoop(); }
@@ -272,7 +274,6 @@ class LiveLifecycleHost final : public OverlayLoadHost,
   void StoreSoftResetEnabled(bool enabled) override {
     VS::Boot::isSoftResetEnabled = enabled ? 1 : 0;
   }
-  void ClearPendingClearSave() override { VS::Boot::isClearSavePending = 0; }
 
   void ClearFramebuffer() override {
     RECT rect{.x = 0, .y = 0, .w = kVramWidth, .h = kVramHeight};
@@ -330,9 +331,10 @@ class LiveTitleSessionHost final : public TitleSessionHost {
     LoadTitleOverlayLive();
     VS::Core::Debugf("boot", "title module ready");
   }
-  int RunTitle() override { return VS::Title::RunLive(); }
+  int RunTitle(std::optional<ClearSaveOffer> clear_save) override {
+    return VS::Title::RunLive(clear_save);
+  }
   void SetGameEntryMode(int mode) override { VS::Boot::gameEntryMode = mode; }
-  void ClearPendingClearSave() override { VS::Boot::isClearSavePending = 0; }
   void ShowLoadingScreen() override { Render::ShowLiveLoadingScreen(); }
   void LoadBattleOverlays() override { LoadBattleOverlaysLive(); }
 };
@@ -349,7 +351,7 @@ class TitleModule final : public ModeModule {
  public:
   std::optional<Mode> Run() override {
     LiveTitleSessionHost host;
-    return RunTitleMode(host);
+    return RunTitleMode(liveState, host);
   }
 };
 
@@ -364,7 +366,7 @@ class GameplayModule final : public ModeModule {
 class EndingModule final : public ModeModule {
  public:
   std::optional<Mode> Run() override {
-    RunEndingMode(liveLifecycleHost, liveLifecycleHost);
+    RunEndingMode(liveState, liveLifecycleHost, liveLifecycleHost);
     // Not reached: the ending leaves by its jump to the title.
     return std::nullopt;
   }
@@ -478,6 +480,10 @@ std::optional<Mode> LiveSessionMode() {
   return liveState.mode;
 }
 
+std::optional<ClearSaveOffer> LiveClearSaveOffer() {
+  return liveState.clear_save;
+}
+
 void LoadBattleOverlaysLive() { LoadBattleOverlays(liveLifecycleHost); }
 
 void LoadTitleOverlayLive() { LoadTitleOverlay(liveLifecycleHost); }
@@ -496,7 +502,7 @@ void RunEndingAndReturnToTitleLive() {
 
 void InitializePlatformServicesLive() {
   liveSoftResetState.enabled = VS::Boot::isSoftResetEnabled != 0;
-  InitializePlatformServices(liveSoftResetState, liveLifecycleHost);
+  InitializePlatformServices(liveState, liveSoftResetState, liveLifecycleHost);
 }
 
 void InitializeTitleSessionLive() { InitializeTitleSession(liveLifecycleHost); }

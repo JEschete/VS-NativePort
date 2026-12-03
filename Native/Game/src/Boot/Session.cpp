@@ -1,6 +1,8 @@
 // Hand-maintained (tools/port/owned.csv).
 #include "Boot/Session.hpp"
 
+#include <utility>
+
 namespace VS::Boot {
 namespace {
 constexpr int kSoftResetWaitTicks = 10;
@@ -117,11 +119,11 @@ Mode RunBootMode(BootHost& host) {
   return Mode::kTitle;
 }
 
-Mode RunTitleMode(TitleSessionHost& host) {
+Mode RunTitleMode(SessionState& state, TitleSessionHost& host) {
   host.InitializeTitleSession();
   host.LoadTitleOverlay();
-  host.SetGameEntryMode(host.RunTitle());
-  host.ClearPendingClearSave();
+  host.SetGameEntryMode(
+      host.RunTitle(std::exchange(state.clear_save, std::nullopt)));
   host.ShowLoadingScreen();
   host.LoadBattleOverlays();
   return Mode::kGameplay;
@@ -189,21 +191,23 @@ void RunEndingAndReturnToTitle(TransitionHost& host) {
   host.JumpToEnding();
 }
 
-void RunEndingMode(TransitionHost& host, OverlayLoadHost& overlays) {
+void RunEndingMode(SessionState& state, TransitionHost& host,
+                   OverlayLoadHost& overlays) {
   LoadEndingOverlay(overlays);
-  const bool committed = host.RunStaffRoll();
+  const std::optional<ClearSaveOffer> clear_save = host.RunStaffRoll();
   host.HideDisplay();
   host.StopControllerMotors();
   host.RefreshControllers();
   host.ShutdownAudio();
-  host.SetClearSavePending(committed);
+  state.clear_save = clear_save;
   host.JumpToTitle();
 }
 
 // _sysInit first selected the NTSC video mode (SetVideoMode(MODE_NTSC),
 // main.c:1138); the native frame clock is always the NTSC tick
 // (Core::FrameClock).
-void InitializePlatformServices(SoftResetState& reset_state,
+void InitializePlatformServices(SessionState& session,
+                                SoftResetState& reset_state,
                                 PlatformServicesHost& host) {
   host.HideDisplay();
   host.InitializeMemoryCard();
@@ -217,7 +221,7 @@ void InitializePlatformServices(SoftResetState& reset_state,
   host.InitializeRandomShuffleTable();
   SetSoftResetEnabled(reset_state, true);
   host.StoreSoftResetEnabled(reset_state.enabled);
-  host.ClearPendingClearSave();
+  session.clear_save.reset();
 }
 
 // _sysReinit also installed an empty vertical-blank callback

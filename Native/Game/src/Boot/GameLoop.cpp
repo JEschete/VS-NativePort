@@ -16,8 +16,5 @@ std::int32_t VS::Boot::isSoftResetEnabled;
 // decomp: sp (sp@SLUS_010.40)
 std::int32_t VS::Boot::battleReturnStackPointer;
 
-// decomp: vs_main_saveGameClearData (vs_main_saveGameClearData@SLUS_010.40)
-std::int32_t VS::Boot::isClearSavePending;
-
 // decomp: _inGame (_inGame@SLUS_010.40)
 std::int32_t VS::Boot::isGameplayActive;

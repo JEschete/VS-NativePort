@@ -172,7 +172,6 @@ int EnterOrFinishEncounter() {
     VS::Title::PrepareLiveExit(*configuration.attract_demo);
     VS::Boot::gameEntryMode = *configuration.attract_demo;
   }
-  VS::Boot::isClearSavePending = 0;
   VS::Boot::LoadBattleOverlaysLive();
   InitializeEncounterPlayerWeapon(configuration.weapon);
   InitializeEncounterPlayerProfile(configuration.profile);

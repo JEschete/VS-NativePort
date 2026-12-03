@@ -802,7 +802,6 @@ struct ClearInputsFixture {
   decltype(std::to_array(VS::State::learnedActionFlags)) learned =
       std::to_array(VS::State::learnedActionFlags);
   int cache_slot = VS::State::currentRoomStateSlot;
-  int clear_pending = VS::Boot::isClearSavePending;
 
   ClearInputsFixture() {
     VS::State::stateFlags = {};
@@ -828,10 +827,9 @@ struct ClearInputsFixture {
     VS::Input::settings.current_game_save_count = 7;
     VS::Input::settings.cumulative_save_count = 19;
     VS::Input::settings.save_file_generation = 3;
-    REQUIRE(VS::Ending::LiveCommitClearProgress().has_value());
-    VS::Boot::isClearSavePending = 1;
-    VS::Game::Save::StageClearGame();
-    VS::Boot::isClearSavePending = 0;
+    const auto clear = VS::Ending::LiveCommitClearProgress();
+    if (!clear) throw std::runtime_error("the fixture's clear was refused");
+    VS::Game::Save::StageClearGame({.clear_count = clear->clear_count});
   }
 
   ~ClearInputsFixture() {
@@ -846,7 +844,6 @@ struct ClearInputsFixture {
     std::copy(caches.begin(), caches.end(), VS::State::recentRoomEnemyStates);
     std::copy(learned.begin(), learned.end(), VS::State::learnedActionFlags);
     VS::State::currentRoomStateSlot = cache_slot;
-    VS::Boot::isClearSavePending = clear_pending;
   }
 };
 

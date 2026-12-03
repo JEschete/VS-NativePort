@@ -1515,8 +1515,6 @@ const VS::Content::ModuleSymbol VS::Content::kModuleSymbols[] = {
      sizeof VS::Ending::Credits::xaResumeFrameCount, 1u, 1u},
     {"SLUS_010.40", 0x8005E210u, 4u, &VS::Render::frameBuf,
      sizeof VS::Render::frameBuf, 1u, 1u},
-    {"SLUS_010.40", 0x8005E214u, 4u, &VS::Boot::isClearSavePending,
-     sizeof VS::Boot::isClearSavePending, 1u, 1u},
     {"SLUS_010.40", 0x8005E240u, 4u, &VS::Boot::isGameplayActive,
      sizeof VS::Boot::isGameplayActive, 1u, 1u},
     {"SLUS_010.40", 0x8005E248u, 4u, &VS::Render::projectionDistance,

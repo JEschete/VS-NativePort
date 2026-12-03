@@ -800,15 +800,18 @@ int func_800F9800(void) {
 
     def test_title_stages_clear_game_before_consuming_ending_provenance(self):
         # #276 slice 53: _titleMenu (F03670) is the typed VS::Title::Run, which stages the clear game
-        # through its host before clearing the pending flag; TitleMenuLive.cpp binds both.
+        # through its host before clearing the pending flag; TitleMenuLive.cpp binds both. #62: the
+        # pending flag is the ClearSaveOffer the session hands this run of the title.
         self.assertNotIn("F03670", copy_fixups.FIXES)
         root = Path(__file__).resolve().parents[2]
         core = (root / r"Native\Game\src\Title\TitleMenu.cpp").read_text(encoding="utf-8")
         self.assertTrue(core.startswith("// Hand-maintained (tools/port/owned.csv)."))
         self.assertLess(core.index("host.StageClearGame();"), core.index("host.ClearPendingClearSave();"))
         live = (root / r"Native\Game\src\Title\TitleMenuLive.cpp").read_text(encoding="utf-8")
-        self.assertIn("void StageClearGame() override { VS::Game::Save::StageClearGame(); }", live)
-        self.assertIn("void ClearPendingClearSave() override { VS::Boot::isClearSavePending = 0; }", live)
+        self.assertIn("bool ClearSavePending() override { return clear_save_.has_value(); }", live)
+        self.assertIn("if (clear_save_) VS::Game::Save::StageClearGame(*clear_save_);", live)
+        self.assertIn("void ClearPendingClearSave() override { clear_save_.reset(); }", live)
+        self.assertNotIn("isClearSavePending", live)
 
     def test_owned_native_core_keeps_retained_c_binding_header(self):
         for identifier, c_name, core_name, core_header in (

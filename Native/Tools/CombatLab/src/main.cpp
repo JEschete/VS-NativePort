@@ -16,6 +16,7 @@
 #include "Audio/AudioDevice.hpp"
 #include "Battle/Encounter.hpp"
 #include "Boot/GameLoop.hpp"
+#include "Boot/SessionLive.hpp"
 #include "CombatLab/Canvas.hpp"
 #include "CombatLab/Editor.hpp"
 #include "CombatLab/SceneCatalog.hpp"
@@ -764,18 +765,19 @@ class LiveSession {
     }
     const VS::Ending::EndingInspection ending =
         VS::Ending::LiveEndingInspection();
+    const bool clear_save_offered = VS::Boot::LiveClearSaveOffer().has_value();
     if (scene_trial_->ExpectsAttractReturn()) {
       scene_trial_->ObserveAttractReturn(
-          VS::Boot::gameEntryMode, ending.credits_finished,
-          VS::Boot::isClearSavePending != 0, ticks_ - script_start_tick_);
+          VS::Boot::gameEntryMode, ending.credits_finished, clear_save_offered,
+          ticks_ - script_start_tick_);
     } else if (scene_trial_->ExpectsGameOverReturn()) {
       scene_trial_->ObserveGameOverReturn(ending.credits_finished,
-                                          VS::Boot::isClearSavePending != 0,
+                                          clear_save_offered,
                                           ticks_ - script_start_tick_);
     } else {
       scene_trial_->ObserveEndingReturn(
           ending.credits_finished, ending.credits_skip_requested,
-          VS::Boot::isClearSavePending != 0, ticks_ - script_start_tick_);
+          clear_save_offered, ticks_ - script_start_tick_);
     }
     const auto result = scene_trial_->Result();
     trace_.Event("scene.terminal", result.at("terminal"), ticks_);

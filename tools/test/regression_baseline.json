@@ -2681,6 +2681,7 @@
    "Ending acceptance requires completed unskipped native credits",
    "Ending an Ashley alliance restores behaviour and queues recovery",
    "Ending component capture preserves carryover without live actors",
+   "Ending component capture refuses an offer for another clear",
    "Ending flags cannot replace the expected source events",
    "Ending goals never substitute a field-control interval",
    "Endless and unknown programs are refused without a change",
@@ -8268,6 +8269,7 @@
    "Resolution keeps clear before source reads for same request",
    "ResolveClear commits a copy of the progress and scores it",
    "ResolveClear refuses progress and tables a clear cannot keep",
+   "ResolveClear starts a repeated clear from the committed progress",
    "Resolved actor predicates evaluate health placement and retention",
    "Resolver refuses used out of range requests without relaxing checks",
    "Resolving an effect checks the bank selection and the count",
@@ -10610,6 +10612,7 @@
    "a live sprite that exactly fits the buffer end is queued",
    "a live sprite with no buffer or chain is not linked",
    "a refused clear returns to title without the clear save",
+   "a reset during the ending reaches the title with no clear save",
    "accessory status copies only its four type values",
    "addPrim inserts after the table entry and catPrim appends",
    "an exception unwinds the mode and ends the session",
@@ -10655,14 +10658,14 @@
    "shield details preserve byte type values and equipped status",
    "sprite packets keep the original layout",
    "the frame view matrix loads rotation then translation",
+   "the title takes the clear-save offer once",
    "title mode runs in the original order",
    "title reset preserves teardown order",
    "title session initialization resets state in order",
    "title transfer unwinds the mode before resetting the save session",
    "transitions without a session are refused untouched",
    "unsupported TIM inputs fail before publishing converted outputs",
-   "weapon status details populate loadout and comparison fields",
-   "ResolveClear starts a repeated clear from the committed progress"
+   "weapon status details populate loadout and comparison fields"
   ]
  }
 }

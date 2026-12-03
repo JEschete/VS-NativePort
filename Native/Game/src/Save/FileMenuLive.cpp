@@ -649,10 +649,10 @@ VS::Items::ContainerData* ContainerData() {
 
 void ReleaseContainer() { stagedStorage.reset(); }
 
-void StageClearGame() {
+void StageClearGame(const VS::Boot::ClearSaveOffer& offer) {
   stagedClear.reset();
   ClearError().clear();
-  auto document = CaptureClearGame();
+  auto document = CaptureClearGame(offer);
   if (!document) {
     ClearError() = document.error();
     VS::Core::LogError("save", "Cannot stage ending clear save: {}",

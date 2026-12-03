@@ -26,10 +26,21 @@ enum class SessionRefusal : std::uint8_t {
   kNoSession,
 };
 
+// The clear save the title offers after a committed clear: the clear count the
+// ending committed, which the clear save must still find in the game's flags.
+struct ClearSaveOffer {
+  int clear_count = 0;
+  bool operator==(const ClearSaveOffer&) const = default;
+};
+
 struct SessionState {
   bool active = false;
   // The running mode; meaningful only while active.
   Mode mode = Mode::kBoot;
+  // Set by the ending once its clear is committed, taken by the next title
+  // and discarded by platform initialization. It outlives the session that
+  // set it, as the original's flag outlived the stack it jumped from.
+  std::optional<ClearSaveOffer> clear_save;
 };
 
 // What a transition throws to the session runner. Deliberately not a
@@ -110,17 +121,18 @@ class TitleSessionHost {
   virtual ~TitleSessionHost() = default;
   virtual void InitializeTitleSession() = 0;
   virtual void LoadTitleOverlay() = 0;
-  // Runs the title module; returns the game entry mode it chose.
-  virtual int RunTitle() = 0;
+  // Runs the title module with the clear save it offers, if any; returns the
+  // game entry mode it chose.
+  virtual int RunTitle(std::optional<ClearSaveOffer> clear_save) = 0;
   virtual void SetGameEntryMode(int mode) = 0;
-  virtual void ClearPendingClearSave() = 0;
   virtual void ShowLoadingScreen() = 0;
   virtual void LoadBattleOverlays() = 0;
 };
 
 // SLUS_010.40 vs_main_execTitle (main.c:1198), up to its call of the game
-// loop: the title, then the battle overlays the game loop runs from.
-[[nodiscard]] Mode RunTitleMode(TitleSessionHost& host);
+// loop: the title, then the battle overlays the game loop runs from. The
+// title takes the session's clear-save offer, so it is offered once.
+[[nodiscard]] Mode RunTitleMode(SessionState& state, TitleSessionHost& host);
 
 // SLUS_010.40 vs_overlay_wait (overlay.c:23): the original spins 4096 NOPs
 // for the instruction cache after an overlay load; native code needs none.
@@ -178,10 +190,9 @@ class TransitionHost {
   virtual void SetGameEntryMode(int mode) = 0;
   virtual void SetGameplayActive(bool active) = 0;
   virtual void CaptureAshleySnapshot() = 0;
-  // The staff roll and clear results; false when the clear was refused.
-  [[nodiscard]] virtual bool RunStaffRoll() = 0;
-  // Whether the title offers the clear save, set only after a committed clear.
-  virtual void SetClearSavePending(bool pending) = 0;
+  // The staff roll and clear results; the clear save to offer once the clear
+  // is committed, nothing when it was refused.
+  [[nodiscard]] virtual std::optional<ClearSaveOffer> RunStaffRoll() = 0;
   virtual void JumpToTitle() = 0;
   virtual void JumpToGameLoop() = 0;
   virtual void JumpToEnding() = 0;
@@ -195,7 +206,10 @@ void EnterBattle(TransitionHost& host, OverlayLoadHost& overlays);
 // call of the ending: this half leaves the game loop for the ending mode, and
 // RunEndingMode runs the ending and returns to the title.
 void RunEndingAndReturnToTitle(TransitionHost& host);
-void RunEndingMode(TransitionHost& host, OverlayLoadHost& overlays);
+// Offers the clear save only after the ending returns, so a reset during the
+// ending reaches the title with no offer.
+void RunEndingMode(SessionState& state, TransitionHost& host,
+                   OverlayLoadHost& overlays);
 
 class PlatformServicesHost {
  public:
@@ -211,11 +225,11 @@ class PlatformServicesHost {
   virtual void InitializeDiscDrive() = 0;
   virtual void InitializeRandomShuffleTable() = 0;
   virtual void StoreSoftResetEnabled(bool enabled) = 0;
-  virtual void ClearPendingClearSave() = 0;
 };
 
-// SLUS_010.40 _sysInit (main.c:8286).
-void InitializePlatformServices(SoftResetState& reset_state,
+// SLUS_010.40 _sysInit (main.c:8286); discards any clear-save offer.
+void InitializePlatformServices(SessionState& session,
+                                SoftResetState& reset_state,
                                 PlatformServicesHost& host);
 
 class TitleSessionInitHost {

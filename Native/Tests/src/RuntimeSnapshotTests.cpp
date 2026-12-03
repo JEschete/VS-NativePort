@@ -39,6 +39,7 @@
 #include "Battle/Ai/Movement.hpp"
 #include "Battle/Damage.hpp"
 #include "Boot/GameLoop.hpp"
+#include "Boot/Session.hpp"
 #include "Content/DataStore.hpp"
 #include "Content/ModuleData.hpp"
 #include "Core/Math/ScalarMath.hpp"
@@ -274,7 +275,8 @@ struct RuntimeFixture {
       VS::Battle::Ai::CaptureLiveFrameContinuation().work.randomState;
   int current_cache = VS::State::currentRoomStateSlot;
   int gameplay = VS::Boot::isGameplayActive;
-  int clear_pending = VS::Boot::isClearSavePending;
+  // The offer the last ClearGame's committed clear made to the title.
+  VS::Boot::ClearSaveOffer clear_offer;
   int near_clip = VS::Render::nearClip;
   int projection = VS::Render::projectionDistance;
   int first_person = VS::Field::isFirstPersonViewEnabled;
@@ -618,10 +620,11 @@ struct RuntimeFixture {
     VS::Input::settings.cumulative_save_count = 19;
     VS::Input::settings.menu_flags = 0xFFFF;
     VS::Input::settings.mode_flags = 8;
-    REQUIRE(VS::Ending::LiveCommitClearProgress().has_value());
+    const auto clear = VS::Ending::LiveCommitClearProgress();
+    if (!clear) throw std::runtime_error("the fixture's clear was refused");
+    clear_offer = {.clear_count = clear->clear_count};
     VS::Boot::isGameplayActive = 0;
-    VS::Boot::isClearSavePending = 1;
-    const auto document = Save::CaptureClearGame();
+    const auto document = Save::CaptureClearGame(clear_offer);
     INFO((document ? "" : document.error()));
     REQUIRE(document);
     return *document;
@@ -630,7 +633,6 @@ struct RuntimeFixture {
   ~RuntimeFixture() {
     Save::CancelResume();
     VS::Actors::ResetLiveActorHandles();
-    VS::Boot::isClearSavePending = clear_pending;
     VS::State::stateFlags = flags;
     VS::Items::inventory = inventory;
     VS::Items::inventoryIndices = order;
@@ -1741,9 +1743,23 @@ TEST_CASE("Ending component capture preserves carryover without live actors",
   VS::Actors::actorRecords[0] = nullptr;
   VS::Field::roomData = {};
   const auto before = LiveFingerprint(fixture);
-  const auto captured = Save::CaptureClearGame();
+  const auto captured = Save::CaptureClearGame(fixture.clear_offer);
   REQUIRE(captured);
   CHECK(Save::SameDocument(document, *captured) == true);
+  CHECK(LiveFingerprint(fixture) == before);
+}
+
+TEST_CASE("Ending component capture refuses an offer for another clear",
+          "[save][runtime-snapshot][save-clear]") {
+  RuntimeFixture fixture;
+  static_cast<void>(fixture.ClearGame());
+  const auto before = LiveFingerprint(fixture);
+  const VS::Boot::ClearSaveOffer stale{.clear_count =
+                                           fixture.clear_offer.clear_count - 1};
+  const auto refused = Save::CaptureClearGame(stale);
+  REQUIRE_FALSE(refused);
+  CHECK(refused.error().find("is not the committed clear's") !=
+        std::string::npos);
   CHECK(LiveFingerprint(fixture) == before);
 }
 
