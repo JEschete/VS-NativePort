@@ -146,15 +146,12 @@ class EndingDisplayRecorder : public Base {
   }
   [[nodiscard]] int FrameBuffer() const override { return frame_buffer; }
   void SetFrameBuffer(int buffer) override { frame_buffer = buffer; }
+  // Each presented frame draws its ordering table once.
   void DrawOrderingTable(int ordering_slot) override {
     drawn_slots.push_back(ordering_slot);
+    ++presented_frames;
   }
   void AdvanceFrameClock() override { ++advanced_frames; }
-  void ResetPresentedFrameCount() override {
-    presented_frames = 0;
-    calls.emplace_back("reset presented");
-  }
-  void CountPresentedFrame() override { ++presented_frames; }
   void UpdateControllers() override { ++controller_updates; }
   [[nodiscard]] std::uint32_t ButtonsPressed() const override {
     return buttons;

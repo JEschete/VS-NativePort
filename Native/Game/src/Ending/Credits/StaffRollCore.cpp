@@ -203,8 +203,6 @@ constexpr int kGeometryCenterX = 0xA0;
 constexpr int kGeometryCenterY = 0x70;
 constexpr int kProjectionDistance = 0x200;
 constexpr std::int16_t kScrollSpeedFixed8 = -128;
-// The XA stream's byte-count argument (vs_main_startXaStream).
-constexpr int kEndingMusicByteCount = 0x7FFF;
 constexpr std::size_t kPrimitiveBufferBytes = 0x20000;
 constexpr std::size_t kOrderingTableBytes = 0x2088;
 constexpr OrderingTableLayout kOrderingTables{
@@ -1397,7 +1395,6 @@ void InitializeDisplay(const DisplaySettings& settings, DisplayHost& host) {
                            .background = settings.background});
   host.ClearVram(kWholeVram, {});
   host.ShowFrameBuffer(host.FrameBuffer());
-  host.ResetPresentedFrameCount();
 }
 
 // decomp: ENDING.PRG drawScreen (src/ENDING/ENDING.PRG/D4.c:1535; was
@@ -1409,7 +1406,6 @@ void PresentFrame(int ordering_slot, DisplayHost& host) {
   host.AdvanceFrameClock();
   host.ShowFrameBuffer(buffer);
   host.DrawOrderingTable(ordering_slot);
-  host.CountPresentedFrame();
 }
 
 // decomp: ENDING.PRG initEnvironment (src/ENDING/ENDING.PRG/D4.c:1600; was
@@ -1439,7 +1435,7 @@ void BeginFrame(DisplayHost& host) {
 // decomp: ENDING.PRG streamEndingXa (src/ENDING/ENDING.PRG/D4.c:1634; was
 // func_8006B9B4)
 void StartMusic(StaffRollHost& host) {
-  host.StartEndingMusic(kEndingMusicByteCount);
+  host.StartEndingMusic(kEndingMusic);
 }
 
 // decomp: ENDING.PRG checkStreamXaEnd (src/ENDING/ENDING.PRG/D4.c:1639; was

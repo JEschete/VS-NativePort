@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <span>
 
+#include "Audio/Stream.hpp"
 #include "Ending/DisplayHost.hpp"
 
 // ENDING.PRG's staff roll: the scripted credits, the element renderers that
@@ -28,6 +29,10 @@ inline constexpr std::size_t kRippleGridEntries = kRippleGridArea + 1;
 inline constexpr std::uint32_t kStartButton = 1U << 11U;
 // The scene ordering slot the frame is drawn from.
 inline constexpr int kFrameOrderingSlot = 0x7FF;
+// The staff roll's music: the converted ENDING.XA track, started at full disc
+// volume (the original request's 0x7FFF word).
+inline constexpr Audio::XaStreamRequest kEndingMusic{
+    .stream = "audio.xa.ending", .volume = Audio::kMaximumXaVolume};
 
 enum class ElementKind : std::uint8_t {
   kNone,
@@ -122,8 +127,10 @@ class StaffRollHost : public DisplayHost {
   // RotTransPers4 under the current projection.
   [[nodiscard]] virtual std::array<ScreenPoint, kQuadCorners> ProjectQuad(
       const std::array<ModelVertex, kQuadCorners>& vertices) = 0;
-  // Starts the ending XA stream with the original byte-count argument.
-  virtual void StartEndingMusic(int byte_count) = 0;
+  // Starts the converted XA track music names (kEndingMusic); a track that
+  // cannot start leaves the roll silent.
+  virtual void StartEndingMusic(const Audio::XaStreamRequest& music) = 0;
+  // Asks a playing track to end; nothing when none plays.
   virtual void StopMusic() = 0;
   [[nodiscard]] virtual bool PrepareEmbeddedArt() = 0;
   // An embedded TIM; empty when the index is not one.

@@ -2,13 +2,18 @@
 // Typed XA stream requests and effect stream slots (Stream.hpp).
 #include <cstddef>
 #include <cstdint>
+#include <expected>
+#include <format>
 #include <optional>
+#include <string>
 
 #include "Audio/Sfx.hpp"
 #include "Audio/SoundBanks.hpp"
 #include "Audio/SoundControl.hpp"
 #include "Audio/Stream.hpp"
+#include "Content/AudioStream.hpp"
 #include "Content/CdDrive.hpp"
+#include "Content/DataStore.hpp"
 
 namespace VS::Audio {
 namespace {
@@ -45,6 +50,24 @@ bool RequestXaStreamStop(XaStreamDrive& drive) {
   if (drive.state != Content::DiscDriveState::kStreamXa) return false;
   drive.state = Content::DiscDriveState::kStreamXaEnd;
   return true;
+}
+
+std::expected<void, std::string> BeginXaTrack(XaStreamDrive& drive,
+                                              const Content::DataStore& store,
+                                              const XaStreamRequest& request) {
+  const auto source = Content::ResolveXaStream(store, request.stream);
+  if (!source) return std::unexpected(source.error());
+  if (request.volume < 0 || request.volume > kMaximumXaVolume) {
+    return std::unexpected(std::format("XA track {}: volume {} is outside 0-{}",
+                                       request.stream, request.volume,
+                                       kMaximumXaVolume));
+  }
+  if (!BeginXaStream(drive, static_cast<std::int32_t>(source->entry->lba),
+                     request.volume)) {
+    return std::unexpected(std::format(
+        "XA track {}: the drive is busy with another request", request.stream));
+  }
+  return {};
 }
 
 // decomp: SLUS_010.40 stopCutsceneStream (src/SLUS_010.40/main.c:3381; was

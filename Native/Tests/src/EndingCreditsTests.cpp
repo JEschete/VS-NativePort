@@ -2,6 +2,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <format>
 #include <initializer_list>
 #include <iterator>
 #include <map>
@@ -81,8 +82,8 @@ class FakeCreditsHost final
                            });
     return corners;
   }
-  void StartEndingMusic(int byte_count) override {
-    calls.push_back("music " + std::to_string(byte_count));
+  void StartEndingMusic(const VS::Audio::XaStreamRequest& music) override {
+    calls.push_back(std::format("music {} {}", music.stream, music.volume));
   }
   void StopMusic() override { calls.emplace_back("stop music"); }
   [[nodiscard]] bool PrepareEmbeddedArt() override {
@@ -972,7 +973,7 @@ TEST_CASE("InitializeDisplay lays out both buffers and clears VRAM",
                              host);
   CHECK(host.calls == std::vector<std::string>{"display off", "offset 160 120",
                                                "projection 512", "layout",
-                                               "show 1", "reset presented"});
+                                               "show 1"});
   CHECK(host.cleared_areas ==
         std::vector<Render::ScreenRect>{{0, 0, 1024, 512}});
   CHECK((host.layout.width == 320 && host.layout.viewport_height == 224));
@@ -1029,7 +1030,7 @@ TEST_CASE("Staff roll music starts the XA stream and stops it",
   FakeCreditsHost host;
   Credits::StartMusic(host);
   Credits::WaitForMusicEnd(host);
-  CHECK(host.calls == std::vector<std::string>{"music 32767", "stop music"});
+  CHECK(host.calls == std::vector<std::string>{"music audio.xa.ending 32767", "stop music"});
 }
 
 TEST_CASE("ConfigureDrawEnvironment clears to black on texture page 0x20",
@@ -1064,14 +1065,14 @@ namespace {
 std::vector<std::string> StaffRollCalls() {
   std::vector<std::string> calls{
       "display off",     "offset 160 120",  "projection 512", "layout",
-      "show 0",          "reset presented", "reset heap",     "prepare",
+      "show 0",          "reset heap",      "prepare",
       "offset 160 112",  "projection 512",  "environment 0",  "environment 1",
       "interlace 1 off", "interlace 0 off"};
   for (int resource = 5; resource < 16; ++resource) {
     calls.push_back("read " + std::to_string(resource));
     calls.emplace_back("end read");
   }
-  calls.insert(calls.end(), {"display on", "music 32767", "show 1",
+  calls.insert(calls.end(), {"display on", "music audio.xa.ending 32767", "show 1",
                              "stop music", "display off"});
   for (int resource = 5; resource < 16; ++resource) {
     calls.push_back("free " + std::to_string(resource));
@@ -1102,6 +1103,50 @@ TEST_CASE(
   CHECK(state.elements[1].kind == Credits::ElementKind::kBackground);
 }
 
+TEST_CASE(
+    "RunStaffRoll stops the music when Start skips the roll and still "
+    "shows the results",
+    "[ending][ending-results-credits][ending-music]") {
+  FakeCreditsHost host;
+  // A long wait keeps the roll running until the skip fade ends it.
+  host.script = Script({kOpWait, 255, kOpEnd});
+  host.buttons = Credits::kStartButton;
+  Credits::State state;
+  CHECK(Credits::RunStaffRoll(state, host));
+  CHECK(state.was_skip_requested);
+  CHECK(state.has_finished);
+  CHECK(state.elapsed_frames < 255 * 2);
+  CHECK(std::ranges::count(host.calls, "music audio.xa.ending 32767") == 1);
+  const auto music = std::ranges::find(host.calls, "music audio.xa.ending 32767");
+  const auto stop = std::ranges::find(music, host.calls.end(), "stop music");
+  REQUIRE(stop != host.calls.end());
+  std::vector<std::string> tail{"stop music", "display off"};
+  for (int resource = 5; resource < 16; ++resource) {
+    tail.push_back("free " + std::to_string(resource));
+  }
+  tail.insert(tail.end(), {"stop music", "update progress", "show results"});
+  CHECK(std::vector<std::string>(stop, host.calls.end()) == tail);
+}
+
+TEST_CASE("RunStaffRoll starts every run from a clean music request",
+          "[ending][ending-results-credits][ending-music]") {
+  FakeCreditsHost host;
+  host.script = Script({kOpWait, 3, kOpEnd});
+  Credits::State state;
+  CHECK(Credits::RunStaffRoll(state, host));
+  const std::vector<std::string> first = host.calls;
+  const int first_frames = state.elapsed_frames;
+  host.calls.clear();
+  host.buttons = Credits::kStartButton;
+  CHECK(Credits::RunStaffRoll(state, host));
+  host.calls.clear();
+  host.buttons = 0;
+  // A skipped run leaves no skip or stream state behind for the next one.
+  CHECK(Credits::RunStaffRoll(state, host));
+  CHECK(host.calls == first);
+  CHECK(state.elapsed_frames == first_frames);
+  CHECK_FALSE(state.was_skip_requested);
+}
 TEST_CASE("RunStaffRoll shows no results when the clear is refused",
           "[ending][ending-results-credits]") {
   FakeCreditsHost host;
