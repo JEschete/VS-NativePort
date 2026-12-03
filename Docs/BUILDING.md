@@ -571,6 +571,7 @@ build\Release\VS.Desktop.exe
 | `--scripted` | Ignore keyboard and gamepad (only `--press` input). |
 | `--fixed-frame-ticks <n>` | Desktop/Combat Lab: advance each AI-budget counter read by `n` (1-262); omit for the clock. Logical ticks and async loading are unchanged. |
 | `--speed <n>` | Run `n` logical ticks per real tick (e.g. 8 to reach the title attract scenes, about tick 5300, quickly). |
+| `--debug-zone-jump <t:zone:room:x:z>` | Test aid for `verify_ending.ps1`: door transition after 30 free ticks |
 | `--log-level <level>` | Engine severity: `trace` (Debug default), `debug`, `info`, `warn`, `error`, `off`. Invalid/missing values fail startup. Structured frames are independent. |
 | `--log-channels <names>` | Case-sensitive comma-separated channels, no spaces; default `*`. Filters trace/debug/info, not warnings/errors. Severity still applies. |
 | `--trace-frames` | Per-tick snapshots and Trace-level frame markers; off by default. Helper: `-TraceFrames`. Screenshots and `--frames` do not enable it. |
