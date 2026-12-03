@@ -57,6 +57,8 @@ must still be usable; gameplay policy and file-format limits are different.
 | 4.8.1 | [ENDING_RESULTS](pipeline/ENDING_RESULTS.md#481-seeded-ending-results-cold-read) | Seeded ending-results cold read (#62) |
 | 5 | [TEXT](pipeline/TEXT.md#5-tier-2-text-and-fonts) | Tier 2: text and fonts |
 | 5.1 | [TEXT](pipeline/TEXT.md#51-native-file-picker-prompt-adoption-54500) | Native file-picker prompt adoption (#54/#500) |
+| 5.1.1 | [SAVE_SCREEN_ASSETS](pipeline/SAVE_SCREEN_ASSETS.md#511-save-screen-assets-without-card-shaped-resources-62) | Save-screen assets without card-shaped resources (#62) |
+| 5.1.2 | [SAVE_SCREEN_ASSETS](pipeline/SAVE_SCREEN_ASSETS.md#512-seeded-save-screen-cold-read) | Seeded save-screen cold read (#62) |
 | 5.2 | [TEXT](pipeline/TEXT.md#52-shared-catalog-ownership-and-encyclopedia-text) | Shared catalog ownership and encyclopedia text |
 | 6 | [FORMAT_MAP](pipeline/FORMAT_MAP.md#6-tier-3-disc-assets--modern-formats) | Tier 3: disc assets → modern formats |
 | 6.1 | [FORMAT_MAP](pipeline/FORMAT_MAP.md#61-format-map) | Format map |

@@ -93,7 +93,7 @@ H0091,header,Native/Engine/src/Render/Text/VariableFont.hpp,generated,no,pragma-
 H0092,header,Native/Engine/src/Render/Textures.hpp,generated,no,pragma-once,0,0,0,0,0,0,0,0,0,done,
 H0093,header,Native/Engine/src/Render/UiPrimitives.hpp,generated,no,pragma-once,0,0,0,0,0,0,0,0,0,done,
 H0094,header,Native/Engine/src/Save/MemoryCard/GameFiles.h,generated,yes,pragma-once,0,0,0,0,0,0,14,0,0,retired,the save image types moved to VS::Save in Native/Game/include/Save/MemoryCard/SaveImage.hpp; its unread enums were deleted (#441)
-H0095,header,Native/Engine/src/Save/MemoryCard/Resources.h,generated,yes,pragma-once,0,0,0,0,0,0,2,0,0,retired,Save_CardUiResources became VS::Save::CardUiResources in Native/Game/include/Save/MemoryCard/CardResources.hpp (#441)
+H0095,header,Native/Engine/src/Save/MemoryCard/Resources.h,generated,yes,pragma-once,0,0,0,0,0,0,2,0,0,retired,"Save_CardUiResources became VS::Save::CardUiResources (#441), retired with Native/Game/include/Save/MemoryCard/CardResources.hpp (#62): the save screens load Content::SaveScreenAssets by id"
 H0096,header,Native/Game/include/Actors/ModelDrawingLive.hpp,owned,no,pragma-once,0,0,0,0,0,0,0,0,0,done,
 H0097,header,Native/Game/include/Actors/ModelRenderingLive.hpp,owned,no,pragma-once,0,0,0,0,0,0,0,0,0,done,
 H0098,header,Native/Game/include/Actors/SkeletonLive.hpp,owned,no,pragma-once,0,0,0,0,0,0,0,0,0,done,
@@ -410,7 +410,7 @@ H0408,header,Native/Game/src/State/StateFlags.hpp,generated,no,pragma-once,0,0,0
 H0409,header,Native/Game/src/State/Timers.hpp,owned,no,pragma-once,0,0,0,0,0,0,0,0,0,done,
 H0410,header,Native/Game/src/Title/Credits.hpp,generated,no,pragma-once,0,0,0,0,0,0,0,0,0,done,
 H0411,header,Native/Game/src/Title/NewGame.hpp,generated,no,pragma-once,0,0,0,0,0,0,0,0,0,done,
-H0412,header,Native/Game/src/Title/SaveCard.hpp,generated,no,pragma-once,0,0,0,0,0,0,0,0,0,done,
+H0412,header,Native/Game/src/Title/SaveCard.hpp,generated,no,pragma-once,0,0,0,0,0,0,0,0,0,retired,"deleted (#62): the title's card directory, event descriptors and transfer error offset lost their last native consumer; the PS1 card adapter owns its workspace in Native/Game/src/Save/MemoryCard/GameFilesLive.cpp"
 H0413,header,Native/Game/src/Title/SaveFiles.hpp,generated,no,pragma-once,0,0,0,0,0,0,0,0,0,done,
 H0414,header,Native/Game/src/Title/TitleMenuLiveState.hpp,owned,no,pragma-once,0,0,0,0,0,0,0,0,0,done,
 H0415,header,Native/Game/src/Title/TitleScreen.hpp,generated,no,pragma-once,0,0,0,0,0,0,0,0,0,done,
@@ -536,7 +536,7 @@ S0099,source,Native/Engine/src/Render/Textures.cpp,generated,yes,,0,,,,,,,,,done
 S0100,source,Native/Engine/src/Render/TimImageLive.cpp,owned,no,,0,,,,,,,,,done,
 S0101,source,Native/Engine/src/Render/UiPacketsLive.cpp,owned,no,,0,,,,,,,,,done,
 S0102,source,Native/Engine/src/Render/UiPrimitives.cpp,generated,yes,,0,,,,,,,,,done,
-S0103,source,Native/Engine/src/Save/MemoryCard/Resources.cpp,generated,yes,,0,,,,,,,,,retired,VS::Save::MemoryCard::uiResources is defined in Native/Game/src/Save/MenuAssetsLive.cpp (#441)
+S0103,source,Native/Engine/src/Save/MemoryCard/Resources.cpp,generated,yes,,0,,,,,,,,,retired,VS::Save::MemoryCard::uiResources was defined in Native/Game/src/Save/MenuAssetsLive.cpp (#441) and retired for Content::SaveScreenAssets (#62)
 S0104,source,Native/Game/src/Actors/ActorCommandsLive.cpp,owned,no,,0,,,,,,,,,done,
 S0105,source,Native/Game/src/Actors/ActorMotionLive.cpp,owned,no,,0,,,,,,,,,done,
 S0106,source,Native/Game/src/Actors/ActorMovementLive.cpp,owned,no,,0,,,,,,,,,done,
@@ -971,7 +971,7 @@ S0534,source,Native/Game/src/State/SceneTimerLive.cpp,owned,no,,0,,,,,,,,,done,
 S0535,source,Native/Game/src/State/ScriptFlagsLive.cpp,owned,no,,0,,,,,,,,,done,
 S0536,source,Native/Game/src/Title/Credits.cpp,generated,yes,,0,,,,,,,,,done,
 S0537,source,Native/Game/src/Title/NewGame.cpp,generated,yes,,0,,,,,,,,,done,
-S0538,source,Native/Game/src/Title/SaveCard.cpp,generated,yes,,0,,,,,,,,,done,
+S0538,source,Native/Game/src/Title/SaveCard.cpp,generated,yes,,0,,,,,,,,,retired,deleted (#62) with SaveCard.hpp; the PS1 card adapter owns its workspace in Native/Game/src/Save/MemoryCard/GameFilesLive.cpp
 S0539,source,Native/Game/src/Title/SaveFiles.cpp,generated,yes,,0,,,,,,,,,done,
 S0540,source,Native/Game/src/Title/TitleMenuLive.cpp,owned,no,,0,,,,,,,,,done,
 S0541,source,Native/Game/src/Title/TitleScreen.cpp,generated,yes,,0,,,,,,,,,done,

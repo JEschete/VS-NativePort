@@ -80,6 +80,13 @@ TEXT_SECTIONS = {
     "font.ui.save": ("TITLE/TITLE.PRG", "G02022 base English glyph metrics"),
     "image.ui.save-font": ("TITLE/TITLE.PRG", "G02022 13824 pixel bytes at 0x46B68 and 32 palette bytes at 0x54A68"),
 }
+# The save-screen converter's MCMAN.BIN output authors the screen messages only.
+SAVE_SCREEN_SECTIONS = {
+    "text.ui.save-screen": (
+        "MENU/MCMAN.BIN", "MCMAN entries 0-40, the screen messages; the location names (entries 41-136) and "
+        "padding preserved offline only",
+    ),
+}
 
 
 @dataclass(frozen=True)
@@ -145,6 +152,7 @@ DECODERS = {
     "status-csv": "Extract::DecodeStatus",
     "action-csv": "Extract::DecodeActions",
     "ending-results-csv": "Extract::DecodeEndingResults",
+    "save-screen": "Extract::DecodeSaveScreen",
     "bestiary-csv": "Extract::DecodeBestiary",
     "tim-png": "Content::DecodeTim",
     "far-layout-json": "Content::DecodeFar",
@@ -172,6 +180,10 @@ EVIDENCE = {
     "action-csv": ("Action configured executable and persisted provenance reload all 256 actions exactly",),
     "ending-results-csv": (
         "Ending results configured disc and persisted provenance reload the original tables exactly",
+    ),
+    "save-screen": (
+        "Save-screen sources decode and rebuild byte for byte",
+        "Live save image upload matches SPMCIMG.BIN byte for byte",
     ),
     "bestiary-csv": ("Bestiary configured disc corpus reloads all records and descriptions exactly",),
     "tim-png": ("extracted TIM corpus converts without changing its source bytes",),
@@ -308,6 +320,9 @@ def expected_rows(root: Path, evidence: Evidence) -> list[dict[str, str]]:
             if text_section is None:
                 raise SystemExit(f"{output['id']}: invalid section-only conversion registration")
             section = (text_section[0], output["id"], text_section[1])
+        elif output["converter"] == "save-screen" and output["id"] in SAVE_SCREEN_SECTIONS:
+            source, extent = SAVE_SCREEN_SECTIONS[output["id"]]
+            section = (source, output["id"], extent)
         if section:
             source, identity, extent = section
             if output["source"] != source or output["id"] != identity or output.get("alias_of"):
