@@ -1,0 +1,40 @@
+{
+  "schema_version": 1,
+  "table": "results-colors",
+  "description": "The colors the clear results screen blends over its regions; every role is required.",
+  "key": ["id"],
+  "columns": [
+    {
+      "name": "id",
+      "type": "id",
+      "description": "Semantic identity."
+    },
+    {
+      "name": "display_name",
+      "type": "text",
+      "optional": true,
+      "description": "Informational plain-text label; not a key or gameplay value."
+    },
+    {
+      "name": "red",
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 255,
+      "description": "Red at full brightness."
+    },
+    {
+      "name": "green",
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 255,
+      "description": "Green at full brightness."
+    },
+    {
+      "name": "blue",
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 255,
+      "description": "Blue at full brightness."
+    }
+  ]
+}

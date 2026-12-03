@@ -93,7 +93,8 @@ start when a file lacks one of its images or its hash is stale. The results load
 manifest (`ResultsHost::LoadResultsImage`) and never read the DIS files. They upload the same VRAM words as the disc
 build: each page's first 255 rows at (832 + 64 × page, 256), page 0's first 128 colours with the first two cleared at
 (768, 511), and the rank screen at (0, 256). Every load completes in its frame, so the original's CD read time is not
-emulated.
+emulated. The regions, ranks and colors the screen draws with are the tables of
+[§4.8](ENDING_RESULTS.md#48-native-ending-results-tables-62).
 
 Image rules for every converter:
 

@@ -15,6 +15,7 @@
 #include "Content/AssetCatalog.hpp"
 #include "Content/AssetHandle.hpp"
 #include "Content/ConversionManifest.hpp"
+#include "Content/EndingResultsCatalog.hpp"
 #include "Content/ItemCatalog.hpp"
 #include "Content/LearningCatalog.hpp"
 #include "Content/MaterialCatalog.hpp"
@@ -152,6 +153,11 @@ class DataStore {
   [[nodiscard]] const ActionCatalog* Actions() const {
     return m_actions_ ? &*m_actions_ : nullptr;
   }
+  // The clear results screen's tables (catalogs\ending\), or null when
+  // manifest.json lists none.
+  [[nodiscard]] const EndingResultsCatalog* EndingResults() const {
+    return m_ending_results_ ? &*m_ending_results_ : nullptr;
+  }
   [[nodiscard]] const NativeTextAssets* SaveText() const {
     return m_save_text_ ? &*m_save_text_ : nullptr;
   }
@@ -176,6 +182,7 @@ class DataStore {
   std::optional<StatusCatalog> m_status_;
   std::optional<ActionCategoryCatalog> m_action_categories_;
   std::optional<ActionCatalog> m_actions_;
+  std::optional<EndingResultsCatalog> m_ending_results_;
   std::optional<NativeTextAssets> m_save_text_;
   std::optional<CatalogDatabase> m_catalog_tables_;
 };

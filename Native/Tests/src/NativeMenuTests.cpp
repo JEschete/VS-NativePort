@@ -55,6 +55,7 @@
 #include "State/Progress.hpp"
 #include "State/RoomMemory.hpp"
 #include "State/StateFlags.hpp"
+#include "TestSupport/EndingResultsRoot.hpp"
 #include "TestSupport/ItemCatalogRoot.hpp"
 #include "Title/SaveFiles.hpp"
 
@@ -189,6 +190,8 @@ struct MenuContentFixture {
     VS::Content::ConversionManifest conversions;
     VS::test_support::AddItemCatalog(root, VS::test_support::AllItemRows(),
                                      conversions);
+    VS::test_support::AddEndingResultsCatalog(
+        root, VS::test_support::SampleEndingResults(), conversions);
     const auto converted =
         VS::Extract::WriteConversionManifest(root, conversions);
     INFO((converted ? "conversions written" : converted.error()));

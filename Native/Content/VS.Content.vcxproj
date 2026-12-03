@@ -76,6 +76,7 @@
     <ClCompile Include="src\DiscReaderLive.cpp">
       <AdditionalIncludeDirectories>$(VSLegacyIncludes);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ClCompile>
+    <ClCompile Include="src\EndingResultsCatalog.cpp" />
     <ClCompile Include="src\EsqFile.cpp" />
     <ClCompile Include="src\EtmFile.cpp" />
     <ClCompile Include="src\GameTextCodec.cpp" />
@@ -152,6 +153,7 @@
     <ClInclude Include="include\Content\DiscReader.hpp" />
     <ClInclude Include="include\Content\DiscReaderLive.hpp" />
     <ClInclude Include="include\Content\EffectPackages.hpp" />
+    <ClInclude Include="include\Content\EndingResultsCatalog.hpp" />
     <ClInclude Include="include\Content\EnemyPreviews.hpp" />
     <ClInclude Include="include\Content\EsqFile.hpp" />
     <ClInclude Include="include\Content\EtmFile.hpp" />

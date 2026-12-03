@@ -6,7 +6,6 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
 
-#include "Ending/ClearResults.hpp"
 #include "Legacy/Psx.hpp"
 #include "Render/Display.hpp"
 #include "Render/Frame.hpp"
@@ -211,11 +210,4 @@ TEST_CASE("Live region draws stop at a missing primitive buffer",
   VS::Render::legacyPrimitiveBuffers[0] = nullptr;
   VS::Render::DrawLiveTextureTintFade(fixture.atlas, 0, 0, 0, colors);
   CHECK_FALSE(fixture.Drew());
-}
-
-TEST_CASE("ENDING congratulations tint holds the third color its draw reads",
-          "[render][texture-region][ending]") {
-  // D4.c:1970 draws glyph 0x17 from &D_800DBA7C[1]; issue #259.
-  STATIC_REQUIRE(std::size(VS::Ending::congratulationsTint) == 3);
-  STATIC_REQUIRE(sizeof VS::Ending::congratulationsTint == 12);
 }

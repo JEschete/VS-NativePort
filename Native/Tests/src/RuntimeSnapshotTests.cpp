@@ -72,6 +72,7 @@
 #include "State/StateFlags.hpp"
 #include "State/Timers.hpp"
 #include "TestSupport/BattleCatalogRoot.hpp"
+#include "TestSupport/EndingResultsRoot.hpp"
 #include "TestSupport/ItemCatalogRoot.hpp"
 #include "Title/NewGame.hpp"
 
@@ -131,10 +132,19 @@ struct ContentFixture {
       : minimum_room_bytes(minimum_bytes) {
     BuildRoom();
     BuildIndex();
-    VS::test_support::PublishBattleCatalogs(
-        root, VS::test_support::DefaultStatusCatalog(),
-        VS::test_support::OriginalActionCategories(),
-        VS::test_support::AllItemRows());
+    Content::ConversionManifest conversions;
+    VS::test_support::AddStatusCatalog(
+        root, VS::test_support::DefaultStatusCatalog(), conversions);
+    VS::test_support::AddActionCategoryCatalog(
+        root, VS::test_support::OriginalActionCategories(), conversions);
+    VS::test_support::AddItemCatalog(root, VS::test_support::AllItemRows(),
+                                     conversions);
+    VS::test_support::AddEndingResultsCatalog(
+        root, VS::test_support::SampleEndingResults(), conversions);
+    const auto written =
+        VS::Extract::WriteConversionManifest(root, conversions);
+    INFO((written ? "conversions written" : written.error()));
+    REQUIRE(written.has_value());
     REQUIRE(Content::DataStore::Open(root).has_value());
   }
 

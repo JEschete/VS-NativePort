@@ -138,6 +138,8 @@ constexpr std::array kConvertedTypes{
                   kRawForm, true},
     ConvertedType{kActionSource, "", kActionCatalogConverter.name, kRawForm,
                   true},
+    ConvertedType{kEndingResultsSource, "", kEndingResultsConverter.name,
+                  kRawForm, true},
     ConvertedType{kBestiarySource, "", kBestiaryConverter, kRawForm, true},
     ConvertedType{"", ".SHP", "shp-gltf", kRawForm},
     ConvertedType{"", ".SEQ", "seq-gltf", kRawForm},
@@ -168,6 +170,9 @@ std::string_view RerunFor(std::string_view converter) {
   }
   if (converter == kActionCatalogConverter.name) {
     return " (run VS.Extract actions <dir>)";
+  }
+  if (converter == kEndingResultsConverter.name) {
+    return " (run VS.Extract ending-results <dir>)";
   }
   return converter == kMaterialConverterName || converter == kItemConverterName
              ? " (run VS.Extract tables <dir>)"
@@ -378,6 +383,7 @@ struct CatalogRecords {
   std::optional<StatusCatalog> status;
   std::optional<ActionCategoryCatalog> action_categories;
   std::optional<ActionCatalog> actions;
+  std::optional<EndingResultsCatalog> ending_results;
 };
 
 struct LoadedCatalogs {
@@ -395,10 +401,11 @@ struct CatalogFamilies {
   bool status = false;
   bool action_categories = false;
   bool actions = false;
+  bool ending_results = false;
 
   [[nodiscard]] bool Any() const {
     return recipes || materials || items || bestiary || learning || status ||
-           action_categories || actions;
+           action_categories || actions || ending_results;
   }
 };
 
@@ -419,6 +426,11 @@ std::expected<CatalogRecords, std::string> ReadCatalogRecords(
     auto loaded = LoadStatusCatalog(database);
     if (!loaded) return std::unexpected(loaded.error());
     records.status = std::move(*loaded);
+  }
+  if (families.ending_results) {
+    auto loaded = LoadEndingResultsCatalog(database);
+    if (!loaded) return std::unexpected(loaded.error());
+    records.ending_results = std::move(*loaded);
   }
   if (families.learning) {
     auto loaded = LoadLearning(database);
@@ -505,6 +517,13 @@ std::expected<CatalogFamilies, std::string> ReadCatalogFamilies(
                               kStatusOutputId, kStatusSource,
                               "invalid status conversion registration"},
           &families.status},
+      std::pair{
+          CatalogRegistration{kEndingResultsConverter.name,
+                              kEndingResultsConverter.version,
+                              kEndingResultsOutputId, kEndingResultsSource,
+                              "invalid ending results conversion registration "
+                              "(run VS.Extract ending-results <dir>)"},
+          &families.ending_results},
       std::pair{CatalogRegistration{kLearningConverter.name,
                                     kLearningConverter.version,
                                     kLearningOutputId, kLearningSource,
@@ -560,6 +579,9 @@ std::expected<std::optional<LoadedCatalogs>, std::string> LoadListedCatalogs(
   if (families.bestiary) sources.push_back(BestiaryCatalogSource());
   if (families.learning) AppendSources(sources, LearningCatalogSources());
   if (families.status) AppendSources(sources, StatusCatalogSources());
+  if (families.ending_results) {
+    AppendSources(sources, EndingResultsCatalogSources());
+  }
   if (families.action_categories) {
     AppendSources(sources, ActionCategoryCatalogSources());
   }
@@ -685,6 +707,7 @@ std::expected<void, std::string> DataStore::Open(const fs::path& root) {
     store->m_action_categories_ =
         std::move((**tables).records.action_categories);
     store->m_actions_ = std::move((**tables).records.actions);
+    store->m_ending_results_ = std::move((**tables).records.ending_results);
     store->m_catalog_tables_ = std::move((**tables).database);
   }
   // catalogs\ also holds the tier-1 tables (catalogs\menu\); either asset

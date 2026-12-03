@@ -1,0 +1,64 @@
+{
+  "schema_version": 1,
+  "table": "riskbreaker-ranks",
+  "description": "The Riskbreaker ranks a clear can be awarded, in check order, and each one's results background.",
+  "key": ["id"],
+  "columns": [
+    {
+      "name": "id",
+      "type": "id",
+      "description": "Semantic identity."
+    },
+    {
+      "name": "display_name",
+      "type": "text",
+      "optional": true,
+      "description": "Informational plain-text label; not a key or gameplay value."
+    },
+    {
+      "name": "check_order",
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 4294967295,
+      "description": "Ranks are checked from the lowest check_order; a clear is awarded the first whose minimums it meets. Unique; the last rank needs 0 titles and score 0 so every clear has a rank."
+    },
+    {
+      "name": "minimum_titles",
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 16,
+      "description": "How many of the sixteen ranked titles (title bits 0-15 of the clear record) the clear must hold."
+    },
+    {
+      "name": "minimum_score",
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 999999999,
+      "description": "The clear's final score must be at least this."
+    },
+    {
+      "name": "background",
+      "type": "enum",
+      "enum": {
+        "0": "image.results.rank-screen-00",
+        "1": "image.results.rank-screen-01",
+        "2": "image.results.rank-screen-02",
+        "3": "image.results.rank-screen-03",
+        "4": "image.results.rank-screen-04",
+        "5": "image.results.rank-screen-05",
+        "6": "image.results.rank-screen-06",
+        "7": "image.results.rank-screen-07",
+        "8": "image.results.rank-screen-08",
+        "9": "image.results.rank-screen-09",
+        "10": "image.results.rank-screen-10",
+        "11": "image.results.rank-screen-11",
+        "12": "image.results.rank-screen-12",
+        "13": "image.results.rank-screen-13",
+        "14": "image.results.rank-screen-14",
+        "15": "image.results.rank-screen-15"
+      },
+      "legacy_numeric_aliases": true,
+      "description": "The results image drawn behind the screen for this rank. A new background needs its image registered in Content/ResultImages."
+    }
+  ]
+}

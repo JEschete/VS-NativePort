@@ -57,6 +57,12 @@ SECTION_CONVERTERS = {
         "G01904 at 0x3C1DC, 13312 source bytes; 256 actions and up to two hits each; "
         "unread flag bits, the reserved word and name tails preserved offline only",
     ),
+    "ending-results-csv": (
+        "ENDING/ENDING.PRG", "catalog.ending.results",
+        "G00804-G00817 at 0x72FD4, 916 source bytes; 69 regions, 16 ranks and 15 colors; the countable rooms "
+        "(BATTLE.PRG's G00038), region pages and CLUTs, label bytes, tint pads and twenty zero score words "
+        "preserved offline only",
+    ),
     "material-csv": ("SLUS_010.40", "catalog.items.materials", "G01905 at 0x3F5DC, 240 bytes"),
     "item-csv": (
         "MENU/ITEMNAME.BIN", "catalog.items.definitions",
@@ -138,6 +144,7 @@ DECODERS = {
     "action-category-csv": "Extract::DecodeActionCategories",
     "status-csv": "Extract::DecodeStatus",
     "action-csv": "Extract::DecodeActions",
+    "ending-results-csv": "Extract::DecodeEndingResults",
     "bestiary-csv": "Extract::DecodeBestiary",
     "tim-png": "Content::DecodeTim",
     "far-layout-json": "Content::DecodeFar",
@@ -163,6 +170,9 @@ EVIDENCE = {
     ),
     "status-csv": ("Status configured executable and persisted provenance reload all 32 records exactly",),
     "action-csv": ("Action configured executable and persisted provenance reload all 256 actions exactly",),
+    "ending-results-csv": (
+        "Ending results configured disc and persisted provenance reload the original tables exactly",
+    ),
     "bestiary-csv": ("Bestiary configured disc corpus reloads all records and descriptions exactly",),
     "tim-png": ("extracted TIM corpus converts without changing its source bytes",),
     "far-layout-json": ("Configured FAR corpus rebuilds exactly and loads through the live reader",),

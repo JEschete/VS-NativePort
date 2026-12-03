@@ -522,6 +522,9 @@
     <ClCompile Include="src\EndingCreditsTests.cpp">
       <Filter>src</Filter>
     </ClCompile>
+    <ClCompile Include="src\EndingResultsCatalogTests.cpp">
+      <Filter>src</Filter>
+    </ClCompile>
     <ClCompile Include="src\EndingResultsTests.cpp">
       <Filter>src</Filter>
     </ClCompile>
@@ -1617,6 +1620,9 @@
     <ClInclude Include="include\TestSupport\EndingDisplayRecorder.hpp">
       <Filter>include\TestSupport</Filter>
     </ClInclude>
+    <ClInclude Include="include\TestSupport\EndingResultsRoot.hpp">
+      <Filter>include\TestSupport</Filter>
+    </ClInclude>
     <ClInclude Include="include\TestSupport\FloatingLabelProducersFixture.hpp">
       <Filter>include\TestSupport</Filter>
     </ClInclude>
@@ -1738,6 +1744,9 @@
       <Filter>..\Tools\Extract\src</Filter>
     </ClCompile>
     <ClCompile Include="..\Tools\Extract\src\ActionConversion.cpp">
+      <Filter>..\Tools\Extract\src</Filter>
+    </ClCompile>
+    <ClCompile Include="..\Tools\Extract\src\EndingResultsConversion.cpp">
       <Filter>..\Tools\Extract\src</Filter>
     </ClCompile>
     <ClCompile Include="..\Tools\Extract\src\SaveTextConversion.cpp">

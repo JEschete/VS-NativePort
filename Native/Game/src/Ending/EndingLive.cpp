@@ -3,8 +3,8 @@
 // clear results (ClearResultsCore.cpp): the frame's primitive buffer and
 // ordering tables, the display environments, the GTE projection, the XA
 // stream, the credits' disc reads into the high end of the game heap, the
-// results' converted images, the progress records a clear commits and the
-// module image's tables. A clear is resolved
+// results' converted images and catalog, the progress records a clear commits
+// and the field's countable rooms. A clear is resolved
 // from a snapshot of the game's records and written back by ApplyClear alone;
 // the run's progress is published to liveRun at every frame yield, where the
 // session and test harnesses read it (LiveEndingInspection).
@@ -15,6 +15,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <expected>
 #include <functional>
 #include <iterator>
 #include <map>
@@ -38,13 +39,12 @@
 #include "Core/Log.hpp"
 #include "Core/Math/MatrixLive.hpp"
 #include "Core/Memory/HeapLive.hpp"
-#include "Ending/ClearResults.hpp"
 #include "Ending/ClearResultsCore.hpp"
 #include "Ending/Credits.hpp"
 #include "Ending/Credits/EmbeddedArt.hpp"
 #include "Ending/Credits/StaffRoll.hpp"
 #include "Ending/Credits/StaffRollCore.hpp"
-#include "Ending/Results.hpp"
+#include "Field/MapProgress.hpp"
 #include "Field/Mpd.hpp"
 #include "Input/ControllerLive.hpp"
 #include "Input/ControllerLiveState.hpp"
@@ -587,55 +587,21 @@ void ApplyClear(const ClearProgress& progress) {
   VS::State::savedEntryDoor.destination_room_id = progress.entry_room;
 }
 
-using RoomBits = std::array<std::uint32_t, kRoomFlagWords>;
-
-RoomBits CountableRoomBits() {
-  RoomBits bits{};
-  std::ranges::transform(
-      VS::Ending::countableRoomBits, bits.begin(),
-      [](std::int32_t word) { return static_cast<std::uint32_t>(word); });
-  return bits;
-}
-
 // ---- clear results
 
-ResultsTints LoadTints() {
-  ResultsTints tints{
-      .score = VS::Ending::scoreTint,
-      .counting_score = VS::Ending::countingScoreTint,
-      .map_completion = VS::Ending::mapCompletionTint,
-      .counting_map_completion = VS::Ending::countingMapCompletionTint,
-      .rank_heading = VS::Ending::rankHeadingTint,
-      .rank_label = VS::Ending::rankLabelTint};
-  std::ranges::copy(VS::Ending::congratulationsTint,
-                    tints.congratulations.begin());
-  return tints;
+static_assert(std::size(VS::Field::countableRoomMask) == kRoomFlagWords);
+
+// The open data store's results catalog over the field's countable rooms.
+std::expected<ResultsTables, std::string> LiveResultsTables() {
+  const auto* store = VS::Content::DataStore::Get();
+  const auto* catalog = store != nullptr ? store->EndingResults() : nullptr;
+  if (catalog == nullptr) {
+    return std::unexpected(std::string(
+        "no ending results catalog is loaded (run VS.Extract ending-results "
+        "<datadir>)"));
+  }
+  return ResultsTablesFrom(*catalog, VS::Field::countableRoomMask);
 }
-
-// The module image's results tables as the core's typed views.
-class LiveResultsTables {
- public:
-  LiveResultsTables() : rooms_(CountableRoomBits()) {
-    std::ranges::copy(VS::Ending::resultAtlasRegions, atlas_.begin());
-    std::ranges::copy(VS::Ending::rankLabelRegionIds, labels_.begin());
-  }
-
-  [[nodiscard]] ResultsTables Tables() const {
-    return {.countable_room_bits = rooms_,
-            .atlas = atlas_,
-            .rank_labels = labels_,
-            .rank_title_thresholds = VS::Ending::rankTitleThresholds,
-            .rank_score_thresholds = VS::Ending::rankScoreThresholds,
-            .rank_heading_width = atlas_[kRankHeadingRegion].width,
-            .tints = LoadTints()};
-  }
-
- private:
-  RoomBits rooms_;
-  std::array<Render::TextureRegion, std::size(VS::Ending::resultAtlasRegions)>
-      atlas_{};
-  std::array<RankLabel, std::size(VS::Ending::rankLabelRegionIds)> labels_{};
-};
 
 class LiveResultsHost final : public LiveDisplay<ResultsHost> {
  public:
@@ -704,10 +670,14 @@ class LiveResultsHost final : public LiveDisplay<ResultsHost> {
 };
 
 void RunLiveClearResults(const ClearResults& results) {
-  const LiveResultsTables tables;
+  const auto tables = LiveResultsTables();
+  if (!tables) {
+    VS::Core::LogWarn(kChannel, "Clear results skipped: {}", tables.error());
+    return;
+  }
   ResultsState state;
   LiveResultsHost host(state);
-  ShowClearResults(state, results, tables.Tables(), host);
+  ShowClearResults(state, results, *tables, host);
   host.PublishState();
 }
 
@@ -891,8 +861,12 @@ std::optional<ClearResults> LiveRunStaffRoll() {
 // decomp: ENDING.PRG do_updateClearGameStats (src/ENDING/ENDING.PRG/D4.c:1560;
 // was _do_updateClearGameStats)
 std::optional<ClearResults> LiveCommitClearProgress() {
-  const LiveResultsTables tables;
-  auto outcome = ResolveClear(LoadProgress(), tables.Tables());
+  const auto tables = LiveResultsTables();
+  if (!tables) {
+    VS::Core::LogError(kChannel, "Clear refused: {}", tables.error());
+    return std::nullopt;
+  }
+  auto outcome = ResolveClear(LoadProgress(), *tables);
   if (!outcome) {
     VS::Core::LogError(kChannel, "Clear refused: {}", outcome.error());
     return std::nullopt;

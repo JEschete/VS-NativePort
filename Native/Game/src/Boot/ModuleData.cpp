@@ -94,10 +94,8 @@
 #include "Effects/Plugins/Plg300.hpp"
 #include "Effects/Plugins/Plg301.hpp"
 #include "Effects/Runtime.hpp"
-#include "Ending/ClearResults.hpp"
 #include "Ending/Credits.hpp"
 #include "Ending/Credits/StaffRoll.hpp"
-#include "Ending/Results.hpp"
 #include "Event/Actors.hpp"
 #include "Event/Script.hpp"
 #include "Event/ScriptCamera.hpp"
@@ -1309,42 +1307,6 @@ const VS::Content::ModuleDataEntry VS::Content::kModuleData[] = {
      &VS::Ending::Credits::illustrationHoldFrames,
      sizeof VS::Ending::Credits::
          illustrationHoldFrames},  // G00803 _illustrationTimers
-    {"ENDING/ENDING.PRG", 0x72FD4, sizeof VS::Ending::countableRoomBits,
-     &VS::Ending::countableRoomBits,
-     sizeof VS::Ending::countableRoomBits},  // G00804 _countableRooms
-    {"ENDING/ENDING.PRG", 0x73014, sizeof VS::Ending::resultAtlasRegions,
-     &VS::Ending::resultAtlasRegions,
-     sizeof VS::Ending::resultAtlasRegions},  // G00805 _disMap
-    {"ENDING/ENDING.PRG", 0x7323C, sizeof VS::Ending::rankLabelRegionIds,
-     &VS::Ending::rankLabelRegionIds,
-     sizeof VS::Ending::rankLabelRegionIds},  // G00808 _riskbreakerRanks
-    {"ENDING/ENDING.PRG", 0x7327C, sizeof VS::Ending::congratulationsTint,
-     &VS::Ending::congratulationsTint,
-     sizeof VS::Ending::congratulationsTint},  // G00809 D_800DBA7C
-    {"ENDING/ENDING.PRG", 0x73288, sizeof VS::Ending::scoreTint,
-     &VS::Ending::scoreTint,
-     sizeof VS::Ending::scoreTint},  // G00810 D_800DBA88
-    {"ENDING/ENDING.PRG", 0x73290, sizeof VS::Ending::countingScoreTint,
-     &VS::Ending::countingScoreTint,
-     sizeof VS::Ending::countingScoreTint},  // G00811 D_800DBA90
-    {"ENDING/ENDING.PRG", 0x73298, sizeof VS::Ending::mapCompletionTint,
-     &VS::Ending::mapCompletionTint,
-     sizeof VS::Ending::mapCompletionTint},  // G00812 D_800DBA98
-    {"ENDING/ENDING.PRG", 0x732A0, sizeof VS::Ending::countingMapCompletionTint,
-     &VS::Ending::countingMapCompletionTint,
-     sizeof VS::Ending::countingMapCompletionTint},  // G00813 D_800DBAA0
-    {"ENDING/ENDING.PRG", 0x732A8, sizeof VS::Ending::rankHeadingTint,
-     &VS::Ending::rankHeadingTint,
-     sizeof VS::Ending::rankHeadingTint},  // G00814 D_800DBAA8
-    {"ENDING/ENDING.PRG", 0x732B0, sizeof VS::Ending::rankLabelTint,
-     &VS::Ending::rankLabelTint,
-     sizeof VS::Ending::rankLabelTint},  // G00815 D_800DBAB0
-    {"ENDING/ENDING.PRG", 0x732B8, sizeof VS::Ending::rankTitleThresholds,
-     &VS::Ending::rankTitleThresholds,
-     sizeof VS::Ending::rankTitleThresholds},  // G00816 titleThresholds
-    {"ENDING/ENDING.PRG", 0x732D8, sizeof VS::Ending::rankScoreThresholds,
-     &VS::Ending::rankScoreThresholds,
-     sizeof VS::Ending::rankScoreThresholds},  // G00817 rankScores
     {"MENU/MENU0.PRG", 0x2258, 4924u, &VS::Menu::Magic::magicStrings,
      sizeof VS::Menu::Magic::magicStrings},  // G00978 _magicStrings
     {"MENU/MENU0.PRG", 0x3594, 3197u, &VS::Menu::Magic::teleportationStrings,

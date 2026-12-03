@@ -275,17 +275,6 @@ constexpr ColumnSpec Integer(std::string_view name, std::int64_t maximum,
           .references = {},
           .description = description};
 }
-constexpr ColumnSpec Enumeration(std::string_view name,
-                                 std::span<const EnumValue> values,
-                                 std::string_view description) {
-  return {.name = name,
-          .type = ColumnType::kEnum,
-          .minimum = 0,
-          .maximum = static_cast<std::int64_t>(values.size()) - 1,
-          .references = {},
-          .description = description,
-          .enumeration = values};
-}
 constexpr ColumnSpec Renamed(ColumnSpec column,
                              std::span<const EnumValue> legacy_values) {
   column.legacy_values = legacy_values;
@@ -358,12 +347,12 @@ constexpr std::array kActionColumns{
                        "the learning catalog still use. Runs from 0 to 255 "
                        "without gaps.",
     },
-    Enumeration("kind", kKinds,
-                "What the action is. Spells spend MP, abilities RISK, break "
-                "arts HP and weapon-pp actions the equipped weapon's PP; "
-                "items and traps spend nothing here, and a base attack's "
-                "cost comes from the weapon. No shipped action is "
-                "weapon-pp."),
+    EnumColumn("kind", kKinds,
+               "What the action is. Spells spend MP, abilities RISK, break "
+               "arts HP and weapon-pp actions the equipped weapon's PP; "
+               "items and traps spend nothing here, and a base attack's "
+               "cost comes from the weapon. No shipped action is "
+               "weapon-pp."),
     ColumnSpec{
         .name = "category",
         .type = ColumnType::kReference,
@@ -377,8 +366,8 @@ constexpr std::array kActionColumns{
             "The delay before the actor acts again: the actor waits (this + "
             "its recovery bonus) * 256 / 35 battle updates. 255 means the "
             "equipped weapon's delay; actions 22-53 add no delay."),
-    Enumeration("camera_zoom", kZooms,
-                "How the combat camera frames the action."),
+    EnumColumn("camera_zoom", kZooms,
+               "How the combat camera frames the action."),
     // decomp: func_8007138C (src/BATTLE/BATTLE.PRG/146C.c:3618)
     // decomp: func_80073D30 (src/BATTLE/BATTLE.PRG/146C.c:4639)
     // Chest targets are tagged 0x20 | index (func_80071F68) and the swap
@@ -407,18 +396,18 @@ constexpr std::array kActionColumns{
     Integer("range_x", kByteMax, kRangeXText),
     Integer("range_y", kByteMax, kRangeText),
     Integer("range_z", kByteMax, kRangeText),
-    Enumeration("range_shape", kVolumeShapes,
-                "The range volume's shape; none contains nothing. "
-                "ACTION_HITS.md section 4.7.3 gives each shape's geometry "
-                "and where each category places the volume."),
+    EnumColumn("range_shape", kVolumeShapes,
+               "The range volume's shape; none contains nothing. "
+               "ACTION_HITS.md section 4.7.3 gives each shape's geometry "
+               "and where each category places the volume."),
     Integer("range_angle", kFiveBitMax, kRangeAngleText),
     Integer("area_range_x", kByteMax, kAreaText),
     Integer("area_range_y", kByteMax, kAreaText),
     Integer("area_range_z", kByteMax, kAreaText),
-    Enumeration("area_shape", kVolumeShapes,
-                "The area volume's shape, centred on the point a ground-area "
-                "action chooses; other categories do not target with it "
-                "(ACTION_HITS.md section 4.7.3)."),
+    EnumColumn("area_shape", kVolumeShapes,
+               "The area volume's shape, centred on the point a ground-area "
+               "action chooses; other categories do not target with it "
+               "(ACTION_HITS.md section 4.7.3)."),
     Integer("area_angle", kFiveBitMax, kAngleText),
     ColumnSpec{
         .name = "behavior",
@@ -486,10 +475,10 @@ constexpr std::array kHitColumns{
         .references = "actions",
         .description = "The action the hit belongs to.",
     },
-    Enumeration("slot", kSlots,
-                "Which of the action's two hits. An absent hit is an all-zero "
-                "word, so only hits that do something have a row."),
-    Enumeration(
+    EnumColumn("slot", kSlots,
+               "Which of the action's two hits. An absent hit is an all-zero "
+               "word, so only hits that do something have a row."),
+    EnumColumn(
         "effect", kEffects,
         "What the hit does to each target it lands on, using the stat "
         "calculator's amount where it needs one. apply-X and cure-X add or "
@@ -511,7 +500,7 @@ constexpr std::array kHitColumns{
         "check it. set-script-flag-32 and -64 set that script flag to 1 when "
         "executed. unused-0 to -3 are refused."),
     Renamed(
-        Enumeration(
+        EnumColumn(
             "prerequisite", kPrerequisites,
             "Which targets the hit applies to, checked per target before the "
             "roll; a target that fails is skipped, and on the first hit it "
@@ -531,7 +520,7 @@ constexpr std::array kHitColumns{
             "(now -analyze), can-apply-exorcise (-instant-defeat-undead) and "
             "can-apply-drain (-instant-defeat-living)."),
         kLegacyPrerequisites),
-    Enumeration(
+    EnumColumn(
         "hit_function", kHitFunctions,
         "How the percent chance to hit is worked out when the hit rolls. "
         "follows-previous-hit: 100 if the action's last roll landed (for one "
@@ -550,7 +539,7 @@ constexpr std::array kHitColumns{
         "left-arm-impaired target and is capped at 100; the player's rolls "
         "then get a hidden +10."),
     Renamed(
-        Enumeration(
+        EnumColumn(
             "stat_calculator", kStatCalculators,
             "How the amount the effect uses is worked out. "
             "physical-damage-with-status-modifiers and -without- use strength "
@@ -583,14 +572,14 @@ constexpr std::array kHitColumns{
             "item-recovery, tenths for the *-factor calculators (hundredths "
             "for current-hp-factor) and the max-HP multiplier for the trap "
             "panels. The other calculators ignore it."),
-    Enumeration("damage_type", kDamageTypes,
-                "The hit's damage type; none lets a physical hit use the "
-                "user's weapon's, or blunt without a blade."),
-    Enumeration("affinity", kAffinities,
-                "The hit's element. weapon takes the user's drawn blade's "
-                "highest affinity, or physical when the weapon is sheathed, "
-                "absent or has none above zero. hp-healed refuses weapon, and "
-                "physical while the user's weapon is drawn."),
+    EnumColumn("damage_type", kDamageTypes,
+               "The hit's damage type; none lets a physical hit use the "
+               "user's weapon's, or blunt without a blade."),
+    EnumColumn("affinity", kAffinities,
+               "The hit's element. weapon takes the user's drawn blade's "
+               "highest affinity, or physical when the weapon is sheathed, "
+               "absent or has none above zero. hp-healed refuses weapon, and "
+               "physical while the user's weapon is drawn."),
 };
 enum HitColumn : std::size_t {
   kHitActionColumn,

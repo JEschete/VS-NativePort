@@ -22,13 +22,14 @@
 #include "Battle/ActionTable.hpp"
 #include "Content/ConvertedImages.hpp"
 #include "Content/DataStore.hpp"
+#include "Content/EndingResultsCatalog.hpp"
 #include "Content/ModuleData.hpp"
 #include "Content/NativeImage.hpp"
 #include "Content/ResultImages.hpp"
 #include "Core/Log.hpp"
 #include "Ending/ClearResultsCore.hpp"
 #include "Ending/EndingLive.hpp"
-#include "Ending/Results.hpp"
+#include "Field/MapProgress.hpp"
 #include "Input/ControllerLiveState.hpp"
 #include "Render/TextureRegionDraw.hpp"
 #include "State/Location.hpp"
@@ -37,6 +38,8 @@
 #include "State/StateFlags.hpp"
 #include "TestSupport/ChannelWarnings.hpp"
 #include "TestSupport/EndingDisplayRecorder.hpp"
+#include "TestSupport/EndingResultsRoot.hpp"
+#include "TestSupport/ScratchDataRoot.hpp"
 
 using VS::Battle::ActionDefinition;
 
@@ -65,15 +68,20 @@ constexpr Render::RegionColor kRed{200, 10, 10, 0};
 constexpr Render::RegionColor kGreen{10, 200, 10, 0};
 constexpr Render::RegionColor kBlue{10, 10, 200, 0};
 
+std::string RankScreenId(std::size_t rank) {
+  const auto* screen = VS::Content::ResultsRankScreen(rank);
+  return screen != nullptr ? screen->id : std::string{};
+}
+
 // Results tables over a test atlas whose region n starts at texel u = 8n and
-// is 6 + n % 5 texels wide. Rank n needs 15 - n titles and (15 - n) * 1000
-// points and its label shows regions n and n + 1.
+// is 6 + n % 5 texels wide; the glyphs are its regions 0-9 (digits), 10
+// (separator), 12 (rank heading, 40 wide), 18 (score), 19 (percent), 20
+// (points), 21 (map completed), 22-23 (mission complete) and 26 (colon). Rank
+// n needs 15 - n titles and (15 - n) * 1000 points, its title shows regions n
+// and n + 1 and its background is rank screen n.
 struct ResultsFixture {
   std::array<std::uint32_t, Ending::kRoomFlagWords> rooms{};
   std::array<Render::TextureRegion, kAtlasRegions> atlas{};
-  std::array<Ending::RankLabel, Ending::kRankCount> labels{};
-  std::array<std::int16_t, Ending::kRankCount> title_thresholds{};
-  std::array<std::uint32_t, Ending::kRankCount> score_thresholds{};
   Ending::ResultsTables tables;
 
   ResultsFixture() {
@@ -86,27 +94,34 @@ struct ResultsFixture {
                    .texture_page = static_cast<std::uint16_t>(0x100 + id),
                    .clut = static_cast<std::uint16_t>(0x200 + id)};
     }
-    for (std::size_t rank = 0; rank < Ending::kRankCount; ++rank) {
-      const std::size_t rung = Ending::kRankCount - 1 - rank;
-      title_thresholds[rank] = static_cast<std::int16_t>(rung);
-      score_thresholds[rank] =
-          static_cast<std::uint32_t>(rung) * kPointsPerRung;
-      labels[rank] = {2, static_cast<std::uint8_t>(rank),
-                      static_cast<std::uint8_t>(rank + 1), 0};
+    tables.countable_room_bits = rooms;
+    Ending::ResultsGlyphs& glyphs = tables.glyphs;
+    std::copy_n(atlas.begin(), glyphs.digits.size(), glyphs.digits.begin());
+    glyphs.thousands_separator = atlas[0xA];
+    glyphs.rank_heading = atlas[12];
+    glyphs.rank_heading.width = kHeadingWidth;
+    glyphs.score_label = atlas[0x12];
+    glyphs.percent_sign = atlas[0x13];
+    glyphs.score_unit = atlas[0x14];
+    glyphs.map_label = atlas[0x15];
+    glyphs.mission_complete = {atlas[22], atlas[23]};
+    glyphs.colon = atlas[0x1A];
+    for (std::size_t rank = 0; rank < VS::Content::kResultsRankScreenCount;
+         ++rank) {
+      const std::size_t rung = VS::Content::kResultsRankScreenCount - 1 - rank;
+      tables.ranks.push_back(
+          {.minimum_titles = static_cast<int>(rung),
+           .minimum_score = static_cast<std::uint32_t>(rung) * kPointsPerRung,
+           .words = {atlas[rank], atlas[rank + 1]},
+           .background = RankScreenId(rank)});
     }
-    tables = {.countable_room_bits = rooms,
-              .atlas = atlas,
-              .rank_labels = labels,
-              .rank_title_thresholds = title_thresholds,
-              .rank_score_thresholds = score_thresholds,
-              .rank_heading_width = kHeadingWidth,
-              .tints = {.congratulations = {kRed, kGreen, kBlue},
-                        .score = {kRed, kGreen},
-                        .counting_score = {kGreen, kBlue},
-                        .map_completion = {kBlue, kRed},
-                        .counting_map_completion = {kRed, kBlue},
-                        .rank_heading = {kGreen, kRed},
-                        .rank_label = {kBlue, kGreen}}};
+    tables.tints = {.congratulations = {kRed, kGreen, kBlue},
+                    .score = {kRed, kGreen},
+                    .counting_score = {kGreen, kBlue},
+                    .map_completion = {kBlue, kRed},
+                    .counting_map_completion = {kRed, kBlue},
+                    .rank_heading = {kGreen, kRed},
+                    .rank_label = {kBlue, kGreen}};
   }
   ResultsFixture(const ResultsFixture&) = delete;
   ResultsFixture& operator=(const ResultsFixture&) = delete;
@@ -269,11 +284,6 @@ void StoreAtlas(FakeResultsHost& host) {
   }
 }
 
-std::string RankScreenId(std::uint32_t rank) {
-  const auto* screen = VS::Content::ResultsRankScreen(rank);
-  return screen != nullptr ? screen->id : std::string{};
-}
-
 // Where the atlas uploads go: pages 0-2 at x 832, 896 and 960, and the
 // palette after page 0.
 std::vector<Render::ScreenRect> AtlasAreas() {
@@ -293,13 +303,9 @@ std::vector<std::byte> UploadedPalette() {
   return {bytes.begin(), bytes.end()};
 }
 
-bool LoadStep(Ending::ResultsState& state, FakeResultsHost& host) {
-  return Ending::LoadClearResultsStep(state, {}, host);
-}
-
-std::string RegionRefusal(int region) {
-  return VS::test_support::Refused("Results region " + std::to_string(region),
-                                   "the atlas has 30 regions");
+bool LoadStep(Ending::ResultsState& state, const Ending::ResultsTables& tables,
+              FakeResultsHost& host) {
+  return Ending::LoadClearResultsStep(state, {}, tables, host);
 }
 }  // namespace
 
@@ -423,9 +429,9 @@ TEST_CASE("ResolveClear refuses progress and tables a clear cannot keep",
   CHECK(refusal(ClearedProgress(), tables) ==
         "the countable rooms table has 15 of 16 words");
   tables = fixture.tables;
-  tables.rank_score_thresholds = tables.rank_score_thresholds.first(15);
+  tables.ranks.clear();
   CHECK(refusal(ClearedProgress(), tables) ==
-        "the rank tables hold 16 title and 15 score thresholds of 16");
+        "the results tables have no rank");
 }
 
 TEST_CASE("AwardClearTitles awards the restraint, boss, key and action titles",
@@ -621,29 +627,37 @@ TEST_CASE("DetermineRiskbreakerRank picks the first rank both thresholds allow",
 TEST_CASE("DetermineRiskbreakerRank keeps the rank when none qualifies",
           "[ending][ending-results-credits]") {
   ResultsFixture fixture;
-  fixture.title_thresholds[15] = 1;
+  fixture.tables.ranks[15].minimum_titles = 1;
   Ending::ResultsState state{.rank = 7};
   Ending::DetermineRiskbreakerRank(state, {}, fixture.tables);
   CHECK(state.rank == 7);
-  const ChannelWarnings warnings("ending");
   Ending::ResultsTables tables = fixture.tables;
-  tables.rank_title_thresholds = std::span(fixture.title_thresholds).first(4);
+  tables.ranks.resize(4);
   Ending::ScoreRecord score;
   score.titles = 0xFFFFU;
   state.final_score = 0;
   Ending::DetermineRiskbreakerRank(state, score, tables);
   CHECK(state.rank == 7);
-  CHECK(warnings.messages ==
-        std::vector<std::string>{
-            "Rank tables hold 4 of 16 ranks; checking those"});
+}
+
+TEST_CASE("DetermineRiskbreakerRank checks every rank a longer table holds",
+          "[ending][ending-results-credits]") {
+  ResultsFixture fixture;
+  fixture.tables.ranks[15].minimum_titles = 1;
+  fixture.tables.ranks.push_back(
+      {.minimum_titles = 0, .minimum_score = 0, .words = {}, .background = {}});
+  Ending::ResultsState state{.rank = 7};
+  Ending::DetermineRiskbreakerRank(state, {}, fixture.tables);
+  CHECK(state.rank == 16);
 }
 
 TEST_CASE("LoadClearResultsStep loads the atlas pages first",
           "[ending][ending-results-credits]") {
+  const ResultsFixture fixture;
   FakeResultsHost host;
   StoreAtlas(host);
   Ending::ResultsState state;
-  CHECK_FALSE(LoadStep(state, host));
+  CHECK_FALSE(LoadStep(state, fixture.tables, host));
   CHECK(host.loads == AtlasPageIds());
   CHECK(host.loaded_areas.empty());
   CHECK(state.load_phase == 1);
@@ -651,11 +665,12 @@ TEST_CASE("LoadClearResultsStep loads the atlas pages first",
 
 TEST_CASE("LoadClearResultsStep uploads the loaded atlas pages and palette",
           "[ending][ending-results-credits]") {
+  const ResultsFixture fixture;
   FakeResultsHost host;
   StoreAtlas(host);
   for (const auto& id : AtlasPageIds()) host.LoadResultsImage(id);
   Ending::ResultsState state{.load_phase = 1};
-  CHECK_FALSE(LoadStep(state, host));
+  CHECK_FALSE(LoadStep(state, fixture.tables, host));
   CHECK(host.loaded_areas == AtlasAreas());
   const auto page = [](std::uint8_t byte) {
     return std::vector<std::byte>(kAtlasUploadBytes, std::byte{byte});
@@ -670,6 +685,7 @@ TEST_CASE(
     "LoadClearResultsStep shows the clear's results and loads its rank "
     "screen",
     "[ending][ending-results-credits]") {
+  const ResultsFixture fixture;
   FakeResultsHost host;
   StoreAtlas(host);
   for (const auto& id : AtlasPageIds()) host.LoadResultsImage(id);
@@ -683,7 +699,8 @@ TEST_CASE(
                              .displayed_score = 9,
                              .animation_frame = 9,
                              .is_leaving = true};
-  CHECK_FALSE(Ending::LoadClearResultsStep(state, results, host));
+  CHECK_FALSE(
+      Ending::LoadClearResultsStep(state, results, fixture.tables, host));
   CHECK((state.final_score == 100000 && state.rank == 12));
   CHECK((state.map_completion == 49 && state.clear_count == 1));
   CHECK((state.displayed_score == 0 && state.displayed_map_completion == 0));
@@ -696,37 +713,58 @@ TEST_CASE(
 
 TEST_CASE("LoadClearResultsStep uploads the rank screen and then finishes",
           "[ending][ending-results-credits]") {
+  const ResultsFixture fixture;
   FakeResultsHost host;
   host.store.insert_or_assign(RankScreenId(4), RankScreen(4, 2, 0x3333));
   host.LoadResultsImage(RankScreenId(4));
   Ending::ResultsState state{.load_phase = 3, .rank = 4};
-  CHECK_FALSE(LoadStep(state, host));
+  CHECK_FALSE(LoadStep(state, fixture.tables, host));
   CHECK(host.loaded_areas == std::vector<Render::ScreenRect>{{0, 0x100, 4, 2}});
   CHECK(host.loaded_pixels.at(0) ==
         std::vector<std::byte>(16, std::byte{0x33}));
   CHECK(state.load_phase == 4);
-  CHECK(LoadStep(state, host));
+  CHECK(LoadStep(state, fixture.tables, host));
   CHECK(state.load_phase == 0);
   CHECK((host.releases == 1 && !host.HoldsImages()));
 }
 
-TEST_CASE("LoadClearResultsStep refuses a rank past the rank screens",
+TEST_CASE("LoadClearResultsStep loads the background the rank names",
           "[ending][ending-results-credits]") {
+  ResultsFixture fixture;
+  fixture.tables.ranks[2].background = RankScreenId(9);
+  fixture.tables.ranks[3].background = RankScreenId(9);
+  FakeResultsHost host;
+  for (const std::uint32_t rank : {2U, 3U}) {
+    Ending::ResultsState state{.load_phase = 2};
+    CHECK_FALSE(Ending::LoadClearResultsStep(state, {.rank = rank},
+                                             fixture.tables, host));
+  }
+  CHECK(host.loads ==
+        std::vector<std::string>{RankScreenId(9), RankScreenId(9)});
+}
+
+TEST_CASE("LoadClearResultsStep refuses a rank past the ranks",
+          "[ending][ending-results-credits]") {
+  const ResultsFixture fixture;
   const ChannelWarnings warnings("ending");
   FakeResultsHost host;
   Ending::ResultsState state{.load_phase = 2};
-  CHECK_FALSE(Ending::LoadClearResultsStep(state, {.rank = 16}, host));
+  CHECK_FALSE(
+      Ending::LoadClearResultsStep(state, {.rank = 16}, fixture.tables, host));
   CHECK(state.load_phase == 4);
   CHECK(host.loads.empty());
+  Ending::ResultsState upload{.load_phase = 3, .rank = 16};
+  CHECK_FALSE(LoadStep(upload, fixture.tables, host));
+  CHECK((upload.load_phase == 4 && host.loaded_areas.empty()));
   CHECK(warnings.messages ==
-        std::vector<std::string>{
-            "Rank screen 16 refused: there are 16 rank screens"});
+        std::vector<std::string>{"Rank screen 16 refused: there are 16 ranks"});
 }
 
 TEST_CASE(
     "LoadClearResultsStep refuses images of the wrong shape and skips "
     "missing ones",
     "[ending][ending-results-credits]") {
+  const ResultsFixture fixture;
   const ChannelWarnings warnings("ending");
   FakeResultsHost host;
   const auto ids = AtlasPageIds();
@@ -736,10 +774,11 @@ TEST_CASE(
   host.store.insert_or_assign(ids.at(2), indexed8);
   host.store.insert_or_assign(RankScreenId(4), AtlasPage(1));
   Ending::ResultsState state;
-  CHECK_FALSE(LoadStep(state, host));
-  CHECK_FALSE(LoadStep(state, host));
-  CHECK_FALSE(Ending::LoadClearResultsStep(state, {.rank = 4}, host));
-  CHECK_FALSE(LoadStep(state, host));
+  CHECK_FALSE(LoadStep(state, fixture.tables, host));
+  CHECK_FALSE(LoadStep(state, fixture.tables, host));
+  CHECK_FALSE(
+      Ending::LoadClearResultsStep(state, {.rank = 4}, fixture.tables, host));
+  CHECK_FALSE(LoadStep(state, fixture.tables, host));
   CHECK(host.loaded_areas ==
         std::vector<Render::ScreenRect>{{832, 256, 64, 255}});
   CHECK(warnings.messages ==
@@ -748,9 +787,9 @@ TEST_CASE(
             "palette has 128",
             "Results atlas page 2 refused: it is 8-bit and 256x256; a page is "
             "4-bit, 256 pixels wide and at least 255 high",
-            "Rank screen 4 refused: it is 4-bit and 256x256; a rank screen is "
-            "16-bit and at most 1024x256"});
-  CHECK(LoadStep(state, host));
+            "Rank screen image.results.rank-screen-04 refused: it is 4-bit "
+            "and 256x256; a rank screen is 16-bit and at most 1024x256"});
+  CHECK(LoadStep(state, fixture.tables, host));
 }
 
 TEST_CASE(
@@ -832,12 +871,13 @@ void StoreExtractedResultsImages(FakeResultsHost& host,
 }
 
 // Steps a fresh results load of `rank` until it finishes, at most 8 steps.
-int LoadRank(FakeResultsHost& host, std::uint32_t rank) {
+int LoadRank(FakeResultsHost& host, const Ending::ResultsTables& tables,
+             std::uint32_t rank) {
   host.loaded_areas.clear();
   host.loaded_pixels.clear();
   Ending::ResultsState state;
   int steps = 1;
-  while (!Ending::LoadClearResultsStep(state, {.rank = rank}, host) &&
+  while (!Ending::LoadClearResultsStep(state, {.rank = rank}, tables, host) &&
          steps < 8) {
     ++steps;
   }
@@ -853,6 +893,11 @@ TEST_CASE("LoadClearResultsStep uploads the extracted results images",
   }
   const auto* store = VS::Content::DataStore::Get();
   REQUIRE(store != nullptr);
+  const auto* catalog = store->EndingResults();
+  REQUIRE(catalog != nullptr);
+  const auto tables =
+      Ending::ResultsTablesFrom(*catalog, VS::Field::countableRoomMask);
+  REQUIRE(tables.ranks.size() == VS::Content::kResultsRankScreenCount);
   const ChannelWarnings warnings("ending");
   FakeResultsHost host;
   StoreExtractedResultsImages(host, *store);
@@ -861,7 +906,7 @@ TEST_CASE("LoadClearResultsStep uploads the extracted results images",
   for (std::uint32_t rank = 0; rank < VS::Content::kResultsRankScreenCount;
        ++rank) {
     INFO(rank);
-    CHECK(LoadRank(host, rank) == 5);
+    CHECK(LoadRank(host, tables, rank) == 5);
     CHECK(host.loaded_areas == areas);
     CHECK(host.loaded_pixels == DiscUploads(store->Root(), rank));
     CHECK_FALSE(host.HoldsImages());
@@ -955,6 +1000,9 @@ TEST_CASE("DrawCongratulations centres its two regions on the origin",
   CHECK(QuadLefts(host) == std::vector<int>{152, 160});
   CHECK(QuadTops(host) == std::vector<int>{0x28, 0x28});
   CHECK(host.quads.at(0).left_color == Render::QuadColor{200, 10, 10});
+  // Both regions meet in the middle color (issue #259).
+  CHECK(host.quads.at(0).right_color == Render::QuadColor{10, 200, 10});
+  CHECK(host.quads.at(1).left_color == Render::QuadColor{10, 200, 10});
   CHECK(host.quads.at(1).right_color == Render::QuadColor{10, 10, 200});
   host.quads.clear();
   Ending::DrawCongratulations({0xA0, 0x28}, 8, fixture.tables, host);
@@ -1085,7 +1133,7 @@ TEST_CASE("DrawCountingMapCompletion scales a large completion by the fade",
   CHECK(host.played.size() == 2);
 }
 
-TEST_CASE("DrawRiskbreakerRankHeading centres the heading by its table width",
+TEST_CASE("DrawRiskbreakerRankHeading centres the heading by its width",
           "[ending][ending-results-credits]") {
   const ResultsFixture fixture;
   FakeResultsHost host;
@@ -1114,31 +1162,104 @@ TEST_CASE("DrawRiskbreakerRank centres the rank's label regions",
   CHECK(host.quads.empty());
 }
 
-TEST_CASE("DrawRiskbreakerRank refuses missing labels and clamps long ones",
-          "[ending][ending-results-credits]") {
+TEST_CASE(
+    "DrawRiskbreakerRank refuses a rank past the table and draws every "
+    "word",
+    "[ending][ending-results-credits]") {
   const ChannelWarnings warnings("ending");
   ResultsFixture fixture;
-  fixture.labels[1] = {5, 1, 2, 3};
-  fixture.labels[2] = {1, 200, 0, 0};
+  fixture.tables.ranks[1].words = {fixture.atlas[1], fixture.atlas[2],
+                                   fixture.atlas[3], fixture.atlas[4]};
   FakeResultsHost host;
   Ending::ResultsState state{.rank = 16};
   Ending::DrawRiskbreakerRank({0xA0, 0x9A}, 64, state, fixture.tables, host);
+  CHECK(host.quads.empty());
   state.rank = 1;
   Ending::DrawRiskbreakerRank({0xA0, 0x9A}, 64, state, fixture.tables, host);
-  CHECK(RegionsDrawn(host) == std::vector<int>{1, 2, 3});
-  state.rank = 2;
-  Ending::DrawRiskbreakerRank({0xA0, 0x9A}, 64, state, fixture.tables, host);
-  CHECK(host.quads.size() == 3);
+  // Widths 7, 8, 9 and 10 make 34, so the title starts 17 left of 0xA0.
+  CHECK(RegionsDrawn(host) == std::vector<int>{1, 2, 3, 4});
+  CHECK(QuadLefts(host) == std::vector<int>{143, 150, 158, 167});
   CHECK(warnings.messages ==
-        std::vector<std::string>{"Rank 16 label refused: there are 16 labels",
-                                 "Rank 1 label names 5 regions; drawing 3",
-                                 RegionRefusal(200), RegionRefusal(200),
-                                 RegionRefusal(200)});
+        std::vector<std::string>{"Rank 16 title refused: there are 16 ranks"});
+}
+
+TEST_CASE(
+    "Authored results tables rank past sixteen ranks with longer titles and "
+    "shared screens",
+    "[ending][ending-results-credits][ending-results-catalog]") {
+  // Sixteen ranks that need every ranked title, a four-word rank that needs
+  // one and shows the fallback's rank screen, then the fallback.
+  auto authored = VS::test_support::SampleEndingResults();
+  auto fallback = authored.ranks.back();
+  fallback.check_order = 200;
+  const std::size_t grand = authored.regions.size() - 3;
+  authored.ranks.clear();
+  for (std::uint8_t rung = 0; rung < VS::Content::kRankedTitleCount; ++rung) {
+    authored.ranks.push_back(
+        {.id = std::format("riskbreaker-rank.rung-{}", rung),
+         .check_order = 10U + rung,
+         .minimum_titles = VS::Content::kRankedTitleCount,
+         .minimum_score = 0,
+         .background = rung,
+         .words = {grand}});
+  }
+  authored.ranks.push_back({.id = "riskbreaker-rank.test-four",
+                            .check_order = 100,
+                            .minimum_titles = 1,
+                            .minimum_score = 0,
+                            .background = fallback.background,
+                            .words = {grand, grand + 1, grand + 2, grand}});
+  authored.ranks.push_back(fallback);
+  const std::string regions = VS::Content::FormatResultsRegions(authored);
+  const std::string ranks = VS::Content::FormatRiskbreakerRanks(authored);
+  const std::string words = VS::Content::FormatRiskbreakerRankWords(authored);
+  const std::string colors = VS::Content::FormatResultsColors(authored);
+  const auto parsed = VS::Content::ParseEndingResultsCatalog(
+      {.regions = regions, .ranks = ranks, .words = words, .colors = colors});
+  REQUIRE(parsed);
+  if (!parsed) return;
+  CHECK(*parsed == authored);
+
+  const std::array<std::uint32_t, Ending::kRoomFlagWords> rooms{};
+  const auto tables = Ending::ResultsTablesFrom(*parsed, rooms);
+  REQUIRE(tables.ranks.size() == 18);
+  Ending::ScoreRecord score;
+  Ending::ResultsState state;
+  score.titles = 0x8000U;
+  Ending::DetermineRiskbreakerRank(state, score, tables);
+  CHECK(state.rank == 16);
+  score.titles = 0xFFFFU;
+  Ending::DetermineRiskbreakerRank(state, score, tables);
+  CHECK(state.rank == 0);
+  // Only bits 0-15 are ranked titles.
+  score.titles = 0x10000U;
+  Ending::DetermineRiskbreakerRank(state, score, tables);
+  CHECK(state.rank == 17);
+
+  FakeResultsHost host;
+  for (const std::uint32_t rank : {16U, 17U}) {
+    Ending::ResultsState load{.load_phase = 2};
+    CHECK_FALSE(
+        Ending::LoadClearResultsStep(load, {.rank = rank}, tables, host));
+  }
+  CHECK(host.loads ==
+        std::vector<std::string>{RankScreenId(15), RankScreenId(15)});
+  const Ending::ResultsState shown{.rank = 16};
+  Ending::DrawRiskbreakerRank({0xA0, 0x9A}, 64, shown, tables, host);
+  // Widths 40, 48, 36 and 40 make 164, so the title starts 82 left of 0xA0.
+  CHECK(QuadLefts(host) == std::vector<int>{78, 118, 166, 202});
+  std::vector<std::pair<int, int>> texels;
+  std::ranges::transform(host.quads, std::back_inserter(texels),
+                         [](const Render::RegionQuad& quad) {
+                           return std::pair<int, int>{quad.u_left, quad.v_top};
+                         });
+  CHECK(texels ==
+        std::vector<std::pair<int, int>>{{0, 0}, {40, 0}, {0, 16}, {0, 0}});
 }
 
 namespace {
 // Saves the records LiveCommitClearProgress reads and writes, clears them and
-// restores them afterwards.
+// restores them afterwards, with the sample results catalog as the store.
 class LiveClearRecords {
  public:
   LiveClearRecords() {
@@ -1149,7 +1270,7 @@ class LiveClearRecords {
     VS::State::savedEntryDoor = {};
     VS::Input::settings = {};
     std::ranges::fill(VS::Battle::actionDefinitions, ActionDefinition{});
-    std::ranges::fill(VS::Ending::countableRoomBits, 0);
+    VS::Field::countableRoomMask = {};
   }
   LiveClearRecords(const LiveClearRecords&) = delete;
   LiveClearRecords& operator=(const LiveClearRecords&) = delete;
@@ -1163,10 +1284,11 @@ class LiveClearRecords {
     VS::State::savedEntryDoor = door_;
     VS::Input::settings = settings_;
     std::ranges::copy(actions_, std::begin(VS::Battle::actionDefinitions));
-    std::ranges::copy(countable_, std::begin(VS::Ending::countableRoomBits));
+    VS::Field::countableRoomMask = countable_;
   }
 
  private:
+  VS::test_support::EndingResultsRoot store_;
   VS::State::ScoreData score_ = VS::State::scoreData;
   VS::State::StateFlags flags_ = VS::State::stateFlags;
   VS::State::PlayTime play_time_ = VS::State::playTime;
@@ -1175,8 +1297,7 @@ class LiveClearRecords {
   VS::Input::Settings settings_ = VS::Input::settings;
   decltype(VS::Battle::actionDefinitions) actions_ =
       VS::Battle::actionDefinitions;
-  decltype(std::to_array(VS::Ending::countableRoomBits)) countable_ =
-      std::to_array(VS::Ending::countableRoomBits);
+  VS::Field::RoomVisitFlags countable_ = VS::Field::countableRoomMask;
 };
 
 // A 2:05 clear on the second difficulty with magic used, Asura defeated, one
@@ -1191,7 +1312,7 @@ void SetUpLiveClear() {
   flags.asura_defeated = 1;
   flags.chests_opened[0] = 1;
   VS::State::roomVisitProgress.room_flags[0] = 0xF;
-  VS::Ending::countableRoomBits[0] = 0x3;
+  VS::Field::countableRoomMask[0] = 0x3;
   VS::State::savedEntryDoor.destination_zone_id = 9;
 }
 
@@ -1288,6 +1409,51 @@ TEST_CASE("LiveCommitClearProgress refuses records a clear cannot keep",
   CHECK(score.completion_time_minutes == 0);
   CHECK(VS::State::roomVisitProgress.room_flags[0] == 0xF);
   CHECK(VS::State::savedEntryDoor.destination_zone_id == 9);
+}
+
+TEST_CASE("LiveCommitClearProgress refuses a clear without a results catalog",
+          "[ending][ending-results-credits]") {
+  const LiveClearRecords records;
+  const EndingErrors errors;
+  SetUpLiveClear();
+  {
+    const VS::Content::DataStore::ScopedOverride no_store;
+    CHECK_FALSE(VS::Ending::LiveCommitClearProgress().has_value());
+  }
+  {
+    const VS::test_support::ScratchDataRoot bare("test-ending-results");
+    bare.Write(VS::Content::DataStore::ManifestName, "lba\tsize\tform\tpath\n");
+    bare.Open();
+    CHECK_FALSE(VS::Ending::LiveCommitClearProgress().has_value());
+  }
+  const std::string refusal =
+      "Clear refused: no ending results catalog is loaded (run VS.Extract "
+      "ending-results <datadir>)";
+  CHECK(errors.messages == std::vector<std::string>{refusal, refusal});
+  CHECK(VS::State::stateFlags.clear_count == 4);
+  CHECK(VS::State::scoreData.clear_count == 0);
+  CHECK(VS::State::roomVisitProgress.room_flags[0] == 0xF);
+}
+
+TEST_CASE("LiveCommitClearProgress ranks the clear by the open catalog",
+          "[ending][ending-results-credits]") {
+  const LiveClearRecords records;
+  {
+    // Two ranked titles (1 and 9) fall short of the sample's first rank.
+    const auto results = CommitLiveClear();
+    REQUIRE(results.has_value());
+    if (results) CHECK(results->rank == 1);
+  }
+  VS::test_support::EndingResultsRoot edited;
+  edited.catalog.ranks[0].minimum_titles = 2;
+  edited.catalog.ranks[0].minimum_score = 0;
+  edited.Publish();
+  VS::State::scoreData = {};
+  VS::State::stateFlags = {};
+  VS::State::roomVisitProgress = {};
+  const auto results = CommitLiveClear();
+  REQUIRE(results.has_value());
+  if (results) CHECK(results->rank == 0);
 }
 
 TEST_CASE("Promoted clear results functions leave no module address bindings",

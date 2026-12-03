@@ -1782,12 +1782,6 @@
     <ClCompile Include="src\Effects\WeatherRenderLive.cpp">
       <Filter>src\Effects</Filter>
     </ClCompile>
-    <ClCompile Include="src\Ending\ClearResults.cpp">
-      <Filter>src\Ending</Filter>
-    </ClCompile>
-    <ClInclude Include="src\Ending\ClearResults.hpp">
-      <Filter>src\Ending</Filter>
-    </ClInclude>
     <ClCompile Include="src\Ending\ClearResultsCore.cpp">
       <Filter>src\Ending</Filter>
     </ClCompile>
@@ -1815,12 +1809,6 @@
     <ClCompile Include="src\Ending\EndingLive.cpp">
       <Filter>src\Ending</Filter>
     </ClCompile>
-    <ClCompile Include="src\Ending\Results.cpp">
-      <Filter>src\Ending</Filter>
-    </ClCompile>
-    <ClInclude Include="src\Ending\Results.hpp">
-      <Filter>src\Ending</Filter>
-    </ClInclude>
     <ClCompile Include="src\Event\Actors.cpp">
       <Filter>src\Event</Filter>
     </ClCompile>

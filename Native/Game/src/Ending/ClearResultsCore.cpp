@@ -22,7 +22,6 @@
 
 namespace VS::Ending {
 namespace {
-static_assert(Content::kResultsRankScreenCount == kRankCount);
 constexpr int kMinutesPerHour = 60;
 constexpr std::uint32_t kTenHoursMinutes = 600;
 constexpr std::uint32_t kNineHoursMinutes = 540;
@@ -92,7 +91,18 @@ constexpr std::int16_t kAtlasLeft = 832;
 constexpr std::int16_t kAtlasPageWidth = 64;
 constexpr std::int16_t kAtlasTop = 0x100;
 constexpr std::int16_t kAtlasHeight = 0xFF;
+static_assert(static_cast<std::size_t>(kAtlasHeight) ==
+              Content::kResultsPageRows);
 constexpr Render::ScreenRect kAtlasPaletteArea{0x300, 0x1FF, 0x80, 1};
+// How the GPU addresses a texture page (its 64-halfword column, then its
+// 256-row band) and a palette (its row, then its 16-halfword column).
+constexpr int kTexturePageHeight = 256;
+constexpr unsigned kTexturePageBandShift = 4;
+constexpr unsigned kClutRowShift = 6;
+constexpr unsigned kClutColumnShift = 4;
+constexpr auto kAtlasClut = static_cast<std::uint16_t>(
+    (static_cast<unsigned>(kAtlasPaletteArea.y) << kClutRowShift) |
+    (static_cast<unsigned>(kAtlasPaletteArea.x) >> kClutColumnShift));
 // The palette's first two colors are cleared before it is uploaded.
 constexpr std::size_t kAtlasPaletteClearedWords = 2;
 constexpr std::int16_t kRankScreenLeft = 0;
@@ -134,17 +144,6 @@ constexpr std::uint16_t kRankBackgroundFirstPage = 16;
 // getTPage(3, 0, 0, 0): the reserved colour depth the original names.
 constexpr std::uint16_t kRankBackgroundPageBits = 0x180;
 
-// Atlas regions: digits 0-9 come first.
-constexpr int kRegionDigitSeparator = 0xA;
-constexpr int kRegionRankHeading = static_cast<int>(kRankHeadingRegion);
-constexpr int kRegionScoreLabel = 0x12;
-constexpr int kRegionPercentSign = 0x13;
-constexpr int kRegionScoreUnit = 0x14;
-constexpr int kRegionMapLabel = 0x15;
-constexpr int kRegionCongratulations = 22;
-constexpr int kRegionCongratulationsEnd = 23;
-constexpr int kRegionColon = 0x1A;
-
 constexpr std::size_t kScoreDigits = 9;
 constexpr std::size_t kMapDigits = 3;
 // The score's thousands separators follow these digits.
@@ -167,50 +166,51 @@ struct Pen {
 
 enum class RegionStyle : std::uint8_t { kTintFade, kFlashFade, kWipe };
 
-// Draws atlas regions through the host and measures them; a region id outside
-// the atlas draws nothing and measures 0.
-class RegionPainter {
- public:
-  RegionPainter(const ResultsTables& tables, ResultsHost& host)
-      : atlas_(tables.atlas), host_(host) {}
-
-  [[nodiscard]] int Width(int region_id) const {
-    const Render::TextureRegion* region = Find(region_id);
-    return region != nullptr ? region->width : 0;
+void Draw(RegionStyle style, const Render::TextureRegion& region, Pen pen,
+          const RegionColorPair& colors, int wipe_edge, ResultsHost& host) {
+  switch (style) {
+    case RegionStyle::kTintFade:
+      Render::DrawTextureTintFade(region, pen.x, pen.y, colors, host);
+      break;
+    case RegionStyle::kFlashFade:
+      Render::DrawTextureFlashFade(region, pen.x, pen.y, colors, host);
+      break;
+    case RegionStyle::kWipe:
+      Render::DrawTextureWipe(region, pen.x, pen.y, colors, wipe_edge, host);
+      break;
   }
+}
 
-  void Draw(RegionStyle style, int region_id, Pen pen,
-            const RegionColorPair& colors, int wipe_edge = 0) const {
-    const Render::TextureRegion* region = Find(region_id);
-    if (region == nullptr) return;
-    switch (style) {
-      case RegionStyle::kTintFade:
-        Render::DrawTextureTintFade(*region, pen.x, pen.y, colors, host_);
-        break;
-      case RegionStyle::kFlashFade:
-        Render::DrawTextureFlashFade(*region, pen.x, pen.y, colors, host_);
-        break;
-      case RegionStyle::kWipe:
-        Render::DrawTextureWipe(*region, pen.x, pen.y, colors, wipe_edge,
-                                host_);
-        break;
-    }
-  }
+// The texture page of atlas page `page`, uploaded beside the pages before it.
+constexpr std::uint16_t AtlasTexturePage(std::size_t page) {
+  constexpr auto kFirstColumn =
+      static_cast<std::size_t>(kAtlasLeft / kAtlasPageWidth);
+  constexpr auto kBand =
+      static_cast<std::size_t>(kAtlasTop / kTexturePageHeight);
+  return static_cast<std::uint16_t>((kFirstColumn + page) |
+                                    (kBand << kTexturePageBandShift));
+}
 
- private:
-  [[nodiscard]] const Render::TextureRegion* Find(int region_id) const {
-    if (region_id < 0 || static_cast<std::size_t>(region_id) >= atlas_.size()) {
-      VS::Core::LogWarn("ending",
-                        "Results region {} refused: the atlas has {} regions",
-                        region_id, atlas_.size());
-      return nullptr;
-    }
-    return &atlas_[static_cast<std::size_t>(region_id)];
-  }
+Render::TextureRegion AtlasRegion(const Content::ResultsRegion& region) {
+  return {.u = region.x,
+          .v = region.y,
+          .width = region.width,
+          .height = region.height,
+          .texture_page = AtlasTexturePage(region.page),
+          .clut = kAtlasClut};
+}
 
-  std::span<const Render::TextureRegion> atlas_;
-  ResultsHost& host_;
-};
+Render::RegionColor TintOf(const Content::EndingResultsCatalog& catalog,
+                           Content::ResultsColorRole role) {
+  const Content::ResultsColor& color = catalog.Color(role);
+  return {.r = color.red, .g = color.green, .b = color.blue, .step = 0};
+}
+
+RegionColorPair TintsOf(const Content::EndingResultsCatalog& catalog,
+                        Content::ResultsColorRole left,
+                        Content::ResultsColorRole right) {
+  return {TintOf(catalog, left), TintOf(catalog, right)};
+}
 
 int ClampFade(int frame) { return std::clamp(frame, 0, kFadeMaximum); }
 
@@ -271,22 +271,16 @@ void ResetPlaythrough(ClearProgress& progress) {
            .normal_mode_cleared = flags.normal_mode_cleared};
 }
 
-// Why a clear cannot be committed, or nothing when it can: the rank and room
-// tables must be whole, the play time a clock time and the kept flags the
-// values a clear save accepts (Save::ValidateContent).
+// Why a clear cannot be committed, or nothing when it can: the room table
+// must be whole and there must be a rank, the play time a clock time and the
+// kept flags the values a clear save accepts (Save::ValidateContent).
 std::optional<std::string> ClearRefusal(const ClearProgress& progress,
                                         const ResultsTables& tables) {
   if (tables.countable_room_bits.size() != kRoomFlagWords) {
     return std::format("the countable rooms table has {} of {} words",
                        tables.countable_room_bits.size(), kRoomFlagWords);
   }
-  if (tables.rank_title_thresholds.size() < kRankCount ||
-      tables.rank_score_thresholds.size() < kRankCount) {
-    return std::format(
-        "the rank tables hold {} title and {} score thresholds of {}",
-        tables.rank_title_thresholds.size(),
-        tables.rank_score_thresholds.size(), kRankCount);
-  }
+  if (tables.ranks.empty()) return "the results tables have no rank";
   const PlayTimeRecord& time = progress.play_time;
   if (time.hours < 0 || time.hours > State::kMaxPlayTimeHours ||
       time.minutes < 0 || time.minutes >= kMinutesPerHour) {
@@ -373,12 +367,10 @@ void UploadAtlas(ResultsHost& host) {
   }
 }
 
-// Uploads rank `rank`'s background, a 16-bit image, at the rank screen's
+// Uploads the rank background `id`, a 16-bit image, at the rank screen's
 // origin.
-void UploadRankScreen(std::uint32_t rank, ResultsHost& host) {
-  const auto* screen = Content::ResultsRankScreen(rank);
-  const auto* image =
-      screen != nullptr ? host.ResultsImage(screen->id) : nullptr;
+void UploadRankScreen(std::string_view id, ResultsHost& host) {
+  const auto* image = host.ResultsImage(id);
   if (image == nullptr) return;
   if (image->depth != Content::ImageDepth::kDirect16 ||
       image->width > static_cast<std::uint32_t>(kVramWidth - kRankScreenLeft) ||
@@ -388,7 +380,7 @@ void UploadRankScreen(std::uint32_t rank, ResultsHost& host) {
         "ending",
         "Rank screen {} refused: it is {}-bit and {}x{}; a rank screen is "
         "16-bit and at most {}x{}",
-        rank, Content::BitsPerPixel(image->depth), image->width, image->height,
+        id, Content::BitsPerPixel(image->depth), image->width, image->height,
         kVramWidth - kRankScreenLeft, kVramHeight - kRankScreenTop);
     return;
   }
@@ -400,7 +392,7 @@ void UploadRankScreen(std::uint32_t rank, ResultsHost& host) {
 }
 
 void ScoreFile(ResultsState& state, const ClearResults& results,
-               ResultsHost& host) {
+               const ResultsTables& tables, ResultsHost& host) {
   host.ReleaseResultsImages();
   state.displayed_map_completion = 0;
   state.displayed_score = 0;
@@ -410,15 +402,13 @@ void ScoreFile(ResultsState& state, const ClearResults& results,
   state.map_completion = results.map_completion;
   state.final_score = results.final_score;
   state.rank = results.rank;
-  const auto* screen = Content::ResultsRankScreen(state.rank);
-  if (screen == nullptr) {
-    VS::Core::LogWarn("ending",
-                      "Rank screen {} refused: there are {} rank screens",
-                      state.rank, Content::kResultsRankScreenCount);
+  if (state.rank >= tables.ranks.size()) {
+    VS::Core::LogWarn("ending", "Rank screen {} refused: there are {} ranks",
+                      state.rank, tables.ranks.size());
     state.load_phase = kLoadDone;
     return;
   }
-  host.LoadResultsImage(screen->id);
+  host.LoadResultsImage(tables.ranks[state.rank].background);
   ++state.load_phase;
 }
 
@@ -430,8 +420,8 @@ std::string Digits(std::int64_t value, std::size_t count) {
 }
 
 struct NumberLayout {
-  int label = 0;
-  int unit = 0;
+  const Render::TextureRegion ResultsGlyphs::* label = nullptr;
+  const Render::TextureRegion ResultsGlyphs::* unit = nullptr;
   std::size_t digits = 0;
   // The digits' width and separators' allowance in the centring.
   int digits_width = 0;
@@ -439,47 +429,58 @@ struct NumberLayout {
 };
 
 constexpr NumberLayout kScoreLayout{
-    .label = kRegionScoreLabel,
-    .unit = kRegionScoreUnit,
+    .label = &ResultsGlyphs::score_label,
+    .unit = &ResultsGlyphs::score_unit,
     .digits = kScoreDigits,
     .digits_width = kScoreDigitsWidth,
     .separators = true,
 };
 constexpr NumberLayout kMapLayout{
-    .label = kRegionMapLabel,
-    .unit = kRegionPercentSign,
+    .label = &ResultsGlyphs::map_label,
+    .unit = &ResultsGlyphs::percent_sign,
     .digits = kMapDigits,
     .digits_width = kMapDigitsWidth,
+};
+
+// One region's style, colors and wipe for each part of a number.
+struct NumberStyle {
+  RegionStyle style = RegionStyle::kTintFade;
+  RegionColorPair colors{};
+  int wipe_edge = 0;
 };
 
 // The label, colon, digits (with separators after the third and sixth) and
 // unit, centred on origin.x.
 void DrawNumber(const NumberLayout& layout, ScreenPoint origin,
-                const std::string& digits, RegionStyle style,
-                const RegionColorPair& colors, int wipe_edge,
-                const RegionPainter& painter) {
-  int width = painter.Width(layout.label) + painter.Width(kRegionColon) +
-              painter.Width(layout.unit) + layout.digits_width;
-  if (layout.separators) width += 2 * painter.Width(kRegionDigitSeparator);
+                const std::string& digits, const NumberStyle& look,
+                const ResultsGlyphs& glyphs, ResultsHost& host) {
+  const Render::TextureRegion& label = glyphs.*layout.label;
+  const Render::TextureRegion& unit = glyphs.*layout.unit;
+  const auto draw = [&](const Render::TextureRegion& region, Pen pen) {
+    Draw(look.style, region, pen, look.colors, look.wipe_edge, host);
+  };
+  int width =
+      label.width + glyphs.colon.width + unit.width + layout.digits_width;
+  if (layout.separators) width += 2 * glyphs.thousands_separator.width;
   Pen pen{origin.x - (width >> 1), origin.y};
-  painter.Draw(style, layout.label, pen, colors, wipe_edge);
-  pen.x += painter.Width(layout.label);
-  painter.Draw(style, kRegionColon, {pen.x, pen.y + kColonDrop}, colors,
-               wipe_edge);
-  pen.x += kColonGap + painter.Width(kRegionColon);
+  draw(label, pen);
+  pen.x += label.width;
+  draw(glyphs.colon, {pen.x, pen.y + kColonDrop});
+  pen.x += kColonGap + glyphs.colon.width;
   for (std::size_t index = 0; index < layout.digits; ++index) {
-    painter.Draw(style, digits[index] - '0', {pen.x, pen.y + kDigitDrop},
-                 colors, wipe_edge);
+    const char digit = digits[index];
+    if (digit >= '0' && digit <= '9') {
+      draw(glyphs.digits[static_cast<std::size_t>(digit - '0')],
+           {pen.x, pen.y + kDigitDrop});
+    }
     pen.x += kDigitAdvance;
     if (layout.separators &&
         (index == kFirstSeparatorDigit || index == kSecondSeparatorDigit)) {
-      painter.Draw(style, kRegionDigitSeparator,
-                   {pen.x, pen.y + kSeparatorDrop}, colors, wipe_edge);
-      pen.x += kSeparatorGap + painter.Width(kRegionDigitSeparator);
+      draw(glyphs.thousands_separator, {pen.x, pen.y + kSeparatorDrop});
+      pen.x += kSeparatorGap + glyphs.thousands_separator.width;
     }
   }
-  painter.Draw(style, layout.unit, {pen.x, pen.y + kUnitDrop}, colors,
-               wipe_edge);
+  draw(unit, {pen.x, pen.y + kUnitDrop});
 }
 
 // Starts the counting sound when a count begins and swaps it for the counted
@@ -497,6 +498,62 @@ void PlayCountSounds(bool counting_started, bool count_reached,
   }
 }
 }  // namespace
+
+ResultsTables ResultsTablesFrom(
+    const Content::EndingResultsCatalog& catalog,
+    std::span<const std::uint32_t> countable_room_bits) {
+  using Content::ResultsColorRole;
+  using Content::ResultsGlyph;
+  const auto glyph = [&catalog](ResultsGlyph role) {
+    return AtlasRegion(catalog.Glyph(role));
+  };
+  ResultsTables tables;
+  tables.countable_room_bits = countable_room_bits;
+  ResultsGlyphs& glyphs = tables.glyphs;
+  for (std::size_t digit = 0; digit < glyphs.digits.size(); ++digit) {
+    glyphs.digits[digit] = glyph(static_cast<ResultsGlyph>(
+        static_cast<std::size_t>(ResultsGlyph::kDigit0) + digit));
+  }
+  glyphs.thousands_separator = glyph(ResultsGlyph::kThousandsSeparator);
+  glyphs.colon = glyph(ResultsGlyph::kColon);
+  glyphs.score_label = glyph(ResultsGlyph::kScore);
+  glyphs.score_unit = glyph(ResultsGlyph::kPoints);
+  glyphs.map_label = glyph(ResultsGlyph::kMapCompleted);
+  glyphs.percent_sign = glyph(ResultsGlyph::kPercent);
+  glyphs.rank_heading = glyph(ResultsGlyph::kRiskbreakerRank);
+  glyphs.mission_complete = {glyph(ResultsGlyph::kMissionComplete1),
+                             glyph(ResultsGlyph::kMissionComplete2)};
+  for (const Content::RiskbreakerRank& rank : catalog.ranks) {
+    const auto* screen = Content::ResultsRankScreen(rank.background);
+    ResultsRank& entry = tables.ranks.emplace_back(ResultsRank{
+        .minimum_titles = rank.minimum_titles,
+        .minimum_score = rank.minimum_score,
+        .words = {},
+        .background = screen != nullptr ? screen->id : std::string()});
+    for (const std::size_t word : rank.words) {
+      entry.words.push_back(AtlasRegion(catalog.regions.at(word)));
+    }
+  }
+  ResultsTints& tints = tables.tints;
+  tints.congratulations = {
+      TintOf(catalog, ResultsColorRole::kMissionCompleteLeft),
+      TintOf(catalog, ResultsColorRole::kMissionCompleteMiddle),
+      TintOf(catalog, ResultsColorRole::kMissionCompleteRight)};
+  tints.score = TintsOf(catalog, ResultsColorRole::kScoreLeft,
+                        ResultsColorRole::kScoreRight);
+  tints.counting_score = TintsOf(catalog, ResultsColorRole::kScoreCountingLeft,
+                                 ResultsColorRole::kScoreCountingRight);
+  tints.map_completion = TintsOf(catalog, ResultsColorRole::kMapCompletedLeft,
+                                 ResultsColorRole::kMapCompletedRight);
+  tints.counting_map_completion =
+      TintsOf(catalog, ResultsColorRole::kMapCompletedCountingLeft,
+              ResultsColorRole::kMapCompletedCountingRight);
+  tints.rank_heading = TintsOf(catalog, ResultsColorRole::kRankHeadingLeft,
+                               ResultsColorRole::kRankHeadingRight);
+  tints.rank_label = TintsOf(catalog, ResultsColorRole::kRankTitleLeft,
+                             ResultsColorRole::kRankTitleRight);
+  return tables;
+}
 
 std::expected<ClearOutcome, std::string> ResolveClear(
     const ClearProgress& progress, const ResultsTables& tables) {
@@ -580,7 +637,7 @@ void ShowClearResults(ResultsState& state, const ClearResults& results,
   bool is_complete = false;
   do {
     Credits::BeginFrame(host);
-    is_complete = LoadClearResultsStep(state, results, host);
+    is_complete = LoadClearResultsStep(state, results, tables, host);
     Credits::PresentFrame(Credits::kFrameOrderingSlot, host);
   } while (!is_complete);
   do {
@@ -594,7 +651,7 @@ void ShowClearResults(ResultsState& state, const ClearResults& results,
 // decomp: ENDING.PRG initCongratulationsScreen
 // (src/ENDING/ENDING.PRG/D4.c:1803; was func_8006BE04)
 bool LoadClearResultsStep(ResultsState& state, const ClearResults& results,
-                          ResultsHost& host) {
+                          const ResultsTables& tables, ResultsHost& host) {
   switch (state.load_phase) {
     case kLoadAtlas:
       for (const auto& page : Content::ResultsAtlasPages()) {
@@ -607,10 +664,12 @@ bool LoadClearResultsStep(ResultsState& state, const ClearResults& results,
       ++state.load_phase;
       return false;
     case kLoadRankScreen:
-      ScoreFile(state, results, host);
+      ScoreFile(state, results, tables, host);
       return false;
     case kUploadRankScreen:
-      UploadRankScreen(state.rank, host);
+      if (state.rank < tables.ranks.size()) {
+        UploadRankScreen(tables.ranks[state.rank].background, host);
+      }
       ++state.load_phase;
       return false;
     default:
@@ -692,14 +751,12 @@ void DrawCongratulations(ScreenPoint origin, int fade_frame,
   auto colors = tables.tints.congratulations;
   colors[0].step = static_cast<std::uint8_t>(fade);
   colors[1].step = static_cast<std::uint8_t>(fade);
-  const RegionPainter painter(tables, host);
-  const int first_width = painter.Width(kRegionCongratulations);
-  const int x = origin.x -
-                ((first_width + painter.Width(kRegionCongratulationsEnd)) >> 1);
-  painter.Draw(RegionStyle::kFlashFade, kRegionCongratulations, {x, origin.y},
-               {colors[0], colors[1]});
-  painter.Draw(RegionStyle::kFlashFade, kRegionCongratulationsEnd,
-               {x + first_width, origin.y}, {colors[1], colors[2]});
+  const auto& [first, second] = tables.glyphs.mission_complete;
+  const int x = origin.x - ((first.width + second.width) >> 1);
+  Draw(RegionStyle::kFlashFade, first, {x, origin.y}, {colors[0], colors[1]}, 0,
+       host);
+  Draw(RegionStyle::kFlashFade, second, {x + first.width, origin.y},
+       {colors[1], colors[2]}, 0, host);
 }
 
 // decomp: ENDING.PRG renderScore (src/ENDING/ENDING.PRG/D4.c:2197; was
@@ -708,11 +765,11 @@ void DrawScore(ScreenPoint origin, int fade_frame, const ResultsState& state,
                const ResultsTables& tables, ResultsHost& host) {
   const int fade = ClampFade(fade_frame);
   if (fade <= 0) return;
-  const RegionPainter painter(tables, host);
   DrawNumber(kScoreLayout, origin,
              Digits(static_cast<std::int32_t>(state.final_score), kScoreDigits),
-             RegionStyle::kTintFade, Faded(tables.tints.score, fade), 0,
-             painter);
+             {.style = RegionStyle::kTintFade,
+              .colors = Faded(tables.tints.score, fade)},
+             tables.glyphs, host);
 }
 
 // decomp: ENDING.PRG renderIncrementalScore (src/ENDING/ENDING.PRG/D4.c:2247;
@@ -737,10 +794,11 @@ void DrawCountingScore(ScreenPoint origin, int animation_frame,
   if (fade == kFadeMaximum) {
     state.displayed_score = static_cast<std::int32_t>(state.final_score);
   }
-  const RegionPainter painter(tables, host);
   DrawNumber(kScoreLayout, origin, Digits(state.displayed_score, kScoreDigits),
-             RegionStyle::kWipe, tables.tints.counting_score, wipe_edge,
-             painter);
+             {.style = RegionStyle::kWipe,
+              .colors = tables.tints.counting_score,
+              .wipe_edge = wipe_edge},
+             tables.glyphs, host);
 }
 
 // decomp: ENDING.PRG renderMapCompletion (src/ENDING/ENDING.PRG/D4.c:2319; was
@@ -750,10 +808,10 @@ void DrawMapCompletion(ScreenPoint origin, int fade_frame,
                        ResultsHost& host) {
   const int fade = ClampFade(fade_frame);
   if (fade <= 0) return;
-  const RegionPainter painter(tables, host);
   DrawNumber(kMapLayout, origin, Digits(state.map_completion, kMapDigits),
-             RegionStyle::kTintFade, Faded(tables.tints.map_completion, fade),
-             0, painter);
+             {.style = RegionStyle::kTintFade,
+              .colors = Faded(tables.tints.map_completion, fade)},
+             tables.glyphs, host);
 }
 
 // decomp: ENDING.PRG renderIncrementalMapCompletion
@@ -780,12 +838,13 @@ void DrawCountingMapCompletion(ScreenPoint origin, int fade_frame,
       ++state.displayed_map_completion;
     }
   }
-  const RegionPainter painter(tables, host);
   DrawNumber(kMapLayout, origin,
              Digits(static_cast<std::int32_t>(state.displayed_map_completion),
                     kMapDigits),
-             RegionStyle::kWipe, tables.tints.counting_map_completion,
-             wipe_edge, painter);
+             {.style = RegionStyle::kWipe,
+              .colors = tables.tints.counting_map_completion,
+              .wipe_edge = wipe_edge},
+             tables.glyphs, host);
 }
 
 // decomp: ENDING.PRG renderRiskbreakerRankHeader
@@ -795,10 +854,10 @@ void DrawRiskbreakerRankHeading(ScreenPoint origin, int timer,
                                 ResultsHost& host) {
   const int fade = ClampFade(timer);
   if (fade <= 0) return;
-  const RegionPainter painter(tables, host);
-  painter.Draw(RegionStyle::kTintFade, kRegionRankHeading,
-               {origin.x - (tables.rank_heading_width >> 1), origin.y},
-               Faded(tables.tints.rank_heading, fade));
+  const Render::TextureRegion& heading = tables.glyphs.rank_heading;
+  Draw(RegionStyle::kTintFade, heading,
+       {origin.x - (heading.width >> 1), origin.y},
+       Faded(tables.tints.rank_heading, fade), 0, host);
 }
 
 // decomp: ENDING.PRG renderRiskbreakerRank (src/ENDING/ENDING.PRG/D4.c:2449;
@@ -808,27 +867,19 @@ void DrawRiskbreakerRank(ScreenPoint origin, int timer,
                          ResultsHost& host) {
   const int fade = ClampFade(timer);
   if (fade <= 0) return;
-  if (state.rank >= tables.rank_labels.size()) {
-    VS::Core::LogWarn("ending", "Rank {} label refused: there are {} labels",
-                      state.rank, tables.rank_labels.size());
+  if (state.rank >= tables.ranks.size()) {
+    VS::Core::LogWarn("ending", "Rank {} title refused: there are {} ranks",
+                      state.rank, tables.ranks.size());
     return;
   }
-  const RankLabel& label = tables.rank_labels[state.rank];
-  std::size_t count = label[0];
-  if (count > kRankLabelRegions) {
-    VS::Core::LogWarn("ending", "Rank {} label names {} regions; drawing {}",
-                      state.rank, count, kRankLabelRegions);
-    count = kRankLabelRegions;
-  }
-  const auto regions = std::span(label).subspan(1, count);
-  const RegionPainter painter(tables, host);
+  const auto& words = tables.ranks[state.rank].words;
   int inset = 0;
-  for (const std::uint8_t region : regions) inset += painter.Width(region);
+  for (const Render::TextureRegion& word : words) inset += word.width;
   const auto colors = Faded(tables.tints.rank_label, fade);
   Pen pen{origin.x - (inset / 2), origin.y};
-  for (const std::uint8_t region : regions) {
-    painter.Draw(RegionStyle::kFlashFade, region, pen, colors);
-    pen.x += painter.Width(region);
+  for (const Render::TextureRegion& word : words) {
+    Draw(RegionStyle::kFlashFade, word, pen, colors, 0, host);
+    pen.x += word.width;
   }
 }
 
@@ -837,17 +888,10 @@ void DrawRiskbreakerRank(ScreenPoint origin, int timer,
 void DetermineRiskbreakerRank(ResultsState& state, const ScoreRecord& score,
                               const ResultsTables& tables) {
   const int titles = std::popcount(score.titles & kRankedTitleMask);
-  const std::size_t ranks =
-      std::min({kRankCount, tables.rank_title_thresholds.size(),
-                tables.rank_score_thresholds.size()});
-  if (ranks < kRankCount) {
-    VS::Core::LogWarn("ending",
-                      "Rank tables hold {} of {} ranks; checking those", ranks,
-                      kRankCount);
-  }
-  for (std::size_t rank = 0; rank < ranks; ++rank) {
-    if (titles >= tables.rank_title_thresholds[rank] &&
-        state.final_score >= tables.rank_score_thresholds[rank]) {
+  for (std::size_t rank = 0; rank < tables.ranks.size(); ++rank) {
+    const ResultsRank& entry = tables.ranks[rank];
+    if (titles >= entry.minimum_titles &&
+        state.final_score >= entry.minimum_score) {
       state.rank = static_cast<std::uint32_t>(rank);
       return;
     }

@@ -8,7 +8,9 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <vector>
 
+#include "Content/EndingResultsCatalog.hpp"
 #include "Content/NativeImage.hpp"
 #include "Ending/DisplayHost.hpp"
 #include "Render/TextureRegionDraw.hpp"
@@ -17,9 +19,10 @@
 // best time, the reset playthrough flags), the score and Riskbreaker rank, and
 // the congratulations screen that counts them up. ResolveClear decides the
 // whole clear from a typed progress record before anything is written; the
-// results screen only presents the ClearResults it returns. EndingLive.cpp
-// captures the game's records, applies the outcome and binds the atlas, rank
-// tables and tints.
+// results screen only presents the ClearResults it returns. The ranks, regions
+// and colors are the results catalog's (Content/EndingResultsCatalog.hpp);
+// EndingLive.cpp captures the game's records, applies the outcome and binds
+// the catalog and the field's countable rooms.
 namespace VS::Ending {
 inline constexpr std::size_t kRoomFlagWords = 16;
 inline constexpr std::size_t kChestCount = 64;
@@ -28,13 +31,6 @@ inline constexpr std::size_t kBossTitleCount = 6;
 inline constexpr std::size_t kEnemyClassCount = 6;
 inline constexpr std::size_t kWeaponCategoryCount = 10;
 inline constexpr std::size_t kActionCount = 256;
-inline constexpr std::size_t kRankCount = 16;
-inline constexpr std::size_t kRankLabelRegions = 3;
-// VS::Ending::congratulationsTint's entries.
-inline constexpr std::size_t kCongratulationsTints = 3;
-// The atlas region the Riskbreaker rank heading draws; the original reads its
-// width alone as D_800DB876 (D4.c:2231).
-inline constexpr std::size_t kRankHeadingRegion = 12;
 // A boss time trial's first record holds this time until it is set.
 inline constexpr std::uint32_t kUnsetTrialTime = 0x800000;
 inline constexpr std::uint32_t kMaximumScore = 999999999;
@@ -123,9 +119,11 @@ struct ResultsState {
 
 using RegionColorPair = std::array<Render::RegionColor, 2>;
 
-// Each draw's color pair; the draws set the left color's step to their fade.
+// Each draw's colors; the draws set the left color's step to their fade. The
+// mission-complete heading blends left to middle, then middle to right.
+inline constexpr std::size_t kMissionCompleteColors = 3;
 struct ResultsTints {
-  std::array<Render::RegionColor, kCongratulationsTints> congratulations{};
+  std::array<Render::RegionColor, kMissionCompleteColors> congratulations{};
   RegionColorPair score{};
   RegionColorPair counting_score{};
   RegionColorPair map_completion{};
@@ -134,18 +132,42 @@ struct ResultsTints {
   RegionColorPair rank_label{};
 };
 
-// A rank's label: its region count, then up to three atlas regions.
-using RankLabel = std::array<std::uint8_t, kRankLabelRegions + 1>;
+// The regions the screen draws in fixed roles, placed on the atlas pages the
+// screen uploads.
+struct ResultsGlyphs {
+  std::array<Render::TextureRegion, Content::kResultsDigitCount> digits{};
+  Render::TextureRegion thousands_separator{};
+  Render::TextureRegion colon{};
+  Render::TextureRegion score_label{};
+  Render::TextureRegion score_unit{};
+  Render::TextureRegion map_label{};
+  Render::TextureRegion percent_sign{};
+  Render::TextureRegion rank_heading{};
+  std::array<Render::TextureRegion, 2> mission_complete{};
+};
+
+// A Riskbreaker rank: the minimums that award it, its title's words in
+// reading order and the results image drawn behind it.
+struct ResultsRank {
+  int minimum_titles = 0;
+  std::uint32_t minimum_score = 0;
+  std::vector<Render::TextureRegion> words;
+  std::string background;
+};
 
 struct ResultsTables {
   std::span<const std::uint32_t> countable_room_bits{};
-  std::span<const Render::TextureRegion> atlas{};
-  std::span<const RankLabel> rank_labels{};
-  std::span<const std::int16_t> rank_title_thresholds{};
-  std::span<const std::uint32_t> rank_score_thresholds{};
-  std::uint8_t rank_heading_width = 0;
+  ResultsGlyphs glyphs{};
+  // In check order; ClearResults::rank indexes them.
+  std::vector<ResultsRank> ranks;
   ResultsTints tints{};
 };
+
+// The screen's tables from the results catalog, with each region placed on
+// the atlas page the screen uploads it to and the tints' steps 0.
+[[nodiscard]] ResultsTables ResultsTablesFrom(
+    const Content::EndingResultsCatalog& catalog,
+    std::span<const std::uint32_t> countable_room_bits);
 
 // The results screen's display, its atlas quads (RegionQuadTarget::Draw), its
 // sounds and its images (Content/ResultImages.hpp).
@@ -182,7 +204,7 @@ void ShowClearResults(ResultsState& state, const ClearResults& results,
 // One step of the atlas and rank-screen loads; true once both are uploaded.
 // Each load completes in its step, so the five steps take five frames.
 bool LoadClearResultsStep(ResultsState& state, const ClearResults& results,
-                          ResultsHost& host);
+                          const ResultsTables& tables, ResultsHost& host);
 // One frame of the screen; true once it has faded out after a button press.
 bool DrawClearResults(ResultsState& state, const ResultsTables& tables,
                       ResultsHost& host);
@@ -205,7 +227,7 @@ void DrawRiskbreakerRankHeading(ScreenPoint origin, int timer,
 void DrawRiskbreakerRank(ScreenPoint origin, int timer,
                          const ResultsState& state, const ResultsTables& tables,
                          ResultsHost& host);
-// The first rank whose title and score thresholds the clear meets; the rank
+// The first rank, in check order, whose minimums the clear meets; the rank
 // stays as it was when it meets none.
 void DetermineRiskbreakerRank(ResultsState& state, const ScoreRecord& score,
                               const ResultsTables& tables);

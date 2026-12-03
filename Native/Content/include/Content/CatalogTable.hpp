@@ -65,6 +65,19 @@ struct ColumnSpec {
   std::span<const EnumVariant> variants{};
 };
 
+// An enum column over values coded 0 to size - 1.
+constexpr ColumnSpec EnumColumn(std::string_view name,
+                                std::span<const EnumValue> values,
+                                std::string_view description) {
+  return {.name = name,
+          .type = ColumnType::kEnum,
+          .minimum = 0,
+          .maximum = static_cast<std::int64_t>(values.size()) - 1,
+          .references = {},
+          .description = description,
+          .enumeration = values};
+}
+
 struct TableSpec {
   std::string_view name;  // the file stem, e.g. combination-blade-results
   std::string_view description;

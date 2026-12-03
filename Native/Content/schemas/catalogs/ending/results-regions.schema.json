@@ -1,0 +1,58 @@
+{
+  "schema_version": 1,
+  "table": "results-regions",
+  "description": "Where each label, digit and rank-title word of the clear results screen sits on the results atlas pages.",
+  "key": ["id"],
+  "columns": [
+    {
+      "name": "id",
+      "type": "id",
+      "description": "Semantic identity."
+    },
+    {
+      "name": "display_name",
+      "type": "text",
+      "optional": true,
+      "description": "Informational plain-text label; not a key or gameplay value."
+    },
+    {
+      "name": "image",
+      "type": "enum",
+      "enum": {
+        "0": "image.results.labels",
+        "1": "image.results.rank-titles-1",
+        "2": "image.results.rank-titles-2"
+      },
+      "legacy_numeric_aliases": true,
+      "description": "The results atlas page the region is cut from: 256 by 255 4-bit pixels drawn with the labels page's palette."
+    },
+    {
+      "name": "x",
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 255,
+      "description": "The region's left column."
+    },
+    {
+      "name": "y",
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 254,
+      "description": "The region's top row."
+    },
+    {
+      "name": "width",
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 255,
+      "description": "Columns; x + width is at most 256. Layouts advance by it."
+    },
+    {
+      "name": "height",
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 255,
+      "description": "Rows; y + height is at most 255, the rows the screen uploads."
+    }
+  ]
+}

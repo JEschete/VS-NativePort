@@ -1,0 +1,33 @@
+{
+  "schema_version": 1,
+  "table": "riskbreaker-rank-words",
+  "description": "The regions each rank's title is drawn from, in reading order.",
+  "key": ["rank", "position"],
+  "columns": [
+    {
+      "name": "rank",
+      "type": "reference",
+      "references": "riskbreaker-ranks",
+      "description": "The rank whose title the word is part of."
+    },
+    {
+      "name": "display_name",
+      "type": "text",
+      "optional": true,
+      "description": "Informational plain-text label; not a key or gameplay value."
+    },
+    {
+      "name": "position",
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 8,
+      "description": "The word's place in the title from 1; a rank's positions run from 1 without gaps. The title is centred by its words' total width."
+    },
+    {
+      "name": "region",
+      "type": "reference",
+      "references": "results-regions",
+      "description": "The region drawn for the word."
+    }
+  ]
+}
