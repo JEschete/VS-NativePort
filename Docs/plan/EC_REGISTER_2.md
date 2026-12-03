@@ -35,8 +35,9 @@ menu-sound tables read from the user's `SLUS_010.40`). `DataStore` validates bot
 errors, and the hosts refuse to start without them. The audio slice requests catalog handles through
 `DiscFileExtent::asset`; an extent naming both a sector and an asset, or a handle from an earlier catalog generation,
 is rejected. `LegacyFiles` is deleted, and the sound command and AKAO opcode tables are constinit typed
-registrations. Actor/model, room/zone, menu, effect and movie consumers still request sectors; `MOV/TITLE.STR` and
-`ENDING.XA` have no asset IDs; other module-image copies and relocated tables remain. Open work: #48, #502.
+registrations. Actor/model, room/zone, menu, effect and movie consumers still request sectors; `MOV/TITLE.STR` has
+no asset ID, while the ending requests `ENDING.XA` as `audio.xa.ending` (#62, ASSET_PIPELINE ?6.6.1); other
+module-image copies and relocated tables remain. Open work: #48, #502.
 
 ##### EC-04 asset T-shim ledger
 

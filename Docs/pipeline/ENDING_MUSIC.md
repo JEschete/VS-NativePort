@@ -23,7 +23,7 @@ How the request is resolved:
 - Playback is unchanged: `XaPlayback` maps the drive's sector back to the converted FLAC.
 
 Stopping is unchanged. `StopMusic` requests the stream stop. A Start-button skip fades the roll out, and the roll then
-stops the music, frees the illustrations and stops it again (`WaitForMusicEnd`) before the clear is committed and the
+stops the music, releases its images and stops it again (`WaitForMusicEnd`) before the clear is committed and the
 results are shown. `BeginXaStream` resets the drive's read counters, so every ending run starts clean.
 
 The original's presented-frame counter (G01964, `vs_main_frameDuration`, once `xaResumeFrameCount`) is retired.

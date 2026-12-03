@@ -51,8 +51,7 @@
 - **Tests:** a decoder round-trip for every format against the GodHands / Unity-parser interpretations; the converter round-trips (ASSET_PIPELINE §7); catalog round-trip (§9.8).
 
 ### 6.7 Save (`Engine\Save`)
-- **Model:** a versioned JSON save with string IDs for every item/location. The native milestone implements native
-  save/load first; PS1 `.mcd`/`.mcr` import is a separate decoder and is not yet supported.
+- **Model:** a versioned JSON save with string IDs for every item/location; PS1 `.mcd`/`.mcr` import is a separate decoder.
 - **Absorbs:** libcard (4), libapi card events, `Save` (68 rows).
 - **Tests:** save → load round-trip; import of a known PS1 save gives the expected inventory.
 - **Storage and codec contract (2026-10-24):** Engine slot storage is payload-agnostic and requires Game validation,
@@ -91,7 +90,7 @@
 | `Menu` | MAINMENU + MENU0–F | Each MENUx becomes a screen class registered with a menu stack. |
 | `Event` | SLUS/BATTLE event VM | Scripted scenes, cameras, dialog. |
 | `Effects` | EFFECT + PLG*.BIN + SCREFF2 + EFFPURGE | **Template kinds** (tiledRings, particleSetup, trails9, …) + an **effects catalog** of parameters per original plugin ID (480 instantiations become data rows). |
-| `Ending` | ENDING.PRG | Credits/ending sequences. |
+| `Ending` | ENDING.PRG | `ResolveClear` decides a clear, `ApplyClear` commits it; results, staff roll and music load data by ID (#62). |
 | `State` | globals | `GameState` (party, flags, inventory, location, timers) as one owned, serializable object. |
 
 Each mode is a `Boot::ModeModule` (#44) whose `Run()` runs on the game fiber until it returns the next mode or a jump
