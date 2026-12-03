@@ -21,6 +21,7 @@
 #include "Render/GameFont.hpp"
 #include "Render/Text/VariableFont.hpp"
 #include "Render/UiPackets.hpp"
+#include "TestSupport/FieldLocationsRoot.hpp"
 
 namespace {
 namespace score = VS::Menu::Score;
@@ -244,6 +245,7 @@ struct RecordFixture {
     values.best.max_chain = 65535;
     values.best_clear_round = 2;
     values.no_clear = kLockedTitle;
+    values.countable_rooms = VS::test_support::FirstCountableRooms(361);
     for (std::size_t index = 0; index < 6; ++index) {
       values.best.enemy_kills[index] = static_cast<std::uint16_t>(100 + index);
     }

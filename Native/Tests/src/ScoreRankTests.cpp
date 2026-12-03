@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <cstring>
 #include <optional>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -11,7 +12,6 @@
 #include "Battle/Action.hpp"
 #include "Battle/ActionTable.hpp"
 #include "Battle/StatusEffects.hpp"
-#include "Field/MapProgress.hpp"
 #include "Input/ControllerLiveState.hpp"
 #include "Legacy/Psx.hpp"
 #include "Menu/Score/GazetteTerminal.hpp"
@@ -22,6 +22,7 @@
 #include "Render/Render.hpp"
 #include "State/Progress.hpp"
 #include "State/StateFlags.hpp"
+#include "TestSupport/FieldLocationsRoot.hpp"
 
 using VS::Battle::ActionDefinition;
 
@@ -47,10 +48,13 @@ std::uint32_t ClearScore(std::uint16_t clear_count, std::uint32_t minutes) {
   return s::CalculateScore(record, clear_count);
 }
 
+// The original game's 361 counted locations unless a test authors others.
 std::uint32_t Titles(const s::ScoreRecord& record,
                      const s::TitleConditions& conditions = {},
-                     std::uint16_t clear_count = 0) {
-  return s::AwardTitles(record, clear_count, conditions);
+                     std::uint16_t clear_count = 0,
+                     const VS::Content::CountableRooms& countable =
+                         VS::test_support::FirstCountableRooms(361)) {
+  return s::AwardTitles(record, clear_count, conditions, countable);
 }
 
 constexpr std::uint32_t Bit(unsigned index) {
@@ -85,9 +89,9 @@ class RecordingHost final : public s::ProgressHost {
 s::ProgressWorld SampleWorld() {
   s::ProgressWorld world;
   world.room_flags[0] = 0xFF;
-  world.countable_room_masks[0] = 0x0F;
   world.room_flags[1] = 0x800000;
-  world.countable_room_masks[1] = 0xFFFFFFFF;
+  world.countable_rooms =
+      VS::test_support::CountableFromBits({0x0F, 0xFFFFFFFF});
   world.chests_opened[0] = 1;
   world.chests_opened[5] = 0x80;
   world.chests_opened[63] = 2;
@@ -109,13 +113,12 @@ class LiveGlobals {
         cursor_(VS::Battle::menu9CursorMemory),
         screen_(s::ScoreScreen()),
         frame_(VS::Render::FrameScratchpad()) {
-    masks_ = VS::Field::countableRoomMask;
     std::memcpy(actions_.data(), VS::Battle::actionDefinitions.data(),
                 sizeof VS::Battle::actionDefinitions);
     VS::State::scoreData = {};
     VS::State::stateFlags = {};
     VS::State::roomVisitProgress = {};
-    VS::Field::countableRoomMask = {};
+    locations_.Publish(VS::test_support::FieldLocationTablesFor({}));
     for (ActionDefinition& action : VS::Battle::actionDefinitions) {
       action.unlocked = 0;
     }
@@ -135,7 +138,6 @@ class LiveGlobals {
     VS::Input::settings = settings_;
     VS::Battle::menu9CursorMemory = cursor_;
     s::ScoreScreen() = screen_;
-    VS::Field::countableRoomMask = masks_;
     std::memcpy(VS::Battle::actionDefinitions.data(), actions_.data(),
                 sizeof VS::Battle::actionDefinitions);
     VS::Render::FrameScratchpad() = frame_;
@@ -148,9 +150,16 @@ class LiveGlobals {
   VS::Input::Settings settings_;
   s::CursorMemory cursor_;
   s::ScoreScreenState screen_;
-  VS::Field::RoomVisitFlags masks_{};
   std::array<std::byte, sizeof VS::Battle::actionDefinitions> actions_{};
   VS::Render::FrameScratch frame_;
+  // The open field locations; none count until a test counts some.
+  VS::test_support::FieldLocationsRoot locations_;
+
+ public:
+  void CountLocations(
+      std::span<const VS::test_support::SampleFieldLocation> counted) const {
+    locations_.Publish(VS::test_support::FieldLocationTablesFor(counted));
+  }
 };
 
 void CheckChainTiers() {
@@ -184,6 +193,16 @@ void CheckThresholdTitles() {
   record.max_chain = 30;
   CHECK(Titles(record) == (Bit(2) | Bit(3) | Bit(11)));
   CHECK(Titles(Uncleared(), {}, 1) == Bit(0));
+  // The map title needs the authored catalog's whole countable total, and
+  // nothing counted never awards it.
+  record.opened_chest_count = 0;
+  record.max_chain = 0;
+  record.map_completion = 63;
+  const auto authored = VS::test_support::FirstCountableRooms(64);
+  CHECK(Titles(record, {}, 0, authored) == 0);
+  record.map_completion = 64;
+  CHECK(Titles(record, {}, 0, authored) == Bit(3));
+  CHECK(Titles(record, {}, 0, {}) == 0);
 }
 
 void CheckConditionTitles() {
@@ -272,14 +291,23 @@ void CheckProgressStatics() {
   CHECK(VS::State::scoreData.opened_chest_count == 10);
 }
 
-void SetLiveProgressInputs() {
+// The open catalog counts locations 0-3 and 54-55, which SampleWorld's
+// visits reach as six rooms, as its countable words do.
+void SetLiveProgressInputs(const LiveGlobals& globals) {
   const s::ProgressWorld world = SampleWorld();
+  const std::array<VS::test_support::SampleFieldLocation, 6> counted{{
+      {.location = 0, .zone = 9, .slot = 0, .counted = true},
+      {.location = 1, .zone = 9, .slot = 1, .counted = true},
+      {.location = 2, .zone = 9, .slot = 2, .counted = true},
+      {.location = 3, .zone = 9, .slot = 3, .counted = true},
+      {.location = 54, .zone = 9, .slot = 4, .counted = true},
+      {.location = 55, .zone = 9, .slot = 5, .counted = true},
+  }};
+  globals.CountLocations(counted);
   VS::State::roomVisitProgress.room_flags[0] =
       static_cast<int>(world.room_flags[0]);
   VS::State::roomVisitProgress.room_flags[1] =
       static_cast<int>(world.room_flags[1]);
-  VS::Field::countableRoomMask[0] = world.countable_room_masks[0];
-  VS::Field::countableRoomMask[1] = ~0U;
   VS::State::stateFlags.chests_opened[0] = 1;
   VS::State::stateFlags.chests_opened[5] = static_cast<char>(0x80);
   VS::State::stateFlags.chests_opened[63] = 2;
@@ -434,7 +462,7 @@ TEST_CASE("F02833 F02835 F02832 live entries bind the score screen globals",
 TEST_CASE("F04157 live progress binds the room chest and score globals",
           "[score-rank-live][F04157]") {
   const LiveGlobals globals;
-  SetLiveProgressInputs();
+  SetLiveProgressInputs(globals);
   VS::Input::settings.cursor_memory = 0;
   constexpr std::uint8_t kStaleCursor = 0xA5;
   VS::Battle::menu9CursorMemory = {kStaleCursor, kStaleCursor, kStaleCursor,
@@ -455,7 +483,7 @@ TEST_CASE("F04157 live progress binds the room chest and score globals",
 TEST_CASE("The owned score screen's progress resets only its own state",
           "[score-rank-live][score-owner][F04157]") {
   const LiveGlobals globals;
-  SetLiveProgressInputs();
+  SetLiveProgressInputs(globals);
   s::GazetteState menu;
   menu.phase = s::GazettePhase::kViewer;
   menu.hide_ui = 1;

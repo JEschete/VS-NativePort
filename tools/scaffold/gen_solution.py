@@ -105,6 +105,7 @@ PROJECTS = [
                 r"Tools\Extract\src\CreditsFontConversion.cpp",
                 r"Tools\Extract\src\CreditsTimelineConversion.cpp",
                 r"Tools\Extract\src\SaveScreenConversion.cpp",
+                r"Tools\Extract\src\FieldLocationsConversion.cpp",
                 r"Tools\Extract\src\SaveTextConversion.cpp",
                 r"Tools\Extract\src\TextContribution.cpp",
                 r"Tools\Extract\src\BestiaryConversion.cpp",

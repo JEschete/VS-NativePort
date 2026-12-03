@@ -70,6 +70,9 @@ inline constexpr std::array kCreditsTimelineConverters{
 inline constexpr std::array kSaveScreenConverters{
     ConverterVersion{.name = "save-screen", .version = 1},
 };
+inline constexpr std::array kFieldLocationsCatalogConverters{
+    ConverterVersion{.name = "field-locations-csv", .version = 1},
+};
 
 // The converters whose outputs this build reads, at the oldest version it
 // accepts; a manifest without them is refused with instructions.

@@ -39,7 +39,6 @@ constexpr int kGlyphWidth = 6;
 constexpr std::uint8_t kSpacingCode = 0xFA;
 constexpr std::uint32_t kPercentScale = 100;
 constexpr std::uint32_t kChestCount = 52;
-constexpr std::uint32_t kRoomCount = 361;
 constexpr std::size_t kFirstEnemyStatistic = 7;
 constexpr std::size_t kFirstWeaponStatistic = 13;
 constexpr int kMaximumTitleNumber = 99;
@@ -148,12 +147,12 @@ std::size_t FormatStatistic(std::span<std::uint8_t> output, std::size_t index,
                                             kPercentScale / kChestCount));
     case std::to_underlying(SummaryStatistic::kMapCompletion):
       return text::FormatGamePercent(
-          output, static_cast<std::int32_t>(values.current.map_completion *
-                                            kPercentScale / kRoomCount));
+          output, static_cast<std::int32_t>(values.countable_rooms.Percent(
+                      values.current.map_completion)));
     case std::to_underlying(SummaryStatistic::kBestMapCompletion):
       return text::FormatGamePercent(
-          output, static_cast<std::int32_t>(values.best.map_completion *
-                                            kPercentScale / kRoomCount));
+          output, static_cast<std::int32_t>(values.countable_rooms.Percent(
+                      values.best.map_completion)));
     case std::to_underlying(SummaryStatistic::kMaxChain):
       return text::FormatGameInteger(output, values.best.max_chain);
     default:

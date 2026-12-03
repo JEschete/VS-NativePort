@@ -7,8 +7,8 @@
 #include <span>
 
 #include "Core/Log.hpp"
+#include "Field/LocationCatalogLive.hpp"
 #include "Field/Map.hpp"
-#include "Field/MapProgress.hpp"
 #include "Field/Minimap.hpp"
 #include "Field/RoomStateLive.hpp"
 #include "Legacy/Psx.hpp"
@@ -75,7 +75,8 @@ void BuildLiveMinimapRotation(MATRIX* rotation, int yaw_angle) {
 
 int LiveMapCompletionPercent() {
   RoomVisitFlags flags = ToVisitFlags(VS::State::roomVisitProgress.room_flags);
-  const std::int32_t percent = MapCompletionPercent(flags, countableRoomMask);
+  const std::int32_t percent =
+      MapCompletionPercent(flags, LiveCountableRooms());
   std::ranges::transform(
       flags, std::span(VS::State::roomVisitProgress.room_flags).begin(),
       [](std::uint32_t word) { return static_cast<int>(word); });

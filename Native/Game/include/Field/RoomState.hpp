@@ -6,14 +6,17 @@
 #include <cstdint>
 #include <span>
 
+#include "Content/FieldLocationCatalog.hpp"
+
 // The room bookkeeping rules (BATTLE.PRG 146C.c:3205, 8619-8912 and
-// 15756-15765; INITBTL.PRG 18.c:595): the location table that names each
-// zone room, the visited rooms and areas, showing or hiding the loaded room
+// 15756-15765; INITBTL.PRG 18.c:595): the location each zone room is (the
+// field locations catalog, Content/FieldLocationCatalog.hpp), the visited
+// rooms and areas, showing or hiding the loaded room
 // and the order a gameplay session sets up its room state in.
 namespace VS::Field {
-// The zone and room each location id names (146C.c:8899 searches 512).
-inline constexpr std::size_t kLocationCount = 512;
-// The id of a room the table does not name.
+// The location ids the visited-room bits hold.
+inline constexpr std::size_t kLocationCount = Content::kFieldLocationCount;
+// The id of a room the catalog does not name.
 inline constexpr int kUnknownLocationId = 0;
 
 struct LocationDestination {
@@ -25,8 +28,9 @@ struct LocationDestination {
 };
 
 // decomp: BATTLE.PRG getLocationId (src/BATTLE/BATTLE.PRG/146C.c:8854; was
-// _getLocationId) The first location naming the room, or kUnknownLocationId.
-[[nodiscard]] int FindLocationId(std::span<const LocationDestination> locations,
+// _getLocationId) The location naming the room, or kUnknownLocationId (also
+// without a catalog).
+[[nodiscard]] int FindLocationId(const Content::FieldLocationCatalog* locations,
                                  int zone_id, int room_id);
 
 // The zone and room loaded now (the zone context's zone and map ids).
@@ -38,7 +42,7 @@ struct CurrentRoom {
 // decomp: BATTLE.PRG vs_battle_getCurrentRoomId
 // (src/BATTLE/BATTLE.PRG/146C.c:8867) The location id of the loaded room, or
 // kUnknownLocationId.
-[[nodiscard]] int CurrentRoomId(std::span<const LocationDestination> locations,
+[[nodiscard]] int CurrentRoomId(const Content::FieldLocationCatalog* locations,
                                 const CurrentRoom& room);
 
 // The visited rooms (by location id) and areas (by scene id) as bitsets

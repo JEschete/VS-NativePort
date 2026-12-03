@@ -10,6 +10,7 @@
 #include "Battle/StatusEffects.hpp"
 #include "Content/StringTables.hpp"
 #include "Core/Log.hpp"
+#include "Field/LocationCatalogLive.hpp"
 #include "Menu/Framework/Framework.hpp"
 #include "Menu/Framework/FrameworkLive.hpp"
 #include "Menu/Framework/Program.hpp"
@@ -267,7 +268,8 @@ void RenderOwnedStatistics(Framework::Context& framework,
                   .rank = {}},
       .best = ReadLiveScoreRecord(),
       .best_clear_round = VS::State::scoreData.clear_count,
-      .no_clear = Label(miscInfo, menu9_misc_info::index::kNoneClear)};
+      .no_clear = Label(miscInfo, menu9_misc_info::index::kNoneClear),
+      .countable_rooms = VS::Field::LiveCountableRooms()};
   LiveRecordHost host(framework);
   if (RenderStatistics(rows, values,
                        {VS::Battle::menu9CursorMemory.record_time_page,

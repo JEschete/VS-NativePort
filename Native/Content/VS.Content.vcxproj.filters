@@ -117,6 +117,9 @@
     <ClCompile Include="src\EtmFile.cpp">
       <Filter>src</Filter>
     </ClCompile>
+    <ClCompile Include="src\FieldLocationCatalog.cpp">
+      <Filter>src</Filter>
+    </ClCompile>
     <ClCompile Include="src\GameTextCodec.cpp">
       <Filter>src</Filter>
     </ClCompile>
@@ -334,6 +337,9 @@
       <Filter>include\Content</Filter>
     </ClInclude>
     <ClInclude Include="include\Content\EtmFile.hpp">
+      <Filter>include\Content</Filter>
+    </ClInclude>
+    <ClInclude Include="include\Content\FieldLocationCatalog.hpp">
       <Filter>include\Content</Filter>
     </ClInclude>
     <ClInclude Include="include\Content\GameplayDomains.hpp">

@@ -38,7 +38,6 @@ constexpr unsigned kAllAttacksTitle = 21;
 constexpr unsigned kFirstWeaponClassTitle = 22;
 constexpr unsigned kFirstWeaponClassMasteryTitle = 31;
 constexpr std::uint32_t kChestTitleCount = 52;
-constexpr std::uint32_t kMapTitleRooms = 360;
 constexpr std::uint16_t kChainTitleLength = 30;
 constexpr std::uint16_t kVeteranCount = 5000;
 constexpr std::uint16_t kWeaponMasteryAttacks = 500;
@@ -109,12 +108,13 @@ bool AllTrialsCleared(const ScoreRecord& record) {
   return true;
 }
 
-std::uint32_t RecordTitles(const ScoreRecord& record) {
+std::uint32_t RecordTitles(const ScoreRecord& record,
+                           const Content::CountableRooms& countable_rooms) {
   std::uint32_t titles = 0;
   if (record.opened_chest_count >= kChestTitleCount) {
     titles |= Bit(kChestsTitle);
   }
-  if (record.map_completion > kMapTitleRooms) {
+  if (countable_rooms.Complete(record.map_completion)) {
     titles |= Bit(kMapTitle);
   }
   if (AllTrialsCleared(record)) {
@@ -245,10 +245,13 @@ std::optional<std::uint16_t> DetermineRiskbreakerRank(
 
 // decomp: MENU9.PRG setTitleFlags (src/MENU/MENU9.PRG/238.c:2665; was
 // _setTitleFlags), 0x801076A4-0x80107A94.
-std::uint32_t AwardTitles(const ScoreRecord& record, std::uint16_t clear_count,
-                          const TitleConditions& conditions) noexcept {
-  std::uint32_t titles =
-      record.titles | RecordTitles(record) | ConditionTitles(conditions);
+std::uint32_t AwardTitles(
+    const ScoreRecord& record, std::uint16_t clear_count,
+    const TitleConditions& conditions,
+    const Content::CountableRooms& countable_rooms) noexcept {
+  std::uint32_t titles = record.titles |
+                         RecordTitles(record, countable_rooms) |
+                         ConditionTitles(conditions);
   if (clear_count != 0) {
     titles |= Bit(kClearedTitle);
   }
@@ -277,10 +280,8 @@ ScoreScreenProgress CalculateProgress(ProgressWorld& world,
   }
 
   ScoreScreenProgress progress;
-  for (std::size_t i = 0; i < kRoomFlagWords; ++i) {
-    progress.map_completion += static_cast<std::uint16_t>(std::popcount(
-        world.room_flags.at(i) & world.countable_room_masks.at(i)));
-  }
+  progress.map_completion = static_cast<std::uint16_t>(
+      world.countable_rooms.CountVisited(world.room_flags));
   for (const std::uint8_t chest : world.chests_opened) {
     if (chest != 0) {
       ++progress.opened_chest_count;
@@ -297,7 +298,8 @@ ScoreScreenProgress CalculateProgress(ProgressWorld& world,
   }
   host.BackupCamera();
 
-  record.titles = AwardTitles(record, progress.clear_count, world.conditions);
+  record.titles = AwardTitles(record, progress.clear_count, world.conditions,
+                              world.countable_rooms);
   progress.score = CalculateScore(record, progress.clear_count);
   progress.rank = DetermineRiskbreakerRank(record.titles, progress.score);
   return progress;

@@ -43,7 +43,7 @@
 #include "Ending/Credits/EmbeddedArt.hpp"
 #include "Ending/Credits/StaffRoll.hpp"
 #include "Ending/Credits/StaffRollCore.hpp"
-#include "Field/MapProgress.hpp"
+#include "Field/LocationCatalogLive.hpp"
 #include "Field/Mpd.hpp"
 #include "Input/ControllerLive.hpp"
 #include "Input/ControllerLiveState.hpp"
@@ -578,8 +578,6 @@ void ApplyClear(const ClearProgress& progress) {
 
 // ---- clear results
 
-static_assert(std::size(VS::Field::countableRoomMask) == kRoomFlagWords);
-
 // The open data store's results catalog over the field's countable rooms.
 std::expected<ResultsTables, std::string> LiveResultsTables() {
   const auto* store = VS::Content::DataStore::Get();
@@ -589,7 +587,13 @@ std::expected<ResultsTables, std::string> LiveResultsTables() {
         "no ending results catalog is loaded (run VS.Extract ending-results "
         "<datadir>)"));
   }
-  return ResultsTablesFrom(*catalog, VS::Field::countableRoomMask);
+  const auto* locations = VS::Field::LiveFieldLocations();
+  if (locations == nullptr) {
+    return std::unexpected(std::string(
+        "no field locations catalog is loaded (run VS.Extract "
+        "field-locations <datadir>)"));
+  }
+  return ResultsTablesFrom(*catalog, locations->Countable());
 }
 
 class LiveResultsHost final : public LiveDisplay<ResultsHost> {

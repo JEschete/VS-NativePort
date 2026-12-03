@@ -81,6 +81,7 @@
     <ClCompile Include="src\EndingResultsCatalog.cpp" />
     <ClCompile Include="src\EsqFile.cpp" />
     <ClCompile Include="src\EtmFile.cpp" />
+    <ClCompile Include="src\FieldLocationCatalog.cpp" />
     <ClCompile Include="src\GameTextCodec.cpp" />
     <ClCompile Include="src\ImageFiles.cpp" />
     <ClCompile Include="src\ItemCatalog.cpp" />
@@ -163,6 +164,7 @@
     <ClInclude Include="include\Content\EnemyPreviews.hpp" />
     <ClInclude Include="include\Content\EsqFile.hpp" />
     <ClInclude Include="include\Content\EtmFile.hpp" />
+    <ClInclude Include="include\Content\FieldLocationCatalog.hpp" />
     <ClInclude Include="include\Content\GameplayDomains.hpp" />
     <ClInclude Include="include\Content\GameTextCodec.hpp" />
     <ClInclude Include="include\Content\ImageFiles.hpp" />

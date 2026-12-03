@@ -25,7 +25,6 @@
 #include "Field/Gimmicks.hpp"
 #include "Field/Map.hpp"
 #include "Field/MapLive.hpp"
-#include "Field/MapProgress.hpp"
 #include "Field/Minimap.hpp"
 #include "Field/Mpd.hpp"
 #include "Field/Room.hpp"
@@ -33,6 +32,7 @@
 #include "Field/TrapsLive.hpp"
 #include "Legacy/Psx.hpp"
 #include "State/Progress.hpp"
+#include "TestSupport/FieldLocationsRoot.hpp"
 
 using VS::Core::Gte::MATRIX;
 using VS::Core::Gte::SVECTOR;
@@ -606,10 +606,9 @@ TEST_CASE("Minimap rotation turns the tilted map about its vertical axis",
 
 TEST_CASE("Map completion counts the visited share of countable locations",
           "[field-collision-map][field]") {
-  // The first 361 locations count: eleven full words and nine bits.
-  VS::Field::RoomVisitFlags countable{};
-  std::fill_n(countable.begin(), 11, 0xFFFFFFFFU);
-  countable[11] = 0x1FF;
+  // The original 361 counted locations' arithmetic: the first 361 count.
+  const auto countable = VS::test_support::FirstCountableRooms(361);
+  REQUIRE(countable.total == 361);
   VS::Field::RoomVisitFlags visits{};
   visits[1] = 0x800000;
   CHECK(VS::Field::MapCompletionPercent(visits, countable) == 0);
@@ -619,6 +618,13 @@ TEST_CASE("Map completion counts the visited share of countable locations",
   CHECK(VS::Field::MapCompletionPercent(visits, countable) == 6400 / 361);
   visits.fill(0xFFFFFFFFU);
   CHECK(VS::Field::MapCompletionPercent(visits, countable) == 100);
+  // An authored catalog counting 64 locations shares by its own total.
+  const auto authored = VS::test_support::FirstCountableRooms(64);
+  visits = {};
+  visits[0] = 0xFFFFFFFFU;
+  CHECK(VS::Field::MapCompletionPercent(visits, authored) == 50);
+  // Nothing counted is 0%, never a division by zero.
+  CHECK(VS::Field::MapCompletionPercent(visits, {}) == 0);
 }
 
 TEST_CASE("Scene rooms are rewritten with their location's visit bit",
@@ -830,13 +836,18 @@ TEST_CASE("The live map binding updates the minimap",
 TEST_CASE("The live map binding marks visits while counting completion",
           "[field-collision-map][field]") {
   const SavedGlobal saved_progress(VS::State::roomVisitProgress);
-  const SavedGlobal saved_countable(VS::Field::countableRoomMask);
   std::memset(&VS::State::roomVisitProgress.room_flags, 0,
               sizeof VS::State::roomVisitProgress.room_flags);
-  VS::Field::countableRoomMask = {};
-  VS::Field::countableRoomMask[1] = 0x400000;
+  // The open catalog counts locations 54 and 60; visiting 55 also marks 54.
+  const VS::test_support::FieldLocationsRoot root;
+  const std::array<VS::test_support::SampleFieldLocation, 3> samples{{
+      {.location = 54, .zone = 9, .slot = 0, .counted = true},
+      {.location = 55, .zone = 9, .slot = 1, .counted = false},
+      {.location = 60, .zone = 9, .slot = 2, .counted = true},
+  }};
+  root.Publish(VS::test_support::FieldLocationTablesFor(samples));
   VS::State::roomVisitProgress.room_flags[1] = 0x800000;
-  CHECK(VS::Field::LiveMapCompletionPercent() == 0);
+  CHECK(VS::Field::LiveMapCompletionPercent() == 50);
   CHECK(VS::State::roomVisitProgress.room_flags[1] == 0xC00000);
   VS::Field::RestoreLiveSceneRoomVisits(nullptr, 0);
 }

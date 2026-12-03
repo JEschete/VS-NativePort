@@ -9,10 +9,12 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include "Content/FieldLocationCatalog.hpp"
 #include "Field/DoorRecord.hpp"
 #include "Field/GameMode.hpp"
 #include "Field/RoomState.hpp"
 #include "Field/Transitions.hpp"
+#include "TestSupport/FieldLocationsRoot.hpp"
 
 namespace {
 namespace fx = VS::Field;
@@ -264,18 +266,26 @@ TEST_CASE("Transition packets start covered in the original style",
   CHECK(fx::kTransitionPrimitiveStyle.screen_height == 240);
 }
 
-TEST_CASE("Location ids name the first matching room", "[field-rooms]") {
-  std::array<fx::LocationDestination, fx::kLocationCount> table{};
-  table[0] = {.zone_id = 1, .room_id = 1};
-  table[7] = {.zone_id = 9, .room_id = 3};
-  table[8] = {.zone_id = 9, .room_id = 3};
-  table[511] = {.zone_id = 250, .room_id = 40};
-  CHECK(fx::FindLocationId(table, 9, 3) == 7);
-  CHECK(fx::FindLocationId(table, 250, 40) == 511);
-  CHECK(fx::FindLocationId(table, 1, 1) == 0);
-  CHECK(fx::FindLocationId(table, 77, 77) == fx::kUnknownLocationId);
-  CHECK(fx::CurrentRoomId(table, {.zone_id = 9, .room_id = 3}) == 7);
-  CHECK(fx::CurrentRoomId({}, {.zone_id = 9, .room_id = 3}) ==
+TEST_CASE("Location ids name the catalog location leading to a room",
+          "[field-rooms][field-locations]") {
+  const std::array<VS::test_support::SampleFieldLocation, 3> samples{{
+      {.location = 0, .zone = 1, .slot = 1, .counted = true},
+      {.location = 7, .zone = 9, .slot = 3},
+      {.location = 511, .zone = 250, .slot = 40},
+  }};
+  const auto catalog = VS::Content::ParseFieldLocationCatalog(
+      VS::test_support::FieldLocationTablesFor(samples).Texts());
+  REQUIRE(catalog.has_value());
+  if (!catalog) return;
+  CHECK(fx::FindLocationId(&*catalog, 9, 3) == 7);
+  CHECK(fx::FindLocationId(&*catalog, 250, 40) == 511);
+  CHECK(fx::FindLocationId(&*catalog, 1, 1) == 0);
+  CHECK(fx::FindLocationId(&*catalog, 77, 77) == fx::kUnknownLocationId);
+  CHECK(fx::FindLocationId(&*catalog, -1, 3) == fx::kUnknownLocationId);
+  CHECK(fx::CurrentRoomId(&*catalog, {.zone_id = 9, .room_id = 3}) == 7);
+  // Without a catalog no room has a location.
+  CHECK(fx::FindLocationId(nullptr, 9, 3) == fx::kUnknownLocationId);
+  CHECK(fx::CurrentRoomId(nullptr, {.zone_id = 9, .room_id = 3}) ==
         fx::kUnknownLocationId);
 }
 

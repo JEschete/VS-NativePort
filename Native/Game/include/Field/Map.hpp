@@ -6,16 +6,16 @@
 #include <cstdint>
 #include <span>
 
+#include "Content/FieldLocationCatalog.hpp"
+
 // Map progress rules: the minimap's visibility byte, the visit marks a loaded
 // map scene shows, the tilted minimap rotation and the map completion share.
 // Rooms are numbered by location id (0..511); location 0 is "no room".
 namespace VS::Field {
 inline constexpr std::size_t kRoomVisitFlagWords = 16;
 inline constexpr std::int32_t kRoomLocationCount = 512;
-inline constexpr std::int32_t kCountableRoomTotal = 361;
 
-// One bit per location id (VS::State::roomVisitProgress.room_flags), or the
-// mask of the locations completion counts.
+// One bit per location id (VS::State::roomVisitProgress.room_flags).
 using RoomVisitFlags = std::array<std::uint32_t, kRoomVisitFlagWords>;
 
 // Stores the low byte of `visible` as the minimap's visibility byte and
@@ -53,8 +53,9 @@ using MinimapRotation = std::array<MinimapRotationRow, kMinimapRotationOrder>;
 // 2633, sine 3138 in Q12), as the rows of a rotation matrix.
 [[nodiscard]] MinimapRotation BuildMinimapRotation(std::int32_t yaw_angle);
 
-// The share of countable locations visited, 0..100 (count * 100 / 361).
-// Having visited location 55 marks location 54 first, as the original does.
+// The share of countable locations visited, 0..100 (count * 100 / total, 0
+// when nothing counts). Having visited location 55 marks location 54 first,
+// as the original does.
 [[nodiscard]] std::int32_t MapCompletionPercent(
-    RoomVisitFlags& room_flags, const RoomVisitFlags& countable_rooms);
+    RoomVisitFlags& room_flags, const Content::CountableRooms& countable);
 }  // namespace VS::Field

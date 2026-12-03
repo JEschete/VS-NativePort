@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "Content/EndingResultsCatalog.hpp"
+#include "Content/FieldLocationCatalog.hpp"
 #include "Content/NativeImage.hpp"
 #include "Ending/DisplayHost.hpp"
 #include "Render/TextureRegionDraw.hpp"
@@ -156,7 +157,8 @@ struct ResultsRank {
 };
 
 struct ResultsTables {
-  std::span<const std::uint32_t> countable_room_bits{};
+  // The field locations map completion counts (Content::FieldLocationCatalog).
+  Content::CountableRooms countable_rooms{};
   ResultsGlyphs glyphs{};
   // In check order; ClearResults::rank indexes them.
   std::vector<ResultsRank> ranks;
@@ -167,7 +169,7 @@ struct ResultsTables {
 // the atlas page the screen uploads it to and the tints' steps 0.
 [[nodiscard]] ResultsTables ResultsTablesFrom(
     const Content::EndingResultsCatalog& catalog,
-    std::span<const std::uint32_t> countable_room_bits);
+    const Content::CountableRooms& countable_rooms);
 
 // The results screen's display, its atlas quads (RegionQuadTarget::Draw), its
 // sounds and its images (Content/ResultImages.hpp).
@@ -194,11 +196,11 @@ class ResultsHost : public DisplayHost, public Render::RegionQuadTarget {
 // and normal-mode clear. The caller resets the records the progress does not
 // hold the same way.
 void CommitClearProgress(ClearProgress& progress,
-                         std::span<const std::uint32_t> countable_room_bits);
+                         const Content::CountableRooms& countable_rooms);
 void UpdateClearProgress(ClearProgress& progress,
-                         std::span<const std::uint32_t> countable_room_bits);
+                         const Content::CountableRooms& countable_rooms);
 void AwardClearTitles(ClearProgress& progress,
-                      std::span<const std::uint32_t> countable_room_bits);
+                      const Content::CountableRooms& countable_rooms);
 void ShowClearResults(ResultsState& state, const ClearResults& results,
                       const ResultsTables& tables, ResultsHost& host);
 // One step of the atlas and rank-screen loads; true once both are uploaded.

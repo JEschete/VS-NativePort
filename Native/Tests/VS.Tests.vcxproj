@@ -242,6 +242,7 @@
     <ClCompile Include="src\FieldCameraCoreTests.cpp" />
     <ClCompile Include="src\FieldCollisionMapTests.cpp" />
     <ClCompile Include="src\FieldEnvironmentTests.cpp" />
+    <ClCompile Include="src\FieldLocationsCatalogTests.cpp" />
     <ClCompile Include="src\FieldRoomLoadingTests.cpp" />
     <ClCompile Include="src\FieldRoomRenderingTests.cpp" />
     <ClCompile Include="src\FieldRoomsTests.cpp" />
@@ -540,6 +541,7 @@
     <ClCompile Include="..\Tools\Extract\src\CreditsFontConversion.cpp" />
     <ClCompile Include="..\Tools\Extract\src\CreditsTimelineConversion.cpp" />
     <ClCompile Include="..\Tools\Extract\src\SaveScreenConversion.cpp" />
+    <ClCompile Include="..\Tools\Extract\src\FieldLocationsConversion.cpp" />
     <ClCompile Include="..\Tools\Extract\src\SaveTextConversion.cpp" />
     <ClCompile Include="..\Tools\Extract\src\TextContribution.cpp" />
     <ClCompile Include="..\Tools\Extract\src\BestiaryConversion.cpp" />
@@ -624,6 +626,7 @@
     <ClInclude Include="include\TestSupport\EffectProgramScope.hpp" />
     <ClInclude Include="include\TestSupport\EndingDisplayRecorder.hpp" />
     <ClInclude Include="include\TestSupport\EndingResultsRoot.hpp" />
+    <ClInclude Include="include\TestSupport\FieldLocationsRoot.hpp" />
     <ClInclude Include="include\TestSupport\FloatingLabelProducersFixture.hpp" />
     <ClInclude Include="include\TestSupport\FloatingLabelQueueFixture.hpp" />
     <ClInclude Include="include\TestSupport\FloatingLabelQueueLiveFixture.hpp" />

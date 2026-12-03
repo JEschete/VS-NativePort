@@ -278,7 +278,7 @@ H0276,header,Native/Game/src/Ending/ClearResults.hpp,generated,no,pragma-once,0,
 H0277,header,Native/Game/src/Ending/Credits.hpp,generated,no,pragma-once,0,0,0,0,0,0,0,0,0,done,
 H0278,header,Native/Game/src/Ending/Credits/EmbeddedArt.hpp,owned,no,pragma-once,0,0,0,0,0,0,0,0,0,done,
 H0279,header,Native/Game/src/Ending/Credits/StaffRoll.hpp,generated,no,pragma-once,0,0,0,0,0,0,0,0,0,done,
-H0280,header,Native/Game/src/Ending/Results.hpp,generated,no,pragma-once,0,0,0,0,0,0,0,0,0,retired,"the ending's countable rooms, atlas regions, rank titles and thresholds became the typed results catalog, Content/EndingResultsCatalog.hpp; the countable rooms are the field's Field::countableRoomMask (#62)"
+H0280,header,Native/Game/src/Ending/Results.hpp,generated,no,pragma-once,0,0,0,0,0,0,0,0,0,retired,"the ending's countable rooms, atlas regions, rank titles and thresholds became the typed results catalog, Content/EndingResultsCatalog.hpp; the countable rooms are the field locations catalog's, Content/FieldLocationCatalog.hpp (#62)"
 H0281,header,Native/Game/src/Event/Actors.hpp,generated,no,pragma-once,0,0,0,0,0,0,0,0,0,done,
 H0282,header,Native/Game/src/Event/Camera.hpp,generated,no,pragma-once,0,0,0,0,0,0,0,0,0,done,
 H0283,header,Native/Game/src/Event/Dialog.h,generated,yes,pragma-once,0,0,0,0,0,0,1,0,0,retired,deleted: no file included it; Event_DialogPlacement duplicated VS::Event::DialogPlacement (ScriptDialogCommands.hpp); TYPE T00620 retired (#441)
@@ -333,7 +333,7 @@ H0331,header,Native/Game/src/Field/Interactions.hpp,generated,no,pragma-once,0,0
 H0332,header,Native/Game/src/Field/Locations.hpp,generated,no,pragma-once,0,0,0,0,0,0,0,0,0,done,
 H0333,header,Native/Game/src/Field/Manual.hpp,generated,no,pragma-once,0,0,0,0,0,0,0,0,0,done,
 H0334,header,Native/Game/src/Field/Map.h,generated,yes,pragma-once,0,0,0,0,0,0,4,0,0,retired,"deleted; its scene, room and room-name records are VS::Field::MapScene, MapRoomRecord and MapRoomName in Field/MinimapScene.hpp, and the unused room-vertices record is retired (#441)"
-H0335,header,Native/Game/src/Field/MapProgress.hpp,generated,no,pragma-once,0,0,0,0,0,0,0,0,0,done,
+H0335,header,Native/Game/src/Field/MapProgress.hpp,generated,no,pragma-once,0,0,0,0,0,0,0,0,0,retired,"the countable room mask became the map_completion column of the typed field locations catalog, Content/FieldLocationCatalog.hpp (catalogs/world/field-locations.csv), read through Field/LocationCatalogLive.hpp (#62)"
 H0336,header,Native/Game/src/Field/Minimap.hpp,generated,no,pragma-once,0,0,0,0,0,0,0,0,0,done,
 H0337,header,Native/Game/src/Field/MinimapSceneLive.h,owned,no,pragma-once,0,0,0,0,0,0,2,0,0,retired,merged into Native/Game/include/Field/MinimapSceneLive.hpp (#441)
 H0338,header,Native/Game/src/Field/Mpd.hpp,generated,no,pragma-once,0,0,0,0,0,0,0,0,0,done,
@@ -837,7 +837,7 @@ S0400,source,Native/Game/src/Field/Interactions.cpp,generated,no,,0,,,,,,,,,done
 S0401,source,Native/Game/src/Field/Locations.cpp,generated,no,,0,,,,,,,,,done,
 S0402,source,Native/Game/src/Field/Manual.cpp,generated,no,,0,,,,,,,,,done,
 S0403,source,Native/Game/src/Field/MapLive.cpp,owned,no,,0,,,,,,,,,done,
-S0404,source,Native/Game/src/Field/MapProgress.cpp,generated,no,,0,,,,,,,,,done,
+S0404,source,Native/Game/src/Field/MapProgress.cpp,generated,no,,0,,,,,,,,,retired,"the countable room mask became the map_completion column of the typed field locations catalog, Content/FieldLocationCatalog.hpp (catalogs/world/field-locations.csv), read through Field/LocationCatalogLive.hpp (#62)"
 S0405,source,Native/Game/src/Field/Minimap.cpp,generated,no,,0,,,,,,,,,done,
 S0406,source,Native/Game/src/Field/MinimapSceneLive.cpp,owned,no,,0,,,,,,,,,done,
 S0407,source,Native/Game/src/Field/PlatformPlacementLive.cpp,owned,no,,0,,,,,,,,,done,

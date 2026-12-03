@@ -73,6 +73,7 @@
 #include "State/Timers.hpp"
 #include "TestSupport/BattleCatalogRoot.hpp"
 #include "TestSupport/EndingResultsRoot.hpp"
+#include "TestSupport/FieldLocationsRoot.hpp"
 #include "TestSupport/ItemCatalogRoot.hpp"
 #include "Title/NewGame.hpp"
 
@@ -141,6 +142,11 @@ struct ContentFixture {
                                      conversions);
     VS::test_support::AddEndingResultsCatalog(
         root, VS::test_support::SampleEndingResults(), conversions);
+    VS::test_support::AddFieldLocationsCatalog(
+        root,
+        VS::test_support::FieldLocationTablesFor(
+            VS::test_support::SampleFieldLocations()),
+        conversions);
     const auto written =
         VS::Extract::WriteConversionManifest(root, conversions);
     INFO((written ? "conversions written" : written.error()));

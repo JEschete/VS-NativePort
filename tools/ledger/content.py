@@ -74,6 +74,12 @@ SECTION_CONVERTERS = {
         "with 300 credit lines and 16 starting hold times; the padding after the script's end code preserved "
         "offline only",
     ),
+    "field-locations-csv": (
+        "SLUS_010.40", "catalog.world.field-locations",
+        "G01913 at 0x3F8CC, 1024 source bytes, and BATTLE.PRG's G00038 at 0x7FD08, 64 source bytes; 421 "
+        "locations, 361 of them counted toward map completion; the 91 debug-zone pairs that name no room and "
+        "every mask word preserved offline only",
+    ),
     "material-csv": ("SLUS_010.40", "catalog.items.materials", "G01905 at 0x3F5DC, 240 bytes"),
     "item-csv": (
         "MENU/ITEMNAME.BIN", "catalog.items.definitions",
@@ -180,6 +186,7 @@ DECODERS = {
     "credits-font-csv": "Extract::DecodeCreditsFont",
     "credits-timeline-json": "Extract::DecodeCreditsTimeline",
     "save-screen": "Extract::DecodeSaveScreen",
+    "field-locations-csv": "Extract::DecodeFieldLocations",
     "bestiary-csv": "Extract::DecodeBestiary",
     "tim-png": "Content::DecodeTim",
     "far-layout-json": "Content::DecodeFar",
@@ -218,6 +225,9 @@ EVIDENCE = {
     "save-screen": (
         "Save-screen sources decode and rebuild byte for byte",
         "Live save image upload matches SPMCIMG.BIN byte for byte",
+    ),
+    "field-locations-csv": (
+        "Field locations configured disc and persisted provenance reload the original tables exactly",
     ),
     "bestiary-csv": ("Bestiary configured disc corpus reloads all records and descriptions exactly",),
     "tim-png": ("extracted TIM corpus converts without changing its source bytes",),

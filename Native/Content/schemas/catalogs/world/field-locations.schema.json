@@ -1,0 +1,47 @@
+{
+  "schema_version": 1,
+  "table": "field-locations",
+  "description": "The room each field location number leads to and whether it counts toward map completion.",
+  "key": ["id"],
+  "columns": [
+    {
+      "name": "id",
+      "type": "id",
+      "description": "Semantic identity: location.<the room id without its kind>."
+    },
+    {
+      "name": "display_name",
+      "type": "text",
+      "optional": true,
+      "description": "Informational plain-text label; not a key or gameplay value."
+    },
+    {
+      "name": "location",
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 511,
+      "description": "The location number doors, teleports and events name, and the bit of the save's visited-room flags that records the room. Unique; a number without a row leads nowhere."
+    },
+    {
+      "name": "zone",
+      "type": "reference",
+      "references": "zones",
+      "description": "The zone the location leads to; its id must end in its zone number (zone.map.zone009 is 9, at most 255)."
+    },
+    {
+      "name": "room",
+      "type": "id",
+      "description": "The room the location leads to: a room of the zone's room table (zone-rooms) in a slot of at most 255. No two locations lead to the same room."
+    },
+    {
+      "name": "map_completion",
+      "type": "enum",
+      "enum": {
+        "0": "not-counted",
+        "1": "counted"
+      },
+      "legacy_numeric_aliases": true,
+      "description": "Whether visiting the location counts toward map completion: the percentage is the counted locations visited times 100 over the number counted."
+    }
+  ]
+}

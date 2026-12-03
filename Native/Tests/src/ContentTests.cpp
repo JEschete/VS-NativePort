@@ -93,7 +93,6 @@
 #include "Effects/PurgeTables.hpp"
 #include "Effects/TrailEmitterLive.hpp"
 #include "Effects/Transforms.hpp"
-#include "Field/MapProgress.hpp"
 #include "Field/RoomLoading.hpp"
 #include "Legacy/Psx.hpp"
 #include "Movie/MoviePlayer.hpp"
@@ -683,11 +682,11 @@ TEST_CASE("Generated module extents stop before the next source symbol",
         &VS::Battle::limbArmorDpLoss[kLastLimb]);
   CHECK(Content::ResolveModuleAddress(symbols, kBattle, kNextAfterArmorLoss) ==
         nullptr);
+  // The countable room mask is the field locations catalog's now (#62): its
+  // retired words resolve nowhere, and the next symbol stays its own.
   CHECK(Content::ResolveModuleAddress(
             symbols, kBattle,
-            kRoomMask +
-                (kLastRoomWord * sizeof VS::Field::countableRoomMask[0])) ==
-        &VS::Field::countableRoomMask[kLastRoomWord]);
+            kRoomMask + (kLastRoomWord * sizeof(std::uint32_t))) == nullptr);
   CHECK(Content::ResolveModuleAddress(symbols, kBattle, kTriggerMarkerBytes) ==
         VS::Content::battleTriggerMarkerBytes);
 }

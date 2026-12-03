@@ -2,7 +2,6 @@
 
 #include <algorithm>
 #include <array>
-#include <bit>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -17,7 +16,7 @@
 #include "Content/DataStore.hpp"
 #include "Content/StringTables.hpp"
 #include "Core/Text/TextCode.hpp"
-#include "Field/MapProgress.hpp"
+#include "Field/LocationCatalogLive.hpp"
 #include "Field/MinimapScene.hpp"
 #include "Field/Mpd.hpp"
 #include "Field/RoomLoading.hpp"
@@ -69,7 +68,6 @@ constexpr unsigned kMaximumSaveCount = 9999;
 constexpr unsigned kMaximumClearCount = 99;
 constexpr std::uint64_t kClockRadix = 60;
 constexpr std::uint64_t kMaximumSeconds = 101 * kClockRadix * kClockRadix - 1;
-constexpr unsigned kEligibleRooms = 361;
 constexpr unsigned kGlyphUppercase = 10;
 constexpr unsigned kGlyphLowercase = 36;
 // Original font-table symbols, tools/etc/vsString.py: table[0xB0..0xB5].
@@ -400,18 +398,7 @@ void Integer(Point position, unsigned value, unsigned divisor) {
 }
 
 unsigned MapPercent(const VS::State::RoomVisitFlags& visits) {
-  unsigned rooms = 0;
-  // F00630 vs_battle_getMapCompletion, BATTLE/146C.c:17367. Mirror the
-  // special room bit in a local value, not the live or saved visit flags.
-  constexpr unsigned kMirrorWord = 1;
-  constexpr unsigned kSourceRoom = 0x800000;
-  constexpr unsigned kMirroredRoom = 0x400000;
-  for (std::size_t index = 0; index < std::size(visits.room_flags); ++index) {
-    auto flags = static_cast<unsigned>(visits.room_flags[index]);
-    if (index == kMirrorWord && (flags & kSourceRoom)) flags |= kMirroredRoom;
-    rooms += std::popcount(flags & VS::Field::countableRoomMask[index]);
-  }
-  return rooms * kPercentScale / kEligibleRooms;
+  return FileMapCompletion(visits, VS::Field::LiveCountableRooms());
 }
 
 void Artwork(const Frontend& frontend, int artwork, int y, bool selected) {
@@ -590,6 +577,24 @@ void Confirmation(const Frontend& frontend, bool affirmative) {
   }
 }
 }  // namespace
+
+unsigned FileMapCompletion(const VS::State::RoomVisitFlags& visits,
+                           const Content::CountableRooms& countable) {
+  // F00630 vs_battle_getMapCompletion, BATTLE/146C.c:17367. Mirror the
+  // special room bit in a local value, not the live or saved visit flags.
+  constexpr unsigned kMirrorWord = 1;
+  constexpr unsigned kSourceRoom = 0x800000;
+  constexpr unsigned kMirroredRoom = 0x400000;
+  const std::span<const std::int32_t> words{visits.room_flags};
+  Content::FieldLocationBits flags{};
+  for (std::size_t index = 0; index < flags.size(); ++index) {
+    flags.at(index) = static_cast<unsigned>(words[index]);
+    if (index == kMirrorWord && (flags.at(index) & kSourceRoom)) {
+      flags.at(index) |= kMirroredRoom;
+    }
+  }
+  return countable.Percent(countable.CountVisited(flags));
+}
 
 std::expected<NativeFileSummary, std::string> DescribeNativeFile(
     const Document& document) {

@@ -18,6 +18,7 @@
 #include "Content/CreditsFontCatalog.hpp"
 #include "Content/CreditsTimeline.hpp"
 #include "Content/EndingResultsCatalog.hpp"
+#include "Content/FieldLocationCatalog.hpp"
 #include "Content/ItemCatalog.hpp"
 #include "Content/LearningCatalog.hpp"
 #include "Content/MaterialCatalog.hpp"
@@ -164,10 +165,16 @@ class DataStore {
   // when manifest.json lists none.
   [[nodiscard]] const CreditsFont* CreditsFontMetrics() const {
     return m_credits_font_ ? &*m_credits_font_ : nullptr;
+  }
   // The staff roll's credits timeline (catalogs\ending\credits-timeline.json),
   // or null when manifest.json lists none.
   [[nodiscard]] const CreditsTimeline* StaffRollTimeline() const {
     return m_credits_timeline_ ? &*m_credits_timeline_ : nullptr;
+  }
+  // The field's locations and countable rooms (catalogs\world\), or null when
+  // manifest.json lists none.
+  [[nodiscard]] const FieldLocationCatalog* FieldLocations() const {
+    return m_field_locations_ ? &*m_field_locations_ : nullptr;
   }
   [[nodiscard]] const NativeTextAssets* SaveText() const {
     return m_save_text_ ? &*m_save_text_ : nullptr;
@@ -196,6 +203,7 @@ class DataStore {
   std::optional<EndingResultsCatalog> m_ending_results_;
   std::optional<CreditsFont> m_credits_font_;
   std::optional<CreditsTimeline> m_credits_timeline_;
+  std::optional<FieldLocationCatalog> m_field_locations_;
   std::optional<NativeTextAssets> m_save_text_;
   std::optional<CatalogDatabase> m_catalog_tables_;
 };

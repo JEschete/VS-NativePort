@@ -93,8 +93,6 @@ constexpr Render::ScreenRect kPaletteArea = {
 constexpr std::size_t kAliasWord = 1;
 constexpr std::uint32_t kAliasSource = 0x800000;
 constexpr std::uint32_t kAliasTarget = 0x400000;
-constexpr std::uint32_t kPercent = 100;
-constexpr std::uint32_t kCountableRooms = 361;
 
 std::int16_t Half(std::int32_t value) {
   return std::bit_cast<std::int16_t>(static_cast<std::uint16_t>(value));
@@ -250,17 +248,14 @@ void SetUpScore(GameClearState& game, GameClearWorld& world) {
   game.clear_count = world.clear_count;
   auto& alias = world.room_flags.at(kAliasWord);
   if ((alias & kAliasSource) != 0) alias |= kAliasTarget;
-  std::uint32_t rooms = 0;
-  for (std::size_t word = 0; word < world.room_flags.size(); ++word) {
-    rooms += static_cast<std::uint32_t>(std::popcount(
-        world.room_flags.at(word) & world.countable_room_masks.at(word)));
-  }
+  const std::uint32_t rooms =
+      world.countable_rooms.CountVisited(world.room_flags);
   const auto chests = static_cast<std::uint32_t>(std::ranges::count_if(
       world.chests_opened, [](std::uint8_t flag) { return flag != 0; }));
   world.record.map_completion = std::max(world.record.map_completion, rooms);
   world.record.opened_chest_count =
       std::max(world.record.opened_chest_count, chests);
-  game.screen.map_completion = rooms * kPercent / kCountableRooms;
+  game.screen.map_completion = world.countable_rooms.Percent(rooms);
   game.screen.score = Score::ScoreFromRecord(world.record, world.clear_count);
   const auto rank =
       Score::RiskbreakerRankIndex(world.record.titles, game.screen.score);

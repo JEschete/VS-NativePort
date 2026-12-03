@@ -16,7 +16,7 @@
 #include "Battle/StatusEffects.hpp"
 #include "Core/Diagnostics.hpp"
 #include "Core/RandomLive.hpp"
-#include "Field/MapProgress.hpp"
+#include "Field/LocationCatalogLive.hpp"
 #include "Input/Actions.hpp"
 #include "Input/ControllerLiveState.hpp"
 #include "Legacy/Psx.hpp"
@@ -55,7 +55,6 @@ constexpr unsigned kEntryShift = 4;
 constexpr std::size_t kAreaCommandWords = 2;
 static_assert(std::size(VS::State::roomVisitProgress.room_flags) ==
               Score::kRoomFlagWords);
-static_assert(std::size(VS::Field::countableRoomMask) == Score::kRoomFlagWords);
 static_assert(std::size(VS::State::stateFlags.chests_opened) ==
               Score::kChestFlagCount);
 
@@ -229,9 +228,8 @@ class LiveInit final : public GameClearInitHost {
     for (std::size_t index = 0; index < world.room_flags.size(); ++index) {
       world.room_flags.at(index) = static_cast<std::uint32_t>(
           VS::State::roomVisitProgress.room_flags[index]);
-      world.countable_room_masks.at(index) =
-          VS::Field::countableRoomMask[index];
     }
+    world.countable_rooms = VS::Field::LiveCountableRooms();
     for (std::size_t index = 0; index < world.chests_opened.size(); ++index) {
       world.chests_opened.at(index) =
           static_cast<std::uint8_t>(VS::State::stateFlags.chests_opened[index]);

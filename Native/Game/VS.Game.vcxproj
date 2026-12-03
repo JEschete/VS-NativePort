@@ -1018,6 +1018,7 @@
     <ClCompile Include="src\Field\InteractionTargetLive.cpp">
       <AdditionalIncludeDirectories>$(VSCopiedCIncludes);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ClCompile>
+    <ClCompile Include="src\Field\LocationCatalogLive.cpp" />
     <ClCompile Include="src\Field\Locations.cpp">
       <AdditionalIncludeDirectories>$(VSCopiedCIncludes);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ClCompile>
@@ -1026,7 +1027,6 @@
     <ClCompile Include="src\Field\MapLive.cpp">
       <AdditionalIncludeDirectories>$(VSCopiedCIncludes);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ClCompile>
-    <ClCompile Include="src\Field\MapProgress.cpp" />
     <ClCompile Include="src\Field\Minimap.cpp" />
     <ClCompile Include="src\Field\MinimapScene.cpp" />
     <ClCompile Include="src\Field\MinimapSceneLive.cpp">
@@ -1709,7 +1709,6 @@
     <ClInclude Include="src\Field\Interactions.hpp" />
     <ClInclude Include="src\Field\Locations.hpp" />
     <ClInclude Include="src\Field\Manual.hpp" />
-    <ClInclude Include="src\Field\MapProgress.hpp" />
     <ClInclude Include="src\Field\Minimap.hpp" />
     <ClInclude Include="src\Field\Mpd.hpp" />
     <ClInclude Include="src\Field\Room.hpp" />
@@ -2129,6 +2128,7 @@
     <ClInclude Include="include\Field\InteractionsLive.hpp" />
     <ClInclude Include="include\Field\InteractionTarget.hpp" />
     <ClInclude Include="include\Field\InteractionTargetLive.hpp" />
+    <ClInclude Include="include\Field\LocationCatalogLive.hpp" />
     <ClInclude Include="include\Field\Map.hpp" />
     <ClInclude Include="include\Field\MapLive.hpp" />
     <ClInclude Include="include\Field\MinimapScene.hpp" />

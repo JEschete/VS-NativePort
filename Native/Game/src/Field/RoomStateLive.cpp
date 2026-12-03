@@ -18,7 +18,7 @@
 #include "Field/Doors.hpp"
 #include "Field/GimmickAnimationQueueLive.hpp"
 #include "Field/Gimmicks.hpp"
-#include "Field/Locations.hpp"
+#include "Field/LocationCatalogLive.hpp"
 #include "Field/Manual.hpp"
 #include "Field/Minimap.hpp"
 #include "Field/Mpd.hpp"
@@ -202,10 +202,6 @@ class LiveRoomRuntimeHost final : public RoomRuntimeHost {
 };
 }  // namespace
 
-std::array<LocationDestination, kLocationCount> LiveLocationTable() {
-  return locationDestinations;
-}
-
 void LiveMarkCurrentRoomVisited() {
   RoomVisitState state = LoadRoomVisit();
   LiveRoomVisitHost host;
@@ -220,16 +216,13 @@ void LiveCancelPendingRoomVisit() {
 }
 
 int LiveFindLocationId(int zone_id, int room_id) {
-  const std::array<LocationDestination, kLocationCount> table =
-      LiveLocationTable();
-  return FindLocationId(table, zone_id, room_id);
+  return FindLocationId(LiveFieldLocations(), zone_id, room_id);
 }
 
 int LiveCurrentRoomId() {
-  const std::array<LocationDestination, kLocationCount> table =
-      LiveLocationTable();
-  return CurrentRoomId(table, CurrentRoom{.zone_id = zoneContext.zone_id,
-                                          .room_id = zoneContext.room_id});
+  return CurrentRoomId(LiveFieldLocations(),
+                       CurrentRoom{.zone_id = zoneContext.zone_id,
+                                   .room_id = zoneContext.room_id});
 }
 
 int LiveEnableOwnedRoomRendering(int owner_room_index) {

@@ -1,20 +1,14 @@
 #pragma once
 // Hand-maintained (tools/port/owned.csv).
 
-#include <array>
-
 #include "Field/RoomState.hpp"
 
-// Binding from the location table (VS::Field::locationDestinations), the visit
+// Binding from the field locations catalog (LocationCatalogLive.hpp), the visit
 // records (VS::State::roomVisitProgress and VS::Field::isRoomVisitPending), the
 // loaded room (VS::Field::roomData) and the session's room globals to the typed
 // room bookkeeping rules (RoomState.hpp). Each adapter keeps the original call
 // shape for the generated callers (copy_fixups.py OWNED_CALL_BINDINGS).
 namespace VS::Field {
-// The location table as zone and room pairs.
-[[nodiscard]] std::array<LocationDestination, kLocationCount>
-LiveLocationTable();
-
 // decomp: BATTLE.PRG setRoomSeen (src/BATTLE/BATTLE.PRG/146C.c:2908; was
 // _setRoomSeen)
 void LiveMarkCurrentRoomVisited();

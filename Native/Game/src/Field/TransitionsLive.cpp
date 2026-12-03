@@ -14,7 +14,7 @@
 #include "Field/CollisionMapLive.hpp"
 #include "Field/DoorRecordLive.hpp"
 #include "Field/Doors.hpp"
-#include "Field/Locations.hpp"
+#include "Field/LocationCatalogLive.hpp"
 #include "Field/Mpd.hpp"
 #include "Field/RoomLoadingLive.hpp"
 #include "Field/RoomLoadingLiveState.hpp"
@@ -77,11 +77,13 @@ class LiveTransitionHost final : public TransitionHost {
   }
   [[nodiscard]] std::optional<LocationDestination> Location(
       int location_id) const override {
-    if (location_id < 0 ||
-        static_cast<std::size_t>(location_id) >= kLocationCount) {
-      return std::nullopt;
-    }
-    return locationDestinations.at(static_cast<std::size_t>(location_id));
+    const auto* locations = LiveFieldLocations();
+    if (locations == nullptr || location_id < 0) return std::nullopt;
+    const Content::FieldLocation* location =
+        locations->Find(static_cast<std::size_t>(location_id));
+    if (location == nullptr) return std::nullopt;
+    return LocationDestination{.zone_id = location->zone_number,
+                               .room_id = location->room_slot};
   }
   [[nodiscard]] std::optional<Actors::ActorPlacementView> AshleyPlacement()
       const override {
@@ -111,8 +113,9 @@ class LiveTransitionHost final : public TransitionHost {
   }
   void ReportRefusedLocation(int location_id) override {
     VS::Core::LogWarn(kChannel,
-                      "teleport to location {} outside the {} locations",
-                      location_id, kLocationCount);
+                      "teleport to location {}, which names no field "
+                      "location",
+                      location_id);
   }
 
  private:

@@ -1,29 +1,19 @@
 #pragma once
-// The location and zone tables in SLUS_010.40's data: the zone and room each
-// location id names, the music each zone expects and each zone file's
-// original disc extent. Locations.cpp defines them; the module image fills
-// the first two at start-up.
+// The zone tables in SLUS_010.40's data: the music each zone expects and each
+// zone file's original disc extent. Locations.cpp defines them; the module
+// image fills the music at start-up. The zone and room each location id names
+// is the field locations catalog (Content/FieldLocationCatalog.hpp).
 
 #include <array>
 #include <cstddef>
 #include <cstdint>
-#include <type_traits>
 
 #include "Content/CdDrive.hpp"
 #include "Field/RoomLoading.hpp"
-#include "Field/RoomState.hpp"
 
 namespace VS::Field {
 inline constexpr auto kZoneTableEntries = static_cast<std::size_t>(kZoneCount);
 
-// The module image copies the original byte pairs straight into the table.
-static_assert(sizeof(LocationDestination) == 2 * sizeof(std::uint8_t));
-static_assert(std::is_trivially_copyable_v<LocationDestination>);
-
-// The zone and room each location id names.
-// decomp: vs_main_locationZoneMapIds (src/SLUS_010.40/main.c:618,
-// vs_main_locationZoneMapIds@SLUS_010.40)
-extern std::array<LocationDestination, kLocationCount> locationDestinations;
 // The music a zone expects, compared with the playing track to decide whether
 // it must fade.
 // decomp: vs_main_zndMusicMap (src/SLUS_010.40/main.c:714,
