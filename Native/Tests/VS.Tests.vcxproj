@@ -520,6 +520,7 @@
     <ClCompile Include="..\Tools\Extract\src\ConverterBatch.cpp" />
     <ClCompile Include="..\Tools\Extract\src\DisConversion.cpp" />
     <ClCompile Include="..\Tools\Extract\src\EffectTextureConversion.cpp" />
+    <ClCompile Include="..\Tools\Extract\src\EndingArtConversion.cpp" />
     <ClCompile Include="..\Tools\Extract\src\EsqConversion.cpp" />
     <ClCompile Include="..\Tools\Extract\src\EtmConversion.cpp" />
     <ClCompile Include="..\Tools\Extract\src\FarConversion.cpp" />
@@ -639,6 +640,7 @@
     <ClInclude Include="include\TestSupport\ScriptSources.hpp" />
     <ClInclude Include="include\TestSupport\ScriptSteps.hpp" />
     <ClInclude Include="include\TestSupport\SphereContainmentLiveFixture.hpp" />
+    <ClInclude Include="include\TestSupport\StaffRollImages.hpp" />
     <ClInclude Include="include\TestSupport\StatusRoot.hpp" />
     <ClInclude Include="include\TestSupport\TimeAttackDrawRecorder.hpp" />
     <ClInclude Include="include\TestSupport\TitleArtFixture.hpp" />

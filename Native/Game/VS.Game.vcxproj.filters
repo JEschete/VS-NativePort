@@ -1785,12 +1785,6 @@
     <ClCompile Include="src\Ending\ClearResultsCore.cpp">
       <Filter>src\Ending</Filter>
     </ClCompile>
-    <ClCompile Include="src\Ending\Credits\EmbeddedArt.cpp">
-      <Filter>src\Ending\Credits</Filter>
-    </ClCompile>
-    <ClInclude Include="src\Ending\Credits\EmbeddedArt.hpp">
-      <Filter>src\Ending\Credits</Filter>
-    </ClInclude>
     <ClCompile Include="src\Ending\Credits\StaffRoll.cpp">
       <Filter>src\Ending\Credits</Filter>
     </ClCompile>

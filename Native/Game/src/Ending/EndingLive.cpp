@@ -2,8 +2,8 @@
 // Live binding for ENDING.PRG's staff roll (Credits/StaffRollCore.cpp) and
 // clear results (ClearResultsCore.cpp): the frame's primitive buffer and
 // ordering tables, the display environments, the GTE projection, the XA
-// stream, the credits' disc reads into the high end of the game heap, the
-// results' converted images and catalog, the progress records a clear commits
+// stream, the staff roll's and the results' converted images, the results'
+// catalog, the progress records a clear commits
 // and the field's countable rooms. A clear is resolved
 // from a snapshot of the game's records and written back by ApplyClear alone;
 // the run's progress is published to liveRun at every frame yield, where the
@@ -30,17 +30,15 @@
 #include "Battle/Action.hpp"
 #include "Battle/ActionTable.hpp"
 #include "Boot/SessionLive.hpp"
-#include "Content/CdDriveLive.hpp"
 #include "Content/ConvertedImages.hpp"
 #include "Content/DataStore.hpp"
-#include "Content/DiscQueue.hpp"
+#include "Content/EndingArt.hpp"
 #include "Content/NativeImage.hpp"
 #include "Core/Log.hpp"
 #include "Core/Math/MatrixLive.hpp"
 #include "Core/Memory/HeapLive.hpp"
 #include "Ending/ClearResultsCore.hpp"
 #include "Ending/Credits.hpp"
-#include "Ending/Credits/EmbeddedArt.hpp"
 #include "Ending/Credits/StaffRoll.hpp"
 #include "Ending/Credits/StaffRollCore.hpp"
 #include "Field/LocationCatalogLive.hpp"
@@ -115,9 +113,6 @@ constexpr std::int64_t kOrderingTableEntries = 0x822;
 // Region quads sit seven ordering-table words before the scene table
 // (renderTextures.h: `p[1] - 0x1C`).
 constexpr int kRegionQuadSlot = -7;
-// The writable TIM each embedded art slot holds (EmbeddedArt.cpp's
-// kTimCapacity, the original module's span for the illustration workspace).
-constexpr std::size_t kEmbeddedTimBytes = 72224;
 constexpr int kSoundGroup = 0x7E;
 // RotTransPers4 packs a screen point as x in the low halfword, y in the high.
 constexpr std::uint32_t kHalfwordMask = 0xFFFF;
@@ -192,75 +187,6 @@ std::uint32_t* SceneOrderingEntry(int slot) {
 RECT ToRect(const Render::ScreenRect& area) {
   return {area.x, area.y, area.width, area.height};
 }
-
-// One file read into a high-end heap buffer through the disc queue. A read
-// the heap cannot hold is refused; a request the drive fails completes
-// without data.
-class LiveDiscRead {
- public:
-  LiveDiscRead() = default;
-  LiveDiscRead(const LiveDiscRead&) = delete;
-  LiveDiscRead& operator=(const LiveDiscRead&) = delete;
-  LiveDiscRead(LiveDiscRead&&) = delete;
-  LiveDiscRead& operator=(LiveDiscRead&&) = delete;
-  ~LiveDiscRead() { End(); }
-
-  // Allocates the file's buffer and queues its read; returns the buffer, or
-  // null when the heap refused it.
-  void* Begin(const VS::Content::DiscFile& file, bool priority) {
-    End();
-    file_ = file;
-    loaded_ = false;
-    void* buffer = Core::Memory::AllocateLiveFromHighEnd(
-        static_cast<std::size_t>(std::max(file.size, 0)));
-    if (buffer == nullptr) {
-      VS::Core::LogWarn(
-          kChannel, "Disc read of sector {} refused: no {}-byte heap buffer",
-          file.lba, file.size);
-      return nullptr;
-    }
-    slot_ = Content::AllocateLiveDiscRequest(&file_);
-    if (slot_ == nullptr) {
-      slot_ = Content::CompleteLiveRefusedDiscRequest(&file_, buffer);
-    } else if (priority) {
-      Content::EnqueueLivePriorityDiscRequest(slot_, buffer);
-    } else {
-      Content::EnqueueLiveDiscRequest(slot_, buffer);
-    }
-    return buffer;
-  }
-
-  // True once the read has loaded or failed, or when none was queued.
-  [[nodiscard]] bool IsComplete() {
-    if (slot_ == nullptr) return true;
-    if (slot_->state == VS::Content::DiscRequestState::kLoaded) {
-      loaded_ = true;
-      return true;
-    }
-    if (slot_->state == VS::Content::DiscRequestState::kError) {
-      VS::Core::LogWarn(
-          kChannel, "Disc read of sector {} failed; it has no data", file_.lba);
-      return true;
-    }
-    return false;
-  }
-
-  [[nodiscard]] bool IsLoaded() const { return loaded_; }
-  [[nodiscard]] VS::Content::DiscQueueSlot* Slot() const { return slot_; }
-  [[nodiscard]] std::size_t Size() const {
-    return static_cast<std::size_t>(std::max(file_.size, 0));
-  }
-
-  void End() {
-    if (slot_ != nullptr) Content::ReleaseLiveDiscRequest(slot_);
-    slot_ = nullptr;
-  }
-
- private:
-  VS::Content::DiscFile file_{};
-  VS::Content::DiscQueueSlot* slot_ = nullptr;
-  bool loaded_ = false;
-};
 
 // The DisplayHost services over the legacy frame globals, libgpu and the
 // GTE. PublishState runs before every frame yield.
@@ -731,38 +657,16 @@ class LiveCreditsHost final : public LiveDisplay<Credits::StaffRollHost> {
   }
   void StopMusic() override { Audio::LiveRequestXaStreamStop(); }
 
-  [[nodiscard]] bool PrepareEmbeddedArt() override {
-    prepared_ = VS::Ending::Credits::PrepareEmbeddedArt() != 0;
-    return prepared_;
+  // Loads every staff-roll image from the open data store's converted images
+  // (ending-art-png, ending-illust-png); an image that does not load is
+  // logged and left absent, so RunStaffRoll refuses the roll.
+  void LoadStaffRollImages() override;
+  [[nodiscard]] const VS::Content::NativeImage* StaffRollImage(
+      std::string_view id) const override {
+    const auto found = images_.find(id);
+    return found != images_.end() ? &found->second : nullptr;
   }
-  [[nodiscard]] std::span<const std::byte> EmbeddedArt(
-      std::size_t index) override {
-    if (!prepared_ || index >= Credits::kEmbeddedArtCount) return {};
-    return {reinterpret_cast<const std::byte*>(
-                VS::Ending::Credits::EmbeddedArt(static_cast<unsigned>(index))),
-            kEmbeddedTimBytes};
-  }
-  [[nodiscard]] std::span<std::byte> IllustrationWorkspace() override {
-    if (!prepared_ ||
-        VS::Ending::Credits::illustrationTimWorkspace == nullptr) {
-      return {};
-    }
-    return {reinterpret_cast<std::byte*>(
-                VS::Ending::Credits::illustrationTimWorkspace),
-            kEmbeddedTimBytes};
-  }
-
-  void BeginIllustrationRead(std::size_t resource) override;
-  [[nodiscard]] bool IsIllustrationReadComplete() override {
-    return read_.IsComplete();
-  }
-  void EndIllustrationRead() override {
-    if (reading_ < loaded_.size()) loaded_[reading_] = read_.IsLoaded();
-    read_.End();
-  }
-  void FreeIllustration(std::size_t resource) override;
-  [[nodiscard]] std::span<const std::byte> IllustrationResource(
-      std::size_t resource) override;
+  void ReleaseStaffRollImages() override { images_.clear(); }
 
   [[nodiscard]] const VS::Content::CreditsTimeline* Timeline() override {
     const auto* store = VS::Content::DataStore::Get();
@@ -784,26 +688,8 @@ class LiveCreditsHost final : public LiveDisplay<Credits::StaffRollHost> {
   }
 
  private:
-  // The disc illustrations' locations and sizes, from the first disc
-  // illustration.
-  static VS::Content::DiscFile DiscFile(std::size_t resource) {
-    const std::size_t index = resource - Credits::kFirstDiscIllustration;
-    const std::span<const std::int32_t, Credits::kIllustrationCount> locations(
-        VS::Ending::Credits::illustrationDiscLocations);
-    const std::span<const std::int32_t, Credits::kIllustrationCount> sizes(
-        VS::Ending::Credits::illustrationDiscSizes);
-    return {locations[index], sizes[index]};
-  }
-  static bool IsDiscIllustration(std::size_t resource) {
-    return resource >= Credits::kFirstDiscIllustration &&
-           resource < Credits::kIllustrationCount;
-  }
-
   Credits::State& state_;
-  bool prepared_ = false;
-  std::size_t reading_ = Credits::kIllustrationCount;
-  std::array<bool, Credits::kIllustrationCount> loaded_{};
-  LiveDiscRead read_;
+  std::map<std::string, VS::Content::NativeImage, std::less<>> images_;
   std::optional<ClearResults> results_;
 };
 
@@ -812,35 +698,26 @@ void LiveCreditsHost::PublishState() {
   liveRun.credits_skip_requested = state_.was_skip_requested;
 }
 
-void LiveCreditsHost::BeginIllustrationRead(std::size_t resource) {
-  read_.End();
-  reading_ = resource;
-  if (!IsDiscIllustration(resource)) {
-    VS::Core::LogWarn(
-        kChannel, "Illustration {} refused: it is not on the disc", resource);
+void LiveCreditsHost::LoadStaffRollImages() {
+  images_.clear();
+  const auto* store = VS::Content::DataStore::Get();
+  const auto* manifest = store != nullptr ? store->Conversions() : nullptr;
+  if (manifest == nullptr) {
+    VS::Core::LogWarn(kChannel,
+                      "Staff roll images refused: no extracted-data store "
+                      "with converted images is open");
     return;
   }
-  loaded_[resource] = false;
-  VS::Ending::Credits::illustrationResources[resource] =
-      read_.Begin(DiscFile(resource), true);
-}
-
-void LiveCreditsHost::FreeIllustration(std::size_t resource) {
-  if (resource >= Credits::kIllustrationCount) return;
-  void*& buffer = VS::Ending::Credits::illustrationResources[resource];
-  if (buffer != nullptr) Core::Memory::FreeLiveFromHighEnd(buffer);
-  buffer = nullptr;
-  loaded_[resource] = false;
-}
-
-std::span<const std::byte> LiveCreditsHost::IllustrationResource(
-    std::size_t resource) {
-  if (!IsDiscIllustration(resource) || !loaded_[resource]) return {};
-  const void* buffer = VS::Ending::Credits::illustrationResources[resource];
-  if (buffer == nullptr) return {};
-  const auto size =
-      static_cast<std::size_t>(std::max(DiscFile(resource).size, 0));
-  return {static_cast<const std::byte*>(buffer), size};
+  for (const Content::EndingArtIdentity& art : Content::EndingArtImages()) {
+    auto document =
+        VS::Content::LoadConvertedImageById(store->Root(), *manifest, art.id);
+    if (!document) {
+      VS::Core::LogWarn(kChannel, "Staff roll image {} refused: {}", art.id,
+                        document.error());
+      continue;
+    }
+    images_.insert_or_assign(std::string(art.id), std::move(document->image));
+  }
 }
 }  // namespace
 

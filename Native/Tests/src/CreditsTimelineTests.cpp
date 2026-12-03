@@ -27,6 +27,7 @@
 #include "Extract/CreditsTimelineConversion.hpp"
 #include "TestSupport/EndingDisplayRecorder.hpp"
 #include "TestSupport/ScratchDataRoot.hpp"
+#include "TestSupport/StaffRollImages.hpp"
 
 namespace {
 namespace Credits = VS::Ending::Credits;
@@ -228,22 +229,15 @@ class TraceHost final : public VS::test_support::EndingDisplayRecorder<
     Fold(music.volume);
   }
   void StopMusic() override {}
-  [[nodiscard]] bool PrepareEmbeddedArt() override { return true; }
-  [[nodiscard]] std::span<const std::byte> EmbeddedArt(
-      std::size_t /*index*/) override {
-    return {};
+  void LoadStaffRollImages() override {
+    images_ = VS::test_support::BlankStaffRollImages();
   }
-  [[nodiscard]] std::span<std::byte> IllustrationWorkspace() override {
-    return {};
+  [[nodiscard]] const VS::Content::NativeImage* StaffRollImage(
+      std::string_view id) const override {
+    const auto found = images_.find(id);
+    return found != images_.end() ? &found->second : nullptr;
   }
-  void BeginIllustrationRead(std::size_t /*resource*/) override {}
-  [[nodiscard]] bool IsIllustrationReadComplete() override { return true; }
-  void EndIllustrationRead() override {}
-  void FreeIllustration(std::size_t /*resource*/) override {}
-  [[nodiscard]] std::span<const std::byte> IllustrationResource(
-      std::size_t /*resource*/) override {
-    return {};
-  }
+  void ReleaseStaffRollImages() override { images_.clear(); }
   [[nodiscard]] const VS::Content::CreditsTimeline* Timeline() override {
     return timeline;
   }
@@ -257,6 +251,8 @@ class TraceHost final : public VS::test_support::EndingDisplayRecorder<
   }
 
  private:
+  VS::test_support::StaffRollImageMap images_;
+
   void Fold(std::int64_t value) {
     for (int byte = 0; byte < 8; ++byte) {
       digest ^= static_cast<std::uint64_t>(value >> (byte * 8)) & 0xFFU;

@@ -74,7 +74,7 @@
 | effect palette | 277 | 277 | 277 | 0 | 0 | #215 |
 | effect plugin overlay data | 120 | 0 | 0 | 0 | 120 | #502 |
 | effect texture page | 755 | 755 | 755 | 0 | 0 | #214 |
-| ending illustration | 11 | 0 | 0 | 0 | 11 | #498 |
+| ending illustration | 11 | 11 | 11 | 0 | 0 | #498 |
 | equipment model | 127 | 127 | 127 | 0 | 0 | #204 |
 | event script | 512 | 0 | 0 | 0 | 512 | #202 |
 | filler | 1 | 0 | 0 | 1 | 0 | - |

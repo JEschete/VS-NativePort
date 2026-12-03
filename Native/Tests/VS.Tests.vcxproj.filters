@@ -1677,6 +1677,9 @@
     <ClInclude Include="include\TestSupport\SphereContainmentLiveFixture.hpp">
       <Filter>include\TestSupport</Filter>
     </ClInclude>
+    <ClInclude Include="include\TestSupport\StaffRollImages.hpp">
+      <Filter>include\TestSupport</Filter>
+    </ClInclude>
     <ClInclude Include="include\TestSupport\StatusRoot.hpp">
       <Filter>include\TestSupport</Filter>
     </ClInclude>
@@ -1717,6 +1720,9 @@
       <Filter>..\Tools\Extract\src</Filter>
     </ClCompile>
     <ClCompile Include="..\Tools\Extract\src\EffectTextureConversion.cpp">
+      <Filter>..\Tools\Extract\src</Filter>
+    </ClCompile>
+    <ClCompile Include="..\Tools\Extract\src\EndingArtConversion.cpp">
       <Filter>..\Tools\Extract\src</Filter>
     </ClCompile>
     <ClCompile Include="..\Tools\Extract\src\EsqConversion.cpp">

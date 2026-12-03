@@ -30,6 +30,7 @@
 #include "Content/ConversionManifest.hpp"
 #include "Content/CreditsTimeline.hpp"
 #include "Content/DataAccess.hpp"
+#include "Content/EndingArt.hpp"
 #include "Content/EsqFile.hpp"
 #include "Content/EtmFile.hpp"
 #include "Content/MovieEncoder.hpp"
@@ -135,6 +136,10 @@ constexpr std::array kConvertedTypes{
                   &ResultsImageCount},
     ConvertedType{kTitleImageSource, "", kTitleImageConverterName, kRawForm,
                   true, &TitleImageCount},
+    ConvertedType{kEndingArtSource, "", kEndingArtConverterName, kRawForm,
+                  true, &EndingArtCount},
+    ConvertedType{kEndingIllustrationPrefix, kEndingIllustrationExtension,
+                  kEndingIllustrationConverterName, kRawForm},
     ConvertedType{"", ".SYD", kSydRecipeConverterName, kRawForm},
     ConvertedType{kMaterialSource, "", kMaterialConverterName, kRawForm, true},
     ConvertedType{kItemSource, "", kItemConverterName, kRawForm, true},

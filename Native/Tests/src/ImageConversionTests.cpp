@@ -28,6 +28,7 @@
 #include "Content/ConversionManifest.hpp"
 #include "Content/ConvertedImages.hpp"
 #include "Content/DataStore.hpp"
+#include "Content/EndingArt.hpp"
 #include "Content/ImageFiles.hpp"
 #include "Content/JsonText.hpp"
 #include "Content/NativeImage.hpp"
@@ -38,6 +39,7 @@
 #include "Effects/EffectResourcesLive.hpp"
 #include "Extract/DisConversion.hpp"
 #include "Extract/EffectTextureConversion.hpp"
+#include "Extract/EndingArtConversion.hpp"
 #include "Extract/EsqConversion.hpp"
 #include "Extract/EtmConversion.hpp"
 #include "Extract/ImageConversion.hpp"
@@ -47,8 +49,10 @@
 #include "Extract/WorkshopRecipeConversion.hpp"
 #include "Extract/ZndConversion.hpp"
 #include "Extract/ZudConversion.hpp"
+#include "Ending/Credits/StaffRollCore.hpp"
 #include "Field/BackgroundLive.hpp"
 #include "TestSupport/AudioConversionFixture.hpp"
+#include "TestSupport/EndingDisplayRecorder.hpp"
 
 namespace {
 namespace Content = VS::Content;
@@ -2329,6 +2333,408 @@ TEST_CASE("extracted results DIS corpus converts to the named images",
 
   // The extracted data root holds the same images.
   CheckResultsCorpusImages(source_root, RequiredManifest(source_root));
+}
+
+// Staff-roll art (ending-art-png, ending-illust-png). The synthetic sources
+// carry the registry's TIM headers with counting palettes and pixels.
+constexpr std::size_t kEndingProgramBytes = 0x73000;
+// The illustration codec's longest literal run.
+constexpr std::size_t kLiteralRunBytes = 124;
+
+// A TIM with `origin`'s header and rectangles: palette words counting up from
+// `seed`, pixel words from `seed * 3`.
+Bytes EndingTimBytes(const Content::TimOrigin& origin, std::uint16_t seed) {
+  Bytes bytes;
+  Put32(bytes, origin.id);
+  Put32(bytes, origin.flags);
+  const Content::TimRect& clut = *origin.clut;
+  const unsigned colors = unsigned{clut.width} * clut.height;
+  Put32(bytes, 12 + (colors * 2));
+  Put16(bytes, static_cast<std::uint16_t>(clut.x));
+  Put16(bytes, static_cast<std::uint16_t>(clut.y));
+  Put16(bytes, clut.width);
+  Put16(bytes, clut.height);
+  for (unsigned word = 0; word < colors; ++word) {
+    Put16(bytes, static_cast<std::uint16_t>(seed + word));
+  }
+  const Content::TimRect& image = origin.image;
+  const unsigned words = unsigned{image.width} * image.height;
+  Put32(bytes, 12 + (words * 2));
+  Put16(bytes, static_cast<std::uint16_t>(image.x));
+  Put16(bytes, static_cast<std::uint16_t>(image.y));
+  Put16(bytes, image.width);
+  Put16(bytes, image.height);
+  for (unsigned word = 0; word < words; ++word) {
+    Put16(bytes, static_cast<std::uint16_t>((seed * 3U) + (word * 0x0101U)));
+  }
+  return bytes;
+}
+
+// ENDING.PRG: zeros holding each registered TIM at its offset.
+Bytes EndingProgramBytes() {
+  Bytes bytes(kEndingProgramBytes);
+  std::uint16_t seed = 1;
+  for (const auto& art : Content::EndingArtImages()) {
+    if (art.source != Content::kEndingArtSource) continue;
+    const Bytes tim = EndingTimBytes(art.origin, seed++);
+    REQUIRE(art.offset + tim.size() <= bytes.size());
+    std::ranges::copy(tim,
+                      bytes.begin() + static_cast<std::ptrdiff_t>(art.offset));
+  }
+  return bytes;
+}
+
+// `bytes` in the illustration codec: literal runs, then the end code and
+// `padding` zero bytes.
+Bytes EncodeIllustration(const Bytes& bytes, std::size_t padding = 0) {
+  Bytes encoded;
+  for (std::size_t at = 0; at < bytes.size(); at += kLiteralRunBytes) {
+    const std::size_t run = std::min(kLiteralRunBytes, bytes.size() - at);
+    encoded.push_back(static_cast<std::byte>(run - 1));
+    encoded.insert(encoded.end(),
+                   bytes.begin() + static_cast<std::ptrdiff_t>(at),
+                   bytes.begin() + static_cast<std::ptrdiff_t>(at + run));
+  }
+  encoded.push_back(std::byte{0x7F});
+  encoded.insert(encoded.end(), padding, std::byte{});
+  return encoded;
+}
+
+// Illustration `index`'s decoded TIM.
+Bytes IllustrationTimBytes(std::size_t index) {
+  return EndingTimBytes(Content::EndingIllustration(index)->origin,
+                        static_cast<std::uint16_t>(0x100 * index));
+}
+
+DataFiles EndingArtFiles() {
+  return {{"ENDING/ENDING.PRG", EndingProgramBytes()},
+          {"ENDING/ILLUST06.BIN", EncodeIllustration(IllustrationTimBytes(5), 3)},
+          {"ENDING/ILLUST16.BIN", EncodeIllustration(IllustrationTimBytes(15))}};
+}
+
+Extract::ImageConversionReport RequiredImageConversion(const fs::path& root,
+                                                       bool force) {
+  auto report = Extract::ConvertDiscImages(root, force);
+  INFO((report ? std::string{} : report.error()));
+  REQUIRE(report.has_value());
+  return *report;
+}
+
+std::string EndingArtError(std::string_view path, const Bytes& bytes) {
+  const auto converted = Extract::ConvertEndingArtFile(
+      {.path = std::string(path), .bytes = bytes});
+  return converted ? std::string{} : converted.error();
+}
+
+std::string DecodeError(const Bytes& input) {
+  const auto decoded = Content::DecodeEndingIllustration(input, 16);
+  return decoded ? std::string{} : decoded.error();
+}
+
+// The staff roll's host around the upload: images by id, nothing else.
+class ArtUploadHost final : public VS::test_support::EndingDisplayRecorder<
+                                VS::Ending::Credits::StaffRollHost> {
+ public:
+  std::map<std::string, Content::NativeImage, std::less<>> images;
+
+  void BeginRippleProjection(int /*depth*/) override {}
+  [[nodiscard]] std::array<VS::Ending::ScreenPoint, VS::Ending::kQuadCorners>
+  ProjectQuad(const std::array<VS::Ending::Credits::ModelVertex,
+                               VS::Ending::kQuadCorners>& /*vertices*/)
+      override {
+    return {};
+  }
+  void StartEndingMusic(const VS::Audio::XaStreamRequest& /*music*/) override {}
+  void StopMusic() override {}
+  void LoadStaffRollImages() override {}
+  [[nodiscard]] const Content::NativeImage* StaffRollImage(
+      std::string_view id) const override {
+    const auto found = images.find(id);
+    return found != images.end() ? &found->second : nullptr;
+  }
+  void ReleaseStaffRollImages() override { images.clear(); }
+  [[nodiscard]] const Content::CreditsTimeline* Timeline() override {
+    return nullptr;
+  }
+  [[nodiscard]] const Content::CreditsFont* Font() override { return nullptr; }
+  [[nodiscard]] bool UpdateClearProgress() override { return false; }
+  void ShowClearResults() override {}
+};
+
+TEST_CASE("The illustration codec expands literals, fills and back-references",
+          "[content-images][ending-art]") {
+  // "abc", three x, "pq" twice, then "qpq" copied from three back and
+  // repeated.
+  const Bytes input{std::byte{2},    std::byte{'a'},  std::byte{'b'},
+                    std::byte{'c'},  std::byte{0x7D}, std::byte{2},
+                    std::byte{'x'},  std::byte{0x7E}, std::byte{1},
+                    std::byte{'p'},  std::byte{'q'},  std::byte{0x80},
+                    std::byte{2},    std::byte{0x7C}, std::byte{0x7F}};
+  const auto decoded = Content::DecodeEndingIllustration(input, 16);
+  REQUIRE(decoded.has_value());
+  const std::string_view text = "abcxxxpqpqqpqqpq";
+  CHECK(decoded->bytes == Bytes(std::as_bytes(std::span(text)).begin(),
+                                std::as_bytes(std::span(text)).end()));
+  CHECK(decoded->consumed == input.size());
+}
+
+TEST_CASE("The illustration codec refuses runs that leave the input or output",
+          "[content-images][ending-art]") {
+  const auto bytes = [](std::initializer_list<int> values) {
+    Bytes out;
+    for (const int value : values) out.push_back(static_cast<std::byte>(value));
+    return out;
+  };
+  CHECK(DecodeError(bytes({3, 'a'})) ==
+        "a literal run ends early (input 2 of 2, output 1 of 16)");
+  CHECK(DecodeError(bytes({0x80, 5})) ==
+        "a back-reference leaves the output (input 2 of 2, output 0 of 16)");
+  CHECK(DecodeError({}) ==
+        "its input ends without an end code (input 0 of 0, output 0 of 16)");
+  CHECK(DecodeError(bytes({0x7D, 20, 'x'})) ==
+        "a fill run passes the output (input 3 of 3, output 16 of 16)");
+  CHECK(DecodeError(bytes({0x7D, 1})) ==
+        "a fill run ends early (input 2 of 2, output 0 of 16)");
+  CHECK(DecodeError(bytes({0x81})) ==
+        "a back-reference ends early (input 1 of 1, output 0 of 16)");
+}
+
+TEST_CASE("Staff-roll art converts to named images that rebuild it",
+          "[content-images][ending-art]") {
+  TemporaryData data;
+  const DataFiles files = EndingArtFiles();
+  data.WriteManifest(files);
+  CHECK(RequiredImageConversion(data.Root(), false).converted == 14);
+  const auto manifest = RequiredManifest(data.Root());
+
+  const auto font =
+      RequiredImage(data.Root(), manifest, "image.ending.credits-font");
+  CHECK(font.image.depth == Content::ImageDepth::kIndexed4);
+  CHECK((font.image.width == 256 && font.image.height == 224));
+  CHECK(font.provenance.offset == 0x785C);
+  CHECK(font.provenance.tim ==
+        Content::EndingArtById("image.ending.credits-font")->origin);
+  const Bytes& program = files.at("ENDING/ENDING.PRG");
+  CHECK(Content::PaletteWords(font.image) ==
+        WordsOf(Slice(program, 0x785C + kTimDataOffset, 32)));
+  CHECK(Content::PackedWords(font.image) ==
+        WordsOf(Slice(program, 0x785C + kTimDataOffset + 32 + 12,
+                      std::size_t{64} * 224 * 2)));
+  const auto logo =
+      RequiredImage(data.Root(), manifest, "image.ending.title-logo");
+  CHECK(logo.image.palettes.size() == 2);
+  const auto first =
+      RequiredImage(data.Root(), manifest, "image.ending.illustration-01");
+  CHECK(first.provenance.source == "ENDING/ENDING.PRG");
+  CHECK((first.image.depth == Content::ImageDepth::kIndexed8 &&
+         first.image.width == 320 && first.image.height == 224));
+
+  const auto sixth =
+      RequiredImage(data.Root(), manifest, "image.ending.illustration-06");
+  const Bytes tim = IllustrationTimBytes(5);
+  CHECK(sixth.provenance.source == "ENDING/ILLUST06.BIN");
+  CHECK(sixth.provenance.note ==
+        std::format("Decoded with the ILLUST codec from {} of {} bytes; 3 "
+                    "zero bytes follow the end code.",
+                    files.at("ENDING/ILLUST06.BIN").size() - 3,
+                    files.at("ENDING/ILLUST06.BIN").size()));
+  CHECK(Content::PaletteWords(sixth.image) ==
+        WordsOf(Slice(tim, kTimDataOffset, 512)));
+  CHECK(Content::PackedWords(sixth.image) ==
+        WordsOf(Slice(tim, kTimDataOffset + 512 + 12,
+                      std::size_t{160} * 224 * 2)));
+  const auto name = Content::ParseJsonText(
+      ReadBytes(data.Root() / "textures" / "ending" /
+                "illustration-06.image.json"),
+      "illustration-06.image.json");
+  REQUIRE(name.has_value());
+  CHECK(name->value(std::string(Content::kDisplayName), std::string{}) ==
+        "Ending illustration 6");
+}
+
+TEST_CASE("Staff-roll art converts stably and keeps unchanged sources",
+          "[content-images][ending-art]") {
+  TemporaryData data;
+  data.WriteManifest(EndingArtFiles());
+  REQUIRE(RequiredImageConversion(data.Root(), false).converted == 14);
+  const fs::path manifest_path = data.Root() / "manifest.json";
+  const fs::path png =
+      data.Root() / "textures" / "ending" / "phantom-pain-title.png";
+  const Bytes published = ReadBytes(manifest_path);
+  const Bytes image = ReadBytes(png);
+  const auto second = RequiredImageConversion(data.Root(), false);
+  CHECK((second.converted == 0 && second.unchanged == 14));
+  CHECK(RequiredImageConversion(data.Root(), true).converted == 14);
+  CHECK(ReadBytes(manifest_path) == published);
+  CHECK(ReadBytes(png) == image);
+}
+
+TEST_CASE("Staff-roll art conversion refuses sources it cannot rebuild",
+          "[content-images][ending-art]") {
+  SECTION("a registered TIM that does not decode") {
+    Bytes program = EndingProgramBytes();
+    program.at(0x6F77C) = std::byte{0x11};
+    CHECK(EndingArtError("ENDING/ENDING.PRG", program)
+              .starts_with("ENDING/ENDING.PRG: image.ending.copyright at "
+                           "byte 456572: "));
+  }
+  SECTION("a TIM elsewhere in VRAM") {
+    Bytes program = EndingProgramBytes();
+    program.at(0x6F77C + 8 + 12 + 32 + 4) = std::byte{0x40};
+    CHECK(EndingArtError("ENDING/ENDING.PRG", program) ==
+          "ENDING/ENDING.PRG: image.ending.copyright: its TIM header "
+          "disagrees with the staff roll's placement");
+  }
+  SECTION("an illustration without an end code") {
+    Bytes encoded = EncodeIllustration(IllustrationTimBytes(6));
+    encoded.pop_back();
+    CHECK(EndingArtError("ENDING/ILLUST07.BIN", encoded) ==
+          std::format("ENDING/ILLUST07.BIN: image.ending.illustration-07: "
+                      "decode refused: its input ends without an end code "
+                      "(input {0} of {0}, output 72224 of 72224)",
+                      encoded.size()));
+  }
+  SECTION("data after an illustration's end code") {
+    Bytes encoded = EncodeIllustration(IllustrationTimBytes(6), 2);
+    encoded.back() = std::byte{1};
+    CHECK(EndingArtError("ENDING/ILLUST07.BIN", encoded) ==
+          std::format("ENDING/ILLUST07.BIN: image.ending.illustration-07: "
+                      "non-zero bytes follow the end code at byte {}",
+                      encoded.size() - 2));
+  }
+  SECTION("an illustration shorter than its TIM") {
+    Bytes tim = IllustrationTimBytes(6);
+    tim.resize(tim.size() - 2);
+    CHECK(EndingArtError("ENDING/ILLUST07.BIN", EncodeIllustration(tim))
+              .starts_with("ENDING/ILLUST07.BIN: image.ending.illustration-07: "));
+  }
+  SECTION("an illustration the staff roll does not name") {
+    CHECK(EndingArtError("ENDING/ILLUST17.BIN",
+                         EncodeIllustration(IllustrationTimBytes(6))) ==
+          "ENDING/ILLUST17.BIN: the staff roll names no image of this file");
+  }
+}
+
+TEST_CASE("Staff-roll art planning takes the raw files the registry names",
+          "[content-images][ending-art]") {
+  DataFiles files = EndingArtFiles();
+  const auto art =
+      Extract::PlanEndingArtConversions(EntriesOf(files), ReaderOf(files), false);
+  REQUIRE(art.has_value());
+  CHECK(art->size() == 1);
+  const auto illustrations =
+      Extract::PlanEndingArtConversions(EntriesOf(files), ReaderOf(files), true);
+  REQUIRE(illustrations.has_value());
+  CHECK(illustrations->size() == 2);
+
+  auto packed = EntriesOf(files);
+  packed.front().form = "mode2";
+  const auto refused =
+      Extract::PlanEndingArtConversions(packed, ReaderOf(files), false);
+  REQUIRE_FALSE(refused.has_value());
+  CHECK(refused.error() ==
+        "ENDING/ENDING.PRG: a staff-roll image source must be listed raw, not "
+        "mode2");
+
+  files.emplace("ENDING/ILLUST05.BIN", Bytes{std::byte{0x7F}});
+  const auto unnamed =
+      Extract::PlanEndingArtConversions(EntriesOf(files), ReaderOf(files), true);
+  REQUIRE_FALSE(unnamed.has_value());
+  CHECK(unnamed.error() ==
+        "ENDING/ILLUST05.BIN: the staff roll names no image of this file");
+}
+
+TEST_CASE("Data stores require the converted image of an illustration file",
+          "[content-images][ending-art]") {
+  TemporaryData data;
+  data.WriteManifest({{"ENDING/ILLUST09.BIN",
+                       EncodeIllustration(IllustrationTimBytes(8))}});
+  REQUIRE(RequiredConversion(data.Root(), false).converted == 1);
+  CHECK(ConversionError(data).empty());
+  const fs::path path = data.Root() / "manifest.json";
+  auto json = Content::ParseJsonText(ReadBytes(path), "manifest.json");
+  REQUIRE(json.has_value());
+  auto& outputs = (*json)["outputs"];
+  const auto removed =
+      std::find_if(outputs.begin(), outputs.end(), [](const auto& output) {
+        return output["id"] == "image.ending.illustration-09";
+      });
+  REQUIRE(removed != outputs.end());
+  outputs.erase(removed);
+  const std::string text = Content::FormatJsonText(*json) + "\n";
+  const auto bytes = std::as_bytes(std::span(text));
+  OverwriteFile(path, Bytes(bytes.begin(), bytes.end()));
+  const std::string error = ConversionError(data);
+  INFO(error);
+  CHECK(error.find("ENDING/ILLUST09.BIN") != std::string::npos);
+  CHECK(error.find("ending-illust-png") != std::string::npos);
+}
+
+TEST_CASE("An authored staff-roll illustration reaches the staff roll's upload",
+          "[content-images][ending-art]") {
+  TemporaryData data;
+  data.WriteManifest(EndingArtFiles());
+  REQUIRE(RequiredImageConversion(data.Root(), false).converted == 14);
+  const fs::path directory = data.Root() / "textures" / "ending";
+  auto authored = Content::LoadImageFiles(directory, "illustration-06");
+  REQUIRE(authored.has_value());
+  std::ranges::reverse(authored->image.indices);
+  authored->image.palettes.front().front() = 0x7C1F;
+  auto files = Extract::EncodeImageFiles(*authored, "illustration-06");
+  REQUIRE(files.has_value());
+  REQUIRE(Extract::WriteImageFiles(directory, *files).has_value());
+
+  const auto manifest = RequiredManifest(data.Root());
+  ArtUploadHost host;
+  const auto loaded =
+      RequiredImage(data.Root(), manifest, "image.ending.illustration-06");
+  CHECK(loaded.image == authored->image);
+  host.images.emplace("image.ending.illustration-06", loaded.image);
+  CHECK(VS::Ending::Credits::UploadTexture("image.ending.illustration-06",
+                                           host));
+  REQUIRE(host.loaded_pixels.size() == 2);
+  const auto colors = Content::PaletteWords(authored->image);
+  const auto words = Content::PackedWords(authored->image);
+  CHECK(host.loaded_pixels[0] ==
+        Bytes(std::as_bytes(std::span(colors)).begin(),
+              std::as_bytes(std::span(colors)).end()));
+  CHECK(host.loaded_pixels[1] ==
+        Bytes(std::as_bytes(std::span(words)).begin(),
+              std::as_bytes(std::span(words)).end()));
+  const Bytes tim = IllustrationTimBytes(5);
+  CHECK(host.loaded_pixels[1] !=
+        Slice(tim, kTimDataOffset + 512 + 12, std::size_t{160} * 224 * 2));
+}
+
+TEST_CASE("extracted staff-roll art corpus converts to the named images",
+          "[content-images][ending-art][extract]") {
+  const fs::path source_root = "Native/data";
+  auto entries = Content::DataStore::LoadManifest(source_root);
+  if (!entries) SKIP("Extracted Native/data is unavailable");
+  DataFiles input_files;
+  for (const Content::DataStore::Entry& entry : *entries) {
+    if (entry.form == "raw" && Content::EndingArtCount(entry.path) != 0) {
+      input_files.emplace(entry.path,
+                          ReadBytes(source_root / "disc" / fs::path(entry.path)));
+    }
+  }
+  REQUIRE(input_files.size() == 12);
+
+  TemporaryData converted;
+  converted.WriteManifest(input_files);
+  CHECK(RequiredImageConversion(converted.Root(), false).converted ==
+        Content::kEndingArtCount);
+  const auto manifest = RequiredManifest(converted.Root());
+  const auto source_manifest = RequiredManifest(source_root);
+  for (const auto& art : Content::EndingArtImages()) {
+    INFO(art.id);
+    const auto document = RequiredImage(converted.Root(), manifest, art.id);
+    CHECK(document.image.depth == art.depth);
+    CHECK(document.provenance.tim == art.origin);
+    // The extracted data root holds the same image.
+    CHECK(RequiredImage(source_root, source_manifest, art.id).image ==
+          document.image);
+  }
 }
 
 }  // namespace

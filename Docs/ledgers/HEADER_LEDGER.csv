@@ -276,7 +276,7 @@ H0274,header,Native/Game/src/Effects/Trails.hpp,generated,no,pragma-once,0,0,0,0
 H0275,header,Native/Game/src/Effects/Transforms.h,generated,yes,pragma-once,0,0,0,0,0,0,4,0,0,retired,replaced by Native/Game/src/Effects/TransformsLiveState.hpp (#441)
 H0276,header,Native/Game/src/Ending/ClearResults.hpp,generated,no,pragma-once,0,0,0,0,0,0,0,0,0,retired,"the clear results' module-image colors became the typed results catalog, Content/EndingResultsCatalog.hpp (results-colors.csv), read through ClearResultsCore's ResultsTablesFrom (#62)"
 H0277,header,Native/Game/src/Ending/Credits.hpp,generated,no,pragma-once,0,0,0,0,0,0,0,0,0,done,
-H0278,header,Native/Game/src/Ending/Credits/EmbeddedArt.hpp,owned,no,pragma-once,0,0,0,0,0,0,0,0,0,done,
+H0278,header,Native/Game/src/Ending/Credits/EmbeddedArt.hpp,owned,no,pragma-once,0,0,0,0,0,0,0,0,0,retired,"deleted: the staff roll loads its 12 embedded TIMs as converted images by semantic id (Content/EndingArt.hpp, ending-art-png) and no longer copies them out of the module span (#62 #498)"
 H0279,header,Native/Game/src/Ending/Credits/StaffRoll.hpp,generated,no,pragma-once,0,0,0,0,0,0,0,0,0,done,
 H0280,header,Native/Game/src/Ending/Results.hpp,generated,no,pragma-once,0,0,0,0,0,0,0,0,0,retired,"the ending's countable rooms, atlas regions, rank titles and thresholds became the typed results catalog, Content/EndingResultsCatalog.hpp; the countable rooms are the field locations catalog's, Content/FieldLocationCatalog.hpp (#62)"
 H0281,header,Native/Game/src/Event/Actors.hpp,generated,no,pragma-once,0,0,0,0,0,0,0,0,0,done,
@@ -780,7 +780,7 @@ S0343,source,Native/Game/src/Effects/WeatherPoolLive.cpp,owned,no,,0,,,,,,,,,don
 S0344,source,Native/Game/src/Effects/WeatherRenderLive.cpp,owned,no,,0,,,,,,,,,done,
 S0345,source,Native/Game/src/Ending/ClearResults.cpp,generated,yes,,0,,,,,,,,,retired,"the clear results' module-image colors became the typed results catalog, Content/EndingResultsCatalog.hpp (results-colors.csv) (#62)"
 S0346,source,Native/Game/src/Ending/Credits.cpp,generated,yes,,0,,,,,,,,,done,
-S0347,source,Native/Game/src/Ending/Credits/EmbeddedArt.cpp,owned,no,,0,,,,,,,,,done,
+S0347,source,Native/Game/src/Ending/Credits/EmbeddedArt.cpp,owned,no,,0,,,,,,,,,retired,"deleted: the staff roll loads its 12 embedded TIMs as converted images by semantic id (Content/EndingArt.hpp, ending-art-png) and no longer copies them out of the module span (#62 #498)"
 S0348,source,Native/Game/src/Ending/Credits/StaffRoll.cpp,generated,yes,,0,,,,,,,,,done,
 S0349,source,Native/Game/src/Ending/EndingLive.cpp,owned,no,,0,,,,,,,,,done,
 S0350,source,Native/Game/src/Ending/Results.cpp,generated,yes,,0,,,,,,,,,retired,"the ending's countable rooms, atlas regions, rank titles and thresholds became the typed results catalog, Content/EndingResultsCatalog.hpp (#62)"

@@ -351,6 +351,20 @@ std::expected<std::vector<ImageFile>, std::string> EncodeImageFiles(
   return files;
 }
 
+std::expected<void, std::string> NameImageSidecar(
+    std::vector<ImageFile>& files, std::string_view display_name) {
+  for (ImageFile& file : files) {
+    if (!file.name.ends_with(Content::kImageSidecarSuffix)) continue;
+    auto json = Content::ParseJsonText(file.bytes, file.name);
+    if (!json) return std::unexpected(json.error());
+    (*json)[Content::kDisplayName] = std::string(display_name);
+    const auto text = Content::FormatJsonText(*json) + "\n";
+    const auto bytes = std::as_bytes(std::span(text));
+    file.bytes.assign(bytes.begin(), bytes.end());
+  }
+  return {};
+}
+
 std::expected<void, std::string> WriteImageFiles(
     const fs::path& directory, const std::vector<ImageFile>& files) {
   std::vector<OutputBytes> outputs;

@@ -70,6 +70,7 @@
 #include "TestSupport/EndingResultsRoot.hpp"
 #include "TestSupport/FieldLocationsRoot.hpp"
 #include "TestSupport/ItemCatalogRoot.hpp"
+#include "TestSupport/StaffRollImages.hpp"
 #include "Title/SaveFiles.hpp"
 #include "Title/TitleMenuLive.hpp"
 
@@ -1483,8 +1484,8 @@ struct FlowStateGuard {
   }
 };
 
-// The staff roll's ports: TIM art, no illustrations, a 1023-frame script and
-// Start on one frame. Its clear commit is the live one.
+// The staff roll's ports: blank images, a 1023-frame timeline and Start on
+// one frame. Its clear commit is the live one.
 class FlowCreditsHost final
     : public VS::test_support::EndingDisplayRecorder<Credits::StaffRollHost> {
  public:
@@ -1496,13 +1497,6 @@ class FlowCreditsHost final
   int commits = 0;
   int results_shown = 0;
   std::optional<VS::Ending::ClearResults> committed;
-
-  FlowCreditsHost() {
-    for (std::size_t index = 0; index < Credits::kEmbeddedArtCount; ++index) {
-      const auto x = static_cast<std::int16_t>(index);
-      arts_.push_back(VS::test_support::TimBytes({.area = {x, 0, 1, 1}}));
-    }
-  }
 
   void BeginRippleProjection(int /*depth*/) override {}
   [[nodiscard]] std::array<VS::Ending::ScreenPoint, VS::Ending::kQuadCorners>
@@ -1519,25 +1513,15 @@ class FlowCreditsHost final
     roll_start_ = controller_updates;
   }
   void StopMusic() override {}
-  [[nodiscard]] bool PrepareEmbeddedArt() override { return true; }
-  [[nodiscard]] std::span<const std::byte> EmbeddedArt(
-      std::size_t index) override {
-    if (index >= arts_.size()) {
-      return {};
-    }
-    return arts_[index];
+  void LoadStaffRollImages() override {
+    images_ = VS::test_support::BlankStaffRollImages();
   }
-  [[nodiscard]] std::span<std::byte> IllustrationWorkspace() override {
-    return {};
+  [[nodiscard]] const VS::Content::NativeImage* StaffRollImage(
+      std::string_view id) const override {
+    const auto found = images_.find(id);
+    return found != images_.end() ? &found->second : nullptr;
   }
-  void BeginIllustrationRead(std::size_t /*resource*/) override {}
-  [[nodiscard]] bool IsIllustrationReadComplete() override { return true; }
-  void EndIllustrationRead() override {}
-  void FreeIllustration(std::size_t /*resource*/) override {}
-  [[nodiscard]] std::span<const std::byte> IllustrationResource(
-      std::size_t /*resource*/) override {
-    return {};
-  }
+  void ReleaseStaffRollImages() override { images_.clear(); }
   [[nodiscard]] const VS::Content::CreditsTimeline* Timeline() override {
     return &timeline_;
   }
@@ -1568,7 +1552,7 @@ class FlowCreditsHost final
     return controller_updates - roll_start_;
   }
 
-  std::vector<std::vector<std::byte>> arts_;
+  VS::test_support::StaffRollImageMap images_;
   VS::Content::CreditsTimeline timeline_{
       .events = {{.kind = VS::Content::CreditsEventKind::kWait,
                   .frames = kCreditsWaitFrames},
