@@ -36,7 +36,7 @@ errors, and the hosts refuse to start without them. The audio slice requests cat
 `DiscFileExtent::asset`; an extent naming both a sector and an asset, or a handle from an earlier catalog generation,
 is rejected. `LegacyFiles` is deleted, and the sound command and AKAO opcode tables are constinit typed
 registrations. Actor/model, room/zone, menu, effect and movie consumers still request sectors; `MOV/TITLE.STR` has
-no asset ID, while the ending requests `ENDING.XA` as `audio.xa.ending` (#62, ASSET_PIPELINE ?6.6.1); other
+no asset ID, while the ending requests `ENDING.XA` as `audio.xa.ending` (#62, ASSET_PIPELINE §6.6.1); other
 module-image copies and relocated tables remain. Open work: #48, #502.
 
 ##### EC-04 asset T-shim ledger
