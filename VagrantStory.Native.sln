@@ -106,6 +106,7 @@ Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "pipeline", "pipeline", "{87
 		Docs\pipeline\MANIFEST_AND_TRACKING.md = Docs\pipeline\MANIFEST_AND_TRACKING.md
 		Docs\pipeline\OUTPUT_AND_TABLES.md = Docs\pipeline\OUTPUT_AND_TABLES.md
 		Docs\pipeline\ROOMS_AND_ZONES.md = Docs\pipeline\ROOMS_AND_ZONES.md
+		Docs\pipeline\SAVE_SCREEN_ASSETS.md = Docs\pipeline\SAVE_SCREEN_ASSETS.md
 		Docs\pipeline\SHP_FIELDS.md = Docs\pipeline\SHP_FIELDS.md
 		Docs\pipeline\TEXT.md = Docs\pipeline\TEXT.md
 		Docs\pipeline\VALIDATION.md = Docs\pipeline\VALIDATION.md

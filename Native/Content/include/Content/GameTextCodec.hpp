@@ -24,8 +24,9 @@ struct DecodedGameText {
   std::vector<IgnoredFontBits> ignored_font_bits{};
 };
 
-// Offline import codec, not a runtime string-table builder. Decodes English
-// glyphs and the verified E5/E6/E8 and F8..FF control vocabulary.
+// Import codec; the save screens also encode their authored messages with it
+// at load (SaveScreenAssets.hpp). Decodes English glyphs and the verified
+// E5/E6/E8 and F8..FF control vocabulary.
 // Literal braces use {{ and }}; special glyphs use named markup.
 [[nodiscard]] std::expected<DecodedGameText, std::string> DecodeGameText(
     std::span<const std::byte> source, std::string_view id);

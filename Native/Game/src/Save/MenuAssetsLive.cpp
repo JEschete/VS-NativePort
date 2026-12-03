@@ -1,40 +1,33 @@
 // Hand-maintained (tools/port/owned.csv).
-// Live binding for the memory-card asset load (MenuAssets.cpp): the disc
-// queue, low-end heap, texture pages and the screens' text tables.
+// Live binding for the save screens' asset load (MenuAssets.cpp): the save
+// screen assets from the open data store, texture pages and the screens'
+// text tables (#62: no disc read, no memory-card resource block).
 #include "Save/MenuAssetsLive.hpp"
 
+#include <optional>
+#include <string>
+
 #include "Boot/SessionLive.hpp"
-#include "Content/CdDriveLive.hpp"
-#include "Content/DiscLayout.hpp"
-#include "Content/DiscQueue.hpp"
+#include "Content/DataStore.hpp"
+#include "Content/SaveScreenAssets.hpp"
 #include "Core/Diagnostics.hpp"
-#include "Core/Memory/HeapLive.hpp"
-#include "Legacy/Psx.hpp"
 #include "Menu/FilesLiveState.hpp"
 #include "Render/TexturePagesLive.hpp"
 #include "Render/UiPacketsLive.hpp"
-#include "Save/MemoryCard/CardResources.hpp"
-#include "Save/MemoryCard/SaveImage.hpp"
-#include "Title/SaveCard.hpp"
+#include "Save/MemoryCard/GameFilesLive.hpp"
 #include "Title/SaveFiles.hpp"
-
-using VS::Content::disc::Locate;
-
-// decomp: _mcData (_mcData@src/TITLE/TITLE.PRG/22C.c)
-VS::Save::CardUiResources* VS::Save::MemoryCard::uiResources;
 
 namespace VS::Save::MemoryCard {
 namespace {
-constexpr unsigned kSaveImageCount = 3;
+constexpr unsigned kSaveTexturePages = 3;
 constexpr unsigned kSaveTexturePage = 0x1D;
 constexpr int kSaveTextureOwner = 6;
-// The save images upload as one 224x256 16-bit rectangle at (800, 256).
+// The save-screen image uploads as one 224x256 16-bit rectangle at
+// (800, 256).
 constexpr int kImageX = 800;
 constexpr int kImageY = 256;
-constexpr int kImageWidth = 224;
-constexpr int kImageHeight = 256;
-constexpr unsigned kImageBytes = Locate("MENU/SPMCIMG.BIN").size;
-static_assert(kImageWidth * kImageHeight * 2 == kImageBytes);
+static_assert(Content::kSaveScreenImageWidth == 224 &&
+              Content::kSaveScreenImageHeight == 256);
 
 // GPU rectangles pack x/width in the low halfword and y/height in the high.
 constexpr int kHalfwordBits = 16;
@@ -42,19 +35,16 @@ constexpr int kHalfwordMask = 0xFFFF;
 constexpr int PackedPair(int low, int high) {
   return (high << kHalfwordBits) | (low & kHalfwordMask);
 }
-constexpr unsigned kCardDataBytes = Locate("MENU/MCDATA.BIN").size;
-constexpr unsigned kCardManualBytes = Locate("MENU/MCMAN.BIN").size;
-constexpr unsigned kTextBytes = kCardDataBytes + kCardManualBytes;
-constexpr auto kResourceOffset = sizeof(GameSaveImage) * kSaveImageCount;
-
-// The save images and the text resources share the image buffer once the
-// image has been uploaded; both must stay inside it (#264).
-static_assert(kResourceOffset + sizeof(VS::Save::CardUiResources) <=
-              kImageBytes);
-static_assert(kTextBytes <= sizeof(VS::Save::CardUiResources));
 
 MenuAssetLoad liveLoad;
-VS::Content::DiscQueueSlot* liveRequest = nullptr;
+// The open screen's assets, and whether its image or text "request" is
+// pending: the assets are loaded whole when the screen allocates them, so a
+// request is complete as soon as it is made.
+std::optional<Content::SaveScreenAssets> liveAssets;
+bool liveRequestPending = false;
+// The store (or no store) whose assets last failed to load; its refusal is
+// logged once.
+std::optional<const Content::DataStore*> liveRefusedStore;
 
 const char* MisuseName(MenuAssetMisuse misuse) {
   switch (misuse) {
@@ -63,96 +53,88 @@ const char* MisuseName(MenuAssetMisuse misuse) {
     case MenuAssetMisuse::kNotStarted:
       return "step with no load";
     case MenuAssetMisuse::kReleaseWhileLoading:
-      return "release while a disc read targets the buffer";
+      return "release while a load is pending";
     case MenuAssetMisuse::kNotLoaded:
       return "release with nothing loaded";
     case MenuAssetMisuse::kAllocationRefused:
-      return "asset buffer refused; retrying on each step";
+      return "save-screen assets refused; retrying on each step";
   }
   return "unknown";
 }
 
-void Request(unsigned lba, unsigned size, void* target) {
-  VS::Content::DiscFile file;
-  file.lba = static_cast<int>(lba);
-  file.size = static_cast<int>(size);
-  liveRequest = VS::Content::AllocateLiveDiscRequest(&file);
-  if (liveRequest != nullptr) {
-    VS::Content::EnqueueLiveDiscRequest(liveRequest, target);
-  } else {
-    // #282: the queue was full; read the file without it.
-    liveRequest = VS::Content::CompleteLiveRefusedDiscRequest(&file, target);
+// The save-screen assets of the open data store, or none (logged once per
+// store) when it has none or they are invalid.
+std::optional<Content::SaveScreenAssets> LoadAssets() {
+  const Content::DataStore* const store = Content::DataStore::Get();
+  if (store == nullptr || store->Conversions() == nullptr) {
+    if (liveRefusedStore != store) {
+      VS::Core::Errorf("save.assets",
+                       "Save-screen assets: no open converted data store");
+      liveRefusedStore = store;
+    }
+    return std::nullopt;
   }
+  if (store == liveRefusedStore) return std::nullopt;
+  auto assets = Content::LoadSaveScreenAssets(store->Root(),
+                                              *store->Conversions());
+  if (!assets) {
+    VS::Core::Errorf("save.assets", "Save-screen assets: %s",
+                     assets.error().c_str());
+    liveRefusedStore = store;
+    return std::nullopt;
+  }
+  return std::move(*assets);
 }
 
 class LiveMenuAssets final : public MenuAssetHost {
  public:
   void ReserveTexturePages() override {
-    VS::Render::ReserveLiveTexturePageRange(kSaveTexturePage, kSaveImageCount,
+    VS::Render::ReserveLiveTexturePageRange(kSaveTexturePage, kSaveTexturePages,
                                             kSaveTextureOwner);
   }
   void RetireTexturePages() override {
-    VS::Render::RetireLiveTexturePageRange(kSaveTexturePage, kSaveImageCount,
+    VS::Render::RetireLiveTexturePageRange(kSaveTexturePage, kSaveTexturePages,
                                            kSaveTextureOwner);
   }
   bool AllocateAssets(MenuAssetOwner owner) override {
-    auto* const buffer = static_cast<char*>(
-        VS::Core::Memory::AllocateLiveFromLowEnd(kImageBytes));
-    // #301: a refused buffer derives no views.
-    if (buffer == nullptr) return false;
-    VS::Title::memoryCardUiResource = buffer;
-    VS::Save::MemoryCard::uiResources =
-        reinterpret_cast<VS::Save::CardUiResources*>(
-            VS::Title::memoryCardUiResource + kResourceOffset);
+    auto assets = LoadAssets();
+    // #301: refused assets derive no views.
+    if (!assets) return false;
+    liveRefusedStore.reset();
+    liveAssets = std::move(*assets);
     if (owner == MenuAssetOwner::kDataMenu) {
-      VS::Menu::Files::textTable =
-          VS::Save::MemoryCard::uiResources->text_table;
+      VS::Menu::Files::textTable = liveAssets->text.data();
     } else {
-      VS::Title::saveMenuText = VS::Save::MemoryCard::uiResources->text_table;
+      VS::Title::saveMenuText = liveAssets->text.data();
     }
-    VS::Title::saveFileSummaries =
-        VS::Save::MemoryCard::uiResources->file_headers;
-    VS::Title::cardDirectoryEntryBuffer =
-        &VS::Save::MemoryCard::uiResources->directory_entry;
+    // The PS1 card adapter's workspace starts empty with each screen.
+    ResetLiveCardWorkspace();
     return true;
   }
   void FreeAssets() override {
-    VS::Core::Memory::FreeLiveFromLowEnd(VS::Title::memoryCardUiResource);
-    VS::Title::memoryCardUiResource = nullptr;
-    VS::Save::MemoryCard::uiResources = nullptr;
-    // #300: every view AllocateAssets derived pointed into the freed block, so
-    // clear them all for the readers' null guards to refuse later reads.
+    liveAssets.reset();
+    liveRequestPending = false;
+    CloseLiveCardWorkspace();
+    // #300: no view may outlive the assets it points into.
     VS::Menu::Files::textTable = nullptr;
     VS::Title::saveMenuText = nullptr;
-    VS::Title::saveFileSummaries = nullptr;
-    VS::Title::cardDirectoryEntryBuffer = nullptr;
   }
-  void RequestImage() override {
-    Request(Locate("MENU/SPMCIMG.BIN").lba, kImageBytes,
-            VS::Title::memoryCardUiResource);
-  }
-  void RequestText() override {
-    Request(Locate("MENU/MCDATA.BIN").lba, kTextBytes,
-            VS::Save::MemoryCard::uiResources);
-  }
-  bool RequestLoaded() const override {
-    return liveRequest != nullptr &&
-           liveRequest->state == VS::Content::DiscRequestState::kLoaded;
-  }
-  void ReleaseRequest() override {
-    VS::Content::ReleaseLiveDiscRequest(liveRequest);
-    liveRequest = nullptr;
-  }
+  void RequestImage() override { liveRequestPending = liveAssets.has_value(); }
+  void RequestText() override { liveRequestPending = liveAssets.has_value(); }
+  bool RequestLoaded() const override { return liveRequestPending; }
+  void ReleaseRequest() override { liveRequestPending = false; }
   void UploadImage() override {
-    VS::Render::UploadLiveImageRectangle(PackedPair(kImageX, kImageY),
-                                         VS::Title::memoryCardUiResource,
-                                         PackedPair(kImageWidth, kImageHeight));
+    if (!liveAssets) return;
+    VS::Render::UploadLiveImageRectangle(
+        PackedPair(kImageX, kImageY), liveAssets->image.texels.data(),
+        PackedPair(static_cast<int>(liveAssets->image.width),
+                   static_cast<int>(liveAssets->image.height)));
   }
   void SetSoftResetEnabled(bool enabled) override {
     VS::Boot::SetSoftResetEnabledLive(enabled ? 1 : 0);
   }
   void ReportMisuse(MenuAssetMisuse misuse) override {
-    VS::Core::Errorf("save.assets", "Memory-card assets: %s (phase %d)",
+    VS::Core::Errorf("save.assets", "Save-screen assets: %s (phase %d)",
                      MisuseName(misuse), static_cast<int>(liveLoad.phase));
   }
 };
@@ -179,4 +161,8 @@ void ReleaseLiveTitleResources() {
 }
 
 MenuAssetPhase LiveMenuAssetPhase() { return liveLoad.phase; }
+
+const Content::SaveScreenAssets* LiveSaveScreenAssets() {
+  return liveAssets ? &*liveAssets : nullptr;
+}
 }  // namespace VS::Save::MemoryCard

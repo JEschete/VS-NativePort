@@ -3450,8 +3450,8 @@ MENU/ITEMHELP.BIN,27580,"menu image, text or table",,,,pending,unconverted,"conv
 MENU/ITEMNAME.BIN,12288,"menu image, text or table",,,,pending,unconverted,"partial catalog.items.definitions (item-csv; item identities only: one definition a named 24-byte row; display names stay read from the file, unused rows and material names listed in the import provenance); converts under #498, #499, #500"
 MENU/MAINMENU.PRG,36217,program overlay data,,,,pending,unconverted,"converts under #500, #502"
 MENU/MAPBG.BIN,77312,"menu image, text or table",,,,pending,unconverted,"converts under #498, #499, #500"
-MENU/MCDATA.BIN,3040,"menu image, text or table",,,,pending,unconverted,"converts under #498, #499, #500"
-MENU/MCMAN.BIN,3014,"menu image, text or table",,,,pending,unconverted,"partial text.ui.save (save-text-json; MCMAN entries 36/37 only; 25 native-owned status messages); shared native text catalog; source importers account for byte coverage; converts under #498, #499, #500"
+MENU/MCDATA.BIN,3040,"menu image, text or table",Extract::DecodeSaveScreen,save-screen,textures/ui/save-file-icons.png;textures/ui/save-file-icons.image.json;textures/ui/save-file-icons.palettes.png;textures/ui/save-location-palettes.png;textures/ui/save-location-palettes.image.json,pass,converted,"image.ui.save-location-palettes: The location artwork's two 256-colour palettes, one per row: row 0 for artwork 0-31, row 1 for the others.; image.ui.save-file-icons: The seven 16x16 memory-card file icons, stacked; icon i draws with palette row i. Only the PS1 card adapter writes them."
+MENU/MCMAN.BIN,3014,"menu image, text or table",,,,pending,unconverted,"partial text.ui.save (save-text-json; MCMAN entries 36/37 only; 25 native-owned status messages); partial text.ui.save-screen (save-screen; MCMAN entries 0-40, the screen messages; the location names (entries 41-136) and padding preserved offline only); shared native text catalog; source importers account for byte coverage; converts under #498, #499, #500"
 MENU/MENU0.PRG,16913,program overlay data,,,,pending,unconverted,"converts under #500, #502"
 MENU/MENU1.PRG,7494,program overlay data,,,,pending,unconverted,"converts under #500, #502"
 MENU/MENU12.BIN,2448,"menu image, text or table",,,,pending,unconverted,"converts under #498, #499, #500"
@@ -3472,7 +3472,7 @@ MENU/MENUF.PRG,29176,program overlay data,,,,pending,unconverted,"converts under
 MENU/OPMCIMG1.BIN,8192,"menu image, text or table",,,,pending,unconverted,"converts under #498, #499, #500"
 MENU/OPMCIMG2.BIN,8192,"menu image, text or table",,,,pending,unconverted,"converts under #498, #499, #500"
 MENU/SHIELD.SYD,504,combination recipes,Extract::DecodeSydRecipes,syd-recipe-csv,catalogs/menu/combination-shield-results.csv;catalogs/menu/combination-shield-results.schema.json;catalogs/menu/combination-shield-pairs.csv;catalogs/menu/combination-shield-pairs.schema.json;catalogs/menu/combination-shield-materials.csv;catalogs/menu/combination-shield-materials.schema.json,pass,converted,catalog.menu.combination-shield
-MENU/SPMCIMG.BIN,114688,"menu image, text or table",,,,pending,unconverted,"converts under #498, #499, #500"
+MENU/SPMCIMG.BIN,114688,"menu image, text or table",Extract::DecodeSaveScreen,save-screen,textures/ui/save-screen.png;textures/ui/save-screen.image.json;textures/ui/save-screen.stp.png,pass,converted,"image.ui.save-screen: The save screens' 224x256 halfword rectangle, uploaded at VRAM (800, 256): 8-bit artwork pages from x 832 and the 4-bit frame, cursor, caution and placeholder images, kept as the words the upload writes."
 MOV/TITLE.STR,22970368,movie,FFmpeg psxstr + mdec,str-mkv,disc/MOV/TITLE.STR.mkv,pass,converted,movie.title; extracted in mkv form
 MUSIC/MUSIC000.DAT,3624,music sequence,,,,pending,unconverted,converts under #501
 MUSIC/MUSIC001.DAT,12384,music sequence,,,,pending,unconverted,converts under #501

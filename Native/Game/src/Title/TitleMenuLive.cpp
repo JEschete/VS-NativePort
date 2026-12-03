@@ -377,11 +377,12 @@ class LiveHost final : public Host {
   }
   void ShowSavePrompt() override {
     if (VS::Title::saveMenuText == nullptr) {
-      Warn("title save prompt refused: MCMAN.BIN is not loaded");
+      Warn("title save prompt refused: save-screen text is not loaded");
       return;
     }
     VS::Title::memoryCardMessage = reinterpret_cast<char*>(
-        VS::Title::saveMenuText + mcman_text::offset::kSavePrompt);
+        VS::Title::saveMenuText +
+        VS::Title::saveMenuText[mcman_text::index::kSavePrompt]);
   }
   int UpdateClearSaveReminder(int init) override {
     return Menu::Files::UpdateLiveClearSaveReminder(init);

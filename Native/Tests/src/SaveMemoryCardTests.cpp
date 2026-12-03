@@ -26,10 +26,10 @@
 #include "Input/ControllerLiveState.hpp"
 #include "Input/Settings.hpp"
 #include "Legacy/Psx.hpp"
-#include "Save/MemoryCard/CardResources.hpp"
 #include "Save/MemoryCard/GameFiles.hpp"
 #include "Save/MemoryCard/GameFilesLive.hpp"
 #include "Save/MemoryCard/SaveImage.hpp"
+#include "Save/MenuAssetsLive.hpp"
 #include "Save/Snapshot.hpp"
 #include "Save/SnapshotLive.hpp"
 #include "State/Ashley.hpp"
@@ -922,17 +922,15 @@ TEST_CASE("The newest and the current save slot come from the summaries",
 
 TEST_CASE("The live slot lookups read the published summaries and settings",
           "[save][save-memory-card]") {
-  Restore summaries_global{VS::Title::saveFileSummaries};
   Restore settings_global{VS::Input::settings};
   const Summaries table = SlotTable();
-  std::array<VS::Save::CardFileInfoRecord, Files::kSlotCount> records{};
-  std::memcpy(records.data(), table.data(), table.size());
+  Files::ResetLiveCardWorkspace();
+  std::memcpy(Files::LiveCardSummary(0), table.data(), table.size());
   const auto settings = SettingsFor(kCurrentSlot);
   std::memcpy(&VS::Input::settings, settings.data(), settings.size());
-  VS::Title::saveFileSummaries = records.data();
   CHECK(Files::NewestLiveSaveSlot() == 3);
   CHECK(Files::FindLiveMatchingSaveSlot() == 4);
-  VS::Title::saveFileSummaries = nullptr;
+  Files::CloseLiveCardWorkspace();
   CHECK(Files::NewestLiveSaveSlot() == 0);
   CHECK(Files::FindLiveMatchingSaveSlot() == 0);
 }
@@ -1706,10 +1704,6 @@ std::vector<std::string> CaptureLog(bool with_stats) {
   log.emplace_back("entrance");
   return log;
 }
-
-std::span<std::byte> IncomingOf(std::vector<char>& workspace) {
-  return std::as_writable_bytes(std::span{workspace}).subspan(kImageBytes);
-}
 }  // namespace
 
 TEST_CASE("The entry door takes Ashley's tile, surface, facing and flag",
@@ -1785,10 +1779,9 @@ TEST_CASE("Marking the snapshot valid sets only its pending flag",
 
 TEST_CASE("The live save check decodes the workspace's incoming image",
           "[save][save-memory-card]") {
-  Restore resource_global{VS::Title::memoryCardUiResource};
-  std::vector<char> workspace(2 * kImageBytes);
-  const std::span<std::byte> incoming = IncomingOf(workspace);
-  VS::Title::memoryCardUiResource = workspace.data();
+  Files::ResetLiveCardWorkspace();
+  const std::span<std::byte> incoming{Files::LiveCardWorkspaceImage(1),
+                                      kImageBytes};
   const Bytes image = SealedImage();
   std::ranges::copy(image, incoming.begin());
   CHECK(Files::ValidateAndApplyLiveLoadedSave(0) == 0);
@@ -1797,28 +1790,25 @@ TEST_CASE("The live save check decodes the workspace's incoming image",
   corrupt.at(kCorruptOffset) ^= std::byte{0x40};
   std::ranges::copy(corrupt, incoming.begin());
   CHECK(Files::ValidateAndApplyLiveLoadedSave(0) == 1);
-  VS::Title::memoryCardUiResource = nullptr;
+  Files::CloseLiveCardWorkspace();
+  CHECK(Files::LiveCardWorkspaceImage(1) == nullptr);
   CHECK(Files::ValidateAndApplyLiveLoadedSave(0) == 1);
 }
 
 TEST_CASE("Live packaging refuses a save without the save menu's icons",
           "[save][save-memory-card]") {
-  Restore resource_global{VS::Title::memoryCardUiResource};
-  Restore summaries_global{VS::Title::saveFileSummaries};
-  Restore icons_global{VS::Save::MemoryCard::uiResources};
   Restore settings_global{VS::Input::settings};
-  std::vector<char> workspace(2 * kImageBytes, '\x5A');
-  std::array<VS::Save::CardFileInfoRecord, Files::kSlotCount> records{};
-  VS::Title::memoryCardUiResource = workspace.data();
-  VS::Title::saveFileSummaries = records.data();
-  VS::Save::MemoryCard::uiResources = nullptr;
+  REQUIRE(Files::LiveSaveScreenAssets() == nullptr);
+  Files::ResetLiveCardWorkspace();
+  const std::span<std::byte> images{Files::LiveCardWorkspaceImage(0),
+                                    2 * kImageBytes};
+  std::ranges::fill(images, std::byte{0x5A});
   const VS::Input::Settings settings = VS::Input::settings;
   Files::PackageLiveGameSave(1);
   Files::PackageLiveClearSave(1);
-  CHECK(AllEqual(IncomingOf(workspace), std::byte{0x5A}));
-  CHECK(AllEqual(std::as_bytes(std::span{workspace}).first(kImageBytes),
-                 std::byte{0x5A}));
+  CHECK(AllEqual(images, std::byte{0x5A}));
   CHECK(std::memcmp(&settings, &VS::Input::settings, sizeof(settings)) == 0);
+  Files::CloseLiveCardWorkspace();
 }
 
 TEST_CASE("The snapshot routines are no longer resident module exports",

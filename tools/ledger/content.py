@@ -91,6 +91,13 @@ TEXT_SECTIONS = {
     "font.ui.save": ("TITLE/TITLE.PRG", "G02022 base English glyph metrics"),
     "image.ui.save-font": ("TITLE/TITLE.PRG", "G02022 13824 pixel bytes at 0x46B68 and 32 palette bytes at 0x54A68"),
 }
+# The save-screen converter's MCMAN.BIN output authors the screen messages only.
+SAVE_SCREEN_SECTIONS = {
+    "text.ui.save-screen": (
+        "MENU/MCMAN.BIN", "MCMAN entries 0-40, the screen messages; the location names (entries 41-136) and "
+        "padding preserved offline only",
+    ),
+}
 
 
 @dataclass(frozen=True)
@@ -158,6 +165,7 @@ DECODERS = {
     "ending-results-csv": "Extract::DecodeEndingResults",
     "credits-font-csv": "Extract::DecodeCreditsFont",
     "credits-timeline-json": "Extract::DecodeCreditsTimeline",
+    "save-screen": "Extract::DecodeSaveScreen",
     "bestiary-csv": "Extract::DecodeBestiary",
     "tim-png": "Content::DecodeTim",
     "far-layout-json": "Content::DecodeFar",
@@ -192,6 +200,10 @@ EVIDENCE = {
     ),
     "credits-timeline-json": ("Original credits timeline round trips its source bytes",
                               "Original credits timeline plays the byte script's frames and draws"),
+    "save-screen": (
+        "Save-screen sources decode and rebuild byte for byte",
+        "Live save image upload matches SPMCIMG.BIN byte for byte",
+    ),
     "bestiary-csv": ("Bestiary configured disc corpus reloads all records and descriptions exactly",),
     "tim-png": ("extracted TIM corpus converts without changing its source bytes",),
     "far-layout-json": ("Configured FAR corpus rebuilds exactly and loads through the live reader",),
@@ -327,6 +339,9 @@ def expected_rows(root: Path, evidence: Evidence) -> list[dict[str, str]]:
             if text_section is None:
                 raise SystemExit(f"{output['id']}: invalid section-only conversion registration")
             section = (text_section[0], output["id"], text_section[1])
+        elif output["converter"] == "save-screen" and output["id"] in SAVE_SCREEN_SECTIONS:
+            source, extent = SAVE_SCREEN_SECTIONS[output["id"]]
+            section = (source, output["id"], extent)
         if section:
             source, identity, extent = section
             if output["source"] != source or output["id"] != identity or output.get("alias_of"):

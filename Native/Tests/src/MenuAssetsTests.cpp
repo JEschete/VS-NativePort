@@ -3,15 +3,16 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
-#include <memory>
+#include <span>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
 
 #include "Boot/GameLoop.hpp"
-#include "Content/DiscQueue.hpp"
-#include "Core/Memory/HeapLive.hpp"
+#include "Content/DataStore.hpp"
+#include "Content/SaveScreenAssets.hpp"
 #include "Legacy/Psx.hpp"
 #include "Menu/FilesLiveState.hpp"
 #include "Menu/Framework/Framework.hpp"
@@ -19,10 +20,10 @@
 #include "Menu/Framework/FrameworkLiveState.hpp"
 #include "Menu/MenuSessionRestore.hpp"
 #include "Render/TexturePagesLive.hpp"
-#include "Save/MemoryCard/CardResources.hpp"
+#include "Save/MemoryCard/GameFilesLive.hpp"
+#include "Save/MemoryCard/SaveImage.hpp"
 #include "Save/MenuAssets.hpp"
 #include "Save/MenuAssetsLive.hpp"
-#include "Title/SaveCard.hpp"
 #include "Title/SaveFiles.hpp"
 
 using VS::Legacy::LoadImage;
@@ -286,6 +287,7 @@ TEST_CASE("Title release after a refused asset buffer frees nothing",
 
 namespace {
 using VS::Save::MemoryCard::LiveMenuAssetPhase;
+using VS::Save::MemoryCard::LiveSaveScreenAssets;
 
 // The save image's VRAM rectangle (MenuAssetsLive.cpp UploadImage).
 constexpr std::int16_t kImageX = 800;
@@ -293,26 +295,16 @@ constexpr std::int16_t kImageY = 256;
 constexpr std::int16_t kImageWidth = 224;
 constexpr std::int16_t kImageHeight = 256;
 constexpr int kImagePixels = kImageWidth * kImageHeight;
-// Room for the 114,688-byte save image and its heap block bookkeeping.
-constexpr std::size_t kArenaBytes = std::size_t{16} * 8192;
 
-struct alignas(16) LiveArena {
-  std::array<std::byte, kArenaBytes> bytes{};
-};
-
-// Swaps in a test heap, an idle disc queue and freshly initialized texture
-// pages, and restores them, the soft-reset flag, the asset views and the save
+// Opens the converted Native\data store and freshly initializes the texture
+// pages, and restores them, the soft-reset flag, the text views and the save
 // image's VRAM afterwards.
 class LiveAssetFixture {
  public:
-  LiveAssetFixture() : heap_(arena_->bytes) {
+  LiveAssetFixture() {
+    const auto opened = VS::Content::DataStore::OpenShared("Native\\data");
+    if (!opened) SKIP("Converted Native/data is unavailable: " << opened.error());
     VS::Render::InitializeLiveTexturePages();
-    std::memcpy(saved_slots_.data(), VS::Content::discRequestSlots.data(),
-                sizeof VS::Content::discRequestSlots);
-    std::memset(VS::Content::discRequestSlots.data(), 0,
-                sizeof VS::Content::discRequestSlots);
-    VS::Content::discRequestCounts = VS::Content::DiscRequestCounts{};
-    VS::Content::discDriveState.state = VS::Content::DiscDriveState::kIdle;
     setRECT(&image_, kImageX, kImageY, kImageWidth, kImageHeight);
     StoreImage(&image_, reinterpret_cast<std::uint32_t*>(saved_vram_.data()));
   }
@@ -321,203 +313,176 @@ class LiveAssetFixture {
     LoadImage(&image_, reinterpret_cast<std::uint32_t*>(saved_vram_.data()));
     VS::Menu::Files::textTable = saved_menu_text_;
     VS::Title::saveMenuText = saved_title_text_;
-    VS::Title::saveFileSummaries = saved_summaries_;
-    VS::Title::cardDirectoryEntryBuffer = saved_directory_;
     VS::Boot::isSoftResetEnabled = saved_soft_reset_;
-    std::memcpy(VS::Content::discRequestSlots.data(), saved_slots_.data(),
-                sizeof VS::Content::discRequestSlots);
-    VS::Content::discRequestCounts = saved_counts_;
-    VS::Content::discDriveState = saved_drive_;
   }
   LiveAssetFixture(const LiveAssetFixture&) = delete;
   LiveAssetFixture& operator=(const LiveAssetFixture&) = delete;
   LiveAssetFixture(LiveAssetFixture&&) = delete;
   LiveAssetFixture& operator=(LiveAssetFixture&&) = delete;
 
+  // The save image as it is in VRAM.
+  [[nodiscard]] std::vector<std::uint16_t> Vram() const {
+    std::vector<std::uint16_t> pixels(std::size_t{kImagePixels});
+    RECT image = image_;
+    StoreImage(&image, reinterpret_cast<std::uint32_t*>(pixels.data()));
+    return pixels;
+  }
+
  private:
-  std::unique_ptr<LiveArena> arena_ = std::make_unique<LiveArena>();
-  VS::Core::Memory::ScopedLiveGameHeap heap_;
   VS::Render::TexturePageTable saved_pages_ = VS::Render::LiveTexturePages();
-  std::array<VS::Content::DiscQueueSlot, 32> saved_slots_{};
-  VS::Content::DiscRequestCounts saved_counts_ = VS::Content::discRequestCounts;
-  VS::Content::DiscDrive saved_drive_ = VS::Content::discDriveState;
   int saved_soft_reset_ = VS::Boot::isSoftResetEnabled;
   std::uint16_t* saved_menu_text_ = VS::Menu::Files::textTable;
   std::uint16_t* saved_title_text_ = VS::Title::saveMenuText;
-  VS::Save::CardFileInfoRecord* saved_summaries_ = VS::Title::saveFileSummaries;
-  VS::Legacy::DIRENTRY* saved_directory_ = VS::Title::cardDirectoryEntryBuffer;
   RECT image_{};
   std::vector<std::uint16_t> saved_vram_ =
       std::vector<std::uint16_t>(std::size_t{kImagePixels});
 };
 
-// Marks the one request the load queued as read.
-void CompletePendingRead() {
-  const auto end = std::end(VS::Content::discRequestSlots);
-  const auto pending =
-      std::find_if(std::begin(VS::Content::discRequestSlots), end,
-                   [](const VS::Content::DiscQueueSlot& slot) {
-                     return slot.state != VS::Content::DiscRequestState::kFree;
-                   });
-  REQUIRE(pending != end);
-  pending->state = VS::Content::DiscRequestState::kLoaded;
-}
-
-// Runs a live load through the image read, leaving the text read to queue.
-void LoadLiveImage(int (*step)(int)) {
+// Runs a live load: the image and text requests complete as they are made,
+// so the load is ready on the third step.
+void LoadLive(int (*step)(int)) {
   REQUIRE(LiveMenuAssetPhase() == MenuAssetPhase::kIdle);
   REQUIRE(step(1) == 0);
-  CompletePendingRead();
+  REQUIRE(LiveMenuAssetPhase() == MenuAssetPhase::kLoadingImage);
   REQUIRE(step(0) == 0);
   REQUIRE(LiveMenuAssetPhase() == MenuAssetPhase::kQueueText);
-}
-
-// Runs a live load from the queued text read until ready; the summary and
-// directory views then point into the loaded block.
-void LoadLiveText(int (*step)(int)) {
-  REQUIRE(step(0) == 0);
-  REQUIRE(LiveMenuAssetPhase() == MenuAssetPhase::kLoadingText);
-  CompletePendingRead();
   REQUIRE(step(0) == 1);
   REQUIRE(LiveMenuAssetPhase() == MenuAssetPhase::kReady);
-  REQUIRE(VS::Save::MemoryCard::uiResources != nullptr);
-  REQUIRE(VS::Title::saveFileSummaries ==
-          VS::Save::MemoryCard::uiResources->file_headers);
-  REQUIRE(VS::Title::cardDirectoryEntryBuffer ==
-          &VS::Save::MemoryCard::uiResources->directory_entry);
+  REQUIRE(LiveSaveScreenAssets() != nullptr);
+  REQUIRE(VS::Save::MemoryCard::LiveCardSummary(0) != nullptr);
 }
 
-// Runs a live load through the image and text reads.
-void LoadLive(int (*step)(int)) {
-  LoadLiveImage(step);
-  LoadLiveText(step);
-}
-
-// The asset views a refused buffer must leave unchanged (#301).
+// The asset views a refused load must leave unchanged (#301).
 struct AssetViews {
-  char* image = VS::Title::memoryCardUiResource;
-  VS::Save::CardUiResources* resources = VS::Save::MemoryCard::uiResources;
   std::uint16_t* menu_text = VS::Menu::Files::textTable;
   std::uint16_t* title_text = VS::Title::saveMenuText;
-  VS::Save::CardFileInfoRecord* summaries = VS::Title::saveFileSummaries;
-  VS::Legacy::DIRENTRY* directory = VS::Title::cardDirectoryEntryBuffer;
+  const VS::Content::SaveScreenAssets* assets = LiveSaveScreenAssets();
+  VS::Save::CardFileInfoRecord* summary =
+      VS::Save::MemoryCard::LiveCardSummary(0);
 
   bool operator==(const AssetViews&) const = default;
 };
 
-// Holds the low end of the test heap so the 114,688-byte image buffer is
-// refused until released.
-class HeapBlocker {
- public:
-  HeapBlocker()
-      : block_(VS::Core::Memory::AllocateLiveFromLowEnd(kBlockerBytes)) {
-    REQUIRE(block_ != nullptr);
-  }
-  ~HeapBlocker() { Release(); }
-  HeapBlocker(const HeapBlocker&) = delete;
-  HeapBlocker& operator=(const HeapBlocker&) = delete;
-  HeapBlocker(HeapBlocker&&) = delete;
-  HeapBlocker& operator=(HeapBlocker&&) = delete;
-
-  void Release() {
-    if (block_ == nullptr) return;
-    VS::Core::Memory::FreeLiveFromLowEnd(block_);
-    block_ = nullptr;
-  }
-
- private:
-  static constexpr std::size_t kBlockerBytes = std::size_t{32} * 1024;
-  void* block_;
-};
-
-bool AnyReadQueued() {
-  return std::any_of(std::begin(VS::Content::discRequestSlots),
-                     std::end(VS::Content::discRequestSlots),
-                     [](const VS::Content::DiscQueueSlot& slot) {
-                       return slot.state !=
-                              VS::Content::DiscRequestState::kFree;
-                     });
-}
-
-// #300: no view the load derived may outlive the freed block.
+// #300: no view the load derived may outlive the assets.
 void CheckViewsCleared() {
   CHECK(LiveMenuAssetPhase() == MenuAssetPhase::kIdle);
-  CHECK(VS::Title::memoryCardUiResource == nullptr);
-  CHECK(VS::Save::MemoryCard::uiResources == nullptr);
+  CHECK(LiveSaveScreenAssets() == nullptr);
   CHECK(VS::Menu::Files::textTable == nullptr);
   CHECK(VS::Title::saveMenuText == nullptr);
-  CHECK(VS::Title::saveFileSummaries == nullptr);
-  CHECK(VS::Title::cardDirectoryEntryBuffer == nullptr);
+  CHECK(VS::Save::MemoryCard::LiveCardSummary(0) == nullptr);
+  CHECK(VS::Save::MemoryCard::LiveCardWorkspaceImage(0) == nullptr);
+}
+
+bool AllZero(std::span<const std::byte> bytes) {
+  return std::ranges::all_of(bytes, [](std::byte b) { return b == std::byte{}; });
+}
+
+std::vector<std::byte> SourceBytes(std::string_view path) {
+  const auto* store = VS::Content::DataStore::Get();
+  REQUIRE(store != nullptr);
+  const auto* entry = store->Find(path);
+  REQUIRE(entry != nullptr);
+  const auto bytes = store->ReadAll(*entry);
+  REQUIRE(bytes.has_value());
+  const auto view = std::as_bytes(std::span{*bytes});
+  return {view.begin(), view.end()};
 }
 }  // namespace
 
-TEST_CASE("Live data-menu asset release clears every view into the block",
-          "[menu-assets]") {
+TEST_CASE("Live data-menu asset release clears every view into the assets",
+          "[menu-assets][save-screen]") {
   const LiveAssetFixture fixture;
   const auto refused_pages = VS::Render::RefusedLiveTexturePageRequestCount();
   LoadLive(&VS::Save::MemoryCard::StepLiveMenuResources);
-  CHECK(VS::Menu::Files::textTable ==
-        VS::Save::MemoryCard::uiResources->text_table);
+  CHECK(VS::Menu::Files::textTable == LiveSaveScreenAssets()->text.data());
   VS::Save::MemoryCard::ReleaseLiveMenuResources();
   CheckViewsCleared();
   CHECK(VS::Render::RefusedLiveTexturePageRequestCount() == refused_pages);
 }
 
-TEST_CASE("Live title asset release clears every view into the block",
-          "[menu-assets]") {
+TEST_CASE("Live title asset release clears every view into the assets",
+          "[menu-assets][save-screen]") {
   const LiveAssetFixture fixture;
   LoadLive(&VS::Save::MemoryCard::StepLiveTitleResources);
-  CHECK(VS::Title::saveMenuText ==
-        VS::Save::MemoryCard::uiResources->text_table);
+  CHECK(VS::Title::saveMenuText == LiveSaveScreenAssets()->text.data());
   VS::Save::MemoryCard::ReleaseLiveTitleResources();
   CheckViewsCleared();
 }
 
-TEST_CASE("Live refused asset buffer derives no views and queues no read",
-          "[menu-assets]") {
+TEST_CASE("Live save image upload matches SPMCIMG.BIN byte for byte",
+          "[menu-assets][save-screen]") {
   const LiveAssetFixture fixture;
-  const HeapBlocker blocker;
+  const std::vector<std::byte> original = SourceBytes("MENU/SPMCIMG.BIN");
+  REQUIRE(original.size() == std::size_t{kImagePixels} * 2);
+  LoadLive(&VS::Save::MemoryCard::StepLiveTitleResources);
+  const std::vector<std::uint16_t> vram = fixture.Vram();
+  CHECK(std::ranges::equal(std::as_bytes(std::span{vram}), original));
+  VS::Save::MemoryCard::ReleaseLiveTitleResources();
+}
+
+TEST_CASE("Repeated live save-screen opens leave no stale state",
+          "[menu-assets][save-screen]") {
+  const LiveAssetFixture fixture;
+  for (int round = 0; round < 3; ++round) {
+    INFO("round " << round);
+    const bool title = round % 2 != 0;
+    const auto step = title ? &VS::Save::MemoryCard::StepLiveTitleResources
+                            : &VS::Save::MemoryCard::StepLiveMenuResources;
+    LoadLive(step);
+    // The card adapter's workspace starts empty with each screen.
+    auto* summary = VS::Save::MemoryCard::LiveCardSummary(2);
+    REQUIRE(summary != nullptr);
+    CHECK(AllZero(std::as_bytes(std::span{summary, 1})));
+    CHECK(AllZero(std::span{VS::Save::MemoryCard::LiveCardWorkspaceImage(0),
+                            std::size_t{0x2000}}));
+    std::memset(summary, 0x5A, sizeof *summary);
+    std::memset(VS::Save::MemoryCard::LiveCardWorkspaceImage(0), 0x5A, 0x2000);
+    CHECK((title ? VS::Title::saveMenuText : VS::Menu::Files::textTable) ==
+          LiveSaveScreenAssets()->text.data());
+    CHECK((title ? VS::Menu::Files::textTable : VS::Title::saveMenuText) ==
+          nullptr);
+    if (title) {
+      VS::Save::MemoryCard::ReleaseLiveTitleResources();
+    } else {
+      VS::Save::MemoryCard::ReleaseLiveMenuResources();
+    }
+    CheckViewsCleared();
+  }
+}
+
+TEST_CASE("Live asset load without a converted store derives no views",
+          "[menu-assets][save-screen]") {
+  const LiveAssetFixture fixture;
+  VS::Content::DataStore::ScopedOverride no_store;
+  REQUIRE(VS::Content::DataStore::Get() == nullptr);
   const AssetViews before;
-  const auto refused = VS::Core::Memory::RefusedLiveHeapRequestCount();
   REQUIRE(VS::Save::MemoryCard::StepLiveMenuResources(1) == 0);
   REQUIRE(VS::Save::MemoryCard::StepLiveMenuResources(0) == 0);
   CHECK(LiveMenuAssetPhase() == MenuAssetPhase::kAllocating);
-  CHECK(VS::Core::Memory::RefusedLiveHeapRequestCount() == refused + 2);
   const AssetViews after;
   CHECK(after == before);
-  CHECK_FALSE(AnyReadQueued());
   VS::Save::MemoryCard::ReleaseLiveMenuResources();
   CHECK(LiveMenuAssetPhase() == MenuAssetPhase::kIdle);
+  CHECK(AssetViews{} == before);
 }
 
-TEST_CASE("Live asset load retries a refused buffer once the heap has room",
-          "[menu-assets]") {
+TEST_CASE("Live asset load retries once a converted store is open",
+          "[menu-assets][save-screen]") {
   const LiveAssetFixture fixture;
-  HeapBlocker blocker;
   const auto refused_pages = VS::Render::RefusedLiveTexturePageRequestCount();
-  REQUIRE(VS::Save::MemoryCard::StepLiveMenuResources(1) == 0);
-  blocker.Release();
+  {
+    VS::Content::DataStore::ScopedOverride no_store;
+    REQUIRE(VS::Save::MemoryCard::StepLiveMenuResources(1) == 0);
+    REQUIRE(LiveMenuAssetPhase() == MenuAssetPhase::kAllocating);
+  }
   REQUIRE(VS::Save::MemoryCard::StepLiveMenuResources(0) == 0);
   REQUIRE(LiveMenuAssetPhase() == MenuAssetPhase::kLoadingImage);
-  CompletePendingRead();
   REQUIRE(VS::Save::MemoryCard::StepLiveMenuResources(0) == 0);
-  LoadLiveText(&VS::Save::MemoryCard::StepLiveMenuResources);
+  REQUIRE(VS::Save::MemoryCard::StepLiveMenuResources(0) == 1);
+  CHECK(LiveSaveScreenAssets() != nullptr);
   VS::Save::MemoryCard::ReleaseLiveMenuResources();
   CheckViewsCleared();
   CHECK(VS::Render::RefusedLiveTexturePageRequestCount() == refused_pages);
-}
-
-TEST_CASE("Live release after a refused asset buffer leaves views alone",
-          "[menu-assets]") {
-  const LiveAssetFixture fixture;
-  const HeapBlocker blocker;
-  const AssetViews before;
-  REQUIRE(VS::Save::MemoryCard::StepLiveTitleResources(1) == 0);
-  VS::Save::MemoryCard::ReleaseLiveTitleResources();
-  CHECK(LiveMenuAssetPhase() == MenuAssetPhase::kIdle);
-  const AssetViews after;
-  CHECK(after == before);
-  CHECK_FALSE(AnyReadQueued());
 }
 
 namespace {

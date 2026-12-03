@@ -43,30 +43,31 @@ inline constexpr std::size_t kGameOverImageHalfwords = std::size_t{24} * 128;
 // _containerStrings (MENU7.PRG container string table) in halfwords.
 inline constexpr std::size_t kContainerStringHalfwords = 895;
 
-// VS::Content::text::mcman_bin offsets (halfwords into the table) and
-// indices.
-inline constexpr std::uint16_t kTextChecking = 196;
-inline constexpr std::uint16_t kTextInsertError = 227;
-inline constexpr std::uint16_t kTextSaveFailed = 258;
-inline constexpr std::uint16_t kTextLoadFailed = 286;
-inline constexpr std::uint16_t kTextSelectFile = 315;
-inline constexpr std::uint16_t kTextFileCorrupt = 341;
-inline constexpr std::uint16_t kTextSaving = 379;
-inline constexpr std::uint16_t kTextLoading = 403;
-inline constexpr std::uint16_t kTextSaved = 428;
-inline constexpr std::uint16_t kTextLoaded = 434;
-inline constexpr std::uint16_t kTextInUse = 441;
-inline constexpr std::uint16_t kTextEmpty = 453;
-inline constexpr std::uint16_t kTextNew = 464;
-inline constexpr std::uint16_t kTextRemoved = 478;
-inline constexpr std::uint16_t kTextFormatPrompt = 596;
-inline constexpr std::uint16_t kTextFormatting = 628;
-inline constexpr std::uint16_t kTextFormatFailed = 672;
-inline constexpr std::uint16_t kTextFormatCancelled = 686;
-inline constexpr std::uint16_t kTextOverwritePrompt = 728;
-inline constexpr std::uint16_t kTextNoData = 738;
-inline constexpr std::uint16_t kTextCardFull = 753;
-inline constexpr std::uint16_t kTextSaveDisabled = 836;
+// Entries of the save-screen text table (VS::Content::text::mcman_bin::index;
+// Content/SaveScreenAssets.hpp): each names its message by index, so an
+// authored message of another length moves no constant.
+inline constexpr std::uint16_t kTextChecking = 7;
+inline constexpr std::uint16_t kTextInsertError = 8;
+inline constexpr std::uint16_t kTextSaveFailed = 10;
+inline constexpr std::uint16_t kTextLoadFailed = 11;
+inline constexpr std::uint16_t kTextSelectFile = 12;
+inline constexpr std::uint16_t kTextFileCorrupt = 13;
+inline constexpr std::uint16_t kTextSaving = 14;
+inline constexpr std::uint16_t kTextLoading = 15;
+inline constexpr std::uint16_t kTextSaved = 16;
+inline constexpr std::uint16_t kTextLoaded = 17;
+inline constexpr std::uint16_t kTextInUse = 18;
+inline constexpr std::uint16_t kTextEmpty = 19;
+inline constexpr std::uint16_t kTextNew = 20;
+inline constexpr std::uint16_t kTextRemoved = 21;
+inline constexpr std::uint16_t kTextFormatPrompt = 25;
+inline constexpr std::uint16_t kTextFormatting = 28;
+inline constexpr std::uint16_t kTextFormatFailed = 30;
+inline constexpr std::uint16_t kTextFormatCancelled = 31;
+inline constexpr std::uint16_t kTextOverwritePrompt = 33;
+inline constexpr std::uint16_t kTextNoData = 34;
+inline constexpr std::uint16_t kTextCardFull = 35;
+inline constexpr std::uint16_t kTextSaveDisabled = 40;
 inline constexpr std::size_t kIndexAccessing0 = 22;
 inline constexpr std::size_t kIndexYesOption = 26;
 inline constexpr std::size_t kIndexYesIndent = 36;
@@ -137,7 +138,7 @@ static_assert(std::is_trivially_copyable_v<Element>);
 static_assert(offsetof(Element, target) == layout::kElementTargetOffset);
 static_assert(offsetof(Element, text) == layout::kElementTextOffset);
 
-// What the slot boxes read of VS::Title::saveFileSummaries[slot].
+// What the slot boxes read of the card adapter's summary of a slot.
 struct SlotSummary {
   std::uint32_t status = kSlotUnavailable;
   std::int8_t hours = 0;
@@ -153,7 +154,7 @@ struct SlotSummary {
   std::uint8_t map_completion = 0;
 };
 
-// VS::Title::transferProgress* and VS::Title::saveTransferErrorOffset.
+// VS::Title::transferProgress* and the card adapter's transfer error offset.
 struct TransferProgress {
   std::uint16_t position = 0;
   std::uint16_t previous = 0;
@@ -244,9 +245,9 @@ struct State {
   bool container_data_empty = false;
   std::uint8_t backup_main_setting = 0;
   std::uint8_t screen_fade = 0;
-  // MENU7's _memoryCardMessage is held as a table offset; cursor, unsaved,
+  // MENU7's _memoryCardMessage is held as a table entry; cursor, unsaved,
   // progress and transfer values are owned with the screen as well.
-  std::optional<std::uint16_t> memory_card_message_offset;
+  std::optional<std::uint16_t> memory_card_message_entry;
   std::int32_t cursor_position = 0;
   std::uint8_t data_not_saved = 0;
   std::int32_t file_progress_counter = 0;
@@ -290,12 +291,12 @@ class CardHost {
  public:
   virtual ~CardHost() = default;
   virtual void Refuse(std::string_view what) = 0;
-  // MCMAN.BIN's table: halfword offsets, then the strings. Empty before the
-  // menu resources load.
+  // The save-screen text table: each entry's halfword offset, then the
+  // strings. Empty before the screen's assets load.
   [[nodiscard]] virtual std::span<const std::uint16_t> TextTable() = 0;
   // _memoryCardMessage (VS::Title::memoryCardMessage on the title screen): the
-  // table's text at `offset`, or none.
-  virtual void SetCardMessage(std::optional<std::uint16_t> offset) = 0;
+  // table's text of `entry`, or none.
+  virtual void SetCardMessage(std::optional<std::uint16_t> entry) = 0;
   // _memcardEventHandler: starts the port's check, or polls with 0.
   virtual int AdvanceCardReadiness(int port) = 0;
   virtual int ScanSaveDirectory(int port) = 0;
@@ -323,8 +324,7 @@ class Host : public Render::ImmediatePacketTarget, public CardHost {
   virtual void DrawCompactText(std::string_view text,
                                std::uint32_t position) = 0;
   [[nodiscard]] virtual std::uint32_t InterfaceRandomBits() = 0;
-  // VS::Save::MemoryCard::uiResources->location_palettes[index] (256
-  // colours).
+  // The save-screen assets' location palette `index` (256 colours).
   [[nodiscard]] virtual std::span<const std::uint16_t> LocationPalette(
       int index) = 0;
   virtual void SetDisplayMask(bool shown) = 0;
@@ -339,7 +339,7 @@ class Host : public Render::ImmediatePacketTarget, public CardHost {
 
   // _containerStrings.
   [[nodiscard]] virtual std::span<const std::uint16_t> ContainerStrings() = 0;
-  [[nodiscard]] virtual bool CardMessageIs(std::uint16_t offset) = 0;
+  [[nodiscard]] virtual bool CardMessageIs(std::uint16_t entry) = 0;
   // _memoryCardMessage's text, or empty for none.
   [[nodiscard]] virtual std::span<const std::uint8_t> CardMessage() = 0;
 
@@ -353,14 +353,14 @@ class Host : public Render::ImmediatePacketTarget, public CardHost {
   [[nodiscard]] virtual TransferProgress Transfer() = 0;
   virtual void SetTransferTarget(std::uint16_t target) = 0;
 
-  // VS::Title::saveFileSummaries.
+  // The card adapter's slot summaries (GameFilesLive.hpp).
   [[nodiscard]] virtual SlotSummary Summary(int slot) = 0;
   virtual void ZeroSummary(int slot) = 0;
   virtual void SetSummaryStatus(int slot, std::uint32_t status) = 0;
   // The slot's summary copied from the save workspace's fourth 0x80-byte
   // record (_spmcimg + 0x180) and decoded.
   virtual void LoadWrittenSummary(int slot) = 0;
-  // VS::Title::cardDirectoryEntries.
+  // The card adapter's published directory.
   virtual void ClearCardDirectory() = 0;
   [[nodiscard]] virtual int NewestSaveSlot() = 0;
   virtual int CreateSaveFile(int port, int file) = 0;
@@ -403,8 +403,8 @@ class Host : public Render::ImmediatePacketTarget, public CardHost {
   [[nodiscard]] virtual int BackgroundFadeStep() = 0;
   virtual void InitInformationBox(Framework::InformationHeader header) = 0;
   virtual void SetInformationBoxState(int state) = 0;
-  // vs_mainmenu_setMessage with the text table's text at `offset`.
-  virtual void SetInformationMessage(std::uint16_t offset) = 0;
+  // vs_mainmenu_setMessage with the text table's text of `entry`.
+  virtual void SetInformationMessage(std::uint16_t entry) = 0;
   // The framework State's save location and the room's save point.
   [[nodiscard]] virtual int CurrentSavePointId() = 0;
   [[nodiscard]] virtual int SaveLocationId() = 0;

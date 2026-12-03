@@ -165,6 +165,9 @@
     <ClCompile Include="src\ResultImages.cpp">
       <Filter>src</Filter>
     </ClCompile>
+    <ClCompile Include="src\SaveScreenAssets.cpp">
+      <Filter>src</Filter>
+    </ClCompile>
     <ClCompile Include="src\SeqEventForms.cpp">
       <Filter>src</Filter>
     </ClCompile>
@@ -376,6 +379,9 @@
       <Filter>include\Content</Filter>
     </ClInclude>
     <ClInclude Include="include\Content\ResultImages.hpp">
+      <Filter>include\Content</Filter>
+    </ClInclude>
+    <ClInclude Include="include\Content\SaveScreenAssets.hpp">
       <Filter>include\Content</Filter>
     </ClInclude>
     <ClInclude Include="include\Content\SeqEventForms.hpp">

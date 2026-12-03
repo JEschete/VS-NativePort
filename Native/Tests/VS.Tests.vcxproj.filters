@@ -1131,6 +1131,9 @@
     <ClCompile Include="src\SaveMemoryCardTests.cpp">
       <Filter>src</Filter>
     </ClCompile>
+    <ClCompile Include="src\SaveScreenAssetsTests.cpp">
+      <Filter>src</Filter>
+    </ClCompile>
     <ClCompile Include="src\SaveStoreTests.cpp">
       <Filter>src</Filter>
     </ClCompile>
@@ -1759,6 +1762,9 @@
       <Filter>..\Tools\Extract\src</Filter>
     </ClCompile>
     <ClCompile Include="..\Tools\Extract\src\CreditsTimelineConversion.cpp">
+      <Filter>..\Tools\Extract\src</Filter>
+    </ClCompile>
+    <ClCompile Include="..\Tools\Extract\src\SaveScreenConversion.cpp">
       <Filter>..\Tools\Extract\src</Filter>
     </ClCompile>
     <ClCompile Include="..\Tools\Extract\src\SaveTextConversion.cpp">

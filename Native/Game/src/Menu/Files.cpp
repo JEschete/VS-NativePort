@@ -737,14 +737,14 @@ void DrawSlot(Context& ctx, const Element& element) {
   const int text_x = element.x + kTextIndent;
   const int text_y = element.y + kSlotStatusTextDrop;
   if (summary.status == kSlotUnavailable) {
-    DrawText(host, ctx.state.text_arrow, TableText(host, kTextInUse), text_x,
+    DrawText(host, ctx.state.text_arrow, IndexedText(host, kTextInUse), text_x,
              text_y, kInUseClut);
   } else if (summary.status == kSlotAvailable) {
     if (ctx.state.is_saving) {
-      DrawText(host, ctx.state.text_arrow, TableText(host, kTextNew), text_x,
+      DrawText(host, ctx.state.text_arrow, IndexedText(host, kTextNew), text_x,
                text_y, 0);
     } else {
-      DrawText(host, ctx.state.text_arrow, TableText(host, kTextEmpty), text_x,
+      DrawText(host, ctx.state.text_arrow, IndexedText(host, kTextEmpty), text_x,
                text_y, kInUseClut);
     }
   } else {
@@ -966,12 +966,16 @@ std::optional<int> CheckSearchedPort(CardHost& host, SaveSearch& search,
 int StepSaveSearch(CardHost& host, SaveSearch& search, Host* menu) {
   const int real_port = search.step >> 1;
   if ((search.step & 1) == 0) {
-    const std::optional<std::uint16_t> offset = IndexedOffset(
-        host, kIndexAccessing0 + static_cast<std::size_t>(real_port));
-    if (menu != nullptr && offset) {
-      menu->SetInformationMessage(*offset);
+    const std::size_t index =
+        kIndexAccessing0 + static_cast<std::size_t>(real_port);
+    const std::optional<std::uint16_t> entry =
+        IndexedOffset(host, index)
+            ? std::optional(static_cast<std::uint16_t>(index))
+            : std::nullopt;
+    if (menu != nullptr && entry) {
+      menu->SetInformationMessage(*entry);
     }
-    host.SetCardMessage(offset);
+    host.SetCardMessage(entry);
     host.AdvanceCardReadiness(real_port + 1);
     ++search.step;
   } else {
@@ -2022,7 +2026,7 @@ void CreateDataRows(Context& ctx, std::uint8_t& step) {
   std::array<int, kDataRowCount> row_types{};
   for (std::size_t row = 0; row < kDataRowCount; ++row) {
     strings[row * 2] = IndexedText(host, row * 2);
-    strings[(row * 2) + 1] = TableText(host, kTextSaveDisabled);
+    strings[(row * 2) + 1] = IndexedText(host, kTextSaveDisabled);
   }
   host.SetSaveLocationId(host.CurrentSavePointId());
   if (host.SaveLocationId() == 0 || host.Flags().save_disabled != 0) {

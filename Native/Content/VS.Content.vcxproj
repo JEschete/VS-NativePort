@@ -99,6 +99,7 @@
     </ClCompile>
     <ClCompile Include="src\PFile.cpp" />
     <ClCompile Include="src\ResultImages.cpp" />
+    <ClCompile Include="src\SaveScreenAssets.cpp" />
     <ClCompile Include="src\SeqEventForms.cpp" />
     <ClCompile Include="src\SeqFile.cpp" />
     <ClCompile Include="src\ShpFile.cpp" />
@@ -177,6 +178,7 @@
     <ClInclude Include="include\Content\OverlayWorkspaceLive.hpp" />
     <ClInclude Include="include\Content\PFile.hpp" />
     <ClInclude Include="include\Content\ResultImages.hpp" />
+    <ClInclude Include="include\Content\SaveScreenAssets.hpp" />
     <ClInclude Include="include\Content\SeqEventForms.hpp" />
     <ClInclude Include="include\Content\SeqFile.hpp" />
     <ClInclude Include="include\Content\ShpFile.hpp" />

@@ -30,7 +30,6 @@
 #include "Render/Render.hpp"
 #include "Save/FileMenu.hpp"
 #include "Save/FileMenuLive.hpp"
-#include "Save/MemoryCard/CardResources.hpp"
 #include "Save/MemoryCard/SaveImage.hpp"
 #include "Save/MenuAssetsLive.hpp"
 #include "Save/NativeContainer.hpp"

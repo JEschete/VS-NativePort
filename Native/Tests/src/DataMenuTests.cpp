@@ -32,6 +32,7 @@
 #include "Render/Render.hpp"
 #include "Render/Text/CompactFont.hpp"
 #include "Render/UiPrimitives.hpp"
+#include "Save/MemoryCard/GameFilesLive.hpp"
 #include "Save/MemoryCard/SaveImage.hpp"
 #include "State/PlayTime.hpp"
 #include "Title/SaveFiles.hpp"
@@ -58,13 +59,12 @@ files::Context LiveFiles() {
 struct EmptySlotsFixture {
   decltype(VS::Input::buttonsPressed) saved_pressed = VS::Input::buttonsPressed;
   decltype(VS::Input::buttonRepeat) saved_repeat = VS::Input::buttonRepeat;
-  VS::Save::CardFileInfoRecord* saved_summaries = VS::Title::saveFileSummaries;
   std::uint16_t* saved_table = VS::Menu::Files::textTable;
   char* saved_message = VS::Menu::Files::memoryCardMessage;
   int saved_cursor = VS::Menu::Files::selectCursorXy;
   std::array<files::Element, files::kElementCount> saved_elements =
       files::LiveFilesState().elements;
-  std::array<VS::Save::CardFileInfoRecord, 5> summaries{};
+  static constexpr std::size_t kSummarySlots = 5;
   std::array<std::uint16_t, 2048> text{};
   std::array<std::uint32_t, 0x180> sfx_offsets{};
   std::array<std::uint16_t, 0x180> sfx_selectors{};
@@ -74,11 +74,11 @@ struct EmptySlotsFixture {
        .program_data = {}}};
 
   EmptySlotsFixture() {
-    for (auto& summary : summaries) {
-      summary.summary.base.slot_state =
+    VS::Save::MemoryCard::ResetLiveCardWorkspace();
+    for (int slot = 0; slot < static_cast<int>(kSummarySlots); ++slot) {
+      VS::Save::MemoryCard::LiveCardSummary(slot)->summary.base.slot_state =
           VS::Save::CardFileSlotStatus::kAvailable;
     }
-    VS::Title::saveFileSummaries = summaries.data();
     VS::Menu::Files::textTable = text.data();
     // Input feedback needs a bound bank, even when no sound programs exist.
     sfx_offsets.fill(UINT32_MAX);
@@ -88,7 +88,7 @@ struct EmptySlotsFixture {
 
   ~EmptySlotsFixture() {
     files::LiveFilesState().elements = saved_elements;
-    VS::Title::saveFileSummaries = saved_summaries;
+    VS::Save::MemoryCard::CloseLiveCardWorkspace();
     VS::Menu::Files::textTable = saved_table;
     VS::Menu::Files::memoryCardMessage = saved_message;
     VS::Menu::Files::selectCursorXy = saved_cursor;
@@ -98,7 +98,7 @@ struct EmptySlotsFixture {
 
   void CheckEmptySlotInput() const {
     files::Context context = LiveFiles();
-    for (size_t index = 0; index < summaries.size(); ++index) {
+    for (size_t index = 0; index < kSummarySlots; ++index) {
       VS::Input::buttonsPressed = VS::Input::Circle;
       CHECK(files::UpdateLoadFiles(context, 0) == 0);
       CHECK(VS::Menu::Files::selectCursorXy != 0);
@@ -272,7 +272,7 @@ TEST_CASE("Empty Load summaries remain unavailable and can be cancelled",
   files::Context context = LiveFiles();
   CHECK(files::UpdateLoadFiles(context, port) == 0);
   CHECK(files::UpdateLoadFiles(context, 0) == 0);
-  for (size_t index = 0; index < fixture.summaries.size(); ++index) {
+  for (size_t index = 0; index < EmptySlotsFixture::kSummarySlots; ++index) {
     CHECK(files::LiveFilesState().elements[index + 5].slot_unavailable != 0);
   }
   fixture.CheckEmptySlotInput();

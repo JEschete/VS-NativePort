@@ -409,6 +409,7 @@
     <ClCompile Include="src\RoomTriggerTests.cpp" />
     <ClCompile Include="src\RuntimeSnapshotTests.cpp" />
     <ClCompile Include="src\SaveMemoryCardTests.cpp" />
+    <ClCompile Include="src\SaveScreenAssetsTests.cpp" />
     <ClCompile Include="src\SaveStoreTests.cpp" />
     <ClCompile Include="src\ScaledFontLayoutTests.cpp" />
     <ClCompile Include="src\SceneCatalogTests.cpp" />
@@ -536,6 +537,7 @@
     <ClCompile Include="..\Tools\Extract\src\EndingResultsConversion.cpp" />
     <ClCompile Include="..\Tools\Extract\src\CreditsFontConversion.cpp" />
     <ClCompile Include="..\Tools\Extract\src\CreditsTimelineConversion.cpp" />
+    <ClCompile Include="..\Tools\Extract\src\SaveScreenConversion.cpp" />
     <ClCompile Include="..\Tools\Extract\src\SaveTextConversion.cpp" />
     <ClCompile Include="..\Tools\Extract\src\TextContribution.cpp" />
     <ClCompile Include="..\Tools\Extract\src\BestiaryConversion.cpp" />

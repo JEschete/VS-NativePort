@@ -43,6 +43,7 @@
 #include "Extract/LearningConversion.hpp"
 #include "Extract/MaterialConversion.hpp"
 #include "Extract/ModelAuthoring.hpp"
+#include "Extract/SaveScreenConversion.hpp"
 #include "Extract/SaveTextConversion.hpp"
 #include "Extract/ShpModelConversion.hpp"
 #include "Extract/StatusConversion.hpp"
@@ -87,6 +88,7 @@ int Usage() {
       "  VS.Extract backgrounds <datadir> [--force]\n"
       "  VS.Extract tables   <datadir> [--force]\n"
       "  VS.Extract text     <datadir> [--force]\n"
+      "  VS.Extract save-screen <datadir> [--force]\n"
       "  VS.Extract bestiary <datadir> [--force]\n"
       "  VS.Extract learning <datadir> [--force]\n"
       "  VS.Extract status <datadir> [--force]\n"
@@ -855,6 +857,10 @@ int ConvertExtracted(const Content::Disc& disc, const fs::path& out,
     VS::Core::LogError("extract", "{}", text.error());
     return 1;
   }
+  if (auto screen = Extract::ConvertSaveScreen(out, false); !screen) {
+    VS::Core::LogError("extract", "{}", screen.error());
+    return 1;
+  }
   return WithLabels(ConvertStreams(disc, out, ffmpeg), out);
 }
 
@@ -1014,6 +1020,14 @@ int Run(int argc, char** argv) {
     if (!force) return Usage();
     const auto result =
         Extract::ConvertDiscLearning(Platform::Utf8Path(argv[2]), *force);
+    if (!result) VS::Core::LogError("extract", "{}", result.error());
+    return result ? 0 : 1;
+  }
+  if (cmd == "save-screen") {
+    const auto force = ForceArgument(argc, argv);
+    if (!force) return Usage();
+    const auto result =
+        Extract::ConvertSaveScreen(Platform::Utf8Path(argv[2]), *force);
     if (!result) VS::Core::LogError("extract", "{}", result.error());
     return result ? 0 : 1;
   }

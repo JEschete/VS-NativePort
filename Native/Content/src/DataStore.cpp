@@ -34,6 +34,7 @@
 #include "Content/EtmFile.hpp"
 #include "Content/MovieEncoder.hpp"
 #include "Content/ResultImages.hpp"
+#include "Content/SaveScreenAssets.hpp"
 #include "Content/SourceStampCache.hpp"
 #include "Content/TextCatalogRegistration.hpp"
 #include "Content/WorkshopRecipes.hpp"
@@ -883,6 +884,27 @@ std::expected<void, std::string> DataStore::RequireConversions(
             RequireConvertedType(*this, *m_conversion_manifest_, hashes, type);
         !required) {
       return required;
+    }
+  }
+  // The save-screen converter's outputs each name one of its three sources
+  // (#62); MCMAN.BIN is also a save-text source, so they are checked by id.
+  if (Find(kSaveScreenImageSource) != nullptr &&
+      Find(kSaveScreenDataSource) != nullptr &&
+      Find(kSaveScreenTextSource) != nullptr) {
+    for (const auto id : {kSaveScreenImageId, kSaveLocationPalettesId,
+                          kSaveFileIconsId, kSaveScreenTextId}) {
+      const auto* output = m_conversion_manifest_->Find(id);
+      const auto* source = output == nullptr ? nullptr : Find(output->source);
+      if (source == nullptr || output->converter != kSaveScreenConverter.name) {
+        return std::unexpected(
+            std::string(id) +
+            ": missing save-screen assets; run VS.Extract save-screen <dir>");
+      }
+      if (auto required = RequireConvertedSource(*this, *m_conversion_manifest_,
+                                                 hashes, *source, *output);
+          !required) {
+        return required;
+      }
     }
   }
   // The text/font converter owns sections of two sources, not one container

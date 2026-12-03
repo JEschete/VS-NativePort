@@ -759,7 +759,7 @@ TEST_CASE("Data picker sessions own independent native resources",
 TEST_CASE("Data picker reset clears its owned card state", "[save-menu]") {
   MenuFixture fixture;
   VS::Menu::Files::State state;
-  state.memory_card_message_offset = 7;
+  state.memory_card_message_entry = 7;
   state.cursor_position = 18;
   state.data_not_saved = 1;
   state.file_progress_counter = 29;
@@ -768,7 +768,7 @@ TEST_CASE("Data picker reset clears its owned card state", "[save-menu]") {
   picker.files_state = &state;
   BeginDataPicker(picker);
 
-  CHECK_FALSE(state.memory_card_message_offset);
+  CHECK_FALSE(state.memory_card_message_entry);
   CHECK(state.cursor_position == 0);
   CHECK(state.data_not_saved == 0);
   CHECK(state.file_progress_counter == 0);

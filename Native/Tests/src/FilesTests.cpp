@@ -76,8 +76,8 @@ class FakeCard : public Base {
   }
   void Refuse(std::string_view what) override { refusals.emplace_back(what); }
   std::span<const std::uint16_t> TextTable() override { return table; }
-  void SetCardMessage(std::optional<std::uint16_t> offset) override {
-    card_messages.push_back(offset);
+  void SetCardMessage(std::optional<std::uint16_t> entry) override {
+    card_messages.push_back(entry);
   }
   int AdvanceCardReadiness(int port) override {
     if (port != 0) {
@@ -563,7 +563,11 @@ TEST_CASE("Files data save search shows each port it accesses",
     result = files::FindCurrentDataSaveStep(fixture.ctx, false);
   }
   CHECK(result == 20);
-  CHECK(fixture.host.info_messages == std::vector<std::uint16_t>{100, 110});
+  // The messages are table entries, whatever their offsets (#62).
+  constexpr auto kAccessing0 =
+      static_cast<std::uint16_t>(files::kIndexAccessing0);
+  CHECK(fixture.host.info_messages ==
+        std::vector<std::uint16_t>{kAccessing0, kAccessing0 + 1});
   CHECK(fixture.host.card_messages.size() == 2);
   CHECK(fixture.host.started_ports == std::vector{1, 2});
   CHECK(fixture.host.scanned_ports == std::vector{2});
@@ -575,7 +579,9 @@ TEST_CASE("Files title save search reports the slot, a timeout or nothing",
   fixture.host.events = {1};
   fixture.host.found_slot = 3;
   CHECK(fixture.Search() == 3);
-  CHECK(fixture.host.card_messages.back() == std::optional<std::uint16_t>{100});
+  CHECK(fixture.host.card_messages.back() ==
+        std::optional<std::uint16_t>{
+            static_cast<std::uint16_t>(files::kIndexAccessing0)});
   fixture.host.found_slot = 0;
   fixture.host.events = {0, 2, 2};
   CHECK(fixture.Search() == -2);
