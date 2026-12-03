@@ -354,10 +354,10 @@ struct DebugZoneJump {
   static constexpr int kStableTicks = 30;
   u64 from_tick = 0;
   VS::Field::DoorRecord door;
-  mutable int stable_ticks = 0;
-  mutable bool started = false;
+  int stable_ticks = 0;
+  bool started = false;
 
-  void Poll(u64 tick, const fs::path& report_dir) const {
+  void Poll(u64 tick, const fs::path& report_dir) {
     if (started || tick < from_tick) return;
     const auto state = Game::InspectGameplay();
     constexpr std::uint32_t kExploration = 1;
@@ -591,14 +591,14 @@ void LoadInputBindings(Input::InputSystem& input, const fs::path& path,
 // Advances one logical tick; returns whether it produced an image.
 bool RunLogicalTick(Game::GameApp& game, Input::InputSystem& input,
                     Platform::ProgressWatchdog& watchdog,
-                    const RunSettings& settings, Game::GameplayTrace* trace,
-                    PresentedFrame& frame) {
+                    const RunSettings& settings, DebugZoneJump* zone_jump,
+                    Game::GameplayTrace* trace, PresentedFrame& frame) {
   watchdog.Pulse(game.Ticks() + 1);
   const bool trace_frames = trace != nullptr && trace->FramesEnabled();
   BeginLogicalTick(game.Ticks() + 1, trace_frames);
   input.Inject(settings.script.MaskAt(game.Ticks() + 1));
-  if (settings.zone_jump) {
-    settings.zone_jump->Poll(game.Ticks() + 1, settings.capture.dir);
+  if (zone_jump != nullptr) {
+    zone_jump->Poll(game.Ticks() + 1, settings.capture.dir);
   }
   input.RequestRumble(game.Rumble());
   const auto& pad = input.Update();
@@ -680,6 +680,7 @@ int RunGame(const RunSettings& settings, Game::GameplayTrace* trace) {
   Core::FrameClock clock;
   double last = app.NowSeconds();
   PresentedFrame frame;
+  std::optional<DebugZoneJump> zone_jump = settings.zone_jump;
 
   const auto handle_event = [&input](const SDL_Event& event) {
     input.HandleEvent(event);
@@ -700,7 +701,8 @@ int RunGame(const RunSettings& settings, Game::GameplayTrace* trace) {
         running = false;
         break;
       }
-      shown = RunLogicalTick(game, input, watchdog, settings, trace, frame);
+      shown = RunLogicalTick(game, input, watchdog, settings,
+                             zone_jump ? &*zone_jump : nullptr, trace, frame);
     }
     if (ticks == 0) {
       shown = UpdatePresentedFrame(frame);
