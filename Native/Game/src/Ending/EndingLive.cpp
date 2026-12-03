@@ -672,6 +672,12 @@ void RunLiveClearResults(const ClearResults& results) {
 
 // ---- staff roll
 
+// The open data store's credits font metrics; null when none are loaded.
+const VS::Content::CreditsFont* LiveCreditsFont() {
+  const auto* store = VS::Content::DataStore::Get();
+  return store != nullptr ? store->CreditsFontMetrics() : nullptr;
+}
+
 class LiveCreditsHost final : public LiveDisplay<Credits::StaffRollHost> {
  public:
   explicit LiveCreditsHost(Credits::State& state) : state_(state) {}
@@ -757,8 +763,8 @@ class LiveCreditsHost final : public LiveDisplay<Credits::StaffRollHost> {
   [[nodiscard]] std::span<const std::uint8_t> Script() override {
     return VS::Ending::Credits::scriptBytes;
   }
-  [[nodiscard]] std::span<const std::uint8_t> GlyphWidths() override {
-    return VS::Ending::Credits::glyphWidths;
+  [[nodiscard]] const VS::Content::CreditsFont* Font() override {
+    return LiveCreditsFont();
   }
   [[nodiscard]] bool UpdateClearProgress() override {
     results_ = LiveCommitClearProgress();
@@ -844,6 +850,11 @@ std::optional<ClearResults> LiveRunStaffRoll() {
   std::ranges::copy(VS::Ending::Credits::illustrationHoldFrames,
                     state.illustration.hold_frames.begin());
   LiveCreditsHost host(state);
+  if (host.Font() == nullptr) {
+    VS::Core::LogError(kChannel,
+                       "Staff roll refused: no credits font metrics are "
+                       "loaded (run VS.Extract credits-font <datadir>)");
+  }
   const bool committed = Credits::RunStaffRoll(state, host);
   host.PublishState();
   if (!committed) return std::nullopt;

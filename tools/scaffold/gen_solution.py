@@ -101,6 +101,7 @@ PROJECTS = [
                 r"Tools\Extract\src\ActionCategoryConversion.cpp",
                 r"Tools\Extract\src\ActionConversion.cpp",
                 r"Tools\Extract\src\EndingResultsConversion.cpp",
+                r"Tools\Extract\src\CreditsFontConversion.cpp",
                 r"Tools\Extract\src\SaveTextConversion.cpp",
                 r"Tools\Extract\src\TextContribution.cpp",
                 r"Tools\Extract\src\BestiaryConversion.cpp",

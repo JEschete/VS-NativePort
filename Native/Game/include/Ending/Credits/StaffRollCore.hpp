@@ -7,13 +7,15 @@
 #include <span>
 
 #include "Audio/Stream.hpp"
+#include "Content/CreditsFontCatalog.hpp"
 #include "Ending/DisplayHost.hpp"
 
 // ENDING.PRG's staff roll: the scripted credits, the element renderers that
 // scroll its text and fade its illustrations, the illustration decoder and the
-// frame loop. The script, glyph widths, illustration hold times and the
-// illustration images stay module or disc data; the host lends them as spans
-// (EndingLive.cpp reads them from the module image).
+// frame loop. The font metrics are the typed credits font catalog the host
+// serves (Content/CreditsFontCatalog.hpp). The script, illustration hold times
+// and the illustration images stay module or disc data; the host lends them as
+// spans (EndingLive.cpp reads them from the module image).
 namespace VS::Ending::Credits {
 inline constexpr std::size_t kElementCount = 32;
 inline constexpr std::size_t kIllustrationCount = 16;
@@ -147,7 +149,8 @@ class StaffRollHost : public DisplayHost {
   [[nodiscard]] virtual std::span<const std::byte> IllustrationResource(
       std::size_t resource) = 0;
   [[nodiscard]] virtual std::span<const std::uint8_t> Script() = 0;
-  [[nodiscard]] virtual std::span<const std::uint8_t> GlyphWidths() = 0;
+  // The credits font metrics; null when there are none, which skips the roll.
+  [[nodiscard]] virtual const Content::CreditsFont* Font() = 0;
   // Commits the clear; false when it was refused and nothing was written.
   [[nodiscard]] virtual bool UpdateClearProgress() = 0;
   virtual void ShowClearResults() = 0;
@@ -166,9 +169,8 @@ void DrawScrollingTitleLogo(Element& element, const State& state,
 void ApplyRadialVertexFade(std::span<ShadedVertex, kQuadCorners> corners,
                            std::int16_t fade_step, bool fade_out);
 void DrawIllustration(Element& element, State& state, StaffRollHost& host);
-[[nodiscard]] std::int16_t MeasureTextWidth(
-    std::span<const std::uint8_t> text,
-    std::span<const std::uint8_t> glyph_widths);
+[[nodiscard]] std::int16_t MeasureTextWidth(std::span<const std::uint8_t> text,
+                                            const Content::CreditsFont& font);
 void DrawScrollingText(Element& element, const State& state,
                        StaffRollHost& host);
 void DrawScrollingCopyright(Element& element, const State& state,
@@ -179,7 +181,7 @@ void FadeOutBackground(Element& element, State& state);
 void FadeOutForSkip(Element& element, State& state, DisplayHost& host);
 // Plays the staff roll, then commits the clear and shows its results; false
 // when the commit was refused. Art that cannot be prepared skips the roll but
-// not the clear.
+// not the clear, as do missing font metrics.
 [[nodiscard]] bool RunStaffRoll(State& state, StaffRollHost& host);
 [[nodiscard]] DrawEnvironment ConfigureDrawEnvironment();
 void RunFrames(State& state, StaffRollHost& host);
