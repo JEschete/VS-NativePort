@@ -51,9 +51,6 @@ std::uint8_t VS::Title::isSaving;
 // decomp: _memoryCardMessage (_memoryCardMessage@src/TITLE/TITLE.PRG/22C.c)
 char* VS::Title::memoryCardMessage;
 
-// decomp: _saveFileInfo (_saveFileInfo@src/TITLE/TITLE.PRG/22C.c)
-VS::Save::CardFileInfoRecord* VS::Title::saveFileSummaries;
-
 // decomp: _saveMenuBg_clut (_saveMenuBg_clut@TITLE/TITLE.PRG)
 // contents: module image (ModuleData.cpp)
 VS::Title::SaveMenuBackgroundRecord VS::Title::saveMenuBackground;
@@ -63,9 +60,6 @@ std::uint8_t VS::Title::selectionCursorColor;
 
 // decomp: _selectCursorXy (_selectCursorXy@src/TITLE/TITLE.PRG/22C.c)
 std::int32_t VS::Title::selectionCursorPosition;
-
-// decomp: _spmcimg (_spmcimg@src/TITLE/TITLE.PRG/22C.c)
-char* VS::Title::memoryCardUiResource;
 
 // decomp: _textTable (_textTable@src/TITLE/TITLE.PRG/22C.c)
 std::uint16_t* VS::Title::saveMenuText;

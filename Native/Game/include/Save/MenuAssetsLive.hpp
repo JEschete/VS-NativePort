@@ -1,11 +1,12 @@
 #pragma once
 // Hand-maintained (tools/port/owned.csv).
 
+#include "Content/SaveScreenAssets.hpp"
 #include "Save/MenuAssets.hpp"
 
-// Binds the memory-card asset load to the disc queue, low-end heap, texture
-// pages and the title and Data-menu text tables. Both screens share the one
-// SPMCIMG.BIN buffer, so they share one load state.
+// Binds the save screens' asset load to the open data store's save-screen
+// assets (#62), the texture pages and the title and Data-menu text tables.
+// Both screens share the one image area, so they share one load state.
 namespace VS::Save::MemoryCard {
 // `init` nonzero begins the load; afterwards returns 1 once the assets are
 // loaded.
@@ -14,4 +15,6 @@ void ReleaseLiveMenuResources();
 int StepLiveTitleResources(int init);
 void ReleaseLiveTitleResources();
 [[nodiscard]] MenuAssetPhase LiveMenuAssetPhase();
+// The open screen's save-screen assets, or null while none are loaded.
+[[nodiscard]] const Content::SaveScreenAssets* LiveSaveScreenAssets();
 }  // namespace VS::Save::MemoryCard

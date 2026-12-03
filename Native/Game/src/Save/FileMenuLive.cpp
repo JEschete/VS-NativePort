@@ -111,7 +111,7 @@ void Status(FileMenuLiveResources& picker, FileMenuScreen screen,
   if (screen == FileMenuScreen::kTitle) {
     VS::Title::memoryCardMessage = nullptr;
   } else if (picker.files_state != nullptr) {
-    picker.files_state->memory_card_message_offset.reset();
+    picker.files_state->memory_card_message_entry.reset();
   } else {
     VS::Menu::Files::memoryCardMessage = nullptr;
   }

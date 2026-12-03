@@ -1,14 +1,15 @@
 // Hand-maintained (tools/port/owned.csv).
 // Live binding for the memory-card save cores (GameFiles.cpp): the libapi
 // card calls and libcard events, the card globals both save screens share,
-// the low-end save workspace, the prologue snapshot disc reads and the game
-// state a save carries.
+// the adapter's own save workspace, the prologue snapshot disc reads and the
+// game state a save carries.
 #include "Save/MemoryCard/GameFilesLive.hpp"
 
 #include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <expected>
 #include <iterator>
 #include <optional>
@@ -30,9 +31,9 @@
 #include "Legacy/Psx.hpp"
 #include "Menu/FilesLiveState.hpp"
 #include "Menu/Framework/FrameworkLiveState.hpp"
-#include "Save/MemoryCard/CardResources.hpp"
 #include "Save/MemoryCard/GameFiles.hpp"
 #include "Save/MemoryCard/SaveImage.hpp"
+#include "Save/MenuAssetsLive.hpp"
 #include "Save/SnapshotLive.hpp"
 #include "State/Ashley.hpp"
 #include "State/Location.hpp"
@@ -41,7 +42,6 @@
 #include "State/RoomCache.hpp"
 #include "State/RoomMemory.hpp"
 #include "State/StateFlags.hpp"
-#include "Title/SaveCard.hpp"
 #include "Title/SaveFiles.hpp"
 
 using VS::Content::disc::Locate;
@@ -52,16 +52,18 @@ namespace VS::Save::MemoryCard {
 namespace {
 constexpr const char* kDiagnosticChannel = "save.card";
 constexpr std::int32_t kCardCallFailed = -1;
-// Four events for each of the software and hardware groups.
-constexpr std::size_t kEventsPerGroup = 4;
-constexpr std::size_t kEventDescriptorCount = 2 * kEventsPerGroup;
 constexpr std::int32_t kFileIconCount = 7;
 constexpr std::size_t kMinimumChecksumBlocks = 2;
 constexpr int kEraseFailedMask = 0x80;
 constexpr int kKeepContainerRestriction = 0x400;
 constexpr int kLiveFailure = 1;
 constexpr int kCreateFailed = -1;
-constexpr std::size_t kWorkspaceBytes = 2 * kSaveImageBytes;
+// The workspace holds three save images: the outgoing image, the incoming
+// image and the one a write stashes.
+constexpr std::size_t kWorkspaceImages = 3;
+// The image being written carries the slot summary record its write leaves,
+// as the fourth 0x80-byte record (260.c:2471).
+constexpr std::size_t kWrittenSummaryOffset = 3 * kRecordBytes;
 
 // The save image (savedata_t) and the record and settings layouts the cores
 // address as bytes.
@@ -109,17 +111,14 @@ static_assert(offsetof(VS::State::RoomEnemyStates, next_slot) ==
               kRoomEnemyNextSlotOffset);
 static_assert(std::extent_v<decltype(VS::State::recentRoomEnemyStates)> ==
               kRoomStateSlotCount);
-static_assert(sizeof(VS::Save::CardUiResources::file_icon_palettes) ==
-              kFileIconCount * kIconPaletteBytes);
-static_assert(sizeof(VS::Save::CardUiResources::file_icon_bitmaps) ==
-              kFileIconCount * kIconBitmapBytes);
+static_assert(Content::kSaveFileIconCount == kFileIconCount);
+static_assert(Content::kSaveFileIconColors * sizeof(std::uint16_t) ==
+              kIconPaletteBytes);
+static_assert(Content::kSaveFileIconBitmapBytes == kIconBitmapBytes);
 static_assert(sizeof(DIRENTRY::name) == kDirectoryNameBytes);
-static_assert(std::extent_v<decltype(VS::Title::cardDirectoryEntries)> ==
-              kDirectoryCapacity);
-static_assert(std::extent_v<decltype(VS::Title::cardEventDescriptors)> ==
-              kEventDescriptorCount);
-// The workspace is the first two images of the save-screen image buffer.
-static_assert(kWorkspaceBytes <= Locate("MENU/SPMCIMG.BIN").size);
+static_assert(kWrittenSummaryOffset + kRecordBytes <= kSaveImageBytes);
+static_assert(offsetof(VS::Save::CardFileInfoRecord, summary) ==
+              sizeof(VS::Save::CardFileInfoRecord::key));
 static_assert(Locate("MENU/OPMCIMG1.BIN").size ==
               Locate("MENU/OPMCIMG2.BIN").size);
 static_assert(Locate("MENU/OPMCIMG1.BIN").size <= kSaveImageBytes);
@@ -191,29 +190,48 @@ const char* SaveErrorName(SaveImageError error) {
   return "unknown";
 }
 
-// The image being written and the image last read, at the start of the
-// save-screen image buffer.
+// The PS1 card adapter's own workspace (#62): the save images, the slot
+// summaries the last scan filled, the directory it published and the last
+// transfer's error offset. The save screens open it when their assets load
+// and close it when they free them; the native save store never uses it.
+struct LiveCardWorkspace {
+  alignas(std::max_align_t)
+      std::array<std::byte, kWorkspaceImages * kSaveImageBytes> images{};
+  std::array<VS::Save::CardFileInfoRecord, kSlotCount> summaries{};
+  CardDirectory directory{};
+  std::int8_t transfer_error_offset = 0;
+};
+LiveCardWorkspace liveWorkspace;
+bool liveWorkspaceOpen = false;
+
+std::optional<std::span<std::byte, kSaveImageBytes>> WorkspaceImage(
+    std::size_t index) {
+  if (!liveWorkspaceOpen || index >= kWorkspaceImages) {
+    return std::nullopt;
+  }
+  return std::span<std::byte, kSaveImageBytes>{
+      liveWorkspace.images.data() + (index * kSaveImageBytes),
+      kSaveImageBytes};
+}
+
+// The image being written and the image last read.
 std::optional<SaveWorkspace> LiveWorkspace() {
-  if (VS::Title::memoryCardUiResource == nullptr) {
+  const auto outgoing = WorkspaceImage(0);
+  const auto incoming = WorkspaceImage(1);
+  if (!outgoing || !incoming) {
     VS::Core::Errorf(kDiagnosticChannel, "Memory-card workspace is not loaded");
     return std::nullopt;
   }
-  const std::span<std::byte, kWorkspaceBytes> bytes{
-      reinterpret_cast<std::byte*>(VS::Title::memoryCardUiResource),
-      kWorkspaceBytes};
-  return SaveWorkspace{.outgoing = bytes.first<kSaveImageBytes>(),
-                       .incoming = bytes.last<kSaveImageBytes>()};
+  return SaveWorkspace{.outgoing = *outgoing, .incoming = *incoming};
 }
 
 std::optional<SummaryTable> LiveSummaries() {
-  if (VS::Title::saveFileSummaries == nullptr) {
+  if (!liveWorkspaceOpen) {
     VS::Core::Errorf(kDiagnosticChannel,
                      "Memory-card slot summaries are not loaded");
     return std::nullopt;
   }
-  return std::as_writable_bytes(
-      std::span<VS::Save::CardFileInfoRecord, kSlotCount>{
-          VS::Title::saveFileSummaries, kSlotCount});
+  return std::as_writable_bytes(std::span{liveWorkspace.summaries});
 }
 
 std::span<const std::byte, kSettingsBytes> LiveSettings() {
@@ -228,17 +246,8 @@ CardDirectoryEntry EntryOf(const DIRENTRY& entry) {
   return copy;
 }
 
-// The directory the last scan published in VS::Title::cardDirectoryEntries.
-CardDirectory PublishedDirectory() {
-  CardDirectory directory;
-  for (std::size_t index = 0; index < kDirectoryCapacity; ++index) {
-    if (const DIRENTRY* entry = VS::Title::cardDirectoryEntries[index];
-        entry != nullptr) {
-      directory.at(index) = EntryOf(*entry);
-    }
-  }
-  return directory;
-}
+// The directory the last scan published.
+CardDirectory PublishedDirectory() { return liveWorkspace.directory; }
 
 // _initSaveFileInfo's firstfile/nextfile targets. The original lists into
 // fifteen entries from _dirEntBuf, which holds one; these hold all fifteen.
@@ -311,14 +320,14 @@ class LiveCardHost final : public CardHost {
   }
 
  private:
-  // VS::Title::cardDirectoryEntries keeps what the calls returned, as
-  // _memcardFiles does.
+  // The directory keeps what the calls returned, as _memcardFiles does.
   static std::optional<CardDirectoryEntry> Publish(std::size_t index,
                                                    DIRENTRY* found) {
-    VS::Title::cardDirectoryEntries[index] = found;
     if (found == nullptr) {
+      liveWorkspace.directory.at(index).reset();
       return std::nullopt;
     }
+    liveWorkspace.directory.at(index) = EntryOf(*found);
     return EntryOf(*found);
   }
 };
@@ -390,26 +399,29 @@ class LiveSaveState final : public SaveStateHost {
     return VS::Core::NextLiveInterfaceRandomBits(bits);
   }
   std::span<const std::byte> FileIconPalette(std::int32_t index) override {
-    if (!HasIcon(index)) {
+    const Content::SaveScreenAssets* const assets = IconAssets(index);
+    if (assets == nullptr) {
       return {};
     }
     return std::as_bytes(
-        std::span{VS::Save::MemoryCard::uiResources->file_icon_palettes}
-            .subspan(static_cast<std::size_t>(index), 1));
+        std::span{assets->icon_palettes[static_cast<std::size_t>(index)]});
   }
   std::span<const std::byte> FileIconBitmap(std::int32_t index) override {
-    if (!HasIcon(index)) {
+    const Content::SaveScreenAssets* const assets = IconAssets(index);
+    if (assets == nullptr) {
       return {};
     }
-    return std::as_bytes(
-        std::span{VS::Save::MemoryCard::uiResources->file_icon_bitmaps}.subspan(
-            static_cast<std::size_t>(index), 1));
+    return std::span{assets->icon_bitmaps[static_cast<std::size_t>(index)]};
   }
 
  private:
-  static bool HasIcon(std::int32_t index) {
-    return VS::Save::MemoryCard::uiResources != nullptr && index >= 0 &&
-           index < kFileIconCount;
+  // The loaded save-screen assets, or null without them or for an icon
+  // outside them.
+  static const Content::SaveScreenAssets* IconAssets(std::int32_t index) {
+    if (index < 0 || index >= kFileIconCount) {
+      return nullptr;
+    }
+    return LiveSaveScreenAssets();
   }
 
   LiveKeystream keystream_;
@@ -483,16 +495,14 @@ TransferProgress LoadProgress() {
   return TransferProgress{.position = VS::Title::transferProgressPosition,
                           .previous = VS::Title::previousTransferProgress,
                           .target = VS::Title::transferProgressTarget,
-                          .error_offset = static_cast<std::int8_t>(
-                              VS::Title::saveTransferErrorOffset)};
+                          .error_offset = liveWorkspace.transfer_error_offset};
 }
 
 void StoreProgress(const TransferProgress& progress) {
   VS::Title::transferProgressPosition = progress.position;
   VS::Title::previousTransferProgress = progress.previous;
   VS::Title::transferProgressTarget = progress.target;
-  VS::Title::saveTransferErrorOffset =
-      static_cast<std::uint8_t>(progress.error_offset);
+  liveWorkspace.transfer_error_offset = progress.error_offset;
 }
 
 void ReportPackageError(const std::expected<void, SaveImageError>& packaged) {
@@ -572,7 +582,7 @@ int DeleteLiveRedundantTemporaryFiles(int channel) {
 }
 
 int ScanLiveSaveDirectory(int port) {
-  std::ranges::fill(VS::Title::cardDirectoryEntries, nullptr);
+  liveWorkspace.directory = CardDirectory{};
   const auto summaries = LiveSummaries();
   if (!summaries.has_value()) {
     return kLiveFailure;
@@ -676,5 +686,58 @@ void PackageLiveClearSave(int target_file) {
   LiveSaveState state{LiveKeystream::kTitleCipher};
   ReportPackageError(
       PackageClearSave(state, *workspace, *summaries, target_file));
+}
+
+void ResetLiveCardWorkspace() {
+  // Opening the workspace clears the images and summaries a save screen
+  // starts from; the published directory and the last transfer's error
+  // offset carry over, as the original's globals did.
+  std::ranges::fill(liveWorkspace.images, std::byte{0});
+  liveWorkspace.summaries = {};
+  liveWorkspaceOpen = true;
+}
+
+void CloseLiveCardWorkspace() { liveWorkspaceOpen = false; }
+
+VS::Save::CardFileInfoRecord* LiveCardSummary(int slot) {
+  if (!liveWorkspaceOpen || slot < 0 || slot >= static_cast<int>(kSlotCount)) {
+    return nullptr;
+  }
+  return &liveWorkspace.summaries.at(static_cast<std::size_t>(slot));
+}
+
+std::byte* LiveCardWorkspaceImage(std::size_t index) {
+  const auto image = WorkspaceImage(index);
+  return image ? image->data() : nullptr;
+}
+
+bool MoveLiveSaveImage(std::size_t to, std::size_t from) {
+  const auto target = WorkspaceImage(to);
+  const auto source = WorkspaceImage(from);
+  if (!target || !source) {
+    return false;
+  }
+  if (to != from) {
+    std::ranges::copy(*source, target->begin());
+  }
+  return true;
+}
+
+bool LoadLiveWrittenSummary(int slot) {
+  VS::Save::CardFileInfoRecord* const record = LiveCardSummary(slot);
+  const auto written = WorkspaceImage(0);
+  if (record == nullptr || !written) {
+    return false;
+  }
+  std::memcpy(record, written->data() + kWrittenSummaryOffset, sizeof *record);
+  DecodeLiveSaveBytes(record->key, &record->summary.base.slot_state,
+                      sizeof *record - sizeof record->key);
+  return true;
+}
+
+void ClearLiveCardDirectory() { liveWorkspace.directory = CardDirectory{}; }
+
+std::int8_t LiveTransferErrorOffset() {
+  return liveWorkspace.transfer_error_offset;
 }
 }  // namespace VS::Save::MemoryCard

@@ -1519,9 +1519,6 @@
     <ClCompile Include="src\Title\NewGame.cpp">
       <AdditionalIncludeDirectories>$(VSCopiedCIncludes);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ClCompile>
-    <ClCompile Include="src\Title\SaveCard.cpp">
-      <AdditionalIncludeDirectories>$(VSCopiedCIncludes);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
-    </ClCompile>
     <ClCompile Include="src\Title\SaveFiles.cpp">
       <AdditionalIncludeDirectories>$(VSCopiedCIncludes);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ClCompile>
@@ -1776,7 +1773,6 @@
     <ClInclude Include="src\State\Timers.hpp" />
     <ClInclude Include="src\Title\Credits.hpp" />
     <ClInclude Include="src\Title\NewGame.hpp" />
-    <ClInclude Include="src\Title\SaveCard.hpp" />
     <ClInclude Include="src\Title\SaveFiles.hpp" />
     <ClInclude Include="src\Title\TitleMenuLiveState.hpp" />
     <ClInclude Include="src\Title\TitleScreen.hpp" />
@@ -2338,7 +2334,6 @@
     <ClInclude Include="include\Menu\TextBoxUpdateLive.hpp" />
     <ClInclude Include="include\Save\FileMenu.hpp" />
     <ClInclude Include="include\Save\FileMenuLive.hpp" />
-    <ClInclude Include="include\Save\MemoryCard\CardResources.hpp" />
     <ClInclude Include="include\Save\MemoryCard\GameFilesLive.hpp" />
     <ClInclude Include="include\Save\MemoryCard\SaveImage.hpp" />
     <ClInclude Include="include\Save\MenuAssets.hpp" />

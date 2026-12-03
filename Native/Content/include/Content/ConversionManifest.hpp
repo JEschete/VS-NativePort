@@ -59,6 +59,11 @@ inline constexpr std::array kActionCatalogConverters{
 inline constexpr std::array kEndingResultsCatalogConverters{
     ConverterVersion{.name = "ending-results-csv", .version = 1},
 };
+// The save screens' images and messages (SaveScreenAssets.hpp), required
+// once the disc holds their sources.
+inline constexpr std::array kSaveScreenConverters{
+    ConverterVersion{.name = "save-screen", .version = 1},
+};
 
 // The converters whose outputs this build reads, at the oldest version it
 // accepts; a manifest without them is refused with instructions.

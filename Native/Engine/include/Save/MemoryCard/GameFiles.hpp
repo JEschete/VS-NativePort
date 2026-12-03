@@ -40,9 +40,9 @@ inline constexpr std::uint32_t kFirstInUseSlotState = 3;
 
 using SaveImage = std::span<std::byte, kSaveImageBytes>;
 using ConstSaveImage = std::span<const std::byte, kSaveImageBytes>;
-// VS::Title::saveFileSummaries: one 0x80-byte summary record per slot, laid out
-// as the image's bytes 0x180..0x1FF (key, slot state, generation, signature,
-// statistics, block checksums).
+// The card adapter's slot summaries: one 0x80-byte summary record per slot,
+// laid out as the image's bytes 0x180..0x1FF (key, slot state, generation,
+// signature, statistics, block checksums).
 using SummaryTable = std::span<std::byte, kSlotCount * kRecordBytes>;
 using ConstSummaryTable = std::span<const std::byte, kSlotCount * kRecordBytes>;
 // A NUL-terminated memory-card path such as "bu00:BASLUS-01040VAG1".

@@ -6,10 +6,6 @@
 
 #include "Menu/Files.hpp"
 
-namespace VS::Save {
-struct CardFileInfoRecord;
-}  // namespace VS::Save
-
 namespace VS::Title {
 inline constexpr std::size_t kSaveFontRows = 220;
 inline constexpr std::size_t kSaveAtlasRowBytes = 128;
@@ -87,16 +83,12 @@ extern std::uint16_t transferProgressTarget;
 extern std::uint8_t isSaving;
 // decomp: _memoryCardMessage (_memoryCardMessage@src/TITLE/TITLE.PRG/22C.c)
 extern char* memoryCardMessage;
-// decomp: _saveFileInfo (_saveFileInfo@src/TITLE/TITLE.PRG/22C.c)
-extern Save::CardFileInfoRecord* saveFileSummaries;
 // decomp: _saveMenuBg_clut (_saveMenuBg_clut@TITLE/TITLE.PRG)
 extern SaveMenuBackgroundRecord saveMenuBackground;
 // decomp: _selectCursorColor (_selectCursorColor@src/TITLE/TITLE.PRG/22C.c)
 extern std::uint8_t selectionCursorColor;
 // decomp: _selectCursorXy (_selectCursorXy@src/TITLE/TITLE.PRG/22C.c)
 extern std::int32_t selectionCursorPosition;
-// decomp: _spmcimg (_spmcimg@src/TITLE/TITLE.PRG/22C.c)
-extern char* memoryCardUiResource;
 // decomp: _textTable (_textTable@src/TITLE/TITLE.PRG/22C.c)
 extern std::uint16_t* saveMenuText;
 }  // namespace VS::Title

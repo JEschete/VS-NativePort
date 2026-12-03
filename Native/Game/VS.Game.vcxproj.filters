@@ -3105,12 +3105,6 @@
     <ClInclude Include="src\Title\NewGame.hpp">
       <Filter>src\Title</Filter>
     </ClInclude>
-    <ClCompile Include="src\Title\SaveCard.cpp">
-      <Filter>src\Title</Filter>
-    </ClCompile>
-    <ClInclude Include="src\Title\SaveCard.hpp">
-      <Filter>src\Title</Filter>
-    </ClInclude>
     <ClCompile Include="src\Title\SaveFiles.cpp">
       <Filter>src\Title</Filter>
     </ClCompile>
@@ -4805,9 +4799,6 @@
     </ClInclude>
     <ClInclude Include="include\Save\FileMenuLive.hpp">
       <Filter>include\Save</Filter>
-    </ClInclude>
-    <ClInclude Include="include\Save\MemoryCard\CardResources.hpp">
-      <Filter>include\Save\MemoryCard</Filter>
     </ClInclude>
     <ClInclude Include="include\Save\MemoryCard\GameFilesLive.hpp">
       <Filter>include\Save\MemoryCard</Filter>

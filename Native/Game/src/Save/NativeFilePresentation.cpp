@@ -25,7 +25,7 @@
 #include "Menu/FilesLiveState.hpp"
 #include "Render/UiPackets.hpp"
 #include "Render/UiPacketsLive.hpp"
-#include "Save/MemoryCard/CardResources.hpp"
+#include "Save/MenuAssetsLive.hpp"
 #include "Save/NativeFileText.hpp"
 #include "Title/SaveFiles.hpp"
 
@@ -379,10 +379,18 @@ class Frontend {
   FileState* state_;
 };
 
-std::span<const char> OriginalText(std::size_t offset) {
-  const auto& table = VS::Save::MemoryCard::uiResources->text_table;
+// The save-screen text table's message of `entry` (#62: the loaded
+// save-screen assets, StringTables.hpp mcman_bin::index).
+std::span<const char> OriginalText(std::size_t entry) {
+  const VS::Content::SaveScreenAssets* const assets =
+      VS::Save::MemoryCard::LiveSaveScreenAssets();
+  if (assets == nullptr || entry >= VS::Content::kSaveScreenTableEntries) {
+    return {};
+  }
+  const auto& table = assets->text;
+  const std::size_t offset = table[entry];
   if (offset >= std::size(table)) return {};
-  return {reinterpret_cast<const char*>(table + offset),
+  return {reinterpret_cast<const char*>(table.data() + offset),
           (std::size(table) - offset) * sizeof(table[0])};
 }
 
@@ -428,7 +436,10 @@ void Artwork(const Frontend& frontend, int artwork, int y, bool selected) {
   const unsigned palette =
       artwork >= 0 && artwork < kFirstPaletteImages ? 0 : 1;
   VS::Render::UploadLiveImageRectangle(
-      palette_xy, VS::Save::MemoryCard::uiResources->location_palettes[palette],
+      palette_xy,
+      VS::Save::MemoryCard::LiveSaveScreenAssets()
+          ->location_palettes[palette]
+          .data(),
       kPaletteSize);
   const int dimming = (selected ? 0 : kSelectedBlend) << kDimmingShift;
   if (artwork < 0) {
@@ -518,8 +529,8 @@ void Card(const Frontend& frontend, const NativeFileScreen& screen,
   frontend.Panel({kCardLeft, y}, {kCardWidth, kCardHeight}, selected);
   if (file.status == FileStatus::kEmpty) {
     Artwork(frontend, screen.save ? kNewArtwork : kEmptyArtwork, y, selected);
-    frontend.Encoded(OriginalText(screen.save ? mcman_text::offset::kNew
-                                              : mcman_text::offset::kEmpty),
+    frontend.Encoded(OriginalText(screen.save ? mcman_text::index::kNew
+                                              : mcman_text::index::kEmpty),
                      AtRow(kEmptyText, y), screen.save ? 0 : kDimTextClut);
   } else if (file.status == FileStatus::kInvalid) {
     Artwork(frontend, kInvalidArtwork, y, selected);
@@ -614,8 +625,7 @@ void DrawNativeFileScreenImpl(const NativeFileScreen& screen,
   constexpr Point kOperationHeader{180, 34}, kLocalHeader{180, 50};
   constexpr Point kOperationText{186, 34}, kLocalText{186, 50};
   constexpr Extent kHeaderSize{140, 12};
-  if (VS::Title::memoryCardUiResource == nullptr ||
-      VS::Save::MemoryCard::uiResources == nullptr ||
+  if (VS::Save::MemoryCard::LiveSaveScreenAssets() == nullptr ||
       (screen.title ? VS::Title::saveMenuText : VS::Menu::Files::textTable) ==
           nullptr) {
     return;
@@ -624,8 +634,8 @@ void DrawNativeFileScreenImpl(const NativeFileScreen& screen,
   // F02756/F03623 _drawFileMenuElement: original gradient, 64x32 artwork,
   // NO.xx, label/digit sprites and HP/MP bars; no PS1 card-summary backend.
   frontend.Panel(kOperationHeader, kHeaderSize, false, true);
-  frontend.Encoded(OriginalText(screen.save ? mcman_text::offset::kSave
-                                            : mcman_text::offset::kLoad),
+  frontend.Encoded(OriginalText(screen.save ? mcman_text::index::kSave
+                                            : mcman_text::index::kLoad),
                    kOperationText);
   frontend.Panel(kLocalHeader, kHeaderSize, false, true);
   frontend.Ascii("LOCAL SAVES", kLocalText);

@@ -49,15 +49,14 @@
 #include "Render/UiPackets.hpp"
 #include "Render/UiPacketsLive.hpp"
 #include "Render/UiPrimitives.hpp"
+#include "Content/SaveScreenAssets.hpp"
 #include "Save/FileMenuLive.hpp"
-#include "Save/MemoryCard/CardResources.hpp"
 #include "Save/MemoryCard/GameFilesLive.hpp"
 #include "Save/MemoryCard/SaveImage.hpp"
 #include "Save/MenuAssetsLive.hpp"
 #include "Save/NativeMenu.hpp"
 #include "State/PlayTime.hpp"
 #include "State/StateFlags.hpp"
-#include "Title/SaveCard.hpp"
 #include "Title/SaveFiles.hpp"
 
 using VS::Content::disc::Locate;
@@ -97,29 +96,12 @@ static_assert(sizeof(containerStrings) ==
 static_assert(Locate("MENU/GAMEOVER.BIN").size >=
               kGameOverImageHalfwords * sizeof(std::uint16_t));
 
-// MCMAN.BIN's table (VS::Save::CardUiResources::text_table) in halfwords and
-// bytes.
-using TextTable = decltype(VS::Save::CardUiResources::text_table);
-using Palettes = decltype(VS::Save::CardUiResources::location_palettes);
-constexpr std::size_t kTextTableHalfwords = std::extent_v<TextTable>;
-constexpr std::size_t kTextTableBytes = sizeof(TextTable);
-static_assert(kTextTableBytes == kTextTableHalfwords * sizeof(std::uint16_t));
-constexpr std::size_t kLocationPalettes = std::extent_v<Palettes>;
-constexpr std::size_t kLocationPaletteColors = std::extent_v<Palettes, 1>;
-// _spmcimg's fourth 0x80-byte record (_rMemcpy(&_saveFileInfo[saveId],
-// _spmcimg + sizeof _saveFileInfo[saveId] * 3, ...), 260.c:2471).
-constexpr std::size_t kFileInfoRecordBytes = sizeof(Save::CardFileInfoRecord);
-constexpr std::size_t kWrittenSummaryOffset = kFileInfoRecordBytes * 3;
-// The workspace (_spmcimg) starts with three save images; the outgoing image
-// is kept in the third.
-constexpr std::size_t kSaveImageBytes = sizeof(VS::Save::GameSaveImage);
-constexpr std::size_t kWorkspaceImages = 3;
-static_assert(kSaveImageBytes * kWorkspaceImages <=
-              Locate("MENU/SPMCIMG.BIN").size);
-static_assert(kWrittenSummaryOffset + sizeof(VS::Save::CardFileInfoRecord) <=
-              kSaveImageBytes);
-static_assert(offsetof(VS::Save::CardFileInfoRecord, summary) ==
-              sizeof(VS::Save::CardFileInfoRecord::key));
+// The save screens' encoded text table (Content/SaveScreenAssets.hpp) in
+// halfwords and bytes, and its message entries.
+constexpr std::size_t kTextTableHalfwords = Content::kSaveScreenTextHalfwords;
+constexpr std::size_t kTextTableBytes =
+    kTextTableHalfwords * sizeof(std::uint16_t);
+constexpr std::size_t kTextTableEntries = Content::kSaveScreenTableEntries;
 // The packets the screens build fill the original's primBuf_t
 // (MENU7.PRG 260.c:150): a tag word and a 15-word packet union.
 constexpr std::size_t kImmediatePacketWords = 16;
@@ -234,28 +216,32 @@ void ClearBothBuffers() {
   return {};
 }
 
-// The table's text at `offset` as the message pointer, or null for none or
-// an offset the table does not hold.
-char* TableMessage(std::uint16_t* table, std::optional<std::uint16_t> offset,
+// The table's message of `entry` as the message pointer, or null for none or
+// an entry the table does not hold.
+char* TableMessage(std::uint16_t* table, std::optional<std::uint16_t> entry,
                    CardHost& host) {
-  if (!offset) {
+  if (!entry) {
     return nullptr;
   }
-  if (table == nullptr || *offset >= kTextTableHalfwords) {
+  if (table == nullptr || *entry >= kTextTableEntries ||
+      table[*entry] >= kTextTableHalfwords) {
     host.Refuse(std::format(
-        "memory-card message at halfword {} without its loaded table",
-        *offset));
+        "memory-card message entry {} without its loaded table", *entry));
     return nullptr;
   }
-  return reinterpret_cast<char*>(table + *offset);
+  return reinterpret_cast<char*>(table + table[*entry]);
+}
+
+// Whether `message` is the table's message of `entry`.
+bool IsTableMessage(const std::uint16_t* table, const char* message,
+                    std::uint16_t entry) {
+  return table != nullptr && entry < kTextTableEntries &&
+         table[entry] < kTextTableHalfwords &&
+         message == reinterpret_cast<const char*>(table + table[entry]);
 }
 
 VS::Save::CardFileInfoRecord* SummaryRecord(int slot) {
-  if (VS::Title::saveFileSummaries == nullptr || slot < 0 ||
-      slot >= static_cast<int>(kSaveSlots)) {
-    return nullptr;
-  }
-  return &VS::Title::saveFileSummaries[slot];
+  return VS::Save::MemoryCard::LiveCardSummary(slot);
 }
 
 Element* TitleElement(int id) {
@@ -328,12 +314,13 @@ class LiveGpuHost : public Host {
     return Core::NextLiveInterfaceRandomBits(kInterfaceRandomBits);
   }
   std::span<const std::uint16_t> LocationPalette(int index) override {
-    if (VS::Save::MemoryCard::uiResources == nullptr || index < 0 ||
-        index >= static_cast<int>(kLocationPalettes)) {
+    const Content::SaveScreenAssets* const assets =
+        VS::Save::MemoryCard::LiveSaveScreenAssets();
+    if (assets == nullptr || index < 0 ||
+        index >= static_cast<int>(assets->location_palettes.size())) {
       return {};
     }
-    return {VS::Save::MemoryCard::uiResources->location_palettes[index],
-            kLocationPaletteColors};
+    return assets->location_palettes[static_cast<std::size_t>(index)];
   }
   void SetDisplayMask(bool shown) override { SetDispMask(shown ? 1 : 0); }
   void LoadClutColors(std::span<const std::uint16_t> colors, int row,
@@ -370,11 +357,11 @@ class LiveCardHost : public LiveGpuHost {
   std::span<const std::uint16_t> TextTable() override {
     return TableSpan(textTable);
   }
-  void SetCardMessage(std::optional<std::uint16_t> offset) override {
-    char* const message = TableMessage(textTable, offset, *this);
+  void SetCardMessage(std::optional<std::uint16_t> entry) override {
+    char* const message = TableMessage(textTable, entry, *this);
     if (owned_state_ != nullptr) {
-      owned_state_->memory_card_message_offset =
-          message != nullptr ? offset : std::nullopt;
+      owned_state_->memory_card_message_entry =
+          message != nullptr ? entry : std::nullopt;
     } else {
       memoryCardMessage = message;
     }
@@ -392,20 +379,19 @@ class LiveCardHost : public LiveGpuHost {
   std::span<const std::uint16_t> ContainerStrings() override {
     return containerStrings;
   }
-  bool CardMessageIs(std::uint16_t offset) override {
+  bool CardMessageIs(std::uint16_t entry) override {
     if (owned_state_ != nullptr) {
-      return textTable != nullptr && offset < kTextTableHalfwords &&
-             owned_state_->memory_card_message_offset == offset;
+      return textTable != nullptr && entry < kTextTableEntries &&
+             owned_state_->memory_card_message_entry == entry;
     }
-    return textTable != nullptr && offset < kTextTableHalfwords &&
-           memoryCardMessage == reinterpret_cast<char*>(textTable + offset);
+    return IsTableMessage(textTable, memoryCardMessage, entry);
   }
   std::span<const std::uint8_t> CardMessage() override {
     char* message = memoryCardMessage;
     if (owned_state_ != nullptr) {
-      if (!owned_state_->memory_card_message_offset) return {};
+      if (!owned_state_->memory_card_message_entry) return {};
       message = TableMessage(textTable,
-                             owned_state_->memory_card_message_offset, *this);
+                             owned_state_->memory_card_message_entry, *this);
     }
     if (message == nullptr) {
       return {};
@@ -454,7 +440,8 @@ class LiveCardHost : public LiveGpuHost {
     return {.position = VS::Title::transferProgressPosition,
             .previous = VS::Title::previousTransferProgress,
             .target = VS::Title::transferProgressTarget,
-            .error_offset = VS::Title::saveTransferErrorOffset};
+            .error_offset = static_cast<std::uint8_t>(
+                VS::Save::MemoryCard::LiveTransferErrorOffset())};
   }
   void SetTransferTarget(std::uint16_t target) override {
     if (owned_state_ != nullptr) {
@@ -502,19 +489,12 @@ class LiveCardHost : public LiveGpuHost {
         static_cast<VS::Save::CardFileSlotStatus>(status);
   }
   void LoadWrittenSummary(int slot) override {
-    VS::Save::CardFileInfoRecord* const record = SummaryRecord(slot);
-    if (record == nullptr || VS::Title::memoryCardUiResource == nullptr) {
+    if (!VS::Save::MemoryCard::LoadLiveWrittenSummary(slot)) {
       Refuse("written save summary without the loaded save workspace");
-      return;
     }
-    std::memcpy(record, VS::Title::memoryCardUiResource + kWrittenSummaryOffset,
-                sizeof *record);
-    VS::Save::MemoryCard::DecodeLiveSaveBytes(
-        record->key, &record->summary.base.slot_state,
-        sizeof *record - sizeof record->key);
   }
   void ClearCardDirectory() override {
-    std::ranges::fill(VS::Title::cardDirectoryEntries, nullptr);
+    VS::Save::MemoryCard::ClearLiveCardDirectory();
   }
   int NewestSaveSlot() override {
     return VS::Save::MemoryCard::NewestLiveSaveSlot();
@@ -553,16 +533,10 @@ class LiveCardHost : public LiveGpuHost {
 
  private:
   State* owned_state_ = nullptr;
-  // One save image of the workspace over another (_rMemcpy of
-  // (savedata_t*)_spmcimg + from); the images do not overlap.
   void MoveSaveImage(std::size_t to, std::size_t from) {
-    if (VS::Title::memoryCardUiResource == nullptr) {
+    if (!VS::Save::MemoryCard::MoveLiveSaveImage(to, from)) {
       Refuse("save image copy without the loaded save workspace");
-      return;
     }
-    std::memcpy(VS::Title::memoryCardUiResource + (to * kSaveImageBytes),
-                VS::Title::memoryCardUiResource + (from * kSaveImageBytes),
-                kSaveImageBytes);
   }
 };
 
@@ -856,9 +830,9 @@ class TitleCardMessages : public Base {
   std::span<const std::uint16_t> TextTable() override {
     return TableSpan(VS::Title::saveMenuText);
   }
-  void SetCardMessage(std::optional<std::uint16_t> offset) override {
+  void SetCardMessage(std::optional<std::uint16_t> entry) override {
     VS::Title::memoryCardMessage =
-        TableMessage(VS::Title::saveMenuText, offset, *this);
+        TableMessage(VS::Title::saveMenuText, entry, *this);
   }
   int AdvanceCardReadiness(int port) override {
     return VS::Save::MemoryCard::AdvanceLiveTitleCardReadiness(port);
@@ -874,10 +848,9 @@ class TitleFilesLiveHost final : public TitleCardMessages<LiveHost> {
       VS::Game::Save::FileMenuLiveResources* file_menu_resources = nullptr)
       : file_menu_resources_(file_menu_resources) {}
 
-  bool CardMessageIs(std::uint16_t offset) override {
-    return VS::Title::saveMenuText != nullptr && offset < kTextTableHalfwords &&
-           VS::Title::memoryCardMessage ==
-               reinterpret_cast<char*>(VS::Title::saveMenuText + offset);
+  bool CardMessageIs(std::uint16_t entry) override {
+    return IsTableMessage(VS::Title::saveMenuText, VS::Title::memoryCardMessage,
+                          entry);
   }
   std::span<const std::uint8_t> CardMessage() override {
     if (VS::Title::memoryCardMessage == nullptr) {
