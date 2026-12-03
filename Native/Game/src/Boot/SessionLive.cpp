@@ -174,14 +174,6 @@ class LiveLifecycleHost final : public OverlayLoadHost,
         file.lba = Locate("BATTLE/INITBTL.PRG").lba;
         file.size = Locate("BATTLE/INITBTL.PRG").size;
         break;
-      case OverlayProgram::kTitle:
-        file.lba = Locate("TITLE/TITLE.PRG").lba;
-        file.size = Locate("TITLE/TITLE.PRG").size;
-        break;
-      case OverlayProgram::kEnding:
-        file.lba = Locate("ENDING/ENDING.PRG").lba;
-        file.size = Locate("ENDING/ENDING.PRG").size;
-        break;
       default:
         VS::Core::Errorf("boot", "unsupported overlay program: %d",
                          static_cast<int>(request.program));
@@ -327,10 +319,6 @@ class LiveTitleSessionHost final : public TitleSessionHost {
     InitializeTitleSessionLive();
     VS::Core::Debugf("boot", "title session initialization complete");
   }
-  void LoadTitleOverlay() override {
-    LoadTitleOverlayLive();
-    VS::Core::Debugf("boot", "title module ready");
-  }
   int RunTitle(std::optional<ClearSaveOffer> clear_save) override {
     return VS::Title::RunLive(clear_save);
   }
@@ -366,7 +354,7 @@ class GameplayModule final : public ModeModule {
 class EndingModule final : public ModeModule {
  public:
   std::optional<Mode> Run() override {
-    RunEndingMode(liveState, liveLifecycleHost, liveLifecycleHost);
+    RunEndingMode(liveState, liveLifecycleHost);
     // Not reached: the ending leaves by its jump to the title.
     return std::nullopt;
   }
@@ -485,10 +473,6 @@ std::optional<ClearSaveOffer> LiveClearSaveOffer() {
 }
 
 void LoadBattleOverlaysLive() { LoadBattleOverlays(liveLifecycleHost); }
-
-void LoadTitleOverlayLive() { LoadTitleOverlay(liveLifecycleHost); }
-
-void LoadEndingOverlayLive() { LoadEndingOverlay(liveLifecycleHost); }
 
 void WaitForOverlayReadyLive() { WaitForOverlayReady(); }
 

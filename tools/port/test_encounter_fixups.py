@@ -3782,10 +3782,11 @@ int func_800F9800(void) {
         # below. F03010 moved to GameClearLifecycleLive.cpp and F03011/F03012 to TimeAttackTerminalLive.cpp;
         # both read through ResultsScreenLive.cpp BeginOwnedRead, which keeps the completed-request fallback
         # (#429). F02803 now owns its MON fallback in
-        # GazetteTerminalLive.cpp; F04151 owns its scene-swap fallback in MapTerminalLive.cpp.
+        # GazetteTerminalLive.cpp; F04151 owns its scene-swap fallback in MapTerminalLive.cpp. #62 retired
+        # F03418 and F03419, the title and ending module loads, because nothing read the images they loaded.
         # Count both checked native obligations instead of their retired fixups.
         migrated_guarded = {"F02803", "F04151"}
-        self.assertGreaterEqual(len(guarded) + len(migrated_guarded), 8)
+        self.assertGreaterEqual(len(guarded) + len(migrated_guarded), 6)
         self.assertTrue(
             ({"F03010", "F03011", "F03012"} | migrated_guarded).isdisjoint(fid for fid, _, _ in guarded)
         )

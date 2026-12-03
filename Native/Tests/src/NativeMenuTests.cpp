@@ -1702,8 +1702,7 @@ class FlowModule final : public VS::Boot::ModeModule {
 class FlowSession final : public VS::Boot::SessionHost,
                           public VS::Boot::ModeModules,
                           public VS::Boot::TitleSessionHost,
-                          public VS::Boot::TransitionHost,
-                          public VS::Boot::OverlayLoadHost {
+                          public VS::Boot::TransitionHost {
  public:
   explicit FlowSession(fs::path root) : root_(std::move(root)) {}
 
@@ -1729,7 +1728,7 @@ class FlowSession final : public VS::Boot::SessionHost,
       case Mode::kGameplay:
         return RunGame();
       case Mode::kEnding:
-        VS::Boot::RunEndingMode(state, *this, *this);
+        VS::Boot::RunEndingMode(state, *this);
         return std::nullopt;
       case Mode::kBoot:
         return Mode::kTitle;
@@ -1756,7 +1755,6 @@ class FlowSession final : public VS::Boot::SessionHost,
   // TitleSessionHost: Title::Run's clear-save branch on the live save picker
   // and its new-game resets on the live title host.
   void InitializeTitleSession() override {}
-  void LoadTitleOverlay() override {}
   int RunTitle(std::optional<ClearSaveOffer> clear_save) override {
     const TitlePlan plan = title_records.size() < titles.size()
                                ? titles[title_records.size()]
@@ -1823,9 +1821,6 @@ class FlowSession final : public VS::Boot::SessionHost,
   void JumpToTitle() override { VS::Boot::JumpToTitle(state, *this); }
   void JumpToGameLoop() override { VS::Boot::JumpToGameLoop(state, *this); }
   void JumpToEnding() override { VS::Boot::JumpToEnding(state, *this); }
-
-  // OverlayLoadHost.
-  void Load(VS::Boot::OverlayRequest /*request*/) override {}
 
  private:
   // RunLoadedGame, then the game reaches the ending or soft resets.

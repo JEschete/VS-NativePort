@@ -129,7 +129,6 @@ class RecordingTitleHost final : public VS::Boot::TitleSessionHost {
   std::optional<ClearSaveOffer> offered;
 
   void InitializeTitleSession() override { calls.emplace_back("init"); }
-  void LoadTitleOverlay() override { calls.emplace_back("overlay"); }
   int RunTitle(std::optional<ClearSaveOffer> clear_save) override {
     calls.emplace_back("title");
     offered = clear_save;
@@ -168,10 +167,6 @@ const char* ProgramName(VS::Boot::OverlayProgram program) {
       return "battle";
     case VS::Boot::OverlayProgram::kBattleInitialization:
       return "battle-init";
-    case VS::Boot::OverlayProgram::kTitle:
-      return "title";
-    case VS::Boot::OverlayProgram::kEnding:
-      return "ending";
   }
   return "unknown";
 }
@@ -512,8 +507,7 @@ TEST_CASE("title mode runs in the original order", "[session]") {
   CHECK(VS::Boot::RunTitleMode(state, host) == Mode::kGameplay);
   CHECK(host.entry_mode == 3);
   CHECK_FALSE(host.offered);
-  CHECK(host.calls ==
-        Calls{"init", "overlay", "title", "mode", "loading", "battle"});
+  CHECK(host.calls == Calls{"init", "title", "mode", "loading", "battle"});
 }
 
 TEST_CASE("the title takes the clear-save offer once", "[session]") {
@@ -535,14 +529,6 @@ TEST_CASE("overlay loading uses typed programs and original slots",
   VS::Boot::LoadBattleOverlays(host);
   CHECK(host.calls ==
         std::vector<std::string>{"load-battle-0", "load-battle-init-1"});
-
-  host.calls.clear();
-  VS::Boot::LoadTitleOverlay(host);
-  CHECK(host.calls == std::vector<std::string>{"load-title-0"});
-
-  host.calls.clear();
-  VS::Boot::LoadEndingOverlay(host);
-  CHECK(host.calls == std::vector<std::string>{"load-ending-0"});
 }
 
 TEST_CASE("title reset preserves teardown order", "[session]") {
@@ -576,9 +562,9 @@ TEST_CASE("ending leaves the game loop and returns to title after staff roll",
   host.calls.clear();
   SessionState state;
   host.session = &state;
-  VS::Boot::RunEndingMode(state, host, host);
-  CHECK(host.calls == Calls{"load-ending-0", "staff-roll", "hide",
-                            "stop-motors", "refresh-input", "shutdown-audio",
+  VS::Boot::RunEndingMode(state, host);
+  CHECK(host.calls == Calls{"staff-roll", "hide", "stop-motors",
+                            "refresh-input", "shutdown-audio",
                             "jump-title-offered"});
   CHECK(state.clear_save == ClearSaveOffer{.clear_count = 1});
 }
@@ -590,10 +576,9 @@ TEST_CASE("a refused clear returns to title without the clear save",
   SessionState state;
   state.clear_save = ClearSaveOffer{.clear_count = 1};
   host.session = &state;
-  VS::Boot::RunEndingMode(state, host, host);
-  CHECK(host.calls == Calls{"load-ending-0", "staff-roll", "hide",
-                            "stop-motors", "refresh-input", "shutdown-audio",
-                            "jump-title"});
+  VS::Boot::RunEndingMode(state, host);
+  CHECK(host.calls == Calls{"staff-roll", "hide", "stop-motors",
+                            "refresh-input", "shutdown-audio", "jump-title"});
   CHECK_FALSE(state.clear_save);
 }
 
@@ -602,9 +587,9 @@ TEST_CASE("a reset during the ending reaches the title with no clear save",
   RecordingLifecycleHost host;
   host.reset_during_staff_roll = true;
   SessionState state;
-  CHECK_THROWS_AS(VS::Boot::RunEndingMode(state, host, host),
+  CHECK_THROWS_AS(VS::Boot::RunEndingMode(state, host),
                   VS::Boot::SessionTransfer);
-  CHECK(host.calls == Calls{"load-ending-0", "staff-roll"});
+  CHECK(host.calls == Calls{"staff-roll"});
   CHECK_FALSE(state.clear_save);
 }
 

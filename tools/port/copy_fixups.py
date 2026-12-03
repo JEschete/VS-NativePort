@@ -298,8 +298,7 @@ _STATE_LIVE = {
 # #276 row 17 (state-boot): generated Boot callers use the Live lifecycle boundary.
 _BOOT_LIVE = {
     r"Native\Game\include\Boot\SessionLive.hpp": (
-        ("LoadBattleOverlaysLive", "F03417"), ("LoadTitleOverlayLive", "F03418"),
-        ("LoadEndingOverlayLive", "F03419"), ("ResetToTitleLive", "F03423"),
+        ("LoadBattleOverlaysLive", "F03417"), ("ResetToTitleLive", "F03423"),
         ("EnterBattleLive", "F03424"), ("RunEndingAndReturnToTitleLive", "F03425"),
         ("InitializePlatformServicesLive", "F03436"), ("InitializeTitleSessionLive", "F03437"),
         ("InitializeGameplayOverlayLive", "F01858"), ("RunGameplayLoopLive", "F00199"),
@@ -6334,8 +6333,6 @@ _EVENT_FILE_REQUEST = "(*(Content_DiscQueueSlot* (*))&Event_eventFileDiscRequest
 for _row, _fixup in (
     ("F03417", _refused_disc_request(" " * 4, "slot", "Core_overlaySlots[0]", "&cdFile", priority=True)),
     ("F03417", _refused_disc_request(" " * 4, "slot", "Core_overlaySlots[1]", "&cdFile", priority=True)),
-    ("F03418", _refused_disc_request(" " * 4, "slot", "Core_overlaySlots[0]", "&cdFile", priority=True)),
-    ("F03419", _refused_disc_request(" " * 4, "slot", "Core_overlaySlots[0]", "&cdFile", priority=True)),
     ("F01277", _refused_disc_request(
         " " * 4, _EVENT_FILE_REQUEST, "arg1", "&Event_eventFileDiscLocation")),
     ("F02503", _refused_disc_request(

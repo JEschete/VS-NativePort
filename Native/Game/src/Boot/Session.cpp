@@ -121,7 +121,6 @@ Mode RunBootMode(BootHost& host) {
 
 Mode RunTitleMode(SessionState& state, TitleSessionHost& host) {
   host.InitializeTitleSession();
-  host.LoadTitleOverlay();
   host.SetGameEntryMode(
       host.RunTitle(std::exchange(state.clear_save, std::nullopt)));
   host.ShowLoadingScreen();
@@ -138,17 +137,6 @@ void LoadBattleOverlays(OverlayLoadHost& host) {
       {.program = OverlayProgram::kBattle, .slot = OverlaySlot::kPrimary});
   host.Load({.program = OverlayProgram::kBattleInitialization,
              .slot = OverlaySlot::kSecondary});
-  DelayAfterOverlayLoad();
-}
-
-void LoadTitleOverlay(OverlayLoadHost& host) {
-  host.Load({.program = OverlayProgram::kTitle, .slot = OverlaySlot::kPrimary});
-  DelayAfterOverlayLoad();
-}
-
-void LoadEndingOverlay(OverlayLoadHost& host) {
-  host.Load(
-      {.program = OverlayProgram::kEnding, .slot = OverlaySlot::kPrimary});
   DelayAfterOverlayLoad();
 }
 
@@ -191,9 +179,7 @@ void RunEndingAndReturnToTitle(TransitionHost& host) {
   host.JumpToEnding();
 }
 
-void RunEndingMode(SessionState& state, TransitionHost& host,
-                   OverlayLoadHost& overlays) {
-  LoadEndingOverlay(overlays);
+void RunEndingMode(SessionState& state, TransitionHost& host) {
   const std::optional<ClearSaveOffer> clear_save = host.RunStaffRoll();
   host.HideDisplay();
   host.StopControllerMotors();

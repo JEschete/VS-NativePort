@@ -26,8 +26,6 @@ int RunLiveSessionLoop(SessionEntry title, SessionEntry battle);
 [[noreturn]] void JumpToLiveTitle();
 [[noreturn]] void JumpToLiveGameLoop();
 void LoadBattleOverlaysLive();
-void LoadTitleOverlayLive();
-void LoadEndingOverlayLive();
 void WaitForOverlayReadyLive();
 void ResetToTitleLive();
 void EnterBattleLive();

@@ -120,7 +120,6 @@ class TitleSessionHost {
  public:
   virtual ~TitleSessionHost() = default;
   virtual void InitializeTitleSession() = 0;
-  virtual void LoadTitleOverlay() = 0;
   // Runs the title module with the clear save it offers, if any; returns the
   // game entry mode it chose.
   virtual int RunTitle(std::optional<ClearSaveOffer> clear_save) = 0;
@@ -131,7 +130,9 @@ class TitleSessionHost {
 
 // SLUS_010.40 vs_main_execTitle (main.c:1198), up to its call of the game
 // loop: the title, then the battle overlays the game loop runs from. The
-// title takes the session's clear-save offer, so it is offered once.
+// title takes the session's clear-save offer, so it is offered once. The
+// title is native code over converted assets, so no TITLE.PRG image is loaded
+// (#62).
 [[nodiscard]] Mode RunTitleMode(SessionState& state, TitleSessionHost& host);
 
 // SLUS_010.40 vs_overlay_wait (overlay.c:23): the original spins 4096 NOPs
@@ -143,8 +144,6 @@ void WaitForOverlayReady();
 enum class OverlayProgram : std::uint8_t {
   kBattle,
   kBattleInitialization,
-  kTitle,
-  kEnding,
 };
 
 enum class OverlaySlot : std::uint8_t { kPrimary, kSecondary };
@@ -161,11 +160,8 @@ class OverlayLoadHost {
   virtual void Load(OverlayRequest request) = 0;
 };
 
-// SLUS_010.40 _loadBattlePrg (main.c:8002), _loadTitlePrg (main.c:8031),
-// and _loadEndingPrg (main.c:8050).
+// SLUS_010.40 _loadBattlePrg (main.c:8002).
 void LoadBattleOverlays(OverlayLoadHost& host);
-void LoadTitleOverlay(OverlayLoadHost& host);
-void LoadEndingOverlay(OverlayLoadHost& host);
 
 struct SoftResetState {
   bool enabled = false;
@@ -207,9 +203,9 @@ void EnterBattle(TransitionHost& host, OverlayLoadHost& overlays);
 // RunEndingMode runs the ending and returns to the title.
 void RunEndingAndReturnToTitle(TransitionHost& host);
 // Offers the clear save only after the ending returns, so a reset during the
-// ending reaches the title with no offer.
-void RunEndingMode(SessionState& state, TransitionHost& host,
-                   OverlayLoadHost& overlays);
+// ending reaches the title with no offer. The staff roll and results read
+// converted assets, so no ENDING.PRG image is loaded (#62).
+void RunEndingMode(SessionState& state, TransitionHost& host);
 
 class PlatformServicesHost {
  public:
