@@ -2,19 +2,6 @@
 // decomp line.
 #include "Title/SaveFiles.hpp"
 
-// decomp: _fontTable (_fontTable@TITLE/TITLE.PRG)
-// contents: module image (ModuleData.cpp)
-VS::Title::SaveMenuFontRecord
-    VS::Title::saveMenuFontAtlas[VS::Title::kSaveFontPages];
-
-// decomp: _debugFont (_debugFont@TITLE/TITLE.PRG)
-// contents: module image (ModuleData.cpp)
-std::uint32_t VS::Title::debugFontAtlas[VS::Title::kDebugFontWords];
-
-// decomp: _uiTable (_uiTable@TITLE/TITLE.PRG)
-// contents: module image (ModuleData.cpp)
-VS::Title::SaveMenuUiRecord VS::Title::saveMenuUiAtlas;
-
 // decomp: _backupMainSetting (_backupMainSetting@src/TITLE/TITLE.PRG/22C.c)
 std::uint8_t VS::Title::savedMainMenuSetting;
 
@@ -53,10 +40,6 @@ char* VS::Title::memoryCardMessage;
 
 // decomp: _saveFileInfo (_saveFileInfo@src/TITLE/TITLE.PRG/22C.c)
 VS::Save::CardFileInfoRecord* VS::Title::saveFileSummaries;
-
-// decomp: _saveMenuBg_clut (_saveMenuBg_clut@TITLE/TITLE.PRG)
-// contents: module image (ModuleData.cpp)
-VS::Title::SaveMenuBackgroundRecord VS::Title::saveMenuBackground;
 
 // decomp: _selectCursorColor (_selectCursorColor@src/TITLE/TITLE.PRG/22C.c)
 std::uint8_t VS::Title::selectionCursorColor;

@@ -34,6 +34,7 @@
 #include "Content/ResultImages.hpp"
 #include "Content/SourceStampCache.hpp"
 #include "Content/TextCatalogRegistration.hpp"
+#include "Content/TitleImages.hpp"
 #include "Content/WorkshopRecipes.hpp"
 #include "Content/ZndFile.hpp"
 #include "Content/ZoneTables.hpp"
@@ -129,6 +130,8 @@ constexpr std::array kConvertedTypes{
     ConvertedType{kResultsSourcePrefix, kResultsSourceExtension,
                   kResultsImageConverterName, kRawForm, false,
                   &ResultsImageCount},
+    ConvertedType{kTitleImageSource, "", kTitleImageConverterName, kRawForm,
+                  true, &TitleImageCount},
     ConvertedType{"", ".SYD", kSydRecipeConverterName, kRawForm},
     ConvertedType{kMaterialSource, "", kMaterialConverterName, kRawForm, true},
     ConvertedType{kItemSource, "", kItemConverterName, kRawForm, true},

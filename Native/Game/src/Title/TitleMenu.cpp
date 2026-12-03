@@ -257,9 +257,6 @@ constexpr Render::ImmediateSpriteRequest kDeveloperSprite{
 // 544x64 menu strip.
 constexpr ScreenRect kBackgroundArea{480, 0, 544, 512};
 constexpr ScreenRect kMenuStripArea{0, 448, 544, 64};
-constexpr std::size_t kBackgroundHalfwords = Halfwords(kBackgroundArea);
-constexpr std::size_t kRunControlBits = 16;
-constexpr std::size_t kHalfwordsPerWord = 2;
 
 // _initMenu's capture block (0x22380 bytes, 22C.c:3838): the finished menu
 // strip (StoreImage at 688,256 by vs_title_exec), the strip as uploaded, the
@@ -1090,29 +1087,19 @@ void InitializeMenuItem(State& state, int item, std::uint8_t position) {
 
 // decomp: TITLE.PRG copyTitleBgData (src/TITLE/TITLE.PRG/22C.c:784; was
 // _copyTitleBgData)
+// The original decoded the run-length encoded background into a heap block
+// and loaded it; the converted background and menu strip
+// (image.title.background, image.title.menu-strip) hold the decoded
+// halfwords, so they upload directly, in the same frame.
 void LoadBackgroundTextures(Host& host) {
-  constexpr std::size_t kImageHalfwords =
-      kBackgroundHalfwords + Halfwords(kMenuStripArea);
-  const std::span<std::uint16_t> image = host.AllocateLow(kImageHalfwords);
-  if (image.size() < kImageHalfwords) {
-    host.Refuse("no heap for the title background");
-    if (!image.empty()) {
-      host.FreeLow(image);
-    }
-    return;
-  }
-  if (!DecodeBackground(host.BackgroundWords(), image).has_value()) {
-    host.Refuse("title background encoding overruns its image");
-  }
-  host.LoadImage(kBackgroundArea, image.first(kBackgroundHalfwords));
-  host.LoadImage(kMenuStripArea, image.subspan(kBackgroundHalfwords));
+  host.UploadImage(Image::kTitleBackground, kBackgroundArea);
+  host.UploadImage(Image::kMenuStrip, kMenuStripArea);
   for (std::size_t item = 0; item < kLoadedTextPalettes; ++item) {
     host.LoadImage(PaletteArea(kTextPaletteRow + static_cast<int>(item)),
                    kMenuItemPalettes[kTextPalette]);
   }
   host.LoadImage(PaletteArea(kOutlinePaletteRow),
                  kMenuItemPalettes[kOutlinePalette]);
-  host.FreeLow(image);
 }
 
 // decomp: TITLE.PRG initTitleScreen (src/TITLE/TITLE.PRG/22C.c:832; was
@@ -1463,34 +1450,6 @@ GameDisplayLayout PlanGameDisplay(const GameDisplayRequest& request) noexcept {
           .display_areas = {right, left},
           .screen = kGameScreen,
           .background = request.background};
-}
-
-std::optional<std::size_t> DecodeBackground(
-    std::span<const std::uint32_t> encoded, std::span<std::uint16_t> out) {
-  const std::size_t capacity = out.size() / kHalfwordsPerWord;
-  std::size_t read = 0;
-  std::size_t written = 0;
-  while (read < encoded.size()) {
-    const std::uint32_t control = encoded[read++];
-    const std::size_t zeros = control & kHalfwordMask;
-    const std::size_t literals = control >> kRunControlBits;
-    if (zeros + literals > capacity - written ||
-        literals > encoded.size() - read) {
-      return std::nullopt;
-    }
-    std::fill_n(out.subspan(written * kHalfwordsPerWord).begin(),
-                zeros * kHalfwordsPerWord, std::uint16_t{0});
-    written += zeros;
-    for (const std::uint32_t word : encoded.subspan(read, literals)) {
-      out[written * kHalfwordsPerWord] =
-          static_cast<std::uint16_t>(word & kHalfwordMask);
-      out[written * kHalfwordsPerWord + 1] =
-          static_cast<std::uint16_t>(word >> kRunControlBits);
-      ++written;
-    }
-    read += literals;
-  }
-  return written * kHalfwordsPerWord;
 }
 
 std::uint16_t BlendMenuBackgroundPixel(std::uint16_t target,

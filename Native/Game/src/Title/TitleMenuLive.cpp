@@ -50,12 +50,11 @@
 #include "State/RoomMemory.hpp"
 #include "State/StateFlags.hpp"
 #include "State/Timers.hpp"
-#include "Title/Credits.hpp"
 #include "Title/NewGame.hpp"
 #include "Title/SaveFiles.hpp"
+#include "Title/TitleArt.hpp"
 #include "Title/TitleMenu.hpp"  // NOLINT(build/include): typed API
 #include "Title/TitleMenuLiveState.hpp"
-#include "Title/TitleScreen.hpp"
 
 using VS::Core::Gte::SetGeomOffset;
 using VS::Core::Gte::SetGeomScreen;
@@ -121,46 +120,6 @@ void Warn(std::string_view what) { VS::Core::LogWarn(kChannel, "{}", what); }
   return false;
 }
 
-struct ImageSource {
-  const void* pixels;
-  std::size_t bytes;
-};
-
-// The module image `image` names (TITLE.PRG data).
-[[nodiscard]] ImageSource Source(Image image) {
-  constexpr std::size_t kPaletteBytes = 32;
-  switch (image) {
-    case Image::kSaveUiPageZero:
-      return {VS::Title::saveMenuUiAtlas.page_zero_pixels,
-              sizeof VS::Title::saveMenuUiAtlas.page_zero_pixels};
-    case Image::kSaveUiPageOne:
-      return {VS::Title::saveMenuUiAtlas.page_one_pixels,
-              sizeof VS::Title::saveMenuUiAtlas.page_one_pixels};
-    case Image::kSaveFontPageZero:
-      return {&VS::Title::saveMenuFontAtlas[0],
-              sizeof VS::Title::saveMenuFontAtlas[0]};
-    case Image::kSaveFontPageOne:
-      return {&VS::Title::saveMenuFontAtlas[1],
-              sizeof VS::Title::saveMenuFontAtlas[1]};
-    case Image::kDebugFont:
-      return {VS::Title::debugFontAtlas, sizeof VS::Title::debugFontAtlas};
-    case Image::kSaveBackgroundPalette:
-      return {VS::Title::saveMenuBackground.palette,
-              sizeof VS::Title::saveMenuBackground.palette};
-    case Image::kSaveBackgroundPixels:
-      return {VS::Title::saveMenuBackground.indexed_pixels,
-              sizeof VS::Title::saveMenuBackground.indexed_pixels};
-    case Image::kPublisherPalette:
-      return {VS::Title::publisherLogo, kPaletteBytes};
-    case Image::kPublisherPixels:
-      return {VS::Title::publisherLogo + kPaletteBytes,
-              sizeof VS::Title::publisherLogo - kPaletteBytes};
-    case Image::kDeveloperLogo:
-      return {VS::Title::developerLogo, sizeof VS::Title::developerLogo};
-  }
-  return {nullptr, 0};
-}
-
 [[nodiscard]] std::size_t BufferIndex(int buffer) {
   if (buffer != 0 && buffer != 1) {
     VS::Core::LogWarn(kChannel, "Title frame buffer {} is not 0 or 1", buffer);
@@ -224,26 +183,16 @@ class LiveHost final : public Host {
     ::VS::State::UpdateLivePlayTimeAndLoading(ticks);
   }
 
-  // An image larger than its module data uploads the whole rows the data
-  // holds (the debug font's 158 rows overrun its 19712 bytes by 512).
+  // The image must fill the area exactly; a missing or malformed image is
+  // refused, not uploaded.
   void UploadImage(Image image, const Render::ScreenRect& area) override {
-    const ImageSource source = Source(image);
-    const std::size_t row_bytes =
-        area.width > 0 ? static_cast<std::size_t>(area.width) * kPixelBytes : 0;
-    if (source.pixels == nullptr || row_bytes == 0 || area.height <= 0) {
-      VS::Core::LogWarn(kChannel, "Title image {} upload to {}x{} refused",
-                        static_cast<int>(image), area.width, area.height);
+    auto words = art_.UploadWords(image, area);
+    if (!words) {
+      Warn(words.error());
       return;
     }
-    std::size_t rows = static_cast<std::size_t>(area.height);
-    if (rows * row_bytes > source.bytes) {
-      rows = source.bytes / row_bytes;
-      VS::Core::LogWarn(
-          kChannel, "Title image {} holds {} bytes; uploading {} of {} rows",
-          static_cast<int>(image), source.bytes, rows, area.height);
-    }
-    Render::UploadLiveImageRectangle(Pack(area.x, area.y), source.pixels,
-                                     Pack(area.width, static_cast<int>(rows)));
+    Render::UploadLiveImageRectangle(Pack(area.x, area.y), words->data(),
+                                     Pack(area.width, area.height));
   }
   void LoadImage(const Render::ScreenRect& area,
                  std::span<const std::uint16_t> pixels) override {
@@ -326,11 +275,13 @@ class LiveHost final : public Host {
   void FreeLow(std::span<std::uint16_t> block) override {
     Core::Memory::FreeLiveFromLowEnd(block.data());
   }
-  std::span<const std::uint32_t> BackgroundWords() override {
-    return std::span<const std::uint32_t>(VS::Title::titleScreenBackground);
-  }
   std::span<const std::uint16_t> CopyrightPixels() override {
-    return std::span<const std::uint16_t>(VS::Title::copyrightImage);
+    auto words = art_.Words(Image::kCopyright);
+    if (!words) {
+      Warn(words.error());
+      return {};
+    }
+    return *words;
   }
 
   void StartIntroMovie() override { Movie::Intro::StartLive(); }
@@ -396,6 +347,8 @@ class LiveHost final : public Host {
   void ResetFileMenuResources() {
     VS::Game::Save::ResetFileMenuSession(file_menu_resources_);
   }
+  // Drops the title's images when a run of the title ends.
+  void ReleaseArt() { art_.Release(); }
   // The clear save this run of the title offers, given by its session.
   void OfferClearSave(std::optional<VS::Boot::ClearSaveOffer> clear_save) {
     clear_save_ = clear_save;
@@ -487,6 +440,7 @@ class LiveHost final : public Host {
   VS::Menu::Files::State title_file_state_{};
   VS::Game::Save::FileMenuLiveResources file_menu_resources_{};
   std::optional<VS::Boot::ClearSaveOffer> clear_save_;
+  TitleArt art_{StoreTitleImageLoader()};
 };
 
 struct TitleScreenInstance {
@@ -509,6 +463,7 @@ int RunLive(std::optional<VS::Boot::ClearSaveOffer> clear_save) {
   Context context{.state = screen.menu, .host = screen.host};
   const int result = Run(context);
   screen.host.ResetFileMenuResources();
+  screen.host.ReleaseArt();
   return result;
 }
 

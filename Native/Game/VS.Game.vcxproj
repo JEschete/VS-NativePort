@@ -1513,9 +1513,6 @@
     <ClCompile Include="src\State\StateFlags.cpp">
       <AdditionalIncludeDirectories>$(VSCopiedCIncludes);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ClCompile>
-    <ClCompile Include="src\Title\Credits.cpp">
-      <AdditionalIncludeDirectories>$(VSCopiedCIncludes);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
-    </ClCompile>
     <ClCompile Include="src\Title\NewGame.cpp">
       <AdditionalIncludeDirectories>$(VSCopiedCIncludes);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ClCompile>
@@ -1525,11 +1522,9 @@
     <ClCompile Include="src\Title\SaveFiles.cpp">
       <AdditionalIncludeDirectories>$(VSCopiedCIncludes);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ClCompile>
+    <ClCompile Include="src\Title\TitleArt.cpp" />
     <ClCompile Include="src\Title\TitleMenu.cpp" />
     <ClCompile Include="src\Title\TitleMenuLive.cpp">
-      <AdditionalIncludeDirectories>$(VSCopiedCIncludes);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
-    </ClCompile>
-    <ClCompile Include="src\Title\TitleScreen.cpp">
       <AdditionalIncludeDirectories>$(VSCopiedCIncludes);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ClCompile>
   </ItemGroup>
@@ -1774,12 +1769,10 @@
     <ClInclude Include="src\State\RoomMemory.hpp" />
     <ClInclude Include="src\State\StateFlags.hpp" />
     <ClInclude Include="src\State\Timers.hpp" />
-    <ClInclude Include="src\Title\Credits.hpp" />
     <ClInclude Include="src\Title\NewGame.hpp" />
     <ClInclude Include="src\Title\SaveCard.hpp" />
     <ClInclude Include="src\Title\SaveFiles.hpp" />
     <ClInclude Include="src\Title\TitleMenuLiveState.hpp" />
-    <ClInclude Include="src\Title\TitleScreen.hpp" />
     <ClInclude Include="include\Actors\ActorCommands.hpp" />
     <ClInclude Include="include\Actors\ActorCommandsLive.hpp" />
     <ClInclude Include="include\Actors\ActorFlags.hpp" />
@@ -2363,6 +2356,7 @@
     <ClInclude Include="include\State\SceneTimerLive.hpp" />
     <ClInclude Include="include\State\ScriptFlags.hpp" />
     <ClInclude Include="include\State\ScriptFlagsLive.hpp" />
+    <ClInclude Include="include\Title\TitleArt.hpp" />
     <ClInclude Include="include\Title\TitleMenu.hpp" />
     <ClInclude Include="include\Title\TitleMenuLive.hpp" />
   </ItemGroup>

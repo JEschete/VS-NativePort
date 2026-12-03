@@ -131,9 +131,6 @@
 #include "Render/Text/CompactFont.hpp"
 #include "Render/Text/VariableFont.hpp"
 #include "Render/UiPrimitives.hpp"
-#include "Title/Credits.hpp"
-#include "Title/SaveFiles.hpp"
-#include "Title/TitleScreen.hpp"
 
 // Globals whose contents are in the module images (DATA_LEDGER segment
 // data/rodata/asset, no pointers).
@@ -1427,30 +1424,6 @@ const VS::Content::ModuleDataEntry VS::Content::kModuleData[] = {
     {"SLUS_010.40", 0x40688, sizeof VS::Actors::usesSecondaryBodyModel,
      VS::Actors::usesSecondaryBodyModel.data(),
      sizeof VS::Actors::usesSecondaryBodyModel},  // G01918 D_8004FE88
-    {"TITLE/TITLE.PRG", 0xA70C, sizeof VS::Title::publisherLogo,
-     &VS::Title::publisherLogo,
-     sizeof VS::Title::publisherLogo},  // G02143 publisher_clut
-    {"TITLE/TITLE.PRG", 0xBF2C, sizeof VS::Title::developerLogo,
-     &VS::Title::developerLogo,
-     sizeof VS::Title::developerLogo},  // G02019 developer
-    {"TITLE/TITLE.PRG", 0xE2D4, sizeof VS::Title::titleScreenBackground,
-     &VS::Title::titleScreenBackground,
-     sizeof VS::Title::titleScreenBackground},  // G02020 _titleScreenBg
-    {"TITLE/TITLE.PRG", 0x449A8, sizeof VS::Title::copyrightImage,
-     &VS::Title::copyrightImage,
-     sizeof VS::Title::copyrightImage},  // G02021 _menuCopyright
-    {"TITLE/TITLE.PRG", 0x46B68, sizeof VS::Title::saveMenuFontAtlas,
-     &VS::Title::saveMenuFontAtlas,
-     sizeof VS::Title::saveMenuFontAtlas},  // G02022 _fontTable
-    {"TITLE/TITLE.PRG", 0x54B68, sizeof VS::Title::debugFontAtlas,
-     &VS::Title::debugFontAtlas,
-     sizeof VS::Title::debugFontAtlas},  // G02023 _debugFont
-    {"TITLE/TITLE.PRG", 0x59A68, sizeof VS::Title::saveMenuUiAtlas,
-     &VS::Title::saveMenuUiAtlas,
-     sizeof VS::Title::saveMenuUiAtlas},  // G02024 _uiTable
-    {"TITLE/TITLE.PRG", 0x68A68, sizeof VS::Title::saveMenuBackground,
-     &VS::Title::saveMenuBackground,
-     sizeof VS::Title::saveMenuBackground},  // G02089 _saveMenuBg_clut
     {"EFFECT/PLG074.BIN", 0x577C, 4u, VS::Content::plg074TrailEmissionCounter,
      sizeof VS::Content::plg074TrailEmissionCounter},
     {"BATTLE/BATTLE.PRG", 0x81268, 72u, VS::Content::battleShadowVertices,

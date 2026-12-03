@@ -70,6 +70,8 @@ must still be usable; gameplay policy and file-format limits are different.
 | 6.3 | [ROOMS_AND_ZONES](pipeline/ROOMS_AND_ZONES.md#63-rooms-mpd--gltf--room-json) | Rooms (MPD → glTF + room JSON) |
 | 6.4 | [IMAGES](pipeline/IMAGES.md#64-textures-and-images-timgimfbtfbcbin-art--png--imagejson) | Textures and images (TIM/GIM/FBT/FBC/BIN art → PNG + `.image.json`) |
 | 6.4.1 | [BACKGROUNDS](pipeline/BACKGROUNDS.md#641-far-background-layouts) | FAR background layouts |
+| 6.4.3 | [TITLE_ART](pipeline/TITLE_ART.md#643-title-images-62-498) | Title images (#62, #498) |
+| 6.4.3.1 | [TITLE_ART](pipeline/TITLE_ART.md#6431-seeded-title-art-cold-read) | Seeded title-art cold read |
 | 6.5 | [AUDIO_VIDEO](pipeline/AUDIO_VIDEO.md#65-sequenced-audio-owner-choice-sequenced) | Sequenced audio (owner choice: **sequenced**) |
 | 6.6 | [AUDIO_VIDEO](pipeline/AUDIO_VIDEO.md#66-xa-streams--flac) | XA streams → FLAC |
 | 6.7 | [AUDIO_VIDEO](pipeline/AUDIO_VIDEO.md#67-movies-str--av1-matroska-owner-choice-av1) | Movies (STR → AV1 Matroska) (owner choice: **AV1**) |
