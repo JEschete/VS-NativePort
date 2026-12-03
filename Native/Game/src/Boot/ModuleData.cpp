@@ -1296,17 +1296,9 @@ const VS::Content::ModuleDataEntry VS::Content::kModuleData[] = {
      sizeof VS::Effects::Plg301::closedRingColorFactors,
      &VS::Effects::Plg301::closedRingColorFactors,
      sizeof VS::Effects::Plg301::closedRingColorFactors},  // G00786 D_800FC528
-    {"ENDING/ENDING.PRG", 0x5BFC, sizeof VS::Ending::Credits::scriptBytes,
-     &VS::Ending::Credits::scriptBytes,
-     sizeof VS::Ending::Credits::scriptBytes},  // G00787 D_8006E3FC
     {"ENDING/ENDING.PRG", 0x777C, sizeof VS::Ending::Credits::glyphWidths,
      &VS::Ending::Credits::glyphWidths,
      sizeof VS::Ending::Credits::glyphWidths},  // G00788 _glyphWidths
-    {"ENDING/ENDING.PRG", 0x72FB4,
-     sizeof VS::Ending::Credits::illustrationHoldFrames,
-     &VS::Ending::Credits::illustrationHoldFrames,
-     sizeof VS::Ending::Credits::
-         illustrationHoldFrames},  // G00803 _illustrationTimers
     {"MENU/MENU0.PRG", 0x2258, 4924u, &VS::Menu::Magic::magicStrings,
      sizeof VS::Menu::Magic::magicStrings},  // G00978 _magicStrings
     {"MENU/MENU0.PRG", 0x3594, 3197u, &VS::Menu::Magic::teleportationStrings,

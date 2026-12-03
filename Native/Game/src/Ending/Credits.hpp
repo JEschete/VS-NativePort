@@ -1,7 +1,8 @@
 #pragma once
-// ENDING.PRG's staff roll data: the credits script and the trailing module
-// span (glyph widths and the embedded TIM art), the illustration workspace,
-// and the disc illustrations' locations and the buffers read into.
+// ENDING.PRG's staff roll data: the trailing module span (glyph widths and
+// the embedded TIM art), the illustration workspace, and the disc
+// illustrations' locations and the buffers read into. The credits timeline is
+// authored data (Content/CreditsTimeline.hpp).
 #include <cstddef>
 #include <cstdint>
 
@@ -9,7 +10,6 @@
 #include "Render/DisplayControl.hpp"
 
 namespace VS::Ending::Credits {
-inline constexpr std::size_t kScriptBytes = 7040;
 // The glyph widths and, after them, the embedded TIMs (EmbeddedArt.cpp).
 inline constexpr std::size_t kGlyphWidthSpanBytes = 440244;
 
@@ -37,8 +37,6 @@ static_assert(sizeof(TimImageBlockHeader) == kTimImageBlockHeaderBytes);
 static_assert(sizeof(TimHeader) == kTimHeaderBytes);
 }  // namespace layout
 
-// decomp: D_8006E3FC (D_8006E3FC@ENDING/ENDING.PRG)
-extern std::uint8_t scriptBytes[kScriptBytes];
 // decomp: _glyphWidths (_glyphWidths@ENDING/ENDING.PRG)
 extern std::uint8_t glyphWidths[kGlyphWidthSpanBytes];
 // decomp: D_800DB7B0 (D_800DB7B0@ENDING/ENDING.PRG)

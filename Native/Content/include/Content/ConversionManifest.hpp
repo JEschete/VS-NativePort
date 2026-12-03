@@ -62,6 +62,9 @@ inline constexpr std::array kEndingResultsCatalogConverters{
 inline constexpr std::array kCreditsFontCatalogConverters{
     ConverterVersion{.name = "credits-font-csv", .version = 1},
 };
+inline constexpr std::array kCreditsTimelineConverters{
+    ConverterVersion{.name = "credits-timeline-json", .version = 1},
+};
 
 // The converters whose outputs this build reads, at the oldest version it
 // accepts; a manifest without them is refused with instructions.

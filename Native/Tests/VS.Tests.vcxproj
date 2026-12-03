@@ -178,6 +178,7 @@
     <ClCompile Include="src\CorePointerSortTests.cpp" />
     <ClCompile Include="src\CoreTests.cpp" />
     <ClCompile Include="src\CreditsFontCatalogTests.cpp" />
+    <ClCompile Include="src\CreditsTimelineTests.cpp" />
     <ClCompile Include="src\CubePuzzleLifecycleTests.cpp" />
     <ClCompile Include="src\CubePuzzleTextTests.cpp" />
     <ClCompile Include="src\CursorMemoryTests.cpp" />
@@ -534,6 +535,7 @@
     <ClCompile Include="..\Tools\Extract\src\ActionConversion.cpp" />
     <ClCompile Include="..\Tools\Extract\src\EndingResultsConversion.cpp" />
     <ClCompile Include="..\Tools\Extract\src\CreditsFontConversion.cpp" />
+    <ClCompile Include="..\Tools\Extract\src\CreditsTimelineConversion.cpp" />
     <ClCompile Include="..\Tools\Extract\src\SaveTextConversion.cpp" />
     <ClCompile Include="..\Tools\Extract\src\TextContribution.cpp" />
     <ClCompile Include="..\Tools\Extract\src\BestiaryConversion.cpp" />

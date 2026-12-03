@@ -1,0 +1,269 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "vs.credits-timeline",
+  "title": "Staff roll credits timeline",
+  "description": "Events run in order, one frame at a time; the last event is the only end event. A wait pauses the given frames after its frame.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "schema_version", "hold_frames", "events"],
+  "properties": {
+    "schema": {
+      "const": "vs.credits-timeline"
+    },
+    "schema_version": {
+      "const": 1
+    },
+    "hold_frames": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["illustration-01", "illustration-02", "illustration-03", "illustration-04", "illustration-05", "illustration-06", "illustration-07", "illustration-08", "illustration-09", "illustration-10", "illustration-11", "illustration-12", "illustration-13", "illustration-14", "illustration-15", "illustration-16"],
+      "properties": {
+        "illustration-01": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65535
+        },
+        "illustration-02": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65535
+        },
+        "illustration-03": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65535
+        },
+        "illustration-04": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65535
+        },
+        "illustration-05": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65535
+        },
+        "illustration-06": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65535
+        },
+        "illustration-07": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65535
+        },
+        "illustration-08": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65535
+        },
+        "illustration-09": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65535
+        },
+        "illustration-10": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65535
+        },
+        "illustration-11": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65535
+        },
+        "illustration-12": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65535
+        },
+        "illustration-13": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65535
+        },
+        "illustration-14": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65535
+        },
+        "illustration-15": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65535
+        },
+        "illustration-16": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65535
+        }
+      }
+    },
+    "events": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 65535,
+      "items": {
+        "oneOf": [
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["event", "frames"],
+            "properties": {
+              "event": {
+                "const": "wait"
+              },
+              "frames": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 65535
+              }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["event", "text"],
+            "properties": {
+              "event": {
+                "const": "text"
+              },
+              "text": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 255,
+                "pattern": "^[\\u0020-\\u00ff]+$",
+                "description": "Character U+00NN is font code NN. The first face draws U+0020 to U+00FF, the second U+0020 to U+008F."
+              },
+              "face": {
+                "enum": ["first", "second"]
+              },
+              "underline": {
+                "type": "boolean"
+              },
+              "kern": {
+                "type": "array",
+                "description": "Increasing positions of characters drawn one pixel closer to the character before them.",
+                "items": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 254
+                }
+              }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["event"],
+            "properties": {
+              "event": {
+                "const": "illustrations"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["event"],
+            "properties": {
+              "event": {
+                "const": "copyright"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["event"],
+            "properties": {
+              "event": {
+                "const": "title-logo"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["event"],
+            "properties": {
+              "event": {
+                "const": "fin-caption"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["event"],
+            "properties": {
+              "event": {
+                "const": "ripple"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["event"],
+            "properties": {
+              "event": {
+                "const": "fade-in"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["event"],
+            "properties": {
+              "event": {
+                "const": "fade-out"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["event"],
+            "properties": {
+              "event": {
+                "const": "freeze-scroll"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["event", "illustration", "frames"],
+            "properties": {
+              "event": {
+                "const": "hold"
+              },
+              "illustration": {
+                "type": "string",
+                "pattern": "^illustration-(0[1-9]|1[0-6])$"
+              },
+              "frames": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 65535
+              }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["event"],
+            "properties": {
+              "event": {
+                "const": "end"
+              }
+            }
+          }
+        ]
+      }
+    }
+  }
+}

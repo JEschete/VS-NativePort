@@ -438,6 +438,9 @@
     <ClCompile Include="src\CreditsFontCatalogTests.cpp">
       <Filter>src</Filter>
     </ClCompile>
+    <ClCompile Include="src\CreditsTimelineTests.cpp">
+      <Filter>src</Filter>
+    </ClCompile>
     <ClCompile Include="src\CubePuzzleLifecycleTests.cpp">
       <Filter>src</Filter>
     </ClCompile>
@@ -1753,6 +1756,9 @@
       <Filter>..\Tools\Extract\src</Filter>
     </ClCompile>
     <ClCompile Include="..\Tools\Extract\src\CreditsFontConversion.cpp">
+      <Filter>..\Tools\Extract\src</Filter>
+    </ClCompile>
+    <ClCompile Include="..\Tools\Extract\src\CreditsTimelineConversion.cpp">
       <Filter>..\Tools\Extract\src</Filter>
     </ClCompile>
     <ClCompile Include="..\Tools\Extract\src\SaveTextConversion.cpp">

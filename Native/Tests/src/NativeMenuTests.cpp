@@ -27,10 +27,13 @@
 #include "Audio/SfxChannelGroups.hpp"
 #include "Audio/SoundBanksLive.hpp"
 #include "Audio/SoundPlaybackLive.hpp"
+#include "Audio/Stream.hpp"
 #include "Battle/ActionTable.hpp"
 #include "Boot/GameLoop.hpp"
 #include "Boot/Session.hpp"
 #include "Boot/SessionLive.hpp"
+#include "Content/CreditsFontCatalog.hpp"
+#include "Content/CreditsTimeline.hpp"
 #include "Content/DataStore.hpp"
 #include "Content/ModuleData.hpp"
 #include "Core/Log.hpp"
@@ -1406,9 +1409,7 @@ using VS::Boot::Mode;
 using VS::Title::MenuItemId;
 
 // Two waits of 510 frames: the roll runs 1023 frames unless it is skipped.
-constexpr std::uint8_t kCreditsWait = 1;
-constexpr std::uint8_t kCreditsWaitUnits = 255;
-constexpr std::uint8_t kCreditsEnd = 0xFF;
+constexpr std::uint32_t kCreditsWaitFrames = 510;
 constexpr int kCreditsFrames = 1023;
 constexpr int kNever = 0;
 // A skip on the frame the first run's roll ended on.
@@ -1508,7 +1509,7 @@ class FlowCreditsHost final
                            });
     return corners;
   }
-  void StartEndingMusic(int /*byte_count*/) override {
+  void StartEndingMusic(const VS::Audio::XaStreamRequest& /*music*/) override {
     roll_start_ = controller_updates;
   }
   void StopMusic() override {}
@@ -1531,11 +1532,12 @@ class FlowCreditsHost final
       std::size_t /*resource*/) override {
     return {};
   }
-  [[nodiscard]] std::span<const std::uint8_t> Script() override {
-    return script_;
+  [[nodiscard]] const VS::Content::CreditsTimeline* Timeline() override {
+    return &timeline_;
   }
-  [[nodiscard]] std::span<const std::uint8_t> GlyphWidths() override {
-    return {};
+  // No glyphs: the timeline draws no text.
+  [[nodiscard]] const VS::Content::CreditsFont* Font() override {
+    return &font_;
   }
   [[nodiscard]] bool UpdateClearProgress() override {
     ++commits;
@@ -1561,9 +1563,13 @@ class FlowCreditsHost final
   }
 
   std::vector<std::vector<std::byte>> arts_;
-  std::vector<std::uint8_t> script_{kCreditsWait, kCreditsWaitUnits,
-                                    kCreditsWait, kCreditsWaitUnits,
-                                    kCreditsEnd};
+  VS::Content::CreditsTimeline timeline_{
+      .events = {{.kind = VS::Content::CreditsEventKind::kWait,
+                  .frames = kCreditsWaitFrames},
+                 {.kind = VS::Content::CreditsEventKind::kWait,
+                  .frames = kCreditsWaitFrames},
+                 {.kind = VS::Content::CreditsEventKind::kEnd}}};
+  VS::Content::CreditsFont font_;
   int roll_start_ = 0;
 };
 

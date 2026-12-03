@@ -68,6 +68,12 @@ SECTION_CONVERTERS = {
         "G00788's first 224 bytes at 0x777C; the staff roll's advance for each cell of two 112-cell banks; "
         "every width byte preserved offline only. The embedded TIMs after them are not part of it",
     ),
+    "credits-timeline-json": (
+        "ENDING/ENDING.PRG", "catalog.ending.credits-timeline",
+        "G00787 at 0x5BFC, 7040 source bytes, and G00803 at 0x72FB4, 32 source bytes; 935 timeline events "
+        "with 300 credit lines and 16 starting hold times; the padding after the script's end code preserved "
+        "offline only",
+    ),
     "material-csv": ("SLUS_010.40", "catalog.items.materials", "G01905 at 0x3F5DC, 240 bytes"),
     "item-csv": (
         "MENU/ITEMNAME.BIN", "catalog.items.definitions",
@@ -151,6 +157,7 @@ DECODERS = {
     "action-csv": "Extract::DecodeActions",
     "ending-results-csv": "Extract::DecodeEndingResults",
     "credits-font-csv": "Extract::DecodeCreditsFont",
+    "credits-timeline-json": "Extract::DecodeCreditsTimeline",
     "bestiary-csv": "Extract::DecodeBestiary",
     "tim-png": "Content::DecodeTim",
     "far-layout-json": "Content::DecodeFar",
@@ -183,6 +190,8 @@ EVIDENCE = {
         "Credits font configured disc and persisted provenance reload the original widths exactly",
         "The imported credits font lays out the configured staff roll exactly as the original widths",
     ),
+    "credits-timeline-json": ("Original credits timeline round trips its source bytes",
+                              "Original credits timeline plays the byte script's frames and draws"),
     "bestiary-csv": ("Bestiary configured disc corpus reloads all records and descriptions exactly",),
     "tim-png": ("extracted TIM corpus converts without changing its source bytes",),
     "far-layout-json": ("Configured FAR corpus rebuilds exactly and loads through the live reader",),

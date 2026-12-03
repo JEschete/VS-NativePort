@@ -16,6 +16,7 @@
 #include "Content/AssetHandle.hpp"
 #include "Content/ConversionManifest.hpp"
 #include "Content/CreditsFontCatalog.hpp"
+#include "Content/CreditsTimeline.hpp"
 #include "Content/EndingResultsCatalog.hpp"
 #include "Content/ItemCatalog.hpp"
 #include "Content/LearningCatalog.hpp"
@@ -163,6 +164,10 @@ class DataStore {
   // when manifest.json lists none.
   [[nodiscard]] const CreditsFont* CreditsFontMetrics() const {
     return m_credits_font_ ? &*m_credits_font_ : nullptr;
+  // The staff roll's credits timeline (catalogs\ending\credits-timeline.json),
+  // or null when manifest.json lists none.
+  [[nodiscard]] const CreditsTimeline* StaffRollTimeline() const {
+    return m_credits_timeline_ ? &*m_credits_timeline_ : nullptr;
   }
   [[nodiscard]] const NativeTextAssets* SaveText() const {
     return m_save_text_ ? &*m_save_text_ : nullptr;
@@ -190,6 +195,7 @@ class DataStore {
   std::optional<ActionCatalog> m_actions_;
   std::optional<EndingResultsCatalog> m_ending_results_;
   std::optional<CreditsFont> m_credits_font_;
+  std::optional<CreditsTimeline> m_credits_timeline_;
   std::optional<NativeTextAssets> m_save_text_;
   std::optional<CatalogDatabase> m_catalog_tables_;
 };

@@ -16,12 +16,14 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include "Content/CreditsFontCatalog.hpp"
+#include "Content/CreditsTimeline.hpp"
 #include "Content/ModuleData.hpp"
 #include "Core/Math/Interpolation.hpp"
 #include "Core/Math/ScalarMath.hpp"
 #include "Ending/Credits/StaffRollCore.hpp"
 #include "Extract/ConverterBatch.hpp"
 #include "Extract/CreditsFontConversion.hpp"
+#include "Extract/CreditsTimelineConversion.hpp"
 #include "TestSupport/ChannelWarnings.hpp"
 #include "TestSupport/EndingDisplayRecorder.hpp"
 
@@ -40,27 +42,21 @@ using DisplayRecorder = EndingDisplayRecorder<Ending::DisplayHost>;
 constexpr std::size_t kDecodedResource = 7;
 constexpr std::size_t kWorkspaceBytes = 16;
 constexpr std::int16_t kScrollSpeed = -128;
-// Script opcodes.
-constexpr std::uint8_t kOpWait = 1;
-constexpr std::uint8_t kOpText = 2;
-constexpr std::uint8_t kOpIllustration = 3;
-constexpr std::uint8_t kOpSpecial = 4;
-constexpr std::uint8_t kOpFadeIn = 5;
-constexpr std::uint8_t kOpFadeOut = 6;
-constexpr std::uint8_t kOpFreezeScroll = 7;
-constexpr std::uint8_t kOpHoldFrames = 8;
-constexpr std::uint8_t kOpEnd = 0xFF;
+using EventKind = VS::Content::CreditsEventKind;
+using VS::Content::CreditsEvent;
+using VS::Content::CreditsFace;
 // The text palette (960, 480) and texture page.
 constexpr std::uint16_t kTextPalette = 30780;
 constexpr std::uint16_t kTextPage = 31;
 
-// The staff roll's host: the display recorder plus its script, font metrics,
-// art, illustration reads and music, logged in `calls` beside the display
-// calls.
+// The staff roll's host: the display recorder plus its timeline, font
+// metrics, art, illustration reads and music, logged in `calls` beside the
+// display calls.
 class FakeCreditsHost final
     : public EndingDisplayRecorder<Credits::StaffRollHost> {
  public:
-  std::vector<std::uint8_t> script;
+  VS::Content::CreditsTimeline timeline;
+  bool has_timeline = true;
   // No glyphs: every character is refused until a test sets its widths.
   VS::Content::CreditsFont font;
   bool has_font = true;
@@ -124,8 +120,8 @@ class FakeCreditsHost final
     if (found == resources.end()) return {};
     return found->second;
   }
-  [[nodiscard]] std::span<const std::uint8_t> Script() override {
-    return script;
+  [[nodiscard]] const VS::Content::CreditsTimeline* Timeline() override {
+    return has_timeline ? &timeline : nullptr;
   }
   [[nodiscard]] const VS::Content::CreditsFont* Font() override {
     return has_font ? &font : nullptr;
@@ -154,6 +150,20 @@ std::vector<std::uint8_t> Script(std::initializer_list<int> values) {
     return static_cast<std::uint8_t>(value);
   });
   return script;
+}
+
+CreditsEvent Event(EventKind kind, std::uint32_t frames = 0,
+                   std::size_t illustration = 0) {
+  return {.kind = kind, .frames = frames, .illustration = illustration};
+}
+
+CreditsEvent Line(std::string text, CreditsFace face = CreditsFace::kFirst,
+                  bool underline = false, std::vector<std::size_t> kern = {}) {
+  return {.kind = EventKind::kText,
+          .line = {.text = std::move(text),
+                   .face = face,
+                   .underline = underline,
+                   .kern = std::move(kern)}};
 }
 
 // The first count cells; glyph n is 5 + n % 4 pixels wide.
@@ -301,33 +311,20 @@ TEST_CASE("DrawElements frees finished slots and draws the active ones",
             "Credits element refused: phase 1 has no renderer; freeing it"});
 }
 
-TEST_CASE("ExecuteScript starts each scripted element until a wait",
+TEST_CASE("ExecuteScript starts each timeline element until a wait",
           "[ending][ending-results-credits]") {
   FakeCreditsHost host;
-  host.script = Script({kOpText,
-                        2,
-                        'H',
-                        'I',
-                        kOpIllustration,
-                        kOpSpecial,
-                        0,
-                        kOpSpecial,
-                        1,
-                        kOpSpecial,
-                        2,
-                        kOpSpecial,
-                        3,
-                        kOpSpecial,
-                        9,
-                        kOpFadeIn,
-                        kOpFreezeScroll,
-                        kOpHoldFrames,
-                        2,
-                        0x2C,
-                        1,
-                        kOpWait,
-                        3,
-                        kOpEnd});
+  host.timeline.events = {Line("HI"),
+                          Event(EventKind::kIllustrations),
+                          Event(EventKind::kCopyright),
+                          Event(EventKind::kTitleLogo),
+                          Event(EventKind::kFinCaption),
+                          Event(EventKind::kRipple),
+                          Event(EventKind::kFadeIn),
+                          Event(EventKind::kFreezeScroll),
+                          Event(EventKind::kHold, 140, 2),
+                          Event(EventKind::kWait, 6),
+                          Event(EventKind::kEnd)};
   Credits::State state;
   state.scroll_speed_fixed8 = kScrollSpeed;
   Credits::ExecuteScript(state, host);
@@ -337,74 +334,73 @@ TEST_CASE("ExecuteScript starts each scripted element until a wait",
                           Kind::kIllustration, Kind::kScrollingCopyright,
                           Kind::kScrollingTitleLogo, Kind::kFinCaption,
                           Kind::kPhantomPainRipple, Kind::kNone});
-  CHECK(state.elements[1].text_offset == 1);
+  CHECK(state.elements[1].text_event == 0);
   CHECK(state.scroll_speed_fixed8 == 0);
-  // 0x12C frames less the 160-frame bias.
   CHECK(state.illustration.hold_frames[2] == 140);
-  CHECK((state.script_cursor == 23 && state.script_delay_frames == 6));
+  CHECK((state.event_cursor == 10 && state.event_delay_frames == 6));
   CHECK_FALSE(state.has_finished);
 }
 
 TEST_CASE("ExecuteScript counts down a wait and then reaches the end",
           "[ending][ending-results-credits]") {
   FakeCreditsHost host;
-  host.script = Script({kOpWait, 1, kOpEnd});
+  host.timeline.events = {Event(EventKind::kWait, 2), Event(EventKind::kEnd)};
   Credits::State state;
   Credits::ExecuteScript(state, host);
-  CHECK(state.script_delay_frames == 2);
+  CHECK(state.event_delay_frames == 2);
   Credits::ExecuteScript(state, host);
   Credits::ExecuteScript(state, host);
-  CHECK((state.script_delay_frames == 0 && !state.has_finished));
+  CHECK((state.event_delay_frames == 0 && !state.has_finished));
   Credits::ExecuteScript(state, host);
   CHECK(state.has_finished);
-  CHECK(state.script_cursor == 2);
+  CHECK(state.event_cursor == 2);
 }
 
-TEST_CASE("ExecuteScript fades out once and stalls on unknown opcodes",
+TEST_CASE("ExecuteScript fades out once and refuses a second fade-out",
           "[ending][ending-results-credits]") {
   const ChannelWarnings warnings("ending");
   FakeCreditsHost host;
-  host.script = Script({kOpFadeOut, kOpFadeOut, 9, kOpEnd});
+  host.timeline.events = {Event(EventKind::kFadeOut),
+                          Event(EventKind::kFadeOut), Event(EventKind::kEnd)};
   Credits::State state;
   Credits::ExecuteScript(state, host);
   CHECK(state.elements[0].kind == Credits::ElementKind::kFadeOutBackground);
   CHECK(state.elements[0].width == 0);
-  CHECK(state.script_cursor == 2);
-  CHECK_FALSE(state.has_finished);
+  CHECK((state.event_cursor == 3 && state.has_finished));
   CHECK(warnings.messages ==
         std::vector<std::string>{
             "Credits fade-out refused: the main element is in use"});
 }
 
 TEST_CASE(
-    "ExecuteScript ends the staff roll when an operand passes the "
-    "script",
+    "ExecuteScript ends the staff roll without an end event or a "
+    "timeline",
     "[ending][ending-results-credits]") {
   const ChannelWarnings warnings("ending");
   FakeCreditsHost host;
   Credits::State state;
-  for (const std::uint8_t opcode : {kOpWait, kOpText, kOpSpecial}) {
-    host.script = {opcode};
-    state = {};
-    Credits::ExecuteScript(state, host);
-    CHECK(state.has_finished);
-  }
-  host.script = Script({kOpHoldFrames, 16, 0, 0});
+  host.timeline.events = {Event(EventKind::kFreezeScroll)};
+  Credits::ExecuteScript(state, host);
+  CHECK(state.has_finished);
+  host.timeline.events = {Event(EventKind::kHold, 9, 16)};
   state = {};
   Credits::ExecuteScript(state, host);
+  CHECK(state.has_finished);
   CHECK(state.illustration.hold_frames ==
         decltype(state.illustration.hold_frames){});
-  const std::string past_one =
-      "Credits script read refused: 2 bytes at 0 pass its 1 bytes; ending the "
-      "staff roll";
-  const std::string past_four =
-      "Credits script read refused: 1 bytes at 4 pass its 4 bytes; ending the "
+  host.has_timeline = false;
+  state = {};
+  Credits::ExecuteScript(state, host);
+  CHECK(state.has_finished);
+  const std::string no_end =
+      "Credits timeline refused: it has 1 events and no end event; ending the "
       "staff roll";
   CHECK(warnings.messages ==
         std::vector<std::string>{
-            past_one, past_one, past_one,
+            no_end,
             "Credits hold time refused: illustration 16 is past the 16 timers",
-            past_four});
+            no_end,
+            "Credits timeline refused: none is loaded; ending the staff roll"});
 }
 
 TEST_CASE("MeasureTextWidth overlaps glyphs and follows the table codes",
@@ -423,19 +419,19 @@ TEST_CASE("MeasureTextWidth clamps the text and skips unknown glyphs",
   CHECK(Width({1, 'z'}, 40) == 0);
   CHECK(warnings.messages ==
         std::vector<std::string>{
-            "Credits text of 9 characters runs past the script; using 2",
-            "Credits text refused: it starts past the script",
+            "Credits text of 9 characters runs past its line; using 2",
+            "Credits text refused: the timeline holds no line",
             "Credits glyph 90 refused: the width table has 40 entries"});
 }
 
 TEST_CASE("DrawScrollingText centres its glyphs and underlines the line",
           "[ending][ending-results-credits]") {
   FakeCreditsHost host;
-  host.script = Script({kOpText, 3, 'A', 3, 'B'});
+  host.timeline.events = {Line("AB", CreditsFace::kFirst, true)};
   host.font = TestFont(224);
   Credits::State state{.scroll_speed_fixed8 = kScrollSpeed,
                        .background_brightness = 100};
-  Credits::Element element{.phase = 1, .text_offset = 1};
+  Credits::Element element{.phase = 1, .text_event = 0};
   Credits::DrawScrollingText(element, state, host);
   CHECK((element.width == 11 && element.phase == 2));
   CHECK(host.sprites ==
@@ -460,11 +456,11 @@ TEST_CASE(
     "the screen",
     "[ending][ending-results-credits]") {
   FakeCreditsHost host;
-  host.script = Script({4, 2, 3, 31, 'A'});
+  host.timeline.events = {Line("A", CreditsFace::kSecond, true, {0})};
   host.font = TestFont(224);
   const Credits::State state{.scroll_speed_fixed8 = kScrollSpeed};
   Credits::Element element{
-      .phase = 2, .x_fixed8 = 50 << 8, .y_fixed8 = 100 << 8, .text_offset = 0};
+      .phase = 2, .x_fixed8 = 50 << 8, .y_fixed8 = 100 << 8, .text_event = 0};
   Credits::DrawScrollingText(element, state, host);
   // The second table's underline sits 18 below the line, and the backspace
   // pulls 'A' (glyph 145) back a pixel.
@@ -486,11 +482,11 @@ TEST_CASE(
   FakeCreditsHost host;
   // Second-bank 0x90 is cell 224, one past the table; 0xB0 is cell 256,
   // which the drawn glyph's byte wraps to cell 0.
-  host.script = Script({kOpText, 3, 2, 0x90, 0xB0});
+  host.timeline.events = {Line("\x90\xB0", CreditsFace::kSecond)};
   host.font = TestFont(224);
   const Credits::State state{.scroll_speed_fixed8 = kScrollSpeed,
                              .background_brightness = 100};
-  Credits::Element element{.phase = 1, .text_offset = 1};
+  Credits::Element element{.phase = 1, .text_event = 0};
   Credits::DrawScrollingText(element, state, host);
   CHECK(element.width == 0);
   REQUIRE(host.sprites.size() == 2);
@@ -507,10 +503,10 @@ TEST_CASE("Credits text refuses to draw without font metrics",
           "[ending][ending-results-credits][credits-font]") {
   const ChannelWarnings warnings("ending");
   FakeCreditsHost host;
-  host.script = Script({kOpText, 1, 'A'});
+  host.timeline.events = {Line("A")};
   host.has_font = false;
   const Credits::State state{.scroll_speed_fixed8 = kScrollSpeed};
-  Credits::Element element{.phase = 1, .text_offset = 1};
+  Credits::Element element{.phase = 1, .text_event = 0};
   Credits::DrawScrollingText(element, state, host);
   CHECK(element.phase == -1);
   CHECK(host.sprites.empty());
@@ -530,11 +526,11 @@ TEST_CASE("An authored credits font width moves the centred staff roll text",
   REQUIRE(authored);
   const auto layout = [](const VS::Content::CreditsFont& font) {
     FakeCreditsHost host;
-    host.script = Script({kOpText, 3, 'A', 'B', 'C'});
+    host.timeline.events = {Line("ABC")};
     host.font = font;
     const Credits::State state{.scroll_speed_fixed8 = kScrollSpeed,
                                .background_brightness = 100};
-    Credits::Element element{.phase = 1, .text_offset = 1};
+    Credits::Element element{.phase = 1, .text_event = 0};
     Credits::DrawScrollingText(element, state, host);
     return std::pair{element, host.sprites};
   };
@@ -551,42 +547,9 @@ TEST_CASE("An authored credits font width moves the centred staff roll text",
 }
 
 namespace {
-constexpr std::size_t kScriptOffset = 0x5BFC;
-constexpr std::size_t kScriptBytes = 0x777C - kScriptOffset;
 // The module span the original measured and drew from: past the 224 widths
 // it ran into the embedded TIMs; the longest second-bank code reaches 335.
 constexpr std::size_t kLegacyWidthBytes = 336;
-
-// Every text line's offset in the script, walking its opcodes.
-std::vector<std::size_t> ScriptTexts(std::span<const std::uint8_t> script) {
-  std::vector<std::size_t> texts;
-  std::size_t at = 0;
-  while (at < script.size() && script[at] != kOpEnd) {
-    switch (script[at]) {
-      case kOpWait:
-      case kOpSpecial:
-        at += 2;
-        break;
-      case kOpText:
-        REQUIRE(at + 1 < script.size());
-        texts.push_back(at + 1);
-        at += 2 + script[at + 1];
-        break;
-      case kOpHoldFrames:
-        at += 4;
-        break;
-      case kOpIllustration:
-      case kOpFadeIn:
-      case kOpFadeOut:
-      case kOpFreezeScroll:
-        ++at;
-        break;
-      default:
-        FAIL("unknown credits opcode " << int{script[at]} << " at " << at);
-    }
-  }
-  return texts;
-}
 }  // namespace
 
 TEST_CASE(
@@ -614,27 +577,37 @@ TEST_CASE(
                              .code = VS::Content::kCreditsFontFirstCode,
                              .advance = std::to_integer<std::uint8_t>(byte)});
   }
-  std::vector<std::uint8_t> script;
-  for (const auto byte : std::span(*bytes).subspan(kScriptOffset, kScriptBytes)) {
-    script.push_back(std::to_integer<std::uint8_t>(byte));
+  REQUIRE(bytes->size() >= VS::Extract::kCreditsHoldFramesOffset +
+                              VS::Extract::kCreditsHoldFramesBytes);
+  const auto timeline = VS::Extract::DecodeCreditsTimeline(
+      std::span(*bytes).subspan(VS::Extract::kCreditsScriptOffset,
+                                VS::Extract::kCreditsScriptBytes),
+      std::span(*bytes).subspan(VS::Extract::kCreditsHoldFramesOffset,
+                                VS::Extract::kCreditsHoldFramesBytes));
+  REQUIRE(timeline);
+  std::vector<std::size_t> texts;
+  for (std::size_t index = 0; index < timeline->timeline.events.size();
+       ++index) {
+    if (timeline->timeline.events[index].kind == EventKind::kText) {
+      texts.push_back(index);
+    }
   }
-  const auto texts = ScriptTexts(script);
-  CHECK(texts.size() > 100);
+  CHECK(texts.size() == 300);
   const ChannelWarnings warnings("ending");
-  const auto layout = [&script](const VS::Content::CreditsFont& font,
-                                std::size_t text) {
+  const auto layout = [&timeline](const VS::Content::CreditsFont& font,
+                                  std::size_t text) {
     FakeCreditsHost host;
-    host.script = script;
+    host.timeline = timeline->timeline;
     host.font = font;
     const Credits::State state{.scroll_speed_fixed8 = kScrollSpeed,
                                .background_brightness = 100};
-    Credits::Element element{.phase = 1, .text_offset = text};
+    Credits::Element element{.phase = 1, .text_event = text};
     Credits::DrawScrollingText(element, state, host);
     return std::tuple{element.width, element.x_fixed8, host.sprites,
                       host.textured_quads};
   };
   for (const auto text : texts) {
-    INFO("text at script offset " << text);
+    INFO("text at timeline event " << text);
     CHECK(layout(imported->definitions, text) == layout(legacy, text));
   }
   // No line reaches past the 224 widths, so neither font refuses a glyph.
@@ -1222,10 +1195,10 @@ TEST_CASE("ConfigureDrawEnvironment clears to black on texture page 0x20",
   CHECK(environment.texture_page == 0x20);
 }
 
-TEST_CASE("RunFrames runs the script until it ends and fades a skip",
+TEST_CASE("RunFrames runs the timeline until it ends and fades a skip",
           "[ending][ending-results-credits]") {
   FakeCreditsHost host;
-  host.script = Script({kOpWait, 2, kOpEnd});
+  host.timeline.events = {Event(EventKind::kWait, 4), Event(EventKind::kEnd)};
   host.buttons = Credits::kStartButton;
   Credits::State state;
   Credits::RunFrames(state, host);
@@ -1239,7 +1212,7 @@ TEST_CASE("RunFrames runs the script until it ends and fades a skip",
 }
 
 namespace {
-// RunStaffRoll's host and display calls for a script that ends at once.
+// RunStaffRoll's host and display calls for a timeline that ends at once.
 std::vector<std::string> StaffRollCalls() {
   std::vector<std::string> calls{
       "display off",     "offset 160 120",  "projection 512", "layout",
@@ -1265,7 +1238,12 @@ TEST_CASE(
     "the roll",
     "[ending][ending-results-credits]") {
   FakeCreditsHost host;
-  host.script = Script({kOpEnd});
+  host.timeline.events = {Event(EventKind::kEnd)};
+  for (std::size_t index = 0; index < host.timeline.hold_frames.size();
+       ++index) {
+    host.timeline.hold_frames.at(index) =
+        static_cast<std::uint16_t>(100 + index);
+  }
   host.read_polls = 1;
   for (std::int16_t index = 0; index < 12; ++index) {
     host.embedded_arts.push_back(TimBytes({.area = {index, 0, 1, 1}}));
@@ -1279,6 +1257,7 @@ TEST_CASE(
   CHECK((state.elapsed_frames == 1 && state.has_finished));
   CHECK(state.scroll_speed_fixed8 == kScrollSpeed);
   CHECK(state.elements[1].kind == Credits::ElementKind::kBackground);
+  CHECK(state.illustration.hold_frames == host.timeline.hold_frames);
 }
 
 TEST_CASE(
@@ -1287,7 +1266,7 @@ TEST_CASE(
     "[ending][ending-results-credits][ending-music]") {
   FakeCreditsHost host;
   // A long wait keeps the roll running until the skip fade ends it.
-  host.script = Script({kOpWait, 255, kOpEnd});
+  host.timeline.events = {Event(EventKind::kWait, 255), Event(EventKind::kEnd)};
   host.buttons = Credits::kStartButton;
   Credits::State state;
   CHECK(Credits::RunStaffRoll(state, host));
@@ -1309,7 +1288,7 @@ TEST_CASE(
 TEST_CASE("RunStaffRoll starts every run from a clean music request",
           "[ending][ending-results-credits][ending-music]") {
   FakeCreditsHost host;
-  host.script = Script({kOpWait, 3, kOpEnd});
+  host.timeline.events = {Event(EventKind::kWait, 3), Event(EventKind::kEnd)};
   Credits::State state;
   CHECK(Credits::RunStaffRoll(state, host));
   const std::vector<std::string> first = host.calls;
@@ -1328,7 +1307,7 @@ TEST_CASE("RunStaffRoll starts every run from a clean music request",
 TEST_CASE("RunStaffRoll shows no results when the clear is refused",
           "[ending][ending-results-credits]") {
   FakeCreditsHost host;
-  host.script = Script({kOpEnd});
+  host.timeline.events = {Event(EventKind::kEnd)};
   host.clear_committed = false;
   Credits::State state;
   CHECK_FALSE(Credits::RunStaffRoll(state, host));
@@ -1358,6 +1337,25 @@ TEST_CASE(
 }
 
 TEST_CASE(
+    "RunStaffRoll skips the roll but commits the clear without a credits "
+    "timeline",
+    "[ending][ending-results-credits]") {
+  const ChannelWarnings warnings("ending");
+  FakeCreditsHost host;
+  host.has_timeline = false;
+  Credits::State state;
+  CHECK(Credits::RunStaffRoll(state, host));
+  const std::vector<std::string> tail{"update progress", "show results"};
+  REQUIRE(host.calls.size() >= tail.size());
+  CHECK(std::ranges::equal(std::span(host.calls).last(tail.size()), tail));
+  CHECK(std::ranges::find(host.calls, "prepare") == host.calls.end());
+  CHECK(host.loaded_areas.empty());
+  CHECK(warnings.messages ==
+        std::vector<std::string>{
+            "Staff roll skipped: no credits timeline is loaded"});
+}
+
+TEST_CASE(
     "RunStaffRoll skips the roll but commits the clear without font metrics",
     "[ending][ending-results-credits][credits-font]") {
   const ChannelWarnings warnings("ending");
@@ -1366,7 +1364,7 @@ TEST_CASE(
   Credits::State state;
   CHECK(Credits::RunStaffRoll(state, host));
   CHECK(std::ranges::find(host.calls, "prepare") == host.calls.end());
-  CHECK(std::ranges::find(host.calls, std::string("music 32767")) ==
+  CHECK(std::ranges::find(host.calls, std::string("music audio.xa.ending 32767")) ==
         host.calls.end());
   const std::vector<std::string> tail{"update progress", "show results"};
   REQUIRE(host.calls.size() >= tail.size());

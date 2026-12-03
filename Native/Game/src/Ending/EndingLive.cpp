@@ -760,8 +760,9 @@ class LiveCreditsHost final : public LiveDisplay<Credits::StaffRollHost> {
   [[nodiscard]] std::span<const std::byte> IllustrationResource(
       std::size_t resource) override;
 
-  [[nodiscard]] std::span<const std::uint8_t> Script() override {
-    return VS::Ending::Credits::scriptBytes;
+  [[nodiscard]] const VS::Content::CreditsTimeline* Timeline() override {
+    const auto* store = VS::Content::DataStore::Get();
+    return store == nullptr ? nullptr : store->StaffRollTimeline();
   }
   [[nodiscard]] const VS::Content::CreditsFont* Font() override {
     return LiveCreditsFont();
@@ -805,8 +806,6 @@ class LiveCreditsHost final : public LiveDisplay<Credits::StaffRollHost> {
 void LiveCreditsHost::PublishState() {
   liveRun.credits_finished = state_.has_finished;
   liveRun.credits_skip_requested = state_.was_skip_requested;
-  std::ranges::copy(state_.illustration.hold_frames,
-                    std::begin(VS::Ending::Credits::illustrationHoldFrames));
 }
 
 void LiveCreditsHost::BeginIllustrationRead(std::size_t resource) {
@@ -847,8 +846,6 @@ EndingInspection LiveEndingInspection() { return liveRun; }
 std::optional<ClearResults> LiveRunStaffRoll() {
   liveRun = {};
   Credits::State state;
-  std::ranges::copy(VS::Ending::Credits::illustrationHoldFrames,
-                    state.illustration.hold_frames.begin());
   LiveCreditsHost host(state);
   if (host.Font() == nullptr) {
     VS::Core::LogError(kChannel,

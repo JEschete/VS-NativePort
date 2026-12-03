@@ -8,6 +8,7 @@
 #include <expected>
 #include <format>
 #include <fstream>
+#include <iterator>
 #include <limits>
 #include <memory>
 #include <optional>
@@ -27,6 +28,7 @@
 #include "Content/AudioStream.hpp"
 #include "Content/BestiaryCatalog.hpp"
 #include "Content/ConversionManifest.hpp"
+#include "Content/CreditsTimeline.hpp"
 #include "Content/DataAccess.hpp"
 #include "Content/EsqFile.hpp"
 #include "Content/EtmFile.hpp"
@@ -142,6 +144,8 @@ constexpr std::array kConvertedTypes{
                   kRawForm, true},
     ConvertedType{kCreditsFontSource, "", kCreditsFontConverter.name, kRawForm,
                   true},
+    ConvertedType{kCreditsTimelineSource, "", kCreditsTimelineConverter.name,
+                  kRawForm, true},
     ConvertedType{kBestiarySource, "", kBestiaryConverter, kRawForm, true},
     ConvertedType{"", ".SHP", "shp-gltf", kRawForm},
     ConvertedType{"", ".SEQ", "seq-gltf", kRawForm},
@@ -178,6 +182,9 @@ std::string_view RerunFor(std::string_view converter) {
   }
   if (converter == kCreditsFontConverter.name) {
     return " (run VS.Extract credits-font <dir>)";
+  }
+  if (converter == kCreditsTimelineConverter.name) {
+    return " (run VS.Extract credits-timeline <dir>)";
   }
   return converter == kMaterialConverterName || converter == kItemConverterName
              ? " (run VS.Extract tables <dir>)"
@@ -632,6 +639,31 @@ std::expected<std::optional<LoadedCatalogs>, std::string> LoadListedCatalogs(
   return LoadedCatalogs{std::move(*database), std::move(*records)};
 }
 
+// The credits timeline the manifest lists, or nothing when it lists none.
+std::expected<std::optional<CreditsTimeline>, std::string> LoadCreditsTimeline(
+    const fs::path& root, const ConversionManifest& manifest) {
+  const ConversionOutput* output = manifest.Find(kCreditsTimelineOutputId);
+  if (output == nullptr) return std::nullopt;
+  const std::string rerun(RerunFor(kCreditsTimelineConverter.name));
+  const CatalogRegistration registration{
+      kCreditsTimelineConverter.name, kCreditsTimelineConverter.version,
+      kCreditsTimelineOutputId, kCreditsTimelineSource, ""};
+  if (output->converter != registration.converter ||
+      !ValidRegistration(manifest, *output, registration, false)) {
+    return std::unexpected("invalid credits timeline conversion registration" +
+                           rerun);
+  }
+  const fs::path path = root / Platform::Utf8Path(kCreditsTimelinePath);
+  std::ifstream in(path, std::ios::binary);
+  if (!in) {
+    return std::unexpected("cannot read " + Platform::PathText(path) + rerun);
+  }
+  const std::string text{std::istreambuf_iterator<char>(in), {}};
+  auto timeline = ParseCreditsTimeline(std::as_bytes(std::span(text)));
+  if (!timeline) return std::unexpected(timeline.error() + rerun);
+  return std::move(*timeline);
+}
+
 }  // namespace
 
 DataStore::ScopedOverride::ScopedOverride() {
@@ -754,6 +786,11 @@ std::expected<void, std::string> DataStore::Open(const fs::path& root) {
   } else if (error) {
     return std::unexpected("cannot inspect " + Platform::PathText(catalogs) +
                            ": " + error.message());
+  }
+  if (store->m_conversion_manifest_) {
+    auto timeline = LoadCreditsTimeline(root, *store->m_conversion_manifest_);
+    if (!timeline) return std::unexpected(timeline.error());
+    store->m_credits_timeline_ = std::move(*timeline);
   }
   if (store->m_conversion_manifest_ &&
       store->m_conversion_manifest_->Find(kSaveTextId) != nullptr) {
