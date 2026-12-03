@@ -6,9 +6,11 @@
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
+#include <functional>
 #include <fstream>
 #include <iterator>
 #include <memory>
+#include <optional>
 #include <span>
 #include <stdexcept>
 #include <string>
@@ -19,14 +21,20 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include "Audio/Driver/SoundDriver.hpp"
+#include "Audio/MixControlLive.hpp"
 #include "Audio/Mixer/VoiceMixer.hpp"
 #include "Audio/Seq/Channel.hpp"
 #include "Audio/SfxChannelGroups.hpp"
+#include "Audio/SoundBanksLive.hpp"
 #include "Audio/SoundPlaybackLive.hpp"
+#include "Battle/ActionTable.hpp"
 #include "Boot/GameLoop.hpp"
+#include "Boot/Session.hpp"
+#include "Boot/SessionLive.hpp"
 #include "Content/DataStore.hpp"
 #include "Content/ModuleData.hpp"
 #include "Core/Log.hpp"
+#include "Ending/Credits/StaffRollCore.hpp"
 #include "Ending/EndingLive.hpp"
 #include "Field/MinimapScene.hpp"
 #include "Field/Mpd.hpp"
@@ -55,9 +63,11 @@
 #include "State/Progress.hpp"
 #include "State/RoomMemory.hpp"
 #include "State/StateFlags.hpp"
+#include "TestSupport/EndingDisplayRecorder.hpp"
 #include "TestSupport/EndingResultsRoot.hpp"
 #include "TestSupport/ItemCatalogRoot.hpp"
 #include "Title/SaveFiles.hpp"
+#include "Title/TitleMenuLive.hpp"
 
 namespace {
 namespace fs = std::filesystem;
@@ -806,7 +816,19 @@ struct ClearInputsFixture {
       std::to_array(VS::State::learnedActionFlags);
   int cache_slot = VS::State::currentRoomStateSlot;
 
-  ClearInputsFixture() {
+  // Without `commit`, the inputs are set and the clear is left to the test.
+  explicit ClearInputsFixture(bool commit = true) {
+    SetInputs();
+    if (!commit) {
+      return;
+    }
+    const auto clear = VS::Ending::LiveCommitClearProgress();
+    if (!clear) throw std::runtime_error("the fixture's clear was refused");
+    VS::Game::Save::StageClearGame({.clear_count = clear->clear_count});
+  }
+
+  // The records of a game that reaches the ending.
+  static void SetInputs() {
     VS::State::stateFlags = {};
     VS::Items::inventory = {};
     VS::Items::inventoryIndices = {};
@@ -822,17 +844,16 @@ struct ClearInputsFixture {
     VS::State::scoreData = {};
     VS::State::playTime = {.frames = 0, .seconds = 0, .minutes = 0, .hours = 1};
     VS::State::currentRoomStateSlot = 0;
-    std::fill_n(VS::State::recentRoomEnemyStates, caches.size(),
+    std::fill_n(VS::State::recentRoomEnemyStates,
+                std::size(VS::State::recentRoomEnemyStates),
                 VS::State::RoomEnemyStates{});
-    std::fill_n(VS::State::learnedActionFlags, learned.size(), 0);
+    std::fill_n(VS::State::learnedActionFlags,
+                std::size(VS::State::learnedActionFlags), 0);
     VS::State::learnedActionFlags[0] = static_cast<char>(0x80);
     VS::Input::settings = {};
     VS::Input::settings.current_game_save_count = 7;
     VS::Input::settings.cumulative_save_count = 19;
     VS::Input::settings.save_file_generation = 3;
-    const auto clear = VS::Ending::LiveCommitClearProgress();
-    if (!clear) throw std::runtime_error("the fixture's clear was refused");
-    VS::Game::Save::StageClearGame({.clear_count = clear->clear_count});
   }
 
   ~ClearInputsFixture() {
@@ -1371,4 +1392,906 @@ TEST_CASE("Container save hands off to the container screen through the State",
   CHECK(fw::SessionState().control.return_state == kDataMenu);
   CheckStoredForContainerScreen(*storage);
   CHECK(release_reported);
+}
+
+// Title, ending and session flows (#62): the owned session runs the title,
+// gameplay and ending modes through RunSession, the staff roll's core with the
+// live clear commit, the title's clear-save branch on the live save picker and
+// the title's new-game resets on its live host. Only the display, music and
+// controller ports are fakes.
+namespace {
+namespace Credits = VS::Ending::Credits;
+using VS::Boot::ClearSaveOffer;
+using VS::Boot::Mode;
+using VS::Title::MenuItemId;
+
+// Two waits of 510 frames: the roll runs 1023 frames unless it is skipped.
+constexpr std::uint8_t kCreditsWait = 1;
+constexpr std::uint8_t kCreditsWaitUnits = 255;
+constexpr std::uint8_t kCreditsEnd = 0xFF;
+constexpr int kCreditsFrames = 1023;
+constexpr int kNever = 0;
+// A skip on the frame the first run's roll ended on.
+constexpr int kSkipOnLastFrame = -1;
+// Not a difficulty flag, so ResolveClear refuses the clear.
+constexpr std::uint8_t kInvalidDifficulty = 2;
+// More than any picker needs to finish an answered prompt.
+constexpr int kPickerTicks = 8;
+
+using LearnedFlags = decltype(std::to_array(VS::State::learnedActionFlags));
+
+LearnedFlags LearnedNow() { return std::to_array(VS::State::learnedActionFlags); }
+
+template <class T>
+bool SameBytes(const T& before, const T& after) {
+  return std::memcmp(&before, &after, sizeof(T)) == 0;
+}
+
+// The audio consumer PrepareResume checks, as RuntimeSnapshotTests sets it.
+struct FlowAudioFixture {
+  VS::Audio::DriverFlags latches = VS::Audio::Driver::controlLatches;
+  VS::Audio::MusicConfig* active = VS::Audio::Seq::activeMusicConfig;
+  VS::Audio::MusicConfig* secondary = VS::Audio::Seq::secondaryMusicConfig;
+  VS::Audio::CommandHandler stereo = VS::Audio::Mixer::kCommandHandlers[0x80];
+  VS::Audio::CommandHandler mono = VS::Audio::Mixer::kCommandHandlers[0x81];
+  unsigned voices = VS::Audio::Mixer::voiceScheduler.active_voices;
+  VS::Audio::MusicConfig silent{};
+
+  FlowAudioFixture() {
+    VS::Audio::Seq::activeMusicConfig = &silent;
+    VS::Audio::Seq::secondaryMusicConfig = nullptr;
+    VS::Audio::Mixer::voiceScheduler.active_voices = 0;
+    VS::Audio::Mixer::kCommandHandlers[0x80] =
+        VS::Audio::Mixer::LiveEnableStereoOutput;
+    VS::Audio::Mixer::kCommandHandlers[0x81] =
+        VS::Audio::Mixer::LiveEnableMonoOutput;
+    VS::Audio::LiveSetMonoOutput(0);
+  }
+
+  ~FlowAudioFixture() {
+    VS::Audio::Driver::controlLatches = latches;
+    VS::Audio::Seq::activeMusicConfig = active;
+    VS::Audio::Seq::secondaryMusicConfig = secondary;
+    VS::Audio::Mixer::kCommandHandlers[0x80] = stereo;
+    VS::Audio::Mixer::kCommandHandlers[0x81] = mono;
+    VS::Audio::Mixer::voiceScheduler.active_voices = voices;
+  }
+};
+
+// The records the title's resets and a resume write beyond the clear inputs.
+// A staged resume is cancelled first, while the audio consumer still exists.
+struct FlowStateGuard {
+  VS::State::ArtsStatus arts = VS::State::artsStatus;
+  VS::Battle::ActionDefinitionTable actions = VS::Battle::actionDefinitions;
+  std::int32_t entry_mode = VS::Boot::gameEntryMode;
+  char not_saved = VS::Menu::Files::dataNotSaved;
+
+  ~FlowStateGuard() {
+    Save::CancelResume();
+    Save::ResetFileMenuSession();
+    VS::State::artsStatus = arts;
+    VS::Battle::actionDefinitions = actions;
+    VS::Boot::gameEntryMode = entry_mode;
+    VS::Menu::Files::dataNotSaved = not_saved;
+  }
+};
+
+// The staff roll's ports: TIM art, no illustrations, a 1023-frame script and
+// Start on one frame. Its clear commit is the live one.
+class FlowCreditsHost final
+    : public VS::test_support::EndingDisplayRecorder<Credits::StaffRollHost> {
+ public:
+  // The roll frame (from 1) Start is pressed on, or kNever.
+  int skip_frame = kNever;
+  // The roll frame a soft reset leaves the ending on, or kNever.
+  int reset_frame = kNever;
+  std::function<void()> soft_reset;
+  int commits = 0;
+  int results_shown = 0;
+  std::optional<VS::Ending::ClearResults> committed;
+
+  FlowCreditsHost() {
+    for (std::size_t index = 0; index < Credits::kEmbeddedArtCount; ++index) {
+      const auto x = static_cast<std::int16_t>(index);
+      arts_.push_back(VS::test_support::TimBytes({.area = {x, 0, 1, 1}}));
+    }
+  }
+
+  void BeginRippleProjection(int /*depth*/) override {}
+  [[nodiscard]] std::array<VS::Ending::ScreenPoint, VS::Ending::kQuadCorners>
+  ProjectQuad(const std::array<Credits::ModelVertex, VS::Ending::kQuadCorners>&
+                  vertices) override {
+    std::array<VS::Ending::ScreenPoint, VS::Ending::kQuadCorners> corners{};
+    std::ranges::transform(vertices, corners.begin(),
+                           [](const Credits::ModelVertex& vertex) {
+                             return VS::Ending::ScreenPoint{vertex.x, vertex.y};
+                           });
+    return corners;
+  }
+  void StartEndingMusic(int /*byte_count*/) override {
+    roll_start_ = controller_updates;
+  }
+  void StopMusic() override {}
+  [[nodiscard]] bool PrepareEmbeddedArt() override { return true; }
+  [[nodiscard]] std::span<const std::byte> EmbeddedArt(
+      std::size_t index) override {
+    if (index >= arts_.size()) {
+      return {};
+    }
+    return arts_[index];
+  }
+  [[nodiscard]] std::span<std::byte> IllustrationWorkspace() override {
+    return {};
+  }
+  void BeginIllustrationRead(std::size_t /*resource*/) override {}
+  [[nodiscard]] bool IsIllustrationReadComplete() override { return true; }
+  void EndIllustrationRead() override {}
+  void FreeIllustration(std::size_t /*resource*/) override {}
+  [[nodiscard]] std::span<const std::byte> IllustrationResource(
+      std::size_t /*resource*/) override {
+    return {};
+  }
+  [[nodiscard]] std::span<const std::uint8_t> Script() override {
+    return script_;
+  }
+  [[nodiscard]] std::span<const std::uint8_t> GlyphWidths() override {
+    return {};
+  }
+  [[nodiscard]] bool UpdateClearProgress() override {
+    ++commits;
+    committed = VS::Ending::LiveCommitClearProgress();
+    return committed.has_value();
+  }
+  void ShowClearResults() override { ++results_shown; }
+  void UpdateControllers() override {
+    EndingDisplayRecorder::UpdateControllers();
+    if (reset_frame != kNever && RollFrame() == reset_frame) {
+      soft_reset();
+    }
+  }
+  [[nodiscard]] std::uint32_t ButtonsPressed() const override {
+    return skip_frame != kNever && RollFrame() == skip_frame
+               ? Credits::kStartButton
+               : 0U;
+  }
+
+ private:
+  [[nodiscard]] int RollFrame() const {
+    return controller_updates - roll_start_;
+  }
+
+  std::vector<std::vector<std::byte>> arts_;
+  std::vector<std::uint8_t> script_{kCreditsWait, kCreditsWaitUnits,
+                                    kCreditsWait, kCreditsWaitUnits,
+                                    kCreditsEnd};
+  int roll_start_ = 0;
+};
+
+enum class Consent : std::uint8_t { kAccept, kDecline };
+enum class Exit : std::uint8_t { kEnding, kSoftReset };
+
+// What the player does at one title visit.
+struct TitlePlan {
+  Consent consent = Consent::kAccept;
+  // The clear save's write fails (its slot's lock is taken).
+  bool fail_write = false;
+  MenuItemId entry = MenuItemId::kNewGame;
+};
+
+// What one game, from the title to the next title, does.
+struct GamePlan {
+  Exit exit = Exit::kEnding;
+  bool refuse_clear = false;
+  int skip_frame = kNever;
+  int reset_frame = kNever;
+};
+
+// The game records a Continue left staged.
+struct LoadedState {
+  VS::State::StateFlags flags{};
+  VS::State::ScoreData score{};
+  LearnedFlags learned{};
+  VS::Field::MpdDoorRecord entry{};
+  VS::State::PlayTime time{};
+  int hp = 0;
+  int ashley_pending = 0;
+  int first_misc = 0;
+  int cumulative_saves = 0;
+
+  static LoadedState Capture() {
+    return {.flags = VS::State::stateFlags,
+            .score = VS::State::scoreData,
+            .learned = LearnedNow(),
+            .entry = VS::State::savedEntryDoor,
+            .time = VS::State::playTime,
+            .hp = VS::State::ashleySnapshot.stats.current_hp,
+            .ashley_pending = VS::State::ashleySnapshot.stats.is_pending,
+            .first_misc = VS::Items::inventory.misc[0].id,
+            .cumulative_saves =
+                static_cast<int>(VS::Input::settings.cumulative_save_count)};
+  }
+};
+
+struct TitleRecord {
+  std::optional<ClearSaveOffer> offered;
+  // The native session resets before this title visit.
+  int native_resets = 0;
+  std::string save_status;
+  int save_result = 0;
+  int cumulative_after_save = 0;
+  std::vector<std::string> entries_after_save;
+  std::optional<Save::Document> saved;
+  bool clear_staged = true;
+  int selection = -1;
+  Save::FileStatus continue_status = Save::FileStatus::kEmpty;
+  std::string load_status;
+  int load_result = 0;
+  bool resume_pending = false;
+  std::optional<LoadedState> loaded;
+};
+
+struct EndingRecord {
+  int commits = 0;
+  int results_shown = 0;
+  int elapsed_frames = 0;
+  bool skipped = false;
+  std::optional<VS::Ending::ClearResults> results;
+  VS::State::StateFlags flags{};
+  VS::State::ScoreData score{};
+  LearnedFlags learned{};
+};
+
+// The slot files in the save root, without the content directory.
+std::vector<std::string> SaveEntries(const fs::path& root) {
+  std::vector<std::string> names;
+  for (const auto& entry : fs::directory_iterator(root)) {
+    auto name = entry.path().filename().string();
+    if (name != "content") {
+      names.push_back(std::move(name));
+    }
+  }
+  std::ranges::sort(names);
+  return names;
+}
+
+// Presses Cross until the picker leaves; its last result.
+int LeavePicker(int (*update)(int)) {
+  int result = 0;
+  for (int tick = 0; tick < kPickerTicks && result == 0; ++tick) {
+    Buttons(VS::Input::Cross);
+    result = update(0);
+  }
+  Buttons(0);
+  return result;
+}
+
+// Runs the picker without input until it finishes; its result.
+int SettlePicker(int (*update)(int)) {
+  int result = 0;
+  for (int tick = 0; tick < kPickerTicks && result == 0; ++tick) {
+    Buttons(0);
+    result = update(0);
+  }
+  return result;
+}
+
+std::optional<Save::Document> LoadSlot(const fs::path& root) {
+  auto files = Save::Files::Open(root);
+  if (!files) {
+    return std::nullopt;
+  }
+  auto loaded = files->Load(0);
+  if (!loaded) {
+    return std::nullopt;
+  }
+  return loaded->document;
+}
+
+class FlowSession;
+
+class FlowModule final : public VS::Boot::ModeModule {
+ public:
+  explicit FlowModule(FlowSession& session) : session_(session) {}
+  [[nodiscard]] std::optional<Mode> Run() override;
+
+ private:
+  FlowSession& session_;
+};
+
+// The session's modes and hosts. Each title visit and game follows the next
+// plan; the game after the last plan ends the session.
+class FlowSession final : public VS::Boot::SessionHost,
+                          public VS::Boot::ModeModules,
+                          public VS::Boot::TitleSessionHost,
+                          public VS::Boot::TransitionHost,
+                          public VS::Boot::OverlayLoadHost {
+ public:
+  explicit FlowSession(fs::path root) : root_(std::move(root)) {}
+
+  VS::Boot::SessionState state;
+  std::vector<TitlePlan> titles;
+  std::vector<GamePlan> games;
+  std::vector<TitleRecord> title_records;
+  std::vector<EndingRecord> endings;
+  // The session's offer when each game began.
+  std::vector<std::optional<ClearSaveOffer>> offers_in_game;
+  std::vector<int> entry_modes;
+  int native_resets = 0;
+  int staff_rolls = 0;
+  // The staff roll's state, kept across the session's endings.
+  Credits::State credits;
+
+  bool Run() {
+    return VS::Boot::RunSession(state, *this, *this, Mode::kTitle);
+  }
+
+  std::optional<Mode> RunMode(Mode mode) {
+    switch (mode) {
+      case Mode::kTitle:
+        return VS::Boot::RunTitleMode(state, *this);
+      case Mode::kGameplay:
+        return RunGame();
+      case Mode::kEnding:
+        VS::Boot::RunEndingMode(state, *this, *this);
+        return std::nullopt;
+      case Mode::kBoot:
+        return Mode::kTitle;
+    }
+    return std::nullopt;
+  }
+
+  // SessionHost.
+  void InvalidateSceneUi() override {}
+  void ResetGameplayInspection() override {}
+  void ResetNativeSession() override {
+    ++native_resets;
+    VS::Boot::ResetLiveSessionState();
+  }
+  void AbandonInterruptedWork() override {}
+  void EnterMode(Mode /*mode*/) override {}
+  [[noreturn]] void Refuse(VS::Boot::SessionRefusal /*refusal*/) override {
+    throw std::logic_error("the flow session refused a transition");
+  }
+
+  // ModeModules.
+  VS::Boot::ModeModule& For(Mode /*mode*/) override { return module_; }
+
+  // TitleSessionHost: Title::Run's clear-save branch on the live save picker
+  // and its new-game resets on the live title host.
+  void InitializeTitleSession() override {}
+  void LoadTitleOverlay() override {}
+  int RunTitle(std::optional<ClearSaveOffer> clear_save) override {
+    const TitlePlan plan = title_records.size() < titles.size()
+                               ? titles[title_records.size()]
+                               : TitlePlan{};
+    TitleRecord record;
+    record.offered = clear_save;
+    record.native_resets = native_resets;
+    if (clear_save) {
+      Save::StageClearGame(*clear_save);
+      OfferClearSave(plan, record);
+    }
+    ResetForNewGame();
+    record.clear_staged = ClearSaveStaged();
+    record.selection = Save::InitialTitleSelection();
+    if (plan.entry == MenuItemId::kContinue) {
+      Continue(record);
+    }
+    record.resume_pending = Save::ResumePending();
+    title_records.push_back(std::move(record));
+    return static_cast<int>(plan.entry);
+  }
+  void SetGameEntryMode(int mode) override {
+    VS::Boot::gameEntryMode = mode;
+    entry_modes.push_back(mode);
+  }
+  void ShowLoadingScreen() override {}
+  void LoadBattleOverlays() override {}
+
+  // TransitionHost.
+  void HideDisplay() override {}
+  void StopControllerMotors() override {}
+  void RefreshControllers() override {}
+  void ShutdownAudio() override {}
+  void WaitTicks(int /*count*/) override {}
+  void StopAllMusic() override {}
+  void StopSceneSoundEffects() override {}
+  void InvalidateSavedMusicId() override {}
+  void ClearMusicBankIds() override {}
+  void SetGameplayActive(bool active) override {
+    VS::Boot::isGameplayActive = active ? 1 : 0;
+  }
+  void CaptureAshleySnapshot() override {}
+  // SessionLive's RunStaffRoll over the staff roll's core.
+  std::optional<ClearSaveOffer> RunStaffRoll() override {
+    ++staff_rolls;
+    FlowCreditsHost host;
+    host.skip_frame = skip_frame_;
+    host.reset_frame = reset_frame_;
+    host.soft_reset = [this] { VS::Boot::ResetToTitle(*this); };
+    const bool shown = Credits::RunStaffRoll(credits, host);
+    endings.push_back({.commits = host.commits,
+                       .results_shown = host.results_shown,
+                       .elapsed_frames = credits.elapsed_frames,
+                       .skipped = credits.was_skip_requested,
+                       .results = host.committed,
+                       .flags = VS::State::stateFlags,
+                       .score = VS::State::scoreData,
+                       .learned = LearnedNow()});
+    if (!shown || !host.committed) {
+      return std::nullopt;
+    }
+    return ClearSaveOffer{.clear_count = host.committed->clear_count};
+  }
+  void JumpToTitle() override { VS::Boot::JumpToTitle(state, *this); }
+  void JumpToGameLoop() override { VS::Boot::JumpToGameLoop(state, *this); }
+  void JumpToEnding() override { VS::Boot::JumpToEnding(state, *this); }
+
+  // OverlayLoadHost.
+  void Load(VS::Boot::OverlayRequest /*request*/) override {}
+
+ private:
+  // RunLoadedGame, then the game reaches the ending or soft resets.
+  std::optional<Mode> RunGame() {
+    if (game_index_ >= games.size()) {
+      return std::nullopt;
+    }
+    const GamePlan plan = games[game_index_++];
+    offers_in_game.push_back(state.clear_save);
+    SetGameplayActive(true);
+    ClearInputsFixture::SetInputs();
+    if (plan.refuse_clear) {
+      VS::State::stateFlags.difficulty = kInvalidDifficulty;
+    }
+    skip_frame_ = plan.skip_frame == kSkipOnLastFrame
+                      ? endings.front().elapsed_frames
+                      : plan.skip_frame;
+    reset_frame_ = plan.reset_frame;
+    if (plan.exit == Exit::kEnding) {
+      VS::Boot::RunEndingAndReturnToTitle(*this);
+    } else {
+      VS::Boot::ResetToTitle(*this);
+    }
+    return std::nullopt;
+  }
+
+  void OfferClearSave(const TitlePlan& plan, TitleRecord& record) {
+    BeginPicker(VS::Menu::UpdateLiveSaveMenu, 1);
+    const fs::path lock = root_ / "slot00.vssave.lock";
+    if (plan.consent == Consent::kDecline) {
+      // The confirmation starts on No.
+      Press(VS::Input::Circle, VS::Menu::UpdateLiveSaveMenu);
+      Press(VS::Input::Circle, VS::Menu::UpdateLiveSaveMenu);
+    } else {
+      if (plan.fail_write) {
+        REQUIRE(fs::create_directory(lock));
+      }
+      ChooseYes(VS::Menu::UpdateLiveSaveMenu);
+      Press(0, VS::Menu::UpdateLiveSaveMenu);
+    }
+    record.save_status = VS::Menu::LiveFileMenuStatusId();
+    record.cumulative_after_save =
+        static_cast<int>(VS::Input::settings.cumulative_save_count);
+    record.entries_after_save = SaveEntries(root_);
+    record.save_result = LeavePicker(VS::Menu::UpdateLiveSaveMenu);
+    if (plan.fail_write) {
+      REQUIRE(fs::remove(lock));
+    }
+    if (record.save_status == "text.save.complete") {
+      record.saved = LoadSlot(root_);
+    }
+  }
+
+  static void ResetForNewGame() {
+    VS::Title::Host& title = VS::Title::LiveTitleHost();
+    title.ResetSession();
+    title.ClearStateFlags();
+    title.RestoreInitialLearnedActions();
+    title.ClearProgressRecords();
+    title.ClearSavedEntryDoor();
+    title.RestoreNewGameInventory();
+    title.ClearInventoryIndices();
+  }
+
+  // Whether the save picker would still offer a staged clear save.
+  static bool ClearSaveStaged() {
+    REQUIRE(VS::Menu::UpdateLiveSaveMenu(1) == 0);
+    const bool staged =
+        VS::Menu::LiveFileMenuStatusId() != "text.save.no-clear-save";
+    Buttons(VS::Input::Circle);
+    const int left = VS::Menu::UpdateLiveSaveMenu(0);
+    Buttons(0);
+    if (!staged) {
+      CHECK(left == -1);
+    }
+    Save::ResetFileMenuSession();
+    return staged;
+  }
+
+  static void Continue(TitleRecord& record) {
+    BeginPicker(VS::Menu::UpdateLiveLoadMenu, 2);
+    record.continue_status = Screen().files.front().status;
+    if (record.continue_status == Save::FileStatus::kValid) {
+      ChooseYes(VS::Menu::UpdateLiveLoadMenu);
+      record.load_result = SettlePicker(VS::Menu::UpdateLiveLoadMenu);
+      record.load_status = VS::Menu::LiveFileMenuStatusId();
+    } else {
+      Press(VS::Input::Circle, VS::Menu::UpdateLiveLoadMenu);
+      record.load_status = VS::Menu::LiveFileMenuStatusId();
+      record.load_result = LeavePicker(VS::Menu::UpdateLiveLoadMenu);
+    }
+    if (Save::ResumePending()) {
+      record.loaded = LoadedState::Capture();
+    }
+  }
+
+  fs::path root_;
+  FlowModule module_{*this};
+  std::size_t game_index_ = 0;
+  int skip_frame_ = kNever;
+  int reset_frame_ = kNever;
+};
+
+std::optional<Mode> FlowModule::Run() {
+  return session_.RunMode(session_.state.mode);
+}
+
+// The fixtures a flow needs, torn down in reverse: the resume is cancelled
+// before the audio consumer and the clear inputs are restored.
+struct FlowFixture {
+  MenuFixture menu;
+  MenuContentFixture content{menu};
+  ClearInputsFixture inputs{false};
+  FlowAudioFixture audio;
+  FlowStateGuard guard;
+  FlowSession session{menu.root};
+  std::vector<std::string> ending_log;
+  VS::Core::LogObserver previous_observer = VS::Core::SetLogObserver(
+      [this](const VS::Core::LogRecord& record) {
+        if (record.channel == "ending") {
+          ending_log.emplace_back(record.message);
+        }
+      });
+
+  ~FlowFixture() { VS::Core::SetLogObserver(previous_observer); }
+
+  [[nodiscard]] bool Logged(std::string_view text) const {
+    return std::ranges::any_of(ending_log, [text](const std::string& line) {
+      return line.find(text) != std::string::npos;
+    });
+  }
+};
+
+void CheckCommittedOnce(const EndingRecord& ending) {
+  CHECK(ending.commits == 1);
+  CHECK(ending.results_shown == 1);
+  REQUIRE(ending.results.has_value());
+  CHECK(Engaged(ending.results).clear_count == 1);
+  CHECK(ending.flags.clear_count == 1);
+  // The best time keeps the clear count it was set at, before this clear.
+  CHECK(ending.score.clear_count == 0);
+  CHECK(ending.score.completion_time_minutes == 60);
+}
+
+// The resumed records are the ones the ending committed: its flags (the
+// title's puzzle mode aside), score, learned actions and the start room.
+void CheckResumedCommit(const LoadedState& loaded, const EndingRecord& ending) {
+  VS::State::StateFlags flags = loaded.flags;
+  flags.puzzle_mode = ending.flags.puzzle_mode;
+  CHECK(SameBytes(flags, ending.flags));
+  CHECK(loaded.flags.clear_count == 1);
+  CHECK(loaded.score.titles == ending.score.titles);
+  CHECK(loaded.score.clear_count == ending.score.clear_count);
+  CHECK(loaded.score.completion_time_minutes ==
+        ending.score.completion_time_minutes);
+  CHECK(loaded.score.map_completion == ending.score.map_completion);
+  CHECK(loaded.score.opened_chest_count == ending.score.opened_chest_count);
+  CHECK(loaded.learned == ending.learned);
+  CHECK(loaded.entry.destination_zone_id == 1);
+  CHECK(loaded.entry.destination_room_id == 0);
+  CHECK(loaded.entry.entry_tile_x == 4);
+  CHECK(loaded.entry.entry_tile_z == 2);
+  CHECK(loaded.time.hours == 0);
+  CHECK(loaded.time.minutes == 0);
+  CHECK(loaded.ashley_pending == 1);
+  CHECK(loaded.hp == 250);
+  // New game plus starts without the reset misc items.
+  CHECK(loaded.first_misc == 0);
+  CHECK(loaded.cumulative_saves == 20);
+}
+
+// Each title visit follows one native session reset, and the session's end
+// resets once more.
+void CheckSessionResets(const FlowSession& session) {
+  for (std::size_t visit = 0; visit < session.title_records.size(); ++visit) {
+    INFO("title visit " << visit);
+    CHECK(session.title_records[visit].native_resets ==
+          static_cast<int>(visit));
+  }
+  CHECK(session.native_resets ==
+        static_cast<int>(session.title_records.size()));
+}
+
+void CheckTitleClean(const TitleRecord& title) {
+  CHECK_FALSE(title.clear_staged);
+  CHECK(VS::State::stateFlags.clear_count == 0);
+}
+}  // namespace
+
+TEST_CASE("Accepted clear save continues with the committed clear",
+          "[title-ending-flows][save-clear][session]") {
+  FlowFixture fixture;
+  FlowSession& session = fixture.session;
+  session.titles = {{}, {.entry = MenuItemId::kContinue}};
+  session.games = {{}};
+  REQUIRE(session.Run());
+  REQUIRE(session.endings.size() == 1);
+  REQUIRE(session.title_records.size() == 2);
+  const EndingRecord& ending = session.endings[0];
+  const TitleRecord& title = session.title_records[1];
+  CheckCommittedOnce(ending);
+  CHECK_FALSE(session.title_records[0].offered);
+  CHECK(title.offered == ClearSaveOffer{.clear_count = 1});
+  CHECK(title.save_status == "text.save.complete");
+  CHECK(title.save_result == 1);
+  REQUIRE(title.saved.has_value());
+  CHECK(Engaged(title.saved).new_game_entry.has_value());
+  CheckClearSaveProgress(Engaged(title.saved));
+  CHECK_FALSE(title.clear_staged);
+  CHECK(title.selection == 1);
+  CHECK(title.load_result == 1);
+  CHECK(title.resume_pending);
+  REQUIRE(title.loaded.has_value());
+  CheckResumedCommit(Engaged(title.loaded), ending);
+  CHECK(session.entry_modes == std::vector<int>{0, 1});
+  CHECK(VS::Boot::gameEntryMode == 1);
+  CHECK_FALSE(session.state.clear_save);
+  CheckSessionResets(session);
+}
+
+TEST_CASE("Declined clear save writes nothing and Continue keeps the old save",
+          "[title-ending-flows][save-clear][session]") {
+  FlowFixture fixture;
+  FlowSession& session = fixture.session;
+  const fs::path path = fixture.menu.root / "slot00.vssave";
+  SECTION("Over a previous save") {
+    fixture.content.Store(MenuContentFixture::Document());
+    const std::string original = FileBytes(path);
+    session.titles = {
+        {}, {.consent = Consent::kDecline, .entry = MenuItemId::kContinue}};
+    session.games = {{}};
+    REQUIRE(session.Run());
+    REQUIRE(session.title_records.size() == 2);
+    const TitleRecord& title = session.title_records[1];
+    CHECK(title.offered == ClearSaveOffer{.clear_count = 1});
+    CHECK(title.save_result == -1);
+    CHECK(title.cumulative_after_save == 19);
+    CHECK(title.entries_after_save ==
+          std::vector<std::string>{"slot00.vssave"});
+    CHECK(FileBytes(path) == original);
+    CHECK(title.selection == 1);
+    CHECK(title.continue_status == Save::FileStatus::kValid);
+    CHECK(title.load_result == 1);
+    REQUIRE(title.loaded.has_value());
+    const LoadedState& loaded = Engaged(title.loaded);
+    CHECK(loaded.flags.clear_count == 0);
+    CHECK(loaded.score.clear_count == 0);
+    CHECK(loaded.entry.destination_zone_id == 9);
+  }
+  SECTION("With no save") {
+    session.titles = {{}, {.consent = Consent::kDecline}};
+    session.games = {{}};
+    REQUIRE(session.Run());
+    REQUIRE(session.title_records.size() == 2);
+    const TitleRecord& title = session.title_records[1];
+    CHECK(title.offered == ClearSaveOffer{.clear_count = 1});
+    CHECK(title.save_result == -1);
+    CHECK(title.entries_after_save.empty());
+    CHECK(title.selection == 0);
+    CHECK(SaveEntries(fixture.menu.root).empty());
+  }
+  CheckTitleClean(session.title_records.back());
+  CHECK(session.endings.size() == 1);
+  CHECK_FALSE(session.state.clear_save);
+}
+
+TEST_CASE("Credits skip on the first or last frame commits the clear once",
+          "[title-ending-flows][ending][session]") {
+  FlowFixture fixture;
+  FlowSession& session = fixture.session;
+  const TitlePlan decline{.consent = Consent::kDecline};
+  session.titles = {{}, decline, decline, decline};
+  session.games = {{}, {.skip_frame = 1}, {.skip_frame = kSkipOnLastFrame}};
+  REQUIRE(session.Run());
+  REQUIRE(session.endings.size() == 3);
+  REQUIRE(session.title_records.size() == 4);
+  const auto& endings = session.endings;
+  CHECK(endings[0].elapsed_frames == kCreditsFrames);
+  CHECK_FALSE(endings[0].skipped);
+  // The skip fades the roll out long before its script ends.
+  CHECK(endings[1].skipped);
+  CHECK(endings[1].elapsed_frames > 1);
+  CHECK(endings[1].elapsed_frames < kCreditsFrames / 2);
+  // Start on the script's last frame is still a skip, but ends no sooner.
+  CHECK(endings[2].skipped);
+  CHECK(endings[2].elapsed_frames == kCreditsFrames);
+  for (std::size_t run = 0; run < endings.size(); ++run) {
+    INFO("run " << run);
+    CheckCommittedOnce(endings[run]);
+    CHECK(endings[run].results == endings[0].results);
+    CHECK(SameBytes(endings[run].flags, endings[0].flags));
+    CHECK(session.title_records[run + 1].offered ==
+          ClearSaveOffer{.clear_count = 1});
+    CheckTitleClean(session.title_records[run + 1]);
+  }
+  CHECK(session.staff_rolls == 3);
+  CheckSessionResets(session);
+  CHECK(SaveEntries(fixture.menu.root).empty());
+}
+
+TEST_CASE("A refused clear writes nothing and returns to a clean title",
+          "[title-ending-flows][ending][save-clear][session]") {
+  FlowFixture fixture;
+  FlowSession& session = fixture.session;
+  session.titles = {{}, {}};
+  session.games = {{.refuse_clear = true}};
+  REQUIRE(session.Run());
+  REQUIRE(session.endings.size() == 1);
+  REQUIRE(session.title_records.size() == 2);
+  const EndingRecord& ending = session.endings[0];
+  CHECK(ending.commits == 1);
+  CHECK(ending.results_shown == 0);
+  CHECK_FALSE(ending.results);
+  // The refused clear left the game's records as the game ended them.
+  CHECK(ending.flags.clear_count == 0);
+  CHECK(ending.flags.difficulty == kInvalidDifficulty);
+  CHECK(ending.score.clear_count == 0);
+  CHECK(fixture.Logged("Clear refused"));
+  const TitleRecord& title = session.title_records[1];
+  CHECK_FALSE(title.offered);
+  CHECK(title.save_status.empty());
+  CheckTitleClean(title);
+  CHECK(title.selection == 0);
+  CHECK(SaveEntries(fixture.menu.root).empty());
+  CHECK_FALSE(session.state.clear_save);
+  CheckSessionResets(session);
+}
+
+TEST_CASE("Repeated title and ending cycles start each run over",
+          "[title-ending-flows][ending][save-clear][session]") {
+  FlowFixture fixture;
+  FlowSession& session = fixture.session;
+  session.titles = {{}, {.consent = Consent::kDecline}, {}, {}};
+  session.games = {{.skip_frame = 1}, {}, {}};
+  REQUIRE(session.Run());
+  REQUIRE(session.endings.size() == 3);
+  REQUIRE(session.title_records.size() == 4);
+  for (std::size_t run = 0; run < session.endings.size(); ++run) {
+    INFO("run " << run);
+    CheckCommittedOnce(session.endings[run]);
+    CHECK(session.endings[run].results == session.endings[0].results);
+    CHECK(SameBytes(session.endings[run].flags, session.endings[0].flags));
+    CHECK(session.title_records[run + 1].offered ==
+          ClearSaveOffer{.clear_count = 1});
+    CheckTitleClean(session.title_records[run + 1]);
+    CHECK_FALSE(session.title_records[run + 1].resume_pending);
+    CHECK_FALSE(session.offers_in_game[run]);
+  }
+  // The first run's skip does not carry into the next roll.
+  CHECK(session.endings[0].skipped);
+  CHECK_FALSE(session.endings[1].skipped);
+  CHECK(session.endings[1].elapsed_frames == kCreditsFrames);
+  CHECK(session.endings[2].elapsed_frames == kCreditsFrames);
+  // The second accepted clear save is the first one, one generation on.
+  const auto& first = session.title_records[2].saved;
+  const auto& second = session.title_records[3].saved;
+  REQUIRE(first.has_value());
+  REQUIRE(second.has_value());
+  CHECK(Engaged(first).generation == 1);
+  CHECK(Engaged(second).generation == 2);
+  Save::Document rewritten = Engaged(second);
+  rewritten.generation = Engaged(first).generation;
+  rewritten.saved_unix_ms = Engaged(first).saved_unix_ms;
+  const auto same = Save::SameDocument(Engaged(first), rewritten);
+  REQUIRE(same.has_value());
+  CHECK(Engaged(same));
+  CheckSessionResets(session);
+  // The title's resets are idempotent.
+  for (int repeat = 0; repeat < 2; ++repeat) {
+    VS::Boot::ResetLiveSessionState();
+    VS::Title::LiveTitleHost().ResetSession();
+    CHECK_FALSE(Save::ResumePending());
+    CHECK_FALSE(Save::FileMenuPresentation());
+    REQUIRE(VS::Menu::UpdateLiveSaveMenu(1) == 0);
+    CHECK(VS::Menu::LiveFileMenuStatusId() == "text.save.no-clear-save");
+    Save::ResetFileMenuSession();
+  }
+}
+
+TEST_CASE("A failed clear-save write leaves Continue on the previous save",
+          "[title-ending-flows][save-clear][session]") {
+  FlowFixture fixture;
+  FlowSession& session = fixture.session;
+  const fs::path path = fixture.menu.root / "slot00.vssave";
+  session.games = {{}};
+  SECTION("Over a previous save") {
+    fixture.content.Store(MenuContentFixture::Document());
+    const std::string original = FileBytes(path);
+    session.titles = {
+        {}, {.fail_write = true, .entry = MenuItemId::kContinue}};
+    REQUIRE(session.Run());
+    REQUIRE(session.title_records.size() == 2);
+    const TitleRecord& title = session.title_records[1];
+    CHECK(title.save_status == "text.save.save-failed");
+    CHECK(title.save_result == -1);
+    CHECK(title.cumulative_after_save == 19);
+    CHECK(title.entries_after_save ==
+          std::vector<std::string>{"slot00.vssave", "slot00.vssave.lock"});
+    CHECK(FileBytes(path) == original);
+    CHECK(title.selection == 1);
+    CHECK(title.continue_status == Save::FileStatus::kValid);
+    CHECK(title.load_result == 1);
+    REQUIRE(title.loaded.has_value());
+    CHECK(Engaged(title.loaded).flags.clear_count == 0);
+    CHECK(Engaged(title.loaded).entry.destination_zone_id == 9);
+  }
+  SECTION("With no save") {
+    session.titles = {
+        {}, {.fail_write = true, .entry = MenuItemId::kContinue}};
+    REQUIRE(session.Run());
+    REQUIRE(session.title_records.size() == 2);
+    const TitleRecord& title = session.title_records[1];
+    CHECK(title.save_status == "text.save.save-failed");
+    CHECK(title.entries_after_save ==
+          std::vector<std::string>{"slot00.vssave.lock"});
+    CHECK(title.selection == 0);
+    CHECK(title.continue_status == Save::FileStatus::kEmpty);
+    CHECK(title.load_status == "text.save.unusable");
+    CHECK(title.load_result == -1);
+    CHECK_FALSE(title.resume_pending);
+    CHECK(SaveEntries(fixture.menu.root).empty());
+  }
+  CheckTitleClean(session.title_records[1]);
+  CHECK(session.title_records[1].offered == ClearSaveOffer{.clear_count = 1});
+}
+
+TEST_CASE("Leaving a game before the ending leaves no ending state",
+          "[title-ending-flows][ending][session]") {
+  FlowFixture fixture;
+  FlowSession& session = fixture.session;
+  const TitlePlan decline{.consent = Consent::kDecline};
+  SECTION("Soft reset from the game") {
+    session.titles = {{}, {}};
+    session.games = {{.exit = Exit::kSoftReset}};
+    REQUIRE(session.Run());
+    CHECK(session.staff_rolls == 0);
+    CHECK(session.endings.empty());
+  }
+  SECTION("Soft reset during the staff roll, then a full ending") {
+    constexpr int kResetFrame = 10;
+    session.titles = {{}, {}, decline};
+    session.games = {{.reset_frame = kResetFrame}, {}};
+    REQUIRE(session.Run());
+    CHECK(session.staff_rolls == 2);
+    // The interrupted roll committed nothing; the next one is complete.
+    REQUIRE(session.endings.size() == 1);
+    CheckCommittedOnce(session.endings[0]);
+    CHECK(session.endings[0].elapsed_frames == kCreditsFrames);
+    REQUIRE(session.title_records.size() == 3);
+    CHECK(session.title_records[2].offered ==
+          ClearSaveOffer{.clear_count = 1});
+    CHECK_FALSE(session.offers_in_game[1]);
+  }
+  REQUIRE(session.title_records.size() >= 2);
+  const TitleRecord& title = session.title_records[1];
+  CHECK_FALSE(title.offered);
+  CHECK(title.save_status.empty());
+  CheckTitleClean(title);
+  CHECK_FALSE(title.resume_pending);
+  CHECK(title.selection == 0);
+  CHECK_FALSE(session.offers_in_game[0]);
+  CHECK_FALSE(session.state.clear_save);
+  // The soft reset resets the session, then so does the jump to the title.
+  CHECK(title.native_resets == 2);
+  CHECK(SaveEntries(fixture.menu.root).empty());
 }
