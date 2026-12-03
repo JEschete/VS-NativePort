@@ -2,17 +2,24 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <filesystem>
+#include <fstream>
 #include <initializer_list>
 #include <iterator>
 #include <map>
 #include <span>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
 
+#include "Content/ConvertedImages.hpp"
+#include "Content/DataStore.hpp"
+#include "Content/EndingArt.hpp"
 #include "Content/ModuleData.hpp"
+#include "Content/NativeImage.hpp"
 #include "Core/Math/Interpolation.hpp"
 #include "Core/Math/ScalarMath.hpp"
 #include "Ending/Credits/StaffRollCore.hpp"
@@ -27,12 +34,8 @@ namespace Render = VS::Render;
 using VS::test_support::ChannelWarnings;
 using VS::test_support::EndingDisplayRecorder;
 using VS::test_support::FrameBufferAllocation;
-using VS::test_support::TimBlockSpec;
-using VS::test_support::TimBytes;
 using DisplayRecorder = EndingDisplayRecorder<Ending::DisplayHost>;
 
-constexpr std::size_t kDecodedResource = 7;
-constexpr std::size_t kWorkspaceBytes = 16;
 constexpr std::int16_t kScrollSpeed = -128;
 // Script opcodes.
 constexpr std::uint8_t kOpWait = 1;
@@ -48,23 +51,41 @@ constexpr std::uint8_t kOpEnd = 0xFF;
 constexpr std::uint16_t kTextPalette = 30780;
 constexpr std::uint16_t kTextPage = 31;
 
+// A staff-roll image of the size and depth its VRAM rectangles take: every
+// pixel `index`, every color `color`.
+VS::Content::NativeImage BlankStaffRollImage(
+    const VS::Content::EndingArtIdentity& art, std::uint8_t index = 1,
+    std::uint16_t color = 0x1234) {
+  const VS::Content::TimRect& clut = *art.origin.clut;
+  VS::Content::NativeImage image;
+  image.depth = art.depth;
+  image.width = art.origin.image.width *
+                VS::Content::PixelsPerHalfword(art.depth);
+  image.height = art.origin.image.height;
+  image.indices.assign(std::size_t{image.width} * image.height, index);
+  image.palettes.assign(clut.height,
+                        std::vector<std::uint16_t>(clut.width, color));
+  return image;
+}
+
 // The staff roll's host: the display recorder plus its script, glyph widths,
-// art, illustration reads and music, logged in `calls` beside the display
-// calls.
+// images and music, logged in `calls` beside the display calls.
 class FakeCreditsHost final
     : public EndingDisplayRecorder<Credits::StaffRollHost> {
  public:
   std::vector<std::uint8_t> script;
   std::vector<std::uint8_t> glyph_widths;
-  std::vector<std::vector<std::byte>> embedded_arts;
-  std::vector<std::byte> workspace;
-  std::map<std::size_t, std::vector<std::byte>> resources;
+  // What LoadStaffRollImages loads; every staff-roll image by default.
+  std::map<std::string, VS::Content::NativeImage, std::less<>> stored_images;
   std::vector<int> projection_depths;
   std::vector<std::array<Credits::ModelVertex, Ending::kQuadCorners>> projected;
-  bool art_prepared = true;
   bool clear_committed = true;
-  // IsIllustrationReadComplete reports each read pending this many times.
-  int read_polls = 0;
+
+  FakeCreditsHost() {
+    for (const auto& art : VS::Content::EndingArtImages()) {
+      stored_images.emplace(art.id, BlankStaffRollImage(art));
+    }
+  }
 
   void BeginRippleProjection(int depth) override {
     projection_depths.push_back(depth);
@@ -85,36 +106,18 @@ class FakeCreditsHost final
     calls.push_back("music " + std::to_string(byte_count));
   }
   void StopMusic() override { calls.emplace_back("stop music"); }
-  [[nodiscard]] bool PrepareEmbeddedArt() override {
-    calls.emplace_back("prepare");
-    return art_prepared;
+  void LoadStaffRollImages() override {
+    calls.emplace_back("load images");
+    images_ = stored_images;
   }
-  [[nodiscard]] std::span<const std::byte> EmbeddedArt(
-      std::size_t index) override {
-    if (index >= embedded_arts.size()) return {};
-    return embedded_arts[index];
+  [[nodiscard]] const VS::Content::NativeImage* StaffRollImage(
+      std::string_view id) const override {
+    const auto found = images_.find(id);
+    return found != images_.end() ? &found->second : nullptr;
   }
-  [[nodiscard]] std::span<std::byte> IllustrationWorkspace() override {
-    return workspace;
-  }
-  void BeginIllustrationRead(std::size_t resource) override {
-    calls.push_back("read " + std::to_string(resource));
-    pending_polls_ = read_polls;
-  }
-  [[nodiscard]] bool IsIllustrationReadComplete() override {
-    if (pending_polls_ == 0) return true;
-    --pending_polls_;
-    return false;
-  }
-  void EndIllustrationRead() override { calls.emplace_back("end read"); }
-  void FreeIllustration(std::size_t resource) override {
-    calls.push_back("free " + std::to_string(resource));
-  }
-  [[nodiscard]] std::span<const std::byte> IllustrationResource(
-      std::size_t resource) override {
-    const auto found = resources.find(resource);
-    if (found == resources.end()) return {};
-    return found->second;
+  void ReleaseStaffRollImages() override {
+    calls.emplace_back("release images");
+    images_.clear();
   }
   [[nodiscard]] std::span<const std::uint8_t> Script() override {
     return script;
@@ -129,16 +132,8 @@ class FakeCreditsHost final
   void ShowClearResults() override { calls.emplace_back("show results"); }
 
  private:
-  int pending_polls_ = 0;
+  std::map<std::string, VS::Content::NativeImage, std::less<>> images_;
 };
-
-std::vector<std::byte> Bytes(std::initializer_list<int> values) {
-  std::vector<std::byte> bytes;
-  std::ranges::transform(values, std::back_inserter(bytes), [](int value) {
-    return static_cast<std::byte>(value);
-  });
-  return bytes;
-}
 
 std::vector<std::uint8_t> Script(std::initializer_list<int> values) {
   std::vector<std::uint8_t> script;
@@ -176,29 +171,6 @@ std::vector<Credits::ElementKind> Kinds(const Credits::State& state,
   std::ranges::transform(std::span(state.elements).first(count),
                          std::back_inserter(kinds), &Credits::Element::kind);
   return kinds;
-}
-
-// Queues resource 7 holding `input` and decodes it into a 16-byte workspace.
-bool Decode(Credits::State& state, FakeCreditsHost& host,
-            std::vector<std::byte> input) {
-  host.resources[kDecodedResource] = std::move(input);
-  host.workspace.assign(kWorkspaceBytes, std::byte{});
-  Credits::QueueIllustrationDecode(state.decoder, kDecodedResource);
-  return Credits::DecodeIllustrationStep(state, host);
-}
-
-// "abc", three x, "pq" twice, then "qpq" copied from three back and repeated.
-std::vector<std::byte> EncodedImage() {
-  return Bytes(
-      {2, 'a', 'b', 'c', 0x7D, 2, 'x', 0x7E, 1, 'p', 'q', 0x80, 2, 0x7C, 0x7F});
-}
-
-std::string Refusal(const std::string& reason, std::size_t input,
-                    std::size_t output) {
-  return "Illustration 7 decode refused: " + reason + " (input " +
-         std::to_string(input) + " of " + std::to_string(input) + ", output " +
-         std::to_string(output) + " of " + std::to_string(kWorkspaceBytes) +
-         ")";
 }
 
 Ending::SpriteDraw TextSprite(Ending::ScreenPoint position,
@@ -794,15 +766,14 @@ TEST_CASE("ApplyRadialVertexFade darkens the centre first when fading out",
         std::vector<int>{0, 0, -falloff[2], -falloff[3]});
 }
 
-TEST_CASE("DrawIllustration queues the next decode and fades the image in",
+TEST_CASE("DrawIllustration starts the image's fade-in",
           "[ending][ending-results-credits]") {
   FakeCreditsHost host;
   Credits::State state{.background_brightness = 128};
   Credits::Element element{.phase = 1, .illustration_index = 4};
   Credits::DrawIllustration(element, state, host);
-  CHECK(state.decoder.phase == Credits::DecodePhase::kQueued);
-  CHECK(state.decoder.resource == 5);
   CHECK((element.phase == 2 && element.animation_frame == 1));
+  CHECK(host.loaded_areas.empty());
   const Ending::SpriteDraw left{.ordering_slot = 4,
                                 .width = 0xA0,
                                 .height = 0xE0,
@@ -825,16 +796,15 @@ TEST_CASE("DrawIllustration holds the last illustration after its fade-in",
   for (int frame = 0; frame < 81; ++frame) {
     Credits::DrawIllustration(element, state, host);
   }
-  CHECK(state.decoder.phase == Credits::DecodePhase::kIdle);
   CHECK(element.phase == 5);
   CHECK(SpriteBrightness(host.sprites).at(std::size_t{2} * 79) == 126);
   CHECK(state.illustration.brightness == 128);
 }
 
-TEST_CASE("DrawIllustration holds, fades out and uploads the decoded image",
+TEST_CASE("DrawIllustration holds, fades out and uploads the next image",
           "[ending][ending-results-credits]") {
   FakeCreditsHost host;
-  host.workspace = TimBytes({.area = {640, 256, 2, 2}});
+  host.LoadStaffRollImages();
   Credits::State state{.background_brightness = 64};
   state.illustration.hold_frames[4] = 2;
   Credits::Element element{.phase = 3, .illustration_index = 4};
@@ -846,7 +816,9 @@ TEST_CASE("DrawIllustration holds, fades out and uploads the decoded image",
   }
   CHECK(SpriteBrightness(host.sprites).at(4) == 64);
   CHECK((element.phase == 1 && element.illustration_index == 5));
-  CHECK(host.loaded_areas == std::vector<Render::ScreenRect>{{640, 256, 2, 2}});
+  // ILLUST06.BIN's CLUT and image go to slot 0, on the fade-out's last frame.
+  CHECK(host.loaded_areas ==
+        std::vector<Render::ScreenRect>{{0, 480, 256, 1}, {0, 256, 160, 224}});
 }
 
 TEST_CASE("DrawIllustration uploads nothing before the first disc image",
@@ -867,84 +839,69 @@ TEST_CASE("DrawIllustration uploads nothing before the first disc image",
             "Illustration 16 hold refused: past the 16 timers; holding"});
 }
 
-TEST_CASE("UploadTexture uploads a TIM's CLUT and then its image",
-          "[ending][ending-results-credits]") {
-  DisplayRecorder host;
-  const auto tim =
-      TimBytes({.area = {640, 0, 4, 2}, .fill = std::byte{0x22}},
-               TimBlockSpec{.area = {0, 480, 16, 1}, .fill = std::byte{0x11}});
-  CHECK(Credits::UploadTexture(tim, host));
+TEST_CASE("UploadTexture uploads an image's palettes and then its pixels",
+          "[ending][ending-results-credits][ending-art]") {
+  FakeCreditsHost host;
+  const auto& art = *VS::Content::EndingArtById("image.ending.title-logo");
+  auto image = BlankStaffRollImage(art, 0);
+  image.indices.at(1) = 0xA;
+  image.indices.at(2) = 0x3;
+  image.palettes.at(1).at(15) = 0x7FFF;
+  host.stored_images.insert_or_assign(art.id, image);
+  host.LoadStaffRollImages();
+  CHECK(Credits::UploadTexture(art.id, host));
   CHECK(host.loaded_areas ==
-        std::vector<Render::ScreenRect>{{0, 480, 16, 1}, {640, 0, 4, 2}});
-  CHECK(host.loaded_pixels == std::vector<std::vector<std::byte>>{
-                                  std::vector<std::byte>(32, std::byte{0x11}),
-                                  std::vector<std::byte>(16, std::byte{0x22})});
-  host.loaded_areas.clear();
-  CHECK(Credits::UploadTexture(TimBytes({.area = {1, 2, 3, 4}}), host));
-  CHECK(host.loaded_areas == std::vector<Render::ScreenRect>{{1, 2, 3, 4}});
-}
-
-TEST_CASE("UploadTexture refuses TIMs whose blocks leave the bytes",
-          "[ending][ending-results-credits]") {
-  const ChannelWarnings warnings("ending");
-  DisplayRecorder host;
-  auto truncated = TimBytes({.area = {0, 0, 4, 2}});
-  truncated.resize(30);
-  auto headless = TimBytes({.area = {0, 0, 1, 1}});
-  headless.resize(12);
-  auto negative =
-      TimBytes({.area = {0, 0, 1, 1}}, TimBlockSpec{.area = {0, 480, 16, 1}});
-  std::fill_n(negative.begin() + 8, 4, std::byte{0xFF});
-  CHECK_FALSE(Credits::UploadTexture({}, host));
-  CHECK_FALSE(Credits::UploadTexture(truncated, host));
-  CHECK_FALSE(Credits::UploadTexture(headless, host));
-  CHECK_FALSE(Credits::UploadTexture(negative, host));
-  CHECK(host.loaded_areas == std::vector<Render::ScreenRect>{{0, 480, 16, 1}});
-  CHECK(warnings.messages ==
-        std::vector<std::string>{
-            "Texture upload refused: 0 bytes hold no TIM header",
-            "Texture upload refused: the TIM block at 8 needs 16 pixel bytes "
-            "past its 30 bytes",
-            "Texture upload refused: the TIM block at 8 lies outside its 12 "
-            "bytes",
-            "Texture upload refused: the CLUT block length is invalid"});
-}
-
-TEST_CASE("DecodeIllustrationStep expands literals, fills and back-references",
-          "[ending][ending-results-credits]") {
-  FakeCreditsHost host;
-  Credits::State state;
-  CHECK(Decode(state, host, EncodedImage()));
-  const std::string text = "abcxxxpqpqqpqqpq";
-  std::vector<std::byte> expected;
-  std::ranges::transform(text, std::back_inserter(expected), [](char letter) {
-    return static_cast<std::byte>(letter);
-  });
-  CHECK(host.workspace == expected);
-  CHECK(state.decoder.phase == Credits::DecodePhase::kIdle);
-  CHECK(state.decoder.input == 14);
-  CHECK_FALSE(Credits::DecodeIllustrationStep(state, host));
-}
-
-TEST_CASE(
-    "DecodeIllustrationStep refuses runs that leave the input or "
-    "workspace",
-    "[ending][ending-results-credits]") {
-  const ChannelWarnings warnings("ending");
-  FakeCreditsHost host;
-  Credits::State state;
-  for (auto input : {Bytes({3, 'a'}), Bytes({0x80, 5}), Bytes({}),
-                     Bytes({0x7D, 20, 'x'}), Bytes({0x7D, 1})}) {
-    CHECK_FALSE(Decode(state, host, std::move(input)));
-    CHECK(state.decoder.phase == Credits::DecodePhase::kIdle);
+        std::vector<Render::ScreenRect>{{896, 80, 16, 2}, {896, 96, 52, 48}});
+  REQUIRE(host.loaded_pixels.size() == 2);
+  std::vector<std::byte> colors(64, std::byte{0x34});
+  for (std::size_t at = 1; at < colors.size(); at += 2) {
+    colors[at] = std::byte{0x12};
   }
+  colors[62] = std::byte{0xFF};
+  colors[63] = std::byte{0x7F};
+  CHECK(host.loaded_pixels[0] == colors);
+  // Four 4-bit pixels to a halfword, the first in the low nibble.
+  const auto& pixels = host.loaded_pixels[1];
+  CHECK(pixels.size() == std::size_t{52} * 48 * 2);
+  CHECK((pixels[0] == std::byte{0xA0} && pixels[1] == std::byte{0x03}));
+}
+
+TEST_CASE("UploadTexture refuses absent, unknown and mis-shaped images",
+          "[ending][ending-results-credits][ending-art]") {
+  const ChannelWarnings warnings("ending");
+  FakeCreditsHost host;
+  const auto& font = *VS::Content::EndingArtById("image.ending.credits-font");
+  auto narrow = BlankStaffRollImage(font);
+  narrow.width -= 4;
+  narrow.indices.resize(std::size_t{narrow.width} * narrow.height);
+  host.stored_images.insert_or_assign(font.id, narrow);
+  auto eight_bit =
+      BlankStaffRollImage(*VS::Content::EndingArtById("image.ending.illustration-01"));
+  host.stored_images.insert_or_assign("image.ending.copyright", eight_bit);
+  host.stored_images.erase("image.ending.fin-caption");
+  host.stored_images.at("image.ending.title-logo").palettes.pop_back();
+  host.LoadStaffRollImages();
+  CHECK_FALSE(Credits::UploadTexture("image.ending.fin-caption", host));
+  CHECK_FALSE(Credits::UploadTexture("image.results.end", host));
+  CHECK_FALSE(Credits::UploadTexture(font.id, host));
+  CHECK_FALSE(Credits::UploadTexture("image.ending.copyright", host));
+  CHECK_FALSE(Credits::UploadTexture("image.ending.title-logo", host));
+  CHECK(host.loaded_areas.empty());
   CHECK(warnings.messages ==
         std::vector<std::string>{
-            Refusal("a literal run ends early", 2, 1),
-            Refusal("a back-reference leaves the workspace", 2, 0),
-            Refusal("its input ends without an end code", 0, 0),
-            Refusal("a fill run passes the workspace", 3, 16),
-            Refusal("a fill run ends early", 2, 0)});
+            "Texture upload refused: image image.ending.fin-caption is not "
+            "loaded",
+            "Texture upload refused: image.results.end is not a staff-roll "
+            "image",
+            "Texture upload refused: image image.ending.credits-font is 4-bit "
+            "and 252x224 with 1 palettes of 16 colors; its VRAM rectangles "
+            "take 4-bit and 256x224 with 1 palettes of 16 colors",
+            "Texture upload refused: image image.ending.copyright is 8-bit "
+            "and 320x224 with 1 palettes of 256 colors; its VRAM rectangles "
+            "take 4-bit and 120x16 with 1 palettes of 16 colors",
+            "Texture upload refused: image image.ending.title-logo is 4-bit "
+            "and 208x48 with 1 palettes of 16 colors; its VRAM rectangles "
+            "take 4-bit and 208x48 with 2 palettes of 16 colors"});
 }
 
 TEST_CASE("DrawSmallText draws printable glyphs seven pixels apart",
@@ -1064,39 +1021,39 @@ namespace {
 std::vector<std::string> StaffRollCalls() {
   std::vector<std::string> calls{
       "display off",     "offset 160 120",  "projection 512", "layout",
-      "show 0",          "reset presented", "reset heap",     "prepare",
+      "show 0",          "reset presented", "reset heap",     "load images",
       "offset 160 112",  "projection 512",  "environment 0",  "environment 1",
-      "interlace 1 off", "interlace 0 off"};
-  for (int resource = 5; resource < 16; ++resource) {
-    calls.push_back("read " + std::to_string(resource));
-    calls.emplace_back("end read");
-  }
-  calls.insert(calls.end(), {"display on", "music 32767", "show 1",
-                             "stop music", "display off"});
-  for (int resource = 5; resource < 16; ++resource) {
-    calls.push_back("free " + std::to_string(resource));
-  }
-  calls.insert(calls.end(), {"stop music", "update progress", "show results"});
+      "interlace 1 off", "interlace 0 off", "display on",     "music 32767",
+      "show 1",          "stop music",      "display off",    "stop music",
+      "release images",  "update progress", "show results"};
   return calls;
 }
 }  // namespace
 
 TEST_CASE(
-    "RunStaffRoll uploads the art, reads the illustrations and runs "
-    "the roll",
-    "[ending][ending-results-credits]") {
+    "RunStaffRoll loads the images, uploads ENDING.PRG's art and runs the "
+    "roll",
+    "[ending][ending-results-credits][ending-art]") {
   FakeCreditsHost host;
   host.script = Script({kOpEnd});
-  host.read_polls = 1;
-  for (std::int16_t index = 0; index < 12; ++index) {
-    host.embedded_arts.push_back(TimBytes({.area = {index, 0, 1, 1}}));
-  }
   Credits::State state{.has_finished = true, .elapsed_frames = 9};
   CHECK(Credits::RunStaffRoll(state, host));
   CHECK(host.calls == StaffRollCalls());
-  CHECK(host.loaded_areas.size() == 12);
-  // Two clock ticks per illustration read, then the roll's one frame.
-  CHECK(host.advanced_frames == 23);
+  // Each of ENDING.PRG's twelve images: its CLUT, then its pixels, in
+  // registry order (the title logo's CLUT replaces the Japanese caption's).
+  std::vector<Render::ScreenRect> areas;
+  for (const auto& art : VS::Content::EndingArtImages().first(12)) {
+    const auto& clut = *art.origin.clut;
+    const auto& image = art.origin.image;
+    areas.push_back({clut.x, clut.y, static_cast<std::int16_t>(clut.width),
+                     static_cast<std::int16_t>(clut.height)});
+    areas.push_back({image.x, image.y, static_cast<std::int16_t>(image.width),
+                     static_cast<std::int16_t>(image.height)});
+  }
+  CHECK(host.loaded_areas == areas);
+  // The images arrive decoded, so no frame waits on a disc read: the roll's
+  // one frame is the only clock tick.
+  CHECK(host.advanced_frames == 1);
   CHECK((state.elapsed_frames == 1 && state.has_finished));
   CHECK(state.scroll_speed_fixed8 == kScrollSpeed);
   CHECK(state.elements[1].kind == Credits::ElementKind::kBackground);
@@ -1115,23 +1072,121 @@ TEST_CASE("RunStaffRoll shows no results when the clear is refused",
 }
 
 TEST_CASE(
-    "RunStaffRoll skips the roll but commits the clear when the art cannot "
-    "be prepared",
-    "[ending][ending-results-credits]") {
+    "RunStaffRoll skips the roll but commits the clear when an image is "
+    "missing",
+    "[ending][ending-results-credits][ending-art]") {
   const ChannelWarnings warnings("ending");
   FakeCreditsHost host;
-  host.art_prepared = false;
+  host.stored_images.erase("image.ending.illustration-11");
   Credits::State state;
   CHECK(Credits::RunStaffRoll(state, host));
-  const std::vector<std::string> tail{"prepare", "update progress",
-                                      "show results"};
+  const std::vector<std::string> tail{"load images", "release images",
+                                      "update progress", "show results"};
   REQUIRE(host.calls.size() >= tail.size());
   CHECK(std::ranges::equal(std::span(host.calls).last(tail.size()), tail));
   CHECK(host.allocations.size() == 4);
   CHECK(host.loaded_areas.empty());
   CHECK(warnings.messages ==
         std::vector<std::string>{
-            "Staff roll skipped: the embedded art could not be prepared"});
+            "Staff roll skipped: image image.ending.illustration-11 is not "
+            "loaded"});
+}
+
+namespace {
+constexpr std::size_t kTimClutOffset = 20;  // the header and CLUT block header
+constexpr std::size_t kTimBlockHeaderBytes = 12;
+
+std::vector<std::byte> FileBytes(const std::filesystem::path& path) {
+  std::ifstream file(path, std::ios::binary);
+  const std::vector<char> chars((std::istreambuf_iterator<char>(file)),
+                                std::istreambuf_iterator<char>());
+  const auto bytes = std::as_bytes(std::span(chars));
+  return {bytes.begin(), bytes.end()};
+}
+
+std::uint64_t Fnv1a64(std::span<const std::byte> bytes) {
+  std::uint64_t hash = 0xCBF29CE484222325;
+  for (const std::byte value : bytes) {
+    hash = (hash ^ std::to_integer<std::uint64_t>(value)) * 0x100000001B3;
+  }
+  return hash;
+}
+
+// ILLUST06-16.BIN decoded, hashed with FNV-1a over all 72224 bytes; the
+// digests come from an independent decoder written from the codec's
+// description (ASSET_PIPELINE.md ?6.4.2).
+constexpr auto kDecodedIllustrationDigests = std::to_array<std::uint64_t>(
+    {0x1774B351358D4D7F, 0x2F4DDE71F9CCAD2D, 0xAEE282A5449FA25B,
+     0xAE59D5EB3D5C10FD, 0xB3BD1D8A7B463761, 0x5F0C3E8B8C8B73D2,
+     0x27104F1B4E13FFF4, 0xE240A54232E0364B, 0xECDA5537104C2B10,
+     0x0A74ADC4C9D9E5E6, 0x086B9986AC81FD2C});
+
+// The bytes from the TIM the original staff roll uploaded for `art` on: the
+// rest of ENDING.PRG from its offset, or an ILLUST file decoded.
+std::vector<std::byte> OriginalTim(const std::filesystem::path& root,
+                                   const VS::Content::EndingArtIdentity& art,
+                                   const std::vector<std::byte>& program) {
+  if (art.source == VS::Content::kEndingArtSource) {
+    REQUIRE(art.offset < program.size());
+    return {program.begin() + static_cast<std::ptrdiff_t>(art.offset),
+            program.end()};
+  }
+  auto decoded = VS::Content::DecodeEndingIllustration(
+      FileBytes(root / "disc" / std::filesystem::path(art.source)));
+  if (!decoded) FAIL(decoded.error());
+  return std::move(decoded->bytes);
+}
+
+// The CLUT and pixel words of `tim`, as the original loadTim uploaded them.
+std::vector<std::vector<std::byte>> TimUploads(
+    std::span<const std::byte> tim, const VS::Content::TimOrigin& origin) {
+  const VS::Content::TimRect& clut = *origin.clut;
+  const std::size_t clut_bytes = std::size_t{clut.width} * clut.height * 2;
+  const std::size_t pixels_at =
+      kTimClutOffset + clut_bytes + kTimBlockHeaderBytes;
+  const std::size_t pixel_bytes =
+      std::size_t{origin.image.width} * origin.image.height * 2;
+  REQUIRE(pixels_at + pixel_bytes <= tim.size());
+  const auto palette = tim.subspan(kTimClutOffset, clut_bytes);
+  const auto pixels = tim.subspan(pixels_at, pixel_bytes);
+  return {{palette.begin(), palette.end()}, {pixels.begin(), pixels.end()}};
+}
+}  // namespace
+
+TEST_CASE("UploadTexture uploads the extracted staff-roll images unchanged",
+          "[ending][ending-results-credits][ending-art][extract]") {
+  VS::Content::DataStore::ScopedOverride restore;
+  if (!VS::Content::DataStore::OpenShared("Native\\data")) {
+    SKIP("Extracted Native/data is unavailable");
+  }
+  const auto* store = VS::Content::DataStore::Get();
+  REQUIRE(store != nullptr);
+  const auto* manifest = store->Conversions();
+  REQUIRE(manifest != nullptr);
+  const auto program =
+      FileBytes(store->Root() / "disc" / "ENDING" / "ENDING.PRG");
+  const ChannelWarnings warnings("ending");
+  FakeCreditsHost host;
+  std::size_t illustration_file = 0;
+  for (const auto& art : VS::Content::EndingArtImages()) {
+    INFO(art.id);
+    auto document =
+        VS::Content::LoadConvertedImageById(store->Root(), *manifest, art.id);
+    if (!document) FAIL(document.error());
+    host.stored_images.insert_or_assign(art.id, std::move(document->image));
+    const auto tim = OriginalTim(store->Root(), art, program);
+    if (art.source != VS::Content::kEndingArtSource) {
+      CHECK(tim.size() == VS::Content::kEndingIllustrationBytes);
+      CHECK(Fnv1a64(tim) ==
+            kDecodedIllustrationDigests.at(illustration_file++));
+    }
+    host.LoadStaffRollImages();
+    host.loaded_pixels.clear();
+    CHECK(Credits::UploadTexture(art.id, host));
+    CHECK(host.loaded_pixels == TimUploads(tim, art.origin));
+  }
+  CHECK(illustration_file == kDecodedIllustrationDigests.size());
+  CHECK(warnings.messages.empty());
 }
 
 TEST_CASE("Promoted staff roll functions leave no module address bindings",

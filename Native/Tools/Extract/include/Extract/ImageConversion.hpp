@@ -25,7 +25,9 @@
 // is not authoritative (it declares 16 bits with a CLUT); its layout
 // (BG\<name>.FAR) fixes the depth its tiles draw it at, and is recorded as a
 // dependency. The same run converts the TIMs of the clear results DIS files
-// (dis-png, DisConversion.hpp). TIMs inside other files (zones, other DIS
+// (dis-png, DisConversion.hpp) and the staff roll's images in ENDING.PRG and
+// the ILLUST files (ending-art-png and ending-illust-png,
+// EndingArtConversion.hpp). TIMs inside other files (zones, other DIS
 // files, programs) belong to their containers' converters, which share
 // DecodeTim.
 namespace VS::Extract {

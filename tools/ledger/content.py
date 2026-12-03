@@ -75,6 +75,14 @@ SECTION_CONVERTERS = {
         "adjacent 40 unused action-ID bytes and 256 actorExtraShp bytes preserved offline only",
     ),
 }
+# Converters that import several images from one section of a program file: (source, id prefix, count, extent).
+SECTION_IMAGE_CONVERTERS = {
+    "ending-art-png": (
+        "ENDING/ENDING.PRG", "image.ending.", 12,
+        "the staff roll's 12 TIMs at 0x785C-0x72A6C inside G00788; the glyph widths and the rest of the span "
+        "stay read from the program",
+    ),
+}
 TEXT_SECTIONS = {
     "text.ui.save": ("MENU/MCMAN.BIN", "MCMAN entries 36/37 only; 25 native-owned status messages"),
     "font.ui.save": ("TITLE/TITLE.PRG", "G02022 base English glyph metrics"),
@@ -151,6 +159,8 @@ DECODERS = {
     "fbc-palette-png": "Extract::ConvertFbcPalette",
     "fbt-texture-png": "Extract::ConvertFbtTexture",
     "dis-png": "Extract::ConvertDisFile",
+    "ending-art-png": "Extract::ConvertEndingArtFile",
+    "ending-illust-png": "Content::DecodeEndingIllustration",
     "shp-gltf": "Content::DecodeShp",
     "seq-gltf": "Content::DecodeSeqFile",
     "esq-json": "Content::DecodeEsqFile",
@@ -182,6 +192,10 @@ EVIDENCE = {
                         "Effect textures load every extracted page through the loader"),
     "dis-png": ("extracted results DIS corpus converts to the named images",
                 "LoadClearResultsStep uploads the extracted results images"),
+    "ending-art-png": ("extracted staff-roll art corpus converts to the named images",
+                       "UploadTexture uploads the extracted staff-roll images unchanged"),
+    "ending-illust-png": ("extracted staff-roll art corpus converts to the named images",
+                          "UploadTexture uploads the extracted staff-roll images unchanged"),
     "shp-gltf": ("Extracted SHP files decode and rebuild their exact bytes",
                  "Extracted SHP models load from their conversions as exact bytes"),
     "seq-gltf": ("Extracted SEQ files decode and rebuild their exact bytes",
@@ -292,6 +306,7 @@ def expected_rows(root: Path, evidence: Evidence) -> list[dict[str, str]]:
     by_id = {output["id"]: output for output in manifest["outputs"]}
     outputs: dict[str, list[dict]] = {}
     sections: dict[str, list[str]] = {}
+    section_images: dict[tuple[str, str], list[str]] = {}
     dependents: dict[str, list[str]] = {}
     for output in manifest["outputs"]:
         if output["converter"] == "text-catalog-json":
@@ -299,6 +314,15 @@ def expected_rows(root: Path, evidence: Evidence) -> list[dict[str, str]]:
                 raise SystemExit(f"{output['id']}: invalid shared text registration")
             sections.setdefault(output["source"], []).append(
                 "shared native text catalog; source importers account for byte coverage")
+            for dependency in output.get("dependencies", []):
+                dependents.setdefault(dependency["source"], []).append(output["id"])
+            continue
+        images = SECTION_IMAGE_CONVERTERS.get(output["converter"])
+        if images:
+            source, prefix, _, _ = images
+            if output["source"] != source or not output["id"].startswith(prefix) or output.get("alias_of"):
+                raise SystemExit(f"{output['id']}: invalid section-only image registration")
+            section_images.setdefault((source, output["converter"]), []).append(output["id"])
             for dependency in output.get("dependencies", []):
                 dependents.setdefault(dependency["source"], []).append(output["id"])
             continue
@@ -317,6 +341,11 @@ def expected_rows(root: Path, evidence: Evidence) -> list[dict[str, str]]:
             outputs.setdefault(output["source"], []).append(output)
         for dependency in output.get("dependencies", []):
             dependents.setdefault(dependency["source"], []).append(output["id"])
+    for (source, converter), identities in section_images.items():
+        _, prefix, count, extent = SECTION_IMAGE_CONVERTERS[converter]
+        if len(identities) != count:
+            raise SystemExit(f"{source}: {converter} registers {len(identities)} images, not {count}")
+        sections.setdefault(source, []).append(f"partial {count} {prefix}* images ({converter}; {extent})")
     files = read_disc_files(data)
     listed = {entry["path"] for entry in files}
     for source in sorted((set(outputs) | set(sections)) - listed):

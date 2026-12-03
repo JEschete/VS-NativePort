@@ -59,6 +59,7 @@
     <ClCompile Include="src\ConverterBatch.cpp" />
     <ClCompile Include="src\DisConversion.cpp" />
     <ClCompile Include="src\EffectTextureConversion.cpp" />
+    <ClCompile Include="src\EndingArtConversion.cpp" />
     <ClCompile Include="src\EndingResultsConversion.cpp" />
     <ClCompile Include="src\EsqConversion.cpp" />
     <ClCompile Include="src\EtmConversion.cpp" />
@@ -95,6 +96,7 @@
     <ClInclude Include="include\Extract\ConverterBatch.hpp" />
     <ClInclude Include="include\Extract\DisConversion.hpp" />
     <ClInclude Include="include\Extract\EffectTextureConversion.hpp" />
+    <ClInclude Include="include\Extract\EndingArtConversion.hpp" />
     <ClInclude Include="include\Extract\EndingResultsConversion.hpp" />
     <ClInclude Include="include\Extract\EsqConversion.hpp" />
     <ClInclude Include="include\Extract\EtmConversion.hpp" />

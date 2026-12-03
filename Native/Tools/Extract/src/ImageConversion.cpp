@@ -1,5 +1,6 @@
 // The tim-png and fbc-palette-png converters, and the batch that runs them with
-// fbt-texture-png and dis-png (ImageConversion.hpp).
+// fbt-texture-png, dis-png, ending-art-png and ending-illust-png
+// (ImageConversion.hpp).
 #include "Extract/ImageConversion.hpp"
 
 #include <algorithm>
@@ -15,6 +16,7 @@
 
 #include "Content/BackgroundAssets.hpp"
 #include "Content/DataStore.hpp"
+#include "Content/EndingArt.hpp"
 #include "Content/JsonText.hpp"
 #include "Content/ResultImages.hpp"
 #include "Content/TimFile.hpp"
@@ -22,6 +24,7 @@
 #include "Extract/ConverterBatch.hpp"
 #include "Extract/DisConversion.hpp"
 #include "Extract/EffectTextureConversion.hpp"
+#include "Extract/EndingArtConversion.hpp"
 #include "Platform/Paths.hpp"
 
 namespace VS::Extract {
@@ -486,15 +489,20 @@ std::expected<ConverterBatch, std::string> ConvertFbcPalettes(
   return batch;
 }
 
-// Keeps every image of the DIS `source` when all of them are unchanged, else
-// converts the whole file.
-std::expected<void, std::string> RecordDisFile(
+using OutputsOf = std::vector<ConversionOutput> (*)(const SourceFile&);
+using ConvertFile =
+    std::expected<std::vector<ConvertedImage>, std::string> (*)(
+        const SourceFile&);
+
+// Keeps every image of `source` when all of them are unchanged, else converts
+// the whole file.
+std::expected<void, std::string> RecordImageFile(
     ConversionRun& run, ConverterBatch& batch,
     const ConversionManifest& previous, const fs::path& root,
-    const SourceFile& source) {
+    const SourceFile& source, OutputsOf outputs_of, ConvertFile convert) {
   std::vector<const ConversionOutput*> kept;
   if (batch.reuse) {
-    for (const ConversionOutput& expected : DisOutputsOf(source)) {
+    for (const ConversionOutput& expected : outputs_of(source)) {
       const ConversionOutput* output = MatchingOutput(previous, root, expected);
       if (output == nullptr) {
         kept.clear();
@@ -510,7 +518,7 @@ std::expected<void, std::string> RecordDisFile(
     }
     return {};
   }
-  auto images = ConvertDisFile(source);
+  auto images = convert(source);
   if (!images) return std::unexpected(images.error());
   for (ConvertedImage& image : *images) {
     batch.outputs.push_back(image.output);
@@ -531,7 +539,36 @@ std::expected<ConverterBatch, std::string> ConvertDisFiles(
       StartBatch(previous, Content::kResultsImageConverterName,
                  Content::kResultsImageConverterVersion, force);
   for (const SourceFile& source : *sources) {
-    if (auto recorded = RecordDisFile(run, batch, previous, root, source);
+    if (auto recorded = RecordImageFile(run, batch, previous, root, source,
+                                        &DisOutputsOf, &ConvertDisFile);
+        !recorded) {
+      return std::unexpected(recorded.error());
+    }
+  }
+  return batch;
+}
+
+// One batch of ending-art-png (ENDING.PRG) or ending-illust-png (the ILLUST
+// files).
+std::expected<ConverterBatch, std::string> ConvertEndingArt(
+    const fs::path& root, const ConversionManifest& previous,
+    const std::vector<DataStore::Entry>& entries, bool force,
+    bool illustrations, ConversionRun& run) {
+  auto sources = PlanEndingArtConversions(
+      entries,
+      [&root](std::string_view path) { return ReadSource(root, path); },
+      illustrations);
+  if (!sources) return std::unexpected(sources.error());
+  ConverterBatch batch =
+      illustrations
+          ? StartBatch(previous, Content::kEndingIllustrationConverterName,
+                       Content::kEndingIllustrationConverterVersion, force)
+          : StartBatch(previous, Content::kEndingArtConverterName,
+                       Content::kEndingArtConverterVersion, force);
+  for (const SourceFile& source : *sources) {
+    if (auto recorded =
+            RecordImageFile(run, batch, previous, root, source,
+                            &EndingArtOutputsOf, &ConvertEndingArtFile);
         !recorded) {
       return std::unexpected(recorded.error());
     }
@@ -841,8 +878,14 @@ std::expected<ImageConversionReport, std::string> ConvertDiscImages(
   if (!textures) return std::unexpected(textures.error());
   auto results = ConvertDisFiles(root, previous, entries, force, run);
   if (!results) return std::unexpected(results.error());
-  const std::array batches{std::move(*tims), std::move(*palettes),
-                           std::move(*textures), std::move(*results)};
+  auto art = ConvertEndingArt(root, previous, entries, force, false, run);
+  if (!art) return std::unexpected(art.error());
+  auto illustrations =
+      ConvertEndingArt(root, previous, entries, force, true, run);
+  if (!illustrations) return std::unexpected(illustrations.error());
+  const std::array batches{std::move(*tims),     std::move(*palettes),
+                           std::move(*textures), std::move(*results),
+                           std::move(*art),      std::move(*illustrations)};
   auto removed = Publish(root, previous, run, batches);
   if (!removed) return std::unexpected(removed.error());
   run.report.converted = run.converted.size();

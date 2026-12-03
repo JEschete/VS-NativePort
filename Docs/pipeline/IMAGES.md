@@ -21,8 +21,9 @@ TIMs inside other files: the shared strict decoder finds TIMs at 4-byte-aligned 
 of `MAP\*.ZND` zones (texture pages and the CLUT rows the zone copies into the room palette, all 16-bit words), in
 `SMALL\*.DIS` (4-bit with 16 palettes, and direct-colour 320 × 224 end screens) and in `ENDING\ENDING.PRG` (4- and
 8-bit). Each container's converter adopts its TIMs: zones (§6.9, #517), the clear results' DIS files (below, #62),
-the other DIS files (#211) and the ending program (#498).
-`MENU\*.BIN`, `SYSTEM.DAT` and `TITLE.PRG` hold no raw TIMs, and `ENDING\ILLUST06-16.BIN` are compressed (#498).
+the other DIS files (#211) and the ending program's staff-roll art (§6.4.2, #62, #498).
+`MENU\*.BIN`, `SYSTEM.DAT` and `TITLE.PRG` hold no raw TIMs. `ENDING\ILLUST06-16.BIN` are compressed TIMs that
+`ending-illust-png` decodes (§6.4.2).
 
 **Effect FBC palettes (#215):** `VS.Extract images` reads each raw FBC as rows of 256 little-endian 16-bit colour
 words and writes an editable direct-colour PNG (one row per CLUT row, in source order) plus the standard

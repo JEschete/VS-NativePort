@@ -1644,19 +1644,19 @@ EFFECT/PLG307.BIN,0,placeholder,n/a,n/a,n/a,n/a,skipped,zero-byte placeholder
 EFFECT/PLG308.BIN,0,placeholder,n/a,n/a,n/a,n/a,skipped,zero-byte placeholder
 EFFECT/PLG309.BIN,0,placeholder,n/a,n/a,n/a,n/a,skipped,zero-byte placeholder
 EFFECT/PLG310.BIN,0,placeholder,n/a,n/a,n/a,n/a,skipped,zero-byte placeholder
-ENDING/ENDING.PRG,473628,program overlay data,,,,pending,unconverted,"partial catalog.ending.results (ending-results-csv; G00804-G00817 at 0x72FD4, 916 source bytes; 69 regions, 16 ranks and 15 colors; the countable rooms (BATTLE.PRG's G00038), region pages and CLUTs, label bytes, tint pads and twenty zero score words preserved offline only); converts under #500, #502"
+ENDING/ENDING.PRG,473628,program overlay data,,,,pending,unconverted,"partial 12 image.ending.* images (ending-art-png; the staff roll's 12 TIMs at 0x785C-0x72A6C inside G00788; the glyph widths and the rest of the span stay read from the program); partial catalog.ending.results (ending-results-csv; G00804-G00817 at 0x72FD4, 916 source bytes; 69 regions, 16 ranks and 15 colors; the countable rooms (BATTLE.PRG's G00038), region pages and CLUTs, label bytes, tint pads and twenty zero score words preserved offline only); converts under #500, #502"
 ENDING/ENDING.XA,68124672,XA audio stream,Content::SelectXaAudioSectors + FFmpeg adpcm_xa,xa-flac,audio/streams/xa/ENDING/ENDING.XA.flac,pass,converted,audio.xa.ending; extracted in stream form
-ENDING/ILLUST06.BIN,45192,ending illustration,,,,pending,unconverted,converts under #498
-ENDING/ILLUST07.BIN,54304,ending illustration,,,,pending,unconverted,converts under #498
-ENDING/ILLUST08.BIN,52032,ending illustration,,,,pending,unconverted,converts under #498
-ENDING/ILLUST09.BIN,39864,ending illustration,,,,pending,unconverted,converts under #498
-ENDING/ILLUST10.BIN,60600,ending illustration,,,,pending,unconverted,converts under #498
-ENDING/ILLUST11.BIN,45388,ending illustration,,,,pending,unconverted,converts under #498
-ENDING/ILLUST12.BIN,43472,ending illustration,,,,pending,unconverted,converts under #498
-ENDING/ILLUST13.BIN,46060,ending illustration,,,,pending,unconverted,converts under #498
-ENDING/ILLUST14.BIN,49188,ending illustration,,,,pending,unconverted,converts under #498
-ENDING/ILLUST15.BIN,40296,ending illustration,,,,pending,unconverted,converts under #498
-ENDING/ILLUST16.BIN,38324,ending illustration,,,,pending,unconverted,converts under #498
+ENDING/ILLUST06.BIN,45192,ending illustration,Content::DecodeEndingIllustration,ending-illust-png,textures/ending/illustration-06.png;textures/ending/illustration-06.image.json,pass,converted,image.ending.illustration-06
+ENDING/ILLUST07.BIN,54304,ending illustration,Content::DecodeEndingIllustration,ending-illust-png,textures/ending/illustration-07.png;textures/ending/illustration-07.image.json,pass,converted,image.ending.illustration-07
+ENDING/ILLUST08.BIN,52032,ending illustration,Content::DecodeEndingIllustration,ending-illust-png,textures/ending/illustration-08.png;textures/ending/illustration-08.image.json,pass,converted,image.ending.illustration-08
+ENDING/ILLUST09.BIN,39864,ending illustration,Content::DecodeEndingIllustration,ending-illust-png,textures/ending/illustration-09.png;textures/ending/illustration-09.image.json,pass,converted,image.ending.illustration-09
+ENDING/ILLUST10.BIN,60600,ending illustration,Content::DecodeEndingIllustration,ending-illust-png,textures/ending/illustration-10.png;textures/ending/illustration-10.image.json,pass,converted,image.ending.illustration-10
+ENDING/ILLUST11.BIN,45388,ending illustration,Content::DecodeEndingIllustration,ending-illust-png,textures/ending/illustration-11.png;textures/ending/illustration-11.image.json,pass,converted,image.ending.illustration-11
+ENDING/ILLUST12.BIN,43472,ending illustration,Content::DecodeEndingIllustration,ending-illust-png,textures/ending/illustration-12.png;textures/ending/illustration-12.image.json,pass,converted,image.ending.illustration-12
+ENDING/ILLUST13.BIN,46060,ending illustration,Content::DecodeEndingIllustration,ending-illust-png,textures/ending/illustration-13.png;textures/ending/illustration-13.image.json,pass,converted,image.ending.illustration-13
+ENDING/ILLUST14.BIN,49188,ending illustration,Content::DecodeEndingIllustration,ending-illust-png,textures/ending/illustration-14.png;textures/ending/illustration-14.image.json,pass,converted,image.ending.illustration-14
+ENDING/ILLUST15.BIN,40296,ending illustration,Content::DecodeEndingIllustration,ending-illust-png,textures/ending/illustration-15.png;textures/ending/illustration-15.image.json,pass,converted,image.ending.illustration-15
+ENDING/ILLUST16.BIN,38324,ending illustration,Content::DecodeEndingIllustration,ending-illust-png,textures/ending/illustration-16.png;textures/ending/illustration-16.image.json,pass,converted,image.ending.illustration-16
 ENDING/NULL.DAT,1,filler,n/a,n/a,n/a,n/a,skipped,"1-byte filler; no reader in the port or the decomp (dropped, ASSET_PIPELINE §6.1)"
 EVENT/0000.EVT,6144,event script,,,,pending,unconverted,converts under #202
 EVENT/0001.EVT,6144,event script,,,,pending,unconverted,converts under #202

@@ -28,6 +28,7 @@
 #include "Content/BestiaryCatalog.hpp"
 #include "Content/ConversionManifest.hpp"
 #include "Content/DataAccess.hpp"
+#include "Content/EndingArt.hpp"
 #include "Content/EsqFile.hpp"
 #include "Content/EtmFile.hpp"
 #include "Content/MovieEncoder.hpp"
@@ -129,6 +130,10 @@ constexpr std::array kConvertedTypes{
     ConvertedType{kResultsSourcePrefix, kResultsSourceExtension,
                   kResultsImageConverterName, kRawForm, false,
                   &ResultsImageCount},
+    ConvertedType{kEndingArtSource, "", kEndingArtConverterName, kRawForm,
+                  true, &EndingArtCount},
+    ConvertedType{kEndingIllustrationPrefix, kEndingIllustrationExtension,
+                  kEndingIllustrationConverterName, kRawForm},
     ConvertedType{"", ".SYD", kSydRecipeConverterName, kRawForm},
     ConvertedType{kMaterialSource, "", kMaterialConverterName, kRawForm, true},
     ConvertedType{kItemSource, "", kItemConverterName, kRawForm, true},

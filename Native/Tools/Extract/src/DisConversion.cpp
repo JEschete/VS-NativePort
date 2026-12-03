@@ -14,7 +14,6 @@
 #include "Content/ConversionManifest.hpp"
 #include "Content/DataStore.hpp"
 #include "Content/ImageFiles.hpp"
-#include "Content/JsonText.hpp"
 #include "Content/NativeImage.hpp"
 #include "Content/ResultImages.hpp"
 #include "Content/TimFile.hpp"
@@ -106,21 +105,6 @@ std::expected<ImageDepth, std::string> DepthOf(const TimFile& tim) {
   return std::unexpected("24-bit TIMs have no native image depth");
 }
 
-// Gives the image's sidecar the registry's name.
-std::expected<void, std::string> NameSidecar(std::vector<ImageFile>& files,
-                                             std::string_view display_name) {
-  for (ImageFile& file : files) {
-    if (!file.name.ends_with(Content::kImageSidecarSuffix)) continue;
-    auto json = Content::ParseJsonText(file.bytes, file.name);
-    if (!json) return std::unexpected(json.error());
-    (*json)[Content::kDisplayName] = std::string(display_name);
-    const auto text = Content::FormatJsonText(*json) + "\n";
-    const auto bytes = std::as_bytes(std::span(text));
-    file.bytes.assign(bytes.begin(), bytes.end());
-  }
-  return {};
-}
-
 // The image of one TIM; appends the TIM its files rebuild to `rebuilt`.
 std::expected<ConvertedImage, std::string> ConvertDisTim(
     const SourceFile& source, const std::string& sha256,
@@ -149,7 +133,7 @@ std::expected<ConvertedImage, std::string> ConvertDisTim(
   if (!files) {
     return std::unexpected(std::format("{}: {}", source.path, files.error()));
   }
-  if (auto named = NameSidecar(*files, identity.display_name); !named) {
+  if (auto named = NameImageSidecar(*files, identity.display_name); !named) {
     return std::unexpected(named.error());
   }
   auto decoded = DecodeConvertedFiles(document, identity.stem, *files, source);

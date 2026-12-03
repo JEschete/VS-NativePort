@@ -1698,6 +1698,9 @@
     <ClCompile Include="..\Tools\Extract\src\EffectTextureConversion.cpp">
       <Filter>..\Tools\Extract\src</Filter>
     </ClCompile>
+    <ClCompile Include="..\Tools\Extract\src\EndingArtConversion.cpp">
+      <Filter>..\Tools\Extract\src</Filter>
+    </ClCompile>
     <ClCompile Include="..\Tools\Extract\src\EsqConversion.cpp">
       <Filter>..\Tools\Extract\src</Filter>
     </ClCompile>

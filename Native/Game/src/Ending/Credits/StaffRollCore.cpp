@@ -5,10 +5,15 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
-#include <cstring>
+#include <format>
 #include <optional>
 #include <span>
+#include <string>
+#include <string_view>
+#include <vector>
 
+#include "Content/EndingArt.hpp"
+#include "Content/NativeImage.hpp"
 #include "Core/Log.hpp"
 #include "Core/Math/Interpolation.hpp"
 #include "Core/Math/ScalarMath.hpp"
@@ -104,7 +109,6 @@ constexpr int kRadialFadeCeiling = 0x81;
 
 constexpr int kIllustrationFadeFrames = 80;
 constexpr std::uint16_t kLastIllustration = 15;
-constexpr std::uint16_t kFirstDecodedIllustration = 4;
 constexpr std::uint16_t kFirstUploadedIllustration = 5;
 constexpr int kIllustrationPages = 5;
 constexpr int kIllustrationPageStride = 192;
@@ -239,16 +243,6 @@ constexpr std::size_t kHoldOperandBytes = 4;
 constexpr int kHoldFramesBias = 160;
 constexpr int kByteShift = 8;
 
-constexpr std::uint8_t kBackreferenceFlag = 0x80;
-constexpr std::uint8_t kEndOfImage = 0x7F;
-constexpr std::uint8_t kFillRun = 0x7D;
-constexpr std::uint8_t kFillPairRun = 0x7E;
-constexpr std::uint8_t kRepeatBackreference = 0x7C;
-constexpr int kBackreferenceLengthShift = 4;
-constexpr int kBackreferenceLengthMask = 7;
-constexpr int kBackreferenceMinimum = 3;
-constexpr int kBackreferenceHighMask = 0xF;
-
 constexpr std::uint8_t kSmallTextGlyphs = 96;
 constexpr std::uint8_t kSmallTextAlias = 60;
 constexpr std::uint8_t kSmallTextAliasGlyph = 15;
@@ -260,12 +254,6 @@ constexpr int kSmallTextAdvance = 7;
 constexpr int kSmallTextPaletteX = 960;
 constexpr int kSmallTextPaletteRow = 32;
 constexpr std::uint16_t kSmallTextTexturePage = 0xF;
-
-constexpr std::size_t kTimModeOffset = 4;
-constexpr std::size_t kTimFirstBlock = 8;
-constexpr std::size_t kTimRectOffset = 4;
-constexpr std::size_t kTimPixelOffset = 12;
-constexpr std::uint32_t kTimClutFlag = 8;
 
 std::uint8_t LowByte(int value) { return static_cast<std::uint8_t>(value); }
 
@@ -282,17 +270,6 @@ void WarnUndefinedPhase(const char* element, std::int16_t phase) {
   VS::Core::LogWarn("ending",
                     "Credits {} phase {} sets no brightness; drawing it at 0",
                     element, phase);
-}
-
-template <typename Value>
-std::optional<Value> ReadValue(std::span<const std::byte> bytes,
-                               std::size_t offset) {
-  if (offset > bytes.size() || bytes.size() - offset < sizeof(Value)) {
-    return std::nullopt;
-  }
-  Value value{};
-  std::memcpy(&value, bytes.subspan(offset).data(), sizeof value);
-  return value;
 }
 
 std::int16_t RippleDepth(const RippleState& ripple, std::size_t row,
@@ -448,32 +425,6 @@ void DrawTextLine(const Element& element, std::uint8_t brightness,
   }
 }
 
-bool UploadTimBlock(std::span<const std::byte> tim, std::size_t block,
-                    DisplayHost& host) {
-  const auto rect = ReadValue<Render::ScreenRect>(tim, block + kTimRectOffset);
-  if (!rect || rect->width < 0 || rect->height < 0) {
-    VS::Core::LogWarn(
-        "ending",
-        "Texture upload refused: the TIM block at {} lies outside its "
-        "{} bytes",
-        block, tim.size());
-    return false;
-  }
-  const std::size_t pixels = block + kTimPixelOffset;
-  const auto bytes = static_cast<std::size_t>(rect->width) *
-                     static_cast<std::size_t>(rect->height) * 2;
-  if (pixels > tim.size() || tim.size() - pixels < bytes) {
-    VS::Core::LogWarn(
-        "ending",
-        "Texture upload refused: the TIM block at {} needs {} pixel "
-        "bytes past its {} bytes",
-        block, bytes, tim.size());
-    return false;
-  }
-  host.LoadImage(*rect, tim.subspan(pixels, bytes));
-  return true;
-}
-
 Element* StartElement(Element& element, ElementKind kind) {
   element.kind = kind;
   element.phase = kPhaseStart;
@@ -624,109 +575,33 @@ bool ExecuteOpcode(State& state, std::span<const std::uint8_t> script) {
   }
 }
 
-enum class DecodeResult : std::uint8_t { kContinue, kComplete, kRefused };
+Render::ScreenRect ScreenRectOf(const Content::TimRect& rect) {
+  return {rect.x, rect.y, static_cast<std::int16_t>(rect.width),
+          static_cast<std::int16_t>(rect.height)};
+}
 
-// The illustration decoder's cursors over one compressed resource and the
-// workspace; every read and write is bounded.
-class ImageDecoder {
- public:
-  ImageDecoder(std::span<const std::byte> input, std::span<std::byte> output,
-               DecoderState& state)
-      : input_(input), output_(output), state_(state) {}
-
-  DecodeResult Step() {
-    const auto opcode = Peek();
-    if (!opcode) return Refuse("its input ends without an end code");
-    if ((*opcode & kBackreferenceFlag) != 0) return CopyBackreferences(*opcode);
-    if (*opcode == kEndOfImage) return DecodeResult::kComplete;
-    if (*opcode == kFillRun || *opcode == kFillPairRun) {
-      ++state_.input;
-      const auto count = Read();
-      const auto first = Read();
-      const auto second = *opcode == kFillPairRun ? Read() : first;
-      if (!count || !first || !second) return Refuse("a fill run ends early");
-      for (int index = 0; index <= *count; ++index) {
-        if (!Write(*first)) return Refuse("a fill run passes the workspace");
-        if (*opcode == kFillPairRun && !Write(*second)) {
-          return Refuse("a fill run passes the workspace");
-        }
-      }
-      return DecodeResult::kContinue;
-    }
-    ++state_.input;
-    for (int index = 0; index <= *opcode; ++index) {
-      const auto literal = Read();
-      if (!literal) return Refuse("a literal run ends early");
-      if (!Write(*literal)) return Refuse("a literal run passes the workspace");
-    }
-    return DecodeResult::kContinue;
+// Uploads illustration `index` (Content::EndingIllustration) to its slot.
+void UploadIllustration(std::size_t index, StaffRollHost& host) {
+  const Content::EndingArtIdentity* art = Content::EndingIllustration(index);
+  if (art == nullptr) {
+    VS::Core::LogWarn("ending",
+                      "Illustration {} upload refused: past the {} images",
+                      index, Content::kEndingIllustrationCount);
+    return;
   }
+  UploadTexture(art->id, host);
+}
 
- private:
-  [[nodiscard]] std::optional<std::uint8_t> Peek() const {
-    if (state_.input >= input_.size()) return std::nullopt;
-    return static_cast<std::uint8_t>(input_[state_.input]);
+// Why the first staff-roll image that cannot be uploaded is refused; empty
+// when every image can be.
+std::string FirstImageRefusal(const StaffRollHost& host) {
+  for (const Content::EndingArtIdentity& art : Content::EndingArtImages()) {
+    std::string refusal = StaffRollImageRefusal(art.id, host);
+    if (!refusal.empty()) return refusal;
   }
+  return {};
+}
 
-  std::optional<std::uint8_t> Read() {
-    const auto value = Peek();
-    if (value) ++state_.input;
-    return value;
-  }
-
-  bool Write(std::uint8_t value) {
-    if (state_.output >= output_.size()) return false;
-    output_[state_.output++] = static_cast<std::byte>(value);
-    return true;
-  }
-
-  bool CopyBack(std::size_t distance, int length) {
-    if (distance > state_.output) return false;
-    for (int index = 0; index < length; ++index) {
-      if (state_.output >= output_.size()) return false;
-      output_[state_.output] = output_[state_.output - distance];
-      ++state_.output;
-    }
-    return true;
-  }
-
-  DecodeResult CopyBackreferences(std::uint8_t opcode) {
-    const int length =
-        ((opcode >> kBackreferenceLengthShift) & kBackreferenceLengthMask) +
-        kBackreferenceMinimum;
-    ++state_.input;
-    const auto low = Read();
-    if (!low) return Refuse("a back-reference ends early");
-    const std::size_t distance =
-        (static_cast<std::size_t>(opcode & kBackreferenceHighMask)
-         << kByteShift) +
-        *low + 1;
-    if (!CopyBack(distance, length)) {
-      return Refuse("a back-reference leaves the workspace");
-    }
-    while (Peek() == kRepeatBackreference) {
-      ++state_.input;
-      if (!CopyBack(distance, length)) {
-        return Refuse("a back-reference leaves the workspace");
-      }
-    }
-    return DecodeResult::kContinue;
-  }
-
-  DecodeResult Refuse(const char* reason) {
-    VS::Core::LogWarn(
-        "ending",
-        "Illustration {} decode refused: {} (input {} of {}, output "
-        "{} of {})",
-        state_.resource, reason, state_.input, input_.size(), state_.output,
-        output_.size());
-    return DecodeResult::kRefused;
-  }
-
-  std::span<const std::byte> input_;
-  std::span<std::byte> output_;
-  DecoderState& state_;
-};
 }  // namespace
 
 void FillRippleGrid(RippleState& ripple) {
@@ -936,9 +811,6 @@ void DrawIllustration(Element& element, State& state, StaffRollHost& host) {
   switch (element.phase) {
     case kPhaseStart: {
       const std::uint16_t index = element.illustration_index;
-      if (index >= kFirstDecodedIllustration && index != kLastIllustration) {
-        QueueIllustrationDecode(state.decoder, index + 1U);
-      }
       element.animation_frame = 0;
       element.phase = kPhaseFadeIn;
       illustration.texture_page_x = static_cast<std::int16_t>(
@@ -981,7 +853,7 @@ void DrawIllustration(Element& element, State& state, StaffRollHost& host) {
           kIllustrationFadeFrames);
       if (++element.animation_frame == kIllustrationFadeFrames) {
         if (++element.illustration_index >= kFirstUploadedIllustration) {
-          UploadTexture(host.IllustrationWorkspace(), host);
+          UploadIllustration(element.illustration_index, host);
         }
         element.phase = kPhaseStart;
       }
@@ -1163,16 +1035,9 @@ void PlayStaffRoll(State& state, StaffRollHost& host) {
   host.ApplyDrawEnvironment(1, ConfigureDrawEnvironment());
   host.SetInterlaced(1, false);
   host.SetInterlaced(0, false);
-  for (std::size_t index = 0; index < kEmbeddedArtCount; ++index) {
-    UploadTexture(host.EmbeddedArt(index), host);
-  }
-  for (std::size_t resource = kFirstDiscIllustration;
-       resource < kIllustrationCount; ++resource) {
-    host.BeginIllustrationRead(resource);
-    do {
-      host.AdvanceFrameClock();
-    } while (!host.IsIllustrationReadComplete());
-    host.EndIllustrationRead();
+  for (const Content::EndingArtIdentity& art :
+       Content::EndingArtImages().first(Content::kEndingEmbeddedArtCount)) {
+    UploadTexture(art.id, host);
   }
   state.background_brightness = 0;
   state.was_skip_requested = false;
@@ -1189,10 +1054,6 @@ void PlayStaffRoll(State& state, StaffRollHost& host) {
   RunFrames(state, host);
   host.StopMusic();
   host.SetDisplayEnabled(false);
-  for (std::size_t resource = kFirstDiscIllustration;
-       resource < kIllustrationCount; ++resource) {
-    host.FreeIllustration(resource);
-  }
   WaitForMusicEnd(host);
 }
 }  // namespace
@@ -1200,12 +1061,13 @@ void PlayStaffRoll(State& state, StaffRollHost& host) {
 // decomp: ENDING.PRG vs_ending_exec (src/ENDING/ENDING.PRG/D4.c:999)
 bool RunStaffRoll(State& state, StaffRollHost& host) {
   AllocateRenderBuffers(host);
-  if (host.PrepareEmbeddedArt()) {
+  host.LoadStaffRollImages();
+  if (const std::string refusal = FirstImageRefusal(host); refusal.empty()) {
     PlayStaffRoll(state, host);
   } else {
-    VS::Core::LogWarn(
-        "ending", "Staff roll skipped: the embedded art could not be prepared");
+    VS::Core::LogWarn("ending", "Staff roll skipped: {}", refusal);
   }
+  host.ReleaseStaffRollImages();
   if (!host.UpdateClearProgress()) return false;
   host.ShowClearResults();
   return true;
@@ -1228,7 +1090,6 @@ void RunFrames(State& state, StaffRollHost& host) {
     BeginFrame(host);
     ExecuteScript(state, host);
     DrawElements(state, host);
-    DecodeIllustrationStep(state, host);
     if ((host.ButtonsPressed() & kStartButton) != 0 &&
         !state.was_skip_requested) {
       AddElement(state, ElementKind::kFadeOutForSkip);
@@ -1239,29 +1100,53 @@ void RunFrames(State& state, StaffRollHost& host) {
   }
 }
 
+std::string StaffRollImageRefusal(std::string_view id,
+                                  const StaffRollHost& host) {
+  const Content::EndingArtIdentity* art = Content::EndingArtById(id);
+  if (art == nullptr || !art->origin.clut) {
+    return std::format("{} is not a staff-roll image", id);
+  }
+  const Content::NativeImage* image = host.StaffRollImage(id);
+  if (image == nullptr) return std::format("image {} is not loaded", id);
+  if (auto valid = Content::ValidateImage(*image); !valid) {
+    return std::format("image {} is malformed: {}", id, valid.error());
+  }
+  const Content::TimRect& pixels = art->origin.image;
+  const Content::TimRect& clut = *art->origin.clut;
+  const std::uint32_t width =
+      pixels.width * Content::PixelsPerHalfword(art->depth);
+  if (image->depth != art->depth || image->width != width ||
+      image->height != pixels.height ||
+      image->palettes.size() != clut.height ||
+      image->PaletteEntries() != clut.width) {
+    return std::format(
+        "image {} is {}-bit and {}x{} with {} palettes of {} colors; its VRAM "
+        "rectangles take {}-bit and {}x{} with {} palettes of {} colors",
+        id, Content::BitsPerPixel(image->depth), image->width, image->height,
+        image->palettes.size(), image->PaletteEntries(),
+        Content::BitsPerPixel(art->depth), width, pixels.height, clut.height,
+        clut.width);
+  }
+  return {};
+}
+
 // decomp: ENDING.PRG loadTim (src/ENDING/ENDING.PRG/D4.c:1102; was
 // func_8006A9C0)
-bool UploadTexture(std::span<const std::byte> tim, DisplayHost& host) {
-  const auto mode = ReadValue<std::int32_t>(tim, kTimModeOffset);
-  if (!mode) {
-    VS::Core::LogWarn("ending",
-                      "Texture upload refused: {} bytes hold no TIM header",
-                      tim.size());
+bool UploadTexture(std::string_view id, StaffRollHost& host) {
+  if (const std::string refusal = StaffRollImageRefusal(id, host);
+      !refusal.empty()) {
+    VS::Core::LogWarn("ending", "Texture upload refused: {}", refusal);
     return false;
   }
-  std::size_t block = kTimFirstBlock;
-  if ((static_cast<std::uint32_t>(*mode) & kTimClutFlag) != 0) {
-    if (!UploadTimBlock(tim, block, host)) return false;
-    const auto length = ReadValue<std::int32_t>(tim, block);
-    if (!length || *length < 0) {
-      VS::Core::LogWarn("ending",
-                        "Texture upload refused: the CLUT block length is "
-                        "invalid");
-      return false;
-    }
-    block = static_cast<std::size_t>(*length) + kTimFirstBlock;
-  }
-  return UploadTimBlock(tim, block, host);
+  const Content::EndingArtIdentity& art = *Content::EndingArtById(id);
+  const Content::NativeImage& image = *host.StaffRollImage(id);
+  const std::vector<std::uint16_t> colors = Content::PaletteWords(image);
+  host.LoadImage(ScreenRectOf(*art.origin.clut),
+                 std::as_bytes(std::span(colors)));
+  const std::vector<std::uint16_t> words = Content::PackedWords(image);
+  host.LoadImage(ScreenRectOf(art.origin.image),
+                 std::as_bytes(std::span(words)));
+  return true;
 }
 
 // decomp: ENDING.PRG resetElements (src/ENDING/ENDING.PRG/D4.c:1127; was
@@ -1316,43 +1201,6 @@ void ExecuteScript(State& state, StaffRollHost& host) {
   const auto script = host.Script();
   while (ExecuteOpcode(state, script)) {
   }
-}
-
-// decomp: ENDING.PRG initTimDecompress (src/ENDING/ENDING.PRG/D4.c:1339; was
-// func_8006AF44)
-void QueueIllustrationDecode(DecoderState& decoder, std::size_t resource) {
-  decoder.phase = DecodePhase::kQueued;
-  decoder.resource = resource;
-}
-
-// decomp: ENDING.PRG decompressTim (src/ENDING/ENDING.PRG/D4.c:1352; was
-// func_8006AF64). The original decoded until VSync(1) was 200 scanlines past
-// the frame start (func_8006A888 kept the start) and resumed on the next frame;
-// a native frame has no scanline clock, so one step decodes the whole
-// illustration.
-bool DecodeIllustrationStep(State& state, StaffRollHost& host) {
-  DecoderState& decoder = state.decoder;
-  if (decoder.phase == DecodePhase::kIdle) return false;
-  if (decoder.phase == DecodePhase::kQueued) {
-    decoder.phase = DecodePhase::kRunning;
-    decoder.input = 0;
-    decoder.output = 0;
-  }
-  ImageDecoder image(host.IllustrationResource(decoder.resource),
-                     host.IllustrationWorkspace(), decoder);
-  while (true) {
-    switch (image.Step()) {
-      case DecodeResult::kContinue:
-        break;
-      case DecodeResult::kComplete:
-        decoder.phase = DecodePhase::kIdle;
-        return true;
-      case DecodeResult::kRefused:
-        decoder.phase = DecodePhase::kIdle;
-        return false;
-    }
-  }
-  return false;
 }
 
 // decomp: ENDING.PRG renderDebugString (src/ENDING/ENDING.PRG/D4.c:1444; was

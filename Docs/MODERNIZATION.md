@@ -32,12 +32,12 @@ architecture changes rather than per-function work, so this ledger is what track
 | 31: #61 Typed effects and playback sessions | 0 | 0 | 0 | 767 | 0 | 0 |
 | 33: #53 Movie sessions and A/V clocks | 0 | 0 | 0 | 4 | 0 | 0 |
 | 34: #60 Menu screens and workspaces | 0 | 0 | 0 | 643 | 0 | 0 |
-| 39: #62 Title and ending progression | 0 | 0 | 0 | 75 | 0 | 0 |
-| **Total** | 0 | 0 | 0 | 3732 | 0 | 0 |
+| 39: #62 Title and ending progression | 0 | 0 | 0 | 73 | 0 | 0 |
+| **Total** | 0 | 0 | 0 | 3730 | 0 | 0 |
 
 | Status | Functions |
 | --- | ---: |
-| done | 3,732 |
+| done | 3,730 |
 
 | Measured blocker, open functions | Owned | Generated |
 | --- | ---: | ---: |
@@ -47,7 +47,7 @@ architecture changes rather than per-function work, so this ledger is what track
 | Signature uses SDK integer types or `void*` | 0 | 0 |
 | Compiled with relaxed settings | 0 | 0 |
 
-Function bodies: 3,732 found, 0 macro aliases, 0 templates with 0 instances, 0 not located. 0 of 0 open owned functions have generated callers.
+Function bodies: 3,730 found, 0 macro aliases, 0 templates with 0 instances, 0 not located. 0 of 0 open owned functions have generated callers.
 
 SDK shim sites still recording `VS::Core::RecordUnported`: 27.
 

@@ -5,19 +5,20 @@
 #include <cstddef>
 #include <cstdint>
 #include <span>
+#include <string>
+#include <string_view>
 
+#include "Content/NativeImage.hpp"
 #include "Ending/DisplayHost.hpp"
 
 // ENDING.PRG's staff roll: the scripted credits, the element renderers that
-// scroll its text and fade its illustrations, the illustration decoder and the
-// frame loop. The script, glyph widths, illustration hold times and the
-// illustration images stay module or disc data; the host lends them as spans
-// (EndingLive.cpp reads them from the module image).
+// scroll its text and fade its illustrations, and the frame loop. The script,
+// glyph widths and illustration hold times stay module data; the host lends
+// them as spans (EndingLive.cpp reads them from the module image). The images
+// are converted native images (Content/EndingArt.hpp) the host loads by id.
 namespace VS::Ending::Credits {
 inline constexpr std::size_t kElementCount = 32;
 inline constexpr std::size_t kIllustrationCount = 16;
-inline constexpr std::size_t kEmbeddedArtCount = 12;
-inline constexpr std::size_t kFirstDiscIllustration = 5;
 inline constexpr std::size_t kRippleRows = 4;
 inline constexpr std::size_t kRippleColumns = 16;
 // The 4x16 distance grid plus the row and entry the last row of quads reads
@@ -70,16 +71,6 @@ struct IllustrationState {
   std::array<std::uint16_t, kIllustrationCount> hold_frames{};
 };
 
-enum class DecodePhase : std::uint8_t { kIdle = 0, kQueued = 1, kRunning = 2 };
-
-// The illustration decoder's queued resource and its byte cursors into the
-// compressed resource and the illustration workspace.
-struct DecoderState {
-  DecodePhase phase = DecodePhase::kIdle;
-  std::size_t resource = 0;
-  std::size_t input = 0;
-  std::size_t output = 0;
-};
 
 struct State {
   std::array<Element, kElementCount> elements{};
@@ -93,7 +84,6 @@ struct State {
   std::uint16_t background_brightness = 0;
   RippleState ripple{};
   IllustrationState illustration{};
-  DecoderState decoder{};
 };
 
 struct ModelVertex {
@@ -125,20 +115,14 @@ class StaffRollHost : public DisplayHost {
   // Starts the ending XA stream with the original byte-count argument.
   virtual void StartEndingMusic(int byte_count) = 0;
   virtual void StopMusic() = 0;
-  [[nodiscard]] virtual bool PrepareEmbeddedArt() = 0;
-  // An embedded TIM; empty when the index is not one.
-  [[nodiscard]] virtual std::span<const std::byte> EmbeddedArt(
-      std::size_t index) = 0;
-  // The TIM the illustration decoder writes and UploadTexture uploads.
-  [[nodiscard]] virtual std::span<std::byte> IllustrationWorkspace() = 0;
-  // Allocates a disc illustration's buffer and starts its read.
-  virtual void BeginIllustrationRead(std::size_t resource) = 0;
-  [[nodiscard]] virtual bool IsIllustrationReadComplete() = 0;
-  virtual void EndIllustrationRead() = 0;
-  virtual void FreeIllustration(std::size_t resource) = 0;
-  // A compressed illustration; empty when it is not loaded.
-  [[nodiscard]] virtual std::span<const std::byte> IllustrationResource(
-      std::size_t resource) = 0;
+  // Loads every staff-roll image (Content::EndingArtImages) and keeps them
+  // until ReleaseStaffRollImages. A host that cannot load one logs why;
+  // StaffRollImage is then null for it.
+  virtual void LoadStaffRollImages() = 0;
+  // The loaded image `id`; null when it is not loaded.
+  [[nodiscard]] virtual const Content::NativeImage* StaffRollImage(
+      std::string_view id) const = 0;
+  virtual void ReleaseStaffRollImages() = 0;
   [[nodiscard]] virtual std::span<const std::uint8_t> Script() = 0;
   [[nodiscard]] virtual std::span<const std::uint8_t> GlyphWidths() = 0;
   // Commits the clear; false when it was refused and nothing was written.
@@ -171,14 +155,19 @@ void FadeInBackground(Element& element, State& state);
 void FadeOutBackground(Element& element, State& state);
 void FadeOutForSkip(Element& element, State& state, DisplayHost& host);
 // Plays the staff roll, then commits the clear and shows its results; false
-// when the commit was refused. Art that cannot be prepared skips the roll but
-// not the clear.
+// when the commit was refused. A staff-roll image that is missing or does not
+// fit its VRAM rectangles skips the roll but not the clear.
 [[nodiscard]] bool RunStaffRoll(State& state, StaffRollHost& host);
 [[nodiscard]] DrawEnvironment ConfigureDrawEnvironment();
 void RunFrames(State& state, StaffRollHost& host);
-// Uploads the TIM's CLUT block, when its mode has one, then its image block;
-// false when a block lies outside the bytes.
-bool UploadTexture(std::span<const std::byte> tim, DisplayHost& host);
+// The reason the loaded staff-roll image `id` cannot be uploaded (missing,
+// unknown, or its depth, size or palette does not fit the registry's VRAM
+// rectangles); empty when it can.
+[[nodiscard]] std::string StaffRollImageRefusal(std::string_view id,
+                                                const StaffRollHost& host);
+// Uploads the staff-roll image `id`'s palette to its CLUT rectangle, then its
+// pixels to its image rectangle; false, uploading nothing, when it is refused.
+bool UploadTexture(std::string_view id, StaffRollHost& host);
 void ResetElements(State& state);
 int DrawElements(State& state, StaffRollHost& host);
 // The first free slot after the main one, set to start `kind`; null when
@@ -187,10 +176,6 @@ Element* AddElement(State& state, ElementKind kind);
 // The main slot set to start `kind`; null while it is in use.
 Element* ReserveMainElement(State& state, ElementKind kind);
 void ExecuteScript(State& state, StaffRollHost& host);
-void QueueIllustrationDecode(DecoderState& decoder, std::size_t resource);
-// Decodes until the frame's time budget runs out; true when the image is
-// complete.
-bool DecodeIllustrationStep(State& state, StaffRollHost& host);
 void DrawSmallText(ScreenPoint origin, int palette_row_offset,
                    std::span<const std::uint8_t> text, DisplayHost& host);
 void InitializeDisplay(const DisplaySettings& settings, DisplayHost& host);

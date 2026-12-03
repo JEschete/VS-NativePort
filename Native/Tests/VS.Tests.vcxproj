@@ -515,6 +515,7 @@
     <ClCompile Include="..\Tools\Extract\src\ConverterBatch.cpp" />
     <ClCompile Include="..\Tools\Extract\src\DisConversion.cpp" />
     <ClCompile Include="..\Tools\Extract\src\EffectTextureConversion.cpp" />
+    <ClCompile Include="..\Tools\Extract\src\EndingArtConversion.cpp" />
     <ClCompile Include="..\Tools\Extract\src\EsqConversion.cpp" />
     <ClCompile Include="..\Tools\Extract\src\EtmConversion.cpp" />
     <ClCompile Include="..\Tools\Extract\src\FarConversion.cpp" />
