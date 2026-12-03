@@ -1707,9 +1707,10 @@ TEST_CASE("Title run plays the second cutscene on the next idle",
   CHECK(host.clears.size() == 5);
 }
 
-TEST_CASE("Title run continues from a loaded game", "[title][title-menu]") {
-  constexpr std::size_t kDebugFontUpload = 6;
-  Fixture fixture;
+namespace {
+
+// Chooses Continue and loads a game on the third poll.
+int RunContinueFromLoadedGame(Fixture& fixture) {
   FakeHost& host = fixture.host;
   PrepareRun(host);
   host.script = {Held(Action::kDown)};
@@ -1717,18 +1718,34 @@ TEST_CASE("Title run continues from a loaded game", "[title][title-menu]") {
   host.script.push_back(Held(Action::kStart));
   host.card_steps = {0, 1};
   host.load_results = {0, 0, 1};
-  CHECK(title::Run(fixture.context) == 1);
+  return title::Run(fixture.context);
+}
+
+}  // namespace
+
+TEST_CASE("Title run continues from a loaded game", "[title][title-menu]") {
+  Fixture fixture;
+  const FakeHost& host = fixture.host;
+  CHECK(RunContinueFromLoadedGame(fixture) == 1);
   CHECK(host.sounds == std::vector<int>{kChangeSound, kSelectSound});
   CHECK(host.load_menu_calls == std::vector<int>{2, 0, 0, 0});
   CHECK(host.exits == std::vector<title::ExitPlan>{title::ExitPlan{}});
+  CHECK(fixture.state.items[1].text_position == 64);
+  CHECK(fixture.state.items[2].is_enabled == 1);
+}
+
+TEST_CASE("Title run uploads its images before continuing a loaded game",
+          "[title][title-menu]") {
+  constexpr std::size_t kDebugFontUpload = 6;
+  Fixture fixture;
+  const FakeHost& host = fixture.host;
+  CHECK(RunContinueFromLoadedGame(fixture) == 1);
   REQUIRE(host.uploads.size() == 9);
   CHECK(host.uploads[0].image == title::Image::kTitleBackground);
   CHECK(host.uploads[1].image == title::Image::kMenuStrip);
   CHECK(host.uploads[kDebugFontUpload] ==
         UploadRecord{.image = title::Image::kDebugFont,
                      .area = {.x = 960, .y = 66, .width = 64, .height = 158}});
-  CHECK(fixture.state.items[1].text_position == 64);
-  CHECK(fixture.state.items[2].is_enabled == 1);
 }
 
 TEST_CASE("Title run shows the menu again after leaving Continue",

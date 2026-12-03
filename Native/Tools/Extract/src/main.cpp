@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <array>
 #include <cctype>
 #include <cstdio>
@@ -965,6 +966,51 @@ std::optional<bool> ForceArgument(int argc, char** argv) {
   return std::nullopt;
 }
 
+using TableResult = std::expected<Extract::TableConversionReport, std::string>;
+using TableConverter = TableResult (*)(const fs::path&, bool);
+
+// <command> <datadir> [--force] converters of one table set; a command with
+// a report name also logs its counts.
+struct TableCommand {
+  std::string_view name;
+  TableConverter convert;
+  std::string_view report;
+};
+
+constexpr std::array kTableCommands{
+    TableCommand{
+        "action-categories", &Extract::ConvertDiscActionCategories, {}},
+    TableCommand{"actions", &Extract::ConvertDiscActions, {}},
+    TableCommand{"status", &Extract::ConvertDiscStatus, {}},
+    TableCommand{"ending-results", &Extract::ConvertDiscEndingResults, {}},
+    TableCommand{"credits-font", &Extract::ConvertDiscCreditsFont, {}},
+    TableCommand{"credits-timeline", &Extract::ConvertDiscCreditsTimeline,
+                 "credits timeline"},
+    TableCommand{"field-locations", &Extract::ConvertDiscFieldLocations, {}},
+    TableCommand{"learning", &Extract::ConvertDiscLearning, {}},
+};
+
+// The exit code of a table command, or nothing when `cmd` names none.
+std::optional<int> RunTableCommand(std::string_view cmd, int argc,
+                                   char** argv) {
+  const auto command =
+      std::ranges::find(kTableCommands, cmd, &TableCommand::name);
+  if (command == kTableCommands.end()) return std::nullopt;
+  const auto force = ForceArgument(argc, argv);
+  if (!force) return Usage();
+  const auto result = command->convert(Platform::Utf8Path(argv[2]), *force);
+  if (!result) {
+    VS::Core::LogError("extract", "{}", result.error());
+    return 1;
+  }
+  if (!command->report.empty()) {
+    VS::Core::LogInfo("extract", "{}: {} converted, {} unchanged, {} removed",
+                      command->report, result->converted, result->unchanged,
+                      result->removed);
+  }
+  return 0;
+}
+
 }  // namespace
 
 int Run(int argc, char** argv) {
@@ -972,76 +1018,8 @@ int Run(int argc, char** argv) {
     return Usage();
   }
   const std::string cmd = argv[1];
-  if (cmd == "action-categories") {
-    const auto force = ForceArgument(argc, argv);
-    if (!force) return Usage();
-    const auto result = Extract::ConvertDiscActionCategories(
-        Platform::Utf8Path(argv[2]), *force);
-    if (!result) VS::Core::LogError("extract", "{}", result.error());
-    return result ? 0 : 1;
-  }
-  if (cmd == "actions") {
-    const auto force = ForceArgument(argc, argv);
-    if (!force) return Usage();
-    const auto result =
-        Extract::ConvertDiscActions(Platform::Utf8Path(argv[2]), *force);
-    if (!result) VS::Core::LogError("extract", "{}", result.error());
-    return result ? 0 : 1;
-  }
-  if (cmd == "status") {
-    const auto force = ForceArgument(argc, argv);
-    if (!force) return Usage();
-    const auto result =
-        Extract::ConvertDiscStatus(Platform::Utf8Path(argv[2]), *force);
-    if (!result) VS::Core::LogError("extract", "{}", result.error());
-    return result ? 0 : 1;
-  }
-  if (cmd == "ending-results") {
-    const auto force = ForceArgument(argc, argv);
-    if (!force) return Usage();
-    const auto result =
-        Extract::ConvertDiscEndingResults(Platform::Utf8Path(argv[2]), *force);
-    if (!result) VS::Core::LogError("extract", "{}", result.error());
-    return result ? 0 : 1;
-  }
-  if (cmd == "credits-font") {
-    const auto force = ForceArgument(argc, argv);
-    if (!force) return Usage();
-    const auto result =
-        Extract::ConvertDiscCreditsFont(Platform::Utf8Path(argv[2]), *force);
-    if (!result) VS::Core::LogError("extract", "{}", result.error());
-    return result ? 0 : 1;
-  }
-  if (cmd == "credits-timeline") {
-    const auto force = ForceArgument(argc, argv);
-    if (!force) return Usage();
-    const auto result = Extract::ConvertDiscCreditsTimeline(
-        Platform::Utf8Path(argv[2]), *force);
-    if (!result) {
-      VS::Core::LogError("extract", "{}", result.error());
-      return 1;
-    }
-    VS::Core::LogInfo("extract",
-                      "credits timeline: {} converted, {} unchanged, "
-                      "{} removed",
-                      result->converted, result->unchanged, result->removed);
-    return 0;
-  }
-  if (cmd == "field-locations") {
-    const auto force = ForceArgument(argc, argv);
-    if (!force) return Usage();
-    const auto result =
-        Extract::ConvertDiscFieldLocations(Platform::Utf8Path(argv[2]), *force);
-    if (!result) VS::Core::LogError("extract", "{}", result.error());
-    return result ? 0 : 1;
-  }
-  if (cmd == "learning") {
-    const auto force = ForceArgument(argc, argv);
-    if (!force) return Usage();
-    const auto result =
-        Extract::ConvertDiscLearning(Platform::Utf8Path(argv[2]), *force);
-    if (!result) VS::Core::LogError("extract", "{}", result.error());
-    return result ? 0 : 1;
+  if (const auto table = RunTableCommand(cmd, argc, argv)) {
+    return *table;
   }
   if (cmd == "save-screen") {
     const auto force = ForceArgument(argc, argv);

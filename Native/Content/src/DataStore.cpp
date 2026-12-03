@@ -697,6 +697,34 @@ std::expected<std::optional<CreditsTimeline>, std::string> LoadCreditsTimeline(
   return std::move(*timeline);
 }
 
+// catalogs\ also holds the tier-1 tables (catalogs\menu\); either asset
+// catalog file means the asset catalog was written and must load.
+std::expected<std::optional<AssetCatalog>, std::string> LoadWrittenAssetCatalog(
+    const fs::path& root) {
+  std::error_code error;
+  const fs::path catalogs = root / Platform::Utf8Path(kCatalogDirectory);
+  const bool cataloged =
+      fs::exists(catalogs / Platform::Utf8Path(kAssetCatalogFile), error) ||
+      (!error &&
+       fs::exists(catalogs / Platform::Utf8Path(kAudioCatalogFile), error));
+  if (cataloged) {
+    if (catalogGeneration == std::numeric_limits<u32>::max()) {
+      return std::unexpected("asset catalog generations exhausted");
+    }
+    auto catalog = AssetCatalog::Load(root, ++catalogGeneration);
+    if (!catalog) {
+      return std::unexpected(catalog.error() + " (re-run VS.Extract catalogs " +
+                             Platform::PathText(root) + ")");
+    }
+    return std::move(*catalog);
+  }
+  if (error) {
+    return std::unexpected("cannot inspect " + Platform::PathText(catalogs) +
+                           ": " + error.message());
+  }
+  return std::nullopt;
+}
+
 }  // namespace
 
 DataStore::ScopedOverride::ScopedOverride() {
@@ -799,28 +827,9 @@ std::expected<void, std::string> DataStore::Open(const fs::path& root) {
     store->m_field_locations_ = std::move((**tables).records.field_locations);
     store->m_catalog_tables_ = std::move((**tables).database);
   }
-  // catalogs\ also holds the tier-1 tables (catalogs\menu\); either asset
-  // catalog file means the asset catalog was written and must load.
-  std::error_code error;
-  const fs::path catalogs = root / Platform::Utf8Path(kCatalogDirectory);
-  const bool cataloged =
-      fs::exists(catalogs / Platform::Utf8Path(kAssetCatalogFile), error) ||
-      (!error &&
-       fs::exists(catalogs / Platform::Utf8Path(kAudioCatalogFile), error));
-  if (cataloged) {
-    if (catalogGeneration == std::numeric_limits<u32>::max()) {
-      return std::unexpected("asset catalog generations exhausted");
-    }
-    auto catalog = AssetCatalog::Load(root, ++catalogGeneration);
-    if (!catalog) {
-      return std::unexpected(catalog.error() + " (re-run VS.Extract catalogs " +
-                             Platform::PathText(root) + ")");
-    }
-    store->m_catalog_ = std::move(*catalog);
-  } else if (error) {
-    return std::unexpected("cannot inspect " + Platform::PathText(catalogs) +
-                           ": " + error.message());
-  }
+  auto catalog = LoadWrittenAssetCatalog(root);
+  if (!catalog) return std::unexpected(catalog.error());
+  store->m_catalog_ = std::move(*catalog);
   if (store->m_conversion_manifest_) {
     auto timeline = LoadCreditsTimeline(root, *store->m_conversion_manifest_);
     if (!timeline) return std::unexpected(timeline.error());
