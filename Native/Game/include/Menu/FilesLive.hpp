@@ -85,8 +85,11 @@ void DrawLiveBackground();
 void InitializeLiveDisplay();
 // _saveScreenSwapBuf (22C.c:3093).
 void SwapLiveBuffers();
-// _saveScreenConfirmation (22C.c:3226).
-int UpdateLiveClearSaveReminder(int init);
+// _saveScreenConfirmation (22C.c:3226) over the title file screen's owned
+// State, which holds its step and the two options DrawLiveTitleFrame draws.
+int UpdateLiveClearSaveReminder(
+    int init, State& state,
+    VS::Game::Save::FileMenuLiveResources& file_menu_resources);
 // _saveScreenExitScreen (22C.c:3299).
 void DrawLiveExitFade();
 // _initFileMenu (22C.c:1321) over the title's elements.

@@ -336,7 +336,8 @@ class LiveHost final : public Host {
         VS::Title::saveMenuText[mcman_text::index::kSavePrompt]);
   }
   int UpdateClearSaveReminder(int init) override {
-    return Menu::Files::UpdateLiveClearSaveReminder(init);
+    return Menu::Files::UpdateLiveClearSaveReminder(init, title_file_state_,
+                                                    FileMenuResources());
   }
   void DrawFileBackground() override { Menu::Files::DrawLiveBackground(); }
   void DrawFileFrame() override {

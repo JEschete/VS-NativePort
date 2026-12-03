@@ -244,13 +244,6 @@ VS::Save::CardFileInfoRecord* SummaryRecord(int slot) {
   return VS::Save::MemoryCard::LiveCardSummary(slot);
 }
 
-Element* TitleElement(int id) {
-  if (id < 0 || id >= static_cast<int>(kElementCount)) {
-    return nullptr;
-  }
-  return &VS::Title::fileMenuElements[id];
-}
-
 // The ordering table and GPU half of the data and game-over screens.
 class LiveGpuHost : public Host {
  public:
@@ -952,9 +945,28 @@ auto WithLiveTitleContext(
   return WithLiveTitleContext(titleState, file_menu_resources, true, function);
 }
 
-// TITLE.PRG's save search, display and clear-save reminder.
+// The MCMAN.BIN text `text_offset` halfwords into the title's table; empty
+// when the table is missing or the offset lies past it.
+std::span<const std::uint8_t> TitleTableText(std::uint16_t text_offset) {
+  if (VS::Title::saveMenuText == nullptr ||
+      text_offset >= kTextTableHalfwords) {
+    return {};
+  }
+  return std::span(
+             reinterpret_cast<const std::uint8_t*>(VS::Title::saveMenuText),
+             kTextTableBytes)
+      .subspan(static_cast<std::size_t>(text_offset) * sizeof(std::uint16_t));
+}
+
+// TITLE.PRG's save search, display and clear-save reminder. The reminder's
+// options are elements of the title file screen's owned State (#555).
 class TitleLiveHost final : public TitleCardMessages<TitleHost> {
  public:
+  TitleLiveHost() = default;
+  TitleLiveHost(State& screen,
+                VS::Game::Save::FileMenuLiveResources& file_menu_resources)
+      : screen_(&screen), file_menu_resources_(&file_menu_resources) {}
+
   void Submit(std::span<const std::uint32_t> packet) override {
     SubmitLive(packet);
   }
@@ -987,13 +999,22 @@ class TitleLiveHost final : public TitleCardMessages<TitleHost> {
   void SetDisplayMask(bool shown) override { SetDispMask(shown ? 1 : 0); }
   void InitializeElement(int id, std::uint32_t position, std::uint32_t size,
                          std::uint16_t text_offset) override {
-    if (!InitializeLiveTitleElement(id, position, size, text_offset)) {
+    const std::span<const std::uint8_t> text = TitleTableText(text_offset);
+    const bool initialized =
+        screen_ != nullptr && !text.empty() &&
+        WithLiveTitleContext(*screen_, file_menu_resources_, false,
+                             [&](Context& context) {
+                               return Files::InitializeElement(
+                                          context, id, position, size, text) !=
+                                      nullptr;
+                             });
+    if (!initialized) {
       Refuse("title reminder element without its text or slot");
     }
   }
   void AnimateElement(int id, ElementState state,
                       std::int16_t target) override {
-    Element* const element = TitleElement(id);
+    Element* const element = ScreenElement(id);
     if (element == nullptr) {
       Refuse("title reminder element outside the table");
       return;
@@ -1002,7 +1023,7 @@ class TitleLiveHost final : public TitleCardMessages<TitleHost> {
     element->target = target;
   }
   void SetElementSelected(int id, bool selected) override {
-    Element* const element = TitleElement(id);
+    Element* const element = ScreenElement(id);
     if (element == nullptr) {
       Refuse("title reminder element outside the table");
       return;
@@ -1010,7 +1031,7 @@ class TitleLiveHost final : public TitleCardMessages<TitleHost> {
     element->selected = selected ? 1 : 0;
   }
   bool AnimationsComplete() override {
-    return AreLiveTitleAnimationsComplete();
+    return screen_ == nullptr || AreAnimationsComplete(*screen_);
   }
   void SetCursorPosition(std::int32_t position) override {
     VS::Title::selectionCursorPosition = position;
@@ -1021,6 +1042,17 @@ class TitleLiveHost final : public TitleCardMessages<TitleHost> {
   void PlaySoundEffect(int effect) override {
     Audio::LivePlaySfxCentered(kMenuSoundChannelGroup, effect);
   }
+
+ private:
+  Element* ScreenElement(int id) {
+    if (screen_ == nullptr || id < 0 || id >= static_cast<int>(kElementCount)) {
+      return nullptr;
+    }
+    return &screen_->elements[static_cast<std::size_t>(id)];
+  }
+
+  State* screen_ = nullptr;
+  VS::Game::Save::FileMenuLiveResources* file_menu_resources_ = nullptr;
 };
 
 template <typename Function>
@@ -1148,15 +1180,10 @@ void DrawLiveTitleElement(Element& element) {
 
 bool InitializeLiveTitleElement(int id, std::uint32_t position,
                                 std::uint32_t size, std::uint16_t text_offset) {
-  if (VS::Title::saveMenuText == nullptr ||
-      text_offset >= kTextTableHalfwords) {
+  const std::span<const std::uint8_t> text = TitleTableText(text_offset);
+  if (text.empty()) {
     return false;
   }
-  const std::span<const std::uint8_t> text =
-      std::span(reinterpret_cast<const std::uint8_t*>(VS::Title::saveMenuText),
-                kTextTableBytes)
-          .subspan(static_cast<std::size_t>(text_offset) *
-                   sizeof(std::uint16_t));
   return WithLiveTitleContext([&](Context& context) {
     return InitializeElement(context, id, position, size, text) != nullptr;
   });
@@ -1251,9 +1278,11 @@ void SwapLiveBuffers() {
   SwapBuffers(host);
 }
 
-int UpdateLiveClearSaveReminder(int init) {
-  TitleLiveHost host;
-  TitleContext context{.state = filesState, .host = host};
+int UpdateLiveClearSaveReminder(
+    int init, State& state,
+    VS::Game::Save::FileMenuLiveResources& file_menu_resources) {
+  TitleLiveHost host(state, file_menu_resources);
+  TitleContext context{.state = state, .host = host};
   return UpdateClearSaveReminder(context, init != 0);
 }
 

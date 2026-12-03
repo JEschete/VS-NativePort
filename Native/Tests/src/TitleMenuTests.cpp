@@ -20,13 +20,16 @@
 #include "Content/DataStore.hpp"
 #include "Content/ModuleData.hpp"
 #include "Content/NativeImage.hpp"
+#include "Content/SaveScreenAssets.hpp"
 #include "Content/TitleImages.hpp"
+#include "Core/Text/TextCode.hpp"
 #include "Field/Mpd.hpp"
 #include "Input/Actions.hpp"
 #include "Input/ControllerLiveState.hpp"
 #include "Input/Settings.hpp"
 #include "Menu/FilesLive.hpp"
 #include "Render/Display.hpp"
+#include "Save/FileMenuLive.hpp"
 #include "Save/MemoryCard/GameFilesLive.hpp"
 #include "State/Location.hpp"
 #include "State/StateFlags.hpp"
@@ -1865,6 +1868,37 @@ TEST_CASE("Title live file animations complete after a reset",
   CHECK_FALSE(files::AreLiveTitleAnimationsComplete(owned));
   CHECK(files::AreLiveTitleAnimationsComplete());
   CHECK_FALSE(files::InitializeLiveTitleElement(0, 0, 0, 0));
+}
+
+TEST_CASE("Title clear-save reminder keeps its options in the owned state",
+          "[title][title-savefiles]") {
+  namespace files = VS::Menu::Files;
+  constexpr std::uint16_t kOptionText = 0x100;
+  constexpr std::int16_t kOffscreenX = 320;
+  const DirtyLiveTitleFiles dirty;
+  std::vector<std::uint16_t> text(VS::Content::kSaveScreenTextHalfwords);
+  text[files::kIndexYesOption] = kOptionText;
+  text[files::kIndexYesOption + 1] = kOptionText;
+  text[kOptionText] = static_cast<std::uint16_t>(
+      VS::Core::TextCode::kTerminator |
+      (VS::Core::TextCode::kTerminator << 8U));
+  VS::Title::saveMenuText = text.data();
+  files::State owned;
+  files::ResetLiveTitleElements(owned);
+  VS::Game::Save::FileMenuLiveResources resources;
+  resources.files_state = &owned;
+
+  CHECK(files::UpdateLiveClearSaveReminder(1, owned, resources) == 0);
+  CHECK(files::UpdateLiveClearSaveReminder(0, owned, resources) == 0);
+  CHECK(files::UpdateLiveClearSaveReminder(0, owned, resources) == 0);
+  CHECK(owned.reminder_step == 2);
+  for (const std::size_t option : {1U, 2U}) {
+    CAPTURE(option);
+    CHECK(owned.elements[option].state ==
+          static_cast<std::uint8_t>(files::ElementState::kAnimateX));
+    CHECK(owned.elements[option].x == kOffscreenX);
+  }
+  CHECK_FALSE(files::AreLiveTitleAnimationsComplete(owned));
 }
 
 TEST_CASE("Title card readiness restarts and TITLE keeps no module symbols",
