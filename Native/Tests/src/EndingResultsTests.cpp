@@ -5,8 +5,10 @@
 #include <initializer_list>
 #include <iterator>
 #include <map>
+#include <optional>
 #include <span>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
@@ -14,6 +16,7 @@
 #include "Battle/Action.hpp"
 #include "Battle/ActionTable.hpp"
 #include "Content/ModuleData.hpp"
+#include "Core/Log.hpp"
 #include "Ending/ClearResultsCore.hpp"
 #include "Ending/EndingLive.hpp"
 #include "Ending/Results.hpp"
@@ -98,13 +101,6 @@ struct ResultsFixture {
   ResultsFixture(ResultsFixture&&) = delete;
   ResultsFixture& operator=(ResultsFixture&&) = delete;
   ~ResultsFixture() = default;
-};
-
-class FakeProgressHost final : public Ending::ProgressHost {
- public:
-  int resets = 0;
-
-  void ResetPlaythroughRecords() override { ++resets; }
 };
 
 class FakeResultsHost final
@@ -227,11 +223,8 @@ std::vector<std::byte> AtlasFile() {
   return bytes;
 }
 
-bool LoadStep(Ending::ResultsState& state, const ResultsFixture& fixture,
-              FakeResultsHost& host) {
-  Ending::ClearProgress progress;
-  progress.score = UntimedScore();
-  return Ending::LoadClearResultsStep(state, progress, fixture.tables, host);
+bool LoadStep(Ending::ResultsState& state, FakeResultsHost& host) {
+  return Ending::LoadClearResultsStep(state, {}, host);
 }
 
 std::string RegionRefusal(int region) {
@@ -246,13 +239,11 @@ TEST_CASE(
   const ResultsFixture fixture;
   Ending::ClearProgress progress = ClearedProgress();
   progress.flags.magic_used = true;
-  FakeProgressHost host;
-  Ending::CommitClearProgress(progress, fixture.rooms, host);
+  Ending::CommitClearProgress(progress, fixture.rooms);
   CHECK(progress.score.completion_time_minutes == 330);
   CHECK(progress.score.clear_count == 2);
   CHECK(progress.score.map_completion == 8);
   CHECK(progress.score.opened_chest_count == 1);
-  CHECK(host.resets == 1);
   CHECK(progress.visited_rooms == decltype(progress.visited_rooms){});
   CheckRetainedFlags(progress.flags, {.clear_count = 3, .difficulty = 1});
   CHECK((progress.entry_zone == 1 && progress.entry_room == 0));
@@ -261,20 +252,19 @@ TEST_CASE(
 TEST_CASE("Committing a slower clear keeps the record and marks normal mode",
           "[ending][ending-results-credits]") {
   const ResultsFixture fixture;
-  FakeProgressHost host;
   Ending::ClearProgress slower = ClearedProgress();
   slower.score.completion_time_minutes = 330;
   slower.score.clear_count = 1;
-  slower.flags.difficulty = 2;
-  Ending::CommitClearProgress(slower, fixture.rooms, host);
+  slower.flags.difficulty = 1;
+  Ending::CommitClearProgress(slower, fixture.rooms);
   CHECK(slower.score.completion_time_minutes == 330);
   CHECK(slower.score.clear_count == 1);
   CheckRetainedFlags(
       slower.flags,
-      {.clear_count = 3, .difficulty = 2, .normal_mode_cleared = 1});
+      {.clear_count = 3, .difficulty = 1, .normal_mode_cleared = 1});
   Ending::ClearProgress faster = ClearedProgress();
   faster.score.completion_time_minutes = 331;
-  Ending::CommitClearProgress(faster, fixture.rooms, host);
+  Ending::CommitClearProgress(faster, fixture.rooms);
   CHECK(faster.score.completion_time_minutes == 330);
   CHECK(faster.score.clear_count == 2);
 }
@@ -285,17 +275,87 @@ TEST_CASE("UpdateClearProgress commits a clear and stops counting at 99",
   Ending::ClearProgress committed = ClearedProgress();
   committed.flags.clear_count = 99;
   Ending::ClearProgress updated = committed;
-  FakeProgressHost commit_host;
-  FakeProgressHost update_host;
-  Ending::CommitClearProgress(committed, fixture.rooms, commit_host);
-  Ending::UpdateClearProgress(updated, fixture.rooms, update_host);
-  CHECK(update_host.resets == 1);
+  Ending::CommitClearProgress(committed, fixture.rooms);
+  Ending::UpdateClearProgress(updated, fixture.rooms);
+  CHECK(updated.visited_rooms == decltype(updated.visited_rooms){});
   CHECK(updated.flags.clear_count == 99);
   CHECK(updated.score.clear_count == 99);
   CHECK(updated.score.titles == committed.score.titles);
   CHECK(updated.score.completion_time_minutes == 330);
   CHECK(updated.score.map_completion == committed.score.map_completion);
   CHECK(updated.flags.difficulty == committed.flags.difficulty);
+}
+
+TEST_CASE("ResolveClear commits a copy of the progress and scores it",
+          "[ending][ending-results-credits]") {
+  const ResultsFixture fixture;
+  const Ending::ClearProgress before = ClearedProgress();
+  const auto outcome = Ending::ResolveClear(before, fixture.tables);
+  REQUIRE(outcome.has_value());
+  if (!outcome) return;
+  Ending::ClearProgress committed = before;
+  Ending::CommitClearProgress(committed, fixture.rooms);
+  CHECK(outcome->progress.score.titles == committed.score.titles);
+  CHECK(outcome->progress.flags.clear_count == 3);
+  CHECK(outcome->progress.visited_rooms == committed.visited_rooms);
+  CHECK((before.flags.clear_count == 2 && before.visited_rooms[0] == 0xF0F0U));
+  Ending::ResultsState ranked{.final_score = ScoreOf(committed.score, 3)};
+  Ending::DetermineRiskbreakerRank(ranked, committed.score, fixture.tables);
+  const Ending::ClearResults expected{.clear_count = 3,
+                                      .final_score = ranked.final_score,
+                                      .map_completion = 8 * 100 / 361,
+                                      .rank = ranked.rank};
+  CHECK(outcome->results == expected);
+}
+
+TEST_CASE("ResolveClear starts a repeated clear from the committed progress",
+          "[ending][ending-results-credits]") {
+  const ResultsFixture fixture;
+  const auto first = Ending::ResolveClear(ClearedProgress(), fixture.tables);
+  REQUIRE(first.has_value());
+  if (!first) return;
+  const auto again = Ending::ResolveClear(first->progress, fixture.tables);
+  REQUIRE(again.has_value());
+  if (!again) return;
+  CHECK(again->progress.flags.clear_count == 4);
+  CHECK(again->progress.flags.normal_mode_cleared == 1);
+  CHECK(again->progress.score.map_completion == 8);
+  CHECK(again->results.clear_count == 4);
+}
+
+TEST_CASE("ResolveClear refuses progress and tables a clear cannot keep",
+          "[ending][ending-results-credits]") {
+  const ResultsFixture fixture;
+  const auto refusal = [&](const Ending::ClearProgress& progress,
+                           const Ending::ResultsTables& tables) {
+    const auto outcome = Ending::ResolveClear(progress, tables);
+    REQUIRE_FALSE(outcome.has_value());
+    return outcome ? std::string{} : outcome.error();
+  };
+  Ending::ClearProgress progress = ClearedProgress();
+  progress.play_time.minutes = 60;
+  CHECK(refusal(progress, fixture.tables) ==
+        "the play time 5:60 is not a clock time");
+  progress = ClearedProgress();
+  progress.play_time.hours = 101;
+  CHECK(refusal(progress, fixture.tables) ==
+        "the play time 101:30 is not a clock time");
+  progress = ClearedProgress();
+  progress.flags.clear_count = 100;
+  CHECK(refusal(progress, fixture.tables) == "the clear count 100 is over 99");
+  progress = ClearedProgress();
+  progress.flags.difficulty = 2;
+  CHECK(refusal(progress, fixture.tables) ==
+        "the difficulty 2 and normal-mode clear 0 are not flags");
+
+  Ending::ResultsTables tables = fixture.tables;
+  tables.countable_room_bits = tables.countable_room_bits.first(15);
+  CHECK(refusal(ClearedProgress(), tables) ==
+        "the countable rooms table has 15 of 16 words");
+  tables = fixture.tables;
+  tables.rank_score_thresholds = tables.rank_score_thresholds.first(15);
+  CHECK(refusal(ClearedProgress(), tables) ==
+        "the rank tables hold 16 title and 15 score thresholds of 16");
 }
 
 TEST_CASE("AwardClearTitles awards the restraint, boss, key and action titles",
@@ -510,15 +570,14 @@ TEST_CASE("DetermineRiskbreakerRank keeps the rank when none qualifies",
 
 TEST_CASE("LoadClearResultsStep uploads the atlas once its read completes",
           "[ending][ending-results-credits]") {
-  const ResultsFixture fixture;
   FakeResultsHost host;
   host.files[0] = AtlasFile();
   host.read_polls = 1;
   Ending::ResultsState state;
-  CHECK_FALSE(LoadStep(state, fixture, host));
-  CHECK_FALSE(LoadStep(state, fixture, host));
+  CHECK_FALSE(LoadStep(state, host));
+  CHECK_FALSE(LoadStep(state, host));
   CHECK(state.load_phase == 1);
-  CHECK_FALSE(LoadStep(state, fixture, host));
+  CHECK_FALSE(LoadStep(state, host));
   CHECK(host.loaded_areas ==
         std::vector<Render::ScreenRect>{{832, 256, 2, 255},
                                         {0x300, 0x1FF, 0x80, 1},
@@ -531,23 +590,21 @@ TEST_CASE("LoadClearResultsStep uploads the atlas once its read completes",
   CHECK(state.load_phase == 2);
 }
 
-TEST_CASE("LoadClearResultsStep scores the clear and reads its rank screen",
-          "[ending][ending-results-credits]") {
-  const ResultsFixture fixture;
+TEST_CASE(
+    "LoadClearResultsStep shows the clear's results and reads its rank "
+    "screen",
+    "[ending][ending-results-credits]") {
   FakeResultsHost host;
-  Ending::ClearProgress progress;
-  progress.flags.clear_count = 1;
-  progress.score = UntimedScore();
-  progress.score.map_completion = 180;
-  progress.score.titles = 0x7;
-  progress.score.completion_time_minutes = 600;
+  const Ending::ClearResults results{.clear_count = 1,
+                                     .final_score = 100000,
+                                     .map_completion = 49,
+                                     .rank = 12};
   Ending::ResultsState state{.load_phase = 2,
                              .displayed_map_completion = 9,
                              .displayed_score = 9,
                              .animation_frame = 9,
                              .is_leaving = true};
-  CHECK_FALSE(
-      Ending::LoadClearResultsStep(state, progress, fixture.tables, host));
+  CHECK_FALSE(Ending::LoadClearResultsStep(state, results, host));
   CHECK((state.final_score == 100000 && state.rank == 12));
   CHECK((state.map_completion == 49 && state.clear_count == 1));
   CHECK((state.displayed_score == 0 && state.displayed_map_completion == 0));
@@ -559,18 +616,17 @@ TEST_CASE("LoadClearResultsStep scores the clear and reads its rank screen",
 
 TEST_CASE("LoadClearResultsStep uploads the rank screen and then finishes",
           "[ending][ending-results-credits]") {
-  const ResultsFixture fixture;
   FakeResultsHost host;
   host.files[4] = TimBytes({.area = {5, 6, 4, 2}, .fill = std::byte{0x33}});
   host.BeginResultsRead(4);
   Ending::ResultsState state{.load_phase = 3};
-  CHECK_FALSE(LoadStep(state, fixture, host));
+  CHECK_FALSE(LoadStep(state, host));
   CHECK(host.loaded_areas == std::vector<Render::ScreenRect>{{0, 0x100, 4, 2}});
   CHECK(host.loaded_pixels.at(0) ==
         std::vector<std::byte>(16, std::byte{0x33}));
   CHECK(host.ended_reads == 1);
   CHECK(state.load_phase == 4);
-  CHECK(LoadStep(state, fixture, host));
+  CHECK(LoadStep(state, host));
   CHECK(state.load_phase == 0);
   CHECK(host.freed == 1);
 }
@@ -578,11 +634,9 @@ TEST_CASE("LoadClearResultsStep uploads the rank screen and then finishes",
 TEST_CASE("LoadClearResultsStep refuses a rank past the rank screens",
           "[ending][ending-results-credits]") {
   const ChannelWarnings warnings("ending");
-  ResultsFixture fixture;
-  fixture.title_thresholds[15] = 1;
   FakeResultsHost host;
-  Ending::ResultsState state{.load_phase = 2, .rank = 16};
-  CHECK_FALSE(LoadStep(state, fixture, host));
+  Ending::ResultsState state{.load_phase = 2};
+  CHECK_FALSE(Ending::LoadClearResultsStep(state, {.rank = 16}, host));
   CHECK(state.load_phase == 4);
   CHECK(host.reads.empty());
   CHECK(warnings.messages ==
@@ -593,18 +647,17 @@ TEST_CASE("LoadClearResultsStep refuses a rank past the rank screens",
 TEST_CASE("LoadClearResultsStep refuses images that are not whole TIMs",
           "[ending][ending-results-credits]") {
   const ChannelWarnings warnings("ending");
-  const ResultsFixture fixture;
   FakeResultsHost host;
   host.files[0] =
       TimBytes({.area = {0, 0, 1, 1}},
                TimBlockSpec{.area = {0, 0, 16, 1}, .fill = std::byte{1}});
   Ending::ResultsState state;
-  CHECK_FALSE(LoadStep(state, fixture, host));
-  CHECK_FALSE(LoadStep(state, fixture, host));
+  CHECK_FALSE(LoadStep(state, host));
+  CHECK_FALSE(LoadStep(state, host));
   state.load_phase = 3;
   host.files[1] = {};
   host.BeginResultsRead(1);
-  CHECK_FALSE(LoadStep(state, fixture, host));
+  CHECK_FALSE(LoadStep(state, host));
   CHECK(host.loaded_areas.empty());
   CHECK(host.ended_reads == 2);
   const std::string image_outside =
@@ -627,10 +680,8 @@ TEST_CASE(
   host.files[0] = AtlasFile();
   host.files[16] = TimBytes({.area = {0, 0, 1, 1}});
   host.buttons = 1;
-  Ending::ClearProgress progress;
-  progress.score = UntimedScore();
   Ending::ResultsState state;
-  Ending::ShowClearResults(state, progress, fixture.tables, host);
+  Ending::ShowClearResults(state, {.rank = 15}, fixture.tables, host);
   CHECK(host.calls.front() == "display on");
   CHECK(host.reads == std::vector<std::size_t>{0, 16});
   CHECK(host.presented_frames == 14);
@@ -953,7 +1004,7 @@ class LiveClearRecords {
 
 // A 2:05 clear on the second difficulty with magic used, Asura defeated, one
 // chest opened and two of four visited rooms countable.
-void CommitLiveClear() {
+void SetUpLiveClear() {
   VS::State::playTime.hours = 2;
   VS::State::playTime.minutes = 5;
   VS::State::StateFlags& flags = VS::State::stateFlags;
@@ -965,14 +1016,39 @@ void CommitLiveClear() {
   VS::State::roomVisitProgress.room_flags[0] = 0xF;
   VS::Ending::countableRoomBits[0] = 0x3;
   VS::State::savedEntryDoor.destination_zone_id = 9;
-  VS::Ending::LiveCommitClearProgress();
 }
+
+std::optional<Ending::ClearResults> CommitLiveClear() {
+  SetUpLiveClear();
+  return VS::Ending::LiveCommitClearProgress();
+}
+
+// Collects the errors logged on the ending channel while it lives.
+struct EndingErrors {
+  std::vector<std::string> messages;
+  VS::Core::LogObserver saved;
+
+  EndingErrors()
+      : saved(
+            VS::Core::SetLogObserver([this](const VS::Core::LogRecord& record) {
+              if (record.channel == "ending" &&
+                  record.level == VS::Core::LogLevel::Error) {
+                messages.emplace_back(record.message);
+              }
+            })) {}
+  EndingErrors(const EndingErrors&) = delete;
+  EndingErrors& operator=(const EndingErrors&) = delete;
+  EndingErrors(EndingErrors&&) = delete;
+  EndingErrors& operator=(EndingErrors&&) = delete;
+  ~EndingErrors() { VS::Core::SetLogObserver(std::move(saved)); }
+};
 }  // namespace
 
 TEST_CASE("LiveCommitClearProgress records the clear in the game's score",
           "[ending][ending-results-credits]") {
   const LiveClearRecords records;
-  CommitLiveClear();
+  const auto results = CommitLiveClear();
+  REQUIRE(results.has_value());
   const VS::State::ScoreData& score = VS::State::scoreData;
   CHECK(score.completion_time_minutes == 125);
   CHECK(score.clear_count == 4);
@@ -981,12 +1057,15 @@ TEST_CASE("LiveCommitClearProgress records the clear in the game's score",
   CHECK(static_cast<std::uint32_t>(score.titles) == 0xD0202U);
   CHECK(score.map_completion == 2);
   CHECK(score.opened_chest_count == 1);
+  if (!results) return;
+  CHECK(results->clear_count == 5);
+  CHECK(results->map_completion == 0);
 }
 
 TEST_CASE("LiveCommitClearProgress resets the game's playthrough records",
           "[ending][ending-results-credits]") {
   const LiveClearRecords records;
-  CommitLiveClear();
+  REQUIRE(CommitLiveClear().has_value());
   const VS::State::StateFlags& flags = VS::State::stateFlags;
   CHECK(flags.clear_count == 5);
   CHECK((flags.difficulty == 1 && flags.normal_mode_cleared == 1));
@@ -995,6 +1074,43 @@ TEST_CASE("LiveCommitClearProgress resets the game's playthrough records",
   CHECK(VS::State::roomVisitProgress.room_flags[0] == 0);
   CHECK(VS::State::savedEntryDoor.destination_zone_id == 1);
   CHECK(VS::State::savedEntryDoor.destination_room_id == 0);
+}
+
+TEST_CASE("LiveCommitClearProgress commits a repeated clear from the last one",
+          "[ending][ending-results-credits]") {
+  const LiveClearRecords records;
+  REQUIRE(CommitLiveClear().has_value());
+  const auto again = VS::Ending::LiveCommitClearProgress();
+  REQUIRE(again.has_value());
+  CHECK(VS::State::stateFlags.clear_count == 6);
+  const VS::State::ScoreData& score = VS::State::scoreData;
+  // The same 2:05 is not a faster clear, so the record keeps the first one.
+  CHECK((score.completion_time_minutes == 125 && score.clear_count == 4));
+  // The reset playthrough used no magic: the no-magic title (17) joins.
+  CHECK(static_cast<std::uint32_t>(score.titles) == 0xF0202U);
+  if (!again) return;
+  CHECK(again->clear_count == 6);
+}
+
+TEST_CASE("LiveCommitClearProgress refuses records a clear cannot keep",
+          "[ending][ending-results-credits]") {
+  const LiveClearRecords records;
+  const EndingErrors errors;
+  SetUpLiveClear();
+  VS::State::stateFlags.difficulty = 2;
+  CHECK_FALSE(VS::Ending::LiveCommitClearProgress().has_value());
+  CHECK(errors.messages ==
+        std::vector<std::string>{"Clear refused: the difficulty 2 and "
+                                 "normal-mode clear 0 are not flags"});
+  const VS::State::StateFlags& flags = VS::State::stateFlags;
+  CHECK((flags.clear_count == 4 && flags.difficulty == 2));
+  CHECK((flags.magic_used == 1 && flags.asura_defeated == 1));
+  CHECK(flags.chests_opened[0] == 1);
+  const VS::State::ScoreData& score = VS::State::scoreData;
+  CHECK((score.titles == 0 && score.clear_count == 0));
+  CHECK(score.completion_time_minutes == 0);
+  CHECK(VS::State::roomVisitProgress.room_flags[0] == 0xF);
+  CHECK(VS::State::savedEntryDoor.destination_zone_id == 9);
 }
 
 TEST_CASE("Promoted clear results functions leave no module address bindings",

@@ -25,7 +25,7 @@
 #include "Core/FrameClock.hpp"
 #include "Core/FrameTiming.hpp"
 #include "Core/Log.hpp"
-#include "Ending/Credits/StaffRoll.hpp"
+#include "Ending/EndingLive.hpp"
 #include "Input/Bindings.hpp"
 #include "Input/Controller.hpp"
 #include "Input/ControllerLive.hpp"
@@ -762,18 +762,19 @@ class LiveSession {
         errors != 0 || fiber_) {
       return;
     }
+    const VS::Ending::EndingInspection ending =
+        VS::Ending::LiveEndingInspection();
     if (scene_trial_->ExpectsAttractReturn()) {
       scene_trial_->ObserveAttractReturn(
-          VS::Boot::gameEntryMode, VS::Ending::Credits::hasFinished != 0,
+          VS::Boot::gameEntryMode, ending.credits_finished,
           VS::Boot::isClearSavePending != 0, ticks_ - script_start_tick_);
     } else if (scene_trial_->ExpectsGameOverReturn()) {
-      scene_trial_->ObserveGameOverReturn(VS::Ending::Credits::hasFinished != 0,
+      scene_trial_->ObserveGameOverReturn(ending.credits_finished,
                                           VS::Boot::isClearSavePending != 0,
                                           ticks_ - script_start_tick_);
     } else {
       scene_trial_->ObserveEndingReturn(
-          VS::Ending::Credits::hasFinished != 0,
-          VS::Ending::Credits::wasSkipRequested != 0,
+          ending.credits_finished, ending.credits_skip_requested,
           VS::Boot::isClearSavePending != 0, ticks_ - script_start_tick_);
     }
     const auto result = scene_trial_->Result();

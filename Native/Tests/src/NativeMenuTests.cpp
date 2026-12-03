@@ -828,7 +828,7 @@ struct ClearInputsFixture {
     VS::Input::settings.current_game_save_count = 7;
     VS::Input::settings.cumulative_save_count = 19;
     VS::Input::settings.save_file_generation = 3;
-    VS::Ending::LiveCommitClearProgress();
+    REQUIRE(VS::Ending::LiveCommitClearProgress().has_value());
     VS::Boot::isClearSavePending = 1;
     VS::Game::Save::StageClearGame();
     VS::Boot::isClearSavePending = 0;

@@ -238,7 +238,7 @@ class LiveLifecycleHost final : public OverlayLoadHost,
   void CaptureAshleySnapshot() override {
     VS::Save::CaptureLiveAshleySnapshot();
   }
-  void RunStaffRoll() override { VS::Ending::LiveRunStaffRoll(); }
+  bool RunStaffRoll() override { return VS::Ending::LiveRunStaffRoll(); }
   void SetClearSavePending(bool pending) override {
     VS::Boot::isClearSavePending = pending ? 1 : 0;
   }

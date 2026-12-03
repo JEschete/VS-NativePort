@@ -191,12 +191,12 @@ void RunEndingAndReturnToTitle(TransitionHost& host) {
 
 void RunEndingMode(TransitionHost& host, OverlayLoadHost& overlays) {
   LoadEndingOverlay(overlays);
-  host.RunStaffRoll();
+  const bool committed = host.RunStaffRoll();
   host.HideDisplay();
   host.StopControllerMotors();
   host.RefreshControllers();
   host.ShutdownAudio();
-  host.SetClearSavePending(true);
+  host.SetClearSavePending(committed);
   host.JumpToTitle();
 }
 

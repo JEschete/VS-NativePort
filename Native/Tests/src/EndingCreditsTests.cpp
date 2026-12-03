@@ -62,6 +62,7 @@ class FakeCreditsHost final
   std::vector<int> projection_depths;
   std::vector<std::array<Credits::ModelVertex, Ending::kQuadCorners>> projected;
   bool art_prepared = true;
+  bool clear_committed = true;
   // IsIllustrationReadComplete reports each read pending this many times.
   int read_polls = 0;
 
@@ -121,7 +122,10 @@ class FakeCreditsHost final
   [[nodiscard]] std::span<const std::uint8_t> GlyphWidths() override {
     return glyph_widths;
   }
-  void UpdateClearProgress() override { calls.emplace_back("update progress"); }
+  [[nodiscard]] bool UpdateClearProgress() override {
+    calls.emplace_back("update progress");
+    return clear_committed;
+  }
   void ShowClearResults() override { calls.emplace_back("show results"); }
 
  private:
@@ -1088,7 +1092,7 @@ TEST_CASE(
     host.embedded_arts.push_back(TimBytes({.area = {index, 0, 1, 1}}));
   }
   Credits::State state{.has_finished = true, .elapsed_frames = 9};
-  Credits::RunStaffRoll(state, host);
+  CHECK(Credits::RunStaffRoll(state, host));
   CHECK(host.calls == StaffRollCalls());
   CHECK(host.loaded_areas.size() == 12);
   // Two clock ticks per illustration read, then the roll's one frame.
@@ -1098,18 +1102,36 @@ TEST_CASE(
   CHECK(state.elements[1].kind == Credits::ElementKind::kBackground);
 }
 
-TEST_CASE("RunStaffRoll stops when the embedded art cannot be prepared",
+TEST_CASE("RunStaffRoll shows no results when the clear is refused",
           "[ending][ending-results-credits]") {
+  FakeCreditsHost host;
+  host.script = Script({kOpEnd});
+  host.clear_committed = false;
+  Credits::State state;
+  CHECK_FALSE(Credits::RunStaffRoll(state, host));
+  std::vector<std::string> calls = StaffRollCalls();
+  calls.pop_back();
+  CHECK(host.calls == calls);
+}
+
+TEST_CASE(
+    "RunStaffRoll skips the roll but commits the clear when the art cannot "
+    "be prepared",
+    "[ending][ending-results-credits]") {
   const ChannelWarnings warnings("ending");
   FakeCreditsHost host;
   host.art_prepared = false;
   Credits::State state;
-  Credits::RunStaffRoll(state, host);
-  CHECK(host.calls.back() == "prepare");
+  CHECK(Credits::RunStaffRoll(state, host));
+  const std::vector<std::string> tail{"prepare", "update progress",
+                                      "show results"};
+  REQUIRE(host.calls.size() >= tail.size());
+  CHECK(std::ranges::equal(std::span(host.calls).last(tail.size()), tail));
   CHECK(host.allocations.size() == 4);
+  CHECK(host.loaded_areas.empty());
   CHECK(warnings.messages ==
         std::vector<std::string>{
-            "Staff roll refused: the embedded art could not be prepared"});
+            "Staff roll skipped: the embedded art could not be prepared"});
 }
 
 TEST_CASE("Promoted staff roll functions leave no module address bindings",

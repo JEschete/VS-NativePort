@@ -3,9 +3,10 @@
 // clear results (ClearResultsCore.cpp): the frame's primitive buffer and
 // ordering tables, the display environments, the GTE projection, the XA
 // stream, the disc reads into the high end of the game heap, the progress
-// records a clear commits and the module image's tables. The cores' state is
-// published to the module globals at every frame yield, where the session and
-// test harnesses read it.
+// records a clear commits and the module image's tables. A clear is resolved
+// from a snapshot of the game's records and written back by ApplyClear alone;
+// the run's progress is published to liveRun at every frame yield, where the
+// session and test harnesses read it (LiveEndingInspection).
 #include "Ending/EndingLive.hpp"
 
 #include <algorithm>
@@ -14,6 +15,7 @@
 #include <cstdint>
 #include <cstring>
 #include <iterator>
+#include <optional>
 #include <span>
 
 #include "Audio/SfxLive.hpp"
@@ -119,6 +121,11 @@ constexpr unsigned kHalfwordShift = 16;
 // The playthrough flags after the clear count, difficulty and normal-mode
 // clear's block are cleared by a clear.
 constexpr std::size_t kRetainedFlagBytes = 0x10;
+static_assert(offsetof(VS::State::StateFlags, text_box_selection) ==
+              kRetainedFlagBytes);
+
+// The last ending run's progress (LiveEndingInspection).
+EndingInspection liveRun;
 
 constexpr std::array<VS::Content::DiscFile, kResultsFileCount> kResultsFiles{{
     LocateAs<VS::Content::DiscFile>("SMALL/END.DIS"),
@@ -568,9 +575,11 @@ ClearProgress LoadProgress() {
   return progress;
 }
 
-// Stores the records a clear writes; ResetPlaythroughRecords has already
-// cleared the room visits and the later playthrough flags.
-void StoreProgress(const ClearProgress& progress) {
+// Writes a resolved clear back to the game's records in one step: the score
+// records it raised, the playthrough flags reset to the clear count,
+// difficulty and normal-mode clear's block, no room visits and the clear's
+// entry room.
+void ApplyClear(const ClearProgress& progress) {
   VS::State::ScoreData& score = VS::State::scoreData;
   score.titles = static_cast<int>(progress.score.titles);
   score.clear_count = progress.score.clear_count;
@@ -578,23 +587,16 @@ void StoreProgress(const ClearProgress& progress) {
   score.map_completion = progress.score.map_completion;
   score.opened_chest_count = progress.score.opened_chest_count;
   VS::State::StateFlags& flags = VS::State::stateFlags;
-  flags.clear_count = static_cast<char>(progress.flags.clear_count);
-  flags.difficulty = static_cast<char>(progress.flags.difficulty);
-  flags.normal_mode_cleared =
-      static_cast<char>(progress.flags.normal_mode_cleared);
+  std::ranges::fill(
+      std::as_writable_bytes(std::span(&flags, 1)).subspan(kRetainedFlagBytes),
+      std::byte{0});
+  flags.clear_count = progress.flags.clear_count;
+  flags.difficulty = progress.flags.difficulty;
+  flags.normal_mode_cleared = progress.flags.normal_mode_cleared;
+  VS::State::roomVisitProgress = {};
   VS::State::savedEntryDoor.destination_zone_id = progress.entry_zone;
   VS::State::savedEntryDoor.destination_room_id = progress.entry_room;
 }
-
-class LiveProgressHost final : public ProgressHost {
- public:
-  void ResetPlaythroughRecords() override {
-    VS::State::roomVisitProgress = {};
-    const auto flags =
-        std::as_writable_bytes(std::span(&VS::State::stateFlags, 1));
-    std::ranges::fill(flags.subspan(kRetainedFlagBytes), std::byte{0});
-  }
-};
 
 using RoomBits = std::array<std::uint32_t, kRoomFlagWords>;
 
@@ -646,46 +648,13 @@ class LiveResultsTables {
   std::array<RankLabel, std::size(VS::Ending::rankLabelRegionIds)> labels_{};
 };
 
-ResultsState LoadResultsState() {
-  return {.load_phase = VS::Ending::resultsLoadPhase,
-          .rank = VS::Ending::riskbreakerRankIndex,
-          .clear_count = VS::Ending::clearCount,
-          .final_score = VS::Ending::finalScore,
-          .map_completion = VS::Ending::mapCompletion,
-          .displayed_map_completion = VS::Ending::displayedMapCompletion,
-          .displayed_score = VS::Ending::displayedScore,
-          .animation_frame = VS::Ending::resultsAnimationFrame,
-          .is_leaving = VS::Ending::isLeavingResults != 0,
-          .is_score_incrementing = VS::Ending::isScoreIncrementing != 0,
-          .is_map_completion_incrementing =
-              VS::Ending::isMapCompletionIncrementing != 0};
-}
-
-void StoreResultsState(const ResultsState& state) {
-  VS::Ending::resultsLoadPhase = state.load_phase;
-  VS::Ending::riskbreakerRankIndex = state.rank;
-  VS::Ending::clearCount = state.clear_count;
-  VS::Ending::finalScore = state.final_score;
-  VS::Ending::mapCompletion = state.map_completion;
-  VS::Ending::displayedMapCompletion = state.displayed_map_completion;
-  VS::Ending::displayedScore = state.displayed_score;
-  VS::Ending::resultsAnimationFrame = state.animation_frame;
-  VS::Ending::isLeavingResults = state.is_leaving ? 1 : 0;
-  VS::Ending::isScoreIncrementing = state.is_score_incrementing ? 1 : 0;
-  VS::Ending::isMapCompletionIncrementing =
-      state.is_map_completion_incrementing ? 1 : 0;
-}
-
 class LiveResultsHost final : public LiveDisplay<ResultsHost> {
  public:
-  LiveResultsHost(ResultsState& state, ClearProgress& progress)
-      : state_(state), progress_(progress) {}
+  explicit LiveResultsHost(const ResultsState& state) : state_(state) {}
 
   void PublishState() override {
-    StoreResultsState(state_);
-    VS::State::scoreData.map_completion = progress_.score.map_completion;
-    VS::State::scoreData.opened_chest_count =
-        progress_.score.opened_chest_count;
+    liveRun.results_frame = state_.animation_frame;
+    liveRun.results_leaving = state_.is_leaving;
   }
 
   void Draw(const Render::RegionQuad& quad) override {
@@ -741,17 +710,15 @@ class LiveResultsHost final : public LiveDisplay<ResultsHost> {
   }
 
  private:
-  ResultsState& state_;
-  ClearProgress& progress_;
+  const ResultsState& state_;
   LiveDiscRead read_;
 };
 
-void RunLiveClearResults() {
+void RunLiveClearResults(const ClearResults& results) {
   const LiveResultsTables tables;
-  ResultsState state = LoadResultsState();
-  ClearProgress progress = LoadProgress();
-  LiveResultsHost host(state, progress);
-  ShowClearResults(state, progress, tables.Tables(), host);
+  ResultsState state;
+  LiveResultsHost host(state);
+  ShowClearResults(state, results, tables.Tables(), host);
   host.PublishState();
 }
 
@@ -842,8 +809,13 @@ class LiveCreditsHost final : public LiveDisplay<Credits::StaffRollHost> {
   [[nodiscard]] std::span<const std::uint8_t> GlyphWidths() override {
     return VS::Ending::Credits::glyphWidths;
   }
-  void UpdateClearProgress() override { LiveCommitClearProgress(); }
-  void ShowClearResults() override { RunLiveClearResults(); }
+  [[nodiscard]] bool UpdateClearProgress() override {
+    results_ = LiveCommitClearProgress();
+    return results_.has_value();
+  }
+  void ShowClearResults() override {
+    if (results_) RunLiveClearResults(*results_);
+  }
 
  private:
   // The disc illustrations' locations and sizes, from the first disc
@@ -866,11 +838,12 @@ class LiveCreditsHost final : public LiveDisplay<Credits::StaffRollHost> {
   std::size_t reading_ = Credits::kIllustrationCount;
   std::array<bool, Credits::kIllustrationCount> loaded_{};
   LiveDiscRead read_;
+  std::optional<ClearResults> results_;
 };
 
 void LiveCreditsHost::PublishState() {
-  VS::Ending::Credits::hasFinished = state_.has_finished ? 1 : 0;
-  VS::Ending::Credits::wasSkipRequested = state_.was_skip_requested ? 1 : 0;
+  liveRun.credits_finished = state_.has_finished;
+  liveRun.credits_skip_requested = state_.was_skip_requested;
   std::ranges::copy(state_.illustration.hold_frames,
                     std::begin(VS::Ending::Credits::illustrationHoldFrames));
 }
@@ -907,24 +880,31 @@ std::span<const std::byte> LiveCreditsHost::IllustrationResource(
 }
 }  // namespace
 
+EndingInspection LiveEndingInspection() { return liveRun; }
+
 // decomp: ENDING.PRG vs_ending_exec (src/ENDING/ENDING.PRG/D4.c:999)
-void LiveRunStaffRoll() {
+bool LiveRunStaffRoll() {
+  liveRun = {};
   Credits::State state;
   std::ranges::copy(VS::Ending::Credits::illustrationHoldFrames,
                     state.illustration.hold_frames.begin());
   LiveCreditsHost host(state);
-  Credits::RunStaffRoll(state, host);
+  const bool committed = Credits::RunStaffRoll(state, host);
   host.PublishState();
+  return committed;
 }
 
 // decomp: ENDING.PRG do_updateClearGameStats (src/ENDING/ENDING.PRG/D4.c:1560;
 // was _do_updateClearGameStats)
-void LiveCommitClearProgress() {
-  ClearProgress progress = LoadProgress();
-  const RoomBits rooms = CountableRoomBits();
-  LiveProgressHost host;
-  CommitClearProgress(progress, rooms, host);
-  StoreProgress(progress);
+std::optional<ClearResults> LiveCommitClearProgress() {
+  const LiveResultsTables tables;
+  auto outcome = ResolveClear(LoadProgress(), tables.Tables());
+  if (!outcome) {
+    VS::Core::LogError(kChannel, "Clear refused: {}", outcome.error());
+    return std::nullopt;
+  }
+  ApplyClear(outcome->progress);
+  return outcome->results;
 }
 
 // decomp: ENDING.PRG fadeIn (src/ENDING/ENDING.PRG/D4.c:2013; was

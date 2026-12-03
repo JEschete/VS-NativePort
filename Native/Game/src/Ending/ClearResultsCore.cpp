@@ -7,14 +7,17 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <expected>
 #include <format>
 #include <optional>
 #include <span>
 #include <string>
+#include <utility>
 
 #include "Core/Log.hpp"
 #include "Ending/Credits/StaffRollCore.hpp"
 #include "Render/TimImage.hpp"
+#include "State/GameClock.hpp"
 
 namespace VS::Ending {
 namespace {
@@ -24,7 +27,6 @@ constexpr std::uint32_t kNineHoursMinutes = 540;
 // A clear in nine to ten hours scores a quarter more.
 constexpr std::uint32_t kNineHoursBonusDivisor = 4;
 constexpr std::uint32_t kFiveHoursMinutes = 300;
-constexpr std::uint8_t kClearCountLimit = 99;
 constexpr std::uint8_t kFirstClearDifficulty = 1;
 constexpr std::uint8_t kClearEntryZone = 1;
 constexpr std::uint8_t kClearEntryRoom = 0;
@@ -261,13 +263,63 @@ bool AllActionsUnlocked(const ClearProgress& progress, std::size_t first,
   return true;
 }
 
-void ResetPlaythrough(ClearProgress& progress, ProgressHost& host) {
-  host.ResetPlaythroughRecords();
+void ResetPlaythrough(ClearProgress& progress) {
   progress.visited_rooms = {};
   PlaythroughFlags& flags = progress.flags;
   flags = {.clear_count = flags.clear_count,
            .difficulty = flags.difficulty,
            .normal_mode_cleared = flags.normal_mode_cleared};
+}
+
+// Why a clear cannot be committed, or nothing when it can: the rank and room
+// tables must be whole, the play time a clock time and the kept flags the
+// values a clear save accepts (Save::ValidateContent).
+std::optional<std::string> ClearRefusal(const ClearProgress& progress,
+                                        const ResultsTables& tables) {
+  if (tables.countable_room_bits.size() != kRoomFlagWords) {
+    return std::format("the countable rooms table has {} of {} words",
+                       tables.countable_room_bits.size(), kRoomFlagWords);
+  }
+  if (tables.rank_title_thresholds.size() < kRankCount ||
+      tables.rank_score_thresholds.size() < kRankCount) {
+    return std::format(
+        "the rank tables hold {} title and {} score thresholds of {}",
+        tables.rank_title_thresholds.size(),
+        tables.rank_score_thresholds.size(), kRankCount);
+  }
+  const PlayTimeRecord& time = progress.play_time;
+  if (time.hours < 0 || time.hours > State::kMaxPlayTimeHours ||
+      time.minutes < 0 || time.minutes >= kMinutesPerHour) {
+    return std::format("the play time {}:{:02} is not a clock time", time.hours,
+                       time.minutes);
+  }
+  const PlaythroughFlags& flags = progress.flags;
+  if (flags.clear_count > kClearCountLimit) {
+    return std::format("the clear count {} is over {}", int{flags.clear_count},
+                       int{kClearCountLimit});
+  }
+  if (flags.difficulty > kFirstClearDifficulty ||
+      flags.normal_mode_cleared > 1) {
+    return std::format(
+        "the difficulty {} and normal-mode clear {} are not flags",
+        int{flags.difficulty}, int{flags.normal_mode_cleared});
+  }
+  return std::nullopt;
+}
+
+// The results of a committed clear: ENDING.PRG scored the game's records
+// again once the commit had stored them, and the reset rooms and chests left
+// the exploration records as the commit raised them.
+ClearResults ScoreClear(const ClearProgress& committed,
+                        const ResultsTables& tables) {
+  ResultsState state{.clear_count = committed.flags.clear_count};
+  CalculateClearScore(state, committed.score);
+  DetermineRiskbreakerRank(state, committed.score, tables);
+  return {.clear_count = state.clear_count,
+          .final_score = state.final_score,
+          .map_completion = static_cast<int>(
+              (committed.score.map_completion * kPercent) / kCountableRooms),
+          .rank = state.rank};
 }
 
 // Uploads an image block with its rectangle moved to `area`'s origin and, when
@@ -343,19 +395,17 @@ void UploadRankScreen(std::span<const std::byte> data, ResultsHost& host) {
   UploadMoved(data, tim->image, {kRankScreenLeft, kRankScreenTop, 0, 0}, host);
 }
 
-void ScoreFile(ResultsState& state, ClearProgress& progress,
-               const ResultsTables& tables, ResultsHost& host) {
+void ScoreFile(ResultsState& state, const ClearResults& results,
+               ResultsHost& host) {
   host.FreeResultsData();
   state.displayed_map_completion = 0;
   state.displayed_score = 0;
   state.animation_frame = 0;
   state.is_leaving = false;
-  state.clear_count = progress.flags.clear_count;
-  RaiseExplorationRecords(progress, tables.countable_room_bits);
-  state.map_completion = static_cast<int>(
-      (progress.score.map_completion * kPercent) / kCountableRooms);
-  CalculateClearScore(state, progress.score);
-  DetermineRiskbreakerRank(state, progress.score, tables);
+  state.clear_count = results.clear_count;
+  state.map_completion = results.map_completion;
+  state.final_score = results.final_score;
+  state.rank = results.rank;
   const std::size_t file = static_cast<std::size_t>(state.rank) + 1;
   if (file >= kResultsFileCount) {
     VS::Core::LogWarn("ending",
@@ -444,11 +494,21 @@ void PlayCountSounds(bool counting_started, bool count_reached,
 }
 }  // namespace
 
+std::expected<ClearOutcome, std::string> ResolveClear(
+    const ClearProgress& progress, const ResultsTables& tables) {
+  if (auto refusal = ClearRefusal(progress, tables)) {
+    return std::unexpected(std::move(*refusal));
+  }
+  ClearOutcome outcome{.progress = progress};
+  UpdateClearProgress(outcome.progress, tables.countable_room_bits);
+  outcome.results = ScoreClear(outcome.progress, tables);
+  return outcome;
+}
+
 // decomp: ENDING.PRG do_updateClearGameStats (src/ENDING/ENDING.PRG/D4.c:1560;
 // was _do_updateClearGameStats)
 void CommitClearProgress(ClearProgress& progress,
-                         std::span<const std::uint32_t> countable_room_bits,
-                         ProgressHost& host) {
+                         std::span<const std::uint32_t> countable_room_bits) {
   ScoreRecord& score = progress.score;
   const int minutes =
       (progress.play_time.hours * kMinutesPerHour) + progress.play_time.minutes;
@@ -458,7 +518,7 @@ void CommitClearProgress(ClearProgress& progress,
     score.completion_time_minutes = static_cast<std::uint32_t>(minutes);
   }
   AwardClearTitles(progress, countable_room_bits);
-  ResetPlaythrough(progress, host);
+  ResetPlaythrough(progress);
   PlaythroughFlags& flags = progress.flags;
   if (flags.difficulty != 0) {
     flags.normal_mode_cleared = 1;
@@ -473,9 +533,8 @@ void CommitClearProgress(ClearProgress& progress,
 // decomp: ENDING.PRG updateClearGameStats (src/ENDING/ENDING.PRG/D4.c:1613; was
 // _updateClearGameStats)
 void UpdateClearProgress(ClearProgress& progress,
-                         std::span<const std::uint32_t> countable_room_bits,
-                         ProgressHost& host) {
-  CommitClearProgress(progress, countable_room_bits, host);
+                         std::span<const std::uint32_t> countable_room_bits) {
+  CommitClearProgress(progress, countable_room_bits);
 }
 
 // decomp: ENDING.PRG updateTitles (src/ENDING/ENDING.PRG/D4.c:1648; was
@@ -510,14 +569,14 @@ void AwardClearTitles(ClearProgress& progress,
 
 // decomp: ENDING.PRG congratulationsScreen (src/ENDING/ENDING.PRG/D4.c:1774;
 // was func_8006BD78)
-void ShowClearResults(ResultsState& state, ClearProgress& progress,
+void ShowClearResults(ResultsState& state, const ClearResults& results,
                       const ResultsTables& tables, ResultsHost& host) {
   state.load_phase = kLoadAtlas;
   host.SetDisplayEnabled(true);
   bool is_complete = false;
   do {
     Credits::BeginFrame(host);
-    is_complete = LoadClearResultsStep(state, progress, tables, host);
+    is_complete = LoadClearResultsStep(state, results, host);
     Credits::PresentFrame(Credits::kFrameOrderingSlot, host);
   } while (!is_complete);
   do {
@@ -530,8 +589,8 @@ void ShowClearResults(ResultsState& state, ClearProgress& progress,
 
 // decomp: ENDING.PRG initCongratulationsScreen
 // (src/ENDING/ENDING.PRG/D4.c:1803; was func_8006BE04)
-bool LoadClearResultsStep(ResultsState& state, ClearProgress& progress,
-                          const ResultsTables& tables, ResultsHost& host) {
+bool LoadClearResultsStep(ResultsState& state, const ClearResults& results,
+                          ResultsHost& host) {
   switch (state.load_phase) {
     case kLoadAtlas:
       host.BeginResultsRead(kResultsAtlasFile);
@@ -544,7 +603,7 @@ bool LoadClearResultsStep(ResultsState& state, ClearProgress& progress,
       ++state.load_phase;
       return false;
     case kLoadRankScreen:
-      ScoreFile(state, progress, tables, host);
+      ScoreFile(state, results, host);
       return false;
     case kUploadRankScreen:
       if (!host.IsResultsReadComplete()) return false;

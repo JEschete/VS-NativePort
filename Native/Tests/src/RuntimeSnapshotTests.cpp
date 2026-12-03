@@ -618,7 +618,7 @@ struct RuntimeFixture {
     VS::Input::settings.cumulative_save_count = 19;
     VS::Input::settings.menu_flags = 0xFFFF;
     VS::Input::settings.mode_flags = 8;
-    VS::Ending::LiveCommitClearProgress();
+    REQUIRE(VS::Ending::LiveCommitClearProgress().has_value());
     VS::Boot::isGameplayActive = 0;
     VS::Boot::isClearSavePending = 1;
     const auto document = Save::CaptureClearGame();

@@ -50,8 +50,7 @@
 #include "Diagnostics/GameplayTrace.hpp"
 #include "Diagnostics/SceneTrace.hpp"
 #include "Effects/Runtime.hpp"
-#include "Ending/ClearResults.hpp"
-#include "Ending/Credits/StaffRoll.hpp"
+#include "Ending/EndingLive.hpp"
 #include "Event/CutsceneLifecycleLive.hpp"
 #include "Event/RoomTriggerEntryLive.hpp"
 #include "Event/ScriptVmLive.hpp"
@@ -1005,11 +1004,12 @@ nlohmann::json InspectGameplayScene(const EncounterState& state) {
                        {"in_game", VS::Boot::isGameplayActive != 0}};
   // ENDING.PRG staff roll (Start skips it) and _renderCongratulationsScreen,
   // which holds until any pressed button once the credits have finished.
-  scene["ending"] = {
-      {"credits_finished", VS::Ending::Credits::hasFinished != 0},
-      {"credits_skip_requested", VS::Ending::Credits::wasSkipRequested != 0},
-      {"results_frame", VS::Ending::resultsAnimationFrame},
-      {"results_leaving", VS::Ending::isLeavingResults != 0}};
+  const VS::Ending::EndingInspection ending =
+      VS::Ending::LiveEndingInspection();
+  scene["ending"] = {{"credits_finished", ending.credits_finished},
+                     {"credits_skip_requested", ending.credits_skip_requested},
+                     {"results_frame", ending.results_frame},
+                     {"results_leaving", ending.results_leaving}};
   if (!available) return scene;
   const auto& camera = VS::Field::sphericalCamera;
   const auto& execution = VS::Event::LiveScriptExecution();

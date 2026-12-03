@@ -1,7 +1,7 @@
 #pragma once
-// ENDING.PRG's clear results: the draws' color pairs from the module image,
-// and the results screen's score, rank and count-up state, which EndingLive.cpp
-// publishes from the core's ResultsState.
+// ENDING.PRG's clear results: the draws' color pairs from the module image.
+// The results screen's score, rank and count-up state is the core's
+// ResultsState, owned by each results run (EndingLive.cpp).
 #include <cstddef>
 #include <cstdint>
 
@@ -25,27 +25,4 @@ extern RegionColorPair countingMapCompletionTint;
 extern RegionColorPair rankHeadingTint;
 // decomp: D_800DBAB0 (D_800DBAB0@ENDING/ENDING.PRG)
 extern RegionColorPair rankLabelTint;
-// decomp: _rank (_rank@ENDING/ENDING.PRG)
-extern std::uint32_t riskbreakerRankIndex;
-// decomp: _clearCount (_clearCount@ENDING/ENDING.PRG)
-extern std::int32_t clearCount;
-// decomp: _score (_score@ENDING/ENDING.PRG)
-extern std::uint32_t finalScore;
-// decomp: _mapCompletion (_mapCompletion@ENDING/ENDING.PRG)
-extern std::int32_t mapCompletion;
-// decomp: _onScreenMapCompletion (_onScreenMapCompletion@ENDING/ENDING.PRG)
-extern std::uint32_t displayedMapCompletion;
-// decomp: _onScreenScore (_onScreenScore@ENDING/ENDING.PRG)
-extern std::int32_t displayedScore;
-// decomp: _submenuState (_submenuState@ENDING/ENDING.PRG)
-extern std::int32_t resultsLoadPhase;
-// decomp: D_800DC20C (D_800DC20C@ENDING/ENDING.PRG)
-extern std::int32_t resultsAnimationFrame;
-// decomp: D_800DC210 (D_800DC210@ENDING/ENDING.PRG)
-extern std::int32_t isLeavingResults;
-// decomp: _incrementingScore (_incrementingScore@ENDING/ENDING.PRG)
-extern std::int32_t isScoreIncrementing;
-// decomp: _incrementingMapCompletion
-// (_incrementingMapCompletion@ENDING/ENDING.PRG)
-extern std::int32_t isMapCompletionIncrementing;
 }  // namespace VS::Ending

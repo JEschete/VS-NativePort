@@ -178,7 +178,9 @@ class TransitionHost {
   virtual void SetGameEntryMode(int mode) = 0;
   virtual void SetGameplayActive(bool active) = 0;
   virtual void CaptureAshleySnapshot() = 0;
-  virtual void RunStaffRoll() = 0;
+  // The staff roll and clear results; false when the clear was refused.
+  [[nodiscard]] virtual bool RunStaffRoll() = 0;
+  // Whether the title offers the clear save, set only after a committed clear.
   virtual void SetClearSavePending(bool pending) = 0;
   virtual void JumpToTitle() = 0;
   virtual void JumpToGameLoop() = 0;

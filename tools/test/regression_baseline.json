@@ -6533,7 +6533,9 @@
    "Live workshop recipe loads build the book from the data store",
    "Live workshop recipe loads over a held book free it first",
    "Live workshop recipe loads refuse without recipe tables",
+   "LiveCommitClearProgress commits a repeated clear from the last one",
    "LiveCommitClearProgress records the clear in the game's score",
+   "LiveCommitClearProgress refuses records a clear cannot keep",
    "LiveCommitClearProgress resets the game's playthrough records",
    "LiveCreateEquipmentRows allocates the list text from the game heap",
    "LiveCreateEquipmentRows copies the records and sets the title row",
@@ -6543,7 +6545,7 @@
    "LiveSelectedTopMenuRow hoists the remembered cursor row",
    "LoadClearResultsStep refuses a rank past the rank screens",
    "LoadClearResultsStep refuses images that are not whole TIMs",
-   "LoadClearResultsStep scores the clear and reads its rank screen",
+   "LoadClearResultsStep shows the clear's results and reads its rank screen",
    "LoadClearResultsStep uploads the atlas once its read completes",
    "LoadClearResultsStep uploads the rank screen and then finishes",
    "LoadClutColors fills an animated row and stops its transition",
@@ -8264,6 +8266,8 @@
    "Resolution caches source owner but refreshes counts and descriptors",
    "Resolution initializes every target and preserves native capacity",
    "Resolution keeps clear before source reads for same request",
+   "ResolveClear commits a copy of the progress and scores it",
+   "ResolveClear refuses progress and tables a clear cannot keep",
    "Resolved actor predicates evaluate health placement and retention",
    "Resolver refuses used out of range requests without relaxing checks",
    "Resolving an effect checks the bank selection and the count",
@@ -8575,7 +8579,8 @@
    "Row 21 and 23 actor collision module entries are retired",
    "Row 23 module entries keep only the trap stat calculators",
    "RunFrames runs the script until it ends and fades a skip",
-   "RunStaffRoll stops when the embedded art cannot be prepared",
+   "RunStaffRoll shows no results when the clear is refused",
+   "RunStaffRoll skips the roll but commits the clear when the art cannot be prepared",
    "RunStaffRoll uploads the art, reads the illustrations and runs the roll",
    "Runtime Ashley capture reads her owned stats and body",
    "Runtime capture accepts horizontal motion frozen by a field menu",
@@ -10604,6 +10609,7 @@
    "a live sprite past the buffer end gets discard storage",
    "a live sprite that exactly fits the buffer end is queued",
    "a live sprite with no buffer or chain is not linked",
+   "a refused clear returns to title without the clear save",
    "accessory status copies only its four type values",
    "addPrim inserts after the table entry and catPrim appends",
    "an exception unwinds the mode and ends the session",
@@ -10655,7 +10661,8 @@
    "title transfer unwinds the mode before resetting the save session",
    "transitions without a session are refused untouched",
    "unsupported TIM inputs fail before publishing converted outputs",
-   "weapon status details populate loadout and comparison fields"
+   "weapon status details populate loadout and comparison fields",
+   "ResolveClear starts a repeated clear from the committed progress"
   ]
  }
 }

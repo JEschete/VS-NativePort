@@ -1153,14 +1153,10 @@ void FadeOutForSkip(Element& element, State& state, DisplayHost& host) {
   host.ChangeTexturePage({kOverlaySlot, kSkipTexturePage});
 }
 
-// decomp: ENDING.PRG vs_ending_exec (src/ENDING/ENDING.PRG/D4.c:999)
-void RunStaffRoll(State& state, StaffRollHost& host) {
-  AllocateRenderBuffers(host);
-  if (!host.PrepareEmbeddedArt()) {
-    VS::Core::LogWarn(
-        "ending", "Staff roll refused: the embedded art could not be prepared");
-    return;
-  }
+namespace {
+// The staff roll alone: the art and illustrations, the scrolling frames and
+// the music.
+void PlayStaffRoll(State& state, StaffRollHost& host) {
   host.SetGeometryOffset(kGeometryCenterX, kGeometryCenterY);
   host.SetProjectionDistance(kProjectionDistance);
   host.ApplyDrawEnvironment(0, ConfigureDrawEnvironment());
@@ -1198,8 +1194,21 @@ void RunStaffRoll(State& state, StaffRollHost& host) {
     host.FreeIllustration(resource);
   }
   WaitForMusicEnd(host);
-  host.UpdateClearProgress();
+}
+}  // namespace
+
+// decomp: ENDING.PRG vs_ending_exec (src/ENDING/ENDING.PRG/D4.c:999)
+bool RunStaffRoll(State& state, StaffRollHost& host) {
+  AllocateRenderBuffers(host);
+  if (host.PrepareEmbeddedArt()) {
+    PlayStaffRoll(state, host);
+  } else {
+    VS::Core::LogWarn(
+        "ending", "Staff roll skipped: the embedded art could not be prepared");
+  }
+  if (!host.UpdateClearProgress()) return false;
   host.ShowClearResults();
+  return true;
 }
 
 // decomp: ENDING.PRG setDrawEnv (src/ENDING/ENDING.PRG/D4.c:1040; was

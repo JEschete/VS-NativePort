@@ -141,7 +141,8 @@ class StaffRollHost : public DisplayHost {
       std::size_t resource) = 0;
   [[nodiscard]] virtual std::span<const std::uint8_t> Script() = 0;
   [[nodiscard]] virtual std::span<const std::uint8_t> GlyphWidths() = 0;
-  virtual void UpdateClearProgress() = 0;
+  // Commits the clear; false when it was refused and nothing was written.
+  [[nodiscard]] virtual bool UpdateClearProgress() = 0;
   virtual void ShowClearResults() = 0;
 };
 
@@ -169,7 +170,10 @@ void DrawBackground(const State& state, DisplayHost& host);
 void FadeInBackground(Element& element, State& state);
 void FadeOutBackground(Element& element, State& state);
 void FadeOutForSkip(Element& element, State& state, DisplayHost& host);
-void RunStaffRoll(State& state, StaffRollHost& host);
+// Plays the staff roll, then commits the clear and shows its results; false
+// when the commit was refused. Art that cannot be prepared skips the roll but
+// not the clear.
+[[nodiscard]] bool RunStaffRoll(State& state, StaffRollHost& host);
 [[nodiscard]] DrawEnvironment ConfigureDrawEnvironment();
 void RunFrames(State& state, StaffRollHost& host);
 // Uploads the TIM's CLUT block, when its mode has one, then its image block;

@@ -30,37 +30,3 @@ VS::Ending::RegionColorPair VS::Ending::rankHeadingTint;
 // decomp: D_800DBAB0 (D_800DBAB0@ENDING/ENDING.PRG)
 // contents: module image (ModuleData.cpp)
 VS::Ending::RegionColorPair VS::Ending::rankLabelTint;
-
-// decomp: _rank (_rank@ENDING/ENDING.PRG)
-std::uint32_t VS::Ending::riskbreakerRankIndex;
-
-// decomp: _clearCount (_clearCount@ENDING/ENDING.PRG)
-std::int32_t VS::Ending::clearCount;
-
-// decomp: _score (_score@ENDING/ENDING.PRG)
-std::uint32_t VS::Ending::finalScore;
-
-// decomp: _mapCompletion (_mapCompletion@ENDING/ENDING.PRG)
-std::int32_t VS::Ending::mapCompletion;
-
-// decomp: _onScreenMapCompletion (_onScreenMapCompletion@ENDING/ENDING.PRG)
-std::uint32_t VS::Ending::displayedMapCompletion;
-
-// decomp: _onScreenScore (_onScreenScore@ENDING/ENDING.PRG)
-std::int32_t VS::Ending::displayedScore;
-
-// decomp: _submenuState (_submenuState@ENDING/ENDING.PRG)
-std::int32_t VS::Ending::resultsLoadPhase;
-
-// decomp: D_800DC20C (D_800DC20C@ENDING/ENDING.PRG)
-std::int32_t VS::Ending::resultsAnimationFrame;
-
-// decomp: D_800DC210 (D_800DC210@ENDING/ENDING.PRG)
-std::int32_t VS::Ending::isLeavingResults;
-
-// decomp: _incrementingScore (_incrementingScore@ENDING/ENDING.PRG)
-std::int32_t VS::Ending::isScoreIncrementing;
-
-// decomp: _incrementingMapCompletion
-// (_incrementingMapCompletion@ENDING/ENDING.PRG)
-std::int32_t VS::Ending::isMapCompletionIncrementing;

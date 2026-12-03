@@ -4,16 +4,20 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <expected>
 #include <span>
+#include <string>
 
 #include "Ending/DisplayHost.hpp"
 #include "Render/TextureRegionDraw.hpp"
 
 // ENDING.PRG's clear results: the progress a cleared game commits (titles,
 // best time, the reset playthrough flags), the score and Riskbreaker rank, and
-// the congratulations screen that counts them up. The progress arrives as a
-// typed record and the atlas, rank tables and tints as spans and values;
-// EndingLive.cpp binds them to the game's records and the module image.
+// the congratulations screen that counts them up. ResolveClear decides the
+// whole clear from a typed progress record before anything is written; the
+// results screen only presents the ClearResults it returns. EndingLive.cpp
+// captures the game's records, applies the outcome and binds the atlas, rank
+// tables and tints.
 namespace VS::Ending {
 inline constexpr std::size_t kRoomFlagWords = 16;
 inline constexpr std::size_t kChestCount = 64;
@@ -35,6 +39,7 @@ inline constexpr std::size_t kResultsFileCount = kRankCount + 1;
 // A boss time trial's first record holds this time until it is set.
 inline constexpr std::uint32_t kUnsetTrialTime = 0x800000;
 inline constexpr std::uint32_t kMaximumScore = 999999999;
+inline constexpr std::uint8_t kClearCountLimit = 99;
 
 struct PlayTimeRecord {
   std::int8_t hours = 0;
@@ -84,6 +89,24 @@ struct ClearProgress {
   std::uint8_t entry_room = 0;
 };
 
+// What the results screen shows for a committed clear: the clear count after
+// the clear, the score, the map completion percentage and the Riskbreaker
+// rank.
+struct ClearResults {
+  int clear_count = 0;
+  std::uint32_t final_score = 0;
+  int map_completion = 0;
+  std::uint32_t rank = 0;
+
+  bool operator==(const ClearResults&) const = default;
+};
+
+// A resolved clear: the progress the game keeps afterwards and its results.
+struct ClearOutcome {
+  ClearProgress progress{};
+  ClearResults results{};
+};
+
 // The results screen's load phase, score, rank and count-up animation.
 struct ResultsState {
   int load_phase = 0;
@@ -125,14 +148,6 @@ struct ResultsTables {
   ResultsTints tints{};
 };
 
-class ProgressHost {
- public:
-  virtual ~ProgressHost() = default;
-  // Clears the room visits and the playthrough flags after the first 16
-  // bytes (the clear count, difficulty and normal-mode clear stay).
-  virtual void ResetPlaythroughRecords() = 0;
-};
-
 // The results screen's display, its atlas quads (RegionQuadTarget::Draw), its
 // sounds and its disc reads.
 class ResultsHost : public DisplayHost, public Render::RegionQuadTarget {
@@ -148,19 +163,26 @@ class ResultsHost : public DisplayHost, public Render::RegionQuadTarget {
   virtual void FreeResultsData() = 0;
 };
 
+// Checks the progress and tables a clear needs, then commits the clear to a
+// copy of the progress (UpdateClearProgress) and scores it. The error names
+// the refused record; nothing is committed then.
+[[nodiscard]] std::expected<ClearOutcome, std::string> ResolveClear(
+    const ClearProgress& progress, const ResultsTables& tables);
+// Records the clear's time, titles and exploration, then resets the
+// playthrough: the room visits and every flag but the clear count, difficulty
+// and normal-mode clear. The caller resets the records the progress does not
+// hold the same way.
 void CommitClearProgress(ClearProgress& progress,
-                         std::span<const std::uint32_t> countable_room_bits,
-                         ProgressHost& host);
+                         std::span<const std::uint32_t> countable_room_bits);
 void UpdateClearProgress(ClearProgress& progress,
-                         std::span<const std::uint32_t> countable_room_bits,
-                         ProgressHost& host);
+                         std::span<const std::uint32_t> countable_room_bits);
 void AwardClearTitles(ClearProgress& progress,
                       std::span<const std::uint32_t> countable_room_bits);
-void ShowClearResults(ResultsState& state, ClearProgress& progress,
+void ShowClearResults(ResultsState& state, const ClearResults& results,
                       const ResultsTables& tables, ResultsHost& host);
 // One step of the atlas and rank-screen loads; true once both are uploaded.
-bool LoadClearResultsStep(ResultsState& state, ClearProgress& progress,
-                          const ResultsTables& tables, ResultsHost& host);
+bool LoadClearResultsStep(ResultsState& state, const ClearResults& results,
+                          ResultsHost& host);
 // One frame of the screen; true once it has faded out after a button press.
 bool DrawClearResults(ResultsState& state, const ResultsTables& tables,
                       ResultsHost& host);

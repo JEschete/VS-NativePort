@@ -180,6 +180,7 @@ class RecordingLifecycleHost final : public VS::Boot::OverlayLoadHost,
                                      public VS::Boot::TitleSessionInitHost {
  public:
   std::vector<std::string> calls;
+  bool clear_committed = true;
 
   void Load(VS::Boot::OverlayRequest request) override {
     calls.emplace_back(std::string("load-") + ProgramName(request.program) +
@@ -211,7 +212,10 @@ class RecordingLifecycleHost final : public VS::Boot::OverlayLoadHost,
   void CaptureAshleySnapshot() override {
     calls.emplace_back("capture-ashley");
   }
-  void RunStaffRoll() override { calls.emplace_back("staff-roll"); }
+  bool RunStaffRoll() override {
+    calls.emplace_back("staff-roll");
+    return clear_committed;
+  }
   void SetClearSavePending(bool pending) override {
     calls.emplace_back(pending ? "clear-save-on" : "clear-save-off");
   }
@@ -552,6 +556,16 @@ TEST_CASE("ending leaves the game loop and returns to title after staff roll",
   CHECK(host.calls == Calls{"load-ending-0", "staff-roll", "hide",
                             "stop-motors", "refresh-input", "shutdown-audio",
                             "clear-save-on", "jump-title"});
+}
+
+TEST_CASE("a refused clear returns to title without the clear save",
+          "[session]") {
+  RecordingLifecycleHost host;
+  host.clear_committed = false;
+  VS::Boot::RunEndingMode(host, host);
+  CHECK(host.calls == Calls{"load-ending-0", "staff-roll", "hide",
+                            "stop-motors", "refresh-input", "shutdown-audio",
+                            "clear-save-off", "jump-title"});
 }
 
 TEST_CASE("platform initialization enables reset after services start",
