@@ -1644,7 +1644,7 @@ EFFECT/PLG307.BIN,0,placeholder,n/a,n/a,n/a,n/a,skipped,zero-byte placeholder
 EFFECT/PLG308.BIN,0,placeholder,n/a,n/a,n/a,n/a,skipped,zero-byte placeholder
 EFFECT/PLG309.BIN,0,placeholder,n/a,n/a,n/a,n/a,skipped,zero-byte placeholder
 EFFECT/PLG310.BIN,0,placeholder,n/a,n/a,n/a,n/a,skipped,zero-byte placeholder
-ENDING/ENDING.PRG,473628,program overlay data,,,,pending,unconverted,"partial catalog.ending.results (ending-results-csv; G00804-G00817 at 0x72FD4, 916 source bytes; 69 regions, 16 ranks and 15 colors; the countable rooms (BATTLE.PRG's G00038), region pages and CLUTs, label bytes, tint pads and twenty zero score words preserved offline only); converts under #500, #502"
+ENDING/ENDING.PRG,473628,program overlay data,,,,pending,unconverted,"partial catalog.ending.credits-timeline (credits-timeline-json; G00787 at 0x5BFC, 7040 source bytes, and G00803 at 0x72FB4, 32 source bytes; 935 timeline events with 300 credit lines and 16 starting hold times; the padding after the script's end code preserved offline only); partial catalog.ending.results (ending-results-csv; G00804-G00817 at 0x72FD4, 916 source bytes; 69 regions, 16 ranks and 15 colors; the countable rooms (BATTLE.PRG's G00038), region pages and CLUTs, label bytes, tint pads and twenty zero score words preserved offline only); converts under #500, #502"
 ENDING/ENDING.XA,68124672,XA audio stream,Content::SelectXaAudioSectors + FFmpeg adpcm_xa,xa-flac,audio/streams/xa/ENDING/ENDING.XA.flac,pass,converted,audio.xa.ending; extracted in stream form
 ENDING/ILLUST06.BIN,45192,ending illustration,,,,pending,unconverted,converts under #498
 ENDING/ILLUST07.BIN,54304,ending illustration,,,,pending,unconverted,converts under #498

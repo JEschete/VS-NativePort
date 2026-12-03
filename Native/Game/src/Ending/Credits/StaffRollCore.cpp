@@ -222,21 +222,6 @@ constexpr DisplaySettings kStaffRollDisplay{
 };
 constexpr std::uint16_t kDrawTexturePage = 0x20;
 
-constexpr std::uint8_t kOpWait = 1;
-constexpr std::uint8_t kOpText = 2;
-constexpr std::uint8_t kOpIllustration = 3;
-constexpr std::uint8_t kOpSpecial = 4;
-constexpr std::uint8_t kOpFadeIn = 5;
-constexpr std::uint8_t kOpFadeOut = 6;
-constexpr std::uint8_t kOpFreezeScroll = 7;
-constexpr std::uint8_t kOpHoldFrames = 8;
-constexpr std::uint8_t kOpEnd = 0xFF;
-constexpr std::uint8_t kSpecialCopyright = 0;
-constexpr std::uint8_t kSpecialTitleLogo = 1;
-constexpr std::uint8_t kSpecialFin = 2;
-constexpr std::uint8_t kSpecialRipple = 3;
-constexpr std::size_t kHoldOperandBytes = 4;
-constexpr int kHoldFramesBias = 160;
 constexpr int kByteShift = 8;
 
 constexpr std::uint8_t kBackreferenceFlag = 0x80;
@@ -344,7 +329,7 @@ std::span<const std::uint8_t> TextCharacters(
     std::span<const std::uint8_t> text) {
   if (text.empty()) {
     VS::Core::LogWarn("ending",
-                      "Credits text refused: it starts past the script");
+                      "Credits text refused: the timeline holds no line");
     return {};
   }
   const std::size_t length = text.front();
@@ -352,7 +337,7 @@ std::span<const std::uint8_t> TextCharacters(
   if (length > available) {
     VS::Core::LogWarn(
         "ending",
-        "Credits text of {} characters runs past the script; using {}", length,
+        "Credits text of {} characters runs past its line; using {}", length,
         available);
     return text.subspan(1, available);
   }
@@ -370,10 +355,17 @@ std::optional<int> GlyphWidth(std::span<const std::uint8_t> glyph_widths,
   return glyph_widths[glyph];
 }
 
+// The element's line as MeasureTextWidth and DrawTextLine read it: its length
+// byte, then its codes. Empty when the timeline holds no line there.
 std::span<const std::uint8_t> ElementText(
-    const Element& element, std::span<const std::uint8_t> script) {
-  if (element.text_offset >= script.size()) return {};
-  return script.subspan(element.text_offset);
+    const Element& element, const Content::CreditsTimeline* timeline,
+    Content::CreditsTextBytes& bytes) {
+  if (timeline == nullptr || element.text_event >= timeline->events.size()) {
+    return {};
+  }
+  const Content::CreditsEvent& event = timeline->events[element.text_event];
+  if (event.kind != Content::CreditsEventKind::kText) return {};
+  return Content::EncodeCreditsText(event.line, bytes);
 }
 
 void DrawUnderline(std::uint16_t width, std::int16_t y, std::uint8_t brightness,
@@ -523,82 +515,68 @@ void DrawElement(Element& element, State& state, StaffRollHost& host) {
   }
 }
 
-bool ScriptHolds(State& state, std::span<const std::uint8_t> script,
-                 std::size_t at, std::size_t count) {
-  if (at <= script.size() && script.size() - at >= count) return true;
-  VS::Core::LogWarn(
-      "ending",
-      "Credits script read refused: {} bytes at {} pass its {} bytes; "
-      "ending the staff roll",
-      count, at, script.size());
-  state.has_finished = true;
-  return false;
-}
-
-void StartSpecialElement(State& state, std::uint8_t special) {
-  if (special == kSpecialCopyright) {
+void StartSpecialElement(State& state, Content::CreditsEventKind kind) {
+  if (kind == Content::CreditsEventKind::kCopyright) {
     AddElement(state, ElementKind::kScrollingCopyright);
-  } else if (special == kSpecialTitleLogo) {
+  } else if (kind == Content::CreditsEventKind::kTitleLogo) {
     AddElement(state, ElementKind::kScrollingTitleLogo);
-  } else if (special == kSpecialFin) {
+  } else if (kind == Content::CreditsEventKind::kFinCaption) {
     AddElement(state, ElementKind::kFinCaption);
-  } else if (special == kSpecialRipple) {
+  } else if (kind == Content::CreditsEventKind::kRipple) {
     AddElement(state, ElementKind::kPhantomPainRipple);
   }
 }
 
-void SetHoldFrames(State& state, std::span<const std::uint8_t> operands) {
-  const std::size_t index = operands[1];
-  const int frames =
-      operands[2] + (operands[3] << kByteShift) - kHoldFramesBias;
-  if (index >= state.illustration.hold_frames.size()) {
+void SetHoldFrames(State& state, const Content::CreditsEvent& event) {
+  auto& hold_frames = state.illustration.hold_frames;
+  if (event.illustration >= hold_frames.size()) {
     VS::Core::LogWarn(
         "ending",
-        "Credits hold time refused: illustration {} is past the {} "
-        "timers",
-        index, state.illustration.hold_frames.size());
+        "Credits hold time refused: illustration {} is past the {} timers",
+        event.illustration, hold_frames.size());
     return;
   }
-  state.illustration.hold_frames[index] = static_cast<std::uint16_t>(frames);
+  hold_frames[event.illustration] = static_cast<std::uint16_t>(event.frames);
 }
 
-// One script opcode at the cursor; false when the script yields the frame.
-bool ExecuteOpcode(State& state, std::span<const std::uint8_t> script) {
-  const std::size_t at = state.script_cursor;
-  if (!ScriptHolds(state, script, at, 1)) return false;
-  const std::uint8_t opcode = script[at];
-  switch (opcode) {
-    case kOpWait:
-      if (!ScriptHolds(state, script, at, 2)) return false;
-      state.script_cursor = at + 2;
-      state.script_delay_frames = script[at + 1] * 2;
+// One timeline event at the cursor; false when it yields the frame.
+bool ExecuteEvent(State& state, const Content::CreditsTimeline& timeline) {
+  using Content::CreditsEventKind;
+  const std::size_t at = state.event_cursor;
+  if (at >= timeline.events.size()) {
+    VS::Core::LogWarn("ending",
+                      "Credits timeline refused: it has {} events and no end "
+                      "event; ending the staff roll",
+                      timeline.events.size());
+    state.has_finished = true;
+    return false;
+  }
+  const Content::CreditsEvent& event = timeline.events[at];
+  state.event_cursor = at + 1;
+  switch (event.kind) {
+    case CreditsEventKind::kWait:
+      state.event_delay_frames = static_cast<std::int32_t>(event.frames);
       return false;
-    case kOpText: {
-      state.script_cursor = at + 1;
-      if (!ScriptHolds(state, script, at, 2)) return false;
+    case CreditsEventKind::kText:
       if (Element* element = AddElement(state, ElementKind::kScrollingText)) {
-        element->text_offset = at + 1;
+        element->text_event = at;
       }
-      state.script_cursor += static_cast<std::size_t>(script[at + 1]) + 1;
       return true;
-    }
-    case kOpIllustration:
-      state.script_cursor = at + 1;
+    case CreditsEventKind::kIllustrations:
       if (Element* element = AddElement(state, ElementKind::kIllustration)) {
         element->illustration_index = 0;
       }
       return true;
-    case kOpSpecial:
-      if (!ScriptHolds(state, script, at, 2)) return false;
-      state.script_cursor = at + 2;
-      StartSpecialElement(state, script[at + 1]);
+    case CreditsEventKind::kCopyright:
+    case CreditsEventKind::kTitleLogo:
+    case CreditsEventKind::kFinCaption:
+    case CreditsEventKind::kRipple:
+      StartSpecialElement(state, event.kind);
       return true;
-    case kOpFadeIn:
-      state.script_cursor = at + 1;
+    case CreditsEventKind::kFadeIn:
       ReserveMainElement(state, ElementKind::kFadeInBackground);
       return true;
-    case kOpFadeOut:
-      state.script_cursor = at + 1;
+    case CreditsEventKind::kFadeOut:
       if (Element* element =
               ReserveMainElement(state, ElementKind::kFadeOutBackground)) {
         element->width = 0;
@@ -607,21 +585,17 @@ bool ExecuteOpcode(State& state, std::span<const std::uint8_t> script) {
             "ending", "Credits fade-out refused: the main element is in use");
       }
       return true;
-    case kOpFreezeScroll:
-      state.script_cursor = at + 1;
+    case CreditsEventKind::kFreezeScroll:
       state.scroll_speed_fixed8 = 0;
       return true;
-    case kOpHoldFrames:
-      if (!ScriptHolds(state, script, at, kHoldOperandBytes)) return false;
-      SetHoldFrames(state, script.subspan(at, kHoldOperandBytes));
-      state.script_cursor = at + kHoldOperandBytes;
+    case CreditsEventKind::kHold:
+      SetHoldFrames(state, event);
       return true;
-    case kOpEnd:
+    case CreditsEventKind::kEnd:
       state.has_finished = true;
       return false;
-    default:
-      return false;
   }
+  return false;
 }
 
 enum class DecodeResult : std::uint8_t { kContinue, kComplete, kRefused };
@@ -1038,7 +1012,8 @@ std::int16_t MeasureTextWidth(std::span<const std::uint8_t> text,
 // _renderText)
 void DrawScrollingText(Element& element, const State& state,
                        StaffRollHost& host) {
-  const auto text = ElementText(element, host.Script());
+  Content::CreditsTextBytes bytes{};
+  const auto text = ElementText(element, host.Timeline(), bytes);
   const auto glyph_widths = host.GlyphWidths();
   if (element.phase == kPhaseStart) {
     const auto width =
@@ -1154,9 +1129,10 @@ void FadeOutForSkip(Element& element, State& state, DisplayHost& host) {
 }
 
 namespace {
-// The staff roll alone: the art and illustrations, the scrolling frames and
-// the music.
-void PlayStaffRoll(State& state, StaffRollHost& host) {
+// The staff roll alone: the art and illustrations, the scrolling frames of
+// `timeline` and the music.
+void PlayStaffRoll(State& state, const Content::CreditsTimeline& timeline,
+                   StaffRollHost& host) {
   host.SetGeometryOffset(kGeometryCenterX, kGeometryCenterY);
   host.SetProjectionDistance(kProjectionDistance);
   host.ApplyDrawEnvironment(0, ConfigureDrawEnvironment());
@@ -1179,10 +1155,11 @@ void PlayStaffRoll(State& state, StaffRollHost& host) {
   ResetElements(state);
   AddElement(state, ElementKind::kBackground);
   host.SetDisplayEnabled(true);
-  state.script_cursor = 0;
+  state.event_cursor = 0;
   state.scroll_speed_fixed8 = kScrollSpeedFixed8;
   state.has_finished = false;
-  state.script_delay_frames = 0;
+  state.event_delay_frames = 0;
+  state.illustration.hold_frames = timeline.hold_frames;
   state.elapsed_frames = 0;
   state.is_background_fading = true;
   StartMusic(host);
@@ -1200,8 +1177,12 @@ void PlayStaffRoll(State& state, StaffRollHost& host) {
 // decomp: ENDING.PRG vs_ending_exec (src/ENDING/ENDING.PRG/D4.c:999)
 bool RunStaffRoll(State& state, StaffRollHost& host) {
   AllocateRenderBuffers(host);
-  if (host.PrepareEmbeddedArt()) {
-    PlayStaffRoll(state, host);
+  const Content::CreditsTimeline* timeline = host.Timeline();
+  if (timeline == nullptr) {
+    VS::Core::LogWarn("ending",
+                      "Staff roll skipped: no credits timeline is loaded");
+  } else if (host.PrepareEmbeddedArt()) {
+    PlayStaffRoll(state, *timeline, host);
   } else {
     VS::Core::LogWarn(
         "ending", "Staff roll skipped: the embedded art could not be prepared");
@@ -1309,12 +1290,19 @@ Element* ReserveMainElement(State& state, ElementKind kind) {
 // decomp: ENDING.PRG parseCreditsScript (src/ENDING/ENDING.PRG/D4.c:1207; was
 // _parseCreditsScript)
 void ExecuteScript(State& state, StaffRollHost& host) {
-  if (state.script_delay_frames != 0) {
-    --state.script_delay_frames;
+  if (state.event_delay_frames != 0) {
+    --state.event_delay_frames;
     return;
   }
-  const auto script = host.Script();
-  while (ExecuteOpcode(state, script)) {
+  const Content::CreditsTimeline* timeline = host.Timeline();
+  if (timeline == nullptr) {
+    VS::Core::LogWarn("ending",
+                      "Credits timeline refused: none is loaded; ending the "
+                      "staff roll");
+    state.has_finished = true;
+    return;
+  }
+  while (ExecuteEvent(state, *timeline)) {
   }
 }
 

@@ -6,13 +6,14 @@
 #include <cstdint>
 #include <span>
 
+#include "Content/CreditsTimeline.hpp"
 #include "Ending/DisplayHost.hpp"
 
-// ENDING.PRG's staff roll: the scripted credits, the element renderers that
-// scroll its text and fade its illustrations, the illustration decoder and the
-// frame loop. The script, glyph widths, illustration hold times and the
-// illustration images stay module or disc data; the host lends them as spans
-// (EndingLive.cpp reads them from the module image).
+// ENDING.PRG's staff roll: the credits timeline's events, the element
+// renderers that scroll its text and fade its illustrations, the illustration
+// decoder and the frame loop. The host lends the credits timeline (authored
+// data, Content/CreditsTimeline.hpp); the glyph widths and the illustration
+// images stay module or disc data the host lends as spans (EndingLive.cpp).
 namespace VS::Ending::Credits {
 inline constexpr std::size_t kElementCount = 32;
 inline constexpr std::size_t kIllustrationCount = 16;
@@ -53,8 +54,8 @@ struct Element {
   std::uint16_t width = 0;
   std::int32_t x_fixed8 = 0;
   std::int32_t y_fixed8 = 0;
-  // Script offset of the text's length byte.
-  std::size_t text_offset = 0;
+  // The timeline event that holds the element's text line.
+  std::size_t text_event = 0;
 };
 
 struct RippleState {
@@ -87,8 +88,9 @@ struct State {
   bool is_background_fading = false;
   bool was_skip_requested = false;
   std::int32_t elapsed_frames = 0;
-  std::int32_t script_delay_frames = 0;
-  std::size_t script_cursor = 0;
+  // Frames the timeline still waits, and its next event.
+  std::int32_t event_delay_frames = 0;
+  std::size_t event_cursor = 0;
   std::int16_t scroll_speed_fixed8 = 0;
   std::uint16_t background_brightness = 0;
   RippleState ripple{};
@@ -139,7 +141,8 @@ class StaffRollHost : public DisplayHost {
   // A compressed illustration; empty when it is not loaded.
   [[nodiscard]] virtual std::span<const std::byte> IllustrationResource(
       std::size_t resource) = 0;
-  [[nodiscard]] virtual std::span<const std::uint8_t> Script() = 0;
+  // The credits timeline; null when none is loaded.
+  [[nodiscard]] virtual const Content::CreditsTimeline* Timeline() = 0;
   [[nodiscard]] virtual std::span<const std::uint8_t> GlyphWidths() = 0;
   // Commits the clear; false when it was refused and nothing was written.
   [[nodiscard]] virtual bool UpdateClearProgress() = 0;
@@ -170,9 +173,10 @@ void DrawBackground(const State& state, DisplayHost& host);
 void FadeInBackground(Element& element, State& state);
 void FadeOutBackground(Element& element, State& state);
 void FadeOutForSkip(Element& element, State& state, DisplayHost& host);
-// Plays the staff roll, then commits the clear and shows its results; false
-// when the commit was refused. Art that cannot be prepared skips the roll but
-// not the clear.
+// Plays the staff roll from the host's timeline, starting each illustration's
+// hold time from it, then commits the clear and shows its results; false when
+// the commit was refused. A missing timeline or art that cannot be prepared
+// skips the roll but not the clear.
 [[nodiscard]] bool RunStaffRoll(State& state, StaffRollHost& host);
 [[nodiscard]] DrawEnvironment ConfigureDrawEnvironment();
 void RunFrames(State& state, StaffRollHost& host);
@@ -186,6 +190,7 @@ int DrawElements(State& state, StaffRollHost& host);
 Element* AddElement(State& state, ElementKind kind);
 // The main slot set to start `kind`; null while it is in use.
 Element* ReserveMainElement(State& state, ElementKind kind);
+// Runs the timeline's events until one yields the frame.
 void ExecuteScript(State& state, StaffRollHost& host);
 void QueueIllustrationDecode(DecoderState& decoder, std::size_t resource);
 // Decodes until the frame's time budget runs out; true when the image is

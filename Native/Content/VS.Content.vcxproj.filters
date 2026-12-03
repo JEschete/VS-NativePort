@@ -87,6 +87,9 @@
     <ClCompile Include="src\ConvertedZones.cpp">
       <Filter>src</Filter>
     </ClCompile>
+    <ClCompile Include="src\CreditsTimeline.cpp">
+      <Filter>src</Filter>
+    </ClCompile>
     <ClCompile Include="src\DataStore.cpp">
       <Filter>src</Filter>
     </ClCompile>
@@ -280,6 +283,9 @@
       <Filter>include\Content</Filter>
     </ClInclude>
     <ClInclude Include="include\Content\ConvertedZones.hpp">
+      <Filter>include\Content</Filter>
+    </ClInclude>
+    <ClInclude Include="include\Content\CreditsTimeline.hpp">
       <Filter>include\Content</Filter>
     </ClInclude>
     <ClInclude Include="include\Content\DataAccess.hpp">
