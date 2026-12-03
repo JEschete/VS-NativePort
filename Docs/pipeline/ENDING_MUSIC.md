@@ -34,8 +34,9 @@ Limits:
 
 - The drive record still carries a start sector internally, because event scripts start XA streams by sector and
   resume offset (#202). They can move to `LiveBeginXaTrack` once a typed start position replaces the sector offset.
-- `RequestXaStreamStop` acts only on a streaming drive. A skip before the drive leaves its read-init state would
-  leave the music to start afterwards; no test or replay reaches that timing.
+- `RequestXaStreamStop` acts only on a streaming drive. The roll cannot ask earlier: each frame's clock tick
+  (`UpdateLivePlayTimeAndLoading`) serves the drive's commands, so the drive streams from the roll's first frame, and
+  a Start skip ends the roll only after its 128-frame fade (the `[ending-music]` skip test counts 129 frames).
 
 Tests are tagged `[ending-music]`, with the credits tests in `[ending-results-credits]` and the drive tests in
 `[audio-music-streams]`.

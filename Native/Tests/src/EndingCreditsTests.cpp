@@ -1223,7 +1223,11 @@ TEST_CASE(
   CHECK(Credits::RunStaffRoll(state, host));
   CHECK(state.was_skip_requested);
   CHECK(state.has_finished);
-  CHECK(state.elapsed_frames < 255 * 2);
+  // The skip fade ends the roll on its 128th frame, after the button's frame.
+  // Every frame's clock tick serves the disc commands, so the XA drive has
+  // left its read-init state long before the stop below.
+  CHECK(state.elapsed_frames == 129);
+  CHECK(host.advanced_frames == 129);
   CHECK(std::ranges::count(host.calls, "music audio.xa.ending 32767") == 1);
   const auto music = std::ranges::find(host.calls, "music audio.xa.ending 32767");
   const auto stop = std::ranges::find(music, host.calls.end(), "stop music");
