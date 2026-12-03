@@ -1,16 +1,11 @@
 #pragma once
 // ENDING.PRG's results tables from the module image (the countable rooms, the
-// atlas regions, the rank labels and thresholds) and the results screen's
-// disc read.
+// atlas regions, the rank labels and thresholds).
 #include <cstddef>
 #include <cstdint>
 
 #include "Ending/ClearResultsCore.hpp"
 #include "Render/Images.hpp"
-
-namespace VS::Content {
-struct DiscQueueSlot;
-}  // namespace VS::Content
 
 namespace VS::Ending {
 inline constexpr std::size_t kResultAtlasRegions = 69;
@@ -30,8 +25,4 @@ extern RankLabel rankLabelRegionIds[kRankLabelEntries];
 extern std::int16_t rankTitleThresholds[kRankCount];
 // decomp: rankScores (rankScores@ENDING/ENDING.PRG)
 extern std::uint32_t rankScoreThresholds[kRankScoreThresholds];
-// decomp: cdSlot (cdSlot@ENDING/ENDING.PRG)
-extern VS::Content::DiscQueueSlot* resultsDiscReadSlot;
-// decomp: timData (timData@ENDING/ENDING.PRG)
-extern void* resultsTimBuffer;
 }  // namespace VS::Ending

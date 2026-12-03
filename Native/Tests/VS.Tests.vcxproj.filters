@@ -1686,6 +1686,9 @@
     <ClCompile Include="..\Tools\Extract\src\ConverterBatch.cpp">
       <Filter>..\Tools\Extract\src</Filter>
     </ClCompile>
+    <ClCompile Include="..\Tools\Extract\src\DisConversion.cpp">
+      <Filter>..\Tools\Extract\src</Filter>
+    </ClCompile>
     <ClCompile Include="..\Tools\Extract\src\EffectTextureConversion.cpp">
       <Filter>..\Tools\Extract\src</Filter>
     </ClCompile>

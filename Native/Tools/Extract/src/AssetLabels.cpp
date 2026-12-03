@@ -27,6 +27,7 @@
 #include "Content/DataStore.hpp"
 #include "Content/GameTextCodec.hpp"
 #include "Content/JsonText.hpp"
+#include "Content/ResultImages.hpp"
 #include "Content/WorkshopRecipes.hpp"
 #include "Content/ZoneTables.hpp"
 #include "Core/Arena.hpp"
@@ -679,6 +680,12 @@ std::string FileLabel(const LabelIndex& names, std::string_view file,
                              ? "Background image: "
                              : "Background layout: ") +
              std::string(background->display_name);
+    }
+  }
+  if (file.ends_with(".image.json")) {
+    if (const auto* results =
+            Content::ResultsImageById(StringMember(document, "id"))) {
+      return results->display_name;
     }
   }
   const auto found = names.files.find(file);

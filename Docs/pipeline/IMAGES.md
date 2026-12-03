@@ -20,7 +20,8 @@ lights, and the only change to the texture while it is shown is the event script
 TIMs inside other files: the shared strict decoder finds TIMs at 4-byte-aligned offsets in the first texture table
 of `MAP\*.ZND` zones (texture pages and the CLUT rows the zone copies into the room palette, all 16-bit words), in
 `SMALL\*.DIS` (4-bit with 16 palettes, and direct-colour 320 × 224 end screens) and in `ENDING\ENDING.PRG` (4- and
-8-bit). Each container's converter adopts its TIMs: zones (§6.9, #517), DIS (#211), the ending program (#498).
+8-bit). Each container's converter adopts its TIMs: zones (§6.9, #517), the clear results' DIS files (below, #62),
+the other DIS files (#211) and the ending program (#498).
 `MENU\*.BIN`, `SYSTEM.DAT` and `TITLE.PRG` hold no raw TIMs, and `ENDING\ILLUST06-16.BIN` are compressed (#498).
 
 **Effect FBC palettes (#215):** `VS.Extract images` reads each raw FBC as rows of 256 little-endian 16-bit colour
@@ -80,6 +81,19 @@ through a CLUT row its effect's FBC does not hold is a conversion error.
   dependency has changed. The loader still allocates the 32 KB buffer the original read each page into, so the high
   heap sees the same allocations. A page loads in one poll; neither this nor the old disc queue matches the
   original's CD read time.
+
+**Clear results images (#62):** converter `dis-png` (`Extract/DisConversion.hpp`) writes the 19 TIMs of
+`SMALL\END.DIS` and `SMALL\ENDSCR00-15.DIS` as `textures\results\<stem>.png` + `.image.json`, with the IDs and display
+names of `Content/ResultImages.hpp`: `image.results.labels`, `image.results.rank-titles-1` and `-2` (END.DIS's three
+4-bit 256 × 256 atlas pages, 16 palette rows each) and `image.results.rank-screen-00` to `-15` (each rank's 16-bit
+320 × 224 background). A file must hold exactly the TIMs the registry names, back to back with nothing after them, and
+its images must rebuild every source byte. Any other layout, a 24-bit TIM, a file listed in packed form or a
+`SMALL\END*.DIS` file the registry does not name is a conversion error, and `DataStore::RequireConversions` refuses to
+start when a file lacks one of its images or its hash is stale. The results load each image by ID through the
+manifest (`ResultsHost::LoadResultsImage`) and never read the DIS files. They upload the same VRAM words as the disc
+build: each page's first 255 rows at (832 + 64 × page, 256), page 0's first 128 colours with the first two cleared at
+(768, 511), and the rank screen at (0, 256). Every load completes in its frame, so the original's CD read time is not
+emulated.
 
 Image rules for every converter:
 

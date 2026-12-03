@@ -2,8 +2,9 @@
 // Live binding for ENDING.PRG's staff roll (Credits/StaffRollCore.cpp) and
 // clear results (ClearResultsCore.cpp): the frame's primitive buffer and
 // ordering tables, the display environments, the GTE projection, the XA
-// stream, the disc reads into the high end of the game heap, the progress
-// records a clear commits and the module image's tables. A clear is resolved
+// stream, the credits' disc reads into the high end of the game heap, the
+// results' converted images, the progress records a clear commits and the
+// module image's tables. A clear is resolved
 // from a snapshot of the game's records and written back by ApplyClear alone;
 // the run's progress is published to liveRun at every frame yield, where the
 // session and test harnesses read it (LiveEndingInspection).
@@ -14,9 +15,14 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <functional>
 #include <iterator>
+#include <map>
 #include <optional>
 #include <span>
+#include <string>
+#include <string_view>
+#include <utility>
 
 #include "Audio/SfxLive.hpp"
 #include "Audio/StreamLive.hpp"
@@ -24,8 +30,11 @@
 #include "Battle/ActionTable.hpp"
 #include "Boot/SessionLive.hpp"
 #include "Content/CdDriveLive.hpp"
+#include "Content/ConvertedImages.hpp"
+#include "Content/DataStore.hpp"
 #include "Content/DiscLayout.hpp"
 #include "Content/DiscQueue.hpp"
+#include "Content/NativeImage.hpp"
 #include "Core/Log.hpp"
 #include "Core/Math/MatrixLive.hpp"
 #include "Core/Memory/HeapLive.hpp"
@@ -126,26 +135,6 @@ static_assert(offsetof(VS::State::StateFlags, text_box_selection) ==
 
 // The last ending run's progress (LiveEndingInspection).
 EndingInspection liveRun;
-
-constexpr std::array<VS::Content::DiscFile, kResultsFileCount> kResultsFiles{{
-    LocateAs<VS::Content::DiscFile>("SMALL/END.DIS"),
-    LocateAs<VS::Content::DiscFile>("SMALL/ENDSCR00.DIS"),
-    LocateAs<VS::Content::DiscFile>("SMALL/ENDSCR01.DIS"),
-    LocateAs<VS::Content::DiscFile>("SMALL/ENDSCR02.DIS"),
-    LocateAs<VS::Content::DiscFile>("SMALL/ENDSCR03.DIS"),
-    LocateAs<VS::Content::DiscFile>("SMALL/ENDSCR04.DIS"),
-    LocateAs<VS::Content::DiscFile>("SMALL/ENDSCR05.DIS"),
-    LocateAs<VS::Content::DiscFile>("SMALL/ENDSCR06.DIS"),
-    LocateAs<VS::Content::DiscFile>("SMALL/ENDSCR07.DIS"),
-    LocateAs<VS::Content::DiscFile>("SMALL/ENDSCR08.DIS"),
-    LocateAs<VS::Content::DiscFile>("SMALL/ENDSCR09.DIS"),
-    LocateAs<VS::Content::DiscFile>("SMALL/ENDSCR10.DIS"),
-    LocateAs<VS::Content::DiscFile>("SMALL/ENDSCR11.DIS"),
-    LocateAs<VS::Content::DiscFile>("SMALL/ENDSCR12.DIS"),
-    LocateAs<VS::Content::DiscFile>("SMALL/ENDSCR13.DIS"),
-    LocateAs<VS::Content::DiscFile>("SMALL/ENDSCR14.DIS"),
-    LocateAs<VS::Content::DiscFile>("SMALL/ENDSCR15.DIS"),
-}};
 
 std::size_t BufferIndex(int buffer) {
   return static_cast<std::size_t>(buffer & 1);
@@ -681,37 +670,37 @@ class LiveResultsHost final : public LiveDisplay<ResultsHost> {
   }
   void StopSound(int sound) override { Audio::LiveStopSfx(kSoundGroup, sound); }
 
-  void BeginResultsRead(std::size_t file) override {
-    if (file >= kResultsFiles.size()) {
-      VS::Core::LogWarn(kChannel, "Results file {} refused: there are {}", file,
-                        kResultsFiles.size());
+  // Loads from the open data store's converted images (dis-png); the disc
+  // read's latency is not emulated, so each load completes in its frame.
+  void LoadResultsImage(std::string_view id) override {
+    const auto* store = VS::Content::DataStore::Get();
+    const auto* manifest = store != nullptr ? store->Conversions() : nullptr;
+    if (manifest == nullptr) {
+      VS::Core::LogWarn(kChannel,
+                        "Results image {} refused: no extracted-data store "
+                        "with converted images is open",
+                        id);
       return;
     }
-    VS::Ending::resultsTimBuffer = read_.Begin(kResultsFiles[file], false);
-    VS::Ending::resultsDiscReadSlot = read_.Slot();
-  }
-  [[nodiscard]] bool IsResultsReadComplete() override {
-    return read_.IsComplete();
-  }
-  [[nodiscard]] std::span<const std::byte> ResultsData() override {
-    if (!read_.IsLoaded() || VS::Ending::resultsTimBuffer == nullptr) return {};
-    return {static_cast<const std::byte*>(VS::Ending::resultsTimBuffer),
-            read_.Size()};
-  }
-  void EndResultsRead() override {
-    read_.End();
-    VS::Ending::resultsDiscReadSlot = nullptr;
-  }
-  void FreeResultsData() override {
-    if (VS::Ending::resultsTimBuffer != nullptr) {
-      Core::Memory::FreeLiveFromHighEnd(VS::Ending::resultsTimBuffer);
+    auto document =
+        VS::Content::LoadConvertedImageById(store->Root(), *manifest, id);
+    if (!document) {
+      VS::Core::LogWarn(kChannel, "Results image {} refused: {}", id,
+                        document.error());
+      return;
     }
-    VS::Ending::resultsTimBuffer = nullptr;
+    images_.insert_or_assign(std::string(id), std::move(document->image));
   }
+  [[nodiscard]] const VS::Content::NativeImage* ResultsImage(
+      std::string_view id) const override {
+    const auto found = images_.find(id);
+    return found != images_.end() ? &found->second : nullptr;
+  }
+  void ReleaseResultsImages() override { images_.clear(); }
 
  private:
   const ResultsState& state_;
-  LiveDiscRead read_;
+  std::map<std::string, VS::Content::NativeImage, std::less<>> images_;
 };
 
 void RunLiveClearResults(const ClearResults& results) {

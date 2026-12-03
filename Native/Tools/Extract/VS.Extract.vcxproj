@@ -57,6 +57,7 @@
     <ClCompile Include="src\BestiaryConversion.cpp" />
     <ClCompile Include="src\ConversionManifestWriter.cpp" />
     <ClCompile Include="src\ConverterBatch.cpp" />
+    <ClCompile Include="src\DisConversion.cpp" />
     <ClCompile Include="src\EffectTextureConversion.cpp" />
     <ClCompile Include="src\EsqConversion.cpp" />
     <ClCompile Include="src\EtmConversion.cpp" />
@@ -91,6 +92,7 @@
     <ClInclude Include="include\Extract\BestiaryConversion.hpp" />
     <ClInclude Include="include\Extract\ConversionManifestWriter.hpp" />
     <ClInclude Include="include\Extract\ConverterBatch.hpp" />
+    <ClInclude Include="include\Extract\DisConversion.hpp" />
     <ClInclude Include="include\Extract\EffectTextureConversion.hpp" />
     <ClInclude Include="include\Extract\EsqConversion.hpp" />
     <ClInclude Include="include\Extract\EtmConversion.hpp" />

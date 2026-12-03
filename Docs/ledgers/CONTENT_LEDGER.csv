@@ -4977,23 +4977,23 @@ SE/SEP00099.DAT,1,placeholder,n/a,n/a,n/a,n/a,skipped,one-byte zero placeholder
 SLUS_010.40,337920,main executable data,,,,pending,unconverted,"partial catalog.battle.actions (action-csv; G01904 at 0x3C1DC, 13312 source bytes; 256 actions and up to two hits each; unread flag bits, the reserved word and name tails preserved offline only); partial catalog.battle.learning (learning-csv; G01916 at 0x405E4, 80 requirement bytes; G01917 at 0x4065C, 44 requirement bytes; adjacent 40 unused action-ID bytes and 256 actorExtraShp bytes preserved offline only); partial catalog.battle.status (status-csv; G01906 at 0x3F6CC, 512 source bytes; 32 rules and six shared timing roles; all original timing words preserved offline only); partial catalog.items.materials (material-csv; G01905 at 0x3F5DC, 240 bytes); converts under #499, #500, #502"
 SMALL/ATTACK.DIS,66624,presentation images,,,,pending,unconverted,converts under #211
 SMALL/DUMMY.ARM,1164,area map,,,,pending,unconverted,converts under #201
-SMALL/END.DIS,99936,presentation images,,,,pending,unconverted,converts under #211
-SMALL/ENDSCR00.DIS,143380,presentation images,,,,pending,unconverted,converts under #211
-SMALL/ENDSCR01.DIS,143380,presentation images,,,,pending,unconverted,converts under #211
-SMALL/ENDSCR02.DIS,143380,presentation images,,,,pending,unconverted,converts under #211
-SMALL/ENDSCR03.DIS,143380,presentation images,,,,pending,unconverted,converts under #211
-SMALL/ENDSCR04.DIS,143380,presentation images,,,,pending,unconverted,converts under #211
-SMALL/ENDSCR05.DIS,143380,presentation images,,,,pending,unconverted,converts under #211
-SMALL/ENDSCR06.DIS,143380,presentation images,,,,pending,unconverted,converts under #211
-SMALL/ENDSCR07.DIS,143380,presentation images,,,,pending,unconverted,converts under #211
-SMALL/ENDSCR08.DIS,143380,presentation images,,,,pending,unconverted,converts under #211
-SMALL/ENDSCR09.DIS,143380,presentation images,,,,pending,unconverted,converts under #211
-SMALL/ENDSCR10.DIS,143380,presentation images,,,,pending,unconverted,converts under #211
-SMALL/ENDSCR11.DIS,143380,presentation images,,,,pending,unconverted,converts under #211
-SMALL/ENDSCR12.DIS,143380,presentation images,,,,pending,unconverted,converts under #211
-SMALL/ENDSCR13.DIS,143380,presentation images,,,,pending,unconverted,converts under #211
-SMALL/ENDSCR14.DIS,143380,presentation images,,,,pending,unconverted,converts under #211
-SMALL/ENDSCR15.DIS,143380,presentation images,,,,pending,unconverted,converts under #211
+SMALL/END.DIS,99936,presentation images,Extract::ConvertDisFile,dis-png,textures/results/labels.png;textures/results/labels.image.json;textures/results/labels.palettes.png;textures/results/rank-titles-1.png;textures/results/rank-titles-1.image.json;textures/results/rank-titles-1.palettes.png;textures/results/rank-titles-2.png;textures/results/rank-titles-2.image.json;textures/results/rank-titles-2.palettes.png,pass,converted,image.results.rank-titles-2; image.results.rank-titles-1; image.results.labels
+SMALL/ENDSCR00.DIS,143380,presentation images,Extract::ConvertDisFile,dis-png,textures/results/rank-screen-00.png;textures/results/rank-screen-00.image.json,pass,converted,image.results.rank-screen-00
+SMALL/ENDSCR01.DIS,143380,presentation images,Extract::ConvertDisFile,dis-png,textures/results/rank-screen-01.png;textures/results/rank-screen-01.image.json,pass,converted,image.results.rank-screen-01
+SMALL/ENDSCR02.DIS,143380,presentation images,Extract::ConvertDisFile,dis-png,textures/results/rank-screen-02.png;textures/results/rank-screen-02.image.json,pass,converted,image.results.rank-screen-02
+SMALL/ENDSCR03.DIS,143380,presentation images,Extract::ConvertDisFile,dis-png,textures/results/rank-screen-03.png;textures/results/rank-screen-03.image.json,pass,converted,image.results.rank-screen-03
+SMALL/ENDSCR04.DIS,143380,presentation images,Extract::ConvertDisFile,dis-png,textures/results/rank-screen-04.png;textures/results/rank-screen-04.image.json,pass,converted,image.results.rank-screen-04
+SMALL/ENDSCR05.DIS,143380,presentation images,Extract::ConvertDisFile,dis-png,textures/results/rank-screen-05.png;textures/results/rank-screen-05.image.json,pass,converted,image.results.rank-screen-05
+SMALL/ENDSCR06.DIS,143380,presentation images,Extract::ConvertDisFile,dis-png,textures/results/rank-screen-06.png;textures/results/rank-screen-06.image.json,pass,converted,image.results.rank-screen-06
+SMALL/ENDSCR07.DIS,143380,presentation images,Extract::ConvertDisFile,dis-png,textures/results/rank-screen-07.png;textures/results/rank-screen-07.image.json,pass,converted,image.results.rank-screen-07
+SMALL/ENDSCR08.DIS,143380,presentation images,Extract::ConvertDisFile,dis-png,textures/results/rank-screen-08.png;textures/results/rank-screen-08.image.json,pass,converted,image.results.rank-screen-08
+SMALL/ENDSCR09.DIS,143380,presentation images,Extract::ConvertDisFile,dis-png,textures/results/rank-screen-09.png;textures/results/rank-screen-09.image.json,pass,converted,image.results.rank-screen-09
+SMALL/ENDSCR10.DIS,143380,presentation images,Extract::ConvertDisFile,dis-png,textures/results/rank-screen-10.png;textures/results/rank-screen-10.image.json,pass,converted,image.results.rank-screen-10
+SMALL/ENDSCR11.DIS,143380,presentation images,Extract::ConvertDisFile,dis-png,textures/results/rank-screen-11.png;textures/results/rank-screen-11.image.json,pass,converted,image.results.rank-screen-11
+SMALL/ENDSCR12.DIS,143380,presentation images,Extract::ConvertDisFile,dis-png,textures/results/rank-screen-12.png;textures/results/rank-screen-12.image.json,pass,converted,image.results.rank-screen-12
+SMALL/ENDSCR13.DIS,143380,presentation images,Extract::ConvertDisFile,dis-png,textures/results/rank-screen-13.png;textures/results/rank-screen-13.image.json,pass,converted,image.results.rank-screen-13
+SMALL/ENDSCR14.DIS,143380,presentation images,Extract::ConvertDisFile,dis-png,textures/results/rank-screen-14.png;textures/results/rank-screen-14.image.json,pass,converted,image.results.rank-screen-14
+SMALL/ENDSCR15.DIS,143380,presentation images,Extract::ConvertDisFile,dis-png,textures/results/rank-screen-15.png;textures/results/rank-screen-15.image.json,pass,converted,image.results.rank-screen-15
 SMALL/ESC.DIS,33312,presentation images,,,,pending,unconverted,converts under #211
 SMALL/HELP01.HF0,7588,help page,,,,pending,unconverted,converts under #212
 SMALL/HELP01.HF1,10632,help graphics,,,,pending,unconverted,converts under #213

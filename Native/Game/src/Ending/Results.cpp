@@ -23,9 +23,3 @@ std::int16_t VS::Ending::rankTitleThresholds[VS::Ending::kRankCount];
 // decomp: rankScores (rankScores@ENDING/ENDING.PRG)
 // contents: module image (ModuleData.cpp)
 std::uint32_t VS::Ending::rankScoreThresholds[VS::Ending::kRankScoreThresholds];
-
-// decomp: cdSlot (cdSlot@ENDING/ENDING.PRG)
-VS::Content::DiscQueueSlot* VS::Ending::resultsDiscReadSlot;
-
-// decomp: timData (timData@ENDING/ENDING.PRG)
-void* VS::Ending::resultsTimBuffer;

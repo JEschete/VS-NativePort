@@ -82,6 +82,7 @@ PROJECTS = [
                 r"Tools\Extract\src\AudioStreamAuthoring.cpp",
                 r"Tools\Extract\src\ConversionManifestWriter.cpp",
                 r"Tools\Extract\src\ConverterBatch.cpp",
+                r"Tools\Extract\src\DisConversion.cpp",
                 r"Tools\Extract\src\EffectTextureConversion.cpp",
                 r"Tools\Extract\src\EsqConversion.cpp",
                 r"Tools\Extract\src\EtmConversion.cpp",

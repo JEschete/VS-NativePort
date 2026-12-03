@@ -1,5 +1,5 @@
 // The tim-png and fbc-palette-png converters, and the batch that runs them with
-// fbt-texture-png (ImageConversion.hpp).
+// fbt-texture-png and dis-png (ImageConversion.hpp).
 #include "Extract/ImageConversion.hpp"
 
 #include <algorithm>
@@ -16,9 +16,11 @@
 #include "Content/BackgroundAssets.hpp"
 #include "Content/DataStore.hpp"
 #include "Content/JsonText.hpp"
+#include "Content/ResultImages.hpp"
 #include "Content/TimFile.hpp"
 #include "Extract/BackgroundAuthoring.hpp"
 #include "Extract/ConverterBatch.hpp"
+#include "Extract/DisConversion.hpp"
 #include "Extract/EffectTextureConversion.hpp"
 #include "Platform/Paths.hpp"
 
@@ -484,6 +486,59 @@ std::expected<ConverterBatch, std::string> ConvertFbcPalettes(
   return batch;
 }
 
+// Keeps every image of the DIS `source` when all of them are unchanged, else
+// converts the whole file.
+std::expected<void, std::string> RecordDisFile(
+    ConversionRun& run, ConverterBatch& batch,
+    const ConversionManifest& previous, const fs::path& root,
+    const SourceFile& source) {
+  std::vector<const ConversionOutput*> kept;
+  if (batch.reuse) {
+    for (const ConversionOutput& expected : DisOutputsOf(source)) {
+      const ConversionOutput* output = MatchingOutput(previous, root, expected);
+      if (output == nullptr) {
+        kept.clear();
+        break;
+      }
+      kept.push_back(output);
+    }
+  }
+  if (!kept.empty()) {
+    for (const ConversionOutput* output : kept) {
+      batch.outputs.push_back(*output);
+      ++run.report.unchanged;
+    }
+    return {};
+  }
+  auto images = ConvertDisFile(source);
+  if (!images) return std::unexpected(images.error());
+  for (ConvertedImage& image : *images) {
+    batch.outputs.push_back(image.output);
+    run.converted.push_back(std::move(image));
+  }
+  return {};
+}
+
+std::expected<ConverterBatch, std::string> ConvertDisFiles(
+    const fs::path& root, const ConversionManifest& previous,
+    const std::vector<DataStore::Entry>& entries, bool force,
+    ConversionRun& run) {
+  auto sources = PlanDisConversions(entries, [&root](std::string_view path) {
+    return ReadSource(root, path);
+  });
+  if (!sources) return std::unexpected(sources.error());
+  ConverterBatch batch =
+      StartBatch(previous, Content::kResultsImageConverterName,
+                 Content::kResultsImageConverterVersion, force);
+  for (const SourceFile& source : *sources) {
+    if (auto recorded = RecordDisFile(run, batch, previous, root, source);
+        !recorded) {
+      return std::unexpected(recorded.error());
+    }
+  }
+  return batch;
+}
+
 // Writes the converted images, then records the batches (PublishBatches), and
 // returns how many stale files it removed.
 std::expected<std::size_t, std::string> Publish(
@@ -784,8 +839,10 @@ std::expected<ImageConversionReport, std::string> ConvertDiscImages(
   if (!palettes) return std::unexpected(palettes.error());
   auto textures = ConvertFbtTextures(root, previous, entries, force, run);
   if (!textures) return std::unexpected(textures.error());
+  auto results = ConvertDisFiles(root, previous, entries, force, run);
+  if (!results) return std::unexpected(results.error());
   const std::array batches{std::move(*tims), std::move(*palettes),
-                           std::move(*textures)};
+                           std::move(*textures), std::move(*results)};
   auto removed = Publish(root, previous, run, batches);
   if (!removed) return std::unexpected(removed.error());
   run.report.converted = run.converted.size();

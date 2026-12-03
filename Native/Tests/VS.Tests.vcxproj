@@ -512,6 +512,7 @@
     <ClCompile Include="..\Tools\Extract\src\AudioStreamAuthoring.cpp" />
     <ClCompile Include="..\Tools\Extract\src\ConversionManifestWriter.cpp" />
     <ClCompile Include="..\Tools\Extract\src\ConverterBatch.cpp" />
+    <ClCompile Include="..\Tools\Extract\src\DisConversion.cpp" />
     <ClCompile Include="..\Tools\Extract\src\EffectTextureConversion.cpp" />
     <ClCompile Include="..\Tools\Extract\src\EsqConversion.cpp" />
     <ClCompile Include="..\Tools\Extract\src\EtmConversion.cpp" />

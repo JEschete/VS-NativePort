@@ -2,12 +2,17 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <filesystem>
+#include <format>
+#include <fstream>
+#include <functional>
 #include <initializer_list>
 #include <iterator>
 #include <map>
 #include <optional>
 #include <span>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -15,7 +20,11 @@
 
 #include "Battle/Action.hpp"
 #include "Battle/ActionTable.hpp"
+#include "Content/ConvertedImages.hpp"
+#include "Content/DataStore.hpp"
 #include "Content/ModuleData.hpp"
+#include "Content/NativeImage.hpp"
+#include "Content/ResultImages.hpp"
 #include "Core/Log.hpp"
 #include "Ending/ClearResultsCore.hpp"
 #include "Ending/EndingLive.hpp"
@@ -34,18 +43,21 @@ using VS::Battle::ActionDefinition;
 namespace {
 namespace Ending = VS::Ending;
 namespace Render = VS::Render;
+using VS::Content::ImageDepth;
+using VS::Content::NativeImage;
 using VS::test_support::ChannelWarnings;
 using VS::test_support::EndingDisplayRecorder;
-using VS::test_support::TimBlockSpec;
-using VS::test_support::TimBytes;
 
 constexpr std::size_t kAtlasRegions = 30;
 constexpr int kRegionTexelStride = 8;
 constexpr std::uint8_t kHeadingWidth = 40;
 constexpr std::uint32_t kAllRooms = 0xFFFFFFFFU;
 constexpr std::uint32_t kPointsPerRung = 1000;
-constexpr std::size_t kAtlasImageStride = 0x8220;
-constexpr std::int16_t kAtlasRows = 0xFF;
+constexpr std::uint32_t kAtlasPageSide = 256;
+constexpr std::size_t kAtlasPaletteRows = 16;
+constexpr std::size_t kPaletteColors = 16;
+constexpr std::uint16_t kFirstPaletteWord = 0x100;
+constexpr std::size_t kAtlasUploadBytes = std::size_t{64} * 255 * 2;
 constexpr Ending::ScreenPoint kScoreOrigin{0xA0, 0x50};
 constexpr Ending::ScreenPoint kMapOrigin{0xA0, 0x66};
 
@@ -109,35 +121,34 @@ class FakeResultsHost final
   std::vector<Render::RegionQuad> quads;
   std::vector<int> played;
   std::vector<int> stopped;
-  std::vector<std::size_t> reads;
-  std::map<std::size_t, std::vector<std::byte>> files;
-  // IsResultsReadComplete reports each read pending this many times.
-  int read_polls = 0;
-  int ended_reads = 0;
-  int freed = 0;
+  // The converted images on hand: LoadResultsImage loads a copy of one, and
+  // loads nothing for an ID missing here.
+  std::map<std::string, NativeImage, std::less<>> store;
+  std::vector<std::string> loads;
+  int releases = 0;
 
   void Draw(const Render::RegionQuad& quad) override { quads.push_back(quad); }
   void PlaySound(int sound) override { played.push_back(sound); }
   void StopSound(int sound) override { stopped.push_back(sound); }
-  void BeginResultsRead(std::size_t file) override {
-    reads.push_back(file);
-    data_ = files[file];
-    pending_polls_ = read_polls;
+  void LoadResultsImage(std::string_view id) override {
+    loads.emplace_back(id);
+    if (const auto found = store.find(id); found != store.end()) {
+      loaded_.insert_or_assign(found->first, found->second);
+    }
   }
-  [[nodiscard]] bool IsResultsReadComplete() override {
-    if (pending_polls_ == 0) return true;
-    --pending_polls_;
-    return false;
+  [[nodiscard]] const NativeImage* ResultsImage(
+      std::string_view id) const override {
+    const auto found = loaded_.find(id);
+    return found != loaded_.end() ? &found->second : nullptr;
   }
-  [[nodiscard]] std::span<const std::byte> ResultsData() override {
-    return data_;
+  void ReleaseResultsImages() override {
+    ++releases;
+    loaded_.clear();
   }
-  void EndResultsRead() override { ++ended_reads; }
-  void FreeResultsData() override { ++freed; }
+  [[nodiscard]] bool HoldsImages() const { return !loaded_.empty(); }
 
  private:
-  std::vector<std::byte> data_;
-  int pending_polls_ = 0;
+  std::map<std::string, NativeImage, std::less<>> loaded_;
 };
 
 // The atlas region each queued quad starts in.
@@ -209,18 +220,77 @@ std::uint32_t ScoreOf(const Ending::ScoreRecord& score, int clear_count) {
   return state.final_score;
 }
 
-// END.DIS: three TIMs 0x8220 bytes apart, the first with a 128-colour CLUT.
-std::vector<std::byte> AtlasFile() {
-  std::vector<std::byte> bytes =
-      TimBytes({.area = {0, 0, 2, kAtlasRows}, .fill = std::byte{0x11}},
-               TimBlockSpec{.area = {0, 0, 0x80, 1}, .fill = std::byte{0xAB}});
-  for (std::size_t index = 1; index < 3; ++index) {
-    bytes.resize(index * kAtlasImageStride);
-    const auto tim =
-        TimBytes({.area = {0, 0, 1, kAtlasRows}, .fill = std::byte{0x22}});
-    bytes.insert(bytes.end(), tim.begin(), tim.end());
+// An atlas page: a 4-bit 256x256 image of one palette index, with `rows`
+// 16-color palette rows whose colors count up from 0x100.
+NativeImage AtlasPage(std::uint8_t index,
+                      std::size_t rows = kAtlasPaletteRows) {
+  NativeImage image{.depth = ImageDepth::kIndexed4,
+                    .width = kAtlasPageSide,
+                    .height = kAtlasPageSide,
+                    .indices = {},
+                    .texels = {},
+                    .palettes = {}};
+  image.indices.assign(std::size_t{kAtlasPageSide} * kAtlasPageSide, index);
+  for (std::size_t row = 0; row < rows; ++row) {
+    auto& colors = image.palettes.emplace_back(kPaletteColors);
+    for (std::size_t color = 0; color < kPaletteColors; ++color) {
+      colors.at(color) = static_cast<std::uint16_t>(
+          kFirstPaletteWord + (row * kPaletteColors) + color);
+    }
   }
-  return bytes;
+  return image;
+}
+
+NativeImage RankScreen(std::uint32_t width, std::uint32_t height,
+                       std::uint16_t word) {
+  return {
+      .depth = ImageDepth::kDirect16,
+      .width = width,
+      .height = height,
+      .indices = {},
+      .texels = std::vector<std::uint16_t>(std::size_t{width} * height, word),
+      .palettes = {}};
+}
+
+std::vector<std::string> AtlasPageIds() {
+  std::vector<std::string> ids;
+  for (const auto& page : VS::Content::ResultsAtlasPages()) {
+    ids.push_back(page.id);
+  }
+  return ids;
+}
+
+// Pages 0-2 hold palette indices 1-3.
+void StoreAtlas(FakeResultsHost& host) {
+  const auto ids = AtlasPageIds();
+  for (std::size_t page = 0; page < ids.size(); ++page) {
+    host.store.insert_or_assign(ids.at(page),
+                                AtlasPage(static_cast<std::uint8_t>(page + 1)));
+  }
+}
+
+std::string RankScreenId(std::uint32_t rank) {
+  const auto* screen = VS::Content::ResultsRankScreen(rank);
+  return screen != nullptr ? screen->id : std::string{};
+}
+
+// Where the atlas uploads go: pages 0-2 at x 832, 896 and 960, and the
+// palette after page 0.
+std::vector<Render::ScreenRect> AtlasAreas() {
+  return {{832, 256, 64, 255},
+          {0x300, 0x1FF, 0x80, 1},
+          {896, 256, 64, 255},
+          {960, 256, 64, 255}};
+}
+
+// The atlas palette as uploaded: the first 128 colors, the first two cleared.
+std::vector<std::byte> UploadedPalette() {
+  std::vector<std::uint16_t> words(0x80);
+  for (std::size_t color = 2; color < words.size(); ++color) {
+    words.at(color) = static_cast<std::uint16_t>(kFirstPaletteWord + color);
+  }
+  const auto bytes = std::as_bytes(std::span(words));
+  return {bytes.begin(), bytes.end()};
 }
 
 bool LoadStep(Ending::ResultsState& state, FakeResultsHost& host) {
@@ -568,33 +638,42 @@ TEST_CASE("DetermineRiskbreakerRank keeps the rank when none qualifies",
             "Rank tables hold 4 of 16 ranks; checking those"});
 }
 
-TEST_CASE("LoadClearResultsStep uploads the atlas once its read completes",
+TEST_CASE("LoadClearResultsStep loads the atlas pages first",
           "[ending][ending-results-credits]") {
   FakeResultsHost host;
-  host.files[0] = AtlasFile();
-  host.read_polls = 1;
+  StoreAtlas(host);
   Ending::ResultsState state;
   CHECK_FALSE(LoadStep(state, host));
-  CHECK_FALSE(LoadStep(state, host));
+  CHECK(host.loads == AtlasPageIds());
+  CHECK(host.loaded_areas.empty());
   CHECK(state.load_phase == 1);
+}
+
+TEST_CASE("LoadClearResultsStep uploads the loaded atlas pages and palette",
+          "[ending][ending-results-credits]") {
+  FakeResultsHost host;
+  StoreAtlas(host);
+  for (const auto& id : AtlasPageIds()) host.LoadResultsImage(id);
+  Ending::ResultsState state{.load_phase = 1};
   CHECK_FALSE(LoadStep(state, host));
-  CHECK(host.loaded_areas ==
-        std::vector<Render::ScreenRect>{{832, 256, 2, 255},
-                                        {0x300, 0x1FF, 0x80, 1},
-                                        {896, 256, 1, 255},
-                                        {960, 256, 1, 255}});
-  std::vector<std::byte> palette(0x100, std::byte{0xAB});
-  std::fill_n(palette.begin(), 4, std::byte{0});
-  CHECK(host.loaded_pixels.at(1) == palette);
-  CHECK((host.reads == std::vector<std::size_t>{0} && host.ended_reads == 1));
+  CHECK(host.loaded_areas == AtlasAreas());
+  const auto page = [](std::uint8_t byte) {
+    return std::vector<std::byte>(kAtlasUploadBytes, std::byte{byte});
+  };
+  CHECK(host.loaded_pixels ==
+        std::vector<std::vector<std::byte>>{page(0x11), UploadedPalette(),
+                                            page(0x22), page(0x33)});
   CHECK(state.load_phase == 2);
 }
 
 TEST_CASE(
-    "LoadClearResultsStep shows the clear's results and reads its rank "
+    "LoadClearResultsStep shows the clear's results and loads its rank "
     "screen",
     "[ending][ending-results-credits]") {
   FakeResultsHost host;
+  StoreAtlas(host);
+  for (const auto& id : AtlasPageIds()) host.LoadResultsImage(id);
+  host.loads.clear();
   const Ending::ClearResults results{.clear_count = 1,
                                      .final_score = 100000,
                                      .map_completion = 49,
@@ -609,26 +688,26 @@ TEST_CASE(
   CHECK((state.map_completion == 49 && state.clear_count == 1));
   CHECK((state.displayed_score == 0 && state.displayed_map_completion == 0));
   CHECK((state.animation_frame == 0 && !state.is_leaving));
-  CHECK(host.reads == std::vector<std::size_t>{13});
-  CHECK(host.freed == 1);
+  CHECK(host.loads == std::vector<std::string>{"image.results.rank-screen-12"});
+  // The uploaded atlas pages are released before the rank screen loads.
+  CHECK((host.releases == 1 && !host.HoldsImages()));
   CHECK(state.load_phase == 3);
 }
 
 TEST_CASE("LoadClearResultsStep uploads the rank screen and then finishes",
           "[ending][ending-results-credits]") {
   FakeResultsHost host;
-  host.files[4] = TimBytes({.area = {5, 6, 4, 2}, .fill = std::byte{0x33}});
-  host.BeginResultsRead(4);
-  Ending::ResultsState state{.load_phase = 3};
+  host.store.insert_or_assign(RankScreenId(4), RankScreen(4, 2, 0x3333));
+  host.LoadResultsImage(RankScreenId(4));
+  Ending::ResultsState state{.load_phase = 3, .rank = 4};
   CHECK_FALSE(LoadStep(state, host));
   CHECK(host.loaded_areas == std::vector<Render::ScreenRect>{{0, 0x100, 4, 2}});
   CHECK(host.loaded_pixels.at(0) ==
         std::vector<std::byte>(16, std::byte{0x33}));
-  CHECK(host.ended_reads == 1);
   CHECK(state.load_phase == 4);
   CHECK(LoadStep(state, host));
   CHECK(state.load_phase == 0);
-  CHECK(host.freed == 1);
+  CHECK((host.releases == 1 && !host.HoldsImages()));
 }
 
 TEST_CASE("LoadClearResultsStep refuses a rank past the rank screens",
@@ -638,37 +717,40 @@ TEST_CASE("LoadClearResultsStep refuses a rank past the rank screens",
   Ending::ResultsState state{.load_phase = 2};
   CHECK_FALSE(Ending::LoadClearResultsStep(state, {.rank = 16}, host));
   CHECK(state.load_phase == 4);
-  CHECK(host.reads.empty());
+  CHECK(host.loads.empty());
   CHECK(warnings.messages ==
         std::vector<std::string>{
             "Rank screen 16 refused: there are 16 rank screens"});
 }
 
-TEST_CASE("LoadClearResultsStep refuses images that are not whole TIMs",
-          "[ending][ending-results-credits]") {
+TEST_CASE(
+    "LoadClearResultsStep refuses images of the wrong shape and skips "
+    "missing ones",
+    "[ending][ending-results-credits]") {
   const ChannelWarnings warnings("ending");
   FakeResultsHost host;
-  host.files[0] =
-      TimBytes({.area = {0, 0, 1, 1}},
-               TimBlockSpec{.area = {0, 0, 16, 1}, .fill = std::byte{1}});
+  const auto ids = AtlasPageIds();
+  host.store.insert_or_assign(ids.at(0), AtlasPage(1, 4));
+  NativeImage indexed8 = AtlasPage(1);
+  indexed8.depth = ImageDepth::kIndexed8;
+  host.store.insert_or_assign(ids.at(2), indexed8);
+  host.store.insert_or_assign(RankScreenId(4), AtlasPage(1));
   Ending::ResultsState state;
   CHECK_FALSE(LoadStep(state, host));
   CHECK_FALSE(LoadStep(state, host));
-  state.load_phase = 3;
-  host.files[1] = {};
-  host.BeginResultsRead(1);
+  CHECK_FALSE(Ending::LoadClearResultsStep(state, {.rank = 4}, host));
   CHECK_FALSE(LoadStep(state, host));
-  CHECK(host.loaded_areas.empty());
-  CHECK(host.ended_reads == 2);
-  const std::string image_outside =
-      "Results image refused: 510 bytes at 64 lie outside the 66-byte file";
+  CHECK(host.loaded_areas ==
+        std::vector<Render::ScreenRect>{{832, 256, 64, 255}});
   CHECK(warnings.messages ==
         std::vector<std::string>{
-            image_outside,
-            "Results atlas palette refused: it lies outside the file",
-            "Results atlas image 1 refused: no TIM at 33312",
-            "Results atlas image 2 refused: no TIM at 66624",
-            "Rank screen refused: its 0 bytes hold no TIM"});
+            "Results atlas palette refused: the page has 64 colors; the atlas "
+            "palette has 128",
+            "Results atlas page 2 refused: it is 8-bit and 256x256; a page is "
+            "4-bit, 256 pixels wide and at least 255 high",
+            "Rank screen 4 refused: it is 4-bit and 256x256; a rank screen is "
+            "16-bit and at most 1024x256"});
+  CHECK(LoadStep(state, host));
 }
 
 TEST_CASE(
@@ -677,19 +759,114 @@ TEST_CASE(
     "[ending][ending-results-credits]") {
   const ResultsFixture fixture;
   FakeResultsHost host;
-  host.files[0] = AtlasFile();
-  host.files[16] = TimBytes({.area = {0, 0, 1, 1}});
+  StoreAtlas(host);
+  host.store.insert_or_assign(RankScreenId(15), RankScreen(1, 1, 0x8000));
   host.buttons = 1;
   Ending::ResultsState state;
   Ending::ShowClearResults(state, {.rank = 15}, fixture.tables, host);
   CHECK(host.calls.front() == "display on");
-  CHECK(host.reads == std::vector<std::size_t>{0, 16});
-  CHECK(host.presented_frames == 14);
-  CHECK(host.controller_updates == 14);
-  CHECK(host.tick_waits == 9);
+  std::vector<std::string> loads = AtlasPageIds();
+  loads.emplace_back("image.results.rank-screen-15");
+  CHECK((host.loads == loads && host.loaded_areas.size() == 5));
+  CHECK((host.releases == 2 && !host.HoldsImages()));
+  CHECK((host.presented_frames == 14 && host.controller_updates == 14 &&
+         host.tick_waits == 9));
   CHECK(std::ranges::all_of(host.drawn_slots,
                             [](int slot) { return slot == 0x7FF; }));
   CHECK((state.is_leaving && state.animation_frame == 8));
+}
+
+namespace {
+constexpr std::size_t kTimDataOffset = 20;
+constexpr std::size_t kTimBlockHeaderBytes = 12;
+constexpr std::size_t kAtlasTimStride = 0x8220;
+constexpr std::size_t kAtlasClutBytes = 512;
+constexpr std::size_t kAtlasPaletteBytes = std::size_t{0x80} * 2;
+constexpr std::size_t kRankScreenBytes = std::size_t{320} * 224 * 2;
+
+std::vector<std::byte> DiscBytes(const std::filesystem::path& path,
+                                 std::size_t offset, std::size_t size) {
+  std::ifstream file(path, std::ios::binary);
+  file.seekg(static_cast<std::streamoff>(offset));
+  std::vector<char> chars(size);
+  file.read(chars.data(), static_cast<std::streamsize>(size));
+  CHECK(static_cast<std::size_t>(file.gcount()) == size);
+  const auto bytes = std::as_bytes(std::span(chars));
+  return {bytes.begin(), bytes.end()};
+}
+
+// The uploads the disc build made from END.DIS and ENDSCR<rank>.DIS: each
+// atlas page's first 255 rows, the first 128 colors of page 0's CLUT with the
+// first two cleared, and the whole rank screen.
+std::vector<std::vector<std::byte>> DiscUploads(
+    const std::filesystem::path& root, std::uint32_t rank) {
+  const std::filesystem::path end = root / "disc" / "SMALL" / "END.DIS";
+  std::vector<std::byte> palette =
+      DiscBytes(end, kTimDataOffset, kAtlasPaletteBytes);
+  std::fill_n(palette.begin(), 4, std::byte{0});
+  std::vector<std::vector<std::byte>> uploads;
+  for (std::size_t page = 0; page < 3; ++page) {
+    uploads.push_back(DiscBytes(end,
+                                (page * kAtlasTimStride) + kTimDataOffset +
+                                    kAtlasClutBytes + kTimBlockHeaderBytes,
+                                kAtlasUploadBytes));
+    if (page == 0) uploads.push_back(palette);
+  }
+  const auto screen = std::format("ENDSCR{:02}.DIS", rank);
+  uploads.push_back(DiscBytes(root / "disc" / "SMALL" / screen, kTimDataOffset,
+                              kRankScreenBytes));
+  return uploads;
+}
+
+void StoreExtractedResultsImages(FakeResultsHost& host,
+                                 const VS::Content::DataStore& store) {
+  const auto* manifest = store.Conversions();
+  REQUIRE(manifest != nullptr);
+  for (const auto& identity : VS::Content::ResultsImages()) {
+    INFO(identity.id);
+    auto document = VS::Content::LoadConvertedImageById(store.Root(), *manifest,
+                                                        identity.id);
+    if (!document) FAIL(document.error());
+    host.store.insert_or_assign(identity.id, std::move(document->image));
+  }
+}
+
+// Steps a fresh results load of `rank` until it finishes, at most 8 steps.
+int LoadRank(FakeResultsHost& host, std::uint32_t rank) {
+  host.loaded_areas.clear();
+  host.loaded_pixels.clear();
+  Ending::ResultsState state;
+  int steps = 1;
+  while (!Ending::LoadClearResultsStep(state, {.rank = rank}, host) &&
+         steps < 8) {
+    ++steps;
+  }
+  return steps;
+}
+}  // namespace
+
+TEST_CASE("LoadClearResultsStep uploads the extracted results images",
+          "[ending][ending-results-credits][extract]") {
+  VS::Content::DataStore::ScopedOverride restore;
+  if (!VS::Content::DataStore::OpenShared("Native\\data")) {
+    SKIP("Extracted Native/data is unavailable");
+  }
+  const auto* store = VS::Content::DataStore::Get();
+  REQUIRE(store != nullptr);
+  const ChannelWarnings warnings("ending");
+  FakeResultsHost host;
+  StoreExtractedResultsImages(host, *store);
+  std::vector<Render::ScreenRect> areas = AtlasAreas();
+  areas.push_back({0, 0x100, 320, 224});
+  for (std::uint32_t rank = 0; rank < VS::Content::kResultsRankScreenCount;
+       ++rank) {
+    INFO(rank);
+    CHECK(LoadRank(host, rank) == 5);
+    CHECK(host.loaded_areas == areas);
+    CHECK(host.loaded_pixels == DiscUploads(store->Root(), rank));
+    CHECK_FALSE(host.HoldsImages());
+  }
+  CHECK(warnings.messages.empty());
 }
 
 TEST_CASE("DrawClearResults plays the rank reveal sounds at frame 0xD0",

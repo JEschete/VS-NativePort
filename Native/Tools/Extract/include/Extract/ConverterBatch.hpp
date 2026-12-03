@@ -33,6 +33,10 @@ struct SourceFile {
 // Its bytes' SHA-256, as manifest.json records it.
 [[nodiscard]] std::string HashOf(const SourceFile& source);
 
+// Reads one disc file by its '/'-separated path.
+using SourceRead = std::expected<SourceFile, std::string>;
+using SourceReader = std::function<SourceRead(std::string_view)>;
+
 // `output` when every file it lists exists under `root`, else nullptr.
 [[nodiscard]] const Content::ConversionOutput* PresentOutput(
     const std::filesystem::path& root, const Content::ConversionOutput* output);

@@ -6,21 +6,23 @@
 #include <bit>
 #include <cstddef>
 #include <cstdint>
-#include <cstring>
 #include <expected>
 #include <format>
 #include <optional>
 #include <span>
 #include <string>
 #include <utility>
+#include <vector>
 
+#include "Content/NativeImage.hpp"
+#include "Content/ResultImages.hpp"
 #include "Core/Log.hpp"
 #include "Ending/Credits/StaffRollCore.hpp"
-#include "Render/TimImage.hpp"
 #include "State/GameClock.hpp"
 
 namespace VS::Ending {
 namespace {
+static_assert(Content::kResultsRankScreenCount == kRankCount);
 constexpr int kMinutesPerHour = 60;
 constexpr std::uint32_t kTenHoursMinutes = 600;
 constexpr std::uint32_t kNineHoursMinutes = 540;
@@ -86,19 +88,17 @@ constexpr int kLoadRankScreen = 2;
 constexpr int kUploadRankScreen = 3;
 constexpr int kLoadDone = 4;
 
-constexpr std::size_t kAtlasImages = 3;
-constexpr std::size_t kAtlasImageStride = 0x8220;
 constexpr std::int16_t kAtlasLeft = 832;
 constexpr std::int16_t kAtlasPageWidth = 64;
 constexpr std::int16_t kAtlasTop = 0x100;
 constexpr std::int16_t kAtlasHeight = 0xFF;
 constexpr Render::ScreenRect kAtlasPaletteArea{0x300, 0x1FF, 0x80, 1};
-constexpr std::size_t kAtlasPaletteBytes = 0x100;
 // The palette's first two colors are cleared before it is uploaded.
-constexpr std::size_t kAtlasPaletteClearedBytes = 4;
+constexpr std::size_t kAtlasPaletteClearedWords = 2;
 constexpr std::int16_t kRankScreenLeft = 0;
 constexpr std::int16_t kRankScreenTop = 0x100;
-constexpr std::size_t kHalfwordBytes = 2;
+constexpr std::int16_t kVramWidth = 1024;
+constexpr std::int16_t kVramHeight = 512;
 
 // Screen frames and positions.
 constexpr int kRankRevealFrame = 0xD0;
@@ -322,82 +322,86 @@ ClearResults ScoreClear(const ClearProgress& committed,
           .rank = state.rank};
 }
 
-// Uploads an image block with its rectangle moved to `area`'s origin and, when
-// `area` has a height, that height; false when its pixels lie outside `data`.
-bool UploadMoved(std::span<const std::byte> data, const Render::TimBlock& block,
-                 Render::ScreenRect area, ResultsHost& host) {
-  if (area.height == 0) area.height = block.area.height;
-  area.width = block.area.width;
-  const std::size_t bytes = static_cast<std::size_t>(area.width) *
-                            static_cast<std::size_t>(area.height) *
-                            kHalfwordBytes;
-  if (area.width < 0 || area.height < 0 || block.pixel_offset > data.size() ||
-      data.size() - block.pixel_offset < bytes) {
+// Uploads the first kAtlasHeight rows of atlas page `page`, a 4-bit image one
+// texture page (kAtlasPageWidth halfwords) wide, beside the pages before it.
+// The labels page also brings the atlas palette: its first eight 16-color
+// rows, with the first two colors cleared.
+void UploadAtlasPage(std::size_t page, const Content::NativeImage& image,
+                     ResultsHost& host) {
+  constexpr auto kWidth =
+      static_cast<std::uint32_t>(kAtlasPageWidth) *
+      Content::PixelsPerHalfword(Content::ImageDepth::kIndexed4);
+  if (image.depth != Content::ImageDepth::kIndexed4 || image.width != kWidth ||
+      image.height < static_cast<std::uint32_t>(kAtlasHeight)) {
     VS::Core::LogWarn(
         "ending",
-        "Results image refused: {} bytes at {} lie outside the {}-byte "
-        "file",
-        bytes, block.pixel_offset, data.size());
-    return false;
+        "Results atlas page {} refused: it is {}-bit and {}x{}; a page is "
+        "4-bit, {} pixels wide and at least {} high",
+        page, Content::BitsPerPixel(image.depth), image.width, image.height,
+        kWidth, kAtlasHeight);
+    return;
   }
-  host.LoadImage(area, data.subspan(block.pixel_offset, bytes));
-  return true;
-}
-
-void UploadAtlasPalette(std::span<const std::byte> data,
-                        const Render::TimBlock& palette, ResultsHost& host) {
-  if (palette.pixel_offset > data.size() ||
-      data.size() - palette.pixel_offset < kAtlasPaletteBytes) {
+  const std::vector<std::uint16_t> words = Content::PackedWords(image);
+  const auto left = static_cast<std::int16_t>(
+      kAtlasLeft + (static_cast<int>(page) * kAtlasPageWidth));
+  const auto texels =
+      std::span(words).first(static_cast<std::size_t>(kAtlasPageWidth) *
+                             static_cast<std::size_t>(kAtlasHeight));
+  host.LoadImage({left, kAtlasTop, kAtlasPageWidth, kAtlasHeight},
+                 std::as_bytes(texels));
+  if (page != 0) return;
+  std::vector<std::uint16_t> colors = Content::PaletteWords(image);
+  const auto count = static_cast<std::size_t>(kAtlasPaletteArea.width);
+  if (colors.size() < count) {
     VS::Core::LogWarn("ending",
-                      "Results atlas palette refused: it lies outside the "
-                      "file");
+                      "Results atlas palette refused: the page has {} "
+                      "colors; the atlas palette has {}",
+                      colors.size(), count);
     return;
   }
-  std::array<std::byte, kAtlasPaletteBytes> colors{};
-  std::memcpy(colors.data(), data.subspan(palette.pixel_offset).data(),
-              colors.size());
-  std::fill_n(colors.begin(), kAtlasPaletteClearedBytes, std::byte{0});
-  host.LoadImage(kAtlasPaletteArea, colors);
+  colors.resize(count);
+  std::fill_n(colors.begin(), kAtlasPaletteClearedWords, std::uint16_t{0});
+  host.LoadImage(kAtlasPaletteArea, std::as_bytes(std::span(colors)));
 }
 
-void UploadAtlas(std::span<const std::byte> data, ResultsHost& host) {
-  for (std::size_t index = 0; index < kAtlasImages; ++index) {
-    const std::size_t offset = index * kAtlasImageStride;
-    const auto tim = offset <= data.size()
-                         ? Render::ParseTim(data.subspan(offset))
-                         : std::nullopt;
-    if (!tim) {
-      VS::Core::LogWarn("ending",
-                        "Results atlas image {} refused: no TIM at {}", index,
-                        offset);
-      continue;
-    }
-    Render::TimBlock image = tim->image;
-    image.pixel_offset += offset;
-    const auto left = static_cast<std::int16_t>(
-        kAtlasLeft + (static_cast<int>(index) * kAtlasPageWidth));
-    UploadMoved(data, image, {left, kAtlasTop, 0, kAtlasHeight}, host);
-    if (index == 0 && tim->clut) {
-      Render::TimBlock palette = *tim->clut;
-      palette.pixel_offset += offset;
-      UploadAtlasPalette(data, palette, host);
+void UploadAtlas(ResultsHost& host) {
+  const auto pages = Content::ResultsAtlasPages();
+  for (std::size_t page = 0; page < pages.size(); ++page) {
+    if (const auto* image = host.ResultsImage(pages[page].id)) {
+      UploadAtlasPage(page, *image, host);
     }
   }
 }
 
-void UploadRankScreen(std::span<const std::byte> data, ResultsHost& host) {
-  const auto tim = Render::ParseTim(data);
-  if (!tim) {
-    VS::Core::LogWarn("ending", "Rank screen refused: its {} bytes hold no TIM",
-                      data.size());
+// Uploads rank `rank`'s background, a 16-bit image, at the rank screen's
+// origin.
+void UploadRankScreen(std::uint32_t rank, ResultsHost& host) {
+  const auto* screen = Content::ResultsRankScreen(rank);
+  const auto* image =
+      screen != nullptr ? host.ResultsImage(screen->id) : nullptr;
+  if (image == nullptr) return;
+  if (image->depth != Content::ImageDepth::kDirect16 ||
+      image->width > static_cast<std::uint32_t>(kVramWidth - kRankScreenLeft) ||
+      image->height >
+          static_cast<std::uint32_t>(kVramHeight - kRankScreenTop)) {
+    VS::Core::LogWarn(
+        "ending",
+        "Rank screen {} refused: it is {}-bit and {}x{}; a rank screen is "
+        "16-bit and at most {}x{}",
+        rank, Content::BitsPerPixel(image->depth), image->width, image->height,
+        kVramWidth - kRankScreenLeft, kVramHeight - kRankScreenTop);
     return;
   }
-  UploadMoved(data, tim->image, {kRankScreenLeft, kRankScreenTop, 0, 0}, host);
+  const std::vector<std::uint16_t> words = Content::PackedWords(*image);
+  host.LoadImage(
+      {kRankScreenLeft, kRankScreenTop, static_cast<std::int16_t>(image->width),
+       static_cast<std::int16_t>(image->height)},
+      std::as_bytes(std::span(words)));
 }
 
 void ScoreFile(ResultsState& state, const ClearResults& results,
                ResultsHost& host) {
-  host.FreeResultsData();
+  host.ReleaseResultsImages();
   state.displayed_map_completion = 0;
   state.displayed_score = 0;
   state.animation_frame = 0;
@@ -406,15 +410,15 @@ void ScoreFile(ResultsState& state, const ClearResults& results,
   state.map_completion = results.map_completion;
   state.final_score = results.final_score;
   state.rank = results.rank;
-  const std::size_t file = static_cast<std::size_t>(state.rank) + 1;
-  if (file >= kResultsFileCount) {
+  const auto* screen = Content::ResultsRankScreen(state.rank);
+  if (screen == nullptr) {
     VS::Core::LogWarn("ending",
                       "Rank screen {} refused: there are {} rank screens",
-                      state.rank, kRankCount);
+                      state.rank, Content::kResultsRankScreenCount);
     state.load_phase = kLoadDone;
     return;
   }
-  host.BeginResultsRead(file);
+  host.LoadResultsImage(screen->id);
   ++state.load_phase;
 }
 
@@ -593,27 +597,25 @@ bool LoadClearResultsStep(ResultsState& state, const ClearResults& results,
                           ResultsHost& host) {
   switch (state.load_phase) {
     case kLoadAtlas:
-      host.BeginResultsRead(kResultsAtlasFile);
+      for (const auto& page : Content::ResultsAtlasPages()) {
+        host.LoadResultsImage(page.id);
+      }
       ++state.load_phase;
       return false;
     case kUploadAtlas:
-      if (!host.IsResultsReadComplete()) return false;
-      UploadAtlas(host.ResultsData(), host);
-      host.EndResultsRead();
+      UploadAtlas(host);
       ++state.load_phase;
       return false;
     case kLoadRankScreen:
       ScoreFile(state, results, host);
       return false;
     case kUploadRankScreen:
-      if (!host.IsResultsReadComplete()) return false;
-      UploadRankScreen(host.ResultsData(), host);
-      host.EndResultsRead();
+      UploadRankScreen(state.rank, host);
       ++state.load_phase;
       return false;
     default:
       state.load_phase = kLoadAtlas;
-      host.FreeResultsData();
+      host.ReleaseResultsImages();
       return true;
   }
 }

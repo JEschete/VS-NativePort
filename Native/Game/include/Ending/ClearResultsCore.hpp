@@ -7,7 +7,9 @@
 #include <expected>
 #include <span>
 #include <string>
+#include <string_view>
 
+#include "Content/NativeImage.hpp"
 #include "Ending/DisplayHost.hpp"
 #include "Render/TextureRegionDraw.hpp"
 
@@ -33,9 +35,6 @@ inline constexpr std::size_t kCongratulationsTints = 3;
 // The atlas region the Riskbreaker rank heading draws; the original reads its
 // width alone as D_800DB876 (D4.c:2231).
 inline constexpr std::size_t kRankHeadingRegion = 12;
-// END.DIS (the results atlas), then ENDSCR00..15.DIS, one screen per rank.
-inline constexpr std::size_t kResultsAtlasFile = 0;
-inline constexpr std::size_t kResultsFileCount = kRankCount + 1;
 // A boss time trial's first record holds this time until it is set.
 inline constexpr std::uint32_t kUnsetTrialTime = 0x800000;
 inline constexpr std::uint32_t kMaximumScore = 999999999;
@@ -149,18 +148,18 @@ struct ResultsTables {
 };
 
 // The results screen's display, its atlas quads (RegionQuadTarget::Draw), its
-// sounds and its disc reads.
+// sounds and its images (Content/ResultImages.hpp).
 class ResultsHost : public DisplayHost, public Render::RegionQuadTarget {
  public:
   virtual void PlaySound(int sound) = 0;
   virtual void StopSound(int sound) = 0;
-  // Allocates a buffer for results file `file` and queues its read.
-  virtual void BeginResultsRead(std::size_t file) = 0;
-  [[nodiscard]] virtual bool IsResultsReadComplete() = 0;
-  // The read file's bytes; empty when no read has started.
-  [[nodiscard]] virtual std::span<const std::byte> ResultsData() = 0;
-  virtual void EndResultsRead() = 0;
-  virtual void FreeResultsData() = 0;
+  // Loads the native image `id` and keeps it until ReleaseResultsImages. A
+  // host that cannot load it logs why; ResultsImage is then null.
+  virtual void LoadResultsImage(std::string_view id) = 0;
+  // The loaded image `id`; null when it is not loaded.
+  [[nodiscard]] virtual const Content::NativeImage* ResultsImage(
+      std::string_view id) const = 0;
+  virtual void ReleaseResultsImages() = 0;
 };
 
 // Checks the progress and tables a clear needs, then commits the clear to a
@@ -181,6 +180,7 @@ void AwardClearTitles(ClearProgress& progress,
 void ShowClearResults(ResultsState& state, const ClearResults& results,
                       const ResultsTables& tables, ResultsHost& host);
 // One step of the atlas and rank-screen loads; true once both are uploaded.
+// Each load completes in its step, so the five steps take five frames.
 bool LoadClearResultsStep(ResultsState& state, const ClearResults& results,
                           ResultsHost& host);
 // One frame of the screen; true once it has faded out after a button press.

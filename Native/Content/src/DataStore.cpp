@@ -31,6 +31,7 @@
 #include "Content/EsqFile.hpp"
 #include "Content/EtmFile.hpp"
 #include "Content/MovieEncoder.hpp"
+#include "Content/ResultImages.hpp"
 #include "Content/SourceStampCache.hpp"
 #include "Content/TextCatalogRegistration.hpp"
 #include "Content/WorkshopRecipes.hpp"
@@ -109,6 +110,9 @@ struct ConvertedType {
   std::string_view converter;
   std::string_view form;
   bool exact = false;
+  // How many outputs, each with its own files, a source has (one per image);
+  // null when a source has one output, or aliases sharing its files.
+  std::size_t (*outputs_of)(std::string_view source) = nullptr;
 
   [[nodiscard]] bool Matches(std::string_view path) const {
     if (exact) return path == prefix;
@@ -122,6 +126,9 @@ constexpr std::array kConvertedTypes{
     ConvertedType{"", ".TIM", "tim-png", kRawForm},
     ConvertedType{"", ".FBC", "fbc-palette-png", kRawForm},
     ConvertedType{"", ".FBT", "fbt-texture-png", kRawForm},
+    ConvertedType{kResultsSourcePrefix, kResultsSourceExtension,
+                  kResultsImageConverterName, kRawForm, false,
+                  &ResultsImageCount},
     ConvertedType{"", ".SYD", kSydRecipeConverterName, kRawForm},
     ConvertedType{kMaterialSource, "", kMaterialConverterName, kRawForm, true},
     ConvertedType{kItemSource, "", kItemConverterName, kRawForm, true},
@@ -310,7 +317,8 @@ std::expected<OutputMap, std::string> OutputsBySource(
     }
     auto& matches = outputs[output.source];
     if (!matches.empty() &&
-        (manifest.FilesOf(*matches.front()) != manifest.FilesOf(output) ||
+        ((type.outputs_of == nullptr &&
+          manifest.FilesOf(*matches.front()) != manifest.FilesOf(output)) ||
          matches.front()->source_sha256 != output.source_sha256)) {
       return std::unexpected(std::format("multiple {} outputs name {}",
                                          type.converter, output.source));
@@ -342,6 +350,13 @@ std::expected<void, std::string> RequireConvertedType(
       return std::unexpected(std::format("no {} output for {}{}",
                                          type.converter, entry.path,
                                          RerunFor(type.converter)));
+    }
+    if (type.outputs_of != nullptr &&
+        found->second.size() != type.outputs_of(entry.path)) {
+      return std::unexpected(
+          std::format("{} has {} {} outputs; {} expected{}", entry.path,
+                      found->second.size(), type.converter,
+                      type.outputs_of(entry.path), RerunFor(type.converter)));
     }
     for (const auto* output : found->second) {
       if (auto required =

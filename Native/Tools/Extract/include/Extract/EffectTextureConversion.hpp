@@ -2,7 +2,6 @@
 
 #include <cstdint>
 #include <expected>
-#include <functional>
 #include <optional>
 #include <span>
 #include <string>
@@ -53,10 +52,6 @@ struct FbtConversion {
 // every source halfword.
 [[nodiscard]] std::expected<ConvertedImage, std::string> ConvertFbtTexture(
     const FbtConversion& conversion);
-
-// Reads one disc file by its '/'-separated path.
-using SourceRead = std::expected<SourceFile, std::string>;
-using SourceReader = std::function<SourceRead(std::string_view)>;
 
 struct FbtConversionPlan {
   std::vector<FbtConversion> conversions;  // the first page of each content
