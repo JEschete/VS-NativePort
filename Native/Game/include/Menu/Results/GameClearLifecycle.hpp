@@ -6,6 +6,7 @@
 #include <optional>
 #include <span>
 
+#include "Content/FieldLocationCatalog.hpp"
 #include "Menu/Results/GameClearScore.hpp"
 #include "Menu/Results/ResultsDrawing.hpp"
 #include "Menu/Score/ScoreRank.hpp"
@@ -134,7 +135,7 @@ struct GameClearWorld {
   Score::ScoreRecord record{};
   std::uint16_t heal_count = 0;
   std::array<std::uint32_t, Score::kRoomFlagWords> room_flags{};
-  std::array<std::uint32_t, Score::kRoomFlagWords> countable_room_masks{};
+  Content::CountableRooms countable_rooms{};
   std::array<std::uint8_t, Score::kChestFlagCount> chests_opened{};
   std::uint8_t clear_count = 0;
   std::int32_t strength = 0;

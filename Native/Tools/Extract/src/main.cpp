@@ -36,6 +36,7 @@
 #include "Extract/EsqConversion.hpp"
 #include "Extract/EtmConversion.hpp"
 #include "Extract/FarConversion.hpp"
+#include "Extract/FieldLocationsConversion.hpp"
 #include "Extract/ImageConversion.hpp"
 #include "Extract/ItemConversion.hpp"
 #include "Extract/LearningConversion.hpp"
@@ -89,6 +90,7 @@ int Usage() {
       "  VS.Extract learning <datadir> [--force]\n"
       "  VS.Extract status <datadir> [--force]\n"
       "  VS.Extract ending-results <datadir> [--force]\n"
+      "  VS.Extract field-locations <datadir> [--force]\n"
       "  VS.Extract action-categories <datadir> [--force]\n"
       "  VS.Extract actions  <datadir> [--force]\n"
       "  VS.Extract models   <datadir> [--force]\n"
@@ -303,7 +305,16 @@ int UpgradeAuthoring(const fs::path& root) {
                     "{} files updated",
                     report->renamed, report->references, report->named_values,
                     report->quarantined, report->reserved, report->written);
-  return UpgradeAssetAuthoring(root);
+  if (const int assets = UpgradeAssetAuthoring(root); assets != 0) {
+    return assets;
+  }
+  // The field locations name rooms through the upgraded zone tables.
+  if (auto locations = Extract::ConvertDiscFieldLocations(root, false);
+      !locations) {
+    VS::Core::LogError("extract", "field locations: {}", locations.error());
+    return 1;
+  }
+  return 0;
 }
 
 // --ffmpeg <path>, else ffmpeg.exe on PATH.
@@ -961,6 +972,14 @@ int Run(int argc, char** argv) {
     if (!force) return Usage();
     const auto result =
         Extract::ConvertDiscEndingResults(Platform::Utf8Path(argv[2]), *force);
+    if (!result) VS::Core::LogError("extract", "{}", result.error());
+    return result ? 0 : 1;
+  }
+  if (cmd == "field-locations") {
+    const auto force = ForceArgument(argc, argv);
+    if (!force) return Usage();
+    const auto result = Extract::ConvertDiscFieldLocations(
+        Platform::Utf8Path(argv[2]), *force);
     if (!result) VS::Core::LogError("extract", "{}", result.error());
     return result ? 0 : 1;
   }

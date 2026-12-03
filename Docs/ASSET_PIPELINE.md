@@ -55,6 +55,8 @@ must still be usable; gameplay policy and file-format limits are different.
 | 4.7.7 | [ACTION_HITS_COLD_READ](pipeline/ACTION_HITS_COLD_READ.md#477-seeded-action-category-cold-read) | Seeded action-category cold read (#520) |
 | 4.8 | [ENDING_RESULTS](pipeline/ENDING_RESULTS.md#48-native-ending-results-tables-62) | Native ending results tables (#62) |
 | 4.8.1 | [ENDING_RESULTS](pipeline/ENDING_RESULTS.md#481-seeded-ending-results-cold-read) | Seeded ending-results cold read (#62) |
+| 4.9 | [FIELD_LOCATIONS](pipeline/FIELD_LOCATIONS.md#49-native-field-locations-and-countable-rooms-62) | Native field locations and countable rooms (#62) |
+| 4.9.1 | [FIELD_LOCATIONS](pipeline/FIELD_LOCATIONS.md#491-seeded-field-locations-cold-read) | Seeded field-locations cold read (#62) |
 | 5 | [TEXT](pipeline/TEXT.md#5-tier-2-text-and-fonts) | Tier 2: text and fonts |
 | 5.1 | [TEXT](pipeline/TEXT.md#51-native-file-picker-prompt-adoption-54500) | Native file-picker prompt adoption (#54/#500) |
 | 5.2 | [TEXT](pipeline/TEXT.md#52-shared-catalog-ownership-and-encyclopedia-text) | Shared catalog ownership and encyclopedia text |

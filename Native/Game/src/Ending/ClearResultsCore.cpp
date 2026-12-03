@@ -77,9 +77,6 @@ constexpr std::array<ChainBonus, 7> kChainBonuses{{
 }};
 constexpr std::uint32_t kLongChainPoints = 1280;
 
-constexpr std::uint32_t kPercent = 100;
-constexpr std::uint32_t kCountableRooms = 361;
-
 // Load phases.
 constexpr int kLoadAtlas = 0;
 constexpr int kUploadAtlas = 1;
@@ -219,22 +216,6 @@ RegionColorPair Faded(RegionColorPair colors, int fade) {
   return colors;
 }
 
-int CountVisitedRooms(const ClearProgress& progress,
-                      std::span<const std::uint32_t> countable_room_bits) {
-  if (countable_room_bits.size() < kRoomFlagWords) {
-    VS::Core::LogWarn(
-        "ending", "Countable rooms table has {} of {} words; counting those",
-        countable_room_bits.size(), kRoomFlagWords);
-  }
-  const std::size_t words =
-      std::min(countable_room_bits.size(), progress.visited_rooms.size());
-  int count = 0;
-  for (std::size_t word = 0; word < words; ++word) {
-    count +=
-        std::popcount(progress.visited_rooms[word] & countable_room_bits[word]);
-  }
-  return count;
-}
 
 int CountOpenedChests(const PlaythroughFlags& flags) {
   return static_cast<int>(std::ranges::count_if(
@@ -243,9 +224,9 @@ int CountOpenedChests(const PlaythroughFlags& flags) {
 
 // Raises the best room and chest counts to this playthrough's.
 void RaiseExplorationRecords(ClearProgress& progress,
-                             std::span<const std::uint32_t> countable_rooms) {
-  const auto rooms =
-      static_cast<std::uint32_t>(CountVisitedRooms(progress, countable_rooms));
+                             const Content::CountableRooms& countable_rooms) {
+  const std::uint32_t rooms =
+      countable_rooms.CountVisited(progress.visited_rooms);
   const auto chests =
       static_cast<std::uint32_t>(CountOpenedChests(progress.flags));
   ScoreRecord& score = progress.score;
@@ -271,15 +252,11 @@ void ResetPlaythrough(ClearProgress& progress) {
            .normal_mode_cleared = flags.normal_mode_cleared};
 }
 
-// Why a clear cannot be committed, or nothing when it can: the room table
-// must be whole and there must be a rank, the play time a clock time and the
-// kept flags the values a clear save accepts (Save::ValidateContent).
+// Why a clear cannot be committed, or nothing when it can: there must be a
+// rank, the play time a clock time and the kept flags the values a clear save
+// accepts (Save::ValidateContent).
 std::optional<std::string> ClearRefusal(const ClearProgress& progress,
                                         const ResultsTables& tables) {
-  if (tables.countable_room_bits.size() != kRoomFlagWords) {
-    return std::format("the countable rooms table has {} of {} words",
-                       tables.countable_room_bits.size(), kRoomFlagWords);
-  }
   if (tables.ranks.empty()) return "the results tables have no rank";
   const PlayTimeRecord& time = progress.play_time;
   if (time.hours < 0 || time.hours > State::kMaxPlayTimeHours ||
@@ -312,7 +289,7 @@ ClearResults ScoreClear(const ClearProgress& committed,
   return {.clear_count = state.clear_count,
           .final_score = state.final_score,
           .map_completion = static_cast<int>(
-              (committed.score.map_completion * kPercent) / kCountableRooms),
+              tables.countable_rooms.Percent(committed.score.map_completion)),
           .rank = state.rank};
 }
 
@@ -501,14 +478,14 @@ void PlayCountSounds(bool counting_started, bool count_reached,
 
 ResultsTables ResultsTablesFrom(
     const Content::EndingResultsCatalog& catalog,
-    std::span<const std::uint32_t> countable_room_bits) {
+    const Content::CountableRooms& countable_rooms) {
   using Content::ResultsColorRole;
   using Content::ResultsGlyph;
   const auto glyph = [&catalog](ResultsGlyph role) {
     return AtlasRegion(catalog.Glyph(role));
   };
   ResultsTables tables;
-  tables.countable_room_bits = countable_room_bits;
+  tables.countable_rooms = countable_rooms;
   ResultsGlyphs& glyphs = tables.glyphs;
   for (std::size_t digit = 0; digit < glyphs.digits.size(); ++digit) {
     glyphs.digits[digit] = glyph(static_cast<ResultsGlyph>(
@@ -561,7 +538,7 @@ std::expected<ClearOutcome, std::string> ResolveClear(
     return std::unexpected(std::move(*refusal));
   }
   ClearOutcome outcome{.progress = progress};
-  UpdateClearProgress(outcome.progress, tables.countable_room_bits);
+  UpdateClearProgress(outcome.progress, tables.countable_rooms);
   outcome.results = ScoreClear(outcome.progress, tables);
   return outcome;
 }
@@ -569,7 +546,7 @@ std::expected<ClearOutcome, std::string> ResolveClear(
 // decomp: ENDING.PRG do_updateClearGameStats (src/ENDING/ENDING.PRG/D4.c:1560;
 // was _do_updateClearGameStats)
 void CommitClearProgress(ClearProgress& progress,
-                         std::span<const std::uint32_t> countable_room_bits) {
+                         const Content::CountableRooms& countable_rooms) {
   ScoreRecord& score = progress.score;
   const int minutes =
       (progress.play_time.hours * kMinutesPerHour) + progress.play_time.minutes;
@@ -578,7 +555,7 @@ void CommitClearProgress(ClearProgress& progress,
     score.clear_count = progress.flags.clear_count;
     score.completion_time_minutes = static_cast<std::uint32_t>(minutes);
   }
-  AwardClearTitles(progress, countable_room_bits);
+  AwardClearTitles(progress, countable_rooms);
   ResetPlaythrough(progress);
   PlaythroughFlags& flags = progress.flags;
   if (flags.difficulty != 0) {
@@ -594,14 +571,14 @@ void CommitClearProgress(ClearProgress& progress,
 // decomp: ENDING.PRG updateClearGameStats (src/ENDING/ENDING.PRG/D4.c:1613; was
 // _updateClearGameStats)
 void UpdateClearProgress(ClearProgress& progress,
-                         std::span<const std::uint32_t> countable_room_bits) {
-  CommitClearProgress(progress, countable_room_bits);
+                         const Content::CountableRooms& countable_rooms) {
+  CommitClearProgress(progress, countable_rooms);
 }
 
 // decomp: ENDING.PRG updateTitles (src/ENDING/ENDING.PRG/D4.c:1648; was
 // _updateTitles)
 void AwardClearTitles(ClearProgress& progress,
-                      std::span<const std::uint32_t> countable_room_bits) {
+                      const Content::CountableRooms& countable_rooms) {
   ScoreRecord& score = progress.score;
   const PlaythroughFlags& flags = progress.flags;
   if (score.completion_time_minutes < kTenHoursMinutes) {
@@ -618,7 +595,7 @@ void AwardClearTitles(ClearProgress& progress,
   if (!flags.magic_used) score.titles |= kTitleNoMagic;
   if (!flags.battle_abilities_used) score.titles |= kTitleNoBattleAbilities;
   if (!flags.break_arts_used) score.titles |= kTitleNoBreakArts;
-  RaiseExplorationRecords(progress, countable_room_bits);
+  RaiseExplorationRecords(progress, countable_rooms);
   for (std::size_t boss = 0; boss < flags.bosses_defeated.size(); ++boss) {
     if (flags.bosses_defeated[boss]) {
       score.titles |= 1U << (kTitleFirstBoss + boss);

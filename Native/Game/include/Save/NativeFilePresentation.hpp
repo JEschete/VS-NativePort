@@ -7,6 +7,7 @@
 #include <span>
 #include <string>
 
+#include "Content/FieldLocationCatalog.hpp"
 #include "Save/NativeFiles.hpp"
 #include "Save/NativeSnapshot.hpp"
 
@@ -41,6 +42,12 @@ struct NativeFileScreen {
   bool confirmation = false;
   bool affirmative = false;
 };
+
+// A file's map completion: the share of `countable` the saved visits reach,
+// counting the room the game mirrors (location 55 visited counts location 54).
+[[nodiscard]] unsigned FileMapCompletion(
+    const VS::State::RoomVisitFlags& visits,
+    const Content::CountableRooms& countable);
 
 std::optional<NativeFileScreen> FileMenuPresentation();
 std::optional<NativeFileScreen> FileMenuPresentation(

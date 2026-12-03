@@ -60,6 +60,9 @@
     <ClCompile Include="src\FarConversion.cpp">
       <Filter>src</Filter>
     </ClCompile>
+    <ClCompile Include="src\FieldLocationsConversion.cpp">
+      <Filter>src</Filter>
+    </ClCompile>
     <ClCompile Include="src\ImageConversion.cpp">
       <Filter>src</Filter>
     </ClCompile>
@@ -160,6 +163,9 @@
       <Filter>include\Extract</Filter>
     </ClInclude>
     <ClInclude Include="include\Extract\FarConversion.hpp">
+      <Filter>include\Extract</Filter>
+    </ClInclude>
+    <ClInclude Include="include\Extract\FieldLocationsConversion.hpp">
       <Filter>include\Extract</Filter>
     </ClInclude>
     <ClInclude Include="include\Extract\ImageConversion.hpp">

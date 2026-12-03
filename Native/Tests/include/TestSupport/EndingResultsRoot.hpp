@@ -9,6 +9,7 @@
 #include "Content/ConversionManifest.hpp"
 #include "Content/EndingResultsCatalog.hpp"
 #include "Extract/ConversionManifestWriter.hpp"
+#include "TestSupport/FieldLocationsRoot.hpp"
 #include "TestSupport/ScratchDataRoot.hpp"
 
 namespace VS::test_support {
@@ -105,7 +106,8 @@ inline void AddEndingResultsCatalog(
        .alias_of = {}});
 }
 
-// The active store for tests that commit a clear: the sample results catalog.
+// The active store for tests that commit a clear: the sample results catalog
+// and the sample field locations, which count locations 0 and 1.
 class EndingResultsRoot : public ScratchDataRoot {
  public:
   EndingResultsRoot() : ScratchDataRoot("test-ending-results") { Publish(); }
@@ -115,6 +117,9 @@ class EndingResultsRoot : public ScratchDataRoot {
     Write(Content::DataStore::ManifestName, "lba\tsize\tform\tpath\n");
     Content::ConversionManifest manifest;
     AddEndingResultsCatalog(Root(), catalog, manifest);
+    const auto locations = SampleFieldLocations();
+    AddFieldLocationsCatalog(Root(), FieldLocationTablesFor(locations),
+                             manifest);
     const auto written = Extract::WriteConversionManifest(Root(), manifest);
     if (!written) FAIL(written.error());
     Open();

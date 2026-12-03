@@ -16,13 +16,13 @@
 
 #include "Content/DataStore.hpp"
 #include "Content/EndingResultsCatalog.hpp"
-#include "Content/ModuleData.hpp"
 #include "Content/ResultImages.hpp"
 #include "Ending/ClearResultsCore.hpp"
 #include "Extract/ConverterBatch.hpp"
 #include "Extract/EndingResultsConversion.hpp"
-#include "Field/MapProgress.hpp"
+#include "Extract/FieldLocationsConversion.hpp"
 #include "TestSupport/EndingResultsRoot.hpp"
+#include "TestSupport/FieldLocationsRoot.hpp"
 #include "TestSupport/ScratchDataRoot.hpp"
 
 namespace {
@@ -150,19 +150,19 @@ std::vector<std::byte> ConfiguredSection() {
   return {section.begin(), section.end()};
 }
 
-// The countable room words BATTLE.PRG holds for the field (G00038).
+// The countable room words BATTLE.PRG holds for the field (G00038), which
+// the field locations catalog imports.
 std::vector<std::uint32_t> ConfiguredCountableRooms() {
-  const auto entries = content::ModuleDataEntries();
-  const auto entry = std::ranges::find(
-      entries, static_cast<void*>(&VS::Field::countableRoomMask),
-      &content::ModuleDataEntry::target);
-  REQUIRE(entry != entries.end());
-  const auto bytes =
-      extract::ReadFileBytes(ConfiguredData() / "disc" / entry->module);
+  const auto bytes = extract::ReadFileBytes(ConfiguredData() / "disc" /
+                                            "BATTLE" / "BATTLE.PRG");
   REQUIRE(bytes);
-  REQUIRE(bytes->size() >= entry->offset + entry->size);
-  std::vector<std::uint32_t> words(entry->size / sizeof(std::uint32_t));
-  std::memcpy(words.data(), bytes->data() + entry->offset, entry->size);
+  REQUIRE(bytes->size() >= extract::kCountableRoomsSourceOffset +
+                               extract::kCountableRoomsSourceBytes);
+  std::vector<std::uint32_t> words(extract::kCountableRoomsSourceBytes /
+                                   sizeof(std::uint32_t));
+  std::memcpy(words.data(),
+              bytes->data() + extract::kCountableRoomsSourceOffset,
+              extract::kCountableRoomsSourceBytes);
   return words;
 }
 
@@ -370,9 +370,9 @@ TEST_CASE(
     "Ending results tables place each role's region on its uploaded atlas page",
     "[ending-results-catalog][ending]") {
   const auto catalog = VS::test_support::SampleEndingResults();
-  const std::array<std::uint32_t, ending::kRoomFlagWords> rooms{0x3};
+  const auto rooms = VS::test_support::CountableFromBits({0x3});
   const auto tables = ending::ResultsTablesFrom(catalog, rooms);
-  CHECK(tables.countable_room_bits.data() == rooms.data());
+  CHECK(tables.countable_rooms == rooms);
   // The sample's glyph n sits at x = 12n on the labels page.
   CHECK(FieldsOf(tables.glyphs.colon) ==
         RegionFields{132, 0, 10, 16, kFirstAtlasPage, kAtlasClut});

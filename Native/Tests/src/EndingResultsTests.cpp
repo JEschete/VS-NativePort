@@ -23,13 +23,13 @@
 #include "Content/ConvertedImages.hpp"
 #include "Content/DataStore.hpp"
 #include "Content/EndingResultsCatalog.hpp"
+#include "Content/FieldLocationCatalog.hpp"
 #include "Content/ModuleData.hpp"
 #include "Content/NativeImage.hpp"
 #include "Content/ResultImages.hpp"
 #include "Core/Log.hpp"
 #include "Ending/ClearResultsCore.hpp"
 #include "Ending/EndingLive.hpp"
-#include "Field/MapProgress.hpp"
 #include "Input/ControllerLiveState.hpp"
 #include "Render/TextureRegionDraw.hpp"
 #include "State/Location.hpp"
@@ -39,6 +39,7 @@
 #include "TestSupport/ChannelWarnings.hpp"
 #include "TestSupport/EndingDisplayRecorder.hpp"
 #include "TestSupport/EndingResultsRoot.hpp"
+#include "TestSupport/FieldLocationsRoot.hpp"
 #include "TestSupport/ScratchDataRoot.hpp"
 
 using VS::Battle::ActionDefinition;
@@ -80,12 +81,13 @@ std::string RankScreenId(std::size_t rank) {
 // n needs 15 - n titles and (15 - n) * 1000 points, its title shows regions n
 // and n + 1 and its background is rank screen n.
 struct ResultsFixture {
-  std::array<std::uint32_t, Ending::kRoomFlagWords> rooms{};
+  // The original game's arithmetic: 361 counted locations.
+  VS::Content::CountableRooms rooms =
+      VS::test_support::FirstCountableRooms(361);
   std::array<Render::TextureRegion, kAtlasRegions> atlas{};
   Ending::ResultsTables tables;
 
   ResultsFixture() {
-    rooms.fill(kAllRooms);
     for (std::size_t id = 0; id < atlas.size(); ++id) {
       atlas[id] = {.u = static_cast<std::uint8_t>(id * kRegionTexelStride),
                    .v = static_cast<std::uint8_t>(id),
@@ -94,7 +96,7 @@ struct ResultsFixture {
                    .texture_page = static_cast<std::uint16_t>(0x100 + id),
                    .clut = static_cast<std::uint16_t>(0x200 + id)};
     }
-    tables.countable_room_bits = rooms;
+    tables.countable_rooms = rooms;
     Ending::ResultsGlyphs& glyphs = tables.glyphs;
     std::copy_n(atlas.begin(), glyphs.digits.size(), glyphs.digits.begin());
     glyphs.thousands_separator = atlas[0xA];
@@ -425,10 +427,6 @@ TEST_CASE("ResolveClear refuses progress and tables a clear cannot keep",
         "the difficulty 2 and normal-mode clear 0 are not flags");
 
   Ending::ResultsTables tables = fixture.tables;
-  tables.countable_room_bits = tables.countable_room_bits.first(15);
-  CHECK(refusal(ClearedProgress(), tables) ==
-        "the countable rooms table has 15 of 16 words");
-  tables = fixture.tables;
   tables.ranks.clear();
   CHECK(refusal(ClearedProgress(), tables) ==
         "the results tables have no rank");
@@ -492,9 +490,10 @@ TEST_CASE(
     "AwardClearTitles raises the exploration records without lowering "
     "them",
     "[ending][ending-results-credits]") {
-  std::array<std::uint32_t, Ending::kRoomFlagWords> countable{};
-  countable[0] = 0x0FU;
-  countable[15] = 0x80000000U;
+  VS::Content::FieldLocationBits bits{};
+  bits[0] = 0x0FU;
+  bits[15] = 0x80000000U;
+  const auto countable = VS::test_support::CountableFromBits(bits);
   Ending::ClearProgress progress;
   progress.visited_rooms[0] = 0xFFU;
   progress.visited_rooms[15] = kAllRooms;
@@ -512,18 +511,23 @@ TEST_CASE(
   CHECK(progress.score.opened_chest_count == 2);
 }
 
-TEST_CASE("AwardClearTitles counts only the room words a short table holds",
+TEST_CASE("ResolveClear shares map completion by the catalog's total",
           "[ending][ending-results-credits]") {
-  const ChannelWarnings warnings("ending");
-  std::array<std::uint32_t, 4> countable{};
-  countable.fill(kAllRooms);
-  Ending::ClearProgress progress;
-  progress.visited_rooms.fill(1U);
-  Ending::AwardClearTitles(progress, countable);
-  CHECK(progress.score.map_completion == 4);
-  CHECK(warnings.messages ==
-        std::vector<std::string>{
-            "Countable rooms table has 4 of 16 words; counting those"});
+  const ResultsFixture fixture;
+  Ending::ResultsTables tables = fixture.tables;
+  // An authored catalog counting the eight rooms ClearedProgress visits.
+  tables.countable_rooms = VS::test_support::CountableFromBits({0xF0F0U});
+  const auto authored = Ending::ResolveClear(ClearedProgress(), tables);
+  REQUIRE(authored.has_value());
+  if (!authored) return;
+  CHECK(authored->progress.score.map_completion == 8);
+  CHECK(authored->results.map_completion == 100);
+  // Nothing counted is 0%, not a refusal or a division by zero.
+  tables.countable_rooms = {};
+  const auto none = Ending::ResolveClear(ClearedProgress(), tables);
+  REQUIRE(none.has_value());
+  if (!none) return;
+  CHECK(none->results.map_completion == 0);
 }
 
 TEST_CASE("CalculateClearScore adds kill, attack, boss trial and chain points",
@@ -895,8 +899,10 @@ TEST_CASE("LoadClearResultsStep uploads the extracted results images",
   REQUIRE(store != nullptr);
   const auto* catalog = store->EndingResults();
   REQUIRE(catalog != nullptr);
+  const auto* locations = store->FieldLocations();
+  REQUIRE(locations != nullptr);
   const auto tables =
-      Ending::ResultsTablesFrom(*catalog, VS::Field::countableRoomMask);
+      Ending::ResultsTablesFrom(*catalog, locations->Countable());
   REQUIRE(tables.ranks.size() == VS::Content::kResultsRankScreenCount);
   const ChannelWarnings warnings("ending");
   FakeResultsHost host;
@@ -1220,8 +1226,7 @@ TEST_CASE(
   if (!parsed) return;
   CHECK(*parsed == authored);
 
-  const std::array<std::uint32_t, Ending::kRoomFlagWords> rooms{};
-  const auto tables = Ending::ResultsTablesFrom(*parsed, rooms);
+  const auto tables = Ending::ResultsTablesFrom(*parsed, {});
   REQUIRE(tables.ranks.size() == 18);
   Ending::ScoreRecord score;
   Ending::ResultsState state;
@@ -1270,7 +1275,6 @@ class LiveClearRecords {
     VS::State::savedEntryDoor = {};
     VS::Input::settings = {};
     std::ranges::fill(VS::Battle::actionDefinitions, ActionDefinition{});
-    VS::Field::countableRoomMask = {};
   }
   LiveClearRecords(const LiveClearRecords&) = delete;
   LiveClearRecords& operator=(const LiveClearRecords&) = delete;
@@ -1284,7 +1288,6 @@ class LiveClearRecords {
     VS::State::savedEntryDoor = door_;
     VS::Input::settings = settings_;
     std::ranges::copy(actions_, std::begin(VS::Battle::actionDefinitions));
-    VS::Field::countableRoomMask = countable_;
   }
 
  private:
@@ -1297,11 +1300,11 @@ class LiveClearRecords {
   VS::Input::Settings settings_ = VS::Input::settings;
   decltype(VS::Battle::actionDefinitions) actions_ =
       VS::Battle::actionDefinitions;
-  VS::Field::RoomVisitFlags countable_ = VS::Field::countableRoomMask;
 };
 
 // A 2:05 clear on the second difficulty with magic used, Asura defeated, one
-// chest opened and two of four visited rooms countable.
+// chest opened and two of four visited rooms countable: the sample field
+// locations count locations 0 and 1 only.
 void SetUpLiveClear() {
   VS::State::playTime.hours = 2;
   VS::State::playTime.minutes = 5;
@@ -1312,7 +1315,6 @@ void SetUpLiveClear() {
   flags.asura_defeated = 1;
   flags.chests_opened[0] = 1;
   VS::State::roomVisitProgress.room_flags[0] = 0xF;
-  VS::Field::countableRoomMask[0] = 0x3;
   VS::State::savedEntryDoor.destination_zone_id = 9;
 }
 
@@ -1357,7 +1359,8 @@ TEST_CASE("LiveCommitClearProgress records the clear in the game's score",
   CHECK(score.opened_chest_count == 1);
   if (!results) return;
   CHECK(results->clear_count == 5);
-  CHECK(results->map_completion == 0);
+  // Both of the sample catalog's two countable rooms: 2 * 100 / 2.
+  CHECK(results->map_completion == 100);
 }
 
 TEST_CASE("LiveCommitClearProgress resets the game's playthrough records",

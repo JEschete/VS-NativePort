@@ -22,8 +22,8 @@ screens`). A new background or atlas page also needs its image registered in `Co
 
 `catalogs\ending\import\results.json` keeps the bytes the tables do not author, offline only:
 
-- the sixteen countable-room words, which equal BATTLE.PRG's mask (G00038), so the screen counts the field's
-  `countableRoomMask`;
+- the sixteen countable-room words, which equal BATTLE.PRG's mask (G00038), so the screen counts the field
+  locations catalog's countable rooms ([§4.9](FIELD_LOCATIONS.md#49-native-field-locations-and-countable-rooms-62));
 - each region's texture page and CLUT halfwords, which must name an uploaded atlas page and the atlas palette;
 - the label word counts and unused label bytes;
 - the colors' command bytes;

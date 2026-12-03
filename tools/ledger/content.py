@@ -63,6 +63,12 @@ SECTION_CONVERTERS = {
         "(BATTLE.PRG's G00038), region pages and CLUTs, label bytes, tint pads and twenty zero score words "
         "preserved offline only",
     ),
+    "field-locations-csv": (
+        "SLUS_010.40", "catalog.world.field-locations",
+        "G01913 at 0x3F8CC, 1024 source bytes, and BATTLE.PRG's G00038 at 0x7FD08, 64 source bytes; 421 "
+        "locations, 361 of them counted toward map completion; the 91 debug-zone pairs that name no room and "
+        "every mask word preserved offline only",
+    ),
     "material-csv": ("SLUS_010.40", "catalog.items.materials", "G01905 at 0x3F5DC, 240 bytes"),
     "item-csv": (
         "MENU/ITEMNAME.BIN", "catalog.items.definitions",
@@ -145,6 +151,7 @@ DECODERS = {
     "status-csv": "Extract::DecodeStatus",
     "action-csv": "Extract::DecodeActions",
     "ending-results-csv": "Extract::DecodeEndingResults",
+    "field-locations-csv": "Extract::DecodeFieldLocations",
     "bestiary-csv": "Extract::DecodeBestiary",
     "tim-png": "Content::DecodeTim",
     "far-layout-json": "Content::DecodeFar",
@@ -172,6 +179,9 @@ EVIDENCE = {
     "action-csv": ("Action configured executable and persisted provenance reload all 256 actions exactly",),
     "ending-results-csv": (
         "Ending results configured disc and persisted provenance reload the original tables exactly",
+    ),
+    "field-locations-csv": (
+        "Field locations configured disc and persisted provenance reload the original tables exactly",
     ),
     "bestiary-csv": ("Bestiary configured disc corpus reloads all records and descriptions exactly",),
     "tim-png": ("extracted TIM corpus converts without changing its source bytes",),

@@ -16,6 +16,7 @@
 #include "Render/UiPackets.hpp"
 #include "Render/UiPacketsLive.hpp"
 #include "State/Progress.hpp"
+#include "TestSupport/FieldLocationsRoot.hpp"
 
 using VS::Legacy::GpuHandle;
 
@@ -389,6 +390,10 @@ TEST_CASE(
     "F02825 Live reads current progress saved time and actual font widths",
     "[gazette-statistics][gazette-statistics-live][F02825]") {
   live::StatisticsFixture fixture;
+  // The open catalog counts the original game's 361 locations.
+  const VS::test_support::FieldLocationsRoot locations;
+  locations.Publish(VS::test_support::FieldLocationTablesFor(
+      VS::test_support::CountedFieldLocations(361)));
   Progress();
   score::CreateLiveStatisticRows();
   VS::Render::variableFontGlyphWidths[3] = 12;
@@ -403,6 +408,13 @@ TEST_CASE(
   CHECK(score::ScoreScreen().gazette_rows[0].animation_state == 8);
   CHECK(shared::Fixture::Row(0).state == fw::RowState::kInactive);
   CHECK(fixture.GuardsIntact());
+  // An authored catalog counting 400 locations shares by 400.
+  locations.Publish(VS::test_support::FieldLocationTablesFor(
+      VS::test_support::CountedFieldLocations(400)));
+  fixture.ResetFrame();
+  score::RenderLiveStatistics(8);
+  CHECK(ValueGlyphs(fixture, 120) == Text{4, 5, 0x94});
+  CHECK(ValueGlyphs(fixture, 136) == Text{9, 0, 0x94});
 }
 
 TEST_CASE("F02825 Live enemy and weapon fields reach genuine rendered glyphs",

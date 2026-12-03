@@ -11,7 +11,7 @@
 #include "Battle/ActionTable.hpp"
 #include "Battle/StatusEffects.hpp"
 #include "Core/Memory/WordCopyLive.hpp"
-#include "Field/MapProgress.hpp"
+#include "Field/LocationCatalogLive.hpp"
 #include "Input/ControllerLiveState.hpp"
 #include "Legacy/Psx.hpp"
 #include "Menu/Score/GazetteTerminal.hpp"
@@ -27,7 +27,6 @@ namespace {
 static_assert(std::size(VS::Battle::actionDefinitions) >= kTitleActionCount);
 static_assert(std::size(VS::State::roomVisitProgress.room_flags) ==
               kRoomFlagWords);
-static_assert(std::size(VS::Field::countableRoomMask) == kRoomFlagWords);
 static_assert(std::size(VS::State::stateFlags.chests_opened) ==
               kChestFlagCount);
 static_assert(std::size(VS::State::scoreData.enemy_kills) ==
@@ -93,8 +92,8 @@ ProgressWorld ReadLiveProgressWorld() {
   for (std::size_t i = 0; i < kRoomFlagWords; ++i) {
     world.room_flags.at(i) =
         static_cast<std::uint32_t>(VS::State::roomVisitProgress.room_flags[i]);
-    world.countable_room_masks.at(i) = VS::Field::countableRoomMask[i];
   }
+  world.countable_rooms = VS::Field::LiveCountableRooms();
   for (std::size_t i = 0; i < kChestFlagCount; ++i) {
     world.chests_opened.at(i) =
         static_cast<std::uint8_t>(VS::State::stateFlags.chests_opened[i]);
@@ -172,7 +171,7 @@ TitleConditions ReadLiveTitleConditions() {
 void AwardLiveTitles() {
   const std::uint32_t titles =
       AwardTitles(ReadLiveScoreRecord(), ScoreScreen().clear_count,
-                  ReadLiveTitleConditions());
+                  ReadLiveTitleConditions(), VS::Field::LiveCountableRooms());
   VS::State::scoreData.titles = static_cast<int>(titles);
 }
 

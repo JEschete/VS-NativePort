@@ -12,6 +12,8 @@
 #include <cstdint>
 #include <optional>
 
+#include "Content/FieldLocationCatalog.hpp"
+
 namespace VS::Menu::Score {  // NOLINT(readability-identifier-naming)
 inline constexpr std::size_t kScoreEnemyClassCount = 6;
 inline constexpr std::size_t kScoreWeaponClassCount = 10;
@@ -54,11 +56,11 @@ struct TitleConditions {
 };
 
 // What _calculateProgress reads from the room visit flags, the countable
-// room masks, the chest flags, the clear count byte and the cursor memory
-// setting, plus the score record it raises.
+// rooms (the field locations catalog's), the chest flags, the clear count
+// byte and the cursor memory setting, plus the score record it raises.
 struct ProgressWorld {
   std::array<std::uint32_t, kRoomFlagWords> room_flags{};
-  std::array<std::uint32_t, kRoomFlagWords> countable_room_masks{};
+  Content::CountableRooms countable_rooms{};
   std::array<std::uint8_t, kChestFlagCount> chests_opened{};
   std::uint8_t clear_count = 0;
   bool cursor_memory = false;
@@ -117,10 +119,12 @@ class ProgressHost {
     std::uint32_t titles, std::uint32_t score) noexcept;
 
 // decomp: MENU9.PRG setTitleFlags (src/MENU/MENU9.PRG/238.c:2665; was
-// _setTitleFlags). Returns record.titles with every earned title bit set.
+// _setTitleFlags). Returns record.titles with every earned title bit set;
+// the map title needs every one of `countable_rooms` locations visited.
 [[nodiscard]] std::uint32_t AwardTitles(
     const ScoreRecord& record, std::uint16_t clear_count,
-    const TitleConditions& conditions) noexcept;
+    const TitleConditions& conditions,
+    const Content::CountableRooms& countable_rooms) noexcept;
 
 // decomp: MENU9.PRG calculateScore (src/MENU/MENU9.PRG/238.c:2845; was
 // _calculateScore).

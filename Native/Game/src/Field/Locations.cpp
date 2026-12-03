@@ -1,4 +1,4 @@
-// The location and zone tables (Locations.hpp).
+// The zone tables (Locations.hpp).
 #include "Field/Locations.hpp"
 
 #include "Content/DiscLayout.hpp"
@@ -6,9 +6,6 @@
 using VS::Content::disc::LocateAs;
 
 namespace VS::Field {
-// decomp: vs_main_locationZoneMapIds (vs_main_locationZoneMapIds@SLUS_010.40);
-// contents: module image (ModuleData.cpp)
-std::array<LocationDestination, kLocationCount> locationDestinations;
 // decomp: vs_main_zndMusicMap (D_8004FCCC@SLUS_010.40); contents: module image
 // (ModuleData.cpp)
 std::array<std::uint8_t, kZoneTableEntries> zoneMusicIds;

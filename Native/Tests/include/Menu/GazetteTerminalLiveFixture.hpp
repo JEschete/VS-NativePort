@@ -24,7 +24,6 @@
 #include "Content/DiscQueue.hpp"
 #include "Content/DiscReaderLive.hpp"
 #include "Core/Diagnostics.hpp"
-#include "Field/MapProgress.hpp"
 #include "Field/RoomRenderingLiveState.hpp"
 #include "Input/ControllerLiveState.hpp"
 #include "Menu/Framework/FrameworkLive.hpp"

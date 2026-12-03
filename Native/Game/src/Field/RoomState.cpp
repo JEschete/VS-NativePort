@@ -3,6 +3,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <span>
 
 namespace VS::Field {
@@ -27,17 +28,19 @@ bool SetOwnedRoomDisplayed(RoomDisplay& display, int owner_room_index,
 }
 }  // namespace
 
-int FindLocationId(std::span<const LocationDestination> locations, int zone_id,
+int FindLocationId(const Content::FieldLocationCatalog* locations, int zone_id,
                    int room_id) {
-  for (std::size_t id = 0; id < locations.size(); ++id) {
-    if (zone_id == locations[id].zone_id && room_id == locations[id].room_id) {
-      return static_cast<int>(id);
-    }
+  if (locations == nullptr || zone_id < 0 || room_id < 0) {
+    return kUnknownLocationId;
   }
-  return kUnknownLocationId;
+  const std::optional<std::uint16_t> location =
+      locations->LocationOf(static_cast<std::uint32_t>(zone_id),
+                            static_cast<std::uint32_t>(room_id));
+  return location.has_value() ? static_cast<int>(*location)
+                              : kUnknownLocationId;
 }
 
-int CurrentRoomId(std::span<const LocationDestination> locations,
+int CurrentRoomId(const Content::FieldLocationCatalog* locations,
                   const CurrentRoom& room) {
   return FindLocationId(locations, room.zone_id, room.room_id);
 }

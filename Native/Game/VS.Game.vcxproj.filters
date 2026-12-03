@@ -2175,6 +2175,9 @@
     <ClCompile Include="src\Field\InteractionTargetLive.cpp">
       <Filter>src\Field</Filter>
     </ClCompile>
+    <ClCompile Include="src\Field\LocationCatalogLive.cpp">
+      <Filter>src\Field</Filter>
+    </ClCompile>
     <ClCompile Include="src\Field\Locations.cpp">
       <Filter>src\Field</Filter>
     </ClCompile>
@@ -2193,12 +2196,6 @@
     <ClCompile Include="src\Field\MapLive.cpp">
       <Filter>src\Field</Filter>
     </ClCompile>
-    <ClCompile Include="src\Field\MapProgress.cpp">
-      <Filter>src\Field</Filter>
-    </ClCompile>
-    <ClInclude Include="src\Field\MapProgress.hpp">
-      <Filter>src\Field</Filter>
-    </ClInclude>
     <ClCompile Include="src\Field\Minimap.cpp">
       <Filter>src\Field</Filter>
     </ClCompile>
@@ -4210,6 +4207,9 @@
       <Filter>include\Field</Filter>
     </ClInclude>
     <ClInclude Include="include\Field\InteractionTargetLive.hpp">
+      <Filter>include\Field</Filter>
+    </ClInclude>
+    <ClInclude Include="include\Field\LocationCatalogLive.hpp">
       <Filter>include\Field</Filter>
     </ClInclude>
     <ClInclude Include="include\Field\Map.hpp">

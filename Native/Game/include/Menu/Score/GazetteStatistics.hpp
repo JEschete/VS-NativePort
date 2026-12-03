@@ -55,6 +55,8 @@ struct GazetteStatisticsValues {
   ScoreRecord best;
   std::uint32_t best_clear_round = 0;
   GazetteText no_clear;
+  // The map completion shares' countable set and total.
+  Content::CountableRooms countable_rooms{};
 };
 
 struct TitleNumber {

@@ -16,6 +16,7 @@
 #include "Content/AssetHandle.hpp"
 #include "Content/ConversionManifest.hpp"
 #include "Content/EndingResultsCatalog.hpp"
+#include "Content/FieldLocationCatalog.hpp"
 #include "Content/ItemCatalog.hpp"
 #include "Content/LearningCatalog.hpp"
 #include "Content/MaterialCatalog.hpp"
@@ -158,6 +159,11 @@ class DataStore {
   [[nodiscard]] const EndingResultsCatalog* EndingResults() const {
     return m_ending_results_ ? &*m_ending_results_ : nullptr;
   }
+  // The field's locations and countable rooms (catalogs\world\), or null when
+  // manifest.json lists none.
+  [[nodiscard]] const FieldLocationCatalog* FieldLocations() const {
+    return m_field_locations_ ? &*m_field_locations_ : nullptr;
+  }
   [[nodiscard]] const NativeTextAssets* SaveText() const {
     return m_save_text_ ? &*m_save_text_ : nullptr;
   }
@@ -183,6 +189,7 @@ class DataStore {
   std::optional<ActionCategoryCatalog> m_action_categories_;
   std::optional<ActionCatalog> m_actions_;
   std::optional<EndingResultsCatalog> m_ending_results_;
+  std::optional<FieldLocationCatalog> m_field_locations_;
   std::optional<NativeTextAssets> m_save_text_;
   std::optional<CatalogDatabase> m_catalog_tables_;
 };

@@ -203,7 +203,6 @@
 #include "Field/Interactions.hpp"
 #include "Field/Locations.hpp"
 #include "Field/Manual.hpp"
-#include "Field/MapProgress.hpp"
 #include "Field/Minimap.hpp"
 #include "Field/MinimapSceneLive.hpp"
 #include "Field/Mpd.hpp"
@@ -400,8 +399,6 @@ const VS::Content::ModuleSymbol VS::Content::kModuleSymbols[] = {
      sizeof VS::Field::lockedDoorIndexRanges, 1u, 1u},
     {"BATTLE/BATTLE.PRG", 0x800E84ACu, 92u, &VS::Field::lockedDoorRoomPairs,
      sizeof VS::Field::lockedDoorRoomPairs, 1u, 1u},
-    {"BATTLE/BATTLE.PRG", 0x800E8508u, 64u, &VS::Field::countableRoomMask,
-     sizeof VS::Field::countableRoomMask, 1u, 1u},
     {"BATTLE/BATTLE.PRG", 0x800E85A0u, 28u, &VS::Field::triggerMarkerRecordTail,
      sizeof VS::Field::triggerMarkerRecordTail, 1u, 1u},
     {"BATTLE/BATTLE.PRG", 0x800E85BCu, 8u,
@@ -1456,8 +1453,6 @@ const VS::Content::ModuleSymbol VS::Content::kModuleSymbols[] = {
      0u, 0u, 0u},
     {"SLUS_010.40", 0x8004B9DCu, 13312u, VS::Battle::actionDefinitions.data(),
      sizeof VS::Battle::actionDefinitions, 1u, 1u},
-    {"SLUS_010.40", 0x8004F0CCu, 1024u, &VS::Field::locationDestinations,
-     sizeof VS::Field::locationDestinations, 1u, 1u},
     {"SLUS_010.40", 0x8004F4CCu, 2048u, &VS::Field::legacyZoneDiscFiles, 0u, 0u,
      0u},
     {"SLUS_010.40", 0x8004FCCCu, 256u, &VS::Field::zoneMusicIds,

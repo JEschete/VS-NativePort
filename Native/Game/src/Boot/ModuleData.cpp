@@ -104,7 +104,6 @@
 #include "Field/Doors.hpp"
 #include "Field/Gimmicks.hpp"
 #include "Field/Locations.hpp"
-#include "Field/MapProgress.hpp"
 #include "Field/TriggerMarkers.hpp"
 #include "Items/Categories.hpp"
 #include "Items/Materials.hpp"
@@ -234,10 +233,6 @@ const VS::Content::ModuleDataEntry VS::Content::kModuleData[] = {
     {"BATTLE/BATTLE.PRG", 0x7FCAC, sizeof VS::Field::lockedDoorRoomPairs,
      &VS::Field::lockedDoorRoomPairs,
      sizeof VS::Field::lockedDoorRoomPairs},  // G00037 D_800E84AC
-    {"BATTLE/BATTLE.PRG", 0x7FD08, sizeof VS::Field::countableRoomMask,
-     &VS::Field::countableRoomMask,
-     sizeof VS::Field::countableRoomMask},  // G00038
-                                            // vs_battle_mapCompletionFlags
     {"BATTLE/BATTLE.PRG", 0x7FDA0, sizeof VS::Field::triggerMarkerRecordTail,
      &VS::Field::triggerMarkerRecordTail,
      sizeof VS::Field::triggerMarkerRecordTail},  // G00041 D_800E85A0
@@ -1413,10 +1408,6 @@ const VS::Content::ModuleDataEntry VS::Content::kModuleData[] = {
     {"SLUS_010.40", 0x39954, sizeof VS::Render::loadingScreenPixels,
      &VS::Render::loadingScreenPixels,
      sizeof VS::Render::loadingScreenPixels},  // G02005 _nowLoading_data
-    {"SLUS_010.40", 0x3F8CC, sizeof VS::Field::locationDestinations,
-     &VS::Field::locationDestinations,
-     sizeof VS::Field::locationDestinations},  // G01913
-                                               // vs_main_locationZoneMapIds
     {"SLUS_010.40", 0x404CC, sizeof VS::Field::zoneMusicIds,
      &VS::Field::zoneMusicIds,
      sizeof VS::Field::zoneMusicIds},  // G01914 vs_main_zndMusicMap

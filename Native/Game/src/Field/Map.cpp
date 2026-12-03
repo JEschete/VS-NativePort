@@ -1,7 +1,6 @@
 // Hand-maintained (tools/port/owned.csv).
 #include "Field/Map.hpp"  // NOLINT(build/include): typed API
 
-#include <bit>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -23,7 +22,6 @@ constexpr std::int32_t kQ12One = 4096;
 constexpr std::size_t kMarkedWord = 1;
 constexpr std::uint32_t kMarkingVisit = 0x800000;
 constexpr std::uint32_t kMarkedVisit = 0x400000;
-constexpr std::int32_t kPercent = 100;
 constexpr std::size_t kBitsPerWord = 32;
 
 static_assert(kRoomVisitFlagWords * kBitsPerWord ==
@@ -99,14 +97,11 @@ MinimapRotation BuildMinimapRotation(std::int32_t yaw_angle) {
 // decomp: BATTLE.PRG vs_battle_getMapCompletion
 // (src/BATTLE/BATTLE.PRG/146C.c:17246)
 std::int32_t MapCompletionPercent(RoomVisitFlags& room_flags,
-                                  const RoomVisitFlags& countable_rooms) {
+                                  const Content::CountableRooms& countable) {
   if ((room_flags[kMarkedWord] & kMarkingVisit) != 0) {
     room_flags[kMarkedWord] |= kMarkedVisit;
   }
-  std::int32_t visited = 0;
-  for (std::size_t word = 0; word < kRoomVisitFlagWords; ++word) {
-    visited += std::popcount(room_flags[word] & countable_rooms[word]);
-  }
-  return (visited * kPercent) / kCountableRoomTotal;
+  return static_cast<std::int32_t>(
+      countable.Percent(countable.CountVisited(room_flags)));
 }
 }  // namespace VS::Field

@@ -13,6 +13,7 @@
 
 #include "Menu/Results/GameClearLifecycle.hpp"
 #include "Render/UiTexturedQuads.hpp"
+#include "TestSupport/FieldLocationsRoot.hpp"
 
 namespace {
 namespace results = VS::Menu::Results;
@@ -245,7 +246,9 @@ TEST_CASE(
     "[game-clear][F03010]") {
   Initializer host;
   host.world.room_flags[1] = 0x800000;
-  host.world.countable_room_masks[1] = 0xC00000;
+  // The catalog counts locations 54 and 55 only.
+  host.world.countable_rooms =
+      VS::test_support::CountableFromBits({0, 0xC00000});
   host.world.chests_opened[0] = 255;
   host.world.heal_count = 2;
   results::GameClearState game{.init_phase = 2};
@@ -255,6 +258,7 @@ TEST_CASE(
         results::GameClearStep::kComplete);
   CHECK(host.world.room_flags[1] == 0xC00000);
   CHECK(host.world.record.map_completion == 2);
+  CHECK(game.screen.map_completion == 100);
   CHECK(host.world.record.opened_chest_count == 1);
   CHECK(host.world.record.misc_score == 99'800);
   CHECK(game.screen.state_timer == 100);

@@ -624,6 +624,9 @@
     <ClCompile Include="src\FieldEnvironmentTests.cpp">
       <Filter>src</Filter>
     </ClCompile>
+    <ClCompile Include="src\FieldLocationsCatalogTests.cpp">
+      <Filter>src</Filter>
+    </ClCompile>
     <ClCompile Include="src\FieldRoomLoadingTests.cpp">
       <Filter>src</Filter>
     </ClCompile>
@@ -1623,6 +1626,9 @@
     <ClInclude Include="include\TestSupport\EndingResultsRoot.hpp">
       <Filter>include\TestSupport</Filter>
     </ClInclude>
+    <ClInclude Include="include\TestSupport\FieldLocationsRoot.hpp">
+      <Filter>include\TestSupport</Filter>
+    </ClInclude>
     <ClInclude Include="include\TestSupport\FloatingLabelProducersFixture.hpp">
       <Filter>include\TestSupport</Filter>
     </ClInclude>
@@ -1747,6 +1753,9 @@
       <Filter>..\Tools\Extract\src</Filter>
     </ClCompile>
     <ClCompile Include="..\Tools\Extract\src\EndingResultsConversion.cpp">
+      <Filter>..\Tools\Extract\src</Filter>
+    </ClCompile>
+    <ClCompile Include="..\Tools\Extract\src\FieldLocationsConversion.cpp">
       <Filter>..\Tools\Extract\src</Filter>
     </ClCompile>
     <ClCompile Include="..\Tools\Extract\src\SaveTextConversion.cpp">
