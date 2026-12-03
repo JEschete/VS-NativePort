@@ -408,12 +408,12 @@ H0406,header,Native/Game/src/State/SceneTimer.h,generated,yes,pragma-once,0,0,0,
 H0407,header,Native/Engine/include/Input/Settings.hpp,generated,no,pragma-once,0,0,0,0,0,0,0,0,0,done,
 H0408,header,Native/Game/src/State/StateFlags.hpp,generated,no,pragma-once,0,0,0,0,0,0,0,0,0,done,
 H0409,header,Native/Game/src/State/Timers.hpp,owned,no,pragma-once,0,0,0,0,0,0,0,0,0,done,
-H0410,header,Native/Game/src/Title/Credits.hpp,generated,no,pragma-once,0,0,0,0,0,0,0,0,0,done,
+H0410,header,Native/Game/src/Title/Credits.hpp,generated,no,pragma-once,0,0,0,0,0,0,0,0,0,retired,"the title's publisher and developer logos became converted title images, loaded by id through Title/TitleArt.hpp (image.title.publisher, image.title.developer) (#62)"
 H0411,header,Native/Game/src/Title/NewGame.hpp,generated,no,pragma-once,0,0,0,0,0,0,0,0,0,done,
 H0412,header,Native/Game/src/Title/SaveCard.hpp,generated,no,pragma-once,0,0,0,0,0,0,0,0,0,retired,"deleted (#62): the title's card directory, event descriptors and transfer error offset lost their last native consumer; the PS1 card adapter owns its workspace in Native/Game/src/Save/MemoryCard/GameFilesLive.cpp"
 H0413,header,Native/Game/src/Title/SaveFiles.hpp,generated,no,pragma-once,0,0,0,0,0,0,0,0,0,done,
 H0414,header,Native/Game/src/Title/TitleMenuLiveState.hpp,owned,no,pragma-once,0,0,0,0,0,0,0,0,0,done,
-H0415,header,Native/Game/src/Title/TitleScreen.hpp,generated,no,pragma-once,0,0,0,0,0,0,0,0,0,done,
+H0415,header,Native/Game/src/Title/TitleScreen.hpp,generated,no,pragma-once,0,0,0,0,0,0,0,0,0,retired,"the title background and copyright became converted title images, loaded by id through Title/TitleArt.hpp (image.title.background, image.title.menu-strip, image.title.copyright) (#62)"
 H0416,header,Native/Tests/include/Battle/HudOrchestrationLiveFixture.hpp,owned,no,pragma-once,0,0,0,0,0,0,0,0,0,done,
 H0417,header,Native/Tests/include/Battle/HudRenderingLiveFixture.hpp,owned,no,pragma-once,0,0,0,0,0,0,0,0,0,done,
 H0418,header,Native/Tests/include/Battle/HudShortcutLiveFixture.hpp,owned,no,pragma-once,0,0,0,0,0,0,0,0,0,done,
@@ -969,12 +969,12 @@ S0532,source,Native/Game/src/State/RoomLoad.cpp,generated,yes,,1,,,,,,,,,retired
 S0533,source,Native/Game/src/State/RoomMemory.cpp,generated,yes,,0,,,,,,,,,done,
 S0534,source,Native/Game/src/State/SceneTimerLive.cpp,owned,no,,0,,,,,,,,,done,
 S0535,source,Native/Game/src/State/ScriptFlagsLive.cpp,owned,no,,0,,,,,,,,,done,
-S0536,source,Native/Game/src/Title/Credits.cpp,generated,yes,,0,,,,,,,,,done,
+S0536,source,Native/Game/src/Title/Credits.cpp,generated,yes,,0,,,,,,,,,retired,"the publisher and developer logos became converted title images, loaded by id through Title/TitleArt.hpp (#62)"
 S0537,source,Native/Game/src/Title/NewGame.cpp,generated,yes,,0,,,,,,,,,done,
 S0538,source,Native/Game/src/Title/SaveCard.cpp,generated,yes,,0,,,,,,,,,retired,deleted (#62) with SaveCard.hpp; the PS1 card adapter owns its workspace in Native/Game/src/Save/MemoryCard/GameFilesLive.cpp
 S0539,source,Native/Game/src/Title/SaveFiles.cpp,generated,yes,,0,,,,,,,,,done,
 S0540,source,Native/Game/src/Title/TitleMenuLive.cpp,owned,no,,0,,,,,,,,,done,
-S0541,source,Native/Game/src/Title/TitleScreen.cpp,generated,yes,,0,,,,,,,,,done,
+S0541,source,Native/Game/src/Title/TitleScreen.cpp,generated,yes,,0,,,,,,,,,retired,"the title background and copyright became converted title images, loaded by id through Title/TitleArt.hpp (#62)"
 S0542,source,Native/Tests/src/ActionAnimationsLiveTests.cpp,owned,no,,0,,,,,,,,,done,
 S0543,source,Native/Tests/src/ActionCameraSelectionLiveTests.cpp,owned,no,,0,,,,,,,,,done,
 S0544,source,Native/Tests/src/ActionCostsTests.cpp,owned,no,,0,,,,,,,,,done,

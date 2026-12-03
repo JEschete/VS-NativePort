@@ -28,6 +28,7 @@
 #include "Content/GameTextCodec.hpp"
 #include "Content/JsonText.hpp"
 #include "Content/ResultImages.hpp"
+#include "Content/TitleImages.hpp"
 #include "Content/WorkshopRecipes.hpp"
 #include "Content/ZoneTables.hpp"
 #include "Core/Arena.hpp"
@@ -686,6 +687,10 @@ std::string FileLabel(const LabelIndex& names, std::string_view file,
     if (const auto* results =
             Content::ResultsImageById(StringMember(document, "id"))) {
       return results->display_name;
+    }
+    if (const auto* title =
+            Content::TitleImageById(StringMember(document, "id"))) {
+      return std::string(title->display_name);
     }
   }
   const auto found = names.files.find(file);

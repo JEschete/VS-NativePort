@@ -78,6 +78,7 @@
     <ClCompile Include="src\StatusConversion.cpp" />
     <ClCompile Include="src\TextContribution.cpp" />
     <ClCompile Include="src\TimImage.cpp" />
+    <ClCompile Include="src\TitleImageConversion.cpp" />
     <ClCompile Include="src\WepModelConversion.cpp" />
     <ClCompile Include="src\WorkshopAuthoring.cpp" />
     <ClCompile Include="src\WorkshopRecipeConversion.cpp" />
@@ -116,6 +117,7 @@
     <ClInclude Include="include\Extract\StatusConversion.hpp" />
     <ClInclude Include="include\Extract\TextContribution.hpp" />
     <ClInclude Include="include\Extract\TimImage.hpp" />
+    <ClInclude Include="include\Extract\TitleImageConversion.hpp" />
     <ClInclude Include="include\Extract\WepModelConversion.hpp" />
     <ClInclude Include="include\Extract\WorkshopAuthoring.hpp" />
     <ClInclude Include="include\Extract\WorkshopRecipeConversion.hpp" />

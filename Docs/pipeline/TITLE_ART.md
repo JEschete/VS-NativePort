@@ -1,0 +1,75 @@
+# Asset Pipeline: title images
+
+[Asset pipeline index](../ASSET_PIPELINE.md)
+
+Title images follow the image rules of §6.4 ([IMAGES.md](IMAGES.md)).
+
+### 6.4.3 Title images (#62, #498)
+
+**Bounded slice (#62):** `VS.Extract images <datadir>` runs the `title-png` converter (version 1) on
+`TITLE/TITLE.PRG`. It writes eleven images under `textures\title\`, each a PNG at its true depth with an
+`.image.json` sidecar. The converter shares `Content::DecodeTitleBackground` with the runtime and tests, so the
+encoded background has one decoder. The title loads each image by id from the open `DataStore` (`Title/TitleArt.hpp`)
+and uploads the same VRAM rectangles and halfwords as the module bytes did. The eight module-image globals
+(G02019-G02024, G02089, G02143), their `ModuleData.cpp` spans and the `Title/Credits` and `Title/TitleScreen`
+headers are retired.
+
+| Id (`image.title.`) | Source (TITLE.PRG) | Image | Title upload |
+|---|---|---|---|
+| `publisher` | G02143, palette at 0xA70C, pixels at 0xA72C | 4-bit 256x48, 1 palette | palette (320,64) 16x1; pixels (320,0) 64x48 |
+| `developer` | G02019, pixels at 0xBF2C, then 2 palettes | 4-bit 128x13 | (0,240) 32x14, pixels then both palettes |
+| `background` | G02020, encoded run at 0xE2D4, halfwords 0-278527 | direct 544x512 | (480,0) 544x512 |
+| `menu-strip` | G02020, same run, halfwords 278528-313343 | direct 544x64 | (0,448) 544x64 |
+| `copyright` | G02021 at 0x449A8 | direct 180x24 | blended over the captured background |
+| `save-menu-font-0` | G02022 at 0x46B68, 16 palettes after the pixels | 4-bit 256x220 | (832,0) 64x224 |
+| `save-menu-font-1` | G02022 at 0x4DB68, 16 palettes after the pixels | 4-bit 256x220 | (896,0) 64x224 |
+| `debug-font` | G02023 at 0x54B68, 16 palettes after the pixels | 4-bit 256x154 | (960,66) 64x158 |
+| `save-menu-ui-0` | G02024 at 0x59A68 | 4-bit 256x224, pixels only | (768,0) 64x224 |
+| `save-menu-ui-1` | G02024 at 0x60A68 | 4-bit 256x256, pixels only | (448,256) 64x256 |
+| `save-menu-background` | G02089, palette at 0x68A68, pixels at 0x68C68 | 8-bit 192x240, 1 palette | palette (768,227) 256x1; pixels (672,256) 96x240 |
+
+The sidecar's provenance keeps the source, its SHA-256, the byte offset and the VRAM placement. The two pixel-only UI
+pages name `save-menu-font-1` palette row 12 as their preview palette; the title uploads only their pixels. Each
+upload is the image's halfwords in source order: a palette-first image puts its palette rows first, a pixels-first
+image its pixels first.
+
+**Decisions:**
+
+- **One encoded run, two images.** The run decodes to 313344 halfwords: the 544x512 title background and the 544x64
+  menu strip. An image is at most 512 rows (§6.4), so the run becomes two images. The decoder refuses a run that
+  does not fill its 544x576 image exactly. The title used to decode the run into a heap workspace in the same frame
+  as its uploads; it now uploads the converted pixels in that frame, so the workspace is retired and visible timing
+  is unchanged.
+- **Debug font rows.** The module-image span ended at the UI pages, 4 rows short of the 158-row upload, and the old
+  upload sent 154 rows with a warning. The converted image holds the 154 pixel rows and the 16 palettes after them,
+  which fill the rest of the rectangle, so all 158 rows upload.
+- **Save font.** The `save-text-json` converter (#500, [TEXT](TEXT.md)) still derives `image.ui.save-font` and
+  `font.ui.save` from G02022 for the native save text. `image.title.save-menu-font-0` and `-1` are the VRAM pages the
+  title uploads. They hold the same G02022 bytes in another form. Deriving the save font from these images is a
+  follow-up.
+- **Blank pages.** The retail bytes of `save-menu-font-1` and `debug-font` pixels are all zero; their images are
+  blank and their palettes carry the data.
+- **Developer tail.** The ledger's G02019 span is 9128 bytes; the title uploads its first 896 (832 pixel bytes and
+  the first palette row). The image keeps 832 pixel bytes and both palettes; the remaining bytes are not read.
+
+**Refusals:** a missing image, a damaged PNG or sidecar, and an image of another size, depth or palette count refuse
+with the image id and the reason, and the title logs the refusal instead of uploading. There is no fallback to module
+bytes. An authored replacement of the same size reaches the title's upload without code changes.
+
+The tests (`[title-art]`, `[title-menu]`) cover the decoder, the round trip of every image, the parts the title
+uploads, the refusals, an authored replacement, and halfword-identical uploads against the extracted TITLE.PRG.
+Evidence is on #62 (`VR-TITLE-ART-CONVERSION`).
+
+#### 6.4.3.1 Seeded title-art cold read
+
+Python `random.Random("62:title-art:1").sample` over the eleven sorted title image stems selected these five
+records. Each was read against TITLE.PRG: the PNG indices equal the source pixels, and the PNG palette equals the
+source palette row expanded from 5 to 8 bits per channel.
+
+| Image | Values | Edit intent |
+|---|---|---|
+| `developer` | 4-bit 128x13 at offset 48940 (0xBF2C); 2 palettes, first row `0x8000, 0x0842, 0x0C63, 0x18A5`; 16 distinct indices | Recolor the logo in its palette rows; both rows upload under the pixels. |
+| `save-menu-background` | 8-bit 192x240, palette at 0x68A68 starting `0x8000, 0xFFFD, 0xFFFC, 0xFFFB`; 155 distinct indices | Repaint within its 256-color palette; size and depth are fixed by the upload. |
+| `save-menu-ui-1` | 4-bit 256x256 pixels at 0x60A68, no palette of its own; preview `save-menu-font-1` row 12 | Edit the indices only; its colors come from the font page's palettes. |
+| `save-menu-font-1` | 4-bit 256x220 at 0x4DB68, all-zero pixels; 16 palettes, row 12 starting `0x0000, 0x8C63, 0x90A7, 0x910D` | Its palettes color the UI pages; drawing pixels here adds glyphs to an unused page. |
+| `copyright` | direct 180x24 at 0x449A8; 1624 zero halfwords, none with the STP bit | Edit as 16-bit color; the title blends it channel by channel over the captured background. |

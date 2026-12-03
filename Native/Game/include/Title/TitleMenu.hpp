@@ -70,7 +70,8 @@ using MenuSpritePacket = std::array<std::uint32_t, kMenuSpriteWords>;
 // A packed GPU tile: tag, draw mode, colour, position and size.
 using TransitionTilePacket = std::array<std::uint32_t, kTransitionTileWords>;
 
-// The images the title uploads from its module data.
+// The images the title uploads or blends, each a part of one converted image
+// (Title/TitleArt.hpp).
 enum class Image : std::uint8_t {
   kSaveUiPageZero,
   kSaveUiPageOne,
@@ -81,7 +82,10 @@ enum class Image : std::uint8_t {
   kSaveBackgroundPixels,
   kPublisherPalette,
   kPublisherPixels,
-  kDeveloperLogo
+  kDeveloperLogo,
+  kTitleBackground,
+  kMenuStrip,
+  kCopyright
 };
 
 // A display area with its screen window (SetDefDispEnv) and a draw area
@@ -212,7 +216,7 @@ class Host : public Render::ImmediatePacketTarget {
   // Waits `ticks` ticks, then advances pending loads and play time.
   virtual void AdvanceFrameClock(int ticks) = 0;
 
-  // Uploads the module image into the VRAM area.
+  // Uploads the image into the VRAM area, which it must fill exactly.
   virtual void UploadImage(Image image, const Render::ScreenRect& area) = 0;
   virtual void LoadImage(const Render::ScreenRect& area,
                          std::span<const std::uint16_t> pixels) = 0;
@@ -236,9 +240,7 @@ class Host : public Render::ImmediatePacketTarget {
   [[nodiscard]] virtual std::span<std::uint16_t> AllocateLow(
       std::size_t halfwords) = 0;
   virtual void FreeLow(std::span<std::uint16_t> block) = 0;
-  // _titleScreenBg: run-length encoded words.
-  [[nodiscard]] virtual std::span<const std::uint32_t> BackgroundWords() = 0;
-  // _menuCopyright: 180x24 pixels.
+  // _menuCopyright: 180x24 pixels (image.title.copyright).
   [[nodiscard]] virtual std::span<const std::uint16_t> CopyrightPixels() = 0;
 
   virtual void StartIntroMovie() = 0;
@@ -387,12 +389,6 @@ void PrepareExit(Host& host, int cause);
 [[nodiscard]] ExitPlan PlanExit(int cause) noexcept;
 [[nodiscard]] GameDisplayLayout PlanGameDisplay(
     const GameDisplayRequest& request) noexcept;
-// _copyTitleBgData's run-length decoding: each control word holds a count of
-// zero words (low half) and of literal words (high half), each word two
-// halfwords. Returns the halfwords written, or nothing when the encoding
-// overruns `out` or ends inside a literal run.
-[[nodiscard]] std::optional<std::size_t> DecodeBackground(
-    std::span<const std::uint32_t> encoded, std::span<std::uint16_t> out);
 // _fadeInMenu's pixel: `factor` 32nds of the way from `source` to `target`.
 [[nodiscard]] std::uint16_t BlendMenuBackgroundPixel(std::uint16_t target,
                                                      std::uint16_t source,

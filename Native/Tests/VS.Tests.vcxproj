@@ -492,6 +492,7 @@
     <ClCompile Include="src\TimelineCommandsTests.cpp" />
     <ClCompile Include="src\TimelinePlaybackTests.cpp" />
     <ClCompile Include="src\TimelineTracksTests.cpp" />
+    <ClCompile Include="src\TitleArtTests.cpp" />
     <ClCompile Include="src\TitleMenuTests.cpp" />
     <ClCompile Include="src\TrailEmitterTests.cpp" />
     <ClCompile Include="src\TypedDrawTests.cpp" />
@@ -526,6 +527,7 @@
     <ClCompile Include="..\Tools\Extract\src\ModelAuthoring.cpp" />
     <ClCompile Include="..\Tools\Extract\src\ShpModelConversion.cpp" />
     <ClCompile Include="..\Tools\Extract\src\TimImage.cpp" />
+    <ClCompile Include="..\Tools\Extract\src\TitleImageConversion.cpp" />
     <ClCompile Include="..\Tools\Extract\src\WepModelConversion.cpp" />
     <ClCompile Include="..\Tools\Extract\src\WorkshopRecipeConversion.cpp" />
     <ClCompile Include="..\Tools\Extract\src\MaterialConversion.cpp" />
@@ -636,6 +638,7 @@
     <ClInclude Include="include\TestSupport\SphereContainmentLiveFixture.hpp" />
     <ClInclude Include="include\TestSupport\StatusRoot.hpp" />
     <ClInclude Include="include\TestSupport\TimeAttackDrawRecorder.hpp" />
+    <ClInclude Include="include\TestSupport\TitleArtFixture.hpp" />
     <ClInclude Include="include\TestSupport\WorkshopRecipeRoot.hpp" />
     <ClInclude Include="include\TestSupport\ZoneTemplates.hpp" />
   </ItemGroup>

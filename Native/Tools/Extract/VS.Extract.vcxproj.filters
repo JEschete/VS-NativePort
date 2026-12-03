@@ -105,6 +105,9 @@
     <ClCompile Include="src\TimImage.cpp">
       <Filter>src</Filter>
     </ClCompile>
+    <ClCompile Include="src\TitleImageConversion.cpp">
+      <Filter>src</Filter>
+    </ClCompile>
     <ClCompile Include="src\WepModelConversion.cpp">
       <Filter>src</Filter>
     </ClCompile>
@@ -211,6 +214,9 @@
       <Filter>include\Extract</Filter>
     </ClInclude>
     <ClInclude Include="include\Extract\TimImage.hpp">
+      <Filter>include\Extract</Filter>
+    </ClInclude>
+    <ClInclude Include="include\Extract\TitleImageConversion.hpp">
       <Filter>include\Extract</Filter>
     </ClInclude>
     <ClInclude Include="include\Extract\WepModelConversion.hpp">

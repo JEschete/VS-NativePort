@@ -1380,6 +1380,9 @@
     <ClCompile Include="src\TimelineTracksTests.cpp">
       <Filter>src</Filter>
     </ClCompile>
+    <ClCompile Include="src\TitleArtTests.cpp">
+      <Filter>src</Filter>
+    </ClCompile>
     <ClCompile Include="src\TitleMenuTests.cpp">
       <Filter>src</Filter>
     </ClCompile>
@@ -1674,6 +1677,9 @@
     <ClInclude Include="include\TestSupport\TimeAttackDrawRecorder.hpp">
       <Filter>include\TestSupport</Filter>
     </ClInclude>
+    <ClInclude Include="include\TestSupport\TitleArtFixture.hpp">
+      <Filter>include\TestSupport</Filter>
+    </ClInclude>
     <ClInclude Include="include\TestSupport\WorkshopRecipeRoot.hpp">
       <Filter>include\TestSupport</Filter>
     </ClInclude>
@@ -1729,6 +1735,9 @@
       <Filter>..\Tools\Extract\src</Filter>
     </ClCompile>
     <ClCompile Include="..\Tools\Extract\src\TimImage.cpp">
+      <Filter>..\Tools\Extract\src</Filter>
+    </ClCompile>
+    <ClCompile Include="..\Tools\Extract\src\TitleImageConversion.cpp">
       <Filter>..\Tools\Extract\src</Filter>
     </ClCompile>
     <ClCompile Include="..\Tools\Extract\src\WepModelConversion.cpp">

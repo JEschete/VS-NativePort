@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <deque>
+#include <fstream>
 #include <iterator>
 #include <limits>
 #include <optional>
@@ -16,7 +17,10 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
 
+#include "Content/DataStore.hpp"
 #include "Content/ModuleData.hpp"
+#include "Content/NativeImage.hpp"
+#include "Content/TitleImages.hpp"
 #include "Field/Mpd.hpp"
 #include "Input/Actions.hpp"
 #include "Input/ControllerLiveState.hpp"
@@ -26,7 +30,9 @@
 #include "Save/MemoryCard/GameFilesLive.hpp"
 #include "State/Location.hpp"
 #include "State/StateFlags.hpp"
+#include "TestSupport/TitleArtFixture.hpp"
 #include "Title/SaveFiles.hpp"
+#include "Title/TitleArt.hpp"
 #include "Title/TitleMenu.hpp"
 #include "Title/TitleMenuLive.hpp"
 #include "Title/TitleMenuLiveState.hpp"
@@ -49,7 +55,6 @@ constexpr std::size_t kCaptureHalfwords = 70080;
 constexpr std::size_t kStripHalfwords = 20480;
 constexpr std::size_t kCopyrightSource = 61440;
 constexpr std::size_t kCopyrightHalfwords = 4320;
-constexpr std::size_t kBackgroundImageHalfwords = 313344;
 
 // Strip pixels that blend half and half into kStripBlended.
 constexpr std::uint16_t kStripTarget = 0x001F;
@@ -146,9 +151,11 @@ class FakeHost final : public title::Host {
   std::size_t heap_limit = std::numeric_limits<std::size_t>::max();
   std::deque<std::vector<std::uint16_t>> blocks;
   std::vector<std::size_t> freed;
-  std::vector<std::uint32_t> background;
   std::vector<std::uint16_t> copyright =
       std::vector<std::uint16_t>(kCopyrightHalfwords, kCopyrightPixel);
+  // When set, uploads and the copyright come from the title's images.
+  title::TitleArt* art = nullptr;
+  std::vector<std::vector<std::uint16_t>> upload_words;
 
   bool movie_plays = false;
   bool movie_playing = false;
@@ -274,6 +281,15 @@ class FakeHost final : public title::Host {
   void UploadImage(title::Image image, const ScreenRect& area) override {
     Log("UploadImage");
     uploads.push_back({.image = image, .area = area});
+    if (art == nullptr) {
+      return;
+    }
+    const auto words = art->UploadWords(image, area);
+    if (!words) {
+      refusals.push_back(words.error());
+      return;
+    }
+    upload_words.emplace_back(words->begin(), words->end());
   }
   void LoadImage(const ScreenRect& area,
                  std::span<const std::uint16_t> pixels) override {
@@ -338,10 +354,11 @@ class FakeHost final : public title::Host {
     Log("FreeLow");
     freed.push_back(block.size());
   }
-  std::span<const std::uint32_t> BackgroundWords() override {
-    return background;
-  }
   std::span<const std::uint16_t> CopyrightPixels() override {
+    if (art != nullptr) {
+      const auto words = art->Words(title::Image::kCopyright);
+      return words ? *words : std::span<const std::uint16_t>{};
+    }
     return copyright;
   }
 
@@ -488,12 +505,6 @@ void Animate(Fixture& fixture, int frames) {
   for (int frame = 0; frame < frames; ++frame) {
     title::UpdateMenuAnimation(fixture.context);
   }
-}
-
-// The background as one zero halfword and two literal halfwords.
-void LoadBackground(FakeHost& host) {
-  host.background = {0x00010002, 0x12345678};
-  title::LoadBackgroundTextures(host);
 }
 
 // A menu capture with its first strip in kStripTarget and its second in
@@ -980,92 +991,144 @@ TEST_CASE("Title menu refuses a heap without room for its capture",
   CHECK(host.stores.empty());
 }
 
-TEST_CASE("Title background decoding expands zero and literal runs",
-          "[title][title-menu]") {
-  constexpr std::uint16_t kUntouched = 0x7777;
-  constexpr std::size_t kOutputSize = 12;
-  const std::vector<std::uint32_t> encoded{0x00020001, 0xBBBBAAAA, 0xDDDDCCCC,
-                                           0x00000002};
-  std::vector<std::uint16_t> out(kOutputSize, kUntouched);
-  CHECK(title::DecodeBackground(encoded, out) ==
-        std::optional<std::size_t>{10});
-  CHECK(out == std::vector<std::uint16_t>{0, 0, 0xAAAA, 0xBBBB, 0xCCCC, 0xDDDD,
-                                          0, 0, 0, 0, kUntouched, kUntouched});
-
-  std::vector<std::uint16_t> small(8);
-  CHECK_FALSE(title::DecodeBackground(encoded, small).has_value());
-  const std::vector<std::uint32_t> truncated{0x00030000, 1};
-  CHECK_FALSE(title::DecodeBackground(truncated, out).has_value());
-  CHECK(title::DecodeBackground({}, out) == std::optional<std::size_t>{0});
-}
-
-TEST_CASE("Title background textures decode into one heap block",
+TEST_CASE("Title background textures upload the background and menu strip",
           "[title][title-menu]") {
   FakeHost host;
-  LoadBackground(host);
-  REQUIRE(host.blocks.size() == 1);
-  CHECK(host.blocks[0].size() == kBackgroundImageHalfwords);
-  CHECK(host.blocks[0][4] == 0x5678);
-  CHECK(host.freed == std::vector<std::size_t>{kBackgroundImageHalfwords});
+  title::LoadBackgroundTextures(host);
+  CHECK(host.uploads ==
+        std::vector<UploadRecord>{
+            {title::Image::kTitleBackground,
+             ScreenRect{.x = 480, .y = 0, .width = 544, .height = 512}},
+            {title::Image::kMenuStrip,
+             ScreenRect{.x = 0, .y = 448, .width = 544, .height = 64}}});
+  CHECK(host.blocks.empty());
   CHECK(host.refusals.empty());
-}
-
-TEST_CASE("Title background textures load the image", "[title][title-menu]") {
-  FakeHost host;
-  LoadBackground(host);
-  REQUIRE(host.loads.size() == 11);
-  CHECK(host.loads[0].area ==
-        ScreenRect{.x = 480, .y = 0, .width = 544, .height = 512});
-  CHECK(host.loads[0].size == 278528);
-  CHECK(host.loads[0].pixels[5] == 0x1234);
-  CHECK(host.loads[1].area ==
-        ScreenRect{.x = 0, .y = 448, .width = 544, .height = 64});
-  CHECK(host.loads[1].size == 34816);
 }
 
 TEST_CASE("Title background textures load the palettes",
           "[title][title-menu]") {
   constexpr std::size_t kPaletteLoads = 8;
   FakeHost host;
-  LoadBackground(host);
-  REQUIRE(host.loads.size() == 11);
+  title::LoadBackgroundTextures(host);
+  REQUIRE(host.loads.size() == 9);
   for (std::size_t item = 0; item < kPaletteLoads; ++item) {
-    const LoadRecord& load = host.loads[2 + item];
+    const LoadRecord& load = host.loads[item];
     CHECK(load.area == ScreenRect{.x = 480,
                                   .y = static_cast<std::int16_t>(384 + item),
                                   .width = 16,
                                   .height = 1});
     CHECK(load.pixels[1] == 0x8800);
   }
-  CHECK(host.loads[10].area ==
+  CHECK(host.loads[8].area ==
         ScreenRect{.x = 480, .y = 394, .width = 16, .height = 1});
-  CHECK(host.loads[10].pixels[15] == 0xFC62);
+  CHECK(host.loads[8].pixels[15] == 0xFC62);
 }
-
-TEST_CASE("Title background textures refuse bad encodings and heaps",
-          "[title][title-menu]") {
-  constexpr std::size_t kShortHeap = 10;
-  FakeHost overrun;
-  overrun.background = {0x00010000};
-  title::LoadBackgroundTextures(overrun);
-  CHECK(
-      overrun.refusals ==
-      std::vector<std::string>{"title background encoding overruns its image"});
-  CHECK(overrun.loads.size() == 11);
-  CHECK(overrun.freed.size() == 1);
-
-  for (const std::size_t limit : {std::size_t{0}, kShortHeap}) {
-    FakeHost host;
-    host.heap_limit = limit;
-    title::LoadBackgroundTextures(host);
-    CHECK(host.refusals ==
-          std::vector<std::string>{"no heap for the title background"});
-    CHECK(host.loads.empty());
-    CHECK(host.freed == (limit == 0 ? std::vector<std::size_t>{}
-                                    : std::vector<std::size_t>{limit}));
+TEST_CASE("An authored title image reaches the title's upload",
+          "[title][title-menu][title-art]") {
+  const auto module = VS::test_support::SyntheticTitleModule();
+  auto art = VS::test_support::ConvertTitleArt(module);
+  auto publisher = art.Load("image.title.publisher");
+  for (std::uint8_t& index : publisher.image.indices) {
+    index = static_cast<std::uint8_t>(15 - index);
   }
+  publisher.image.palettes[0][3] = 0x7C1F;
+  art.Replace(publisher);
+  auto background = art.Load("image.title.background");
+  background.image.texels[0] = 0x03E0;
+  art.Replace(background);
+
+  title::TitleArt title_art(
+      title::ManifestTitleImageLoader(art.manifest, art.Reader()));
+  FakeHost host;
+  host.art = &title_art;
+  title::ShowPublisherAndDeveloper(host);
+  title::LoadBackgroundTextures(host);
+  CHECK(host.refusals.empty());
+  REQUIRE(host.upload_words.size() == 5);
+  std::vector<std::uint16_t> palette(publisher.image.palettes[0]);
+  CHECK(host.upload_words[0] == palette);
+  CHECK(host.upload_words[1] == VS::Content::PackedWords(publisher.image));
+  CHECK(host.upload_words[1] !=
+        VS::test_support::ModuleHalfwords(module, 0xA72C, 64 * 48));
+  CHECK(host.upload_words[2] ==
+        VS::test_support::ModuleHalfwords(module, 0xBF2C, 32 * 14));
+  CHECK(host.upload_words[3][0] == 0x03E0);
+  CHECK(host.upload_words[3][2] == 0xAAAA);
 }
 
+TEST_CASE("Title uploads refuse an authored image of another size",
+          "[title][title-menu][title-art]") {
+  auto art = VS::test_support::ConvertTitleArt(
+      VS::test_support::SyntheticTitleModule());
+  auto developer = art.Load("image.title.developer");
+  developer.image.height = 12;
+  developer.image.indices.resize(std::size_t{128} * 12);
+  art.Replace(developer);
+  title::TitleArt title_art(
+      title::ManifestTitleImageLoader(art.manifest, art.Reader()));
+  FakeHost host;
+  host.art = &title_art;
+  title::ShowPublisherAndDeveloper(host);
+  CHECK(host.upload_words.size() == 2);
+  REQUIRE(host.refusals.size() == 1);
+  CHECK(host.refusals[0].starts_with(
+      "title image image.title.developer refused: "));
+}
+
+TEST_CASE("Title uploads match TITLE.PRG halfword for halfword",
+          "[title][title-menu][title-art][extract]") {
+  VS::Content::DataStore::ScopedOverride restore;
+  if (!VS::Content::DataStore::OpenShared("Native\\data")) {
+    SKIP("Extracted Native/data is unavailable");
+  }
+  const auto* store = VS::Content::DataStore::Get();
+  REQUIRE(store != nullptr);
+  std::ifstream input(store->Root() / "disc" / "TITLE" / "TITLE.PRG",
+                      std::ios::binary);
+  const std::vector<char> chars{std::istreambuf_iterator<char>(input),
+                                std::istreambuf_iterator<char>()};
+  std::vector<std::byte> module(chars.size());
+  std::ranges::transform(chars, module.begin(), [](char value) {
+    return static_cast<std::byte>(static_cast<unsigned char>(value));
+  });
+  const auto decoded = VS::Content::DecodeTitleBackgroundOf(module);
+  if (!decoded) FAIL(decoded.error());
+  const auto words = [&module](std::size_t offset, std::size_t count) {
+    return VS::test_support::ModuleHalfwords(module, offset, count);
+  };
+  constexpr std::size_t kBackgroundHalfwords = std::size_t{544} * 512;
+
+  title::TitleArt title_art(title::StoreTitleImageLoader());
+  FakeHost host;
+  host.art = &title_art;
+  title::ShowPublisherAndDeveloper(host);
+  title::LoadBackgroundTextures(host);
+  CHECK(ContinueFromCard(host) == 3);
+  CHECK(host.refusals.empty());
+  const std::vector<std::vector<std::uint16_t>> expected{
+      words(0xA70C, 16),
+      words(0xA72C, std::size_t{64} * 48),
+      words(0xBF2C, std::size_t{32} * 14),
+      {decoded->begin(),
+       decoded->begin() + static_cast<std::ptrdiff_t>(kBackgroundHalfwords)},
+      {decoded->begin() + static_cast<std::ptrdiff_t>(kBackgroundHalfwords),
+       decoded->end()},
+      words(0x59A68, std::size_t{64} * 224),
+      words(0x60A68, std::size_t{64} * 256),
+      words(0x46B68, std::size_t{64} * 224),
+      words(0x4DB68, std::size_t{64} * 224),
+      words(0x54B68, std::size_t{64} * 158),
+      words(0x68A68, 256),
+      words(0x68C68, std::size_t{96} * 240)};
+  REQUIRE(host.upload_words.size() == expected.size());
+  for (std::size_t upload = 0; upload < expected.size(); ++upload) {
+    INFO(upload);
+    CHECK(host.upload_words[upload] == expected[upload]);
+  }
+  const auto copyright = host.CopyrightPixels();
+  CHECK(std::vector(copyright.begin(), copyright.end()) ==
+        words(0x449A8, std::size_t{180} * 24));
+}
 TEST_CASE("Title display shows before waiting a tick", "[title][title-menu]") {
   FakeHost host;
   title::InitializeTitleDisplay(host);
@@ -1524,8 +1587,8 @@ TEST_CASE("Title run fades out and releases its captures",
   const FakeHost& host = fixture.host;
   CHECK(RunNewGame(fixture) == 0);
   CHECK(host.tiles == 64);
-  CHECK(host.blocks.size() == 2);
-  CHECK(host.freed.size() == 2);
+  CHECK(host.blocks.size() == 1);
+  CHECK(host.freed.size() == 1);
   REQUIRE(host.stores.size() == 4);
   CHECK(host.stores[3] ==
         StoreRecord{.area = {.x = 688, .y = 256, .width = 160, .height = 128},
@@ -1580,7 +1643,7 @@ TEST_CASE("Title run plays the second cutscene on the next idle",
 }
 
 TEST_CASE("Title run continues from a loaded game", "[title][title-menu]") {
-  constexpr std::size_t kDebugFontUpload = 4;
+  constexpr std::size_t kDebugFontUpload = 6;
   Fixture fixture;
   FakeHost& host = fixture.host;
   PrepareRun(host);
@@ -1593,7 +1656,9 @@ TEST_CASE("Title run continues from a loaded game", "[title][title-menu]") {
   CHECK(host.sounds == std::vector<int>{kChangeSound, kSelectSound});
   CHECK(host.load_menu_calls == std::vector<int>{2, 0, 0, 0});
   CHECK(host.exits == std::vector<title::ExitPlan>{title::ExitPlan{}});
-  REQUIRE(host.uploads.size() == 7);
+  REQUIRE(host.uploads.size() == 9);
+  CHECK(host.uploads[0].image == title::Image::kTitleBackground);
+  CHECK(host.uploads[1].image == title::Image::kMenuStrip);
   CHECK(host.uploads[kDebugFontUpload] ==
         UploadRecord{.image = title::Image::kDebugFont,
                      .area = {.x = 960, .y = 66, .width = 64, .height = 158}});
@@ -1615,8 +1680,8 @@ TEST_CASE("Title run shows the menu again after leaving Continue",
   CHECK(host.Count("StartIntroMovie") == 2);
   CHECK(host.sounds == std::vector<int>{kSelectSound, kSelectSound});
   CHECK(host.load_menu_calls == std::vector<int>{2, 0, 2, 0});
-  CHECK(host.blocks.size() == 4);
-  CHECK(host.freed.size() == 4);
+  CHECK(host.blocks.size() == 2);
+  CHECK(host.freed.size() == 2);
   CHECK(host.exits == std::vector<title::ExitPlan>{title::ExitPlan{}});
   CHECK(host.script.empty());
 }

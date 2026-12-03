@@ -18,10 +18,12 @@
 #include "Content/JsonText.hpp"
 #include "Content/ResultImages.hpp"
 #include "Content/TimFile.hpp"
+#include "Content/TitleImages.hpp"
 #include "Extract/BackgroundAuthoring.hpp"
 #include "Extract/ConverterBatch.hpp"
 #include "Extract/DisConversion.hpp"
 #include "Extract/EffectTextureConversion.hpp"
+#include "Extract/TitleImageConversion.hpp"
 #include "Platform/Paths.hpp"
 
 namespace VS::Extract {
@@ -539,6 +541,48 @@ std::expected<ConverterBatch, std::string> ConvertDisFiles(
   return batch;
 }
 
+// Keeps every title image when all of them are unchanged, else converts the
+// whole module.
+std::expected<ConverterBatch, std::string> ConvertTitleImageFiles(
+    const fs::path& root, const ConversionManifest& previous,
+    const std::vector<DataStore::Entry>& entries, bool force,
+    ConversionRun& run) {
+  auto source =
+      PlanTitleImageConversion(entries, [&root](std::string_view path) {
+        return ReadSource(root, path);
+      });
+  if (!source) return std::unexpected(source.error());
+  ConverterBatch batch =
+      StartBatch(previous, Content::kTitleImageConverterName,
+                 Content::kTitleImageConverterVersion, force);
+  if (!source->has_value()) return batch;
+  std::vector<const ConversionOutput*> kept;
+  if (batch.reuse) {
+    for (const ConversionOutput& expected : TitleImageOutputsOf(**source)) {
+      const ConversionOutput* output = MatchingOutput(previous, root, expected);
+      if (output == nullptr) {
+        kept.clear();
+        break;
+      }
+      kept.push_back(output);
+    }
+  }
+  if (!kept.empty()) {
+    for (const ConversionOutput* output : kept) {
+      batch.outputs.push_back(*output);
+      ++run.report.unchanged;
+    }
+    return batch;
+  }
+  auto images = ConvertTitleImages(**source);
+  if (!images) return std::unexpected(images.error());
+  for (ConvertedImage& image : *images) {
+    batch.outputs.push_back(image.output);
+    run.converted.push_back(std::move(image));
+  }
+  return batch;
+}
+
 // Writes the converted images, then records the batches (PublishBatches), and
 // returns how many stale files it removed.
 std::expected<std::size_t, std::string> Publish(
@@ -841,8 +885,11 @@ std::expected<ImageConversionReport, std::string> ConvertDiscImages(
   if (!textures) return std::unexpected(textures.error());
   auto results = ConvertDisFiles(root, previous, entries, force, run);
   if (!results) return std::unexpected(results.error());
+  auto title = ConvertTitleImageFiles(root, previous, entries, force, run);
+  if (!title) return std::unexpected(title.error());
   const std::array batches{std::move(*tims), std::move(*palettes),
-                           std::move(*textures), std::move(*results)};
+                           std::move(*textures), std::move(*results),
+                           std::move(*title)};
   auto removed = Publish(root, previous, run, batches);
   if (!removed) return std::unexpected(removed.error());
   run.report.converted = run.converted.size();

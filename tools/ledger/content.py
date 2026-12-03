@@ -98,6 +98,20 @@ SAVE_SCREEN_SECTIONS = {
         "padding preserved offline only",
     ),
 }
+# The title images TITLE.PRG holds beside its code (G02019-G02024, G02089, G02143).
+TITLE_SECTIONS = {
+    "image.title.publisher": "G02143 at 0xA70C, one palette and 256x48 4-bit pixels",
+    "image.title.developer": "G02019 at 0xBF2C, 128x13 4-bit pixels and two palettes",
+    "image.title.background": "G02020 encoded run at 0xE2D4, decoded halfwords 0-278527",
+    "image.title.menu-strip": "G02020 encoded run at 0xE2D4, decoded halfwords 278528-313343",
+    "image.title.copyright": "G02021 at 0x449A8, 180x24 direct pixels",
+    "image.title.save-menu-font-0": "G02022 at 0x46B68, 256x220 4-bit pixels and 16 palettes",
+    "image.title.save-menu-font-1": "G02022 at 0x4DB68, 256x220 4-bit pixels and 16 palettes",
+    "image.title.debug-font": "G02023 at 0x54B68, 256x154 4-bit pixels and 16 palettes",
+    "image.title.save-menu-ui-0": "G02024 at 0x59A68, 256x224 4-bit pixels",
+    "image.title.save-menu-ui-1": "G02024 at 0x60A68, 256x256 4-bit pixels",
+    "image.title.save-menu-background": "G02089 at 0x68A68, a 256-color palette and 192x240 8-bit pixels",
+}
 
 
 @dataclass(frozen=True)
@@ -172,6 +186,7 @@ DECODERS = {
     "fbc-palette-png": "Extract::ConvertFbcPalette",
     "fbt-texture-png": "Extract::ConvertFbtTexture",
     "dis-png": "Extract::ConvertDisFile",
+    "title-png": "Content::TitleImageFromModule",
     "shp-gltf": "Content::DecodeShp",
     "seq-gltf": "Content::DecodeSeqFile",
     "esq-json": "Content::DecodeEsqFile",
@@ -213,6 +228,8 @@ EVIDENCE = {
                         "Effect textures load every extracted page through the loader"),
     "dis-png": ("extracted results DIS corpus converts to the named images",
                 "LoadClearResultsStep uploads the extracted results images"),
+    "title-png": ("Title art conversion matches the extracted TITLE.PRG",
+                  "Title uploads match TITLE.PRG halfword for halfword"),
     "shp-gltf": ("Extracted SHP files decode and rebuild their exact bytes",
                  "Extracted SHP models load from their conversions as exact bytes"),
     "seq-gltf": ("Extracted SEQ files decode and rebuild their exact bytes",
@@ -342,6 +359,11 @@ def expected_rows(root: Path, evidence: Evidence) -> list[dict[str, str]]:
         elif output["converter"] == "save-screen" and output["id"] in SAVE_SCREEN_SECTIONS:
             source, extent = SAVE_SCREEN_SECTIONS[output["id"]]
             section = (source, output["id"], extent)
+        elif output["converter"] == "title-png":
+            title_section = TITLE_SECTIONS.get(output["id"])
+            if title_section is None:
+                raise SystemExit(f"{output['id']}: invalid section-only conversion registration")
+            section = ("TITLE/TITLE.PRG", output["id"], title_section)
         if section:
             source, identity, extent = section
             if output["source"] != source or output["id"] != identity or output.get("alias_of"):

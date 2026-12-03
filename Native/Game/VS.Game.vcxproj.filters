@@ -3093,12 +3093,6 @@
     <ClInclude Include="src\State\Timers.hpp">
       <Filter>src\State</Filter>
     </ClInclude>
-    <ClCompile Include="src\Title\Credits.cpp">
-      <Filter>src\Title</Filter>
-    </ClCompile>
-    <ClInclude Include="src\Title\Credits.hpp">
-      <Filter>src\Title</Filter>
-    </ClInclude>
     <ClCompile Include="src\Title\NewGame.cpp">
       <Filter>src\Title</Filter>
     </ClCompile>
@@ -3111,6 +3105,9 @@
     <ClInclude Include="src\Title\SaveFiles.hpp">
       <Filter>src\Title</Filter>
     </ClInclude>
+    <ClCompile Include="src\Title\TitleArt.cpp">
+      <Filter>src\Title</Filter>
+    </ClCompile>
     <ClCompile Include="src\Title\TitleMenu.cpp">
       <Filter>src\Title</Filter>
     </ClCompile>
@@ -3118,12 +3115,6 @@
       <Filter>src\Title</Filter>
     </ClCompile>
     <ClInclude Include="src\Title\TitleMenuLiveState.hpp">
-      <Filter>src\Title</Filter>
-    </ClInclude>
-    <ClCompile Include="src\Title\TitleScreen.cpp">
-      <Filter>src\Title</Filter>
-    </ClCompile>
-    <ClInclude Include="src\Title\TitleScreen.hpp">
       <Filter>src\Title</Filter>
     </ClInclude>
     <ClInclude Include="include\Actors\ActorCommands.hpp">
@@ -4871,6 +4862,9 @@
     </ClInclude>
     <ClInclude Include="include\State\ScriptFlagsLive.hpp">
       <Filter>include\State</Filter>
+    </ClInclude>
+    <ClInclude Include="include\Title\TitleArt.hpp">
+      <Filter>include\Title</Filter>
     </ClInclude>
     <ClInclude Include="include\Title\TitleMenu.hpp">
       <Filter>include\Title</Filter>
