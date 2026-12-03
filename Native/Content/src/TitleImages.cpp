@@ -23,7 +23,8 @@ constexpr std::size_t kWordBytes = 4;
 constexpr std::size_t kHalfwordsPerWord = 2;
 constexpr std::uint32_t kHalfwordMask = 0xFFFF;
 constexpr unsigned kRunControlBits = 16;
-constexpr std::size_t kBackgroundHalfwords = 544 * 512;
+constexpr unsigned kByteBits = 8;
+constexpr std::size_t kBackgroundHalfwords = std::size_t{544} * 512;
 constexpr std::string_view kSaveFontPageOne = "image.title.save-menu-font-1";
 // The menus' cursor and frame palette: CLUT (896, 223), save-font page 1's
 // palette 12 (Menu\Framework.cpp kCursorClut, kClutRow).
@@ -43,18 +44,17 @@ constexpr std::array kImages{
         .height = 48,
         .palettes = 1,
         .placement = "palette to VRAM (320,64) 16x1, pixels to (320,0) 64x48"},
-    TitleImageIdentity{
-        .id = "image.title.developer",
-        .stem = "developer",
-        .display_name = "Developer logo",
-        .offset = 0xBF2C,
-        .layout = kPixelsThenPalettes,
-        .depth = ImageDepth::kIndexed4,
-        .width = 128,
-        .height = 13,
-        .palettes = 2,
-        .placement =
-            "pixels and palette row to VRAM (0,240) 32x14; sprite CLUT (0,253)"},
+    TitleImageIdentity{.id = "image.title.developer",
+                       .stem = "developer",
+                       .display_name = "Developer logo",
+                       .offset = 0xBF2C,
+                       .layout = kPixelsThenPalettes,
+                       .depth = ImageDepth::kIndexed4,
+                       .width = 128,
+                       .height = 13,
+                       .palettes = 2,
+                       .placement = "pixels and palette row to VRAM (0,240) "
+                                    "32x14; sprite CLUT (0,253)"},
     TitleImageIdentity{
         .id = "image.title.background",
         .stem = "background",
@@ -117,30 +117,28 @@ constexpr std::array kImages{
         .height = 154,
         .palettes = 16,
         .placement = "pixels and palettes to VRAM (960,66) 64x158"},
-    TitleImageIdentity{
-        .id = "image.title.save-menu-ui-0",
-        .stem = "save-menu-ui-0",
-        .display_name = "Save menu UI page 0",
-        .offset = 0x59A68,
-        .layout = kPixelsOnly,
-        .depth = ImageDepth::kIndexed4,
-        .width = 256,
-        .height = 224,
-        .preview_image = kSaveFontPageOne,
-        .preview_row = kMenuUiPalette,
-        .placement = "pixels to VRAM (768,0) 64x224"},
-    TitleImageIdentity{
-        .id = "image.title.save-menu-ui-1",
-        .stem = "save-menu-ui-1",
-        .display_name = "Save menu UI page 1",
-        .offset = 0x60A68,
-        .layout = kPixelsOnly,
-        .depth = ImageDepth::kIndexed4,
-        .width = 256,
-        .height = 256,
-        .preview_image = kSaveFontPageOne,
-        .preview_row = kMenuUiPalette,
-        .placement = "pixels to VRAM (448,256) 64x256"},
+    TitleImageIdentity{.id = "image.title.save-menu-ui-0",
+                       .stem = "save-menu-ui-0",
+                       .display_name = "Save menu UI page 0",
+                       .offset = 0x59A68,
+                       .layout = kPixelsOnly,
+                       .depth = ImageDepth::kIndexed4,
+                       .width = 256,
+                       .height = 224,
+                       .preview_image = kSaveFontPageOne,
+                       .preview_row = kMenuUiPalette,
+                       .placement = "pixels to VRAM (768,0) 64x224"},
+    TitleImageIdentity{.id = "image.title.save-menu-ui-1",
+                       .stem = "save-menu-ui-1",
+                       .display_name = "Save menu UI page 1",
+                       .offset = 0x60A68,
+                       .layout = kPixelsOnly,
+                       .depth = ImageDepth::kIndexed4,
+                       .width = 256,
+                       .height = 256,
+                       .preview_image = kSaveFontPageOne,
+                       .preview_row = kMenuUiPalette,
+                       .placement = "pixels to VRAM (448,256) 64x256"},
     TitleImageIdentity{
         .id = "image.title.save-menu-background",
         .stem = "save-menu-background",
@@ -167,7 +165,7 @@ std::size_t PaletteHalfwords(const TitleImageIdentity& identity) noexcept {
 std::uint16_t HalfwordAt(std::span<const std::byte> bytes, std::size_t offset) {
   return static_cast<std::uint16_t>(
       std::to_integer<unsigned>(bytes[offset]) |
-      (std::to_integer<unsigned>(bytes[offset + 1]) << 8U));
+      (std::to_integer<unsigned>(bytes[offset + 1]) << kByteBits));
 }
 
 std::vector<std::uint16_t> HalfwordsAt(std::span<const std::byte> bytes,
@@ -209,7 +207,8 @@ std::vector<std::uint8_t> IndicesOf(std::span<const std::uint16_t> words,
 
 std::expected<std::vector<std::uint16_t>, std::string> ModuleWords(
     const TitleImageIdentity& identity, std::span<const std::byte> module) {
-  const std::size_t bytes = TitleImageSourceHalfwords(identity) * kHalfwordBytes;
+  const std::size_t bytes =
+      TitleImageSourceHalfwords(identity) * kHalfwordBytes;
   if (identity.offset > module.size() ||
       bytes > module.size() - identity.offset) {
     return std::unexpected(std::format(
@@ -335,8 +334,8 @@ std::expected<NativeImage, std::string> TitleImageFromModule(
       break;
     case kPalettesThenPixels:
       image.palettes = PalettesOf(all, identity.palettes, entries);
-      image.indices = IndicesOf(all.subspan(PaletteHalfwords(identity)),
-                                identity.depth);
+      image.indices =
+          IndicesOf(all.subspan(PaletteHalfwords(identity)), identity.depth);
       break;
     case kPixelsThenPalettes:
       image.indices =
@@ -348,9 +347,9 @@ std::expected<NativeImage, std::string> TitleImageFromModule(
       const TitleImageIdentity* const owner =
           TitleImageById(identity.preview_image);
       if (owner == nullptr || owner->layout == kPixelsOnly) {
-        return std::unexpected(std::format(
-            "{}: its preview palette image {} has no palettes", identity.id,
-            identity.preview_image));
+        return std::unexpected(
+            std::format("{}: its preview palette image {} has no palettes",
+                        identity.id, identity.preview_image));
       }
       auto palette_image = TitleImageFromModule(*owner, module);
       if (!palette_image) return std::unexpected(palette_image.error());

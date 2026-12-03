@@ -26,8 +26,9 @@ namespace VS::Content {
 
 inline constexpr std::string_view kEndingArtConverterName = "ending-art-png";
 inline constexpr std::uint32_t kEndingArtConverterVersion = 1;
-inline constexpr std::string_view kEndingIllustrationConverterName =
-    "ending-illust-png";
+inline constexpr std::string_view kEndingIllustrationConverterName{
+    "ending-illust-png",
+};
 inline constexpr std::uint32_t kEndingIllustrationConverterVersion = 1;
 inline constexpr std::string_view kEndingArtSource = "ENDING/ENDING.PRG";
 inline constexpr std::string_view kEndingIllustrationPrefix = "ENDING/ILLUST";
@@ -38,9 +39,10 @@ inline constexpr std::string_view kEndingArtDirectory = "textures/ending";
 inline constexpr std::size_t kEndingEmbeddedArtCount = 12;
 inline constexpr std::size_t kEndingEmbeddedIllustrationCount = 5;
 inline constexpr std::size_t kEndingIllustrationCount = 16;
-inline constexpr std::size_t kEndingArtCount =
+inline constexpr std::size_t kEndingArtCount{
     kEndingEmbeddedArtCount + kEndingIllustrationCount -
-    kEndingEmbeddedIllustrationCount;
+        kEndingEmbeddedIllustrationCount,
+};
 // A decoded illustration is a whole 8-bit 320x224 TIM with its CLUT.
 inline constexpr std::size_t kEndingIllustrationBytes = 72224;
 

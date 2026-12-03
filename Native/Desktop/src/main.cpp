@@ -410,19 +410,20 @@ std::optional<DebugZoneJump> ParseDebugZoneJump(int argc, char** argv) {
   constexpr u64 kLastZone = Game::EncounterLimits::kLastZone;
   constexpr u64 kLastTile = Game::EncounterLimits::kTiles - 1;
   constexpr u64 kLastRoom = 255;
-  if (!valid || fields.size() != 5 || fields[1] == 0 ||
-      fields[1] > kLastZone || fields[2] > kLastRoom || fields[3] > kLastTile ||
-      fields[4] > kLastTile) {
+  enum JumpField : usize { kTick, kZone, kRoom, kTileX, kTileZ, kFieldCount };
+  if (!valid || fields.size() != kFieldCount || fields[kZone] == 0 ||
+      fields[kZone] > kLastZone || fields[kRoom] > kLastRoom ||
+      fields[kTileX] > kLastTile || fields[kTileZ] > kLastTile) {
     throw std::runtime_error(
         "--debug-zone-jump expects tick:zone:room:x:z with zone 1-255 and "
         "tiles 0-31");
   }
   DebugZoneJump jump;
-  jump.from_tick = fields[0];
-  jump.door.destination_zone_id = static_cast<std::uint8_t>(fields[1]);
-  jump.door.destination_room_id = static_cast<std::uint8_t>(fields[2]);
-  jump.door.entry_tile_x = static_cast<std::uint8_t>(fields[3]);
-  jump.door.entry_tile_z = static_cast<std::uint8_t>(fields[4]);
+  jump.from_tick = fields[kTick];
+  jump.door.destination_zone_id = static_cast<std::uint8_t>(fields[kZone]);
+  jump.door.destination_room_id = static_cast<std::uint8_t>(fields[kRoom]);
+  jump.door.entry_tile_x = static_cast<std::uint8_t>(fields[kTileX]);
+  jump.door.entry_tile_z = static_cast<std::uint8_t>(fields[kTileZ]);
   return jump;
 }
 

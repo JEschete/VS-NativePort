@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <format>
+#include <functional>
 #include <set>
 #include <string>
 #include <utility>
@@ -16,6 +17,7 @@
 namespace VS::Content {
 namespace {
 constexpr unsigned kByteBits = 8;
+constexpr std::size_t kLowByteMask = 0xFF;
 
 std::expected<std::vector<std::byte>, std::string> ReadText(
     const std::filesystem::path& root, std::string_view path) {
@@ -116,15 +118,15 @@ std::expected<std::vector<std::string>, std::string> ParseSaveScreenStrings(
 std::expected<SaveScreenTextTable, std::string> BuildSaveScreenTextTable(
     std::span<const std::string> messages, std::size_t* used_halfwords) {
   if (messages.size() > kSaveScreenTableEntries) {
-    return std::unexpected(std::format(
-        "save-screen text: {} messages exceed the {}-entry index",
-        messages.size(), kSaveScreenTableEntries));
+    return std::unexpected(
+        std::format("save-screen text: {} messages exceed the {}-entry index",
+                    messages.size(), kSaveScreenTableEntries));
   }
   std::vector<std::byte> bytes(kSaveScreenTableEntries * 2);
   const auto put_offset = [&bytes](std::size_t entry) -> bool {
     const std::size_t halfword = bytes.size() / 2;
     if (halfword > UINT16_MAX) return false;
-    bytes[entry * 2] = static_cast<std::byte>(halfword & 0xFF);
+    bytes[entry * 2] = static_cast<std::byte>(halfword & kLowByteMask);
     bytes[(entry * 2) + 1] = static_cast<std::byte>(halfword >> kByteBits);
     return true;
   };
@@ -174,10 +176,10 @@ std::expected<void, std::string> ReadSaveScreenPalettes(
         kSaveLocationPaletteColors, kSaveLocationPaletteCount));
   }
   for (std::size_t row = 0; row < kSaveLocationPaletteCount; ++row) {
-    std::copy_n(palettes.texels.begin() +
-                    static_cast<std::ptrdiff_t>(row * kSaveLocationPaletteColors),
-                kSaveLocationPaletteColors,
-                assets.location_palettes.at(row).begin());
+    std::copy_n(
+        palettes.texels.begin() +
+            static_cast<std::ptrdiff_t>(row * kSaveLocationPaletteColors),
+        kSaveLocationPaletteColors, assets.location_palettes.at(row).begin());
   }
   return {};
 }
@@ -207,7 +209,7 @@ std::expected<void, std::string> ReadSaveScreenIcons(const NativeImage& icons,
     auto& bitmap = assets.icon_bitmaps.at(icon);
     for (std::size_t word = 0; word < kIconWords; ++word) {
       const std::uint16_t value = words.at((icon * kIconWords) + word);
-      bitmap.at(word * 2) = static_cast<std::byte>(value & 0xFF);
+      bitmap.at(word * 2) = static_cast<std::byte>(value & kLowByteMask);
       bitmap.at((word * 2) + 1) = static_cast<std::byte>(value >> kByteBits);
     }
   }
@@ -223,10 +225,9 @@ std::expected<SaveScreenAssets, std::string> LoadSaveScreenAssets(
   if (image->depth != ImageDepth::kDirect16 ||
       image->width != kSaveScreenImageWidth ||
       image->height != kSaveScreenImageHeight) {
-    return std::unexpected(std::format("{}: expected a 16-bit {}x{} image",
-                                       kSaveScreenImageId,
-                                       kSaveScreenImageWidth,
-                                       kSaveScreenImageHeight));
+    return std::unexpected(
+        std::format("{}: expected a 16-bit {}x{} image", kSaveScreenImageId,
+                    kSaveScreenImageWidth, kSaveScreenImageHeight));
   }
   assets.image = std::move(*image);
   auto palettes =

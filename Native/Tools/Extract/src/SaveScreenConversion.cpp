@@ -19,24 +19,28 @@ namespace VS::Extract {
 namespace {
 namespace screen = Content;
 constexpr std::string_view kImportSchema = "vs.save-screen-import";
-constexpr std::size_t kImageBytes = std::size_t{screen::kSaveScreenImageWidth} *
-                                    screen::kSaveScreenImageHeight * 2;
+constexpr std::size_t kImageBytes{
+    std::size_t{screen::kSaveScreenImageWidth} *
+        screen::kSaveScreenImageHeight * 2,
+};
 // MCDATA.BIN: the location palettes, the icon palettes, the icon bitmaps,
 // then seven reserved 0x80-byte records.
 constexpr std::size_t kPalettesOffset = 0;
-constexpr std::size_t kIconPalettesOffset =
-    kPalettesOffset + (screen::kSaveLocationPaletteCount *
-                       screen::kSaveLocationPaletteColors * 2);
-constexpr std::size_t kIconBitmapsOffset =
-    kIconPalettesOffset +
-    (screen::kSaveFileIconCount * screen::kSaveFileIconColors * 2);
-constexpr std::size_t kReservedOffset =
-    kIconBitmapsOffset +
-    (screen::kSaveFileIconCount * screen::kSaveFileIconBitmapBytes);
-constexpr std::size_t kReservedBytes = 7 * 0x80;
-constexpr std::size_t kDataBytes = kReservedOffset + kReservedBytes;
-static_assert(kIconPalettesOffset == 0x400 && kIconBitmapsOffset == 0x4E0 &&
-              kReservedOffset == 0x860 && kDataBytes == 0xBE0);
+constexpr std::size_t kIconPalettesOffset = 0x400;
+constexpr std::size_t kIconBitmapsOffset = 0x4E0;
+constexpr std::size_t kReservedOffset = 0x860;
+constexpr std::size_t kReservedBytes = std::size_t{7} * 0x80;
+constexpr std::size_t kDataBytes = 0xBE0;
+static_assert(kIconPalettesOffset ==
+                  kPalettesOffset + (screen::kSaveLocationPaletteCount *
+                                     screen::kSaveLocationPaletteColors * 2) &&
+              kIconBitmapsOffset ==
+                  kIconPalettesOffset + (screen::kSaveFileIconCount *
+                                         screen::kSaveFileIconColors * 2) &&
+              kReservedOffset ==
+                  kIconBitmapsOffset + (screen::kSaveFileIconCount *
+                                        screen::kSaveFileIconBitmapBytes) &&
+              kDataBytes == kReservedOffset + kReservedBytes);
 constexpr unsigned kNibbleBits = 4, kNibbleMask = 15;
 
 std::uint16_t WordAt(std::span<const std::byte> bytes, std::size_t at) {
@@ -138,9 +142,9 @@ std::expected<TextImport, std::string> TextOf(const SourceFile& source) {
   constexpr std::size_t kIndexBytes = screen::kSaveScreenTableEntries * 2;
   if (bytes.size() < kIndexBytes || bytes.size() % 2 != 0 ||
       WordAt(bytes, 0) != screen::kSaveScreenTableEntries) {
-    return std::unexpected(std::format(
-        "{}: expected a {}-entry halfword index", source.path,
-        screen::kSaveScreenTableEntries));
+    return std::unexpected(std::format("{}: expected a {}-entry halfword index",
+                                       source.path,
+                                       screen::kSaveScreenTableEntries));
   }
   std::vector<std::size_t> starts;
   for (std::size_t entry = 0; entry < screen::kSaveScreenTableEntries;
@@ -247,7 +251,10 @@ struct ScreenOutputs {
 };
 
 constexpr std::array<std::string_view, 3> kImageStems{
-    "save-screen", "save-location-palettes", "save-file-icons"};
+    "save-screen",
+    "save-location-palettes",
+    "save-file-icons",
+};
 }  // namespace
 
 std::expected<SaveScreenImport, std::string> DecodeSaveScreen(
@@ -272,8 +279,9 @@ std::expected<SaveScreenImport, std::string> DecodeSaveScreen(
       {"data", SourceJson(data)},
       {"data_reserved",
        {{"offset", kReservedOffset},
-        {"bytes", source_bytes::Hex(std::span(data.bytes).subspan(
-                      kReservedOffset, kReservedBytes))}}},
+        {"bytes",
+         source_bytes::Hex(
+             std::span(data.bytes).subspan(kReservedOffset, kReservedBytes))}}},
       {"text", SourceJson(text)},
       {"text_entries", std::move(text_import->entries)}};
   const std::string strings_text = Content::FormatJsonText(import.strings);
@@ -299,7 +307,8 @@ std::expected<SaveScreenImport, std::string> DecodeSaveScreen(
 std::expected<std::vector<std::byte>, std::string> RebuildSaveScreenData(
     const SaveScreenImport& import) {
   Content::SaveScreenAssets assets;
-  if (auto read = Content::ReadSaveScreenPalettes(import.palettes.image, assets);
+  if (auto read =
+          Content::ReadSaveScreenPalettes(import.palettes.image, assets);
       !read) {
     return std::unexpected(read.error());
   }
@@ -318,10 +327,10 @@ std::expected<std::vector<std::byte>, std::string> RebuildSaveScreenData(
   const auto* reserved = import.provenance.contains("data_reserved")
                              ? &import.provenance["data_reserved"]
                              : nullptr;
-  const auto hex = reserved != nullptr && (*reserved)["bytes"].is_string()
-                       ? source_bytes::Unhex(
-                             (*reserved)["bytes"].get<std::string>())
-                       : std::nullopt;
+  const auto hex =
+      reserved != nullptr && (*reserved)["bytes"].is_string()
+          ? source_bytes::Unhex((*reserved)["bytes"].get<std::string>())
+          : std::nullopt;
   if (!hex || hex->size() != kReservedBytes) {
     return std::unexpected("save-screen provenance: invalid reserved bytes");
   }
@@ -407,9 +416,8 @@ std::expected<void, std::string> ConvertSaveScreen(
       "kept in the import provenance.");
   if (!write_text) return std::unexpected(write_text.error());
   if (*write_text) {
-    files.push_back(
-        {std::string(screen::kSaveScreenTextPath),
-         Bytes(Content::FormatJsonText(import->strings) + "\n")});
+    files.push_back({std::string(screen::kSaveScreenTextPath),
+                     Bytes(Content::FormatJsonText(import->strings) + "\n")});
     files.push_back(
         {std::string(screen::kSaveScreenImportPath),
          Bytes(Content::FormatJsonText(import->provenance) + "\n")});
@@ -417,7 +425,9 @@ std::expected<void, std::string> ConvertSaveScreen(
   std::vector<OutputBytes> written;
   for (const auto& file : files) written.push_back({file.name, file.bytes});
   if (!written.empty()) {
-    if (auto wrote = WriteOutputFiles(root, written); !wrote) return wrote;
+    if (auto wrote = WriteOutputFiles(root, written); !wrote) {
+      return wrote;
+    }
   }
   const std::array batches{batch};
   auto published = PublishBatches(root, start->previous, batches);

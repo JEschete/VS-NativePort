@@ -75,8 +75,8 @@ std::expected<ImportedCreditsFont, std::string> DecodeCreditsFont(
           {.id = Content::CreditsGlyphIdentity(font_bank, code),
            .bank = font_bank,
            .code = code,
-           .advance = source->widths.at(
-               Content::CreditsFontCell(font_bank, code))});
+           .advance =
+               source->widths.at(Content::CreditsFontCell(font_bank, code))});
     }
   }
   // The table's own reader refuses widths the renderer cannot draw; the
@@ -110,16 +110,17 @@ std::expected<CreditsFontSource, std::string> ParseCreditsFontProvenance(
   if (!json) return std::unexpected(json.error());
   const Content::JsonMembers members(*json,
                                      std::string(kCreditsFontImportPath));
-  auto only = members.Only({"schema", "schema_version", "source",
-                            "source_sha256", "byte_offset",
-                            "first_bank_widths", "second_bank_widths"});
+  auto only =
+      members.Only({"schema", "schema_version", "source", "source_sha256",
+                    "byte_offset", "first_bank_widths", "second_bank_widths"});
   if (!only) return std::unexpected(only.error());
   auto source =
       Content::JsonSourceOf(members, kCreditsFontImportPath, kSchema, 1);
   auto offset = members.Unsigned("byte_offset", kCreditsFontSourceOffset);
   if (!source || source->source != Content::kCreditsFontSource || !offset ||
       *offset != kCreditsFontSourceOffset) {
-    return std::unexpected("credits font provenance: incompatible source extent");
+    return std::unexpected(
+        "credits font provenance: incompatible source extent");
   }
   std::vector<std::byte> widths;
   for (const auto key : {"first_bank_widths", "second_bank_widths"}) {
@@ -139,9 +140,9 @@ std::expected<TableConversionReport, std::string> ConvertDiscCreditsFont(
   if (!start) return std::unexpected(start.error());
   auto batch = StartBatch(start->previous, Content::kCreditsFontConverter.name,
                           Content::kCreditsFontConverter.version, force);
-  const auto entry = std::ranges::find(start->entries,
-                                       Content::kCreditsFontSource,
-                                       &Content::DataStore::Entry::path);
+  const auto entry =
+      std::ranges::find(start->entries, Content::kCreditsFontSource,
+                        &Content::DataStore::Entry::path);
   if (entry == start->entries.end()) return TableConversionReport{};
   if (entry->form != "raw") {
     return std::unexpected("credits font import requires raw ENDING.PRG");
@@ -169,8 +170,9 @@ std::expected<TableConversionReport, std::string> ConvertDiscCreditsFont(
   if (batch.reuse && MatchingOutput(start->previous, root, output) != nullptr) {
     return TableConversionReport{.unchanged = 1};
   }
-  auto original = std::span(source->bytes)
-                      .subspan(kCreditsFontSourceOffset, kCreditsFontSourceBytes);
+  auto original =
+      std::span(source->bytes)
+          .subspan(kCreditsFontSourceOffset, kCreditsFontSourceBytes);
   auto imported = DecodeCreditsFont(original);
   if (!imported) return std::unexpected(imported.error());
   if (!std::ranges::equal(ReconstructCreditsFontSource(imported->original),

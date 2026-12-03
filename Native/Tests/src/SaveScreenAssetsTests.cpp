@@ -13,6 +13,7 @@
 #include <string>
 #include <string_view>
 #include <system_error>
+#include <utility>
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
@@ -30,7 +31,7 @@ namespace Extract = VS::Extract;
 namespace fs = std::filesystem;
 using Bytes = std::vector<std::byte>;
 
-const fs::path kRealData = "Native/data";
+fs::path RealData() { return "Native/data"; }
 
 struct Sources {
   Extract::SourceFile image;
@@ -39,11 +40,16 @@ struct Sources {
 };
 
 std::optional<Sources> RealSources() {
-  auto image = Extract::ReadSource(kRealData, Content::kSaveScreenImageSource);
-  auto data = Extract::ReadSource(kRealData, Content::kSaveScreenDataSource);
-  auto text = Extract::ReadSource(kRealData, Content::kSaveScreenTextSource);
+  const auto root = RealData();
+  auto image = Extract::ReadSource(root, Content::kSaveScreenImageSource);
+  auto data = Extract::ReadSource(root, Content::kSaveScreenDataSource);
+  auto text = Extract::ReadSource(root, Content::kSaveScreenTextSource);
   if (!image || !data || !text) return std::nullopt;
   return Sources{std::move(*image), std::move(*data), std::move(*text)};
+}
+
+auto Decode(const Sources& sources) {
+  return Extract::DecodeSaveScreen(sources.image, sources.data, sources.text);
 }
 
 std::uint16_t Word(std::span<const std::byte> bytes, std::size_t at) {
@@ -76,7 +82,8 @@ std::span<const std::byte> ConsumedEntry(const Extract::SourceFile& text,
 
 Content::SaveScreenTextTable TableOf(const Content::JsonDocument& strings) {
   const std::string text = Content::FormatJsonText(strings);
-  auto messages = Content::ParseSaveScreenStrings(std::as_bytes(std::span(text)));
+  auto messages =
+      Content::ParseSaveScreenStrings(std::as_bytes(std::span(text)));
   REQUIRE(messages.has_value());
   auto table = Content::BuildSaveScreenTextTable(*messages);
   REQUIRE(table.has_value());
@@ -167,19 +174,32 @@ Content::ConversionManifest ManifestOf(const fs::path& root) {
   REQUIRE(manifest->has_value());
   return std::move(**manifest);
 }
+
+// Copies message 2 over message 0 in the converted strings under `root`,
+// writes the edit and returns its text.
+std::string AuthorStrings(const fs::path& root) {
+  const fs::path strings = root / fs::path(Content::kSaveScreenTextPath);
+  auto document =
+      Content::ParseJsonText(ReadBytes(strings), Content::kSaveScreenTextPath);
+  REQUIRE(document.has_value());
+  if (!document) return {};
+  (*document)["strings"][Content::SaveScreenMessageId(0)] =
+      (*document)["strings"][Content::SaveScreenMessageId(2)];
+  std::string edited = Content::FormatJsonText(*document);
+  WriteBytes(strings, std::as_bytes(std::span(edited)));
+  return edited;
+}
 }  // namespace
 
 TEST_CASE("Save-screen sources decode and rebuild byte for byte",
           "[save-screen][extract]") {
   const auto sources = RealSources();
   if (!sources) SKIP("Native\\data has no extracted MENU save-screen files");
-  auto import =
-      Extract::DecodeSaveScreen(sources->image, sources->data, sources->text);
+  auto import = Decode(*sources);
   REQUIRE(import.has_value());
 
   REQUIRE(import->image.image.texels.size() * 2 == sources->image.bytes.size());
-  for (std::size_t word = 0; word < import->image.image.texels.size();
-       ++word) {
+  for (std::size_t word = 0; word < import->image.image.texels.size(); ++word) {
     REQUIRE(import->image.image.texels[word] ==
             Word(sources->image.bytes, word * 2));
   }
@@ -189,6 +209,15 @@ TEST_CASE("Save-screen sources decode and rebuild byte for byte",
   auto text = Extract::RebuildSaveScreenText(*import);
   REQUIRE(text.has_value());
   CHECK(*text == sources->text.bytes);
+}
+
+TEST_CASE("Save-screen text table entries match the original consumed bytes",
+          "[save-screen][extract]") {
+  const auto sources = RealSources();
+  if (!sources) SKIP("Native\\data has no extracted MENU save-screen files");
+  auto import = Decode(*sources);
+  REQUIRE(import.has_value());
+  if (!import) return;
 
   // Every message's table entry is the original entry's consumed bytes; the
   // location names past the messages read the empty string.
@@ -213,34 +242,37 @@ TEST_CASE("Save-screen decoding refuses sources it cannot rebuild",
           "[save-screen][extract]") {
   const auto sources = RealSources();
   if (!sources) SKIP("Native\\data has no extracted MENU save-screen files");
-  auto decode = [&](const Sources& changed) {
-    return Extract::DecodeSaveScreen(changed.image, changed.data, changed.text);
-  };
-  REQUIRE(decode(*sources).has_value());
+  REQUIRE(Decode(*sources).has_value());
 
   auto short_image = *sources;
   short_image.image.bytes.pop_back();
-  CHECK_FALSE(decode(short_image).has_value());
+  CHECK_FALSE(Decode(short_image).has_value());
 
   auto long_data = *sources;
   long_data.data.bytes.push_back(std::byte{0});
-  CHECK_FALSE(decode(long_data).has_value());
-
-  auto bad_count = *sources;
-  PutWord(bad_count.text.bytes, 0, 136);
-  CHECK_FALSE(decode(bad_count).has_value());
-
-  auto descending = *sources;
-  PutWord(descending.text.bytes, 4, Word(descending.text.bytes, 2));
-  CHECK_FALSE(decode(descending).has_value());
-
-  auto outside = *sources;
-  PutWord(outside.text.bytes, 4, 0xFFFF);
-  CHECK_FALSE(decode(outside).has_value());
+  CHECK_FALSE(Decode(long_data).has_value());
 
   auto odd = *sources;
   odd.text.bytes.push_back(std::byte{0});
-  CHECK_FALSE(decode(odd).has_value());
+  CHECK_FALSE(Decode(odd).has_value());
+}
+
+TEST_CASE("Save-screen decoding refuses text tables with bad entry offsets",
+          "[save-screen][extract]") {
+  const auto sources = RealSources();
+  if (!sources) SKIP("Native\\data has no extracted MENU save-screen files");
+
+  auto bad_count = *sources;
+  PutWord(bad_count.text.bytes, 0, 136);
+  CHECK_FALSE(Decode(bad_count).has_value());
+
+  auto descending = *sources;
+  PutWord(descending.text.bytes, 4, Word(descending.text.bytes, 2));
+  CHECK_FALSE(Decode(descending).has_value());
+
+  auto outside = *sources;
+  PutWord(outside.text.bytes, 4, 0xFFFF);
+  CHECK_FALSE(Decode(outside).has_value());
 }
 
 TEST_CASE("Save-screen strings refuse documents outside their contract",
@@ -277,7 +309,7 @@ TEST_CASE("Save-screen text tables refuse text past their capacity",
   CHECK_FALSE(Content::BuildSaveScreenTextTable(messages).has_value());
 }
 
-TEST_CASE("Save-screen conversion is stable and keeps authored text",
+TEST_CASE("Save-screen conversion rerun leaves its outputs unchanged",
           "[save-screen][extract]") {
   const auto sources = RealSources();
   if (!sources) SKIP("Native\\data has no extracted MENU save-screen files");
@@ -287,8 +319,7 @@ TEST_CASE("Save-screen conversion is stable and keeps authored text",
   const auto first = ManifestOf(root);
   const fs::path strings = root / fs::path(Content::kSaveScreenTextPath);
   const Bytes original_strings = ReadBytes(strings);
-  const Bytes original_image =
-      ReadBytes(root / "textures/ui/save-screen.png");
+  const Bytes original_image = ReadBytes(root / "textures/ui/save-screen.png");
   REQUIRE_FALSE(original_strings.empty());
   REQUIRE_FALSE(original_image.empty());
 
@@ -296,8 +327,17 @@ TEST_CASE("Save-screen conversion is stable and keeps authored text",
   CHECK(ManifestOf(root) == first);
   CHECK(ReadBytes(strings) == original_strings);
   CHECK(ReadBytes(root / "textures/ui/save-screen.png") == original_image);
+}
 
-  auto loaded = Content::LoadSaveScreenAssets(root, first);
+TEST_CASE("Save-screen conversion is stable and keeps authored text",
+          "[save-screen][extract]") {
+  const auto sources = RealSources();
+  if (!sources) SKIP("Native\\data has no extracted MENU save-screen files");
+  const TemporaryRoot temporary(*sources);
+  const fs::path& root = temporary.Root();
+  REQUIRE(Extract::ConvertSaveScreen(root, false).has_value());
+  const fs::path strings = root / fs::path(Content::kSaveScreenTextPath);
+  auto loaded = Content::LoadSaveScreenAssets(root, ManifestOf(root));
   REQUIRE(loaded.has_value());
   CHECK(loaded->image.texels.size() == sources->image.bytes.size() / 2);
   const auto load_entry = TableEntry(loaded->text, 2);
@@ -305,13 +345,7 @@ TEST_CASE("Save-screen conversion is stable and keeps authored text",
 
   // An authored message reaches the loaded table with no code change and
   // survives a second conversion run.
-  auto document =
-      Content::ParseJsonText(original_strings, Content::kSaveScreenTextPath);
-  REQUIRE(document.has_value());
-  (*document)["strings"][Content::SaveScreenMessageId(0)] =
-      (*document)["strings"][Content::SaveScreenMessageId(2)];
-  const std::string edited = Content::FormatJsonText(*document);
-  WriteBytes(strings, std::as_bytes(std::span(edited)));
+  const std::string edited = AuthorStrings(root);
   REQUIRE(Extract::ConvertSaveScreen(root, false).has_value());
   CHECK(ReadBytes(strings) == Bytes(std::as_bytes(std::span(edited)).begin(),
                                     std::as_bytes(std::span(edited)).end()));
@@ -319,6 +353,19 @@ TEST_CASE("Save-screen conversion is stable and keeps authored text",
   REQUIRE(authored.has_value());
   const auto save_entry = TableEntry(authored->text, 0);
   CHECK(Bytes(save_entry.begin(), save_entry.end()) == load_bytes);
+}
+
+TEST_CASE(
+    "Save-screen conversion needs force to replace authored files from a "
+    "changed source",
+    "[save-screen][extract]") {
+  const auto sources = RealSources();
+  if (!sources) SKIP("Native\\data has no extracted MENU save-screen files");
+  const TemporaryRoot temporary(*sources);
+  const fs::path& root = temporary.Root();
+  REQUIRE(Extract::ConvertSaveScreen(root, false).has_value());
+  AuthorStrings(root);
+  REQUIRE(Extract::ConvertSaveScreen(root, false).has_value());
 
   // A changed source over authored files needs --force.
   auto changed = *sources;

@@ -12,6 +12,7 @@
 
 namespace VS::test_support {
 using StaffRollImageMap =
+    // NOLINTNEXTLINE(whitespace/indent_namespace): wrapped type alias.
     std::map<std::string, Content::NativeImage, std::less<>>;
 
 // A staff-roll image of the size and depth its VRAM rectangles take: every

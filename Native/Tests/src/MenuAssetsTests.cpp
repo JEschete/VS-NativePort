@@ -303,7 +303,9 @@ class LiveAssetFixture {
  public:
   LiveAssetFixture() {
     const auto opened = VS::Content::DataStore::OpenShared("Native\\data");
-    if (!opened) SKIP("Converted Native/data is unavailable: " << opened.error());
+    if (!opened) {
+      SKIP("Converted Native/data is unavailable: " << opened.error());
+    }
     VS::Render::InitializeLiveTexturePages();
     setRECT(&image_, kImageX, kImageY, kImageWidth, kImageHeight);
     StoreImage(&image_, reinterpret_cast<std::uint32_t*>(saved_vram_.data()));
@@ -374,7 +376,8 @@ void CheckViewsCleared() {
 }
 
 bool AllZero(std::span<const std::byte> bytes) {
-  return std::ranges::all_of(bytes, [](std::byte b) { return b == std::byte{}; });
+  return std::ranges::all_of(bytes,
+                             [](std::byte b) { return b == std::byte{}; });
 }
 
 std::vector<std::byte> SourceBytes(std::string_view path) {
@@ -463,7 +466,7 @@ TEST_CASE("Live asset load without a converted store derives no views",
   CHECK(after == before);
   VS::Save::MemoryCard::ReleaseLiveMenuResources();
   CHECK(LiveMenuAssetPhase() == MenuAssetPhase::kIdle);
-  CHECK(AssetViews{} == before);
+  CHECK(AssetViews() == before);
 }
 
 TEST_CASE("Live asset load retries once a converted store is open",

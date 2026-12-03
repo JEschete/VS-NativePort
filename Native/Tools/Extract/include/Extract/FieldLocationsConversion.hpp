@@ -22,11 +22,13 @@
 // provenance only.
 namespace VS::Extract {
 inline constexpr std::size_t kFieldLocationsSourceOffset = 0x3F8CC;
-inline constexpr std::size_t kFieldLocationsSourceBytes =
-    Content::kFieldLocationCount * 2;
+inline constexpr std::size_t kFieldLocationsSourceBytes{
+    Content::kFieldLocationCount * 2,
+};
 inline constexpr std::size_t kCountableRoomsSourceOffset = 0x7FD08;
-inline constexpr std::size_t kCountableRoomsSourceBytes =
-    Content::kFieldLocationWords * 4;
+inline constexpr std::size_t kCountableRoomsSourceBytes{
+    Content::kFieldLocationWords * 4,
+};
 inline constexpr std::string_view kFieldLocationsImportPath{
     "catalogs/world/import/field-locations.json",
 };

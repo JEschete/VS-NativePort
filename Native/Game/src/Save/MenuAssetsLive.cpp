@@ -4,8 +4,10 @@
 // text tables (#62: no disc read, no memory-card resource block).
 #include "Save/MenuAssetsLive.hpp"
 
+#include <cstdint>
 #include <optional>
 #include <string>
+#include <utility>
 
 #include "Boot/SessionLive.hpp"
 #include "Content/DataStore.hpp"
@@ -26,8 +28,10 @@ constexpr int kSaveTextureOwner = 6;
 // (800, 256).
 constexpr int kImageX = 800;
 constexpr int kImageY = 256;
-static_assert(Content::kSaveScreenImageWidth == 224 &&
-              Content::kSaveScreenImageHeight == 256);
+constexpr std::uint32_t kImageWidth = 224;
+constexpr std::uint32_t kImageHeight = 256;
+static_assert(Content::kSaveScreenImageWidth == kImageWidth &&
+              Content::kSaveScreenImageHeight == kImageHeight);
 
 // GPU rectangles pack x/width in the low halfword and y/height in the high.
 constexpr int kHalfwordBits = 16;
@@ -75,8 +79,8 @@ std::optional<Content::SaveScreenAssets> LoadAssets() {
     return std::nullopt;
   }
   if (store == liveRefusedStore) return std::nullopt;
-  auto assets = Content::LoadSaveScreenAssets(store->Root(),
-                                              *store->Conversions());
+  auto assets =
+      Content::LoadSaveScreenAssets(store->Root(), *store->Conversions());
   if (!assets) {
     VS::Core::Errorf("save.assets", "Save-screen assets: %s",
                      assets.error().c_str());

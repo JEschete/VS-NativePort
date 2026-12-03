@@ -381,11 +381,12 @@ int func_800F9800(void) {
 
     def test_promoted_ending_slice_leaves_no_copier_adaptations(self):
         # #276 row 54: the ENDING.PRG results and staff roll are typed C++ (Ending/ClearResultsCore.cpp,
-        # Ending/Credits/StaffRollCore.cpp), so no copier text edit may still target them.
+        # Ending/Credits/StaffRollCore.cpp), so no copier text edit may still target them. #62 retired the
+        # illustration decoder (F02429, F02430) when the staff roll began loading converted images.
         with (Path(__file__).parent / "owned.csv").open(encoding="utf-8", newline="") as table:
             owned = {row["id"]: row["name"] for row in csv.DictReader(table)}
         ending = {fid: name for fid, name in owned.items() if name.startswith("VS::Ending::")}
-        self.assertEqual(len(ending), 47)
+        self.assertEqual(len(ending), 45)
         for fid, name in ending.items():
             with self.subTest(fid=fid):
                 self.assertNotIn(fid, copy_fixups.FIXES)
@@ -3752,11 +3753,11 @@ int func_800F9800(void) {
         # F03526 and F03547 left the copier for the owned SoundBanksCore.cpp StartLoad (#276 row 13), which
         # reads the bank without the queue when no request is free. F03496 left it for the owned MusicCore.cpp
         # LoadMusicSlot (#276 audio-music-streams), which reads the music the same way. F02442 (two reads) and
-        # F02418 left it for the owned Ending cores (#276 row 54), whose EndingLive disc read completes a
-        # refused request without the queue when no request is free. F01342 left it for the owned Framework.cpp
-        # LoadMenuOverlay (#276 row 45), whose FrameworkLive.cpp BeginOverlayLoad keeps the guard below. F02769
-        # left it for the owned Files.cpp LoadGameOverAssetsStep (#276 row 51), whose FilesLive.cpp
-        # BeginGameOverLoad keeps the guard below. F01612 left it for the owned EffectResources.cpp
+        # F02418 left it for the owned Ending cores (#276 row 54); #62 then replaced the ending's disc reads
+        # with converted images and catalogs, so EndingLive reads nothing from the disc. F01342 left it for the
+        # owned Framework.cpp LoadMenuOverlay (#276 row 45), whose FrameworkLive.cpp BeginOverlayLoad keeps the
+        # guard below. F02769 left it for the owned Files.cpp LoadGameOverAssetsStep (#276 row 51), whose
+        # FilesLive.cpp BeginGameOverLoad keeps the guard below. F01612 left it for the owned EffectResources.cpp
         # PollEffectResourceRead (#276 row 38), which completes a refused read through the host's
         # CompleteRefusedRead (EffectResourcesLive.cpp). F00176 left it for the owned ActorSpawning.cpp
         # SpawnRoomEnemy (#276 row 19c), whose ActorSpawningLive.cpp BeginZudRead keeps the guard below. F02503
@@ -3943,8 +3944,9 @@ int func_800F9800(void) {
         self.assertIn("host.CompleteRefusedRequest(file, slot.data)", core)
         music = (root / r"Native\Engine\src\Audio\MusicCore.cpp").read_text(encoding="utf-8")
         self.assertIn("host.CompleteRefusedRequest(*file, music.data)", music)
-        ending = "".join((root / r"Native\Game\src\Ending\EndingLive.cpp").read_text(encoding="utf-8").split())
-        self.assertIn("if(slot_==nullptr){slot_=Content::CompleteLiveRefusedDiscRequest(&file_,buffer);}else", ending)
+        ending = (root / r"Native\Game\src\Ending\EndingLive.cpp").read_text(encoding="utf-8")
+        for retired in ("EnqueueLiveDiscRequest(", "CompleteLiveRefusedDiscRequest(", "LiveDiscRead("):
+            self.assertNotIn(retired, ending)
         tests = (root / r"Native\Tests\src\AudioPlaybackBanksTests.cpp").read_text(encoding="utf-8")
         self.assertIn("A full disc queue reads the sound-effect bank without it", tests)
         self.assertIn("A full disc queue reads the wave bank without it", tests)

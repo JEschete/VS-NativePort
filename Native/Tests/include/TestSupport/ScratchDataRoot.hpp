@@ -4,6 +4,8 @@
 #include <filesystem>
 #include <format>
 #include <fstream>
+#include <iterator>
+#include <string>
 #include <string_view>
 #include <system_error>
 
@@ -21,6 +23,22 @@ inline void WriteTestFile(const std::filesystem::path& root,
   std::ofstream stream(file, std::ios::binary | std::ios::trunc);
   stream << text;
   REQUIRE(stream.good());
+}
+
+// The bytes of `file`, which must exist.
+inline std::string ReadTestFile(const std::filesystem::path& file) {
+  std::ifstream stream(file, std::ios::binary);
+  REQUIRE(stream.good());
+  return {std::istreambuf_iterator<char>(stream), {}};
+}
+
+// `text` with its first `from` replaced by `to`; `from` must occur.
+inline std::string ReplacedOnce(std::string text, std::string_view from,
+                                std::string_view to) {
+  const auto at = text.find(from);
+  REQUIRE(at != std::string::npos);
+  text.replace(at, from.size(), to);
+  return text;
 }
 
 // A throwaway data root under build\<family>\ that is the active DataStore

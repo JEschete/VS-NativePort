@@ -313,8 +313,8 @@ std::expected<XaStreamSource, std::string> ResolveXaStream(
         "XA track {} is not registered; run VS.Extract streams", id));
   }
   if (output->converter != kXaFlacConverterName) {
-    return std::unexpected(std::format("{} is a {} output, not an XA track",
-                                       id, output->converter));
+    return std::unexpected(std::format("{} is a {} output, not an XA track", id,
+                                       output->converter));
   }
   const DataStore::Entry* const entry = store.Find(output->source);
   if (entry == nullptr || !entry->path.ends_with(kXaExtension)) {
@@ -331,8 +331,8 @@ std::expected<XaStreamSource, std::string> ResolveXaStream(
         std::format("XA track {} does not list its FLAC {}", id, file));
   }
   std::error_code error;
-  if (!std::filesystem::is_regular_file(
-          store.Root() / Platform::Utf8Path(file), error)) {
+  if (!std::filesystem::is_regular_file(store.Root() / Platform::Utf8Path(file),
+                                        error)) {
     return std::unexpected(std::format(
         "XA track {} is missing {}; run VS.Extract streams", id, file));
   }

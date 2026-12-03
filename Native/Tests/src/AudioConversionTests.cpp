@@ -36,8 +36,8 @@
 #include "Content/Disc.hpp"
 #include "Content/JsonText.hpp"
 #include "Content/MovieEncoder.hpp"
-#include "Ending/Credits/StaffRollCore.hpp"
 #include "Core/Sha256.hpp"
+#include "Ending/Credits/StaffRollCore.hpp"
 #include "Extract/AudioBankConversion.hpp"
 #include "Extract/AudioStreamAuthoring.hpp"
 #include "Extract/ConversionManifestWriter.hpp"
@@ -748,6 +748,15 @@ const Content::DataStore& OpenRoot(const AudioRoot& root) {
   REQUIRE(store != nullptr);
   return *store;
 }
+
+// The drive state a started ENDING.XA request leaves in `store`'s root.
+VS::Audio::XaStreamDrive StartedEndingDrive(const Content::DataStore& store) {
+  const Content::DataStore::Entry* entry = store.Find(kXaPath);
+  REQUIRE(entry != nullptr);
+  return {.state = Content::DiscDriveState::kReadXaInit,
+          .start_sector = static_cast<std::int32_t>(entry->lba),
+          .byte_count = VS::Audio::kMaximumXaVolume};
+}
 }  // namespace
 
 TEST_CASE("An XA track id resolves to its listed file and converted FLAC",
@@ -800,12 +809,7 @@ TEST_CASE(
   PublishEndingTrack(root, "audio.xa.ending", Content::kXaFlacConverterName);
   Content::DataStore::ScopedOverride restore;
   const Content::DataStore& store = OpenRoot(root);
-  const Content::DataStore::Entry* entry = store.Find(kXaPath);
-  REQUIRE(entry != nullptr);
-  const VS::Audio::XaStreamDrive started{
-      .state = Content::DiscDriveState::kReadXaInit,
-      .start_sector = static_cast<std::int32_t>(entry->lba),
-      .byte_count = VS::Audio::kMaximumXaVolume};
+  const VS::Audio::XaStreamDrive started = StartedEndingDrive(store);
 
   VS::Audio::XaStreamDrive drive;
   CHECK(VS::Audio::BeginXaTrack(drive, store, VS::Ending::Credits::kEndingMusic)
@@ -817,8 +821,22 @@ TEST_CASE(
   REQUIRE_FALSE(busy.has_value());
   CHECK(Contains(busy.error(), "busy"));
   CHECK(drive == started);
+}
 
-  // A stopped and drained drive starts the next run from clean counters.
+TEST_CASE(
+    "A stopped and drained XA drive starts the next track from clean "
+    "counters",
+    "[audio-music-streams][ending-music]") {
+  AudioRoot root;
+  PublishEndingTrack(root, "audio.xa.ending", Content::kXaFlacConverterName);
+  Content::DataStore::ScopedOverride restore;
+  const Content::DataStore& store = OpenRoot(root);
+  const VS::Audio::XaStreamDrive started = StartedEndingDrive(store);
+
+  VS::Audio::XaStreamDrive drive;
+  REQUIRE(
+      VS::Audio::BeginXaTrack(drive, store, VS::Ending::Credits::kEndingMusic)
+          .has_value());
   drive.state = Content::DiscDriveState::kStreamXa;
   drive.sectors_received = 9;
   drive.ring_write_index = 3;
@@ -827,12 +845,21 @@ TEST_CASE(
   CHECK(VS::Audio::BeginXaTrack(drive, store, VS::Ending::Credits::kEndingMusic)
             .has_value());
   CHECK(drive == started);
+}
+
+TEST_CASE(
+    "An XA track request refuses a loud volume or unknown track and leaves "
+    "the drive idle",
+    "[audio-music-streams][ending-music]") {
+  AudioRoot root;
+  PublishEndingTrack(root, "audio.xa.ending", Content::kXaFlacConverterName);
+  Content::DataStore::ScopedOverride restore;
+  const Content::DataStore& store = OpenRoot(root);
 
   VS::Audio::XaStreamDrive idle;
   const auto loud = VS::Audio::BeginXaTrack(
       idle, store,
-      {.stream = "audio.xa.ending",
-       .volume = VS::Audio::kMaximumXaVolume + 1});
+      {.stream = "audio.xa.ending", .volume = VS::Audio::kMaximumXaVolume + 1});
   REQUIRE_FALSE(loud.has_value());
   CHECK(Contains(loud.error(), "volume"));
   const auto unknown =

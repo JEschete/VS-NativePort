@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <deque>
+#include <filesystem>
 #include <fstream>
 #include <iterator>
 #include <limits>
@@ -1026,35 +1027,113 @@ TEST_CASE("Title background textures load the palettes",
         ScreenRect{.x = 480, .y = 394, .width = 16, .height = 1});
   CHECK(host.loads[8].pixels[15] == 0xFC62);
 }
+namespace {
+// The synthetic title art with the publisher's indices, one of its palette
+// colours and the background's first texel authored, shown through a host.
+struct AuthoredTitle {
+  std::vector<std::byte> module = VS::test_support::SyntheticTitleModule();
+  VS::test_support::TitleArtFiles art =
+      VS::test_support::ConvertTitleArt(module);
+  VS::Content::ImageDocument publisher = AuthorPublisher(art);
+  title::TitleArt title_art{
+      title::ManifestTitleImageLoader(art.manifest, art.Reader())};
+  FakeHost host;
+
+  AuthoredTitle() {
+    host.art = &title_art;
+    title::ShowPublisherAndDeveloper(host);
+    title::LoadBackgroundTextures(host);
+  }
+
+  static VS::Content::ImageDocument AuthorPublisher(
+      VS::test_support::TitleArtFiles& art) {
+    auto publisher = art.Load("image.title.publisher");
+    for (std::uint8_t& index : publisher.image.indices) {
+      index = static_cast<std::uint8_t>(15 - index);
+    }
+    publisher.image.palettes[0][3] = 0x7C1F;
+    art.Replace(publisher);
+    auto background = art.Load("image.title.background");
+    background.image.texels[0] = 0x03E0;
+    art.Replace(background);
+    return publisher;
+  }
+};
+
+// TITLE.PRG as the extracted data holds it.
+std::vector<std::byte> ReadTitleModule(const std::filesystem::path& root) {
+  std::ifstream input(root / "disc" / "TITLE" / "TITLE.PRG", std::ios::binary);
+  const std::vector<char> chars{std::istreambuf_iterator<char>(input),
+                                std::istreambuf_iterator<char>()};
+  std::vector<std::byte> module(chars.size());
+  std::ranges::transform(chars, module.begin(), [](char value) {
+    return static_cast<std::byte>(static_cast<unsigned char>(value));
+  });
+  return module;
+}
+
+// The halfwords TITLE.PRG uploads for its images, in upload order.
+std::vector<std::vector<std::uint16_t>> ExpectedTitleUploads(
+    std::span<const std::byte> module) {
+  constexpr std::size_t kBackgroundHalfwords = std::size_t{544} * 512;
+  const auto decoded = VS::Content::DecodeTitleBackgroundOf(module);
+  if (!decoded) FAIL(decoded.error());
+  const auto words = [module](std::size_t offset, std::size_t count) {
+    return VS::test_support::ModuleHalfwords(module, offset, count);
+  };
+  const auto split =
+      decoded->begin() + static_cast<std::ptrdiff_t>(kBackgroundHalfwords);
+  return {words(0xA70C, 16),
+          words(0xA72C, std::size_t{64} * 48),
+          words(0xBF2C, std::size_t{32} * 14),
+          {decoded->begin(), split},
+          {split, decoded->end()},
+          words(0x59A68, std::size_t{64} * 224),
+          words(0x60A68, std::size_t{64} * 256),
+          words(0x46B68, std::size_t{64} * 224),
+          words(0x4DB68, std::size_t{64} * 224),
+          words(0x54B68, std::size_t{64} * 158),
+          words(0x68A68, 256),
+          words(0x68C68, std::size_t{96} * 240)};
+}
+
+// The title shown from the open data store's images, up to its menu.
+struct StoreTitle {
+  title::TitleArt title_art{title::StoreTitleImageLoader()};
+  FakeHost host;
+
+  StoreTitle() {
+    host.art = &title_art;
+    title::ShowPublisherAndDeveloper(host);
+    title::LoadBackgroundTextures(host);
+  }
+};
+}  // namespace
+
 TEST_CASE("An authored title image reaches the title's upload",
           "[title][title-menu][title-art]") {
-  const auto module = VS::test_support::SyntheticTitleModule();
-  auto art = VS::test_support::ConvertTitleArt(module);
-  auto publisher = art.Load("image.title.publisher");
-  for (std::uint8_t& index : publisher.image.indices) {
-    index = static_cast<std::uint8_t>(15 - index);
-  }
-  publisher.image.palettes[0][3] = 0x7C1F;
-  art.Replace(publisher);
-  auto background = art.Load("image.title.background");
-  background.image.texels[0] = 0x03E0;
-  art.Replace(background);
-
-  title::TitleArt title_art(
-      title::ManifestTitleImageLoader(art.manifest, art.Reader()));
-  FakeHost host;
-  host.art = &title_art;
-  title::ShowPublisherAndDeveloper(host);
-  title::LoadBackgroundTextures(host);
+  const AuthoredTitle authored;
+  const FakeHost& host = authored.host;
   CHECK(host.refusals.empty());
   REQUIRE(host.upload_words.size() == 5);
-  std::vector<std::uint16_t> palette(publisher.image.palettes[0]);
+  std::vector<std::uint16_t> palette(authored.publisher.image.palettes[0]);
   CHECK(host.upload_words[0] == palette);
-  CHECK(host.upload_words[1] == VS::Content::PackedWords(publisher.image));
+  CHECK(host.upload_words[1] ==
+        VS::Content::PackedWords(authored.publisher.image));
   CHECK(host.upload_words[1] !=
-        VS::test_support::ModuleHalfwords(module, 0xA72C, 64 * 48));
+        VS::test_support::ModuleHalfwords(authored.module, 0xA72C,
+                                          std::size_t{64} * 48));
+}
+
+TEST_CASE("An authored title background reaches the title's upload",
+          "[title][title-menu][title-art]") {
+  const AuthoredTitle authored;
+  const FakeHost& host = authored.host;
+  REQUIRE(host.upload_words.size() == 5);
+  // The unauthored developer logo uploads as converted.
   CHECK(host.upload_words[2] ==
-        VS::test_support::ModuleHalfwords(module, 0xBF2C, 32 * 14));
+        VS::test_support::ModuleHalfwords(authored.module, 0xBF2C,
+                                          std::size_t{32} * 14));
   CHECK(host.upload_words[3][0] == 0x03E0);
   CHECK(host.upload_words[3][2] == 0xAAAA);
 }
@@ -1086,52 +1165,35 @@ TEST_CASE("Title uploads match TITLE.PRG halfword for halfword",
   }
   const auto* store = VS::Content::DataStore::Get();
   REQUIRE(store != nullptr);
-  std::ifstream input(store->Root() / "disc" / "TITLE" / "TITLE.PRG",
-                      std::ios::binary);
-  const std::vector<char> chars{std::istreambuf_iterator<char>(input),
-                                std::istreambuf_iterator<char>()};
-  std::vector<std::byte> module(chars.size());
-  std::ranges::transform(chars, module.begin(), [](char value) {
-    return static_cast<std::byte>(static_cast<unsigned char>(value));
-  });
-  const auto decoded = VS::Content::DecodeTitleBackgroundOf(module);
-  if (!decoded) FAIL(decoded.error());
-  const auto words = [&module](std::size_t offset, std::size_t count) {
-    return VS::test_support::ModuleHalfwords(module, offset, count);
-  };
-  constexpr std::size_t kBackgroundHalfwords = std::size_t{544} * 512;
-
-  title::TitleArt title_art(title::StoreTitleImageLoader());
-  FakeHost host;
-  host.art = &title_art;
-  title::ShowPublisherAndDeveloper(host);
-  title::LoadBackgroundTextures(host);
-  CHECK(ContinueFromCard(host) == 3);
-  CHECK(host.refusals.empty());
-  const std::vector<std::vector<std::uint16_t>> expected{
-      words(0xA70C, 16),
-      words(0xA72C, std::size_t{64} * 48),
-      words(0xBF2C, std::size_t{32} * 14),
-      {decoded->begin(),
-       decoded->begin() + static_cast<std::ptrdiff_t>(kBackgroundHalfwords)},
-      {decoded->begin() + static_cast<std::ptrdiff_t>(kBackgroundHalfwords),
-       decoded->end()},
-      words(0x59A68, std::size_t{64} * 224),
-      words(0x60A68, std::size_t{64} * 256),
-      words(0x46B68, std::size_t{64} * 224),
-      words(0x4DB68, std::size_t{64} * 224),
-      words(0x54B68, std::size_t{64} * 158),
-      words(0x68A68, 256),
-      words(0x68C68, std::size_t{96} * 240)};
-  REQUIRE(host.upload_words.size() == expected.size());
+  const auto module = ReadTitleModule(store->Root());
+  const auto expected = ExpectedTitleUploads(module);
+  StoreTitle shown;
+  CHECK(ContinueFromCard(shown.host) == 3);
+  CHECK(shown.host.refusals.empty());
+  REQUIRE(shown.host.upload_words.size() == expected.size());
   for (std::size_t upload = 0; upload < expected.size(); ++upload) {
     INFO(upload);
-    CHECK(host.upload_words[upload] == expected[upload]);
+    CHECK(shown.host.upload_words[upload] == expected[upload]);
   }
-  const auto copyright = host.CopyrightPixels();
-  CHECK(std::vector(copyright.begin(), copyright.end()) ==
-        words(0x449A8, std::size_t{180} * 24));
 }
+
+TEST_CASE("Title copyright matches TITLE.PRG halfword for halfword",
+          "[title][title-menu][title-art][extract]") {
+  VS::Content::DataStore::ScopedOverride restore;
+  if (!VS::Content::DataStore::OpenShared("Native\\data")) {
+    SKIP("Extracted Native/data is unavailable");
+  }
+  const auto* store = VS::Content::DataStore::Get();
+  REQUIRE(store != nullptr);
+  const auto module = ReadTitleModule(store->Root());
+  StoreTitle shown;
+  CHECK(ContinueFromCard(shown.host) == 3);
+  const auto copyright = shown.host.CopyrightPixels();
+  CHECK(std::vector(copyright.begin(), copyright.end()) ==
+        VS::test_support::ModuleHalfwords(module, 0x449A8,
+                                          std::size_t{180} * 24));
+}
+
 TEST_CASE("Title display shows before waiting a tick", "[title][title-menu]") {
   FakeHost host;
   title::InitializeTitleDisplay(host);
@@ -1879,9 +1941,9 @@ TEST_CASE("Title clear-save reminder keeps its options in the owned state",
   std::vector<std::uint16_t> text(VS::Content::kSaveScreenTextHalfwords);
   text[files::kIndexYesOption] = kOptionText;
   text[files::kIndexYesOption + 1] = kOptionText;
-  text[kOptionText] = static_cast<std::uint16_t>(
-      VS::Core::TextCode::kTerminator |
-      (VS::Core::TextCode::kTerminator << 8U));
+  text[kOptionText] =
+      static_cast<std::uint16_t>(VS::Core::TextCode::kTerminator |
+                                 (VS::Core::TextCode::kTerminator << 8U));
   VS::Title::saveMenuText = text.data();
   files::State owned;
   files::ResetLiveTitleElements(owned);

@@ -25,8 +25,8 @@
 #include "Extract/ConverterBatch.hpp"
 #include "Extract/DisConversion.hpp"
 #include "Extract/EffectTextureConversion.hpp"
-#include "Extract/TitleImageConversion.hpp"
 #include "Extract/EndingArtConversion.hpp"
+#include "Extract/TitleImageConversion.hpp"
 #include "Platform/Paths.hpp"
 
 namespace VS::Extract {
@@ -492,9 +492,8 @@ std::expected<ConverterBatch, std::string> ConvertFbcPalettes(
 }
 
 using OutputsOf = std::vector<ConversionOutput> (*)(const SourceFile&);
-using ConvertFile =
-    std::expected<std::vector<ConvertedImage>, std::string> (*)(
-        const SourceFile&);
+using ConvertFile = std::expected<std::vector<ConvertedImage>, std::string> (*)(
+    const SourceFile&);
 
 // Keeps every image of `source` when all of them are unchanged, else converts
 // the whole file.
@@ -584,38 +583,19 @@ std::expected<ConverterBatch, std::string> ConvertTitleImageFiles(
     const fs::path& root, const ConversionManifest& previous,
     const std::vector<DataStore::Entry>& entries, bool force,
     ConversionRun& run) {
-  auto source =
-      PlanTitleImageConversion(entries, [&root](std::string_view path) {
-        return ReadSource(root, path);
-      });
+  auto source = PlanTitleImageConversion(
+      entries,
+      [&root](std::string_view path) { return ReadSource(root, path); });
   if (!source) return std::unexpected(source.error());
   ConverterBatch batch =
       StartBatch(previous, Content::kTitleImageConverterName,
                  Content::kTitleImageConverterVersion, force);
   if (!source->has_value()) return batch;
-  std::vector<const ConversionOutput*> kept;
-  if (batch.reuse) {
-    for (const ConversionOutput& expected : TitleImageOutputsOf(**source)) {
-      const ConversionOutput* output = MatchingOutput(previous, root, expected);
-      if (output == nullptr) {
-        kept.clear();
-        break;
-      }
-      kept.push_back(output);
-    }
-  }
-  if (!kept.empty()) {
-    for (const ConversionOutput* output : kept) {
-      batch.outputs.push_back(*output);
-      ++run.report.unchanged;
-    }
-    return batch;
-  }
-  auto images = ConvertTitleImages(**source);
-  if (!images) return std::unexpected(images.error());
-  for (ConvertedImage& image : *images) {
-    batch.outputs.push_back(image.output);
-    run.converted.push_back(std::move(image));
+  if (auto recorded =
+          RecordImageFile(run, batch, previous, root, **source,
+                          &TitleImageOutputsOf, &ConvertTitleImages);
+      !recorded) {
+    return std::unexpected(recorded.error());
   }
   return batch;
 }
@@ -662,6 +642,22 @@ ConvertedImage ListConvertedImage(ConversionOutput output,
   return ConvertedImage{.output = std::move(output),
                         .location = std::move(location),
                         .files = std::move(files)};
+}
+
+std::expected<NamedImageFiles, std::string> EncodeNamedImageFiles(
+    const ImageDocument& document, std::string_view stem,
+    std::string_view display_name, const SourceFile& source) {
+  auto files = EncodeImageFiles(document, stem);
+  if (!files) {
+    return std::unexpected(std::format("{}: {}", source.path, files.error()));
+  }
+  if (auto named = NameImageSidecar(*files, display_name); !named) {
+    return std::unexpected(named.error());
+  }
+  auto decoded = DecodeConvertedFiles(document, stem, *files, source);
+  if (!decoded) return std::unexpected(decoded.error());
+  return NamedImageFiles{.files = std::move(*files),
+                         .decoded = std::move(*decoded)};
 }
 
 std::expected<std::string, std::string> ImageIdForDiscPath(
@@ -929,9 +925,9 @@ std::expected<ImageConversionReport, std::string> ConvertDiscImages(
   auto illustrations =
       ConvertEndingArt(root, previous, entries, force, true, run);
   if (!illustrations) return std::unexpected(illustrations.error());
-  const std::array batches{std::move(*tims),     std::move(*palettes),
-                           std::move(*textures), std::move(*results),
-                           std::move(*title),    std::move(*art),
+  const std::array batches{std::move(*tims),         std::move(*palettes),
+                           std::move(*textures),     std::move(*results),
+                           std::move(*title),        std::move(*art),
                            std::move(*illustrations)};
   auto removed = Publish(root, previous, run, batches);
   if (!removed) return std::unexpected(removed.error());

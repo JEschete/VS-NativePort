@@ -27,10 +27,11 @@ inline constexpr std::string_view kTitleImageConverterName = "title-png";
 inline constexpr std::uint32_t kTitleImageConverterVersion = 1;
 inline constexpr std::string_view kTitleImageSource = "TITLE/TITLE.PRG";
 inline constexpr std::string_view kTitleImageDirectory = "textures/title";
-// The encoded background: its words and the halfwords they decode to.
+// The encoded background: its words and the 544x576 halfwords they decode
+// to.
 inline constexpr std::size_t kTitleBackgroundOffset = 0xE2D4;
 inline constexpr std::size_t kTitleBackgroundEncodedWords = 55733;
-inline constexpr std::size_t kTitleBackgroundDecodedHalfwords = 544 * 576;
+inline constexpr std::size_t kTitleBackgroundDecodedHalfwords = 313344;
 
 // Where an image's halfwords are in the module.
 enum class TitleImageLayout : std::uint8_t {
@@ -52,8 +53,8 @@ struct TitleImageIdentity {
   ImageDepth depth = ImageDepth::kDirect16;
   std::uint32_t width = 0;  // pixels
   std::uint32_t height = 0;
-  std::size_t palettes = 0;      // palette rows the source holds
-  std::size_t decoded_start = 0;  // kEncodedDirect: its first halfword
+  std::size_t palettes = 0;          // palette rows the source holds
+  std::size_t decoded_start = 0;     // kEncodedDirect: its first halfword
   std::string_view preview_image{};  // kPixelsOnly: the palette's image
   std::uint32_t preview_row = 0;
   std::string_view placement;  // the VRAM rectangles the title uploads

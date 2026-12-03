@@ -40,8 +40,8 @@ struct ImportedCreditsFont {
 DecodeCreditsFontSource(std::span<const std::byte> bytes);
 [[nodiscard]] std::vector<std::byte> ReconstructCreditsFontSource(
     const CreditsFontSource& source);
-[[nodiscard]] std::expected<ImportedCreditsFont, std::string>
-DecodeCreditsFont(std::span<const std::byte> bytes);
+[[nodiscard]] std::expected<ImportedCreditsFont, std::string> DecodeCreditsFont(
+    std::span<const std::byte> bytes);
 [[nodiscard]] std::string FormatCreditsFontProvenance(
     const CreditsFontSource& source, std::string_view source_sha256);
 [[nodiscard]] std::expected<CreditsFontSource, std::string>

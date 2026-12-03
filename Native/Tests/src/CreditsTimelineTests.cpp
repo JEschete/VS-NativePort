@@ -4,7 +4,6 @@
 #include <cstdint>
 #include <expected>
 #include <filesystem>
-#include <fstream>
 #include <iterator>
 #include <set>
 #include <span>
@@ -37,6 +36,8 @@ namespace extract = VS::Extract;
 using content::CreditsEvent;
 using content::CreditsFace;
 using content::CreditsTimeline;
+using VS::test_support::ReadTestFile;
+using VS::test_support::ReplacedOnce;
 using EventKind = content::CreditsEventKind;
 
 constexpr std::uint16_t kTextPalette = 30780;
@@ -63,18 +64,21 @@ std::vector<std::byte> ConfiguredEnding() {
   return std::move(*bytes);
 }
 
-std::string ReadText(const std::filesystem::path& file) {
-  std::ifstream stream(file, std::ios::binary);
-  REQUIRE(stream.good());
-  return {std::istreambuf_iterator<char>(stream), {}};
+std::span<const std::byte> ConfiguredScript(std::span<const std::byte> module) {
+  return module.subspan(extract::kCreditsScriptOffset,
+                        extract::kCreditsScriptBytes);
 }
 
-std::string Replaced(std::string text, std::string_view from,
-                     std::string_view to) {
-  const auto at = text.find(from);
-  REQUIRE(at != std::string::npos);
-  text.replace(at, from.size(), to);
-  return text;
+std::span<const std::byte> ConfiguredHolds(std::span<const std::byte> module) {
+  return module.subspan(extract::kCreditsHoldFramesOffset,
+                        extract::kCreditsHoldFramesBytes);
+}
+
+// The configured ENDING.PRG's credits script and hold frames decoded.
+std::expected<extract::ImportedCreditsTimeline, std::string> DecodeConfigured(
+    std::span<const std::byte> module) {
+  return extract::DecodeCreditsTimeline(ConfiguredScript(module),
+                                        ConfiguredHolds(module));
 }
 
 CreditsEvent Event(EventKind kind, std::uint32_t frames = 0,
@@ -122,8 +126,9 @@ std::string SourceFile(const CreditsTimeline& timeline) {
   const auto script = extract::EncodeCreditsScript(timeline);
   REQUIRE(script);
   REQUIRE(script->size() <= extract::kCreditsScriptBytes);
-  std::ranges::transform(*script, bytes.begin() + extract::kCreditsScriptOffset,
-                         [](std::byte byte) { return static_cast<char>(byte); });
+  std::ranges::transform(
+      *script, bytes.begin() + extract::kCreditsScriptOffset,
+      [](std::byte byte) { return static_cast<char>(byte); });
   for (std::size_t index = 0; index < timeline.hold_frames.size(); ++index) {
     const auto at = extract::kCreditsHoldFramesOffset + (index * 2);
     bytes[at] = static_cast<char>(timeline.hold_frames.at(index) & 0xFF);
@@ -174,13 +179,14 @@ std::string Document(std::string_view events) {
              content::CreditsIllustrationIdentity(index) + "\":100";
   }
   return std::string(R"({"schema":"vs.credits-timeline","schema_version":1,)") +
-         R"("hold_frames":{)" + holds + R"(},"events":[)" + std::string(events) +
-         "]}";
+         R"("hold_frames":{)" + holds + R"(},"events":[)" +
+         std::string(events) + "]}";
 }
 
 std::string ParseRefusal(std::string_view events) {
   const std::string text = Document(events);
-  const auto parsed = content::ParseCreditsTimeline(std::as_bytes(std::span(text)));
+  const auto parsed =
+      content::ParseCreditsTimeline(std::as_bytes(std::span(text)));
   return parsed ? std::string() : parsed.error();
 }
 
@@ -203,8 +209,8 @@ std::pair<int, int> FirstFaceTexel(char character) {
 
 // Folds every draw of a frame, field by field, into one FNV-1a digest when
 // the frame's ordering table is drawn.
-class TraceHost final : public VS::test_support::EndingDisplayRecorder<
-                            Credits::StaffRollHost> {
+class TraceHost final
+    : public VS::test_support::EndingDisplayRecorder<Credits::StaffRollHost> {
  public:
   const VS::Content::CreditsTimeline* timeline = nullptr;
   const content::CreditsFont* font = nullptr;
@@ -365,18 +371,64 @@ Played Play(const CreditsTimeline& timeline, const content::CreditsFont& font) {
           .text_texels = host.text_texels,
           .hold_frames = state.illustration.hold_frames};
 }
+
+// The error importing `script` gives with every hold at 1; empty when it
+// imports.
+std::string ScriptRefusal(const std::vector<int>& script) {
+  std::vector<std::byte> bytes;
+  std::ranges::transform(script, std::back_inserter(bytes), [](int value) {
+    return static_cast<std::byte>(value);
+  });
+  const std::vector<std::byte> holds(extract::kCreditsHoldFramesBytes,
+                                     std::byte{1});
+  const auto decoded = extract::DecodeCreditsTimeline(bytes, holds);
+  return decoded ? std::string() : decoded.error();
+}
+
+// Converts Sample() under `root`/source, renames its first credit line,
+// removes the schema and converts again; returns the edited timeline.
+std::string ConvertedEdit(const VS::test_support::ScratchDataRoot& root) {
+  Source(root, "source", SourceFile(Sample()));
+  const auto data = root.Root() / "source";
+  REQUIRE(extract::ConvertDiscCreditsTimeline(data, false));
+  std::string edited =
+      ReplacedOnce(ReadTestFile(data / content::kCreditsTimelinePath),
+                   "\"Starring\"", "\"Starring, at length\"");
+  root.Write("source/" + std::string(content::kCreditsTimelinePath), edited);
+  std::filesystem::remove(data / content::kCreditsTimelineSchemaPath);
+  REQUIRE(extract::ConvertDiscCreditsTimeline(data, false));
+  return edited;
+}
+
+// Publishes an authored timeline whose first wait is `first_wait` frames,
+// checks the store loads it unchanged and plays it.
+Played PlayAuthored(const VS::test_support::ScratchDataRoot& root,
+                    const content::CreditsFont& font,
+                    std::uint32_t first_wait) {
+  CreditsTimeline timeline;
+  timeline.hold_frames.fill(77);
+  timeline.events = {Line("Zed Quill, Lead Timeline Author"),
+                     Event(EventKind::kWait, first_wait),
+                     Line("Kern", CreditsFace::kSecond, true, {2}),
+                     Event(EventKind::kWait, 91),
+                     Event(EventKind::kHold, 12345, 1),
+                     Event(EventKind::kEnd)};
+  REQUIRE(OpenAuthored(root, content::FormatCreditsTimeline(timeline)));
+  const auto* store = content::DataStore::Get();
+  REQUIRE(store != nullptr);
+  const auto* loaded = store->StaffRollTimeline();
+  REQUIRE(loaded != nullptr);
+  CHECK(*loaded == timeline);
+  return Play(*loaded, font);
+}
 }  // namespace
 
-TEST_CASE(
-    "Original credits timeline plays the byte script's frames and draws",
-    "[credits-timeline][ending]") {
+TEST_CASE("Original credits timeline plays the byte script's frames and draws",
+          "[credits-timeline][ending]") {
   const auto module = ConfiguredEnding();
   if (module.empty()) SKIP("configured extracted ENDING.PRG is unavailable");
   const auto bytes = std::span(module);
-  const auto imported = extract::DecodeCreditsTimeline(
-      bytes.subspan(extract::kCreditsScriptOffset, extract::kCreditsScriptBytes),
-      bytes.subspan(extract::kCreditsHoldFramesOffset,
-                    extract::kCreditsHoldFramesBytes));
+  const auto imported = DecodeConfigured(bytes);
   REQUIRE(imported);
   if (!imported) return;
   const auto font = extract::DecodeCreditsFont(bytes.subspan(
@@ -396,11 +448,8 @@ TEST_CASE("Original credits timeline round trips its source bytes",
           "[credits-timeline][extract]") {
   const auto module = ConfiguredEnding();
   if (module.empty()) SKIP("configured extracted ENDING.PRG is unavailable");
-  const auto bytes = std::span(module);
-  const auto script =
-      bytes.subspan(extract::kCreditsScriptOffset, extract::kCreditsScriptBytes);
-  const auto holds = bytes.subspan(extract::kCreditsHoldFramesOffset,
-                                   extract::kCreditsHoldFramesBytes);
+  const auto script = ConfiguredScript(module);
+  const auto holds = ConfiguredHolds(module);
   const auto imported = extract::DecodeCreditsTimeline(script, holds);
   REQUIRE(imported);
   if (!imported) return;
@@ -409,8 +458,7 @@ TEST_CASE("Original credits timeline round trips its source bytes",
   const auto rebuilt = extract::EncodeCreditsScript(timeline);
   REQUIRE(rebuilt);
   if (rebuilt) {
-    CHECK(std::ranges::equal(*rebuilt,
-                             script.first(imported->script_bytes)));
+    CHECK(std::ranges::equal(*rebuilt, script.first(imported->script_bytes)));
   }
   for (std::size_t index = 0; index < timeline.hold_frames.size(); ++index) {
     const auto low = static_cast<unsigned>(holds[index * 2]);
@@ -418,14 +466,17 @@ TEST_CASE("Original credits timeline round trips its source bytes",
     CHECK(timeline.hold_frames[index] == (low | high << 8U));
   }
   // Only zero padding follows the end code.
-  CHECK(std::ranges::all_of(script.subspan(imported->script_bytes),
-                            [](std::byte value) { return value == std::byte{}; }));
-  const std::string text = content::FormatCreditsTimeline(timeline);
-  const auto parsed =
-      content::ParseCreditsTimeline(std::as_bytes(std::span(text)));
-  REQUIRE(parsed);
-  if (parsed) CHECK(*parsed == timeline);
-  CHECK(text.contains("Ashley Riot"));
+  CHECK(std::ranges::all_of(
+      script.subspan(imported->script_bytes),
+      [](std::byte value) { return value == std::byte{}; }));
+}
+
+TEST_CASE("Original credits timeline provenance restores its source bytes",
+          "[credits-timeline][extract]") {
+  const auto module = ConfiguredEnding();
+  if (module.empty()) SKIP("configured extracted ENDING.PRG is unavailable");
+  const auto script = ConfiguredScript(module);
+  const auto holds = ConfiguredHolds(module);
   const extract::CreditsTimelineSource source{{script.begin(), script.end()},
                                               {holds.begin(), holds.end()}};
   const std::string provenance =
@@ -436,10 +487,27 @@ TEST_CASE("Original credits timeline round trips its source bytes",
   if (restored) CHECK(*restored == source);
 }
 
+TEST_CASE("Original credits timeline formats and parses as authored JSON",
+          "[credits-timeline][extract]") {
+  const auto module = ConfiguredEnding();
+  if (module.empty()) SKIP("configured extracted ENDING.PRG is unavailable");
+  const auto imported = DecodeConfigured(module);
+  REQUIRE(imported);
+  if (!imported) return;
+  const auto& timeline = imported->timeline;
+  const std::string text = content::FormatCreditsTimeline(timeline);
+  const auto parsed =
+      content::ParseCreditsTimeline(std::as_bytes(std::span(text)));
+  REQUIRE(parsed);
+  if (parsed) CHECK(*parsed == timeline);
+  CHECK(text.contains("Ashley Riot"));
+}
+
 TEST_CASE("Committed credits timeline schema matches the authoring contract",
           "[credits-timeline]") {
-  auto schema = ReadText(
-      "Native\\Content\\schemas\\catalogs\\ending\\credits-timeline.schema.json");
+  auto schema = ReadTestFile(
+      "Native\\Content\\schemas\\catalogs\\ending\\credits-timeline.schema."
+      "json");
   std::erase(schema, '\r');
   CHECK(schema == content::FormatCreditsTimelineSchema());
 }
@@ -457,29 +525,41 @@ TEST_CASE("Credits timeline refuses events the staff roll cannot play",
             .contains("is \"scroll\", not a credits event"));
   CHECK(ParseRefusal(R"({"event":"wait","frames":70000},{"event":"end"})")
             .contains("a wait of 70000 frames is over 65535"));
-  CHECK(ParseRefusal(
-            R"({"event":"hold","illustration":"illustration-03","frames":0},{"event":"end"})")
-            .contains("a hold of 0 frames is outside 1 to 65535"));
-  CHECK(ParseRefusal(
-            R"({"event":"hold","illustration":"illustration-17","frames":9},{"event":"end"})")
-            .contains("illustrations are illustration-01 to illustration-16"));
-  CHECK(ParseRefusal(R"({"event":"text","text":"A\u0001"},{"event":"end"})")
-            .contains("character 1 is U+0001"));
-  CHECK(ParseRefusal(R"({"event":"text","text":"\u0100"},{"event":"end"})")
-            .contains("past U+00FF"));
-  CHECK(ParseRefusal(
-            R"({"event":"text","text":"\u00E9","face":"second"},{"event":"end"})")
-            .contains("the second face draws U+0020 to U+008F"));
-  CHECK(ParseRefusal(R"({"event":"text","text":""},{"event":"end"})")
-            .contains("a credit line needs text"));
-  CHECK(ParseRefusal(R"({"event":"text","text":"AB","kern":[1,1]},{"event":"end"})")
-            .contains("kern positions must increase"));
-  CHECK(ParseRefusal(R"({"event":"text","text":"AB","size":2},{"event":"end"})")
-            .contains("size"));
+  CHECK(
+      ParseRefusal(
+          R"({"event":"hold","illustration":"illustration-03","frames":0},{"event":"end"})")
+          .contains("a hold of 0 frames is outside 1 to 65535"));
+  CHECK(
+      ParseRefusal(
+          R"({"event":"hold","illustration":"illustration-17","frames":9},{"event":"end"})")
+          .contains("illustrations are illustration-01 to illustration-16"));
   CHECK(ParseRefusal(R"({"event":"wait","frames":2})")
             .contains("must close with exactly one end event"));
   CHECK(ParseRefusal(R"({"event":"end"},{"event":"wait","frames":2})")
             .contains("must close with exactly one end event"));
+}
+
+TEST_CASE("Credits timeline refuses text the staff roll cannot draw",
+          "[credits-timeline]") {
+  CHECK(ParseRefusal(R"({"event":"text","text":"A\u0001"},{"event":"end"})")
+            .contains("character 1 is U+0001"));
+  CHECK(ParseRefusal(R"({"event":"text","text":"\u0100"},{"event":"end"})")
+            .contains("past U+00FF"));
+  CHECK(
+      ParseRefusal(
+          R"({"event":"text","text":"\u00E9","face":"second"},{"event":"end"})")
+          .contains("the second face draws U+0020 to U+008F"));
+  CHECK(ParseRefusal(R"({"event":"text","text":""},{"event":"end"})")
+            .contains("a credit line needs text"));
+  CHECK(ParseRefusal(
+            R"({"event":"text","text":"AB","kern":[1,1]},{"event":"end"})")
+            .contains("kern positions must increase"));
+  CHECK(ParseRefusal(R"({"event":"text","text":"AB","size":2},{"event":"end"})")
+            .contains("size"));
+}
+
+TEST_CASE("Credits timeline refuses overlong lines and missing holds",
+          "[credits-timeline]") {
   CreditsTimeline long_line;
   long_line.hold_frames.fill(1);
   long_line.events = {Line(std::string(255, 'A'), CreditsFace::kFirst, true),
@@ -491,31 +571,31 @@ TEST_CASE("Credits timeline refuses events the staff roll cannot play",
   long_line.hold_frames[3] = 0;
   CHECK(content::ValidateCreditsTimeline(long_line).error().contains(
       "illustration-04 holds for 0 frames"));
-  const std::string missing_hold = Replaced(
+  const std::string missing_hold = ReplacedOnce(
       Document(R"({"event":"end"})"), R"(,"illustration-16":100)", "");
-  CHECK_FALSE(content::ParseCreditsTimeline(std::as_bytes(std::span(missing_hold)))
-                  .has_value());
+  CHECK_FALSE(
+      content::ParseCreditsTimeline(std::as_bytes(std::span(missing_hold)))
+          .has_value());
 }
 
 TEST_CASE("Credits script import refuses bytes it cannot author",
           "[credits-timeline][extract]") {
-  const auto decode = [](std::vector<int> script) {
-    std::vector<std::byte> bytes;
-    std::ranges::transform(script, std::back_inserter(bytes),
-                           [](int value) { return static_cast<std::byte>(value); });
-    const std::vector<std::byte> holds(extract::kCreditsHoldFramesBytes,
-                                       std::byte{1});
-    const auto decoded = extract::DecodeCreditsTimeline(bytes, holds);
-    return decoded ? std::string() : decoded.error();
-  };
-  CHECK(decode({2, 2, 'H', 'I', 0xFF}).empty());
-  CHECK(decode({9, 0xFF}).contains("opcode 9 at 0x0 has no timeline form"));
-  CHECK(decode({4, 7, 0xFF}).contains("special 7"));
-  CHECK(decode({2, 2, 'A', 0x05, 0xFF}).contains("has no timeline form"));
-  CHECK(decode({8, 2, 160, 0, 0xFF}).contains("has no timeline form"));
-  CHECK(decode({8, 16, 0, 1, 0xFF}).contains("has no timeline form"));
-  CHECK(decode({1, 3}).contains("no end code"));
-  CHECK(decode({2, 9, 'A'}).contains("runs past the script"));
+  CHECK(ScriptRefusal({2, 2, 'H', 'I', 0xFF}).empty());
+  CHECK(ScriptRefusal({9, 0xFF}).contains(
+      "opcode 9 at 0x0 has no timeline form"));
+  CHECK(ScriptRefusal({4, 7, 0xFF}).contains("special 7"));
+  CHECK(
+      ScriptRefusal({2, 2, 'A', 0x05, 0xFF}).contains("has no timeline form"));
+  CHECK(ScriptRefusal({8, 2, 160, 0, 0xFF}).contains("has no timeline form"));
+  CHECK(ScriptRefusal({8, 16, 0, 1, 0xFF}).contains("has no timeline form"));
+}
+
+TEST_CASE(
+    "Credits script import refuses unterminated scripts and encoding refuses "
+    "odd waits",
+    "[credits-timeline][extract]") {
+  CHECK(ScriptRefusal({1, 3}).contains("no end code"));
+  CHECK(ScriptRefusal({2, 9, 'A'}).contains("runs past the script"));
   auto odd = Sample();
   odd.events.front().frames = 61;
   CHECK_FALSE(extract::EncodeCreditsScript(odd).has_value());
@@ -527,41 +607,58 @@ TEST_CASE(
     "[credits-timeline][extract]") {
   content::DataStore::ScopedOverride restore;
   VS::test_support::ScratchDataRoot root("test-credits-timeline");
+  const std::string edited = ConvertedEdit(root);
+  const auto data = root.Root() / "source";
+  const auto json = data / content::kCreditsTimelinePath;
+  CHECK(ReadTestFile(json) == edited);
+  CHECK(std::filesystem::is_regular_file(data /
+                                         content::kCreditsTimelineSchemaPath));
+
+  auto stale = SourceFile(Sample());
+  stale.front() = 'x';
+  root.Write("source/disc/ENDING/ENDING.PRG", stale);
+  CHECK_FALSE(extract::ConvertDiscCreditsTimeline(data, false));
+  CHECK(ReadTestFile(json) == edited);
+}
+
+TEST_CASE(
+    "Credits timeline converter writes the timeline and schema and repeats "
+    "unchanged",
+    "[credits-timeline][extract]") {
+  content::DataStore::ScopedOverride restore;
+  VS::test_support::ScratchDataRoot root("test-credits-timeline");
   Source(root, "source", SourceFile(Sample()));
   const auto data = root.Root() / "source";
   const auto first = extract::ConvertDiscCreditsTimeline(data, false);
   REQUIRE(first);
   if (first) CHECK(first->converted == 1);
-  const auto json = data / content::kCreditsTimelinePath;
-  CHECK(ReadText(json) == content::FormatCreditsTimeline(Sample()));
-  CHECK(ReadText(data / content::kCreditsTimelineSchemaPath) ==
+  CHECK(ReadTestFile(data / content::kCreditsTimelinePath) ==
+        content::FormatCreditsTimeline(Sample()));
+  CHECK(ReadTestFile(data / content::kCreditsTimelineSchemaPath) ==
         content::FormatCreditsTimelineSchema());
   const auto repeat = extract::ConvertDiscCreditsTimeline(data, false);
   REQUIRE(repeat);
   if (repeat) CHECK(repeat->unchanged == 1);
+}
 
-  const std::string edited =
-      Replaced(ReadText(json), "\"Starring\"", "\"Starring, at length\"");
-  root.Write("source/" + std::string(content::kCreditsTimelinePath), edited);
-  std::filesystem::remove(data / content::kCreditsTimelineSchemaPath);
-  REQUIRE(extract::ConvertDiscCreditsTimeline(data, false));
-  CHECK(ReadText(json) == edited);
-  CHECK(std::filesystem::is_regular_file(data /
-                                         content::kCreditsTimelineSchemaPath));
-  REQUIRE(content::DataStore::Open(data));
+TEST_CASE("Credits timeline converter publishes authored edits to the store",
+          "[credits-timeline][extract]") {
+  content::DataStore::ScopedOverride restore;
+  VS::test_support::ScratchDataRoot root("test-credits-timeline");
+  ConvertedEdit(root);
+  REQUIRE(content::DataStore::Open(root.Root() / "source"));
   const auto* store = content::DataStore::Get();
   REQUIRE(store != nullptr);
   const auto* loaded = store->StaffRollTimeline();
   REQUIRE(loaded != nullptr);
   CHECK(loaded->events.at(3).line.text == "Starring, at length");
   CHECK(loaded->hold_frames[5] == 900);
+}
 
-  auto stale = SourceFile(Sample());
-  stale.front() = 'x';
-  root.Write("source/disc/ENDING/ENDING.PRG", stale);
-  CHECK_FALSE(extract::ConvertDiscCreditsTimeline(data, false));
-  CHECK(ReadText(json) == edited);
-
+TEST_CASE("Credits timeline converter refuses script bytes it cannot author",
+          "[credits-timeline][extract]") {
+  content::DataStore::ScopedOverride restore;
+  VS::test_support::ScratchDataRoot root("test-credits-timeline");
   auto unknown = SourceFile(Sample());
   unknown[extract::kCreditsScriptOffset] = static_cast<char>(9);
   Source(root, "unknown", unknown);
@@ -590,27 +687,9 @@ TEST_CASE(
   content::DataStore::ScopedOverride restore;
   VS::test_support::ScratchDataRoot root("test-credits-timeline");
   const auto font = TestFont();
-  const auto authored = [&](std::uint32_t first_wait) {
-    CreditsTimeline timeline;
-    timeline.hold_frames.fill(77);
-    timeline.events = {
-        Line("Zed Quill, Lead Timeline Author"),
-        Event(EventKind::kWait, first_wait),
-        Line("Kern", CreditsFace::kSecond, true, {2}),
-        Event(EventKind::kWait, 91),
-        Event(EventKind::kHold, 12345, 1),
-        Event(EventKind::kEnd)};
-    REQUIRE(OpenAuthored(root, content::FormatCreditsTimeline(timeline)));
-    const auto* store = content::DataStore::Get();
-    REQUIRE(store != nullptr);
-    const auto* loaded = store->StaffRollTimeline();
-    REQUIRE(loaded != nullptr);
-    CHECK(*loaded == timeline);
-    return Play(*loaded, font);
-  };
   // Waits the byte script could not hold (odd, over 510) still play.
-  const Played shorter = authored(31);
-  const Played longer = authored(1001);
+  const Played shorter = PlayAuthored(root, font, 31);
+  const Played longer = PlayAuthored(root, font, 1001);
   CHECK(longer.elapsed - shorter.elapsed == 970);
   CHECK(shorter.hold_frames[0] == 77);
   CHECK(shorter.hold_frames[1] == 12345);
@@ -618,7 +697,13 @@ TEST_CASE(
     CHECK(shorter.text_texels.contains(FirstFaceTexel(character)));
   }
   CHECK_FALSE(shorter.text_texels.contains(FirstFaceTexel('X')));
+}
 
+TEST_CASE("Authored credits timeline without credit lines draws no glyphs",
+          "[credits-timeline][ending]") {
+  content::DataStore::ScopedOverride restore;
+  VS::test_support::ScratchDataRoot root("test-credits-timeline");
+  const auto font = TestFont();
   // The original first line was a wait; removing a line removes its glyphs.
   CreditsTimeline fewer;
   fewer.hold_frames.fill(77);

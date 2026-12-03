@@ -22,6 +22,7 @@ namespace VS::Title {
 
 // The converted image with `id`.
 using TitleImageLoader =
+    // NOLINTNEXTLINE(whitespace/indent_namespace): wrapped type alias.
     std::function<std::expected<Content::NativeImage, std::string>(
         std::string_view id)>;
 

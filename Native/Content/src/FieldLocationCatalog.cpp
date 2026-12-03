@@ -87,8 +87,9 @@ std::size_t ColumnOf(const TableSpec& spec, std::string_view name) {
 }
 
 // Each zone's rooms: (zone id, room id) to its slot.
-using RoomSlots = std::map<std::pair<std::string, std::string>, std::int64_t,
-                           std::less<>>;
+using RoomSlots =
+    // NOLINTNEXTLINE(whitespace/indent_namespace): wrapped type alias.
+    std::map<std::pair<std::string, std::string>, std::int64_t, std::less<>>;
 
 RoomSlots SlotsOf(std::span<const TableRow> rooms) {
   const TableSpec& spec = ZoneTableSpec(ZoneTable::kRooms);
@@ -142,10 +143,10 @@ std::expected<FieldLocation, std::string> LocationFrom(
   location.zone_number = *number;
   const auto slot = slots.find(std::pair{location.zone, location.room});
   if (slot == slots.end()) {
-    return std::unexpected(CellError(
-        row.source, row.line, "room",
-        std::format("{} is not in {}'s room table (zone-rooms)", location.room,
-                    location.zone)));
+    return std::unexpected(
+        CellError(row.source, row.line, "room",
+                  std::format("{} is not in {}'s room table (zone-rooms)",
+                              location.room, location.zone)));
   }
   if (slot->second < 0 || slot->second > kFieldLocationByteLimit) {
     return std::unexpected(CellError(
@@ -215,7 +216,7 @@ const FieldLocation* FieldLocationCatalog::Find(std::size_t location) const {
       locations, location, {},
       [](const FieldLocation& entry) { return std::size_t{entry.location}; });
   return found != locations.end() && found->location == location ? &*found
-                                                                  : nullptr;
+                                                                 : nullptr;
 }
 
 std::optional<std::uint16_t> FieldLocationCatalog::LocationOf(
@@ -265,7 +266,7 @@ std::optional<std::uint8_t> FieldZoneNumber(std::string_view zone) {
   std::uint32_t number = 0;
   const auto [end, error] =
       std::from_chars(digits.data(), digits.data() + digits.size(), number);
-  if (error != std::errc{} || end != digits.data() + digits.size() ||
+  if (error != std::errc() || end != digits.data() + digits.size() ||
       number > kFieldLocationByteLimit) {
     return std::nullopt;
   }

@@ -21,7 +21,6 @@
 #include "Content/TimFile.hpp"
 #include "Extract/ConverterBatch.hpp"
 #include "Extract/ImageConversion.hpp"
-#include "Extract/ImageFilesWriter.hpp"
 #include "Extract/TimImage.hpp"
 
 namespace VS::Extract {
@@ -89,9 +88,8 @@ std::expected<TimSource, std::string> EmbeddedTim(
                                        decoded.error().message));
   }
   const auto tim = bytes.subspan(identity.offset, decoded->bytes);
-  return TimSource{.bytes = {tim.begin(), tim.end()},
-                   .offset = identity.offset,
-                   .note = {}};
+  return TimSource{
+      .bytes = {tim.begin(), tim.end()}, .offset = identity.offset, .note = {}};
 }
 
 // An ILLUST file decoded; only zero bytes may follow its end code.
@@ -104,11 +102,11 @@ std::expected<TimSource, std::string> IllustrationTim(
                                        decoded.error()));
   }
   const auto trailing = std::span(source.bytes).subspan(decoded->consumed);
-  if (std::ranges::any_of(trailing,
-                          [](std::byte value) { return value != std::byte{}; })) {
-    return std::unexpected(std::format(
-        "{}: {}: non-zero bytes follow the end code at byte {}", source.path,
-        identity.id, decoded->consumed));
+  if (std::ranges::any_of(
+          trailing, [](std::byte value) { return value != std::byte{}; })) {
+    return std::unexpected(
+        std::format("{}: {}: non-zero bytes follow the end code at byte {}",
+                    source.path, identity.id, decoded->consumed));
   }
   return TimSource{
       .bytes = std::move(decoded->bytes),
@@ -130,9 +128,9 @@ std::expected<ConvertedImage, std::string> ConvertArt(
                                        decoded.error().message));
   }
   if (decoded->bytes != tim.bytes.size()) {
-    return std::unexpected(std::format(
-        "{}: {}: its TIM ends at byte {} of {}", source.path, identity.id,
-        decoded->bytes, tim.bytes.size()));
+    return std::unexpected(std::format("{}: {}: its TIM ends at byte {} of {}",
+                                       source.path, identity.id, decoded->bytes,
+                                       tim.bytes.size()));
   }
   const Content::TimOrigin origin = Content::OriginOf(decoded->tim);
   if (origin != identity.origin) {
@@ -157,17 +155,10 @@ std::expected<ConvertedImage, std::string> ConvertArt(
                                               .preview_palette = std::nullopt,
                                               .dependencies = {},
                                               .note = std::move(tim.note)}};
-  auto files = EncodeImageFiles(document, identity.stem);
-  if (!files) {
-    return std::unexpected(std::format("{}: {}", source.path, files.error()));
-  }
-  if (auto named = NameImageSidecar(*files, identity.display_name); !named) {
-    return std::unexpected(named.error());
-  }
-  auto converted =
-      DecodeConvertedFiles(document, identity.stem, *files, source);
-  if (!converted) return std::unexpected(converted.error());
-  auto rebuilt_tim = Content::TimFromImage(converted->image, origin);
+  auto named = EncodeNamedImageFiles(document, identity.stem,
+                                     identity.display_name, source);
+  if (!named) return std::unexpected(named.error());
+  auto rebuilt_tim = Content::TimFromImage(named->decoded.image, origin);
   auto rebuilt = rebuilt_tim ? Content::EncodeTim(*rebuilt_tim)
                              : std::unexpected(rebuilt_tim.error());
   if (!rebuilt) {
@@ -183,7 +174,7 @@ std::expected<ConvertedImage, std::string> ConvertArt(
       OutputOf(identity, sha256),
       {.directory = std::string(Content::kEndingArtDirectory),
        .stem = identity.stem},
-      std::move(*files));
+      std::move(named->files));
 }
 
 }  // namespace
@@ -203,9 +194,8 @@ std::expected<std::vector<ConvertedImage>, std::string> ConvertEndingArtFile(
     const SourceFile& source) {
   const auto identities = IdentitiesOf(source.path);
   if (identities.empty()) {
-    return std::unexpected(
-        std::format("{}: the staff roll names no image of this file",
-                    source.path));
+    return std::unexpected(std::format(
+        "{}: the staff roll names no image of this file", source.path));
   }
   const std::string sha256 = HashOf(source);
   std::vector<ConvertedImage> images;
@@ -234,9 +224,9 @@ std::expected<std::vector<SourceFile>, std::string> PlanEndingArtConversions(
           "{}: the staff roll names no image of this file", entry.path));
     }
     if (entry.form != kRawForm) {
-      return std::unexpected(
-          std::format("{}: a staff-roll image source must be listed raw, not {}",
-                      entry.path, entry.form));
+      return std::unexpected(std::format(
+          "{}: a staff-roll image source must be listed raw, not {}",
+          entry.path, entry.form));
     }
     auto source = read(entry.path);
     if (!source) return std::unexpected(source.error());

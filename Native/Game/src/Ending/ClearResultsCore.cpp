@@ -216,7 +216,6 @@ RegionColorPair Faded(RegionColorPair colors, int fade) {
   return colors;
 }
 
-
 int CountOpenedChests(const PlaythroughFlags& flags) {
   return static_cast<int>(std::ranges::count_if(
       flags.chests_opened, [](std::uint8_t opened) { return opened != 0; }));

@@ -33,21 +33,26 @@
 // their bytes stay in the import provenance and their entries read empty.
 namespace VS::Content {
 
-inline constexpr ConverterVersion kSaveScreenConverter = kSaveScreenConverters[0];
+inline constexpr ConverterVersion kSaveScreenConverter =
+    // NOLINTNEXTLINE(whitespace/indent_namespace): wrapped constant alias.
+    kSaveScreenConverters[0];
 inline constexpr std::string_view kSaveScreenImageSource = "MENU/SPMCIMG.BIN";
 inline constexpr std::string_view kSaveScreenDataSource = "MENU/MCDATA.BIN";
 inline constexpr std::string_view kSaveScreenTextSource = "MENU/MCMAN.BIN";
 
 inline constexpr std::string_view kSaveScreenImageId = "image.ui.save-screen";
-inline constexpr std::string_view kSaveLocationPalettesId =
-    "image.ui.save-location-palettes";
+inline constexpr std::string_view kSaveLocationPalettesId{
+    "image.ui.save-location-palettes",
+};
 inline constexpr std::string_view kSaveFileIconsId = "image.ui.save-file-icons";
 inline constexpr std::string_view kSaveScreenTextId = "text.ui.save-screen";
 inline constexpr std::string_view kSaveScreenImageDirectory = "textures/ui";
-inline constexpr std::string_view kSaveScreenTextPath =
-    "text/save-screen.en.json";
-inline constexpr std::string_view kSaveScreenImportPath =
-    "text/save-screen.import.json";
+inline constexpr std::string_view kSaveScreenTextPath{
+    "text/save-screen.en.json",
+};
+inline constexpr std::string_view kSaveScreenImportPath{
+    "text/save-screen.import.json",
+};
 inline constexpr std::string_view kSaveScreenStringsSchema = "vs.game-strings";
 
 inline constexpr std::uint32_t kSaveScreenImageWidth = 224;
@@ -57,8 +62,9 @@ inline constexpr std::size_t kSaveLocationPaletteColors = 256;
 inline constexpr std::size_t kSaveFileIconCount = 7;
 inline constexpr std::uint32_t kSaveFileIconSize = 16;
 inline constexpr std::size_t kSaveFileIconColors = 16;
-inline constexpr std::size_t kSaveFileIconBitmapBytes =
-    kSaveFileIconSize * kSaveFileIconSize / 2;
+inline constexpr std::size_t kSaveFileIconBitmapBytes{
+    kSaveFileIconSize * kSaveFileIconSize / 2,
+};
 
 // MCMAN.BIN's index: 137 entries, of which the first 41 are messages.
 inline constexpr std::size_t kSaveScreenTableEntries = 137;
@@ -67,27 +73,55 @@ inline constexpr std::size_t kSaveScreenMessageCount = 41;
 // refused with its size.
 inline constexpr std::size_t kSaveScreenTextHalfwords = 0x800;
 
-// The message of MCMAN.BIN entry i is text.save.screen.<kSaveScreenMessages[i]>.
-inline constexpr std::array<std::string_view, kSaveScreenMessageCount>
-    kSaveScreenMessages{
-        "save",           "save-description", "load",
-        "load-description", "slot-1",         "slot-2",
-        "select-slot",    "checking",         "insert-error",
-        "empty-card",     "save-failed",      "load-failed",
-        "select-file",    "file-corrupt-description",
-        "saving",         "loading",          "saved",
-        "loaded",         "in-use",           "empty",
-        "new",            "removed",          "accessing-0",
-        "accessing-1",    "container-warn",   "format-prompt",
-        "yes-option",     "no-option",        "formatting",
-        "formatted",      "format-failed",    "format-cancelled",
-        "old-data",       "overwrite-prompt", "no-data",
-        "card-full",      "yes-indent",       "no-indent",
-        "container-warn-data-loss",           "save-prompt",
-        "save-disabled",
-    };
-inline constexpr std::string_view kSaveScreenMessagePrefix =
-    "text.save.screen.";
+// The message of MCMAN.BIN entry i is
+// text.save.screen.<kSaveScreenMessages[i]>.
+inline constexpr auto kSaveScreenMessages = std::to_array<std::string_view>({
+    "save",
+    "save-description",
+    "load",
+    "load-description",
+    "slot-1",
+    "slot-2",
+    "select-slot",
+    "checking",
+    "insert-error",
+    "empty-card",
+    "save-failed",
+    "load-failed",
+    "select-file",
+    "file-corrupt-description",
+    "saving",
+    "loading",
+    "saved",
+    "loaded",
+    "in-use",
+    "empty",
+    "new",
+    "removed",
+    "accessing-0",
+    "accessing-1",
+    "container-warn",
+    "format-prompt",
+    "yes-option",
+    "no-option",
+    "formatting",
+    "formatted",
+    "format-failed",
+    "format-cancelled",
+    "old-data",
+    "overwrite-prompt",
+    "no-data",
+    "card-full",
+    "yes-indent",
+    "no-indent",
+    "container-warn-data-loss",
+    "save-prompt",
+    "save-disabled",
+});
+static_assert(kSaveScreenMessages.size() == kSaveScreenMessageCount);
+inline constexpr std::string_view kSaveScreenMessagePrefix{
+    "text.save.screen.",
+};
 
 [[nodiscard]] std::string SaveScreenMessageId(std::size_t entry);
 
@@ -98,8 +132,7 @@ struct SaveScreenAssets {
   std::array<std::array<std::uint16_t, kSaveLocationPaletteColors>,
              kSaveLocationPaletteCount>
       location_palettes{};
-  std::array<std::array<std::uint16_t, kSaveFileIconColors>,
-             kSaveFileIconCount>
+  std::array<std::array<std::uint16_t, kSaveFileIconColors>, kSaveFileIconCount>
       icon_palettes{};
   std::array<std::array<std::byte, kSaveFileIconBitmapBytes>,
              kSaveFileIconCount>

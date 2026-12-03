@@ -25,9 +25,9 @@ template <typename T>
 using Result = std::expected<T, std::string>;
 
 constexpr std::array<std::string_view, kCreditsEventKindCount> kEventNames{
-    "wait",       "text",     "illustrations", "copyright",
-    "title-logo", "fin-caption", "ripple",     "fade-in",
-    "fade-out",   "freeze-scroll", "hold",     "end",
+    "wait",       "text",          "illustrations", "copyright",
+    "title-logo", "fin-caption",   "ripple",        "fade-in",
+    "fade-out",   "freeze-scroll", "hold",          "end",
 };
 constexpr std::string_view kIllustrationPrefix = "illustration-";
 constexpr std::size_t kIllustrationDigits = 2;
@@ -120,10 +120,10 @@ std::expected<void, std::string> ValidateLine(const CreditsTextLine& line,
     const std::size_t position = line.kern[index];
     if (position >= line.text.size() ||
         (index > 0 && position <= line.kern[index - 1])) {
-      return std::unexpected(std::format(
-          "{}: kern positions must increase and name one of the {} "
-          "characters; {} does not",
-          where, line.text.size(), position));
+      return std::unexpected(
+          std::format("{}: kern positions must increase and name one of the {} "
+                      "characters; {} does not",
+                      where, line.text.size(), position));
     }
   }
   if (EncodedLength(line) >= kCreditsTextBytes) {
@@ -148,14 +148,13 @@ std::expected<void, std::string> ValidateEvent(const CreditsEvent& event,
       return ValidateLine(event.line, where);
     case CreditsEventKind::kHold:
       if (event.illustration >= kCreditsIllustrationCount) {
-        return std::unexpected(
-            std::format("{}: there is no illustration {}", where,
-                        event.illustration + 1));
+        return std::unexpected(std::format("{}: there is no illustration {}",
+                                           where, event.illustration + 1));
       }
       if (event.frames == 0 || event.frames > kMaximumCreditsHoldFrames) {
-        return std::unexpected(std::format(
-            "{}: a hold of {} frames is outside 1 to {}", where, event.frames,
-            kMaximumCreditsHoldFrames));
+        return std::unexpected(
+            std::format("{}: a hold of {} frames is outside 1 to {}", where,
+                        event.frames, kMaximumCreditsHoldFrames));
       }
       return {};
     default:
@@ -193,8 +192,8 @@ Result<CreditsFace> FaceOf(const JsonMembers& members) {
   if (!face) return std::unexpected(face.error());
   if (*face == kFirstFace) return CreditsFace::kFirst;
   if (*face == kSecondFace) return CreditsFace::kSecond;
-  return std::unexpected(std::format("{} must be \"first\" or \"second\"",
-                                     members.Where("face")));
+  return std::unexpected(
+      std::format("{} must be \"first\" or \"second\"", members.Where("face")));
 }
 
 Result<std::vector<std::size_t>> KernOf(const JsonMembers& members) {
@@ -209,9 +208,9 @@ Result<std::vector<std::size_t>> KernOf(const JsonMembers& members) {
     const auto position = JsonWholeNumber(value);
     if (!position || *position < 0 ||
         *position >= static_cast<std::int64_t>(kCreditsTextBytes)) {
-      return std::unexpected(std::format(
-          "{} must hold character positions from 0 to {}", where,
-          kCreditsTextBytes - 1));
+      return std::unexpected(
+          std::format("{} must hold character positions from 0 to {}", where,
+                      kCreditsTextBytes - 1));
     }
     kern.push_back(static_cast<std::size_t>(*position));
   }
@@ -303,9 +302,9 @@ Result<std::array<std::uint16_t, kCreditsIllustrationCount>> HoldFramesOf(
   const auto where = members.Where("hold_frames");
   if (!(*object)->is_object() ||
       (*object)->size() != kCreditsIllustrationCount) {
-    return std::unexpected(std::format(
-        "{} must give each of the {} illustrations a hold time", where,
-        kCreditsIllustrationCount));
+    return std::unexpected(
+        std::format("{} must give each of the {} illustrations a hold time",
+                    where, kCreditsIllustrationCount));
   }
   const JsonMembers holds(**object, where);
   std::array<std::uint16_t, kCreditsIllustrationCount> frames{};
@@ -333,14 +332,15 @@ Json SchemaEvent(std::string_view name, Json properties,
 }
 
 Json IllustrationIdentitySchema() {
-  return {{"type", "string"},
-          {"pattern", "^illustration-(0[1-9]|1[0-6])$"}};
+  return {{"type", "string"}, {"pattern", "^illustration-(0[1-9]|1[0-6])$"}};
 }
 
 Json EventsSchema() {
-  const Json frames = {{"type", "integer"}, {"minimum", 0},
+  const Json frames = {{"type", "integer"},
+                       {"minimum", 0},
                        {"maximum", kMaximumCreditsWaitFrames}};
-  const Json hold = {{"type", "integer"}, {"minimum", 1},
+  const Json hold = {{"type", "integer"},
+                     {"minimum", 1},
                      {"maximum", kMaximumCreditsHoldFrames}};
   Json text = Json::object();
   text["text"] = {{"type", "string"},
@@ -450,7 +450,9 @@ std::expected<void, std::string> ValidateCreditsTimeline(
   for (std::size_t index = 0; index < timeline.events.size(); ++index) {
     const auto where = std::format("credits timeline event {}", index);
     const CreditsEvent& event = timeline.events[index];
-    if (auto valid = ValidateEvent(event, where); !valid) return valid;
+    if (auto valid = ValidateEvent(event, where); !valid) {
+      return valid;
+    }
     const bool last = index + 1 == timeline.events.size();
     if ((event.kind == CreditsEventKind::kEnd) != last) {
       return std::unexpected(std::format(

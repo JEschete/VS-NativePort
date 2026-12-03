@@ -19,7 +19,6 @@
 #include "Content/TimFile.hpp"
 #include "Extract/ConverterBatch.hpp"
 #include "Extract/ImageConversion.hpp"
-#include "Extract/ImageFilesWriter.hpp"
 #include "Extract/TimImage.hpp"
 
 namespace VS::Extract {
@@ -129,22 +128,17 @@ std::expected<ConvertedImage, std::string> ConvertDisTim(
                                               .preview_palette = std::nullopt,
                                               .dependencies = {},
                                               .note = {}}};
-  auto files = EncodeImageFiles(document, identity.stem);
-  if (!files) {
-    return std::unexpected(std::format("{}: {}", source.path, files.error()));
-  }
-  if (auto named = NameImageSidecar(*files, identity.display_name); !named) {
-    return std::unexpected(named.error());
-  }
-  auto decoded = DecodeConvertedFiles(document, identity.stem, *files, source);
-  if (!decoded) return std::unexpected(decoded.error());
-  if (!decoded->provenance.tim) {
+  auto named = EncodeNamedImageFiles(document, identity.stem,
+                                     identity.display_name, source);
+  if (!named) return std::unexpected(named.error());
+  const ImageDocument& decoded = named->decoded;
+  if (!decoded.provenance.tim) {
     return std::unexpected(
         std::format("{}: TIM {}: the converted files lost its TIM origin",
                     source.path, identity.tim));
   }
   auto rebuilt_tim =
-      Content::TimFromImage(decoded->image, *decoded->provenance.tim);
+      Content::TimFromImage(decoded.image, *decoded.provenance.tim);
   auto bytes = rebuilt_tim ? Content::EncodeTim(*rebuilt_tim)
                            : std::unexpected(rebuilt_tim.error());
   if (!bytes) {
@@ -156,7 +150,7 @@ std::expected<ConvertedImage, std::string> ConvertDisTim(
       OutputOf(identity, sha256),
       {.directory = std::string(Content::kResultsImageDirectory),
        .stem = identity.stem},
-      std::move(*files));
+      std::move(named->files));
 }
 
 }  // namespace

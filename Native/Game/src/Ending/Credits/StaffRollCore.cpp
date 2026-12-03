@@ -313,9 +313,8 @@ std::span<const std::uint8_t> TextCharacters(
   const std::size_t available = text.size() - 1;
   if (length > available) {
     VS::Core::LogWarn(
-        "ending",
-        "Credits text of {} characters runs past its line; using {}", length,
-        available);
+        "ending", "Credits text of {} characters runs past its line; using {}",
+        length, available);
     return text.subspan(1, available);
   }
   return text.subspan(1, length);
@@ -1105,8 +1104,7 @@ std::string StaffRollImageRefusal(std::string_view id,
   const std::uint32_t width =
       pixels.width * Content::PixelsPerHalfword(art->depth);
   if (image->depth != art->depth || image->width != width ||
-      image->height != pixels.height ||
-      image->palettes.size() != clut.height ||
+      image->height != pixels.height || image->palettes.size() != clut.height ||
       image->PaletteEntries() != clut.width) {
     return std::format(
         "image {} is {}-bit and {}x{} with {} palettes of {} colors; its VRAM "
@@ -1280,9 +1278,7 @@ void BeginFrame(DisplayHost& host) {
 
 // decomp: ENDING.PRG streamEndingXa (src/ENDING/ENDING.PRG/D4.c:1634; was
 // func_8006B9B4)
-void StartMusic(StaffRollHost& host) {
-  host.StartEndingMusic(kEndingMusic);
-}
+void StartMusic(StaffRollHost& host) { host.StartEndingMusic(kEndingMusic); }
 
 // decomp: ENDING.PRG checkStreamXaEnd (src/ENDING/ENDING.PRG/D4.c:1639; was
 // _checkStreamXaEnd)

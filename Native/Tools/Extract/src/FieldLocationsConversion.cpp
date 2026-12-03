@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <array>
 #include <format>
+#include <functional>
 #include <map>
 #include <optional>
 #include <string>
@@ -35,6 +36,7 @@ std::size_t ColumnOf(const Content::TableSpec& spec, std::string_view name) {
 
 // Each room by its zone id and slot.
 using RoomIds =
+    // NOLINTNEXTLINE(whitespace/indent_namespace): wrapped type alias.
     std::map<std::pair<std::string, std::int64_t>, std::string, std::less<>>;
 
 std::expected<RoomIds, std::string> RoomIdsOf(std::string_view rooms) {
@@ -74,8 +76,7 @@ std::expected<void, std::string> Write(const std::filesystem::path& root,
                                        const FieldLocationsHashes& hashes,
                                        bool preserve) {
   const auto locations = Content::FormatFieldLocations(imported.definitions);
-  const auto schema =
-      Content::FormatTableSchema(Content::FieldLocationsSpec());
+  const auto schema = Content::FormatTableSchema(Content::FieldLocationsSpec());
   const auto provenance =
       FormatFieldLocationsProvenance(imported.original, hashes);
   const auto bytes = [](const std::string& text) {
@@ -254,8 +255,8 @@ std::expected<FieldLocationsSource, std::string> ParseFieldLocationsProvenance(
   auto rooms_hash = members.String("countable_rooms_sha256");
   auto rooms_offset = members.Unsigned("countable_rooms_byte_offset",
                                        kCountableRoomsSourceOffset);
-  if (!source || source->source != Content::kFieldLocationsSource ||
-      !offset || *offset != kFieldLocationsSourceOffset || !rooms_source ||
+  if (!source || source->source != Content::kFieldLocationsSource || !offset ||
+      *offset != kFieldLocationsSourceOffset || !rooms_source ||
       *rooms_source != Content::kCountableRoomsSource || !rooms_hash ||
       !rooms_offset || *rooms_offset != kCountableRoomsSourceOffset) {
     return std::unexpected(
@@ -279,8 +280,8 @@ std::expected<TableConversionReport, std::string> ConvertDiscFieldLocations(
       StartBatch(start->previous, Content::kFieldLocationsConverter.name,
                  Content::kFieldLocationsConverter.version, force);
   const auto raw = [&](std::string_view path) {
-    const auto entry =
-        std::ranges::find(start->entries, path, &Content::DataStore::Entry::path);
+    const auto entry = std::ranges::find(start->entries, path,
+                                         &Content::DataStore::Entry::path);
     return entry == start->entries.end() ? std::optional<bool>{}
                                          : entry->form == "raw";
   };
@@ -323,11 +324,11 @@ std::expected<TableConversionReport, std::string> ConvertDiscFieldLocations(
   if (batch.reuse && MatchingOutput(start->previous, root, output) != nullptr) {
     return TableConversionReport{.unchanged = 1};
   }
-  const auto zones = ReadText(
-      root, Content::ZoneTablePath(Content::ZoneTable::kZones));
+  const auto zones =
+      ReadText(root, Content::ZoneTablePath(Content::ZoneTable::kZones));
   if (!zones) return std::unexpected(zones.error());
-  const auto rooms = ReadText(
-      root, Content::ZoneTablePath(Content::ZoneTable::kRooms));
+  const auto rooms =
+      ReadText(root, Content::ZoneTablePath(Content::ZoneTable::kRooms));
   if (!rooms) return std::unexpected(rooms.error());
   const auto location_bytes =
       std::span(locations->bytes)

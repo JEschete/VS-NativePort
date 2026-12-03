@@ -249,8 +249,7 @@ std::uint32_t AwardTitles(
     const ScoreRecord& record, std::uint16_t clear_count,
     const TitleConditions& conditions,
     const Content::CountableRooms& countable_rooms) noexcept {
-  std::uint32_t titles = record.titles |
-                         RecordTitles(record, countable_rooms) |
+  std::uint32_t titles = record.titles | RecordTitles(record, countable_rooms) |
                          ConditionTitles(conditions);
   if (clear_count != 0) {
     titles |= Bit(kClearedTitle);

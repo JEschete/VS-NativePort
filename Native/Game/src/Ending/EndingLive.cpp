@@ -513,9 +513,9 @@ std::expected<ResultsTables, std::string> LiveResultsTables() {
   }
   const auto* locations = VS::Field::LiveFieldLocations();
   if (locations == nullptr) {
-    return std::unexpected(std::string(
-        "no field locations catalog is loaded (run VS.Extract "
-        "field-locations <datadir>)"));
+    return std::unexpected(
+        std::string("no field locations catalog is loaded (run VS.Extract "
+                    "field-locations <datadir>)"));
   }
   return ResultsTablesFrom(*catalog, locations->Countable());
 }

@@ -887,6 +887,29 @@ int LoadRank(FakeResultsHost& host, const Ending::ResultsTables& tables,
   }
   return steps;
 }
+
+// The screen tables of the store's results catalog and field locations.
+Ending::ResultsTables StoreResultsTables(const VS::Content::DataStore& store) {
+  const auto* catalog = store.EndingResults();
+  REQUIRE(catalog != nullptr);
+  const auto* locations = store.FieldLocations();
+  REQUIRE(locations != nullptr);
+  return Ending::ResultsTablesFrom(*catalog, locations->Countable());
+}
+
+// Loading `rank` uploads the disc build's atlas and rank screen words.
+void CheckExtractedRankUpload(FakeResultsHost& host,
+                              const Ending::ResultsTables& tables,
+                              const std::filesystem::path& root,
+                              std::uint32_t rank) {
+  INFO(rank);
+  std::vector<Render::ScreenRect> areas = AtlasAreas();
+  areas.push_back({0, 0x100, 320, 224});
+  CHECK(LoadRank(host, tables, rank) == 5);
+  CHECK(host.loaded_areas == areas);
+  CHECK(host.loaded_pixels == DiscUploads(root, rank));
+  CHECK_FALSE(host.HoldsImages());
+}
 }  // namespace
 
 TEST_CASE("LoadClearResultsStep uploads the extracted results images",
@@ -897,25 +920,14 @@ TEST_CASE("LoadClearResultsStep uploads the extracted results images",
   }
   const auto* store = VS::Content::DataStore::Get();
   REQUIRE(store != nullptr);
-  const auto* catalog = store->EndingResults();
-  REQUIRE(catalog != nullptr);
-  const auto* locations = store->FieldLocations();
-  REQUIRE(locations != nullptr);
-  const auto tables =
-      Ending::ResultsTablesFrom(*catalog, locations->Countable());
+  const auto tables = StoreResultsTables(*store);
   REQUIRE(tables.ranks.size() == VS::Content::kResultsRankScreenCount);
   const ChannelWarnings warnings("ending");
   FakeResultsHost host;
   StoreExtractedResultsImages(host, *store);
-  std::vector<Render::ScreenRect> areas = AtlasAreas();
-  areas.push_back({0, 0x100, 320, 224});
   for (std::uint32_t rank = 0; rank < VS::Content::kResultsRankScreenCount;
        ++rank) {
-    INFO(rank);
-    CHECK(LoadRank(host, tables, rank) == 5);
-    CHECK(host.loaded_areas == areas);
-    CHECK(host.loaded_pixels == DiscUploads(store->Root(), rank));
-    CHECK_FALSE(host.HoldsImages());
+    CheckExtractedRankUpload(host, tables, store->Root(), rank);
   }
   CHECK(warnings.messages.empty());
 }
@@ -1189,12 +1201,10 @@ TEST_CASE(
         std::vector<std::string>{"Rank 16 title refused: there are 16 ranks"});
 }
 
-TEST_CASE(
-    "Authored results tables rank past sixteen ranks with longer titles and "
-    "shared screens",
-    "[ending][ending-results-credits][ending-results-catalog]") {
-  // Sixteen ranks that need every ranked title, a four-word rank that needs
-  // one and shows the fallback's rank screen, then the fallback.
+namespace {
+// Sixteen ranks that need every ranked title, a four-word rank that needs one
+// and shows the fallback's rank screen, then the fallback.
+VS::Content::EndingResultsCatalog AuthoredResults() {
   auto authored = VS::test_support::SampleEndingResults();
   auto fallback = authored.ranks.back();
   fallback.check_order = 200;
@@ -1216,18 +1226,50 @@ TEST_CASE(
                             .background = fallback.background,
                             .words = {grand, grand + 1, grand + 2, grand}});
   authored.ranks.push_back(fallback);
+  return authored;
+}
+
+// AuthoredResults() formatted as its four tables and parsed back.
+VS::Content::EndingResultsCatalog ParsedAuthoredResults() {
+  const auto authored = AuthoredResults();
   const std::string regions = VS::Content::FormatResultsRegions(authored);
   const std::string ranks = VS::Content::FormatRiskbreakerRanks(authored);
   const std::string words = VS::Content::FormatRiskbreakerRankWords(authored);
   const std::string colors = VS::Content::FormatResultsColors(authored);
-  const auto parsed = VS::Content::ParseEndingResultsCatalog(
+  auto parsed = VS::Content::ParseEndingResultsCatalog(
       {.regions = regions, .ranks = ranks, .words = words, .colors = colors});
   REQUIRE(parsed);
-  if (!parsed) return;
-  CHECK(*parsed == authored);
+  if (!parsed) return {};
+  return std::move(*parsed);
+}
 
-  const auto tables = Ending::ResultsTablesFrom(*parsed, {});
+// The screen tables of the parsed authored catalog: eighteen ranks.
+Ending::ResultsTables AuthoredTables() {
+  auto tables = Ending::ResultsTablesFrom(ParsedAuthoredResults(), {});
   REQUIRE(tables.ranks.size() == 18);
+  return tables;
+}
+}  // namespace
+
+TEST_CASE(
+    "Authored results tables rank past sixteen ranks with longer titles and "
+    "shared screens",
+    "[ending][ending-results-credits][ending-results-catalog]") {
+  CHECK(ParsedAuthoredResults() == AuthoredResults());
+  const auto tables = AuthoredTables();
+  FakeResultsHost host;
+  for (const std::uint32_t rank : {16U, 17U}) {
+    Ending::ResultsState load{.load_phase = 2};
+    CHECK_FALSE(
+        Ending::LoadClearResultsStep(load, {.rank = rank}, tables, host));
+  }
+  CHECK(host.loads ==
+        std::vector<std::string>{RankScreenId(15), RankScreenId(15)});
+}
+
+TEST_CASE("Authored results tables rank a clear by its ranked titles only",
+          "[ending][ending-results-credits][ending-results-catalog]") {
+  const auto tables = AuthoredTables();
   Ending::ScoreRecord score;
   Ending::ResultsState state;
   score.titles = 0x8000U;
@@ -1240,15 +1282,12 @@ TEST_CASE(
   score.titles = 0x10000U;
   Ending::DetermineRiskbreakerRank(state, score, tables);
   CHECK(state.rank == 17);
+}
 
+TEST_CASE("Authored results tables centre a four-word rank title",
+          "[ending][ending-results-credits][ending-results-catalog]") {
+  const auto tables = AuthoredTables();
   FakeResultsHost host;
-  for (const std::uint32_t rank : {16U, 17U}) {
-    Ending::ResultsState load{.load_phase = 2};
-    CHECK_FALSE(
-        Ending::LoadClearResultsStep(load, {.rank = rank}, tables, host));
-  }
-  CHECK(host.loads ==
-        std::vector<std::string>{RankScreenId(15), RankScreenId(15)});
   const Ending::ResultsState shown{.rank = 16};
   Ending::DrawRiskbreakerRank({0xA0, 0x9A}, 64, shown, tables, host);
   // Widths 40, 48, 36 and 40 make 164, so the title starts 82 left of 0xA0.

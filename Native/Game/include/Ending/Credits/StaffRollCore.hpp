@@ -36,7 +36,9 @@ inline constexpr int kFrameOrderingSlot = 0x7FF;
 // The staff roll's music: the converted ENDING.XA track, started at full disc
 // volume (the original request's 0x7FFF word).
 inline constexpr Audio::XaStreamRequest kEndingMusic{
-    .stream = "audio.xa.ending", .volume = Audio::kMaximumXaVolume};
+    .stream = "audio.xa.ending",
+    .volume = Audio::kMaximumXaVolume,
+};
 
 enum class ElementKind : std::uint8_t {
   kNone,
@@ -78,7 +80,6 @@ struct IllustrationState {
   std::uint16_t palette_y = 0;
   std::array<std::uint16_t, kIllustrationCount> hold_frames{};
 };
-
 
 struct State {
   std::array<Element, kElementCount> elements{};

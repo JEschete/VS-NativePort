@@ -38,7 +38,6 @@ std::uint8_t VS::Title::isSaving;
 // decomp: _memoryCardMessage (_memoryCardMessage@src/TITLE/TITLE.PRG/22C.c)
 char* VS::Title::memoryCardMessage;
 
-
 // decomp: _selectCursorColor (_selectCursorColor@src/TITLE/TITLE.PRG/22C.c)
 std::uint8_t VS::Title::selectionCursorColor;
 

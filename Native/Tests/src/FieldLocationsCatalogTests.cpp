@@ -3,8 +3,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
-#include <fstream>
-#include <iterator>
 #include <span>
 #include <string>
 #include <string_view>
@@ -28,6 +26,8 @@
 namespace {
 namespace content = VS::Content;
 namespace extract = VS::Extract;
+using VS::test_support::ReadTestFile;
+using VS::test_support::ReplacedOnce;
 namespace support = VS::test_support;
 
 constexpr std::uint8_t kDebugZone = 0;
@@ -38,20 +38,6 @@ constexpr std::size_t kOriginalLocations = 421;
 constexpr std::size_t kOriginalUnresolved = 91;
 constexpr std::uint32_t kOriginalCountable = 361;
 constexpr std::uint32_t kOriginalHalfVisited = 180;
-
-std::string ReadText(const std::filesystem::path& file) {
-  std::ifstream stream(file, std::ios::binary);
-  REQUIRE(stream.good());
-  return {std::istreambuf_iterator<char>(stream), {}};
-}
-
-std::string Replaced(std::string text, std::string_view from,
-                     std::string_view to) {
-  const auto at = text.find(from);
-  REQUIRE(at != std::string::npos);
-  text.replace(at, from.size(), to);
-  return text;
-}
 
 // The zone tables of the sample locations: zone 9 slots 0 and 1, zone 12 slot
 // 0.
@@ -87,8 +73,7 @@ std::string Refusal(const support::FieldLocationTables& tables) {
   return parsed ? std::string{} : parsed.error();
 }
 
-std::string Padded(std::size_t offset,
-                   const std::vector<std::byte>& records) {
+std::string Padded(std::size_t offset, const std::vector<std::byte>& records) {
   std::string bytes(offset, '\0');
   for (const auto byte : records) bytes += static_cast<char>(byte);
   return bytes;
@@ -101,9 +86,8 @@ void Source(const support::ScratchDataRoot& root, std::string_view prefix) {
   const auto locations =
       Padded(extract::kFieldLocationsSourceOffset,
              extract::ReconstructFieldLocationsSource(source));
-  const auto rooms =
-      Padded(extract::kCountableRoomsSourceOffset,
-             extract::ReconstructCountableRoomsSource(source));
+  const auto rooms = Padded(extract::kCountableRoomsSourceOffset,
+                            extract::ReconstructCountableRoomsSource(source));
   root.Write(base + "/disc/SLUS_010.40", locations);
   root.Write(base + "/disc/BATTLE/BATTLE.PRG", rooms);
   root.Write(base + "/files.tsv",
@@ -128,10 +112,72 @@ std::vector<std::byte> ConfiguredBytes(std::string_view path,
   const auto section = std::span(*bytes).subspan(offset, size);
   return {section.begin(), section.end()};
 }
+
+// The configured disc's location table and countable-room mask; either is
+// empty when the disc is not extracted.
+struct ConfiguredSources {
+  std::vector<std::byte> locations;
+  std::vector<std::byte> rooms;
+
+  [[nodiscard]] bool Available() const {
+    return !locations.empty() && !rooms.empty();
+  }
+};
+
+ConfiguredSources ConfiguredFieldSources() {
+  return {.locations = ConfiguredBytes(content::kFieldLocationsSource,
+                                       extract::kFieldLocationsSourceOffset,
+                                       extract::kFieldLocationsSourceBytes),
+          .rooms = ConfiguredBytes(content::kCountableRoomsSource,
+                                   extract::kCountableRoomsSourceOffset,
+                                   extract::kCountableRoomsSourceBytes)};
+}
+
+// The configured sources decoded against the configured zone tables.
+std::expected<extract::ImportedFieldLocations, std::string> ConfiguredImport(
+    const ConfiguredSources& sources) {
+  const auto zones = ReadTestFile(
+      ConfiguredData() / content::ZoneTablePath(content::ZoneTable::kZones));
+  const auto zone_rooms = ReadTestFile(
+      ConfiguredData() / content::ZoneTablePath(content::ZoneTable::kRooms));
+  return extract::DecodeFieldLocations(sources.locations, sources.rooms, zones,
+                                       zone_rooms);
+}
+
+constexpr auto kLocations = &support::FieldLocationTables::locations;
+
+// The error the sample tables give after replacing `from` with `to` once in
+// `table`.
+std::string EditedRefusal(std::string support::FieldLocationTables::* table,
+                          std::string_view from, std::string_view to) {
+  auto tables = SampleTables();
+  tables.*table = ReplacedOnce(tables.*table, from, to);
+  return Refusal(tables);
+}
+
+// The sample tables with zone 12's id renamed to one without a zone number.
+support::FieldLocationTables UnnumberedTables() {
+  constexpr std::string_view kNumbered = "zone.map.zone012";
+  auto tables = SampleTables();
+  for (auto* text : {&tables.locations, &tables.zones, &tables.rooms}) {
+    std::string& table = *text;
+    for (auto at = table.find(kNumbered); at != std::string::npos;
+         at = table.find(kNumbered)) {
+      table.replace(at, kNumbered.size(), "zone.map.cellar");
+    }
+  }
+  return tables;
+}
+
+// The converter's data root over the sample disc files.
+std::filesystem::path SourceData(const support::ScratchDataRoot& root) {
+  Source(root, "source");
+  return root.Root() / "source";
+}
 }  // namespace
 
 TEST_CASE(
-    "Field locations source reloads offline and keeps unreachable pairs",
+    "Field locations source rebuilds byte for byte and refuses short reads",
     "[field-locations]") {
   const auto source = Original();
   const auto locations = extract::ReconstructFieldLocationsSource(source);
@@ -143,6 +189,13 @@ TEST_CASE(
       std::span(locations).first(locations.size() - 1), rooms));
   CHECK_FALSE(extract::DecodeFieldLocationsSource(
       locations, std::span(rooms).first(rooms.size() - 1)));
+}
+
+TEST_CASE("Field locations source reloads offline and keeps unreachable pairs",
+          "[field-locations]") {
+  const auto source = Original();
+  const auto locations = extract::ReconstructFieldLocationsSource(source);
+  const auto rooms = extract::ReconstructCountableRoomsSource(source);
   // The provenance keeps every pair, the unreachable ones included, and every
   // mask word.
   const auto text = extract::FormatFieldLocationsProvenance(
@@ -155,11 +208,15 @@ TEST_CASE(
   CHECK(*restored == source);
   CHECK(extract::ReconstructFieldLocationsSource(*restored) == locations);
   CHECK(extract::ReconstructCountableRoomsSource(*restored) == rooms);
-  const auto moved = Replaced(text, "\"byte_offset\": 260300",
-                              "\"byte_offset\": 260302");
+  const auto moved =
+      ReplacedOnce(text, "\"byte_offset\": 260300", "\"byte_offset\": 260302");
   CHECK_FALSE(
       extract::ParseFieldLocationsProvenance(std::as_bytes(std::span(moved))));
+}
 
+TEST_CASE("Field locations import leaves unreachable pairs unresolved",
+          "[field-locations]") {
+  const auto source = Original();
   const auto imported = Import(source);
   REQUIRE(imported);
   if (!imported) return;
@@ -198,19 +255,35 @@ TEST_CASE("Field locations import names each room and its table reads back",
   REQUIRE(third != nullptr);
   CHECK((third->zone_number == 12 && !third->counted));
   CHECK(catalog.Find(3) == nullptr);
+}
+
+TEST_CASE("Field locations catalog finds rooms and its countable set",
+          "[field-locations][content-tables]") {
+  const auto imported = Import(Original());
+  REQUIRE(imported);
+  if (!imported) return;
+  const auto& catalog = imported->definitions;
   CHECK(catalog.LocationOf(9, 1) == 1);
   CHECK_FALSE(catalog.LocationOf(kDebugZone, kTruncatedSlot));
   const auto countable = catalog.Countable();
   CHECK(countable.total == 2);
   CHECK(countable.bits[0] == kCountedWord);
+}
 
+TEST_CASE("Field locations table text formats each row and parses back",
+          "[field-locations][content-tables]") {
+  const auto imported = Import(Original());
+  REQUIRE(imported);
+  if (!imported) return;
+  const auto& catalog = imported->definitions;
   const auto text = content::FormatFieldLocations(catalog);
   CHECK(text.starts_with(
       "id,display_name,location,zone,room,map_completion\n"
       "location.test.zone009-slot000,Location 0 (zone 9 room 0),0,"
       "zone.map.zone009,room.test.zone009-slot000,counted\n"));
-  CHECK(text.contains(",2,zone.map.zone012,room.test.zone012-slot000,"
-                      "not-counted\n"));
+  CHECK(
+      text.contains(",2,zone.map.zone012,room.test.zone012-slot000,"
+                    "not-counted\n"));
   const auto tables = SampleTables();
   CHECK(text == tables.locations);
   const auto parsed = content::ParseFieldLocationCatalog(tables.Texts());
@@ -220,7 +293,7 @@ TEST_CASE("Field locations import names each room and its table reads back",
 
 TEST_CASE("Committed field locations schema matches the authoring contract",
           "[field-locations][content-tables]") {
-  auto schema = ReadText(
+  auto schema = ReadTestFile(
       "Native\\Content\\schemas\\catalogs\\world\\field-locations.schema.json");
   std::erase(schema, '\r');
   CHECK(schema == content::FormatTableSchema(content::FieldLocationsSpec()));
@@ -228,47 +301,82 @@ TEST_CASE("Committed field locations schema matches the authoring contract",
 
 TEST_CASE("Field locations tables refuse rows the field cannot reach",
           "[field-locations]") {
-  const auto valid = SampleTables();
-  CHECK(Refusal(valid).empty());
-  const auto edited = [&valid](std::string support::FieldLocationTables::* table,
-                               std::string_view from, std::string_view to) {
-    auto tables = valid;
-    tables.*table = Replaced(tables.*table, from, to);
-    return Refusal(tables);
-  };
-  constexpr auto kLocations = &support::FieldLocationTables::locations;
-  CHECK(edited(kLocations, "\nlocation.test.zone009-slot001,",
-               "\nlocation.test.zone009-slot000,")
+  CHECK(Refusal(SampleTables()).empty());
+  CHECK(EditedRefusal(kLocations, "\nlocation.test.zone009-slot001,",
+                      "\nlocation.test.zone009-slot000,")
             .contains("repeats the key (id=location.test.zone009-slot000)"));
-  CHECK(edited(kLocations, ",1,zone.map.zone009,", ",0,zone.map.zone009,")
-            .contains("0 repeats the location of line 2"));
-  CHECK_FALSE(
-      edited(kLocations, ",2,zone.map.zone012,", ",512,zone.map.zone012,")
-          .empty());
-  CHECK(edited(kLocations, ",zone.map.zone012,room",
-               ",zone.map.zone013,room")
+  CHECK(
+      EditedRefusal(kLocations, ",1,zone.map.zone009,", ",0,zone.map.zone009,")
+          .contains("0 repeats the location of line 2"));
+  CHECK_FALSE(EditedRefusal(kLocations, ",2,zone.map.zone012,",
+                            ",512,zone.map.zone012,")
+                  .empty());
+}
+
+TEST_CASE("Field locations tables refuse unknown zones and misplaced rooms",
+          "[field-locations]") {
+  CHECK(EditedRefusal(kLocations, ",zone.map.zone012,room",
+                      ",zone.map.zone013,room")
             .contains("'zone.map.zone013' names no row of zones"));
-  CHECK(edited(kLocations, ",zone.map.zone009,room.test.zone009-slot001",
-               ",zone.map.zone012,room.test.zone009-slot001")
+  CHECK(EditedRefusal(kLocations, ",zone.map.zone009,room.test.zone009-slot001",
+                      ",zone.map.zone012,room.test.zone009-slot001")
             .contains("room.test.zone009-slot001 is not in zone.map.zone012's "
                       "room table (zone-rooms)"));
-  CHECK(edited(kLocations, ",room.test.zone009-slot001,",
-               ",room.test.zone009-slot000,")
+  CHECK(EditedRefusal(kLocations, ",room.test.zone009-slot001,",
+                      ",room.test.zone009-slot000,")
             .contains("room.test.zone009-slot000 is already the room of line "
                       "2"));
-  CHECK_FALSE(edited(kLocations, ",not-counted\n", ",sometimes\n").empty());
+  CHECK_FALSE(
+      EditedRefusal(kLocations, ",not-counted\n", ",sometimes\n").empty());
+}
+
+TEST_CASE("Field locations tables refuse a zone id without a zone number",
+          "[field-locations]") {
   // A zone id must carry the zone number the save and the room loader keep.
-  auto unnumbered = valid;
-  for (auto* text : {&unnumbered.locations, &unnumbered.zones,
-                     &unnumbered.rooms}) {
-    std::string& table = *text;
-    for (auto at = table.find("zone.map.zone012"); at != std::string::npos;
-         at = table.find("zone.map.zone012")) {
-      table.replace(at, std::string_view("zone.map.zone012").size(),
-                    "zone.map.cellar");
-    }
-  }
-  CHECK(Refusal(unnumbered).contains("zone.map.cellar has no zone number"));
+  CHECK(Refusal(UnnumberedTables())
+            .contains("zone.map.cellar has no zone number"));
+}
+
+TEST_CASE(
+    "Field locations converter writes the table, its import and a loadable "
+    "catalog",
+    "[field-locations]") {
+  support::ScratchDataRoot root("test-field-locations-convert");
+  const auto data = SourceData(root);
+  const auto first = extract::ConvertDiscFieldLocations(data, false);
+  REQUIRE(first);
+  if (first) CHECK(first->converted == 1);
+  CHECK(ReadTestFile(data / content::kFieldLocationsPath) ==
+        SampleTables().locations);
+  CHECK(std::filesystem::is_regular_file(data /
+                                         extract::kFieldLocationsImportPath));
+  REQUIRE(content::DataStore::Open(data));
+  const auto* store = content::DataStore::Get();
+  REQUIRE(store != nullptr);
+  const auto* catalog = store->FieldLocations();
+  REQUIRE(catalog != nullptr);
+  CHECK(catalog->Countable().total == 2);
+}
+
+TEST_CASE(
+    "Field locations converter rerun keeps the table and restores a removed "
+    "schema",
+    "[field-locations]") {
+  support::ScratchDataRoot root("test-field-locations-convert");
+  const auto data = SourceData(root);
+  REQUIRE(extract::ConvertDiscFieldLocations(data, false));
+  const auto csv = data / content::kFieldLocationsPath;
+  const auto schema = data / "catalogs/world/field-locations.schema.json";
+  const auto text = ReadTestFile(csv);
+  const auto stamp = std::filesystem::last_write_time(csv);
+  std::filesystem::remove(schema);
+  REQUIRE(extract::ConvertDiscFieldLocations(data, false));
+  CHECK(ReadTestFile(csv) == text);
+  CHECK(std::filesystem::last_write_time(csv) == stamp);
+  CHECK(std::filesystem::is_regular_file(schema));
+  const auto repeat = extract::ConvertDiscFieldLocations(data, false);
+  REQUIRE(repeat);
+  if (repeat) CHECK(repeat->unchanged == 1);
 }
 
 TEST_CASE(
@@ -276,46 +384,27 @@ TEST_CASE(
     "a second run",
     "[field-locations]") {
   support::ScratchDataRoot root("test-field-locations-convert");
-  Source(root, "source");
-  const auto data = root.Root() / "source";
-  const auto first = extract::ConvertDiscFieldLocations(data, false);
-  REQUIRE(first);
-  if (first) CHECK(first->converted == 1);
-  const auto csv = data / content::kFieldLocationsPath;
-  const auto schema = data / "catalogs/world/field-locations.schema.json";
-  const auto text = ReadText(csv);
-  CHECK(text == SampleTables().locations);
-  CHECK(std::filesystem::is_regular_file(data /
-                                         extract::kFieldLocationsImportPath));
-  const auto stamp = std::filesystem::last_write_time(csv);
-  std::filesystem::remove(schema);
+  const auto data = SourceData(root);
   REQUIRE(extract::ConvertDiscFieldLocations(data, false));
-  CHECK(ReadText(csv) == text);
-  CHECK(std::filesystem::last_write_time(csv) == stamp);
-  CHECK(std::filesystem::is_regular_file(schema));
-  const auto repeat = extract::ConvertDiscFieldLocations(data, false);
-  REQUIRE(repeat);
-  if (repeat) CHECK(repeat->unchanged == 1);
-  REQUIRE(content::DataStore::Open(data));
-  const auto* store = content::DataStore::Get();
-  REQUIRE(store != nullptr);
-  const auto* catalog = store->FieldLocations();
-  REQUIRE(catalog != nullptr);
-  CHECK(catalog->Countable().total == 2);
-
+  const auto csv = data / content::kFieldLocationsPath;
   // An authored edit survives a rerun and reaches the loaded catalog.
-  const auto authored = Replaced(text, "room.test.zone009-slot001,counted",
-                                 "room.test.zone009-slot001,not-counted");
+  const auto authored =
+      ReplacedOnce(ReadTestFile(csv), "room.test.zone009-slot001,counted",
+                   "room.test.zone009-slot001,not-counted");
   root.Write("source/" + std::string(content::kFieldLocationsPath), authored);
   REQUIRE(extract::ConvertDiscFieldLocations(data, false));
-  CHECK(ReadText(csv) == authored);
+  CHECK(ReadTestFile(csv) == authored);
   REQUIRE(content::DataStore::Open(data));
   const auto* reopened = content::DataStore::Get();
   REQUIRE(reopened != nullptr);
   const auto* edited = reopened->FieldLocations();
   REQUIRE(edited != nullptr);
   CHECK(edited->Countable().total == 1);
+}
 
+TEST_CASE("Field locations converter refuses a table it does not own",
+          "[field-locations]") {
+  support::ScratchDataRoot root("test-field-locations-convert");
   Source(root, "foreign");
   root.Write("foreign/" + std::string(content::kFieldLocationsPath),
              "not owned");
@@ -332,12 +421,12 @@ TEST_CASE(
   const auto data = root.Root() / "source";
   REQUIRE(extract::ConvertDiscFieldLocations(data, false));
   const auto csv = data / content::kFieldLocationsPath;
-  const auto original = ReadText(csv);
-  auto source = ReadText(data / "disc/SLUS_010.40");
+  const auto original = ReadTestFile(csv);
+  auto source = ReadTestFile(data / "disc/SLUS_010.40");
   source.front() = 'x';
   root.Write("source/disc/SLUS_010.40", source);
   CHECK_FALSE(extract::ConvertDiscFieldLocations(data, false));
-  CHECK(ReadText(csv) == original);
+  CHECK(ReadTestFile(csv) == original);
 }
 
 TEST_CASE(
@@ -361,6 +450,14 @@ TEST_CASE(
   CHECK(VS::Field::LiveMapCompletionPercent() == 50);
   CHECK(VS::Game::Save::FileMapCompletion(
             visits, VS::Field::LiveCountableRooms()) == 50);
+  VS::State::roomVisitProgress = saved;
+}
+
+TEST_CASE("Map completion mirrors location 55 and counts nothing as zero",
+          "[field-locations][field][save]") {
+  const support::FieldLocationsRoot locations;
+  VS::State::RoomVisitFlags visits{};
+  visits.room_flags[0] = 0x3;
   // The save mirrors location 55 into 54 before counting.
   const std::array<support::SampleFieldLocation, 2> mirrored{{
       {.location = 54, .zone = 9, .slot = 0, .counted = true},
@@ -378,58 +475,81 @@ TEST_CASE(
   CHECK(VS::Field::LiveCountableRooms().total == 0);
   CHECK(VS::Game::Save::FileMapCompletion(
             visits, VS::Field::LiveCountableRooms()) == 0);
-  VS::State::roomVisitProgress = saved;
+}
+
+TEST_CASE(
+    "Field locations configured disc rebuilds byte for byte with the original "
+    "counts",
+    "[field-locations][content-tables][extract]") {
+  const auto sources = ConfiguredFieldSources();
+  if (!sources.Available()) {
+    SKIP("configured extracted SLUS_010.40 or BATTLE.PRG is unavailable");
+  }
+  const auto imported = ConfiguredImport(sources);
+  REQUIRE(imported);
+  if (!imported) return;
+  const auto& original = imported->original;
+  CHECK(std::ranges::equal(extract::ReconstructFieldLocationsSource(original),
+                           sources.locations));
+  CHECK(std::ranges::equal(extract::ReconstructCountableRoomsSource(original),
+                           sources.rooms));
+  CHECK(imported->definitions.locations.size() == kOriginalLocations);
+  CHECK(imported->unresolved.size() == kOriginalUnresolved);
+}
+
+TEST_CASE(
+    "Field locations configured countable set keeps the original percentages",
+    "[field-locations][content-tables][extract]") {
+  const auto sources = ConfiguredFieldSources();
+  if (!sources.Available()) {
+    SKIP("configured extracted SLUS_010.40 or BATTLE.PRG is unavailable");
+  }
+  const auto imported = ConfiguredImport(sources);
+  REQUIRE(imported);
+  if (!imported) return;
+  const auto countable = imported->definitions.Countable();
+  CHECK(countable.total == kOriginalCountable);
+  CHECK(countable.bits == imported->original.countable_room_words);
+  CHECK(countable.Percent(kOriginalHalfVisited) == 49);
+  CHECK(countable.Percent(kOriginalCountable) == 100);
+  CHECK(countable.Complete(kOriginalCountable));
+  CHECK_FALSE(countable.Complete(kOriginalCountable - 1));
 }
 
 TEST_CASE(
     "Field locations configured disc and persisted provenance reload the "
     "original tables exactly",
     "[field-locations][content-tables][extract]") {
-  const auto locations = ConfiguredBytes(
-      content::kFieldLocationsSource, extract::kFieldLocationsSourceOffset,
-      extract::kFieldLocationsSourceBytes);
-  const auto rooms = ConfiguredBytes(content::kCountableRoomsSource,
-                                     extract::kCountableRoomsSourceOffset,
-                                     extract::kCountableRoomsSourceBytes);
-  if (locations.empty() || rooms.empty()) {
+  const auto sources = ConfiguredFieldSources();
+  if (!sources.Available()) {
     SKIP("configured extracted SLUS_010.40 or BATTLE.PRG is unavailable");
   }
-  const auto zones = ReadText(
-      ConfiguredData() / content::ZoneTablePath(content::ZoneTable::kZones));
-  const auto zone_rooms = ReadText(
-      ConfiguredData() / content::ZoneTablePath(content::ZoneTable::kRooms));
-  const auto imported =
-      extract::DecodeFieldLocations(locations, rooms, zones, zone_rooms);
+  const auto imported = ConfiguredImport(sources);
   REQUIRE(imported);
   if (!imported) return;
-  const auto& original = imported->original;
-  CHECK(std::ranges::equal(
-      extract::ReconstructFieldLocationsSource(original), locations));
-  CHECK(std::ranges::equal(extract::ReconstructCountableRoomsSource(original),
-                           rooms));
-  const auto& catalog = imported->definitions;
-  CHECK(catalog.locations.size() == kOriginalLocations);
-  CHECK(imported->unresolved.size() == kOriginalUnresolved);
-  const auto countable = catalog.Countable();
-  CHECK(countable.total == kOriginalCountable);
-  CHECK(countable.bits == original.countable_room_words);
-  CHECK(countable.Percent(kOriginalHalfVisited) == 49);
-  CHECK(countable.Percent(kOriginalCountable) == 100);
-  CHECK(countable.Complete(kOriginalCountable));
-  CHECK_FALSE(countable.Complete(kOriginalCountable - 1));
-
   const auto provenance = extract::ReadFileBytes(
       ConfiguredData() / extract::kFieldLocationsImportPath);
   REQUIRE(provenance);
   if (!provenance) return;
   const auto restored = extract::ParseFieldLocationsProvenance(*provenance);
   REQUIRE(restored);
-  if (restored) CHECK(*restored == original);
+  if (restored) CHECK(*restored == imported->original);
+}
+
+TEST_CASE("Field locations configured data store publishes the original tables",
+          "[field-locations][content-tables][extract]") {
+  const auto sources = ConfiguredFieldSources();
+  if (!sources.Available()) {
+    SKIP("configured extracted SLUS_010.40 or BATTLE.PRG is unavailable");
+  }
+  const auto imported = ConfiguredImport(sources);
+  REQUIRE(imported);
+  if (!imported) return;
   content::DataStore::ScopedOverride restore;
   REQUIRE(content::DataStore::OpenShared(ConfiguredData()));
   const auto* store = content::DataStore::Get();
   REQUIRE(store != nullptr);
   const auto* loaded = store->FieldLocations();
   REQUIRE(loaded != nullptr);
-  CHECK(*loaded == catalog);
+  CHECK(*loaded == imported->definitions);
 }

@@ -93,6 +93,15 @@ std::string ImportRefusal(const extract::EndingResultsSource& source) {
   return imported ? std::string{} : imported.error();
 }
 
+// The catalog DecodeEndingResults imports from Original().
+content::EndingResultsCatalog ImportedOriginal() {
+  auto imported = extract::DecodeEndingResults(
+      extract::ReconstructEndingResultsSource(Original()));
+  REQUIRE(imported);
+  if (!imported) return {};
+  return std::move(imported->definitions);
+}
+
 struct CatalogTexts {
   std::string regions;
   std::string ranks;
@@ -123,6 +132,14 @@ std::string Replaced(std::string text, std::string_view from,
   return text;
 }
 
+// The error the sample tables give once `from` in `table` reads `to`.
+std::string SampleRefusal(std::string CatalogTexts::* table,
+                          std::string_view from, std::string_view to) {
+  CatalogTexts edited(VS::test_support::SampleEndingResults());
+  edited.*table = Replaced(edited.*table, from, to);
+  return edited.Refusal();
+}
+
 void Source(VS::test_support::ScratchDataRoot& root, std::string_view prefix) {
   const auto records = extract::ReconstructEndingResultsSource(Original());
   std::string bytes(extract::kEndingResultsSourceOffset, '\0');
@@ -131,6 +148,14 @@ void Source(VS::test_support::ScratchDataRoot& root, std::string_view prefix) {
   root.Write(std::string(prefix) + "/files.tsv",
              "lba\tsize\tform\tpath\n24\t" + std::to_string(bytes.size()) +
                  "\traw\tENDING/ENDING.PRG\n");
+}
+
+// Writes the original source under `root`/source and converts it once.
+std::filesystem::path ConvertedSource(VS::test_support::ScratchDataRoot& root) {
+  Source(root, "source");
+  auto data = root.Root() / "source";
+  REQUIRE(extract::ConvertDiscEndingResults(data, false));
+  return data;
 }
 
 std::filesystem::path ConfiguredData() { return {"Native\\data"}; }
@@ -177,6 +202,53 @@ RegionFields FieldsOf(const extract::EndingResultsSourceRegion& region) {
       region.u,   region.v, region.width, region.height, region.texture_page,
       region.clut};
 }
+
+// The screen tables of the sample catalog over rooms 0 and 1.
+ending::ResultsTables SampleTables() {
+  return ending::ResultsTablesFrom(VS::test_support::SampleEndingResults(),
+                                   VS::test_support::CountableFromBits({0x3}));
+}
+
+// The configured ENDING.PRG's results import; skips when the disc is not
+// extracted.
+extract::ImportedEndingResults ConfiguredImport() {
+  const auto section = ConfiguredSection();
+  if (section.empty()) SKIP("configured extracted ENDING.PRG is unavailable");
+  auto imported = extract::DecodeEndingResults(section);
+  REQUIRE(imported);
+  if (!imported) return {};
+  return std::move(*imported);
+}
+
+// The fields of the original region the catalog names `id`.
+RegionFields OriginalRegion(const extract::EndingResultsSource& original,
+                            std::string_view id) {
+  for (std::size_t index = 0; index < original.regions.size(); ++index) {
+    if (extract::EndingResultsRegionIdentity(index) == id) {
+      return FieldsOf(original.regions[index]);
+    }
+  }
+  FAIL("no original region " << id);
+  return RegionFields{};
+}
+
+// The screen draws rank `rank` with the original thresholds, screen and words.
+void CheckDrawnRank(const ending::ResultsRank& drawn,
+                    const extract::EndingResultsSource& original,
+                    std::size_t rank) {
+  INFO(rank);
+  const auto& label = original.rank_labels[rank];
+  CHECK(drawn.minimum_titles == original.title_thresholds[rank]);
+  CHECK(drawn.minimum_score == original.score_thresholds[rank]);
+  const auto* screen = content::ResultsRankScreen(rank);
+  REQUIRE(screen != nullptr);
+  CHECK(drawn.background == screen->id);
+  REQUIRE(drawn.words.size() == label[0]);
+  for (std::size_t word = 0; word < drawn.words.size(); ++word) {
+    CHECK(FieldsOf(drawn.words[word]) ==
+          FieldsOf(original.regions.at(label.at(word + 1))));
+  }
+}
 }  // namespace
 
 TEST_CASE(
@@ -199,7 +271,13 @@ TEST_CASE(
   CHECK(*restored == source);
   CHECK(extract::ReconstructEndingResultsSource(*restored) == bytes);
   CHECK(ImportRefusal(source).empty());
+}
 
+TEST_CASE(
+    "Ending results import refuses atlas regions, labels and thresholds the "
+    "screen cannot use",
+    "[ending-results-catalog]") {
+  const auto source = Original();
   auto clut = source;
   clut.regions[5].clut = static_cast<std::uint16_t>(kAtlasClut + 1);
   CHECK(ImportRefusal(clut).contains(
@@ -233,11 +311,7 @@ TEST_CASE(
     "Ending results import names each region, rank and color and its tables "
     "read back",
     "[ending-results-catalog][content-tables]") {
-  const auto imported = extract::DecodeEndingResults(
-      extract::ReconstructEndingResultsSource(Original()));
-  REQUIRE(imported);
-  if (!imported) return;
-  const auto& catalog = imported->definitions;
+  const auto catalog = ImportedOriginal();
   REQUIRE(catalog.regions.size() == extract::kEndingResultsRegionCount);
   REQUIRE(catalog.ranks.size() == extract::kEndingResultsRankCount);
   CHECK(catalog.regions[28] ==
@@ -262,7 +336,11 @@ TEST_CASE(
   CHECK(catalog.ranks[15].check_order == 160);
   CHECK(catalog.Color(content::ResultsColorRole::kMissionCompleteMiddle) ==
         content::ResultsColor{1, 2, 3});
+}
 
+TEST_CASE("Ending results import formats tables that parse back to it",
+          "[ending-results-catalog][content-tables]") {
+  const auto catalog = ImportedOriginal();
   const CatalogTexts texts(catalog);
   CHECK(texts.regions.starts_with(
       "id,display_name,image,x,y,width,height\n"
@@ -310,52 +388,59 @@ TEST_CASE("Ending results tables refuse what the screen cannot draw",
   const auto parsed = content::ParseEndingResultsCatalog(valid.Texts());
   REQUIRE(parsed);
   if (parsed) CHECK(*parsed == sample);
-  const auto refusal = [&valid](std::string CatalogTexts::* table,
-                                std::string_view from, std::string_view to) {
-    CatalogTexts edited = valid;
-    edited.*table = Replaced(edited.*table, from, to);
-    return edited.Refusal();
-  };
-
-  CHECK(refusal(&CatalogTexts::regions, "rank-titles-1,40,0,48,16",
-                "rank-titles-1,220,0,48,16")
+  CHECK(SampleRefusal(&CatalogTexts::regions, "rank-titles-1,40,0,48,16",
+                      "rank-titles-1,220,0,48,16")
             .contains("x + width is 268; a page is 256 columns wide"));
-  CHECK(refusal(&CatalogTexts::regions, "rank-titles-2,0,16,36,16",
-                "rank-titles-2,0,240,36,16")
+  CHECK(SampleRefusal(&CatalogTexts::regions, "rank-titles-2,0,16,36,16",
+                      "rank-titles-2,0,240,36,16")
             .contains("y + height is 256; the screen uploads 255 rows"));
-  CHECK(refusal(&CatalogTexts::regions, "\nresults-region.colon,",
-                "\nresults-region.colon-2,")
+  CHECK(SampleRefusal(&CatalogTexts::regions, "\nresults-region.colon,",
+                      "\nresults-region.colon-2,")
             .contains("missing required region results-region.colon"));
-  CHECK(refusal(&CatalogTexts::ranks, "test agent,20,", "test agent,10,")
+  CHECK(SampleRefusal(&CatalogTexts::ranks, "test agent,20,", "test agent,10,")
             .contains("10 repeats the check order of line 2"));
   // Checked first, the fallback leaves the four-title rank last.
-  CHECK(refusal(&CatalogTexts::ranks, "test agent,20,", "test agent,5,")
+  CHECK(SampleRefusal(&CatalogTexts::ranks, "test agent,20,", "test agent,5,")
             .contains("the last rank checked must need 0 titles and score 0"));
-  CHECK_FALSE(refusal(&CatalogTexts::ranks, "rank-screen-15", "rank-screen-16")
-                  .empty());
+  CHECK_FALSE(
+      SampleRefusal(&CatalogTexts::ranks, "rank-screen-15", "rank-screen-16")
+          .empty());
+}
+
+TEST_CASE("Ending results tables refuse rank words that name no row",
+          "[ending-results-catalog]") {
   CHECK(
-      refusal(&CatalogTexts::words, "test-master,2,", "test-master,3,")
+      SampleRefusal(&CatalogTexts::words, "test-master,2,", "test-master,3,")
           .contains("riskbreaker-rank.test-master has no word at position 2"));
-  CHECK(refusal(&CatalogTexts::words,
-                "riskbreaker-rank.test-agent,1,results-region.test-agent\n", "")
+  CHECK(SampleRefusal(
+            &CatalogTexts::words,
+            "riskbreaker-rank.test-agent,1,results-region.test-agent\n", "")
             .contains("riskbreaker-rank.test-agent has no title word"));
-  CHECK(refusal(&CatalogTexts::words, ",results-region.test-agent",
-                ",results-region.test-unknown")
+  CHECK(SampleRefusal(&CatalogTexts::words, ",results-region.test-agent",
+                      ",results-region.test-unknown")
             .contains("names no row of results-regions"));
-  CHECK(refusal(&CatalogTexts::words, "riskbreaker-rank.test-agent,",
-                "riskbreaker-rank.test-unknown,")
+  CHECK(SampleRefusal(&CatalogTexts::words, "riskbreaker-rank.test-agent,",
+                      "riskbreaker-rank.test-unknown,")
             .contains("names no row of riskbreaker-ranks"));
   CHECK_FALSE(
-      refusal(&CatalogTexts::words, "test-agent,1,", "test-agent,9,").empty());
+      SampleRefusal(&CatalogTexts::words, "test-agent,1,", "test-agent,9,")
+          .empty());
+}
+
+TEST_CASE(
+    "Ending results tables refuse repeated or missing colors and no ranks",
+    "[ending-results-catalog]") {
+  const CatalogTexts valid(VS::test_support::SampleEndingResults());
   const auto duplicate =
-      refusal(&CatalogTexts::colors, "results-color.score-right,",
-              "results-color.score-left,");
+      SampleRefusal(&CatalogTexts::colors, "results-color.score-right,",
+                    "results-color.score-left,");
   INFO(duplicate);
   CHECK(duplicate.contains(
       "results-colors.csv:6: repeats the key (id=results-color.score-left) of "
       "line 5"));
-  CHECK(refusal(&CatalogTexts::colors, "\nresults-color.rank-title-right,",
-                "\nresults-color.rank-title-centre,")
+  CHECK(SampleRefusal(&CatalogTexts::colors,
+                      "\nresults-color.rank-title-right,",
+                      "\nresults-color.rank-title-centre,")
             .contains("unknown or duplicate color role"));
   CatalogTexts no_ranks = valid;
   no_ranks.ranks = no_ranks.ranks.substr(0, no_ranks.ranks.find('\n') + 1);
@@ -369,9 +454,8 @@ TEST_CASE("Ending results tables refuse what the screen cannot draw",
 TEST_CASE(
     "Ending results tables place each role's region on its uploaded atlas page",
     "[ending-results-catalog][ending]") {
-  const auto catalog = VS::test_support::SampleEndingResults();
   const auto rooms = VS::test_support::CountableFromBits({0x3});
-  const auto tables = ending::ResultsTablesFrom(catalog, rooms);
+  const auto tables = SampleTables();
   CHECK(tables.countable_rooms == rooms);
   // The sample's glyph n sits at x = 12n on the labels page.
   CHECK(FieldsOf(tables.glyphs.colon) ==
@@ -380,15 +464,27 @@ TEST_CASE(
         RegionFields{108, 0, 10, 16, kFirstAtlasPage, kAtlasClut});
   CHECK(tables.glyphs.mission_complete[1].u == 216);
   REQUIRE(tables.ranks.size() == 2);
+  CHECK(tables.ranks[1].background == "image.results.rank-screen-15");
+  CHECK(FieldsOf(tables.ranks[1].words.at(0)) ==
+        RegionFields{0, 16, 36, 16, kFirstAtlasPage + 2, kAtlasClut});
+}
+
+TEST_CASE(
+    "Ending results tables give each rank its thresholds, screen and words",
+    "[ending-results-catalog][ending]") {
+  const auto tables = SampleTables();
+  REQUIRE(tables.ranks.size() == 2);
   const auto& master = tables.ranks[0];
   CHECK((master.minimum_titles == 4 && master.minimum_score == 1000));
   CHECK(master.background == "image.results.rank-screen-00");
   REQUIRE(master.words.size() == 2);
   CHECK(FieldsOf(master.words[1]) ==
         RegionFields{40, 0, 48, 16, kFirstAtlasPage + 1, kAtlasClut});
-  CHECK(tables.ranks[1].background == "image.results.rank-screen-15");
-  CHECK(FieldsOf(tables.ranks[1].words.at(0)) ==
-        RegionFields{0, 16, 36, 16, kFirstAtlasPage + 2, kAtlasClut});
+}
+
+TEST_CASE("Ending results tables tint each role with its color",
+          "[ending-results-catalog][ending]") {
+  const auto tables = SampleTables();
   // Role n's color is (10n, 100, 200); the mission-complete heading meets in
   // its middle color (issue #259).
   CHECK(tables.tints.congratulations[1].r == 10);
@@ -403,9 +499,7 @@ TEST_CASE(
     "schemas",
     "[ending-results-catalog]") {
   VS::test_support::ScratchDataRoot root("test-ending-results");
-  Source(root, "source");
-  const auto data = root.Root() / "source";
-  REQUIRE(extract::ConvertDiscEndingResults(data, false));
+  const auto data = ConvertedSource(root);
   const auto csv = data / content::kRiskbreakerRanksPath;
   const auto text = ReadText(csv);
   const auto stamp = std::filesystem::last_write_time(csv);
@@ -420,13 +514,23 @@ TEST_CASE(
   const auto repeat = extract::ConvertDiscEndingResults(data, false);
   REQUIRE(repeat);
   if (repeat) CHECK(repeat->unchanged == 1);
-  const auto opened = content::DataStore::Open(data);
+}
+
+TEST_CASE("Ending results converter output opens in the data store",
+          "[ending-results-catalog]") {
+  VS::test_support::ScratchDataRoot root("test-ending-results");
+  const auto opened = content::DataStore::Open(ConvertedSource(root));
   REQUIRE(opened);
   const auto* store = content::DataStore::Get();
   REQUIRE(store != nullptr);
   const auto* catalog = store->EndingResults();
   REQUIRE(catalog != nullptr);
   CHECK(catalog->ranks.size() == extract::kEndingResultsRankCount);
+}
+
+TEST_CASE("Ending results converter refuses tables it does not own",
+          "[ending-results-catalog]") {
+  VS::test_support::ScratchDataRoot root("test-ending-results");
   Source(root, "foreign");
   root.Write("foreign/catalogs/ending/results-colors.csv", "not owned");
   CHECK_FALSE(extract::ConvertDiscEndingResults(root.Root() / "foreign", true));
@@ -471,48 +575,45 @@ TEST_CASE(
   // ENDING.PRG's countable rooms are the field's (BATTLE.PRG, G00038).
   CHECK(std::ranges::equal(original.countable_room_words,
                            ConfiguredCountableRooms()));
+}
 
-  // The screen draws every original region, threshold and tint.
-  const auto tables = ending::ResultsTablesFrom(imported->definitions, {});
+TEST_CASE(
+    "Ending results screen draws every configured original rank's thresholds "
+    "and words",
+    "[ending-results-catalog][content-tables][extract]") {
+  const auto imported = ConfiguredImport();
+  const auto tables = ending::ResultsTablesFrom(imported.definitions, {});
   REQUIRE(tables.ranks.size() == extract::kEndingResultsRankCount);
   for (std::size_t rank = 0; rank < tables.ranks.size(); ++rank) {
-    INFO(rank);
-    const auto& label = original.rank_labels[rank];
-    const auto& drawn = tables.ranks[rank];
-    CHECK(drawn.minimum_titles == original.title_thresholds[rank]);
-    CHECK(drawn.minimum_score == original.score_thresholds[rank]);
-    const auto* screen = content::ResultsRankScreen(rank);
-    REQUIRE(screen != nullptr);
-    CHECK(drawn.background == screen->id);
-    REQUIRE(drawn.words.size() == label[0]);
-    for (std::size_t word = 0; word < drawn.words.size(); ++word) {
-      CHECK(FieldsOf(drawn.words[word]) ==
-            FieldsOf(original.regions.at(label.at(word + 1))));
-    }
+    CheckDrawnRank(tables.ranks[rank], imported.original, rank);
   }
+}
+
+TEST_CASE(
+    "Ending results screen draws the configured original glyphs and tints",
+    "[ending-results-catalog][content-tables][extract]") {
+  const auto imported = ConfiguredImport();
+  const auto& original = imported.original;
+  const auto tables = ending::ResultsTablesFrom(imported.definitions, {});
   for (std::size_t digit = 0; digit < tables.glyphs.digits.size(); ++digit) {
     CHECK(FieldsOf(tables.glyphs.digits.at(digit)) ==
           FieldsOf(original.regions.at(digit)));
   }
-  const auto legacy = [&original](std::string_view id) {
-    for (std::size_t index = 0; index < original.regions.size(); ++index) {
-      if (extract::EndingResultsRegionIdentity(index) == id) {
-        return FieldsOf(original.regions[index]);
-      }
-    }
-    FAIL("no original region " << id);
-    return RegionFields{};
-  };
-  CHECK(FieldsOf(tables.glyphs.colon) == legacy("results-region.colon"));
+  CHECK(FieldsOf(tables.glyphs.colon) ==
+        OriginalRegion(original, "results-region.colon"));
   CHECK(FieldsOf(tables.glyphs.rank_heading) ==
-        legacy("results-region.riskbreaker-rank"));
+        OriginalRegion(original, "results-region.riskbreaker-rank"));
   CHECK(FieldsOf(tables.glyphs.mission_complete[1]) ==
-        legacy("results-region.mission-complete-2"));
+        OriginalRegion(original, "results-region.mission-complete-2"));
   const auto& middle = tables.tints.congratulations[1];
   CHECK((middle.r == original.tints[1].red &&
          middle.g == original.tints[1].green &&
          middle.b == original.tints[1].blue));
+}
 
+TEST_CASE("Ending results data store publishes the configured imported catalog",
+          "[ending-results-catalog][content-tables][extract]") {
+  const auto imported = ConfiguredImport();
   content::DataStore::ScopedOverride restore;
   if (!content::DataStore::OpenShared("Native\\data")) {
     SKIP("Extracted Native/data does not open");
@@ -521,5 +622,5 @@ TEST_CASE(
   REQUIRE(store != nullptr);
   const auto* published = store->EndingResults();
   REQUIRE(published != nullptr);
-  CHECK(*published == imported->definitions);
+  CHECK(*published == imported.definitions);
 }

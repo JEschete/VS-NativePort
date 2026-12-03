@@ -744,8 +744,8 @@ void DrawSlot(Context& ctx, const Element& element) {
       DrawText(host, ctx.state.text_arrow, IndexedText(host, kTextNew), text_x,
                text_y, 0);
     } else {
-      DrawText(host, ctx.state.text_arrow, IndexedText(host, kTextEmpty), text_x,
-               text_y, kInUseClut);
+      DrawText(host, ctx.state.text_arrow, IndexedText(host, kTextEmpty),
+               text_x, text_y, kInUseClut);
     }
   } else {
     DrawSlotSummary(ctx, element, summary, top);

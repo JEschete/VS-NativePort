@@ -35,8 +35,9 @@ using VS::test_support::SyntheticTitleModule;
 
 // The halfwords the module holds for `identity`: its source span, or its
 // part of the decoded background run.
-std::vector<std::uint16_t> SourceWords(const Content::TitleImageIdentity& identity,
-                                       std::span<const std::byte> module) {
+std::vector<std::uint16_t> SourceWords(
+    const Content::TitleImageIdentity& identity,
+    std::span<const std::byte> module) {
   const std::size_t count = Content::TitleImageSourceHalfwords(identity);
   if (identity.layout != Content::TitleImageLayout::kEncodedDirect) {
     return ModuleHalfwords(module, identity.offset, count);
@@ -44,8 +45,8 @@ std::vector<std::uint16_t> SourceWords(const Content::TitleImageIdentity& identi
   auto decoded = Content::DecodeTitleBackgroundOf(module);
   if (!decoded) FAIL(decoded.error());
   REQUIRE(identity.decoded_start + count <= decoded->size());
-  const auto first = decoded->begin() +
-                     static_cast<std::ptrdiff_t>(identity.decoded_start);
+  const auto first =
+      decoded->begin() + static_cast<std::ptrdiff_t>(identity.decoded_start);
   return {first, first + static_cast<std::ptrdiff_t>(count)};
 }
 
@@ -105,13 +106,29 @@ TEST_CASE("Title background run must fill the 544x576 image exactly",
                   .has_value());
 }
 
+namespace {
+// Synthetic title art loaded through its manifest.
+struct LoadedTitleArt {
+  std::vector<std::byte> module = SyntheticTitleModule();
+  VS::test_support::TitleArtFiles art = ConvertTitleArt(module);
+  title::TitleArt loaded{
+      title::ManifestTitleImageLoader(art.manifest, art.Reader())};
+};
+
+// `image` one pixel row short of its 256x48 size.
+Content::NativeImage OneRowShort(const Content::NativeImage& image) {
+  Content::NativeImage shorter = image;
+  shorter.height = 47;
+  shorter.indices.resize(std::size_t{256} * 47);
+  return shorter;
+}
+}  // namespace
+
 TEST_CASE("Title art round-trips every title image through its files",
           "[title][title-art][content-images]") {
   const auto module = SyntheticTitleModule();
   const auto art = ConvertTitleArt(module);
   REQUIRE(art.manifest.outputs.size() == Content::TitleImages().size());
-  CHECK(Content::TitleImageCount(Content::kTitleImageSource) == 11);
-  CHECK(Content::TitleImageCount("TITLE/OTHER.PRG") == 0);
   for (const auto& identity : Content::TitleImages()) {
     INFO(identity.id);
     const auto document = art.Load(identity.id);
@@ -121,10 +138,28 @@ TEST_CASE("Title art round-trips every title image through its files",
     CHECK(Content::TitleImageWords(identity, document.image,
                                    Content::TitleImagePart::kModule) ==
           SourceWords(identity, module));
+  }
+}
+
+TEST_CASE("Title art converts every title image as the module holds it",
+          "[title][title-art][content-images]") {
+  const auto module = SyntheticTitleModule();
+  const auto art = ConvertTitleArt(module);
+  for (const auto& identity : Content::TitleImages()) {
+    INFO(identity.id);
+    const auto document = art.Load(identity.id);
     const auto from_module = Content::TitleImageFromModule(identity, module);
     REQUIRE(from_module.has_value());
     CHECK(document.image == *from_module);
   }
+}
+
+TEST_CASE("Title art counts its images and converts them the same each time",
+          "[title][title-art][content-images]") {
+  const auto module = SyntheticTitleModule();
+  const auto art = ConvertTitleArt(module);
+  CHECK(Content::TitleImageCount(Content::kTitleImageSource) == 11);
+  CHECK(Content::TitleImageCount("TITLE/OTHER.PRG") == 0);
   // A second conversion gives the same bytes.
   const auto again = ConvertTitleArt(module);
   CHECK(again.files == art.files);
@@ -132,34 +167,41 @@ TEST_CASE("Title art round-trips every title image through its files",
 
 TEST_CASE("Title art splits images into the parts the title uploads",
           "[title][title-art]") {
-  const auto module = SyntheticTitleModule();
-  const auto art = ConvertTitleArt(module);
-  title::TitleArt loaded(title::ManifestTitleImageLoader(art.manifest,
-                                                         art.Reader()));
+  LoadedTitleArt title_art;
   // The publisher: one palette, then 256x48 4-bit pixels.
-  const auto palette = loaded.UploadWords(title::Image::kPublisherPalette,
-                                          {320, 64, 16, 1});
+  const auto palette = title_art.loaded.UploadWords(
+      title::Image::kPublisherPalette, {320, 64, 16, 1});
   REQUIRE(palette.has_value());
   CHECK(std::vector(palette->begin(), palette->end()) ==
-        ModuleHalfwords(module, 0xA70C, 16));
-  const auto pixels = loaded.UploadWords(title::Image::kPublisherPixels,
-                                         {320, 0, 64, 48});
+        ModuleHalfwords(title_art.module, 0xA70C, 16));
+  const auto pixels = title_art.loaded.UploadWords(
+      title::Image::kPublisherPixels, {320, 0, 64, 48});
   REQUIRE(pixels.has_value());
   CHECK(std::vector(pixels->begin(), pixels->end()) ==
-        ModuleHalfwords(module, 0xA72C, 64 * 48));
+        ModuleHalfwords(title_art.module, 0xA72C, std::size_t{64} * 48));
+}
+
+TEST_CASE("Title art splits the save background and debug font for upload",
+          "[title][title-art]") {
+  LoadedTitleArt title_art;
   // The save menu background: a 256-colour palette, then 8-bit pixels.
-  const auto background = loaded.UploadWords(
+  const auto background = title_art.loaded.UploadWords(
       title::Image::kSaveBackgroundPixels, {672, 256, 96, 240});
   REQUIRE(background.has_value());
   CHECK(std::vector(background->begin(), background->end()) ==
-        ModuleHalfwords(module, 0x68C68, 96 * 240));
+        ModuleHalfwords(title_art.module, 0x68C68, std::size_t{96} * 240));
   // The debug font fills all 158 rows of its area.
-  const auto debug_font =
-      loaded.UploadWords(title::Image::kDebugFont, {960, 66, 64, 158});
+  const auto debug_font = title_art.loaded.UploadWords(title::Image::kDebugFont,
+                                                       {960, 66, 64, 158});
   REQUIRE(debug_font.has_value());
   CHECK(std::vector(debug_font->begin(), debug_font->end()) ==
-        ModuleHalfwords(module, 0x54B68, 64 * 158));
-  const auto copyright = loaded.Words(title::Image::kCopyright);
+        ModuleHalfwords(title_art.module, 0x54B68, std::size_t{64} * 158));
+}
+
+TEST_CASE("Title art loads the copyright whole and names the menu strip",
+          "[title][title-art]") {
+  LoadedTitleArt title_art;
+  const auto copyright = title_art.loaded.Words(title::Image::kCopyright);
   REQUIRE(copyright.has_value());
   CHECK(copyright->size() == std::size_t{180} * 24);
   CHECK(title::TitleImageIdOf(title::Image::kMenuStrip) ==
@@ -168,76 +210,81 @@ TEST_CASE("Title art splits images into the parts the title uploads",
 
 TEST_CASE("Title art refuses missing and malformed images",
           "[title][title-art]") {
-  const auto module = SyntheticTitleModule();
-  auto art = ConvertTitleArt(module);
+  title::TitleArt missing(
+      [](std::string_view id)
+          -> std::expected<Content::NativeImage, std::string> {
+        return std::unexpected(
+            std::format("native image '{}' is not registered", id));
+      });
+  const auto words = missing.Words(title::Image::kPublisherPixels);
+  REQUIRE_FALSE(words.has_value());
+  CHECK(words.error() ==
+        "title image image.title.publisher refused: native image "
+        "'image.title.publisher' is not registered");
+  title::TitleArt none(nullptr);
+  CHECK_THAT(none.Words(title::Image::kCopyright).error(),
+             ContainsSubstring("no image loader"));
+}
+
+TEST_CASE("Title art refuses an image of another size, depth or palette count",
+          "[title][title-art]") {
+  const auto art = ConvertTitleArt(SyntheticTitleModule());
   const auto& publisher = *Content::TitleImageById("image.title.publisher");
+  const auto document = art.Load(publisher.id);
+  CHECK_THAT(
+      Content::CheckTitleImage(publisher, OneRowShort(document.image)).error(),
+      ContainsSubstring("image.title.publisher"));
+  Content::NativeImage extra_palette = document.image;
+  extra_palette.palettes.push_back(extra_palette.palettes.front());
+  CHECK_FALSE(Content::CheckTitleImage(publisher, extra_palette).has_value());
+  const auto& copyright = *Content::TitleImageById("image.title.copyright");
+  CHECK_FALSE(Content::CheckTitleImage(copyright, document.image).has_value());
+}
 
-  SECTION("a missing image") {
-    title::TitleArt missing([](std::string_view id)
-                                -> std::expected<Content::NativeImage,
-                                                 std::string> {
-      return std::unexpected(std::format("native image '{}' is not registered",
-                                         id));
-    });
-    const auto words = missing.Words(title::Image::kPublisherPixels);
-    REQUIRE_FALSE(words.has_value());
-    CHECK(words.error() ==
-          "title image image.title.publisher refused: native image "
-          "'image.title.publisher' is not registered");
-    title::TitleArt none(nullptr);
-    CHECK_THAT(none.Words(title::Image::kCopyright).error(),
-               ContainsSubstring("no image loader"));
-  }
-  SECTION("an image of another size, depth or palette count") {
-    auto document = art.Load(publisher.id);
-    Content::NativeImage shorter = document.image;
-    shorter.height = 47;
-    shorter.indices.resize(std::size_t{256} * 47);
-    CHECK_THAT(Content::CheckTitleImage(publisher, shorter).error(),
-               ContainsSubstring("image.title.publisher"));
-    Content::NativeImage extra_palette = document.image;
-    extra_palette.palettes.push_back(extra_palette.palettes.front());
-    CHECK_FALSE(Content::CheckTitleImage(publisher, extra_palette).has_value());
-    const auto& copyright = *Content::TitleImageById("image.title.copyright");
-    CHECK_FALSE(Content::CheckTitleImage(copyright, document.image).has_value());
+TEST_CASE("Title art refuses the upload of an authored image of another size",
+          "[title][title-art]") {
+  auto art = ConvertTitleArt(SyntheticTitleModule());
+  auto document = art.Load("image.title.publisher");
+  document.image = OneRowShort(document.image);
+  art.Replace(document);
+  title::TitleArt loaded(
+      title::ManifestTitleImageLoader(art.manifest, art.Reader()));
+  const auto words =
+      loaded.UploadWords(title::Image::kPublisherPixels, {320, 0, 64, 48});
+  REQUIRE_FALSE(words.has_value());
+  CHECK_THAT(words.error(),
+             ContainsSubstring("title image image.title.publisher refused"));
+}
 
-    // An authored image of the wrong size refuses its upload.
-    document.image = shorter;
-    art.Replace(document);
-    title::TitleArt loaded(title::ManifestTitleImageLoader(art.manifest,
-                                                           art.Reader()));
-    const auto words = loaded.UploadWords(title::Image::kPublisherPixels,
-                                          {320, 0, 64, 48});
-    REQUIRE_FALSE(words.has_value());
-    CHECK_THAT(words.error(),
-               ContainsSubstring("title image image.title.publisher refused"));
-  }
-  SECTION("a damaged file") {
-    const auto png = std::ranges::find(art.files,
-                                       std::string("textures/title/copyright.png"),
-                                       &Content::ImageFile::name);
-    REQUIRE(png != art.files.end());
-    png->bytes.resize(png->bytes.size() / 2);
-    title::TitleArt loaded(title::ManifestTitleImageLoader(art.manifest,
-                                                           art.Reader()));
-    CHECK_THAT(loaded.Words(title::Image::kCopyright).error(),
-               ContainsSubstring("title image image.title.copyright refused"));
-  }
-  SECTION("an area the image does not fill") {
-    title::TitleArt loaded(title::ManifestTitleImageLoader(art.manifest,
-                                                           art.Reader()));
-    CHECK_THAT(
-        loaded.UploadWords(title::Image::kDeveloperLogo, {0, 240, 32, 13})
-            .error(),
-        ContainsSubstring("holds 448 halfwords; the 32x13 area"));
-  }
-  SECTION("no open data store") {
-    // The override leaves no store open until it restores the previous one.
-    Content::DataStore::ScopedOverride restore;
-    title::TitleArt loaded(title::StoreTitleImageLoader());
-    CHECK_THAT(loaded.Words(title::Image::kCopyright).error(),
-               ContainsSubstring("no extracted-data store"));
-  }
+TEST_CASE("Title art refuses a damaged image file", "[title][title-art]") {
+  auto art = ConvertTitleArt(SyntheticTitleModule());
+  const auto png =
+      std::ranges::find(art.files, std::string("textures/title/copyright.png"),
+                        &Content::ImageFile::name);
+  REQUIRE(png != art.files.end());
+  png->bytes.resize(png->bytes.size() / 2);
+  title::TitleArt loaded(
+      title::ManifestTitleImageLoader(art.manifest, art.Reader()));
+  CHECK_THAT(loaded.Words(title::Image::kCopyright).error(),
+             ContainsSubstring("title image image.title.copyright refused"));
+}
+
+TEST_CASE("Title art refuses an upload area the image does not fill",
+          "[title][title-art]") {
+  LoadedTitleArt title_art;
+  CHECK_THAT(title_art.loaded
+                 .UploadWords(title::Image::kDeveloperLogo, {0, 240, 32, 13})
+                 .error(),
+             ContainsSubstring("holds 448 halfwords; the 32x13 area"));
+}
+
+TEST_CASE("Title art refuses to load images without an open data store",
+          "[title][title-art]") {
+  // The override leaves no store open until it restores the previous one.
+  Content::DataStore::ScopedOverride restore;
+  title::TitleArt loaded(title::StoreTitleImageLoader());
+  CHECK_THAT(loaded.Words(title::Image::kCopyright).error(),
+             ContainsSubstring("no extracted-data store"));
 }
 
 TEST_CASE("Title art conversion matches the extracted TITLE.PRG",

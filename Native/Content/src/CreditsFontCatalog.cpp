@@ -246,10 +246,10 @@ std::string FormatCreditsFont(const CreditsFont& font) {
   std::vector<std::vector<std::string>> rows{
       {"id", "display_name", "bank", "code", "advance"}};
   for (const auto& glyph : font.glyphs) {
-    rows.push_back({glyph.id, CreditsGlyphLabel(glyph.code),
-                    std::string(kBanks.at(static_cast<std::size_t>(glyph.bank))
-                                    .name),
-                    std::to_string(glyph.code), std::to_string(glyph.advance)});
+    rows.push_back(
+        {glyph.id, CreditsGlyphLabel(glyph.code),
+         std::string(kBanks.at(static_cast<std::size_t>(glyph.bank)).name),
+         std::to_string(glyph.code), std::to_string(glyph.advance)});
   }
   return FormatCsv(rows);
 }

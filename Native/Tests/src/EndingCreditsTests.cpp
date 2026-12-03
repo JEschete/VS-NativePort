@@ -17,9 +17,9 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include "Content/ConvertedImages.hpp"
 #include "Content/CreditsFontCatalog.hpp"
 #include "Content/CreditsTimeline.hpp"
-#include "Content/ConvertedImages.hpp"
 #include "Content/DataStore.hpp"
 #include "Content/EndingArt.hpp"
 #include "Content/ModuleData.hpp"
@@ -39,9 +39,9 @@ namespace Credits = VS::Ending::Credits;
 namespace Ending = VS::Ending;
 namespace Math = VS::Core::Math;
 namespace Render = VS::Render;
+using VS::test_support::BlankStaffRollImage;
 using VS::test_support::ChannelWarnings;
 using VS::test_support::EndingDisplayRecorder;
-using VS::test_support::BlankStaffRollImage;
 using VS::test_support::FrameBufferAllocation;
 using DisplayRecorder = EndingDisplayRecorder<Ending::DisplayHost>;
 
@@ -146,13 +146,14 @@ VS::Content::CreditsFont TestFont(std::size_t count) {
   for (std::size_t glyph = 0; glyph < count; ++glyph) {
     const auto bank = static_cast<VS::Content::CreditsFontBank>(
         glyph / VS::Content::kCreditsFontBankCells);
-    const auto code = static_cast<std::uint8_t>(
-        VS::Content::kCreditsFontFirstCode +
-        (glyph % VS::Content::kCreditsFontBankCells));
-    font.glyphs.push_back({.id = VS::Content::CreditsGlyphIdentity(bank, code),
-                           .bank = bank,
-                           .code = code,
-                           .advance = static_cast<std::uint8_t>(5 + (glyph % 4))});
+    const auto code =
+        static_cast<std::uint8_t>(VS::Content::kCreditsFontFirstCode +
+                                  (glyph % VS::Content::kCreditsFontBankCells));
+    font.glyphs.push_back(
+        {.id = VS::Content::CreditsGlyphIdentity(bank, code),
+         .bank = bank,
+         .code = code,
+         .advance = static_cast<std::uint8_t>(5 + (glyph % 4))});
   }
   return font;
 }
@@ -501,68 +502,102 @@ namespace {
 // The module span the original measured and drew from: past the 224 widths
 // it ran into the embedded TIMs; the longest second-bank code reaches 335.
 constexpr std::size_t kLegacyWidthBytes = 336;
+
+// The configured extracted ENDING.PRG; empty when the disc is not extracted.
+std::vector<std::byte> ConfiguredEnding() {
+  const std::filesystem::path module{"Native\\data\\disc\\ENDING\\ENDING.PRG"};
+  if (!std::filesystem::is_regular_file(module)) return {};
+  auto bytes = VS::Extract::ReadFileBytes(module);
+  REQUIRE(bytes);
+  if (!bytes) return {};
+  REQUIRE(bytes->size() >=
+          VS::Extract::kCreditsFontSourceOffset + kLegacyWidthBytes);
+  REQUIRE(bytes->size() >= VS::Extract::kCreditsHoldFramesOffset +
+                               VS::Extract::kCreditsHoldFramesBytes);
+  return std::move(*bytes);
+}
+
+// The font the original measured with: every byte of the legacy span as a
+// glyph advance.
+VS::Content::CreditsFont LegacyFont(std::span<const std::byte> module) {
+  VS::Content::CreditsFont legacy;
+  for (const auto byte : module.subspan(VS::Extract::kCreditsFontSourceOffset,
+                                        kLegacyWidthBytes)) {
+    legacy.glyphs.push_back({.id = {},
+                             .bank = VS::Content::CreditsFontBank::kFirst,
+                             .code = VS::Content::kCreditsFontFirstCode,
+                             .advance = std::to_integer<std::uint8_t>(byte)});
+  }
+  return legacy;
+}
+
+// The credits timeline imported from `module`'s byte script and hold table.
+auto DecodeConfiguredTimeline(std::span<const std::byte> module) {
+  return VS::Extract::DecodeCreditsTimeline(
+      module.subspan(VS::Extract::kCreditsScriptOffset,
+                     VS::Extract::kCreditsScriptBytes),
+      module.subspan(VS::Extract::kCreditsHoldFramesOffset,
+                     VS::Extract::kCreditsHoldFramesBytes));
+}
+
+// The indices of `timeline`'s credit lines.
+std::vector<std::size_t> CreditLines(
+    const VS::Content::CreditsTimeline& timeline) {
+  std::vector<std::size_t> texts;
+  for (std::size_t index = 0; index < timeline.events.size(); ++index) {
+    if (timeline.events[index].kind == EventKind::kText) {
+      texts.push_back(index);
+    }
+  }
+  return texts;
+}
+
+// The width, position and draws of `timeline`'s credit line `text` laid out
+// with `font`.
+auto LaidOut(const VS::Content::CreditsTimeline& timeline,
+             const VS::Content::CreditsFont& font, std::size_t text) {
+  FakeCreditsHost host;
+  host.timeline = timeline;
+  host.font = font;
+  const Credits::State state{.scroll_speed_fixed8 = kScrollSpeed,
+                             .background_brightness = 100};
+  Credits::Element element{.phase = 1, .text_event = text};
+  Credits::DrawScrollingText(element, state, host);
+  return std::tuple{element.width, element.x_fixed8, host.sprites,
+                    host.textured_quads};
+}
 }  // namespace
 
 TEST_CASE(
     "The imported credits font lays out the configured staff roll exactly as "
     "the original widths",
     "[ending][ending-results-credits][credits-font][extract]") {
-  const std::filesystem::path module{"Native\\data\\disc\\ENDING\\ENDING.PRG"};
-  if (!std::filesystem::is_regular_file(module)) {
-    SKIP("configured extracted ENDING.PRG is unavailable");
-  }
-  const auto bytes = VS::Extract::ReadFileBytes(module);
-  REQUIRE(bytes);
-  REQUIRE(bytes->size() >=
-          VS::Extract::kCreditsFontSourceOffset + kLegacyWidthBytes);
+  const auto bytes = ConfiguredEnding();
+  if (bytes.empty()) SKIP("configured extracted ENDING.PRG is unavailable");
   const auto imported = VS::Extract::DecodeCreditsFont(
-      std::span(*bytes).subspan(VS::Extract::kCreditsFontSourceOffset,
-                                VS::Extract::kCreditsFontSourceBytes));
+      std::span(bytes).subspan(VS::Extract::kCreditsFontSourceOffset,
+                               VS::Extract::kCreditsFontSourceBytes));
   REQUIRE(imported);
-  VS::Content::CreditsFont legacy;
-  for (const auto byte :
-       std::span(*bytes).subspan(VS::Extract::kCreditsFontSourceOffset,
-                                 kLegacyWidthBytes)) {
-    legacy.glyphs.push_back({.id = {},
-                             .bank = VS::Content::CreditsFontBank::kFirst,
-                             .code = VS::Content::kCreditsFontFirstCode,
-                             .advance = std::to_integer<std::uint8_t>(byte)});
-  }
-  REQUIRE(bytes->size() >= VS::Extract::kCreditsHoldFramesOffset +
-                              VS::Extract::kCreditsHoldFramesBytes);
-  const auto timeline = VS::Extract::DecodeCreditsTimeline(
-      std::span(*bytes).subspan(VS::Extract::kCreditsScriptOffset,
-                                VS::Extract::kCreditsScriptBytes),
-      std::span(*bytes).subspan(VS::Extract::kCreditsHoldFramesOffset,
-                                VS::Extract::kCreditsHoldFramesBytes));
+  const auto legacy = LegacyFont(bytes);
+  const auto timeline = DecodeConfiguredTimeline(bytes);
   REQUIRE(timeline);
-  std::vector<std::size_t> texts;
-  for (std::size_t index = 0; index < timeline->timeline.events.size();
-       ++index) {
-    if (timeline->timeline.events[index].kind == EventKind::kText) {
-      texts.push_back(index);
-    }
-  }
-  CHECK(texts.size() == 300);
   const ChannelWarnings warnings("ending");
-  const auto layout = [&timeline](const VS::Content::CreditsFont& font,
-                                  std::size_t text) {
-    FakeCreditsHost host;
-    host.timeline = timeline->timeline;
-    host.font = font;
-    const Credits::State state{.scroll_speed_fixed8 = kScrollSpeed,
-                               .background_brightness = 100};
-    Credits::Element element{.phase = 1, .text_event = text};
-    Credits::DrawScrollingText(element, state, host);
-    return std::tuple{element.width, element.x_fixed8, host.sprites,
-                      host.textured_quads};
-  };
-  for (const auto text : texts) {
+  for (const auto text : CreditLines(timeline->timeline)) {
     INFO("text at timeline event " << text);
-    CHECK(layout(imported->definitions, text) == layout(legacy, text));
+    CHECK(LaidOut(timeline->timeline, imported->definitions, text) ==
+          LaidOut(timeline->timeline, legacy, text));
   }
   // No line reaches past the 224 widths, so neither font refuses a glyph.
   CHECK(warnings.messages.empty());
+}
+
+TEST_CASE("The configured credits timeline holds 300 credit lines",
+          "[ending][ending-results-credits][credits-font][extract]") {
+  const auto bytes = ConfiguredEnding();
+  if (bytes.empty()) SKIP("configured extracted ENDING.PRG is unavailable");
+  const auto timeline = DecodeConfiguredTimeline(bytes);
+  REQUIRE(timeline);
+  CHECK(CreditLines(timeline->timeline).size() == 300);
 }
 
 TEST_CASE("DrawScrollingCopyright scrolls its sprite up from the bottom",
@@ -1006,8 +1041,8 @@ TEST_CASE("UploadTexture refuses absent, unknown and mis-shaped images",
   narrow.width -= 4;
   narrow.indices.resize(std::size_t{narrow.width} * narrow.height);
   host.stored_images.insert_or_assign(font.id, narrow);
-  auto eight_bit =
-      BlankStaffRollImage(*VS::Content::EndingArtById("image.ending.illustration-01"));
+  auto eight_bit = BlankStaffRollImage(
+      *VS::Content::EndingArtById("image.ending.illustration-01"));
   host.stored_images.insert_or_assign("image.ending.copyright", eight_bit);
   host.stored_images.erase("image.ending.fin-caption");
   host.stored_images.at("image.ending.title-logo").palettes.pop_back();
@@ -1018,21 +1053,25 @@ TEST_CASE("UploadTexture refuses absent, unknown and mis-shaped images",
   CHECK_FALSE(Credits::UploadTexture("image.ending.copyright", host));
   CHECK_FALSE(Credits::UploadTexture("image.ending.title-logo", host));
   CHECK(host.loaded_areas.empty());
+  const std::string not_loaded =
+      "Texture upload refused: image image.ending.fin-caption is not loaded";
+  const std::string not_staff_roll =
+      "Texture upload refused: image.results.end is not a staff-roll image";
+  const std::string narrow_font =
+      "Texture upload refused: image image.ending.credits-font is 4-bit "
+      "and 252x224 with 1 palettes of 16 colors; its VRAM rectangles "
+      "take 4-bit and 256x224 with 1 palettes of 16 colors";
+  const std::string eight_bit_copyright =
+      "Texture upload refused: image image.ending.copyright is 8-bit "
+      "and 320x224 with 1 palettes of 256 colors; its VRAM rectangles "
+      "take 4-bit and 120x16 with 1 palettes of 16 colors";
+  const std::string one_palette_logo =
+      "Texture upload refused: image image.ending.title-logo is 4-bit "
+      "and 208x48 with 1 palettes of 16 colors; its VRAM rectangles "
+      "take 4-bit and 208x48 with 2 palettes of 16 colors";
   CHECK(warnings.messages ==
-        std::vector<std::string>{
-            "Texture upload refused: image image.ending.fin-caption is not "
-            "loaded",
-            "Texture upload refused: image.results.end is not a staff-roll "
-            "image",
-            "Texture upload refused: image image.ending.credits-font is 4-bit "
-            "and 252x224 with 1 palettes of 16 colors; its VRAM rectangles "
-            "take 4-bit and 256x224 with 1 palettes of 16 colors",
-            "Texture upload refused: image image.ending.copyright is 8-bit "
-            "and 320x224 with 1 palettes of 256 colors; its VRAM rectangles "
-            "take 4-bit and 120x16 with 1 palettes of 16 colors",
-            "Texture upload refused: image image.ending.title-logo is 4-bit "
-            "and 208x48 with 1 palettes of 16 colors; its VRAM rectangles "
-            "take 4-bit and 208x48 with 2 palettes of 16 colors"});
+        std::vector<std::string>{not_loaded, not_staff_roll, narrow_font,
+                                 eight_bit_copyright, one_palette_logo});
 }
 
 TEST_CASE("DrawSmallText draws printable glyphs seven pixels apart",
@@ -1117,7 +1156,8 @@ TEST_CASE("Staff roll music starts the XA stream and stops it",
   FakeCreditsHost host;
   Credits::StartMusic(host);
   Credits::WaitForMusicEnd(host);
-  CHECK(host.calls == std::vector<std::string>{"music audio.xa.ending 32767", "stop music"});
+  CHECK(host.calls ==
+        std::vector<std::string>{"music audio.xa.ending 32767", "stop music"});
 }
 
 TEST_CASE("ConfigureDrawEnvironment clears to black on texture page 0x20",
@@ -1150,28 +1190,15 @@ TEST_CASE("RunFrames runs the timeline until it ends and fades a skip",
 namespace {
 // RunStaffRoll's host and display calls for a timeline that ends at once.
 std::vector<std::string> StaffRollCalls() {
-  std::vector<std::string> calls{"display off",
-                                 "offset 160 120",
-                                 "projection 512",
-                                 "layout",
-                                 "show 0",
-                                 "reset heap",
-                                 "load images",
-                                 "offset 160 112",
-                                 "projection 512",
-                                 "environment 0",
-                                 "environment 1",
-                                 "interlace 1 off",
-                                 "interlace 0 off",
-                                 "display on",
-                                 "music audio.xa.ending 32767",
-                                 "show 1",
-                                 "stop music",
-                                 "display off",
-                                 "stop music",
-                                 "release images",
-                                 "update progress",
-                                 "show results"};
+  std::vector<std::string> calls{
+      "display off",     "offset 160 120", "projection 512",
+      "layout",          "show 0",         "reset heap",
+      "load images",     "offset 160 112", "projection 512",
+      "environment 0",   "environment 1",  "interlace 1 off",
+      "interlace 0 off", "display on",     "music audio.xa.ending 32767",
+      "show 1",          "stop music",     "display off",
+      "stop music",      "release images", "update progress",
+      "show results"};
   return calls;
 }
 }  // namespace
@@ -1229,7 +1256,8 @@ TEST_CASE(
   CHECK(state.elapsed_frames == 129);
   CHECK(host.advanced_frames == 129);
   CHECK(std::ranges::count(host.calls, "music audio.xa.ending 32767") == 1);
-  const auto music = std::ranges::find(host.calls, "music audio.xa.ending 32767");
+  const auto music =
+      std::ranges::find(host.calls, "music audio.xa.ending 32767");
   const auto stop = std::ranges::find(music, host.calls.end(), "stop music");
   REQUIRE(stop != host.calls.end());
   const std::vector<std::string> tail{"stop music",      "display off",
@@ -1313,11 +1341,19 @@ std::uint64_t Fnv1a64(std::span<const std::byte> bytes) {
 // ILLUST06-16.BIN decoded, hashed with FNV-1a over all 72224 bytes; the
 // digests come from an independent decoder written from the codec's
 // description (ASSET_PIPELINE.md ?6.4.2).
-constexpr auto kDecodedIllustrationDigests = std::to_array<std::uint64_t>(
-    {0x1774B351358D4D7F, 0x2F4DDE71F9CCAD2D, 0xAEE282A5449FA25B,
-     0xAE59D5EB3D5C10FD, 0xB3BD1D8A7B463761, 0x5F0C3E8B8C8B73D2,
-     0x27104F1B4E13FFF4, 0xE240A54232E0364B, 0xECDA5537104C2B10,
-     0x0A74ADC4C9D9E5E6, 0x086B9986AC81FD2C});
+constexpr auto kDecodedIllustrationDigests = std::to_array<std::uint64_t>({
+    0x1774B351358D4D7F,
+    0x2F4DDE71F9CCAD2D,
+    0xAEE282A5449FA25B,
+    0xAE59D5EB3D5C10FD,
+    0xB3BD1D8A7B463761,
+    0x5F0C3E8B8C8B73D2,
+    0x27104F1B4E13FFF4,
+    0xE240A54232E0364B,
+    0xECDA5537104C2B10,
+    0x0A74ADC4C9D9E5E6,
+    0x086B9986AC81FD2C,
+});
 
 // The bytes from the TIM the original staff roll uploaded for `art` on: the
 // rest of ENDING.PRG from its offset, or an ILLUST file decoded.
@@ -1349,6 +1385,18 @@ std::vector<std::vector<std::byte>> TimUploads(
   const auto pixels = tim.subspan(pixels_at, pixel_bytes);
   return {{palette.begin(), palette.end()}, {pixels.begin(), pixels.end()}};
 }
+
+// Stores the converted image `id` from `store` as one of `host`'s staff-roll
+// images.
+void StoreConvertedImage(FakeCreditsHost& host,
+                         const VS::Content::DataStore& store,
+                         const VS::Content::ConversionManifest& manifest,
+                         const std::string& id) {
+  auto document =
+      VS::Content::LoadConvertedImageById(store.Root(), manifest, id);
+  if (!document) FAIL(document.error());
+  host.stored_images.insert_or_assign(id, std::move(document->image));
+}
 }  // namespace
 
 TEST_CASE("UploadTexture uploads the extracted staff-roll images unchanged",
@@ -1365,26 +1413,36 @@ TEST_CASE("UploadTexture uploads the extracted staff-roll images unchanged",
       FileBytes(store->Root() / "disc" / "ENDING" / "ENDING.PRG");
   const ChannelWarnings warnings("ending");
   FakeCreditsHost host;
-  std::size_t illustration_file = 0;
   for (const auto& art : VS::Content::EndingArtImages()) {
     INFO(art.id);
-    auto document =
-        VS::Content::LoadConvertedImageById(store->Root(), *manifest, art.id);
-    if (!document) FAIL(document.error());
-    host.stored_images.insert_or_assign(art.id, std::move(document->image));
+    StoreConvertedImage(host, *store, *manifest, art.id);
     const auto tim = OriginalTim(store->Root(), art, program);
-    if (art.source != VS::Content::kEndingArtSource) {
-      CHECK(tim.size() == VS::Content::kEndingIllustrationBytes);
-      CHECK(Fnv1a64(tim) ==
-            kDecodedIllustrationDigests.at(illustration_file++));
-    }
     host.LoadStaffRollImages();
     host.loaded_pixels.clear();
     CHECK(Credits::UploadTexture(art.id, host));
     CHECK(host.loaded_pixels == TimUploads(tim, art.origin));
   }
-  CHECK(illustration_file == kDecodedIllustrationDigests.size());
   CHECK(warnings.messages.empty());
+}
+
+TEST_CASE(
+    "Extracted staff-roll illustrations decode to the independent digests",
+    "[ending][ending-results-credits][ending-art][extract]") {
+  VS::Content::DataStore::ScopedOverride restore;
+  if (!VS::Content::DataStore::OpenShared("Native\\data")) {
+    SKIP("Extracted Native/data is unavailable");
+  }
+  const auto* store = VS::Content::DataStore::Get();
+  REQUIRE(store != nullptr);
+  std::size_t illustration_file = 0;
+  for (const auto& art : VS::Content::EndingArtImages()) {
+    if (art.source == VS::Content::kEndingArtSource) continue;
+    INFO(art.id);
+    const auto tim = OriginalTim(store->Root(), art, {});
+    CHECK(tim.size() == VS::Content::kEndingIllustrationBytes);
+    CHECK(Fnv1a64(tim) == kDecodedIllustrationDigests.at(illustration_file++));
+  }
+  CHECK(illustration_file == kDecodedIllustrationDigests.size());
 }
 
 TEST_CASE(
@@ -1414,7 +1472,8 @@ TEST_CASE(
   Credits::State state;
   CHECK(Credits::RunStaffRoll(state, host));
   CHECK(host.loaded_areas.empty());
-  CHECK(std::ranges::find(host.calls, std::string("music audio.xa.ending 32767")) ==
+  CHECK(std::ranges::find(host.calls,
+                          std::string("music audio.xa.ending 32767")) ==
         host.calls.end());
   const std::vector<std::string> tail{"update progress", "show results"};
   REQUIRE(host.calls.size() >= tail.size());

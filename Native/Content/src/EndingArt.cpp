@@ -10,6 +10,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "Content/NativeImage.hpp"
@@ -36,26 +37,53 @@ struct EmbeddedArt {
 // row (896, 80) is the title logo's first row, which the logo's later upload
 // replaces; no staff-roll draw reads its pixels.
 constexpr std::array<EmbeddedArt, 7> kEmbeddedArt{{
-    {0x785C, "credits-font", "Staff roll font and underline",
-     {960, 480, kIndexed4Colors, 1}, {960, 256, 64, 224}},
-    {0x66B3C, "parchment-background", "Staff roll parchment background",
-     {768, 255, kIndexed4Colors, 1}, {768, 0, 80, 224}},
-    {0x6F77C, "copyright", "Staff roll copyright line",
-     {960, 64, kIndexed4Colors, 1}, {960, 48, 30, 16}},
-    {0x70F5C, "japanese-end-caption",
+    {0x785C,
+     "credits-font",
+     "Staff roll font and underline",
+     {960, 480, kIndexed4Colors, 1},
+     {960, 256, 64, 224}},
+    {0x66B3C,
+     "parchment-background",
+     "Staff roll parchment background",
+     {768, 255, kIndexed4Colors, 1},
+     {768, 0, 80, 224}},
+    {0x6F77C,
+     "copyright",
+     "Staff roll copyright line",
+     {960, 64, kIndexed4Colors, 1},
+     {960, 48, 30, 16}},
+    {0x70F5C,
+     "japanese-end-caption",
      "Japanese end caption (uploaded, not drawn)",
-     {896, 80, kIndexed4Colors, 1}, {896, 0, 40, 80}},
-    {0x6FB7C, "title-logo", "Vagrant Story title logo and its shadow",
-     {896, 80, kIndexed4Colors, 2}, {896, 96, 52, 48}},
-    {0x7289C, "fin-caption", "Staff roll Fin caption",
-     {896, 82, kIndexed4Colors, 1}, {896, 160, 10, 20}},
-    {0x72A6C, "phantom-pain-title", "The Phantom Pain title (rippled)",
-     {896, 83, kIndexed4Colors, 1}, {896, 180, 36, 16}},
+     {896, 80, kIndexed4Colors, 1},
+     {896, 0, 40, 80}},
+    {0x6FB7C,
+     "title-logo",
+     "Vagrant Story title logo and its shadow",
+     {896, 80, kIndexed4Colors, 2},
+     {896, 96, 52, 48}},
+    {0x7289C,
+     "fin-caption",
+     "Staff roll Fin caption",
+     {896, 82, kIndexed4Colors, 1},
+     {896, 160, 10, 20}},
+    {0x72A6C,
+     "phantom-pain-title",
+     "The Phantom Pain title (rippled)",
+     {896, 83, kIndexed4Colors, 1},
+     {896, 180, 36, 16}},
 }};
 
 // ENDING.PRG's illustrations 1-5.
-constexpr std::array<std::size_t, kEndingEmbeddedIllustrationCount>
-    kEmbeddedIllustrationOffsets{0xE89C, 0x202BC, 0x31CDC, 0x436FC, 0x5511C};
+constexpr auto kEmbeddedIllustrationOffsets = std::to_array<std::size_t>({
+    0xE89C,
+    0x202BC,
+    0x31CDC,
+    0x436FC,
+    0x5511C,
+});
+static_assert(kEmbeddedIllustrationOffsets.size() ==
+              kEndingEmbeddedIllustrationCount);
 
 // Illustration `index` is drawn from one of five 8-bit slots: a 160x224
 // halfword image at x = slot * 192, y = 256, with its CLUT on row 480 + slot.
@@ -68,18 +96,18 @@ constexpr std::uint16_t kIllustrationHeight = 224;
 
 TimOrigin IllustrationOrigin(std::size_t index) {
   const auto slot = static_cast<std::int16_t>(index % kIllustrationSlots);
-  return {.id = kTimId,
-          .flags = kIndexed8WithClut,
-          .image = {.x = static_cast<std::int16_t>(slot *
-                                                   kIllustrationSlotStride),
-                    .y = kIllustrationTop,
-                    .width = kIllustrationWidth,
-                    .height = kIllustrationHeight},
-          .clut = TimRect{.x = 0,
-                          .y = static_cast<std::int16_t>(kIllustrationClutRow +
-                                                         slot),
-                          .width = kIndexed8Colors,
-                          .height = 1}};
+  return {
+      .id = kTimId,
+      .flags = kIndexed8WithClut,
+      .image = {.x = static_cast<std::int16_t>(slot * kIllustrationSlotStride),
+                .y = kIllustrationTop,
+                .width = kIllustrationWidth,
+                .height = kIllustrationHeight},
+      .clut =
+          TimRect{.x = 0,
+                  .y = static_cast<std::int16_t>(kIllustrationClutRow + slot),
+                  .width = kIndexed8Colors,
+                  .height = 1}};
 }
 
 EndingArtIdentity Illustration(std::size_t index, std::string source,
@@ -115,11 +143,11 @@ std::vector<EndingArtIdentity> Build() {
   }
   for (std::size_t index = kEndingEmbeddedIllustrationCount;
        index < kEndingIllustrationCount; ++index) {
-    images.push_back(Illustration(
-        index,
-        std::format("{}{:02}{}", kEndingIllustrationPrefix, index + 1,
-                    kEndingIllustrationExtension),
-        0));
+    images.push_back(
+        Illustration(index,
+                     std::format("{}{:02}{}", kEndingIllustrationPrefix,
+                                 index + 1, kEndingIllustrationExtension),
+                     0));
   }
   return images;
 }
@@ -237,9 +265,9 @@ class IllustrationDecoder {
   }
 
   std::unexpected<std::string> Refuse(const char* reason) const {
-    return std::unexpected(
-        std::format("{} (input {} of {}, output {} of {})", reason, input_at_,
-                    input_.size(), output_.size(), capacity_));
+    return std::unexpected(std::format("{} (input {} of {}, output {} of {})",
+                                       reason, input_at_, input_.size(),
+                                       output_.size(), capacity_));
   }
 
   std::span<const std::byte> input_;

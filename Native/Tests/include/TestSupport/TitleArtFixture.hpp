@@ -50,9 +50,9 @@ inline std::vector<std::byte> SyntheticTitleModule() {
     module[index] =
         static_cast<std::byte>(((index * 7U) + (index >> 8U)) & 0xFFU);
   }
-  const auto encoded = std::span(module).subspan(
-      Content::kTitleBackgroundOffset,
-      Content::kTitleBackgroundEncodedWords * 4);
+  const auto encoded =
+      std::span(module).subspan(Content::kTitleBackgroundOffset,
+                                Content::kTitleBackgroundEncodedWords * 4);
   std::ranges::fill(encoded, std::byte{0});
   // 1 + 2 + 65535 + 65535 + 25599 words: 313344 halfwords.
   constexpr std::array<std::uint32_t, 6> kRun{
@@ -67,6 +67,7 @@ inline std::vector<std::byte> SyntheticTitleModule() {
 }
 
 // The title-png outputs of a module and their files by data-root path.
+// NOLINTNEXTLINE(bugprone-exception-escape): std::map's noexcept move.
 struct TitleArtFiles {
   Content::ConversionManifest manifest;
   std::vector<Content::ImageFile> files;
@@ -102,7 +103,8 @@ struct TitleArtFiles {
       std::string path =
           std::string(Content::kTitleImageDirectory) + "/" + file.name;
       output->files.push_back(path);
-      files.push_back({.name = std::move(path), .bytes = std::move(file.bytes)});
+      files.push_back(
+          {.name = std::move(path), .bytes = std::move(file.bytes)});
     }
   }
 };
@@ -119,9 +121,8 @@ inline TitleArtFiles ConvertTitleArt(std::span<const std::byte> module) {
   for (Extract::ConvertedImage& image : *converted) {
     art.manifest.outputs.push_back(image.output);
     for (Content::ImageFile& file : image.files) {
-      art.files.push_back(
-          {.name = image.location.directory + "/" + file.name,
-           .bytes = std::move(file.bytes)});
+      art.files.push_back({.name = image.location.directory + "/" + file.name,
+                           .bytes = std::move(file.bytes)});
     }
   }
   std::ranges::sort(art.manifest.outputs, {}, &Content::ConversionOutput::id);

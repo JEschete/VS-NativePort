@@ -65,16 +65,15 @@ inline FieldLocationTables FieldLocationTablesFor(
                                  .room_slot = sample.slot,
                                  .counted = sample.counted});
   }
-  std::ranges::sort(catalog.locations, {},
-                    &Content::FieldLocation::location);
+  std::ranges::sort(catalog.locations, {}, &Content::FieldLocation::location);
   std::vector<std::vector<std::string>> zone_rows{
       {"id", "display_name", "music_id", "room_slots"}};
   std::vector<std::vector<std::string>> room_rows{
       {"zone", "display_name", "slot", "room"}};
   for (const auto& [zone, rooms] : zones) {
     const std::string id = SampleZoneId(zone);
-    zone_rows.push_back({id, "Zone " + id, "0",
-                         std::to_string(rooms.rbegin()->first + 1)});
+    zone_rows.push_back(
+        {id, "Zone " + id, "0", std::to_string(rooms.rbegin()->first + 1)});
     for (const auto& [slot, room] : rooms) {
       room_rows.push_back({id, "Room " + room, std::to_string(slot), room});
     }

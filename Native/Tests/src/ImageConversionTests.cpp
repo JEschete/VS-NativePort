@@ -37,6 +37,7 @@
 #include "Core/Sha256.hpp"
 #include "Effects/EffectResources.hpp"
 #include "Effects/EffectResourcesLive.hpp"
+#include "Ending/Credits/StaffRollCore.hpp"
 #include "Extract/DisConversion.hpp"
 #include "Extract/EffectTextureConversion.hpp"
 #include "Extract/EndingArtConversion.hpp"
@@ -49,7 +50,6 @@
 #include "Extract/WorkshopRecipeConversion.hpp"
 #include "Extract/ZndConversion.hpp"
 #include "Extract/ZudConversion.hpp"
-#include "Ending/Credits/StaffRollCore.hpp"
 #include "Field/BackgroundLive.hpp"
 #include "TestSupport/AudioConversionFixture.hpp"
 #include "TestSupport/EndingDisplayRecorder.hpp"
@@ -2407,9 +2407,10 @@ Bytes IllustrationTimBytes(std::size_t index) {
 }
 
 DataFiles EndingArtFiles() {
-  return {{"ENDING/ENDING.PRG", EndingProgramBytes()},
-          {"ENDING/ILLUST06.BIN", EncodeIllustration(IllustrationTimBytes(5), 3)},
-          {"ENDING/ILLUST16.BIN", EncodeIllustration(IllustrationTimBytes(15))}};
+  return {
+      {"ENDING/ENDING.PRG", EndingProgramBytes()},
+      {"ENDING/ILLUST06.BIN", EncodeIllustration(IllustrationTimBytes(5), 3)},
+      {"ENDING/ILLUST16.BIN", EncodeIllustration(IllustrationTimBytes(15))}};
 }
 
 Extract::ImageConversionReport RequiredImageConversion(const fs::path& root,
@@ -2439,9 +2440,9 @@ class ArtUploadHost final : public VS::test_support::EndingDisplayRecorder<
 
   void BeginRippleProjection(int /*depth*/) override {}
   [[nodiscard]] std::array<VS::Ending::ScreenPoint, VS::Ending::kQuadCorners>
-  ProjectQuad(const std::array<VS::Ending::Credits::ModelVertex,
-                               VS::Ending::kQuadCorners>& /*vertices*/)
-      override {
+  ProjectQuad(
+      const std::array<VS::Ending::Credits::ModelVertex,
+                       VS::Ending::kQuadCorners>& /*vertices*/) override {
     return {};
   }
   void StartEndingMusic(const VS::Audio::XaStreamRequest& /*music*/) override {}
@@ -2465,11 +2466,11 @@ TEST_CASE("The illustration codec expands literals, fills and back-references",
           "[content-images][ending-art]") {
   // "abc", three x, "pq" twice, then "qpq" copied from three back and
   // repeated.
-  const Bytes input{std::byte{2},    std::byte{'a'},  std::byte{'b'},
-                    std::byte{'c'},  std::byte{0x7D}, std::byte{2},
-                    std::byte{'x'},  std::byte{0x7E}, std::byte{1},
-                    std::byte{'p'},  std::byte{'q'},  std::byte{0x80},
-                    std::byte{2},    std::byte{0x7C}, std::byte{0x7F}};
+  const Bytes input{std::byte{2},   std::byte{'a'},  std::byte{'b'},
+                    std::byte{'c'}, std::byte{0x7D}, std::byte{2},
+                    std::byte{'x'}, std::byte{0x7E}, std::byte{1},
+                    std::byte{'p'}, std::byte{'q'},  std::byte{0x80},
+                    std::byte{2},   std::byte{0x7C}, std::byte{0x7F}};
   const auto decoded = Content::DecodeEndingIllustration(input, 16);
   REQUIRE(decoded.has_value());
   const std::string_view text = "abcxxxpqpqqpqqpq";
@@ -2499,12 +2500,17 @@ TEST_CASE("The illustration codec refuses runs that leave the input or output",
         "a back-reference ends early (input 1 of 1, output 0 of 16)");
 }
 
+// Lists `files` in `data` and converts their staff-roll art.
+void ConvertEndingArt(const TemporaryData& data, const DataFiles& files) {
+  data.WriteManifest(files);
+  REQUIRE(RequiredImageConversion(data.Root(), false).converted == 14);
+}
+
 TEST_CASE("Staff-roll art converts to named images that rebuild it",
           "[content-images][ending-art]") {
   TemporaryData data;
   const DataFiles files = EndingArtFiles();
-  data.WriteManifest(files);
-  CHECK(RequiredImageConversion(data.Root(), false).converted == 14);
+  ConvertEndingArt(data, files);
   const auto manifest = RequiredManifest(data.Root());
 
   const auto font =
@@ -2520,6 +2526,15 @@ TEST_CASE("Staff-roll art converts to named images that rebuild it",
   CHECK(Content::PackedWords(font.image) ==
         WordsOf(Slice(program, 0x785C + kTimDataOffset + 32 + 12,
                       std::size_t{64} * 224 * 2)));
+}
+
+TEST_CASE(
+    "Staff-roll art converts the title logo and first illustration from the "
+    "program",
+    "[content-images][ending-art]") {
+  TemporaryData data;
+  ConvertEndingArt(data, EndingArtFiles());
+  const auto manifest = RequiredManifest(data.Root());
   const auto logo =
       RequiredImage(data.Root(), manifest, "image.ending.title-logo");
   CHECK(logo.image.palettes.size() == 2);
@@ -2528,7 +2543,14 @@ TEST_CASE("Staff-roll art converts to named images that rebuild it",
   CHECK(first.provenance.source == "ENDING/ENDING.PRG");
   CHECK((first.image.depth == Content::ImageDepth::kIndexed8 &&
          first.image.width == 320 && first.image.height == 224));
+}
 
+TEST_CASE("Staff-roll art converts a coded illustration file to its TIM",
+          "[content-images][ending-art]") {
+  TemporaryData data;
+  const DataFiles files = EndingArtFiles();
+  ConvertEndingArt(data, files);
+  const auto manifest = RequiredManifest(data.Root());
   const auto sixth =
       RequiredImage(data.Root(), manifest, "image.ending.illustration-06");
   const Bytes tim = IllustrationTimBytes(5);
@@ -2541,12 +2563,12 @@ TEST_CASE("Staff-roll art converts to named images that rebuild it",
   CHECK(Content::PaletteWords(sixth.image) ==
         WordsOf(Slice(tim, kTimDataOffset, 512)));
   CHECK(Content::PackedWords(sixth.image) ==
-        WordsOf(Slice(tim, kTimDataOffset + 512 + 12,
-                      std::size_t{160} * 224 * 2)));
-  const auto name = Content::ParseJsonText(
-      ReadBytes(data.Root() / "textures" / "ending" /
-                "illustration-06.image.json"),
-      "illustration-06.image.json");
+        WordsOf(
+            Slice(tim, kTimDataOffset + 512 + 12, std::size_t{160} * 224 * 2)));
+  const auto name =
+      Content::ParseJsonText(ReadBytes(data.Root() / "textures" / "ending" /
+                                       "illustration-06.image.json"),
+                             "illustration-06.image.json");
   REQUIRE(name.has_value());
   CHECK(name->value(std::string(Content::kDisplayName), std::string{}) ==
         "Ending illustration 6");
@@ -2606,7 +2628,8 @@ TEST_CASE("Staff-roll art conversion refuses sources it cannot rebuild",
     Bytes tim = IllustrationTimBytes(6);
     tim.resize(tim.size() - 2);
     CHECK(EndingArtError("ENDING/ILLUST07.BIN", EncodeIllustration(tim))
-              .starts_with("ENDING/ILLUST07.BIN: image.ending.illustration-07: "));
+              .starts_with(
+                  "ENDING/ILLUST07.BIN: image.ending.illustration-07: "));
   }
   SECTION("an illustration the staff roll does not name") {
     CHECK(EndingArtError("ENDING/ILLUST17.BIN",
@@ -2618,12 +2641,12 @@ TEST_CASE("Staff-roll art conversion refuses sources it cannot rebuild",
 TEST_CASE("Staff-roll art planning takes the raw files the registry names",
           "[content-images][ending-art]") {
   DataFiles files = EndingArtFiles();
-  const auto art =
-      Extract::PlanEndingArtConversions(EntriesOf(files), ReaderOf(files), false);
+  const auto art = Extract::PlanEndingArtConversions(EntriesOf(files),
+                                                     ReaderOf(files), false);
   REQUIRE(art.has_value());
   CHECK(art->size() == 1);
-  const auto illustrations =
-      Extract::PlanEndingArtConversions(EntriesOf(files), ReaderOf(files), true);
+  const auto illustrations = Extract::PlanEndingArtConversions(
+      EntriesOf(files), ReaderOf(files), true);
   REQUIRE(illustrations.has_value());
   CHECK(illustrations->size() == 2);
 
@@ -2637,8 +2660,8 @@ TEST_CASE("Staff-roll art planning takes the raw files the registry names",
         "mode2");
 
   files.emplace("ENDING/ILLUST05.BIN", Bytes{std::byte{0x7F}});
-  const auto unnamed =
-      Extract::PlanEndingArtConversions(EntriesOf(files), ReaderOf(files), true);
+  const auto unnamed = Extract::PlanEndingArtConversions(EntriesOf(files),
+                                                         ReaderOf(files), true);
   REQUIRE_FALSE(unnamed.has_value());
   CHECK(unnamed.error() ==
         "ENDING/ILLUST05.BIN: the staff roll names no image of this file");
@@ -2647,8 +2670,8 @@ TEST_CASE("Staff-roll art planning takes the raw files the registry names",
 TEST_CASE("Data stores require the converted image of an illustration file",
           "[content-images][ending-art]") {
   TemporaryData data;
-  data.WriteManifest({{"ENDING/ILLUST09.BIN",
-                       EncodeIllustration(IllustrationTimBytes(8))}});
+  data.WriteManifest(
+      {{"ENDING/ILLUST09.BIN", EncodeIllustration(IllustrationTimBytes(8))}});
   REQUIRE(RequiredConversion(data.Root(), false).converted == 1);
   CHECK(ConversionError(data).empty());
   const fs::path path = data.Root() / "manifest.json";
@@ -2670,11 +2693,10 @@ TEST_CASE("Data stores require the converted image of an illustration file",
   CHECK(error.find("ending-illust-png") != std::string::npos);
 }
 
-TEST_CASE("An authored staff-roll illustration reaches the staff roll's upload",
-          "[content-images][ending-art]") {
-  TemporaryData data;
-  data.WriteManifest(EndingArtFiles());
-  REQUIRE(RequiredImageConversion(data.Root(), false).converted == 14);
+// Converts the staff-roll art in `data`, then authors illustration 6 over the
+// converted files (pixels reversed, first color changed) and returns it.
+Content::NativeImage AuthorIllustration(const TemporaryData& data) {
+  ConvertEndingArt(data, EndingArtFiles());
   const fs::path directory = data.Root() / "textures" / "ending";
   auto authored = Content::LoadImageFiles(directory, "illustration-06");
   REQUIRE(authored.has_value());
@@ -2683,24 +2705,37 @@ TEST_CASE("An authored staff-roll illustration reaches the staff roll's upload",
   auto files = Extract::EncodeImageFiles(*authored, "illustration-06");
   REQUIRE(files.has_value());
   REQUIRE(Extract::WriteImageFiles(directory, *files).has_value());
+  return authored->image;
+}
 
+TEST_CASE("An authored staff-roll illustration loads back as authored",
+          "[content-images][ending-art]") {
+  TemporaryData data;
+  const Content::NativeImage authored = AuthorIllustration(data);
+  const auto manifest = RequiredManifest(data.Root());
+  CHECK(RequiredImage(data.Root(), manifest, "image.ending.illustration-06")
+            .image == authored);
+}
+
+TEST_CASE("An authored staff-roll illustration reaches the staff roll's upload",
+          "[content-images][ending-art]") {
+  TemporaryData data;
+  const Content::NativeImage authored = AuthorIllustration(data);
   const auto manifest = RequiredManifest(data.Root());
   ArtUploadHost host;
-  const auto loaded =
-      RequiredImage(data.Root(), manifest, "image.ending.illustration-06");
-  CHECK(loaded.image == authored->image);
-  host.images.emplace("image.ending.illustration-06", loaded.image);
-  CHECK(VS::Ending::Credits::UploadTexture("image.ending.illustration-06",
-                                           host));
+  host.images.emplace(
+      "image.ending.illustration-06",
+      RequiredImage(data.Root(), manifest, "image.ending.illustration-06")
+          .image);
+  CHECK(
+      VS::Ending::Credits::UploadTexture("image.ending.illustration-06", host));
   REQUIRE(host.loaded_pixels.size() == 2);
-  const auto colors = Content::PaletteWords(authored->image);
-  const auto words = Content::PackedWords(authored->image);
-  CHECK(host.loaded_pixels[0] ==
-        Bytes(std::as_bytes(std::span(colors)).begin(),
-              std::as_bytes(std::span(colors)).end()));
-  CHECK(host.loaded_pixels[1] ==
-        Bytes(std::as_bytes(std::span(words)).begin(),
-              std::as_bytes(std::span(words)).end()));
+  const auto colors = Content::PaletteWords(authored);
+  const auto words = Content::PackedWords(authored);
+  CHECK(host.loaded_pixels[0] == Bytes(std::as_bytes(std::span(colors)).begin(),
+                                       std::as_bytes(std::span(colors)).end()));
+  CHECK(host.loaded_pixels[1] == Bytes(std::as_bytes(std::span(words)).begin(),
+                                       std::as_bytes(std::span(words)).end()));
   const Bytes tim = IllustrationTimBytes(5);
   CHECK(host.loaded_pixels[1] !=
         Slice(tim, kTimDataOffset + 512 + 12, std::size_t{160} * 224 * 2));
@@ -2714,8 +2749,8 @@ TEST_CASE("extracted staff-roll art corpus converts to the named images",
   DataFiles input_files;
   for (const Content::DataStore::Entry& entry : *entries) {
     if (entry.form == "raw" && Content::EndingArtCount(entry.path) != 0) {
-      input_files.emplace(entry.path,
-                          ReadBytes(source_root / "disc" / fs::path(entry.path)));
+      input_files.emplace(
+          entry.path, ReadBytes(source_root / "disc" / fs::path(entry.path)));
     }
   }
   REQUIRE(input_files.size() == 12);

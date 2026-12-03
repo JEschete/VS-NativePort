@@ -6,8 +6,8 @@
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
-#include <functional>
 #include <fstream>
+#include <functional>
 #include <iterator>
 #include <memory>
 #include <optional>
@@ -16,6 +16,7 @@
 #include <string>
 #include <string_view>
 #include <system_error>
+#include <utility>
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
@@ -1428,7 +1429,9 @@ constexpr int kPickerTicks = 8;
 
 using LearnedFlags = decltype(std::to_array(VS::State::learnedActionFlags));
 
-LearnedFlags LearnedNow() { return std::to_array(VS::State::learnedActionFlags); }
+LearnedFlags LearnedNow() {
+  return std::to_array(VS::State::learnedActionFlags);
+}
 
 template <class T>
 bool SameBytes(const T& before, const T& after) {
@@ -1717,9 +1720,7 @@ class FlowSession final : public VS::Boot::SessionHost,
   // The staff roll's state, kept across the session's endings.
   Credits::State credits;
 
-  bool Run() {
-    return VS::Boot::RunSession(state, *this, *this, Mode::kTitle);
-  }
+  bool Run() { return VS::Boot::RunSession(state, *this, *this, Mode::kTitle); }
 
   std::optional<Mode> RunMode(Mode mode) {
     switch (mode) {
@@ -1942,8 +1943,8 @@ struct FlowFixture {
   FlowStateGuard guard;
   FlowSession session{menu.root};
   std::vector<std::string> ending_log;
-  VS::Core::LogObserver previous_observer = VS::Core::SetLogObserver(
-      [this](const VS::Core::LogRecord& record) {
+  VS::Core::LogObserver previous_observer =
+      VS::Core::SetLogObserver([this](const VS::Core::LogRecord& record) {
         if (record.channel == "ending") {
           ending_log.emplace_back(record.message);
         }
@@ -1970,8 +1971,9 @@ void CheckCommittedOnce(const EndingRecord& ending) {
 }
 
 // The resumed records are the ones the ending committed: its flags (the
-// title's puzzle mode aside), score, learned actions and the start room.
-void CheckResumedCommit(const LoadedState& loaded, const EndingRecord& ending) {
+// title's puzzle mode aside), score and learned actions.
+void CheckResumedRecords(const LoadedState& loaded,
+                         const EndingRecord& ending) {
   VS::State::StateFlags flags = loaded.flags;
   flags.puzzle_mode = ending.flags.puzzle_mode;
   CHECK(SameBytes(flags, ending.flags));
@@ -1983,6 +1985,10 @@ void CheckResumedCommit(const LoadedState& loaded, const EndingRecord& ending) {
   CHECK(loaded.score.map_completion == ending.score.map_completion);
   CHECK(loaded.score.opened_chest_count == ending.score.opened_chest_count);
   CHECK(loaded.learned == ending.learned);
+}
+
+// The resumed game starts a new game plus in the start room.
+void CheckResumedStart(const LoadedState& loaded) {
   CHECK(loaded.entry.destination_zone_id == 1);
   CHECK(loaded.entry.destination_room_id == 0);
   CHECK(loaded.entry.entry_tile_x == 4);
@@ -2012,20 +2018,142 @@ void CheckTitleClean(const TitleRecord& title) {
   CHECK_FALSE(title.clear_staged);
   CHECK(VS::State::stateFlags.clear_count == 0);
 }
+
+// A first run's ending accepted at the next title, then Continue.
+void RunAcceptedClear(FlowSession& session) {
+  session.titles = {{}, {.entry = MenuItemId::kContinue}};
+  session.games = {{}};
+  REQUIRE(session.Run());
+  REQUIRE(session.endings.size() == 1);
+  REQUIRE(session.title_records.size() == 2);
+}
+
+// Stores a previous save, declines the clear save over it and continues;
+// returns the previous save's bytes.
+std::string RunDeclinedOverSave(FlowFixture& fixture) {
+  fixture.content.Store(MenuContentFixture::Document());
+  std::string original = FileBytes(fixture.menu.root / "slot00.vssave");
+  FlowSession& session = fixture.session;
+  session.titles = {
+      {}, {.consent = Consent::kDecline, .entry = MenuItemId::kContinue}};
+  session.games = {{}};
+  REQUIRE(session.Run());
+  REQUIRE(session.title_records.size() == 2);
+  return original;
+}
+
+void CheckDeclinedEnd(const FlowSession& session) {
+  CheckTitleClean(session.title_records.back());
+  CHECK(session.endings.size() == 1);
+  CHECK_FALSE(session.state.clear_save);
+}
+
+// Three endings: a full roll, a skip on its first frame and one on its last.
+void RunCreditSkips(FlowSession& session) {
+  const TitlePlan decline{.consent = Consent::kDecline};
+  session.titles = {{}, decline, decline, decline};
+  session.games = {{}, {.skip_frame = 1}, {.skip_frame = kSkipOnLastFrame}};
+  REQUIRE(session.Run());
+  REQUIRE(session.endings.size() == 3);
+  REQUIRE(session.title_records.size() == 4);
+}
+
+void RunRefusedClear(FlowSession& session) {
+  session.titles = {{}, {}};
+  session.games = {{.refuse_clear = true}};
+  REQUIRE(session.Run());
+  REQUIRE(session.endings.size() == 1);
+  REQUIRE(session.title_records.size() == 2);
+}
+
+// Three endings: a skipped one declined, then two full ones accepted.
+void RunRepeatedCycles(FlowSession& session) {
+  session.titles = {{}, {.consent = Consent::kDecline}, {}, {}};
+  session.games = {{.skip_frame = 1}, {}, {}};
+  REQUIRE(session.Run());
+  REQUIRE(session.endings.size() == 3);
+  REQUIRE(session.title_records.size() == 4);
+}
+
+// Stores a previous save, fails the clear-save write over it and continues;
+// returns the previous save's bytes.
+std::string RunFailedOverSave(FlowFixture& fixture) {
+  fixture.content.Store(MenuContentFixture::Document());
+  std::string original = FileBytes(fixture.menu.root / "slot00.vssave");
+  FlowSession& session = fixture.session;
+  session.games = {{}};
+  session.titles = {{}, {.fail_write = true, .entry = MenuItemId::kContinue}};
+  REQUIRE(session.Run());
+  REQUIRE(session.title_records.size() == 2);
+  return original;
+}
+
+void RunFailedNoSave(FlowSession& session) {
+  session.games = {{}};
+  session.titles = {{}, {.fail_write = true, .entry = MenuItemId::kContinue}};
+  REQUIRE(session.Run());
+  REQUIRE(session.title_records.size() == 2);
+}
+
+void CheckFailedWriteEnd(const FlowSession& session) {
+  CheckTitleClean(session.title_records[1]);
+  CHECK(session.title_records[1].offered == ClearSaveOffer{.clear_count = 1});
+}
+
+// A soft reset during the first staff roll, then a full ending declined.
+void RunResetDuringRoll(FlowSession& session) {
+  constexpr int kResetFrame = 10;
+  const TitlePlan decline{.consent = Consent::kDecline};
+  session.titles = {{}, {}, decline};
+  session.games = {{.reset_frame = kResetFrame}, {}};
+  REQUIRE(session.Run());
+}
+
+// The title after a game left before its ending offers nothing.
+void CheckLeftTitle(const FlowSession& session) {
+  REQUIRE(session.title_records.size() >= 2);
+  const TitleRecord& title = session.title_records[1];
+  CHECK_FALSE(title.offered);
+  CHECK(title.save_status.empty());
+  CheckTitleClean(title);
+  CHECK_FALSE(title.resume_pending);
+  CHECK(title.selection == 0);
+}
+
+void CheckLeftSession(const FlowFixture& fixture) {
+  const FlowSession& session = fixture.session;
+  CHECK_FALSE(session.offers_in_game[0]);
+  CHECK_FALSE(session.state.clear_save);
+  // The soft reset resets the session, then so does the jump to the title.
+  CHECK(session.title_records[1].native_resets == 2);
+  CHECK(SaveEntries(fixture.menu.root).empty());
+}
 }  // namespace
 
 TEST_CASE("Accepted clear save continues with the committed clear",
           "[title-ending-flows][save-clear][session]") {
   FlowFixture fixture;
   FlowSession& session = fixture.session;
-  session.titles = {{}, {.entry = MenuItemId::kContinue}};
-  session.games = {{}};
-  REQUIRE(session.Run());
-  REQUIRE(session.endings.size() == 1);
-  REQUIRE(session.title_records.size() == 2);
-  const EndingRecord& ending = session.endings[0];
+  RunAcceptedClear(session);
   const TitleRecord& title = session.title_records[1];
-  CheckCommittedOnce(ending);
+  CHECK(title.selection == 1);
+  CHECK(title.load_result == 1);
+  CHECK(title.resume_pending);
+  REQUIRE(title.loaded.has_value());
+  CheckResumedRecords(Engaged(title.loaded), session.endings[0]);
+  CheckResumedStart(Engaged(title.loaded));
+  CHECK(session.entry_modes == std::vector<int>{0, 1});
+  CHECK(VS::Boot::gameEntryMode == 1);
+  CHECK_FALSE(session.state.clear_save);
+}
+
+TEST_CASE("Accepted clear save writes the committed clear once",
+          "[title-ending-flows][save-clear][session]") {
+  FlowFixture fixture;
+  FlowSession& session = fixture.session;
+  RunAcceptedClear(session);
+  const TitleRecord& title = session.title_records[1];
+  CheckCommittedOnce(session.endings[0]);
   CHECK_FALSE(session.title_records[0].offered);
   CHECK(title.offered == ClearSaveOffer{.clear_count = 1});
   CHECK(title.save_status == "text.save.complete");
@@ -2034,83 +2162,63 @@ TEST_CASE("Accepted clear save continues with the committed clear",
   CHECK(Engaged(title.saved).new_game_entry.has_value());
   CheckClearSaveProgress(Engaged(title.saved));
   CHECK_FALSE(title.clear_staged);
-  CHECK(title.selection == 1);
-  CHECK(title.load_result == 1);
-  CHECK(title.resume_pending);
-  REQUIRE(title.loaded.has_value());
-  CheckResumedCommit(Engaged(title.loaded), ending);
-  CHECK(session.entry_modes == std::vector<int>{0, 1});
-  CHECK(VS::Boot::gameEntryMode == 1);
-  CHECK_FALSE(session.state.clear_save);
   CheckSessionResets(session);
 }
 
 TEST_CASE("Declined clear save writes nothing and Continue keeps the old save",
           "[title-ending-flows][save-clear][session]") {
   FlowFixture fixture;
+  const std::string original = RunDeclinedOverSave(fixture);
+  const FlowSession& session = fixture.session;
+  const TitleRecord& title = session.title_records[1];
+  CHECK(title.offered == ClearSaveOffer{.clear_count = 1});
+  CHECK(title.save_result == -1);
+  CHECK(title.cumulative_after_save == 19);
+  CHECK(title.entries_after_save == std::vector<std::string>{"slot00.vssave"});
+  CHECK(FileBytes(fixture.menu.root / "slot00.vssave") == original);
+  CheckDeclinedEnd(session);
+}
+
+TEST_CASE("Declined clear save over a previous save continues from that save",
+          "[title-ending-flows][save-clear][session]") {
+  FlowFixture fixture;
+  RunDeclinedOverSave(fixture);
+  const FlowSession& session = fixture.session;
+  const TitleRecord& title = session.title_records[1];
+  CHECK(title.selection == 1);
+  CHECK(title.continue_status == Save::FileStatus::kValid);
+  CHECK(title.load_result == 1);
+  REQUIRE(title.loaded.has_value());
+  const LoadedState& loaded = Engaged(title.loaded);
+  CHECK(loaded.flags.clear_count == 0);
+  CHECK(loaded.score.clear_count == 0);
+  CHECK(loaded.entry.destination_zone_id == 9);
+  CheckDeclinedEnd(session);
+}
+
+TEST_CASE("Declined clear save with no save writes no file",
+          "[title-ending-flows][save-clear][session]") {
+  FlowFixture fixture;
   FlowSession& session = fixture.session;
-  const fs::path path = fixture.menu.root / "slot00.vssave";
-  SECTION("Over a previous save") {
-    fixture.content.Store(MenuContentFixture::Document());
-    const std::string original = FileBytes(path);
-    session.titles = {
-        {}, {.consent = Consent::kDecline, .entry = MenuItemId::kContinue}};
-    session.games = {{}};
-    REQUIRE(session.Run());
-    REQUIRE(session.title_records.size() == 2);
-    const TitleRecord& title = session.title_records[1];
-    CHECK(title.offered == ClearSaveOffer{.clear_count = 1});
-    CHECK(title.save_result == -1);
-    CHECK(title.cumulative_after_save == 19);
-    CHECK(title.entries_after_save ==
-          std::vector<std::string>{"slot00.vssave"});
-    CHECK(FileBytes(path) == original);
-    CHECK(title.selection == 1);
-    CHECK(title.continue_status == Save::FileStatus::kValid);
-    CHECK(title.load_result == 1);
-    REQUIRE(title.loaded.has_value());
-    const LoadedState& loaded = Engaged(title.loaded);
-    CHECK(loaded.flags.clear_count == 0);
-    CHECK(loaded.score.clear_count == 0);
-    CHECK(loaded.entry.destination_zone_id == 9);
-  }
-  SECTION("With no save") {
-    session.titles = {{}, {.consent = Consent::kDecline}};
-    session.games = {{}};
-    REQUIRE(session.Run());
-    REQUIRE(session.title_records.size() == 2);
-    const TitleRecord& title = session.title_records[1];
-    CHECK(title.offered == ClearSaveOffer{.clear_count = 1});
-    CHECK(title.save_result == -1);
-    CHECK(title.entries_after_save.empty());
-    CHECK(title.selection == 0);
-    CHECK(SaveEntries(fixture.menu.root).empty());
-  }
-  CheckTitleClean(session.title_records.back());
-  CHECK(session.endings.size() == 1);
-  CHECK_FALSE(session.state.clear_save);
+  session.titles = {{}, {.consent = Consent::kDecline}};
+  session.games = {{}};
+  REQUIRE(session.Run());
+  REQUIRE(session.title_records.size() == 2);
+  const TitleRecord& title = session.title_records[1];
+  CHECK(title.offered == ClearSaveOffer{.clear_count = 1});
+  CHECK(title.save_result == -1);
+  CHECK(title.entries_after_save.empty());
+  CHECK(title.selection == 0);
+  CHECK(SaveEntries(fixture.menu.root).empty());
+  CheckDeclinedEnd(session);
 }
 
 TEST_CASE("Credits skip on the first or last frame commits the clear once",
           "[title-ending-flows][ending][session]") {
   FlowFixture fixture;
   FlowSession& session = fixture.session;
-  const TitlePlan decline{.consent = Consent::kDecline};
-  session.titles = {{}, decline, decline, decline};
-  session.games = {{}, {.skip_frame = 1}, {.skip_frame = kSkipOnLastFrame}};
-  REQUIRE(session.Run());
-  REQUIRE(session.endings.size() == 3);
-  REQUIRE(session.title_records.size() == 4);
+  RunCreditSkips(session);
   const auto& endings = session.endings;
-  CHECK(endings[0].elapsed_frames == kCreditsFrames);
-  CHECK_FALSE(endings[0].skipped);
-  // The skip fades the roll out long before its script ends.
-  CHECK(endings[1].skipped);
-  CHECK(endings[1].elapsed_frames > 1);
-  CHECK(endings[1].elapsed_frames < kCreditsFrames / 2);
-  // Start on the script's last frame is still a skip, but ends no sooner.
-  CHECK(endings[2].skipped);
-  CHECK(endings[2].elapsed_frames == kCreditsFrames);
   for (std::size_t run = 0; run < endings.size(); ++run) {
     INFO("run " << run);
     CheckCommittedOnce(endings[run]);
@@ -2125,24 +2233,27 @@ TEST_CASE("Credits skip on the first or last frame commits the clear once",
   CHECK(SaveEntries(fixture.menu.root).empty());
 }
 
+TEST_CASE("Credits skip fades the roll out early, except on its last frame",
+          "[title-ending-flows][ending][session]") {
+  FlowFixture fixture;
+  RunCreditSkips(fixture.session);
+  const auto& endings = fixture.session.endings;
+  CHECK(endings[0].elapsed_frames == kCreditsFrames);
+  CHECK_FALSE(endings[0].skipped);
+  // The skip fades the roll out long before its script ends.
+  CHECK(endings[1].skipped);
+  CHECK(endings[1].elapsed_frames > 1);
+  CHECK(endings[1].elapsed_frames < kCreditsFrames / 2);
+  // Start on the script's last frame is still a skip, but ends no sooner.
+  CHECK(endings[2].skipped);
+  CHECK(endings[2].elapsed_frames == kCreditsFrames);
+}
+
 TEST_CASE("A refused clear writes nothing and returns to a clean title",
           "[title-ending-flows][ending][save-clear][session]") {
   FlowFixture fixture;
   FlowSession& session = fixture.session;
-  session.titles = {{}, {}};
-  session.games = {{.refuse_clear = true}};
-  REQUIRE(session.Run());
-  REQUIRE(session.endings.size() == 1);
-  REQUIRE(session.title_records.size() == 2);
-  const EndingRecord& ending = session.endings[0];
-  CHECK(ending.commits == 1);
-  CHECK(ending.results_shown == 0);
-  CHECK_FALSE(ending.results);
-  // The refused clear left the game's records as the game ended them.
-  CHECK(ending.flags.clear_count == 0);
-  CHECK(ending.flags.difficulty == kInvalidDifficulty);
-  CHECK(ending.score.clear_count == 0);
-  CHECK(fixture.Logged("Clear refused"));
+  RunRefusedClear(session);
   const TitleRecord& title = session.title_records[1];
   CHECK_FALSE(title.offered);
   CHECK(title.save_status.empty());
@@ -2153,15 +2264,26 @@ TEST_CASE("A refused clear writes nothing and returns to a clean title",
   CheckSessionResets(session);
 }
 
+TEST_CASE("A refused clear shows no results and keeps the game's records",
+          "[title-ending-flows][ending][save-clear][session]") {
+  FlowFixture fixture;
+  RunRefusedClear(fixture.session);
+  const EndingRecord& ending = fixture.session.endings[0];
+  CHECK(ending.commits == 1);
+  CHECK(ending.results_shown == 0);
+  CHECK_FALSE(ending.results);
+  // The refused clear left the game's records as the game ended them.
+  CHECK(ending.flags.clear_count == 0);
+  CHECK(ending.flags.difficulty == kInvalidDifficulty);
+  CHECK(ending.score.clear_count == 0);
+  CHECK(fixture.Logged("Clear refused"));
+}
+
 TEST_CASE("Repeated title and ending cycles start each run over",
           "[title-ending-flows][ending][save-clear][session]") {
   FlowFixture fixture;
   FlowSession& session = fixture.session;
-  session.titles = {{}, {.consent = Consent::kDecline}, {}, {}};
-  session.games = {{.skip_frame = 1}, {}, {}};
-  REQUIRE(session.Run());
-  REQUIRE(session.endings.size() == 3);
-  REQUIRE(session.title_records.size() == 4);
+  RunRepeatedCycles(session);
   for (std::size_t run = 0; run < session.endings.size(); ++run) {
     INFO("run " << run);
     CheckCommittedOnce(session.endings[run]);
@@ -2173,14 +2295,28 @@ TEST_CASE("Repeated title and ending cycles start each run over",
     CHECK_FALSE(session.title_records[run + 1].resume_pending);
     CHECK_FALSE(session.offers_in_game[run]);
   }
+  CheckSessionResets(session);
+}
+
+TEST_CASE("Repeated ending cycles do not carry a credits skip over",
+          "[title-ending-flows][ending][save-clear][session]") {
+  FlowFixture fixture;
+  RunRepeatedCycles(fixture.session);
+  const auto& endings = fixture.session.endings;
   // The first run's skip does not carry into the next roll.
-  CHECK(session.endings[0].skipped);
-  CHECK_FALSE(session.endings[1].skipped);
-  CHECK(session.endings[1].elapsed_frames == kCreditsFrames);
-  CHECK(session.endings[2].elapsed_frames == kCreditsFrames);
+  CHECK(endings[0].skipped);
+  CHECK_FALSE(endings[1].skipped);
+  CHECK(endings[1].elapsed_frames == kCreditsFrames);
+  CHECK(endings[2].elapsed_frames == kCreditsFrames);
+}
+
+TEST_CASE("Repeated accepted clear saves differ only by one generation",
+          "[title-ending-flows][ending][save-clear][session]") {
+  FlowFixture fixture;
+  RunRepeatedCycles(fixture.session);
   // The second accepted clear save is the first one, one generation on.
-  const auto& first = session.title_records[2].saved;
-  const auto& second = session.title_records[3].saved;
+  const auto& first = fixture.session.title_records[2].saved;
+  const auto& second = fixture.session.title_records[3].saved;
   REQUIRE(first.has_value());
   REQUIRE(second.has_value());
   CHECK(Engaged(first).generation == 1);
@@ -2191,8 +2327,12 @@ TEST_CASE("Repeated title and ending cycles start each run over",
   const auto same = Save::SameDocument(Engaged(first), rewritten);
   REQUIRE(same.has_value());
   CHECK(Engaged(same));
-  CheckSessionResets(session);
-  // The title's resets are idempotent.
+}
+
+TEST_CASE("Repeated title resets after ending cycles are idempotent",
+          "[title-ending-flows][ending][save-clear][session]") {
+  FlowFixture fixture;
+  RunRepeatedCycles(fixture.session);
   for (int repeat = 0; repeat < 2; ++repeat) {
     VS::Boot::ResetLiveSessionState();
     VS::Title::LiveTitleHost().ResetSession();
@@ -2207,87 +2347,92 @@ TEST_CASE("Repeated title and ending cycles start each run over",
 TEST_CASE("A failed clear-save write leaves Continue on the previous save",
           "[title-ending-flows][save-clear][session]") {
   FlowFixture fixture;
+  RunFailedOverSave(fixture);
+  const FlowSession& session = fixture.session;
+  const TitleRecord& title = session.title_records[1];
+  CHECK(title.selection == 1);
+  CHECK(title.continue_status == Save::FileStatus::kValid);
+  CHECK(title.load_result == 1);
+  REQUIRE(title.loaded.has_value());
+  CHECK(Engaged(title.loaded).flags.clear_count == 0);
+  CHECK(Engaged(title.loaded).entry.destination_zone_id == 9);
+  CheckFailedWriteEnd(session);
+}
+
+TEST_CASE("A failed clear-save write keeps the previous save's bytes",
+          "[title-ending-flows][save-clear][session]") {
+  FlowFixture fixture;
+  const std::string original = RunFailedOverSave(fixture);
+  const FlowSession& session = fixture.session;
+  const TitleRecord& title = session.title_records[1];
+  CHECK(title.save_status == "text.save.save-failed");
+  CHECK(title.save_result == -1);
+  CHECK(title.cumulative_after_save == 19);
+  CHECK(title.entries_after_save ==
+        std::vector<std::string>{"slot00.vssave", "slot00.vssave.lock"});
+  CHECK(FileBytes(fixture.menu.root / "slot00.vssave") == original);
+  CheckFailedWriteEnd(session);
+}
+
+TEST_CASE("A failed clear-save write with no save writes no file",
+          "[title-ending-flows][save-clear][session]") {
+  FlowFixture fixture;
   FlowSession& session = fixture.session;
-  const fs::path path = fixture.menu.root / "slot00.vssave";
-  session.games = {{}};
-  SECTION("Over a previous save") {
-    fixture.content.Store(MenuContentFixture::Document());
-    const std::string original = FileBytes(path);
-    session.titles = {
-        {}, {.fail_write = true, .entry = MenuItemId::kContinue}};
-    REQUIRE(session.Run());
-    REQUIRE(session.title_records.size() == 2);
-    const TitleRecord& title = session.title_records[1];
-    CHECK(title.save_status == "text.save.save-failed");
-    CHECK(title.save_result == -1);
-    CHECK(title.cumulative_after_save == 19);
-    CHECK(title.entries_after_save ==
-          std::vector<std::string>{"slot00.vssave", "slot00.vssave.lock"});
-    CHECK(FileBytes(path) == original);
-    CHECK(title.selection == 1);
-    CHECK(title.continue_status == Save::FileStatus::kValid);
-    CHECK(title.load_result == 1);
-    REQUIRE(title.loaded.has_value());
-    CHECK(Engaged(title.loaded).flags.clear_count == 0);
-    CHECK(Engaged(title.loaded).entry.destination_zone_id == 9);
-  }
-  SECTION("With no save") {
-    session.titles = {
-        {}, {.fail_write = true, .entry = MenuItemId::kContinue}};
-    REQUIRE(session.Run());
-    REQUIRE(session.title_records.size() == 2);
-    const TitleRecord& title = session.title_records[1];
-    CHECK(title.save_status == "text.save.save-failed");
-    CHECK(title.entries_after_save ==
-          std::vector<std::string>{"slot00.vssave.lock"});
-    CHECK(title.selection == 0);
-    CHECK(title.continue_status == Save::FileStatus::kEmpty);
-    CHECK(title.load_status == "text.save.unusable");
-    CHECK(title.load_result == -1);
-    CHECK_FALSE(title.resume_pending);
-    CHECK(SaveEntries(fixture.menu.root).empty());
-  }
-  CheckTitleClean(session.title_records[1]);
-  CHECK(session.title_records[1].offered == ClearSaveOffer{.clear_count = 1});
+  RunFailedNoSave(session);
+  const TitleRecord& title = session.title_records[1];
+  CHECK(title.save_status == "text.save.save-failed");
+  CHECK(title.entries_after_save ==
+        std::vector<std::string>{"slot00.vssave.lock"});
+  CHECK(SaveEntries(fixture.menu.root).empty());
+  CheckFailedWriteEnd(session);
+}
+
+TEST_CASE("A failed clear-save write with no save leaves nothing to continue",
+          "[title-ending-flows][save-clear][session]") {
+  FlowFixture fixture;
+  FlowSession& session = fixture.session;
+  RunFailedNoSave(session);
+  const TitleRecord& title = session.title_records[1];
+  CHECK(title.selection == 0);
+  CHECK(title.continue_status == Save::FileStatus::kEmpty);
+  CHECK(title.load_status == "text.save.unusable");
+  CHECK(title.load_result == -1);
+  CHECK_FALSE(title.resume_pending);
+  CheckFailedWriteEnd(session);
 }
 
 TEST_CASE("Leaving a game before the ending leaves no ending state",
           "[title-ending-flows][ending][session]") {
   FlowFixture fixture;
   FlowSession& session = fixture.session;
-  const TitlePlan decline{.consent = Consent::kDecline};
-  SECTION("Soft reset from the game") {
-    session.titles = {{}, {}};
-    session.games = {{.exit = Exit::kSoftReset}};
-    REQUIRE(session.Run());
-    CHECK(session.staff_rolls == 0);
-    CHECK(session.endings.empty());
-  }
-  SECTION("Soft reset during the staff roll, then a full ending") {
-    constexpr int kResetFrame = 10;
-    session.titles = {{}, {}, decline};
-    session.games = {{.reset_frame = kResetFrame}, {}};
-    REQUIRE(session.Run());
-    CHECK(session.staff_rolls == 2);
-    // The interrupted roll committed nothing; the next one is complete.
-    REQUIRE(session.endings.size() == 1);
-    CheckCommittedOnce(session.endings[0]);
-    CHECK(session.endings[0].elapsed_frames == kCreditsFrames);
-    REQUIRE(session.title_records.size() == 3);
-    CHECK(session.title_records[2].offered ==
-          ClearSaveOffer{.clear_count = 1});
-    CHECK_FALSE(session.offers_in_game[1]);
-  }
-  REQUIRE(session.title_records.size() >= 2);
-  const TitleRecord& title = session.title_records[1];
-  CHECK_FALSE(title.offered);
-  CHECK(title.save_status.empty());
-  CheckTitleClean(title);
-  CHECK_FALSE(title.resume_pending);
-  CHECK(title.selection == 0);
-  CHECK_FALSE(session.offers_in_game[0]);
-  CHECK_FALSE(session.state.clear_save);
-  // The soft reset resets the session, then so does the jump to the title.
-  CHECK(title.native_resets == 2);
-  CHECK(SaveEntries(fixture.menu.root).empty());
+  session.titles = {{}, {}};
+  session.games = {{.exit = Exit::kSoftReset}};
+  REQUIRE(session.Run());
+  CHECK(session.staff_rolls == 0);
+  CHECK(session.endings.empty());
+  CheckLeftTitle(session);
+  CheckLeftSession(fixture);
+}
+
+TEST_CASE("A soft reset during the staff roll commits only the next ending",
+          "[title-ending-flows][ending][session]") {
+  FlowFixture fixture;
+  FlowSession& session = fixture.session;
+  RunResetDuringRoll(session);
+  CHECK(session.staff_rolls == 2);
+  // The interrupted roll committed nothing; the next one is complete.
+  REQUIRE(session.endings.size() == 1);
+  CheckCommittedOnce(session.endings[0]);
+  CHECK(session.endings[0].elapsed_frames == kCreditsFrames);
+  REQUIRE(session.title_records.size() == 3);
+  CHECK(session.title_records[2].offered == ClearSaveOffer{.clear_count = 1});
+  CHECK_FALSE(session.offers_in_game[1]);
+}
+
+TEST_CASE("A soft reset during the staff roll leaves the title clean",
+          "[title-ending-flows][ending][session]") {
+  FlowFixture fixture;
+  RunResetDuringRoll(fixture.session);
+  CheckLeftTitle(fixture.session);
+  CheckLeftSession(fixture);
 }

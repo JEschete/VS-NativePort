@@ -1030,8 +1030,8 @@ int Run(int argc, char** argv) {
   if (cmd == "field-locations") {
     const auto force = ForceArgument(argc, argv);
     if (!force) return Usage();
-    const auto result = Extract::ConvertDiscFieldLocations(
-        Platform::Utf8Path(argv[2]), *force);
+    const auto result =
+        Extract::ConvertDiscFieldLocations(Platform::Utf8Path(argv[2]), *force);
     if (!result) VS::Core::LogError("extract", "{}", result.error());
     return result ? 0 : 1;
   }

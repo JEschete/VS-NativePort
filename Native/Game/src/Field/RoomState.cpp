@@ -33,9 +33,8 @@ int FindLocationId(const Content::FieldLocationCatalog* locations, int zone_id,
   if (locations == nullptr || zone_id < 0 || room_id < 0) {
     return kUnknownLocationId;
   }
-  const std::optional<std::uint16_t> location =
-      locations->LocationOf(static_cast<std::uint32_t>(zone_id),
-                            static_cast<std::uint32_t>(room_id));
+  const std::optional<std::uint16_t> location = locations->LocationOf(
+      static_cast<std::uint32_t>(zone_id), static_cast<std::uint32_t>(room_id));
   return location.has_value() ? static_cast<int>(*location)
                               : kUnknownLocationId;
 }

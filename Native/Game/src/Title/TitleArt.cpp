@@ -40,8 +40,8 @@ constexpr std::array kParts{
               TitleImagePart::kModule},
     ImagePart{Image::kDebugFont, "image.title.debug-font",
               TitleImagePart::kModule},
-    ImagePart{Image::kSaveBackgroundPalette,
-              "image.title.save-menu-background", TitleImagePart::kPalettes},
+    ImagePart{Image::kSaveBackgroundPalette, "image.title.save-menu-background",
+              TitleImagePart::kPalettes},
     ImagePart{Image::kSaveBackgroundPixels, "image.title.save-menu-background",
               TitleImagePart::kPixels},
     ImagePart{Image::kPublisherPalette, "image.title.publisher",
@@ -87,8 +87,8 @@ TitleImageLoader StoreTitleImageLoader() {
       return std::unexpected(
           "no extracted-data store with converted images is open");
     }
-    auto document = Content::LoadConvertedImageById(store->Root(), *manifest,
-                                                    id);
+    auto document =
+        Content::LoadConvertedImageById(store->Root(), *manifest, id);
     if (!document) return std::unexpected(document.error());
     return std::move(document->image);
   };
@@ -135,11 +135,10 @@ std::expected<std::span<const std::uint16_t>, std::string>
 TitleArt::UploadWords(Image image, const Render::ScreenRect& area) {
   auto words = Words(image);
   if (!words) return words;
-  const std::size_t halfwords =
-      area.width > 0 && area.height > 0
-          ? static_cast<std::size_t>(area.width) *
-                static_cast<std::size_t>(area.height)
-          : 0;
+  const std::size_t halfwords = area.width > 0 && area.height > 0
+                                    ? static_cast<std::size_t>(area.width) *
+                                          static_cast<std::size_t>(area.height)
+                                    : 0;
   if (words->size() != halfwords) {
     return std::unexpected(std::format(
         "title image {} refused: it holds {} halfwords; the {}x{} area at "

@@ -15,25 +15,23 @@
 #include "Content/ConversionManifest.hpp"
 #include "Content/DataStore.hpp"
 #include "Content/ImageFiles.hpp"
-#include "Content/JsonText.hpp"
 #include "Content/NativeImage.hpp"
 #include "Content/TitleImages.hpp"
 #include "Extract/ConverterBatch.hpp"
 #include "Extract/ImageConversion.hpp"
-#include "Extract/ImageFilesWriter.hpp"
 
 namespace VS::Extract {
 namespace {
 using Content::ConversionOutput;
 using Content::DataStore;
 using Content::ImageDocument;
-using Content::ImageFile;
 using Content::TitleImageIdentity;
 using Content::TitleImageLayout;
 using Content::TitleImagePart;
 
 constexpr std::string_view kRawForm = "raw";
 constexpr std::size_t kHalfwordBytes = 2;
+constexpr unsigned kByteBits = 8;
 
 ConversionOutput OutputOf(const TitleImageIdentity& identity,
                           std::string sha256) {
@@ -46,21 +44,6 @@ ConversionOutput OutputOf(const TitleImageIdentity& identity,
           .unreferenced = false,
           .note = {},
           .alias_of = {}};
-}
-
-// Gives the image's sidecar the registry's name.
-std::expected<void, std::string> NameSidecar(std::vector<ImageFile>& files,
-                                             std::string_view display_name) {
-  for (ImageFile& file : files) {
-    if (!file.name.ends_with(Content::kImageSidecarSuffix)) continue;
-    auto json = Content::ParseJsonText(file.bytes, file.name);
-    if (!json) return std::unexpected(json.error());
-    (*json)[Content::kDisplayName] = std::string(display_name);
-    const auto text = Content::FormatJsonText(*json) + "\n";
-    const auto bytes = std::as_bytes(std::span(text));
-    file.bytes.assign(bytes.begin(), bytes.end());
-  }
-  return {};
 }
 
 // The halfwords the module holds where `identity`'s source is (the decoded
@@ -78,7 +61,7 @@ std::vector<std::uint16_t> SourceWords(const TitleImageIdentity& identity,
     const std::size_t at = identity.offset + (index * kHalfwordBytes);
     words[index] = static_cast<std::uint16_t>(
         std::to_integer<unsigned>(source.bytes[at]) |
-        (std::to_integer<unsigned>(source.bytes[at + 1]) << 8U));
+        (std::to_integer<unsigned>(source.bytes[at + 1]) << kByteBits));
   }
   return words;
 }
@@ -104,9 +87,10 @@ std::expected<ConvertedImage, std::string> ConvertTitleImage(
   }
   std::optional<Content::PreviewPalette> preview;
   if (identity.layout == TitleImageLayout::kPixelsOnly) {
-    preview = Content::PreviewPalette{.image = std::string(identity.preview_image),
-                                      .row = identity.preview_row,
-                                      .entry = 0};
+    preview =
+        Content::PreviewPalette{.image = std::string(identity.preview_image),
+                                .row = identity.preview_row,
+                                .entry = 0};
   }
   const ImageDocument document{.id = std::string(identity.id),
                                .image = std::move(*image),
@@ -120,16 +104,10 @@ std::expected<ConvertedImage, std::string> ConvertTitleImage(
                                               .preview_palette = preview,
                                               .dependencies = {},
                                               .note = NoteOf(identity)}};
-  auto files = EncodeImageFiles(document, identity.stem);
-  if (!files) {
-    return std::unexpected(std::format("{}: {}", source.path, files.error()));
-  }
-  if (auto named = NameSidecar(*files, identity.display_name); !named) {
-    return std::unexpected(named.error());
-  }
-  auto converted = DecodeConvertedFiles(document, identity.stem, *files, source);
-  if (!converted) return std::unexpected(converted.error());
-  if (Content::TitleImageWords(identity, converted->image,
+  auto named = EncodeNamedImageFiles(document, identity.stem,
+                                     identity.display_name, source);
+  if (!named) return std::unexpected(named.error());
+  if (Content::TitleImageWords(identity, named->decoded.image,
                                TitleImagePart::kModule) !=
       SourceWords(identity, source, decoded)) {
     return std::unexpected(
@@ -140,7 +118,7 @@ std::expected<ConvertedImage, std::string> ConvertTitleImage(
       OutputOf(identity, sha256),
       {.directory = std::string(Content::kTitleImageDirectory),
        .stem = std::string(identity.stem)},
-      std::move(*files));
+      std::move(named->files));
 }
 
 }  // namespace
@@ -158,9 +136,8 @@ std::vector<ConversionOutput> TitleImageOutputsOf(const SourceFile& source) {
 std::expected<std::vector<ConvertedImage>, std::string> ConvertTitleImages(
     const SourceFile& source) {
   if (source.path != Content::kTitleImageSource) {
-    return std::unexpected(
-        std::format("{}: the title images name no image of this file",
-                    source.path));
+    return std::unexpected(std::format(
+        "{}: the title images name no image of this file", source.path));
   }
   auto decoded = Content::DecodeTitleBackgroundOf(source.bytes);
   if (!decoded) {
@@ -181,9 +158,9 @@ std::expected<std::optional<SourceFile>, std::string> PlanTitleImageConversion(
   for (const DataStore::Entry& entry : entries) {
     if (entry.path != Content::kTitleImageSource) continue;
     if (entry.form != kRawForm) {
-      return std::unexpected(std::format(
-          "{}: the title module must be listed raw, not {}", entry.path,
-          entry.form));
+      return std::unexpected(
+          std::format("{}: the title module must be listed raw, not {}",
+                      entry.path, entry.form));
     }
     auto source = read(entry.path);
     if (!source) return std::unexpected(source.error());

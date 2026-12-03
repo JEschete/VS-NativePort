@@ -92,6 +92,17 @@ DecodeConvertedFiles(const Content::ImageDocument& document,
     Content::ConversionOutput output, ImageLocation location,
     std::vector<Content::ImageFile> files);
 
+// `document`'s files named `stem`, their sidecar given the registry's
+// `display_name`, and the document those files decode back to
+// (DecodeConvertedFiles); errors name `source`.
+struct NamedImageFiles {
+  std::vector<Content::ImageFile> files;
+  Content::ImageDocument decoded;
+};
+[[nodiscard]] std::expected<NamedImageFiles, std::string> EncodeNamedImageFiles(
+    const Content::ImageDocument& document, std::string_view stem,
+    std::string_view display_name, const SourceFile& source);
+
 // The image files of one TIM and its manifest entry. The TIM must decode
 // strictly with no bytes after it, and the result must rebuild the exact
 // source bytes.

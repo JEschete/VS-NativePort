@@ -20,6 +20,7 @@
 #include "Content/CdDriveLive.hpp"
 #include "Content/DiscLayout.hpp"
 #include "Content/DiscQueue.hpp"
+#include "Content/SaveScreenAssets.hpp"
 #include "Core/Log.hpp"
 #include "Core/Memory/HeapLive.hpp"
 #include "Core/RandomLive.hpp"
@@ -49,7 +50,6 @@
 #include "Render/UiPackets.hpp"
 #include "Render/UiPacketsLive.hpp"
 #include "Render/UiPrimitives.hpp"
-#include "Content/SaveScreenAssets.hpp"
 #include "Save/FileMenuLive.hpp"
 #include "Save/MemoryCard/GameFilesLive.hpp"
 #include "Save/MemoryCard/SaveImage.hpp"
@@ -99,8 +99,9 @@ static_assert(Locate("MENU/GAMEOVER.BIN").size >=
 // The save screens' encoded text table (Content/SaveScreenAssets.hpp) in
 // halfwords and bytes, and its message entries.
 constexpr std::size_t kTextTableHalfwords = Content::kSaveScreenTextHalfwords;
-constexpr std::size_t kTextTableBytes =
-    kTextTableHalfwords * sizeof(std::uint16_t);
+constexpr std::size_t kTextTableBytes{
+    kTextTableHalfwords * sizeof(std::uint16_t),
+};
 constexpr std::size_t kTextTableEntries = Content::kSaveScreenTableEntries;
 // The packets the screens build fill the original's primBuf_t
 // (MENU7.PRG 260.c:150): a tag word and a 15-word packet union.
@@ -383,8 +384,8 @@ class LiveCardHost : public LiveGpuHost {
     char* message = memoryCardMessage;
     if (owned_state_ != nullptr) {
       if (!owned_state_->memory_card_message_entry) return {};
-      message = TableMessage(textTable,
-                             owned_state_->memory_card_message_entry, *this);
+      message = TableMessage(textTable, owned_state_->memory_card_message_entry,
+                             *this);
     }
     if (message == nullptr) {
       return {};
@@ -1002,12 +1003,11 @@ class TitleLiveHost final : public TitleCardMessages<TitleHost> {
     const std::span<const std::uint8_t> text = TitleTableText(text_offset);
     const bool initialized =
         screen_ != nullptr && !text.empty() &&
-        WithLiveTitleContext(*screen_, file_menu_resources_, false,
-                             [&](Context& context) {
-                               return Files::InitializeElement(
-                                          context, id, position, size, text) !=
-                                      nullptr;
-                             });
+        WithLiveTitleContext(
+            *screen_, file_menu_resources_, false, [&](Context& context) {
+              return Files::InitializeElement(context, id, position, size,
+                                              text) != nullptr;
+            });
     if (!initialized) {
       Refuse("title reminder element without its text or slot");
     }

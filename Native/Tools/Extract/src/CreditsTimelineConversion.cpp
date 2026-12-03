@@ -9,13 +9,13 @@
 #include <iterator>
 #include <optional>
 #include <span>
-#include <string_view>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
-#include "Content/JsonText.hpp"
 #include "Content/DataStore.hpp"
+#include "Content/JsonText.hpp"
 #include "Extract/ConverterBatch.hpp"
 
 namespace VS::Extract {
@@ -132,7 +132,9 @@ Result<CreditsEvent> EventAt(std::span<const std::byte> script,
   };
   switch (opcode) {
     case kOpWait: {
-      if (auto held = operands(1); !held) return std::unexpected(held.error());
+      if (auto held = operands(1); !held) {
+        return std::unexpected(held.error());
+      }
       const CreditsEvent event{
           .kind = CreditsEventKind::kWait,
           .frames = ByteAt(script, at + 1) * kWaitFramesPerUnit};
@@ -144,7 +146,9 @@ Result<CreditsEvent> EventAt(std::span<const std::byte> script,
     case kOpIllustrations:
       return simple(CreditsEventKind::kIllustrations);
     case kOpSpecial: {
-      if (auto held = operands(1); !held) return std::unexpected(held.error());
+      if (auto held = operands(1); !held) {
+        return std::unexpected(held.error());
+      }
       const std::uint8_t special = ByteAt(script, at + 1);
       if (special >= kSpecials.size()) {
         return std::unexpected(std::format(
@@ -182,9 +186,9 @@ Result<CreditsEvent> EventAt(std::span<const std::byte> script,
     case kOpEnd:
       return simple(CreditsEventKind::kEnd);
     default:
-      return std::unexpected(std::format(
-          "credits script opcode {} at {:#x} has no timeline form", opcode,
-          at));
+      return std::unexpected(
+          std::format("credits script opcode {} at {:#x} has no timeline form",
+                      opcode, at));
   }
 }
 
@@ -216,12 +220,19 @@ Result<void> EncodeEvent(const CreditsEvent& event, std::size_t index,
   const auto special = std::ranges::find(kSpecials, event.kind);
   if (special != kSpecials.end()) {
     Append(bytes, kOpSpecial, 1);
-    Append(bytes,
-           static_cast<std::uint32_t>(std::distance(kSpecials.begin(), special)),
-           1);
+    Append(
+        bytes,
+        static_cast<std::uint32_t>(std::distance(kSpecials.begin(), special)),
+        1);
     return {};
   }
-  Append(bytes, *OpcodeOf(event.kind), 1);
+  const std::optional<std::uint8_t> opcode = OpcodeOf(event.kind);
+  if (!opcode) {
+    return std::unexpected(
+        std::format("credits event {}: {} has no byte script opcode", index,
+                    Content::CreditsEventName(event.kind)));
+  }
+  Append(bytes, *opcode, 1);
   if (event.kind == CreditsEventKind::kWait) {
     if (event.frames % kWaitFramesPerUnit != 0 ||
         event.frames / kWaitFramesPerUnit > kMaximumWaitUnits) {
@@ -418,23 +429,22 @@ std::expected<TableConversionReport, std::string> ConvertDiscCreditsTimeline(
   const CreditsTimelineSource source{
       .script = {bytes.begin() + kCreditsScriptOffset,
                  bytes.begin() + kCreditsScriptOffset + kCreditsScriptBytes},
-      .hold_frames = {bytes.begin() + kCreditsHoldFramesOffset,
-                      bytes.begin() + kCreditsHoldFramesOffset +
-                          kCreditsHoldFramesBytes}};
+      .hold_frames = {
+          bytes.begin() + kCreditsHoldFramesOffset,
+          bytes.begin() + kCreditsHoldFramesOffset + kCreditsHoldFramesBytes}};
   auto imported = DecodeCreditsTimeline(source.script, source.hold_frames);
   if (!imported) return std::unexpected(imported.error());
   auto rebuilt = EncodeCreditsScript(imported->timeline);
   if (!rebuilt ||
-      !std::ranges::equal(*rebuilt, std::span(source.script)
-                                        .first(imported->script_bytes))) {
-    return std::unexpected(
-        "credits timeline exact source preservation failed");
+      !std::ranges::equal(
+          *rebuilt, std::span(source.script).first(imported->script_bytes))) {
+    return std::unexpected("credits timeline exact source preservation failed");
   }
   output.files = {std::string(Content::kCreditsTimelinePath),
                   std::string(Content::kCreditsTimelineSchemaPath),
                   std::string(kCreditsTimelineImportPath)};
-  auto published = PublishAuthoredBatch(
-      start->previous, root, batch, output, force, [&] {
+  auto published =
+      PublishAuthoredBatch(start->previous, root, batch, output, force, [&] {
         return Write(root, imported->timeline, source, output.source_sha256,
                      !force);
       });

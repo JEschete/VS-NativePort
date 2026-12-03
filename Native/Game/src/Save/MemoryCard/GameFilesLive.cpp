@@ -210,8 +210,7 @@ std::optional<std::span<std::byte, kSaveImageBytes>> WorkspaceImage(
     return std::nullopt;
   }
   return std::span<std::byte, kSaveImageBytes>{
-      liveWorkspace.images.data() + (index * kSaveImageBytes),
-      kSaveImageBytes};
+      liveWorkspace.images.data() + (index * kSaveImageBytes), kSaveImageBytes};
 }
 
 // The image being written and the image last read.
