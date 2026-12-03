@@ -34,8 +34,8 @@ table is refused: second-bank codes 0x90-0xAF measure nothing and draw a zero-wi
 widths from the embedded TIM bytes after the table; the shipped script uses none of them. Drawing keeps the original
 8-bit cell arithmetic, so second-bank codes from 0xB0 wrap to the first cells.
 
-The sheet image and the embedded TIMs after the widths are not part of this conversion. G00788 stays a module data
-entry until they are converted.
+The sheet image and the embedded TIMs after the widths are not part of this conversion; they are the converted ending
+images of ?6.4.2. G00788 is retired: the program's copy of the span is no longer read.
 
 ### 4.11.1 Seeded credits-font cold read
 

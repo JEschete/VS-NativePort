@@ -848,13 +848,7 @@
       <AdditionalIncludeDirectories>$(VSCopiedCIncludes);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ClCompile>
     <ClCompile Include="src\Ending\ClearResultsCore.cpp" />
-    <ClCompile Include="src\Ending\Credits\StaffRoll.cpp">
-      <AdditionalIncludeDirectories>$(VSCopiedCIncludes);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
-    </ClCompile>
     <ClCompile Include="src\Ending\Credits\StaffRollCore.cpp" />
-    <ClCompile Include="src\Ending\Credits.cpp">
-      <AdditionalIncludeDirectories>$(VSCopiedCIncludes);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
-    </ClCompile>
     <ClCompile Include="src\Ending\EndingLive.cpp">
       <AdditionalIncludeDirectories>$(VSCopiedCIncludes);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ClCompile>
@@ -1664,8 +1658,6 @@
     <ClInclude Include="src\Effects\Trails.hpp" />
     <ClInclude Include="src\Effects\TransformsLiveState.hpp" />
     <ClInclude Include="src\Effects\WeatherPoolLiveSupport.hpp" />
-    <ClInclude Include="src\Ending\Credits\StaffRoll.hpp" />
-    <ClInclude Include="src\Ending\Credits.hpp" />
     <ClInclude Include="src\Event\Actors.hpp" />
     <ClInclude Include="src\Event\Camera.hpp" />
     <ClInclude Include="src\Event\InterpolationCurveLive.hpp" />

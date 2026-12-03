@@ -25,7 +25,7 @@ using VS::Legacy::GpuHandle;
 namespace VS::Render {
 namespace {
 // The frame primitive buffers are low-end allocations of this size
-// (Field/RoomLoading.cpp, Ending/Credits/StaffRoll.cpp).
+// (Field/RoomLoading.cpp, Ending/Credits/StaffRollCore.cpp).
 constexpr std::size_t kPrimitiveBufferBytes = 0x20000;
 
 std::array<std::uint32_t, kSpritePacketWords> discardPacket{};

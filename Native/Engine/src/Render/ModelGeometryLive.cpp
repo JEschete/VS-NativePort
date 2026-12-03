@@ -52,7 +52,7 @@ namespace Math = VS::Core::Math;
 
 constexpr const char* kChannel = "render";
 // The frame primitive buffers are low-end allocations of this size
-// (Field/RoomLoading.cpp, Ending/Credits/StaffRoll.cpp).
+// (Field/RoomLoading.cpp, Ending/Credits/StaffRollCore.cpp).
 constexpr std::size_t kPrimitiveBufferBytes = 0x20000;
 constexpr int kShadowSupportMode = 3;
 constexpr std::size_t kWeaponPaletteMatrix = 2;

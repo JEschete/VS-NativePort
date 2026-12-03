@@ -94,8 +94,6 @@
 #include "Effects/Plugins/Plg300.hpp"
 #include "Effects/Plugins/Plg301.hpp"
 #include "Effects/Runtime.hpp"
-#include "Ending/Credits.hpp"
-#include "Ending/Credits/StaffRoll.hpp"
 #include "Event/Actors.hpp"
 #include "Event/Script.hpp"
 #include "Event/ScriptCamera.hpp"
@@ -1288,9 +1286,6 @@ const VS::Content::ModuleDataEntry VS::Content::kModuleData[] = {
      sizeof VS::Effects::Plg301::closedRingColorFactors,
      &VS::Effects::Plg301::closedRingColorFactors,
      sizeof VS::Effects::Plg301::closedRingColorFactors},  // G00786 D_800FC528
-    {"ENDING/ENDING.PRG", 0x777C, sizeof VS::Ending::Credits::glyphWidths,
-     &VS::Ending::Credits::glyphWidths,
-     sizeof VS::Ending::Credits::glyphWidths},  // G00788 _glyphWidths
     {"MENU/MENU0.PRG", 0x2258, 4924u, &VS::Menu::Magic::magicStrings,
      sizeof VS::Menu::Magic::magicStrings},  // G00978 _magicStrings
     {"MENU/MENU0.PRG", 0x3594, 3197u, &VS::Menu::Magic::teleportationStrings,

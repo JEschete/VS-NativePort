@@ -38,8 +38,6 @@
 #include "Core/Math/MatrixLive.hpp"
 #include "Core/Memory/HeapLive.hpp"
 #include "Ending/ClearResultsCore.hpp"
-#include "Ending/Credits.hpp"
-#include "Ending/Credits/StaffRoll.hpp"
 #include "Ending/Credits/StaffRollCore.hpp"
 #include "Field/LocationCatalogLive.hpp"
 #include "Field/Mpd.hpp"

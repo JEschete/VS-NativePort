@@ -31,7 +31,8 @@ and TIM header.
 A TIM whose ID, flags or rectangles differ from the registry is refused. So is an image that does not rebuild the
 TIM's bytes exactly, and an ILLUST file the registry does not name. `DataStore::RequireConversions` refuses a store
 that lacks one of the images or holds a stale one. ENDING.PRG stays a partial import: the ledger row lists the twelve
-images, and the glyph widths and the rest of the span are still read from the program.
+images. The glyph widths before them are the credits font table (?4.11), and the span ends in 4 zero padding bytes, so
+nothing in it is read from the program.
 
 **The ILLUST codec** (`Content::DecodeEndingIllustration`) has these opcodes:
 

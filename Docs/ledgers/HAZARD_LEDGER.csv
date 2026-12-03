@@ -92,21 +92,21 @@ dcf910f6416b,CAPACITY,medium,pattern,,gimmickInstances,Native/Game/src/Field/Gim
 f286f867bb37,DIV-ZERO,medium,pattern,,ParseActorTexture,Native/Content/src/ActorAssets.cpp,1590,static_cast,47,6,open,
 287776e0f26f,DIV-ZERO,medium,pattern,,FlatTableEntry,Native/Content/src/ActorAssetsLive.cpp,815,Columns,47,6,open,
 53e00571f86b,DIV-ZERO,medium,pattern,,FlatTableEntry,Native/Content/src/ActorAssetsLive.cpp,815,Columns,47,6,open,
-a8828e4c93ef,DIV-ZERO,medium,pattern,,ReadAudioStreamHeader,Native/Content/src/AudioStream.cpp,110,PsxAdpcmDecoder,48,7,open,
-137073879d3c,DIV-ZERO,medium,pattern,,ReadAudioStreamHeader,Native/Content/src/AudioStream.cpp,126,PsxAdpcmDecoder,48,7,open,
-cae9bcf9b871,DIV-ZERO,medium,pattern,,ReadAudioStreamHeader,Native/Content/src/AudioStream.cpp,139,alignment,48,7,open,
-966f29931243,DIV-ZERO,medium,pattern,,ReadAudioStreamHeader,Native/Content/src/AudioStream.cpp,142,PsxAdpcmDecoder,48,7,open,
-61eb409c63c2,DIV-ZERO,medium,pattern,,AudioStreamHeaderOf,Native/Content/src/AudioStream.cpp,154,PsxAdpcmDecoder,48,7,open,
-ef88ea80574d,DIV-ZERO,medium,pattern,,AudioStreamHeaderOf,Native/Content/src/AudioStream.cpp,158,PsxAdpcmDecoder,48,7,open,
-1cd5c7d3e6d3,DIV-ZERO,medium,pattern,,SelectXaAudioSectors,Native/Content/src/AudioStream.cpp,354,sample_rate,48,7,open,
-981ecc802501,DIV-ZERO,medium,pattern,,SelectXaAudioSectors,Native/Content/src/AudioStream.cpp,354,channels,48,7,open,
+a8828e4c93ef,DIV-ZERO,medium,pattern,,ReadAudioStreamHeader,Native/Content/src/AudioStream.cpp,113,PsxAdpcmDecoder,48,7,open,
+137073879d3c,DIV-ZERO,medium,pattern,,ReadAudioStreamHeader,Native/Content/src/AudioStream.cpp,129,PsxAdpcmDecoder,48,7,open,
+cae9bcf9b871,DIV-ZERO,medium,pattern,,ReadAudioStreamHeader,Native/Content/src/AudioStream.cpp,142,alignment,48,7,open,
+966f29931243,DIV-ZERO,medium,pattern,,ReadAudioStreamHeader,Native/Content/src/AudioStream.cpp,145,PsxAdpcmDecoder,48,7,open,
+61eb409c63c2,DIV-ZERO,medium,pattern,,AudioStreamHeaderOf,Native/Content/src/AudioStream.cpp,157,PsxAdpcmDecoder,48,7,open,
+ef88ea80574d,DIV-ZERO,medium,pattern,,AudioStreamHeaderOf,Native/Content/src/AudioStream.cpp,161,PsxAdpcmDecoder,48,7,open,
+1cd5c7d3e6d3,DIV-ZERO,medium,pattern,,SelectXaAudioSectors,Native/Content/src/AudioStream.cpp,397,sample_rate,48,7,open,
+981ecc802501,DIV-ZERO,medium,pattern,,SelectXaAudioSectors,Native/Content/src/AudioStream.cpp,397,channels,48,7,open,
 59bfe4c48379,DIV-ZERO,medium,pattern,,CheckHeld,Native/Content/src/AudioStreamJson.cpp,87,alignment,48,7,open,
 80d59d31d807,DIV-ZERO,medium,pattern,,InputFingerprint,Native/Content/src/CatalogDatabase.cpp,520,table,47,6,false-positive,inputs.root and table are std::filesystem::path values; operator/ concatenates paths
 92372f9ff159,DIV-ZERO,medium,pattern,,InputFingerprint,Native/Content/src/CatalogDatabase.cpp,523,schema,47,6,false-positive,inputs.root and schema are std::filesystem::path values; operator/ concatenates paths
 ba8c710664d3,DIV-ZERO,medium,pattern,,InputFingerprint,Native/Content/src/CatalogDatabase.cpp,534,relative,47,6,false-positive,layer and relative are std::filesystem::path values; operator/ concatenates paths
 5629be8015f7,DIV-ZERO,medium,pattern,,TextureBytes,Native/Content/src/ConvertedZones.cpp,69,Platform,47,6,false-positive,"store.Root() / Platform::Utf8Path(location->directory) is std::filesystem::path concatenation, not arithmetic division"
-3c37761904cc,DIV-ZERO,medium,pattern,,RequireCatalog,Native/Content/src/DataStore.cpp,91,Platform,47,6,false-positive,"root / Platform::Utf8Path(kCatalogDirectory) is std::filesystem::path concatenation, not arithmetic division"
-7ebd1fbcb521,DIV-ZERO,medium,pattern,,RequireConversions,Native/Content/src/DataStore.cpp,804,Platform,47,6,false-positive,"m_root_ / Platform::Utf8Path(kConversionManifestName) is std::filesystem::path concatenation, not arithmetic division"
+3c37761904cc,DIV-ZERO,medium,pattern,,RequireCatalog,Native/Content/src/DataStore.cpp,95,Platform,47,6,false-positive,"root / Platform::Utf8Path(kCatalogDirectory) is std::filesystem::path concatenation, not arithmetic division"
+7ebd1fbcb521,DIV-ZERO,medium,pattern,,RequireConversions,Native/Content/src/DataStore.cpp,897,Platform,47,6,false-positive,"m_root_ / Platform::Utf8Path(kConversionManifestName) is std::filesystem::path concatenation, not arithmetic division"
 8ace270f856e,DIV-ZERO,medium,pattern,,StpMask,Native/Content/src/ImageFiles.cpp,726,shape.width,47,6,guarded,"divisor is the sidecar width, at least 1: the sidecar reader runs ValidateImageSize before any pixels are read, and the loop covers only the width x height colours DecodeRgbaPng checked; NativeImageTests ""Image files that disagree or cannot be drawn are rejected"" covers the mask error"
 c037e6b11261,DIV-ZERO,medium,pattern,,StpMask,Native/Content/src/ImageFiles.cpp,726,shape.width,47,6,guarded,"divisor is the sidecar width, at least 1: the sidecar reader runs ValidateImageSize before any pixels are read, and the loop covers only the width x height colours DecodeRgbaPng checked; NativeImageTests ""Image files that disagree or cannot be drawn are rejected"" covers the mask error"
 25f019391fdf,DIV-ZERO,medium,pattern,,DirectPixels,Native/Content/src/ImageFiles.cpp,758,shape.width,47,6,guarded,"divisor is the sidecar width, at least 1: the sidecar reader runs ValidateImageSize before any pixels are read, and the loop covers only the width x height colours DecodeRgbaPng checked; NativeImageTests ""Image files reproduce the TIM exactly"" covers the 16-bit samples"
@@ -119,6 +119,7 @@ db9dd7cd1329,DIV-ZERO,medium,pattern,,ValidateImage,Native/Content/src/NativeIma
 7502769398ff,DIV-ZERO,medium,pattern,,ReadLayout,Native/Content/src/SeqFile.cpp,658,header_bytes,47,6,false-positive,"divisor is ClipHeaderBytes(bones_), kClipFixedBytes (10) plus 4 bytes per bone, so it is at least 10 for every bone count"
 308612fd6071,DIV-ZERO,medium,pattern,,PlaceAccessor,Native/Content/src/ShpModelFiles.cpp,1129,component,47,6,guarded,"divisor is ComponentBytes(layout.component_type), which returns 1, 2 or 4 for every input (the default case is 4 bytes); ShpFileTests round-trips every accessor"
 7fcea28132d7,DIV-ZERO,medium,pattern,,ShpTextureOf,Native/Content/src/ShpModelFiles.cpp,2280,per_unit,47,6,guarded,"divisor per_unit is k8BitPixelsPerUnit or k4BitPixelsPerUnit, both nonzero constants chosen by the image depth"
+f0bf7958c037,DIV-ZERO,medium,pattern,,PixelHalfwords,Native/Content/src/TitleImages.cpp,159,PixelsPerHalfword(identity.depth),47,6,guarded,"divisor is PixelsPerHalfword(depth), 4, 2 or 1 for every depth value because BitsPerPixel counts an unknown depth as 16; every TitleImageIdentity names a 4-bit or 8-bit depth (#62)"
 bca3b9ef41b4,DIV-ZERO,medium,pattern,F03395,SlideStreamVolume,Native/Engine/src/Audio/Cutscene/StreamControl.cpp,159,static_cast,253,30A,guarded,"divisor is std::max(1, ticks); StreamControlTests.cpp ""Stream fades take at least one tick and clamp loud sources"" covers the zero-tick fade"
 c5292d7cba16,DIV-ZERO,medium,pattern,,AdvanceLogicalTick,Native/Engine/src/Audio/Driver/TickTimer.cpp,82,Core,253,30A,open,
 2fdbeda37c56,DIV-ZERO,medium,pattern,,AdvanceLogicalTick,Native/Engine/src/Audio/Driver/TickTimer.cpp,83,Core,253,30A,open,
@@ -236,7 +237,7 @@ c57b48071396,DIV-ZERO,medium,pattern,,HeapRows,Native/Game/src/Menu/Inventory/It
 88465dfd39ee,DIV-ZERO,medium,pattern,,DrawOutline,Native/Game/src/Menu/TextBoxFrames.cpp,122,frame.base_vertices,60,34,open,
 3a18e2a82364,DIV-ZERO,low,pattern,F01414,DrawInformationBoxBackdrop,Native/Game/src/Menu/TextBoxFrames.cpp,239,(count + 1),60,34,open,
 e8cd5a414e5c,DIV-ZERO,medium,pattern,F01330,SelectTextBoxChoice,Native/Game/src/Menu/TextBoxState.cpp,251,count,60,34,open,
-3871d5c13bc4,DIV-ZERO,low,pattern,,Stats,Native/Game/src/Save/NativeFilePresentation.cpp,503,(kClockRadix * kClockRadix),45,3,open,
+3871d5c13bc4,DIV-ZERO,low,pattern,,Stats,Native/Game/src/Save/NativeFilePresentation.cpp,490,(kClockRadix * kClockRadix),45,3,open,
 047be567d8a3,GUARD-AFTER-READ,medium,pattern,,RelocateTable,Native/Content/src/ModuleLoader.cpp,234,samples,47,6,open,
 533e06691dc7,NARROW-ID,medium,pattern,,InventoryWeaponView,Native/Game/include/Actors/ActorSpawning.hpp,603,InventoryWeaponView.blade,55,14,open,
 46fcd307899b,NARROW-ID,medium,pattern,,ShieldItem,Native/Game/include/Items/InventoryModel.hpp,139,ShieldItem.legacy_index,58,15,accepted,"A source byte kept so the record adapter round-trips it; instances are identified by slot and generation-checked ItemHandle, never by this byte (#58)."
@@ -286,5 +287,5 @@ ecbe1cc8caba,POINTER-INT,high,compiler,,RefusalReason,Native/Engine/src/Audio/Dr
 ffa66d0d8f75,POINTER-INT,high,compiler,F03467,InitializeHeap,Native/Engine/src/Core/Memory/Heap.cpp,189,-Wshorten-64-to-32: implicit conversion loses integer precision: 'const std::size_t' (aka 'const unsigned long long') to 'std::uint32_t' (ak,45,3,open,
 7b532634919b,POINTER-INT,high,compiler,,TableEntry,Native/Game/src/Event/ScriptControl.cpp,353,-Wshorten-64-to-32: implicit conversion loses integer precision: 'std::size_t' (aka 'unsigned long long') to 'std::uint32_t' (aka 'unsigned ,59,26,fixed,TableEntry bounds the entry offset to the 32-bit script extent before reading it (#59); the file now compiles without -Wshorten-64-to-32 warnings. The next full-build --compiler-log refresh drops this row.
 a5225283351a,UNSIZED-ARRAY,medium,pattern,,previewWeaponModelAliases,Native/Game/src/Battle/StatusEffects.cpp,39,previewWeaponModelAliases,56,24,open,
-c1c90964c4e1,UNSIZED-ARRAY,medium,pattern,,VS::Content::plg074TrailEmissionCounter,Native/Game/src/Boot/ModuleData.cpp,146,VS::Content::plg074TrailEmissionCounter,44,4,open,
-583cc3f09c20,UNSIZED-ARRAY,medium,pattern,,VS::Content::battleAiHesitationLengths,Native/Game/src/Boot/ModuleData.cpp,157,VS::Content::battleAiHesitationLengths,44,4,open,
+c1c90964c4e1,UNSIZED-ARRAY,medium,pattern,,VS::Content::plg074TrailEmissionCounter,Native/Game/src/Boot/ModuleData.cpp,140,VS::Content::plg074TrailEmissionCounter,44,4,open,
+583cc3f09c20,UNSIZED-ARRAY,medium,pattern,,VS::Content::battleAiHesitationLengths,Native/Game/src/Boot/ModuleData.cpp,151,VS::Content::battleAiHesitationLengths,44,4,open,

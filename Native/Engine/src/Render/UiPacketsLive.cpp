@@ -42,7 +42,7 @@ constexpr std::size_t kOverlayBucketHead = 0x2084 / sizeof(std::uint32_t);
 // vs_battle_renderValue's default chain (5BF94.c:3037).
 constexpr std::uintptr_t kNumberChainOffset = 0x10;
 // Both frames' ordering tables are 0x2088 bytes (Boot/GameLoop.cpp and
-// Ending/Credits/StaffRoll.cpp allocate them).
+// Ending/Credits/StaffRollCore.cpp allocate them).
 constexpr std::size_t kOrderingTableEntries = 0x2088 / sizeof(std::uint32_t);
 
 std::uint64_t droppedPackets = 0;

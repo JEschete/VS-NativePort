@@ -24,7 +24,7 @@ namespace Math = VS::Core::Math;
 
 constexpr const char* kChannel = "render";
 // The frame primitive buffers are low-end allocations of this size
-// (Field/RoomLoading.cpp, Ending/Credits/StaffRoll.cpp).
+// (Field/RoomLoading.cpp, Ending/Credits/StaffRollCore.cpp).
 constexpr std::size_t kPrimitiveBufferBytes = 0x20000;
 // One room draw writes at most this much of the frame buffer (2EA3C.s:10).
 constexpr std::size_t kRoomBatchBytes = 0x10000;

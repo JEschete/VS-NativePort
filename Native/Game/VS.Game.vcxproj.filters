@@ -1785,21 +1785,9 @@
     <ClCompile Include="src\Ending\ClearResultsCore.cpp">
       <Filter>src\Ending</Filter>
     </ClCompile>
-    <ClCompile Include="src\Ending\Credits\StaffRoll.cpp">
-      <Filter>src\Ending\Credits</Filter>
-    </ClCompile>
-    <ClInclude Include="src\Ending\Credits\StaffRoll.hpp">
-      <Filter>src\Ending\Credits</Filter>
-    </ClInclude>
     <ClCompile Include="src\Ending\Credits\StaffRollCore.cpp">
       <Filter>src\Ending\Credits</Filter>
     </ClCompile>
-    <ClCompile Include="src\Ending\Credits.cpp">
-      <Filter>src\Ending</Filter>
-    </ClCompile>
-    <ClInclude Include="src\Ending\Credits.hpp">
-      <Filter>src\Ending</Filter>
-    </ClInclude>
     <ClCompile Include="src\Ending\EndingLive.cpp">
       <Filter>src\Ending</Filter>
     </ClCompile>

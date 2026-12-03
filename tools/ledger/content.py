@@ -96,8 +96,8 @@ SECTION_CONVERTERS = {
 SECTION_IMAGE_CONVERTERS = {
     "ending-art-png": (
         "ENDING/ENDING.PRG", "image.ending.", 12,
-        "the staff roll's 12 TIMs at 0x785C-0x72A6C inside G00788; the glyph widths and the rest of the span "
-        "stay read from the program",
+        "the staff roll's 12 TIMs at 0x785C-0x72A6C inside G00788; the glyph widths before them are "
+        "credits-font-csv's, so nothing in the span is read from the program",
     ),
 }
 TEXT_SECTIONS = {
