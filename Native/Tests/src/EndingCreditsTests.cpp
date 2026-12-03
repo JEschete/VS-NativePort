@@ -2,20 +2,25 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <filesystem>
 #include <initializer_list>
 #include <iterator>
 #include <map>
 #include <span>
 #include <string>
+#include <tuple>
 #include <utility>
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
 
+#include "Content/CreditsFontCatalog.hpp"
 #include "Content/ModuleData.hpp"
 #include "Core/Math/Interpolation.hpp"
 #include "Core/Math/ScalarMath.hpp"
 #include "Ending/Credits/StaffRollCore.hpp"
+#include "Extract/ConverterBatch.hpp"
+#include "Extract/CreditsFontConversion.hpp"
 #include "TestSupport/ChannelWarnings.hpp"
 #include "TestSupport/EndingDisplayRecorder.hpp"
 
@@ -48,14 +53,16 @@ constexpr std::uint8_t kOpEnd = 0xFF;
 constexpr std::uint16_t kTextPalette = 30780;
 constexpr std::uint16_t kTextPage = 31;
 
-// The staff roll's host: the display recorder plus its script, glyph widths,
+// The staff roll's host: the display recorder plus its script, font metrics,
 // art, illustration reads and music, logged in `calls` beside the display
 // calls.
 class FakeCreditsHost final
     : public EndingDisplayRecorder<Credits::StaffRollHost> {
  public:
   std::vector<std::uint8_t> script;
-  std::vector<std::uint8_t> glyph_widths;
+  // No glyphs: every character is refused until a test sets its widths.
+  VS::Content::CreditsFont font;
+  bool has_font = true;
   std::vector<std::vector<std::byte>> embedded_arts;
   std::vector<std::byte> workspace;
   std::map<std::size_t, std::vector<std::byte>> resources;
@@ -119,8 +126,8 @@ class FakeCreditsHost final
   [[nodiscard]] std::span<const std::uint8_t> Script() override {
     return script;
   }
-  [[nodiscard]] std::span<const std::uint8_t> GlyphWidths() override {
-    return glyph_widths;
+  [[nodiscard]] const VS::Content::CreditsFont* Font() override {
+    return has_font ? &font : nullptr;
   }
   [[nodiscard]] bool UpdateClearProgress() override {
     calls.emplace_back("update progress");
@@ -148,18 +155,26 @@ std::vector<std::uint8_t> Script(std::initializer_list<int> values) {
   return script;
 }
 
-// Glyph n is 5 + n % 4 pixels wide.
-std::vector<std::uint8_t> GlyphWidths(std::size_t count) {
-  std::vector<std::uint8_t> widths(count);
+// The first count cells; glyph n is 5 + n % 4 pixels wide.
+VS::Content::CreditsFont TestFont(std::size_t count) {
+  VS::Content::CreditsFont font;
   for (std::size_t glyph = 0; glyph < count; ++glyph) {
-    widths[glyph] = static_cast<std::uint8_t>(5 + (glyph % 4));
+    const auto bank = static_cast<VS::Content::CreditsFontBank>(
+        glyph / VS::Content::kCreditsFontBankCells);
+    const auto code = static_cast<std::uint8_t>(
+        VS::Content::kCreditsFontFirstCode +
+        (glyph % VS::Content::kCreditsFontBankCells));
+    font.glyphs.push_back({.id = VS::Content::CreditsGlyphIdentity(bank, code),
+                           .bank = bank,
+                           .code = code,
+                           .advance = static_cast<std::uint8_t>(5 + (glyph % 4))});
   }
-  return widths;
+  return font;
 }
 
 std::int16_t Width(std::initializer_list<int> text, std::size_t glyphs = 224) {
   const auto bytes = Script(text);
-  return Credits::MeasureTextWidth(bytes, GlyphWidths(glyphs));
+  return Credits::MeasureTextWidth(bytes, TestFont(glyphs));
 }
 
 std::vector<int> SpriteBrightness(
@@ -416,7 +431,7 @@ TEST_CASE("DrawScrollingText centres its glyphs and underlines the line",
           "[ending][ending-results-credits]") {
   FakeCreditsHost host;
   host.script = Script({kOpText, 3, 'A', 3, 'B'});
-  host.glyph_widths = GlyphWidths(224);
+  host.font = TestFont(224);
   Credits::State state{.scroll_speed_fixed8 = kScrollSpeed,
                        .background_brightness = 100};
   Credits::Element element{.phase = 1, .text_offset = 1};
@@ -445,7 +460,7 @@ TEST_CASE(
     "[ending][ending-results-credits]") {
   FakeCreditsHost host;
   host.script = Script({4, 2, 3, 31, 'A'});
-  host.glyph_widths = GlyphWidths(224);
+  host.font = TestFont(224);
   const Credits::State state{.scroll_speed_fixed8 = kScrollSpeed};
   Credits::Element element{
       .phase = 2, .x_fixed8 = 50 << 8, .y_fixed8 = 100 << 8, .text_offset = 0};
@@ -460,6 +475,169 @@ TEST_CASE(
   Credits::DrawScrollingText(element, state, host);
   CHECK(element.phase == -1);
   CHECK(host.sprites.empty());
+}
+
+TEST_CASE(
+    "Credits text past the font table measures nothing and draws like the "
+    "original",
+    "[ending][ending-results-credits][credits-font]") {
+  const ChannelWarnings warnings("ending");
+  FakeCreditsHost host;
+  // Second-bank 0x90 is cell 224, one past the table; 0xB0 is cell 256,
+  // which the drawn glyph's byte wraps to cell 0.
+  host.script = Script({kOpText, 3, 2, 0x90, 0xB0});
+  host.font = TestFont(224);
+  const Credits::State state{.scroll_speed_fixed8 = kScrollSpeed,
+                             .background_brightness = 100};
+  Credits::Element element{.phase = 1, .text_offset = 1};
+  Credits::DrawScrollingText(element, state, host);
+  CHECK(element.width == 0);
+  REQUIRE(host.sprites.size() == 2);
+  CHECK(host.sprites[0] == TextSprite({160, 223}, {0, 224}, 0));
+  CHECK(host.sprites[1] == TextSprite({159, 223}, {0, 0}, 5));
+  CHECK(warnings.messages ==
+        std::vector<std::string>{
+            "Credits glyph 224 refused: the width table has 224 entries",
+            "Credits glyph 256 refused: the width table has 224 entries",
+            "Credits glyph 224 refused: the width table has 224 entries"});
+}
+
+TEST_CASE("Credits text refuses to draw without font metrics",
+          "[ending][ending-results-credits][credits-font]") {
+  const ChannelWarnings warnings("ending");
+  FakeCreditsHost host;
+  host.script = Script({kOpText, 1, 'A'});
+  host.has_font = false;
+  const Credits::State state{.scroll_speed_fixed8 = kScrollSpeed};
+  Credits::Element element{.phase = 1, .text_offset = 1};
+  Credits::DrawScrollingText(element, state, host);
+  CHECK(element.phase == -1);
+  CHECK(host.sprites.empty());
+  CHECK(warnings.messages ==
+        std::vector<std::string>{"Credits text refused: no font metrics"});
+}
+
+TEST_CASE("An authored credits font width moves the centred staff roll text",
+          "[ending][ending-results-credits][credits-font]") {
+  // The table as authored: 'A' (first bank 65) widened from 6 to 12.
+  auto csv = VS::Content::FormatCreditsFont(TestFont(224));
+  const std::string row = "credits-glyph.first.capital-a,A,first,65,";
+  const auto at = csv.find(row + "6\n");
+  REQUIRE(at != std::string::npos);
+  csv.replace(at, row.size() + 2, row + "12\n");
+  const auto authored = VS::Content::ParseCreditsFont(csv);
+  REQUIRE(authored);
+  const auto layout = [](const VS::Content::CreditsFont& font) {
+    FakeCreditsHost host;
+    host.script = Script({kOpText, 3, 'A', 'B', 'C'});
+    host.font = font;
+    const Credits::State state{.scroll_speed_fixed8 = kScrollSpeed,
+                               .background_brightness = 100};
+    Credits::Element element{.phase = 1, .text_offset = 1};
+    Credits::DrawScrollingText(element, state, host);
+    return std::pair{element, host.sprites};
+  };
+  const auto [original, original_sprites] = layout(TestFont(224));
+  const auto [edited, edited_sprites] = layout(*authored);
+  // 6 + 7 + 8 overlapping by one is 18 wide, centred at 151; 12 + 7 + 8 is
+  // 24, centred at 148.
+  CHECK((original.width == 18 && original.x_fixed8 == 151 << 8));
+  CHECK((edited.width == 24 && edited.x_fixed8 == 148 << 8));
+  REQUIRE(edited_sprites.size() == 3);
+  CHECK(edited_sprites[0] == TextSprite({148, 223}, {16, 32}, 12));
+  CHECK(edited_sprites[1] == TextSprite({159, 223}, {32, 32}, 7));
+  CHECK(edited_sprites[2] == TextSprite({165, 223}, {48, 32}, 8));
+}
+
+namespace {
+constexpr std::size_t kScriptOffset = 0x5BFC;
+constexpr std::size_t kScriptBytes = 0x777C - kScriptOffset;
+// The module span the original measured and drew from: past the 224 widths
+// it ran into the embedded TIMs; the longest second-bank code reaches 335.
+constexpr std::size_t kLegacyWidthBytes = 336;
+
+// Every text line's offset in the script, walking its opcodes.
+std::vector<std::size_t> ScriptTexts(std::span<const std::uint8_t> script) {
+  std::vector<std::size_t> texts;
+  std::size_t at = 0;
+  while (at < script.size() && script[at] != kOpEnd) {
+    switch (script[at]) {
+      case kOpWait:
+      case kOpSpecial:
+        at += 2;
+        break;
+      case kOpText:
+        REQUIRE(at + 1 < script.size());
+        texts.push_back(at + 1);
+        at += 2 + script[at + 1];
+        break;
+      case kOpHoldFrames:
+        at += 4;
+        break;
+      case kOpIllustration:
+      case kOpFadeIn:
+      case kOpFadeOut:
+      case kOpFreezeScroll:
+        ++at;
+        break;
+      default:
+        FAIL("unknown credits opcode " << int{script[at]} << " at " << at);
+    }
+  }
+  return texts;
+}
+}  // namespace
+
+TEST_CASE(
+    "The imported credits font lays out the configured staff roll exactly as "
+    "the original widths",
+    "[ending][ending-results-credits][credits-font][extract]") {
+  const std::filesystem::path module{"Native\\data\\disc\\ENDING\\ENDING.PRG"};
+  if (!std::filesystem::is_regular_file(module)) {
+    SKIP("configured extracted ENDING.PRG is unavailable");
+  }
+  const auto bytes = VS::Extract::ReadFileBytes(module);
+  REQUIRE(bytes);
+  REQUIRE(bytes->size() >=
+          VS::Extract::kCreditsFontSourceOffset + kLegacyWidthBytes);
+  const auto imported = VS::Extract::DecodeCreditsFont(
+      std::span(*bytes).subspan(VS::Extract::kCreditsFontSourceOffset,
+                                VS::Extract::kCreditsFontSourceBytes));
+  REQUIRE(imported);
+  VS::Content::CreditsFont legacy;
+  for (const auto byte :
+       std::span(*bytes).subspan(VS::Extract::kCreditsFontSourceOffset,
+                                 kLegacyWidthBytes)) {
+    legacy.glyphs.push_back({.id = {},
+                             .bank = VS::Content::CreditsFontBank::kFirst,
+                             .code = VS::Content::kCreditsFontFirstCode,
+                             .advance = std::to_integer<std::uint8_t>(byte)});
+  }
+  std::vector<std::uint8_t> script;
+  for (const auto byte : std::span(*bytes).subspan(kScriptOffset, kScriptBytes)) {
+    script.push_back(std::to_integer<std::uint8_t>(byte));
+  }
+  const auto texts = ScriptTexts(script);
+  CHECK(texts.size() > 100);
+  const ChannelWarnings warnings("ending");
+  const auto layout = [&script](const VS::Content::CreditsFont& font,
+                                std::size_t text) {
+    FakeCreditsHost host;
+    host.script = script;
+    host.font = font;
+    const Credits::State state{.scroll_speed_fixed8 = kScrollSpeed,
+                               .background_brightness = 100};
+    Credits::Element element{.phase = 1, .text_offset = text};
+    Credits::DrawScrollingText(element, state, host);
+    return std::tuple{element.width, element.x_fixed8, host.sprites,
+                      host.textured_quads};
+  };
+  for (const auto text : texts) {
+    INFO("text at script offset " << text);
+    CHECK(layout(imported->definitions, text) == layout(legacy, text));
+  }
+  // No line reaches past the 224 widths, so neither font refuses a glyph.
+  CHECK(warnings.messages.empty());
 }
 
 TEST_CASE("DrawScrollingCopyright scrolls its sprite up from the bottom",
@@ -1132,6 +1310,25 @@ TEST_CASE(
   CHECK(warnings.messages ==
         std::vector<std::string>{
             "Staff roll skipped: the embedded art could not be prepared"});
+}
+
+TEST_CASE(
+    "RunStaffRoll skips the roll but commits the clear without font metrics",
+    "[ending][ending-results-credits][credits-font]") {
+  const ChannelWarnings warnings("ending");
+  FakeCreditsHost host;
+  host.has_font = false;
+  Credits::State state;
+  CHECK(Credits::RunStaffRoll(state, host));
+  CHECK(std::ranges::find(host.calls, "prepare") == host.calls.end());
+  CHECK(std::ranges::find(host.calls, std::string("music 32767")) ==
+        host.calls.end());
+  const std::vector<std::string> tail{"update progress", "show results"};
+  REQUIRE(host.calls.size() >= tail.size());
+  CHECK(std::ranges::equal(std::span(host.calls).last(tail.size()), tail));
+  CHECK(warnings.messages ==
+        std::vector<std::string>{
+            "Staff roll skipped: there are no credits font metrics"});
 }
 
 TEST_CASE("Promoted staff roll functions leave no module address bindings",

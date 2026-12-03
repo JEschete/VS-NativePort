@@ -140,6 +140,8 @@ constexpr std::array kConvertedTypes{
                   true},
     ConvertedType{kEndingResultsSource, "", kEndingResultsConverter.name,
                   kRawForm, true},
+    ConvertedType{kCreditsFontSource, "", kCreditsFontConverter.name, kRawForm,
+                  true},
     ConvertedType{kBestiarySource, "", kBestiaryConverter, kRawForm, true},
     ConvertedType{"", ".SHP", "shp-gltf", kRawForm},
     ConvertedType{"", ".SEQ", "seq-gltf", kRawForm},
@@ -173,6 +175,9 @@ std::string_view RerunFor(std::string_view converter) {
   }
   if (converter == kEndingResultsConverter.name) {
     return " (run VS.Extract ending-results <dir>)";
+  }
+  if (converter == kCreditsFontConverter.name) {
+    return " (run VS.Extract credits-font <dir>)";
   }
   return converter == kMaterialConverterName || converter == kItemConverterName
              ? " (run VS.Extract tables <dir>)"
@@ -384,6 +389,7 @@ struct CatalogRecords {
   std::optional<ActionCategoryCatalog> action_categories;
   std::optional<ActionCatalog> actions;
   std::optional<EndingResultsCatalog> ending_results;
+  std::optional<CreditsFont> credits_font;
 };
 
 struct LoadedCatalogs {
@@ -402,10 +408,11 @@ struct CatalogFamilies {
   bool action_categories = false;
   bool actions = false;
   bool ending_results = false;
+  bool credits_font = false;
 
   [[nodiscard]] bool Any() const {
     return recipes || materials || items || bestiary || learning || status ||
-           action_categories || actions || ending_results;
+           action_categories || actions || ending_results || credits_font;
   }
 };
 
@@ -431,6 +438,11 @@ std::expected<CatalogRecords, std::string> ReadCatalogRecords(
     auto loaded = LoadEndingResultsCatalog(database);
     if (!loaded) return std::unexpected(loaded.error());
     records.ending_results = std::move(*loaded);
+  }
+  if (families.credits_font) {
+    auto loaded = LoadCreditsFont(database);
+    if (!loaded) return std::unexpected(loaded.error());
+    records.credits_font = std::move(*loaded);
   }
   if (families.learning) {
     auto loaded = LoadLearning(database);
@@ -524,6 +536,13 @@ std::expected<CatalogFamilies, std::string> ReadCatalogFamilies(
                               "invalid ending results conversion registration "
                               "(run VS.Extract ending-results <dir>)"},
           &families.ending_results},
+      std::pair{CatalogRegistration{kCreditsFontConverter.name,
+                                    kCreditsFontConverter.version,
+                                    kCreditsFontOutputId, kCreditsFontSource,
+                                    "invalid credits font conversion "
+                                    "registration (run VS.Extract "
+                                    "credits-font <dir>)"},
+                &families.credits_font},
       std::pair{CatalogRegistration{kLearningConverter.name,
                                     kLearningConverter.version,
                                     kLearningOutputId, kLearningSource,
@@ -581,6 +600,9 @@ std::expected<std::optional<LoadedCatalogs>, std::string> LoadListedCatalogs(
   if (families.status) AppendSources(sources, StatusCatalogSources());
   if (families.ending_results) {
     AppendSources(sources, EndingResultsCatalogSources());
+  }
+  if (families.credits_font) {
+    AppendSources(sources, CreditsFontCatalogSources());
   }
   if (families.action_categories) {
     AppendSources(sources, ActionCategoryCatalogSources());
@@ -708,6 +730,7 @@ std::expected<void, std::string> DataStore::Open(const fs::path& root) {
         std::move((**tables).records.action_categories);
     store->m_actions_ = std::move((**tables).records.actions);
     store->m_ending_results_ = std::move((**tables).records.ending_results);
+    store->m_credits_font_ = std::move((**tables).records.credits_font);
     store->m_catalog_tables_ = std::move((**tables).database);
   }
   // catalogs\ also holds the tier-1 tables (catalogs\menu\); either asset

@@ -126,9 +126,13 @@ constexpr std::uint8_t kSelectSecondTable = 2;
 constexpr std::uint8_t kUnderlineCode = 3;
 constexpr std::uint8_t kBackspaceCode = 31;
 constexpr std::uint8_t kSecondTableOffset = 112;
+// The credits font table's cells are the ones the renderer computes.
+static_assert(kFirstPrintable == Content::kCreditsFontFirstCode &&
+              kSecondTableOffset == Content::kCreditsFontBankCells);
 constexpr std::int16_t kSecondTableUnderline = 18;
 constexpr std::int16_t kFirstTableUnderline = 17;
 constexpr int kGlyphCellSize = 16;
+static_assert(kGlyphCellSize == Content::kCreditsFontCellSize);
 constexpr int kGlyphColumnMask = 0xF;
 constexpr int kGlyphRowShift = 4;
 constexpr std::uint16_t kTextPalette = PaletteBits(960, 480);
@@ -359,15 +363,15 @@ std::span<const std::uint8_t> TextCharacters(
   return text.subspan(1, length);
 }
 
-std::optional<int> GlyphWidth(std::span<const std::uint8_t> glyph_widths,
+std::optional<int> GlyphWidth(const Content::CreditsFont& font,
                               std::size_t glyph) {
-  if (glyph >= glyph_widths.size()) {
+  const auto advance = font.Advance(glyph);
+  if (!advance) {
     VS::Core::LogWarn(
         "ending", "Credits glyph {} refused: the width table has {} entries",
-        glyph, glyph_widths.size());
-    return std::nullopt;
+        glyph, font.glyphs.size());
   }
-  return glyph_widths[glyph];
+  return advance;
 }
 
 std::span<const std::uint8_t> ElementText(
@@ -411,8 +415,7 @@ void DrawUnderline(std::uint16_t width, std::int16_t y, std::uint8_t brightness,
 
 void DrawTextLine(const Element& element, std::uint8_t brightness,
                   std::span<const std::uint8_t> characters,
-                  std::span<const std::uint8_t> glyph_widths,
-                  DisplayHost& host) {
+                  const Content::CreditsFont& font, DisplayHost& host) {
   auto x = PixelOf(element.x_fixed8);
   const auto y = PixelOf(element.y_fixed8);
   std::uint8_t table_offset = 0;
@@ -430,7 +433,7 @@ void DrawTextLine(const Element& element, std::uint8_t brightness,
     }
     const auto glyph =
         static_cast<std::uint8_t>(table_offset + character - kFirstPrintable);
-    const int width = GlyphWidth(glyph_widths, glyph).value_or(0);
+    const int width = GlyphWidth(font, glyph).value_or(0);
     host.DrawSprite(
         {.ordering_slot = kTextSlot,
          .position = {x, y},
@@ -1013,14 +1016,14 @@ void DrawIllustration(Element& element, State& state, StaffRollHost& host) {
 // decomp: ENDING.PRG creditsStrWidth (src/ENDING/ENDING.PRG/D4.c:602; was
 // _creditsStrWidth)
 std::int16_t MeasureTextWidth(std::span<const std::uint8_t> text,
-                              std::span<const std::uint8_t> glyph_widths) {
+                              const Content::CreditsFont& font) {
   std::int16_t width = 0;
   std::size_t table_offset = 0;
   for (const std::uint8_t character : TextCharacters(text)) {
     if (character >= kFirstPrintable) {
       const std::size_t index =
           table_offset + static_cast<std::size_t>(character - kFirstPrintable);
-      if (const auto glyph = GlyphWidth(glyph_widths, index)) {
+      if (const auto glyph = GlyphWidth(font, index)) {
         width = static_cast<std::int16_t>(width + *glyph - 1);
       }
     } else if (character == kSelectFirstTable) {
@@ -1039,10 +1042,15 @@ std::int16_t MeasureTextWidth(std::span<const std::uint8_t> text,
 void DrawScrollingText(Element& element, const State& state,
                        StaffRollHost& host) {
   const auto text = ElementText(element, host.Script());
-  const auto glyph_widths = host.GlyphWidths();
+  const auto* font = host.Font();
+  if (font == nullptr) {
+    VS::Core::LogWarn("ending", "Credits text refused: no font metrics");
+    element.phase = kPhaseDone;
+    return;
+  }
   if (element.phase == kPhaseStart) {
     const auto width =
-        static_cast<std::uint16_t>(MeasureTextWidth(text, glyph_widths));
+        static_cast<std::uint16_t>(MeasureTextWidth(text, *font));
     element.width = width;
     element.x_fixed8 = ((kScreenWidth - width) >> 1) << kPositionShift;
     element.y_fixed8 = kScrollStartY << kPositionShift;
@@ -1054,7 +1062,7 @@ void DrawScrollingText(Element& element, const State& state,
     return;
   }
   DrawTextLine(element, LowByte(state.background_brightness),
-               TextCharacters(text), glyph_widths, host);
+               TextCharacters(text), *font, host);
   host.ChangeTexturePage({kTextSlot, kTextTexturePage});
 }
 
@@ -1200,7 +1208,10 @@ void PlayStaffRoll(State& state, StaffRollHost& host) {
 // decomp: ENDING.PRG vs_ending_exec (src/ENDING/ENDING.PRG/D4.c:999)
 bool RunStaffRoll(State& state, StaffRollHost& host) {
   AllocateRenderBuffers(host);
-  if (host.PrepareEmbeddedArt()) {
+  if (host.Font() == nullptr) {
+    VS::Core::LogWarn("ending",
+                      "Staff roll skipped: there are no credits font metrics");
+  } else if (host.PrepareEmbeddedArt()) {
     PlayStaffRoll(state, host);
   } else {
     VS::Core::LogWarn(

@@ -1,0 +1,43 @@
+{
+  "schema_version": 1,
+  "table": "credits-font",
+  "description": "The staff roll font's advance for every character code of its two banks; the scrolling credits are measured, centred and drawn from it.",
+  "key": ["id"],
+  "columns": [
+    {
+      "name": "id",
+      "type": "id",
+      "description": "Semantic identity."
+    },
+    {
+      "name": "display_name",
+      "type": "text",
+      "optional": true,
+      "description": "Informational plain-text label; not a key or gameplay value."
+    },
+    {
+      "name": "bank",
+      "type": "enum",
+      "enum": {
+        "0": "first",
+        "1": "second"
+      },
+      "legacy_numeric_aliases": true,
+      "description": "The font bank: script code 1 selects first, code 2 second. The first bank's cells are rows 0-6 of the credits font sheet, the second's rows 7-13."
+    },
+    {
+      "name": "code",
+      "type": "integer",
+      "minimum": 32,
+      "maximum": 143,
+      "description": "The character code (32-143) the script writes. The renderer draws cell bank * 112 + code - 32 at texel ((cell % 16) * 16, (cell / 16) * 16); every code of both banks needs one row."
+    },
+    {
+      "name": "advance",
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 255,
+      "description": "The glyph sprite's width in texels; the pen then moves advance - 1 pixels, so neighbours overlap by one and 0 draws nothing and steps back one. The cell's left texel plus advance is at most 256, the sheet's width."
+    }
+  ]
+}

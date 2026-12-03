@@ -32,6 +32,7 @@
 #include "Extract/BackgroundAuthoring.hpp"
 #include "Extract/BestiaryConversion.hpp"
 #include "Extract/ConverterBatch.hpp"
+#include "Extract/CreditsFontConversion.hpp"
 #include "Extract/EndingResultsConversion.hpp"
 #include "Extract/EsqConversion.hpp"
 #include "Extract/EtmConversion.hpp"
@@ -89,6 +90,7 @@ int Usage() {
       "  VS.Extract learning <datadir> [--force]\n"
       "  VS.Extract status <datadir> [--force]\n"
       "  VS.Extract ending-results <datadir> [--force]\n"
+      "  VS.Extract credits-font <datadir> [--force]\n"
       "  VS.Extract action-categories <datadir> [--force]\n"
       "  VS.Extract actions  <datadir> [--force]\n"
       "  VS.Extract models   <datadir> [--force]\n"
@@ -255,6 +257,10 @@ int UpgradeAuthoring(const fs::path& root) {
   }
   if (auto results = Extract::ConvertDiscEndingResults(root, false); !results) {
     VS::Core::LogError("extract", "ending results: {}", results.error());
+    return 1;
+  }
+  if (auto font = Extract::ConvertDiscCreditsFont(root, false); !font) {
+    VS::Core::LogError("extract", "credits font: {}", font.error());
     return 1;
   }
   if (auto bestiary = Extract::ConvertBestiary(root, false); !bestiary) {
@@ -691,6 +697,10 @@ int ConvertTables(const fs::path& root, bool force) {
     VS::Core::LogError("extract", "ending results: {}", results.error());
     return 1;
   }
+  if (auto font = Extract::ConvertDiscCreditsFont(root, force); !font) {
+    VS::Core::LogError("extract", "credits font: {}", font.error());
+    return 1;
+  }
   if (auto learning = Extract::ConvertDiscLearning(root, force); !learning) {
     VS::Core::LogError("extract", "learning: {}", learning.error());
     return 1;
@@ -961,6 +971,14 @@ int Run(int argc, char** argv) {
     if (!force) return Usage();
     const auto result =
         Extract::ConvertDiscEndingResults(Platform::Utf8Path(argv[2]), *force);
+    if (!result) VS::Core::LogError("extract", "{}", result.error());
+    return result ? 0 : 1;
+  }
+  if (cmd == "credits-font") {
+    const auto force = ForceArgument(argc, argv);
+    if (!force) return Usage();
+    const auto result =
+        Extract::ConvertDiscCreditsFont(Platform::Utf8Path(argv[2]), *force);
     if (!result) VS::Core::LogError("extract", "{}", result.error());
     return result ? 0 : 1;
   }

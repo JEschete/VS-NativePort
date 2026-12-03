@@ -15,6 +15,7 @@
 #include "Content/AssetCatalog.hpp"
 #include "Content/AssetHandle.hpp"
 #include "Content/ConversionManifest.hpp"
+#include "Content/CreditsFontCatalog.hpp"
 #include "Content/EndingResultsCatalog.hpp"
 #include "Content/ItemCatalog.hpp"
 #include "Content/LearningCatalog.hpp"
@@ -158,6 +159,11 @@ class DataStore {
   [[nodiscard]] const EndingResultsCatalog* EndingResults() const {
     return m_ending_results_ ? &*m_ending_results_ : nullptr;
   }
+  // The staff roll's font metrics (catalogs\ending\credits-font.csv), or null
+  // when manifest.json lists none.
+  [[nodiscard]] const CreditsFont* CreditsFontMetrics() const {
+    return m_credits_font_ ? &*m_credits_font_ : nullptr;
+  }
   [[nodiscard]] const NativeTextAssets* SaveText() const {
     return m_save_text_ ? &*m_save_text_ : nullptr;
   }
@@ -183,6 +189,7 @@ class DataStore {
   std::optional<ActionCategoryCatalog> m_action_categories_;
   std::optional<ActionCatalog> m_actions_;
   std::optional<EndingResultsCatalog> m_ending_results_;
+  std::optional<CreditsFont> m_credits_font_;
   std::optional<NativeTextAssets> m_save_text_;
   std::optional<CatalogDatabase> m_catalog_tables_;
 };
