@@ -62,9 +62,9 @@
   decoding is staging only: content resolution, cross-reference checks and safe runtime application are separate
   required gates before production load.
 - **Runtime and menus:** schema3, content validation and staged resume are connected to Data Save/Load and title
-  Continue, including backup recovery/replacement and failed-commit retry. Open: PS1 import, old-schema migration,
-  clear saves, unsupported transient/support states and final card-adapter retirement (EC-09); this is not the complete
-  M9 gate.
+  Continue, including backup recovery/replacement and failed-commit retry, and ending clear saves (#62).
+  Open: PS1 import, old-schema migration, unsupported transient/support states and final card-adapter retirement
+  (EC-09); this is not the complete M9 gate.
 - **Validated-document ownership (2026-10-25):** synchronous Game validation may retain the successfully decoded
   primary/backup document for that load; it is not decoded again after acceptance. Confirmation still freshly validates
   schema, integrity and content, then compares all modeled wire fields through the shared semantic encoder, not native

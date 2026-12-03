@@ -71,7 +71,7 @@ format; deliberate gameplay limits must be distinguished from format limits.
 | EC-06 | VSync, callbacks and root-counter behavior | Retired (#44): logical-tick waits, sound timer, fiber cancellation, error transport and explicit session modes | Engine/Core, Platform, Game/Boot | M2, M3, M5, M10 |
 | EC-07 | Original controller receive buffers | Protocol adapter retired (#52); copied gameplay and menus still read the legacy pad-word view (#489) | Engine/Input, Game/Title | M3, M9, M10 |
 | EC-08 | Movie backend and MDEC-shaped presentation | Native AV1/FLAC decoding connected; page-space presentation and lifecycle retirement remain | Engine/Movie, Content | M6, M10 |
-| EC-09 | Memory-card API and native persistence | Initial schema3 save/load milestone delivered; imports, clear saves, campaign and final adapter retirement remain | Engine/Save, Game/State | M9, M10 |
+| EC-09 | Memory-card API and native persistence | Initial schema3 save/load milestone delivered; clear saves written natively (#62); imports, campaign and final adapter retirement remain | Engine/Save, Game/State | M9, M10 |
 
 EC-01–EC-03 follow; [EC-04](EC_REGISTER_2.md#ec-04-original-resource-addresses-and-module-relocation) is in
 EC_REGISTER_2.md and [EC-05–EC-09](EC_REGISTER_3.md) in EC_REGISTER_3.md.
