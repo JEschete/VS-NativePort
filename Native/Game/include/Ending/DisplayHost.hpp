@@ -206,8 +206,6 @@ class DisplayHost {
   virtual void DrawOrderingTable(int ordering_slot) = 0;
   // Waits a tick, then advances pending loads and play time.
   virtual void AdvanceFrameClock() = 0;
-  virtual void ResetPresentedFrameCount() = 0;
-  virtual void CountPresentedFrame() = 0;
   virtual void UpdateControllers() = 0;
   [[nodiscard]] virtual std::uint32_t ButtonsPressed() const = 0;
   virtual void BeginOrderingTables(const OrderingTableLayout& layout) = 0;

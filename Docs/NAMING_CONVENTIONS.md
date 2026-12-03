@@ -400,8 +400,8 @@ copy-time naming fixes (2026-10-17) and the #148 native semantic sweep (2026-10-
 - **Same-as types.** The copy writes only the canonical type, so `tools\port\copy_fixups.py` maps nested types of a
   same-as type to the canonical ones (for example T00794 -> T00784, T00838 -> T00836). A field reference through a
   same-as type uses the canonical type's field at the same index.
-- **Ending frame counter.** G01964 counts presented frames for XA resume seeking; it is **not** a frame duration. The
-  native audio player must own playback position rather than reading another module's timing globals.
+- **Ending frame counter.** G01964 counted presented frames for XA resume seeking; it is **not** a frame duration. It is
+  retired (#62): the native audio player owns playback position and reads no other module's timing globals.
 - **Native symbol inventory.** `python -m tools.naming.native_symbol_inventory` lists short or opaque native identifiers
   as candidates for review. It grants no approvals. The reviewed ledger from #148 (`NATIVE_SYMBOL_REVIEW.csv`) has
   been retired (#273), so there is no maintained `--review --check` gate.

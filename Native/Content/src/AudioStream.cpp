@@ -7,10 +7,13 @@
 #include <iterator>
 #include <limits>
 #include <string>
+#include <system_error>
 #include <utility>
 #include <vector>
 
 #include "Content/AudioStreamJson.hpp"
+#include "Content/ConversionManifest.hpp"
+#include "Content/DataStore.hpp"
 #include "Content/JsonText.hpp"
 #include "Platform/Paths.hpp"
 
@@ -294,6 +297,46 @@ std::filesystem::path XaAudioPath(const std::filesystem::path& data_root,
 
 std::string XaAudioFile(std::string_view source_path) {
   return "audio/streams/xa/" + std::string(source_path) + ".flac";
+}
+
+std::expected<XaStreamSource, std::string> ResolveXaStream(
+    const DataStore& store, std::string_view id) {
+  if (!IsContentId(id)) {
+    return std::unexpected(
+        std::format("XA track id '{}' is not a content id", id));
+  }
+  const ConversionManifest* const manifest = store.Conversions();
+  const ConversionOutput* const output =
+      manifest == nullptr ? nullptr : manifest->Find(id);
+  if (output == nullptr) {
+    return std::unexpected(std::format(
+        "XA track {} is not registered; run VS.Extract streams", id));
+  }
+  if (output->converter != kXaFlacConverterName) {
+    return std::unexpected(std::format("{} is a {} output, not an XA track",
+                                       id, output->converter));
+  }
+  const DataStore::Entry* const entry = store.Find(output->source);
+  if (entry == nullptr || !entry->path.ends_with(kXaExtension)) {
+    return std::unexpected(
+        std::format("XA track {} names {}, which files.tsv does not list as "
+                    "an XA file",
+                    id, output->source));
+  }
+  const ConversionOutput* const files = manifest->FilesOf(*output);
+  std::string file = XaAudioFile(entry->path);
+  if (files == nullptr || files->files.size() != 1 ||
+      files->files.front() != file) {
+    return std::unexpected(
+        std::format("XA track {} does not list its FLAC {}", id, file));
+  }
+  std::error_code error;
+  if (!std::filesystem::is_regular_file(
+          store.Root() / Platform::Utf8Path(file), error)) {
+    return std::unexpected(std::format(
+        "XA track {} is missing {}; run VS.Extract streams", id, file));
+  }
+  return XaStreamSource{.entry = entry, .file = std::move(file)};
 }
 
 // Original XA filter is file 1/channel 0 at single speed (main.c:9188-9194).

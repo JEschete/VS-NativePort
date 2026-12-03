@@ -10,6 +10,4 @@
 namespace VS::Ending::Credits {
 // decomp: _illustrationTimers (_illustrationTimers@ENDING/ENDING.PRG)
 extern std::uint16_t illustrationHoldFrames[kIllustrationCount];
-// decomp: vs_main_frameDuration (vs_main_frameDuration@SLUS_010.40)
-extern std::uint32_t xaResumeFrameCount;
 }  // namespace VS::Ending::Credits

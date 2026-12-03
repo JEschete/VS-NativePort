@@ -162,7 +162,6 @@
 #include "Effects/TransformsLiveState.hpp"
 #include "Effects/WeatherPoolLive.hpp"
 #include "Effects/WeatherRenderLive.hpp"
-#include "Ending/Credits/StaffRoll.hpp"
 #include "Event/Actors.hpp"
 #include "Event/Camera.hpp"
 #include "Event/EventCameraControlLive.hpp"
@@ -1511,8 +1510,6 @@ const VS::Content::ModuleSymbol VS::Content::kModuleSymbols[] = {
      sizeof VS::Render::legacyDrawEnvironments, 1u, 1u},
     {"SLUS_010.40", 0x8005E188u, 40u, &VS::Render::legacyDisplayEnvironments,
      sizeof VS::Render::legacyDisplayEnvironments, 1u, 1u},
-    {"SLUS_010.40", 0x8005E1D8u, 4u, &VS::Ending::Credits::xaResumeFrameCount,
-     sizeof VS::Ending::Credits::xaResumeFrameCount, 1u, 1u},
     {"SLUS_010.40", 0x8005E210u, 4u, &VS::Render::frameBuf,
      sizeof VS::Render::frameBuf, 1u, 1u},
     {"SLUS_010.40", 0x8005E240u, 4u, &VS::Boot::isGameplayActive,

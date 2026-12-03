@@ -3,11 +3,15 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <expected>
+#include <string>
+#include <string_view>
 
 #include "Audio/Sfx.hpp"
 #include "Audio/SoundBanks.hpp"
 #include "Audio/SoundControl.hpp"
 #include "Content/CdDrive.hpp"
+#include "Content/DataStore.hpp"
 
 // The XA stream requests (vs_main_streamXa and vs_main_checkStreamXaEnd,
 // SLUS_010.40 main.c:9358-9385) over the disc drive record, and the sound
@@ -45,6 +49,22 @@ bool BeginXaStream(XaStreamDrive& drive, std::int32_t sector,
 // Asks a streaming drive to end its XA stream. False when it is not
 // streaming.
 bool RequestXaStreamStop(XaStreamDrive& drive);
+
+// A converted XA track to play by its conversion id (Content::ResolveXaStream,
+// e.g. "audio.xa.ending") and the disc volume it starts at, from 0 to
+// kMaximumXaVolume (the request word the original stored as a byte count).
+struct XaStreamRequest {
+  std::string_view stream;
+  std::int32_t volume = kMaximumXaVolume;
+};
+
+// Resolves the request's track in store and begins it from its first sector
+// as BeginXaStream does. The error names the track and says why it did not
+// start: an unresolved id, a volume out of range or a busy drive (nothing
+// changes then).
+[[nodiscard]] std::expected<void, std::string> BeginXaTrack(
+    XaStreamDrive& drive, const Content::DataStore& store,
+    const XaStreamRequest& request);
 
 class EffectStreamHost {
  public:

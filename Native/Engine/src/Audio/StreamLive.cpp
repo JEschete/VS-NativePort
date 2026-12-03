@@ -6,7 +6,9 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <expected>
 #include <iterator>
+#include <string>
 
 #include "Audio/Sfx.hpp"
 #include "Audio/SoundBanks.hpp"
@@ -16,6 +18,7 @@
 #include "Audio/SoundState.hpp"
 #include "Audio/Stream.hpp"
 #include "Content/CdDrive.hpp"
+#include "Content/DataStore.hpp"
 #include "Content/DiscQueue.hpp"
 #include "Legacy/Psx.hpp"
 
@@ -102,6 +105,19 @@ int LiveBeginXaStream(int sector, int byte_count) {
   if (!BeginXaStream(drive, sector, byte_count)) return 0;
   CommitDrive(drive);
   return 1;
+}
+
+std::expected<void, std::string> LiveBeginXaTrack(
+    const XaStreamRequest& request) {
+  const VS::Content::DataStore* const store = VS::Content::DataStore::Get();
+  if (store == nullptr) {
+    return std::unexpected("XA track " + std::string(request.stream) +
+                           ": no data store is open");
+  }
+  XaStreamDrive drive = LoadDrive();
+  auto begun = BeginXaTrack(drive, *store, request);
+  if (begun) CommitDrive(drive);
+  return begun;
 }
 
 // decomp: SLUS_010.40 vs_main_checkStreamXaEnd (src/SLUS_010.40/main.c:2341)

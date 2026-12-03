@@ -33,7 +33,6 @@
 #include "Content/CdDriveLive.hpp"
 #include "Content/ConvertedImages.hpp"
 #include "Content/DataStore.hpp"
-#include "Content/DiscLayout.hpp"
 #include "Content/DiscQueue.hpp"
 #include "Content/NativeImage.hpp"
 #include "Core/Log.hpp"
@@ -62,9 +61,6 @@
 #include "State/PlayTime.hpp"
 #include "State/Progress.hpp"
 #include "State/StateFlags.hpp"
-
-using VS::Content::disc::Locate;
-using VS::Content::disc::LocateAs;
 
 using VS::Core::Gte::MATRIX;
 using VS::Core::Gte::RotTransPers4;
@@ -122,7 +118,6 @@ constexpr int kRegionQuadSlot = -7;
 // The writable TIM each embedded art slot holds (EmbeddedArt.cpp's
 // kTimCapacity, the original module's span for the illustration workspace).
 constexpr std::size_t kEmbeddedTimBytes = 72224;
-constexpr int kEndingMusicSector = Locate("ENDING/ENDING.XA").lba;
 constexpr int kSoundGroup = 0x7E;
 // RotTransPers4 packs a screen point as x in the low halfword, y in the high.
 constexpr std::uint32_t kHalfwordMask = 0xFFFF;
@@ -435,12 +430,6 @@ class LiveDisplay : public Host {
     PublishState();
     State::UpdateLivePlayTimeAndLoading();
   }
-  void ResetPresentedFrameCount() override {
-    VS::Ending::Credits::xaResumeFrameCount = 0;
-  }
-  void CountPresentedFrame() override {
-    ++VS::Ending::Credits::xaResumeFrameCount;
-  }
   void UpdateControllers() override { Input::UpdateLiveControllers(); }
   [[nodiscard]] std::uint32_t ButtonsPressed() const override {
     return static_cast<std::uint32_t>(VS::Input::buttonsPressed);
@@ -724,8 +713,11 @@ class LiveCreditsHost final : public LiveDisplay<Credits::StaffRollHost> {
     return points;
   }
 
-  void StartEndingMusic(int byte_count) override {
-    Audio::LiveBeginXaStream(kEndingMusicSector, byte_count);
+  void StartEndingMusic(const Audio::XaStreamRequest& music) override {
+    if (auto started = Audio::LiveBeginXaTrack(music); !started) {
+      VS::Core::LogWarn(kChannel, "Ending music did not start: {}",
+                        started.error());
+    }
   }
   void StopMusic() override { Audio::LiveRequestXaStreamStop(); }
 

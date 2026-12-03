@@ -72,6 +72,7 @@ must still be usable; gameplay policy and file-format limits are different.
 | 6.4.1 | [BACKGROUNDS](pipeline/BACKGROUNDS.md#641-far-background-layouts) | FAR background layouts |
 | 6.5 | [AUDIO_VIDEO](pipeline/AUDIO_VIDEO.md#65-sequenced-audio-owner-choice-sequenced) | Sequenced audio (owner choice: **sequenced**) |
 | 6.6 | [AUDIO_VIDEO](pipeline/AUDIO_VIDEO.md#66-xa-streams--flac) | XA streams → FLAC |
+| 6.6.1 | [ENDING_MUSIC](pipeline/ENDING_MUSIC.md#661-ending-music-by-semantic-id-62) | Ending music by semantic id (#62) |
 | 6.7 | [AUDIO_VIDEO](pipeline/AUDIO_VIDEO.md#67-movies-str--av1-matroska-owner-choice-av1) | Movies (STR → AV1 Matroska) (owner choice: **AV1**) |
 | 6.8 | [WORKSHOP_RECIPES](pipeline/WORKSHOP_RECIPES.md#68-workshop-recipes-syd--csv-tables-499) | Workshop recipes (SYD → CSV tables, #499) |
 | 6.9 | [ROOMS_AND_ZONES](pipeline/ROOMS_AND_ZONES.md#69-zones-znd--csv-tables-199-517) | Zones (ZND → CSV tables, #199, #517) |

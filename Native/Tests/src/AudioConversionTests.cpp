@@ -27,6 +27,7 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include "Audio/Stream.hpp"
 #include "Content/AudioBank.hpp"
 #include "Content/AudioStream.hpp"
 #include "Content/AudioStreamJson.hpp"
@@ -35,6 +36,7 @@
 #include "Content/Disc.hpp"
 #include "Content/JsonText.hpp"
 #include "Content/MovieEncoder.hpp"
+#include "Ending/Credits/StaffRollCore.hpp"
 #include "Core/Sha256.hpp"
 #include "Extract/AudioBankConversion.hpp"
 #include "Extract/AudioStreamAuthoring.hpp"
@@ -724,6 +726,120 @@ TEST_CASE(
   }
 }
 
+namespace {
+// A root listing ENDING.XA after a raw bank, with its FLAC published as
+// `id` by `converter` (the FLAC is written unless `write_flac` is false).
+void PublishEndingTrack(const AudioRoot& root, std::string_view id,
+                        std::string_view converter, bool write_flac = true) {
+  root.List({RawFile(kBankPath, BankBytes(kBankId)),
+             InterleavedFile(kXaPath, "stream")});
+  root.ConvertOthers();
+  const std::string flac = Content::XaAudioFile(kXaPath);
+  if (write_flac) root.Write(flac, Bytes{std::byte{1}});
+  root.Publish(converter, Content::kXaFlacConverterVersion,
+               InterleavedOutput(std::string(id), converter, kXaPath, flac));
+}
+
+const Content::DataStore& OpenRoot(const AudioRoot& root) {
+  const auto opened = Content::DataStore::Open(root.Root());
+  INFO((opened ? std::string{} : opened.error()));
+  REQUIRE(opened.has_value());
+  const Content::DataStore* store = Content::DataStore::Get();
+  REQUIRE(store != nullptr);
+  return *store;
+}
+}  // namespace
+
+TEST_CASE("An XA track id resolves to its listed file and converted FLAC",
+          "[content-audio][ending-music]") {
+  AudioRoot root;
+  PublishEndingTrack(root, "audio.xa.ending", Content::kXaFlacConverterName);
+  Content::DataStore::ScopedOverride restore;
+  const Content::DataStore& store = OpenRoot(root);
+  const auto source = Content::ResolveXaStream(store, "audio.xa.ending");
+  INFO((source ? std::string{} : source.error()));
+  REQUIRE(source.has_value());
+  CHECK(source->entry == store.Find(kXaPath));
+  CHECK(source->file == Content::XaAudioFile(kXaPath));
+
+  const auto refused = [&store](std::string_view id) {
+    const auto resolved = Content::ResolveXaStream(store, id);
+    return resolved ? std::string{} : resolved.error();
+  };
+  CHECK(Contains(refused("Audio XA"), "is not a content id"));
+  CHECK(Contains(refused("audio.xa.missing"), "run VS.Extract streams"));
+}
+
+TEST_CASE("XA track ids refuse other outputs and missing FLACs",
+          "[content-audio][ending-music]") {
+  AudioRoot root;
+  SECTION("another converter's output") {
+    PublishEndingTrack(root, "audio.xa.ending", Content::kStrMkvConverterName);
+    Content::DataStore::ScopedOverride restore;
+    const auto resolved =
+        Content::ResolveXaStream(OpenRoot(root), "audio.xa.ending");
+    REQUIRE_FALSE(resolved.has_value());
+    CHECK(Contains(resolved.error(), "not an XA track"));
+  }
+  SECTION("a FLAC missing from the root") {
+    PublishEndingTrack(root, "audio.xa.ending", Content::kXaFlacConverterName,
+                       false);
+    Content::DataStore::ScopedOverride restore;
+    const auto resolved =
+        Content::ResolveXaStream(OpenRoot(root), "audio.xa.ending");
+    REQUIRE_FALSE(resolved.has_value());
+    CHECK(Contains(resolved.error(), "is missing"));
+  }
+}
+
+TEST_CASE(
+    "An XA track request starts the shared drive at its file with its "
+    "volume",
+    "[audio-music-streams][ending-music]") {
+  AudioRoot root;
+  PublishEndingTrack(root, "audio.xa.ending", Content::kXaFlacConverterName);
+  Content::DataStore::ScopedOverride restore;
+  const Content::DataStore& store = OpenRoot(root);
+  const Content::DataStore::Entry* entry = store.Find(kXaPath);
+  REQUIRE(entry != nullptr);
+  const VS::Audio::XaStreamDrive started{
+      .state = Content::DiscDriveState::kReadXaInit,
+      .start_sector = static_cast<std::int32_t>(entry->lba),
+      .byte_count = VS::Audio::kMaximumXaVolume};
+
+  VS::Audio::XaStreamDrive drive;
+  CHECK(VS::Audio::BeginXaTrack(drive, store, VS::Ending::Credits::kEndingMusic)
+            .has_value());
+  CHECK(drive == started);
+  // A busy drive keeps its request.
+  const auto busy = VS::Audio::BeginXaTrack(
+      drive, store, {.stream = "audio.xa.ending", .volume = 1});
+  REQUIRE_FALSE(busy.has_value());
+  CHECK(Contains(busy.error(), "busy"));
+  CHECK(drive == started);
+
+  // A stopped and drained drive starts the next run from clean counters.
+  drive.state = Content::DiscDriveState::kStreamXa;
+  drive.sectors_received = 9;
+  drive.ring_write_index = 3;
+  CHECK(VS::Audio::RequestXaStreamStop(drive));
+  drive.state = Content::DiscDriveState::kIdle;
+  CHECK(VS::Audio::BeginXaTrack(drive, store, VS::Ending::Credits::kEndingMusic)
+            .has_value());
+  CHECK(drive == started);
+
+  VS::Audio::XaStreamDrive idle;
+  const auto loud = VS::Audio::BeginXaTrack(
+      idle, store,
+      {.stream = "audio.xa.ending",
+       .volume = VS::Audio::kMaximumXaVolume + 1});
+  REQUIRE_FALSE(loud.has_value());
+  CHECK(Contains(loud.error(), "volume"));
+  const auto unknown =
+      VS::Audio::BeginXaTrack(idle, store, {.stream = "audio.xa.missing"});
+  REQUIRE_FALSE(unknown.has_value());
+  CHECK(idle == VS::Audio::XaStreamDrive{});
+}
 // The extracted disc's conversions, checked against their sources.
 namespace {
 
@@ -1280,6 +1396,23 @@ TEST_CASE("The extracted ending XA FLAC is its selected sectors' exact decode",
   CHECK(comparison.mismatched == 0);
 }
 
+TEST_CASE("The ending music id resolves to the extracted ENDING.XA FLAC",
+          "[content-audio][ending-music][extract]") {
+  const auto root = ExtractedData();
+  if (!root) SKIP("Extracted Native/data is unavailable");
+  Content::DataStore::ScopedOverride restore;
+  const auto opened = Content::DataStore::Open(*root);
+  INFO((opened ? std::string{} : opened.error()));
+  REQUIRE(opened.has_value());
+  const Content::DataStore* store = Content::DataStore::Get();
+  REQUIRE(store != nullptr);
+  const auto source = Content::ResolveXaStream(
+      *store, VS::Ending::Credits::kEndingMusic.stream);
+  INFO((source ? std::string{} : source.error()));
+  REQUIRE(source.has_value());
+  CHECK(source->entry->path == kXaPath);
+  CHECK(source->file == Content::XaAudioFile(kXaPath));
+}
 TEST_CASE(
     "The extracted title movie keeps every STR frame at 15 frames a "
     "second",

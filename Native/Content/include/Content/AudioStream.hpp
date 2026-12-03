@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "Content/AudioBank.hpp"
+#include "Content/DataStore.hpp"
 
 namespace VS::Content {
 
@@ -87,6 +88,22 @@ std::filesystem::path XaAudioPath(const std::filesystem::path& data_root,
                                   std::string_view source_path);
 // XaAudioPath's file, '/'-separated under the data root.
 std::string XaAudioFile(std::string_view source_path);
+
+// A converted XA track found by its conversion id (ENDING_MUSIC.md §6.6.1).
+struct XaStreamSource {
+  // The XA file's files.tsv row; the drive starts the track from its first
+  // sector.
+  const DataStore::Entry* entry = nullptr;
+  // The track's FLAC, '/'-separated under the data root.
+  std::string file;
+};
+
+// The XA track the xa-flac output `id` (e.g. "audio.xa.ending") holds. The
+// error names the id and says why it does not resolve: an invalid or
+// unregistered id, another converter's output, a FLAC the output does not
+// list or the data root lacks, or a source files.tsv does not list as XA.
+[[nodiscard]] std::expected<XaStreamSource, std::string> ResolveXaStream(
+    const DataStore& store, std::string_view id);
 std::expected<std::vector<u8>, std::string> SelectXaAudioSectors(
     std::span<const u8> raw_sectors);
 
