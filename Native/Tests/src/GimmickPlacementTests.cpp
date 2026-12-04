@@ -1440,6 +1440,7 @@ struct ScriptedFallDoorFixture {
     if (VS::Field::zoneContext.zone_data != nullptr) {
       VS::Core::Memory::FreeLiveFromHighEnd(VS::Field::zoneContext.zone_data);
     }
+    VS::Field::LiveForgetFileReads();
     VS::Field::StoreLiveRoomTransition(saved_transition);
     VS::Field::entranceDoorRecord = saved_entrance;
     VS::Field::zoneContext = saved_zone;

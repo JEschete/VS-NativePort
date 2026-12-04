@@ -28,11 +28,16 @@
 #include "Content/TimFile.hpp"
 #include "Content/ZndFile.hpp"
 #include "Content/ZoneTables.hpp"
+#include "Core/Memory/Heap.hpp"
+#include "Core/Memory/HeapLive.hpp"
 #include "Extract/ConversionManifestWriter.hpp"
 #include "Extract/ConverterBatch.hpp"
 #include "Extract/ImageFilesWriter.hpp"
 #include "Extract/ZndConversion.hpp"
 #include "Extract/ZoneAuthoring.hpp"
+#include "Field/Locations.hpp"
+#include "Field/RoomLoadingLive.hpp"
+#include "Field/RoomLoadingLiveState.hpp"
 #include "TestSupport/ActionRoot.hpp"
 #include "TestSupport/ModelFixtures.hpp"
 #include "TestSupport/ZoneTemplates.hpp"
@@ -548,6 +553,32 @@ void CheckLiveReads(const ModelRoot& root, const Bytes& source) {
   CHECK_FALSE(content::ReadLiveConvertedZone(room, block).has_value());
 }
 
+// Zone 0 reads the fixture's zone into a scratch heap; its disc extent and the
+// zone context are restored afterwards.
+struct LiveZoneReadFixture {
+  alignas(VS::Core::Memory::kHeapUnitBytes)
+      std::array<std::byte, std::size_t{64} * 1024> arena{};
+  VS::Core::Memory::ScopedLiveGameHeap heap{arena};
+  VS::Field::ZoneDiscFile saved_file = VS::Field::legacyZoneDiscFiles.at(0);
+  decltype(VS::Field::zoneContext) saved_context = VS::Field::zoneContext;
+
+  explicit LiveZoneReadFixture(std::size_t bytes) {
+    VS::Field::zoneContext = {};
+    VS::Field::legacyZoneDiscFiles.at(0) = {
+        .sector = static_cast<std::int32_t>(kZoneSector),
+        .bytes = static_cast<std::int32_t>(bytes)};
+  }
+  ~LiveZoneReadFixture() {
+    VS::Field::LiveForgetFileReads();
+    VS::Field::legacyZoneDiscFiles.at(0) = saved_file;
+    VS::Field::zoneContext = saved_context;
+  }
+  LiveZoneReadFixture(const LiveZoneReadFixture&) = delete;
+  LiveZoneReadFixture& operator=(const LiveZoneReadFixture&) = delete;
+  LiveZoneReadFixture(LiveZoneReadFixture&&) = delete;
+  LiveZoneReadFixture& operator=(LiveZoneReadFixture&&) = delete;
+};
+
 bool CheckNameSlot(std::span<const std::byte> source, std::string_view id) {
   // Empty fixed slots are import records, not unterminated strings to invent.
   if (std::ranges::all_of(
@@ -682,6 +713,31 @@ TEST_CASE("ZND zones convert to tables that load as their bytes",
   CHECK(Loaded(root) == source);
   CheckRefusedLoads(root);
   CheckLiveReads(root, source);
+}
+
+// A zone read that loaded from its conversion has no disc request, yet stays
+// in flight until the load awaiting it releases it; otherwise that load reads
+// the zone again and leaks the first block (#560).
+TEST_CASE("A converted zone read stays in flight until it is released",
+          "[content-tables][znd][field]") {
+  const Bytes source = Encoded(SampleZone());
+  const ModelRoot root(ZoneSources(source));
+  RecordArchetype(root.Root());
+  CHECK(Convert(root).converted == 1);
+  content::DataStore::ScopedOverride restore;
+  REQUIRE(content::DataStore::Open(root.Root()).has_value());
+  const LiveZoneReadFixture live(source.size());
+
+  VS::Field::LiveQueueZoneLoad(0);
+  CHECK(VS::Field::zoneContext.zone_disc_request == nullptr);
+  const auto* const data =
+      static_cast<const std::byte*>(VS::Field::zoneContext.zone_data);
+  REQUIRE(data != nullptr);
+  CHECK(std::ranges::equal(std::span(data, source.size()), source));
+  CHECK(VS::Field::LiveFileReadPending());
+  VS::Field::LiveForgetFileReads();
+  CHECK_FALSE(VS::Field::LiveFileReadPending());
+  CHECK(VS::Field::zoneContext.zone_data == nullptr);
 }
 
 TEST_CASE("The zone converter names the read it cannot resolve",

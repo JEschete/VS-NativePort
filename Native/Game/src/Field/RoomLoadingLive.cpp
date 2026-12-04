@@ -273,6 +273,12 @@ std::array<std::optional<DiscReadState>, 2> convertedReads{};
   return convertedReads.at(file == LoadedFile::kZone ? 0 : 1);
 }
 
+// A read is in flight from BeginRead until ReleaseRead, including one that
+// loaded from its conversion and so has no disc request (#560).
+[[nodiscard]] bool ReadInFlight(LoadedFile file) {
+  return RequestOf(file) != nullptr || ConvertedOf(file).has_value();
+}
+
 // Native (#517): an extracted zone loads from its converted tables in place
 // of the disc read, into the block the read would have filled.
 void BeginConvertedZoneRead(Content::DiscFileExtent extent) {
@@ -483,7 +489,7 @@ template <typename Host>
 class LiveFileReads : public Host {
  public:
   [[nodiscard]] bool ReadPending(LoadedFile file) const override {
-    return RequestOf(file) != nullptr;
+    return ReadInFlight(file);
   }
 
   [[nodiscard]] bool DataHeld(LoadedFile file) const override {
@@ -1367,6 +1373,19 @@ void LiveUnloadCurrentRoom() {
   InvalidateLiveInteractionTargets();
   LiveRoomUnloadHost host;
   UnloadCurrentRoom(host);
+}
+
+bool LiveFileReadPending() {
+  return ReadInFlight(LoadedFile::kZone) || ReadInFlight(LoadedFile::kRoom);
+}
+
+void LiveForgetFileReads() {
+  for (const LoadedFile file : {LoadedFile::kZone, LoadedFile::kRoom}) {
+    RequestOf(file) = nullptr;
+    DataOf(file) = nullptr;
+    RecordOf(file) = {};
+    ConvertedOf(file).reset();
+  }
 }
 
 int LiveIsCurrentRoomWorkshop() {

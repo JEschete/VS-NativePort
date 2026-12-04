@@ -28,6 +28,14 @@ void LiveQueueRoomLoad(int room_id);
 // decomp: BATTLE.PRG func_8008A3A0 (src/BATTLE/BATTLE.PRG/146C.c:15359)
 void LiveUnloadCurrentRoom();
 
+// Whether a zone or room read is in flight: from its start until the load
+// that awaits it releases it, whether it has a disc request or loaded from
+// its conversion (#560).
+[[nodiscard]] bool LiveFileReadPending();
+// Forgets the zone and room reads and the blocks they took, for a fresh
+// gameplay overlay whose heap no longer holds them.
+void LiveForgetFileReads();
+
 // The loaded room's environment; each is 0 without a whole environment
 // section, which the original read through a null pointer.
 // decomp: BATTLE.PRG vs_battle_inWorkshop (src/BATTLE/BATTLE.PRG/146C.c:16672)

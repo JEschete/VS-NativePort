@@ -26,6 +26,7 @@
 #include "Field/CameraLiveState.hpp"
 #include "Field/GameModeLiveState.hpp"
 #include "Field/Interactions.hpp"
+#include "Field/RoomLoadingLive.hpp"
 #include "Field/RoomLoadingLiveState.hpp"
 #include "Field/RoomRenderingLive.hpp"
 #include "Field/RoomStateLive.hpp"
@@ -127,10 +128,7 @@ class LiveGameplayOverlayHost final : public GameplayOverlayHost {
     VS::Field::zoneContext.room_id = 0;
     VS::Field::zoneContext.zone_id = 0;
     VS::Field::zoneContext.zud_disc_request = nullptr;
-    VS::Field::zoneContext.room_disc_request = nullptr;
-    VS::Field::zoneContext.zone_disc_request = nullptr;
-    VS::Field::zoneContext.room_data = nullptr;
-    VS::Field::zoneContext.zone_data = nullptr;
+    VS::Field::LiveForgetFileReads();
     VS::Field::zoneContext.music_slot = 0;
     VS::Field::zoneContext.music_id = 0;
     VS::Field::zoneContext.music_fade_enabled =
