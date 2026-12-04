@@ -1601,19 +1601,4 @@ void RestartRoomEffectSound(const RoomEffectState& state,
     host.PlayCenteredSound(state.sound_id);
   }
 }
-
-// decomp: BATTLE.PRG func_80098B1C (src/BATTLE/BATTLE.PRG/2EA3C.s:1679): a
-// tail jump to the code 0x14 bytes into section E.
-bool CallRoomEntryPoint(RoomEffectHost& host) {
-  const auto section = host.EntryPointSection();
-  if (section.size() <= room_effects::kEntryPointHeaderBytes) {
-    VS::Core::LogWarn(
-        kChannel,
-        "Room entry point refused: section E has {} bytes and no code",
-        section.size());
-    return false;
-  }
-  return host.RunRoomEntryPoint(
-      section.subspan(room_effects::kEntryPointHeaderBytes));
-}
 }  // namespace VS::Field

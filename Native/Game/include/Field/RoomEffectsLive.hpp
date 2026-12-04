@@ -38,9 +38,4 @@ void LiveFinishRoomTiltRotation(int effect_index);
 void LiveDuckRoomEffectSound(int duck_enabled);
 void LiveRestoreRoomEffectSoundVolume();
 void LiveRestartRoomEffectSound();
-
-// 2EA3C.s:1770 (func_80098B1C): no generated code calls it. The section E
-// code runs only through a binding recognized by its bytes; none is bound,
-// so every room's entry point is refused.
-int LiveCallRoomEntryPoint();
 }  // namespace VS::Field

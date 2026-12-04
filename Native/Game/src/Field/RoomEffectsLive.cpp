@@ -1,15 +1,12 @@
 // Hand-maintained (tools/port/owned.csv).
 #include "Field/RoomEffectsLive.hpp"
 
-#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <span>
-#include <string_view>
 
 #include "Audio/SfxLive.hpp"
-#include "Core/Log.hpp"
 #include "Core/Memory/HeapLive.hpp"
 #include "Field/CollisionMapLive.hpp"
 #include "Field/Gimmicks.hpp"
@@ -75,12 +72,9 @@ static_assert(offsetof(VS::Field::MpdQuadColorView, red4) ==
               VS::Field::room_effects::kPolygonRedOffsets.back());
 static_assert(offsetof(VS::Field::MpdQuadColorView, green4) ==
               VS::Field::room_effects::kPolygonRedOffsets.back() + 1);
-static_assert(sizeof(VS::Field::MpdSectionE) ==
-              VS::Field::room_effects::kEntryPointHeaderBytes);
 
 namespace VS::Field {
 namespace {
-constexpr std::string_view kChannel = "field.effects";
 // The sound group the room bank's sounds play in.
 constexpr int kRoomSoundGroup = 0x200;
 
@@ -92,26 +86,6 @@ std::span<Byte> Section(void* data, std::uint32_t length) {
     return {};
   }
   return {static_cast<Byte*>(data), length};
-}
-
-// Section E code bound to a native routine by its FNV-1a hash and length.
-struct EntryPointBinding {
-  std::uint32_t hash = 0;
-  std::size_t length = 0;
-  bool (*run)() = nullptr;
-};
-// No shipped room's section E holds code (every MPD's section is empty), so
-// nothing is bound and every request is refused.
-constexpr std::array<EntryPointBinding, 0> kEntryPointBindings{};
-
-std::uint32_t Fnv1a(std::span<const std::byte> bytes) {
-  constexpr std::uint32_t kOffsetBasis = 2166136261U;
-  constexpr std::uint32_t kPrime = 16777619U;
-  std::uint32_t hash = kOffsetBasis;
-  for (const std::byte value : bytes) {
-    hash = (hash ^ static_cast<std::uint32_t>(value)) * kPrime;
-  }
-  return hash;
 }
 
 class LiveHost final : public RoomEffectHost {
@@ -129,11 +103,6 @@ class LiveHost final : public RoomEffectHost {
     return Section<const std::byte>(
         VS::Field::roomData.effect_scripts,
         VS::Field::roomData.header.effect_scripts_length);
-  }
-  std::span<const std::byte> EntryPointSection() override {
-    return Section<const std::byte>(
-        VS::Field::roomData.room_code,
-        VS::Field::roomData.header.room_code_length);
   }
 
   bool HasSoundBank() override {
@@ -187,19 +156,6 @@ class LiveHost final : public RoomEffectHost {
   }
   bool FastForwarding() override {
     return VS::State::stateFlags.room_script_fast_forward != 0;
-  }
-  bool RunRoomEntryPoint(std::span<const std::byte> code) override {
-    const std::uint32_t hash = Fnv1a(code);
-    for (const EntryPointBinding& binding : kEntryPointBindings) {
-      if (binding.hash == hash && binding.length == code.size()) {
-        return binding.run();
-      }
-    }
-    VS::Core::LogWarn(kChannel,
-                      "Room entry point refused: no binding for its {} bytes "
-                      "(FNV-1a {:08X})",
-                      code.size(), hash);
-    return false;
   }
 };
 
@@ -311,10 +267,5 @@ void LiveRestoreRoomEffectSoundVolume() {
 void LiveRestartRoomEffectSound() {
   LiveHost host;
   RestartRoomEffectSound(LiveRoomEffectState(), host);
-}
-
-int LiveCallRoomEntryPoint() {
-  LiveHost host;
-  return Flag(CallRoomEntryPoint(host));
 }
 }  // namespace VS::Field

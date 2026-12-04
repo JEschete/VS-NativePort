@@ -83,10 +83,6 @@ inline constexpr std::size_t kScriptHeaderBytes = 4;
 inline constexpr std::size_t kScriptActiveOffset = 2;
 inline constexpr std::size_t kCommandOpcodeOffset = 2;
 
-// Section E (VS::Field::MpdSectionE): a header, then the room's entry point
-// code.
-inline constexpr std::size_t kEntryPointHeaderBytes = 0x14;
-
 // NOLINTNEXTLINE(bugprone-easily-swappable-parameters): a range check over
 // sizes
 [[nodiscard]] constexpr bool Fits(std::size_t size, std::size_t offset,

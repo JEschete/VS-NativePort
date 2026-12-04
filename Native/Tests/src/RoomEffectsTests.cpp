@@ -166,24 +166,20 @@ struct FakeHost final : fx::RoomEffectHost {
   Bytes geometry;
   Bytes textures;
   Bytes scripts;
-  Bytes entry;
   bool sound_bank = true;
   bool fast_forward = false;
   bool refuse_storage = false;
-  bool entry_result = true;
   std::uint16_t floor_code = 0;
   std::vector<SoundCall> sounds;
   std::vector<ImageMove> moves;
   std::vector<std::size_t> reserved;
   std::vector<fx::RoomEffectStorageId> released;
   std::vector<std::pair<int, int>> floor_queries;
-  std::size_t entry_code_bytes = 0;
   std::uintptr_t next_storage = 1;
 
   std::span<std::byte> Geometry() override { return geometry; }
   std::span<std::byte> TextureEffects() override { return textures; }
   std::span<const std::byte> EffectScripts() override { return scripts; }
-  std::span<const std::byte> EntryPointSection() override { return entry; }
   bool HasSoundBank() override { return sound_bank; }
   void PlayCenteredSound(std::int32_t sound_index) override {
     sounds.push_back({'c', sound_index, 0, 0});
@@ -219,10 +215,6 @@ struct FakeHost final : fx::RoomEffectHost {
     return floor_code;
   }
   bool FastForwarding() override { return fast_forward; }
-  bool RunRoomEntryPoint(std::span<const std::byte> code) override {
-    entry_code_bytes = code.size();
-    return entry_result;
-  }
 };
 
 // Two geometry groups and a polygon after them; a frame effect on the
@@ -1399,23 +1391,6 @@ TEST_CASE("Finishing a tilt rotation rests the group on the swing's axis",
                  "Tilt rotation 2 refused: the room has 2 texture effects"});
 }
 
-TEST_CASE("The room entry point runs only code past the section E header",
-          "[field][field-room-effects]") {
-  ChannelWarnings warnings{kChannel};
-  FakeHost host;
-  host.entry = Bytes(0x14);
-  CHECK_FALSE(fx::CallRoomEntryPoint(host));
-  CHECK(host.entry_code_bytes == 0);
-  host.entry = Bytes(0x18);
-  CHECK(fx::CallRoomEntryPoint(host));
-  CHECK(host.entry_code_bytes == 4);
-  host.entry_result = false;
-  CHECK_FALSE(fx::CallRoomEntryPoint(host));
-  CHECK(warnings.messages ==
-        Messages{"Room entry point refused: section E has 20 bytes and no "
-                 "code"});
-}
-
 TEST_CASE("Script command headers decode to an end or a refusal",
           "[field][field-room-effects]") {
   using layout::CommandStatus;
@@ -1575,7 +1550,6 @@ struct LiveRoom {
       std::array<std::byte, VS::Core::Memory::kHeapUnitBytes * 64> arena{};
   VS::Core::Memory::ScopedLiveGameHeap heap{arena};
   StandardRoom room;
-  Bytes section_e;
 
   LiveRoom() {
     fx::LiveRoomEffectState() = fx::RoomEffectState{};
@@ -1597,13 +1571,6 @@ struct LiveRoom {
   ~LiveRoom() {
     VS::Field::roomData = saved_room;
     fx::LiveRoomEffectState() = std::move(saved_state);
-  }
-
-  void SetSectionE(std::size_t bytes) {
-    section_e.assign(bytes, std::byte{0});
-    VS::Field::roomData.room_code =
-        reinterpret_cast<VS::Field::MpdSectionE*>(section_e.data());
-    VS::Field::roomData.header.room_code_length = Length(section_e);
   }
 };
 }  // namespace
@@ -1635,22 +1602,16 @@ TEST_CASE("Live room effects update the loaded room and free their objects",
   CHECK(VS::Core::Memory::GameHeap().AllocatedBlocks().empty());
 }
 
-TEST_CASE("Live room effects refuse empty sections and unbound entry points",
+TEST_CASE("Live room effects refuse empty sections",
           "[field][field-room-effects]") {
   ChannelWarnings warnings{kChannel};
   LiveRoom live;
-  CHECK(fx::LiveCallRoomEntryPoint() == 0);
-  live.SetSectionE(0x18);
-  CHECK(fx::LiveCallRoomEntryPoint() == 0);
   VS::Field::roomData.header.geometry_length = 0xFFFFFFFFU;
   CHECK(fx::LiveFindRoomGeometryGroup(0) == nullptr);
   VS::Field::roomData.header.geometry_length = Length(live.room.host.geometry);
   VS::Field::roomData.geometry = nullptr;
   CHECK(fx::LiveShowRoomGeometryGroup(0) == 0);
-  CHECK(warnings.messages ==
-        Messages{"Room entry point refused: section E has 0 bytes and no code",
-                 "Room entry point refused: no binding for its 4 bytes (FNV-1a "
-                 "4B95F515)"});
+  CHECK(warnings.messages.empty());
 }
 
 TEST_CASE("The room effect module symbols are retired",

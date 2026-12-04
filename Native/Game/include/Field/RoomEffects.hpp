@@ -242,7 +242,6 @@ class RoomEffectHost {
   [[nodiscard]] virtual std::span<std::byte> Geometry() = 0;
   [[nodiscard]] virtual std::span<std::byte> TextureEffects() = 0;
   [[nodiscard]] virtual std::span<const std::byte> EffectScripts() = 0;
-  [[nodiscard]] virtual std::span<const std::byte> EntryPointSection() = 0;
 
   // The room's sound bank and its sounds.
   [[nodiscard]] virtual bool HasSoundBank() = 0;
@@ -270,9 +269,6 @@ class RoomEffectHost {
                                                       int world_z) = 0;
   // Scripts run every command to its end at once (the skip state).
   [[nodiscard]] virtual bool FastForwarding() = 0;
-  // Runs the code after the section E header through a known binding.
-  [[nodiscard]] virtual bool RunRoomEntryPoint(
-      std::span<const std::byte> code) = 0;
 };
 
 // Geometry groups. The group index is checked against the room's group
@@ -362,8 +358,4 @@ void DuckRoomEffectSound(const RoomEffectState& state, RoomEffectHost& host,
                          bool ducked);
 void RestoreRoomEffectSoundVolume(RoomEffectState& state, RoomEffectHost& host);
 void RestartRoomEffectSound(const RoomEffectState& state, RoomEffectHost& host);
-
-// 2EA3C.s:1770: the code after the section E header, run only through a
-// binding the host recognizes.
-bool CallRoomEntryPoint(RoomEffectHost& host);
 }  // namespace VS::Field
