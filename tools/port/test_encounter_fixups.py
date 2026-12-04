@@ -3852,7 +3852,7 @@ int func_800F9800(void) {
         self.assertIn("Content::CompleteLiveRefusedDiscRequest(&disc, Pointer(destination))", preview_live)
         background = "".join((root / r"Native\Game\src\Field\Background.cpp").read_text(encoding="utf-8").split())
         self.assertNotIn("state.texture_read", background)
-        self.assertIn("autolayout=host.LoadBackgroundLayout(*section);", background)
+        self.assertIn("autolayout=host.LoadBackgroundLayout(*background);", background)
         refusal = background.index("if(!layout||!*layout){")
         reservation = background.index("if(host.ReserveTexturePages(", refusal)
         self.assertIn("VS::Core::LogError(", background[refusal:reservation])
