@@ -136,7 +136,7 @@ class LiveRoomRuntimeHost final : public RoomRuntimeHost {
       case RoomRecord::kRoomData:
         Memory::ZeroLiveAlignedWords(&VS::Field::roomData,
                                      sizeof VS::Field::roomData);
-        SetCurrentRoomDefinition(nullptr);
+        ClearCurrentRoom();
         return;
       case RoomRecord::kEntranceDoor:
         Memory::ZeroLiveAlignedWords(&VS::Field::entranceDoorRecord,

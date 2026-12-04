@@ -1701,6 +1701,9 @@
     <ClInclude Include="include\TestSupport\MpdRooms.hpp">
       <Filter>include\TestSupport</Filter>
     </ClInclude>
+    <ClInclude Include="include\TestSupport\RoomInstances.hpp">
+      <Filter>include\TestSupport</Filter>
+    </ClInclude>
     <ClInclude Include="include\TestSupport\ScratchDataRoot.hpp">
       <Filter>include\TestSupport</Filter>
     </ClInclude>

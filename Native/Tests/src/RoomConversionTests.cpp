@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <map>
+#include <memory>
 #include <optional>
 #include <span>
 #include <string>
@@ -30,6 +31,7 @@
 #include "Extract/ConverterBatch.hpp"
 #include "Extract/RoomConversion.hpp"
 #include "Extract/ZndConversion.hpp"
+#include "Field/LoadedRoom.hpp"
 #include "TestSupport/ActionRoot.hpp"
 #include "TestSupport/ModelFixtures.hpp"
 #include "TestSupport/MpdRooms.hpp"
@@ -388,6 +390,42 @@ TEST_CASE("Converted rooms load in place of their room files",
              ContainsSubstring("room.map.map002"));
   VS::test_support::WriteTestFile(root.Root(), json_path, json);
   CHECK(content::LoadConvertedRoom(*store, "room.map.map001").has_value());
+}
+
+TEST_CASE("A room's instance is the game's own copy of its records",
+          "[content-tables][mpd][room]") {
+  content::ConvertedRoom converted;
+  converted.id = "room.map.map009";
+  converted.room.gameplay.containers.push_back({.tile_x = 3});
+  const auto definition =
+      std::make_shared<const content::ConvertedRoom>(converted);
+  VS::Field::SetCurrentRoomDefinition(definition);
+  CHECK(VS::Field::CurrentRoomDefinition() == definition.get());
+  VS::Field::RoomInstance* instance = VS::Field::CurrentRoomInstance();
+  REQUIRE(instance != nullptr);
+  if (instance != nullptr) {
+    CHECK(instance->room == definition->room);
+    instance->room.gameplay.containers.front().tile_x = 9;
+  }
+  CHECK(definition->room.gameplay.containers.front().tile_x == 3);
+
+  // The next load starts from the records again.
+  VS::Field::SetCurrentRoomDefinition(definition);
+  instance = VS::Field::CurrentRoomInstance();
+  REQUIRE(instance != nullptr);
+  if (instance != nullptr) {
+    CHECK(instance->room.gameplay.containers.front().tile_x == 3);
+  }
+  VS::Field::ClearCurrentRoom();
+  CHECK(VS::Field::CurrentRoomInstance() == nullptr);
+  CHECK(VS::Field::CurrentRoomDefinition() == nullptr);
+
+  // A test's room has no definition.
+  VS::Field::InstallCurrentRoom(converted.room);
+  CHECK(VS::Field::CurrentRoomInstance() != nullptr);
+  CHECK(VS::Field::CurrentRoomDefinition() == nullptr);
+  VS::Field::SetCurrentRoomDefinition(nullptr);
+  CHECK(VS::Field::CurrentRoomInstance() == nullptr);
 }
 
 TEST_CASE("Every extracted room loads from its conversion",

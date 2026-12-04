@@ -725,7 +725,7 @@ class LiveSections : public Host {
       break;
     }
     VS::Field::roomData = VS::Field::RoomDataRecord{};
-    SetCurrentRoomDefinition(nullptr);
+    ClearCurrentRoom();
   }
 };
 

@@ -1,19 +1,38 @@
 #include "Field/LoadedRoom.hpp"
 
+#include <optional>
 #include <utility>
 
 #include "Content/ConvertedRooms.hpp"
+#include "Content/RoomDefinition.hpp"
 
 namespace VS::Field {
 namespace {
-Content::SharedRoom currentRoom;
+std::optional<RoomInstance> currentRoom;
 }  // namespace
 
 const Content::ConvertedRoom* CurrentRoomDefinition() noexcept {
-  return currentRoom.get();
+  return currentRoom ? currentRoom->definition.get() : nullptr;
 }
 
-void SetCurrentRoomDefinition(Content::SharedRoom room) noexcept {
-  currentRoom = std::move(room);
+RoomInstance* CurrentRoomInstance() noexcept {
+  return currentRoom ? &*currentRoom : nullptr;
 }
+
+void SetCurrentRoomDefinition(Content::SharedRoom room) {
+  if (room == nullptr) {
+    ClearCurrentRoom();
+    return;
+  }
+  Content::RoomDefinition records = room->room;
+  currentRoom.emplace(
+      RoomInstance{.definition = std::move(room), .room = std::move(records)});
+}
+
+RoomInstance& InstallCurrentRoom(Content::RoomDefinition room) {
+  return currentRoom.emplace(
+      RoomInstance{.definition = nullptr, .room = std::move(room)});
+}
+
+void ClearCurrentRoom() noexcept { currentRoom.reset(); }
 }  // namespace VS::Field
