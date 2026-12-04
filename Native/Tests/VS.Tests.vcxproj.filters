@@ -1116,6 +1116,9 @@
     <ClCompile Include="src\RoomAiMapTests.cpp">
       <Filter>src</Filter>
     </ClCompile>
+    <ClCompile Include="src\RoomConversionTests.cpp">
+      <Filter>src</Filter>
+    </ClCompile>
     <ClCompile Include="src\RoomDefinitionTests.cpp">
       <Filter>src</Filter>
     </ClCompile>
@@ -1840,6 +1843,9 @@
       <Filter>..\Tools\Extract\src</Filter>
     </ClCompile>
     <ClCompile Include="..\Tools\Extract\src\ZndConversion.cpp">
+      <Filter>..\Tools\Extract\src</Filter>
+    </ClCompile>
+    <ClCompile Include="..\Tools\Extract\src\RoomConversion.cpp">
       <Filter>..\Tools\Extract\src</Filter>
     </ClCompile>
     <ClCompile Include="..\Tools\Extract\src\ZoneAuthoring.cpp">

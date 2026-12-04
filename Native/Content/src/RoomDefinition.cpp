@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "Content/BackgroundLayout.hpp"
+#include "Content/ConvertedZones.hpp"
 #include "Content/FieldLocationCatalog.hpp"
 
 namespace VS::Content {
@@ -219,6 +220,29 @@ std::expected<std::vector<RoomBackgroundId>, std::string> RoomBackgroundIdsOf(
         output.id);
   }
   return ids;
+}
+
+std::expected<RoomLocation, std::string> RoomLocationOf(
+    std::string_view room_id) {
+  auto source = DiscPathOfFileId(kRoomIdKind, room_id, kRoomExtension);
+  if (!source) {
+    return std::unexpected(std::format("'{}' is not a room id", room_id));
+  }
+  const std::string_view path = *source;
+  const std::size_t slash = path.rfind('/');
+  const std::string_view stem =
+      path.substr(slash + 1, path.size() - slash - 1 - kRoomExtension.size());
+  return RoomLocation{.directory = std::format("{}/{}", kRoomDirectory, stem),
+                      .source = *std::move(source)};
+}
+
+std::expected<std::string, std::string> RoomBoundImageDirectory(
+    std::string_view zone_id) {
+  auto location = ZoneTextureLocationOf(ZoneTextureId(zone_id, 0));
+  if (!location) {
+    return std::unexpected(std::format("'{}' is not a zone id", zone_id));
+  }
+  return std::format("{}/{}", location->directory, kRoomBoundDirectory);
 }
 
 }  // namespace VS::Content

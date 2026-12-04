@@ -45,6 +45,7 @@
 #include "Extract/LearningConversion.hpp"
 #include "Extract/MaterialConversion.hpp"
 #include "Extract/ModelAuthoring.hpp"
+#include "Extract/RoomConversion.hpp"
 #include "Extract/SaveScreenConversion.hpp"
 #include "Extract/SaveTextConversion.hpp"
 #include "Extract/ShpModelConversion.hpp"
@@ -89,6 +90,7 @@ int Usage() {
       "  VS.Extract images   <datadir> [--force]\n"
       "  VS.Extract backgrounds <datadir> [--force]\n"
       "  VS.Extract tables   <datadir> [--force]\n"
+      "  VS.Extract rooms    <datadir> [--force]\n"
       "  VS.Extract text     <datadir> [--force]\n"
       "  VS.Extract save-screen <datadir> [--force]\n"
       "  VS.Extract bestiary <datadir> [--force]\n"
@@ -770,6 +772,22 @@ int ConvertTables(const fs::path& root, bool force) {
   return UpgradeAuthoring(root);
 }
 
+// rooms/ (room.json, geometry glTF, collision images), the zones' bound
+// preview images and their manifest.json outputs from the disc files already
+// under root. The rooms name zones, items and backgrounds, so they follow the
+// tables and backgrounds.
+int ConvertRooms(const fs::path& root, bool force) {
+  const auto report = Extract::ConvertDiscRooms(root, force);
+  if (!report) {
+    VS::Core::LogError("extract", "rooms: {}", report.error());
+    return 1;
+  }
+  VS::Core::LogInfo("extract",
+                    "rooms: {} converted, {} unchanged, {} stale files removed",
+                    report->converted, report->unchanged, report->removed);
+  return 0;
+}
+
 // models/characters/ and models/weapons/ glTF models, models/animation-sets/
 // JSON sets, textures/actors/ effect texture images, models/zud/ enemy
 // archetypes and their manifest.json outputs from the disc files already under
@@ -865,6 +883,7 @@ int ConvertExtracted(const Content::Disc& disc, const fs::path& out,
   if (ConvertBackgrounds(out, false) != 0) return 1;
   if (ConvertModels(out, false) != 0) return 1;
   if (ConvertTables(out, false) != 0) return 1;
+  if (ConvertRooms(out, false) != 0) return 1;
   if (ConvertBanks(out, false) != 0) return 1;
   if (auto text = Extract::ConvertSaveText(out, false); !text) {
     VS::Core::LogError("extract", "{}", text.error());
@@ -1051,12 +1070,13 @@ int Run(int argc, char** argv) {
                : Usage();
   }
   if (cmd == "images" || cmd == "tables" || cmd == "models" || cmd == "banks" ||
-      cmd == "labels" || cmd == "backgrounds") {
+      cmd == "labels" || cmd == "backgrounds" || cmd == "rooms") {
     const auto force = ForceArgument(argc, argv);
     if (!force) return Usage();
     const fs::path root = Platform::Utf8Path(argv[2]);
     if (cmd == "labels") return LabelAssets(root, *force);
     if (cmd == "backgrounds") return ConvertBackgrounds(root, *force);
+    if (cmd == "rooms") return ConvertRooms(root, *force);
     if (cmd == "models") return WithLabels(ConvertModels(root, *force), root);
     if (cmd == "banks") return WithLabels(ConvertBanks(root, *force), root);
     return WithLabels(cmd == "images" ? ConvertImages(root, *force)

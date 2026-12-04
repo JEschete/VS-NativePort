@@ -38,6 +38,7 @@ using content::RoomPolygonKind;
 using VS::test_support::ErrorOf;
 using VS::test_support::ExtractedRoomFiles;
 using VS::test_support::ExtractedRooms;
+using VS::test_support::JsonFixture;
 using VS::test_support::ParseGltf;
 using VS::test_support::ReadModel;
 using VS::test_support::Required;
@@ -181,17 +182,7 @@ std::span<std::byte> GeometrySection(content::MpdFile& file) {
 
 // The room fixture `name` in Native/Tests/data/rooms.
 content::JsonDocument Fixture(std::string_view name) {
-  const std::string fixture = std::format("Native/Tests/data/rooms/{}", name);
-  auto directory = fs::current_path();
-  while (!fs::exists(directory / fixture) &&
-         directory != directory.parent_path()) {
-    directory = directory.parent_path();
-  }
-  const auto json =
-      content::ParseJsonText(ReadModel(directory / fixture), fixture);
-  INFO(ErrorOf(json));
-  REQUIRE(json.has_value());
-  return *json;
+  return JsonFixture(std::format("rooms/{}", name));
 }
 
 content::RoomGeometryGltfSpec Spec(

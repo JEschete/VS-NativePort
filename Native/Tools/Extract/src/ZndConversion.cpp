@@ -405,11 +405,8 @@ std::expected<ZoneConversionReport, std::string> ConvertDiscZones(
   std::vector<ConversionOutput> kept;
   if (batch.reuse && tables_present &&
       AllUnchanged(previous, root, sources, kept)) {
-    batch.outputs = std::move(kept);
-    report.unchanged = batch.outputs.size();
-    auto removed = PublishBatch(root, previous, batch, [] {
-      return std::expected<void, std::string>{};
-    });
+    report.unchanged = kept.size();
+    auto removed = PublishUnchanged(root, previous, batch, std::move(kept));
     if (!removed) return std::unexpected(removed.error());
     report.removed = *removed;
     return report;

@@ -102,6 +102,7 @@
     </ClCompile>
     <ClCompile Include="src\PFile.cpp" />
     <ClCompile Include="src\ResultImages.cpp" />
+    <ClCompile Include="src\RoomBoundImages.cpp" />
     <ClCompile Include="src\RoomDefinition.cpp" />
     <ClCompile Include="src\RoomDefinitionJson.cpp" />
     <ClCompile Include="src\RoomEffects.cpp" />

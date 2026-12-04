@@ -43,7 +43,9 @@ using content::RoomPolygonKind;
 using VS::test_support::ErrorOf;
 using VS::test_support::ExtractedRoom;
 using VS::test_support::ExtractedRooms;
+using VS::test_support::JsonFixture;
 using VS::test_support::ReadModel;
+using VS::test_support::Reparsed;
 using VS::test_support::Required;
 
 constexpr std::uint32_t kZone = 9;
@@ -259,23 +261,7 @@ content::JsonSource SampleSource() {
 
 // The room fixture `name` in Native/Tests/data/rooms.
 content::JsonDocument Fixture(std::string_view name) {
-  const std::string fixture = std::format("Native/Tests/data/rooms/{}", name);
-  auto directory = fs::current_path();
-  while (!fs::exists(directory / fixture) &&
-         directory != directory.parent_path()) {
-    directory = directory.parent_path();
-  }
-  const auto json =
-      content::ParseJsonText(ReadModel(directory / fixture), fixture);
-  INFO(ErrorOf(json));
-  REQUIRE(json.has_value());
-  return *json;
-}
-
-content::JsonDocument Reparsed(const content::JsonDocument& json) {
-  const std::string text = content::FormatJsonText(json);
-  return Required(
-      content::ParseJsonText(std::as_bytes(std::span(text)), "text"));
+  return JsonFixture(std::format("rooms/{}", name));
 }
 
 std::expected<content::RoomDocument, std::string> ReadRoom(

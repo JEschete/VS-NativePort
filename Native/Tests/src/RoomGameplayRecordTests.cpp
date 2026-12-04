@@ -1,6 +1,5 @@
 #include <cstddef>
 #include <cstdint>
-#include <filesystem>
 #include <format>
 #include <optional>
 #include <span>
@@ -21,11 +20,11 @@
 // encoding, the import, the JSON form and its fixtures, and the refusals.
 namespace {
 
-namespace fs = std::filesystem;
 namespace content = VS::Content;
 using Catch::Matchers::ContainsSubstring;
 using VS::test_support::ErrorOf;
-using VS::test_support::ReadModel;
+using VS::test_support::JsonFixture;
+using VS::test_support::Reparsed;
 using VS::test_support::Required;
 
 constexpr std::uint32_t kZone = 9;
@@ -261,28 +260,9 @@ std::string DecodeError(const content::MpdFile& file) {
   return decoded.error();
 }
 
-fs::path FixturePath(std::string_view name) {
-  const std::string fixture = std::format("Native/Tests/data/rooms/{}", name);
-  auto directory = fs::current_path();
-  while (!fs::exists(directory / fixture) &&
-         directory != directory.parent_path()) {
-    directory = directory.parent_path();
-  }
-  return directory / fixture;
-}
-
+// The room fixture `name` in Native/Tests/data/rooms.
 content::JsonDocument Fixture(std::string_view name) {
-  const fs::path path = FixturePath(name);
-  const auto json = content::ParseJsonText(ReadModel(path), name);
-  INFO(ErrorOf(json));
-  REQUIRE(json.has_value());
-  return *json;
-}
-
-content::JsonDocument Reparsed(const content::JsonDocument& json) {
-  const std::string text = content::FormatJsonText(json);
-  return Required(
-      content::ParseJsonText(std::as_bytes(std::span(text)), "text"));
+  return JsonFixture(std::format("rooms/{}", name));
 }
 
 }  // namespace

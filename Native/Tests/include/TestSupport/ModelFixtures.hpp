@@ -105,6 +105,33 @@ struct PolygonSpec {
   return *std::move(bytes);
 }
 
+// Native/Tests/data/<relative>, found from the working directory up.
+[[nodiscard]] inline std::filesystem::path TestDataPath(
+    std::string_view relative) {
+  const std::string fixture = std::format("Native/Tests/data/{}", relative);
+  auto directory = std::filesystem::current_path();
+  while (!std::filesystem::exists(directory / fixture) &&
+         directory != directory.parent_path()) {
+    directory = directory.parent_path();
+  }
+  return directory / fixture;
+}
+
+// The JSON test data file Native/Tests/data/<relative>.
+[[nodiscard]] inline Content::JsonDocument JsonFixture(
+    std::string_view relative) {
+  const std::filesystem::path path = TestDataPath(relative);
+  return Required(Content::ParseJsonText(ReadModel(path), relative));
+}
+
+// `json` formatted as text and parsed back.
+[[nodiscard]] inline Content::JsonDocument Reparsed(
+    const Content::JsonDocument& json) {
+  const std::string text = Content::FormatJsonText(json);
+  return Required(
+      Content::ParseJsonText(std::as_bytes(std::span(text)), "text"));
+}
+
 using EventLengths = std::array<std::uint8_t, Content::kSeqEventLengthCount>;
 
 // The game's event stride table, from the extracted BATTLE.PRG beside

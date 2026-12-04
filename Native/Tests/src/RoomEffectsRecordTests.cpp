@@ -2,7 +2,6 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
-#include <filesystem>
 #include <format>
 #include <optional>
 #include <span>
@@ -28,7 +27,6 @@
 namespace {
 
 namespace content = VS::Content;
-namespace fs = std::filesystem;
 namespace fx = VS::Field::room_effects;
 using Bytes = std::vector<std::byte>;
 using content::MpdFile;
@@ -40,7 +38,8 @@ using content::RoomPolygonKind;
 using content::RoomPolygonRef;
 using VS::test_support::ErrorOf;
 using VS::test_support::ExtractedRooms;
-using VS::test_support::ReadModel;
+using VS::test_support::JsonFixture;
+using VS::test_support::Reparsed;
 using VS::test_support::Required;
 
 constexpr std::uint8_t kTriangleType = 0x34;
@@ -288,20 +287,7 @@ std::string EncodeError(const RoomEffects& effects,
 
 // The room fixture `name` in Native/Tests/data/rooms.
 content::JsonDocument Fixture(std::string_view name) {
-  const std::string fixture = std::format("Native/Tests/data/rooms/{}", name);
-  auto directory = fs::current_path();
-  while (!fs::exists(directory / fixture) &&
-         directory != directory.parent_path()) {
-    directory = directory.parent_path();
-  }
-  return Required(
-      content::ParseJsonText(ReadModel(directory / fixture), fixture));
-}
-
-content::JsonDocument Reparsed(const content::JsonDocument& json) {
-  const std::string text = content::FormatJsonText(json);
-  return Required(
-      content::ParseJsonText(std::as_bytes(std::span(text)), "text"));
+  return JsonFixture(std::format("rooms/{}", name));
 }
 
 const content::RoomReferences& NoReferences() {

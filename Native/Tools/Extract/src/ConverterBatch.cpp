@@ -208,6 +208,13 @@ std::expected<std::size_t, std::string> PublishBatch(
   return PublishBatches(root, previous, std::span(&batch, 1));
 }
 
+std::expected<std::size_t, std::string> PublishUnchanged(
+    const fs::path& root, const ConversionManifest& previous,
+    ConverterBatch& batch, std::vector<ConversionOutput> kept) {
+  batch.outputs = std::move(kept);
+  return PublishBatches(root, previous, std::span(&batch, 1));
+}
+
 std::expected<std::size_t, std::string> PublishAuthoredBatch(
     const ConversionManifest& previous, const fs::path& root,
     ConverterBatch& batch, const ConversionOutput& output, bool force,

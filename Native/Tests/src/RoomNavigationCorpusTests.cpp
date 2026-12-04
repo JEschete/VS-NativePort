@@ -36,6 +36,7 @@ using content::RoomNavigationDecoded;
 using VS::test_support::ErrorOf;
 using VS::test_support::ExtractedRoom;
 using VS::test_support::ExtractedRooms;
+using VS::test_support::Reparsed;
 using VS::test_support::Required;
 
 // Measured on the configured disc (spec-navigation §0-§9).
@@ -247,12 +248,6 @@ content::RoomReferences ItemReferences(const RoomNavigation& records) {
             .transform([] { return true; })));
   }
   return references;
-}
-
-content::JsonDocument Reparsed(const content::JsonDocument& json) {
-  const std::string text = content::FormatJsonText(json);
-  return Required(
-      content::ParseJsonText(std::as_bytes(std::span(text)), "text"));
 }
 
 TEST_CASE("Extracted navigation round-trips through the authored form",

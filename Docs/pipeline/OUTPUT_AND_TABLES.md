@@ -63,7 +63,7 @@ Native\data\
     weapons\<WEP>.gltf             (+ .bin, texture image files; material variants = blade materials, §6.2.4)
     armor\ shields\ ...            (as discovered per CONTENT_LEDGER)
     zud\<ZUD>.json                 (enemy archetype: names SHP/WEP/SEQ outputs; a part no OBJ file holds stays beside it, §6.2.5)
-  rooms\<zone>\<MAPxxx>.gltf       (room geometry + textures)  + <MAPxxx>.room.json (collision, tiles, doors, scripts)
+  rooms\<MAPxxx>\room.json         (navigation, effects, gameplay by id) + geometry.gltf (room geometry), §6.3
   rooms\automap\<ARM>.json         (minimap scenes per area: display geometry, doors, room names by string id)
   textures\<dir>\<name>.png        (TIM/GIM/FBT/standalone images, §6.4) + <name>.image.json
                                    (+ <name>.palettes.png when an image has several palettes)

@@ -276,10 +276,19 @@ struct RoomBoundPolygon {
 [[nodiscard]] std::expected<std::vector<RoomBoundPolygon>, std::string>
 BindRoomGeometry(const RoomGeometry& geometry,
                  std::span<const RoomZoneTexture> textures);
+// The palette TIM holding the 16 colours palette word `clut` selects, and
+// their row and first colour in it.
+[[nodiscard]] std::expected<RoomPaletteBinding, std::string> RoomPaletteOf(
+    std::uint16_t clut, std::span<const RoomZoneTexture> textures);
 // The name of the derived preview image of page TIM `image` through palette
 // word `clut`, e.g. 01-38B0.png.
 [[nodiscard]] std::string RoomBoundImageName(std::uint32_t image,
                                              std::uint16_t clut);
+// That preview image, for glTF viewers: page TIM `image`'s texels as a 4-bit
+// indexed PNG whose 16 colours are the ones `clut` selects, the word 0x0000
+// transparent. Derived from `zone`; nothing reads it back.
+[[nodiscard]] std::expected<std::vector<std::byte>, std::string>
+RoomBoundImagePng(const ZndFile& zone, std::uint32_t image, std::uint16_t clut);
 
 // --- The glTF model.
 

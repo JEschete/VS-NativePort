@@ -42,7 +42,9 @@ using Axes = std::array<std::optional<std::int16_t>, content::kSeqAxes>;
 using Tallies = std::map<std::string, std::size_t, std::less<>>;
 using VS::test_support::ErrorOf;
 using VS::test_support::ExtractedModels;
+using VS::test_support::JsonFixture;
 using VS::test_support::ReadModel;
+using VS::test_support::Reparsed;
 
 constexpr std::nullopt_t kNo = std::nullopt;
 constexpr std::size_t kSampleBones = 2;
@@ -456,27 +458,7 @@ content::ActorAnimationDocument SampleDocument() {
 
 // The animation fixture `name` in Native/Tests/data/animation.
 content::JsonDocument Fixture(std::string_view name) {
-  const std::string fixture =
-      std::format("Native/Tests/data/animation/{}", name);
-  auto directory = fs::current_path();
-  while (!fs::exists(directory / fixture) &&
-         directory != directory.parent_path()) {
-    directory = directory.parent_path();
-  }
-  const auto json =
-      content::ParseJsonText(ReadModel(directory / fixture), fixture);
-  INFO(ErrorOf(json));
-  REQUIRE(json.has_value());
-  return *json;
-}
-
-content::JsonDocument Reparsed(const content::JsonDocument& json) {
-  const std::string text = content::FormatJsonText(json);
-  const auto parsed =
-      content::ParseJsonText(std::as_bytes(std::span(text)), "text");
-  INFO(ErrorOf(parsed));
-  REQUIRE(parsed.has_value());
-  return *parsed;
+  return JsonFixture(std::format("animation/{}", name));
 }
 
 TEST_CASE("The actor-animation form writes and reads the sample bank",

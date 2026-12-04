@@ -155,4 +155,25 @@ struct RoomImportDocument {
 [[nodiscard]] std::expected<RoomImportDocument, std::string> RoomImportOf(
     const JsonDocument& json, std::string_view where);
 
+// --- Conversion
+
+// The converter that writes rooms (VS.Extract `rooms`) and its version.
+inline constexpr std::string_view kRoomConverterName = "mpd-room";
+inline constexpr std::uint32_t kRoomConverterVersion = 1;
+inline constexpr std::string_view kRoomDirectory = "rooms";
+inline constexpr std::string_view kRoomBoundDirectory = "bound";
+
+struct RoomLocation {
+  std::string directory;  // rooms/MAP009: room.json and its files
+  std::string source;     // the room file, MAP/MAP009.MPD
+  bool operator==(const RoomLocation&) const = default;
+};
+// Where room `room_id` (room.map.map009) converts to.
+[[nodiscard]] std::expected<RoomLocation, std::string> RoomLocationOf(
+    std::string_view room_id);
+// The directory of zone `zone_id`'s bound preview images (RoomBoundImagePng),
+// textures/zone/ZONE009/bound, which the zone's rooms share.
+[[nodiscard]] std::expected<std::string, std::string> RoomBoundImageDirectory(
+    std::string_view zone_id);
+
 }  // namespace VS::Content

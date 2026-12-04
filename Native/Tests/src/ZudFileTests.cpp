@@ -30,8 +30,10 @@ namespace content = VS::Content;
 using Bytes = std::vector<std::byte>;
 using VS::test_support::ErrorOf;
 using VS::test_support::ExtractedModels;
+using VS::test_support::JsonFixture;
 using VS::test_support::LittleWord;
 using VS::test_support::ReadModel;
+using VS::test_support::Reparsed;
 
 constexpr std::size_t kExtractedZudCount = 455;
 // The weapon section's offset word in the header.
@@ -110,27 +112,7 @@ TEST_CASE("ZUD decoding names the bytes it rejects", "[content-models][zud]") {
 
 // The animation fixture `name` in Native/Tests/data/animation.
 content::JsonDocument Fixture(std::string_view name) {
-  const std::string fixture =
-      std::format("Native/Tests/data/animation/{}", name);
-  auto directory = fs::current_path();
-  while (!fs::exists(directory / fixture) &&
-         directory != directory.parent_path()) {
-    directory = directory.parent_path();
-  }
-  const auto json =
-      content::ParseJsonText(ReadModel(directory / fixture), fixture);
-  INFO(ErrorOf(json));
-  REQUIRE(json.has_value());
-  return *json;
-}
-
-content::JsonDocument Reparsed(const content::JsonDocument& json) {
-  const std::string text = content::FormatJsonText(json);
-  const auto parsed =
-      content::ParseJsonText(std::as_bytes(std::span(text)), "text");
-  INFO(ErrorOf(parsed));
-  REQUIRE(parsed.has_value());
-  return *parsed;
+  return JsonFixture(std::format("animation/{}", name));
 }
 
 // An archetype naming a converted body, weapon and common bank, with the

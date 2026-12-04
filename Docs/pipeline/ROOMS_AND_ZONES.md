@@ -2,17 +2,37 @@
 
 [Asset pipeline index](../ASSET_PIPELINE.md)
 
-### 6.3 Rooms (MPD → glTF + room JSON)
-- **Geometry:** one glTF per room. Each texture page/CLUT group is one primitive with an unlit, nearest-sampled PNG. Vertex colors are kept, and the same `VS_UNIT_SCALE` applies.
-- **Everything that is not drawing** goes in `<MAP>.room.json` (schema `room.schema.json`):
-  - collision / floor-height tile grid;
-  - doors and exits (target room IDs, not LBAs);
-  - camera areas;
-  - trap, lock and treasure markers;
-  - room script triggers;
-  - lighting/fog;
-  - enemy spawn references → `catalogs\enemies` (ENEMY_DATA_SCHEME).
-- Room IDs are `room.<zone>.<n>` with the original `legacyId` (zone/room index).
+### 6.3 Rooms (MPD → room JSON + glTF, #198)
+
+All 512 `MAP\MAP*.MPD` files share one format (`Content/MpdFile.hpp`). A file starts with a 0x30-byte header of six
+(offset, size) pairs: room data, event triggers, entry script, door scripts, placements and loot. The room data is
+24 section lengths followed by those sections, or 64 zero bytes in a placeholder room. The four typed families
+(`RoomGeometry.hpp`, `RoomNavigation.hpp`, `RoomEffects.hpp`, `RoomGameplay.hpp`) decode the sections, and
+`Content/RoomDefinition.hpp` composes them.
+
+`VS.Extract rooms <datadir> [--force]` (and `extract`, after `tables`) converts every room with converter `mpd-room`
+version 1 (`Extract/RoomConversion.hpp`) into `rooms\<MAP>\` (id `room.map.map009`):
+- `room.json` (`vs.room`, [schema](../../Native/Content/schemas/rooms/room.schema.json)): `geometry` names the model;
+  `navigation` holds collision, tiles, camera bounds, AI, floor and lock triggers, view occlusion and platforms;
+  `effects` holds lighting, texture effects and effect scripts; `gameplay` holds doors, environment, minimap, tiled
+  background, containers, sound, triggers, scripts, placements and loot. Doors name their target rooms, placements
+  their enemy templates and loot its items by id. Scripts stay byte code until #202.
+- `geometry.gltf` + `geometry.bin` (`vs.room-geometry-gltf`): unlit, nearest-sampled materials with vertex colours;
+  each primitive draws one texture page and palette with one blend mode (`extras.vs`). A room with no geometry
+  (91 script-only rooms) has none.
+- `collision.floor.png` and `collision.ceiling.png`: the height grids.
+- `import\room.json` (`vs.room-import`): the bytes the definition does not express, so the room rebuilds its MPD byte
+  for byte.
+
+The textures are the room's zone's (§6.9). Each page and palette a primitive uses becomes an indexed preview PNG in
+`textures\zone\<ZONE>\bound\<nn>-<clut>.png`, which the glTF references. Colour 0x0000 is transparent. A room no
+zone holds (`unreferenced` in the manifest) has no textures. A room's manifest output depends on its zone file and
+on every zone, background and item-name file its ids come from.
+
+The converter writes nothing unless every room rebuilds its source byte for byte and reads back to the same
+definition. It refuses a room without zone tables ("convert the zones first"). A run where every room and dependency
+is unchanged writes nothing, so edits survive; any changed source or dependency reconverts every room and replaces
+edits, as `--force` does. The runtime still reads the MPD (EC-04); loading these definitions is open work on #198.
 
 ### 6.9 Zones (ZND → CSV tables, #199, #517)
 
@@ -149,8 +169,8 @@ definitions.
 
 **Zone textures.** The texture table's TIMs become `textures\zone\<ZONE>\<nn>.png` with their sidecars (image id
 `image.map.zone009.00`), using the shared TIM rules (§6.4). Provenance names the zone, its hash and the TIM's byte
-offset. They are 16-bit: room palette rows and texture pages, kept as the words the zone uploads. A page's packed 4-
-or 8-bit indices become an indexed image when the rooms (#198) bind each page's depth and palette.
+offset. They are 16-bit: room palette rows and texture pages, kept as the words the zone uploads. Each room's glTF
+material binds a page's packed 4- or 8-bit indices to a palette row, with an indexed preview under `bound\` (§6.3).
 
 **Manifest and reruns.** The manifest has one output per zone (`zone.map.zone009`), listing the fourteen table files it shares with every zone and its own images; an authoring upgrade adds a new table's files to every zone's list. The tables hold every zone, so a run that converts any zone writes them all. A run whose zones are all unchanged writes nothing, so edits survive; `--force` rewrites everything.
 
@@ -171,4 +191,4 @@ native authoring or allocation limit.
 
 Open work: #199 (relational species, variant, loadout and loot tables; part references to the item catalog; SQLite
 and patch/mod layers; production spawn, combat, drop and bestiary evidence for edited enemies; a zone rebuilt larger
-than its original read), #198 (texture page depth and palette binding).
+than its original read).

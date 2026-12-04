@@ -787,4 +787,9 @@ std::string RoomBoundImageName(std::uint32_t image, std::uint16_t clut) {
   return std::format("{:02}-{:04X}.png", image, clut);
 }
 
+std::expected<RoomPaletteBinding, std::string> RoomPaletteOf(
+    std::uint16_t clut, std::span<const RoomZoneTexture> textures) {
+  return PaletteOf(clut, textures);
+}
+
 }  // namespace VS::Content

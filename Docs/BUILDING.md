@@ -337,6 +337,8 @@ build\Debug\VS.Extract.exe catalogs Native\data
 rem Convert paired background images first, then their typed FAR layouts.
 build\Debug\VS.Extract.exe images Native\data
 build\Debug\VS.Extract.exe backgrounds Native\data
+rem Convert rooms (MPD) after the zones.
+build\Debug\VS.Extract.exe rooms Native\data
 rem Add readable names without reconverting or replacing gameplay edits.
 build\Debug\VS.Extract.exe labels Native\data
 rem Upgrade recipe IDs, zone fields, animations, archetypes and banks in place.
@@ -353,16 +355,15 @@ build\Debug\VS.Extract.exe bestiary Native\data
   outputs. Unchanged inputs retain and validate authored JSON edits; `--force`
   explicitly reimports and replaces them. Missing/stale images, invalid
   rectangles, malformed grids and unsupported depth codes are errors.
-  The production background reader consumes typed cells directly, with no
-  raw-FAR fallback. Edit `image_id` to select another registered native image;
-  the original paired TIM remains import provenance. The selected pixels and
-  palette are retained through upload, with a free page range chosen for the
-  image's dimensions. Missing IDs, incompatible images and exhausted page
-  capacity are refused, not replaced with the original image.
+  Edit `image_id` to select another registered native image.
   Its version/schema checks run when a background is loaded,
   so older data trees need this command even if they reach the title screen.
   See [ASSET_PIPELINE.md §6.4.1](pipeline/BACKGROUNDS.md#641-far-background-layouts)
   for the format, proven room bindings and remaining authoring gates.
+- `rooms <datadir> [--force]` (also run by `extract`) converts every `MAP\*.MPD`
+  into `rooms\<MAP>\` room JSON and glTF (`mpd-room` version 1). Convert the
+  zones first; unchanged sources keep edits.
+  The game still reads the MPD; see [ASSET_PIPELINE.md §6.3](pipeline/ROOMS_AND_ZONES.md).
 - Other successful conversion commands also add optional, informational `display_name`
   labels to native CSV/JSON/glTF metadata. For an existing tree, use `labels`:
   it preserves the original fields and existing custom labels. Only

@@ -1,0 +1,354 @@
+#include <lodepng.h>
+
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <filesystem>
+#include <map>
+#include <optional>
+#include <span>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+#include <catch2/catch_test_macros.hpp>
+#include <catch2/matchers/catch_matchers_string.hpp>
+
+#include "Content/ConversionManifest.hpp"
+#include "Content/ImageFiles.hpp"
+#include "Content/JsonText.hpp"
+#include "Content/MpdFile.hpp"
+#include "Content/NativeImage.hpp"
+#include "Content/RoomDefinition.hpp"
+#include "Content/RoomGeometry.hpp"
+#include "Content/TimFile.hpp"
+#include "Content/ZndFile.hpp"
+#include "Content/ZoneTables.hpp"
+#include "Extract/ConverterBatch.hpp"
+#include "Extract/RoomConversion.hpp"
+#include "Extract/ZndConversion.hpp"
+#include "TestSupport/ActionRoot.hpp"
+#include "TestSupport/ModelFixtures.hpp"
+#include "TestSupport/ScratchDataRoot.hpp"
+
+// The mpd-room converter (#198): rooms convert whole from a data root whose
+// zones are converted, keep native edits while nothing changed, convert again
+// when a zone they name does, and refuse bad input before writing anything.
+namespace {
+
+namespace fs = std::filesystem;
+namespace content = VS::Content;
+namespace extract = VS::Extract;
+using Bytes = std::vector<std::byte>;
+using Catch::Matchers::ContainsSubstring;
+using VS::test_support::ErrorOf;
+using VS::test_support::ModelRoot;
+using VS::test_support::ReadModel;
+using VS::test_support::ReadTestFile;
+using VS::test_support::Required;
+
+constexpr std::int32_t kSector = 2048;
+constexpr std::int32_t kRoomSector = 100;  // MAP001, one sector
+// The page TIM's 4 x 4 words at page column 8 (x 512) and the palette row
+// at (768, 224) that clut 0x3830 selects.
+constexpr std::int16_t kPageX = 512;
+constexpr std::uint16_t kPageWords = 4;
+constexpr std::uint16_t kPageRows = 4;
+constexpr std::uint16_t kPage = 8;
+constexpr std::int16_t kPaletteX = 768;
+constexpr std::int16_t kPaletteY = 224;
+constexpr std::uint16_t kClut = 0x3830;
+constexpr std::uint8_t kRightTexel = 15;
+constexpr std::uint8_t kBottomTexel = 3;
+constexpr std::string_view kRoomDirectory = "rooms/MAP001";
+constexpr std::string_view kBound = "textures/zone/ZONE001/bound/00-3830.png";
+
+Bytes Tim(content::TimRect rect, std::span<const std::uint16_t> words) {
+  content::TimFile tim{
+      .id = content::kTimMagic,
+      .flags = 2,
+      .clut = std::nullopt,
+      .image = {.rect = rect, .words = {words.begin(), words.end()}}};
+  return Required(content::EncodeTim(tim));
+}
+
+// Texel x of row y is (x + y) % 16, four to a word from the low bits.
+std::vector<std::uint16_t> PageWords() {
+  std::vector<std::uint16_t> words;
+  for (unsigned row = 0; row < kPageRows; ++row) {
+    for (unsigned word = 0; word < kPageWords; ++word) {
+      unsigned value = 0;
+      for (unsigned texel = 0; texel < 4; ++texel) {
+        value |= (((word * 4) + texel + row) % 16) << (texel * 4);
+      }
+      words.push_back(static_cast<std::uint16_t>(value));
+    }
+  }
+  return words;
+}
+
+// Colour 0 is transparent, colour 1 opaque black, the rest grey ramps;
+// `shift` changes every opaque colour but black.
+std::array<std::uint16_t, 16> PaletteWords(std::uint16_t shift = 0) {
+  std::array<std::uint16_t, 16> words{0x0000, 0x8000};
+  for (std::uint16_t entry = 2; entry < words.size(); ++entry) {
+    words.at(entry) = static_cast<std::uint16_t>((entry + shift) * 0x0421U);
+  }
+  return words;
+}
+
+content::ZndFile SampleZone(std::uint16_t shift = 0) {
+  content::ZndFile zone;
+  zone.music_id = 3;
+  zone.rooms = {{.sector = kRoomSector, .bytes = kSector}};
+  const auto palette = PaletteWords(shift);
+  zone.textures = std::vector<Bytes>{
+      Tim({.x = kPageX, .y = 0, .width = kPageWords, .height = kPageRows},
+          PageWords()),
+      Tim({.x = kPaletteX, .y = kPaletteY, .width = 16, .height = 1}, palette)};
+  return zone;
+}
+
+// One triangle sampling the whole page through the palette.
+content::RoomDefinition SampleRoom() {
+  content::RoomPolygon polygon;
+  const std::array<content::RoomVector, 3> corners{
+      content::RoomVector{0, 0, 0}, {64, 0, 0}, {0, -64, 0}};
+  const std::array<content::RoomUv, 3> uvs{content::RoomUv{.u = 0, .v = 0},
+                                           {.u = kRightTexel, .v = 0},
+                                           {.u = 0, .v = kBottomTexel}};
+  for (std::size_t corner = 0; corner < corners.size(); ++corner) {
+    polygon.corners.at(corner) = corners.at(corner);
+    polygon.uvs.at(corner) = uvs.at(corner);
+    polygon.colors.at(corner) =
+        content::RoomColor{.r = 128, .g = 128, .b = 128};
+  }
+  polygon.texture_page = kPage;
+  polygon.clut = kClut;
+  content::RoomGeometryGroup group;
+  group.origin = {10, -20, 30};
+  group.triangles = {polygon};
+  content::RoomDefinition room;
+  room.geometry.groups = {group};
+  return room;
+}
+
+Bytes RoomBytes(const content::RoomDefinition& room) {
+  return Required(
+      content::EncodeMpdFile(Required(content::EncodeRoom(room, nullptr))));
+}
+
+// MAP001 in the zone's first slot, MAP002 (a placeholder) in no zone, then
+// the zone.
+std::vector<extract::SourceFile> Sources(const content::ZndFile& zone) {
+  const Bytes room = RoomBytes(SampleRoom());
+  REQUIRE(room.size() <= static_cast<std::size_t>(kSector));
+  return {{.path = "MAP/MAP001.MPD", .bytes = room},
+          {.path = "MAP/MAP002.MPD", .bytes = RoomBytes({})},
+          {.path = "MAP/ZONE001.ZND",
+           .bytes = Required(content::EncodeZndFile(zone))}};
+}
+
+// The zone tables the rooms name, as VS.Extract tables writes them.
+void ConvertZones(const ModelRoot& root) {
+  VS::test_support::WriteTestFile(root.Root(), content::kActionsPath,
+                                  VS::test_support::SyntheticActionsText());
+  static_cast<void>(Required(extract::ConvertDiscZones(root.Root(), false)));
+}
+
+extract::RoomConversionReport Convert(const ModelRoot& root,
+                                      bool force = false) {
+  return Required(extract::ConvertDiscRooms(root.Root(), force));
+}
+
+content::ConversionManifest Manifest(const ModelRoot& root) {
+  return Required(extract::StartRun(root.Root())).previous;
+}
+
+// Every file the room outputs list, by path.
+std::map<std::string, std::string> RoomFiles(const ModelRoot& root) {
+  std::map<std::string, std::string> files;
+  for (const content::ConversionOutput& output : Manifest(root).outputs) {
+    if (output.converter != content::kRoomConverterName) continue;
+    for (const std::string& file : output.files) {
+      files.emplace(file, ReadTestFile(root.Root() / fs::path(file)));
+    }
+  }
+  return files;
+}
+
+content::JsonDocument ReadJson(const ModelRoot& root, std::string_view path) {
+  return Required(
+      content::ParseJsonText(ReadModel(root.Root() / fs::path(path)), path));
+}
+
+void Write(const ModelRoot& root, std::string_view path,
+           std::span<const std::byte> bytes) {
+  const std::string text(reinterpret_cast<const char*>(bytes.data()),
+                         bytes.size());
+  VS::test_support::WriteTestFile(root.Root(), path, text);
+}
+
+// The decoded PNG's palette and packed 4-bit rows.
+struct IndexedImage {
+  unsigned width = 0;
+  unsigned height = 0;
+  std::vector<content::ImageColor> palette;
+  std::vector<unsigned char> rows;
+};
+
+IndexedImage DecodeIndexed(std::span<const std::byte> png) {
+  lodepng::State state;
+  state.decoder.color_convert = 0;
+  IndexedImage image;
+  const unsigned error = lodepng::decode(
+      image.rows, image.width, image.height, state,
+      reinterpret_cast<const unsigned char*>(png.data()), png.size());
+  INFO(lodepng_error_text(error));
+  REQUIRE(error == 0);
+  const LodePNGColorMode& color = state.info_png.color;
+  CHECK(color.colortype == LCT_PALETTE);
+  CHECK(color.bitdepth == 4);
+  for (std::size_t entry = 0; entry < color.palettesize; ++entry) {
+    const unsigned char* rgba = &color.palette[entry * 4];
+    image.palette.push_back(
+        {.red = rgba[0], .green = rgba[1], .blue = rgba[2], .alpha = rgba[3]});
+  }
+  return image;
+}
+
+}  // namespace
+
+TEST_CASE("Room bound images show their page through the palette",
+          "[content-tables][mpd][room]") {
+  const content::ZndFile zone = SampleZone();
+  const IndexedImage image =
+      DecodeIndexed(Required(content::RoomBoundImagePng(zone, 0, kClut)));
+  CHECK(image.width == kPageWords * 4U);
+  CHECK(image.height == kPageRows);
+  std::vector<content::ImageColor> expected;
+  for (const std::uint16_t word : PaletteWords()) {
+    expected.push_back(content::ColorOfWord(word));
+  }
+  CHECK(image.palette == expected);
+  CHECK(image.palette.at(0).alpha == 0);
+  CHECK(image.palette.at(1).alpha == 255);
+  // Two texels to a byte, the first in the high bits: texel x of row y is
+  // (x + y) % 16.
+  REQUIRE(image.rows.size() == std::size_t{kPageWords} * 2 * kPageRows);
+  CHECK(image.rows.at(0) == 0x01);
+  CHECK(image.rows.at(7) == 0xEF);
+  CHECK(image.rows.at(8) == 0x12);
+  CHECK(image.rows.at(15) == 0xF0);
+
+  // A palette word no palette TIM holds and a texture the zone lacks.
+  CHECK_THAT(ErrorOf(content::RoomBoundImagePng(zone, 0, 0x0001)),
+             ContainsSubstring("00-0001.png"));
+  CHECK(ErrorOf(content::RoomBoundImagePng(zone, 5, kClut)) ==
+        "05-3830.png: the zone has no texture 5");
+}
+
+TEST_CASE("Rooms convert to definitions that read back and keep edits",
+          "[content-tables][mpd][room]") {
+  const ModelRoot root(Sources(SampleZone()));
+  ConvertZones(root);
+  const auto first = Convert(root);
+  CHECK(first.converted == 2);
+  CHECK(first.unchanged == 0);
+
+  const content::ConversionManifest manifest = Manifest(root);
+  REQUIRE(manifest.converters.contains(content::kRoomConverterName));
+  CHECK(manifest.converters.at(std::string(content::kRoomConverterName)) ==
+        content::kRoomConverterVersion);
+  const content::ConversionOutput* room = manifest.Find("room.map.map001");
+  REQUIRE(room != nullptr);
+  CHECK(room->source == "MAP/MAP001.MPD");
+  CHECK_FALSE(room->unreferenced);
+  CHECK(room->files == std::vector<std::string>{"rooms/MAP001/geometry.bin",
+                                                "rooms/MAP001/geometry.gltf",
+                                                "rooms/MAP001/import/room.json",
+                                                "rooms/MAP001/room.json",
+                                                std::string(kBound)});
+  REQUIRE(room->dependencies.size() == 1);
+  CHECK(room->dependencies.at(0).source == "MAP/ZONE001.ZND");
+  const content::ConversionOutput* placeholder =
+      manifest.Find("room.map.map002");
+  REQUIRE(placeholder != nullptr);
+  CHECK(placeholder->unreferenced);
+  CHECK(placeholder->dependencies.empty());
+  CHECK(placeholder->files ==
+        std::vector<std::string>{"rooms/MAP002/import/room.json",
+                                 "rooms/MAP002/room.json"});
+
+  // room.json names the room by id and the glTF shows the zone's page.
+  const content::JsonDocument json =
+      ReadJson(root, std::string(kRoomDirectory) + "/room.json");
+  CHECK(json.at("id") == "room.map.map001");
+  const content::JsonDocument gltf =
+      ReadJson(root, std::string(kRoomDirectory) + "/geometry.gltf");
+  CHECK(gltf.at("images").at(0).at("uri") ==
+        "../../textures/zone/ZONE001/bound/00-3830.png");
+  CHECK(DecodeIndexed(ReadModel(root.Root() / fs::path(kBound))).width ==
+        kPageWords * 4U);
+
+  // A second run is unchanged and writes nothing, so edits survive it.
+  const auto files = RoomFiles(root);
+  const auto second = Convert(root);
+  CHECK(second.converted == 0);
+  CHECK(second.unchanged == 2);
+  CHECK(RoomFiles(root) == files);
+  const std::string gltf_path = std::string(kRoomDirectory) + "/geometry.gltf";
+  const std::string edited = VS::test_support::ReplacedOnce(
+      files.at(gltf_path), "bound/00-3830.png", "bound/edited.png");
+  VS::test_support::WriteTestFile(root.Root(), gltf_path, edited);
+  CHECK(Convert(root).unchanged == 2);
+  CHECK(ReadTestFile(root.Root() / fs::path(gltf_path)) == edited);
+  // --force converts again, over the edit, to the same files.
+  CHECK(Convert(root, true).converted == 2);
+  CHECK(RoomFiles(root) == files);
+}
+
+TEST_CASE("A changed zone converts its rooms again",
+          "[content-tables][mpd][room]") {
+  const ModelRoot root(Sources(SampleZone()));
+  ConvertZones(root);
+  static_cast<void>(Convert(root));
+  const Bytes image = ReadModel(root.Root() / fs::path(kBound));
+  const std::string hash =
+      Manifest(root).Find("room.map.map001")->dependencies.at(0).source_sha256;
+
+  // New palette colours, the same size.
+  Write(root, "disc/MAP/ZONE001.ZND",
+        Required(content::EncodeZndFile(SampleZone(1))));
+  ConvertZones(root);
+  const auto report = Convert(root);
+  CHECK(report.converted == 2);
+  CHECK(report.unchanged == 0);
+  CHECK(ReadModel(root.Root() / fs::path(kBound)) != image);
+  CHECK(Manifest(root)
+            .Find("room.map.map001")
+            ->dependencies.at(0)
+            .source_sha256 != hash);
+  CHECK(Convert(root).unchanged == 2);
+}
+
+TEST_CASE("The room converter refuses bad input before writing",
+          "[content-tables][mpd][room]") {
+  const ModelRoot root(Sources(SampleZone()));
+  // The zone tables come first.
+  CHECK_THAT(ErrorOf(extract::ConvertDiscRooms(root.Root(), false)),
+             ContainsSubstring("convert the zones first"));
+  CHECK_FALSE(fs::exists(root.Root() / "rooms"));
+
+  ConvertZones(root);
+  static_cast<void>(Convert(root));
+  const auto files = RoomFiles(root);
+  const auto manifest = Manifest(root);
+  // A room file the codec refuses fails the run and leaves the last one.
+  Write(root, "disc/MAP/MAP002.MPD", Bytes(64, std::byte{0xFF}));
+  CHECK_THAT(ErrorOf(extract::ConvertDiscRooms(root.Root(), true)),
+             ContainsSubstring("MAP/MAP002.MPD"));
+  CHECK(RoomFiles(root) == files);
+  CHECK(Manifest(root) == manifest);
+}

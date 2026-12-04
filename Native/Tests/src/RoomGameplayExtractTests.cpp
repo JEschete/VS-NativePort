@@ -30,6 +30,7 @@ namespace content = VS::Content;
 using VS::test_support::ErrorOf;
 using VS::test_support::ExtractedRoom;
 using VS::test_support::ExtractedRooms;
+using VS::test_support::Reparsed;
 
 constexpr unsigned kZoneShift = 16;
 
@@ -187,14 +188,6 @@ void Count(const content::RoomGameplayDecoded& decoded, Counts& counts) {
     counts.patched_bytes.at(static_cast<std::size_t>(section.section)) +=
         section.patches.size();
   }
-}
-
-content::JsonDocument Reparsed(const content::JsonDocument& json) {
-  const std::string text = content::FormatJsonText(json);
-  auto parsed = content::ParseJsonText(std::as_bytes(std::span(text)), "text");
-  INFO(ErrorOf(parsed));
-  REQUIRE(parsed.has_value());
-  return *parsed;
 }
 
 void CheckRoom(const ExtractedRoom& room, Counts& counts) {

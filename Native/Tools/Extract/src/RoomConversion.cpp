@@ -1,0 +1,548 @@
+// The mpd-room converter (RoomConversion.hpp).
+#include "Extract/RoomConversion.hpp"
+
+#include <algorithm>
+#include <cstddef>
+#include <cstdint>
+#include <expected>
+#include <filesystem>
+#include <format>
+#include <functional>
+#include <map>
+#include <set>
+#include <span>
+#include <string>
+#include <string_view>
+#include <unordered_set>
+#include <utility>
+#include <vector>
+
+#include "Content/ConversionManifest.hpp"
+#include "Content/DataStore.hpp"
+#include "Content/ImageFiles.hpp"
+#include "Content/ItemCatalog.hpp"
+#include "Content/JsonText.hpp"
+#include "Content/MpdFile.hpp"
+#include "Content/RoomDefinition.hpp"
+#include "Content/RoomGeometry.hpp"
+#include "Content/ZndFile.hpp"
+#include "Content/ZoneTables.hpp"
+#include "Extract/ConverterBatch.hpp"
+#include "Platform/Paths.hpp"
+
+namespace VS::Extract {
+namespace {
+
+namespace fs = std::filesystem;
+using Content::ConversionManifest;
+using Content::ConversionOutput;
+using Content::DataStore;
+using Content::ImageFile;
+using Content::SourceDependency;
+
+constexpr std::string_view kRawForm = "raw";
+
+template <typename T>
+using Result = std::expected<T, std::string>;
+
+std::string TextOf(std::span<const std::byte> bytes) {
+  return {reinterpret_cast<const char*>(bytes.data()), bytes.size()};
+}
+
+std::vector<std::byte> BytesOf(std::string_view text) {
+  const auto bytes = std::as_bytes(std::span(text));
+  return {bytes.begin(), bytes.end()};
+}
+
+Result<std::string> ReadText(const fs::path& root, std::string_view path) {
+  auto bytes = ReadFileBytes(root / Platform::Utf8Path(path));
+  if (!bytes) return std::unexpected(bytes.error());
+  return TextOf(*bytes);
+}
+
+// The catalogs rooms name other assets from, and the disc file each id they
+// name comes from.
+struct Catalogs {
+  std::vector<Content::ZoneRecord> zones;
+  std::vector<Content::ItemDefinition> items;
+  std::vector<Content::RoomBackgroundId> backgrounds;
+  // A zone's rooms, images and enemies by their zone's ZND, items by the item
+  // source and tiled backgrounds by their FAR file.
+  std::map<std::string, std::string, std::less<>> sources;
+  // The zone whose room table holds each room.
+  std::map<std::string, std::string, std::less<>> zone_of;
+};
+
+Result<void> AddZoneSources(Catalogs& catalogs) {
+  for (const Content::ZoneRecord& zone : catalogs.zones) {
+    auto znd = Content::DiscPathOfFileId(Content::kZoneIdKind, zone.id,
+                                         Content::kZndExtension);
+    if (!znd) return std::unexpected(znd.error());
+    for (const std::string& room : zone.rooms) {
+      if (room.empty()) continue;
+      catalogs.sources.emplace(room, *znd);
+      catalogs.zone_of.emplace(room, zone.id);
+    }
+    for (const std::string& image : zone.textures) {
+      catalogs.sources.emplace(image, *znd);
+    }
+    for (const Content::ZoneEnemyRecord& enemy : zone.enemies) {
+      catalogs.sources.emplace(enemy.id, *znd);
+    }
+  }
+  return {};
+}
+
+Result<Catalogs> LoadCatalogs(const fs::path& root,
+                              std::span<const DataStore::Entry> entries,
+                              const ConversionManifest& previous) {
+  Catalogs catalogs;
+  auto zones = Content::ReadZoneTables(
+      [&root](std::string_view path) { return ReadText(root, path); });
+  if (!zones) {
+    return std::unexpected(std::format(
+        "the zone tables: {} (convert the zones first)", zones.error()));
+  }
+  catalogs.zones = std::move(*zones);
+  if (auto added = AddZoneSources(catalogs); !added) {
+    return std::unexpected(added.error());
+  }
+  // Without an item table no room may name an item.
+  if (fs::exists(root / Platform::Utf8Path(Content::kItemTablePath))) {
+    auto text = ReadText(root, Content::kItemTablePath);
+    if (!text) return std::unexpected(text.error());
+    auto items = Content::ParseItems(*text);
+    if (!items) {
+      return std::unexpected(
+          std::format("{}: {}", Content::kItemTablePath, items.error()));
+    }
+    catalogs.items.assign(items->Definitions().begin(),
+                          items->Definitions().end());
+    for (const Content::ItemDefinition& item : catalogs.items) {
+      catalogs.sources.emplace(item.id, Content::kItemSource);
+    }
+  }
+  auto backgrounds = Content::RoomBackgroundIdsOf(entries, previous);
+  if (!backgrounds) return std::unexpected(backgrounds.error());
+  catalogs.backgrounds = std::move(*backgrounds);
+  for (const auto& [key, id] : catalogs.backgrounds) {
+    const ConversionOutput* output = previous.Find(id);
+    if (output != nullptr) catalogs.sources.emplace(id, output->source);
+  }
+  return catalogs;
+}
+
+// Each disc file's hash, read once.
+class SourceHashes {
+ public:
+  explicit SourceHashes(fs::path root) : root_(std::move(root)) {}
+
+  Result<std::string> Of(std::string_view path) {
+    if (const auto found = hashes_.find(path); found != hashes_.end()) {
+      return found->second;
+    }
+    auto source = ReadSource(root_, path);
+    if (!source) return std::unexpected(source.error());
+    return hashes_.emplace(std::string(path), HashOf(*source)).first->second;
+  }
+
+ private:
+  fs::path root_;
+  std::map<std::string, std::string, std::less<>> hashes_;
+};
+
+// A zone's decoded file and texture pages, read once.
+struct ZoneTextures {
+  Content::ZndFile file;
+  std::vector<Content::RoomZoneTexture> textures;
+};
+
+class ZoneCache {
+ public:
+  explicit ZoneCache(fs::path root) : root_(std::move(root)) {}
+
+  Result<const ZoneTextures*> Of(std::string_view zone_id) {
+    if (const auto found = zones_.find(zone_id); found != zones_.end()) {
+      return &found->second;
+    }
+    auto path = Content::DiscPathOfFileId(Content::kZoneIdKind, zone_id,
+                                          Content::kZndExtension);
+    if (!path) return std::unexpected(path.error());
+    auto source = ReadSource(root_, *path);
+    if (!source) return std::unexpected(source.error());
+    auto file = Content::DecodeZndFile(source->bytes);
+    if (!file)
+      return std::unexpected(std::format("{}: {}", *path, file.error()));
+    auto textures = Content::RoomZoneTexturesOf(*file);
+    if (!textures) {
+      return std::unexpected(std::format("{}: {}", *path, textures.error()));
+    }
+    ZoneTextures zone{.file = *std::move(file),
+                      .textures = *std::move(textures)};
+    return &zones_.emplace(std::string(zone_id), std::move(zone)).first->second;
+  }
+
+ private:
+  fs::path root_;
+  std::map<std::string, ZoneTextures, std::less<>> zones_;
+};
+
+// Every string room.json holds, wherever it is.
+void CollectStrings(const Content::JsonDocument& json,
+                    std::set<std::string, std::less<>>& strings) {
+  if (json.is_string()) {
+    strings.insert(json.get<std::string>());
+  } else if (json.is_structured()) {
+    for (const auto& value : json) CollectStrings(value, strings);
+  }
+}
+
+// The disc files the room's ids come from, its zone's always.
+Result<std::vector<SourceDependency>> DependenciesOf(
+    const Content::JsonDocument& json, const Catalogs& catalogs,
+    std::string_view room_id, SourceHashes& hashes) {
+  std::set<std::string, std::less<>> sources;
+  if (const auto zone = catalogs.sources.find(room_id);
+      zone != catalogs.sources.end()) {
+    sources.insert(zone->second);
+  }
+  std::set<std::string, std::less<>> strings;
+  CollectStrings(json, strings);
+  for (const std::string& value : strings) {
+    if (value == room_id) continue;
+    if (const auto found = catalogs.sources.find(value);
+        found != catalogs.sources.end()) {
+      sources.insert(found->second);
+    }
+  }
+  std::vector<SourceDependency> dependencies;
+  for (const std::string& source : sources) {
+    auto hash = hashes.Of(source);
+    if (!hash) return std::unexpected(hash.error());
+    dependencies.push_back({.source = source, .source_sha256 = *hash});
+  }
+  return dependencies;
+}
+
+// A zone's preview image of page TIM `image` through palette word `clut`.
+struct BoundImage {
+  std::string zone;
+  std::uint32_t image = 0;
+  std::uint16_t clut = 0;
+  auto operator<=>(const BoundImage&) const = default;
+};
+
+struct ConvertedRoom {
+  ConversionOutput output;
+  std::string directory;
+  std::vector<ImageFile> files;  // named within `directory`
+  std::set<BoundImage> bound;
+};
+
+struct RoomContext {
+  const Catalogs& catalogs;
+  ZoneCache& zones;
+  SourceHashes& hashes;
+};
+
+// `directory`'s path back to the data root: ../ for each of its parts.
+std::string UpToRoot(std::string_view directory) {
+  std::string up;
+  const auto parts = std::ranges::count(directory, '/') + 1;
+  for (std::ptrdiff_t part = 0; part < parts; ++part) up += "../";
+  return up;
+}
+
+// The bytes the records and import encode back to must be the source's.
+Result<void> CheckRebuild(const SourceFile& source,
+                          const Content::RoomDecoded& decoded) {
+  auto file = Content::EncodeRoom(decoded.room, &decoded.import);
+  if (!file) return std::unexpected(file.error());
+  auto bytes = Content::EncodeMpdFile(*file);
+  if (!bytes) return std::unexpected(bytes.error());
+  if (*bytes != source.bytes) {
+    return std::unexpected("the records and import do not rebuild the room");
+  }
+  return {};
+}
+
+// room.json and import/room.json must read back to the records and import.
+Result<void> CheckReadBack(const ConvertedRoom& room,
+                           const Content::RoomDecoded& decoded,
+                           const Content::RoomReferences& references,
+                           std::span<const Content::RoomZoneTexture> textures) {
+  const auto file = [&room](std::string_view name) -> const ImageFile& {
+    return *std::ranges::find(room.files, name, &ImageFile::name);
+  };
+  const std::string where =
+      std::format("{}/{}", room.directory, Content::kRoomFile);
+  auto json = Content::ParseJsonText(file(Content::kRoomFile).bytes, where);
+  if (!json) return std::unexpected(json.error());
+  auto read = Content::RoomOf(
+      *json, references, Content::FileListReader(room.files), textures, where);
+  if (!read) return std::unexpected(read.error());
+  if (read->id != room.output.id || read->room != decoded.room) {
+    return std::unexpected(where + " does not read back to the room");
+  }
+  const std::string import_where =
+      std::format("{}/{}", room.directory, Content::kRoomImportFile);
+  auto import_json = Content::ParseJsonText(
+      file(Content::kRoomImportFile).bytes, import_where);
+  if (!import_json) return std::unexpected(import_json.error());
+  auto import = Content::RoomImportOf(*import_json, import_where);
+  if (!import) return std::unexpected(import.error());
+  if (import->import != decoded.import ||
+      import->source.source != room.output.source ||
+      import->source.source_sha256 != room.output.source_sha256) {
+    return std::unexpected(import_where + " does not read back to the import");
+  }
+  return {};
+}
+
+Result<ConvertedRoom> ConvertRoom(const SourceFile& source,
+                                  RoomContext& context) {
+  auto id = Content::DiscFileId(Content::kRoomIdKind, source.path);
+  if (!id) return std::unexpected(id.error());
+  auto location = Content::RoomLocationOf(*id);
+  if (!location) return std::unexpected(location.error());
+  auto file = Content::DecodeMpdFile(source.bytes);
+  if (!file) return std::unexpected(file.error());
+  auto decoded = Content::DecodeRoom(*file);
+  if (!decoded) return std::unexpected(decoded.error());
+  if (auto rebuilt = CheckRebuild(source, *decoded); !rebuilt) {
+    return std::unexpected(rebuilt.error());
+  }
+  const Catalogs& catalogs = context.catalogs;
+  auto references =
+      Content::RoomReferencesOf({.zones = catalogs.zones,
+                                 .items = catalogs.items,
+                                 .backgrounds = catalogs.backgrounds},
+                                *id);
+  if (!references) return std::unexpected(references.error());
+  ConvertedRoom room;
+  room.directory = location->directory;
+  // A room no zone holds binds no texture page.
+  std::span<const Content::RoomZoneTexture> textures;
+  Content::RoomGeometryGltfSpec spec;
+  const auto zone = catalogs.zone_of.find(*id);
+  if (zone != catalogs.zone_of.end()) {
+    auto cached = context.zones.Of(zone->second);
+    if (!cached) return std::unexpected(cached.error());
+    textures = (*cached)->textures;
+    auto bound = Content::RoomBoundImageDirectory(zone->second);
+    if (!bound) return std::unexpected(bound.error());
+    spec.image_uri = [&room, zone_id = zone->second,
+                      uri = UpToRoot(room.directory) + *bound](
+                         std::uint32_t image, std::uint16_t clut) {
+      room.bound.insert({.zone = zone_id, .image = image, .clut = clut});
+      return std::format("{}/{}", uri,
+                         Content::RoomBoundImageName(image, clut));
+    };
+  }
+  spec.textures = textures;
+  auto json = Content::RoomJson(*id, decoded->room, *references);
+  if (!json) return std::unexpected(json.error());
+  auto files = Content::RoomFiles(decoded->room, *references, spec);
+  if (!files) return std::unexpected(files.error());
+  room.output = {.id = *id,
+                 .source = source.path,
+                 .source_sha256 = HashOf(source),
+                 .converter = std::string(Content::kRoomConverterName),
+                 .files = {},
+                 .dependencies = {},
+                 .unreferenced = zone == catalogs.zone_of.end(),
+                 .note = {},
+                 .alias_of = {}};
+  room.files = *std::move(files);
+  room.files.push_back(
+      {.name = std::string(Content::kRoomFile),
+       .bytes = BytesOf(Content::FormatJsonText(*json) + "\n")});
+  room.files.push_back(
+      {.name = std::string(Content::kRoomImportFile),
+       .bytes = BytesOf(Content::FormatJsonText(Content::RoomImportJson(
+                            {.source = room.output.source,
+                             .source_sha256 = room.output.source_sha256},
+                            decoded->import)) +
+                        "\n")});
+  if (auto read = CheckReadBack(room, *decoded, *references, textures); !read) {
+    return std::unexpected(read.error());
+  }
+  auto dependencies = DependenciesOf(*json, catalogs, *id, context.hashes);
+  if (!dependencies) return std::unexpected(dependencies.error());
+  room.output.dependencies = *std::move(dependencies);
+  for (const ImageFile& each : room.files) {
+    room.output.files.push_back(
+        std::format("{}/{}", room.directory, each.name));
+  }
+  return room;
+}
+
+// The preview images' paths and bytes, by directory.
+using BoundFiles = std::map<std::string, std::vector<ImageFile>>;
+
+Result<BoundFiles> BoundImagesOf(std::span<ConvertedRoom> rooms,
+                                 ZoneCache& zones) {
+  std::set<BoundImage> wanted;
+  for (ConvertedRoom& room : rooms) {
+    for (const BoundImage& image : room.bound) {
+      auto directory = Content::RoomBoundImageDirectory(image.zone);
+      if (!directory) return std::unexpected(directory.error());
+      room.output.files.push_back(
+          std::format("{}/{}", *directory,
+                      Content::RoomBoundImageName(image.image, image.clut)));
+      wanted.insert(image);
+    }
+  }
+  BoundFiles files;
+  for (const BoundImage& image : wanted) {
+    auto zone = zones.Of(image.zone);
+    if (!zone) return std::unexpected(zone.error());
+    auto png =
+        Content::RoomBoundImagePng((*zone)->file, image.image, image.clut);
+    if (!png) {
+      return std::unexpected(std::format("{}: {}", image.zone, png.error()));
+    }
+    auto directory = Content::RoomBoundImageDirectory(image.zone);
+    if (!directory) return std::unexpected(directory.error());
+    files[*directory].push_back(
+        {.name = Content::RoomBoundImageName(image.image, image.clut),
+         .bytes = *std::move(png)});
+  }
+  return files;
+}
+
+// Refuses a file another converter's output lists.
+Result<void> CheckOwnership(const ConversionManifest& previous,
+                            std::span<const ConvertedRoom> rooms) {
+  std::unordered_set<std::string> foreign;
+  for (const ConversionOutput& output : previous.outputs) {
+    if (output.converter == Content::kRoomConverterName) continue;
+    foreign.insert(output.files.begin(), output.files.end());
+  }
+  for (const ConvertedRoom& room : rooms) {
+    for (const std::string& file : room.output.files) {
+      if (foreign.contains(file)) {
+        return std::unexpected(std::format(
+            "{}: {} belongs to another converter", room.output.id, file));
+      }
+    }
+  }
+  return {};
+}
+
+Result<void> WriteRooms(const fs::path& root,
+                        std::span<const ConvertedRoom> rooms,
+                        const BoundFiles& bound) {
+  const auto write = [&root](std::string_view directory,
+                             std::span<const ImageFile> files) {
+    std::vector<OutputBytes> outputs;
+    for (const ImageFile& file : files) {
+      outputs.push_back({.name = file.name, .bytes = file.bytes});
+    }
+    return WriteOutputFiles(root / Platform::Utf8Path(directory), outputs);
+  };
+  for (const ConvertedRoom& room : rooms) {
+    if (auto written = write(room.directory, room.files); !written) {
+      return written;
+    }
+  }
+  for (const auto& [directory, files] : bound) {
+    if (auto written = write(directory, files); !written) {
+      return written;
+    }
+  }
+  return {};
+}
+
+// Whether every room's output is unchanged, its dependencies too, and its
+// files exist.
+bool AllUnchanged(const ConversionManifest& previous, const fs::path& root,
+                  std::span<const SourceFile> sources, const Catalogs& catalogs,
+                  SourceHashes& hashes, std::vector<ConversionOutput>& kept) {
+  for (const SourceFile& source : sources) {
+    auto id = Content::DiscFileId(Content::kRoomIdKind, source.path);
+    if (!id) return false;
+    const ConversionOutput* recorded = previous.Find(*id);
+    if (recorded == nullptr) return false;
+    ConversionOutput expected{
+        .id = *id,
+        .source = source.path,
+        .source_sha256 = HashOf(source),
+        .converter = std::string(Content::kRoomConverterName),
+        .files = {},
+        .dependencies = recorded->dependencies,
+        .unreferenced = !catalogs.zone_of.contains(*id),
+        .note = {},
+        .alias_of = {}};
+    for (SourceDependency& dependency : expected.dependencies) {
+      auto hash = hashes.Of(dependency.source);
+      if (!hash) return false;
+      dependency.source_sha256 = *hash;
+    }
+    const ConversionOutput* output = MatchingOutput(previous, root, expected);
+    if (output == nullptr) return false;
+    kept.push_back(*output);
+  }
+  return true;
+}
+
+}  // namespace
+
+std::expected<RoomConversionReport, std::string> ConvertDiscRooms(
+    const fs::path& root, bool force) {
+  auto start = StartRun(root);
+  if (!start) return std::unexpected(start.error());
+  const ConversionManifest& previous = start->previous;
+  ConverterBatch batch = StartBatch(previous, Content::kRoomConverterName,
+                                    Content::kRoomConverterVersion, force);
+  std::vector<SourceFile> sources;
+  for (const DataStore::Entry& entry : start->entries) {
+    if (entry.form != kRawForm ||
+        !entry.path.ends_with(Content::kRoomExtension)) {
+      continue;
+    }
+    auto source = ReadSource(root, entry.path);
+    if (!source) return std::unexpected(source.error());
+    sources.push_back(*std::move(source));
+  }
+  auto catalogs = LoadCatalogs(root, start->entries, previous);
+  if (!catalogs) return std::unexpected(catalogs.error());
+  SourceHashes hashes(root);
+  RoomConversionReport report;
+  std::vector<ConversionOutput> kept;
+  if (batch.reuse &&
+      AllUnchanged(previous, root, sources, *catalogs, hashes, kept)) {
+    report.unchanged = kept.size();
+    auto removed = PublishUnchanged(root, previous, batch, std::move(kept));
+    if (!removed) return std::unexpected(removed.error());
+    report.removed = *removed;
+    return report;
+  }
+  ZoneCache zones(root);
+  RoomContext context{.catalogs = *catalogs, .zones = zones, .hashes = hashes};
+  std::vector<ConvertedRoom> rooms;
+  for (const SourceFile& source : sources) {
+    auto room = ConvertRoom(source, context);
+    if (!room) {
+      return std::unexpected(std::format("{}: {}", source.path, room.error()));
+    }
+    rooms.push_back(*std::move(room));
+  }
+  auto bound = BoundImagesOf(rooms, zones);
+  if (!bound) return std::unexpected(bound.error());
+  for (ConvertedRoom& room : rooms) {
+    std::ranges::sort(room.output.files);
+    batch.outputs.push_back(room.output);
+  }
+  if (auto owned = CheckOwnership(previous, rooms); !owned) {
+    return std::unexpected(owned.error());
+  }
+  auto removed = PublishBatch(root, previous, batch,
+                              [&] { return WriteRooms(root, rooms, *bound); });
+  if (!removed) return std::unexpected(removed.error());
+  report.converted = rooms.size();
+  report.removed = *removed;
+  return report;
+}
+
+}  // namespace VS::Extract

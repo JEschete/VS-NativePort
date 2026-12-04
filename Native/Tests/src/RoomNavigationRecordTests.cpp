@@ -25,7 +25,6 @@
 namespace {
 
 namespace content = VS::Content;
-namespace fs = std::filesystem;
 using Bytes = std::vector<std::byte>;
 using Catch::Matchers::ContainsSubstring;
 using content::MpdRoomSection;
@@ -33,7 +32,8 @@ using content::RoomNavigation;
 using content::RoomTile;
 using content::RoomTileCell;
 using VS::test_support::ErrorOf;
-using VS::test_support::ReadModel;
+using VS::test_support::JsonFixture;
+using VS::test_support::Reparsed;
 using VS::test_support::Required;
 
 constexpr std::size_t kSampleGroups = 3;
@@ -360,22 +360,9 @@ TEST_CASE("Placeholder rooms have no navigation",
   CHECK(Section(placeholder, MpdRoomSection::kSection7).empty());
 }
 
-// The rooms fixture `name` in Native/Tests/data/rooms.
+// The room fixture `name` in Native/Tests/data/rooms.
 content::JsonDocument Fixture(std::string_view name) {
-  const std::string fixture = std::format("Native/Tests/data/rooms/{}", name);
-  auto directory = fs::current_path();
-  while (!fs::exists(directory / fixture) &&
-         directory != directory.parent_path()) {
-    directory = directory.parent_path();
-  }
-  return Required(
-      content::ParseJsonText(ReadModel(directory / fixture), fixture));
-}
-
-content::JsonDocument Reparsed(const content::JsonDocument& json) {
-  const std::string text = content::FormatJsonText(json);
-  return Required(
-      content::ParseJsonText(std::as_bytes(std::span(text)), "text"));
+  return JsonFixture(std::format("rooms/{}", name));
 }
 
 std::expected<RoomNavigation, std::string> Read(

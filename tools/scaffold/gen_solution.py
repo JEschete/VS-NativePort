@@ -112,6 +112,7 @@ PROJECTS = [
                 r"Tools\Extract\src\BestiaryConversion.cpp",
                 r"Tools\Extract\src\WorkshopAuthoring.cpp",
                 r"Tools\Extract\src\ZndConversion.cpp",
+                r"Tools\Extract\src\RoomConversion.cpp",
                 r"Tools\Extract\src\ZoneAuthoring.cpp",
                 r"Tools\Extract\src\ZudConversion.cpp",
                 r"Tools\Launcher\src\Setup.cpp",

@@ -98,6 +98,14 @@ struct RunStart {
     const Content::ConversionManifest& previous, const ConverterBatch& batch,
     const std::function<std::expected<void, std::string>()>& write);
 
+// A run that writes nothing because every output is unchanged: records `kept`
+// as `batch`'s outputs (PublishBatches) and returns how many stale files it
+// removed.
+[[nodiscard]] std::expected<std::size_t, std::string> PublishUnchanged(
+    const std::filesystem::path& root,
+    const Content::ConversionManifest& previous, ConverterBatch& batch,
+    std::vector<Content::ConversionOutput> kept);
+
 // An authored-table converter's last step: refuses to convert `output` over
 // files it does not own (CheckAuthoringOwnership), records `output` in
 // `batch`, then writes and publishes like PublishBatch.
