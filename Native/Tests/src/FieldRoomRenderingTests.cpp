@@ -5,10 +5,12 @@
 #include <format>
 #include <span>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
 
+#include "Content/RoomNavigation.hpp"
 #include "Field/RoomEffectsCore.hpp"
 #include "Field/RoomRendering.hpp"
 #include "Field/RoomState.hpp"
@@ -51,21 +53,14 @@ std::uint32_t Flags(const Bytes& geometry, std::size_t group) {
   return Get<std::uint32_t>(geometry, GroupAt(group));
 }
 
-std::uint16_t TriggerBits(int x, int z, int layer, int direction, int mode) {
-  return static_cast<std::uint16_t>(x | (z << 5) | (layer << 10) |
-                                    (direction << 11) | (mode << 14));
-}
-
-void AddTrigger(Bytes& triggers, std::uint16_t bits,
-                const std::vector<std::int8_t>& groups) {
-  const std::size_t at = triggers.size();
-  const std::size_t padded = (groups.size() + 3) / 4 * 4;
-  triggers.resize(at + 4 + padded);
-  Put(triggers, at, bits);
-  Put(triggers, at + 2, static_cast<std::uint16_t>(groups.size()));
-  for (std::size_t index = 0; index < groups.size(); ++index) {
-    Put(triggers, at + 4 + index, groups[index]);
-  }
+VS::Content::RoomViewOcclusion View(std::int32_t x, std::int32_t z,
+                                    std::uint32_t facing, bool far_camera,
+                                    std::vector<std::uint32_t> groups) {
+  return {.tile = {.x = x, .z = z},
+          .layer = 1,
+          .facing = facing,
+          .far_camera = far_camera,
+          .hide_groups = std::move(groups)};
 }
 
 class FakePaletteHost final : public fx::RoomPaletteHost {
@@ -275,14 +270,12 @@ TEST_CASE("The first matching view trigger disables its groups",
                                  .floor_layer = 1,
                                  .distance_mode = 1,
                                  .camera_yaw = 0x800};
-  Bytes triggers;
-  AddTrigger(triggers, TriggerBits(3, 5, 1, 1, 1), {2});
-  AddTrigger(triggers, TriggerBits(3, 5, 1, 0, 1), {0, 2});
-  AddTrigger(triggers, TriggerBits(3, 5, 1, 0, 1), {1});
+  const std::vector views{View(3, 5, 1, true, {2}), View(3, 5, 0, true, {0, 2}),
+                          View(3, 5, 0, true, {1})};
   Bytes geometry = Geometry(3, 3);
   SetFlags(geometry, 1, re::kGroupDisabledFlag);
 
-  CHECK(fx::ApplyCameraGeometryOcclusion(geometry, triggers, query));
+  CHECK(fx::ApplyCameraGeometryOcclusion(geometry, views, query));
   CHECK(Flags(geometry, 0) == re::kGroupDisabledFlag);
   CHECK(Flags(geometry, 1) == 0);
   CHECK(Flags(geometry, 2) == re::kGroupDisabledFlag);
@@ -292,18 +285,22 @@ TEST_CASE("The first matching view trigger disables its groups",
   CHECK(Flags(geometry, 1) == re::kGroupDisabledFlag);
 }
 
-TEST_CASE("Truncated view triggers end the walk", "[field-room-rendering]") {
-  const fx::OcclusionQuery query{.tile_x = 1, .camera_yaw = 0x800};
+TEST_CASE("View occlusion matches tile, layer, distance and camera eighth",
+          "[field-room-rendering]") {
+  const fx::OcclusionQuery query{.tile_x = 3,
+                                 .tile_z = 5,
+                                 .floor_layer = 1,
+                                 .distance_mode = 1,
+                                 .camera_yaw = 0x800};
+  auto view = View(3, 5, 0, true, {0});
+  SECTION("another tile") { view.tile.z = 4; }
+  SECTION("another layer") { view.layer = 0; }
+  SECTION("the near camera") { view.far_camera = false; }
+  SECTION("another eighth") { view.facing = 7; }
   Bytes geometry = Geometry(1, 1);
-  Bytes header_cut;
-  AddTrigger(header_cut, TriggerBits(2, 0, 0, 0, 0), {0});
-  header_cut.resize(header_cut.size() + 2);
-  CHECK_FALSE(fx::ApplyCameraGeometryOcclusion(geometry, header_cut, query));
-
-  Bytes ids_cut;
-  AddTrigger(ids_cut, TriggerBits(1, 0, 0, 0, 0), {0, 0, 0, 0, 0});
-  ids_cut.resize(6);
-  CHECK_FALSE(fx::ApplyCameraGeometryOcclusion(geometry, ids_cut, query));
+  SetFlags(geometry, 0, re::kGroupDisabledFlag);
+  const std::array views{view};
+  CHECK_FALSE(fx::ApplyCameraGeometryOcclusion(geometry, views, query));
   CHECK(Flags(geometry, 0) == 0);
 }
 

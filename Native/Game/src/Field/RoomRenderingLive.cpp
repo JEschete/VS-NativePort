@@ -12,6 +12,7 @@
 #include "Battle/Actor.hpp"
 #include "Battle/ActorMarkersLive.hpp"
 #include "Battle/Feedback.hpp"
+#include "Content/RoomNavigation.hpp"
 #include "Core/Gte.hpp"
 #include "Core/Log.hpp"
 #include "Field/CameraLiveState.hpp"
@@ -19,6 +20,7 @@
 #include "Field/GimmickAnimationQueueLive.hpp"
 #include "Field/GimmickResourcesLive.hpp"
 #include "Field/Gimmicks.hpp"
+#include "Field/LoadedRoom.hpp"
 #include "Field/MapLive.hpp"
 #include "Field/Minimap.hpp"
 #include "Field/MinimapSceneLive.hpp"
@@ -75,7 +77,6 @@ VS::Field::RoomTintRecord VS::Field::roomTint;
 namespace {
 // The original's layouts (146C.c:168, Mpd.hpp and 146C.c:15966).
 constexpr std::size_t kRoomTintBytes = 8;
-constexpr std::size_t kViewTriggerHeaderBytes = 4;
 }  // namespace
 
 static_assert(sizeof(VS::Field::RoomTintRecord) == kRoomTintBytes);
@@ -83,7 +84,6 @@ static_assert(offsetof(VS::Field::MpdTriangle, texture_id) ==
               VS::Field::kRoomPolygonTextureIdOffset);
 static_assert(offsetof(VS::Field::MpdQuad, texture_id) ==
               VS::Field::kRoomPolygonTextureIdOffset);
-static_assert(sizeof(VS::Field::MpdViewTrigger) == kViewTriggerHeaderBytes);
 
 namespace VS::Field {
 namespace {
@@ -138,10 +138,12 @@ template <typename Byte>
                             VS::Field::roomData.header.geometry_length);
 }
 
-[[nodiscard]] std::span<const std::byte> RoomViewTriggers() {
-  return Section<const std::byte>(
-      VS::Field::roomData.view_triggers,
-      VS::Field::roomData.header.view_triggers_length);
+// The room instance's view occlusion records, or none outside a room.
+[[nodiscard]] std::span<const VS::Content::RoomViewOcclusion> ViewOcclusion() {
+  const VS::Field::RoomInstance* const instance =
+      VS::Field::CurrentRoomInstance();
+  if (instance == nullptr) return {};
+  return instance->room.navigation.view_occlusion;
 }
 
 // The 1024 colours RoomStateLive.cpp allocates, or none before a session.
@@ -493,7 +495,7 @@ int LiveApplyCameraGeometryOcclusion(int tile_x, int tile_z, int floor_layer,
       .floor_layer = floor_layer,
       .distance_mode = distance_mode,
       .camera_yaw = static_cast<int>(Scratch().camera.angles.vy)};
-  return ApplyCameraGeometryOcclusion(RoomGeometry(), RoomViewTriggers(), query)
+  return ApplyCameraGeometryOcclusion(RoomGeometry(), ViewOcclusion(), query)
              ? 1
              : 0;
 }

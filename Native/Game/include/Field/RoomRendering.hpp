@@ -6,15 +6,16 @@
 #include <cstdint>
 #include <span>
 
+#include "Content/RoomNavigation.hpp"
 #include "Field/RoomState.hpp"
 #include "Render/RoomDraw.hpp"
 
 // The room rendering rules (BATTLE.PRG 146C.c:15521-16010 and 16412-16449):
 // the field and room rendering switches, the room tint, the room palettes,
-// the camera's view-trigger occlusion and the order a frame draws the room
-// scene and its minimap in. Every geometry, palette and trigger record is
-// read through a bounded span; RoomRenderingLive.cpp binds the session's
-// room globals.
+// the camera's view occlusion and the order a frame draws the room scene and
+// its minimap in. Every geometry and palette record is read through a
+// bounded span; the view occlusion is the room's typed records.
+// RoomRenderingLive.cpp binds the session's room.
 namespace VS::Field {
 // The room's switches and tint (D_800F190C, D_800F1BA4 and D_800F1BB0).
 struct RoomTintState {
@@ -117,7 +118,7 @@ int OffsetRoomTextureIds(std::span<std::byte> geometry, int offset);
 // Re-enables every geometry group the occlusion disabled.
 void ClearGeometryOcclusion(std::span<std::byte> geometry);
 
-// The camera's eighth of a turn the view triggers compare (146C.c:16412).
+// The camera's eighth of a turn the view occlusion compares (146C.c:16412).
 [[nodiscard]] int CameraViewDirection(int camera_yaw);
 
 // Where the camera stands and how far it is (camera_distance_mode).
@@ -130,12 +131,13 @@ struct OcclusionQuery {
 };
 
 // decomp: BATTLE.PRG func_8008C2C0 (src/BATTLE/BATTLE.PRG/146C.c:16283)
-// With view triggers: clears the occlusion, then disables the geometry
-// groups of the first trigger matching the query and reports whether one
-// did. A truncated trigger record ends the walk and is logged.
-bool ApplyCameraGeometryOcclusion(std::span<std::byte> geometry,
-                                  std::span<const std::byte> view_triggers,
-                                  const OcclusionQuery& query);
+// With view occlusion records: clears the occlusion, then disables the
+// geometry groups of the first record matching the query's tile, layer,
+// distance mode and camera eighth, and reports whether one did.
+bool ApplyCameraGeometryOcclusion(
+    std::span<std::byte> geometry,
+    std::span<const Content::RoomViewOcclusion> view_occlusion,
+    const OcclusionQuery& query);
 
 class RoomGeometryHost {
  public:

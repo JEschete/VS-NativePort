@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <span>
 
+#include "Content/RoomNavigation.hpp"
 #include "Core/Log.hpp"
 #include "Core/Math/ScalarMath.hpp"
 #include "Field/RoomEffects.hpp"
@@ -26,18 +27,6 @@ constexpr unsigned kEighthShift = 9;
 constexpr std::uint32_t kViewDirectionBias = 0x900;
 // 146C.c:15791: the facing eighth and its two neighbours.
 constexpr std::array<std::uint32_t, 3> kFacingBiases{0x9C0, 0x840, 0x900};
-
-// VS::Field::MpdViewTrigger: a packed position word, the effect count, then one
-// signed geometry group id per effect padded to four bytes.
-constexpr std::size_t kViewTriggerHeaderBytes = 4;
-constexpr std::size_t kViewTriggerCountOffset = 2;
-constexpr std::size_t kViewTriggerIdAlignment = 4;
-constexpr std::uint16_t kTriggerTileMask = 0x1F;
-constexpr unsigned kTriggerTileZShift = 5;
-constexpr unsigned kTriggerLayerShift = 10;
-constexpr unsigned kTriggerDirectionShift = 11;
-constexpr std::uint16_t kTriggerDirectionMask = 0x7;
-constexpr unsigned kTriggerModeShift = 14;
 
 // The minimap's clip area on each display buffer, its projection centre
 // and its slide step (146C.c:15791).
@@ -65,41 +54,12 @@ constexpr MinimapFrameColors kCalmFrameColors{
     .edge = {FrameColor{0, 192, 0}, FrameColor{0, 128, 0}},
 };
 
-struct ViewTrigger {
-  int tile_x = 0;
-  int tile_z = 0;
-  int floor_layer = 0;
-  int view_direction = 0;
-  int mode = 0;
-  std::size_t effect_count = 0;
-};
-
-ViewTrigger DecodeViewTrigger(std::span<const std::byte> triggers,
-                              std::size_t offset) {
-  const auto bits = Load<std::uint16_t>(triggers, offset);
-  return ViewTrigger{.tile_x = bits & kTriggerTileMask,
-                     .tile_z = (bits >> kTriggerTileZShift) & kTriggerTileMask,
-                     .floor_layer = (bits >> kTriggerLayerShift) & 1,
-                     .view_direction = (bits >> kTriggerDirectionShift) &
-                                       kTriggerDirectionMask,
-                     .mode = (bits >> kTriggerModeShift) & 1,
-                     .effect_count = Load<std::uint16_t>(
-                         triggers, offset + kViewTriggerCountOffset)};
-}
-
-bool Matches(const ViewTrigger& trigger, const OcclusionQuery& query,
-             int view_direction) {
-  return trigger.tile_x == query.tile_x && trigger.tile_z == query.tile_z &&
-         trigger.floor_layer == query.floor_layer &&
-         trigger.mode == query.distance_mode &&
-         trigger.view_direction == view_direction;
-}
-
-// A record's bytes: its header and its ids rounded up to four bytes.
-std::size_t ViewTriggerStride(std::size_t effect_count) {
-  const std::size_t padded = (effect_count + kViewTriggerIdAlignment - 1) /
-                             kViewTriggerIdAlignment * kViewTriggerIdAlignment;
-  return kViewTriggerHeaderBytes + padded;
+bool Matches(const Content::RoomViewOcclusion& view,
+             const OcclusionQuery& query, int view_direction) {
+  return view.tile.x == query.tile_x && view.tile.z == query.tile_z &&
+         static_cast<int>(view.layer) == query.floor_layer &&
+         static_cast<int>(view.far_camera) == query.distance_mode &&
+         static_cast<int>(view.facing) == view_direction;
 }
 
 // The group records the geometry holds whole, up to its group count.
@@ -189,25 +149,6 @@ bool OffsetGroupTextureIds(std::span<std::byte> geometry, std::size_t group,
   OffsetTextureIds(polygons.subspan(static_cast<std::size_t>(triangle_bytes)),
                    static_cast<std::size_t>(quads),
                    Render::kRoomQuadRecordBytes, offset);
-  return true;
-}
-
-bool DisableTriggerGroups(std::span<std::byte> geometry,
-                          std::span<const std::byte> triggers,
-                          std::size_t offset, std::size_t effect_count) {
-  const std::size_t ids = offset + kViewTriggerHeaderBytes;
-  if (!Fits(triggers.size(), ids, effect_count)) {
-    VS::Core::LogWarn(
-        kChannel,
-        "View trigger at {} refused: its {} group ids leave the {} "
-        "byte triggers",
-        offset, effect_count, triggers.size());
-    return false;
-  }
-  for (std::size_t index = 0; index < effect_count; ++index) {
-    const auto group = Load<std::int8_t>(triggers, ids + index);
-    DisableRoomGeometryGroup(geometry, group);
-  }
   return true;
 }
 
@@ -368,32 +309,26 @@ int CameraViewDirection(int camera_yaw) {
       kEighthShift);
 }
 
-bool ApplyCameraGeometryOcclusion(std::span<std::byte> geometry,
-                                  std::span<const std::byte> view_triggers,
-                                  const OcclusionQuery& query) {
-  if (view_triggers.empty()) {
+bool ApplyCameraGeometryOcclusion(
+    std::span<std::byte> geometry,
+    std::span<const Content::RoomViewOcclusion> view_occlusion,
+    const OcclusionQuery& query) {
+  if (view_occlusion.empty()) {
     return false;
   }
   ClearGeometryOcclusion(geometry);
   const int direction = CameraViewDirection(query.camera_yaw);
-  std::size_t offset = 0;
-  while (offset < view_triggers.size()) {
-    if (!Fits(view_triggers.size(), offset, kViewTriggerHeaderBytes)) {
-      VS::Core::LogWarn(
-          kChannel,
-          "View triggers stopped at {}: a record header leaves the {} "
-          "byte section",
-          offset, view_triggers.size());
-      return false;
-    }
-    const ViewTrigger trigger = DecodeViewTrigger(view_triggers, offset);
-    if (Matches(trigger, query, direction)) {
-      return DisableTriggerGroups(geometry, view_triggers, offset,
-                                  trigger.effect_count);
-    }
-    offset += ViewTriggerStride(trigger.effect_count);
+  const auto view =
+      std::ranges::find_if(view_occlusion, [&](const auto& candidate) {
+        return Matches(candidate, query, direction);
+      });
+  if (view == view_occlusion.end()) {
+    return false;
   }
-  return false;
+  for (const std::uint32_t group : view->hide_groups) {
+    DisableRoomGeometryGroup(geometry, static_cast<int>(group));
+  }
+  return true;
 }
 
 bool DrawRoomGeometry(const RoomTintState& tint, RoomGeometryHost& host) {

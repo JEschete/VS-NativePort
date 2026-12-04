@@ -17,6 +17,7 @@
 #include "Legacy/Psx.hpp"
 #include "Render/Render.hpp"
 #include "Render/UiPrimitives.hpp"
+#include "TestSupport/RoomInstances.hpp"
 
 namespace {
 struct CameraConstraintFixture {
@@ -86,19 +87,14 @@ TEST_CASE("Valid authored view triggers still hide the selected geometry group",
   CameraConstraintFixture fixture;
   const auto saved_yaw = VS::Render::FrameScratchpad().camera.angles.vy;
   VS::Render::FrameScratchpad().camera.angles.vy = 0;
-  struct ViewTrigger {
-    VS::Field::MpdViewTrigger header;
-    std::array<char, 4> group_ids{};
-  } trigger{};
-  trigger.header.tile_x = 1;
-  trigger.header.tile_z = 1;
-  trigger.header.view_direction = 4;
-  trigger.header.effect_count = 1;
-  trigger.header.mode = VS::Field::sphericalCamera.preferred_distance == 0x900;
+  const VS::test_support::ScopedRoomInstance room;
+  room.Room().navigation.view_occlusion = {
+      {.tile = {.x = 1, .z = 1},
+       .facing = 4,
+       .far_camera = VS::Field::sphericalCamera.preferred_distance == 0x900,
+       .hide_groups = {0}}};
   fixture.cells[4].occlusion_and_floor_flags = 1;
   fixture.geometry[1] = 0;
-  VS::Field::roomData.view_triggers = &trigger.header;
-  VS::Field::roomData.header.view_triggers_length = sizeof trigger;
   VS::Actors::TileTarget target{};
   target.tile_x = 1;
   target.tile_z = 1;
