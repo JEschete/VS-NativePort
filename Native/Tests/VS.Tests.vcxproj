@@ -365,6 +365,7 @@
     <ClCompile Include="src\MovementBehaviorCoreTests.cpp" />
     <ClCompile Include="src\MovementBehaviorTests.cpp" />
     <ClCompile Include="src\MovementCommandTests.cpp" />
+    <ClCompile Include="src\MpdFileTests.cpp" />
     <ClCompile Include="src\MusicVoiceConflictsTests.cpp" />
     <ClCompile Include="src\NativeContainerTests.cpp" />
     <ClCompile Include="src\NativeFilePresentationTests.cpp" />

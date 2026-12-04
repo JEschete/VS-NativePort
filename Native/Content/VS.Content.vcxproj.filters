@@ -147,6 +147,9 @@
     <ClCompile Include="src\MovieEncoder.cpp">
       <Filter>src</Filter>
     </ClCompile>
+    <ClCompile Include="src\MpdFile.cpp">
+      <Filter>src</Filter>
+    </ClCompile>
     <ClCompile Include="src\NativeImage.cpp">
       <Filter>src</Filter>
     </ClCompile>
@@ -373,6 +376,12 @@
       <Filter>include\Content</Filter>
     </ClInclude>
     <ClInclude Include="include\Content\MovieEncoder.hpp">
+      <Filter>include\Content</Filter>
+    </ClInclude>
+    <ClInclude Include="include\Content\MpdFields.hpp">
+      <Filter>include\Content</Filter>
+    </ClInclude>
+    <ClInclude Include="include\Content\MpdFile.hpp">
       <Filter>include\Content</Filter>
     </ClInclude>
     <ClInclude Include="include\Content\NativeImage.hpp">

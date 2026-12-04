@@ -999,6 +999,9 @@
     <ClCompile Include="src\MovementCommandTests.cpp">
       <Filter>src</Filter>
     </ClCompile>
+    <ClCompile Include="src\MpdFileTests.cpp">
+      <Filter>src</Filter>
+    </ClCompile>
     <ClCompile Include="src\MusicVoiceConflictsTests.cpp">
       <Filter>src</Filter>
     </ClCompile>

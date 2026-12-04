@@ -91,6 +91,7 @@
     <ClCompile Include="src\MaterialCatalog.cpp" />
     <ClCompile Include="src\ModuleLoader.cpp" />
     <ClCompile Include="src\MovieEncoder.cpp" />
+    <ClCompile Include="src\MpdFile.cpp" />
     <ClCompile Include="src\NativeImage.cpp" />
     <ClCompile Include="src\NativeText.cpp" />
     <ClCompile Include="src\NativeTextAssets.cpp" />
@@ -176,6 +177,8 @@
     <ClInclude Include="include\Content\MaterialCatalog.hpp" />
     <ClInclude Include="include\Content\ModuleData.hpp" />
     <ClInclude Include="include\Content\MovieEncoder.hpp" />
+    <ClInclude Include="include\Content\MpdFields.hpp" />
+    <ClInclude Include="include\Content\MpdFile.hpp" />
     <ClInclude Include="include\Content\NativeImage.hpp" />
     <ClInclude Include="include\Content\NativeText.hpp" />
     <ClInclude Include="include\Content\OverlayFiles.hpp" />
