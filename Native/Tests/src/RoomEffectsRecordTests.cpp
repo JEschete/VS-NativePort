@@ -20,7 +20,6 @@
 #include "Content/RoomGeometryLayout.hpp"
 #include "Content/RoomReferences.hpp"
 #include "Field/RoomEffectsCore.hpp"
-#include "Render/RoomLighting.hpp"
 #include "TestSupport/ModelFixtures.hpp"
 #include "TestSupport/MpdRooms.hpp"
 
@@ -962,41 +961,67 @@ TEST_CASE("Room effects count the extracted effect scripts",
   CHECK(counts.until_still == kExtractedUntilStill);
 }
 
-// ------------------------------------------------ cross-check with the Game
+// ------------------------------------------- cross-check with the section
 
-void CheckLightLayer(std::span<const std::byte> section, std::size_t first,
-                     const std::vector<content::RoomLightingTriangle>& layer) {
+// The section's records hold the layer's corners and colours, and the bounds
+// the original tested before interpolating are the corners' bounding box,
+// which the typed sampler (Field/RoomLighting.cpp) derives.
+std::size_t LightLayerMismatches(
+    std::span<const std::byte> section, std::size_t first,
+    const std::vector<content::RoomLightingTriangle>& layer) {
+  constexpr std::size_t kHeaderBytes = 12;
+  constexpr std::size_t kRecordBytes = 32;
+  constexpr std::size_t kCornersAt = 8;
+  constexpr std::size_t kColorsAt = 20;
+  constexpr std::size_t kStride = 4;
+  constexpr std::size_t kHalf = 2;
+  std::size_t mismatches = 0;
   for (std::size_t index = 0; index < layer.size(); ++index) {
-    const auto record = section
-                            .subspan(12 + ((first + index) *
-                                           VS::Render::kRoomLightTriangleBytes))
-                            .first<VS::Render::kRoomLightTriangleBytes>();
-    const VS::Render::RoomLightTriangle game =
-        VS::Render::DecodeRoomLightTriangle(record);
-    for (std::size_t corner = 0; corner < 3; ++corner) {
-      CHECK(game.corners.at(corner).x == layer[index].corners.at(corner).x);
-      CHECK(game.corners.at(corner).z == layer[index].corners.at(corner).z);
-      const auto& rgb = layer[index].colors.at(corner);
-      CHECK((game.colors.at(corner) & 0xFFFFFFU) ==
-            (static_cast<std::uint32_t>(rgb.red) |
-             (static_cast<std::uint32_t>(rgb.green) << 8U) |
-             (static_cast<std::uint32_t>(rgb.blue) << 16U)));
+    const std::size_t at = kHeaderBytes + ((first + index) * kRecordBytes);
+    const content::RoomLightingTriangle& triangle = layer[index];
+    content::RoomLightingPoint low = triangle.corners.front();
+    content::RoomLightingPoint high = low;
+    bool same = true;
+    for (std::size_t corner = 0; corner < content::kRoomLightingCorners;
+         ++corner) {
+      const content::RoomLightingPoint point = triangle.corners.at(corner);
+      const content::RoomLightingRgb rgb = triangle.colors.at(corner);
+      const std::size_t corner_at = at + kCornersAt + (corner * kStride);
+      const std::size_t color_at = at + kColorsAt + (corner * kStride);
+      same = same && content::mpd::S16(section, corner_at) == point.x &&
+             content::mpd::S16(section, corner_at + kHalf) == point.z &&
+             content::mpd::U8(section, color_at) == rgb.red &&
+             content::mpd::U8(section, color_at + 1) == rgb.green &&
+             content::mpd::U8(section, color_at + 2) == rgb.blue;
+      low = {std::min(low.x, point.x), std::min(low.z, point.z)};
+      high = {std::max(high.x, point.x), std::max(high.z, point.z)};
     }
+    same = same && content::mpd::S16(section, at) == low.x &&
+           content::mpd::S16(section, at + kHalf) == low.z &&
+           content::mpd::S16(section, at + (2 * kHalf)) == high.x &&
+           content::mpd::S16(section, at + (3 * kHalf)) == high.z;
+    mismatches += same ? 0 : 1;
   }
+  return mismatches;
 }
 
-TEST_CASE("Room effects read the lighting as the renderer does",
+TEST_CASE("Room lighting records hold the section's triangles",
           "[content-tables][mpd][room-fx][extract]") {
   const auto& rooms = DecodedRooms();
   if (rooms.empty()) SKIP("Extracted Native/data is unavailable");
   for (const DecodedRoom& room : rooms) {
     CAPTURE(room.room->name);
     const auto& lighting = room.decoded.records.lighting;
-    if (!lighting) continue;
     const auto section =
         content::MpdSection(room.room->file, MpdRoomSection::kLighting);
-    CheckLightLayer(section, 0, lighting->floor);
-    CheckLightLayer(section, lighting->floor.size(), lighting->ceiling);
+    REQUIRE(lighting.has_value() == !section.empty());
+    if (!lighting) continue;
+    CHECK(LightLayerMismatches(section, 0, lighting->floor) == 0);
+    CHECK(LightLayerMismatches(section, lighting->floor.size(),
+                               lighting->ceiling) == 0);
+    CHECK(content::mpd::U8(section, 0) == lighting->fallback.rgb.red);
+    CHECK(content::mpd::U8(section, 1) == lighting->fallback.rgb.green);
+    CHECK(content::mpd::U8(section, 2) == lighting->fallback.rgb.blue);
     CHECK(content::mpd::U8(section, 3) == lighting->fallback.code);
   }
 }

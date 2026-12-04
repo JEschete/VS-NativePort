@@ -668,44 +668,6 @@ int TestsZoneMusicCanonicalState(void) {
   return passed;
 }
 
-int Tests_RoomLightingSamples(void) {
-  struct {
-    unsigned ambient, floorCount, ceilingCount;
-    struct {
-      int16_t bounds[4];
-      int16_t points[3][2];
-      unsigned colors[3];
-    } triangles[2];
-  } lighting = {0x00332211,
-                1,
-                1,
-                {{{0, 0, 128, 128},
-                  {{0, 0}, {0, 128}, {128, 0}},
-                  {0x0000FF, 0xFF0000, 0x00FF00}},
-                 {{0, 0, 128, 128},
-                  {{0, 0}, {0, 128}, {128, 0}},
-                  {0x806040, 0x806040, 0x806040}}}};
-  const VS::Field::RoomDataRecord saved = VS::Field::roomData;
-  VS::Field::roomData.is_loaded = 1;
-  VS::Field::roomData.lighting = &lighting;
-  VS::Field::roomData.header.lighting_length = sizeof lighting;
-  VS::Render::ColorCode color = {0, 0, 0, 0x5A};
-  VS::Field::SampleLiveRoomLighting((32 << 16) | 32, 0, &color);
-  int passed = color.red == 127 && color.green == 63 && color.blue == 63 &&
-               color.code == 0x5A;
-  VS::Field::SampleLiveRoomLighting((32 << 16) | 32, 1, &color);
-  passed = passed && color.red == 64 && color.green == 96 && color.blue == 128;
-  VS::Field::SampleLiveRoomLighting((200 << 16) | 200, 0, &color);
-  passed = passed && color.red == 17 && color.green == 34 && color.blue == 51 &&
-           color.code == 0;
-  VS::Field::roomData.lighting = nullptr;
-  VS::Field::SampleLiveRoomLighting(0, 0, &color);
-  passed =
-      passed && color.red == 128 && color.green == 128 && color.blue == 128;
-  VS::Field::roomData = saved;
-  return passed;
-}
-
 int Tests_CollisionHeightPatterns(void) {
   struct {
     VS::Field::MpdCollisionHeader header;

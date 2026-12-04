@@ -1,17 +1,16 @@
 #pragma once
 // Hand-maintained (tools/port/owned.csv).
+// The room lighting triangle interpolation; Field/RoomLighting.hpp samples the
+// room's typed lighting records with it.
 
 #include <array>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
-#include <span>
 
 namespace VS::Render {
 
 inline constexpr std::size_t kRoomLightTriangleVertices = 3;
-inline constexpr std::size_t kRoomLightTriangleBytes = 32;
-inline constexpr std::size_t kRoomLightingHeaderBytes = 12;
 
 struct RoomLightPoint {
   std::int16_t x = 0;
@@ -21,8 +20,8 @@ struct RoomLightPoint {
                          const RoomLightPoint&) = default;
 };
 
-// One imported lighting triangle: inclusive bounds, three corners and their
-// packed 0x00BBGGRR colours.
+// One lighting triangle: inclusive bounds, three corners and their packed
+// 0x00BBGGRR colours.
 struct RoomLightTriangle {
   RoomLightPoint minimum;
   RoomLightPoint maximum;
@@ -58,17 +57,7 @@ enum class RoomLightLayer : std::uint8_t { kFloor, kCeiling };
 // The low half is x and the high half z, both signed 16-bit.
 [[nodiscard]] RoomLightPoint UnpackRoomLightPoint(std::uint32_t packed);
 
-// Decodes one little-endian 32-byte triangle record.
-[[nodiscard]] RoomLightTriangle DecodeRoomLightTriangle(
-    std::span<const std::byte, kRoomLightTriangleBytes> record);
-
 [[nodiscard]] std::optional<RoomLightRgb> InterpolateRoomLightTriangle(
     RoomLightPoint point, const RoomLightTriangle& triangle);
-
-// Samples the room lighting block; an absent or malformed block yields the
-// neutral grey with a zero code byte.
-[[nodiscard]] RoomLightColor SampleRoomLighting(
-    std::span<const std::byte> lighting, RoomLightPoint point,
-    RoomLightLayer layer, RoomLightColor current);
 
 }  // namespace VS::Render

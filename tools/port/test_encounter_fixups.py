@@ -2013,10 +2013,17 @@ int func_800F9800(void) {
             encoding="utf-8"
         )
         self.assertEqual(owned["F00768"]["name"], "VS::Render::InterpolateRoomLightTriangle")
-        self.assertEqual(owned["F00767"]["name"], "VS::Render::SampleRoomLighting")
-        self.assertEqual(source.count("InterpolateRoomLightTriangle("), 2)
+        self.assertEqual(owned["F00767"]["name"], "VS::Field::SampleRoomLighting")
+        self.assertEqual(
+            owned["F00767"]["path"], r"Native\Game\src\Field\RoomLighting.cpp"
+        )
+        self.assertEqual(source.count("InterpolateRoomLightTriangle("), 1)
         self.assertIn("return std::bit_cast<std::int32_t>(static_cast<std::uint32_t>(area));", source)
         self.assertNotIn("Legacy/", source)
+        sampler = (root / owned["F00767"]["path"]).read_text(encoding="utf-8")
+        self.assertIn("Render::InterpolateRoomLightTriangle(", sampler)
+        self.assertIn("const std::optional<Content::RoomLighting>&", sampler)
+        self.assertNotIn("Legacy/", sampler)
 
     def test_script_weapon_mode_owns_its_original_opcode_and_named_wait_state(self):
         owned = self.owned_items()

@@ -2,13 +2,16 @@
 #include "Field/CollisionMap.hpp"  // NOLINT(build/include): typed API
 
 #include <algorithm>
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
 #include <optional>
 #include <span>
+#include <utility>
 
+#include "Content/RoomNavigation.hpp"
 #include "Field/CollisionSampling.hpp"
 #include "Field/PlatformPlacement.hpp"
 
@@ -232,14 +235,22 @@ std::int32_t CollisionMapDimensions(std::optional<CollisionMapHeader> map) {
 }
 
 // decomp: BATTLE.PRG getMapBounds (src/BATTLE/BATTLE.PRG/146C.c:15942; was
-// _getMapBounds). The original returns the section pointer; a section shorter
-// than one record is treated as missing.
+// _getMapBounds). The original returns the section pointer; the zone context
+// keeps the bounds in 16-bit fields, so a wider bound is refused.
 std::optional<CameraBounds> RoomCameraBounds(
-    std::span<const std::byte> zone_bounds) {
-  if (zone_bounds.size() < sizeof(CameraBounds)) return std::nullopt;
-  CameraBounds bounds;
-  std::memcpy(&bounds, zone_bounds.data(), sizeof bounds);
-  return bounds;
+    const std::optional<Content::RoomCameraBounds>& bounds) {
+  if (!bounds) return std::nullopt;
+  const std::array<std::int32_t, 4> values{bounds->min.x, bounds->min.z,
+                                           bounds->max.x, bounds->max.z};
+  if (!std::ranges::all_of(values, [](std::int32_t value) {
+        return std::in_range<std::int16_t>(value);
+      })) {
+    return std::nullopt;
+  }
+  return CameraBounds{.min_x = static_cast<std::int16_t>(bounds->min.x),
+                      .min_z = static_cast<std::int16_t>(bounds->min.z),
+                      .max_x = static_cast<std::int16_t>(bounds->max.x),
+                      .max_z = static_cast<std::int16_t>(bounds->max.z)};
 }
 
 // decomp: BATTLE.PRG func_8008B764 (src/BATTLE/BATTLE.PRG/146C.c:15950). The

@@ -14,14 +14,14 @@ architecture changes rather than per-function work, so this ledger is what track
 
 | Roadmap step and issue | Owned left | Generated left | Original lines | Under test | Characterize first | Unmeasured |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| 3: #45 Owned game, session and scene state | 0 | 0 | 0 | 380 | 0 | 0 |
+| 3: #45 Owned game, session and scene state | 0 | 0 | 0 | 381 | 0 | 0 |
 | 4: #44 Runtime modes and logical ticks | 0 | 0 | 0 | 25 | 0 | 0 |
 | 5: #52 Logical input and typed settings | 0 | 0 | 0 | 20 | 0 | 0 |
 | 6: #47 Stable asset IDs and decoded records | 0 | 0 | 0 | 30 | 0 | 0 |
 | 7: #48 Content request ownership | 0 | 0 | 0 | 16 | 0 | 0 |
 | 8: #49 Bounded P-file and effect views | 0 | 0 | 0 | 2 | 0 | 0 |
 | 9: #51 Explicit transforms instead of global GTE state | 0 | 0 | 0 | 74 | 0 | 0 |
-| 10: #50 Render submission and frame ownership | 0 | 0 | 0 | 145 | 0 | 0 |
+| 10: #50 Render submission and frame ownership | 0 | 0 | 0 | 144 | 0 | 0 |
 | 14: #55 Actor identity and teardown | 0 | 0 | 0 | 233 | 0 | 0 |
 | 15: #58 Item definitions and instances | 0 | 0 | 0 | 83 | 0 | 0 |
 | 23: #57 AI, navigation and collision contexts | 0 | 0 | 0 | 236 | 0 | 0 |

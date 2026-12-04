@@ -10,6 +10,7 @@
 #include <string>
 #include <vector>
 
+#include "Content/RoomNavigation.hpp"
 #include "Field/CollisionSampling.hpp"
 #include "Field/PlatformPlacement.hpp"
 
@@ -68,7 +69,7 @@ struct CollisionCellRef {
 [[nodiscard]] std::int32_t CollisionMapDimensions(
     std::optional<CollisionMapHeader> map);
 
-// The room's camera bounds in world units.
+// The room's camera bounds in tiles, in the zone context's 16-bit fields.
 struct CameraBounds {
   std::int16_t min_x = 0;
   std::int16_t min_z = 0;
@@ -78,10 +79,10 @@ struct CameraBounds {
   friend bool operator==(const CameraBounds&, const CameraBounds&) = default;
 };
 
-// The camera bounds section's record, or nullopt when the room has none (or
-// it is shorter than one record).
+// The room's camera bounds (navigation.camera_bounds), or nullopt when the
+// room has none or a bound does not fit the zone context's 16-bit fields.
 [[nodiscard]] std::optional<CameraBounds> RoomCameraBounds(
-    std::span<const std::byte> zone_bounds);
+    const std::optional<Content::RoomCameraBounds>& bounds);
 
 // The cell at a tile of layer 0 or 1 (both read the first grid, as the
 // original does) or the cell of the platform on `layer` >= 2; nullopt off the

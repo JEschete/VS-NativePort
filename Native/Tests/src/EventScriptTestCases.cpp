@@ -54,12 +54,6 @@ int Tests_EventScriptNativeBranches(int skip);
 int Tests_EventScriptBranchHandlers(void);
 int Tests_NativeSessionTransitions(void);
 int Tests_AudioModesWithoutSavedMusic(void);
-int Tests_RoomLightingSamples(void);
-
-TEST_CASE("Room lighting samples both layers and interpolates vertex colors",
-          "[render][lighting]") {
-  REQUIRE(Tests_RoomLightingSamples() == 1);
-}
 
 TEST_CASE("Audio voice modes support playback without a saved music layer",
           "[event][audio]") {

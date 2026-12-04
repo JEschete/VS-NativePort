@@ -24,6 +24,7 @@
 #include "Field/CollisionMap.hpp"
 #include "Field/CollisionSampling.hpp"
 #include "Field/Gimmicks.hpp"
+#include "Field/LoadedRoom.hpp"
 #include "Field/Mpd.hpp"
 #include "Field/PlatformPlacement.hpp"
 #include "Field/PlatformPlacementLive.hpp"
@@ -237,16 +238,18 @@ int LiveCollisionMapDimensions(int /*unused*/) {
 }
 
 std::optional<CameraBounds> LiveRoomCameraBounds() {
-  if (VS::Field::roomData.zone_bounds == nullptr) return std::nullopt;
-  const auto decoded = RoomCameraBounds(
-      {reinterpret_cast<const std::byte*>(VS::Field::roomData.zone_bounds),
-       VS::Field::roomData.header.zone_bounds_length});
-  if (!decoded) {
+  const VS::Field::RoomInstance* instance = VS::Field::CurrentRoomInstance();
+  if (instance == nullptr) return std::nullopt;
+  const auto& authored = instance->room.navigation.camera_bounds;
+  const std::optional<CameraBounds> bounds = RoomCameraBounds(authored);
+  if (authored && !bounds) {
     VS::Core::LogWarn("field.collision",
-                      "Camera bounds section of {} bytes refused",
-                      VS::Field::roomData.header.zone_bounds_length);
+                      "Camera bounds ({}, {}) to ({}, {}) do not fit the zone "
+                      "context's 16-bit bounds; using the grid",
+                      authored->min.x, authored->min.z, authored->max.x,
+                      authored->max.z);
   }
-  return decoded;
+  return bounds;
 }
 
 VS::Field::MpdTileCell* LiveCollisionCellAt(unsigned int tile_x,

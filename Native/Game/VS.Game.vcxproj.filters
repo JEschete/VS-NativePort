@@ -2214,6 +2214,9 @@
     <ClCompile Include="src\Field\RoomEffectsLive.cpp">
       <Filter>src\Field</Filter>
     </ClCompile>
+    <ClCompile Include="src\Field\RoomLighting.cpp">
+      <Filter>src\Field</Filter>
+    </ClCompile>
     <ClCompile Include="src\Field\RoomLightingLive.cpp">
       <Filter>src\Field</Filter>
     </ClCompile>
@@ -4213,6 +4216,9 @@
       <Filter>include\Field</Filter>
     </ClInclude>
     <ClInclude Include="include\Field\RoomEffectsLive.hpp">
+      <Filter>include\Field</Filter>
+    </ClInclude>
+    <ClInclude Include="include\Field\RoomLighting.hpp">
       <Filter>include\Field</Filter>
     </ClInclude>
     <ClInclude Include="include\Field\RoomLightingLive.hpp">

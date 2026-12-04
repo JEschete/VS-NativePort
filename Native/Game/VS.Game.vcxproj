@@ -1033,6 +1033,7 @@
     <ClCompile Include="src\Field\RoomEffectsLive.cpp">
       <AdditionalIncludeDirectories>$(VSCopiedCIncludes);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ClCompile>
+    <ClCompile Include="src\Field\RoomLighting.cpp" />
     <ClCompile Include="src\Field\RoomLightingLive.cpp">
       <AdditionalIncludeDirectories>$(VSCopiedCIncludes);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ClCompile>
@@ -2129,6 +2130,7 @@
     <ClInclude Include="include\Field\RoomEffects.hpp" />
     <ClInclude Include="include\Field\RoomEffectsCore.hpp" />
     <ClInclude Include="include\Field\RoomEffectsLive.hpp" />
+    <ClInclude Include="include\Field\RoomLighting.hpp" />
     <ClInclude Include="include\Field\RoomLightingLive.hpp" />
     <ClInclude Include="include\Field\RoomLoading.hpp" />
     <ClInclude Include="include\Field\RoomLoadingLive.hpp" />

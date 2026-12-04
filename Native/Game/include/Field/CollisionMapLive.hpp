@@ -23,8 +23,8 @@ namespace VS::Field {
 // The room's cell table; null when the room has none.
 VS::Field::MpdTileCell* LiveRoomCollisionCells();
 int LiveCollisionMapDimensions(int unused);
-// The room's camera bounds record; nullopt when the room has none or its
-// section is too short.
+// The current room instance's camera bounds; nullopt when no room is loaded,
+// the room has none, or they do not fit the zone context (logged).
 std::optional<CameraBounds> LiveRoomCameraBounds();
 VS::Field::MpdTileCell* LiveCollisionCellAt(unsigned int tile_x,
                                             unsigned int tile_z, int layer);

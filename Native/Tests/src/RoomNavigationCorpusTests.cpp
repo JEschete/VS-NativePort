@@ -345,13 +345,13 @@ void CheckTiles(const RoomNavigation& records,
 
 void CheckCameraBounds(const RoomNavigation& records,
                        std::span<const std::byte> section) {
-  const auto game = VS::Field::RoomCameraBounds(section);
-  REQUIRE(game.has_value() == records.camera_bounds.has_value());
+  const auto game = VS::Field::RoomCameraBounds(records.camera_bounds);
+  REQUIRE(game.has_value() == !section.empty());
   if (!game) return;
-  CHECK(game->min_x == records.camera_bounds->min.x);
-  CHECK(game->min_z == records.camera_bounds->min.z);
-  CHECK(game->max_x == records.camera_bounds->max.x);
-  CHECK(game->max_z == records.camera_bounds->max.z);
+  CHECK(game->min_x == content::mpd::S16(section, 0));
+  CHECK(game->min_z == content::mpd::S16(section, 2));
+  CHECK(game->max_x == content::mpd::S16(section, 4));
+  CHECK(game->max_z == content::mpd::S16(section, 6));
 }
 
 TEST_CASE("Extracted collision, cells and bounds match the Game readers",

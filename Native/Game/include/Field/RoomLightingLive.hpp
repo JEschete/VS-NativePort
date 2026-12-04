@@ -1,11 +1,9 @@
 #pragma once
 // Hand-maintained (tools/port/owned.csv).
-// Binds the typed room lighting sampler to the loaded room and the generated
-// callers' colour codes.
+// Binds the typed room lighting sampler (Field/RoomLighting.hpp) to the
+// current room instance and the generated callers' colour codes.
 
-#include <cstddef>
 #include <cstdint>
-#include <span>
 
 #include "Render/RoomLighting.hpp"
 
@@ -15,12 +13,9 @@ struct ColorCode;
 
 namespace VS::Field {
 
-// The loaded room's lighting section, or none when no room or section is
-// loaded.
-[[nodiscard]] std::span<const std::byte> LiveRoomLightingSection();
-
-// Samples the loaded room's `layer` lighting for a packed (z << 16 | x)
-// position and writes the colour code; a null colour is ignored.
+// Samples the current room instance's `layer` lighting for a packed
+// (z << 16 | x) position and writes the colour code; a null colour is
+// ignored. Without a loaded room the colour is the neutral grey.
 void SampleLiveRoomLighting(std::uint32_t packed_position,
                             Render::RoomLightLayer layer,
                             VS::Render::ColorCode* color);

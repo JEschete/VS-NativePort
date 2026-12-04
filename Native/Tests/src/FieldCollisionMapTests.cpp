@@ -20,6 +20,8 @@
 #include "Battle/Damage.hpp"
 #include "Battle/Hit.hpp"
 #include "Content/ModuleData.hpp"
+#include "Content/RoomDefinition.hpp"
+#include "Content/RoomNavigation.hpp"
 #include "Field/CollisionMap.hpp"
 #include "Field/CollisionMapLive.hpp"
 #include "Field/Gimmicks.hpp"
@@ -33,6 +35,7 @@
 #include "Legacy/Psx.hpp"
 #include "State/Progress.hpp"
 #include "TestSupport/FieldLocationsRoot.hpp"
+#include "TestSupport/RoomInstances.hpp"
 
 using VS::Core::Gte::MATRIX;
 using VS::Core::Gte::SVECTOR;
@@ -251,13 +254,21 @@ std::uint32_t VisitWord(const std::vector<std::byte>& scene, std::size_t room) {
   return word;
 }
 
-// The live room record pointed at a GridMap, two tile cells (tile 1 half
-// closed) and camera bounds; the previous record comes back afterwards.
+VS::Content::RoomDefinition BoundedRoom() {
+  VS::Content::RoomDefinition room;
+  room.navigation.camera_bounds =
+      VS::Content::RoomCameraBounds{.min = {-10, 20}, .max = {300, 400}};
+  return room;
+}
+
+// The live room record pointed at a GridMap and two tile cells (tile 1 half
+// closed), and a room instance with camera bounds; the previous record comes
+// back afterwards.
 struct LiveRoom {
   SavedGlobal saved_room{VS::Field::roomData};
   GridMap map;
   std::array<std::uint32_t, 2> cells{0, PassabilityWord(1)};
-  std::array<std::int16_t, 4> bounds{-10, 20, 300, 400};
+  VS::test_support::ScopedRoomInstance instance{BoundedRoom()};
 
   LiveRoom() {
     VS::Field::roomData.collision_map =
@@ -268,9 +279,6 @@ struct LiveRoom {
     VS::Field::roomData.header.tile_cells_length = sizeof cells;
     VS::Field::roomData.moving_platforms = nullptr;
     VS::Field::roomData.header.moving_platforms_length = 0;
-    VS::Field::roomData.zone_bounds =
-        reinterpret_cast<VS::Field::CameraBounds*>(bounds.data());
-    VS::Field::roomData.header.zone_bounds_length = sizeof bounds;
   }
 };
 
@@ -320,14 +328,27 @@ TEST_CASE("Collision map headers and dimensions decode bytes",
   CHECK(VS::Field::CollisionMapDimensions(std::nullopt) == 0);
 }
 
-TEST_CASE("Camera bounds and room cell tables decode bytes",
+TEST_CASE("Camera bounds come from the room's typed bounds",
           "[field-collision-map][field]") {
-  const std::array<std::int16_t, 4> bounds{-10, 20, 300, 400};
-  const auto bounds_bytes = std::as_bytes(std::span(bounds));
-  CHECK(VS::Field::RoomCameraBounds(bounds_bytes) ==
+  auto authored = BoundedRoom().navigation.camera_bounds;
+  CHECK(VS::Field::RoomCameraBounds(authored) ==
         VS::Field::CameraBounds{
             .min_x = -10, .min_z = 20, .max_x = 300, .max_z = 400});
-  CHECK_FALSE(VS::Field::RoomCameraBounds(bounds_bytes.first(7)).has_value());
+  CHECK_FALSE(VS::Field::RoomCameraBounds(std::nullopt).has_value());
+  REQUIRE(authored.has_value());
+  if (!authored.has_value()) return;
+  authored->min = {-32768, -32768};
+  authored->max = {32767, 32767};
+  CHECK(VS::Field::RoomCameraBounds(authored) ==
+        VS::Field::CameraBounds{
+            .min_x = -32768, .min_z = -32768, .max_x = 32767, .max_z = 32767});
+  // The camera's bounds are 16-bit; a larger room's bounds are refused.
+  authored->max.z = 40000;
+  CHECK_FALSE(VS::Field::RoomCameraBounds(authored).has_value());
+}
+
+TEST_CASE("Room cell tables are the room's cells",
+          "[field-collision-map][field]") {
   const CellTables tables;
   CHECK(VS::Field::RoomCollisionCells(tables.Cells()).data() ==
         tables.room.data());
