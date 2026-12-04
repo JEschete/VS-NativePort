@@ -332,7 +332,6 @@ class AudioStreamSchemaTests(SchemaChecks, unittest.TestCase):
         }
 
 
-
 class RoomEffectsSchemaTests(SchemaChecks, unittest.TestCase):
     """The room effects member (Content/RoomEffects.hpp)."""
 
@@ -438,6 +437,106 @@ class RoomEffectsImportSchemaTests(SchemaChecks, unittest.TestCase):
             "band cells without columns": lambda d: d["texture_effects"][1][
                 "band_cells"
             ].pop("columns"),
+        }
+
+
+class RoomGeometrySchemaTests(SchemaChecks, unittest.TestCase):
+    """The room geometry member (Content/RoomGeometry.hpp RoomGeometryJson)."""
+
+    schema_file = "rooms/room-geometry.schema.json"
+    fixture_directory = "rooms"
+    fixture = "room-geometry.json"
+
+    def test_the_schema_names_the_native_version(self) -> None:
+        """A member of the room document, which carries the version."""
+
+    def edits(self) -> dict:
+        return {
+            "another model file": lambda d: d.update(model="other.gltf"),
+            "a model number": lambda d: d.update(model=1),
+            "no model": lambda d: d.pop("model"),
+            "an unknown member": lambda d: d.update(extra=1),
+        }
+
+
+class RoomGeometryImportSchemaTests(SchemaChecks, unittest.TestCase):
+    """The room geometry import member (RoomGeometryImportJson)."""
+
+    schema_file = "rooms/room-geometry-import.schema.json"
+    fixture_directory = "rooms"
+    fixture = "room-geometry-import.json"
+
+    def test_the_schema_names_the_native_version(self) -> None:
+        """A member of the room import record, which carries the version."""
+
+    def edits(self) -> dict:
+        return {
+            "another view": lambda d: d["groups"][2].update(view_init="other"),
+            "a numbered flag": lambda d: d["groups"][0].update(flag_0200=1),
+            "no view": lambda d: d["groups"][0].pop("view_init"),
+            "an unknown group member": lambda d: d["groups"][0].update(extra=1),
+            "groups as an object": lambda d: d.update(groups={}),
+            "no groups": lambda d: d.pop("groups"),
+        }
+
+
+class RoomGeometryGltfSchemaTests(SchemaChecks, unittest.TestCase):
+    """vs.room-geometry-gltf (Content/RoomGeometry.hpp RoomGeometryFiles)."""
+
+    schema_file = "rooms/room-geometry-gltf.schema.json"
+    fixture_directory = "rooms"
+    fixture = "room-geometry.gltf"
+
+    def test_the_schema_names_the_native_version(self) -> None:
+        header = (
+            ROOT / "Native" / "Content" / "include" / "Content" / "RoomGeometry.hpp"
+        ).read_text(encoding="utf-8")
+        name = re.search(r'kRoomGeometryGltfSchema =\s+"([^"]+)"', header)
+        version = re.search(r"kRoomGeometryGltfSchemaVersion = (\d+);", header)
+        self.assertIsNotNone(name)
+        self.assertIsNotNone(version)
+        payload = self.schema["properties"]["asset"]["properties"]["extras"][
+            "properties"
+        ]["vs"]["properties"]
+        self.assertEqual(payload["schema"]["const"], name[1])
+        self.assertEqual(payload["schema_version"]["const"], int(version[1]))
+
+    def edits(self) -> dict:
+        def group(**changes):
+            return lambda d: d["nodes"][1]["extras"]["vs"].update(changes)
+
+        def material(index: int, **changes):
+            return lambda d: d["materials"][index]["extras"]["vs"].update(changes)
+
+        def primitive(edit):
+            return lambda d: edit(d["meshes"][0]["primitives"][0])
+
+        return {
+            "a newer version": lambda d: d["asset"]["extras"]["vs"].update(
+                schema_version=2
+            ),
+            "an unturned room": lambda d: d["nodes"][0].update(
+                rotation=[0.0, 0.0, 0.0, 1.0]
+            ),
+            "subdivision 4": group(subdivision=4),
+            "facing mask 256": group(facing_mask=256),
+            "an unknown group member": group(extra=1),
+            "a fractional origin": lambda d: d["nodes"][1].update(
+                translation=[0.5, 0, 0]
+            ),
+            "an opaque material that blends": material(1, blend="add"),
+            "a blending material that does not": material(2, blend="opaque"),
+            "an image and a page": material(1, page=8),
+            "neither image nor page": lambda d: d["materials"][0]["extras"][
+                "vs"
+            ].pop("page"),
+            "a page past 15": material(0, page=16),
+            "a pentagon": primitive(
+                lambda p: p["extras"]["vs"].update(polygons=[["pentagon", 0]])
+            ),
+            "lines": primitive(lambda p: p.update(mode=1)),
+            "no colours": primitive(lambda p: p["attributes"].pop("COLOR_0")),
+            "an unknown member": lambda d: d.update(extra=1),
         }
 
 if __name__ == "__main__":

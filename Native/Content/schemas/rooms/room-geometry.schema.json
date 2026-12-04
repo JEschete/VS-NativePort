@@ -1,0 +1,15 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://vs-nativeport/schemas/rooms/room-geometry.schema.json",
+  "title": "room geometry",
+  "description": "The room document's geometry member (Docs/ASSET_PIPELINE.md section 6.3, Content/RoomGeometry.hpp RoomGeometryJson): MPD room section 0, the groups the game moves, hides and turns as a whole with their triangles and quads. The groups live in the glTF model the member names (room-geometry-gltf.schema.json); the native reader also checks what a schema cannot: exact integer corners, texture coordinates inside the bound image and the zone images the materials name.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["model"],
+  "properties": {
+    "model": {
+      "description": "geometry.gltf (with its buffer geometry.bin) beside the room document, or null for a room without geometry.",
+      "oneOf": [{ "const": "geometry.gltf" }, { "type": "null" }]
+    }
+  }
+}

@@ -1,0 +1,16 @@
+{
+  "groups": [
+    {
+      "flag_0200": false,
+      "view_init": "identity"
+    },
+    {
+      "flag_0200": true,
+      "view_init": "identity"
+    },
+    {
+      "flag_0200": false,
+      "view_init": "zero"
+    }
+  ]
+}
