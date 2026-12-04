@@ -1,0 +1,197 @@
+{
+  "collision": {
+    "columns": 3,
+    "rows": 2,
+    "height_origin": -16,
+    "floor_samples": "collision.floor.png",
+    "ceiling_samples": "collision.ceiling.png"
+  },
+  "tiles": [
+    [
+      {
+        "surface_kind": 6,
+        "ai_area": 1,
+        "ai_no_flight": true
+      },
+      {
+        "passability": "closed",
+        "event_trigger": true,
+        "door": true,
+        "ai_no_walk": true,
+        "ai_terrain_classes": 6
+      },
+      {
+        "slope": true,
+        "room_trigger": true,
+        "ai_area": 2
+      }
+    ],
+    [
+      {
+        "room_trigger": true,
+        "occludes_view": true,
+        "no_gimmick": true
+      },
+      {
+        "blocks_sphere": true,
+        "passability": "closed_below_sum",
+        "pit": true,
+        "sphere_floor": true
+      },
+      {
+        "occludes_view": true,
+        "ai_terrain_classes": 1
+      }
+    ]
+  ],
+  "camera_bounds": {
+    "min": [0, 0],
+    "max": [2, 1]
+  },
+  "ai": {
+    "allows_non_spell_actions": true,
+    "default_action_delay": 100,
+    "engagement_limit": 2,
+    "bounds": {
+      "min": [0, 0],
+      "max": [2, 1]
+    },
+    "routes": [
+      {
+        "from_area": 0,
+        "to_area": 1,
+        "ends": [
+          {
+            "tile": [2, 1],
+            "step_kind": 1,
+            "step_length": 1
+          },
+          {
+            "tile": [1, 0],
+            "step_kind": 2,
+            "step_length": 3
+          }
+        ]
+      },
+      {
+        "from_area": 1,
+        "to_area": 0,
+        "ends": [
+          {
+            "tile": [1, 1],
+            "step_kind": 0,
+            "platform_gate": 2
+          }
+        ]
+      }
+    ],
+    "patrol_routes": [
+      [
+        [0, 1],
+        null,
+        [2, 0]
+      ]
+    ],
+    "room_waypoints": [
+      [1, 1]
+    ],
+    "platform_links": [
+      {
+        "platform": 0,
+        "link": 0,
+        "ground": [0, 1],
+        "deck": [1, 1]
+      }
+    ],
+    "blocked_directions": [
+      [0, 129, 255],
+      [16, 15, 64]
+    ]
+  },
+  "floor_triggers": [
+    {
+      "tile": [2, 0],
+      "layer": 0,
+      "trap": {
+        "kind": 3,
+        "ai_mark": "flag_200",
+        "disabled": true
+      }
+    },
+    {
+      "tile": [1, 1],
+      "layer": 0,
+      "trap": {
+        "kind": 12,
+        "ai_mark": "none",
+        "disabled": false
+      }
+    },
+    {
+      "tile": [0, 1],
+      "layer": 0,
+      "save_point": 7
+    }
+  ],
+  "locks": [
+    {
+      "tile": [0, 0],
+      "layer": 0,
+      "companion": "plus_x",
+      "lock": "item",
+      "item": "key.iron-key",
+      "open_effect": 1,
+      "linked_lock": 1,
+      "enabled": true
+    },
+    {
+      "tile": [1, 0],
+      "layer": 0,
+      "companion": "none",
+      "lock": "none",
+      "item": null,
+      "open_effect": 0,
+      "linked_lock": 0,
+      "enabled": false
+    }
+  ],
+  "view_occlusion": [
+    {
+      "tile": [1, 1],
+      "layer": 0,
+      "facing": 5,
+      "camera": "far",
+      "hide_groups": [0, 2]
+    },
+    {
+      "tile": [2, 1],
+      "layer": 1,
+      "facing": 0,
+      "camera": "near",
+      "hide_groups": [1, 0, 2, 1, 0]
+    }
+  ],
+  "platforms": [
+    {
+      "group": 1,
+      "needs_rider": true,
+      "hidden": false,
+      "freeze_tint": true,
+      "dock_waypoint": 1,
+      "waypoints": [
+        {
+          "position": [100.0, -10.0, 200.0],
+          "wait_ticks": 60
+        },
+        {
+          "position": [300.5, -10.0, 200.0],
+          "wait_ticks": 30
+        }
+      ],
+      "travel_ticks": [64, 40],
+      "deck_cell": {
+        "surface_kind": 2
+      }
+    }
+  ]
+}

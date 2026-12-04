@@ -1,0 +1,120 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://vs-nativeport/schemas/rooms/room-navigation-import.schema.json",
+  "title": "Room navigation provenance",
+  "description": "The navigation member of a vs.room-import document (Content/RoomNavigation.hpp RoomNavigationImport, #198): the unread bytes and non-canonical encodings of the disc's navigation sections, only what an exact rebuild needs. The runtime never reads it; without it the encoder writes the canonical sections.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "collision",
+    "cell_bits",
+    "section7",
+    "ai_stale",
+    "ai_tail",
+    "gate_end_reserved",
+    "floor_switches",
+    "lock_activations",
+    "platforms"
+  ],
+  "properties": {
+    "collision": {
+      "description": "The stored collision map when it is not the canonical encoding of the samples; used only while it still decodes to them.",
+      "$ref": "#/$defs/optional_bytes"
+    },
+    "cell_bits": {
+      "description": "Tile cells whose never-read bits 7-9, 15 and 21-22 are set.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["cell", "bits"],
+        "properties": {
+          "cell": {
+            "description": "The tile index, row-major.",
+            "$ref": "#/$defs/uint32"
+          },
+          "bits": {
+            "description": "The unread bits as stored.",
+            "$ref": "#/$defs/uint32"
+          }
+        }
+      }
+    },
+    "section7": {
+      "description": "MPD room section 7 when it is not 256 zero bytes.",
+      "$ref": "#/$defs/optional_bytes"
+    },
+    "ai_stale": {
+      "description": "The AI header bytes 0x474-0x493, which nothing reads, when not zero.",
+      "$ref": "#/$defs/optional_bytes"
+    },
+    "ai_tail": {
+      "description": "The AI section's bytes past its per-tile directions when they are not the canonical pad.",
+      "$ref": "#/$defs/optional_bytes"
+    },
+    "gate_end_reserved": {
+      "description": "Bits 10-15 of each of the 16 platform link words, or empty when all are zero.",
+      "type": "array",
+      "items": { "type": "integer", "minimum": 0, "maximum": 65535 }
+    },
+    "floor_switches": {
+      "description": "Trap records whose AI switch value is not the canonical one for their ai_mark.",
+      "$ref": "#/$defs/record_values"
+    },
+    "lock_activations": {
+      "description": "Lock records whose nonzero activation byte is not the canonical -25.",
+      "$ref": "#/$defs/record_values"
+    },
+    "platforms": {
+      "description": "Moving platform records with stored values the authored form does not keep.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["record", "freeze_tint_value", "unused_slots"],
+        "properties": {
+          "record": { "$ref": "#/$defs/uint32" },
+          "freeze_tint_value": {
+            "description": "The nonzero freeze tint field when it is not 3, or null.",
+            "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/uint32" }]
+          },
+          "unused_slots": {
+            "description": "The stale waypoint and segment slots past the path.",
+            "$ref": "#/$defs/bytes"
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "uint32": { "type": "integer", "minimum": 0, "maximum": 4294967295 },
+    "bytes": {
+      "description": "Bytes as lowercase hexadecimal, two digits a byte.",
+      "type": "string",
+      "pattern": "^([0-9a-f]{2})*$"
+    },
+    "optional_bytes": {
+      "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/bytes" }]
+    },
+    "record_values": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["record", "value"],
+        "properties": {
+          "record": {
+            "description": "The record index in its section.",
+            "$ref": "#/$defs/uint32"
+          },
+          "value": {
+            "description": "The stored value.",
+            "type": "integer",
+            "minimum": -2147483648,
+            "maximum": 2147483647
+          }
+        }
+      }
+    }
+  }
+}

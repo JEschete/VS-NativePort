@@ -332,5 +332,109 @@ class AudioStreamSchemaTests(SchemaChecks, unittest.TestCase):
         }
 
 
+class RoomNavigationSchemaTests(SchemaChecks, unittest.TestCase):
+    """The navigation member of vs.room (Content/RoomNavigation.hpp)."""
+
+    schema_file = "rooms/room-navigation.schema.json"
+    fixture_directory = "rooms"
+    fixture = "room-navigation.json"
+
+    def test_the_schema_names_the_native_version(self) -> None:
+        """A room member has no version of its own; vs.room names it."""
+
+    def edits(self) -> dict:
+        def tile_cell(**changes):
+            return lambda d: d["tiles"][0][0].update(changes)
+
+        def end(**changes):
+            return lambda d: d["ai"]["routes"][0]["ends"][0].update(changes)
+
+        return {
+            "an unknown member": lambda d: d.update(extra=1),
+            "no locks": lambda d: d.pop("locks"),
+            "a renamed floor PNG": lambda d: d["collision"].update(
+                floor_samples="floor.png"
+            ),
+            "a zero-column grid": lambda d: d["collision"].update(columns=0),
+            "an unknown passability": tile_cell(passability="half"),
+            "an unknown cell member": tile_cell(extra=True),
+            "a numeric slope": tile_cell(slope=1),
+            "a tile with three axes": lambda d: d["camera_bounds"].update(
+                min=[0, 0, 0]
+            ),
+            "both a step length and a gate": end(platform_gate=1),
+            "a step kind past 3": end(step_kind=4),
+            "a zero step length": end(step_length=0),
+            "three route ends": lambda d: d["ai"]["routes"][0]["ends"].append(
+                d["ai"]["routes"][0]["ends"][0]
+            ),
+            "link 2": lambda d: d["ai"]["platform_links"][0].update(link=2),
+            "a direction past a byte": lambda d: d["ai"]["blocked_directions"][
+                0
+            ].__setitem__(0, 256),
+            "a trap and a save point": lambda d: d["floor_triggers"][0].update(
+                save_point=3
+            ),
+            "save point 0": lambda d: d["floor_triggers"][2].update(save_point=0),
+            "an unknown AI mark": lambda d: d["floor_triggers"][0]["trap"].update(
+                ai_mark="flag_400"
+            ),
+            "an item lock without an item": lambda d: d["locks"][0].update(
+                item=None
+            ),
+            "a numbered item": lambda d: d["locks"][0].update(item=459),
+            "an unknown companion": lambda d: d["locks"][0].update(
+                companion="up"
+            ),
+            "facing 8": lambda d: d["view_occlusion"][0].update(facing=8),
+            "a middle camera": lambda d: d["view_occlusion"][0].update(
+                camera="middle"
+            ),
+            "a negative group": lambda d: d["view_occlusion"][0][
+                "hide_groups"
+            ].append(-1),
+            "one waypoint": lambda d: d["platforms"][0]["waypoints"].pop(),
+            "a two-axis position": lambda d: d["platforms"][0]["waypoints"][0].update(
+                position=[1.0, 2.0]
+            ),
+            "a docked deck": lambda d: d["platforms"][0]["deck_cell"].update(
+                door=True
+            ),
+        }
+
+
+class RoomNavigationImportSchemaTests(SchemaChecks, unittest.TestCase):
+    """The navigation member of vs.room-import (Content/RoomNavigation.hpp)."""
+
+    schema_file = "rooms/room-navigation-import.schema.json"
+    fixture_directory = "rooms"
+    fixture = "room-navigation-import.json"
+
+    def test_the_schema_names_the_native_version(self) -> None:
+        """A room member has no version of its own; vs.room-import names it."""
+
+    def edits(self) -> dict:
+        return {
+            "an unknown member": lambda d: d.update(extra=1),
+            "no cell bits": lambda d: d.pop("cell_bits"),
+            "uppercase bytes": lambda d: d.update(ai_stale="FF"),
+            "half a byte": lambda d: d.update(ai_tail="abc"),
+            "bytes as numbers": lambda d: d.update(section7=[1, 0]),
+            "a negative cell": lambda d: d["cell_bits"][0].update(cell=-1),
+            "a reserved word past 16 bits": lambda d: d[
+                "gate_end_reserved"
+            ].__setitem__(0, 65536),
+            "a fractional value": lambda d: d["lock_activations"][0].update(
+                value=1.5
+            ),
+            "a platform without slots": lambda d: d["platforms"][0].pop(
+                "unused_slots"
+            ),
+            "null unused slots": lambda d: d["platforms"][0].update(
+                unused_slots=None
+            ),
+        }
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -1,0 +1,473 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://vs-nativeport/schemas/rooms/room-navigation.schema.json",
+  "title": "Room navigation",
+  "description": "The navigation member of a vs.room document (Content/RoomNavigation.hpp, #198): collision, tile cells, camera bounds, AI navigation, floor, lock and view triggers and moving platforms. The records hold no MPD limits; the legacy encoder refuses what the MPD sections cannot hold. The native reader also checks the tiles against the collision grid, links between locks, group indexes against the room geometry and item ids against the room references.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "collision",
+    "tiles",
+    "camera_bounds",
+    "ai",
+    "floor_triggers",
+    "locks",
+    "view_occlusion",
+    "platforms"
+  ],
+  "properties": {
+    "collision": {
+      "description": "The collision height grid, or null for a room without one (no tiles then). The samples are two 8-bit greyscale PNGs of 4 x 4 samples per tile, row-major by sample z then x. A sample's low 7 bits are the height code, height = (height_origin - 2 * code) * 8 world units; bit 7 marks no surface.",
+      "oneOf": [
+        { "type": "null" },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "columns",
+            "rows",
+            "height_origin",
+            "floor_samples",
+            "ceiling_samples"
+          ],
+          "properties": {
+            "columns": {
+              "description": "Tiles along x.",
+              "$ref": "#/$defs/positive"
+            },
+            "rows": {
+              "description": "Tiles along z.",
+              "$ref": "#/$defs/positive"
+            },
+            "height_origin": { "$ref": "#/$defs/int32" },
+            "floor_samples": {
+              "description": "The floor layer PNG.",
+              "const": "collision.floor.png"
+            },
+            "ceiling_samples": {
+              "description": "The ceiling layer PNG.",
+              "const": "collision.ceiling.png"
+            }
+          }
+        }
+      ]
+    },
+    "tiles": {
+      "description": "One row per collision row (z), each holding one cell per column (x); empty without collision.",
+      "type": "array",
+      "items": {
+        "type": "array",
+        "minItems": 1,
+        "items": { "$ref": "#/$defs/cell" }
+      }
+    },
+    "camera_bounds": {
+      "description": "The camera look-at clamp in tiles (ClampCameraLookAtToZone), or null for none.",
+      "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/bounds" }]
+    },
+    "ai": {
+      "description": "The room AI header and per-tile directions, or null for a room without AI navigation.",
+      "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/ai" }]
+    },
+    "floor_triggers": {
+      "description": "Traps and save points; the first record on a tile wins (FindRoomTriggerAtTile).",
+      "type": "array",
+      "items": { "$ref": "#/$defs/floor_trigger" }
+    },
+    "locks": {
+      "description": "Locked doors (RoomSwitches.cpp, ChestInteractions.cpp).",
+      "type": "array",
+      "items": { "$ref": "#/$defs/lock" }
+    },
+    "view_occlusion": {
+      "description": "Which geometry groups to hide for a camera tile and facing (ApplyCameraGeometryOcclusion); the first match wins.",
+      "type": "array",
+      "items": { "$ref": "#/$defs/view" }
+    },
+    "platforms": {
+      "description": "Moving platforms (PlatformPlacement.cpp).",
+      "type": "array",
+      "items": { "$ref": "#/$defs/platform" }
+    }
+  },
+  "$defs": {
+    "uint32": { "type": "integer", "minimum": 0, "maximum": 4294967295 },
+    "positive": { "type": "integer", "minimum": 1, "maximum": 2147483647 },
+    "int32": {
+      "type": "integer",
+      "minimum": -2147483648,
+      "maximum": 2147483647
+    },
+    "tile": {
+      "description": "[x, z] in tiles.",
+      "type": "array",
+      "prefixItems": [{ "$ref": "#/$defs/int32" }, { "$ref": "#/$defs/int32" }],
+      "minItems": 2,
+      "maxItems": 2
+    },
+    "bounds": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["min", "max"],
+      "properties": {
+        "min": { "$ref": "#/$defs/tile" },
+        "max": { "$ref": "#/$defs/tile" }
+      }
+    },
+    "cell": {
+      "description": "A tile cell (Field/Mpd.hpp MpdTileCell). Members left out are 0, false or open.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "surface_kind": {
+          "description": "Bits 0-4, mapped by TileSurfaceId.",
+          "$ref": "#/$defs/uint32"
+        },
+        "slope": { "description": "Ramps and stairs slide.", "type": "boolean" },
+        "blocks_sphere": {
+          "description": "Blocks sphere terrain.",
+          "type": "boolean"
+        },
+        "passability": {
+          "description": "Open, one triangular half of the tile closed, or all of it (FindCollisionCellAtPosition).",
+          "enum": [
+            "open",
+            "closed_above_sum",
+            "closed_above_difference",
+            "closed_below_sum",
+            "closed_below_difference",
+            "closed"
+          ]
+        },
+        "event_trigger": {
+          "description": "Runs the room's tile event.",
+          "type": "boolean"
+        },
+        "door": {
+          "description": "An exit door tile (TryAshleyTileDoor). On a platform deck cell the bit is the live docked state, which the reader refuses.",
+          "type": "boolean"
+        },
+        "room_trigger": {
+          "description": "A floor trigger sits on the tile.",
+          "type": "boolean"
+        },
+        "pit": { "description": "AI flag 0x20.", "type": "boolean" },
+        "occludes_view": {
+          "description": "The camera reads view_occlusion here.",
+          "type": "boolean"
+        },
+        "sphere_floor": {
+          "description": "Blocked but sampled as floor.",
+          "type": "boolean"
+        },
+        "no_gimmick": {
+          "description": "Forbids gimmick placement.",
+          "type": "boolean"
+        },
+        "ai_area": {
+          "description": "The AI area (RoomAiMap DecodeCollisionFlags).",
+          "$ref": "#/$defs/uint32"
+        },
+        "ai_no_walk": { "description": "AI flag 0x10.", "type": "boolean" },
+        "ai_no_flight": { "description": "AI flag 0x40.", "type": "boolean" },
+        "ai_terrain_classes": {
+          "description": "Bits 0-2 are AI flags 0x2000, 0x1000 and 0x800, the terrain classes actor reject masks test.",
+          "$ref": "#/$defs/uint32"
+        }
+      }
+    },
+    "route_end": {
+      "description": "An area route endpoint (AreaRoute.cpp FollowEndpoint): a walking end with step_length, or a platform gate end.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["tile", "step_kind"],
+      "properties": {
+        "tile": { "$ref": "#/$defs/tile" },
+        "step_kind": {
+          "description": "Index into the battle's route step direction table (StepOf), 0 to 3.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 3
+        },
+        "step_length": {
+          "description": "1: a single step (TakeStep); more: a long step of that many tiles (TakeLongStep).",
+          "$ref": "#/$defs/positive"
+        },
+        "platform_gate": {
+          "description": "The bit of the live gate availability mask that opens this gate end (UsePlatformGate).",
+          "$ref": "#/$defs/uint32"
+        }
+      },
+      "oneOf": [
+        { "required": ["step_length"] },
+        { "required": ["platform_gate"] }
+      ]
+    },
+    "route": {
+      "description": "How an actor in from_area heads for to_area; each area pair once.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["from_area", "to_area", "ends"],
+      "properties": {
+        "from_area": { "$ref": "#/$defs/uint32" },
+        "to_area": { "$ref": "#/$defs/uint32" },
+        "ends": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 2,
+          "items": { "$ref": "#/$defs/route_end" }
+        }
+      }
+    },
+    "waypoint_slots": {
+      "description": "Waypoint slots; a null slot stays empty because a patrol steps to the next active slot.",
+      "type": "array",
+      "items": {
+        "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/tile" }]
+      }
+    },
+    "ai": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "allows_non_spell_actions",
+        "default_action_delay",
+        "engagement_limit",
+        "bounds",
+        "routes",
+        "patrol_routes",
+        "room_waypoints",
+        "platform_links",
+        "blocked_directions"
+      ],
+      "properties": {
+        "allows_non_spell_actions": { "type": "boolean" },
+        "default_action_delay": {
+          "description": "Frames; 0 is stored as is.",
+          "$ref": "#/$defs/uint32"
+        },
+        "engagement_limit": { "$ref": "#/$defs/uint32" },
+        "bounds": {
+          "description": "The AI tile bounds.",
+          "$ref": "#/$defs/bounds"
+        },
+        "routes": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/route" }
+        },
+        "patrol_routes": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/waypoint_slots" }
+        },
+        "room_waypoints": { "$ref": "#/$defs/waypoint_slots" },
+        "platform_links": {
+          "description": "Platform boarding links (FindRouteGateAtTile, ResolveRouteGateExit): the ground and deck tiles of link 0 or 1 of a platform.",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["platform", "link", "ground", "deck"],
+            "properties": {
+              "platform": {
+                "description": "Index into platforms.",
+                "$ref": "#/$defs/uint32"
+              },
+              "link": { "enum": [0, 1] },
+              "ground": { "$ref": "#/$defs/tile" },
+              "deck": { "$ref": "#/$defs/tile" }
+            }
+          }
+        },
+        "blocked_directions": {
+          "description": "Rows of the collision columns; bit d blocks a move in direction d (FindTerrainRegionCell). Only the last row may be short: tiles past the end have no entry, which the runtime reads as no cell.",
+          "type": "array",
+          "items": {
+            "type": "array",
+            "minItems": 1,
+            "items": { "type": "integer", "minimum": 0, "maximum": 255 }
+          }
+        }
+      }
+    },
+    "floor_trigger": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["tile", "layer"],
+      "properties": {
+        "tile": { "$ref": "#/$defs/tile" },
+        "layer": { "$ref": "#/$defs/int32" },
+        "trap": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kind", "ai_mark", "disabled"],
+          "properties": {
+            "kind": {
+              "description": "Trap action and effect kind + 6 (ChestInteractions.cpp).",
+              "$ref": "#/$defs/uint32"
+            },
+            "ai_mark": {
+              "description": "The AI flag the trap tile adds to the AI map (RoomAiMap.cpp); no reader of either flag is known.",
+              "enum": ["flag_100", "flag_200", "none"]
+            },
+            "disabled": {
+              "description": "Activation 1 (kDisabledTrapActivation).",
+              "type": "boolean"
+            }
+          }
+        },
+        "save_point": {
+          "description": "The save point id (CurrentSavePointId); nonzero and unique in the room.",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 4294967295
+        }
+      },
+      "oneOf": [{ "required": ["trap"] }, { "required": ["save_point"] }]
+    },
+    "lock": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "tile",
+        "layer",
+        "companion",
+        "lock",
+        "item",
+        "open_effect",
+        "linked_lock",
+        "enabled"
+      ],
+      "properties": {
+        "tile": { "$ref": "#/$defs/tile" },
+        "layer": { "$ref": "#/$defs/int32" },
+        "companion": {
+          "description": "The door's second tile (CompanionDoorTile).",
+          "enum": ["none", "minus_z", "plus_x", "plus_z", "minus_x"]
+        },
+        "lock": {
+          "description": "InteractWithLockedRoomObject's lock state.",
+          "enum": ["none", "item", "magic", "item_or_magic"]
+        },
+        "item": {
+          "description": "The key or sigil, an id of the item domain, or null; item locks name one.",
+          "oneOf": [{ "type": "null" }, { "type": "string", "minLength": 1 }]
+        },
+        "open_effect": {
+          "description": "The room effect index StartRoomEffect plays on opening.",
+          "$ref": "#/$defs/uint32"
+        },
+        "linked_lock": {
+          "description": "Another lock that links back, or null.",
+          "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/uint32" }]
+        },
+        "enabled": {
+          "description": "A nonzero activation: on the first record it enables every door (InteractiveDoorAtTile); on a linked record it animates the link.",
+          "type": "boolean"
+        }
+      },
+      "if": {
+        "properties": { "lock": { "enum": ["item", "item_or_magic"] } }
+      },
+      "then": { "properties": { "item": { "type": "string" } } }
+    },
+    "view": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["tile", "layer", "facing", "camera", "hide_groups"],
+      "properties": {
+        "tile": { "$ref": "#/$defs/tile" },
+        "layer": { "$ref": "#/$defs/uint32" },
+        "facing": {
+          "description": "The camera's eighth of a turn.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 7
+        },
+        "camera": {
+          "description": "The camera's distance mode.",
+          "enum": ["near", "far"]
+        },
+        "hide_groups": {
+          "description": "Room geometry group indexes.",
+          "type": "array",
+          "items": { "$ref": "#/$defs/uint32" }
+        }
+      }
+    },
+    "platform": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "group",
+        "needs_rider",
+        "hidden",
+        "freeze_tint",
+        "dock_waypoint",
+        "waypoints",
+        "travel_ticks",
+        "deck_cell"
+      ],
+      "properties": {
+        "group": {
+          "description": "The room geometry group it moves, or null.",
+          "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/uint32" }]
+        },
+        "needs_rider": { "type": "boolean" },
+        "hidden": { "type": "boolean" },
+        "freeze_tint": {
+          "description": "Swaps colours when frozen.",
+          "type": "boolean"
+        },
+        "dock_waypoint": {
+          "description": "Docks when it reaches this waypoint; the script reset also returns there. A value past the last waypoint never docks.",
+          "$ref": "#/$defs/uint32"
+        },
+        "waypoints": {
+          "description": "It runs waypoint 0 to the last and back.",
+          "type": "array",
+          "minItems": 2,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["position", "wait_ticks"],
+            "properties": {
+              "position": {
+                "description": "[x, y, z] in world units, whole 1/4096 steps; y as stored, placed at bounce - y.",
+                "type": "array",
+                "prefixItems": [
+                  { "type": "number" },
+                  { "type": "number" },
+                  { "type": "number" }
+                ],
+                "minItems": 3,
+                "maxItems": 3
+              },
+              "wait_ticks": {
+                "description": "The wait there in motion ticks.",
+                "$ref": "#/$defs/int32"
+              }
+            }
+          }
+        },
+        "travel_ticks": {
+          "description": "The forward then the backward segments: two per waypoint gap.",
+          "type": "array",
+          "minItems": 2,
+          "items": { "$ref": "#/$defs/int32" }
+        },
+        "deck_cell": {
+          "description": "The tile cell the deck carries; its door bit is the live docked state, not content.",
+          "allOf": [
+            { "$ref": "#/$defs/cell" },
+            {
+              "not": {
+                "required": ["door"],
+                "properties": { "door": { "const": true } }
+              }
+            }
+          ]
+        }
+      }
+    }
+  }
+}

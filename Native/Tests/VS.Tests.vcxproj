@@ -411,6 +411,7 @@
     <ClCompile Include="src\RoomGeometryLayoutTests.cpp" />
     <ClCompile Include="src\RoomGeometryRecordTests.cpp" />
     <ClCompile Include="src\RoomLightingTests.cpp" />
+    <ClCompile Include="src\RoomNavigationCorpusTests.cpp" />
     <ClCompile Include="src\RoomNavigationRecordTests.cpp" />
     <ClCompile Include="src\RoomReferencesTests.cpp" />
     <ClCompile Include="src\RoomTriggerMarkerTests.cpp" />
