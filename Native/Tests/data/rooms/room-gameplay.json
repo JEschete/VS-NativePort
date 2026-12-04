@@ -1,0 +1,369 @@
+{
+  "doors": [
+    {
+      "tile": {
+        "x": 3,
+        "z": 4,
+        "layer": 1
+      },
+      "target": "room.map.map026",
+      "gate": {
+        "flag": 18,
+        "at_least": 1
+      },
+      "entry": {
+        "tile": {
+          "x": 5,
+          "z": 6
+        },
+        "surface": 2,
+        "facing_quadrant": 3,
+        "step": true,
+        "walks_in": false
+      },
+      "minimap_door": 1
+    }
+  ],
+  "environment": {
+    "sky": {
+      "zenith": "#102030",
+      "upper": "#000000",
+      "middle": "#000000",
+      "lower": "#000000",
+      "horizon": "#405060",
+      "rotation": [0, 1024, 0]
+    },
+    "freeze_effect": 2,
+    "workshop": 1,
+    "trap_level": 3,
+    "weather": {
+      "kind": "rain",
+      "area": {
+        "origin": [1, 2],
+        "end": [10, 12]
+      },
+      "intensity": {
+        "base": 4,
+        "limit": 8,
+        "interval": 2
+      },
+      "wind_direction": {
+        "base": 256,
+        "limit": 512,
+        "interval": 1
+      },
+      "wind_strength": {
+        "base": 1,
+        "limit": 3,
+        "interval": 3
+      }
+    },
+    "area_map_scene": 7,
+    "fall_to": "room.map.map011",
+    "flight_ceiling": 4
+  },
+  "minimap": [
+    {
+      "room": "room.map.map025",
+      "vertices": [
+        [0, -8, 0],
+        [64, -8, 0],
+        [0, -8, 64],
+        [64, -8, 64]
+      ],
+      "triangles": [
+        [0, 1, 2]
+      ],
+      "quads": [
+        [0, 1, 2, 3]
+      ],
+      "bright_lines": [
+        [0, 1]
+      ],
+      "dim_lines": [
+        [2, 3]
+      ],
+      "doors": [
+        {
+          "vertex": 1,
+          "links_to": 0,
+          "state": ["entered"],
+          "gate": 0
+        },
+        {
+          "vertex": 0,
+          "links_to": null,
+          "state": [],
+          "gate": 0
+        }
+      ]
+    }
+  ],
+  "tiled_background": {
+    "far_lba": 4660,
+    "far_bytes": 2048
+  },
+  "containers": [
+    {
+      "tile": {
+        "x": 7,
+        "z": 8,
+        "layer": 0
+      },
+      "facing": 2,
+      "lid_rotation": 1,
+      "lock": "key",
+      "required_item": 28,
+      "contents": {
+        "kind": "loot",
+        "flag": 5
+      }
+    }
+  ],
+  "sound_effects": [
+    {
+      "sample_bank": 200,
+      "entries": 1,
+      "programs": "04000000a0"
+    }
+  ],
+  "triggers": [
+    {
+      "on": ["player-tile"],
+      "run": {
+        "door_script": 1
+      },
+      "when": [
+        {
+          "condition": "player-tile",
+          "not": false,
+          "operands": [3, 4]
+        },
+        {
+          "condition": "player-state",
+          "not": true,
+          "operands": []
+        }
+      ]
+    },
+    {
+      "on": ["room-entry", "field-frame"],
+      "run": {
+        "event": 512
+      },
+      "when": [
+        {
+          "condition": "player-tile",
+          "not": false,
+          "operands": [3, 4]
+        },
+        {
+          "condition": "player-state",
+          "not": true,
+          "operands": []
+        }
+      ]
+    }
+  ],
+  "entry_script": {
+    "code": "01020300",
+    "dialog_strings": "41e7",
+    "frame_styles": "0100",
+    "vibrations": "0800"
+  },
+  "door_scripts": [
+    null,
+    {
+      "code": "05020300",
+      "dialog_strings": "41e7",
+      "frame_styles": "0100",
+      "vibrations": "0800"
+    }
+  ],
+  "placements": [
+    {
+      "kind": "enemy",
+      "template": "enemy.map.zone009.01",
+      "slot": 2,
+      "tile": {
+        "x": 10,
+        "z": 11
+      },
+      "surface": 1,
+      "facing_quadrant": 2,
+      "disposition": "neutral",
+      "retain_after_defeat": true,
+      "variant": 1,
+      "combat_pose": 0,
+      "spawn_if": {
+        "flag_0x82": {
+          "test": "at-least",
+          "value": 3
+        },
+        "stat": {
+          "test": "flag-equal",
+          "value": 2,
+          "flag": 33
+        },
+        "scene": "flag-1-set"
+      },
+      "ai": {
+        "group": 1,
+        "decision": 4,
+        "linked_group": 0,
+        "patrol_row": 0,
+        "wander": {
+          "radius": 2,
+          "x": 0,
+          "z": 0
+        },
+        "saved_flags": 0,
+        "special_mode": false,
+        "allow_fallback": true,
+        "patrol_rate": false
+      },
+      "drop": {
+        "item": "blade.battle-knife",
+        "count": 1
+      },
+      "second_drop": null,
+      "random_drop": {
+        "item": 28,
+        "rate": 50
+      }
+    },
+    {
+      "kind": "object",
+      "model": 258,
+      "material": "leather",
+      "visible_if": {
+        "flag": 48,
+        "min": 1,
+        "max": 2
+      },
+      "slot": null,
+      "tile": {
+        "x": 4,
+        "z": 5
+      },
+      "surface": 0,
+      "facing_quadrant": 1
+    }
+  ],
+  "loot": {
+    "weapon": {
+      "difficulty_flags": 7,
+      "blade": {
+        "item": "blade.battle-knife",
+        "sub_id": 0,
+        "weapon_model": 0,
+        "category": 0,
+        "max_dp": 100,
+        "max_pp": 0,
+        "dp": 100,
+        "pp": 0,
+        "strength": 0,
+        "intelligence": 0,
+        "agility": 0,
+        "cost": 0,
+        "damage_type": 0,
+        "cost_type": 0,
+        "recovery_delay": 0,
+        "range": 0,
+        "range_y": 0,
+        "range_z": 0,
+        "attack_shape": 0,
+        "attack_angle": 0,
+        "classes": [3, 0, 0, 0, 0, 0, 0, 0],
+        "affinities": [0, 0, 0, 0, 0, 0, 0, 0],
+        "material": "none",
+        "assembled_weapon": 0,
+        "index": 0
+      },
+      "grip": {
+        "item": "grip.short-hilt",
+        "sub_id": 0,
+        "category": 0,
+        "gem_slots": 1,
+        "strength": 0,
+        "intelligence": 0,
+        "agility": 0,
+        "types": [0, 0, 0, 0],
+        "assembled_weapon": 0,
+        "index": 0
+      },
+      "gems": [
+        {
+          "item": 192,
+          "sub_id": 0,
+          "gem_effects": 0,
+          "strength": 2,
+          "intelligence": 0,
+          "agility": 0,
+          "classes": [0, 0, 0, 0, 0, 0, 0, 0],
+          "affinities": [0, 0, 0, 0, 0, 0, 0, 0],
+          "set_item": 0,
+          "index": 0
+        }
+      ],
+      "name": "0b2437"
+    },
+    "blade": null,
+    "grip": null,
+    "shield": {
+      "difficulty_flags": 1,
+      "item": "shield.pelta-shield",
+      "sub_id": 0,
+      "weapon_model": 0,
+      "category": 0,
+      "max_dp": 50,
+      "max_pp": 0,
+      "dp": 0,
+      "pp": 0,
+      "gem_slots": 0,
+      "strength": 0,
+      "intelligence": 0,
+      "agility": 0,
+      "types": [0, 0, 0, 0],
+      "classes": [0, 0, 0, 0, 0, 0, 0, 0],
+      "affinities": [0, 0, 0, 0, 0, 0, 0, 0],
+      "material": "none",
+      "limb": 0,
+      "index": 0,
+      "gems": []
+    },
+    "armor": [
+      null,
+      {
+        "difficulty_flags": 2,
+        "item": "shield.pelta-shield",
+        "sub_id": 0,
+        "weapon_model": 0,
+        "category": 0,
+        "max_dp": 50,
+        "max_pp": 0,
+        "dp": 0,
+        "pp": 0,
+        "gem_slots": 0,
+        "strength": 0,
+        "intelligence": 0,
+        "agility": 0,
+        "types": [0, 0, 0, 0],
+        "classes": [0, 0, 0, 0, 0, 0, 0, 0],
+        "affinities": [0, 0, 0, 0, 0, 0, 0, 0],
+        "material": "none",
+        "limb": 0,
+        "index": 0
+      }
+    ],
+    "accessory": null,
+    "gem": null,
+    "items": [
+      {
+        "item": 28,
+        "difficulty_flags": 7,
+        "count": 2
+      }
+    ]
+  }
+}

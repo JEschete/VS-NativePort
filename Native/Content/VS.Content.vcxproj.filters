@@ -183,7 +183,34 @@
     <ClCompile Include="src\RoomGameplay.cpp">
       <Filter>src</Filter>
     </ClCompile>
+    <ClCompile Include="src\RoomGameplayEvents.cpp">
+      <Filter>src</Filter>
+    </ClCompile>
+    <ClCompile Include="src\RoomGameplayEventsJson.cpp">
+      <Filter>src</Filter>
+    </ClCompile>
     <ClCompile Include="src\RoomGameplayJson.cpp">
+      <Filter>src</Filter>
+    </ClCompile>
+    <ClCompile Include="src\RoomGameplayJsonReader.cpp">
+      <Filter>src</Filter>
+    </ClCompile>
+    <ClCompile Include="src\RoomGameplayLoot.cpp">
+      <Filter>src</Filter>
+    </ClCompile>
+    <ClCompile Include="src\RoomGameplayMinimap.cpp">
+      <Filter>src</Filter>
+    </ClCompile>
+    <ClCompile Include="src\RoomGameplayPlacements.cpp">
+      <Filter>src</Filter>
+    </ClCompile>
+    <ClCompile Include="src\RoomGameplayPlacementsJson.cpp">
+      <Filter>src</Filter>
+    </ClCompile>
+    <ClCompile Include="src\RoomGameplayRecords.cpp">
+      <Filter>src</Filter>
+    </ClCompile>
+    <ClCompile Include="src\RoomGameplayValidate.cpp">
       <Filter>src</Filter>
     </ClCompile>
     <ClCompile Include="src\RoomGeometry.cpp">
@@ -460,6 +487,12 @@
       <Filter>include\Content</Filter>
     </ClInclude>
     <ClInclude Include="include\Content\RoomGameplay.hpp">
+      <Filter>include\Content</Filter>
+    </ClInclude>
+    <ClInclude Include="include\Content\RoomGameplayFormat.hpp">
+      <Filter>include\Content</Filter>
+    </ClInclude>
+    <ClInclude Include="include\Content\RoomGameplayJsonFormat.hpp">
       <Filter>include\Content</Filter>
     </ClInclude>
     <ClInclude Include="include\Content\RoomGeometry.hpp">

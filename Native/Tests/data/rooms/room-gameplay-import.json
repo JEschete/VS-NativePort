@@ -1,0 +1,18 @@
+{
+  "sections": [
+    {
+      "section": "doors",
+      "bytes": 12,
+      "patches": [
+        [9, 90]
+      ]
+    },
+    {
+      "section": "environment",
+      "bytes": 88,
+      "patches": [
+        [36, 1]
+      ]
+    }
+  ]
+}

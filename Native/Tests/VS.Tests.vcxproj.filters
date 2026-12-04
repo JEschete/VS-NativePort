@@ -1125,6 +1125,12 @@
     <ClCompile Include="src\RoomEffectsTests.cpp">
       <Filter>src</Filter>
     </ClCompile>
+    <ClCompile Include="src\RoomGameplayExtractTests.cpp">
+      <Filter>src</Filter>
+    </ClCompile>
+    <ClCompile Include="src\RoomGameplayReaderTests.cpp">
+      <Filter>src</Filter>
+    </ClCompile>
     <ClCompile Include="src\RoomGameplayRecordTests.cpp">
       <Filter>src</Filter>
     </ClCompile>

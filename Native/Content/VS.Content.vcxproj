@@ -105,7 +105,16 @@
     <ClCompile Include="src\RoomEffects.cpp" />
     <ClCompile Include="src\RoomEffectsJson.cpp" />
     <ClCompile Include="src\RoomGameplay.cpp" />
+    <ClCompile Include="src\RoomGameplayEvents.cpp" />
+    <ClCompile Include="src\RoomGameplayEventsJson.cpp" />
     <ClCompile Include="src\RoomGameplayJson.cpp" />
+    <ClCompile Include="src\RoomGameplayJsonReader.cpp" />
+    <ClCompile Include="src\RoomGameplayLoot.cpp" />
+    <ClCompile Include="src\RoomGameplayMinimap.cpp" />
+    <ClCompile Include="src\RoomGameplayPlacements.cpp" />
+    <ClCompile Include="src\RoomGameplayPlacementsJson.cpp" />
+    <ClCompile Include="src\RoomGameplayRecords.cpp" />
+    <ClCompile Include="src\RoomGameplayValidate.cpp" />
     <ClCompile Include="src\RoomGeometry.cpp" />
     <ClCompile Include="src\RoomGeometryGltf.cpp" />
     <ClCompile Include="src\RoomGeometryLayout.cpp" />
@@ -205,6 +214,8 @@
     <ClInclude Include="include\Content\ResultImages.hpp" />
     <ClInclude Include="include\Content\RoomEffects.hpp" />
     <ClInclude Include="include\Content\RoomGameplay.hpp" />
+    <ClInclude Include="include\Content\RoomGameplayFormat.hpp" />
+    <ClInclude Include="include\Content\RoomGameplayJsonFormat.hpp" />
     <ClInclude Include="include\Content\RoomGeometry.hpp" />
     <ClInclude Include="include\Content\RoomGeometryLayout.hpp" />
     <ClInclude Include="include\Content\RoomNavigation.hpp" />

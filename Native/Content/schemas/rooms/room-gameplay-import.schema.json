@@ -1,0 +1,36 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://vs-nativeport/schemas/rooms/room-gameplay-import.schema.json",
+  "title": "Room gameplay import provenance",
+  "description": "The \"gameplay\" member of a vs.room-import document (Content/RoomGameplay.hpp RoomGameplayImport). It rebuilds the original section bytes from the canonical encoding: each listed section keeps its original length and XOR patches for the bytes the canonical encoder writes differently (reserved bytes, unconsumed residue, alternate codes). Sections the canonical encoder already rebuilds exactly are omitted. Provenance only, never an authoring quantity.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["sections"],
+  "properties": {
+    "sections": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["section", "bytes", "patches"],
+        "properties": {
+          "section": {"enum": ["doors", "environment", "minimap_scene", "tiled_background", "containers", "sound_data", "triggers", "entry_script", "door_scripts", "placements", "loot"], "description": "The MPD section. Sections are listed in this enum's order, each at most once (checked by the native reader)."},
+          "bytes": {"type": "integer", "minimum": 0, "maximum": 4294967295, "description": "The original section length in bytes; at least the canonical encoding's length, which is zero-padded to it before patching."},
+          "patches": {
+            "type": "array",
+            "description": "[offset, bits] pairs: the byte at offset is XORed with bits. Every offset lies below bytes (checked by the native reader).",
+            "items": {
+              "type": "array",
+              "minItems": 2,
+              "maxItems": 2,
+              "prefixItems": [
+                {"type": "integer", "minimum": 0, "maximum": 4294967295},
+                {"type": "integer", "minimum": 0, "maximum": 255}
+              ]
+            }
+          }
+        }
+      }
+    }
+  }
+}

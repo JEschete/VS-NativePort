@@ -1,3 +1,452 @@
-#include <catch2/catch_test_macros.hpp>
+#include <cstddef>
+#include <cstdint>
+#include <filesystem>
+#include <format>
+#include <optional>
+#include <span>
+#include <string>
+#include <string_view>
+#include <vector>
 
+#include <catch2/catch_test_macros.hpp>
+#include <catch2/matchers/catch_matchers_string.hpp>
+
+#include "Content/JsonText.hpp"
+#include "Content/MpdFile.hpp"
 #include "Content/RoomGameplay.hpp"
+#include "Content/RoomReferences.hpp"
+#include "TestSupport/ModelFixtures.hpp"
+
+// The room gameplay records on synthetic rooms (#198): the canonical
+// encoding, the import, the JSON form and its fixtures, and the refusals.
+namespace {
+
+namespace fs = std::filesystem;
+namespace content = VS::Content;
+using Catch::Matchers::ContainsSubstring;
+using VS::test_support::ErrorOf;
+using VS::test_support::ReadModel;
+using VS::test_support::Required;
+
+constexpr std::uint32_t kZone = 9;
+constexpr std::uint32_t kRoomSlot = 16;
+constexpr std::uint32_t kKeyItem = 0x1C;
+constexpr std::uint32_t kEventFile = 0x200;
+constexpr std::uint32_t kDoorBytes = 12;
+// MpdDoorRecord reserved09 and MpdEnvironment reserved24.
+constexpr std::uint32_t kReservedDoorByte = 9;
+constexpr std::uint32_t kReservedEnvironmentByte = 0x24;
+
+std::vector<std::byte> Bytes(std::initializer_list<int> values) {
+  std::vector<std::byte> bytes;
+  for (const int value : values) bytes.push_back(static_cast<std::byte>(value));
+  return bytes;
+}
+
+content::RoomDoor SampleDoor() {
+  content::RoomDoor door;
+  door.tile_x = 3;
+  door.tile_z = 4;
+  door.floor_layer = 1;
+  door.target = {.zone = kZone, .slot = kRoomSlot + 1};
+  door.required_flag = 0x12;
+  door.required_flag_value = 1;
+  door.entry_tile_x = 5;
+  door.entry_tile_z = 6;
+  door.entry_surface = 2;
+  door.entry_facing = 3;
+  door.entry_step = true;
+  door.minimap_door = 1;
+  return door;
+}
+
+content::RoomEnvironment SampleEnvironment() {
+  content::RoomEnvironment environment;
+  environment.sky.at(0) = {.red = 0x10, .green = 0x20, .blue = 0x30};
+  environment.sky.at(4) = {.red = 0x40, .green = 0x50, .blue = 0x60};
+  environment.sky_rotation = {0, 0x400, 0};
+  environment.freeze_effect = 2;
+  environment.workshop = 1;
+  environment.trap_level = 3;
+  environment.weather = content::RoomWeatherKind::kRain;
+  environment.wind_direction = {.base = 0x100, .limit = 0x200, .interval = 1};
+  environment.intensity = {.base = 4, .limit = 8, .interval = 2};
+  environment.wind_strength = {.base = 1, .limit = 3, .interval = 3};
+  environment.weather_area = {
+      .origin_x = 1, .origin_z = 2, .end_x = 10, .end_z = 12};
+  environment.area_map_scene = 7;
+  environment.fall_to = content::RoomSlotRef{.zone = kZone, .slot = 2};
+  environment.flight_ceiling = 4;
+  return environment;
+}
+
+content::RoomMinimapRoom SampleMinimap() {
+  content::RoomMinimapRoom room;
+  room.zone = kZone;
+  room.slot = static_cast<std::int32_t>(kRoomSlot);
+  room.vertices = {{.x = 0, .y = -8, .z = 0},
+                   {.x = 64, .y = -8, .z = 0},
+                   {.x = 0, .y = -8, .z = 64},
+                   {.x = 64, .y = -8, .z = 64}};
+  room.triangles = {{0, 1, 2}};
+  room.quads = {{0, 1, 2, 3}};
+  room.bright_lines = {{0, 1}};
+  room.dim_lines = {{2, 3}};
+  content::RoomMinimapDoor door;
+  door.vertex = 1;
+  door.links_to = 0;
+  door.state = content::kMinimapDoorEntered;
+  room.doors = {door, content::RoomMinimapDoor{}};
+  return room;
+}
+
+content::RoomContainer SampleContainer() {
+  content::RoomContainer container;
+  container.tile_x = 7;
+  container.tile_z = 8;
+  container.lid_rotation = 1;
+  container.lock = content::RoomContainerLock::kKey;
+  container.required_item = kKeyItem;
+  container.opened_flag = 5;
+  container.facing = 2;
+  return container;
+}
+
+content::RoomTrigger SampleTrigger(content::RoomTriggerRun run,
+                                   std::uint32_t target) {
+  content::RoomTrigger trigger;
+  trigger.requests = run == content::RoomTriggerRun::kDoorScript
+                         ? content::kTriggerOnPlayerTile
+                         : content::kTriggerOnRoomEntry |
+                               content::kTriggerOnFieldFrame;
+  trigger.run = run;
+  trigger.target = target;
+  // Type 1 (player tile) takes two operands, type 9 (player state) none.
+  trigger.conditions.push_back({.type = 1, .negated = false,
+                                .operands = {3, 4}});
+  trigger.conditions.push_back({.type = 9, .negated = true, .operands = {}});
+  return trigger;
+}
+
+content::RoomEventScript SampleScript(int first) {
+  content::RoomEventScript script;
+  script.code = Bytes({first, 0x02, 0x03, 0x00});
+  script.dialog_strings = Bytes({0x41, 0xE7});
+  script.frame_styles = Bytes({0x01, 0x00});
+  script.vibrations = Bytes({0x08, 0x00});
+  return script;
+}
+
+content::RoomEnemyPlacement SampleEnemy() {
+  content::RoomEnemyPlacement enemy;
+  enemy.enemy = 1;
+  enemy.slot = content::kRoomFirstEnemySlot;
+  enemy.flag_test = content::RoomFlagTest::kAtLeast;
+  enemy.flag_value = 3;
+  enemy.stat_test = content::RoomStatTest::kFlagEqual;
+  enemy.stat_value = 2;
+  enemy.stat_flag = 0x21;
+  enemy.scene_test = content::RoomSceneTest::kFlag1Set;
+  enemy.tile_x = 10;
+  enemy.tile_z = 11;
+  enemy.surface = 1;
+  enemy.facing_quadrant = 2;
+  enemy.ai.group = 1;
+  enemy.ai.decision = 4;
+  enemy.ai.wander_radius = 2;
+  enemy.ai.allow_fallback = true;
+  enemy.drop = content::RoomItemDrop{.item = 1, .amount = 1};
+  enemy.random_drop = content::RoomItemDrop{.item = kKeyItem, .amount = 50};
+  enemy.disposition = content::RoomDisposition::kNeutral;
+  enemy.retain_after_defeat = true;
+  enemy.variant = 1;
+  return enemy;
+}
+
+content::RoomObjectPlacement SampleObject() {
+  content::RoomObjectPlacement object;
+  object.flag = 0x30;
+  object.flag_min = 1;
+  object.flag_max = 2;
+  object.tile_x = 4;
+  object.tile_z = 5;
+  object.facing_quadrant = 1;
+  object.model = 0x102;
+  object.material = 2;
+  return object;
+}
+
+content::RoomLoot SampleLoot() {
+  content::RoomLoot loot;
+  content::RoomLootWeapon weapon;
+  weapon.difficulty_flags = 7;
+  weapon.blade.item = 1;
+  weapon.blade.max_dp = 100;
+  weapon.blade.dp = 100;
+  weapon.blade.classes.at(0) = 3;
+  weapon.grip.item = 96;
+  weapon.grip.gem_slots = 1;
+  content::RoomLootGem gem;
+  gem.item = 0xC0;
+  gem.strength = 2;
+  weapon.gems = {gem};
+  weapon.name = {0x0B, 0x24, 0x37};
+  loot.weapon = weapon;
+  content::RoomLootArmor shield;
+  shield.item = 128;
+  shield.max_dp = 50;
+  loot.shield = content::RoomLootShield{
+      .difficulty_flags = 1, .shield = shield, .gems = {}};
+  loot.armor = {std::nullopt,
+                content::RoomLootPart<content::RoomLootArmor>{
+                    .difficulty_flags = 2, .record = shield}};
+  loot.items = {content::RoomLootItem{
+      .item = kKeyItem, .difficulty_flags = 7, .count = 2}};
+  return loot;
+}
+
+content::RoomGameplay SampleGameplay() {
+  content::RoomGameplay records;
+  records.doors = {SampleDoor()};
+  records.environment = SampleEnvironment();
+  records.minimap = {SampleMinimap()};
+  records.tiled_background =
+      content::RoomTiledBackground{.far_lba = 0x1234, .far_bytes = 0x800};
+  records.containers = {SampleContainer()};
+  records.sound_effects = {content::RoomSoundEffect{
+      .sample_bank = 200, .entries = 1, .programs = Bytes({4, 0, 0, 0, 0xA0})}};
+  records.triggers = {
+      SampleTrigger(content::RoomTriggerRun::kDoorScript, 1),
+      SampleTrigger(content::RoomTriggerRun::kEventFile, kEventFile)};
+  records.entry_script = SampleScript(1);
+  records.door_scripts = {std::nullopt, SampleScript(5)};
+  records.placements = {SampleEnemy(), SampleObject()};
+  records.loot = SampleLoot();
+  return records;
+}
+
+content::RoomReferences SampleReferences() {
+  content::RoomReferences references;
+  const auto room = [&](std::uint32_t slot, const std::string& id) {
+    REQUIRE(references.Add("zone-room", (std::int64_t{kZone} << 16) | slot, id)
+                .has_value());
+  };
+  room(2, "room.map.map011");
+  room(kRoomSlot, "room.map.map025");
+  room(kRoomSlot + 1, "room.map.map026");
+  REQUIRE(references.Add("item", 1, "blade.battle-knife").has_value());
+  REQUIRE(references.Add("item", 96, "grip.short-hilt").has_value());
+  REQUIRE(references.Add("item", 128, "shield.pelta-shield").has_value());
+  REQUIRE(references.Add("enemy", 1, "enemy.map.zone009.01").has_value());
+  return references;
+}
+
+content::MpdFile Encoded(const content::RoomGameplay& records,
+                         const content::RoomGameplayImport* import) {
+  content::MpdFile file;
+  INFO(ErrorOf(content::EncodeRoomGameplay(records, import, file)));
+  REQUIRE(content::EncodeRoomGameplay(records, import, file).has_value());
+  return file;
+}
+
+std::string EncodeError(const content::RoomGameplay& records) {
+  content::MpdFile file;
+  const auto encoded = content::EncodeRoomGameplay(records, nullptr, file);
+  REQUIRE_FALSE(encoded.has_value());
+  return encoded.error();
+}
+
+std::string DecodeError(const content::MpdFile& file) {
+  const auto decoded = content::DecodeRoomGameplay(file);
+  REQUIRE_FALSE(decoded.has_value());
+  return decoded.error();
+}
+
+fs::path FixturePath(std::string_view name) {
+  const std::string fixture = std::format("Native/Tests/data/rooms/{}", name);
+  auto directory = fs::current_path();
+  while (!fs::exists(directory / fixture) &&
+         directory != directory.parent_path()) {
+    directory = directory.parent_path();
+  }
+  return directory / fixture;
+}
+
+content::JsonDocument Fixture(std::string_view name) {
+  const fs::path path = FixturePath(name);
+  const auto json = content::ParseJsonText(ReadModel(path), name);
+  INFO(ErrorOf(json));
+  REQUIRE(json.has_value());
+  return *json;
+}
+
+content::JsonDocument Reparsed(const content::JsonDocument& json) {
+  const std::string text = content::FormatJsonText(json);
+  return Required(
+      content::ParseJsonText(std::as_bytes(std::span(text)), "text"));
+}
+
+}  // namespace
+
+TEST_CASE("Gameplay records encode canonically and decode back",
+          "[content-tables][mpd][room-play]") {
+  const content::RoomGameplay records = SampleGameplay();
+  REQUIRE(content::ValidateRoomGameplay(records).has_value());
+  const content::MpdFile file = Encoded(records, nullptr);
+  REQUIRE(file.room.has_value());
+  CHECK(content::MpdSection(file, content::MpdRoomSection::kDoors).size() ==
+        kDoorBytes);
+  const auto decoded = Required(content::DecodeRoomGameplay(file));
+  CHECK(decoded.records == records);
+  CHECK(decoded.import.sections.empty());
+}
+
+TEST_CASE("A placeholder room holds only the file-level gameplay sections",
+          "[content-tables][mpd][room-play]") {
+  content::RoomGameplay records;
+  records.triggers = {
+      SampleTrigger(content::RoomTriggerRun::kEventFile, kEventFile)};
+  records.placements = {SampleObject()};
+  const content::MpdFile file = Encoded(records, nullptr);
+  CHECK_FALSE(file.room.has_value());
+  CHECK(Required(content::DecodeRoomGameplay(file)).records == records);
+  // Every MPD holds the 16-entry trigger table, even with no triggers.
+  const content::MpdFile empty = Encoded(content::RoomGameplay{}, nullptr);
+  CHECK_FALSE(empty.triggers.empty());
+  CHECK(Required(content::DecodeRoomGameplay(empty)).records ==
+        content::RoomGameplay{});
+  CHECK(DecodeError(content::MpdFile{}) ==
+        "triggers: the record offsets run past the section");
+}
+
+TEST_CASE("The gameplay import rebuilds residue bytes exactly",
+          "[content-tables][mpd][room-play]") {
+  content::MpdFile file = Encoded(SampleGameplay(), nullptr);
+  // A reserved door byte and a reserved environment word: values no reader
+  // takes.
+  file.room->at(static_cast<std::size_t>(content::MpdRoomSection::kDoors))
+      .at(kReservedDoorByte) = std::byte{0x5A};
+  file.room->at(static_cast<std::size_t>(
+      content::MpdRoomSection::kEnvironment)).at(kReservedEnvironmentByte) =
+      std::byte{1};
+  const auto decoded = Required(content::DecodeRoomGameplay(file));
+  CHECK(decoded.records == SampleGameplay());
+  REQUIRE(decoded.import.sections.size() == 2);
+  CHECK(decoded.import.sections.at(0).section ==
+        content::RoomGameplaySection::kDoors);
+  CHECK(decoded.import.sections.at(0).patches ==
+        std::vector<content::RoomGameplayPatch>{
+            {.offset = kReservedDoorByte, .bits = 0x5A}});
+  CHECK(decoded.import.sections.at(1).section ==
+        content::RoomGameplaySection::kEnvironment);
+  const content::MpdFile rebuilt = Encoded(decoded.records, &decoded.import);
+  CHECK(content::EncodeMpdFile(rebuilt) == content::EncodeMpdFile(file));
+
+  CHECK(content::RoomGameplayImportJson(decoded.import) ==
+        Fixture("room-gameplay-import.json"));
+  CHECK(Required(content::RoomGameplayImportOf(
+            Reparsed(Fixture("room-gameplay-import.json")), "import")) ==
+        decoded.import);
+}
+
+TEST_CASE("The gameplay JSON form matches its fixture and reads back",
+          "[content-tables][mpd][room-play]") {
+  const content::RoomReferences references = SampleReferences();
+  const auto json =
+      Required(content::RoomGameplayJson(SampleGameplay(), references));
+  CHECK(json == Fixture("room-gameplay.json"));
+  CHECK(Required(content::RoomGameplayOf(Reparsed(json), references,
+                                         "gameplay")) == SampleGameplay());
+  // Names without a catalog entry stay their legacy numbers.
+  CHECK(json.at("loot").at("items").at(0).at("item") == kKeyItem);
+}
+
+TEST_CASE("The gameplay JSON reader names the member at fault",
+          "[content-tables][mpd][room-play]") {
+  using content::JsonDocument;
+  struct Edit {
+    std::string_view pointer;
+    JsonDocument value;
+    std::string_view error;
+  };
+  const std::vector<Edit> edits{
+      {"/doors/0/extra", 1, "gameplay.doors[0] has an unknown member 'extra'"},
+      {"/doors/0/target", "room.map.map999", "gameplay.doors[0].target"},
+      {"/environment/sky/zenith", "red",
+       "gameplay.environment.sky.zenith must be a colour #rrggbb"},
+      {"/environment/weather/kind", "hail",
+       "gameplay.environment.weather.kind must be one of"},
+      {"/environment/workshop", 7, "environment: workshop 7 is not 0 to 6"},
+      {"/containers/0/required_item", 0,
+       "containers record 0: key and sigil locks, and only they, name a "
+       "required item"},
+      {"/triggers/0/run/door_script", 0,
+       "triggers record 0: door event selects empty door script 0"},
+      {"/triggers/0/when/0/operands", JsonDocument::parse("[3]"),
+       "triggers record 0: condition 0 type 1 takes 2 operands, not 1"},
+      {"/entry_script/code", "0G", "must be lowercase hex byte pairs"},
+      {"/placements/0/disposition", "angry",
+       "gameplay.placements[0].disposition must be one of"},
+      {"/placements/0/slot", 1,
+       "placements record 0: actor slot 1 is not 0 or 2 to 9"},
+  };
+  const content::RoomReferences references = SampleReferences();
+  const JsonDocument json =
+      Required(content::RoomGameplayJson(SampleGameplay(), references));
+  for (const Edit& edit : edits) {
+    CAPTURE(edit.pointer);
+    JsonDocument edited = json;
+    edited[JsonDocument::json_pointer(std::string(edit.pointer))] = edit.value;
+    const auto read = content::RoomGameplayOf(edited, references, "gameplay");
+    REQUIRE_FALSE(read.has_value());
+    CHECK_THAT(read.error(), ContainsSubstring(std::string(edit.error)));
+  }
+}
+
+TEST_CASE("Gameplay records past the MPD fields validate but do not encode",
+          "[content-tables][mpd][room-play]") {
+  const content::RoomReferences references = SampleReferences();
+  content::RoomGameplay records = SampleGameplay();
+  records.doors.at(0).tile_x = 40;
+  records.triggers.resize(17, records.triggers.at(1));
+  REQUIRE(content::ValidateRoomGameplay(records).has_value());
+  const auto json = Required(content::RoomGameplayJson(records, references));
+  CHECK(Required(content::RoomGameplayOf(Reparsed(json), references,
+                                         "gameplay")) == records);
+  CHECK(EncodeError(records) ==
+        "doors record 0: tile x 40 does not fit the MPD field (0 to 31)");
+  records.doors.at(0).tile_x = 3;
+  CHECK(EncodeError(records) ==
+        "triggers: 17 records do not fit the 16-entry table");
+}
+
+TEST_CASE("Gameplay decoding and import refusals name the section",
+          "[content-tables][mpd][room-play]") {
+  content::MpdFile file = Encoded(SampleGameplay(), nullptr);
+  auto& doors = file.room->at(
+      static_cast<std::size_t>(content::MpdRoomSection::kDoors));
+  doors.pop_back();
+  CHECK(DecodeError(file) == "doors: 11 bytes are not whole 12-byte records");
+
+  content::RoomGameplayImport import;
+  const content::RoomGameplaySectionImport same{
+      .section = content::RoomGameplaySection::kDoors,
+      .bytes = kDoorBytes,
+      .patches = {}};
+  import.sections = {same, same};
+  content::MpdFile out;
+  CHECK(ErrorOf(content::EncodeRoomGameplay(SampleGameplay(), &import, out)) ==
+        "import section 1 is out of order or repeated");
+  import.sections = {{.section = content::RoomGameplaySection::kDoors,
+                      .bytes = kDoorBytes,
+                      .patches = {{.offset = kDoorBytes, .bits = 1}}}};
+  CHECK(ErrorOf(content::EncodeRoomGameplay(SampleGameplay(), &import, out)) ==
+        "doors: an import patch at 12 is past its 12 bytes");
+
+  content::RoomGameplay records = SampleGameplay();
+  records.containers.at(0).required_item = 0;
+  CHECK(ErrorOf(content::ValidateRoomGameplay(records)) ==
+        "containers record 0: key and sigil locks, and only they, name a "
+        "required item");
+}
+

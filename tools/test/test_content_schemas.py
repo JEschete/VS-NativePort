@@ -644,5 +644,141 @@ class RoomNavigationImportSchemaTests(SchemaChecks, unittest.TestCase):
         }
 
 
+class RoomGameplaySchemaTests(SchemaChecks, unittest.TestCase):
+    """The room "gameplay" member (Content/RoomGameplay.hpp)."""
+
+    schema_file = "rooms/room-gameplay.schema.json"
+    fixture_directory = "rooms"
+    fixture = "room-gameplay.json"
+
+    def test_the_schema_names_the_native_version(self) -> None:
+        pass
+
+    def edits(self) -> dict:
+        def door(d: dict) -> dict:
+            return d["doors"][0]
+
+        def container(d: dict) -> dict:
+            return d["containers"][0]
+
+        def condition(d: dict) -> dict:
+            return d["triggers"][0]["when"][0]
+
+        def enemy(d: dict) -> dict:
+            return d["placements"][0]
+
+        return {
+            "an unknown member": lambda d: d.update(extra=1),
+            "no loot member": lambda d: d.pop("loot"),
+            "a door without a gate member": lambda d: door(d).pop("gate"),
+            "a negative door tile": lambda d: door(d)["tile"].update(x=-1),
+            "an uppercase colour": lambda d: d["environment"]["sky"].update(
+                zenith="#ABCDEF"
+            ),
+            "two sky angles": lambda d: d["environment"]["sky"].update(
+                rotation=[0, 0]
+            ),
+            "workshop 7": lambda d: d["environment"].update(workshop=7),
+            "an unknown weather": lambda d: d["environment"]["weather"].update(
+                kind="hail"
+            ),
+            "drift interval 4": lambda d: d["environment"]["weather"][
+                "intensity"
+            ].update(interval=4),
+            "a two-corner triangle": lambda d: d["minimap"][0][
+                "triangles"
+            ].append([0, 1]),
+            "an unknown door state": lambda d: d["minimap"][0]["doors"][0][
+                "state"
+            ].append("open"),
+            "a keyed chest without its item": lambda d: container(d).update(
+                required_item=None
+            ),
+            "an unlocked chest naming an item": lambda d: container(d).update(
+                lock="none"
+            ),
+            "a loot chest on a storage flag": lambda d: container(d)[
+                "contents"
+            ].update(flag=64),
+            "odd hex programs": lambda d: d["sound_effects"][0].update(
+                programs="040"
+            ),
+            "a trigger on nothing": lambda d: d["triggers"][0].update(on=[]),
+            "an unknown request": lambda d: d["triggers"][0].update(
+                on=["door-open"]
+            ),
+            "a run with both targets": lambda d: d["triggers"][0]["run"].update(
+                event=1
+            ),
+            "an unknown condition": lambda d: condition(d).update(
+                condition="weather"
+            ),
+            "a player tile with one operand": lambda d: condition(d).update(
+                operands=[3]
+            ),
+            "an operand past a byte": lambda d: condition(d).update(
+                operands=[3, 256]
+            ),
+            "uppercase script code": lambda d: d["entry_script"].update(
+                code="0A"
+            ),
+            "actor slot 1": lambda d: enemy(d).update(slot=1),
+            "decision 9": lambda d: enemy(d)["ai"].update(decision=9),
+            "an unknown disposition": lambda d: enemy(d).update(
+                disposition="angry"
+            ),
+            "an unknown scene test": lambda d: enemy(d)["spawn_if"].update(
+                scene="flag-3-set"
+            ),
+            "a drop with a rate": lambda d: enemy(d)["drop"].update(rate=1),
+            "an object with a numbered material": lambda d: d["placements"][
+                1
+            ].update(material=3),
+            "an unknown placement kind": lambda d: d["placements"][1].update(
+                kind="npc"
+            ),
+            "seven blade classes": lambda d: d["loot"]["weapon"]["blade"][
+                "classes"
+            ].pop(),
+            "a weapon blade with difficulty flags": lambda d: d["loot"][
+                "weapon"
+            ]["blade"].update(difficulty_flags=1),
+            "a gem with an unknown member": lambda d: d["loot"]["weapon"][
+                "gems"
+            ][0].update(extra=0),
+            "armor without its difficulty flags": lambda d: d["loot"]["armor"][
+                1
+            ].pop("difficulty_flags"),
+            "a shield without gems": lambda d: d["loot"]["shield"].pop("gems"),
+            "an unknown loot material": lambda d: d["loot"]["shield"].update(
+                material="mithril"
+            ),
+        }
+
+
+class RoomGameplayImportSchemaTests(SchemaChecks, unittest.TestCase):
+    """The room import "gameplay" member (Content/RoomGameplay.hpp)."""
+
+    schema_file = "rooms/room-gameplay-import.schema.json"
+    fixture_directory = "rooms"
+    fixture = "room-gameplay-import.json"
+
+    def test_the_schema_names_the_native_version(self) -> None:
+        pass
+
+    def edits(self) -> dict:
+        def section(d: dict) -> dict:
+            return d["sections"][0]
+
+        return {
+            "an unknown member": lambda d: d.update(extra=1),
+            "an unknown section": lambda d: section(d).update(section="room_code"),
+            "negative bytes": lambda d: section(d).update(bytes=-1),
+            "a patch of three": lambda d: section(d)["patches"][0].append(0),
+            "bits past a byte": lambda d: section(d).update(patches=[[9, 256]]),
+            "no patches": lambda d: section(d).pop("patches"),
+        }
+
+
 if __name__ == "__main__":
     unittest.main()
