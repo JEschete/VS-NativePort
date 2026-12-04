@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <expected>
 #include <format>
+#include <optional>
 #include <span>
 #include <string>
 #include <utility>
@@ -25,6 +26,22 @@ using mpd::U32;
 
 [[nodiscard]] std::size_t FirstBlockOffset(std::size_t groups) {
   return kWordBytes + (groups * kRoomGeometryGroupBytes);
+}
+
+// The index of the `kind` polygon `from` bytes into its kind's records;
+// nothing when `from` falls inside one.
+[[nodiscard]] std::optional<std::uint32_t> PolygonIndex(RoomPolygonKind kind,
+                                                        std::size_t from) {
+  if (kind == RoomPolygonKind::kQuad) {
+    if (from % kRoomQuadBytes != 0) {
+      return std::nullopt;
+    }
+    return static_cast<std::uint32_t>(from / kRoomQuadBytes);
+  }
+  if (from % kRoomTriangleBytes != 0) {
+    return std::nullopt;
+  }
+  return static_cast<std::uint32_t>(from / kRoomTriangleBytes);
 }
 
 // Reads group `group`'s block at `expected`, the only offset the canonical
@@ -166,17 +183,14 @@ std::expected<RoomPolygonRef, std::string> RoomPolygonAt(
     if (offset < triangles || offset >= block) {
       continue;
     }
-    const bool is_quad = offset >= quads;
-    const std::size_t from = offset - (is_quad ? quads : triangles);
-    const std::size_t stride = is_quad ? kRoomQuadBytes : kRoomTriangleBytes;
-    if (from % stride != 0) {
+    const RoomPolygonKind kind =
+        offset >= quads ? RoomPolygonKind::kQuad : RoomPolygonKind::kTriangle;
+    const auto index = PolygonIndex(
+        kind, offset - (kind == RoomPolygonKind::kQuad ? quads : triangles));
+    if (!index) {
       break;
     }
-    return RoomPolygonRef{
-        .group = group,
-        .kind = is_quad ? RoomPolygonKind::kQuad : RoomPolygonKind::kTriangle,
-        .index = static_cast<std::uint32_t>(from / stride),
-    };
+    return RoomPolygonRef{.group = group, .kind = kind, .index = *index};
   }
   return std::unexpected(std::format(
       "geometry offset {:#x} is not the start of a polygon", offset));
