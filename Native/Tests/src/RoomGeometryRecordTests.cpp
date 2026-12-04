@@ -652,7 +652,6 @@ constexpr std::size_t kCorpusBoundPolygons = 483198;
 // MAP073's polygons on page 11 (VRAM x 704), which ZONE023 has no texture
 // for (issue #198 blocker B2).
 constexpr std::size_t kCorpusUncoveredPolygons = 228;
-constexpr std::size_t kCorpusMaterials = 7255;
 
 struct CorpusCounts {
   std::size_t rooms = 0;
@@ -665,7 +664,6 @@ struct CorpusCounts {
   std::size_t bound = 0;
   std::size_t uncovered = 0;
   std::set<std::string> uncovered_rooms;
-  std::size_t materials = 0;
   std::size_t native_mismatches = 0;
 };
 
@@ -699,17 +697,6 @@ std::vector<content::RoomZoneTexture> ZoneTextures(const fs::path& rooms,
       ReadModel(rooms / std::format("ZONE{:03}.ZND", zone));
   const content::ZndFile file = Required(content::DecodeZndFile(bytes));
   return Required(content::RoomZoneTexturesOf(file));
-}
-
-content::RoomReferences ZoneReferences(
-    std::span<const content::RoomZoneTexture> textures, int zone) {
-  content::RoomReferences references;
-  for (const content::RoomZoneTexture& texture : textures) {
-    Required(references.Add(
-        "image", texture.index,
-        std::format("image.map.zone{:03}.{:02}", zone, texture.index)));
-  }
-  return references;
 }
 
 // Whether the native room drawer reads the group record and the first three
@@ -805,10 +792,12 @@ void CheckRebuilds(const VS::test_support::ExtractedRoom& room,
         decoded.import);
 }
 
-void CheckBindsAndConverts(const VS::test_support::ExtractedRoom& room,
-                           const content::RoomGeometry& geometry,
-                           std::span<const content::RoomZoneTexture> textures,
-                           int zone, CorpusCounts& counts) {
+// The glTF round trip and its material count are checked with the whole room
+// in "Every extracted room converts whole and rebuilds exactly".
+void CountBindings(const VS::test_support::ExtractedRoom& room,
+                   const content::RoomGeometry& geometry,
+                   std::span<const content::RoomZoneTexture> textures,
+                   CorpusCounts& counts) {
   const auto bound = Required(content::BindRoomGeometry(geometry, textures));
   for (const content::RoomBoundPolygon& entry : bound) {
     if (entry.binding.image) {
@@ -818,14 +807,6 @@ void CheckBindsAndConverts(const VS::test_support::ExtractedRoom& room,
       counts.uncovered_rooms.insert(room.name);
     }
   }
-  const content::RoomReferences references = ZoneReferences(textures, zone);
-  const auto files = Required(content::RoomGeometryFiles(
-      geometry, references, {.textures = textures, .image_uri = {}}));
-  counts.materials += ParseGltf(files[0].bytes)["materials"].size();
-  const auto read = Required(content::RoomGeometryOf(
-      Required(content::RoomGeometryJson(geometry, references)), references,
-      room.name, content::FileListReader(files), textures));
-  CHECK(read == geometry);
 }
 
 TEST_CASE("Every extracted room's geometry decodes, rebuilds and binds",
@@ -854,8 +835,7 @@ TEST_CASE("Every extracted room's geometry decodes, rebuilds and binds",
               .emplace(zone->second, ZoneTextures(*directory, zone->second))
               .first;
     }
-    CheckBindsAndConverts(room, decoded.records, textures->second, zone->second,
-                          counts);
+    CountBindings(room, decoded.records, textures->second, counts);
   }
   CHECK(counts.rooms == kCorpusGeometryRooms);
   CHECK(counts.groups == kCorpusGroups);
@@ -867,7 +847,6 @@ TEST_CASE("Every extracted room's geometry decodes, rebuilds and binds",
   CHECK(counts.bound == kCorpusBoundPolygons);
   CHECK(counts.uncovered == kCorpusUncoveredPolygons);
   CHECK(counts.uncovered_rooms == std::set<std::string>{"MAP073"});
-  CHECK(counts.materials == kCorpusMaterials);
   CHECK(counts.native_mismatches == 0);
 }
 

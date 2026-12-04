@@ -31,6 +31,7 @@
 #include "Extract/EsqConversion.hpp"
 #include "Extract/EtmConversion.hpp"
 #include "Extract/ImageConversion.hpp"
+#include "Extract/RoomConversion.hpp"
 #include "Extract/ShpModelConversion.hpp"
 #include "Extract/WepModelConversion.hpp"
 #include "Extract/WorkshopRecipeConversion.hpp"
@@ -254,6 +255,8 @@ class ModelRoot {
     auto archetypes = Required(Extract::ConvertDiscArchetypes(root_, false));
     // The zones name the archetypes, so they convert after them.
     auto zones = Required(Extract::ConvertDiscZones(root_, false));
+    // The rooms name the zones.
+    static_cast<void>(Required(Extract::ConvertDiscRooms(root_, false)));
     RecordAudioConversions(root_);
     return {.characters = std::move(characters),
             .weapons = std::move(weapons),

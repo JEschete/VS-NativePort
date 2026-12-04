@@ -62,32 +62,8 @@ std::expected<ConvertedSource, std::string> ZoneSource(
 
 std::expected<std::vector<std::byte>, std::string> TextureBytes(
     const DataStore& store, std::string_view image_id) {
-  auto location = ZoneTextureLocationOf(image_id);
-  if (!location) return std::unexpected(location.error());
-  auto document = DecodeImageFiles(
-      location->stem,
-      DirectoryFileReader(store.Root() /
-                          Platform::Utf8Path(location->directory)));
+  auto document = LoadZoneTexture(store, image_id);
   if (!document) return std::unexpected(document.error());
-  const DataStore::Entry* const zone = store.Find(location->source);
-  if (zone == nullptr) {
-    return std::unexpected(
-        std::format("{}: its zone {} is not in the "
-                    "extracted data",
-                    image_id, location->source));
-  }
-  auto source = ZoneSource(store, *zone);
-  if (!source) return std::unexpected(source.error());
-  if (document->id != image_id ||
-      document->provenance.source != location->source ||
-      document->provenance.source_sha256 != source->conversion->source_sha256) {
-    return std::unexpected(
-        std::format("{} does not match its conversion manifest", image_id));
-  }
-  if (!document->provenance.tim) {
-    return std::unexpected(
-        std::format("{} records no source TIM to rebuild", image_id));
-  }
   auto tim = TimFromImage(document->image, *document->provenance.tim);
   if (!tim)
     return std::unexpected(std::format("{}: {}", image_id, tim.error()));
@@ -142,8 +118,7 @@ std::optional<TableStamps> StampsOf(const fs::path& root) {
 // change reads them, and a later one usually finds them unchanged.
 class ZoneTableCache {
  public:
-  std::expected<std::shared_ptr<const std::vector<ZoneRecord>>, std::string>
-  Load(const fs::path& root) {
+  std::expected<SharedZoneRecords, std::string> Load(const fs::path& root) {
     const std::optional<TableStamps> stamps = StampsOf(root);
     const std::scoped_lock lock(mutex_);
     if (stamps && zones_ && root == root_ && *stamps == stamps_) {
@@ -168,7 +143,7 @@ class ZoneTableCache {
   std::mutex mutex_;
   fs::path root_;
   TableStamps stamps_{};
-  std::shared_ptr<const std::vector<ZoneRecord>> zones_;
+  SharedZoneRecords zones_;
 };
 
 ZoneTableCache& Tables() {
@@ -212,6 +187,61 @@ std::expected<ZoneTextureLocation, std::string> ZoneTextureLocationOf(
       .directory = std::format("{}/{}", kZoneTextureDirectory, Upper(stem)),
       .stem = std::string(image_id.substr(last + 1)),
       .source = *std::move(source)};
+}
+
+// Zone texture `image_id` as `decode` reads its files, checked against its
+// zone's manifest output.
+namespace {
+
+std::expected<ImageDocument, std::string> CheckedZoneTexture(
+    const DataStore& store, std::string_view image_id,
+    std::expected<ImageDocument, std::string> (*decode)(
+        std::string_view, const ImageFileReader&)) {
+  auto location = ZoneTextureLocationOf(image_id);
+  if (!location) return std::unexpected(location.error());
+  auto document =
+      decode(location->stem,
+             DirectoryFileReader(store.Root() /
+                                 Platform::Utf8Path(location->directory)));
+  if (!document) return std::unexpected(document.error());
+  const DataStore::Entry* const zone = store.Find(location->source);
+  if (zone == nullptr) {
+    return std::unexpected(
+        std::format("{}: its zone {} is not in the "
+                    "extracted data",
+                    image_id, location->source));
+  }
+  auto source = ZoneSource(store, *zone);
+  if (!source) return std::unexpected(source.error());
+  if (document->id != image_id ||
+      document->provenance.source != location->source ||
+      document->provenance.source_sha256 != source->conversion->source_sha256) {
+    return std::unexpected(
+        std::format("{} does not match its conversion manifest", image_id));
+  }
+  if (!document->provenance.tim) {
+    return std::unexpected(std::format("{} records no source TIM", image_id));
+  }
+  return document;
+}
+
+}  // namespace
+
+std::expected<ImageDocument, std::string> LoadZoneTexture(
+    const DataStore& store, std::string_view image_id) {
+  return CheckedZoneTexture(store, image_id, DecodeImageFiles);
+}
+
+std::expected<TimRect, std::string> LoadZoneTextureRect(
+    const DataStore& store, std::string_view image_id) {
+  auto document = CheckedZoneTexture(store, image_id, DecodeImageSidecar);
+  if (!document) return std::unexpected(document.error());
+  return document->provenance.tim->image;
+}
+
+std::expected<SharedZoneRecords, std::string> LoadConvertedZoneTables(
+    const DataStore& store) {
+  return Tables().Load(store.Root());
 }
 
 std::expected<ZndFile, std::string> ZndFileOf(const ZoneRecord& zone,

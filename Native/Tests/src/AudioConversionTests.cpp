@@ -45,6 +45,7 @@
 #include "Extract/EsqConversion.hpp"
 #include "Extract/EtmConversion.hpp"
 #include "Extract/ImageConversion.hpp"
+#include "Extract/RoomConversion.hpp"
 #include "Extract/ShpModelConversion.hpp"
 #include "Extract/WepModelConversion.hpp"
 #include "Extract/WorkshopRecipeConversion.hpp"
@@ -189,8 +190,8 @@ class AudioRoot {
     REQUIRE(output.good());
   }
 
-  // Records the image, table, model, weapon, animation set and actor texture
-  // converters, with nothing of theirs to convert here.
+  // Records the image, table, model, weapon, animation set, actor texture,
+  // zone and room converters, with nothing of theirs to convert here.
   void ConvertOthers() const {
     REQUIRE(Extract::ConvertDiscImages(root_, false).has_value());
     REQUIRE(Extract::ConvertDiscTables(root_, false).has_value());
@@ -200,6 +201,7 @@ class AudioRoot {
     REQUIRE(Extract::ConvertDiscActorTextures(root_, false).has_value());
     REQUIRE(Extract::ConvertDiscArchetypes(root_, false).has_value());
     REQUIRE(Extract::ConvertDiscZones(root_, false).has_value());
+    REQUIRE(Extract::ConvertDiscRooms(root_, false).has_value());
   }
 
   // Why a store over the root refuses its conversions; empty if it does not.

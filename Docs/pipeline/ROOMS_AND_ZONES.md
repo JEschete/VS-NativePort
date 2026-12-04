@@ -32,7 +32,12 @@ on every zone, background and item-name file its ids come from.
 The converter writes nothing unless every room rebuilds its source byte for byte and reads back to the same
 definition. It refuses a room without zone tables ("convert the zones first"). A run where every room and dependency
 is unchanged writes nothing, so edits survive; any changed source or dependency reconverts every room and replaces
-edits, as `--force` does. The runtime still reads the MPD (EC-04); loading these definitions is open work on #198.
+edits, as `--force` does.
+
+The game requires `mpd-room` version 1 and loads each room it reads from `room.json` (`Content/ConvertedRooms.hpp`),
+never the disc file or `import\room.json`; the loaded definition is the current room's (`Field/LoadedRoom.hpp`). Its
+section loader still parses the definition's canonical MPD encoding (EC-04-T-MPD) until each consumer reads the
+records (#198).
 
 ### 6.9 Zones (ZND → CSV tables, #199, #517)
 

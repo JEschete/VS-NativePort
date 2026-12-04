@@ -18,6 +18,7 @@
 #include "Field/Doors.hpp"
 #include "Field/GimmickAnimationQueueLive.hpp"
 #include "Field/Gimmicks.hpp"
+#include "Field/LoadedRoom.hpp"
 #include "Field/LocationCatalogLive.hpp"
 #include "Field/Manual.hpp"
 #include "Field/Minimap.hpp"
@@ -135,6 +136,7 @@ class LiveRoomRuntimeHost final : public RoomRuntimeHost {
       case RoomRecord::kRoomData:
         Memory::ZeroLiveAlignedWords(&VS::Field::roomData,
                                      sizeof VS::Field::roomData);
+        SetCurrentRoomDefinition(nullptr);
         return;
       case RoomRecord::kEntranceDoor:
         Memory::ZeroLiveAlignedWords(&VS::Field::entranceDoorRecord,

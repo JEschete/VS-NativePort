@@ -769,6 +769,17 @@ Bytes TextBytes(std::string_view text) {
   });
   return bytes;
 }
+
+std::expected<Sidecar, std::string> ReadSidecar(std::string_view stem,
+                                                const ImageFileReader& read) {
+  if (auto valid = CheckStem(stem); !valid) {
+    return std::unexpected(valid.error());
+  }
+  const std::string sidecar_name = NameOf(stem, kImageSidecarSuffix);
+  auto text = ReadFile(read, sidecar_name);
+  if (!text) return std::unexpected(text.error());
+  return ParseSidecar(*text, sidecar_name);
+}
 }  // namespace
 
 std::string_view ZeroWordName(ZeroWord value) noexcept {
@@ -812,15 +823,16 @@ std::expected<void, std::string> ValidateImageProvenance(
   return {};
 }
 
+std::expected<ImageDocument, std::string> DecodeImageSidecar(
+    std::string_view stem, const ImageFileReader& read) {
+  auto sidecar = ReadSidecar(stem, read);
+  if (!sidecar) return std::unexpected(sidecar.error());
+  return std::move(sidecar->document);
+}
+
 std::expected<ImageDocument, std::string> DecodeImageFiles(
     std::string_view stem, const ImageFileReader& read) {
-  if (auto valid = CheckStem(stem); !valid) {
-    return std::unexpected(valid.error());
-  }
-  const std::string sidecar_name = NameOf(stem, kImageSidecarSuffix);
-  auto text = ReadFile(read, sidecar_name);
-  if (!text) return std::unexpected(text.error());
-  auto sidecar = ParseSidecar(*text, sidecar_name);
+  auto sidecar = ReadSidecar(stem, read);
   if (!sidecar) return std::unexpected(sidecar.error());
   auto pixels = IsIndexed(sidecar->document.image.depth)
                     ? IndexedPixels(stem, read, *sidecar)

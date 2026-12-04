@@ -1,0 +1,164 @@
+// Converted room loading (ConvertedRooms.hpp).
+#include "Content/ConvertedRooms.hpp"
+
+#include <algorithm>
+#include <cstddef>
+#include <cstdint>
+#include <expected>
+#include <format>
+#include <memory>
+#include <optional>
+#include <span>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+#include "Content/CdDrive.hpp"
+#include "Content/ConvertedImages.hpp"
+#include "Content/ConvertedZones.hpp"
+#include "Content/DataStore.hpp"
+#include "Content/ImageFiles.hpp"
+#include "Content/ItemCatalog.hpp"
+#include "Content/JsonText.hpp"
+#include "Content/MpdFile.hpp"
+#include "Content/RoomDefinition.hpp"
+#include "Content/RoomGeometry.hpp"
+#include "Content/ZoneTables.hpp"
+#include "Platform/Paths.hpp"
+
+namespace VS::Content {
+namespace {
+
+template <typename T>
+using Result = std::expected<T, std::string>;
+
+constexpr std::string_view kRerunRooms = " (run VS.Extract rooms <dir>)";
+
+// The extracted room file's sole mpd-room output, which must be the room's.
+Result<ConvertedSource> RoomSource(const DataStore& store,
+                                   const RoomLocation& location,
+                                   std::string_view room_id) {
+  const DataStore::Entry* const entry = store.Find(location.source);
+  if (entry == nullptr) {
+    return std::unexpected(
+        std::format("{}: its room file {} is not in the extracted data",
+                    room_id, location.source));
+  }
+  auto source = FindConvertedSource(
+      store, {.lba = entry->lba,
+              .rounded_size = std::uint64_t{entry->SectorCount()} *
+                              DataStore::kDataSectorBytes,
+              .extension = kRoomExtension,
+              .converter = kRoomConverterName});
+  if (!source) {
+    return std::unexpected(std::format("{}{}", source.error(), kRerunRooms));
+  }
+  if (source->conversion->id != room_id ||
+      source->files != source->conversion) {
+    return std::unexpected(std::format(
+        "{} does not match its conversion manifest{}", room_id, kRerunRooms));
+  }
+  return source;
+}
+
+const ZoneRecord* ZoneHolding(std::span<const ZoneRecord> zones,
+                              std::string_view room_id) {
+  const auto zone = std::ranges::find_if(zones, [room_id](const ZoneRecord& z) {
+    return std::ranges::find(z.rooms, room_id) != z.rooms.end();
+  });
+  return zone == zones.end() ? nullptr : &*zone;
+}
+
+}  // namespace
+
+Result<std::vector<RoomZoneTexture>> LoadZoneRoomTextures(
+    const DataStore& store, const ZoneRecord& zone) {
+  std::vector<RoomZoneTexture> textures;
+  textures.reserve(zone.textures.size());
+  for (std::size_t index = 0; index < zone.textures.size(); ++index) {
+    auto rect = LoadZoneTextureRect(store, zone.textures[index]);
+    if (!rect) return std::unexpected(rect.error());
+    textures.push_back(
+        {.index = static_cast<std::uint32_t>(index), .rect = *rect});
+  }
+  return textures;
+}
+
+Result<SharedRoom> LoadConvertedRoom(const DataStore& store,
+                                     std::string_view room_id) {
+  auto location = RoomLocationOf(room_id);
+  if (!location) return std::unexpected(location.error());
+  if (auto source = RoomSource(store, *location, room_id); !source) {
+    return std::unexpected(source.error());
+  }
+  const ConversionManifest* const manifest = store.Conversions();
+  if (manifest == nullptr) {
+    return std::unexpected(
+        std::format("{}: no conversion manifest{}", room_id, kRerunRooms));
+  }
+  auto zones = LoadConvertedZoneTables(store);
+  if (!zones) return std::unexpected(zones.error());
+  auto backgrounds = RoomBackgroundIdsOf(store.Entries(), *manifest);
+  if (!backgrounds) return std::unexpected(backgrounds.error());
+  const ItemCatalog* const items = store.Items();
+  auto references = RoomReferencesOf(
+      {.zones = **zones,
+       .items = items != nullptr ? items->Definitions()
+                                 : std::span<const ItemDefinition>{},
+       .backgrounds = *backgrounds},
+      room_id);
+  if (!references) {
+    return std::unexpected(std::format("{}: {}", room_id, references.error()));
+  }
+  ConvertedRoom room{.id = std::string(room_id), .zone = {}, .room = {}};
+  std::vector<RoomZoneTexture> textures;
+  if (const ZoneRecord* const zone = ZoneHolding(**zones, room_id)) {
+    room.zone = zone->id;
+    auto loaded = LoadZoneRoomTextures(store, *zone);
+    if (!loaded) {
+      return std::unexpected(std::format("{}: {}", room_id, loaded.error()));
+    }
+    textures = *std::move(loaded);
+  }
+  const ImageFileReader read = DirectoryFileReader(
+      store.Root() / Platform::Utf8Path(location->directory));
+  const std::string where =
+      std::format("{}/{}", location->directory, kRoomFile);
+  const ImageFileBytes text = read(std::string(kRoomFile));
+  if (!text) {
+    return std::unexpected(std::format("cannot read {}{}", where, kRerunRooms));
+  }
+  auto json = ParseJsonText(*text, where);
+  if (!json) return std::unexpected(json.error());
+  auto document = RoomOf(*json, *references, read, textures, where);
+  if (!document) return std::unexpected(document.error());
+  if (document->id != room_id) {
+    return std::unexpected(
+        std::format("{} names {}, not {}", where, document->id, room_id));
+  }
+  room.room = std::move(document->room);
+  return std::make_shared<const ConvertedRoom>(std::move(room));
+}
+
+std::optional<std::string> LiveConvertedRoomId(DiscFileExtent file) {
+  const DataStore* const store = DataStore::Get();
+  if (store == nullptr || file.sector <= 0) return std::nullopt;
+  const auto sector = static_cast<std::uint32_t>(file.sector);
+  const DataStore::Entry* const entry = store->FindBySector(sector);
+  if (entry == nullptr || entry->lba != sector ||
+      !entry->path.ends_with(kRoomExtension)) {
+    return std::nullopt;
+  }
+  auto id = DiscFileId(kRoomIdKind, entry->path);
+  if (!id) return std::nullopt;
+  return *std::move(id);
+}
+
+Result<std::vector<std::byte>> RoomFileBytes(const RoomDefinition& room) {
+  auto file = EncodeRoom(room, nullptr);
+  if (!file) return std::unexpected(file.error());
+  return EncodeMpdFile(*file);
+}
+
+}  // namespace VS::Content

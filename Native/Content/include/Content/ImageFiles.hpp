@@ -140,6 +140,10 @@ using ImageFileReader = std::function<ImageFileBytes(const std::string&)>;
 // palette entry at fault.
 [[nodiscard]] std::expected<ImageDocument, std::string> DecodeImageFiles(
     std::string_view stem, const ImageFileReader& read);
+// The document `stem`'s sidecar alone records, without reading its PNGs: the
+// image holds its depth and size but no pixels.
+[[nodiscard]] std::expected<ImageDocument, std::string> DecodeImageSidecar(
+    std::string_view stem, const ImageFileReader& read);
 
 // DecodeImageFiles over the files in `directory`.
 [[nodiscard]] std::expected<ImageDocument, std::string> LoadImageFiles(

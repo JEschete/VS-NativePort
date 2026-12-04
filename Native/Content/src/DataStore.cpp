@@ -35,6 +35,7 @@
 #include "Content/EtmFile.hpp"
 #include "Content/MovieEncoder.hpp"
 #include "Content/ResultImages.hpp"
+#include "Content/RoomDefinition.hpp"
 #include "Content/SaveScreenAssets.hpp"
 #include "Content/SourceStampCache.hpp"
 #include "Content/TextCatalogRegistration.hpp"
@@ -165,6 +166,7 @@ constexpr std::array kConvertedTypes{
     ConvertedType{"", kEtmExtension, kEtmTextureConverterName, kRawForm},
     ConvertedType{"", kZudExtension, kZudArchetypeConverterName, kRawForm},
     ConvertedType{"", kZndExtension, kZndTableConverterName, kRawForm},
+    ConvertedType{"", kRoomExtension, kRoomConverterName, kRawForm},
     ConvertedType{kWaveBankPrefix, kWaveBankExtension, kWaveBankConverterName,
                   kRawForm},
     ConvertedType{"", kXaExtension, kXaFlacConverterName, "stream"},
@@ -200,6 +202,7 @@ std::string_view RerunFor(std::string_view converter) {
   if (converter == kFieldLocationsConverter.name) {
     return " (run VS.Extract field-locations <dir>)";
   }
+  if (converter == kRoomConverterName) return " (run VS.Extract rooms <dir>)";
   return converter == kMaterialConverterName || converter == kItemConverterName
              ? " (run VS.Extract tables <dir>)"
              : kRerun;

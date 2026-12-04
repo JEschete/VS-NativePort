@@ -25,6 +25,7 @@
 #include "Content/JsonText.hpp"
 #include "Content/MpdFile.hpp"
 #include "Content/RoomDefinition.hpp"
+#include "Content/RoomGeometry.hpp"
 #include "Content/RoomReferences.hpp"
 #include "Content/ZndFile.hpp"
 #include "Content/ZoneTables.hpp"
@@ -44,6 +45,7 @@ using VS::test_support::ErrorOf;
 using VS::test_support::ExtractedRoom;
 using VS::test_support::ExtractedRooms;
 using VS::test_support::JsonFixture;
+using VS::test_support::ParseGltf;
 using VS::test_support::ReadModel;
 using VS::test_support::Reparsed;
 using VS::test_support::Required;
@@ -589,6 +591,7 @@ struct CorpusCounts {
   std::size_t freeze_effects = 0;
   std::size_t unresolved_freeze_effects = 0;
   std::size_t backgrounds = 0;
+  std::size_t materials = 0;
 };
 
 std::string RoomIdOf(std::string_view name) {
@@ -667,6 +670,11 @@ void CheckRoom(const ExtractedRoom& extracted, CorpusCounts& counts,
       Reparsed(Required(content::RoomJson(id, decoded.room, references)));
   const auto files = Required(content::RoomFiles(
       decoded.room, references, {.textures = textures, .image_uri = {}}));
+  const auto gltf = std::ranges::find(files, content::kRoomGeometryGltf,
+                                      &content::ImageFile::name);
+  if (gltf != files.end()) {
+    counts.materials += ParseGltf(gltf->bytes)["materials"].size();
+  }
   const auto read = Required(content::RoomOf(
       json, references, content::FileListReader(files), textures, id));
   CHECK(read.id == id);
@@ -701,4 +709,6 @@ TEST_CASE("Every extracted room converts whole and rebuilds exactly",
   CHECK(counts.unresolved_open_effects == 0);
   CHECK(counts.freeze_effects == 419);
   CHECK(counts.unresolved_freeze_effects == 21);
+  // The distinct materials of the 421 rooms with geometry.
+  CHECK(counts.materials == 7255);
 }

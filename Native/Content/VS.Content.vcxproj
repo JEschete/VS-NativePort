@@ -66,6 +66,7 @@
     <ClCompile Include="src\ConversionManifest.cpp" />
     <ClCompile Include="src\ConvertedImages.cpp" />
     <ClCompile Include="src\ConvertedModels.cpp" />
+    <ClCompile Include="src\ConvertedRooms.cpp" />
     <ClCompile Include="src\ConvertedZones.cpp" />
     <ClCompile Include="src\CreditsFontCatalog.cpp" />
     <ClCompile Include="src\CreditsTimeline.cpp" />
@@ -179,6 +180,7 @@
     <ClInclude Include="include\Content\ConversionManifest.hpp" />
     <ClInclude Include="include\Content\ConvertedImages.hpp" />
     <ClInclude Include="include\Content\ConvertedModels.hpp" />
+    <ClInclude Include="include\Content\ConvertedRooms.hpp" />
     <ClInclude Include="include\Content\ConvertedZones.hpp" />
     <ClInclude Include="include\Content\CreditsFontCatalog.hpp" />
     <ClInclude Include="include\Content\CreditsTimeline.hpp" />

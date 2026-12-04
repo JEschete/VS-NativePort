@@ -2157,6 +2157,9 @@
     <ClCompile Include="src\Field\InteractionTargetLive.cpp">
       <Filter>src\Field</Filter>
     </ClCompile>
+    <ClCompile Include="src\Field\LoadedRoom.cpp">
+      <Filter>src\Field</Filter>
+    </ClCompile>
     <ClCompile Include="src\Field\LocationCatalogLive.cpp">
       <Filter>src\Field</Filter>
     </ClCompile>
@@ -4174,6 +4177,9 @@
       <Filter>include\Field</Filter>
     </ClInclude>
     <ClInclude Include="include\Field\InteractionTargetLive.hpp">
+      <Filter>include\Field</Filter>
+    </ClInclude>
+    <ClInclude Include="include\Field\LoadedRoom.hpp">
       <Filter>include\Field</Filter>
     </ClInclude>
     <ClInclude Include="include\Field\LocationCatalogLive.hpp">

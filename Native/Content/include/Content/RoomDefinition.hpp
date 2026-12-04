@@ -71,7 +71,8 @@ struct RoomDecoded {
 
 // The MPD file `room` encodes to: with the decoded import its original bytes,
 // without one the canonical encoding. Refuses what the MPD sections cannot
-// hold. Only offline conversion tests need this; the game reads the records.
+// hold. The game uses only the canonical encoding, for the room loader's
+// sections (RoomFileBytes, EC-04-T-MPD).
 [[nodiscard]] std::expected<MpdFile, std::string> EncodeRoom(
     const RoomDefinition& room, const RoomImport* import);
 

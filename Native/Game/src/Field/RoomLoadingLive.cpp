@@ -11,6 +11,7 @@
 #include <span>
 #include <string_view>
 #include <type_traits>
+#include <utility>
 
 #include "Actors/ActorCommandsLiveState.hpp"
 #include "Actors/ActorMotionLive.hpp"
@@ -47,7 +48,9 @@
 #include "Boot/GameLoop.hpp"
 #include "Boot/SessionLive.hpp"
 #include "Content/CdDriveLive.hpp"
+#include "Content/ConvertedRooms.hpp"
 #include "Content/ConvertedZones.hpp"
+#include "Content/DataStore.hpp"
 #include "Content/DiscQueue.hpp"
 #include "Core/Log.hpp"
 #include "Core/Math/ScalarMath.hpp"
@@ -71,6 +74,7 @@
 #include "Field/GimmickAnimationQueueLive.hpp"
 #include "Field/Gimmicks.hpp"
 #include "Field/InteractionTargetLive.hpp"
+#include "Field/LoadedRoom.hpp"
 #include "Field/Locations.hpp"
 #include "Field/MapLive.hpp"
 #include "Field/MinimapScene.hpp"
@@ -265,8 +269,8 @@ std::array<ReadRecord, 2> readRecords{};
                                    : zoneContext.room_data;
 }
 
-// Native (#517): the outcome of a read that loaded from its conversion when
-// it began (a zone), which has no disc request.
+// Native (#517, #198): the outcome of a read that loaded from its conversion
+// when it began, which has no disc request.
 std::array<std::optional<DiscReadState>, 2> convertedReads{};
 
 [[nodiscard]] std::optional<DiscReadState>& ConvertedOf(LoadedFile file) {
@@ -299,6 +303,42 @@ void BeginConvertedZoneRead(Content::DiscFileExtent extent) {
       loaded ? DiscReadState::kLoaded : DiscReadState::kFailed;
 }
 
+// Native (#198): the records of the room read that loaded from its
+// conversion, which become the current room's when its sections store.
+Content::SharedRoom readRoom;
+
+// Native (#198): an extracted room loads from its conversion in place of the
+// disc read: its records, and the room file the section loader still parses
+// (EC-04-T-MPD), in a block of that file's size.
+void BeginConvertedRoomRead(std::string_view room_id) {
+  RecordOf(LoadedFile::kRoom) = {};
+  DataOf(LoadedFile::kRoom) = nullptr;
+  RequestOf(LoadedFile::kRoom) = nullptr;
+  readRoom.reset();
+  ConvertedOf(LoadedFile::kRoom) = DiscReadState::kFailed;
+  auto room = Content::LoadConvertedRoom(*Content::DataStore::Get(), room_id);
+  if (!room) {
+    VS::Core::LogError(kChannel, "room {}: {}", room_id, room.error());
+    return;
+  }
+  auto bytes = Content::RoomFileBytes((*room)->room);
+  if (!bytes) {
+    VS::Core::LogError(kChannel, "room {}: {}", room_id, bytes.error());
+    return;
+  }
+  void* data = Core::Memory::AllocateLiveFromHighEnd(bytes->size());
+  if (data == nullptr) {
+    return;
+  }
+  std::ranges::copy(*bytes, static_cast<std::byte*>(data));
+  DataOf(LoadedFile::kRoom) = data;
+  RecordOf(LoadedFile::kRoom) = {.data = data, .bytes = bytes->size()};
+  readRoom = *std::move(room);
+  ConvertedOf(LoadedFile::kRoom) = DiscReadState::kLoaded;
+  VS::Core::LogDebug(kChannel, "room {}: {} converted bytes", room_id,
+                     bytes->size());
+}
+
 // decomp: BATTLE.PRG _loadZnd and loadMpd
 // (src/BATTLE/BATTLE.PRG/146C.c:15124-15140; was _loadMpd and 15254-15269). A
 // block that cannot be taken leaves no request, which the wait refuses; the
@@ -308,6 +348,13 @@ void BeginLiveRead(LoadedFile file, Content::DiscFileExtent extent) {
   if (file == LoadedFile::kZone && Content::IsLiveConvertedZone(extent)) {
     BeginConvertedZoneRead(extent);
     return;
+  }
+  if (file == LoadedFile::kRoom) {
+    readRoom.reset();
+    if (const auto room_id = Content::LiveConvertedRoomId(extent)) {
+      BeginConvertedRoomRead(*room_id);
+      return;
+    }
   }
   VS::Content::DiscQueueSlot* request =
       Content::AllocateLiveDiscRequest(extent);
@@ -541,6 +588,9 @@ class LiveFileReads : public Host {
     }
     data = nullptr;
     RecordOf(file) = {};
+    if (file == LoadedFile::kRoom) {
+      readRoom.reset();
+    }
   }
 
   [[nodiscard]] SceneTimerScope SceneTimerResetScope() const override {
@@ -588,6 +638,7 @@ class LiveSections : public Host {
     VS::Field::roomData.is_displayed = 0;
     VS::Field::roomData.room_index =
         static_cast<std::int16_t>(owner_room_index);
+    SetCurrentRoomDefinition(std::exchange(readRoom, nullptr));
     return true;
   }
 
@@ -674,6 +725,7 @@ class LiveSections : public Host {
       break;
     }
     VS::Field::roomData = VS::Field::RoomDataRecord{};
+    SetCurrentRoomDefinition(nullptr);
   }
 };
 
@@ -1386,6 +1438,7 @@ void LiveForgetFileReads() {
     RecordOf(file) = {};
     ConvertedOf(file).reset();
   }
+  readRoom.reset();
 }
 
 int LiveIsCurrentRoomWorkshop() {

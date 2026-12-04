@@ -1009,6 +1009,7 @@
     <ClCompile Include="src\Field\InteractionTargetLive.cpp">
       <AdditionalIncludeDirectories>$(VSCopiedCIncludes);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ClCompile>
+    <ClCompile Include="src\Field\LoadedRoom.cpp" />
     <ClCompile Include="src\Field\LocationCatalogLive.cpp" />
     <ClCompile Include="src\Field\Locations.cpp">
       <AdditionalIncludeDirectories>$(VSCopiedCIncludes);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
@@ -2116,6 +2117,7 @@
     <ClInclude Include="include\Field\InteractionsLive.hpp" />
     <ClInclude Include="include\Field\InteractionTarget.hpp" />
     <ClInclude Include="include\Field\InteractionTargetLive.hpp" />
+    <ClInclude Include="include\Field\LoadedRoom.hpp" />
     <ClInclude Include="include\Field\LocationCatalogLive.hpp" />
     <ClInclude Include="include\Field\Map.hpp" />
     <ClInclude Include="include\Field\MapLive.hpp" />

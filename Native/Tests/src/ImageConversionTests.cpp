@@ -45,6 +45,7 @@
 #include "Extract/EtmConversion.hpp"
 #include "Extract/ImageConversion.hpp"
 #include "Extract/ImageFilesWriter.hpp"
+#include "Extract/RoomConversion.hpp"
 #include "Extract/ShpModelConversion.hpp"
 #include "Extract/WepModelConversion.hpp"
 #include "Extract/WorkshopRecipeConversion.hpp"
@@ -542,6 +543,9 @@ Extract::ImageConversionReport RequiredConversion(const fs::path& root,
   const auto zones = Extract::ConvertDiscZones(root, force);
   INFO((zones ? std::string{} : zones.error()));
   REQUIRE(zones.has_value());
+  const auto rooms = Extract::ConvertDiscRooms(root, force);
+  INFO((rooms ? std::string{} : rooms.error()));
+  REQUIRE(rooms.has_value());
   VS::test_support::RecordAudioConversions(root);
   return *report;
 }

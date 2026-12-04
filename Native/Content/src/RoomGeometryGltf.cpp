@@ -1079,18 +1079,19 @@ Check ReadPrimitive(const ModelGltfFile& file, const JsonMembers& primitive,
   for (const PolygonEntry& entry : *entries) {
     auto& slots =
         entry.kind == RoomPolygonKind::kQuad ? out.quads : out.triangles;
-    const std::string where =
-        std::format("{} polygon {} {}", primitive.Where("extras"),
-                    KindName(entry.kind), entry.index);
+    const auto where = [&primitive, &entry] {
+      return std::format("{} polygon {} {}", primitive.Where("extras"),
+                         KindName(entry.kind), entry.index);
+    };
     if (entry.index >= slots.size() || slots[entry.index]) {
       return std::unexpected(
-          std::format("{} is listed twice or past the group's {} {}s", where,
+          std::format("{} is listed twice or past the group's {} {}s", where(),
                       slots.size(), KindName(entry.kind)));
     }
     auto polygon =
         PolygonFrom(*attributes, first, entry.kind, materials[*material]);
     if (!polygon) {
-      return std::unexpected(std::format("{}: {}", where, polygon.error()));
+      return std::unexpected(std::format("{}: {}", where(), polygon.error()));
     }
     slots[entry.index] = std::move(*polygon);
     first +=

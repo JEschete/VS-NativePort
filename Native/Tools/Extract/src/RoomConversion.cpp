@@ -505,7 +505,10 @@ std::expected<RoomConversionReport, std::string> ConvertDiscRooms(
     if (!source) return std::unexpected(source.error());
     sources.push_back(*std::move(source));
   }
-  auto catalogs = LoadCatalogs(root, start->entries, previous);
+  // A data root without room files needs no zone tables.
+  auto catalogs = sources.empty()
+                      ? Result<Catalogs>(Catalogs{})
+                      : LoadCatalogs(root, start->entries, previous);
   if (!catalogs) return std::unexpected(catalogs.error());
   SourceHashes hashes(root);
   RoomConversionReport report;

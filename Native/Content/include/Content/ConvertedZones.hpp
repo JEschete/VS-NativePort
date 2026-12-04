@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <expected>
 #include <functional>
+#include <memory>
 #include <optional>
 #include <span>
 #include <string>
@@ -12,6 +13,7 @@
 
 #include "Content/CdDrive.hpp"
 #include "Content/DataStore.hpp"
+#include "Content/ImageFiles.hpp"
 #include "Content/ZndFile.hpp"
 #include "Content/ZoneTables.hpp"
 
@@ -57,6 +59,22 @@ struct ZoneFileResolver {
 // The resolver the runtime uses: extracted files from `store`, and texture
 // images from their files, each checked against its zone's manifest output.
 [[nodiscard]] ZoneFileResolver StoreZoneResolver(const DataStore& store);
+
+// Zone texture `image_id`'s image, checked against its zone's manifest
+// output: its id, source and hash, and the source TIM it records.
+[[nodiscard]] std::expected<ImageDocument, std::string> LoadZoneTexture(
+    const DataStore& store, std::string_view image_id);
+// The VRAM rectangle of zone texture `image_id`'s source TIM, read from its
+// sidecar alone and checked as LoadZoneTexture checks the image.
+[[nodiscard]] std::expected<TimRect, std::string> LoadZoneTextureRect(
+    const DataStore& store, std::string_view image_id);
+
+using SharedZoneRecords = std::shared_ptr<const std::vector<ZoneRecord>>;
+
+// The zone tables under `store`'s root, read once while their files are
+// unchanged.
+[[nodiscard]] std::expected<SharedZoneRecords, std::string>
+LoadConvertedZoneTables(const DataStore& store);
 
 // The zone file's bytes rebuilt from the znd-tables output of the extracted
 // zone file starting at `lba`. The tables are read once while their files are
