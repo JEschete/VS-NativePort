@@ -9937,6 +9937,7 @@
    "The live spawn rotates through the loaded GTE matrix",
    "The live step refuses a program outside every recorded table",
    "The live step selects the frame of its texture table",
+   "The live tiled background is the room instance's record",
    "The live trap binding reads the struck actor's limb",
    "The live trap binding refuses actions, hits, limbs and actors",
    "The live weapon kill streak reads the action and the player",

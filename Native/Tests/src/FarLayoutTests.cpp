@@ -19,6 +19,7 @@
 #include "Content/ConversionManifest.hpp"
 #include "Content/DataStore.hpp"
 #include "Content/JsonText.hpp"
+#include "Content/RoomGameplay.hpp"
 #include "Core/Sha256.hpp"
 #include "Extract/BackgroundAuthoring.hpp"
 #include "Extract/ConversionManifestWriter.hpp"
@@ -228,15 +229,11 @@ class FarData {
   Content::DataStore::ScopedOverride store_scope;
 };
 
-VS::Field::TiledBackgroundSection Section(
-    const Content::DataStore::Entry& far,
-    const Content::DataStore::Entry& tim) {
+// The room record that names `far` as its tiled background.
+Content::RoomTiledBackground Background(const Content::DataStore::Entry& far) {
   return {
-      .texture_page_count = 1,
-      .texture = {.lba = static_cast<std::int32_t>(tim.lba),
-                  .size = static_cast<std::int32_t>(tim.SectorCount() * 2048)},
-      .layout = {.lba = static_cast<std::int32_t>(far.lba),
-                 .size = static_cast<std::int32_t>(far.SectorCount() * 2048)}};
+      .far_lba = far.lba,
+      .far_bytes = far.SectorCount() * Content::DataStore::kDataSectorBytes};
 }
 
 void CheckLoadedCells(const Content::BackgroundLayoutDocument& document,
@@ -277,9 +274,7 @@ std::expected<LayoutPtr, std::string> LoadFixtureBackground(
   if (far == nullptr) return std::unexpected("fixture FAR missing");
   VS::Field::LiveBackgroundHost host;
   return host.LoadBackgroundLayout(
-      {.texture_page_count = 65535,
-       .texture = {},
-       .layout = {.lba = static_cast<std::int32_t>(far->lba), .size = 2048}});
+      {.far_lba = far->lba, .far_bytes = Content::DataStore::kDataSectorBytes});
 }
 }  // namespace
 
@@ -646,11 +641,9 @@ TEST_CASE("Live FAR reader adopts native edits without FAR repacking",
   const auto* store = Content::DataStore::Get();
   REQUIRE(store != nullptr);
   const auto* far = store->Find("BG/001OP01A.FAR");
-  const auto* tim = store->Find("BG/001OP01A.TIM");
   REQUIRE(far != nullptr);
-  REQUIRE(tim != nullptr);
   VS::Field::LiveBackgroundHost host;
-  const auto loaded = Required(host.LoadBackgroundLayout(Section(*far, *tim)));
+  const auto loaded = Required(host.LoadBackgroundLayout(Background(*far)));
   REQUIRE(loaded);
   CHECK(loaded->tiles.front().corners.front().red == 42);
   CHECK(loaded->tiles.front().texture.width == -4);
@@ -675,7 +668,7 @@ void VerifyCorpusEntry(const Content::DataStore& store,
       Required(Content::LoadConvertedBackground(store, source));
   CHECK(Required(Content::EncodeFar(document)) == bytes.bytes);
   VS::Field::LiveBackgroundHost host;
-  const auto loaded = Required(host.LoadBackgroundLayout(Section(entry, *tim)));
+  const auto loaded = Required(host.LoadBackgroundLayout(Background(entry)));
   REQUIRE(loaded);
   CheckLoadedCells(document, *loaded);
 }

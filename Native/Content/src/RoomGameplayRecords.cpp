@@ -79,7 +79,7 @@ constexpr std::size_t kContainerFacingAt = 0x12;
 constexpr std::size_t kContainerLootAt = 0x14;
 constexpr std::uint8_t kLastLockLevel = 3;
 
-// The tiled background record (BackgroundLive.cpp TiledBackground).
+// The tiled background section: the FAR layout's disc file entry.
 constexpr std::size_t kTiledBackgroundBytes = 0x8C;
 constexpr std::size_t kFarFileAt = 0x84;
 

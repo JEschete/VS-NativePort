@@ -13,12 +13,14 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include "Content/ModuleData.hpp"
+#include "Content/RoomGameplay.hpp"
 #include "Field/Background.hpp"
 #include "Field/BackgroundLive.hpp"
 #include "Field/BackgroundLiveState.hpp"
 #include "Field/Environment.hpp"
 #include "Legacy/Psx.hpp"
 #include "TestSupport/ChannelWarnings.hpp"
+#include "TestSupport/RoomInstances.hpp"
 
 namespace {
 namespace fx = VS::Field;
@@ -100,14 +102,13 @@ class FakeBackgroundHost final : public fx::BackgroundHost {
   [[nodiscard]] std::expected<std::shared_ptr<const fx::OwnedBackgroundLayout>,
                               std::string>
   LoadBackgroundLayout(
-      const fx::TiledBackgroundSection& source_section) override {
-    calls.push_back(
-        std::format("LoadBackgroundLayout {}", source_section.layout.lba));
+      const VS::Content::RoomTiledBackground& source) override {
+    calls.push_back(std::format("LoadBackgroundLayout {}", source.far_lba));
     return layout;
   }
-  [[nodiscard]] std::optional<fx::TiledBackgroundSection> TiledBackground()
-      override {
-    return section;
+  [[nodiscard]] std::optional<VS::Content::RoomTiledBackground>
+  TiledBackground() override {
+    return background;
   }
   [[nodiscard]] bool ReserveTexturePages(std::uint8_t& first_page,
                                          int page_count, int owner) override {
@@ -149,7 +150,7 @@ class FakeBackgroundHost final : public fx::BackgroundHost {
   fx::CameraVector reference_rotation{7, 8, 9};
   std::expected<std::shared_ptr<const fx::OwnedBackgroundLayout>, std::string>
       layout{Layout()};
-  std::optional<fx::TiledBackgroundSection> section;
+  std::optional<VS::Content::RoomTiledBackground> background;
   bool reserve_ok = true;
   std::optional<std::uint8_t> relocated_page;
   std::vector<std::uint16_t> uploaded_pixels;
@@ -157,10 +158,8 @@ class FakeBackgroundHost final : public fx::BackgroundHost {
   Calls calls;
 };
 
-fx::TiledBackgroundSection Section() {
-  return {.texture_page_count = 3,
-          .texture = {.lba = 100, .size = 0x801},
-          .layout = {.lba = 200, .size = 0x1000}};
+VS::Content::RoomTiledBackground RoomBackground() {
+  return {.far_lba = 200, .far_bytes = 0x1000};
 }
 
 fx::BackgroundTile Tile(fx::TextureRect texture) {
@@ -446,7 +445,7 @@ TEST_CASE(
     "Tiled background owns its native layout and records the image source",
     "[field-camera][field-background]") {
   FakeBackgroundHost host;
-  host.section = Section();
+  host.background = RoomBackground();
   fx::RoomBackgroundState state;
   CHECK(fx::QueueTiledBackgroundLoad(host, state, 0x15) == 1);
   CHECK(state.texture_page == 0x15);
@@ -462,7 +461,7 @@ TEST_CASE(
 TEST_CASE("Tiled background rejects invalid native data before reserving pages",
           "[field-camera][field-background]") {
   FakeBackgroundHost refused;
-  refused.section = Section();
+  refused.background = RoomBackground();
   refused.layout = std::unexpected("invalid native layout");
   fx::RoomBackgroundState refused_state;
   CHECK(fx::QueueTiledBackgroundLoad(refused, refused_state, 0x15) == 0);
@@ -478,7 +477,7 @@ TEST_CASE("Tiled background load refusals leave no native layout",
   CHECK_FALSE(state.layout);
   CHECK(host.calls.empty());
 
-  host.section = Section();
+  host.background = RoomBackground();
   host.reserve_ok = false;
   CHECK(fx::QueueTiledBackgroundLoad(host, state, 0x15) == 0);
   CHECK(host.calls ==
@@ -549,7 +548,7 @@ TEST_CASE("Tiled background release returns its pages once",
 TEST_CASE("Tiled background repeat entry retires the previous layout",
           "[field-camera][field-background]") {
   FakeBackgroundHost host;
-  host.section = Section();
+  host.background = RoomBackground();
   fx::RoomBackgroundState state;
   REQUIRE(fx::QueueTiledBackgroundLoad(host, state, 0x15) == 1);
   const std::weak_ptr<const fx::OwnedBackgroundLayout> previous = state.layout;
@@ -569,7 +568,7 @@ TEST_CASE("Tiled background repeat entry retires the previous layout",
 TEST_CASE("Tiled background reserves and uploads the selected owned image",
           "[field-background][far-rebinding]") {
   FakeBackgroundHost host;
-  host.section = Section();
+  host.background = RoomBackground();
   auto selected = Layout();
   selected->image.source_rect.x = 0;
   selected->image.source_rect.y = 0;
@@ -587,6 +586,18 @@ TEST_CASE("Tiled background reserves and uploads the selected owned image",
   CHECK(host.uploaded_palette == selected->image.palette_words);
   CHECK(fx::ReleaseTiledBackground(host, state) == 1);
   CHECK(host.calls.back() == "RetireTexturePages 30 2 5");
+}
+
+TEST_CASE("The live tiled background is the room instance's record",
+          "[field-background]") {
+  fx::LiveBackgroundHost host;
+  {
+    const VS::test_support::ScopedRoomInstance room;
+    CHECK_FALSE(host.TiledBackground());
+    room.Room().gameplay.tiled_background = RoomBackground();
+    CHECK(host.TiledBackground() == RoomBackground());
+  }
+  CHECK_FALSE(host.TiledBackground());
 }
 
 TEST_CASE("Background setters keep halfwords and bytes",

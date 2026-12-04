@@ -99,20 +99,13 @@ constexpr std::size_t kSkyDomeWords = 166;
 constexpr std::size_t kSkyDomeVertexWords = 3;
 constexpr std::size_t kSkyDomeColorWord = 2;
 
-// The original's layouts (2842C.h:9-16 and main.h:24).
+// The original's layouts (2842C.h:9-16).
 constexpr std::size_t kLayoutHeaderBytes = 0xC;
 constexpr std::size_t kLayoutTileBytes = 0x18;
-constexpr std::size_t kDiscFileBytes = 8;
 
 // A gradient colour's 0x00BBGGRR word.
 constexpr int kGreenShift = 8;
 constexpr int kBlueShift = 16;
-
-// func_8008EFCC: the tiled background section's page count word, then its
-// TIM file at byte 0x40 and its layout file at byte 0x84.
-constexpr std::size_t kTiledTextureFileAt = 0x40;
-constexpr std::size_t kTiledLayoutFileAt = 0x84;
-constexpr std::size_t kTiledSectionBytes = kTiledLayoutFileAt + kDiscFileBytes;
 }  // namespace
 
 // VS::Content::battleSkyDome is the complete D_80068C1C definition from
@@ -125,7 +118,6 @@ static_assert(VS::Field::kSkyDomeVertexCount ==
               VS::Render::kSkyDomeVertexCount);
 static_assert(sizeof(VS::Field::BackgroundLayoutRecord) == kLayoutHeaderBytes);
 static_assert(sizeof(VS::Field::BackgroundTileRecord) == kLayoutTileBytes);
-static_assert(sizeof(VS::Content::DiscFile) == kDiscFileBytes);
 static_assert(sizeof(POLY_FT4) % sizeof(std::uint32_t) == 0);
 static_assert(sizeof(POLY_GT4) % sizeof(std::uint32_t) == 0);
 static_assert(sizeof(TILE) % sizeof(std::uint32_t) == 0);
@@ -141,7 +133,6 @@ constexpr int kFarthestOrderingSlot = 0x7FF;
 
 std::uint64_t refusedCalls = 0;
 std::uint64_t droppedPackets = 0;
-std::uint64_t refusedSections = 0;
 std::uint8_t backgroundTextureUploaded;
 std::shared_ptr<const OwnedBackgroundLayout> nativeBackgroundLayout;
 
@@ -160,13 +151,6 @@ std::shared_ptr<const OwnedBackgroundLayout> nativeBackgroundLayout;
           .look_at = Math::VectorOf(camera.look_at),
           .angles = Math::VectorOf(camera.angles),
           .far_clip = camera.far_clip};
-}
-
-[[nodiscard]] BackgroundFile BackgroundFileAt(std::span<const std::byte> bytes,
-                                              std::size_t offset) {
-  VS::Content::DiscFile disc{};
-  std::memcpy(&disc, bytes.subspan(offset, sizeof(disc)).data(), sizeof(disc));
-  return {.lba = disc.lba, .size = disc.size};
 }
 
 [[nodiscard]] BackgroundTile TileOf(const Content::BackgroundCell& tile) {
@@ -428,18 +412,18 @@ CameraVector LiveBackgroundHost::ReferenceRotation() {
 
 std::expected<std::shared_ptr<const OwnedBackgroundLayout>, std::string>
 LiveBackgroundHost::LoadBackgroundLayout(
-    const TiledBackgroundSection& section) {
+    const Content::RoomTiledBackground& background) {
   const auto* store = Content::DataStore::Get();
   if (store == nullptr) {
     return std::unexpected("no extracted-data store is open");
   }
-  if (section.layout.lba <= 0 || section.layout.size <= 0) {
+  if (background.far_lba == 0 || background.far_bytes == 0) {
     return std::unexpected(
         "room background layout has invalid source coordinates");
   }
   auto source = Content::FindConvertedSource(
-      *store, {.lba = static_cast<std::uint32_t>(section.layout.lba),
-               .rounded_size = static_cast<std::uint64_t>(section.layout.size),
+      *store, {.lba = background.far_lba,
+               .rounded_size = background.far_bytes,
                .extension = ".FAR",
                .converter = Content::kFarConverterName});
   if (!source) return std::unexpected(source.error());
@@ -476,25 +460,11 @@ LiveBackgroundHost::LoadBackgroundLayout(
   return layout;
 }
 
-std::optional<TiledBackgroundSection> LiveBackgroundHost::TiledBackground() {
-  const std::uint16_t* const words = VS::Field::roomData.tiled_background;
-  if (words == nullptr) return std::nullopt;
-  const std::size_t bytes = VS::Field::roomData.header.tiled_background_length;
-  if (bytes < kTiledSectionBytes) {
-    if (ShouldReport(refusedSections)) {
-      VS::Core::LogWarn(
-          kChannel,
-          "the room's tiled background section has {} bytes, fewer "
-          "than the {} its files need; no picture is loaded",
-          bytes, kTiledSectionBytes);
-    }
-    return std::nullopt;
-  }
-  const std::span section(reinterpret_cast<const std::byte*>(words), bytes);
-  return TiledBackgroundSection{
-      .texture_page_count = words[0],
-      .texture = BackgroundFileAt(section, kTiledTextureFileAt),
-      .layout = BackgroundFileAt(section, kTiledLayoutFileAt)};
+std::optional<Content::RoomTiledBackground>
+LiveBackgroundHost::TiledBackground() {
+  const RoomInstance* const instance = CurrentRoomInstance();
+  if (instance == nullptr) return std::nullopt;
+  return instance->room.gameplay.tiled_background;
 }
 
 bool LiveBackgroundHost::ReserveTexturePages(std::uint8_t& first_page,

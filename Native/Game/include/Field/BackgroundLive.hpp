@@ -9,7 +9,7 @@
 #include "Legacy/Psx.hpp"
 
 // Live binding for the room background (Background.hpp) over the copied
-// background globals (BackgroundLiveState.hpp), the room record, the frame
+// background globals (BackgroundLiveState.hpp), the room's records, the frame
 // scratch camera, typed native layouts, converted images and the frame's
 // primitive buffer. Each entry loads the globals into a RoomBackgroundState,
 // runs the typed core and stores them back. The entries keep the original
@@ -46,8 +46,8 @@ class LiveBackgroundHost final : public BackgroundHost {
   [[nodiscard]] CameraVector ReferenceRotation() override;
   [[nodiscard]] std::expected<std::shared_ptr<const OwnedBackgroundLayout>,
                               std::string>
-  LoadBackgroundLayout(const TiledBackgroundSection& section) override;
-  [[nodiscard]] std::optional<TiledBackgroundSection> TiledBackground()
+  LoadBackgroundLayout(const Content::RoomTiledBackground& background) override;
+  [[nodiscard]] std::optional<Content::RoomTiledBackground> TiledBackground()
       override;
   [[nodiscard]] bool ReserveTexturePages(std::uint8_t& first_page,
                                          int page_count, int owner) override;

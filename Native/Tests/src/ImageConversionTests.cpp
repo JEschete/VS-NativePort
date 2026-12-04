@@ -51,7 +51,6 @@
 #include "Extract/WorkshopRecipeConversion.hpp"
 #include "Extract/ZndConversion.hpp"
 #include "Extract/ZudConversion.hpp"
-#include "Field/BackgroundLive.hpp"
 #include "TestSupport/AudioConversionFixture.hpp"
 #include "TestSupport/EndingDisplayRecorder.hpp"
 
@@ -341,12 +340,9 @@ DataFiles::const_iterator FirstBackgroundTim(const DataFiles& input_files) {
   });
 }
 
-VS::Field::BackgroundFile BackgroundFileForEntry(
-    const Content::DataStore::Entry& entry) {
-  const auto rounded_size = static_cast<std::uint64_t>(entry.SectorCount()) *
-                            Content::DataStore::kDataSectorBytes;
-  return {.lba = static_cast<std::int32_t>(entry.lba),
-          .size = static_cast<std::int32_t>(rounded_size)};
+std::uint64_t RoundedSizeOf(const Content::DataStore::Entry& entry) {
+  return static_cast<std::uint64_t>(entry.SectorCount()) *
+         Content::DataStore::kDataSectorBytes;
 }
 
 void VerifyCorpusTimRoundTrips(const fs::path& converted_root,
@@ -395,12 +391,10 @@ BackgroundRead BackgroundReadOf(const Content::DataStore::Entry& entry) {
   if (store == nullptr) {
     throw std::logic_error("fixture data store is not open");
   }
-  const auto file = BackgroundFileForEntry(entry);
-  const Content::ConvertedRead read{
-      .lba = entry.lba,
-      .rounded_size = static_cast<std::uint64_t>(file.size),
-      .extension = ".TIM",
-      .converter = "tim-png"};
+  const Content::ConvertedRead read{.lba = entry.lba,
+                                    .rounded_size = RoundedSizeOf(entry),
+                                    .extension = ".TIM",
+                                    .converter = "tim-png"};
   auto source = Content::FindConvertedSource(*store, read);
   if (!source) throw std::logic_error(source.error());
   return {.store = *store, .request = read, .source = *source};

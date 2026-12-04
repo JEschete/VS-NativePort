@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "Content/BackgroundAssets.hpp"
+#include "Content/RoomGameplay.hpp"
 #include "Field/Camera.hpp"
 #include "Field/WeatherArea.hpp"
 
@@ -26,15 +27,6 @@ namespace VS::Field {
 struct RoomWeatherState;  // Field/Environment.hpp
 
 struct OwnedBackgroundLayout;
-
-// A file on the disc, in sectors and bytes (vs_main_CdFile).
-struct BackgroundFile {
-  std::int32_t lba = 0;
-  std::int32_t size = 0;
-
-  friend bool operator==(const BackgroundFile&,
-                         const BackgroundFile&) = default;
-};
 
 // The room's sky gradient, zenith to horizon, as 0x00BBGGRR words.
 inline constexpr std::size_t kGradientColorCount = 5;
@@ -186,14 +178,6 @@ struct BackgroundLayout {
   std::int32_t cell_size_units = Content::kBackgroundDefaultCellUnits;
 };
 
-// Room import provenance. The native layout selects its image; the original
-// image file and page count do not choose or constrain the runtime resource.
-struct TiledBackgroundSection {
-  std::uint16_t texture_page_count = 0;
-  BackgroundFile texture;
-  BackgroundFile layout;
-};
-
 // Native indexed pixels prepared for the current texture-page renderer.
 struct BackgroundTextureUpload {
   TextureRect source_rect;
@@ -246,9 +230,10 @@ class BackgroundHost {
   [[nodiscard]] virtual CameraVector ReferenceRotation() = 0;
   [[nodiscard]] virtual std::expected<
       std::shared_ptr<const OwnedBackgroundLayout>, std::string>
-  LoadBackgroundLayout(const TiledBackgroundSection& section) = 0;
-  // vs_battle_roomData.tiledBackground, absent when the room has none.
-  [[nodiscard]] virtual std::optional<TiledBackgroundSection>
+  LoadBackgroundLayout(const Content::RoomTiledBackground& background) = 0;
+  // The room's tiled background, absent outside a room or without one. Its
+  // converted layout selects the picture's image.
+  [[nodiscard]] virtual std::optional<Content::RoomTiledBackground>
   TiledBackground() = 0;
   // func_8007DFF0 and func_8007E0A8: lends or retires texture pages; the
   // reservation is false when it was refused.

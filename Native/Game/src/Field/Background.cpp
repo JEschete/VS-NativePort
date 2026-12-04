@@ -286,9 +286,9 @@ std::int32_t QueueTiledBackgroundLoad(BackgroundHost& host,
   ReleaseTiledBackground(host, state);
   state.texture_page = static_cast<std::uint8_t>(texture_page);
   state.texture_uploaded = 0;
-  if (const std::optional<TiledBackgroundSection> section =
+  if (const std::optional<Content::RoomTiledBackground> background =
           host.TiledBackground()) {
-    auto layout = host.LoadBackgroundLayout(*section);
+    auto layout = host.LoadBackgroundLayout(*background);
     if (!layout || !*layout) {
       VS::Core::LogError(kChannel, "QueueTiledBackgroundLoad: {}",
                          layout ? "empty native background" : layout.error());
