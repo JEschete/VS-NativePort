@@ -59,10 +59,13 @@ constexpr std::int32_t kEighth = std::int32_t{1} << kEighthShift;
 
 // Polygon record fields (RD:39-50).
 constexpr std::size_t kBaseAt = 0;
-constexpr std::array<std::size_t, kRoomQuadCornerCount> kCornerAt{0, 6, 9,
-                                                                  32};
-constexpr std::array<std::size_t, kRoomQuadCornerCount> kColorAt{12, 16, 20,
-                                                                 36};
+constexpr std::array<std::size_t, kRoomQuadCornerCount> kCornerAt{0, 6, 9, 32};
+constexpr std::array<std::size_t, kRoomQuadCornerCount> kColorAt{
+    12,
+    16,
+    20,
+    36,
+};
 constexpr std::array<std::size_t, kRoomQuadCornerCount> kUAt{24, 28, 19, 35};
 constexpr std::array<std::size_t, kRoomQuadCornerCount> kVAt{25, 29, 23, 39};
 constexpr std::size_t kCommandAt = 15;
@@ -108,9 +111,9 @@ bool FitsHalfword(std::int64_t value) {
 
 Check ValidateWords(const RoomPolygon& polygon, const std::string& where) {
   if ((polygon.texture_page & ~kPageBits) != 0) {
-    return std::unexpected(std::format(
-        "{}: texture page word {:#06x} is not a 4-bit page at y 0", where,
-        polygon.texture_page));
+    return std::unexpected(
+        std::format("{}: texture page word {:#06x} is not a 4-bit page at y 0",
+                    where, polygon.texture_page));
   }
   if (!polygon.semi_transparent &&
       (polygon.texture_page & kPageBlendBits) != 0) {
@@ -119,8 +122,8 @@ Check ValidateWords(const RoomPolygon& polygon, const std::string& where) {
         where, polygon.texture_page));
   }
   if ((polygon.clut & kClutUnusedBit) != 0) {
-    return std::unexpected(std::format(
-        "{}: palette word {:#06x} sets bit 15", where, polygon.clut));
+    return std::unexpected(std::format("{}: palette word {:#06x} sets bit 15",
+                                       where, polygon.clut));
   }
   const std::uint32_t row = RoomClutRow(polygon.clut);
   if (row < kRoomPaletteFirstRow ||
@@ -145,12 +148,11 @@ Check ValidatePolygon(const RoomPolygon& polygon, RoomPolygonRef ref) {
   const std::string where = PolygonWhere(ref);
   if (ref.kind == RoomPolygonKind::kTriangle) {
     const std::size_t last = kRoomTriangleCornerCount;
-    if (polygon.corners.at(last) != RoomVector{} ||
-        polygon.uvs.at(last) != RoomUv{} ||
-        polygon.colors.at(last) != RoomColor{}) {
+    if (polygon.corners.at(last) != RoomVector() ||
+        polygon.uvs.at(last) != RoomUv() ||
+        polygon.colors.at(last) != RoomColor()) {
       return std::unexpected(std::format(
-          "{}: a triangle's fourth corner, UV and colour must be zero",
-          where));
+          "{}: a triangle's fourth corner, UV and colour must be zero", where));
     }
   }
   return ValidateWords(polygon, where);
@@ -184,8 +186,7 @@ Result<std::int32_t> HalfwordWord(Bytes record, std::size_t at,
 }
 
 Result<RoomVector> HalfwordVector(Bytes record, std::size_t at,
-                                  std::string_view field,
-                                  std::uint32_t group) {
+                                  std::string_view field, std::uint32_t group) {
   RoomVector vector{};
   for (std::size_t axis = 0; axis < vector.size(); ++axis) {
     auto value =
@@ -198,7 +199,7 @@ Result<RoomVector> HalfwordVector(Bytes record, std::size_t at,
 
 std::optional<RoomGroupViewInit> ViewInitOf(Bytes record) {
   const Bytes view = record.subspan(kViewAt);
-  if (std::ranges::all_of(view, [](std::byte b) { return b == std::byte{}; })) {
+  if (std::ranges::count(view, std::byte{}) == std::ranges::ssize(view)) {
     return RoomGroupViewInit::kZero;
   }
   for (std::size_t element = 0; element < kViewRotationCount; ++element) {
@@ -226,8 +227,8 @@ RoomGroupFlags FlagsOf(std::uint8_t bits) {
   };
 }
 
-Result<RoomVector> CornerOf(Bytes record, std::size_t corner,
-                            unsigned shift, const std::string& where) {
+Result<RoomVector> CornerOf(Bytes record, std::size_t corner, unsigned shift,
+                            const std::string& where) {
   RoomVector position{};
   for (std::size_t axis = 0; axis < position.size(); ++axis) {
     const std::int32_t base = S16(record, kBaseAt + axis * mpd::kHalfBytes);
@@ -238,9 +239,9 @@ Result<RoomVector> CornerOf(Bytes record, std::size_t corner,
     const std::int32_t delta = S8(record, kCornerAt.at(corner) + axis);
     const std::int32_t value = base + delta * (std::int32_t{1} << shift);
     if (!FitsHalfword(value)) {
-      return std::unexpected(std::format(
-          "{}: corner {} {} is {}, which wraps past a halfword", where, corner,
-          kAxisNames.at(axis), value));
+      return std::unexpected(
+          std::format("{}: corner {} {} is {}, which wraps past a halfword",
+                      where, corner, kAxisNames.at(axis), value));
     }
     position.at(axis) = value;
   }
@@ -250,15 +251,14 @@ Result<RoomVector> CornerOf(Bytes record, std::size_t corner,
 Check DecodeCommand(std::uint8_t command, RoomPolygonKind kind,
                     const std::string& where, RoomPolygon& polygon) {
   if ((command & kCommandMask) != kCommandBase) {
-    return std::unexpected(std::format(
-        "{}: command {:#04x} is not a textured, shaded polygon", where,
-        command));
+    return std::unexpected(
+        std::format("{}: command {:#04x} is not a textured, shaded polygon",
+                    where, command));
   }
   const bool quad = (command & kCommandQuad) != 0;
   if (quad != (kind == RoomPolygonKind::kQuad)) {
-    return std::unexpected(std::format("{}: command {:#04x} draws a {}",
-                                       where, command,
-                                       quad ? "quad" : "triangle"));
+    return std::unexpected(std::format("{}: command {:#04x} draws a {}", where,
+                                       command, quad ? "quad" : "triangle"));
   }
   polygon.double_sided = (command & kCommandDoubleSided) != 0;
   polygon.semi_transparent = (command & kCommandSemi) != 0;
@@ -269,8 +269,8 @@ Result<RoomPolygon> DecodePolygon(Bytes record, RoomPolygonRef ref,
                                   unsigned shift) {
   const std::string where = PolygonWhere(ref);
   RoomPolygon polygon;
-  if (auto command = DecodeCommand(U8(record, kCommandAt), ref.kind, where,
-                                   polygon);
+  if (auto command =
+          DecodeCommand(U8(record, kCommandAt), ref.kind, where, polygon);
       !command) {
     return std::unexpected(command.error());
   }
@@ -302,8 +302,8 @@ Result<std::vector<RoomPolygon>> DecodePolygons(Bytes records,
   for (std::uint32_t index = 0; index < count; ++index) {
     RoomPolygonRef ref = first;
     ref.index = index;
-    auto polygon = DecodePolygon(records.subspan(index * size, size), ref,
-                                 shift);
+    auto polygon =
+        DecodePolygon(records.subspan(index * size, size), ref, shift);
     if (!polygon) return std::unexpected(polygon.error());
     polygons.push_back(*polygon);
   }
@@ -336,8 +336,8 @@ Result<RoomGeometryGroup> DecodeGroup(Bytes section,
                                       const RoomGeometryLayout& layout,
                                       std::uint32_t group,
                                       RoomGeometryGroupImport& import) {
-  const Bytes record = section.subspan(RoomGeometryGroupOffset(group),
-                                       kRoomGeometryGroupBytes);
+  const Bytes record =
+      section.subspan(RoomGeometryGroupOffset(group), kRoomGeometryGroupBytes);
   RoomGeometryGroup out;
   out.facing_mask = U8(record, kFacingMaskAt);
   const std::uint8_t bits = U8(record, kFlagsAt);
@@ -401,18 +401,18 @@ Check PutGroupRecord(Out record, const RoomGeometryGroup& group,
   PutU8(record, kFacingMaskAt, group.facing_mask);
   PutU8(record, kFlagsAt, FlagBits(group.flags, import.flag_0200));
   if (!FitsHalfword(group.depth_bias)) {
-    return std::unexpected(std::format(
-        "geometry group {}: depth bias {} is past a halfword", index,
-        group.depth_bias));
+    return std::unexpected(
+        std::format("geometry group {}: depth bias {} is past a halfword",
+                    index, group.depth_bias));
   }
   PutU16(record, kDepthBiasAt, static_cast<std::uint16_t>(group.depth_bias));
-  if (auto put = PutHalfwordWords(record, kOriginAt, group.origin, "origin",
-                                  index);
+  if (auto put =
+          PutHalfwordWords(record, kOriginAt, group.origin, "origin", index);
       !put) {
     return put;
   }
-  if (auto put = PutHalfwordWords(record, kAnglesAt, group.angles, "angle",
-                                  index);
+  if (auto put =
+          PutHalfwordWords(record, kAnglesAt, group.angles, "angle", index);
       !put) {
     return put;
   }
@@ -434,16 +434,16 @@ Check PutCorners(Out record, const RoomPolygon& polygon, RoomPolygonKind kind,
     for (std::size_t corner = 0; corner < CornerCount(kind); ++corner) {
       const std::int32_t value = polygon.corners.at(corner).at(axis);
       if (!FitsHalfword(value)) {
-        return std::unexpected(std::format(
-            "{}: corner {} {} {} is past a halfword", where, corner,
-            kAxisNames.at(axis), value));
+        return std::unexpected(
+            std::format("{}: corner {} {} {} is past a halfword", where, corner,
+                        kAxisNames.at(axis), value));
       }
     }
     PutU16(record, kBaseAt + axis * mpd::kHalfBytes,
            static_cast<std::uint16_t>(base.at(axis)));
     for (std::size_t corner = 1; corner < CornerCount(kind); ++corner) {
-      const std::int32_t delta = polygon.corners.at(corner).at(axis) -
-                                 base.at(axis);
+      const std::int32_t delta =
+          polygon.corners.at(corner).at(axis) - base.at(axis);
       if (shift != 0 && delta % kEighth != 0) {
         return std::unexpected(std::format(
             "{}: corner {} is {} from corner 0 on {}; outside full_precision "
@@ -514,10 +514,9 @@ Check PutGroup(Out section, const RoomGeometryLayout& layout,
                const RoomGeometryGroupImport& import) {
   auto block = RoomGeometryBlockOffset(layout, index);
   if (!block) return std::unexpected(block.error());
-  if (auto put = PutGroupRecord(
-          section.subspan(RoomGeometryGroupOffset(index),
-                          kRoomGeometryGroupBytes),
-          group, index, *block, import);
+  if (auto put = PutGroupRecord(section.subspan(RoomGeometryGroupOffset(index),
+                                                kRoomGeometryGroupBytes),
+                                group, index, *block, import);
       !put) {
     return put;
   }
@@ -536,8 +535,8 @@ Check PutGroup(Out section, const RoomGeometryLayout& layout,
   }
   return PutPolygons(
       triangles.subspan(group.triangles.size() * kRoomTriangleBytes),
-      group.quads, RoomPolygonRef{.group = index, .kind = RoomPolygonKind::kQuad},
-      shift);
+      group.quads,
+      RoomPolygonRef{.group = index, .kind = RoomPolygonKind::kQuad}, shift);
 }
 
 // --- Binding.
@@ -560,10 +559,10 @@ bool IsPaletteTexture(const RoomZoneTexture& texture) {
 
 TexelBounds BoundsOf(const RoomPolygon& polygon, RoomPolygonKind kind) {
   const auto uvs = std::span(polygon.uvs).first(CornerCount(kind));
-  const auto [u_low, u_high] = std::ranges::minmax(
-      uvs, {}, [](const RoomUv& uv) { return uv.u; });
-  const auto [v_low, v_high] = std::ranges::minmax(
-      uvs, {}, [](const RoomUv& uv) { return uv.v; });
+  const auto [u_low, u_high] =
+      std::ranges::minmax(uvs, {}, [](const RoomUv& uv) { return uv.u; });
+  const auto [v_low, v_high] =
+      std::ranges::minmax(uvs, {}, [](const RoomUv& uv) { return uv.v; });
   const auto x = static_cast<std::int32_t>(
       RoomTexturePageColumn(polygon.texture_page) * kPageColumns);
   return TexelBounds{
@@ -583,9 +582,9 @@ Result<std::optional<std::uint32_t>> PageImageOf(
   for (const RoomZoneTexture& texture : textures) {
     if (IsPaletteTexture(texture) || !Holds(texture.rect, bounds)) continue;
     if (found) {
-      return std::unexpected(std::format(
-          "zone textures {} and {} both hold its texels", *found,
-          texture.index));
+      return std::unexpected(
+          std::format("zone textures {} and {} both hold its texels", *found,
+                      texture.index));
     }
     if (static_cast<std::uint32_t>(texture.rect.x) / kPageColumns != page) {
       return std::unexpected(std::format(
@@ -598,15 +597,15 @@ Result<std::optional<std::uint32_t>> PageImageOf(
   return found;
 }
 
-Result<RoomPaletteBinding> PaletteOf(std::uint16_t clut,
-                                     std::span<const RoomZoneTexture> textures) {
+Result<RoomPaletteBinding> PaletteOf(
+    std::uint16_t clut, std::span<const RoomZoneTexture> textures) {
   const auto x = static_cast<std::int32_t>(RoomClutColumn(clut));
   const auto y = static_cast<std::int32_t>(RoomClutRow(clut));
-  const TexelBounds bounds{.left = x,
-                           .right = x + static_cast<std::int32_t>(
-                                            kRoomPaletteColors) - 1,
-                           .top = y,
-                           .bottom = y};
+  const TexelBounds bounds{
+      .left = x,
+      .right = x + static_cast<std::int32_t>(kRoomPaletteColors) - 1,
+      .top = y,
+      .bottom = y};
   for (const RoomZoneTexture& texture : textures) {
     if (!IsPaletteTexture(texture) || !Holds(texture.rect, bounds)) continue;
     return RoomPaletteBinding{
@@ -672,16 +671,18 @@ std::expected<void, std::string> EncodeRoomGeometry(
     MpdFile& file) {
   const std::size_t count = geometry.groups.size();
   if (count > kRoomGeometryGroupLimit) {
-    return std::unexpected(std::format(
-        "geometry has {} groups; the room file holds at most {}", count,
-        kRoomGeometryGroupLimit));
+    return std::unexpected(
+        std::format("geometry has {} groups; the room file holds at most {}",
+                    count, kRoomGeometryGroupLimit));
   }
   if (import != nullptr && import->groups.size() != count) {
     return std::unexpected(
         std::format("geometry import has {} groups; the geometry has {}",
                     import->groups.size(), count));
   }
-  if (auto valid = ValidateRoomGeometry(geometry); !valid) return valid;
+  if (auto valid = ValidateRoomGeometry(geometry); !valid) {
+    return valid;
+  }
   const auto section = static_cast<std::size_t>(MpdRoomSection::kGeometry);
   if (count == 0) {
     if (file.room) file.room->at(section).clear();

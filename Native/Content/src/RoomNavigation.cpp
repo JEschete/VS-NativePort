@@ -12,7 +12,7 @@
 
 #include "Content/MpdFile.hpp"
 #include "Content/RoomGeometryLayout.hpp"
-#include "RoomNavigationCodec.hpp"
+#include "Content/RoomNavigationCodec.hpp"
 
 namespace VS::Content {
 namespace {
@@ -68,17 +68,17 @@ Status ValidateGrid(const RoomNavigation& navigation) {
 
 Status ValidateBounds(const RoomCameraBounds& bounds, std::string_view where) {
   if (bounds.min.x > bounds.max.x || bounds.min.z > bounds.max.z) {
-    return std::unexpected(std::format(
-        "{}: min ({}, {}) is past max ({}, {})", where, bounds.min.x,
-        bounds.min.z, bounds.max.x, bounds.max.z));
+    return std::unexpected(std::format("{}: min ({}, {}) is past max ({}, {})",
+                                       where, bounds.min.x, bounds.min.z,
+                                       bounds.max.x, bounds.max.z));
   }
   return {};
 }
 
 Status ValidateRouteEnd(const RoomAiRouteEnd& end, std::string_view where) {
   if (end.step_kind >= kStepKinds) {
-    return std::unexpected(std::format(
-        "{}: step kind {} is not 0 to 3", where, end.step_kind));
+    return std::unexpected(
+        std::format("{}: step kind {} is not 0 to 3", where, end.step_kind));
   }
   if (end.step_length < 1 || (end.platform_gate && end.step_length != 1)) {
     return std::unexpected(std::format(
@@ -94,9 +94,9 @@ Status ValidateRoutes(const RoomAiNavigation& ai) {
     const RoomAiRoute& route = ai.routes[index];
     const std::string where = std::format("navigation.ai.routes {}", index);
     if (!seen.emplace(route.from_area, route.to_area).second) {
-      return std::unexpected(std::format(
-          "{}: area {} to {} is routed twice", where, route.from_area,
-          route.to_area));
+      return std::unexpected(std::format("{}: area {} to {} is routed twice",
+                                         where, route.from_area,
+                                         route.to_area));
     }
     if (auto first = ValidateRouteEnd(route.first, where); !first) {
       return first;
@@ -122,7 +122,9 @@ Status ValidateAi(const RoomNavigation& navigation) {
       !bounds) {
     return bounds;
   }
-  if (auto routes = ValidateRoutes(ai); !routes) return routes;
+  if (auto routes = ValidateRoutes(ai); !routes) {
+    return routes;
+  }
   std::set<std::pair<std::uint32_t, std::uint32_t>> seen;
   for (std::size_t index = 0; index < ai.platform_links.size(); ++index) {
     const RoomAiPlatformLink& link = ai.platform_links[index];
@@ -145,16 +147,16 @@ Status ValidateFloorTriggers(const RoomNavigation& navigation) {
     const std::string where =
         std::format("navigation.floor_triggers {}", index);
     if (!InGrid(navigation, trigger.tile)) {
-      return std::unexpected(std::format(
-          "{}: tile ({}, {}) is outside the grid", where, trigger.tile.x,
-          trigger.tile.z));
+      return std::unexpected(
+          std::format("{}: tile ({}, {}) is outside the grid", where,
+                      trigger.tile.x, trigger.tile.z));
     }
     if (trigger.kind == RoomFloorTriggerKind::kSavePoint &&
         (trigger.save_point_id == 0 ||
          !save_ids.insert(trigger.save_point_id).second)) {
-      return std::unexpected(std::format(
-          "{}: save point id {} is 0 or used twice", where,
-          trigger.save_point_id));
+      return std::unexpected(
+          std::format("{}: save point id {} is 0 or used twice", where,
+                      trigger.save_point_id));
     }
   }
   return {};
@@ -164,9 +166,8 @@ Status ValidateLock(const RoomNavigation& navigation, std::size_t index) {
   const RoomLockTrigger& lock = navigation.lock_triggers[index];
   const std::string where = std::format("navigation.locks {}", index);
   if (!InGrid(navigation, lock.tile)) {
-    return std::unexpected(std::format(
-        "{}: tile ({}, {}) is outside the grid", where, lock.tile.x,
-        lock.tile.z));
+    return std::unexpected(std::format("{}: tile ({}, {}) is outside the grid",
+                                       where, lock.tile.x, lock.tile.z));
   }
   if ((lock.lock == RoomLockKind::kItem ||
        lock.lock == RoomLockKind::kItemOrMagic) &&
@@ -178,9 +179,9 @@ Status ValidateLock(const RoomNavigation& navigation, std::size_t index) {
     const std::uint32_t link = *lock.linked_lock;
     if (link >= navigation.lock_triggers.size() || link == index ||
         navigation.lock_triggers[link].linked_lock != index) {
-      return std::unexpected(std::format(
-          "{}: linked lock {} is not another lock that links back", where,
-          link));
+      return std::unexpected(
+          std::format("{}: linked lock {} is not another lock that links back",
+                      where, link));
     }
   }
   return {};
@@ -199,9 +200,9 @@ Status ValidateViews(const RoomNavigation& navigation,
     }
     for (const std::uint32_t group : view.hide_groups) {
       if (group >= geometry_groups) {
-        return std::unexpected(std::format(
-            "{}: group {} is not one of the {} geometry groups", where, group,
-            geometry_groups));
+        return std::unexpected(
+            std::format("{}: group {} is not one of the {} geometry groups",
+                        where, group, geometry_groups));
       }
     }
   }
@@ -214,9 +215,9 @@ Status ValidatePlatforms(const RoomNavigation& navigation,
     const RoomMovingPlatform& platform = navigation.platforms[index];
     const std::string where = std::format("navigation.platforms {}", index);
     if (platform.group && *platform.group >= geometry_groups) {
-      return std::unexpected(std::format(
-          "{}: group {} is not one of the {} geometry groups", where,
-          *platform.group, geometry_groups));
+      return std::unexpected(
+          std::format("{}: group {} is not one of the {} geometry groups",
+                      where, *platform.group, geometry_groups));
     }
     const std::size_t points = platform.waypoints.size();
     if (platform.deck_cell.door) {
@@ -332,7 +333,9 @@ std::expected<RoomNavigationDecoded, std::string> DecodeRoomNavigation(
 
 std::expected<void, std::string> ValidateRoomNavigation(
     const RoomNavigation& navigation, std::size_t geometry_groups) {
-  if (auto grid = ValidateGrid(navigation); !grid) return grid;
+  if (auto grid = ValidateGrid(navigation); !grid) {
+    return grid;
+  }
   if (navigation.camera_bounds) {
     if (auto bounds = ValidateBounds(*navigation.camera_bounds,
                                      "navigation.camera_bounds");
@@ -340,11 +343,17 @@ std::expected<void, std::string> ValidateRoomNavigation(
       return bounds;
     }
   }
-  if (auto ai = ValidateAi(navigation); !ai) return ai;
-  if (auto floor = ValidateFloorTriggers(navigation); !floor) return floor;
+  if (auto ai = ValidateAi(navigation); !ai) {
+    return ai;
+  }
+  if (auto floor = ValidateFloorTriggers(navigation); !floor) {
+    return floor;
+  }
   for (std::size_t index = 0; index < navigation.lock_triggers.size();
        ++index) {
-    if (auto lock = ValidateLock(navigation, index); !lock) return lock;
+    if (auto lock = ValidateLock(navigation, index); !lock) {
+      return lock;
+    }
   }
   if (auto views = ValidateViews(navigation, geometry_groups); !views) {
     return views;
@@ -358,23 +367,25 @@ std::expected<void, std::string> EncodeRoomNavigation(
   if (!file.room && navigation == RoomNavigation{}) return {};
   MpdFile encoded = file;
   if (!encoded.room) encoded.room.emplace();
-  const std::array<std::pair<MpdRoomSection, Encoded>, kSections> sections{{
-      {MpdRoomSection::kCollisionMap,
-       nav::EncodeCollision(navigation.collision, import)},
-      {MpdRoomSection::kTileCells, nav::EncodeTiles(navigation, import)},
-      {MpdRoomSection::kZoneBounds,
-       nav::EncodeCameraBounds(navigation.camera_bounds)},
-      {MpdRoomSection::kSection7, Section7Of(navigation, import)},
-      {MpdRoomSection::kAiNavigation, nav::EncodeAi(navigation, import)},
-      {MpdRoomSection::kFloorTriggers,
-       nav::EncodeFloorTriggers(navigation, import)},
-      {MpdRoomSection::kLockTriggers,
-       nav::EncodeLockTriggers(navigation, import)},
-      {MpdRoomSection::kViewTriggers, nav::EncodeViewTriggers(navigation)},
-      {MpdRoomSection::kMovingPlatforms,
-       nav::EncodePlatforms(navigation, import)}}};
+  const std::array<std::pair<MpdRoomSection, Encoded>, kSections> sections{
+      {{MpdRoomSection::kCollisionMap,
+        nav::EncodeCollision(navigation.collision, import)},
+       {MpdRoomSection::kTileCells, nav::EncodeTiles(navigation, import)},
+       {MpdRoomSection::kZoneBounds,
+        nav::EncodeCameraBounds(navigation.camera_bounds)},
+       {MpdRoomSection::kSection7, Section7Of(navigation, import)},
+       {MpdRoomSection::kAiNavigation, nav::EncodeAi(navigation, import)},
+       {MpdRoomSection::kFloorTriggers,
+        nav::EncodeFloorTriggers(navigation, import)},
+       {MpdRoomSection::kLockTriggers,
+        nav::EncodeLockTriggers(navigation, import)},
+       {MpdRoomSection::kViewTriggers, nav::EncodeViewTriggers(navigation)},
+       {MpdRoomSection::kMovingPlatforms,
+        nav::EncodePlatforms(navigation, import)}}};
   for (const auto& [id, bytes] : sections) {
-    if (auto put = Put(encoded, id, bytes); !put) return put;
+    if (auto put = Put(encoded, id, bytes); !put) {
+      return put;
+    }
   }
   file = std::move(encoded);
   return {};

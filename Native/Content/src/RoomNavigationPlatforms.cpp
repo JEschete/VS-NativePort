@@ -8,7 +8,7 @@
 
 #include "Content/MpdFields.hpp"
 #include "Content/RoomNavigation.hpp"
-#include "RoomNavigationCodec.hpp"
+#include "Content/RoomNavigationCodec.hpp"
 
 // moving_platforms (Field/Mpd.hpp MpdMovingPlatform, PlatformPlacement.cpp).
 // The disc holds each platform's initial motion state; it is rebuilt from the
@@ -67,8 +67,8 @@ std::pair<std::size_t, std::size_t> SegmentEnds(std::size_t segment,
 
 std::int32_t Velocity(std::int32_t from, std::int32_t to, std::int32_t ticks) {
   if (ticks != 0) {
-    return static_cast<std::int32_t>(
-        (static_cast<std::int64_t>(to) - from) / ticks);
+    return static_cast<std::int32_t>((static_cast<std::int64_t>(to) - from) /
+                                     ticks);
   }
   return 0;
 }
@@ -84,7 +84,8 @@ void PutSlot(Bytes& record, std::size_t at, const RoomPlatformWaypoint& slot) {
   mpd::PutU32(record, at, static_cast<std::uint32_t>(slot.x));
   mpd::PutU32(record, at + kYAt, static_cast<std::uint32_t>(slot.y));
   mpd::PutU32(record, at + kZAt, static_cast<std::uint32_t>(slot.z));
-  mpd::PutU32(record, at + kFourthAt, static_cast<std::uint32_t>(slot.wait_ticks));
+  mpd::PutU32(record, at + kFourthAt,
+              static_cast<std::uint32_t>(slot.wait_ticks));
 }
 
 RoomPlatformWaypoint SegmentSlot(const RoomMovingPlatform& platform,
@@ -131,8 +132,7 @@ std::expected<RoomMovingPlatform, std::string> DecodePlatform(
   const std::uint32_t deck_word = mpd::U32(record, kDeckCellAt);
   if ((deck_word & kDeckRefusedBits) != 0) {
     return std::unexpected(std::format(
-        "{}: deck cell 0x{:08x} sets unread or docked bits", where,
-        deck_word));
+        "{}: deck cell 0x{:08x} sets unread or docked bits", where, deck_word));
   }
   const auto deck = DecodeCell(deck_word, where);
   if (!deck) return std::unexpected(deck.error());
@@ -150,8 +150,8 @@ std::expected<RoomMovingPlatform, std::string> DecodePlatform(
         ReadSlot(record, kWaypointsAt + (point * kSlotBytes)));
   }
   for (std::size_t segment = 0; segment < 2 * end; ++segment) {
-    platform.travel_ticks.push_back(mpd::S32(
-        record, kSegmentsAt + (segment * kSlotBytes) + kFourthAt));
+    platform.travel_ticks.push_back(
+        mpd::S32(record, kSegmentsAt + (segment * kSlotBytes) + kFourthAt));
     const RoomPlatformWaypoint stored =
         ReadSlot(record, kSegmentsAt + (segment * kSlotBytes));
     if (stored != SegmentSlot(platform, segment)) {
@@ -161,10 +161,9 @@ std::expected<RoomMovingPlatform, std::string> DecodePlatform(
           where, segment, stored.wait_ticks));
     }
   }
-  RoomNavigationPlatformImport kept{
-      .record = static_cast<std::uint32_t>(index),
-      .freeze_tint_value = std::nullopt,
-      .unused_slots = {}};
+  RoomNavigationPlatformImport kept{.record = static_cast<std::uint32_t>(index),
+                                    .freeze_tint_value = std::nullopt,
+                                    .unused_slots = {}};
   if (swaps != 0 && swaps != kFreezeTintSwaps) kept.freeze_tint_value = swaps;
   const auto unused = [&](std::size_t from, std::size_t to) {
     kept.unused_slots.insert(kept.unused_slots.end(), record.begin() + from,
@@ -172,8 +171,9 @@ std::expected<RoomMovingPlatform, std::string> DecodePlatform(
   };
   unused(kWaypointsAt + ((end + 1) * kSlotBytes), kSegmentsAt);
   unused(kSegmentsAt + (2 * end * kSlotBytes), kPositionAt);
-  if (std::ranges::all_of(kept.unused_slots,
-                          [](std::byte value) { return value == std::byte{}; })) {
+  if (std::ranges::all_of(kept.unused_slots, [](std::byte value) {
+        return value == std::byte{};
+      })) {
     kept.unused_slots.clear();
   }
   if (kept.freeze_tint_value || !kept.unused_slots.empty()) {
@@ -201,8 +201,8 @@ Status CheckEncodable(const RoomMovingPlatform& platform,
   return {};
 }
 
-const RoomNavigationPlatformImport* ImportOf(
-    const RoomNavigationImport* import, std::size_t index) {
+const RoomNavigationPlatformImport* ImportOf(const RoomNavigationImport* import,
+                                             std::size_t index) {
   if (import == nullptr) return nullptr;
   for (const RoomNavigationPlatformImport& kept : import->platforms) {
     if (kept.record == index) return &kept;
@@ -295,9 +295,9 @@ Status DecodePlatforms(Section section, RoomNavigation& navigation,
 std::expected<Bytes, std::string> EncodePlatforms(
     const RoomNavigation& navigation, const RoomNavigationImport* import) {
   if (navigation.platforms.size() > kPlatformLimit) {
-    return std::unexpected(std::format(
-        "platforms: {} platforms; the MPD holds 4",
-        navigation.platforms.size()));
+    return std::unexpected(
+        std::format("platforms: {} platforms; the MPD holds 4",
+                    navigation.platforms.size()));
   }
   Bytes bytes;
   for (std::size_t index = 0; index < navigation.platforms.size(); ++index) {

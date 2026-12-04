@@ -49,6 +49,7 @@ inline constexpr std::string_view kRoomGeometryStem = "geometry";
 inline constexpr std::string_view kRoomGeometryGltf = "geometry.gltf";
 inline constexpr std::string_view kRoomGeometryBuffer = "geometry.bin";
 inline constexpr std::string_view kRoomGeometryGltfSchema =
+    // NOLINTNEXTLINE(whitespace/indent_namespace): wrapped constant.
     "vs.room-geometry-gltf";
 inline constexpr std::uint32_t kRoomGeometryGltfSchemaVersion = 1;
 
@@ -286,8 +287,7 @@ struct RoomGeometryGltfSpec {
   std::span<const RoomZoneTexture> textures;
   // The URI of the preview image of page TIM `image` through palette word
   // `clut`; without it the materials have no texture.
-  std::function<std::string(std::uint32_t image, std::uint16_t clut)>
-      image_uri;
+  std::function<std::string(std::uint32_t image, std::uint16_t clut)> image_uri;
 };
 
 // geometry.gltf and geometry.bin; no files without groups. Errors name

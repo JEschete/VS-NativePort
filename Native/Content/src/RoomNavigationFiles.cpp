@@ -1,3 +1,5 @@
+#include <lodepng.h>
+
 #include <algorithm>
 #include <array>
 #include <cstddef>
@@ -12,12 +14,10 @@
 #include <utility>
 #include <vector>
 
-#include <lodepng.h>
-
 #include "Content/ImageFiles.hpp"
 #include "Content/JsonText.hpp"
 #include "Content/RoomNavigation.hpp"
-#include "RoomNavigationCodec.hpp"
+#include "Content/RoomNavigationCodec.hpp"
 
 // The collision PNGs and the navigation import (schemas/rooms/
 // room-navigation-import.schema.json).
@@ -28,6 +28,7 @@ namespace nav = room_navigation;
 template <typename Value>
 using Result = std::expected<Value, std::string>;
 using Status = nav::Status;
+using nav::ListOf;
 
 constexpr unsigned kGreyDepth = 8;
 constexpr std::uint64_t kU32Max = std::numeric_limits<std::uint32_t>::max();
@@ -93,25 +94,6 @@ Result<std::optional<std::vector<std::byte>>> OptionalHex(
   return std::optional<std::vector<std::byte>>{std::move(*bytes)};
 }
 
-template <typename Value, typename Read>
-Result<std::vector<Value>> ListOf(const JsonMembers& members,
-                                  std::string_view key, Read read) {
-  auto list = members.Get(key);
-  if (!list) return std::unexpected(list.error());
-  if (!(*list)->is_array()) {
-    return std::unexpected(
-        std::format("{} must be an array", members.Where(key)));
-  }
-  std::vector<Value> values;
-  for (std::size_t index = 0; index < (*list)->size(); ++index) {
-    auto value =
-        read((**list)[index], std::format("{}[{}]", members.Where(key), index));
-    if (!value) return std::unexpected(value.error());
-    values.push_back(std::move(*value));
-  }
-  return values;
-}
-
 Result<RoomNavigationCellBits> CellBitsOf(const JsonDocument& json,
                                           const std::string& where) {
   const JsonMembers members(json, where);
@@ -144,8 +126,7 @@ Result<RoomNavigationRecordValue> RecordValueOf(const JsonDocument& json,
 Result<RoomNavigationPlatformImport> PlatformImportOf(
     const JsonDocument& json, const std::string& where) {
   const JsonMembers members(json, where);
-  if (auto only =
-          members.Only({"record", "freeze_tint_value", "unused_slots"});
+  if (auto only = members.Only({"record", "freeze_tint_value", "unused_slots"});
       !only) {
     return std::unexpected(only.error());
   }
@@ -238,12 +219,13 @@ std::expected<std::vector<std::uint8_t>, std::string> SamplesOfPng(
   if (width != Side(columns) || height != Side(rows) ||
       state.info_png.color.colortype != LCT_GREY ||
       state.info_png.color.bitdepth != kGreyDepth) {
-    return std::unexpected(std::format(
-        "{}: the samples must be an 8-bit greyscale {}x{} PNG", where,
-        Side(columns), Side(rows)));
+    return std::unexpected(
+        std::format("{}: the samples must be an 8-bit greyscale {}x{} PNG",
+                    where, Side(columns), Side(rows)));
   }
   std::vector<unsigned char> raw;
-  if (const unsigned error = lodepng::decode(raw, width, height, state, encoded);
+  if (const unsigned error =
+          lodepng::decode(raw, width, height, state, encoded);
       error != 0) {
     return std::unexpected(std::format("{}: cannot decode the PNG: {}", where,
                                        lodepng_error_text(error)));
@@ -296,10 +278,10 @@ JsonDocument RoomNavigationImportJson(const RoomNavigationImport& import) {
 std::expected<RoomNavigationImport, std::string> RoomNavigationImportOf(
     const JsonDocument& json, std::string_view where) {
   const JsonMembers members(json, std::string(where));
-  if (auto only = members.Only(
-          {"collision", "cell_bits", "section7", "ai_stale", "ai_tail",
-           "gate_end_reserved", "floor_switches", "lock_activations",
-           "platforms"});
+  if (auto only =
+          members.Only({"collision", "cell_bits", "section7", "ai_stale",
+                        "ai_tail", "gate_end_reserved", "floor_switches",
+                        "lock_activations", "platforms"});
       !only) {
     return std::unexpected(only.error());
   }
@@ -311,16 +293,18 @@ std::expected<RoomNavigationImport, std::string> RoomNavigationImportOf(
   if (!cells) return std::unexpected(cells.error());
   auto reserved = ListOf<std::uint16_t>(
       members, "gate_end_reserved",
-      [](const JsonDocument& value, const std::string& path) -> Result<std::uint16_t> {
-        if (!value.is_number_unsigned() || value.get<std::uint64_t>() > kU16Max) {
+      [](const JsonDocument& value,
+         const std::string& path) -> Result<std::uint16_t> {
+        if (!value.is_number_unsigned() ||
+            value.get<std::uint64_t>() > kU16Max) {
           return std::unexpected(std::format(
               "{} must be a whole number from 0 to {}", path, kU16Max));
         }
         return static_cast<std::uint16_t>(value.get<std::uint64_t>());
       });
   if (!reserved) return std::unexpected(reserved.error());
-  auto switches =
-      ListOf<RoomNavigationRecordValue>(members, "floor_switches", RecordValueOf);
+  auto switches = ListOf<RoomNavigationRecordValue>(members, "floor_switches",
+                                                    RecordValueOf);
   if (!switches) return std::unexpected(switches.error());
   auto activations = ListOf<RoomNavigationRecordValue>(
       members, "lock_activations", RecordValueOf);

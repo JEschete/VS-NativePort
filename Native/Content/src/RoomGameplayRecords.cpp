@@ -140,10 +140,9 @@ void PutDoor(const RoomDoor& door, std::span<std::byte> record) {
   PutU8(record, 0, static_cast<std::uint8_t>(door.target.zone));
   PutU8(record, 1, static_cast<std::uint8_t>(door.target.slot));
   PutU16(record, kDoorTileAt,
-         static_cast<std::uint16_t>(
-             door.tile_x | (door.tile_z << kTileZShift) |
-             (door.floor_layer << kLayerShift) |
-             (door.entry_surface << kSurfaceShift)));
+         static_cast<std::uint16_t>(door.tile_x | (door.tile_z << kTileZShift) |
+                                    (door.floor_layer << kLayerShift) |
+                                    (door.entry_surface << kSurfaceShift)));
   PutU16(record, kDoorEntryAt,
          static_cast<std::uint16_t>(
              door.required_flag_value | (door.entry_tile_x << kEntryXShift) |
@@ -159,15 +158,15 @@ void PutDoor(const RoomDoor& door, std::span<std::byte> record) {
 RoomWeatherDrift DriftAt(ByteSpan section, std::size_t at) {
   return {.base = S16(section, at),
           .limit = S16(section, at + mpd::kHalfBytes),
-          .interval = static_cast<std::uint32_t>(
-              static_cast<std::uint16_t>(S16(section, at + 2 * mpd::kHalfBytes)))};
+          .interval = static_cast<std::uint32_t>(static_cast<std::uint16_t>(
+              S16(section, at + 2 * mpd::kHalfBytes)))};
 }
 
 std::expected<void, std::string> CheckDrift(const RoomWeatherDrift& drift,
                                             std::string_view name) {
   const std::string where = std::format("environment {}", name);
-  if (auto fits = CheckFits(where, "base", drift.base, kSignedHalfMin,
-                            kSignedHalfMax);
+  if (auto fits =
+          CheckFits(where, "base", drift.base, kSignedHalfMin, kSignedHalfMax);
       !fits) {
     return fits;
   }
@@ -305,9 +304,8 @@ void PutEnvironment(const RoomEnvironment& environment,
            static_cast<std::uint32_t>(environment.sky_rotation.at(axis)));
   }
   PutU32(section, kFreezeAt,
-         environment.freeze_effect
-             ? *environment.freeze_effect
-             : static_cast<std::uint32_t>(kNoFall));
+         environment.freeze_effect ? *environment.freeze_effect
+                                   : static_cast<std::uint32_t>(kNoFall));
   PutU8(section, kWorkshopAt, static_cast<std::uint8_t>(environment.workshop));
   PutU8(section, kTrapLevelAt,
         static_cast<std::uint8_t>(environment.trap_level));
@@ -426,8 +424,7 @@ std::expected<std::vector<RoomDoor>, std::string> DecodeDoors(
   return doors;
 }
 
-std::expected<Bytes, std::string> EncodeDoors(
-    std::span<const RoomDoor> doors) {
+std::expected<Bytes, std::string> EncodeDoors(std::span<const RoomDoor> doors) {
   Bytes section(doors.size() * kDoorBytes);
   for (std::size_t index = 0; index < doors.size(); ++index) {
     if (auto fits = CheckDoor(doors[index], DoorWhere(index)); !fits) {
@@ -465,14 +462,14 @@ std::expected<Bytes, std::string> EncodeEnvironment(
 std::expected<std::vector<RoomContainer>, std::string> DecodeContainers(
     ByteSpan section) {
   if (section.size() % kContainerBytes != 0) {
-    return std::unexpected(std::format(
-        "containers: {} bytes are not whole 0x234-byte records",
-        section.size()));
+    return std::unexpected(
+        std::format("containers: {} bytes are not whole 0x234-byte records",
+                    section.size()));
   }
   std::vector<RoomContainer> containers;
   for (std::size_t at = 0; at < section.size(); at += kContainerBytes) {
-    auto container = ContainerAt(section.subspan(at, kContainerBytes),
-                                 containers.size());
+    auto container =
+        ContainerAt(section.subspan(at, kContainerBytes), containers.size());
     if (!container) return std::unexpected(container.error());
     containers.push_back(*container);
   }
@@ -483,10 +480,9 @@ std::expected<Bytes, std::string> EncodeContainers(
     std::span<const RoomContainer> containers) {
   Bytes section(containers.size() * kContainerBytes);
   for (std::size_t index = 0; index < containers.size(); ++index) {
-    if (auto put = PutContainer(
-            containers[index], index,
-            std::span(section).subspan(index * kContainerBytes,
-                                       kContainerBytes));
+    if (auto put = PutContainer(containers[index], index,
+                                std::span(section).subspan(
+                                    index * kContainerBytes, kContainerBytes));
         !put) {
       return std::unexpected(put.error());
     }

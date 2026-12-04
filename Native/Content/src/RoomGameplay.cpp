@@ -23,15 +23,17 @@ using room_gameplay::ByteSpan;
 using Sections = std::array<Bytes, kRoomGameplaySections>;
 
 constexpr std::array<std::string_view, kRoomGameplaySections> kSectionNames{
-    "doors",      "environment", "minimap_scene", "tiled_background",
-    "containers", "sound_data",  "triggers",      "entry_script",
-    "door_scripts", "placements", "loot"};
+    "doors",        "environment", "minimap_scene", "tiled_background",
+    "containers",   "sound_data",  "triggers",      "entry_script",
+    "door_scripts", "placements",  "loot",
+};
 
 // The room sections this family writes, in RoomGameplaySection order.
 constexpr std::array<MpdRoomSection, 6> kRoomSections{
-    MpdRoomSection::kDoors,         MpdRoomSection::kEnvironment,
-    MpdRoomSection::kMinimapScene,  MpdRoomSection::kTiledBackground,
-    MpdRoomSection::kContainers,    MpdRoomSection::kSoundData};
+    MpdRoomSection::kDoors,        MpdRoomSection::kEnvironment,
+    MpdRoomSection::kMinimapScene, MpdRoomSection::kTiledBackground,
+    MpdRoomSection::kContainers,   MpdRoomSection::kSoundData,
+};
 
 constexpr std::size_t kHexDigitBits = 4;
 constexpr std::uint8_t kHexDigitMask = 0xF;
@@ -123,8 +125,7 @@ std::expected<Sections, std::string> CanonicalSections(
   writer.Put(0, room_gameplay::EncodeDoors(records.doors));
   writer.Put(1, room_gameplay::EncodeEnvironment(records.environment));
   writer.Put(2, room_gameplay::EncodeMinimap(records.minimap));
-  writer.Put(3,
-             room_gameplay::EncodeTiledBackground(records.tiled_background));
+  writer.Put(3, room_gameplay::EncodeTiledBackground(records.tiled_background));
   writer.Put(4, room_gameplay::EncodeContainers(records.containers));
   writer.Put(5, room_gameplay::EncodeSoundEffects(records.sound_effects));
   writer.Put(6, room_gameplay::EncodeTriggers(records.triggers));
@@ -140,19 +141,18 @@ std::expected<std::optional<RoomGameplaySectionImport>, std::string>
 SectionImportOf(RoomGameplaySection section, ByteSpan original,
                 std::span<const std::byte> canonical) {
   if (canonical.size() > original.size()) {
-    return std::unexpected(
-        std::format("{}: {} bytes are shorter than the {} bytes its records "
-                    "encode to",
-                    RoomGameplaySectionName(section), original.size(),
-                    canonical.size()));
+    return std::unexpected(std::format(
+        "{}: {} bytes are shorter than the {} bytes its records "
+        "encode to",
+        RoomGameplaySectionName(section), original.size(), canonical.size()));
   }
   RoomGameplaySectionImport import{
       .section = section,
       .bytes = static_cast<std::uint32_t>(original.size()),
       .patches = {}};
   for (std::size_t at = 0; at < original.size(); ++at) {
-    const std::byte written = at < canonical.size() ? canonical[at]
-                                                    : std::byte{0};
+    const std::byte written =
+        at < canonical.size() ? canonical[at] : std::byte{0};
     if (written != original[at]) {
       import.patches.push_back(
           {.offset = static_cast<std::uint32_t>(at),
@@ -169,9 +169,9 @@ std::expected<void, std::string> ApplyImport(
     const RoomGameplaySectionImport& import, Bytes& bytes) {
   const std::string_view name = RoomGameplaySectionName(import.section);
   if (import.bytes < bytes.size()) {
-    return std::unexpected(std::format(
-        "{}: the import holds {} bytes; the records encode to {}", name,
-        import.bytes, bytes.size()));
+    return std::unexpected(
+        std::format("{}: the import holds {} bytes; the records encode to {}",
+                    name, import.bytes, bytes.size()));
   }
   bytes.resize(import.bytes);
   for (const RoomGameplayPatch& patch : import.patches) {
@@ -192,8 +192,8 @@ std::expected<void, std::string> ApplyImports(const RoomGameplayImport& import,
     const RoomGameplaySectionImport& section = import.sections[index];
     const auto at = static_cast<std::size_t>(section.section);
     if (at >= kRoomGameplaySections || (index > 0 && at <= previous)) {
-      return std::unexpected(std::format(
-          "import section {} is out of order or repeated", index));
+      return std::unexpected(
+          std::format("import section {} is out of order or repeated", index));
     }
     previous = at;
     if (auto applied = ApplyImport(section, sections.at(at)); !applied) {
@@ -204,9 +204,9 @@ std::expected<void, std::string> ApplyImports(const RoomGameplayImport& import,
 }
 
 void WriteSections(Sections& sections, MpdFile& file) {
-  const bool any_room = std::ranges::any_of(
-      std::span(sections).first(kRoomSections.size()),
-      [](const Bytes& bytes) { return !bytes.empty(); });
+  const bool any_room =
+      std::ranges::any_of(std::span(sections).first(kRoomSections.size()),
+                          [](const Bytes& bytes) { return !bytes.empty(); });
   if (any_room && !file.room) file.room.emplace();
   if (file.room) {
     for (std::size_t index = 0; index < kRoomSections.size(); ++index) {
@@ -288,9 +288,8 @@ std::expected<RoomGameplayDecoded, std::string> DecodeRoomGameplay(
   auto canonical = CanonicalSections(decoded.records);
   if (!canonical) return std::unexpected(canonical.error());
   for (std::size_t index = 0; index < kRoomGameplaySections; ++index) {
-    auto import =
-        SectionImportOf(static_cast<RoomGameplaySection>(index),
-                        sections.at(index), canonical->at(index));
+    auto import = SectionImportOf(static_cast<RoomGameplaySection>(index),
+                                  sections.at(index), canonical->at(index));
     if (!import) return std::unexpected(import.error());
     if (*import) decoded.import.sections.push_back(std::move(**import));
   }
@@ -300,7 +299,9 @@ std::expected<RoomGameplayDecoded, std::string> DecodeRoomGameplay(
 std::expected<void, std::string> EncodeRoomGameplay(
     const RoomGameplay& records, const RoomGameplayImport* import,
     MpdFile& file) {
-  if (auto valid = ValidateRoomGameplay(records); !valid) return valid;
+  if (auto valid = ValidateRoomGameplay(records); !valid) {
+    return valid;
+  }
   auto sections = CanonicalSections(records);
   if (!sections) return std::unexpected(sections.error());
   if (import != nullptr) {

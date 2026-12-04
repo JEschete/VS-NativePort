@@ -43,8 +43,12 @@ constexpr std::int64_t kByteMax = 0xFF;
 constexpr std::int64_t kHalfMax = 0xFFFF;
 
 constexpr std::size_t kAkaoHeaderBytes = 0x10;
-constexpr std::array<std::byte, 4> kAkaoMagic{std::byte{'A'}, std::byte{'K'},
-                                              std::byte{'A'}, std::byte{'O'}};
+constexpr std::array<std::byte, 4> kAkaoMagic{
+    std::byte{'A'},
+    std::byte{'K'},
+    std::byte{'A'},
+    std::byte{'O'},
+};
 constexpr std::size_t kEntriesAt = 4;
 constexpr std::size_t kSelectorAt = 8;
 constexpr std::uint32_t kBankMask = 0x7FFF;
@@ -126,19 +130,19 @@ std::expected<void, std::string> ReadTables(PayloadReader& reader,
 }
 
 std::expected<RoomMinimapRoom, std::string> SceneRoomAt(ByteSpan record,
-                                                         ByteSpan payload,
-                                                         std::size_t index) {
-  RoomMinimapRoom room{.zone = static_cast<std::uint32_t>(
-                           static_cast<std::uint16_t>(S16(record, kSceneZoneAt))),
-                       .slot = S16(record, kSceneMapAt) - 1,
-                       .vertices = {},
-                       .triangles = {},
-                       .quads = {},
-                       .bright_lines = {},
-                       .dim_lines = {},
-                       .doors = {}};
-  PayloadReader reader(payload,
-                       std::format("minimap_scene record {}", index));
+                                                        ByteSpan payload,
+                                                        std::size_t index) {
+  RoomMinimapRoom room{
+      .zone = static_cast<std::uint32_t>(
+          static_cast<std::uint16_t>(S16(record, kSceneZoneAt))),
+      .slot = S16(record, kSceneMapAt) - 1,
+      .vertices = {},
+      .triangles = {},
+      .quads = {},
+      .bright_lines = {},
+      .dim_lines = {},
+      .doors = {}};
+  PayloadReader reader(payload, std::format("minimap_scene record {}", index));
   auto vertices = reader.Count(kVertexBytes, "vertices");
   if (!vertices) return std::unexpected(vertices.error());
   for (std::uint32_t vertex = 0; vertex < *vertices; ++vertex) {
@@ -158,9 +162,8 @@ std::expected<RoomMinimapRoom, std::string> SceneRoomAt(ByteSpan record,
 }
 
 template <std::size_t kCorners>
-void AppendCorners(
-    std::span<const std::array<std::uint32_t, kCorners>> entries,
-    std::vector<std::byte>& bytes) {
+void AppendCorners(std::span<const std::array<std::uint32_t, kCorners>> entries,
+                   std::vector<std::byte>& bytes) {
   AppendU32(bytes, static_cast<std::uint32_t>(entries.size()));
   for (const auto& entry : entries) {
     for (std::size_t corner = 0; corner < kWordBytes; ++corner) {
@@ -187,15 +190,16 @@ std::expected<void, std::string> CheckTable(
     std::span<const std::array<std::uint32_t, kCorners>> entries,
     const std::string& where) {
   for (const auto& entry : entries) {
-    if (auto fits = CheckCorners(entry, where); !fits) return fits;
+    if (auto fits = CheckCorners(entry, where); !fits) {
+      return fits;
+    }
   }
   return {};
 }
 
 std::expected<void, std::string> CheckSceneRoom(const RoomMinimapRoom& room,
                                                 const std::string& where) {
-  if (auto fits = CheckFits(where, "zone", room.zone, 0, kHalfMax);
-      !fits) {
+  if (auto fits = CheckFits(where, "zone", room.zone, 0, kHalfMax); !fits) {
     return fits;
   }
   if (auto fits = CheckFits(where, "slot", room.slot, kSignedHalfMin - 1,
@@ -217,14 +221,24 @@ std::expected<void, std::string> CheckSceneRoom(const RoomMinimapRoom& room,
       }
     }
   }
-  if (auto fits = CheckTable<3>(room.triangles, where); !fits) return fits;
-  if (auto fits = CheckTable<4>(room.quads, where); !fits) return fits;
-  if (auto fits = CheckTable<2>(room.bright_lines, where); !fits) return fits;
-  if (auto fits = CheckTable<2>(room.dim_lines, where); !fits) return fits;
+  if (auto fits = CheckTable<3>(room.triangles, where); !fits) {
+    return fits;
+  }
+  if (auto fits = CheckTable<4>(room.quads, where); !fits) {
+    return fits;
+  }
+  if (auto fits = CheckTable<2>(room.bright_lines, where); !fits) {
+    return fits;
+  }
+  if (auto fits = CheckTable<2>(room.dim_lines, where); !fits) {
+    return fits;
+  }
   for (const RoomMinimapDoor& door : room.doors) {
     const std::array<std::uint32_t, 3> bytes{
         door.vertex, door.links_to.value_or(0), door.gate};
-    if (auto fits = CheckCorners(bytes, where); !fits) return fits;
+    if (auto fits = CheckCorners(bytes, where); !fits) {
+      return fits;
+    }
     if (door.links_to && *door.links_to == kNoLink) {
       return std::unexpected(std::format(
           "{}: door link 255 is the MPD spelling of no link", where));
@@ -248,8 +262,8 @@ std::vector<std::byte> ScenePayload(const RoomMinimapRoom& room) {
   AppendCorners<2>(room.dim_lines, bytes);
   std::vector<std::array<std::uint32_t, 4>> doors;
   for (const RoomMinimapDoor& door : room.doors) {
-    doors.push_back({door.vertex, door.links_to.value_or(kNoLink), door.state,
-                     door.gate});
+    doors.push_back(
+        {door.vertex, door.links_to.value_or(kNoLink), door.state, door.gate});
   }
   AppendCorners<4>(doors, bytes);
   return bytes;
@@ -269,10 +283,9 @@ std::expected<RoomSoundEffect, std::string> SoundEffectAt(ByteSpan blob,
         std::format("{}: more entries than offset words", where));
   }
   const ByteSpan programs = blob.subspan(kAkaoHeaderBytes);
-  return RoomSoundEffect{
-      .sample_bank = U32(blob, kSelectorAt) & kBankMask,
-      .entries = entries,
-      .programs = {programs.begin(), programs.end()}};
+  return RoomSoundEffect{.sample_bank = U32(blob, kSelectorAt) & kBankMask,
+                         .entries = entries,
+                         .programs = {programs.begin(), programs.end()}};
 }
 
 }  // namespace
@@ -284,25 +297,22 @@ std::expected<std::vector<RoomMinimapRoom>, std::string> DecodeMinimap(
     return std::unexpected("minimap_scene: the section has no room count");
   }
   const std::uint32_t count = U32(section, 0);
-  if (count == 0 ||
-      count > (section.size() - kWordBytes) / kSceneRecordBytes) {
+  if (count == 0 || count > (section.size() - kWordBytes) / kSceneRecordBytes) {
     return std::unexpected(std::format(
         "minimap_scene: {} room records do not fit the section", count));
   }
   std::vector<RoomMinimapRoom> rooms;
   std::size_t payload_at = kWordBytes + count * kSceneRecordBytes;
   for (std::uint32_t index = 0; index < count; ++index) {
-    const ByteSpan record =
-        section.subspan(kWordBytes + index * kSceneRecordBytes,
-                        kSceneRecordBytes);
+    const ByteSpan record = section.subspan(
+        kWordBytes + index * kSceneRecordBytes, kSceneRecordBytes);
     const std::uint32_t length = U32(record, kScenePayloadLengthAt);
     if (length > section.size() - payload_at) {
       return std::unexpected(std::format(
           "minimap_scene record {}: the room payload runs past the section",
           index));
     }
-    auto room =
-        SceneRoomAt(record, section.subspan(payload_at, length), index);
+    auto room = SceneRoomAt(record, section.subspan(payload_at, length), index);
     if (!room) return std::unexpected(room.error());
     rooms.push_back(std::move(*room));
     payload_at += length;
@@ -321,8 +331,8 @@ std::expected<Bytes, std::string> EncodeMinimap(
   Bytes payloads;
   for (std::size_t index = 0; index < rooms.size(); ++index) {
     const RoomMinimapRoom& room = rooms[index];
-    if (auto fits = CheckSceneRoom(
-            room, std::format("minimap_scene record {}", index));
+    if (auto fits =
+            CheckSceneRoom(room, std::format("minimap_scene record {}", index));
         !fits) {
       return std::unexpected(fits.error());
     }
@@ -383,8 +393,8 @@ std::expected<Bytes, std::string> EncodeSoundEffects(
   for (std::size_t index = 0; index < effects.size(); ++index) {
     const RoomSoundEffect& effect = effects[index];
     const std::string where = std::format("sound_data effect {}", index + 1);
-    if (auto fits = CheckFits(where, "sample bank", effect.sample_bank, 0,
-                              kBankMask);
+    if (auto fits =
+            CheckFits(where, "sample bank", effect.sample_bank, 0, kBankMask);
         !fits) {
       return std::unexpected(fits.error());
     }

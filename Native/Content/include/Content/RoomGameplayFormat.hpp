@@ -22,9 +22,11 @@ using ByteSpan = std::span<const std::byte>;
 
 // Nothing when `minimum` <= value <= `maximum`; otherwise an error naming
 // `where` and `field`.
-[[nodiscard]] std::expected<void, std::string> CheckFits(
-    std::string_view where, std::string_view field, std::int64_t value,
-    std::int64_t minimum, std::int64_t maximum);
+[[nodiscard]] std::expected<void, std::string> CheckFits(std::string_view where,
+                                                         std::string_view field,
+                                                         std::int64_t value,
+                                                         std::int64_t minimum,
+                                                         std::int64_t maximum);
 
 // The `width`-bit field at bit `shift` of `word`.
 [[nodiscard]] constexpr std::uint32_t Field(std::uint32_t word, unsigned shift,
@@ -72,9 +74,8 @@ DecodeTriggers(ByteSpan section);
 DecodeEntryScript(ByteSpan section);
 [[nodiscard]] std::expected<Bytes, std::string> EncodeEntryScript(
     const std::optional<RoomEventScript>& script);
-[[nodiscard]] std::expected<std::vector<std::optional<RoomEventScript>>,
-                            std::string>
-DecodeDoorScripts(ByteSpan section);
+[[nodiscard]] std::expected<RoomDoorScripts, std::string> DecodeDoorScripts(
+    ByteSpan section);
 [[nodiscard]] std::expected<Bytes, std::string> EncodeDoorScripts(
     std::span<const std::optional<RoomEventScript>> scripts);
 [[nodiscard]] std::expected<std::vector<RoomPlacement>, std::string>

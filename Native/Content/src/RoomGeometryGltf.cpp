@@ -63,7 +63,8 @@ constexpr std::array<double, 4> kRootRotation{1.0, 0.0, 0.0, 0.0};
 constexpr std::size_t kTriangleIndices = 3;
 constexpr std::size_t kQuadIndices = 6;
 constexpr std::array<std::string_view, 5> kBlendNames{
-    "average", "add", "subtract", "add_quarter", "opaque"};
+    "average", "add", "subtract", "add_quarter", "opaque",
+};
 constexpr std::size_t kOpaqueBlend = 4;
 constexpr std::array<char, 3> kAxisNames{'x', 'y', 'z'};
 
@@ -87,8 +88,8 @@ struct UvFrame {
 
 const RoomZoneTexture* TextureAt(std::span<const RoomZoneTexture> textures,
                                  std::int64_t index) {
-  const auto found = std::ranges::find_if(
-      textures, [index](const RoomZoneTexture& texture) {
+  const auto found =
+      std::ranges::find_if(textures, [index](const RoomZoneTexture& texture) {
         return texture.index == index;
       });
   return found == textures.end() ? nullptr : &*found;
@@ -129,10 +130,10 @@ MaterialKey KeyOf(const RoomPolygon& polygon,
       .row = binding.palette.row,
       .first = binding.palette.first,
       .semi = polygon.semi_transparent,
-      .blend = polygon.semi_transparent
-                   ? static_cast<std::uint32_t>(
-                         RoomBlendOf(polygon.texture_page))
-                   : static_cast<std::uint32_t>(kOpaqueBlend),
+      .blend =
+          polygon.semi_transparent
+              ? static_cast<std::uint32_t>(RoomBlendOf(polygon.texture_page))
+              : static_cast<std::uint32_t>(kOpaqueBlend),
       .double_sided = polygon.double_sided,
       .clut = polygon.clut,
   };
@@ -152,8 +153,8 @@ Result<Plan> PlanOf(const RoomGeometry& geometry,
   std::vector<MaterialKey> keys;
   keys.reserve(bound->size());
   for (const RoomBoundPolygon& entry : *bound) {
-    keys.push_back(KeyOf(*FindRoomPolygon(geometry, entry.polygon),
-                         entry.binding));
+    keys.push_back(
+        KeyOf(*FindRoomPolygon(geometry, entry.polygon), entry.binding));
   }
   plan.materials = keys;
   std::ranges::sort(plan.materials);
@@ -223,8 +224,8 @@ Check AddCorner(const RoomPolygon& polygon, std::size_t corner,
           corner, kAxisNames.at(axis), value, kMaxExactFloat));
     }
     const auto element = static_cast<float>(value);
-    out.low.at(axis) = out.vertices == 0 ? element
-                                         : std::min(out.low.at(axis), element);
+    out.low.at(axis) =
+        out.vertices == 0 ? element : std::min(out.low.at(axis), element);
     out.high.at(axis) =
         out.vertices == 0 ? element : std::max(out.high.at(axis), element);
     PutFloat(out.positions, element);
@@ -247,15 +248,15 @@ Check AddPolygon(const RoomPolygon& polygon, RoomPolygonKind kind,
   const std::uint32_t first = out.vertices;
   for (std::size_t corner = 0; corner < CornerCount(kind); ++corner) {
     if (auto added = AddCorner(polygon, corner, frame, out); !added) {
-      return std::unexpected(std::format("{} {}: {}", KindName(kind), index,
-                                         added.error()));
+      return std::unexpected(
+          std::format("{} {}: {}", KindName(kind), index, added.error()));
     }
   }
   const std::size_t indices =
       kind == RoomPolygonKind::kQuad ? kQuadIndices : kTriangleIndices;
   for (std::size_t slot = 0; slot < indices; ++slot) {
-    out.indices.push_back(first +
-                          static_cast<std::uint32_t>(kShpIndexCorners.at(slot)));
+    out.indices.push_back(
+        first + static_cast<std::uint32_t>(kShpIndexCorners.at(slot)));
   }
   out.polygons.push_back(Json::array({std::string(KindName(kind)), index}));
   return {};
@@ -270,23 +271,26 @@ Json PrimitiveOf(PrimitiveData& data, std::size_t material,
     high.push_back(data.high.at(axis));
   }
   Json attributes = Json::object();
-  attributes["POSITION"] = writer.Add(
-      data.positions, kArrayBufferTarget,
-      Json{{"componentType", kGltfFloat}, {"count", data.vertices},
-           {"type", "VEC3"}, {"min", low}, {"max", high}});
-  attributes["TEXCOORD_0"] = writer.Add(
-      data.uvs, kArrayBufferTarget,
-      Json{{"componentType", kGltfFloat}, {"count", data.vertices},
-           {"type", "VEC2"}});
-  attributes["COLOR_0"] = writer.Add(
-      data.colors, kArrayBufferTarget,
-      Json{{"componentType", kGltfUnsignedByte}, {"normalized", true},
-           {"count", data.vertices}, {"type", "VEC4"}});
+  attributes["POSITION"] = writer.Add(data.positions, kArrayBufferTarget,
+                                      Json{{"componentType", kGltfFloat},
+                                           {"count", data.vertices},
+                                           {"type", "VEC3"},
+                                           {"min", low},
+                                           {"max", high}});
+  attributes["TEXCOORD_0"] = writer.Add(data.uvs, kArrayBufferTarget,
+                                        Json{{"componentType", kGltfFloat},
+                                             {"count", data.vertices},
+                                             {"type", "VEC2"}});
+  attributes["COLOR_0"] = writer.Add(data.colors, kArrayBufferTarget,
+                                     Json{{"componentType", kGltfUnsignedByte},
+                                          {"normalized", true},
+                                          {"count", data.vertices},
+                                          {"type", "VEC4"}});
   const bool wide = data.vertices > std::numeric_limits<std::uint16_t>::max();
   Bytes indices;
   for (const std::uint32_t index : data.indices) {
-    const std::size_t width = wide ? sizeof(std::uint32_t)
-                                   : sizeof(std::uint16_t);
+    const std::size_t width =
+        wide ? sizeof(std::uint32_t) : sizeof(std::uint16_t);
     for (std::size_t at = 0; at < width; ++at) {
       indices.push_back(static_cast<std::byte>(index >> (at * 8U)));
     }
@@ -296,14 +300,14 @@ Json PrimitiveOf(PrimitiveData& data, std::size_t material,
       Json{{"componentType", wide ? kGltfUnsignedInt : kGltfUnsignedShort},
            {"count", data.indices.size()},
            {"type", "SCALAR"}});
-  return Json{{"attributes", std::move(attributes)},
-              {"indices", accessor},
-              {"material", material},
-              {"mode", kGltfTriangles},
-              {"extras",
-               Json{{std::string(kShpExtrasKey),
-                     Json{{std::string(kShpPolygonsKey),
-                           std::move(data.polygons)}}}}}};
+  return Json{
+      {"attributes", std::move(attributes)},
+      {"indices", accessor},
+      {"material", material},
+      {"mode", kGltfTriangles},
+      {"extras",
+       Json{{std::string(kShpExtrasKey),
+             Json{{std::string(kShpPolygonsKey), std::move(data.polygons)}}}}}};
 }
 
 struct WriteContext {
@@ -331,11 +335,12 @@ Result<Json> MeshOf(const RoomGeometryGroup& group, std::uint32_t number,
       const RoomPolygon& polygon =
           quad ? group.quads[index] : group.triangles[index];
       if (auto added = AddPolygon(
-              polygon, quad ? RoomPolygonKind::kQuad : RoomPolygonKind::kTriangle,
-              index, frame, data);
+              polygon,
+              quad ? RoomPolygonKind::kQuad : RoomPolygonKind::kTriangle, index,
+              frame, data);
           !added) {
-        return std::unexpected(std::format("geometry group {} {}", number,
-                                           added.error()));
+        return std::unexpected(
+            std::format("geometry group {} {}", number, added.error()));
       }
     }
     primitives.push_back(PrimitiveOf(data, material, context.writer));
@@ -411,12 +416,12 @@ Result<Json> MaterialOf(const MaterialKey& key,
   extras["blend"] = kBlendNames.at(key.blend);
   Json pbr{{"metallicFactor", 0.0}, {"roughnessFactor", 1.0}};
   if (texture) pbr["baseColorTexture"] = Json{{"index", *texture}};
-  return Json{{"pbrMetallicRoughness", std::move(pbr)},
-              {"extensions",
-               Json{{std::string(kUnlitExtension), Json::object()}}},
-              {"alphaMode", key.semi ? "BLEND" : "MASK"},
-              {"doubleSided", key.double_sided},
-              {"extras", Json{{std::string(kShpExtrasKey), extras}}}};
+  return Json{
+      {"pbrMetallicRoughness", std::move(pbr)},
+      {"extensions", Json{{std::string(kUnlitExtension), Json::object()}}},
+      {"alphaMode", key.semi ? "BLEND" : "MASK"},
+      {"doubleSided", key.double_sided},
+      {"extras", Json{{std::string(kShpExtrasKey), extras}}}};
 }
 
 struct ImageKey {
@@ -454,8 +459,8 @@ Check AddMaterials(const Plan& plan, const RoomReferences& references,
   Json uris = Json::array();
   for (std::size_t index = 0; index < images.size(); ++index) {
     textures.push_back(Json{{"sampler", 0}, {"source", index}});
-    uris.push_back(Json{{"uri", spec.image_uri(images[index].image,
-                                                images[index].clut)}});
+    uris.push_back(
+        Json{{"uri", spec.image_uri(images[index].image, images[index].clut)}});
   }
   gltf["textures"] = std::move(textures);
   gltf["samplers"] = Json::array({Json{{"magFilter", kNearestFilter},
@@ -484,8 +489,8 @@ Result<std::vector<UvFrame>> FramesOf(
   return frames;
 }
 
-Result<Json> NodesAndMeshes(const RoomGeometry& geometry,
-                            WriteContext& context, Json& meshes) {
+Result<Json> NodesAndMeshes(const RoomGeometry& geometry, WriteContext& context,
+                            Json& meshes) {
   Json nodes = Json::array();
   Json children = Json::array();
   for (std::size_t index = 1; index <= geometry.groups.size(); ++index) {
@@ -516,17 +521,16 @@ Result<Json> GltfOf(const RoomGeometry& geometry,
   if (!plan) return std::unexpected(plan.error());
   auto frames = FramesOf(*plan, spec.textures);
   if (!frames) return std::unexpected(frames.error());
-  WriteContext context{.plan = &*plan,
-                       .frames = std::move(*frames),
-                       .writer = {}};
+  WriteContext context{
+      .plan = &*plan, .frames = std::move(*frames), .writer = {}};
   Json gltf = Json::object();
-  gltf["asset"] = Json{
-      {"version", "2.0"},
-      {"generator", std::string(kGenerator)},
-      {"extras",
-       Json{{std::string(kShpExtrasKey),
-             Json{{"schema", std::string(kRoomGeometryGltfSchema)},
-                  {"schema_version", kRoomGeometryGltfSchemaVersion}}}}}};
+  gltf["asset"] =
+      Json{{"version", "2.0"},
+           {"generator", std::string(kGenerator)},
+           {"extras",
+            Json{{std::string(kShpExtrasKey),
+                  Json{{"schema", std::string(kRoomGeometryGltfSchema)},
+                       {"schema_version", kRoomGeometryGltfSchemaVersion}}}}}};
   if (!plan->materials.empty()) {
     gltf["extensionsUsed"] = Json::array({std::string(kUnlitExtension)});
   }
@@ -626,8 +630,8 @@ Result<AccessorShape> ShapeOf(const ModelGltfFile& file,
   }
   if (!named) return std::unexpected(named.error());
   if (*named != type) {
-    return std::unexpected(std::format("{} must be \"{}\"",
-                                       members.Where("type"), type));
+    return std::unexpected(
+        std::format("{} must be \"{}\"", members.Where("type"), type));
   }
   if (ComponentBytes(static_cast<std::uint32_t>(*component)) == 0) {
     return std::unexpected(std::format("{} {} is not a component type",
@@ -648,8 +652,7 @@ Result<AccessorShape> ShapeOf(const ModelGltfFile& file,
 }
 
 Result<Accessor> ReadAccessor(const ModelGltfFile& file, const Json& index,
-                              const std::string& where,
-                              std::string_view type) {
+                              const std::string& where, std::string_view type) {
   const JsonMembers top(file.json, file.name);
   auto accessors = ArrayMember(top, "accessors");
   if (!accessors) return std::unexpected(accessors.error());
@@ -661,9 +664,9 @@ Result<Accessor> ReadAccessor(const ModelGltfFile& file, const Json& index,
   const std::size_t number = index.get<std::size_t>();
   const JsonMembers members((**accessors)[number],
                             Indexed(top.Where("accessors"), number));
-  if (auto only = members.Only({"bufferView", "byteOffset", "componentType",
-                                "normalized", "count", "type", "min", "max",
-                                "name"});
+  if (auto only =
+          members.Only({"bufferView", "byteOffset", "componentType",
+                        "normalized", "count", "type", "min", "max", "name"});
       !only) {
     return std::unexpected(only.error());
   }
@@ -709,11 +712,10 @@ struct MaterialRead {
   UvFrame frame;
 };
 
-Result<const RoomZoneTexture*> ImageOf(const JsonMembers& members,
-                                       std::string_view key,
-                                       const RoomReferences& references,
-                                       std::span<const RoomZoneTexture> textures,
-                                       bool palette) {
+Result<const RoomZoneTexture*> ImageOf(
+    const JsonMembers& members, std::string_view key,
+    const RoomReferences& references, std::span<const RoomZoneTexture> textures,
+    bool palette) {
   auto id = members.String(key);
   if (!id) return std::unexpected(id.error());
   auto legacy = references.LegacyOf(kImageDomain, *id);
@@ -726,9 +728,9 @@ Result<const RoomZoneTexture*> ImageOf(const JsonMembers& members,
       texture->rect.height == 0 ||
       (texture->rect.x >= static_cast<std::int32_t>(kRoomPaletteFirstColumn)) !=
           palette) {
-    return std::unexpected(
-        std::format("{} \"{}\" is not a zone {} image", members.Where(key),
-                    *id, palette ? "palette" : "texture page"));
+    return std::unexpected(std::format("{} \"{}\" is not a zone {} image",
+                                       members.Where(key), *id,
+                                       palette ? "palette" : "texture page"));
   }
   return texture;
 }
@@ -746,9 +748,9 @@ Result<std::uint16_t> ClutOf(const JsonMembers& members,
   if (!first) return std::unexpected(first.error());
   const auto x = static_cast<std::uint32_t>(palette.rect.x) + *first;
   if (x % kRoomPaletteColors != 0) {
-    return std::unexpected(std::format(
-        "{} {} does not start a 16-colour palette", members.Where("first"),
-        *first));
+    return std::unexpected(
+        std::format("{} {} does not start a 16-colour palette",
+                    members.Where("first"), *first));
   }
   const auto y = static_cast<std::uint32_t>(palette.rect.y) + *row;
   return static_cast<std::uint16_t>((y << kClutRowShift) |
@@ -759,13 +761,12 @@ Result<std::uint32_t> BlendOf(const JsonMembers& members, bool semi) {
   auto blend = members.String("blend");
   if (!blend) return std::unexpected(blend.error());
   const auto found = std::ranges::find(kBlendNames, *blend);
-  const auto index =
-      static_cast<std::size_t>(found - kBlendNames.begin());
+  const auto index = static_cast<std::size_t>(found - kBlendNames.begin());
   if (found == kBlendNames.end() || (index == kOpaqueBlend) == semi) {
-    return std::unexpected(std::format(
-        "{} must be {} for alphaMode {}", members.Where("blend"),
-        semi ? "average, add, subtract or add_quarter" : "opaque",
-        semi ? "BLEND" : "MASK"));
+    return std::unexpected(
+        std::format("{} must be {} for alphaMode {}", members.Where("blend"),
+                    semi ? "average, add, subtract or add_quarter" : "opaque",
+                    semi ? "BLEND" : "MASK"));
   }
   return static_cast<std::uint32_t>(index);
 }
@@ -774,8 +775,8 @@ Check ReadTextureExtras(const JsonMembers& extras,
                         const RoomReferences& references,
                         std::span<const RoomZoneTexture> textures,
                         MaterialRead& out) {
-  if (auto only = extras.Only({"image", "page", "palette", "row", "first",
-                               "blend"});
+  if (auto only =
+          extras.Only({"image", "page", "palette", "row", "first", "blend"});
       !only) {
     return only;
   }
@@ -824,9 +825,9 @@ Result<MaterialRead> ReadMaterial(const Json& json, const std::string& where,
                                   const RoomReferences& references,
                                   std::span<const RoomZoneTexture> textures) {
   const JsonMembers members(json, where);
-  if (auto only = members.Only({"name", "pbrMetallicRoughness", "extensions",
-                                "alphaMode", "alphaCutoff", "doubleSided",
-                                "extras"});
+  if (auto only =
+          members.Only({"name", "pbrMetallicRoughness", "extensions",
+                        "alphaMode", "alphaCutoff", "doubleSided", "extras"});
       !only) {
     return std::unexpected(only.error());
   }
@@ -834,9 +835,8 @@ Result<MaterialRead> ReadMaterial(const Json& json, const std::string& where,
   auto mode = members.String("alphaMode");
   if (!mode) return std::unexpected(mode.error());
   if (*mode != "MASK" && *mode != "BLEND") {
-    return std::unexpected(
-        std::format("{} must be \"MASK\" or \"BLEND\"",
-                    members.Where("alphaMode")));
+    return std::unexpected(std::format("{} must be \"MASK\" or \"BLEND\"",
+                                       members.Where("alphaMode")));
   }
   material.semi = *mode == "BLEND";
   if (members.Find("doubleSided") != nullptr) {
@@ -892,14 +892,14 @@ Result<std::vector<PolygonEntry>> EntriesOf(const JsonMembers& primitive) {
                       entry[1].get<std::uint64_t>() <= kMaxElements;
     const std::string kind = pair ? entry[0].get<std::string>() : "";
     if (kind != "triangle" && kind != "quad") {
-      return std::unexpected(std::format(
-          "{} must be [\"triangle\" or \"quad\", index]",
-          Indexed(extras->Where(kShpPolygonsKey), index)));
+      return std::unexpected(
+          std::format("{} must be [\"triangle\" or \"quad\", index]",
+                      Indexed(extras->Where(kShpPolygonsKey), index)));
     }
-    entries.push_back(PolygonEntry{
-        .kind = kind == "quad" ? RoomPolygonKind::kQuad
-                               : RoomPolygonKind::kTriangle,
-        .index = entry[1].get<std::uint32_t>()});
+    entries.push_back(PolygonEntry{.kind = kind == "quad"
+                                               ? RoomPolygonKind::kQuad
+                                               : RoomPolygonKind::kTriangle,
+                                   .index = entry[1].get<std::uint32_t>()});
   }
   return entries;
 }
@@ -952,8 +952,8 @@ Result<std::int32_t> WholeNumber(double value, std::string_view what) {
   if (std::floor(value) != value ||
       value < std::numeric_limits<std::int32_t>::min() ||
       value > std::numeric_limits<std::int32_t>::max()) {
-    return std::unexpected(std::format("{} {} is not a whole number", what,
-                                       value));
+    return std::unexpected(
+        std::format("{} {} is not a whole number", what, value));
   }
   return static_cast<std::int32_t>(value);
 }
@@ -972,9 +972,8 @@ Result<std::uint8_t> TexelOf(double value, std::uint32_t size,
 Result<std::uint8_t> ChannelOf(const Accessor& colors, std::size_t vertex,
                                std::size_t channel) {
   const double value = colors.At(vertex, channel);
-  const double scaled = colors.component == kGltfFloat
-                            ? std::round(value * kByteMaximum)
-                            : value;
+  const double scaled =
+      colors.component == kGltfFloat ? std::round(value * kByteMaximum) : value;
   if (scaled < 0 || scaled > kByteMaximum) {
     return std::unexpected(
         std::format("COLOR_0 channel {} is {}", channel, value));
@@ -989,15 +988,14 @@ Check CornerFrom(const Attributes& attributes, std::size_t vertex,
     return std::unexpected(std::format("index {} names no vertex", vertex));
   }
   for (std::size_t axis = 0; axis < kAxes; ++axis) {
-    auto value = WholeNumber(attributes.positions.At(vertex, axis),
-                             "POSITION");
+    auto value = WholeNumber(attributes.positions.At(vertex, axis), "POSITION");
     if (!value) return std::unexpected(value.error());
     polygon.corners.at(corner).at(axis) = *value;
   }
-  auto u = TexelOf(attributes.uvs.At(vertex, 0), frame.width, frame.u_offset,
-                   "u");
-  auto v = TexelOf(attributes.uvs.At(vertex, 1), frame.height,
-                   frame.v_offset, "v");
+  auto u =
+      TexelOf(attributes.uvs.At(vertex, 0), frame.width, frame.u_offset, "u");
+  auto v =
+      TexelOf(attributes.uvs.At(vertex, 1), frame.height, frame.v_offset, "v");
   if (!u) return std::unexpected(u.error());
   if (!v) return std::unexpected(v.error());
   polygon.uvs.at(corner) = RoomUv{.u = *u, .v = *v};
@@ -1017,8 +1015,8 @@ Check CornerFrom(const Attributes& attributes, std::size_t vertex,
 
 // Reads the polygon whose indices start at `first`: a triangle (c0, c2, c1),
 // a quad (c0, c2, c1), (c1, c2, c3).
-Result<RoomPolygon> PolygonFrom(const Attributes& attributes,
-                                std::size_t first, RoomPolygonKind kind,
+Result<RoomPolygon> PolygonFrom(const Attributes& attributes, std::size_t first,
+                                RoomPolygonKind kind,
                                 const MaterialRead& material) {
   const std::size_t count =
       kind == RoomPolygonKind::kQuad ? kQuadIndices : kTriangleIndices;
@@ -1056,8 +1054,8 @@ struct GroupPolygons {
 Check ReadPrimitive(const ModelGltfFile& file, const JsonMembers& primitive,
                     std::span<const MaterialRead> materials,
                     GroupPolygons& out) {
-  if (auto only = primitive.Only({"attributes", "indices", "material", "mode",
-                                  "extras"});
+  if (auto only = primitive.Only(
+          {"attributes", "indices", "material", "mode", "extras"});
       !only) {
     return only;
   }
@@ -1080,15 +1078,15 @@ Check ReadPrimitive(const ModelGltfFile& file, const JsonMembers& primitive,
   if (!attributes) return std::unexpected(attributes.error());
   std::size_t first = 0;
   for (const PolygonEntry& entry : *entries) {
-    auto& slots = entry.kind == RoomPolygonKind::kQuad ? out.quads
-                                                       : out.triangles;
-    const std::string where = std::format(
-        "{} polygon {} {}", primitive.Where("extras"), KindName(entry.kind),
-        entry.index);
+    auto& slots =
+        entry.kind == RoomPolygonKind::kQuad ? out.quads : out.triangles;
+    const std::string where =
+        std::format("{} polygon {} {}", primitive.Where("extras"),
+                    KindName(entry.kind), entry.index);
     if (entry.index >= slots.size() || slots[entry.index]) {
-      return std::unexpected(std::format(
-          "{} is listed twice or past the group's {} {}s", where,
-          slots.size(), KindName(entry.kind)));
+      return std::unexpected(
+          std::format("{} is listed twice or past the group's {} {}s", where,
+                      slots.size(), KindName(entry.kind)));
     }
     auto polygon =
         PolygonFrom(*attributes, first, entry.kind, materials[*material]);
@@ -1096,8 +1094,8 @@ Check ReadPrimitive(const ModelGltfFile& file, const JsonMembers& primitive,
       return std::unexpected(std::format("{}: {}", where, polygon.error()));
     }
     slots[entry.index] = std::move(*polygon);
-    first += entry.kind == RoomPolygonKind::kQuad ? kQuadIndices
-                                                  : kTriangleIndices;
+    first +=
+        entry.kind == RoomPolygonKind::kQuad ? kQuadIndices : kTriangleIndices;
   }
   if (first != attributes->indices.values.size()) {
     return std::unexpected(std::format(
@@ -1121,7 +1119,9 @@ Check ReadMesh(const ModelGltfFile& file, const Json& index,
   const std::size_t number = index.get<std::size_t>();
   const JsonMembers mesh((**meshes)[number],
                          Indexed(top.Where("meshes"), number));
-  if (auto only = mesh.Only({"name", "primitives"}); !only) return only;
+  if (auto only = mesh.Only({"name", "primitives"}); !only) {
+    return only;
+  }
   auto list = ArrayMember(mesh, "primitives");
   if (!list) return std::unexpected(list.error());
   std::vector<JsonMembers> primitives;
@@ -1203,9 +1203,11 @@ Check ReadGroupValues(const JsonMembers& node, std::uint32_t number,
     return std::unexpected(std::format("{} must be {}, the node's group",
                                        vs->Where("group"), number));
   }
-  auto mask = vs->Unsigned("facing_mask", std::numeric_limits<std::uint8_t>::max());
-  auto bias = vs->Integer("depth_bias", std::numeric_limits<std::int32_t>::min(),
-                          std::numeric_limits<std::int32_t>::max());
+  auto mask =
+      vs->Unsigned("facing_mask", std::numeric_limits<std::uint8_t>::max());
+  auto bias =
+      vs->Integer("depth_bias", std::numeric_limits<std::int32_t>::min(),
+                  std::numeric_limits<std::int32_t>::max());
   auto angles = VectorOf(*vs, "angles");
   if (!mask) return std::unexpected(mask.error());
   if (!bias) return std::unexpected(bias.error());
@@ -1220,10 +1222,10 @@ Check CheckRotation(const JsonMembers& node, const RoomVector& angles) {
   std::array<double, 4> rotation{0.0, 0.0, 0.0, 1.0};
   if (const Json* value = node.Find("rotation"); value != nullptr) {
     if (!value->is_array() || value->size() != rotation.size() ||
-        !std::ranges::all_of(*value,
-                             [](const Json& item) { return item.is_number(); })) {
-      return std::unexpected(std::format("{} must be a quaternion",
-                                         node.Where("rotation")));
+        !std::ranges::all_of(
+            *value, [](const Json& item) { return item.is_number(); })) {
+      return std::unexpected(
+          std::format("{} must be a quaternion", node.Where("rotation")));
     }
     for (std::size_t slot = 0; slot < rotation.size(); ++slot) {
       rotation.at(slot) = (*value)[slot].get<double>();
@@ -1245,14 +1247,14 @@ Check CheckRotation(const JsonMembers& node, const RoomVector& angles) {
   return {};
 }
 
-Result<RoomGeometryGroup> ReadGroup(const ModelGltfFile& file,
-                                    const Json& json, std::uint32_t number,
+Result<RoomGeometryGroup> ReadGroup(const ModelGltfFile& file, const Json& json,
+                                    std::uint32_t number,
                                     std::span<const MaterialRead> materials) {
-  const JsonMembers node(json, Indexed(JsonMembers(file.json, file.name)
-                                           .Where("nodes"),
-                                       number + 1));
-  if (auto only = node.Only({"name", "translation", "rotation", "mesh",
-                             "extras"});
+  const JsonMembers node(
+      json,
+      Indexed(JsonMembers(file.json, file.name).Where("nodes"), number + 1));
+  if (auto only =
+          node.Only({"name", "translation", "rotation", "mesh", "extras"});
       !only) {
     return std::unexpected(only.error());
   }
@@ -1310,9 +1312,9 @@ Result<RoomGeometry> ReadGeometry(const ModelGltfFile& file,
   if (auto only = payload->Only({"schema", "schema_version"}); !only) {
     return std::unexpected(only.error());
   }
-  if (auto schema = CheckJsonSchema(*payload, file.name,
-                                    kRoomGeometryGltfSchema,
-                                    kRoomGeometryGltfSchemaVersion);
+  if (auto schema =
+          CheckJsonSchema(*payload, file.name, kRoomGeometryGltfSchema,
+                          kRoomGeometryGltfSchemaVersion);
       !schema) {
     return std::unexpected(schema.error());
   }
@@ -1375,9 +1377,9 @@ std::expected<std::vector<ImageFile>, std::string> RoomGeometryFiles(
                         {"byteLength", writer.buffer().size()}}});
   const std::string text = FormatJsonText(*gltf);
   const auto text_bytes = std::as_bytes(std::span(text));
-  files.push_back(ImageFile{.name = std::string(kRoomGeometryGltf),
-                            .bytes = Bytes(text_bytes.begin(),
-                                           text_bytes.end())});
+  files.push_back(
+      ImageFile{.name = std::string(kRoomGeometryGltf),
+                .bytes = Bytes(text_bytes.begin(), text_bytes.end())});
   files.push_back(ImageFile{.name = std::string(kRoomGeometryBuffer),
                             .bytes = std::move(writer.buffer())});
   return files;
@@ -1449,7 +1451,8 @@ std::expected<RoomGeometryImport, std::string> RoomGeometryImportOf(
     }
     import.groups.push_back(RoomGeometryGroupImport{
         .flag_0200 = *flag,
-        .view = static_cast<RoomGroupViewInit>(found - kViewInitNames.begin())});
+        .view =
+            static_cast<RoomGroupViewInit>(found - kViewInitNames.begin())});
   }
   return import;
 }

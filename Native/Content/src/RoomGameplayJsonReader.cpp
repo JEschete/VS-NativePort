@@ -30,15 +30,16 @@ void JsonErrors::Fail(std::string message) {
 JsonFields::JsonFields(JsonErrors& errors, const JsonDocument& json,
                        std::string where,
                        std::initializer_list<std::string_view> keys)
-    : JsonFields(errors, json, std::move(where),
-                 std::span(keys.begin(), keys.size())) {}
+    : JsonFields(errors, json, std::move(where), std::span(keys)) {}
 
 JsonFields::JsonFields(JsonErrors& errors, const JsonDocument& json,
                        std::string where,
                        std::span<const std::string_view> keys)
     : errors_(errors), members_(json, std::move(where)) {
   if (errors_.Failed()) return;
-  if (auto only = members_.Only(keys); !only) errors_.Fail(only.error());
+  if (auto only = members_.Only(keys); !only) {
+    errors_.Fail(only.error());
+  }
 }
 
 std::string JsonFields::Where(std::string_view key) const {
@@ -120,9 +121,7 @@ std::vector<std::byte> JsonFields::Hex(std::string_view key) {
   return std::move(*bytes);
 }
 
-bool JsonFields::IsNull(std::string_view key) {
-  return Member(key).is_null();
-}
+bool JsonFields::IsNull(std::string_view key) { return Member(key).is_null(); }
 
 std::span<const JsonDocument> ArrayOf(JsonErrors& errors,
                                       const JsonDocument& json,
@@ -186,9 +185,8 @@ std::int64_t RefOf(JsonErrors& errors, const JsonDocument& json,
   }
   const auto number = JsonWholeNumber(json);
   if (!number || *number < 0 || *number > max) {
-    errors.Fail(std::format(
-        "{} must be a {} id or a whole number from 0 to {}", where, domain,
-        max));
+    errors.Fail(std::format("{} must be a {} id or a whole number from 0 to {}",
+                            where, domain, max));
     return 0;
   }
   return *number;
@@ -197,8 +195,9 @@ std::int64_t RefOf(JsonErrors& errors, const JsonDocument& json,
 JsonDocument RoomRefJson(const RoomReferences& references, std::uint32_t zone,
                          std::int32_t slot) {
   if (slot >= 0 && slot <= kSlotLimit) {
-    auto id = references.IdOf(
-        kZoneRoomDomain, (static_cast<std::int64_t>(zone) << kZoneShift) | slot);
+    auto id =
+        references.IdOf(kZoneRoomDomain,
+                        (static_cast<std::int64_t>(zone) << kZoneShift) | slot);
     if (id) return *id;
   }
   return JsonDocument{{"zone", zone}, {"slot", slot}};
@@ -237,10 +236,10 @@ std::uint32_t FlagsOf(JsonErrors& errors, const JsonDocument& json,
   std::uint32_t bits = 0;
   const auto flags = ArrayOf(errors, json, where);
   for (std::size_t index = 0; index < flags.size(); ++index) {
-    const auto found = flags[index].is_string()
-                           ? std::ranges::find(
-                                 names, flags[index].get<std::string>())
-                           : names.end();
+    const auto found =
+        flags[index].is_string()
+            ? std::ranges::find(names, flags[index].get<std::string>())
+            : names.end();
     if (found == names.end()) {
       errors.Fail(std::format("{} is not a known flag", At(where, index)));
       return 0;

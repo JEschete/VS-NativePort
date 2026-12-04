@@ -4,12 +4,15 @@
 #include <cstddef>
 #include <cstdint>
 #include <expected>
+#include <format>
 #include <optional>
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
+#include "Content/JsonText.hpp"
 #include "Content/RoomNavigation.hpp"
 
 // The navigation family's section codecs, shared by RoomNavigation*.cpp.
@@ -21,6 +24,7 @@ using Status = std::expected<void, std::string>;
 
 inline constexpr std::uint32_t kGridSideLimit = 32;
 inline constexpr std::uint32_t kSamplesPerTile =
+    // NOLINTNEXTLINE(whitespace/indent_namespace): wrapped constant.
     kRoomCollisionSamplesPerTileSide * kRoomCollisionSamplesPerTileSide;
 
 // The grid's tile count, 0 without collision.
@@ -92,14 +96,27 @@ DecodeCameraBounds(Section section);
 
 // JSON names of the enums, indexed by value.
 inline constexpr std::array<std::string_view, 6> kPassabilityNames{
-    "open",           "closed_above_sum", "closed_above_difference",
-    "closed_below_sum", "closed_below_difference", "closed"};
+    "open",
+    "closed_above_sum",
+    "closed_above_difference",
+    "closed_below_sum",
+    "closed_below_difference",
+    "closed",
+};
 inline constexpr std::array<std::string_view, 3> kTrapAiMarkNames{
-    "flag_100", "flag_200", "none"};
+    "flag_100",
+    "flag_200",
+    "none",
+};
 inline constexpr std::array<std::string_view, 4> kLockKindNames{
-    "none", "item", "magic", "item_or_magic"};
+    "none",
+    "item",
+    "magic",
+    "item_or_magic",
+};
 inline constexpr std::array<std::string_view, 5> kCompanionNames{
-    "none", "minus_z", "plus_x", "plus_z", "minus_x"};
+    "none", "minus_z", "plus_x", "plus_z", "minus_x",
+};
 inline constexpr std::array<std::string_view, 2> kCameraNames{"near", "far"};
 
 // 20.12 fixed point per world unit in platform positions.
@@ -119,5 +136,24 @@ SamplesOfPng(std::span<const std::byte> png, std::uint32_t columns,
 [[nodiscard]] JsonDocument CellJson(const RoomTileCell& cell);
 [[nodiscard]] std::expected<RoomTileCell, std::string> CellOf(
     const JsonDocument& json, const std::string& where);
+
+// The array member `key` (RoomNavigationJsonReader.cpp), and its elements read
+// with `read(element, where)`.
+[[nodiscard]] std::expected<const JsonDocument*, std::string> ArrayOf(
+    const JsonMembers& members, std::string_view key);
+template <typename Value, typename Read>
+[[nodiscard]] std::expected<std::vector<Value>, std::string> ListOf(
+    const JsonMembers& members, std::string_view key, Read read) {
+  auto list = ArrayOf(members, key);
+  if (!list) return std::unexpected(list.error());
+  std::vector<Value> values;
+  for (std::size_t index = 0; index < (*list)->size(); ++index) {
+    auto value =
+        read((**list)[index], std::format("{}[{}]", members.Where(key), index));
+    if (!value) return std::unexpected(value.error());
+    values.push_back(std::move(*value));
+  }
+  return values;
+}
 
 }  // namespace VS::Content::room_navigation

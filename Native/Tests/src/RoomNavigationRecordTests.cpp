@@ -5,6 +5,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
@@ -118,8 +119,8 @@ content::RoomAiNavigation SampleAi() {
   gate.first.tile = {.x = 1, .z = 1};
   gate.first.platform_gate = 2;
   ai.routes = {walk, gate};
-  ai.patrol_routes = {{RoomTile{.x = 0, .z = 1}, std::nullopt,
-                       RoomTile{.x = 2, .z = 0}}};
+  ai.patrol_routes = {
+      {RoomTile{.x = 0, .z = 1}, std::nullopt, RoomTile{.x = 2, .z = 0}}};
   ai.room_waypoints = {RoomTile{.x = 1, .z = 1}};
   ai.platform_links = {{.platform = 0,
                         .link = 0,
@@ -180,11 +181,14 @@ content::RoomMovingPlatform SamplePlatform() {
   platform.needs_rider = true;
   platform.freeze_tint = true;
   platform.dock_waypoint = 1;
-  platform.waypoints = {
-      {.x = 100 * kFixedOne, .y = -10 * kFixedOne, .z = 200 * kFixedOne,
-       .wait_ticks = 60},
-      {.x = (300 * kFixedOne) + 2048, .y = -10 * kFixedOne,
-       .z = 200 * kFixedOne, .wait_ticks = 30}};
+  platform.waypoints = {{.x = 100 * kFixedOne,
+                         .y = -10 * kFixedOne,
+                         .z = 200 * kFixedOne,
+                         .wait_ticks = 60},
+                        {.x = (300 * kFixedOne) + 2048,
+                         .y = -10 * kFixedOne,
+                         .z = 200 * kFixedOne,
+                         .wait_ticks = 30}};
   platform.travel_ticks = {64, 40};
   platform.deck_cell = {.surface_kind = 2};
   return platform;
@@ -194,37 +198,37 @@ RoomNavigation SampleNavigation() {
   RoomNavigation navigation;
   navigation.collision = SampleCollision();
   navigation.tiles = SampleTiles();
-  navigation.camera_bounds = content::RoomCameraBounds{
-      .min = {.x = 0, .z = 0}, .max = {.x = 2, .z = 1}};
+  navigation.camera_bounds = content::RoomCameraBounds{.min = {.x = 0, .z = 0},
+                                                       .max = {.x = 2, .z = 1}};
   navigation.ai = SampleAi();
   navigation.floor_triggers = SampleFloorTriggers();
   navigation.lock_triggers = SampleLocks();
-  navigation.view_occlusion = {
-      {.tile = {.x = 1, .z = 1},
-       .layer = 0,
-       .facing = 5,
-       .far_camera = true,
-       .hide_groups = {0, 2}},
-      {.tile = {.x = 2, .z = 1},
-       .layer = 1,
-       .facing = 0,
-       .far_camera = false,
-       .hide_groups = {1, 0, 2, 1, 0}}};
+  navigation.view_occlusion = {{.tile = {.x = 1, .z = 1},
+                                .layer = 0,
+                                .facing = 5,
+                                .far_camera = true,
+                                .hide_groups = {0, 2}},
+                               {.tile = {.x = 2, .z = 1},
+                                .layer = 1,
+                                .facing = 0,
+                                .far_camera = false,
+                                .hide_groups = {1, 0, 2, 1, 0}}};
   navigation.platforms = {SamplePlatform()};
   return navigation;
 }
 
 content::RoomReferences SampleReferences() {
   content::RoomReferences references;
-  REQUIRE(Required(references.Add("item", kIronKey, "key.iron-key")
-                       .transform([] { return true; })));
+  REQUIRE(
+      Required(references.Add("item", kIronKey, "key.iron-key").transform([] {
+        return true;
+      })));
   return references;
 }
 
 content::MpdFile Encoded(const RoomNavigation& navigation) {
   content::MpdFile file = SampleFile();
-  const auto encoded =
-      content::EncodeRoomNavigation(navigation, nullptr, file);
+  const auto encoded = content::EncodeRoomNavigation(navigation, nullptr, file);
   INFO(ErrorOf(encoded));
   REQUIRE(encoded.has_value());
   return file;
@@ -265,7 +269,7 @@ TEST_CASE("Navigation sections hold the documented layout",
   const Bytes& locks = Section(file, MpdRoomSection::kLockTriggers);
   REQUIRE(locks.size() == 2 * 0x14);
   CHECK(content::mpd::S16(locks, 6) == 5);  // kind 4 + companion +x
-  CHECK(content::mpd::U8(locks, 8) == 1);  // item lock
+  CHECK(content::mpd::U8(locks, 8) == 1);   // item lock
   CHECK(content::mpd::S8(locks, 10) == -25);
   CHECK(content::mpd::S16(locks, 12) == kIronKey);
   CHECK(content::mpd::S16(locks, 16) == 1);
@@ -286,8 +290,8 @@ content::MpdFile NonCanonicalFile() {
   content::MpdFile file = Encoded(SampleNavigation());
   Section(file, MpdRoomSection::kTileCells)[13] |= std::byte{0x80};
   Section(file, MpdRoomSection::kLockTriggers)[10] = std::byte{1};
-  content::mpd::PutU16(Section(file, MpdRoomSection::kFloorTriggers),
-                       0xC + 8, 7);
+  content::mpd::PutU16(Section(file, MpdRoomSection::kFloorTriggers), 0xC + 8,
+                       7);
   Bytes& ai = Section(file, MpdRoomSection::kAiNavigation);
   ai[0x474] = std::byte{0xFF};
   ai[0x455] |= std::byte{0xFC};
@@ -307,34 +311,33 @@ TEST_CASE("Navigation provenance rebuilds non-canonical sections exactly",
   REQUIRE(decoded.has_value());
   CHECK(decoded->records == SampleNavigation());
   CHECK(decoded->import.cell_bits ==
-        std::vector<content::RoomNavigationCellBits>{{.cell = 3,
-                                                      .bits = 0x8000}});
+        std::vector<content::RoomNavigationCellBits>{
+            {.cell = 3, .bits = 0x8000}});
   CHECK(decoded->import.lock_activations ==
-        std::vector<content::RoomNavigationRecordValue>{{.record = 0,
-                                                         .value = 1}});
+        std::vector<content::RoomNavigationRecordValue>{
+            {.record = 0, .value = 1}});
   CHECK(decoded->import.floor_switches ==
-        std::vector<content::RoomNavigationRecordValue>{{.record = 1,
-                                                         .value = 7}});
+        std::vector<content::RoomNavigationRecordValue>{
+            {.record = 1, .value = 7}});
   CHECK(decoded->import.gate_end_reserved.size() == 16);
   content::MpdFile rebuilt = SampleFile();
-  REQUIRE(Required(content::EncodeRoomNavigation(decoded->records,
-                                                 &decoded->import, rebuilt)
-                       .transform([] { return true; })));
+  REQUIRE(Required(
+      content::EncodeRoomNavigation(decoded->records, &decoded->import, rebuilt)
+          .transform([] { return true; })));
   CHECK(rebuilt.room == original.room);
 }
 
 TEST_CASE("Navigation keeps a non-canonical collision map as provenance",
           "[content-tables][mpd][room-nav]") {
   content::MpdFile original = Encoded(SampleNavigation());
-  content::mpd::PutU16(Section(original, MpdRoomSection::kCollisionMap), 6,
-                       99);
+  content::mpd::PutU16(Section(original, MpdRoomSection::kCollisionMap), 6, 99);
   const auto decoded = Required(content::DecodeRoomNavigation(original));
   CHECK(decoded.records == SampleNavigation());
   REQUIRE(decoded.import.collision.has_value());
   content::MpdFile rebuilt = SampleFile();
-  REQUIRE(Required(content::EncodeRoomNavigation(decoded.records,
-                                                 &decoded.import, rebuilt)
-                       .transform([] { return true; })));
+  REQUIRE(Required(
+      content::EncodeRoomNavigation(decoded.records, &decoded.import, rebuilt)
+          .transform([] { return true; })));
   CHECK(rebuilt.room == original.room);
 }
 
@@ -343,15 +346,15 @@ TEST_CASE("Placeholder rooms have no navigation",
   content::MpdFile placeholder;
   const auto decoded = Required(content::DecodeRoomNavigation(placeholder));
   CHECK(decoded.records == RoomNavigation{});
-  REQUIRE(Required(content::EncodeRoomNavigation(RoomNavigation{}, nullptr,
-                                                 placeholder)
-                       .transform([] { return true; })));
+  REQUIRE(Required(
+      content::EncodeRoomNavigation(RoomNavigation{}, nullptr, placeholder)
+          .transform([] { return true; })));
   CHECK_FALSE(placeholder.room.has_value());
   RoomNavigation bounds_only;
   bounds_only.camera_bounds = content::RoomCameraBounds{};
-  REQUIRE(Required(
-      content::EncodeRoomNavigation(bounds_only, nullptr, placeholder)
-          .transform([] { return true; })));
+  REQUIRE(
+      Required(content::EncodeRoomNavigation(bounds_only, nullptr, placeholder)
+                   .transform([] { return true; })));
   REQUIRE(placeholder.room.has_value());
   CHECK(Section(placeholder, MpdRoomSection::kZoneBounds) == Bytes(8));
   CHECK(Section(placeholder, MpdRoomSection::kSection7).empty());
@@ -629,8 +632,8 @@ TEST_CASE("Navigation validation refuses inconsistent triggers and platforms",
 template <typename Edit>
 std::string ReadError(Edit edit) {
   const RoomNavigation sample = SampleNavigation();
-  content::JsonDocument json =
-      Reparsed(Required(content::RoomNavigationJson(sample, SampleReferences())));
+  content::JsonDocument json = Reparsed(
+      Required(content::RoomNavigationJson(sample, SampleReferences())));
   edit(json);
   return ErrorOf(Read(json, sample));
 }
@@ -644,27 +647,32 @@ TEST_CASE("The navigation form refuses what the schema forbids",
         "navigation.locks is missing");
   CHECK(ReadError([](JsonDocument& json) {
           json["collision"]["floor_samples"] = "floor.png";
-        }) == "navigation.collision.floor_samples must be "
-              "\"collision.floor.png\"");
+        }) ==
+        "navigation.collision.floor_samples must be "
+        "\"collision.floor.png\"");
   CHECK(ReadError([](JsonDocument& json) {
           json["locks"][0]["item"] = "key.unknown";
         }) == "navigation.locks[0].item: unknown item id \"key.unknown\"");
   CHECK(ReadError([](JsonDocument& json) {
           json["view_occlusion"][0]["camera"] = "middle";
-        }) == "navigation.view_occlusion[0].camera must be one of near, far, "
-              "not \"middle\"");
+        }) ==
+        "navigation.view_occlusion[0].camera must be one of near, far, "
+        "not \"middle\"");
   CHECK(ReadError([](JsonDocument& json) {
           json["floor_triggers"][0].erase("trap");
-        }) == "navigation.floor_triggers[0] must hold one of trap and "
-              "save_point");
+        }) ==
+        "navigation.floor_triggers[0] must hold one of trap and "
+        "save_point");
   CHECK(ReadError([](JsonDocument& json) {
           json["ai"]["routes"][1]["ends"][0]["step_length"] = 2;
-        }) == "navigation.ai.routes[1].ends[0] has both step_length and "
-              "platform_gate");
+        }) ==
+        "navigation.ai.routes[1].ends[0] has both step_length and "
+        "platform_gate");
   CHECK(ReadError([](JsonDocument& json) {
           json["platforms"][0]["waypoints"][0]["position"][0] = 0.1;
-        }) == "navigation.platforms[0].waypoints[0].position[0] must be a "
-              "world-unit position in whole 1/4096 steps");
+        }) ==
+        "navigation.platforms[0].waypoints[0].position[0] must be a "
+        "world-unit position in whole 1/4096 steps");
   CHECK(ReadError([](JsonDocument& json) { json["tiles"].erase(1); }) ==
         "navigation.tiles must hold 2 rows");
   CHECK(ReadError([](JsonDocument& json) {

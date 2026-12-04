@@ -115,15 +115,15 @@ content::RoomContainer SampleContainer() {
 content::RoomTrigger SampleTrigger(content::RoomTriggerRun run,
                                    std::uint32_t target) {
   content::RoomTrigger trigger;
-  trigger.requests = run == content::RoomTriggerRun::kDoorScript
-                         ? content::kTriggerOnPlayerTile
-                         : content::kTriggerOnRoomEntry |
-                               content::kTriggerOnFieldFrame;
+  trigger.requests =
+      run == content::RoomTriggerRun::kDoorScript
+          ? content::kTriggerOnPlayerTile
+          : content::kTriggerOnRoomEntry | content::kTriggerOnFieldFrame;
   trigger.run = run;
   trigger.target = target;
   // Type 1 (player tile) takes two operands, type 9 (player state) none.
-  trigger.conditions.push_back({.type = 1, .negated = false,
-                                .operands = {3, 4}});
+  trigger.conditions.push_back(
+      {.type = 1, .negated = false, .operands = {3, 4}});
   trigger.conditions.push_back({.type = 9, .negated = true, .operands = {}});
   return trigger;
 }
@@ -197,9 +197,8 @@ content::RoomLoot SampleLoot() {
   shield.max_dp = 50;
   loot.shield = content::RoomLootShield{
       .difficulty_flags = 1, .shield = shield, .gems = {}};
-  loot.armor = {std::nullopt,
-                content::RoomLootPart<content::RoomLootArmor>{
-                    .difficulty_flags = 2, .record = shield}};
+  loot.armor = {std::nullopt, content::RoomLootPart<content::RoomLootArmor>{
+                                  .difficulty_flags = 2, .record = shield}};
   loot.items = {content::RoomLootItem{
       .item = kKeyItem, .difficulty_flags = 7, .count = 2}};
   return loot;
@@ -326,9 +325,8 @@ TEST_CASE("The gameplay import rebuilds residue bytes exactly",
   // takes.
   file.room->at(static_cast<std::size_t>(content::MpdRoomSection::kDoors))
       .at(kReservedDoorByte) = std::byte{0x5A};
-  file.room->at(static_cast<std::size_t>(
-      content::MpdRoomSection::kEnvironment)).at(kReservedEnvironmentByte) =
-      std::byte{1};
+  file.room->at(static_cast<std::size_t>(content::MpdRoomSection::kEnvironment))
+      .at(kReservedEnvironmentByte) = std::byte{1};
   const auto decoded = Required(content::DecodeRoomGameplay(file));
   CHECK(decoded.records == SampleGameplay());
   REQUIRE(decoded.import.sections.size() == 2);
@@ -423,8 +421,8 @@ TEST_CASE("Gameplay records past the MPD fields validate but do not encode",
 TEST_CASE("Gameplay decoding and import refusals name the section",
           "[content-tables][mpd][room-play]") {
   content::MpdFile file = Encoded(SampleGameplay(), nullptr);
-  auto& doors = file.room->at(
-      static_cast<std::size_t>(content::MpdRoomSection::kDoors));
+  auto& doors =
+      file.room->at(static_cast<std::size_t>(content::MpdRoomSection::kDoors));
   doors.pop_back();
   CHECK(DecodeError(file) == "doors: 11 bytes are not whole 12-byte records");
 
@@ -449,4 +447,3 @@ TEST_CASE("Gameplay decoding and import refusals name the section",
         "containers record 0: key and sigil locks, and only they, name a "
         "required item");
 }
-

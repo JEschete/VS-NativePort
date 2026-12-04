@@ -8,7 +8,7 @@
 
 #include "Content/MpdFields.hpp"
 #include "Content/RoomNavigation.hpp"
-#include "RoomNavigationCodec.hpp"
+#include "Content/RoomNavigationCodec.hpp"
 
 // floor_triggers, lock_triggers and view_triggers (Field/Mpd.hpp,
 // InteractionTarget.cpp, ChestInteractions.cpp, RoomSwitches.cpp,
@@ -64,9 +64,9 @@ constexpr std::int64_t kByteMax = std::numeric_limits<std::uint8_t>::max();
 Status CheckRecords(Section section, std::size_t stride,
                     std::string_view name) {
   if (stride != 0 && section.size() % stride != 0) {
-    return std::unexpected(std::format(
-        "{}: {} bytes are not whole {}-byte records", name, section.size(),
-        stride));
+    return std::unexpected(
+        std::format("{}: {} bytes are not whole {}-byte records", name,
+                    section.size(), stride));
   }
   return {};
 }
@@ -119,8 +119,8 @@ std::expected<RoomFloorTrigger, std::string> DecodeFloor(
         std::format("{}: kind {} is not a trap (0-15) or 16", where, kind));
   }
   if (activation != 0 && activation != kDisabledTrap) {
-    return std::unexpected(std::format(
-        "{}: trap activation {} is not 0 or 1", where, activation));
+    return std::unexpected(
+        std::format("{}: trap activation {} is not 0 or 1", where, activation));
   }
   trigger.trap_kind = static_cast<std::uint32_t>(kind);
   trigger.disabled = activation == kDisabledTrap;
@@ -166,8 +166,8 @@ std::expected<Bytes, std::string> EncodeFloor(const RoomFloorTrigger& trigger,
     activation = static_cast<std::int8_t>(trigger.save_point_id);
   } else {
     if (trigger.trap_kind >= static_cast<std::uint32_t>(kTrapKinds)) {
-      return std::unexpected(std::format(
-          "{}: trap kind {} is not 0 to 15", where, trigger.trap_kind));
+      return std::unexpected(std::format("{}: trap kind {} is not 0 to 15",
+                                         where, trigger.trap_kind));
     }
     kind = static_cast<std::int16_t>(trigger.trap_kind);
     activation = trigger.disabled ? kDisabledTrap : 0;
@@ -197,8 +197,7 @@ Status CheckLockRuntime(Section record, std::string_view where) {
   if (mpd::S8(record, kFadeAt) != 0 || mpd::S16(record, kOpenAt) != 0 ||
       mpd::S8(record, kTriggeredAt) != 0 || mpd::S8(record, kDelayAt) != 0) {
     return std::unexpected(std::format(
-        "{}: fade, open, triggered and delay are runtime state, not 0",
-        where));
+        "{}: fade, open, triggered and delay are runtime state, not 0", where));
   }
   return {};
 }
@@ -219,9 +218,9 @@ std::expected<RoomLockTrigger, std::string> DecodeLock(
   }
   const std::int16_t link = mpd::S16(record, kLinkAt);
   if (link != kNoLink && (link < 0 || std::cmp_greater_equal(link, count))) {
-    return std::unexpected(std::format(
-        "{}: linked lock {} is not -1 or one of the {} locks", where, link,
-        count));
+    return std::unexpected(
+        std::format("{}: linked lock {} is not -1 or one of the {} locks",
+                    where, link, count));
   }
   const std::int8_t activation = mpd::S8(record, kActivationAt);
   if (activation != 0 && activation != kLockActivation) {
@@ -235,10 +234,9 @@ std::expected<RoomLockTrigger, std::string> DecodeLock(
       .lock = static_cast<RoomLockKind>(state),
       .item = mpd::S16(record, kKeyAt),
       .open_effect = mpd::U8(record, kLockEffectAt),
-      .linked_lock = link == kNoLink
-                         ? std::nullopt
-                         : std::optional<std::uint32_t>(
-                               static_cast<std::uint32_t>(link)),
+      .linked_lock = link == kNoLink ? std::nullopt
+                                     : std::optional<std::uint32_t>(
+                                           static_cast<std::uint32_t>(link)),
       .enabled = activation != 0};
 }
 
@@ -250,8 +248,7 @@ std::expected<Bytes, std::string> EncodeLock(const RoomLockTrigger& lock,
     return std::unexpected(place.error());
   }
   const std::int64_t link =
-      lock.linked_lock ? static_cast<std::int64_t>(*lock.linked_lock)
-                       : kNoLink;
+      lock.linked_lock ? static_cast<std::int64_t>(*lock.linked_lock) : kNoLink;
   for (auto fits :
        {Fits(lock.item, kInt16Min, kInt16Max,
              std::format("{}: the item", where)),
@@ -265,11 +262,12 @@ std::expected<Bytes, std::string> EncodeLock(const RoomLockTrigger& lock,
   const std::int16_t kind =
       lock.companion == RoomDoorCompanion::kNone
           ? 0
-          : static_cast<std::int16_t>(static_cast<std::int16_t>(lock.companion) +
-                                      kCompanionBase);
+          : static_cast<std::int16_t>(
+                static_cast<std::int16_t>(lock.companion) + kCompanionBase);
   mpd::PutU16(record, kKindAt, static_cast<std::uint16_t>(kind));
   mpd::PutU8(record, kSwitchAt, static_cast<std::uint8_t>(lock.lock));
-  mpd::PutU8(record, kLockEffectAt, static_cast<std::uint8_t>(lock.open_effect));
+  mpd::PutU8(record, kLockEffectAt,
+             static_cast<std::uint8_t>(lock.open_effect));
   mpd::PutU8(record, kActivationAt, static_cast<std::uint8_t>(activation));
   mpd::PutU16(record, kKeyAt, static_cast<std::uint16_t>(lock.item));
   mpd::PutU16(record, kLinkAt, static_cast<std::uint16_t>(link));
@@ -285,8 +283,9 @@ Value ImportedOr(const std::vector<RoomNavigationRecordValue>& values,
   return canonical;
 }
 
-std::expected<RoomViewOcclusion, std::string> DecodeView(
-    Section section, std::size_t& at, std::size_t index) {
+std::expected<RoomViewOcclusion, std::string> DecodeView(Section section,
+                                                         std::size_t& at,
+                                                         std::size_t index) {
   const std::string where = std::format("view_triggers record {}", index);
   if (section.size() - at < kViewHeaderBytes) {
     return std::unexpected(std::format("{}: the header is cut off", where));
@@ -316,7 +315,8 @@ std::expected<RoomViewOcclusion, std::string> DecodeView(
           "{}: group id byte {} is {}; ids are 0 to 127 and the pad is 0",
           where, id, value));
     }
-    if (id < count) view.hide_groups.push_back(static_cast<std::uint32_t>(value));
+    if (id < count)
+      view.hide_groups.push_back(static_cast<std::uint32_t>(value));
   }
   at = ids_at + padded;
   return view;
@@ -341,16 +341,16 @@ Status EncodeView(const RoomViewOcclusion& view, std::size_t index,
     return fits;
   }
   mpd::AppendU16(
-      bytes, static_cast<std::uint16_t>(
-                 static_cast<std::uint32_t>(view.tile.x) |
-                 (static_cast<std::uint32_t>(view.tile.z) << kViewZShift) |
-                 (view.layer << kViewLayerShift) |
-                 (view.facing << kViewFacingShift) |
-                 ((view.far_camera ? 1U : 0U) << kViewFarShift)));
+      bytes,
+      static_cast<std::uint16_t>(
+          static_cast<std::uint32_t>(view.tile.x) |
+          (static_cast<std::uint32_t>(view.tile.z) << kViewZShift) |
+          (view.layer << kViewLayerShift) | (view.facing << kViewFacingShift) |
+          ((view.far_camera ? 1U : 0U) << kViewFarShift)));
   mpd::AppendU16(bytes, static_cast<std::uint16_t>(view.hide_groups.size()));
   for (const std::uint32_t group : view.hide_groups) {
-    if (auto fits = Fits(group, 0, kGroupIdMax,
-                         std::format("{}: group", where));
+    if (auto fits =
+            Fits(group, 0, kGroupIdMax, std::format("{}: group", where));
         !fits) {
       return fits;
     }
@@ -369,8 +369,8 @@ Status DecodeFloorTriggers(Section section, RoomNavigation& navigation,
     return whole;
   }
   for (std::size_t index = 0; index * kFloorBytes < section.size(); ++index) {
-    auto trigger = DecodeFloor(section.subspan(index * kFloorBytes, kFloorBytes),
-                               index, import);
+    auto trigger = DecodeFloor(
+        section.subspan(index * kFloorBytes, kFloorBytes), index, import);
     if (!trigger) return std::unexpected(trigger.error());
     navigation.floor_triggers.push_back(*trigger);
   }

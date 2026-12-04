@@ -37,8 +37,9 @@ constexpr std::uint32_t kDoorSelectorMask = 0xF;
 constexpr std::uint32_t kEventFileMax = 0x7FFF;
 constexpr std::size_t kSectionAlignment = 4;
 // RoomTriggers.cpp kConditionBytes: the type byte and its operands.
-constexpr std::array<std::uint8_t, kTriggerConditionTypes + 1>
-    kConditionBytes{0, 3, 5, 4, 3, 4, 5, 5, 3, 1, 5, 6, 5, 5, 7, 4, 3};
+constexpr std::array<std::uint8_t, kTriggerConditionTypes + 1> kConditionBytes{
+    0, 3, 5, 4, 3, 4, 5, 5, 3, 1, 5, 6, 5, 5, 7, 4, 3,
+};
 
 constexpr std::size_t kScriptHeaderBytes = 0x10;
 constexpr std::size_t kDialogAt = 2;
@@ -82,9 +83,8 @@ class TriggerReader {
       const std::uint8_t type = U8(section_, at_++);
       if (type == kConditionsEnd || type == kNegateNext) {
         if (negated) {
-          return std::unexpected(
-              std::format("{}: a negation is not followed by a condition",
-                          where_));
+          return std::unexpected(std::format(
+              "{}: a negation is not followed by a condition", where_));
         }
         if (type == kConditionsEnd) return {};
         negated = true;
@@ -126,9 +126,9 @@ std::expected<void, std::string> AppendTrigger(const RoomTrigger& trigger,
     return fits;
   }
   const bool door = trigger.run == RoomTriggerRun::kDoorScript;
-  if (auto fits = CheckFits(where, door ? "door script" : "event file",
-                            trigger.target, 0,
-                            door ? kDoorSelectorMask : kEventFileMax);
+  if (auto fits =
+          CheckFits(where, door ? "door script" : "event file", trigger.target,
+                    0, door ? kDoorSelectorMask : kEventFileMax);
       !fits) {
     return fits;
   }
@@ -178,18 +178,17 @@ std::vector<std::pair<std::size_t, std::size_t>> DoorScriptOffsets(
   for (std::size_t entry = 0; entry < kDoorScriptEntries; ++entry) {
     const std::int32_t offset = S16(section, entry * kHalfBytes);
     if (offset != 0 && static_cast<std::size_t>(offset) != section.size()) {
-      offsets.emplace_back(static_cast<std::size_t>(
-                               static_cast<std::uint16_t>(offset)),
-                           entry);
+      offsets.emplace_back(
+          static_cast<std::size_t>(static_cast<std::uint16_t>(offset)), entry);
     }
   }
   return offsets;
 }
 
-std::size_t ScriptEnd(ByteSpan section,
-                      std::span<const std::pair<std::size_t, std::size_t>>
-                          offsets,
-                      std::size_t begin) {
+std::size_t ScriptEnd(
+    ByteSpan section,
+    std::span<const std::pair<std::size_t, std::size_t>> offsets,
+    std::size_t begin) {
   std::size_t end = section.size();
   for (const auto& [offset, entry] : offsets) {
     if (offset > begin) end = std::min(end, offset);
@@ -226,12 +225,10 @@ std::expected<Bytes, std::string> EncodeTriggers(
     std::span<const RoomTrigger> triggers) {
   if (triggers.size() > kMaxTriggers) {
     return std::unexpected(std::format(
-        "triggers: {} records do not fit the 16-entry table",
-        triggers.size()));
+        "triggers: {} records do not fit the 16-entry table", triggers.size()));
   }
   const std::size_t table =
-      (triggers.size() + (triggers.size() < kMaxTriggers ? 1 : 0)) *
-      kHalfBytes;
+      (triggers.size() + (triggers.size() < kMaxTriggers ? 1 : 0)) * kHalfBytes;
   Bytes section(table);
   for (std::size_t index = 0; index < triggers.size(); ++index) {
     if (section.size() > kTriggerTableEnd - 1) {
@@ -249,17 +246,16 @@ std::expected<Bytes, std::string> EncodeTriggers(
   if (triggers.size() < kMaxTriggers) {
     PutU16(section, triggers.size() * kHalfBytes, kTriggerTableEnd);
   }
-  section.resize((section.size() + kSectionAlignment - 1) /
-                 kSectionAlignment * kSectionAlignment);
+  section.resize((section.size() + kSectionAlignment - 1) / kSectionAlignment *
+                 kSectionAlignment);
   return section;
 }
 
 std::expected<RoomEventScript, std::string> DecodeEventScript(
     ByteSpan script, std::string_view where) {
   if (script.size() < kScriptHeaderBytes) {
-    return std::unexpected(
-        std::format("{}: {} bytes hold no script header", where,
-                    script.size()));
+    return std::unexpected(std::format("{}: {} bytes hold no script header",
+                                       where, script.size()));
   }
   auto dialog = HeaderOffset(script, kDialogAt, where, kScriptHeaderBytes);
   if (!dialog) return std::unexpected(dialog.error());
@@ -282,8 +278,7 @@ std::expected<Bytes, std::string> EncodeEventScript(
   const std::size_t size = vibrations + script.vibrations.size();
   if (size > kEventScriptBytes) {
     return std::unexpected(std::format(
-        "{}: {} bytes exceed the 0x1800-byte event script limit", where,
-        size));
+        "{}: {} bytes exceed the 0x1800-byte event script limit", where, size));
   }
   Bytes bytes(kScriptHeaderBytes);
   PutU16(bytes, 0, static_cast<std::uint16_t>(size));
@@ -311,9 +306,9 @@ std::expected<Bytes, std::string> EncodeEntryScript(
   return EncodeEventScript(*script, "entry_script");
 }
 
-std::expected<std::vector<std::optional<RoomEventScript>>, std::string>
-DecodeDoorScripts(ByteSpan section) {
-  std::vector<std::optional<RoomEventScript>> scripts;
+std::expected<RoomDoorScripts, std::string> DecodeDoorScripts(
+    ByteSpan section) {
+  RoomDoorScripts scripts;
   if (section.empty()) return scripts;
   if (section.size() < kDoorTableBytes) {
     return std::unexpected("door_scripts: the section has no 16-entry table");
@@ -339,13 +334,12 @@ DecodeDoorScripts(ByteSpan section) {
 std::expected<Bytes, std::string> EncodeDoorScripts(
     std::span<const std::optional<RoomEventScript>> scripts) {
   if (scripts.size() > kDoorScriptEntries) {
-    return std::unexpected(std::format(
-        "door_scripts: {} entries do not fit the 16-entry table",
-        scripts.size()));
+    return std::unexpected(
+        std::format("door_scripts: {} entries do not fit the 16-entry table",
+                    scripts.size()));
   }
-  if (std::ranges::none_of(scripts, [](const auto& script) {
-        return script.has_value();
-      })) {
+  if (std::ranges::none_of(
+          scripts, [](const auto& script) { return script.has_value(); })) {
     return Bytes{};
   }
   Bytes section(kDoorTableBytes);
@@ -368,8 +362,8 @@ std::expected<Bytes, std::string> EncodeDoorScripts(
     }
     if (offset > kSignedHalfMax) {
       return std::unexpected(std::format(
-          "door_scripts entry {}: offset {} does not fit the MPD field",
-          entry, offset));
+          "door_scripts entry {}: offset {} does not fit the MPD field", entry,
+          offset));
     }
     PutU16(section, entry * kHalfBytes, static_cast<std::uint16_t>(offset));
   }

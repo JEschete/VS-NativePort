@@ -13,7 +13,7 @@
 
 #include "Content/MpdFields.hpp"
 #include "Content/RoomNavigation.hpp"
-#include "RoomNavigationCodec.hpp"
+#include "Content/RoomNavigationCodec.hpp"
 
 namespace VS::Content::room_navigation {
 namespace {
@@ -93,8 +93,8 @@ Status DecodeLayer(Section section, const RoomCollision& extent,
   samples.assign(tiles * kSamplesPerTile, 0);
   for (std::uint32_t z = 0; z < extent.rows; ++z) {
     for (std::uint32_t x = 0; x < extent.columns; ++x) {
-      const std::size_t descriptor = (layer * tiles) +
-                                     (std::size_t{z} * extent.columns) + x;
+      const std::size_t descriptor =
+          (layer * tiles) + (std::size_t{z} * extent.columns) + x;
       const std::uint16_t word = mpd::U16(
           section, kCollisionHeaderBytes + (descriptor * kDescriptorBytes));
       const std::uint32_t pattern = word & kPatternIndexMask;
@@ -103,8 +103,8 @@ Status DecodeLayer(Section section, const RoomCollision& extent,
             "collision_map descriptor {}: pattern {} is past the {} patterns",
             descriptor, pattern, pattern_count));
       }
-      const auto bias = static_cast<std::uint8_t>((word >> kBiasShift) *
-                                                  kBiasStep);
+      const auto bias =
+          static_cast<std::uint8_t>((word >> kBiasShift) * kBiasStep);
       for (std::uint32_t sample = 0; sample < kSamplesPerTile; ++sample) {
         const std::uint8_t stored = mpd::U8(
             section, patterns_at + (pattern * kSamplesPerTile) + sample);
@@ -149,14 +149,15 @@ std::pair<Pattern, std::uint32_t> TilePattern(
   }
   std::uint8_t lowest = kHeightCodeMask;
   for (const std::uint8_t code : codes) {
-    lowest = std::min(lowest, static_cast<std::uint8_t>(code & kHeightCodeMask));
+    lowest =
+        std::min(lowest, static_cast<std::uint8_t>(code & kHeightCodeMask));
   }
   const auto bias = static_cast<std::uint8_t>(lowest & kBiasAlignMask);
   Pattern stored{};
   for (std::uint32_t sample = 0; sample < kSamplesPerTile; ++sample) {
-    stored[sample] = static_cast<std::uint8_t>(
-        ((codes[sample] - bias) & kHeightCodeMask) |
-        (codes[sample] & kNoSurfaceBit));
+    stored[sample] =
+        static_cast<std::uint8_t>(((codes[sample] - bias) & kHeightCodeMask) |
+                                  (codes[sample] & kNoSurfaceBit));
   }
   return {stored, bias / kBiasStep};
 }
@@ -185,8 +186,8 @@ Status CheckCollisionShape(const RoomCollision& collision) {
 Status Fits(std::int64_t value, std::int64_t min, std::int64_t max,
             std::string_view what) {
   if (value < min || value > max) {
-    return std::unexpected(std::format(
-        "{} {} does not fit the MPD's {} to {}", what, value, min, max));
+    return std::unexpected(std::format("{} {} does not fit the MPD's {} to {}",
+                                       what, value, min, max));
   }
   return {};
 }
@@ -245,9 +246,9 @@ std::expected<Bytes, std::string> CanonicalCollision(
     }
   }
   if (patterns.size() > kPatternLimit) {
-    return std::unexpected(std::format(
-        "collision: {} distinct sample patterns; the MPD holds {}",
-        patterns.size(), kPatternLimit));
+    return std::unexpected(
+        std::format("collision: {} distinct sample patterns; the MPD holds {}",
+                    patterns.size(), kPatternLimit));
   }
   Bytes bytes;
   mpd::AppendU16(bytes, static_cast<std::uint16_t>(collision.columns));
@@ -318,8 +319,8 @@ std::expected<std::uint32_t, std::string> EncodeCell(const RoomTileCell& cell,
          Flag(cell.door, kDoorBit) | Flag(cell.room_trigger, kRoomTriggerBit) |
          Flag(cell.pit, kPitBit) | Flag(cell.occludes_view, kOccludesViewBit) |
          Flag(cell.sphere_floor, kSphereFloorBit) |
-         Flag(cell.no_gimmick, kNoGimmickBit) |
-         (cell.ai_area << kAiAreaShift) | Flag(cell.ai_no_walk, kAiNoWalkBit) |
+         Flag(cell.no_gimmick, kNoGimmickBit) | (cell.ai_area << kAiAreaShift) |
+         Flag(cell.ai_no_walk, kAiNoWalkBit) |
          Flag(cell.ai_no_flight, kAiNoFlightBit) |
          (cell.ai_terrain_classes << kAiTerrainShift);
 }
@@ -331,9 +332,9 @@ Status DecodeTiles(Section section, RoomNavigation& navigation,
     return std::unexpected("tile_cells: the room has cells but no collision");
   }
   if (section.size() != tiles * kCellBytes) {
-    return std::unexpected(std::format(
-        "tile_cells: {} bytes; the collision grid needs {}", section.size(),
-        tiles * kCellBytes));
+    return std::unexpected(
+        std::format("tile_cells: {} bytes; the collision grid needs {}",
+                    section.size(), tiles * kCellBytes));
   }
   navigation.tiles.reserve(tiles);
   for (std::size_t index = 0; index < tiles; ++index) {
@@ -342,8 +343,8 @@ Status DecodeTiles(Section section, RoomNavigation& navigation,
     if (!cell) return std::unexpected(cell.error());
     navigation.tiles.push_back(cell->cell);
     if (cell->unread != 0) {
-      import.cell_bits.push_back({.cell = static_cast<std::uint32_t>(index),
-                                  .bits = cell->unread});
+      import.cell_bits.push_back(
+          {.cell = static_cast<std::uint32_t>(index), .bits = cell->unread});
     }
   }
   return {};
@@ -353,9 +354,9 @@ std::expected<Bytes, std::string> EncodeTiles(
     const RoomNavigation& navigation, const RoomNavigationImport* import) {
   const std::size_t tiles = TileCount(navigation.collision);
   if (navigation.tiles.size() != tiles) {
-    return std::unexpected(std::format(
-        "tiles: {} cells; the collision grid needs {}",
-        navigation.tiles.size(), tiles));
+    return std::unexpected(
+        std::format("tiles: {} cells; the collision grid needs {}",
+                    navigation.tiles.size(), tiles));
   }
   std::vector<std::uint32_t> words;
   words.reserve(tiles);
@@ -377,12 +378,12 @@ std::expected<Bytes, std::string> EncodeTiles(
   return bytes;
 }
 
-std::expected<std::optional<RoomCameraBounds>, std::string>
-DecodeCameraBounds(Section section) {
+std::expected<std::optional<RoomCameraBounds>, std::string> DecodeCameraBounds(
+    Section section) {
   if (section.empty()) return std::optional<RoomCameraBounds>{};
   if (section.size() != kBoundsBytes) {
-    return std::unexpected(std::format(
-        "zone_bounds: {} bytes; the record is 8", section.size()));
+    return std::unexpected(
+        std::format("zone_bounds: {} bytes; the record is 8", section.size()));
   }
   return std::optional<RoomCameraBounds>{RoomCameraBounds{
       .min = {.x = mpd::S16(section, 0), .z = mpd::S16(section, kBoundsMinZAt)},

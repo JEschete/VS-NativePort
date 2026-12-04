@@ -37,17 +37,25 @@ constexpr std::size_t kPairSize = 2;
 constexpr std::size_t kTripleSize = 3;
 constexpr std::size_t kPaddingSize = 4;
 
-constexpr std::array<std::string_view, 4> kKindNames{"frames", "images",
-                                                     "scroll", "swing"};
-constexpr std::array<std::string_view, std::variant_size_v<RoomScriptCommand>>
-    kOpNames{"radial-velocity", "velocity",      "skip",
-             "hide-object",     "show-group",    "advance-motion",
-             "play-sound",      "stop-sound",    "set-transform",
-             "start-effect",    "hide-group",    "jump",
-             "stop-script"};
+constexpr std::array<std::string_view, 4> kKindNames{
+    "frames",
+    "images",
+    "scroll",
+    "swing",
+};
+constexpr std::size_t kOpcodes = std::variant_size_v<RoomScriptCommand>;
+constexpr std::array<std::string_view, kOpcodes> kOpNames{
+    "radial-velocity", "velocity",       "skip",       "hide-object",
+    "show-group",      "advance-motion", "play-sound", "stop-sound",
+    "set-transform",   "start-effect",   "hide-group", "jump",
+    "stop-script",
+};
 constexpr std::array<std::string_view, 3> kAxisNames{"y", "x", "z"};
-constexpr std::array<std::string_view, 3> kMotionNames{"none", "gravity",
-                                                       "damped"};
+constexpr std::array<std::string_view, 3> kMotionNames{
+    "none",
+    "gravity",
+    "damped",
+};
 constexpr std::array<std::string_view, 2> kSoundModeNames{"centred", "silent"};
 constexpr std::array<std::string_view, 2> kLayerNames{"floor", "ceiling"};
 constexpr std::string_view kUntilStillName = "until-still";
@@ -178,8 +186,8 @@ struct Field8 {
           {triangle.corners.at(corner).x, triangle.corners.at(corner).z}));
       colors.push_back(RgbJson(triangle.colors.at(corner)));
     }
-    list.push_back({{"corners", std::move(corners)},
-                    {"colors", std::move(colors)}});
+    list.push_back(
+        {{"corners", std::move(corners)}, {"colors", std::move(colors)}});
   }
   return list;
 }
@@ -194,8 +202,8 @@ struct Field8 {
           {"ceiling", TrianglesJson(lighting->ceiling)}};
 }
 
-[[nodiscard]] Result<RoomLightingTriangle> TriangleOf(const JsonDocument& json,
-                                                      const std::string& where) {
+[[nodiscard]] Result<RoomLightingTriangle> TriangleOf(
+    const JsonDocument& json, const std::string& where) {
   const JsonMembers members(json, where);
   if (auto only = members.Only({"corners", "colors"}); !only) {
     return std::unexpected(std::move(only).error());
@@ -211,9 +219,9 @@ struct Field8 {
   }
   RoomLightingTriangle triangle;
   for (std::size_t corner = 0; corner < kRoomLightingCorners; ++corner) {
-    auto point = NumbersOf((**corners)[corner],
-                           Path(members.Where("corners"), corner), kPairSize,
-                           kS16Min, kS16Max);
+    auto point =
+        NumbersOf((**corners)[corner], Path(members.Where("corners"), corner),
+                  kPairSize, kS16Min, kS16Max);
     if (!point) return std::unexpected(std::move(point).error());
     triangle.corners.at(corner) = {.x = static_cast<std::int16_t>((*point)[0]),
                                    .z = static_cast<std::int16_t>((*point)[1])};
@@ -258,8 +266,8 @@ struct Field8 {
   auto color = RgbOf(**rgb, fallback_members.Where("rgb"));
   if (!color) return std::unexpected(std::move(color).error());
   lighting.fallback.rgb = *color;
-  if (auto code = ReadInto(fallback_members, "code", 0, kU8Max,
-                           lighting.fallback.code);
+  if (auto code =
+          ReadInto(fallback_members, "code", 0, kU8Max, lighting.fallback.code);
       !code) {
     return std::unexpected(std::move(code).error());
   }
@@ -324,9 +332,9 @@ struct Field8 {
   }
   const bool triangle = members.Find("triangle") != nullptr;
   if (triangle == (members.Find("quad") != nullptr)) {
-    return std::unexpected(std::format(
-        "{} must have exactly one of 'triangle' and 'quad'",
-        parent.Where("polygon")));
+    return std::unexpected(
+        std::format("{} must have exactly one of 'triangle' and 'quad'",
+                    parent.Where("polygon")));
   }
   RoomPolygonRef polygon{.kind = triangle ? RoomPolygonKind::kTriangle
                                           : RoomPolygonKind::kQuad};
@@ -334,8 +342,8 @@ struct Field8 {
       !group) {
     return std::unexpected(std::move(group).error());
   }
-  if (auto index = ReadInto(members, triangle ? "triangle" : "quad", 0,
-                            kU32Max, polygon.index);
+  if (auto index = ReadInto(members, triangle ? "triangle" : "quad", 0, kU32Max,
+                            polygon.index);
       !index) {
     return std::unexpected(std::move(index).error());
   }
@@ -515,8 +523,8 @@ void AddSwing(JsonDocument& json, const RoomSwing& swing) {
 
 [[nodiscard]] Result<RoomTextureImages> ImagesOf(const JsonMembers& members,
                                                  std::string_view where) {
-  if (auto only = members.Only({"kind", "active", "sheet", "cells",
-                                "band_step", "delay", "tick", "frame"});
+  if (auto only = members.Only({"kind", "active", "sheet", "cells", "band_step",
+                                "delay", "tick", "frame"});
       !only) {
     return std::unexpected(std::move(only).error());
   }
@@ -548,9 +556,9 @@ void AddSwing(JsonDocument& json, const RoomSwing& swing) {
 }
 
 [[nodiscard]] Result<RoomSwing> SwingOf(const JsonMembers& members) {
-  if (auto only = members.Only({"kind", "active", "group", "axis", "start",
-                                "rest", "initial_velocity", "acceleration",
-                                "damping_shift"});
+  if (auto only =
+          members.Only({"kind", "active", "group", "axis", "start", "rest",
+                        "initial_velocity", "acceleration", "damping_shift"});
       !only) {
     return std::unexpected(std::move(only).error());
   }
@@ -623,6 +631,8 @@ void AddSwing(JsonDocument& json, const RoomSwing& swing) {
   std::visit(
       [&](const auto& value) {
         using T = std::decay_t<decltype(value)>;
+        constexpr bool kGroup = std::is_same_v<T, RoomScriptShowGroup> ||
+                                std::is_same_v<T, RoomScriptHideGroup>;
         if constexpr (std::is_same_v<T, RoomScriptRadialVelocity>) {
           json["centre"] = VectorJson(value.centre);
           json["speed"] = value.speed;
@@ -632,13 +642,11 @@ void AddSwing(JsonDocument& json, const RoomSwing& swing) {
           json["damping"] = value.damping;
           json["spin"] = VectorJson(value.spin);
           json["spin_damping"] = value.spin_damping;
-        } else if constexpr (std::is_same_v<T, RoomScriptShowGroup> ||
-                             std::is_same_v<T, RoomScriptHideGroup>) {
+        } else if constexpr (kGroup) {
           json["group"] = value.group;
         } else if constexpr (std::is_same_v<T, RoomScriptAdvanceMotion>) {
-          json["duration"] = value.duration
-                                 ? JsonDocument(*value.duration)
-                                 : JsonDocument(kUntilStillName);
+          json["duration"] = value.duration ? JsonDocument(*value.duration)
+                                            : JsonDocument(kUntilStillName);
           json["motion"] = kMotionNames.at(std::to_underlying(value.motion));
         } else if constexpr (std::is_same_v<T, RoomScriptPlaySound>) {
           json["sound"] = value.sound;
@@ -746,8 +754,8 @@ void AddSwing(JsonDocument& json, const RoomSwing& swing) {
       (*duration)->get<std::string>() != kUntilStillName) {
     auto ticks = members.Integer("duration", 0, kU32Max);
     if (!ticks) {
-      return std::unexpected(std::format("{} or '{}'", ticks.error(),
-                                         kUntilStillName));
+      return std::unexpected(
+          std::format("{} or '{}'", ticks.error(), kUntilStillName));
     }
     advance.duration = static_cast<std::uint32_t>(*ticks);
   }
@@ -792,9 +800,9 @@ void AddSwing(JsonDocument& json, const RoomSwing& swing) {
     return std::unexpected(std::format(
         "{} must have exactly one of 'texture_effect' and 'script'", where));
   }
-  RoomScriptStartEffect start{
-      {.kind = texture ? RoomEffectSlotKind::kTextureEffect
-                       : RoomEffectSlotKind::kScript}};
+  RoomScriptStartEffect start{{.kind = texture
+                                           ? RoomEffectSlotKind::kTextureEffect
+                                           : RoomEffectSlotKind::kScript}};
   if (auto read = ReadInto(members, texture ? "texture_effect" : "script", 0,
                            kU32Max, start.effect.index);
       !read) {
@@ -806,10 +814,8 @@ void AddSwing(JsonDocument& json, const RoomSwing& swing) {
 [[nodiscard]] Result<RoomScriptCommand> IndexOf(const JsonMembers& members,
                                                 std::size_t op) {
   std::uint32_t index = 0;
-  if (auto read = ReadInto(members, op == std::variant_size_v<RoomScriptCommand> - 1
-                                        ? "script"
-                                        : "group",
-                           0, kU32Max, index);
+  if (auto read = ReadInto(members, op == kOpcodes - 1 ? "script" : "group", 0,
+                           kU32Max, index);
       !read) {
     return std::unexpected(std::move(read).error());
   }
@@ -824,21 +830,20 @@ void AddSwing(JsonDocument& json, const RoomSwing& swing) {
 
 // The members each op takes besides "op" and "label".
 [[nodiscard]] std::vector<std::string_view> OperandKeys(std::size_t op) {
-  constexpr std::array<std::array<std::string_view, 4>,
-                       std::variant_size_v<RoomScriptCommand>>
-      kKeys{{{"centre", "speed", "damping"},
-             {"velocity", "damping", "spin", "spin_damping"},
-             {},
-             {},
-             {"group"},
-             {"duration", "motion"},
-             {"sound", "mode"},
-             {"sound"},
-             {"position", "rotation"},
-             {"texture_effect", "script"},
-             {"group"},
-             {"to"},
-             {"script"}}};
+  constexpr std::array<std::array<std::string_view, 4>, kOpcodes> kKeys{
+      {{"centre", "speed", "damping"},
+       {"velocity", "damping", "spin", "spin_damping"},
+       {},
+       {},
+       {"group"},
+       {"duration", "motion"},
+       {"sound", "mode"},
+       {"sound"},
+       {"position", "rotation"},
+       {"texture_effect", "script"},
+       {"group"},
+       {"to"},
+       {"script"}}};
   std::vector<std::string_view> keys{"op", "label"};
   for (const std::string_view key : kKeys.at(op)) {
     if (!key.empty()) keys.push_back(key);
@@ -927,9 +932,9 @@ struct PendingJump {
       if (!text) return std::unexpected(std::move(text).error());
       if (text->empty() || *text == kEndLabel ||
           std::ranges::find(labels, *text) != labels.end()) {
-        return std::unexpected(std::format(
-            "{} '{}' is empty, 'end' or another command's label",
-            members.Where("label"), *text));
+        return std::unexpected(
+            std::format("{} '{}' is empty, 'end' or another command's label",
+                        members.Where("label"), *text));
       }
       label = *std::move(text);
     }
@@ -967,8 +972,8 @@ struct PendingJump {
       script.objects.emplace_back(std::nullopt);
       continue;
     }
-    auto group = WholeOf(object, Path(members.Where("objects"), index), 0,
-                         kU32Max);
+    auto group =
+        WholeOf(object, Path(members.Where("objects"), index), 0, kU32Max);
     if (!group) {
       return std::unexpected(std::format("{} or null", group.error()));
     }
@@ -1019,10 +1024,9 @@ template <class T, class Read>
   return tags;
 }
 
-[[nodiscard]] Result<void> TextureImportBytesOf(
-    const JsonMembers& members, RoomTextureEffectImport& part) {
-  const std::array<std::pair<std::string_view, std::optional<std::uint8_t>*>,
-                   2>
+[[nodiscard]] Result<void> TextureImportBytesOf(const JsonMembers& members,
+                                                RoomTextureEffectImport& part) {
+  const std::array<std::pair<std::string_view, std::optional<std::uint8_t>*>, 2>
       bytes{{{"needs_reset", &part.needs_reset},
              {"byte_13", &part.scroll_byte_13}}};
   for (const auto& [key, field] : bytes) {
@@ -1031,8 +1035,7 @@ template <class T, class Read>
     if (!value) return std::unexpected(std::move(value).error());
     *field = static_cast<std::uint8_t>(*value);
   }
-  const std::array<std::pair<std::string_view, std::optional<std::int32_t>*>,
-                   2>
+  const std::array<std::pair<std::string_view, std::optional<std::int32_t>*>, 2>
       words{{{"angle", &part.swing_angle}, {"velocity", &part.swing_velocity}}};
   for (const auto& [key, field] : words) {
     if (members.Find(key) == nullptr) continue;
@@ -1046,9 +1049,9 @@ template <class T, class Read>
 [[nodiscard]] Result<RoomTextureEffectImport> TextureImportOf(
     const JsonDocument& json, const std::string& where) {
   const JsonMembers members(json, where);
-  if (auto only = members.Only({"slot", "needs_reset", "byte_13", "padding",
-                                "hidden_corner", "angle", "velocity",
-                                "band_cells"});
+  if (auto only =
+          members.Only({"slot", "needs_reset", "byte_13", "padding",
+                        "hidden_corner", "angle", "velocity", "band_cells"});
       !only) {
     return std::unexpected(std::move(only).error());
   }
@@ -1084,13 +1087,11 @@ template <class T, class Read>
 [[nodiscard]] Result<RoomScriptCommandImport> ScriptImportOf(
     const JsonDocument& json, const std::string& where) {
   const JsonMembers members(json, where);
-  if (auto only = members.Only({"script", "command", "rotation_high"});
-      !only) {
+  if (auto only = members.Only({"script", "command", "rotation_high"}); !only) {
     return std::unexpected(std::move(only).error());
   }
   RoomScriptCommandImport part;
-  if (auto read = ReadInto(members, "script", 0, kU32Max, part.script);
-      !read) {
+  if (auto read = ReadInto(members, "script", 0, kU32Max, part.script); !read) {
     return std::unexpected(std::move(read).error());
   }
   if (auto read = ReadInto(members, "command", 0, kU32Max, part.command);
@@ -1179,8 +1180,8 @@ JsonDocument RoomEffectsImportJson(const RoomEffectsImport& import) {
   for (const RoomLightingCornerTags& part : import.lighting_corner_tags) {
     tags.push_back({{"layer", kLayerNames.at(std::to_underlying(part.layer))},
                     {"triangle", part.triangle},
-                    {"tags", JsonDocument::array({part.tags[0], part.tags[1],
-                                                  part.tags[2]})}});
+                    {"tags", JsonDocument::array(
+                                 {part.tags[0], part.tags[1], part.tags[2]})}});
   }
   JsonDocument textures = JsonDocument::array();
   for (const RoomTextureEffectImport& part : import.texture_effects) {

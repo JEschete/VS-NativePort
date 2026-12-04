@@ -61,13 +61,12 @@ static_assert(kWeaponBytes == kBladeAt);
 static_assert(kShieldAt + kShieldBytes == kArmorAt);
 static_assert(kItemsAt + kItemSlots * kItemSlotBytes == kLootBytes);
 
-template <typename Record, std::int32_t Record::*kMember>
+template <typename Record, std::int32_t Record::* kMember>
 std::span<std::int32_t> One(Record& record) {
   return {&(record.*kMember), 1};
 }
 
-template <typename Record, std::size_t kSize,
-          std::array<std::int32_t, kSize> Record::*kMember>
+template <typename Record, auto kMember>
 std::span<std::int32_t> Many(Record& record) {
   return record.*kMember;
 }
@@ -112,9 +111,9 @@ constexpr std::array<LootField<Blade>, 25> kBladeFields{{
     {"attack_angle", 23, 1, false, 3, 5, Role::kNumber,
      One<Blade, &Blade::attack_angle>},
     {"classes", 24, 1, true, 0, 8, Role::kNumber,
-     Many<Blade, 8, &Blade::classes>},
+     Many<Blade, &Blade::classes>},
     {"affinities", 32, 1, true, 0, 8, Role::kNumber,
-     Many<Blade, 8, &Blade::affinities>},
+     Many<Blade, &Blade::affinities>},
     {"material", 40, 2, false, 0, 16, Role::kMaterial,
      One<Blade, &Blade::material>},
     {"assembled_weapon", 42, 1, false, 0, 8, Role::kNumber,
@@ -133,7 +132,7 @@ constexpr std::array<LootField<Grip>, 10> kGripFields{{
     {"intelligence", 6, 1, true, 0, 8, Role::kNumber,
      One<Grip, &Grip::intelligence>},
     {"agility", 7, 1, true, 0, 8, Role::kNumber, One<Grip, &Grip::agility>},
-    {"types", 8, 1, true, 0, 8, Role::kNumber, Many<Grip, 4, &Grip::types>},
+    {"types", 8, 1, true, 0, 8, Role::kNumber, Many<Grip, &Grip::types>},
     {"assembled_weapon", 12, 2, false, 0, 16, Role::kNumber,
      One<Grip, &Grip::assembled_weapon>},
     {"index", 14, 2, false, 0, 16, Role::kNumber, One<Grip, &Grip::index>},
@@ -148,9 +147,9 @@ constexpr std::array<LootField<Gem>, 10> kGemFields{{
     {"intelligence", 6, 1, true, 0, 8, Role::kNumber,
      One<Gem, &Gem::intelligence>},
     {"agility", 7, 1, true, 0, 8, Role::kNumber, One<Gem, &Gem::agility>},
-    {"classes", 8, 1, true, 0, 8, Role::kNumber, Many<Gem, 8, &Gem::classes>},
+    {"classes", 8, 1, true, 0, 8, Role::kNumber, Many<Gem, &Gem::classes>},
     {"affinities", 16, 1, true, 0, 8, Role::kNumber,
-     Many<Gem, 8, &Gem::affinities>},
+     Many<Gem, &Gem::affinities>},
     {"set_item", 24, 2, false, 0, 16, Role::kNumber,
      One<Gem, &Gem::set_item>},
     {"index", 26, 2, true, 0, 16, Role::kNumber, One<Gem, &Gem::index>},
@@ -176,11 +175,11 @@ constexpr std::array<LootField<Armor>, 18> kArmorFields{{
     {"agility", 15, 1, true, 0, 8, Role::kNumber,
      One<Armor, &Armor::agility>},
     {"types", 16, 1, true, 0, 8, Role::kNumber,
-     Many<Armor, 4, &Armor::types>},
+     Many<Armor, &Armor::types>},
     {"classes", 20, 1, true, 0, 8, Role::kNumber,
-     Many<Armor, 8, &Armor::classes>},
+     Many<Armor, &Armor::classes>},
     {"affinities", 28, 1, true, 0, 8, Role::kNumber,
-     Many<Armor, 8, &Armor::affinities>},
+     Many<Armor, &Armor::affinities>},
     {"material", 36, 2, false, 0, 16, Role::kMaterial,
      One<Armor, &Armor::material>},
     {"limb", 38, 1, false, 0, 8, Role::kNumber, One<Armor, &Armor::limb>},
@@ -200,8 +199,8 @@ Record RecordAt(ByteSpan bytes, std::span<const LootField<Record>> fields) {
     for (std::size_t index = 0; index < values.size(); ++index) {
       const std::uint32_t raw =
           RawAt(bytes, field.offset + index * field.bytes, field.bytes);
-      auto value = static_cast<std::int32_t>(
-          Field(raw, field.shift, field.width));
+      auto value =
+          static_cast<std::int32_t>(Field(raw, field.shift, field.width));
       if (field.is_signed && (value >> (field.width - 1)) != 0) {
         value -= 1 << field.width;
       }
@@ -228,11 +227,10 @@ std::expected<void, std::string> PutRecord(
         return fits;
       }
       const std::size_t at = field.offset + index * field.bytes;
-      const std::uint32_t raw =
-          RawAt(bytes, at, field.bytes) |
-          ((static_cast<std::uint32_t>(values[index]) &
-            static_cast<std::uint32_t>(span - 1))
-           << field.shift);
+      const std::uint32_t raw = RawAt(bytes, at, field.bytes) |
+                                ((static_cast<std::uint32_t>(values[index]) &
+                                  static_cast<std::uint32_t>(span - 1))
+                                 << field.shift);
       if (field.bytes == 1) {
         PutU8(bytes, at, static_cast<std::uint8_t>(raw));
       } else {
@@ -244,8 +242,8 @@ std::expected<void, std::string> PutRecord(
 }
 
 bool AllZero(ByteSpan bytes) {
-  return std::ranges::all_of(bytes,
-                             [](std::byte value) { return value == std::byte{}; });
+  return std::ranges::all_of(
+      bytes, [](std::byte value) { return value == std::byte{}; });
 }
 
 // The slot's difficulty flags, or nothing for an empty slot. Nothing reads
@@ -301,20 +299,18 @@ std::expected<void, std::string> DecodeWeapons(ByteSpan section,
   }
   loot.blade = PartAt<Blade>(
       section.subspan(kBladeAt, kHeaderBytes + kBladeBytes), kBladeFields);
-  loot.grip = PartAt<Grip>(
-      section.subspan(kGripAt, kHeaderBytes + kGripBytes), kGripFields);
+  loot.grip = PartAt<Grip>(section.subspan(kGripAt, kHeaderBytes + kGripBytes),
+                           kGripFields);
   return {};
 }
 
-std::expected<void, std::string> DecodeArmor(ByteSpan section,
-                                             RoomLoot& loot) {
+std::expected<void, std::string> DecodeArmor(ByteSpan section, RoomLoot& loot) {
   const ByteSpan shield = section.subspan(kShieldAt, kShieldBytes);
   const auto flags = SlotFlags(shield);
   if (flags) {
     loot.shield = RoomLootShield{
         .difficulty_flags = *flags,
-        .shield =
-            RecordAt<Armor>(shield.subspan(kHeaderBytes), kArmorFields),
+        .shield = RecordAt<Armor>(shield.subspan(kHeaderBytes), kArmorFields),
         .gems = GemsAt(shield.subspan(kShieldGemsAt))};
   }
   constexpr std::size_t kArmorSlotBytes = kHeaderBytes + kArmorBytes;
@@ -324,15 +320,14 @@ std::expected<void, std::string> DecodeArmor(ByteSpan section,
         kArmorFields));
   }
   while (!loot.armor.empty() && !loot.armor.back()) loot.armor.pop_back();
-  loot.accessory = PartAt<Armor>(
-      section.subspan(kAccessoryAt, kArmorSlotBytes), kArmorFields);
+  loot.accessory = PartAt<Armor>(section.subspan(kAccessoryAt, kArmorSlotBytes),
+                                 kArmorFields);
   loot.gem = PartAt<Gem>(section.subspan(kGemAt, kHeaderBytes + kGemBytes),
                          kGemFields);
   return {};
 }
 
-std::expected<void, std::string> DecodeItems(ByteSpan section,
-                                             RoomLoot& loot) {
+std::expected<void, std::string> DecodeItems(ByteSpan section, RoomLoot& loot) {
   for (std::size_t slot = 0; slot < kItemSlots; ++slot) {
     const ByteSpan bytes =
         section.subspan(kItemsAt + slot * kItemSlotBytes, kItemSlotBytes);
@@ -364,8 +359,8 @@ std::expected<void, std::string> PutGems(
     std::span<const std::optional<RoomLootGem>> gems, const std::string& where,
     std::span<std::byte> bytes) {
   if (gems.size() > kWeaponGems) {
-    return std::unexpected(std::format(
-        "{}: {} gems do not fit the 3 gem slots", where, gems.size()));
+    return std::unexpected(std::format("{}: {} gems do not fit the 3 gem slots",
+                                       where, gems.size()));
   }
   for (std::size_t gem = 0; gem < gems.size(); ++gem) {
     if (!gems[gem]) continue;
@@ -400,9 +395,9 @@ std::expected<void, std::string> PutWeapon(const RoomLootWeapon& weapon,
     return put;
   }
   if (weapon.name.size() > kNameBytes) {
-    return std::unexpected(std::format(
-        "{}: the {}-byte name does not fit 24 bytes", where,
-        weapon.name.size()));
+    return std::unexpected(
+        std::format("{}: the {}-byte name does not fit 24 bytes", where,
+                    weapon.name.size()));
   }
   std::ranges::transform(weapon.name, slot.subspan(kWeaponNameAt).begin(),
                          [](std::uint8_t value) { return std::byte{value}; });
@@ -426,14 +421,14 @@ std::expected<void, std::string> PutArmor(const RoomLoot& loot,
                                           std::span<std::byte> section) {
   if (loot.shield) {
     const std::span<std::byte> slot = section.subspan(kShieldAt, kShieldBytes);
-    if (auto put = PutHeader(loot.shield->difficulty_flags, "loot shield",
-                             slot);
+    if (auto put =
+            PutHeader(loot.shield->difficulty_flags, "loot shield", slot);
         !put) {
       return put;
     }
-    if (auto put = PutRecord<Armor>(loot.shield->shield, kArmorFields,
-                                    "loot shield",
-                                    slot.subspan(kHeaderBytes, kArmorBytes));
+    if (auto put =
+            PutRecord<Armor>(loot.shield->shield, kArmorFields, "loot shield",
+                             slot.subspan(kHeaderBytes, kArmorBytes));
         !put) {
       return put;
     }
@@ -444,9 +439,9 @@ std::expected<void, std::string> PutArmor(const RoomLoot& loot,
     }
   }
   if (loot.armor.size() > kArmorSlots) {
-    return std::unexpected(std::format(
-        "loot: {} armor pieces do not fit the 2 armor slots",
-        loot.armor.size()));
+    return std::unexpected(
+        std::format("loot: {} armor pieces do not fit the 2 armor slots",
+                    loot.armor.size()));
   }
   constexpr std::size_t kArmorSlotBytes = kHeaderBytes + kArmorBytes;
   for (std::size_t slot = 0; slot < loot.armor.size(); ++slot) {
@@ -483,8 +478,7 @@ std::expected<void, std::string> PutItems(
     if (auto fits = CheckFits(where, "item", item.item, 0, kHalfMax); !fits) {
       return fits;
     }
-    if (auto fits = CheckFits(where, "count", item.count, 0, kByteMax);
-        !fits) {
+    if (auto fits = CheckFits(where, "count", item.count, 0, kByteMax); !fits) {
       return fits;
     }
     if (auto fits = CheckFits(where, "difficulty flags", item.difficulty_flags,
@@ -493,7 +487,8 @@ std::expected<void, std::string> PutItems(
       return fits;
     }
     PutU16(bytes, 0, static_cast<std::uint16_t>(item.item));
-    PutU8(bytes, kItemFlagsAt, static_cast<std::uint8_t>(item.difficulty_flags));
+    PutU8(bytes, kItemFlagsAt,
+          static_cast<std::uint8_t>(item.difficulty_flags));
     PutU8(bytes, kItemCountAt, static_cast<std::uint8_t>(item.count));
   }
   return {};
@@ -501,14 +496,10 @@ std::expected<void, std::string> PutItems(
 
 }  // namespace
 
-std::span<const LootField<RoomLootBlade>> BladeFields() {
-  return kBladeFields;
-}
+std::span<const LootField<RoomLootBlade>> BladeFields() { return kBladeFields; }
 std::span<const LootField<RoomLootGrip>> GripFields() { return kGripFields; }
 std::span<const LootField<RoomLootGem>> GemFields() { return kGemFields; }
-std::span<const LootField<RoomLootArmor>> ArmorFields() {
-  return kArmorFields;
-}
+std::span<const LootField<RoomLootArmor>> ArmorFields() { return kArmorFields; }
 
 std::expected<std::optional<RoomLoot>, std::string> DecodeLoot(
     ByteSpan section) {
@@ -536,21 +527,21 @@ std::expected<Bytes, std::string> EncodeLoot(
   Bytes section(kLootBytes);
   const std::span<std::byte> bytes = section;
   if (loot->weapon) {
-    if (auto put = PutWeapon(*loot->weapon, bytes.subspan(kWeaponAt,
-                                                          kWeaponBytes));
+    if (auto put =
+            PutWeapon(*loot->weapon, bytes.subspan(kWeaponAt, kWeaponBytes));
         !put) {
       return std::unexpected(put.error());
     }
   }
-  if (auto put = PutPart<Blade>(loot->blade, "blade", kBladeFields,
-                                bytes.subspan(kBladeAt,
-                                              kHeaderBytes + kBladeBytes));
+  if (auto put =
+          PutPart<Blade>(loot->blade, "blade", kBladeFields,
+                         bytes.subspan(kBladeAt, kHeaderBytes + kBladeBytes));
       !put) {
     return std::unexpected(put.error());
   }
-  if (auto put = PutPart<Grip>(loot->grip, "grip", kGripFields,
-                               bytes.subspan(kGripAt,
-                                             kHeaderBytes + kGripBytes));
+  if (auto put =
+          PutPart<Grip>(loot->grip, "grip", kGripFields,
+                        bytes.subspan(kGripAt, kHeaderBytes + kGripBytes));
       !put) {
     return std::unexpected(put.error());
   }

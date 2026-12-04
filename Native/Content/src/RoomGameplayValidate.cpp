@@ -20,9 +20,7 @@ namespace {
 
 using Result = std::expected<void, std::string>;
 
-Result Fail(std::string message) {
-  return std::unexpected(std::move(message));
-}
+Result Fail(std::string message) { return std::unexpected(std::move(message)); }
 
 Result CheckDrift(const RoomWeatherDrift& drift, std::string_view name) {
   if (drift.interval >= kRoomWeatherIntervals) {
@@ -69,8 +67,8 @@ Result CheckIndices(std::span<const std::array<std::uint32_t, kCorners>> table,
 
 Result CheckMinimapRoom(const RoomMinimapRoom& room, std::size_t index) {
   const std::size_t vertices = room.vertices.size();
-  if (auto checked = CheckIndices<3>(room.triangles, "triangles", vertices,
-                                     index);
+  if (auto checked =
+          CheckIndices<3>(room.triangles, "triangles", vertices, index);
       !checked) {
     return checked;
   }
@@ -78,8 +76,8 @@ Result CheckMinimapRoom(const RoomMinimapRoom& room, std::size_t index) {
       !checked) {
     return checked;
   }
-  if (auto checked = CheckIndices<2>(room.bright_lines, "bright lines",
-                                     vertices, index);
+  if (auto checked =
+          CheckIndices<2>(room.bright_lines, "bright lines", vertices, index);
       !checked) {
     return checked;
   }
@@ -91,9 +89,9 @@ Result CheckMinimapRoom(const RoomMinimapRoom& room, std::size_t index) {
   for (std::size_t door = 0; door < room.doors.size(); ++door) {
     const RoomMinimapDoor& entry = room.doors[door];
     if (entry.vertex >= vertices) {
-      return Fail(std::format(
-          "minimap_scene record {}: door {} names vertex {} of {}", index,
-          door, entry.vertex, vertices));
+      return Fail(
+          std::format("minimap_scene record {}: door {} names vertex {} of {}",
+                      index, door, entry.vertex, vertices));
     }
     if ((entry.state & ~kMinimapDoorStates) != 0) {
       return Fail(std::format(
@@ -108,8 +106,8 @@ Result CheckContainer(const RoomContainer& container, std::size_t index) {
   const bool keyed = container.lock == RoomContainerLock::kKey ||
                      container.lock == RoomContainerLock::kSigil;
   if (container.lock > RoomContainerLock::kSigil) {
-    return Fail(std::format("containers record {}: the lock is unknown",
-                            index));
+    return Fail(
+        std::format("containers record {}: the lock is unknown", index));
   }
   if (keyed != (container.required_item != 0)) {
     return Fail(std::format(
@@ -143,8 +141,8 @@ Result CheckTrigger(const RoomTrigger& trigger, std::size_t index,
   for (std::size_t at = 0; at < trigger.conditions.size(); ++at) {
     const RoomTriggerCondition& condition = trigger.conditions[at];
     if (condition.type == 0 || condition.type > kTriggerConditionTypes) {
-      return Fail(std::format("{}: condition {} type {} is unknown", where,
-                              at, condition.type));
+      return Fail(std::format("{}: condition {} type {} is unknown", where, at,
+                              condition.type));
     }
     const std::size_t operands =
         room_gameplay::TriggerOperandBytes(condition.type);
@@ -165,8 +163,8 @@ Result CheckEnemy(const RoomEnemyPlacement& enemy, std::size_t index) {
         std::format("{}: actor slot {} is not 0 or 2 to 9", where, enemy.slot));
   }
   if (enemy.ai.decision >= kRoomEnemyDecisions) {
-    return Fail(std::format("{}: decision {} is not 0 to 8", where,
-                            enemy.ai.decision));
+    return Fail(
+        std::format("{}: decision {} is not 0 to 8", where, enemy.ai.decision));
   }
   return {};
 }
@@ -208,7 +206,9 @@ Result CheckSections(const RoomGameplay& records) {
 
 std::expected<void, std::string> ValidateRoomGameplay(
     const RoomGameplay& records) {
-  if (auto sections = CheckSections(records); !sections) return sections;
+  if (auto sections = CheckSections(records); !sections) {
+    return sections;
+  }
   for (std::size_t index = 0; index < records.placements.size(); ++index) {
     const RoomPlacement& placement = records.placements[index];
     const auto checked =

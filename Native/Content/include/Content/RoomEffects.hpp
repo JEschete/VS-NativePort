@@ -298,6 +298,8 @@ struct RoomScriptStopScript {
 };
 
 // One command; the alternative's index is the legacy opcode.
+// clang-format's alias continuation disagrees with cpplint.
+// NOLINTBEGIN
 using RoomScriptCommand =
     std::variant<RoomScriptRadialVelocity, RoomScriptVelocity, RoomScriptSkip,
                  RoomScriptHideObject, RoomScriptShowGroup,
@@ -305,6 +307,7 @@ using RoomScriptCommand =
                  RoomScriptStopSound, RoomScriptSetTransform,
                  RoomScriptStartEffect, RoomScriptHideGroup, RoomScriptJump,
                  RoomScriptStopScript>;
+// NOLINTEND
 
 // One effect script; its index is the script's id. Every object runs the
 // commands from the first with its own cursor (CreateRoomEffectObjects).

@@ -34,11 +34,17 @@ constexpr unsigned kLbaShift = 32;
 constexpr std::string_view kItemDomain = "item";
 
 constexpr std::array<std::string_view, kRoomSkyBands> kSkyBands{
-    "zenith", "upper", "middle", "lower", "horizon"};
+    "zenith", "upper", "middle", "lower", "horizon",
+};
 constexpr std::array<std::string_view, 5> kWeatherKinds{
-    "none", "rain", "snow", "screen", "embers"};
-constexpr std::array<std::string_view, 4> kLockKinds{"none", "key",
-                                                     "breakable", "sigil"};
+    "none", "rain", "snow", "screen", "embers",
+};
+constexpr std::array<std::string_view, 4> kLockKinds{
+    "none",
+    "key",
+    "breakable",
+    "sigil",
+};
 constexpr std::array<std::string_view, 2> kContainerKinds{"loot", "storage"};
 
 JsonDocument DoorJson(const RoomDoor& door, const RoomReferences& references) {
@@ -97,12 +103,11 @@ RoomDoor DoorOf(JsonErrors& errors, const JsonDocument& json,
 }
 
 std::string ColorText(const RoomSkyColor& color) {
-  return std::format("#{:02x}{:02x}{:02x}", color.red, color.green,
-                     color.blue);
+  return std::format("#{:02x}{:02x}{:02x}", color.red, color.green, color.blue);
 }
 
 RoomSkyColor ColorOf(JsonErrors& errors, const JsonDocument& json,
-                  const std::string& where) {
+                     const std::string& where) {
   if (errors.Failed()) return {};
   const std::string text = json.is_string() ? json.get<std::string>() : "";
   const bool shaped =
@@ -113,8 +118,7 @@ RoomSkyColor ColorOf(JsonErrors& errors, const JsonDocument& json,
     return {};
   }
   std::uint32_t value = 0;
-  std::from_chars(text.data() + 1, text.data() + text.size(), value,
-                  kHexBase);
+  std::from_chars(text.data() + 1, text.data() + text.size(), value, kHexBase);
   return {.red = static_cast<std::uint8_t>(value >> kRedShift),
           .green = static_cast<std::uint8_t>(value >> kGreenShift),
           .blue = static_cast<std::uint8_t>(value)};
@@ -147,9 +151,9 @@ JsonDocument SkyJson(const RoomEnvironment& environment) {
 
 void SkyOf(JsonErrors& errors, const JsonDocument& json,
            const std::string& where, RoomEnvironment& environment) {
-  JsonFields fields(errors, json, where,
-                    {"zenith", "upper", "middle", "lower", "horizon",
-                     "rotation"});
+  JsonFields fields(
+      errors, json, where,
+      {"zenith", "upper", "middle", "lower", "horizon", "rotation"});
   for (std::size_t band = 0; band < kRoomSkyBands; ++band) {
     environment.sky.at(band) =
         ColorOf(errors, fields.Member(kSkyBands.at(band)),
@@ -187,17 +191,17 @@ std::array<std::int32_t, 2> PointOf(JsonErrors& errors,
     errors.Fail(std::format("{} must hold x and z", where));
   }
   if (errors.Failed()) return {};
-  return {IntegerOf(errors, point[0], At(where, 0), kSignedWordMin,
-                    kSignedWordMax),
-          IntegerOf(errors, point[1], At(where, 1), kSignedWordMin,
-                    kSignedWordMax)};
+  return {
+      IntegerOf(errors, point[0], At(where, 0), kSignedWordMin, kSignedWordMax),
+      IntegerOf(errors, point[1], At(where, 1), kSignedWordMin,
+                kSignedWordMax)};
 }
 
 void WeatherOf(JsonErrors& errors, const JsonDocument& json,
                const std::string& where, RoomEnvironment& environment) {
-  JsonFields fields(errors, json, where,
-                    {"kind", "area", "intensity", "wind_direction",
-                     "wind_strength"});
+  JsonFields fields(
+      errors, json, where,
+      {"kind", "area", "intensity", "wind_direction", "wind_strength"});
   environment.weather =
       static_cast<RoomWeatherKind>(fields.Name("kind", kWeatherKinds));
   JsonFields area(errors, fields.Member("area"), fields.Where("area"),
@@ -242,9 +246,9 @@ JsonDocument ContainerJson(const RoomContainer& container,
 RoomContainer ContainerOf(JsonErrors& errors, const JsonDocument& json,
                           const RoomReferences& references,
                           const std::string& where) {
-  JsonFields fields(errors, json, where,
-                    {"tile", "facing", "lid_rotation", "lock",
-                     "required_item", "contents"});
+  JsonFields fields(
+      errors, json, where,
+      {"tile", "facing", "lid_rotation", "lock", "required_item", "contents"});
   RoomContainer container;
   JsonFields tile(errors, fields.Member("tile"), fields.Where("tile"),
                   {"x", "z", "layer"});
@@ -316,8 +320,8 @@ void ReadMembers(JsonErrors& errors, JsonFields& fields,
                                     references, fields.Where("containers"));
   records.sound_effects = SoundOf(errors, fields.Member("sound_effects"),
                                   fields.Where("sound_effects"));
-  records.triggers = TriggersOf(errors, fields.Member("triggers"),
-                                fields.Where("triggers"));
+  records.triggers =
+      TriggersOf(errors, fields.Member("triggers"), fields.Where("triggers"));
   records.entry_script = ScriptOf(errors, fields.Member("entry_script"),
                                   fields.Where("entry_script"));
   const std::string where = fields.Where("door_scripts");
@@ -328,8 +332,8 @@ void ReadMembers(JsonErrors& errors, JsonFields& fields,
   }
   records.placements = PlacementsOf(errors, fields.Member("placements"),
                                     references, fields.Where("placements"));
-  records.loot = LootOf(errors, fields.Member("loot"), references,
-                        fields.Where("loot"));
+  records.loot =
+      LootOf(errors, fields.Member("loot"), references, fields.Where("loot"));
 }
 
 RoomGameplaySectionImport SectionImportOf(JsonErrors& errors,
@@ -409,8 +413,7 @@ std::optional<RoomEnvironment> EnvironmentOf(JsonErrors& errors,
   if (json.is_null() || errors.Failed()) return std::nullopt;
   JsonFields fields(errors, json, where,
                     {"sky", "freeze_effect", "workshop", "trap_level",
-                     "weather", "area_map_scene", "fall_to",
-                     "flight_ceiling"});
+                     "weather", "area_map_scene", "fall_to", "flight_ceiling"});
   RoomEnvironment environment;
   SkyOf(errors, fields.Member("sky"), fields.Where("sky"), environment);
   if (!fields.IsNull("freeze_effect")) {
@@ -423,8 +426,8 @@ std::optional<RoomEnvironment> EnvironmentOf(JsonErrors& errors,
   environment.area_map_scene =
       fields.Integer("area_map_scene", kSignedWordMin, kSignedWordMax);
   if (!fields.IsNull("fall_to")) {
-    const RoomRef fall = RoomRefOf(errors, fields.Member("fall_to"),
-                                   references, fields.Where("fall_to"), 0);
+    const RoomRef fall = RoomRefOf(errors, fields.Member("fall_to"), references,
+                                   fields.Where("fall_to"), 0);
     environment.fall_to = RoomSlotRef{
         .zone = fall.zone, .slot = static_cast<std::uint32_t>(fall.slot)};
   }
@@ -456,14 +459,8 @@ std::vector<RoomContainer> ContainersOf(JsonErrors& errors,
   return containers;
 }
 
-}  // namespace room_gameplay_json
-
-std::expected<JsonDocument, std::string> RoomGameplayJson(
-    const RoomGameplay& records, const RoomReferences& references) {
-  using namespace room_gameplay_json;
-  if (auto valid = ValidateRoomGameplay(records); !valid) {
-    return std::unexpected(valid.error());
-  }
+JsonDocument GameplayJson(const RoomGameplay& records,
+                          const RoomReferences& references) {
   JsonDocument door_scripts = JsonDocument::array();
   for (const auto& script : records.door_scripts) {
     door_scripts.push_back(ScriptJson(script));
@@ -483,17 +480,48 @@ std::expected<JsonDocument, std::string> RoomGameplayJson(
       {"loot", LootJson(records.loot, references)}};
 }
 
+RoomGameplay GameplayOf(JsonErrors& errors, const JsonDocument& json,
+                        const RoomReferences& references,
+                        std::string_view where) {
+  JsonFields fields(errors, json, std::string(where),
+                    {"doors", "environment", "minimap", "tiled_background",
+                     "containers", "sound_effects", "triggers", "entry_script",
+                     "door_scripts", "placements", "loot"});
+  RoomGameplay records;
+  ReadMembers(errors, fields, references, records);
+  return records;
+}
+
+RoomGameplayImport GameplayImportOf(JsonErrors& errors,
+                                    const JsonDocument& json,
+                                    std::string_view where) {
+  JsonFields fields(errors, json, std::string(where), {"sections"});
+  RoomGameplayImport import;
+  const std::string sections_at = fields.Where("sections");
+  const auto sections = ArrayOf(errors, fields.Member("sections"), sections_at);
+  for (std::size_t index = 0; index < sections.size(); ++index) {
+    import.sections.push_back(
+        SectionImportOf(errors, sections[index], At(sections_at, index)));
+  }
+  return import;
+}
+
+}  // namespace room_gameplay_json
+
+std::expected<JsonDocument, std::string> RoomGameplayJson(
+    const RoomGameplay& records, const RoomReferences& references) {
+  if (auto valid = ValidateRoomGameplay(records); !valid) {
+    return std::unexpected(valid.error());
+  }
+  return room_gameplay_json::GameplayJson(records, references);
+}
+
 std::expected<RoomGameplay, std::string> RoomGameplayOf(
     const JsonDocument& json, const RoomReferences& references,
     std::string_view where) {
-  using namespace room_gameplay_json;
-  JsonErrors errors;
-  JsonFields fields(errors, json, std::string(where),
-                    {"doors", "environment", "minimap", "tiled_background",
-                     "containers", "sound_effects", "triggers",
-                     "entry_script", "door_scripts", "placements", "loot"});
-  RoomGameplay records;
-  ReadMembers(errors, fields, references, records);
+  room_gameplay_json::JsonErrors errors;
+  RoomGameplay records =
+      room_gameplay_json::GameplayOf(errors, json, references, where);
   if (errors.Failed()) return std::unexpected(errors.Error());
   if (auto valid = ValidateRoomGameplay(records); !valid) {
     return std::unexpected(std::format("{}: {}", where, valid.error()));
@@ -518,17 +546,9 @@ JsonDocument RoomGameplayImportJson(const RoomGameplayImport& import) {
 
 std::expected<RoomGameplayImport, std::string> RoomGameplayImportOf(
     const JsonDocument& json, std::string_view where) {
-  using namespace room_gameplay_json;
-  JsonErrors errors;
-  JsonFields fields(errors, json, std::string(where), {"sections"});
-  RoomGameplayImport import;
-  const std::string sections_at = fields.Where("sections");
-  const auto sections =
-      ArrayOf(errors, fields.Member("sections"), sections_at);
-  for (std::size_t index = 0; index < sections.size(); ++index) {
-    import.sections.push_back(
-        SectionImportOf(errors, sections[index], At(sections_at, index)));
-  }
+  room_gameplay_json::JsonErrors errors;
+  RoomGameplayImport import =
+      room_gameplay_json::GameplayImportOf(errors, json, where);
   if (errors.Failed()) return std::unexpected(errors.Error());
   return import;
 }

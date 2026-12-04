@@ -14,8 +14,8 @@
 #include "Content/ImageFiles.hpp"
 #include "Content/JsonText.hpp"
 #include "Content/RoomNavigation.hpp"
+#include "Content/RoomNavigationCodec.hpp"
 #include "Content/RoomReferences.hpp"
-#include "RoomNavigationCodec.hpp"
 
 // Reads the navigation member of the room document strictly: unknown members,
 // wrong types and unknown ids are errors naming the JSON path.
@@ -26,6 +26,8 @@ namespace nav = room_navigation;
 template <typename Value>
 using Result = std::expected<Value, std::string>;
 using Status = nav::Status;
+using nav::ArrayOf;
+using nav::ListOf;
 
 constexpr std::uint64_t kU32Max = std::numeric_limits<std::uint32_t>::max();
 constexpr auto kI32U32Max = static_cast<std::int64_t>(kU32Max);
@@ -34,17 +36,6 @@ constexpr std::int64_t kI32Max = std::numeric_limits<std::int32_t>::max();
 constexpr std::uint64_t kU8Max = std::numeric_limits<std::uint8_t>::max();
 constexpr std::size_t kTileAxes = 2;
 constexpr std::size_t kPositionAxes = 3;
-
-Result<const JsonDocument*> ArrayOf(const JsonMembers& members,
-                                    std::string_view key) {
-  auto value = members.Get(key);
-  if (!value) return std::unexpected(value.error());
-  if (!(*value)->is_array()) {
-    return std::unexpected(
-        std::format("{} must be an array", members.Where(key)));
-  }
-  return *value;
-}
 
 Result<std::int32_t> Int32Of(const JsonDocument& json,
                              const std::string& where) {
@@ -161,8 +152,8 @@ Result<std::optional<RoomCollision>> CollisionOf(const JsonDocument& json,
                        collision, read);
   if (!floor) return std::unexpected(floor.error());
   collision.floor = std::move(*floor);
-  auto ceiling = LayerOf(members, "ceiling_samples",
-                         kRoomCollisionCeilingFile, collision, read);
+  auto ceiling = LayerOf(members, "ceiling_samples", kRoomCollisionCeilingFile,
+                         collision, read);
   if (!ceiling) return std::unexpected(ceiling.error());
   collision.ceiling = std::move(*ceiling);
   return std::optional<RoomCollision>{std::move(collision)};
@@ -196,8 +187,8 @@ Result<std::vector<Value>> RowsOf(const JsonDocument& json,
 Result<RoomAiRouteEnd> EndOf(const JsonDocument& json,
                              const std::string& where) {
   const JsonMembers members(json, where);
-  if (auto only = members.Only(
-          {"tile", "step_kind", "step_length", "platform_gate"});
+  if (auto only =
+          members.Only({"tile", "step_kind", "step_length", "platform_gate"});
       !only) {
     return std::unexpected(only.error());
   }
@@ -210,8 +201,8 @@ Result<RoomAiRouteEnd> EndOf(const JsonDocument& json,
   end.step_kind = static_cast<std::uint32_t>(*kind);
   if (members.Find("platform_gate") != nullptr) {
     if (members.Find("step_length") != nullptr) {
-      return std::unexpected(std::format(
-          "{} has both step_length and platform_gate", where));
+      return std::unexpected(
+          std::format("{} has both step_length and platform_gate", where));
     }
     auto gate = members.Unsigned("platform_gate", kU32Max);
     if (!gate) return std::unexpected(gate.error());
@@ -224,7 +215,8 @@ Result<RoomAiRouteEnd> EndOf(const JsonDocument& json,
   return end;
 }
 
-Result<RoomAiRoute> RouteOf(const JsonDocument& json, const std::string& where) {
+Result<RoomAiRoute> RouteOf(const JsonDocument& json,
+                            const std::string& where) {
   const JsonMembers members(json, where);
   if (auto only = members.Only({"from_area", "to_area", "ends"}); !only) {
     return std::unexpected(only.error());
@@ -274,8 +266,7 @@ Result<RoomAiWaypointSlots> SlotsOf(const JsonDocument& json,
 Result<RoomAiPlatformLink> LinkOf(const JsonDocument& json,
                                   const std::string& where) {
   const JsonMembers members(json, where);
-  if (auto only = members.Only({"platform", "link", "ground", "deck"});
-      !only) {
+  if (auto only = members.Only({"platform", "link", "ground", "deck"}); !only) {
     return std::unexpected(only.error());
   }
   auto platform = members.Unsigned("platform", kU32Max);
@@ -290,21 +281,6 @@ Result<RoomAiPlatformLink> LinkOf(const JsonDocument& json,
                             .link = static_cast<std::uint32_t>(*link),
                             .ground = *ground,
                             .deck = *deck};
-}
-
-template <typename Value, typename Read>
-Result<std::vector<Value>> ListOf(const JsonMembers& members,
-                                  std::string_view key, Read read) {
-  auto list = ArrayOf(members, key);
-  if (!list) return std::unexpected(list.error());
-  std::vector<Value> values;
-  for (std::size_t index = 0; index < (*list)->size(); ++index) {
-    auto value =
-        read((**list)[index], std::format("{}[{}]", members.Where(key), index));
-    if (!value) return std::unexpected(value.error());
-    values.push_back(std::move(*value));
-  }
-  return values;
 }
 
 Status AiSettingsOf(const JsonMembers& members, RoomAiNavigation& ai) {
@@ -329,8 +305,7 @@ Status AiListsOf(const JsonMembers& members, std::uint32_t columns,
                  RoomAiNavigation& ai) {
   auto routes = ListOf<RoomAiRoute>(members, "routes", RouteOf);
   if (!routes) return std::unexpected(routes.error());
-  auto patrol =
-      ListOf<RoomAiWaypointSlots>(members, "patrol_routes", SlotsOf);
+  auto patrol = ListOf<RoomAiWaypointSlots>(members, "patrol_routes", SlotsOf);
   if (!patrol) return std::unexpected(patrol.error());
   auto room_json = members.Get("room_waypoints");
   if (!room_json) return std::unexpected(room_json.error());
@@ -590,9 +565,9 @@ Status PlatformFlagsOf(const JsonMembers& members,
 Result<RoomMovingPlatform> PlatformOf(const JsonDocument& json,
                                       const std::string& where) {
   const JsonMembers members(json, where);
-  if (auto only = members.Only({"group", "needs_rider", "hidden",
-                                "freeze_tint", "dock_waypoint", "waypoints",
-                                "travel_ticks", "deck_cell"});
+  if (auto only = members.Only({"group", "needs_rider", "hidden", "freeze_tint",
+                                "dock_waypoint", "waypoints", "travel_ticks",
+                                "deck_cell"});
       !only) {
     return std::unexpected(only.error());
   }
@@ -632,8 +607,7 @@ Status SectionsOf(const JsonMembers& members, const RoomReferences& references,
   if (!ai_json) return std::unexpected(ai_json.error());
   auto ai = AiOf(**ai_json, members.Where("ai"), columns);
   if (!ai) return std::unexpected(ai.error());
-  auto floor =
-      ListOf<RoomFloorTrigger>(members, "floor_triggers", FloorOf);
+  auto floor = ListOf<RoomFloorTrigger>(members, "floor_triggers", FloorOf);
   if (!floor) return std::unexpected(floor.error());
   auto locks = ListOf<RoomLockTrigger>(
       members, "locks",
@@ -667,6 +641,17 @@ Result<std::optional<RoomCameraBounds>> CameraBoundsOf(
 
 namespace room_navigation {
 
+std::expected<const JsonDocument*, std::string> ArrayOf(
+    const JsonMembers& members, std::string_view key) {
+  auto value = members.Get(key);
+  if (!value) return std::unexpected(value.error());
+  if (!(*value)->is_array()) {
+    return std::unexpected(
+        std::format("{} must be an array", members.Where(key)));
+  }
+  return *value;
+}
+
 Result<RoomTileCell> CellOf(const JsonDocument& json,
                             const std::string& where) {
   const JsonMembers members(json, where);
@@ -688,25 +673,25 @@ Result<RoomTileCell> CellOf(const JsonDocument& json,
     if (!value) return std::unexpected(value.error());
     *field = static_cast<std::uint32_t>(*value);
   }
-  for (auto [key, field] :
-       {std::pair{"slope", &cell.slope},
-        std::pair{"blocks_sphere", &cell.blocks_sphere},
-        std::pair{"event_trigger", &cell.event_trigger},
-        std::pair{"door", &cell.door}, std::pair{"room_trigger", &cell.room_trigger},
-        std::pair{"pit", &cell.pit},
-        std::pair{"occludes_view", &cell.occludes_view},
-        std::pair{"sphere_floor", &cell.sphere_floor},
-        std::pair{"no_gimmick", &cell.no_gimmick},
-        std::pair{"ai_no_walk", &cell.ai_no_walk},
-        std::pair{"ai_no_flight", &cell.ai_no_flight}}) {
+  for (auto [key, field] : {std::pair{"slope", &cell.slope},
+                            std::pair{"blocks_sphere", &cell.blocks_sphere},
+                            std::pair{"event_trigger", &cell.event_trigger},
+                            std::pair{"door", &cell.door},
+                            std::pair{"room_trigger", &cell.room_trigger},
+                            std::pair{"pit", &cell.pit},
+                            std::pair{"occludes_view", &cell.occludes_view},
+                            std::pair{"sphere_floor", &cell.sphere_floor},
+                            std::pair{"no_gimmick", &cell.no_gimmick},
+                            std::pair{"ai_no_walk", &cell.ai_no_walk},
+                            std::pair{"ai_no_flight", &cell.ai_no_flight}}) {
     if (members.Find(key) == nullptr) continue;
     auto value = members.Boolean(key);
     if (!value) return std::unexpected(value.error());
     *field = *value;
   }
   if (members.Find("passability") != nullptr) {
-    auto passability = NamedMember<RoomPassability>(members, "passability",
-                                                    kPassabilityNames);
+    auto passability =
+        NamedMember<RoomPassability>(members, "passability", kPassabilityNames);
     if (!passability) return std::unexpected(passability.error());
     cell.passability = *passability;
   }
@@ -750,4 +735,3 @@ std::expected<RoomNavigation, std::string> RoomNavigationOf(
 }
 
 }  // namespace VS::Content
-

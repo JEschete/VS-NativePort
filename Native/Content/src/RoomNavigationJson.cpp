@@ -11,8 +11,8 @@
 
 #include "Content/JsonText.hpp"
 #include "Content/RoomNavigation.hpp"
+#include "Content/RoomNavigationCodec.hpp"
 #include "Content/RoomReferences.hpp"
-#include "RoomNavigationCodec.hpp"
 
 // The navigation member of the room document (schemas/rooms/
 // room-navigation.schema.json). Absent sections are null; tile cells list
@@ -63,8 +63,7 @@ JsonDocument Rows(const std::vector<Value>& values, std::uint32_t columns,
 }
 
 JsonDocument EndJson(const RoomAiRouteEnd& end) {
-  JsonDocument json{{"tile", TileJson(end.tile)},
-                    {"step_kind", end.step_kind}};
+  JsonDocument json{{"tile", TileJson(end.tile)}, {"step_kind", end.step_kind}};
   if (end.platform_gate) {
     json["platform_gate"] = *end.platform_gate;
   } else {
@@ -93,7 +92,8 @@ JsonDocument AiJson(const std::optional<RoomAiNavigation>& ai,
                     std::uint32_t columns) {
   if (!ai) return nullptr;
   JsonDocument routes = JsonDocument::array();
-  for (const RoomAiRoute& route : ai->routes) routes.push_back(RouteJson(route));
+  for (const RoomAiRoute& route : ai->routes)
+    routes.push_back(RouteJson(route));
   JsonDocument patrol = JsonDocument::array();
   for (const auto& row : ai->patrol_routes) patrol.push_back(SlotsJson(row));
   JsonDocument links = JsonDocument::array();
@@ -103,22 +103,21 @@ JsonDocument AiJson(const std::optional<RoomAiNavigation>& ai,
                      {"ground", TileJson(link.ground)},
                      {"deck", TileJson(link.deck)}});
   }
-  return {{"allows_non_spell_actions", ai->allows_non_spell_actions},
-          {"default_action_delay", ai->default_action_delay},
-          {"engagement_limit", ai->engagement_limit},
-          {"bounds", BoundsJson(ai->bounds)},
-          {"routes", std::move(routes)},
-          {"patrol_routes", std::move(patrol)},
-          {"room_waypoints", SlotsJson(ai->room_waypoints)},
-          {"platform_links", std::move(links)},
-          {"blocked_directions",
-           Rows(ai->blocked_directions, columns,
-                [](std::uint8_t value) { return value; })}};
+  return {
+      {"allows_non_spell_actions", ai->allows_non_spell_actions},
+      {"default_action_delay", ai->default_action_delay},
+      {"engagement_limit", ai->engagement_limit},
+      {"bounds", BoundsJson(ai->bounds)},
+      {"routes", std::move(routes)},
+      {"patrol_routes", std::move(patrol)},
+      {"room_waypoints", SlotsJson(ai->room_waypoints)},
+      {"platform_links", std::move(links)},
+      {"blocked_directions", Rows(ai->blocked_directions, columns,
+                                  [](std::uint8_t value) { return value; })}};
 }
 
 JsonDocument FloorJson(const RoomFloorTrigger& trigger) {
-  JsonDocument json{{"tile", TileJson(trigger.tile)},
-                    {"layer", trigger.layer}};
+  JsonDocument json{{"tile", TileJson(trigger.tile)}, {"layer", trigger.layer}};
   if (trigger.kind == RoomFloorTriggerKind::kSavePoint) {
     json["save_point"] = trigger.save_point_id;
   } else {
@@ -162,9 +161,9 @@ JsonDocument PlatformJson(const RoomMovingPlatform& platform) {
   JsonDocument waypoints = JsonDocument::array();
   for (const RoomPlatformWaypoint& point : platform.waypoints) {
     waypoints.push_back(
-        {{"position", JsonDocument::array({point.x / kFixedOne,
-                                           point.y / kFixedOne,
-                                           point.z / kFixedOne})},
+        {{"position",
+          JsonDocument::array(
+              {point.x / kFixedOne, point.y / kFixedOne, point.z / kFixedOne})},
          {"wait_ticks", point.wait_ticks}});
   }
   return {{"group", platform.group ? JsonDocument(*platform.group)

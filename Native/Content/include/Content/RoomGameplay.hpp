@@ -535,6 +535,9 @@ struct RoomLoot {
 
 // --- The family
 
+// By door event selector; nothing for an empty entry.
+using RoomDoorScripts = std::vector<std::optional<RoomEventScript>>;
+
 struct RoomGameplay {
   std::vector<RoomDoor> doors;
   std::optional<RoomEnvironment> environment;
@@ -544,8 +547,7 @@ struct RoomGameplay {
   std::vector<RoomSoundEffect> sound_effects;
   std::vector<RoomTrigger> triggers;
   std::optional<RoomEventScript> entry_script;
-  // By door event selector; nothing for an empty entry.
-  std::vector<std::optional<RoomEventScript>> door_scripts;
+  RoomDoorScripts door_scripts;
   std::vector<RoomPlacement> placements;
   std::optional<RoomLoot> loot;
   friend bool operator==(const RoomGameplay&, const RoomGameplay&) = default;

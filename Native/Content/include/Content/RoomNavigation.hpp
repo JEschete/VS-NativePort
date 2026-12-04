@@ -62,8 +62,8 @@ struct RoomTileCell {
   // Bit 14: an exit door tile (TryAshleyTileDoor); on a platform deck cell
   // the live store keeps its docked state there.
   bool door = false;
-  bool room_trigger = false;  // bit 16: a floor trigger sits on the tile
-  bool pit = false;           // bit 17: AI flag 0x20
+  bool room_trigger = false;   // bit 16: a floor trigger sits on the tile
+  bool pit = false;            // bit 17: AI flag 0x20
   bool occludes_view = false;  // bit 18: the camera reads view_occlusion
   bool sphere_floor = false;   // bit 19: blocked but sampled as floor
   bool no_gimmick = false;     // bit 20: forbids gimmick placement
@@ -177,7 +177,7 @@ struct RoomLockTrigger {
   std::int32_t layer = 0;
   RoomDoorCompanion companion = RoomDoorCompanion::kNone;
   RoomLockKind lock = RoomLockKind::kNone;
-  std::int64_t item = 0;  // legacy item number, 0 for none
+  std::int64_t item = 0;          // legacy item number, 0 for none
   std::uint32_t open_effect = 0;  // room effect index (StartRoomEffect)
   std::optional<std::uint32_t> linked_lock;  // index into lock_triggers
   // A nonzero activation: on the first record it enables every door
@@ -191,8 +191,8 @@ struct RoomLockTrigger {
 struct RoomViewOcclusion {
   RoomTile tile;
   std::uint32_t layer = 0;
-  std::uint32_t facing = 0;  // the camera's eighth of a turn
-  bool far_camera = false;   // the camera's distance mode
+  std::uint32_t facing = 0;                // the camera's eighth of a turn
+  bool far_camera = false;                 // the camera's distance mode
   std::vector<std::uint32_t> hide_groups;  // geometry group indexes
   bool operator==(const RoomViewOcclusion&) const = default;
 };
@@ -275,8 +275,10 @@ struct RoomNavigationDecoded {
 };
 
 inline constexpr std::string_view kRoomCollisionFloorFile =
+    // NOLINTNEXTLINE(whitespace/indent_namespace): wrapped constant.
     "collision.floor.png";
 inline constexpr std::string_view kRoomCollisionCeilingFile =
+    // NOLINTNEXTLINE(whitespace/indent_namespace): wrapped constant.
     "collision.ceiling.png";
 
 [[nodiscard]] std::expected<RoomNavigationDecoded, std::string>

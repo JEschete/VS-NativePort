@@ -228,9 +228,6 @@
     <ClCompile Include="src\RoomNavigationAi.cpp">
       <Filter>src</Filter>
     </ClCompile>
-    <ClInclude Include="src\RoomNavigationCodec.hpp">
-      <Filter>src</Filter>
-    </ClInclude>
     <ClCompile Include="src\RoomNavigationFiles.cpp">
       <Filter>src</Filter>
     </ClCompile>
@@ -502,6 +499,9 @@
       <Filter>include\Content</Filter>
     </ClInclude>
     <ClInclude Include="include\Content\RoomNavigation.hpp">
+      <Filter>include\Content</Filter>
+    </ClInclude>
+    <ClInclude Include="include\Content\RoomNavigationCodec.hpp">
       <Filter>include\Content</Filter>
     </ClInclude>
     <ClInclude Include="include\Content\RoomReferences.hpp">

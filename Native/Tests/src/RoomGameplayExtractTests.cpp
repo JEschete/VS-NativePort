@@ -49,9 +49,11 @@ constexpr std::size_t kDoorScripts = 317;
 constexpr std::size_t kEnemies = 694;
 constexpr std::size_t kObjects = 324;
 constexpr std::size_t kLootSections = 144;
+using SectionCounts = std::array<std::size_t, content::kRoomGameplaySections>;
 // The bytes each section's import patches, in RoomGameplaySection order.
-constexpr std::array<std::size_t, content::kRoomGameplaySections>
-    kPatchedBytes = {0, 41, 0, 597, 0, 85, 0, 0, 127, 14, 1120};
+constexpr SectionCounts kPatchedBytes{
+    0, 41, 0, 597, 0, 85, 0, 0, 127, 14, 1120,
+};
 
 // One CSV row split at commas; the catalogs read here quote nothing in the
 // columns they use.
@@ -135,8 +137,8 @@ content::RoomReferences ReferencesFor(std::string_view room_name) {
   if (zone == catalogs.zone_of_room.end()) return references;
   for (const auto& row : catalogs.enemies) {
     if (ZoneNumber(row.at(2)) == zone->second) {
-      REQUIRE(references.Add("enemy", Number(row.at(3)), row.at(0))
-                  .has_value());
+      REQUIRE(
+          references.Add("enemy", Number(row.at(3)), row.at(0)).has_value());
     }
   }
   return references;
@@ -205,8 +207,8 @@ void CheckRoom(const ExtractedRoom& room, Counts& counts) {
   Count(*decoded, counts);
 
   content::MpdFile exact = room.file;
-  INFO(ErrorOf(content::EncodeRoomGameplay(decoded->records, &decoded->import,
-                                           exact)));
+  INFO(ErrorOf(
+      content::EncodeRoomGameplay(decoded->records, &decoded->import, exact)));
   CHECK(content::EncodeMpdFile(exact) == room.bytes);
 
   content::MpdFile canonical = room.file;
@@ -226,8 +228,8 @@ void CheckRoom(const ExtractedRoom& room, Counts& counts) {
     FAIL_CHECK("json: " << json.error());
     return;
   }
-  const auto read = content::RoomGameplayOf(Reparsed(*json), references,
-                                            "gameplay");
+  const auto read =
+      content::RoomGameplayOf(Reparsed(*json), references, "gameplay");
   if (!read) {
     FAIL_CHECK("read: " << read.error());
     return;

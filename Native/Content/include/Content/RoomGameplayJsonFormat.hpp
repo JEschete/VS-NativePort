@@ -39,8 +39,7 @@ class JsonFields {
 
   [[nodiscard]] std::string Where(std::string_view key) const;
   [[nodiscard]] const JsonDocument& Member(std::string_view key);
-  [[nodiscard]] std::uint32_t Unsigned(std::string_view key,
-                                       std::uint64_t max);
+  [[nodiscard]] std::uint32_t Unsigned(std::string_view key, std::uint64_t max);
   [[nodiscard]] std::int32_t Integer(std::string_view key, std::int64_t min,
                                      std::int64_t max);
   [[nodiscard]] bool Boolean(std::string_view key);
@@ -70,8 +69,8 @@ class JsonFields {
                                        std::uint64_t max);
 [[nodiscard]] std::int32_t IntegerOf(JsonErrors& errors,
                                      const JsonDocument& json,
-                                     const std::string& where,
-                                     std::int64_t min, std::int64_t max);
+                                     const std::string& where, std::int64_t min,
+                                     std::int64_t max);
 
 // A reference: the id `references` binds to `legacy` in `domain`, else the
 // number itself.
@@ -139,8 +138,9 @@ struct RoomRef {
                                                   const std::string& where);
 [[nodiscard]] JsonDocument ScriptJson(
     const std::optional<RoomEventScript>& script);
-[[nodiscard]] std::optional<RoomEventScript> ScriptOf(
-    JsonErrors& errors, const JsonDocument& json, const std::string& where);
+[[nodiscard]] std::optional<RoomEventScript> ScriptOf(JsonErrors& errors,
+                                                      const JsonDocument& json,
+                                                      const std::string& where);
 
 // Placements and loot (RoomGameplayPlacementsJson.cpp).
 [[nodiscard]] JsonDocument PlacementsJson(

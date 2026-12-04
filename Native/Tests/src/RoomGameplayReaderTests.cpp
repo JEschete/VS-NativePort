@@ -83,9 +83,9 @@ void CheckEnvironment(const ExtractedRoom& room,
   CHECK(environment.area_map_scene == native.scene_id);
   CHECK(environment.freeze_effect.has_value() ==
         (native.freeze_effect_id > kNoFreezeEffect));
-  const bool falls = native.fall_destination_room != kNoFallRoom &&
-                     (native.fall_destination_zone != 0 ||
-                      native.fall_destination_room != 0);
+  const bool falls =
+      native.fall_destination_room != kNoFallRoom &&
+      (native.fall_destination_zone != 0 || native.fall_destination_room != 0);
   REQUIRE(environment.fall_to.has_value() == falls);
   if (falls) {
     CHECK(environment.fall_to->zone ==
@@ -178,8 +178,7 @@ TEST_CASE("Gameplay loot matches Items BattleLoot",
     REQUIRE(records.loot.has_value() == !room.file.loot.empty());
     if (!records.loot) continue;
     REQUIRE(room.file.loot.size() == sizeof(VS::Items::BattleLoot));
-    const auto native =
-        RecordAt<VS::Items::BattleLoot>(room.file.loot, 0);
+    const auto native = RecordAt<VS::Items::BattleLoot>(room.file.loot, 0);
     const content::RoomLoot& loot = *records.loot;
     REQUIRE(loot.weapon.has_value() ==
             (native.weapon.header.difficulty_flags != 0));
@@ -263,12 +262,9 @@ TEST_CASE("Gameplay trigger requests are Event RoomTriggerRequest bits",
     return static_cast<std::uint32_t>(request);
   };
   CHECK(content::kTriggerOnRoomEntry == bits(RoomTriggerRequest::kRoomEntry));
-  CHECK(content::kTriggerOnPlayerTile ==
-        bits(RoomTriggerRequest::kPlayerTile));
+  CHECK(content::kTriggerOnPlayerTile == bits(RoomTriggerRequest::kPlayerTile));
   CHECK(content::kTriggerOnInteraction ==
         bits(RoomTriggerRequest::kInteraction));
-  CHECK(content::kTriggerOnActorState ==
-        bits(RoomTriggerRequest::kActorState));
-  CHECK(content::kTriggerOnSceneTimer ==
-        bits(RoomTriggerRequest::kSceneTimer));
+  CHECK(content::kTriggerOnActorState == bits(RoomTriggerRequest::kActorState));
+  CHECK(content::kTriggerOnSceneTimer == bits(RoomTriggerRequest::kSceneTimer));
 }

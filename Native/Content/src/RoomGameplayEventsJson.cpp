@@ -6,6 +6,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "Content/JsonText.hpp"
@@ -27,21 +28,25 @@ constexpr std::int64_t kSignedWordMax = 0x7FFFFFFF;
 constexpr std::int32_t kFirstMinimapSlot = -1;
 
 constexpr std::array<std::string_view, 5> kDoorStates{
-    "hidden-1", "hidden-2", "special", "hidden-8", "entered"};
+    "hidden-1", "hidden-2", "special", "hidden-8", "entered",
+};
 constexpr std::array<std::string_view, 6> kRequests{
     "room-entry",  "player-tile", "interaction",
-    "actor-state", "scene-timer", "field-frame"};
+    "actor-state", "scene-timer", "field-frame",
+};
 // RoomTriggers.cpp Condition 1-16.
 constexpr std::array<std::string_view, kTriggerConditionTypes> kConditions{
-    "player-tile",       "player-rectangle", "flag-immediate",
-    "actor-presence",    "disposition-count", "actor-pair",
-    "actor-hp",          "context-tile",     "player-state",
-    "inventory-count",   "gimmick-position", "gimmick-height",
-    "actor-tile",        "actor-rectangle",  "flag-pair",
-    "actor-retention"};
+    "player-tile",     "player-rectangle",  "flag-immediate",
+    "actor-presence",  "disposition-count", "actor-pair",
+    "actor-hp",        "context-tile",      "player-state",
+    "inventory-count", "gimmick-position",  "gimmick-height",
+    "actor-tile",      "actor-rectangle",   "flag-pair",
+    "actor-retention",
+};
 
 template <std::size_t kCount>
-JsonDocument TuplesJson(std::span<const std::array<std::uint32_t, kCount>> rows) {
+JsonDocument TuplesJson(
+    std::span<const std::array<std::uint32_t, kCount>> rows) {
   JsonDocument json = JsonDocument::array();
   for (const auto& row : rows) json.push_back(row);
   return json;
@@ -122,8 +127,7 @@ RoomMinimapRoom MinimapRoomOf(JsonErrors& errors, const JsonDocument& json,
   room.zone = ref.zone;
   room.slot = ref.slot;
   const std::string vertices_at = fields.Where("vertices");
-  const auto vertices =
-      ArrayOf(errors, fields.Member("vertices"), vertices_at);
+  const auto vertices = ArrayOf(errors, fields.Member("vertices"), vertices_at);
   for (std::size_t index = 0; index < vertices.size() && !errors.Failed();
        ++index) {
     const std::string at = At(vertices_at, index);
@@ -132,13 +136,12 @@ RoomMinimapRoom MinimapRoomOf(JsonErrors& errors, const JsonDocument& json,
       errors.Fail(std::format("{} must hold x, y and z", at));
     }
     if (errors.Failed()) break;
-    room.vertices.push_back(
-        {.x = IntegerOf(errors, xyz[0], At(at, 0), kSignedWordMin,
-                        kSignedWordMax),
-         .y = IntegerOf(errors, xyz[1], At(at, 1), kSignedWordMin,
-                        kSignedWordMax),
-         .z = IntegerOf(errors, xyz[2], At(at, 2), kSignedWordMin,
-                        kSignedWordMax)});
+    room.vertices.push_back({.x = IntegerOf(errors, xyz[0], At(at, 0),
+                                            kSignedWordMin, kSignedWordMax),
+                             .y = IntegerOf(errors, xyz[1], At(at, 1),
+                                            kSignedWordMin, kSignedWordMax),
+                             .z = IntegerOf(errors, xyz[2], At(at, 2),
+                                            kSignedWordMin, kSignedWordMax)});
   }
   room.triangles = TuplesOf<3>(errors, fields.Member("triangles"),
                                fields.Where("triangles"));
@@ -152,7 +155,8 @@ RoomMinimapRoom MinimapRoomOf(JsonErrors& errors, const JsonDocument& json,
   const auto doors = ArrayOf(errors, fields.Member("doors"), doors_at);
   for (std::size_t index = 0; index < doors.size() && !errors.Failed();
        ++index) {
-    room.doors.push_back(MinimapDoorOf(errors, doors[index], At(doors_at, index)));
+    room.doors.push_back(
+        MinimapDoorOf(errors, doors[index], At(doors_at, index)));
   }
   return room;
 }
@@ -163,9 +167,9 @@ JsonDocument TriggerJson(const RoomTrigger& trigger) {
     const bool known =
         condition.type >= 1 && condition.type <= kTriggerConditionTypes;
     when.push_back(
-        {{"condition", known ? JsonDocument(std::string(
-                                   kConditions.at(condition.type - 1)))
-                             : JsonDocument(condition.type)},
+        {{"condition",
+          known ? JsonDocument(std::string(kConditions.at(condition.type - 1)))
+                : JsonDocument(condition.type)},
          {"not", condition.negated},
          {"operands", condition.operands}});
   }

@@ -62,11 +62,12 @@ constexpr std::size_t kExtractedPlatforms = 40;
 constexpr std::size_t kExtractedNonCanonicalCollision = 0;
 
 constexpr std::array kNavigationSections{
-    MpdRoomSection::kCollisionMap,   MpdRoomSection::kTileCells,
-    MpdRoomSection::kAiNavigation,   MpdRoomSection::kSection7,
-    MpdRoomSection::kFloorTriggers,  MpdRoomSection::kLockTriggers,
-    MpdRoomSection::kViewTriggers,   MpdRoomSection::kMovingPlatforms,
-    MpdRoomSection::kZoneBounds};
+    MpdRoomSection::kCollisionMap,  MpdRoomSection::kTileCells,
+    MpdRoomSection::kAiNavigation,  MpdRoomSection::kSection7,
+    MpdRoomSection::kFloorTriggers, MpdRoomSection::kLockTriggers,
+    MpdRoomSection::kViewTriggers,  MpdRoomSection::kMovingPlatforms,
+    MpdRoomSection::kZoneBounds,
+};
 
 constexpr std::int16_t kSavePointKind = 16;
 constexpr std::uint32_t kNoPlatformGroup = 0xFF;
@@ -102,10 +103,8 @@ void CountAi(const content::RoomAiNavigation& ai, NavigationCounts& counts) {
     counts.gate_ends += route.second && route.second->platform_gate ? 1 : 0;
   }
   for (const content::RoomAiWaypointSlots& patrol : ai.patrol_routes) {
-    counts.patrol_waypoints += static_cast<std::size_t>(
-        std::ranges::count_if(patrol, [](const auto& slot) {
-          return slot.has_value();
-        }));
+    counts.patrol_waypoints += static_cast<std::size_t>(std::ranges::count_if(
+        patrol, [](const auto& slot) { return slot.has_value(); }));
   }
   counts.room_waypoints += static_cast<std::size_t>(std::ranges::count_if(
       ai.room_waypoints, [](const auto& slot) { return slot.has_value(); }));
@@ -113,10 +112,9 @@ void CountAi(const content::RoomAiNavigation& ai, NavigationCounts& counts) {
 
 void CountTriggers(const RoomNavigation& records, NavigationCounts& counts) {
   counts.floor_triggers += records.floor_triggers.size();
-  counts.save_points += static_cast<std::size_t>(
-      std::ranges::count(records.floor_triggers,
-                         content::RoomFloorTriggerKind::kSavePoint,
-                         &content::RoomFloorTrigger::kind));
+  counts.save_points += static_cast<std::size_t>(std::ranges::count(
+      records.floor_triggers, content::RoomFloorTriggerKind::kSavePoint,
+      &content::RoomFloorTrigger::kind));
   counts.locks += records.lock_triggers.size();
   for (const content::RoomLockTrigger& lock : records.lock_triggers) {
     counts.item_locks += lock.lock == content::RoomLockKind::kItem ? 1 : 0;
@@ -171,8 +169,8 @@ std::string DifferentSection(const content::MpdFile& expected,
 
 std::size_t GeometryGroups(const content::MpdFile& file) {
   if (!file.room) return 0;
-  return Required(content::MeasureRoomGeometry(content::MpdSection(
-                      file, MpdRoomSection::kGeometry)))
+  return Required(content::MeasureRoomGeometry(
+                      content::MpdSection(file, MpdRoomSection::kGeometry)))
       .groups.size();
 }
 
@@ -229,9 +227,9 @@ TEST_CASE("Extracted navigation re-decodes from the canonical encoding",
     const RoomNavigationDecoded decoded =
         Required(content::DecodeRoomNavigation(room.file));
     content::MpdFile canonical = WithoutNavigation(room.file);
-    REQUIRE(Required(content::EncodeRoomNavigation(decoded.records, nullptr,
-                                                   canonical)
-                         .transform([] { return true; })));
+    REQUIRE(Required(
+        content::EncodeRoomNavigation(decoded.records, nullptr, canonical)
+            .transform([] { return true; })));
     const RoomNavigationDecoded again =
         Required(content::DecodeRoomNavigation(canonical));
     if (again.records != decoded.records) differences.push_back(room.name);
@@ -244,10 +242,9 @@ content::RoomReferences ItemReferences(const RoomNavigation& records) {
   content::RoomReferences references;
   for (const content::RoomLockTrigger& lock : records.lock_triggers) {
     if (lock.item == 0) continue;
-    REQUIRE(Required(references
-                         .Add("item", lock.item, std::format("item-{}",
-                                                             lock.item))
-                         .transform([] { return true; })));
+    REQUIRE(Required(
+        references.Add("item", lock.item, std::format("item-{}", lock.item))
+            .transform([] { return true; })));
   }
   return references;
 }
@@ -268,9 +265,8 @@ TEST_CASE("Extracted navigation round-trips through the authored form",
     const RoomNavigationDecoded decoded =
         Required(content::DecodeRoomNavigation(room.file));
     const content::RoomReferences references = ItemReferences(decoded.records);
-    const content::JsonDocument json =
-        Reparsed(Required(content::RoomNavigationJson(decoded.records,
-                                                      references)));
+    const content::JsonDocument json = Reparsed(
+        Required(content::RoomNavigationJson(decoded.records, references)));
     const std::vector<content::ImageFile> files =
         Required(content::RoomNavigationFiles(decoded.records));
     const RoomNavigation read = Required(content::RoomNavigationOf(
@@ -372,13 +368,13 @@ TEST_CASE("Extracted collision, cells and bounds match the Game readers",
     const RoomNavigation records =
         Required(content::DecodeRoomNavigation(room.file)).records;
     if (!records.collision) continue;
-    CheckCollision(*records.collision,
-                   content::MpdSection(room.file,
-                                       MpdRoomSection::kCollisionMap));
+    CheckCollision(
+        *records.collision,
+        content::MpdSection(room.file, MpdRoomSection::kCollisionMap));
     CheckTiles(records,
                content::MpdSection(room.file, MpdRoomSection::kTileCells));
-    CheckCameraBounds(records, content::MpdSection(
-                                   room.file, MpdRoomSection::kZoneBounds));
+    CheckCameraBounds(
+        records, content::MpdSection(room.file, MpdRoomSection::kZoneBounds));
   }
 }
 
@@ -396,7 +392,8 @@ VS::Battle::Ai::RoomAiSource GameAiSource(const content::MpdFile& file,
   source.collision_extent = ai::RoomCollisionExtent{
       .width = static_cast<int>(columns), .height = static_cast<int>(rows)};
   source.collision_cell =
-      [cells, columns, rows](TileCoordinate tile) -> std::optional<std::uint32_t> {
+      [cells, columns,
+       rows](TileCoordinate tile) -> std::optional<std::uint32_t> {
     if (tile.x >= columns || tile.z >= rows) return std::nullopt;
     return content::mpd::U32(cells, (std::size_t{tile.z} * columns + tile.x) *
                                         content::mpd::kWordBytes);
@@ -404,8 +401,8 @@ VS::Battle::Ai::RoomAiSource GameAiSource(const content::MpdFile& file,
   source.floor_height = [](int, int) { return 0; };
   source.floor_trigger =
       [triggers](TileCoordinate tile) -> std::optional<ai::RoomFloorTrigger> {
-    for (std::size_t at = 0; at + VS::Field::kMpdFloorTriggerBytes <=
-                             triggers.size();
+    for (std::size_t at = 0;
+         at + VS::Field::kMpdFloorTriggerBytes <= triggers.size();
          at += VS::Field::kMpdFloorTriggerBytes) {
       VS::Field::MpdFloorTrigger game{};
       std::memcpy(&game, triggers.data() + at, sizeof game);
@@ -484,8 +481,8 @@ TEST_CASE("Extracted AI settings and tile flags match the Game AI map",
 
 void CheckFloorTriggers(const RoomNavigation& records,
                         std::span<const std::byte> section) {
-  REQUIRE(section.size() == records.floor_triggers.size() *
-                                VS::Field::kMpdFloorTriggerBytes);
+  REQUIRE(section.size() ==
+          records.floor_triggers.size() * VS::Field::kMpdFloorTriggerBytes);
   for (std::size_t index = 0; index < records.floor_triggers.size(); ++index) {
     const content::RoomFloorTrigger& trigger = records.floor_triggers[index];
     VS::Field::MpdFloorTrigger game{};

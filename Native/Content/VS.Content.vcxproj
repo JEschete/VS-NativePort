@@ -151,7 +151,6 @@
     </ClCompile>
   </ItemGroup>
   <ItemGroup>
-    <ClInclude Include="src\RoomNavigationCodec.hpp" />
     <ClInclude Include="include\Content\ActionCatalog.hpp" />
     <ClInclude Include="include\Content\ActionCategoryCatalog.hpp" />
     <ClInclude Include="include\Content\ActorAnimation.hpp" />
@@ -219,6 +218,7 @@
     <ClInclude Include="include\Content\RoomGeometry.hpp" />
     <ClInclude Include="include\Content\RoomGeometryLayout.hpp" />
     <ClInclude Include="include\Content\RoomNavigation.hpp" />
+    <ClInclude Include="include\Content\RoomNavigationCodec.hpp" />
     <ClInclude Include="include\Content\RoomReferences.hpp" />
     <ClInclude Include="include\Content\SaveScreenAssets.hpp" />
     <ClInclude Include="include\Content\SeqEventForms.hpp" />

@@ -10,7 +10,7 @@
 
 #include "Content/MpdFields.hpp"
 #include "Content/RoomNavigation.hpp"
-#include "RoomNavigationCodec.hpp"
+#include "Content/RoomNavigationCodec.hpp"
 
 // The ai_navigation section (Battle/Ai/RoomAiMap.cpp, AreaRoute.cpp,
 // Navigation.hpp, Waypoints.hpp): a 0x498-byte header and one direction byte
@@ -76,9 +76,8 @@ std::string RouteName(std::uint32_t from, std::uint32_t to) {
 std::expected<RoomAiRouteEnd, std::string> DecodeEnd(std::uint16_t half,
                                                      std::string_view where) {
   if ((half & kEndpointClosed) != 0) {
-    return std::unexpected(
-        std::format("ai_navigation {}: the endpoint is closed (runtime state)",
-                    where));
+    return std::unexpected(std::format(
+        "ai_navigation {}: the endpoint is closed (runtime state)", where));
   }
   RoomAiRouteEnd end{
       .tile = {.x = static_cast<std::int32_t>((half >> kCoordinateBits) &
@@ -136,18 +135,18 @@ std::expected<RoomAiWaypointSlots, std::string> DecodeSlots(
     const std::uint16_t half = mpd::U16(section, at + (slot * mpd::kHalfBytes));
     if ((half & kWaypointUnused) != 0 ||
         ((half & kWaypointActive) == 0 && half != 0)) {
-      return std::unexpected(std::format(
-          "ai_navigation {} slot {}: 0x{:04x} sets unread bits", where, slot,
-          half));
+      return std::unexpected(
+          std::format("ai_navigation {} slot {}: 0x{:04x} sets unread bits",
+                      where, slot, half));
     }
     if ((half & kWaypointActive) == 0) {
       slots.emplace_back();
       continue;
     }
-    slots.emplace_back(RoomTile{
-        .x = static_cast<std::int32_t>(half & kCoordinateMask),
-        .z = static_cast<std::int32_t>((half >> kCoordinateBits) &
-                                       kCoordinateMask)});
+    slots.emplace_back(
+        RoomTile{.x = static_cast<std::int32_t>(half & kCoordinateMask),
+                 .z = static_cast<std::int32_t>((half >> kCoordinateBits) &
+                                                kCoordinateMask)});
   }
   while (!slots.empty() && !slots.back()) slots.pop_back();
   return slots;
@@ -183,8 +182,8 @@ void DecodeGateEnds(Section section, RoomAiNavigation& ai,
   for (std::size_t end = 0; end < kGateEnds; ++end) {
     const std::uint16_t half =
         mpd::U16(section, kGateEndsAt + (end * mpd::kHalfBytes));
-    reserved.push_back(static_cast<std::uint16_t>(
-        (half >> kGateReservedShift) & kGateReservedMask));
+    reserved.push_back(static_cast<std::uint16_t>((half >> kGateReservedShift) &
+                                                  kGateReservedMask));
     any_reserved = any_reserved || reserved.back() != 0;
   }
   for (std::size_t link = 0; link < kGateEnds / 2; ++link) {
@@ -212,12 +211,11 @@ void DecodeTail(Section section, std::size_t tiles, RoomAiNavigation& ai,
   const std::size_t pad =
       (kTailAlignment - (covered % kTailAlignment)) % kTailAlignment;
   // A short table ends the section; a full one is zero-padded to a word.
-  const bool canonical =
-      (covered < tiles && rest.empty()) ||
-      (covered == tiles && rest.size() == pad &&
-       std::ranges::all_of(rest, [](std::byte value) {
-         return value == std::byte{0};
-       }));
+  const bool canonical = (covered < tiles && rest.empty()) ||
+                         (covered == tiles && rest.size() == pad &&
+                          std::ranges::all_of(rest, [](std::byte value) {
+                            return value == std::byte{0};
+                          }));
   if (!canonical) import.ai_tail = Bytes(rest.begin(), rest.end());
 }
 
@@ -278,8 +276,8 @@ Status EncodeRoutes(const RoomAiNavigation& ai, Bytes& bytes) {
 Status EncodeSlots(const RoomAiWaypointSlots& slots, std::size_t at,
                    std::string_view where, Bytes& bytes) {
   if (slots.size() > kWaypointSlots) {
-    return std::unexpected(std::format(
-        "ai {}: {} slots; the MPD holds 8", where, slots.size()));
+    return std::unexpected(
+        std::format("ai {}: {} slots; the MPD holds 8", where, slots.size()));
   }
   for (std::size_t slot = 0; slot < slots.size(); ++slot) {
     if (!slots[slot]) continue;
@@ -301,14 +299,14 @@ Status EncodeSlots(const RoomAiWaypointSlots& slots, std::size_t at,
 
 Status EncodeWaypoints(const RoomAiNavigation& ai, Bytes& bytes) {
   if (ai.patrol_routes.size() > kPatrolRows) {
-    return std::unexpected(std::format(
-        "ai: {} patrol routes; the MPD holds 4", ai.patrol_routes.size()));
+    return std::unexpected(std::format("ai: {} patrol routes; the MPD holds 4",
+                                       ai.patrol_routes.size()));
   }
   for (std::size_t row = 0; row < ai.patrol_routes.size(); ++row) {
-    if (auto slots = EncodeSlots(
-            ai.patrol_routes[row],
-            kPatrolAt + (row * kWaypointSlots * mpd::kHalfBytes),
-            std::format("patrol route {}", row), bytes);
+    if (auto slots =
+            EncodeSlots(ai.patrol_routes[row],
+                        kPatrolAt + (row * kWaypointSlots * mpd::kHalfBytes),
+                        std::format("patrol route {}", row), bytes);
         !slots) {
       return slots;
     }
@@ -322,9 +320,9 @@ std::expected<std::uint16_t, std::string> GateHalf(const RoomTile& tile,
   if (tile.x < 0 || tile.z < 0 ||
       tile.x > static_cast<std::int32_t>(kCoordinateMask) ||
       tile.z > static_cast<std::int32_t>(kCoordinateMask)) {
-    return std::unexpected(std::format(
-        "ai {}: tile ({}, {}) does not fit the MPD's 5 bits", where, tile.x,
-        tile.z));
+    return std::unexpected(
+        std::format("ai {}: tile ({}, {}) does not fit the MPD's 5 bits", where,
+                    tile.x, tile.z));
   }
   return static_cast<std::uint16_t>(
       static_cast<std::uint32_t>(tile.x) |
@@ -336,8 +334,7 @@ Status EncodeLinks(const RoomAiNavigation& ai,
   for (const RoomAiPlatformLink& link : ai.platform_links) {
     const std::string where =
         std::format("platform link {}.{}", link.platform, link.link);
-    if (link.link >= kLinksPerPlatform ||
-        link.platform >= kLinkedPlatforms) {
+    if (link.link >= kLinksPerPlatform || link.platform >= kLinkedPlatforms) {
       return std::unexpected(std::format(
           "ai {}: the MPD holds links 0 and 1 of platforms 0 to 3", where));
     }
@@ -356,8 +353,8 @@ Status EncodeLinks(const RoomAiNavigation& ai,
       const auto reserved = static_cast<std::uint32_t>(
           import->gate_end_reserved[end] & kGateReservedMask);
       mpd::PutU16(bytes, at,
-                  static_cast<std::uint16_t>(
-                      mpd::U16(bytes, at) | (reserved << kGateReservedShift)));
+                  static_cast<std::uint16_t>(mpd::U16(bytes, at) |
+                                             (reserved << kGateReservedShift)));
     }
   }
   return {};
@@ -400,8 +397,7 @@ Status DecodeAi(Section section, RoomNavigation& navigation,
   const std::uint32_t settings = mpd::U32(section, kSettingsAt);
   if ((settings & kSettingsUnread) != 0) {
     return std::unexpected(std::format(
-        "ai_navigation: settings 0x{:08x} set the unread bits 0-19",
-        settings));
+        "ai_navigation: settings 0x{:08x} set the unread bits 0-19", settings));
   }
   RoomAiNavigation ai;
   ai.allows_non_spell_actions = ((settings >> kNonSpellBit) & 1U) != 0;
@@ -411,14 +407,16 @@ Status DecodeAi(Section section, RoomNavigation& navigation,
                        .z = mpd::U8(section, kBoundsAt + kBoundsMinZ)},
                .max = {.x = mpd::U8(section, kBoundsAt),
                        .z = mpd::U8(section, kBoundsAt + kBoundsMaxZ)}};
-  if (auto routes = DecodeRoutes(section, ai); !routes) return routes;
+  if (auto routes = DecodeRoutes(section, ai); !routes) {
+    return routes;
+  }
   if (auto waypoints = DecodeWaypoints(section, ai); !waypoints) {
     return waypoints;
   }
   DecodeGateEnds(section, ai, import);
   const Section stale = section.subspan(kStaleAt, kStaleBytes);
-  if (std::ranges::any_of(stale,
-                          [](std::byte value) { return value != std::byte{}; })) {
+  if (std::ranges::any_of(
+          stale, [](std::byte value) { return value != std::byte{}; })) {
     import.ai_stale = Bytes(stale.begin(), stale.end());
   }
   DecodeTail(section, TileCount(navigation.collision), ai, import);
@@ -450,8 +448,7 @@ std::expected<Bytes, std::string> EncodeAi(const RoomNavigation& navigation,
   }
   if (import != nullptr && import->ai_tail) {
     bytes.insert(bytes.end(), import->ai_tail->begin(), import->ai_tail->end());
-  } else if (ai.blocked_directions.size() ==
-             TileCount(navigation.collision)) {
+  } else if (ai.blocked_directions.size() == TileCount(navigation.collision)) {
     while (bytes.size() % kTailAlignment != 0) mpd::AppendU8(bytes, 0);
   }
   return bytes;

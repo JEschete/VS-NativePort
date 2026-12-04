@@ -52,8 +52,11 @@ constexpr std::size_t kLightMaximumAt = 4;
 constexpr std::size_t kLightCornerAt = 8;
 constexpr std::size_t kLightColorAt = 20;
 constexpr std::size_t kLightTagAt = 3;
-constexpr std::array<std::uint8_t, kRoomLightingCorners> kCanonicalTags{0x30, 0,
-                                                                        0};
+constexpr std::array<std::uint8_t, kRoomLightingCorners> kCanonicalTags{
+    0x30,
+    0,
+    0,
+};
 
 // ------------------------------------------------------- texture effects
 // Field/RoomEffectsCore.hpp: the shared bytes and each kind's stride.
@@ -131,8 +134,10 @@ constexpr std::int64_t kMaxGroupId = std::numeric_limits<std::int8_t>::max();
 constexpr std::int8_t kNoGroup = -1;
 // Each opcode's size word (RoomEffectsCore.cpp CommandExtent, plus the two
 // zero bytes ops 0 and 8 carry); the jump's is its displacement.
-constexpr std::array<std::size_t, std::variant_size_v<RoomScriptCommand>>
-    kCommandBytes{16, 20, 4, 4, 8, 8, 8, 8, 28, 8, 8, 4, 8};
+constexpr std::size_t kOpcodes = std::variant_size_v<RoomScriptCommand>;
+constexpr std::array<std::size_t, kOpcodes> kCommandBytes{
+    16, 20, 4, 4, 8, 8, 8, 8, 28, 8, 8, 4, 8,
+};
 constexpr std::size_t kJumpOpcode = 11;
 constexpr std::size_t kOperandAt = 4;
 constexpr std::size_t kSecondHalfAt = 6;
@@ -198,11 +203,10 @@ void AppendPoint(Bytes& bytes, RoomLightingPoint point) {
   }
   const auto [low, high] = CornerBounds(triangle);
   if (PointAt(record, 0) != low || PointAt(record, kLightMaximumAt) != high) {
-    return std::unexpected(
-        std::format("{} triangle {}: its bounds are not its corners' "
-                    "bounding box",
-                    layer == RoomLightingLayer::kFloor ? "floor" : "ceiling",
-                    index));
+    return std::unexpected(std::format(
+        "{} triangle {}: its bounds are not its corners' "
+        "bounding box",
+        layer == RoomLightingLayer::kFloor ? "floor" : "ceiling", index));
   }
   if (tags.tags != kCanonicalTags) {
     import.lighting_corner_tags.push_back(tags);
@@ -284,9 +288,9 @@ void AppendLightTriangle(
     for (const RoomLightingCornerTags& tags : import->lighting_corner_tags) {
       auto& layer = tags.layer == RoomLightingLayer::kFloor ? floor : ceiling;
       if (tags.triangle >= layer.size()) {
-        return std::unexpected(std::format(
-            "the import's corner tags name triangle {} of {}", tags.triangle,
-            layer.size()));
+        return std::unexpected(
+            std::format("the import's corner tags name triangle {} of {}",
+                        tags.triangle, layer.size()));
       }
       layer[tags.triangle] = tags.tags;
     }
@@ -333,11 +337,12 @@ struct RecordContext {
 };
 
 // The polygon whose record starts at the s32 offset `record` holds at 0.
-[[nodiscard]] Result<RoomPolygonRef> PolygonTarget(Span record,
-                                                   const RecordContext& context) {
+[[nodiscard]] Result<RoomPolygonRef> PolygonTarget(
+    Span record, const RecordContext& context) {
   const std::int32_t offset = S32(record, 0);
   if (offset < 0) {
-    return std::unexpected(std::format("polygon offset {} is negative", offset));
+    return std::unexpected(
+        std::format("polygon offset {} is negative", offset));
   }
   auto polygon =
       RoomPolygonAt(context.layout, static_cast<std::size_t>(offset));
@@ -358,18 +363,18 @@ struct RecordContext {
 }
 
 // The corner offsets at `u_at` (u bytes, then v bytes four on).
-[[nodiscard]] std::vector<RoomEffectUv> CornersAt(Span record, std::size_t u_at,
-                                                  RoomPolygonKind kind,
-                                                  RoomTextureEffectImport& import) {
+[[nodiscard]] std::vector<RoomEffectUv> CornersAt(
+    Span record, std::size_t u_at, RoomPolygonKind kind,
+    RoomTextureEffectImport& import) {
   std::vector<RoomEffectUv> corners;
   for (std::size_t corner = 0; corner < CornerCount(kind); ++corner) {
     corners.push_back({.u = U8(record, u_at + corner),
                        .v = U8(record, u_at + kUvCorners + corner)});
   }
   if (kind == RoomPolygonKind::kTriangle) {
-    const RoomEffectUv hidden{.u = U8(record, u_at + kTriangleCorners),
-                              .v = U8(record, u_at + kUvCorners +
-                                                  kTriangleCorners)};
+    const RoomEffectUv hidden{
+        .u = U8(record, u_at + kTriangleCorners),
+        .v = U8(record, u_at + kUvCorners + kTriangleCorners)};
     if (hidden != RoomEffectUv{}) {
       import.hidden_corner = hidden;
     }
@@ -575,8 +580,8 @@ void PutCorners(std::span<std::byte> record, std::size_t u_at,
     record_import.slot = static_cast<std::uint32_t>(slot);
     auto effect = DecodeTextureRecord(
         bytes.subspan(consumed, stride), kind,
-        RecordContext{.geometry = geometry, .layout = layout,
-                      .import = record_import});
+        RecordContext{
+            .geometry = geometry, .layout = layout, .import = record_import});
     if (!effect) {
       return fail(effect.error());
     }
@@ -608,15 +613,14 @@ void PutCorners(std::span<std::byte> record, std::size_t u_at,
       {(import.scroll_byte_13 || import.scroll_padding) && scroll == nullptr,
        "scroll bytes"},
       {import.hidden_corner && !triangle, "a hidden corner"},
-      {(import.swing_angle || import.swing_velocity) && !swing,
-       "swing state"},
+      {(import.swing_angle || import.swing_velocity) && !swing, "swing state"},
       {import.band_cells && !band, "band cells"},
   }};
   for (const auto& [wrong, part] : parts) {
     if (wrong) {
-      return std::unexpected(std::format(
-          "the import gives texture effect {} {} it does not have",
-          import.slot, part));
+      return std::unexpected(
+          std::format("the import gives texture effect {} {} it does not have",
+                      import.slot, part));
     }
   }
   return {};
@@ -626,8 +630,8 @@ void PutCorners(std::span<std::byte> record, std::size_t u_at,
   if (!offset) {
     return std::unexpected(std::move(offset).error());
   }
-  if (*offset > static_cast<std::size_t>(
-                    std::numeric_limits<std::int32_t>::max())) {
+  if (*offset >
+      static_cast<std::size_t>(std::numeric_limits<std::int32_t>::max())) {
     return std::unexpected(
         std::format("geometry offset {:#x} passes a signed word", *offset));
   }
@@ -690,9 +694,8 @@ void EncodeImages(std::span<std::byte> record, const RoomTextureImages& images,
                   const EncodeContext& context) {
   PutU8(record, kImageTickAt, images.tick);
   PutU8(record, kImageFrameAt, images.frame);
-  const RoomImageCells cells =
-      images.cells.value_or(context.import.band_cells.value_or(
-          RoomImageCells{}));
+  const RoomImageCells cells = images.cells.value_or(
+      context.import.band_cells.value_or(RoomImageCells{}));
   PutU8(record, kImageCountAt, cells.frames);
   PutU8(record, kImageColumnsAt, cells.columns);
   PutU8(record, kImageDelayAt, images.delay);
@@ -709,9 +712,9 @@ void EncodeImages(std::span<std::byte> record, const RoomTextureImages& images,
                                        const RoomSwing& swing,
                                        const EncodeContext& context) {
   if (swing.group >= context.layout.groups.size()) {
-    return std::unexpected(std::format("geometry group {} is past the {} groups",
-                                       swing.group,
-                                       context.layout.groups.size()));
+    return std::unexpected(
+        std::format("geometry group {} is past the {} groups", swing.group,
+                    context.layout.groups.size()));
   }
   auto offset = SignedOffset(RoomGeometryGroupOffset(swing.group));
   if (!offset) {
@@ -776,9 +779,8 @@ void EncodeImages(std::span<std::byte> record, const RoomTextureImages& images,
     const std::vector<RoomTextureEffect>& effects,
     const RoomEffectsImport* import, const RoomGeometryLayout& layout) {
   if (effects.size() > kTextureEffectSlots) {
-    return std::unexpected(
-        std::format("{} effects pass the 64 texture effect slots",
-                    effects.size()));
+    return std::unexpected(std::format(
+        "{} effects pass the 64 texture effect slots", effects.size()));
   }
   std::vector<RoomTextureEffectImport> imports(effects.size());
   for (std::size_t slot = 0; slot < effects.size(); ++slot) {
@@ -868,8 +870,9 @@ struct DecodedCommand {
     return std::unexpected(std::format(
         "motion {} is not 0 (none), 1 (gravity) or 2 (damped)", motion));
   }
-  RoomScriptAdvanceMotion advance{.duration = std::nullopt,
-                                  .motion = static_cast<RoomScriptMotion>(motion)};
+  RoomScriptAdvanceMotion advance{
+      .duration = std::nullopt,
+      .motion = static_cast<RoomScriptMotion>(motion)};
   if (duration != kUntilStill) {
     advance.duration = duration;
   }
@@ -887,8 +890,8 @@ struct DecodedCommand {
     return RoomScriptStopSound{sound};
   }
   if (first > std::to_underlying(RoomScriptSoundMode::kSilent)) {
-    return std::unexpected(std::format(
-        "sound mode {} is not 0 (centred) or 1 (silent)", first));
+    return std::unexpected(
+        std::format("sound mode {} is not 0 (centred) or 1 (silent)", first));
   }
   return RoomScriptPlaySound{.sound = sound,
                              .mode = static_cast<RoomScriptSoundMode>(first)};
@@ -908,7 +911,8 @@ struct DecodedCommand {
     Span command, std::array<std::uint16_t, 3>& high) {
   RoomScriptSetTransform transform;
   for (std::size_t axis = 0; axis < transform.position.size(); ++axis) {
-    transform.position.at(axis) = S32(command, kOperandAt + (axis * kWordBytes));
+    transform.position.at(axis) =
+        S32(command, kOperandAt + (axis * kWordBytes));
     const std::size_t at = kTransformRotationAt + (axis * kWordBytes);
     transform.rotation.at(axis) = S16(command, at);
     high.at(axis) = U16(command, at + kHalfBytes);
@@ -922,11 +926,10 @@ struct DecodedCommand {
     case 0:
       return RadialOperands(command);
     case 1:
-      return RoomScriptVelocity{
-          .velocity = VectorAt(command, kOperandAt),
-          .damping = S16(command, kVelocityDampingAt),
-          .spin = VectorAt(command, kSpinAt),
-          .spin_damping = S16(command, kSpinDampingAt)};
+      return RoomScriptVelocity{.velocity = VectorAt(command, kOperandAt),
+                                .damping = S16(command, kVelocityDampingAt),
+                                .spin = VectorAt(command, kSpinAt),
+                                .spin_damping = S16(command, kSpinDampingAt)};
     case 2:
       return RoomScriptSkip{};
     case 3:
@@ -999,14 +1002,14 @@ struct ScriptWalk {
   }
   if (opcode < 0 || static_cast<std::size_t>(opcode) >= kCommandBytes.size()) {
     return std::unexpected(CommandError(
-        walk, std::format("opcode {} is not 0 to 12 (it ends the script)",
-                          opcode)));
+        walk,
+        std::format("opcode {} is not 0 to 12 (it ends the script)", opcode)));
   }
   const auto op = static_cast<std::size_t>(opcode);
   if (std::cmp_not_equal(size, kCommandBytes.at(op))) {
-    return std::unexpected(CommandError(
-        walk, std::format("opcode {} has size {}, not {}", opcode, size,
-                          kCommandBytes.at(op))));
+    return std::unexpected(
+        CommandError(walk, std::format("opcode {} has size {}, not {}", opcode,
+                                       size, kCommandBytes.at(op))));
   }
   if (bytes.size() - walk.cursor < kCommandBytes.at(op)) {
     return std::unexpected(CommandError(walk, "passes the section end"));
@@ -1067,7 +1070,8 @@ struct ScriptWalk {
     return fail("its header passes the section end");
   }
   const std::size_t objects = U8(bytes, start);
-  if (U8(bytes, start + 1) != 0 || U8(bytes, start + kScriptActiveAt + 1) != 0) {
+  if (U8(bytes, start + 1) != 0 ||
+      U8(bytes, start + kScriptActiveAt + 1) != 0) {
     return fail("header bytes 1 and 3 are not 0");
   }
   const std::uint8_t active = U8(bytes, start + kScriptActiveAt);
@@ -1112,8 +1116,8 @@ struct ScriptWalk {
                     .offsets = {},
                     .commands = {}};
     if (scripts.size() >= kScriptSlots) {
-      return std::unexpected(std::format("script {}: past the 36 script slots",
-                                         scripts.size()));
+      return std::unexpected(
+          std::format("script {}: past the 36 script slots", scripts.size()));
     }
     RoomEffectScript script;
     if (auto header = DecodeScriptHeader(walk, script); !header) {
@@ -1156,6 +1160,10 @@ void AppendVector(Bytes& bytes, const RoomScriptVector& vector) {
   return std::visit(
       [&](const auto& value) -> Result<void> {
         using T = std::decay_t<decltype(value)>;
+        constexpr bool kGroup = std::is_same_v<T, RoomScriptShowGroup> ||
+                                std::is_same_v<T, RoomScriptHideGroup>;
+        constexpr bool kSound = std::is_same_v<T, RoomScriptPlaySound> ||
+                                std::is_same_v<T, RoomScriptStopSound>;
         if constexpr (std::is_same_v<T, RoomScriptRadialVelocity>) {
           AppendVector(bytes, value.centre);
           AppendU16(bytes, value.speed);
@@ -1166,8 +1174,7 @@ void AppendVector(Bytes& bytes, const RoomScriptVector& vector) {
           AppendU16(bytes, static_cast<std::uint16_t>(value.damping));
           AppendVector(bytes, value.spin);
           AppendU16(bytes, static_cast<std::uint16_t>(value.spin_damping));
-        } else if constexpr (std::is_same_v<T, RoomScriptShowGroup> ||
-                             std::is_same_v<T, RoomScriptHideGroup>) {
+        } else if constexpr (kGroup) {
           if (value.group > static_cast<std::uint32_t>(
                                 std::numeric_limits<std::int32_t>::max())) {
             return std::unexpected(
@@ -1175,8 +1182,8 @@ void AppendVector(Bytes& bytes, const RoomScriptVector& vector) {
           }
           AppendU32(bytes, value.group);
         } else if constexpr (std::is_same_v<T, RoomScriptAdvanceMotion>) {
-          if (value.duration && (*value.duration == kUntilStill ||
-                                 *value.duration > kMaxHalf)) {
+          if (value.duration &&
+              (*value.duration == kUntilStill || *value.duration > kMaxHalf)) {
             return std::unexpected(std::format(
                 "a duration of {} ticks is 0x8000 or passes a halfword",
                 *value.duration));
@@ -1184,8 +1191,7 @@ void AppendVector(Bytes& bytes, const RoomScriptVector& vector) {
           AppendU16(bytes, static_cast<std::uint16_t>(
                                value.duration.value_or(kUntilStill)));
           AppendU16(bytes, std::to_underlying(value.motion));
-        } else if constexpr (std::is_same_v<T, RoomScriptPlaySound> ||
-                             std::is_same_v<T, RoomScriptStopSound>) {
+        } else if constexpr (kSound) {
           if (value.sound > kMaxHalf) {
             return std::unexpected(
                 std::format("sound {} passes a halfword", value.sound));
@@ -1214,9 +1220,9 @@ void AppendVector(Bytes& bytes, const RoomScriptVector& vector) {
                 "{} {} has no slot", texture ? "texture effect" : "script",
                 value.effect.index));
           }
-          AppendU32(bytes, static_cast<std::uint32_t>(
-                               value.effect.index +
-                               (texture ? 0 : kScriptSlotBase)));
+          AppendU32(bytes,
+                    static_cast<std::uint32_t>(
+                        value.effect.index + (texture ? 0 : kScriptSlotBase)));
         } else if constexpr (std::is_same_v<T, RoomScriptStopScript>) {
           AppendU32(bytes, value.script);
         }
@@ -1228,9 +1234,9 @@ void AppendVector(Bytes& bytes, const RoomScriptVector& vector) {
 [[nodiscard]] Result<void> AppendScriptHeader(Bytes& bytes,
                                               const RoomEffectScript& script) {
   if (script.objects.size() > kMaxObjects) {
-    return std::unexpected(std::format(
-        "header: {} objects pass the 255 a script holds",
-        script.objects.size()));
+    return std::unexpected(
+        std::format("header: {} objects pass the 255 a script holds",
+                    script.objects.size()));
   }
   AppendU8(bytes, static_cast<std::uint8_t>(script.objects.size()));
   AppendU8(bytes, 0);
@@ -1241,9 +1247,8 @@ void AppendVector(Bytes& bytes, const RoomScriptVector& vector) {
       return std::unexpected(
           std::format("header: object group {} passes a signed byte", *group));
     }
-    AppendU8(bytes,
-             static_cast<std::uint8_t>(group ? static_cast<std::int8_t>(*group)
-                                             : kNoGroup));
+    AppendU8(bytes, static_cast<std::uint8_t>(
+                        group ? static_cast<std::int8_t>(*group) : kNoGroup));
   }
   while (bytes.size() % kScriptIdAlignment != 0) {
     AppendU8(bytes, 0);
@@ -1306,8 +1311,8 @@ void AppendVector(Bytes& bytes, const RoomScriptVector& vector) {
     const std::vector<RoomEffectScript>& scripts,
     const RoomEffectsImport* import) {
   if (scripts.size() > kScriptSlots) {
-    return std::unexpected(std::format("{} scripts pass the 36 script slots",
-                                       scripts.size()));
+    return std::unexpected(
+        std::format("{} scripts pass the 36 script slots", scripts.size()));
   }
   if (import != nullptr) {
     for (const RoomScriptCommandImport& part : import->script_commands) {
@@ -1341,8 +1346,9 @@ void AppendVector(Bytes& bytes, const RoomScriptVector& vector) {
 [[nodiscard]] Result<void> CheckGroup(std::uint32_t group,
                                       const RoomGeometryLayout* layout) {
   if (layout != nullptr && group >= layout->groups.size()) {
-    return std::unexpected(std::format("geometry group {} is past the {} groups",
-                                       group, layout->groups.size()));
+    return std::unexpected(
+        std::format("geometry group {} is past the {} groups", group,
+                    layout->groups.size()));
   }
   return {};
 }
@@ -1377,8 +1383,8 @@ void AppendVector(Bytes& bytes, const RoomScriptVector& vector) {
   return {};
 }
 
-[[nodiscard]] Result<void> CheckTextureEffect(const RoomTextureEffect& effect,
-                                              const RoomGeometryLayout* layout) {
+[[nodiscard]] Result<void> CheckTextureEffect(
+    const RoomTextureEffect& effect, const RoomGeometryLayout* layout) {
   if (const auto* frames = std::get_if<RoomTextureFrames>(&effect.effect)) {
     if (frames->columns == 0) {
       return std::unexpected("frames with no columns");
@@ -1415,10 +1421,9 @@ struct ScriptScope {
     const std::size_t count = texture ? scope.effects.texture_effects.size()
                                       : scope.effects.effect_scripts.size();
     if (start->effect.index >= count) {
-      return std::unexpected(
-          std::format("starts {} {} of {}",
-                      texture ? "texture effect" : "script",
-                      start->effect.index, count));
+      return std::unexpected(std::format("starts {} {} of {}",
+                                         texture ? "texture effect" : "script",
+                                         start->effect.index, count));
     }
   }
   if (const auto* stop = std::get_if<RoomScriptStopScript>(&command);
@@ -1447,10 +1452,10 @@ struct ScriptScope {
       continue;
     }
     if (auto checked = CheckGroup(*script.objects[object], layout); !checked) {
-      return std::unexpected(std::format("{} script {} object {}: {}",
-                                         SectionName(
-                                             MpdRoomSection::kEffectScripts),
-                                         index, object, checked.error()));
+      return std::unexpected(
+          std::format("{} script {} object {}: {}",
+                      SectionName(MpdRoomSection::kEffectScripts), index,
+                      object, checked.error()));
     }
   }
   for (std::size_t at = 0; at < script.commands.size(); ++at) {
@@ -1473,12 +1478,12 @@ struct ScriptScope {
 std::expected<void, std::string> ValidateRoomEffects(
     const RoomEffects& effects, const RoomGeometryLayout* layout) {
   for (std::size_t slot = 0; slot < effects.texture_effects.size(); ++slot) {
-    if (auto checked = CheckTextureEffect(effects.texture_effects[slot], layout);
+    if (auto checked =
+            CheckTextureEffect(effects.texture_effects[slot], layout);
         !checked) {
-      return std::unexpected(
-          std::format("{} record {}: {}",
-                      SectionName(MpdRoomSection::kTextureEffects), slot,
-                      checked.error()));
+      return std::unexpected(std::format(
+          "{} record {}: {}", SectionName(MpdRoomSection::kTextureEffects),
+          slot, checked.error()));
     }
   }
   for (std::size_t index = 0; index < effects.effect_scripts.size(); ++index) {
@@ -1499,16 +1504,16 @@ std::expected<RoomEffectsDecoded, std::string> DecodeRoomEffects(
     return std::unexpected(std::move(layout).error());
   }
   RoomEffectsDecoded decoded;
-  auto lighting =
-      DecodeLighting(MpdSection(file, MpdRoomSection::kLighting), decoded.import);
+  auto lighting = DecodeLighting(MpdSection(file, MpdRoomSection::kLighting),
+                                 decoded.import);
   if (!lighting) {
-    return std::unexpected(Prefixed(SectionName(MpdRoomSection::kLighting),
-                                    lighting.error()));
+    return std::unexpected(
+        Prefixed(SectionName(MpdRoomSection::kLighting), lighting.error()));
   }
   decoded.records.lighting = *std::move(lighting);
-  auto textures = DecodeTextureEffects(
-      MpdSection(file, MpdRoomSection::kTextureEffects), geometry, *layout,
-      decoded.import);
+  auto textures =
+      DecodeTextureEffects(MpdSection(file, MpdRoomSection::kTextureEffects),
+                           geometry, *layout, decoded.import);
   if (!textures) {
     return std::unexpected(Prefixed(
         SectionName(MpdRoomSection::kTextureEffects), textures.error()));
@@ -1517,8 +1522,8 @@ std::expected<RoomEffectsDecoded, std::string> DecodeRoomEffects(
   auto scripts = DecodeScripts(MpdSection(file, MpdRoomSection::kEffectScripts),
                                decoded.import);
   if (!scripts) {
-    return std::unexpected(Prefixed(
-        SectionName(MpdRoomSection::kEffectScripts), scripts.error()));
+    return std::unexpected(
+        Prefixed(SectionName(MpdRoomSection::kEffectScripts), scripts.error()));
   }
   decoded.records.effect_scripts = *std::move(scripts);
   if (auto valid = ValidateRoomEffects(decoded.records, &*layout); !valid) {
@@ -1535,19 +1540,18 @@ std::expected<void, std::string> EncodeRoomEffects(
   }
   auto lighting = EncodeLighting(effects.lighting, import);
   if (!lighting) {
-    return std::unexpected(Prefixed(SectionName(MpdRoomSection::kLighting),
-                                    lighting.error()));
+    return std::unexpected(
+        Prefixed(SectionName(MpdRoomSection::kLighting), lighting.error()));
   }
-  auto textures =
-      EncodeTextureEffects(effects.texture_effects, import, layout);
+  auto textures = EncodeTextureEffects(effects.texture_effects, import, layout);
   if (!textures) {
     return std::unexpected(Prefixed(
         SectionName(MpdRoomSection::kTextureEffects), textures.error()));
   }
   auto scripts = EncodeScripts(effects.effect_scripts, import);
   if (!scripts) {
-    return std::unexpected(Prefixed(
-        SectionName(MpdRoomSection::kEffectScripts), scripts.error()));
+    return std::unexpected(
+        Prefixed(SectionName(MpdRoomSection::kEffectScripts), scripts.error()));
   }
   if (!file.room) {
     if (lighting->empty() && textures->empty() && scripts->empty()) {

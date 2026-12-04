@@ -57,15 +57,15 @@ std::vector<content::RoomZoneTexture> Textures() {
   using content::RoomZoneTexture;
   using content::TimRect;
   return {
-      RoomZoneTexture{.index = 0,
-                      .rect = TimRect{.x = 512, .y = 0, .width = 64,
-                                      .height = 256}},
-      RoomZoneTexture{.index = kPaletteImage,
-                      .rect = TimRect{.x = 768, .y = 224, .width = 256,
-                                      .height = 3}},
-      RoomZoneTexture{.index = 2,
-                      .rect = TimRect{.x = 576, .y = 0, .width = 32,
-                                      .height = 128}},
+      RoomZoneTexture{
+          .index = 0,
+          .rect = TimRect{.x = 512, .y = 0, .width = 64, .height = 256}},
+      RoomZoneTexture{
+          .index = kPaletteImage,
+          .rect = TimRect{.x = 768, .y = 224, .width = 256, .height = 3}},
+      RoomZoneTexture{
+          .index = 2,
+          .rect = TimRect{.x = 576, .y = 0, .width = 32, .height = 128}},
   };
 }
 
@@ -73,8 +73,8 @@ std::string ImageId(std::int64_t index) {
   return std::format("image.map.zone009.{:02}", index);
 }
 
-content::RoomReferences References(std::span<const content::RoomZoneTexture>
-                                       textures) {
+content::RoomReferences References(
+    std::span<const content::RoomZoneTexture> textures) {
   content::RoomReferences references;
   for (const content::RoomZoneTexture& texture : textures) {
     Required(references.Add("image", texture.index, ImageId(texture.index)));
@@ -88,12 +88,13 @@ content::RoomPolygon Polygon(std::span<const content::RoomVector> corners,
   content::RoomPolygon polygon;
   for (std::size_t corner = 0; corner < corners.size(); ++corner) {
     polygon.corners.at(corner) = corners[corner];
-    polygon.uvs.at(corner) = content::RoomUv{
-        .u = (corner & 1U) != 0 ? extent : std::uint8_t{0},
-        .v = (corner & 2U) != 0 ? extent : std::uint8_t{3}};
-    polygon.colors.at(corner) = content::RoomColor{
-        .r = 128, .g = static_cast<std::uint8_t>(64 * corner),
-        .b = static_cast<std::uint8_t>(255 - corner)};
+    polygon.uvs.at(corner) =
+        content::RoomUv{.u = (corner & 1U) != 0 ? extent : std::uint8_t{0},
+                        .v = (corner & 2U) != 0 ? extent : std::uint8_t{3}};
+    polygon.colors.at(corner) =
+        content::RoomColor{.r = 128,
+                           .g = static_cast<std::uint8_t>(64 * corner),
+                           .b = static_cast<std::uint8_t>(255 - corner)};
   }
   polygon.texture_page = page;
   polygon.clut = clut;
@@ -113,11 +114,12 @@ content::RoomGeometryGroup FirstGroup() {
   group.triangles.push_back(
       Polygon(triangle, kWholePage, kClutRow0, kWholeExtent));
   group.triangles.back().double_sided = true;
-  const std::array<content::RoomVector, 4> quad{
-      content::RoomVector{-8, 0, 16}, {1008, 0, 16}, {-8, -1024, 16},
-      {1008, -1024, 24}};
-  group.quads.push_back(Polygon(quad, kWholePage | kAddBlend, kClutRow1,
-                                kWholeExtent));
+  const std::array<content::RoomVector, 4> quad{content::RoomVector{-8, 0, 16},
+                                                {1008, 0, 16},
+                                                {-8, -1024, 16},
+                                                {1008, -1024, 24}};
+  group.quads.push_back(
+      Polygon(quad, kWholePage | kAddBlend, kClutRow1, kWholeExtent));
   group.quads.back().semi_transparent = true;
   return group;
 }
@@ -133,13 +135,16 @@ content::RoomGeometryGroup SecondGroup() {
   group.origin = {-32768, 32767, 0};
   group.angles = {-100, 200, 4095};
   const std::array<content::RoomVector, 3> triangle{
-      content::RoomVector{1000, -2000, 3000}, {1127, -2128, 3000},
+      content::RoomVector{1000, -2000, 3000},
+      {1127, -2128, 3000},
       {1000, -2000, 2873}};
   group.triangles.push_back(
       Polygon(triangle, kHalfPage, kClutRow0, kHalfExtent));
   const std::array<content::RoomVector, 4> quad{
-      content::RoomVector{-32768, 32767, 0}, {-32641, 32767, 0},
-      {-32768, 32640, 0}, {-32641, 32640, 5}};
+      content::RoomVector{-32768, 32767, 0},
+      {-32641, 32767, 0},
+      {-32768, 32640, 0},
+      {-32641, 32640, 5}};
   group.quads.push_back(Polygon(quad, kBarePage, kClutRow1, kWholeExtent));
   return group;
 }
@@ -209,8 +214,8 @@ void PutGltf(std::vector<content::ImageFile>& files,
              const content::JsonDocument& gltf) {
   const std::string text = content::FormatJsonText(gltf);
   const auto bytes = std::as_bytes(std::span(text));
-  FileNamed(files, content::kRoomGeometryGltf).bytes.assign(bytes.begin(),
-                                                            bytes.end());
+  FileNamed(files, content::kRoomGeometryGltf)
+      .bytes.assign(bytes.begin(), bytes.end());
 }
 
 std::expected<content::RoomGeometry, std::string> ReadBack(
@@ -231,15 +236,16 @@ TEST_CASE("Room geometry encodes and decodes its groups and polygons",
   CHECK(decoded.import == import);
   CHECK(content::RoomGeometryLayoutOf(geometry) ==
         Required(content::MeasureRoomGeometry(GeometrySection(file))));
-  CHECK(content::FindRoomPolygon(
-            geometry, {.group = 1, .kind = RoomPolygonKind::kQuad,
-                       .index = 0}) == &geometry.groups[1].quads[0]);
-  CHECK(content::FindRoomPolygon(
-            geometry, {.group = 1, .kind = RoomPolygonKind::kQuad,
-                       .index = 1}) == nullptr);
-  CHECK(content::FindRoomPolygon(
-            geometry, {.group = 3, .kind = RoomPolygonKind::kTriangle,
-                       .index = 0}) == nullptr);
+  CHECK(
+      content::FindRoomPolygon(
+          geometry, {.group = 1, .kind = RoomPolygonKind::kQuad, .index = 0}) ==
+      &geometry.groups[1].quads[0]);
+  CHECK(content::FindRoomPolygon(geometry, {.group = 1,
+                                            .kind = RoomPolygonKind::kQuad,
+                                            .index = 1}) == nullptr);
+  CHECK(content::FindRoomPolygon(geometry, {.group = 3,
+                                            .kind = RoomPolygonKind::kTriangle,
+                                            .index = 0}) == nullptr);
 
   // Without the import: identity views and no flag 0x200.
   const content::MpdFile plain = Encoded(geometry, nullptr);
@@ -294,24 +300,31 @@ TEST_CASE("The room geometry decoder names the record at fault",
     std::string error;
   };
   const std::vector<Edit> edits{
-      {at.first_triangle + 15, {0x30},
+      {at.first_triangle + 15,
+       {0x30},
        "geometry group 0 triangle 0: command 0x30 is not a textured, shaded "
        "polygon"},
-      {at.first_quad + 15, {0x36},
+      {at.first_quad + 15,
+       {0x36},
        "geometry group 0 quad 0: command 0x36 draws a triangle"},
-      {at.first_triangle + 30, {0x08, 0x01},
+      {at.first_triangle + 30,
+       {0x08, 0x01},
        "geometry group 0 triangle 0: texture page word 0x0108 is not a 4-bit "
        "page at y 0"},
-      {at.first_triangle + 26, {0xF0, 0x38},
+      {at.first_triangle + 26,
+       {0xF0, 0x38},
        "geometry group 0 triangle 0: palette word 0x38f0 is on VRAM row 227; "
        "room palettes are rows 224 to 226"},
-      {at.third_group + 40, {0x01},
+      {at.third_group + 40,
+       {0x01},
        "geometry group 2: the view bytes +32 to +63 are neither the identity "
        "nor zero"},
-      {at.first_group + 6, {0x01, 0x00},
+      {at.first_group + 6,
+       {0x01, 0x00},
        "geometry group 0: origin x 0x00010064 is not a sign-extended "
        "halfword"},
-      {at.second_quad + 6, {0xFF},
+      {at.second_quad + 6,
+       {0xFF},
        "geometry group 1 quad 0: corner 1 x is -32769, which wraps past a "
        "halfword"},
   };
@@ -415,8 +428,7 @@ TEST_CASE("Room polygons bind to the zone textures they sample",
   const auto textures = Textures();
   const auto bound = Required(content::BindRoomGeometry(geometry, textures));
   const RoomPaletteBinding row0{.image = kPaletteImage, .row = 0, .first = 0};
-  const RoomPaletteBinding row1{.image = kPaletteImage, .row = 1,
-                                .first = 16};
+  const RoomPaletteBinding row1{.image = kPaletteImage, .row = 1, .first = 16};
   const std::vector<RoomBoundPolygon> expected{
       {.polygon = {.group = 0, .kind = RoomPolygonKind::kTriangle, .index = 0},
        .binding = {.image = 0, .page = kWholePage, .palette = row0}},
@@ -425,16 +437,14 @@ TEST_CASE("Room polygons bind to the zone textures they sample",
       {.polygon = {.group = 1, .kind = RoomPolygonKind::kTriangle, .index = 0},
        .binding = {.image = 2, .page = kHalfPage, .palette = row0}},
       {.polygon = {.group = 1, .kind = RoomPolygonKind::kQuad, .index = 0},
-       .binding = {.image = std::nullopt, .page = kBarePage,
-                   .palette = row1}},
+       .binding = {.image = std::nullopt, .page = kBarePage, .palette = row1}},
   };
   CHECK(bound == expected);
   CHECK(content::RoomBoundImageName(1, 0x38B0) == "01-38B0.png");
 
   const content::RoomPolygon& half = geometry.groups[1].triangles[0];
   auto overlapping = textures;
-  overlapping.push_back(
-      {.index = 3, .rect = textures[0].rect});
+  overlapping.push_back({.index = 3, .rect = textures[0].rect});
   CHECK(ErrorOf(content::BindRoomGeometry(geometry, overlapping)) ==
         "geometry group 0 triangle 0: zone textures 0 and 3 both hold its "
         "texels");
@@ -486,8 +496,7 @@ TEST_CASE("The room geometry glTF model writes and reads the sample",
 
   // No groups: no files and a null model.
   const content::RoomGeometry empty;
-  CHECK(Required(content::RoomGeometryFiles(empty, references,
-                                            Spec(textures)))
+  CHECK(Required(content::RoomGeometryFiles(empty, references, Spec(textures)))
             .empty());
   const content::JsonDocument null_model =
       Required(content::RoomGeometryJson(empty, references));
@@ -524,8 +533,7 @@ TEST_CASE("The room geometry glTF model holds geometry the room file cannot",
         "geometry group 0: origin x 100000 is past a halfword (-32768 to "
         "32767)");
   wide.groups[1].triangles[0].corners[2][0] = kFar + 1;
-  CHECK(ErrorOf(content::RoomGeometryFiles(wide, references,
-                                           Spec(textures))) ==
+  CHECK(ErrorOf(content::RoomGeometryFiles(wide, references, Spec(textures))) ==
         "geometry.gltf: geometry group 1 triangle 0: corner 2 x 16777217 is "
         "past 16777216, the largest whole number a glTF float holds exactly");
 }
@@ -572,9 +580,7 @@ TEST_CASE("The room geometry glTF reader names the member at fault",
        },
        "geometry.gltf.materials[1].extras.vs.image \"image.map.zone009.01\" "
        "is not a zone texture page image"},
-      {[](JsonDocument& g) {
-         g["materials"][0]["extras"]["vs"]["first"] = 8;
-       },
+      {[](JsonDocument& g) { g["materials"][0]["extras"]["vs"]["first"] = 8; },
        "geometry.gltf.materials[0].extras.vs.first 8 does not start a "
        "16-colour palette"},
       {[](JsonDocument& g) {
@@ -608,9 +614,7 @@ TEST_CASE("The room geometry glTF reader names the member at fault",
        },
        "geometry.gltf.nodes[1].extras.vs.facing_mask must be a whole "
        "number from 0 to 255"},
-      {[](JsonDocument& g) {
-         g["nodes"][1]["translation"] = {0.5, 0, 0};
-       },
+      {[](JsonDocument& g) { g["nodes"][1]["translation"] = {0.5, 0, 0}; },
        "geometry.gltf.nodes[1].translation must be 3 whole numbers"},
       {[](JsonDocument& g) { g["extra"] = 1; },
        "geometry.gltf has an unknown member 'extra'"},
@@ -692,8 +696,7 @@ std::map<std::string, int> ZoneOfRoom(const fs::path& rooms) {
     REQUIRE(line.substr(last + 1).starts_with(kRoomPrefix));
     const int zone =
         std::stoi(line.substr(kZonePrefix.size(), comma - kZonePrefix.size()));
-    const std::string room =
-        "MAP" + line.substr(last + 1 + kRoomPrefix.size());
+    const std::string room = "MAP" + line.substr(last + 1 + kRoomPrefix.size());
     zones.emplace(room, zone);
   }
   return zones;
@@ -727,15 +730,14 @@ bool NativeGroupMatches(std::span<const std::byte> section,
   const auto native = VS::Render::ReadRoomGroup(section, index);
   if (!native) return false;
   const std::uint32_t flags = native->flags;
-  bool same =
-      (flags & 0xFFU) == group.facing_mask &&
-      ((flags & 0x100U) != 0) == group.flags.hidden &&
-      ((flags & 0x400U) != 0) == group.flags.camera_facing &&
-      ((flags & 0x800U) != 0) == group.flags.full_precision &&
-      ((flags & 0x1000U) != 0) == group.flags.disabled &&
-      ((flags >> 13U) & 3U) == group.flags.subdivision &&
-      ((flags & 0x8000U) != 0) == group.flags.third_person_only &&
-      static_cast<std::int16_t>(flags >> 16U) == group.depth_bias;
+  bool same = (flags & 0xFFU) == group.facing_mask &&
+              ((flags & 0x100U) != 0) == group.flags.hidden &&
+              ((flags & 0x400U) != 0) == group.flags.camera_facing &&
+              ((flags & 0x800U) != 0) == group.flags.full_precision &&
+              ((flags & 0x1000U) != 0) == group.flags.disabled &&
+              ((flags >> 13U) & 3U) == group.flags.subdivision &&
+              ((flags & 0x8000U) != 0) == group.flags.third_person_only &&
+              static_cast<std::int16_t>(flags >> 16U) == group.depth_bias;
   for (std::size_t axis = 0; axis < 3; ++axis) {
     same = same && native->bounds.at(axis)[0] == group.origin.at(axis) &&
            native->bounds.at(axis)[1] == (group.origin.at(axis) < 0 ? -1 : 0);
@@ -856,13 +858,13 @@ TEST_CASE("Every extracted room's geometry decodes, rebuilds and binds",
     REQUIRE(zone != zones.end());
     auto textures = zone_textures.find(zone->second);
     if (textures == zone_textures.end()) {
-      textures = zone_textures
-                     .emplace(zone->second,
-                              ZoneTextures(*directory, zone->second))
-                     .first;
+      textures =
+          zone_textures
+              .emplace(zone->second, ZoneTextures(*directory, zone->second))
+              .first;
     }
-    CheckBindsAndConverts(room, decoded.records, textures->second,
-                          zone->second, counts);
+    CheckBindsAndConverts(room, decoded.records, textures->second, zone->second,
+                          counts);
   }
   CHECK(counts.rooms == kCorpusGeometryRooms);
   CHECK(counts.groups == kCorpusGroups);

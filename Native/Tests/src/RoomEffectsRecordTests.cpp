@@ -167,9 +167,10 @@ content::RoomEffectScript FallingScript() {
                                   .spin = {16, 0, 0},
                                   .spin_damping = 14},
       content::RoomScriptAdvanceMotion{
-          .duration = std::nullopt, .motion = content::RoomScriptMotion::kGravity},
-      content::RoomScriptPlaySound{.sound = 3,
-                                   .mode = content::RoomScriptSoundMode::kCentred},
+          .duration = std::nullopt,
+          .motion = content::RoomScriptMotion::kGravity},
+      content::RoomScriptPlaySound{
+          .sound = 3, .mode = content::RoomScriptSoundMode::kCentred},
       content::RoomScriptSetTransform{.position = {160, -320, 480},
                                       .rotation = {-1024, 0, 512}},
       content::RoomScriptStartEffect{
@@ -211,10 +212,9 @@ RoomEffects SampleEffects() {
 
 RoomEffectsImport SampleImport() {
   RoomEffectsImport import;
-  import.lighting_corner_tags = {
-      {.layer = content::RoomLightingLayer::kFloor,
-       .triangle = 0,
-       .tags = {0x31, 1, 2}}};
+  import.lighting_corner_tags = {{.layer = content::RoomLightingLayer::kFloor,
+                                  .triangle = 0,
+                                  .tags = {0x31, 1, 2}}};
   content::RoomTextureEffectImport frames;
   frames.slot = 0;
   frames.needs_reset = 0;
@@ -231,7 +231,8 @@ RoomEffectsImport SampleImport() {
   swing.swing_angle = 100;
   swing.swing_velocity = -5;
   import.texture_effects = {frames, band, scroll, swing};
-  import.script_commands = {{.script = 0, .command = 3, .rotation_high = {1, 2, 3}}};
+  import.script_commands = {
+      {.script = 0, .command = 3, .rotation_high = {1, 2, 3}}};
   return import;
 }
 
@@ -355,7 +356,7 @@ TEST_CASE("Room effects lay out the legacy sections",
   CHECK(SectionOf(file, MpdRoomSection::kTextureEffects).size() == 132);
   CHECK(SectionOf(file, MpdRoomSection::kEffectScripts).size() == 176);
   const Bytes& scripts = SectionOf(file, MpdRoomSection::kEffectScripts);
-  CHECK(content::mpd::S16(scripts, 96) == -68);  // the jump back to 28
+  CHECK(content::mpd::S16(scripts, 96) == -68);     // the jump back to 28
   CHECK(content::mpd::U16(scripts, 62) == 0xFFFF);  // rotation sign
 }
 
@@ -565,20 +566,21 @@ TEST_CASE("Room effects refuse references out of the room",
 TEST_CASE("Room effect validation checks records against the room",
           "[content-tables][mpd][room-fx]") {
   RoomEffects effects = SampleEffects();
-  auto& frames = std::get<content::RoomTextureFrames>(
-      effects.texture_effects[0].effect);
+  auto& frames =
+      std::get<content::RoomTextureFrames>(effects.texture_effects[0].effect);
   frames.corners.emplace_back();
   CHECK(ValidateError(effects) ==
         "texture_effects record 0: a triangle takes 3 corners, not 4");
   frames.corners.pop_back();
   frames.columns = 0;
-  CHECK(ValidateError(effects) == "texture_effects record 0: frames with no "
-                                  "columns");
+  CHECK(ValidateError(effects) ==
+        "texture_effects record 0: frames with no "
+        "columns");
   frames.columns = 2;
   frames.polygon.index = 2;
   CHECK(ValidateError(effects) ==
-        "texture_effects record 0: " +
-            ErrorOf(content::RoomPolygonOffset(SampleLayout(), frames.polygon)));
+        "texture_effects record 0: " + ErrorOf(content::RoomPolygonOffset(
+                                           SampleLayout(), frames.polygon)));
   frames.polygon.index = 1;
   std::get<content::RoomTextureImages>(effects.texture_effects[1].effect)
       .band_step = 4;
@@ -658,28 +660,33 @@ TEST_CASE("Room effects JSON refuses unknown kinds and shapes",
         "effects has an unknown member 'extra'");
   CHECK(JsonError([](JsonDocument& j) {
           j["texture_effects"][0]["kind"] = "spin";
-        }) == "effects.texture_effects[0].kind 'spin' is not one of "
-              "'frames', 'images', 'scroll', 'swing'");
+        }) ==
+        "effects.texture_effects[0].kind 'spin' is not one of "
+        "'frames', 'images', 'scroll', 'swing'");
   CHECK(JsonError([](JsonDocument& j) {
           j["texture_effects"][0]["polygon"]["quad"] = 0;
-        }) == "effects.texture_effects[0].polygon must have exactly one of "
-              "'triangle' and 'quad'");
+        }) ==
+        "effects.texture_effects[0].polygon must have exactly one of "
+        "'triangle' and 'quad'");
   CHECK(JsonError([](JsonDocument& j) {
           j["texture_effects"][1]["band_step"] = 2;
-        }) == "effects.texture_effects[1] must have exactly one of 'cells' "
-              "and 'band_step'");
+        }) ==
+        "effects.texture_effects[1] must have exactly one of 'cells' "
+        "and 'band_step'");
   CHECK(JsonError([](JsonDocument& j) {
           j["texture_effects"][3]["step"][0] = 200;
-        }) == "effects.texture_effects[3].step[0] must be a whole number "
-              "from -128 to 127");
-  CHECK(JsonError([](JsonDocument& j) {
-          j["texture_effects"][4]["axis"] = "w";
-        }) == "effects.texture_effects[4].axis 'w' is not one of 'y', 'x', "
-              "'z'");
+        }) ==
+        "effects.texture_effects[3].step[0] must be a whole number "
+        "from -128 to 127");
+  CHECK(JsonError(
+            [](JsonDocument& j) { j["texture_effects"][4]["axis"] = "w"; }) ==
+        "effects.texture_effects[4].axis 'w' is not one of 'y', 'x', "
+        "'z'");
   CHECK(JsonError([](JsonDocument& j) {
           j["lighting"]["floor"][0]["corners"].erase(0);
-        }) == "effects.lighting.floor[0] must have three corners and three "
-              "colors");
+        }) ==
+        "effects.lighting.floor[0] must have three corners and three "
+        "colors");
 }
 
 TEST_CASE("Room effects JSON refuses malformed scripts",
@@ -693,24 +700,29 @@ TEST_CASE("Room effects JSON refuses malformed scripts",
         }) == "effects.effect_scripts[0].commands[7].to names no label ''");
   CHECK(JsonError([](JsonDocument& j) {
           j["effect_scripts"][0]["commands"][2]["label"] = "c1";
-        }) == "effects.effect_scripts[0].commands[2].label 'c1' is empty, "
-              "'end' or another command's label");
+        }) ==
+        "effects.effect_scripts[0].commands[2].label 'c1' is empty, "
+        "'end' or another command's label");
   CHECK(JsonError([](JsonDocument& j) {
           j["effect_scripts"][0]["commands"][1]["group"] = 1;
-        }) == "effects.effect_scripts[0].commands[1] has an unknown member "
-              "'group'");
+        }) ==
+        "effects.effect_scripts[0].commands[1] has an unknown member "
+        "'group'");
   CHECK(JsonError([](JsonDocument& j) {
           j["effect_scripts"][0]["commands"][1]["duration"] = "forever";
-        }) == "effects.effect_scripts[0].commands[1].duration must be a "
-              "whole number from 0 to 4294967295 or 'until-still'");
+        }) ==
+        "effects.effect_scripts[0].commands[1].duration must be a "
+        "whole number from 0 to 4294967295 or 'until-still'");
   CHECK(JsonError([](JsonDocument& j) {
           j["effect_scripts"][0]["objects"][1] = -1;
-        }) == "effects.effect_scripts[0].objects[1] must be a whole number "
-              "from 0 to 4294967295 or null");
+        }) ==
+        "effects.effect_scripts[0].objects[1] must be a whole number "
+        "from 0 to 4294967295 or null");
   CHECK(JsonError([](JsonDocument& j) {
           j["effect_scripts"][0]["commands"][4]["texture_effect"] = 9;
-        }) == "effects: effect_scripts script 0 command 4: starts texture "
-              "effect 9 of 5");
+        }) ==
+        "effects: effect_scripts script 0 command 4: starts texture "
+        "effect 9 of 5");
 }
 
 TEST_CASE("Room effect import JSON refuses malformed parts",
@@ -718,19 +730,22 @@ TEST_CASE("Room effect import JSON refuses malformed parts",
   using content::JsonDocument;
   CHECK(ImportJsonError([](JsonDocument& j) {
           j["texture_effects"][2]["padding"].erase(0);
-        }) == "import.texture_effects[2].padding must be an array of 4 whole "
-              "numbers");
+        }) ==
+        "import.texture_effects[2].padding must be an array of 4 whole "
+        "numbers");
   CHECK(ImportJsonError([](JsonDocument& j) {
           j["texture_effects"][0]["x"] = 1;
         }) == "import.texture_effects[0] has an unknown member 'x'");
   CHECK(ImportJsonError([](JsonDocument& j) {
           j["lighting_corner_tags"][0]["layer"] = "wall";
-        }) == "import.lighting_corner_tags[0].layer 'wall' is not one of "
-              "'floor', 'ceiling'");
+        }) ==
+        "import.lighting_corner_tags[0].layer 'wall' is not one of "
+        "'floor', 'ceiling'");
   CHECK(ImportJsonError([](JsonDocument& j) {
           j["script_commands"][0]["rotation_high"][0] = 70'000;
-        }) == "import.script_commands[0].rotation_high[0] must be a whole "
-              "number from 0 to 65535");
+        }) ==
+        "import.script_commands[0].rotation_high[0] must be a whole "
+        "number from 0 to 65535");
 }
 
 // ------------------------------------------------------------------- corpus
@@ -757,7 +772,8 @@ constexpr std::size_t kExtractedScripts = 367;
 constexpr std::size_t kExtractedObjects = 554;
 constexpr std::size_t kExtractedEmptyObjects = 188;
 constexpr std::array<std::size_t, 13> kExtractedOpcodes{
-    14, 319, 305, 22, 68, 409, 77, 1, 138, 60, 178, 39, 0};
+    14, 319, 305, 22, 68, 409, 77, 1, 138, 60, 178, 39, 0,
+};
 constexpr std::size_t kExtractedUntilStill = 8;
 
 struct DecodedRoom {
@@ -775,8 +791,8 @@ const std::vector<DecodedRoom>& DecodedRooms() {
       decoded.push_back(
           {.room = &room,
            .decoded = Required(content::DecodeRoomEffects(room.file)),
-           .layout = Required(content::MeasureRoomGeometry(content::MpdSection(
-               room.file, MpdRoomSection::kGeometry)))});
+           .layout = Required(content::MeasureRoomGeometry(
+               content::MpdSection(room.file, MpdRoomSection::kGeometry)))});
     }
     return decoded;
   }();
@@ -823,8 +839,8 @@ TEST_CASE("Room effects read every extracted room back from JSON",
   if (rooms.empty()) SKIP("Extracted Native/data is unavailable");
   for (const DecodedRoom& room : rooms) {
     CAPTURE(room.room->name);
-    const auto json = Reparsed(
-        Required(content::RoomEffectsJson(room.decoded.records, NoReferences())));
+    const auto json = Reparsed(Required(
+        content::RoomEffectsJson(room.decoded.records, NoReferences())));
     CHECK(Required(content::RoomEffectsOf(json, NoReferences(), "effects")) ==
           room.decoded.records);
     const auto import =
@@ -940,8 +956,9 @@ TEST_CASE("Room effects count the extracted effect scripts",
     counts.scripts += scripts.size();
     for (const auto& script : scripts) {
       counts.objects += script.objects.size();
-      counts.empty_objects += static_cast<std::size_t>(
-          std::ranges::count_if(script.objects, [](const auto& object) { return !object.has_value(); }));
+      counts.empty_objects += static_cast<std::size_t>(std::ranges::count_if(
+          script.objects,
+          [](const auto& object) { return !object.has_value(); }));
       for (const auto& command : script.commands) {
         ++counts.opcodes.at(command.index());
         const auto* motion =
@@ -964,8 +981,9 @@ TEST_CASE("Room effects count the extracted effect scripts",
 void CheckLightLayer(std::span<const std::byte> section, std::size_t first,
                      const std::vector<content::RoomLightingTriangle>& layer) {
   for (std::size_t index = 0; index < layer.size(); ++index) {
-    const auto record = section.subspan(
-        12 + ((first + index) * VS::Render::kRoomLightTriangleBytes))
+    const auto record = section
+                            .subspan(12 + ((first + index) *
+                                           VS::Render::kRoomLightTriangleBytes))
                             .first<VS::Render::kRoomLightTriangleBytes>();
     const VS::Render::RoomLightTriangle game =
         VS::Render::DecodeRoomLightTriangle(record);
@@ -1114,7 +1132,8 @@ TEST_CASE("Room effects read texture effects as the field does",
       const auto& effect = effects[slot].effect;
       CHECK(content::mpd::U8(section, at + 5) ==
             (effects[slot].starts_active ? 0 : 1));
-      if (const auto* scroll = std::get_if<content::RoomTextureScroll>(&effect)) {
+      if (const auto* scroll =
+              std::get_if<content::RoomTextureScroll>(&effect)) {
         CheckScroll(record, *scroll, room.layout);
       } else if (const auto* images =
                      std::get_if<content::RoomTextureImages>(&effect)) {
@@ -1137,6 +1156,12 @@ std::vector<std::int32_t> Operands(const content::RoomScriptCommand& command) {
   return std::visit(
       [](const auto& value) -> std::vector<std::int32_t> {
         using T = std::decay_t<decltype(value)>;
+        using Motion = content::RoomScriptAdvanceMotion;
+        using Transform = content::RoomScriptSetTransform;
+        using Start = content::RoomScriptStartEffect;
+        constexpr bool kGroup =
+            std::is_same_v<T, content::RoomScriptShowGroup> ||
+            std::is_same_v<T, content::RoomScriptHideGroup>;
         if constexpr (std::is_same_v<T, content::RoomScriptRadialVelocity>) {
           return {value.centre[0], value.centre[1], value.centre[2],
                   value.speed, value.damping};
@@ -1144,11 +1169,9 @@ std::vector<std::int32_t> Operands(const content::RoomScriptCommand& command) {
           return {value.velocity[0], value.velocity[1], value.velocity[2],
                   value.damping,     value.spin[0],     value.spin[1],
                   value.spin[2],     value.spin_damping};
-        } else if constexpr (std::is_same_v<T, content::RoomScriptShowGroup> ||
-                             std::is_same_v<T, content::RoomScriptHideGroup>) {
+        } else if constexpr (kGroup) {
           return {static_cast<std::int32_t>(value.group)};
-        } else if constexpr (std::is_same_v<T,
-                                            content::RoomScriptAdvanceMotion>) {
+        } else if constexpr (std::is_same_v<T, Motion>) {
           return {static_cast<std::int32_t>(value.duration.value_or(0x8000)),
                   std::to_underlying(value.motion)};
         } else if constexpr (std::is_same_v<T, content::RoomScriptPlaySound>) {
@@ -1156,12 +1179,10 @@ std::vector<std::int32_t> Operands(const content::RoomScriptCommand& command) {
                   static_cast<std::int32_t>(value.sound)};
         } else if constexpr (std::is_same_v<T, content::RoomScriptStopSound>) {
           return {0, static_cast<std::int32_t>(value.sound)};
-        } else if constexpr (std::is_same_v<T,
-                                            content::RoomScriptSetTransform>) {
+        } else if constexpr (std::is_same_v<T, Transform>) {
           return {value.position[0], value.position[1], value.position[2],
                   value.rotation[0], value.rotation[1], value.rotation[2]};
-        } else if constexpr (std::is_same_v<T,
-                                            content::RoomScriptStartEffect>) {
+        } else if constexpr (std::is_same_v<T, Start>) {
           return {static_cast<std::int32_t>(
               value.effect.index +
               (value.effect.kind == content::RoomEffectSlotKind::kScript ? 64
@@ -1176,16 +1197,17 @@ std::vector<std::int32_t> Operands(const content::RoomScriptCommand& command) {
 }
 
 // The same operands read through the Game's decoded command.
-std::vector<std::int32_t> GameOperands(const VS::Field::RoomEffectCommand& command) {
+std::vector<std::int32_t> GameOperands(
+    const VS::Field::RoomEffectCommand& command) {
   using Op = VS::Field::RoomEffectOpcode;
   switch (command.opcode) {
     case Op::kRadialVelocity:
       return {command.SignedHalf(4), command.SignedHalf(6),
               command.SignedHalf(8), command.Half(0xA), command.Half(0xC)};
     case Op::kVelocity:
-      return {command.SignedHalf(4),   command.SignedHalf(6),
-              command.SignedHalf(8),   command.SignedHalf(0xA),
-              command.SignedHalf(0xC), command.SignedHalf(0xE),
+      return {command.SignedHalf(4),    command.SignedHalf(6),
+              command.SignedHalf(8),    command.SignedHalf(0xA),
+              command.SignedHalf(0xC),  command.SignedHalf(0xE),
               command.SignedHalf(0x10), command.SignedHalf(0x12)};
     case Op::kShowGroup:
     case Op::kHideGroup:
@@ -1215,7 +1237,8 @@ void CheckScripts(std::span<const std::byte> section,
       REQUIRE(game.status == fx::CommandStatus::kDecoded);
       CHECK(static_cast<std::size_t>(game.command.opcode) == command.index());
       CHECK(GameOperands(game.command) == Operands(command));
-      const bool jump = std::holds_alternative<content::RoomScriptJump>(command);
+      const bool jump =
+          std::holds_alternative<content::RoomScriptJump>(command);
       cursor += jump ? 4 : static_cast<std::size_t>(game.command.size);
     }
     CHECK(fx::DecodeCommand(section, cursor).status == fx::CommandStatus::kEnd);
@@ -1237,4 +1260,3 @@ TEST_CASE("Room effects read effect scripts as the field does",
 }
 
 }  // namespace
-
