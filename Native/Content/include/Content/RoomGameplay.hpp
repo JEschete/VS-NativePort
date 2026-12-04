@@ -1,5 +1,636 @@
 #pragma once
 
-// Typed room records: doors, environment, containers, sound, minimap, tiled
-// background, triggers, scripts, placements and loot (#198).
-namespace VS::Content {}  // namespace VS::Content
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <expected>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <variant>
+#include <vector>
+
+#include "Content/JsonText.hpp"
+#include "Content/MpdFile.hpp"
+#include "Content/RoomReferences.hpp"
+
+// Typed room gameplay records (#198): doors (room section 3), environment
+// (10), minimap scene (14), tiled background (15), containers (18) and sound
+// effects (19), and the file-level event triggers, entry script, door
+// scripts, placements and loot. Meanings cite the native readers under
+// Native/Game; values nothing reads stay out of the records and go to
+// RoomGameplayImport for an exact rebuild.
+//
+// Cross-asset references keep their legacy numbers here; the JSON form names
+// them through RoomReferences:
+//   "zone-room"  (zone << 16) | slot -> room id (catalogs/world/zone-rooms.csv)
+//   "item"       items.csv legacy_id -> item id
+//   "enemy"      template slot in the room's zone -> enemy template id
+//   "background" (FAR lba << 32) | FAR bytes -> background id
+namespace VS::Content {
+
+// --- Doors (Field/Mpd.hpp MpdDoorRecord; Field/Doors.hpp)
+
+// A room by its zone number and its slot in that zone (the door, fall and
+// minimap targets; zone-rooms.csv).
+struct RoomSlotRef {
+  std::uint32_t zone = 0;
+  std::uint32_t slot = 0;
+  friend bool operator==(const RoomSlotRef&, const RoomSlotRef&) = default;
+};
+
+struct RoomDoor {
+  // The trigger tile in 128-unit tiles; layers 2 and up match any tile on the
+  // layer (Field/DoorMatches.cpp, PlatformLayers.hpp kFirstPlatformLayer).
+  std::uint32_t tile_x = 0;
+  std::uint32_t tile_z = 0;
+  std::uint32_t floor_layer = 0;
+  RoomSlotRef target;
+  // Taken only when script flag `required_flag` >= the value
+  // (Field/ChestInteractions.cpp TryAshleyTileDoor).
+  std::uint32_t required_flag = 0;
+  std::uint32_t required_flag_value = 0;
+  // Ashley's arrival in the target room (RoomLoading.cpp
+  // PlaceAshleyAtRoomEntrance): tile, collision surface, facing quadrant
+  // (x 64 of 256), a 0x40-unit step inward, and the walk-in facing rule
+  // (ActorCommandsLive.cpp DoorEntryFacing).
+  std::uint32_t entry_tile_x = 0;
+  std::uint32_t entry_tile_z = 0;
+  std::uint32_t entry_surface = 0;
+  std::uint32_t entry_facing = 0;
+  bool entry_step = false;
+  bool walks_in = false;
+  // The entry of this room's minimap door table (scene record 0) whose link
+  // marks the arrival door (MinimapScene.cpp SceneDoorId).
+  std::uint32_t minimap_door = 0;
+  friend bool operator==(const RoomDoor&, const RoomDoor&) = default;
+};
+
+// --- Environment (Field/Mpd.hpp MpdEnvironment; Field/Environment.hpp)
+
+struct RoomSkyColor {
+  std::uint8_t red = 0;
+  std::uint8_t green = 0;
+  std::uint8_t blue = 0;
+  friend bool operator==(const RoomSkyColor&, const RoomSkyColor&) = default;
+};
+
+// The sky dome bands (Field/Background.cpp): all five equal and not black is
+// a solid fill.
+inline constexpr std::size_t kRoomSkyBands = 5;
+
+// Field/Environment.hpp kNoWeather..kEmberWeather.
+enum class RoomWeatherKind : std::uint8_t {
+  kNone,
+  kRain,
+  kSnow,
+  kScreen,
+  kEmbers,
+};
+
+// A weather value drifting between `base` and `limit` one step every
+// {16, 32, 64, 128} ticks for interval 0-3 (Environment.cpp UpdateRoomWeather).
+struct RoomWeatherDrift {
+  std::int32_t base = 0;
+  std::int32_t limit = 0;
+  std::uint32_t interval = 0;
+  friend bool operator==(const RoomWeatherDrift&,
+                         const RoomWeatherDrift&) = default;
+};
+
+inline constexpr std::uint32_t kRoomWeatherIntervals = 4;
+
+// The particle area in 128-unit cells; all zero takes the collision map's
+// extent (Environment.cpp SetRoomWeather).
+struct RoomWeatherArea {
+  std::int32_t origin_x = 0;
+  std::int32_t origin_z = 0;
+  std::int32_t end_x = 0;
+  std::int32_t end_z = 0;
+  friend bool operator==(const RoomWeatherArea&,
+                         const RoomWeatherArea&) = default;
+};
+
+// Menu/Setup/Combination.hpp kWorkshopMaterials has seven entries; 0 is no
+// workshop.
+inline constexpr std::uint32_t kRoomWorkshopKinds = 7;
+
+struct RoomEnvironment {
+  // Zenith, upper ring, middle ring, lower ring, horizon.
+  std::array<RoomSkyColor, kRoomSkyBands> sky{};
+  // Dome angles, 4096 = 360 degrees (Background.cpp DrawSkyDome).
+  std::array<std::int32_t, 3> sky_rotation{};
+  // A room-effect index whose updates the room toggles
+  // (PlatformPlacement.cpp); nothing for none.
+  std::optional<std::uint32_t> freeze_effect;
+  // kWorkshopMaterials index; 0 disables repair, combine and assemble.
+  std::uint32_t workshop = 0;
+  // Trap damage input (TrapsLive.cpp).
+  std::uint32_t trap_level = 0;
+  RoomWeatherKind weather = RoomWeatherKind::kNone;
+  // Angles 4096 = 360 degrees.
+  RoomWeatherDrift wind_direction;
+  // Volume through a 16-entry table (Environment.cpp ApplyWeatherIntensity).
+  RoomWeatherDrift intensity;
+  RoomWeatherDrift wind_strength;
+  RoomWeatherArea weather_area;
+  // The SMALL/SCENnnn.ARM area map (MapLoading.cpp); the scene id scheme
+  // waits on #201.
+  std::int32_t area_map_scene = 0;
+  // Where a fall leads (RoomLoading.cpp RoomFallDestination).
+  std::optional<RoomSlotRef> fall_to;
+  // Flying actors stay below -value x 64 world units (RoomAiMap.cpp).
+  std::int32_t flight_ceiling = 0;
+  friend bool operator==(const RoomEnvironment&,
+                         const RoomEnvironment&) = default;
+};
+
+// --- Minimap scene (Field/MinimapScene.hpp)
+
+struct RoomMinimapVertex {
+  std::int32_t x = 0;
+  std::int32_t y = 0;
+  std::int32_t z = 0;
+  friend bool operator==(const RoomMinimapVertex&,
+                         const RoomMinimapVertex&) = default;
+};
+
+// Door state bits (MinimapScene.cpp DrawDoor): entered draws the entry
+// colour, special the special colour; any other set bit hides the door.
+inline constexpr std::uint32_t kMinimapDoorHidden1 = 0x01;
+inline constexpr std::uint32_t kMinimapDoorHidden2 = 0x02;
+inline constexpr std::uint32_t kMinimapDoorSpecial = 0x04;
+inline constexpr std::uint32_t kMinimapDoorHidden8 = 0x08;
+inline constexpr std::uint32_t kMinimapDoorEntered = 0x10;
+inline constexpr std::uint32_t kMinimapDoorStates = 0x1F;
+
+struct RoomMinimapDoor {
+  std::uint32_t vertex = 0;
+  // The linked door's index in the target room's minimap door table.
+  std::optional<std::uint32_t> links_to;
+  std::uint32_t state = 0;
+  // Non-zero: drawn locked while stateFlags.door_lock_states[gate] is 0.
+  std::uint32_t gate = 0;
+  friend bool operator==(const RoomMinimapDoor&,
+                         const RoomMinimapDoor&) = default;
+};
+
+struct RoomMinimapRoom {
+  // The room this record draws; the slot is the record's map number - 1.
+  std::uint32_t zone = 0;
+  std::int32_t slot = 0;
+  std::vector<RoomMinimapVertex> vertices;
+  std::vector<std::array<std::uint32_t, 3>> triangles;
+  // Corners in the record's order; drawn 0, 1, 3, 2.
+  std::vector<std::array<std::uint32_t, 4>> quads;
+  // Bright lines are the only table drawn for rooms other than record 0.
+  std::vector<std::array<std::uint32_t, 2>> bright_lines;
+  std::vector<std::array<std::uint32_t, 2>> dim_lines;
+  std::vector<RoomMinimapDoor> doors;
+  friend bool operator==(const RoomMinimapRoom&,
+                         const RoomMinimapRoom&) = default;
+};
+
+// --- Tiled background (Field/BackgroundLive.cpp LoadBackgroundLayout)
+
+// The converted FAR layout the room draws behind its geometry, by the disc
+// file the runtime looks it up by.
+struct RoomTiledBackground {
+  std::uint32_t far_lba = 0;
+  std::uint32_t far_bytes = 0;
+  friend bool operator==(const RoomTiledBackground&,
+                         const RoomTiledBackground&) = default;
+};
+
+// --- Containers (Items/ItemRecords.hpp TreasureChest)
+
+// Field/ChestInteractions.cpp lock levels.
+enum class RoomContainerLock : std::uint8_t { kNone, kKey, kBreakable, kSigil };
+
+// opened_flag below 0x40 is a loot chest (accepting its loot sets script flag
+// 0x3C0 + n); 0x40 and up a storage container opening the Data menu at save
+// location n (ChestInteractions.cpp).
+enum class RoomContainerKind : std::uint8_t { kLootChest, kStorage };
+inline constexpr std::uint32_t kRoomFirstStorageLocation = 0x40;
+
+struct RoomContainer {
+  std::int32_t tile_x = 0;
+  std::int32_t tile_z = 0;
+  std::int32_t layer = 0;
+  // The room tilt rotation animated as the lid (LootLive.cpp).
+  std::uint32_t lid_rotation = 0;
+  RoomContainerLock lock = RoomContainerLock::kNone;
+  // The key or sigil item for key and sigil locks; 0 otherwise.
+  std::uint32_t required_item = 0;
+  RoomContainerKind kind = RoomContainerKind::kLootChest;
+  // The loot chest's opened flag or the storage location.
+  std::uint32_t opened_flag = 0;
+  // The side it opens from (ChestInteractions.cpp facing check).
+  std::int32_t facing = 0;
+  friend bool operator==(const RoomContainer&, const RoomContainer&) = default;
+};
+
+// --- Sound effects (Engine/Audio/SoundEffectPrograms.hpp, SfxCore.cpp)
+
+// One room sound effect, played as group kRoomSoundGroup by index (1-based;
+// RoomEffectsLive.cpp): an AKAO program blob.
+struct RoomSoundEffect {
+  // The sample bank (selector & 0x7FFF; SampleBanks.hpp), e.g. 200 for
+  // audio.bank.wave0200; no bank id catalog exists yet.
+  std::uint32_t sample_bank = 0;
+  // The program entry count (word 1).
+  std::uint32_t entries = 0;
+  // The entry offsets and programs from blob offset 0x10.
+  std::vector<std::byte> programs;
+  friend bool operator==(const RoomSoundEffect&,
+                         const RoomSoundEffect&) = default;
+};
+
+// --- Event triggers, entry and door scripts (Event/RoomTriggers.cpp,
+// Event/ScriptControl.cpp). The bytecode stays bytes until #202.
+
+// Requests a trigger answers (Event/RoomTriggers.hpp RoomTriggerRequest;
+// Boot/GameplayLoop.hpp kFieldEventTriggerRequest).
+inline constexpr std::uint32_t kTriggerOnRoomEntry = 0x01;
+inline constexpr std::uint32_t kTriggerOnPlayerTile = 0x02;
+inline constexpr std::uint32_t kTriggerOnInteraction = 0x04;
+inline constexpr std::uint32_t kTriggerOnActorState = 0x08;
+inline constexpr std::uint32_t kTriggerOnSceneTimer = 0x10;
+inline constexpr std::uint32_t kTriggerOnFieldFrame = 0x20;
+inline constexpr std::uint32_t kTriggerRequests = 0x3F;
+
+// RoomTriggers.cpp Condition: 1 player-tile .. 16 actor-retention.
+inline constexpr std::uint32_t kTriggerConditionTypes = 16;
+
+struct RoomTriggerCondition {
+  std::uint32_t type = 0;
+  bool negated = false;
+  // The operand bytes after the type; their count follows from the type.
+  std::vector<std::uint8_t> operands;
+  friend bool operator==(const RoomTriggerCondition&,
+                         const RoomTriggerCondition&) = default;
+};
+
+enum class RoomTriggerRun : std::uint8_t { kDoorScript, kEventFile };
+
+struct RoomTrigger {
+  std::uint32_t requests = 0;
+  RoomTriggerRun run = RoomTriggerRun::kDoorScript;
+  // The door script index, or the EVENT/NNNN.EVT number.
+  std::uint32_t target = 0;
+  // All must hold, in order.
+  std::vector<RoomTriggerCondition> conditions;
+  friend bool operator==(const RoomTrigger&, const RoomTrigger&) = default;
+};
+
+// An event script's regions (ScriptControl.cpp header: code from 0x10, then
+// the dialog strings, the frame-style table and the vibration table).
+struct RoomEventScript {
+  std::vector<std::byte> code;
+  std::vector<std::byte> dialog_strings;
+  std::vector<std::byte> frame_styles;
+  std::vector<std::byte> vibrations;
+  friend bool operator==(const RoomEventScript&,
+                         const RoomEventScript&) = default;
+};
+
+// --- Placements (Field/Mpd.hpp MpdEnemySpawn and MpdObjectSpawn;
+// Field/RoomLoading.cpp placement tests)
+
+// Compares script flag 0x82 with the value.
+enum class RoomFlagTest : std::uint8_t { kNone, kEqual, kAtMost, kAtLeast };
+// Ashley's HP, or script flag `stat_flag` against the value.
+enum class RoomStatTest : std::uint8_t {
+  kNone,
+  kHpAtMost,
+  kHpAtLeast,
+  kFlagEqual,
+  kFlagAtMost,
+  kFlagAtLeast,
+};
+// Script flags 1 and 2.
+enum class RoomSceneTest : std::uint8_t {
+  kNone,
+  kFlag1Clear,
+  kFlag1Set,
+  kFlag2Set,
+};
+// Spawn flags 0, 1 (weapon drawn) and 6 (RoomLoading.cpp EnemySpawnFlags).
+enum class RoomDisposition : std::uint8_t { kPeaceful, kNeutral, kHostile };
+
+// The enemy without a zone template (RoomLoading.cpp kUntemplatedEnemyId).
+inline constexpr std::uint32_t kRoomUntemplatedEnemy = 0x7F;
+// Enemy actor slots (RoomLoading.cpp); 0 takes the first free one.
+inline constexpr std::uint32_t kRoomFirstEnemySlot = 2;
+inline constexpr std::uint32_t kRoomLastEnemySlot = 9;
+// Battle/Ai decision table entries (Decisions.hpp).
+inline constexpr std::uint32_t kRoomEnemyDecisions = 9;
+
+struct RoomItemDrop {
+  std::uint32_t item = 0;
+  // The count for the two drops, the rate for the random drop.
+  std::uint32_t amount = 0;
+  friend bool operator==(const RoomItemDrop&, const RoomItemDrop&) = default;
+};
+
+// The settings words (ActorSpawning.cpp, ActorSettings.cpp).
+struct RoomEnemyAi {
+  std::uint32_t group = 0;
+  std::uint32_t decision = 0;
+  std::uint32_t linked_group = 0;
+  std::uint32_t patrol_row = 0;
+  std::uint32_t wander_radius = 0;
+  std::uint32_t wander_x = 0;
+  std::uint32_t wander_z = 0;
+  // The saved AI flags (bits 21-31 of the actor's AI settings).
+  std::uint32_t saved_flags = 0;
+  bool special_mode = false;
+  bool allow_fallback = false;
+  bool patrol_rate = false;
+  friend bool operator==(const RoomEnemyAi&, const RoomEnemyAi&) = default;
+};
+
+struct RoomEnemyPlacement {
+  // The zone template slot, or kRoomUntemplatedEnemy.
+  std::uint32_t enemy = 0;
+  // The actor slot; 0 takes the first free one.
+  std::uint32_t slot = 0;
+  RoomFlagTest flag_test = RoomFlagTest::kNone;
+  std::uint32_t flag_value = 0;
+  RoomStatTest stat_test = RoomStatTest::kNone;
+  // The HP or flag value compared, and the flag a flag test reads.
+  std::uint32_t stat_value = 0;
+  std::uint32_t stat_flag = 0;
+  RoomSceneTest scene_test = RoomSceneTest::kNone;
+  std::uint32_t tile_x = 0;
+  std::uint32_t tile_z = 0;
+  std::uint32_t surface = 0;
+  std::uint32_t facing_quadrant = 0;
+  RoomEnemyAi ai;
+  std::optional<RoomItemDrop> drop;
+  std::optional<RoomItemDrop> second_drop;
+  std::optional<RoomItemDrop> random_drop;
+  RoomDisposition disposition = RoomDisposition::kHostile;
+  // Sets spawn flag 0x80.
+  bool retain_after_defeat = false;
+  // Bit 0 requests a model (ActorSpawning.cpp).
+  std::uint32_t variant = 0;
+  // Applied without a remembered AI state (ActorSpawning.cpp).
+  std::uint32_t combat_pose = 0;
+  friend bool operator==(const RoomEnemyPlacement&,
+                         const RoomEnemyPlacement&) = default;
+};
+
+struct RoomObjectPlacement {
+  // Visible while flag_min <= script flag `flag` <= flag_max.
+  std::uint32_t flag = 0;
+  std::uint32_t flag_min = 0;
+  std::uint32_t flag_max = 0;
+  // Nothing takes the first free slot (kAnyObjectSlot).
+  std::optional<std::uint32_t> slot;
+  std::uint32_t tile_x = 0;
+  std::uint32_t tile_z = 0;
+  std::uint32_t surface = 0;
+  std::uint32_t facing_quadrant = 0;
+  std::uint32_t model = 0;
+  // materials.csv code.
+  std::uint32_t material = 0;
+  friend bool operator==(const RoomObjectPlacement&,
+                         const RoomObjectPlacement&) = default;
+};
+
+using RoomPlacement = std::variant<RoomEnemyPlacement, RoomObjectPlacement>;
+
+// --- Loot (Items/ItemRecords.hpp BattleLoot): complete inventory records,
+// copied verbatim into the chest (LootStaging.cpp), so every field is read.
+
+struct RoomLootBlade {
+  std::int32_t item = 0;
+  std::int32_t sub_id = 0;
+  std::int32_t weapon_model = 0;
+  std::int32_t category = 0;
+  std::int32_t max_dp = 0;
+  std::int32_t max_pp = 0;
+  std::int32_t dp = 0;
+  std::int32_t pp = 0;
+  std::int32_t strength = 0;
+  std::int32_t intelligence = 0;
+  std::int32_t agility = 0;
+  std::int32_t cost = 0;
+  std::int32_t damage_type = 0;
+  std::int32_t cost_type = 0;
+  std::int32_t recovery_delay = 0;
+  std::int32_t range = 0;
+  std::int32_t range_y = 0;
+  std::int32_t range_z = 0;
+  std::int32_t attack_shape = 0;
+  std::int32_t attack_angle = 0;
+  std::array<std::int32_t, 8> classes{};
+  std::array<std::int32_t, 8> affinities{};
+  std::int32_t material = 0;
+  std::int32_t assembled_weapon = 0;
+  std::int32_t index = 0;
+  friend bool operator==(const RoomLootBlade&, const RoomLootBlade&) = default;
+};
+
+struct RoomLootGrip {
+  std::int32_t item = 0;
+  std::int32_t sub_id = 0;
+  std::int32_t category = 0;
+  std::int32_t gem_slots = 0;
+  std::int32_t strength = 0;
+  std::int32_t intelligence = 0;
+  std::int32_t agility = 0;
+  std::array<std::int32_t, 4> types{};
+  std::int32_t assembled_weapon = 0;
+  std::int32_t index = 0;
+  friend bool operator==(const RoomLootGrip&, const RoomLootGrip&) = default;
+};
+
+struct RoomLootGem {
+  std::int32_t item = 0;
+  std::int32_t sub_id = 0;
+  std::int32_t gem_effects = 0;
+  std::int32_t strength = 0;
+  std::int32_t intelligence = 0;
+  std::int32_t agility = 0;
+  std::array<std::int32_t, 8> classes{};
+  std::array<std::int32_t, 8> affinities{};
+  std::int32_t set_item = 0;
+  std::int32_t index = 0;
+  friend bool operator==(const RoomLootGem&, const RoomLootGem&) = default;
+};
+
+// Shields, armour and accessories.
+struct RoomLootArmor {
+  std::int32_t item = 0;
+  std::int32_t sub_id = 0;
+  std::int32_t weapon_model = 0;
+  std::int32_t category = 0;
+  std::int32_t max_dp = 0;
+  std::int32_t max_pp = 0;
+  std::int32_t dp = 0;
+  std::int32_t pp = 0;
+  std::int32_t gem_slots = 0;
+  std::int32_t strength = 0;
+  std::int32_t intelligence = 0;
+  std::int32_t agility = 0;
+  std::array<std::int32_t, 4> types{};
+  std::array<std::int32_t, 8> classes{};
+  std::array<std::int32_t, 8> affinities{};
+  std::int32_t material = 0;
+  std::int32_t limb = 0;
+  std::int32_t index = 0;
+  friend bool operator==(const RoomLootArmor&, const RoomLootArmor&) = default;
+};
+
+// An item is offered when difficulty_flags & (difficulty + 1) is non-zero
+// (Menu/Loot/LootRows.cpp); the difficulty names wait on the owner.
+struct RoomLootWeapon {
+  std::uint32_t difficulty_flags = 0;
+  RoomLootBlade blade;
+  RoomLootGrip grip;
+  // Gem slots in order; nothing for an empty slot.
+  std::vector<std::optional<RoomLootGem>> gems;
+  // The weapon name in game text bytes, without trailing zeros.
+  std::vector<std::uint8_t> name;
+  friend bool operator==(const RoomLootWeapon&,
+                         const RoomLootWeapon&) = default;
+};
+
+template <typename Record>
+struct RoomLootPart {
+  std::uint32_t difficulty_flags = 0;
+  Record record;
+  friend bool operator==(const RoomLootPart&, const RoomLootPart&) = default;
+};
+
+struct RoomLootShield {
+  std::uint32_t difficulty_flags = 0;
+  RoomLootArmor shield;
+  std::vector<std::optional<RoomLootGem>> gems;
+  friend bool operator==(const RoomLootShield&,
+                         const RoomLootShield&) = default;
+};
+
+struct RoomLootItem {
+  std::uint32_t item = 0;
+  std::uint32_t difficulty_flags = 0;
+  std::uint32_t count = 0;
+  friend bool operator==(const RoomLootItem&, const RoomLootItem&) = default;
+};
+
+// The loot of the room's first container (Loot.cpp LoadRoomChestLoot).
+struct RoomLoot {
+  std::optional<RoomLootWeapon> weapon;
+  std::optional<RoomLootPart<RoomLootBlade>> blade;
+  std::optional<RoomLootPart<RoomLootGrip>> grip;
+  std::optional<RoomLootShield> shield;
+  std::vector<std::optional<RoomLootPart<RoomLootArmor>>> armor;
+  std::optional<RoomLootPart<RoomLootArmor>> accessory;
+  std::optional<RoomLootPart<RoomLootGem>> gem;
+  std::vector<std::optional<RoomLootItem>> items;
+  friend bool operator==(const RoomLoot&, const RoomLoot&) = default;
+};
+
+// --- The family
+
+struct RoomGameplay {
+  std::vector<RoomDoor> doors;
+  std::optional<RoomEnvironment> environment;
+  std::vector<RoomMinimapRoom> minimap;
+  std::optional<RoomTiledBackground> tiled_background;
+  std::vector<RoomContainer> containers;
+  std::vector<RoomSoundEffect> sound_effects;
+  std::vector<RoomTrigger> triggers;
+  std::optional<RoomEventScript> entry_script;
+  // By door event selector; nothing for an empty entry.
+  std::vector<std::optional<RoomEventScript>> door_scripts;
+  std::vector<RoomPlacement> placements;
+  std::optional<RoomLoot> loot;
+  friend bool operator==(const RoomGameplay&, const RoomGameplay&) = default;
+};
+
+// The sections this family writes.
+enum class RoomGameplaySection : std::uint8_t {
+  kDoors,
+  kEnvironment,
+  kMinimapScene,
+  kTiledBackground,
+  kContainers,
+  kSoundData,
+  kTriggers,
+  kEntryScript,
+  kDoorScripts,
+  kPlacements,
+  kLoot,
+};
+inline constexpr std::size_t kRoomGameplaySections = 11;
+
+[[nodiscard]] std::string_view RoomGameplaySectionName(
+    RoomGameplaySection section);
+
+// A byte the original section holds as `canonical ^ bits`.
+struct RoomGameplayPatch {
+  std::uint32_t offset = 0;
+  std::uint8_t bits = 0;
+  friend bool operator==(const RoomGameplayPatch&,
+                         const RoomGameplayPatch&) = default;
+};
+
+// A section whose bytes differ from the canonical encoding of its records:
+// its size (longer by zero bytes) and the bytes that differ. The values are
+// those no reader takes (padding, reserved and unread bits, tool residue) and
+// equivalent spellings (an empty door script as the section size, a fall
+// destination of none as 0).
+struct RoomGameplaySectionImport {
+  RoomGameplaySection section = RoomGameplaySection::kDoors;
+  std::uint32_t bytes = 0;
+  std::vector<RoomGameplayPatch> patches;
+  friend bool operator==(const RoomGameplaySectionImport&,
+                         const RoomGameplaySectionImport&) = default;
+};
+
+struct RoomGameplayImport {
+  // In RoomGameplaySection order, only the sections that differ.
+  std::vector<RoomGameplaySectionImport> sections;
+  friend bool operator==(const RoomGameplayImport&,
+                         const RoomGameplayImport&) = default;
+};
+
+struct RoomGameplayDecoded {
+  RoomGameplay records;
+  RoomGameplayImport import;
+};
+
+// Decodes this family's sections of `file`; errors name the section and the
+// record ("doors record 3: ..."). A placeholder room has no room sections.
+[[nodiscard]] std::expected<RoomGameplayDecoded, std::string>
+DecodeRoomGameplay(const MpdFile& file);
+
+// The semantic rules the decoder and the JSON reader share: known enums and
+// flags, references inside the room, lock items and container kinds.
+[[nodiscard]] std::expected<void, std::string> ValidateRoomGameplay(
+    const RoomGameplay& records);
+
+// Writes this family's sections of `file`. With the import DecodeRoomGameplay
+// returned it rebuilds them byte for byte; with nullptr it writes the
+// canonical encoding. Refuses what the MPD fields cannot hold.
+[[nodiscard]] std::expected<void, std::string> EncodeRoomGameplay(
+    const RoomGameplay& records, const RoomGameplayImport* import,
+    MpdFile& file);
+
+// The authored "gameplay" member of the room document.
+[[nodiscard]] std::expected<JsonDocument, std::string> RoomGameplayJson(
+    const RoomGameplay& records, const RoomReferences& references);
+[[nodiscard]] std::expected<RoomGameplay, std::string> RoomGameplayOf(
+    const JsonDocument& json, const RoomReferences& references,
+    std::string_view where);
+
+// The "gameplay" member of the room's import document.
+[[nodiscard]] JsonDocument RoomGameplayImportJson(
+    const RoomGameplayImport& import);
+[[nodiscard]] std::expected<RoomGameplayImport, std::string>
+RoomGameplayImportOf(const JsonDocument& json, std::string_view where);
+
+}  // namespace VS::Content

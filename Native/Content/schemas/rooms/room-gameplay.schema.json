@@ -1,0 +1,355 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://vs-nativeport/schemas/rooms/room-gameplay.schema.json",
+  "title": "Room gameplay records",
+  "description": "The \"gameplay\" member of a vs.room document (Content/RoomGameplay.hpp): doors, environment, minimap scene, tiled background, containers, sound data, cleared-room triggers, entry and door event scripts, placements and loot of one MPD room. References name catalog ids when the catalog has the legacy value, otherwise the legacy number. Legacy encoder limits (bit widths, 16 triggers, 3 gems, 2 armor and 3 item slots) are not authoring limits: such records validate and round-trip as JSON and only the legacy encoder refuses them.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["doors", "environment", "minimap", "tiled_background", "containers", "sound_effects", "triggers", "entry_script", "door_scripts", "placements", "loot"],
+  "properties": {
+    "doors": {"type": "array", "items": {"$ref": "#/$defs/door"}, "description": "Door records (MPD room section 3, Field::MpdDoorRecord)."},
+    "environment": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/environment"}], "description": "Room environment (section 10, Field::MpdEnvironment); null when the room has none."},
+    "minimap": {"type": "array", "items": {"$ref": "#/$defs/minimap_room"}, "description": "Minimap scene rooms (section 14, Field/MinimapScene.hpp); the first record is the room itself."},
+    "tiled_background": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/id"}, {"$ref": "#/$defs/background"}], "description": "Tiled FAR background (section 15): a \"background\" domain id, the raw disc extent, or null."},
+    "containers": {"type": "array", "items": {"$ref": "#/$defs/container"}, "description": "Chests and storage locations (section 18, Items::TreasureChest)."},
+    "sound_effects": {"type": "array", "items": {"$ref": "#/$defs/sound_effect"}, "description": "Room sound data (section 19)."},
+    "triggers": {"type": "array", "items": {"$ref": "#/$defs/trigger"}, "description": "Cleared-room event triggers (Event/RoomTriggers.cpp)."},
+    "entry_script": {"$ref": "#/$defs/script_or_null", "description": "The room entry event script."},
+    "door_scripts": {"type": "array", "items": {"$ref": "#/$defs/script_or_null"}, "description": "Door event scripts by selector; null for an empty selector (the legacy encoder treats entry 0 as empty)."},
+    "placements": {"type": "array", "items": {"oneOf": [{"$ref": "#/$defs/enemy"}, {"$ref": "#/$defs/object"}]}, "description": "Enemy and object placements (Field::DecodeRoomPlacements)."},
+    "loot": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/loot"}], "description": "Room battle loot (Items::BattleLoot); null when the room has none."}
+  },
+  "$defs": {
+    "id": {"type": "string", "pattern": "^[a-z0-9._-]+$"},
+    "hex": {"type": "string", "pattern": "^([0-9a-f]{2})*$", "description": "Lowercase hex byte pairs."},
+    "word": {"type": "integer", "minimum": 0, "maximum": 4294967295},
+    "signed": {"type": "integer", "minimum": -2147483648, "maximum": 2147483647},
+    "byte": {"type": "integer", "minimum": 0, "maximum": 255},
+    "flag_id": {"$ref": "#/$defs/word", "description": "A legacy game flag number (no flag catalog yet)."},
+    "room_ref": {
+      "description": "A \"zone-room\" domain id, or the legacy zone and room slot.",
+      "oneOf": [
+        {"$ref": "#/$defs/id"},
+        {"type": "object", "additionalProperties": false, "required": ["zone", "slot"],
+         "properties": {"zone": {"type": "integer", "minimum": 0, "maximum": 65535}, "slot": {"type": "integer", "minimum": -1, "maximum": 65535}}}
+      ]
+    },
+    "item_ref": {"oneOf": [{"$ref": "#/$defs/id"}, {"$ref": "#/$defs/word"}], "description": "An \"item\" domain id (items.csv legacy_id) or the legacy item number."},
+    "loot_item": {"oneOf": [{"$ref": "#/$defs/id"}, {"$ref": "#/$defs/signed"}], "description": "An \"item\" domain id or the raw item value of a loot record."},
+    "material": {"enum": ["none", "wood", "leather", "bronze", "iron", "hagane", "silver", "damascus"], "description": "Item material (Content/GameplayDomains.hpp kMaterials)."},
+    "loot_material": {"oneOf": [{"$ref": "#/$defs/material"}, {"$ref": "#/$defs/signed"}], "description": "A material name, or the raw value when it names none."},
+    "tile": {"type": "object", "additionalProperties": false, "required": ["x", "z"], "properties": {"x": {"$ref": "#/$defs/word"}, "z": {"$ref": "#/$defs/word"}}},
+    "layered_tile": {"type": "object", "additionalProperties": false, "required": ["x", "z", "layer"], "properties": {"x": {"$ref": "#/$defs/word"}, "z": {"$ref": "#/$defs/word"}, "layer": {"$ref": "#/$defs/word", "description": "Floor layer."}}},
+    "door": {
+      "type": "object", "additionalProperties": false,
+      "required": ["tile", "target", "gate", "entry", "minimap_door"],
+      "properties": {
+        "tile": {"$ref": "#/$defs/layered_tile", "description": "The door tile in this room (legacy: 5-bit x and z, 3-bit layer)."},
+        "target": {"$ref": "#/$defs/room_ref", "description": "The room the door leads to."},
+        "gate": {"oneOf": [{"type": "null"}, {"type": "object", "additionalProperties": false, "required": ["flag", "at_least"], "properties": {"flag": {"$ref": "#/$defs/flag_id"}, "at_least": {"$ref": "#/$defs/word", "description": "The door opens when the flag holds at least this value."}}}], "description": "The flag gate; null for an ungated door."},
+        "entry": {
+          "type": "object", "additionalProperties": false,
+          "required": ["tile", "surface", "facing_quadrant", "step", "walks_in"],
+          "description": "Where and how the player enters the target room.",
+          "properties": {
+            "tile": {"$ref": "#/$defs/tile"},
+            "surface": {"$ref": "#/$defs/word"},
+            "facing_quadrant": {"$ref": "#/$defs/word", "description": "Facing in quarter turns."},
+            "step": {"type": "boolean"},
+            "walks_in": {"type": "boolean"}
+          }
+        },
+        "minimap_door": {"$ref": "#/$defs/word", "description": "The minimap door this door marks."}
+      }
+    },
+    "color": {"type": "string", "pattern": "^#[0-9a-f]{6}$"},
+    "drift": {
+      "type": "object", "additionalProperties": false, "required": ["base", "limit", "interval"],
+      "properties": {"base": {"$ref": "#/$defs/signed"}, "limit": {"$ref": "#/$defs/signed"}, "interval": {"type": "integer", "minimum": 0, "maximum": 3, "description": "Update interval code 0 to 3."}}
+    },
+    "point": {"type": "array", "items": {"$ref": "#/$defs/signed"}, "minItems": 2, "maxItems": 2, "description": "[x, z]."},
+    "environment": {
+      "type": "object", "additionalProperties": false,
+      "required": ["sky", "freeze_effect", "workshop", "trap_level", "weather", "area_map_scene", "fall_to", "flight_ceiling"],
+      "properties": {
+        "sky": {
+          "type": "object", "additionalProperties": false,
+          "required": ["zenith", "upper", "middle", "lower", "horizon", "rotation"],
+          "description": "Sky gradient bands, top to bottom, and the sky rotation angles.",
+          "properties": {
+            "zenith": {"$ref": "#/$defs/color"}, "upper": {"$ref": "#/$defs/color"}, "middle": {"$ref": "#/$defs/color"},
+            "lower": {"$ref": "#/$defs/color"}, "horizon": {"$ref": "#/$defs/color"},
+            "rotation": {"type": "array", "items": {"$ref": "#/$defs/signed"}, "minItems": 3, "maxItems": 3}
+          }
+        },
+        "freeze_effect": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/word"}], "description": "The freeze effect id; null for none (legacy -1)."},
+        "workshop": {"type": "integer", "minimum": 0, "maximum": 6, "description": "Workshop kind 0 to 6; 0 is no workshop."},
+        "trap_level": {"$ref": "#/$defs/word"},
+        "weather": {
+          "type": "object", "additionalProperties": false,
+          "required": ["kind", "area", "intensity", "wind_direction", "wind_strength"],
+          "properties": {
+            "kind": {"enum": ["none", "rain", "snow", "screen", "embers"]},
+            "area": {"type": "object", "additionalProperties": false, "required": ["origin", "end"], "properties": {"origin": {"$ref": "#/$defs/point"}, "end": {"$ref": "#/$defs/point"}}},
+            "intensity": {"$ref": "#/$defs/drift"},
+            "wind_direction": {"$ref": "#/$defs/drift"},
+            "wind_strength": {"$ref": "#/$defs/drift"}
+          }
+        },
+        "area_map_scene": {"$ref": "#/$defs/signed", "description": "The area map scene number (scene ids belong to #201)."},
+        "fall_to": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/room_ref"}], "description": "The room a fall lands in; null for none."},
+        "flight_ceiling": {"$ref": "#/$defs/signed"}
+      }
+    },
+    "index_tuple": {"type": "array", "items": {"$ref": "#/$defs/word"}},
+    "minimap_room": {
+      "type": "object", "additionalProperties": false,
+      "required": ["room", "vertices", "triangles", "quads", "bright_lines", "dim_lines", "doors"],
+      "description": "One room of the minimap scene. Every index names one of the room's vertices (checked by the native reader).",
+      "properties": {
+        "room": {"$ref": "#/$defs/room_ref"},
+        "vertices": {"type": "array", "items": {"type": "array", "items": {"$ref": "#/$defs/signed"}, "minItems": 3, "maxItems": 3}, "description": "[x, y, z] vertices."},
+        "triangles": {"type": "array", "items": {"$ref": "#/$defs/index_tuple", "minItems": 3, "maxItems": 3}},
+        "quads": {"type": "array", "items": {"$ref": "#/$defs/index_tuple", "minItems": 4, "maxItems": 4}},
+        "bright_lines": {"type": "array", "items": {"$ref": "#/$defs/index_tuple", "minItems": 2, "maxItems": 2}},
+        "dim_lines": {"type": "array", "items": {"$ref": "#/$defs/index_tuple", "minItems": 2, "maxItems": 2}},
+        "doors": {
+          "type": "array",
+          "items": {
+            "type": "object", "additionalProperties": false, "required": ["vertex", "links_to", "state", "gate"],
+            "properties": {
+              "vertex": {"$ref": "#/$defs/word"},
+              "links_to": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/word"}], "description": "The linked minimap room; null for none."},
+              "state": {"type": "array", "uniqueItems": true, "items": {"enum": ["hidden-1", "hidden-2", "special", "hidden-8", "entered"]}},
+              "gate": {"$ref": "#/$defs/word"}
+            }
+          }
+        }
+      }
+    },
+    "background": {
+      "type": "object", "additionalProperties": false, "required": ["far_lba", "far_bytes"],
+      "properties": {"far_lba": {"$ref": "#/$defs/word", "description": "Disc sector of the FAR file."}, "far_bytes": {"$ref": "#/$defs/word"}}
+    },
+    "container": {
+      "type": "object", "additionalProperties": false,
+      "required": ["tile", "facing", "lid_rotation", "lock", "required_item", "contents"],
+      "properties": {
+        "tile": {"type": "object", "additionalProperties": false, "required": ["x", "z", "layer"], "properties": {"x": {"$ref": "#/$defs/signed"}, "z": {"$ref": "#/$defs/signed"}, "layer": {"$ref": "#/$defs/signed"}}},
+        "facing": {"$ref": "#/$defs/signed"},
+        "lid_rotation": {"$ref": "#/$defs/word"},
+        "lock": {"enum": ["none", "key", "breakable", "sigil"]},
+        "required_item": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/item_ref"}], "description": "The key or sigil; key and sigil locks, and only they, name one."},
+        "contents": {
+          "type": "object", "additionalProperties": false, "required": ["kind", "flag"],
+          "description": "Loot chests take opened flags below 0x40, storage locations 0x40 and up.",
+          "properties": {"kind": {"enum": ["loot", "storage"]}, "flag": {"$ref": "#/$defs/word"}},
+          "oneOf": [
+            {"properties": {"kind": {"const": "loot"}, "flag": {"maximum": 63}}},
+            {"properties": {"kind": {"const": "storage"}, "flag": {"minimum": 64}}}
+          ]
+        }
+      },
+      "if": {"properties": {"lock": {"enum": ["key", "sigil"]}}},
+      "then": {"properties": {"required_item": {"not": {"type": "null"}}}},
+      "else": {"properties": {"required_item": {"type": "null"}}}
+    },
+    "sound_effect": {
+      "type": "object", "additionalProperties": false, "required": ["sample_bank", "entries", "programs"],
+      "properties": {
+        "sample_bank": {"$ref": "#/$defs/word", "description": "Legacy sample bank number (no audio id catalog yet)."},
+        "entries": {"$ref": "#/$defs/word"},
+        "programs": {"$ref": "#/$defs/hex", "description": "The sound programs, kept as bytes."}
+      }
+    },
+    "condition": {
+      "type": "object", "additionalProperties": false, "required": ["condition", "not", "operands"],
+      "description": "One trigger condition (RoomTriggers.cpp conditions 1-16). Operands stay raw bytes until #202 names them.",
+      "properties": {
+        "condition": {"enum": ["player-tile", "player-rectangle", "flag-immediate", "actor-presence", "disposition-count", "actor-pair", "actor-hp", "context-tile", "player-state", "inventory-count", "gimmick-position", "gimmick-height", "actor-tile", "actor-rectangle", "flag-pair", "actor-retention"]},
+        "not": {"type": "boolean"},
+        "operands": {"type": "array", "items": {"$ref": "#/$defs/byte"}}
+      },
+      "allOf": [
+        {"if": {"properties": {"condition": {"const": "player-state"}}}, "then": {"properties": {"operands": {"maxItems": 0}}}},
+        {"if": {"properties": {"condition": {"enum": ["player-tile", "actor-presence", "context-tile", "actor-retention"]}}}, "then": {"properties": {"operands": {"minItems": 2, "maxItems": 2}}}},
+        {"if": {"properties": {"condition": {"enum": ["flag-immediate", "disposition-count", "flag-pair"]}}}, "then": {"properties": {"operands": {"minItems": 3, "maxItems": 3}}}},
+        {"if": {"properties": {"condition": {"enum": ["player-rectangle", "actor-pair", "actor-hp", "inventory-count", "gimmick-height", "actor-tile"]}}}, "then": {"properties": {"operands": {"minItems": 4, "maxItems": 4}}}},
+        {"if": {"properties": {"condition": {"const": "gimmick-position"}}}, "then": {"properties": {"operands": {"minItems": 5, "maxItems": 5}}}},
+        {"if": {"properties": {"condition": {"const": "actor-rectangle"}}}, "then": {"properties": {"operands": {"minItems": 6, "maxItems": 6}}}}
+      ]
+    },
+    "trigger": {
+      "type": "object", "additionalProperties": false, "required": ["on", "run", "when"],
+      "properties": {
+        "on": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"enum": ["room-entry", "player-tile", "interaction", "actor-state", "scene-timer", "field-frame"]}, "description": "The Event::RoomTriggerRequest checks that evaluate the trigger."},
+        "run": {
+          "oneOf": [
+            {"type": "object", "additionalProperties": false, "required": ["door_script"], "properties": {"door_script": {"$ref": "#/$defs/word", "description": "A non-empty entry of door_scripts."}}},
+            {"type": "object", "additionalProperties": false, "required": ["event"], "properties": {"event": {"$ref": "#/$defs/word", "description": "Legacy event file number (the event id scheme belongs to #202)."}}}
+          ]
+        },
+        "when": {"type": "array", "items": {"$ref": "#/$defs/condition"}, "description": "All conditions must hold."}
+      }
+    },
+    "script": {
+      "type": "object", "additionalProperties": false, "required": ["code", "dialog_strings", "frame_styles", "vibrations"],
+      "description": "An event script container. Its regions stay bytes until #202 provides the typed script form.",
+      "properties": {
+        "code": {"$ref": "#/$defs/hex", "description": "Script bytecode."},
+        "dialog_strings": {"$ref": "#/$defs/hex"},
+        "frame_styles": {"$ref": "#/$defs/hex"},
+        "vibrations": {"$ref": "#/$defs/hex"}
+      }
+    },
+    "script_or_null": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/script"}]},
+    "flag_test": {"enum": ["none", "equal", "at-most", "at-least"]},
+    "drop": {
+      "oneOf": [
+        {"type": "null"},
+        {"type": "object", "additionalProperties": false, "required": ["item", "count"], "properties": {"item": {"$ref": "#/$defs/item_ref"}, "count": {"$ref": "#/$defs/word"}}}
+      ]
+    },
+    "enemy": {
+      "type": "object", "additionalProperties": false,
+      "required": ["kind", "template", "slot", "tile", "surface", "facing_quadrant", "disposition", "retain_after_defeat", "variant", "combat_pose", "spawn_if", "ai", "drop", "second_drop", "random_drop"],
+      "properties": {
+        "kind": {"const": "enemy"},
+        "template": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/id"}, {"$ref": "#/$defs/word"}], "description": "An \"enemy\" domain template (enemy.map.zoneNNN.SS) or legacy number; null for an untemplated enemy."},
+        "slot": {"oneOf": [{"type": "null"}, {"type": "integer", "minimum": 2, "maximum": 9}], "description": "Actor slot 2 to 9; null for none."},
+        "tile": {"$ref": "#/$defs/tile"},
+        "surface": {"$ref": "#/$defs/word"},
+        "facing_quadrant": {"$ref": "#/$defs/word"},
+        "disposition": {"enum": ["peaceful", "neutral", "hostile"]},
+        "retain_after_defeat": {"type": "boolean"},
+        "variant": {"$ref": "#/$defs/word"},
+        "combat_pose": {"$ref": "#/$defs/word"},
+        "spawn_if": {
+          "type": "object", "additionalProperties": false, "required": ["flag_0x82", "stat", "scene"],
+          "properties": {
+            "flag_0x82": {"type": "object", "additionalProperties": false, "required": ["test", "value"], "properties": {"test": {"$ref": "#/$defs/flag_test"}, "value": {"$ref": "#/$defs/word"}}},
+            "stat": {"type": "object", "additionalProperties": false, "required": ["test", "value", "flag"], "properties": {"test": {"enum": ["none", "hp-at-most", "hp-at-least", "flag-equal", "flag-at-most", "flag-at-least"]}, "value": {"$ref": "#/$defs/word"}, "flag": {"$ref": "#/$defs/flag_id"}}},
+            "scene": {"enum": ["none", "flag-1-clear", "flag-1-set", "flag-2-set"]}
+          }
+        },
+        "ai": {
+          "type": "object", "additionalProperties": false,
+          "required": ["group", "decision", "linked_group", "patrol_row", "wander", "saved_flags", "special_mode", "allow_fallback", "patrol_rate"],
+          "properties": {
+            "group": {"$ref": "#/$defs/word"},
+            "decision": {"type": "integer", "minimum": 0, "maximum": 8},
+            "linked_group": {"$ref": "#/$defs/word"},
+            "patrol_row": {"$ref": "#/$defs/word"},
+            "wander": {"type": "object", "additionalProperties": false, "required": ["radius", "x", "z"], "properties": {"radius": {"$ref": "#/$defs/word"}, "x": {"$ref": "#/$defs/word"}, "z": {"$ref": "#/$defs/word"}}},
+            "saved_flags": {"$ref": "#/$defs/word"},
+            "special_mode": {"type": "boolean"},
+            "allow_fallback": {"type": "boolean"},
+            "patrol_rate": {"type": "boolean"}
+          }
+        },
+        "drop": {"$ref": "#/$defs/drop"},
+        "second_drop": {"$ref": "#/$defs/drop"},
+        "random_drop": {
+          "oneOf": [
+            {"type": "null"},
+            {"type": "object", "additionalProperties": false, "required": ["item", "rate"], "properties": {"item": {"$ref": "#/$defs/item_ref"}, "rate": {"$ref": "#/$defs/word"}}}
+          ]
+        }
+      }
+    },
+    "object": {
+      "type": "object", "additionalProperties": false,
+      "required": ["kind", "model", "material", "visible_if", "slot", "tile", "surface", "facing_quadrant"],
+      "properties": {
+        "kind": {"const": "object"},
+        "model": {"$ref": "#/$defs/word"},
+        "material": {"$ref": "#/$defs/material"},
+        "visible_if": {"type": "object", "additionalProperties": false, "required": ["flag", "min", "max"], "properties": {"flag": {"$ref": "#/$defs/flag_id"}, "min": {"$ref": "#/$defs/word"}, "max": {"$ref": "#/$defs/word"}}},
+        "slot": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/word"}]},
+        "tile": {"$ref": "#/$defs/tile"},
+        "surface": {"$ref": "#/$defs/word"},
+        "facing_quadrant": {"$ref": "#/$defs/word"}
+      }
+    },
+    "values4": {"type": "array", "items": {"$ref": "#/$defs/signed"}, "minItems": 4, "maxItems": 4},
+    "values8": {"type": "array", "items": {"$ref": "#/$defs/signed"}, "minItems": 8, "maxItems": 8},
+    "blade_fields": {
+      "type": "object",
+      "required": ["item", "sub_id", "weapon_model", "category", "max_dp", "max_pp", "dp", "pp", "strength", "intelligence", "agility", "cost", "damage_type", "cost_type", "recovery_delay", "range", "range_y", "range_z", "attack_shape", "attack_angle", "classes", "affinities", "material", "assembled_weapon", "index"],
+      "properties": {
+        "item": {"$ref": "#/$defs/loot_item"}, "sub_id": {"$ref": "#/$defs/signed"}, "weapon_model": {"$ref": "#/$defs/signed"}, "category": {"$ref": "#/$defs/signed"},
+        "max_dp": {"$ref": "#/$defs/signed"}, "max_pp": {"$ref": "#/$defs/signed"}, "dp": {"$ref": "#/$defs/signed"}, "pp": {"$ref": "#/$defs/signed"},
+        "strength": {"$ref": "#/$defs/signed"}, "intelligence": {"$ref": "#/$defs/signed"}, "agility": {"$ref": "#/$defs/signed"},
+        "cost": {"$ref": "#/$defs/signed"}, "damage_type": {"$ref": "#/$defs/signed"}, "cost_type": {"$ref": "#/$defs/signed"}, "recovery_delay": {"$ref": "#/$defs/signed"},
+        "range": {"$ref": "#/$defs/signed"}, "range_y": {"$ref": "#/$defs/signed"}, "range_z": {"$ref": "#/$defs/signed"},
+        "attack_shape": {"$ref": "#/$defs/signed"}, "attack_angle": {"$ref": "#/$defs/signed"},
+        "classes": {"$ref": "#/$defs/values8"}, "affinities": {"$ref": "#/$defs/values8"},
+        "material": {"$ref": "#/$defs/loot_material"}, "assembled_weapon": {"$ref": "#/$defs/signed"}, "index": {"$ref": "#/$defs/signed"}
+      }
+    },
+    "grip_fields": {
+      "type": "object",
+      "required": ["item", "sub_id", "category", "gem_slots", "strength", "intelligence", "agility", "types", "assembled_weapon", "index"],
+      "properties": {
+        "item": {"$ref": "#/$defs/loot_item"}, "sub_id": {"$ref": "#/$defs/signed"}, "category": {"$ref": "#/$defs/signed"}, "gem_slots": {"$ref": "#/$defs/signed"},
+        "strength": {"$ref": "#/$defs/signed"}, "intelligence": {"$ref": "#/$defs/signed"}, "agility": {"$ref": "#/$defs/signed"},
+        "types": {"$ref": "#/$defs/values4"}, "assembled_weapon": {"$ref": "#/$defs/signed"}, "index": {"$ref": "#/$defs/signed"}
+      }
+    },
+    "gem_fields": {
+      "type": "object",
+      "required": ["item", "sub_id", "gem_effects", "strength", "intelligence", "agility", "classes", "affinities", "set_item", "index"],
+      "properties": {
+        "item": {"$ref": "#/$defs/loot_item"}, "sub_id": {"$ref": "#/$defs/signed"}, "gem_effects": {"$ref": "#/$defs/signed"},
+        "strength": {"$ref": "#/$defs/signed"}, "intelligence": {"$ref": "#/$defs/signed"}, "agility": {"$ref": "#/$defs/signed"},
+        "classes": {"$ref": "#/$defs/values8"}, "affinities": {"$ref": "#/$defs/values8"}, "set_item": {"$ref": "#/$defs/signed"}, "index": {"$ref": "#/$defs/signed"}
+      }
+    },
+    "armor_fields": {
+      "type": "object",
+      "required": ["item", "sub_id", "weapon_model", "category", "max_dp", "max_pp", "dp", "pp", "gem_slots", "strength", "intelligence", "agility", "types", "classes", "affinities", "material", "limb", "index"],
+      "properties": {
+        "item": {"$ref": "#/$defs/loot_item"}, "sub_id": {"$ref": "#/$defs/signed"}, "weapon_model": {"$ref": "#/$defs/signed"}, "category": {"$ref": "#/$defs/signed"},
+        "max_dp": {"$ref": "#/$defs/signed"}, "max_pp": {"$ref": "#/$defs/signed"}, "dp": {"$ref": "#/$defs/signed"}, "pp": {"$ref": "#/$defs/signed"}, "gem_slots": {"$ref": "#/$defs/signed"},
+        "strength": {"$ref": "#/$defs/signed"}, "intelligence": {"$ref": "#/$defs/signed"}, "agility": {"$ref": "#/$defs/signed"},
+        "types": {"$ref": "#/$defs/values4"}, "classes": {"$ref": "#/$defs/values8"}, "affinities": {"$ref": "#/$defs/values8"},
+        "material": {"$ref": "#/$defs/loot_material"}, "limb": {"$ref": "#/$defs/signed"}, "index": {"$ref": "#/$defs/signed"}
+      }
+    },
+    "difficulty": {"type": "object", "required": ["difficulty_flags"], "properties": {"difficulty_flags": {"$ref": "#/$defs/word", "description": "The difficulties the slot drops in."}}},
+    "gems": {"type": "array", "items": {"oneOf": [{"type": "null"}, {"allOf": [{"$ref": "#/$defs/gem_fields"}], "unevaluatedProperties": false}]}, "description": "Socketed gems; null for an empty socket."},
+    "blade_part": {"oneOf": [{"type": "null"}, {"allOf": [{"$ref": "#/$defs/difficulty"}, {"$ref": "#/$defs/blade_fields"}], "unevaluatedProperties": false}]},
+    "grip_part": {"oneOf": [{"type": "null"}, {"allOf": [{"$ref": "#/$defs/difficulty"}, {"$ref": "#/$defs/grip_fields"}], "unevaluatedProperties": false}]},
+    "gem_part": {"oneOf": [{"type": "null"}, {"allOf": [{"$ref": "#/$defs/difficulty"}, {"$ref": "#/$defs/gem_fields"}], "unevaluatedProperties": false}]},
+    "armor_part": {"oneOf": [{"type": "null"}, {"allOf": [{"$ref": "#/$defs/difficulty"}, {"$ref": "#/$defs/armor_fields"}], "unevaluatedProperties": false}]},
+    "loot": {
+      "type": "object", "additionalProperties": false,
+      "required": ["weapon", "blade", "grip", "shield", "armor", "accessory", "gem", "items"],
+      "description": "Loot by slot; null for an empty slot (legacy flags 0).",
+      "properties": {
+        "weapon": {
+          "oneOf": [
+            {"type": "null"},
+            {"type": "object", "additionalProperties": false, "required": ["difficulty_flags", "blade", "grip", "gems", "name"],
+             "properties": {
+               "difficulty_flags": {"$ref": "#/$defs/word"},
+               "blade": {"allOf": [{"$ref": "#/$defs/blade_fields"}], "unevaluatedProperties": false},
+               "grip": {"allOf": [{"$ref": "#/$defs/grip_fields"}], "unevaluatedProperties": false},
+               "gems": {"$ref": "#/$defs/gems"},
+               "name": {"$ref": "#/$defs/hex", "description": "The weapon name in game text encoding (the legacy encoder takes 24 bytes)."}}}
+          ]
+        },
+        "blade": {"$ref": "#/$defs/blade_part"},
+        "grip": {"$ref": "#/$defs/grip_part"},
+        "shield": {"oneOf": [{"type": "null"}, {"allOf": [{"$ref": "#/$defs/difficulty"}, {"$ref": "#/$defs/armor_fields"}], "required": ["gems"], "properties": {"gems": {"$ref": "#/$defs/gems"}}, "unevaluatedProperties": false}]},
+        "armor": {"type": "array", "items": {"$ref": "#/$defs/armor_part"}, "description": "Armor slots."},
+        "accessory": {"$ref": "#/$defs/armor_part"},
+        "gem": {"$ref": "#/$defs/gem_part"},
+        "items": {
+          "type": "array", "description": "Item slots; null for an empty slot.",
+          "items": {"oneOf": [{"type": "null"}, {"type": "object", "additionalProperties": false, "required": ["item", "difficulty_flags", "count"], "properties": {"item": {"$ref": "#/$defs/item_ref"}, "difficulty_flags": {"$ref": "#/$defs/word"}, "count": {"$ref": "#/$defs/word"}}}]}
+        }
+      }
+    }
+  }
+}

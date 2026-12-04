@@ -407,6 +407,8 @@
     <ClCompile Include="src\RoomDrawTests.cpp" />
     <ClCompile Include="src\RoomEffectsRecordTests.cpp" />
     <ClCompile Include="src\RoomEffectsTests.cpp" />
+    <ClCompile Include="src\RoomGameplayExtractTests.cpp" />
+    <ClCompile Include="src\RoomGameplayReaderTests.cpp" />
     <ClCompile Include="src\RoomGameplayRecordTests.cpp" />
     <ClCompile Include="src\RoomGeometryLayoutTests.cpp" />
     <ClCompile Include="src\RoomGeometryRecordTests.cpp" />

@@ -1,0 +1,118 @@
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+#include <expected>
+#include <optional>
+#include <span>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "Content/RoomGameplay.hpp"
+
+// The section codecs behind RoomGameplay.hpp. Each Decode* is strict about
+// the values the runtime reads and ignores the bytes it does not; each
+// Encode* writes the canonical encoding (unread bytes zero, unless the corpus
+// convention says otherwise) and refuses values the MPD fields cannot hold.
+namespace VS::Content::room_gameplay {
+
+using Bytes = std::vector<std::byte>;
+using ByteSpan = std::span<const std::byte>;
+
+// Nothing when `minimum` <= value <= `maximum`; otherwise an error naming
+// `where` and `field`.
+[[nodiscard]] std::expected<void, std::string> CheckFits(
+    std::string_view where, std::string_view field, std::int64_t value,
+    std::int64_t minimum, std::int64_t maximum);
+
+// The `width`-bit field at bit `shift` of `word`.
+[[nodiscard]] constexpr std::uint32_t Field(std::uint32_t word, unsigned shift,
+                                            unsigned width) {
+  return (word >> shift) & ((1u << width) - 1u);
+}
+
+// The lowercase hex text of `bytes`, and back.
+[[nodiscard]] std::string HexOf(std::span<const std::byte> bytes);
+[[nodiscard]] std::optional<std::vector<std::byte>> BytesOfHex(
+    std::string_view text);
+
+// Room sections.
+[[nodiscard]] std::expected<std::vector<RoomDoor>, std::string> DecodeDoors(
+    ByteSpan section);
+[[nodiscard]] std::expected<Bytes, std::string> EncodeDoors(
+    std::span<const RoomDoor> doors);
+[[nodiscard]] std::expected<std::optional<RoomEnvironment>, std::string>
+DecodeEnvironment(ByteSpan section);
+[[nodiscard]] std::expected<Bytes, std::string> EncodeEnvironment(
+    const std::optional<RoomEnvironment>& environment);
+[[nodiscard]] std::expected<std::vector<RoomMinimapRoom>, std::string>
+DecodeMinimap(ByteSpan section);
+[[nodiscard]] std::expected<Bytes, std::string> EncodeMinimap(
+    std::span<const RoomMinimapRoom> rooms);
+[[nodiscard]] std::expected<std::optional<RoomTiledBackground>, std::string>
+DecodeTiledBackground(ByteSpan section);
+[[nodiscard]] Bytes EncodeTiledBackground(
+    const std::optional<RoomTiledBackground>& background);
+[[nodiscard]] std::expected<std::vector<RoomContainer>, std::string>
+DecodeContainers(ByteSpan section);
+[[nodiscard]] std::expected<Bytes, std::string> EncodeContainers(
+    std::span<const RoomContainer> containers);
+[[nodiscard]] std::expected<std::vector<RoomSoundEffect>, std::string>
+DecodeSoundEffects(ByteSpan section);
+[[nodiscard]] std::expected<Bytes, std::string> EncodeSoundEffects(
+    std::span<const RoomSoundEffect> effects);
+
+// File-level sections.
+[[nodiscard]] std::expected<std::vector<RoomTrigger>, std::string>
+DecodeTriggers(ByteSpan section);
+[[nodiscard]] std::expected<Bytes, std::string> EncodeTriggers(
+    std::span<const RoomTrigger> triggers);
+[[nodiscard]] std::expected<std::optional<RoomEventScript>, std::string>
+DecodeEntryScript(ByteSpan section);
+[[nodiscard]] std::expected<Bytes, std::string> EncodeEntryScript(
+    const std::optional<RoomEventScript>& script);
+[[nodiscard]] std::expected<std::vector<std::optional<RoomEventScript>>,
+                            std::string>
+DecodeDoorScripts(ByteSpan section);
+[[nodiscard]] std::expected<Bytes, std::string> EncodeDoorScripts(
+    std::span<const std::optional<RoomEventScript>> scripts);
+[[nodiscard]] std::expected<std::vector<RoomPlacement>, std::string>
+DecodePlacements(ByteSpan section);
+[[nodiscard]] std::expected<Bytes, std::string> EncodePlacements(
+    std::span<const RoomPlacement> placements);
+[[nodiscard]] std::expected<std::optional<RoomLoot>, std::string> DecodeLoot(
+    ByteSpan section);
+[[nodiscard]] std::expected<Bytes, std::string> EncodeLoot(
+    const std::optional<RoomLoot>& loot);
+
+// The script regions an event script header at `script` names, for
+// `where` ("entry_script", "door_scripts entry 2").
+[[nodiscard]] std::expected<RoomEventScript, std::string> DecodeEventScript(
+    ByteSpan script, std::string_view where);
+[[nodiscard]] std::expected<Bytes, std::string> EncodeEventScript(
+    const RoomEventScript& script, std::string_view where);
+
+// The operand bytes each trigger condition type takes (RoomTriggers.cpp
+// kConditionBytes less the type byte); 0 for an unknown type.
+[[nodiscard]] std::size_t TriggerOperandBytes(std::uint32_t type);
+
+// Loot record fields, shared by the codec and the JSON form.
+enum class LootFieldRole : std::uint8_t { kNumber, kItem, kMaterial };
+template <typename Record>
+struct LootField {
+  std::string_view name;
+  std::size_t offset;
+  std::size_t bytes;  // 1 or 2
+  bool is_signed;
+  unsigned shift;
+  unsigned width;  // bits
+  LootFieldRole role;
+  std::span<std::int32_t> (*values)(Record&);
+};
+[[nodiscard]] std::span<const LootField<RoomLootBlade>> BladeFields();
+[[nodiscard]] std::span<const LootField<RoomLootGrip>> GripFields();
+[[nodiscard]] std::span<const LootField<RoomLootGem>> GemFields();
+[[nodiscard]] std::span<const LootField<RoomLootArmor>> ArmorFields();
+
+}  // namespace VS::Content::room_gameplay
