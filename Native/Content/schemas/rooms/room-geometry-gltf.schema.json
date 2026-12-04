@@ -1,0 +1,332 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://vs-nativeport/schemas/rooms/room-geometry-gltf.schema.json",
+  "title": "vs.room-geometry-gltf",
+  "description": "The room geometry glTF 2.0 model, geometry.gltf (Content/RoomGeometry.hpp RoomGeometryFiles). glTF 2.0 itself governs the standard members; this schema checks the payload the game needs: asset.extras.vs, the room root node, one node per group with the group's values in extras.vs, the polygons each primitive draws and each material's zone image, palette slice and blend. Positions are raw PlayStation units under a root node turned 180 degrees about X, one vertex per polygon corner; COLOR_0 holds the raw colour bytes, where 128 is the game's 1.0. The native reader also checks what a schema cannot: whole-number positions within 2^24, texture coordinates inside the bound image, a group rotation that matches its angles, the zone images the ids name and the quad index pattern.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["asset", "scene", "scenes", "nodes"],
+  "properties": {
+    "asset": {
+      "type": "object",
+      "required": ["version", "extras"],
+      "properties": {
+        "version": { "const": "2.0" },
+        "generator": { "type": "string" },
+        "extras": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["vs"],
+          "properties": {
+            "vs": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["schema", "schema_version"],
+              "properties": {
+                "schema": { "const": "vs.room-geometry-gltf" },
+                "schema_version": { "const": 1 }
+              }
+            }
+          }
+        }
+      }
+    },
+    "extensionsUsed": {
+      "type": "array",
+      "items": { "const": "KHR_materials_unlit" }
+    },
+    "scene": { "const": 0 },
+    "scenes": { "type": "array", "minItems": 1, "maxItems": 1 },
+    "nodes": {
+      "type": "array",
+      "description": "The room node, then one node per group in group order.",
+      "minItems": 2,
+      "prefixItems": [{ "$ref": "#/$defs/room_node" }],
+      "items": { "$ref": "#/$defs/group_node" }
+    },
+    "meshes": { "type": "array", "items": { "$ref": "#/$defs/mesh" } },
+    "materials": { "type": "array", "items": { "$ref": "#/$defs/material" } },
+    "textures": { "type": "array" },
+    "samplers": { "type": "array" },
+    "images": { "type": "array" },
+    "accessors": { "type": "array" },
+    "bufferViews": { "type": "array" },
+    "buffers": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 1,
+      "items": {
+        "type": "object",
+        "required": ["uri", "byteLength"],
+        "properties": { "uri": { "const": "geometry.bin" } }
+      }
+    }
+  },
+  "$defs": {
+    "whole_triple": {
+      "type": "array",
+      "minItems": 3,
+      "maxItems": 3,
+      "items": { "type": "integer" }
+    },
+    "vs_extras": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["vs"],
+      "properties": { "vs": true }
+    },
+    "room_node": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["rotation", "children"],
+      "properties": {
+        "name": { "type": "string" },
+        "rotation": {
+          "const": [1.0, 0.0, 0.0, 0.0],
+          "description": "180 degrees about X: the game's Y points down."
+        },
+        "children": {
+          "type": "array",
+          "items": { "type": "integer", "minimum": 1 },
+          "description": "Every group node, 1 to N in order."
+        }
+      }
+    },
+    "group_node": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["translation", "extras"],
+      "properties": {
+        "name": { "type": "string" },
+        "translation": {
+          "$ref": "#/$defs/whole_triple",
+          "description": "The group origin, raw units. The room file holds -32768 to 32767."
+        },
+        "rotation": {
+          "type": "array",
+          "minItems": 4,
+          "maxItems": 4,
+          "items": { "type": "number" },
+          "description": "The quaternion extras.vs.angles give; present only when an angle is not zero. Edit the angles, not this."
+        },
+        "mesh": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "The group's polygons; absent for a group without any."
+        },
+        "extras": {
+          "$ref": "#/$defs/vs_extras",
+          "properties": { "vs": { "$ref": "#/$defs/group" } }
+        }
+      }
+    },
+    "group": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "group", "facing_mask", "depth_bias", "angles", "hidden",
+        "camera_facing", "full_precision", "disabled", "subdivision",
+        "third_person_only"
+      ],
+      "properties": {
+        "group": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "The group's index, which effect scripts, events, view triggers and moving platforms name it by; node n holds group n - 1."
+        },
+        "facing_mask": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 255,
+          "description": "The camera facing octants the group is drawn for outside first-person view; 255 is always drawn."
+        },
+        "depth_bias": {
+          "type": "integer",
+          "description": "Added to every polygon's projected depth; larger sorts further back. The room file holds -32768 to 32767."
+        },
+        "angles": {
+          "$ref": "#/$defs/whole_triple",
+          "description": "The group rotation x, y, z, 4096 = 360 degrees, applied as Ry * Rx * Rz."
+        },
+        "hidden": {
+          "type": "boolean",
+          "description": "Flag 0x100: not drawn and its view not updated until an effect shows it."
+        },
+        "camera_facing": {
+          "type": "boolean",
+          "description": "Flag 0x400: turned to face the camera (a billboard)."
+        },
+        "full_precision": {
+          "type": "boolean",
+          "description": "Flag 0x800: corner offsets from corner 0 are whole units (-128 to 127); otherwise eighths (multiples of 8, -1024 to 1016)."
+        },
+        "disabled": {
+          "type": "boolean",
+          "description": "Flag 0x1000: not drawn; view occlusion and effects set and clear it."
+        },
+        "subdivision": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 3,
+          "description": "Flags 0x2000-0x4000: first-person subdivision levels."
+        },
+        "third_person_only": {
+          "type": "boolean",
+          "description": "Flag 0x8000: not drawn in first-person view."
+        }
+      }
+    },
+    "mesh": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["primitives"],
+      "properties": {
+        "name": { "type": "string" },
+        "primitives": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "$ref": "#/$defs/primitive" }
+        }
+      }
+    },
+    "primitive": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["attributes", "indices", "material", "extras"],
+      "description": "The group's polygons that use one material. Each polygon is one triangle (corners 0, 2, 1) or two (0, 2, 1 and 1, 2, 3) over its own corner vertices.",
+      "properties": {
+        "attributes": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["POSITION", "TEXCOORD_0", "COLOR_0"],
+          "properties": {
+            "POSITION": { "type": "integer", "minimum": 0 },
+            "TEXCOORD_0": { "type": "integer", "minimum": 0 },
+            "COLOR_0": { "type": "integer", "minimum": 0 }
+          }
+        },
+        "indices": { "type": "integer", "minimum": 0 },
+        "material": { "type": "integer", "minimum": 0 },
+        "mode": { "const": 4 },
+        "extras": {
+          "$ref": "#/$defs/vs_extras",
+          "properties": {
+            "vs": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["polygons"],
+              "properties": {
+                "polygons": {
+                  "type": "array",
+                  "description": "The polygons in triangle order as [kind, index]: the index among the group's triangles or quads in record order (draw order between equal depths; texture effects name polygons by it).",
+                  "items": {
+                    "type": "array",
+                    "minItems": 2,
+                    "maxItems": 2,
+                    "prefixItems": [
+                      { "enum": ["triangle", "quad"] },
+                      { "type": "integer", "minimum": 0 }
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "material": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["alphaMode", "extras"],
+      "properties": {
+        "name": { "type": "string" },
+        "pbrMetallicRoughness": { "type": "object" },
+        "extensions": { "type": "object" },
+        "alphaMode": {
+          "enum": ["MASK", "BLEND"],
+          "description": "BLEND for semi-transparent polygons; MASK draws texels of colour 0 transparent."
+        },
+        "alphaCutoff": { "type": "number" },
+        "doubleSided": {
+          "type": "boolean",
+          "description": "Polygons the game never culls by winding."
+        },
+        "extras": {
+          "$ref": "#/$defs/vs_extras",
+          "properties": { "vs": { "$ref": "#/$defs/texture" } }
+        }
+      },
+      "if": {
+        "properties": { "alphaMode": { "const": "BLEND" } }
+      },
+      "then": {
+        "properties": {
+          "extras": {
+            "properties": {
+              "vs": {
+                "properties": {
+                  "blend": { "enum": ["average", "add", "subtract", "add_quarter"] }
+                }
+              }
+            }
+          }
+        }
+      },
+      "else": {
+        "properties": {
+          "extras": {
+            "properties": {
+              "vs": { "properties": { "blend": { "const": "opaque" } } }
+            }
+          }
+        }
+      }
+    },
+    "image_id": {
+      "type": "string",
+      "pattern": "^image\\.[a-z0-9_]+(\\.[a-z0-9_]+)*$"
+    },
+    "texture": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["image", "palette", "row", "first", "blend"],
+      "description": "What the material's polygons sample: a 4-bit zone texture page image through a 16-colour slice of a zone palette image.",
+      "properties": {
+        "image": {
+          "description": "The zone texture page image holding every texel the polygons sample (image.map.zoneNNN.NN); TEXCOORD_0 is relative to it. null when no zone texture holds them (MAP073's page 704 polygons), with page naming the texture page.",
+          "oneOf": [{ "$ref": "#/$defs/image_id" }, { "type": "null" }]
+        },
+        "page": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 15,
+          "description": "The texture page column (x = 64 x page) of a material without an image; TEXCOORD_0 then spans the whole 256 x 256 texel page."
+        },
+        "palette": {
+          "$ref": "#/$defs/image_id",
+          "description": "The zone palette image holding the 16 colours."
+        },
+        "row": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "The palette's row within the palette image."
+        },
+        "first": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "The palette's first colour within the image row; it must start a 16-colour palette in VRAM."
+        },
+        "blend": {
+          "enum": ["average", "add", "subtract", "add_quarter", "opaque"],
+          "description": "How semi-transparent texels blend (alphaMode BLEND), or opaque (alphaMode MASK)."
+        }
+      },
+      "if": {
+        "properties": { "image": { "type": "null" } }
+      },
+      "then": { "required": ["page"] },
+      "else": { "not": { "required": ["page"] } }
+    }
+  }
+}

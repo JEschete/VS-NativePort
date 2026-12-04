@@ -1,0 +1,503 @@
+{
+  "asset": {
+    "version": "2.0",
+    "generator": "VS.Content room-geometry 1",
+    "extras": {
+      "vs": {
+        "schema": "vs.room-geometry-gltf",
+        "schema_version": 1
+      }
+    }
+  },
+  "extensionsUsed": ["KHR_materials_unlit"],
+  "scene": 0,
+  "scenes": [
+    {
+      "nodes": [0]
+    }
+  ],
+  "nodes": [
+    {
+      "name": "room",
+      "rotation": [1.0, 0.0, 0.0, 0.0],
+      "children": [1, 2, 3]
+    },
+    {
+      "name": "group 0",
+      "translation": [100, -200, 300],
+      "rotation": [0.0, 0.7071067811865476, 0.0, 0.7071067811865476],
+      "mesh": 0,
+      "extras": {
+        "vs": {
+          "group": 0,
+          "facing_mask": 15,
+          "depth_bias": -5,
+          "angles": [0, 1024, 0],
+          "hidden": false,
+          "camera_facing": true,
+          "full_precision": false,
+          "disabled": false,
+          "subdivision": 2,
+          "third_person_only": false
+        }
+      }
+    },
+    {
+      "name": "group 1",
+      "translation": [-32768, 32767, 0],
+      "rotation": [0.07584093803597539, -0.15228984781031754, -0.010952151333335833, -0.9853608500203899],
+      "mesh": 1,
+      "extras": {
+        "vs": {
+          "group": 1,
+          "facing_mask": 255,
+          "depth_bias": 300,
+          "angles": [-100, 200, 4095],
+          "hidden": true,
+          "camera_facing": false,
+          "full_precision": true,
+          "disabled": true,
+          "subdivision": 0,
+          "third_person_only": true
+        }
+      }
+    },
+    {
+      "name": "group 2",
+      "translation": [1, 2, 3],
+      "extras": {
+        "vs": {
+          "group": 2,
+          "facing_mask": 255,
+          "depth_bias": 0,
+          "angles": [0, 0, 0],
+          "hidden": false,
+          "camera_facing": false,
+          "full_precision": false,
+          "disabled": false,
+          "subdivision": 0,
+          "third_person_only": false
+        }
+      }
+    }
+  ],
+  "meshes": [
+    {
+      "name": "group 0",
+      "primitives": [
+        {
+          "attributes": {
+            "POSITION": 0,
+            "TEXCOORD_0": 1,
+            "COLOR_0": 2
+          },
+          "indices": 3,
+          "material": 1,
+          "mode": 4,
+          "extras": {
+            "vs": {
+              "polygons": [
+                ["triangle", 0]
+              ]
+            }
+          }
+        },
+        {
+          "attributes": {
+            "POSITION": 4,
+            "TEXCOORD_0": 5,
+            "COLOR_0": 6
+          },
+          "indices": 7,
+          "material": 2,
+          "mode": 4,
+          "extras": {
+            "vs": {
+              "polygons": [
+                ["quad", 0]
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "group 1",
+      "primitives": [
+        {
+          "attributes": {
+            "POSITION": 8,
+            "TEXCOORD_0": 9,
+            "COLOR_0": 10
+          },
+          "indices": 11,
+          "material": 0,
+          "mode": 4,
+          "extras": {
+            "vs": {
+              "polygons": [
+                ["quad", 0]
+              ]
+            }
+          }
+        },
+        {
+          "attributes": {
+            "POSITION": 12,
+            "TEXCOORD_0": 13,
+            "COLOR_0": 14
+          },
+          "indices": 15,
+          "material": 3,
+          "mode": 4,
+          "extras": {
+            "vs": {
+              "polygons": [
+                ["triangle", 0]
+              ]
+            }
+          }
+        }
+      ]
+    }
+  ],
+  "materials": [
+    {
+      "pbrMetallicRoughness": {
+        "metallicFactor": 0.0,
+        "roughnessFactor": 1.0
+      },
+      "extensions": {
+        "KHR_materials_unlit": {}
+      },
+      "alphaMode": "MASK",
+      "doubleSided": false,
+      "extras": {
+        "vs": {
+          "image": null,
+          "page": 10,
+          "palette": "image.map.zone009.01",
+          "row": 1,
+          "first": 16,
+          "blend": "opaque"
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "metallicFactor": 0.0,
+        "roughnessFactor": 1.0,
+        "baseColorTexture": {
+          "index": 0
+        }
+      },
+      "extensions": {
+        "KHR_materials_unlit": {}
+      },
+      "alphaMode": "MASK",
+      "doubleSided": true,
+      "extras": {
+        "vs": {
+          "image": "image.map.zone009.00",
+          "palette": "image.map.zone009.01",
+          "row": 0,
+          "first": 0,
+          "blend": "opaque"
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "metallicFactor": 0.0,
+        "roughnessFactor": 1.0,
+        "baseColorTexture": {
+          "index": 1
+        }
+      },
+      "extensions": {
+        "KHR_materials_unlit": {}
+      },
+      "alphaMode": "BLEND",
+      "doubleSided": false,
+      "extras": {
+        "vs": {
+          "image": "image.map.zone009.00",
+          "palette": "image.map.zone009.01",
+          "row": 1,
+          "first": 16,
+          "blend": "add"
+        }
+      }
+    },
+    {
+      "pbrMetallicRoughness": {
+        "metallicFactor": 0.0,
+        "roughnessFactor": 1.0,
+        "baseColorTexture": {
+          "index": 2
+        }
+      },
+      "extensions": {
+        "KHR_materials_unlit": {}
+      },
+      "alphaMode": "MASK",
+      "doubleSided": false,
+      "extras": {
+        "vs": {
+          "image": "image.map.zone009.02",
+          "palette": "image.map.zone009.01",
+          "row": 0,
+          "first": 0,
+          "blend": "opaque"
+        }
+      }
+    }
+  ],
+  "textures": [
+    {
+      "sampler": 0,
+      "source": 0
+    },
+    {
+      "sampler": 0,
+      "source": 1
+    },
+    {
+      "sampler": 0,
+      "source": 2
+    }
+  ],
+  "samplers": [
+    {
+      "magFilter": 9728,
+      "minFilter": 9728,
+      "wrapS": 10497,
+      "wrapT": 10497
+    }
+  ],
+  "images": [
+    {
+      "uri": "../../images/map/zone009/00-3830.png"
+    },
+    {
+      "uri": "../../images/map/zone009/00-3871.png"
+    },
+    {
+      "uri": "../../images/map/zone009/02-3830.png"
+    }
+  ],
+  "accessors": [
+    {
+      "componentType": 5126,
+      "count": 3,
+      "type": "VEC3",
+      "min": [0.0, -64.0, 0.0],
+      "max": [64.0, 0.0, 8.0],
+      "bufferView": 0
+    },
+    {
+      "componentType": 5126,
+      "count": 3,
+      "type": "VEC2",
+      "bufferView": 1
+    },
+    {
+      "componentType": 5121,
+      "normalized": true,
+      "count": 3,
+      "type": "VEC4",
+      "bufferView": 2
+    },
+    {
+      "componentType": 5123,
+      "count": 3,
+      "type": "SCALAR",
+      "bufferView": 3
+    },
+    {
+      "componentType": 5126,
+      "count": 4,
+      "type": "VEC3",
+      "min": [-8.0, -1024.0, 16.0],
+      "max": [1008.0, 0.0, 24.0],
+      "bufferView": 4
+    },
+    {
+      "componentType": 5126,
+      "count": 4,
+      "type": "VEC2",
+      "bufferView": 5
+    },
+    {
+      "componentType": 5121,
+      "normalized": true,
+      "count": 4,
+      "type": "VEC4",
+      "bufferView": 6
+    },
+    {
+      "componentType": 5123,
+      "count": 6,
+      "type": "SCALAR",
+      "bufferView": 7
+    },
+    {
+      "componentType": 5126,
+      "count": 4,
+      "type": "VEC3",
+      "min": [-32768.0, 32640.0, 0.0],
+      "max": [-32641.0, 32767.0, 5.0],
+      "bufferView": 8
+    },
+    {
+      "componentType": 5126,
+      "count": 4,
+      "type": "VEC2",
+      "bufferView": 9
+    },
+    {
+      "componentType": 5121,
+      "normalized": true,
+      "count": 4,
+      "type": "VEC4",
+      "bufferView": 10
+    },
+    {
+      "componentType": 5123,
+      "count": 6,
+      "type": "SCALAR",
+      "bufferView": 11
+    },
+    {
+      "componentType": 5126,
+      "count": 3,
+      "type": "VEC3",
+      "min": [1000.0, -2128.0, 2873.0],
+      "max": [1127.0, -2000.0, 3000.0],
+      "bufferView": 12
+    },
+    {
+      "componentType": 5126,
+      "count": 3,
+      "type": "VEC2",
+      "bufferView": 13
+    },
+    {
+      "componentType": 5121,
+      "normalized": true,
+      "count": 3,
+      "type": "VEC4",
+      "bufferView": 14
+    },
+    {
+      "componentType": 5123,
+      "count": 3,
+      "type": "SCALAR",
+      "bufferView": 15
+    }
+  ],
+  "bufferViews": [
+    {
+      "buffer": 0,
+      "byteOffset": 0,
+      "byteLength": 36,
+      "target": 34962
+    },
+    {
+      "buffer": 0,
+      "byteOffset": 36,
+      "byteLength": 24,
+      "target": 34962
+    },
+    {
+      "buffer": 0,
+      "byteOffset": 60,
+      "byteLength": 12,
+      "target": 34962
+    },
+    {
+      "buffer": 0,
+      "byteOffset": 72,
+      "byteLength": 6,
+      "target": 34963
+    },
+    {
+      "buffer": 0,
+      "byteOffset": 80,
+      "byteLength": 48,
+      "target": 34962
+    },
+    {
+      "buffer": 0,
+      "byteOffset": 128,
+      "byteLength": 32,
+      "target": 34962
+    },
+    {
+      "buffer": 0,
+      "byteOffset": 160,
+      "byteLength": 16,
+      "target": 34962
+    },
+    {
+      "buffer": 0,
+      "byteOffset": 176,
+      "byteLength": 12,
+      "target": 34963
+    },
+    {
+      "buffer": 0,
+      "byteOffset": 188,
+      "byteLength": 48,
+      "target": 34962
+    },
+    {
+      "buffer": 0,
+      "byteOffset": 236,
+      "byteLength": 32,
+      "target": 34962
+    },
+    {
+      "buffer": 0,
+      "byteOffset": 268,
+      "byteLength": 16,
+      "target": 34962
+    },
+    {
+      "buffer": 0,
+      "byteOffset": 284,
+      "byteLength": 12,
+      "target": 34963
+    },
+    {
+      "buffer": 0,
+      "byteOffset": 296,
+      "byteLength": 36,
+      "target": 34962
+    },
+    {
+      "buffer": 0,
+      "byteOffset": 332,
+      "byteLength": 24,
+      "target": 34962
+    },
+    {
+      "buffer": 0,
+      "byteOffset": 356,
+      "byteLength": 12,
+      "target": 34962
+    },
+    {
+      "buffer": 0,
+      "byteOffset": 368,
+      "byteLength": 6,
+      "target": 34963
+    }
+  ],
+  "buffers": [
+    {
+      "uri": "geometry.bin",
+      "byteLength": 374
+    }
+  ]
+}

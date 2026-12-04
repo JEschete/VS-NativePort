@@ -1,0 +1,30 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://vs-nativeport/schemas/rooms/room-geometry-import.schema.json",
+  "title": "room geometry import",
+  "description": "The geometry member of the room import record (Content/RoomGeometry.hpp RoomGeometryImportJson): group bytes the game never reads, kept so the original room file rebuilds byte for byte. Editing them changes nothing in game.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["groups"],
+  "properties": {
+    "groups": {
+      "type": "array",
+      "description": "One entry per geometry group, in group order; the encoder refuses a list whose length is not the group count.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["flag_0200", "view_init"],
+        "properties": {
+          "flag_0200": {
+            "type": "boolean",
+            "description": "Group flag bit 0x200, which no game code reads."
+          },
+          "view_init": {
+            "enum": ["identity", "zero"],
+            "description": "What the group's view bytes (+32 to +63) held on the disc: the identity rotation with no translation, or zeros. The game rewrites them every frame before reading them."
+          }
+        }
+      }
+    }
+  }
+}
