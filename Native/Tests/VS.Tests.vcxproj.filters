@@ -1128,6 +1128,9 @@
     <ClCompile Include="src\RoomGameplayRecordTests.cpp">
       <Filter>src</Filter>
     </ClCompile>
+    <ClCompile Include="src\RoomGeometryLayoutTests.cpp">
+      <Filter>src</Filter>
+    </ClCompile>
     <ClCompile Include="src\RoomGeometryRecordTests.cpp">
       <Filter>src</Filter>
     </ClCompile>
@@ -1678,6 +1681,9 @@
       <Filter>include\TestSupport</Filter>
     </ClInclude>
     <ClInclude Include="include\TestSupport\ModelFixtures.hpp">
+      <Filter>include\TestSupport</Filter>
+    </ClInclude>
+    <ClInclude Include="include\TestSupport\MpdRooms.hpp">
       <Filter>include\TestSupport</Filter>
     </ClInclude>
     <ClInclude Include="include\TestSupport\ScratchDataRoot.hpp">

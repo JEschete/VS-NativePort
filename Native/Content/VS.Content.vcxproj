@@ -108,6 +108,7 @@
     <ClCompile Include="src\RoomGameplayJson.cpp" />
     <ClCompile Include="src\RoomGeometry.cpp" />
     <ClCompile Include="src\RoomGeometryGltf.cpp" />
+    <ClCompile Include="src\RoomGeometryLayout.cpp" />
     <ClCompile Include="src\RoomNavigation.cpp" />
     <ClCompile Include="src\RoomNavigationJson.cpp" />
     <ClCompile Include="src\RoomReferences.cpp" />
@@ -198,6 +199,7 @@
     <ClInclude Include="include\Content\RoomEffects.hpp" />
     <ClInclude Include="include\Content\RoomGameplay.hpp" />
     <ClInclude Include="include\Content\RoomGeometry.hpp" />
+    <ClInclude Include="include\Content\RoomGeometryLayout.hpp" />
     <ClInclude Include="include\Content\RoomNavigation.hpp" />
     <ClInclude Include="include\Content\RoomReferences.hpp" />
     <ClInclude Include="include\Content\SaveScreenAssets.hpp" />

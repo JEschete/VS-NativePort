@@ -192,6 +192,9 @@
     <ClCompile Include="src\RoomGeometryGltf.cpp">
       <Filter>src</Filter>
     </ClCompile>
+    <ClCompile Include="src\RoomGeometryLayout.cpp">
+      <Filter>src</Filter>
+    </ClCompile>
     <ClCompile Include="src\RoomNavigation.cpp">
       <Filter>src</Filter>
     </ClCompile>
@@ -439,6 +442,9 @@
       <Filter>include\Content</Filter>
     </ClInclude>
     <ClInclude Include="include\Content\RoomGeometry.hpp">
+      <Filter>include\Content</Filter>
+    </ClInclude>
+    <ClInclude Include="include\Content\RoomGeometryLayout.hpp">
       <Filter>include\Content</Filter>
     </ClInclude>
     <ClInclude Include="include\Content\RoomNavigation.hpp">

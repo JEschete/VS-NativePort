@@ -1,0 +1,55 @@
+#pragma once
+
+#include <algorithm>
+#include <cstddef>
+#include <filesystem>
+#include <optional>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include <catch2/catch_test_macros.hpp>
+
+#include "Content/MpdFile.hpp"
+#include "TestSupport/ModelFixtures.hpp"
+
+// The extracted MAP\MAP*.MPD room files, for the room record family tests
+// (MpdFileTests.cpp, Room*RecordTests.cpp, #198).
+namespace VS::test_support {
+
+struct ExtractedRoom {
+  std::string name;  // "MAP009"
+  std::vector<std::byte> bytes;
+  Content::MpdFile file;
+};
+
+// Native/data/disc/MAP, found from the working directory up.
+[[nodiscard]] inline std::optional<std::filesystem::path> ExtractedRoomFiles() {
+  const auto models = ExtractedModels();
+  if (!models) return std::nullopt;
+  return models->parent_path() / "MAP";
+}
+
+// Every extracted room file in name order, decoded; read once per run.
+// Empty without extracted data.
+[[nodiscard]] inline const std::vector<ExtractedRoom>& ExtractedRooms() {
+  static const std::vector<ExtractedRoom> rooms = [] {
+    std::vector<ExtractedRoom> read;
+    const auto directory = ExtractedRoomFiles();
+    if (!directory) return read;
+    for (const auto& entry : std::filesystem::directory_iterator(*directory)) {
+      if (entry.path().extension() != Content::kMpdExtension) continue;
+      ExtractedRoom room{.name = entry.path().stem().string(),
+                         .bytes = ReadModel(entry.path()),
+                         .file = {}};
+      CAPTURE(room.name);
+      room.file = Required(Content::DecodeMpdFile(room.bytes));
+      read.push_back(std::move(room));
+    }
+    std::ranges::sort(read, {}, &ExtractedRoom::name);
+    return read;
+  }();
+  return rooms;
+}
+
+}  // namespace VS::test_support

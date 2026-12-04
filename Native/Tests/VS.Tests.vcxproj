@@ -408,6 +408,7 @@
     <ClCompile Include="src\RoomEffectsRecordTests.cpp" />
     <ClCompile Include="src\RoomEffectsTests.cpp" />
     <ClCompile Include="src\RoomGameplayRecordTests.cpp" />
+    <ClCompile Include="src\RoomGeometryLayoutTests.cpp" />
     <ClCompile Include="src\RoomGeometryRecordTests.cpp" />
     <ClCompile Include="src\RoomLightingTests.cpp" />
     <ClCompile Include="src\RoomNavigationRecordTests.cpp" />
@@ -641,6 +642,7 @@
     <ClInclude Include="include\TestSupport\ItemCatalogRoot.hpp" />
     <ClInclude Include="include\TestSupport\LearningRoot.hpp" />
     <ClInclude Include="include\TestSupport\ModelFixtures.hpp" />
+    <ClInclude Include="include\TestSupport\MpdRooms.hpp" />
     <ClInclude Include="include\TestSupport\ScratchDataRoot.hpp" />
     <ClInclude Include="include\TestSupport\ScriptOpcodes.hpp" />
     <ClInclude Include="include\TestSupport\ScriptSources.hpp" />
