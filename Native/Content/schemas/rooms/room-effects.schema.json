@@ -1,0 +1,416 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://vs-nativeport/schemas/rooms/room-effects.schema.json",
+  "title": "vs.room effects",
+  "description": "The effects member of a room document (Content/RoomEffects.hpp): the room's floor and ceiling lighting (MPD room section 4), its texture effects (section 11) and its effect scripts (section 12). Polygons and groups are named by their place in the room's geometry, not by byte offset; the legacy encoder maps them back through the room's geometry layout. Bytes the records do not carry (lighting corner tags, unread texture-effect bytes, swing runtime words, rotation high halves) live in the room import document (room-effects-import.schema.json). The native reader also checks what a schema cannot: that a start-effect names a texture effect or script that exists, that a stop-script names a script that exists, that a jump's label exists and is not its own command, and, with the room's geometry, that each polygon and group exists.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["lighting", "texture_effects", "effect_scripts"],
+  "properties": {
+    "lighting": {
+      "description": "The room's lighting, or null for a room without a lighting section.",
+      "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/lighting" }]
+    },
+    "texture_effects": {
+      "type": "array",
+      "description": "The room's texture effects in slot order. A script's start-effect names one by its index here. The legacy section holds 64.",
+      "items": { "$ref": "#/$defs/texture_effect" }
+    },
+    "effect_scripts": {
+      "type": "array",
+      "description": "The room's effect scripts in slot order. A start-effect or stop-script names one by its index here. The legacy section holds 36.",
+      "items": { "$ref": "#/$defs/script" }
+    }
+  },
+  "$defs": {
+    "u8": { "type": "integer", "minimum": 0, "maximum": 255 },
+    "s8": { "type": "integer", "minimum": -128, "maximum": 127 },
+    "u16": { "type": "integer", "minimum": 0, "maximum": 65535 },
+    "s16": { "type": "integer", "minimum": -32768, "maximum": 32767 },
+    "u32": { "type": "integer", "minimum": 0, "maximum": 4294967295 },
+    "s32": { "type": "integer", "minimum": -2147483648, "maximum": 2147483647 },
+    "rgb": {
+      "type": "array",
+      "description": "A red, green, blue triple from 0 to 255.",
+      "items": { "$ref": "#/$defs/u8" },
+      "minItems": 3,
+      "maxItems": 3
+    },
+    "uv": {
+      "type": "array",
+      "description": "A texture coordinate pair [u, v].",
+      "items": { "$ref": "#/$defs/u8" },
+      "minItems": 2,
+      "maxItems": 2
+    },
+    "vector": {
+      "type": "array",
+      "description": "An [x, y, z] triple of signed halfwords.",
+      "items": { "$ref": "#/$defs/s16" },
+      "minItems": 3,
+      "maxItems": 3
+    },
+    "lighting": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["fallback", "floor", "ceiling"],
+      "properties": {
+        "fallback": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["rgb", "code"],
+          "description": "The colour an actor takes where no light triangle covers it.",
+          "properties": {
+            "rgb": { "$ref": "#/$defs/rgb" },
+            "code": {
+              "$ref": "#/$defs/u8",
+              "description": "The fallback word's top byte (0x30 in most rooms, 0x00 or 0x32 in the rest). The fallback passes it on as the tint's code byte; what reads it is not known, so it is kept as is."
+            }
+          }
+        },
+        "floor": {
+          "type": "array",
+          "description": "Light triangles on the floor plane; an actor over one takes its corner colours interpolated.",
+          "items": { "$ref": "#/$defs/light_triangle" }
+        },
+        "ceiling": {
+          "type": "array",
+          "description": "Light triangles on the ceiling plane (no room on the disc has one).",
+          "items": { "$ref": "#/$defs/light_triangle" }
+        }
+      }
+    },
+    "light_triangle": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["corners", "colors"],
+      "properties": {
+        "corners": {
+          "type": "array",
+          "description": "Three [x, z] corners in room units; the legacy encoder computes the record's bounds from them.",
+          "minItems": 3,
+          "maxItems": 3,
+          "items": {
+            "type": "array",
+            "items": { "$ref": "#/$defs/s16" },
+            "minItems": 2,
+            "maxItems": 2
+          }
+        },
+        "colors": {
+          "type": "array",
+          "description": "The colour at each corner.",
+          "minItems": 3,
+          "maxItems": 3,
+          "items": { "$ref": "#/$defs/rgb" }
+        }
+      }
+    },
+    "polygon": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "A polygon of the room's geometry: its group, and its index among the group's triangles or among its quads.",
+      "required": ["group"],
+      "oneOf": [{ "required": ["triangle"] }, { "required": ["quad"] }],
+      "properties": {
+        "group": { "$ref": "#/$defs/u32" },
+        "triangle": { "$ref": "#/$defs/u32" },
+        "quad": { "$ref": "#/$defs/u32" }
+      }
+    },
+    "corners": {
+      "type": "array",
+      "description": "The polygon's texture coordinates relative to the effect's frame or window, one per corner: three for a triangle, four for a quad.",
+      "minItems": 3,
+      "maxItems": 4,
+      "items": { "$ref": "#/$defs/uv" }
+    },
+    "corners_fit_the_polygon": {
+      "if": { "properties": { "polygon": { "required": ["triangle"] } } },
+      "then": { "properties": { "corners": { "maxItems": 3 } } },
+      "else": { "properties": { "corners": { "minItems": 4 } } }
+    },
+    "texture_effect": {
+      "type": "object",
+      "required": ["kind", "active"],
+      "properties": {
+        "kind": {
+          "enum": ["frames", "images", "scroll", "swing"],
+          "description": "frames (record kind 0) steps a polygon's texture through a grid of frames; images (kind 1) copies image cells or a band inside a sheet of the zone texture; scroll (kind 2) scrolls a polygon's texture window; swing (kind 6) swings a geometry group about an axis."
+        },
+        "active": {
+          "type": "boolean",
+          "description": "Whether the effect runs from room load; a script's start-effect starts an inactive one."
+        }
+      },
+      "oneOf": [
+        { "$ref": "#/$defs/frames" },
+        { "$ref": "#/$defs/images" },
+        { "$ref": "#/$defs/scroll" },
+        { "$ref": "#/$defs/swing" }
+      ]
+    },
+    "frames": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "active", "polygon", "base", "frame_size", "frames", "columns", "delay", "tick", "frame", "corners"],
+      "allOf": [{ "$ref": "#/$defs/corners_fit_the_polygon" }],
+      "properties": {
+        "kind": { "const": "frames" },
+        "active": { "type": "boolean" },
+        "polygon": { "$ref": "#/$defs/polygon" },
+        "base": { "$ref": "#/$defs/uv", "description": "The first frame's top-left texel." },
+        "frame_size": { "$ref": "#/$defs/uv", "description": "One frame's width and height in texels." },
+        "frames": { "$ref": "#/$defs/u8", "description": "How many frames the grid holds." },
+        "columns": { "type": "integer", "minimum": 1, "maximum": 255, "description": "Frames per grid row." },
+        "delay": { "$ref": "#/$defs/u8", "description": "Ticks per frame." },
+        "tick": { "$ref": "#/$defs/u8", "description": "The tick counter at room load." },
+        "frame": { "$ref": "#/$defs/u8", "description": "The frame at room load." },
+        "corners": { "$ref": "#/$defs/corners" }
+      }
+    },
+    "images": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "active", "sheet", "delay", "tick", "frame"],
+      "oneOf": [{ "required": ["cells"] }, { "required": ["band_step"] }],
+      "properties": {
+        "kind": { "const": "images" },
+        "active": { "type": "boolean" },
+        "sheet": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["x", "y", "w", "h"],
+          "description": "The image sheet in zone texture (TIM) coordinates, as the record keeps it. Cell 0 is the visible one; each update also writes a half-size copy.",
+          "properties": {
+            "x": { "$ref": "#/$defs/s16" },
+            "y": { "$ref": "#/$defs/s16" },
+            "w": { "$ref": "#/$defs/s16" },
+            "h": { "$ref": "#/$defs/s16" }
+          }
+        },
+        "cells": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["frames", "columns"],
+          "description": "A grid of cells in the sheet; each update copies the next of cells 1 to frames onto cell 0.",
+          "properties": {
+            "frames": { "$ref": "#/$defs/u8" },
+            "columns": { "type": "integer", "minimum": 1, "maximum": 255 }
+          }
+        },
+        "band_step": {
+          "description": "Instead of cells: a band that scrolls the sheet's right half by this signed step.",
+          "allOf": [{ "$ref": "#/$defs/s32" }, { "not": { "const": 0 } }]
+        },
+        "delay": { "$ref": "#/$defs/u8", "description": "Ticks per update." },
+        "tick": { "$ref": "#/$defs/u8", "description": "The tick counter at room load." },
+        "frame": { "$ref": "#/$defs/u8", "description": "The cell or band row at room load." }
+      }
+    },
+    "scroll": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "active", "polygon", "base", "extent", "position", "window", "step", "delay", "tick", "corners"],
+      "allOf": [{ "$ref": "#/$defs/corners_fit_the_polygon" }],
+      "properties": {
+        "kind": { "const": "scroll" },
+        "active": { "type": "boolean" },
+        "polygon": { "$ref": "#/$defs/polygon" },
+        "base": { "$ref": "#/$defs/uv", "description": "The scrolled area's top-left texel." },
+        "extent": { "$ref": "#/$defs/uv", "description": "The scrolled area's size; the position wraps inside it." },
+        "position": { "$ref": "#/$defs/uv", "description": "The scroll position at room load." },
+        "window": { "$ref": "#/$defs/uv", "description": "The visible window's size." },
+        "step": {
+          "type": "array",
+          "description": "The signed [u, v] step per update.",
+          "items": { "$ref": "#/$defs/s8" },
+          "minItems": 2,
+          "maxItems": 2
+        },
+        "delay": { "$ref": "#/$defs/u8", "description": "Ticks per update." },
+        "tick": { "$ref": "#/$defs/u8", "description": "The tick counter at room load." },
+        "corners": { "$ref": "#/$defs/corners" }
+      }
+    },
+    "swing": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "active", "group", "axis", "start", "rest", "initial_velocity", "acceleration", "damping_shift"],
+      "properties": {
+        "kind": { "const": "swing" },
+        "active": { "type": "boolean" },
+        "group": { "$ref": "#/$defs/u32", "description": "The geometry group that swings." },
+        "axis": { "enum": ["y", "x", "z"], "description": "The rotation axis (record axis 1, 2 or 3)." },
+        "start": { "$ref": "#/$defs/s32", "description": "The angle the swing starts from." },
+        "rest": { "$ref": "#/$defs/s32", "description": "The angle the swing settles at." },
+        "initial_velocity": { "$ref": "#/$defs/s32" },
+        "acceleration": { "$ref": "#/$defs/s32" },
+        "damping_shift": { "$ref": "#/$defs/s32", "description": "The right shift that damps the velocity each update." }
+      }
+    },
+    "script": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["active", "objects", "commands"],
+      "properties": {
+        "active": { "type": "boolean", "description": "Whether the script runs from room load." },
+        "objects": {
+          "type": "array",
+          "description": "The geometry groups the script moves, or null for an object without a group. The legacy section holds 255 per script.",
+          "items": { "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/u32" }] }
+        },
+        "commands": {
+          "type": "array",
+          "description": "The commands in order; the script ends after the last.",
+          "items": { "$ref": "#/$defs/command" }
+        }
+      }
+    },
+    "command": {
+      "type": "object",
+      "required": ["op"],
+      "properties": {
+        "op": {
+          "enum": ["radial-velocity", "velocity", "skip", "hide-object", "show-group", "advance-motion", "play-sound", "stop-sound", "set-transform", "start-effect", "hide-group", "jump", "stop-script"],
+          "description": "The command, in opcode order 0 to 12."
+        },
+        "label": {
+          "type": "string",
+          "minLength": 1,
+          "not": { "const": "end" },
+          "description": "A name a jump can target; unique in its script. The native writer labels jump targets c<index>."
+        }
+      },
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "Opcode 0: pushes every object away from a centre.",
+          "required": ["op", "centre", "speed", "damping"],
+          "properties": {
+            "op": { "const": "radial-velocity" },
+            "label": true,
+            "centre": { "$ref": "#/$defs/vector" },
+            "speed": { "$ref": "#/$defs/u16" },
+            "damping": { "$ref": "#/$defs/u16" }
+          }
+        },
+        {
+          "additionalProperties": false,
+          "description": "Opcode 1: gives every object a velocity and a spin.",
+          "required": ["op", "velocity", "damping", "spin", "spin_damping"],
+          "properties": {
+            "op": { "const": "velocity" },
+            "label": true,
+            "velocity": { "$ref": "#/$defs/vector" },
+            "damping": { "$ref": "#/$defs/s16" },
+            "spin": { "$ref": "#/$defs/vector" },
+            "spin_damping": { "$ref": "#/$defs/s16" }
+          }
+        },
+        {
+          "additionalProperties": false,
+          "description": "Opcode 2 (skip) or 3 (hide-object): no operands.",
+          "required": ["op"],
+          "properties": {
+            "op": { "enum": ["skip", "hide-object"] },
+            "label": true
+          }
+        },
+        {
+          "additionalProperties": false,
+          "description": "Opcode 4 (show-group) or 10 (hide-group): shows or hides a geometry group.",
+          "required": ["op", "group"],
+          "properties": {
+            "op": { "enum": ["show-group", "hide-group"] },
+            "label": true,
+            "group": { "$ref": "#/$defs/u32" }
+          }
+        },
+        {
+          "additionalProperties": false,
+          "description": "Opcode 5: moves the objects for a number of ticks, or until they stop.",
+          "required": ["op", "duration", "motion"],
+          "properties": {
+            "op": { "const": "advance-motion" },
+            "label": true,
+            "duration": {
+              "oneOf": [{ "$ref": "#/$defs/u32" }, { "const": "until-still" }],
+              "description": "Ticks (the legacy section holds up to 32767), or until-still."
+            },
+            "motion": { "enum": ["none", "gravity", "damped"] }
+          }
+        },
+        {
+          "additionalProperties": false,
+          "description": "Opcode 6: plays a room sound.",
+          "required": ["op", "sound", "mode"],
+          "properties": {
+            "op": { "const": "play-sound" },
+            "label": true,
+            "sound": { "$ref": "#/$defs/u32" },
+            "mode": { "enum": ["centred", "silent"] }
+          }
+        },
+        {
+          "additionalProperties": false,
+          "description": "Opcode 7: stops a room sound.",
+          "required": ["op", "sound"],
+          "properties": {
+            "op": { "const": "stop-sound" },
+            "label": true,
+            "sound": { "$ref": "#/$defs/u32" }
+          }
+        },
+        {
+          "additionalProperties": false,
+          "description": "Opcode 8: places the objects.",
+          "required": ["op", "position", "rotation"],
+          "properties": {
+            "op": { "const": "set-transform" },
+            "label": true,
+            "position": {
+              "type": "array",
+              "items": { "$ref": "#/$defs/s32" },
+              "minItems": 3,
+              "maxItems": 3
+            },
+            "rotation": { "$ref": "#/$defs/vector" }
+          }
+        },
+        {
+          "additionalProperties": false,
+          "description": "Opcode 9: starts a texture effect or a script, by its index in this room.",
+          "required": ["op"],
+          "oneOf": [{ "required": ["texture_effect"] }, { "required": ["script"] }],
+          "properties": {
+            "op": { "const": "start-effect" },
+            "label": true,
+            "texture_effect": { "$ref": "#/$defs/u32" },
+            "script": { "$ref": "#/$defs/u32" }
+          }
+        },
+        {
+          "additionalProperties": false,
+          "description": "Opcode 11: continues at a labelled command, or ends the script with end.",
+          "required": ["op", "to"],
+          "properties": {
+            "op": { "const": "jump" },
+            "label": true,
+            "to": { "type": "string", "minLength": 1 }
+          }
+        },
+        {
+          "additionalProperties": false,
+          "description": "Opcode 12: stops a script, by its index in this room.",
+          "required": ["op", "script"],
+          "properties": {
+            "op": { "const": "stop-script" },
+            "label": true,
+            "script": { "$ref": "#/$defs/u32" }
+          }
+        }
+      ]
+    }
+  }
+}

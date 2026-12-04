@@ -1,0 +1,96 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://vs-nativeport/schemas/rooms/room-effects-import.schema.json",
+  "title": "vs.room-import effects",
+  "description": "The effects member of a room import document (Content/RoomEffects.hpp, RoomEffectsImport): the bytes of MPD room sections 4, 11 and 12 that no reader uses and the authored effects (room-effects.schema.json) do not keep, listed only where they differ from the canonical encoding. It exists for a byte-exact legacy rebuild and has no effect on play; an authored room without it encodes canonically. The native encoder also refuses what a schema cannot: an entry naming a triangle, texture effect or command the room does not have, or a field that its record's kind does not hold.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["lighting_corner_tags", "texture_effects", "script_commands"],
+  "properties": {
+    "lighting_corner_tags": {
+      "type": "array",
+      "description": "Light triangles whose corner colour words carry top bytes other than 0x30, 0, 0.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["layer", "triangle", "tags"],
+        "properties": {
+          "layer": { "enum": ["floor", "ceiling"] },
+          "triangle": { "$ref": "#/$defs/u32", "description": "The triangle's index in its layer." },
+          "tags": {
+            "type": "array",
+            "description": "The top byte of each corner's colour word.",
+            "items": { "$ref": "#/$defs/u8" },
+            "minItems": 3,
+            "maxItems": 3
+          }
+        }
+      }
+    },
+    "texture_effects": {
+      "type": "array",
+      "description": "Texture effect records with unread bytes that differ from the canonical encoding.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["slot"],
+        "properties": {
+          "slot": { "$ref": "#/$defs/u32", "description": "The effect's index in the room's texture effects." },
+          "needs_reset": { "$ref": "#/$defs/u8", "description": "Record +4, which room setup overwrites with 1 (canonically 1; swings 0)." },
+          "byte_13": { "$ref": "#/$defs/u8", "description": "A scroll's unread byte +0x13 (canonically 0)." },
+          "padding": {
+            "type": "array",
+            "description": "A scroll's stride padding +0x1C to +0x1F (canonically base u and base v as halfwords).",
+            "items": { "$ref": "#/$defs/u8" },
+            "minItems": 4,
+            "maxItems": 4
+          },
+          "hidden_corner": {
+            "type": "array",
+            "description": "The unread fourth corner offset of a frames or scroll effect on a triangle (canonically 0, 0).",
+            "items": { "$ref": "#/$defs/u8" },
+            "minItems": 2,
+            "maxItems": 2
+          },
+          "angle": { "$ref": "#/$defs/s32", "description": "A swing's angle word, which each start resets (canonically the start angle)." },
+          "velocity": { "$ref": "#/$defs/s32", "description": "A swing's velocity word, which each start resets (canonically the initial velocity)." },
+          "band_cells": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["frames", "columns"],
+            "description": "A band's cell count and columns, which bands never read (canonically 0, 0).",
+            "properties": {
+              "frames": { "$ref": "#/$defs/u8" },
+              "columns": { "$ref": "#/$defs/u8" }
+            }
+          }
+        }
+      }
+    },
+    "script_commands": {
+      "type": "array",
+      "description": "Set-transform commands whose rotation words' high halves, which the handler does not read, are not the low halves' sign.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["script", "command", "rotation_high"],
+        "properties": {
+          "script": { "$ref": "#/$defs/u32" },
+          "command": { "$ref": "#/$defs/u32" },
+          "rotation_high": {
+            "type": "array",
+            "items": { "$ref": "#/$defs/u16" },
+            "minItems": 3,
+            "maxItems": 3
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "u8": { "type": "integer", "minimum": 0, "maximum": 255 },
+    "u16": { "type": "integer", "minimum": 0, "maximum": 65535 },
+    "u32": { "type": "integer", "minimum": 0, "maximum": 4294967295 },
+    "s32": { "type": "integer", "minimum": -2147483648, "maximum": 2147483647 }
+  }
+}

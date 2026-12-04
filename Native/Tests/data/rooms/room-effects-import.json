@@ -1,0 +1,40 @@
+{
+  "lighting_corner_tags": [
+    {
+      "layer": "floor",
+      "triangle": 0,
+      "tags": [49, 1, 2]
+    }
+  ],
+  "texture_effects": [
+    {
+      "slot": 0,
+      "needs_reset": 0,
+      "hidden_corner": [5, 6]
+    },
+    {
+      "slot": 2,
+      "band_cells": {
+        "frames": 31,
+        "columns": 8
+      }
+    },
+    {
+      "slot": 3,
+      "byte_13": 7,
+      "padding": [1, 2, 3, 4]
+    },
+    {
+      "slot": 4,
+      "angle": 100,
+      "velocity": -5
+    }
+  ],
+  "script_commands": [
+    {
+      "script": 0,
+      "command": 3,
+      "rotation_high": [1, 2, 3]
+    }
+  ]
+}
