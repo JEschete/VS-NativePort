@@ -2,6 +2,9 @@
 // Hand-maintained (tools/port/owned.csv).
 
 #include <cstdint>
+#include <optional>
+
+#include "Content/RoomGameplay.hpp"
 
 // Binding from the zone context (VS::Field::zoneContext), the loaded room
 // record (VS::Field::roomData), the pending door and the session's heap, disc
@@ -36,19 +39,23 @@ void LiveUnloadCurrentRoom();
 // gameplay overlay whose heap no longer holds them.
 void LiveForgetFileReads();
 
-// The loaded room's environment; each is 0 without a whole environment
-// section, which the original read through a null pointer.
+// The loaded room's environment (the room instance's typed record); nothing
+// without a room or an environment. It lives until the room is cleared.
+[[nodiscard]] const std::optional<Content::RoomEnvironment>&
+CurrentRoomEnvironment();
+// Each is 0, or nothing, without an environment.
 // decomp: BATTLE.PRG vs_battle_inWorkshop (src/BATTLE/BATTLE.PRG/146C.c:16672)
 int LiveIsCurrentRoomWorkshop();
 // decomp: BATTLE.PRG vs_battle_getCurrentSceneId
 // (src/BATTLE/BATTLE.PRG/146C.c:16676)
 int LiveCurrentSceneId();
 // decomp: BATTLE.PRG func_8008D418 (src/BATTLE/BATTLE.PRG/146C.c:16678)
-int LiveRoomFallDestination();
+[[nodiscard]] std::optional<Content::RoomSlotRef> LiveRoomFallDestination();
 // decomp: BATTLE.PRG func_8008E470 (src/BATTLE/BATTLE.PRG/146C.c:17200)
 int LiveIsRoomAudioSequenceAbsent();
 // decomp: BATTLE.PRG func_8008E4AC (src/BATTLE/BATTLE.PRG/146C.c:17208)
-std::int16_t LiveRoomEnvironmentParameter();
+// The room's flight ceiling; nothing without an environment.
+[[nodiscard]] std::optional<std::int16_t> LiveRoomEnvironmentParameter();
 // decomp: BATTLE.PRG getRoomTrapLevel (src/BATTLE/BATTLE.PRG/146C.c:17210; was
 // _getRoomTrapLevel)
 int LiveRoomTrapLevel();

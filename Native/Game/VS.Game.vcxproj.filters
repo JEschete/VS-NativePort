@@ -4272,6 +4272,9 @@
     <ClInclude Include="include\Field\TrapsLive.hpp">
       <Filter>include\Field</Filter>
     </ClInclude>
+    <ClInclude Include="include\Field\WeatherArea.hpp">
+      <Filter>include\Field</Filter>
+    </ClInclude>
     <ClInclude Include="include\Items\ContainerGemCounts.hpp">
       <Filter>include\Items</Filter>
     </ClInclude>

@@ -259,13 +259,12 @@ class LiveAshleyFallHost final : public VS::Field::AshleyFallHost {
  public:
   std::optional<VS::Field::ScriptedFallDestination> ScriptedDestination()
       override {
-    const auto destination = VS::Field::LiveRoomFallDestination();
-    if (destination == 0 || destination == -1) return std::nullopt;
-    constexpr unsigned kZoneShift = 16;
-    const auto packed = static_cast<std::uint32_t>(destination);
+    const std::optional<VS::Content::RoomSlotRef> destination =
+        VS::Field::LiveRoomFallDestination();
+    if (!destination) return std::nullopt;
     return VS::Field::ScriptedFallDestination{
-        .zone_id = static_cast<std::uint8_t>(packed >> kZoneShift),
-        .room_id = static_cast<std::uint8_t>(packed)};
+        .zone_id = static_cast<std::uint8_t>(destination->zone),
+        .room_id = static_cast<std::uint8_t>(destination->slot)};
   }
   std::optional<std::int16_t> CurrentHp(std::int32_t actor) override {
     const auto* record = TileTriggerActor(static_cast<std::size_t>(actor));

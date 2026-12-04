@@ -132,15 +132,6 @@ constexpr std::size_t kSecondArrayOffsetAt = 4;
 constexpr std::size_t kHasSecondArrayAt = 8;
 constexpr std::size_t kFirstArrayAt = 0x0C;
 constexpr std::size_t kSecondArrayAt = 0x10;
-// The environment section (VS::Field::MpdEnvironment).
-constexpr std::size_t kWorkshopAt = 0x30;
-constexpr std::size_t kEnvironmentFlagsAt = 0x31;
-constexpr std::size_t kTrapLevelAt = 0x32;
-constexpr std::size_t kSceneIdAt = 0x50;
-constexpr std::size_t kFallZoneAt = 0x52;
-constexpr std::size_t kFallRoomAt = 0x54;
-constexpr std::size_t kEnvironmentParameterAt = 0x56;
-constexpr int kFallZoneShift = 16;
 
 // The collision map's packed dimensions: the width in tile units (16 per
 // tile) in the low half, the rows in the top 12 bits. The original's
@@ -997,47 +988,27 @@ bool IsRoomAudioSequenceAbsent(const RoomSections& sections) {
   return SectionOf(sections, RoomSectionId::kSoundData).empty();
 }
 
-std::optional<RoomEnvironmentProperties> DecodeRoomEnvironmentProperties(
-    std::span<const std::byte> section) {
-  if (section.size() < kRoomEnvironmentBytes) {
-    return std::nullopt;
-  }
-  return RoomEnvironmentProperties{
-      .workshop = LoadByte(section, kWorkshopAt),
-      .flags = LoadByte(section, kEnvironmentFlagsAt),
-      .trap_level = LoadByte(section, kTrapLevelAt),
-      .scene_id = Load<std::int16_t>(section, kSceneIdAt),
-      .fall_zone = Load<std::int16_t>(section, kFallZoneAt),
-      .fall_room = Load<std::int16_t>(section, kFallRoomAt),
-      .parameter = Load<std::int16_t>(section, kEnvironmentParameterAt)};
+int IsCurrentRoomWorkshop(
+    const std::optional<Content::RoomEnvironment>& environment) {
+  return environment ? static_cast<int>(environment->workshop) : 0;
 }
 
-int IsCurrentRoomWorkshop(const RoomEnvironmentProperties& environment) {
-  return environment.workshop;
+int CurrentSceneId(const std::optional<Content::RoomEnvironment>& environment) {
+  return environment ? environment->area_map_scene : 0;
 }
 
-int RoomEnvironmentFlags(const RoomEnvironmentProperties& environment) {
-  return environment.flags;
+std::optional<Content::RoomSlotRef> RoomFallDestination(
+    const std::optional<Content::RoomEnvironment>& environment) {
+  return environment ? environment->fall_to : std::nullopt;
 }
 
-int CurrentSceneId(const RoomEnvironmentProperties& environment) {
-  return environment.scene_id;
+int RoomEnvironmentParameter(
+    const std::optional<Content::RoomEnvironment>& environment) {
+  return environment ? environment->flight_ceiling : 0;
 }
 
-int RoomFallDestination(const RoomEnvironmentProperties& environment) {
-  const auto zone = static_cast<std::uint32_t>(
-      static_cast<std::uint16_t>(environment.fall_zone));
-  const auto room =
-      static_cast<std::uint32_t>(static_cast<int>(environment.fall_room));
-  return static_cast<int>((zone << kFallZoneShift) | room);
-}
-
-int RoomEnvironmentParameter(const RoomEnvironmentProperties& environment) {
-  return environment.parameter;
-}
-
-int RoomTrapLevel(const RoomEnvironmentProperties& environment) {
-  return environment.trap_level;
+int RoomTrapLevel(const std::optional<Content::RoomEnvironment>& environment) {
+  return environment ? static_cast<int>(environment->trap_level) : 0;
 }
 
 // --- Loading and unloading the room
@@ -1107,13 +1078,13 @@ bool QueueRoomLoad(RoomLoadHost& host, int room_id) {
 namespace {
 // The room's scene; a new one clears the room enemy memory.
 void EnterRoomScene(RoomLoadHost& host, int room_id) {
-  const auto environment = DecodeRoomEnvironmentProperties(
-      host.RoomSection(RoomSectionId::kEnvironment));
+  const std::optional<Content::RoomEnvironment> environment =
+      host.Environment();
   if (!environment) {
     host.Refuse(RoomLoadRefusal::kNoEnvironment, room_id);
     return;
   }
-  const int scene_id = CurrentSceneId(*environment);
+  const int scene_id = CurrentSceneId(environment);
   if (scene_id != host.LoadedSceneId()) {
     host.SetLoadedSceneId(scene_id);
     BeginSceneActorTransition(host);

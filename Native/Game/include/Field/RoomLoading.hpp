@@ -11,6 +11,7 @@
 #include "Actors/ActorSpawning.hpp"
 #include "Actors/RoomEnemyMemory.hpp"
 #include "Content/CdDrive.hpp"
+#include "Content/RoomGameplay.hpp"
 #include "Event/RoomTriggers.hpp"
 #include "Field/RoomState.hpp"
 #include "Render/DisplayControl.hpp"
@@ -629,46 +630,30 @@ inline constexpr std::size_t kSupplementalRecordBytes = 8;
 // decomp: BATTLE.PRG func_8008E470 (src/BATTLE/BATTLE.PRG/146C.c:17200)
 [[nodiscard]] bool IsRoomAudioSequenceAbsent(const RoomSections& sections);
 
-// The room environment section's fields (VS::Field::MpdEnvironment).
-inline constexpr std::size_t kRoomEnvironmentBytes = 0x58;
-
-struct RoomEnvironmentProperties {
-  std::uint8_t workshop = 0;
-  std::uint8_t flags = 0;
-  std::uint8_t trap_level = 0;
-  std::int16_t scene_id = 0;
-  std::int16_t fall_zone = 0;
-  std::int16_t fall_room = 0;
-  std::int16_t parameter = 0;
-
-  friend bool operator==(const RoomEnvironmentProperties&,
-                         const RoomEnvironmentProperties&) = default;
-};
-
-// Nothing when the section is shorter than the environment.
-[[nodiscard]] std::optional<RoomEnvironmentProperties>
-DecodeRoomEnvironmentProperties(std::span<const std::byte> section);
+// The room's environment (Content::RoomEnvironment, the room instance's typed
+// record, #198). Each reads 0, or nothing, for a room without one.
 
 // decomp: BATTLE.PRG vs_battle_inWorkshop (src/BATTLE/BATTLE.PRG/146C.c:16672)
 // The workshop the room is (0 for none).
 [[nodiscard]] int IsCurrentRoomWorkshop(
-    const RoomEnvironmentProperties& environment);
-// decomp: BATTLE.PRG func_8008D3E8 (src/BATTLE/BATTLE.PRG/146C.c:16674)
-[[nodiscard]] int RoomEnvironmentFlags(
-    const RoomEnvironmentProperties& environment);
+    const std::optional<Content::RoomEnvironment>& environment);
 // decomp: BATTLE.PRG vs_battle_getCurrentSceneId
 // (src/BATTLE/BATTLE.PRG/146C.c:16676)
-[[nodiscard]] int CurrentSceneId(const RoomEnvironmentProperties& environment);
+// The room's area map scene.
+[[nodiscard]] int CurrentSceneId(
+    const std::optional<Content::RoomEnvironment>& environment);
 // decomp: BATTLE.PRG func_8008D418 (src/BATTLE/BATTLE.PRG/146C.c:16678)
-// The zone in the high half and the room, sign-extended, ORed in.
-[[nodiscard]] int RoomFallDestination(
-    const RoomEnvironmentProperties& environment);
+// The room a fall leads to.
+[[nodiscard]] std::optional<Content::RoomSlotRef> RoomFallDestination(
+    const std::optional<Content::RoomEnvironment>& environment);
 // decomp: BATTLE.PRG func_8008E4AC (src/BATTLE/BATTLE.PRG/146C.c:17208)
+// The room's flight ceiling (Battle/Ai/RoomAiMap.cpp).
 [[nodiscard]] int RoomEnvironmentParameter(
-    const RoomEnvironmentProperties& environment);
+    const std::optional<Content::RoomEnvironment>& environment);
 // decomp: BATTLE.PRG getRoomTrapLevel (src/BATTLE/BATTLE.PRG/146C.c:17210; was
 // _getRoomTrapLevel)
-[[nodiscard]] int RoomTrapLevel(const RoomEnvironmentProperties& environment);
+[[nodiscard]] int RoomTrapLevel(
+    const std::optional<Content::RoomEnvironment>& environment);
 
 // --- Loading and unloading the room
 
@@ -756,6 +741,9 @@ class RoomLoadHost : public RoomFileReadHost,
   virtual void SetCurrentRoom(const CurrentRoom& room) = 0;
   [[nodiscard]] virtual int LoadedSceneId() const = 0;
   virtual void SetLoadedSceneId(int scene_id) = 0;
+  // The loaded room's environment; nothing without one.
+  [[nodiscard]] virtual std::optional<Content::RoomEnvironment> Environment()
+      const = 0;
   virtual void ClearRoomEnemyMemory() = 0;
   [[nodiscard]] virtual Actors::RoomEnemyMemory LoadRoomEnemyMemory() const = 0;
   virtual void StoreRoomEnemyMemory(const Actors::RoomEnemyMemory& memory) = 0;

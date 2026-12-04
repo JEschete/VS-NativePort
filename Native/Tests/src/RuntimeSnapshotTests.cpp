@@ -42,6 +42,7 @@
 #include "Boot/Session.hpp"
 #include "Content/DataStore.hpp"
 #include "Content/ModuleData.hpp"
+#include "Content/RoomGameplay.hpp"
 #include "Core/Math/ScalarMath.hpp"
 #include "Core/RandomLive.hpp"
 #include "Ending/EndingLive.hpp"
@@ -75,6 +76,7 @@
 #include "TestSupport/EndingResultsRoot.hpp"
 #include "TestSupport/FieldLocationsRoot.hpp"
 #include "TestSupport/ItemCatalogRoot.hpp"
+#include "TestSupport/RoomInstances.hpp"
 #include "Title/NewGame.hpp"
 
 using VS::Core::Math::kQ12Unit;
@@ -320,7 +322,8 @@ struct RuntimeFixture {
   VS::Actors::ActorRecord player_model{};
   VS::Actors::ActorRecord enemy_model{};
   VS::Battle::Ai::ActorAiState enemy_ai{};
-  VS::Field::MpdEnvironment environment{};
+  // The room instance whose environment shows the fixture's scene.
+  VS::test_support::ScopedRoomInstance instance;
   VS::Field::CameraTransitionRecord camera_transition{};
   VS::Items::ContainerData storage{};
 
@@ -416,11 +419,11 @@ struct RuntimeFixture {
     VS::Field::zoneContext.room_id = 0;
     VS::Field::zoneContext.scene_id = 37;
     VS::Field::zoneContext.bounds = {0, 0, 4, 4};
-    environment.scene_id = 37;
+    VS::Content::RoomEnvironment environment;
+    environment.area_map_scene = 37;
+    instance.Room().gameplay.environment = environment;
     VS::Field::roomData = {};
     VS::Field::roomData.is_loaded = 1;
-    VS::Field::roomData.environment = &environment;
-    VS::Field::roomData.header.environment_length = sizeof environment;
     VS::Field::sphericalCamera = {};
     VS::Field::sphericalCamera.values.yaw = 1027;
     VS::Field::sphericalCamera.values.pitch = -384;
@@ -1075,7 +1078,7 @@ void InvalidateLiveFixture(RuntimeFixture& fixture, int defect) {
   if (defect == 2) fixture.player_stats.weapon.index = 9;
   if (defect == 3) VS::Items::inventory.weapons[0].grip = 255;
   if (defect == 4) VS::State::currentRoomStateSlot = 4;
-  if (defect == 5) VS::Field::roomData.environment = nullptr;
+  if (defect == 5) fixture.instance.Room().gameplay.environment.reset();
   if (defect == 6) fixture.player_model.instance.current_tile_layer = 2;
   if (defect == 7) fixture.player_model.instance.support_layer = 2;
   if (defect == 8) VS::Field::isFirstPersonViewEnabled = 1;

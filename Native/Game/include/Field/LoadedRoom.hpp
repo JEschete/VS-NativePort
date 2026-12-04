@@ -1,7 +1,10 @@
 #pragma once
 
+#include <optional>
+
 #include "Content/ConvertedRooms.hpp"
 #include "Content/RoomDefinition.hpp"
+#include "Field/WeatherArea.hpp"
 
 // The loaded room (#198, ASSET_PIPELINE.md §6.3). Each load builds the game's
 // own instance of the room from its converted records: a copy the room's
@@ -18,6 +21,10 @@ struct RoomInstance {
   Content::SharedRoom definition;
   // The game's copy of the records.
   Content::RoomDefinition room;
+  // The weather area in world units, once InitializeRoomBackgroundColors has
+  // derived it from the environment's cells; the original wrote it over the
+  // record.
+  std::optional<WeatherArea> weather_area;
 };
 
 // The current room's converted records; null when no room is loaded or its

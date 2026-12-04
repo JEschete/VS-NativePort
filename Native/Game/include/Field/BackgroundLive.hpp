@@ -20,9 +20,12 @@ namespace VS::Field {
 [[nodiscard]] RoomBackgroundState LoadLiveRoomBackgroundState();
 void StoreLiveRoomBackgroundState(const RoomBackgroundState& state);
 
-// vs_battle_roomData.environment's background and weather fields, absent
-// outside a room.
+// The room instance's environment as the background and weather read it,
+// absent outside a room or without an environment.
 [[nodiscard]] std::optional<RoomEnvironment> LiveRoomEnvironment();
+// Its weather area: the world-unit area the background stored, or the
+// record's cells before it has.
+[[nodiscard]] std::optional<WeatherArea> LiveRoomWeatherArea();
 
 // The host over the live systems. A packet the frame's primitive buffer or
 // ordering table cannot take is dropped with a diagnostic; the original

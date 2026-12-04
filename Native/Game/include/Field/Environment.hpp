@@ -74,7 +74,7 @@ class WeatherHost {
   WeatherHost& operator=(WeatherHost&&) = delete;
   virtual ~WeatherHost() = default;
 
-  // vs_battle_roomData.environment, absent outside a room.
+  // The room's environment, absent outside a room or without one.
   [[nodiscard]] virtual std::optional<RoomEnvironment> Environment() = 0;
   // D_800F1BA4 and D_800F1CDC: the room's pause flag and frame clock.
   [[nodiscard]] virtual bool AreRoomUpdatesPaused() = 0;

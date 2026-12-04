@@ -16,6 +16,7 @@
 #include "Battle/Actor.hpp"
 #include "Battle/Damage.hpp"
 #include "Content/ModuleData.hpp"
+#include "Content/RoomGameplay.hpp"
 #include "Core/Log.hpp"
 #include "Core/Math/MatrixLive.hpp"
 #include "Core/Math/ScalarMath.hpp"
@@ -27,6 +28,7 @@
 #include "Field/PlatformPlacementLive.hpp"
 #include "Field/Room.hpp"
 #include "Field/RoomEffects.hpp"
+#include "Field/RoomEffectsLive.hpp"
 #include "Field/RoomRenderingLiveState.hpp"
 #include "Legacy/Psx.hpp"
 #include "Render/Display.hpp"
@@ -37,6 +39,7 @@
 #include "Render/UiPacketsLive.hpp"
 #include "Render/UiPrimitives.hpp"
 #include "State/Timers.hpp"
+#include "TestSupport/RoomInstances.hpp"
 
 using VS::Core::Gte::SetRotMatrix;
 using VS::Core::Gte::SetTransMatrix;
@@ -392,6 +395,20 @@ struct PlatformAppearanceLiveFixture : PlatformPlacementFixture {
     const_cast<VS::Render::PaletteAnimation&>(
         VS::Render::LivePaletteAnimation()) = saved_palette;
     VS::Field::roomPalettes = saved_room_palettes;
+  }
+};
+
+// The appearance fixture in a room instance, with two texture effect slots
+// for the room environment's freeze effect.
+struct PlatformFreezeEffectFixture : PlatformAppearanceLiveFixture {
+  VS::Field::RoomEffectState saved_effects = VS::Field::LiveRoomEffectState();
+  VS::test_support::ScopedRoomInstance room;
+  PlatformFreezeEffectFixture() {
+    VS::Field::LiveRoomEffectState() = {};
+    VS::Field::LiveRoomEffectState().texture_effect_count = 2;
+  }
+  ~PlatformFreezeEffectFixture() {
+    VS::Field::LiveRoomEffectState() = std::move(saved_effects);
   }
 };
 }  // namespace
@@ -1148,15 +1165,30 @@ TEST_CASE(
   CHECK(VS::Field::isPlatformFreezeTintActive == 1);
 }
 
-TEST_CASE("Native freeze appearance refuses a truncated environment field",
+TEST_CASE("Native freeze appearance toggles the room environment's effect",
           "[platform-appearance-live][field]") {
-  PlatformAppearanceLiveFixture fixture;
-  VS::Field::MpdEnvironment environment{};
-  environment.freeze_effect_id = -1;
-  VS::Field::roomData.environment = &environment;
-  VS::Field::roomData.header.environment_length =
-      offsetof(VS::Field::MpdEnvironment, freeze_effect_id);
-  CHECK_FALSE(VS::Field::SetLivePlatformFreezeAppearance(1));
+  PlatformFreezeEffectFixture fixture;
+  VS::Content::RoomEnvironment environment;
+  environment.freeze_effect = 1;
+  fixture.room.Room().gameplay.environment = environment;
+  const auto& slots = VS::Field::LiveRoomEffectState().instances;
+  REQUIRE(VS::Field::SetLivePlatformFreezeAppearance(1));
+  CHECK(slots.at(1).update_enabled == 1);
+  CHECK(slots.at(0).update_enabled == 0);
+  REQUIRE(VS::Field::SetLivePlatformFreezeAppearance(0));
+  CHECK(slots.at(1).update_enabled == 0);
+}
+
+TEST_CASE("Native freeze appearance toggles nothing without an effect",
+          "[platform-appearance-live][field]") {
+  PlatformFreezeEffectFixture fixture;
+  const auto& slots = VS::Field::LiveRoomEffectState().instances;
+  fixture.room.Room().gameplay.environment = VS::Content::RoomEnvironment{};
+  REQUIRE(VS::Field::SetLivePlatformFreezeAppearance(1));
+  fixture.room.Room().gameplay.environment.reset();
+  REQUIRE(VS::Field::SetLivePlatformFreezeAppearance(0));
+  CHECK(std::ranges::none_of(
+      slots, [](const auto& slot) { return slot.update_enabled != 0; }));
   CHECK(VS::Field::isPlatformFreezeTintActive == 0);
 }
 

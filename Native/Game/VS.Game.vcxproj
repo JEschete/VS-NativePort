@@ -2148,6 +2148,7 @@
     <ClInclude Include="include\Field\TransitionsLive.hpp" />
     <ClInclude Include="include\Field\Traps.hpp" />
     <ClInclude Include="include\Field\TrapsLive.hpp" />
+    <ClInclude Include="include\Field\WeatherArea.hpp" />
     <ClInclude Include="include\Items\ContainerGemCounts.hpp" />
     <ClInclude Include="include\Items\ContainerGemCountsLive.hpp" />
     <ClInclude Include="include\Items\ContainerIndexing.hpp" />

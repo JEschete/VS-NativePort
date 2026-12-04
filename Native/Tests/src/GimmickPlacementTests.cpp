@@ -34,6 +34,7 @@
 #include "Content/ActorAssetsLive.hpp"
 #include "Content/CdDriveLive.hpp"
 #include "Content/ModuleData.hpp"
+#include "Content/RoomGameplay.hpp"
 #include "Core/Memory/HeapLive.hpp"
 #include "Core/RandomLive.hpp"
 #include "Effects/Runtime.hpp"
@@ -73,6 +74,7 @@
 #include "State/PlayTime.hpp"
 #include "State/ScriptFlagsLive.hpp"
 #include "State/StateFlags.hpp"
+#include "TestSupport/RoomInstances.hpp"
 
 using VS::Core::Gte::MATRIX;
 using VS::Core::Gte::SVECTOR;
@@ -1408,7 +1410,14 @@ struct ScriptedFallDoorFixture {
   VS::Field::MpdCollisionHeader collision{
       .width = 2, .height = 2, .height_origin = 0, .cell_count = 4};
   std::array<VS::Field::MpdTileCell, 4> cells{};
-  VS::Field::MpdEnvironment environment{};
+  VS::test_support::ScopedRoomInstance room;
+
+  // The room environment's fall destination: slot 3 of `zone`.
+  void FallTo(std::uint32_t zone) const {
+    VS::Content::RoomEnvironment environment;
+    environment.fall_to = VS::Content::RoomSlotRef{.zone = zone, .slot = 3};
+    room.Room().gameplay.environment = environment;
+  }
 
   ScriptedFallDoorFixture() {
     REQUIRE(saved_zone.zone_data == nullptr);
@@ -1423,14 +1432,11 @@ struct ScriptedFallDoorFixture {
     VS::Field::zoneContext = {};
     VS::Field::zoneContext.zone_id = 9;
     cells[3].is_pit = 1;
-    environment.fall_destination_zone = 9;
-    environment.fall_destination_room = 3;
+    FallTo(9);
     VS::Field::roomData.collision_map = &collision;
     VS::Field::roomData.tile_cells = cells.data();
-    VS::Field::roomData.environment = &environment;
     VS::Field::roomData.header.collision_map_length = sizeof collision;
     VS::Field::roomData.header.tile_cells_length = sizeof cells;
-    VS::Field::roomData.header.environment_length = sizeof environment;
   }
   ~ScriptedFallDoorFixture() {
     if (VS::Field::zoneContext.zone_disc_request != nullptr) {
@@ -2675,9 +2681,9 @@ TEST_CASE("Scripted fall producer initializes the complete transition door",
   SECTION("Cross-zone fall retains original zone transition") {
     destination_zone = 10;
   }
-  fixture.environment.fall_destination_zone = destination_zone;
+  fixture.FallTo(destination_zone);
   REQUIRE(VS::Field::LiveRoomFallDestination() ==
-          static_cast<int>(destination_zone) * 65536 + 3);
+          VS::Content::RoomSlotRef{.zone = destination_zone, .slot = 3});
   REQUIRE(VS::Field::LiveCollisionCellOrAbsent(1, 1, 0)->is_pit == 1);
   VS::Actors::ActorLocation location{};
   location.packed_tile.word =

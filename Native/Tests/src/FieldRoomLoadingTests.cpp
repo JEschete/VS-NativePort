@@ -19,6 +19,7 @@
 #include "Actors/ActorSpawning.hpp"
 #include "Actors/RoomEnemyMemory.hpp"
 #include "Content/CdDrive.hpp"
+#include "Content/RoomGameplay.hpp"
 #include "Field/Gimmicks.hpp"
 #include "Field/Mpd.hpp"
 #include "Field/Room.hpp"
@@ -28,6 +29,7 @@
 #include "Field/RoomState.hpp"
 #include "Legacy/Psx.hpp"
 #include "Render/DisplayControl.hpp"
+#include "TestSupport/RoomInstances.hpp"
 
 namespace VS::Field {
 namespace {
@@ -243,18 +245,17 @@ class SectionStore : public Base {
   return block;
 }
 
-// The environment section's offsets (VS::Field::MpdEnvironment).
-constexpr std::size_t kWorkshopAt = 0x30;
-constexpr std::size_t kEnvironmentFlagsAt = 0x31;
-constexpr std::size_t kTrapLevelAt = 0x32;
-constexpr std::size_t kSceneIdAt = 0x50;
-constexpr std::size_t kFallZoneAt = 0x52;
-constexpr std::size_t kFallRoomAt = 0x54;
-constexpr std::size_t kParameterAt = 0x56;
+// The environment section's length, which the room section layout still
+// carries (VS::Field::MpdEnvironment). The recorder's typed environment, not
+// these bytes, gives the room its scene.
+constexpr std::size_t kRoomEnvironmentBytes = kMpdEnvironmentBytes;
 
-[[nodiscard]] Bytes Environment(std::int16_t scene_id) {
-  Bytes environment(kRoomEnvironmentBytes);
-  Put<std::int16_t>(environment, kSceneIdAt, scene_id);
+[[nodiscard]] Bytes Environment() { return Bytes(kRoomEnvironmentBytes); }
+
+// A room environment in the given scene.
+[[nodiscard]] Content::RoomEnvironment SceneEnvironment(int scene_id) {
+  Content::RoomEnvironment environment;
+  environment.area_map_scene = scene_id;
   return environment;
 }
 
@@ -385,11 +386,10 @@ struct RoomParts {
   return file;
 }
 
-// A room with scene 17's environment and one enemy for any slot.
+// A room with an environment section and one enemy for any slot.
 [[nodiscard]] RoomParts StandardRoom() {
   RoomParts parts;
-  parts.sections =
-      SectionBlock({{RoomSectionId::kEnvironment, Environment(17)}});
+  parts.sections = SectionBlock({{RoomSectionId::kEnvironment, Environment()}});
   PutEnemy(parts.enemies, 0, {});
   return parts;
 }
@@ -1422,7 +1422,7 @@ using SectionRecorder = SectionStore<Recording<RoomSectionHost>>;
 [[nodiscard]] Bytes LaidOutBlock() {
   return SectionBlock({{RoomSectionId::kGeometry, Filled(4, 1)},
                        {RoomSectionId::kCollisionMap, Filled(8, 2)},
-                       {RoomSectionId::kEnvironment, Environment(17)}});
+                       {RoomSectionId::kEnvironment, Environment()}});
 }
 
 TEST_CASE("The room section header lays out each section",
@@ -1596,80 +1596,82 @@ TEST_CASE("The room's supplemental records are bounded",
   CHECK(RoomSupplementalRecord(sections, -1).empty());
 }
 
-[[nodiscard]] Bytes FilledEnvironment(std::int16_t fall_room) {
-  Bytes environment = Environment(17);
-  Put<std::uint8_t>(environment, kWorkshopAt, 2);
-  Put<std::uint8_t>(environment, kEnvironmentFlagsAt, 0x44);
-  Put<std::uint8_t>(environment, kTrapLevelAt, 3);
-  Put<std::int16_t>(environment, kFallZoneAt, 9);
-  Put(environment, kFallRoomAt, fall_room);
-  Put<std::int16_t>(environment, kParameterAt, -5);
+// A room environment with every field the room queries read.
+[[nodiscard]] Content::RoomEnvironment FilledEnvironment() {
+  Content::RoomEnvironment environment = SceneEnvironment(17);
+  environment.workshop = 2;
+  environment.trap_level = 3;
+  environment.fall_to = Content::RoomSlotRef{.zone = 9, .slot = 4};
+  environment.flight_ceiling = -5;
   return environment;
 }
 
-TEST_CASE("The room environment's fields decode",
+TEST_CASE("The room environment answers the room's queries",
           "[field][field-room-loading]") {
-  const auto decoded = DecodeRoomEnvironmentProperties(FilledEnvironment(4));
-  const RoomEnvironmentProperties& environment = Required(decoded);
-  CHECK(environment == RoomEnvironmentProperties{.workshop = 2,
-                                                 .flags = 0x44,
-                                                 .trap_level = 3,
-                                                 .scene_id = 17,
-                                                 .fall_zone = 9,
-                                                 .fall_room = 4,
-                                                 .parameter = -5});
+  const std::optional<Content::RoomEnvironment> environment =
+      FilledEnvironment();
   CHECK(IsCurrentRoomWorkshop(environment) == 2);
-  CHECK(RoomEnvironmentFlags(environment) == 0x44);
   CHECK(CurrentSceneId(environment) == 17);
-  CHECK(RoomFallDestination(environment) == 0x90004);
+  CHECK(RoomFallDestination(environment) ==
+        Content::RoomSlotRef{.zone = 9, .slot = 4});
   CHECK(RoomEnvironmentParameter(environment) == -5);
   CHECK(RoomTrapLevel(environment) == 3);
 }
 
-TEST_CASE("A room's fall destination packs its zone and room",
+TEST_CASE("A room without an environment or a fall destination answers none",
           "[field][field-room-loading]") {
-  CHECK(RoomFallDestination({.fall_zone = 9, .fall_room = -2}) == -2);
-  CHECK(RoomFallDestination({.fall_zone = -1, .fall_room = 4}) ==
-        static_cast<int>(0xFFFF0004U));
-  const Bytes environment_bytes = FilledEnvironment(4);
-  CHECK_FALSE(DecodeRoomEnvironmentProperties(
-                  std::span(environment_bytes).first(kRoomEnvironmentBytes - 1))
-                  .has_value());
+  const std::optional<Content::RoomEnvironment> none;
+  CHECK(IsCurrentRoomWorkshop(none) == 0);
+  CHECK(CurrentSceneId(none) == 0);
+  CHECK_FALSE(RoomFallDestination(none).has_value());
+  CHECK(RoomEnvironmentParameter(none) == 0);
+  CHECK(RoomTrapLevel(none) == 0);
+
+  Content::RoomEnvironment no_fall = FilledEnvironment();
+  no_fall.fall_to.reset();
+  CHECK_FALSE(RoomFallDestination(no_fall).has_value());
+  CHECK(CurrentSceneId(no_fall) == 17);
 }
 
-TEST_CASE("The live environment reads nothing without a loaded section",
+TEST_CASE("The live environment reads nothing without a room environment",
           "[field][field-room-loading]") {
   SavedGlobal saved_room{VS::Field::roomData};
-  VS::Field::roomData.environment = nullptr;
-  VS::Field::roomData.header.environment_length = 0;
   VS::Field::roomData.sound_data = nullptr;
   VS::Field::roomData.header.sound_data_length = 0;
-  CHECK(LiveIsCurrentRoomWorkshop() == 0);
-  CHECK(LiveCurrentSceneId() == 0);
-  CHECK(LiveRoomFallDestination() == 0);
-  CHECK(LiveRoomEnvironmentParameter() == 0);
-  CHECK(LiveRoomTrapLevel() == 0);
+  const auto check_none = [] {
+    CHECK_FALSE(CurrentRoomEnvironment().has_value());
+    CHECK(LiveIsCurrentRoomWorkshop() == 0);
+    CHECK(LiveCurrentSceneId() == 0);
+    CHECK_FALSE(LiveRoomFallDestination().has_value());
+    CHECK_FALSE(LiveRoomEnvironmentParameter().has_value());
+    CHECK(LiveRoomTrapLevel() == 0);
+  };
+  check_none();
+  {
+    const test_support::ScopedRoomInstance room;
+    check_none();
+  }
   CHECK(LiveIsRoomAudioSequenceAbsent() == 1);
 }
 
-TEST_CASE("The live environment reads the loaded room's whole section",
+TEST_CASE("The live environment reads the room instance's records",
           "[field][field-room-loading]") {
   SavedGlobal saved_room{VS::Field::roomData};
-  Bytes environment = FilledEnvironment(4);
-  VS::Field::roomData.environment =
-      reinterpret_cast<VS::Field::MpdEnvironment*>(environment.data());
-  VS::Field::roomData.header.environment_length =
-      static_cast<std::uint32_t>(kRoomEnvironmentBytes);
   VS::Field::roomData.sound_data = nullptr;
   VS::Field::roomData.header.sound_data_length = 0;
+  const test_support::ScopedRoomInstance room;
+  room.Room().gameplay.environment = FilledEnvironment();
   CHECK(LiveIsCurrentRoomWorkshop() == 2);
   CHECK(LiveCurrentSceneId() == 17);
-  CHECK(LiveRoomFallDestination() == 0x90004);
-  CHECK(LiveRoomEnvironmentParameter() == -5);
+  CHECK(LiveRoomFallDestination() ==
+        std::optional{Content::RoomSlotRef{.zone = 9, .slot = 4}});
+  CHECK(LiveRoomEnvironmentParameter() == std::optional<std::int16_t>{-5});
   CHECK(LiveRoomTrapLevel() == 3);
-  VS::Field::roomData.header.environment_length = 0x40;
-  CHECK(LiveCurrentSceneId() == 0);
-  CHECK(LiveRoomTrapLevel() == 0);
+  // The queries read the game's copy, which the room may change.
+  Content::RoomEnvironment changed = FilledEnvironment();
+  changed.trap_level = 7;
+  room.Room().gameplay.environment = changed;
+  CHECK(LiveRoomTrapLevel() == 7);
 
   std::array<std::uint32_t, 1> sound{};
   VS::Field::roomData.sound_data = sound.data();
@@ -1825,6 +1827,10 @@ class RoomLoadRecorder
     Log("SetLoadedSceneId " + std::to_string(scene_id));
     loaded_scene = scene_id;
   }
+  [[nodiscard]] std::optional<Content::RoomEnvironment> Environment()
+      const override {
+    return environment;
+  }
   void ClearRoomEnemyMemory() override { Log("ClearRoomEnemyMemory"); }
   [[nodiscard]] Actors::RoomEnemyMemory LoadRoomEnemyMemory() const override {
     return memory;
@@ -1925,6 +1931,7 @@ class RoomLoadRecorder
   CurrentRoom destination{.zone_id = 5, .room_id = 2};
   std::optional<CurrentRoom> current_room;
   int loaded_scene = 3;
+  std::optional<Content::RoomEnvironment> environment = SceneEnvironment(17);
   Actors::RoomEnemyMemory memory;
   int dimensions = (3 << 20) | 0x40;
   std::optional<ZoneBounds> camera_bounds;
@@ -2117,12 +2124,13 @@ TEST_CASE("A failed read or malformed room file loads nothing",
   CHECK_FALSE(malformed.room.loaded);
 }
 
-TEST_CASE("A room without an environment section keeps the scene",
+TEST_CASE("A room without an environment keeps the scene",
           "[field][field-room-loading]") {
   RoomLoadRecorder no_environment;
   RoomParts parts = StandardRoom();
   parts.sections = SectionBlock({});
   no_environment.file = RoomFileBytes(parts);
+  no_environment.environment.reset();
   FinishRoomLoad(no_environment, 2);
   CHECK(no_environment.refusals ==
         std::vector<Refusal>{

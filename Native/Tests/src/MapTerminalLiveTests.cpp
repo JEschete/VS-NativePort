@@ -5,6 +5,7 @@
 #include <cstring>
 #include <format>
 #include <limits>
+#include <optional>
 #include <span>
 #include <stdexcept>
 #include <string>
@@ -24,6 +25,7 @@
 #include "Content/DiscLayout.hpp"
 #include "Content/DiscQueue.hpp"
 #include "Content/DiscReaderLive.hpp"
+#include "Content/RoomGameplay.hpp"
 #include "Core/Gte.hpp"
 #include "Core/Memory/HeapLive.hpp"
 #include "Event/ScriptVmLiveState.hpp"
@@ -60,6 +62,7 @@
 #include "Save/MenuAssetsLive.hpp"
 #include "State/Progress.hpp"
 #include "State/StateFlags.hpp"
+#include "TestSupport/RoomInstances.hpp"
 
 using VS::Content::disc::Locate;
 using VS::Content::disc::LocateAs;
@@ -163,7 +166,8 @@ struct LiveWorld {
   std::array<std::uint32_t, 2084> ordering{};
   std::array<VS::Menu::Framework::MenuRow, framework::kRowCount> rows{};
   std::vector<std::uint8_t> minimap;
-  VS::Field::MpdEnvironment environment{};
+  // With data, a room instance whose environment shows area map scene 1.
+  std::optional<VS::test_support::ScopedRoomInstance> room;
   std::array<std::uint32_t, 0x180> sound_offsets{};
   std::array<std::uint16_t, 0x180> sound_banks{};
   VS::Audio::Playback::ScopedLiveEffectTables sounds{
@@ -219,9 +223,9 @@ struct LiveWorld {
           reinterpret_cast<VS::Field::MapScene*>(minimap.data());
       VS::Field::roomData.header.minimap_scene_length =
           static_cast<std::uint32_t>(minimap.size());
-      environment.scene_id = 1;
-      VS::Field::roomData.environment = &environment;
-      VS::Field::roomData.header.environment_length = sizeof(environment);
+      VS::Content::RoomEnvironment environment;
+      environment.area_map_scene = 1;
+      room.emplace().Room().gameplay.environment = environment;
     }
   }
 

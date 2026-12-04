@@ -132,8 +132,9 @@ class BattleRuntime final : public VS::Battle::Ai::RoomAiRuntime {
       return static_cast<int>(VS::Field::LiveFloorHeightAt(world_x, world_z));
     };
     source.floor_trigger = FloorTrigger;
-    if (VS::Field::roomData.environment != nullptr) {
-      source.environment_parameter = VS::Field::LiveRoomEnvironmentParameter();
+    if (const std::optional<std::int16_t> ceiling =
+            VS::Field::LiveRoomEnvironmentParameter()) {
+      source.environment_parameter = *ceiling;
     }
     if (VS::Field::roomData.ai_navigation != nullptr) {
       source.auxiliary = std::span<const std::byte>(

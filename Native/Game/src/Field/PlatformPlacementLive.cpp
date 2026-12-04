@@ -25,6 +25,7 @@
 #include "Field/PlatformPlacement.hpp"
 #include "Field/Room.hpp"
 #include "Field/RoomEffectsLive.hpp"
+#include "Field/RoomLoadingLive.hpp"
 #include "Field/RoomRenderingLiveState.hpp"
 #include "Legacy/Psx.hpp"
 #include "Render/Display.hpp"
@@ -481,18 +482,9 @@ bool SetLivePlatformFreezeAppearance(std::int32_t requested) {
                        record.swaps_colors_when_frozen != 0});
   }
   std::optional<std::int32_t> effect;
-  if (VS::Field::roomData.environment != nullptr) {
-    constexpr std::size_t kRequiredEnvironmentBytes =
-        offsetof(VS::Field::MpdEnvironment, freeze_effect_id) +
-        sizeof(std::int32_t);
-    if (VS::Field::roomData.header.environment_length <
-            kRequiredEnvironmentBytes ||
-        reinterpret_cast<std::uintptr_t>(VS::Field::roomData.environment) %
-                alignof(VS::Field::MpdEnvironment) !=
-            0) {
-      return false;
-    }
-    effect = VS::Field::roomData.environment->freeze_effect_id;
+  if (const auto& environment = CurrentRoomEnvironment();
+      environment && environment->freeze_effect) {
+    effect = static_cast<std::int32_t>(*environment->freeze_effect);
   }
   LivePlatformAppearanceHost host(records);
   return SetPlatformFreezeAppearance(state, requested, targets, effect, host);

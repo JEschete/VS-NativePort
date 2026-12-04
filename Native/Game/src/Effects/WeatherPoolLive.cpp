@@ -16,12 +16,14 @@
 #include "Effects/WeatherPool.hpp"
 #include "Effects/WeatherPoolLiveSupport.hpp"
 #include "Field/Background.hpp"
+#include "Field/BackgroundLive.hpp"
 #include "Field/Environment.hpp"
 #include "Field/EnvironmentLive.hpp"
 #include "Field/EnvironmentLiveState.hpp"
 #include "Field/Gimmicks.hpp"
 #include "Field/Mpd.hpp"
 #include "Field/Room.hpp"
+#include "Field/RoomLoadingLive.hpp"
 #include "Field/Weather.hpp"
 
 namespace VS::Effects {
@@ -158,13 +160,7 @@ bool InBuffer(const VS::Field::WeatherParticleRecord* particle) {
 }
 
 std::optional<Field::WeatherArea> Area() {
-  const VS::Field::MpdEnvironment* const record =
-      VS::Field::roomData.environment;
-  if (record == nullptr) return std::nullopt;
-  return Field::WeatherArea{.origin_x = record->weather_area[0].halves[0],
-                            .origin_z = record->weather_area[0].halves[1],
-                            .extent_x = record->weather_area[1].halves[0],
-                            .extent_z = record->weather_area[1].halves[1]};
+  return Field::LiveRoomWeatherArea();
 }
 
 WeatherPoolState LoadState() {
@@ -191,11 +187,12 @@ void LiveAllocateWeatherParticles() {
 
 // decomp: BATTLE.PRG func_8008EA90 (src/BATTLE/BATTLE.PRG/146C.c:17377).
 int LiveInitializeRoomWeather(int suppress_rain) {
-  const VS::Field::MpdEnvironment* const record =
-      VS::Field::roomData.environment;
+  const std::optional<Content::RoomEnvironment>& environment =
+      Field::CurrentRoomEnvironment();
   const std::optional<std::int16_t> kind =
-      record != nullptr ? std::optional<std::int16_t>(record->weather_kind)
-                        : std::nullopt;
+      environment ? std::optional<std::int16_t>(
+                        static_cast<std::int16_t>(environment->weather))
+                  : std::nullopt;
   weather_live::PoolHost host;
   return InitializeRoomWeather(host, kind, suppress_rain) ? 1 : 0;
 }

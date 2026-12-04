@@ -132,8 +132,6 @@ static_assert(sizeof(VS::Actors::CharacterInit) ==
 static_assert(sizeof(VS::Content::DiscFile) == VS::Field::kRoomFileEntryBytes);
 static_assert(sizeof(VS::Field::roomData.header) ==
               VS::Field::kRoomSectionHeaderBytes);
-static_assert(sizeof(VS::Field::MpdEnvironment) ==
-              VS::Field::kRoomEnvironmentBytes);
 static_assert(sizeof(std::uint32_t) == kOrderingEntryBytes);
 
 namespace VS::Field {
@@ -486,12 +484,6 @@ void SetSectionData(RoomSectionId section, std::byte* data) {
     sections.at(index) = LiveRoomSection(static_cast<RoomSectionId>(index));
   }
   return sections;
-}
-
-[[nodiscard]] RoomEnvironmentProperties LiveEnvironment() {
-  return DecodeRoomEnvironmentProperties(
-             LiveRoomSection(RoomSectionId::kEnvironment))
-      .value_or(RoomEnvironmentProperties{});
 }
 
 // --- The zone's tables (low-end blocks the zone context points at)
@@ -1095,6 +1087,11 @@ class LiveRoomLoadHost final
     zoneContext.scene_id = scene_id;
   }
 
+  [[nodiscard]] std::optional<Content::RoomEnvironment> Environment()
+      const override {
+    return CurrentRoomEnvironment();
+  }
+
   void ClearRoomEnemyMemory() override { Actors::ClearLiveRoomEnemyMemory(); }
 
   [[nodiscard]] Actors::RoomEnemyMemory LoadRoomEnemyMemory() const override {
@@ -1441,21 +1438,33 @@ void LiveForgetFileReads() {
   readRoom.reset();
 }
 
-int LiveIsCurrentRoomWorkshop() {
-  return IsCurrentRoomWorkshop(LiveEnvironment());
+const std::optional<Content::RoomEnvironment>& CurrentRoomEnvironment() {
+  static const std::optional<Content::RoomEnvironment> no_environment;
+  const RoomInstance* const instance = CurrentRoomInstance();
+  return instance != nullptr ? instance->room.gameplay.environment
+                             : no_environment;
 }
 
-int LiveCurrentSceneId() { return CurrentSceneId(LiveEnvironment()); }
+int LiveIsCurrentRoomWorkshop() {
+  return IsCurrentRoomWorkshop(CurrentRoomEnvironment());
+}
 
-int LiveRoomFallDestination() { return RoomFallDestination(LiveEnvironment()); }
+int LiveCurrentSceneId() { return CurrentSceneId(CurrentRoomEnvironment()); }
+
+std::optional<Content::RoomSlotRef> LiveRoomFallDestination() {
+  return RoomFallDestination(CurrentRoomEnvironment());
+}
 
 int LiveIsRoomAudioSequenceAbsent() {
   return IsRoomAudioSequenceAbsent(LiveRoomSections()) ? 1 : 0;
 }
 
-std::int16_t LiveRoomEnvironmentParameter() {
-  return static_cast<std::int16_t>(RoomEnvironmentParameter(LiveEnvironment()));
+std::optional<std::int16_t> LiveRoomEnvironmentParameter() {
+  const std::optional<Content::RoomEnvironment>& environment =
+      CurrentRoomEnvironment();
+  if (!environment) return std::nullopt;
+  return static_cast<std::int16_t>(RoomEnvironmentParameter(environment));
 }
 
-int LiveRoomTrapLevel() { return RoomTrapLevel(LiveEnvironment()); }
+int LiveRoomTrapLevel() { return RoomTrapLevel(CurrentRoomEnvironment()); }
 }  // namespace VS::Field

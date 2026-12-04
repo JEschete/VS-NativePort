@@ -20,6 +20,7 @@
 #include "Battle/Damage.hpp"
 #include "Battle/TargetingState.hpp"
 #include "Content/DiscLayout.hpp"
+#include "Content/RoomGameplay.hpp"
 #include "Content/StringTables.hpp"
 #include "Content/WorkshopRecipes.hpp"
 #include "Core/Memory/HeapLive.hpp"
@@ -54,6 +55,7 @@
 #include "Menu/TextBox.hpp"
 #include "State/Progress.hpp"
 #include "State/StateFlags.hpp"
+#include "TestSupport/RoomInstances.hpp"
 #include "TestSupport/WorkshopRecipeRoot.hpp"
 
 using VS::Battle::ActionDefinition;
@@ -339,23 +341,19 @@ struct WorkshopGateFixture {
   std::uint16_t* saved_text = VS::Menu::Framework::menu12Text;
   std::span<std::int32_t> saved_types =
       VS::Menu::Framework::SessionWorkspace().row_types;
-  VS::Field::MpdEnvironment* saved_environment =
-      VS::Field::roomData.environment;
-  std::uint32_t saved_environment_length =
-      VS::Field::roomData.header.environment_length;
+  VS::test_support::ScopedRoomInstance room;
   setup::Session session;
   std::array<std::uint16_t, 1024> strings{};
-  VS::Field::MpdEnvironment environment{};
 
   WorkshopGateFixture(int workshop, int weapon_count, bool cursor_memory) {
     std::fill(strings.begin(), strings.end(), 0xE7E7);
     std::fill_n(strings.begin(), 16, 32);
     VS::Menu::Framework::menu12Text = strings.data();
     VS::Menu::Framework::SessionWorkspace().row_types = rows.row_types;
-    VS::Field::roomData.environment = &environment;
-    VS::Field::roomData.header.environment_length = sizeof environment;
     VS::Items::inventory = {};
-    environment.is_workshop = static_cast<char>(workshop);
+    VS::Content::RoomEnvironment environment;
+    environment.workshop = static_cast<std::uint32_t>(workshop);
+    room.Room().gameplay.environment = environment;
     VS::Input::settings.cursor_memory = static_cast<char>(cursor_memory);
     for (int index = 0; index < weapon_count; ++index) {
       VS::Items::inventory.weapons[index].index = static_cast<char>(index + 1);
@@ -368,8 +366,6 @@ struct WorkshopGateFixture {
     VS::Items::inventory = saved_inventory;
     VS::Menu::Framework::menu12Text = saved_text;
     VS::Menu::Framework::SessionWorkspace().row_types = saved_types;
-    VS::Field::roomData.environment = saved_environment;
-    VS::Field::roomData.header.environment_length = saved_environment_length;
   }
 
   const VS::Menu::Framework::ItemText* Open() {

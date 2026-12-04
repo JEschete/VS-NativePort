@@ -25,13 +25,15 @@ void SetCurrentRoomDefinition(Content::SharedRoom room) {
     return;
   }
   Content::RoomDefinition records = room->room;
-  currentRoom.emplace(
-      RoomInstance{.definition = std::move(room), .room = std::move(records)});
+  currentRoom.emplace(RoomInstance{.definition = std::move(room),
+                                   .room = std::move(records),
+                                   .weather_area = std::nullopt});
 }
 
 RoomInstance& InstallCurrentRoom(Content::RoomDefinition room) {
-  return currentRoom.emplace(
-      RoomInstance{.definition = nullptr, .room = std::move(room)});
+  return currentRoom.emplace(RoomInstance{.definition = nullptr,
+                                          .room = std::move(room),
+                                          .weather_area = std::nullopt});
 }
 
 void ClearCurrentRoom() noexcept { currentRoom.reset(); }

@@ -23,6 +23,7 @@
 #include "Content/ImageFiles.hpp"
 #include "Content/ModuleData.hpp"
 #include "Content/NativeImage.hpp"
+#include "Content/RoomGameplay.hpp"
 #include "Core/Gte.hpp"
 #include "Core/Log.hpp"
 #include "Core/Math/ScalarMath.hpp"
@@ -30,6 +31,7 @@
 #include "Field/Environment.hpp"
 #include "Field/EnvironmentLive.hpp"
 #include "Field/Gimmicks.hpp"
+#include "Field/LoadedRoom.hpp"
 #include "Field/Mpd.hpp"
 #include "Field/Room.hpp"
 #include "Field/RoomRenderingLive.hpp"
@@ -97,15 +99,14 @@ constexpr std::size_t kSkyDomeWords = 166;
 constexpr std::size_t kSkyDomeVertexWords = 3;
 constexpr std::size_t kSkyDomeColorWord = 2;
 
-// The original's layouts (146C.h:136, 2842C.h:9-16 and main.h:24).
+// The original's layouts (2842C.h:9-16 and main.h:24).
 constexpr std::size_t kLayoutHeaderBytes = 0xC;
 constexpr std::size_t kLayoutTileBytes = 0x18;
-constexpr std::size_t kEnvironmentBytes = 0x58;
-constexpr std::size_t kEnvironmentRotationAt = 0x14;
-constexpr std::size_t kEnvironmentWeatherKindAt = 0x34;
-constexpr std::size_t kEnvironmentWindStrengthAt = 0x42;
-constexpr std::size_t kEnvironmentWeatherAreaAt = 0x48;
 constexpr std::size_t kDiscFileBytes = 8;
+
+// A gradient colour's 0x00BBGGRR word.
+constexpr int kGreenShift = 8;
+constexpr int kBlueShift = 16;
 
 // func_8008EFCC: the tiled background section's page count word, then its
 // TIM file at byte 0x40 and its layout file at byte 0x84.
@@ -124,15 +125,6 @@ static_assert(VS::Field::kSkyDomeVertexCount ==
               VS::Render::kSkyDomeVertexCount);
 static_assert(sizeof(VS::Field::BackgroundLayoutRecord) == kLayoutHeaderBytes);
 static_assert(sizeof(VS::Field::BackgroundTileRecord) == kLayoutTileBytes);
-static_assert(sizeof(VS::Field::MpdEnvironment) == kEnvironmentBytes);
-static_assert(offsetof(VS::Field::MpdEnvironment, background_rotation) ==
-              kEnvironmentRotationAt);
-static_assert(offsetof(VS::Field::MpdEnvironment, weather_kind) ==
-              kEnvironmentWeatherKindAt);
-static_assert(offsetof(VS::Field::MpdEnvironment, wind_strength) ==
-              kEnvironmentWindStrengthAt);
-static_assert(offsetof(VS::Field::MpdEnvironment, weather_area) ==
-              kEnvironmentWeatherAreaAt);
 static_assert(sizeof(VS::Content::DiscFile) == kDiscFileBytes);
 static_assert(sizeof(POLY_FT4) % sizeof(std::uint32_t) == 0);
 static_assert(sizeof(POLY_GT4) % sizeof(std::uint32_t) == 0);
@@ -284,28 +276,63 @@ void StoreLiveRoomBackgroundState(const RoomBackgroundState& state) {
   nativeBackgroundLayout = state.layout;
 }
 
+namespace {
+// The instance's weather area: the stored world-unit area, else the record's
+// cells.
+[[nodiscard]] WeatherArea InstanceWeatherArea(
+    const RoomInstance& instance, const Content::RoomEnvironment& record) {
+  if (instance.weather_area) return *instance.weather_area;
+  const Content::RoomWeatherArea& cells = record.weather_area;
+  return {.origin_x = static_cast<std::int16_t>(cells.origin_x),
+          .origin_z = static_cast<std::int16_t>(cells.origin_z),
+          .extent_x = static_cast<std::int16_t>(cells.end_x),
+          .extent_z = static_cast<std::int16_t>(cells.end_z)};
+}
+}  // namespace
+
 std::optional<RoomEnvironment> LiveRoomEnvironment() {
-  const VS::Field::MpdEnvironment* const record =
-      VS::Field::roomData.environment;
-  if (record == nullptr) return std::nullopt;
+  const RoomInstance* const instance = CurrentRoomInstance();
+  if (instance == nullptr || !instance->room.gameplay.environment) {
+    return std::nullopt;
+  }
+  const Content::RoomEnvironment& record = *instance->room.gameplay.environment;
+  const auto half = [](std::int32_t value) {
+    return static_cast<std::int16_t>(value);
+  };
+  const auto drift_interval = [](const Content::RoomWeatherDrift& drift) {
+    return static_cast<std::int16_t>(drift.interval);
+  };
   RoomEnvironment environment{
-      .background_rotation = Math::VectorOf(record->background_rotation),
-      .wind_direction = record->wind_direction,
-      .wind_direction_limit = record->wind_direction_limit,
-      .wind_direction_interval = record->wind_direction_interval,
-      .weather_intensity = record->weather_intensity,
-      .weather_intensity_limit = record->weather_intensity_limit,
-      .weather_intensity_interval = record->weather_intensity_interval,
-      .wind_strength = record->wind_strength,
-      .wind_strength_limit = record->wind_strength_limit,
-      .wind_strength_interval = record->wind_strength_interval,
-      .weather_area = {.origin_x = record->weather_area[0].halves[0],
-                       .origin_z = record->weather_area[0].halves[1],
-                       .extent_x = record->weather_area[1].halves[0],
-                       .extent_z = record->weather_area[1].halves[1]}};
-  std::ranges::copy(record->background_colors,
-                    environment.background_colors.begin());
+      .background_colors = {},
+      .background_rotation = {.x = record.sky_rotation[0],
+                              .y = record.sky_rotation[1],
+                              .z = record.sky_rotation[2]},
+      .wind_direction = half(record.wind_direction.base),
+      .wind_direction_limit = half(record.wind_direction.limit),
+      .wind_direction_interval = drift_interval(record.wind_direction),
+      .weather_intensity = half(record.intensity.base),
+      .weather_intensity_limit = half(record.intensity.limit),
+      .weather_intensity_interval = drift_interval(record.intensity),
+      .wind_strength = half(record.wind_strength.base),
+      .wind_strength_limit = half(record.wind_strength.limit),
+      .wind_strength_interval = drift_interval(record.wind_strength),
+      .weather_area = InstanceWeatherArea(*instance, record)};
+  for (std::size_t band = 0; band < kGradientColorCount; ++band) {
+    const Content::RoomSkyColor& color = record.sky.at(band);
+    environment.background_colors.at(band) = static_cast<std::int32_t>(
+        static_cast<std::uint32_t>(color.red) |
+        (static_cast<std::uint32_t>(color.green) << kGreenShift) |
+        (static_cast<std::uint32_t>(color.blue) << kBlueShift));
+  }
   return environment;
+}
+
+std::optional<WeatherArea> LiveRoomWeatherArea() {
+  const RoomInstance* const instance = CurrentRoomInstance();
+  if (instance == nullptr || !instance->room.gameplay.environment) {
+    return std::nullopt;
+  }
+  return InstanceWeatherArea(*instance, *instance->room.gameplay.environment);
 }
 
 std::optional<RoomEnvironment> LiveBackgroundHost::Environment() {
@@ -313,12 +340,9 @@ std::optional<RoomEnvironment> LiveBackgroundHost::Environment() {
 }
 
 void LiveBackgroundHost::StoreWeatherArea(const WeatherArea& area) {
-  VS::Field::MpdEnvironment* const record = VS::Field::roomData.environment;
-  if (record == nullptr) return;
-  record->weather_area[0].halves[0] = area.origin_x;
-  record->weather_area[0].halves[1] = area.origin_z;
-  record->weather_area[1].halves[0] = area.extent_x;
-  record->weather_area[1].halves[1] = area.extent_z;
+  RoomInstance* const instance = CurrentRoomInstance();
+  if (instance == nullptr || !instance->room.gameplay.environment) return;
+  instance->weather_area = area;
 }
 
 std::optional<CollisionMapExtent> LiveBackgroundHost::CollisionMapSize() {

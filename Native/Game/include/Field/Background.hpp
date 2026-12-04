@@ -13,6 +13,7 @@
 
 #include "Content/BackgroundAssets.hpp"
 #include "Field/Camera.hpp"
+#include "Field/WeatherArea.hpp"
 
 // The room background (BATTLE.PRG 146C.c:17431-17723 and 2842C.c:472-537):
 // the sky dome shaded with the room's five gradient colours, the solid
@@ -67,20 +68,9 @@ struct RoomBackgroundState {
                          const RoomBackgroundState&) = default;
 };
 
-// _mpdRoomSectionB.weatherArea: as loaded, a corner and the far corner in
-// 128-unit cells; InitializeRoomBackgroundColors turns them into a corner
-// and a span in world units.
-struct WeatherArea {
-  std::int16_t origin_x = 0;
-  std::int16_t origin_z = 0;
-  std::int16_t extent_x = 0;
-  std::int16_t extent_z = 0;
-
-  friend bool operator==(const WeatherArea&, const WeatherArea&) = default;
-};
-
-// The background and weather fields of the room's environment record
-// (_mpdRoomSectionB, 146C.h:136).
+// The background and weather fields of the room's environment
+// (Content::RoomEnvironment), as the rules read them: the gradient as
+// 0x00BBGGRR words and the weather area as the room last stored it.
 struct RoomEnvironment {
   GradientColors background_colors{};
   CameraVector background_rotation;
@@ -229,9 +219,9 @@ class BackgroundHost {
   BackgroundHost& operator=(BackgroundHost&&) = delete;
   virtual ~BackgroundHost() = default;
 
-  // vs_battle_roomData.environment, absent outside a room.
+  // The room's environment, absent outside a room or without one.
   [[nodiscard]] virtual std::optional<RoomEnvironment> Environment() = 0;
-  // Writes the weather area back into the room's environment record.
+  // Keeps the world-unit weather area for the rest of the room's stay.
   virtual void StoreWeatherArea(const WeatherArea& area) = 0;
   // vs_battle_roomData.collisionMap's size, absent without one.
   [[nodiscard]] virtual std::optional<CollisionMapExtent>

@@ -286,12 +286,11 @@ struct LiveRoom {
 // and an action whose second hit is kPanelHit; the globals come back after.
 struct LiveTrap {
   SavedGlobal saved_actors{VS::Battle::actors};
-  SavedGlobal saved_room{VS::Field::roomData};
   std::unique_ptr<VS::Battle::Actor> actor =
       std::make_unique<VS::Battle::Actor>();
   std::unique_ptr<VS::Battle::ActorStats> stats =
       std::make_unique<VS::Battle::ActorStats>();
-  VS::Field::MpdEnvironment environment{};
+  VS::test_support::ScopedRoomInstance room;
   ActionDefinition action{};
   VS::Battle::HitResult struck{};
 
@@ -303,9 +302,9 @@ struct LiveTrap {
     actor->stats = stats.get();
     VS::Battle::actors.fill(nullptr);
     VS::Battle::actors[0] = actor.get();
+    VS::Content::RoomEnvironment environment;
     environment.trap_level = 2;
-    VS::Field::roomData.environment = &environment;
-    VS::Field::roomData.header.environment_length = sizeof environment;
+    room.Room().gameplay.environment = environment;
     action.hits[1].stat_factor = 4;
     action.hits[1].affinity = 1;
     struck.target.target_limb = 1;

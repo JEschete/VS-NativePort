@@ -1141,7 +1141,7 @@ std::expected<Snapshot, std::string> Capture(
           VS::Actors::ResolveLiveActorInstance(identity) ||
       !components.has_value() || components->stats == nullptr ||
       components->body == nullptr || !VS::Field::roomData.is_loaded ||
-      VS::Field::roomData.environment == nullptr ||
+      !VS::Field::CurrentRoomEnvironment() ||
       VS::Field::LiveFileReadPending()) {
     return std::unexpected("gameplay is not ready for a semantic capture");
   }
@@ -1326,16 +1326,16 @@ std::expected<void, std::string> FinishResume() {
   const auto& state = pending->state;
   const auto identity = VS::Actors::LiveActorIdentityAt(0);
   const auto components = VS::Actors::LiveActorComponents(identity);
+  const auto& environment = VS::Field::CurrentRoomEnvironment();
   if (!VS::Boot::isGameplayActive || VS::Battle::characterState == nullptr ||
       VS::Battle::characterState !=
           VS::Actors::ResolveLiveActorInstance(identity) ||
       !components.has_value() || components->stats == nullptr ||
       components->body == nullptr || !VS::Field::roomData.is_loaded ||
-      VS::Field::roomData.environment == nullptr ||
-      VS::Field::zoneContext.zone_id != state.location.zone ||
+      !environment || VS::Field::zoneContext.zone_id != state.location.zone ||
       VS::Field::zoneContext.room_id != state.location.room ||
       VS::Field::zoneContext.scene_id != state.location.scene ||
-      VS::Field::roomData.environment->scene_id != state.location.scene ||
+      environment->area_map_scene != state.location.scene ||
       VS::Field::LiveFileReadPending() ||
       VS::State::ashleySnapshot.stats.is_pending != 0) {
     return std::unexpected("the staged resume room/Ashley spawn is not ready");
