@@ -12,6 +12,8 @@ from referencing import Registry, Resource
 ROOT = Path(__file__).resolve().parents[2]
 SCHEMAS = ROOT / "Native" / "Content" / "schemas"
 FIXTURES = ROOT / "Native" / "Tests" / "data"
+# A string constant's value, which may wrap after a comment line.
+WRAPPED_STRING = r' =\s+(?://[^\n]*\s+)?"([^"]+)"'
 
 
 def load(path: Path) -> dict:
@@ -55,7 +57,7 @@ class SchemaChecks:
         header = (
             ROOT / "Native" / "Content" / "include" / "Content" / self.header
         ).read_text(encoding="utf-8")
-        name = re.search(self.constant + r' = "([^"]+)"', header)
+        name = re.search(self.constant + WRAPPED_STRING, header)
         version = re.search(self.constant + r"Version = (\d+);", header)
         self.assertIsNotNone(name)
         self.assertIsNotNone(version)
@@ -491,7 +493,7 @@ class RoomGeometryGltfSchemaTests(SchemaChecks, unittest.TestCase):
         header = (
             ROOT / "Native" / "Content" / "include" / "Content" / "RoomGeometry.hpp"
         ).read_text(encoding="utf-8")
-        name = re.search(r'kRoomGeometryGltfSchema =\s+"([^"]+)"', header)
+        name = re.search("kRoomGeometryGltfSchema" + WRAPPED_STRING, header)
         version = re.search(r"kRoomGeometryGltfSchemaVersion = (\d+);", header)
         self.assertIsNotNone(name)
         self.assertIsNotNone(version)
