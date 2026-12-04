@@ -649,6 +649,7 @@
     <ClInclude Include="include\TestSupport\LearningRoot.hpp" />
     <ClInclude Include="include\TestSupport\ModelFixtures.hpp" />
     <ClInclude Include="include\TestSupport\MpdRooms.hpp" />
+    <ClInclude Include="include\TestSupport\RoomGeometrySection.hpp" />
     <ClInclude Include="include\TestSupport\RoomInstances.hpp" />
     <ClInclude Include="include\TestSupport\ScratchDataRoot.hpp" />
     <ClInclude Include="include\TestSupport\ScriptOpcodes.hpp" />

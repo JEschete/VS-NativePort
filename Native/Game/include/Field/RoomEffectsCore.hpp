@@ -11,11 +11,11 @@
 #include "Field/RoomEffects.hpp"
 #include "Render/RoomDraw.hpp"
 
-// The byte layouts of the room's geometry, texture effect and effect script
-// sections as the room effects read them (decomp 2842C.c:23-194 and
+// The byte layout of the room's geometry section as the room effects and the
+// room renderer read it (decomp 2842C.c:23-194 and
 // VS::Field::MpdPolygonUvView/VS::Field::MpdTriangleColorView), with
-// bounds-checked little-endian codecs. RoomEffects.cpp decodes every record
-// through these; RoomEffectsLive.cpp pins the offsets legacy code still shares.
+// bounds-checked little-endian loads and stores and the R3000 arithmetic the
+// effects keep. RoomEffectsLive.cpp pins the offsets legacy code still shares.
 namespace VS::Field::room_effects {
 static_assert(std::endian::native == std::endian::little,
               "the MPD sections are little-endian");
@@ -30,7 +30,6 @@ inline constexpr std::size_t kGroupDepthBiasOffset = 2;
 inline constexpr std::size_t kGroupPositionWord = 1;
 inline constexpr std::size_t kGroupRotationWord = 4;
 inline constexpr std::size_t kGroupPolygonBlockWord = 7;
-inline constexpr std::size_t kGroupVectorWords = 3;
 inline constexpr std::uint32_t kGroupHiddenFlag = 0x100;
 inline constexpr std::uint32_t kGroupDisabledFlag = 0x1000;
 inline constexpr std::uint32_t kGroupSwingRotationFlags = 0x6000;
@@ -53,35 +52,6 @@ inline constexpr std::size_t kQuadUvExtent = 0x28;
 inline constexpr CornerOffsets kPolygonRedOffsets{0xC, 0x10, 0x14, 0x24};
 // The triangle and quad counts ahead of a polygon block.
 inline constexpr std::size_t kPolygonBlockCountsBytes = 8;
-
-// Texture effect records: the flag bytes shared by every kind, each kind's
-// section stride (zero for the kinds the walk stops at) and the bytes each
-// decoded record covers.
-inline constexpr std::size_t kEffectNeedsResetOffset = 4;
-inline constexpr std::size_t kEffectStartsInactiveOffset = 5;
-inline constexpr std::size_t kEffectKindOffset = 6;
-using KindBytes = std::array<std::size_t, kRoomTextureEffectKindCount>;
-inline constexpr KindBytes kTextureEffectStrides{24, 20, 32, 0, 0, 0, 36};
-inline constexpr std::size_t kTextureFrameEffectBytes = 0x18;
-inline constexpr std::size_t kTextureImageEffectBytes = 0x14;
-inline constexpr std::size_t kTextureScrollEffectBytes = 0x1C;
-inline constexpr std::size_t kSwingEffectBytes = 0x24;
-inline constexpr KindBytes kTextureEffectRecordBytes{
-    kTextureFrameEffectBytes,
-    kTextureImageEffectBytes,
-    kTextureScrollEffectBytes,
-    0,
-    0,
-    0,
-    kSwingEffectBytes,
-};
-
-// Effect scripts: a header (the object count and the starts-active byte),
-// one geometry group id per object padded to four bytes, then the commands
-// up to a zero-size terminator.
-inline constexpr std::size_t kScriptHeaderBytes = 4;
-inline constexpr std::size_t kScriptActiveOffset = 2;
-inline constexpr std::size_t kCommandOpcodeOffset = 2;
 
 // NOLINTNEXTLINE(bugprone-easily-swappable-parameters): a range check over
 // sizes
@@ -119,46 +89,4 @@ struct UnsignedDivision {
 [[nodiscard]] std::int32_t WrappingNegate(std::int32_t value);
 // ABS(): the most negative value stays itself.
 [[nodiscard]] std::int32_t WrappingAbs(std::int32_t value);
-
-// The texture effect records.
-[[nodiscard]] TextureFrameEffect DecodeTextureFrameEffect(
-    std::span<const std::byte, kTextureFrameEffectBytes> bytes);
-void EncodeTextureFrameEffect(
-    const TextureFrameEffect& effect,
-    std::span<std::byte, kTextureFrameEffectBytes> bytes);
-[[nodiscard]] TextureScrollEffect DecodeTextureScrollEffect(
-    std::span<const std::byte, kTextureScrollEffectBytes> bytes);
-void EncodeTextureScrollEffect(
-    const TextureScrollEffect& effect,
-    std::span<std::byte, kTextureScrollEffectBytes> bytes);
-[[nodiscard]] TextureImageEffect DecodeTextureImageEffect(
-    std::span<const std::byte, kTextureImageEffectBytes> bytes);
-void EncodeTextureImageEffect(
-    const TextureImageEffect& effect,
-    std::span<std::byte, kTextureImageEffectBytes> bytes);
-[[nodiscard]] SwingEffect DecodeSwingEffect(
-    std::span<const std::byte, kSwingEffectBytes> bytes);
-void EncodeSwingEffect(const SwingEffect& effect,
-                       std::span<std::byte, kSwingEffectBytes> bytes);
-
-// The bytes an effect script's header and padded group ids take.
-[[nodiscard]] std::size_t ScriptPreambleBytes(std::uint8_t object_count);
-
-// Decoding one command at a script cursor.
-enum class CommandStatus : std::uint8_t {
-  kDecoded,
-  // A zero size or an opcode past the table ends the object's script.
-  kEnd,
-  kHeaderOutOfRange,
-  kNegativeOpcode,
-  kTruncated,
-};
-struct DecodedCommand {
-  CommandStatus status = CommandStatus::kEnd;
-  RoomEffectCommand command;
-};
-// The bytes each opcode's handler reads, header included.
-[[nodiscard]] std::size_t CommandExtent(RoomEffectOpcode opcode);
-[[nodiscard]] DecodedCommand DecodeCommand(std::span<const std::byte> scripts,
-                                           std::size_t cursor);
 }  // namespace VS::Field::room_effects

@@ -7,9 +7,11 @@
 #include <span>
 
 #include "Audio/SfxLive.hpp"
+#include "Content/RoomEffects.hpp"
 #include "Core/Memory/HeapLive.hpp"
 #include "Field/CollisionMapLive.hpp"
 #include "Field/Gimmicks.hpp"
+#include "Field/LoadedRoom.hpp"
 #include "Field/Mpd.hpp"
 #include "Field/Room.hpp"
 #include "Field/RoomEffects.hpp"
@@ -78,31 +80,34 @@ namespace {
 // The sound group the room bank's sounds play in.
 constexpr int kRoomSoundGroup = 0x200;
 
-// A section the room loader filled: empty when it is missing or its length
-// is not positive, as the original's (int)length > 0 tests.
-template <class Byte>
-std::span<Byte> Section(void* data, std::uint32_t length) {
+// The geometry section the room loader filled: empty when it is missing or
+// its length is not positive, as the original's (int)length > 0 tests.
+std::span<std::byte> GeometrySection(void* data, std::uint32_t length) {
   if (data == nullptr || static_cast<std::int32_t>(length) <= 0) {
     return {};
   }
-  return {static_cast<Byte*>(data), length};
+  return {static_cast<std::byte*>(data), length};
 }
 
 class LiveHost final : public RoomEffectHost {
  public:
   std::span<std::byte> Geometry() override {
-    return Section<std::byte>(VS::Field::roomData.geometry,
-                              VS::Field::roomData.header.geometry_length);
+    return GeometrySection(VS::Field::roomData.geometry,
+                           VS::Field::roomData.header.geometry_length);
   }
-  std::span<std::byte> TextureEffects() override {
-    return Section<std::byte>(
-        VS::Field::roomData.texture_effects,
-        VS::Field::roomData.header.texture_effects_length);
+  std::span<const Content::RoomTextureEffect> TextureEffects() override {
+    const RoomInstance* const instance = CurrentRoomInstance();
+    if (instance == nullptr) {
+      return {};
+    }
+    return instance->room.effects.texture_effects;
   }
-  std::span<const std::byte> EffectScripts() override {
-    return Section<const std::byte>(
-        VS::Field::roomData.effect_scripts,
-        VS::Field::roomData.header.effect_scripts_length);
+  std::span<const Content::RoomEffectScript> EffectScripts() override {
+    const RoomInstance* const instance = CurrentRoomInstance();
+    if (instance == nullptr) {
+      return {};
+    }
+    return instance->room.effects.effect_scripts;
   }
 
   bool HasSoundBank() override {

@@ -13,6 +13,9 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include "Content/ModuleData.hpp"
+#include "Content/RoomDefinition.hpp"
+#include "Content/RoomEffects.hpp"
+#include "Content/RoomGeometryLayout.hpp"
 #include "Core/Memory/HeapLive.hpp"
 #include "Field/Gimmicks.hpp"
 #include "Field/Room.hpp"
@@ -21,13 +24,15 @@
 #include "Field/RoomEffectsLive.hpp"
 #include "Legacy/Psx.hpp"
 #include "TestSupport/ChannelWarnings.hpp"
+#include "TestSupport/RoomGeometrySection.hpp"
+#include "TestSupport/RoomInstances.hpp"
 
 namespace {
+namespace content = VS::Content;
 namespace fx = VS::Field;
 namespace layout = VS::Field::room_effects;
 using Bytes = std::vector<std::byte>;
 using fx::RoomEffectCommandResult;
-using fx::RoomEffectOpcode;
 using VS::test_support::ChannelWarnings;
 
 constexpr const char* kChannel = "field.effects";
@@ -80,68 +85,13 @@ fx::RoomEffectStorageId StorageAt(std::uintptr_t value) {
   return static_cast<fx::RoomEffectStorageId>(value);
 }
 
-std::int16_t Low(std::int32_t value) {
-  return static_cast<std::int16_t>(static_cast<std::uint32_t>(value) & 0xFFFFU);
-}
-
-std::int16_t High(std::int32_t value) {
-  return static_cast<std::int16_t>(static_cast<std::uint32_t>(value) >> 16U);
-}
-
-// Builds an effect script section: each script's header and group ids,
-// then its commands, then the zero-size terminator.
-struct Script {
-  Bytes bytes;
-
-  std::size_t Begin(std::initializer_list<std::int8_t> ids,
-                    std::uint8_t active) {
-    const std::size_t start = bytes.size();
-    const auto count = static_cast<std::uint8_t>(ids.size());
-    bytes.resize(start + layout::ScriptPreambleBytes(count));
-    Put(bytes, start, count);
-    Put(bytes, start + 2, active);
-    std::size_t at = start + 4;
-    for (const std::int8_t id : ids) {
-      Put(bytes, at++, id);
-    }
-    return start;
-  }
-
-  std::size_t Raw(std::int16_t size, std::int16_t opcode,
-                  std::initializer_list<std::int16_t> operands) {
-    const std::size_t at = bytes.size();
-    bytes.resize(at + 4 + (operands.size() * 2));
-    Put(bytes, at, size);
-    Put(bytes, at + 2, opcode);
-    std::size_t operand_at = at + 4;
-    for (const std::int16_t operand : operands) {
-      Put(bytes, operand_at, operand);
-      operand_at += 2;
-    }
-    return at;
-  }
-
-  std::size_t Add(RoomEffectOpcode opcode,
-                  std::initializer_list<std::int16_t> operands) {
-    return Raw(static_cast<std::int16_t>(4 + (operands.size() * 2)),
-               static_cast<std::int16_t>(opcode), operands);
-  }
-
-  std::size_t Jump(std::int16_t distance) {
-    return Raw(distance, static_cast<std::int16_t>(RoomEffectOpcode::kJump),
-               {});
-  }
-
-  std::size_t End() { return Raw(0, 0, {}); }
-};
-
-fx::RoomEffectCommand MakeCommand(
-    RoomEffectOpcode opcode, std::initializer_list<std::int16_t> operands) {
-  Script script;
-  script.Add(opcode, operands);
-  const auto decoded = layout::DecodeCommand(script.bytes, 0);
-  REQUIRE(decoded.status == layout::CommandStatus::kDecoded);
-  return decoded.command;
+// A script whose one object moves geometry group 0, running from the room's
+// start.
+content::RoomEffectScript GroupScript(
+    std::vector<content::RoomScriptCommand> commands) {
+  return {.starts_active = true,
+          .objects = {std::uint32_t{0}},
+          .commands = std::move(commands)};
 }
 
 struct SoundCall {
@@ -164,8 +114,8 @@ struct ImageMove {
 // Records every call the room effects make into the rest of the game.
 struct FakeHost final : fx::RoomEffectHost {
   Bytes geometry;
-  Bytes textures;
-  Bytes scripts;
+  std::vector<content::RoomTextureEffect> textures;
+  std::vector<content::RoomEffectScript> scripts;
   bool sound_bank = true;
   bool fast_forward = false;
   bool refuse_storage = false;
@@ -178,8 +128,12 @@ struct FakeHost final : fx::RoomEffectHost {
   std::uintptr_t next_storage = 1;
 
   std::span<std::byte> Geometry() override { return geometry; }
-  std::span<std::byte> TextureEffects() override { return textures; }
-  std::span<const std::byte> EffectScripts() override { return scripts; }
+  std::span<const content::RoomTextureEffect> TextureEffects() override {
+    return textures;
+  }
+  std::span<const content::RoomEffectScript> EffectScripts() override {
+    return scripts;
+  }
   bool HasSoundBank() override { return sound_bank; }
   void PlayCenteredSound(std::int32_t sound_index) override {
     sounds.push_back({'c', sound_index, 0, 0});
@@ -217,42 +171,49 @@ struct FakeHost final : fx::RoomEffectHost {
   bool FastForwarding() override { return fast_forward; }
 };
 
-// Two geometry groups and a polygon after them; a frame effect on the
-// polygon and a swing on group 1 that starts inactive; one script that
-// starts with two objects and one that waits to be started.
+// Two geometry groups, the first with one quad; a frame effect on the quad
+// and a swing on group 1 that starts inactive; one script that starts with
+// two objects and one that waits to be started.
 struct StandardRoom {
-  static constexpr std::size_t kPolygon = Group(2);
-  static constexpr std::size_t kSwingRecord = 24;
+  // The quad's record: after the group records and group 0's block counts.
+  static constexpr std::size_t kPolygon = Group(2) + 8;
   FakeHost host;
   fx::RoomEffectState state;
 
   StandardRoom() {
-    host.geometry = MakeGeometry(2, 0x28);
+    host.geometry = VS::test_support::CanonicalRoomGeometry(
+        {.groups = {{.triangles = 0, .quads = 1},
+                    {.triangles = 0, .quads = 0}}});
     SetGroupWord(host.geometry, 0, 1, 5);
     SetGroupWord(host.geometry, 0, 2, -6);
     SetGroupWord(host.geometry, 0, 3, 7);
     SetGroupWord(host.geometry, 0, 4, 0x100);
     SetGroupWord(host.geometry, 0, 5, 0x200);
     SetGroupWord(host.geometry, 0, 6, 0x300);
-    host.textures.resize(68);
-    Put(host.textures, 0, static_cast<std::int32_t>(kPolygon));
-    Put<std::uint8_t>(host.textures, 0xA, 2);
-    Put<std::uint8_t>(host.textures, 0xB, 1);
-    Put<std::uint8_t>(host.textures, 0xD, 8);
-    Put(host.textures, kSwingRecord, static_cast<std::int32_t>(Group(1)));
-    Put<std::uint8_t>(host.textures, kSwingRecord + 5, 1);
-    Put<std::uint8_t>(host.textures, kSwingRecord + 6, 6);
-    Put<std::uint8_t>(host.textures, 60 + 6, 3);
-    Script script;
-    script.Begin({0, -1}, 1);
-    script.Add(RoomEffectOpcode::kSkip, {});
-    script.End();
-    script.Begin({1}, 0);
-    script.End();
-    host.scripts = script.bytes;
+    content::RoomTextureFrames frames;
+    frames.polygon = {
+        .group = 0, .kind = content::RoomPolygonKind::kQuad, .index = 0};
+    frames.frame_size = {.u = 0, .v = 8};
+    frames.frames = 2;
+    frames.columns = 1;
+    frames.corners.resize(fx::kRoomEffectUvCorners);
+    host.textures = {{.starts_active = true, .effect = frames},
+                     {.starts_active = false,
+                      .effect = content::RoomSwing{
+                          .group = 1, .axis = content::RoomSwingAxis::kZ}}};
+    host.scripts = {{.starts_active = true,
+                     .objects = {std::uint32_t{0}, std::nullopt},
+                     .commands = {content::RoomScriptSkip{}}},
+                    {.starts_active = false,
+                     .objects = {std::uint32_t{1}},
+                     .commands = {}}};
   }
 
   void Initialize() { fx::InitializeRoomEffects(state, host); }
+
+  [[nodiscard]] fx::SwingEffect& Swing() {
+    return std::get<fx::SwingEffect>(state.instances.at(1).texture);
+  }
 };
 }  // namespace
 
@@ -633,15 +594,21 @@ TEST_CASE("Room set-up fills the texture effect slots from their records",
   StandardRoom room;
   room.Initialize();
   const auto& slots = room.state.instances;
+  fx::TextureFrameEffect frames;
+  frames.geometry_offset = StandardRoom::kPolygon;
+  frames.frame_count = 2;
+  frames.columns = 1;
+  frames.frame_height = 8;
+  fx::SwingEffect swing;
+  swing.geometry_offset = static_cast<std::int32_t>(Group(1));
+  swing.needs_reset = 1;
+  swing.axis = 3;
   CHECK(room.state.texture_effect_count == 2);
   CHECK(slots.at(0).active == 1);
+  CHECK(slots.at(0).texture == fx::RoomTextureEffectState{frames});
   CHECK(slots.at(1).active == 0);
-  CHECK(slots.at(1).kind_or_object_count == 6);
-  CHECK(slots.at(1).data_offset == StandardRoom::kSwingRecord);
+  CHECK(slots.at(1).texture == fx::RoomTextureEffectState{swing});
   CHECK(slots.at(1).update_enabled == 1);
-  CHECK(Get<std::uint8_t>(room.host.textures, 4) == 1);
-  CHECK(Get<std::uint8_t>(room.host.textures, StandardRoom::kSwingRecord + 4) ==
-        1);
 }
 
 TEST_CASE("Room set-up builds the objects of the scripts that start active",
@@ -649,66 +616,87 @@ TEST_CASE("Room set-up builds the objects of the scripts that start active",
   StandardRoom room;
   room.Initialize();
   fx::RoomEffectObject first;
-  first.object_id = 0;
+  first.group = 0;
   first.group_offset = Group(0);
-  first.cursor = 8;
+  first.cursor = 0;
   first.position = {80, -96, 112};
   first.rotation = {0x100, 0x200, 0x300};
   fx::RoomEffectObject inert;
-  inert.cursor = 8;
+  inert.cursor = 0;
   const auto& slots = room.state.instances;
   CHECK(room.state.script_count == 2);
   CHECK(slots.at(64).objects ==
         std::vector<fx::RoomEffectObject>{first, inert});
   CHECK(slots.at(64).storage == StorageAt(1));
   CHECK(slots.at(65).active == 0);
-  CHECK(slots.at(65).data_offset == 16);
+  CHECK(slots.at(65).script == 1);
   CHECK(slots.at(65).objects.empty());
   CHECK(room.host.reserved == std::vector<std::size_t>{104});
   CHECK(room.state.sound_id == -1);
 }
 
-TEST_CASE("Room set-up refuses effect scripts that leave their section",
+TEST_CASE("Texture effects whose target the geometry lacks stop at once",
           "[field][field-room-effects]") {
   ChannelWarnings warnings{kChannel};
   StandardRoom room;
-  Script unterminated;
-  unterminated.Begin({0}, 1);
-  unterminated.Add(RoomEffectOpcode::kSkip, {});
-  Script negative;
-  negative.Begin({0}, 1);
-  negative.Raw(-4, 2, {});
-  negative.End();
-  for (const Bytes& scripts : {unterminated.bytes, negative.bytes, Bytes(2)}) {
-    room.host.scripts = scripts;
-    room.Initialize();
-    CHECK(room.state.script_count == 0);
+  std::get<content::RoomTextureFrames>(room.host.textures.at(0).effect)
+      .polygon.group = 1;
+  std::get<content::RoomSwing>(room.host.textures.at(1).effect).group = 2;
+  room.host.textures.at(1).starts_active = true;
+  room.host.scripts.clear();
+  const Bytes geometry = room.host.geometry;
+  room.Initialize();
+  CHECK(room.state.texture_effect_count == 2);
+  for (const std::size_t slot : {0U, 1U}) {
+    CHECK(room.state.instances.at(slot).active == 1);
+    CHECK(std::holds_alternative<std::monostate>(
+        room.state.instances.at(slot).texture));
   }
-  CHECK(room.host.reserved.empty());
+  fx::UpdateRoomEffects(room.state, room.host);
+  CHECK(room.state.instances.at(0).active == 0);
+  CHECK(room.state.instances.at(1).active == 0);
+  CHECK(room.host.geometry == geometry);
+  room.host.geometry.resize(8);
+  room.Initialize();
   CHECK(warnings.messages ==
-        Messages{"Effect script at 0 refused: its command at 12 leaves the 12 "
-                 "byte section",
-                 "Effect script at 0 refused: its command at 8 has size -4",
-                 "Effect script at 0 refused: its header leaves the 2 byte "
-                 "section"});
+        Messages{"Texture effect 0 refused: geometry group 1 has no quad 0 "
+                 "(it has 0)",
+                 "Texture effect 1 refused: its group 2 is past the 2 groups",
+                 "Texture effect 0 refused: geometry section's 2 group records "
+                 "pass its end",
+                 "Texture effect 1 refused: geometry section's 2 group records "
+                 "pass its end"});
 }
 
-TEST_CASE("Room set-up refuses texture effects that leave their section",
+TEST_CASE("Room set-up holds texture effects and scripts to their slots",
           "[field][field-room-effects]") {
   ChannelWarnings warnings{kChannel};
   StandardRoom room;
-  room.host.scripts.clear();
-  room.host.textures.resize(56);
+  const content::RoomTextureEffect frames = room.host.textures.at(0);
+  const content::RoomEffectScript waiting = room.host.scripts.at(1);
+  room.host.textures.resize(65, frames);
+  room.host.scripts.resize(37, waiting);
   room.Initialize();
-  CHECK(room.state.texture_effect_count == 1);
-  room.host.textures.resize(30);
+  CHECK(room.state.texture_effect_count == 64);
+  CHECK(room.state.script_count == 36);
+  CHECK(room.state.instances.at(99).script == 35);
+  CHECK(warnings.messages == Messages{"Texture effects past slot 64 refused",
+                                      "Effect scripts past slot 100 refused"});
+}
+
+TEST_CASE("Building the objects of a script the room lacks is refused",
+          "[field][field-room-effects]") {
+  ChannelWarnings warnings{kChannel};
+  StandardRoom room;
   room.Initialize();
-  CHECK(room.state.texture_effect_count == 1);
+  fx::RoomEffectInstance& instance = room.state.instances.at(65);
+  instance.script = 2;
+  fx::CreateRoomEffectObjects(instance, room.host);
+  CHECK(instance.objects.empty());
+  CHECK(instance.storage == Storage::kNone);
+  CHECK(room.host.reserved == std::vector<std::size_t>{104});
   CHECK(warnings.messages ==
-        Messages{"Texture effect at 24 refused: its kind 6 record leaves the "
-                 "56 byte section",
-                 "Texture effect at 24 refused: its kind leaves the 30 byte "
-                 "section"});
+        Messages{"Effect script 2 refused: the room has 2 effect scripts"});
 }
 
 TEST_CASE("A script whose objects the heap refuses ends on its first update",
@@ -724,7 +712,7 @@ TEST_CASE("A script whose objects the heap refuses ends on its first update",
   CHECK(room.state.instances.at(64).active == 0);
   CHECK(room.host.released.empty());
   CHECK(warnings.messages ==
-        Messages{"Effect script at 0: the heap refused 2 objects"});
+        Messages{"Effect script 0: the heap refused 2 objects"});
 }
 
 TEST_CASE("Rebuilding script objects that were never released is reported",
@@ -738,9 +726,9 @@ TEST_CASE("Rebuilding script objects that were never released is reported",
   CHECK(room.host.reserved == std::vector<std::size_t>{104, 104, 104});
   CHECK(room.state.instances.at(64).storage == StorageAt(3));
   CHECK(warnings.messages ==
-        Messages{"Effect script at 0 rebuilt its objects without releasing "
+        Messages{"Effect script 0 rebuilt its objects without releasing "
                  "them; releasing them now",
-                 "Effect script at 0 replaces objects that were never "
+                 "Effect script 0 replaces objects that were never "
                  "released; leaving them to the heap"});
 }
 
@@ -837,17 +825,17 @@ TEST_CASE("Room effect updates run active texture effects and scripts",
   fx::UpdateRoomEffects(room.state, room.host);
   CHECK(Get<std::uint8_t>(room.host.geometry, StandardRoom::kPolygon + 0x19) ==
         8);
-  CHECK(Get<std::uint8_t>(room.host.textures, 0xF) == 1);
+  CHECK(std::get<fx::TextureFrameEffect>(room.state.instances.at(0).texture)
+            .frame == 1);
   CHECK(room.state.instances.at(64).active == 1);
-  CHECK(Get<std::uint8_t>(room.host.textures, StandardRoom::kSwingRecord + 4) ==
-        1);
+  CHECK(room.Swing().needs_reset == 1);
   fx::UpdateRoomEffects(room.state, room.host);
   CHECK(room.state.instances.at(64).active == 0);
   CHECK(room.state.instances.at(64).objects.empty());
   CHECK(room.host.released == std::vector<Storage>{StorageAt(1)});
 }
 
-TEST_CASE("Room effect updates skip disabled slots and stop broken records",
+TEST_CASE("Room effect updates skip disabled slots and stop broken effects",
           "[field][field-room-effects]") {
   ChannelWarnings warnings{kChannel};
   StandardRoom room;
@@ -855,32 +843,28 @@ TEST_CASE("Room effect updates skip disabled slots and stop broken records",
   CHECK(fx::ToggleRoomEffectUpdates(room.state, 0));
   CHECK(fx::ToggleRoomEffectUpdates(room.state, 64));
   room.state.instances.at(1).active = 1;
-  room.state.instances.at(1).data_offset = 60;
+  room.Swing().geometry_offset = 200;
   fx::UpdateRoomEffects(room.state, room.host);
-  CHECK(Get<std::uint8_t>(room.host.textures, 0xF) == 0);
+  CHECK(std::get<fx::TextureFrameEffect>(room.state.instances.at(0).texture)
+            .frame == 0);
   CHECK(room.state.instances.at(64).objects.at(0).cursor ==
-        std::optional<std::size_t>{8});
+        std::optional<std::size_t>{0});
   CHECK(room.state.instances.at(1).active == 0);
   CHECK(warnings.messages ==
-        Messages{"Texture effect record at 60 refused: it leaves the 68 byte "
-                 "section"});
+        Messages{"Swing effect refused: its group at 200 leaves the 188 byte "
+                 "geometry"});
 }
 
-TEST_CASE("Texture effect kinds without a handler stop on their first update",
+TEST_CASE("Texture effect slots without an effect stop on their first update",
           "[field][field-room-effects]") {
   ChannelWarnings warnings{kChannel};
   FakeHost host;
   fx::RoomEffectState state;
   state.texture_effect_count = 70;
-  for (std::size_t index = 0; index < 2; ++index) {
-    state.instances.at(index).active = 1;
-    state.instances.at(index).update_enabled = 1;
-  }
-  state.instances.at(0).kind_or_object_count = 4;
-  state.instances.at(1).kind_or_object_count = 9;
+  state.instances.at(0).active = 1;
+  state.instances.at(0).update_enabled = 1;
   fx::UpdateRoomEffects(state, host);
   CHECK(state.instances.at(0).active == 0);
-  CHECK(state.instances.at(1).active == 1);
   CHECK(warnings.messages ==
         Messages{"Texture effect count 70 held to the 64 slots"});
 }
@@ -891,9 +875,9 @@ struct ScriptRoom {
   FakeHost host;
   fx::RoomEffectState state;
 
-  explicit ScriptRoom(const Script& script) {
+  explicit ScriptRoom(content::RoomEffectScript script) {
     host.geometry = MakeGeometry(1, 0);
-    host.scripts = script.bytes;
+    host.scripts.push_back(std::move(script));
     fx::InitializeRoomEffects(state, host);
   }
 
@@ -904,35 +888,23 @@ struct ScriptRoom {
   bool Run() { return fx::ExecuteRoomEffectCommands(state, host, 64); }
 };
 
-// A one-object script holding a single raw command.
-Script SingleCommandScript(std::int16_t size, std::int16_t opcode) {
-  Script script;
-  script.Begin({0}, 1);
-  script.Raw(size, opcode, {});
-  script.End();
-  return script;
-}
-
 // An object on group 0 of a one-group geometry.
 fx::RoomEffectObject GroupObject() {
   fx::RoomEffectObject object;
-  object.object_id = 0;
+  object.group = 0;
   object.group_offset = Group(0);
-  object.cursor = 8;
+  object.cursor = 0;
   return object;
 }
 
 // A group placed by SetTransform, given a velocity, then advanced twice.
 ScriptRoom TransformThenVelocityRoom() {
-  Script script;
-  script.Begin({0}, 1);
-  script.Add(RoomEffectOpcode::kSetTransform,
-             {Low(176), High(176), Low(-48), High(-48), Low(80), High(80), 0x11,
-              0, 0x22, 0, 0x33, 0});
-  script.Add(RoomEffectOpcode::kVelocity, {12, -12, 24, 0, 0, 0, 0, 0});
-  CHECK(script.Add(RoomEffectOpcode::kAdvanceMotion, {2, 2}) == 56);
-  script.End();
-  return ScriptRoom{script};
+  return ScriptRoom{GroupScript(
+      {content::RoomScriptSetTransform{.position = {176, -48, 80},
+                                       .rotation = {0x11, 0x22, 0x33}},
+       content::RoomScriptVelocity{.velocity = {12, -12, 24}},
+       content::RoomScriptAdvanceMotion{
+           .duration = 2, .motion = content::RoomScriptMotion::kDamped}})};
 }
 }  // namespace
 
@@ -940,7 +912,7 @@ TEST_CASE("Effect scripts place a group by its transform",
           "[field][field-room-effects]") {
   ScriptRoom room = TransformThenVelocityRoom();
   CHECK(room.Run());
-  CHECK(room.Object(0).cursor == std::optional<std::size_t>{56});
+  CHECK(room.Object(0).cursor == std::optional<std::size_t>{2});
   CHECK(room.Object(0).elapsed == 1);
   CHECK(room.Object(0).velocity == fx::RoomEffectVector{12, -12, 24});
   CHECK(GroupWords(room.host.geometry, 0, 1, 6) ==
@@ -1022,15 +994,16 @@ TEST_CASE("Radial velocities push away from the centre within their speed",
   object.position = {160, 0, -160};
   CHECK(fx::SetRoomEffectRadialVelocity(
             object,
-            MakeCommand(RoomEffectOpcode::kRadialVelocity, {0, 0, 0, 30, 3})) ==
+            content::RoomScriptRadialVelocity{
+                .centre = {0, 0, 0}, .speed = 30, .damping = 3}) ==
         RoomEffectCommandResult::kAdvance);
   CHECK(object.velocity == fx::RoomEffectVector{5, 7, -5});
   CHECK(object.velocity_damping == 4);
   CHECK(object.angular_velocity == fx::RoomEffectVector{-11, -25, 0});
   CHECK(object.angular_damping == 0);
   CHECK(fx::SetRoomEffectRadialVelocity(
-            object,
-            MakeCommand(RoomEffectOpcode::kRadialVelocity, {0, 0, 0, 5, 0})) ==
+            object, content::RoomScriptRadialVelocity{.centre = {0, 0, 0},
+                                                      .speed = 5}) ==
         RoomEffectCommandResult::kAdvance);
   CHECK(object.velocity == fx::RoomEffectVector{0, 1, 0});
 }
@@ -1038,9 +1011,11 @@ TEST_CASE("Radial velocities push away from the centre within their speed",
 TEST_CASE("Velocity commands set both vectors and their damping",
           "[field][field-room-effects]") {
   fx::RoomEffectObject object;
-  CHECK(fx::SetRoomEffectVelocity(object,
-                                  MakeCommand(RoomEffectOpcode::kVelocity,
-                                              {-1, 2, -3, 4, 5, -6, 7, 8})) ==
+  CHECK(fx::SetRoomEffectVelocity(
+            object, content::RoomScriptVelocity{.velocity = {-1, 2, -3},
+                                                .damping = 4,
+                                                .spin = {5, -6, 7},
+                                                .spin_damping = 8}) ==
         RoomEffectCommandResult::kAdvance);
   CHECK(object.velocity == fx::RoomEffectVector{-1, 2, -3});
   CHECK(object.velocity_damping == 4);
@@ -1053,14 +1028,15 @@ TEST_CASE("Motion commands wait out their duration or until the group stops",
   FakeHost host;
   host.geometry = MakeGeometry(1, 0);
   fx::RoomEffectObject object = GroupObject();
-  const auto timed = MakeCommand(RoomEffectOpcode::kAdvanceMotion, {2, 0});
+  const content::RoomScriptAdvanceMotion timed{
+      .duration = 2, .motion = content::RoomScriptMotion::kNone};
   CHECK(fx::AdvanceRoomEffectMotion(object, timed, host) ==
         RoomEffectCommandResult::kWait);
   CHECK(fx::AdvanceRoomEffectMotion(object, timed, host) ==
         RoomEffectCommandResult::kAdvance);
   CHECK(object.elapsed == 0);
-  const auto until_still =
-      MakeCommand(RoomEffectOpcode::kAdvanceMotion, {Low(0x8000), 1});
+  const content::RoomScriptAdvanceMotion until_still{
+      .duration = std::nullopt, .motion = content::RoomScriptMotion::kGravity};
   object.velocity_damping = 2;
   CHECK(fx::AdvanceRoomEffectMotion(object, until_still, host) ==
         RoomEffectCommandResult::kWait);
@@ -1075,19 +1051,20 @@ TEST_CASE("Play sound commands start the room sound centred or silent",
           "[field][field-room-effects]") {
   FakeHost host;
   fx::RoomEffectState state;
-  CHECK(fx::ExecuteRoomEffectPlaySound(
-            MakeCommand(RoomEffectOpcode::kPlaySound, {0, 9}), state, host) ==
+  const content::RoomScriptPlaySound centred{
+      .sound = 9, .mode = content::RoomScriptSoundMode::kCentred};
+  const content::RoomScriptPlaySound silent{
+      .sound = 9, .mode = content::RoomScriptSoundMode::kSilent};
+  CHECK(fx::ExecuteRoomEffectPlaySound(centred, state, host) ==
         RoomEffectCommandResult::kAdvance);
   CHECK(state.sound_id == 9);
-  CHECK(fx::ExecuteRoomEffectPlaySound(
-            MakeCommand(RoomEffectOpcode::kPlaySound, {1, 9}), state, host) ==
+  CHECK(fx::ExecuteRoomEffectPlaySound(silent, state, host) ==
         RoomEffectCommandResult::kAdvance);
   state.sound_restored = true;
-  CHECK(fx::ExecuteRoomEffectPlaySound(
-            MakeCommand(RoomEffectOpcode::kPlaySound, {1, 9}), state, host) ==
+  CHECK(fx::ExecuteRoomEffectPlaySound(silent, state, host) ==
         RoomEffectCommandResult::kAdvance);
-  CHECK(fx::ExecuteRoomEffectStopSound(
-            MakeCommand(RoomEffectOpcode::kStopSound, {0, 9}), state, host) ==
+  CHECK(fx::ExecuteRoomEffectStopSound(content::RoomScriptStopSound{.sound = 9},
+                                       state, host) ==
         RoomEffectCommandResult::kAdvance);
   CHECK(state.sound_id == -1);
   CHECK(host.sounds ==
@@ -1101,11 +1078,11 @@ TEST_CASE("Sound commands do nothing in a room without a sound bank",
   host.sound_bank = false;
   fx::RoomEffectState state;
   state.sound_id = 4;
-  CHECK(fx::ExecuteRoomEffectPlaySound(
-            MakeCommand(RoomEffectOpcode::kPlaySound, {0, 9}), state, host) ==
+  CHECK(fx::ExecuteRoomEffectPlaySound(content::RoomScriptPlaySound{.sound = 9},
+                                       state, host) ==
         RoomEffectCommandResult::kAdvance);
-  CHECK(fx::ExecuteRoomEffectStopSound(
-            MakeCommand(RoomEffectOpcode::kStopSound, {0, 9}), state, host) ==
+  CHECK(fx::ExecuteRoomEffectStopSound(content::RoomScriptStopSound{.sound = 9},
+                                       state, host) ==
         RoomEffectCommandResult::kAdvance);
   fx::DuckRoomEffectSound(state, host, true);
   fx::RestartRoomEffectSound(state, host);
@@ -1142,21 +1119,21 @@ TEST_CASE("Stop script commands release only the script slots that exist",
   ChannelWarnings warnings{kChannel};
   StandardRoom room;
   room.Initialize();
-  for (const std::int16_t index : std::initializer_list<std::int16_t>{36, -1}) {
+  for (const std::uint32_t script : {36U, 99U}) {
     CHECK(fx::ExecuteRoomEffectStopScript(
-              MakeCommand(RoomEffectOpcode::kStopScript, {index, High(index)}),
-              room.state, room.host) == RoomEffectCommandResult::kAdvance);
+              content::RoomScriptStopScript{.script = script}, room.state,
+              room.host) == RoomEffectCommandResult::kAdvance);
   }
   CHECK(room.state.instances.at(64).active == 1);
   CHECK(fx::ExecuteRoomEffectStopScript(
-            MakeCommand(RoomEffectOpcode::kStopScript, {0, 0}), room.state,
+            content::RoomScriptStopScript{.script = 0}, room.state,
             room.host) == RoomEffectCommandResult::kAdvance);
   CHECK(room.state.instances.at(64).active == 0);
   CHECK(room.state.instances.at(64).objects.empty());
   CHECK(room.host.released == std::vector<Storage>{StorageAt(1)});
   CHECK(warnings.messages ==
         Messages{"Stopping effect script 36 refused: it is not a script slot",
-                 "Stopping effect script -1 refused: it is not a script slot"});
+                 "Stopping effect script 99 refused: it is not a script slot"});
 }
 
 TEST_CASE("Script commands start effects and show or hide groups",
@@ -1165,18 +1142,51 @@ TEST_CASE("Script commands start effects and show or hide groups",
   room.Initialize();
   auto& geometry = room.host.geometry;
   CHECK(fx::ExecuteRoomEffectStartEffect(
-            MakeCommand(RoomEffectOpcode::kStartEffect, {1, 0}), room.state,
-            room.host) == RoomEffectCommandResult::kAdvance);
+            content::RoomScriptStartEffect{
+                .effect = {.kind = content::RoomEffectSlotKind::kTextureEffect,
+                           .index = 1}},
+            room.state, room.host) == RoomEffectCommandResult::kAdvance);
   CHECK(room.state.instances.at(1).active == 1);
+  CHECK(fx::ExecuteRoomEffectStartEffect(
+            content::RoomScriptStartEffect{
+                .effect = {.kind = content::RoomEffectSlotKind::kScript,
+                           .index = 1}},
+            room.state, room.host) == RoomEffectCommandResult::kAdvance);
+  CHECK(room.state.instances.at(65).active == 1);
+  CHECK(room.state.instances.at(65).objects.size() == 1);
   SetGroupWord(geometry, 1, 0, 0x2101);
-  CHECK(fx::ExecuteRoomEffectShowGroup(
-            MakeCommand(RoomEffectOpcode::kShowGroup, {1, 0}), geometry) ==
+  CHECK(fx::ExecuteRoomEffectShowGroup(content::RoomScriptShowGroup{.group = 1},
+                                       geometry) ==
         RoomEffectCommandResult::kAdvance);
   CHECK(GroupWord(geometry, 1, 0) == 0x2001);
-  CHECK(fx::ExecuteRoomEffectHideGroup(
-            MakeCommand(RoomEffectOpcode::kHideGroup, {1, 0}), geometry) ==
+  CHECK(fx::ExecuteRoomEffectHideGroup(content::RoomScriptHideGroup{.group = 1},
+                                       geometry) ==
         RoomEffectCommandResult::kAdvance);
   CHECK(GroupWord(geometry, 1, 0) == 0x2101);
+}
+
+TEST_CASE("Start effect commands refuse slots past their kind's table",
+          "[field][field-room-effects]") {
+  ChannelWarnings warnings{kChannel};
+  StandardRoom room;
+  room.Initialize();
+  CHECK(fx::ExecuteRoomEffectStartEffect(
+            content::RoomScriptStartEffect{
+                .effect = {.kind = content::RoomEffectSlotKind::kTextureEffect,
+                           .index = 64}},
+            room.state, room.host) == RoomEffectCommandResult::kAdvance);
+  CHECK(fx::ExecuteRoomEffectStartEffect(
+            content::RoomScriptStartEffect{
+                .effect = {.kind = content::RoomEffectSlotKind::kScript,
+                           .index = 36}},
+            room.state, room.host) == RoomEffectCommandResult::kAdvance);
+  CHECK(room.state.instances.at(65).active == 0);
+  CHECK(room.host.reserved == std::vector<std::size_t>{104});
+  CHECK(warnings.messages ==
+        Messages{"Starting room effect 64 refused: there are 64 texture "
+                 "effect slots",
+                 "Starting room effect 36 refused: there are 36 effect script "
+                 "slots"});
 }
 
 TEST_CASE("Hiding a script's object overwrites its group flags",
@@ -1194,26 +1204,23 @@ TEST_CASE("Hiding a script's object overwrites its group flags",
   CHECK(fx::HideRoomEffectObject(objects.at(1), geometry) ==
         RoomEffectCommandResult::kAdvance);
   fx::RoomEffectObject outside = objects.at(0);
-  outside.object_id = 3;
+  outside.group = 3;
   outside.group_offset = 200;
   CHECK(fx::HideRoomEffectObject(outside, geometry) ==
         RoomEffectCommandResult::kAdvance);
   CHECK(geometry == before);
   CHECK(warnings.messages ==
-        Messages{"Effect object 3 refused: its group at 200 leaves the 172 "
+        Messages{"Effect object 3 refused: its group at 200 leaves the 188 "
                  "byte geometry"});
 }
 
 TEST_CASE("A script that restarts its own slot ends the pass on new objects",
           "[field][field-room-effects]") {
   ChannelWarnings warnings{kChannel};
-  Script script;
-  script.Begin({0}, 1);
-  script.Add(RoomEffectOpcode::kStartEffect, {64, 0});
-  script.End();
-  ScriptRoom room{script};
+  ScriptRoom room{GroupScript({content::RoomScriptStartEffect{
+      .effect = {.kind = content::RoomEffectSlotKind::kScript, .index = 0}}})};
   CHECK(room.Run());
-  CHECK(room.Object(0).cursor == std::optional<std::size_t>{8});
+  CHECK(room.Object(0).cursor == std::optional<std::size_t>{0});
   CHECK(room.host.reserved == std::vector<std::size_t>{52, 52});
   CHECK(room.host.released == std::vector<Storage>{StorageAt(1)});
   CHECK(room.state.instances.at(64).storage == StorageAt(2));
@@ -1224,34 +1231,28 @@ TEST_CASE("A script that restarts its own slot ends the pass on new objects",
 
 TEST_CASE("Fast-forwarded scripts run waits to their end and stop at jumps",
           "[field][field-room-effects]") {
-  Script script;
-  script.Begin({0}, 1);
-  script.Add(RoomEffectOpcode::kAdvanceMotion, {3, 0});
-  script.Jump(-8);
-  script.End();
-  ScriptRoom room{script};
+  ScriptRoom room{GroupScript(
+      {content::RoomScriptAdvanceMotion{
+           .duration = 3, .motion = content::RoomScriptMotion::kNone},
+       content::RoomScriptJump{.command = 0}})};
   CHECK(room.Run());
-  CHECK(room.Object(0).cursor == std::optional<std::size_t>{8});
+  CHECK(room.Object(0).cursor == std::optional<std::size_t>{0});
   CHECK(room.Object(0).elapsed == 1);
   room.host.fast_forward = true;
   CHECK(room.Run());
-  CHECK(room.Object(0).cursor == std::optional<std::size_t>{16});
+  CHECK(room.Object(0).cursor == std::optional<std::size_t>{1});
   CHECK(room.Object(0).elapsed == 0);
   room.host.fast_forward = false;
   CHECK(room.Run());
-  CHECK(room.Object(0).cursor == std::optional<std::size_t>{8});
+  CHECK(room.Object(0).cursor == std::optional<std::size_t>{0});
   CHECK(room.Object(0).elapsed == 1);
 }
 
 TEST_CASE("A script that loops without waiting is ended at the handler cap",
           "[field][field-room-effects]") {
   ChannelWarnings warnings{kChannel};
-  Script script;
-  script.Begin({0}, 1);
-  script.Add(RoomEffectOpcode::kSkip, {});
-  script.Jump(-4);
-  script.End();
-  ScriptRoom room{script};
+  ScriptRoom room{GroupScript(
+      {content::RoomScriptSkip{}, content::RoomScriptJump{.command = 0}})};
   CHECK(room.Run());
   CHECK_FALSE(room.Object(0).cursor);
   CHECK_FALSE(room.Run());
@@ -1260,71 +1261,55 @@ TEST_CASE("A script that loops without waiting is ended at the handler cap",
                  "without waiting"});
 }
 
-TEST_CASE(
-    "Jumps before the script section and slots past the table are refused",
-    "[field][field-room-effects]") {
-  ChannelWarnings warnings{kChannel};
-  Script script;
-  script.Begin({0}, 1);
-  script.Jump(-100);
-  script.End();
-  ScriptRoom room{script};
-  CHECK(room.Run());
-  CHECK_FALSE(room.Object(0).cursor);
-  CHECK_FALSE(fx::ExecuteRoomEffectCommands(room.state, room.host, 100));
-  CHECK(warnings.messages ==
-        Messages{"Effect script slot 64 object 0 ended: the command at 8 jumps "
-                 "before the section",
-                 "Effect script slot 100 refused: there are 100"});
-}
-
-TEST_CASE("Malformed script commands end their object with a report",
+TEST_CASE("Jumps to a script's end end it and slots past the table are refused",
           "[field][field-room-effects]") {
   ChannelWarnings warnings{kChannel};
-  for (const std::int16_t opcode :
-       std::initializer_list<std::int16_t>{1, -1, 13}) {
-    ScriptRoom room{SingleCommandScript(4, opcode)};
-    CHECK(room.Run());
-    CHECK_FALSE(room.Object(0).cursor);
-  }
-  ScriptRoom past_end{SingleCommandScript(4, 2)};
-  past_end.Object(0).cursor = 14;
+  ScriptRoom room{GroupScript({content::RoomScriptJump{.command = 1}})};
+  CHECK(room.Run());
+  CHECK_FALSE(room.Object(0).cursor);
+  CHECK_FALSE(room.Run());
+  CHECK_FALSE(fx::ExecuteRoomEffectCommands(room.state, room.host, 100));
+  CHECK(warnings.messages ==
+        Messages{"Effect script slot 100 refused: there are 100"});
+}
+
+TEST_CASE("Objects past their script's commands or the room's scripts end",
+          "[field][field-room-effects]") {
+  ChannelWarnings warnings{kChannel};
+  ScriptRoom past_end{GroupScript({content::RoomScriptSkip{}})};
+  past_end.Object(0).cursor = 5;
   CHECK(past_end.Run());
   CHECK_FALSE(past_end.Object(0).cursor);
+  ScriptRoom missing{GroupScript({content::RoomScriptSkip{}})};
+  missing.state.instances.at(64).script = 3;
+  CHECK(missing.Run());
+  CHECK_FALSE(missing.Object(0).cursor);
   CHECK(warnings.messages ==
-        Messages{"Effect script slot 64 object 0 ended: command at 8 (size 4, "
-                 "opcode 1) refused",
-                 "Effect script slot 64 object 0 ended: command at 8 (size 4, "
-                 "opcode -1) refused",
-                 "Effect script slot 64 object 0 ended: command at 14 (size 0, "
-                 "opcode 2) refused"});
+        Messages{"Effect script slot 64 object 0 ended: command 5 is past its "
+                 "script's 1 commands",
+                 "Effect script slot 64 object 0 ended: the room has 1 effect "
+                 "scripts"});
 }
 
 namespace {
-// The swing record at 24 on group 1: rest 0x40, start 0x10, initial speed
-// 50 and acceleration 2 on the given axis.
-void SetUpSwing(StandardRoom& room, std::uint8_t axis) {
-  constexpr std::size_t kSwing = StandardRoom::kSwingRecord;
-  Bytes& textures = room.host.textures;
-  Put<std::uint8_t>(textures, kSwing + 7, axis);
-  Put<std::int32_t>(textures, kSwing + 0xC, 2);
-  Put<std::int32_t>(textures, kSwing + 0x18, 0x40);
-  Put<std::int32_t>(textures, kSwing + 0x1C, 0x10);
-  Put<std::int32_t>(textures, kSwing + 0x20, 50);
+// The swing on group 1: rest 0x40, start 0x10, initial speed 50 and
+// acceleration 2 on the given axis.
+void SetUpSwing(StandardRoom& room, content::RoomSwingAxis axis) {
+  auto& swing = std::get<content::RoomSwing>(room.host.textures.at(1).effect);
+  swing.axis = axis;
+  swing.acceleration = 2;
+  swing.rest_angle = 0x40;
+  swing.start_angle = 0x10;
+  swing.initial_velocity = 50;
 }
 
-fx::SwingEffect SwingRecord(const StandardRoom& room) {
-  const std::span<const std::byte> textures = room.host.textures;
-  return layout::DecodeSwingEffect(textures.subspan(StandardRoom::kSwingRecord)
-                                       .first<layout::kSwingEffectBytes>());
-}
-
-// The record SetUpSwing describes once a rotation has finished.
+// The state SetUpSwing describes once a rotation has finished.
 fx::SwingEffect ReversedSwing(std::uint8_t axis) {
   fx::SwingEffect swing;
   swing.geometry_offset = static_cast<std::int32_t>(Group(1));
   swing.needs_reset = 1;
   swing.axis = axis;
+  swing.angle = 0x10;
   swing.angular_velocity = -50;
   swing.acceleration = -2;
   swing.rest_angle = 0x10;
@@ -1337,18 +1322,18 @@ fx::SwingEffect ReversedSwing(std::uint8_t axis) {
 TEST_CASE("Finishing a door rotation rests the group and reverses the swing",
           "[field][field-room-effects]") {
   StandardRoom room;
-  SetUpSwing(room, 2);
+  SetUpSwing(room, content::RoomSwingAxis::kX);
   room.Initialize();
   const Bytes geometry = room.host.geometry;
-  const Bytes textures = room.host.textures;
+  const fx::SwingEffect swing = room.Swing();
   fx::FinishRoomDoorRotation(room.state, room.host, 1);
   CHECK(room.host.geometry == geometry);
-  CHECK(room.host.textures == textures);
+  CHECK(room.Swing() == swing);
   CHECK(fx::StartRoomEffect(room.state, room.host, 1));
   fx::FinishRoomDoorRotation(room.state, room.host, 1);
   CHECK(GroupWord(room.host.geometry, 1, 5) == 0x40);
   CHECK(GroupWord(room.host.geometry, 1, 0) == 0x6000);
-  CHECK(SwingRecord(room) == ReversedSwing(2));
+  CHECK(room.Swing() == ReversedSwing(2));
   CHECK(room.state.instances.at(1).active == 0);
 }
 
@@ -1356,15 +1341,15 @@ TEST_CASE("Door rotations act only on active swings in the texture slots",
           "[field][field-room-effects]") {
   ChannelWarnings warnings{kChannel};
   StandardRoom room;
-  SetUpSwing(room, 2);
+  SetUpSwing(room, content::RoomSwingAxis::kX);
   room.Initialize();
-  room.state.instances.at(5).kind_or_object_count = 6;
+  room.state.instances.at(5).texture = fx::SwingEffect{};
   room.state.instances.at(5).active = 1;
-  const Bytes textures = room.host.textures;
+  const fx::SwingEffect swing = room.Swing();
   for (const int index : {0, 64, -1, 5}) {
     fx::FinishRoomDoorRotation(room.state, room.host, index);
   }
-  CHECK(room.host.textures == textures);
+  CHECK(room.Swing() == swing);
   CHECK(room.state.instances.at(5).active == 1);
   CHECK(warnings.messages ==
         Messages{"Door rotation -1 refused: it is negative",
@@ -1375,55 +1360,20 @@ TEST_CASE("Finishing a tilt rotation rests the group on the swing's axis",
           "[field][field-room-effects]") {
   ChannelWarnings warnings{kChannel};
   StandardRoom room;
-  SetUpSwing(room, 2);
+  SetUpSwing(room, content::RoomSwingAxis::kX);
   room.Initialize();
   fx::FinishRoomTiltRotation(room.state, room.host, 1);
   CHECK(GroupWord(room.host.geometry, 1, 4) == 0x40);
   CHECK(GroupWord(room.host.geometry, 1, 0) == 0);
-  CHECK(SwingRecord(room) == ReversedSwing(2));
-  Put<std::uint8_t>(room.host.textures, StandardRoom::kSwingRecord + 7, 0);
+  CHECK(room.Swing() == ReversedSwing(2));
+  room.Swing().axis = 3;
   fx::FinishRoomTiltRotation(room.state, room.host, 1);
   CHECK(GroupWord(room.host.geometry, 1, 6) == 0x10);
   fx::FinishRoomTiltRotation(room.state, room.host, 0);
   fx::FinishRoomTiltRotation(room.state, room.host, 2);
   CHECK(warnings.messages ==
-        Messages{"Tilt rotation 0 refused: it is a kind 0 effect",
+        Messages{"Tilt rotation 0 refused: it is not a swing effect",
                  "Tilt rotation 2 refused: the room has 2 texture effects"});
-}
-
-TEST_CASE("Script command headers decode to an end or a refusal",
-          "[field][field-room-effects]") {
-  using layout::CommandStatus;
-  CHECK(layout::DecodeCommand({}, 0).status ==
-        CommandStatus::kHeaderOutOfRange);
-  Script script;
-  script.Raw(0, 1, {});
-  script.Raw(4, 13, {});
-  script.Raw(4, -1, {});
-  script.Raw(4, 1, {});
-  const std::array expected{CommandStatus::kEnd, CommandStatus::kEnd,
-                            CommandStatus::kNegativeOpcode,
-                            CommandStatus::kTruncated};
-  for (std::size_t index = 0; index < expected.size(); ++index) {
-    CAPTURE(index);
-    CHECK(layout::DecodeCommand(script.bytes, index * 4).status ==
-          expected.at(index));
-  }
-  CHECK(layout::DecodeCommand(script.bytes, 4).command.size == 4);
-}
-
-TEST_CASE("Command accessors read zero past the operands their opcode reads",
-          "[field][field-room-effects]") {
-  const auto skip = MakeCommand(RoomEffectOpcode::kSkip, {7});
-  CHECK(skip.size == 6);
-  CHECK(skip.Half(4) == 0);
-  const auto velocity =
-      MakeCommand(RoomEffectOpcode::kVelocity, {1, 2, 3, 4, 5, 6, 7, -8});
-  CHECK(velocity.Word(4) == 0x00020001);
-  CHECK(velocity.SignedHalf(0x12) == -8);
-  CHECK(velocity.Half(0x12) == 0xFFF8);
-  CHECK(velocity.Half(27) == 0);
-  CHECK(velocity.Word(25) == 0);
 }
 
 TEST_CASE("Room effect arithmetic wraps and divides as the R3000 does",
@@ -1438,102 +1388,7 @@ TEST_CASE("Room effect arithmetic wraps and divides as the R3000 does",
   CHECK(layout::WrappingAbs(-5) == 5);
   CHECK(layout::WrappingAdd(INT_MAX, 1) == INT_MIN);
   CHECK(layout::WrappingNegate(INT_MIN) == INT_MIN);
-}
-
-TEST_CASE("Script preambles pad their group ids and commands have set extents",
-          "[field][field-room-effects]") {
-  CHECK(layout::ScriptPreambleBytes(0) == 4);
-  CHECK(layout::ScriptPreambleBytes(1) == 8);
-  CHECK(layout::ScriptPreambleBytes(4) == 8);
-  CHECK(layout::ScriptPreambleBytes(5) == 12);
-  CHECK(layout::CommandExtent(RoomEffectOpcode::kRadialVelocity) == 14);
-  CHECK(layout::CommandExtent(RoomEffectOpcode::kVelocity) == 20);
-  CHECK(layout::CommandExtent(RoomEffectOpcode::kSetTransform) == 26);
-  CHECK(layout::CommandExtent(RoomEffectOpcode::kStopScript) == 8);
-  CHECK(layout::CommandExtent(RoomEffectOpcode::kJump) == 4);
   CHECK_FALSE(fx::SkipRoomEffectCommand());
-}
-
-namespace {
-// Bytes 0x80, 0x81, ... with the listed bytes cleared.
-template <std::size_t Size>
-std::array<std::byte, Size> Pattern(
-    std::initializer_list<std::size_t> cleared) {
-  std::array<std::byte, Size> bytes{};
-  for (std::size_t index = 0; index < Size; ++index) {
-    bytes.at(index) = static_cast<std::byte>(0x80U + index);
-  }
-  for (const std::size_t index : cleared) {
-    bytes.at(index) = std::byte{0};
-  }
-  return bytes;
-}
-
-std::int32_t Signed(std::uint32_t value) {
-  return static_cast<std::int32_t>(value);
-}
-
-std::int16_t SignedShort(std::uint16_t value) {
-  return static_cast<std::int16_t>(value);
-}
-}  // namespace
-
-TEST_CASE("Texture frame records round-trip through their codec",
-          "[field][field-room-effects]") {
-  constexpr std::size_t kBytes = layout::kTextureFrameEffectBytes;
-  const auto frame = layout::DecodeTextureFrameEffect(Pattern<kBytes>({}));
-  CHECK(frame.geometry_offset == Signed(0x83828180U));
-  CHECK(frame.delay == 0x87);
-  CHECK(frame.frame_height == 0x8D);
-  CHECK(frame.frame == 0x8F);
-  CHECK(frame.v == Corners{0x94, 0x95, 0x96, 0x97});
-  std::array<std::byte, kBytes> encoded{};
-  layout::EncodeTextureFrameEffect(frame, encoded);
-  CHECK(encoded == Pattern<kBytes>({4, 5, 6}));
-}
-
-TEST_CASE("Texture scroll records round-trip through their codec",
-          "[field][field-room-effects]") {
-  constexpr std::size_t kBytes = layout::kTextureScrollEffectBytes;
-  const auto scroll = layout::DecodeTextureScrollEffect(Pattern<kBytes>({}));
-  CHECK(scroll.window_height == 0x8F);
-  CHECK(scroll.step_u == -112);
-  CHECK(scroll.step_v == -111);
-  CHECK(scroll.tick == 0x92);
-  CHECK(scroll.u == Corners{0x94, 0x95, 0x96, 0x97});
-  std::array<std::byte, kBytes> encoded{};
-  layout::EncodeTextureScrollEffect(scroll, encoded);
-  CHECK(encoded == Pattern<kBytes>({4, 5, 6, 0x13}));
-}
-
-TEST_CASE("Texture image records round-trip through their codec",
-          "[field][field-room-effects]") {
-  constexpr std::size_t kBytes = layout::kTextureImageEffectBytes;
-  const auto image = layout::DecodeTextureImageEffect(Pattern<kBytes>({}));
-  CHECK(image.tick == 0x80);
-  CHECK(image.columns == 0x83);
-  CHECK(image.delay == 0x87);
-  CHECK(image.scroll_step == Signed(0x8B8A8988U));
-  CHECK(image.rect ==
-        fx::RoomImageRect{SignedShort(0x8D8C), SignedShort(0x8F8E),
-                          SignedShort(0x9190), SignedShort(0x9392)});
-  std::array<std::byte, kBytes> encoded{};
-  layout::EncodeTextureImageEffect(image, encoded);
-  CHECK(encoded == Pattern<kBytes>({4, 5, 6}));
-}
-
-TEST_CASE("Swing records round-trip through their codec",
-          "[field][field-room-effects]") {
-  constexpr std::size_t kBytes = layout::kSwingEffectBytes;
-  const auto swing = layout::DecodeSwingEffect(Pattern<kBytes>({}));
-  CHECK(swing.needs_reset == 0x84);
-  CHECK(swing.axis == 0x87);
-  CHECK(swing.damping_shift == Signed(0x93929190U));
-  CHECK(swing.rest_angle == Signed(0x9B9A9998U));
-  CHECK(swing.initial_velocity == Signed(0xA3A2A1A0U));
-  std::array<std::byte, kBytes> encoded{};
-  layout::EncodeSwingEffect(swing, encoded);
-  CHECK(encoded == Pattern<kBytes>({5, 6}));
 }
 
 namespace {
@@ -1541,8 +1396,17 @@ std::uint32_t Length(const Bytes& bytes) {
   return static_cast<std::uint32_t>(bytes.size());
 }
 
-// Points the loaded room at a StandardRoom's sections over a scratch game
-// heap, and restores the room and the live effect state afterwards.
+// The typed records a StandardRoom's host holds, as the current room's.
+VS::Content::RoomDefinition EffectsRoom(const FakeHost& host) {
+  VS::Content::RoomDefinition room;
+  room.effects.texture_effects = host.textures;
+  room.effects.effect_scripts = host.scripts;
+  return room;
+}
+
+// Points the loaded room at a StandardRoom's geometry and typed effects over
+// a scratch game heap, and restores the room and the live effect state
+// afterwards.
 struct LiveRoom {
   VS::Field::RoomDataRecord saved_room = VS::Field::roomData;
   fx::RoomEffectState saved_state = fx::LiveRoomEffectState();
@@ -1550,6 +1414,7 @@ struct LiveRoom {
       std::array<std::byte, VS::Core::Memory::kHeapUnitBytes * 64> arena{};
   VS::Core::Memory::ScopedLiveGameHeap heap{arena};
   StandardRoom room;
+  VS::test_support::ScopedRoomInstance instance{EffectsRoom(room.host)};
 
   LiveRoom() {
     fx::LiveRoomEffectState() = fx::RoomEffectState{};
@@ -1557,12 +1422,6 @@ struct LiveRoom {
     VS::Field::roomData.geometry =
         reinterpret_cast<int*>(room.host.geometry.data());
     VS::Field::roomData.header.geometry_length = Length(room.host.geometry);
-    VS::Field::roomData.texture_effects = room.host.textures.data();
-    VS::Field::roomData.header.texture_effects_length =
-        Length(room.host.textures);
-    VS::Field::roomData.effect_scripts = room.host.scripts.data();
-    VS::Field::roomData.header.effect_scripts_length =
-        Length(room.host.scripts);
   }
   LiveRoom(const LiveRoom&) = delete;
   LiveRoom& operator=(const LiveRoom&) = delete;

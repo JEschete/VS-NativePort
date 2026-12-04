@@ -77,8 +77,8 @@ The copied code compiles for x64, but some of it assumes 32-bit pointers or fixe
 - literal sizes for structs that contain pointers (`memset(s1, 0, 0x178)`, `vs_main_memcpy(..., 0x7800)`,
   `vs_main_allocHeapR(0x178)`). On x64 those structs are larger.
 - On-disc data whose pointers are fixed up in place after loading (e.g. `Content::CopyRelocatedWeaponSequence`,
-  `BATTLE.PRG/30DB0.c:1608`; types `Actors::ShpModel`, `Content::SequenceBuffer`, `Field::RoomEffectCommand`,
-  `Field::MpdSectionE`). The plan forbids raw struct I/O, so these become decoders.
+  `BATTLE.PRG/30DB0.c:1608`; types `Actors::ShpModel`, `Content::SequenceBuffer`, `Field::MpdSectionE`). The plan
+  forbids raw struct I/O, so these become decoders.
 
 **How (owner, 2026-10-17):** fixed as part of modernizing each function, not as a separate pass. Phase 1a only needs
 it to compile. Keep the clang casting warnings (`-Wpointer-to-int-cast`, `-Wint-to-pointer-cast`,

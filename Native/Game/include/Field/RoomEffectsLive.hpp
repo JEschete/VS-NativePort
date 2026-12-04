@@ -6,10 +6,11 @@
 // Live binding for RoomEffects.hpp: the generated room loading, rendering,
 // gimmick, door, event script and cutscene callers keep the original call
 // shapes (2842C.c:550-1456). Each adapter runs the typed room effects over
-// the one RoomEffectState below and binds RoomEffectHost to the loaded
-// room's sections (VS::Field::roomData and its header lengths), its sound bank,
-// MoveImage, the low-end game heap, the collision floor query and the skip
-// state's fast-forward flag.
+// the one RoomEffectState below and binds RoomEffectHost to the current room
+// instance's typed texture effects and effect scripts (#198), the loaded
+// room's geometry section and sound bank (VS::Field::roomData and its header
+// lengths), MoveImage, the low-end game heap, the collision floor query and
+// the skip state's fast-forward flag.
 namespace VS::Field {
 // D_800F1DD8, D_800F1D00 and D_800F2258..D_800F225B.
 [[nodiscard]] RoomEffectState& LiveRoomEffectState();

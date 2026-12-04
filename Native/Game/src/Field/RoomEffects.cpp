@@ -5,12 +5,19 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <expected>
+#include <format>
+#include <limits>
 #include <optional>
 #include <span>
+#include <string>
 #include <string_view>
 #include <utility>
+#include <variant>
 #include <vector>
 
+#include "Content/RoomEffects.hpp"
+#include "Content/RoomGeometryLayout.hpp"
 #include "Core/Log.hpp"
 #include "Field/RoomEffectsCore.hpp"
 #include "Render/RoomDraw.hpp"
@@ -534,87 +541,34 @@ bool UpdateRoomRotationEffect(SwingEffect& effect,
 bool SkipRoomEffectCommand() { return false; }
 
 namespace {
-// The record codec for each texture effect kind.
-template <class Record>
-struct RecordCodec;
+// D_800E85CC: runs one texture effect on its slot's state; false stops it.
+// A slot without an effect stops, as the original's kinds 3 to 5 do.
+class TextureEffectStep {
+ public:
+  explicit TextureEffectStep(RoomEffectHost& host) : host_(&host) {}
 
-template <>
-struct RecordCodec<TextureFrameEffect> {
-  static constexpr std::size_t kBytes = room_effects::kTextureFrameEffectBytes;
-  static constexpr auto kDecode = &room_effects::DecodeTextureFrameEffect;
-  static constexpr auto kEncode = &room_effects::EncodeTextureFrameEffect;
-};
-
-template <>
-struct RecordCodec<TextureImageEffect> {
-  static constexpr std::size_t kBytes = room_effects::kTextureImageEffectBytes;
-  static constexpr auto kDecode = &room_effects::DecodeTextureImageEffect;
-  static constexpr auto kEncode = &room_effects::EncodeTextureImageEffect;
-};
-
-template <>
-struct RecordCodec<TextureScrollEffect> {
-  static constexpr std::size_t kBytes = room_effects::kTextureScrollEffectBytes;
-  static constexpr auto kDecode = &room_effects::DecodeTextureScrollEffect;
-  static constexpr auto kEncode = &room_effects::EncodeTextureScrollEffect;
-};
-
-template <>
-struct RecordCodec<SwingEffect> {
-  static constexpr std::size_t kBytes = room_effects::kSwingEffectBytes;
-  static constexpr auto kDecode = &room_effects::DecodeSwingEffect;
-  static constexpr auto kEncode = &room_effects::EncodeSwingEffect;
-};
-
-// Decodes the texture effect record at offset, runs step on it and stores
-// it back; a record outside the section is refused and reported stopped.
-template <class Record, class Step>
-bool StepRecord(std::span<std::byte> records, std::size_t offset, Step step) {
-  using Codec = RecordCodec<Record>;
-  if (!Fits(records.size(), offset, Codec::kBytes)) {
-    VS::Core::LogWarn(
-        kChannel,
-        "Texture effect record at {} refused: it leaves the {} byte "
-        "section",
-        offset, records.size());
-    return false;
+  bool operator()(std::monostate /*none*/) const {
+    return SkipRoomEffectCommand();
   }
-  const auto bytes = records.subspan(offset).template first<Codec::kBytes>();
-  Record record = Codec::kDecode(bytes);
-  const bool running = step(record);
-  Codec::kEncode(record, bytes);
-  return running;
-}
-
-// D_800E85CC: runs one texture effect; false stops it.
-bool RunTextureEffect(const RoomEffectInstance& instance,
-                      RoomEffectHost& host) {
-  const auto records = host.TextureEffects();
-  const std::size_t offset = instance.data_offset;
-  switch (static_cast<RoomTextureEffectKind>(instance.kind_or_object_count)) {
-    case RoomTextureEffectKind::kFrames:
-      return StepRecord<TextureFrameEffect>(
-          records, offset, [&host](TextureFrameEffect& effect) {
-            return AdvanceRoomTextureFrames(effect, host.Geometry());
-          });
-    case RoomTextureEffectKind::kImages:
-      return StepRecord<TextureImageEffect>(
-          records, offset, [&host](TextureImageEffect& effect) {
-            return AnimateRoomTextureImages(effect, host);
-          });
-    case RoomTextureEffectKind::kScroll:
-      return StepRecord<TextureScrollEffect>(
-          records, offset, [&host](TextureScrollEffect& effect) {
-            return ScrollRoomTextureCoordinates(effect, host.Geometry());
-          });
-    case RoomTextureEffectKind::kSwing:
-      return StepRecord<SwingEffect>(
-          records, offset, [&host](SwingEffect& effect) {
-            return UpdateRoomRotationEffect(effect, host.Geometry());
-          });
-    default:
-      return SkipRoomEffectCommand();
+  bool operator()(TextureFrameEffect& effect) const {
+    return AdvanceRoomTextureFrames(effect, host_->Geometry());
   }
+  bool operator()(TextureImageEffect& effect) const {
+    return AnimateRoomTextureImages(effect, *host_);
+  }
+  bool operator()(TextureScrollEffect& effect) const {
+    return ScrollRoomTextureCoordinates(effect, host_->Geometry());
+  }
+  bool operator()(SwingEffect& effect) const {
+    return UpdateRoomRotationEffect(effect, host_->Geometry());
+  }
+
+ private:
+  RoomEffectHost* host_;
+};
+
+bool RunTextureEffect(RoomEffectInstance& instance, RoomEffectHost& host) {
+  return std::visit(TextureEffectStep{host}, instance.texture);
 }
 
 constexpr auto kScriptSlots = kRoomEffectSlotCount - kRoomEffectScriptSlotBase;
@@ -648,113 +602,192 @@ void ReleaseObjects(RoomEffectInstance& instance, RoomEffectHost& host) {
   ++instance.generation;
 }
 
-// Walks the texture effect section into the first slots; returns the count.
-std::size_t SetUpTextureEffects(RoomEffectState& state,
-                                std::span<std::byte> effects) {
-  std::size_t consumed = 0;
-  std::size_t count = 0;
-  while (consumed < effects.size()) {
-    if (!Fits(effects.size(), consumed, room_effects::kEffectKindOffset + 1)) {
-      VS::Core::LogWarn(
-          kChannel,
-          "Texture effect at {} refused: its kind leaves the {} byte "
-          "section",
-          consumed, effects.size());
-      break;
+// A geometry group index as FindRoomGeometryGroup takes it; past its range
+// it names no group.
+int GroupIndex(std::uint32_t group) {
+  return group > static_cast<std::uint32_t>(std::numeric_limits<int>::max())
+             ? -1
+             : static_cast<int>(group);
+}
+
+// The UV corner offsets of a polygon's corners; a triangle's fourth is never
+// written.
+template <class Effect>
+void SetCorners(Effect& effect,
+                const std::vector<Content::RoomEffectUv>& corners) {
+  const std::size_t count = std::min(corners.size(), kRoomEffectUvCorners);
+  for (std::size_t corner = 0; corner < count; ++corner) {
+    effect.u.at(corner) = corners.at(corner).u;
+    effect.v.at(corner) = corners.at(corner).v;
+  }
+}
+
+// What a texture effect's target needs from the geometry: its layout, or
+// why the geometry has none.
+using GeometryLayout = std::expected<Content::RoomGeometryLayout, std::string>;
+
+// The byte offset of a texture effect's polygon, when the geometry holds it.
+std::expected<std::int32_t, std::string> TargetPolygon(
+    const GeometryLayout& layout, const Content::RoomPolygonRef& polygon) {
+  if (!layout) {
+    return std::unexpected(layout.error());
+  }
+  const auto offset = Content::RoomPolygonOffset(*layout, polygon);
+  if (!offset) {
+    return std::unexpected(offset.error());
+  }
+  if (*offset >
+      static_cast<std::size_t>(std::numeric_limits<std::int32_t>::max())) {
+    return std::unexpected(
+        std::format("its polygon at {} is past the {} bytes "
+                    "an effect reaches",
+                    *offset, std::numeric_limits<std::int32_t>::max()));
+  }
+  return static_cast<std::int32_t>(*offset);
+}
+
+// Builds one texture effect slot's state from its record (the original reads
+// the record in place, D_800E85CC).
+class TextureEffectSetUp {
+ public:
+  explicit TextureEffectSetUp(const GeometryLayout& layout)
+      : layout_(&layout) {}
+
+  std::expected<RoomTextureEffectState, std::string> operator()(
+      const Content::RoomTextureFrames& record) const {
+    const auto target = TargetPolygon(*layout_, record.polygon);
+    if (!target) {
+      return std::unexpected(target.error());
     }
-    const auto kind =
-        Load<std::uint8_t>(effects, consumed + room_effects::kEffectKindOffset);
-    if (kind >= kRoomTextureEffectKindCount ||
-        room_effects::kTextureEffectStrides.at(kind) == 0) {
-      break;
+    TextureFrameEffect effect;
+    effect.geometry_offset = *target;
+    effect.delay = record.delay;
+    effect.base_u = record.base.u;
+    effect.base_v = record.base.v;
+    effect.frame_count = record.frames;
+    effect.columns = record.columns;
+    effect.frame_width = record.frame_size.u;
+    effect.frame_height = record.frame_size.v;
+    effect.tick = record.tick;
+    effect.frame = record.frame;
+    SetCorners(effect, record.corners);
+    return effect;
+  }
+
+  std::expected<RoomTextureEffectState, std::string> operator()(
+      const Content::RoomTextureImages& record) const {
+    TextureImageEffect effect;
+    effect.tick = record.tick;
+    effect.frame = record.frame;
+    if (record.cells) {
+      effect.frame_count = record.cells->frames;
+      effect.columns = record.cells->columns;
     }
-    if (count >= kRoomEffectScriptSlotBase) {
-      VS::Core::LogWarn(kChannel, "Texture effects past slot {} refused",
-                        kRoomEffectScriptSlotBase);
-      break;
+    effect.delay = record.delay;
+    effect.scroll_step = record.band_step;
+    effect.rect = {record.sheet.x, record.sheet.y, record.sheet.w,
+                   record.sheet.h};
+    return effect;
+  }
+
+  std::expected<RoomTextureEffectState, std::string> operator()(
+      const Content::RoomTextureScroll& record) const {
+    const auto target = TargetPolygon(*layout_, record.polygon);
+    if (!target) {
+      return std::unexpected(target.error());
     }
-    if (!Fits(effects.size(), consumed,
-              room_effects::kTextureEffectRecordBytes.at(kind))) {
-      VS::Core::LogWarn(
-          kChannel,
-          "Texture effect at {} refused: its kind {} record leaves "
-          "the {} byte section",
-          consumed, kind, effects.size());
-      break;
+    TextureScrollEffect effect;
+    effect.geometry_offset = *target;
+    effect.delay = record.delay;
+    effect.base_u = record.base.u;
+    effect.base_v = record.base.v;
+    effect.width = record.extent.u;
+    effect.height = record.extent.v;
+    effect.current_u = record.position.u;
+    effect.current_v = record.position.v;
+    effect.window_width = record.window.u;
+    effect.window_height = record.window.v;
+    effect.step_u = record.step_u;
+    effect.step_v = record.step_v;
+    effect.tick = record.tick;
+    SetCorners(effect, record.corners);
+    return effect;
+  }
+
+  std::expected<RoomTextureEffectState, std::string> operator()(
+      const Content::RoomSwing& record) const {
+    if (!*layout_) {
+      return std::unexpected(layout_->error());
     }
-    RoomEffectInstance& instance = state.instances.at(count);
-    instance.data_offset = consumed;
-    instance.active =
-        Load<std::uint8_t>(
-            effects, consumed + room_effects::kEffectStartsInactiveOffset) == 0
-            ? 1
-            : 0;
+    if (record.group >= (*layout_)->groups.size()) {
+      return std::unexpected(std::format("its group {} is past the {} groups",
+                                         record.group,
+                                         (*layout_)->groups.size()));
+    }
+    // The start resets the angle and the velocity (UpdateRoomRotationEffect).
+    SwingEffect effect;
+    effect.geometry_offset = static_cast<std::int32_t>(
+        Content::RoomGeometryGroupOffset(record.group));
+    effect.needs_reset = 1;
+    effect.axis = std::to_underlying(record.axis);
+    effect.angle = record.start_angle;
+    effect.angular_velocity = record.initial_velocity;
+    effect.acceleration = record.acceleration;
+    effect.damping_shift = record.damping_shift;
+    effect.rest_angle = record.rest_angle;
+    effect.start_angle = record.start_angle;
+    effect.initial_velocity = record.initial_velocity;
+    return effect;
+  }
+
+ private:
+  const GeometryLayout* layout_;
+};
+
+// Builds the room's texture effects into the first slots; returns the count.
+// An effect whose target the geometry does not hold keeps no state and
+// stops on its first update.
+std::size_t SetUpTextureEffects(RoomEffectState& state, RoomEffectHost& host) {
+  const auto records = host.TextureEffects();
+  std::size_t count = records.size();
+  if (count > kRoomEffectScriptSlotBase) {
+    VS::Core::LogWarn(kChannel, "Texture effects past slot {} refused",
+                      kRoomEffectScriptSlotBase);
+    count = kRoomEffectScriptSlotBase;
+  }
+  if (count == 0) {
+    return 0;
+  }
+  const GeometryLayout layout = Content::MeasureRoomGeometry(host.Geometry());
+  for (std::size_t index = 0; index < count; ++index) {
+    const Content::RoomTextureEffect& record = records[index];
+    RoomEffectInstance& instance = state.instances.at(index);
+    auto effect = std::visit(TextureEffectSetUp{layout}, record.effect);
+    if (effect) {
+      instance.texture = *std::move(effect);
+    } else {
+      VS::Core::LogWarn(kChannel, "Texture effect {} refused: {}", index,
+                        effect.error());
+      instance.texture = std::monostate{};
+    }
+    instance.active = record.starts_active ? 1 : 0;
     instance.update_enabled = 1;
-    instance.kind_or_object_count = kind;
-    Store<std::uint8_t>(effects,
-                        consumed + room_effects::kEffectNeedsResetOffset, 1);
-    consumed += room_effects::kTextureEffectStrides.at(kind);
-    ++count;
   }
   return count;
 }
 
-// The bytes one effect script takes: its preamble, its commands (a jump
-// counts as its header) and the zero-size terminator; none when it leaves
-// the section.
-std::optional<std::size_t> MeasureEffectScript(
-    std::span<const std::byte> scripts, std::size_t start) {
-  if (!Fits(scripts.size(), start, room_effects::kScriptHeaderBytes)) {
-    VS::Core::LogWarn(kChannel,
-                      "Effect script at {} refused: its header leaves the "
-                      "{} byte section",
-                      start, scripts.size());
-    return std::nullopt;
-  }
-  std::size_t offset = start + room_effects::ScriptPreambleBytes(
-                                   Load<std::uint8_t>(scripts, start));
-  while (true) {
-    if (!Fits(scripts.size(), offset, kRoomEffectCommandHeaderBytes)) {
-      VS::Core::LogWarn(
-          kChannel,
-          "Effect script at {} refused: its command at {} leaves the "
-          "{} byte section",
-          start, offset, scripts.size());
-      return std::nullopt;
-    }
-    const auto opcode = static_cast<RoomEffectOpcode>(Load<std::int16_t>(
-        scripts, offset + room_effects::kCommandOpcodeOffset));
-    const int size = opcode == RoomEffectOpcode::kJump
-                         ? static_cast<int>(kRoomEffectCommandHeaderBytes)
-                         : Load<std::int16_t>(scripts, offset);
-    if (size == 0) {
-      break;
-    }
-    if (size < 0) {
-      VS::Core::LogWarn(
-          kChannel,
-          "Effect script at {} refused: its command at {} has size {}", start,
-          offset, size);
-      return std::nullopt;
-    }
-    offset += static_cast<std::size_t>(size);
-  }
-  return offset + kRoomEffectCommandHeaderBytes - start;
-}
-
 void SetUpEffectScript(RoomEffectInstance& instance, RoomEffectHost& host,
-                       std::span<const std::byte> scripts, std::size_t start) {
-  instance.active =
-      Load<std::uint8_t>(scripts, start + room_effects::kScriptActiveOffset);
-  instance.kind_or_object_count = Load<std::uint8_t>(scripts, start);
+                       std::size_t script) {
+  instance.active = host.EffectScripts()[script].starts_active ? 1 : 0;
+  instance.texture = std::monostate{};
   instance.update_enabled = 1;
-  instance.data_offset = start;
+  instance.script = script;
   if (instance.storage != RoomEffectStorageId::kNone) {
     // The original overwrites the pointer without freeing it.
     VS::Core::LogWarn(kChannel,
-                      "Effect script at {} replaces objects that were never "
+                      "Effect script {} replaces objects that were never "
                       "released; leaving them to the heap",
-                      start);
+                      script);
     instance.storage = RoomEffectStorageId::kNone;
   }
   instance.objects.clear();
@@ -764,13 +797,14 @@ void SetUpEffectScript(RoomEffectInstance& instance, RoomEffectHost& host,
   }
 }
 
-// One script object as func_800927AC fills it in from its group id.
+// One script object as func_800927AC fills it in from its group.
 RoomEffectObject MakeEffectObject(std::span<const std::byte> geometry,
-                                  std::int8_t group_id, std::size_t cursor) {
+                                  std::optional<std::uint32_t> group_id) {
   RoomEffectObject object;
-  object.cursor = cursor;
+  object.cursor = 0;
   const auto group =
-      group_id >= 0 ? FindRoomGeometryGroup(geometry, group_id) : std::nullopt;
+      group_id ? FindRoomGeometryGroup(geometry, GroupIndex(*group_id))
+               : std::nullopt;
   if (!group) {
     return object;
   }
@@ -781,9 +815,7 @@ RoomEffectObject MakeEffectObject(std::span<const std::byte> geometry,
   const auto angle = [&](std::size_t word) {
     return static_cast<std::int16_t>(GroupWord(geometry, *group, word));
   };
-  // The id is the script's signed char widened; negative ids stop above.
-  // NOLINTNEXTLINE(bugprone-signed-char-misuse)
-  object.object_id = group_id;
+  object.group = group_id;
   object.group_offset = *group;
   object.position = {scaled(room_effects::kGroupPositionWord),
                      scaled(room_effects::kGroupPositionWord + 1),
@@ -800,9 +832,7 @@ void UpdateRoomEffects(RoomEffectState& state, RoomEffectHost& host) {
       state.texture_effect_count, kRoomEffectScriptSlotBase, "Texture effect");
   for (std::size_t index = 0; index < texture_count; ++index) {
     RoomEffectInstance& instance = state.instances.at(index);
-    if (instance.active != 0 &&
-        instance.kind_or_object_count < kRoomTextureEffectKindCount &&
-        instance.update_enabled != 0) {
+    if (instance.active != 0 && instance.update_enabled != 0) {
       instance.active = RunTextureEffect(instance, host) ? 1 : 0;
     }
   }
@@ -827,24 +857,17 @@ void UpdateRoomEffects(RoomEffectState& state, RoomEffectHost& host) {
 void InitializeRoomEffects(RoomEffectState& state, RoomEffectHost& host) {
   state.sound_id = -1;
   state.sound_restored = false;
-  state.texture_effect_count =
-      SetUpTextureEffects(state, host.TextureEffects());
+  state.texture_effect_count = SetUpTextureEffects(state, host);
   state.script_count = 0;
-  const auto scripts = host.EffectScripts();
-  std::size_t consumed = 0;
-  while (consumed < scripts.size()) {
-    const std::size_t slot = kRoomEffectScriptSlotBase + state.script_count;
-    if (slot >= kRoomEffectSlotCount) {
-      VS::Core::LogWarn(kChannel, "Effect scripts past slot {} refused",
-                        kRoomEffectSlotCount);
-      return;
-    }
-    const auto extent = MeasureEffectScript(scripts, consumed);
-    if (!extent) {
-      return;
-    }
-    SetUpEffectScript(state.instances.at(slot), host, scripts, consumed);
-    consumed += *extent;
+  std::size_t count = host.EffectScripts().size();
+  if (count > kScriptSlots) {
+    VS::Core::LogWarn(kChannel, "Effect scripts past slot {} refused",
+                      kRoomEffectSlotCount);
+    count = kScriptSlots;
+  }
+  for (std::size_t script = 0; script < count; ++script) {
+    SetUpEffectScript(state.instances.at(kRoomEffectScriptSlotBase + script),
+                      host, script);
     ++state.script_count;
   }
 }
@@ -855,42 +878,34 @@ void CreateRoomEffectObjects(RoomEffectInstance& instance,
   instance.objects.clear();
   ++instance.generation;
   if (instance.storage != RoomEffectStorageId::kNone) {
-    VS::Core::LogWarn(
-        kChannel,
-        "Effect script at {} rebuilt its objects without releasing "
-        "them; releasing them now",
-        instance.data_offset);
+    VS::Core::LogWarn(kChannel,
+                      "Effect script {} rebuilt its objects without releasing "
+                      "them; releasing them now",
+                      instance.script);
     host.ReleaseObjectStorage(instance.storage);
     instance.storage = RoomEffectStorageId::kNone;
   }
   const auto scripts = host.EffectScripts();
-  const std::uint8_t count = instance.kind_or_object_count;
-  const std::size_t preamble = room_effects::ScriptPreambleBytes(count);
-  if (!Fits(scripts.size(), instance.data_offset, preamble)) {
-    VS::Core::LogWarn(
-        kChannel,
-        "Effect script at {} refused: its {} group ids leave the {} "
-        "byte section",
-        instance.data_offset, count, scripts.size());
+  if (instance.script >= scripts.size()) {
+    VS::Core::LogWarn(kChannel,
+                      "Effect script {} refused: the room has {} effect "
+                      "scripts",
+                      instance.script, scripts.size());
     return;
   }
+  const auto& groups = scripts[instance.script].objects;
   const auto storage =
-      host.ReserveObjectStorage(count * kRoomEffectObjectRecordBytes);
+      host.ReserveObjectStorage(groups.size() * kRoomEffectObjectRecordBytes);
   if (!storage) {
-    VS::Core::LogWarn(kChannel,
-                      "Effect script at {}: the heap refused {} objects",
-                      instance.data_offset, count);
+    VS::Core::LogWarn(kChannel, "Effect script {}: the heap refused {} objects",
+                      instance.script, groups.size());
     return;
   }
   instance.storage = *storage;
   const auto geometry = host.Geometry();
-  const std::size_t ids =
-      instance.data_offset + room_effects::kScriptHeaderBytes;
-  const std::size_t cursor = instance.data_offset + preamble;
-  instance.objects.reserve(count);
-  for (std::size_t index = 0; index < count; ++index) {
-    instance.objects.push_back(MakeEffectObject(
-        geometry, Load<std::int8_t>(scripts, ids + index), cursor));
+  instance.objects.reserve(groups.size());
+  for (const auto& group : groups) {
+    instance.objects.push_back(MakeEffectObject(geometry, group));
   }
 }
 
@@ -962,42 +977,79 @@ RoomEffectObject& RunObject(ScriptRun& run, std::size_t object_index) {
   return run.state.instances.at(run.slot).objects.at(object_index);
 }
 
-// D_800E85E8: the handler for each opcode.
-RoomEffectCommandResult Dispatch(ScriptRun& run, std::size_t object_index,
-                                 const RoomEffectCommand& command) {
-  RoomEffectState& state = run.state;
-  RoomEffectHost& host = run.host;
-  RoomEffectObject& object = RunObject(run, object_index);
-  switch (command.opcode) {
-    case RoomEffectOpcode::kRadialVelocity:
-      return SetRoomEffectRadialVelocity(object, command);
-    case RoomEffectOpcode::kVelocity:
-      return SetRoomEffectVelocity(object, command);
-    case RoomEffectOpcode::kHideObject:
-      return HideRoomEffectObject(object, host.Geometry());
-    case RoomEffectOpcode::kShowGroup:
-      return ExecuteRoomEffectShowGroup(command, host.Geometry());
-    case RoomEffectOpcode::kAdvanceMotion:
-      return AdvanceRoomEffectMotion(object, command, host);
-    case RoomEffectOpcode::kPlaySound:
-      return ExecuteRoomEffectPlaySound(command, state, host);
-    case RoomEffectOpcode::kStopSound:
-      return ExecuteRoomEffectStopSound(command, state, host);
-    case RoomEffectOpcode::kSetTransform:
-      return SetRoomEffectTransform(object, command, host.Geometry());
-    case RoomEffectOpcode::kStartEffect:
-      return ExecuteRoomEffectStartEffect(command, state, host);
-    case RoomEffectOpcode::kHideGroup:
-      return ExecuteRoomEffectHideGroup(command, host.Geometry());
-    case RoomEffectOpcode::kStopScript:
-      return ExecuteRoomEffectStopScript(command, state, host);
-    case RoomEffectOpcode::kSkip:
-    case RoomEffectOpcode::kJump:
-      break;
+// D_800E85E8: each command's handler.
+class CommandDispatch {
+ public:
+  CommandDispatch(ScriptRun& run, std::size_t object_index)
+      : run_(&run), object_index_(object_index) {}
+
+  RoomEffectCommandResult operator()(
+      const Content::RoomScriptRadialVelocity& command) const {
+    return SetRoomEffectRadialVelocity(Object(), command);
   }
-  return SkipRoomEffectCommand() ? RoomEffectCommandResult::kWait
-                                 : RoomEffectCommandResult::kAdvance;
-}
+  RoomEffectCommandResult operator()(
+      const Content::RoomScriptVelocity& command) const {
+    return SetRoomEffectVelocity(Object(), command);
+  }
+  RoomEffectCommandResult operator()(
+      const Content::RoomScriptHideObject& /*command*/) const {
+    return HideRoomEffectObject(Object(), run_->host.Geometry());
+  }
+  RoomEffectCommandResult operator()(
+      const Content::RoomScriptShowGroup& command) const {
+    return ExecuteRoomEffectShowGroup(command, run_->host.Geometry());
+  }
+  RoomEffectCommandResult operator()(
+      const Content::RoomScriptAdvanceMotion& command) const {
+    return AdvanceRoomEffectMotion(Object(), command, run_->host);
+  }
+  RoomEffectCommandResult operator()(
+      const Content::RoomScriptPlaySound& command) const {
+    return ExecuteRoomEffectPlaySound(command, run_->state, run_->host);
+  }
+  RoomEffectCommandResult operator()(
+      const Content::RoomScriptStopSound& command) const {
+    return ExecuteRoomEffectStopSound(command, run_->state, run_->host);
+  }
+  RoomEffectCommandResult operator()(
+      const Content::RoomScriptSetTransform& command) const {
+    return SetRoomEffectTransform(Object(), command, run_->host.Geometry());
+  }
+  RoomEffectCommandResult operator()(
+      const Content::RoomScriptStartEffect& command) const {
+    return ExecuteRoomEffectStartEffect(command, run_->state, run_->host);
+  }
+  RoomEffectCommandResult operator()(
+      const Content::RoomScriptHideGroup& command) const {
+    return ExecuteRoomEffectHideGroup(command, run_->host.Geometry());
+  }
+  RoomEffectCommandResult operator()(
+      const Content::RoomScriptStopScript& command) const {
+    return ExecuteRoomEffectStopScript(command, run_->state, run_->host);
+  }
+  // Skips and jumps share func_80092540's do-nothing handler; the jump
+  // itself is the cursor's next command.
+  RoomEffectCommandResult operator()(
+      const Content::RoomScriptSkip& /*command*/) const {
+    return Skip();
+  }
+  RoomEffectCommandResult operator()(
+      const Content::RoomScriptJump& /*command*/) const {
+    return Skip();
+  }
+
+ private:
+  [[nodiscard]] RoomEffectObject& Object() const {
+    return RunObject(*run_, object_index_);
+  }
+  static RoomEffectCommandResult Skip() {
+    return SkipRoomEffectCommand() ? RoomEffectCommandResult::kWait
+                                   : RoomEffectCommandResult::kAdvance;
+  }
+
+  ScriptRun* run_;
+  std::size_t object_index_;
+};
 
 enum class CommandOutcome : std::uint8_t {
   kAdvance,
@@ -1012,7 +1064,8 @@ enum class CommandOutcome : std::uint8_t {
 // Runs one command's handler, repeating a waiting handler while the scripts
 // fast-forward.
 CommandOutcome RunCommand(ScriptRun& run, std::size_t object_index,
-                          const RoomEffectCommand& command, bool fast_forward) {
+                          const Content::RoomScriptCommand& command,
+                          bool fast_forward) {
   while (true) {
     if (++run.handler_calls > kHandlerCallLimit) {
       VS::Core::LogWarn(
@@ -1023,7 +1076,8 @@ CommandOutcome RunCommand(ScriptRun& run, std::size_t object_index,
       RunObject(run, object_index).cursor.reset();
       return CommandOutcome::kEnded;
     }
-    const RoomEffectCommandResult result = Dispatch(run, object_index, command);
+    const RoomEffectCommandResult result =
+        std::visit(CommandDispatch{run, object_index}, command);
     if (run.state.instances.at(run.slot).generation != run.generation) {
       VS::Core::LogWarn(
           kChannel,
@@ -1041,31 +1095,49 @@ CommandOutcome RunCommand(ScriptRun& run, std::size_t object_index,
   }
 }
 
+// The command at an object's cursor, or none when its script has ended.
+std::optional<Content::RoomScriptCommand> CommandAt(ScriptRun& run,
+                                                    std::size_t object_index,
+                                                    std::size_t cursor) {
+  const auto scripts = run.host.EffectScripts();
+  const std::size_t script = run.state.instances.at(run.slot).script;
+  if (script >= scripts.size()) {
+    VS::Core::LogWarn(kChannel,
+                      "Effect script slot {} object {} ended: the room has {} "
+                      "effect scripts",
+                      run.slot, object_index, scripts.size());
+    return std::nullopt;
+  }
+  const auto& commands = scripts[script].commands;
+  if (cursor >= commands.size()) {
+    if (cursor > commands.size()) {
+      VS::Core::LogWarn(kChannel,
+                        "Effect script slot {} object {} ended: command {} is "
+                        "past its script's {} commands",
+                        run.slot, object_index, cursor, commands.size());
+    }
+    return std::nullopt;
+  }
+  return commands[cursor];
+}
+
 // Steps one object's script until it waits or ends; false when a handler
 // rebuilt the slot's objects.
 bool RunObjectScript(ScriptRun& run, std::size_t object_index) {
   run.handler_calls = 0;
   while (true) {
     const std::size_t cursor = *RunObject(run, object_index).cursor;
-    const auto decoded =
-        room_effects::DecodeCommand(run.host.EffectScripts(), cursor);
-    if (decoded.status != room_effects::CommandStatus::kDecoded) {
-      if (decoded.status != room_effects::CommandStatus::kEnd) {
-        VS::Core::LogWarn(
-            kChannel,
-            "Effect script slot {} object {} ended: command at {} "
-            "(size {}, opcode {}) refused",
-            run.slot, object_index, cursor, decoded.command.size,
-            static_cast<int>(decoded.command.opcode));
-      }
+    const auto command = CommandAt(run, object_index, cursor);
+    if (!command) {
       RunObject(run, object_index).cursor.reset();
       return true;
     }
+    const auto* jump = std::get_if<Content::RoomScriptJump>(&*command);
     const bool fast_forward = run.host.FastForwarding();
-    if (fast_forward && decoded.command.opcode == RoomEffectOpcode::kJump) {
+    if (fast_forward && jump != nullptr) {
       return true;
     }
-    switch (RunCommand(run, object_index, decoded.command, fast_forward)) {
+    switch (RunCommand(run, object_index, *command, fast_forward)) {
       case CommandOutcome::kAdvance:
         break;
       case CommandOutcome::kYield:
@@ -1074,49 +1146,10 @@ bool RunObjectScript(ScriptRun& run, std::size_t object_index) {
       case CommandOutcome::kInstanceChanged:
         return false;
     }
-    const std::int64_t next =
-        static_cast<std::int64_t>(cursor) + decoded.command.size;
-    if (next < 0) {
-      VS::Core::LogWarn(
-          kChannel,
-          "Effect script slot {} object {} ended: the command at {} "
-          "jumps before the section",
-          run.slot, object_index, cursor);
-      RunObject(run, object_index).cursor.reset();
-      return true;
-    }
-    RunObject(run, object_index).cursor = static_cast<std::size_t>(next);
+    RunObject(run, object_index).cursor =
+        jump != nullptr ? std::size_t{jump->command} : cursor + 1;
   }
 }
-
-// The command operands' byte offsets (Field_RoomEffectCommand, 2842C.c:34).
-// One-operand commands read the word at 4; the sound and motion commands
-// read two halfwords there.
-constexpr std::size_t kWordOperand = 4;
-constexpr std::size_t kFirstHalfOperand = 4;
-constexpr std::size_t kSecondHalfOperand = 6;
-// func_80092C68: the centre, the speed and the damping.
-constexpr std::size_t kRadialCentreX = 4;
-constexpr std::size_t kRadialCentreY = 6;
-constexpr std::size_t kRadialCentreZ = 8;
-constexpr std::size_t kRadialSpeed = 0xA;
-constexpr std::size_t kRadialDamping = 0xC;
-// func_80092E14: the velocity, its damping, the spin and its damping.
-constexpr std::size_t kVelocityX = 4;
-constexpr std::size_t kVelocityY = 6;
-constexpr std::size_t kVelocityZ = 8;
-constexpr std::size_t kVelocityDamping = 0xA;
-constexpr std::size_t kSpinX = 0xC;
-constexpr std::size_t kSpinY = 0xE;
-constexpr std::size_t kSpinZ = 0x10;
-constexpr std::size_t kSpinDamping = 0x12;
-// func_80092E7C: the position words, then the rotation's low halfwords.
-constexpr std::size_t kTransformX = 4;
-constexpr std::size_t kTransformY = 8;
-constexpr std::size_t kTransformZ = 0xC;
-constexpr std::size_t kTransformRotationX = 0x10;
-constexpr std::size_t kTransformRotationY = 0x14;
-constexpr std::size_t kTransformRotationZ = 0x18;
 
 // One axis of a radial push: the speed less the distance from the centre,
 // pointing away from it, or nothing past the speed's reach.
@@ -1167,22 +1200,22 @@ bool ExecuteRoomEffectCommands(RoomEffectState& state, RoomEffectHost& host,
 
 // decomp: BATTLE.PRG func_80092C68 (src/BATTLE/BATTLE.PRG/2842C.c:1070)
 RoomEffectCommandResult SetRoomEffectRadialVelocity(
-    RoomEffectObject& object, const RoomEffectCommand& command) {
-  const std::uint16_t speed = command.Half(kRadialSpeed);
-  object.velocity.x = RadialAxisVelocity(
-      object.position.x, command.SignedHalf(kRadialCentreX), speed);
-  object.velocity.y = RadialAxisVelocity(
-      object.position.y, command.SignedHalf(kRadialCentreY), speed);
-  object.velocity.z = RadialAxisVelocity(
-      object.position.z, command.SignedHalf(kRadialCentreZ), speed);
+    RoomEffectObject& object,
+    const Content::RoomScriptRadialVelocity& command) {
+  const std::uint16_t speed = command.speed;
+  object.velocity.x =
+      RadialAxisVelocity(object.position.x, command.centre[0], speed);
+  object.velocity.y =
+      RadialAxisVelocity(object.position.y, command.centre[1], speed);
+  object.velocity.z =
+      RadialAxisVelocity(object.position.z, command.centre[2], speed);
   object.velocity.x =
       static_cast<std::int16_t>(object.velocity.x / kRadialVelocityDivisor);
   object.velocity.y =
       static_cast<std::int16_t>(object.velocity.y / kRadialVelocityDivisor);
   object.velocity.z =
       static_cast<std::int16_t>(object.velocity.z / kRadialVelocityDivisor);
-  object.velocity_damping =
-      static_cast<std::int16_t>(command.Half(kRadialDamping) + 1);
+  object.velocity_damping = static_cast<std::int16_t>(command.damping + 1);
   object.angular_velocity = {
       static_cast<std::int16_t>((object.velocity.x & kRadialSpinXMask) -
                                 kRadialSpinXBias),
@@ -1195,27 +1228,23 @@ RoomEffectCommandResult SetRoomEffectRadialVelocity(
 
 // decomp: BATTLE.PRG func_80092E14 (src/BATTLE/BATTLE.PRG/2842C.c:1109)
 RoomEffectCommandResult SetRoomEffectVelocity(
-    RoomEffectObject& object, const RoomEffectCommand& command) {
-  object.velocity = {command.SignedHalf(kVelocityX),
-                     command.SignedHalf(kVelocityY),
-                     command.SignedHalf(kVelocityZ)};
-  object.velocity_damping = command.SignedHalf(kVelocityDamping);
-  object.angular_velocity = {command.SignedHalf(kSpinX),
-                             command.SignedHalf(kSpinY),
-                             command.SignedHalf(kSpinZ)};
-  object.angular_damping = command.SignedHalf(kSpinDamping);
+    RoomEffectObject& object, const Content::RoomScriptVelocity& command) {
+  object.velocity = {command.velocity[0], command.velocity[1],
+                     command.velocity[2]};
+  object.velocity_damping = command.damping;
+  object.angular_velocity = {command.spin[0], command.spin[1], command.spin[2]};
+  object.angular_damping = command.spin_damping;
   return RoomEffectCommandResult::kAdvance;
 }
 
 // decomp: BATTLE.PRG func_80092E7C (src/BATTLE/BATTLE.PRG/2842C.c:1120)
-RoomEffectCommandResult SetRoomEffectTransform(RoomEffectObject& object,
-                                               const RoomEffectCommand& command,
-                                               std::span<std::byte> geometry) {
-  object.position = {command.Word(kTransformX), command.Word(kTransformY),
-                     command.Word(kTransformZ)};
-  object.rotation = {command.SignedHalf(kTransformRotationX),
-                     command.SignedHalf(kTransformRotationY),
-                     command.SignedHalf(kTransformRotationZ)};
+RoomEffectCommandResult SetRoomEffectTransform(
+    RoomEffectObject& object, const Content::RoomScriptSetTransform& command,
+    std::span<std::byte> geometry) {
+  object.position = {command.position[0], command.position[1],
+                     command.position[2]};
+  object.rotation = {command.rotation[0], command.rotation[1],
+                     command.rotation[2]};
   WriteRoomEffectTransform(object, geometry);
   return RoomEffectCommandResult::kAdvance;
 }
@@ -1224,7 +1253,7 @@ namespace {
 // The group record an object moves, refused when it leaves the geometry.
 std::optional<std::size_t> ObjectGroup(const RoomEffectObject& object,
                                        std::span<const std::byte> geometry) {
-  if (object.object_id < 0) {
+  if (!object.group) {
     return std::nullopt;
   }
   if (!Fits(geometry.size(), object.group_offset,
@@ -1233,15 +1262,12 @@ std::optional<std::size_t> ObjectGroup(const RoomEffectObject& object,
         kChannel,
         "Effect object {} refused: its group at {} leaves the {} byte "
         "geometry",
-        object.object_id, object.group_offset, geometry.size());
+        *object.group, object.group_offset, geometry.size());
     return std::nullopt;
   }
   return object.group_offset;
 }
 
-constexpr std::uint16_t kGravityMotion = 1;
-constexpr std::uint16_t kDampedMotion = 2;
-constexpr std::uint16_t kUntilStill = 0x8000;
 constexpr std::uint32_t kFloorHeightShift = 17;
 constexpr std::int16_t kMaxBounces = 3;
 constexpr std::int32_t kBounceDampingBias = 2;
@@ -1302,7 +1328,18 @@ constexpr std::int32_t kSilentVolume = 0;
 constexpr std::int32_t kFullVolume = 0x7F;
 constexpr std::int32_t kDuckedVolume = 0x20;
 constexpr std::int32_t kDuckFadeTicks = 8;
-constexpr auto kSwingKind = std::to_underlying(RoomTextureEffectKind::kSwing);
+
+// The room's sounds are numbered in a halfword (func_8009352C).
+constexpr std::uint32_t kLastSound = 0xFFFF;
+
+bool SoundInRange(std::uint32_t sound, std::string_view command) {
+  if (sound > kLastSound) {
+    VS::Core::LogWarn(kChannel, "{} {} refused: sounds end at {}", command,
+                      sound, kLastSound);
+    return false;
+  }
+  return true;
+}
 }  // namespace
 
 // decomp: BATTLE.PRG func_80092EDC (src/BATTLE/BATTLE.PRG/2842C.c:1128)
@@ -1337,29 +1374,33 @@ RoomEffectCommandResult HideRoomEffectObject(const RoomEffectObject& object,
 
 // decomp: BATTLE.PRG func_80092F98 (src/BATTLE/BATTLE.PRG/2842C.c:1155)
 RoomEffectCommandResult ExecuteRoomEffectShowGroup(
-    const RoomEffectCommand& command, std::span<std::byte> geometry) {
-  ShowRoomGeometryGroup(geometry, command.Word(kWordOperand));
+    const Content::RoomScriptShowGroup& command,
+    std::span<std::byte> geometry) {
+  ShowRoomGeometryGroup(geometry, GroupIndex(command.group));
   return RoomEffectCommandResult::kAdvance;
 }
 
 // decomp: BATTLE.PRG func_80092FBC (src/BATTLE/BATTLE.PRG/2842C.c:1176)
 RoomEffectCommandResult AdvanceRoomEffectMotion(
-    RoomEffectObject& object, const RoomEffectCommand& command,
+    RoomEffectObject& object, const Content::RoomScriptAdvanceMotion& command,
     RoomEffectHost& host) {
-  const std::uint16_t duration = command.Half(kFirstHalfOperand);
-  const std::uint16_t motion = command.Half(kSecondHalfOperand);
   bool moving = false;
-  if (motion == kGravityMotion) {
-    moving = StepRoomEffectGravity(object, host);
-  } else if (motion == kDampedMotion) {
-    moving = StepRoomEffectDampedMotion(object, host.Geometry());
+  switch (command.motion) {
+    case Content::RoomScriptMotion::kGravity:
+      moving = StepRoomEffectGravity(object, host);
+      break;
+    case Content::RoomScriptMotion::kDamped:
+      moving = StepRoomEffectDampedMotion(object, host.Geometry());
+      break;
+    case Content::RoomScriptMotion::kNone:
+      break;
   }
-  if (duration == kUntilStill) {
+  if (!command.duration) {
     return moving ? RoomEffectCommandResult::kWait
                   : RoomEffectCommandResult::kAdvance;
   }
   object.elapsed = WrappingAdd(object.elapsed, 1);
-  if (object.elapsed >= duration) {
+  if (std::int64_t{object.elapsed} >= std::int64_t{*command.duration}) {
     object.elapsed = 0;
     return RoomEffectCommandResult::kAdvance;
   }
@@ -1407,27 +1448,28 @@ bool StepRoomEffectDampedMotion(RoomEffectObject& object,
 
 // decomp: BATTLE.PRG func_8009352C (src/BATTLE/BATTLE.PRG/2842C.c:1254)
 RoomEffectCommandResult ExecuteRoomEffectPlaySound(
-    const RoomEffectCommand& command, RoomEffectState& state,
+    const Content::RoomScriptPlaySound& command, RoomEffectState& state,
     RoomEffectHost& host) {
-  if (!host.HasSoundBank()) {
+  if (!host.HasSoundBank() || !SoundInRange(command.sound, "Playing sound")) {
     return RoomEffectCommandResult::kAdvance;
   }
-  const std::uint16_t sound = command.Half(kSecondHalfOperand);
-  if (command.Half(kFirstHalfOperand) == 0 || state.sound_restored) {
+  const auto sound = static_cast<std::int32_t>(command.sound);
+  if (command.mode == Content::RoomScriptSoundMode::kCentred ||
+      state.sound_restored) {
     host.PlayCenteredSound(sound);
   } else {
     host.PlaySound(sound, kCentredPan, kSilentVolume);
   }
-  state.sound_id = static_cast<std::int16_t>(sound);
+  state.sound_id = static_cast<std::int16_t>(command.sound);
   return RoomEffectCommandResult::kAdvance;
 }
 
 // decomp: BATTLE.PRG func_800935B8 (src/BATTLE/BATTLE.PRG/2842C.c:1269)
 RoomEffectCommandResult ExecuteRoomEffectStopSound(
-    const RoomEffectCommand& command, RoomEffectState& state,
+    const Content::RoomScriptStopSound& command, RoomEffectState& state,
     RoomEffectHost& host) {
-  if (host.HasSoundBank()) {
-    host.StopSound(command.Half(kSecondHalfOperand));
+  if (host.HasSoundBank() && SoundInRange(command.sound, "Stopping sound")) {
+    host.StopSound(static_cast<std::int32_t>(command.sound));
     state.sound_id = -1;
   }
   return RoomEffectCommandResult::kAdvance;
@@ -1435,35 +1477,44 @@ RoomEffectCommandResult ExecuteRoomEffectStopSound(
 
 // decomp: BATTLE.PRG func_800935F8 (src/BATTLE/BATTLE.PRG/2842C.c:1278)
 RoomEffectCommandResult ExecuteRoomEffectStartEffect(
-    const RoomEffectCommand& command, RoomEffectState& state,
+    const Content::RoomScriptStartEffect& command, RoomEffectState& state,
     RoomEffectHost& host) {
-  StartRoomEffect(state, host, command.Word(kWordOperand));
+  const bool script =
+      command.effect.kind == Content::RoomEffectSlotKind::kScript;
+  const std::size_t limit = script ? kScriptSlots : kRoomEffectScriptSlotBase;
+  if (command.effect.index >= limit) {
+    VS::Core::LogWarn(kChannel,
+                      "Starting room effect {} refused: there are {} {} slots",
+                      command.effect.index, limit,
+                      script ? "effect script" : "texture effect");
+    return RoomEffectCommandResult::kAdvance;
+  }
+  const std::size_t slot =
+      (script ? kRoomEffectScriptSlotBase : 0) + command.effect.index;
+  StartRoomEffect(state, host, static_cast<int>(slot));
   return RoomEffectCommandResult::kAdvance;
 }
 
 // decomp: BATTLE.PRG func_8009361C (src/BATTLE/BATTLE.PRG/2842C.c:1284)
 RoomEffectCommandResult ExecuteRoomEffectHideGroup(
-    const RoomEffectCommand& command, std::span<std::byte> geometry) {
-  HideRoomGeometryGroup(geometry, command.Word(kWordOperand));
+    const Content::RoomScriptHideGroup& command,
+    std::span<std::byte> geometry) {
+  HideRoomGeometryGroup(geometry, GroupIndex(command.group));
   return RoomEffectCommandResult::kAdvance;
 }
 
 // decomp: BATTLE.PRG func_80093640 (src/BATTLE/BATTLE.PRG/2842C.c:1290)
 RoomEffectCommandResult ExecuteRoomEffectStopScript(
-    const RoomEffectCommand& command, RoomEffectState& state,
+    const Content::RoomScriptStopScript& command, RoomEffectState& state,
     RoomEffectHost& host) {
-  const std::int64_t slot =
-      static_cast<std::int64_t>(command.Word(kWordOperand)) +
-      static_cast<std::int64_t>(kRoomEffectScriptSlotBase);
-  if (slot < static_cast<std::int64_t>(kRoomEffectScriptSlotBase) ||
-      slot >= static_cast<std::int64_t>(kRoomEffectSlotCount)) {
+  if (command.script >= kScriptSlots) {
     VS::Core::LogWarn(
         kChannel, "Stopping effect script {} refused: it is not a script slot",
-        command.Word(kWordOperand));
+        command.script);
     return RoomEffectCommandResult::kAdvance;
   }
   RoomEffectInstance& instance =
-      state.instances.at(static_cast<std::size_t>(slot));
+      state.instances.at(kRoomEffectScriptSlotBase + command.script);
   if (instance.active != 0) {
     ReleaseObjects(instance, host);
     instance.active = 0;
@@ -1517,7 +1568,8 @@ void FinishRoomDoorRotation(RoomEffectState& state, RoomEffectHost& host,
     return;
   }
   RoomEffectInstance& instance = state.instances.at(index);
-  if (instance.kind_or_object_count != kSwingKind || instance.active == 0) {
+  auto* swing = std::get_if<SwingEffect>(&instance.texture);
+  if (swing == nullptr || instance.active == 0) {
     return;
   }
   if (index >= TextureSlotCount(state)) {
@@ -1526,24 +1578,18 @@ void FinishRoomDoorRotation(RoomEffectState& state, RoomEffectHost& host,
         effect_index, state.texture_effect_count);
     return;
   }
-  const bool finished = StepRecord<SwingEffect>(
-      host.TextureEffects(), instance.data_offset, [&host](SwingEffect& swing) {
-        const auto geometry = host.Geometry();
-        const auto group =
-            CheckedSwingGroup(geometry, swing.geometry_offset, "Door rotation");
-        if (group) {
-          WriteSwingAngle(geometry, *group, kSwingAxisY, swing.rest_angle);
-        }
-        ReverseSwing(swing);
-        return true;
-      });
-  if (finished) {
-    instance.active = 0;
+  const auto geometry = host.Geometry();
+  const auto group =
+      CheckedSwingGroup(geometry, swing->geometry_offset, "Door rotation");
+  if (group) {
+    WriteSwingAngle(geometry, *group, kSwingAxisY, swing->rest_angle);
   }
+  ReverseSwing(*swing);
+  instance.active = 0;
 }
 
 // decomp: BATTLE.PRG func_80093824 (src/BATTLE/BATTLE.PRG/2842C.c:1365)
-void FinishRoomTiltRotation(const RoomEffectState& state, RoomEffectHost& host,
+void FinishRoomTiltRotation(RoomEffectState& state, RoomEffectHost& host,
                             int effect_index) {
   if (effect_index < 0 ||
       static_cast<std::size_t>(effect_index) >= TextureSlotCount(state)) {
@@ -1552,28 +1598,24 @@ void FinishRoomTiltRotation(const RoomEffectState& state, RoomEffectHost& host,
         effect_index, state.texture_effect_count);
     return;
   }
-  const RoomEffectInstance& instance =
+  RoomEffectInstance& instance =
       state.instances.at(static_cast<std::size_t>(effect_index));
-  if (instance.kind_or_object_count != kSwingKind) {
+  auto* swing = std::get_if<SwingEffect>(&instance.texture);
+  if (swing == nullptr) {
     VS::Core::LogWarn(kChannel,
-                      "Tilt rotation {} refused: it is a kind {} effect",
-                      effect_index, instance.kind_or_object_count);
+                      "Tilt rotation {} refused: it is not a swing effect",
+                      effect_index);
     return;
   }
-  StepRecord<SwingEffect>(
-      host.TextureEffects(), instance.data_offset, [&host](SwingEffect& swing) {
-        const auto geometry = host.Geometry();
-        const auto group =
-            CheckedSwingGroup(geometry, swing.geometry_offset, "Tilt rotation");
-        if (group) {
-          SetGroupWord(
-              geometry, *group,
-              swing.axis == kSwingAxisX ? kRotationXWord : kRotationZWord,
-              static_cast<std::uint32_t>(swing.rest_angle));
-        }
-        ReverseSwing(swing);
-        return true;
-      });
+  const auto geometry = host.Geometry();
+  const auto group =
+      CheckedSwingGroup(geometry, swing->geometry_offset, "Tilt rotation");
+  if (group) {
+    SetGroupWord(geometry, *group,
+                 swing->axis == kSwingAxisX ? kRotationXWord : kRotationZWord,
+                 static_cast<std::uint32_t>(swing->rest_angle));
+  }
+  ReverseSwing(*swing);
 }
 
 // decomp: BATTLE.PRG func_800938AC (src/BATTLE/BATTLE.PRG/2842C.c:1374)

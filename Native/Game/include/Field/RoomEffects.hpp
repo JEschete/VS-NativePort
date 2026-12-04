@@ -6,14 +6,20 @@
 #include <cstdint>
 #include <optional>
 #include <span>
+#include <variant>
 #include <vector>
 
-// MPD room effects (2842C.c:550-1456): geometry group flags, texture frame,
-// scroll, image and swing animations over the room's texture effect records,
-// and the effect scripts that move geometry groups and play the room's
-// sounds. Every record is decoded from and stored back to the section bytes
-// the host supplies; reads and writes stay inside those spans and anything
-// that would leave them is refused with a "field.effects" warning.
+#include "Content/RoomEffects.hpp"
+
+// Room effects (2842C.c:550-1456): geometry group flags, texture frame,
+// scroll, image and swing animations, and the effect scripts that move
+// geometry groups and play the room's sounds. Room set-up builds each slot's
+// runtime state from the room's typed records (Content/RoomEffects.hpp, #198):
+// a texture effect's target polygon or group becomes its geometry offset
+// through the geometry's layout, and a script object steps through its
+// script's commands by index. The geometry stays the bytes the host supplies;
+// reads and writes stay inside them and anything that would leave them is
+// refused with a "field.effects" warning.
 namespace VS::Field {
 // D_800F1DD8: texture effects take the first 64 slots, scripts the rest.
 inline constexpr std::size_t kRoomEffectSlotCount = 100;
@@ -21,45 +27,14 @@ inline constexpr std::size_t kRoomEffectScriptSlotBase = 64;
 // sizeof(Field_RoomEffectObject): the heap block CreateRoomEffectObjects
 // reserves for each script object.
 inline constexpr std::size_t kRoomEffectObjectRecordBytes = 0x34;
-// sizeof(Field_RoomEffectCommand): the header and the widest operands.
-inline constexpr std::size_t kRoomEffectCommandBytes = 28;
-inline constexpr std::size_t kRoomEffectCommandHeaderBytes = 4;
 inline constexpr std::size_t kRoomEffectUvCorners = 4;
-
-// D_800E85CC: the texture effect handler for each record kind. Kinds 3 to 5
-// hold func_80092540, which stops the effect.
-enum class RoomTextureEffectKind : std::uint8_t {
-  kFrames = 0,  // func_80091C6C
-  kImages = 1,  // func_80091FE8
-  kScroll = 2,  // func_80091E10
-  kSwing = 6,   // func_800923F8
-};
-inline constexpr std::uint8_t kRoomTextureEffectKindCount = 7;
-
-// D_800E85E8: the effect script command handlers, by opcode.
-enum class RoomEffectOpcode : std::int16_t {
-  kRadialVelocity = 0,  // func_80092C68
-  kVelocity = 1,        // func_80092E14
-  kSkip = 2,            // func_80092F6C
-  kHideObject = 3,      // func_80092F74
-  kShowGroup = 4,       // func_80092F98
-  kAdvanceMotion = 5,   // func_80092FBC
-  kPlaySound = 6,       // func_8009352C
-  kStopSound = 7,       // func_800935B8
-  kSetTransform = 8,    // func_80092E7C
-  kStartEffect = 9,     // func_800935F8
-  kHideGroup = 10,      // func_8009361C
-  kJump = 11,           // func_800936F0: the size field is the signed jump
-  kStopScript = 12,     // func_80093640
-};
-inline constexpr std::int16_t kRoomEffectOpcodeCount = 13;
 
 // A handler's verdict: advance past the command, or keep the object waiting
 // on it until the next update (a nonzero return in the original).
 enum class RoomEffectCommandResult : std::uint8_t { kAdvance, kWait };
 
-// func_80091C6C_t: kind 0, 24 bytes. The UV corners are offsets from the
-// current frame's cell.
+// func_80091C6C_t: a texture frame effect's state (Content::RoomTextureFrames).
+// The UV corners are offsets from the current frame's cell.
 struct TextureFrameEffect {
   std::int32_t geometry_offset = 0;
   std::uint8_t delay = 0;
@@ -78,8 +53,9 @@ struct TextureFrameEffect {
                          const TextureFrameEffect&) = default;
 };
 
-// func_80091E10_t: kind 2, 28 bytes in a 32-byte section stride. The window
-// scrolls inside the base rectangle and wraps at its edges.
+// func_80091E10_t: a texture scroll effect's state
+// (Content::RoomTextureScroll). The window scrolls inside the base rectangle
+// and wraps at its edges.
 struct TextureScrollEffect {
   std::int32_t geometry_offset = 0;
   std::uint8_t delay = 0;
@@ -111,8 +87,9 @@ struct RoomImageRect {
   friend bool operator==(const RoomImageRect&, const RoomImageRect&) = default;
 };
 
-// func_80091FE8_t: kind 1, 20 bytes. Copies animation cells (or a scrolling
-// band) of a VRAM sheet over the room texture and its half-size copy.
+// func_80091FE8_t: a texture image effect's state
+// (Content::RoomTextureImages). Copies animation cells (or a scrolling band)
+// of a VRAM sheet over the room texture and its half-size copy.
 struct TextureImageEffect {
   std::uint8_t tick = 0;
   std::uint8_t frame = 0;
@@ -126,8 +103,8 @@ struct TextureImageEffect {
                          const TextureImageEffect&) = default;
 };
 
-// D_800F1DD8_t2: kind 6, 36 bytes. A geometry group swinging on one axis
-// toward a rest angle.
+// D_800F1DD8_t2: a swing's state (Content::RoomSwing). A geometry group
+// swinging on one axis toward a rest angle.
 struct SwingEffect {
   std::int32_t geometry_offset = 0;
   std::uint8_t needs_reset = 0;
@@ -165,12 +142,12 @@ struct RoomEffectVector {
 // spare vector lanes carry the motion timer, the bounce count and the two
 // damping factors.
 struct RoomEffectObject {
-  // The geometry group index, or -1 when the object moves nothing.
-  std::int16_t object_id = -1;
+  // The geometry group the object moves; none when it moves nothing.
+  std::optional<std::uint32_t> group;
   // The group record's byte offset in the room geometry.
   std::size_t group_offset = 0;
-  // The next command's byte offset in the effect scripts, or none when the
-  // object's script has ended.
+  // The next command's index in the object's script, or none when the
+  // script has ended.
   std::optional<std::size_t> cursor;
   // Sixteen times the group position.
   RoomEffectPosition position;
@@ -186,30 +163,27 @@ struct RoomEffectObject {
                          const RoomEffectObject&) = default;
 };
 
-// One decoded command: the header and as many operand bytes as its opcode
-// reads; the rest stay zero. Accessors take the original byte offsets.
-struct RoomEffectCommand {
-  std::int16_t size = 0;
-  RoomEffectOpcode opcode = RoomEffectOpcode::kSkip;
-  std::array<std::uint8_t, kRoomEffectCommandBytes> bytes{};
-
-  [[nodiscard]] std::uint16_t Half(std::size_t offset) const;
-  [[nodiscard]] std::int16_t SignedHalf(std::size_t offset) const;
-  [[nodiscard]] std::int32_t Word(std::size_t offset) const;
-};
-
 // The heap block a script's objects hold in the original, as the host names
 // it.
 enum class RoomEffectStorageId : std::uintptr_t { kNone = 0 };
 
+// D_800E85CC: a texture effect slot's effect. Nothing in a script slot and in
+// a slot whose target the geometry does not hold; such a slot stops on its
+// first update, as the original's handler-less kinds do.
+// clang-format's alias continuation disagrees with cpplint.
+// NOLINTBEGIN
+using RoomTextureEffectState =
+    std::variant<std::monostate, TextureFrameEffect, TextureImageEffect,
+                 TextureScrollEffect, SwingEffect>;
+// NOLINTEND
+
 // D_800F1DD8_t: one texture effect or effect script slot.
 struct RoomEffectInstance {
   std::uint8_t active = 0;
-  // The texture effect kind, or the script's object count.
-  std::uint8_t kind_or_object_count = 0;
   std::uint8_t update_enabled = 0;
-  // The record's byte offset in the texture effects or effect scripts.
-  std::size_t data_offset = 0;
+  RoomTextureEffectState texture;
+  // A script slot's script: its index in the room's effect scripts.
+  std::size_t script = 0;
   RoomEffectStorageId storage = RoomEffectStorageId::kNone;
   // Advances whenever the objects are rebuilt or released.
   std::uint32_t generation = 0;
@@ -238,10 +212,14 @@ class RoomEffectHost {
   RoomEffectHost& operator=(RoomEffectHost&&) = delete;
   virtual ~RoomEffectHost() = default;
 
-  // The room's MPD sections; empty when the room has none.
+  // The room's geometry section; empty when the room has none.
   [[nodiscard]] virtual std::span<std::byte> Geometry() = 0;
-  [[nodiscard]] virtual std::span<std::byte> TextureEffects() = 0;
-  [[nodiscard]] virtual std::span<const std::byte> EffectScripts() = 0;
+  // The room's typed texture effects and effect scripts; empty when the room
+  // has none.
+  [[nodiscard]] virtual std::span<const Content::RoomTextureEffect>
+  TextureEffects() = 0;
+  [[nodiscard]] virtual std::span<const Content::RoomEffectScript>
+  EffectScripts() = 0;
 
   // The room's sound bank and its sounds.
   [[nodiscard]] virtual bool HasSoundBank() = 0;
@@ -312,45 +290,46 @@ bool ToggleRoomEffectUpdates(RoomEffectState& state, int effect_index);
                                               int effect_index);
 void FinishRoomDoorRotation(RoomEffectState& state, RoomEffectHost& host,
                             int effect_index);
-void FinishRoomTiltRotation(const RoomEffectState& state, RoomEffectHost& host,
+void FinishRoomTiltRotation(RoomEffectState& state, RoomEffectHost& host,
                             int effect_index);
 
 // The effect script interpreter: runs each object of one script slot until
-// it waits or ends; false once every object has ended.
+// it waits or ends; false once every object has ended. Each command's
+// alternative selects its handler (D_800E85E8); skips and jumps do nothing.
 bool ExecuteRoomEffectCommands(RoomEffectState& state, RoomEffectHost& host,
                                std::size_t instance_index);
 RoomEffectCommandResult SetRoomEffectRadialVelocity(
-    RoomEffectObject& object, const RoomEffectCommand& command);
-RoomEffectCommandResult SetRoomEffectVelocity(RoomEffectObject& object,
-                                              const RoomEffectCommand& command);
-RoomEffectCommandResult SetRoomEffectTransform(RoomEffectObject& object,
-                                               const RoomEffectCommand& command,
-                                               std::span<std::byte> geometry);
+    RoomEffectObject& object, const Content::RoomScriptRadialVelocity& command);
+RoomEffectCommandResult SetRoomEffectVelocity(
+    RoomEffectObject& object, const Content::RoomScriptVelocity& command);
+RoomEffectCommandResult SetRoomEffectTransform(
+    RoomEffectObject& object, const Content::RoomScriptSetTransform& command,
+    std::span<std::byte> geometry);
 void WriteRoomEffectTransform(const RoomEffectObject& object,
                               std::span<std::byte> geometry);
 RoomEffectCommandResult HideRoomEffectObject(const RoomEffectObject& object,
                                              std::span<std::byte> geometry);
 RoomEffectCommandResult ExecuteRoomEffectShowGroup(
-    const RoomEffectCommand& command, std::span<std::byte> geometry);
+    const Content::RoomScriptShowGroup& command, std::span<std::byte> geometry);
 RoomEffectCommandResult AdvanceRoomEffectMotion(
-    RoomEffectObject& object, const RoomEffectCommand& command,
+    RoomEffectObject& object, const Content::RoomScriptAdvanceMotion& command,
     RoomEffectHost& host);
 bool StepRoomEffectGravity(RoomEffectObject& object, RoomEffectHost& host);
 bool StepRoomEffectDampedMotion(RoomEffectObject& object,
                                 std::span<std::byte> geometry);
 RoomEffectCommandResult ExecuteRoomEffectPlaySound(
-    const RoomEffectCommand& command, RoomEffectState& state,
+    const Content::RoomScriptPlaySound& command, RoomEffectState& state,
     RoomEffectHost& host);
 RoomEffectCommandResult ExecuteRoomEffectStopSound(
-    const RoomEffectCommand& command, RoomEffectState& state,
+    const Content::RoomScriptStopSound& command, RoomEffectState& state,
     RoomEffectHost& host);
 RoomEffectCommandResult ExecuteRoomEffectStartEffect(
-    const RoomEffectCommand& command, RoomEffectState& state,
+    const Content::RoomScriptStartEffect& command, RoomEffectState& state,
     RoomEffectHost& host);
 RoomEffectCommandResult ExecuteRoomEffectHideGroup(
-    const RoomEffectCommand& command, std::span<std::byte> geometry);
+    const Content::RoomScriptHideGroup& command, std::span<std::byte> geometry);
 RoomEffectCommandResult ExecuteRoomEffectStopScript(
-    const RoomEffectCommand& command, RoomEffectState& state,
+    const Content::RoomScriptStopScript& command, RoomEffectState& state,
     RoomEffectHost& host);
 
 // The looping room sound.

@@ -59,7 +59,7 @@ constexpr std::array<std::uint8_t, kRoomLightingCorners> kCanonicalTags{
 };
 
 // ------------------------------------------------------- texture effects
-// Field/RoomEffectsCore.hpp: the shared bytes and each kind's stride.
+// The section's records: the shared bytes and each kind's stride.
 constexpr std::size_t kTextureEffectSlots = 64;
 constexpr std::size_t kNeedsResetAt = 4;
 constexpr std::size_t kStartsInactiveAt = 5;
@@ -79,7 +79,7 @@ constexpr std::size_t kTriangleCorners = 3;
 constexpr std::size_t kPolygonTypeAt = 0xF;
 constexpr std::uint8_t kPolygonShapeMask = 0x3C;
 constexpr std::uint8_t kPolygonTriangleShape = 0x34;
-// Frames (func_80091C6C_t field offsets in RoomEffectsCore.cpp).
+// Frames (func_80091C6C_t field offsets).
 constexpr std::size_t kFrameDelayAt = 7;
 constexpr std::size_t kFrameBaseAt = 8;
 constexpr std::size_t kFrameCountAt = 0xA;
@@ -132,8 +132,8 @@ constexpr std::size_t kOpcodeAt = 2;
 constexpr std::size_t kMaxObjects = std::numeric_limits<std::uint8_t>::max();
 constexpr std::int64_t kMaxGroupId = std::numeric_limits<std::int8_t>::max();
 constexpr std::int8_t kNoGroup = -1;
-// Each opcode's size word (RoomEffectsCore.cpp CommandExtent, plus the two
-// zero bytes ops 0 and 8 carry); the jump's is its displacement.
+// Each opcode's size word, counting the two zero bytes ops 0 and 8 carry;
+// the jump's is its displacement.
 constexpr std::size_t kOpcodes = std::variant_size_v<RoomScriptCommand>;
 constexpr std::array<std::size_t, kOpcodes> kCommandBytes{
     16, 20, 4, 4, 8, 8, 8, 8, 28, 8, 8, 4, 8,
