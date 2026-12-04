@@ -198,7 +198,28 @@
     <ClCompile Include="src\RoomNavigation.cpp">
       <Filter>src</Filter>
     </ClCompile>
+    <ClCompile Include="src\RoomNavigationAi.cpp">
+      <Filter>src</Filter>
+    </ClCompile>
+    <ClInclude Include="src\RoomNavigationCodec.hpp">
+      <Filter>src</Filter>
+    </ClInclude>
+    <ClCompile Include="src\RoomNavigationFiles.cpp">
+      <Filter>src</Filter>
+    </ClCompile>
+    <ClCompile Include="src\RoomNavigationGrid.cpp">
+      <Filter>src</Filter>
+    </ClCompile>
     <ClCompile Include="src\RoomNavigationJson.cpp">
+      <Filter>src</Filter>
+    </ClCompile>
+    <ClCompile Include="src\RoomNavigationJsonReader.cpp">
+      <Filter>src</Filter>
+    </ClCompile>
+    <ClCompile Include="src\RoomNavigationPlatforms.cpp">
+      <Filter>src</Filter>
+    </ClCompile>
+    <ClCompile Include="src\RoomNavigationTriggers.cpp">
       <Filter>src</Filter>
     </ClCompile>
     <ClCompile Include="src\RoomReferences.cpp">

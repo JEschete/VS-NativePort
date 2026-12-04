@@ -110,7 +110,13 @@
     <ClCompile Include="src\RoomGeometryGltf.cpp" />
     <ClCompile Include="src\RoomGeometryLayout.cpp" />
     <ClCompile Include="src\RoomNavigation.cpp" />
+    <ClCompile Include="src\RoomNavigationAi.cpp" />
+    <ClCompile Include="src\RoomNavigationFiles.cpp" />
+    <ClCompile Include="src\RoomNavigationGrid.cpp" />
     <ClCompile Include="src\RoomNavigationJson.cpp" />
+    <ClCompile Include="src\RoomNavigationJsonReader.cpp" />
+    <ClCompile Include="src\RoomNavigationPlatforms.cpp" />
+    <ClCompile Include="src\RoomNavigationTriggers.cpp" />
     <ClCompile Include="src\RoomReferences.cpp" />
     <ClCompile Include="src\SaveScreenAssets.cpp" />
     <ClCompile Include="src\SeqEventForms.cpp" />
@@ -136,6 +142,7 @@
     </ClCompile>
   </ItemGroup>
   <ItemGroup>
+    <ClInclude Include="src\RoomNavigationCodec.hpp" />
     <ClInclude Include="include\Content\ActionCatalog.hpp" />
     <ClInclude Include="include\Content\ActionCategoryCatalog.hpp" />
     <ClInclude Include="include\Content\ActorAnimation.hpp" />
