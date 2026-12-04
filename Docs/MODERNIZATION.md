@@ -105,6 +105,9 @@ retirement evidence in `CPP_PROMOTION.csv`, `VERIFY_LEDGER.csv` and
 | Coverage | A function that was running and no longer is | Locally: `regression.py coverage` |
 | Ledger check | Starting work with no cover, or `done` without promotion | CI |
 
+The full test run is two processes, the `[extract]` corpus cases and the rest, each limited to 30 minutes
+([#561](https://github.com/JEschete/VS-NativePort/issues/561)).
+
 Recording a new baseline is a deliberate, reviewable act, because its diff is the behavior someone chose to give up.
 
 ### Why replays step the frame counter

@@ -52,6 +52,40 @@ class ReportTests(unittest.TestCase):
         self.assertEqual(regression.parse_report(report(skips="1")).skipped, {"beta"})
 
 
+class TestPartTests(unittest.TestCase):
+    """The corpus cases and the rest run as two processes, each with the whole time limit (#561)."""
+
+    corpus = report(beta="false", assertions="40").replace('"alpha"', '"gamma"').replace('"beta"', '"delta"')
+
+    @staticmethod
+    def fake_run(reports: dict[str, str | None], calls: list[tuple[str, int]]):
+        """Stands in for VS.Tests.exe: each test spec writes its report, or runs past the limit when it has none."""
+        def run(command: list[str], **kwargs) -> types.SimpleNamespace:
+            calls.append((command[1], kwargs["timeout"]))
+            text = reports[command[1]]
+            if text is None:
+                raise regression.subprocess.TimeoutExpired(command, kwargs["timeout"])
+            Path(command[command.index("--out") + 1]).write_text(text, encoding="utf-8")
+            return types.SimpleNamespace(returncode=0)
+
+        return mock.patch.object(regression.subprocess, "run", run)
+
+    def test_both_parts_run_and_merge_into_one_run(self) -> None:
+        calls: list[tuple[str, int]] = []
+        with self.fake_run({"~[extract]": report(), "[extract]": self.corpus}, calls):
+            run = regression.run_tests(Path("VS.Tests.exe"))
+        limit = regression.TEST_TIMEOUT_SECONDS
+        self.assertEqual(calls, [("~[extract]", limit), ("[extract]", limit)])
+        self.assertEqual(run.passed, {"alpha", "beta", "gamma"})
+        self.assertEqual(run.failed, {"delta"})
+        self.assertEqual(run.assertions, 140)
+
+    def test_a_part_past_the_time_limit_is_named(self) -> None:
+        with self.fake_run({"~[extract]": report(), "[extract]": None}, []), \
+                self.assertRaisesRegex(SystemExit, r"^VS\.Tests\.exe \[extract\] ran past 30 minutes$"):
+            regression.run_tests(Path("VS.Tests.exe"))
+
+
 class CompareTests(unittest.TestCase):
     baseline = {"cases": ["alpha", "beta"], "assertions": 100}
 

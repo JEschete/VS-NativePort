@@ -44,6 +44,8 @@ WINDOW_FRAMES = 100
 VOLATILE_FIELDS = {"elapsed_us", "sequence"}
 HASH_CHARACTERS = 16
 TEST_TIMEOUT_SECONDS = 1800
+# Catch2 test specs that together select every case once: the extracted-data corpus cases and the rest.
+TEST_PARTS = ("~[extract]", "[extract]")
 REPLAY_TIMEOUT_SECONDS = 600
 COVERAGE_CONFIG = "Debug"
 COVERAGE_PROJECTS = [r"Native\Tests\VS.Tests.vcxproj", r"Native\Tools\CombatLab\VS.CombatLab.vcxproj"]
@@ -190,14 +192,29 @@ def compare_configurations(replays: dict) -> list[Problem]:
 
 
 def run_tests(executable: Path) -> TestRun:
+    """The corpus cases run apart from the rest, so each part has the whole time limit (#561)."""
+    run = TestRun()
+    for spec in TEST_PARTS:
+        part = run_test_part(executable, spec)
+        run.passed |= part.passed
+        run.failed |= part.failed
+        run.skipped |= part.skipped
+        run.assertions += part.assertions
+    return run
+
+
+def run_test_part(executable: Path, spec: str) -> TestRun:
     with tempfile.TemporaryDirectory() as directory:
         report = Path(directory) / "tests.xml"
-        subprocess.run(
-            [str(executable), "--reporter", "xml", "--out", str(report)], cwd=ROOT, check=False,
-            timeout=TEST_TIMEOUT_SECONDS, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-        )
+        try:
+            subprocess.run(
+                [str(executable), spec, "--reporter", "xml", "--out", str(report)], cwd=ROOT, check=False,
+                timeout=TEST_TIMEOUT_SECONDS, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            )
+        except subprocess.TimeoutExpired:
+            raise SystemExit(f"{executable.name} {spec} ran past {TEST_TIMEOUT_SECONDS // 60} minutes") from None
         if not report.is_file():
-            raise SystemExit(f"{executable.name} wrote no report")
+            raise SystemExit(f"{executable.name} {spec} wrote no report")
         return parse_report(report.read_text(encoding="utf-8", errors="replace"))
 
 
