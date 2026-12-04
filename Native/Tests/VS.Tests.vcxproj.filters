@@ -1119,10 +1119,25 @@
     <ClCompile Include="src\RoomDrawTests.cpp">
       <Filter>src</Filter>
     </ClCompile>
+    <ClCompile Include="src\RoomEffectsRecordTests.cpp">
+      <Filter>src</Filter>
+    </ClCompile>
     <ClCompile Include="src\RoomEffectsTests.cpp">
       <Filter>src</Filter>
     </ClCompile>
+    <ClCompile Include="src\RoomGameplayRecordTests.cpp">
+      <Filter>src</Filter>
+    </ClCompile>
+    <ClCompile Include="src\RoomGeometryRecordTests.cpp">
+      <Filter>src</Filter>
+    </ClCompile>
     <ClCompile Include="src\RoomLightingTests.cpp">
+      <Filter>src</Filter>
+    </ClCompile>
+    <ClCompile Include="src\RoomNavigationRecordTests.cpp">
+      <Filter>src</Filter>
+    </ClCompile>
+    <ClCompile Include="src\RoomReferencesTests.cpp">
       <Filter>src</Filter>
     </ClCompile>
     <ClCompile Include="src\RoomTriggerMarkerTests.cpp">
