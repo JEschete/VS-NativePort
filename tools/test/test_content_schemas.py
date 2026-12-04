@@ -782,5 +782,67 @@ class RoomGameplayImportSchemaTests(SchemaChecks, unittest.TestCase):
         }
 
 
+class RoomSchemaTests(SchemaChecks, unittest.TestCase):
+    """vs.room (Content/RoomDefinition.hpp RoomJson)."""
+
+    schema_file = "rooms/room.schema.json"
+    header = "RoomDefinition.hpp"
+    constant = "kRoomSchema"
+    fixture_directory = "rooms"
+    fixture = "room.json"
+    referenced = (
+        "rooms/room-geometry.schema.json",
+        "rooms/room-navigation.schema.json",
+        "rooms/room-effects.schema.json",
+        "rooms/room-gameplay.schema.json",
+    )
+
+    def edits(self) -> dict:
+        return {
+            "another schema": lambda d: d.update(schema="vs.room-x"),
+            "a newer version": lambda d: d.update(schema_version=2),
+            "an unknown member": lambda d: d.update(extra=1),
+            "an id with a space": lambda d: d.update(id="Room 25"),
+            "no effects": lambda d: d.pop("effects"),
+            "gameplay as a number": lambda d: d.update(gameplay=1),
+            "lighting as a word": lambda d: d["effects"].update(lighting="dim"),
+            "another model file": lambda d: d["geometry"].update(model="x.gltf"),
+            "a negative hide group": lambda d: d["navigation"]["view_occlusion"][0][
+                "hide_groups"
+            ].__setitem__(0, -1),
+        }
+
+
+class RoomImportSchemaTests(SchemaChecks, unittest.TestCase):
+    """vs.room-import (Content/RoomDefinition.hpp RoomImportJson)."""
+
+    schema_file = "rooms/room-import.schema.json"
+    header = "RoomDefinition.hpp"
+    constant = "kRoomImportSchema"
+    fixture_directory = "rooms"
+    fixture = "room-import.json"
+    referenced = (
+        "rooms/room-geometry-import.schema.json",
+        "rooms/room-navigation-import.schema.json",
+        "rooms/room-effects-import.schema.json",
+        "rooms/room-gameplay-import.schema.json",
+    )
+
+    def edits(self) -> dict:
+        return {
+            "the room schema": lambda d: d.update(schema="vs.room"),
+            "a newer version": lambda d: d.update(schema_version=2),
+            "an uppercase hash": lambda d: d.update(
+                source_sha256=d["source_sha256"].upper()
+            ),
+            "no source": lambda d: d.pop("source"),
+            "an unknown member": lambda d: d.update(extra=1),
+            "navigation as an array": lambda d: d.update(navigation=[]),
+            "a numbered flag": lambda d: d["geometry"]["groups"][0].update(
+                flag_0200=1
+            ),
+        }
+
+
 if __name__ == "__main__":
     unittest.main()

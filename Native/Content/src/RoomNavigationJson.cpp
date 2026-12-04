@@ -132,7 +132,7 @@ std::expected<JsonDocument, std::string> LockJson(
     const RoomLockTrigger& lock, const RoomReferences& references) {
   JsonDocument item = nullptr;
   if (lock.item != 0) {
-    auto id = references.IdOf("item", lock.item);
+    auto id = references.IdOf(kRoomItemDomain, lock.item);
     if (!id) return std::unexpected(id.error());
     item = *id;
   }

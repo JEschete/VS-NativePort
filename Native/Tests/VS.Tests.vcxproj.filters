@@ -1116,6 +1116,9 @@
     <ClCompile Include="src\RoomAiMapTests.cpp">
       <Filter>src</Filter>
     </ClCompile>
+    <ClCompile Include="src\RoomDefinitionTests.cpp">
+      <Filter>src</Filter>
+    </ClCompile>
     <ClCompile Include="src\RoomDrawTests.cpp">
       <Filter>src</Filter>
     </ClCompile>

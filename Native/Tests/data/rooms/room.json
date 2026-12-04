@@ -1,0 +1,197 @@
+{
+  "schema": "vs.room",
+  "schema_version": 1,
+  "id": "room.map.map025",
+  "geometry": {
+    "model": "geometry.gltf"
+  },
+  "navigation": {
+    "collision": {
+      "columns": 2,
+      "rows": 1,
+      "height_origin": -16,
+      "floor_samples": "collision.floor.png",
+      "ceiling_samples": "collision.ceiling.png"
+    },
+    "tiles": [
+      [
+        {
+          "surface_kind": 2
+        },
+        {
+          "door": true
+        }
+      ]
+    ],
+    "camera_bounds": {
+      "min": [0, 0],
+      "max": [1, 0]
+    },
+    "ai": null,
+    "floor_triggers": [],
+    "locks": [
+      {
+        "tile": [1, 0],
+        "layer": 0,
+        "companion": "none",
+        "lock": "item",
+        "item": "key.iron-key",
+        "open_effect": 64,
+        "linked_lock": null,
+        "enabled": true
+      }
+    ],
+    "view_occlusion": [
+      {
+        "tile": [0, 0],
+        "layer": 0,
+        "facing": 2,
+        "camera": "near",
+        "hide_groups": [0, 2]
+      }
+    ],
+    "platforms": []
+  },
+  "effects": {
+    "lighting": {
+      "fallback": {
+        "rgb": [96, 80, 64],
+        "code": 48
+      },
+      "floor": [
+        {
+          "corners": [
+            [0, 0],
+            [0, 512],
+            [256, 0]
+          ],
+          "colors": [
+            [255, 128, 64],
+            [64, 255, 128],
+            [128, 64, 255]
+          ]
+        }
+      ],
+      "ceiling": []
+    },
+    "texture_effects": [
+      {
+        "kind": "frames",
+        "active": true,
+        "polygon": {
+          "group": 0,
+          "triangle": 1
+        },
+        "base": [16, 32],
+        "frame_size": [8, 8],
+        "frames": 4,
+        "columns": 2,
+        "delay": 3,
+        "tick": 0,
+        "frame": 0,
+        "corners": [
+          [0, 0],
+          [7, 0],
+          [0, 7]
+        ]
+      }
+    ],
+    "effect_scripts": [
+      {
+        "active": false,
+        "objects": [1],
+        "commands": [
+          {
+            "label": "c0",
+            "op": "advance-motion",
+            "duration": 30,
+            "motion": "damped"
+          },
+          {
+            "op": "start-effect",
+            "texture_effect": 0
+          },
+          {
+            "op": "hide-group",
+            "group": 2
+          },
+          {
+            "op": "jump",
+            "to": "c0"
+          }
+        ]
+      }
+    ]
+  },
+  "gameplay": {
+    "doors": [
+      {
+        "tile": {
+          "x": 1,
+          "z": 0,
+          "layer": 0
+        },
+        "target": "room.map.map026",
+        "gate": null,
+        "entry": {
+          "tile": {
+            "x": 5,
+            "z": 6
+          },
+          "surface": 0,
+          "facing_quadrant": 0,
+          "step": false,
+          "walks_in": false
+        },
+        "minimap_door": 0
+      }
+    ],
+    "environment": {
+      "sky": {
+        "zenith": "#102030",
+        "upper": "#000000",
+        "middle": "#000000",
+        "lower": "#000000",
+        "horizon": "#000000",
+        "rotation": [0, 0, 0]
+      },
+      "freeze_effect": 0,
+      "workshop": 0,
+      "trap_level": 0,
+      "weather": {
+        "kind": "none",
+        "area": {
+          "origin": [0, 0],
+          "end": [0, 0]
+        },
+        "intensity": {
+          "base": 0,
+          "limit": 0,
+          "interval": 0
+        },
+        "wind_direction": {
+          "base": 0,
+          "limit": 0,
+          "interval": 0
+        },
+        "wind_strength": {
+          "base": 0,
+          "limit": 0,
+          "interval": 0
+        }
+      },
+      "area_map_scene": 0,
+      "fall_to": null,
+      "flight_ceiling": 0
+    },
+    "minimap": [],
+    "tiled_background": "background.test.layout",
+    "containers": [],
+    "sound_effects": [],
+    "triggers": [],
+    "entry_script": null,
+    "door_scripts": [],
+    "placements": [],
+    "loot": null
+  }
+}

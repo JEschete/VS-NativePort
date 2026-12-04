@@ -22,11 +22,9 @@
 // RoomGameplayImport for an exact rebuild.
 //
 // Cross-asset references keep their legacy numbers here; the JSON form names
-// them through RoomReferences:
-//   "zone-room"  (zone << 16) | slot -> room id (catalogs/world/zone-rooms.csv)
-//   "item"       items.csv legacy_id -> item id
-//   "enemy"      template slot in the room's zone -> enemy template id
-//   "background" (FAR lba << 32) | FAR bytes -> background id
+// them through RoomReferences in the domains RoomReferences.hpp lists:
+// zone-room (RoomZoneRoomKey, catalogs/world/zone-rooms.csv), item, enemy and
+// background (RoomBackgroundKey).
 namespace VS::Content {
 
 // --- Doors (Field/Mpd.hpp MpdDoorRecord; Field/Doors.hpp)

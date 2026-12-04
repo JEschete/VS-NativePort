@@ -32,7 +32,6 @@ using Result = std::expected<T, std::string>;
 
 constexpr std::string_view kGenerator = "VS.Content room-geometry 1";
 constexpr std::string_view kUnlitExtension = "KHR_materials_unlit";
-constexpr std::string_view kImageDomain = "image";
 constexpr std::uint32_t kArrayBufferTarget = 34962;
 constexpr std::uint32_t kElementArrayBufferTarget = 34963;
 constexpr std::uint32_t kNearestFilter = 9728;
@@ -401,14 +400,14 @@ Result<Json> MaterialOf(const MaterialKey& key,
                         std::optional<std::size_t> texture) {
   Json extras = Json::object();
   if (key.bound) {
-    auto image = references.IdOf(kImageDomain, key.image);
+    auto image = references.IdOf(kRoomImageDomain, key.image);
     if (!image) return std::unexpected(image.error());
     extras["image"] = *image;
   } else {
     extras["image"] = nullptr;
     extras["page"] = key.page;
   }
-  auto palette = references.IdOf(kImageDomain, key.palette);
+  auto palette = references.IdOf(kRoomImageDomain, key.palette);
   if (!palette) return std::unexpected(palette.error());
   extras["palette"] = *palette;
   extras["row"] = key.row;
@@ -718,7 +717,7 @@ Result<const RoomZoneTexture*> ImageOf(
     bool palette) {
   auto id = members.String(key);
   if (!id) return std::unexpected(id.error());
-  auto legacy = references.LegacyOf(kImageDomain, *id);
+  auto legacy = references.LegacyOf(kRoomImageDomain, *id);
   if (!legacy) {
     return std::unexpected(
         std::format("{}: {}", members.Where(key), legacy.error()));

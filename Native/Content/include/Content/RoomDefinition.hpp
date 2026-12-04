@@ -1,0 +1,158 @@
+#pragma once
+
+#include <cstdint>
+#include <expected>
+#include <span>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+#include "Content/ConversionManifest.hpp"
+#include "Content/DataStore.hpp"
+#include "Content/ImageFiles.hpp"
+#include "Content/ItemCatalog.hpp"
+#include "Content/JsonText.hpp"
+#include "Content/MpdFile.hpp"
+#include "Content/RoomEffects.hpp"
+#include "Content/RoomGameplay.hpp"
+#include "Content/RoomGeometry.hpp"
+#include "Content/RoomNavigation.hpp"
+#include "Content/RoomReferences.hpp"
+#include "Content/ZoneTables.hpp"
+
+// A whole room (ASSET_PIPELINE.md §6.3, #198): the four record families an
+// MPD file converts to, read and written together. room.json holds the
+// records, naming other assets by id, with geometry.gltf/.bin and the
+// collision images beside it; import/room.json holds the source's identity
+// and the bytes the game never reads, only for an exact rebuild of the
+// original. A placeholder MPD (no room data) is a room whose families are
+// all empty.
+namespace VS::Content {
+
+inline constexpr std::string_view kRoomSchema = "vs.room";
+inline constexpr std::uint32_t kRoomSchemaVersion = 1;
+inline constexpr std::string_view kRoomImportSchema = "vs.room-import";
+inline constexpr std::uint32_t kRoomImportSchemaVersion = 1;
+inline constexpr std::string_view kRoomFile = "room.json";
+inline constexpr std::string_view kRoomImportFile = "import/room.json";
+
+struct RoomDefinition {
+  RoomGeometry geometry;
+  RoomNavigation navigation;
+  RoomEffects effects;
+  RoomGameplay gameplay;
+  bool operator==(const RoomDefinition&) const = default;
+};
+
+struct RoomImport {
+  RoomGeometryImport geometry;
+  RoomNavigationImport navigation;
+  RoomEffectsImport effects;
+  RoomGameplayImport gameplay;
+  bool operator==(const RoomImport&) const = default;
+};
+
+struct RoomDecoded {
+  RoomDefinition room;
+  RoomImport import;
+  bool operator==(const RoomDecoded&) const = default;
+};
+
+// The records of `file`. Refuses room sections no family owns that hold
+// bytes, any family's decoding error and a room ValidateRoom refuses.
+[[nodiscard]] std::expected<RoomDecoded, std::string> DecodeRoom(
+    const MpdFile& file);
+
+// Each family's checks, the navigation's and the effects' against the
+// geometry's groups and polygons.
+[[nodiscard]] std::expected<void, std::string> ValidateRoom(
+    const RoomDefinition& room);
+
+// The MPD file `room` encodes to: with the decoded import its original bytes,
+// without one the canonical encoding. Refuses what the MPD sections cannot
+// hold. Only offline conversion tests need this; the game reads the records.
+[[nodiscard]] std::expected<MpdFile, std::string> EncodeRoom(
+    const RoomDefinition& room, const RoomImport* import);
+
+// --- Room effect numbers
+
+// The first effect script's number: door locks and the environment name a
+// room effect by one number (Field/RoomEffects.cpp StartRoomEffect), a
+// texture effect slot below this, an effect script from it on.
+inline constexpr std::uint32_t kRoomEffectScriptBase = 64;
+
+enum class RoomEffectKind : std::uint8_t { kNone, kTextureEffect, kScript };
+struct RoomEffectTarget {
+  RoomEffectKind kind = RoomEffectKind::kNone;
+  std::uint32_t index = 0;  // into texture_effects or effect_scripts
+  bool operator==(const RoomEffectTarget&) const = default;
+};
+// The effect `number` starts in a room with `effects`; kNone for a number
+// the room has no effect for, which the game ignores.
+[[nodiscard]] RoomEffectTarget RoomEffectTargetOf(const RoomEffects& effects,
+                                                  std::uint32_t number);
+
+// --- References
+
+// A converted tiled background's RoomBackgroundKey and id.
+using RoomBackgroundId = std::pair<std::int64_t, std::string>;
+
+// The catalogs a room's references come from.
+struct RoomCatalogs {
+  std::span<const ZoneRecord> zones;
+  std::span<const ItemDefinition> items;
+  std::span<const RoomBackgroundId> backgrounds;
+};
+// The references room `room_id` names: every zone's rooms by zone and slot,
+// every item and background, and the enemy templates and images of the zone
+// whose room table holds the room (none when no zone holds it). Refuses a
+// zone id without a zone number and ids bound twice.
+[[nodiscard]] std::expected<RoomReferences, std::string> RoomReferencesOf(
+    const RoomCatalogs& catalogs, std::string_view room_id);
+// Each tiled background's id by RoomBackgroundKey: the canonical FAR layout
+// outputs `manifest` holds (no compatibility aliases), each keyed by the
+// sector and sector-rounded size of the extracted file it was made from, the
+// read Field/BackgroundLive.cpp resolves. Refuses an output whose source
+// `entries` do not hold.
+[[nodiscard]] std::expected<std::vector<RoomBackgroundId>, std::string>
+RoomBackgroundIdsOf(std::span<const DataStore::Entry> entries,
+                    const ConversionManifest& manifest);
+
+// --- Files
+
+// room.json: schema, schema_version, id and the four families' members.
+[[nodiscard]] std::expected<JsonDocument, std::string> RoomJson(
+    std::string_view id, const RoomDefinition& room,
+    const RoomReferences& references);
+
+struct RoomDocument {
+  std::string id;
+  RoomDefinition room;
+  bool operator==(const RoomDocument&) const = default;
+};
+// The room room.json (`json`) and the files `read` serves hold; `textures`
+// are the zone's texture pages the geometry's materials bind to. Errors name
+// `where` and the member or file at fault.
+[[nodiscard]] std::expected<RoomDocument, std::string> RoomOf(
+    const JsonDocument& json, const RoomReferences& references,
+    const ImageFileReader& read, std::span<const RoomZoneTexture> textures,
+    std::string_view where);
+
+// The files beside room.json: geometry.gltf and .bin (none without groups)
+// and the collision images (none without a collision map).
+[[nodiscard]] std::expected<std::vector<ImageFile>, std::string> RoomFiles(
+    const RoomDefinition& room, const RoomReferences& references,
+    const RoomGeometryGltfSpec& spec);
+
+// import/room.json: the source's disc path and hash and each family's import.
+[[nodiscard]] JsonDocument RoomImportJson(const JsonSource& source,
+                                          const RoomImport& import);
+struct RoomImportDocument {
+  JsonSource source;
+  RoomImport import;
+};
+[[nodiscard]] std::expected<RoomImportDocument, std::string> RoomImportOf(
+    const JsonDocument& json, std::string_view where);
+
+}  // namespace VS::Content

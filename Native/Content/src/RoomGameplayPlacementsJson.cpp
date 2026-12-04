@@ -27,8 +27,6 @@ using room_gameplay::LootFieldRole;
 constexpr std::int64_t kWordMax = 0xFFFFFFFF;
 constexpr std::int64_t kSignedWordMin = -0x80000000LL;
 constexpr std::int64_t kSignedWordMax = 0x7FFFFFFF;
-constexpr std::string_view kEnemyDomain = "enemy";
-constexpr std::string_view kItemDomain = "item";
 
 constexpr std::array<std::string_view, 4> kFlagTests{
     "none",
@@ -61,7 +59,7 @@ JsonDocument DropJson(const std::optional<RoomItemDrop>& drop,
                       const RoomReferences& references,
                       std::string_view amount) {
   if (!drop) return nullptr;
-  return {{"item", RefJson(references, kItemDomain, drop->item)},
+  return {{"item", RefJson(references, kRoomItemDomain, drop->item)},
           {std::string(amount), drop->amount}};
 }
 
@@ -73,7 +71,7 @@ std::optional<RoomItemDrop> DropOf(JsonErrors& errors, const JsonDocument& json,
   JsonFields fields(errors, json, where, {"item", amount});
   RoomItemDrop drop;
   drop.item = static_cast<std::uint32_t>(RefOf(errors, fields.Member("item"),
-                                               references, kItemDomain,
+                                               references, kRoomItemDomain,
                                                fields.Where("item"), kWordMax));
   drop.amount = fields.Unsigned(amount, kWordMax);
   return drop;
@@ -119,32 +117,33 @@ RoomEnemyAi AiOf(JsonErrors& errors, const JsonDocument& json,
 JsonDocument EnemyJson(const RoomEnemyPlacement& enemy,
                        const RoomReferences& references) {
   const auto index = [](auto value) { return static_cast<std::size_t>(value); };
-  return {{"kind", "enemy"},
-          {"template", enemy.enemy == kRoomUntemplatedEnemy
-                           ? JsonDocument(nullptr)
-                           : RefJson(references, kEnemyDomain, enemy.enemy)},
-          {"slot",
-           enemy.slot == 0 ? JsonDocument(nullptr) : JsonDocument(enemy.slot)},
-          {"tile", {{"x", enemy.tile_x}, {"z", enemy.tile_z}}},
-          {"surface", enemy.surface},
-          {"facing_quadrant", enemy.facing_quadrant},
-          {"disposition", Named(kDispositions, index(enemy.disposition))},
-          {"retain_after_defeat", enemy.retain_after_defeat},
-          {"variant", enemy.variant},
-          {"combat_pose", enemy.combat_pose},
-          {"spawn_if",
-           {{"flag_0x82",
-             {{"test", Named(kFlagTests, index(enemy.flag_test))},
-              {"value", enemy.flag_value}}},
-            {"stat",
-             {{"test", Named(kStatTests, index(enemy.stat_test))},
-              {"value", enemy.stat_value},
-              {"flag", enemy.stat_flag}}},
-            {"scene", Named(kSceneTests, index(enemy.scene_test))}}},
-          {"ai", AiJson(enemy.ai)},
-          {"drop", DropJson(enemy.drop, references, "count")},
-          {"second_drop", DropJson(enemy.second_drop, references, "count")},
-          {"random_drop", DropJson(enemy.random_drop, references, "rate")}};
+  return {
+      {"kind", "enemy"},
+      {"template", enemy.enemy == kRoomUntemplatedEnemy
+                       ? JsonDocument(nullptr)
+                       : RefJson(references, kRoomEnemyDomain, enemy.enemy)},
+      {"slot",
+       enemy.slot == 0 ? JsonDocument(nullptr) : JsonDocument(enemy.slot)},
+      {"tile", {{"x", enemy.tile_x}, {"z", enemy.tile_z}}},
+      {"surface", enemy.surface},
+      {"facing_quadrant", enemy.facing_quadrant},
+      {"disposition", Named(kDispositions, index(enemy.disposition))},
+      {"retain_after_defeat", enemy.retain_after_defeat},
+      {"variant", enemy.variant},
+      {"combat_pose", enemy.combat_pose},
+      {"spawn_if",
+       {{"flag_0x82",
+         {{"test", Named(kFlagTests, index(enemy.flag_test))},
+          {"value", enemy.flag_value}}},
+        {"stat",
+         {{"test", Named(kStatTests, index(enemy.stat_test))},
+          {"value", enemy.stat_value},
+          {"flag", enemy.stat_flag}}},
+        {"scene", Named(kSceneTests, index(enemy.scene_test))}}},
+      {"ai", AiJson(enemy.ai)},
+      {"drop", DropJson(enemy.drop, references, "count")},
+      {"second_drop", DropJson(enemy.second_drop, references, "count")},
+      {"random_drop", DropJson(enemy.random_drop, references, "rate")}};
 }
 
 void SpawnIfOf(JsonErrors& errors, const JsonDocument& json,
@@ -166,11 +165,12 @@ void SpawnIfOf(JsonErrors& errors, const JsonDocument& json,
 RoomEnemyPlacement EnemyOf(JsonErrors& errors, JsonFields& fields,
                            const RoomReferences& references) {
   RoomEnemyPlacement enemy;
-  enemy.enemy = fields.IsNull("template")
-                    ? kRoomUntemplatedEnemy
-                    : static_cast<std::uint32_t>(RefOf(
-                          errors, fields.Member("template"), references,
-                          kEnemyDomain, fields.Where("template"), kWordMax));
+  enemy.enemy =
+      fields.IsNull("template")
+          ? kRoomUntemplatedEnemy
+          : static_cast<std::uint32_t>(
+                RefOf(errors, fields.Member("template"), references,
+                      kRoomEnemyDomain, fields.Where("template"), kWordMax));
   enemy.slot = fields.IsNull("slot") ? 0 : fields.Unsigned("slot", kWordMax);
   JsonFields tile(errors, fields.Member("tile"), fields.Where("tile"),
                   {"x", "z"});
@@ -283,7 +283,7 @@ RoomPlacement PlacementOf(JsonErrors& errors, const JsonDocument& json,
 JsonDocument LootValueJson(std::int32_t value, LootFieldRole role,
                            const RoomReferences& references) {
   if (role == LootFieldRole::kItem && value >= 0) {
-    return RefJson(references, kItemDomain, value);
+    return RefJson(references, kRoomItemDomain, value);
   }
   if (role == LootFieldRole::kMaterial) return MaterialJson(value);
   return value;
@@ -294,8 +294,8 @@ std::int32_t LootValueOf(JsonErrors& errors, const JsonDocument& json,
                          const std::string& where) {
   if (role == LootFieldRole::kMaterial) return MaterialOf(errors, json, where);
   if (role == LootFieldRole::kItem && json.is_string()) {
-    return static_cast<std::int32_t>(
-        RefOf(errors, json, references, kItemDomain, where, kSignedWordMax));
+    return static_cast<std::int32_t>(RefOf(
+        errors, json, references, kRoomItemDomain, where, kSignedWordMax));
   }
   return IntegerOf(errors, json, where, kSignedWordMin, kSignedWordMax);
 }
@@ -520,7 +520,7 @@ JsonDocument ItemsJson(std::span<const std::optional<RoomLootItem>> items,
       json.push_back(nullptr);
       continue;
     }
-    json.push_back({{"item", RefJson(references, kItemDomain, item->item)},
+    json.push_back({{"item", RefJson(references, kRoomItemDomain, item->item)},
                     {"difficulty_flags", item->difficulty_flags},
                     {"count", item->count}});
   }
@@ -542,7 +542,7 @@ std::vector<std::optional<RoomLootItem>> ItemsOf(
                       {"item", "difficulty_flags", "count"});
     RoomLootItem item;
     item.item = static_cast<std::uint32_t>(
-        RefOf(errors, fields.Member("item"), references, kItemDomain,
+        RefOf(errors, fields.Member("item"), references, kRoomItemDomain,
               fields.Where("item"), kWordMax));
     item.difficulty_flags = fields.Unsigned("difficulty_flags", kWordMax);
     item.count = fields.Unsigned("count", kWordMax);

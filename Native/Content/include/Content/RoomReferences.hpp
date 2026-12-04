@@ -17,6 +17,31 @@
 // the record family using it documents with its legacy key.
 namespace VS::Content {
 
+// The domains the room families name, with their legacy keys.
+inline constexpr std::string_view kRoomItemDomain = "item";  // item number
+// The template's slot in the room's zone.
+inline constexpr std::string_view kRoomEnemyDomain = "enemy";
+// The TIM's index in the room's zone texture table.
+inline constexpr std::string_view kRoomImageDomain = "image";
+inline constexpr std::string_view kRoomZoneRoomDomain = "zone-room";
+inline constexpr std::string_view kRoomBackgroundDomain = "background";
+
+inline constexpr unsigned kRoomZoneShift = 16;
+inline constexpr std::int64_t kRoomSlotLimit = 0xFFFF;
+inline constexpr unsigned kRoomFarSectorShift = 32;
+
+// A room by zone number and room table slot.
+[[nodiscard]] constexpr std::int64_t RoomZoneRoomKey(
+    std::uint32_t zone, std::uint32_t slot) noexcept {
+  return (static_cast<std::int64_t>(zone) << kRoomZoneShift) | slot;
+}
+// A tiled background by the sector and size of its FAR file.
+[[nodiscard]] constexpr std::int64_t RoomBackgroundKey(
+    std::uint32_t far_sector, std::uint32_t far_bytes) noexcept {
+  return (static_cast<std::int64_t>(far_sector) << kRoomFarSectorShift) |
+         far_bytes;
+}
+
 class RoomReferences {
  public:
   // Binds `legacy` and `id` in `domain`; refuses an empty id and a number or

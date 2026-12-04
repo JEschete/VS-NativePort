@@ -416,7 +416,7 @@ Result<std::int64_t> ItemOf(const JsonMembers& members,
   if (NonNull(members, "item") == nullptr) return 0;
   auto id = members.String("item");
   if (!id) return std::unexpected(id.error());
-  auto legacy = references.LegacyOf("item", *id);
+  auto legacy = references.LegacyOf(kRoomItemDomain, *id);
   if (!legacy) {
     return std::unexpected(
         std::format("{}: {}", members.Where("item"), legacy.error()));

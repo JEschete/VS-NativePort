@@ -15,13 +15,7 @@
 #include "Content/RoomReferences.hpp"
 
 namespace VS::Content::room_gameplay_json {
-namespace {
-
-constexpr std::string_view kZoneRoomDomain = "zone-room";
-constexpr unsigned kZoneShift = 16;
-constexpr std::int64_t kSlotLimit = 0xFFFF;
-
-}  // namespace
+namespace {}  // namespace
 
 void JsonErrors::Fail(std::string message) {
   if (error_.empty()) error_ = std::move(message);
@@ -194,10 +188,10 @@ std::int64_t RefOf(JsonErrors& errors, const JsonDocument& json,
 
 JsonDocument RoomRefJson(const RoomReferences& references, std::uint32_t zone,
                          std::int32_t slot) {
-  if (slot >= 0 && slot <= kSlotLimit) {
-    auto id =
-        references.IdOf(kZoneRoomDomain,
-                        (static_cast<std::int64_t>(zone) << kZoneShift) | slot);
+  if (slot >= 0 && slot <= kRoomSlotLimit) {
+    auto id = references.IdOf(
+        kRoomZoneRoomDomain,
+        RoomZoneRoomKey(zone, static_cast<std::uint32_t>(slot)));
     if (id) return *id;
   }
   return JsonDocument{{"zone", zone}, {"slot", slot}};
@@ -208,17 +202,18 @@ RoomRef RoomRefOf(JsonErrors& errors, const JsonDocument& json,
                   std::int32_t slot_min) {
   if (errors.Failed()) return {};
   if (json.is_string()) {
-    auto legacy = references.LegacyOf(kZoneRoomDomain, json.get<std::string>());
+    auto legacy =
+        references.LegacyOf(kRoomZoneRoomDomain, json.get<std::string>());
     if (!legacy) {
       errors.Fail(std::format("{}: {}", where, legacy.error()));
       return {};
     }
-    return {.zone = static_cast<std::uint32_t>(*legacy >> kZoneShift),
-            .slot = static_cast<std::int32_t>(*legacy & kSlotLimit)};
+    return {.zone = static_cast<std::uint32_t>(*legacy >> kRoomZoneShift),
+            .slot = static_cast<std::int32_t>(*legacy & kRoomSlotLimit)};
   }
   JsonFields fields(errors, json, where, {"zone", "slot"});
-  return {.zone = fields.Unsigned("zone", kSlotLimit),
-          .slot = fields.Integer("slot", slot_min, kSlotLimit)};
+  return {.zone = fields.Unsigned("zone", kRoomSlotLimit),
+          .slot = fields.Integer("slot", slot_min, kRoomSlotLimit)};
 }
 
 JsonDocument FlagsJson(std::uint32_t bits,

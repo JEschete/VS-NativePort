@@ -1,0 +1,41 @@
+{
+  "schema": "vs.room-import",
+  "schema_version": 1,
+  "source": "MAP/MAP025.MPD",
+  "source_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "geometry": {
+    "groups": [
+      {
+        "flag_0200": false,
+        "view_init": "identity"
+      },
+      {
+        "flag_0200": true,
+        "view_init": "identity"
+      },
+      {
+        "flag_0200": false,
+        "view_init": "identity"
+      }
+    ]
+  },
+  "navigation": {
+    "collision": null,
+    "cell_bits": [],
+    "section7": null,
+    "ai_stale": null,
+    "ai_tail": null,
+    "gate_end_reserved": [],
+    "floor_switches": [],
+    "lock_activations": [],
+    "platforms": []
+  },
+  "effects": {
+    "lighting_corner_tags": [],
+    "texture_effects": [],
+    "script_commands": []
+  },
+  "gameplay": {
+    "sections": []
+  }
+}

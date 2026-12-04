@@ -1,0 +1,19 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://vs-nativeport/schemas/rooms/room-import.schema.json",
+  "title": "Room import record",
+  "description": "A vs.room-import document (Content/RoomDefinition.hpp RoomImportJson): what a room's records do not hold but its MPD bytes do, so the legacy encoder rebuilds the original file exactly. The rooms converter writes it as rooms/<MAP>/import/room.json. A room without it encodes canonically with the same records.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "schema_version", "source", "source_sha256", "geometry", "navigation", "effects", "gameplay"],
+  "properties": {
+    "schema": {"const": "vs.room-import"},
+    "schema_version": {"const": 1},
+    "source": {"type": "string", "description": "The disc file the room came from, e.g. MAP/MAP025.MPD."},
+    "source_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$", "description": "The SHA-256 of the source file as extracted."},
+    "geometry": {"$ref": "room-geometry-import.schema.json"},
+    "navigation": {"$ref": "room-navigation-import.schema.json"},
+    "effects": {"$ref": "room-effects-import.schema.json"},
+    "gameplay": {"$ref": "room-gameplay-import.schema.json"}
+  }
+}

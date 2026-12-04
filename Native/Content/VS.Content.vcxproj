@@ -102,6 +102,8 @@
     </ClCompile>
     <ClCompile Include="src\PFile.cpp" />
     <ClCompile Include="src\ResultImages.cpp" />
+    <ClCompile Include="src\RoomDefinition.cpp" />
+    <ClCompile Include="src\RoomDefinitionJson.cpp" />
     <ClCompile Include="src\RoomEffects.cpp" />
     <ClCompile Include="src\RoomEffectsJson.cpp" />
     <ClCompile Include="src\RoomGameplay.cpp" />
@@ -211,6 +213,7 @@
     <ClInclude Include="include\Content\OverlayWorkspaceLive.hpp" />
     <ClInclude Include="include\Content\PFile.hpp" />
     <ClInclude Include="include\Content\ResultImages.hpp" />
+    <ClInclude Include="include\Content\RoomDefinition.hpp" />
     <ClInclude Include="include\Content\RoomEffects.hpp" />
     <ClInclude Include="include\Content\RoomGameplay.hpp" />
     <ClInclude Include="include\Content\RoomGameplayFormat.hpp" />

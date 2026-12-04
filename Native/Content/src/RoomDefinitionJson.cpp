@@ -1,0 +1,191 @@
+#include <expected>
+#include <format>
+#include <span>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+#include "Content/ConversionManifest.hpp"
+#include "Content/RoomDefinition.hpp"
+
+namespace VS::Content {
+namespace {
+
+// The four family members of a room or room import document.
+struct FamilyMembers {
+  const JsonDocument* geometry = nullptr;
+  const JsonDocument* navigation = nullptr;
+  const JsonDocument* effects = nullptr;
+  const JsonDocument* gameplay = nullptr;
+};
+
+// The object member `key` holds; the error names it.
+std::expected<const JsonDocument*, std::string> Object(
+    const JsonMembers& members, std::string_view key) {
+  auto value = members.Get(key);
+  if (!value) return std::unexpected(value.error());
+  if (!(*value)->is_object()) {
+    return std::unexpected(
+        std::format("{}: expected an object", members.Where(key)));
+  }
+  return *value;
+}
+
+std::expected<FamilyMembers, std::string> FamiliesOf(
+    const JsonMembers& members) {
+  FamilyMembers families;
+  for (auto [key, member] : {std::pair{"geometry", &families.geometry},
+                             std::pair{"navigation", &families.navigation},
+                             std::pair{"effects", &families.effects},
+                             std::pair{"gameplay", &families.gameplay}}) {
+    auto object = Object(members, key);
+    if (!object) return std::unexpected(object.error());
+    *member = *object;
+  }
+  return families;
+}
+
+}  // namespace
+
+std::expected<JsonDocument, std::string> RoomJson(
+    std::string_view id, const RoomDefinition& room,
+    const RoomReferences& references) {
+  if (!IsContentId(id)) {
+    return std::unexpected(std::format("'{}' is not a content id", id));
+  }
+  if (auto valid = ValidateRoom(room); !valid) {
+    return std::unexpected(std::format("{}: {}", id, valid.error()));
+  }
+  auto geometry = RoomGeometryJson(room.geometry, references);
+  if (!geometry) return std::unexpected(geometry.error());
+  auto navigation = RoomNavigationJson(room.navigation, references);
+  if (!navigation) return std::unexpected(navigation.error());
+  auto effects = RoomEffectsJson(room.effects, references);
+  if (!effects) return std::unexpected(effects.error());
+  auto gameplay = RoomGameplayJson(room.gameplay, references);
+  if (!gameplay) return std::unexpected(gameplay.error());
+  JsonDocument json = JsonDocument::object();
+  json["schema"] = kRoomSchema;
+  json["schema_version"] = kRoomSchemaVersion;
+  json["id"] = id;
+  json["geometry"] = *std::move(geometry);
+  json["navigation"] = *std::move(navigation);
+  json["effects"] = *std::move(effects);
+  json["gameplay"] = *std::move(gameplay);
+  return json;
+}
+
+std::expected<RoomDocument, std::string> RoomOf(
+    const JsonDocument& json, const RoomReferences& references,
+    const ImageFileReader& read, std::span<const RoomZoneTexture> textures,
+    std::string_view where) {
+  const JsonMembers members(json, std::string(where));
+  if (auto only = members.Only({"schema", "schema_version", "id", "geometry",
+                                "navigation", "effects", "gameplay"});
+      !only) {
+    return std::unexpected(only.error());
+  }
+  if (auto schema =
+          CheckJsonSchema(members, where, kRoomSchema, kRoomSchemaVersion);
+      !schema) {
+    return std::unexpected(schema.error());
+  }
+  auto id = members.String("id");
+  if (!id) return std::unexpected(id.error());
+  if (!IsContentId(*id)) {
+    return std::unexpected(
+        std::format("{}: '{}' is not a content id", members.Where("id"), *id));
+  }
+  auto families = FamiliesOf(members);
+  if (!families) return std::unexpected(families.error());
+
+  auto geometry = RoomGeometryOf(*families->geometry, references,
+                                 members.Where("geometry"), read, textures);
+  if (!geometry) return std::unexpected(geometry.error());
+  auto navigation =
+      RoomNavigationOf(*families->navigation, references, read,
+                       geometry->groups.size(), members.Where("navigation"));
+  if (!navigation) return std::unexpected(navigation.error());
+  auto effects =
+      RoomEffectsOf(*families->effects, references, members.Where("effects"));
+  if (!effects) return std::unexpected(effects.error());
+  auto gameplay = RoomGameplayOf(*families->gameplay, references,
+                                 members.Where("gameplay"));
+  if (!gameplay) return std::unexpected(gameplay.error());
+
+  RoomDocument document{
+      .id = *std::move(id),
+      .room = {.geometry = *std::move(geometry),
+               .navigation = *std::move(navigation),
+               .effects = *std::move(effects),
+               .gameplay = *std::move(gameplay)},
+  };
+  if (auto valid = ValidateRoom(document.room); !valid) {
+    return std::unexpected(std::format("{}: {}", where, valid.error()));
+  }
+  return document;
+}
+
+std::expected<std::vector<ImageFile>, std::string> RoomFiles(
+    const RoomDefinition& room, const RoomReferences& references,
+    const RoomGeometryGltfSpec& spec) {
+  auto files = RoomGeometryFiles(room.geometry, references, spec);
+  if (!files) return std::unexpected(files.error());
+  auto collision = RoomNavigationFiles(room.navigation);
+  if (!collision) return std::unexpected(collision.error());
+  for (ImageFile& file : *collision) files->push_back(std::move(file));
+  return files;
+}
+
+JsonDocument RoomImportJson(const JsonSource& source,
+                            const RoomImport& import) {
+  JsonDocument json = JsonDocument::object();
+  json["schema"] = kRoomImportSchema;
+  json["schema_version"] = kRoomImportSchemaVersion;
+  json["source"] = source.source;
+  json["source_sha256"] = source.source_sha256;
+  json["geometry"] = RoomGeometryImportJson(import.geometry);
+  json["navigation"] = RoomNavigationImportJson(import.navigation);
+  json["effects"] = RoomEffectsImportJson(import.effects);
+  json["gameplay"] = RoomGameplayImportJson(import.gameplay);
+  return json;
+}
+
+std::expected<RoomImportDocument, std::string> RoomImportOf(
+    const JsonDocument& json, std::string_view where) {
+  const JsonMembers members(json, std::string(where));
+  if (auto only =
+          members.Only({"schema", "schema_version", "source", "source_sha256",
+                        "geometry", "navigation", "effects", "gameplay"});
+      !only) {
+    return std::unexpected(only.error());
+  }
+  auto source =
+      JsonSourceOf(members, where, kRoomImportSchema, kRoomImportSchemaVersion);
+  if (!source) return std::unexpected(source.error());
+  auto families = FamiliesOf(members);
+  if (!families) return std::unexpected(families.error());
+
+  auto geometry =
+      RoomGeometryImportOf(*families->geometry, members.Where("geometry"));
+  if (!geometry) return std::unexpected(geometry.error());
+  auto navigation = RoomNavigationImportOf(*families->navigation,
+                                           members.Where("navigation"));
+  if (!navigation) return std::unexpected(navigation.error());
+  auto effects =
+      RoomEffectsImportOf(*families->effects, members.Where("effects"));
+  if (!effects) return std::unexpected(effects.error());
+  auto gameplay =
+      RoomGameplayImportOf(*families->gameplay, members.Where("gameplay"));
+  if (!gameplay) return std::unexpected(gameplay.error());
+  return RoomImportDocument{
+      .source = *std::move(source),
+      .import = {.geometry = *std::move(geometry),
+                 .navigation = *std::move(navigation),
+                 .effects = *std::move(effects),
+                 .gameplay = *std::move(gameplay)},
+  };
+}
+
+}  // namespace VS::Content

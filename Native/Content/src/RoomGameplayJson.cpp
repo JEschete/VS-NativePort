@@ -29,9 +29,6 @@ constexpr unsigned kRedShift = 16;
 constexpr unsigned kGreenShift = 8;
 constexpr std::size_t kColorText = 7;
 constexpr int kHexBase = 16;
-constexpr std::string_view kBackgroundDomain = "background";
-constexpr unsigned kLbaShift = 32;
-constexpr std::string_view kItemDomain = "item";
 
 constexpr std::array<std::string_view, kRoomSkyBands> kSkyBands{
     "zenith", "upper", "middle", "lower", "horizon",
@@ -235,7 +232,7 @@ JsonDocument ContainerJson(const RoomContainer& container,
       {"lock",
        std::string(kLockKinds.at(static_cast<std::size_t>(container.lock)))},
       {"required_item",
-       keyed ? RefJson(references, kItemDomain, container.required_item)
+       keyed ? RefJson(references, kRoomItemDomain, container.required_item)
              : JsonDocument(nullptr)},
       {"contents",
        {{"kind", std::string(kContainerKinds.at(
@@ -261,8 +258,8 @@ RoomContainer ContainerOf(JsonErrors& errors, const JsonDocument& json,
       static_cast<RoomContainerLock>(fields.Name("lock", kLockKinds));
   if (!fields.IsNull("required_item")) {
     container.required_item = static_cast<std::uint32_t>(
-        RefOf(errors, fields.Member("required_item"), references, kItemDomain,
-              fields.Where("required_item"), kWordMax));
+        RefOf(errors, fields.Member("required_item"), references,
+              kRoomItemDomain, fields.Where("required_item"), kWordMax));
   }
   JsonFields contents(errors, fields.Member("contents"),
                       fields.Where("contents"), {"kind", "flag"});
@@ -277,9 +274,8 @@ JsonDocument BackgroundJson(
     const RoomReferences& references) {
   if (!background) return nullptr;
   const std::int64_t key =
-      (static_cast<std::int64_t>(background->far_lba) << kLbaShift) |
-      background->far_bytes;
-  if (auto id = references.IdOf(kBackgroundDomain, key)) return *id;
+      RoomBackgroundKey(background->far_lba, background->far_bytes);
+  if (auto id = references.IdOf(kRoomBackgroundDomain, key)) return *id;
   return {{"far_lba", background->far_lba},
           {"far_bytes", background->far_bytes}};
 }
@@ -289,13 +285,14 @@ std::optional<RoomTiledBackground> BackgroundOf(
     const RoomReferences& references, const std::string& where) {
   if (json.is_null() || errors.Failed()) return std::nullopt;
   if (json.is_string()) {
-    auto key = references.LegacyOf(kBackgroundDomain, json.get<std::string>());
+    auto key =
+        references.LegacyOf(kRoomBackgroundDomain, json.get<std::string>());
     if (!key) {
       errors.Fail(std::format("{}: {}", where, key.error()));
       return std::nullopt;
     }
     return RoomTiledBackground{
-        .far_lba = static_cast<std::uint32_t>(*key >> kLbaShift),
+        .far_lba = static_cast<std::uint32_t>(*key >> kRoomFarSectorShift),
         .far_bytes = static_cast<std::uint32_t>(*key & kWordMax)};
   }
   JsonFields fields(errors, json, where, {"far_lba", "far_bytes"});
