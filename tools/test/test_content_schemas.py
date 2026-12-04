@@ -332,5 +332,113 @@ class AudioStreamSchemaTests(SchemaChecks, unittest.TestCase):
         }
 
 
+
+class RoomEffectsSchemaTests(SchemaChecks, unittest.TestCase):
+    """The room effects member (Content/RoomEffects.hpp)."""
+
+    schema_file = "rooms/room-effects.schema.json"
+    header = "RoomEffects.hpp"
+    constant = ""
+    fixture_directory = "rooms"
+    fixture = "room-effects.json"
+
+    def test_the_schema_names_the_native_version(self) -> None:
+        """A room member has no version of its own; the room document does."""
+
+    def edits(self) -> dict:
+        def set_command(index: int, **values) -> callable:
+            return lambda d: d["effect_scripts"][0]["commands"][index].update(
+                values
+            )
+
+        return {
+            "an unknown member": lambda d: d.update(extra=1),
+            "no texture effects": lambda d: d.pop("texture_effects"),
+            "an unknown kind": lambda d: d["texture_effects"][0].update(
+                kind="spin"
+            ),
+            "a polygon with a triangle and a quad": lambda d: d[
+                "texture_effects"
+            ][0]["polygon"].update(quad=0),
+            "a polygon with neither": lambda d: d["texture_effects"][0][
+                "polygon"
+            ].pop("triangle"),
+            "four corners on a triangle": lambda d: d["texture_effects"][0][
+                "corners"
+            ].append([1, 1]),
+            "three corners on a quad": lambda d: d["texture_effects"][3][
+                "corners"
+            ].pop(),
+            "frames with no columns": lambda d: d["texture_effects"][0].update(
+                columns=0
+            ),
+            "images with cells and a band step": lambda d: d["texture_effects"][
+                1
+            ].update(band_step=2),
+            "images with neither": lambda d: d["texture_effects"][2].pop(
+                "band_step"
+            ),
+            "a step past a signed byte": lambda d: d["texture_effects"][3][
+                "step"
+            ].__setitem__(0, 200),
+            "a swing member on a scroll": lambda d: d["texture_effects"][3].update(
+                axis="x"
+            ),
+            "an unknown axis": lambda d: d["texture_effects"][4].update(axis="w"),
+            "a short light triangle": lambda d: d["lighting"]["floor"][0][
+                "corners"
+            ].pop(),
+            "a colour past a byte": lambda d: d["lighting"]["fallback"][
+                "rgb"
+            ].__setitem__(0, 256),
+            "an unknown op": set_command(0, op="spin"),
+            "a member another op takes": set_command(1, group=1),
+            "a duration that is neither": set_command(1, duration="forever"),
+            "an end label": set_command(2, label="end"),
+            "an empty jump target": set_command(7, to=""),
+            "an unknown motion": set_command(1, motion="float"),
+            "an unknown sound mode": set_command(2, mode="loud"),
+            "a start-effect of both kinds": set_command(4, script=0),
+            "a negative object": lambda d: d["effect_scripts"][0][
+                "objects"
+            ].__setitem__(1, -1),
+        }
+
+
+class RoomEffectsImportSchemaTests(SchemaChecks, unittest.TestCase):
+    """The room effects import member (Content/RoomEffects.hpp)."""
+
+    schema_file = "rooms/room-effects-import.schema.json"
+    header = "RoomEffects.hpp"
+    constant = ""
+    fixture_directory = "rooms"
+    fixture = "room-effects-import.json"
+
+    def test_the_schema_names_the_native_version(self) -> None:
+        """A room member has no version of its own; the room document does."""
+
+    def edits(self) -> dict:
+        return {
+            "an unknown member": lambda d: d.update(extra=1),
+            "no script commands": lambda d: d.pop("script_commands"),
+            "short padding": lambda d: d["texture_effects"][2]["padding"].pop(),
+            "an unknown texture member": lambda d: d["texture_effects"][0].update(
+                x=1
+            ),
+            "no slot": lambda d: d["texture_effects"][0].pop("slot"),
+            "an unknown layer": lambda d: d["lighting_corner_tags"][0].update(
+                layer="wall"
+            ),
+            "a tag past a byte": lambda d: d["lighting_corner_tags"][0][
+                "tags"
+            ].__setitem__(0, 256),
+            "a rotation half past a halfword": lambda d: d["script_commands"][0][
+                "rotation_high"
+            ].__setitem__(0, 70000),
+            "band cells without columns": lambda d: d["texture_effects"][1][
+                "band_cells"
+            ].pop("columns"),
+        }
+
 if __name__ == "__main__":
     unittest.main()

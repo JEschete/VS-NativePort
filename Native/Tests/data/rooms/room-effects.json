@@ -1,0 +1,207 @@
+{
+  "lighting": {
+    "fallback": {
+      "rgb": [96, 80, 64],
+      "code": 48
+    },
+    "floor": [
+      {
+        "corners": [
+          [-256, -256],
+          [-256, 256],
+          [0, -256]
+        ],
+        "colors": [
+          [255, 128, 64],
+          [64, 255, 128],
+          [128, 64, 255]
+        ]
+      }
+    ],
+    "ceiling": [
+      {
+        "corners": [
+          [128, 128],
+          [128, 640],
+          [384, 128]
+        ],
+        "colors": [
+          [32, 128, 64],
+          [64, 32, 128],
+          [128, 64, 32]
+        ]
+      }
+    ]
+  },
+  "texture_effects": [
+    {
+      "kind": "frames",
+      "active": true,
+      "polygon": {
+        "group": 0,
+        "triangle": 1
+      },
+      "base": [16, 32],
+      "frame_size": [8, 8],
+      "frames": 4,
+      "columns": 2,
+      "delay": 3,
+      "tick": 0,
+      "frame": 0,
+      "corners": [
+        [0, 0],
+        [7, 0],
+        [0, 7]
+      ]
+    },
+    {
+      "kind": "images",
+      "active": false,
+      "sheet": {
+        "x": 768,
+        "y": 0,
+        "w": 16,
+        "h": 64
+      },
+      "cells": {
+        "frames": 4,
+        "columns": 1
+      },
+      "delay": 5,
+      "tick": 1,
+      "frame": 0
+    },
+    {
+      "kind": "images",
+      "active": true,
+      "sheet": {
+        "x": 768,
+        "y": 0,
+        "w": 16,
+        "h": 64
+      },
+      "band_step": 2,
+      "delay": 5,
+      "tick": 1,
+      "frame": 0
+    },
+    {
+      "kind": "scroll",
+      "active": true,
+      "polygon": {
+        "group": 1,
+        "quad": 1
+      },
+      "base": [0, 64],
+      "extent": [32, 32],
+      "position": [4, 0],
+      "window": [16, 16],
+      "step": [1, -1],
+      "delay": 1,
+      "tick": 0,
+      "corners": [
+        [0, 0],
+        [15, 0],
+        [0, 15],
+        [15, 15]
+      ]
+    },
+    {
+      "kind": "swing",
+      "active": false,
+      "group": 1,
+      "axis": "x",
+      "start": 0,
+      "rest": 1024,
+      "initial_velocity": 16,
+      "acceleration": -2,
+      "damping_shift": 2
+    }
+  ],
+  "effect_scripts": [
+    {
+      "active": true,
+      "objects": [1, null],
+      "commands": [
+        {
+          "op": "velocity",
+          "velocity": [0, -8, 0],
+          "damping": 15,
+          "spin": [16, 0, 0],
+          "spin_damping": 14
+        },
+        {
+          "label": "c1",
+          "op": "advance-motion",
+          "duration": "until-still",
+          "motion": "gravity"
+        },
+        {
+          "op": "play-sound",
+          "sound": 3,
+          "mode": "centred"
+        },
+        {
+          "op": "set-transform",
+          "position": [160, -320, 480],
+          "rotation": [-1024, 0, 512]
+        },
+        {
+          "op": "start-effect",
+          "texture_effect": 4
+        },
+        {
+          "op": "show-group",
+          "group": 1
+        },
+        {
+          "op": "hide-group",
+          "group": 0
+        },
+        {
+          "op": "jump",
+          "to": "c1"
+        }
+      ]
+    },
+    {
+      "active": false,
+      "objects": [0],
+      "commands": [
+        {
+          "op": "radial-velocity",
+          "centre": [100, -50, 25],
+          "speed": 300,
+          "damping": 7
+        },
+        {
+          "op": "skip"
+        },
+        {
+          "op": "hide-object"
+        },
+        {
+          "op": "stop-sound",
+          "sound": 3
+        },
+        {
+          "op": "start-effect",
+          "script": 0
+        },
+        {
+          "op": "stop-script",
+          "script": 0
+        },
+        {
+          "op": "advance-motion",
+          "duration": 30,
+          "motion": "damped"
+        },
+        {
+          "op": "jump",
+          "to": "end"
+        }
+      ]
+    }
+  ]
+}
