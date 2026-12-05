@@ -1,6 +1,7 @@
 // Hand-maintained (tools/port/owned.csv).
 #include "Battle/Ai/FrameUpdate.hpp"  // NOLINT(build/include): native C++ interface.
 
+#include <algorithm>
 #include <climits>
 
 namespace VS::Battle::Ai {
@@ -54,14 +55,6 @@ std::uint32_t NextPerceptionTarget(std::uint32_t attribute_mask,
   return target;
 }
 
-// decomp: BATTLE.PRG func_800E65DC (src/BATTLE/BATTLE.PRG/7DDDC.s:14).
-std::optional<TerrainRegionWindow> LocateTerrainRegions(
-    std::size_t auxiliary_bytes) {
-  if (auxiliary_bytes < kTerrainRegionOffset) return std::nullopt;
-  return TerrainRegionWindow{kTerrainRegionOffset,
-                             auxiliary_bytes - kTerrainRegionOffset};
-}
-
 std::uint32_t PackRoomBounds(
     const std::array<std::uint8_t, kRoomExtentBytes>& extent) {
   std::uint32_t bounds = 0;
@@ -72,12 +65,13 @@ std::uint32_t PackRoomBounds(
 }
 
 // decomp: BATTLE.PRG func_800E65DC (src/BATTLE/BATTLE.PRG/7DDDC.s:14).
-std::optional<WorkingStateWindow> CacheActorAiWorkingState(
-    const WorkingStateSource& source) {
+WorkingStateWindow CacheActorAiWorkingState(const WorkingStateSource& source) {
   WorkingStateWindow window;
-  if (source.has_room_data) {
-    window.terrain_regions = LocateTerrainRegions(source.auxiliary_bytes);
-    if (!window.terrain_regions) return std::nullopt;
+  if (source.blocked_directions) {
+    const std::span<const std::uint8_t> cells =
+        source.blocked_directions->first(
+            std::min(source.blocked_directions->size(), kTerrainRegionCells));
+    window.terrain_regions.emplace(cells.begin(), cells.end());
   }
   if (source.room_extent) {
     window.room_bounds = PackRoomBounds(*source.room_extent);

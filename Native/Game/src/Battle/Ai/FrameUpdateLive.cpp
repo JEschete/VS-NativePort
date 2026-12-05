@@ -11,6 +11,7 @@
 #include <span>
 #include <string>
 #include <type_traits>
+#include <utility>
 
 #include "Actors/ActorAllocation.hpp"
 #include "Actors/ActorMotionLive.hpp"
@@ -35,6 +36,8 @@
 #include "Battle/Ai/Navigation.hpp"
 #include "Battle/Ai/OrbitingBoss.hpp"
 #include "Battle/Ai/Perception.hpp"
+#include "Battle/Ai/RoomAiMap.hpp"
+#include "Battle/Ai/RoomAiMapLive.hpp"
 #include "Battle/Ai/RoomState.hpp"
 #include "Battle/CombatActionLive.hpp"
 #include "Battle/Damage.hpp"
@@ -881,6 +884,9 @@ int CaptureLiveActorAiQueryInputs(FrameContext& frame) {
   static_assert(std::size(frame.actors) == kFrameActorSlots);
   static_assert(std::size(VS::Battle::Ai::actorAiStates) == kFrameActorSlots);
   static_assert(kNavigationGridSide == Field::kTerrainGridSide);
+  static_assert(kTerrainRegionCells ==
+                static_cast<std::size_t>(kNavigationGridSide) *
+                    kNavigationGridSide);
   const auto generation = CaptureLiveFrameContinuation().room_generation;
   if (frame.room_generation != 0 && frame.room_generation != generation) {
     Core::Errorf("ai", "AI query capture cannot reuse a retired room context");
@@ -896,53 +902,31 @@ int CaptureLiveActorAiQueryInputs(FrameContext& frame) {
   frame.heightMap =
       Field::CaptureTerrainCells(VS::Battle::Ai::specialTerrainHeights);
   RefreshLiveFrameTileFlags(frame);
-  const auto* auxiliary =
-      static_cast<const std::uint8_t*>(VS::Battle::Ai::roomAuxiliaryData);
+  const std::optional<RoomAiTables>& tables = LiveRoomAiTables();
   WorkingStateSource source;
-  source.has_room_data = auxiliary != nullptr;
-  source.auxiliary_bytes = VS::Field::roomData.header.ai_navigation_length;
+  if (tables) source.blocked_directions = tables->blocked_directions;
   if (const auto* room = VS::Battle::Ai::roomAiState) {
     std::array<std::uint8_t, kRoomExtentBytes> extent{};
     static_assert(sizeof room->collision_extent == extent.size());
     memcpy(extent.data(), room->collision_extent.data(), extent.size());
     source.room_extent = extent;
   }
-  const std::optional<WorkingStateWindow> window =
-      CacheActorAiWorkingState(source);
-  if (!window) {
-    VS::Core::Errorf("ai", "AI terrain bitmap header is truncated: bytes=%zu",
-                     source.auxiliary_bytes);
-    abort();
-  }
-  frame.terrainRegions.reset();
+  WorkingStateWindow window = CacheActorAiWorkingState(source);
+  frame.terrainRegions = std::move(window.terrain_regions);
   frame.area_routes.reset();
   frame.patrol_routes.reset();
   frame.waypoints.reset();
-  if (window->terrain_regions) {
-    const auto* regions = auxiliary + window->terrain_regions->offset;
-    const auto count = std::min<std::size_t>(
-        window->terrain_regions->count,
-        static_cast<std::size_t>(kNavigationGridSide) * kNavigationGridSide);
-    frame.terrainRegions.emplace(regions, regions + count);
+  frame.route_gate_ends.reset();
+  if (tables) {
     auto& routes = frame.area_routes.emplace();
     for (std::size_t index = 0; index < routes.size(); ++index) {
-      std::uint32_t word = 0;
-      std::memcpy(&word, auxiliary + index * sizeof(word), sizeof(word));
+      const std::uint32_t word = tables->routes[index];
       routes[index] = {static_cast<std::uint16_t>(word),
                        static_cast<std::uint16_t>(word >> kRouteEndpointShift)};
     }
-    auto& patrols = frame.patrol_routes.emplace();
-    std::memcpy(patrols.data(), auxiliary + kRoomPatrolRoutesOffset,
-                patrols.size() * sizeof(patrols.front()));
-    auto& waypoints = frame.waypoints.emplace();
-    std::memcpy(waypoints.data(), auxiliary + kRoomWaypointsOffset,
-                waypoints.size() * sizeof(waypoints.front()));
-  }
-  frame.route_gate_ends.reset();
-  if (VS::Battle::Ai::routeGates != nullptr) {
-    frame.route_gate_ends = DecodeRouteGateEnds(
-        std::span<const RouteGateEndRecord, kRouteGateEndCount>(
-            VS::Battle::Ai::routeGates, kRouteGateEndCount));
+    frame.patrol_routes = tables->patrol_routes;
+    frame.waypoints = tables->waypoints;
+    frame.route_gate_ends = tables->gate_ends;
   }
   memcpy(frame.directions, VS::Battle::Ai::directionDeltas.data(),
          sizeof frame.directions);
@@ -958,7 +942,7 @@ int CaptureLiveActorAiQueryInputs(FrameContext& frame) {
   frame.action_queue = CaptureLiveActionQueueInputs();
   frame.arena_orbit = VS::Battle::Ai::arenaOrbit;
   CaptureLiveEngagedListInputs(frame);
-  frame.roomBounds = window->room_bounds;
+  frame.roomBounds = window.room_bounds;
   return static_cast<int>(frame.roomBounds);
 }
 

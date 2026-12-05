@@ -13,6 +13,7 @@
 #include "Battle/Ai/Movement.hpp"
 #include "Battle/Ai/MovementBehaviorLive.hpp"
 #include "Battle/Ai/Navigation.hpp"
+#include "Battle/Ai/NavigationPrimitives.hpp"
 #include "Battle/Damage.hpp"
 #include "Field/Gimmicks.hpp"
 #include "Field/LoadedRoom.hpp"
@@ -25,12 +26,12 @@ struct PursuitFixture {
   decltype(VS::Actors::actorRecords) saved_models = VS::Actors::actorRecords;
   decltype(VS::Battle::actors) saved_actors = VS::Battle::actors;
   VS::Battle::Ai::FrameContext frame{};
-  decltype(VS::Battle::Ai::routeGates) saved_gates = VS::Battle::Ai::routeGates;
   std::array<VS::Actors::ActorRecord, 2> models{};
   std::array<VS::Battle::Actor, 2> actors{};
   std::array<VS::Battle::Ai::ActorAiState, 2> states{};
   VS::test_support::ScopedRoomInstance room;
-  std::array<VS::Battle::Ai::RouteGateEndRecord, 16> gates{};
+  std::array<VS::Battle::Ai::RouteGateEnd, VS::Battle::Ai::kRouteGateEndCount>
+      gates{};
 
   PursuitFixture() {
     std::fill_n(VS::Actors::actorRecords.begin(), saved_models.size(), nullptr);
@@ -50,7 +51,6 @@ struct PursuitFixture {
           VS::Battle::Ai::CaptureFrameActorInputs(&states[index]);
     }
     VS::test_support::ZeroPlatforms(room.Platforms(), 4);
-    VS::Battle::Ai::routeGates = gates.data();
     auto& model = models[1].instance;
     model.current_tile_x = 4;
     model.current_tile_z = 6;
@@ -71,7 +71,6 @@ struct PursuitFixture {
               VS::Actors::actorRecords.begin());
     std::copy(saved_actors.begin(), saved_actors.end(),
               VS::Battle::actors.begin());
-    VS::Battle::Ai::routeGates = saved_gates;
   }
 
   VS::Battle::Ai::TargetApproachView& Approach() {
@@ -92,11 +91,10 @@ struct PursuitFixture {
     platform.path.current_waypoint = 3;
     platform.waypoints[3].x = 4 << 19;
     platform.waypoints[3].z = 6 << 19;
-    gates[group * 4 + 3].tile_x = 4;
-    gates[group * 4 + 3].tile_z = 6;
-    gates[group * 4 + 2].tile_x = static_cast<std::uint8_t>(12 + group);
-    gates[group * 4 + 2].tile_z = static_cast<std::uint8_t>(9 + group);
-    frame.route_gate_ends = VS::Battle::Ai::DecodeRouteGateEnds(gates);
+    gates[group * 4 + 3] = {.x = 4, .z = 6};
+    gates[group * 4 + 2] = {.x = static_cast<std::uint8_t>(12 + group),
+                            .z = static_cast<std::uint8_t>(9 + group)};
+    frame.route_gate_ends = gates;
     frame.moving_platforms = VS::Field::CaptureLiveMovingPlatformQueryInputs();
   }
 };

@@ -2,9 +2,12 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <utility>
 #include <vector>
 
+#include "Battle/Ai/RoomAiMap.hpp"
+#include "Battle/Ai/RoomAiMapLive.hpp"
 #include "Content/RoomDefinition.hpp"
 #include "Content/RoomNavigation.hpp"
 #include "Field/CollisionSampling.hpp"
@@ -162,6 +165,32 @@ class ScopedRoomInstance {
 
  private:
   Field::RoomInstance* instance_;
+};
+
+// The battle runtime's room AI tables for one test's scope, empty tables by
+// default or none; the previous tables come back on exit.
+class ScopedRoomAiTables {
+ public:
+  explicit ScopedRoomAiTables(std::optional<Battle::Ai::RoomAiTables> tables =
+                                  Battle::Ai::RoomAiTables{})
+      : saved_(
+            std::exchange(Battle::Ai::LiveRoomAiTables(), std::move(tables))) {}
+  ~ScopedRoomAiTables() { Battle::Ai::LiveRoomAiTables() = std::move(saved_); }
+  ScopedRoomAiTables(const ScopedRoomAiTables&) = delete;
+  ScopedRoomAiTables& operator=(const ScopedRoomAiTables&) = delete;
+  ScopedRoomAiTables(ScopedRoomAiTables&&) = delete;
+  ScopedRoomAiTables& operator=(ScopedRoomAiTables&&) = delete;
+
+  // The installed tables, emplaced empty when none are installed.
+  [[nodiscard]] Battle::Ai::RoomAiTables& Tables() const {
+    std::optional<Battle::Ai::RoomAiTables>& tables =
+        Battle::Ai::LiveRoomAiTables();
+    if (!tables) tables.emplace();
+    return *tables;
+  }
+
+ private:
+  std::optional<Battle::Ai::RoomAiTables> saved_;
 };
 
 }  // namespace VS::test_support

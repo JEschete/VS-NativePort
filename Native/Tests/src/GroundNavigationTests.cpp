@@ -2,6 +2,7 @@
 #include <array>
 #include <cstdint>
 #include <cstring>
+#include <optional>
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
@@ -34,6 +35,7 @@
 #include "Legacy/Psx.hpp"
 #include "Platform/CrashHandler.hpp"
 #include "State/ScriptFlagsLive.hpp"
+#include "TestSupport/RoomInstances.hpp"
 
 using VS::Core::Gte::SVECTOR;
 
@@ -1302,18 +1304,19 @@ TEST_CASE("Actor contact release preserves source no-state and no-room gates",
 TEST_CASE("Live patrols store the cursor and walk to the next waypoint",
           "[ai][waypoints][waypoints-live][ground-motion]") {
   GroundFixture fixture;
-  auto* const saved_routes = VS::Battle::Ai::patrolRoutes;
   auto& routes = fixture.frame.patrol_routes.emplace();
   routes[8] = 0x8000 | (8 << 5) | 8;
   routes[9] = 0x8000 | (8 << 5) | 10;
-  VS::Battle::Ai::patrolRoutes = nullptr;
   auto& state = fixture.states[0];
   state.patrol_row = 1;
   state.patrol_rate = 3;
   state.patrol_direction = 1;
-  VS::Battle::Ai::UpdateLiveWaypointPatrol(
-      fixture.frame, reinterpret_cast<VS::Battle::Ai::PatrolView*>(&state));
-  VS::Battle::Ai::patrolRoutes = saved_routes;
+  {
+    // The frame's capture drives the patrol without live room tables.
+    const VS::test_support::ScopedRoomAiTables no_tables(std::nullopt);
+    VS::Battle::Ai::UpdateLiveWaypointPatrol(
+        fixture.frame, reinterpret_cast<VS::Battle::Ai::PatrolView*>(&state));
+  }
   CHECK(state.patrol_index == 1);
   CHECK(state.patrol_row == 1);
   CHECK(state.patrol_rate == 3);

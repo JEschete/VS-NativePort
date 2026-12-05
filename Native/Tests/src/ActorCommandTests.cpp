@@ -5,8 +5,8 @@
 #include <cstdint>
 #include <cstring>
 #include <optional>
-#include <span>
 #include <stdexcept>
+#include <utility>
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
@@ -258,13 +258,7 @@ struct RoomCommandFixture : CommandFixture {
   VS::Battle::Ai::RoomAiState* saved_room = VS::Battle::Ai::roomAiState;
   decltype(VS::Battle::Ai::specialTerrainHeights) saved_heights =
       VS::Battle::Ai::specialTerrainHeights;
-  decltype(VS::Battle::Ai::roomAuxiliaryData) saved_auxiliary =
-      VS::Battle::Ai::roomAuxiliaryData;
-  decltype(VS::Battle::Ai::patrolRoutes) saved_routes =
-      VS::Battle::Ai::patrolRoutes;
-  decltype(VS::Battle::Ai::roomWaypoints) saved_waypoints =
-      VS::Battle::Ai::roomWaypoints;
-  decltype(VS::Battle::Ai::routeGates) saved_gates = VS::Battle::Ai::routeGates;
+  VS::test_support::ScopedRoomAiTables saved_tables{std::nullopt};
   int saved_random = VS::Battle::Ai::savedMovementRandomState;
   VS::Field::RoomDataRecord saved_data = VS::Field::roomData;
   decltype(VS::Battle::Ai::directionDeltas) saved_directions =
@@ -290,10 +284,6 @@ struct RoomCommandFixture : CommandFixture {
     VS::Battle::Ai::roomAiState = nullptr;
     VS::Battle::Ai::tileFlagMap = nullptr;
     VS::Battle::Ai::specialTerrainHeights = nullptr;
-    VS::Battle::Ai::roomAuxiliaryData = nullptr;
-    VS::Battle::Ai::patrolRoutes = nullptr;
-    VS::Battle::Ai::roomWaypoints = nullptr;
-    VS::Battle::Ai::routeGates = nullptr;
     VS::Field::roomData = {};
     state.next_tile.word = 0x00010001;
     VS::Battle::Ai::savedMovementRandomState = 0x12345678;
@@ -310,11 +300,24 @@ struct RoomCommandFixture : CommandFixture {
     room.RebuildHeights();
   }
 
-  void InitializeRoom(std::span<std::uint8_t> auxiliary) {
-    VS::Field::roomData.ai_navigation = auxiliary.data();
-    VS::Field::roomData.header.ai_navigation_length =
-        static_cast<std::uint32_t>(auxiliary.size());
+  // Gives the room the AI navigation record, or none, and builds its AI map.
+  void InitializeRoom(std::optional<VS::Content::RoomAiNavigation> ai) const {
+    room.Room().navigation.ai = std::move(ai);
     VS::Battle::Ai::InitializeRoomAiMap(VS::Battle::Ai::BattleRoomAiRuntime());
+  }
+
+  // An AI navigation record whose blocked directions are `cells` bytes of
+  // `value`.
+  static VS::Content::RoomAiNavigation DirectionsRecord(
+      std::size_t cells, std::uint8_t value = 0) {
+    VS::Content::RoomAiNavigation ai;
+    ai.blocked_directions.assign(cells, value);
+    return ai;
+  }
+
+  // The tables the room published.
+  static VS::Battle::Ai::RoomAiTables& Tables() {
+    return Required(VS::Battle::Ai::LiveRoomAiTables());
   }
 
   ~RoomCommandFixture() {
@@ -325,10 +328,6 @@ struct RoomCommandFixture : CommandFixture {
               VS::Battle::Ai::actorAiStates.begin());
     VS::Battle::Ai::roomAiState = saved_room;
     VS::Battle::Ai::specialTerrainHeights = saved_heights;
-    VS::Battle::Ai::roomAuxiliaryData = saved_auxiliary;
-    VS::Battle::Ai::patrolRoutes = saved_routes;
-    VS::Battle::Ai::roomWaypoints = saved_waypoints;
-    VS::Battle::Ai::routeGates = saved_gates;
     VS::Battle::Ai::savedMovementRandomState = saved_random;
     VS::Field::roomData = saved_data;
     std::copy(saved_directions.begin(), saved_directions.end(),
@@ -425,12 +424,9 @@ TEST_CASE("Original cutscene rooms allow shorter AI direction payloads",
   RoomCommandFixture fixture;
   const int shape = GENERATE(0, 1);
   fixture.SetGrid(shape == 0 ? 32 : 13, shape == 0 ? 32 : 25);
-  std::array<std::uint8_t, 0x498 + 308> auxiliary{};
-  auxiliary[0x494] = 17;
-  auxiliary[0x495] = 16;
-  VS::Field::roomData.ai_navigation = auxiliary.data();
-  VS::Field::roomData.header.ai_navigation_length = auxiliary.size();
-  const auto original = auxiliary;
+  auto ai = RoomCommandFixture::DirectionsRecord(308);
+  ai.bounds.max = {.x = 17, .z = 16};
+  fixture.room.Room().navigation.ai = ai;
   const auto grid = VS::Battle::Ai::BuildRoomAiMap(
       VS::Battle::Ai::BattleRoomAiRuntime().CurrentRoom());
   const VS::Battle::Ai::RoomAiGrid& map = Required(grid);
@@ -439,7 +435,8 @@ TEST_CASE("Original cutscene rooms allow shorter AI direction payloads",
   // The last tile is an open cell of the 32x32 grid and lies past the 13x25
   // one, which blocks it.
   CHECK(map.flags[31][31] == (shape == 0 ? 0 : 0x8000));
-  CHECK(auxiliary == original);
+  CHECK(Required(map.navigation).blocked_directions == ai.blocked_directions);
+  CHECK(fixture.room.Room().navigation.ai == ai);
 }
 
 TEST_CASE("AI terrain captures survive their room and remain independent",
@@ -448,16 +445,14 @@ TEST_CASE("AI terrain captures survive their room and remain independent",
   VS::Battle::Ai::FrameContext second;
   {
     RoomCommandFixture fixture;
-    std::array<std::uint8_t, VS::Battle::Ai::kTerrainRegionOffset + 4>
-        auxiliary{};
-    fixture.InitializeRoom(auxiliary);
+    fixture.InitializeRoom(RoomCommandFixture::DirectionsRecord(4));
     VS::Battle::Ai::specialTerrainHeights[1][1] = 3;
     VS::Battle::Ai::tileFlagMap[1][1] = 0x24;
-    auxiliary.back() = 0x20;
+    RoomCommandFixture::Tables().blocked_directions.back() = 0x20;
     VS::Battle::Ai::CaptureLiveActorAiQueryInputs(first);
     VS::Battle::Ai::specialTerrainHeights[1][1] = 7;
     VS::Battle::Ai::tileFlagMap[1][1] = 0x81;
-    auxiliary.back() = 0x08;
+    RoomCommandFixture::Tables().blocked_directions.back() = 0x08;
     VS::Battle::Ai::CaptureLiveActorAiQueryInputs(second);
   }
   CHECK(VS::Field::GroundHeightFlagsAtTile(
@@ -473,7 +468,7 @@ TEST_CASE("AI terrain captures survive their room and remain independent",
 TEST_CASE("Live reservations refresh only their frame's tile flags",
           "[ai][frame-terrain][room-context][actor-commands][issue-57]") {
   RoomCommandFixture fixture;
-  fixture.InitializeRoom({});
+  fixture.InitializeRoom(std::nullopt);
   VS::Battle::Ai::tileFlagMap[1][1] = 0;
   VS::Battle::Ai::FrameContext frame;
   VS::Battle::Ai::CaptureLiveActorAiQueryInputs(frame);
@@ -504,7 +499,7 @@ TEST_CASE("AI room captures retain query values after their binding retires",
   VS::Battle::Ai::FrameContext second;
   {
     RoomCommandFixture fixture;
-    fixture.InitializeRoom({});
+    fixture.InitializeRoom(std::nullopt);
     auto& room = *VS::Battle::Ai::roomAiState;
     room.max_tile_x = 1;
     room.flight_ceiling = 128;
@@ -534,7 +529,7 @@ TEST_CASE("AI room captures retain query values after their binding retires",
   CHECK(second_values == std::array{0, 896, 0x44, 51, 23});
   {
     RoomCommandFixture replacement;
-    replacement.InitializeRoom({});
+    replacement.InitializeRoom(std::nullopt);
     CHECK(first.RoomForMutation() == nullptr);
   }
   CHECK(second.RoomForMutation() == nullptr);
@@ -548,27 +543,12 @@ TEST_CASE("AI navigation tables remain independent after source destruction",
   constexpr std::array<std::uint8_t, 2> kDirections{0x13, 0x31};
   {
     RoomCommandFixture fixture;
-    std::array<std::uint8_t, VS::Battle::Ai::kTerrainRegionOffset + 4>
-        auxiliary{};
-    fixture.InitializeRoom(auxiliary);
-    const std::uint16_t non_waypoint = 0x8000;
-    std::memcpy(auxiliary.data() + VS::Battle::Ai::kRoomWaypointsOffset +
-                    VS::Battle::Ai::kRoomWaypointCount * sizeof(non_waypoint),
-                &non_waypoint, sizeof(non_waypoint));
+    fixture.InitializeRoom(RoomCommandFixture::DirectionsRecord(4));
     for (std::size_t index = 0; index < frames.size(); ++index) {
-      std::memcpy(auxiliary.data() + (VS::Battle::Ai::kRouteWordCount - 1) *
-                                         sizeof(kRouteWords[index]),
-                  &kRouteWords[index], sizeof(kRouteWords[index]));
-      std::memcpy(auxiliary.data() + VS::Battle::Ai::kRoomWaypointsOffset +
-                      (VS::Battle::Ai::kRoomWaypointCount - 1) *
-                          sizeof(kWaypoints[index]),
-                  &kWaypoints[index], sizeof(kWaypoints[index]));
-      std::memcpy(auxiliary.data() + VS::Battle::Ai::kRoomPatrolRoutesOffset +
-                      (VS::Battle::Ai::kRoomPatrolRows *
-                           VS::Battle::Ai::kPatrolWaypointsPerRow -
-                       1) *
-                          sizeof(kWaypoints[index]),
-                  &kWaypoints[index], sizeof(kWaypoints[index]));
+      VS::Battle::Ai::RoomAiTables& tables = RoomCommandFixture::Tables();
+      tables.routes.back() = kRouteWords[index];
+      tables.waypoints.back() = kWaypoints[index];
+      tables.patrol_routes.back() = kWaypoints[index];
       VS::Battle::Ai::routeStepDirections[3] = kDirections[index];
       VS::Battle::Ai::CaptureLiveActorAiQueryInputs(frames[index]);
     }
@@ -595,7 +575,7 @@ TEST_CASE("AI navigation tables remain independent after source destruction",
 TEST_CASE("Interleaved contact producers refresh only their own room inputs",
           "[ai][frame-room][room-context][issue-57]") {
   RoomCommandFixture fixture;
-  fixture.InitializeRoom({});
+  fixture.InitializeRoom(std::nullopt);
   VS::Battle::Ai::roomAiState->reserved_e_prefix[0] = 0;
   VS::Battle::Ai::FrameContext first;
   VS::Battle::Ai::CaptureLiveActorAiQueryInputs(first);
@@ -621,12 +601,8 @@ TEST_CASE("Interleaved contact producers refresh only their own room inputs",
 TEST_CASE("AI direction captures preserve short payloads and bound long ones",
           "[ai][frame-terrain][room-map169][issue-57]") {
   const std::size_t bytes = GENERATE(0U, 3U, 1025U);
-  std::vector<std::uint8_t> auxiliary(VS::Battle::Ai::kTerrainRegionOffset +
-                                      bytes);
-  std::fill(auxiliary.begin() + VS::Battle::Ai::kTerrainRegionOffset,
-            auxiliary.end(), 0x40);
   RoomCommandFixture fixture;
-  fixture.InitializeRoom(auxiliary);
+  fixture.InitializeRoom(RoomCommandFixture::DirectionsRecord(bytes, 0x40));
   VS::Battle::Ai::FrameContext frame;
   VS::Battle::Ai::CaptureLiveActorAiQueryInputs(frame);
   CHECK(Required(frame.terrainRegions).size() ==
@@ -640,10 +616,14 @@ TEST_CASE("AI direction captures preserve short payloads and bound long ones",
 namespace {
 void CaptureIndependentPlatformFrames(VS::Battle::Ai::FrameContext& first,
                                       VS::Battle::Ai::FrameContext& second) {
-  std::array<std::uint8_t, VS::Battle::Ai::kTerrainRegionOffset + 4>
-      auxiliary{};
+  // Platform 0's first link boards from tile (1, 1) onto deck tile (2, 1).
+  auto ai = RoomCommandFixture::DirectionsRecord(4);
+  ai.platform_links.push_back({.platform = 0,
+                               .link = 0,
+                               .ground = {.x = 1, .z = 1},
+                               .deck = {.x = 2, .z = 1}});
   RoomCommandFixture fixture;
-  fixture.InitializeRoom(auxiliary);
+  fixture.InitializeRoom(std::move(ai));
   const VS::test_support::ScopedRoomInstance& room = fixture.room;
   VS::test_support::ZeroPlatforms(room.Platforms(), 1);
   VS::Field::platformBounceFrames[0] = 7;
@@ -655,10 +635,6 @@ void CaptureIndependentPlatformFrames(VS::Battle::Ai::FrameContext& first,
   platform.waypoints[1].x = 500;
   platform.path.waiting = true;
   platform.path.motion_ticks = 41;
-  VS::Battle::Ai::routeGates[0].tile_x = 1;
-  VS::Battle::Ai::routeGates[0].tile_z = 1;
-  VS::Battle::Ai::routeGates[1].tile_x = 2;
-  VS::Battle::Ai::routeGates[1].tile_z = 1;
   VS::Battle::Ai::CaptureLiveActorAiQueryInputs(first);
   REQUIRE(VS::Field::SetLiveMovingPlatformActor(0, 1));
   platform.path.x = 5 << 19;
@@ -695,7 +671,7 @@ TEST_CASE("AI platform captures preserve distinct consumer capacities",
       GENERATE(std::size_t{4}, std::size_t{13},
                std::size(VS::Field::platformBounceFrames));
   RoomCommandFixture fixture;
-  fixture.InitializeRoom({});
+  fixture.InitializeRoom(std::nullopt);
   const VS::test_support::ScopedRoomInstance& room = fixture.room;
   VS::test_support::ZeroPlatforms(room.Platforms(), count);
   std::fill(VS::Field::platformBounceFrames.begin(),
@@ -723,7 +699,7 @@ TEST_CASE("AI platform captures preserve distinct consumer capacities",
 TEST_CASE("AI capture retains oversized platform errors without eager use",
           "[ai][frame-platform][room-context][issue-57]") {
   RoomCommandFixture fixture;
-  fixture.InitializeRoom({});
+  fixture.InitializeRoom(std::nullopt);
   const VS::test_support::ScopedRoomInstance& room = fixture.room;
   VS::test_support::ZeroPlatforms(
       room.Platforms(), std::size(VS::Field::platformBounceFrames) + 1);

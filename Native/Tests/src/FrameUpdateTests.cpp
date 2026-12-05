@@ -1,5 +1,6 @@
 #include <array>
 #include <cstdint>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -105,21 +106,6 @@ TEST_CASE("Frame update rotates the second perception target",
   CHECK(NextPerceptionTarget(0x8001, 0x2F) == 0);
 }
 
-TEST_CASE("Frame update locates the terrain region bitmap",
-          "[ai][frame-update]") {
-  using VS::Battle::Ai::kTerrainRegionOffset;
-  using VS::Battle::Ai::LocateTerrainRegions;
-  using VS::Battle::Ai::TerrainRegionWindow;
-  CHECK_FALSE(LocateTerrainRegions(kTerrainRegionOffset - 1).has_value());
-  const auto empty = LocateTerrainRegions(kTerrainRegionOffset);
-  REQUIRE(empty.has_value());
-  CHECK(empty.value_or(TerrainRegionWindow{}).offset == kTerrainRegionOffset);
-  CHECK(empty.value_or(TerrainRegionWindow{1, 1}).count == 0);
-  const auto window = LocateTerrainRegions(kTerrainRegionOffset + 0x400);
-  REQUIRE(window.has_value());
-  CHECK(window.value_or(TerrainRegionWindow{}).count == 0x400);
-}
-
 TEST_CASE("Frame update packs the room extent little-endian",
           "[ai][frame-update]") {
   CHECK(VS::Battle::Ai::PackRoomBounds({0x20, 0x18, 0x00, 0x00}) == 0x1820u);
@@ -129,28 +115,26 @@ TEST_CASE("Frame update packs the room extent little-endian",
 TEST_CASE("Frame update caches the room working-state window",
           "[ai][frame-update]") {
   using VS::Battle::Ai::CacheActorAiWorkingState;
-  using VS::Battle::Ai::kTerrainRegionOffset;
+  using VS::Battle::Ai::kTerrainRegionCells;
   using VS::Battle::Ai::WorkingStateSource;
-  using VS::Battle::Ai::WorkingStateWindow;
-  WorkingStateSource source;
-  source.auxiliary_bytes = 0;
-  const auto bare = CacheActorAiWorkingState(source);
-  REQUIRE(bare.has_value());
-  CHECK_FALSE(bare.value_or(WorkingStateWindow{}).terrain_regions.has_value());
-  CHECK(bare.value_or(WorkingStateWindow{{}, 1}).room_bounds == 0);
+  const auto bare = CacheActorAiWorkingState(WorkingStateSource{});
+  CHECK_FALSE(bare.terrain_regions.has_value());
+  CHECK(bare.room_bounds == 0);
 
-  source.has_room_data = true;
-  source.auxiliary_bytes = kTerrainRegionOffset + 0x40;
-  source.room_extent = std::array<std::uint8_t, 4>{0x20, 0x18, 0, 0};
-  const auto room =
-      CacheActorAiWorkingState(source).value_or(WorkingStateWindow{});
-  REQUIRE(room.terrain_regions.has_value());
-  CHECK(room.terrain_regions.value_or(VS::Battle::Ai::TerrainRegionWindow{})
-            .count == 0x40);
+  const std::vector<std::uint8_t> directions(0x40, 0x13);
+  WorkingStateSource source{
+      .blocked_directions = std::span(directions),
+      .room_extent = std::array<std::uint8_t, 4>{0x20, 0x18, 0, 0}};
+  const auto room = CacheActorAiWorkingState(source);
+  CHECK(room.terrain_regions == directions);
   CHECK(room.room_bounds == 0x1820u);
 
-  source.auxiliary_bytes = kTerrainRegionOffset - 1;
-  CHECK_FALSE(CacheActorAiWorkingState(source).has_value());
+  // A bitmap past the 32x32 grid keeps its first kTerrainRegionCells cells.
+  std::vector<std::uint8_t> long_directions(kTerrainRegionCells + 1, 0x40);
+  long_directions.back() = 0x01;
+  source.blocked_directions = std::span<const std::uint8_t>(long_directions);
+  CHECK(CacheActorAiWorkingState(source).terrain_regions ==
+        std::vector<std::uint8_t>(kTerrainRegionCells, 0x40));
 }
 
 TEST_CASE("Frame update runs the AI stages in order", "[ai][frame-update]") {

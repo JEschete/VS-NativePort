@@ -4,8 +4,10 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <optional>
 #include <span>
 #include <type_traits>
+#include <utility>
 
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
@@ -23,15 +25,18 @@
 #include "Battle/Ai/Navigation.hpp"
 #include "Battle/Ai/Perception.hpp"
 #include "Battle/Ai/RelationsLive.hpp"
+#include "Battle/Ai/RoomAiMap.hpp"
+#include "Battle/Ai/RoomAiMapLive.hpp"
 #include "Battle/Damage.hpp"
 #include "Battle/Feedback.hpp"
 #include "Content/ModuleData.hpp"
+#include "Content/RoomNavigation.hpp"
 #include "Core/Math/ScalarMath.hpp"
 #include "Core/Random.hpp"
 #include "Core/RandomLive.hpp"
 #include "Core/Unported.hpp"
-#include "Field/Gimmicks.hpp"
 #include "Legacy/Psx.hpp"
+#include "TestSupport/RoomInstances.hpp"
 
 using VS::Battle::ActionDefinition;
 using VS::Battle::ActionRequestRecord;
@@ -755,14 +760,9 @@ namespace {
 struct ActorSettingsFixture {
   AiLifecycleFixture table;
   decltype(VS::Battle::actors) saved_actors = VS::Battle::actors;
-  void* saved_has_waypoints = VS::Battle::Ai::roomAuxiliaryData;
-  std::uint16_t* saved_waypoints = VS::Battle::Ai::roomWaypoints;
-  void* saved_section6 = VS::Field::roomData.ai_navigation;
-  std::uint32_t saved_section6_length =
-      VS::Field::roomData.header.ai_navigation_length;
+  VS::test_support::ScopedRoomAiTables room_tables{std::nullopt};
   std::array<VS::Battle::Actor, 3> actors{};
   std::array<VS::Battle::Ai::ActorAiState, 3> states{};
-  alignas(std::uint32_t) std::array<unsigned char, 0x450> auxiliary{};
 
   ActorSettingsFixture() {
     VS::Actors::ResetLiveActorHandles();
@@ -779,27 +779,21 @@ struct ActorSettingsFixture {
     states[1].linked_actor = 16;
     states[2].linked_actor = 16;
     VS::Battle::actors[0] = actors.data();
-    VS::Battle::Ai::roomAuxiliaryData = nullptr;
-    VS::Field::roomData.ai_navigation = auxiliary.data();
-    VS::Field::roomData.header.ai_navigation_length = auxiliary.size();
   }
 
   ~ActorSettingsFixture() {
     VS::Actors::ResetLiveActorHandles();
     VS::Battle::actors = saved_actors;
-    VS::Battle::Ai::roomAuxiliaryData = saved_has_waypoints;
-    VS::Battle::Ai::roomWaypoints = saved_waypoints;
-    VS::Field::roomData.ai_navigation = saved_section6;
-    VS::Field::roomData.header.ai_navigation_length = saved_section6_length;
   }
 
-  // Waypoint 5 of the room's auxiliary section, active or not.
-  void UseRoomWaypoint(std::uint16_t waypoint) {
-    std::memcpy(auxiliary.data() + 0x440 + (5 * sizeof(waypoint)), &waypoint,
-                sizeof(waypoint));
-    VS::Battle::Ai::roomAuxiliaryData = auxiliary.data();
-    VS::Battle::Ai::roomWaypoints =
-        reinterpret_cast<std::uint16_t*>(auxiliary.data() + 0x440);
+  // A room with AI navigation whose room waypoint 5 is the tile or empty.
+  static void UseRoomWaypoint(std::optional<VS::Content::RoomTile> waypoint) {
+    VS::Content::RoomAiNavigation ai;
+    ai.room_waypoints.resize(6);
+    ai.room_waypoints[5] = waypoint;
+    auto tables = VS::Battle::Ai::BuildRoomAiTables(ai);
+    if (!tables) FAIL(tables.error());
+    VS::Battle::Ai::LiveRoomAiTables() = std::move(*tables);
   }
 
   // Ashley's spawn words and a patterned state viewed through the settings
@@ -885,12 +879,16 @@ void ExpectLiveSettings(VS::Battle::Ai::ActorAiState& expected, int waypoints,
 
 TEST_CASE("AI settings apply every decoded field through the live view",
           "[ai][actor-settings][settings-live]") {
-  // 0: no auxiliary section; 1: inactive waypoint; 2: active waypoint.
+  // 0: no room AI navigation; 1: empty waypoint; 2: active waypoint.
   const int waypoints = GENERATE(0, 1, 2);
   const std::uint16_t movement_flags = GENERATE(0x0000, 0x0040, 0xFF3F);
   const unsigned behaviour = GENERATE(0u, 4u, 8u, 9u, 31u);
   ActorSettingsFixture fixture;
-  if (waypoints != 0) fixture.UseRoomWaypoint(waypoints == 2 ? 0x8001 : 0x7FFF);
+  if (waypoints != 0) {
+    ActorSettingsFixture::UseRoomWaypoint(
+        waypoints == 2 ? std::optional(VS::Content::RoomTile{.x = 1, .z = 0})
+                       : std::nullopt);
+  }
   VS::Battle::Ai::SettingsView& view =
       fixture.PrepareLeader(behaviour, movement_flags);
   const VS::Battle::Ai::ActorAiState& state = fixture.states[0];

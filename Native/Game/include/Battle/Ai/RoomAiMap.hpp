@@ -3,21 +3,25 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <expected>
 #include <functional>
 #include <optional>
-#include <span>
+#include <string>
+#include <vector>
 
+#include "Battle/Ai/ActorSettings.hpp"
+#include "Battle/Ai/NavigationPrimitives.hpp"
 #include "Battle/Ai/TileHeightSampling.hpp"
+#include "Battle/Ai/Waypoints.hpp"
 #include "Content/RoomNavigation.hpp"
 #include "Core/Math/Distance.hpp"
 
 // The room AI map: per-tile movement flags and navigation heights built from a
-// room's collision data, plus the room's AI settings. Building is a pure
-// function of an explicit room source; the battle runtime publishes the result.
+// room's collision data, plus the room's AI settings and navigation tables.
+// Building is a pure function of an explicit room source; the battle runtime
+// publishes the result.
 namespace VS::Battle::Ai {
 inline constexpr int kRoomGridSide = 32;
-// Bytes of the room's auxiliary AI section that the map header reads.
-inline constexpr std::size_t kRoomAuxiliaryHeaderBytes = 0x498;
 inline constexpr std::uint8_t kDefaultActionDelay = 150;
 inline constexpr std::uint16_t kBlockedTileFlag = 0x8000;
 
@@ -40,8 +44,8 @@ struct RoomAiSource {
       trap_ai_mark;
   // Room environment height parameter, absent when the room has none.
   std::optional<int> environment_parameter;
-  // The room's auxiliary AI section, absent when the room has none.
-  std::optional<std::span<const std::byte>> auxiliary;
+  // The room's AI navigation record, absent when the room has none.
+  std::optional<Content::RoomAiNavigation> ai;
 };
 
 struct RoomAiSettings {
@@ -57,19 +61,43 @@ struct RoomAiSettings {
   int flight_ceiling = 0;
 };
 
+// The room's navigation tables as the AI rules read them: a route word per
+// area pair (from * 16 + to; the first endpoint in the low halfword), the
+// patrol rows and room waypoints as waypoint halfwords (0 for an empty slot),
+// the route link ends (platform p, link l: ground end (2p + l) * 2, deck end
+// one after) and one blocked-direction byte per collision tile. Route gate
+// availability rewrites the route words while the room is live.
+struct RoomAiTables {
+  std::array<std::uint32_t, kRouteWordCount> routes{};
+  RoomPatrolRoutes patrol_routes{};
+  std::array<std::uint16_t, kRoomWaypointCount> waypoints{};
+  std::array<RouteGateEnd, kRouteGateEndCount> gate_ends{};
+  std::vector<std::uint8_t> blocked_directions;
+};
+
+// The tables of a room's AI record, or why the runtime cannot hold it: an
+// area past 15, more than four patrol rows or eight slots in a row, a route or
+// waypoint tile that does not fit its packed word, or a platform link past
+// platform 3, link 1 or the 32-tile grid.
+[[nodiscard]] std::expected<RoomAiTables, std::string> BuildRoomAiTables(
+    const Content::RoomAiNavigation& ai);
+
 using RoomAiRow = std::array<std::uint16_t, kRoomGridSide>;
 
 struct RoomAiGrid {
   RoomAiSettings settings;
   std::array<RoomAiRow, kRoomGridSide> flags{};
   std::array<RoomAiRow, kRoomGridSide> heights{};
+  // The navigation tables, absent when the room has no AI record.
+  std::optional<RoomAiTables> navigation;
 };
 
 // Movement flags from a raw collision cell word.
 [[nodiscard]] std::uint16_t DecodeCollisionFlags(std::uint32_t cell) noexcept;
 
-// Builds the map, or nothing when the room header is invalid: a collision grid
-// larger than 32x32 or an auxiliary section shorter than its header.
+// Builds the map, or nothing when the room cannot be held: a collision grid
+// larger than 32x32, AI bounds outside 0-255, an action delay or engagement
+// limit past 255, or tables BuildRoomAiTables refuses.
 [[nodiscard]] std::optional<RoomAiGrid> BuildRoomAiMap(
     const RoomAiSource& source);
 
@@ -96,7 +124,7 @@ class RoomAiRuntime {
 [[nodiscard]] RoomAiRuntime& BattleRoomAiRuntime();
 
 // Builds and publishes the current room's AI map before actors are
-// initialized (func_800E6F9C). Aborts on an invalid room header.
+// initialized (func_800E6F9C). Aborts on a room BuildRoomAiMap refuses.
 void InitializeRoomAiMap(RoomAiRuntime& runtime);
 
 // Initializes the room's AI navigation on room entry: the original only

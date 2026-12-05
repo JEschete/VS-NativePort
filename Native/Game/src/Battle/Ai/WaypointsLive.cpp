@@ -22,8 +22,6 @@
 
 namespace VS::Battle::Ai {
 namespace {
-static_assert(sizeof(VS::Battle::Ai::patrolRoutes[0]) ==
-              kPatrolWaypointsPerRow * sizeof(std::uint16_t));
 // The patrol and waypoint search views alias the actor AI state.
 using AiState = VS::Battle::Ai::ActorAiState;
 static_assert(offsetof(VS::Battle::Ai::PatrolView, tile) ==

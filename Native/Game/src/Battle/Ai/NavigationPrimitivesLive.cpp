@@ -31,6 +31,8 @@
 #include "Battle/Ai/Movement.hpp"
 #include "Battle/Ai/Navigation.hpp"
 #include "Battle/Ai/Perception.hpp"
+#include "Battle/Ai/RoomAiMap.hpp"
+#include "Battle/Ai/RoomAiMapLive.hpp"
 #include "Battle/Ai/SpecialTerrainLive.hpp"
 #include "Battle/Damage.hpp"
 #include "Core/Diagnostics.hpp"
@@ -44,7 +46,6 @@
 
 namespace VS::Battle::Ai {
 namespace {
-constexpr std::size_t kRouteAuxiliaryBytes = 0x498;
 constexpr unsigned kSuspendedActorCommands = 0xC0;
 constexpr unsigned kTileMask = 0xFF;
 constexpr int kTileZShift = 16;
@@ -76,14 +77,6 @@ static_assert(std::size(VS::Battle::Ai::actorAiStates) ==
               kNavigationActorSlots);
 static_assert(kFrameActorSlots == kNavigationActorSlots);
 static_assert(std::size(FrameContext{}.directions) == kNavigationDirections);
-// The route table is 256 words followed, at 0x454, by eight link end pairs.
-static_assert(sizeof(VS::Battle::Ai::RouteGateEndRecord) == 2);
-static_assert(kRouteWordCount * sizeof(std::uint32_t) <=
-              kRoomRouteGateEndsOffset);
-static_assert(kRoomRouteGateEndsOffset +
-                  (kRouteGateEndCount *
-                   sizeof(VS::Battle::Ai::RouteGateEndRecord)) <=
-              kRouteAuxiliaryBytes);
 static_assert(sizeof(VS::Battle::Ai::ActorAiState{}.step_height_bytes) ==
               sizeof(std::uint16_t));
 
@@ -143,12 +136,6 @@ std::uint32_t LiveVisiblePlatformMask() {
     indices[index] = points[index].platform_index;
   }
   return VisiblePlatformMask(std::span(indices).first(points.size()));
-}
-
-std::array<RouteGateEnd, kRouteGateEndCount> LiveRouteGateEnds() {
-  return DecodeRouteGateEnds(
-      std::span<const RouteGateEndRecord, kRouteGateEndCount>(
-          VS::Battle::Ai::routeGates, kRouteGateEndCount));
 }
 
 VS::Battle::Ai::ActorAiState& ActorState(int actor_id) {
@@ -515,32 +502,12 @@ void BuildLiveAiTerrainHeightsWithWorkspace() {
 
 void UpdateLiveRouteGateAvailability() {
   const auto active = LiveVisiblePlatformMask();
-  if (VS::Battle::Ai::roomAuxiliaryData == nullptr) return;
-  auto* auxiliary =
-      static_cast<std::uint8_t*>(VS::Battle::Ai::roomAuxiliaryData);
+  std::optional<RoomAiTables>& tables = LiveRoomAiTables();
+  if (!tables) return;
   Require(
-      auxiliary == VS::Field::roomData.ai_navigation &&
-          VS::Field::roomData.header.ai_navigation_length >=
-              kRouteAuxiliaryBytes &&
-          reinterpret_cast<const std::uint8_t*>(VS::Battle::Ai::routeGates) ==
-              auxiliary + kRoomRouteGateEndsOffset,
-      "Route availability: route table does not belong to the active "
-      "room auxiliary section");
-  std::array<std::uint32_t, kRouteWordCount> routes{};
-  for (std::size_t index = 0; index < kRouteWordCount; ++index) {
-    std::uint32_t word;
-    std::memcpy(&word, auxiliary + (index * sizeof(std::uint32_t)),
-                sizeof word);
-    routes[index] = word;
-  }
-  Require(UpdateRouteGateAvailability(routes, LiveRouteGateEnds(), active),
-          "Route availability: first route word depends on an original "
-          "stack-register value");
-  for (std::size_t index = 0; index < kRouteWordCount; ++index) {
-    auto* location = auxiliary + (index * sizeof(std::uint32_t));
-    const std::uint32_t word = routes[index];
-    std::memcpy(location, &word, sizeof word);
-  }
+      UpdateRouteGateAvailability(tables->routes, tables->gate_ends, active),
+      "Route availability: first route word depends on an original "
+      "stack-register value");
 }
 
 int HasLiveActorNavigationState(int actor_id) {

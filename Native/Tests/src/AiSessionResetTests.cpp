@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <optional>
 #include <type_traits>
+#include <utility>
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
@@ -18,6 +19,8 @@
 #include "Battle/Ai/OrbitingBoss.hpp"
 #include "Battle/Ai/Perception.hpp"
 #include "Battle/Ai/PlanningPrimitivesLive.hpp"
+#include "Battle/Ai/RoomAiMap.hpp"
+#include "Battle/Ai/RoomAiMapLive.hpp"
 #include "Battle/Ai/RoomState.hpp"
 #include "Battle/Damage.hpp"
 #include "Core/Memory/HeapLive.hpp"
@@ -42,12 +45,8 @@ struct SessionBindingSnapshot {
   decltype(VS::Battle::Ai::tileFlagMap) flags = VS::Battle::Ai::tileFlagMap;
   decltype(VS::Battle::Ai::specialTerrainHeights) heights =
       VS::Battle::Ai::specialTerrainHeights;
-  decltype(VS::Battle::Ai::roomAuxiliaryData) auxiliary =
-      VS::Battle::Ai::roomAuxiliaryData;
-  decltype(VS::Battle::Ai::patrolRoutes) patrol = VS::Battle::Ai::patrolRoutes;
-  decltype(VS::Battle::Ai::roomWaypoints) waypoints =
-      VS::Battle::Ai::roomWaypoints;
-  decltype(VS::Battle::Ai::routeGates) gates = VS::Battle::Ai::routeGates;
+  std::optional<VS::Battle::Ai::RoomAiTables> tables =
+      VS::Battle::Ai::LiveRoomAiTables();
   decltype(VS::Battle::Ai::arenaOrbit) orbit = VS::Battle::Ai::arenaOrbit;
   int mask = VS::Battle::Ai::attributeActorMask;
   int target = VS::Battle::Ai::secondPerceptionTarget;
@@ -67,10 +66,7 @@ struct SessionBindingSnapshot {
     VS::Battle::Ai::roomAiState = room;
     VS::Battle::Ai::tileFlagMap = flags;
     VS::Battle::Ai::specialTerrainHeights = heights;
-    VS::Battle::Ai::roomAuxiliaryData = auxiliary;
-    VS::Battle::Ai::patrolRoutes = patrol;
-    VS::Battle::Ai::roomWaypoints = waypoints;
-    VS::Battle::Ai::routeGates = gates;
+    VS::Battle::Ai::LiveRoomAiTables() = std::move(tables);
     VS::Battle::Ai::arenaOrbit = orbit;
     VS::Battle::Ai::attributeActorMask = mask;
     VS::Battle::Ai::secondPerceptionTarget = target;
@@ -86,14 +82,11 @@ void SeedInvalidatedRoomBindings() {
       InvalidatedBinding<decltype(VS::Battle::Ai::tileFlagMap)>();
   VS::Battle::Ai::specialTerrainHeights =
       InvalidatedBinding<decltype(VS::Battle::Ai::specialTerrainHeights)>();
-  VS::Battle::Ai::roomAuxiliaryData =
-      InvalidatedBinding<decltype(VS::Battle::Ai::roomAuxiliaryData)>();
-  VS::Battle::Ai::patrolRoutes =
-      InvalidatedBinding<decltype(VS::Battle::Ai::patrolRoutes)>();
-  VS::Battle::Ai::roomWaypoints =
-      InvalidatedBinding<decltype(VS::Battle::Ai::roomWaypoints)>();
-  VS::Battle::Ai::routeGates =
-      InvalidatedBinding<decltype(VS::Battle::Ai::routeGates)>();
+  VS::Battle::Ai::RoomAiTables& tables =
+      VS::Battle::Ai::LiveRoomAiTables().emplace();
+  tables.routes[0] = 0x55557777;
+  tables.waypoints[0] = 0x8001;
+  tables.blocked_directions.assign(1, 0xAB);
 }
 
 void SeedInvalidatedPlanningBindings() {
@@ -123,10 +116,7 @@ void CheckInvalidatedRoomBindings() {
   CHECK(VS::Battle::Ai::roomAiState == nullptr);
   CHECK(VS::Battle::Ai::tileFlagMap == nullptr);
   CHECK(VS::Battle::Ai::specialTerrainHeights == nullptr);
-  CHECK(VS::Battle::Ai::roomAuxiliaryData == nullptr);
-  CHECK(VS::Battle::Ai::patrolRoutes == nullptr);
-  CHECK(VS::Battle::Ai::roomWaypoints == nullptr);
-  CHECK(VS::Battle::Ai::routeGates == nullptr);
+  CHECK_FALSE(VS::Battle::Ai::LiveRoomAiTables().has_value());
 }
 
 void CheckInvalidatedPlanningBindings() {

@@ -400,18 +400,19 @@ TEST_CASE("Extracted collision, cells and bounds match the Game readers",
   }
 }
 
-// The Game's AI map source over the raw room sections and, as RoomState reads
-// the room instance, the typed floor triggers.
+// The Game's AI map source over the room's collision cells, typed floor
+// triggers and AI record, as RoomState reads the room instance.
 VS::Battle::Ai::RoomAiSource GameAiSource(
     const content::MpdFile& file, const content::RoomCollision& grid,
-    std::vector<content::RoomFloorTrigger> triggers) {
-  namespace ai = VS::Battle::Ai;
+    std::vector<content::RoomFloorTrigger> triggers,
+    std::optional<content::RoomAiNavigation> record) {
+  namespace battle_ai = VS::Battle::Ai;
   using VS::Core::Math::TileCoordinate;
   const auto cells = content::MpdSection(file, MpdRoomSection::kTileCells);
   const auto columns = grid.columns;
   const auto rows = grid.rows;
-  ai::RoomAiSource source;
-  source.collision_extent = ai::RoomCollisionExtent{
+  battle_ai::RoomAiSource source;
+  source.collision_extent = battle_ai::RoomCollisionExtent{
       .width = static_cast<int>(columns), .height = static_cast<int>(rows)};
   source.collision_cell =
       [cells, columns,
@@ -433,7 +434,7 @@ VS::Battle::Ai::RoomAiSource GameAiSource(
     }
     return first->ai_mark;
   };
-  source.auxiliary = content::MpdSection(file, MpdRoomSection::kAiNavigation);
+  source.ai = std::move(record);
   // std::function keeps its small target inline; NRVO or the move rebinds it.
   // NOLINTNEXTLINE(clang-analyzer-core.StackAddressEscape)
   return source;
@@ -476,12 +477,64 @@ void CheckAiSettings(const VS::Battle::Ai::RoomAiSettings& settings,
   CHECK(settings.max_tile_z == ai.bounds.max.z);
 }
 
+// The AI tables hold the words the MPD's ai_navigation section stores: route
+// words from 0, patrol rows from 0x400, room waypoints from 0x440, link ends
+// (x bits 0-4, z 5-9) from 0x454 and one direction byte per tile from 0x498.
+void CheckAiTables(const VS::Battle::Ai::RoomAiTables& tables,
+                   std::span<const std::byte> section, std::size_t tiles) {
+  namespace mpd = content::mpd;
+  constexpr std::size_t kPatrolAt = 0x400;
+  constexpr std::size_t kWaypointsAt = 0x440;
+  constexpr std::size_t kGateEndsAt = 0x454;
+  constexpr std::size_t kDirectionsAt = 0x498;
+  constexpr unsigned kCoordinateMask = 0x1F;
+  REQUIRE(section.size() >= kDirectionsAt);
+  std::size_t mismatches = 0;
+  for (std::size_t index = 0; index < tables.routes.size(); ++index) {
+    mismatches +=
+        tables.routes[index] == mpd::U32(section, index * mpd::kWordBytes) ? 0
+                                                                           : 1;
+  }
+  for (std::size_t index = 0; index < tables.patrol_routes.size(); ++index) {
+    mismatches += tables.patrol_routes[index] ==
+                          mpd::U16(section, kPatrolAt + (index * 2))
+                      ? 0
+                      : 1;
+  }
+  for (std::size_t index = 0; index < tables.waypoints.size(); ++index) {
+    mismatches +=
+        tables.waypoints[index] == mpd::U16(section, kWaypointsAt + (index * 2))
+            ? 0
+            : 1;
+  }
+  for (std::size_t index = 0; index < tables.gate_ends.size(); ++index) {
+    const unsigned end = mpd::U16(section, kGateEndsAt + (index * 2));
+    mismatches +=
+        tables.gate_ends[index].x == (end & kCoordinateMask) &&
+                tables.gate_ends[index].z == ((end >> 5) & kCoordinateMask)
+            ? 0
+            : 1;
+  }
+  CHECK(mismatches == 0);
+  const auto directions = section.subspan(kDirectionsAt);
+  const std::size_t covered = std::min(directions.size(), tiles);
+  REQUIRE(tables.blocked_directions.size() == covered);
+  for (std::size_t index = 0; index < covered; ++index) {
+    mismatches +=
+        tables.blocked_directions[index] == mpd::U8(directions, index) ? 0 : 1;
+  }
+  CHECK(mismatches == 0);
+}
+
 void CheckAiMap(const content::MpdFile& file, const RoomNavigation& records) {
   const content::RoomCollision& collision = Engaged(records.collision);
   const auto built = VS::Battle::Ai::BuildRoomAiMap(
-      GameAiSource(file, collision, records.floor_triggers));
+      GameAiSource(file, collision, records.floor_triggers, records.ai));
   const auto& grid = Engaged(built);
   CheckAiSettings(grid.settings, Engaged(records.ai));
+  CheckAiTables(Engaged(grid.navigation),
+                content::MpdSection(file, MpdRoomSection::kAiNavigation),
+                std::size_t{collision.columns} * collision.rows);
   std::size_t mismatches = 0;
   for (std::uint32_t z = 0; z < collision.rows; ++z) {
     for (std::uint32_t x = 0; x < collision.columns; ++x) {
@@ -493,7 +546,7 @@ void CheckAiMap(const content::MpdFile& file, const RoomNavigation& records) {
   CHECK(mismatches == 0);
 }
 
-TEST_CASE("Extracted AI settings and tile flags match the Game AI map",
+TEST_CASE("Extracted AI settings, tables and tile flags match the Game AI map",
           "[content-tables][mpd][room-nav][extract]") {
   const auto& rooms = ExtractedRooms();
   if (rooms.empty()) SKIP("no extracted room files");

@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <optional>
 
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
@@ -12,23 +13,20 @@
 #include "Battle/Ai/Movement.hpp"
 #include "Battle/Ai/MovementBehaviorLive.hpp"
 #include "Legacy/Psx.hpp"
+#include "TestSupport/RoomInstances.hpp"
 
 namespace {
 struct MovementFixture {
   VS::Battle::Ai::FrameContext frame;
-  decltype(VS::Battle::Ai::patrolRoutes) saved_routes =
-      VS::Battle::Ai::patrolRoutes;
+  VS::test_support::ScopedRoomAiTables no_tables{std::nullopt};
   VS::Battle::Ai::RoomPatrolRoutes& routes = frame.patrol_routes.emplace();
   VS::Battle::Ai::ActorAiState state{};
 
   MovementFixture() {
-    VS::Battle::Ai::patrolRoutes = nullptr;
     state.navigation_flags = 0xFFFFFFFF;
     state.current_movement_mode = 7;
     std::fill_n(state.movement_mode_counters.data(), 13, 0x55);
   }
-
-  ~MovementFixture() { VS::Battle::Ai::patrolRoutes = saved_routes; }
 
   std::array<std::byte, sizeof(VS::Battle::Ai::ActorAiState)> Bytes() const {
     std::array<std::byte, sizeof(VS::Battle::Ai::ActorAiState)> result;

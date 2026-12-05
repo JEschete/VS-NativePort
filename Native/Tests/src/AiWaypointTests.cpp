@@ -18,6 +18,7 @@
 #include "Content/ModuleData.hpp"
 #include "Field/TerrainHeight.hpp"
 #include "Legacy/Psx.hpp"
+#include "TestSupport/RoomInstances.hpp"
 
 namespace {
 namespace ai = VS::Battle::Ai;
@@ -310,13 +311,12 @@ TEST_CASE("Patrols refuse rows, indices and steps without active waypoints",
 
 TEST_CASE("Live waypoint search writes only the nearest active tile",
           "[ai][waypoints][waypoints-live]") {
-  auto* const saved_waypoints = VS::Battle::Ai::roomWaypoints;
+  const VS::test_support::ScopedRoomAiTables no_tables(std::nullopt);
   auto* const saved_heights = VS::Battle::Ai::specialTerrainHeights;
   ai::FrameContext frame;
   auto& waypoints = frame.waypoints.emplace();
   std::uint16_t heights[32][32]{};
   frame.heightMap = VS::Field::CaptureTerrainCells(heights);
-  VS::Battle::Ai::roomWaypoints = nullptr;
   VS::Battle::Ai::specialTerrainHeights = heights;
   VS::Battle::Ai::ActorAiState state{};
   state.position.vx = Centre(4);
@@ -338,7 +338,6 @@ TEST_CASE("Live waypoint search writes only the nearest active tile",
   CHECK(destination.reserved1 == 0x11);
   CHECK(destination.z == 5);
   CHECK(destination.reserved3 == 0x22);
-  VS::Battle::Ai::roomWaypoints = saved_waypoints;
   VS::Battle::Ai::specialTerrainHeights = saved_heights;
 }
 

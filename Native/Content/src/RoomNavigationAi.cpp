@@ -251,26 +251,44 @@ std::expected<std::uint16_t, std::string> EncodeEnd(const RoomAiRouteEnd& end,
   return half;
 }
 
+std::expected<std::uint32_t, std::string> RouteWord(const RoomAiRoute& route) {
+  const std::string where = RouteName(route.from_area, route.to_area);
+  if (route.from_area >= kAreas || route.to_area >= kAreas) {
+    return std::unexpected(
+        std::format("ai {}: the MPD holds areas 0 to 15", where));
+  }
+  const auto first = EncodeEnd(route.first, where);
+  if (!first) return std::unexpected(first.error());
+  std::uint32_t word = *first;
+  if (route.second) {
+    const auto second = EncodeEnd(*route.second, where);
+    if (!second) return std::unexpected(second.error());
+    word |= static_cast<std::uint32_t>(*second) << kHalfBits;
+  }
+  return word;
+}
+
 Status EncodeRoutes(const RoomAiNavigation& ai, Bytes& bytes) {
   for (const RoomAiRoute& route : ai.routes) {
-    const std::string where = RouteName(route.from_area, route.to_area);
-    if (route.from_area >= kAreas || route.to_area >= kAreas) {
-      return std::unexpected(
-          std::format("ai {}: the MPD holds areas 0 to 15", where));
-    }
-    const auto first = EncodeEnd(route.first, where);
-    if (!first) return std::unexpected(first.error());
-    std::uint32_t word = *first;
-    if (route.second) {
-      const auto second = EncodeEnd(*route.second, where);
-      if (!second) return std::unexpected(second.error());
-      word |= static_cast<std::uint32_t>(*second) << kHalfBits;
-    }
+    const auto word = RouteWord(route);
+    if (!word) return std::unexpected(word.error());
     mpd::PutU32(bytes,
                 ((route.from_area * kAreas) + route.to_area) * mpd::kWordBytes,
-                word);
+                *word);
   }
   return {};
+}
+
+std::expected<std::uint16_t, std::string> WaypointWord(const RoomTile& tile) {
+  if (tile.x < 0 || tile.z < 0 ||
+      tile.x > static_cast<std::int32_t>(kCoordinateMask) ||
+      tile.z > static_cast<std::int32_t>(kCoordinateMask)) {
+    return std::unexpected(std::format(
+        "tile ({}, {}) does not fit the MPD's 5 bits", tile.x, tile.z));
+  }
+  return static_cast<std::uint16_t>(
+      kWaypointActive | static_cast<std::uint32_t>(tile.x) |
+      (static_cast<std::uint32_t>(tile.z) << kCoordinateBits));
 }
 
 Status EncodeSlots(const RoomAiWaypointSlots& slots, std::size_t at,
@@ -281,18 +299,12 @@ Status EncodeSlots(const RoomAiWaypointSlots& slots, std::size_t at,
   }
   for (std::size_t slot = 0; slot < slots.size(); ++slot) {
     if (!slots[slot]) continue;
-    const RoomTile& tile = *slots[slot];
-    if (tile.x < 0 || tile.z < 0 ||
-        tile.x > static_cast<std::int32_t>(kCoordinateMask) ||
-        tile.z > static_cast<std::int32_t>(kCoordinateMask)) {
-      return std::unexpected(std::format(
-          "ai {} slot {}: tile ({}, {}) does not fit the MPD's 5 bits", where,
-          slot, tile.x, tile.z));
+    const auto word = WaypointWord(*slots[slot]);
+    if (!word) {
+      return std::unexpected(
+          std::format("ai {} slot {}: {}", where, slot, word.error()));
     }
-    mpd::PutU16(bytes, at + (slot * mpd::kHalfBytes),
-                static_cast<std::uint16_t>(
-                    kWaypointActive | static_cast<std::uint32_t>(tile.x) |
-                    (static_cast<std::uint32_t>(tile.z) << kCoordinateBits)));
+    mpd::PutU16(bytes, at + (slot * mpd::kHalfBytes), *word);
   }
   return {};
 }
@@ -455,3 +467,17 @@ std::expected<Bytes, std::string> EncodeAi(const RoomNavigation& navigation,
 }
 
 }  // namespace VS::Content::room_navigation
+
+namespace VS::Content {
+
+std::expected<std::uint32_t, std::string> RoomAiRouteWord(
+    const RoomAiRoute& route) {
+  return room_navigation::RouteWord(route);
+}
+
+std::expected<std::uint16_t, std::string> RoomAiWaypointWord(
+    const RoomTile& tile) {
+  return room_navigation::WaypointWord(tile);
+}
+
+}  // namespace VS::Content

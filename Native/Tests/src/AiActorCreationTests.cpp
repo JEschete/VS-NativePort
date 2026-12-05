@@ -41,6 +41,7 @@
 #include "Platform/App.hpp"
 #include "Platform/CrashHandler.hpp"
 #include "Render/ModelGeometryLive.hpp"
+#include "TestSupport/RoomInstances.hpp"
 
 // F01818 func_800E6178 (BATTLE/BATTLE.PRG/7CD68.c:934).
 namespace {
@@ -607,7 +608,7 @@ struct LiveCreationFixture {
   VS::Battle::Ai::RoomAiState* saved_room = VS::Battle::Ai::roomAiState;
   decltype(VS::Battle::Ai::tileFlagMap) saved_flags =
       VS::Battle::Ai::tileFlagMap;
-  void* saved_has_waypoints = VS::Battle::Ai::roomAuxiliaryData;
+  VS::test_support::ScopedRoomAiTables no_tables{std::nullopt};
   VS::Battle::Ai::FrameContinuation saved_frame =
       VS::Battle::Ai::CaptureLiveFrameContinuation();
   int saved_attribute = VS::Battle::Ai::attributeActorMask;
@@ -630,7 +631,6 @@ struct LiveCreationFixture {
               std::end(VS::Actors::actorRecords), nullptr);
     VS::Battle::Ai::roomAiState = &room;
     VS::Battle::Ai::tileFlagMap = flags;
-    VS::Battle::Ai::roomAuxiliaryData = nullptr;
     VS::Battle::Ai::attributeActorMask = 0;
     model.bones[1].auxiliary_tag = 2;
     VS::Render::RecordLiveModelExtent(&model, sizeof model);
@@ -647,7 +647,6 @@ struct LiveCreationFixture {
     std::ranges::copy(saved_records, std::begin(VS::Actors::actorRecords));
     VS::Battle::Ai::roomAiState = saved_room;
     VS::Battle::Ai::tileFlagMap = saved_flags;
-    VS::Battle::Ai::roomAuxiliaryData = saved_has_waypoints;
     saved_frame.room_generation =
         VS::Battle::Ai::CaptureLiveFrameContinuation().room_generation;
     CHECK(VS::Battle::Ai::CommitLiveFrameContinuation(saved_frame));

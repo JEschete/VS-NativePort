@@ -5,16 +5,19 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <span>
+#include <vector>
 
 // The per-frame battle AI update: the stage order, the second perception
-// target rotation, the room working-state window and the small per-actor
-// timer and movement-step rules. The battle runtime owns the actor and room
-// tables and reaches the stages through ActorAiFrame, so this policy touches
-// no global table or PS1 address.
+// target rotation, the room working state and the small per-actor timer and
+// movement-step rules. The battle runtime owns the actor and room tables and
+// reaches the stages through ActorAiFrame, so this policy touches no global
+// table or PS1 address.
 namespace VS::Battle::Ai {
 inline constexpr std::uint32_t kFrameActorSlots = 16;
-// Offset of the terrain region bitmap in the room's auxiliary AI section.
-inline constexpr std::size_t kTerrainRegionOffset = 0x498;
+// Cells of the terrain region bitmap the frame keeps: one per tile of the
+// 32-tile navigation grid.
+inline constexpr std::size_t kTerrainRegionCells = std::size_t{32} * 32;
 // Bytes in the room state's collision extent word.
 inline constexpr std::size_t kRoomExtentBytes = 4;
 
@@ -51,35 +54,24 @@ void SetActorVerticalMovementSteps(VerticalMovementSteps& steps, int walk_step,
 [[nodiscard]] std::uint32_t NextPerceptionTarget(std::uint32_t attribute_mask,
                                                  std::uint32_t previous);
 
-// BATTLE.PRG func_800E65DC (7DDDC.s:8): the terrain region bitmap follows
-// the auxiliary section's fixed header. Returns the bitmap's offset and byte
-// count, or nothing when the section is too short to hold the header.
-struct TerrainRegionWindow {
-  std::size_t offset = 0;
-  std::size_t count = 0;
-};
-[[nodiscard]] std::optional<TerrainRegionWindow> LocateTerrainRegions(
-    std::size_t auxiliary_bytes);
-
 // The room state's collision extent word (width in the low byte, height in
 // the next), read little-endian as the original's lw.
 [[nodiscard]] std::uint32_t PackRoomBounds(
     const std::array<std::uint8_t, kRoomExtentBytes>& extent);
 
 // BATTLE.PRG func_800E65DC (7DDDC.s:8): the room half of the frame's working
-// state. With auxiliary room data the terrain region window must fit its
-// section; the bounds are the room state's extent word, or 0 without a room.
+// state. A room with AI navigation contributes its blocked-direction bitmap
+// (the terrain regions), kept up to kTerrainRegionCells; the bounds are the
+// room state's extent word, or 0 without a room.
 struct WorkingStateSource {
-  bool has_room_data = false;
-  std::size_t auxiliary_bytes = 0;
+  std::optional<std::span<const std::uint8_t>> blocked_directions;
   std::optional<std::array<std::uint8_t, kRoomExtentBytes>> room_extent;
 };
 struct WorkingStateWindow {
-  std::optional<TerrainRegionWindow> terrain_regions;
+  std::optional<std::vector<std::uint8_t>> terrain_regions;
   std::uint32_t room_bounds = 0;
 };
-// Nothing when the auxiliary section cannot hold the terrain region header.
-[[nodiscard]] std::optional<WorkingStateWindow> CacheActorAiWorkingState(
+[[nodiscard]] WorkingStateWindow CacheActorAiWorkingState(
     const WorkingStateSource& source);
 
 // The battle runtime's per-frame AI stages.

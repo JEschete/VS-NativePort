@@ -1,8 +1,8 @@
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
-#include <span>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -52,11 +52,14 @@ RoomAiSource FlatRoom(int width, int height) {
   return source;
 }
 
-void PutWord(std::span<std::byte> bytes, std::size_t offset,
-             std::uint32_t value) {
-  for (std::size_t index = 0; index < sizeof value; ++index) {
-    bytes[offset + index] = static_cast<std::byte>(value >> (8 * index));
-  }
+VS::Content::RoomAiRoute OneEndRoute(std::uint32_t from_area,
+                                     std::uint32_t to_area,
+                                     VS::Content::RoomTile tile) {
+  VS::Content::RoomAiRoute route;
+  route.from_area = from_area;
+  route.to_area = to_area;
+  route.first.tile = tile;
+  return route;
 }
 
 class RecordingRuntime final : public VS::Battle::Ai::RoomAiRuntime {
@@ -146,38 +149,117 @@ TEST_CASE("Room AI maps add each trap tile's AI mark", "[ai][room]") {
   CHECK(grid.flags[1][1] == 0);
 }
 
-TEST_CASE("Room AI maps read settings from the auxiliary section",
+TEST_CASE("Room AI maps read settings from the room's AI record",
           "[ai][room]") {
-  std::vector<std::byte> auxiliary(VS::Battle::Ai::kRoomAuxiliaryHeaderBytes +
-                                   6);
-  PutWord(auxiliary, 0x450, (2u << 29) | (99u << 21) | (1u << 20));
-  PutWord(auxiliary, 0x494, 0x03020A09);
   RoomAiSource source = FlatRoom(2, 3);
-  source.auxiliary = std::span<const std::byte>(auxiliary);
+  VS::Content::RoomAiNavigation& ai = source.ai.emplace();
+  ai.allows_non_spell_actions = true;
+  ai.default_action_delay = 99;
+  ai.engagement_limit = 2;
+  ai.bounds = {.min = {.x = 2, .z = 3}, .max = {.x = 9, .z = 10}};
   const std::optional<RoomAiGrid> grid = BuildRoomAiMap(source);
   const VS::Battle::Ai::RoomAiSettings& settings = Required(grid).settings;
-  CHECK(settings.max_tile_x == 9);
-  CHECK(settings.max_tile_z == 10);
-  CHECK(settings.min_tile_x == 2);
-  CHECK(settings.min_tile_z == 3);
+  CHECK(std::array<std::uint8_t, 4>{settings.min_tile_x, settings.min_tile_z,
+                                    settings.max_tile_x, settings.max_tile_z} ==
+        std::array<std::uint8_t, 4>{2, 3, 9, 10});
   CHECK(settings.collision_extent == std::array<std::uint8_t, 2>{2, 3});
   CHECK(settings.default_action_delay == 99);
   CHECK(settings.allows_non_spell_actions);
   CHECK(settings.engagement_limit == 2);
+  CHECK(Required(grid).navigation);
+  CHECK_FALSE(Required(BuildRoomAiMap(FlatRoom(2, 3))).navigation);
 }
 
-TEST_CASE("Room AI maps reject short or oversized room headers", "[ai][room]") {
-  std::vector<std::byte> auxiliary(VS::Battle::Ai::kRoomAuxiliaryHeaderBytes +
-                                   6);
-  RoomAiSource source = FlatRoom(2, 3);
-  source.auxiliary = std::span<const std::byte>(auxiliary).first(
-      VS::Battle::Ai::kRoomAuxiliaryHeaderBytes);
-  CHECK(BuildRoomAiMap(source));
-  source.auxiliary = std::span<const std::byte>(auxiliary).first(
-      VS::Battle::Ai::kRoomAuxiliaryHeaderBytes - 1);
-  CHECK_FALSE(BuildRoomAiMap(source));
+TEST_CASE("Room AI maps reject grids and AI settings the runtime cannot hold",
+          "[ai][room]") {
   CHECK_FALSE(BuildRoomAiMap(FlatRoom(33, 1)));
   CHECK_FALSE(BuildRoomAiMap(FlatRoom(1, -1)));
+  RoomAiSource source = FlatRoom(2, 3);
+  VS::Content::RoomAiNavigation& ai = source.ai.emplace();
+  ai.bounds.max = {.x = 255, .z = 255};
+  ai.default_action_delay = 255;
+  ai.engagement_limit = 255;
+  CHECK(BuildRoomAiMap(source));
+  ai.bounds.max.x = 256;
+  CHECK_FALSE(BuildRoomAiMap(source));
+  ai.bounds.max.x = 255;
+  ai.bounds.min.z = -1;
+  CHECK_FALSE(BuildRoomAiMap(source));
+  ai.bounds.min.z = 0;
+  ai.default_action_delay = 256;
+  CHECK_FALSE(BuildRoomAiMap(source));
+  ai.default_action_delay = 255;
+  ai.engagement_limit = 256;
+  CHECK_FALSE(BuildRoomAiMap(source));
+  ai.engagement_limit = 255;
+  ai.routes.push_back(OneEndRoute(16, 0, {.x = 1, .z = 0}));
+  CHECK_FALSE(BuildRoomAiMap(source));
+}
+
+TEST_CASE("Room AI tables pack the record's routes, waypoints and links",
+          "[ai][room]") {
+  VS::Content::RoomAiNavigation ai;
+  VS::Content::RoomAiRoute& route =
+      ai.routes.emplace_back(OneEndRoute(1, 2, {.x = 3, .z = 7}));
+  route.first.step_kind = 1;
+  route.first.step_length = 2;
+  route.second =
+      VS::Content::RoomAiRouteEnd{.tile = {.x = 4, .z = 6}, .platform_gate = 2};
+  ai.patrol_routes = {{}, {std::nullopt, VS::Content::RoomTile{5, 9}}};
+  ai.room_waypoints = {VS::Content::RoomTile{31, 31}};
+  ai.platform_links.push_back(
+      {.platform = 3, .link = 1, .ground = {1, 2}, .deck = {3, 4}});
+  ai.blocked_directions = {0x12, 0x34};
+  const auto built = VS::Battle::Ai::BuildRoomAiTables(ai);
+  REQUIRE(built);
+  const VS::Battle::Ai::RoomAiTables& tables = *built;
+  // First end: z 7 | x 3 << 5 | kind 1 << 11 | length 2 - 1 << 13; second:
+  // z 6 | x 4 << 5 | gate 0x400 | selector 2 << 13.
+  CHECK(tables.routes[(1 * 16) + 2] == 0x44862867u);
+  CHECK(std::count(tables.routes.begin(), tables.routes.end(), 0u) == 255);
+  CHECK(tables.patrol_routes[VS::Battle::Ai::kPatrolWaypointsPerRow + 1] ==
+        (0x8000 | 5 | (9 << 5)));
+  CHECK(
+      std::count(tables.patrol_routes.begin(), tables.patrol_routes.end(), 0) ==
+      static_cast<std::ptrdiff_t>(tables.patrol_routes.size() - 1));
+  CHECK(
+      std::array<std::uint16_t, 2>{tables.waypoints[0], tables.waypoints[1]} ==
+      std::array<std::uint16_t, 2>{0x83FF, 0});
+  // Platform 3, link 1: ground end 14 and deck end 15; end 13 stays empty.
+  CHECK(std::array<std::uint8_t, 6>{
+            tables.gate_ends[13].x, tables.gate_ends[13].z,
+            tables.gate_ends[14].x, tables.gate_ends[14].z,
+            tables.gate_ends[15].x, tables.gate_ends[15].z} ==
+        std::array<std::uint8_t, 6>{0, 0, 1, 2, 3, 4});
+  CHECK(tables.blocked_directions == std::vector<std::uint8_t>{0x12, 0x34});
+}
+
+TEST_CASE("Room AI tables refuse records the runtime cannot hold",
+          "[ai][room]") {
+  VS::Content::RoomAiNavigation ai;
+  ai.routes.push_back(OneEndRoute(15, 15, {.x = 1, .z = 0}));
+  ai.patrol_routes.resize(VS::Battle::Ai::kRoomPatrolRows);
+  ai.patrol_routes[0].resize(VS::Battle::Ai::kPatrolWaypointsPerRow);
+  ai.room_waypoints.assign(VS::Battle::Ai::kRoomWaypointCount,
+                           VS::Content::RoomTile{31, 31});
+  ai.platform_links.push_back(
+      {.platform = 3, .link = 1, .ground = {31, 31}, .deck = {0, 0}});
+  REQUIRE(VS::Battle::Ai::BuildRoomAiTables(ai));
+
+  auto refused = ai;
+  SECTION("an area past 15") { refused.routes[0].to_area = 16; }
+  SECTION("an end that reads as none") { refused.routes[0].first.tile.x = 0; }
+  SECTION("an end tile past 5 bits") { refused.routes[0].first.tile.z = 32; }
+  SECTION("a fifth patrol row") { refused.patrol_routes.emplace_back(); }
+  SECTION("a ninth patrol slot") { refused.patrol_routes[0].emplace_back(); }
+  SECTION("a ninth room waypoint") { refused.room_waypoints.emplace_back(); }
+  SECTION("a waypoint off the grid") {
+    refused.room_waypoints[0] = VS::Content::RoomTile{32, 0};
+  }
+  SECTION("a third platform link") { refused.platform_links[0].link = 2; }
+  SECTION("a fifth platform") { refused.platform_links[0].platform = 4; }
+  SECTION("a link tile off the grid") { refused.platform_links[0].deck.z = 32; }
+  CHECK_FALSE(VS::Battle::Ai::BuildRoomAiTables(refused));
 }
 
 TEST_CASE("Tile heights keep the highest sample unless floor is missing",
@@ -237,27 +319,27 @@ TEST_CASE("Room navigation entry builds and publishes the room AI map",
   CHECK(published.flags[5][2] == VS::Battle::Ai::kBlockedTileFlag);
 }
 
-TEST_CASE("The battle runtime reads the current room as a bounded source",
+TEST_CASE("The battle runtime reads the current room's typed AI record",
           "[ai][room]") {
   const VS::Field::RoomDataRecord saved = VS::Field::roomData;
   VS::Field::roomData = {};
-  const VS::test_support::ScopedRoomInstance room{
-      VS::test_support::CollisionRoom(
-          VS::test_support::FlatCollision(2, 3, 0, 0, 0))};
-  std::array<std::byte, VS::Battle::Ai::kRoomAuxiliaryHeaderBytes + 6>
-      auxiliary{};
-  VS::Field::roomData.ai_navigation = auxiliary.data();
-  VS::Field::roomData.header.ai_navigation_length = 0x497;
+  VS::Content::RoomDefinition definition = VS::test_support::CollisionRoom(
+      VS::test_support::FlatCollision(2, 3, 0, 0, 0));
+  VS::Content::RoomAiNavigation& ai = definition.navigation.ai.emplace();
+  ai.default_action_delay = 40;
+  ai.room_waypoints = {VS::Content::RoomTile{1, 2}};
+  const VS::test_support::ScopedRoomInstance room{std::move(definition)};
   const RoomAiSource source =
       VS::Battle::Ai::BattleRoomAiRuntime().CurrentRoom();
   const VS::Battle::Ai::RoomCollisionExtent& extent =
       Required(source.collision_extent);
   CHECK(extent.width == 2);
   CHECK(extent.height == 3);
-  const std::span<const std::byte> room_auxiliary = Required(source.auxiliary);
-  CHECK(room_auxiliary.data() == auxiliary.data());
-  CHECK(room_auxiliary.size() == 0x497);
+  CHECK(source.ai == room.Room().navigation.ai);
   CHECK_FALSE(source.environment_parameter);
-  CHECK_FALSE(BuildRoomAiMap(source));
+  const std::optional<RoomAiGrid> grid = BuildRoomAiMap(source);
+  CHECK(Required(grid).settings.default_action_delay == 40);
+  CHECK(Required(Required(grid).navigation).waypoints[0] ==
+        (0x8000 | 1 | (2 << 5)));
   VS::Field::roomData = saved;
 }

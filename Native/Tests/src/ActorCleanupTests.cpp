@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <cstring>
 #include <memory>
+#include <optional>
 #include <span>
 #include <type_traits>
 
@@ -35,6 +36,7 @@
 #include "Field/Gimmicks.hpp"
 #include "Legacy/Psx.hpp"
 #include "State/Timers.hpp"
+#include "TestSupport/RoomInstances.hpp"
 
 using VS::Legacy::LoadImage;
 using VS::Legacy::RECT;
@@ -164,8 +166,7 @@ void CheckDestroyedActor(const VS::Battle::Ai::FrameContext& frame,
 // actors' states let the link resolution run.
 VS::Battle::Ai::ActorAiState* ApplySubTypeSettings(CleanupFixture& fixture,
                                                    int sub_type) {
-  void* saved_has_waypoints = VS::Battle::Ai::roomAuxiliaryData;
-  VS::Battle::Ai::roomAuxiliaryData = nullptr;
+  const VS::test_support::ScopedRoomAiTables no_tables(std::nullopt);
   auto* state = fixture.AllocateState(0);
   fixture.AllocateState(1);
   fixture.AllocateState(2);
@@ -174,7 +175,6 @@ VS::Battle::Ai::ActorAiState* ApplySubTypeSettings(CleanupFixture& fixture,
   VS::Battle::Ai::SettingsWord settings{};
   VS::Battle::Ai::ApplyLiveActorAiSettings(
       reinterpret_cast<VS::Battle::Ai::SettingsView*>(state), &settings);
-  VS::Battle::Ai::roomAuxiliaryData = saved_has_waypoints;
   return state;
 }
 

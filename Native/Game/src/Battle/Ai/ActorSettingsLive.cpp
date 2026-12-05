@@ -8,7 +8,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
-#include <cstring>
 #include <iterator>
 #include <optional>
 
@@ -20,13 +19,12 @@
 #include "Battle/Ai/BossOrbitLive.hpp"
 #include "Battle/Ai/DecisionsLive.hpp"
 #include "Battle/Ai/LiveRequire.hpp"
-#include "Battle/Ai/Navigation.hpp"
 #include "Battle/Ai/OrbitingBoss.hpp"
 #include "Battle/Ai/PlanningPrimitivesLive.hpp"
 #include "Battle/Ai/RelationsLive.hpp"
+#include "Battle/Ai/RoomAiMap.hpp"
+#include "Battle/Ai/RoomAiMapLive.hpp"
 #include "Core/Diagnostics.hpp"
-#include "Field/Gimmicks.hpp"
-#include "Field/Room.hpp"
 
 namespace VS::Battle::Ai {
 namespace {
@@ -101,11 +99,6 @@ static_assert(offsetof(SettingsView, opaque102) ==
 static_assert(offsetof(SettingsView, movement_flags) ==
               offsetof(AiState, movement_flags));
 
-// The waypoint halfwords follow the patrol routes in the room's auxiliary
-// AI section.
-using RoomWaypoints = std::array<std::uint16_t, kRoomWaypointCount>;
-constexpr auto kWaypointsEnd = kRoomWaypointsOffset + sizeof(RoomWaypoints);
-
 // The module tables the decode indexes must cover each field's range.
 static_assert(std::size(VS::Battle::Ai::kPerceptionRangesSquared) >=
               kPerceptionRangeCount);
@@ -143,22 +136,11 @@ ActorAiSettingsTables LiveSettingsTables() {
   return tables;
 }
 
-std::optional<RoomWaypoints> LiveRoomWaypoints() {
-  if (VS::Battle::Ai::roomAuxiliaryData == nullptr) return std::nullopt;
-  const auto* auxiliary =
-      static_cast<const unsigned char*>(VS::Battle::Ai::roomAuxiliaryData);
-  Require(
-      auxiliary == VS::Field::roomData.ai_navigation &&
-          VS::Field::roomData.header.ai_navigation_length >= kWaypointsEnd &&
-          reinterpret_cast<const unsigned char*>(
-              VS::Battle::Ai::roomWaypoints) ==
-              auxiliary + kRoomWaypointsOffset,
-      "AI settings: room waypoints do not belong to the active room "
-      "auxiliary section");
-  RoomWaypoints waypoints{};
-  std::memcpy(waypoints.data(), auxiliary + kRoomWaypointsOffset,
-              sizeof waypoints);
-  return waypoints;
+std::optional<std::array<std::uint16_t, kRoomWaypointCount>>
+LiveRoomWaypoints() {
+  const std::optional<RoomAiTables>& tables = LiveRoomAiTables();
+  if (!tables) return std::nullopt;
+  return tables->waypoints;
 }
 }  // namespace
 

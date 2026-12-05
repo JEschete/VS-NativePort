@@ -5,6 +5,7 @@
 #include <cstring>
 #include <limits>
 #include <memory>
+#include <optional>
 #include <span>
 #include <type_traits>
 
@@ -26,6 +27,7 @@
 #include "Battle/Ai/Movement.hpp"
 #include "Battle/Ai/Navigation.hpp"
 #include "Battle/Ai/NavigationPrimitivesLive.hpp"
+#include "Battle/Ai/RoomAiMapLive.hpp"
 #include "Battle/Damage.hpp"
 #include "Battle/Feedback.hpp"
 #include "Content/ModuleData.hpp"
@@ -112,7 +114,7 @@ struct ScriptedOverrideFixture : NavigationOverrideFixture {
       VS::Battle::Ai::CaptureLiveFrameContinuation();
   decltype(VS::Battle::Ai::specialTerrainHeights) saved_heights =
       VS::Battle::Ai::specialTerrainHeights;
-  void* saved_auxiliary = VS::Battle::Ai::roomAuxiliaryData;
+  VS::test_support::ScopedRoomAiTables no_tables{std::nullopt};
   int saved_movement_random = VS::Battle::Ai::savedMovementRandomState;
   std::array<VS::Battle::Ai::DirectionDelta, 8> saved_directions =
       VS::Battle::Ai::directionDeltas;
@@ -161,7 +163,6 @@ struct ScriptedOverrideFixture : NavigationOverrideFixture {
     VS::Battle::Ai::roomAiState = &room;
     VS::Battle::Ai::StoreEngagedMask(room, 0);
     room.engaged_count = 0;
-    VS::Battle::Ai::roomAuxiliaryData = nullptr;
     VS::Battle::Ai::specialTerrainHeights = heights;
     VS::Battle::Ai::savedMovementRandomState = 0x1234;
     room.max_tile_x = room.min_tile_x = 31;
@@ -184,7 +185,6 @@ struct ScriptedOverrideFixture : NavigationOverrideFixture {
     std::ranges::copy(saved_directions,
                       VS::Battle::Ai::directionDeltas.begin());
     VS::Battle::Ai::roomAiState = saved_room;
-    VS::Battle::Ai::roomAuxiliaryData = saved_auxiliary;
     VS::Battle::Ai::specialTerrainHeights = saved_heights;
     VS::Battle::Ai::savedMovementRandomState = saved_movement_random;
     saved_frame.room_generation =
@@ -276,12 +276,9 @@ struct GimmickOccupancyFixture : NavigationOverrideFixture {
 };
 
 struct RouteAvailabilityFixture {
-  void* saved_auxiliary = VS::Battle::Ai::roomAuxiliaryData;
-  VS::Battle::Ai::RouteGateEndRecord* saved_gates = VS::Battle::Ai::routeGates;
-  VS::Field::RoomDataRecord saved_room = VS::Field::roomData;
   std::array<std::uint8_t, 13> saved_bounce{};
-  alignas(std::uint32_t) std::array<std::uint8_t, 0x498> auxiliary{};
   VS::test_support::ScopedRoomInstance room;
+  VS::test_support::ScopedRoomAiTables tables;
 
   RouteAvailabilityFixture() {
     std::ranges::copy(
@@ -289,29 +286,18 @@ struct RouteAvailabilityFixture {
         saved_bounce.begin());
     std::fill_n(VS::Field::platformBounceFrames.begin(), saved_bounce.size(),
                 0);
-    VS::Field::roomData = {};
-    VS::Field::roomData.ai_navigation = auxiliary.data();
-    VS::Field::roomData.header.ai_navigation_length = auxiliary.size();
     VS::test_support::ZeroPlatforms(room.Platforms(), saved_bounce.size());
-    VS::Battle::Ai::roomAuxiliaryData = auxiliary.data();
-    VS::Battle::Ai::routeGates =
-        reinterpret_cast<VS::Battle::Ai::RouteGateEndRecord*>(auxiliary.data() +
-                                                              0x454);
     SetEnd(0, 3, 7);
   }
 
   ~RouteAvailabilityFixture() {
     std::ranges::copy(saved_bounce, VS::Field::platformBounceFrames.begin());
-    VS::Field::roomData = saved_room;
-    VS::Battle::Ai::roomAuxiliaryData = saved_auxiliary;
-    VS::Battle::Ai::routeGates = saved_gates;
   }
 
-  void SetEnd(std::size_t pair, unsigned x, unsigned z) {
-    VS::Battle::Ai::RouteGateEndRecord end{};
-    end.tile_x = static_cast<std::uint16_t>(x);
-    end.tile_z = static_cast<std::uint16_t>(z);
-    std::memcpy(auxiliary.data() + 0x454 + pair * 4, &end, sizeof end);
+  // The first end of link pair `pair` (two ends per pair).
+  void SetEnd(std::size_t pair, unsigned x, unsigned z) const {
+    tables.Tables().gate_ends.at(pair * 2) = {
+        .x = static_cast<std::uint8_t>(x), .z = static_cast<std::uint8_t>(z)};
   }
 
   void SetVisible(unsigned mask) {
@@ -321,14 +307,12 @@ struct RouteAvailabilityFixture {
     }
   }
 
-  void SetWord(std::size_t index, std::uint32_t word) {
-    std::memcpy(auxiliary.data() + index * sizeof(word), &word, sizeof(word));
+  void SetWord(std::size_t index, std::uint32_t word) const {
+    tables.Tables().routes.at(index) = word;
   }
 
-  std::uint32_t Word(std::size_t index) const {
-    std::uint32_t word;
-    std::memcpy(&word, auxiliary.data() + index * sizeof(word), sizeof(word));
-    return word;
+  [[nodiscard]] std::uint32_t Word(std::size_t index) const {
+    return tables.Tables().routes.at(index);
   }
 };
 auto Snapshot(const VS::Battle::Ai::ActorAiState& state) {
@@ -734,14 +718,12 @@ TEST_CASE(
   }
 }
 
-TEST_CASE("Route availability respects absent room auxiliary data",
+TEST_CASE("Route availability skips rooms without AI navigation records",
           "[ai][route-availability]") {
   RouteAvailabilityFixture fixture;
-  fixture.SetWord(1, 0x400);
-  VS::Battle::Ai::roomAuxiliaryData = nullptr;
-  VS::Battle::Ai::routeGates = nullptr;
+  const VS::test_support::ScopedRoomAiTables no_tables(std::nullopt);
   VS::Battle::Ai::UpdateLiveRouteGateAvailability();
-  CHECK(fixture.Word(1) == 0x400);
+  CHECK_FALSE(VS::Battle::Ai::LiveRoomAiTables().has_value());
 }
 
 TEST_CASE("Route availability retains the original thirteen-point capacity",
@@ -777,15 +759,6 @@ TEST_CASE("Route availability rejects source stack-dependent input",
   fixture.SetWord(0, 0x04000000);
   VS::Battle::Ai::UpdateLiveRouteGateAvailability();
   FAIL("Stack-register-dependent route input was accepted");
-}
-
-TEST_CASE("Route availability rejects a truncated room auxiliary section",
-          "[.routegate-room-bound]") {
-  VS::Platform::InstallCrashHandler();
-  RouteAvailabilityFixture fixture;
-  VS::Field::roomData.header.ai_navigation_length = 0x497;
-  VS::Battle::Ai::UpdateLiveRouteGateAvailability();
-  FAIL("Truncated room route table was accepted");
 }
 
 TEST_CASE("Route availability rejects excess moving-platform output capacity",

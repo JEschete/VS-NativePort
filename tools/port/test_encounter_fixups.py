@@ -1203,10 +1203,12 @@ int func_800F9800(void) {
             root / r"Native\Game\src\Battle\Ai\NavigationPrimitivesLive.cpp"
         ).read_text(encoding="utf-8")
         self.assertIn("kOriginalPlatformCapacity = 13", source)
-        self.assertIn("auxiliary == VS::Field::roomData.ai_navigation", source)
-        self.assertIn("VS::Field::roomData.header.ai_navigation_length >= kRouteAuxiliaryBytes",
-                      " ".join(source.split()))
-        self.assertIn("std::memcpy(location, &word, sizeof word)", source)
+        self.assertIn("std::optional<RoomAiTables>& tables = LiveRoomAiTables();", source)
+        self.assertIn(
+            "UpdateRouteGateAvailability(tables->routes, tables->gate_ends, active)",
+            " ".join(source.split()),
+        )
+        self.assertNotIn("roomData", source)
 
     def test_gimmick_physics_occupancy_calls_cross_the_explicit_native_view_boundary(self):
         old, new, reason = copy_fixups.FIXES["F01013"][0]

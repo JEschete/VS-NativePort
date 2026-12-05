@@ -28,6 +28,7 @@
 #include "Battle/Ai/Perception.hpp"
 #include "Battle/Ai/ReactionDelay.hpp"
 #include "Battle/Ai/RoomAiMap.hpp"
+#include "Battle/Ai/RoomAiMapLive.hpp"
 #include "Battle/Damage.hpp"
 #include "Content/RoomNavigation.hpp"
 #include "Core/Diagnostics.hpp"
@@ -38,7 +39,6 @@
 #include "Field/Gimmicks.hpp"
 #include "Field/InteractionTargetLive.hpp"
 #include "Field/LoadedRoom.hpp"
-#include "Field/Mpd.hpp"
 #include "Field/Room.hpp"
 #include "Field/RoomLoadingLive.hpp"
 #include "Field/RoomLoadingLiveState.hpp"
@@ -50,8 +50,6 @@ namespace {
 using VS::Battle::Ai::RoomAiGrid;
 using VS::Battle::Ai::RoomAiSource;
 using VS::Core::Math::TileCoordinate;
-
-constexpr std::size_t kPatrolRouteLength = 8;
 
 // Published room AI storage. The PS1 allocation (0x1038 bytes with tables at
 // 0x38/0x838) is provenance only; the native size comes from this type.
@@ -69,10 +67,7 @@ void ClearRoomAiTables() {
   VS::Battle::Ai::roomAiState = nullptr;
   VS::Battle::Ai::tileFlagMap = nullptr;
   VS::Battle::Ai::specialTerrainHeights = nullptr;
-  VS::Battle::Ai::roomAuxiliaryData = nullptr;
-  VS::Battle::Ai::patrolRoutes = nullptr;
-  VS::Battle::Ai::roomWaypoints = nullptr;
-  VS::Battle::Ai::routeGates = nullptr;
+  VS::Battle::Ai::LiveRoomAiTables().reset();
 }
 
 std::optional<std::uint32_t> CollisionCell(TileCoordinate tile) {
@@ -96,8 +91,8 @@ VS::Content::RoomTrapAiMark TrapAiMark(TileCoordinate tile) {
   return trigger->record.ai_mark;
 }
 
-// The battle runtime: VS::Field::roomData is the source and the AI frame
-// bindings publish the map to the generated AI code that still reads them.
+// The battle runtime: the current room instance is the source; the AI frame
+// bindings publish the map and the runtime owns the navigation tables.
 class BattleRuntime final : public VS::Battle::Ai::RoomAiRuntime {
  public:
   [[nodiscard]] VS::Battle::Ai::FrameContinuation FrameContinuation() const {
@@ -141,11 +136,7 @@ class BattleRuntime final : public VS::Battle::Ai::RoomAiRuntime {
             VS::Field::LiveRoomEnvironmentParameter()) {
       source.environment_parameter = *ceiling;
     }
-    if (VS::Field::roomData.ai_navigation != nullptr) {
-      source.auxiliary = std::span<const std::byte>(
-          static_cast<const std::byte*>(VS::Field::roomData.ai_navigation),
-          VS::Field::roomData.header.ai_navigation_length);
-    }
+    if (room != nullptr) source.ai = room->room.navigation.ai;
     // std::function keeps its small target inline; NRVO or the move rebinds it.
     // NOLINTNEXTLINE(clang-analyzer-core.StackAddressEscape)
     return source;
@@ -182,24 +173,7 @@ class BattleRuntime final : public VS::Battle::Ai::RoomAiRuntime {
     VS::Battle::Ai::roomAiState = &storage->state;
     VS::Battle::Ai::tileFlagMap = storage->flags;
     VS::Battle::Ai::specialTerrainHeights = storage->heights;
-    auto* auxiliary =
-        static_cast<unsigned char*>(VS::Field::roomData.ai_navigation);
-    VS::Battle::Ai::roomAuxiliaryData = auxiliary;
-    VS::Battle::Ai::patrolRoutes =
-        auxiliary != nullptr
-            ? reinterpret_cast<uint16_t (*)[kPatrolRouteLength]>(
-                  auxiliary + VS::Battle::Ai::kRoomPatrolRoutesOffset)
-            : nullptr;
-    VS::Battle::Ai::roomWaypoints =
-        auxiliary != nullptr
-            ? reinterpret_cast<uint16_t*>(auxiliary +
-                                          VS::Battle::Ai::kRoomWaypointsOffset)
-            : nullptr;
-    VS::Battle::Ai::routeGates =
-        auxiliary != nullptr
-            ? reinterpret_cast<VS::Battle::Ai::RouteGateEndRecord*>(
-                  auxiliary + VS::Battle::Ai::kRoomRouteGateEndsOffset)
-            : nullptr;
+    tables_ = grid.navigation;
   }
 
   [[nodiscard]] std::optional<VS::Battle::Ai::RoomAiSettings>
@@ -246,8 +220,13 @@ class BattleRuntime final : public VS::Battle::Ai::RoomAiRuntime {
     }
   }
 
+  [[nodiscard]] std::optional<VS::Battle::Ai::RoomAiTables>& Tables() noexcept {
+    return tables_;
+  }
+
  private:
   VS::Battle::Ai::FrameContinuation continuation_{.room_generation = 1};
+  std::optional<VS::Battle::Ai::RoomAiTables> tables_;
 };
 
 BattleRuntime& Runtime() {
@@ -279,6 +258,11 @@ class BattleReactionDelays final : public VS::Battle::Ai::ActorReactionDelays {
 
 VS::Battle::Ai::RoomAiRuntime& VS::Battle::Ai::BattleRoomAiRuntime() {
   return Runtime();
+}
+
+std::optional<VS::Battle::Ai::RoomAiTables>&
+VS::Battle::Ai::LiveRoomAiTables() noexcept {
+  return Runtime().Tables();
 }
 
 VS::Battle::Ai::FrameContinuation

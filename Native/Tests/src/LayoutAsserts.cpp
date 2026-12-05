@@ -5,7 +5,9 @@
 #include <stdint.h>
 #include <string.h>
 
+#include <optional>
 #include <type_traits>
+#include <utility>
 
 #include "Actors/ActorAllocation.hpp"
 #include "Actors/ActorRecord.hpp"
@@ -25,6 +27,8 @@
 #include "Battle/Ai/Movement.hpp"
 #include "Battle/Ai/Navigation.hpp"
 #include "Battle/Ai/RelationsLive.hpp"
+#include "Battle/Ai/RoomAiMap.hpp"
+#include "Battle/Ai/RoomAiMapLive.hpp"
 #include "Battle/Damage.hpp"
 #include "Battle/TargetVolume.hpp"
 #include "Battle/TargetingState.hpp"
@@ -186,9 +190,6 @@ static_assert(sizeof(VS::Battle::Ai::AiCreationView) <=
               "creation view exceeds storage");
 static_assert(std::tuple_size_v<decltype(VS::Battle::Ai::actorAiStates)> == 16,
               "AI table extent");
-static_assert(
-    std::is_same_v<decltype(VS::Battle::Ai::roomAuxiliaryData), void*>,
-    "room auxiliary-data pointer width");
 static_assert(sizeof(VS::Battle::Ai::ActorAiState) % 4 == 0,
               "AI clear requires whole words");
 #undef SAME_FIELD
@@ -402,18 +403,18 @@ int Tests_AiFrameCache(void) {
   VS::Battle::Ai::RoomAiState* saved_room = VS::Battle::Ai::roomAiState;
   std::uint16_t (*saved_flags)[32] = VS::Battle::Ai::tileFlagMap;
   std::uint16_t (*saved_heights)[32] = VS::Battle::Ai::specialTerrainHeights;
-  void* saved_data = VS::Battle::Ai::roomAuxiliaryData;
-  const unsigned saved_aux_length =
-      VS::Field::roomData.header.ai_navigation_length;
+  VS::Battle::Ai::RoomAiTables tables;
+  tables.blocked_directions.assign(0x400, 0);
+  tables.blocked_directions.front() = 0x7B;
+  std::optional<VS::Battle::Ai::RoomAiTables> saved_tables =
+      std::exchange(VS::Battle::Ai::LiveRoomAiTables(), std::move(tables));
   const int saved_random = VS::Battle::Ai::savedMovementRandomState;
   VS::Battle::Ai::ActorAiState actor = {};
   VS::Battle::Ai::RoomAiState room = {};
   std::uint16_t flags[32][32] = {{0}};
   std::uint16_t heights[32][32] = {{0}};
-  std::uint8_t auxiliary[0x898] = {0};
   flags[0][0] = 0x1234;
   heights[0][0] = 0x5678;
-  auxiliary[0x498] = 0x7B;
   const std::uint32_t bounds = 0x01021F1Eu;
   memcpy(room.collision_extent.data(), &bounds, sizeof bounds);
   VS::Battle::Ai::actorAiStates.fill(nullptr);
@@ -421,31 +422,29 @@ int Tests_AiFrameCache(void) {
   VS::Battle::Ai::roomAiState = &room;
   VS::Battle::Ai::tileFlagMap = flags;
   VS::Battle::Ai::specialTerrainHeights = heights;
-  VS::Battle::Ai::roomAuxiliaryData = auxiliary;
-  VS::Field::roomData.header.ai_navigation_length = sizeof auxiliary;
   VS::Battle::Ai::savedMovementRandomState = 0x12345678;
   const int returned = VS::Battle::Ai::CacheLiveActorAiWorkingState(context);
   flags[0][0] = 0;
   heights[0][0] = 0;
-  auxiliary[0x498] = 0;
+  if (auto& live = VS::Battle::Ai::LiveRoomAiTables()) {
+    live->blocked_directions.front() = 0;
+  }
   const VS::Battle::Ai::FrameContext* frame = &context;
-  int passed = returned == static_cast<int>(bounds) &&
-               frame->actors[15] == &actor && frame->actors[0] == nullptr &&
-               frame->RoomForMutation() == &room &&
-               frame->TileFlagsAt(0, 0) == 0x1234 && frame->heightMap &&
-               (*frame->heightMap)[0][0] == 0x5678 && frame->area_routes &&
-               frame->terrainRegions &&
-               frame->terrainRegions->size() == sizeof auxiliary - 0x498 &&
-               frame->terrainRegions->front() == 0x7B &&
-               frame->randomState == 0x12345678 &&
-               memcmp(frame->directions, VS::Battle::Ai::directionDeltas.data(),
-                      sizeof frame->directions) == 0;
+  int passed =
+      returned == static_cast<int>(bounds) && frame->actors[15] == &actor &&
+      frame->actors[0] == nullptr && frame->RoomForMutation() == &room &&
+      frame->TileFlagsAt(0, 0) == 0x1234 && frame->heightMap &&
+      (*frame->heightMap)[0][0] == 0x5678 && frame->area_routes &&
+      frame->terrainRegions && frame->terrainRegions->size() == 0x400 &&
+      frame->terrainRegions->front() == 0x7B &&
+      frame->randomState == 0x12345678 &&
+      memcmp(frame->directions, VS::Battle::Ai::directionDeltas.data(),
+             sizeof frame->directions) == 0;
   VS::Battle::Ai::actorAiStates = saved_actors;
   VS::Battle::Ai::roomAiState = saved_room;
   VS::Battle::Ai::tileFlagMap = saved_flags;
   VS::Battle::Ai::specialTerrainHeights = saved_heights;
-  VS::Battle::Ai::roomAuxiliaryData = saved_data;
-  VS::Field::roomData.header.ai_navigation_length = saved_aux_length;
+  VS::Battle::Ai::LiveRoomAiTables() = std::move(saved_tables);
   VS::Battle::Ai::savedMovementRandomState = saved_random;
   return passed;
 }

@@ -1,7 +1,6 @@
 #pragma once
-// The arena orbit state of the orbiting boss movement, the movement random
-// state saved across a plan and the room's patrol routes. Movement.cpp
-// defines the globals.
+// The arena orbit state of the orbiting boss movement and the movement random
+// state saved across a plan. Movement.cpp defines the globals.
 
 #include <array>
 #include <cstddef>
@@ -36,8 +35,5 @@ static_assert(sizeof(ArenaOrbitState) == kArenaOrbitStateBytes,
 
 // decomp: D_800F58C4 (src/BATTLE/BATTLE.PRG/6FC00.c:15)
 extern std::int32_t savedMovementRandomState;
-inline constexpr std::size_t kPatrolRouteStops = 8;
-// decomp: D_800F58D8 (src/BATTLE/BATTLE.PRG/6E4CCShared.h:526)
-extern std::uint16_t (*patrolRoutes)[kPatrolRouteStops];
 
 }  // namespace VS::Battle::Ai

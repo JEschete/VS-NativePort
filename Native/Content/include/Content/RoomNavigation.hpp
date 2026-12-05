@@ -148,6 +148,19 @@ struct RoomAiNavigation {
   bool operator==(const RoomAiNavigation&) const = default;
 };
 
+// A route as the MPD's route word: the first endpoint in the low halfword and
+// the second, or zero, in the high one; the view the area route rules read
+// (Battle/Ai/AreaRoute.cpp). Refuses the routes EncodeRoomNavigation refuses,
+// with its message.
+[[nodiscard]] std::expected<std::uint32_t, std::string> RoomAiRouteWord(
+    const RoomAiRoute& route);
+
+// An active waypoint slot as the MPD's waypoint word (Battle/Ai/Waypoints.hpp);
+// an empty slot is 0. Refuses a tile outside 5 bits; the message names the
+// tile and leaves the slot to the caller.
+[[nodiscard]] std::expected<std::uint16_t, std::string> RoomAiWaypointWord(
+    const RoomTile& tile);
+
 // The AI flag a trap tile adds to the AI map (Battle/Ai/RoomAiMap.cpp); no
 // reader of either flag is known.
 enum class RoomTrapAiMark : std::uint8_t { kFlag100, kFlag200, kNone };
