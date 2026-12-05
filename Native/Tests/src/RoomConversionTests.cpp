@@ -499,6 +499,60 @@ TEST_CASE("A room's instance is the game's own copy of its records",
   VS::Field::ClearCurrentRoom();
 }
 
+namespace {
+// Every polygon's texture page, group by group, triangles before quads.
+std::vector<std::uint16_t> TexturePages(const content::RoomGeometry& geometry) {
+  std::vector<std::uint16_t> pages;
+  for (const content::RoomGeometryGroup& group : geometry.groups) {
+    for (const auto* polygons : {&group.triangles, &group.quads}) {
+      for (const content::RoomPolygon& polygon : *polygons) {
+        pages.push_back(polygon.texture_page);
+      }
+    }
+  }
+  return pages;
+}
+}  // namespace
+
+TEST_CASE("A room's instance moves every polygon's texture page as loads did",
+          "[content-tables][mpd][room]") {
+  constexpr std::uint16_t kPage = 0x0005;
+  constexpr std::uint16_t kMovedPage = 0x0010;
+  constexpr std::uint16_t kLastPages = 0xFFF8;
+  constexpr std::uint16_t kWrappedPage = 0x0003;  // the halfword add wraps
+  content::ConvertedRoom converted;
+  converted.id = "room.map.map009";
+  content::RoomGeometryGroup first;
+  first.triangles.push_back({.texture_page = kPage});
+  first.quads.push_back({.texture_page = kLastPages});
+  content::RoomGeometryGroup second;
+  second.quads.push_back({.texture_page = 0});
+  converted.room.geometry.groups = {first, second};
+  const auto definition =
+      std::make_shared<const content::ConvertedRoom>(converted);
+  VS::Field::SetCurrentRoomDefinition(definition);
+  const VS::Field::RoomInstance* instance = VS::Field::CurrentRoomInstance();
+  REQUIRE(instance != nullptr);
+  if (instance != nullptr) {
+    CHECK(TexturePages(instance->room.geometry) ==
+          std::vector<std::uint16_t>{kMovedPage, kWrappedPage,
+                                     VS::Field::kRoomTexturePageOffset});
+    CHECK(instance->group_states.size() == 2);
+  }
+  // The definition keeps the room file's pages.
+  CHECK(TexturePages(definition->room.geometry) ==
+        std::vector<std::uint16_t>{kPage, kLastPages, 0});
+
+  // A test's room installs its records as given.
+  VS::Field::InstallCurrentRoom(converted.room);
+  instance = VS::Field::CurrentRoomInstance();
+  REQUIRE(instance != nullptr);
+  if (instance != nullptr) {
+    CHECK(instance->room.geometry == converted.room.geometry);
+  }
+  VS::Field::ClearCurrentRoom();
+}
+
 TEST_CASE("Clearing the room drops its instance and a test room has none",
           "[content-tables][mpd][room]") {
   content::ConvertedRoom converted;

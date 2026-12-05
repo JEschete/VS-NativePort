@@ -13,9 +13,9 @@
 // The room rendering rules (BATTLE.PRG 146C.c:15521-16010 and 16412-16449):
 // the field and room rendering switches, the room tint, the room palettes,
 // the camera's view occlusion and the order a frame draws the room scene and
-// its minimap in. Every geometry and palette record is read through a
-// bounded span; the view occlusion is the room's typed records.
-// RoomRenderingLive.cpp binds the session's room.
+// its minimap in. Palette records are read through a bounded span; the view
+// occlusion and the geometry groups it disables are the room's typed records
+// and their state. RoomRenderingLive.cpp binds the session's room.
 namespace VS::Field {
 // The room's switches and tint (D_800F190C, D_800F1BA4 and D_800F1BB0).
 struct RoomTintState {
@@ -102,21 +102,9 @@ class RoomPaletteHost {
 bool UploadRoomPalettes(std::span<std::uint16_t> palettes,
                         RoomPaletteHost& host);
 
-// The texture id each room polygon carries (VS::Field::MpdTriangle and
-// VS::Field::MpdQuad +0x1E).
-inline constexpr std::size_t kRoomPolygonTextureIdOffset = 0x1E;
-// The room loader's texture page offset (146C.c:15663 passes 11).
-inline constexpr int kRoomTextureIdOffset = 11;
-
-// decomp: BATTLE.PRG func_8008B390 (src/BATTLE/BATTLE.PRG/146C.c:15836)
-// Adds `offset` to every polygon's texture id, wrapping at 16 bits. A group
-// whose polygon block leaves the geometry is skipped and logged; the number
-// of groups rewritten is returned.
-int OffsetRoomTextureIds(std::span<std::byte> geometry, int offset);
-
 // decomp: BATTLE.PRG func_8008C40C (src/BATTLE/BATTLE.PRG/146C.c:16320)
 // Re-enables every geometry group the occlusion disabled.
-void ClearGeometryOcclusion(std::span<std::byte> geometry);
+void ClearGeometryOcclusion(std::span<Render::RoomGroupState> groups);
 
 // The camera's eighth of a turn the view occlusion compares (146C.c:16412).
 [[nodiscard]] int CameraViewDirection(int camera_yaw);
@@ -133,9 +121,10 @@ struct OcclusionQuery {
 // decomp: BATTLE.PRG func_8008C2C0 (src/BATTLE/BATTLE.PRG/146C.c:16283)
 // With view occlusion records: clears the occlusion, then disables the
 // geometry groups of the first record matching the query's tile, layer,
-// distance mode and camera eighth, and reports whether one did.
+// distance mode and camera eighth, and reports whether one did. A group the
+// room does not have is skipped.
 bool ApplyCameraGeometryOcclusion(
-    std::span<std::byte> geometry,
+    std::span<Render::RoomGroupState> groups,
     std::span<const Content::RoomViewOcclusion> view_occlusion,
     const OcclusionQuery& query);
 
@@ -148,12 +137,12 @@ class RoomGeometryHost {
   RoomGeometryHost& operator=(RoomGeometryHost&&) = delete;
   virtual ~RoomGeometryHost() = default;
 
-  // The geometry is whole within its section extent.
+  // A room is loaded with one state per geometry group.
   [[nodiscard]] virtual bool GeometryValid() = 0;
   // Loads the frame's view matrix as the rotation and translation.
   virtual void LoadViewTransform() = 0;
-  virtual void UpdateGroupTransforms() = 0;
-  // Draws the groups and records the primitives the draw wrote.
+  // Draws the groups, each through its view from the frame camera, and
+  // records the primitives the draw wrote.
   virtual void DrawGroups() = 0;
   // Tints the primitives the last DrawGroups wrote.
   virtual void TintDrawnPrimitives(const Render::RoomTint& tint) = 0;

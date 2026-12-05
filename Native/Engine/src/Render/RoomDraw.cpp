@@ -1,7 +1,8 @@
 // Hand-maintained (tools/port/owned.csv).
-// MPD room geometry drawing (BATTLE.PRG 2EA3C.s) over bounded spans. The GTE
-// and the frame's draw list are reached only through RoomTransformer and
-// RoomDrawQueue; RoomDrawLive.cpp binds both to the running frame.
+// Room geometry drawing (BATTLE.PRG 2EA3C.s) from the room's typed group and
+// polygon records and their runtime state. The GTE and the frame's draw list
+// are reached only through RoomTransformer and RoomDrawQueue; RoomDrawLive.cpp
+// binds both to the running frame.
 #include "Render/RoomDraw.hpp"
 
 #include <algorithm>
@@ -19,57 +20,20 @@ namespace Math = VS::Core::Math;
 using TriangleVertices = std::array<RoomVertex, kRoomTriangleCorners>;
 using QuadVertices = std::array<RoomVertex, kRoomQuadCorners>;
 
-constexpr std::size_t kGroupCountBytes = sizeof(std::uint32_t);
-constexpr std::size_t kPolygonCountBytes = 2 * sizeof(std::uint32_t);
 constexpr int kFixedFractionBits = 12;
 constexpr std::int32_t kFixedOneSquared = 1 << (2 * kFixedFractionBits);
 constexpr int kHalfwordBits = 16;
 constexpr std::uint32_t kColorMask = 0xFFFFFF;
 
-// _mpdGeometryHeader group fields (146C.h:31).
-constexpr std::size_t kGroupBoundsOffset = 4;
-constexpr std::size_t kGroupAnglesOffset = 16;
-constexpr std::size_t kGroupPolygonOffset = 28;
-constexpr std::size_t kGroupRotationOffset = 32;
-constexpr std::size_t kGroupTranslationOffset = 52;
-static_assert(kGroupTranslationOffset + kRoomAxes * sizeof(std::int32_t) ==
-              kRoomGroupRecordBytes);
-
-// Triangle and quad record fields (2EA3C.s:104-500). The quad's fourth
-// corner delta and colour follow the triangle-sized prefix.
-constexpr std::size_t kCommandRecordOffset = 15;
-constexpr std::size_t kClutRecordOffset = 26;
-constexpr std::size_t kPageRecordOffset = 30;
-constexpr std::size_t kQuadDeltaRecordOffset = kRoomTriangleRecordBytes;
-using CornerOffsets = std::array<std::size_t, kRoomQuadCorners>;
-constexpr CornerOffsets kColorRecordOffsets{12, 16, 20, 36};
-constexpr CornerOffsets kURecordOffsets{24, 28, 19, 35};
-constexpr CornerOffsets kVRecordOffsets{25, 29, 23, 39};
 constexpr std::size_t kFourthCorner = kRoomQuadCorners - 1;
-
-constexpr std::uint32_t kFullPrecisionFlag = 0x800;
-constexpr std::uint32_t kPackedCoordinateShift = 3;
 constexpr std::uint32_t kCoordinateShiftMask = 31;
-constexpr std::uint32_t kNoBackfaceCullCommand = 1;
-constexpr std::uint32_t kQuadCommandFlag = 8;
-// The command bits a room polygon must carry: a GP0 polygon (0x20), Gouraud
-// (0x10) and textured (0x04), with the high bits clear.
-constexpr std::uint32_t kPolygonCommandMask = 0xF4;
-constexpr std::uint32_t kGouraudTexturedPolygon = 0x34;
-constexpr std::uint32_t kSemiTransparentCommand = 2;
 constexpr std::uint32_t kLowDetailUvMask = 0x7F7F;
 constexpr std::uint32_t kMinimumSubdivisionArea = 512;
 constexpr std::int32_t kProjectedCoordinateBound = 1024;
 constexpr std::uint32_t kSubdivisionMode = 1;
-constexpr int kSubdivisionLevelShift = 13;
-constexpr std::uint32_t kSubdivisionLevelMask = 3;
 constexpr int kSubdivisionDepthShift = 7;
 constexpr std::size_t kRecursiveTriangleChildren = 4;
 
-constexpr std::uint32_t kSkipViewUpdateFlag = 0x100;
-constexpr std::uint32_t kCameraFacingFlag = 0x400;
-constexpr std::uint32_t kHiddenGroupFlags = 0x1100;
-constexpr int kAlternatePassShift = 15;
 constexpr std::uint32_t kFacingMask = 0xFF;
 
 constexpr std::size_t kSkyColorOffset = 8;
@@ -89,11 +53,6 @@ template <typename T>
   T value{};
   std::memcpy(&value, bytes.subspan(offset, sizeof(T)).data(), sizeof(T));
   return value;
-}
-
-template <typename T>
-void Write(std::span<std::byte> bytes, std::size_t offset, const T& value) {
-  std::memcpy(bytes.subspan(offset, sizeof(T)).data(), &value, sizeof(T));
 }
 
 [[nodiscard]] std::uint32_t ReadByte(std::span<const std::byte> bytes,
@@ -131,89 +90,9 @@ void Write(std::span<std::byte> bytes, std::size_t offset, const T& value) {
   return static_cast<std::int32_t>(0U - static_cast<std::uint32_t>(value));
 }
 
-// The stored group count when every group record fits in `geometry`.
-[[nodiscard]] std::optional<std::size_t> GroupCount(
-    std::span<const std::byte> geometry) {
-  if (geometry.size() < kGroupCountBytes) {
-    return std::nullopt;
-  }
-  const std::size_t count = Read<std::uint32_t>(geometry, 0);
-  if (count > kRoomGroupLimit ||
-      (geometry.size() - kGroupCountBytes) / kRoomGroupRecordBytes < count) {
-    return std::nullopt;
-  }
-  return count;
-}
-
-// Group `index`'s record, or nothing when it is past the stored count or
-// the span.
-[[nodiscard]] std::optional<std::size_t> GroupRecordOffset(
-    std::span<const std::byte> geometry, std::size_t index) {
-  if (geometry.size() < kGroupCountBytes ||
-      index >= Read<std::uint32_t>(geometry, 0) || index >= kRoomGroupLimit) {
-    return std::nullopt;
-  }
-  const std::size_t offset = kGroupCountBytes + index * kRoomGroupRecordBytes;
-  if (offset > geometry.size() ||
-      geometry.size() - offset < kRoomGroupRecordBytes) {
-    return std::nullopt;
-  }
-  return offset;
-}
-
-struct PolygonCounts {
-  std::uint32_t triangles = 0;
-  std::uint32_t quads = 0;
-};
-
-// The two counts at the start of `polygons` when every record they claim
-// fits after them.
-[[nodiscard]] std::optional<PolygonCounts> ReadPolygonCounts(
-    std::span<const std::byte> polygons) {
-  if (polygons.size() < kPolygonCountBytes) {
-    return std::nullopt;
-  }
-  const PolygonCounts counts{
-      Read<std::uint32_t>(polygons, 0),
-      Read<std::uint32_t>(polygons, sizeof(std::uint32_t))};
-  const std::uint64_t bytes =
-      std::uint64_t{counts.triangles} * kRoomTriangleRecordBytes +
-      std::uint64_t{counts.quads} * kRoomQuadRecordBytes;
-  if (bytes > polygons.size() - kPolygonCountBytes) {
-    return std::nullopt;
-  }
-  return counts;
-}
-
-[[nodiscard]] RoomView ReadView(std::span<const std::byte> record) {
-  RoomView view;
-  std::size_t offset = kGroupRotationOffset;
-  for (auto& row : view.rotation.m) {
-    for (auto& element : row) {
-      element = Read<std::int16_t>(record, offset);
-      offset += sizeof(std::int16_t);
-    }
-  }
-  constexpr std::size_t kWord = sizeof(std::int32_t);
-  view.translation = {
-      Read<std::int32_t>(record, kGroupTranslationOffset),
-      Read<std::int32_t>(record, kGroupTranslationOffset + kWord),
-      Read<std::int32_t>(record, kGroupTranslationOffset + 2 * kWord)};
-  return view;
-}
-
-void WriteView(std::span<std::byte> record, const RoomView& view) {
-  std::size_t offset = kGroupRotationOffset;
-  for (const auto& row : view.rotation.m) {
-    for (const std::int16_t element : row) {
-      Write(record, offset, element);
-      offset += sizeof(std::int16_t);
-    }
-  }
-  constexpr std::size_t kWord = sizeof(std::int32_t);
-  Write(record, kGroupTranslationOffset, view.translation.x);
-  Write(record, kGroupTranslationOffset + kWord, view.translation.y);
-  Write(record, kGroupTranslationOffset + 2 * kWord, view.translation.z);
+[[nodiscard]] std::int16_t Halfword(std::int32_t value) {
+  return static_cast<std::int16_t>(
+      Math::WrapSigned16(static_cast<std::uint32_t>(value)));
 }
 
 // decomp: BATTLE.PRG func_800985AC / func_80098648
@@ -310,50 +189,59 @@ struct RecordProjection {
   std::int32_t subdivision_depth = 0;
 };
 
-// The quad's fourth corner: the first corner plus a signed byte delta per
-// axis at the packed coordinate scale.
-[[nodiscard]] RoomPosition QuadCorner(std::span<const std::byte> record,
-                                      const RoomPosition& origin,
-                                      std::uint32_t shift) {
-  const std::int32_t scale = 1 << shift;
-  const auto axis = [&](std::size_t index, std::int16_t base) {
-    const auto delta =
-        Read<std::int8_t>(record, kQuadDeltaRecordOffset + index);
-    return Math::WrapSigned16(static_cast<std::uint32_t>(base + delta * scale));
-  };
-  return {axis(0, origin.x), axis(1, origin.y), axis(2, origin.z)};
+// Corner `corner` of `polygon` at the current shift
+// (DecodeRoomPolygonVertices).
+[[nodiscard]] RoomPosition PolygonCorner(const Content::RoomPolygon& polygon,
+                                         std::size_t corner,
+                                         const RoomCoordinateShifts& shifts) {
+  const Content::RoomVector& base = polygon.corners[0];
+  const Content::RoomVector& position = polygon.corners[corner];
+  const bool rescaled = corner != 0 && shifts.authored != shifts.current;
+  std::array<std::int16_t, kRoomAxes> axes{};
+  for (std::size_t axis = 0; axis < kRoomAxes; ++axis) {
+    auto value = static_cast<std::uint32_t>(position[axis]);
+    if (rescaled) {
+      const std::int64_t offset = (std::int64_t{position[axis]} - base[axis]) >>
+                                  (shifts.authored & kCoordinateShiftMask);
+      value = static_cast<std::uint32_t>(base[axis]) +
+              (static_cast<std::uint32_t>(offset)
+               << (shifts.current & kCoordinateShiftMask));
+    }
+    axes[axis] = static_cast<std::int16_t>(Math::WrapSigned16(value));
+  }
+  return {axes[0], axes[1], axes[2]};
 }
 
-[[nodiscard]] std::uint32_t ReadColor(std::span<const std::byte> record,
-                                      std::size_t offset) {
-  return ReadByte(record, offset) | ReadByte(record, offset + 1) << CHAR_BIT |
-         ReadByte(record, offset + 2) << (2 * CHAR_BIT);
+[[nodiscard]] std::uint32_t ColorOf(const Content::RoomColor& color) {
+  return std::uint32_t{color.r} | std::uint32_t{color.g} << CHAR_BIT |
+         std::uint32_t{color.b} << (2 * CHAR_BIT);
+}
+
+[[nodiscard]] std::uint16_t UvOf(const Content::RoomUv& uv) {
+  return static_cast<std::uint16_t>(std::uint32_t{uv.u} | std::uint32_t{uv.v}
+                                                              << CHAR_BIT);
 }
 
 // decomp: BATTLE.PRG func_80097388 (src/BATTLE/BATTLE.PRG/2EA3C.s:97), the
 // per-record decode and projection ahead of the cull tests.
-[[nodiscard]] RecordProjection ProjectRecord(std::span<const std::byte> record,
+[[nodiscard]] RecordProjection ProjectRecord(const Content::RoomPolygon& record,
                                              std::size_t corners,
-                                             std::uint32_t flags,
+                                             const RoomCoordinateShifts& shifts,
                                              RoomTransformer& transformer) {
-  const std::uint32_t shift =
-      (flags & kFullPrecisionFlag) != 0 ? 0 : kPackedCoordinateShift;
-  const RoomTriangleProjection triangle = ProjectAndDecodeRoomPolygon(
-      record.first<kRoomCoordinateBytes>(), shift, transformer);
+  const RoomTriangleProjection triangle =
+      ProjectAndDecodeRoomPolygon(record, shifts, transformer);
   RecordProjection projection;
   projection.winding = triangle.winding;
   for (std::size_t index = 0; index < corners; ++index) {
     RoomVertex vertex;
-    vertex.color = ReadColor(record, kColorRecordOffsets[index]);
-    vertex.uv = static_cast<std::uint16_t>(
-        ReadByte(record, kURecordOffsets[index]) |
-        ReadByte(record, kVRecordOffsets[index]) << CHAR_BIT);
+    vertex.color = ColorOf(record.colors[index]);
+    vertex.uv = UvOf(record.uvs[index]);
     RoomProjectedPoint point;
     if (index < kRoomTriangleCorners) {
       vertex.position = triangle.positions[index];
       point = triangle.points[index];
     } else {
-      vertex.position = QuadCorner(record, triangle.positions[0], shift);
+      vertex.position = PolygonCorner(record, index, shifts);
       point = transformer.Project(vertex.position);
     }
     AddCorner(projection.polygon, vertex, point);
@@ -362,6 +250,26 @@ struct RecordProjection {
     }
   }
   return projection;
+}
+
+// What every polygon of a group draws with: its coordinate shifts, depth
+// bias and subdivision levels, and the pass mode.
+struct GroupDraw {
+  RoomCoordinateShifts shifts;
+  std::int16_t depth_bias = 0;
+  int subdivision = 0;
+  std::int32_t mode = 0;
+};
+
+[[nodiscard]] GroupDraw GroupDrawOf(const Content::RoomGeometryGroup& group,
+                                    const RoomGroupState& state,
+                                    std::int32_t mode) {
+  return {.shifts = {RoomCoordinateShift(group.flags.full_precision),
+                     RoomCoordinateShift(state.flags.full_precision)},
+          .depth_bias = state.depth_bias,
+          .subdivision = std::min<int>(state.flags.subdivision,
+                                       kRoomMaximumSubdivisionLevels),
+          .mode = mode};
 }
 
 // Adds `part` to `total`; false once a part stopped on a full queue.
@@ -377,9 +285,8 @@ class RoomPolygonEmitter {
                      RoomDrawQueue& queue)
       : clip_(clip), transformer_(transformer), queue_(queue) {}
 
-  RoomPolygonResult Queue(std::span<const std::byte> record,
-                          std::size_t corners, std::uint32_t flags,
-                          std::int32_t mode);
+  RoomPolygonResult Queue(const Content::RoomPolygon& record,
+                          std::size_t corners, const GroupDraw& group);
   RoomPolygonResult SubdivideTriangle(const TriangleVertices& vertices,
                                       int levels,
                                       const RoomPolygonMaterial& material);
@@ -399,30 +306,21 @@ class RoomPolygonEmitter {
 
 // The polygon write and link shared by whole and subdivided polygons
 // (2EA3C.s:395-470): Gouraud-textured, the half-resolution page past the
-// level-of-detail depth. The original packed a GT3 or GT4 packet whose
-// command was the record's with bit 0 (its no-cull flag) cleared; the same
-// fields now form the typed polygon. A command that would not have formed a
-// Gouraud-textured packet of this many corners is invalid geometry.
+// level-of-detail depth. The original packed a GT3 or GT4 packet from the
+// record's fields; the same fields now form the typed polygon.
 RoomPolygonResult RoomPolygonEmitter::Write(const ProjectedPolygon& polygon,
                                             const RoomPolygonMaterial& material,
                                             bool low_detail) {
-  const bool quad_command = (material.command & kQuadCommandFlag) != 0;
-  if ((material.command & kPolygonCommandMask) != kGouraudTexturedPolygon ||
-      quad_command != (polygon.corners == kRoomQuadCorners)) {
-    return {RoomDrawStatus::kInvalidGeometry, 0};
-  }
-  auto page = static_cast<std::uint16_t>(material.page);
+  auto page = material.page;
   if (low_detail) {
     page = static_cast<std::uint16_t>(page - 1U);
   }
-  DrawPolygon draw{
-      .material = {.gouraud = true,
-                   .textured = true,
-                   .semi_transparent =
-                       (material.command & kSemiTransparentCommand) != 0,
-                   .page = {page},
-                   .palette = {static_cast<std::uint16_t>(material.clut)}},
-      .corner_count = static_cast<std::uint8_t>(polygon.corners)};
+  DrawPolygon draw{.material = {.gouraud = true,
+                                .textured = true,
+                                .semi_transparent = material.semi_transparent,
+                                .page = {page},
+                                .palette = {material.clut}},
+                   .corner_count = static_cast<std::uint8_t>(polygon.corners)};
   for (std::size_t index = 0; index < polygon.corners; ++index) {
     const RoomVertex& vertex = polygon.vertices[index];
     const std::uint32_t uv =
@@ -433,8 +331,8 @@ RoomPolygonResult RoomPolygonEmitter::Write(const ProjectedPolygon& polygon,
     corner.u = static_cast<std::uint8_t>(uv);
     corner.v = static_cast<std::uint8_t>(uv >> CHAR_BIT);
   }
-  switch (LinkRoomPolygonByDepth(draw, polygon.depth, material.flags, clip_,
-                                 queue_)) {
+  switch (LinkRoomPolygonByDepth(draw, polygon.depth, material.depth_bias,
+                                 clip_, queue_)) {
     case RoomLinkStatus::kLinked:
       return {RoomDrawStatus::kDrawn, 1};
     case RoomLinkStatus::kBufferFull:
@@ -458,11 +356,7 @@ RoomPolygonResult RoomPolygonEmitter::EmitLeaf(
       polygon.depth < clip_.near_depth) {
     return {};
   }
-  RoomPolygonMaterial leaf = material;
-  if (vertices.size() == kRoomTriangleCorners) {
-    leaf.command &= ~kQuadCommandFlag;
-  }
-  return Write(polygon, leaf, false);
+  return Write(polygon, material, false);
 }
 
 // decomp: BATTLE.PRG func_80097AEC (src/BATTLE/BATTLE.PRG/2EA3C.s:585).
@@ -537,19 +431,17 @@ RoomPolygonResult RoomPolygonEmitter::SubdivideQuad(
 // decomp: BATTLE.PRG func_80097388 (src/BATTLE/BATTLE.PRG/2EA3C.s:97), one
 // record: screen and near culling, backface culling unless command bit 0 is
 // set, then either subdivision or a single packet.
-RoomPolygonResult RoomPolygonEmitter::Queue(std::span<const std::byte> record,
+RoomPolygonResult RoomPolygonEmitter::Queue(const Content::RoomPolygon& record,
                                             std::size_t corners,
-                                            std::uint32_t flags,
-                                            std::int32_t mode) {
+                                            const GroupDraw& group) {
   const RecordProjection projection =
-      ProjectRecord(record, corners, flags, transformer_);
+      ProjectRecord(record, corners, group.shifts, transformer_);
   const ProjectedPolygon& polygon = projection.polygon;
   if (!IsRoomPolygonOnScreen(polygon.bounds, clip_.screen) ||
       polygon.depth < clip_.near_depth) {
     return {};
   }
-  const std::uint32_t command = ReadByte(record, kCommandRecordOffset);
-  const bool culls_backfaces = (command & kNoBackfaceCullCommand) == 0;
+  const bool culls_backfaces = !record.double_sided;
   const bool is_quad = corners == kRoomQuadCorners;
   // The quad's second triangle: corners 1, 4 and 3.
   const auto far_winding = [&polygon] {
@@ -561,14 +453,12 @@ RoomPolygonResult RoomPolygonEmitter::Queue(std::span<const std::byte> record,
       (!is_quad || far_winding() <= 0)) {
     return {};
   }
-  const RoomPolygonMaterial material{
-      flags, command, Read<std::uint16_t>(record, kClutRecordOffset),
-      Read<std::uint16_t>(record, kPageRecordOffset)};
-  const int levels = static_cast<int>((flags >> kSubdivisionLevelShift) &
-                                      kSubdivisionLevelMask) -
-                     static_cast<int>(static_cast<std::uint32_t>(
-                                          projection.subdivision_depth) >>
-                                      kSubdivisionDepthShift);
+  const RoomPolygonMaterial material{group.depth_bias, record.semi_transparent,
+                                     record.clut, record.texture_page};
+  const int levels =
+      group.subdivision - static_cast<int>(static_cast<std::uint32_t>(
+                                               projection.subdivision_depth) >>
+                                           kSubdivisionDepthShift);
   std::int32_t area = projection.winding;
   if (!is_quad && area < 0) {
     area = Negate(area);
@@ -576,7 +466,7 @@ RoomPolygonResult RoomPolygonEmitter::Queue(std::span<const std::byte> record,
   if (is_quad && projection.winding < 0 && culls_backfaces) {
     area = far_winding();
   }
-  if ((static_cast<std::uint32_t>(mode) & kSubdivisionMode) != 0 &&
+  if ((static_cast<std::uint32_t>(group.mode) & kSubdivisionMode) != 0 &&
       static_cast<std::uint32_t>(area) >= kMinimumSubdivisionArea &&
       levels > 0) {
     if (is_quad) {
@@ -586,22 +476,24 @@ RoomPolygonResult RoomPolygonEmitter::Queue(std::span<const std::byte> record,
                                     polygon.vertices[2]};
     return SubdivideTriangle(triangle, levels, material);
   }
-  const auto depth = ResolveRoomPolygonDepth(polygon.depth, flags, clip_);
+  const auto depth =
+      ResolveRoomPolygonDepth(polygon.depth, group.depth_bias, clip_);
   if (!depth) {
     return {};
   }
   return Write(polygon, material, *depth >= clip_.lod_depth);
 }
 
-// Hidden (0x1100), the alternate pass while `mode` bit 0 is set, or facing
+// Hidden or disabled, third-person only while `mode` bit 0 is set, or facing
 // away from the first-person view.
-[[nodiscard]] bool IsGroupSkipped(std::uint32_t flags,
+[[nodiscard]] bool IsGroupSkipped(const RoomGroupState& state,
                                   const RoomDrawPass& pass) {
   const auto mode = static_cast<std::uint32_t>(pass.mode);
-  return (flags & kHiddenGroupFlags) != 0 ||
-         (((flags >> kAlternatePassShift) & 1U) & mode) != 0 ||
+  return state.flags.hidden || state.flags.disabled ||
+         (state.flags.third_person_only && (mode & 1U) != 0) ||
          ((pass.view_facing >> kHalfwordBits) == 0 &&
-          (~flags & (pass.view_facing & kFacingMask)) != 0);
+          (~std::uint32_t{state.facing_mask} &
+           (pass.view_facing & kFacingMask)) != 0);
 }
 
 [[nodiscard]] bool SkyFacesValid(std::span<const std::byte> faces) {
@@ -655,82 +547,12 @@ RoomPolygonResult RoomPolygonEmitter::Queue(std::span<const std::byte> record,
 }
 }  // namespace
 
-bool ValidateRoomGeometry(std::span<const std::byte> geometry) {
-  const auto count = GroupCount(geometry);
-  if (!count) {
-    return false;
-  }
-  const std::size_t header_end =
-      kGroupCountBytes + *count * kRoomGroupRecordBytes;
-  for (std::size_t index = 0; index < *count; ++index) {
-    const std::size_t offset = Read<std::uint32_t>(
-        geometry,
-        kGroupCountBytes + index * kRoomGroupRecordBytes + kGroupPolygonOffset);
-    if (offset < header_end || offset > geometry.size() ||
-        !ReadPolygonCounts(geometry.subspan(offset))) {
-      return false;
-    }
-  }
-  return true;
-}
-
-std::optional<RoomGroup> ReadRoomGroup(std::span<const std::byte> geometry,
-                                       std::size_t index) {
-  const auto offset = GroupRecordOffset(geometry, index);
-  if (!offset) {
-    return std::nullopt;
-  }
-  const auto record = geometry.subspan(*offset, kRoomGroupRecordBytes);
-  RoomGroup group;
-  group.flags = Read<std::uint32_t>(record, 0);
-  std::size_t bound_offset = kGroupBoundsOffset;
-  for (auto& axis : group.bounds) {
-    for (auto& bound : axis) {
-      bound = Read<std::int16_t>(record, bound_offset);
-      bound_offset += sizeof(std::int16_t);
-    }
-  }
-  constexpr std::size_t kWord = sizeof(std::int32_t);
-  group.angles = {Read<std::int32_t>(record, kGroupAnglesOffset),
-                  Read<std::int32_t>(record, kGroupAnglesOffset + kWord),
-                  Read<std::int32_t>(record, kGroupAnglesOffset + 2 * kWord)};
-  group.polygon_offset = Read<std::uint32_t>(record, kGroupPolygonOffset);
-  group.view = ReadView(record);
-  return group;
-}
-
-bool WriteRoomGroup(std::span<std::byte> geometry, std::size_t index,
-                    const RoomGroup& group) {
-  const auto offset = GroupRecordOffset(geometry, index);
-  if (!offset) {
-    return false;
-  }
-  const auto record = geometry.subspan(*offset, kRoomGroupRecordBytes);
-  Write(record, 0, group.flags);
-  std::size_t bound_offset = kGroupBoundsOffset;
-  for (const auto& axis : group.bounds) {
-    for (const std::int16_t bound : axis) {
-      Write(record, bound_offset, bound);
-      bound_offset += sizeof(std::int16_t);
-    }
-  }
-  constexpr std::size_t kWord = sizeof(std::int32_t);
-  Write(record, kGroupAnglesOffset, group.angles.x);
-  Write(record, kGroupAnglesOffset + kWord, group.angles.y);
-  Write(record, kGroupAnglesOffset + 2 * kWord, group.angles.z);
-  Write(record, kGroupPolygonOffset, group.polygon_offset);
-  WriteView(record, group.view);
-  return true;
-}
-
-bool WriteRoomGroupView(std::span<std::byte> geometry, std::size_t index,
-                        const RoomView& view) {
-  const auto offset = GroupRecordOffset(geometry, index);
-  if (!offset) {
-    return false;
-  }
-  WriteView(geometry.subspan(*offset, kRoomGroupRecordBytes), view);
-  return true;
+RoomGroupState InitialRoomGroupState(const Content::RoomGeometryGroup& group) {
+  return {.facing_mask = group.facing_mask,
+          .flags = group.flags,
+          .depth_bias = Halfword(group.depth_bias),
+          .position = group.origin,
+          .angles = group.angles};
 }
 
 // decomp: BATTLE.PRG func_800985AC (src/BATTLE/BATTLE.PRG/2EA3C.s:1324).
@@ -748,56 +570,24 @@ RoomView BuildScaleCompensatedRoomView(const RoomCamera& camera,
 }
 
 // decomp: BATTLE.PRG func_800983F8 (src/BATTLE/BATTLE.PRG/2EA3C.s:1210).
-bool UpdateRoomGroupTransforms(std::span<std::byte> geometry,
-                               const RoomCamera& camera) {
-  const auto count = GroupCount(geometry);
-  if (!count) {
-    return false;
+RoomView RoomGroupView(const RoomGroupState& state, const RoomCamera& camera) {
+  const RoomPosition origin{Halfword(state.position[0]),
+                            Halfword(state.position[1]),
+                            Halfword(state.position[2])};
+  RoomView view = BuildRoomGeometryViewMatrix(
+      camera, origin, {state.angles[0], state.angles[1], state.angles[2]});
+  if (state.flags.camera_facing) {
+    view.rotation = CameraFacingRotation(camera);
   }
-  for (std::size_t index = 0; index < *count; ++index) {
-    const auto group = ReadRoomGroup(geometry, index);
-    if (!group) {
-      return false;
-    }
-    if ((group->flags & kSkipViewUpdateFlag) != 0) {
-      continue;
-    }
-    const RoomPosition origin{group->bounds[0][0], group->bounds[1][0],
-                              group->bounds[2][0]};
-    RoomView view = BuildRoomGeometryViewMatrix(camera, origin, group->angles);
-    if ((group->flags & kCameraFacingFlag) != 0) {
-      view.rotation = CameraFacingRotation(camera);
-    }
-    WriteRoomGroupView(geometry, index, view);
-  }
-  return true;
+  return view;
 }
 
 // decomp: BATTLE.PRG func_8009797C (src/BATTLE/BATTLE.PRG/2EA3C.s:490).
 std::array<RoomPosition, kRoomTriangleCorners> DecodeRoomPolygonVertices(
-    std::span<const std::byte, kRoomCoordinateBytes> coordinates,
-    std::uint32_t coordinate_shift) {
-  const std::span<const std::byte> bytes = coordinates;
-  const std::uint32_t shift = coordinate_shift & kCoordinateShiftMask;
-  const RoomPosition base = ReadPosition(bytes, 0);
-  const std::array<std::int16_t, kRoomAxes> origin{base.x, base.y, base.z};
-  constexpr std::size_t kDeltaOffset = kRoomAxes * sizeof(std::int16_t);
+    const Content::RoomPolygon& polygon, const RoomCoordinateShifts& shifts) {
   std::array<RoomPosition, kRoomTriangleCorners> positions{};
-  for (std::size_t vertex = 0; vertex < kRoomTriangleCorners; ++vertex) {
-    std::array<std::int16_t, kRoomAxes> axes{};
-    for (std::size_t axis = 0; axis < kRoomAxes; ++axis) {
-      const std::int8_t delta =
-          vertex == 0
-              ? std::int8_t{0}
-              : Read<std::int8_t>(
-                    bytes, kDeltaOffset + (vertex - 1) * kRoomAxes + axis);
-      const std::uint32_t shifted =
-          static_cast<std::uint32_t>(static_cast<std::int32_t>(delta)) << shift;
-      axes[axis] = Math::WrapSigned16(
-          static_cast<std::uint32_t>(static_cast<std::int32_t>(origin[axis])) +
-          shifted);
-    }
-    positions[vertex] = {axes[0], axes[1], axes[2]};
+  for (std::size_t corner = 0; corner < kRoomTriangleCorners; ++corner) {
+    positions[corner] = PolygonCorner(polygon, corner, shifts);
   }
   return positions;
 }
@@ -817,11 +607,10 @@ std::int32_t RoomPolygonWinding(
 
 // decomp: BATTLE.PRG func_80097A10 (src/BATTLE/BATTLE.PRG/2EA3C.s:530).
 RoomTriangleProjection ProjectAndDecodeRoomPolygon(
-    std::span<const std::byte, kRoomCoordinateBytes> coordinates,
-    std::uint32_t coordinate_shift, RoomTransformer& transformer) {
+    const Content::RoomPolygon& polygon, const RoomCoordinateShifts& shifts,
+    RoomTransformer& transformer) {
   RoomTriangleProjection projection;
-  projection.positions =
-      DecodeRoomPolygonVertices(coordinates, coordinate_shift);
+  projection.positions = DecodeRoomPolygonVertices(polygon, shifts);
   std::array<std::int32_t, kRoomTriangleCorners> screens{};
   for (std::size_t corner = 0; corner < kRoomTriangleCorners; ++corner) {
     projection.points[corner] =
@@ -867,13 +656,12 @@ bool IsRoomPolygonOnScreen(const RoomScreenBounds& projected,
 }
 
 std::optional<std::uint32_t> ResolveRoomPolygonDepth(
-    std::int32_t projected_depth, std::uint32_t flags,
+    std::int32_t projected_depth, std::int16_t depth_bias,
     const RoomClipState& clip) {
   if (projected_depth < clip.near_depth) {
     return std::nullopt;
   }
-  const std::int64_t biased = std::int64_t{projected_depth} +
-                              Math::WrapSigned16(flags >> kHalfwordBits);
+  const std::int64_t biased = std::int64_t{projected_depth} + depth_bias;
   if (biased < 0 || biased < clip.near_depth || biased >= clip.far_depth ||
       biased >= kRoomLastOrderingSlot) {
     return std::nullopt;
@@ -884,13 +672,13 @@ std::optional<std::uint32_t> ResolveRoomPolygonDepth(
 // decomp: BATTLE.PRG func_800980F8 (src/BATTLE/BATTLE.PRG/2EA3C.s:996).
 RoomLinkStatus LinkRoomPolygonByDepth(const DrawPolygon& polygon,
                                       std::int32_t projected_depth,
-                                      std::uint32_t flags,
+                                      std::int16_t depth_bias,
                                       const RoomClipState& clip,
                                       RoomDrawQueue& queue) {
   if (!polygon.HasValidCornerCount()) {
     return RoomLinkStatus::kInvalidPolygon;
   }
-  const auto depth = ResolveRoomPolygonDepth(projected_depth, flags, clip);
+  const auto depth = ResolveRoomPolygonDepth(projected_depth, depth_bias, clip);
   if (!depth) {
     return RoomLinkStatus::kRejected;
   }
@@ -929,62 +717,61 @@ RoomPolygonResult SubdivideRoomQuad(
 }
 
 // decomp: BATTLE.PRG func_80097388 (src/BATTLE/BATTLE.PRG/2EA3C.s:97).
-RoomPolygonResult DrawRoomGeometryPolygons(std::span<const std::byte> polygons,
-                                           std::uint32_t flags,
-                                           std::int32_t mode,
-                                           const RoomClipState& clip,
-                                           RoomTransformer& transformer,
-                                           RoomDrawQueue& queue) {
-  const auto counts = ReadPolygonCounts(polygons);
-  if (!counts) {
-    return {RoomDrawStatus::kInvalidGeometry, 0};
-  }
+RoomPolygonResult DrawRoomGeometryPolygons(
+    const Content::RoomGeometryGroup& group, const RoomGroupState& state,
+    std::int32_t mode, const RoomClipState& clip, RoomTransformer& transformer,
+    RoomDrawQueue& queue) {
+  const GroupDraw draw = GroupDrawOf(group, state, mode);
   RoomPolygonEmitter emitter(clip, transformer, queue);
   RoomPolygonResult total;
-  std::size_t offset = kPolygonCountBytes;
-  for (std::uint32_t face = 0; face < counts->triangles; ++face) {
-    if (!Accumulate(total, emitter.Queue(polygons.subspan(
-                                             offset, kRoomTriangleRecordBytes),
-                                         kRoomTriangleCorners, flags, mode))) {
+  for (const Content::RoomPolygon& triangle : group.triangles) {
+    if (!Accumulate(total,
+                    emitter.Queue(triangle, kRoomTriangleCorners, draw))) {
       return total;
     }
-    offset += kRoomTriangleRecordBytes;
   }
-  for (std::uint32_t face = 0; face < counts->quads; ++face) {
-    if (!Accumulate(
-            total, emitter.Queue(polygons.subspan(offset, kRoomQuadRecordBytes),
-                                 kRoomQuadCorners, flags, mode))) {
+  for (const Content::RoomPolygon& quad : group.quads) {
+    if (!Accumulate(total, emitter.Queue(quad, kRoomQuadCorners, draw))) {
       return total;
     }
-    offset += kRoomQuadRecordBytes;
   }
   return total;
 }
 
+RoomDrawStatus DrawRoomGroup(const Content::RoomGeometryGroup& group,
+                             const RoomGroupState& state, const RoomView& view,
+                             const RoomDrawPass& pass,
+                             const RoomClipState& clip,
+                             RoomTransformer& transformer,
+                             RoomDrawQueue& queue) {
+  if (IsGroupSkipped(state, pass)) {
+    return RoomDrawStatus::kDrawn;
+  }
+  transformer.LoadView(view);
+  return DrawRoomGeometryPolygons(group, state, pass.mode, clip, transformer,
+                                  queue)
+      .status;
+}
+
 // decomp: BATTLE.PRG func_8009723C (src/BATTLE/BATTLE.PRG/2EA3C.s:7).
-RoomDrawStatus DrawRoomGeometry(std::span<const std::byte> geometry,
-                                const RoomDrawPass& pass,
-                                const RoomClipState& clip,
-                                RoomTransformer& transformer,
-                                RoomDrawQueue& queue) {
-  if (!ValidateRoomGeometry(geometry)) {
+RoomDrawStatus DrawRoomGeometry(
+    std::span<const Content::RoomGeometryGroup> groups,
+    std::span<const RoomGroupState> states, const RoomCamera& camera,
+    const RoomDrawPass& pass, const RoomClipState& clip,
+    RoomTransformer& transformer, RoomDrawQueue& queue) {
+  if (groups.size() != states.size()) {
     return RoomDrawStatus::kInvalidGeometry;
   }
-  const std::size_t count = Read<std::uint32_t>(geometry, 0);
-  for (std::size_t index = 0; index < count; ++index) {
-    const auto group = ReadRoomGroup(geometry, index);
-    if (!group) {
-      return RoomDrawStatus::kInvalidGeometry;
-    }
-    if (IsGroupSkipped(group->flags, pass)) {
+  for (std::size_t index = 0; index < groups.size(); ++index) {
+    const RoomGroupState& state = states[index];
+    if (IsGroupSkipped(state, pass)) {
       continue;
     }
-    transformer.LoadView(group->view);
-    const RoomPolygonResult result = DrawRoomGeometryPolygons(
-        geometry.subspan(group->polygon_offset), group->flags, pass.mode, clip,
-        transformer, queue);
-    if (result.status != RoomDrawStatus::kDrawn) {
-      return result.status;
+    const RoomDrawStatus status =
+        DrawRoomGroup(groups[index], state, RoomGroupView(state, camera), pass,
+                      clip, transformer, queue);
+    if (status != RoomDrawStatus::kDrawn) {
+      return status;
     }
   }
   return RoomDrawStatus::kDrawn;

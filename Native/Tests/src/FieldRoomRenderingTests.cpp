@@ -1,7 +1,6 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
-#include <cstring>
 #include <format>
 #include <span>
 #include <string>
@@ -10,47 +9,21 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include "Content/RoomGeometry.hpp"
 #include "Content/RoomNavigation.hpp"
-#include "Field/RoomEffectsCore.hpp"
 #include "Field/RoomRendering.hpp"
 #include "Field/RoomState.hpp"
 #include "Render/RoomDraw.hpp"
 
 namespace {
 namespace fx = VS::Field;
-namespace re = VS::Field::room_effects;
 using Calls = std::vector<std::string>;
-using Bytes = std::vector<std::byte>;
+using Groups = std::vector<VS::Render::RoomGroupState>;
 
-template <typename T>
-void Put(Bytes& bytes, std::size_t at, T value) {
-  std::memcpy(bytes.data() + at, &value, sizeof value);
-}
-
-template <typename T>
-T Get(const Bytes& bytes, std::size_t at) {
-  T value{};
-  std::memcpy(&value, bytes.data() + at, sizeof value);
-  return value;
-}
-
-std::size_t GroupAt(std::size_t group) {
-  return re::kGeometryCountBytes + (group * re::kGroupRecordBytes);
-}
-
-Bytes Geometry(std::int32_t count, std::size_t whole_groups,
-               std::size_t extra = 0) {
-  Bytes bytes(GroupAt(whole_groups) + extra);
-  Put(bytes, 0, count);
-  return bytes;
-}
-
-void SetFlags(Bytes& geometry, std::size_t group, std::uint32_t flags) {
-  Put(geometry, GroupAt(group), flags);
-}
-
-std::uint32_t Flags(const Bytes& geometry, std::size_t group) {
-  return Get<std::uint32_t>(geometry, GroupAt(group));
+std::vector<bool> Disabled(const Groups& groups) {
+  std::vector<bool> disabled;
+  for (const auto& group : groups) disabled.push_back(group.flags.disabled);
+  return disabled;
 }
 
 VS::Content::RoomViewOcclusion View(std::int32_t x, std::int32_t z,
@@ -84,7 +57,6 @@ class FakeGeometryHost final : public fx::RoomGeometryHost {
  public:
   bool GeometryValid() override { return valid; }
   void LoadViewTransform() override { calls.emplace_back("View"); }
-  void UpdateGroupTransforms() override { calls.emplace_back("Groups"); }
   void DrawGroups() override { calls.emplace_back("Draw"); }
   void TintDrawnPrimitives(const VS::Render::RoomTint& tint) override {
     calls.push_back(std::format("Tint {} {} {} {}", tint.red, tint.green,
@@ -210,47 +182,20 @@ TEST_CASE("Room palettes upload three rows and hand the fourth on",
   CHECK(host.gimmick.size() == fx::kRoomPaletteRowColors);
 }
 
-TEST_CASE("Room texture ids are offset per group and wrap at 16 bits",
+TEST_CASE("Clearing the occlusion re-enables groups and keeps other flags",
           "[field-room-rendering]") {
-  constexpr std::size_t kBlock =
-      re::kGeometryCountBytes + (2 * re::kGroupRecordBytes);
-  constexpr std::size_t kFirst = kBlock + re::kPolygonBlockCountsBytes;
-  constexpr std::size_t kQuad = kFirst + VS::Render::kRoomTriangleRecordBytes;
-  Bytes geometry = Geometry(2, 2,
-                            re::kPolygonBlockCountsBytes +
-                                VS::Render::kRoomTriangleRecordBytes +
-                                VS::Render::kRoomQuadRecordBytes);
-  const std::size_t block_word =
-      re::kGroupPolygonBlockWord * re::kGroupWordBytes;
-  Put(geometry, GroupAt(0) + block_word, static_cast<std::int32_t>(kBlock + 3));
-  Put(geometry, GroupAt(1) + block_word, std::int32_t{0x7FFFFFF0});
-  Put(geometry, kBlock, std::int32_t{1});
-  Put(geometry, kBlock + 4, std::int32_t{1});
-  Put(geometry, kFirst + fx::kRoomPolygonTextureIdOffset,
-      std::uint16_t{0xFFFF});
-  Put(geometry, kQuad + fx::kRoomPolygonTextureIdOffset, std::uint16_t{7});
-
-  CHECK(fx::OffsetRoomTextureIds(geometry, fx::kRoomTextureIdOffset) == 1);
-  CHECK(Get<std::uint16_t>(geometry,
-                           kFirst + fx::kRoomPolygonTextureIdOffset) == 10);
-  CHECK(Get<std::uint16_t>(geometry, kQuad + fx::kRoomPolygonTextureIdOffset) ==
-        18);
-  CHECK(fx::OffsetRoomTextureIds({}, 1) == 0);
-}
-
-TEST_CASE("Clearing the occlusion re-enables only whole groups",
-          "[field-room-rendering]") {
-  Bytes geometry = Geometry(3, 2);
-  SetFlags(geometry, 0, re::kGroupDisabledFlag | re::kGroupHiddenFlag);
-  SetFlags(geometry, 1, re::kGroupDisabledFlag);
-  fx::ClearGeometryOcclusion(geometry);
-  CHECK(Flags(geometry, 0) == re::kGroupHiddenFlag);
-  CHECK(Flags(geometry, 1) == 0);
-
-  Bytes negative = Geometry(-1, 1);
-  SetFlags(negative, 0, re::kGroupDisabledFlag);
-  fx::ClearGeometryOcclusion(negative);
-  CHECK(Flags(negative, 0) == re::kGroupDisabledFlag);
+  Groups groups(2);
+  groups[0].flags.hidden = true;
+  groups[0].flags.disabled = true;
+  groups[0].flags.subdivision = 2;
+  groups[1].flags.disabled = true;
+  fx::ClearGeometryOcclusion(groups);
+  VS::Content::RoomGroupFlags kept;
+  kept.hidden = true;
+  kept.subdivision = 2;
+  CHECK(groups[0].flags == kept);
+  CHECK(groups[1].flags == VS::Content::RoomGroupFlags{});
+  fx::ClearGeometryOcclusion({});
 }
 
 TEST_CASE("The camera's view direction and facing eighths",
@@ -272,17 +217,28 @@ TEST_CASE("The first matching view trigger disables its groups",
                                  .camera_yaw = 0x800};
   const std::vector views{View(3, 5, 1, true, {2}), View(3, 5, 0, true, {0, 2}),
                           View(3, 5, 0, true, {1})};
-  Bytes geometry = Geometry(3, 3);
-  SetFlags(geometry, 1, re::kGroupDisabledFlag);
+  Groups groups(3);
+  groups[1].flags.disabled = true;
 
-  CHECK(fx::ApplyCameraGeometryOcclusion(geometry, views, query));
-  CHECK(Flags(geometry, 0) == re::kGroupDisabledFlag);
-  CHECK(Flags(geometry, 1) == 0);
-  CHECK(Flags(geometry, 2) == re::kGroupDisabledFlag);
+  CHECK(fx::ApplyCameraGeometryOcclusion(groups, views, query));
+  CHECK(Disabled(groups) == std::vector<bool>{true, false, true});
 
-  SetFlags(geometry, 1, re::kGroupDisabledFlag);
-  CHECK_FALSE(fx::ApplyCameraGeometryOcclusion(geometry, {}, query));
-  CHECK(Flags(geometry, 1) == re::kGroupDisabledFlag);
+  groups[1].flags.disabled = true;
+  CHECK_FALSE(fx::ApplyCameraGeometryOcclusion(groups, {}, query));
+  CHECK(Disabled(groups) == std::vector<bool>{true, true, true});
+}
+
+TEST_CASE("View occlusion skips groups the room does not have",
+          "[field-room-rendering]") {
+  const fx::OcclusionQuery query{.tile_x = 3,
+                                 .tile_z = 5,
+                                 .floor_layer = 1,
+                                 .distance_mode = 1,
+                                 .camera_yaw = 0x800};
+  const std::array views{View(3, 5, 0, true, {1, 5})};
+  Groups groups(2);
+  CHECK(fx::ApplyCameraGeometryOcclusion(groups, views, query));
+  CHECK(Disabled(groups) == std::vector<bool>{false, true});
 }
 
 TEST_CASE("View occlusion matches tile, layer, distance and camera eighth",
@@ -297,11 +253,11 @@ TEST_CASE("View occlusion matches tile, layer, distance and camera eighth",
   SECTION("another layer") { view.layer = 0; }
   SECTION("the near camera") { view.far_camera = false; }
   SECTION("another eighth") { view.facing = 7; }
-  Bytes geometry = Geometry(1, 1);
-  SetFlags(geometry, 0, re::kGroupDisabledFlag);
+  Groups groups(1);
+  groups[0].flags.disabled = true;
   const std::array views{view};
-  CHECK_FALSE(fx::ApplyCameraGeometryOcclusion(geometry, views, query));
-  CHECK(Flags(geometry, 0) == 0);
+  CHECK_FALSE(fx::ApplyCameraGeometryOcclusion(groups, views, query));
+  CHECK(Disabled(groups) == std::vector<bool>{false});
 }
 
 TEST_CASE("Room geometry draws then tints when the tint is on",
@@ -314,12 +270,12 @@ TEST_CASE("Room geometry draws then tints when the tint is on",
 
   FakeGeometryHost plain;
   CHECK(fx::DrawRoomGeometry(tint, plain));
-  CHECK(plain.calls == Calls{"View", "Groups", "Draw"});
+  CHECK(plain.calls == Calls{"View", "Draw"});
 
   fx::SetRoomTint(tint, {.red = 4, .green = 5, .blue = 6}, 0x800);
   FakeGeometryHost tinted;
   CHECK(fx::DrawRoomGeometry(tint, tinted));
-  CHECK(tinted.calls == Calls{"View", "Groups", "Draw", "Tint 4 5 6 2048"});
+  CHECK(tinted.calls == Calls{"View", "Draw", "Tint 4 5 6 2048"});
 }
 
 TEST_CASE("The minimap slides in by one and out by two",

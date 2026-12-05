@@ -28,7 +28,9 @@
 // RoomPolygonRef). Citations name the native readers: RD is
 // Engine/src/Render/RoomDraw.cpp, RE Game/src/Field/RoomEffects.cpp, RR
 // Game/src/Field/RoomRendering.cpp, CAM Game/src/Field/Camera.cpp and PS
-// Engine/src/Render/PageSpace.cpp.
+// Engine/src/Render/PageSpace.cpp. The game draws these records directly
+// (DrawRoomGroup RD) and keeps what it changes per group in
+// Render::RoomGroupState.
 //
 // The authored form is a glTF 2.0 model, geometry.gltf with its buffer
 // geometry.bin, written like the character models (ShpModelFiles.hpp): raw
@@ -55,11 +57,11 @@ inline constexpr std::uint32_t kRoomGeometryGltfSchemaVersion = 1;
 
 inline constexpr std::size_t kRoomTriangleCornerCount = 3;
 inline constexpr std::size_t kRoomQuadCornerCount = 4;
-// The groups the game draws at most (RD kRoomGroupLimit).
+// The groups an MPD geometry section holds at most (EncodeRoomGeometry).
 inline constexpr std::size_t kRoomGeometryGroupLimit = 4096;
 
 // The palette rows the room uploads to VRAM, 224 to 226 (UploadRoomPalettes
-// RR:323-341); row 227 is the gimmick palette, which never reaches VRAM.
+// RR); row 227 is the gimmick palette, which never reaches VRAM.
 inline constexpr std::uint32_t kRoomPaletteFirstRow = 224;
 inline constexpr std::uint32_t kRoomPaletteRows = 3;
 // Room palettes start at VRAM column 768 (CopyPaletteRows RoomLoading.cpp).
@@ -90,21 +92,23 @@ struct RoomColor {
 // (texture page word bits 5-6, PS:500-519).
 enum class RoomBlend : std::uint8_t { kAverage, kAdd, kSubtract, kAddQuarter };
 
-// One triangle or quad (polygon record, RD:39-50). A triangle uses the first
+// One triangle or quad (one polygon record). A triangle uses the first
 // three corners, UVs and colours; its fourth ones stay zero.
 struct RoomPolygon {
   // Corner positions relative to the group origin, raw units.
   std::array<RoomVector, kRoomQuadCornerCount> corners{};
   std::array<RoomUv, kRoomQuadCornerCount> uvs{};
   std::array<RoomColor, kRoomQuadCornerCount> colors{};
-  // Command bit 0: never backface-culled (RD:552-561).
+  // Command bit 0: never backface-culled (RoomPolygonEmitter::Queue RD).
   bool double_sided = false;
-  // Command bit 1: blended by the texture page's blend (RD:406-433).
+  // Command bit 1: blended by the texture page's blend (RoomPolygonEmitter
+  // RD).
   bool semi_transparent = false;
   // The GPU texture page word in zone TIM coordinates (DrawPolygon.hpp
   // :12-21): page column in bits 0-3 (x = 64 x column), the blend in bits 5-6;
   // 4-bit texels at y 0 (bits 4 and 7-15 are zero). The loader relocates it
-  // by +11 (OffsetRoomTextureIds RR:344-353).
+  // by +11, kRoomTexturePageOffset (SetCurrentRoomDefinition,
+  // Game/src/Field/LoadedRoom.cpp).
   std::uint16_t texture_page = 0;
   // The GPU palette word: VRAM column / 16 in bits 0-5, row in bits 6-14
   // (Texel PS:446-465); rows 224-226.
@@ -112,21 +116,21 @@ struct RoomPolygon {
   bool operator==(const RoomPolygon&) const = default;
 };
 
-// Group flags, bits 8-15 of the record's first halfword (RD:29-36, 597-604).
+// Group flags, bits 8-15 of the record's first halfword (IsGroupSkipped RD).
 struct RoomGroupFlags {
-  bool hidden = false;  // 0x100: not drawn, view not updated (RE:104-116)
-  // 0x400: turned to face the camera, a billboard (CameraFacingRotation
-  // RD:261-276).
+  bool hidden = false;  // 0x100: not drawn (IsGroupSkipped RD, Show/Hide RE)
+  // 0x400: turned to face the camera, a billboard (CameraFacingRotation RD).
   bool camera_facing = false;
-  // 0x800: corner deltas are whole units; otherwise eighths (RD:339-340).
+  // 0x800: corner deltas are whole units; otherwise eighths
+  // (RoomCoordinateShift, Render/RoomDraw.hpp).
   bool full_precision = false;
-  // 0x1000: not drawn; set by view occlusion and effects (RR:195-212,
-  // RE:160-163).
+  // 0x1000: not drawn; set by view occlusion and effects
+  // (ApplyCameraGeometryOcclusion RR, Disable RE).
   bool disabled = false;
   // 0x2000-0x4000: first-person subdivision levels 0-3 before the depth
-  // falloff (RD:540-593).
+  // falloff (RoomPolygonEmitter::Queue RD).
   std::uint8_t subdivision = 0;
-  // 0x8000: not drawn in first-person view (RD:602).
+  // 0x8000: not drawn in first-person view (IsGroupSkipped RD).
   bool third_person_only = false;
   bool operator==(const RoomGroupFlags&) const = default;
 };
@@ -135,15 +139,15 @@ struct RoomGroupFlags {
 inline constexpr std::uint8_t kRoomAllFacings = 0xFF;
 
 struct RoomGeometryGroup {
-  // Camera facing octants (RoomViewFacingMask RR:413-422) the group is drawn
-  // for outside first-person view: skipped when the camera faces an octant
-  // not in the mask (IsGroupSkipped RD:597-604).
+  // Camera facing octants (RoomViewFacingMask RR) the group is drawn for
+  // outside first-person view: skipped when the camera faces an octant not
+  // in the mask (IsGroupSkipped RD).
   std::uint8_t facing_mask = kRoomAllFacings;
   RoomGroupFlags flags;
-  // Added to every polygon's projected depth (ResolveRoomPolygonDepth
-  // RD:869-883); larger sorts further back.
+  // Added to every polygon's projected depth (ResolveRoomPolygonDepth RD);
+  // larger sorts further back.
   std::int32_t depth_bias = 0;
-  RoomVector origin{};  // translation, raw units (RD:677-700, RE:118-129)
+  RoomVector origin{};  // translation, raw units (RoomGroupView RD)
   // Rotation, 4096 = 360 degrees, applied as Ry * Rx * Rz
   // (BuildEulerRotationMatrix, ScalarMath.cpp).
   RoomVector angles{};
@@ -159,8 +163,8 @@ struct RoomGeometry {
   bool operator==(const RoomGeometry&) const = default;
 };
 
-// What a group's view bytes (+32..+63, written every frame by
-// UpdateRoomGroupTransforms RD:751-775) held on the disc.
+// What a group's view bytes (+32..+63, which the game rebuilt every frame
+// and the native game computes per draw, RoomGroupView RD) held on the disc.
 enum class RoomGroupViewInit : std::uint8_t { kIdentity, kZero };
 
 // Group bytes the game does not read: flag 0x200 (no reader) and the
@@ -212,6 +216,12 @@ inline constexpr std::uint32_t kRoomClutRowMask = 0x1FFU;
 // empty section decodes to no groups. Errors name the group and polygon.
 [[nodiscard]] std::expected<RoomGeometryDecoded, std::string>
 DecodeRoomGeometry(const MpdFile& file);
+// Geometry section bytes decoded as DecodeRoomGeometry does, without
+// ValidateRoomGeometry's room texture rules: geometry the game keeps outside
+// rooms, such as BATTLE.PRG's floor trigger marker, which draws from the
+// marker texture at y 256.
+[[nodiscard]] std::expected<RoomGeometryDecoded, std::string>
+DecodeRoomGeometrySection(std::span<const std::byte> section);
 // Texture page and palette words the game draws (4-bit at y 0, palette rows
 // 224-226, a blend only on semi-transparent polygons), subdivision 0-3 and
 // zero unused triangle corners.

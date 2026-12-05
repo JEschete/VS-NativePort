@@ -17,6 +17,7 @@
 #include <vector>
 
 #include "Content/RoomEffects.hpp"
+#include "Content/RoomGeometry.hpp"
 #include "Content/RoomGeometryLayout.hpp"
 #include "Core/Log.hpp"
 #include "Field/RoomEffectsCore.hpp"
@@ -24,9 +25,6 @@
 
 namespace VS::Field {
 namespace {
-using room_effects::Fits;
-using room_effects::Load;
-using room_effects::Store;
 using room_effects::WrappingAbs;
 using room_effects::WrappingAdd;
 using room_effects::WrappingNegate;
@@ -40,235 +38,177 @@ constexpr std::uint32_t kAngleMask = 0xFFF;
 constexpr std::uint32_t kHalfTurn = 0x800;
 constexpr std::uint32_t kFullTurn = 0x1000;
 
-// The group words a swing writes: the flags and the three rotation words.
-constexpr std::size_t kRotationXWord = room_effects::kGroupRotationWord;
-constexpr std::size_t kRotationYWord = kRotationXWord + 1;
-constexpr std::size_t kRotationZWord = kRotationXWord + 2;
-constexpr std::size_t kSwingGroupWords = kRotationZWord + 1;
+// A group's position and angles by axis.
+constexpr std::size_t kAxisX = 0;
+constexpr std::size_t kAxisY = 1;
+constexpr std::size_t kAxisZ = 2;
 
-std::uint32_t GroupWord(std::span<const std::byte> geometry,
-                        std::size_t group_offset, std::size_t word) {
-  return Load<std::uint32_t>(
-      geometry, group_offset + word * room_effects::kGroupWordBytes);
+// A geometry group index as FindRoomGeometryGroup takes it; past its range
+// it names no group.
+int GroupIndex(std::uint32_t group) {
+  return group > static_cast<std::uint32_t>(std::numeric_limits<int>::max())
+             ? -1
+             : static_cast<int>(group);
 }
 
-void SetGroupWord(std::span<std::byte> geometry, std::size_t group_offset,
-                  std::size_t word, std::uint32_t value) {
-  Store(geometry, group_offset + word * room_effects::kGroupWordBytes, value);
-}
-
-// Clears then sets flag bits in a group's first word.
-bool UpdateGroupFlags(std::span<std::byte> geometry, int group_index,
-                      std::uint32_t clear_bits, std::uint32_t set_bits) {
-  const auto group = FindRoomGeometryGroup(geometry, group_index);
-  if (!group) {
-    return false;
-  }
-  const std::uint32_t flags = GroupWord(geometry, *group, 0);
-  SetGroupWord(geometry, *group, 0, (flags & ~clear_bits) | set_bits);
-  return true;
-}
-
-void SwapColorPairs(std::span<std::byte> polygon, std::size_t corners) {
-  for (std::size_t corner = 0; corner < corners; ++corner) {
-    const std::size_t red = room_effects::kPolygonRedOffsets.at(corner);
-    std::swap(polygon[red], polygon[red + 1]);
+void SwapRedGreen(std::span<Content::RoomPolygon> polygons,
+                  std::size_t corners) {
+  for (auto& polygon : polygons) {
+    for (std::size_t corner = 0; corner < corners; ++corner) {
+      auto& color = polygon.colors.at(corner);
+      std::swap(color.r, color.g);
+    }
   }
 }
 }  // namespace
 
 // decomp: BATTLE.PRG func_8009195C (src/BATTLE/BATTLE.PRG/2842C.c:536)
-std::optional<std::size_t> FindRoomGeometryGroup(
-    std::span<const std::byte> geometry, int group_index) {
-  if (geometry.empty()) {
-    return std::nullopt;
+Render::RoomGroupState* FindRoomGeometryGroup(RoomGeometryState geometry,
+                                              int group_index) {
+  if (group_index < 0 ||
+      static_cast<std::size_t>(group_index) >= geometry.groups.size()) {
+    return nullptr;
   }
-  if (!Fits(geometry.size(), 0, room_effects::kGeometryCountBytes)) {
-    VS::Core::LogWarn(kChannel, "Room geometry of {} bytes has no group count",
-                      geometry.size());
-    return std::nullopt;
-  }
-  const auto group_count = Load<std::int32_t>(geometry, 0);
-  if (group_index < 0 || group_index >= group_count) {
-    return std::nullopt;
-  }
-  const std::size_t offset =
-      room_effects::kGeometryCountBytes +
-      (static_cast<std::size_t>(group_index) * room_effects::kGroupRecordBytes);
-  if (!Fits(geometry.size(), offset, room_effects::kGroupRecordBytes)) {
-    VS::Core::LogWarn(
-        kChannel,
-        "Geometry group {} refused: its record at {} leaves the {} "
-        "byte geometry",
-        group_index, offset, geometry.size());
-    return std::nullopt;
-  }
-  return offset;
+  return &geometry.groups[static_cast<std::size_t>(group_index)];
 }
 
 // decomp: BATTLE.PRG showGeometryObject (src/BATTLE/BATTLE.PRG/2842C.c:548; was
 // func_80091998)
-bool ShowRoomGeometryGroup(std::span<std::byte> geometry, int group_index) {
-  return UpdateGroupFlags(geometry, group_index, room_effects::kGroupHiddenFlag,
-                          0);
+bool ShowRoomGeometryGroup(RoomGeometryState geometry, int group_index) {
+  auto* group = FindRoomGeometryGroup(geometry, group_index);
+  if (group == nullptr) {
+    return false;
+  }
+  group->flags.hidden = false;
+  return true;
 }
 
 // decomp: BATTLE.PRG hideGeometryObject (src/BATTLE/BATTLE.PRG/2842C.c:558; was
 // func_800919D8)
-bool HideRoomGeometryGroup(std::span<std::byte> geometry, int group_index) {
-  return UpdateGroupFlags(geometry, group_index, 0,
-                          room_effects::kGroupHiddenFlag);
+bool HideRoomGeometryGroup(RoomGeometryState geometry, int group_index) {
+  auto* group = FindRoomGeometryGroup(geometry, group_index);
+  if (group == nullptr) {
+    return false;
+  }
+  group->flags.hidden = true;
+  return true;
 }
 
 // decomp: BATTLE.PRG swapGeometryFlags (src/BATTLE/BATTLE.PRG/2842C.c:568; was
 // func_80091A1C)
-bool SetRoomGeometryGroupPosition(std::span<std::byte> geometry,
-                                  int group_index,
+bool SetRoomGeometryGroupPosition(RoomGeometryState geometry, int group_index,
                                   const RoomEffectPosition& position) {
-  const auto group = FindRoomGeometryGroup(geometry, group_index);
-  if (!group) return false;
-  const auto offset =
-      *group + room_effects::kGroupPositionWord * room_effects::kGroupWordBytes;
-  Store(geometry, offset, position.x);
-  Store(geometry, offset + room_effects::kGroupWordBytes, position.y);
-  Store(geometry, offset + 2 * room_effects::kGroupWordBytes, position.z);
+  auto* group = FindRoomGeometryGroup(geometry, group_index);
+  if (group == nullptr) {
+    return false;
+  }
+  group->position = {position.x, position.y, position.z};
   return true;
 }
 
-bool SwapRoomGeometryGroupFlags(std::span<std::byte> geometry,
+bool SwapRoomGeometryGroupFlags(RoomGeometryState geometry,
                                 int first_group_index, int second_group_index) {
-  const auto first = FindRoomGeometryGroup(geometry, first_group_index);
-  const auto second = FindRoomGeometryGroup(geometry, second_group_index);
-  if (!first || !second) {
+  auto* first = FindRoomGeometryGroup(geometry, first_group_index);
+  auto* second = FindRoomGeometryGroup(geometry, second_group_index);
+  if (first == nullptr || second == nullptr) {
     return false;
   }
-  const std::uint32_t first_flags = GroupWord(geometry, *first, 0);
-  SetGroupWord(geometry, *first, 0, GroupWord(geometry, *second, 0));
-  SetGroupWord(geometry, *second, 0, first_flags);
+  std::swap(first->facing_mask, second->facing_mask);
+  std::swap(first->flags, second->flags);
+  std::swap(first->depth_bias, second->depth_bias);
   return true;
 }
 
 // decomp: BATTLE.PRG func_80091A78 (src/BATTLE/BATTLE.PRG/2842C.c:582)
-bool AddRoomGeometryDepthBias(std::span<std::byte> geometry, int group_index,
+bool AddRoomGeometryDepthBias(RoomGeometryState geometry, int group_index,
                               int depth_bias) {
-  const auto group = FindRoomGeometryGroup(geometry, group_index);
-  if (!group) {
+  auto* group = FindRoomGeometryGroup(geometry, group_index);
+  if (group == nullptr) {
     return false;
   }
-  const std::size_t offset = *group + room_effects::kGroupDepthBiasOffset;
-  const auto bias = Load<std::uint16_t>(geometry, offset);
-  Store(geometry, offset,
-        static_cast<std::uint16_t>(static_cast<std::uint32_t>(bias) +
-                                   static_cast<std::uint32_t>(depth_bias)));
+  group->depth_bias =
+      static_cast<std::int16_t>(static_cast<std::uint32_t>(group->depth_bias) +
+                                static_cast<std::uint32_t>(depth_bias));
   return true;
 }
 
 // decomp: BATTLE.PRG func_80091AC0 (src/BATTLE/BATTLE.PRG/2842C.c:592)
-bool DisableRoomGeometryGroup(std::span<std::byte> geometry, int group_index) {
-  return UpdateGroupFlags(geometry, group_index, 0,
-                          room_effects::kGroupDisabledFlag);
+bool DisableRoomGeometryGroup(RoomGeometryState geometry, int group_index) {
+  auto* group = FindRoomGeometryGroup(geometry, group_index);
+  if (group == nullptr) {
+    return false;
+  }
+  group->flags.disabled = true;
+  return true;
 }
 
 // decomp: BATTLE.PRG func_80093914 (src/BATTLE/BATTLE.PRG/2842C.c:1400)
-void SwapRoomGeometryRedGreen(std::span<std::byte> geometry, int group_index) {
-  const auto group = FindRoomGeometryGroup(geometry, group_index);
-  if (!group) {
+void SwapRoomGeometryRedGreen(RoomGeometryState geometry, int group_index) {
+  if (FindRoomGeometryGroup(geometry, group_index) == nullptr) {
     return;
   }
-  const auto block = static_cast<std::int32_t>(
-      GroupWord(geometry, *group, room_effects::kGroupPolygonBlockWord));
-  if (block < 0 || !Fits(geometry.size(), static_cast<std::size_t>(block),
-                         room_effects::kPolygonBlockCountsBytes)) {
-    VS::Core::LogWarn(
-        kChannel,
-        "Red-green swap of group {} refused: its polygon block at {} "
-        "leaves the {} byte geometry",
-        group_index, block, geometry.size());
+  const auto index = static_cast<std::size_t>(group_index);
+  if (index >= geometry.records.size()) {
+    VS::Core::LogWarn(kChannel,
+                      "Red-green swap of group {} refused: the room has {} "
+                      "group records",
+                      group_index, geometry.records.size());
     return;
   }
-  const auto block_offset = static_cast<std::size_t>(block);
-  const auto triangles = static_cast<std::uint64_t>(
-      std::max(Load<std::int32_t>(geometry, block_offset), 0));
-  const auto quads = static_cast<std::uint64_t>(std::max(
-      Load<std::int32_t>(geometry, block_offset + sizeof(std::int32_t)), 0));
-  const std::size_t first =
-      block_offset + room_effects::kPolygonBlockCountsBytes;
-  const std::uint64_t triangle_bytes =
-      triangles * Render::kRoomTriangleRecordBytes;
-  const std::uint64_t extent =
-      triangle_bytes + (quads * Render::kRoomQuadRecordBytes);
-  if (extent > geometry.size() - first) {
-    VS::Core::LogWarn(
-        kChannel,
-        "Red-green swap of group {} refused: {} triangles and {} quads "
-        "at {} leave the {} byte geometry",
-        group_index, triangles, quads, first, geometry.size());
-    return;
-  }
-  const auto polygons = geometry.subspan(first);
-  for (std::size_t index = 0; index < triangles; ++index) {
-    SwapColorPairs(polygons.subspan(index * Render::kRoomTriangleRecordBytes),
-                   room_effects::kTriangleCorners);
-  }
-  const auto quad_polygons =
-      polygons.subspan(static_cast<std::size_t>(triangle_bytes));
-  for (std::size_t index = 0; index < quads; ++index) {
-    SwapColorPairs(quad_polygons.subspan(index * Render::kRoomQuadRecordBytes),
-                   kRoomEffectUvCorners);
-  }
+  Content::RoomGeometryGroup& record = geometry.records[index];
+  SwapRedGreen(record.triangles, Content::kRoomTriangleCornerCount);
+  SwapRedGreen(record.quads, Content::kRoomQuadCornerCount);
 }
 
 namespace {
-// The polygon a texture effect rewrites.
-struct PolygonUv {
-  std::size_t offset = 0;
-  bool triangle = false;
-};
+// Why the room has no polygon `polygon`; nothing when it has it.
+std::optional<std::string> MissingPolygon(
+    std::span<const Content::RoomGeometryGroup> groups,
+    const Content::RoomPolygonRef& polygon) {
+  if (polygon.group >= groups.size()) {
+    return std::format("geometry group {} is past the {} groups", polygon.group,
+                       groups.size());
+  }
+  const Content::RoomGeometryGroup& group = groups[polygon.group];
+  const bool triangle = polygon.kind == Content::RoomPolygonKind::kTriangle;
+  const std::size_t count =
+      triangle ? group.triangles.size() : group.quads.size();
+  if (polygon.index >= count) {
+    return std::format("geometry group {} has no {} {} (it has {})",
+                       polygon.group, triangle ? "triangle" : "quad",
+                       polygon.index, count);
+  }
+  return std::nullopt;
+}
 
-// The polygon at a texture effect's geometry offset, refused when its UV
-// bytes leave the geometry.
-std::optional<PolygonUv> CheckedPolygon(std::span<const std::byte> geometry,
-                                        std::int32_t geometry_offset,
-                                        std::string_view effect) {
-  const auto offset = static_cast<std::size_t>(geometry_offset);
-  if (geometry_offset < 0 ||
-      !Fits(geometry.size(), offset, room_effects::kPolygonTypeOffset + 1)) {
-    VS::Core::LogWarn(kChannel,
-                      "{} effect stopped: its polygon at {} leaves the {} byte "
-                      "geometry",
-                      effect, geometry_offset, geometry.size());
-    return std::nullopt;
+// The polygon a texture effect rewrites, refused when the room has none.
+Content::RoomPolygon* EffectPolygon(RoomGeometryState geometry,
+                                    const Content::RoomPolygonRef& polygon,
+                                    std::string_view effect) {
+  if (const auto missing = MissingPolygon(geometry.records, polygon)) {
+    VS::Core::LogWarn(kChannel, "{} effect stopped: {}", effect, *missing);
+    return nullptr;
   }
-  const auto type =
-      Load<std::uint8_t>(geometry, offset + room_effects::kPolygonTypeOffset);
-  const bool triangle = (type & room_effects::kPolygonShapeMask) ==
-                        room_effects::kPolygonTriangleShape;
-  const std::size_t extent =
-      triangle ? room_effects::kTriangleUvExtent : room_effects::kQuadUvExtent;
-  if (!Fits(geometry.size(), offset, extent)) {
-    VS::Core::LogWarn(
-        kChannel,
-        "{} effect stopped: its polygon's UVs at {} leave the {} byte "
-        "geometry",
-        effect, geometry_offset, geometry.size());
-    return std::nullopt;
-  }
-  return PolygonUv{offset, triangle};
+  Content::RoomGeometryGroup& group = geometry.records[polygon.group];
+  auto& polygons = polygon.kind == Content::RoomPolygonKind::kTriangle
+                       ? group.triangles
+                       : group.quads;
+  return &polygons[polygon.index];
 }
 
 // Writes each corner's UV offset plus the cell origin; a triangle has three
 // corners, a quad four.
 template <class Effect>
-void WritePolygonUv(std::span<std::byte> geometry, const PolygonUv& polygon,
-                    const Effect& effect, std::uint32_t cell_u,
-                    std::uint32_t cell_v) {
-  const std::size_t corners =
-      polygon.triangle ? room_effects::kTriangleCorners : kRoomEffectUvCorners;
+void WritePolygonUv(Content::RoomPolygon& polygon,
+                    Content::RoomPolygonKind kind, const Effect& effect,
+                    std::uint32_t cell_u, std::uint32_t cell_v) {
+  const std::size_t corners = kind == Content::RoomPolygonKind::kTriangle
+                                  ? Content::kRoomTriangleCornerCount
+                                  : kRoomEffectUvCorners;
   for (std::size_t corner = 0; corner < corners; ++corner) {
-    Store(geometry, polygon.offset + room_effects::kPolygonUOffsets.at(corner),
-          static_cast<std::uint8_t>(effect.u.at(corner) + cell_u));
-    Store(geometry, polygon.offset + room_effects::kPolygonVOffsets.at(corner),
-          static_cast<std::uint8_t>(effect.v.at(corner) + cell_v));
+    polygon.uvs.at(corner) = {
+        .u = static_cast<std::uint8_t>(effect.u.at(corner) + cell_u),
+        .v = static_cast<std::uint8_t>(effect.v.at(corner) + cell_v)};
   }
 }
 
@@ -362,40 +302,33 @@ RoomImageRect NextImageBand(TextureImageEffect& effect,
           Short(sheet.w / 2), Short(sheet.h - effect.frame)};
 }
 
-// A swing's geometry group, refused when its rotation words leave the
-// geometry.
-std::optional<std::size_t> CheckedSwingGroup(
-    std::span<const std::byte> geometry, std::int32_t geometry_offset,
-    std::string_view effect) {
-  const auto offset = static_cast<std::size_t>(geometry_offset);
-  if (geometry_offset < 0 ||
-      !Fits(geometry.size(), offset,
-            kSwingGroupWords * room_effects::kGroupWordBytes)) {
-    VS::Core::LogWarn(kChannel,
-                      "{} refused: its group at {} leaves the {} byte geometry",
-                      effect, geometry_offset, geometry.size());
-    return std::nullopt;
+// A swing's geometry group, refused when the room has no such group.
+Render::RoomGroupState* CheckedSwingGroup(RoomGeometryState geometry,
+                                          std::uint32_t group,
+                                          std::string_view effect) {
+  auto* state = FindRoomGeometryGroup(geometry, GroupIndex(group));
+  if (state == nullptr) {
+    VS::Core::LogWarn(kChannel, "{} refused: the room has no geometry group {}",
+                      effect, group);
   }
-  return offset;
+  return state;
 }
 
-// Axis 1 turns the group about Y and marks its rotation for the renderer;
-// axis 2 turns it about X; any other about Z.
+// Axis 1 turns the group about Y and draws it at the finest first-person
+// subdivision; axis 2 turns it about X; any other about Z.
 constexpr std::uint8_t kSwingAxisY = 1;
 constexpr std::uint8_t kSwingAxisX = 2;
+constexpr std::uint8_t kSwingSubdivision = 3;
 
-void WriteSwingAngle(std::span<std::byte> geometry, std::size_t group,
-                     std::uint8_t axis, std::int32_t angle) {
-  const auto value = static_cast<std::uint32_t>(angle);
+void WriteSwingAngle(Render::RoomGroupState& group, std::uint8_t axis,
+                     std::int32_t angle) {
   if (axis == kSwingAxisY) {
-    SetGroupWord(geometry, group, kRotationYWord, value);
-    SetGroupWord(
-        geometry, group, 0,
-        GroupWord(geometry, group, 0) | room_effects::kGroupSwingRotationFlags);
+    group.angles.at(kAxisY) = angle;
+    group.flags.subdivision = kSwingSubdivision;
   } else if (axis == kSwingAxisX) {
-    SetGroupWord(geometry, group, kRotationXWord, value);
+    group.angles.at(kAxisX) = angle;
   } else {
-    SetGroupWord(geometry, group, kRotationZWord, value);
+    group.angles.at(kAxisZ) = angle;
   }
 }
 
@@ -416,10 +349,9 @@ constexpr std::int32_t kSwingRestSpeed = 0x21;
 
 // decomp: BATTLE.PRG func_80091C6C (src/BATTLE/BATTLE.PRG/2842C.c:640)
 bool AdvanceRoomTextureFrames(TextureFrameEffect& effect,
-                              std::span<std::byte> geometry) {
-  const auto polygon =
-      CheckedPolygon(geometry, effect.geometry_offset, "Texture frame");
-  if (!polygon) {
+                              RoomGeometryState geometry) {
+  auto* polygon = EffectPolygon(geometry, effect.polygon, "Texture frame");
+  if (polygon == nullptr) {
     return false;
   }
   if (!TickPassed(effect.tick, effect.delay)) {
@@ -436,16 +368,15 @@ bool AdvanceRoomTextureFrames(TextureFrameEffect& effect,
   const std::uint32_t cell_v =
       effect.base_v +
       (static_cast<std::uint32_t>(effect.frame_height) * cell.quotient);
-  WritePolygonUv(geometry, *polygon, effect, cell_u, cell_v);
+  WritePolygonUv(*polygon, effect.polygon.kind, effect, cell_u, cell_v);
   return true;
 }
 
 // decomp: BATTLE.PRG func_80091E10 (src/BATTLE/BATTLE.PRG/2842C.c:682)
 bool ScrollRoomTextureCoordinates(TextureScrollEffect& effect,
-                                  std::span<std::byte> geometry) {
-  const auto polygon =
-      CheckedPolygon(geometry, effect.geometry_offset, "Texture scroll");
-  if (!polygon) {
+                                  RoomGeometryState geometry) {
+  auto* polygon = EffectPolygon(geometry, effect.polygon, "Texture scroll");
+  if (polygon == nullptr) {
     return false;
   }
   if (!TickPassed(effect.tick, effect.delay)) {
@@ -457,8 +388,8 @@ bool ScrollRoomTextureCoordinates(TextureScrollEffect& effect,
                            effect.height, effect.window_height);
   effect.current_u = static_cast<std::uint8_t>(u);
   effect.current_v = static_cast<std::uint8_t>(v);
-  WritePolygonUv(geometry, *polygon, effect, static_cast<std::uint32_t>(u),
-                 static_cast<std::uint32_t>(v));
+  WritePolygonUv(*polygon, effect.polygon.kind, effect,
+                 static_cast<std::uint32_t>(u), static_cast<std::uint32_t>(v));
   return true;
 }
 
@@ -493,11 +424,9 @@ bool AnimateRoomTextureImages(TextureImageEffect& effect,
 }
 
 // decomp: BATTLE.PRG func_800923F8 (src/BATTLE/BATTLE.PRG/2842C.c:801)
-bool UpdateRoomRotationEffect(SwingEffect& effect,
-                              std::span<std::byte> geometry) {
-  const auto group =
-      CheckedSwingGroup(geometry, effect.geometry_offset, "Swing effect");
-  if (!group) {
+bool UpdateRoomRotationEffect(SwingEffect& effect, RoomGeometryState geometry) {
+  auto* group = CheckedSwingGroup(geometry, effect.group, "Swing effect");
+  if (group == nullptr) {
     return false;
   }
   if (effect.needs_reset != 0) {
@@ -527,7 +456,7 @@ bool UpdateRoomRotationEffect(SwingEffect& effect,
       at_rest = true;
     }
   }
-  WriteSwingAngle(geometry, *group, effect.axis, effect.angle);
+  WriteSwingAngle(*group, effect.axis, effect.angle);
   if (!at_rest) {
     return true;
   }
@@ -602,14 +531,6 @@ void ReleaseObjects(RoomEffectInstance& instance, RoomEffectHost& host) {
   ++instance.generation;
 }
 
-// A geometry group index as FindRoomGeometryGroup takes it; past its range
-// it names no group.
-int GroupIndex(std::uint32_t group) {
-  return group > static_cast<std::uint32_t>(std::numeric_limits<int>::max())
-             ? -1
-             : static_cast<int>(group);
-}
-
 // The UV corner offsets of a polygon's corners; a triangle's fourth is never
 // written.
 template <class Effect>
@@ -622,45 +543,32 @@ void SetCorners(Effect& effect,
   }
 }
 
-// What a texture effect's target needs from the geometry: its layout, or
-// why the geometry has none.
-using GeometryLayout = std::expected<Content::RoomGeometryLayout, std::string>;
-
-// The byte offset of a texture effect's polygon, when the geometry holds it.
-std::expected<std::int32_t, std::string> TargetPolygon(
-    const GeometryLayout& layout, const Content::RoomPolygonRef& polygon) {
-  if (!layout) {
-    return std::unexpected(layout.error());
+// A texture effect's polygon, when the room has it.
+std::expected<Content::RoomPolygonRef, std::string> TargetPolygon(
+    std::span<const Content::RoomGeometryGroup> groups,
+    const Content::RoomPolygonRef& polygon) {
+  if (auto missing = MissingPolygon(groups, polygon)) {
+    return std::unexpected(*std::move(missing));
   }
-  const auto offset = Content::RoomPolygonOffset(*layout, polygon);
-  if (!offset) {
-    return std::unexpected(offset.error());
-  }
-  if (*offset >
-      static_cast<std::size_t>(std::numeric_limits<std::int32_t>::max())) {
-    return std::unexpected(
-        std::format("its polygon at {} is past the {} bytes "
-                    "an effect reaches",
-                    *offset, std::numeric_limits<std::int32_t>::max()));
-  }
-  return static_cast<std::int32_t>(*offset);
+  return polygon;
 }
 
 // Builds one texture effect slot's state from its record (the original reads
 // the record in place, D_800E85CC).
 class TextureEffectSetUp {
  public:
-  explicit TextureEffectSetUp(const GeometryLayout& layout)
-      : layout_(&layout) {}
+  explicit TextureEffectSetUp(
+      std::span<const Content::RoomGeometryGroup> groups)
+      : groups_(groups) {}
 
   std::expected<RoomTextureEffectState, std::string> operator()(
       const Content::RoomTextureFrames& record) const {
-    const auto target = TargetPolygon(*layout_, record.polygon);
+    const auto target = TargetPolygon(groups_, record.polygon);
     if (!target) {
       return std::unexpected(target.error());
     }
     TextureFrameEffect effect;
-    effect.geometry_offset = *target;
+    effect.polygon = *target;
     effect.delay = record.delay;
     effect.base_u = record.base.u;
     effect.base_v = record.base.v;
@@ -692,12 +600,12 @@ class TextureEffectSetUp {
 
   std::expected<RoomTextureEffectState, std::string> operator()(
       const Content::RoomTextureScroll& record) const {
-    const auto target = TargetPolygon(*layout_, record.polygon);
+    const auto target = TargetPolygon(groups_, record.polygon);
     if (!target) {
       return std::unexpected(target.error());
     }
     TextureScrollEffect effect;
-    effect.geometry_offset = *target;
+    effect.polygon = *target;
     effect.delay = record.delay;
     effect.base_u = record.base.u;
     effect.base_v = record.base.v;
@@ -716,18 +624,13 @@ class TextureEffectSetUp {
 
   std::expected<RoomTextureEffectState, std::string> operator()(
       const Content::RoomSwing& record) const {
-    if (!*layout_) {
-      return std::unexpected(layout_->error());
-    }
-    if (record.group >= (*layout_)->groups.size()) {
+    if (record.group >= groups_.size()) {
       return std::unexpected(std::format("its group {} is past the {} groups",
-                                         record.group,
-                                         (*layout_)->groups.size()));
+                                         record.group, groups_.size()));
     }
     // The start resets the angle and the velocity (UpdateRoomRotationEffect).
     SwingEffect effect;
-    effect.geometry_offset = static_cast<std::int32_t>(
-        Content::RoomGeometryGroupOffset(record.group));
+    effect.group = record.group;
     effect.needs_reset = 1;
     effect.axis = std::to_underlying(record.axis);
     effect.angle = record.start_angle;
@@ -741,7 +644,7 @@ class TextureEffectSetUp {
   }
 
  private:
-  const GeometryLayout* layout_;
+  std::span<const Content::RoomGeometryGroup> groups_;
 };
 
 // Builds the room's texture effects into the first slots; returns the count.
@@ -758,11 +661,11 @@ std::size_t SetUpTextureEffects(RoomEffectState& state, RoomEffectHost& host) {
   if (count == 0) {
     return 0;
   }
-  const GeometryLayout layout = Content::MeasureRoomGeometry(host.Geometry());
+  const TextureEffectSetUp set_up{host.Geometry().records};
   for (std::size_t index = 0; index < count; ++index) {
     const Content::RoomTextureEffect& record = records[index];
     RoomEffectInstance& instance = state.instances.at(index);
-    auto effect = std::visit(TextureEffectSetUp{layout}, record.effect);
+    auto effect = std::visit(set_up, record.effect);
     if (effect) {
       instance.texture = *std::move(effect);
     } else {
@@ -798,30 +701,27 @@ void SetUpEffectScript(RoomEffectInstance& instance, RoomEffectHost& host,
 }
 
 // One script object as func_800927AC fills it in from its group.
-RoomEffectObject MakeEffectObject(std::span<const std::byte> geometry,
+RoomEffectObject MakeEffectObject(RoomGeometryState geometry,
                                   std::optional<std::uint32_t> group_id) {
   RoomEffectObject object;
   object.cursor = 0;
-  const auto group =
+  const auto* group =
       group_id ? FindRoomGeometryGroup(geometry, GroupIndex(*group_id))
-               : std::nullopt;
-  if (!group) {
+               : nullptr;
+  if (group == nullptr) {
     return object;
   }
-  const auto scaled = [&](std::size_t word) {
-    return static_cast<std::int32_t>(GroupWord(geometry, *group, word) *
-                                     static_cast<std::uint32_t>(kSubunitScale));
+  const auto scaled = [&](std::size_t axis) {
+    return static_cast<std::int32_t>(
+        static_cast<std::uint32_t>(group->position.at(axis)) *
+        static_cast<std::uint32_t>(kSubunitScale));
   };
-  const auto angle = [&](std::size_t word) {
-    return static_cast<std::int16_t>(GroupWord(geometry, *group, word));
+  const auto angle = [&](std::size_t axis) {
+    return static_cast<std::int16_t>(group->angles.at(axis));
   };
   object.group = group_id;
-  object.group_offset = *group;
-  object.position = {scaled(room_effects::kGroupPositionWord),
-                     scaled(room_effects::kGroupPositionWord + 1),
-                     scaled(room_effects::kGroupPositionWord + 2)};
-  object.rotation = {angle(kRotationXWord), angle(kRotationYWord),
-                     angle(kRotationZWord)};
+  object.position = {scaled(kAxisX), scaled(kAxisY), scaled(kAxisZ)};
+  object.rotation = {angle(kAxisX), angle(kAxisY), angle(kAxisZ)};
   return object;
 }
 }  // namespace
@@ -1240,7 +1140,7 @@ RoomEffectCommandResult SetRoomEffectVelocity(
 // decomp: BATTLE.PRG func_80092E7C (src/BATTLE/BATTLE.PRG/2842C.c:1120)
 RoomEffectCommandResult SetRoomEffectTransform(
     RoomEffectObject& object, const Content::RoomScriptSetTransform& command,
-    std::span<std::byte> geometry) {
+    RoomGeometryState geometry) {
   object.position = {command.position[0], command.position[1],
                      command.position[2]};
   object.rotation = {command.rotation[0], command.rotation[1],
@@ -1250,22 +1150,20 @@ RoomEffectCommandResult SetRoomEffectTransform(
 }
 
 namespace {
-// The group record an object moves, refused when it leaves the geometry.
-std::optional<std::size_t> ObjectGroup(const RoomEffectObject& object,
-                                       std::span<const std::byte> geometry) {
+// The group an object moves, refused when the room has no such group.
+Render::RoomGroupState* ObjectGroup(const RoomEffectObject& object,
+                                    RoomGeometryState geometry) {
   if (!object.group) {
-    return std::nullopt;
+    return nullptr;
   }
-  if (!Fits(geometry.size(), object.group_offset,
-            room_effects::kGroupRecordBytes)) {
-    VS::Core::LogWarn(
-        kChannel,
-        "Effect object {} refused: its group at {} leaves the {} byte "
-        "geometry",
-        *object.group, object.group_offset, geometry.size());
-    return std::nullopt;
+  auto* group = FindRoomGeometryGroup(geometry, GroupIndex(*object.group));
+  if (group == nullptr) {
+    VS::Core::LogWarn(kChannel,
+                      "Effect object {} refused: the room has {} geometry "
+                      "groups",
+                      *object.group, geometry.groups.size());
   }
-  return object.group_offset;
+  return group;
 }
 
 constexpr std::uint32_t kFloorHeightShift = 17;
@@ -1344,38 +1242,35 @@ bool SoundInRange(std::uint32_t sound, std::string_view command) {
 
 // decomp: BATTLE.PRG func_80092EDC (src/BATTLE/BATTLE.PRG/2842C.c:1128)
 void WriteRoomEffectTransform(const RoomEffectObject& object,
-                              std::span<std::byte> geometry) {
-  const auto group = ObjectGroup(object, geometry);
-  if (!group) {
+                              RoomGeometryState geometry) {
+  auto* group = ObjectGroup(object, geometry);
+  if (group == nullptr) {
     return;
   }
   const auto& position = object.position;
   const auto& rotation = object.rotation;
-  const auto word = [&](std::size_t index, std::int32_t value) {
-    SetGroupWord(geometry, *group, index, static_cast<std::uint32_t>(value));
-  };
-  word(room_effects::kGroupPositionWord, position.x / kSubunitScale);
-  word(room_effects::kGroupPositionWord + 1, position.y / kSubunitScale);
-  word(room_effects::kGroupPositionWord + 2, position.z / kSubunitScale);
-  word(kRotationXWord, rotation.x);
-  word(kRotationYWord, rotation.y);
-  word(kRotationZWord, rotation.z);
+  group->position = {position.x / kSubunitScale, position.y / kSubunitScale,
+                     position.z / kSubunitScale};
+  group->angles = {rotation.x, rotation.y, rotation.z};
 }
 
 // decomp: BATTLE.PRG func_80092F74 (src/BATTLE/BATTLE.PRG/2842C.c:1147)
 RoomEffectCommandResult HideRoomEffectObject(const RoomEffectObject& object,
-                                             std::span<std::byte> geometry) {
-  const auto group = ObjectGroup(object, geometry);
-  if (group) {
-    SetGroupWord(geometry, *group, 0, room_effects::kGroupHiddenFlag);
+                                             RoomGeometryState geometry) {
+  auto* group = ObjectGroup(object, geometry);
+  if (group != nullptr) {
+    // The original stores the hidden flag over the group's whole first word,
+    // clearing its facing mask, its other flags and its depth bias.
+    group->facing_mask = 0;
+    group->flags = Content::RoomGroupFlags{.hidden = true};
+    group->depth_bias = 0;
   }
   return RoomEffectCommandResult::kAdvance;
 }
 
 // decomp: BATTLE.PRG func_80092F98 (src/BATTLE/BATTLE.PRG/2842C.c:1155)
 RoomEffectCommandResult ExecuteRoomEffectShowGroup(
-    const Content::RoomScriptShowGroup& command,
-    std::span<std::byte> geometry) {
+    const Content::RoomScriptShowGroup& command, RoomGeometryState geometry) {
   ShowRoomGeometryGroup(geometry, GroupIndex(command.group));
   return RoomEffectCommandResult::kAdvance;
 }
@@ -1438,7 +1333,7 @@ bool StepRoomEffectGravity(RoomEffectObject& object, RoomEffectHost& host) {
 
 // decomp: BATTLE.PRG func_80093364 (src/BATTLE/BATTLE.PRG/2842C.c:1247)
 bool StepRoomEffectDampedMotion(RoomEffectObject& object,
-                                std::span<std::byte> geometry) {
+                                RoomGeometryState geometry) {
   MoveObject(object);
   DampVector(object.velocity, object.velocity_damping);
   DampVector(object.angular_velocity, object.angular_damping);
@@ -1497,8 +1392,7 @@ RoomEffectCommandResult ExecuteRoomEffectStartEffect(
 
 // decomp: BATTLE.PRG func_8009361C (src/BATTLE/BATTLE.PRG/2842C.c:1284)
 RoomEffectCommandResult ExecuteRoomEffectHideGroup(
-    const Content::RoomScriptHideGroup& command,
-    std::span<std::byte> geometry) {
+    const Content::RoomScriptHideGroup& command, RoomGeometryState geometry) {
   HideRoomGeometryGroup(geometry, GroupIndex(command.group));
   return RoomEffectCommandResult::kAdvance;
 }
@@ -1578,11 +1472,10 @@ void FinishRoomDoorRotation(RoomEffectState& state, RoomEffectHost& host,
         effect_index, state.texture_effect_count);
     return;
   }
-  const auto geometry = host.Geometry();
-  const auto group =
-      CheckedSwingGroup(geometry, swing->geometry_offset, "Door rotation");
-  if (group) {
-    WriteSwingAngle(geometry, *group, kSwingAxisY, swing->rest_angle);
+  auto* group =
+      CheckedSwingGroup(host.Geometry(), swing->group, "Door rotation");
+  if (group != nullptr) {
+    WriteSwingAngle(*group, kSwingAxisY, swing->rest_angle);
   }
   ReverseSwing(*swing);
   instance.active = 0;
@@ -1607,13 +1500,11 @@ void FinishRoomTiltRotation(RoomEffectState& state, RoomEffectHost& host,
                       effect_index);
     return;
   }
-  const auto geometry = host.Geometry();
-  const auto group =
-      CheckedSwingGroup(geometry, swing->geometry_offset, "Tilt rotation");
-  if (group) {
-    SetGroupWord(geometry, *group,
-                 swing->axis == kSwingAxisX ? kRotationXWord : kRotationZWord,
-                 static_cast<std::uint32_t>(swing->rest_angle));
+  auto* group =
+      CheckedSwingGroup(host.Geometry(), swing->group, "Tilt rotation");
+  if (group != nullptr) {
+    group->angles.at(swing->axis == kSwingAxisX ? kAxisX : kAxisZ) =
+        swing->rest_angle;
   }
   ReverseSwing(*swing);
 }

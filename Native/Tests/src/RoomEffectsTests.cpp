@@ -2,7 +2,6 @@
 #include <climits>
 #include <cstddef>
 #include <cstdint>
-#include <cstring>
 #include <initializer_list>
 #include <optional>
 #include <span>
@@ -21,68 +20,49 @@
 #include "Content/ModuleData.hpp"
 #include "Content/RoomDefinition.hpp"
 #include "Content/RoomEffects.hpp"
+#include "Content/RoomGeometry.hpp"
 #include "Content/RoomGeometryLayout.hpp"
 #include "Core/Memory/HeapLive.hpp"
 #include "Field/Gimmicks.hpp"
-#include "Field/Room.hpp"
 #include "Field/RoomEffects.hpp"
 #include "Field/RoomEffectsCore.hpp"
 #include "Field/RoomEffectsLive.hpp"
 #include "Legacy/Psx.hpp"
+#include "Render/RoomDraw.hpp"
 #include "TestSupport/ChannelWarnings.hpp"
-#include "TestSupport/RoomGeometrySection.hpp"
 #include "TestSupport/RoomInstances.hpp"
 
 namespace {
 namespace content = VS::Content;
 namespace fx = VS::Field;
 namespace layout = VS::Field::room_effects;
-using Bytes = std::vector<std::byte>;
 using fx::RoomEffectCommandResult;
 using VS::test_support::ChannelWarnings;
 
 constexpr const char* kChannel = "field.effects";
 
-template <class Value>
-void Put(Bytes& bytes, std::size_t offset, Value value) {
-  REQUIRE(offset + sizeof(Value) <= bytes.size());
-  std::memcpy(bytes.data() + offset, &value, sizeof(Value));
-}
+// A room's geometry as the effects change it: the groups' records and their
+// runtime state, which starts as each record's.
+struct GeometryGroups {
+  std::vector<content::RoomGeometryGroup> records;
+  std::vector<VS::Render::RoomGroupState> states;
 
-template <class Value>
-Value Get(const Bytes& bytes, std::size_t offset) {
-  REQUIRE(offset + sizeof(Value) <= bytes.size());
-  Value value{};
-  std::memcpy(&value, bytes.data() + offset, sizeof(Value));
-  return value;
-}
-
-constexpr std::size_t Group(std::size_t index) { return 4 + (index * 64); }
-
-Bytes MakeGeometry(std::int32_t groups, std::size_t extra) {
-  Bytes bytes(Group(static_cast<std::size_t>(groups)) + extra);
-  Put(bytes, 0, groups);
-  return bytes;
-}
-
-void SetGroupWord(Bytes& geometry, std::size_t group, std::size_t word,
-                  std::int32_t value) {
-  Put(geometry, Group(group) + (word * 4), value);
-}
-
-std::int32_t GroupWord(const Bytes& geometry, std::size_t group,
-                       std::size_t word) {
-  return Get<std::int32_t>(geometry, Group(group) + (word * 4));
-}
-
-// The words of a group from `first`, in order.
-std::vector<std::int32_t> GroupWords(const Bytes& geometry, std::size_t group,
-                                     std::size_t first, std::size_t count) {
-  std::vector<std::int32_t> words;
-  for (std::size_t word = first; word < first + count; ++word) {
-    words.push_back(GroupWord(geometry, group, word));
+  GeometryGroups() = default;
+  explicit GeometryGroups(std::vector<content::RoomGeometryGroup> groups)
+      : records(std::move(groups)) {
+    for (const content::RoomGeometryGroup& record : records) {
+      states.push_back(VS::Render::InitialRoomGroupState(record));
+    }
   }
-  return words;
+
+  [[nodiscard]] fx::RoomGeometryState View() {
+    return {.records = records, .groups = states};
+  }
+};
+
+// `count` empty geometry groups.
+GeometryGroups Groups(std::size_t count) {
+  return GeometryGroups{std::vector<content::RoomGeometryGroup>(count)};
 }
 
 // RoomEffectStorageId is an opaque handle; any value names a reservation.
@@ -119,7 +99,7 @@ struct ImageMove {
 
 // Records every call the room effects make into the rest of the game.
 struct FakeHost final : fx::RoomEffectHost {
-  Bytes geometry;
+  GeometryGroups geometry;
   std::vector<content::RoomTextureEffect> textures;
   std::vector<content::RoomEffectScript> scripts;
   bool sound_bank = true;
@@ -133,7 +113,7 @@ struct FakeHost final : fx::RoomEffectHost {
   std::vector<std::pair<int, int>> floor_queries;
   std::uintptr_t next_storage = 1;
 
-  std::span<std::byte> Geometry() override { return geometry; }
+  fx::RoomGeometryState Geometry() override { return geometry.View(); }
   std::span<const content::RoomTextureEffect> TextureEffects() override {
     return textures;
   }
@@ -177,25 +157,20 @@ struct FakeHost final : fx::RoomEffectHost {
   bool FastForwarding() override { return fast_forward; }
 };
 
-// Two geometry groups, the first with one quad; a frame effect on the quad
+// Two geometry groups, the first placed, turned and holding one quad; a frame
+// effect on the quad
 // and a swing on group 1 that starts inactive; one script that starts with
 // two objects and one that waits to be started.
 struct StandardRoom {
-  // The quad's record: after the group records and group 0's block counts.
-  static constexpr std::size_t kPolygon = Group(2) + 8;
   FakeHost host;
   fx::RoomEffectState state;
 
   StandardRoom() {
-    host.geometry = VS::test_support::CanonicalRoomGeometry(
-        {.groups = {{.triangles = 0, .quads = 1},
-                    {.triangles = 0, .quads = 0}}});
-    SetGroupWord(host.geometry, 0, 1, 5);
-    SetGroupWord(host.geometry, 0, 2, -6);
-    SetGroupWord(host.geometry, 0, 3, 7);
-    SetGroupWord(host.geometry, 0, 4, 0x100);
-    SetGroupWord(host.geometry, 0, 5, 0x200);
-    SetGroupWord(host.geometry, 0, 6, 0x300);
+    std::vector<content::RoomGeometryGroup> groups(2);
+    groups.at(0).origin = {5, -6, 7};
+    groups.at(0).angles = {0x100, 0x200, 0x300};
+    groups.at(0).quads.resize(1);
+    host.geometry = GeometryGroups{std::move(groups)};
     content::RoomTextureFrames frames;
     frames.polygon = {
         .group = 0, .kind = content::RoomPolygonKind::kQuad, .index = 0};
@@ -220,157 +195,173 @@ struct StandardRoom {
   [[nodiscard]] fx::SwingEffect& Swing() {
     return std::get<fx::SwingEffect>(state.instances.at(1).texture);
   }
+
+  // Group 0's quad, the frame effect's target.
+  [[nodiscard]] const content::RoomPolygon& Quad() const {
+    return host.geometry.records.at(0).quads.at(0);
+  }
 };
 }  // namespace
 
 TEST_CASE("Room geometry groups are found inside the group count",
           "[field][field-room-effects]") {
   ChannelWarnings warnings{kChannel};
-  const Bytes geometry = MakeGeometry(2, 0);
-  CHECK(fx::FindRoomGeometryGroup(geometry, 0) ==
-        std::optional<std::size_t>{4});
-  CHECK(fx::FindRoomGeometryGroup(geometry, 1) ==
-        std::optional<std::size_t>{68});
-  CHECK_FALSE(fx::FindRoomGeometryGroup(geometry, 2));
-  CHECK_FALSE(fx::FindRoomGeometryGroup(geometry, -1));
-  CHECK_FALSE(fx::FindRoomGeometryGroup({}, 0));
+  GeometryGroups geometry = Groups(2);
+  CHECK(fx::FindRoomGeometryGroup(geometry.View(), 0) ==
+        &geometry.states.at(0));
+  CHECK(fx::FindRoomGeometryGroup(geometry.View(), 1) ==
+        &geometry.states.at(1));
+  CHECK(fx::FindRoomGeometryGroup(geometry.View(), 2) == nullptr);
+  CHECK(fx::FindRoomGeometryGroup(geometry.View(), -1) == nullptr);
+  CHECK(fx::FindRoomGeometryGroup({}, 0) == nullptr);
   CHECK(warnings.messages.empty());
-}
-
-TEST_CASE("Room geometry group records past the geometry bytes are refused",
-          "[field][field-room-effects]") {
-  ChannelWarnings warnings{kChannel};
-  const Bytes short_geometry(2);
-  CHECK_FALSE(fx::FindRoomGeometryGroup(short_geometry, 0));
-  Bytes geometry = MakeGeometry(2, 0);
-  Put<std::int32_t>(geometry, 0, 5);
-  CHECK_FALSE(fx::FindRoomGeometryGroup(geometry, 4));
-  CHECK(warnings.messages ==
-        std::vector<std::string>{
-            "Room geometry of 2 bytes has no group count",
-            "Geometry group 4 refused: its record at 260 leaves the 132 byte "
-            "geometry"});
 }
 
 TEST_CASE("Showing hiding and disabling a geometry group edit only its flags",
           "[field][field-room-effects]") {
-  Bytes geometry = MakeGeometry(2, 0);
-  SetGroupWord(geometry, 1, 0, 0x00FF0101);
-  CHECK(fx::ShowRoomGeometryGroup(geometry, 1));
-  CHECK(GroupWord(geometry, 1, 0) == 0x00FF0001);
-  CHECK(fx::HideRoomGeometryGroup(geometry, 1));
-  CHECK(GroupWord(geometry, 1, 0) == 0x00FF0101);
-  CHECK(fx::DisableRoomGeometryGroup(geometry, 1));
-  CHECK(GroupWord(geometry, 1, 0) == 0x00FF1101);
-  CHECK_FALSE(fx::HideRoomGeometryGroup(geometry, 2));
-  CHECK_FALSE(fx::ShowRoomGeometryGroup(geometry, -1));
+  using States = std::vector<VS::Render::RoomGroupState>;
+  GeometryGroups geometry = Groups(2);
+  const VS::Render::RoomGroupState hidden{
+      .facing_mask = 0x01,
+      .flags = {.hidden = true, .full_precision = true},
+      .depth_bias = 0xFF};
+  geometry.states.at(1) = hidden;
+  VS::Render::RoomGroupState expected = hidden;
+  expected.flags.hidden = false;
+  CHECK(fx::ShowRoomGeometryGroup(geometry.View(), 1));
+  CHECK(geometry.states == States{{}, expected});
+  CHECK(fx::HideRoomGeometryGroup(geometry.View(), 1));
+  CHECK(geometry.states == States{{}, hidden});
+  expected = hidden;
+  expected.flags.disabled = true;
+  CHECK(fx::DisableRoomGeometryGroup(geometry.View(), 1));
+  CHECK(geometry.states == States{{}, expected});
+  CHECK_FALSE(fx::HideRoomGeometryGroup(geometry.View(), 2));
+  CHECK_FALSE(fx::ShowRoomGeometryGroup(geometry.View(), -1));
 }
 
 TEST_CASE("Geometry group flags swap and depth biases wrap in their halfword",
           "[field][field-room-effects]") {
-  Bytes geometry = MakeGeometry(2, 0);
-  SetGroupWord(geometry, 0, 0, 0x11);
-  SetGroupWord(geometry, 1, 0, 0x22);
-  CHECK(fx::SwapRoomGeometryGroupFlags(geometry, 0, 1));
-  CHECK(GroupWord(geometry, 0, 0) == 0x22);
-  CHECK(GroupWord(geometry, 1, 0) == 0x11);
-  CHECK_FALSE(fx::SwapRoomGeometryGroupFlags(geometry, 0, 2));
-  Put<std::uint16_t>(geometry, Group(1) + 2, 2);
-  CHECK(fx::AddRoomGeometryDepthBias(geometry, 1, -3));
-  CHECK(GroupWord(geometry, 1, 0) == static_cast<std::int32_t>(0xFFFF0011U));
-  CHECK_FALSE(fx::AddRoomGeometryDepthBias(geometry, 5, 1));
+  GeometryGroups geometry = Groups(2);
+  VS::Render::RoomGroupState& first = geometry.states.at(0);
+  first = {.facing_mask = 0x11, .flags = {}, .position = {1, 2, 3}};
+  geometry.states.at(1) = {
+      .facing_mask = 0x22, .flags = {.camera_facing = true}, .depth_bias = 2};
+  // The swap exchanges facing masks, flags and depth biases, not placements.
+  CHECK(fx::SwapRoomGeometryGroupFlags(geometry.View(), 0, 1));
+  CHECK(geometry.states == std::vector<VS::Render::RoomGroupState>{
+                               {.facing_mask = 0x22,
+                                .flags = {.camera_facing = true},
+                                .depth_bias = 2,
+                                .position = {1, 2, 3}},
+                               {.facing_mask = 0x11, .flags = {}}});
+  CHECK_FALSE(fx::SwapRoomGeometryGroupFlags(geometry.View(), 0, 2));
+  CHECK(fx::AddRoomGeometryDepthBias(geometry.View(), 0, -3));
+  CHECK(first.depth_bias == -1);
+  first.depth_bias = INT16_MAX;
+  CHECK(fx::AddRoomGeometryDepthBias(geometry.View(), 0, 1));
+  CHECK(first.depth_bias == INT16_MIN);
+  CHECK_FALSE(fx::AddRoomGeometryDepthBias(geometry.View(), 5, 1));
 }
 
 namespace {
-// One group whose polygon block holds a triangle then a quad.
-struct ColorBlock {
-  static constexpr std::size_t kBlock = Group(1);
-  static constexpr std::size_t kTriangle = kBlock + 8;
-  static constexpr std::size_t kQuad = kTriangle + 32;
-  Bytes geometry = MakeGeometry(1, 80);
-
-  ColorBlock() {
-    SetGroupWord(geometry, 0, 7, static_cast<std::int32_t>(kBlock));
-    Put<std::int32_t>(geometry, kBlock, 1);
-    Put<std::int32_t>(geometry, kBlock + 4, 1);
-    for (std::size_t index = kTriangle; index < geometry.size(); ++index) {
-      geometry[index] = static_cast<std::byte>(index);
+// One group holding a triangle then a quad, every colour channel distinct.
+GeometryGroups ColorBlock() {
+  GeometryGroups geometry = Groups(1);
+  content::RoomGeometryGroup& group = geometry.records.at(0);
+  group.triangles.resize(1);
+  group.quads.resize(1);
+  std::uint8_t next = 1;
+  for (content::RoomPolygon* polygon :
+       {&group.triangles.at(0), &group.quads.at(0)}) {
+    for (content::RoomColor& color : polygon->colors) {
+      color = {.r = next,
+               .g = static_cast<std::uint8_t>(next + 1),
+               .b = static_cast<std::uint8_t>(next + 2)};
+      next = static_cast<std::uint8_t>(next + 3);
     }
   }
-};
+  return geometry;
+}
 
-void SwapPair(Bytes& bytes, std::size_t offset) {
-  std::swap(bytes.at(offset), bytes.at(offset + 1));
+void SwapRedGreen(content::RoomPolygon& polygon, std::size_t corners) {
+  for (std::size_t corner = 0; corner < corners; ++corner) {
+    std::swap(polygon.colors.at(corner).r, polygon.colors.at(corner).g);
+  }
 }
 }  // namespace
 
-TEST_CASE("Red-green swaps exchange each corner's colour bytes",
+TEST_CASE("Red-green swaps exchange each corner's red and green",
           "[field][field-room-effects]") {
   ChannelWarnings warnings{kChannel};
-  ColorBlock block;
-  Bytes expected = block.geometry;
-  for (const std::size_t corner : {0xCU, 0x10U, 0x14U}) {
-    SwapPair(expected, ColorBlock::kTriangle + corner);
-  }
-  for (const std::size_t corner : {0xCU, 0x10U, 0x14U, 0x24U}) {
-    SwapPair(expected, ColorBlock::kQuad + corner);
-  }
-  fx::SwapRoomGeometryRedGreen(block.geometry, 0);
-  CHECK(block.geometry == expected);
-  fx::SwapRoomGeometryRedGreen(block.geometry, 1);
-  CHECK(block.geometry == expected);
+  GeometryGroups block = ColorBlock();
+  std::vector<content::RoomGeometryGroup> expected = block.records;
+  SwapRedGreen(expected.at(0).triangles.at(0),
+               content::kRoomTriangleCornerCount);
+  SwapRedGreen(expected.at(0).quads.at(0), content::kRoomQuadCornerCount);
+  fx::SwapRoomGeometryRedGreen(block.View(), 0);
+  CHECK(block.records == expected);
+  fx::SwapRoomGeometryRedGreen(block.View(), 1);
+  CHECK(block.records == expected);
   CHECK(warnings.messages.empty());
 }
 
-TEST_CASE("Red-green swaps refuse polygon blocks outside the geometry",
+TEST_CASE("Red-green swaps refuse groups without a record",
           "[field][field-room-effects]") {
   ChannelWarnings warnings{kChannel};
-  ColorBlock block;
-  SetGroupWord(block.geometry, 0, 7, 200);
-  fx::SwapRoomGeometryRedGreen(block.geometry, 0);
-  SetGroupWord(block.geometry, 0, 7, -4);
-  fx::SwapRoomGeometryRedGreen(block.geometry, 0);
-  SetGroupWord(block.geometry, 0, 7,
-               static_cast<std::int32_t>(ColorBlock::kBlock));
-  Put<std::int32_t>(block.geometry, ColorBlock::kBlock + 4, 2);
-  const Bytes expected = block.geometry;
-  fx::SwapRoomGeometryRedGreen(block.geometry, 0);
-  CHECK(block.geometry == expected);
+  GeometryGroups block = ColorBlock();
+  block.states.resize(2);
+  const std::vector<content::RoomGeometryGroup> expected = block.records;
+  fx::SwapRoomGeometryRedGreen(block.View(), 1);
+  CHECK(block.records == expected);
   CHECK(warnings.messages ==
         std::vector<std::string>{
-            "Red-green swap of group 0 refused: its polygon block at 200 "
-            "leaves the 148 byte geometry",
-            "Red-green swap of group 0 refused: its polygon block at -4 "
-            "leaves the 148 byte geometry",
-            "Red-green swap of group 0 refused: 1 triangles and 2 quads at 76 "
-            "leave the 148 byte geometry"});
+            "Red-green swap of group 1 refused: the room has 1 group records"});
 }
 namespace {
 using Corners = std::array<std::uint8_t, fx::kRoomEffectUvCorners>;
+using PolygonRef = content::RoomPolygonRef;
+using Kind = content::RoomPolygonKind;
 
-Corners PolygonCorners(const Bytes& geometry, std::size_t polygon,
-                       const Corners& unused,
-                       const std::array<std::size_t, 4>& offsets) {
-  Corners corners = unused;
+constexpr PolygonRef kQuad{.group = 0, .kind = Kind::kQuad, .index = 0};
+constexpr PolygonRef kTriangle{.group = 0, .kind = Kind::kTriangle, .index = 0};
+
+// One group holding a triangle and a quad, the texture effects' targets.
+GeometryGroups PolygonGroups() {
+  GeometryGroups geometry = Groups(1);
+  geometry.records.at(0).triangles.resize(1);
+  geometry.records.at(0).quads.resize(1);
+  return geometry;
+}
+
+const content::RoomPolygon& QuadOf(const GeometryGroups& geometry) {
+  return geometry.records.at(0).quads.at(0);
+}
+
+const content::RoomPolygon& TriangleOf(const GeometryGroups& geometry) {
+  return geometry.records.at(0).triangles.at(0);
+}
+
+Corners PolygonU(const content::RoomPolygon& polygon) {
+  Corners corners{};
   for (std::size_t corner = 0; corner < corners.size(); ++corner) {
-    corners.at(corner) =
-        Get<std::uint8_t>(geometry, polygon + offsets.at(corner));
+    corners.at(corner) = polygon.uvs.at(corner).u;
   }
   return corners;
 }
 
-Corners PolygonU(const Bytes& geometry) {
-  return PolygonCorners(geometry, 4, {}, layout::kPolygonUOffsets);
+Corners PolygonV(const content::RoomPolygon& polygon) {
+  Corners corners{};
+  for (std::size_t corner = 0; corner < corners.size(); ++corner) {
+    corners.at(corner) = polygon.uvs.at(corner).v;
+  }
+  return corners;
 }
 
-Corners PolygonV(const Bytes& geometry) {
-  return PolygonCorners(geometry, 4, {}, layout::kPolygonVOffsets);
-}
-
-// A two-column sheet of three 8x4 frames at (16, 32) on the quad at 4.
+// A two-column sheet of three 8x4 frames at (16, 32) on group 0's quad.
 fx::TextureFrameEffect MakeFrameEffect() {
   fx::TextureFrameEffect effect;
-  effect.geometry_offset = 4;
+  effect.polygon = kQuad;
   effect.delay = 1;
   effect.base_u = 16;
   effect.base_v = 32;
@@ -386,7 +377,7 @@ fx::TextureFrameEffect MakeFrameEffect() {
 // An 8x4 window scrolling right inside a 20x8 rectangle at (10, 0).
 fx::TextureScrollEffect MakeScrollEffect() {
   fx::TextureScrollEffect effect;
-  effect.geometry_offset = 4;
+  effect.polygon = kQuad;
   effect.base_u = 10;
   effect.width = 20;
   effect.height = 8;
@@ -410,7 +401,7 @@ fx::TextureImageEffect MakeImageEffect(std::int32_t scroll_step) {
 
 fx::SwingEffect MakeSwing(std::uint8_t axis) {
   fx::SwingEffect effect;
-  effect.geometry_offset = 4;
+  effect.group = 0;
   effect.needs_reset = 1;
   effect.axis = axis;
   effect.damping_shift = 3;
@@ -422,100 +413,105 @@ fx::SwingEffect MakeSwing(std::uint8_t axis) {
 
 TEST_CASE("Texture frames wait out their delay before the next sheet cell",
           "[field][field-room-effects]") {
-  Bytes geometry(44);
+  GeometryGroups geometry = PolygonGroups();
   fx::TextureFrameEffect effect = MakeFrameEffect();
-  CHECK(fx::AdvanceRoomTextureFrames(effect, geometry));
-  CHECK(PolygonU(geometry) == Corners{});
-  CHECK(fx::AdvanceRoomTextureFrames(effect, geometry));
+  CHECK(fx::AdvanceRoomTextureFrames(effect, geometry.View()));
+  CHECK(PolygonU(QuadOf(geometry)) == Corners{});
+  CHECK(fx::AdvanceRoomTextureFrames(effect, geometry.View()));
   CHECK(effect.frame == 1);
-  CHECK(PolygonU(geometry) == Corners{24, 31, 24, 31});
-  CHECK(PolygonV(geometry) == Corners{32, 32, 35, 35});
+  CHECK(PolygonU(QuadOf(geometry)) == Corners{24, 31, 24, 31});
+  CHECK(PolygonV(QuadOf(geometry)) == Corners{32, 32, 35, 35});
 }
 
 TEST_CASE("Texture frames step down the sheet rows and wrap to the first",
           "[field][field-room-effects]") {
-  Bytes geometry(44);
+  GeometryGroups geometry = PolygonGroups();
   fx::TextureFrameEffect effect = MakeFrameEffect();
   effect.delay = 0;
   effect.frame = 1;
-  CHECK(fx::AdvanceRoomTextureFrames(effect, geometry));
-  CHECK(PolygonU(geometry) == Corners{16, 23, 16, 23});
-  CHECK(PolygonV(geometry) == Corners{36, 36, 39, 39});
-  CHECK(fx::AdvanceRoomTextureFrames(effect, geometry));
+  CHECK(fx::AdvanceRoomTextureFrames(effect, geometry.View()));
+  CHECK(PolygonU(QuadOf(geometry)) == Corners{16, 23, 16, 23});
+  CHECK(PolygonV(QuadOf(geometry)) == Corners{36, 36, 39, 39});
+  CHECK(fx::AdvanceRoomTextureFrames(effect, geometry.View()));
   CHECK(effect.frame == 0);
-  CHECK(PolygonV(geometry) == Corners{32, 32, 35, 35});
+  CHECK(PolygonV(QuadOf(geometry)) == Corners{32, 32, 35, 35});
 }
 
 TEST_CASE("Texture frames on a triangle leave its fourth corner alone",
           "[field][field-room-effects]") {
-  Bytes geometry(44);
-  Put<std::uint8_t>(geometry, 4 + 0xF, 0x34);
-  Put<std::uint8_t>(geometry, 4 + 0x23, 0xAA);
-  Put<std::uint8_t>(geometry, 4 + 0x27, 0xBB);
+  GeometryGroups geometry = PolygonGroups();
+  geometry.records.at(0).triangles.at(0).uvs.back() = {.u = 0xAA, .v = 0xBB};
   fx::TextureFrameEffect effect = MakeFrameEffect();
+  effect.polygon = kTriangle;
   effect.delay = 0;
-  CHECK(fx::AdvanceRoomTextureFrames(effect, geometry));
-  CHECK(PolygonU(geometry) == Corners{24, 31, 24, 0xAA});
-  CHECK(PolygonV(geometry) == Corners{32, 32, 35, 0xBB});
+  CHECK(fx::AdvanceRoomTextureFrames(effect, geometry.View()));
+  CHECK(PolygonU(TriangleOf(geometry)) == Corners{24, 31, 24, 0xAA});
+  CHECK(PolygonV(TriangleOf(geometry)) == Corners{32, 32, 35, 0xBB});
+  CHECK(PolygonU(QuadOf(geometry)) == Corners{});
 }
 
 TEST_CASE("Texture frames with no columns use the divide-by-zero result",
           "[field][field-room-effects]") {
   ChannelWarnings warnings{kChannel};
-  Bytes geometry(44);
+  GeometryGroups geometry = PolygonGroups();
   fx::TextureFrameEffect effect = MakeFrameEffect();
   effect.delay = 0;
   effect.columns = 0;
-  CHECK(fx::AdvanceRoomTextureFrames(effect, geometry));
-  CHECK(PolygonU(geometry) == Corners{24, 31, 24, 31});
-  CHECK(PolygonV(geometry) == Corners{28, 28, 31, 31});
+  CHECK(fx::AdvanceRoomTextureFrames(effect, geometry.View()));
+  CHECK(PolygonU(QuadOf(geometry)) == Corners{24, 31, 24, 31});
+  CHECK(PolygonV(QuadOf(geometry)) == Corners{28, 28, 31, 31});
   CHECK(warnings.messages ==
         std::vector<std::string>{
             "Texture frame effect has no columns; frame 1 uses the hardware's "
             "divide-by-zero result"});
 }
 
-TEST_CASE(
-    "Texture frame and scroll effects stop on polygons outside the "
-    "geometry",
-    "[field][field-room-effects]") {
+TEST_CASE("Texture frame and scroll effects stop on polygons the room lacks",
+          "[field][field-room-effects]") {
   ChannelWarnings warnings{kChannel};
-  Bytes geometry(44);
+  GeometryGroups geometry = PolygonGroups();
+  const std::vector<content::RoomGeometryGroup> before = geometry.records;
   fx::TextureFrameEffect frames = MakeFrameEffect();
-  for (const std::int32_t offset : {30, 16, -1}) {
-    frames.geometry_offset = offset;
-    CHECK_FALSE(fx::AdvanceRoomTextureFrames(frames, geometry));
+  for (const content::RoomPolygonRef& polygon :
+       {content::RoomPolygonRef{.group = 1,
+                                .kind = content::RoomPolygonKind::kQuad},
+        content::RoomPolygonRef{.kind = content::RoomPolygonKind::kQuad,
+                                .index = 1},
+        content::RoomPolygonRef{.kind = content::RoomPolygonKind::kTriangle,
+                                .index = 2}}) {
+    frames.polygon = polygon;
+    CHECK_FALSE(fx::AdvanceRoomTextureFrames(frames, geometry.View()));
   }
   fx::TextureScrollEffect scroll = MakeScrollEffect();
-  scroll.geometry_offset = 40;
-  CHECK_FALSE(fx::ScrollRoomTextureCoordinates(scroll, geometry));
+  scroll.polygon.group = 4;
+  CHECK_FALSE(fx::ScrollRoomTextureCoordinates(scroll, geometry.View()));
   CHECK(frames.tick == 0);
-  CHECK(geometry == Bytes(44));
+  CHECK(geometry.records == before);
   CHECK(warnings.messages ==
         std::vector<std::string>{
-            "Texture frame effect stopped: its polygon at 30 leaves the 44 "
-            "byte geometry",
-            "Texture frame effect stopped: its polygon's UVs at 16 leave the "
-            "44 byte geometry",
-            "Texture frame effect stopped: its polygon at -1 leaves the 44 "
-            "byte geometry",
-            "Texture scroll effect stopped: its polygon at 40 leaves the 44 "
-            "byte geometry"});
+            "Texture frame effect stopped: geometry group 1 is past the 1 "
+            "groups",
+            "Texture frame effect stopped: geometry group 0 has no quad 1 (it "
+            "has 1)",
+            "Texture frame effect stopped: geometry group 0 has no triangle 2 "
+            "(it has 1)",
+            "Texture scroll effect stopped: geometry group 4 is past the 1 "
+            "groups"});
 }
 
 TEST_CASE("Texture scrolls wrap their window inside the base rectangle",
           "[field][field-room-effects]") {
-  Bytes geometry(44);
+  GeometryGroups geometry = PolygonGroups();
   fx::TextureScrollEffect effect = MakeScrollEffect();
-  CHECK(fx::ScrollRoomTextureCoordinates(effect, geometry));
-  CHECK(PolygonU(geometry) == Corners{10, 18, 10, 18});
-  CHECK(fx::ScrollRoomTextureCoordinates(effect, geometry));
+  CHECK(fx::ScrollRoomTextureCoordinates(effect, geometry.View()));
+  CHECK(PolygonU(QuadOf(geometry)) == Corners{10, 18, 10, 18});
+  CHECK(fx::ScrollRoomTextureCoordinates(effect, geometry.View()));
   CHECK(effect.current_u == 13);
   effect.step_u = -5;
   effect.step_v = -1;
-  CHECK(fx::ScrollRoomTextureCoordinates(effect, geometry));
+  CHECK(fx::ScrollRoomTextureCoordinates(effect, geometry.View()));
   CHECK(effect.current_u == 22);
-  CHECK(PolygonV(geometry) == Corners{4, 4, 8, 8});
+  CHECK(PolygonV(QuadOf(geometry)) == Corners{4, 4, 8, 8});
 }
 
 TEST_CASE("Texture images copy the next sheet cell and its half-size copy",
@@ -553,14 +549,15 @@ TEST_CASE("Texture image bands scroll and wrap their top rows to the foot",
 
 TEST_CASE("Swing effects settle at their rest angle and then reverse",
           "[field][field-room-effects]") {
-  Bytes geometry = MakeGeometry(1, 0);
+  GeometryGroups geometry = Groups(1);
+  const VS::Render::RoomGroupState& group = geometry.states.at(0);
   fx::SwingEffect effect = MakeSwing(1);
-  CHECK(fx::UpdateRoomRotationEffect(effect, geometry));
-  CHECK(GroupWord(geometry, 0, 5) == 100);
-  CHECK(fx::UpdateRoomRotationEffect(effect, geometry));
-  CHECK_FALSE(fx::UpdateRoomRotationEffect(effect, geometry));
-  CHECK(GroupWord(geometry, 0, 5) == 300);
-  CHECK(GroupWord(geometry, 0, 0) == 0x6000);
+  CHECK(fx::UpdateRoomRotationEffect(effect, geometry.View()));
+  CHECK(group.angles == content::RoomVector{0, 100, 0});
+  CHECK(fx::UpdateRoomRotationEffect(effect, geometry.View()));
+  CHECK_FALSE(fx::UpdateRoomRotationEffect(effect, geometry.View()));
+  CHECK(group.angles == content::RoomVector{0, 300, 0});
+  CHECK(group.flags == content::RoomGroupFlags{.subdivision = 3});
   fx::SwingEffect reversed = MakeSwing(1);
   reversed.needs_reset = 0;
   reversed.angle = 300;
@@ -571,24 +568,22 @@ TEST_CASE("Swing effects settle at their rest angle and then reverse",
   CHECK(effect == reversed);
 }
 
-TEST_CASE("Swing effects write the rotation word of their axis",
+TEST_CASE("Swing effects turn their group about their axis",
           "[field][field-room-effects]") {
   ChannelWarnings warnings{kChannel};
-  Bytes geometry = MakeGeometry(1, 0);
+  GeometryGroups geometry = Groups(1);
   fx::SwingEffect about_x = MakeSwing(2);
-  CHECK(fx::UpdateRoomRotationEffect(about_x, geometry));
+  CHECK(fx::UpdateRoomRotationEffect(about_x, geometry.View()));
   fx::SwingEffect about_z = MakeSwing(0);
-  CHECK(fx::UpdateRoomRotationEffect(about_z, geometry));
-  CHECK(GroupWord(geometry, 0, 4) == 100);
-  CHECK(GroupWord(geometry, 0, 6) == 100);
-  CHECK(GroupWord(geometry, 0, 0) == 0);
+  CHECK(fx::UpdateRoomRotationEffect(about_z, geometry.View()));
+  CHECK(geometry.states.at(0).angles == content::RoomVector{100, 0, 100});
+  CHECK(geometry.states.at(0).flags == content::RoomGroupFlags{});
   fx::SwingEffect outside = MakeSwing(1);
-  outside.geometry_offset = 200;
-  CHECK_FALSE(fx::UpdateRoomRotationEffect(outside, geometry));
+  outside.group = 1;
+  CHECK_FALSE(fx::UpdateRoomRotationEffect(outside, geometry.View()));
   CHECK(warnings.messages ==
         std::vector<std::string>{
-            "Swing effect refused: its group at 200 leaves the 68 byte "
-            "geometry"});
+            "Swing effect refused: the room has no geometry group 1"});
 }
 namespace {
 using Storage = fx::RoomEffectStorageId;
@@ -601,12 +596,12 @@ TEST_CASE("Room set-up fills the texture effect slots from their records",
   room.Initialize();
   const auto& slots = room.state.instances;
   fx::TextureFrameEffect frames;
-  frames.geometry_offset = StandardRoom::kPolygon;
+  frames.polygon = kQuad;
   frames.frame_count = 2;
   frames.columns = 1;
   frames.frame_height = 8;
   fx::SwingEffect swing;
-  swing.geometry_offset = static_cast<std::int32_t>(Group(1));
+  swing.group = 1;
   swing.needs_reset = 1;
   swing.axis = 3;
   CHECK(room.state.texture_effect_count == 2);
@@ -623,7 +618,6 @@ TEST_CASE("Room set-up builds the objects of the scripts that start active",
   room.Initialize();
   fx::RoomEffectObject first;
   first.group = 0;
-  first.group_offset = Group(0);
   first.cursor = 0;
   first.position = {80, -96, 112};
   first.rotation = {0x100, 0x200, 0x300};
@@ -650,7 +644,8 @@ TEST_CASE("Texture effects whose target the geometry lacks stop at once",
   std::get<content::RoomSwing>(room.host.textures.at(1).effect).group = 2;
   room.host.textures.at(1).starts_active = true;
   room.host.scripts.clear();
-  const Bytes geometry = room.host.geometry;
+  const std::vector<content::RoomGeometryGroup> records =
+      room.host.geometry.records;
   room.Initialize();
   CHECK(room.state.texture_effect_count == 2);
   for (const std::size_t slot : {0U, 1U}) {
@@ -661,17 +656,16 @@ TEST_CASE("Texture effects whose target the geometry lacks stop at once",
   fx::UpdateRoomEffects(room.state, room.host);
   CHECK(room.state.instances.at(0).active == 0);
   CHECK(room.state.instances.at(1).active == 0);
-  CHECK(room.host.geometry == geometry);
-  room.host.geometry.resize(8);
+  CHECK(room.host.geometry.records == records);
+  room.host.geometry = GeometryGroups{};
   room.Initialize();
   CHECK(warnings.messages ==
         Messages{"Texture effect 0 refused: geometry group 1 has no quad 0 "
                  "(it has 0)",
                  "Texture effect 1 refused: its group 2 is past the 2 groups",
-                 "Texture effect 0 refused: geometry section's 2 group records "
-                 "pass its end",
-                 "Texture effect 1 refused: geometry section's 2 group records "
-                 "pass its end"});
+                 "Texture effect 0 refused: geometry group 1 is past the 0 "
+                 "groups",
+                 "Texture effect 1 refused: its group 2 is past the 0 groups"});
 }
 
 TEST_CASE("Room set-up holds texture effects and scripts to their slots",
@@ -829,8 +823,7 @@ TEST_CASE("Room effect updates run active texture effects and scripts",
   StandardRoom room;
   room.Initialize();
   fx::UpdateRoomEffects(room.state, room.host);
-  CHECK(Get<std::uint8_t>(room.host.geometry, StandardRoom::kPolygon + 0x19) ==
-        8);
+  CHECK(room.Quad().uvs.at(0).v == 8);
   CHECK(std::get<fx::TextureFrameEffect>(room.state.instances.at(0).texture)
             .frame == 1);
   CHECK(room.state.instances.at(64).active == 1);
@@ -849,7 +842,7 @@ TEST_CASE("Room effect updates skip disabled slots and stop broken effects",
   CHECK(fx::ToggleRoomEffectUpdates(room.state, 0));
   CHECK(fx::ToggleRoomEffectUpdates(room.state, 64));
   room.state.instances.at(1).active = 1;
-  room.Swing().geometry_offset = 200;
+  room.Swing().group = 5;
   fx::UpdateRoomEffects(room.state, room.host);
   CHECK(std::get<fx::TextureFrameEffect>(room.state.instances.at(0).texture)
             .frame == 0);
@@ -857,8 +850,7 @@ TEST_CASE("Room effect updates skip disabled slots and stop broken effects",
         std::optional<std::size_t>{0});
   CHECK(room.state.instances.at(1).active == 0);
   CHECK(warnings.messages ==
-        Messages{"Swing effect refused: its group at 200 leaves the 188 byte "
-                 "geometry"});
+        Messages{"Swing effect refused: the room has no geometry group 5"});
 }
 
 TEST_CASE("Texture effect slots without an effect stop on their first update",
@@ -882,7 +874,7 @@ struct ScriptRoom {
   fx::RoomEffectState state;
 
   explicit ScriptRoom(content::RoomEffectScript script) {
-    host.geometry = MakeGeometry(1, 0);
+    host.geometry = Groups(1);
     host.scripts.push_back(std::move(script));
     fx::InitializeRoomEffects(state, host);
   }
@@ -898,7 +890,6 @@ struct ScriptRoom {
 fx::RoomEffectObject GroupObject() {
   fx::RoomEffectObject object;
   object.group = 0;
-  object.group_offset = Group(0);
   object.cursor = 0;
   return object;
 }
@@ -921,8 +912,10 @@ TEST_CASE("Effect scripts place a group by its transform",
   CHECK(room.Object(0).cursor == std::optional<std::size_t>{2});
   CHECK(room.Object(0).elapsed == 1);
   CHECK(room.Object(0).velocity == fx::RoomEffectVector{12, -12, 24});
-  CHECK(GroupWords(room.host.geometry, 0, 1, 6) ==
-        std::vector<std::int32_t>{11, -3, 6, 0x11, 0x22, 0x33});
+  CHECK(room.host.geometry.states.at(0).position ==
+        content::RoomVector{11, -3, 6});
+  CHECK(room.host.geometry.states.at(0).angles ==
+        content::RoomVector{0x11, 0x22, 0x33});
 }
 
 TEST_CASE("Effect scripts carry a placed group on its velocity",
@@ -931,33 +924,33 @@ TEST_CASE("Effect scripts carry a placed group on its velocity",
   CHECK(room.Run());
   CHECK(room.Run());
   CHECK_FALSE(room.Object(0).cursor);
-  CHECK(GroupWords(room.host.geometry, 0, 1, 3) ==
-        std::vector<std::int32_t>{12, -4, 8});
+  CHECK(room.host.geometry.states.at(0).position ==
+        content::RoomVector{12, -4, 8});
   CHECK_FALSE(room.Run());
 }
 
 TEST_CASE("Damped motion keeps rotations in a turn and slows by sixteenths",
           "[field][field-room-effects]") {
-  Bytes geometry = MakeGeometry(1, 0);
+  GeometryGroups geometry = Groups(1);
   fx::RoomEffectObject object = GroupObject();
   object.velocity = {32, -32, 16};
   object.velocity_damping = 4;
   object.rotation = {0xFF8, 0, 0};
   object.angular_velocity = {0x10, 0, 0};
   object.angular_damping = 8;
-  CHECK_FALSE(fx::StepRoomEffectDampedMotion(object, geometry));
+  CHECK_FALSE(fx::StepRoomEffectDampedMotion(object, geometry.View()));
   CHECK(object.position == fx::RoomEffectPosition{32, -32, 16});
   CHECK(object.rotation == fx::RoomEffectVector{8, 0, 0});
   CHECK(object.velocity == fx::RoomEffectVector{24, -24, 12});
   CHECK(object.angular_velocity == fx::RoomEffectVector{8, 0, 0});
-  CHECK(GroupWord(geometry, 0, 2) == -2);
-  CHECK(GroupWord(geometry, 0, 4) == 8);
+  CHECK(geometry.states.at(0).position == content::RoomVector{2, -2, 1});
+  CHECK(geometry.states.at(0).angles == content::RoomVector{8, 0, 0});
 }
 
 TEST_CASE("Gravity accelerates a group down to the floor and bounces it",
           "[field][field-room-effects]") {
   FakeHost host;
-  host.geometry = MakeGeometry(1, 0);
+  host.geometry = Groups(1);
   host.floor_code = 4;
   fx::RoomEffectObject object = GroupObject();
   object.position.x = 40;
@@ -966,7 +959,7 @@ TEST_CASE("Gravity accelerates a group down to the floor and bounces it",
   CHECK(fx::StepRoomEffectGravity(object, host));
   CHECK(object.position.y == 32);
   CHECK(object.velocity.y == 48);
-  CHECK(GroupWord(host.geometry, 0, 2) == 2);
+  CHECK(host.geometry.states.at(0).position == content::RoomVector{2, 2, 0});
   CHECK(fx::StepRoomEffectGravity(object, host));
   CHECK(object.position.y == 64);
   CHECK(object.velocity.y == 4);
@@ -977,7 +970,7 @@ TEST_CASE("Gravity accelerates a group down to the floor and bounces it",
 TEST_CASE("Gravity stops an undamped group and reads the floor's signed height",
           "[field][field-room-effects]") {
   FakeHost host;
-  host.geometry = MakeGeometry(1, 0);
+  host.geometry = Groups(1);
   fx::RoomEffectObject undamped = GroupObject();
   undamped.velocity = {0, 32, 0};
   CHECK_FALSE(fx::StepRoomEffectGravity(undamped, host));
@@ -1032,7 +1025,7 @@ TEST_CASE("Velocity commands set both vectors and their damping",
 TEST_CASE("Motion commands wait out their duration or until the group stops",
           "[field][field-room-effects]") {
   FakeHost host;
-  host.geometry = MakeGeometry(1, 0);
+  host.geometry = Groups(1);
   fx::RoomEffectObject object = GroupObject();
   const content::RoomScriptAdvanceMotion timed{
       .duration = 2, .motion = content::RoomScriptMotion::kNone};
@@ -1146,7 +1139,7 @@ TEST_CASE("Script commands start effects and show or hide groups",
           "[field][field-room-effects]") {
   StandardRoom room;
   room.Initialize();
-  auto& geometry = room.host.geometry;
+  VS::Render::RoomGroupState& group = room.host.geometry.states.at(1);
   CHECK(fx::ExecuteRoomEffectStartEffect(
             content::RoomScriptStartEffect{
                 .effect = {.kind = content::RoomEffectSlotKind::kTextureEffect,
@@ -1160,15 +1153,16 @@ TEST_CASE("Script commands start effects and show or hide groups",
             room.state, room.host) == RoomEffectCommandResult::kAdvance);
   CHECK(room.state.instances.at(65).active == 1);
   CHECK(room.state.instances.at(65).objects.size() == 1);
-  SetGroupWord(geometry, 1, 0, 0x2101);
+  group.flags = {.hidden = true, .subdivision = 1};
   CHECK(fx::ExecuteRoomEffectShowGroup(content::RoomScriptShowGroup{.group = 1},
-                                       geometry) ==
+                                       room.host.Geometry()) ==
         RoomEffectCommandResult::kAdvance);
-  CHECK(GroupWord(geometry, 1, 0) == 0x2001);
+  CHECK(group.flags == content::RoomGroupFlags{.subdivision = 1});
   CHECK(fx::ExecuteRoomEffectHideGroup(content::RoomScriptHideGroup{.group = 1},
-                                       geometry) ==
+                                       room.host.Geometry()) ==
         RoomEffectCommandResult::kAdvance);
-  CHECK(GroupWord(geometry, 1, 0) == 0x2101);
+  CHECK(group.flags ==
+        content::RoomGroupFlags{.hidden = true, .subdivision = 1});
 }
 
 TEST_CASE("Start effect commands refuse slots past their kind's table",
@@ -1200,24 +1194,28 @@ TEST_CASE("Hiding a script's object overwrites its group flags",
   ChannelWarnings warnings{kChannel};
   StandardRoom room;
   room.Initialize();
-  auto& geometry = room.host.geometry;
-  SetGroupWord(geometry, 0, 0, 0x2001);
+  std::vector<VS::Render::RoomGroupState>& groups = room.host.geometry.states;
+  groups.at(0).facing_mask = 0x01;
+  groups.at(0).flags.subdivision = 1;
+  groups.at(0).depth_bias = 7;
   const auto& objects = room.state.instances.at(64).objects;
-  CHECK(fx::HideRoomEffectObject(objects.at(0), geometry) ==
+  CHECK(fx::HideRoomEffectObject(objects.at(0), room.host.Geometry()) ==
         RoomEffectCommandResult::kAdvance);
-  CHECK(GroupWord(geometry, 0, 0) == 0x100);
-  const Bytes before = geometry;
-  CHECK(fx::HideRoomEffectObject(objects.at(1), geometry) ==
+  CHECK(groups.at(0) ==
+        VS::Render::RoomGroupState{.facing_mask = 0,
+                                   .flags = {.hidden = true},
+                                   .position = {5, -6, 7},
+                                   .angles = {0x100, 0x200, 0x300}});
+  const std::vector<VS::Render::RoomGroupState> before = groups;
+  CHECK(fx::HideRoomEffectObject(objects.at(1), room.host.Geometry()) ==
         RoomEffectCommandResult::kAdvance);
   fx::RoomEffectObject outside = objects.at(0);
   outside.group = 3;
-  outside.group_offset = 200;
-  CHECK(fx::HideRoomEffectObject(outside, geometry) ==
+  CHECK(fx::HideRoomEffectObject(outside, room.host.Geometry()) ==
         RoomEffectCommandResult::kAdvance);
-  CHECK(geometry == before);
+  CHECK(groups == before);
   CHECK(warnings.messages ==
-        Messages{"Effect object 3 refused: its group at 200 leaves the 188 "
-                 "byte geometry"});
+        Messages{"Effect object 3 refused: the room has 2 geometry groups"});
 }
 
 TEST_CASE("A script that restarts its own slot ends the pass on new objects",
@@ -1312,7 +1310,7 @@ void SetUpSwing(StandardRoom& room, content::RoomSwingAxis axis) {
 // The state SetUpSwing describes once a rotation has finished.
 fx::SwingEffect ReversedSwing(std::uint8_t axis) {
   fx::SwingEffect swing;
-  swing.geometry_offset = static_cast<std::int32_t>(Group(1));
+  swing.group = 1;
   swing.needs_reset = 1;
   swing.axis = axis;
   swing.angle = 0x10;
@@ -1330,15 +1328,18 @@ TEST_CASE("Finishing a door rotation rests the group and reverses the swing",
   StandardRoom room;
   SetUpSwing(room, content::RoomSwingAxis::kX);
   room.Initialize();
-  const Bytes geometry = room.host.geometry;
+  const std::vector<VS::Render::RoomGroupState> states =
+      room.host.geometry.states;
   const fx::SwingEffect swing = room.Swing();
   fx::FinishRoomDoorRotation(room.state, room.host, 1);
-  CHECK(room.host.geometry == geometry);
+  CHECK(room.host.geometry.states == states);
   CHECK(room.Swing() == swing);
   CHECK(fx::StartRoomEffect(room.state, room.host, 1));
   fx::FinishRoomDoorRotation(room.state, room.host, 1);
-  CHECK(GroupWord(room.host.geometry, 1, 5) == 0x40);
-  CHECK(GroupWord(room.host.geometry, 1, 0) == 0x6000);
+  CHECK(room.host.geometry.states.at(1).angles ==
+        content::RoomVector{0, 0x40, 0});
+  CHECK(room.host.geometry.states.at(1).flags ==
+        content::RoomGroupFlags{.subdivision = 3});
   CHECK(room.Swing() == ReversedSwing(2));
   CHECK(room.state.instances.at(1).active == 0);
 }
@@ -1369,12 +1370,13 @@ TEST_CASE("Finishing a tilt rotation rests the group on the swing's axis",
   SetUpSwing(room, content::RoomSwingAxis::kX);
   room.Initialize();
   fx::FinishRoomTiltRotation(room.state, room.host, 1);
-  CHECK(GroupWord(room.host.geometry, 1, 4) == 0x40);
-  CHECK(GroupWord(room.host.geometry, 1, 0) == 0);
+  CHECK(room.host.geometry.states.at(1).angles ==
+        content::RoomVector{0x40, 0, 0});
+  CHECK(room.host.geometry.states.at(1).flags == content::RoomGroupFlags{});
   CHECK(room.Swing() == ReversedSwing(2));
   room.Swing().axis = 3;
   fx::FinishRoomTiltRotation(room.state, room.host, 1);
-  CHECK(GroupWord(room.host.geometry, 1, 6) == 0x10);
+  CHECK(room.host.geometry.states.at(1).angles.at(2) == 0x10);
   fx::FinishRoomTiltRotation(room.state, room.host, 0);
   fx::FinishRoomTiltRotation(room.state, room.host, 2);
   CHECK(warnings.messages ==
@@ -1398,27 +1400,22 @@ TEST_CASE("Room effect arithmetic wraps and divides as the R3000 does",
 }
 
 namespace {
-std::uint32_t Length(const Bytes& bytes) {
-  return static_cast<std::uint32_t>(bytes.size());
-}
-
 // The typed records a StandardRoom's host holds, as the current room's, with
 // `sound_effects` as its sound bank.
 VS::Content::RoomDefinition EffectsRoom(
     const FakeHost& host,
     std::vector<VS::Content::RoomSoundEffect> sound_effects = {}) {
   VS::Content::RoomDefinition room;
+  room.geometry.groups = host.geometry.records;
   room.effects.texture_effects = host.textures;
   room.effects.effect_scripts = host.scripts;
   room.gameplay.sound_effects = std::move(sound_effects);
   return room;
 }
 
-// Points the loaded room at a StandardRoom's geometry and typed effects over
-// a scratch game heap, and restores the room and the live effect state
-// afterwards.
+// Installs a StandardRoom's typed geometry and effects as the current room
+// over a scratch game heap, and restores the live effect state afterwards.
 struct LiveRoom {
-  VS::Field::RoomDataRecord saved_room = VS::Field::roomData;
   fx::RoomEffectState saved_state = fx::LiveRoomEffectState();
   alignas(VS::Core::Memory::kHeapUnitBytes)
       std::array<std::byte, VS::Core::Memory::kHeapUnitBytes * 64> arena{};
@@ -1430,23 +1427,16 @@ struct LiveRoom {
       std::vector<VS::Content::RoomSoundEffect> sound_effects = {})
       : instance{EffectsRoom(room.host, std::move(sound_effects))} {
     fx::LiveRoomEffectState() = fx::RoomEffectState{};
-    VS::Field::roomData = VS::Field::RoomDataRecord{};
-    VS::Field::roomData.geometry =
-        reinterpret_cast<int*>(room.host.geometry.data());
-    VS::Field::roomData.header.geometry_length = Length(room.host.geometry);
   }
   LiveRoom(const LiveRoom&) = delete;
   LiveRoom& operator=(const LiveRoom&) = delete;
   LiveRoom(LiveRoom&&) = delete;
   LiveRoom& operator=(LiveRoom&&) = delete;
-  ~LiveRoom() {
-    VS::Field::roomData = saved_room;
-    fx::LiveRoomEffectState() = std::move(saved_state);
-  }
+  ~LiveRoom() { fx::LiveRoomEffectState() = std::move(saved_state); }
 };
 }  // namespace
 
-TEST_CASE("Live room effects set up over the loaded room's sections and heap",
+TEST_CASE("Live room effects set up over the current room's records and heap",
           "[field][field-room-effects]") {
   LiveRoom live;
   fx::LiveInitializeRoomEffects();
@@ -1454,34 +1444,35 @@ TEST_CASE("Live room effects set up over the loaded room's sections and heap",
   CHECK(state.texture_effect_count == 2);
   CHECK(state.script_count == 2);
   CHECK(VS::Core::Memory::GameHeap().AllocatedBlocks().size() == 1);
-  CHECK(fx::LiveFindRoomGeometryGroup(1) ==
-        VS::Field::roomData.geometry + (Group(1) / sizeof(int)));
+  CHECK(fx::LiveFindRoomGeometryGroup(1));
+  CHECK_FALSE(fx::LiveFindRoomGeometryGroup(2));
   CHECK(fx::LiveHideRoomGeometryGroup(1) == 1);
-  CHECK(GroupWord(live.room.host.geometry, 1, 0) == 0x100);
+  CHECK(live.instance.Instance().group_states.at(1).flags.hidden);
   CHECK(fx::LiveReleaseRoomEffects() == 1);
 }
 
-TEST_CASE("Live room effects update the loaded room and free their objects",
+TEST_CASE("Live room effects update the current room and free their objects",
           "[field][field-room-effects]") {
   LiveRoom live;
   fx::LiveInitializeRoomEffects();
   fx::LiveUpdateRoomEffects();
-  CHECK(Get<std::uint8_t>(live.room.host.geometry,
-                          StandardRoom::kPolygon + 0x19) == 8);
+  CHECK(live.instance.Room().geometry.groups.at(0).quads.at(0).uvs.at(0).v ==
+        8);
   CHECK(fx::LiveIsRoomEffectActive(0) == 1);
   CHECK(fx::LiveReleaseRoomEffects() == 1);
   CHECK(VS::Core::Memory::GameHeap().AllocatedBlocks().empty());
 }
 
-TEST_CASE("Live room effects refuse empty sections",
+TEST_CASE("Live room effects find no geometry groups the room lacks",
           "[field][field-room-effects]") {
   ChannelWarnings warnings{kChannel};
-  LiveRoom live;
-  VS::Field::roomData.header.geometry_length = 0xFFFFFFFFU;
-  CHECK(fx::LiveFindRoomGeometryGroup(0) == nullptr);
-  VS::Field::roomData.header.geometry_length = Length(live.room.host.geometry);
-  VS::Field::roomData.geometry = nullptr;
-  CHECK(fx::LiveShowRoomGeometryGroup(0) == 0);
+  {
+    const VS::test_support::ScopedRoomInstance empty;
+    CHECK_FALSE(fx::LiveFindRoomGeometryGroup(0));
+    CHECK(fx::LiveShowRoomGeometryGroup(0) == 0);
+  }
+  CHECK_FALSE(fx::LiveFindRoomGeometryGroup(0));
+  CHECK(fx::LiveHideRoomGeometryGroup(0) == 0);
   CHECK(warnings.messages.empty());
 }
 

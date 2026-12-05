@@ -140,7 +140,7 @@ ab940c410a2c,DIV-ZERO,medium,pattern,,NextDivisor,Native/Engine/src/Render/Encod
 0976c121a0e4,DIV-ZERO,medium,pattern,,Triangle,Native/Engine/src/Render/PageSpace.cpp,570,sarea,50,10,open,
 27f2b8dc6273,DIV-ZERO,low,pattern,,FixedStep,Native/Engine/src/Render/PaletteAnimation.cpp,477,(std::int32_t{duration} * 2),50,10,guarded,"divisor is the fade duration; FixedStep's only caller StoreFixedTargets divides only when duration != 0 and sets the channels directly otherwise (main.c:10780-10830, 10997-11060); RenderPaletteTests ""The background gradient offsets and clamps the room colours"" covers the zero-duration path"
 8f98ff1619a7,DIV-ZERO,low,pattern,F04175,TransformModelTint,Native/Engine/src/Render/PaletteAnimation.cpp,889,(std::int32_t{duration} * 2),50,10,guarded,"divisor is the fade duration inside the duration != 0 branch; a zero duration sets the blend directly (main.c:11055-11220); RenderPaletteTests ""The grey tint modes move the room tint's blend"" covers the zero-duration path"
-b82fd24e6700,DIV-ZERO,medium,pattern,,BuildRoomView,Native/Engine/src/Render/RoomDraw.cpp,232,camera.scale,50,10,open,
+b82fd24e6700,DIV-ZERO,medium,pattern,,BuildRoomView,Native/Engine/src/Render/RoomDraw.cpp,111,camera.scale,50,10,open,
 cc3c38c87b36,DIV-ZERO,medium,pattern,F00768,InterpolateRoomLightTriangle,Native/Engine/src/Render/RoomLighting.cpp,56,static_cast,50,10,open,
 32424de85ec7,DIV-ZERO,medium,pattern,,Scaled,Native/Engine/src/Render/TextureRegionDraw.cpp,27,divisor,54,25,open,
 5885e403062f,DIV-ZERO,medium,pattern,,Scaled,Native/Engine/src/Render/TextureRegionDraw.cpp,27,divisor,54,25,open,
@@ -180,8 +180,8 @@ dccc46474def,DIV-ZERO,medium,pattern,,GaugeFill,Native/Game/src/Battle/HudRender
 7b99a6c8629a,DIV-ZERO,medium,pattern,,AdvanceTargetPage,Native/Game/src/Battle/TargetPagesLive.cpp,133,book.pages.size(),56,24,open,
 e5934119e4ad,DIV-ZERO,medium,pattern,,MoveSphereCursorAcross,Native/Game/src/Battle/Targeting.cpp,1092,length,56,24,open,
 f1001b5e0eea,DIV-ZERO,medium,pattern,,MoveSphereCursorAcross,Native/Game/src/Battle/Targeting.cpp,1092,length,56,24,open,
-0dbef81e71ab,DIV-ZERO,medium,pattern,,InspectNavigation,Native/Game/src/Diagnostics/PlayerObservation.cpp,630,result.spacing,none,,open,
-f5ccef9ecb90,DIV-ZERO,medium,pattern,,InspectNavigation,Native/Game/src/Diagnostics/PlayerObservation.cpp,630,result.spacing,none,,open,
+0dbef81e71ab,DIV-ZERO,medium,pattern,,InspectNavigation,Native/Game/src/Diagnostics/PlayerObservation.cpp,641,result.spacing,none,,open,
+f5ccef9ecb90,DIV-ZERO,medium,pattern,,InspectNavigation,Native/Game/src/Diagnostics/PlayerObservation.cpp,641,result.spacing,none,,open,
 d2f84bfba13e,DIV-ZERO,medium,pattern,F01473,SampleEffectCurve,Native/Game/src/Effects/Curves.cpp,106,static_cast,61,31,open,
 3b16545a1f1a,DIV-ZERO,medium,pattern,,PackageRecordFor,Native/Game/src/Effects/EffectResourcesLive.cpp,137,packageRecords.size(),61,31,open,
 a8e81ea7325a,DIV-ZERO,medium,pattern,,FindOrAdd,Native/Game/src/Effects/PackageExtentsLive.cpp,116,records.size(),61,31,open,
@@ -200,14 +200,13 @@ d8302cd6db9a,DIV-ZERO,medium,pattern,,PlaceOnRing,Native/Game/src/Effects/TrailE
 e6d7a1ec1249,DIV-ZERO,medium,pattern,F01464,InterpolateTransformSpline,Native/Game/src/Effects/Transforms.cpp,578,Steps(definition),61,31,open,
 f258d1b5c0e8,DIV-ZERO,medium,pattern,F01464,InterpolateTransformSpline,Native/Game/src/Effects/Transforms.cpp,578,Steps(definition),61,31,open,
 a3f5f3fa4990,DIV-ZERO,low,pattern,F00645,QueueTiledBackgroundLoad,Native/Game/src/Field/Background.cpp,305,(kPageColumnMask + 1),45,3,guarded,kPageColumnMask is constexpr 0x3F; the divisor is the nonzero constant 64
-0ae4e407fcd9,DIV-ZERO,medium,pattern,,RefreshLiveAshleyInteractionTile,Native/Game/src/Field/ChestInteractionsLive.cpp,897,alignof(VS::Actors::ActorRecord),45,3,open,
+0ae4e407fcd9,DIV-ZERO,medium,pattern,,RefreshLiveAshleyInteractionTile,Native/Game/src/Field/ChestInteractionsLive.cpp,886,alignof(VS::Actors::ActorRecord),45,3,open,
 8541fd50a41f,DIV-ZERO,medium,pattern,,ParticleCount,Native/Game/src/Field/Environment.cpp,78,cells_per_particle,45,3,open,
 92cbbfea0a60,DIV-ZERO,medium,pattern,F00668,DrawRoomBackgroundTiles,Native/Game/src/Field/Environment.cpp,409,cell_units,45,3,guarded,CellsCoverRows accepts only 16/32/64-unit cells; division occurs only in the valid branch. Invalid layouts draw the backing fill. Native background cell size controls actual submitted geometry verifies 16-unit quads and refusal of zero units.
 d29ebfc3e3a8,DIV-ZERO,medium,pattern,F00668,DrawRoomBackgroundTiles,Native/Game/src/Field/Environment.cpp,409,cell_units,45,3,guarded,CellsCoverRows accepts only 16/32/64-unit cells; division occurs only in the valid branch. Invalid layouts draw the backing fill. Native background cell size controls actual submitted geometry verifies 16-unit quads and refusal of zero units.
 e8ba8616e5d1,DIV-ZERO,medium,pattern,F00668,DrawRoomBackgroundTiles,Native/Game/src/Field/Environment.cpp,426,layout.width,45,3,guarded,CellsCoverRows requires width 1..64 and enough cells before the modulo branch. Tiled background draws only a sized layout and Background cells refuse a layout missing cells cover the refusal path; Native background cell size controls actual submitted geometry exercises the native geometry path.
 f2844639754b,DIV-ZERO,medium,pattern,,CountdownMove,Native/Game/src/Field/GimmickDynamics.cpp,224,count,45,3,open,
 44b3a90fd1ac,DIV-ZERO,medium,pattern,,ReadableQueryRecord,Native/Game/src/Field/GimmickPlacementLive.cpp,57,alignof(VS::Field::GimmickInstance),45,3,open,
-695570146789,DIV-ZERO,medium,pattern,,GeometryGroupCount,Native/Game/src/Field/RoomRendering.cpp,81,room_effects,45,3,open,
 254d310e4e9a,DIV-ZERO,medium,pattern,,QuarterPercent,Native/Game/src/Field/Traps.cpp,38,denominator,45,3,guarded,"all three callers (ApplyLimbDefense, ApplyShieldDefense) call QuarterPercent only after checking that the max DP or PP denominator is nonzero"
 e90dfbe21c21,DIV-ZERO,low,pattern,,PanelDefense,Native/Game/src/Field/Traps.cpp,100,((risk / 2) + kRiskDefenseBase),45,3,false-positive,"risk is an unsigned 16-bit value, so the divisor (risk / 2) + kRiskDefenseBase is at least 100"
 d621538737a1,DIV-ZERO,medium,pattern,F02624,DrawNextUnlockPoints,Native/Game/src/Menu/BreakArtsCore.cpp,280,static_cast,60,34,open,
@@ -274,8 +273,8 @@ daabfcafea33,NARROW-ID,medium,pattern,,InventoryIndices,Native/Game/include/Item
 8cba3692ef57,NARROW-ID,medium,pattern,,InventoryIndices,Native/Game/include/Items/ItemRecords.hpp,543,InventoryIndices.misc,58,15,open,
 d5425c450161,NARROW-ID,medium,pattern,,DefenderLimb,Native/Game/include/Items/ItemRecords.hpp,728,DefenderLimb.name_index,58,15,open,
 df324a572825,NULL-TABLE,medium,pattern,,UnlinkLiveActorFromRoomList,Native/Game/src/Actors/ActorRosterLive.cpp,203,actors[decision.slot],55,14,open,
-047b269efca1,NULL-TABLE,medium,pattern,,TriggerLiveActorTrap,Native/Game/src/Field/ChestInteractionsLive.cpp,1017,actors[actor],45,3,open,
-d426f31fcbb0,NULL-TABLE,medium,pattern,,SnapLiveRoomActorsToSupport,Native/Game/src/Field/CollisionMapLive.cpp,350,actorRecords[slot],57,23,guarded,"the write loop only touches slots whose optional was filled by the read loop, which skips null actor records; the typed core between the loops does not change the actor table"
+047b269efca1,NULL-TABLE,medium,pattern,,TriggerLiveActorTrap,Native/Game/src/Field/ChestInteractionsLive.cpp,1006,actors[actor],45,3,open,
+d426f31fcbb0,NULL-TABLE,medium,pattern,,SnapLiveRoomActorsToSupport,Native/Game/src/Field/CollisionMapLive.cpp,344,actorRecords[slot],57,23,guarded,"the write loop only touches slots whose optional was filled by the read loop, which skips null actor records; the typed core between the loops does not change the actor table"
 7ec5efb7dd69,POINTER-INT,high,compiler,,Report,Native/Engine/src/Audio/Cutscene/StreamBuffersLive.cpp,202,-Wshorten-64-to-32: implicit conversion loses integer precision: 'size_t' (aka 'unsigned long long') to 'unsigned long',253,30A,open,
 ecbe1cc8caba,POINTER-INT,high,compiler,,RefusalReason,Native/Engine/src/Audio/Driver/SoundDriverLive.cpp,97,-Wshorten-64-to-32: implicit conversion loses integer precision: 'size_t' (aka 'unsigned long long') to 'unsigned long',253,30A,open,
 7909d7cef64a,POINTER-INT,high,compiler,,RefusalReason,Native/Engine/src/Audio/Driver/SoundDriverLive.cpp,101,-Wshorten-64-to-32: implicit conversion loses integer precision: 'size_t' (aka 'unsigned long long') to 'unsigned long',253,30A,open,

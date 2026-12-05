@@ -33,7 +33,7 @@ using mpd::S8;
 using mpd::U16;
 using mpd::U8;
 
-// Group record fields (RD:29-36).
+// Group record fields, kRoomGeometryGroupBytes long.
 constexpr std::size_t kFacingMaskAt = 0;
 constexpr std::size_t kFlagsAt = 1;
 constexpr std::size_t kDepthBiasAt = 2;
@@ -57,7 +57,7 @@ constexpr std::uint8_t kThirdPersonBit = 0x80;
 constexpr unsigned kEighthShift = 3;
 constexpr std::int32_t kEighth = std::int32_t{1} << kEighthShift;
 
-// Polygon record fields (RD:39-50).
+// Polygon record fields: kRoomTriangleBytes or kRoomQuadBytes long.
 constexpr std::size_t kBaseAt = 0;
 constexpr std::array<std::size_t, kRoomQuadCornerCount> kCornerAt{0, 6, 9, 32};
 constexpr std::array<std::size_t, kRoomQuadCornerCount> kColorAt{
@@ -625,7 +625,17 @@ Result<RoomPaletteBinding> PaletteOf(
 }  // namespace
 std::expected<RoomGeometryDecoded, std::string> DecodeRoomGeometry(
     const MpdFile& file) {
-  const Bytes section = MpdSection(file, MpdRoomSection::kGeometry);
+  auto decoded =
+      DecodeRoomGeometrySection(MpdSection(file, MpdRoomSection::kGeometry));
+  if (!decoded) return decoded;
+  if (auto valid = ValidateRoomGeometry(decoded->records); !valid) {
+    return std::unexpected(valid.error());
+  }
+  return decoded;
+}
+
+std::expected<RoomGeometryDecoded, std::string> DecodeRoomGeometrySection(
+    std::span<const std::byte> section) {
   RoomGeometryDecoded decoded;
   if (section.empty()) return decoded;
   auto layout = MeasureRoomGeometry(section);
@@ -638,9 +648,6 @@ std::expected<RoomGeometryDecoded, std::string> DecodeRoomGeometry(
         DecodeGroup(section, *layout, group, decoded.import.groups.at(group));
     if (!read) return std::unexpected(read.error());
     decoded.records.groups.push_back(std::move(*read));
-  }
-  if (auto valid = ValidateRoomGeometry(decoded.records); !valid) {
-    return std::unexpected(valid.error());
   }
   return decoded;
 }

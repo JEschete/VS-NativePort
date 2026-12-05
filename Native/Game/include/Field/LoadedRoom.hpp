@@ -20,6 +20,7 @@
 #include "Field/PlatformPlacement.hpp"
 #include "Field/WeatherArea.hpp"
 #include "Items/ItemRecords.hpp"
+#include "Render/RoomDraw.hpp"
 
 // The loaded room (#198, ASSET_PIPELINE.md §6.3). Each load builds the game's
 // own instance of the room from its converted records: a copy the room's
@@ -34,6 +35,11 @@ namespace VS::Field {
 // The kind the trap and save point code reads from a floor trigger: a trap's
 // kind (0-15), or this for a save point.
 inline constexpr std::int16_t kSavePointTriggerKind = 16;
+
+// What the room loader adds to every polygon's texture page word
+// (146C.c:15663 passes 11): the records name pages in zone TIM coordinates,
+// and the zone's textures load eleven pages to the right in VRAM.
+inline constexpr std::uint16_t kRoomTexturePageOffset = 11;
 
 // A floor trigger with the state the game keeps on it, which the original
 // wrote over the room file's records.
@@ -110,8 +116,15 @@ struct RoomInstance {
   // The records the instance was built from; null for a test's room.
   Content::SharedRoom definition;
   // The game's copy of the records. The game changes its tile cells
-  // (room.navigation.tiles: doors, chests and switches set passability).
+  // (room.navigation.tiles: doors, chests and switches set passability), its
+  // polygons' colours and texture coordinates (room effects), and the room
+  // loader moves its polygons' texture pages (kRoomTexturePageOffset).
   Content::RoomDefinition room;
+  // The state of each room.geometry group, in order, starting from its
+  // record: effects, moving platforms and view occlusion move, turn, hide
+  // and disable groups, as the original did over the room file's group
+  // records.
+  std::vector<Render::RoomGroupState> group_states;
   // The collision height samples built from room.navigation.collision; a map
   // with no header when the room has no collision, and the reason when its
   // records do not fit the runtime's 16-bit grid header.
@@ -150,10 +163,11 @@ struct RoomInstance {
 // Valid until the room changes.
 [[nodiscard]] std::span<MovingPlatform> CurrentRoomPlatforms() noexcept;
 // The room loader, as the room's sections store: builds the current room's
-// instance from `room`. A null room frees the instance.
+// instance from `room`, its texture pages moved by kRoomTexturePageOffset. A
+// null room frees the instance.
 void SetCurrentRoomDefinition(Content::SharedRoom room);
-// Makes `room` the current room's instance, with no definition (tests'
-// synthetic rooms).
+// Makes `room` the current room's instance as it is, with no definition
+// (tests' synthetic rooms).
 RoomInstance& InstallCurrentRoom(Content::RoomDefinition room);
 // Frees the current room's instance, as the room's sections free.
 void ClearCurrentRoom() noexcept;

@@ -21,6 +21,7 @@
 
 #include "Content/ImageFiles.hpp"
 #include "Content/JsonText.hpp"
+#include "Content/MpdFields.hpp"
 #include "Content/MpdFile.hpp"
 #include "Content/RoomGeometry.hpp"
 #include "Content/RoomGeometryLayout.hpp"
@@ -741,30 +742,83 @@ std::vector<content::RoomZoneTexture> ZoneTextures(const fs::path& rooms,
   return Required(content::RoomZoneTexturesOf(file));
 }
 
-// Whether the native room drawer reads the group record and the first three
-// corners of each polygon as the typed group holds them. RoomDraw names the
-// origin halfwords "bounds": the second of each pair is the sign extension.
+// The original drawer read a group's facing mask, flags byte and depth bias
+// from its record's first word, and its origin and angles from words at +4
+// and +16; a polygon's first three corners as corner 0's halfwords plus
+// signed byte offsets from it at +6 and +9, scaled by the group's coordinate
+// shift. The typed draw must start from the same values in the converted
+// records, also at the precision a flag swap (SwapRoomGeometryGroupFlags)
+// gives a group.
+constexpr std::size_t kRecordOriginAt = 4;
+constexpr std::size_t kRecordAnglesAt = 16;
+constexpr auto kRecordCornerAt = std::to_array<std::size_t>({0, 6, 9});
+static_assert(kRecordCornerAt.size() == VS::Render::kRoomTriangleCorners);
+
 bool NativeGroupMatches(std::span<const std::byte> section,
                         const content::RoomGeometryGroup& group,
                         std::size_t index) {
-  const auto native = VS::Render::ReadRoomGroup(section, index);
-  if (!native) return false;
-  const std::uint32_t flags = native->flags;
-  bool same = (flags & 0xFFU) == group.facing_mask &&
-              ((flags & 0x100U) != 0) == group.flags.hidden &&
-              ((flags & 0x400U) != 0) == group.flags.camera_facing &&
-              ((flags & 0x800U) != 0) == group.flags.full_precision &&
-              ((flags & 0x1000U) != 0) == group.flags.disabled &&
-              ((flags >> 13U) & 3U) == group.flags.subdivision &&
-              ((flags & 0x8000U) != 0) == group.flags.third_person_only &&
-              static_cast<std::int16_t>(flags >> 16U) == group.depth_bias;
-  for (std::size_t axis = 0; axis < 3; ++axis) {
-    same = same && native->bounds.at(axis)[0] == group.origin.at(axis) &&
-           native->bounds.at(axis)[1] == (group.origin.at(axis) < 0 ? -1 : 0);
+  namespace mpd = content::mpd;
+  const auto record = section.subspan(
+      content::RoomGeometryGroupOffset(static_cast<std::uint32_t>(index)),
+      content::kRoomGeometryGroupBytes);
+  const VS::Render::RoomGroupState state =
+      VS::Render::InitialRoomGroupState(group);
+  const std::uint32_t flags = mpd::U8(record, 1);
+  bool same = mpd::U8(record, 0) == state.facing_mask &&
+              ((flags & 0x01U) != 0) == state.flags.hidden &&
+              ((flags & 0x04U) != 0) == state.flags.camera_facing &&
+              ((flags & 0x08U) != 0) == state.flags.full_precision &&
+              ((flags & 0x10U) != 0) == state.flags.disabled &&
+              ((flags >> 5U) & 3U) == state.flags.subdivision &&
+              ((flags & 0x80U) != 0) == state.flags.third_person_only &&
+              mpd::S16(record, 2) == state.depth_bias;
+  for (std::size_t axis = 0; axis < VS::Render::kRoomAxes; ++axis) {
+    const std::size_t word = axis * sizeof(std::int32_t);
+    same =
+        same &&
+        mpd::S32(record, kRecordOriginAt + word) == state.position.at(axis) &&
+        mpd::S32(record, kRecordAnglesAt + word) == state.angles.at(axis);
   }
-  return same && native->angles.x == group.angles[0] &&
-         native->angles.y == group.angles[1] &&
-         native->angles.z == group.angles[2];
+  return same;
+}
+
+// Corner `corner` of a polygon record as the original drawer read it at
+// `shift`, each axis wrapping to a halfword.
+VS::Render::RoomPosition RecordCorner(std::span<const std::byte> record,
+                                      std::size_t corner, std::uint32_t shift) {
+  std::array<std::int16_t, VS::Render::kRoomAxes> axes{};
+  for (std::size_t axis = 0; axis < axes.size(); ++axis) {
+    std::int32_t value = content::mpd::S16(record, axis * sizeof(std::int16_t));
+    if (corner != 0) {
+      const std::int8_t offset =
+          content::mpd::S8(record, kRecordCornerAt.at(corner) + axis);
+      value += offset * (std::int32_t{1} << shift);
+    }
+    axes.at(axis) =
+        static_cast<std::int16_t>(static_cast<std::uint16_t>(value));
+  }
+  return {.x = axes[0], .y = axes[1], .z = axes[2]};
+}
+
+// The corners the typed draw reads from `polygon` that differ from the
+// record's, at the group's authored precision and at the other one.
+std::size_t CornerMismatches(std::span<const std::byte> record,
+                             const content::RoomPolygon& polygon,
+                             bool full_precision) {
+  const std::uint32_t authored =
+      VS::Render::RoomCoordinateShift(full_precision);
+  std::size_t mismatches = 0;
+  for (const std::uint32_t current :
+       {authored, VS::Render::RoomCoordinateShift(!full_precision)}) {
+    const auto positions = VS::Render::DecodeRoomPolygonVertices(
+        polygon, {.authored = authored, .current = current});
+    for (std::size_t corner = 0; corner < positions.size(); ++corner) {
+      if (positions.at(corner) != RecordCorner(record, corner, current)) {
+        ++mismatches;
+      }
+    }
+  }
+  return mismatches;
 }
 
 std::size_t NativeMismatches(std::span<const std::byte> section,
@@ -775,22 +829,12 @@ std::size_t NativeMismatches(std::span<const std::byte> section,
   for (std::size_t index = 0; index < geometry.groups.size(); ++index) {
     const content::RoomGeometryGroup& group = geometry.groups[index];
     if (!NativeGroupMatches(section, group, index)) ++mismatches;
-    const std::uint32_t shift = group.flags.full_precision ? 0 : 3;
     const auto check = [&](const content::RoomPolygon& polygon,
                            content::RoomPolygonRef ref) {
       const std::size_t offset =
           Required(content::RoomPolygonOffset(layout, ref));
-      const auto positions = VS::Render::DecodeRoomPolygonVertices(
-          section.subspan(offset).first<VS::Render::kRoomCoordinateBytes>(),
-          shift);
-      for (std::size_t corner = 0; corner < positions.size(); ++corner) {
-        const content::RoomVector& expected = polygon.corners.at(corner);
-        if (positions.at(corner).x != expected[0] ||
-            positions.at(corner).y != expected[1] ||
-            positions.at(corner).z != expected[2]) {
-          ++mismatches;
-        }
-      }
+      mismatches += CornerMismatches(section.subspan(offset), polygon,
+                                     group.flags.full_precision);
     };
     const auto number = static_cast<std::uint32_t>(index);
     for (std::uint32_t at = 0; at < group.triangles.size(); ++at) {

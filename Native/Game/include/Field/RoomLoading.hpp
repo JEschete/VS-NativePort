@@ -576,15 +576,15 @@ class RoomSectionHost : public virtual RoomLoadReporter {
  public:
   virtual void ClearRoomTint() = 0;
   // Copies the section lengths and sections into the room record (a new
-  // low-end block) and marks it loaded by `owner_room_index`, undisplayed;
-  // false when the block cannot be taken.
+  // low-end block), marks it loaded by `owner_room_index`, undisplayed, and
+  // installs the room's instance (texture pages relocated, as the original's
+  // texture id offset did next); false when the block cannot be taken.
   virtual bool StoreRoomSections(int owner_room_index,
                                  const RoomSectionLayout& layout,
                                  std::span<const std::byte> sections) = 0;
   // The loaded room's section, bounded by its length; empty when absent.
   [[nodiscard]] virtual std::span<std::byte> RoomSection(
       RoomSectionId section) = 0;
-  virtual void OffsetRoomTextureIds() = 0;
   // Resolves the minimap scene, restores its visits and marks its first
   // room visited.
   virtual void PrepareMinimapScene() = 0;

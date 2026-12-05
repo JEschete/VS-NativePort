@@ -157,9 +157,6 @@ constexpr int kProjectionDistanceDivisor = 8;
 constexpr int kRoomMusicVolume = 0x7F;
 // The ticks the previous zone's music fades out over (146C.c:14821).
 constexpr int kZoneMusicFadeTicks = 0x78;
-// The geometry's texture ids are offset past the shared pages
-// (146C.c:15712).
-constexpr int kRoomTextureIdOffset = 11;
 // The unload's frames draw into the ordering table 0x10 bytes into the
 // frame's block and present its last entry (146C.c:15496-15500).
 constexpr std::ptrdiff_t kOrderingTableOffsetEntries = 4;
@@ -629,11 +626,6 @@ class LiveSections : public Host {
   [[nodiscard]] std::span<std::byte> RoomSection(
       RoomSectionId section) override {
     return LiveRoomSection(section);
-  }
-
-  void OffsetRoomTextureIds() override {
-    LiveOffsetRoomTextureIds(kRoomTextureIdOffset,
-                             VS::Field::roomData.geometry);
   }
 
   // decomp: BATTLE.PRG loadMpdRoomSection

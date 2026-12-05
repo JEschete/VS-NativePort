@@ -7,24 +7,19 @@
 #include <optional>
 #include <span>
 
+#include "Content/RoomGeometry.hpp"
 #include "Core/Math/Matrix.hpp"
 #include "Core/Math/Projection.hpp"
 #include "Core/Math/ScalarMath.hpp"
 #include "Render/DrawPolygon.hpp"
 
-// MPD room geometry: group views, polygon decoding and projection,
-// subdivision, depth linking, the sky dome and the room tint post-pass. Every
-// read stays inside the byte span the caller supplies, clip settings are
-// passed explicitly, and polygons reach the frame only as typed draws
+// Room geometry: group views, polygon projection, subdivision, depth
+// linking, the sky dome and the room tint post-pass. Groups and polygons are
+// the room's typed records (Content/RoomGeometry.hpp) beside the owned
+// runtime state effects change (RoomGroupState); clip settings are passed
+// explicitly, and polygons reach the frame only as typed draws
 // (Render/DrawPolygon.hpp) through a RoomDrawQueue; no GP0 packet is built.
 namespace VS::Render {
-// Bytes in one _mpdGeometryHeader group record (146C.h:31).
-inline constexpr std::size_t kRoomGroupRecordBytes = 64;
-inline constexpr std::size_t kRoomGroupLimit = 4096;
-inline constexpr std::size_t kRoomTriangleRecordBytes = 32;
-inline constexpr std::size_t kRoomQuadRecordBytes = 40;
-// The packed base position and two delta triples every polygon starts with.
-inline constexpr std::size_t kRoomCoordinateBytes = 12;
 // The GP0 packets the original wrote, tag included: Gouraud-textured triangles
 // and quads, and the sky's Gouraud triangles. The frame buffer budget still
 // counts them (RoomPacketEquivalentWords).
@@ -80,14 +75,13 @@ struct RoomScreenBounds {
                          const RoomScreenBounds&) = default;
 };
 
-// The group flags, the record's GP0 command byte (its material bits: 0x10
-// Gouraud, 0x08 quad, 0x04 textured, 0x02 semi-transparent; bit 0 disables
-// backface culling), palette and texture page a polygon carries.
+// What a Gouraud-textured room polygon draws with besides its corners: its
+// group's depth bias, its blend, palette and texture page.
 struct RoomPolygonMaterial {
-  std::uint32_t flags = 0;
-  std::uint32_t command = 0;
-  std::uint32_t clut = 0;
-  std::uint32_t page = 0;
+  std::int16_t depth_bias = 0;
+  bool semi_transparent = false;
+  std::uint16_t clut = 0;
+  std::uint16_t page = 0;
 };
 
 // The clip and texture level-of-detail settings room polygons draw with.
@@ -198,30 +192,25 @@ struct RoomPolygonResult {
   std::uint32_t emitted = 0;
 };
 
-// One _mpdGeometryHeader group (146C.h:31).
-struct RoomGroup {
-  // 0x100 keeps the stored view and hides the group, as does 0x1000; 0x400
-  // faces the camera and bit 15 marks the alternate pass.
-  std::uint32_t flags = 0;
-  // Minimum and maximum per axis; the minima are the group origin.
-  std::array<std::array<std::int16_t, 2>, kRoomAxes> bounds{};
-  Core::Math::Angles3 angles{};
-  // Byte offset of the group's polygon counts from the geometry start.
-  std::uint32_t polygon_offset = 0;
-  RoomView view;
+// The runtime state of one room geometry group: the values of its record
+// (Content::RoomGeometryGroup) that effects, platforms and view occlusion
+// change while the room is loaded. Its polygons stay the record's.
+struct RoomGroupState {
+  std::uint8_t facing_mask = Content::kRoomAllFacings;
+  Content::RoomGroupFlags flags;
+  std::int16_t depth_bias = 0;
+  // The translation; it draws as a signed halfword per axis.
+  Content::RoomVector position{};
+  // The rotation, 4096 = 360 degrees; it draws as a signed halfword per axis.
+  Content::RoomVector angles{};
+
+  friend bool operator==(const RoomGroupState&,
+                         const RoomGroupState&) = default;
 };
 
-// The group count, group records and polygon spans of `geometry` all fit.
-[[nodiscard]] bool ValidateRoomGeometry(std::span<const std::byte> geometry);
-// Group `index`, or nothing when it is past the stored count or the span.
-[[nodiscard]] std::optional<RoomGroup> ReadRoomGroup(
-    std::span<const std::byte> geometry, std::size_t index);
-// Stores every field of `group` as record `index`; false when the record is
-// outside the span.
-bool WriteRoomGroup(std::span<std::byte> geometry, std::size_t index,
-                    const RoomGroup& group);
-bool WriteRoomGroupView(std::span<std::byte> geometry, std::size_t index,
-                        const RoomView& view);
+// The state `group` loads with.
+[[nodiscard]] RoomGroupState InitialRoomGroupState(
+    const Content::RoomGeometryGroup& group);
 
 // BATTLE.PRG func_800985AC (2EA3C.s:1383): the group rotation applied after
 // the camera, translated by the camera-rotated origin.
@@ -233,18 +222,38 @@ bool WriteRoomGroupView(std::span<std::byte> geometry, std::size_t index,
 [[nodiscard]] RoomView BuildScaleCompensatedRoomView(
     const RoomCamera& camera, const RoomPosition& position,
     const Core::Math::Angles3& angles);
-// BATTLE.PRG func_800983F8 (2EA3C.s:1265): rebuilds every group view not
-// flagged 0x100, facing camera groups toward the viewer. False when the group
-// records do not fit in `geometry`.
-bool UpdateRoomGroupTransforms(std::span<std::byte> geometry,
-                               const RoomCamera& camera);
+// BATTLE.PRG func_800983F8 (2EA3C.s:1265), per group: the view a group draws
+// through, facing the viewer when it is camera-facing. The original stored
+// every view not flagged 0x100 in the group record each frame, right before
+// the draw that read them; the draw now builds each drawn group's view.
+[[nodiscard]] RoomView RoomGroupView(const RoomGroupState& state,
+                                     const RoomCamera& camera);
 
-// BATTLE.PRG func_8009797C (2EA3C.s:506): the three positions of the packed
-// base and signed byte deltas scaled by 2^(shift & 31).
+// The shift of corner offsets packed in eighths.
+inline constexpr std::uint32_t kRoomEighthShift = 3U;
+
+// The packed scale of a group's corner offsets from corner 0: whole units at
+// full precision (flag 0x800), else eighths.
+[[nodiscard]] constexpr std::uint32_t RoomCoordinateShift(
+    bool full_precision) noexcept {
+  return full_precision ? 0U : kRoomEighthShift;
+}
+
+// The scales a polygon record's corners were decoded at (its group's
+// authored precision) and draw at (the group's current precision).
+struct RoomCoordinateShifts {
+  std::uint32_t authored = 0;
+  std::uint32_t current = 0;
+};
+
+// BATTLE.PRG func_8009797C (2EA3C.s:506): the first three corners. The
+// record holds them decoded at the authored shift; when a group's precision
+// changed since (Field::SwapRoomGeometryGroupFlags), the same signed offsets
+// from corner 0 are read at the current shift, as the original's packed
+// deltas were. Each axis wraps to a signed halfword.
 [[nodiscard]] std::array<RoomPosition, kRoomTriangleCorners>
-DecodeRoomPolygonVertices(
-    std::span<const std::byte, kRoomCoordinateBytes> coordinates,
-    std::uint32_t coordinate_shift);
+DecodeRoomPolygonVertices(const Content::RoomPolygon& polygon,
+                          const RoomCoordinateShifts& shifts);
 
 struct RoomTriangleProjection {
   std::array<RoomPosition, kRoomTriangleCorners> positions{};
@@ -259,8 +268,8 @@ struct RoomTriangleProjection {
 // BATTLE.PRG func_80097A10 (2EA3C.s:548): decodes, projects and winds the
 // first three corners.
 [[nodiscard]] RoomTriangleProjection ProjectAndDecodeRoomPolygon(
-    std::span<const std::byte, kRoomCoordinateBytes> coordinates,
-    std::uint32_t coordinate_shift, RoomTransformer& transformer);
+    const Content::RoomPolygon& polygon, const RoomCoordinateShifts& shifts,
+    RoomTransformer& transformer);
 
 // BATTLE.PRG func_80097F70 (2EA3C.s:921): floor midpoints of the position,
 // each colour channel and each texture coordinate byte.
@@ -270,10 +279,10 @@ struct RoomTriangleProjection {
 // never on screen.
 [[nodiscard]] bool IsRoomPolygonOnScreen(const RoomScreenBounds& projected,
                                          const RoomScreenBounds& clip);
-// The ordering entry a projected depth plus the signed bias in the flags'
-// upper halfword links at, or nothing when it is clipped.
+// The ordering entry a projected depth plus the group's signed depth bias
+// links at, or nothing when it is clipped.
 [[nodiscard]] std::optional<std::uint32_t> ResolveRoomPolygonDepth(
-    std::int32_t projected_depth, std::uint32_t flags,
+    std::int32_t projected_depth, std::int16_t depth_bias,
     const RoomClipState& clip);
 
 enum class RoomLinkStatus : std::uint8_t {
@@ -287,7 +296,7 @@ enum class RoomLinkStatus : std::uint8_t {
 // resolved depth, where the original linked its ten- or thirteen-word packet.
 RoomLinkStatus LinkRoomPolygonByDepth(const DrawPolygon& polygon,
                                       std::int32_t projected_depth,
-                                      std::uint32_t flags,
+                                      std::int16_t depth_bias,
                                       const RoomClipState& clip,
                                       RoomDrawQueue& queue);
 
@@ -304,32 +313,39 @@ RoomPolygonResult SubdivideRoomQuad(
     const RoomPolygonMaterial& material, const RoomClipState& clip,
     RoomTransformer& transformer, RoomDrawQueue& queue);
 
-// BATTLE.PRG func_80097388 (2EA3C.s:104): one group's triangle and quad
-// records after their two counts. Bit 0 of `mode` enables subdivision. A
-// record whose command is not a Gouraud-textured polygon of its own corner
-// count is invalid geometry: the original's packet would not have been one.
-RoomPolygonResult DrawRoomGeometryPolygons(std::span<const std::byte> polygons,
-                                           std::uint32_t flags,
-                                           std::int32_t mode,
-                                           const RoomClipState& clip,
-                                           RoomTransformer& transformer,
-                                           RoomDrawQueue& queue);
+// BATTLE.PRG func_80097388 (2EA3C.s:104): `group`'s triangles then quads in
+// record order, at the precision, depth bias and subdivision levels of its
+// state. Bit 0 of `mode` enables subdivision.
+RoomPolygonResult DrawRoomGeometryPolygons(
+    const Content::RoomGeometryGroup& group, const RoomGroupState& state,
+    std::int32_t mode, const RoomClipState& clip, RoomTransformer& transformer,
+    RoomDrawQueue& queue);
 
 struct RoomDrawPass {
-  // Bit 0 enables subdivision and skips alternate-pass groups.
+  // Bit 0 enables subdivision and skips third-person-only groups.
   std::int32_t mode = 0;
   // The first-person facing mask
   // (VS::Render::FrameScratch.firstPersonViewFacing).
   std::uint32_t view_facing = 0;
 };
 
-// BATTLE.PRG func_8009723C (2EA3C.s:10): every visible group through its
-// stored view.
-RoomDrawStatus DrawRoomGeometry(std::span<const std::byte> geometry,
-                                const RoomDrawPass& pass,
-                                const RoomClipState& clip,
-                                RoomTransformer& transformer,
-                                RoomDrawQueue& queue);
+// One group through `view`, unless it is hidden or disabled, third-person
+// only in a first-person pass, or outside the first-person facing mask.
+RoomDrawStatus DrawRoomGroup(const Content::RoomGeometryGroup& group,
+                             const RoomGroupState& state, const RoomView& view,
+                             const RoomDrawPass& pass,
+                             const RoomClipState& clip,
+                             RoomTransformer& transformer,
+                             RoomDrawQueue& queue);
+
+// BATTLE.PRG func_8009723C (2EA3C.s:10): every group the pass draws, through
+// its view from `camera`. `states` holds one state per group; invalid
+// geometry when it does not.
+RoomDrawStatus DrawRoomGeometry(
+    std::span<const Content::RoomGeometryGroup> groups,
+    std::span<const RoomGroupState> states, const RoomCamera& camera,
+    const RoomDrawPass& pass, const RoomClipState& clip,
+    RoomTransformer& transformer, RoomDrawQueue& queue);
 
 // BATTLE.PRG func_80098160: the near depth, as a signed halfword.
 void SetRoomPolygonNearClip(RoomClipState& clip, std::int32_t depth);

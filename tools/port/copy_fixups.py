@@ -519,8 +519,8 @@ NATIVE_HELPER_HEADERS = {
                     "DrawLiveWeaponFlatPolygons", "DrawLiveWeaponFlatPolygonsWithOverrides", "RecordLiveModelExtent",
                     "RecordLiveModelCopy", "ForgetLiveModelExtent")},
     **{f"VS::Render::{name}": r"Native\Engine\include\Render\RoomDrawLive.hpp"
-       for name in ("LiveRoomClipState", "ValidateLiveRoomGeometry", "UpdateLiveRoomGroupTransforms",
-                    "DrawLiveRoomGeometry", "BuildLiveRoomGeometryViewMatrix", "BuildLiveScaleCompensatedRoomView",
+       for name in ("LiveRoomClipState", "DrawLiveRoomGeometry", "BuildLiveRoomGeometryViewMatrix",
+                    "BuildLiveScaleCompensatedRoomView",
                     "DrawLiveSkyDome", "TintLiveRoomGeometry", "GetLiveProjectionScreenOffset",
                     "SetLiveProjectionScreenOffset")},
     **{name: r"Native\Game\include\Boot\SessionLive.hpp"
@@ -3121,7 +3121,6 @@ FIELD_ROOM_RENDERING_LIVE_BINDINGS = {
     "F00559": "LiveSetRoomRenderingEnabled",
     "F00560": "LiveCopyZonePaletteRow",
     "F00561": "LiveUploadRoomPalettes",
-    "F00562": "LiveOffsetRoomTextureIds",
     "F00563": "LiveSetRoomTint",
     "F00564": "LiveClearRoomTint",
     "F00565": "LiveSetRoomAnimationsPaused",
@@ -5656,14 +5655,6 @@ REGEX_FIXES: list[tuple[str, str, str, str]] = [
      "F04191 #46 typed promotion: the sprite binding bounds packets by the frame primitive buffer (#265)"),
     (r"", r"\bVS::Render::QueueSprite\(", r"VS::Render::QueueLiveSprite(",
      "F04192 #46 typed promotion: the sprite binding bounds packets by the frame primitive buffer (#265)"),
-    (r"", r"\bVS::Render::UpdateRoomGroupTransforms\((\w+)\)",
-     r"VS::Render::UpdateLiveRoomGroupTransforms(\1, VS::Field::roomData.header.geometryLength)",
-     "F00758 #46 typed promotion: the room binding rebuilds group views inside the geometry section's recorded "
-     "length from the frame camera"),
-    (r"", r"\bVS::Render::DrawRoomGeometry\((\w+), ",
-     r"VS::Render::DrawLiveRoomGeometry(\1, VS::Field::roomData.header.geometryLength, ",
-     "F00744 #46 typed promotion: the room binding draws inside the geometry section's recorded length and a "
-     "64 KiB frame-buffer batch"),
     (r"", r"\bVS::Render::TintRoomGeometryPrimitives\(([^,;]+), ([^,;]+), &(\w+), ",
      r"VS::Render::TintLiveRoomGeometryPrimitives(\1, \2, \3, ",
      "F00769 #46 typed promotion: the room binding tints only packets inside the current frame buffer"),

@@ -197,7 +197,6 @@ class SectionStore : public Base {
     return std::span<std::byte>(sections_).subspan(layout_.offsets.at(index),
                                                    layout_.lengths.at(index));
   }
-  void OffsetRoomTextureIds() override { this->Log("OffsetRoomTextureIds"); }
   void PrepareMinimapScene() override { this->Log("PrepareMinimapScene"); }
   [[nodiscard]] int PendingEnteredDoor() const override { return pending_door; }
   void ClearPendingEnteredDoor() override {
@@ -1495,9 +1494,9 @@ TEST_CASE("Loading the room sections stores and resolves them",
   CHECK(LoadRoomSections(host, 0, block));
   CHECK(host.log == std::vector<std::string>{
                         "ClearRoomTint", "StoreRoomSections",
-                        "OffsetRoomTextureIds", "PrepareMinimapScene",
-                        "MarkEntranceDoor 2", "ClearPendingEnteredDoor",
-                        "InitializeRoomSystems", "WaitForOverlayReady"});
+                        "PrepareMinimapScene", "MarkEntranceDoor 2",
+                        "ClearPendingEnteredDoor", "InitializeRoomSystems",
+                        "WaitForOverlayReady"});
   CHECK(host.room == RoomDisplay{.loaded = true, .owner_room_index = 0});
   CHECK(host.pending_door == 0);
   CHECK(Get<std::int16_t>(host.RoomSection(RoomSectionId::kCollisionMap), 6) ==

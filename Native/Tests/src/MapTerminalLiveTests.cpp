@@ -1590,11 +1590,8 @@ TEST_CASE("Normal map exit leaves the stored view for the next field draw",
   REQUIRE(world.ReachInput(phase));
   ExitScreen(world, phase);
   CHECK(VS::Field::isFieldRenderingEnabled == 1);
-  std::uint32_t empty_geometry = 0;
-  VS::Field::roomData.header.geometry_length = sizeof(empty_geometry);
+  REQUIRE((world.room && world.room->Room().geometry.groups.empty()));
   world.ResetFrame();
-  REQUIRE(VS::Render::ValidateLiveRoomGeometry(&empty_geometry,
-                                               sizeof(empty_geometry)));
-  VS::Field::LiveDrawRoomGeometry(&empty_geometry);
+  VS::Field::LiveDrawRoomGeometry();
   CHECK(TransformOrigin() == std::array{77, 88, 99});
 }

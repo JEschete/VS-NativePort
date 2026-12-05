@@ -5,7 +5,6 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
-#include <cstring>
 #include <span>
 #include <utility>
 #include <vector>
@@ -13,6 +12,7 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include "Content/ModuleData.hpp"
+#include "Content/RoomGeometry.hpp"
 #include "Core/Gte.hpp"
 #include "Core/Math/ScalarMath.hpp"
 #include "Legacy/Psx.hpp"
@@ -36,6 +36,7 @@ using VS::Legacy::ClearOTagR;
 namespace {
 namespace Render = VS::Render;
 namespace Math = VS::Core::Math;
+namespace Content = VS::Content;
 
 constexpr std::size_t kWordBytes = sizeof(std::uint32_t);
 constexpr auto kTriangleBytes = Render::kRoomTrianglePacketWords * kWordBytes;
@@ -48,38 +49,6 @@ Render::RoomView IdentityView(std::int32_t depth) {
   }
   view.translation.z = depth;
   return view;
-}
-
-// A geometry prefix: the stored group count and `count` zeroed records.
-std::vector<std::byte> GroupRecords(std::uint32_t count) {
-  std::vector<std::byte> bytes(sizeof count +
-                               count * Render::kRoomGroupRecordBytes);
-  std::memcpy(bytes.data(), &count, sizeof count);
-  return bytes;
-}
-
-// Reads stored record `index`, failing the test when it is out of range.
-Render::RoomGroup GroupAt(std::span<const std::byte> bytes, std::size_t index) {
-  const auto group = Render::ReadRoomGroup(bytes, index);
-  REQUIRE(group.has_value());
-  return group.value_or(Render::RoomGroup{});
-}
-
-// Group 1 of a two-group prefix with every field distinct and signed.
-Render::RoomGroup SampleGroup() {
-  Render::RoomGroup group;
-  group.flags = 0x80001400;
-  group.bounds = {{{-1, 2}, {-3, 4}, {-5, 6}}};
-  group.angles = {7, -8, 9};
-  group.polygon_offset = 0x1234;
-  for (std::size_t row = 0; row < 3; ++row) {
-    for (std::size_t column = 0; column < 3; ++column) {
-      group.view.rotation.m[row][column] =
-          static_cast<std::int16_t>(row * 3 + column - 4);
-    }
-  }
-  group.view.translation = {-100, 200, -300};
-  return group;
 }
 
 // A camera 30 units back at (10, 20) rolled a quarter turn.
@@ -174,52 +143,43 @@ std::int16_t ScreenY(std::uint32_t screen) {
   return static_cast<std::int16_t>(screen >> 16);
 }
 
-// --- Packed coordinates --------------------------------------------------
+// --- Polygon corners -----------------------------------------------------
 
-using PackedCoordinates = std::array<std::byte, Render::kRoomCoordinateBytes>;
-
-PackedCoordinates Coordinates() {
-  PackedCoordinates data{};
-  constexpr std::array<std::int16_t, 3> kBase{32760, -32760, -123};
-  std::memcpy(data.data(), kBase.data(), sizeof kBase);
-  return data;
+// Every corner at a base by the halfword edges except corner `slot / 3 + 1`,
+// which is `delta` units of 2^`shift` away on axis `slot % 3`.
+Content::RoomPolygon OffsetPolygon(int delta, std::size_t slot,
+                                   std::uint32_t shift) {
+  Content::RoomPolygon polygon;
+  polygon.corners.fill({32760, -32760, -123});
+  polygon.corners.at(slot / Render::kRoomAxes + 1)
+      .at(slot % Render::kRoomAxes) += delta * (std::int32_t{1} << shift);
+  return polygon;
 }
 
-Render::RoomPosition ExpectedPosition(const PackedCoordinates& data,
-                                      std::uint32_t shift, std::size_t vertex) {
-  std::array<std::int16_t, 3> expected{};
-  const auto scale = std::int64_t{1} << (shift % 32);
-  for (std::size_t axis = 0; axis < expected.size(); ++axis) {
-    const auto word = static_cast<std::uint16_t>(
-        std::to_integer<unsigned>(data[axis * 2]) |
-        (std::to_integer<unsigned>(data[axis * 2 + 1]) << 8));
-    const auto base = std::bit_cast<std::int16_t>(word);
-    int delta = 0;
-    if (vertex != 0) {
-      const int value = std::to_integer<int>(data[6 + (vertex - 1) * 3 + axis]);
-      delta = value < 128 ? value : value - 256;
-    }
-    const auto result = static_cast<std::uint16_t>(base + delta * scale);
-    expected[axis] = std::bit_cast<std::int16_t>(result);
+// The original's read of corner `corner`: corner 0 plus the signed offset in
+// units of the authored precision, scaled to the current one, wrapped to a
+// halfword per axis.
+Render::RoomPosition ReferenceCorner(
+    const Content::RoomPolygon& polygon, std::size_t corner,
+    const Render::RoomCoordinateShifts& shifts) {
+  std::array<std::int16_t, Render::kRoomAxes> axes{};
+  for (std::size_t axis = 0; axis < axes.size(); ++axis) {
+    const std::int32_t base = polygon.corners[0].at(axis);
+    const std::int32_t units = (polygon.corners.at(corner).at(axis) - base) /
+                               (std::int32_t{1} << shifts.authored);
+    axes.at(axis) = std::bit_cast<std::int16_t>(static_cast<std::uint16_t>(
+        base + units * (std::int32_t{1} << shifts.current)));
   }
-  return {expected[0], expected[1], expected[2]};
+  return {axes[0], axes[1], axes[2]};
 }
 
-void CheckCoordinates(const PackedCoordinates& data, std::uint32_t shift) {
-  const auto positions = Render::DecodeRoomPolygonVertices(data, shift);
-  for (std::size_t vertex = 0; vertex < positions.size(); ++vertex) {
-    CAPTURE(shift, vertex);
-    CHECK(positions[vertex] == ExpectedPosition(data, shift, vertex));
+void CheckCorners(const Content::RoomPolygon& polygon,
+                  const Render::RoomCoordinateShifts& shifts) {
+  const auto positions = Render::DecodeRoomPolygonVertices(polygon, shifts);
+  for (std::size_t corner = 0; corner < positions.size(); ++corner) {
+    CAPTURE(shifts.authored, shifts.current, corner);
+    CHECK(positions.at(corner) == ReferenceCorner(polygon, corner, shifts));
   }
-}
-
-PackedCoordinates MixedDeltas() {
-  auto data = Coordinates();
-  constexpr std::array<unsigned char, 6> kDeltas{127, 128, 1, 255, 3, 128};
-  for (std::size_t index = 0; index < kDeltas.size(); ++index) {
-    data[6 + index] = std::byte{kDeltas[index]};
-  }
-  return data;
 }
 
 // --- Subdivision ---------------------------------------------------------
@@ -231,7 +191,7 @@ std::array<Render::RoomVertex, 4> SquareVertices() {
            {{128, 128, 0}, 0x305070, 0x8070}}};
 }
 
-constexpr Render::RoomPolygonMaterial kMaterial{0, 0x3D, 0x1234, 0x15};
+constexpr Render::RoomPolygonMaterial kMaterial{.clut = 0x1234, .page = 0x15};
 
 Render::RoomPolygonResult Subdivide(bool quad, int levels,
                                     const Render::RoomPolygonMaterial& material,
@@ -286,42 +246,89 @@ void CheckLevel(bool quad, int levels) {
   CHECK(CountPackets(queue) == expected);
 }
 
-// One triangle record and one quad record of the square, deltas stored at
-// a coordinate shift of three.
-std::vector<std::byte> Batch() {
+// The first `corners` corners of the square as a polygon drawn without
+// backface culling, with kMaterial's palette and page.
+Content::RoomPolygon SquarePolygon(std::size_t corners) {
   const auto vertices = SquareVertices();
-  std::vector<std::byte> bytes(8 + Render::kRoomTriangleRecordBytes +
-                               Render::kRoomQuadRecordBytes);
-  constexpr std::array<std::uint32_t, 2> kCounts{1, 1};
-  std::memcpy(bytes.data(), kCounts.data(), sizeof kCounts);
-  constexpr std::array<std::size_t, 4> kColors{12, 16, 20, 36};
-  constexpr std::array<std::size_t, 4> kU{24, 28, 19, 35};
-  constexpr std::array<std::size_t, 4> kV{25, 29, 23, 39};
-  for (bool quad : {false, true}) {
-    auto* record = bytes.data() + (quad ? 40 : 8);
-    std::memcpy(record, &vertices[0].position, sizeof vertices[0].position);
-    for (std::size_t corner = 0; corner < (quad ? 4u : 3u); ++corner) {
-      const auto& vertex = vertices[corner];
-      if (corner != 0) {
-        const std::size_t offset = corner == 3 ? 32 : 6 + (corner - 1) * 3;
-        record[offset] = static_cast<std::byte>(
-            (vertex.position.x - vertices[0].position.x) / 8);
-        record[offset + 1] = static_cast<std::byte>(
-            (vertex.position.y - vertices[0].position.y) / 8);
-        record[offset + 2] = static_cast<std::byte>(
-            (vertex.position.z - vertices[0].position.z) / 8);
-      }
-      std::memcpy(record + kColors[corner], &vertex.color, 3);
-      record[kU[corner]] = static_cast<std::byte>(vertex.uv);
-      record[kV[corner]] = static_cast<std::byte>(vertex.uv >> 8);
-    }
-    record[15] = std::byte{static_cast<unsigned char>(quad ? 0x3D : 0x35)};
-    const auto clut = static_cast<std::uint16_t>(kMaterial.clut);
-    const auto page = static_cast<std::uint16_t>(kMaterial.page);
-    std::memcpy(record + 26, &clut, sizeof clut);
-    std::memcpy(record + 30, &page, sizeof page);
+  Content::RoomPolygon polygon;
+  for (std::size_t corner = 0; corner < corners; ++corner) {
+    const Render::RoomVertex& vertex = vertices.at(corner);
+    polygon.corners.at(corner) = {vertex.position.x, vertex.position.y,
+                                  vertex.position.z};
+    polygon.colors.at(corner) = {
+        .r = static_cast<std::uint8_t>(vertex.color),
+        .g = static_cast<std::uint8_t>(vertex.color >> 8),
+        .b = static_cast<std::uint8_t>(vertex.color >> 16)};
+    polygon.uvs.at(corner) = {.u = static_cast<std::uint8_t>(vertex.uv),
+                              .v = static_cast<std::uint8_t>(vertex.uv >> 8)};
   }
-  return bytes;
+  polygon.double_sided = true;
+  polygon.clut = kMaterial.clut;
+  polygon.texture_page = kMaterial.page;
+  return polygon;
+}
+
+// One triangle and one quad of the square, authored in eighths.
+Content::RoomGeometryGroup Batch() {
+  Content::RoomGeometryGroup group;
+  group.triangles.push_back(SquarePolygon(Render::kRoomTriangleCorners));
+  group.quads.push_back(SquarePolygon(Render::kRoomQuadCorners));
+  return group;
+}
+
+// `group`'s polygons in the state it loads with.
+Render::RoomPolygonResult DrawBatch(const Content::RoomGeometryGroup& group,
+                                    std::int32_t mode,
+                                    const Render::RoomClipState& clip,
+                                    Render::RoomTransformer& transformer,
+                                    Render::RoomDrawQueue& queue) {
+  return Render::DrawRoomGeometryPolygons(group,
+                                          Render::InitialRoomGroupState(group),
+                                          mode, clip, transformer, queue);
+}
+
+// `group` authored at full precision, each corner an eighth as far from
+// corner 0.
+Content::RoomGeometryGroup Narrowed(Content::RoomGeometryGroup group) {
+  group.flags.full_precision = true;
+  const auto narrow = [](Content::RoomPolygon& polygon, std::size_t corners) {
+    const Content::RoomVector base = polygon.corners[0];
+    for (std::size_t corner = 1; corner < corners; ++corner) {
+      for (std::size_t axis = 0; axis < base.size(); ++axis) {
+        std::int32_t& value = polygon.corners.at(corner).at(axis);
+        value = base.at(axis) + (value - base.at(axis)) / 8;
+      }
+    }
+  };
+  for (auto& triangle : group.triangles) {
+    narrow(triangle, Render::kRoomTriangleCorners);
+  }
+  for (auto& quad : group.quads) narrow(quad, Render::kRoomQuadCorners);
+  return group;
+}
+
+void CheckSamePackets(const RecordingQueue& actual,
+                      const RecordingQueue& expected) {
+  REQUIRE(actual.packets.size() == expected.packets.size());
+  for (std::size_t index = 0; index < actual.packets.size(); ++index) {
+    CAPTURE(index);
+    CHECK(actual.packets[index].polygon == expected.packets[index].polygon);
+    CHECK(actual.packets[index].depth == expected.packets[index].depth);
+  }
+}
+
+// A one-group room: the batch and the state it loads with.
+struct BatchRoom {
+  std::vector<Content::RoomGeometryGroup> groups{Batch()};
+  std::vector<Render::RoomGroupState> states{
+      Render::InitialRoomGroupState(groups.front())};
+};
+
+// An unrotated camera `depth` units in front of the room.
+Render::RoomCamera FacingCamera(std::int32_t depth) {
+  Render::RoomCamera camera;
+  camera.view = IdentityView(depth);
+  return camera;
 }
 
 void CheckBatchTriangle(const RecordingQueue& queue) {
@@ -333,22 +340,6 @@ void CheckBatchTriangle(const RecordingQueue& queue) {
   CHECK(triangle[8] == (128u | (152u << 16)));
   CHECK(triangle[3] == 0x12342010);
   CHECK(triangle[6] == 0x00154030);
-}
-
-// A one-group geometry section: the count, one group record and the batch.
-std::vector<std::byte> Geometry(std::uint32_t flags) {
-  const auto batch = Batch();
-  std::vector<std::byte> bytes(sizeof(std::uint32_t) +
-                               Render::kRoomGroupRecordBytes + batch.size());
-  const std::uint32_t count = 1;
-  std::memcpy(bytes.data(), &count, sizeof count);
-  Render::RoomGroup group;
-  group.flags = flags;
-  group.polygon_offset = sizeof(std::uint32_t) + Render::kRoomGroupRecordBytes;
-  group.view = IdentityView(1024);
-  REQUIRE(Render::WriteRoomGroup(bytes, 0, group));
-  std::ranges::copy(batch, bytes.begin() + group.polygon_offset);
-  return bytes;
 }
 
 // --- Screen visibility and midpoints -------------------------------------
@@ -564,6 +555,12 @@ struct LiveFrame {
 
   LiveFrame() {
     VS::Render::FrameScratchpad() = {};
+    // The frame camera: an unrotated view 1024 units in front of the room.
+    MATRIX& camera = VS::Render::FrameScratchpad().view_matrix;
+    for (std::size_t axis = 0; axis < Render::kRoomAxes; ++axis) {
+      camera.m[axis][axis] = Render::kRoomUnitScale;
+    }
+    camera.t[2] = 1024;
     VS::Render::frameBuf = 0;
     VS::Render::legacyPrimitiveBuffers[0] = Buffer();
     VS::Render::FrameScratchpad().primitive_cursor = Buffer();
@@ -635,115 +632,34 @@ TEST_CASE("Room packet-equivalent words are the original's packet sizes",
                  Render::kSkyDomePacketWords);
 }
 
-TEST_CASE("Room group records round-trip every field at the original layout",
+TEST_CASE("Room group views follow the camera and face camera-facing groups",
           "[render][room]") {
-  auto bytes = GroupRecords(2);
-  const auto group = SampleGroup();
-  REQUIRE(Render::WriteRoomGroup(bytes, 1, group));
-  const auto read = GroupAt(bytes, 1);
-  CHECK(read.flags == group.flags);
-  CHECK(read.bounds == group.bounds);
-  CHECK(std::array<std::int32_t, 3>{read.angles.x, read.angles.y,
-                                    read.angles.z} == std::array{7, -8, 9});
-  CHECK(read.polygon_offset == 0x1234);
-  CHECK(read.view == group.view);
-  const Render::RoomView view = IdentityView(77);
-  REQUIRE(Render::WriteRoomGroupView(bytes, 0, view));
-  CHECK(GroupAt(bytes, 0).view == view);
-}
-
-TEST_CASE("Room group records refuse indexes past the stored count or span",
-          "[render][room]") {
-  auto bytes = GroupRecords(2);
-  CHECK_FALSE(Render::ReadRoomGroup(bytes, 2).has_value());
-  CHECK_FALSE(Render::WriteRoomGroup(bytes, 2, SampleGroup()));
-  CHECK_FALSE(Render::WriteRoomGroupView(bytes, 2, IdentityView(1)));
-  CHECK_FALSE(Render::ReadRoomGroup(std::span(bytes).first(bytes.size() - 1), 1)
-                  .has_value());
-  CHECK_FALSE(Render::ReadRoomGroup({}, 0).has_value());
-}
-
-TEST_CASE("Room group records keep the original byte offsets",
-          "[render][room]") {
-  auto bytes = GroupRecords(2);
-  REQUIRE(Render::WriteRoomGroup(bytes, 1, SampleGroup()));
-  const auto* record = bytes.data() + 4 + Render::kRoomGroupRecordBytes;
-  std::uint32_t flags = 0;
-  std::int16_t first_bound = 0;
-  std::int32_t angle_y = 0;
-  std::uint32_t polygon_offset = 0;
-  std::int16_t last_rotation = 0;
-  std::int32_t translation_z = 0;
-  std::memcpy(&flags, record, sizeof flags);
-  std::memcpy(&first_bound, record + 4, sizeof first_bound);
-  std::memcpy(&angle_y, record + 20, sizeof angle_y);
-  std::memcpy(&polygon_offset, record + 28, sizeof polygon_offset);
-  std::memcpy(&last_rotation, record + 48, sizeof last_rotation);
-  std::memcpy(&translation_z, record + 60, sizeof translation_z);
-  CHECK(flags == 0x80001400);
-  CHECK(first_bound == -1);
-  CHECK(angle_y == -8);
-  CHECK(polygon_offset == 0x1234);
-  CHECK(last_rotation == 4);
-  CHECK(translation_z == -300);
-}
-
-TEST_CASE("Room geometry validation bounds counts, groups and polygon spans",
-          "[render][room]") {
-  auto geometry = Geometry(0);
-  CHECK(Render::ValidateRoomGeometry(geometry));
-  CHECK_FALSE(Render::ValidateRoomGeometry(
-      std::span(geometry).first(geometry.size() - 1)));
-  CHECK_FALSE(Render::ValidateRoomGeometry({}));
-  auto group = GroupAt(geometry, 0);
-  group.polygon_offset = 0;
-  REQUIRE(Render::WriteRoomGroup(geometry, 0, group));
-  CHECK_FALSE(Render::ValidateRoomGeometry(geometry));
-  group.polygon_offset = UINT32_MAX;
-  REQUIRE(Render::WriteRoomGroup(geometry, 0, group));
-  CHECK_FALSE(Render::ValidateRoomGeometry(geometry));
-  geometry = Geometry(0);
-  const std::uint32_t too_many = 0xFFFFFFFFu;
-  std::memcpy(geometry.data() + 4 + Render::kRoomGroupRecordBytes, &too_many,
-              sizeof too_many);
-  CHECK_FALSE(Render::ValidateRoomGeometry(geometry));
-}
-
-TEST_CASE("Room transforms follow the camera and face camera-facing groups",
-          "[render][room]") {
-  auto bytes = GroupRecords(2);
-  Render::RoomGroup placed;
-  for (std::size_t axis = 0; axis < 3; ++axis) {
-    placed.bounds[axis][0] = static_cast<std::int16_t>(100 * (axis + 1));
-  }
-  Render::RoomGroup facing;
-  facing.flags = 0x400;
-  REQUIRE(Render::WriteRoomGroup(bytes, 0, placed));
-  REQUIRE(Render::WriteRoomGroup(bytes, 1, facing));
+  Render::RoomGroupState placed;
+  placed.position = {100, 200, 300};
+  Render::RoomGroupState facing;
+  facing.flags.camera_facing = true;
   const auto camera = RolledCamera();
-  REQUIRE(Render::UpdateRoomGroupTransforms(bytes, camera));
   Render::RoomView expected_placed = IdentityView(330);
   expected_placed.translation.x = 110;
   expected_placed.translation.y = 220;
-  CHECK(GroupAt(bytes, 0).view == expected_placed);
+  CHECK(Render::RoomGroupView(placed, camera) == expected_placed);
   // A quarter roll about the view axis, keeping the group's own position.
   Render::RoomView expected_facing = camera.view;
   expected_facing.rotation.m = {{{0, -4096, 0}, {4096, 0, 0}, {0, 0, 4096}}};
-  CHECK(GroupAt(bytes, 1).view == expected_facing);
+  CHECK(Render::RoomGroupView(facing, camera) == expected_facing);
 }
 
-TEST_CASE("Room transforms keep stored views and refuse truncated groups",
+TEST_CASE("Room group views read positions and angles as signed halfwords",
           "[render][room]") {
-  auto bytes = GroupRecords(1);
-  Render::RoomGroup kept;
-  kept.flags = 0x100;
-  kept.view = IdentityView(4321);
-  REQUIRE(Render::WriteRoomGroup(bytes, 0, kept));
+  Render::RoomGroupState state;
+  state.position = {100, -200, 300};
+  state.angles = {0, 1024, -512};
+  Render::RoomGroupState wide = state;
+  wide.position = {100 + 0x10000, -200 - 0x10000, 300 + 0x20000};
+  wide.angles = {0x10000, 1024 - 0x10000, -512 + 0x30000};
   const auto camera = RolledCamera();
-  REQUIRE(Render::UpdateRoomGroupTransforms(bytes, camera));
-  CHECK(GroupAt(bytes, 0).view == IdentityView(4321));
-  CHECK_FALSE(Render::UpdateRoomGroupTransforms(
-      std::span(bytes).first(bytes.size() - 1), camera));
+  CHECK(Render::RoomGroupView(wide, camera) ==
+        Render::RoomGroupView(state, camera));
 }
 
 TEST_CASE("Scale-compensated room views divide out the camera scale",
@@ -765,42 +681,53 @@ TEST_CASE("Scale-compensated room views divide out the camera scale",
         Render::RoomView{});
 }
 
-TEST_CASE("Packed room decoding covers every signed delta and masked shift",
+TEST_CASE("Room polygon corners wrap every signed offset at either precision",
           "[render][room-decode]") {
-  for (std::uint32_t shift = 0; shift < 32; ++shift) {
-    for (unsigned byte = 0; byte < 256; ++byte) {
-      for (std::size_t slot = 0; slot < 6; ++slot) {
-        auto data = Coordinates();
-        data[6 + slot] = static_cast<std::byte>(byte);
-        CheckCoordinates(data, shift);
+  for (const std::uint32_t shift : {0U, 3U}) {
+    for (int delta = INT8_MIN; delta <= INT8_MAX; ++delta) {
+      for (std::size_t slot = 0; slot < 2 * Render::kRoomAxes; ++slot) {
+        CheckCorners(OffsetPolygon(delta, slot, shift),
+                     {.authored = shift, .current = shift});
       }
     }
   }
 }
 
-TEST_CASE("Room coordinate shift ignores high bits of the original register",
+TEST_CASE("Room polygon offsets rescale when a group's precision changes",
           "[render][room-decode]") {
-  const auto data = MixedDeltas();
-  for (std::uint32_t shift : {32u, 35u, 63u, 0xA5A50003u, UINT32_MAX}) {
-    CheckCoordinates(data, shift);
+  // Field::SwapRoomGeometryGroupFlags can change a loaded group's precision;
+  // the original then read the same packed offsets at the other scale.
+  for (const Render::RoomCoordinateShifts shifts :
+       {Render::RoomCoordinateShifts{.authored = 3, .current = 0},
+        Render::RoomCoordinateShifts{.authored = 0, .current = 3}}) {
+    for (int delta = INT8_MIN; delta <= INT8_MAX; ++delta) {
+      for (std::size_t slot = 0; slot < 2 * Render::kRoomAxes; ++slot) {
+        CheckCorners(OffsetPolygon(delta, slot, shifts.authored), shifts);
+      }
+    }
   }
+  const auto eighths = OffsetPolygon(-128, 0, 3);
+  CHECK(Render::DecodeRoomPolygonVertices(eighths, {3, 0})[1] ==
+        Render::RoomPosition{32632, -32760, -123});
+  const auto whole = OffsetPolygon(127, 0, 0);
+  CHECK(Render::DecodeRoomPolygonVertices(whole, {0, 3})[1] ==
+        Render::RoomPosition{-31760, -32760, -123});
 }
 
 TEST_CASE("Room projection decodes positions, screens, depths and winding",
           "[render][room-projection]") {
   auto transformer = TestTransformer();
-  PackedCoordinates data{};
-  constexpr std::array<std::int16_t, 3> kBase{-128, -128, 0};
-  std::memcpy(data.data(), kBase.data(), sizeof kBase);
-  data[6] = std::byte{32};
-  data[10] = std::byte{32};
-  auto projection = Render::ProjectAndDecodeRoomPolygon(data, 3, transformer);
+  auto polygon = SquarePolygon(Render::kRoomTriangleCorners);
+  const Render::RoomCoordinateShifts eighths{.authored = 3, .current = 3};
+  auto projection =
+      Render::ProjectAndDecodeRoomPolygon(polygon, eighths, transformer);
+  const auto vertices = SquareVertices();
   constexpr std::array<std::array<int, 2>, 3> kScreen{
       {{128, 88}, {192, 88}, {128, 152}}};
   std::array<std::int32_t, 3> screens{};
   for (std::size_t index = 0; index < 3; ++index) {
     CAPTURE(index);
-    CHECK(projection.positions[index] == ExpectedPosition(data, 3, index));
+    CHECK(projection.positions[index] == vertices.at(index).position);
     const auto screen =
         static_cast<std::uint32_t>(projection.points[index].screen);
     CHECK(ScreenX(screen) == kScreen[index][0]);
@@ -810,9 +737,9 @@ TEST_CASE("Room projection decodes positions, screens, depths and winding",
   }
   CHECK(projection.winding == 4096);
   CHECK(Render::RoomPolygonWinding(screens) == 4096);
-  std::swap(data[6], data[9]);
-  std::swap(data[7], data[10]);
-  projection = Render::ProjectAndDecodeRoomPolygon(data, 3, transformer);
+  std::swap(polygon.corners[1], polygon.corners[2]);
+  projection =
+      Render::ProjectAndDecodeRoomPolygon(polygon, eighths, transformer);
   CHECK(projection.winding == -4096);
 }
 
@@ -823,7 +750,7 @@ Render::DrawPolygon LinkPolygon(bool quad) {
   return polygon;
 }
 
-// Links one polygon at `depth` with the signed `bias` in the flags' high half
+// Links one polygon at `depth` with the signed depth `bias`
 // and checks the result against the original near, far and slot rules.
 void CheckDepthLink(std::int32_t depth, int bias, int far_depth, bool quad) {
   CAPTURE(depth, bias, far_depth, quad);
@@ -832,14 +759,12 @@ void CheckDepthLink(std::int32_t depth, int bias, int far_depth, bool quad) {
   const auto biased = std::int64_t{depth} + bias;
   const bool expected =
       depth >= 8 && biased >= 8 && biased < far_depth && biased < 2047;
-  const auto flags =
-      (static_cast<std::uint32_t>(static_cast<std::uint16_t>(bias)) << 16) |
-      0xA5A5u;
+  const auto depth_bias = static_cast<std::int16_t>(bias);
   const Render::DrawPolygon polygon = LinkPolygon(quad);
   RecordingQueue queue;
   const auto status =
-      Render::LinkRoomPolygonByDepth(polygon, depth, flags, clip, queue);
-  CHECK(Render::ResolveRoomPolygonDepth(depth, flags, clip).has_value() ==
+      Render::LinkRoomPolygonByDepth(polygon, depth, depth_bias, clip, queue);
+  CHECK(Render::ResolveRoomPolygonDepth(depth, depth_bias, clip).has_value() ==
         expected);
   if (!expected) {
     CHECK(status == Render::RoomLinkStatus::kRejected);
@@ -894,7 +819,8 @@ TEST_CASE("Room links reject negative slots under a negative near clip",
   RecordingQueue queue;
   const Render::DrawPolygon triangle = LinkPolygon(false);
   Render::SetRoomPolygonNearClip(clip, -32768);
-  CHECK(Render::LinkRoomPolygonByDepth(triangle, 0, 0xFFFF0000u, clip, queue) ==
+  CHECK(Render::LinkRoomPolygonByDepth(triangle, 0, std::int16_t{-1}, clip,
+                                       queue) ==
         Render::RoomLinkStatus::kRejected);
   CHECK(queue.packets.empty());
   CHECK(Render::LinkRoomPolygonByDepth(triangle, 255, 0, clip, queue) ==
@@ -987,7 +913,7 @@ TEST_CASE("Room subdivision preserves far rejection and signed depth bias",
           0);
     CHECK(rejected.packets.empty());
     auto biased = kMaterial;
-    biased.flags = 0xFFFF0000;
+    biased.depth_bias = -1;
     RecordingQueue accepted;
     CHECK(Subdivide(quad, 1, biased, clip, transformer, accepted).emitted ==
           (quad ? 8u : 7u));
@@ -1011,9 +937,7 @@ TEST_CASE("Room batches emit typed packets with native materials",
           "[render][room-batch]") {
   auto transformer = TestTransformer();
   RecordingQueue queue;
-  const auto batch = Batch();
-  const auto result =
-      Render::DrawRoomGeometryPolygons(batch, 0, 0, {}, transformer, queue);
+  const auto result = DrawBatch(Batch(), 0, {}, transformer, queue);
   CHECK(result.status == Render::RoomDrawStatus::kDrawn);
   CHECK(result.emitted == 2);
   CHECK(queue.Used() == kTriangleBytes + kQuadBytes);
@@ -1029,8 +953,7 @@ TEST_CASE("Room batches preserve capacity and exact final-record boundaries",
     CAPTURE(capacity);
     auto transformer = TestTransformer();
     RecordingQueue queue(capacity);
-    const auto result =
-        Render::DrawRoomGeometryPolygons(batch, 0, 0, {}, transformer, queue);
+    const auto result = DrawBatch(batch, 0, {}, transformer, queue);
     CHECK(result.status == (capacity == 92
                                 ? Render::RoomDrawStatus::kDrawn
                                 : Render::RoomDrawStatus::kBufferFull));
@@ -1038,72 +961,77 @@ TEST_CASE("Room batches preserve capacity and exact final-record boundaries",
   }
   auto transformer = TestTransformer();
   RecordingQueue queue(0);
-  const std::array<std::uint32_t, 2> empty{};
-  const auto result = Render::DrawRoomGeometryPolygons(
-      std::as_bytes(std::span(empty)), 0, 0, {}, transformer, queue);
+  const auto result =
+      DrawBatch(Content::RoomGeometryGroup{}, 0, {}, transformer, queue);
   CHECK(result.status == Render::RoomDrawStatus::kDrawn);
   CHECK(result.emitted == 0);
 }
 
-TEST_CASE("Room batches refuse truncated or oversized polygon records",
+TEST_CASE("Room batches keep each record's blend and cull one-sided backfaces",
           "[render][room-batch]") {
+  auto blended = Batch();
+  blended.triangles.front().semi_transparent = true;
   auto transformer = TestTransformer();
   RecordingQueue queue;
-  const auto batch = Batch();
-  const std::span bytes(batch);
-  CHECK(Render::DrawRoomGeometryPolygons(bytes.first(bytes.size() - 1), 0, 0,
-                                         {}, transformer, queue)
-            .status == Render::RoomDrawStatus::kInvalidGeometry);
-  CHECK(Render::DrawRoomGeometryPolygons(bytes.first(4), 0, 0, {}, transformer,
-                                         queue)
-            .status == Render::RoomDrawStatus::kInvalidGeometry);
-  auto oversized = batch;
-  const std::uint32_t count = 0x08000000;
-  std::memcpy(oversized.data(), &count, sizeof count);
-  CHECK(queue.packets.empty());
-}
-
-TEST_CASE(
-    "Room batches refuse commands that are not Gouraud-textured "
-    "polygons of the record's corner count",
-    "[render][room-batch]") {
-  struct Case {
-    std::size_t record;
-    unsigned char command;
-  };
-  // The triangle record starts at byte 8 and the quad record at 40; each
-  // keeps its no-cull bit so winding never hides the refusal.
-  constexpr std::array kCases{Case{8, 0x25}, Case{8, 0x15},  Case{8, 0x3D},
-                              Case{8, 0x75}, Case{40, 0x35}, Case{40, 0x2D},
-                              Case{40, 0xBD}};
-  for (const auto& entry : kCases) {
-    CAPTURE(entry.record, entry.command);
-    auto batch = Batch();
-    batch[entry.record + 15] = std::byte{entry.command};
-    auto transformer = TestTransformer();
-    RecordingQueue queue;
-    CHECK(Render::DrawRoomGeometryPolygons(batch, 0, 0, {}, transformer, queue)
-              .status == Render::RoomDrawStatus::kInvalidGeometry);
-    CHECK(queue.packets.size() == (entry.record == 8 ? 0u : 1u));
-  }
-  auto batch = Batch();
-  batch[8 + 15] = std::byte{0x37};
-  auto transformer = TestTransformer();
-  RecordingQueue queue;
-  CHECK(Render::DrawRoomGeometryPolygons(batch, 0, 0, {}, transformer, queue)
-            .emitted == 2);
+  static_cast<void>(DrawBatch(blended, 0, {}, transformer, queue));
   REQUIRE(queue.packets.size() == 2);
   CHECK(queue.packets[0].polygon.material.semi_transparent);
   CHECK((queue.packets[0].words[1] >> 24) == 0x36u);
   CHECK_FALSE(queue.packets[1].polygon.material.semi_transparent);
+  // Corners 1 and 2 swapped turn the triangle away from the viewer: drawn
+  // while it is double-sided, culled once it is not.
+  auto reversed = Batch();
+  std::swap(reversed.triangles.front().corners[1],
+            reversed.triangles.front().corners[2]);
+  RecordingQueue both;
+  CHECK(DrawBatch(reversed, 0, {}, transformer, both).emitted == 2);
+  reversed.triangles.front().double_sided = false;
+  RecordingQueue culled;
+  CHECK(DrawBatch(reversed, 0, {}, transformer, culled).emitted == 1);
+  REQUIRE(culled.packets.size() == 1);
+  CHECK(culled.packets[0].polygon.corner_count == Render::kDrawQuadCorners);
+}
+
+TEST_CASE("Room groups draw their offsets at the precision their state holds",
+          "[render][room-batch]") {
+  // Field::SwapRoomGeometryGroupFlags can change a loaded group's precision;
+  // its records keep the corners as authored.
+  const auto eighths = Batch();
+  const auto whole = Narrowed(eighths);
+  auto transformer = TestTransformer();
+  RecordingQueue authored_whole;
+  REQUIRE(DrawBatch(whole, 0, {}, transformer, authored_whole).emitted == 2);
+  RecordingQueue authored_eighths;
+  REQUIRE(DrawBatch(eighths, 0, {}, transformer, authored_eighths).emitted ==
+          2);
+  CHECK_FALSE(authored_whole.packets[0].polygon ==
+              authored_eighths.packets[0].polygon);
+
+  auto state = Render::InitialRoomGroupState(eighths);
+  state.flags.full_precision = true;
+  RecordingQueue narrowed;
+  CHECK(Render::DrawRoomGeometryPolygons(eighths, state, 0, {}, transformer,
+                                         narrowed)
+            .emitted == 2);
+  CheckSamePackets(narrowed, authored_whole);
+
+  state = Render::InitialRoomGroupState(whole);
+  state.flags.full_precision = false;
+  RecordingQueue widened;
+  CHECK(Render::DrawRoomGeometryPolygons(whole, state, 0, {}, transformer,
+                                         widened)
+            .emitted == 2);
+  CheckSamePackets(widened, authored_eighths);
 }
 
 TEST_CASE("Room batches retain subdivision clipping and texture LOD",
           "[render][room-batch]") {
   auto transformer = TestTransformer();
   const auto batch = Batch();
+  auto state = Render::InitialRoomGroupState(batch);
+  state.flags.subdivision = 3;
   RecordingQueue subdivided;
-  CHECK(Render::DrawRoomGeometryPolygons(batch, 3u << 13, 1, {}, transformer,
+  CHECK(Render::DrawRoomGeometryPolygons(batch, state, 1, {}, transformer,
                                          subdivided)
             .emitted == 15);
   const std::array expected{11, 4};
@@ -1112,53 +1040,85 @@ TEST_CASE("Room batches retain subdivision clipping and texture LOD",
   Render::RoomClipState clip;
   Render::SetRoomTextureLodDepth(clip, 512);
   RecordingQueue distant;
-  CHECK(
-      Render::DrawRoomGeometryPolygons(batch, 0, 0, clip, transformer, distant)
-          .emitted == 2);
+  CHECK(DrawBatch(batch, 0, clip, transformer, distant).emitted == 2);
   const auto& triangle = distant.packets.front().words;
   CHECK(triangle[3] == 0x12341008);
   CHECK(triangle[6] == 0x00142018);
   Render::SetRoomPolygonFarClip(clip, 512);
   RecordingQueue clipped;
-  CHECK(
-      Render::DrawRoomGeometryPolygons(batch, 0, 0, clip, transformer, clipped)
-          .emitted == 0);
+  CHECK(DrawBatch(batch, 0, clip, transformer, clipped).emitted == 0);
   CHECK(clipped.packets.empty());
 }
 
-TEST_CASE("Room geometry skips hidden, alternate-pass and unfaced groups",
-          "[render][room]") {
+TEST_CASE(
+    "Room geometry skips hidden, disabled, third-person and unfaced groups",
+    "[render][room]") {
   struct Case {
-    std::uint32_t flags;
+    std::uint8_t facing_mask;
+    Content::RoomGroupFlags flags;
     Render::RoomDrawPass pass;
     std::size_t packets;
   };
   constexpr std::array kCases{
-      Case{0, {0, 0}, 2},      Case{0x100, {0, 0}, 0},
-      Case{0x1000, {0, 0}, 0}, Case{0x8000, {0, 0}, 2},
-      Case{0x8000, {1, 0}, 0}, Case{0, {0, 1}, 0},
-      Case{1, {0, 1}, 2},      Case{0, {0, 0x10001}, 2},
+      Case{0, {}, {0, 0}, 2},
+      Case{0, {.hidden = true}, {0, 0}, 0},
+      Case{0, {.disabled = true}, {0, 0}, 0},
+      Case{0, {.third_person_only = true}, {0, 0}, 2},
+      Case{0, {.third_person_only = true}, {1, 0}, 0},
+      Case{0, {}, {0, 1}, 0},
+      Case{1, {}, {0, 1}, 2},
+      Case{0, {}, {0, 0x10001}, 2},
   };
+  const auto camera = FacingCamera(1024);
   for (const auto& entry : kCases) {
-    CAPTURE(entry.flags, entry.pass.mode, entry.pass.view_facing);
+    const int facing_mask = entry.facing_mask;
+    CAPTURE(facing_mask, entry.pass.mode, entry.pass.view_facing);
+    BatchRoom room;
+    room.states.front().facing_mask = entry.facing_mask;
+    room.states.front().flags = entry.flags;
     auto transformer = TestTransformer();
     transformer.LoadView(IdentityView(9999));
     RecordingQueue queue;
-    const auto geometry = Geometry(entry.flags);
-    CHECK(Render::DrawRoomGeometry(geometry, entry.pass, {}, transformer,
+    CHECK(Render::DrawRoomGeometry(room.groups, room.states, camera, entry.pass,
+                                   {}, transformer,
                                    queue) == Render::RoomDrawStatus::kDrawn);
     CHECK(queue.packets.size() == entry.packets);
   }
+  const BatchRoom room;
   auto transformer = TestTransformer();
   RecordingQueue queue;
-  const auto geometry = Geometry(0);
-  CHECK(Render::DrawRoomGeometry(std::span(geometry).first(geometry.size() - 1),
-                                 {}, {}, transformer, queue) ==
+  CHECK(Render::DrawRoomGeometry(room.groups, {}, camera, {}, {}, transformer,
+                                 queue) ==
         Render::RoomDrawStatus::kInvalidGeometry);
+  CHECK(queue.packets.empty());
   RecordingQueue full(kTriangleBytes);
-  CHECK(Render::DrawRoomGeometry(geometry, {}, {}, transformer, full) ==
-        Render::RoomDrawStatus::kBufferFull);
+  CHECK(Render::DrawRoomGeometry(room.groups, room.states, camera, {}, {},
+                                 transformer,
+                                 full) == Render::RoomDrawStatus::kBufferFull);
   CHECK(full.packets.size() == 1);
+}
+
+TEST_CASE("Room geometry draws each group through its own state's view",
+          "[render][room]") {
+  BatchRoom room;
+  room.groups.push_back(Batch());
+  room.states.push_back(Render::InitialRoomGroupState(room.groups.back()));
+  room.states.back().position = {64, 0, 0};
+  auto transformer = TestTransformer();
+  RecordingQueue queue;
+  REQUIRE(Render::DrawRoomGeometry(room.groups, room.states, FacingCamera(1024),
+                                   {}, {}, transformer,
+                                   queue) == Render::RoomDrawStatus::kDrawn);
+  REQUIRE(queue.packets.size() == 4);
+  for (std::size_t index = 0; index < 2; ++index) {
+    CAPTURE(index);
+    const Render::DrawCorner& first = queue.packets[index].polygon.corners[0];
+    const Render::DrawCorner& moved =
+        queue.packets[index + 2].polygon.corners[0];
+    // 64 units at 1024 deep through a 256 projection distance.
+    CHECK(moved.x == first.x + 16);
+    CHECK(moved.y == first.y);
+  }
 }
 
 TEST_CASE("Room visibility matches the original per-vertex rejection",
@@ -1374,12 +1334,15 @@ TEST_CASE("Projection screen offsets round-trip as unsigned halfwords",
 }
 
 namespace {
-// The triangle and quad a live draw of Geometry(0) submits, both at `slot`.
+// The triangle and quad a live draw of a BatchRoom submits, both at `slot`,
+// seen through the frame camera.
 void CheckLiveRoomItems(std::size_t slot) {
   const auto items = ListedItems();
   REQUIRE(items.size() == 2);
   CHECK(items[0].polygon.corner_count == Render::kDrawTriangleCorners);
   CHECK(items[1].polygon.corner_count == Render::kDrawQuadCorners);
+  CHECK(items[0].polygon.corners[0].x == 128);
+  CHECK(items[0].polygon.corners[0].y == 88);
   for (const auto& item : items) {
     CHECK(item.slot == slot);
     CHECK(item.polygon.material == Render::DrawMaterial{.gouraud = true,
@@ -1391,15 +1354,14 @@ void CheckLiveRoomItems(std::size_t slot) {
 
 // A draw once the list is full is refused before it spends any of the frame
 // buffer budget.
-void CheckLiveRoomListCapacity(LiveFrame& frame,
-                               const std::vector<std::byte>& geometry) {
+void CheckLiveRoomListCapacity(LiveFrame& frame, const BatchRoom& room) {
   Render::FrameDrawList& list = Render::GameFrameDrawList();
   const Render::DrawPolygon filler = LinkPolygon(false);
   while (list.ItemCount() < Render::FrameDrawList::kCapacity) {
     REQUIRE(list.Submit(filler, 0).has_value());
   }
   VS::Render::FrameScratchpad().primitive_cursor = frame.Buffer();
-  CHECK(Render::DrawLiveRoomGeometry(geometry.data(), geometry.size(), 0) ==
+  CHECK(Render::DrawLiveRoomGeometry(room.groups, room.states, 0) ==
         Render::RoomDrawStatus::kBufferFull);
   CHECK(frame.Used() == 0);
   CHECK(list.RefusedCount() == 1);
@@ -1418,13 +1380,13 @@ void CheckLiveRoomTintRanges(const Render::DrawPolygon& tinted,
   CHECK(Render::TintLiveRoomGeometry(0, 0, tint));
 }
 
-// Draws Geometry(0) between two `other` items, at slots 3 and 4, so items 1
+// Draws a BatchRoom between two `other` items, at slots 3 and 4, so items 1
 // and 2 of the list are the room's.
 void DrawLiveRoomBetween(const Render::DrawPolygon& other) {
   Render::FrameDrawList& list = Render::GameFrameDrawList();
   REQUIRE(list.Submit(other, 3).has_value());
-  const auto geometry = Geometry(0);
-  REQUIRE(Render::DrawLiveRoomGeometry(geometry.data(), geometry.size(), 0) ==
+  const BatchRoom room;
+  REQUIRE(Render::DrawLiveRoomGeometry(room.groups, room.states, 0) ==
           Render::RoomDrawStatus::kDrawn);
   REQUIRE(list.Submit(other, 4).has_value());
 }
@@ -1447,11 +1409,11 @@ TEST_CASE("Live room draws submit typed items at the frame's ordering slot",
   LiveFrame frame;
   auto& clip = Render::LiveRoomClipState();
   CHECK(clip.near_depth == 8);
-  const auto geometry = Geometry(0);
+  const BatchRoom room;
   for (int repeat = 0; repeat < 2; ++repeat) {
     CAPTURE(repeat);
     VS::Render::FrameScratchpad().primitive_cursor = frame.Buffer();
-    REQUIRE(Render::DrawLiveRoomGeometry(geometry.data(), geometry.size(), 0) ==
+    REQUIRE(Render::DrawLiveRoomGeometry(room.groups, room.states, 0) ==
             Render::RoomDrawStatus::kDrawn);
     CHECK(frame.Used() == kTriangleBytes + kQuadBytes);
     CHECK(frame.Untouched());
@@ -1464,32 +1426,33 @@ TEST_CASE("Live room draws submit typed items at the frame's ordering slot",
 TEST_CASE("Live room draws address the scene table from the ordering pointer",
           "[render][room][live][typed-draw]") {
   LiveFrame frame;
-  const auto geometry = Geometry(0);
+  const BatchRoom room;
   VS::Render::FrameScratchpad().ordering_table = frame.ordering.data() + 100;
-  REQUIRE(Render::DrawLiveRoomGeometry(geometry.data(), geometry.size(), 0) ==
+  REQUIRE(Render::DrawLiveRoomGeometry(room.groups, room.states, 0) ==
           Render::RoomDrawStatus::kDrawn);
   CheckLiveRoomItems(356);
 }
 
-TEST_CASE("Live room draws leave geometry in the frame buffer intact",
+TEST_CASE("Live room draws refuse states that do not match the groups",
           "[render][room][live][typed-draw]") {
   LiveFrame frame;
-  const auto geometry = Geometry(0);
-  std::memcpy(frame.Buffer(), geometry.data(), geometry.size());
-  CHECK(Render::DrawLiveRoomGeometry(frame.Buffer(), geometry.size(), 0) ==
+  const BatchRoom room;
+  auto* const before = VS::Render::FrameScratchpad().primitive_cursor;
+  CHECK(Render::DrawLiveRoomGeometry(room.groups, {}, 0) ==
+        Render::RoomDrawStatus::kInvalidGeometry);
+  CHECK(VS::Render::FrameScratchpad().primitive_cursor == before);
+  CHECK(Render::GameFrameDrawList().ItemCount() == 0);
+  CHECK(Render::DrawLiveRoomGeometry({}, {}, 0) ==
         Render::RoomDrawStatus::kDrawn);
-  CHECK(std::memcmp(frame.Buffer(), geometry.data(), geometry.size()) == 0);
-  CHECK(frame.Used() == kTriangleBytes + kQuadBytes);
-  CHECK(Render::GameFrameDrawList().LiveCount() == 2);
 }
 
 TEST_CASE("Live room draws queue nothing before the frame is ready",
           "[render][room][live][typed-draw]") {
   LiveFrame frame;
-  const auto geometry = Geometry(0);
+  const BatchRoom room;
   auto* const before = VS::Render::FrameScratchpad().primitive_cursor;
   const auto check_nothing_queued = [&] {
-    CHECK(Render::DrawLiveRoomGeometry(geometry.data(), geometry.size(), 0) ==
+    CHECK(Render::DrawLiveRoomGeometry(room.groups, room.states, 0) ==
           Render::RoomDrawStatus::kDrawn);
     CHECK(VS::Render::FrameScratchpad().primitive_cursor == before);
     CHECK(Render::GameFrameDrawList().ItemCount() == 0);
@@ -1509,7 +1472,7 @@ TEST_CASE("Live room draws queue nothing before the frame is ready",
   }
   SECTION("a cursor outside the frame buffer") {
     VS::Render::FrameScratchpad().primitive_cursor = frame.memory.data();
-    CHECK(Render::DrawLiveRoomGeometry(geometry.data(), geometry.size(), 0) ==
+    CHECK(Render::DrawLiveRoomGeometry(room.groups, room.states, 0) ==
           Render::RoomDrawStatus::kDrawn);
     CHECK(VS::Render::FrameScratchpad().primitive_cursor ==
           frame.memory.data());
@@ -1520,17 +1483,17 @@ TEST_CASE("Live room draws queue nothing before the frame is ready",
 TEST_CASE("Live room draws keep the frame buffer budget and list capacity",
           "[render][room][live][typed-draw]") {
   LiveFrame frame;
-  const auto geometry = Geometry(0);
+  const BatchRoom room;
   auto* const last_triangle =
       frame.Buffer() + (0x20000 - kTriangleBytes) / kWordBytes;
   VS::Render::FrameScratchpad().primitive_cursor = last_triangle;
-  CHECK(Render::DrawLiveRoomGeometry(geometry.data(), geometry.size(), 0) ==
+  CHECK(Render::DrawLiveRoomGeometry(room.groups, room.states, 0) ==
         Render::RoomDrawStatus::kBufferFull);
   CHECK(Render::GameFrameDrawList().ItemCount() == 1);
   CHECK(frame.Used() == 0x20000);
   CHECK(frame.Untouched());
   REQUIRE(frame.Reopen());
-  CheckLiveRoomListCapacity(frame, geometry);
+  CheckLiveRoomListCapacity(frame, room);
 }
 
 TEST_CASE("Live room tint adjusts only the room's draw items",

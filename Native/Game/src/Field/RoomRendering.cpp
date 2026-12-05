@@ -10,15 +10,11 @@
 #include "Content/RoomNavigation.hpp"
 #include "Core/Log.hpp"
 #include "Core/Math/ScalarMath.hpp"
-#include "Field/RoomEffects.hpp"
-#include "Field/RoomEffectsCore.hpp"
+#include "Render/RoomDraw.hpp"
 
 namespace VS::Field {
 namespace {
 constexpr const char* kChannel = "field";
-using room_effects::Fits;
-using room_effects::Load;
-using room_effects::Store;
 
 // The camera's yaw in 4096ths of a turn; an eighth of a turn is 512.
 constexpr std::uint32_t kAngleMask = 0xFFF;
@@ -60,96 +56,6 @@ bool Matches(const Content::RoomViewOcclusion& view,
          static_cast<int>(view.layer) == query.floor_layer &&
          static_cast<int>(view.far_camera) == query.distance_mode &&
          static_cast<int>(view.facing) == view_direction;
-}
-
-// The group records the geometry holds whole, up to its group count.
-std::size_t GeometryGroupCount(std::span<const std::byte> geometry,
-                               const char* walk) {
-  if (!Fits(geometry.size(), 0, room_effects::kGeometryCountBytes)) {
-    if (!geometry.empty()) {
-      VS::Core::LogWarn(kChannel,
-                        "{} refused: {} bytes of geometry hold no count", walk,
-                        geometry.size());
-    }
-    return 0;
-  }
-  const auto count = Load<std::int32_t>(geometry, 0);
-  if (count <= 0) {
-    return 0;
-  }
-  const std::size_t whole =
-      (geometry.size() - room_effects::kGeometryCountBytes) /
-      room_effects::kGroupRecordBytes;
-  const auto groups = static_cast<std::size_t>(count);
-  if (groups > whole) {
-    VS::Core::LogWarn(
-        kChannel,
-        "{} stopped after {} of {} groups: the rest leave the {} byte "
-        "geometry",
-        walk, whole, groups, geometry.size());
-    return whole;
-  }
-  return groups;
-}
-
-std::size_t GroupOffset(std::size_t group) {
-  return room_effects::kGeometryCountBytes +
-         (group * room_effects::kGroupRecordBytes);
-}
-
-void OffsetTextureIds(std::span<std::byte> polygons, std::size_t count,
-                      std::size_t stride, int offset) {
-  for (std::size_t index = 0; index < count; ++index) {
-    const std::size_t at = (index * stride) + kRoomPolygonTextureIdOffset;
-    const auto id = Load<std::uint16_t>(polygons, at);
-    Store(polygons, at,
-          static_cast<std::uint16_t>(static_cast<std::uint32_t>(id) +
-                                     static_cast<std::uint32_t>(offset)));
-  }
-}
-
-// 146C.c:15966 addresses the block as geometry words, so its byte offset
-// drops the low two bits.
-bool OffsetGroupTextureIds(std::span<std::byte> geometry, std::size_t group,
-                           int offset) {
-  const std::size_t word_offset =
-      GroupOffset(group) +
-      (room_effects::kGroupPolygonBlockWord * room_effects::kGroupWordBytes);
-  const auto block_word = Load<std::int32_t>(geometry, word_offset);
-  const std::int32_t block_words = block_word >> 2;
-  const auto block =
-      static_cast<std::size_t>(block_words) * sizeof(std::int32_t);
-  if (block_words < 0 ||
-      !Fits(geometry.size(), block, room_effects::kPolygonBlockCountsBytes)) {
-    VS::Core::LogWarn(
-        kChannel,
-        "Texture ids of group {} not offset: its polygon block at {} "
-        "leaves the {} byte geometry",
-        group, block_word, geometry.size());
-    return false;
-  }
-  const auto triangles = static_cast<std::uint64_t>(
-      std::max(Load<std::int32_t>(geometry, block), 0));
-  const auto quads = static_cast<std::uint64_t>(
-      std::max(Load<std::int32_t>(geometry, block + sizeof(std::int32_t)), 0));
-  const std::size_t first = block + room_effects::kPolygonBlockCountsBytes;
-  const std::uint64_t triangle_bytes =
-      triangles * Render::kRoomTriangleRecordBytes;
-  if (triangle_bytes + (quads * Render::kRoomQuadRecordBytes) >
-      geometry.size() - first) {
-    VS::Core::LogWarn(kChannel,
-                      "Texture ids of group {} not offset: {} triangles and {} "
-                      "quads at {} leave the {} byte geometry",
-                      group, triangles, quads, first, geometry.size());
-    return false;
-  }
-  const auto polygons = geometry.subspan(first);
-  OffsetTextureIds(polygons, static_cast<std::size_t>(triangles),
-                   Render::kRoomTriangleRecordBytes, offset);
-  OffsetTextureIds(polygons.subspan(static_cast<std::size_t>(triangle_bytes)),
-                   static_cast<std::size_t>(quads),
-                   Render::kRoomQuadRecordBytes, offset);
-  return true;
 }
 
 std::int32_t WrappingAdd(std::int32_t left, std::int32_t right) {
@@ -282,23 +188,9 @@ bool UploadRoomPalettes(std::span<std::uint16_t> palettes,
   return true;
 }
 
-int OffsetRoomTextureIds(std::span<std::byte> geometry, int offset) {
-  const std::size_t groups = GeometryGroupCount(geometry, "Texture id offset");
-  int rewritten = 0;
-  for (std::size_t group = 0; group < groups; ++group) {
-    if (OffsetGroupTextureIds(geometry, group, offset)) {
-      ++rewritten;
-    }
-  }
-  return rewritten;
-}
-
-void ClearGeometryOcclusion(std::span<std::byte> geometry) {
-  const std::size_t groups = GeometryGroupCount(geometry, "Occlusion clear");
-  for (std::size_t group = 0; group < groups; ++group) {
-    const std::size_t at = GroupOffset(group);
-    const auto flags = Load<std::uint32_t>(geometry, at);
-    Store(geometry, at, flags & ~room_effects::kGroupDisabledFlag);
+void ClearGeometryOcclusion(std::span<Render::RoomGroupState> groups) {
+  for (Render::RoomGroupState& group : groups) {
+    group.flags.disabled = false;
   }
 }
 
@@ -310,13 +202,13 @@ int CameraViewDirection(int camera_yaw) {
 }
 
 bool ApplyCameraGeometryOcclusion(
-    std::span<std::byte> geometry,
+    std::span<Render::RoomGroupState> groups,
     std::span<const Content::RoomViewOcclusion> view_occlusion,
     const OcclusionQuery& query) {
   if (view_occlusion.empty()) {
     return false;
   }
-  ClearGeometryOcclusion(geometry);
+  ClearGeometryOcclusion(groups);
   const int direction = CameraViewDirection(query.camera_yaw);
   const auto view =
       std::ranges::find_if(view_occlusion, [&](const auto& candidate) {
@@ -326,7 +218,9 @@ bool ApplyCameraGeometryOcclusion(
     return false;
   }
   for (const std::uint32_t group : view->hide_groups) {
-    DisableRoomGeometryGroup(geometry, static_cast<int>(group));
+    if (group < groups.size()) {
+      groups[group].flags.disabled = true;
+    }
   }
   return true;
 }
@@ -337,7 +231,6 @@ bool DrawRoomGeometry(const RoomTintState& tint, RoomGeometryHost& host) {
     return false;
   }
   host.LoadViewTransform();
-  host.UpdateGroupTransforms();
   host.DrawGroups();
   if (tint.active) {
     host.TintDrawnPrimitives(tint.parameters);

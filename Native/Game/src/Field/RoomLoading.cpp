@@ -942,9 +942,6 @@ bool LoadRoomSections(RoomSectionHost& host, int owner_room_index,
           data.subspan(kRoomSectionHeaderBytes, layout->total_bytes))) {
     return false;
   }
-  if (!host.RoomSection(RoomSectionId::kGeometry).empty()) {
-    host.OffsetRoomTextureIds();
-  }
   ResolveRoomSectionHeaders(host);
   if (!host.RoomSection(RoomSectionId::kMinimapScene).empty()) {
     MarkMinimapEntrance(host);

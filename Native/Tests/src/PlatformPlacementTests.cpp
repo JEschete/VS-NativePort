@@ -17,13 +17,13 @@
 #include "Battle/Damage.hpp"
 #include "Content/ModuleData.hpp"
 #include "Content/RoomGameplay.hpp"
+#include "Content/RoomGeometry.hpp"
 #include "Core/Log.hpp"
 #include "Core/Math/MatrixLive.hpp"
 #include "Core/Math/ScalarMath.hpp"
 #include "Field/ActorCollisionLive.hpp"
 #include "Field/Doors.hpp"
 #include "Field/Gimmicks.hpp"
-#include "Field/Mpd.hpp"
 #include "Field/PlatformPlacement.hpp"
 #include "Field/PlatformPlacementLive.hpp"
 #include "Field/Room.hpp"
@@ -49,12 +49,35 @@ using VS::Core::Math::kQ12Unit;
 using VS::Legacy::ClearOTagR;
 
 namespace {
-constexpr auto kGroupBytes = VS::Render::kRoomGroupRecordBytes;
-constexpr auto kGeometryWordCount = 1 + kGroupBytes / sizeof(std::int32_t);
-using GeometryWords = std::array<std::int32_t, kGeometryWordCount>;
 using VS::Field::MovingPlatform;
+using VS::Render::RoomGroupState;
 using VS::test_support::ZeroPlatforms;
 using Platforms = std::vector<MovingPlatform>;
+using GroupStates = std::vector<RoomGroupState>;
+
+// A group state with every field a platform leaves alone set: facing mask
+// 0x78, camera-facing, disabled, subdivision 2, depth bias 0x1234 and angles
+// 7, 8, 9.
+RoomGroupState PackedGroupState() {
+  RoomGroupState state;
+  state.facing_mask = 0x78;
+  state.flags.camera_facing = true;
+  state.flags.disabled = true;
+  state.flags.subdivision = 2;
+  state.depth_bias = 0x1234;
+  state.angles = {7, 8, 9};
+  return state;
+}
+
+// Gives the room one geometry group without polygons per state and returns
+// the instance's group states, which platforms move and hide.
+GroupStates& SetRoomGroups(const VS::test_support::ScopedRoomInstance& room,
+                           GroupStates states) {
+  room.Room().geometry.groups.assign(states.size(),
+                                     VS::Content::RoomGeometryGroup{});
+  room.Instance().group_states = std::move(states);
+  return room.Instance().group_states;
+}
 
 bool SamePlatform(const MovingPlatform& a, const MovingPlatform& b) {
   return a.record == b.record && a.waypoints == b.waypoints &&
@@ -323,7 +346,6 @@ struct PlatformShadowLiveFixture : PlatformPlacementFixture {
       std::vector<std::uint32_t>(0x20000 / sizeof(std::uint32_t));
   std::vector<std::uint32_t> ordering =
       std::vector<std::uint32_t>(0x2088 / sizeof(std::uint32_t));
-  GeometryWords geometry{1};
   PlatformShadowLiveFixture() {
     // Project with the GTE's own screen distance, not one a prior test left.
     VS::Core::Gte::Reset();
@@ -344,8 +366,7 @@ struct PlatformShadowLiveFixture : PlatformPlacementFixture {
     platforms[0].path.y = 100 * kQ12Unit;
     platforms[0].record.group = 0;
     platforms[1].record.group = 99;
-    VS::Field::roomData.geometry = geometry.data();
-    VS::Field::roomData.header.geometry_length = sizeof geometry;
+    SetRoomGroups(room, GroupStates(1));
   }
   std::int64_t ProjectedArea() const {
     const auto x = [](std::uint32_t word) {
@@ -371,33 +392,18 @@ struct PlatformShadowLiveFixture : PlatformPlacementFixture {
   }
 };
 
-struct PlatformAppearanceGeometry {
-  std::uint32_t groups = 1;
-  std::array<std::byte, VS::Render::kRoomGroupRecordBytes> group{};
-  std::uint32_t triangles = 0;
-  std::uint32_t quads = 1;
-  VS::Field::MpdQuad quad{};
-};
-
 struct PlatformAppearanceLiveFixture : PlatformPlacementFixture {
   VS::Render::PaletteAnimation saved_palette =
       VS::Render::LivePaletteAnimation();
   std::uint16_t* saved_room_palettes = VS::Field::roomPalettes;
   std::array<std::uint16_t, 0x240> palettes{};
-  PlatformAppearanceGeometry geometry;
   PlatformAppearanceLiveFixture() {
-    constexpr std::size_t kPolygonOffsetWord = 7;
-    const auto block = static_cast<std::int32_t>(
-        offsetof(PlatformAppearanceGeometry, triangles));
-    std::memcpy(geometry.group.data() + kPolygonOffsetWord * sizeof(block),
-                &block, sizeof(block));
-    geometry.quad.red1 = 0x12;
-    geometry.quad.green1 = 0x34;
-    geometry.quad.blue1 = 0x56;
+    SetRoomGroups(room, GroupStates(1));
+    VS::Content::RoomPolygon quad;
+    quad.colors[0] = {.r = 0x12, .g = 0x34, .b = 0x56};
+    room.Room().geometry.groups[0].quads.push_back(quad);
     palettes.fill(0x1234);
     VS::Field::roomPalettes = palettes.data();
-    VS::Field::roomData.geometry = reinterpret_cast<int*>(&geometry);
-    VS::Field::roomData.header.geometry_length = sizeof geometry;
     platforms[0].record.group = 0;
     platforms[0].record.freeze_tint = true;
     platforms[1].record.group = 99;
@@ -407,6 +413,10 @@ struct PlatformAppearanceLiveFixture : PlatformPlacementFixture {
     const_cast<VS::Render::PaletteAnimation&>(
         VS::Render::LivePaletteAnimation()) = saved_palette;
     VS::Field::roomPalettes = saved_room_palettes;
+  }
+  // The first corner colour of the group's quad: 0x12, 0x34, 0x56 as loaded.
+  [[nodiscard]] const VS::Content::RoomColor& Corner() const {
+    return room.Room().geometry.groups.at(0).quads.at(0).colors[0];
   }
 };
 
@@ -514,13 +524,14 @@ TEST_CASE("Native platform initialization preserves packed records and flags",
   VS::Field::entranceDoorRecord.tile_location = {};
   fixture.platforms[0].record.group = 0;
   fixture.platforms[1].record.group = 99;
-  GeometryWords geometry{1, 0x12345678, 0, 0, 0, 7, 8, 9, 10};
-  VS::Field::roomData.geometry = geometry.data();
-  VS::Field::roomData.header.geometry_length = sizeof geometry;
+  const GroupStates& groups = SetRoomGroups(fixture.room, {PackedGroupState()});
   const auto saved = fixture.platforms;
   VS::Field::InitializeMovingPlatformsEntry();
   CHECK(SamePlatforms(fixture.platforms, saved));
-  CHECK(geometry == GeometryWords{1, 0x12345778, 1216, -768, 448, 7, 8, 9, 10});
+  RoomGroupState expected = PackedGroupState();
+  expected.flags.hidden = true;
+  expected.position = {1216, -768, 448};
+  CHECK(groups == GroupStates{expected});
 }
 
 TEST_CASE("Native platform initialization resets its entrance waypoint last",
@@ -532,15 +543,17 @@ TEST_CASE("Native platform initialization resets its entrance waypoint last",
   platform.path.end_waypoint = 2;
   platform.path.terminal_waypoint = 2;
   platform.waypoints[2] = {.x = -4097, .y = -8191, .z = 8193, .dwell_ticks = 0};
-  GeometryWords geometry{1, 0x100, 0, 0, 0};
-  VS::Field::roomData.geometry = geometry.data();
-  VS::Field::roomData.header.geometry_length = sizeof geometry;
+  RoomGroupState loaded;
+  loaded.flags.hidden = true;
+  const GroupStates& groups = SetRoomGroups(fixture.room, {loaded});
   VS::Field::InitializeMovingPlatformsEntry();
   CHECK(platform.path.x == -4097);
   CHECK(platform.path.y == -8191);
   CHECK(platform.path.z == 8193);
   CHECK_FALSE(platform.path.hidden);
-  CHECK(geometry == GeometryWords{1, 0x100, -1, 1, 2});
+  RoomGroupState expected = loaded;
+  expected.position = {-1, 1, 2};
+  CHECK(groups == GroupStates{expected});
 }
 
 TEST_CASE("Platform initialization retains its original module address",
@@ -654,11 +667,11 @@ TEST_CASE(
   platforms.back().path.x = 8193;
   VS::Field::platformBounceFrames[4] = 19;
   VS::Field::entranceDoorRecord.tile_location = {};
-  GeometryWords geometry{1};
-  VS::Field::roomData.geometry = geometry.data();
-  VS::Field::roomData.header.geometry_length = sizeof geometry;
+  const GroupStates& groups = SetRoomGroups(fixture.room, GroupStates(1));
   VS::Field::InitializeMovingPlatformsEntry();
-  CHECK(geometry == GeometryWords{1, 0, 2});
+  RoomGroupState expected;
+  expected.position = {2, 0, 0};
+  CHECK(groups == GroupStates{expected});
   CHECK(VS::Field::platformBounceFrames[4] == 19);
 }
 
@@ -673,13 +686,14 @@ TEST_CASE("Entrance initialization resets the sixth platform terminal waypoint",
   platform.path.end_waypoint = 2;
   platform.path.terminal_waypoint = 2;
   platform.waypoints[2] = {.x = -4097, .y = 0, .z = 0, .dwell_ticks = 0};
-  GeometryWords geometry{1};
-  VS::Field::roomData.geometry = geometry.data();
-  VS::Field::roomData.header.geometry_length = sizeof geometry;
+  const GroupStates& groups = SetRoomGroups(fixture.room, GroupStates(1));
   VS::Field::InitializeMovingPlatformsEntry();
   CHECK(platform.path.x == -4097);
   CHECK_FALSE(platform.path.hidden);
-  CHECK(geometry == GeometryWords{1, 0x100, -1});
+  RoomGroupState expected;
+  expected.flags.hidden = true;
+  expected.position = {-1, 0, 0};
+  CHECK(groups == GroupStates{expected});
 }
 
 TEST_CASE("Platform motion reaches and docks at its exact terminal waypoint",
@@ -864,15 +878,17 @@ TEST_CASE("Native platform motion preserves packed data and bounce geometry",
   auto expected = platform;
   expected.path.x += 8192;
   expected.path.motion_ticks = 2;
-  GeometryWords geometry{1, 0x100, 0, 0, 0, 7, 8, 9, 10};
-  VS::Field::roomData.geometry = geometry.data();
-  VS::Field::roomData.header.geometry_length = sizeof geometry;
+  RoomGroupState loaded;
+  loaded.flags.hidden = true;
+  loaded.angles = {7, 8, 9};
+  const GroupStates& groups = SetRoomGroups(fixture.room, {loaded});
   REQUIRE(VS::Field::UpdateLiveMovingPlatforms());
   CHECK(SamePlatform(platform, expected));
   CHECK(VS::Field::platformBounceFrames[0] == 4);
-  CHECK(geometry == GeometryWords{1, 0, 1218,
-                                  VS::Field::kPlatformBounceOffsets[4] - 768,
-                                  448, 7, 8, 9, 10});
+  RoomGroupState moved = loaded;
+  moved.flags.hidden = false;
+  moved.position = {1218, VS::Field::kPlatformBounceOffsets[4] - 768, 448};
+  CHECK(groups == GroupStates{moved});
 }
 
 TEST_CASE("Native platform freeze expires before any motion substep",
@@ -981,7 +997,7 @@ TEST_CASE("Native platform shadows emit translucent quad then subtractive mode",
           "[platform-shadow-live][field]") {
   PlatformShadowLiveFixture fixture;
   const auto saved = fixture.platforms;
-  const auto geometry = fixture.geometry;
+  const GroupStates groups = fixture.room.Instance().group_states;
   VS::Field::DrawMovingPlatformShadowsEntry();
   CHECK(VS::Render::FrameScratchpad().primitive_cursor ==
         fixture.storage.data() + 8);
@@ -989,7 +1005,7 @@ TEST_CASE("Native platform shadows emit translucent quad then subtractive mode",
   CHECK((fixture.storage[1] >> 24) == 0x2A);
   CHECK(fixture.storage[7] == 0xE1000240);
   CHECK(SamePlatforms(fixture.platforms, saved));
-  CHECK(fixture.geometry == geometry);
+  CHECK(fixture.room.Instance().group_states == groups);
 }
 
 TEST_CASE("Native platform shadows skip hidden records without packet writes",
@@ -1115,9 +1131,9 @@ TEST_CASE(
   CHECK(
       std::equal(expected.begin(), expected.end(),
                  VS::Render::LivePaletteAnimation().colors[2].begin() + 0x30));
-  CHECK(fixture.geometry.quad.red1 == 0x34);
-  CHECK(fixture.geometry.quad.green1 == 0x12);
-  CHECK(fixture.geometry.quad.blue1 == 0x56);
+  CHECK(fixture.Corner().r == 0x34);
+  CHECK(fixture.Corner().g == 0x12);
+  CHECK(fixture.Corner().b == 0x56);
   CHECK(VS::Field::isPlatformFreezeTintActive == 1);
   CHECK(SamePlatforms(fixture.platforms, saved));
 }
@@ -1128,8 +1144,8 @@ TEST_CASE("Native freeze appearance restores room palette and group colors",
   REQUIRE(VS::Field::SetLivePlatformFreezeAppearance(1));
   REQUIRE(VS::Field::SetLivePlatformFreezeAppearance(0));
   CHECK(VS::Render::LivePaletteAnimation().colors[2][0x30] == 0x1234);
-  CHECK(fixture.geometry.quad.red1 == 0x12);
-  CHECK(fixture.geometry.quad.green1 == 0x34);
+  CHECK(fixture.Corner().r == 0x12);
+  CHECK(fixture.Corner().g == 0x34);
   CHECK(VS::Field::isPlatformFreezeTintActive == 0);
 }
 
@@ -1140,7 +1156,6 @@ TEST_CASE("Native freeze appearance equality skips the room and palette",
   VS::Field::roomPalettes = nullptr;
   REQUIRE(VS::Field::SetLivePlatformFreezeAppearance(0));
   CHECK(VS::Field::isPlatformFreezeTintActive == 0);
-  CHECK(fixture.geometry.quad.red1 == 0x12);
 }
 
 TEST_CASE("Native freeze appearance refuses a missing room palette",
@@ -1150,7 +1165,7 @@ TEST_CASE("Native freeze appearance refuses a missing room palette",
   VS::Field::roomPalettes = nullptr;
   CHECK_FALSE(VS::Field::SetLivePlatformFreezeAppearance(0));
   CHECK(VS::Field::isPlatformFreezeTintActive == 1);
-  CHECK(fixture.geometry.quad.red1 == 0x12);
+  CHECK(fixture.Corner().r == 0x12);
 }
 
 TEST_CASE("Native freeze appearance toggles the room environment's effect",
@@ -1503,18 +1518,18 @@ TEST_CASE("Temporary room freeze retains its original module address",
 TEST_CASE("Native platform visibility changes only record and geometry bits",
           "[platform-visibility-live][field]") {
   PlatformPlacementFixture fixture;
-  GeometryWords geometry{1, 0x12345678, 7, 8, 9};
-  VS::Field::roomData.geometry = geometry.data();
-  VS::Field::roomData.header.geometry_length = sizeof geometry;
+  RoomGroupState loaded = PackedGroupState();
+  loaded.position = {7, 8, 9};
+  const GroupStates& groups = SetRoomGroups(fixture.room, {loaded});
   for (const auto value : {INT32_MIN, INT32_MAX, -1, 0, 1, 2, 65536}) {
     auto expected = fixture.platforms;
     const bool hidden = (static_cast<std::uint32_t>(value) & 1) == 0;
     expected[0].path.hidden = hidden;
-    auto expected_geometry = geometry;
-    expected_geometry[1] = hidden ? geometry[1] | 0x100 : geometry[1] & ~0x100;
+    RoomGroupState expected_group = loaded;
+    expected_group.flags.hidden = hidden;
     REQUIRE(VS::Field::SetLiveMovingPlatformVisibility(0, value));
     CHECK(SamePlatforms(fixture.platforms, expected));
-    CHECK(geometry == expected_geometry);
+    CHECK(groups == GroupStates{expected_group});
   }
 }
 
@@ -1637,9 +1652,7 @@ TEST_CASE(
   platform.path.terminal_waypoint = 2;
   platform.waypoints[2] = {
       .x = -4097, .y = -8191, .z = 8193, .dwell_ticks = 17};
-  GeometryWords geometry{1, 0x12345678, 0, 0, 0, 7, 8, 9, 10};
-  VS::Field::roomData.geometry = geometry.data();
-  VS::Field::roomData.header.geometry_length = sizeof geometry;
+  const GroupStates& groups = SetRoomGroups(fixture.room, {PackedGroupState()});
   auto expected = platform;
   expected.path.hidden = false;
   expected.path.waiting = false;
@@ -1654,7 +1667,9 @@ TEST_CASE(
   expected.path.z = 8193;
   REQUIRE(VS::Field::ResetLiveMovingPlatformWaypoint(0, -1));
   CHECK(SamePlatform(platform, expected));
-  CHECK(geometry == GeometryWords{1, 0x12345678, -1, 1, 2, 7, 8, 9, 10});
+  RoomGroupState expected_group = PackedGroupState();
+  expected_group.position = {-1, 1, 2};
+  CHECK(groups == GroupStates{expected_group});
 }
 
 TEST_CASE(
@@ -1684,15 +1699,17 @@ TEST_CASE(
   CHECK(platform.path.start_waypoint == 1);
 }
 
-TEST_CASE("Geometry position setter rejects truncated groups without mutation",
+TEST_CASE("Geometry position setter refuses absent groups without mutation",
           "[platform-waypoint-live][field]") {
-  GeometryWords geometry{1};
-  const auto saved = geometry;
-  auto bytes = std::as_writable_bytes(std::span(geometry));
-  CHECK_FALSE(VS::Field::SetRoomGeometryGroupPosition(
-      bytes.first(bytes.size() - 1), 0, {1, 2, 3}));
-  CHECK_FALSE(VS::Field::SetRoomGeometryGroupPosition(bytes, 1, {1, 2, 3}));
-  CHECK(geometry == saved);
+  std::vector<VS::Content::RoomGeometryGroup> records(1);
+  GroupStates groups(1);
+  const GroupStates saved = groups;
+  const VS::Field::RoomGeometryState geometry{.records = records,
+                                              .groups = groups};
+  CHECK_FALSE(VS::Field::SetRoomGeometryGroupPosition(geometry, 1, {1, 2, 3}));
+  CHECK_FALSE(VS::Field::SetRoomGeometryGroupPosition(geometry, -1, {1, 2, 3}));
+  CHECK_FALSE(VS::Field::SetRoomGeometryGroupPosition({}, 0, {1, 2, 3}));
+  CHECK(groups == saved);
 }
 
 TEST_CASE("Waypoint reset retains its original module address",

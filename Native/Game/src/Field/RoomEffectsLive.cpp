@@ -12,68 +12,18 @@
 #include "Field/CollisionMapLive.hpp"
 #include "Field/Gimmicks.hpp"
 #include "Field/LoadedRoom.hpp"
-#include "Field/Mpd.hpp"
-#include "Field/Room.hpp"
 #include "Field/RoomEffects.hpp"
-#include "Field/RoomEffectsCore.hpp"
 #include "Legacy/Psx.hpp"
 #include "State/StateFlags.hpp"
 
 using VS::Legacy::RECT;
 
-// The polygon bytes the typed room effects rewrite in place, as the legacy
-// views and renderer read them.
+// MoveImage takes the effects' rectangles as the PsyQ RECT.
 static_assert(sizeof(RECT) == sizeof(VS::Field::RoomImageRect));
 static_assert(offsetof(RECT, x) == offsetof(VS::Field::RoomImageRect, x));
 static_assert(offsetof(RECT, y) == offsetof(VS::Field::RoomImageRect, y));
 static_assert(offsetof(RECT, w) == offsetof(VS::Field::RoomImageRect, w));
 static_assert(offsetof(RECT, h) == offsetof(VS::Field::RoomImageRect, h));
-static_assert(offsetof(VS::Field::MpdPolygonUvView, type) ==
-              VS::Field::room_effects::kPolygonTypeOffset);
-static_assert(offsetof(VS::Field::MpdPolygonUvView, u0) ==
-              VS::Field::room_effects::kPolygonUOffsets[0]);
-static_assert(offsetof(VS::Field::MpdPolygonUvView, u1) ==
-              VS::Field::room_effects::kPolygonUOffsets[1]);
-static_assert(offsetof(VS::Field::MpdPolygonUvView, u2) ==
-              VS::Field::room_effects::kPolygonUOffsets[2]);
-static_assert(offsetof(VS::Field::MpdPolygonUvView, u3) ==
-              VS::Field::room_effects::kPolygonUOffsets.back());
-static_assert(offsetof(VS::Field::MpdPolygonUvView, v0) ==
-              VS::Field::room_effects::kPolygonVOffsets[0]);
-static_assert(offsetof(VS::Field::MpdPolygonUvView, v1) ==
-              VS::Field::room_effects::kPolygonVOffsets[1]);
-static_assert(offsetof(VS::Field::MpdPolygonUvView, v2) ==
-              VS::Field::room_effects::kPolygonVOffsets[2]);
-static_assert(offsetof(VS::Field::MpdPolygonUvView, v3) ==
-              VS::Field::room_effects::kPolygonVOffsets.back());
-static_assert(sizeof(VS::Field::MpdPolygonUvView) ==
-              VS::Field::room_effects::kQuadUvExtent);
-static_assert(sizeof(VS::Field::MpdTriangleColorView) ==
-              VS::Render::kRoomTriangleRecordBytes);
-static_assert(sizeof(VS::Field::MpdQuadColorView) ==
-              VS::Render::kRoomQuadRecordBytes);
-static_assert(offsetof(VS::Field::MpdTriangleColorView, red1) ==
-              VS::Field::room_effects::kPolygonRedOffsets[0]);
-static_assert(offsetof(VS::Field::MpdTriangleColorView, green1) ==
-              VS::Field::room_effects::kPolygonRedOffsets[0] + 1);
-static_assert(offsetof(VS::Field::MpdTriangleColorView, red2) ==
-              VS::Field::room_effects::kPolygonRedOffsets[1]);
-static_assert(offsetof(VS::Field::MpdTriangleColorView, green2) ==
-              VS::Field::room_effects::kPolygonRedOffsets[1] + 1);
-static_assert(offsetof(VS::Field::MpdTriangleColorView, red3) ==
-              VS::Field::room_effects::kPolygonRedOffsets[2]);
-static_assert(offsetof(VS::Field::MpdTriangleColorView, green3) ==
-              VS::Field::room_effects::kPolygonRedOffsets[2] + 1);
-static_assert(offsetof(VS::Field::MpdQuadColorView, red1) ==
-              VS::Field::room_effects::kPolygonRedOffsets[0]);
-static_assert(offsetof(VS::Field::MpdQuadColorView, red2) ==
-              VS::Field::room_effects::kPolygonRedOffsets[1]);
-static_assert(offsetof(VS::Field::MpdQuadColorView, red3) ==
-              VS::Field::room_effects::kPolygonRedOffsets[2]);
-static_assert(offsetof(VS::Field::MpdQuadColorView, red4) ==
-              VS::Field::room_effects::kPolygonRedOffsets.back());
-static_assert(offsetof(VS::Field::MpdQuadColorView, green4) ==
-              VS::Field::room_effects::kPolygonRedOffsets.back() + 1);
 
 namespace VS::Field {
 namespace {
@@ -86,20 +36,15 @@ const Audio::SoundEffectBank* SoundBank() {
   return instance == nullptr ? nullptr : instance->sound_bank.get();
 }
 
-// The geometry section the room loader filled: empty when it is missing or
-// its length is not positive, as the original's (int)length > 0 tests.
-std::span<std::byte> GeometrySection(void* data, std::uint32_t length) {
-  if (data == nullptr || static_cast<std::int32_t>(length) <= 0) {
-    return {};
-  }
-  return {static_cast<std::byte*>(data), length};
-}
-
 class LiveHost final : public RoomEffectHost {
  public:
-  std::span<std::byte> Geometry() override {
-    return GeometrySection(VS::Field::roomData.geometry,
-                           VS::Field::roomData.header.geometry_length);
+  RoomGeometryState Geometry() override {
+    RoomInstance* const instance = CurrentRoomInstance();
+    if (instance == nullptr) {
+      return {};
+    }
+    return {.records = instance->room.geometry.groups,
+            .groups = instance->group_states};
   }
   std::span<const Content::RoomTextureEffect> TextureEffects() override {
     const RoomInstance* const instance = CurrentRoomInstance();
@@ -180,14 +125,9 @@ RoomEffectState& LiveRoomEffectState() {
   return state;
 }
 
-int* LiveFindRoomGeometryGroup(int group_index) {
+bool LiveFindRoomGeometryGroup(int group_index) {
   LiveHost host;
-  const auto geometry = host.Geometry();
-  const auto group = FindRoomGeometryGroup(geometry, group_index);
-  if (!group) {
-    return nullptr;
-  }
-  return reinterpret_cast<int*>(geometry.subspan(*group).data());
+  return FindRoomGeometryGroup(host.Geometry(), group_index) != nullptr;
 }
 
 int LiveShowRoomGeometryGroup(int group_index) {

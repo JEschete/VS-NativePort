@@ -1,5 +1,5 @@
 // Hand-maintained (tools/port/owned.csv).
-// Live binding for the MPD room geometry (RoomDraw.cpp).
+// Live binding for the room geometry draw (RoomDraw.cpp).
 #include "Render/RoomDrawLive.hpp"
 
 #include <algorithm>
@@ -138,26 +138,11 @@ RoomCamera LiveRoomCamera() {
   return camera;
 }
 
-bool ValidateLiveRoomGeometry(const void* geometry, std::size_t bytes) {
-  return geometry != nullptr && ValidateRoomGeometry(BytesOf(geometry, bytes));
-}
-
-bool UpdateLiveRoomGroupTransforms(void* geometry, std::size_t bytes) {
-  if (geometry == nullptr ||
-      !UpdateRoomGroupTransforms(
-          std::span(static_cast<std::byte*>(geometry), bytes),
-          LiveRoomCamera())) {
-    VS::Core::Debugf(kChannel, "Room group transforms refused (%zu bytes)",
-                     bytes);
-    return false;
-  }
-  return true;
-}
-
-RoomDrawStatus DrawLiveRoomGeometry(const void* geometry, std::size_t bytes,
-                                    int mode) {
+RoomDrawStatus DrawLiveRoomGeometry(
+    std::span<const Content::RoomGeometryGroup> groups,
+    std::span<const RoomGroupState> states, int mode) {
   LiveRoomDrawQueue queue(kRoomBatchBytes);
-  if (geometry == nullptr) {
+  if (groups.empty()) {
     return RoomDrawStatus::kDrawn;
   }
   if (!queue.Ready()) {
@@ -168,12 +153,30 @@ RoomDrawStatus DrawLiveRoomGeometry(const void* geometry, std::size_t bytes,
   }
   PerspectiveRoomTransformer transformer = FrameTransformer();
   const RoomDrawPass pass{mode, FrameScratchpad().first_person_view_facing};
-  const RoomDrawStatus status = DrawRoomGeometry(
-      BytesOf(geometry, bytes), pass, LiveRoomClipState(), transformer, queue);
+  const RoomDrawStatus status =
+      DrawRoomGeometry(groups, states, LiveRoomCamera(), pass,
+                       LiveRoomClipState(), transformer, queue);
   if (status == RoomDrawStatus::kInvalidGeometry) {
-    VS::Core::Debugf(kChannel, "Room geometry refused (%zu bytes)", bytes);
+    VS::Core::Debugf(kChannel, "Room geometry refused (%zu groups, %zu states)",
+                     groups.size(), states.size());
   }
   return status;
+}
+
+RoomDrawStatus DrawLiveRoomGroup(const Content::RoomGeometryGroup& group,
+                                 const RoomGroupState& state,
+                                 const RoomView& view, int mode) {
+  LiveRoomDrawQueue queue(kRoomBatchBytes);
+  if (!queue.Ready()) {
+    VS::Core::Debugf(kChannel,
+                     "Room group skipped: no frame buffer or open scene "
+                     "draw list");
+    return RoomDrawStatus::kDrawn;
+  }
+  PerspectiveRoomTransformer transformer = FrameTransformer();
+  const RoomDrawPass pass{mode, FrameScratchpad().first_person_view_facing};
+  return DrawRoomGroup(group, state, view, pass, LiveRoomClipState(),
+                       transformer, queue);
 }
 
 void BuildLiveRoomGeometryViewMatrix(const VECTOR& position,

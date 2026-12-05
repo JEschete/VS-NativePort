@@ -75,15 +75,11 @@ std::uint16_t* VS::Field::roomPalettes;
 VS::Field::RoomTintRecord VS::Field::roomTint;
 
 namespace {
-// The original's layouts (146C.c:168, Mpd.hpp and 146C.c:15966).
+// The original's layout (146C.c:168).
 constexpr std::size_t kRoomTintBytes = 8;
 }  // namespace
 
 static_assert(sizeof(VS::Field::RoomTintRecord) == kRoomTintBytes);
-static_assert(offsetof(VS::Field::MpdTriangle, texture_id) ==
-              VS::Field::kRoomPolygonTextureIdOffset);
-static_assert(offsetof(VS::Field::MpdQuad, texture_id) ==
-              VS::Field::kRoomPolygonTextureIdOffset);
 
 namespace VS::Field {
 namespace {
@@ -125,17 +121,11 @@ void RefuseCall(std::string_view entry, std::string_view reason) {
   return VS::Render::FrameScratchpad();
 }
 
-template <typename Byte>
-[[nodiscard]] std::span<Byte> Section(void* data, std::uint32_t length) {
-  if (data == nullptr || static_cast<std::int32_t>(length) <= 0) {
-    return {};
-  }
-  return {static_cast<Byte*>(data), length};
-}
-
-[[nodiscard]] std::span<std::byte> RoomGeometry() {
-  return Section<std::byte>(VS::Field::roomData.geometry,
-                            VS::Field::roomData.header.geometry_length);
+// The room instance's geometry group states, or none outside a room.
+[[nodiscard]] std::span<Render::RoomGroupState> GroupStates() {
+  VS::Field::RoomInstance* const instance = VS::Field::CurrentRoomInstance();
+  if (instance == nullptr) return {};
+  return instance->group_states;
 }
 
 // The room instance's view occlusion records, or none outside a room.
@@ -248,18 +238,19 @@ void LinkDrawArea(RECT area, std::string_view kind) {
 
 class LiveGeometryHost final : public RoomGeometryHost {
  public:
-  explicit LiveGeometryHost(void* geometry) : geometry_(geometry) {}
+  explicit LiveGeometryHost(const RoomInstance* instance)
+      : instance_(instance) {}
 
   bool GeometryValid() override {
-    return Render::ValidateLiveRoomGeometry(geometry_, Bytes());
+    return instance_ != nullptr && instance_->group_states.size() ==
+                                       instance_->room.geometry.groups.size();
   }
   void LoadViewTransform() override { Field::LoadViewTransform(); }
-  void UpdateGroupTransforms() override {
-    Render::UpdateLiveRoomGroupTransforms(geometry_, Bytes());
-  }
   void DrawGroups() override {
+    if (instance_ == nullptr) return;
     first_draw_ = Render::GameFrameDrawList().ItemCount();
-    Render::DrawLiveRoomGeometry(geometry_, Bytes(), roomGeometryDrawMode);
+    Render::DrawLiveRoomGeometry(instance_->room.geometry.groups,
+                                 instance_->group_states, roomGeometryDrawMode);
     end_draw_ = Render::GameFrameDrawList().ItemCount();
   }
   // decomp: BATTLE.PRG func_8008B1FC (src/BATTLE/BATTLE.PRG/146C.c:15801)
@@ -272,12 +263,7 @@ class LiveGeometryHost final : public RoomGeometryHost {
   }
 
  private:
-  // 146C.c:15926 bounds any geometry by the loaded room's extent.
-  [[nodiscard]] static std::size_t Bytes() {
-    return VS::Field::roomData.header.geometry_length;
-  }
-
-  void* geometry_;
+  const RoomInstance* instance_;
   std::size_t first_draw_ = 0;
   std::size_t end_draw_ = 0;
 };
@@ -301,7 +287,8 @@ class LiveSceneHost final : public RoomSceneHost {
            VS::Field::roomData.is_displayed == 1;
   }
   bool HasGeometry() override {
-    return VS::Field::roomData.geometry != nullptr;
+    const RoomInstance* const instance = CurrentRoomInstance();
+    return instance != nullptr && !instance->room.geometry.groups.empty();
   }
   int CameraYaw() override {
     return static_cast<int>(Scratch().camera.angles.vy);
@@ -310,9 +297,7 @@ class LiveSceneHost final : public RoomSceneHost {
     std::uint32_t& facing = Scratch().first_person_view_facing;
     facing = (facing & ~kViewFacingMask) | mask;
   }
-  void DrawGeometry() override {
-    LiveDrawRoomGeometry(VS::Field::roomData.geometry);
-  }
+  void DrawGeometry() override { LiveDrawRoomGeometry(); }
   MinimapSettings Minimap() override {
     return MinimapSettings{
         .shown = (VS::Input::settings.simple_map & 1) != 0,
@@ -408,8 +393,8 @@ void LiveDrawRoomScene() {
   DrawRoomScene(host);
 }
 
-void LiveDrawRoomGeometry(void* geometry) {
-  LiveGeometryHost host(geometry);
+void LiveDrawRoomGeometry() {
+  LiveGeometryHost host(CurrentRoomInstance());
   static_cast<void>(DrawRoomGeometry(LoadTint(), host));
 }
 
@@ -454,14 +439,6 @@ void LiveUploadRoomPalettes() {
   static_cast<void>(UploadRoomPalettes(RoomPalettes(), host));
 }
 
-void LiveOffsetRoomTextureIds(int offset, int* geometry) {
-  if (geometry == nullptr || geometry != VS::Field::roomData.geometry) {
-    RefuseCall("Texture id offset", "geometry is not the loaded room's");
-    return;
-  }
-  static_cast<void>(OffsetRoomTextureIds(RoomGeometry(), offset));
-}
-
 void LiveSetRoomTint(const VS::Render::ColorCode* color, int strength) {
   if (color == nullptr) {
     RefuseCall("Room tint", "null colour");
@@ -495,10 +472,10 @@ int LiveApplyCameraGeometryOcclusion(int tile_x, int tile_z, int floor_layer,
       .floor_layer = floor_layer,
       .distance_mode = distance_mode,
       .camera_yaw = static_cast<int>(Scratch().camera.angles.vy)};
-  return ApplyCameraGeometryOcclusion(RoomGeometry(), ViewOcclusion(), query)
+  return ApplyCameraGeometryOcclusion(GroupStates(), ViewOcclusion(), query)
              ? 1
              : 0;
 }
 
-void LiveClearGeometryOcclusion() { ClearGeometryOcclusion(RoomGeometry()); }
+void LiveClearGeometryOcclusion() { ClearGeometryOcclusion(GroupStates()); }
 }  // namespace VS::Field

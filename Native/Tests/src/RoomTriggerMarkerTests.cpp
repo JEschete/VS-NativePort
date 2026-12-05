@@ -11,12 +11,14 @@
 #include <catch2/generators/catch_generators.hpp>
 
 #include "Content/ModuleData.hpp"
+#include "Content/MpdFields.hpp"
 #include "Content/RoomDefinition.hpp"
+#include "Content/RoomGeometry.hpp"
+#include "Content/RoomGeometryLayout.hpp"
 #include "Content/RoomNavigation.hpp"
 #include "Field/CameraLiveState.hpp"
 #include "Field/Gimmicks.hpp"
 #include "Field/LoadedRoom.hpp"
-#include "Field/Mpd.hpp"
 #include "Field/RoomTriggerMarkers.hpp"
 #include "Field/RoomTriggerMarkersLive.hpp"
 #include "Field/TriggerMarkers.hpp"
@@ -39,30 +41,57 @@ using VS::Core::Gte::SetGeomScreen;
 using VS::Legacy::ClearOTagR;
 
 namespace {
+using VS::Content::mpd::PutU16;
+using VS::Content::mpd::PutU32;
+using VS::Content::mpd::PutU8;
+
+// BATTLE.PRG's marker geometry section (Content/RoomGeometryLayout.hpp): the
+// group count, one group record, its polygon block's counts and one quad.
 struct MarkerDefinition {
-  unsigned group_count = 1;
-  std::array<std::byte, VS::Render::kRoomGroupRecordBytes> group{};
-  unsigned triangle_count = 0;
-  unsigned quad_count = 1;
-  VS::Field::MpdQuad quad{};
+  std::uint32_t group_count = 1;
+  std::array<std::byte, VS::Content::kRoomGeometryGroupBytes> group{};
+  std::uint32_t triangle_count = 0;
+  std::uint32_t quad_count = 1;
+  std::array<std::byte, VS::Content::kRoomQuadBytes> quad{};
 };
 static_assert(sizeof(MarkerDefinition) == 116);
 static_assert(offsetof(MarkerDefinition, triangle_count) == 68);
-static_assert(offsetof(MarkerDefinition, quad) == 76);
 
-// Rewrites the definition's group record through the typed accessors; the
-// stored count is forced to one while the record is written.
-template <typename Edit>
-void EditGroup(MarkerDefinition& definition, Edit edit) {
-  const auto count = definition.group_count;
-  definition.group_count = 1;
-  const auto bytes = std::as_writable_bytes(std::span(&definition, 1));
-  const auto stored = VS::Render::ReadRoomGroup(bytes, 0);
-  REQUIRE(stored.has_value());
-  auto group = stored.value_or(VS::Render::RoomGroup{});
-  edit(group);
-  REQUIRE(VS::Render::WriteRoomGroup(bytes, 0, group));
-  definition.group_count = count;
+void SetBlockOffset(MarkerDefinition& definition, std::uint32_t offset) {
+  PutU32(definition.group, VS::Content::kRoomGeometryBlockOffsetAt, offset);
+}
+
+// A whole-unit group whose quad has corners 1 to 3 64 units along -z, -x and
+// both from corner 0, GP0 command 0x3F (a semi-transparent, double-sided,
+// Gouraud-textured quad), the UVs 10 to 80 in corner order, palette word
+// 0x1234 and page word 0x15. The record offsets are Content/src/
+// RoomGeometry.cpp's.
+MarkerDefinition SampleMarker() {
+  constexpr std::size_t kFlagsAt = 1;
+  constexpr std::uint8_t kFullPrecision = 0x08;
+  constexpr auto kMinus64 = static_cast<std::uint8_t>(-64);
+  MarkerDefinition definition;
+  PutU8(definition.group, kFlagsAt, kFullPrecision);
+  SetBlockOffset(definition, offsetof(MarkerDefinition, triangle_count));
+  auto& quad = definition.quad;
+  PutU8(quad, 8, kMinus64);   // corner 1 z
+  PutU8(quad, 9, kMinus64);   // corner 2 x
+  PutU8(quad, 32, kMinus64);  // corner 3 x
+  PutU8(quad, 34, kMinus64);  // corner 3 z
+  PutU8(quad, 15, 0x3F);
+  constexpr std::array<std::pair<std::size_t, std::uint8_t>, 8> kUvs{
+      {{24, 10},
+       {25, 20},
+       {28, 30},
+       {29, 40},
+       {19, 50},
+       {23, 60},
+       {35, 70},
+       {39, 80}}};
+  for (const auto& [at, value] : kUvs) PutU8(quad, at, value);
+  PutU16(quad, 26, 0x1234);
+  PutU16(quad, 30, 0x15);
+  return definition;
 }
 
 // Two kind 3 traps on tile 0, 0.
@@ -75,7 +104,6 @@ VS::Content::RoomDefinition MarkerRoom() {
 
 struct TriggerMarkerFixture {
   VS::Render::FrameScratch saved_frame = VS::Render::FrameScratchpad();
-  VS::Field::RoomDataRecord saved_room = VS::Field::roomData;
   VS::State::StateFlags saved_flags = VS::State::stateFlags;
   VS::Render::ScreenRect saved_texture = VS::Field::triggerMarkerTextureSource;
   VS::Render::ScreenRect saved_palette = VS::Field::triggerMarkerPaletteSource;
@@ -91,7 +119,7 @@ struct TriggerMarkerFixture {
       0x20000 / sizeof(std::uint32_t) + 2, 0xDEADBEEF);
   std::array<std::uint32_t, 2048> ordering{};
   VS::test_support::ScopedRoomInstance room{MarkerRoom()};
-  MarkerDefinition definition;
+  MarkerDefinition definition = SampleMarker();
 
   [[nodiscard]] std::vector<VS::Field::FloorTrigger>& Triggers() const {
     return room.FloorTriggers();
@@ -100,28 +128,7 @@ struct TriggerMarkerFixture {
   TriggerMarkerFixture() {
     std::memcpy(saved_definition.data(), VS::Content::battleTriggerMarkerBytes,
                 sizeof saved_definition);
-    EditGroup(definition, [](VS::Render::RoomGroup& group) {
-      group.flags = 0x800;
-      group.polygon_offset = offsetof(MarkerDefinition, triangle_count);
-      group.view.translation.x = 12345;
-    });
-    definition.quad.vertex2_offset_z = -64;
-    definition.quad.vertex3_offset_x = -64;
-    definition.quad.vertex4_offset_x = -64;
-    definition.quad.vertex4_offset_z = -64;
-    definition.quad.polygon_type = 0x3F;
-    definition.quad.u1 = 10;
-    definition.quad.v1 = 20;
-    definition.quad.u2 = 30;
-    definition.quad.v2 = 40;
-    definition.quad.u3 = 50;
-    definition.quad.v3 = 60;
-    definition.quad.u4 = 70;
-    definition.quad.v4 = 80;
-    definition.quad.texel_mask = 0x1234;
-    definition.quad.texture_id = 0x15;
     StoreDefinition();
-    VS::Field::roomData = {};
     VS::State::stateFlags = {};
     VS::State::tickSpeed = 1;
     VS::Field::roomGeometryDrawMode = 0;
@@ -147,7 +154,6 @@ struct TriggerMarkerFixture {
     static_cast<void>(VS::Render::GameFrameDrawList().Abandon());
     std::memcpy(VS::Content::battleTriggerMarkerBytes, saved_definition.data(),
                 sizeof saved_definition);
-    VS::Field::roomData = saved_room;
     VS::State::stateFlags = saved_flags;
     VS::Field::triggerMarkerTextureSource = saved_texture;
     VS::Field::triggerMarkerPaletteSource = saved_palette;
@@ -262,8 +268,9 @@ struct AnimationPixels {
 TEST_CASE("Room trigger markers use the native view and preserve quad material",
           "[field][render][trigger-marker]") {
   TriggerMarkerFixture fixture;
-  REQUIRE(VS::Render::ValidateLiveRoomGeometry(&fixture.definition,
-                                               sizeof fixture.definition));
+  REQUIRE(VS::Content::DecodeRoomGeometrySection(
+              std::as_bytes(std::span(&fixture.definition, 1)))
+              .has_value());
   VS::Field::DrawLiveRoomTriggerMarker(0, 0, 0, 73);
   fixture.CheckPackets(1);
   TriggerMarkerFixture::CheckMaterial();
@@ -292,9 +299,7 @@ TEST_CASE("Room trigger marker definitions reject incomplete or unsafe shapes",
     case 3:
     case 4: {
       constexpr std::array<std::uint32_t, 3> kOffsets{0, 72, UINT32_MAX};
-      EditGroup(fixture.definition, [&](VS::Render::RoomGroup& group) {
-        group.polygon_offset = kOffsets[malformed - 2];
-      });
+      SetBlockOffset(fixture.definition, kOffsets.at(malformed - 2));
       break;
     }
     case 5:

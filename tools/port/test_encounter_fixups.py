@@ -1425,7 +1425,7 @@ int func_800F9800(void) {
         self.assert_room_draw_owned_without_entry("F00752", "LinkRoomPolygonByDepth")
         core, live = self.room_draw_sources()
         self.assertEqual(core.count("LinkRoomPolygonByDepth("), 2)
-        self.assertIn("ResolveRoomPolygonDepth(projected_depth, flags, clip)", core)
+        self.assertIn("ResolveRoomPolygonDepth(projected_depth, depth_bias, clip)", core)
         self.assertIn("biased < 0", core)
         self.assertNotIn("FrameScratchpad", core)
         # #50: room polygons are typed draw-list items at the frame's ordering
@@ -1456,9 +1456,11 @@ int func_800F9800(void) {
         self.assert_room_draw_owned_without_entry("F00746", "DecodeRoomPolygonVertices")
         core, _ = self.room_draw_sources()
         self.assertEqual(core.count("DecodeRoomPolygonVertices("), 2)
-        self.assertIn("const std::uint32_t shift = coordinate_shift & kCoordinateShiftMask;", core)
+        # #198: corners rescale from the group's authored shift to its current one.
+        self.assertIn("(shifts.authored & kCoordinateShiftMask)", flat(core))
+        self.assertIn("<< (shifts.current & kCoordinateShiftMask)", flat(core))
         self.assertIn("ProjectAndDecodeRoomPolygon(", core)
-        self.assertIn("vertex.position = QuadCorner(record, triangle.positions[0], shift);", core)
+        self.assertIn("vertex.position = PolygonCorner(record, index, shifts);", core)
 
     def test_fog_and_depth_cue_are_owned_by_the_typed_render_cores(self):
         owned = self.owned_items()
@@ -2151,7 +2153,7 @@ int func_800F9800(void) {
         self.assertEqual(core.count("biased >= clip.far_depth"), 1)
         # Whole records and subdivision leaves both resolve depth through it.
         self.assertEqual(
-            core.count("ResolveRoomPolygonDepth(polygon.depth, flags, clip_)"), 1
+            core.count("ResolveRoomPolygonDepth(polygon.depth, group.depth_bias, clip_)"), 1
         )
         self.assertEqual(core.count("LinkRoomPolygonByDepth("), 2)
         self.assertIn(

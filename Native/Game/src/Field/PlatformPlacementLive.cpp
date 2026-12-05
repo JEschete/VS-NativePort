@@ -88,6 +88,14 @@ bool CurrentPlatforms(std::span<const MovingPlatform> platforms,
          current.size() == platforms.size();
 }
 
+// The current room's geometry group states; a new room brings new ones.
+std::span<const VS::Render::RoomGroupState> CurrentGroupStates() {
+  const VS::Field::RoomInstance* const instance =
+      VS::Field::CurrentRoomInstance();
+  if (instance == nullptr) return {};
+  return instance->group_states;
+}
+
 class LiveFreezeHost final : public VS::Field::MovingPlatformFreezeHost {
  public:
   bool HasPlatforms() const override { return !PlatformRecords().empty(); }
@@ -153,8 +161,7 @@ class LivePlatformVisibilityHost final
                              MovingPlatform& platform)
       : platform_(platform),
         platforms_(platforms),
-        geometry_(VS::Field::roomData.geometry),
-        geometry_bytes_(VS::Field::roomData.header.geometry_length),
+        groups_(CurrentGroupStates()),
         generation_(VS::Field::LiveInteractionTargetDomain().generation) {}
   bool StoreHidden(bool hidden) override {
     if (!Valid()) return false;
@@ -164,7 +171,7 @@ class LivePlatformVisibilityHost final
   bool FindGeometryGroup() override {
     if (!Valid()) return false;
     group_ = VS::Field::PlatformGeometryGroup(platform_.record);
-    return VS::Field::LiveFindRoomGeometryGroup(group_) != nullptr;
+    return VS::Field::LiveFindRoomGeometryGroup(group_);
   }
   std::optional<bool> Hidden() const override {
     if (!Valid()) return std::nullopt;
@@ -179,14 +186,13 @@ class LivePlatformVisibilityHost final
 
  private:
   bool Valid() const {
+    const auto groups = CurrentGroupStates();
     return CurrentPlatforms(platforms_, generation_) &&
-           geometry_ == VS::Field::roomData.geometry &&
-           geometry_bytes_ == VS::Field::roomData.header.geometry_length;
+           groups.data() == groups_.data() && groups.size() == groups_.size();
   }
   MovingPlatform& platform_;
   std::span<const MovingPlatform> platforms_;
-  decltype(VS::Field::roomData.geometry) geometry_;
-  std::uint32_t geometry_bytes_;
+  std::span<const VS::Render::RoomGroupState> groups_;
   std::uint64_t generation_;
   int group_ = 0;
 };
@@ -211,8 +217,8 @@ class LivePlatformShadowHost final
     constexpr int kFixedTileScale = 4096 * 128;
     constexpr int kFixedPositionScale = 4096;
     if (index >= records_.size() ||
-        VS::Field::LiveFindRoomGeometryGroup(VS::Field::PlatformGeometryGroup(
-            records_[index].record)) == nullptr) {
+        !VS::Field::LiveFindRoomGeometryGroup(
+            VS::Field::PlatformGeometryGroup(records_[index].record))) {
       return {};
     }
     const auto* cell = VS::Field::LiveCollisionCellOrAbsent(

@@ -13,6 +13,8 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers.hpp>
 
+#include "Content/RoomDefinition.hpp"
+#include "Content/RoomGeometry.hpp"
 #include "Field/CameraLiveState.hpp"
 #include "Field/Gimmicks.hpp"
 #include "Field/RoomRenderingLive.hpp"
@@ -28,6 +30,7 @@
 #include "Render/Render.hpp"
 #include "Render/RoomDraw.hpp"
 #include "Render/RoomDrawLive.hpp"
+#include "TestSupport/RoomInstances.hpp"
 
 using VS::Core::Gte::MATRIX;
 using VS::Core::Gte::SetGeomOffset;
@@ -70,25 +73,29 @@ std::vector<const void*> Walk(std::uint32_t* head) {
   return out;
 }
 
-constexpr auto kRoomGroupBytes = VS::Render::kRoomGroupRecordBytes;
-using RoomGroupRecord = std::array<std::byte, kRoomGroupBytes>;
-
-template <typename Geometry>
-std::span<std::byte> GeometryBytes(Geometry& geometry) {
-  return std::as_writable_bytes(std::span(&geometry, 1));
+// Corner 0 at (-64, -64, 0) and corners 1 to 3 127 whole units along x, y
+// and both from it, with the UVs 10 to 80 in corner order, page 0x15 and
+// palette 0x1234; drawn from both sides.
+VS::Content::RoomPolygon UvOrderPolygon() {
+  VS::Content::RoomPolygon polygon;
+  polygon.corners = {{{-64, -64, 0}, {63, -64, 0}, {-64, 63, 0}, {63, 63, 0}}};
+  polygon.uvs = {{{.u = 10, .v = 20},
+                  {.u = 30, .v = 40},
+                  {.u = 50, .v = 60},
+                  {.u = 70, .v = 80}}};
+  polygon.colors.fill(VS::Content::RoomColor{.r = 128, .g = 128, .b = 128});
+  polygon.double_sided = true;
+  polygon.clut = 0x1234;
+  polygon.texture_page = 0x15;
+  return polygon;
 }
 
-template <typename Geometry>
-VS::Render::RoomGroup GroupOf(Geometry& geometry, std::size_t index) {
-  const auto group = VS::Render::ReadRoomGroup(GeometryBytes(geometry), index);
-  REQUIRE(group.has_value());
-  return group.value_or(VS::Render::RoomGroup{});
-}
-
-template <typename Geometry>
-void StoreGroup(Geometry& geometry, std::size_t index,
-                const VS::Render::RoomGroup& group) {
-  REQUIRE(VS::Render::WriteRoomGroup(GeometryBytes(geometry), index, group));
+// A whole-unit group holding the polygon as a triangle or as a quad.
+VS::Content::RoomGeometryGroup UvOrderGroup(bool is_quad) {
+  VS::Content::RoomGeometryGroup group;
+  group.flags.full_precision = true;
+  (is_quad ? group.quads : group.triangles).push_back(UvOrderPolygon());
+  return group;
 }
 
 // Opens the gameplay draw list over `table` for a test frame and abandons it
@@ -210,63 +217,33 @@ TEST_CASE(
   CHECK(pages.At(1, 0) == 0x7C00);
 }
 
-TEST_CASE("Room geometry validates group pointers and polygon extents",
+TEST_CASE("Room group views use the frame camera and turn camera-facing groups",
           "[render][room]") {
-  struct {
-    unsigned count = 1;
-    RoomGroupRecord group{};
-    unsigned triangles = 1;
-    unsigned quads = 0;
-    unsigned char polygon[32]{};
-  } geometry;
-  auto group = GroupOf(geometry, 0);
-  group.polygon_offset = 4 + sizeof geometry.group;
-  StoreGroup(geometry, 0, group);
-  REQUIRE(VS::Render::ValidateLiveRoomGeometry(&geometry, sizeof geometry));
-  CHECK_FALSE(
-      VS::Render::ValidateLiveRoomGeometry(&geometry, sizeof geometry - 1));
-  geometry.triangles = 0xFFFFFFFFu;
-  CHECK_FALSE(VS::Render::ValidateLiveRoomGeometry(&geometry, sizeof geometry));
-  geometry.triangles = 1;
-  group.polygon_offset = 0;
-  StoreGroup(geometry, 0, group);
-  CHECK_FALSE(VS::Render::ValidateLiveRoomGeometry(&geometry, sizeof geometry));
-  CHECK_FALSE(VS::Render::ValidateLiveRoomGeometry(nullptr, 0));
-}
-
-TEST_CASE("Room transforms use native camera layout and camera-facing groups",
-          "[render][room]") {
-  struct {
-    unsigned count = 2;
-    std::array<RoomGroupRecord, 2> groups{};
-  } geometry;
   auto* frame = &VS::Render::FrameScratchpad();
   const auto saved = *frame;
   frame->view_matrix = {};
-  auto first = GroupOf(geometry, 0);
-  auto second = GroupOf(geometry, 1);
+  VS::Render::RoomGroupState placed;
   for (int axis = 0; axis < 3; ++axis) {
     frame->view_matrix.m[axis][axis] = 4096;
     frame->view_matrix.t[axis] = 10 * (axis + 1);
-    first.bounds[axis][0] = static_cast<std::int16_t>(100 * (axis + 1));
+    placed.position.at(static_cast<std::size_t>(axis)) = 100 * (axis + 1);
   }
   frame->camera.far_clip = 4096;
   frame->camera.angles.vz = 1024;
-  second.flags = 0x400;
-  StoreGroup(geometry, 0, first);
-  StoreGroup(geometry, 1, second);
-  REQUIRE(
-      VS::Render::UpdateLiveRoomGroupTransforms(&geometry, sizeof geometry));
-  first = GroupOf(geometry, 0);
-  second = GroupOf(geometry, 1);
-  CHECK(first.view.translation == VS::Core::Math::Vec3{110, 220, 330});
-  CHECK(first.view.rotation.m[0][0] == 4096);
-  CHECK(second.view.rotation.m[0][0] == 0);
-  CHECK(second.view.rotation.m[0][1] == -4096);
-  CHECK(second.view.rotation.m[1][0] == 4096);
-  CHECK(second.view.rotation.m[2][2] == 4096);
-  CHECK_FALSE(VS::Render::UpdateLiveRoomGroupTransforms(&geometry,
-                                                        sizeof geometry - 1));
+  VS::Render::RoomGroupState facing;
+  facing.flags.camera_facing = true;
+  const VS::Render::RoomView first =
+      VS::Render::RoomGroupView(placed, VS::Render::LiveRoomCamera());
+  const VS::Render::RoomView second =
+      VS::Render::RoomGroupView(facing, VS::Render::LiveRoomCamera());
+  CHECK(first ==
+        VS::Render::RoomView{
+            .rotation = {.m = {{{4096, 0, 0}, {0, 4096, 0}, {0, 0, 4096}}}},
+            .translation = {110, 220, 330}});
+  // Turned a quarter about z to face the viewer.
+  CHECK(
+      second.rotation ==
+      VS::Core::Math::Mat3{.m = {{{0, -4096, 0}, {4096, 0, 0}, {0, 0, 4096}}}});
   frame->camera.far_clip = 8192;
   for (int axis = 0; axis < 3; ++axis) {
     frame->view_matrix.m[axis][axis] = 8192;
@@ -281,42 +258,21 @@ TEST_CASE("Room transforms use native camera layout and camera-facing groups",
 
 TEST_CASE("Room polygons preserve UV order and bound native frame packets",
           "[render][room]") {
-  struct {
-    unsigned count = 1;
-    RoomGroupRecord group_record{};
-    unsigned triangles = 1;
-    unsigned quads = 0;
-    unsigned char polygon[40]{};
-  } geometry;
-  VS::Render::RoomGroup group;
-  group.flags = 0x800;
-  group.polygon_offset = 4 + sizeof geometry.group_record;
+  VS::Content::RoomGeometryGroup record = UvOrderGroup(false);
+  VS::Render::RoomGroupState state = VS::Render::InitialRoomGroupState(record);
+  // The state's precision, first-person subdivision and depth bias.
+  const auto set_state = [&](bool full_precision, bool subdivided, int bias) {
+    state.flags.full_precision = full_precision;
+    state.flags.subdivision = subdivided ? 3 : 0;
+    state.depth_bias = static_cast<std::int16_t>(bias);
+  };
+  VS::Render::RoomView view;
   for (int axis = 0; axis < 3; ++axis) {
-    group.view.rotation.m[axis][axis] = 4096;
+    view.rotation.m[axis][axis] = 4096;
   }
-  group.view.translation.z = 1024;
+  view.translation.z = 1024;
   auto& room_clip = VS::Render::LiveRoomClipState();
   const auto saved_clip = room_clip;
-  const std::int16_t anchor[3]{-64, -64, 0};
-  std::memcpy(geometry.polygon, anchor, sizeof anchor);
-  geometry.polygon[6] = geometry.polygon[10] = 127;
-  geometry.polygon[32] = geometry.polygon[33] = 127;
-  for (unsigned offset : {12u, 16u, 20u, 36u}) {
-    geometry.polygon[offset] = geometry.polygon[offset + 1] =
-        geometry.polygon[offset + 2] = 128;
-  }
-  geometry.polygon[15] = 0x35;
-  geometry.polygon[24] = 10;
-  geometry.polygon[25] = 20;
-  geometry.polygon[28] = 30;
-  geometry.polygon[29] = 40;
-  geometry.polygon[19] = 50;
-  geometry.polygon[23] = 60;
-  geometry.polygon[35] = 70;
-  geometry.polygon[39] = 80;
-  geometry.polygon[26] = 0x34;
-  geometry.polygon[27] = 0x12;
-  geometry.polygon[30] = 0x15;
   std::vector<unsigned char> memory(0x20000 + 16, 0xA5);
   auto* buffer = memory.data() + 8;
   std::array<std::uint32_t, 2048> ordering{};
@@ -336,16 +292,14 @@ TEST_CASE("Room polygons preserve UV order and bound native frame packets",
   SceneListFrame scene(ordering);
   // Each draw is a new frame, so item 0 is the first polygon it queued.
   const auto draw = [&](int mode) {
-    StoreGroup(geometry, 0, group);
     scene.Reopen();
-    return VS::Render::DrawLiveRoomGeometry(&geometry, sizeof geometry, mode);
+    return VS::Render::DrawLiveRoomGroup(record, state, view, mode);
   };
   const auto first = [] { return render_tests::ListedItemAt(0).polygon; };
   constexpr VS::Render::DrawMaterial kRoomMaterial{
       .gouraud = true, .textured = true, .page = {0x15}, .palette = {0x1234}};
   VS::Render::SetRoomPolygonNearClip(room_clip, 8);
   VS::Render::SetRoomTextureLodDepth(room_clip, 512);
-  const auto saved_room = VS::Field::roomData;
   const auto saved_tint = VS::Field::roomTint;
   const auto saved_mode = VS::Field::roomGeometryDrawMode;
   const auto saved_field_view = frame->view_matrix;
@@ -353,16 +307,19 @@ TEST_CASE("Room polygons preserve UV order and bound native frame packets",
     frame->view_matrix.m[axis][axis] = 4096;
   }
   frame->view_matrix.t[2] = 1024;
-  VS::Field::roomData.header.geometry_length = sizeof geometry;
   VS::Field::roomGeometryDrawMode = 0;
   VS::Render::ColorCode tint{1, 2, 3, 0};
   VS::Field::LiveSetRoomTint(&tint, 0);
-  StoreGroup(geometry, 0, group);
   // An item another producer queued before the room keeps its colours.
   VS::Render::DrawPolygon earlier{.corner_count = 3};
   earlier.corners[0].red = 128;
   REQUIRE(VS::Render::GameFrameDrawList().Submit(earlier, 5).has_value());
-  VS::Field::LiveDrawRoomGeometry(&geometry);
+  {
+    VS::Content::RoomDefinition room;
+    room.geometry.groups = {record};
+    const VS::test_support::ScopedRoomInstance instance(std::move(room));
+    VS::Field::LiveDrawRoomGeometry();
+  }
   CHECK(VS::Render::GameFrameDrawList().ItemCount() == 2);
   CHECK(render_tests::ListedItemAt(0).polygon == earlier);
   const VS::Render::DrawPolygon tinted = render_tests::ListedItemAt(1).polygon;
@@ -370,7 +327,6 @@ TEST_CASE("Room polygons preserve UV order and bound native frame packets",
   CHECK(tinted.corners[0].red == 132);
   CHECK(tinted.corners[1].green == 136);
   CHECK(tinted.corners[2].blue == 140);
-  VS::Field::roomData = saved_room;
   VS::Field::roomTint = saved_tint;
   VS::Field::roomGeometryDrawMode = saved_mode;
   frame->view_matrix = saved_field_view;
@@ -386,8 +342,8 @@ TEST_CASE("Room polygons preserve UV order and bound native frame packets",
   CHECK(triangle.corners[1].v == 40);
   CHECK(triangle.corners[2].u == 50);
   CHECK(triangle.corners[2].v == 60);
-  for (unsigned flags : {0u, 0x800u}) {
-    group.flags = flags;
+  for (bool full_precision : {false, true}) {
+    set_state(full_precision, false, 0);
     ClearOTagR(ordering.data(), static_cast<int>(ordering.size()));
     frame->primitive_cursor = buffer;
     draw(0);
@@ -396,23 +352,21 @@ TEST_CASE("Room polygons preserve UV order and bound native frame packets",
         drawn.corners[0].x, drawn.corners[0].y, drawn.corners[1].x,
         drawn.corners[1].y, drawn.corners[2].x, drawn.corners[2].y};
     const std::array<std::int16_t, 6> expected =
-        flags == 0 ? std::array<std::int16_t, 6>{144, 104, 398, 104, 144, 358}
-                   : std::array<std::int16_t, 6>{144, 104, 175, 104, 144, 135};
+        full_precision
+            ? std::array<std::int16_t, 6>{144, 104, 175, 104, 144, 135}
+            : std::array<std::int16_t, 6>{144, 104, 398, 104, 144, 358};
     CHECK(coordinates == expected);
   }
-  group.flags = 0x800;
   VS::Render::SetRoomTextureLodDepth(room_clip, 256);
   for (int bias : {-1, 0, 1}) {
-    group.flags =
-        0x800u |
-        (static_cast<unsigned>(static_cast<std::uint16_t>(bias)) << 16);
+    set_state(true, false, bias);
     ClearOTagR(ordering.data(), static_cast<int>(ordering.size()));
     frame->primitive_cursor = buffer;
     draw(0);
     CHECK(first().corners[2].u == (bias < 0 ? 50 : 25));
     CHECK(first().material.page.word == (bias < 0 ? 0x15 : 0x14));
   }
-  group.flags = 0x800;
+  set_state(true, false, 0);
   frame->primitive_cursor = buffer;
   VS::Render::SetRoomTextureLodDepth(room_clip, 128);
   draw(0);
@@ -421,7 +375,7 @@ TEST_CASE("Room polygons preserve UV order and bound native frame packets",
   CHECK(first().material.page.word == 0x14);
   frame->primitive_cursor = buffer;
   VS::Render::SetRoomTextureLodDepth(room_clip, 512);
-  group.flags |= 0x6000;
+  set_state(true, true, 0);
   draw(1);
   CHECK(frame->primitive_cursor == buffer + 7 * sizeof(POLY_GT3));
   CHECK(VS::Render::GameFrameDrawList().ItemCount() == 7);
@@ -429,18 +383,16 @@ TEST_CASE("Room polygons preserve UV order and bound native frame packets",
   CHECK(first().corners[1].v == 30);
   CHECK(first().corners[2].u == 30);
   CHECK(first().corners[2].v == 40);
-  group.flags &= ~0x6000u;
+  set_state(true, false, 0);
   frame->primitive_cursor = buffer;
-  geometry.triangles = 0;
-  geometry.quads = 1;
-  geometry.polygon[15] = 0x3D;
+  record = UvOrderGroup(true);
   draw(0);
   CHECK(frame->primitive_cursor == buffer + sizeof(POLY_GT4));
   CHECK(first().corner_count == 4);
   CHECK(first().corners[3].u == 70);
   CHECK(first().corners[3].v == 80);
   frame->primitive_cursor = buffer;
-  group.flags |= 0x6000;
+  set_state(true, true, 0);
   draw(1);
   CHECK(frame->primitive_cursor ==
         buffer + 4 * sizeof(POLY_GT4) + 4 * sizeof(POLY_GT3));
@@ -468,18 +420,14 @@ TEST_CASE("Room polygons preserve UV order and bound native frame packets",
       FarDepthCase{0x10101, 257}, FarDepthCase{0x8000, -32768},
       FarDepthCase{32767, 32767}};
   for (bool is_quad : {false, true}) {
-    geometry.triangles = is_quad ? 0 : 1;
-    geometry.quads = is_quad ? 1 : 0;
-    geometry.polygon[15] = is_quad ? 0x3D : 0x35;
+    record = UvOrderGroup(is_quad);
     for (int mode : {0, 1}) {
       const std::size_t emitted =
           mode == 0 ? (is_quad ? sizeof(POLY_GT4) : sizeof(POLY_GT3))
                     : (is_quad ? 4 * sizeof(POLY_GT4) + 4 * sizeof(POLY_GT3)
                                : 7 * sizeof(POLY_GT3));
       for (int bias : {-1, 0, 1}) {
-        group.flags =
-            0x800u | (mode ? 0x6000u : 0) |
-            (static_cast<unsigned>(static_cast<std::uint16_t>(bias)) << 16);
+        set_state(true, mode != 0, bias);
         for (const auto& cutoff : kFarDepths) {
           ClearOTagR(ordering.data(), static_cast<int>(ordering.size()));
           frame->primitive_cursor = buffer;
@@ -490,7 +438,7 @@ TEST_CASE("Room polygons preserve UV order and bound native frame packets",
           CHECK(frame->primitive_cursor == buffer + bytes);
         }
       }
-      group.flags = 0x800u | (mode ? 0x6000u : 0) | (2047u << 16);
+      set_state(true, mode != 0, 2047);
       ClearOTagR(ordering.data(), static_cast<int>(ordering.size()));
       frame->primitive_cursor = buffer;
       VS::Render::SetRoomPolygonFarClip(room_clip, 32767);
@@ -499,20 +447,18 @@ TEST_CASE("Room polygons preserve UV order and bound native frame packets",
     }
   }
   VS::Render::SetRoomPolygonFarClip(room_clip, 2047);
-  group.view.translation.y = 480;
+  view.translation.y = 480;
   for (bool is_quad : {false, true}) {
-    geometry.triangles = is_quad ? 0 : 1;
-    geometry.quads = is_quad ? 1 : 0;
-    geometry.polygon[15] = is_quad ? 0x3D : 0x35;
+    record = UvOrderGroup(is_quad);
     for (int mode : {0, 1}) {
-      group.flags = 0x800u | (mode ? 0x6000u : 0);
+      set_state(true, mode != 0, 0);
       ClearOTagR(ordering.data(), static_cast<int>(ordering.size()));
       frame->primitive_cursor = buffer;
       draw(mode);
       CHECK(frame->primitive_cursor == buffer);
     }
   }
-  group.view.translation.y = 0;
+  view.translation.y = 0;
   enum class ClipResult { kHidden, kOverlap, kFull };
   struct ClipCase {
     int left;
@@ -537,11 +483,9 @@ TEST_CASE("Room polygons preserve UV order and bound native frame packets",
       ClipCase{0, 0, 0x8000, 224, ClipResult::kHidden},
       ClipCase{0, 0, 320, 0x8000, ClipResult::kHidden}};
   for (bool is_quad : {false, true}) {
-    geometry.triangles = is_quad ? 0 : 1;
-    geometry.quads = is_quad ? 1 : 0;
-    geometry.polygon[15] = is_quad ? 0x3D : 0x35;
+    record = UvOrderGroup(is_quad);
     for (int mode : {0, 1}) {
-      group.flags = 0x800u | (mode ? 0x6000u : 0);
+      set_state(true, mode != 0, 0);
       const std::size_t full_bytes =
           mode == 0 ? (is_quad ? sizeof(POLY_GT4) : sizeof(POLY_GT3))
                     : (is_quad ? 4 * sizeof(POLY_GT4) + 4 * sizeof(POLY_GT3)
@@ -563,13 +507,13 @@ TEST_CASE("Room polygons preserve UV order and bound native frame packets",
           CHECK(cursor <= buffer + full_bytes);
         }
       }
-      group.view.translation.y = 480;
+      view.translation.y = 480;
       VS::Render::SetRoomPolygonScreenBounds(room_clip, {0, 0, 320, 240});
       ClearOTagR(ordering.data(), static_cast<int>(ordering.size()));
       frame->primitive_cursor = buffer;
       draw(mode);
       CHECK(frame->primitive_cursor != buffer);
-      group.view.translation.y = 0;
+      view.translation.y = 0;
     }
   }
   VS::Render::SetRoomPolygonScreenBounds(room_clip, {0, 0, 320, 224});

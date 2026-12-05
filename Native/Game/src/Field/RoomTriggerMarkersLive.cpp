@@ -1,19 +1,19 @@
 // Hand-maintained (tools/port/owned.csv).
 #include "Field/RoomTriggerMarkersLive.hpp"
 
-#include <array>
 #include <cstddef>
 #include <cstdint>
-#include <cstring>
+#include <optional>
 #include <span>
+#include <utility>
 #include <vector>
 
 #include "Content/ModuleData.hpp"
+#include "Content/RoomGeometry.hpp"
 #include "Field/CameraLiveState.hpp"
 #include "Field/CollisionMapLive.hpp"
 #include "Field/Gimmicks.hpp"
 #include "Field/LoadedRoom.hpp"
-#include "Field/Mpd.hpp"
 #include "Field/RoomTriggerMarkers.hpp"
 #include "Field/TriggerMarkers.hpp"
 #include "Render/RoomDrawLive.hpp"
@@ -27,8 +27,6 @@ using VS::Legacy::setRECT;
 
 namespace {
 constexpr std::size_t kMarkerRecordBytes = 116;
-constexpr std::size_t kMarkerPolygonCountsOffset = 68;
-constexpr std::size_t kMarkerQuadOffset = 76;
 constexpr int kMarkerTextureTargetX = 64;
 constexpr int kMarkerTextureTargetY = 384;
 constexpr int kMarkerPaletteTargetY = 320;
@@ -41,30 +39,23 @@ RECT ToRect(const VS::Render::ScreenRect& area) {
 }  // namespace
 
 // VS::Content::battleTriggerMarkerBytes is the complete D_800E8548 definition
-// from BATTLE.PRG:0x7FD48, loaded by Content.
+// from BATTLE.PRG:0x7FD48, loaded by Content: a room geometry section with one
+// group holding one quad.
 static_assert(sizeof(VS::Content::battleTriggerMarkerBytes) ==
               kMarkerRecordBytes);
 
 namespace {
-// One-group room geometry: the count, the group record, the polygon counts
-// and the single marker quad.
-struct RoomTriggerMarkerGeometry {
-  unsigned group_count;
-  std::array<std::byte, VS::Render::kRoomGroupRecordBytes> group;
-  unsigned triangle_count;
-  unsigned quad_count;
-  VS::Field::MpdQuad quad;
-};
-
-static_assert(sizeof(RoomTriggerMarkerGeometry) == kMarkerRecordBytes,
-              "Complete original trigger marker definition");
-static_assert(offsetof(RoomTriggerMarkerGeometry, group) == sizeof(unsigned),
-              "Trigger marker group record");
-static_assert(offsetof(RoomTriggerMarkerGeometry, triangle_count) ==
-                  kMarkerPolygonCountsOffset,
-              "Trigger marker polygon counts");
-static_assert(offsetof(RoomTriggerMarkerGeometry, quad) == kMarkerQuadOffset,
-              "Trigger marker quad");
+// The marker's group, decoded from the resident definition on every draw so a
+// rewritten definition takes effect at once; nothing unless it holds exactly
+// one group with one quad and no triangles.
+std::optional<VS::Content::RoomGeometryGroup> MarkerGroup() {
+  auto decoded = VS::Content::DecodeRoomGeometrySection(
+      std::as_bytes(std::span(VS::Content::battleTriggerMarkerBytes)));
+  if (!decoded || decoded->records.groups.size() != 1) return std::nullopt;
+  VS::Content::RoomGeometryGroup& group = decoded->records.groups.front();
+  if (!group.triangles.empty() || group.quads.size() != 1) return std::nullopt;
+  return std::move(group);
+}
 
 class LiveTriggerMarkerRenderer final
     : public VS::Field::RoomTriggerMarkerRenderer {
@@ -85,30 +76,26 @@ class LiveTriggerMarkerRenderer final
     MoveImage(&palette, 0, kMarkerPaletteTargetY);
   }
 
-  // The definition is copied per draw so the resident record stays pristine.
+  // The quad moves so its first corner sits on the placement, keeps its
+  // shape, takes the placement's shade at every corner and draws through the
+  // camera view itself (the group's origin and angles are not applied).
   void DrawMarker(const VS::Field::TriggerMarkerPlacement& placement) override {
-    RoomTriggerMarkerGeometry marker{};
-    std::memcpy(&marker, VS::Content::battleTriggerMarkerBytes, sizeof marker);
-    const auto bytes = std::as_writable_bytes(std::span(&marker, 1));
-    const auto group = VS::Render::ReadRoomGroup(bytes, 0);
-    if (marker.group_count != 1 || !group ||
-        group->polygon_offset !=
-            offsetof(RoomTriggerMarkerGeometry, triangle_count) ||
-        marker.triangle_count != 0 || marker.quad_count != 1) {
-      return;
+    std::optional<VS::Content::RoomGeometryGroup> group = MarkerGroup();
+    if (!group) return;
+    VS::Content::RoomPolygon& quad = group->quads.front();
+    const VS::Content::RoomVector base = quad.corners.front();
+    const VS::Content::RoomVector target{placement.corner_x, placement.corner_y,
+                                         placement.corner_z};
+    for (VS::Content::RoomVector& corner : quad.corners) {
+      for (std::size_t axis = 0; axis < corner.size(); ++axis) {
+        corner.at(axis) += target.at(axis) - base.at(axis);
+      }
     }
-    // G00039/G00040/G00041 were aliases inside this record, not native storage.
-    VS::Render::WriteRoomGroupView(bytes, 0, VS::Render::LiveRoomCamera().view);
-    marker.quad.vertex1_x = placement.corner_x;
-    marker.quad.vertex1_y = placement.corner_y;
-    marker.quad.vertex1_z = placement.corner_z;
-    const auto shade = static_cast<char>(placement.shade);
-    marker.quad.red1 = marker.quad.green1 = marker.quad.blue1 = shade;
-    marker.quad.red2 = marker.quad.green2 = marker.quad.blue2 = shade;
-    marker.quad.red3 = marker.quad.green3 = marker.quad.blue3 = shade;
-    marker.quad.red4 = marker.quad.green4 = marker.quad.blue4 = shade;
-    VS::Render::DrawLiveRoomGeometry(&marker, sizeof marker,
-                                     VS::Field::roomGeometryDrawMode);
+    quad.colors.fill(VS::Content::RoomColor{
+        .r = placement.shade, .g = placement.shade, .b = placement.shade});
+    static_cast<void>(VS::Render::DrawLiveRoomGroup(
+        *group, VS::Render::InitialRoomGroupState(*group),
+        VS::Render::LiveRoomCamera().view, VS::Field::roomGeometryDrawMode));
   }
 };
 }  // namespace

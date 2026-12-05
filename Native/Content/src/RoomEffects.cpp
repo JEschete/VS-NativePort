@@ -74,8 +74,8 @@ constexpr std::size_t kScrollBytes = 32;
 constexpr std::size_t kSwingBytes = 36;
 constexpr std::size_t kUvCorners = 4;
 constexpr std::size_t kTriangleCorners = 3;
-// Field/RoomEffectsCore.hpp kPolygonTypeOffset: a triangle when
-// (type & 0x3C) == 0x34.
+// The polygon record's GPU command byte: a triangle when
+// (type & 0x3C) == 0x34 (RoomGeometry.cpp kCommandAt).
 constexpr std::size_t kPolygonTypeAt = 0xF;
 constexpr std::uint8_t kPolygonShapeMask = 0x3C;
 constexpr std::uint8_t kPolygonTriangleShape = 0x34;

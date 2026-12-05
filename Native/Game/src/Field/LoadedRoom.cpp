@@ -15,6 +15,7 @@
 #include "Content/ConvertedRooms.hpp"
 #include "Content/RoomDefinition.hpp"
 #include "Content/RoomGameplay.hpp"
+#include "Content/RoomGeometry.hpp"
 #include "Content/RoomNavigation.hpp"
 #include "Core/Log.hpp"
 #include "Field/CollisionSampling.hpp"
@@ -24,6 +25,7 @@
 #include "Items/ChestLoot.hpp"
 #include "Items/ItemRecords.hpp"
 #include "Items/Loot.hpp"
+#include "Render/RoomDraw.hpp"
 
 namespace VS::Field {
 namespace {
@@ -129,8 +131,35 @@ std::expected<CollisionHeightMap, std::string> RoomHeights(
   return heights;
 }
 
+// The groups' state as the room loads: each group's record.
+std::vector<Render::RoomGroupState> RoomGroupStates(
+    const Content::RoomDefinition& room) {
+  std::vector<Render::RoomGroupState> states;
+  states.reserve(room.geometry.groups.size());
+  for (const Content::RoomGeometryGroup& group : room.geometry.groups) {
+    states.push_back(Render::InitialRoomGroupState(group));
+  }
+  return states;
+}
+
+// The room loader's relocation of every polygon's texture page, wrapping at
+// 16 bits as the original's halfword add did.
+void MoveTexturePages(Content::RoomGeometry& geometry) {
+  const auto move = [](std::vector<Content::RoomPolygon>& polygons) {
+    for (Content::RoomPolygon& polygon : polygons) {
+      polygon.texture_page = static_cast<std::uint16_t>(
+          polygon.texture_page + std::uint32_t{kRoomTexturePageOffset});
+    }
+  };
+  for (Content::RoomGeometryGroup& group : geometry.groups) {
+    move(group.triangles);
+    move(group.quads);
+  }
+}
+
 RoomInstance& Install(Content::SharedRoom definition,
                       Content::RoomDefinition room) {
+  std::vector<Render::RoomGroupState> group_states = RoomGroupStates(room);
   std::expected<CollisionHeightMap, std::string> heights = RoomHeights(room);
   std::unique_ptr<const Audio::SoundEffectBank> bank = RoomSoundBank(room);
   std::vector<Items::TreasureChest> chests = RoomChests(room);
@@ -140,6 +169,7 @@ RoomInstance& Install(Content::SharedRoom definition,
   return currentRoom.emplace(
       RoomInstance{.definition = std::move(definition),
                    .room = std::move(room),
+                   .group_states = std::move(group_states),
                    .heights = std::move(heights),
                    .weather_area = std::nullopt,
                    .sound_bank = std::move(bank),
@@ -266,6 +296,7 @@ void SetCurrentRoomDefinition(Content::SharedRoom room) {
     return;
   }
   Content::RoomDefinition records = room->room;
+  MoveTexturePages(records.geometry);
   Install(std::move(room), std::move(records));
 }
 

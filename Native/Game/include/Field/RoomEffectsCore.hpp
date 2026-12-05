@@ -1,57 +1,17 @@
 #pragma once
 // Hand-maintained (tools/port/owned.csv).
 
-#include <array>
 #include <bit>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
 #include <span>
 
-#include "Field/RoomEffects.hpp"
-#include "Render/RoomDraw.hpp"
-
-// The byte layout of the room's geometry section as the room effects and the
-// room renderer read it (decomp 2842C.c:23-194 and
-// VS::Field::MpdPolygonUvView/VS::Field::MpdTriangleColorView), with
-// bounds-checked little-endian loads and stores and the R3000 arithmetic the
-// effects keep. RoomEffectsLive.cpp pins the offsets legacy code still shares.
+// Bounds-checked little-endian loads and stores over the room's byte
+// sections, and the R3000 arithmetic the room effects keep.
 namespace VS::Field::room_effects {
 static_assert(std::endian::native == std::endian::little,
               "the MPD sections are little-endian");
-
-// Room geometry: the group count, then 64-byte group records whose words
-// are the flags (the depth bias in the upper halfword), the position, the
-// rotation and the polygon block's offset.
-inline constexpr std::size_t kGeometryCountBytes = 4;
-inline constexpr std::size_t kGroupRecordBytes = Render::kRoomGroupRecordBytes;
-inline constexpr std::size_t kGroupWordBytes = 4;
-inline constexpr std::size_t kGroupDepthBiasOffset = 2;
-inline constexpr std::size_t kGroupPositionWord = 1;
-inline constexpr std::size_t kGroupRotationWord = 4;
-inline constexpr std::size_t kGroupPolygonBlockWord = 7;
-inline constexpr std::uint32_t kGroupHiddenFlag = 0x100;
-inline constexpr std::uint32_t kGroupDisabledFlag = 0x1000;
-inline constexpr std::uint32_t kGroupSwingRotationFlags = 0x6000;
-
-// VS::Field::MpdPolygonUvView: a triangle when (type & 0x3C) == 0x34.
-inline constexpr std::size_t kPolygonTypeOffset = 0xF;
-inline constexpr std::uint8_t kPolygonShapeMask = 0x3C;
-inline constexpr std::uint8_t kPolygonTriangleShape = 0x34;
-inline constexpr std::size_t kTriangleCorners = 3;
-using CornerOffsets = std::array<std::size_t, kRoomEffectUvCorners>;
-inline constexpr CornerOffsets kPolygonUOffsets{0x18, 0x1C, 0x13, 0x23};
-inline constexpr CornerOffsets kPolygonVOffsets{0x19, 0x1D, 0x17, 0x27};
-// The bytes a triangle's and a quad's UV writes reach.
-inline constexpr std::size_t kTriangleUvExtent = 0x1E;
-inline constexpr std::size_t kQuadUvExtent = 0x28;
-
-// VS::Field::MpdTriangleColorView and VS::Field::MpdQuadColorView: each red
-// byte with its green byte after it. Triangles use the first three pairs. The
-// views are Render::kRoomTriangleRecordBytes and kRoomQuadRecordBytes long.
-inline constexpr CornerOffsets kPolygonRedOffsets{0xC, 0x10, 0x14, 0x24};
-// The triangle and quad counts ahead of a polygon block.
-inline constexpr std::size_t kPolygonBlockCountsBytes = 8;
 
 // NOLINTNEXTLINE(bugprone-easily-swappable-parameters): a range check over
 // sizes

@@ -10,16 +10,19 @@
 #include <vector>
 
 #include "Content/RoomEffects.hpp"
+#include "Content/RoomGeometry.hpp"
+#include "Content/RoomGeometryLayout.hpp"
+#include "Render/RoomDraw.hpp"
 
 // Room effects (2842C.c:550-1456): geometry group flags, texture frame,
 // scroll, image and swing animations, and the effect scripts that move
 // geometry groups and play the room's sounds. Room set-up builds each slot's
 // runtime state from the room's typed records (Content/RoomEffects.hpp, #198):
-// a texture effect's target polygon or group becomes its geometry offset
-// through the geometry's layout, and a script object steps through its
-// script's commands by index. The geometry stays the bytes the host supplies;
-// reads and writes stay inside them and anything that would leave them is
-// refused with a "field.effects" warning.
+// a texture effect names its polygon or group by reference, and a script
+// object steps through its script's commands by index. The effects change
+// the room's geometry through RoomGeometryState: the groups' polygon records
+// and the groups' runtime state. A group or polygon the room does not have
+// is refused with a "field.effects" warning.
 namespace VS::Field {
 // D_800F1DD8: texture effects take the first 64 slots, scripts the rest.
 inline constexpr std::size_t kRoomEffectSlotCount = 100;
@@ -36,7 +39,7 @@ enum class RoomEffectCommandResult : std::uint8_t { kAdvance, kWait };
 // func_80091C6C_t: a texture frame effect's state (Content::RoomTextureFrames).
 // The UV corners are offsets from the current frame's cell.
 struct TextureFrameEffect {
-  std::int32_t geometry_offset = 0;
+  Content::RoomPolygonRef polygon;
   std::uint8_t delay = 0;
   std::uint8_t base_u = 0;
   std::uint8_t base_v = 0;
@@ -57,7 +60,7 @@ struct TextureFrameEffect {
 // (Content::RoomTextureScroll). The window scrolls inside the base rectangle
 // and wraps at its edges.
 struct TextureScrollEffect {
-  std::int32_t geometry_offset = 0;
+  Content::RoomPolygonRef polygon;
   std::uint8_t delay = 0;
   std::uint8_t base_u = 0;
   std::uint8_t base_v = 0;
@@ -106,7 +109,7 @@ struct TextureImageEffect {
 // D_800F1DD8_t2: a swing's state (Content::RoomSwing). A geometry group
 // swinging on one axis toward a rest angle.
 struct SwingEffect {
-  std::int32_t geometry_offset = 0;
+  std::uint32_t group = 0;
   std::uint8_t needs_reset = 0;
   std::uint8_t axis = 0;
   std::int32_t angular_velocity = 0;
@@ -144,8 +147,6 @@ struct RoomEffectVector {
 struct RoomEffectObject {
   // The geometry group the object moves; none when it moves nothing.
   std::optional<std::uint32_t> group;
-  // The group record's byte offset in the room geometry.
-  std::size_t group_offset = 0;
   // The next command's index in the object's script, or none when the
   // script has ended.
   std::optional<std::size_t> cursor;
@@ -201,6 +202,14 @@ struct RoomEffectState {
   bool sound_restored = false;
 };
 
+// The room geometry the effects change, in group order: the groups' records,
+// whose polygon colours and texture coordinates effects rewrite, and the
+// groups' runtime state, which effects move, turn, hide and disable.
+struct RoomGeometryState {
+  std::span<Content::RoomGeometryGroup> records;
+  std::span<Render::RoomGroupState> groups;
+};
+
 // Everything the room effects need from the loaded room and the rest of the
 // game.
 class RoomEffectHost {
@@ -212,8 +221,8 @@ class RoomEffectHost {
   RoomEffectHost& operator=(RoomEffectHost&&) = delete;
   virtual ~RoomEffectHost() = default;
 
-  // The room's geometry section; empty when the room has none.
-  [[nodiscard]] virtual std::span<std::byte> Geometry() = 0;
+  // The room's geometry; empty when no room is loaded.
+  [[nodiscard]] virtual RoomGeometryState Geometry() = 0;
   // The room's typed texture effects and effect scripts; empty when the room
   // has none.
   [[nodiscard]] virtual std::span<const Content::RoomTextureEffect>
@@ -249,30 +258,32 @@ class RoomEffectHost {
   [[nodiscard]] virtual bool FastForwarding() = 0;
 };
 
-// Geometry groups. The group index is checked against the room's group
-// count; a group record outside the geometry span is refused.
-[[nodiscard]] std::optional<std::size_t> FindRoomGeometryGroup(
-    std::span<const std::byte> geometry, int group_index);
-bool ShowRoomGeometryGroup(std::span<std::byte> geometry, int group_index);
-bool HideRoomGeometryGroup(std::span<std::byte> geometry, int group_index);
-bool SetRoomGeometryGroupPosition(std::span<std::byte> geometry,
-                                  int group_index,
+// Geometry groups: the group's state, or null (false) for an index outside
+// the room's groups, as the original's group count check.
+[[nodiscard]] Render::RoomGroupState* FindRoomGeometryGroup(
+    RoomGeometryState geometry, int group_index);
+bool ShowRoomGeometryGroup(RoomGeometryState geometry, int group_index);
+bool HideRoomGeometryGroup(RoomGeometryState geometry, int group_index);
+bool SetRoomGeometryGroupPosition(RoomGeometryState geometry, int group_index,
                                   const RoomEffectPosition& position);
-bool SwapRoomGeometryGroupFlags(std::span<std::byte> geometry,
+// Swaps the groups' facing masks, flags and depth biases (the record's first
+// word).
+bool SwapRoomGeometryGroupFlags(RoomGeometryState geometry,
                                 int first_group_index, int second_group_index);
-bool AddRoomGeometryDepthBias(std::span<std::byte> geometry, int group_index,
+// Adds to the group's depth bias, wrapping at 16 bits.
+bool AddRoomGeometryDepthBias(RoomGeometryState geometry, int group_index,
                               int depth_bias);
-bool DisableRoomGeometryGroup(std::span<std::byte> geometry, int group_index);
-void SwapRoomGeometryRedGreen(std::span<std::byte> geometry, int group_index);
+bool DisableRoomGeometryGroup(RoomGeometryState geometry, int group_index);
+// Swaps the red and green of every corner colour of the group's polygons.
+void SwapRoomGeometryRedGreen(RoomGeometryState geometry, int group_index);
 
 // Texture effect handlers: false stops the effect.
 bool AdvanceRoomTextureFrames(TextureFrameEffect& effect,
-                              std::span<std::byte> geometry);
+                              RoomGeometryState geometry);
 bool ScrollRoomTextureCoordinates(TextureScrollEffect& effect,
-                                  std::span<std::byte> geometry);
+                                  RoomGeometryState geometry);
 bool AnimateRoomTextureImages(TextureImageEffect& effect, RoomEffectHost& host);
-bool UpdateRoomRotationEffect(SwingEffect& effect,
-                              std::span<std::byte> geometry);
+bool UpdateRoomRotationEffect(SwingEffect& effect, RoomGeometryState geometry);
 // The empty texture and command handler: it always reports done.
 [[nodiscard]] bool SkipRoomEffectCommand();
 
@@ -304,19 +315,19 @@ RoomEffectCommandResult SetRoomEffectVelocity(
     RoomEffectObject& object, const Content::RoomScriptVelocity& command);
 RoomEffectCommandResult SetRoomEffectTransform(
     RoomEffectObject& object, const Content::RoomScriptSetTransform& command,
-    std::span<std::byte> geometry);
+    RoomGeometryState geometry);
 void WriteRoomEffectTransform(const RoomEffectObject& object,
-                              std::span<std::byte> geometry);
+                              RoomGeometryState geometry);
 RoomEffectCommandResult HideRoomEffectObject(const RoomEffectObject& object,
-                                             std::span<std::byte> geometry);
+                                             RoomGeometryState geometry);
 RoomEffectCommandResult ExecuteRoomEffectShowGroup(
-    const Content::RoomScriptShowGroup& command, std::span<std::byte> geometry);
+    const Content::RoomScriptShowGroup& command, RoomGeometryState geometry);
 RoomEffectCommandResult AdvanceRoomEffectMotion(
     RoomEffectObject& object, const Content::RoomScriptAdvanceMotion& command,
     RoomEffectHost& host);
 bool StepRoomEffectGravity(RoomEffectObject& object, RoomEffectHost& host);
 bool StepRoomEffectDampedMotion(RoomEffectObject& object,
-                                std::span<std::byte> geometry);
+                                RoomGeometryState geometry);
 RoomEffectCommandResult ExecuteRoomEffectPlaySound(
     const Content::RoomScriptPlaySound& command, RoomEffectState& state,
     RoomEffectHost& host);
@@ -327,7 +338,7 @@ RoomEffectCommandResult ExecuteRoomEffectStartEffect(
     const Content::RoomScriptStartEffect& command, RoomEffectState& state,
     RoomEffectHost& host);
 RoomEffectCommandResult ExecuteRoomEffectHideGroup(
-    const Content::RoomScriptHideGroup& command, std::span<std::byte> geometry);
+    const Content::RoomScriptHideGroup& command, RoomGeometryState geometry);
 RoomEffectCommandResult ExecuteRoomEffectStopScript(
     const Content::RoomScriptStopScript& command, RoomEffectState& state,
     RoomEffectHost& host);
