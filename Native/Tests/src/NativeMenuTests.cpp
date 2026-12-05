@@ -6,6 +6,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
+#include <format>
 #include <fstream>
 #include <functional>
 #include <iterator>
@@ -36,13 +37,20 @@
 #include "Content/CreditsFontCatalog.hpp"
 #include "Content/CreditsTimeline.hpp"
 #include "Content/DataStore.hpp"
+#include "Content/FieldLocationCatalog.hpp"
 #include "Content/ModuleData.hpp"
+#include "Content/MpdFile.hpp"
+#include "Content/RoomDefinition.hpp"
+#include "Content/ZndFile.hpp"
+#include "Content/ZoneTables.hpp"
 #include "Core/Log.hpp"
 #include "Ending/Credits/StaffRollCore.hpp"
 #include "Ending/EndingLive.hpp"
+#include "Extract/ConversionManifestWriter.hpp"
+#include "Extract/RoomConversion.hpp"
+#include "Extract/ZndConversion.hpp"
 #include "Field/MinimapScene.hpp"
 #include "Field/Mpd.hpp"
-#include "Field/RoomLoading.hpp"
 #include "Input/Actions.hpp"
 #include "Input/ControllerLiveState.hpp"
 #include "Items/Categories.hpp"
@@ -71,6 +79,8 @@
 #include "TestSupport/EndingResultsRoot.hpp"
 #include "TestSupport/FieldLocationsRoot.hpp"
 #include "TestSupport/ItemCatalogRoot.hpp"
+#include "TestSupport/ModelFixtures.hpp"
+#include "TestSupport/RoomInstances.hpp"
 #include "TestSupport/StaffRollImages.hpp"
 #include "Title/SaveFiles.hpp"
 #include "Title/TitleMenuLive.hpp"
@@ -203,67 +213,90 @@ struct MenuContentFixture {
     AddMaps();
     AddAreaMap();
     AddBattleBounds(kBounds);
-    VS::Content::ConversionManifest conversions;
-    VS::test_support::AddItemCatalog(root, VS::test_support::AllItemRows(),
-                                     conversions);
-    VS::test_support::AddEndingResultsCatalog(
-        root, VS::test_support::SampleEndingResults(), conversions);
-    VS::test_support::AddFieldLocationsCatalog(
-        root,
-        VS::test_support::FieldLocationTablesFor(
-            VS::test_support::SampleFieldLocations()),
-        conversions);
-    const auto converted =
-        VS::Extract::WriteConversionManifest(root, conversions);
-    INFO((converted ? "conversions written" : converted.error()));
-    REQUIRE(converted.has_value());
     {
       std::ofstream output(root / "files.tsv");
       output << manifest;
       REQUIRE(output.good());
     }
+    VS::Content::ConversionManifest conversions;
+    VS::test_support::AddItemCatalog(root, VS::test_support::AllItemRows(),
+                                     conversions);
+    VS::test_support::AddEndingResultsCatalog(
+        root, VS::test_support::SampleEndingResults(), conversions);
+    VS::test_support::AddFieldLocationsTable(root, Locations(), conversions);
+    const auto converted =
+        VS::Extract::WriteConversionManifest(root, conversions);
+    INFO((converted ? "conversions written" : converted.error()));
+    REQUIRE(converted.has_value());
+    static_cast<void>(
+        VS::test_support::Required(VS::Extract::ConvertDiscZones(root, false)));
+    static_cast<void>(
+        VS::test_support::Required(VS::Extract::ConvertDiscRooms(root, false)));
     const auto opened = VS::Content::DataStore::Open(root);
     INFO((opened ? "content open" : opened.error()));
     REQUIRE(opened.has_value());
   }
 
-  void AddMaps() {
-    std::vector<std::uint8_t> room;
-    VS::Field::MpdHeader header{};
-    header.room_section_offset = sizeof(header);
-    std::array<std::uint32_t, 24> lengths{};
-    lengths[1] = sizeof(VS::Field::MpdCollisionHeader) + 4 + 16;
-    lengths[10] = sizeof(VS::Field::MpdEnvironment);
-    Put(room, sizeof(header), lengths);
-    const std::size_t collision = sizeof(header) + sizeof(lengths);
-    Put(room, collision, VS::Field::MpdCollisionHeader{1, 1, 0, 1});
-    room.resize(collision + lengths[1]);
-    VS::Field::MpdEnvironment environment{};
-    environment.scene_id = 1;
-    Put(room, room.size(), environment);
-    header.enemy_section_offset = static_cast<int>(room.size());
-    Put(room, 0, header);
-    Add("MAP/MAP009.MPD", room, 200);
+  // A room the fixture converts: zone `zone`'s slot 0 holds a side x side
+  // grid in area map scene `scene`.
+  struct RoomFile {
+    std::uint8_t zone = 0;
+    std::uint32_t side = 0;
+    std::int32_t scene = 0;
+    unsigned zone_sector = 0;
+    unsigned room_sector = 0;
+  };
 
-    std::vector<std::uint8_t> zone;
-    Put(zone, 0, VS::Field::ZoneFileHeader{28, 8, 0, 0, 0, 0, 0});
-    Put(zone, 28, std::uint32_t{200});
-    Put(zone, 32, static_cast<std::uint32_t>(room.size()));
-    Add("MAP/ZONE009.ZND", zone, 100);
-    std::vector<std::uint8_t> start;
-    lengths[1] =
-        sizeof(VS::Field::MpdCollisionHeader) + std::size_t{8} * 8 * 4 + 16;
-    Put(start, sizeof(header), lengths);
-    Put(start, collision, VS::Field::MpdCollisionHeader{8, 8, 0, 1});
-    start.resize(collision + lengths[1]);
-    environment.scene_id = 0;
-    Put(start, start.size(), environment);
-    header.enemy_section_offset = static_cast<int>(start.size());
-    Put(start, 0, header);
-    Add("MAP/MAP001.MPD", start, 201);
-    Put(zone, 28, std::uint32_t{201});
-    Put(zone, 32, static_cast<std::uint32_t>(start.size()));
-    Add("MAP/ZONE001.ZND", zone, 101);
+  // MAP009 in zone 9 and the starting room MAP001 in zone 1, which the save
+  // and load checks read as converted rooms (#563).
+  void AddMaps() {
+    AddRoom({.zone = 9,
+             .side = 1,
+             .scene = 1,
+             .zone_sector = 100,
+             .room_sector = 200});
+    AddRoom({.zone = 1,
+             .side = 8,
+             .scene = 0,
+             .zone_sector = 101,
+             .room_sector = 201});
+  }
+
+  void AddRoom(const RoomFile& file) {
+    auto room = VS::test_support::CollisionRoom(
+        VS::test_support::FlatCollision(file.side, file.side, 0, 0, 0));
+    room.gameplay.environment.emplace().area_map_scene = file.scene;
+    const auto mpd = VS::test_support::Required(VS::Content::EncodeMpdFile(
+        VS::test_support::Required(VS::Content::EncodeRoom(room, nullptr))));
+    constexpr std::size_t kSectorBytes =
+        VS::Content::DataStore::kDataSectorBytes;
+    VS::Content::ZndFile zone;
+    zone.rooms.push_back(
+        {.sector = static_cast<std::int32_t>(file.room_sector),
+         .bytes = static_cast<std::int32_t>(
+             ((mpd.size() + kSectorBytes - 1) / kSectorBytes) * kSectorBytes)});
+    Add(std::format("MAP/MAP{:03}.MPD", file.zone), mpd, file.room_sector);
+    Add(std::format("MAP/ZONE{:03}.ZND", file.zone),
+        VS::test_support::Required(VS::Content::EncodeZndFile(zone)),
+        file.zone_sector);
+  }
+
+  // Locations 0 and 1 lead to the rooms of zones 9 and 1; both count.
+  static std::string Locations() {
+    VS::Content::FieldLocationCatalog catalog;
+    for (const std::uint8_t zone : {std::uint8_t{9}, std::uint8_t{1}}) {
+      const auto room = VS::test_support::Required(VS::Content::DiscFileId(
+          VS::Content::kRoomIdKind, std::format("MAP/MAP{:03}.MPD", zone)));
+      catalog.locations.push_back(
+          {.id = VS::Content::FieldLocationIdentity(room),
+           .location = static_cast<std::uint16_t>(catalog.locations.size()),
+           .zone = VS::test_support::SampleZoneId(zone),
+           .room = room,
+           .zone_number = zone,
+           .room_slot = 0,
+           .counted = true});
+    }
+    return VS::Content::FormatFieldLocations(catalog);
   }
 
   void AddAreaMap() {
@@ -275,7 +308,7 @@ struct MenuContentFixture {
     name.name[0] = 10;
     name.name[1] = static_cast<char>(0xE7);
     Put(arm, arm.size(), name);
-    Add("SMALL/SCEN001.ARM", arm, 300);
+    Add("SMALL/SCEN001.ARM", std::as_bytes(std::span{arm}), 300);
   }
 
   void AddBattleBounds(const std::array<unsigned, 8>& bounds) {
@@ -284,7 +317,7 @@ struct MenuContentFixture {
       if (slice.target != &VS::Items::itemCategoryUpperIds) continue;
       std::vector<std::uint8_t> battle;
       Put(battle, slice.offset, bounds);
-      Add(slice.module, battle, 10000);
+      Add(slice.module, std::as_bytes(std::span{battle}), 10000);
       found = true;
       break;
     }
@@ -297,7 +330,7 @@ struct MenuContentFixture {
               VS::Items::itemCategoryUpperIds);
   }
 
-  void Add(std::string_view name, std::span<const std::uint8_t> bytes,
+  void Add(std::string_view name, std::span<const std::byte> bytes,
            unsigned sector) {
     const auto path = root / "disc" / fs::path(name);
     fs::create_directories(path.parent_path());
@@ -1281,7 +1314,7 @@ TEST_CASE("Native cached previews cannot conceal missing load content",
   content.Store(MenuContentFixture::Document());
   BeginPicker(VS::Menu::UpdateLiveLoadMenu, 2);
   REQUIRE(Screen().files[0].status == Save::FileStatus::kValid);
-  REQUIRE(fs::remove(content.root / "disc" / "MAP" / "MAP009.MPD"));
+  REQUIRE(fs::remove(content.root / "rooms" / "MAP009" / "room.json"));
   ChooseYes(VS::Menu::UpdateLiveLoadMenu);
   Press(0, VS::Menu::UpdateLiveLoadMenu);
   CHECK(VS::Menu::LiveFileMenuStatusId() == "text.save.changed");
