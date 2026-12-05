@@ -7,6 +7,10 @@
   "additionalProperties": false,
   "required": ["lighting_corner_tags", "texture_effects", "script_commands"],
   "properties": {
+    "lighting_fallback_code": {
+      "$ref": "#/$defs/u8",
+      "description": "The top byte of the lighting fallback word, present only when it is not 0x30 (0x00 or 0x32 in the original rooms). No reader uses it: the actor tint it reaches is read only for its red, green and blue."
+    },
     "lighting_corner_tags": {
       "type": "array",
       "description": "Light triangles whose corner colour words carry top bytes other than 0x30, 0, 0.",

@@ -13,8 +13,9 @@ namespace VS::Field {
 
 // Samples `layer` of the room's lighting at `point`. The first triangle of the
 // layer whose corners' bounding box holds the point and that interpolates a
-// colour gives that colour with `current`'s code byte; otherwise the fallback
-// colour and code. A room without lighting gives grey 0x808080 with code 0.
+// colour gives that colour, otherwise the fallback colour; either keeps
+// `current`'s code byte. A room without lighting gives grey 0x808080 with
+// code 0.
 [[nodiscard]] Render::RoomLightColor SampleRoomLighting(
     const std::optional<Content::RoomLighting>& lighting,
     Render::RoomLightPoint point, Render::RoomLightLayer layer,

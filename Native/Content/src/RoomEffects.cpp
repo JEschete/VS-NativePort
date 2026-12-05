@@ -238,9 +238,13 @@ void AppendPoint(Bytes& bytes, RoomLightingPoint point) {
                     floor, ceiling, wanted, bytes.size()));
   }
   RoomLighting lighting;
-  lighting.fallback = {
-      .rgb = {.red = U8(bytes, 0), .green = U8(bytes, 1), .blue = U8(bytes, 2)},
-      .code = U8(bytes, kLightTagAt)};
+  lighting.fallback = {.rgb = {.red = U8(bytes, 0),
+                               .green = U8(bytes, 1),
+                               .blue = U8(bytes, 2)}};
+  if (const std::uint8_t code = U8(bytes, kLightTagAt);
+      code != kRoomLightingFallbackCode) {
+    import.lighting_fallback_code = code;
+  }
   for (std::uint64_t index = 0; index < floor + ceiling; ++index) {
     const bool is_floor = index < floor;
     const auto layer =
@@ -284,6 +288,9 @@ void AppendLightTriangle(
     if (import != nullptr && !import->lighting_corner_tags.empty()) {
       return std::unexpected("the import has corner tags for no lighting");
     }
+    if (import != nullptr && import->lighting_fallback_code) {
+      return std::unexpected("the import has a fallback code for no lighting");
+    }
     return bytes;
   }
   using Tags = std::array<std::uint8_t, kRoomLightingCorners>;
@@ -303,7 +310,9 @@ void AppendLightTriangle(
   AppendU8(bytes, lighting->fallback.rgb.red);
   AppendU8(bytes, lighting->fallback.rgb.green);
   AppendU8(bytes, lighting->fallback.rgb.blue);
-  AppendU8(bytes, lighting->fallback.code);
+  AppendU8(bytes, import != nullptr ? import->lighting_fallback_code.value_or(
+                                          kRoomLightingFallbackCode)
+                                    : kRoomLightingFallbackCode);
   AppendU32(bytes, static_cast<std::uint32_t>(lighting->floor.size()));
   AppendU32(bytes, static_cast<std::uint32_t>(lighting->ceiling.size()));
   for (std::size_t index = 0; index < floor.size(); ++index) {

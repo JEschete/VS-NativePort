@@ -158,7 +158,7 @@ content::RoomNavigation SampleNavigation() {
 content::RoomEffects SampleEffects() {
   content::RoomEffects effects;
   content::RoomLighting lighting;
-  lighting.fallback = {.rgb = {0x60, 0x50, 0x40}, .code = 0x30};
+  lighting.fallback = {.rgb = {0x60, 0x50, 0x40}};
   content::RoomLightingTriangle triangle;
   triangle.corners = {{{0, 0}, {0, 512}, {256, 0}}};
   triangle.colors = {{{255, 128, 64}, {64, 255, 128}, {128, 64, 255}}};
@@ -431,9 +431,12 @@ TEST_CASE("The room form refuses malformed documents",
   };
   const std::vector<Edit> edits{
       {"schema", [](auto& json) { json["schema"] = "vs.room-x"; },
-       "room.json is vs.room-x version 2; this build reads vs.room version 2"},
-      {"version", [](auto& json) { json["schema_version"] = 3; },
-       "room.json is vs.room version 3"},
+       "room.json is vs.room-x version 3; this build reads vs.room version 3"},
+      {"version", [](auto& json) { json["schema_version"] = 4; },
+       "room.json is vs.room version 4"},
+      // Schema 2 authored the lighting fallback's unread top byte.
+      {"fallback code", [](auto& json) { json["schema_version"] = 2; },
+       "room.json is vs.room version 2"},
       // Schema 1 numbered its trap kinds.
       {"trap kinds", [](auto& json) { json["schema_version"] = 1; },
        "room.json is vs.room version 1"},
@@ -464,8 +467,13 @@ TEST_CASE("The room form refuses malformed documents",
   import = content::RoomImportJson(SampleSource(), content::RoomImport{});
   import["schema"] = "vs.room";
   CHECK(ErrorOf(content::RoomImportOf(import, "import")) ==
-        "import is vs.room version 1; this build reads vs.room-import version "
-        "1");
+        "import is vs.room version 2; this build reads vs.room-import version "
+        "2");
+  // Import version 1 left the lighting fallback's top byte in the room.
+  import = content::RoomImportJson(SampleSource(), content::RoomImport{});
+  import["schema_version"] = 1;
+  CHECK_THAT(ErrorOf(content::RoomImportOf(import, "import")),
+             ContainsSubstring("vs.room-import version 1"));
 }
 
 TEST_CASE("Room effect numbers name a texture effect or a script",

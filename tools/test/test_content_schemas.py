@@ -392,6 +392,9 @@ class RoomEffectsSchemaTests(SchemaChecks, unittest.TestCase):
             "a colour past a byte": lambda d: d["lighting"]["fallback"][
                 "rgb"
             ].__setitem__(0, 256),
+            "an authored fallback code": lambda d: d["lighting"]["fallback"].update(
+                code=48
+            ),
             "an unknown op": set_command(0, op="spin"),
             "a member another op takes": set_command(1, group=1),
             "a duration that is neither": set_command(1, duration="forever"),
@@ -440,6 +443,9 @@ class RoomEffectsImportSchemaTests(SchemaChecks, unittest.TestCase):
             "a tag past a byte": lambda d: d["lighting_corner_tags"][0][
                 "tags"
             ].__setitem__(0, 256),
+            "a fallback code past a byte": lambda d: d.update(
+                lighting_fallback_code=256
+            ),
             "a rotation half past a halfword": lambda d: d["script_commands"][0][
                 "rotation_high"
             ].__setitem__(0, 70000),
@@ -811,7 +817,8 @@ class RoomSchemaTests(SchemaChecks, unittest.TestCase):
     def edits(self) -> dict:
         return {
             "another schema": lambda d: d.update(schema="vs.room-x"),
-            "a newer version": lambda d: d.update(schema_version=3),
+            "a newer version": lambda d: d.update(schema_version=4),
+            "the version with a fallback code": lambda d: d.update(schema_version=2),
             "the version before trap actions": lambda d: d.update(schema_version=1),
             "an unknown member": lambda d: d.update(extra=1),
             "an id with a space": lambda d: d.update(id="Room 25"),
@@ -843,7 +850,10 @@ class RoomImportSchemaTests(SchemaChecks, unittest.TestCase):
     def edits(self) -> dict:
         return {
             "the room schema": lambda d: d.update(schema="vs.room"),
-            "a newer version": lambda d: d.update(schema_version=2),
+            "a newer version": lambda d: d.update(schema_version=3),
+            "the version without a fallback code": lambda d: d.update(
+                schema_version=1
+            ),
             "an uppercase hash": lambda d: d.update(
                 source_sha256=d["source_sha256"].upper()
             ),

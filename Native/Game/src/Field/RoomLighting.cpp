@@ -78,7 +78,7 @@ Render::RoomLightColor SampleRoomLighting(
   }
   const Content::RoomLightingFallback& fallback = lighting->fallback;
   return {fallback.rgb.red, fallback.rgb.green, fallback.rgb.blue,
-          fallback.code};
+          current.code};
 }
 
 }  // namespace VS::Field

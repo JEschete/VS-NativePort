@@ -1,6 +1,6 @@
 {
   "schema": "vs.room-import",
-  "schema_version": 1,
+  "schema_version": 2,
   "source": "MAP/MAP025.MPD",
   "source_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
   "geometry": {

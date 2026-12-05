@@ -8,7 +8,7 @@
   "required": ["schema", "schema_version", "id", "geometry", "navigation", "effects", "gameplay"],
   "properties": {
     "schema": {"const": "vs.room"},
-    "schema_version": {"const": 2},
+    "schema_version": {"const": 3},
     "id": {"type": "string", "pattern": "^[a-z0-9._-]+$", "description": "The room's content id, e.g. room.map.map025; a zone's room table names it."},
     "geometry": {"$ref": "room-geometry.schema.json", "description": "The room model (Content/RoomGeometry.hpp)."},
     "navigation": {"$ref": "room-navigation.schema.json", "description": "Collision, tiles, camera bounds, AI, triggers, locks, view occlusion and platforms (Content/RoomNavigation.hpp)."},

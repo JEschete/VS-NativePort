@@ -1,4 +1,5 @@
 {
+  "lighting_fallback_code": 50,
   "lighting_corner_tags": [
     {
       "layer": "floor",

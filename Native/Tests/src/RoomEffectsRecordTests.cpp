@@ -97,7 +97,7 @@ content::RoomLightingTriangle LightTriangle(std::int16_t origin,
 
 content::RoomLighting SampleLighting() {
   content::RoomLighting lighting;
-  lighting.fallback = {.rgb = {0x60, 0x50, 0x40}, .code = 0x30};
+  lighting.fallback = {.rgb = {0x60, 0x50, 0x40}};
   lighting.floor = {LightTriangle(-256, 255)};
   lighting.ceiling = {LightTriangle(128, 32)};
   return lighting;
@@ -208,6 +208,7 @@ RoomEffects SampleEffects() {
 
 RoomEffectsImport SampleImport() {
   RoomEffectsImport import;
+  import.lighting_fallback_code = 0x32;
   import.lighting_corner_tags = {{.layer = content::RoomLightingLayer::kFloor,
                                   .triangle = 0,
                                   .tags = {0x31, 1, 2}}};
@@ -646,6 +647,12 @@ TEST_CASE("Room effects refuse an import that does not fit the records",
   import.lighting_corner_tags[0].triangle = 3;
   CHECK(EncodeError(SampleEffects(), &import) ==
         "lighting: the import's corner tags name triangle 3 of 1");
+  RoomEffects unlit = SampleEffects();
+  unlit.lighting.reset();
+  import = {};
+  import.lighting_fallback_code = 0;
+  CHECK(EncodeError(unlit, &import) ==
+        "lighting: the import has a fallback code for no lighting");
 }
 
 TEST_CASE("Room effects JSON refuses unknown kinds and shapes",
@@ -682,6 +689,13 @@ TEST_CASE("Room effects JSON refuses unknown kinds and shapes",
         }) ==
         "effects.lighting.floor[0] must have three corners and three "
         "colors");
+}
+
+TEST_CASE("Room effects JSON leaves the fallback's top byte to the import",
+          "[content-tables][mpd][room-fx]") {
+  CHECK(JsonError([](content::JsonDocument& j) {
+          j["lighting"]["fallback"]["code"] = 48;
+        }) == "effects.lighting.fallback has an unknown member 'code'");
 }
 
 TEST_CASE("Room effects JSON refuses malformed scripts",
@@ -741,6 +755,9 @@ TEST_CASE("Room effect import JSON refuses malformed parts",
         }) ==
         "import.script_commands[0].rotation_high[0] must be a whole "
         "number from 0 to 65535");
+  CHECK(ImportJsonError(
+            [](JsonDocument& j) { j["lighting_fallback_code"] = 256; }) ==
+        "import.lighting_fallback_code must be a whole number from 0 to 255");
 }
 
 // ------------------------------------------------------------------- corpus
@@ -863,7 +880,8 @@ TEST_CASE("Room effects count the extracted lighting",
     ++counts.lit;
     counts.floor += lighting->floor.size();
     counts.ceiling += lighting->ceiling.size();
-    ++counts.codes.at(lighting->fallback.code);
+    ++counts.codes.at(room.decoded.import.lighting_fallback_code.value_or(
+        content::kRoomLightingFallbackCode));
   }
   CHECK(counts.lit == kExtractedLit);
   CHECK(counts.floor == kExtractedFloorTriangles);
@@ -1053,7 +1071,9 @@ TEST_CASE("Room lighting records hold the section's triangles",
     CHECK(content::mpd::U8(section, 0) == lighting->fallback.rgb.red);
     CHECK(content::mpd::U8(section, 1) == lighting->fallback.rgb.green);
     CHECK(content::mpd::U8(section, 2) == lighting->fallback.rgb.blue);
-    CHECK(content::mpd::U8(section, 3) == lighting->fallback.code);
+    CHECK(content::mpd::U8(section, 3) ==
+          room.decoded.import.lighting_fallback_code.value_or(
+              content::kRoomLightingFallbackCode));
   }
 }
 

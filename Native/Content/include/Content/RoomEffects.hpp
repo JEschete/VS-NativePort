@@ -60,13 +60,11 @@ struct RoomLightingTriangle {
   bool operator==(const RoomLightingTriangle&) const = default;
 };
 
-// The colour SampleRoomLighting returns when no triangle holds the point.
+// The colour SampleRoomLighting returns when no triangle holds the point. The
+// fallback word's top byte reaches no reader, so it is import provenance
+// (RoomEffectsImport::lighting_fallback_code).
 struct RoomLightingFallback {
   RoomLightingRgb rgb;
-  // The fallback's fourth byte (RoomLightColor::code, the "primitive code
-  // byte"), copied into the actor tint (AppearanceLive.cpp). Consumed but its
-  // meaning is unknown (#198 blocker B1); kept as authored.
-  std::uint8_t code = 0;
   bool operator==(const RoomLightingFallback&) const = default;
 };
 
@@ -392,8 +390,16 @@ struct RoomScriptCommandImport {
   bool operator==(const RoomScriptCommandImport&) const = default;
 };
 
+// The lighting fallback word's canonical top byte.
+inline constexpr std::uint8_t kRoomLightingFallbackCode = 0x30;
+
 // What the authored records do not keep, for an exact rebuild only.
 struct RoomEffectsImport {
+  // The lighting fallback word's top byte when it is not
+  // kRoomLightingFallbackCode. The original sampler passed it on as the actor
+  // tint's code byte, which no reader uses: model packets mask colours to
+  // 24 bits and the transitions and shadows take only red, green and blue.
+  std::optional<std::uint8_t> lighting_fallback_code;
   std::vector<RoomLightingCornerTags> lighting_corner_tags;
   std::vector<RoomTextureEffectImport> texture_effects;
   std::vector<RoomScriptCommandImport> script_commands;

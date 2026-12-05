@@ -95,9 +95,9 @@ RoomLightingTriangle AuthoredTriangle(RoomLightingRgb first,
 }
 
 // A floor of PrimaryTriangle's colours, a ceiling of kFlat and the fallback
-// (0x11, 0x22, 0x33) with code 0x44.
+// (0x11, 0x22, 0x33).
 RoomLighting TwoLayerLighting() {
-  return {.fallback = {.rgb = {0x11, 0x22, 0x33}, .code = 0x44},
+  return {.fallback = {.rgb = {0x11, 0x22, 0x33}},
           .floor = {AuthoredTriangle(kRed, kBlue, kGreen)},
           .ceiling = {AuthoredTriangle(kFlat, kFlat, kFlat)}};
 }
@@ -125,12 +125,12 @@ TEST_CASE("Typed room lighting samples the first triangle holding the point",
   };
   CHECK(sample({32, 32}) == RoomLightColor{127, 63, 63, 0x5A});
   CHECK(sample({64, 64}) == RoomLightColor{0, 127, 127, 0x5A});
-  CHECK(sample({-1, 0}) == RoomLightColor{0x11, 0x22, 0x33, 0x44});
-  CHECK(sample({80, 80}) == RoomLightColor{0x11, 0x22, 0x33, 0x44});
+  CHECK(sample({-1, 0}) == RoomLightColor{0x11, 0x22, 0x33, 0x5A});
+  CHECK(sample({80, 80}) == RoomLightColor{0x11, 0x22, 0x33, 0x5A});
   lighting.ceiling.clear();
   CHECK(VS::Field::SampleRoomLighting(lighting, {32, 32},
                                       RoomLightLayer::kCeiling, current) ==
-        RoomLightColor{0x11, 0x22, 0x33, 0x44});
+        RoomLightColor{0x11, 0x22, 0x33, 0x5A});
   CHECK(VS::Render::UnpackRoomLightPoint(0x8001FFFFu) ==
         RoomLightPoint{-1, -32767});
 }
@@ -139,7 +139,7 @@ TEST_CASE("Room lighting rejects the original signed32 area overflow",
           "[render][room-lighting]") {
   constexpr RoomLightingRgb kGrey{0x55, 0x66, 0x77};
   const ScopedRoomInstance room(LitRoom(
-      {.fallback = {.rgb = {0x11, 0x22, 0x33}, .code = 0},
+      {.fallback = {.rgb = {0x11, 0x22, 0x33}},
        .floor =
            {{.corners = {{{-32768, -32768}, {-32768, 32767}, {32767, -32768}}},
              .colors = {{kGrey, kGrey, kGrey}}}},
@@ -147,7 +147,7 @@ TEST_CASE("Room lighting rejects the original signed32 area overflow",
   VS::Render::ColorCode color{0, 0, 0, 0x5A};
   // Original NCLIP MAC0: 65535 * 65535 wraps to signed -131071.
   VS::Field::SampleLiveRoomLighting(-1, 0, &color);
-  CHECK(SameColor(color, {0x11, 0x22, 0x33, 0}));
+  CHECK(SameColor(color, {0x11, 0x22, 0x33, 0x5A}));
 }
 
 TEST_CASE("Room light triangles interpolate corners and inclusive edges",
@@ -221,7 +221,7 @@ TEST_CASE(
   CHECK(rejected > 128);
 }
 
-TEST_CASE("Room lighting keeps the code byte only for interpolated samples",
+TEST_CASE("Room lighting samples keep the current code byte",
           "[render][room-lighting]") {
   const RoomLighting lighting = TwoLayerLighting();
   const RoomLightColor current{9, 9, 9, 0x5A};
@@ -233,7 +233,7 @@ TEST_CASE("Room lighting keeps the code byte only for interpolated samples",
         RoomLightColor{64, 96, 128, 0x5A});
   CHECK(VS::Field::SampleRoomLighting(lighting, {200, 200},
                                       RoomLightLayer::kFloor, current) ==
-        RoomLightColor{0x11, 0x22, 0x33, 0x44});
+        RoomLightColor{0x11, 0x22, 0x33, 0x5A});
   CHECK(VS::Field::SampleRoomLighting(
             std::nullopt, {0, 0}, RoomLightLayer::kFloor, current) == kNeutral);
 }

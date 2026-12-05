@@ -60,14 +60,10 @@
         "fallback": {
           "type": "object",
           "additionalProperties": false,
-          "required": ["rgb", "code"],
-          "description": "The colour an actor takes where no light triangle covers it.",
+          "required": ["rgb"],
+          "description": "The colour an actor takes where no light triangle covers it. The fallback word's top byte is not authored: nothing reads it, and the room import document keeps it where it is not 0x30 (room-effects-import.schema.json, lighting_fallback_code).",
           "properties": {
-            "rgb": { "$ref": "#/$defs/rgb" },
-            "code": {
-              "$ref": "#/$defs/u8",
-              "description": "The fallback word's top byte (0x30 in most rooms, 0x00 or 0x32 in the rest). The fallback passes it on as the tint's code byte; what reads it is not known, so it is kept as is."
-            }
+            "rgb": { "$ref": "#/$defs/rgb" }
           }
         },
         "floor": {

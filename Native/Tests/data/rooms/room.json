@@ -1,6 +1,6 @@
 {
   "schema": "vs.room",
-  "schema_version": 2,
+  "schema_version": 3,
   "id": "room.map.map025",
   "geometry": {
     "model": "geometry.gltf"
@@ -55,8 +55,7 @@
   "effects": {
     "lighting": {
       "fallback": {
-        "rgb": [96, 80, 64],
-        "code": 48
+        "rgb": [96, 80, 64]
       },
       "floor": [
         {

@@ -11,7 +11,7 @@ All 512 `MAP\MAP*.MPD` files share one format (`Content/MpdFile.hpp`). A file st
 `Content/RoomDefinition.hpp` composes them.
 
 `VS.Extract rooms <datadir> [--force]` (and `extract`, after `tables`) converts every room with converter `mpd-room`
-version 2 (`Extract/RoomConversion.hpp`) into `rooms\<MAP>\` (id `room.map.map009`):
+version 3 (`Extract/RoomConversion.hpp`) into `rooms\<MAP>\` (id `room.map.map009`):
 - `room.json` (`vs.room`, [schema](../../Native/Content/schemas/rooms/room.schema.json)): `geometry` names the model;
   `navigation` holds collision, tiles, camera bounds, AI, floor and lock triggers, view occlusion and platforms;
   `effects` holds lighting, texture effects and effect scripts; `gameplay` holds doors, environment, minimap, tiled
@@ -35,7 +35,7 @@ definition. It refuses a room without zone tables ("convert the zones first"). A
 is unchanged writes nothing, so edits survive; any changed source or dependency reconverts every room and replaces
 edits, as `--force` does.
 
-The game requires `mpd-room` version 2 and loads each room it reads from `room.json` (`Content/ConvertedRooms.hpp`),
+The game requires `mpd-room` version 3 and loads each room it reads from `room.json` (`Content/ConvertedRooms.hpp`),
 never the disc file or `import\room.json`; the section loader installs the loaded definition as the current room's
 instance (`Field/LoadedRoom.hpp`). The room events load the instance's triggers and scripts, one script image per
 door entry with no offset table, and spawning reads the instance's typed placements. The save summary's artwork

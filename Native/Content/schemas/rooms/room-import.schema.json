@@ -8,7 +8,7 @@
   "required": ["schema", "schema_version", "source", "source_sha256", "geometry", "navigation", "effects", "gameplay"],
   "properties": {
     "schema": {"const": "vs.room-import"},
-    "schema_version": {"const": 1},
+    "schema_version": {"const": 2},
     "source": {"type": "string", "description": "The disc file the room came from, e.g. MAP/MAP025.MPD."},
     "source_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$", "description": "The SHA-256 of the source file as extracted."},
     "geometry": {"$ref": "room-geometry-import.schema.json"},

@@ -197,9 +197,7 @@ struct Field8 {
 [[nodiscard]] JsonDocument LightingJson(
     const std::optional<RoomLighting>& lighting) {
   if (!lighting) return nullptr;
-  return {{"fallback",
-           {{"rgb", RgbJson(lighting->fallback.rgb)},
-            {"code", lighting->fallback.code}}},
+  return {{"fallback", {{"rgb", RgbJson(lighting->fallback.rgb)}}},
           {"floor", TrianglesJson(lighting->floor)},
           {"ceiling", TrianglesJson(lighting->ceiling)}};
 }
@@ -259,7 +257,7 @@ struct Field8 {
   auto fallback = members.Get("fallback");
   if (!fallback) return std::unexpected(std::move(fallback).error());
   const JsonMembers fallback_members(**fallback, members.Where("fallback"));
-  if (auto only = fallback_members.Only({"rgb", "code"}); !only) {
+  if (auto only = fallback_members.Only({"rgb"}); !only) {
     return std::unexpected(std::move(only).error());
   }
   RoomLighting lighting;
@@ -268,11 +266,6 @@ struct Field8 {
   auto color = RgbOf(**rgb, fallback_members.Where("rgb"));
   if (!color) return std::unexpected(std::move(color).error());
   lighting.fallback.rgb = *color;
-  if (auto code =
-          ReadInto(fallback_members, "code", 0, kU8Max, lighting.fallback.code);
-      !code) {
-    return std::unexpected(std::move(code).error());
-  }
   auto floor = TrianglesOf(members, "floor");
   if (!floor) return std::unexpected(std::move(floor).error());
   lighting.floor = *std::move(floor);
@@ -1199,20 +1192,31 @@ JsonDocument RoomEffectsImportJson(const RoomEffectsImport& import) {
           JsonDocument::array({part.rotation_high[0], part.rotation_high[1],
                                part.rotation_high[2]})}});
   }
-  return {{"lighting_corner_tags", std::move(tags)},
-          {"texture_effects", std::move(textures)},
-          {"script_commands", std::move(commands)}};
+  JsonDocument json = JsonDocument::object();
+  if (import.lighting_fallback_code) {
+    json["lighting_fallback_code"] = *import.lighting_fallback_code;
+  }
+  json["lighting_corner_tags"] = std::move(tags);
+  json["texture_effects"] = std::move(textures);
+  json["script_commands"] = std::move(commands);
+  return json;
 }
 
 std::expected<RoomEffectsImport, std::string> RoomEffectsImportOf(
     const JsonDocument& json, std::string_view where) {
   const JsonMembers members(json, std::string(where));
-  if (auto only = members.Only(
-          {"lighting_corner_tags", "texture_effects", "script_commands"});
+  if (auto only =
+          members.Only({"lighting_fallback_code", "lighting_corner_tags",
+                        "texture_effects", "script_commands"});
       !only) {
     return std::unexpected(std::move(only).error());
   }
   RoomEffectsImport import;
+  if (members.Find("lighting_fallback_code") != nullptr) {
+    auto code = members.Integer("lighting_fallback_code", 0, kU8Max);
+    if (!code) return std::unexpected(std::move(code).error());
+    import.lighting_fallback_code = static_cast<std::uint8_t>(*code);
+  }
   auto tags = ListOf<RoomLightingCornerTags>(members, "lighting_corner_tags",
                                              CornerTagsOf);
   if (!tags) return std::unexpected(std::move(tags).error());

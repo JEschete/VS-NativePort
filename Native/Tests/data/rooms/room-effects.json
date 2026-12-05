@@ -1,8 +1,7 @@
 {
   "lighting": {
     "fallback": {
-      "rgb": [96, 80, 64],
-      "code": 48
+      "rgb": [96, 80, 64]
     },
     "floor": [
       {
