@@ -113,11 +113,13 @@ struct RoomWeatherArea {
 // workshop.
 inline constexpr std::uint32_t kRoomWorkshopKinds = 7;
 
+inline constexpr std::size_t kRoomSkyRotationAxes = 3;
+
 struct RoomEnvironment {
   // Zenith, upper ring, middle ring, lower ring, horizon.
   std::array<RoomSkyColor, kRoomSkyBands> sky{};
   // Dome angles, 4096 = 360 degrees (Background.cpp DrawSkyDome).
-  std::array<std::int32_t, 3> sky_rotation{};
+  std::array<std::int32_t, kRoomSkyRotationAxes> sky_rotation{};
   // A room-effect index whose updates the room toggles
   // (PlatformPlacement.cpp); nothing for none.
   std::optional<std::uint32_t> freeze_effect;
@@ -173,14 +175,17 @@ struct RoomMinimapDoor {
                          const RoomMinimapDoor&) = default;
 };
 
+inline constexpr std::size_t kRoomMinimapTriangleCorners = 3;
+inline constexpr std::size_t kRoomMinimapQuadCorners = 4;
+
 struct RoomMinimapRoom {
   // The room this record draws; the slot is the record's map number - 1.
   std::uint32_t zone = 0;
   std::int32_t slot = 0;
   std::vector<RoomMinimapVertex> vertices;
-  std::vector<std::array<std::uint32_t, 3>> triangles;
+  std::vector<std::array<std::uint32_t, kRoomMinimapTriangleCorners>> triangles;
   // Corners in the record's order; drawn 0, 1, 3, 2.
-  std::vector<std::array<std::uint32_t, 4>> quads;
+  std::vector<std::array<std::uint32_t, kRoomMinimapQuadCorners>> quads;
   // Bright lines are the only table drawn for rooms other than record 0.
   std::vector<std::array<std::uint32_t, 2>> bright_lines;
   std::vector<std::array<std::uint32_t, 2>> dim_lines;
@@ -402,6 +407,11 @@ using RoomPlacement = std::variant<RoomEnemyPlacement, RoomObjectPlacement>;
 // --- Loot (Items/ItemRecords.hpp BattleLoot): complete inventory records,
 // copied verbatim into the chest (LootStaging.cpp), so every field is read.
 
+// Signed per-class, per-affinity and per-damage-type values.
+inline constexpr std::size_t kRoomLootClasses = 8;
+inline constexpr std::size_t kRoomLootAffinities = 8;
+inline constexpr std::size_t kRoomLootTypes = 4;
+
 struct RoomLootBlade {
   std::int32_t item = 0;
   std::int32_t sub_id = 0;
@@ -423,8 +433,8 @@ struct RoomLootBlade {
   std::int32_t range_z = 0;
   std::int32_t attack_shape = 0;
   std::int32_t attack_angle = 0;
-  std::array<std::int32_t, 8> classes{};
-  std::array<std::int32_t, 8> affinities{};
+  std::array<std::int32_t, kRoomLootClasses> classes{};
+  std::array<std::int32_t, kRoomLootAffinities> affinities{};
   std::int32_t material = 0;
   std::int32_t assembled_weapon = 0;
   std::int32_t index = 0;
@@ -439,7 +449,7 @@ struct RoomLootGrip {
   std::int32_t strength = 0;
   std::int32_t intelligence = 0;
   std::int32_t agility = 0;
-  std::array<std::int32_t, 4> types{};
+  std::array<std::int32_t, kRoomLootTypes> types{};
   std::int32_t assembled_weapon = 0;
   std::int32_t index = 0;
   friend bool operator==(const RoomLootGrip&, const RoomLootGrip&) = default;
@@ -452,8 +462,8 @@ struct RoomLootGem {
   std::int32_t strength = 0;
   std::int32_t intelligence = 0;
   std::int32_t agility = 0;
-  std::array<std::int32_t, 8> classes{};
-  std::array<std::int32_t, 8> affinities{};
+  std::array<std::int32_t, kRoomLootClasses> classes{};
+  std::array<std::int32_t, kRoomLootAffinities> affinities{};
   std::int32_t set_item = 0;
   std::int32_t index = 0;
   friend bool operator==(const RoomLootGem&, const RoomLootGem&) = default;
@@ -473,9 +483,9 @@ struct RoomLootArmor {
   std::int32_t strength = 0;
   std::int32_t intelligence = 0;
   std::int32_t agility = 0;
-  std::array<std::int32_t, 4> types{};
-  std::array<std::int32_t, 8> classes{};
-  std::array<std::int32_t, 8> affinities{};
+  std::array<std::int32_t, kRoomLootTypes> types{};
+  std::array<std::int32_t, kRoomLootClasses> classes{};
+  std::array<std::int32_t, kRoomLootAffinities> affinities{};
   std::int32_t material = 0;
   std::int32_t limb = 0;
   std::int32_t index = 0;

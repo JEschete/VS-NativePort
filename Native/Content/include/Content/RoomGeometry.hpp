@@ -67,8 +67,9 @@ inline constexpr std::uint32_t kRoomPaletteFirstColumn = 768;
 // A 4-bit texture's palette: 16 colours.
 inline constexpr std::uint32_t kRoomPaletteColors = 16;
 
+inline constexpr std::size_t kRoomVectorAxes = 3;
 // A position or angle triple in x, y, z order.
-using RoomVector = std::array<std::int32_t, 3>;
+using RoomVector = std::array<std::int32_t, kRoomVectorAxes>;
 
 struct RoomUv {
   std::uint8_t u = 0;  // texels from the texture page's left edge
@@ -130,11 +131,14 @@ struct RoomGroupFlags {
   bool operator==(const RoomGroupFlags&) const = default;
 };
 
+// A facing mask naming every camera octant: the group is always drawn.
+inline constexpr std::uint8_t kRoomAllFacings = 0xFF;
+
 struct RoomGeometryGroup {
   // Camera facing octants (RoomViewFacingMask RR:413-422) the group is drawn
   // for outside first-person view: skipped when the camera faces an octant
-  // not in the mask (IsGroupSkipped RD:597-604). 0xFF is always drawn.
-  std::uint8_t facing_mask = 0xFF;
+  // not in the mask (IsGroupSkipped RD:597-604).
+  std::uint8_t facing_mask = kRoomAllFacings;
   RoomGroupFlags flags;
   // Added to every polygon's projected depth (ResolveRoomPolygonDepth
   // RD:869-883); larger sorts further back.
@@ -178,21 +182,30 @@ struct RoomGeometryDecoded {
   bool operator==(const RoomGeometryDecoded&) const = default;
 };
 
+// Texture page and palette word fields (RoomPolygon texture_page and clut).
+inline constexpr std::uint32_t kRoomPageColumnMask = 0xFU;
+inline constexpr std::uint32_t kRoomPageBlendShift = 5U;
+inline constexpr std::uint32_t kRoomPageBlendMask = 3U;
+inline constexpr std::uint32_t kRoomClutColumnMask = 0x3FU;
+inline constexpr std::uint32_t kRoomClutRowShift = 6U;
+inline constexpr std::uint32_t kRoomClutRowMask = 0x1FFU;
+
 // The page column of a texture page word: the page's x is 64 x column.
 [[nodiscard]] constexpr std::uint32_t RoomTexturePageColumn(
     std::uint16_t page) noexcept {
-  return page & 0xFU;
+  return page & kRoomPageColumnMask;
 }
 [[nodiscard]] constexpr RoomBlend RoomBlendOf(std::uint16_t page) noexcept {
-  return static_cast<RoomBlend>((page >> 5U) & 3U);
+  return static_cast<RoomBlend>((page >> kRoomPageBlendShift) &
+                                kRoomPageBlendMask);
 }
 // The VRAM column and row of a palette word's first colour.
 [[nodiscard]] constexpr std::uint32_t RoomClutColumn(
     std::uint16_t clut) noexcept {
-  return (clut & 0x3FU) * kRoomPaletteColors;
+  return (clut & kRoomClutColumnMask) * kRoomPaletteColors;
 }
 [[nodiscard]] constexpr std::uint32_t RoomClutRow(std::uint16_t clut) noexcept {
-  return (clut >> 6U) & 0x1FFU;
+  return (clut >> kRoomClutRowShift) & kRoomClutRowMask;
 }
 
 // The room's geometry section strictly decoded; a placeholder room or an

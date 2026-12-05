@@ -189,7 +189,8 @@ struct RoomTextureEffect {
 
 // ----------------------------------------------------------- effect scripts
 
-using RoomScriptVector = std::array<std::int16_t, 3>;
+inline constexpr std::size_t kRoomScriptAxes = 3;
+using RoomScriptVector = std::array<std::int16_t, kRoomScriptAxes>;
 
 // Op 0 (SetRoomEffectRadialVelocity): pushes the object away from `centre`
 // (world units) at `speed` less its distance, a quarter of that per tick,
@@ -264,7 +265,7 @@ struct RoomScriptStopSound {
 
 // Op 8 (SetRoomEffectTransform): places the object's group.
 struct RoomScriptSetTransform {
-  std::array<std::int32_t, 3> position{};  // world units times 16
+  std::array<std::int32_t, kRoomScriptAxes> position{};  // world units times 16
   RoomScriptVector rotation{};
   bool operator==(const RoomScriptSetTransform&) const = default;
 };
@@ -343,6 +344,9 @@ struct RoomLightingCornerTags {
   bool operator==(const RoomLightingCornerTags&) const = default;
 };
 
+// The stride padding of a scroll effect record (+0x1C).
+inline constexpr std::size_t kRoomScrollPaddingBytes = 4;
+
 // Bytes of one texture effect record that no reader uses, when they differ
 // from the canonical encoding (in parentheses).
 struct RoomTextureEffectImport {
@@ -352,7 +356,8 @@ struct RoomTextureEffectImport {
   // Scroll +0x13 (0) and the stride padding at +0x1C (base u and base v as
   // halfwords).
   std::optional<std::uint8_t> scroll_byte_13;
-  std::optional<std::array<std::uint8_t, 4>> scroll_padding;
+  std::optional<std::array<std::uint8_t, kRoomScrollPaddingBytes>>
+      scroll_padding;
   // The fourth corner offset of a triangle target (0, 0).
   std::optional<RoomEffectUv> hidden_corner;
   // A swing's angle and velocity, which each start resets (start angle,
@@ -369,7 +374,7 @@ struct RoomTextureEffectImport {
 struct RoomScriptCommandImport {
   std::uint32_t script = 0;
   std::uint32_t command = 0;
-  std::array<std::uint16_t, 3> rotation_high{};
+  std::array<std::uint16_t, kRoomScriptAxes> rotation_high{};
   bool operator==(const RoomScriptCommandImport&) const = default;
 };
 
