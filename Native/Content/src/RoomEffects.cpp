@@ -783,10 +783,6 @@ void EncodeImages(std::span<std::byte> record, const RoomTextureImages& images,
 [[nodiscard]] Result<Bytes> EncodeTextureEffects(
     const std::vector<RoomTextureEffect>& effects,
     const RoomEffectsImport* import, const RoomGeometryLayout& layout) {
-  if (effects.size() > kTextureEffectSlots) {
-    return std::unexpected(std::format(
-        "{} effects pass the 64 texture effect slots", effects.size()));
-  }
   std::vector<RoomTextureEffectImport> imports(effects.size());
   for (std::size_t slot = 0; slot < effects.size(); ++slot) {
     imports[slot].slot = static_cast<std::uint32_t>(slot);
@@ -1198,10 +1194,6 @@ void AppendVector(Bytes& bytes, const RoomScriptVector& vector) {
                                value.duration.value_or(kUntilStill)));
           AppendU16(bytes, std::to_underlying(value.motion));
         } else if constexpr (kSound) {
-          if (value.sound > kMaxHalf) {
-            return std::unexpected(
-                std::format("sound {} passes a halfword", value.sound));
-          }
           std::uint16_t mode = 0;
           if constexpr (std::is_same_v<T, RoomScriptPlaySound>) {
             mode = std::to_underlying(value.mode);
@@ -1220,12 +1212,6 @@ void AppendVector(Bytes& bytes, const RoomScriptVector& vector) {
         } else if constexpr (std::is_same_v<T, RoomScriptStartEffect>) {
           const bool texture =
               value.effect.kind == RoomEffectSlotKind::kTextureEffect;
-          if (value.effect.index >=
-              (texture ? kTextureEffectSlots : kScriptSlots)) {
-            return std::unexpected(std::format(
-                "{} {} has no slot", texture ? "texture effect" : "script",
-                value.effect.index));
-          }
           AppendU32(bytes,
                     static_cast<std::uint32_t>(
                         value.effect.index + (texture ? 0 : kScriptSlotBase)));
@@ -1316,10 +1302,6 @@ void AppendVector(Bytes& bytes, const RoomScriptVector& vector) {
 [[nodiscard]] Result<Bytes> EncodeScripts(
     const std::vector<RoomEffectScript>& scripts,
     const RoomEffectsImport* import) {
-  if (scripts.size() > kScriptSlots) {
-    return std::unexpected(
-        std::format("{} scripts pass the 36 script slots", scripts.size()));
-  }
   if (import != nullptr) {
     for (const RoomScriptCommandImport& part : import->script_commands) {
       if (part.script >= scripts.size() ||
@@ -1413,6 +1395,15 @@ struct ScriptScope {
   std::size_t self = 0;
 };
 
+// Field/RoomEffects.cpp plays and stops sounds 0 to 0xFFFF.
+[[nodiscard]] Result<void> CheckSound(std::uint32_t sound) {
+  if (sound > kMaxHalf) {
+    return std::unexpected(
+        std::format("sound {} is past the last sound, {}", sound, kMaxHalf));
+  }
+  return {};
+}
+
 [[nodiscard]] Result<void> CheckCommand(const RoomScriptCommand& command,
                                         const ScriptScope& scope) {
   if (const auto* show = std::get_if<RoomScriptShowGroup>(&command)) {
@@ -1420,6 +1411,12 @@ struct ScriptScope {
   }
   if (const auto* hide = std::get_if<RoomScriptHideGroup>(&command)) {
     return CheckGroup(hide->group, scope.layout);
+  }
+  if (const auto* play = std::get_if<RoomScriptPlaySound>(&command)) {
+    return CheckSound(play->sound);
+  }
+  if (const auto* stop = std::get_if<RoomScriptStopSound>(&command)) {
+    return CheckSound(stop->sound);
   }
   if (const auto* start = std::get_if<RoomScriptStartEffect>(&command)) {
     const bool texture =
@@ -1483,6 +1480,20 @@ struct ScriptScope {
 
 std::expected<void, std::string> ValidateRoomEffects(
     const RoomEffects& effects, const RoomGeometryLayout* layout) {
+  // Field/RoomEffects.cpp sets up 64 texture effects and 36 scripts and
+  // refuses the rest.
+  if (effects.texture_effects.size() > kTextureEffectSlots) {
+    return std::unexpected(
+        std::format("{}: {} effects pass the {} texture effect slots",
+                    SectionName(MpdRoomSection::kTextureEffects),
+                    effects.texture_effects.size(), kTextureEffectSlots));
+  }
+  if (effects.effect_scripts.size() > kScriptSlots) {
+    return std::unexpected(
+        std::format("{}: {} scripts pass the {} script slots",
+                    SectionName(MpdRoomSection::kEffectScripts),
+                    effects.effect_scripts.size(), kScriptSlots));
+  }
   for (std::size_t slot = 0; slot < effects.texture_effects.size(); ++slot) {
     if (auto checked =
             CheckTextureEffect(effects.texture_effects[slot], layout);

@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://vs-nativeport/schemas/rooms/room-effects.schema.json",
   "title": "vs.room effects",
-  "description": "The effects member of a room document (Content/RoomEffects.hpp): the room's floor and ceiling lighting (MPD room section 4), its texture effects (section 11) and its effect scripts (section 12). Polygons and groups are named by their place in the room's geometry, not by byte offset; the legacy encoder maps them back through the room's geometry layout. Bytes the records do not carry (lighting corner tags, unread texture-effect bytes, swing runtime words, rotation high halves) live in the room import document (room-effects-import.schema.json). The native reader also checks what a schema cannot: that a start-effect names a texture effect or script that exists, that a stop-script names a script that exists, that a jump's label exists and is not its own command, and, with the room's geometry, that each polygon and group exists.",
+  "description": "The effects member of a room document (Content/RoomEffects.hpp): the room's floor and ceiling lighting (MPD room section 4), its texture effects (section 11) and its effect scripts (section 12). Polygons and groups are named by their place in the room's geometry, not by byte offset; the legacy encoder maps them back through the room's geometry layout. Bytes the records do not carry (lighting corner tags, unread texture-effect bytes, swing runtime words, rotation high halves) live in the room import document (room-effects-import.schema.json). The native reader refuses what the game's runtime does not hold (64 texture effects, 36 scripts, sounds 0 to 65535); the legacy section limits (255 objects a script, group ids 0 to 127, durations up to 32767 ticks) are not authoring limits, and only the legacy encoder refuses them. The native reader also checks what a schema cannot: that a start-effect names a texture effect or script that exists, that a stop-script names a script that exists, that a jump's label exists and is not its own command, and, with the room's geometry, that each polygon and group exists.",
   "type": "object",
   "additionalProperties": false,
   "required": ["lighting", "texture_effects", "effect_scripts"],
@@ -13,13 +13,15 @@
     },
     "texture_effects": {
       "type": "array",
-      "description": "The room's texture effects in slot order. A script's start-effect names one by its index here. The legacy section holds 64.",
-      "items": { "$ref": "#/$defs/texture_effect" }
+      "description": "The room's texture effects in slot order. A script's start-effect names one by its index here. The runtime holds 64.",
+      "items": { "$ref": "#/$defs/texture_effect" },
+      "maxItems": 64
     },
     "effect_scripts": {
       "type": "array",
-      "description": "The room's effect scripts in slot order. A start-effect or stop-script names one by its index here. The legacy section holds 36.",
-      "items": { "$ref": "#/$defs/script" }
+      "description": "The room's effect scripts in slot order. A start-effect or stop-script names one by its index here. The runtime holds 36.",
+      "items": { "$ref": "#/$defs/script" },
+      "maxItems": 36
     }
   },
   "$defs": {
@@ -348,7 +350,7 @@
           "properties": {
             "op": { "const": "play-sound" },
             "label": true,
-            "sound": { "$ref": "#/$defs/u32" },
+            "sound": { "$ref": "#/$defs/u16" },
             "mode": { "enum": ["centred", "silent"] }
           }
         },
@@ -359,7 +361,7 @@
           "properties": {
             "op": { "const": "stop-sound" },
             "label": true,
-            "sound": { "$ref": "#/$defs/u32" }
+            "sound": { "$ref": "#/$defs/u16" }
           }
         },
         {

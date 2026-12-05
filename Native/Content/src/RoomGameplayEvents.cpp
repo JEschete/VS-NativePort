@@ -198,7 +198,53 @@ std::size_t ScriptEnd(
   return end;
 }
 
+std::size_t ScriptBytes(const RoomEventScript& script) {
+  return kScriptHeaderBytes + script.code.size() +
+         script.dialog_strings.size() + script.frame_styles.size() +
+         script.vibrations.size();
+}
+
+// The script runner holds one 0x1800-byte script (Event/ScriptVm.hpp).
+std::expected<void, std::string> CheckScriptSize(const RoomEventScript& script,
+                                                 std::string_view where) {
+  const std::size_t size = ScriptBytes(script);
+  if (size > kEventScriptBytes) {
+    return std::unexpected(std::format(
+        "{}: {} bytes exceed the 0x1800-byte event script limit", where, size));
+  }
+  return {};
+}
+
 }  // namespace
+
+std::expected<void, std::string> CheckEventDomains(
+    const RoomGameplay& records) {
+  for (std::size_t index = 0; index < records.triggers.size(); ++index) {
+    const RoomTrigger& trigger = records.triggers[index];
+    if (trigger.run != RoomTriggerRun::kEventFile) continue;
+    if (auto fits = CheckFits(std::format("triggers record {}", index),
+                              "event file", trigger.target, 0, kEventFileMax);
+        !fits) {
+      return fits;
+    }
+  }
+  if (records.entry_script) {
+    if (auto fits = CheckScriptSize(*records.entry_script, "entry_script");
+        !fits) {
+      return fits;
+    }
+  }
+  for (std::size_t entry = 0; entry < records.door_scripts.size(); ++entry) {
+    if (!records.door_scripts[entry]) continue;
+    if (auto fits =
+            CheckScriptSize(*records.door_scripts[entry],
+                            std::format("door_scripts entry {}", entry));
+        !fits) {
+      return fits;
+    }
+  }
+  return {};
+}
 
 std::size_t TriggerOperandBytes(std::uint32_t type) {
   if (type == 0 || type > kTriggerConditionTypes) return 0;
@@ -274,14 +320,13 @@ std::expected<RoomEventScript, std::string> DecodeEventScript(
 
 std::expected<Bytes, std::string> EncodeEventScript(
     const RoomEventScript& script, std::string_view where) {
+  if (auto fits = CheckScriptSize(script, where); !fits) {
+    return std::unexpected(fits.error());
+  }
   const std::size_t dialog = kScriptHeaderBytes + script.code.size();
   const std::size_t styles = dialog + script.dialog_strings.size();
   const std::size_t vibrations = styles + script.frame_styles.size();
-  const std::size_t size = vibrations + script.vibrations.size();
-  if (size > kEventScriptBytes) {
-    return std::unexpected(std::format(
-        "{}: {} bytes exceed the 0x1800-byte event script limit", where, size));
-  }
+  const std::size_t size = ScriptBytes(script);
   Bytes bytes(kScriptHeaderBytes);
   PutU16(bytes, 0, static_cast<std::uint16_t>(size));
   PutU16(bytes, kDialogAt, static_cast<std::uint16_t>(dialog));

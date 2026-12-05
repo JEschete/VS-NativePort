@@ -1,3 +1,4 @@
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <expected>
@@ -51,7 +52,9 @@ constexpr std::size_t kRetainAt = 0x24;
 constexpr std::size_t kVariantAt = 0x25;
 constexpr std::size_t kCombatPoseAt = 0x26;
 constexpr std::size_t kSceneTestAt = 0x27;
-constexpr std::size_t kDrops = 3;
+constexpr std::size_t kSettingsFields = 7;
+constexpr std::size_t kEnemyFields = 21;
+constexpr std::size_t kObjectFields = 10;
 constexpr std::uint8_t kLastFlagTest = 3;
 constexpr std::uint8_t kLastStatTest = 5;
 constexpr std::uint8_t kLastSceneTest = 3;
@@ -216,31 +219,36 @@ struct ByteField {
   std::size_t bytes;
 };
 
-std::expected<void, std::string> PutFields(std::span<const ByteField> fields,
-                                           const std::string& where,
-                                           std::span<std::byte> record) {
+std::expected<void, std::string> CheckFields(std::span<const ByteField> fields,
+                                             const std::string& where) {
   for (const ByteField& field : fields) {
     if (auto fits = CheckFits(where, field.name, field.value, 0, field.max);
         !fits) {
       return fits;
     }
+  }
+  return {};
+}
+
+void PutFields(std::span<const ByteField> fields, std::span<std::byte> record) {
+  for (const ByteField& field : fields) {
     if (field.bytes == 1) {
       PutU8(record, field.at, static_cast<std::uint8_t>(field.value));
     } else {
       PutU16(record, field.at, static_cast<std::uint16_t>(field.value));
     }
   }
-  return {};
 }
 
-std::expected<std::uint32_t, std::string> SettingsWord(
-    const RoomEnemyAi& ai, const std::string& where) {
-  const struct {
-    std::string_view name;
-    std::uint32_t value;
-    unsigned shift;
-    unsigned bits;
-  } fields[] = {
+struct BitField {
+  std::string_view name;
+  std::uint32_t value;
+  unsigned shift;
+  unsigned bits;
+};
+
+std::array<BitField, kSettingsFields> SettingsFields(const RoomEnemyAi& ai) {
+  return {{
       {"ai group", ai.group, 0, kGroupBits},
       {"decision", ai.decision, kDecisionShift, kDecisionBits},
       {"linked group", ai.linked_group, kLinkedShift, kLinkedBits},
@@ -249,44 +257,40 @@ std::expected<std::uint32_t, std::string> SettingsWord(
        kWanderRadiusBits},
       {"wander x", ai.wander_x, kWanderXShift, kWanderBits},
       {"wander z", ai.wander_z, kWanderZShift, kWanderBits},
-  };
+  }};
+}
+
+std::uint32_t SettingsWord(const RoomEnemyAi& ai) {
   std::uint32_t word = 0;
-  for (const auto& field : fields) {
-    if (auto fits = CheckFits(where, field.name, field.value, 0,
-                              (1LL << field.bits) - 1);
-        !fits) {
-      return std::unexpected(fits.error());
-    }
+  for (const BitField& field : SettingsFields(ai)) {
     word |= field.value << field.shift;
   }
   return word;
 }
 
-std::expected<void, std::string> PutEnemy(const RoomEnemyPlacement& enemy,
-                                          std::size_t index,
-                                          std::span<std::byte> record) {
-  const std::string where = PlacementWhere(index);
-  const bool flag_stat = enemy.stat_test >= RoomStatTest::kFlagEqual;
-  const std::int64_t stat_value =
-      flag_stat
-          ? (static_cast<std::int64_t>(enemy.stat_value) << kStatFlagBits) |
-                enemy.stat_flag
-          : enemy.stat_value;
-  if (flag_stat) {
-    if (auto fits = CheckFits(where, "stat flag", enemy.stat_flag, 0,
-                              (1 << kStatFlagBits) - 1);
-        !fits) {
-      return fits;
-    }
-  }
-  const std::uint32_t drops[kDrops][2] = {
-      {enemy.drop ? enemy.drop->item : 0, enemy.drop ? enemy.drop->amount : 0},
-      {enemy.second_drop ? enemy.second_drop->item : 0,
-       enemy.second_drop ? enemy.second_drop->amount : 0},
-      {enemy.random_drop ? enemy.random_drop->item : 0,
-       enemy.random_drop ? enemy.random_drop->amount : 0}};
-  const ByteField fields[] = {
-      {"index", static_cast<std::int64_t>(index), kByteMax, kIndexAt, 1},
+bool FlagStat(const RoomEnemyPlacement& enemy) {
+  return enemy.stat_test >= RoomStatTest::kFlagEqual;
+}
+
+std::int64_t StatValue(const RoomEnemyPlacement& enemy) {
+  return FlagStat(enemy)
+             ? (static_cast<std::int64_t>(enemy.stat_value) << kStatFlagBits) |
+                   enemy.stat_flag
+             : enemy.stat_value;
+}
+
+std::int64_t DropItem(const std::optional<RoomItemDrop>& drop) {
+  return drop ? drop->item : 0;
+}
+
+std::int64_t DropAmount(const std::optional<RoomItemDrop>& drop) {
+  return drop ? drop->amount : 0;
+}
+
+// The enemy record's fields past its kind and index bytes.
+std::array<ByteField, kEnemyFields> EnemyFields(
+    const RoomEnemyPlacement& enemy) {
+  return {{
       {"enemy", enemy.enemy, kByteMax, kEnemyIdAt, 1},
       {"slot", enemy.slot, kByteMax, kEnemySlotAt, 1},
       {"flag test", static_cast<std::int64_t>(enemy.flag_test), kByteMax,
@@ -294,17 +298,21 @@ std::expected<void, std::string> PutEnemy(const RoomEnemyPlacement& enemy,
       {"stat test", static_cast<std::int64_t>(enemy.stat_test), kByteMax,
        kStatTestAt, 1},
       {"flag value", enemy.flag_value, kHalfMax, kFlagValueAt, 2},
-      {"stat value", stat_value, kHalfMax, kStatValueAt, 2},
+      {"stat value", StatValue(enemy), kHalfMax, kStatValueAt, 2},
       {"tile x", enemy.tile_x, kByteMax, kEnemyTileXAt, 1},
       {"surface", enemy.surface, kByteMax, kEnemySurfaceAt, 1},
       {"tile z", enemy.tile_z, kByteMax, kEnemyTileZAt, 1},
       {"facing quadrant", enemy.facing_quadrant, kByteMax, kEnemyFacingAt, 1},
-      {"drop item", drops[0][0], kHalfMax, kDropAt, 2},
-      {"second drop item", drops[1][0], kHalfMax, kDropAt + 2, 2},
-      {"random drop item", drops[2][0], kHalfMax, kDropAt + 4, 2},
-      {"drop count", drops[0][1], kByteMax, kDropCountAt, 1},
-      {"second drop count", drops[1][1], kByteMax, kDropCountAt + 1, 1},
-      {"random drop rate", drops[2][1], kByteMax, kDropCountAt + 2, 1},
+      {"drop item", DropItem(enemy.drop), kHalfMax, kDropAt, 2},
+      {"second drop item", DropItem(enemy.second_drop), kHalfMax,
+       kDropAt + mpd::kHalfBytes, 2},
+      {"random drop item", DropItem(enemy.random_drop), kHalfMax,
+       kDropAt + (2 * mpd::kHalfBytes), 2},
+      {"drop count", DropAmount(enemy.drop), kByteMax, kDropCountAt, 1},
+      {"second drop count", DropAmount(enemy.second_drop), kByteMax,
+       kDropCountAt + 1, 1},
+      {"random drop rate", DropAmount(enemy.random_drop), kByteMax,
+       kDropCountAt + 2, 1},
       {"disposition", DispositionCode(enemy.disposition), kByteMax,
        kDispositionAt, 1},
       {"retain after defeat", enemy.retain_after_defeat ? 1 : 0, kByteMax,
@@ -313,18 +321,35 @@ std::expected<void, std::string> PutEnemy(const RoomEnemyPlacement& enemy,
       {"combat pose", enemy.combat_pose, kByteMax, kCombatPoseAt, 1},
       {"scene test", static_cast<std::int64_t>(enemy.scene_test), kByteMax,
        kSceneTestAt, 1},
-  };
-  if (auto put = PutFields(fields, where, record); !put) {
-    return put;
+  }};
+}
+
+std::expected<void, std::string> CheckEnemy(const RoomEnemyPlacement& enemy,
+                                            const std::string& where) {
+  if (FlagStat(enemy)) {
+    if (auto fits = CheckFits(where, "stat flag", enemy.stat_flag, 0,
+                              (1 << kStatFlagBits) - 1);
+        !fits) {
+      return fits;
+    }
   }
-  auto settings = SettingsWord(enemy.ai, where);
-  if (!settings) return std::unexpected(settings.error());
-  PutU32(record, kSettingsAt, *settings);
-  if (auto fits = CheckFits(where, "saved flags", enemy.ai.saved_flags, 0,
-                            (1 << kSavedFlagsBits) - 1);
-      !fits) {
+  if (auto fits = CheckFields(EnemyFields(enemy), where); !fits) {
     return fits;
   }
+  for (const BitField& field : SettingsFields(enemy.ai)) {
+    if (auto fits = CheckFits(where, field.name, field.value, 0,
+                              (1LL << field.bits) - 1);
+        !fits) {
+      return fits;
+    }
+  }
+  return CheckFits(where, "saved flags", enemy.ai.saved_flags, 0,
+                   (1 << kSavedFlagsBits) - 1);
+}
+
+void PutEnemy(const RoomEnemyPlacement& enemy, std::span<std::byte> record) {
+  PutFields(EnemyFields(enemy), record);
+  PutU32(record, kSettingsAt, SettingsWord(enemy.ai));
   PutU32(record, kAiSettingsAt,
          (enemy.ai.saved_flags << kSavedFlagsShift) |
              (static_cast<std::uint32_t>(enemy.ai.special_mode)
@@ -333,21 +358,13 @@ std::expected<void, std::string> PutEnemy(const RoomEnemyPlacement& enemy,
               << kAllowFallbackShift) |
              (static_cast<std::uint32_t>(enemy.ai.patrol_rate)
               << kPatrolRateShift));
-  return {};
 }
 
-std::expected<void, std::string> PutObject(const RoomObjectPlacement& object,
-                                           std::size_t index,
-                                           std::span<std::byte> record) {
-  const std::string where = PlacementWhere(index);
-  if ((object.model & ~(kModelLowMask | kModelMidMask)) != 0) {
-    return std::unexpected(std::format(
-        "{}: model {:#x} does not fit the MPD field (bits 0-3 and 8-11)", where,
-        object.model));
-  }
-  const ByteField fields[] = {
+// The object record's fields past its index byte.
+std::array<ByteField, kObjectFields> ObjectFields(
+    const RoomObjectPlacement& object) {
+  return {{
       {"kind", kObjectKind, kByteMax, 0, 1},
-      {"index", static_cast<std::int64_t>(index), kByteMax, kIndexAt, 1},
       {"flag", object.flag, (1 << kObjectFlagBits) - 1, kObjectFlagAt, 2},
       {"flag min", object.flag_min, kByteMax, kFlagMinAt, 1},
       {"flag max", object.flag_max, kByteMax, kFlagMaxAt, 1},
@@ -358,24 +375,50 @@ std::expected<void, std::string> PutObject(const RoomObjectPlacement& object,
       {"tile z", object.tile_z, kByteMax, kObjectTileZAt, 1},
       {"surface", object.surface, kByteMax, kObjectSurfaceAt, 1},
       {"facing quadrant", object.facing_quadrant, kByteMax, kObjectFacingAt, 1},
-  };
-  if (auto put = PutFields(fields, where, record); !put) {
-    return put;
+  }};
+}
+
+std::expected<void, std::string> CheckObject(const RoomObjectPlacement& object,
+                                             const std::string& where) {
+  if ((object.model & ~(kModelLowMask | kModelMidMask)) != 0) {
+    return std::unexpected(std::format(
+        "{}: model {:#x} has bits outside 0-3 and 8-11", where, object.model));
   }
-  if (auto fits = CheckFits(where, "material", object.material, 0,
-                            (1 << kMaterialBits) - 1);
-      !fits) {
+  if (auto fits = CheckFields(ObjectFields(object), where); !fits) {
     return fits;
   }
+  return CheckFits(where, "material", object.material, 0,
+                   (1 << kMaterialBits) - 1);
+}
+
+void PutObject(const RoomObjectPlacement& object, std::span<std::byte> record) {
+  PutFields(ObjectFields(object), record);
   PutU16(record, kModelAt,
          static_cast<std::uint16_t>(
              ((object.model & kModelLowMask) << kModelHighShift) |
              (object.model & kModelMidMask) |
              (object.material << kMaterialShift) | kModelFiller));
-  return {};
+}
+
+std::expected<void, std::string> CheckPlacement(const RoomPlacement& placement,
+                                                std::size_t index) {
+  const std::string where = PlacementWhere(index);
+  return std::holds_alternative<RoomEnemyPlacement>(placement)
+             ? CheckEnemy(std::get<RoomEnemyPlacement>(placement), where)
+             : CheckObject(std::get<RoomObjectPlacement>(placement), where);
 }
 
 }  // namespace
+
+std::expected<void, std::string> CheckPlacementDomains(
+    std::span<const RoomPlacement> placements) {
+  for (std::size_t index = 0; index < placements.size(); ++index) {
+    if (auto fits = CheckPlacement(placements[index], index); !fits) {
+      return fits;
+    }
+  }
+  return {};
+}
 
 std::expected<std::vector<RoomPlacement>, std::string> DecodePlacements(
     ByteSpan section) {
@@ -407,15 +450,24 @@ std::expected<Bytes, std::string> EncodePlacements(
     std::span<const RoomPlacement> placements) {
   Bytes section(placements.size() * kPlacementBytes);
   for (std::size_t index = 0; index < placements.size(); ++index) {
+    const std::string where = PlacementWhere(index);
+    if (auto fits = CheckFits(where, "index", static_cast<std::int64_t>(index),
+                              0, kByteMax);
+        !fits) {
+      return std::unexpected(fits.error());
+    }
+    const RoomPlacement& placement = placements[index];
+    if (auto fits = CheckPlacement(placement, index); !fits) {
+      return std::unexpected(fits.error());
+    }
     const auto record =
         std::span(section).subspan(index * kPlacementBytes, kPlacementBytes);
-    const RoomPlacement& placement = placements[index];
-    const auto put =
-        std::holds_alternative<RoomEnemyPlacement>(placement)
-            ? PutEnemy(std::get<RoomEnemyPlacement>(placement), index, record)
-            : PutObject(std::get<RoomObjectPlacement>(placement), index,
-                        record);
-    if (!put) return std::unexpected(put.error());
+    PutU8(record, kIndexAt, static_cast<std::uint8_t>(index));
+    if (std::holds_alternative<RoomEnemyPlacement>(placement)) {
+      PutEnemy(std::get<RoomEnemyPlacement>(placement), record);
+    } else {
+      PutObject(std::get<RoomObjectPlacement>(placement), record);
+    }
   }
   return section;
 }

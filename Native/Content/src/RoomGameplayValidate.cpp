@@ -13,8 +13,9 @@
 #include "Content/RoomGameplay.hpp"
 #include "Content/RoomGameplayFormat.hpp"
 
-// The semantic rules of ValidateRoomGameplay; the MPD field limits are the
-// encoder's.
+// The rules of ValidateRoomGameplay: what each record means, and the values
+// the runtime records hold (RoomGameplayFormat.hpp Check*Domains). The MPD's
+// own limits past them are the encoder's.
 namespace VS::Content {
 namespace {
 
@@ -218,7 +219,20 @@ std::expected<void, std::string> ValidateRoomGameplay(
             : CheckObject(std::get<RoomObjectPlacement>(placement), index);
     if (!checked) return checked;
   }
-  return {};
+  if (auto fits = room_gameplay::CheckRecordDomains(records); !fits) {
+    return fits;
+  }
+  if (auto fits = room_gameplay::CheckMinimapDomains(records); !fits) {
+    return fits;
+  }
+  if (auto fits = room_gameplay::CheckEventDomains(records); !fits) {
+    return fits;
+  }
+  if (auto fits = room_gameplay::CheckPlacementDomains(records.placements);
+      !fits) {
+    return fits;
+  }
+  return room_gameplay::CheckLootDomains(records.loot);
 }
 
 }  // namespace VS::Content

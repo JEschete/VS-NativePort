@@ -185,7 +185,7 @@ Status CheckCollisionShape(const RoomCollision& collision) {
   if (collision.columns < 1 || collision.rows < 1 ||
       collision.columns > kGridSideLimit || collision.rows > kGridSideLimit) {
     return std::unexpected(std::format(
-        "collision: the grid is {}x{}; the MPD holds 1 to 32 tiles a side",
+        "collision: the grid is {}x{}; the runtime holds 1 to 32 tiles a side",
         collision.columns, collision.rows));
   }
   const std::size_t samples =
@@ -205,8 +205,33 @@ Status CheckCollisionShape(const RoomCollision& collision) {
 Status Fits(std::int64_t value, std::int64_t min, std::int64_t max,
             std::string_view what) {
   if (value < min || value > max) {
-    return std::unexpected(std::format("{} {} does not fit the MPD's {} to {}",
-                                       what, value, min, max));
+    return std::unexpected(
+        std::format("{} {} is outside {} to {}", what, value, min, max));
+  }
+  return {};
+}
+
+Status CheckGridDomains(const RoomNavigation& navigation) {
+  if (navigation.collision) {
+    if (auto shape = CheckCollisionShape(*navigation.collision); !shape) {
+      return shape;
+    }
+  }
+  for (std::size_t index = 0; index < navigation.tiles.size(); ++index) {
+    if (auto word = EncodeCell(navigation.tiles[index],
+                               std::format("tiles record {}", index));
+        !word) {
+      return std::unexpected(word.error());
+    }
+  }
+  if (!navigation.camera_bounds) return {};
+  const RoomCameraBounds& bounds = *navigation.camera_bounds;
+  for (const std::int32_t value :
+       {bounds.min.x, bounds.min.z, bounds.max.x, bounds.max.z}) {
+    if (auto fits = Fits(value, kInt16Min, kInt16Max, "camera_bounds: a bound");
+        !fits) {
+      return fits;
+    }
   }
   return {};
 }
@@ -328,7 +353,7 @@ std::expected<std::uint32_t, std::string> EncodeCell(const RoomTileCell& cell,
       cell.ai_terrain_classes > kAiTerrainMask) {
     return std::unexpected(std::format(
         "{}: surface kind {}, AI area {} or terrain classes {} do not fit the "
-        "MPD's 5, 4 and 3 bits",
+        "cell word's 5, 4 and 3 bits",
         where, cell.surface_kind, cell.ai_area, cell.ai_terrain_classes));
   }
   return MaskedCellWord(cell);

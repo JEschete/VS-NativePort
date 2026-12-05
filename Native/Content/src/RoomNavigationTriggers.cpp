@@ -75,8 +75,8 @@ RoomTile TileAt(Section record) {
   return {.x = mpd::S16(record, 0), .z = mpd::S16(record, kTileZAt)};
 }
 
-Status PutPlace(const RoomTile& tile, std::int32_t layer,
-                std::string_view where, Bytes& record) {
+Status CheckPlace(const RoomTile& tile, std::int32_t layer,
+                  std::string_view where) {
   for (const std::int32_t value : {tile.x, tile.z, layer}) {
     if (auto fits = Fits(value, kInt16Min, kInt16Max,
                          std::format("{}: a tile or layer", where));
@@ -84,10 +84,13 @@ Status PutPlace(const RoomTile& tile, std::int32_t layer,
       return fits;
     }
   }
+  return {};
+}
+
+void PutPlace(const RoomTile& tile, std::int32_t layer, Bytes& record) {
   mpd::PutU16(record, 0, static_cast<std::uint16_t>(tile.x));
   mpd::PutU16(record, kTileZAt, static_cast<std::uint16_t>(tile.z));
   mpd::PutU16(record, kLayerAt, static_cast<std::uint16_t>(layer));
-  return {};
 }
 
 std::expected<RoomFloorTrigger, std::string> DecodeFloor(
@@ -147,28 +150,37 @@ std::int16_t CanonicalSwitch(const RoomFloorTrigger& trigger) {
   return kSwitchNone;
 }
 
+// The trigger fields the game keeps: halfword places, the save point id in the
+// trigger's activation byte and trap kinds 0 to 15 (Field/LoadedRoom.cpp
+// RoomFloorTriggers, TriggerKind).
+Status CheckFloor(const RoomFloorTrigger& trigger, std::string_view where) {
+  if (auto place = CheckPlace(trigger.tile, trigger.layer, where); !place) {
+    return place;
+  }
+  if (trigger.kind == RoomFloorTriggerKind::kSavePoint) {
+    return Fits(trigger.save_point_id, 0, kByteMax,
+                std::format("{}: the save point id", where));
+  }
+  if (trigger.trap_kind >= static_cast<std::uint32_t>(kTrapKinds)) {
+    return std::unexpected(std::format("{}: trap kind {} is not 0 to 15", where,
+                                       trigger.trap_kind));
+  }
+  return {};
+}
+
 std::expected<Bytes, std::string> EncodeFloor(const RoomFloorTrigger& trigger,
                                               std::string_view where,
                                               std::int32_t switch_value) {
-  Bytes record(kFloorBytes);
-  if (auto place = PutPlace(trigger.tile, trigger.layer, where, record);
-      !place) {
-    return std::unexpected(place.error());
+  if (auto checked = CheckFloor(trigger, where); !checked) {
+    return std::unexpected(checked.error());
   }
+  Bytes record(kFloorBytes);
+  PutPlace(trigger.tile, trigger.layer, record);
   std::int16_t kind = kSavePointKind;
   std::int64_t activation = 0;
   if (trigger.kind == RoomFloorTriggerKind::kSavePoint) {
-    if (auto fits = Fits(trigger.save_point_id, 0, kByteMax,
-                         std::format("{}: the save point id", where));
-        !fits) {
-      return std::unexpected(fits.error());
-    }
     activation = trigger.save_point_id;
   } else {
-    if (trigger.trap_kind >= static_cast<std::uint32_t>(kTrapKinds)) {
-      return std::unexpected(std::format("{}: trap kind {} is not 0 to 15",
-                                         where, trigger.trap_kind));
-    }
     kind = static_cast<std::int16_t>(trigger.trap_kind);
     activation = trigger.disabled ? kDisabledTrap : 0;
   }
@@ -240,25 +252,42 @@ std::expected<RoomLockTrigger, std::string> DecodeLock(
       .enabled = activation != 0};
 }
 
+std::int64_t LinkValue(const RoomLockTrigger& lock) {
+  return lock.linked_lock ? static_cast<std::int64_t>(*lock.linked_lock)
+                          : kNoLink;
+}
+
+// The lock fields the game keeps: halfword places, item and link and a byte
+// open effect (Field/RoomSwitchesLive.cpp door animation state).
+Status CheckLock(const RoomLockTrigger& lock, std::string_view where) {
+  if (auto place = CheckPlace(lock.tile, lock.layer, where); !place) {
+    return place;
+  }
+  for (auto fits : {Fits(lock.item, kInt16Min, kInt16Max,
+                         std::format("{}: the item", where)),
+                    Fits(lock.open_effect, 0, kByteMax,
+                         std::format("{}: the open effect", where)),
+                    Fits(LinkValue(lock), kNoLink, kInt16Max,
+                         std::format("{}: the link", where))}) {
+    if (!fits) return fits;
+  }
+  return {};
+}
+
 std::expected<Bytes, std::string> EncodeLock(const RoomLockTrigger& lock,
                                              std::string_view where,
                                              std::int32_t activation) {
+  if (auto checked = CheckLock(lock, where); !checked) {
+    return std::unexpected(checked.error());
+  }
+  if (auto fits = Fits(activation, kInt8Min, kInt8Max,
+                       std::format("{}: the activation", where));
+      !fits) {
+    return std::unexpected(fits.error());
+  }
   Bytes record(kLockBytes);
-  if (auto place = PutPlace(lock.tile, lock.layer, where, record); !place) {
-    return std::unexpected(place.error());
-  }
-  const std::int64_t link =
-      lock.linked_lock ? static_cast<std::int64_t>(*lock.linked_lock) : kNoLink;
-  for (auto fits :
-       {Fits(lock.item, kInt16Min, kInt16Max,
-             std::format("{}: the item", where)),
-        Fits(lock.open_effect, 0, kByteMax,
-             std::format("{}: the open effect", where)),
-        Fits(link, kNoLink, kInt16Max, std::format("{}: the link", where)),
-        Fits(activation, kInt8Min, kInt8Max,
-             std::format("{}: the activation", where))}) {
-    if (!fits) return std::unexpected(fits.error());
-  }
+  PutPlace(lock.tile, lock.layer, record);
+  const std::int64_t link = LinkValue(lock);
   const std::int16_t kind =
       lock.companion == RoomDoorCompanion::kNone
           ? 0
@@ -362,6 +391,26 @@ Status EncodeView(const RoomViewOcclusion& view, std::size_t index,
 }
 
 }  // namespace
+
+Status CheckTriggerDomains(const RoomNavigation& navigation) {
+  for (std::size_t index = 0; index < navigation.floor_triggers.size();
+       ++index) {
+    if (auto floor = CheckFloor(navigation.floor_triggers[index],
+                                std::format("floor_triggers record {}", index));
+        !floor) {
+      return floor;
+    }
+  }
+  for (std::size_t index = 0; index < navigation.lock_triggers.size();
+       ++index) {
+    if (auto lock = CheckLock(navigation.lock_triggers[index],
+                              std::format("lock_triggers record {}", index));
+        !lock) {
+      return lock;
+    }
+  }
+  return {};
+}
 
 Status DecodeFloorTriggers(Section section, RoomNavigation& navigation,
                            RoomNavigationImport& import) {

@@ -14,9 +14,10 @@
 #include "Content/RoomReferences.hpp"
 
 // Typed room records: collision, tile cells, camera bounds, AI navigation,
-// floor/lock/view triggers and moving platforms (#198). The records hold no
-// MPD limits; EncodeRoomNavigation refuses what the legacy sections cannot
-// hold. Meanings cite the native readers in Native\Game.
+// floor/lock/view triggers and moving platforms (#198). ValidateRoomNavigation
+// refuses values outside the ranges the game's tables hold; the MPD's own
+// limits are EncodeRoomNavigation's alone. Meanings cite the native readers in
+// Native\Game.
 namespace VS::Content {
 
 // One floor tile of the room grid (x and z in tiles).
@@ -83,7 +84,7 @@ struct RoomTileCell {
 
 // The cell as the MPD's tile cell word, each field masked to its bits and the
 // unread bits clear: the view the cell bit rules test (SphereDraw,
-// RoomAiMap). EncodeRoomNavigation refuses fields that do not fit instead.
+// RoomAiMap). ValidateRoomNavigation refuses fields that do not fit instead.
 [[nodiscard]] std::uint32_t RoomTileCellWord(const RoomTileCell& cell) noexcept;
 
 // The camera look-at clamp in tiles (Field/Camera.cpp ClampCameraLookAtToZone).
@@ -150,7 +151,7 @@ struct RoomAiNavigation {
 
 // A route as the MPD's route word: the first endpoint in the low halfword and
 // the second, or zero, in the high one; the view the area route rules read
-// (Battle/Ai/AreaRoute.cpp). Refuses the routes EncodeRoomNavigation refuses,
+// (Battle/Ai/AreaRoute.cpp). Refuses the routes ValidateRoomNavigation refuses,
 // with its message.
 [[nodiscard]] std::expected<std::uint32_t, std::string> RoomAiRouteWord(
     const RoomAiRoute& route);
@@ -325,10 +326,12 @@ inline constexpr std::string_view kRoomCollisionCeilingFile =
 DecodeRoomNavigation(const MpdFile& file);
 
 // `geometry_groups`: the room geometry's group count, which view occlusion
-// and platform groups index.
+// and platform groups index. Refuses values the game's tables cannot hold
+// (RoomNavigationCodec.hpp Check*Domains) as well as meaningless ones.
 [[nodiscard]] std::expected<void, std::string> ValidateRoomNavigation(
     const RoomNavigation& navigation, std::size_t geometry_groups);
 
+// Checks the runtime domains, then refuses what the MPD sections cannot hold.
 [[nodiscard]] std::expected<void, std::string> EncodeRoomNavigation(
     const RoomNavigation& navigation, const RoomNavigationImport* import,
     MpdFile& file);

@@ -20,6 +20,25 @@ namespace VS::Content::room_gameplay {
 using Bytes = std::vector<std::byte>;
 using ByteSpan = std::span<const std::byte>;
 
+// The values each section's runtime records hold: the field widths, slot
+// counts and sizes past which the game would wrap a value or drop a record.
+// ValidateRoomGameplay calls them, and so does each section encoder; the
+// MPD's own limits past them (record counts, table offsets, selector bits)
+// are the encoders' alone.
+// Doors, the environment and the containers.
+[[nodiscard]] std::expected<void, std::string> CheckRecordDomains(
+    const RoomGameplay& records);
+// The minimap scene and the sound effects.
+[[nodiscard]] std::expected<void, std::string> CheckMinimapDomains(
+    const RoomGameplay& records);
+// The trigger targets and the entry and door script sizes.
+[[nodiscard]] std::expected<void, std::string> CheckEventDomains(
+    const RoomGameplay& records);
+[[nodiscard]] std::expected<void, std::string> CheckPlacementDomains(
+    std::span<const RoomPlacement> placements);
+[[nodiscard]] std::expected<void, std::string> CheckLootDomains(
+    const std::optional<RoomLoot>& loot);
+
 // Nothing when `minimum` <= value <= `maximum`; otherwise an error naming
 // `where` and `field`.
 [[nodiscard]] std::expected<void, std::string> CheckFits(std::string_view where,

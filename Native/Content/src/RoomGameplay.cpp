@@ -249,9 +249,8 @@ std::expected<void, std::string> CheckFits(std::string_view where,
                                            std::int64_t minimum,
                                            std::int64_t maximum) {
   if (value < minimum || value > maximum) {
-    return std::unexpected(
-        std::format("{}: {} {} does not fit the MPD field ({} to {})", where,
-                    field, value, minimum, maximum));
+    return std::unexpected(std::format("{}: {} {} is outside {} to {}", where,
+                                       field, value, minimum, maximum));
   }
   return {};
 }

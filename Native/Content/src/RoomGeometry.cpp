@@ -155,7 +155,51 @@ Check ValidatePolygon(const RoomPolygon& polygon, RoomPolygonRef ref) {
           "{}: a triangle's fourth corner, UV and colour must be zero", where));
     }
   }
+  // The game draws corners as halfwords (Render/RoomDraw.cpp PolygonCorner).
+  for (std::size_t corner = 0; corner < CornerCount(ref.kind); ++corner) {
+    for (std::size_t axis = 0; axis < kAxisNames.size(); ++axis) {
+      const std::int32_t value = polygon.corners.at(corner).at(axis);
+      if (!FitsHalfword(value)) {
+        return std::unexpected(
+            std::format("{}: corner {} {} {} is past a halfword", where, corner,
+                        kAxisNames.at(axis), value));
+      }
+    }
+  }
   return ValidateWords(polygon, where);
+}
+
+// The game keeps a group's origin, angles and depth bias as halfwords
+// (Render/RoomDraw.cpp InitialRoomGroupState, RoomGroupView).
+Check ValidateHalfwords(const RoomVector& vector, std::string_view field,
+                        std::uint32_t group) {
+  for (std::size_t axis = 0; axis < vector.size(); ++axis) {
+    if (!FitsHalfword(vector.at(axis))) {
+      return std::unexpected(std::format(
+          "geometry group {}: {} {} {} is past a halfword ({} to {})", group,
+          field, kAxisNames.at(axis), vector.at(axis),
+          std::numeric_limits<std::int16_t>::min(),
+          std::numeric_limits<std::int16_t>::max()));
+    }
+  }
+  return {};
+}
+
+Check ValidateGroupFields(const RoomGeometryGroup& group, std::uint32_t index) {
+  if (group.flags.subdivision > kSubdivisionMask) {
+    return std::unexpected(
+        std::format("geometry group {}: subdivision {} is past {}", index,
+                    group.flags.subdivision, kSubdivisionMask));
+  }
+  if (!FitsHalfword(group.depth_bias)) {
+    return std::unexpected(
+        std::format("geometry group {}: depth bias {} is past a halfword",
+                    index, group.depth_bias));
+  }
+  if (auto origin = ValidateHalfwords(group.origin, "origin", index); !origin) {
+    return origin;
+  }
+  return ValidateHalfwords(group.angles, "angle", index);
 }
 
 Check ValidatePolygons(std::span<const RoomPolygon> polygons,
@@ -369,20 +413,11 @@ Result<RoomGeometryGroup> DecodeGroup(Bytes section,
 
 // --- Encoding.
 
-Check PutHalfwordWords(Out record, std::size_t at, const RoomVector& vector,
-                       std::string_view field, std::uint32_t group) {
+void PutHalfwordWords(Out record, std::size_t at, const RoomVector& vector) {
   for (std::size_t axis = 0; axis < vector.size(); ++axis) {
-    if (!FitsHalfword(vector.at(axis))) {
-      return std::unexpected(std::format(
-          "geometry group {}: {} {} {} is past a halfword ({} to {})", group,
-          field, kAxisNames.at(axis), vector.at(axis),
-          std::numeric_limits<std::int16_t>::min(),
-          std::numeric_limits<std::int16_t>::max()));
-    }
     PutU32(record, at + axis * mpd::kWordBytes,
            static_cast<std::uint32_t>(vector.at(axis)));
   }
-  return {};
 }
 
 std::uint8_t FlagBits(const RoomGroupFlags& flags, bool unread) {
@@ -397,27 +432,13 @@ std::uint8_t FlagBits(const RoomGroupFlags& flags, bool unread) {
   return static_cast<std::uint8_t>(bits);
 }
 
-Check PutGroupRecord(Out record, const RoomGeometryGroup& group,
-                     std::uint32_t index, std::size_t block,
-                     const RoomGeometryGroupImport& import) {
+void PutGroupRecord(Out record, const RoomGeometryGroup& group,
+                    std::size_t block, const RoomGeometryGroupImport& import) {
   PutU8(record, kFacingMaskAt, group.facing_mask);
   PutU8(record, kFlagsAt, FlagBits(group.flags, import.flag_0200));
-  if (!FitsHalfword(group.depth_bias)) {
-    return std::unexpected(
-        std::format("geometry group {}: depth bias {} is past a halfword",
-                    index, group.depth_bias));
-  }
   PutU16(record, kDepthBiasAt, static_cast<std::uint16_t>(group.depth_bias));
-  if (auto put =
-          PutHalfwordWords(record, kOriginAt, group.origin, "origin", index);
-      !put) {
-    return put;
-  }
-  if (auto put =
-          PutHalfwordWords(record, kAnglesAt, group.angles, "angle", index);
-      !put) {
-    return put;
-  }
+  PutHalfwordWords(record, kOriginAt, group.origin);
+  PutHalfwordWords(record, kAnglesAt, group.angles);
   PutU32(record, kRoomGeometryBlockOffsetAt, static_cast<std::uint32_t>(block));
   if (import.view == RoomGroupViewInit::kIdentity) {
     for (std::size_t element = 0; element < kViewRotationCount;
@@ -426,21 +447,14 @@ Check PutGroupRecord(Out record, const RoomGeometryGroup& group,
              static_cast<std::uint16_t>(kViewOne));
     }
   }
-  return {};
 }
 
+// Validation has kept every corner to a halfword; the room file adds the
+// signed-byte offsets from corner 0.
 Check PutCorners(Out record, const RoomPolygon& polygon, RoomPolygonKind kind,
                  unsigned shift, const std::string& where) {
   const RoomVector& base = polygon.corners.front();
   for (std::size_t axis = 0; axis < base.size(); ++axis) {
-    for (std::size_t corner = 0; corner < CornerCount(kind); ++corner) {
-      const std::int32_t value = polygon.corners.at(corner).at(axis);
-      if (!FitsHalfword(value)) {
-        return std::unexpected(
-            std::format("{}: corner {} {} {} is past a halfword", where, corner,
-                        kAxisNames.at(axis), value));
-      }
-    }
     PutU16(record, kBaseAt + axis * mpd::kHalfBytes,
            static_cast<std::uint16_t>(base.at(axis)));
     for (std::size_t corner = 1; corner < CornerCount(kind); ++corner) {
@@ -516,12 +530,9 @@ Check PutGroup(Out section, const RoomGeometryLayout& layout,
                const RoomGeometryGroupImport& import) {
   auto block = RoomGeometryBlockOffset(layout, index);
   if (!block) return std::unexpected(block.error());
-  if (auto put = PutGroupRecord(section.subspan(RoomGeometryGroupOffset(index),
-                                                kRoomGeometryGroupBytes),
-                                group, index, *block, import);
-      !put) {
-    return put;
-  }
+  PutGroupRecord(
+      section.subspan(RoomGeometryGroupOffset(index), kRoomGeometryGroupBytes),
+      group, *block, import);
   const Out polygons = section.subspan(*block);
   PutU32(polygons, 0, static_cast<std::uint32_t>(group.triangles.size()));
   PutU32(polygons, mpd::kWordBytes,
@@ -657,10 +668,8 @@ std::expected<void, std::string> ValidateRoomGeometry(
   for (std::size_t index = 0; index < geometry.groups.size(); ++index) {
     const RoomGeometryGroup& group = geometry.groups[index];
     const auto number = static_cast<std::uint32_t>(index);
-    if (group.flags.subdivision > kSubdivisionMask) {
-      return std::unexpected(
-          std::format("geometry group {}: subdivision {} is past {}", number,
-                      group.flags.subdivision, kSubdivisionMask));
+    if (auto fields = ValidateGroupFields(group, number); !fields) {
+      return fields;
     }
     if (auto valid = ValidatePolygons(group.triangles, number,
                                       RoomPolygonKind::kTriangle);

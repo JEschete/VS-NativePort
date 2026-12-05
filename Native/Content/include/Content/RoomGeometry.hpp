@@ -223,15 +223,16 @@ DecodeRoomGeometry(const MpdFile& file);
 [[nodiscard]] std::expected<RoomGeometryDecoded, std::string>
 DecodeRoomGeometrySection(std::span<const std::byte> section);
 // Texture page and palette words the game draws (4-bit at y 0, palette rows
-// 224-226, a blend only on semi-transparent polygons), subdivision 0-3 and
-// zero unused triangle corners.
+// 224-226, a blend only on semi-transparent polygons), subdivision 0-3, zero
+// unused triangle corners, and the halfword corners, origins, angles and depth
+// biases the game draws with.
 [[nodiscard]] std::expected<void, std::string> ValidateRoomGeometry(
     const RoomGeometry& geometry);
 // Writes the geometry section. With the decoded import it rebuilds the
 // original bytes; without, identity views and no flag 0x200. Refuses what
-// the section cannot hold: more than kRoomGeometryGroupLimit groups, values
-// past a halfword, and corners whose offsets from corner 0 are not signed
-// bytes (in eighths unless the group is full_precision).
+// ValidateRoomGeometry refuses and what the section cannot hold: more than
+// kRoomGeometryGroupLimit groups and corners whose offsets from corner 0 are
+// not signed bytes (in eighths unless the group is full_precision).
 [[nodiscard]] std::expected<void, std::string> EncodeRoomGeometry(
     const RoomGeometry& geometry, const RoomGeometryImport* import,
     MpdFile& file);

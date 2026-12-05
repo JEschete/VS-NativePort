@@ -67,6 +67,7 @@ constexpr std::uint32_t kGateReservedMask = 0x3F;
 constexpr std::size_t kBoundsMaxZ = 1;
 constexpr std::size_t kBoundsMinX = 2;
 constexpr std::size_t kBoundsMinZ = 3;
+constexpr std::size_t kBoundBytes = 4;
 constexpr std::int64_t kByteMax = 0xFF;
 
 std::string RouteName(std::uint32_t from, std::uint32_t to) {
@@ -226,16 +227,16 @@ std::expected<std::uint16_t, std::string> EncodeEnd(const RoomAiRouteEnd& end,
       end.tile.z > static_cast<std::int32_t>(kCoordinateMask) ||
       end.step_kind > kTwoBitMask) {
     return std::unexpected(std::format(
-        "ai {}: tile ({}, {}) or step kind {} does not fit the MPD's 5, 5 and "
-        "2 bits",
+        "ai {}: tile ({}, {}) or step kind {} does not fit the route word's 5, "
+        "5 and 2 bits",
         where, end.tile.x, end.tile.z, end.step_kind));
   }
   const std::uint32_t modifier =
       end.platform_gate ? *end.platform_gate : end.step_length - 1;
   if (modifier > kTwoBitMask || (!end.platform_gate && end.step_length < 1)) {
     return std::unexpected(std::format(
-        "ai {}: the step length or gate selector does not fit the MPD's 2 "
-        "bits",
+        "ai {}: the step length or gate selector does not fit the route "
+        "word's 2 bits",
         where));
   }
   const auto half = static_cast<std::uint16_t>(
@@ -245,7 +246,8 @@ std::expected<std::uint16_t, std::string> EncodeEnd(const RoomAiRouteEnd& end,
       (end.step_kind << kStepKindShift) | (modifier << kModifierShift));
   if ((half & kEndpointDefined) == 0) {
     return std::unexpected(std::format(
-        "ai {}: an endpoint at x 0 with step kind 0 reads as none in the MPD",
+        "ai {}: an endpoint at x 0 with step kind 0 reads as none in the "
+        "route word",
         where));
   }
   return half;
@@ -255,7 +257,7 @@ std::expected<std::uint32_t, std::string> RouteWord(const RoomAiRoute& route) {
   const std::string where = RouteName(route.from_area, route.to_area);
   if (route.from_area >= kAreas || route.to_area >= kAreas) {
     return std::unexpected(
-        std::format("ai {}: the MPD holds areas 0 to 15", where));
+        std::format("ai {}: the AI tables hold areas 0 to 15", where));
   }
   const auto first = EncodeEnd(route.first, where);
   if (!first) return std::unexpected(first.error());
@@ -283,8 +285,9 @@ std::expected<std::uint16_t, std::string> WaypointWord(const RoomTile& tile) {
   if (tile.x < 0 || tile.z < 0 ||
       tile.x > static_cast<std::int32_t>(kCoordinateMask) ||
       tile.z > static_cast<std::int32_t>(kCoordinateMask)) {
-    return std::unexpected(std::format(
-        "tile ({}, {}) does not fit the MPD's 5 bits", tile.x, tile.z));
+    return std::unexpected(
+        std::format("tile ({}, {}) does not fit the waypoint word's 5 bits",
+                    tile.x, tile.z));
   }
   return static_cast<std::uint16_t>(
       kWaypointActive | static_cast<std::uint32_t>(tile.x) |
@@ -294,8 +297,8 @@ std::expected<std::uint16_t, std::string> WaypointWord(const RoomTile& tile) {
 Status EncodeSlots(const RoomAiWaypointSlots& slots, std::size_t at,
                    std::string_view where, Bytes& bytes) {
   if (slots.size() > kWaypointSlots) {
-    return std::unexpected(
-        std::format("ai {}: {} slots; the MPD holds 8", where, slots.size()));
+    return std::unexpected(std::format("ai {}: {} slots; the AI tables hold 8",
+                                       where, slots.size()));
   }
   for (std::size_t slot = 0; slot < slots.size(); ++slot) {
     if (!slots[slot]) continue;
@@ -311,8 +314,8 @@ Status EncodeSlots(const RoomAiWaypointSlots& slots, std::size_t at,
 
 Status EncodeWaypoints(const RoomAiNavigation& ai, Bytes& bytes) {
   if (ai.patrol_routes.size() > kPatrolRows) {
-    return std::unexpected(std::format("ai: {} patrol routes; the MPD holds 4",
-                                       ai.patrol_routes.size()));
+    return std::unexpected(std::format(
+        "ai: {} patrol routes; the AI tables hold 4", ai.patrol_routes.size()));
   }
   for (std::size_t row = 0; row < ai.patrol_routes.size(); ++row) {
     if (auto slots =
@@ -333,8 +336,8 @@ std::expected<std::uint16_t, std::string> GateHalf(const RoomTile& tile,
       tile.x > static_cast<std::int32_t>(kCoordinateMask) ||
       tile.z > static_cast<std::int32_t>(kCoordinateMask)) {
     return std::unexpected(
-        std::format("ai {}: tile ({}, {}) does not fit the MPD's 5 bits", where,
-                    tile.x, tile.z));
+        std::format("ai {}: tile ({}, {}) does not fit the gate word's 5 bits",
+                    where, tile.x, tile.z));
   }
   return static_cast<std::uint16_t>(
       static_cast<std::uint32_t>(tile.x) |
@@ -348,7 +351,8 @@ Status EncodeLinks(const RoomAiNavigation& ai,
         std::format("platform link {}.{}", link.platform, link.link);
     if (link.link >= kLinksPerPlatform || link.platform >= kLinkedPlatforms) {
       return std::unexpected(std::format(
-          "ai {}: the MPD holds links 0 and 1 of platforms 0 to 3", where));
+          "ai {}: the AI tables hold links 0 and 1 of platforms 0 to 3",
+          where));
     }
     const std::size_t end =
         ((link.platform * kLinksPerPlatform) + link.link) * 2;
@@ -372,24 +376,41 @@ Status EncodeLinks(const RoomAiNavigation& ai,
   return {};
 }
 
+std::array<std::int32_t, kBoundBytes> BoundBytes(const RoomAiNavigation& ai) {
+  return {ai.bounds.max.x, ai.bounds.max.z, ai.bounds.min.x, ai.bounds.min.z};
+}
+
+// The runtime settings hold the delay, the engagement limit and the bounds in
+// bytes (Battle/Ai/RoomAiMap.cpp SettingsRefusal).
+Status CheckSettings(const RoomAiNavigation& ai) {
+  if (ai.default_action_delay > kByteMax || ai.engagement_limit > kByteMax) {
+    return std::unexpected(
+        std::format("ai: action delay {} or engagement limit {} is past 255",
+                    ai.default_action_delay, ai.engagement_limit));
+  }
+  for (const std::int32_t bound : BoundBytes(ai)) {
+    if (auto fits = Fits(bound, 0, kByteMax, "ai: a bound"); !fits) {
+      return fits;
+    }
+  }
+  return {};
+}
+
 Status EncodeSettings(const RoomAiNavigation& ai, Bytes& bytes) {
-  if (ai.default_action_delay > kDelayMask ||
-      ai.engagement_limit > kEngagementMask) {
-    return std::unexpected(std::format(
-        "ai: action delay {} or engagement limit {} does not fit the MPD's 8 "
-        "and 3 bits",
-        ai.default_action_delay, ai.engagement_limit));
+  if (auto settings = CheckSettings(ai); !settings) {
+    return settings;
+  }
+  if (ai.engagement_limit > kEngagementMask) {
+    return std::unexpected(
+        std::format("ai: engagement limit {} does not fit the MPD's 3 bits",
+                    ai.engagement_limit));
   }
   mpd::PutU32(bytes, kSettingsAt,
               (ai.allows_non_spell_actions ? 1U << kNonSpellBit : 0U) |
                   (ai.default_action_delay << kDelayShift) |
                   (ai.engagement_limit << kEngagementShift));
-  const std::array<std::int32_t, 4> bounds{ai.bounds.max.x, ai.bounds.max.z,
-                                           ai.bounds.min.x, ai.bounds.min.z};
+  const std::array<std::int32_t, kBoundBytes> bounds = BoundBytes(ai);
   for (std::size_t index = 0; index < bounds.size(); ++index) {
-    if (auto fits = Fits(bounds[index], 0, kByteMax, "ai: a bound"); !fits) {
-      return fits;
-    }
     mpd::PutU8(bytes, kBoundsAt + index,
                static_cast<std::uint8_t>(bounds[index]));
   }
@@ -397,6 +418,17 @@ Status EncodeSettings(const RoomAiNavigation& ai, Bytes& bytes) {
 }
 
 }  // namespace
+
+Status CheckAiDomains(const RoomNavigation& navigation) {
+  if (!navigation.ai) return {};
+  const RoomAiNavigation& ai = *navigation.ai;
+  Bytes scratch(kHeaderBytes);
+  for (auto status : {EncodeRoutes(ai, scratch), EncodeWaypoints(ai, scratch),
+                      EncodeLinks(ai, nullptr, scratch), CheckSettings(ai)}) {
+    if (!status) return status;
+  }
+  return {};
+}
 
 Status DecodeAi(Section section, RoomNavigation& navigation,
                 RoomNavigationImport& import) {

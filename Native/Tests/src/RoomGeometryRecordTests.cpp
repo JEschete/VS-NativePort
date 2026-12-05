@@ -359,6 +359,16 @@ TEST_CASE("Room geometry refuses words the game does not draw",
        "colour must be zero"},
       {[](auto& g) { g.groups[0].flags.subdivision = 4; },
        "geometry group 0: subdivision 4 is past 3"},
+      {[](auto& g) { g.groups[1].quads[0].corners[0][0] = -32769; },
+       "geometry group 1 quad 0: corner 0 x -32769 is past a halfword"},
+      {[](auto& g) { g.groups[2].origin[0] = 40000; },
+       "geometry group 2: origin x 40000 is past a halfword (-32768 to "
+       "32767)"},
+      {[](auto& g) { g.groups[2].angles[2] = -32769; },
+       "geometry group 2: angle z -32769 is past a halfword (-32768 to "
+       "32767)"},
+      {[](auto& g) { g.groups[2].depth_bias = 32768; },
+       "geometry group 2: depth bias 32768 is past a halfword"},
   };
   for (const Edit& edit : edits) {
     CAPTURE(edit.error);
@@ -390,16 +400,6 @@ TEST_CASE("The room geometry encoder refuses what the room file cannot hold",
       {[](auto& g) { g.groups[1].triangles[0].corners[1][0] = 1128; },
        "geometry group 1 triangle 0: corner 1 is 128 from corner 0 on x; the "
        "room file holds -128 to 127"},
-      {[](auto& g) { g.groups[1].quads[0].corners[0][0] = -32769; },
-       "geometry group 1 quad 0: corner 0 x -32769 is past a halfword"},
-      {[](auto& g) { g.groups[2].origin[0] = 40000; },
-       "geometry group 2: origin x 40000 is past a halfword (-32768 to "
-       "32767)"},
-      {[](auto& g) { g.groups[2].angles[2] = -32769; },
-       "geometry group 2: angle z -32769 is past a halfword (-32768 to "
-       "32767)"},
-      {[](auto& g) { g.groups[2].depth_bias = 32768; },
-       "geometry group 2: depth bias 32768 is past a halfword"},
       {[](auto& g) { g.groups.resize(content::kRoomGeometryGroupLimit + 1); },
        "geometry has 4097 groups; the room file holds at most 4096"},
   };
@@ -526,14 +526,13 @@ TEST_CASE("The room geometry glTF model holds geometry the room file cannot",
   const content::RoomReferences references = References(textures);
   content::RoomGeometry wide;
   wide.groups.resize(content::kRoomGeometryGroupLimit + 1);
-  wide.groups[0].origin = {100000, -100000, 0};
   content::RoomGeometryGroup far = SecondGroup();
   far.quads.clear();
-  // 2^24 is the largest whole number a float corner holds exactly.
-  constexpr std::int32_t kFar = 1 << 24;
-  far.triangles[0].corners = {content::RoomVector{kFar, -kFar, 100000},
-                              {kFar - 1, -kFar + 1, 100001},
-                              {kFar, -kFar, -100000}};
+  // Corners a room's whole halfword range apart, past the room file's
+  // signed-byte offsets from corner 0.
+  far.triangles[0].corners = {content::RoomVector{-32768, 32767, 0},
+                              {32767, -32768, 300},
+                              {-32768, -32768, -300}};
   wide.groups[1] = far;
   CHECK(content::ValidateRoomGeometry(wide));
   const auto files =
@@ -544,12 +543,8 @@ TEST_CASE("The room geometry glTF model holds geometry the room file cannot",
         "geometry has 4097 groups; the room file holds at most 4096");
   wide.groups.resize(2);
   CHECK(ErrorOf(content::EncodeRoomGeometry(wide, nullptr, file)) ==
-        "geometry group 0: origin x 100000 is past a halfword (-32768 to "
-        "32767)");
-  wide.groups[1].triangles[0].corners[2][0] = kFar + 1;
-  CHECK(ErrorOf(content::RoomGeometryFiles(wide, references, Spec(textures))) ==
-        "geometry.gltf: geometry group 1 triangle 0: corner 2 x 16777217 is "
-        "past 16777216, the largest whole number a glTF float holds exactly");
+        "geometry group 1 triangle 0: corner 1 is 65535 from corner 0 on x; "
+        "the room file holds -128 to 127");
 }
 
 using JsonDocument = content::JsonDocument;

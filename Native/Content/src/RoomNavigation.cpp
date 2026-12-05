@@ -237,6 +237,16 @@ Status ValidatePlatforms(const RoomNavigation& navigation,
 
 using Encoded = std::expected<nav::Bytes, std::string>;
 
+Status CheckDomains(const RoomNavigation& navigation) {
+  for (auto status :
+       {nav::CheckGridDomains(navigation), nav::CheckAiDomains(navigation),
+        nav::CheckTriggerDomains(navigation),
+        nav::CheckPlatformDomains(navigation)}) {
+    if (!status) return status;
+  }
+  return {};
+}
+
 Status Put(MpdFile& file, MpdRoomSection section, Encoded bytes) {
   if (!bytes) return std::unexpected(bytes.error());
   (*file.room)[static_cast<std::size_t>(section)] = std::move(*bytes);
@@ -358,13 +368,20 @@ std::expected<void, std::string> ValidateRoomNavigation(
   if (auto views = ValidateViews(navigation, geometry_groups); !views) {
     return views;
   }
-  return ValidatePlatforms(navigation, geometry_groups);
+  if (auto platforms = ValidatePlatforms(navigation, geometry_groups);
+      !platforms) {
+    return platforms;
+  }
+  return CheckDomains(navigation);
 }
 
 std::expected<void, std::string> EncodeRoomNavigation(
     const RoomNavigation& navigation, const RoomNavigationImport* import,
     MpdFile& file) {
   if (!file.room && navigation == RoomNavigation{}) return {};
+  if (auto domains = CheckDomains(navigation); !domains) {
+    return domains;
+  }
   MpdFile encoded = file;
   if (!encoded.room) encoded.room.emplace();
   const std::array<std::pair<MpdRoomSection, Encoded>, kSections> sections{

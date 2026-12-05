@@ -418,34 +418,54 @@ TEST_CASE("The navigation import form writes and reads provenance",
 
 TEST_CASE("Navigation content past the MPD's limits stays authorable",
           "[content-tables][mpd][room-nav]") {
-  RoomNavigation wide = SampleNavigation();
+  RoomNavigation navigation = SampleNavigation();
+  Engaged(navigation.ai).engagement_limit = 8;
+  REQUIRE(ValidateError(navigation).empty());
+  const content::JsonDocument json =
+      Required(content::RoomNavigationJson(navigation, SampleReferences()));
+  CHECK(Required(Read(Reparsed(json), navigation)) == navigation);
+  CHECK(EncodeError(navigation) ==
+        "ai: engagement limit 8 does not fit the MPD's 3 bits");
+  navigation = SampleNavigation();
+  navigation.view_occlusion[0].hide_groups = {200};
+  constexpr std::size_t kManyGroups = 201;
+  CHECK(ErrorOf(content::ValidateRoomNavigation(navigation, kManyGroups))
+            .empty());
+  CHECK(EncodeError(navigation) ==
+        "view_occlusion record 0: group 200 is outside 0 to 127");
+}
+
+TEST_CASE("Navigation validation refuses what the runtime does not hold",
+          "[content-tables][mpd][room-nav]") {
+  RoomNavigation navigation = SampleNavigation();
   constexpr std::uint32_t kWide = 40;
-  content::RoomCollision& collision = Engaged(wide.collision);
+  content::RoomCollision& collision = Engaged(navigation.collision);
   collision.columns = kWide;
   collision.rows = kWide;
   const std::size_t tiles = std::size_t{kWide} * kWide;
   collision.floor.assign(tiles * kSamplesPerTile, 0x10);
   collision.ceiling.assign(tiles * kSamplesPerTile, 0x9F);
-  wide.tiles.assign(tiles, RoomTileCell{.ai_area = 3});
-  content::RoomAiNavigation& ai = Engaged(wide.ai);
-  ai.blocked_directions.assign(tiles, 0x01);
-  ai.routes[0].from_area = 20;
-  wide.platforms.assign(5, SamplePlatform());
-  wide.platforms[0].waypoints.push_back(
-      {.x = 0, .y = 0, .z = 0, .wait_ticks = 1});
-  wide.platforms[0].travel_ticks = {1, 2, 3, 4};
-  REQUIRE(ValidateError(wide).empty());
-  const content::JsonDocument json =
-      Required(content::RoomNavigationJson(wide, SampleReferences()));
-  CHECK(Required(Read(Reparsed(json), wide)) == wide);
-  CHECK(EncodeError(wide) ==
-        "collision: the grid is 40x40; the MPD holds 1 to 32 tiles a side");
-  wide.collision = SampleCollision();
-  wide.tiles = SampleTiles();
-  ai.blocked_directions = SampleAi().blocked_directions;
-  CHECK(EncodeError(wide) == "ai route 20->1: the MPD holds areas 0 to 15");
-  wide.ai = SampleAi();
-  CHECK(EncodeError(wide) == "platforms: 5 platforms; the MPD holds 4");
+  navigation.tiles.assign(tiles, RoomTileCell{.ai_area = 3});
+  Engaged(navigation.ai).blocked_directions.assign(tiles, 0x01);
+  const std::string grid =
+      "collision: the grid is 40x40; the runtime holds 1 to 32 tiles a side";
+  CHECK(ValidateError(navigation) == grid);
+  CHECK(EncodeError(navigation) == grid);
+  navigation = SampleNavigation();
+  Engaged(navigation.ai).routes[0].from_area = 20;
+  CHECK(ValidateError(navigation) ==
+        "ai route 20->1: the AI tables hold areas 0 to 15");
+  navigation = SampleNavigation();
+  navigation.platforms.assign(5, SamplePlatform());
+  CHECK(ValidateError(navigation) ==
+        "platforms: 5 platforms; the runtime holds 4");
+  const content::JsonDocument json = Required(
+      content::RoomNavigationJson(SampleNavigation(), SampleReferences()));
+  content::JsonDocument wide = Reparsed(json);
+  const content::JsonDocument platform = wide["platforms"][0];
+  for (int copy = 0; copy < 4; ++copy) wide["platforms"].push_back(platform);
+  CHECK_THAT(ErrorOf(Read(wide, SampleNavigation())),
+             ContainsSubstring("platforms: 5 platforms; the runtime holds 4"));
 }
 
 TEST_CASE("The navigation encoder refuses what the MPD cannot hold",
@@ -454,21 +474,21 @@ TEST_CASE("The navigation encoder refuses what the MPD cannot hold",
   navigation.platforms[0].waypoints.resize(5);
   navigation.platforms[0].travel_ticks.resize(8);
   CHECK(EncodeError(navigation) ==
-        "platforms record 0: 5 waypoints and 8 travel ticks; the MPD holds 2 "
-        "to 4 waypoints and twice as many segments as waypoint gaps");
+        "platforms record 0: 5 waypoints and 8 travel ticks; the runtime holds "
+        "2 to 4 waypoints and twice as many segments as waypoint gaps");
   navigation = SampleNavigation();
   Engaged(navigation.ai).routes[0].first.tile = {.x = 0, .z = 1};
   Engaged(navigation.ai).routes[0].first.step_kind = 0;
   CHECK(EncodeError(navigation) ==
         "ai route 0->1: an endpoint at x 0 with step kind 0 reads as none in "
-        "the MPD");
+        "the route word");
   navigation = SampleNavigation();
   Engaged(navigation.ai).patrol_routes.resize(5);
-  CHECK(EncodeError(navigation) == "ai: 5 patrol routes; the MPD holds 4");
+  CHECK(EncodeError(navigation) == "ai: 5 patrol routes; the AI tables hold 4");
   navigation = SampleNavigation();
   navigation.view_occlusion[0].hide_groups = {200};
   CHECK(EncodeError(navigation) ==
-        "view_occlusion record 0: group 200 does not fit the MPD's 0 to 127");
+        "view_occlusion record 0: group 200 is outside 0 to 127");
   navigation = SampleNavigation();
   navigation.platforms[0].deck_cell.door = true;
   CHECK(EncodeError(navigation) ==

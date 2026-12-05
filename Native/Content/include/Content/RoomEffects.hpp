@@ -421,14 +421,15 @@ struct RoomEffectsDecoded {
 
 // Checks the references: polygons, groups and corner counts against `layout`
 // (skipped without one), slots, scripts and jump targets within the room,
-// cells with columns, images with exactly one of cells and band step.
+// cells with columns, images with exactly one of cells and band step; and the
+// runtime's domains: 64 texture effects, 36 scripts and sounds 0 to 0xFFFF.
 [[nodiscard]] std::expected<void, std::string> ValidateRoomEffects(
     const RoomEffects& effects, const RoomGeometryLayout* layout);
 
 // Writes the three sections of `file`. With the decoded import it rebuilds
 // the original bytes; without one it writes the canonical encoding. Refuses
-// what the MPD sections cannot hold (64 texture effect slots, 36 script slots,
-// 255 objects, group ids past 127, durations of 0x8000 ticks and more, ...).
+// what ValidateRoomEffects refuses and what the MPD sections cannot hold (255
+// objects, group ids past 127, durations of 0x8000 ticks and more, ...).
 [[nodiscard]] std::expected<void, std::string> EncodeRoomEffects(
     const RoomEffects& effects, const RoomEffectsImport* import,
     const RoomGeometryLayout& layout, MpdFile& file);

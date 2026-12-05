@@ -173,22 +173,27 @@ std::expected<RoomMovingPlatform, std::string> DecodePlatform(
   return platform;
 }
 
-Status CheckEncodable(const RoomMovingPlatform& platform,
-                      std::string_view where) {
+// The platform record the game builds: 2 to 4 waypoints with their forward and
+// backward segments, a byte group and a 2-bit dock waypoint
+// (Field/LoadedRoom.cpp InitialMovingPlatform).
+Status CheckPlatform(const RoomMovingPlatform& platform,
+                     std::string_view where) {
   const std::size_t points = platform.waypoints.size();
   if (points < 2 || points > kWaypointSlotLimit ||
       platform.travel_ticks.size() != 2 * (points - 1)) {
     return std::unexpected(std::format(
-        "{}: {} waypoints and {} travel ticks; the MPD holds 2 to 4 waypoints "
-        "and twice as many segments as waypoint gaps",
+        "{}: {} waypoints and {} travel ticks; the runtime holds 2 to 4 "
+        "waypoints and twice as many segments as waypoint gaps",
         where, points, platform.travel_ticks.size()));
   }
   if ((platform.group && *platform.group >= kNoGroup) ||
       platform.dock_waypoint > kTwoBits) {
     return std::unexpected(std::format(
-        "{}: the group or dock waypoint does not fit the MPD's 8 and 2 bits",
-        where));
+        "{}: group {} or dock waypoint {} is outside 0 to 254 and 0 to 3",
+        where, platform.group.value_or(0), platform.dock_waypoint));
   }
+  const auto deck = EncodeCell(platform.deck_cell, where);
+  if (!deck) return std::unexpected(deck.error());
   return {};
 }
 
@@ -219,8 +224,8 @@ std::expected<Bytes, std::string> EncodePlatform(
     const RoomMovingPlatform& platform, std::size_t index,
     const RoomNavigationImport* import) {
   const std::string where = std::format("platforms record {}", index);
-  if (auto encodable = CheckEncodable(platform, where); !encodable) {
-    return std::unexpected(encodable.error());
+  if (auto checked = CheckPlatform(platform, where); !checked) {
+    return std::unexpected(checked.error());
   }
   if (platform.deck_cell.door) {
     return std::unexpected(std::format(
@@ -267,6 +272,22 @@ std::expected<Bytes, std::string> EncodePlatform(
 
 }  // namespace
 
+Status CheckPlatformDomains(const RoomNavigation& navigation) {
+  if (navigation.platforms.size() > kPlatformLimit) {
+    return std::unexpected(
+        std::format("platforms: {} platforms; the runtime holds 4",
+                    navigation.platforms.size()));
+  }
+  for (std::size_t index = 0; index < navigation.platforms.size(); ++index) {
+    if (auto checked = CheckPlatform(navigation.platforms[index],
+                                     std::format("platforms record {}", index));
+        !checked) {
+      return checked;
+    }
+  }
+  return {};
+}
+
 Status DecodePlatforms(Section section, RoomNavigation& navigation,
                        RoomNavigationImport& import) {
   if (section.size() % kPlatformBytes != 0 ||
@@ -287,10 +308,8 @@ Status DecodePlatforms(Section section, RoomNavigation& navigation,
 
 std::expected<Bytes, std::string> EncodePlatforms(
     const RoomNavigation& navigation, const RoomNavigationImport* import) {
-  if (navigation.platforms.size() > kPlatformLimit) {
-    return std::unexpected(
-        std::format("platforms: {} platforms; the MPD holds 4",
-                    navigation.platforms.size()));
+  if (auto checked = CheckPlatformDomains(navigation); !checked) {
+    return std::unexpected(checked.error());
   }
   Bytes bytes;
   for (std::size_t index = 0; index < navigation.platforms.size(); ++index) {

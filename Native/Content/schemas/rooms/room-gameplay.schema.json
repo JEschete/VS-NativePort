@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://vs-nativeport/schemas/rooms/room-gameplay.schema.json",
   "title": "Room gameplay records",
-  "description": "The \"gameplay\" member of a vs.room document (Content/RoomGameplay.hpp): doors, environment, minimap scene, tiled background, containers, sound data, cleared-room triggers, entry and door event scripts, placements and loot of one MPD room. References name catalog ids when the catalog has the legacy value, otherwise the legacy number. Legacy encoder limits (bit widths, 16 triggers, 3 gems, 2 armor and 3 item slots) are not authoring limits: such records validate and round-trip as JSON and only the legacy encoder refuses them.",
+  "description": "The \"gameplay\" member of a vs.room document (Content/RoomGameplay.hpp): doors, environment, minimap scene, tiled background, containers, sound data, cleared-room triggers, entry and door event scripts, placements and loot of one MPD room. References name catalog ids when the catalog has the legacy value, otherwise the legacy number. The native reader refuses what the game's runtime records do not hold (their field widths, 3 gems, 2 armor and 3 item slots, event scripts past 0x1800 bytes). The MPD's table limits (16 triggers, 16 door scripts and their halfword offsets) are not authoring limits: such records validate and round-trip as JSON and only the legacy encoder refuses them.",
   "type": "object",
   "additionalProperties": false,
   "required": ["doors", "environment", "minimap", "tiled_background", "containers", "sound_effects", "triggers", "entry_script", "door_scripts", "placements", "loot"],

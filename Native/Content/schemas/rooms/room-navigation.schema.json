@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://vs-nativeport/schemas/rooms/room-navigation.schema.json",
   "title": "Room navigation",
-  "description": "The navigation member of a vs.room document (Content/RoomNavigation.hpp, #198): collision, tile cells, camera bounds, AI navigation, floor, lock and view triggers and moving platforms. The records hold no MPD limits; the legacy encoder refuses what the MPD sections cannot hold. The native reader also checks the tiles against the collision grid, links between locks, group indexes against the room geometry and item ids against the room references.",
+  "description": "The navigation member of a vs.room document (Content/RoomNavigation.hpp, #198): collision, tile cells, camera bounds, AI navigation, floor, lock and view triggers and moving platforms. The native reader refuses what the game's runtime does not hold: a grid past 1 to 32 tiles a side, tile cells and AI route, waypoint and gate words past their bits, AI areas past 15, more than 4 patrol routes or 8 waypoint slots, AI settings past a byte, trigger and lock fields past their runtime records, more than 4 platforms and a platform without 2 to 4 waypoints. The MPD's own limits (view-trigger bit fields, hidden group ids past 127, an engagement limit past 7) are not authoring limits; only the legacy encoder refuses them. The native reader also checks the tiles against the collision grid, links between locks, group indexes against the room geometry and item ids against the room references.",
   "type": "object",
   "additionalProperties": false,
   "required": [

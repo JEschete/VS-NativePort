@@ -387,17 +387,30 @@ TEST_CASE("Gameplay records past the MPD fields validate but do not encode",
           "[content-tables][mpd][room-play]") {
   const content::RoomReferences references = SampleReferences();
   content::RoomGameplay records = SampleGameplay();
-  records.doors.at(0).tile_x = 40;
   records.triggers.resize(17, records.triggers.at(1));
   REQUIRE(content::ValidateRoomGameplay(records).has_value());
   const auto json = Required(content::RoomGameplayJson(records, references));
   CHECK(Required(content::RoomGameplayOf(Reparsed(json), references,
                                          "gameplay")) == records);
   CHECK(EncodeError(records) ==
-        "doors record 0: tile x 40 does not fit the MPD field (0 to 31)");
-  records.doors.at(0).tile_x = 3;
-  CHECK(EncodeError(records) ==
         "triggers: 17 records do not fit the 16-entry table");
+}
+
+TEST_CASE("Gameplay validation refuses what the runtime does not hold",
+          "[content-tables][mpd][room-play]") {
+  content::RoomGameplay records = SampleGameplay();
+  records.doors.at(0).tile_x = 40;
+  constexpr std::string_view kDoor =
+      "doors record 0: tile x 40 is outside 0 to 31";
+  CHECK(ErrorOf(content::ValidateRoomGameplay(records)) == kDoor);
+  CHECK(EncodeError(records) == kDoor);
+  const content::RoomReferences references = SampleReferences();
+  content::JsonDocument json =
+      Required(content::RoomGameplayJson(SampleGameplay(), references));
+  json["doors"][0]["tile"]["x"] = 40;
+  const auto read = content::RoomGameplayOf(json, references, "gameplay");
+  REQUIRE_FALSE(read.has_value());
+  CHECK_THAT(read.error(), ContainsSubstring(std::string(kDoor)));
 }
 
 TEST_CASE("Gameplay decoding and import refusals name the section",

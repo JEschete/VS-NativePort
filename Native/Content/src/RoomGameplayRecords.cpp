@@ -1,3 +1,4 @@
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <expected>
@@ -5,6 +6,7 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "Content/MpdFields.hpp"
@@ -75,6 +77,7 @@ constexpr std::int32_t kNoFall = -1;
 
 // TreasureChest.
 constexpr std::size_t kContainerBytes = 0x234;
+constexpr std::size_t kContainerLidAt = 0x06;
 constexpr std::size_t kContainerOpenAt = 0x08;
 constexpr std::size_t kContainerLockAt = 0x0C;
 constexpr std::size_t kContainerItemAt = 0x0E;
@@ -82,6 +85,7 @@ constexpr std::size_t kContainerFlagAt = 0x10;
 constexpr std::size_t kContainerFacingAt = 0x12;
 constexpr std::size_t kContainerLootAt = 0x14;
 constexpr std::uint8_t kLastLockLevel = 3;
+constexpr std::size_t kContainerFields = 8;
 
 // The tiled background section: the FAR layout's disc file entry.
 constexpr std::size_t kTiledBackgroundBytes = 0x8C;
@@ -379,37 +383,68 @@ std::expected<RoomContainer, std::string> ContainerAt(ByteSpan record,
       .facing = S16(record, kContainerFacingAt)};
 }
 
-std::expected<void, std::string> PutContainer(const RoomContainer& container,
-                                              std::size_t index,
-                                              std::span<std::byte> record) {
-  const std::string where = std::format("containers record {}", index);
-  const struct {
-    std::string_view name;
-    std::int64_t value;
-    std::int64_t min;
-    std::size_t at;
-  } fields[] = {
+struct ContainerField {
+  std::string_view name;
+  std::int64_t value;
+  std::int64_t min;
+  std::size_t at;
+};
+
+std::array<ContainerField, kContainerFields> ContainerFields(
+    const RoomContainer& container) {
+  return {{
       {"tile x", container.tile_x, kSignedHalfMin, 0},
       {"tile z", container.tile_z, kSignedHalfMin, mpd::kHalfBytes},
       {"layer", container.layer, kSignedHalfMin, 2 * mpd::kHalfBytes},
-      {"lid rotation", container.lid_rotation, 0, 3 * mpd::kHalfBytes},
+      {"lid rotation", container.lid_rotation, 0, kContainerLidAt},
       {"lock", static_cast<std::int64_t>(container.lock), 0, kContainerLockAt},
       {"required item", container.required_item, 0, kContainerItemAt},
       {"opened flag", container.opened_flag, 0, kContainerFlagAt},
       {"facing", container.facing, kSignedHalfMin, kContainerFacingAt},
-  };
-  for (const auto& field : fields) {
+  }};
+}
+
+// The chest's fields are signed halfwords (Items::TreasureChest).
+std::expected<void, std::string> CheckContainer(const RoomContainer& container,
+                                                std::size_t index) {
+  const std::string where = std::format("containers record {}", index);
+  for (const ContainerField& field : ContainerFields(container)) {
     if (auto fits = CheckFits(where, field.name, field.value, field.min,
                               kSignedHalfMax);
         !fits) {
       return fits;
     }
-    PutU16(record, field.at, static_cast<std::uint16_t>(field.value));
   }
   return {};
 }
 
+void PutContainer(const RoomContainer& container, std::span<std::byte> record) {
+  for (const ContainerField& field : ContainerFields(container)) {
+    PutU16(record, field.at, static_cast<std::uint16_t>(field.value));
+  }
+}
+
 }  // namespace
+
+std::expected<void, std::string> CheckRecordDomains(
+    const RoomGameplay& records) {
+  for (std::size_t index = 0; index < records.doors.size(); ++index) {
+    if (auto fits = CheckDoor(records.doors[index], DoorWhere(index)); !fits) {
+      return fits;
+    }
+  }
+  if (records.environment) {
+    if (auto fits = CheckEnvironment(*records.environment); !fits) {
+      return fits;
+    }
+  }
+  for (std::size_t index = 0; index < records.containers.size(); ++index) {
+    if (auto fits = CheckContainer(records.containers[index], index); !fits) {
+      return fits;
+    }
+  }
+  return {};
+}
 
 std::expected<std::vector<RoomDoor>, std::string> DecodeDoors(
     ByteSpan section) {
@@ -480,12 +515,12 @@ std::expected<Bytes, std::string> EncodeContainers(
     std::span<const RoomContainer> containers) {
   Bytes section(containers.size() * kContainerBytes);
   for (std::size_t index = 0; index < containers.size(); ++index) {
-    if (auto put = PutContainer(containers[index], index,
-                                std::span(section).subspan(
-                                    index * kContainerBytes, kContainerBytes));
-        !put) {
-      return std::unexpected(put.error());
+    if (auto fits = CheckContainer(containers[index], index); !fits) {
+      return std::unexpected(fits.error());
     }
+    PutContainer(
+        containers[index],
+        std::span(section).subspan(index * kContainerBytes, kContainerBytes));
   }
   return section;
 }

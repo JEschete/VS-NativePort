@@ -248,7 +248,7 @@ std::expected<void, std::string> CheckSceneRoom(const RoomMinimapRoom& room,
     }
     if (door.links_to && *door.links_to == kNoLink) {
       return std::unexpected(std::format(
-          "{}: door link 255 is the MPD spelling of no link", where));
+          "{}: door link 255 is the minimap's value for no link", where));
     }
   }
   return {};
@@ -295,7 +295,39 @@ std::expected<RoomSoundEffect, std::string> SoundEffectAt(ByteSpan blob,
                          .programs = {programs.begin(), programs.end()}};
 }
 
+// The sound engine reads the bank's 15 selector bits and up to four offset
+// words (Audio::SoundEffectBank).
+std::expected<void, std::string> CheckSoundEffect(const RoomSoundEffect& effect,
+                                                  std::size_t index) {
+  const std::string where = std::format("sound_data effect {}", index + 1);
+  if (auto fits =
+          CheckFits(where, "sample bank", effect.sample_bank, 0, kBankMask);
+      !fits) {
+    return fits;
+  }
+  return CheckFits(where, "entry count", effect.entries, 0, kMaxSoundEntries);
+}
+
 }  // namespace
+
+std::expected<void, std::string> CheckMinimapDomains(
+    const RoomGameplay& records) {
+  for (std::size_t index = 0; index < records.minimap.size(); ++index) {
+    if (auto fits =
+            CheckSceneRoom(records.minimap[index],
+                           std::format("minimap_scene record {}", index));
+        !fits) {
+      return fits;
+    }
+  }
+  for (std::size_t index = 0; index < records.sound_effects.size(); ++index) {
+    if (auto fits = CheckSoundEffect(records.sound_effects[index], index);
+        !fits) {
+      return fits;
+    }
+  }
+  return {};
+}
 
 std::expected<std::vector<RoomMinimapRoom>, std::string> DecodeMinimap(
     ByteSpan section) {
@@ -399,15 +431,7 @@ std::expected<Bytes, std::string> EncodeSoundEffects(
   }
   for (std::size_t index = 0; index < effects.size(); ++index) {
     const RoomSoundEffect& effect = effects[index];
-    const std::string where = std::format("sound_data effect {}", index + 1);
-    if (auto fits =
-            CheckFits(where, "sample bank", effect.sample_bank, 0, kBankMask);
-        !fits) {
-      return std::unexpected(fits.error());
-    }
-    if (auto fits = CheckFits(where, "entry count", effect.entries, 0,
-                              kMaxSoundEntries);
-        !fits) {
+    if (auto fits = CheckSoundEffect(effect, index); !fits) {
       return std::unexpected(fits.error());
     }
     section.insert(section.end(), kAkaoMagic.begin(), kAkaoMagic.end());

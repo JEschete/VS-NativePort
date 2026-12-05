@@ -399,6 +399,13 @@ class RoomEffectsSchemaTests(SchemaChecks, unittest.TestCase):
             "an empty jump target": set_command(7, to=""),
             "an unknown motion": set_command(1, motion="float"),
             "an unknown sound mode": set_command(2, mode="loud"),
+            "a sound past a halfword": set_command(2, sound=65536),
+            "65 texture effects": lambda d: d["texture_effects"].extend(
+                [d["texture_effects"][0]] * (65 - len(d["texture_effects"]))
+            ),
+            "37 scripts": lambda d: d["effect_scripts"].extend(
+                [d["effect_scripts"][0]] * (37 - len(d["effect_scripts"]))
+            ),
             "a start-effect of both kinds": set_command(4, script=0),
             "a negative object": lambda d: d["effect_scripts"][0][
                 "objects"

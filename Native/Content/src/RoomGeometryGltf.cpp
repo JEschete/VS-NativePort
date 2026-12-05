@@ -53,8 +53,6 @@ constexpr std::uint32_t kTexelsPerColumn = 4;
 constexpr std::uint32_t kPageTexels = 256;
 constexpr std::uint32_t kMaxPageColumn = 15;
 constexpr std::uint64_t kSubdivisionMax = 3;
-// A float holds every whole number up to 2^24 exactly.
-constexpr std::int64_t kMaxExactFloat = std::int64_t{1} << 24;
 constexpr std::uint64_t kMaxElements = std::uint64_t{1} << 24;
 // The rotation a group's angles give, 4096 units to a turn.
 constexpr double kAngleUnits = 4096.0;
@@ -68,7 +66,6 @@ constexpr std::array<std::string_view, 5> kBlendNames{
     "average", "add", "subtract", "add_quarter", "opaque",
 };
 constexpr std::size_t kOpaqueBlend = 4;
-constexpr std::array<char, 3> kAxisNames{'x', 'y', 'z'};
 
 std::string_view KindName(RoomPolygonKind kind) {
   return kind == RoomPolygonKind::kQuad ? "quad" : "triangle";
@@ -214,18 +211,12 @@ struct PrimitiveData {
   std::uint32_t vertices = 0;
 };
 
-Check AddCorner(const RoomPolygon& polygon, std::size_t corner,
-                const UvFrame& frame, PrimitiveData& out) {
+// ValidateRoomGeometry keeps corners to halfwords, which floats hold exactly.
+void AddCorner(const RoomPolygon& polygon, std::size_t corner,
+               const UvFrame& frame, PrimitiveData& out) {
   const RoomVector& position = polygon.corners.at(corner);
   for (std::size_t axis = 0; axis < kAxes; ++axis) {
-    const std::int32_t value = position.at(axis);
-    if (std::abs(std::int64_t{value}) > kMaxExactFloat) {
-      return std::unexpected(std::format(
-          "corner {} {} {} is past {}, the largest whole number a glTF float "
-          "holds exactly",
-          corner, kAxisNames.at(axis), value, kMaxExactFloat));
-    }
-    const auto element = static_cast<float>(value);
+    const auto element = static_cast<float>(position.at(axis));
     out.low.at(axis) =
         out.vertices == 0 ? element : std::min(out.low.at(axis), element);
     out.high.at(axis) =
@@ -242,17 +233,13 @@ Check AddCorner(const RoomPolygon& polygon, std::size_t corner,
     out.colors.push_back(std::byte{channel});
   }
   ++out.vertices;
-  return {};
 }
 
-Check AddPolygon(const RoomPolygon& polygon, RoomPolygonKind kind,
-                 std::size_t index, const UvFrame& frame, PrimitiveData& out) {
+void AddPolygon(const RoomPolygon& polygon, RoomPolygonKind kind,
+                std::size_t index, const UvFrame& frame, PrimitiveData& out) {
   const std::uint32_t first = out.vertices;
   for (std::size_t corner = 0; corner < CornerCount(kind); ++corner) {
-    if (auto added = AddCorner(polygon, corner, frame, out); !added) {
-      return std::unexpected(
-          std::format("{} {}: {}", KindName(kind), index, added.error()));
-    }
+    AddCorner(polygon, corner, frame, out);
   }
   const std::size_t indices =
       kind == RoomPolygonKind::kQuad ? kQuadIndices : kTriangleIndices;
@@ -261,7 +248,6 @@ Check AddPolygon(const RoomPolygon& polygon, RoomPolygonKind kind,
         first + static_cast<std::uint32_t>(kShpIndexCorners.at(slot)));
   }
   out.polygons.push_back(Json::array({std::string(KindName(kind)), index}));
-  return {};
 }
 
 Json PrimitiveOf(PrimitiveData& data, std::size_t material,
@@ -318,8 +304,8 @@ struct WriteContext {
   BufferWriter writer;
 };
 
-Result<Json> MeshOf(const RoomGeometryGroup& group, std::uint32_t number,
-                    WriteContext& context) {
+Json MeshOf(const RoomGeometryGroup& group, std::uint32_t number,
+            WriteContext& context) {
   const std::vector<std::size_t>& materials =
       context.plan->polygon_materials.at(number);
   std::vector<std::size_t> used = materials;
@@ -336,14 +322,9 @@ Result<Json> MeshOf(const RoomGeometryGroup& group, std::uint32_t number,
       const std::size_t index = quad ? slot - group.triangles.size() : slot;
       const RoomPolygon& polygon =
           quad ? group.quads[index] : group.triangles[index];
-      if (auto added = AddPolygon(
-              polygon,
-              quad ? RoomPolygonKind::kQuad : RoomPolygonKind::kTriangle, index,
-              frame, data);
-          !added) {
-        return std::unexpected(
-            std::format("geometry group {} {}", number, added.error()));
-      }
+      AddPolygon(polygon,
+                 quad ? RoomPolygonKind::kQuad : RoomPolygonKind::kTriangle,
+                 index, frame, data);
     }
     primitives.push_back(PrimitiveOf(data, material, context.writer));
   }
@@ -491,8 +472,8 @@ Result<std::vector<UvFrame>> FramesOf(
   return frames;
 }
 
-Result<Json> NodesAndMeshes(const RoomGeometry& geometry, WriteContext& context,
-                            Json& meshes) {
+Json NodesAndMeshes(const RoomGeometry& geometry, WriteContext& context,
+                    Json& meshes) {
   Json nodes = Json::array();
   Json children = Json::array();
   for (std::size_t index = 1; index <= geometry.groups.size(); ++index) {
@@ -506,10 +487,8 @@ Result<Json> NodesAndMeshes(const RoomGeometry& geometry, WriteContext& context,
     const auto number = static_cast<std::uint32_t>(index);
     std::optional<std::size_t> mesh;
     if (!group.triangles.empty() || !group.quads.empty()) {
-      auto made = MeshOf(group, number, context);
-      if (!made) return std::unexpected(made.error());
       mesh = meshes.size();
-      meshes.push_back(std::move(*made));
+      meshes.push_back(MeshOf(group, number, context));
     }
     nodes.push_back(GroupNode(group, number, mesh));
   }
@@ -539,9 +518,7 @@ Result<Json> GltfOf(const RoomGeometry& geometry,
   gltf["scene"] = 0;
   gltf["scenes"] = Json::array({Json{{"nodes", Json::array({0})}}});
   Json meshes = Json::array();
-  auto nodes = NodesAndMeshes(geometry, context, meshes);
-  if (!nodes) return std::unexpected(nodes.error());
-  gltf["nodes"] = std::move(*nodes);
+  gltf["nodes"] = NodesAndMeshes(geometry, context, meshes);
   if (!meshes.empty()) gltf["meshes"] = std::move(meshes);
   if (auto added = AddMaterials(*plan, references, spec, gltf); !added) {
     return std::unexpected(added.error());

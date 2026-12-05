@@ -61,6 +61,15 @@ DecodeCameraBounds(Section section);
 
 [[nodiscard]] Bytes CanonicalSection7(const RoomNavigation& navigation);
 
+// The runtime domains of each record family: the ranges the game's tables
+// hold, which ValidateRoomNavigation and EncodeRoomNavigation both check. The
+// MPD's own limits (view occlusion bits, engagement's 3 bits, trigger
+// counts) stay with the encoders.
+[[nodiscard]] Status CheckGridDomains(const RoomNavigation& navigation);
+[[nodiscard]] Status CheckAiDomains(const RoomNavigation& navigation);
+[[nodiscard]] Status CheckTriggerDomains(const RoomNavigation& navigation);
+[[nodiscard]] Status CheckPlatformDomains(const RoomNavigation& navigation);
+
 // RoomNavigationAi.cpp: ai_navigation.
 [[nodiscard]] Status DecodeAi(Section section, RoomNavigation& navigation,
                               RoomNavigationImport& import);
@@ -90,7 +99,7 @@ DecodeCameraBounds(Section section);
 [[nodiscard]] std::expected<Bytes, std::string> EncodePlatforms(
     const RoomNavigation& navigation, const RoomNavigationImport* import);
 
-// Shared range check for the encoders: `value` fits [min, max].
+// Shared range check: `value` is within [min, max].
 [[nodiscard]] Status Fits(std::int64_t value, std::int64_t min,
                           std::int64_t max, std::string_view what);
 

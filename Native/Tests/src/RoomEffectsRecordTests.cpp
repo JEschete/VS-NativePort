@@ -381,21 +381,47 @@ TEST_CASE("Room effect imports write and read the fixture",
 TEST_CASE("Room effects author past the legacy sections' limits",
           "[content-tables][mpd][room-fx]") {
   RoomEffects effects = SampleEffects();
-  effects.texture_effects.resize(65, Images(false));
   std::get<content::RoomScriptAdvanceMotion>(
       effects.effect_scripts[1].commands[6])
       .duration = 70'000;
+  const auto objects = effects.effect_scripts[1].objects;
+  effects.effect_scripts[1].objects.resize(256);
   CHECK(ValidateError(effects).empty());
   const auto json =
       Reparsed(Required(content::RoomEffectsJson(effects, NoReferences())));
   CHECK(Required(content::RoomEffectsOf(json, NoReferences(), "effects")) ==
         effects);
   CHECK(EncodeError(effects) ==
-        "texture_effects: 65 effects pass the 64 texture effect slots");
-  effects.texture_effects.resize(5);
+        "effect_scripts script 1 header: 256 objects pass the 255 a script "
+        "holds");
+  effects.effect_scripts[1].objects = objects;
   CHECK(EncodeError(effects) ==
         "effect_scripts script 1 command 6: a duration of 70000 ticks is "
         "0x8000 or passes a halfword");
+}
+
+TEST_CASE("Room effect validation refuses what the runtime does not hold",
+          "[content-tables][mpd][room-fx]") {
+  RoomEffects effects = SampleEffects();
+  effects.texture_effects.resize(65, Images(false));
+  CHECK(ValidateError(effects) ==
+        "texture_effects: 65 effects pass the 64 texture effect slots");
+  effects = SampleEffects();
+  effects.effect_scripts.resize(37);
+  CHECK(ValidateError(effects) ==
+        "effect_scripts: 37 scripts pass the 36 script slots");
+  effects = SampleEffects();
+  std::get<content::RoomScriptPlaySound>(effects.effect_scripts[0].commands[2])
+      .sound = 70'000;
+  CHECK(ValidateError(effects) ==
+        "effect_scripts script 0 command 2: sound 70000 is past the last "
+        "sound, 65535");
+  CHECK(EncodeError(effects) == ValidateError(effects));
+  CHECK(JsonError([](content::JsonDocument& json) {
+          json["effect_scripts"][0]["commands"][2]["sound"] = 70'000;
+        }) ==
+        "effects: effect_scripts script 0 command 2: sound 70000 is past the "
+        "last sound, 65535");
 }
 
 // ---------------------------------------------------------------- refusals
@@ -598,20 +624,6 @@ TEST_CASE("Room effects refuse what the legacy sections cannot hold",
   CHECK(EncodeError(effects) ==
         "effect_scripts script 0 command 1: a duration of 32768 ticks is "
         "0x8000 or passes a halfword");
-  motion.duration = std::nullopt;
-  std::get<content::RoomScriptPlaySound>(effects.effect_scripts[0].commands[2])
-      .sound = 70'000;
-  CHECK(EncodeError(effects) ==
-        "effect_scripts script 0 command 2: sound 70000 passes a halfword");
-  effects = SampleEffects();
-  effects.effect_scripts[1].objects.resize(256);
-  CHECK(EncodeError(effects) ==
-        "effect_scripts script 1 header: 256 objects pass the 255 a script "
-        "holds");
-  effects = SampleEffects();
-  effects.effect_scripts.resize(37);
-  CHECK(EncodeError(effects) ==
-        "effect_scripts: 37 scripts pass the 36 script slots");
 }
 
 TEST_CASE("Room effects refuse an import that does not fit the records",
