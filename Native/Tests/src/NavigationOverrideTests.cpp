@@ -38,6 +38,7 @@
 #include "Field/Room.hpp"
 #include "Legacy/Psx.hpp"
 #include "Platform/CrashHandler.hpp"
+#include "TestSupport/RoomInstances.hpp"
 
 using VS::Core::Gte::SVECTOR;
 
@@ -280,7 +281,7 @@ struct RouteAvailabilityFixture {
   VS::Field::RoomDataRecord saved_room = VS::Field::roomData;
   std::array<std::uint8_t, 13> saved_bounce{};
   alignas(std::uint32_t) std::array<std::uint8_t, 0x498> auxiliary{};
-  std::array<VS::Field::MpdMovingPlatform, 13> platforms{};
+  VS::test_support::ScopedRoomInstance room;
 
   RouteAvailabilityFixture() {
     std::ranges::copy(
@@ -291,8 +292,7 @@ struct RouteAvailabilityFixture {
     VS::Field::roomData = {};
     VS::Field::roomData.ai_navigation = auxiliary.data();
     VS::Field::roomData.header.ai_navigation_length = auxiliary.size();
-    VS::Field::roomData.moving_platforms = platforms.data();
-    VS::Field::roomData.header.moving_platforms_length = sizeof platforms;
+    VS::test_support::ZeroPlatforms(room.Platforms(), saved_bounce.size());
     VS::Battle::Ai::roomAuxiliaryData = auxiliary.data();
     VS::Battle::Ai::routeGates =
         reinterpret_cast<VS::Battle::Ai::RouteGateEndRecord*>(auxiliary.data() +
@@ -315,8 +315,9 @@ struct RouteAvailabilityFixture {
   }
 
   void SetVisible(unsigned mask) {
+    auto& platforms = room.Platforms();
     for (std::size_t index = 0; index < platforms.size(); ++index) {
-      platforms[index].is_hidden = (mask & (1u << index)) == 0;
+      platforms[index].path.hidden = (mask & (1u << index)) == 0;
     }
   }
 
@@ -791,8 +792,8 @@ TEST_CASE("Route availability rejects excess moving-platform output capacity",
           "[.routegate-platform-bound]") {
   VS::Platform::InstallCrashHandler();
   RouteAvailabilityFixture fixture;
-  VS::Field::roomData.header.moving_platforms_length =
-      14 * sizeof(VS::Field::MpdMovingPlatform);
+  VS::test_support::ZeroPlatforms(fixture.room.Platforms(),
+                                  fixture.saved_bounce.size() + 1);
   VS::Battle::Ai::UpdateLiveRouteGateAvailability();
   FAIL("Moving-platform output beyond the original buffer was accepted");
 }

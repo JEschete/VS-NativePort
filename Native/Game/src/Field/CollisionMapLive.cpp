@@ -47,29 +47,23 @@ using GimmickState = std::optional<GimmickSupportState>;
 using GimmickStates = std::array<GimmickState, kGimmickSlotCount>;
 using ActorRecordTable = decltype(VS::Actors::actorRecords);
 
-constexpr std::size_t kPlatformRecordBytes = 0xB8;
-constexpr std::size_t kPlatformCellOffset = 0xB4;
 constexpr std::size_t kActorSlotCount = std::tuple_size_v<ActorRecordTable>;
 constexpr std::size_t kFirstRoomActor = 2;
 
 static_assert(sizeof(VS::Field::MpdTileCell) == sizeof(std::uint32_t));
-static_assert(sizeof(VS::Field::MpdMovingPlatform) == kPlatformRecordBytes);
-static_assert(offsetof(VS::Field::MpdMovingPlatform, tile_cell) ==
-              kPlatformCellOffset);
 static_assert(std::tuple_size_v<decltype(VS::Field::gimmickInstances)> ==
               kGimmickSlotCount);
 
-// The authored platform records, or none when the section is malformed.
-std::span<VS::Field::MpdMovingPlatform> LivePlatformRecords() {
-  const std::size_t bytes = VS::Field::roomData.header.moving_platforms_length;
-  if (VS::Field::roomData.moving_platforms == nullptr) return {};
-  if (bytes % kPlatformRecordBytes != 0 ||
-      bytes / kPlatformRecordBytes > kMovingPlatformCapacity) {
-    VS::Core::LogWarn("field.collision",
-                      "Moving platform section of {} bytes refused", bytes);
+// The room's platforms, or none when there are more than collision serves.
+std::span<VS::Field::MovingPlatform> LivePlatformRecords() {
+  const std::span<VS::Field::MovingPlatform> platforms =
+      VS::Field::CurrentRoomPlatforms();
+  if (platforms.size() > kMovingPlatformCapacity) {
+    VS::Core::LogWarn("field.collision", "{} moving platforms refused",
+                      platforms.size());
     return {};
   }
-  return {VS::Field::roomData.moving_platforms, bytes / kPlatformRecordBytes};
+  return platforms;
 }
 
 // The tile cell words are read in place; VS::Field::MpdTileCell is one word.
@@ -84,7 +78,7 @@ CollisionCells LiveCells(PlatformWords& platform_words) {
   const auto room = LiveRoomCells();
   const auto platforms = LivePlatformRecords();
   for (std::size_t index = 0; index < platforms.size(); ++index) {
-    std::memcpy(&platform_words.at(index), &platforms[index].tile_cell,
+    std::memcpy(&platform_words.at(index), &platforms[index].deck_cell,
                 sizeof(std::uint32_t));
   }
   return CollisionCells{
@@ -101,7 +95,7 @@ VS::Field::MpdTileCell* CellPointer(std::optional<CollisionCellRef> cell) {
   if (cell->source == CollisionCellSource::kRoom) {
     return &LiveRoomCells()[cell->index];
   }
-  return &LivePlatformRecords()[cell->index].tile_cell;
+  return &LivePlatformRecords()[cell->index].deck_cell;
 }
 
 std::vector<PlatformContact> LiveVisiblePlatforms() {
@@ -207,8 +201,7 @@ CollisionRoomInputs CaptureLiveCollisionRoomInputs() {
   }
   const auto records = LivePlatformRecords();
   auto platforms = CaptureLiveMovingPlatformQueryInputs();
-  if (!platforms ||
-      records.size_bytes() != roomData.header.moving_platforms_length) {
+  if (!platforms || records.size() != CurrentRoomPlatforms().size()) {
     inputs.platform_cells = std::unexpected(
         "platform collision cells are missing or exceed their capacity");
     inputs.platforms =
@@ -217,7 +210,7 @@ CollisionRoomInputs CaptureLiveCollisionRoomInputs() {
   } else {
     inputs.platform_cells->resize(records.size());
     for (std::size_t index = 0; index < records.size(); ++index) {
-      std::memcpy(&inputs.platform_cells->at(index), &records[index].tile_cell,
+      std::memcpy(&inputs.platform_cells->at(index), &records[index].deck_cell,
                   sizeof(std::uint32_t));
     }
     inputs.platforms = std::move(platforms);

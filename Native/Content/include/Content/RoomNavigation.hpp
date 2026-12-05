@@ -223,6 +223,23 @@ struct RoomMovingPlatform {
   bool operator==(const RoomMovingPlatform&) const = default;
 };
 
+// A platform segment: its velocity per motion tick in 20.12 fixed point and
+// the motion ticks it travels.
+struct RoomPlatformSegment {
+  std::int32_t x = 0;
+  std::int32_t y = 0;
+  std::int32_t z = 0;
+  std::int32_t ticks = 0;
+  bool operator==(const RoomPlatformSegment&) const = default;
+};
+
+// Segment `segment` of `platform`: forward segment s runs waypoint s to s + 1
+// and backward segment s (last <= s < 2 * last) runs 2 * last - s to
+// 2 * last - s - 1, each axis at the waypoint delta over its travel ticks,
+// truncated (0 for no ticks). Empty for a segment the platform lacks.
+[[nodiscard]] std::optional<RoomPlatformSegment> PlatformSegment(
+    const RoomMovingPlatform& platform, std::size_t segment);
+
 struct RoomNavigation {
   std::optional<RoomCollision> collision;
   std::vector<RoomTileCell> tiles;  // row-major, columns * rows

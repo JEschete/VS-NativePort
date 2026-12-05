@@ -61,8 +61,8 @@
 #include "Field/Gimmicks.hpp"
 #include "Field/InteractionTargetLive.hpp"
 #include "Field/Interactions.hpp"
+#include "Field/LoadedRoom.hpp"
 #include "Field/MapLive.hpp"
-#include "Field/Mpd.hpp"
 #include "Field/PlatformPlacementLive.hpp"
 #include "Field/Room.hpp"
 #include "Field/RoomRenderingLive.hpp"
@@ -114,11 +114,9 @@ constexpr int kAreaTargetList = 1;
 // The halfwords of a point and the extent bytes of a volume.
 constexpr std::size_t kPointHalfwords = 4;
 constexpr std::size_t kVolumeExtentCount = 4;
-constexpr std::size_t kSourcePlatformBytes = 184;
 
 using HalfwordPair = std::array<std::int16_t, 2>;
 
-static_assert(sizeof(VS::Field::MpdMovingPlatform) == kSourcePlatformBytes);
 // The native action state holds every preview and hit target the typed
 // collectors can produce; the PS1 0x2C10 allocation is not a limit here.
 static_assert(std::tuple_size_v<decltype(ActionState::previews)> ==
@@ -362,20 +360,8 @@ battle::TargetingActor ActorView(const VS::Battle::Actor& actor,
 }
 
 std::vector<battle::PlatformPoint> CollectPlatformPoints() {
-  const auto bytes = VS::Field::roomData.header.moving_platforms_length;
-  if (VS::Field::roomData.moving_platforms == nullptr) {
-    if (bytes != 0) {
-      VS::Core::LogError("battle.targeting",
-                         "moving platform section is missing");
-    }
-    return {};
-  }
-  if (bytes % sizeof(VS::Field::MpdMovingPlatform) != 0) {
-    VS::Core::LogError("battle.targeting",
-                       "moving platform section is partial");
-    return {};
-  }
-  const std::size_t capacity = bytes / sizeof(VS::Field::MpdMovingPlatform);
+  const std::size_t capacity = VS::Field::CurrentRoomPlatforms().size();
+  if (capacity == 0) return {};
   if (capacity > std::size(VS::Field::platformBounceFrames)) {
     VS::Core::LogError("battle.targeting",
                        "{} moving platforms exceed the room", capacity);

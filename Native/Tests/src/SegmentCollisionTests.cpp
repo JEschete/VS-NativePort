@@ -32,6 +32,7 @@
 #include "Legacy/Psx.hpp"
 #include "Render/ModelDraw.hpp"
 #include "Render/ModelWorkspace.hpp"
+#include "TestSupport/RoomInstances.hpp"
 
 using VS::Core::Gte::MATRIX;
 using VS::Core::Gte::SVECTOR;
@@ -60,6 +61,7 @@ struct SegmentFixture {
   std::array<VS::Actors::ActorRecord, 2> models{};
   std::array<VS::Battle::ActorStats, 2> stats{};
   std::array<std::uint8_t, 1304> saved_bounce{};
+  VS::test_support::ScopedRoomInstance room;
 
   SegmentFixture() {
     std::copy_n(VS::Field::platformBounceFrames.begin(), saved_bounce.size(),
@@ -338,22 +340,21 @@ TEST_CASE("Segment tracing uses bounded native platform contact storage",
           "[field][segment-collision]") {
   const SegmentFixture fixture;
   VS::Battle::actors[1] = nullptr;
-  std::array<VS::Field::MpdMovingPlatform, 5> platforms{};
-  for (auto& platform : platforms) platform.is_hidden = 1;
-  platforms.back().is_hidden = 0;
-  platforms.back().position_x = platforms.back().position_z = 128 * 4096;
-  platforms.back().position_y =
-      (VS::Field::kPlatformBounceOffsets[0] + 96) * 4096;
+  auto& platforms = fixture.room.Platforms();
+  VS::test_support::ZeroPlatforms(platforms, 5);
+  for (auto& platform : platforms) platform.path.hidden = true;
+  auto& visible = platforms.back();
+  visible.path.hidden = false;
+  visible.path.x = visible.path.z = 128 * 4096;
+  visible.path.y = (VS::Field::kPlatformBounceOffsets[0] + 96) * 4096;
   std::fill_n(VS::Field::platformBounceFrames.begin(), platforms.size(), 0);
-  VS::Field::roomData.moving_platforms = platforms.data();
-  VS::Field::roomData.header.moving_platforms_length = sizeof platforms;
   SVECTOR output{};
   CHECK(TraceHorizontal(output) == &output);
   CHECK(output.vx == 72);
   CHECK(output.vy == -64);
   CHECK(output.vz == 128);
   CHECK(output.pad == 0);
-  platforms.back().is_hidden = 1;
+  visible.path.hidden = true;
   CHECK(TraceHorizontal(output) == nullptr);
 }
 
@@ -524,16 +525,15 @@ TEST_CASE("Collision contexts retain platform poses and bounce inputs",
           "[field][segment-collision][query-context][issue-57]") {
   OwnedSegmentFixture fixture;
   fixture.models.at(1).animation_locked = 1;
-  VS::Field::MpdMovingPlatform platform{};
-  platform.position_x = platform.position_z = 128 * 4096;
-  platform.position_y = (VS::Field::kPlatformBounceOffsets[0] + 96) * 4096;
-  VS::Field::roomData.moving_platforms = &platform;
-  VS::Field::roomData.header.moving_platforms_length = sizeof(platform);
+  VS::test_support::ZeroPlatforms(fixture.room.Platforms(), 1);
+  auto& platform = fixture.room.Platforms()[0];
+  platform.path.x = platform.path.z = 128 * 4096;
+  platform.path.y = (VS::Field::kPlatformBounceOffsets[0] + 96) * 4096;
   VS::Field::platformBounceFrames[0] = 0;
   auto first = VS::Field::CaptureLiveSegmentCollisionContext();
-  platform.is_hidden = 1;
+  platform.path.hidden = true;
   auto second = VS::Field::CaptureLiveSegmentCollisionContext();
-  VS::Field::roomData = {};
+  VS::Field::ClearCurrentRoom();
   VS::Field::platformBounceFrames[0] = 255;
   CHECK(RequireHit(VS::Field::TraceActorAndTerrainCollision(kTypedFrom,
                                                             kTypedTo, 0, first))
@@ -573,7 +573,8 @@ TEST_CASE("An immediate actor hit does not consume invalid later query inputs",
           "[field][segment-collision][query-context][issue-57]") {
   OwnedSegmentFixture fixture;
   fixture.models.at(1).instance.position.vx = 8;
-  VS::Field::roomData.header.moving_platforms_length = 1;
+  VS::test_support::ZeroPlatforms(
+      fixture.room.Platforms(), std::size(VS::Field::platformBounceFrames) + 1);
   VS::Field::roomData.header.collision_map_length = 8;
   VS::Battle::Actor unpublished{};
   VS::Battle::actors[15] = &unpublished;

@@ -15,25 +15,21 @@
 #include "Battle/Ai/Navigation.hpp"
 #include "Battle/Damage.hpp"
 #include "Field/Gimmicks.hpp"
-#include "Field/Mpd.hpp"
+#include "Field/LoadedRoom.hpp"
 #include "Field/PlatformPlacementLive.hpp"
-#include "Field/Room.hpp"
 #include "Legacy/Psx.hpp"
+#include "TestSupport/RoomInstances.hpp"
 
 namespace {
 struct PursuitFixture {
   decltype(VS::Actors::actorRecords) saved_models = VS::Actors::actorRecords;
   decltype(VS::Battle::actors) saved_actors = VS::Battle::actors;
   VS::Battle::Ai::FrameContext frame{};
-  decltype(VS::Field::roomData.moving_platforms) saved_platforms =
-      VS::Field::roomData.moving_platforms;
-  decltype(VS::Field::roomData.header.moving_platforms_length)
-      saved_platform_bytes = VS::Field::roomData.header.moving_platforms_length;
   decltype(VS::Battle::Ai::routeGates) saved_gates = VS::Battle::Ai::routeGates;
   std::array<VS::Actors::ActorRecord, 2> models{};
   std::array<VS::Battle::Actor, 2> actors{};
   std::array<VS::Battle::Ai::ActorAiState, 2> states{};
-  std::array<VS::Field::MpdMovingPlatform, 4> platforms{};
+  VS::test_support::ScopedRoomInstance room;
   std::array<VS::Battle::Ai::RouteGateEndRecord, 16> gates{};
 
   PursuitFixture() {
@@ -53,8 +49,7 @@ struct PursuitFixture {
       frame.actor_inputs[index] =
           VS::Battle::Ai::CaptureFrameActorInputs(&states[index]);
     }
-    VS::Field::roomData.moving_platforms = platforms.data();
-    VS::Field::roomData.header.moving_platforms_length = sizeof platforms;
+    VS::test_support::ZeroPlatforms(room.Platforms(), 4);
     VS::Battle::Ai::routeGates = gates.data();
     auto& model = models[1].instance;
     model.current_tile_x = 4;
@@ -76,8 +71,6 @@ struct PursuitFixture {
               VS::Actors::actorRecords.begin());
     std::copy(saved_actors.begin(), saved_actors.end(),
               VS::Battle::actors.begin());
-    VS::Field::roomData.moving_platforms = saved_platforms;
-    VS::Field::roomData.header.moving_platforms_length = saved_platform_bytes;
     VS::Battle::Ai::routeGates = saved_gates;
   }
 
@@ -95,9 +88,10 @@ struct PursuitFixture {
   }
 
   void SetPlatform(unsigned group) {
-    platforms[group].current_waypoint = 3;
-    platforms[group].waypoints[3].vx = 4 << 19;
-    platforms[group].waypoints[3].vz = 6 << 19;
+    VS::Field::MovingPlatform& platform = room.Platforms()[group];
+    platform.path.current_waypoint = 3;
+    platform.waypoints[3].x = 4 << 19;
+    platform.waypoints[3].z = 6 << 19;
     gates[group * 4 + 3].tile_x = 4;
     gates[group * 4 + 3].tile_z = 6;
     gates[group * 4 + 2].tile_x = static_cast<std::uint8_t>(12 + group);
@@ -185,7 +179,7 @@ TEST_CASE("Pursuit refresh resolves current and planned moving-platform gates",
   const unsigned group = GENERATE(0u, 3u);
   PursuitFixture fixture;
   fixture.SetPlatform(group);
-  VS::Field::roomData.moving_platforms = nullptr;
+  fixture.room.Platforms().clear();
   auto& model = fixture.models[1].instance;
   model.movement_mode = planned ? 1 : 0;
   model.current_tile_layer = model.previous_tile_layer =
@@ -249,7 +243,7 @@ TEST_CASE("Approach platform selection preserves the original other tile bytes",
   PursuitFixture fixture;
   fixture.UseVisibleInactiveTarget();
   fixture.SetPlatform(0);
-  VS::Field::roomData.moving_platforms = nullptr;
+  fixture.room.Platforms().clear();
   fixture.models[1].instance.movement_mode = branch == 1 ? 0 : 1;
   fixture.models[1].instance.previous_tile_layer = 2;
   fixture.models[1].instance.support_layer = 2;

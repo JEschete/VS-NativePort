@@ -33,6 +33,25 @@ namespace VS::test_support {
   return room;
 }
 
+// A room of `count` visible platforms on geometry group 0 with no waypoints,
+// as all-zero room file records were; a test sets their path.
+[[nodiscard]] inline Content::RoomDefinition PlatformRoom(std::size_t count) {
+  Content::RoomDefinition room;
+  room.navigation.platforms.resize(count);
+  for (Content::RoomMovingPlatform& platform : room.navigation.platforms) {
+    platform.group = 0;
+  }
+  return room;
+}
+
+// Replaces an instance's platforms with `count` all-zero platforms: visible,
+// on geometry group 0, at the origin and with their path state cleared.
+inline void ZeroPlatforms(std::vector<Field::MovingPlatform>& platforms,
+                          std::size_t count) {
+  platforms.assign(count, Field::MovingPlatform{});
+  for (Field::MovingPlatform& platform : platforms) platform.record.group = 0;
+}
+
 class ScopedRoomInstance {
  public:
   explicit ScopedRoomInstance(Content::RoomDefinition room = {})
@@ -61,6 +80,10 @@ class ScopedRoomInstance {
   // The locked doors the instance built from the room's records.
   [[nodiscard]] std::vector<Field::LockTrigger>& LockTriggers() const noexcept {
     return instance_->lock_triggers;
+  }
+  // The moving platforms the instance built from the room's records.
+  [[nodiscard]] std::vector<Field::MovingPlatform>& Platforms() const noexcept {
+    return instance_->moving_platforms;
   }
 
  private:

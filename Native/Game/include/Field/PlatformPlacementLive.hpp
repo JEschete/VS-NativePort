@@ -21,6 +21,7 @@ std::vector<PlatformContact> CollectLiveMovingPlatformPositions();
 [[nodiscard]] std::expected<MovingPlatformQueryInputs, std::string>
 CaptureLiveMovingPlatformQueryInputs();
 bool SetLiveMovingPlatformActor(int platform_index, std::int32_t rider);
+// Refuses a waypoint past the platform's path (its end waypoint).
 bool ResetLiveMovingPlatformWaypoint(int platform_index, std::int32_t waypoint);
 void SetLiveMovingPlatformsPaused(std::int32_t paused);
 bool FreezeLiveMovingPlatforms(std::int32_t freeze_frames);

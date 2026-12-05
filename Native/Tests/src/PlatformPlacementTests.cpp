@@ -44,7 +44,6 @@
 using VS::Core::Gte::SetRotMatrix;
 using VS::Core::Gte::SetTransMatrix;
 using VS::Core::Gte::SVECTOR;
-using VS::Core::Gte::VECTOR;
 
 using VS::Core::Math::kQ12Unit;
 using VS::Legacy::ClearOTagR;
@@ -53,6 +52,20 @@ namespace {
 constexpr auto kGroupBytes = VS::Render::kRoomGroupRecordBytes;
 constexpr auto kGeometryWordCount = 1 + kGroupBytes / sizeof(std::int32_t);
 using GeometryWords = std::array<std::int32_t, kGeometryWordCount>;
+using VS::Field::MovingPlatform;
+using VS::test_support::ZeroPlatforms;
+using Platforms = std::vector<MovingPlatform>;
+
+bool SamePlatform(const MovingPlatform& a, const MovingPlatform& b) {
+  return a.record == b.record && a.waypoints == b.waypoints &&
+         a.segments == b.segments && a.path == b.path &&
+         std::bit_cast<std::uint32_t>(a.deck_cell) ==
+             std::bit_cast<std::uint32_t>(b.deck_cell);
+}
+
+bool SamePlatforms(const Platforms& a, const Platforms& b) {
+  return std::ranges::equal(a, b, SamePlatform);
+}
 
 void CheckWaypointResetFlags(
     const VS::Field::MovingPlatformWaypointState& state) {
@@ -245,19 +258,19 @@ struct PlatformPlacementFixture {
       VS::Field::entranceDoorRecord.tile_location;
   decltype(VS::Field::platformBounceFrames) saved_bounce =
       VS::Field::platformBounceFrames;
-  std::array<VS::Field::MpdMovingPlatform, 2> platforms{};
+  VS::test_support::ScopedRoomInstance room{VS::test_support::PlatformRoom(2)};
+  Platforms& platforms = room.Platforms();
 
   PlatformPlacementFixture() {
     VS::Field::roomData = {};
-    VS::Field::roomData.moving_platforms = platforms.data();
-    VS::Field::roomData.header.moving_platforms_length = sizeof(platforms);
     std::fill_n(VS::Field::platformBounceFrames.begin(), saved_bounce.size(),
                 7);
-    for (auto& platform : platforms) {
-      platform.position_x = 1216 * kQ12Unit;
-      platform.position_y = 768 * kQ12Unit;
-      platform.position_z = 448 * kQ12Unit;
-      platform.is_hidden = 1;
+    for (MovingPlatform& platform : platforms) {
+      platform.path = {};
+      platform.path.hidden = true;
+      platform.path.x = 1216 * kQ12Unit;
+      platform.path.y = 768 * kQ12Unit;
+      platform.path.z = 448 * kQ12Unit;
     }
   }
 
@@ -288,7 +301,7 @@ struct PlatformMotionLiveFixture : PlatformPlacementFixture {
     VS::Field::isPlatformFreezeTintActive = 0;
     VS::State::tickSpeed = 2;
     VS::Render::frameBuf = 0;
-    platforms[1].scene_object_id = 99;
+    platforms[1].record.group = 99;
   }
   ~PlatformMotionLiveFixture() {
     std::copy(saved_actors.begin(), saved_actors.end(),
@@ -327,11 +340,11 @@ struct PlatformShadowLiveFixture : PlatformPlacementFixture {
     VS::Core::Math::BuildLiveRotationXyz(
         &angles, &VS::Render::FrameScratchpad().view_matrix);
     VS::Render::FrameScratchpad().view_matrix.t[2] = 512;
-    platforms[0].is_hidden = 0;
-    platforms[0].position_x = platforms[0].position_z = 0;
-    platforms[0].position_y = 100 * kQ12Unit;
-    platforms[0].scene_object_id = 0;
-    platforms[1].scene_object_id = 99;
+    platforms[0].path.hidden = false;
+    platforms[0].path.x = platforms[0].path.z = 0;
+    platforms[0].path.y = 100 * kQ12Unit;
+    platforms[0].record.group = 0;
+    platforms[1].record.group = 99;
     VS::Field::roomData.geometry = geometry.data();
     VS::Field::roomData.header.geometry_length = sizeof geometry;
   }
@@ -386,9 +399,9 @@ struct PlatformAppearanceLiveFixture : PlatformPlacementFixture {
     VS::Field::roomPalettes = palettes.data();
     VS::Field::roomData.geometry = reinterpret_cast<int*>(&geometry);
     VS::Field::roomData.header.geometry_length = sizeof geometry;
-    platforms[0].scene_object_id = 0;
-    platforms[0].swaps_colors_when_frozen = 3;
-    platforms[1].scene_object_id = 99;
+    platforms[0].record.group = 0;
+    platforms[0].record.freeze_tint = true;
+    platforms[1].record.group = 99;
     VS::Field::isPlatformFreezeTintActive = 0;
   }
   ~PlatformAppearanceLiveFixture() {
@@ -398,11 +411,10 @@ struct PlatformAppearanceLiveFixture : PlatformPlacementFixture {
   }
 };
 
-// The appearance fixture in a room instance, with two texture effect slots
-// for the room environment's freeze effect.
+// The appearance fixture with two texture effect slots for the room
+// environment's freeze effect.
 struct PlatformFreezeEffectFixture : PlatformAppearanceLiveFixture {
   VS::Field::RoomEffectState saved_effects = VS::Field::LiveRoomEffectState();
-  VS::test_support::ScopedRoomInstance room;
   PlatformFreezeEffectFixture() {
     VS::Field::LiveRoomEffectState() = {};
     VS::Field::LiveRoomEffectState().texture_effect_count = 2;
@@ -485,7 +497,7 @@ TEST_CASE("Native platform initialization resets only its four bounce slots",
   std::fill_n(VS::Field::platformBounceFrames.begin(),
               VS::Field::kMovingPlatformCapacity, 3);
   VS::Field::platformBounceFrames[VS::Field::kMovingPlatformCapacity] = 19;
-  VS::Field::roomData.moving_platforms = nullptr;
+  fixture.platforms.clear();
   VS::Field::InitializeMovingPlatformsEntry();
   CHECK(VS::Field::areMovingPlatformsPaused == 0);
   CHECK(VS::Field::platformFreezeFrames == 0);
@@ -501,15 +513,14 @@ TEST_CASE("Native platform initialization preserves packed records and flags",
           "[platform-initialization-live][field]") {
   PlatformPlacementFixture fixture;
   VS::Field::entranceDoorRecord.tile_location = {};
-  fixture.platforms[0].scene_object_id = 0;
-  fixture.platforms[1].scene_object_id = 99;
+  fixture.platforms[0].record.group = 0;
+  fixture.platforms[1].record.group = 99;
   GeometryWords geometry{1, 0x12345678, 0, 0, 0, 7, 8, 9, 10};
   VS::Field::roomData.geometry = geometry.data();
   VS::Field::roomData.header.geometry_length = sizeof geometry;
   const auto saved = fixture.platforms;
   VS::Field::InitializeMovingPlatformsEntry();
-  using Bytes = std::array<std::byte, sizeof(saved)>;
-  CHECK(std::bit_cast<Bytes>(fixture.platforms) == std::bit_cast<Bytes>(saved));
+  CHECK(SamePlatforms(fixture.platforms, saved));
   CHECK(geometry == GeometryWords{1, 0x12345778, 1216, -768, 448, 7, 8, 9, 10});
 }
 
@@ -519,17 +530,17 @@ TEST_CASE("Native platform initialization resets its entrance waypoint last",
   VS::Field::entranceDoorRecord.tile_location = {};
   VS::Field::entranceDoorRecord.tile_location.entry_surface = 2;
   auto& platform = fixture.platforms[0];
-  platform.terminal_waypoint = 2;
-  platform.waypoints[2] =
-      VECTOR{.vx = -4097, .vy = -8191, .vz = 8193, .pad = 0};
+  platform.path.end_waypoint = 2;
+  platform.path.terminal_waypoint = 2;
+  platform.waypoints[2] = {.x = -4097, .y = -8191, .z = 8193, .dwell_ticks = 0};
   GeometryWords geometry{1, 0x100, 0, 0, 0};
   VS::Field::roomData.geometry = geometry.data();
   VS::Field::roomData.header.geometry_length = sizeof geometry;
   VS::Field::InitializeMovingPlatformsEntry();
-  CHECK(platform.position_x == -4097);
-  CHECK(platform.position_y == -8191);
-  CHECK(platform.position_z == 8193);
-  CHECK(platform.is_hidden == 0);
+  CHECK(platform.path.x == -4097);
+  CHECK(platform.path.y == -8191);
+  CHECK(platform.path.z == 8193);
+  CHECK_FALSE(platform.path.hidden);
   CHECK(geometry == GeometryWords{1, 0x100, -1, 1, 2});
 }
 
@@ -587,7 +598,7 @@ TEST_CASE("Platform collection refuses bad bounce and retains five records",
 TEST_CASE("Native platform collection preserves unused output and records",
           "[platform-collection-live][field]") {
   PlatformPlacementFixture fixture;
-  fixture.platforms[1].is_hidden = 0;
+  fixture.platforms[1].path.hidden = false;
   const auto saved = fixture.platforms;
   std::array<VS::Field::PlatformContact, 3> contacts{
       VS::Field::PlatformContact{7, 8, 9, 10}, {7, 8, 9, 10}, {7, 8, 9, 10}};
@@ -599,23 +610,16 @@ TEST_CASE("Native platform collection preserves unused output and records",
       {7, 8, 9, 10}};
   CHECK(std::bit_cast<ContactBytes>(contacts) ==
         std::bit_cast<ContactBytes>(expected));
-  using RecordBytes = std::array<std::byte, sizeof(saved)>;
-  CHECK(std::bit_cast<RecordBytes>(fixture.platforms) ==
-        std::bit_cast<RecordBytes>(saved));
+  CHECK(SamePlatforms(fixture.platforms, saved));
   CHECK(VS::Field::CollectMovingPlatformPositionsEntry(nullptr) == 0);
 }
 
-TEST_CASE("Native platform collection refuses partial and misaligned records",
+TEST_CASE("Native platform collection is empty without platforms or a room",
           "[platform-collection-live][field]") {
   PlatformPlacementFixture fixture;
-  VS::Field::roomData.header.moving_platforms_length =
-      sizeof(fixture.platforms) - 1;
+  fixture.platforms.clear();
   CHECK(VS::Field::CollectLiveMovingPlatformPositions().empty());
-  VS::Field::roomData.header.moving_platforms_length =
-      sizeof(fixture.platforms);
-  auto* bytes = reinterpret_cast<std::byte*>(fixture.platforms.data());
-  VS::Field::roomData.moving_platforms =
-      reinterpret_cast<VS::Field::MpdMovingPlatform*>(bytes + 1);
+  VS::Field::ClearCurrentRoom();
   CHECK(VS::Field::CollectLiveMovingPlatformPositions().empty());
 }
 
@@ -631,9 +635,7 @@ TEST_CASE("Platform collection retains its original module address",
 TEST_CASE("Typed collection supports five records without legacy buffer writes",
           "[platform-collection-live][field]") {
   PlatformPlacementFixture fixture;
-  std::array<VS::Field::MpdMovingPlatform, 5> platforms{};
-  VS::Field::roomData.moving_platforms = platforms.data();
-  VS::Field::roomData.header.moving_platforms_length = sizeof platforms;
+  ZeroPlatforms(fixture.platforms, 5);
   CHECK(VS::Field::CollectLiveMovingPlatformPositions().size() == 5);
   std::array<VS::Field::PlatformContact, 4> output{};
   const auto saved = output;
@@ -646,14 +648,13 @@ TEST_CASE(
     "Initialization positions a fifth platform without clearing its bounce",
     "[platform-initialization-live][field]") {
   PlatformPlacementFixture fixture;
-  std::array<VS::Field::MpdMovingPlatform, 5> platforms{};
-  for (auto& platform : platforms) platform.scene_object_id = 99;
-  platforms.back().scene_object_id = 0;
-  platforms.back().position_x = 8193;
+  auto& platforms = fixture.platforms;
+  ZeroPlatforms(platforms, 5);
+  for (auto& platform : platforms) platform.record.group = 99;
+  platforms.back().record.group = 0;
+  platforms.back().path.x = 8193;
   VS::Field::platformBounceFrames[4] = 19;
   VS::Field::entranceDoorRecord.tile_location = {};
-  VS::Field::roomData.moving_platforms = platforms.data();
-  VS::Field::roomData.header.moving_platforms_length = sizeof platforms;
   GeometryWords geometry{1};
   VS::Field::roomData.geometry = geometry.data();
   VS::Field::roomData.header.geometry_length = sizeof geometry;
@@ -665,21 +666,20 @@ TEST_CASE(
 TEST_CASE("Entrance initialization resets the sixth platform terminal waypoint",
           "[platform-initialization-live][field]") {
   PlatformPlacementFixture fixture;
-  std::array<VS::Field::MpdMovingPlatform, 6> platforms{};
+  ZeroPlatforms(fixture.platforms, 6);
   VS::Field::entranceDoorRecord.tile_location = {};
   VS::Field::entranceDoorRecord.tile_location.entry_surface = 7;
-  auto& platform = platforms.back();
-  platform.is_hidden = 1;
-  platform.terminal_waypoint = 2;
-  platform.waypoints[2] = VECTOR{.vx = -4097, .vy = 0, .vz = 0, .pad = 0};
-  VS::Field::roomData.moving_platforms = platforms.data();
-  VS::Field::roomData.header.moving_platforms_length = sizeof platforms;
+  auto& platform = fixture.platforms.back();
+  platform.path.hidden = true;
+  platform.path.end_waypoint = 2;
+  platform.path.terminal_waypoint = 2;
+  platform.waypoints[2] = {.x = -4097, .y = 0, .z = 0, .dwell_ticks = 0};
   GeometryWords geometry{1};
   VS::Field::roomData.geometry = geometry.data();
   VS::Field::roomData.header.geometry_length = sizeof geometry;
   VS::Field::InitializeMovingPlatformsEntry();
-  CHECK(platform.position_x == -4097);
-  CHECK(platform.is_hidden == 0);
+  CHECK(platform.path.x == -4097);
+  CHECK_FALSE(platform.path.hidden);
   CHECK(geometry == GeometryWords{1, 0x100, -1});
 }
 
@@ -860,18 +860,16 @@ TEST_CASE("Native platform motion preserves packed data and bounce geometry",
   VS::State::tickSpeed = 4;
   VS::Field::platformBounceFrames[0] = 0;
   auto& platform = fixture.platforms[0];
-  platform.is_hidden = 0;
-  platform.segment_velocities[0] =
-      VECTOR{.vx = 4096, .vy = 0, .vz = 0, .pad = 10};
+  platform.path.hidden = false;
+  platform.segments[0] = {.x = 4096, .y = 0, .z = 0, .dwell_ticks = 10};
   auto expected = platform;
-  expected.position_x += 8192;
-  expected.motion_ticks = 2;
+  expected.path.x += 8192;
+  expected.path.motion_ticks = 2;
   GeometryWords geometry{1, 0x100, 0, 0, 0, 7, 8, 9, 10};
   VS::Field::roomData.geometry = geometry.data();
   VS::Field::roomData.header.geometry_length = sizeof geometry;
   REQUIRE(VS::Field::UpdateLiveMovingPlatforms());
-  using Bytes = std::array<std::byte, sizeof(expected)>;
-  CHECK(std::bit_cast<Bytes>(platform) == std::bit_cast<Bytes>(expected));
+  CHECK(SamePlatform(platform, expected));
   CHECK(VS::Field::platformBounceFrames[0] == 4);
   CHECK(geometry == GeometryWords{1, 0, 1218,
                                   VS::Field::kPlatformBounceOffsets[4] - 768,
@@ -881,24 +879,24 @@ TEST_CASE("Native platform motion preserves packed data and bounce geometry",
 TEST_CASE("Native platform freeze expires before any motion substep",
           "[platform-motion-live][field]") {
   PlatformMotionLiveFixture fixture;
-  fixture.platforms[0].is_hidden = 0;
+  fixture.platforms[0].path.hidden = false;
   VS::Field::platformFreezeFrames = 1;
   const auto saved = fixture.platforms;
   REQUIRE(VS::Field::UpdateLiveMovingPlatforms());
   CHECK(VS::Field::platformFreezeFrames == 0);
-  using Bytes = std::array<std::byte, sizeof(saved)>;
-  CHECK(std::bit_cast<Bytes>(fixture.platforms) == std::bit_cast<Bytes>(saved));
+  CHECK(SamePlatforms(fixture.platforms, saved));
 }
 
-TEST_CASE("Native platform motion refuses partial tables without state writes",
+TEST_CASE("Native platform motion refuses platforms past its bounce slots",
           "[platform-motion-live][field]") {
   PlatformMotionLiveFixture fixture;
+  ZeroPlatforms(fixture.platforms,
+                std::size(VS::Field::platformBounceFrames) + 1);
   const auto saved = fixture.platforms;
-  VS::Field::roomData.header.moving_platforms_length =
-      sizeof(fixture.platforms) - 1;
+  const auto bounce = VS::Field::platformBounceFrames;
   CHECK_FALSE(VS::Field::UpdateLiveMovingPlatforms());
-  using Bytes = std::array<std::byte, sizeof(saved)>;
-  CHECK(std::bit_cast<Bytes>(fixture.platforms) == std::bit_cast<Bytes>(saved));
+  CHECK(SamePlatforms(fixture.platforms, saved));
+  CHECK(VS::Field::platformBounceFrames == bounce);
 }
 
 TEST_CASE("Platform motion retains its original module address",
@@ -991,15 +989,14 @@ TEST_CASE("Native platform shadows emit translucent quad then subtractive mode",
   CHECK((fixture.storage[0] >> 24) == 5);
   CHECK((fixture.storage[1] >> 24) == 0x2A);
   CHECK(fixture.storage[7] == 0xE1000240);
-  using Bytes = std::array<std::byte, sizeof(saved)>;
-  CHECK(std::bit_cast<Bytes>(fixture.platforms) == std::bit_cast<Bytes>(saved));
+  CHECK(SamePlatforms(fixture.platforms, saved));
   CHECK(fixture.geometry == geometry);
 }
 
 TEST_CASE("Native platform shadows skip hidden records without packet writes",
           "[platform-shadow-live][field]") {
   PlatformShadowLiveFixture fixture;
-  fixture.platforms[0].is_hidden = 1;
+  fixture.platforms[0].path.hidden = true;
   VS::Field::DrawMovingPlatformShadowsEntry();
   CHECK(VS::Render::FrameScratchpad().primitive_cursor ==
         fixture.storage.data());
@@ -1123,8 +1120,7 @@ TEST_CASE(
   CHECK(fixture.geometry.quad.green1 == 0x12);
   CHECK(fixture.geometry.quad.blue1 == 0x56);
   CHECK(VS::Field::isPlatformFreezeTintActive == 1);
-  using Bytes = std::array<std::byte, sizeof(saved)>;
-  CHECK(std::bit_cast<Bytes>(fixture.platforms) == std::bit_cast<Bytes>(saved));
+  CHECK(SamePlatforms(fixture.platforms, saved));
 }
 
 TEST_CASE("Native freeze appearance restores room palette and group colors",
@@ -1138,31 +1134,24 @@ TEST_CASE("Native freeze appearance restores room palette and group colors",
   CHECK(VS::Field::isPlatformFreezeTintActive == 0);
 }
 
-TEST_CASE("Native freeze appearance equality skips all malformed room data",
+TEST_CASE("Native freeze appearance equality skips the room and palette",
           "[platform-appearance-live][field]") {
   PlatformAppearanceLiveFixture fixture;
-  VS::Field::roomData.header.moving_platforms_length =
-      sizeof(fixture.platforms) - 1;
+  VS::Field::ClearCurrentRoom();
   VS::Field::roomPalettes = nullptr;
   REQUIRE(VS::Field::SetLivePlatformFreezeAppearance(0));
   CHECK(VS::Field::isPlatformFreezeTintActive == 0);
   CHECK(fixture.geometry.quad.red1 == 0x12);
 }
 
-TEST_CASE(
-    "Native freeze appearance refuses malformed table and missing palette",
-    "[platform-appearance-live][field]") {
+TEST_CASE("Native freeze appearance refuses a missing room palette",
+          "[platform-appearance-live][field]") {
   PlatformAppearanceLiveFixture fixture;
-  VS::Field::roomData.header.moving_platforms_length =
-      sizeof(fixture.platforms) - 1;
-  CHECK_FALSE(VS::Field::SetLivePlatformFreezeAppearance(1));
-  CHECK(VS::Field::isPlatformFreezeTintActive == 0);
-  VS::Field::roomData.header.moving_platforms_length =
-      sizeof(fixture.platforms);
   VS::Field::isPlatformFreezeTintActive = 1;
   VS::Field::roomPalettes = nullptr;
   CHECK_FALSE(VS::Field::SetLivePlatformFreezeAppearance(0));
   CHECK(VS::Field::isPlatformFreezeTintActive == 1);
+  CHECK(fixture.geometry.quad.red1 == 0x12);
 }
 
 TEST_CASE("Native freeze appearance toggles the room environment's effect",
@@ -1229,26 +1218,25 @@ TEST_CASE(
     "Native target waypoint returns hidden platform data by detached value",
     "[platform-target-waypoint-live][field]") {
   PlatformPlacementFixture fixture;
-  fixture.platforms[0].current_waypoint = 2;
-  fixture.platforms[0].waypoints[2] =
-      VECTOR{.vx = -4097, .vy = 8193, .vz = 12288, .pad = 17};
+  fixture.platforms[0].path.current_waypoint = 2;
+  fixture.platforms[0].waypoints[2] = {
+      .x = -4097, .y = 8193, .z = 12288, .dwell_ticks = 17};
   const auto point = VS::Field::LiveMovingPlatformTargetWaypoint(0);
   REQUIRE(point.has_value());
   if (!point) return;
   CHECK(*point == VS::Field::MovingPlatformWaypoint{-4097, 8193, 12288, 17});
   CHECK(VS::Field::MovingPlatformTargetWaypointEntry(0) ==
         &fixture.platforms[0].waypoints[2]);
-  fixture.platforms[0].waypoints[2].vx = 44;
+  fixture.platforms[0].waypoints[2].x = 44;
   CHECK(point->x == -4097);
 }
 
-TEST_CASE("Native target waypoint refuses invalid indices and partial tables",
+TEST_CASE("Native target waypoint refuses indices past the room's platforms",
           "[platform-target-waypoint-live][field]") {
   PlatformPlacementFixture fixture;
   CHECK_FALSE(VS::Field::LiveMovingPlatformTargetWaypoint(-1).has_value());
   CHECK(VS::Field::MovingPlatformTargetWaypointEntry(2) == nullptr);
-  VS::Field::roomData.header.moving_platforms_length =
-      sizeof(fixture.platforms) - 1;
+  VS::Field::ClearCurrentRoom();
   CHECK_FALSE(VS::Field::LiveMovingPlatformTargetWaypoint(0).has_value());
   CHECK(VS::Field::MovingPlatformTargetWaypointEntry(0) == nullptr);
 }
@@ -1257,7 +1245,7 @@ TEST_CASE("Target waypoint preserves each original C record address",
           "[platform-target-waypoint-live][field]") {
   PlatformPlacementFixture fixture;
   for (std::uint8_t current = 0; current < 4; ++current) {
-    fixture.platforms[1].current_waypoint = current;
+    fixture.platforms[1].path.current_waypoint = current;
     CHECK(VS::Field::MovingPlatformTargetWaypointEntry(1) ==
           &fixture.platforms[1].waypoints[current]);
   }
@@ -1416,20 +1404,19 @@ TEST_CASE(
     "byte",
     "[platform-control-live][field]") {
   PlatformPlacementFixture fixture;
-  fixture.platforms[0].motion_ticks = 65535;
-  fixture.platforms[0].is_waiting = 1;
-  fixture.platforms[0].terminal_waypoint = 3;
+  fixture.platforms[0].path.motion_ticks = 65535;
+  fixture.platforms[0].path.waiting = true;
+  fixture.platforms[0].path.terminal_waypoint = 3;
   VS::Field::platformFreezeFrames = 0;
   for (const auto rider : std::array<std::int32_t, 8>{
            -1, 0, 1, 127, 128, 65535, std::numeric_limits<std::int32_t>::min(),
            std::numeric_limits<std::int32_t>::max()}) {
     VS::Field::platformBounceFrames[0] = 7;
     auto expected = fixture.platforms[0];
-    expected.rider_actor = static_cast<std::uint32_t>(rider) & 127;
+    expected.path.rider_actor =
+        static_cast<std::uint8_t>(static_cast<std::uint32_t>(rider) & 127);
     REQUIRE(VS::Field::SetMovingPlatformActorEntry(0, rider) == 1);
-    using Bytes = std::array<std::byte, sizeof(expected)>;
-    CHECK(std::bit_cast<Bytes>(fixture.platforms[0]) ==
-          std::bit_cast<Bytes>(expected));
+    CHECK(SamePlatform(fixture.platforms[0], expected));
     CHECK(VS::Field::platformBounceFrames[0] == (rider >= 0 ? 0 : 7));
   }
   VS::Field::platformFreezeFrames = -1;
@@ -1438,22 +1425,19 @@ TEST_CASE(
   CHECK(VS::Field::platformBounceFrames[0] == 7);
 }
 
-TEST_CASE("Native platform control and dwell refuse invalid record spans",
-          "[platform-control-live][field]") {
+TEST_CASE(
+    "Native platform control and dwell refuse indices past four platforms",
+    "[platform-control-live][field]") {
   PlatformPlacementFixture fixture;
   CHECK(VS::Field::SetMovingPlatformActorEntry(-1, 1) == 0);
   CHECK(VS::Field::SetMovingPlatformActorEntry(2, 1) == 0);
   CHECK(VS::Field::MovingPlatformDwellTicksEntry(-1) == UINT32_MAX);
-  VS::Field::roomData.header.moving_platforms_length =
-      sizeof fixture.platforms - 1;
+  ZeroPlatforms(fixture.platforms, VS::Field::kMovingPlatformCapacity + 1);
+  const auto saved = fixture.platforms;
   CHECK(VS::Field::SetMovingPlatformActorEntry(0, 1) == 0);
   CHECK(VS::Field::MovingPlatformDwellTicksEntry(0) == UINT32_MAX);
-  VS::Field::roomData.header.moving_platforms_length = sizeof fixture.platforms;
-  VS::Field::roomData.moving_platforms =
-      reinterpret_cast<VS::Field::MpdMovingPlatform*>(
-          reinterpret_cast<std::byte*>(fixture.platforms.data()) + 1);
-  CHECK(VS::Field::SetMovingPlatformActorEntry(0, 1) == 0);
-  VS::Field::roomData.moving_platforms = nullptr;
+  CHECK(SamePlatforms(fixture.platforms, saved));
+  VS::Field::ClearCurrentRoom();
   CHECK(VS::Field::SetMovingPlatformActorEntry(0, 1) == 0);
 }
 
@@ -1466,10 +1450,10 @@ TEST_CASE(
   VS::Field::SetMovingPlatformsPausedEntry(65535);
   CHECK(VS::Field::areMovingPlatformsPaused == 255);
   CHECK(VS::Field::platformFreezeFrames == 47);
-  fixture.platforms[0].motion_ticks = 65535;
-  fixture.platforms[0].is_waiting = 1;
+  fixture.platforms[0].path.motion_ticks = 65535;
+  fixture.platforms[0].path.waiting = true;
   CHECK(VS::Field::MovingPlatformDwellTicksEntry(0) == 65535);
-  fixture.platforms[0].is_waiting = 0;
+  fixture.platforms[0].path.waiting = false;
   CHECK(VS::Field::MovingPlatformDwellTicksEntry(0) == UINT32_MAX);
 }
 
@@ -1484,7 +1468,7 @@ TEST_CASE(
   CHECK(VS::Field::isPlatformFreezeTintActive == 1);
   REQUIRE(VS::Field::FreezeLiveMovingPlatforms(-1));
   CHECK(VS::Field::platformFreezeFrames == -1);
-  VS::Field::roomData.header.moving_platforms_length = 0;
+  fixture.platforms.clear();
   VS::Field::FreezeMovingPlatformsEntry(180);
   CHECK(VS::Field::platformFreezeFrames == -1);
 }
@@ -1500,10 +1484,8 @@ TEST_CASE("Temporary room freeze native entry preserves packed platform data",
   CHECK(VS::Field::platformFreezeFrames == 180);
   CHECK(VS::Field::isPlatformFreezeTintActive == 1);
   CHECK(VS::Field::areMovingPlatformsPaused == 128);
-  using Bytes = std::array<std::byte, sizeof(fixture.platforms)>;
-  CHECK(std::bit_cast<Bytes>(fixture.platforms) ==
-        std::bit_cast<Bytes>(before));
-  VS::Field::roomData.header.moving_platforms_length = 0;
+  CHECK(SamePlatforms(fixture.platforms, before));
+  fixture.platforms.clear();
   VS::Field::platformFreezeFrames = 47;
   CHECK_FALSE(VS::Field::FreezeLiveRoomGimmicksTemporarily());
   VS::Field::FreezeRoomGimmicksTemporarilyEntry();
@@ -1525,16 +1507,14 @@ TEST_CASE("Native platform visibility changes only record and geometry bits",
   GeometryWords geometry{1, 0x12345678, 7, 8, 9};
   VS::Field::roomData.geometry = geometry.data();
   VS::Field::roomData.header.geometry_length = sizeof geometry;
-  using Bytes = std::array<std::byte, sizeof(fixture.platforms)>;
   for (const auto value : {INT32_MIN, INT32_MAX, -1, 0, 1, 2, 65536}) {
     auto expected = fixture.platforms;
     const bool hidden = (static_cast<std::uint32_t>(value) & 1) == 0;
-    expected[0].is_hidden = hidden;
+    expected[0].path.hidden = hidden;
     auto expected_geometry = geometry;
     expected_geometry[1] = hidden ? geometry[1] | 0x100 : geometry[1] & ~0x100;
     REQUIRE(VS::Field::SetLiveMovingPlatformVisibility(0, value));
-    CHECK(std::bit_cast<Bytes>(fixture.platforms) ==
-          std::bit_cast<Bytes>(expected));
+    CHECK(SamePlatforms(fixture.platforms, expected));
     CHECK(geometry == expected_geometry);
   }
 }
@@ -1543,27 +1523,23 @@ TEST_CASE("Native platform visibility retains missing geometry and bounds",
           "[platform-visibility-live][field]") {
   PlatformPlacementFixture fixture;
   REQUIRE(VS::Field::SetLiveMovingPlatformVisibility(0, 1));
-  CHECK(fixture.platforms[0].is_hidden == 0);
+  CHECK_FALSE(fixture.platforms[0].path.hidden);
   CHECK_FALSE(VS::Field::SetLiveMovingPlatformVisibility(-1, 0));
   CHECK_FALSE(VS::Field::SetLiveMovingPlatformVisibility(2, 0));
-  VS::Field::roomData.header.moving_platforms_length =
-      sizeof fixture.platforms - 1;
+  CHECK_FALSE(fixture.platforms[0].path.hidden);
+  CHECK(fixture.platforms[1].path.hidden);
+  VS::Field::ClearCurrentRoom();
   CHECK_FALSE(VS::Field::SetLiveMovingPlatformVisibility(0, 0));
-  CHECK(fixture.platforms[0].is_hidden == 0);
-  VS::Field::roomData.moving_platforms = nullptr;
   VS::Field::SetMovingPlatformVisibilityEntry(0, 0);
-  CHECK(fixture.platforms[0].is_hidden == 0);
 }
 
 TEST_CASE("Native platform visibility supports the fifth bounded record",
           "[platform-visibility-live][field]") {
   PlatformPlacementFixture fixture;
-  std::array<VS::Field::MpdMovingPlatform, 5> platforms{};
-  VS::Field::roomData.moving_platforms = platforms.data();
-  VS::Field::roomData.header.moving_platforms_length = sizeof platforms;
+  ZeroPlatforms(fixture.platforms, 5);
   REQUIRE(VS::Field::SetLiveMovingPlatformVisibility(4, 0));
-  CHECK(platforms[4].is_hidden == 1);
-  CHECK(platforms[0].is_hidden == 0);
+  CHECK(fixture.platforms[4].path.hidden);
+  CHECK_FALSE(fixture.platforms[0].path.hidden);
 }
 
 TEST_CASE("Platform visibility retains its original module address",
@@ -1654,32 +1630,31 @@ TEST_CASE(
     "[platform-waypoint-live][field]") {
   PlatformPlacementFixture fixture;
   auto& platform = fixture.platforms[0];
-  platform.scene_object_id = 0;
-  platform.rider_actor = 127;
-  platform.motion_ticks = 65535;
-  platform.is_waiting = 1;
-  platform.end_waypoint = 1;
-  platform.terminal_waypoint = 2;
-  platform.waypoints[2] =
-      VECTOR{.vx = -4097, .vy = -8191, .vz = 8193, .pad = 17};
+  platform.record.group = 0;
+  platform.path.rider_actor = 127;
+  platform.path.motion_ticks = 65535;
+  platform.path.waiting = true;
+  platform.path.end_waypoint = 3;
+  platform.path.terminal_waypoint = 2;
+  platform.waypoints[2] = {
+      .x = -4097, .y = -8191, .z = 8193, .dwell_ticks = 17};
   GeometryWords geometry{1, 0x12345678, 0, 0, 0, 7, 8, 9, 10};
   VS::Field::roomData.geometry = geometry.data();
   VS::Field::roomData.header.geometry_length = sizeof geometry;
   auto expected = platform;
-  expected.is_hidden = 0;
-  expected.is_waiting = 0;
-  expected.is_moving_forward = 1;
-  expected.rider_actor = 0;
-  expected.start_waypoint = 2;
-  expected.current_waypoint = 3;
-  expected.current_segment = 2;
-  expected.motion_ticks = 0;
-  expected.position_x = -4097;
-  expected.position_y = -8191;
-  expected.position_z = 8193;
+  expected.path.hidden = false;
+  expected.path.waiting = false;
+  expected.path.moving_forward = true;
+  expected.path.rider_actor = 0;
+  expected.path.start_waypoint = 2;
+  expected.path.current_waypoint = 3;
+  expected.path.current_segment = 2;
+  expected.path.motion_ticks = 0;
+  expected.path.x = -4097;
+  expected.path.y = -8191;
+  expected.path.z = 8193;
   REQUIRE(VS::Field::ResetLiveMovingPlatformWaypoint(0, -1));
-  using Bytes = std::array<std::byte, sizeof(expected)>;
-  CHECK(std::bit_cast<Bytes>(platform) == std::bit_cast<Bytes>(expected));
+  CHECK(SamePlatform(platform, expected));
   CHECK(geometry == GeometryWords{1, 0x12345678, -1, 1, 2, 7, 8, 9, 10});
 }
 
@@ -1692,8 +1667,22 @@ TEST_CASE(
   CHECK_FALSE(VS::Field::ResetLiveMovingPlatformWaypoint(-1, 0));
   CHECK_FALSE(VS::Field::ResetLiveMovingPlatformWaypoint(2, 0));
   CHECK_FALSE(VS::Field::ResetLiveMovingPlatformWaypoint(0, -2));
-  using Bytes = std::array<std::byte, sizeof(saved)>;
-  CHECK(std::bit_cast<Bytes>(fixture.platforms) == std::bit_cast<Bytes>(saved));
+  CHECK(SamePlatforms(fixture.platforms, saved));
+}
+
+TEST_CASE(
+    "Native waypoint reset refuses a dock past the platform's path unchanged",
+    "[platform-waypoint-live][field]") {
+  PlatformPlacementFixture fixture;
+  auto& platform = fixture.platforms[0];
+  platform.path.end_waypoint = 1;
+  platform.path.terminal_waypoint = 3;
+  const auto saved = fixture.platforms;
+  CHECK_FALSE(VS::Field::ResetLiveMovingPlatformWaypoint(0, -1));
+  CHECK_FALSE(VS::Field::ResetLiveMovingPlatformWaypoint(0, 2));
+  CHECK(SamePlatforms(fixture.platforms, saved));
+  CHECK(VS::Field::ResetLiveMovingPlatformWaypoint(0, 1));
+  CHECK(platform.path.start_waypoint == 1);
 }
 
 TEST_CASE("Geometry position setter rejects truncated groups without mutation",
@@ -1724,8 +1713,8 @@ TEST_CASE(
   const auto contact = VS::Field::LiveMovingPlatformPlacement(3);
   REQUIRE(contact.has_value());
   CheckAuthoredPlacement(*contact);
-  CHECK(fixture.platforms[0].is_hidden == 1);
-  CHECK(fixture.platforms[1].is_hidden == 1);
+  CHECK(fixture.platforms[0].path.hidden);
+  CHECK(fixture.platforms[1].path.hidden);
   std::array<VS::Field::PlatformContact, 4> visible{};
   CHECK(VS::Field::CollectMovingPlatformPositionsEntry(visible.data()) == 0);
   CHECK_FALSE(VS::Field::FindLiveMovingPlatformById(3).has_value());
@@ -1735,7 +1724,7 @@ TEST_CASE(
     "Visible platform placement preserves the original contact and bounce",
     "[field][platform-placement]") {
   PlatformPlacementFixture fixture;
-  fixture.platforms[1].is_hidden = 0;
+  fixture.platforms[1].path.hidden = false;
   for (int frame = 0; frame < 7; ++frame) {
     VS::Field::platformBounceFrames[1] = static_cast<char>(frame);
     std::array<VS::Field::PlatformContact, 4> visible{};
@@ -1757,11 +1746,11 @@ TEST_CASE(
 TEST_CASE("Visible-platform lookup returns its contact by value",
           "[field][platform-placement]") {
   PlatformPlacementFixture fixture;
-  fixture.platforms[1].is_hidden = 0;
+  fixture.platforms[1].path.hidden = false;
   const auto contact = VS::Field::FindLiveMovingPlatformById(3);
   REQUIRE(contact.has_value());
   REQUIRE(VS::Field::LiveMovingPlatformPlacement(2).has_value());
-  fixture.platforms[1].position_x += 64 * kQ12Unit;
+  fixture.platforms[1].path.x += 64 * kQ12Unit;
   CheckAuthoredPlacement(*contact);
 }
 
@@ -1770,11 +1759,10 @@ TEST_CASE("Invalid platform placement reports no contact",
   PlatformPlacementFixture fixture;
   CHECK_FALSE(VS::Field::LiveMovingPlatformPlacement(1).has_value());
   CHECK_FALSE(VS::Field::LiveMovingPlatformPlacement(4).has_value());
-  VS::Field::roomData.header.moving_platforms_length = 1;
-  CHECK_FALSE(VS::Field::LiveMovingPlatformPlacement(3).has_value());
-  VS::Field::roomData.header.moving_platforms_length =
-      sizeof(fixture.platforms);
   VS::Field::platformBounceFrames[1] = 8;
+  CHECK_FALSE(VS::Field::LiveMovingPlatformPlacement(3).has_value());
+  VS::Field::platformBounceFrames[1] = 7;
+  ZeroPlatforms(fixture.platforms, VS::Field::kMovingPlatformCapacity + 1);
   CHECK_FALSE(VS::Field::LiveMovingPlatformPlacement(3).has_value());
 }
 
@@ -1902,7 +1890,7 @@ TEST_CASE("Jump to a visible platform targets its contact position",
           "[field][platform-placement][issue-257]") {
   PlatformPlacementFixture fixture;
   PlatformErrorLog log;
-  fixture.platforms[1].is_hidden = 0;
+  fixture.platforms[1].path.hidden = false;
   auto actor = OnPlatform();
   actor.instance.position.vy = -600;  // the platform top is 168 above
   auto* saved = VS::Actors::actorRecords[0];
@@ -1932,7 +1920,7 @@ TEST_CASE("Platform contact update follows and anchors a visible platform",
           "[field][platform-placement][issue-257]") {
   PlatformPlacementFixture fixture;
   PlatformErrorLog log;
-  fixture.platforms[1].is_hidden = 0;
+  fixture.platforms[1].path.hidden = false;
   auto actor = OnPlatform();
   actor.platform_anchor = {1210, -768, 440, 0};
   VS::Actors::UpdateLiveActorPlatformContact(&actor, 0);

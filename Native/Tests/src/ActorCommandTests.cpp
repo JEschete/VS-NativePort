@@ -35,6 +35,7 @@
 #include "Field/PlatformPlacementLive.hpp"
 #include "Field/RoomLoadingLiveState.hpp"
 #include "Legacy/Psx.hpp"
+#include "TestSupport/RoomInstances.hpp"
 
 namespace {
 // Catch2's REQUIRE throws, but clang-tidy cannot see that; the explicit throw
@@ -632,31 +633,30 @@ TEST_CASE("AI direction captures preserve short payloads and bound long ones",
 namespace {
 void CaptureIndependentPlatformFrames(VS::Battle::Ai::FrameContext& first,
                                       VS::Battle::Ai::FrameContext& second) {
-  std::array<VS::Field::MpdMovingPlatform, 1> platforms{};
   std::array<std::uint8_t, VS::Battle::Ai::kTerrainRegionOffset + 4>
       auxiliary{};
   RoomCommandFixture fixture;
   fixture.InitializeRoom(auxiliary);
-  VS::Field::roomData.moving_platforms = platforms.data();
-  VS::Field::roomData.header.moving_platforms_length = sizeof(platforms);
+  const VS::test_support::ScopedRoomInstance room;
+  VS::test_support::ZeroPlatforms(room.Platforms(), 1);
   VS::Field::platformBounceFrames[0] = 7;
   VS::Field::platformFreezeFrames = 0;
-  auto& platform = platforms[0];
-  platform.position_x = 2 << 19;
-  platform.position_z = 1 << 19;
-  platform.waypoints[0].vx = 200;
-  platform.waypoints[1].vx = 500;
-  platform.is_waiting = 1;
-  platform.motion_ticks = 41;
+  auto& platform = room.Platforms()[0];
+  platform.path.x = 2 << 19;
+  platform.path.z = 1 << 19;
+  platform.waypoints[0].x = 200;
+  platform.waypoints[1].x = 500;
+  platform.path.waiting = true;
+  platform.path.motion_ticks = 41;
   VS::Battle::Ai::routeGates[0].tile_x = 1;
   VS::Battle::Ai::routeGates[0].tile_z = 1;
   VS::Battle::Ai::routeGates[1].tile_x = 2;
   VS::Battle::Ai::routeGates[1].tile_z = 1;
   VS::Battle::Ai::CaptureLiveActorAiQueryInputs(first);
   REQUIRE(VS::Field::SetLiveMovingPlatformActor(0, 1));
-  platform.position_x = 5 << 19;
-  platform.current_waypoint = 1;
-  platform.is_waiting = 0;
+  platform.path.x = 5 << 19;
+  platform.path.current_waypoint = 1;
+  platform.path.waiting = false;
   VS::Battle::Ai::CaptureLiveActorAiQueryInputs(second);
 }
 }  // namespace
@@ -687,18 +687,16 @@ TEST_CASE("AI platform captures preserve distinct consumer capacities",
   const std::size_t count =
       GENERATE(std::size_t{4}, std::size_t{13},
                std::size(VS::Field::platformBounceFrames));
-  std::vector<VS::Field::MpdMovingPlatform> platforms(count);
   RoomCommandFixture fixture;
   fixture.InitializeRoom({});
-  VS::Field::roomData.moving_platforms = platforms.data();
-  VS::Field::roomData.header.moving_platforms_length =
-      static_cast<std::uint32_t>(count * sizeof(platforms.front()));
+  const VS::test_support::ScopedRoomInstance room;
+  VS::test_support::ZeroPlatforms(room.Platforms(), count);
   std::fill(VS::Field::platformBounceFrames.begin(),
             VS::Field::platformBounceFrames.end(), 7);
-  for (auto& platform : platforms) {
-    platform.is_waiting = 1;
-    platform.motion_ticks = 33;
-    platform.waypoints[0].vx = 123;
+  for (auto& platform : room.Platforms()) {
+    platform.path.waiting = true;
+    platform.path.motion_ticks = 33;
+    platform.waypoints[0].x = 123;
   }
   VS::Battle::Ai::FrameContext frame;
   VS::Battle::Ai::CaptureLiveActorAiQueryInputs(frame);
@@ -715,21 +713,13 @@ TEST_CASE("AI platform captures preserve distinct consumer capacities",
   CHECK(VS::Battle::Ai::FindLiveRouteGateLink(frame, 0, true) == link);
 }
 
-TEST_CASE("AI capture retains malformed platform errors without eager use",
+TEST_CASE("AI capture retains oversized platform errors without eager use",
           "[ai][frame-platform][room-context][issue-57]") {
-  const int malformed = GENERATE(0, 1, 2);
-  std::vector<VS::Field::MpdMovingPlatform> platforms(
-      std::size(VS::Field::platformBounceFrames) + 1);
   RoomCommandFixture fixture;
   fixture.InitializeRoom({});
-  VS::Field::roomData.moving_platforms =
-      malformed == 2 ? nullptr : platforms.data();
-  VS::Field::roomData.header.moving_platforms_length =
-      static_cast<std::uint32_t>(
-          malformed == 0
-              ? sizeof(platforms.front()) - 1
-              : (malformed == 1 ? platforms.size() * sizeof(platforms.front())
-                                : sizeof(platforms.front())));
+  const VS::test_support::ScopedRoomInstance room;
+  VS::test_support::ZeroPlatforms(
+      room.Platforms(), std::size(VS::Field::platformBounceFrames) + 1);
   VS::Battle::Ai::FrameContext frame;
   VS::Battle::Ai::CaptureLiveActorAiQueryInputs(frame);
   CHECK_FALSE(frame.moving_platforms);

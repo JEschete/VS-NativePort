@@ -37,6 +37,7 @@
 #include "Core/FrameTiming.hpp"
 #include "Core/Memory/HeapLive.hpp"
 #include "Field/Gimmicks.hpp"
+#include "Field/LoadedRoom.hpp"
 #include "Field/PlatformPlacementLive.hpp"
 #include "Field/Room.hpp"
 #include "Legacy/Psx.hpp"
@@ -128,11 +129,9 @@ TileOccupantPlacement PlacementOf(const VS::Field::GimmickInstance* gimmick) {
 
 std::uint32_t LiveVisiblePlatformMask() {
   constexpr std::size_t kOriginalPlatformCapacity = 13;
-  if (VS::Field::roomData.moving_platforms == nullptr) return 0;
-  const auto bytes = VS::Field::roomData.header.moving_platforms_length;
-  Require(bytes % sizeof(VS::Field::MpdMovingPlatform) == 0 &&
-              bytes / sizeof(VS::Field::MpdMovingPlatform) <=
-                  kOriginalPlatformCapacity,
+  const std::size_t count = VS::Field::CurrentRoomPlatforms().size();
+  if (count == 0) return 0;
+  Require(count <= kOriginalPlatformCapacity,
           "Route availability: moving-platform count exceeds the original "
           "bounded buffer");
   const auto points = VS::Field::CollectLiveMovingPlatformPositions();

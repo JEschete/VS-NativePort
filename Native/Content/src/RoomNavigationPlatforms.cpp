@@ -2,6 +2,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <format>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -57,14 +58,6 @@ std::int32_t Coordinate(const RoomPlatformWaypoint& point, std::size_t axis) {
   return axis == kY ? point.y : point.z;
 }
 
-// The segment's start and end waypoints: forward s runs s to s + 1, backward
-// s (end <= s < 2 * end) runs 2 * end - s to 2 * end - s - 1.
-std::pair<std::size_t, std::size_t> SegmentEnds(std::size_t segment,
-                                                std::size_t end) {
-  if (segment < end) return {segment, segment + 1};
-  return {(2 * end) - segment, (2 * end) - segment - 1};
-}
-
 std::int32_t Velocity(std::int32_t from, std::int32_t to, std::int32_t ticks) {
   if (ticks != 0) {
     return static_cast<std::int32_t>((static_cast<std::int64_t>(to) - from) /
@@ -88,16 +81,13 @@ void PutSlot(Bytes& record, std::size_t at, const RoomPlatformWaypoint& slot) {
               static_cast<std::uint32_t>(slot.wait_ticks));
 }
 
+// The segment as the room file's slot stores it; the codec calls it only for
+// the platform's segments.
 RoomPlatformWaypoint SegmentSlot(const RoomMovingPlatform& platform,
                                  std::size_t segment) {
-  const std::size_t end = platform.waypoints.size() - 1;
-  const auto [from, to] = SegmentEnds(segment, end);
-  const std::int32_t ticks = platform.travel_ticks[segment];
-  const auto axis = [&](std::size_t index) {
-    return Velocity(Coordinate(platform.waypoints[from], index),
-                    Coordinate(platform.waypoints[to], index), ticks);
-  };
-  return {.x = axis(0), .y = axis(1), .z = axis(2), .wait_ticks = ticks};
+  const RoomPlatformSegment slot =
+      PlatformSegment(platform, segment).value_or(RoomPlatformSegment{});
+  return {.x = slot.x, .y = slot.y, .z = slot.z, .wait_ticks = slot.ticks};
 }
 
 Status CheckInitialState(Section record, std::string_view where) {
@@ -309,3 +299,25 @@ std::expected<Bytes, std::string> EncodePlatforms(
 }
 
 }  // namespace VS::Content::room_navigation
+
+namespace VS::Content {
+std::optional<RoomPlatformSegment> PlatformSegment(
+    const RoomMovingPlatform& platform, std::size_t segment) {
+  const std::size_t points = platform.waypoints.size();
+  if (points < 2 || segment >= 2 * (points - 1) ||
+      segment >= platform.travel_ticks.size()) {
+    return std::nullopt;
+  }
+  const std::size_t last = points - 1;
+  const std::size_t from = segment < last ? segment : (2 * last) - segment;
+  const std::size_t to = segment < last ? segment + 1 : from - 1;
+  const std::int32_t ticks = platform.travel_ticks[segment];
+  const auto axis = [&](std::size_t index) {
+    return room_navigation::Velocity(
+        room_navigation::Coordinate(platform.waypoints[from], index),
+        room_navigation::Coordinate(platform.waypoints[to], index), ticks);
+  };
+  return RoomPlatformSegment{
+      .x = axis(0), .y = axis(1), .z = axis(2), .ticks = ticks};
+}
+}  // namespace VS::Content

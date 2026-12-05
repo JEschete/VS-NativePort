@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <cstdint>
 #include <memory>
 #include <optional>
@@ -12,6 +13,8 @@
 #include "Content/RoomGameplay.hpp"
 #include "Content/RoomNavigation.hpp"
 #include "Field/DoorRecord.hpp"
+#include "Field/Mpd.hpp"
+#include "Field/PlatformPlacement.hpp"
 #include "Field/WeatherArea.hpp"
 #include "Items/ItemRecords.hpp"
 
@@ -74,6 +77,37 @@ struct LockTrigger {
 // the door's reserved bytes are zero.
 [[nodiscard]] DoorRecord RoomDoorRecord(const Content::RoomDoor& door) noexcept;
 
+// A moving platform with the state the game keeps on it, which the original
+// wrote over the room file's record.
+struct MovingPlatform {
+  Content::RoomMovingPlatform record;
+  // The waypoints (position and the wait there) and the segments (velocity
+  // per motion tick and travel ticks, forward then back) in the room file's
+  // slots, which the motion code indexes by its 2- and 3-bit fields; slots
+  // past the record's are zero.
+  std::array<MovingPlatformWaypoint, kMpdPlatformWaypoints> waypoints{};
+  std::array<MovingPlatformWaypoint, kMpdPlatformSegments> segments{};
+  // Where it runs: from its first waypoint toward the second, with no rider.
+  MovingPlatformWaypointState path;
+  // The deck's tile cell in the room file's layout until the room's cells are
+  // typed; its docked bit holds whether the platform is docked.
+  MpdTileCell deck_cell{};
+};
+
+// The geometry group the platform moves, 255 for none, as the room file
+// stores it.
+[[nodiscard]] std::uint8_t PlatformGeometryGroup(
+    const Content::RoomMovingPlatform& platform) noexcept;
+
+// `cell` in the room file's tile cell layout. A converted room's fields fit
+// it, as its room file encoding checks before the room loads.
+[[nodiscard]] MpdTileCell TileCellOf(
+    const Content::RoomTileCell& cell) noexcept;
+
+// The platform as the room starts it.
+[[nodiscard]] MovingPlatform InitialMovingPlatform(
+    const Content::RoomMovingPlatform& record);
+
 struct RoomInstance {
   // The records the instance was built from; null for a test's room.
   Content::SharedRoom definition;
@@ -96,6 +130,9 @@ struct RoomInstance {
   std::vector<FloorTrigger> floor_triggers;
   // The locked doors the records' lock triggers place, in order, closed.
   std::vector<LockTrigger> lock_triggers;
+  // The moving platforms the records place, in order, each at its first
+  // waypoint.
+  std::vector<MovingPlatform> moving_platforms;
 };
 
 // The current room's converted records; null when no room is loaded or its
@@ -106,6 +143,9 @@ struct RoomInstance {
 // The current room's transition doors in order, which the game only reads;
 // empty when no room is loaded. Valid until the room changes.
 [[nodiscard]] std::span<const Content::RoomDoor> CurrentRoomDoors() noexcept;
+// The current room's moving platforms in order; empty when no room is loaded.
+// Valid until the room changes.
+[[nodiscard]] std::span<MovingPlatform> CurrentRoomPlatforms() noexcept;
 // The room loader, as the room's sections store: builds the current room's
 // instance from `room`. A null room frees the instance.
 void SetCurrentRoomDefinition(Content::SharedRoom room);

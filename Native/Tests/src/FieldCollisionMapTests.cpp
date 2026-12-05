@@ -277,8 +277,6 @@ struct LiveRoom {
     VS::Field::roomData.tile_cells =
         reinterpret_cast<VS::Field::MpdTileCell*>(cells.data());
     VS::Field::roomData.header.tile_cells_length = sizeof cells;
-    VS::Field::roomData.moving_platforms = nullptr;
-    VS::Field::roomData.header.moving_platforms_length = 0;
   }
 };
 

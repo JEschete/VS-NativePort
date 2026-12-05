@@ -1,5 +1,7 @@
 #include "Field/LoadedRoom.hpp"
 
+#include <algorithm>
+#include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <optional>
@@ -14,6 +16,8 @@
 #include "Content/RoomNavigation.hpp"
 #include "Core/Log.hpp"
 #include "Field/DoorRecord.hpp"
+#include "Field/Mpd.hpp"
+#include "Field/PlatformPlacement.hpp"
 #include "Items/ChestLoot.hpp"
 #include "Items/ItemRecords.hpp"
 #include "Items/Loot.hpp"
@@ -100,12 +104,23 @@ std::vector<LockTrigger> RoomLockTriggers(const Content::RoomDefinition& room) {
   return locks;
 }
 
+std::vector<MovingPlatform> RoomMovingPlatforms(
+    const Content::RoomDefinition& room) {
+  std::vector<MovingPlatform> platforms;
+  platforms.reserve(room.navigation.platforms.size());
+  for (const Content::RoomMovingPlatform& record : room.navigation.platforms) {
+    platforms.push_back(InitialMovingPlatform(record));
+  }
+  return platforms;
+}
+
 RoomInstance& Install(Content::SharedRoom definition,
                       Content::RoomDefinition room) {
   std::unique_ptr<const Audio::SoundEffectBank> bank = RoomSoundBank(room);
   std::vector<Items::TreasureChest> chests = RoomChests(room);
   std::vector<FloorTrigger> floor_triggers = RoomFloorTriggers(room);
   std::vector<LockTrigger> lock_triggers = RoomLockTriggers(room);
+  std::vector<MovingPlatform> platforms = RoomMovingPlatforms(room);
   return currentRoom.emplace(
       RoomInstance{.definition = std::move(definition),
                    .room = std::move(room),
@@ -113,7 +128,8 @@ RoomInstance& Install(Content::SharedRoom definition,
                    .sound_bank = std::move(bank),
                    .chests = std::move(chests),
                    .floor_triggers = std::move(floor_triggers),
-                   .lock_triggers = std::move(lock_triggers)});
+                   .lock_triggers = std::move(lock_triggers),
+                   .moving_platforms = std::move(platforms)});
 }
 }  // namespace
 
@@ -157,6 +173,81 @@ DoorRecord RoomDoorRecord(const Content::RoomDoor& door) noexcept {
   };
 }
 
+std::uint8_t PlatformGeometryGroup(
+    const Content::RoomMovingPlatform& platform) noexcept {
+  constexpr std::uint32_t kNoGroup = 0xFF;
+  return static_cast<std::uint8_t>(platform.group.value_or(kNoGroup));
+}
+
+MpdTileCell TileCellOf(const Content::RoomTileCell& cell) noexcept {
+  constexpr std::uint32_t kOccludesView = 1;
+  constexpr std::uint32_t kSphereFloor = 2;
+  const auto bit = [](bool value) { return value ? 1U : 0U; };
+  MpdTileCell tile{};
+  tile.surface_kind = cell.surface_kind;
+  tile.is_slope = bit(cell.slope);
+  tile.blocks_sphere_terrain = bit(cell.blocks_sphere);
+  tile.passability = static_cast<std::uint32_t>(cell.passability);
+  tile.has_event_trigger = bit(cell.event_trigger);
+  tile.is_platform_docked = bit(cell.door);
+  tile.has_room_trigger = bit(cell.room_trigger);
+  tile.is_pit = bit(cell.pit);
+  tile.occlusion_and_floor_flags = (cell.occludes_view ? kOccludesView : 0U) |
+                                   (cell.sphere_floor ? kSphereFloor : 0U);
+  tile.forbids_gimmick_placement = bit(cell.no_gimmick);
+  tile.ai_area = cell.ai_area;
+  tile.ai_no_walk = bit(cell.ai_no_walk);
+  tile.ai_no_flight = bit(cell.ai_no_flight);
+  tile.ai_terrain_classes = cell.ai_terrain_classes;
+  return tile;
+}
+
+MovingPlatform InitialMovingPlatform(
+    const Content::RoomMovingPlatform& record) {
+  constexpr std::uint8_t kNoRider = 127;
+  constexpr std::uint32_t kWaypointMask = 3;
+  MovingPlatform platform{.record = record,
+                          .waypoints = {},
+                          .segments = {},
+                          .path = {},
+                          .deck_cell = TileCellOf(record.deck_cell)};
+  const std::size_t points =
+      std::min(record.waypoints.size(), platform.waypoints.size());
+  for (std::size_t index = 0; index < points; ++index) {
+    const Content::RoomPlatformWaypoint& point = record.waypoints[index];
+    platform.waypoints[index] = {.x = point.x,
+                                 .y = point.y,
+                                 .z = point.z,
+                                 .dwell_ticks = point.wait_ticks};
+  }
+  for (std::size_t index = 0; index < platform.segments.size(); ++index) {
+    const std::optional<Content::RoomPlatformSegment> segment =
+        Content::PlatformSegment(record, index);
+    if (!segment) break;
+    platform.segments[index] = {.x = segment->x,
+                                .y = segment->y,
+                                .z = segment->z,
+                                .dwell_ticks = segment->ticks};
+  }
+  const MovingPlatformWaypoint& first = platform.waypoints.front();
+  platform.path = {
+      .hidden = record.hidden,
+      .waiting = false,
+      .moving_forward = true,
+      .rider_actor = kNoRider,
+      .start_waypoint = 0,
+      .current_waypoint = 1,
+      .current_segment = 0,
+      .end_waypoint = static_cast<std::uint8_t>(points == 0 ? 0 : points - 1),
+      .terminal_waypoint =
+          static_cast<std::uint8_t>(record.dock_waypoint & kWaypointMask),
+      .motion_ticks = 0,
+      .x = first.x,
+      .y = first.y,
+      .z = first.z};
+  return platform;
+}
+
 const Content::ConvertedRoom* CurrentRoomDefinition() noexcept {
   return currentRoom ? currentRoom->definition.get() : nullptr;
 }
@@ -168,6 +259,11 @@ RoomInstance* CurrentRoomInstance() noexcept {
 std::span<const Content::RoomDoor> CurrentRoomDoors() noexcept {
   if (!currentRoom) return {};
   return currentRoom->room.gameplay.doors;
+}
+
+std::span<MovingPlatform> CurrentRoomPlatforms() noexcept {
+  if (!currentRoom) return {};
+  return currentRoom->moving_platforms;
 }
 
 void SetCurrentRoomDefinition(Content::SharedRoom room) {

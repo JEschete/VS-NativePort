@@ -11,7 +11,6 @@
 #include <span>
 #include <string>
 #include <tuple>
-#include <type_traits>
 #include <vector>
 
 #include "Core/Log.hpp"
@@ -21,7 +20,7 @@
 #include "Field/Doors.hpp"
 #include "Field/Gimmicks.hpp"
 #include "Field/InteractionTargetLive.hpp"
-#include "Field/Mpd.hpp"
+#include "Field/LoadedRoom.hpp"
 #include "Field/PlatformPlacement.hpp"
 #include "Field/Room.hpp"
 #include "Field/RoomEffectsLive.hpp"
@@ -42,6 +41,7 @@ using VS::Core::Gte::SVECTOR;
 
 namespace {
 using VS::Field::kMovingPlatformCapacity;
+using VS::Field::MovingPlatform;
 using VS::Field::MovingPlatformPose;
 using Poses = std::array<MovingPlatformPose, kMovingPlatformCapacity>;
 using ShadowCorners = decltype(VS::Field::MovingPlatformShadow::vertices);
@@ -61,39 +61,31 @@ constexpr auto kFreezePalette = FrozenPaletteValues();
 constexpr std::size_t kBounceOffsetCount = 7;
 static_assert(std::tuple_size_v<decltype(VS::Field::kPlatformBounceOffsets)> ==
               kBounceOffsetCount);
-using WaypointTable = decltype(VS::Field::MpdMovingPlatform::waypoints);
-constexpr std::size_t kWaypointCount = std::tuple_size_v<WaypointTable>;
-using SegmentTable = decltype(VS::Field::MpdMovingPlatform::segment_velocities);
-constexpr std::size_t kSegmentCount = std::tuple_size_v<SegmentTable>;
-using Waypoints = std::array<VS::Field::MovingPlatformWaypoint, kWaypointCount>;
-using Segments = std::array<VS::Field::MovingPlatformWaypoint, kSegmentCount>;
 
-struct LivePlatformMotionTables {
-  Waypoints waypoints{};
-  Segments velocities{};
-};
-
-std::span<VS::Field::MpdMovingPlatform> PlatformRecords(
+// The current room's platforms; none when they are more than `capacity`.
+std::span<MovingPlatform> PlatformRecords(
     std::size_t capacity = kMovingPlatformCapacity) {
-  const auto bytes = VS::Field::roomData.header.moving_platforms_length;
-  if (VS::Field::roomData.moving_platforms == nullptr ||
-      bytes % sizeof(VS::Field::MpdMovingPlatform) != 0 ||
-      bytes > capacity * sizeof(VS::Field::MpdMovingPlatform) ||
-      reinterpret_cast<std::uintptr_t>(VS::Field::roomData.moving_platforms) %
-              alignof(VS::Field::MpdMovingPlatform) !=
-          0) {
-    return {};
-  }
-  return {VS::Field::roomData.moving_platforms,
-          bytes / sizeof(VS::Field::MpdMovingPlatform)};
+  const std::span<MovingPlatform> platforms = VS::Field::CurrentRoomPlatforms();
+  return platforms.size() <= capacity ? platforms : std::span<MovingPlatform>{};
 }
 
-VS::Field::MpdMovingPlatform* PlatformRecord(
-    int index, std::size_t capacity = kMovingPlatformCapacity) {
+MovingPlatform* PlatformRecord(int index,
+                               std::size_t capacity = kMovingPlatformCapacity) {
   const auto records = PlatformRecords(capacity);
   return index >= 0 && static_cast<std::size_t>(index) < records.size()
              ? &records[static_cast<std::size_t>(index)]
              : nullptr;
+}
+
+// Whether `platforms`, taken at `generation`, are still the current room's:
+// the hosts keep them across calls that may change the room.
+bool CurrentPlatforms(std::span<const MovingPlatform> platforms,
+                      std::uint64_t generation) {
+  const std::span<const MovingPlatform> current =
+      VS::Field::CurrentRoomPlatforms();
+  return generation == VS::Field::LiveInteractionTargetDomain().generation &&
+         current.data() == platforms.data() &&
+         current.size() == platforms.size();
 }
 
 class LiveFreezeHost final : public VS::Field::MovingPlatformFreezeHost {
@@ -108,8 +100,7 @@ class LiveFreezeHost final : public VS::Field::MovingPlatformFreezeHost {
 class LivePlatformAppearanceHost final
     : public VS::Field::MovingPlatformAppearanceHost {
  public:
-  explicit LivePlatformAppearanceHost(
-      std::span<VS::Field::MpdMovingPlatform> records)
+  explicit LivePlatformAppearanceHost(std::span<const MovingPlatform> records)
       : records_(records),
         generation_(VS::Field::LiveInteractionTargetDomain().generation) {}
   bool LoadPalette(bool frozen) override {
@@ -150,39 +141,34 @@ class LivePlatformAppearanceHost final
   }
 
  private:
-  bool Valid() const {
-    return generation_ == VS::Field::LiveInteractionTargetDomain().generation &&
-           VS::Field::roomData.moving_platforms == records_.data() &&
-           VS::Field::roomData.header.moving_platforms_length ==
-               records_.size_bytes();
-  }
-  std::span<VS::Field::MpdMovingPlatform> records_;
+  bool Valid() const { return CurrentPlatforms(records_, generation_); }
+  std::span<const MovingPlatform> records_;
   std::uint64_t generation_;
 };
 
 class LivePlatformVisibilityHost final
     : public VS::Field::MovingPlatformVisibilityHost {
  public:
-  explicit LivePlatformVisibilityHost(VS::Field::MpdMovingPlatform& record)
-      : record_(record),
-        platforms_(VS::Field::roomData.moving_platforms),
-        platform_bytes_(VS::Field::roomData.header.moving_platforms_length),
+  LivePlatformVisibilityHost(std::span<MovingPlatform> platforms,
+                             MovingPlatform& platform)
+      : platform_(platform),
+        platforms_(platforms),
         geometry_(VS::Field::roomData.geometry),
         geometry_bytes_(VS::Field::roomData.header.geometry_length),
         generation_(VS::Field::LiveInteractionTargetDomain().generation) {}
   bool StoreHidden(bool hidden) override {
     if (!Valid()) return false;
-    record_.is_hidden = hidden;
+    platform_.path.hidden = hidden;
     return true;
   }
   bool FindGeometryGroup() override {
     if (!Valid()) return false;
-    group_ = record_.scene_object_id;
+    group_ = VS::Field::PlatformGeometryGroup(platform_.record);
     return VS::Field::LiveFindRoomGeometryGroup(group_) != nullptr;
   }
   std::optional<bool> Hidden() const override {
     if (!Valid()) return std::nullopt;
-    return record_.is_hidden != 0;
+    return platform_.path.hidden;
   }
   bool StoreGeometryHidden(bool hidden) override {
     if (!Valid()) return false;
@@ -193,16 +179,12 @@ class LivePlatformVisibilityHost final
 
  private:
   bool Valid() const {
-    return generation_ == VS::Field::LiveInteractionTargetDomain().generation &&
-           platforms_ == VS::Field::roomData.moving_platforms &&
-           platform_bytes_ ==
-               VS::Field::roomData.header.moving_platforms_length &&
+    return CurrentPlatforms(platforms_, generation_) &&
            geometry_ == VS::Field::roomData.geometry &&
            geometry_bytes_ == VS::Field::roomData.header.geometry_length;
   }
-  VS::Field::MpdMovingPlatform& record_;
-  VS::Field::MpdMovingPlatform* platforms_;
-  std::uint32_t platform_bytes_;
+  MovingPlatform& platform_;
+  std::span<const MovingPlatform> platforms_;
   decltype(VS::Field::roomData.geometry) geometry_;
   std::uint32_t geometry_bytes_;
   std::uint64_t generation_;
@@ -212,8 +194,7 @@ class LivePlatformVisibilityHost final
 class LivePlatformShadowHost final
     : public VS::Field::MovingPlatformShadowHost {
  public:
-  explicit LivePlatformShadowHost(
-      std::span<VS::Field::MpdMovingPlatform> records)
+  explicit LivePlatformShadowHost(std::span<const MovingPlatform> records)
       : records_(records) {}
   void BeginView() override {
     const auto camera = VS::Render::LiveRoomCamera();
@@ -230,8 +211,8 @@ class LivePlatformShadowHost final
     constexpr int kFixedTileScale = 4096 * 128;
     constexpr int kFixedPositionScale = 4096;
     if (index >= records_.size() ||
-        VS::Field::LiveFindRoomGeometryGroup(
-            static_cast<int>(records_[index].scene_object_id)) == nullptr) {
+        VS::Field::LiveFindRoomGeometryGroup(VS::Field::PlatformGeometryGroup(
+            records_[index].record)) == nullptr) {
       return {};
     }
     const auto* cell = VS::Field::LiveCollisionCellOrAbsent(
@@ -283,67 +264,22 @@ class LivePlatformShadowHost final
   }
 
  private:
-  std::span<VS::Field::MpdMovingPlatform> records_;
+  std::span<const MovingPlatform> records_;
   std::array<VS::Core::Gte::Word, kShadowCornerCount> screen_{};
 };
 
-VS::Field::MovingPlatformWaypointState WaypointStateOf(
-    const VS::Field::MpdMovingPlatform& record) {
-  return {
-      .hidden = record.is_hidden != 0,
-      .waiting = record.is_waiting != 0,
-      .moving_forward = record.is_moving_forward != 0,
-      .rider_actor = static_cast<std::uint8_t>(record.rider_actor),
-      .start_waypoint = static_cast<std::uint8_t>(record.start_waypoint),
-      .current_waypoint = static_cast<std::uint8_t>(record.current_waypoint),
-      .current_segment = static_cast<std::uint8_t>(record.current_segment),
-      .end_waypoint = static_cast<std::uint8_t>(record.end_waypoint),
-      .terminal_waypoint = static_cast<std::uint8_t>(record.terminal_waypoint),
-      .motion_ticks = static_cast<std::uint16_t>(record.motion_ticks),
-      .x = record.position_x,
-      .y = record.position_y,
-      .z = record.position_z};
-}
-
-void StoreWaypointState(VS::Field::MpdMovingPlatform& record,
-                        const VS::Field::MovingPlatformWaypointState& state) {
-  record.is_hidden = state.hidden;
-  record.is_waiting = state.waiting;
-  record.is_moving_forward = state.moving_forward;
-  record.rider_actor = state.rider_actor;
-  record.start_waypoint = state.start_waypoint;
-  record.current_waypoint = state.current_waypoint;
-  record.current_segment = state.current_segment;
-  record.motion_ticks = state.motion_ticks;
-  record.position_x = state.x;
-  record.position_y = state.y;
-  record.position_z = state.z;
-}
-
-std::optional<VS::Field::MovingPlatformWaypointSelection> WaypointSelectionOf(
-    const VS::Field::MpdMovingPlatform& record) {
-  Waypoints points{};
-  for (std::size_t index = 0; index < points.size(); ++index) {
-    const auto& point = record.waypoints[index];
-    points[index] = {point.vx, point.vy, point.vz, point.pad};
-  }
-  return VS::Field::MovingPlatformTargetWaypoint(
-      static_cast<std::uint8_t>(record.current_waypoint), points);
-}
-
 VS::Field::MovingPlatformMotionState MotionStateOf(
-    const VS::Field::MpdMovingPlatform& record, std::size_t index) {
-  return {.waypoint = WaypointStateOf(record),
+    const MovingPlatform& platform, std::size_t index) {
+  return {.waypoint = platform.path,
           .bounce_frame = VS::Field::platformBounceFrames[index],
-          .needs_rider = record.needs_rider != 0,
-          .docked = record.tile_cell.is_platform_docked != 0};
+          .needs_rider = platform.record.needs_rider,
+          .docked = platform.deck_cell.is_platform_docked != 0};
 }
 
 class LivePlatformUpdateHost final
     : public VS::Field::MovingPlatformUpdateHost {
  public:
-  explicit LivePlatformUpdateHost(
-      std::span<VS::Field::MpdMovingPlatform> records)
+  explicit LivePlatformUpdateHost(std::span<MovingPlatform> records)
       : records_(records),
         generation_(VS::Field::LiveInteractionTargetDomain().generation) {}
 
@@ -361,8 +297,7 @@ class LivePlatformUpdateHost final
                          .freeze_frames = VS::Field::platformFreezeFrames},
              .tick_speed = VS::State::tickSpeed,
              .room_updates_paused = VS::Field::areRoomUpdatesPaused != 0,
-             .platform_section_present =
-                 VS::Field::roomData.moving_platforms != nullptr,
+             .platform_section_present = !records_.empty(),
              .frame_buffer_nonzero = VS::Render::frameBuf != 0,
              .freeze_tint_active = VS::Field::isPlatformFreezeTintActive != 0};
     return true;
@@ -380,10 +315,9 @@ class LivePlatformUpdateHost final
       std::size_t index,
       const VS::Field::MovingPlatformMotionState& state) override {
     if (!Valid() || index >= records_.size()) return false;
-    auto& record = records_[index];
-    StoreWaypointState(record, state.waypoint);
-    record.needs_rider = state.needs_rider;
-    record.tile_cell.is_platform_docked = state.docked;
+    MovingPlatform& platform = records_[index];
+    platform.path = state.waypoint;
+    platform.deck_cell.is_platform_docked = state.docked ? 1U : 0U;
     VS::Field::platformBounceFrames[index] = state.bounce_frame;
     return true;
   }
@@ -408,8 +342,8 @@ class LivePlatformUpdateHost final
   bool WriteGeometry(
       const VS::Field::MovingPlatformGeometryPlacement& placement) override {
     if (!Valid() || placement.platform_index >= records_.size()) return false;
-    const int group =
-        static_cast<int>(records_[placement.platform_index].scene_object_id);
+    const int group = VS::Field::PlatformGeometryGroup(
+        records_[placement.platform_index].record);
     if (placement.hide) {
       VS::Field::LiveHideRoomGeometryGroup(group);
     } else if (VS::Field::LiveSetRoomGeometryGroupPosition(
@@ -420,13 +354,8 @@ class LivePlatformUpdateHost final
   }
 
  private:
-  bool Valid() const {
-    return generation_ == VS::Field::LiveInteractionTargetDomain().generation &&
-           VS::Field::roomData.moving_platforms == records_.data() &&
-           VS::Field::roomData.header.moving_platforms_length ==
-               records_.size_bytes();
-  }
-  std::span<VS::Field::MpdMovingPlatform> records_;
+  bool Valid() const { return CurrentPlatforms(records_, generation_); }
+  std::span<MovingPlatform> records_;
   std::uint64_t generation_;
 };
 
@@ -434,12 +363,12 @@ std::span<const MovingPlatformPose> LivePlatforms(
     std::span<MovingPlatformPose> poses) {
   const auto records = PlatformRecords(poses.size());
   for (std::size_t index = 0; index < records.size(); ++index) {
-    const VS::Field::MpdMovingPlatform& platform = records[index];
-    poses[index] = {.x = platform.position_x,
-                    .y = platform.position_y,
-                    .z = platform.position_z,
+    const VS::Field::MovingPlatformWaypointState& path = records[index].path;
+    poses[index] = {.x = path.x,
+                    .y = path.y,
+                    .z = path.z,
                     .bounce_frame = VS::Field::platformBounceFrames[index],
-                    .hidden = platform.is_hidden != 0};
+                    .hidden = path.hidden};
   }
   return std::span<const MovingPlatformPose>(poses).first(records.size());
 }
@@ -469,17 +398,12 @@ bool SetLivePlatformFreezeAppearance(std::int32_t requested) {
   MovingPlatformAppearanceState state{
       static_cast<std::uint8_t>(VS::Field::isPlatformFreezeTintActive)};
   if (state.tint == requested) return true;
-  const auto records = PlatformRecords(std::numeric_limits<std::size_t>::max() /
-                                       sizeof(VS::Field::MpdMovingPlatform));
-  if (VS::Field::roomData.moving_platforms != nullptr &&
-      VS::Field::roomData.header.moving_platforms_length !=
-          records.size_bytes()) {
-    return false;
-  }
+  const std::span<const MovingPlatform> records = CurrentRoomPlatforms();
   std::vector<MovingPlatformAppearanceTarget> targets;
-  for (const auto& record : records) {
-    targets.push_back({static_cast<std::uint8_t>(record.scene_object_id),
-                       record.swaps_colors_when_frozen != 0});
+  targets.reserve(records.size());
+  for (const MovingPlatform& platform : records) {
+    targets.push_back(
+        {PlatformGeometryGroup(platform.record), platform.record.freeze_tint});
   }
   std::optional<std::int32_t> effect;
   if (const auto& environment = CurrentRoomEnvironment();
@@ -507,7 +431,7 @@ void InitializeLiveMovingPlatforms() {
             VS::Field::platformBounceFrames.begin());
   for (const auto& placement : initialization.geometry) {
     const int group =
-        static_cast<int>(records[placement.platform_index].scene_object_id);
+        PlatformGeometryGroup(records[placement.platform_index].record);
     if (placement.hide) LiveHideRoomGeometryGroup(group);
     static_cast<void>(LiveSetRoomGeometryGroupPosition(
         group, {placement.x, placement.y, placement.z}));
@@ -531,9 +455,8 @@ std::vector<PlatformContact> CollectLiveMovingPlatformPositions() {
 std::expected<MovingPlatformQueryInputs, std::string>
 CaptureLiveMovingPlatformQueryInputs() {
   const auto records = PlatformRecords(std::size(platformBounceFrames));
-  if (records.size_bytes() != roomData.header.moving_platforms_length) {
-    return std::unexpected(
-        "platform section is missing, incomplete, misaligned or oversized");
+  if (records.size() != CurrentRoomPlatforms().size()) {
+    return std::unexpected("the room's platforms exceed their capacity");
   }
   MovingPlatformQueryInputs inputs;
   inputs.platforms.resize(records.size());
@@ -554,30 +477,15 @@ CaptureLiveMovingPlatformQueryInputs() {
 bool UpdateLiveMovingPlatforms() {
   const auto records =
       PlatformRecords(std::size(VS::Field::platformBounceFrames));
-  if (VS::Field::roomData.moving_platforms != nullptr &&
-      VS::Field::roomData.header.moving_platforms_length !=
-          records.size_bytes()) {
-    return false;
-  }
+  if (records.size() != CurrentRoomPlatforms().size()) return false;
   LivePlatformUpdateHost host(records);
   MovingPlatformUpdateState state;
   if (!host.RefreshFrame(state)) return false;
-  std::vector<LivePlatformMotionTables> tables(records.size());
   std::vector<MovingPlatformMotionRecord> platforms(records.size());
   for (std::size_t index = 0; index < records.size(); ++index) {
-    for (std::size_t point = 0; point < kWaypointCount; ++point) {
-      const auto& input = records[index].waypoints[point];
-      tables[index].waypoints[point] = {input.vx, input.vy, input.vz,
-                                        input.pad};
-    }
-    for (std::size_t segment = 0; segment < kSegmentCount; ++segment) {
-      const auto& input = records[index].segment_velocities[segment];
-      tables[index].velocities[segment] = {input.vx, input.vy, input.vz,
-                                           input.pad};
-    }
     platforms[index] = {.state = MotionStateOf(records[index], index),
-                        .waypoints = tables[index].waypoints,
-                        .velocities = tables[index].velocities};
+                        .waypoints = records[index].waypoints,
+                        .velocities = records[index].segments};
   }
   return UpdateMovingPlatforms(
       state, platforms,
@@ -588,45 +496,49 @@ bool UpdateLiveMovingPlatforms() {
 
 std::optional<MovingPlatformWaypoint> LiveMovingPlatformTargetWaypoint(
     int index) {
-  const auto* record =
+  const MovingPlatform* platform =
       PlatformRecord(index, std::size(VS::Field::platformBounceFrames));
-  if (record == nullptr) return std::nullopt;
-  const auto selection = WaypointSelectionOf(*record);
+  if (platform == nullptr) return std::nullopt;
+  const auto selection = MovingPlatformTargetWaypoint(
+      platform->path.current_waypoint, platform->waypoints);
   return selection ? std::optional<MovingPlatformWaypoint>(selection->point)
                    : std::nullopt;
 }
 
 bool SetLiveMovingPlatformActor(int platform_index, std::int32_t rider) {
-  auto* record = PlatformRecord(platform_index);
-  if (record == nullptr) return false;
+  MovingPlatform* platform = PlatformRecord(platform_index);
+  if (platform == nullptr) return false;
   const auto index = static_cast<std::size_t>(platform_index);
   MovingPlatformControlState state{
-      .rider_actor = static_cast<std::uint8_t>(record->rider_actor),
+      .rider_actor = platform->path.rider_actor,
       .bounce_frame = VS::Field::platformBounceFrames[index],
-      .waiting = record->is_waiting != 0,
-      .motion_ticks = static_cast<std::uint16_t>(record->motion_ticks)};
+      .waiting = platform->path.waiting,
+      .motion_ticks = platform->path.motion_ticks};
   SetMovingPlatformActor(state, rider, VS::Field::platformFreezeFrames);
-  record->rider_actor = state.rider_actor;
+  platform->path.rider_actor = state.rider_actor;
   VS::Field::platformBounceFrames[index] = state.bounce_frame;
   return true;
 }
 
 bool ResetLiveMovingPlatformWaypoint(int platform_index,
                                      std::int32_t waypoint) {
-  auto* record = PlatformRecord(platform_index,
-                                std::size(VS::Field::platformBounceFrames));
-  if (record == nullptr) return false;
-  std::array<MovingPlatformWaypoint, kWaypointCount> points{};
-  for (std::size_t index = 0; index < points.size(); ++index) {
-    const auto& point = record->waypoints[index];
-    points[index] = {point.vx, point.vy, point.vz, point.pad};
+  MovingPlatform* platform = PlatformRecord(
+      platform_index, std::size(VS::Field::platformBounceFrames));
+  if (platform == nullptr) return false;
+  MovingPlatformWaypointState state = platform->path;
+  // Only the path's own waypoints: a dock past them (dock 3 on a two-waypoint
+  // path, which never docks) selects no waypoint.
+  const std::size_t path_waypoints = std::min<std::size_t>(
+      state.end_waypoint + 1U, platform->waypoints.size());
+  if (!ResetMovingPlatformWaypoint(
+          state, std::span(platform->waypoints).first(path_waypoints),
+          waypoint)) {
+    return false;
   }
-  auto state = WaypointStateOf(*record);
-  if (!ResetMovingPlatformWaypoint(state, points, waypoint)) return false;
-  StoreWaypointState(*record, state);
+  platform->path = state;
   constexpr std::int32_t kFixedPositionScale = 4096;
   static_cast<void>(LiveSetRoomGeometryGroupPosition(
-      record->scene_object_id,
+      PlatformGeometryGroup(platform->record),
       {state.x / kFixedPositionScale, -(state.y / kFixedPositionScale),
        state.z / kFixedPositionScale}));
   return true;
@@ -662,20 +574,22 @@ bool FreezeLiveRoomGimmicksTemporarily() {
 
 bool SetLiveMovingPlatformVisibility(int platform_index,
                                      std::int32_t visibility) {
-  const auto limit = std::numeric_limits<std::uint32_t>::max() /
-                     sizeof(VS::Field::MpdMovingPlatform);
-  auto* record = PlatformRecord(platform_index, limit);
-  if (record == nullptr) return false;
-  LivePlatformVisibilityHost host(*record);
+  const std::span<MovingPlatform> platforms = CurrentRoomPlatforms();
+  if (platform_index < 0 ||
+      static_cast<std::size_t>(platform_index) >= platforms.size()) {
+    return false;
+  }
+  LivePlatformVisibilityHost host(
+      platforms, platforms[static_cast<std::size_t>(platform_index)]);
   return SetMovingPlatformVisibility(visibility, host);
 }
 
 std::optional<std::uint16_t> LiveMovingPlatformDwellTicks(int platform_index) {
-  const auto* record = PlatformRecord(platform_index);
-  if (record == nullptr) return std::nullopt;
-  return MovingPlatformDwellTicks(MovingPlatformControlState{
-      .waiting = record->is_waiting != 0,
-      .motion_ticks = static_cast<std::uint16_t>(record->motion_ticks)});
+  const MovingPlatform* platform = PlatformRecord(platform_index);
+  if (platform == nullptr) return std::nullopt;
+  return MovingPlatformDwellTicks(
+      MovingPlatformControlState{.waiting = platform->path.waiting,
+                                 .motion_ticks = platform->path.motion_ticks});
 }
 
 std::optional<PlatformContact> LiveMovingPlatformPlacement(int support_layer) {
@@ -698,11 +612,12 @@ void VS::Field::SetPlatformFreezeAppearanceEntry(int requested) {
   static_cast<void>(VS::Field::SetLivePlatformFreezeAppearance(requested));
 }
 void* VS::Field::MovingPlatformTargetWaypointEntry(int index) {
-  auto* record =
+  MovingPlatform* platform =
       PlatformRecord(index, std::size(VS::Field::platformBounceFrames));
-  if (record == nullptr) return nullptr;
-  const auto selection = WaypointSelectionOf(*record);
-  return selection ? &record->waypoints[selection->index] : nullptr;
+  if (platform == nullptr) return nullptr;
+  const auto selection = VS::Field::MovingPlatformTargetWaypoint(
+      platform->path.current_waypoint, platform->waypoints);
+  return selection ? &platform->waypoints[selection->index] : nullptr;
 }
 int VS::Field::UpdateMovingPlatformsEntry(void) {
   static_cast<void>(VS::Field::UpdateLiveMovingPlatforms());

@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <cstring>
 #include <format>
+#include <functional>
 #include <optional>
 #include <span>
 #include <string>
@@ -21,7 +22,9 @@
 #include "Content/RoomReferences.hpp"
 #include "Field/CollisionMap.hpp"
 #include "Field/CollisionSampling.hpp"
+#include "Field/LoadedRoom.hpp"
 #include "Field/Mpd.hpp"
+#include "Field/PlatformPlacement.hpp"
 #include "Field/RoomLoading.hpp"
 #include "TestSupport/ModelFixtures.hpp"
 #include "TestSupport/MpdRooms.hpp"
@@ -557,6 +560,82 @@ void CheckViews(const RoomNavigation& records,
   CHECK(at == section.size());
 }
 
+// The instance's platform as the room starts it holds the room file's record
+// the original ran on: its path, the waypoint and segment slots the path uses
+// (segments forward then back) and its deck. The slots past the path are zero:
+// the room files carry authoring residue there, which the motion code never
+// indexes, a reset past the path refuses, and the room's import keeps for the
+// rebuild.
+void CheckInitialPlatform(const content::RoomMovingPlatform& platform,
+                          const VS::Field::MpdMovingPlatform& game) {
+  const VS::Field::MovingPlatform runtime =
+      VS::Field::InitialMovingPlatform(platform);
+  const VS::Field::MovingPlatformWaypointState path{
+      .hidden = game.is_hidden != 0,
+      .waiting = game.is_waiting != 0,
+      .moving_forward = game.is_moving_forward != 0,
+      .rider_actor = static_cast<std::uint8_t>(game.rider_actor),
+      .start_waypoint = static_cast<std::uint8_t>(game.start_waypoint),
+      .current_waypoint = static_cast<std::uint8_t>(game.current_waypoint),
+      .current_segment = static_cast<std::uint8_t>(game.current_segment),
+      .end_waypoint = static_cast<std::uint8_t>(game.end_waypoint),
+      .terminal_waypoint = static_cast<std::uint8_t>(game.terminal_waypoint),
+      .motion_ticks = static_cast<std::uint16_t>(game.motion_ticks),
+      .x = game.position_x,
+      .y = game.position_y,
+      .z = game.position_z};
+  CHECK(runtime.path == path);
+  CHECK(VS::Field::PlatformGeometryGroup(platform) == game.scene_object_id);
+  const std::size_t waypoints = platform.waypoints.size();
+  REQUIRE(waypoints >= 1U);
+  REQUIRE(waypoints <= runtime.waypoints.size());
+  const std::size_t segments = 2U * (waypoints - 1U);
+  const auto slot = [](const VS::Core::Gte::VECTOR& vector) {
+    return VS::Field::MovingPlatformWaypoint{.x = vector.vx,
+                                             .y = vector.vy,
+                                             .z = vector.vz,
+                                             .dwell_ticks = vector.pad};
+  };
+  const auto path_slots =
+      [&slot](std::span<const VS::Field::MovingPlatformWaypoint> runtime_slots,
+              std::span<const VS::Core::Gte::VECTOR> file_slots,
+              std::size_t used) {
+        CHECK(std::ranges::equal(
+            runtime_slots.first(used), file_slots.first(used),
+            std::ranges::equal_to{}, std::identity{}, slot));
+        CHECK(std::ranges::all_of(
+            runtime_slots.subspan(used),
+            [](const VS::Field::MovingPlatformWaypoint& unused) {
+              return unused == VS::Field::MovingPlatformWaypoint{};
+            }));
+      };
+  path_slots(runtime.waypoints, game.waypoints, waypoints);
+  path_slots(runtime.segments, game.segment_velocities, segments);
+  CHECK(SameCell(platform.deck_cell, runtime.deck_cell));
+}
+
+void CheckFileWaypoints(const content::RoomMovingPlatform& platform,
+                        const VS::Field::MpdMovingPlatform& game) {
+  REQUIRE(platform.waypoints.size() == game.end_waypoint + 1U);
+  for (std::size_t point = 0; point < platform.waypoints.size(); ++point) {
+    CHECK(game.waypoints[point].vx == platform.waypoints[point].x);
+    CHECK(game.waypoints[point].vy == platform.waypoints[point].y);
+    CHECK(game.waypoints[point].vz == platform.waypoints[point].z);
+    CHECK(game.waypoints[point].pad == platform.waypoints[point].wait_ticks);
+  }
+}
+
+void CheckFilePlatform(const content::RoomMovingPlatform& platform,
+                       const VS::Field::MpdMovingPlatform& game) {
+  CHECK(platform.group.value_or(kNoPlatformGroup) == game.scene_object_id);
+  CHECK(platform.needs_rider == (game.needs_rider != 0));
+  CHECK(platform.hidden == (game.is_hidden != 0));
+  CHECK(platform.freeze_tint == (game.swaps_colors_when_frozen != 0));
+  CHECK(platform.dock_waypoint == game.terminal_waypoint);
+  CheckFileWaypoints(platform, game);
+  CHECK(SameCell(platform.deck_cell, game.tile_cell));
+}
+
 void CheckPlatforms(const RoomNavigation& records,
                     std::span<const std::byte> section) {
   REQUIRE(section.size() ==
@@ -565,19 +644,8 @@ void CheckPlatforms(const RoomNavigation& records,
     const content::RoomMovingPlatform& platform = records.platforms[index];
     VS::Field::MpdMovingPlatform game{};
     std::memcpy(&game, section.data() + (index * sizeof game), sizeof game);
-    CHECK(platform.group.value_or(kNoPlatformGroup) == game.scene_object_id);
-    CHECK(platform.needs_rider == (game.needs_rider != 0));
-    CHECK(platform.hidden == (game.is_hidden != 0));
-    CHECK(platform.freeze_tint == (game.swaps_colors_when_frozen != 0));
-    CHECK(platform.dock_waypoint == game.terminal_waypoint);
-    REQUIRE(platform.waypoints.size() == game.end_waypoint + 1U);
-    for (std::size_t point = 0; point < platform.waypoints.size(); ++point) {
-      CHECK(game.waypoints[point].vx == platform.waypoints[point].x);
-      CHECK(game.waypoints[point].vy == platform.waypoints[point].y);
-      CHECK(game.waypoints[point].vz == platform.waypoints[point].z);
-      CHECK(game.waypoints[point].pad == platform.waypoints[point].wait_ticks);
-    }
-    CHECK(SameCell(platform.deck_cell, game.tile_cell));
+    CheckFilePlatform(platform, game);
+    CheckInitialPlatform(platform, game);
   }
 }
 
