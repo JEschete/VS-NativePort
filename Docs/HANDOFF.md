@@ -2,7 +2,7 @@
 
 ## Current state
 
-Source revision: `86165792b` on `main`. Work in progress: [#198](https://github.com/JEschete/VS-NativePort/issues/198) (rooms, #217 step 29). Its evidence is in the #198 comments, one per slice.
+Source revision: `10e398f5c` on `main`. Work in progress: [#198](https://github.com/JEschete/VS-NativePort/issues/198) (rooms, #217 step 29). Its evidence is in the #198 comments, one per slice.
 
 - **Converted rooms.** `VS.Extract rooms` (also run by `extract`) converts all 512 `MAP\*.MPD` rooms into `rooms\<MAP>\`:
   - `room.json` and its navigation, gameplay and effect families;
@@ -15,14 +15,14 @@ Source revision: `86165792b` on `main`. Work in progress: [#198](https://github.
 - **Consumers.** Every room consumer reads typed records: camera bounds, lighting, environment, tiled background, view occlusion, effects, sounds, chests and loot, floor and lock triggers, doors, platforms, collision and tile cells, AI navigation, geometry, the minimap, lifecycle, events, placements, the save summary artwork and snapshot validation.
 - **Trap AI marks.** `RoomTrapAiMark` flag_100 and flag_200 are read by ground navigation through `Battle::Ai::kTerrainRejectMasks`.
 - **Authored ids.** Traps name their action by id (`cade0aae6`). A floor trigger needs a `room_trigger` tile cell ([#564](https://github.com/JEschete/VS-NativePort/issues/564), closed). The lighting fallback's unread top byte is import provenance (`d377e1c39`, blocker B1): room schema 3, room import schema 2, `mpd-room` 3.
+- **Background by id.** A room's `tiled_background` is a converted layout id; the field loads it through the manifest and only the MPD codec maps it to the FAR file (`10e398f5c`, [BACKGROUNDS.md](pipeline/BACKGROUNDS.md)).
 - **Unsupplied texels (B2, B3).** MAP073's page 704 polygons sample whatever an earlier zone left there, and nothing in the game enters MAP073. Three image effects (MAP146, MAP102, MAP136) copy only texels their zone supplies no texture for and no room polygon samples (`86165792b`). Those three rooms are reached in normal play.
 - **Edited rooms in play.** A glTF vertex move, 17 floor triggers, rejection diagnostics, re-entry and save/load are shown on #198.
 
 ## Next
 
-1. **Background by id.** The typed room record and `LiveBackgroundHost::LoadBackgroundLayout` still find the tiled background by its FAR disc sector and size. The room should name it by layout id, the runtime should load that id through the manifest, and the disc address should stay in the offline MPD codec ([BACKGROUNDS.md](pipeline/BACKGROUNDS.md): semantic room integration is the MPD side's).
-2. **D26 audit and cold read.** Semantic room ids depend on the ARM room names ([#201](https://github.com/JEschete/VS-NativePort/issues/201)) and the stable id migration ([#199](https://github.com/JEschete/VS-NativePort/issues/199)). Events stay bytecode until [#202](https://github.com/JEschete/VS-NativePort/issues/202). The flag and audio catalogs and [#210](https://github.com/JEschete/VS-NativePort/issues/210) are the other cross-issue handoffs.
-3. Full Debug and Release suites and `regression.py check` before closing.
+1. **D26 audit and cold read.** Check every room field's name, unit and reference, then a seeded cold read of five records per family. Semantic room ids depend on the ARM room names ([#201](https://github.com/JEschete/VS-NativePort/issues/201)) and the stable id migration ([#199](https://github.com/JEschete/VS-NativePort/issues/199)). Events stay bytecode until [#202](https://github.com/JEschete/VS-NativePort/issues/202). The flag and audio catalogs and [#210](https://github.com/JEschete/VS-NativePort/issues/210) are the other cross-issue handoffs.
+2. **Close-out.** Walk each #198 criterion against its evidence; run the full Debug and Release suites and `regression.py record`/`check` (the new test names enter the baseline).
 
 After #198, follow #217's order. The other open steps before the final cross-system checkpoint are:
 - 16-22: [#203](https://github.com/JEschete/VS-NativePort/issues/203), #204, #205, #206, #207, #200, #199;
@@ -38,7 +38,7 @@ Follow-ups, each with its own issue: [#556](https://github.com/JEschete/VS-Nativ
 - An unconverted room no longer loads from the disc: run `VS.Extract rooms` (or `extract`) after extraction.
 - The event VM still runs script bytecode; typed event scripts are [#202](https://github.com/JEschete/VS-NativePort/issues/202).
 - Data trees converted before `d377e1c39` need `VS.Extract rooms` again (`mpd-room` 3).
-- Scoped `--tidy` reports older findings in `LegacyGpuTests.cpp`, `ZoneConversionTests.cpp`, `ContentTests.cpp` and `EventScriptTests.cpp` whenever a header they include changes.
+- Scoped `--tidy` reports older findings in `ContentTests.cpp` and `EventScriptTests.cpp`, and two baselined `LegacyGpuTests.cpp` function-size findings whose Catch2 numbers moved (`17a50b4b0`), whenever a header they include changes.
 - The Debug suite takes about 28 minutes, 20 of them in `[extract]`; `regression.py` runs the two parts as separate processes. Run `[extract]` in Release.
 - Persistent state is still the §6.8.2 global set. PS1 save import, old-schema migration and full-story/NG+ round trips remain EC-09 work.
 - Deterministic replays and CombatLab comparisons need `--fixed-frame-ticks 7`.
