@@ -1,5 +1,6 @@
 #include <lodepng.h>
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -16,6 +17,7 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_string.hpp>
 
+#include "Audio/SoundEffectBank.hpp"
 #include "Content/ConversionManifest.hpp"
 #include "Content/ConvertedRooms.hpp"
 #include "Content/DataStore.hpp"
@@ -24,6 +26,7 @@
 #include "Content/MpdFile.hpp"
 #include "Content/NativeImage.hpp"
 #include "Content/RoomDefinition.hpp"
+#include "Content/RoomGameplayFormat.hpp"
 #include "Content/RoomGeometry.hpp"
 #include "Content/TimFile.hpp"
 #include "Content/ZndFile.hpp"
@@ -426,6 +429,42 @@ TEST_CASE("A room's instance is the game's own copy of its records",
   CHECK(VS::Field::CurrentRoomDefinition() == nullptr);
   VS::Field::SetCurrentRoomDefinition(nullptr);
   CHECK(VS::Field::CurrentRoomInstance() == nullptr);
+}
+
+TEST_CASE("A room's sound bank holds its sound effects as the room file did",
+          "[content-tables][mpd][room]") {
+  content::ConvertedRoom converted;
+  converted.id = "room.map.map014";
+  converted.room.gameplay.sound_effects = {
+      {.sample_bank = 200,
+       .entries = 1,
+       .programs = {std::byte{0x10}, std::byte{0x20}, std::byte{0x30},
+                    std::byte{0x40}}},
+      {.sample_bank = 201,
+       .entries = 2,
+       .programs = {std::byte{0xA0}, std::byte{0xA1}}}};
+  const auto section = content::room_gameplay::EncodeSoundEffects(
+      converted.room.gameplay.sound_effects);
+  REQUIRE(section.has_value());
+  VS::Field::SetCurrentRoomDefinition(
+      std::make_shared<const content::ConvertedRoom>(converted));
+  const VS::Field::RoomInstance* instance = VS::Field::CurrentRoomInstance();
+  REQUIRE(instance != nullptr);
+  if (instance != nullptr && section) {
+    REQUIRE(instance->sound_bank != nullptr);
+    if (instance->sound_bank != nullptr) {
+      CHECK(std::ranges::equal(instance->sound_bank->Bytes(), *section));
+    }
+  }
+
+  // A room without sound effects has no bank, as its file had no section.
+  VS::Field::InstallCurrentRoom({});
+  instance = VS::Field::CurrentRoomInstance();
+  REQUIRE(instance != nullptr);
+  if (instance != nullptr) {
+    CHECK(instance->sound_bank == nullptr);
+  }
+  VS::Field::ClearCurrentRoom();
 }
 
 TEST_CASE("Every extracted room loads from its conversion",

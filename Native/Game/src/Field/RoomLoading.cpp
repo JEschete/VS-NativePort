@@ -984,8 +984,9 @@ std::span<std::byte> RoomSupplementalRecord(const RoomSections& sections,
   return section.subspan(at, kSupplementalRecordBytes);
 }
 
-bool IsRoomAudioSequenceAbsent(const RoomSections& sections) {
-  return SectionOf(sections, RoomSectionId::kSoundData).empty();
+bool IsRoomAudioSequenceAbsent(
+    std::span<const Content::RoomSoundEffect> sound_effects) {
+  return sound_effects.empty();
 }
 
 int IsCurrentRoomWorkshop(

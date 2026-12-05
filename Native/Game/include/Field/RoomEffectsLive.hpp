@@ -7,8 +7,8 @@
 // gimmick, door, event script and cutscene callers keep the original call
 // shapes (2842C.c:550-1456). Each adapter runs the typed room effects over
 // the one RoomEffectState below and binds RoomEffectHost to the current room
-// instance's typed texture effects and effect scripts (#198), the loaded
-// room's geometry section and sound bank (VS::Field::roomData and its header
+// instance's typed texture effects, effect scripts and sound bank (#198), the
+// loaded room's geometry section (VS::Field::roomData and its header
 // lengths), MoveImage, the low-end game heap, the collision floor query and
 // the skip state's fast-forward flag.
 namespace VS::Field {

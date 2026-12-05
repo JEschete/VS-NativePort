@@ -15,6 +15,7 @@
 #include <optional>
 #include <span>
 #include <type_traits>
+#include <vector>
 
 #include "Audio/Driver/SoundDriver.hpp"
 #include "Audio/Mixer/VoiceMixer.hpp"
@@ -547,6 +548,12 @@ void StorePosition(std::uint8_t*& pointer, std::uint32_t offset,
 std::uint64_t refusals = 0;
 const VS::Audio::SeqChannel* scopedChannel = nullptr;
 LiveProgramMemory scopedMemory;
+
+// The blocks ProgramMemoryRegistration has registered, oldest first.
+std::vector<LiveProgramMemory>& RegisteredMemory() {
+  static std::vector<LiveProgramMemory> blocks;
+  return blocks;
+}
 }  // namespace
 
 ProgramData LiveProgramMemory::View() const {
@@ -646,6 +653,11 @@ std::optional<LiveProgramMemory> LiveProgramRegion(std::uint8_t* address) {
         reinterpret_cast<const std::byte*>(address) - payload->data());
     return LiveProgramMemory{address - offset, payload->size()};
   }
+  for (const LiveProgramMemory& block : RegisteredMemory()) {
+    if (auto registered = Containing(address, block.base, block.size)) {
+      return registered;
+    }
+  }
   if (auto menu = Containing(address,
                              reinterpret_cast<std::uint8_t*>(
                                  std::data(VS::Audio::menuSoundEffects)),
@@ -663,6 +675,23 @@ std::optional<LiveProgramMemory> LiveProgramRegion(std::uint8_t* address) {
 
 std::uint8_t* LiveIdleProgram() {
   return reinterpret_cast<std::uint8_t*>(&VS::Audio::Seq::kIdleProgram);
+}
+
+ProgramMemoryRegistration::ProgramMemoryRegistration(
+    std::span<std::byte> memory)
+    : memory_{reinterpret_cast<std::uint8_t*>(memory.data()), memory.size()} {
+  if (memory_.base != nullptr && memory_.size != 0) {
+    RegisteredMemory().push_back(memory_);
+  }
+}
+
+ProgramMemoryRegistration::~ProgramMemoryRegistration() {
+  std::vector<LiveProgramMemory>& blocks = RegisteredMemory();
+  const auto found =
+      std::ranges::find_if(blocks, [this](const LiveProgramMemory& block) {
+        return block.base == memory_.base && block.size == memory_.size;
+      });
+  if (found != blocks.end()) blocks.erase(found);
 }
 
 ScopedChannelProgram::ScopedChannelProgram(const VS::Audio::SeqChannel& channel,

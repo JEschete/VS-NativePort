@@ -1570,17 +1570,21 @@ TEST_CASE("Only the owning room releases the room sections",
   CHECK_FALSE(ReleaseOwnedRoomSections(host, 0));
 }
 
-TEST_CASE("The room's auxiliary and sound sections are bounded",
+TEST_CASE("The room's auxiliary section is bounded",
           "[field][field-room-loading]") {
   Bytes auxiliary = Filled(4, 6);
-  Bytes sound = Filled(4, 9);
   RoomSections sections{};
   sections[static_cast<std::size_t>(RoomSectionId::kAuxiliary)] = auxiliary;
   CHECK(RoomAuxiliaryData(sections).data() == auxiliary.data());
   CHECK(RoomAuxiliaryData(sections).size() == 4);
-  CHECK(IsRoomAudioSequenceAbsent(sections));
-  sections[static_cast<std::size_t>(RoomSectionId::kSoundData)] = sound;
-  CHECK_FALSE(IsRoomAudioSequenceAbsent(sections));
+}
+
+TEST_CASE("A room's audio sequence is its sound effects",
+          "[field][field-room-loading]") {
+  CHECK(IsRoomAudioSequenceAbsent({}));
+  const std::array effects{Content::RoomSoundEffect{
+      .sample_bank = 200, .entries = 1, .programs = {}}};
+  CHECK_FALSE(IsRoomAudioSequenceAbsent(effects));
 }
 
 TEST_CASE("The room's supplemental records are bounded",
@@ -1635,9 +1639,6 @@ TEST_CASE("A room without an environment or a fall destination answers none",
 
 TEST_CASE("The live environment reads nothing without a room environment",
           "[field][field-room-loading]") {
-  SavedGlobal saved_room{VS::Field::roomData};
-  VS::Field::roomData.sound_data = nullptr;
-  VS::Field::roomData.header.sound_data_length = 0;
   const auto check_none = [] {
     CHECK_FALSE(CurrentRoomEnvironment().has_value());
     CHECK(LiveIsCurrentRoomWorkshop() == 0);
@@ -1645,20 +1646,17 @@ TEST_CASE("The live environment reads nothing without a room environment",
     CHECK_FALSE(LiveRoomFallDestination().has_value());
     CHECK_FALSE(LiveRoomEnvironmentParameter().has_value());
     CHECK(LiveRoomTrapLevel() == 0);
+    CHECK(LiveIsRoomAudioSequenceAbsent() == 1);
   };
   check_none();
   {
     const test_support::ScopedRoomInstance room;
     check_none();
   }
-  CHECK(LiveIsRoomAudioSequenceAbsent() == 1);
 }
 
 TEST_CASE("The live environment reads the room instance's records",
           "[field][field-room-loading]") {
-  SavedGlobal saved_room{VS::Field::roomData};
-  VS::Field::roomData.sound_data = nullptr;
-  VS::Field::roomData.header.sound_data_length = 0;
   const test_support::ScopedRoomInstance room;
   room.Room().gameplay.environment = FilledEnvironment();
   CHECK(LiveIsCurrentRoomWorkshop() == 2);
@@ -1673,10 +1671,9 @@ TEST_CASE("The live environment reads the room instance's records",
   room.Room().gameplay.environment = changed;
   CHECK(LiveRoomTrapLevel() == 7);
 
-  std::array<std::uint32_t, 1> sound{};
-  VS::Field::roomData.sound_data = sound.data();
-  VS::Field::roomData.header.sound_data_length =
-      static_cast<std::uint32_t>(sizeof sound);
+  CHECK(LiveIsRoomAudioSequenceAbsent() == 1);
+  room.Room().gameplay.sound_effects.push_back(
+      {.sample_bank = 200, .entries = 1, .programs = {}});
   CHECK(LiveIsRoomAudioSequenceAbsent() == 0);
 }
 

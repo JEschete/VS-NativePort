@@ -12,6 +12,12 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include "Audio/Driver/SoundDriver.hpp"
+#include "Audio/Mixer/MixControl.hpp"
+#include "Audio/Mixer/VoiceMixer.hpp"
+#include "Audio/SfxChannelGroups.hpp"
+#include "Audio/SoundEffectBank.hpp"
+#include "Audio/SoundPlayback.hpp"
 #include "Content/ModuleData.hpp"
 #include "Content/RoomDefinition.hpp"
 #include "Content/RoomEffects.hpp"
@@ -1396,11 +1402,15 @@ std::uint32_t Length(const Bytes& bytes) {
   return static_cast<std::uint32_t>(bytes.size());
 }
 
-// The typed records a StandardRoom's host holds, as the current room's.
-VS::Content::RoomDefinition EffectsRoom(const FakeHost& host) {
+// The typed records a StandardRoom's host holds, as the current room's, with
+// `sound_effects` as its sound bank.
+VS::Content::RoomDefinition EffectsRoom(
+    const FakeHost& host,
+    std::vector<VS::Content::RoomSoundEffect> sound_effects = {}) {
   VS::Content::RoomDefinition room;
   room.effects.texture_effects = host.textures;
   room.effects.effect_scripts = host.scripts;
+  room.gameplay.sound_effects = std::move(sound_effects);
   return room;
 }
 
@@ -1414,9 +1424,11 @@ struct LiveRoom {
       std::array<std::byte, VS::Core::Memory::kHeapUnitBytes * 64> arena{};
   VS::Core::Memory::ScopedLiveGameHeap heap{arena};
   StandardRoom room;
-  VS::test_support::ScopedRoomInstance instance{EffectsRoom(room.host)};
+  VS::test_support::ScopedRoomInstance instance;
 
-  LiveRoom() {
+  explicit LiveRoom(
+      std::vector<VS::Content::RoomSoundEffect> sound_effects = {})
+      : instance{EffectsRoom(room.host, std::move(sound_effects))} {
     fx::LiveRoomEffectState() = fx::RoomEffectState{};
     VS::Field::roomData = VS::Field::RoomDataRecord{};
     VS::Field::roomData.geometry =
@@ -1471,6 +1483,80 @@ TEST_CASE("Live room effects refuse empty sections",
   VS::Field::roomData.geometry = nullptr;
   CHECK(fx::LiveShowRoomGeometryGroup(0) == 0);
   CHECK(warnings.messages.empty());
+}
+
+namespace {
+// The programs of the sound-effect plays (Playback::Command
+// kPlaySoundEffectProgram) dispatched in its scope, which then restores the
+// sound commands' state.
+class CapturedRoomSounds {
+ public:
+  CapturedRoomSounds() {
+    Programs().clear();
+    Handler() = [](VS::Audio::CommandParams* params) {
+      Programs().push_back(params->param1);
+    };
+  }
+  ~CapturedRoomSounds() {
+    Handler() = saved_play_;
+    VS::Audio::Mixer::commandParams = saved_params_;
+    VS::Audio::Driver::commandArguments = saved_arguments_;
+    VS::Audio::nextSfxChannelGroup200 = saved_cursor_;
+  }
+  CapturedRoomSounds(const CapturedRoomSounds&) = delete;
+  CapturedRoomSounds& operator=(const CapturedRoomSounds&) = delete;
+  CapturedRoomSounds(CapturedRoomSounds&&) = delete;
+  CapturedRoomSounds& operator=(CapturedRoomSounds&&) = delete;
+
+  static std::vector<std::uintptr_t>& Programs() {
+    static std::vector<std::uintptr_t> programs;
+    return programs;
+  }
+
+ private:
+  static VS::Audio::CommandHandler& Handler() {
+    return VS::Audio::Mixer::kCommandHandlers[static_cast<std::size_t>(
+        VS::Audio::Playback::Command::kPlaySoundEffectProgram)];
+  }
+
+  VS::Audio::CommandHandler saved_play_ = Handler();
+  VS::Audio::CommandParams saved_params_ = VS::Audio::Mixer::commandParams;
+  VS::Audio::LegacyCommandArguments saved_arguments_ =
+      VS::Audio::Driver::commandArguments;
+  int saved_cursor_ = VS::Audio::nextSfxChannelGroup200;
+};
+}  // namespace
+
+TEST_CASE("Live room effects play the room instance's sound bank",
+          "[field][field-room-effects][sound-effect-bank]") {
+  const CapturedRoomSounds sounds;
+  {
+    LiveRoom live{{{.sample_bank = 200,
+                    .entries = 1,
+                    .programs = {std::byte{1}, std::byte{2}}},
+                   {.sample_bank = 201,
+                    .entries = 1,
+                    .programs = {std::byte{3}, std::byte{4}}}}};
+    const VS::Audio::SoundEffectBank* const bank =
+        live.instance.Instance().sound_bank.get();
+    REQUIRE(bank != nullptr);
+    fx::LiveRoomEffectState().sound_id = 2;
+    fx::LiveRestartRoomEffectSound();
+    // The count and three offset words, the first effect's 16-byte AKAO
+    // header and two program bytes, then the second effect.
+    constexpr std::size_t kSecond = 16 + 16 + 2;
+    REQUIRE(CapturedRoomSounds::Programs().size() == 1);
+    if (bank != nullptr) {
+      CHECK(CapturedRoomSounds::Programs().front() ==
+            reinterpret_cast<std::uintptr_t>(bank->Bytes().data() + kSecond));
+    }
+  }
+  // A room without sound effects has no bank and plays nothing.
+  LiveRoom silent;
+  CHECK(silent.instance.Instance().sound_bank == nullptr);
+  fx::LiveRoomEffectState().sound_id = 1;
+  fx::LiveRestartRoomEffectSound();
+  CHECK(CapturedRoomSounds::Programs().size() == 1);
 }
 
 TEST_CASE("The room effect module symbols are retired",

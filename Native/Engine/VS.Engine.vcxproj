@@ -163,6 +163,7 @@
     <ClCompile Include="src\Audio\SoundBanksLive.cpp">
       <AdditionalIncludeDirectories>$(VSCopiedCIncludes);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ClCompile>
+    <ClCompile Include="src\Audio\SoundEffectBank.cpp" />
     <ClCompile Include="src\Audio\SoundEffects\SoundEffectProgramsCore.cpp" />
     <ClCompile Include="src\Audio\SoundEffects\SoundEffectProgramsLive.cpp">
       <AdditionalIncludeDirectories>$(VSLegacyIncludes);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
@@ -451,6 +452,7 @@
     <ClInclude Include="include\Audio\SoundControlLive.hpp" />
     <ClInclude Include="include\Audio\SoundDriver.hpp" />
     <ClInclude Include="include\Audio\SoundDriverLive.hpp" />
+    <ClInclude Include="include\Audio\SoundEffectBank.hpp" />
     <ClInclude Include="include\Audio\SoundEffectPrograms.hpp" />
     <ClInclude Include="include\Audio\SoundEffectProgramsLive.hpp" />
     <ClInclude Include="include\Audio\SoundEffects.hpp" />

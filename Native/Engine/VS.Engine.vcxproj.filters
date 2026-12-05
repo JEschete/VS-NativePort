@@ -336,6 +336,9 @@
     <ClCompile Include="src\Audio\SoundBanksLive.cpp">
       <Filter>src\Audio</Filter>
     </ClCompile>
+    <ClCompile Include="src\Audio\SoundEffectBank.cpp">
+      <Filter>src\Audio</Filter>
+    </ClCompile>
     <ClCompile Include="src\Audio\SoundEffects\SoundEffectProgramsCore.cpp">
       <Filter>src\Audio\SoundEffects</Filter>
     </ClCompile>
@@ -874,6 +877,9 @@
       <Filter>include\Audio</Filter>
     </ClInclude>
     <ClInclude Include="include\Audio\SoundDriverLive.hpp">
+      <Filter>include\Audio</Filter>
+    </ClInclude>
+    <ClInclude Include="include\Audio\SoundEffectBank.hpp">
       <Filter>include\Audio</Filter>
     </ClInclude>
     <ClInclude Include="include\Audio\SoundEffectPrograms.hpp">

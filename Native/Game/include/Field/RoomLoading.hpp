@@ -628,7 +628,11 @@ inline constexpr std::size_t kSupplementalRecordBytes = 8;
 [[nodiscard]] std::span<std::byte> RoomSupplementalRecord(
     const RoomSections& sections, int index);
 // decomp: BATTLE.PRG func_8008E470 (src/BATTLE/BATTLE.PRG/146C.c:17200)
-[[nodiscard]] bool IsRoomAudioSequenceAbsent(const RoomSections& sections);
+// Whether the room has no sound effects (the room instance's typed records,
+// #198); the original tested the length of the room file's sound section,
+// which holds them.
+[[nodiscard]] bool IsRoomAudioSequenceAbsent(
+    std::span<const Content::RoomSoundEffect> sound_effects);
 
 // The room's environment (Content::RoomEnvironment, the room instance's typed
 // record, #198). Each reads 0, or nothing, for a room without one.

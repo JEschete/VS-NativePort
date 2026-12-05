@@ -478,14 +478,6 @@ void SetSectionData(RoomSectionId section, std::byte* data) {
   return {data, static_cast<std::size_t>(length)};
 }
 
-[[nodiscard]] RoomSections LiveRoomSections() {
-  RoomSections sections{};
-  for (std::size_t index = 0; index < kRoomSectionCount; ++index) {
-    sections.at(index) = LiveRoomSection(static_cast<RoomSectionId>(index));
-  }
-  return sections;
-}
-
 // --- The zone's tables (low-end blocks the zone context points at)
 
 // The room file table the zone load stored and its entry count.
@@ -1456,7 +1448,10 @@ std::optional<Content::RoomSlotRef> LiveRoomFallDestination() {
 }
 
 int LiveIsRoomAudioSequenceAbsent() {
-  return IsRoomAudioSequenceAbsent(LiveRoomSections()) ? 1 : 0;
+  const RoomInstance* const instance = CurrentRoomInstance();
+  if (instance == nullptr) return 1;
+  return IsRoomAudioSequenceAbsent(instance->room.gameplay.sound_effects) ? 1
+                                                                          : 0;
 }
 
 std::optional<std::int16_t> LiveRoomEnvironmentParameter() {

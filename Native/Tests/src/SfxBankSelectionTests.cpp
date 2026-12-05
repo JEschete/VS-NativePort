@@ -5,7 +5,9 @@
 #include <cstring>
 #include <iterator>
 #include <limits>
+#include <memory>
 #include <new>
+#include <span>
 #include <string>
 #include <utility>
 #include <vector>
@@ -20,9 +22,11 @@
 #include "Audio/Mixer/VoiceMixer.hpp"
 #include "Audio/Playback/SoundPlayback.hpp"
 #include "Audio/Seq/Channel.hpp"
+#include "Audio/SeqRecordsLive.hpp"
 #include "Audio/SfxChannelGroups.hpp"
 #include "Audio/SfxLive.hpp"
 #include "Audio/SoundControlLive.hpp"
+#include "Audio/SoundEffectBank.hpp"
 #include "Audio/SoundEffectPrograms.hpp"
 #include "Audio/SoundEffectProgramsLive.hpp"
 #include "Audio/SoundEffects/SoundEffects.hpp"
@@ -361,4 +365,153 @@ TEST_CASE("Negative banked SFX IDs are rejected before serialized offsets",
   CHECK(fixture.levels.front() == Core::LogLevel::Error);
   CHECK(VS::Audio::nextSfxChannelGroupFF000 == 0x1000);
   CHECK(VS::Audio::nextSfxChannelGroupF00000 == 0x100000);
+}
+
+namespace {
+// The blob plays (command 0x24) a test dispatches, in order.
+std::vector<VS::Audio::CommandParams>& BlobPlays() {
+  static std::vector<VS::Audio::CommandParams> plays;
+  return plays;
+}
+
+void CaptureBlobPlay(VS::Audio::CommandParams* params) {
+  BlobPlays().push_back(*params);
+}
+
+std::uintptr_t AddressOf(const void* byte) {
+  return reinterpret_cast<std::uintptr_t>(byte);
+}
+
+// Records the blob plays a test dispatches and restores the play handler and
+// the sound bank channel cursor afterwards.
+class CapturedBlobPlays {
+ public:
+  CapturedBlobPlays() {
+    VS::Audio::Mixer::kCommandHandlers[0x24] = CaptureBlobPlay;
+    VS::Audio::nextSfxChannelGroup200 = 0x200;
+    BlobPlays().clear();
+  }
+  ~CapturedBlobPlays() {
+    VS::Audio::Mixer::kCommandHandlers[0x24] = saved_play_;
+    VS::Audio::nextSfxChannelGroup200 = saved_cursor_;
+  }
+  CapturedBlobPlays(const CapturedBlobPlays&) = delete;
+  CapturedBlobPlays& operator=(const CapturedBlobPlays&) = delete;
+  CapturedBlobPlays(CapturedBlobPlays&&) = delete;
+  CapturedBlobPlays& operator=(CapturedBlobPlays&&) = delete;
+
+ private:
+  VS::Audio::CommandHandler saved_play_ =
+      VS::Audio::Mixer::kCommandHandlers[0x24];
+  int saved_cursor_ = VS::Audio::nextSfxChannelGroup200;
+};
+
+// The count and three offset words, then each effect's 16-byte AKAO header
+// and programs.
+constexpr std::size_t kFirstProgramBytes = 4;
+constexpr std::size_t kSecondProgramBytes = 2;
+constexpr std::size_t kFirstEffect = 16;
+constexpr std::size_t kSecondEffect = kFirstEffect + 16 + kFirstProgramBytes;
+constexpr std::size_t kBankBytes = kSecondEffect + 16 + kSecondProgramBytes;
+
+std::unique_ptr<const VS::Audio::SoundEffectBank> TwoEffectBank() {
+  constexpr std::array<std::byte, kFirstProgramBytes> kFirstPrograms{
+      std::byte{0x10}, std::byte{0x20}, std::byte{0x30}, std::byte{0x40}};
+  constexpr std::array<std::byte, kSecondProgramBytes> kSecondPrograms{
+      std::byte{0xA0}, std::byte{0xA1}};
+  const std::array effects{
+      VS::Audio::SoundBankEffect{
+          .sample_bank = 200, .entries = 1, .programs = kFirstPrograms},
+      VS::Audio::SoundBankEffect{
+          .sample_bank = 201, .entries = 2, .programs = kSecondPrograms}};
+  return VS::Audio::SoundEffectBank::Build(effects);
+}
+
+void CheckBlobPlay(const VS::Audio::CommandParams& play, std::uintptr_t program,
+                   std::uint32_t pan, std::uint32_t volume) {
+  CHECK(play.param1 == program);
+  CHECK(play.param3 == pan);
+  CHECK(play.param4 == volume);
+}
+}  // namespace
+
+TEST_CASE("A native sound bank is sequence memory while it lives",
+          "[audio][sfx-selection][sound-effect-bank]") {
+  SfxSelectionFixture fixture;
+  auto bank = TwoEffectBank();
+  REQUIRE(bank != nullptr);
+  if (bank == nullptr) {
+    return;
+  }
+  const std::span<const std::byte> bytes = bank->Bytes();
+  CHECK(bytes.size() == kBankBytes);
+  const std::uintptr_t start = AddressOf(bytes.data());
+  // The sequencer reads the bank's memory as one block.
+  const auto region =
+      VS::Audio::Seq::LiveProgramRegion(const_cast<std::uint8_t*>(
+          reinterpret_cast<const std::uint8_t*>(bytes.data() + kSecondEffect)));
+  REQUIRE(region.has_value());
+  if (!region) {
+    return;
+  }
+  CHECK(AddressOf(region->base) == start);
+  CHECK(region->size == bytes.size());
+  bank.reset();
+  CHECK_FALSE(
+      VS::Audio::Seq::LiveProgramRegion(reinterpret_cast<std::uint8_t*>(start))
+          .has_value());
+}
+
+TEST_CASE("A native sound bank's effects play from its own memory",
+          "[audio][sfx-selection][sound-effect-bank]") {
+  SfxSelectionFixture fixture;
+  const CapturedBlobPlays captured;
+  const auto bank = TwoEffectBank();
+  REQUIRE(bank != nullptr);
+  if (bank == nullptr) {
+    return;
+  }
+  const std::uintptr_t start = AddressOf(bank->Bytes().data());
+  bank->PlayCentered(0x200, 2);
+  bank->Play(0x200, 1, {.pan = 0x40, .volume = 0x20});
+  // Index 3 lies past the bank's count, so it plays nothing.
+  bank->PlayCentered(0x200, 3);
+  REQUIRE(BlobPlays().size() == 2);
+  CHECK(BlobPlays()[0].param2 == 0x200);
+  CheckBlobPlay(BlobPlays()[0], start + kSecondEffect, 0x80, 0x7F);
+  CheckBlobPlay(BlobPlays()[1], start + kFirstEffect, 0x40, 0x20);
+  CHECK(fixture.levels.empty());
+}
+
+TEST_CASE("A native sound bank stops and fades its own effects",
+          "[audio][sfx-selection][sound-effect-bank]") {
+  SfxSelectionFixture fixture;
+  const CapturedBlobPlays captured;
+  const auto bank = TwoEffectBank();
+  REQUIRE(bank != nullptr);
+  if (bank == nullptr) {
+    return;
+  }
+  const std::uintptr_t start = AddressOf(bank->Bytes().data());
+  bank->Stop(0x200, 2);
+  CHECK(VS::Audio::Mixer::commandParams.param1 == start + kSecondEffect);
+  bank->FadeVolume(0x200, 1, {.target = 27, .ticks = 17});
+  CHECK(VS::Audio::Mixer::commandParams.param1 == start + kFirstEffect);
+  CHECK(fixture.levels.empty());
+}
+
+TEST_CASE("A copy of a sound bank the sequencer was never given is refused",
+          "[audio][sfx-selection][sound-effect-bank]") {
+  SfxSelectionFixture fixture;
+  const CapturedBlobPlays captured;
+  const auto bank = TwoEffectBank();
+  REQUIRE(bank != nullptr);
+  if (bank == nullptr) {
+    return;
+  }
+  std::vector<std::byte> copy(bank->Bytes().begin(), bank->Bytes().end());
+  VS::Audio::LivePlayBankSfxCentered(0x200, copy.data(), 1);
+  CHECK(BlobPlays().empty());
+  REQUIRE(fixture.levels.size() == 1);
+  CHECK(fixture.levels.front() == Core::LogLevel::Error);
 }

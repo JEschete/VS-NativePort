@@ -249,8 +249,9 @@ struct RoomScriptAdvanceMotion {
 // silent at the centre pan until the room's sound is restored.
 enum class RoomScriptSoundMode : std::uint8_t { kCentred, kSilent };
 
-// Ops 6 and 7: a sound of the room's sound bank (its sound_data section); the
-// commands do nothing without one (HasSoundBank).
+// Ops 6 and 7: a sound of the room's sound bank (its sound effects,
+// RoomGameplay.hpp RoomSoundEffect); the commands do nothing without one
+// (HasSoundBank).
 struct RoomScriptPlaySound {
   std::uint32_t sound = 0;
   RoomScriptSoundMode mode = RoomScriptSoundMode::kCentred;

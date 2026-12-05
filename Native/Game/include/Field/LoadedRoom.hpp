@@ -1,7 +1,9 @@
 #pragma once
 
+#include <memory>
 #include <optional>
 
+#include "Audio/SoundEffectBank.hpp"
 #include "Content/ConvertedRooms.hpp"
 #include "Content/RoomDefinition.hpp"
 #include "Field/WeatherArea.hpp"
@@ -25,6 +27,10 @@ struct RoomInstance {
   // derived it from the environment's cells; the original wrote it over the
   // record.
   std::optional<WeatherArea> weather_area;
+  // The sound bank built from the records' sound effects, which the room's
+  // effect scripts play in place of the room file's sound section; null when
+  // the room has none.
+  std::unique_ptr<const Audio::SoundEffectBank> sound_bank;
 };
 
 // The current room's converted records; null when no room is loaded or its

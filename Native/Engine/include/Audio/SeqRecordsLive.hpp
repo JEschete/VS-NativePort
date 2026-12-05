@@ -51,9 +51,30 @@ struct LiveProgramMemory {
 };
 
 // The block of memory holding `address` that sequence programs live in: a
-// game heap block, the menu sound effects, the idle program or the overlay
-// arena. Empty for any other address.
+// game heap block, a registered block (ProgramMemoryRegistration), the menu
+// sound effects, the idle program or the overlay arena. Empty for any other
+// address.
 std::optional<LiveProgramMemory> LiveProgramRegion(std::uint8_t* address);
+
+// Memory the game owns outside its heap that sequence programs run from, such
+// as a sound-effect bank built from typed records (#198). LiveProgramRegion
+// recognises the block while the registration lives; afterwards a channel
+// still pointing into it is refused, as one pointing into a freed heap block
+// is.
+class ProgramMemoryRegistration {
+ public:
+  explicit ProgramMemoryRegistration(std::span<std::byte> memory);
+  ~ProgramMemoryRegistration();
+  ProgramMemoryRegistration(const ProgramMemoryRegistration&) = delete;
+  ProgramMemoryRegistration& operator=(const ProgramMemoryRegistration&) =
+      delete;
+  ProgramMemoryRegistration(ProgramMemoryRegistration&&) = delete;
+  ProgramMemoryRegistration& operator=(ProgramMemoryRegistration&&) = delete;
+
+ private:
+  LiveProgramMemory memory_;
+};
+
 // The program a finished or unused channel runs.
 std::uint8_t* LiveIdleProgram();
 

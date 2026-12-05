@@ -6,7 +6,7 @@
 #include <optional>
 #include <span>
 
-#include "Audio/SfxLive.hpp"
+#include "Audio/SoundEffectBank.hpp"
 #include "Content/RoomEffects.hpp"
 #include "Core/Memory/HeapLive.hpp"
 #include "Field/CollisionMapLive.hpp"
@@ -80,6 +80,12 @@ namespace {
 // The sound group the room bank's sounds play in.
 constexpr int kRoomSoundGroup = 0x200;
 
+// The current room's sound bank; null when no room is loaded or it has none.
+const Audio::SoundEffectBank* SoundBank() {
+  const RoomInstance* const instance = CurrentRoomInstance();
+  return instance == nullptr ? nullptr : instance->sound_bank.get();
+}
+
 // The geometry section the room loader filled: empty when it is missing or
 // its length is not positive, as the original's (int)length > 0 tests.
 std::span<std::byte> GeometrySection(void* data, std::uint32_t length) {
@@ -110,28 +116,30 @@ class LiveHost final : public RoomEffectHost {
     return instance->room.effects.effect_scripts;
   }
 
-  bool HasSoundBank() override {
-    return VS::Field::roomData.sound_data != nullptr;
-  }
+  bool HasSoundBank() override { return SoundBank() != nullptr; }
   void PlayCenteredSound(std::int32_t sound_index) override {
-    Audio::LivePlayBankSfxCentered(kRoomSoundGroup,
-                                   VS::Field::roomData.sound_data,
-                                   static_cast<unsigned>(sound_index));
+    if (const Audio::SoundEffectBank* const bank = SoundBank()) {
+      bank->PlayCentered(kRoomSoundGroup, static_cast<unsigned>(sound_index));
+    }
   }
   void PlaySound(std::int32_t sound_index, std::int32_t pan,
                  std::int32_t volume) override {
-    Audio::LivePlayBankSfx(kRoomSoundGroup, VS::Field::roomData.sound_data,
-                           static_cast<unsigned>(sound_index), pan, volume);
+    if (const Audio::SoundEffectBank* const bank = SoundBank()) {
+      bank->Play(kRoomSoundGroup, static_cast<unsigned>(sound_index),
+                 {.pan = pan, .volume = volume});
+    }
   }
   void StopSound(std::int32_t sound_index) override {
-    Audio::LiveStopBankSfx(kRoomSoundGroup, VS::Field::roomData.sound_data,
-                           sound_index);
+    if (const Audio::SoundEffectBank* const bank = SoundBank()) {
+      bank->Stop(kRoomSoundGroup, sound_index);
+    }
   }
   void FadeSound(std::int32_t sound_index, std::int32_t volume,
                  std::int32_t fade_ticks) override {
-    Audio::LiveFadeBankSfxVolume(kRoomSoundGroup,
-                                 VS::Field::roomData.sound_data, sound_index,
-                                 volume, fade_ticks);
+    if (const Audio::SoundEffectBank* const bank = SoundBank()) {
+      bank->FadeVolume(kRoomSoundGroup, sound_index,
+                       {.target = volume, .ticks = fade_ticks});
+    }
   }
 
   void MoveImage(const RoomImageRect& source, std::int32_t x,
