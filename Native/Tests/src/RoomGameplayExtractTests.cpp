@@ -94,6 +94,7 @@ std::vector<std::vector<std::string>> Catalog(const fs::path& catalogs,
   return rows;
 }
 
+// NOLINTNEXTLINE(bugprone-exception-escape): std::map's noexcept move.
 struct Catalogs {
   // room.map.mapNNN -> zone number.
   std::map<std::string, std::int64_t> zone_of_room;
@@ -190,33 +191,31 @@ void Count(const content::RoomGameplayDecoded& decoded, Counts& counts) {
   }
 }
 
-void CheckRoom(const ExtractedRoom& room, Counts& counts) {
-  CAPTURE(room.name);
-  const auto decoded = content::DecodeRoomGameplay(room.file);
-  if (!decoded) {
-    FAIL_CHECK(decoded.error());
-    return;
-  }
-  Count(*decoded, counts);
-
+// The exact rebuild with the import and the canonical one without it.
+void CheckRebuilds(const ExtractedRoom& room,
+                   const content::RoomGameplayDecoded& decoded) {
   content::MpdFile exact = room.file;
   INFO(ErrorOf(
-      content::EncodeRoomGameplay(decoded->records, &decoded->import, exact)));
+      content::EncodeRoomGameplay(decoded.records, &decoded.import, exact)));
   CHECK(content::EncodeMpdFile(exact) == room.bytes);
 
   content::MpdFile canonical = room.file;
-  REQUIRE(content::EncodeRoomGameplay(decoded->records, nullptr, canonical)
+  REQUIRE(content::EncodeRoomGameplay(decoded.records, nullptr, canonical)
               .has_value());
   const auto again = content::DecodeRoomGameplay(canonical);
   if (!again) {
     FAIL_CHECK("canonical: " << again.error());
     return;
   }
-  CHECK(again->records == decoded->records);
+  CHECK(again->records == decoded.records);
   CHECK(again->import.sections.empty());
+}
 
+// The JSON form of the records and of the import read back to the same.
+void CheckJson(const ExtractedRoom& room,
+               const content::RoomGameplayDecoded& decoded) {
   const content::RoomReferences references = ReferencesFor(room.name);
-  const auto json = content::RoomGameplayJson(decoded->records, references);
+  const auto json = content::RoomGameplayJson(decoded.records, references);
   if (!json) {
     FAIL_CHECK("json: " << json.error());
     return;
@@ -227,13 +226,50 @@ void CheckRoom(const ExtractedRoom& room, Counts& counts) {
     FAIL_CHECK("read: " << read.error());
     return;
   }
-  CHECK(*read == decoded->records);
+  CHECK(*read == decoded.records);
   const auto import = content::RoomGameplayImportOf(
-      Reparsed(content::RoomGameplayImportJson(decoded->import)), "gameplay");
+      Reparsed(content::RoomGameplayImportJson(decoded.import)), "gameplay");
   INFO(ErrorOf(import));
   REQUIRE(import.has_value());
-  CHECK(*import == decoded->import);
+  CHECK(*import == decoded.import);
 }
+
+void CheckRoom(const ExtractedRoom& room, Counts& counts) {
+  CAPTURE(room.name);
+  const auto decoded = content::DecodeRoomGameplay(room.file);
+  if (!decoded) {
+    FAIL_CHECK(decoded.error());
+    return;
+  }
+  Count(*decoded, counts);
+  CheckRebuilds(room, *decoded);
+  CheckJson(room, *decoded);
+}
+
+// A corpus count and the value measured on the disc.
+struct ExpectedCount {
+  std::string_view name;
+  std::size_t Counts::* field;
+  std::size_t expected;
+};
+
+constexpr std::array<ExpectedCount, 14> kExpectedCounts{{
+    {"rooms", &Counts::rooms, kRooms},
+    {"doors", &Counts::doors, kDoors},
+    {"environments", &Counts::environments, kEnvironments},
+    {"minimaps", &Counts::minimaps, kMinimapSections},
+    {"backgrounds", &Counts::backgrounds, kTiledBackgrounds},
+    {"containers", &Counts::containers, kContainers},
+    {"sound_sections", &Counts::sound_sections, kSoundSections},
+    {"trigger_records", &Counts::trigger_records, kTriggerRecords},
+    {"entry_scripts", &Counts::entry_scripts, kEntryScripts},
+    {"door_script_sections", &Counts::door_script_sections,
+     kDoorScriptSections},
+    {"door_scripts", &Counts::door_scripts, kDoorScripts},
+    {"enemies", &Counts::enemies, kEnemies},
+    {"objects", &Counts::objects, kObjects},
+    {"loot", &Counts::loot, kLootSections},
+}};
 
 }  // namespace
 
@@ -242,19 +278,9 @@ TEST_CASE("Extracted rooms decode their gameplay records and rebuild",
   if (ExtractedRooms().empty()) SKIP("Extracted Native/data is unavailable");
   Counts counts;
   for (const ExtractedRoom& room : ExtractedRooms()) CheckRoom(room, counts);
-  CHECK(counts.rooms == kRooms);
-  CHECK(counts.doors == kDoors);
-  CHECK(counts.environments == kEnvironments);
-  CHECK(counts.minimaps == kMinimapSections);
-  CHECK(counts.backgrounds == kTiledBackgrounds);
-  CHECK(counts.containers == kContainers);
-  CHECK(counts.sound_sections == kSoundSections);
-  CHECK(counts.trigger_records == kTriggerRecords);
-  CHECK(counts.entry_scripts == kEntryScripts);
-  CHECK(counts.door_script_sections == kDoorScriptSections);
-  CHECK(counts.door_scripts == kDoorScripts);
-  CHECK(counts.enemies == kEnemies);
-  CHECK(counts.objects == kObjects);
-  CHECK(counts.loot == kLootSections);
+  for (const ExpectedCount& count : kExpectedCounts) {
+    CAPTURE(count.name);
+    CHECK(counts.*count.field == count.expected);
+  }
   CHECK(counts.patched_bytes == kPatchedBytes);
 }

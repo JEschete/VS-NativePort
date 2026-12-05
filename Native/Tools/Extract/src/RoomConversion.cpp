@@ -62,6 +62,7 @@ Result<std::string> ReadText(const fs::path& root, std::string_view path) {
 
 // The catalogs rooms name other assets from, and the disc file each id they
 // name comes from.
+// NOLINTNEXTLINE(bugprone-exception-escape): std::map's noexcept move.
 struct Catalogs {
   std::vector<Content::ZoneRecord> zones;
   std::vector<Content::ItemDefinition> items;
@@ -171,8 +172,9 @@ class ZoneCache {
     auto source = ReadSource(root_, *path);
     if (!source) return std::unexpected(source.error());
     auto file = Content::DecodeZndFile(source->bytes);
-    if (!file)
+    if (!file) {
       return std::unexpected(std::format("{}: {}", *path, file.error()));
+    }
     auto textures = Content::RoomZoneTexturesOf(*file);
     if (!textures) {
       return std::unexpected(std::format("{}: {}", *path, textures.error()));
@@ -232,6 +234,7 @@ struct BoundImage {
   auto operator<=>(const BoundImage&) const = default;
 };
 
+// NOLINTNEXTLINE(bugprone-exception-escape): std::set's noexcept move.
 struct ConvertedRoom {
   ConversionOutput output;
   std::string directory;

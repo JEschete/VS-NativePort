@@ -15,6 +15,7 @@
 #include "Content/RoomGameplay.hpp"
 #include "Content/RoomReferences.hpp"
 #include "TestSupport/ModelFixtures.hpp"
+#include "TestSupport/MpdRooms.hpp"
 
 // The room gameplay records on synthetic rooms (#198): the canonical
 // encoding, the import, the JSON form and its fixtures, and the refusals.
@@ -26,6 +27,7 @@ using VS::test_support::ErrorOf;
 using VS::test_support::JsonFixture;
 using VS::test_support::Reparsed;
 using VS::test_support::Required;
+using VS::test_support::RoomSection;
 
 constexpr std::uint32_t kZone = 9;
 constexpr std::uint32_t kRoomSlot = 16;
@@ -303,9 +305,9 @@ TEST_CASE("The gameplay import rebuilds residue bytes exactly",
   content::MpdFile file = Encoded(SampleGameplay(), nullptr);
   // A reserved door byte and a reserved environment word: values no reader
   // takes.
-  file.room->at(static_cast<std::size_t>(content::MpdRoomSection::kDoors))
-      .at(kReservedDoorByte) = std::byte{0x5A};
-  file.room->at(static_cast<std::size_t>(content::MpdRoomSection::kEnvironment))
+  RoomSection(file, content::MpdRoomSection::kDoors).at(kReservedDoorByte) =
+      std::byte{0x5A};
+  RoomSection(file, content::MpdRoomSection::kEnvironment)
       .at(kReservedEnvironmentByte) = std::byte{1};
   const auto decoded = Required(content::DecodeRoomGameplay(file));
   CHECK(decoded.records == SampleGameplay());
@@ -401,8 +403,7 @@ TEST_CASE("Gameplay records past the MPD fields validate but do not encode",
 TEST_CASE("Gameplay decoding and import refusals name the section",
           "[content-tables][mpd][room-play]") {
   content::MpdFile file = Encoded(SampleGameplay(), nullptr);
-  auto& doors =
-      file.room->at(static_cast<std::size_t>(content::MpdRoomSection::kDoors));
+  auto& doors = RoomSection(file, content::MpdRoomSection::kDoors);
   doors.pop_back();
   CHECK(DecodeError(file) == "doors: 11 bytes are not whole 12-byte records");
 

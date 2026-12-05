@@ -35,6 +35,12 @@ constexpr std::array<MpdRoomSection, 6> kRoomSections{
     MpdRoomSection::kContainers,   MpdRoomSection::kSoundData,
 };
 
+constexpr std::size_t At(RoomGameplaySection section) {
+  return static_cast<std::size_t>(section);
+}
+// The file sections follow the room sections.
+static_assert(At(RoomGameplaySection::kTriggers) == kRoomSections.size());
+
 constexpr std::size_t kHexDigitBits = 4;
 constexpr std::uint8_t kHexDigitMask = 0xF;
 constexpr std::string_view kHexDigits = "0123456789abcdef";
@@ -44,34 +50,37 @@ std::array<ByteSpan, kRoomGameplaySections> SectionsOf(const MpdFile& file) {
   for (std::size_t index = 0; index < kRoomSections.size(); ++index) {
     sections.at(index) = MpdSection(file, kRoomSections.at(index));
   }
-  constexpr std::size_t kFirstFileSection = kRoomSections.size();
-  sections.at(kFirstFileSection) = file.triggers;
-  sections.at(kFirstFileSection + 1) = file.entry_script;
-  sections.at(kFirstFileSection + 2) = file.door_scripts;
-  sections.at(kFirstFileSection + 3) = file.placements;
-  sections.at(kFirstFileSection + 4) = file.loot;
+  using enum RoomGameplaySection;
+  sections.at(At(kTriggers)) = file.triggers;
+  sections.at(At(kEntryScript)) = file.entry_script;
+  sections.at(At(kDoorScripts)) = file.door_scripts;
+  sections.at(At(kPlacements)) = file.placements;
+  sections.at(At(kLoot)) = file.loot;
   return sections;
 }
 
 std::expected<void, std::string> DecodeRoomSections(
     const std::array<ByteSpan, kRoomGameplaySections>& sections,
     RoomGameplay& records) {
-  auto doors = room_gameplay::DecodeDoors(sections[0]);
+  using enum RoomGameplaySection;
+  auto doors = room_gameplay::DecodeDoors(sections[At(kDoors)]);
   if (!doors) return std::unexpected(doors.error());
   records.doors = std::move(*doors);
-  auto environment = room_gameplay::DecodeEnvironment(sections[1]);
+  auto environment =
+      room_gameplay::DecodeEnvironment(sections[At(kEnvironment)]);
   if (!environment) return std::unexpected(environment.error());
   records.environment = std::move(*environment);
-  auto minimap = room_gameplay::DecodeMinimap(sections[2]);
+  auto minimap = room_gameplay::DecodeMinimap(sections[At(kMinimapScene)]);
   if (!minimap) return std::unexpected(minimap.error());
   records.minimap = std::move(*minimap);
-  auto background = room_gameplay::DecodeTiledBackground(sections[3]);
+  auto background =
+      room_gameplay::DecodeTiledBackground(sections[At(kTiledBackground)]);
   if (!background) return std::unexpected(background.error());
   records.tiled_background = *background;
-  auto containers = room_gameplay::DecodeContainers(sections[4]);
+  auto containers = room_gameplay::DecodeContainers(sections[At(kContainers)]);
   if (!containers) return std::unexpected(containers.error());
   records.containers = std::move(*containers);
-  auto sound = room_gameplay::DecodeSoundEffects(sections[5]);
+  auto sound = room_gameplay::DecodeSoundEffects(sections[At(kSoundData)]);
   if (!sound) return std::unexpected(sound.error());
   records.sound_effects = std::move(*sound);
   return {};
@@ -80,19 +89,20 @@ std::expected<void, std::string> DecodeRoomSections(
 std::expected<void, std::string> DecodeFileSections(
     const std::array<ByteSpan, kRoomGameplaySections>& sections,
     RoomGameplay& records) {
-  auto triggers = room_gameplay::DecodeTriggers(sections[6]);
+  using enum RoomGameplaySection;
+  auto triggers = room_gameplay::DecodeTriggers(sections[At(kTriggers)]);
   if (!triggers) return std::unexpected(triggers.error());
   records.triggers = std::move(*triggers);
-  auto entry = room_gameplay::DecodeEntryScript(sections[7]);
+  auto entry = room_gameplay::DecodeEntryScript(sections[At(kEntryScript)]);
   if (!entry) return std::unexpected(entry.error());
   records.entry_script = std::move(*entry);
-  auto doors = room_gameplay::DecodeDoorScripts(sections[8]);
+  auto doors = room_gameplay::DecodeDoorScripts(sections[At(kDoorScripts)]);
   if (!doors) return std::unexpected(doors.error());
   records.door_scripts = std::move(*doors);
-  auto placements = room_gameplay::DecodePlacements(sections[9]);
+  auto placements = room_gameplay::DecodePlacements(sections[At(kPlacements)]);
   if (!placements) return std::unexpected(placements.error());
   records.placements = std::move(*placements);
-  auto loot = room_gameplay::DecodeLoot(sections[10]);
+  auto loot = room_gameplay::DecodeLoot(sections[At(kLoot)]);
   if (!loot) return std::unexpected(loot.error());
   records.loot = std::move(*loot);
   return {};
@@ -101,13 +111,14 @@ std::expected<void, std::string> DecodeFileSections(
 // Keeps the first error of a run of encodings.
 class SectionWriter {
  public:
-  void Put(std::size_t index, std::expected<Bytes, std::string> bytes) {
+  void Put(RoomGameplaySection section,
+           std::expected<Bytes, std::string> bytes) {
     if (!error_.empty()) return;
     if (!bytes) {
       error_ = std::move(bytes.error());
       return;
     }
-    sections_.at(index) = std::move(*bytes);
+    sections_.at(At(section)) = std::move(*bytes);
   }
   [[nodiscard]] std::expected<Sections, std::string> Take() {
     if (!error_.empty()) return std::unexpected(std::move(error_));
@@ -121,18 +132,24 @@ class SectionWriter {
 
 std::expected<Sections, std::string> CanonicalSections(
     const RoomGameplay& records) {
+  using enum RoomGameplaySection;
   SectionWriter writer;
-  writer.Put(0, room_gameplay::EncodeDoors(records.doors));
-  writer.Put(1, room_gameplay::EncodeEnvironment(records.environment));
-  writer.Put(2, room_gameplay::EncodeMinimap(records.minimap));
-  writer.Put(3, room_gameplay::EncodeTiledBackground(records.tiled_background));
-  writer.Put(4, room_gameplay::EncodeContainers(records.containers));
-  writer.Put(5, room_gameplay::EncodeSoundEffects(records.sound_effects));
-  writer.Put(6, room_gameplay::EncodeTriggers(records.triggers));
-  writer.Put(7, room_gameplay::EncodeEntryScript(records.entry_script));
-  writer.Put(8, room_gameplay::EncodeDoorScripts(records.door_scripts));
-  writer.Put(9, room_gameplay::EncodePlacements(records.placements));
-  writer.Put(10, room_gameplay::EncodeLoot(records.loot));
+  writer.Put(kDoors, room_gameplay::EncodeDoors(records.doors));
+  writer.Put(kEnvironment,
+             room_gameplay::EncodeEnvironment(records.environment));
+  writer.Put(kMinimapScene, room_gameplay::EncodeMinimap(records.minimap));
+  writer.Put(kTiledBackground,
+             room_gameplay::EncodeTiledBackground(records.tiled_background));
+  writer.Put(kContainers, room_gameplay::EncodeContainers(records.containers));
+  writer.Put(kSoundData,
+             room_gameplay::EncodeSoundEffects(records.sound_effects));
+  writer.Put(kTriggers, room_gameplay::EncodeTriggers(records.triggers));
+  writer.Put(kEntryScript,
+             room_gameplay::EncodeEntryScript(records.entry_script));
+  writer.Put(kDoorScripts,
+             room_gameplay::EncodeDoorScripts(records.door_scripts));
+  writer.Put(kPlacements, room_gameplay::EncodePlacements(records.placements));
+  writer.Put(kLoot, room_gameplay::EncodeLoot(records.loot));
   return writer.Take();
 }
 
@@ -214,12 +231,12 @@ void WriteSections(Sections& sections, MpdFile& file) {
           std::move(sections.at(index));
     }
   }
-  constexpr std::size_t kFirstFileSection = kRoomSections.size();
-  file.triggers = std::move(sections.at(kFirstFileSection));
-  file.entry_script = std::move(sections.at(kFirstFileSection + 1));
-  file.door_scripts = std::move(sections.at(kFirstFileSection + 2));
-  file.placements = std::move(sections.at(kFirstFileSection + 3));
-  file.loot = std::move(sections.at(kFirstFileSection + 4));
+  using enum RoomGameplaySection;
+  file.triggers = std::move(sections.at(At(kTriggers)));
+  file.entry_script = std::move(sections.at(At(kEntryScript)));
+  file.door_scripts = std::move(sections.at(At(kDoorScripts)));
+  file.placements = std::move(sections.at(At(kPlacements)));
+  file.loot = std::move(sections.at(At(kLoot)));
 }
 
 }  // namespace

@@ -27,8 +27,8 @@ using Result = std::expected<T, std::string>;
 constexpr std::int64_t kU8Max = std::numeric_limits<std::uint8_t>::max();
 constexpr std::int64_t kU16Max = std::numeric_limits<std::uint16_t>::max();
 constexpr std::int64_t kU32Max = std::numeric_limits<std::uint32_t>::max();
-constexpr std::int64_t kS8Min = std::numeric_limits<std::int8_t>::min();
 constexpr std::int64_t kS8Max = std::numeric_limits<std::int8_t>::max();
+constexpr std::int64_t kS8Min = -kS8Max - 1;
 constexpr std::int64_t kS16Min = std::numeric_limits<std::int16_t>::min();
 constexpr std::int64_t kS16Max = std::numeric_limits<std::int16_t>::max();
 constexpr std::int64_t kS32Min = std::numeric_limits<std::int32_t>::min();
@@ -44,6 +44,8 @@ constexpr std::array<std::string_view, 4> kKindNames{
     "swing",
 };
 constexpr std::size_t kOpcodes = std::variant_size_v<RoomScriptCommand>;
+template <typename Command>
+constexpr std::size_t kOp = RoomScriptOpcode<Command>();
 constexpr std::array<std::string_view, kOpcodes> kOpNames{
     "radial-velocity", "velocity",       "skip",       "hide-object",
     "show-group",      "advance-motion", "play-sound", "stop-sound",
@@ -814,15 +816,16 @@ void AddSwing(JsonDocument& json, const RoomSwing& swing) {
 [[nodiscard]] Result<RoomScriptCommand> IndexOf(const JsonMembers& members,
                                                 std::size_t op) {
   std::uint32_t index = 0;
-  if (auto read = ReadInto(members, op == kOpcodes - 1 ? "script" : "group", 0,
-                           kU32Max, index);
+  if (auto read = ReadInto(members,
+                           op == kOp<RoomScriptStopScript> ? "script" : "group",
+                           0, kU32Max, index);
       !read) {
     return std::unexpected(std::move(read).error());
   }
-  if (op == RoomScriptCommand(RoomScriptShowGroup{}).index()) {
+  if (op == kOp<RoomScriptShowGroup>) {
     return RoomScriptShowGroup{index};
   }
-  if (op == RoomScriptCommand(RoomScriptHideGroup{}).index()) {
+  if (op == kOp<RoomScriptHideGroup>) {
     return RoomScriptHideGroup{index};
   }
   return RoomScriptStopScript{index};
@@ -861,24 +864,24 @@ void AddSwing(JsonDocument& json, const RoomSwing& swing) {
     return std::unexpected(std::move(only).error());
   }
   switch (*op) {
-    case 0:
+    case kOp<RoomScriptRadialVelocity>:
       return RadialOf(members);
-    case 1:
+    case kOp<RoomScriptVelocity>:
       return VelocityOf(members);
-    case 2:
+    case kOp<RoomScriptSkip>:
       return RoomScriptSkip{};
-    case 3:
+    case kOp<RoomScriptHideObject>:
       return RoomScriptHideObject{};
-    case 5:
+    case kOp<RoomScriptAdvanceMotion>:
       return MotionOf(members);
-    case 6:
-    case 7:
-      return SoundOf(members, *op == 6);
-    case 8:
+    case kOp<RoomScriptPlaySound>:
+    case kOp<RoomScriptStopSound>:
+      return SoundOf(members, *op == kOp<RoomScriptPlaySound>);
+    case kOp<RoomScriptSetTransform>:
       return TransformOf(members);
-    case 9:
+    case kOp<RoomScriptStartEffect>:
       return StartEffectOf(members, where);
-    case 11: {
+    case kOp<RoomScriptJump>: {
       auto label = members.String("to");
       if (!label) return std::unexpected(std::move(label).error());
       to = *std::move(label);

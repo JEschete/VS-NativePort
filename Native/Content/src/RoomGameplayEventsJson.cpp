@@ -26,6 +26,7 @@ constexpr std::int64_t kSignedWordMin = -0x80000000LL;
 constexpr std::int64_t kSignedWordMax = 0x7FFFFFFF;
 // A minimap record's map number 0 is slot -1.
 constexpr std::int32_t kFirstMinimapSlot = -1;
+constexpr std::size_t kVertexAxes = 3;  // x, y and z
 
 constexpr std::array<std::string_view, 5> kDoorStates{
     "hidden-1", "hidden-2", "special", "hidden-8", "entered",
@@ -106,13 +107,14 @@ JsonDocument MinimapRoomJson(const RoomMinimapRoom& room,
   for (const RoomMinimapDoor& door : room.doors) {
     doors.push_back(MinimapDoorJson(door));
   }
-  return {{"room", RoomRefJson(references, room.zone, room.slot)},
-          {"vertices", vertices},
-          {"triangles", TuplesJson<3>(room.triangles)},
-          {"quads", TuplesJson<4>(room.quads)},
-          {"bright_lines", TuplesJson<2>(room.bright_lines)},
-          {"dim_lines", TuplesJson<2>(room.dim_lines)},
-          {"doors", doors}};
+  return {
+      {"room", RoomRefJson(references, room.zone, room.slot)},
+      {"vertices", vertices},
+      {"triangles", TuplesJson<kRoomMinimapTriangleCorners>(room.triangles)},
+      {"quads", TuplesJson<kRoomMinimapQuadCorners>(room.quads)},
+      {"bright_lines", TuplesJson<2>(room.bright_lines)},
+      {"dim_lines", TuplesJson<2>(room.dim_lines)},
+      {"doors", doors}};
 }
 
 RoomMinimapRoom MinimapRoomOf(JsonErrors& errors, const JsonDocument& json,
@@ -132,7 +134,7 @@ RoomMinimapRoom MinimapRoomOf(JsonErrors& errors, const JsonDocument& json,
        ++index) {
     const std::string at = At(vertices_at, index);
     const auto xyz = ArrayOf(errors, vertices[index], at);
-    if (!errors.Failed() && xyz.size() != 3) {
+    if (!errors.Failed() && xyz.size() != kVertexAxes) {
       errors.Fail(std::format("{} must hold x, y and z", at));
     }
     if (errors.Failed()) break;
@@ -143,10 +145,10 @@ RoomMinimapRoom MinimapRoomOf(JsonErrors& errors, const JsonDocument& json,
                              .z = IntegerOf(errors, xyz[2], At(at, 2),
                                             kSignedWordMin, kSignedWordMax)});
   }
-  room.triangles = TuplesOf<3>(errors, fields.Member("triangles"),
-                               fields.Where("triangles"));
-  room.quads =
-      TuplesOf<4>(errors, fields.Member("quads"), fields.Where("quads"));
+  room.triangles = TuplesOf<kRoomMinimapTriangleCorners>(
+      errors, fields.Member("triangles"), fields.Where("triangles"));
+  room.quads = TuplesOf<kRoomMinimapQuadCorners>(errors, fields.Member("quads"),
+                                                 fields.Where("quads"));
   room.bright_lines = TuplesOf<2>(errors, fields.Member("bright_lines"),
                                   fields.Where("bright_lines"));
   room.dim_lines = TuplesOf<2>(errors, fields.Member("dim_lines"),

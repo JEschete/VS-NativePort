@@ -107,8 +107,9 @@ constexpr std::size_t kImageCountAt = 2;
 constexpr std::size_t kImageColumnsAt = 3;
 constexpr std::size_t kImageDelayAt = 7;
 constexpr std::size_t kImageStepAt = 8;
-constexpr std::size_t kImageRectAt = 0xC;
+constexpr std::size_t kImageRectAt = 0xC;  // x, y, width, height halfwords
 constexpr std::size_t kHalfBytes = 2;
+constexpr std::size_t kImageRectHeightAt = kImageRectAt + (3 * kHalfBytes);
 // Swing.
 constexpr std::size_t kSwingAxisAt = 7;
 constexpr std::size_t kSwingVelocityAt = 8;
@@ -138,7 +139,11 @@ constexpr std::size_t kOpcodes = std::variant_size_v<RoomScriptCommand>;
 constexpr std::array<std::size_t, kOpcodes> kCommandBytes{
     16, 20, 4, 4, 8, 8, 8, 8, 28, 8, 8, 4, 8,
 };
-constexpr std::size_t kJumpOpcode = 11;
+template <typename Command>
+constexpr std::size_t kOp = RoomScriptOpcode<Command>();
+constexpr std::size_t kJumpOpcode = kOp<RoomScriptJump>;
+// The high halfwords of a set-transform's rotation words.
+using RotationHigh = std::array<std::uint16_t, kRoomScriptAxes>;
 constexpr std::size_t kOperandAt = 4;
 constexpr std::size_t kSecondHalfAt = 6;
 constexpr std::size_t kRadialSpeedAt = 0xA;
@@ -450,7 +455,7 @@ void PutCorners(std::span<std::byte> record, std::size_t u_at,
       .sheet = {.x = S16(record, kImageRectAt),
                 .y = S16(record, kImageRectAt + kHalfBytes),
                 .w = S16(record, kImageRectAt + (2 * kHalfBytes)),
-                .h = S16(record, kImageRectAt + (3 * kHalfBytes))},
+                .h = S16(record, kImageRectHeightAt)},
       .cells = std::nullopt,
       .band_step = S32(record, kImageStepAt),
       .delay = U8(record, kImageDelayAt),
@@ -907,8 +912,8 @@ struct DecodedCommand {
                                   .damping = U16(command, kRadialDampingAt)};
 }
 
-[[nodiscard]] RoomScriptCommand TransformOperands(
-    Span command, std::array<std::uint16_t, 3>& high) {
+[[nodiscard]] RoomScriptCommand TransformOperands(Span command,
+                                                  RotationHigh& high) {
   RoomScriptSetTransform transform;
   for (std::size_t axis = 0; axis < transform.position.size(); ++axis) {
     transform.position.at(axis) =
@@ -920,39 +925,40 @@ struct DecodedCommand {
   return transform;
 }
 
-[[nodiscard]] Result<RoomScriptCommand> CommandOperands(
-    Span command, std::size_t opcode, std::array<std::uint16_t, 3>& high) {
+[[nodiscard]] Result<RoomScriptCommand> CommandOperands(Span command,
+                                                        std::size_t opcode,
+                                                        RotationHigh& high) {
   switch (opcode) {
-    case 0:
+    case kOp<RoomScriptRadialVelocity>:
       return RadialOperands(command);
-    case 1:
+    case kOp<RoomScriptVelocity>:
       return RoomScriptVelocity{.velocity = VectorAt(command, kOperandAt),
                                 .damping = S16(command, kVelocityDampingAt),
                                 .spin = VectorAt(command, kSpinAt),
                                 .spin_damping = S16(command, kSpinDampingAt)};
-    case 2:
+    case kOp<RoomScriptSkip>:
       return RoomScriptSkip{};
-    case 3:
+    case kOp<RoomScriptHideObject>:
       return RoomScriptHideObject{};
-    case 4:
-    case 10: {
+    case kOp<RoomScriptShowGroup>:
+    case kOp<RoomScriptHideGroup>: {
       auto group = GroupOperand(command);
       if (!group) {
         return std::unexpected(std::move(group).error());
       }
-      if (opcode == 4) {
+      if (opcode == kOp<RoomScriptShowGroup>) {
         return RoomScriptShowGroup{*group};
       }
       return RoomScriptHideGroup{*group};
     }
-    case 5:
+    case kOp<RoomScriptAdvanceMotion>:
       return MotionOperands(command);
-    case 6:
-    case 7:
-      return SoundOperands(command, opcode == 6);
-    case 8:
+    case kOp<RoomScriptPlaySound>:
+    case kOp<RoomScriptStopSound>:
+      return SoundOperands(command, opcode == kOp<RoomScriptPlaySound>);
+    case kOp<RoomScriptSetTransform>:
       return TransformOperands(command, high);
-    case 9:
+    case kOp<RoomScriptStartEffect>:
       return StartEffectOperand(command);
     default:
       return StopScriptOperand(command);
@@ -1014,16 +1020,16 @@ struct ScriptWalk {
   if (bytes.size() - walk.cursor < kCommandBytes.at(op)) {
     return std::unexpected(CommandError(walk, "passes the section end"));
   }
-  std::array<std::uint16_t, 3> high{};
+  RotationHigh high{};
   auto command = CommandOperands(
       bytes.subspan(walk.cursor, kCommandBytes.at(op)), op, high);
   if (!command) {
     return std::unexpected(CommandError(walk, command.error()));
   }
   if (const auto* transform = std::get_if<RoomScriptSetTransform>(&*command)) {
-    const std::array<std::uint16_t, 3> canonical{
-        SignHigh(transform->rotation[0]), SignHigh(transform->rotation[1]),
-        SignHigh(transform->rotation[2])};
+    const RotationHigh canonical{SignHigh(transform->rotation[0]),
+                                 SignHigh(transform->rotation[1]),
+                                 SignHigh(transform->rotation[2])};
     if (high != canonical) {
       import.script_commands.push_back(
           {.script = walk.script,
@@ -1154,9 +1160,9 @@ void AppendVector(Bytes& bytes, const RoomScriptVector& vector) {
 }
 
 // Appends a command's operands (the header is already there).
-[[nodiscard]] Result<void> AppendOperands(
-    Bytes& bytes, const RoomScriptCommand& command,
-    const std::array<std::uint16_t, 3>* high) {
+[[nodiscard]] Result<void> AppendOperands(Bytes& bytes,
+                                          const RoomScriptCommand& command,
+                                          const RotationHigh* high) {
   return std::visit(
       [&](const auto& value) -> Result<void> {
         using T = std::decay_t<decltype(value)>;
@@ -1257,9 +1263,9 @@ void AppendVector(Bytes& bytes, const RoomScriptVector& vector) {
 }
 
 // The rotation high halves the import gives each command of script `script`.
-[[nodiscard]] std::vector<const std::array<std::uint16_t, 3>*> HighHalves(
+[[nodiscard]] std::vector<const RotationHigh*> HighHalves(
     const RoomEffectsImport* import, std::uint32_t script, std::size_t count) {
-  std::vector<const std::array<std::uint16_t, 3>*> high(count, nullptr);
+  std::vector<const RotationHigh*> high(count, nullptr);
   if (import == nullptr) {
     return high;
   }

@@ -8,6 +8,7 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -37,6 +38,7 @@ namespace content = VS::Content;
 using content::MpdRoomSection;
 using content::RoomNavigation;
 using content::RoomNavigationDecoded;
+using VS::test_support::Engaged;
 using VS::test_support::ErrorOf;
 using VS::test_support::ExtractedRoom;
 using VS::test_support::ExtractedRooms;
@@ -99,6 +101,40 @@ struct NavigationCounts {
   std::size_t platforms = 0;
   std::size_t non_canonical_collision = 0;
 };
+
+// A count over the extracted rooms and the value measured on the disc.
+struct ExpectedCount {
+  std::string_view name;
+  std::size_t NavigationCounts::* field;
+  std::size_t expected;
+};
+
+constexpr std::array<ExpectedCount, 20> kExpectedCounts{{
+    {"rooms", &NavigationCounts::rooms, kExtractedNavigationRooms},
+    {"ai_rooms", &NavigationCounts::ai_rooms, kExtractedAiRooms},
+    {"cells", &NavigationCounts::cells, kExtractedTileCells},
+    {"unread_cells", &NavigationCounts::unread_cells, kExtractedUnreadCells},
+    {"closed_tiles", &NavigationCounts::closed_tiles, kExtractedClosedTiles},
+    {"routes", &NavigationCounts::routes, kExtractedRoutes},
+    {"gate_ends", &NavigationCounts::gate_ends, kExtractedGateEnds},
+    {"patrol_waypoints", &NavigationCounts::patrol_waypoints,
+     kExtractedPatrolWaypoints},
+    {"room_waypoints", &NavigationCounts::room_waypoints,
+     kExtractedRoomWaypoints},
+    {"stale_ai", &NavigationCounts::stale_ai, kExtractedStaleAiRooms},
+    {"ai_tails", &NavigationCounts::ai_tails, kExtractedAiTails},
+    {"floor_triggers", &NavigationCounts::floor_triggers,
+     kExtractedFloorTriggers},
+    {"save_points", &NavigationCounts::save_points, kExtractedSavePoints},
+    {"locks", &NavigationCounts::locks, kExtractedLocks},
+    {"item_locks", &NavigationCounts::item_locks, kExtractedItemLocks},
+    {"linked_locks", &NavigationCounts::linked_locks, kExtractedLinkedLocks},
+    {"views", &NavigationCounts::views, kExtractedViews},
+    {"far_views", &NavigationCounts::far_views, kExtractedFarViews},
+    {"platforms", &NavigationCounts::platforms, kExtractedPlatforms},
+    {"non_canonical_collision", &NavigationCounts::non_canonical_collision,
+     kExtractedNonCanonicalCollision},
+}};
 
 void CountAi(const content::RoomAiNavigation& ai, NavigationCounts& counts) {
   ++counts.ai_rooms;
@@ -200,26 +236,10 @@ TEST_CASE("Extracted rooms rebuild their navigation sections exactly",
     }
   }
   CHECK(differences == std::vector<std::string>{});
-  CHECK(counts.rooms == kExtractedNavigationRooms);
-  CHECK(counts.ai_rooms == kExtractedAiRooms);
-  CHECK(counts.cells == kExtractedTileCells);
-  CHECK(counts.unread_cells == kExtractedUnreadCells);
-  CHECK(counts.closed_tiles == kExtractedClosedTiles);
-  CHECK(counts.routes == kExtractedRoutes);
-  CHECK(counts.gate_ends == kExtractedGateEnds);
-  CHECK(counts.patrol_waypoints == kExtractedPatrolWaypoints);
-  CHECK(counts.room_waypoints == kExtractedRoomWaypoints);
-  CHECK(counts.stale_ai == kExtractedStaleAiRooms);
-  CHECK(counts.ai_tails == kExtractedAiTails);
-  CHECK(counts.floor_triggers == kExtractedFloorTriggers);
-  CHECK(counts.save_points == kExtractedSavePoints);
-  CHECK(counts.locks == kExtractedLocks);
-  CHECK(counts.item_locks == kExtractedItemLocks);
-  CHECK(counts.linked_locks == kExtractedLinkedLocks);
-  CHECK(counts.views == kExtractedViews);
-  CHECK(counts.far_views == kExtractedFarViews);
-  CHECK(counts.platforms == kExtractedPlatforms);
-  CHECK(counts.non_canonical_collision == kExtractedNonCanonicalCollision);
+  for (const ExpectedCount& count : kExpectedCounts) {
+    CAPTURE(count.name);
+    CHECK(counts.*count.field == count.expected);
+  }
 }
 
 TEST_CASE("Extracted navigation re-decodes from the canonical encoding",
@@ -292,10 +312,10 @@ void CheckCollision(const content::RoomCollision& collision,
   REQUIRE(VS::Field::ResolveCollisionCellCount(loaded));
   const auto map =
       Required(VS::Field::CollisionHeightMap::ImportLegacy(loaded));
-  REQUIRE(map.Header().has_value());
-  CHECK(map.Header()->width == static_cast<std::int16_t>(collision.columns));
-  CHECK(map.Header()->height == static_cast<std::int16_t>(collision.rows));
-  CHECK(map.Header()->height_origin == collision.height_origin);
+  const auto& header = Engaged(map.Header());
+  CHECK(header.width == static_cast<std::int16_t>(collision.columns));
+  CHECK(header.height == static_cast<std::int16_t>(collision.rows));
+  CHECK(header.height_origin == collision.height_origin);
   const std::uint32_t width =
       collision.columns * content::kRoomCollisionSamplesPerTileSide;
   REQUIRE(width != 0);
@@ -411,14 +431,16 @@ VS::Battle::Ai::RoomAiSource GameAiSource(
     return first->ai_mark;
   };
   source.auxiliary = content::MpdSection(file, MpdRoomSection::kAiNavigation);
+  // std::function keeps its small target inline; NRVO or the move rebinds it.
+  // NOLINTNEXTLINE(clang-analyzer-core.StackAddressEscape)
   return source;
 }
 
 // The AI map flags the records describe for a tile.
-std::uint16_t RecordFlags(const RoomNavigation& records, std::uint32_t x,
-                          std::uint32_t z) {
+std::uint16_t RecordFlags(const RoomNavigation& records, std::uint32_t columns,
+                          std::uint32_t x, std::uint32_t z) {
   const content::RoomTileCell& cell =
-      records.tiles[(std::size_t{z} * records.collision->columns) + x];
+      records.tiles[(std::size_t{z} * columns) + x];
   constexpr std::array<std::uint16_t, 3> kTerrainFlags{0x2000, 0x1000, 0x800};
   unsigned flags = cell.ai_area | (cell.ai_no_walk ? 0x10U : 0U) |
                    (cell.pit ? 0x20U : 0U) | (cell.ai_no_flight ? 0x40U : 0U);
@@ -440,12 +462,8 @@ std::uint16_t RecordFlags(const RoomNavigation& records, std::uint32_t x,
   return static_cast<std::uint16_t>(flags);
 }
 
-void CheckAiMap(const content::MpdFile& file, const RoomNavigation& records) {
-  const auto grid = VS::Battle::Ai::BuildRoomAiMap(
-      GameAiSource(file, *records.collision, records.floor_triggers));
-  REQUIRE(grid.has_value());
-  const VS::Battle::Ai::RoomAiSettings& settings = grid->settings;
-  const content::RoomAiNavigation& ai = *records.ai;
+void CheckAiSettings(const VS::Battle::Ai::RoomAiSettings& settings,
+                     const content::RoomAiNavigation& ai) {
   CHECK(settings.allows_non_spell_actions == ai.allows_non_spell_actions);
   CHECK(settings.default_action_delay == ai.default_action_delay);
   CHECK(settings.engagement_limit == ai.engagement_limit);
@@ -453,10 +471,20 @@ void CheckAiMap(const content::MpdFile& file, const RoomNavigation& records) {
   CHECK(settings.min_tile_z == ai.bounds.min.z);
   CHECK(settings.max_tile_x == ai.bounds.max.x);
   CHECK(settings.max_tile_z == ai.bounds.max.z);
+}
+
+void CheckAiMap(const content::MpdFile& file, const RoomNavigation& records) {
+  const content::RoomCollision& collision = Engaged(records.collision);
+  const auto built = VS::Battle::Ai::BuildRoomAiMap(
+      GameAiSource(file, collision, records.floor_triggers));
+  const auto& grid = Engaged(built);
+  CheckAiSettings(grid.settings, Engaged(records.ai));
   std::size_t mismatches = 0;
-  for (std::uint32_t z = 0; z < records.collision->rows; ++z) {
-    for (std::uint32_t x = 0; x < records.collision->columns; ++x) {
-      mismatches += grid->flags[z][x] == RecordFlags(records, x, z) ? 0 : 1;
+  for (std::uint32_t z = 0; z < collision.rows; ++z) {
+    for (std::uint32_t x = 0; x < collision.columns; ++x) {
+      mismatches +=
+          grid.flags[z][x] == RecordFlags(records, collision.columns, x, z) ? 0
+                                                                            : 1;
     }
   }
   CHECK(mismatches == 0);
@@ -538,24 +566,35 @@ TEST_CASE("Extracted floor and lock triggers match the Game records",
   }
 }
 
+void CheckViewRecord(const content::RoomViewOcclusion& view,
+                     const VS::Field::MpdViewTrigger& game) {
+  CHECK(game.tile_x == view.tile.x);
+  CHECK(game.tile_z == view.tile.z);
+  CHECK(game.floor_layer == view.layer);
+  CHECK(game.view_direction == view.facing);
+  CHECK((game.mode != 0) == view.far_camera);
+  REQUIRE(game.effect_count == view.hide_groups.size());
+}
+
+// The view record at `at` and the group ids after it; the bytes they span.
+std::size_t CheckView(const content::RoomViewOcclusion& view,
+                      std::span<const std::byte> section, std::size_t at) {
+  REQUIRE(at + VS::Field::kMpdViewTriggerBytes <= section.size());
+  VS::Field::MpdViewTrigger game{};
+  std::memcpy(&game, section.data() + at, sizeof game);
+  CheckViewRecord(view, game);
+  for (std::size_t id = 0; id < view.hide_groups.size(); ++id) {
+    CHECK(content::mpd::S8(section, at + sizeof game + id) ==
+          static_cast<std::int8_t>(view.hide_groups[id]));
+  }
+  return sizeof game + ((game.effect_count + 3U) & ~3U);
+}
+
 void CheckViews(const RoomNavigation& records,
                 std::span<const std::byte> section) {
   std::size_t at = 0;
   for (const content::RoomViewOcclusion& view : records.view_occlusion) {
-    REQUIRE(at + VS::Field::kMpdViewTriggerBytes <= section.size());
-    VS::Field::MpdViewTrigger game{};
-    std::memcpy(&game, section.data() + at, sizeof game);
-    CHECK(game.tile_x == view.tile.x);
-    CHECK(game.tile_z == view.tile.z);
-    CHECK(game.floor_layer == view.layer);
-    CHECK(game.view_direction == view.facing);
-    CHECK((game.mode != 0) == view.far_camera);
-    REQUIRE(game.effect_count == view.hide_groups.size());
-    for (std::size_t id = 0; id < view.hide_groups.size(); ++id) {
-      CHECK(content::mpd::S8(section, at + sizeof game + id) ==
-            static_cast<std::int8_t>(view.hide_groups[id]));
-    }
-    at += sizeof game + ((game.effect_count + 3U) & ~3U);
+    at += CheckView(view, section, at);
   }
   CHECK(at == section.size());
 }

@@ -1,3 +1,4 @@
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <format>
@@ -19,6 +20,7 @@
 #include "Content/RoomNavigation.hpp"
 #include "Content/RoomReferences.hpp"
 #include "TestSupport/ModelFixtures.hpp"
+#include "TestSupport/MpdRooms.hpp"
 
 // The navigation records on a synthetic room (#198): encode and decode,
 // provenance, the authored form, refusals and content past the MPD's limits.
@@ -31,6 +33,7 @@ using content::MpdRoomSection;
 using content::RoomNavigation;
 using content::RoomTile;
 using content::RoomTileCell;
+using VS::test_support::Engaged;
 using VS::test_support::ErrorOf;
 using VS::test_support::JsonFixture;
 using VS::test_support::Reparsed;
@@ -42,6 +45,7 @@ constexpr std::uint32_t kSampleRows = 2;
 constexpr std::int32_t kFixedOne = 4096;
 constexpr std::int64_t kIronKey = 459;
 constexpr std::size_t kSamplesPerTile = 16;
+constexpr std::size_t kLockRecordBytes = 0x14;
 
 // A room file whose geometry holds kSampleGroups one-quad groups.
 content::MpdFile SampleFile() {
@@ -235,7 +239,7 @@ content::MpdFile Encoded(const RoomNavigation& navigation) {
 }
 
 Bytes& Section(content::MpdFile& file, MpdRoomSection section) {
-  return (*file.room)[static_cast<std::size_t>(section)];
+  return VS::test_support::RoomSection(file, section);
 }
 
 std::string DecodeError(const content::MpdFile& file) {
@@ -263,17 +267,21 @@ TEST_CASE("Navigation records encode and decode back",
   CHECK(decoded->import == content::RoomNavigationImport{});
 }
 
-TEST_CASE("Navigation sections hold the documented layout",
-          "[content-tables][mpd][room-nav]") {
-  content::MpdFile file = Encoded(SampleNavigation());
-  const Bytes& locks = Section(file, MpdRoomSection::kLockTriggers);
-  REQUIRE(locks.size() == 2 * 0x14);
+// The sample's two lock records.
+void CheckLockLayout(const Bytes& locks) {
+  REQUIRE(locks.size() == 2 * kLockRecordBytes);
   CHECK(content::mpd::S16(locks, 6) == 5);  // kind 4 + companion +x
   CHECK(content::mpd::U8(locks, 8) == 1);   // item lock
   CHECK(content::mpd::S8(locks, 10) == -25);
   CHECK(content::mpd::S16(locks, 12) == kIronKey);
   CHECK(content::mpd::S16(locks, 16) == 1);
-  CHECK(content::mpd::S8(locks, 0x14 + 10) == 0);  // disabled
+  CHECK(content::mpd::S8(locks, kLockRecordBytes + 10) == 0);  // disabled
+}
+
+TEST_CASE("Navigation sections hold the documented layout",
+          "[content-tables][mpd][room-nav]") {
+  content::MpdFile file = Encoded(SampleNavigation());
+  CheckLockLayout(Section(file, MpdRoomSection::kLockTriggers));
   const Bytes& views = Section(file, MpdRoomSection::kViewTriggers);
   CHECK(views.size() == 4 + 4 + 4 + 8);
   const Bytes& platforms = Section(file, MpdRoomSection::kMovingPlatforms);
@@ -412,14 +420,16 @@ TEST_CASE("Navigation content past the MPD's limits stays authorable",
           "[content-tables][mpd][room-nav]") {
   RoomNavigation wide = SampleNavigation();
   constexpr std::uint32_t kWide = 40;
-  wide.collision->columns = kWide;
-  wide.collision->rows = kWide;
+  content::RoomCollision& collision = Engaged(wide.collision);
+  collision.columns = kWide;
+  collision.rows = kWide;
   const std::size_t tiles = std::size_t{kWide} * kWide;
-  wide.collision->floor.assign(tiles * kSamplesPerTile, 0x10);
-  wide.collision->ceiling.assign(tiles * kSamplesPerTile, 0x9F);
+  collision.floor.assign(tiles * kSamplesPerTile, 0x10);
+  collision.ceiling.assign(tiles * kSamplesPerTile, 0x9F);
   wide.tiles.assign(tiles, RoomTileCell{.ai_area = 3});
-  wide.ai->blocked_directions.assign(tiles, 0x01);
-  wide.ai->routes[0].from_area = 20;
+  content::RoomAiNavigation& ai = Engaged(wide.ai);
+  ai.blocked_directions.assign(tiles, 0x01);
+  ai.routes[0].from_area = 20;
   wide.platforms.assign(5, SamplePlatform());
   wide.platforms[0].waypoints.push_back(
       {.x = 0, .y = 0, .z = 0, .wait_ticks = 1});
@@ -432,7 +442,7 @@ TEST_CASE("Navigation content past the MPD's limits stays authorable",
         "collision: the grid is 40x40; the MPD holds 1 to 32 tiles a side");
   wide.collision = SampleCollision();
   wide.tiles = SampleTiles();
-  wide.ai->blocked_directions = SampleAi().blocked_directions;
+  ai.blocked_directions = SampleAi().blocked_directions;
   CHECK(EncodeError(wide) == "ai route 20->1: the MPD holds areas 0 to 15");
   wide.ai = SampleAi();
   CHECK(EncodeError(wide) == "platforms: 5 platforms; the MPD holds 4");
@@ -447,13 +457,13 @@ TEST_CASE("The navigation encoder refuses what the MPD cannot hold",
         "platforms record 0: 5 waypoints and 8 travel ticks; the MPD holds 2 "
         "to 4 waypoints and twice as many segments as waypoint gaps");
   navigation = SampleNavigation();
-  navigation.ai->routes[0].first.tile = {.x = 0, .z = 1};
-  navigation.ai->routes[0].first.step_kind = 0;
+  Engaged(navigation.ai).routes[0].first.tile = {.x = 0, .z = 1};
+  Engaged(navigation.ai).routes[0].first.step_kind = 0;
   CHECK(EncodeError(navigation) ==
         "ai route 0->1: an endpoint at x 0 with step kind 0 reads as none in "
         "the MPD");
   navigation = SampleNavigation();
-  navigation.ai->patrol_routes.resize(5);
+  Engaged(navigation.ai).patrol_routes.resize(5);
   CHECK(EncodeError(navigation) == "ai: 5 patrol routes; the MPD holds 4");
   navigation = SampleNavigation();
   navigation.view_occlusion[0].hide_groups = {200};
@@ -536,48 +546,64 @@ TEST_CASE("Navigation decoding refuses malformed triggers and platforms",
              ContainsSubstring("is not the initial state at waypoint 0"));
 }
 
+using NavigationEdit = void (*)(RoomNavigation&);
+
+// An edit to the sample navigation and the error it must be refused with.
+struct NavigationRefusal {
+  NavigationEdit edit;
+  std::string_view error;
+};
+
+constexpr std::array<NavigationRefusal, 9> kGridAndAiRefusals{{
+    {[](RoomNavigation& navigation) { navigation.tiles.pop_back(); },
+     "navigation.tiles: 5 cells; the 3x2 grid needs 6"},
+    {[](RoomNavigation& navigation) {
+       Engaged(navigation.collision).floor.pop_back();
+     },
+     "navigation.collision: a 3x2 grid needs 96 samples a layer, not 95 and "
+     "96"},
+    {[](RoomNavigation& navigation) {
+       navigation = RoomNavigation{};
+       navigation.tiles.resize(1);
+     },
+     "navigation.tiles: the room has no collision"},
+    {[](RoomNavigation& navigation) {
+       Engaged(navigation.camera_bounds).min.x = 3;
+     },
+     "navigation.camera_bounds: min (3, 0) is past max (2, 1)"},
+    {[](RoomNavigation& navigation) {
+       content::RoomAiRoute& route = Engaged(navigation.ai).routes[1];
+       route.from_area = 0;
+       route.to_area = 1;
+     },
+     "navigation.ai.routes 1: area 0 to 1 is routed twice"},
+    {[](RoomNavigation& navigation) {
+       Engaged(navigation.ai).routes[0].first.step_kind = 4;
+     },
+     "navigation.ai.routes 0: step kind 4 is not 0 to 3"},
+    {[](RoomNavigation& navigation) {
+       Engaged(navigation.ai).routes[1].first.step_length = 2;
+     },
+     "navigation.ai.routes 1: step length 2; walking ends step 1 or more "
+     "tiles and gate ends 1"},
+    {[](RoomNavigation& navigation) {
+       Engaged(navigation.ai).blocked_directions.push_back(0);
+     },
+     "navigation.ai.blocked_directions: 7 tiles; the grid has 6"},
+    {[](RoomNavigation& navigation) {
+       Engaged(navigation.ai).platform_links[0].link = 2;
+     },
+     "navigation.ai.platform_links 0: link 2 of platform 0 is not 0 or 1 or "
+     "is listed twice"},
+}};
+
 TEST_CASE("Navigation validation refuses inconsistent grids and AI",
           "[content-tables][mpd][room-nav]") {
-  RoomNavigation navigation = SampleNavigation();
-  navigation.tiles.pop_back();
-  CHECK(ValidateError(navigation) ==
-        "navigation.tiles: 5 cells; the 3x2 grid needs 6");
-  navigation = SampleNavigation();
-  navigation.collision->floor.pop_back();
-  CHECK(ValidateError(navigation) ==
-        "navigation.collision: a 3x2 grid needs 96 samples a layer, not 95 "
-        "and 96");
-  navigation = RoomNavigation{};
-  navigation.tiles.resize(1);
-  CHECK(ValidateError(navigation) ==
-        "navigation.tiles: the room has no collision");
-  navigation = SampleNavigation();
-  navigation.camera_bounds->min.x = 3;
-  CHECK(ValidateError(navigation) ==
-        "navigation.camera_bounds: min (3, 0) is past max (2, 1)");
-  navigation = SampleNavigation();
-  navigation.ai->routes[1].from_area = 0;
-  navigation.ai->routes[1].to_area = 1;
-  CHECK(ValidateError(navigation) ==
-        "navigation.ai.routes 1: area 0 to 1 is routed twice");
-  navigation = SampleNavigation();
-  navigation.ai->routes[0].first.step_kind = 4;
-  CHECK(ValidateError(navigation) ==
-        "navigation.ai.routes 0: step kind 4 is not 0 to 3");
-  navigation = SampleNavigation();
-  navigation.ai->routes[1].first.step_length = 2;
-  CHECK(ValidateError(navigation) ==
-        "navigation.ai.routes 1: step length 2; walking ends step 1 or more "
-        "tiles and gate ends 1");
-  navigation = SampleNavigation();
-  navigation.ai->blocked_directions.push_back(0);
-  CHECK(ValidateError(navigation) ==
-        "navigation.ai.blocked_directions: 7 tiles; the grid has 6");
-  navigation = SampleNavigation();
-  navigation.ai->platform_links[0].link = 2;
-  CHECK(ValidateError(navigation) ==
-        "navigation.ai.platform_links 0: link 2 of platform 0 is not 0 or 1 "
-        "or is listed twice");
+  for (const NavigationRefusal& refusal : kGridAndAiRefusals) {
+    RoomNavigation navigation = SampleNavigation();
+    refusal.edit(navigation);
+    CHECK(ValidateError(navigation) == refusal.error);
+  }
 }
 
 TEST_CASE("Navigation validation refuses inconsistent triggers and platforms",
@@ -625,44 +651,56 @@ std::string ReadError(Edit edit) {
   return ErrorOf(Read(json, sample));
 }
 
+using JsonEdit = void (*)(content::JsonDocument&);
+
+// An edit to the sample's JSON and the error reading it must give.
+struct FormRefusal {
+  JsonEdit edit;
+  std::string_view error;
+};
+
+constexpr std::array<FormRefusal, 9> kFormRefusals{{
+    {[](content::JsonDocument& json) { json["extra"] = 1; },
+     "navigation has an unknown member 'extra'"},
+    {[](content::JsonDocument& json) { json.erase("locks"); },
+     "navigation.locks is missing"},
+    {[](content::JsonDocument& json) {
+       json["collision"]["floor_samples"] = "floor.png";
+     },
+     "navigation.collision.floor_samples must be \"collision.floor.png\""},
+    {[](content::JsonDocument& json) {
+       json["locks"][0]["item"] = "key.unknown";
+     },
+     "navigation.locks[0].item: unknown item id \"key.unknown\""},
+    {[](content::JsonDocument& json) {
+       json["view_occlusion"][0]["camera"] = "middle";
+     },
+     "navigation.view_occlusion[0].camera must be one of near, far, not "
+     "\"middle\""},
+    {[](content::JsonDocument& json) {
+       json["floor_triggers"][0].erase("trap");
+     },
+     "navigation.floor_triggers[0] must hold one of trap and save_point"},
+    {[](content::JsonDocument& json) {
+       json["ai"]["routes"][1]["ends"][0]["step_length"] = 2;
+     },
+     "navigation.ai.routes[1].ends[0] has both step_length and "
+     "platform_gate"},
+    {[](content::JsonDocument& json) {
+       json["platforms"][0]["waypoints"][0]["position"][0] = 0.1;
+     },
+     "navigation.platforms[0].waypoints[0].position[0] must be a world-unit "
+     "position in whole 1/4096 steps"},
+    {[](content::JsonDocument& json) { json["tiles"].erase(1); },
+     "navigation.tiles must hold 2 rows"},
+}};
+
 TEST_CASE("The navigation form refuses what the schema forbids",
           "[content-tables][mpd][room-nav]") {
-  using content::JsonDocument;
-  CHECK(ReadError([](JsonDocument& json) { json["extra"] = 1; }) ==
-        "navigation has an unknown member 'extra'");
-  CHECK(ReadError([](JsonDocument& json) { json.erase("locks"); }) ==
-        "navigation.locks is missing");
-  CHECK(ReadError([](JsonDocument& json) {
-          json["collision"]["floor_samples"] = "floor.png";
-        }) ==
-        "navigation.collision.floor_samples must be "
-        "\"collision.floor.png\"");
-  CHECK(ReadError([](JsonDocument& json) {
-          json["locks"][0]["item"] = "key.unknown";
-        }) == "navigation.locks[0].item: unknown item id \"key.unknown\"");
-  CHECK(ReadError([](JsonDocument& json) {
-          json["view_occlusion"][0]["camera"] = "middle";
-        }) ==
-        "navigation.view_occlusion[0].camera must be one of near, far, "
-        "not \"middle\"");
-  CHECK(ReadError([](JsonDocument& json) {
-          json["floor_triggers"][0].erase("trap");
-        }) ==
-        "navigation.floor_triggers[0] must hold one of trap and "
-        "save_point");
-  CHECK(ReadError([](JsonDocument& json) {
-          json["ai"]["routes"][1]["ends"][0]["step_length"] = 2;
-        }) ==
-        "navigation.ai.routes[1].ends[0] has both step_length and "
-        "platform_gate");
-  CHECK(ReadError([](JsonDocument& json) {
-          json["platforms"][0]["waypoints"][0]["position"][0] = 0.1;
-        }) ==
-        "navigation.platforms[0].waypoints[0].position[0] must be a "
-        "world-unit position in whole 1/4096 steps");
-  CHECK(ReadError([](JsonDocument& json) { json["tiles"].erase(1); }) ==
-        "navigation.tiles must hold 2 rows");
-  CHECK(ReadError([](JsonDocument& json) {
+  for (const FormRefusal& refusal : kFormRefusals) {
+    CHECK(ReadError(refusal.edit) == refusal.error);
+  }
+  CHECK(ReadError([](content::JsonDocument& json) {
           json["tiles"][0][0]["passability"] = "half";
         }).starts_with("navigation.tiles[0][0].passability must be one of"));
 }
@@ -680,9 +718,11 @@ TEST_CASE("The navigation form refuses unreadable collision images",
         "navigation.collision.ceiling_samples: collision.ceiling.png is "
         "missing");
   RoomNavigation narrow = sample;
-  narrow.collision->columns = 2;
-  narrow.collision->floor.resize(2 * 2 * kSamplesPerTile);
-  narrow.collision->ceiling.resize(2 * 2 * kSamplesPerTile);
+  content::RoomCollision& collision = Engaged(narrow.collision);
+  collision.columns = 2;
+  const std::size_t samples = std::size_t{2} * kSampleRows * kSamplesPerTile;
+  collision.floor.resize(samples);
+  collision.ceiling.resize(samples);
   files = Required(content::RoomNavigationFiles(narrow));
   CHECK(ErrorOf(content::RoomNavigationOf(json, SampleReferences(),
                                           content::FileListReader(files),

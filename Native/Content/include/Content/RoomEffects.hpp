@@ -7,6 +7,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <type_traits>
 #include <variant>
 #include <vector>
 
@@ -310,6 +311,19 @@ using RoomScriptCommand =
                  RoomScriptStartEffect, RoomScriptHideGroup, RoomScriptJump,
                  RoomScriptStopScript>;
 // NOLINTEND
+
+// The legacy opcode of the command alternative `Command`.
+template <typename Command, std::size_t Opcode = 0>
+[[nodiscard]] consteval std::size_t RoomScriptOpcode() {
+  static_assert(Opcode < std::variant_size_v<RoomScriptCommand>,
+                "not a RoomScriptCommand alternative");
+  if constexpr (std::is_same_v<Command, std::variant_alternative_t<
+                                            Opcode, RoomScriptCommand>>) {
+    return Opcode;
+  } else {
+    return RoomScriptOpcode<Command, Opcode + 1>();
+  }
+}
 
 // One effect script; its index is the script's id. Every object runs the
 // commands from the first with its own cursor (CreateRoomEffectObjects).

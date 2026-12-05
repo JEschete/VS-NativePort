@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <filesystem>
 #include <optional>
+#include <stdexcept>
 #include <string>
 #include <utility>
 #include <vector>
@@ -16,6 +17,20 @@
 // The extracted MAP\MAP*.MPD room files, for the room record family tests
 // (MpdFileTests.cpp, Room*RecordTests.cpp, #198).
 namespace VS::test_support {
+
+// The value of an optional the test has established must be present.
+template <class Optional>
+[[nodiscard]] auto& Engaged(Optional& optional) {
+  REQUIRE(optional.has_value());
+  if (!optional.has_value()) throw std::logic_error("expected a value");
+  return *optional;
+}
+
+// The bytes of `section` in a room file that has a room.
+[[nodiscard]] inline std::vector<std::byte>& RoomSection(
+    Content::MpdFile& file, Content::MpdRoomSection section) {
+  return Engaged(file.room).at(static_cast<std::size_t>(section));
+}
 
 struct ExtractedRoom {
   std::string name;  // "MAP009"

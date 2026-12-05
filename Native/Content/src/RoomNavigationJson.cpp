@@ -92,8 +92,9 @@ JsonDocument AiJson(const std::optional<RoomAiNavigation>& ai,
                     std::uint32_t columns) {
   if (!ai) return nullptr;
   JsonDocument routes = JsonDocument::array();
-  for (const RoomAiRoute& route : ai->routes)
+  for (const RoomAiRoute& route : ai->routes) {
     routes.push_back(RouteJson(route));
+  }
   JsonDocument patrol = JsonDocument::array();
   for (const auto& row : ai->patrol_routes) patrol.push_back(SlotsJson(row));
   JsonDocument links = JsonDocument::array();

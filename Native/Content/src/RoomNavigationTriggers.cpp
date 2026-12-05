@@ -37,7 +37,7 @@ constexpr std::size_t kOpenAt = 0xE;
 constexpr std::size_t kLinkAt = 0x10;
 constexpr std::size_t kTriggeredAt = 0x12;
 constexpr std::size_t kDelayAt = 0x13;
-constexpr std::int8_t kLockActivation = -25;  // every disc lock (0xE7)
+constexpr std::int32_t kLockActivation = -25;  // every disc lock (0xE7)
 constexpr std::uint8_t kLockStates = 4;
 constexpr std::int16_t kCompanionBase = 3;  // kinds 4-7 are companions
 constexpr std::int16_t kCompanionLast = 7;
@@ -57,8 +57,8 @@ constexpr std::int64_t kGroupIdMax = std::numeric_limits<std::int8_t>::max();
 
 constexpr std::int64_t kInt16Min = std::numeric_limits<std::int16_t>::min();
 constexpr std::int64_t kInt16Max = std::numeric_limits<std::int16_t>::max();
-constexpr std::int64_t kInt8Min = std::numeric_limits<std::int8_t>::min();
 constexpr std::int64_t kInt8Max = std::numeric_limits<std::int8_t>::max();
+constexpr std::int64_t kInt8Min = -kInt8Max - 1;
 constexpr std::int64_t kByteMax = std::numeric_limits<std::uint8_t>::max();
 
 Status CheckRecords(Section section, std::size_t stride,
@@ -163,7 +163,7 @@ std::expected<Bytes, std::string> EncodeFloor(const RoomFloorTrigger& trigger,
         !fits) {
       return std::unexpected(fits.error());
     }
-    activation = static_cast<std::int8_t>(trigger.save_point_id);
+    activation = trigger.save_point_id;
   } else {
     if (trigger.trap_kind >= static_cast<std::uint32_t>(kTrapKinds)) {
       return std::unexpected(std::format("{}: trap kind {} is not 0 to 15",
@@ -315,8 +315,9 @@ std::expected<RoomViewOcclusion, std::string> DecodeView(Section section,
           "{}: group id byte {} is {}; ids are 0 to 127 and the pad is 0",
           where, id, value));
     }
-    if (id < count)
+    if (id < count) {
       view.hide_groups.push_back(static_cast<std::uint32_t>(value));
+    }
   }
   at = ids_at + padded;
   return view;

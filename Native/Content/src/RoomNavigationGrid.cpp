@@ -107,7 +107,9 @@ Status DecodeLayer(Section section, const RoomCollision& extent,
           static_cast<std::uint8_t>((word >> kBiasShift) * kBiasStep);
       for (std::uint32_t sample = 0; sample < kSamplesPerTile; ++sample) {
         const std::uint8_t stored = mpd::U8(
-            section, patterns_at + (pattern * kSamplesPerTile) + sample);
+            section, patterns_at +
+                         (static_cast<std::size_t>(pattern) * kSamplesPerTile) +
+                         sample);
         samples[SampleIndex(extent.columns, x, z, sample)] =
             static_cast<std::uint8_t>(((stored + bias) & kHeightCodeMask) |
                                       (stored & kNoSurfaceBit));

@@ -67,12 +67,13 @@ Result CheckIndices(std::span<const std::array<std::uint32_t, kCorners>> table,
 
 Result CheckMinimapRoom(const RoomMinimapRoom& room, std::size_t index) {
   const std::size_t vertices = room.vertices.size();
-  if (auto checked =
-          CheckIndices<3>(room.triangles, "triangles", vertices, index);
+  if (auto checked = CheckIndices<kRoomMinimapTriangleCorners>(
+          room.triangles, "triangles", vertices, index);
       !checked) {
     return checked;
   }
-  if (auto checked = CheckIndices<4>(room.quads, "quads", vertices, index);
+  if (auto checked = CheckIndices<kRoomMinimapQuadCorners>(room.quads, "quads",
+                                                           vertices, index);
       !checked) {
     return checked;
   }

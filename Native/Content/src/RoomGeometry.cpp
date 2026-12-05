@@ -236,6 +236,8 @@ Result<RoomVector> CornerOf(Bytes record, std::size_t corner, unsigned shift,
       position.at(axis) = base;
       continue;
     }
+    // The corner's offset from the base is a signed byte.
+    // NOLINTNEXTLINE(bugprone-signed-char-misuse)
     const std::int32_t delta = S8(record, kCornerAt.at(corner) + axis);
     const std::int32_t value = base + delta * (std::int32_t{1} << shift);
     if (!FitsHalfword(value)) {
@@ -558,18 +560,19 @@ bool IsPaletteTexture(const RoomZoneTexture& texture) {
 }
 
 TexelBounds BoundsOf(const RoomPolygon& polygon, RoomPolygonKind kind) {
-  const auto uvs = std::span(polygon.uvs).first(CornerCount(kind));
-  const auto [u_low, u_high] =
-      std::ranges::minmax(uvs, {}, [](const RoomUv& uv) { return uv.u; });
-  const auto [v_low, v_high] =
-      std::ranges::minmax(uvs, {}, [](const RoomUv& uv) { return uv.v; });
+  RoomUv low = polygon.uvs.front();
+  RoomUv high = low;
+  for (const RoomUv& uv : std::span(polygon.uvs).first(CornerCount(kind))) {
+    low = {.u = std::min(low.u, uv.u), .v = std::min(low.v, uv.v)};
+    high = {.u = std::max(high.u, uv.u), .v = std::max(high.v, uv.v)};
+  }
   const auto x = static_cast<std::int32_t>(
       RoomTexturePageColumn(polygon.texture_page) * kPageColumns);
   return TexelBounds{
-      .left = x + static_cast<std::int32_t>(u_low.u / kTexelsPerColumn),
-      .right = x + static_cast<std::int32_t>(u_high.u / kTexelsPerColumn),
-      .top = v_low.v,
-      .bottom = v_high.v,
+      .left = x + static_cast<std::int32_t>(low.u / kTexelsPerColumn),
+      .right = x + static_cast<std::int32_t>(high.u / kTexelsPerColumn),
+      .top = low.v,
+      .bottom = high.v,
   };
 }
 

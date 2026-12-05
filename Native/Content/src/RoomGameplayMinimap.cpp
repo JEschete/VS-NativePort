@@ -37,6 +37,9 @@ constexpr std::size_t kSceneMapAt = 10;
 constexpr std::size_t kVertexBytes = 8;
 constexpr std::uint32_t kMaxVertices = 256;
 constexpr std::uint8_t kNoLink = 0xFF;
+// A door's word: its vertex, the room it links to, its states and its gate.
+constexpr std::size_t kDoorFields = 4;
+constexpr std::size_t kDoorGateAt = 3;
 constexpr std::int64_t kSignedHalfMin = -0x8000;
 constexpr std::int64_t kSignedHalfMax = 0x7FFF;
 constexpr std::int64_t kByteMax = 0xFF;
@@ -104,10 +107,10 @@ CornersOf(PayloadReader& reader, std::string_view what) {
 
 std::expected<void, std::string> ReadTables(PayloadReader& reader,
                                             RoomMinimapRoom& room) {
-  auto triangles = CornersOf<3>(reader, "triangles");
+  auto triangles = CornersOf<kRoomMinimapTriangleCorners>(reader, "triangles");
   if (!triangles) return std::unexpected(triangles.error());
   room.triangles = std::move(*triangles);
-  auto quads = CornersOf<4>(reader, "quads");
+  auto quads = CornersOf<kRoomMinimapQuadCorners>(reader, "quads");
   if (!quads) return std::unexpected(quads.error());
   room.quads = std::move(*quads);
   auto bright = CornersOf<2>(reader, "bright lines");
@@ -116,7 +119,7 @@ std::expected<void, std::string> ReadTables(PayloadReader& reader,
   auto dim = CornersOf<2>(reader, "dim lines");
   if (!dim) return std::unexpected(dim.error());
   room.dim_lines = std::move(*dim);
-  auto doors = CornersOf<4>(reader, "doors");
+  auto doors = CornersOf<kDoorFields>(reader, "doors");
   if (!doors) return std::unexpected(doors.error());
   for (const auto& door : *doors) {
     room.doors.push_back(
@@ -124,7 +127,7 @@ std::expected<void, std::string> ReadTables(PayloadReader& reader,
          .links_to = door[1] == kNoLink ? std::nullopt
                                         : std::optional<std::uint32_t>(door[1]),
          .state = door[2] & kMinimapDoorStates,
-         .gate = door[3]});
+         .gate = door[kDoorGateAt]});
   }
   return {};
 }
@@ -207,7 +210,8 @@ std::expected<void, std::string> CheckSceneRoom(const RoomMinimapRoom& room,
       !fits) {
     return fits;
   }
-  if (auto fits = CheckFits(where, "vertex count", room.vertices.size(), 0,
+  if (auto fits = CheckFits(where, "vertex count",
+                            static_cast<std::int64_t>(room.vertices.size()), 0,
                             kMaxVertices);
       !fits) {
     return fits;
@@ -221,10 +225,13 @@ std::expected<void, std::string> CheckSceneRoom(const RoomMinimapRoom& room,
       }
     }
   }
-  if (auto fits = CheckTable<3>(room.triangles, where); !fits) {
+  if (auto fits =
+          CheckTable<kRoomMinimapTriangleCorners>(room.triangles, where);
+      !fits) {
     return fits;
   }
-  if (auto fits = CheckTable<4>(room.quads, where); !fits) {
+  if (auto fits = CheckTable<kRoomMinimapQuadCorners>(room.quads, where);
+      !fits) {
     return fits;
   }
   if (auto fits = CheckTable<2>(room.bright_lines, where); !fits) {
@@ -256,16 +263,16 @@ std::vector<std::byte> ScenePayload(const RoomMinimapRoom& room) {
     AppendU16(bytes, static_cast<std::uint16_t>(vertex.z));
     AppendU16(bytes, 0);
   }
-  AppendCorners<3>(room.triangles, bytes);
-  AppendCorners<4>(room.quads, bytes);
+  AppendCorners<kRoomMinimapTriangleCorners>(room.triangles, bytes);
+  AppendCorners<kRoomMinimapQuadCorners>(room.quads, bytes);
   AppendCorners<2>(room.bright_lines, bytes);
   AppendCorners<2>(room.dim_lines, bytes);
-  std::vector<std::array<std::uint32_t, 4>> doors;
+  std::vector<std::array<std::uint32_t, kDoorFields>> doors;
   for (const RoomMinimapDoor& door : room.doors) {
     doors.push_back(
         {door.vertex, door.links_to.value_or(kNoLink), door.state, door.gate});
   }
-  AppendCorners<4>(doors, bytes);
+  AppendCorners<kDoorFields>(doors, bytes);
   return bytes;
 }
 

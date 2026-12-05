@@ -61,7 +61,11 @@ constexpr std::size_t kWeatherKindAt = 0x34;
 constexpr std::size_t kWindDirectionAt = 0x36;
 constexpr std::size_t kIntensityAt = 0x3C;
 constexpr std::size_t kWindStrengthAt = 0x42;
+// Origin x, origin z, end x and end z.
 constexpr std::size_t kWeatherAreaAt = 0x48;
+constexpr std::size_t kWeatherOriginZAt = kWeatherAreaAt + mpd::kHalfBytes;
+constexpr std::size_t kWeatherEndXAt = kWeatherAreaAt + (2 * mpd::kHalfBytes);
+constexpr std::size_t kWeatherEndZAt = kWeatherAreaAt + (3 * mpd::kHalfBytes);
 constexpr std::size_t kSceneAt = 0x50;
 constexpr std::size_t kFallZoneAt = 0x52;
 constexpr std::size_t kFallRoomAt = 0x54;
@@ -227,11 +231,10 @@ std::expected<RoomEnvironment, std::string> EnvironmentAt(ByteSpan section) {
   environment.wind_direction = DriftAt(section, kWindDirectionAt);
   environment.intensity = DriftAt(section, kIntensityAt);
   environment.wind_strength = DriftAt(section, kWindStrengthAt);
-  environment.weather_area = {
-      .origin_x = S16(section, kWeatherAreaAt),
-      .origin_z = S16(section, kWeatherAreaAt + mpd::kHalfBytes),
-      .end_x = S16(section, kWeatherAreaAt + 2 * mpd::kHalfBytes),
-      .end_z = S16(section, kWeatherAreaAt + 3 * mpd::kHalfBytes)};
+  environment.weather_area = {.origin_x = S16(section, kWeatherAreaAt),
+                              .origin_z = S16(section, kWeatherOriginZAt),
+                              .end_x = S16(section, kWeatherEndXAt),
+                              .end_z = S16(section, kWeatherEndZAt)};
   environment.area_map_scene = S16(section, kSceneAt);
   auto fall = FallAt(section);
   if (!fall) return std::unexpected(fall.error());
@@ -316,12 +319,9 @@ void PutEnvironment(const RoomEnvironment& environment,
   PutDrift(environment.wind_strength, section, kWindStrengthAt);
   const RoomWeatherArea& area = environment.weather_area;
   PutU16(section, kWeatherAreaAt, static_cast<std::uint16_t>(area.origin_x));
-  PutU16(section, kWeatherAreaAt + mpd::kHalfBytes,
-         static_cast<std::uint16_t>(area.origin_z));
-  PutU16(section, kWeatherAreaAt + 2 * mpd::kHalfBytes,
-         static_cast<std::uint16_t>(area.end_x));
-  PutU16(section, kWeatherAreaAt + 3 * mpd::kHalfBytes,
-         static_cast<std::uint16_t>(area.end_z));
+  PutU16(section, kWeatherOriginZAt, static_cast<std::uint16_t>(area.origin_z));
+  PutU16(section, kWeatherEndXAt, static_cast<std::uint16_t>(area.end_x));
+  PutU16(section, kWeatherEndZAt, static_cast<std::uint16_t>(area.end_z));
   PutU16(section, kSceneAt,
          static_cast<std::uint16_t>(environment.area_map_scene));
   const auto& fall = environment.fall_to;

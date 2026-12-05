@@ -378,7 +378,7 @@ TEST_CASE("A room import writes and reads its fixture",
 TEST_CASE("A room refuses sections no family reads",
           "[content-tables][mpd][room]") {
   content::MpdFile file = Encoded(SampleRoom(), nullptr);
-  file.room->at(static_cast<std::size_t>(content::MpdRoomSection::kRoomCode)) =
+  VS::test_support::RoomSection(file, content::MpdRoomSection::kRoomCode) =
       std::vector<std::byte>(4);
   CHECK(DecodeError(file) ==
         "room section room_code holds 4 bytes; no record reads it");
@@ -488,7 +488,11 @@ TEST_CASE("A room's references come from the catalogs",
   CHECK_FALSE(
       references.LegacyOf(content::kRoomImageDomain, "image.map.zone010.00")
           .has_value());
+}
 
+TEST_CASE("A room's references refuse zones that do not name it once",
+          "[content-tables][mpd][room]") {
+  using content::RoomZoneRoomKey;
   const auto zones = SampleZones();
   const auto elsewhere = Required(content::RoomReferencesOf(
       {.zones = zones, .items = {}, .backgrounds = {}}, "room.map.map999"));
@@ -593,6 +597,27 @@ struct CorpusCounts {
   std::size_t backgrounds = 0;
   std::size_t materials = 0;
 };
+
+// A corpus count and the value measured on the disc.
+struct ExpectedCount {
+  std::string_view name;
+  std::size_t CorpusCounts::* field;
+  std::size_t expected;
+};
+
+constexpr std::array<ExpectedCount, 8> kExpectedCounts{{
+    {"rooms", &CorpusCounts::rooms, kRooms},
+    {"placeholders", &CorpusCounts::placeholders, 91},
+    {"backgrounds", &CorpusCounts::backgrounds, 6},
+    // Every lock opens an effect the room holds; 21 freeze numbers name
+    // nothing, which the game ignores.
+    {"open_effects", &CorpusCounts::open_effects, 529},
+    {"unresolved_open_effects", &CorpusCounts::unresolved_open_effects, 0},
+    {"freeze_effects", &CorpusCounts::freeze_effects, 419},
+    {"unresolved_freeze_effects", &CorpusCounts::unresolved_freeze_effects, 21},
+    // The distinct materials of the 421 rooms with geometry.
+    {"materials", &CorpusCounts::materials, 7255},
+}};
 
 std::string RoomIdOf(std::string_view name) {
   std::string id = "room.map." + std::string(name);
@@ -699,16 +724,9 @@ TEST_CASE("Every extracted room converts whole and rebuilds exactly",
     CAPTURE(room.name);
     CheckRoom(room, counts, zone_textures);
   }
-  CHECK(counts.rooms == kRooms);
+  for (const ExpectedCount& count : kExpectedCounts) {
+    CAPTURE(count.name);
+    CHECK(counts.*count.field == count.expected);
+  }
   CHECK(Catalogs().backgrounds.size() == 4);
-  CHECK(counts.placeholders == 91);
-  CHECK(counts.backgrounds == 6);
-  // Every lock opens an effect the room holds; 21 freeze numbers name
-  // nothing, which the game ignores.
-  CHECK(counts.open_effects == 529);
-  CHECK(counts.unresolved_open_effects == 0);
-  CHECK(counts.freeze_effects == 419);
-  CHECK(counts.unresolved_freeze_effects == 21);
-  // The distinct materials of the 421 rooms with geometry.
-  CHECK(counts.materials == 7255);
 }

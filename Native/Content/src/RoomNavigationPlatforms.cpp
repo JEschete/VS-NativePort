@@ -156,8 +156,9 @@ std::expected<RoomMovingPlatform, std::string> DecodePlatform(
                                     .unused_slots = {}};
   if (swaps != 0 && swaps != kFreezeTintSwaps) kept.freeze_tint_value = swaps;
   const auto unused = [&](std::size_t from, std::size_t to) {
-    kept.unused_slots.insert(kept.unused_slots.end(), record.begin() + from,
-                             record.begin() + to);
+    kept.unused_slots.insert(kept.unused_slots.end(),
+                             record.begin() + static_cast<std::ptrdiff_t>(from),
+                             record.begin() + static_cast<std::ptrdiff_t>(to));
   };
   unused(kWaypointsAt + ((end + 1) * kSlotBytes), kSegmentsAt);
   unused(kSegmentsAt + (2 * end * kSlotBytes), kPositionAt);
@@ -251,8 +252,10 @@ std::expected<Bytes, std::string> EncodePlatform(
   if (kept != nullptr && kept->unused_slots.size() == unused_bytes) {
     const auto split = kept->unused_slots.begin() +
                        static_cast<std::ptrdiff_t>(kSegmentsAt - unused_at);
-    std::copy(kept->unused_slots.begin(), split, record.begin() + unused_at);
-    std::copy(split, kept->unused_slots.end(), record.begin() + segments_end);
+    std::copy(kept->unused_slots.begin(), split,
+              record.begin() + static_cast<std::ptrdiff_t>(unused_at));
+    std::copy(split, kept->unused_slots.end(),
+              record.begin() + static_cast<std::ptrdiff_t>(segments_end));
   }
   const RoomPlatformWaypoint& first = platform.waypoints.front();
   mpd::PutU32(record, kPositionAt, static_cast<std::uint32_t>(first.x));

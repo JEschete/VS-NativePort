@@ -175,9 +175,8 @@ content::MpdFile Encoded(const content::RoomGeometry& geometry,
 }
 
 std::span<std::byte> GeometrySection(content::MpdFile& file) {
-  REQUIRE(file.room.has_value());
-  return file.room->at(
-      static_cast<std::size_t>(content::MpdRoomSection::kGeometry));
+  return VS::test_support::RoomSection(file,
+                                       content::MpdRoomSection::kGeometry);
 }
 
 // The room fixture `name` in Native/Tests/data/rooms.
@@ -237,7 +236,11 @@ TEST_CASE("Room geometry encodes and decodes its groups and polygons",
   CHECK(content::FindRoomPolygon(geometry, {.group = 3,
                                             .kind = RoomPolygonKind::kTriangle,
                                             .index = 0}) == nullptr);
+}
 
+TEST_CASE("Room geometry without its import has identity views",
+          "[content-tables][mpd][room-geom]") {
+  const content::RoomGeometry geometry = SampleGeometry();
   // Without the import: identity views and no flag 0x200.
   const content::MpdFile plain = Encoded(geometry, nullptr);
   const auto canonical = Required(content::DecodeRoomGeometry(plain));
@@ -245,13 +248,18 @@ TEST_CASE("Room geometry encodes and decodes its groups and polygons",
   const content::RoomGeometryImport defaults{
       .groups = std::vector(3, content::RoomGeometryGroupImport{})};
   CHECK(canonical.import == defaults);
+}
 
+TEST_CASE("Room geometry without groups leaves no section",
+          "[content-tables][mpd][room-geom]") {
   // No groups: a placeholder stays one, a room's section empties.
   content::MpdFile placeholder;
   Required(content::EncodeRoomGeometry({}, nullptr, placeholder));
   CHECK_FALSE(placeholder.room.has_value());
   CHECK(Required(content::DecodeRoomGeometry(placeholder)) ==
         content::RoomGeometryDecoded{});
+  const content::RoomGeometryImport import = SampleImport();
+  content::MpdFile file = Encoded(SampleGeometry(), &import);
   Required(content::EncodeRoomGeometry({}, nullptr, file));
   CHECK(GeometrySection(file).empty());
   CHECK(Required(content::DecodeRoomGeometry(file)) ==
@@ -469,14 +477,23 @@ TEST_CASE("The room geometry glTF model writes and reads the sample",
   CHECK(json == Fixture("room-geometry.json"));
   CHECK(ParseGltf(files[0].bytes) == Fixture("room-geometry.gltf"));
   CHECK(Required(ReadBack(files, textures)) == geometry);
+}
 
+TEST_CASE("The room geometry import form writes and reads the sample",
+          "[content-tables][mpd][room-geom]") {
   const content::RoomGeometryImport import = SampleImport();
   const content::JsonDocument import_json =
       content::RoomGeometryImportJson(import);
   CHECK(import_json == Fixture("room-geometry-import.json"));
   CHECK(Required(content::RoomGeometryImportOf(import_json, "import.json")) ==
         import);
+}
 
+TEST_CASE("The room geometry glTF model without previews has no textures",
+          "[content-tables][mpd][room-geom]") {
+  const content::RoomGeometry geometry = SampleGeometry();
+  const auto textures = Textures();
+  const content::RoomReferences references = References(textures);
   // Without preview images the materials carry no texture.
   const auto bare = Required(content::RoomGeometryFiles(
       geometry, references, {.textures = textures, .image_uri = {}}));
@@ -484,7 +501,12 @@ TEST_CASE("The room geometry glTF model writes and reads the sample",
   CHECK_FALSE(bare_gltf.contains("images"));
   CHECK_FALSE(bare_gltf.contains("textures"));
   CHECK(Required(ReadBack(bare, textures)) == geometry);
+}
 
+TEST_CASE("The room geometry glTF model of no groups is null",
+          "[content-tables][mpd][room-geom]") {
+  const auto textures = Textures();
+  const content::RoomReferences references = References(textures);
   // No groups: no files and a null model.
   const content::RoomGeometry empty;
   CHECK(Required(content::RoomGeometryFiles(empty, references, Spec(textures)))
@@ -529,88 +551,87 @@ TEST_CASE("The room geometry glTF model holds geometry the room file cannot",
         "past 16777216, the largest whole number a glTF float holds exactly");
 }
 
+using JsonDocument = content::JsonDocument;
+using GltfEdit = void (*)(JsonDocument&);
+
+// An edit to the sample's glTF and the error reading it must give.
+struct GltfRefusal {
+  GltfEdit apply;
+  std::string_view error;
+};
+
+constexpr std::array<GltfRefusal, 17> kGltfRefusals{{
+    {[](JsonDocument& g) { g["asset"]["extras"]["vs"]["schema_version"] = 2; },
+     "geometry.gltf is vs.room-geometry-gltf version 2; this build reads "
+     "vs.room-geometry-gltf version 1"},
+    {[](JsonDocument& g) { g["nodes"][0]["rotation"] = {0.0, 0.0, 0.0, 1.0}; },
+     "geometry.gltf.nodes[0].rotation must turn the room 180 degrees about X "
+     "([1, 0, 0, 0]) and list every group node in order"},
+    {[](JsonDocument& g) { g["nodes"][1]["extras"]["vs"]["group"] = 5; },
+     "geometry.gltf.nodes[1].extras.vs.group must be 0, the node's group"},
+    {[](JsonDocument& g) { g["nodes"][1]["rotation"] = {0.0, 0.0, 0.0, 1.0}; },
+     "geometry.gltf.nodes[1].rotation must be the rotation extras.vs.angles "
+     "give (edit the angles)"},
+    {[](JsonDocument& g) {
+       for (auto& material : g["materials"]) {
+         if (material["alphaMode"] == "MASK") {
+           material["extras"]["vs"]["blend"] = "add";
+         }
+       }
+     },
+     "geometry.gltf.materials[0].extras.vs.blend must be opaque for "
+     "alphaMode MASK"},
+    {[](JsonDocument& g) {
+       g["materials"][1]["extras"]["vs"]["image"] = ImageId(kPaletteImage);
+     },
+     "geometry.gltf.materials[1].extras.vs.image \"image.map.zone009.01\" "
+     "is not a zone texture page image"},
+    {[](JsonDocument& g) { g["materials"][0]["extras"]["vs"]["first"] = 8; },
+     "geometry.gltf.materials[0].extras.vs.first 8 does not start a "
+     "16-colour palette"},
+    {[](JsonDocument& g) {
+       g["materials"][2]["extras"]["vs"]["blend"] = "opaque";
+     },
+     "geometry.gltf.materials[2].extras.vs.blend must be average, add, "
+     "subtract or add_quarter for alphaMode BLEND"},
+    {[](JsonDocument& g) { g["materials"][1]["extras"]["vs"]["page"] = 8; },
+     "geometry.gltf.materials[1].extras.vs.page is only for a material "
+     "without an image"},
+    {[](JsonDocument& g) { g["materials"][0]["extras"]["vs"].erase("page"); },
+     "geometry.gltf.materials[0].extras.vs.page is missing"},
+    {[](JsonDocument& g) { g["materials"][0]["extras"]["vs"]["page"] = 16; },
+     "geometry.gltf.materials[0].extras.vs.page must be a whole number "
+     "from 0 to 15"},
+    {[](JsonDocument& g) {
+       g["meshes"][0]["primitives"][0]["extras"]["vs"]["polygons"] =
+           JsonDocument::array({JsonDocument::array({"pentagon", 0})});
+     },
+     "geometry.gltf.meshes[0].primitives[0].extras.vs.polygons[0] must "
+     "be [\"triangle\" or \"quad\", index]"},
+    {[](JsonDocument& g) { g["meshes"][0]["primitives"][0]["mode"] = 1; },
+     "geometry.gltf.meshes[0].primitives[0].mode must be 4 (triangles)"},
+    {[](JsonDocument& g) {
+       g["meshes"][0]["primitives"][0]["attributes"].erase("COLOR_0");
+     },
+     "geometry.gltf.meshes[0].primitives[0].attributes.COLOR_0 is "
+     "missing"},
+    {[](JsonDocument& g) {
+       g["nodes"][1]["extras"]["vs"]["facing_mask"] = 256;
+     },
+     "geometry.gltf.nodes[1].extras.vs.facing_mask must be a whole "
+     "number from 0 to 255"},
+    {[](JsonDocument& g) { g["nodes"][1]["translation"] = {0.5, 0, 0}; },
+     "geometry.gltf.nodes[1].translation must be 3 whole numbers"},
+    {[](JsonDocument& g) { g["extra"] = 1; },
+     "geometry.gltf has an unknown member 'extra'"},
+}};
+
 TEST_CASE("The room geometry glTF reader names the member at fault",
           "[content-tables][mpd][room-geom]") {
-  using content::JsonDocument;
   const auto textures = Textures();
   const auto written = Required(content::RoomGeometryFiles(
       SampleGeometry(), References(textures), Spec(textures)));
-  struct Edit {
-    std::function<void(JsonDocument&)> apply;
-    std::string error;
-  };
-  const std::vector<Edit> edits{
-      {[](JsonDocument& g) {
-         g["asset"]["extras"]["vs"]["schema_version"] = 2;
-       },
-       "geometry.gltf is vs.room-geometry-gltf version 2; this build reads "
-       "vs.room-geometry-gltf version 1"},
-      {[](JsonDocument& g) {
-         g["nodes"][0]["rotation"] = {0.0, 0.0, 0.0, 1.0};
-       },
-       "geometry.gltf.nodes[0].rotation must turn the room 180 degrees about X "
-       "([1, 0, 0, 0]) and list every group node in order"},
-      {[](JsonDocument& g) { g["nodes"][1]["extras"]["vs"]["group"] = 5; },
-       "geometry.gltf.nodes[1].extras.vs.group must be 0, the node's group"},
-      {[](JsonDocument& g) {
-         g["nodes"][1]["rotation"] = {0.0, 0.0, 0.0, 1.0};
-       },
-       "geometry.gltf.nodes[1].rotation must be the rotation extras.vs.angles "
-       "give (edit the angles)"},
-      {[](JsonDocument& g) {
-         for (auto& material : g["materials"]) {
-           if (material["alphaMode"] == "MASK") {
-             material["extras"]["vs"]["blend"] = "add";
-           }
-         }
-       },
-       "geometry.gltf.materials[0].extras.vs.blend must be opaque for "
-       "alphaMode MASK"},
-      {[](JsonDocument& g) {
-         g["materials"][1]["extras"]["vs"]["image"] = ImageId(kPaletteImage);
-       },
-       "geometry.gltf.materials[1].extras.vs.image \"image.map.zone009.01\" "
-       "is not a zone texture page image"},
-      {[](JsonDocument& g) { g["materials"][0]["extras"]["vs"]["first"] = 8; },
-       "geometry.gltf.materials[0].extras.vs.first 8 does not start a "
-       "16-colour palette"},
-      {[](JsonDocument& g) {
-         g["materials"][2]["extras"]["vs"]["blend"] = "opaque";
-       },
-       "geometry.gltf.materials[2].extras.vs.blend must be average, add, "
-       "subtract or add_quarter for alphaMode BLEND"},
-      {[](JsonDocument& g) { g["materials"][1]["extras"]["vs"]["page"] = 8; },
-       "geometry.gltf.materials[1].extras.vs.page is only for a material "
-       "without an image"},
-      {[](JsonDocument& g) { g["materials"][0]["extras"]["vs"].erase("page"); },
-       "geometry.gltf.materials[0].extras.vs.page is missing"},
-      {[](JsonDocument& g) { g["materials"][0]["extras"]["vs"]["page"] = 16; },
-       "geometry.gltf.materials[0].extras.vs.page must be a whole number "
-       "from 0 to 15"},
-      {[](JsonDocument& g) {
-         g["meshes"][0]["primitives"][0]["extras"]["vs"]["polygons"] =
-             JsonDocument::array({JsonDocument::array({"pentagon", 0})});
-       },
-       "geometry.gltf.meshes[0].primitives[0].extras.vs.polygons[0] must "
-       "be [\"triangle\" or \"quad\", index]"},
-      {[](JsonDocument& g) { g["meshes"][0]["primitives"][0]["mode"] = 1; },
-       "geometry.gltf.meshes[0].primitives[0].mode must be 4 (triangles)"},
-      {[](JsonDocument& g) {
-         g["meshes"][0]["primitives"][0]["attributes"].erase("COLOR_0");
-       },
-       "geometry.gltf.meshes[0].primitives[0].attributes.COLOR_0 is "
-       "missing"},
-      {[](JsonDocument& g) {
-         g["nodes"][1]["extras"]["vs"]["facing_mask"] = 256;
-       },
-       "geometry.gltf.nodes[1].extras.vs.facing_mask must be a whole "
-       "number from 0 to 255"},
-      {[](JsonDocument& g) { g["nodes"][1]["translation"] = {0.5, 0, 0}; },
-       "geometry.gltf.nodes[1].translation must be 3 whole numbers"},
-      {[](JsonDocument& g) { g["extra"] = 1; },
-       "geometry.gltf has an unknown member 'extra'"},
-  };
-  for (const Edit& edit : edits) {
+  for (const GltfRefusal& edit : kGltfRefusals) {
     CAPTURE(edit.error);
     auto files = written;
     JsonDocument gltf = ParseGltf(FileNamed(files, "geometry.gltf").bytes);
@@ -666,6 +687,27 @@ struct CorpusCounts {
   std::set<std::string> uncovered_rooms;
   std::size_t native_mismatches = 0;
 };
+
+// A corpus count and the value measured on the disc.
+struct ExpectedCount {
+  std::string_view name;
+  std::size_t CorpusCounts::* field;
+  std::size_t expected;
+};
+
+constexpr std::array<ExpectedCount, 10> kExpectedCounts{{
+    {"rooms", &CorpusCounts::rooms, kCorpusGeometryRooms},
+    {"groups", &CorpusCounts::groups, kCorpusGroups},
+    {"triangles", &CorpusCounts::triangles, kCorpusTriangles},
+    {"quads", &CorpusCounts::quads, kCorpusQuads},
+    {"full_precision", &CorpusCounts::full_precision,
+     kCorpusFullPrecisionGroups},
+    {"flag_0200", &CorpusCounts::flag_0200, kCorpusFlag0200Groups},
+    {"zero_views", &CorpusCounts::zero_views, kCorpusZeroViewGroups},
+    {"bound", &CorpusCounts::bound, kCorpusBoundPolygons},
+    {"uncovered", &CorpusCounts::uncovered, kCorpusUncoveredPolygons},
+    {"native_mismatches", &CorpusCounts::native_mismatches, 0},
+}};
 
 // Each room's zone number, from the zone-rooms catalog.
 std::map<std::string, int> ZoneOfRoom(const fs::path& rooms) {
@@ -837,17 +879,11 @@ TEST_CASE("Every extracted room's geometry decodes, rebuilds and binds",
     }
     CountBindings(room, decoded.records, textures->second, counts);
   }
-  CHECK(counts.rooms == kCorpusGeometryRooms);
-  CHECK(counts.groups == kCorpusGroups);
-  CHECK(counts.triangles == kCorpusTriangles);
-  CHECK(counts.quads == kCorpusQuads);
-  CHECK(counts.full_precision == kCorpusFullPrecisionGroups);
-  CHECK(counts.flag_0200 == kCorpusFlag0200Groups);
-  CHECK(counts.zero_views == kCorpusZeroViewGroups);
-  CHECK(counts.bound == kCorpusBoundPolygons);
-  CHECK(counts.uncovered == kCorpusUncoveredPolygons);
+  for (const ExpectedCount& count : kExpectedCounts) {
+    CAPTURE(count.name);
+    CHECK(counts.*count.field == count.expected);
+  }
   CHECK(counts.uncovered_rooms == std::set<std::string>{"MAP073"});
-  CHECK(counts.native_mismatches == 0);
 }
 
 }  // namespace

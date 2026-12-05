@@ -243,7 +243,7 @@ MpdFile Encoded(const RoomEffects& effects,
 }
 
 Bytes& SectionOf(MpdFile& file, MpdRoomSection section) {
-  return file.room->at(static_cast<std::size_t>(section));
+  return VS::test_support::RoomSection(file, section);
 }
 
 std::string DecodeError(const MpdFile& file) {
@@ -899,6 +899,28 @@ void CountTextures(const content::RoomEffectsDecoded& decoded,
   }
 }
 
+// A texture effect count and the value measured on the disc.
+struct TextureCount {
+  std::string_view name;
+  std::size_t TextureCounts::* field;
+  std::size_t expected;
+};
+
+constexpr std::array<TextureCount, 10> kTextureCounts{{
+    {"sections", &TextureCounts::sections, kExtractedTextureSections},
+    // Kind 0 never occurs on the disc.
+    {"frames", &TextureCounts::frames, 0},
+    {"cells", &TextureCounts::cells, kExtractedImageCells},
+    {"bands", &TextureCounts::bands, kExtractedImageBands},
+    {"scroll_triangles", &TextureCounts::scroll_triangles,
+     kExtractedScrollTriangles},
+    {"scroll_quads", &TextureCounts::scroll_quads, kExtractedScrollQuads},
+    {"swings", &TextureCounts::swings, kExtractedSwings},
+    {"hidden", &TextureCounts::hidden, kExtractedHiddenCorners},
+    {"angles", &TextureCounts::angles, kExtractedSwingAngles},
+    {"velocities", &TextureCounts::velocities, kExtractedSwingVelocities},
+}};
+
 TEST_CASE("Room effects count the extracted texture effects",
           "[content-tables][mpd][room-fx][extract]") {
   const auto& rooms = DecodedRooms();
@@ -907,16 +929,10 @@ TEST_CASE("Room effects count the extracted texture effects",
   for (const DecodedRoom& room : rooms) {
     CountTextures(room.decoded, counts);
   }
-  CHECK(counts.sections == kExtractedTextureSections);
-  CHECK(counts.frames == 0);  // kind 0 never occurs on the disc
-  CHECK(counts.cells == kExtractedImageCells);
-  CHECK(counts.bands == kExtractedImageBands);
-  CHECK(counts.scroll_triangles == kExtractedScrollTriangles);
-  CHECK(counts.scroll_quads == kExtractedScrollQuads);
-  CHECK(counts.swings == kExtractedSwings);
-  CHECK(counts.hidden == kExtractedHiddenCorners);
-  CHECK(counts.angles == kExtractedSwingAngles);
-  CHECK(counts.velocities == kExtractedSwingVelocities);
+  for (const TextureCount& count : kTextureCounts) {
+    CAPTURE(count.name);
+    CHECK(counts.*count.field == count.expected);
+  }
 }
 
 struct ScriptCounts {
@@ -928,27 +944,32 @@ struct ScriptCounts {
   std::size_t until_still = 0;
 };
 
+void CountScripts(const content::RoomEffectsDecoded& decoded,
+                  ScriptCounts& counts) {
+  const auto& scripts = decoded.records.effect_scripts;
+  counts.sections += scripts.empty() ? 0 : 1;
+  counts.scripts += scripts.size();
+  for (const auto& script : scripts) {
+    counts.objects += script.objects.size();
+    counts.empty_objects += static_cast<std::size_t>(std::ranges::count_if(
+        script.objects,
+        [](const auto& object) { return !object.has_value(); }));
+    for (const auto& command : script.commands) {
+      ++counts.opcodes.at(command.index());
+      const auto* motion =
+          std::get_if<content::RoomScriptAdvanceMotion>(&command);
+      counts.until_still += motion != nullptr && !motion->duration ? 1 : 0;
+    }
+  }
+}
+
 TEST_CASE("Room effects count the extracted effect scripts",
           "[content-tables][mpd][room-fx][extract]") {
   const auto& rooms = DecodedRooms();
   if (rooms.empty()) SKIP("Extracted Native/data is unavailable");
   ScriptCounts counts;
   for (const DecodedRoom& room : rooms) {
-    const auto& scripts = room.decoded.records.effect_scripts;
-    counts.sections += scripts.empty() ? 0 : 1;
-    counts.scripts += scripts.size();
-    for (const auto& script : scripts) {
-      counts.objects += script.objects.size();
-      counts.empty_objects += static_cast<std::size_t>(std::ranges::count_if(
-          script.objects,
-          [](const auto& object) { return !object.has_value(); }));
-      for (const auto& command : script.commands) {
-        ++counts.opcodes.at(command.index());
-        const auto* motion =
-            std::get_if<content::RoomScriptAdvanceMotion>(&command);
-        counts.until_still += motion != nullptr && !motion->duration ? 1 : 0;
-      }
-    }
+    CountScripts(room.decoded, counts);
     CHECK(room.decoded.import.script_commands.empty());
   }
   CHECK(counts.sections == kExtractedScriptSections);

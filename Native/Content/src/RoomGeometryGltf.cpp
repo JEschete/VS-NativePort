@@ -42,6 +42,7 @@ constexpr std::size_t kColorSlots = 4;  // COLOR_0 is RGBA
 constexpr std::uint8_t kOpaqueAlpha = 0xFF;
 constexpr double kByteMaximum = 255.0;
 constexpr std::size_t kAlignment = 4;
+constexpr unsigned kByteBits = 8;
 constexpr std::uint32_t kBlendShift = 5;
 constexpr std::uint32_t kClutRowShift = 6;
 constexpr std::uint32_t kPageColumns = 64;
@@ -58,7 +59,9 @@ constexpr std::uint64_t kMaxElements = std::uint64_t{1} << 24;
 // The rotation a group's angles give, 4096 units to a turn.
 constexpr double kAngleUnits = 4096.0;
 constexpr double kRotationTolerance = 1e-6;
-constexpr std::array<double, 4> kRootRotation{1.0, 0.0, 0.0, 0.0};
+constexpr std::size_t kQuaternionSlots = 4;  // x, y, z, w
+using Quaternion = std::array<double, kQuaternionSlots>;
+constexpr Quaternion kRootRotation{1.0, 0.0, 0.0, 0.0};
 constexpr std::size_t kTriangleIndices = 3;
 constexpr std::size_t kQuadIndices = 6;
 constexpr std::array<std::string_view, 5> kBlendNames{
@@ -171,7 +174,7 @@ Result<Plan> PlanOf(const RoomGeometry& geometry,
 void PutFloat(Bytes& out, float value) {
   const auto bits = std::bit_cast<std::uint32_t>(value);
   for (std::size_t index = 0; index < sizeof(bits); ++index) {
-    out.push_back(static_cast<std::byte>(bits >> (index * 8U)));
+    out.push_back(static_cast<std::byte>(bits >> (index * kByteBits)));
   }
 }
 
@@ -190,9 +193,9 @@ class BufferWriter {
     accessors_.push_back(std::move(accessor));
     return accessors_.size() - 1;
   }
-  Bytes& buffer() { return buffer_; }
-  Json& views() { return views_; }
-  Json& accessors() { return accessors_; }
+  Bytes& Buffer() { return buffer_; }
+  Json& Views() { return views_; }
+  Json& Accessors() { return accessors_; }
 
  private:
   Bytes buffer_;
@@ -291,7 +294,7 @@ Json PrimitiveOf(PrimitiveData& data, std::size_t material,
     const std::size_t width =
         wide ? sizeof(std::uint32_t) : sizeof(std::uint16_t);
     for (std::size_t at = 0; at < width; ++at) {
-      indices.push_back(static_cast<std::byte>(index >> (at * 8U)));
+      indices.push_back(static_cast<std::byte>(index >> (at * kByteBits)));
     }
   }
   const std::size_t accessor = writer.Add(
@@ -350,7 +353,7 @@ Result<Json> MeshOf(const RoomGeometryGroup& group, std::uint32_t number,
 
 // The rotation `angles` give as a glTF quaternion [x, y, z, w]:
 // Ry * Rx * Rz.
-std::array<double, 4> QuaternionOf(const RoomVector& angles) {
+Quaternion QuaternionOf(const RoomVector& angles) {
   const auto half = [](std::int32_t angle) {
     return static_cast<double>(angle) * std::numbers::pi / kAngleUnits;
   };
@@ -602,7 +605,8 @@ std::size_t TypeWidth(std::string_view type) {
 double ComponentAt(std::span<const std::byte> bytes, std::uint32_t component) {
   std::uint32_t value = 0;
   for (std::size_t index = 0; index < bytes.size(); ++index) {
-    value |= std::to_integer<std::uint32_t>(bytes[index]) << (index * 8U);
+    value |= std::to_integer<std::uint32_t>(bytes[index])
+             << (index * kByteBits);
   }
   return component == kGltfFloat
              ? static_cast<double>(std::bit_cast<float>(value))
@@ -1026,7 +1030,8 @@ Result<RoomPolygon> PolygonFrom(const Attributes& attributes, std::size_t first,
     return static_cast<std::size_t>(attributes.indices.values[first + slot]);
   };
   if (kind == RoomPolygonKind::kQuad &&
-      (index(3) != index(2) || index(4) != index(1))) {
+      (index(kTriangleIndices) != index(2) ||
+       index(kTriangleIndices + 1) != index(1))) {
     return std::unexpected(
         "a quad's second triangle must be (corner 1, corner 2, corner 3)");
   }
@@ -1219,7 +1224,7 @@ Check ReadGroupValues(const JsonMembers& node, std::uint32_t number,
 }
 
 Check CheckRotation(const JsonMembers& node, const RoomVector& angles) {
-  std::array<double, 4> rotation{0.0, 0.0, 0.0, 1.0};
+  Quaternion rotation{0.0, 0.0, 0.0, 1.0};
   if (const Json* value = node.Find("rotation"); value != nullptr) {
     if (!value->is_array() || value->size() != rotation.size() ||
         !std::ranges::all_of(
@@ -1231,7 +1236,7 @@ Check CheckRotation(const JsonMembers& node, const RoomVector& angles) {
       rotation.at(slot) = (*value)[slot].get<double>();
     }
   }
-  const std::array<double, 4> expected = QuaternionOf(angles);
+  const Quaternion expected = QuaternionOf(angles);
   double same = 0.0;
   double opposite = 0.0;
   for (std::size_t slot = 0; slot < rotation.size(); ++slot) {
@@ -1368,20 +1373,20 @@ std::expected<std::vector<ImageFile>, std::string> RoomGeometryFiles(
     return std::unexpected(
         std::format("{}: {}", kRoomGeometryGltf, gltf.error()));
   }
-  if (!writer.accessors().empty()) {
-    (*gltf)["accessors"] = std::move(writer.accessors());
-    (*gltf)["bufferViews"] = std::move(writer.views());
+  if (!writer.Accessors().empty()) {
+    (*gltf)["accessors"] = std::move(writer.Accessors());
+    (*gltf)["bufferViews"] = std::move(writer.Views());
   }
   (*gltf)["buffers"] =
       Json::array({Json{{"uri", std::string(kRoomGeometryBuffer)},
-                        {"byteLength", writer.buffer().size()}}});
+                        {"byteLength", writer.Buffer().size()}}});
   const std::string text = FormatJsonText(*gltf);
   const auto text_bytes = std::as_bytes(std::span(text));
   files.push_back(
       ImageFile{.name = std::string(kRoomGeometryGltf),
                 .bytes = Bytes(text_bytes.begin(), text_bytes.end())});
   files.push_back(ImageFile{.name = std::string(kRoomGeometryBuffer),
-                            .bytes = std::move(writer.buffer())});
+                            .bytes = std::move(writer.Buffer())});
   return files;
 }
 

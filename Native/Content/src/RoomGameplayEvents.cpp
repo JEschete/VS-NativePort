@@ -35,6 +35,7 @@ constexpr std::uint8_t kNegateNext = 0xFE;
 constexpr std::uint32_t kDoorEvent = 0x8000;
 constexpr std::uint32_t kDoorSelectorMask = 0xF;
 constexpr std::uint32_t kEventFileMax = 0x7FFF;
+constexpr std::int64_t kRequestsMax = 0xFF;  // a byte
 constexpr std::size_t kSectionAlignment = 4;
 // RoomTriggers.cpp kConditionBytes: the type byte and its operands.
 constexpr std::array<std::uint8_t, kTriggerConditionTypes + 1> kConditionBytes{
@@ -121,7 +122,8 @@ std::expected<void, std::string> AppendTrigger(const RoomTrigger& trigger,
                                                std::size_t index,
                                                Bytes& section) {
   const std::string where = std::format("triggers record {}", index);
-  if (auto fits = CheckFits(where, "requests", trigger.requests, 0, 0xFF);
+  if (auto fits =
+          CheckFits(where, "requests", trigger.requests, 0, kRequestsMax);
       !fits) {
     return fits;
   }

@@ -236,7 +236,11 @@ std::expected<TimRect, std::string> LoadZoneTextureRect(
     const DataStore& store, std::string_view image_id) {
   auto document = CheckedZoneTexture(store, image_id, DecodeImageSidecar);
   if (!document) return std::unexpected(document.error());
-  return document->provenance.tim->image;
+  const std::optional<TimOrigin>& tim = document->provenance.tim;
+  if (!tim) {
+    return std::unexpected(std::format("{} records no source TIM", image_id));
+  }
+  return tim->image;
 }
 
 std::expected<SharedZoneRecords, std::string> LoadConvertedZoneTables(
