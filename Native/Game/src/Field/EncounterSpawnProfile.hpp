@@ -1,21 +1,22 @@
 #pragma once
 
+#include <cstddef>
 #include <expected>
-#include <span>
 #include <string>
+#include <vector>
 
 #include "Battle/Encounter.hpp"
-#include "Field/Mpd.hpp"
+#include "Content/RoomGameplay.hpp"
+#include "Content/RoomNavigation.hpp"
 #include "Items/ItemRecords.hpp"
-#include "Legacy/Psx.hpp"
 
 namespace VS::Game {
 
+// Each tile's floor class, row-major over the room's collision grid.
 std::expected<std::vector<EncounterFloor>, std::string> ReadEncounterFloor(
-    std::span<const std::uint8_t> collision,
-    std::span<const std::uint8_t> tile_cells);
+    const VS::Content::RoomNavigation& navigation);
 
-bool IsEncounterHostileSpawn(const VS::Field::MpdEnemySpawn& source);
+bool IsEncounterHostileSpawn(const VS::Content::RoomEnemyPlacement& source);
 
 bool UsesConfiguredEncounterPlacements(const EncounterSetup& setup, int zone,
                                        int room,
@@ -23,14 +24,14 @@ bool UsesConfiguredEncounterPlacements(const EncounterSetup& setup, int zone,
 bool UsesEncounterRoomEvents(const EncounterSetup& setup,
                              bool external_event_started);
 
-std::expected<VS::Field::MpdEnemySpawn, std::string> ReadEncounterSpawnProfile(
-    const EncounterEnemy& enemy);
+std::expected<VS::Content::RoomEnemyPlacement, std::string>
+ReadEncounterSpawnProfile(const EncounterEnemy& enemy);
 
 std::expected<VS::Items::WeaponSpawnLoadout, std::string> ReadEncounterWeapon(
     EncounterWeapon weapon);
 
-std::expected<VS::Field::MpdEnemySpawn, std::string> PrepareEncounterSpawn(
-    const VS::Field::MpdEnemySpawn& source, const EncounterSpawn& instance,
-    std::size_t index);
+std::expected<VS::Content::RoomEnemyPlacement, std::string>
+PrepareEncounterSpawn(const VS::Content::RoomEnemyPlacement& source,
+                      const EncounterSpawn& instance, std::size_t index);
 
 }  // namespace VS::Game

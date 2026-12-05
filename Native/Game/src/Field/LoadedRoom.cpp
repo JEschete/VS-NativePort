@@ -167,6 +167,7 @@ RoomInstance& Install(Content::SharedRoom definition,
   std::vector<LockTrigger> lock_triggers = RoomLockTriggers(room);
   std::vector<MovingPlatform> platforms = RoomMovingPlatforms(room);
   std::vector<bool> minimap_visited(room.gameplay.minimap.size());
+  std::vector<std::uint8_t> placement_hidden(room.gameplay.placements.size());
   return currentRoom.emplace(
       RoomInstance{.definition = std::move(definition),
                    .room = std::move(room),
@@ -179,6 +180,7 @@ RoomInstance& Install(Content::SharedRoom definition,
                    .lock_triggers = std::move(lock_triggers),
                    .moving_platforms = std::move(platforms),
                    .minimap_visited = std::move(minimap_visited),
+                   .placement_hidden = std::move(placement_hidden),
                    .owner_room_index = 0,
                    .displayed = false});
 }

@@ -2,16 +2,22 @@
 
 #include <cstddef>
 #include <expected>
+#include <functional>
+#include <map>
 #include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "Content/CdDrive.hpp"
+#include "Content/ConvertedZones.hpp"
 #include "Content/DataStore.hpp"
 #include "Content/RoomDefinition.hpp"
+#include "Content/RoomGameplay.hpp"
 #include "Content/RoomGeometry.hpp"
+#include "Content/RoomNavigation.hpp"
 #include "Content/ZoneTables.hpp"
 
 // Converted rooms the room loader reads in place of MAP\MAP*.MPD
@@ -39,6 +45,44 @@ LoadZoneRoomTextures(const DataStore& store, const ZoneRecord& zone);
 // Room `room_id` read from its mpd-room output.
 [[nodiscard]] std::expected<SharedRoom, std::string> LoadConvertedRoom(
     const DataStore& store, std::string_view room_id);
+
+// A room's navigation and gameplay records.
+struct ConvertedRoomRecords {
+  std::string id;
+  std::string zone;  // as ConvertedRoom::zone
+  RoomNavigation navigation;
+  RoomGameplay gameplay;
+
+  bool operator==(const ConvertedRoomRecords&) const = default;
+};
+
+// Reads rooms' navigation and gameplay records without their geometry,
+// effects and textures, for readers of many rooms (the encounter catalog).
+// The catalogs room references resolve against are read once, on Open.
+// NOLINTNEXTLINE(bugprone-exception-escape): std::map's noexcept move.
+class RoomRecordsReader {
+ public:
+  [[nodiscard]] static std::expected<RoomRecordsReader, std::string> Open(
+      const DataStore& store);
+
+  // Room `room_id`'s records, read from its mpd-room output as
+  // LoadConvertedRoom reads them (RoomRecordsOf).
+  [[nodiscard]] std::expected<ConvertedRoomRecords, std::string> Load(
+      std::string_view room_id);
+
+ private:
+  RoomRecordsReader(const DataStore& store, SharedZoneRecords zones,
+                    std::vector<RoomBackgroundId> backgrounds)
+      : store_(&store),
+        zones_(std::move(zones)),
+        backgrounds_(std::move(backgrounds)) {}
+
+  const DataStore* store_;
+  SharedZoneRecords zones_;
+  std::vector<RoomBackgroundId> backgrounds_;
+  // RoomReferencesOf by the id of the zone holding the room ("" for none).
+  std::map<std::string, RoomReferences, std::less<>> references_;
+};
 
 // The room a read of `file` names when it starts an extracted MAP\MAP*.MPD,
 // which loads from its conversion instead of the disc.

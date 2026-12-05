@@ -1,7 +1,8 @@
 #pragma once
 // The loaded zone's context: its file tables, file reads and enemy tables, the
-// zone music, and the loaded room's id, tile extent, camera bounds, placements
-// and scene. RoomLoadingLive.cpp defines it.
+// zone music, and the loaded room's id, tile extent, camera bounds and scene.
+// The room's placements live in its instance (Field/LoadedRoom.hpp).
+// RoomLoadingLive.cpp defines it.
 
 #include <cstdint>
 #include <type_traits>
@@ -12,9 +13,6 @@ namespace VS::Content {
 struct DiscFile;
 struct DiscQueueSlot;
 }  // namespace VS::Content
-namespace VS::Field {
-struct MpdEnemySpawn;
-}
 
 namespace VS::Field {
 
@@ -50,8 +48,6 @@ struct ZoneContext {
   std::int32_t reserved54 = 0;
   VS::Content::DiscQueueSlot* room_disc_request = nullptr;
   void* room_data = nullptr;
-  std::uint32_t room_enemy_count = 0;
-  VS::Field::MpdEnemySpawn* room_enemies = nullptr;
   std::int32_t scene_id = 0;
 };
 static_assert(std::is_trivially_copyable_v<ZoneContext>);

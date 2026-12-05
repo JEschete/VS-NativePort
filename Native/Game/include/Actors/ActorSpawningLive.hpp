@@ -10,9 +10,6 @@
 namespace VS::Battle {
 struct Actor;
 }  // namespace VS::Battle
-namespace VS::Field {
-struct MpdEnemySpawn;
-}  // namespace VS::Field
 
 // Bindings from VS::Battle::actors, the actor allocations,
 // VS::Field::zoneContext, the room enemy memory, Ashley's snapshot
@@ -135,7 +132,6 @@ int QueueLiveActorOwnedAsset(const VS::Battle::Actor* actor,
 // The typed records of the legacy layouts.
 [[nodiscard]] CharacterTemplate DecodeCharacterTemplate(
     const CharacterInit& init);
-[[nodiscard]] RoomSpawn DecodeRoomSpawn(const VS::Field::MpdEnemySpawn& spawn);
 [[nodiscard]] RememberedSpawn DecodeRemembered(const RoomActorRecord& record);
 
 // func_800765B0 (146C.c:6064). `unused` is unused, as in the original.
@@ -147,9 +143,8 @@ VS::Battle::Actor* CreateLiveActorWithEquipment(
     int actor_id, int model_id, int blade_model, int blade_material,
     int shield_model, int shield_material, const SpawnPlacement* placement,
     int flags);
-// func_800775C0 (146C.c:6578).
-VS::Battle::Actor* SpawnLiveRoomEnemy(int actor_id,
-                                      VS::Field::MpdEnemySpawn* spawn,
+// func_800775C0 (146C.c:6578), for a room placement's typed spawn.
+VS::Battle::Actor* SpawnLiveRoomEnemy(int actor_id, const RoomSpawn& spawn,
                                       CharacterInit* init, int flags);
 // func_8007C8F8 (146C.c:8926): the queue index plus one.
 int QueueLiveAshleyModelLoad(int model_id);

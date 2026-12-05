@@ -1,25 +1,37 @@
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <charconv>
 #include <cstddef>
 #include <cstring>
+#include <exception>
 #include <format>
+#include <optional>
 #include <set>
 #include <span>
 #include <stdexcept>
 #include <string>
+#include <string_view>
+#include <thread>
 #include <tuple>
 #include <utility>
+#include <variant>
 #include <vector>
 
 #include "Actors/CharacterInit.hpp"
 #include "Actors/Spawning.hpp"
 #include "Audio/SoundState.hpp"
 #include "Battle/Encounter.hpp"
+#include "Content/ConvertedRooms.hpp"
 #include "Content/DataStore.hpp"
+#include "Content/RoomGameplay.hpp"
+#include "Content/RoomNavigation.hpp"
+#include "Content/ZoneTables.hpp"
 #include "Core/Log.hpp"
 #include "Field/CollisionSampling.hpp"
+#include "Field/DoorRecord.hpp"
 #include "Field/EncounterSpawnProfile.hpp"
+#include "Field/LoadedRoom.hpp"
 #include "Field/Mpd.hpp"
 #include "Field/RoomLoading.hpp"
 #include "Legacy/Psx.hpp"
@@ -30,12 +42,11 @@ using Bytes = std::span<const std::uint8_t>;
 constexpr int kFirstEnemySlot = 2;
 constexpr int kEnemySlotEnd = 10;
 constexpr int kSecondarySlotOffset = 4;
-constexpr std::size_t kRoomSectionCount = 24;
 
 struct SpawnProfile {
   std::string asset;
   int index;
-  VS::Field::MpdEnemySpawn placement;
+  Content::RoomEnemyPlacement placement;
 };
 
 template <typename Offset, typename Length>
@@ -93,100 +104,77 @@ std::string EnemyName(std::span<const char> encoded) {
   return result;
 }
 
-std::vector<EncounterDoor> ReadRoomDoors(
-    Bytes bytes, std::uint64_t offset,
-    const std::array<std::uint32_t, kRoomSectionCount>& sections) {
-  constexpr std::size_t kDoorsSection = 3;
-  for (std::size_t i = 0; i < kDoorsSection; ++i) offset += sections[i];
-  const auto data = Section(bytes, offset, sections[kDoorsSection]);
-  if (data.size() % sizeof(VS::Field::MpdDoorRecord) != 0) {
-    throw std::runtime_error("invalid room door table stride");
-  }
-  std::vector<EncounterDoor> doors;
-  for (std::size_t i = 0; i < data.size() / sizeof(VS::Field::MpdDoorRecord);
-       ++i) {
-    const auto record = Read<VS::Field::MpdDoorRecord>(
-        data, i * sizeof(VS::Field::MpdDoorRecord));
-    doors.push_back({static_cast<int>(i),
-                     record.destination_zone_id,
-                     record.destination_room_id,
-                     record.tile_location.tile_x,
-                     record.tile_location.tile_z,
-                     record.tile_location.floor_layer,
-                     {record.entry_tile_x, record.entry_tile_z,
-                      record.entry_facing, record.tile_location.entry_surface},
-                     record.required_flag_id,
-                     record.required_flag_value,
-                     record.door_id,
-                     record.has_entry_step != 0});
-  }
-  return doors;
+EncounterDoor EncounterDoorOf(const Content::RoomDoor& room_door, int index) {
+  const VS::Field::DoorRecord door = VS::Field::RoomDoorRecord(room_door);
+  return {.index = index,
+          .destination_zone = door.destination_zone_id,
+          .destination_room = door.destination_room_id,
+          .tile_x = door.tile_x,
+          .tile_z = door.tile_z,
+          .layer = door.floor_layer,
+          .destination = {.x = door.entry_tile_x,
+                          .z = door.entry_tile_z,
+                          .facing = door.entry_facing,
+                          .surface = door.entry_surface},
+          .required_flag = door.required_flag_id,
+          .required_value = door.required_flag_value,
+          .door_id = door.door_id,
+          .entry_step = door.has_entry_step};
 }
 
-EncounterRoom ReadRoom(const Content::DataStore& store, int index,
+// The room's doors, floor and hostile placements, from its records.
+void ReadRoomRecords(EncounterRoom& room,
+                     const Content::ConvertedRoomRecords& records,
+                     std::vector<SpawnProfile>& profiles) {
+  const auto& doors = records.gameplay.doors;
+  for (std::size_t i = 0; i < doors.size(); ++i) {
+    room.doors.push_back(EncounterDoorOf(doors[i], static_cast<int>(i)));
+  }
+  if (!records.navigation.collision) {
+    throw std::runtime_error("room has no collision grid");
+  }
+  const auto floor = ReadEncounterFloor(records.navigation);
+  if (!floor) throw std::runtime_error(floor.error());
+  room.width = static_cast<int>(records.navigation.collision->columns);
+  room.depth = static_cast<int>(records.navigation.collision->rows);
+  room.entrance.x = room.width / 2;
+  room.entrance.z = room.depth / 2;
+  room.floor = *floor;
+  const auto& placements = records.gameplay.placements;
+  for (std::size_t i = 0; i < placements.size(); ++i) {
+    const auto* const enemy =
+        std::get_if<Content::RoomEnemyPlacement>(&placements[i]);
+    if (enemy != nullptr && IsEncounterHostileSpawn(*enemy)) {
+      profiles.push_back({room.asset, static_cast<int>(i), *enemy});
+    }
+  }
+}
+
+EncounterRoom ReadRoom(const Content::DataStore& store,
+                       Content::RoomRecordsReader& reader, int index,
                        std::uint32_t sector,
                        std::vector<SpawnProfile>& profiles) {
   EncounterRoom room;
   room.index = index;
   const auto* entry = store.FindBySector(sector);
   if (entry == nullptr || entry->lba != sector ||
-      !entry->path.ends_with(".MPD")) {
+      !entry->path.ends_with(Content::kRoomExtension)) {
     room.unavailable_reason = "room asset is missing";
     return room;
   }
   room.asset = entry->path;
-  const auto bytes = store.ReadAll(*entry);
-  if (!bytes) {
-    room.unavailable_reason = bytes.error();
+  const auto id = Content::DiscFileId(Content::kRoomIdKind, entry->path);
+  if (!id) {
+    room.unavailable_reason = id.error();
+    return room;
+  }
+  const auto records = reader.Load(*id);
+  if (!records) {
+    room.unavailable_reason = records.error();
     return room;
   }
   try {
-    // _loadMpdRoomSection, 146C.c:15663: 24 lengths, then owned sections.
-    const auto header = Read<VS::Field::MpdHeader>(*bytes);
-    const auto sections = Read<std::array<std::uint32_t, kRoomSectionCount>>(
-        *bytes, header.room_section_offset);
-    std::uint64_t total = sizeof(sections);
-    for (const auto length : sections) total += length;
-    Section(*bytes, header.room_section_offset,
-            static_cast<std::int64_t>(total));
-    room.doors = ReadRoomDoors(
-        *bytes, header.room_section_offset + sizeof(sections), sections);
-    if (sections[1] < sizeof(VS::Field::MpdCollisionHeader)) {
-      throw std::runtime_error("room has no collision grid");
-    }
-    const auto collision = Read<VS::Field::MpdCollisionHeader>(
-        *bytes, header.room_section_offset + sizeof(sections) + sections[0]);
-    room.width = collision.width;
-    room.depth = collision.height;
-    if (room.width <= 0 || room.depth <= 0 ||
-        room.width > EncounterLimits::kTiles ||
-        room.depth > EncounterLimits::kTiles) {
-      throw std::runtime_error("unsupported room grid dimensions");
-    }
-    room.entrance.x = room.width / 2;
-    room.entrance.z = room.depth / 2;
-    const auto collision_offset =
-        header.room_section_offset + sizeof(sections) + sections[0];
-    const auto floor = ReadEncounterFloor(
-        Section(*bytes, collision_offset, sections[1]),
-        Section(*bytes, collision_offset + sections[1], sections[2]));
-    if (!floor) throw std::runtime_error(floor.error());
-    room.floor = *floor;
-    const auto spawns =
-        Section(*bytes, header.enemy_section_offset, header.enemy_section_size);
-    if (spawns.size() % sizeof(VS::Field::MpdEnemySpawn) != 0) {
-      throw std::runtime_error("invalid room enemy table stride");
-    }
-    for (std::size_t offset = 0; offset < spawns.size();
-         offset += sizeof(VS::Field::MpdEnemySpawn)) {
-      const auto spawn = Read<VS::Field::MpdEnemySpawn>(spawns, offset);
-      if (IsEncounterHostileSpawn(spawn)) {
-        profiles.push_back(
-            {room.asset,
-             static_cast<int>(offset / sizeof(VS::Field::MpdEnemySpawn)),
-             spawn});
-      }
-    }
+    ReadRoomRecords(room, *records, profiles);
   } catch (const std::exception& error) {
     room.unavailable_reason = error.what();
   }
@@ -194,6 +182,7 @@ EncounterRoom ReadRoom(const Content::DataStore& store, int index,
 }
 
 EncounterZone ReadZone(const Content::DataStore& store,
+                       Content::RoomRecordsReader& reader,
                        const Content::DataStore::Entry& entry, int id) {
   EncounterZone zone;
   zone.id = id;
@@ -212,13 +201,13 @@ EncounterZone ReadZone(const Content::DataStore& store,
   for (std::size_t offset = 0; offset < rooms.size();
        offset += kFileRecordBytes) {
     zone.rooms.push_back(
-        ReadRoom(store, static_cast<int>(offset / kFileRecordBytes),
+        ReadRoom(store, reader, static_cast<int>(offset / kFileRecordBytes),
                  Read<std::uint32_t>(rooms, offset), profiles));
   }
   // Preserve the profile choice for already supported enemies; retained boss
   // records are a fallback when no ordinary hostile placement exists.
   std::stable_partition(profiles.begin(), profiles.end(), [](const auto& p) {
-    return p.placement.retain_after_defeat == 0;
+    return !p.placement.retain_after_defeat;
   });
   if (header.enemies_size == 0) return zone;
   const auto enemies =
@@ -253,7 +242,7 @@ EncounterZone ReadZone(const Content::DataStore& store,
       enemy.unavailable_reason = "enemy model index is outside its zone";
     }
     const auto profile = std::ranges::find_if(profiles, [index](const auto& p) {
-      return p.placement.enemy_id == index;
+      return p.placement.enemy == index;
     });
     if (profile == profiles.end()) {
       if (enemy.unavailable_reason.empty()) {
@@ -276,18 +265,84 @@ EncounterZone ReadZone(const Content::DataStore& store,
   return zone;
 }
 
-EncounterFloor ClassifyFloor(Bytes collision,
-                             const VS::Field::MpdTileCell& tile, int x, int z) {
+struct ZoneRead {
+  const Content::DataStore::Entry* entry;
+  int id;
+  std::optional<EncounterZone> zone;
+  std::exception_ptr error;
+};
+
+// The zone a catalog lists for `path`: MAP/ZONEnnn.ZND, zones 1..kLastZone.
+std::optional<int> CatalogZoneId(std::string_view path) {
+  constexpr std::string_view kPrefix = "MAP/ZONE";
+  constexpr std::string_view kSuffix = ".ZND";
+  if (!path.starts_with(kPrefix) || !path.ends_with(kSuffix)) {
+    return std::nullopt;
+  }
+  const auto number = path.substr(
+      kPrefix.size(), path.size() - kPrefix.size() - kSuffix.size());
+  int id = 0;
+  const auto parsed =
+      std::from_chars(number.data(), number.data() + number.size(), id);
+  if (parsed.ec != std::errc() || parsed.ptr != number.data() + number.size() ||
+      id < 1 || id > EncounterLimits::kLastZone) {
+    return std::nullopt;
+  }
+  return id;
+}
+
+// Reads every zone of `reads`, each whole through one copy of `reader`, so
+// each zone's result is the one a sequential read gives. Release builds read
+// zones on worker threads.
+void ReadZones(const Content::DataStore& store,
+               const Content::RoomRecordsReader& reader,
+               std::span<ZoneRead> reads) {
+#ifdef _DEBUG
+  // The debug CRT's heap and checked iterators take process-wide locks, so
+  // workers there read slower than one thread.
+  constexpr bool kWorkerThreads = false;
+#else
+  constexpr bool kWorkerThreads = true;
+#endif
+  std::atomic<std::size_t> next{0};
+  const auto work = [&store, &next, reads](Content::RoomRecordsReader own) {
+    for (std::size_t at = next++; at < reads.size(); at = next++) {
+      ZoneRead& read = reads[at];
+      try {
+        read.zone = ReadZone(store, own, *read.entry, read.id);
+      } catch (...) {
+        read.error = std::current_exception();
+      }
+    }
+  };
+  const std::size_t workers =
+      kWorkerThreads ? std::min<std::size_t>(
+                           std::thread::hardware_concurrency(), reads.size())
+                     : 0;
+  if (workers <= 1) {
+    work(reader);
+    return;
+  }
+  std::vector<std::jthread> threads;
+  threads.reserve(workers);
+  for (std::size_t worker = 0; worker < workers; ++worker) {
+    threads.emplace_back(work, reader);
+  }
+}
+
+EncounterFloor ClassifyFloor(const VS::Field::CollisionHeightMap& collision,
+                             const Content::RoomTileCell& tile, int x, int z) {
   constexpr int kSamplesPerTile = 4;
   // func_800A8D64 (40564.c:139) checks passability; func_800A6EE8
   // (3A1A0.c:2175) handles pits. The lab conservatively requires full tiles,
   // excluding diagonal partial cells and dynamic platform/gimmick support.
-  if (tile.passability != 0) return EncounterFloor::kBlocked;
-  if (tile.is_pit != 0) return EncounterFloor::kPit;
+  if (tile.passability != Content::RoomPassability::kOpen) {
+    return EncounterFloor::kBlocked;
+  }
+  if (tile.pit) return EncounterFloor::kPit;
   for (int sample_z = 0; sample_z < kSamplesPerTile; ++sample_z) {
     for (int sample_x = 0; sample_x < kSamplesPerTile; ++sample_x) {
-      const auto code = VS::Field::SampleCollisionHeightCode(
-          std::as_bytes(collision),
+      const auto code = collision.Sample(
           static_cast<std::uint32_t>(x * kSamplesPerTile + sample_x),
           z * kSamplesPerTile + sample_z, VS::Field::kCollisionFloorLayer);
       if ((code & VS::Field::kCollisionHeightInvalid) != 0) {
@@ -300,44 +355,37 @@ EncounterFloor ClassifyFloor(Bytes collision,
 }  // namespace
 
 std::expected<std::vector<EncounterFloor>, std::string> ReadEncounterFloor(
-    Bytes collision, Bytes tile_cells) {
-  constexpr int kCollisionLayers = 2;
-  try {
-    auto header = Read<VS::Field::MpdCollisionHeader>(collision);
-    if (header.width <= 0 || header.height <= 0 ||
-        header.width > EncounterLimits::kTiles ||
-        header.height > EncounterLimits::kTiles) {
-      return std::unexpected("unsupported collision grid dimensions");
-    }
-    const auto count = std::size_t{static_cast<unsigned>(header.width)} *
-                       static_cast<unsigned>(header.height);
-    Section(collision, sizeof(header),
-            count * kCollisionLayers * sizeof(std::uint16_t));
-    Section(tile_cells, 0, count * sizeof(VS::Field::MpdTileCell));
-    // _loadMpdRoomSection (146C.c:15663) replaces the on-disk profile count
-    // with width*height before the production sampler reads descriptor tables.
-    std::vector<std::uint8_t> samples(collision.begin(), collision.end());
-    header.cell_count = static_cast<std::int16_t>(count);
-    std::memcpy(samples.data(), &header, sizeof(header));
-    std::vector<EncounterFloor> floor(count, EncounterFloor::kSupported);
-    for (int z = 0; z < header.height; ++z) {
-      for (int x = 0; x < header.width; ++x) {
-        const auto index = static_cast<std::size_t>(z) * header.width + x;
-        const auto tile = Read<VS::Field::MpdTileCell>(
-            tile_cells, index * sizeof(VS::Field::MpdTileCell));
-        floor[index] = ClassifyFloor(samples, tile, x, z);
-      }
-    }
-    return floor;
-  } catch (const std::exception& error) {
-    return std::unexpected(error.what());
+    const Content::RoomNavigation& navigation) {
+  if (!navigation.collision) {
+    return std::unexpected("room has no collision grid");
   }
+  const Content::RoomCollision& grid = *navigation.collision;
+  constexpr auto kTiles = static_cast<std::uint32_t>(EncounterLimits::kTiles);
+  if (grid.columns == 0 || grid.rows == 0 || grid.columns > kTiles ||
+      grid.rows > kTiles) {
+    return std::unexpected("unsupported collision grid dimensions");
+  }
+  const std::size_t count = std::size_t{grid.columns} * grid.rows;
+  if (navigation.tiles.size() != count) {
+    return std::unexpected("room tile cells do not cover its collision grid");
+  }
+  const auto collision = VS::Field::CollisionHeightMap::FromRecords(grid);
+  if (!collision) return std::unexpected(collision.error());
+  std::vector<EncounterFloor> floor(count, EncounterFloor::kSupported);
+  const auto columns = static_cast<int>(grid.columns);
+  for (std::size_t index = 0; index < count; ++index) {
+    const auto at = static_cast<int>(index);
+    floor[index] = ClassifyFloor(*collision, navigation.tiles[index],
+                                 at % columns, at / columns);
+  }
+  return floor;
 }
 
-bool IsEncounterHostileSpawn(const VS::Field::MpdEnemySpawn& source) {
-  // VS::Field::SpawnRoomActors (146C.c:14901): facing 2 selects hostile AI;
-  // actorStateByte instead controls retention after defeat, not activation.
-  return source.kind == 0 && source.facing == 2;
+bool IsEncounterHostileSpawn(const Content::RoomEnemyPlacement& source) {
+  // VS::Field::SpawnRoomActors (146C.c:14901): a hostile disposition selects
+  // hostile AI; retain_after_defeat instead controls retention after defeat,
+  // not activation.
+  return source.disposition == Content::RoomDisposition::kHostile;
 }
 
 bool UsesConfiguredEncounterPlacements(const EncounterSetup& setup, int zone,
@@ -353,42 +401,40 @@ bool UsesEncounterRoomEvents(const EncounterSetup& setup,
          (setup.external_event && external_event_started);
 }
 
-std::expected<VS::Field::MpdEnemySpawn, std::string> ReadEncounterSpawnProfile(
-    const EncounterEnemy& enemy) {
+std::expected<Content::RoomEnemyPlacement, std::string>
+ReadEncounterSpawnProfile(const EncounterEnemy& enemy) {
   const auto* store = Content::DataStore::Get();
-  const auto* entry = store ? store->Find(enemy.spawn_asset) : nullptr;
-  if (entry == nullptr || enemy.spawn_index < 0) {
+  if (store == nullptr || enemy.spawn_asset.empty() || enemy.spawn_index < 0) {
     return std::unexpected("source spawn profile is missing");
   }
-  const auto bytes = store->ReadAll(*entry);
-  if (!bytes) return std::unexpected(bytes.error());
-  try {
-    const auto header = Read<VS::Field::MpdHeader>(*bytes);
-    const auto spawns =
-        Section(*bytes, header.enemy_section_offset, header.enemy_section_size);
-    if (spawns.size() % sizeof(VS::Field::MpdEnemySpawn) != 0) {
-      return std::unexpected("invalid room enemy table stride");
-    }
-    auto spawn = Read<VS::Field::MpdEnemySpawn>(
-        spawns, static_cast<std::size_t>(enemy.spawn_index) *
-                    sizeof(VS::Field::MpdEnemySpawn));
-    if (!IsEncounterHostileSpawn(spawn) || spawn.enemy_id != enemy.index) {
-      return std::unexpected("source spawn record changed or is not hostile");
-    }
-    return spawn;
-  } catch (const std::exception& error) {
-    return std::unexpected(error.what());
+  const auto id = Content::DiscFileId(Content::kRoomIdKind, enemy.spawn_asset);
+  if (!id) return std::unexpected(id.error());
+  auto reader = Content::RoomRecordsReader::Open(*store);
+  if (!reader) return std::unexpected(reader.error());
+  const auto records = reader->Load(*id);
+  if (!records) return std::unexpected(records.error());
+  const auto& placements = records->gameplay.placements;
+  const auto index = static_cast<std::size_t>(enemy.spawn_index);
+  const auto* const spawn =
+      index < placements.size()
+          ? std::get_if<Content::RoomEnemyPlacement>(&placements[index])
+          : nullptr;
+  if (spawn == nullptr || !IsEncounterHostileSpawn(*spawn) ||
+      std::cmp_not_equal(spawn->enemy, enemy.index)) {
+    return std::unexpected("source spawn record changed or is not hostile");
   }
+  return *spawn;
 }
 
-std::expected<VS::Field::MpdEnemySpawn, std::string> PrepareEncounterSpawn(
-    const VS::Field::MpdEnemySpawn& source, const EncounterSpawn& instance,
+std::expected<Content::RoomEnemyPlacement, std::string> PrepareEncounterSpawn(
+    const Content::RoomEnemyPlacement& source, const EncounterSpawn& instance,
     std::size_t index) {
   constexpr std::size_t kPrimaryCapacity = kEnemySlotEnd - kFirstEnemySlot;
   constexpr int kTileLimit = 32;
   constexpr int kFacingLimit = 4;
-  if (!IsEncounterHostileSpawn(source) || source.enemy_id != instance.enemy ||
-      instance.enemy < 0 || instance.enemy >= EncounterLimits::kEnemyIdEnd ||
+  if (!IsEncounterHostileSpawn(source) ||
+      std::cmp_not_equal(source.enemy, instance.enemy) || instance.enemy < 0 ||
+      instance.enemy >= EncounterLimits::kEnemyIdEnd ||
       index >= kPrimaryCapacity) {
     return std::unexpected("unsupported hostile spawn record");
   }
@@ -400,24 +446,23 @@ std::expected<VS::Field::MpdEnemySpawn, std::string> PrepareEncounterSpawn(
     return std::unexpected("placement exceeds the production encoding");
   }
   auto placement = source;
-  placement.index = static_cast<std::uint8_t>(index);
-  placement.tile_x = static_cast<std::uint8_t>(position.x);
-  placement.tile_z = static_cast<std::uint8_t>(position.z);
-  placement.facing_quadrant = static_cast<std::uint8_t>(position.facing);
-  placement.surface = static_cast<std::uint8_t>(position.surface);
+  placement.tile_x = static_cast<std::uint32_t>(position.x);
+  placement.tile_z = static_cast<std::uint32_t>(position.z);
+  placement.facing_quadrant = static_cast<std::uint32_t>(position.facing);
+  placement.surface = static_cast<std::uint32_t>(position.surface);
   // VS::Field::SpawnRoomActors (146C.c:14901) allocates slots when slot is
   // zero.
   // Membership is explicit, not story-gated. AI, hostility, loot and variant
-  // remain from the source record; no progression flags are modified.
+  // remain from the source record; no progression flags are modified. The
+  // placement's index in the encounter's list is its spawn index.
   placement.slot = 0;
-  placement.is_hidden = 0;
-  placement.flag_test = 0;
-  placement.stat_test = 0;
-  placement.scene_test = 0;
+  placement.flag_test = Content::RoomFlagTest::kNone;
+  placement.stat_test = Content::RoomStatTest::kNone;
+  placement.scene_test = Content::RoomSceneTest::kNone;
   // func_80076F24 (146C.c:6367) maps this byte to retainAfterDefeat.
   // Isolated encounters have no story death event: use ordinary production
   // defeat/removal instead, without changing the original room or its actor.
-  placement.retain_after_defeat = 0;
+  placement.retain_after_defeat = false;
   return placement;
 }
 
@@ -425,26 +470,25 @@ std::expected<std::vector<EncounterZone>, std::string> ReadEncounterCatalog(
     bool strict) {
   const auto* store = Content::DataStore::Get();
   if (store == nullptr) return std::unexpected("extracted data is not open");
-  std::vector<EncounterZone> zones;
+  auto reader = Content::RoomRecordsReader::Open(*store);
+  if (!reader) return std::unexpected(reader.error());
+  std::vector<ZoneRead> reads;
   for (const auto& entry : store->Entries()) {
-    constexpr std::string_view kPrefix = "MAP/ZONE";
-    const std::string_view path = entry.path;
-    if (!path.starts_with(kPrefix) || !path.ends_with(".ZND")) continue;
-    const auto number =
-        path.substr(kPrefix.size(), path.size() - kPrefix.size() - 4);
-    int id = 0;
-    const auto parsed =
-        std::from_chars(number.data(), number.data() + number.size(), id);
-    if (parsed.ec != std::errc() ||
-        parsed.ptr != number.data() + number.size() || id < 1 ||
-        id > EncounterLimits::kLastZone) {
-      continue;
+    if (const auto id = CatalogZoneId(entry.path)) {
+      reads.push_back({.entry = &entry, .id = *id, .zone = {}, .error = {}});
     }
+  }
+  ReadZones(*store, *reader, reads);
+  std::vector<EncounterZone> zones;
+  for (ZoneRead& read : reads) {
     try {
-      zones.push_back(ReadZone(*store, entry, id));
+      if (read.error) std::rethrow_exception(read.error);
+      if (read.zone) zones.push_back(*std::move(read.zone));
     } catch (const std::exception& error) {
-      if (strict) return std::unexpected(entry.path + ": " + error.what());
-      VS::Core::LogWarn("encounter.catalog", "{}: {}", entry.path,
+      if (strict) {
+        return std::unexpected(read.entry->path + ": " + error.what());
+      }
+      VS::Core::LogWarn("encounter.catalog", "{}: {}", read.entry->path,
                         error.what());
     }
   }

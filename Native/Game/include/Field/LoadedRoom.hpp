@@ -154,6 +154,11 @@ struct RoomInstance {
   // current room) always. The minimap draws only visited records, and the
   // entered door's mark lives in room.gameplay.minimap[0].doors[i].state.
   std::vector<bool> minimap_visited;
+  // Each room.gameplay.placements record's hidden flag, in order, from the
+  // room's remembered hidden flags (RestoreRoomEnemyCache); the placement
+  // records keep none. An isolated encounter replaces the placements and
+  // these together.
+  std::vector<std::uint8_t> placement_hidden;
   // The room the loader loaded the instance for (Field/RoomState.hpp
   // kPrimaryRoomOwner), which alone shows, hides and releases it.
   int owner_room_index = 0;

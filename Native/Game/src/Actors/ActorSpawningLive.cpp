@@ -94,9 +94,31 @@ static_assert(std::size(VS::Items::inventory.blades) == kInventoryBlades);
 static_assert(std::size(VS::Items::inventory.shields) == kInventoryShields);
 static_assert(std::size(VS::Items::inventory.armor) == kInventoryArmor);
 static_assert(std::size(VS::State::ashleySnapshot.stats.limbs) == kActorLimbs);
-static_assert(sizeof VS::Field::MpdEnemySpawn{}.settings ==
-              kSpawnSettingsBytes);
 static_assert(std::size(VS::Actors::RoomActorRecord{}.limb_hp) == kActorLimbs);
+
+// The actor's packed spawn AI fields (Battle/Actor.hpp): the settings word's
+// bits past the linked group (the patrol row, wander radius and wander x and
+// z, from bit 0), and the AI settings word.
+constexpr unsigned kWanderRadiusShift = 2;
+constexpr unsigned kWanderXShift = 8;
+constexpr unsigned kWanderZShift = 13;
+constexpr unsigned kSavedFlagsShift = 1;
+constexpr unsigned kSpecialModeShift = 12;
+constexpr unsigned kAllowFallbackShift = 13;
+constexpr unsigned kPatrolRateShift = 14;
+
+[[nodiscard]] std::uint32_t WanderWord(const Content::RoomEnemyAi& ai) {
+  return ai.patrol_row | (ai.wander_radius << kWanderRadiusShift) |
+         (ai.wander_x << kWanderXShift) | (ai.wander_z << kWanderZShift);
+}
+
+[[nodiscard]] std::int32_t AiSettingsWord(const Content::RoomEnemyAi& ai) {
+  return static_cast<std::int32_t>(
+      (ai.saved_flags << kSavedFlagsShift) |
+      (static_cast<std::uint32_t>(ai.special_mode) << kSpecialModeShift) |
+      (static_cast<std::uint32_t>(ai.allow_fallback) << kAllowFallbackShift) |
+      (static_cast<std::uint32_t>(ai.patrol_rate) << kPatrolRateShift));
+}
 
 template <typename Id, typename T>
 [[nodiscard]] Id IdOf(T* pointer) {
@@ -596,11 +618,11 @@ class LiveActorSpawnHost final : public ActorSpawnHost {
     actor->room_spawn_index = details.room_spawn_index;
     actor->kill_counted = 0;
     actor->defeated = 0;
-    actor->ai_group = details.settings.ai_group;
-    actor->reserved30_bit4 = details.settings.group_reserved;
-    actor->ai_linked_group = details.settings.ai_linked_group;
-    actor->reserved31_bit6 = details.settings.linked_reserved;
-    actor->spawn_ai_settings = details.settings.extra;
+    actor->ai_group = details.ai.group;
+    actor->reserved30_bit4 = details.ai.decision;
+    actor->ai_linked_group = details.ai.linked_group;
+    actor->reserved31_bit6 = WanderWord(details.ai);
+    actor->spawn_ai_settings = AiSettingsWord(details.ai);
     actor->ai_settings = details.ai_settings;
     VS::Battle::ActorStats* stats = actor->stats;
     if (stats == nullptr) {
@@ -1473,23 +1495,6 @@ CharacterTemplate DecodeCharacterTemplate(
   return decoded;
 }
 
-RoomSpawn DecodeRoomSpawn(const VS::Field::MpdEnemySpawn& spawn) {
-  RoomSpawn decoded{
-      .index = spawn.index,
-      .placement = {.tile_x = spawn.tile_x,
-                    .surface = spawn.surface,
-                    .tile_z = spawn.tile_z,
-                    .facing = spawn.facing_quadrant},
-      .drop = {.id = spawn.item_id, .count = spawn.item_count},
-      .second_drop = {.id = spawn.item2_id, .count = spawn.item2_count},
-      .random_drop = {.id = spawn.item3_id, .count = spawn.item3_count},
-      .facing = spawn.facing,
-      .variant = spawn.variant,
-      .combat_pose = spawn.combat_pose};
-  std::ranges::copy(spawn.settings, decoded.settings.begin());
-  return decoded;
-}
-
 RememberedSpawn DecodeRemembered(const VS::Actors::RoomActorRecord& record) {
   RememberedSpawn decoded{.ai_flags = record.ai_flags,
                           .current_hp = record.current_hp,
@@ -1734,19 +1739,18 @@ VS::Battle::Actor* CreateLiveActorWithEquipment(
 }
 
 // decomp: BATTLE.PRG func_800775C0 (src/BATTLE/BATTLE.PRG/146C.c:6578)
-VS::Battle::Actor* SpawnLiveRoomEnemy(int actor_id,
-                                      VS::Field::MpdEnemySpawn* spawn,
+VS::Battle::Actor* SpawnLiveRoomEnemy(int actor_id, const RoomSpawn& spawn,
                                       VS::Actors::CharacterInit* init,
                                       int flags) {
   constexpr const char* kOperation = "SpawnRoomEnemy";
-  if (spawn == nullptr || init == nullptr) {
-    WarnActorRefused(kOperation, "no spawn record or template");
+  if (init == nullptr) {
+    WarnActorRefused(kOperation, "no template");
     return nullptr;
   }
   LiveActorSpawnHost host(kOperation);
   return ActorPointer<VS::Battle::Actor>(
-      SpawnRoomEnemy(host, actor_id, DecodeRoomSpawn(*spawn),
-                     DecodeCharacterTemplate(*init), flags),
+      SpawnRoomEnemy(host, actor_id, spawn, DecodeCharacterTemplate(*init),
+                     flags),
       kOperation);
 }
 

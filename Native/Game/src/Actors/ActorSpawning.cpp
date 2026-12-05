@@ -50,15 +50,7 @@ constexpr int kBoneTagLimbKind = 2;
 constexpr int kBoneTagNameKind = 0;
 constexpr int kSpeedScaleNumerator = 9;
 constexpr int kSpeedScaleDenominator = 10;
-constexpr int kAiGroupBits = 4;
-constexpr int kAiGroupReservedBits = 5;
-constexpr int kAiLinkedGroupBits = 5;
-constexpr unsigned kAiGroupReservedShift = kAiGroupBits;
-constexpr unsigned kAiLinkedGroupShift = kAiGroupBits + kAiGroupReservedBits;
-constexpr std::size_t kSpawnSettingsWordBytes = 4;
 constexpr std::uint8_t kFirstBladeIndex = 1;
-
-constexpr std::uint32_t BitMask(int bits) { return (1U << bits) - 1U; }
 
 [[nodiscard]] std::optional<std::size_t> CheckedSlot(ActorSpawnHost& host,
                                                      std::int64_t actor_id) {
@@ -539,25 +531,26 @@ const char* SpawnRefusalText(SpawnRefusal refusal) {
   return "unknown refusal";
 }
 
-SpawnSettings DecodeSpawnSettings(
-    std::span<const std::uint8_t, kSpawnSettingsBytes> bytes) {
-  std::uint32_t group_word = 0;
-  std::uint32_t extra_word = 0;
-  for (std::size_t i = 0; i < kSpawnSettingsWordBytes; ++i) {
-    group_word |= static_cast<std::uint32_t>(bytes[i]) << (kByteBits * i);
-    extra_word |= static_cast<std::uint32_t>(bytes[kSpawnSettingsWordBytes + i])
-                  << (kByteBits * i);
-  }
+RoomSpawn RoomSpawnOf(std::uint8_t index,
+                      const Content::RoomEnemyPlacement& enemy) {
+  const auto drop = [](const std::optional<Content::RoomItemDrop>& item) {
+    if (!item) return ItemDrop{};
+    return ItemDrop{.id = static_cast<std::uint16_t>(item->item),
+                    .count = static_cast<std::uint8_t>(item->amount)};
+  };
   return {
-      .ai_group = static_cast<std::uint8_t>(group_word & BitMask(kAiGroupBits)),
-      .group_reserved =
-          static_cast<std::uint8_t>((group_word >> kAiGroupReservedShift) &
-                                    BitMask(kAiGroupReservedBits)),
-      .ai_linked_group = static_cast<std::uint8_t>(
-          (group_word >> kAiLinkedGroupShift) & BitMask(kAiLinkedGroupBits)),
-      .linked_reserved =
-          group_word >> (kAiLinkedGroupShift + kAiLinkedGroupBits),
-      .extra = static_cast<std::int32_t>(extra_word)};
+      .index = index,
+      .placement = {.tile_x = static_cast<std::uint8_t>(enemy.tile_x),
+                    .surface = static_cast<std::uint8_t>(enemy.surface),
+                    .tile_z = static_cast<std::uint8_t>(enemy.tile_z),
+                    .facing = static_cast<std::uint8_t>(enemy.facing_quadrant)},
+      .ai = enemy.ai,
+      .drop = drop(enemy.drop),
+      .second_drop = drop(enemy.second_drop),
+      .random_drop = drop(enemy.random_drop),
+      .facing = static_cast<std::uint8_t>(enemy.disposition),
+      .variant = static_cast<std::uint8_t>(enemy.variant),
+      .combat_pose = static_cast<std::uint8_t>(enemy.combat_pose)};
 }
 
 std::optional<ZudLayout> ParseZudHeader(std::span<const std::byte> file) {
@@ -1061,7 +1054,7 @@ void DiscardRoomEnemy(ActorSpawnHost& host, SpawnedActor actor,
                                 .drop = spawn.drop,
                                 .second_drop = spawn.second_drop,
                                 .random_drop = spawn.random_drop,
-                                .settings = DecodeSpawnSettings(spawn.settings),
+                                .ai = spawn.ai,
                                 .ai_settings = character.ai_settings});
 
   int ai_state = 0;

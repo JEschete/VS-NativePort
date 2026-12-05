@@ -11,6 +11,7 @@
 #include <span>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 #include "Actors/ActorCommandsLiveState.hpp"
 #include "Actors/ActorMotionLive.hpp"
@@ -123,8 +124,6 @@ namespace {
 constexpr std::size_t kOrderingEntryBytes = 4;
 }  // namespace
 
-static_assert(sizeof(VS::Field::MpdEnemySpawn) ==
-              VS::Field::kRoomPlacementBytes);
 static_assert(sizeof(VS::Actors::CharacterInit) ==
               VS::Field::kZoneEnemyTemplateBytes);
 static_assert(sizeof(VS::Content::DiscFile) == VS::Field::kRoomFileEntryBytes);
@@ -209,6 +208,8 @@ void RefuseCall(std::string_view entry, std::string_view reason) {
       return "room without an environment section";
     case RoomLoadRefusal::kRoomEventLoad:
       return "room event import failed";
+    case RoomLoadRefusal::kPlacementIndex:
+      return "placement index past the actors' spawn indexes";
   }
   return "unknown refusal";
 }
@@ -391,11 +392,6 @@ void FreeLowEnd(auto*& block) {
     Core::Memory::FreeLiveFromLowEnd(block);
   }
   block = nullptr;
-}
-
-void ClearPlacements() {
-  zoneContext.room_enemies = nullptr;
-  zoneContext.room_enemy_count = 0;
 }
 
 // --- The host services, as linear mixins over each host interface
@@ -595,12 +591,23 @@ class LiveSpawning : public Host {
     return VS::Battle::characterState->stats->current_hp;
   }
 
-  [[nodiscard]] std::span<const std::byte> PlacementRecords() const override {
-    if (zoneContext.room_enemies == nullptr) {
+  [[nodiscard]] std::span<const Content::RoomPlacement> Placements()
+      const override {
+    const RoomInstance* const instance = CurrentRoomInstance();
+    if (instance == nullptr) {
       return {};
     }
-    return std::as_bytes(std::span<const VS::Field::MpdEnemySpawn>(
-        zoneContext.room_enemies, zoneContext.room_enemy_count));
+    return instance->room.gameplay.placements;
+  }
+
+  [[nodiscard]] std::uint8_t PlacementHidden(
+      std::size_t placement_index) const override {
+    const RoomInstance* const instance = CurrentRoomInstance();
+    if (instance == nullptr ||
+        placement_index >= instance->placement_hidden.size()) {
+      return 0;
+    }
+    return instance->placement_hidden[placement_index];
   }
 
   [[nodiscard]] bool ActorSlotOccupied(int slot) const override {
@@ -624,9 +631,11 @@ class LiveSpawning : public Host {
   }
 
   // The template is copied: the spawn decodes it and keeps no pointer.
-  void SpawnEnemy(int slot, std::size_t placement_index, int enemy_id,
+  void SpawnEnemy(int slot, std::size_t placement_index,
+                  const Content::RoomEnemyPlacement& enemy,
                   int flags) override {
-    if (placement_index >= zoneContext.room_enemy_count || enemy_id < 0 ||
+    const auto enemy_id = static_cast<int>(enemy.enemy);
+    if (placement_index >= kRoomPlacementIndexEnd || enemy_id < 0 ||
         enemy_id >= ZoneEnemyCount()) {
       this->Refuse(RoomLoadRefusal::kEnemyTemplate, enemy_id);
       return;
@@ -634,7 +643,9 @@ class LiveSpawning : public Host {
     VS::Actors::CharacterInit init{};
     std::memcpy(&init, &zoneContext.zone_enemies[enemy_id], sizeof init);
     static_cast<void>(Actors::SpawnLiveRoomEnemy(
-        slot, &zoneContext.room_enemies[placement_index], &init, flags));
+        slot,
+        Actors::RoomSpawnOf(static_cast<std::uint8_t>(placement_index), enemy),
+        &init, flags));
   }
 
   void SpawnUntemplatedEnemy(int slot, const Actors::SpawnPlacement& placement,
@@ -701,36 +712,23 @@ class LiveEntrance : public Host {
 template <typename Host>
 class LivePlacements : public Host {
  public:
-  [[nodiscard]] std::span<const std::byte> EncounterPlacements(
-      std::span<const std::byte> room) override {
-    // The hook replaces the pointer and size; it does not write the records.
-    void* data = const_cast<std::byte*>(room.data());
-    auto bytes = static_cast<unsigned int>(room.size());
-    VS::Boot::EncounterRoomPlacements(&data, &bytes);
-    if (data == nullptr) {
-      return {};
-    }
-    return {static_cast<const std::byte*>(data), bytes};
+  [[nodiscard]] std::optional<std::vector<Content::RoomPlacement>>
+  EncounterPlacements() override {
+    return VS::Boot::EncounterRoomPlacements();
   }
 
   // decomp: BATTLE.PRG loadMpdEnemySection
   // (src/BATTLE/BATTLE.PRG/146C.c:15108-15118; was _loadMpdEnemySection)
-  void StorePlacements(std::span<const std::byte> records) override {
-    if (records.empty()) {
-      ClearPlacements();
+  // Native (#198): the placements are the room instance's records; the
+  // original copied the room file's section into a low-end block.
+  void ReplacePlacements(
+      std::vector<Content::RoomPlacement> placements) override {
+    RoomInstance* const instance = CurrentRoomInstance();
+    if (instance == nullptr) {
       return;
     }
-    auto* block = static_cast<std::byte*>(
-        Core::Memory::AllocateLiveFromLowEnd(records.size()));
-    if (block == nullptr) {
-      ClearPlacements();
-      return;
-    }
-    std::ranges::copy(records, block);
-    zoneContext.room_enemies =
-        reinterpret_cast<VS::Field::MpdEnemySpawn*>(block);
-    zoneContext.room_enemy_count =
-        static_cast<std::uint32_t>(records.size() / kRoomPlacementBytes);
+    instance->placement_hidden.assign(placements.size(), 0);
+    instance->room.gameplay.placements = std::move(placements);
   }
 };
 
@@ -963,9 +961,10 @@ class LiveRoomLoadHost final
 
   void SetPlacementHidden(std::size_t placement_index,
                           std::uint8_t hidden) override {
-    if (zoneContext.room_enemies != nullptr &&
-        placement_index < zoneContext.room_enemy_count) {
-      zoneContext.room_enemies[placement_index].is_hidden = hidden;
+    RoomInstance* const instance = CurrentRoomInstance();
+    if (instance != nullptr &&
+        placement_index < instance->placement_hidden.size()) {
+      instance->placement_hidden[placement_index] = hidden;
     }
   }
 
@@ -1205,11 +1204,6 @@ class LiveRoomUnloadHost final
   void FreeRoomEventSections() override { Event::FreeLiveRoomScripts(); }
 
   void MarkCurrentRoomVisited() override { LiveMarkCurrentRoomVisited(); }
-
-  void FreePlacements() override {
-    FreeLowEnd(zoneContext.room_enemies);
-    zoneContext.room_enemy_count = 0;
-  }
 
   void FreeScriptedActorAi() override {
     if (VS::Battle::actors[1] != nullptr) {

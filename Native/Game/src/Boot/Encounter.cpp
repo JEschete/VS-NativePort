@@ -105,7 +105,7 @@ using VS::Battle::kWarlockSpellMeteor;
 namespace VS::Game {
 namespace {
 EncounterSetup configuration;
-std::array<VS::Field::MpdEnemySpawn, EncounterLimits::kEnemies> placements{};
+std::vector<VS::Content::RoomPlacement> placements;
 std::atomic<bool> stopRequested{false};
 bool configured = false;
 bool active = false;
@@ -694,7 +694,8 @@ std::expected<void, std::string> ConfigureEncounter(const EncounterSetup& setup,
     const auto weapon = ReadEncounterWeapon(setup.weapon);
     if (!weapon) return std::unexpected(weapon.error());
   }
-  std::array<VS::Field::MpdEnemySpawn, placements.size()> staged_placements{};
+  std::vector<VS::Content::RoomPlacement> staged_placements;
+  staged_placements.reserve(setup.enemies.size());
   for (std::size_t index = 0; index < setup.enemies.size(); ++index) {
     const auto& spawn = setup.enemies[index];
     const auto definition =
@@ -703,16 +704,16 @@ std::expected<void, std::string> ConfigureEncounter(const EncounterSetup& setup,
     if (!source) return std::unexpected(source.error());
     const auto placement = PrepareEncounterSpawn(*source, spawn, index);
     if (!placement) return std::unexpected(placement.error());
-    staged_placements[index] = *placement;
+    staged_placements.emplace_back(*placement);
     VS::Core::LogDebug(
         "encounter.spawn",
         "instance={} definition={} source={} row={} "
         "source_retains_after_defeat={} isolated_retains_after_defeat={}",
         index, spawn.enemy, definition->spawn_asset, definition->spawn_index,
-        source->retain_after_defeat != 0, placement->retain_after_defeat != 0);
+        source->retain_after_defeat, placement->retain_after_defeat);
   }
   configuration = setup;
-  placements = staged_placements;
+  placements = std::move(staged_placements);
   stopRequested = false;
   entered = false;
   roomPrepared = false;
@@ -1134,8 +1135,9 @@ EncounterDoorRequest RequestEncounterDoorTransition(int index) {
 }
 }  // namespace VS::Game
 
-void VS::Boot::EncounterRoomPlacements(void** data, unsigned int* size) {
-  if (!VS::Game::active) return;
+std::optional<std::vector<VS::Content::RoomPlacement>>
+VS::Boot::EncounterRoomPlacements() {
+  if (!VS::Game::active) return std::nullopt;
   VS::Game::roomPrepared = false;
   if (!VS::Game::UsesConfiguredEncounterPlacements(
           VS::Game::configuration, VS::Field::zoneContext.zone_id,
@@ -1143,13 +1145,11 @@ void VS::Boot::EncounterRoomPlacements(void** data, unsigned int* size) {
     VS::Core::LogDebug(
         "encounter.spawn", "using original placements zone={} room={}",
         VS::Field::zoneContext.zone_id, VS::Field::zoneContext.room_id);
-    return;
+    return std::nullopt;
   }
-  *data = VS::Game::placements.data();
-  *size = static_cast<unsigned int>(VS::Game::configuration.enemies.size() *
-                                    sizeof(VS::Field::MpdEnemySpawn));
   VS::Core::LogDebug("encounter.spawn", "installing {} room placements",
-                     VS::Game::configuration.enemies.size());
+                     VS::Game::placements.size());
+  return VS::Game::placements;
 }
 
 int VS::Boot::EncounterUsesRoomEvents() {

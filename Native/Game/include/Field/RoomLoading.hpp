@@ -60,9 +60,6 @@ static_assert(sizeof(ZoneEnemyTemplate) == kZoneEnemyTemplateBytes);
 // The room file header: the room, cleared, script, door, enemy and loot
 // sections, each as offset and size.
 inline constexpr std::size_t kRoomFileHeaderBytes = 0x30;
-// A room placement record (VS::Field::MpdEnemySpawn or
-// VS::Field::MpdObjectSpawn).
-inline constexpr std::size_t kRoomPlacementBytes = 0x28;
 // The room sections: a header of 24 byte lengths, then the sections.
 inline constexpr std::size_t kRoomSectionCount = 24;
 inline constexpr std::size_t kRoomSectionHeaderBytes = kRoomSectionCount * 4;
@@ -107,6 +104,7 @@ enum class RoomLoadRefusal : std::uint8_t {
   kActorSlot,
   kNoEnvironment,
   kRoomEventLoad,
+  kPlacementIndex,
 };
 
 // Reports for every host: the original's diagnostics and the refusals.
@@ -321,63 +319,9 @@ void ReleaseZoneData(ZoneReleaseHost& host);
 
 // --- Room placements
 
-// An enemy placement (VS::Field::MpdEnemySpawn).
-struct EnemyPlacement {
-  std::uint8_t enemy_id = 0;
-  // 0 takes the first free enemy slot.
-  std::uint8_t slot = 0;
-  std::uint8_t flag_test = 0;
-  std::uint8_t stat_test = 0;
-  std::uint16_t flag_value = 0;
-  std::uint16_t stat_value = 0;
-  // The record's tile bytes; its facing is still the quadrant (0..3), which
-  // spawning scales by kFacingQuadrantUnits.
-  Actors::SpawnPlacement placement{};
-  std::uint8_t facing = 0;
-  bool retain_after_defeat = false;
-  std::uint8_t scene_test = 0;
-
-  friend bool operator==(const EnemyPlacement&,
-                         const EnemyPlacement&) = default;
-};
-
-// An object placement (VS::Field::MpdObjectSpawn).
-struct ObjectPlacement {
-  std::uint16_t flag = 0;
-  std::uint8_t flag_min = 0;
-  std::uint8_t flag_max = 0;
-  // kAnyObjectSlot takes the first free slot.
-  std::uint8_t slot = 0;
-  std::uint8_t tile_x = 0;
-  std::uint8_t tile_z = 0;
-  std::uint8_t surface = 0;
-  // The facing quadrant (0..3), scaled by kFacingQuadrantUnits on spawning.
-  std::uint8_t facing = 0;
-  std::uint16_t model = 0;
-
-  friend bool operator==(const ObjectPlacement&,
-                         const ObjectPlacement&) = default;
-};
-
-struct RoomPlacement {
-  // 0 places an enemy; any other kind an object.
-  std::uint8_t kind = 0;
-  std::uint8_t hidden = 0;
-  EnemyPlacement enemy{};
-  ObjectPlacement object{};
-
-  [[nodiscard]] bool IsEnemy() const { return kind == 0; }
-  // The slot the placement names (the enemy or object slot).
-  [[nodiscard]] std::uint8_t NamedSlot() const {
-    return IsEnemy() ? enemy.slot : object.slot;
-  }
-
-  friend bool operator==(const RoomPlacement&, const RoomPlacement&) = default;
-};
-
-// The placement records; a partial last record is dropped.
-[[nodiscard]] std::vector<RoomPlacement> DecodeRoomPlacements(
-    std::span<const std::byte> records);
+// The placement indexes a room enemy can keep: its actor's spawn index byte
+// reserves Actors::kNoRoomSpawn (0x80) for an actor without one.
+inline constexpr std::size_t kRoomPlacementIndexEnd = 0x80;
 
 // The flags and Ashley's hit points the placement tests read.
 class PlacementTestHost {
@@ -393,27 +337,32 @@ class PlacementTestHost {
   [[nodiscard]] virtual int AshleyCurrentHp() const = 0;
 };
 
-// Whether an enemy placement shows: not hidden and its scene, flag and stat
-// tests passing (146C.c:14936-15016).
-[[nodiscard]] bool EnemyPlacementVisible(const RoomPlacement& placement,
-                                         const PlacementTestHost& host);
-// The spawn flags of an enemy placement: its facing rule, with 0x80 when it
-// has its retain-after-defeat byte set (146C.c:15020-15036). A facing past 3,
-// which the original left unset, faces as 0 does.
-[[nodiscard]] int EnemySpawnFlags(const EnemyPlacement& enemy);
+// Whether an enemy placement shows: not `hidden` and its scene, flag and stat
+// tests passing (146C.c:14936-15016). An HP test compares the whole value.
+[[nodiscard]] bool EnemyPlacementVisible(
+    const Content::RoomEnemyPlacement& enemy, std::uint8_t hidden,
+    const PlacementTestHost& host);
+// The spawn flags of an enemy placement: its disposition's, with 0x80 when it
+// is retained after defeat (146C.c:15020-15036).
+[[nodiscard]] int EnemySpawnFlags(const Content::RoomEnemyPlacement& enemy);
 // Whether an object placement shows: its script flag within its range.
-[[nodiscard]] bool ObjectPlacementVisible(const ObjectPlacement& object,
-                                          const PlacementTestHost& host);
+[[nodiscard]] bool ObjectPlacementVisible(
+    const Content::RoomObjectPlacement& object, const PlacementTestHost& host);
 
 class RoomActorSpawnHost : public virtual RoomLoadReporter,
                            public PlacementTestHost {
  public:
-  [[nodiscard]] virtual std::span<const std::byte> PlacementRecords() const = 0;
+  // The current room's placements and each one's hidden flag (0 past them).
+  [[nodiscard]] virtual std::span<const Content::RoomPlacement> Placements()
+      const = 0;
+  [[nodiscard]] virtual std::uint8_t PlacementHidden(
+      std::size_t placement_index) const = 0;
   [[nodiscard]] virtual bool ActorSlotOccupied(int slot) const = 0;
   [[nodiscard]] virtual int ZoneEnemyCount() const = 0;
   [[nodiscard]] virtual bool TemplateUsesSecondaryBody(int enemy_id) const = 0;
-  // Spawns placement `placement_index` from template `enemy_id`.
-  virtual void SpawnEnemy(int slot, std::size_t placement_index, int enemy_id,
+  // Spawns placement `placement_index` from its zone template.
+  virtual void SpawnEnemy(int slot, std::size_t placement_index,
+                          const Content::RoomEnemyPlacement& enemy,
                           int flags) = 0;
   // Spawns a plain actor (kUntemplatedEnemyId) without equipment.
   virtual void SpawnUntemplatedEnemy(int slot,
@@ -430,10 +379,11 @@ class RoomActorSpawnHost : public virtual RoomLoadReporter,
 // decomp: BATTLE.PRG func_80089114 (src/BATTLE/BATTLE.PRG/146C.c:14901)
 // Spawns each shown placement, then records the placements' hidden flags
 // (at most kRememberedHiddenFlags) and frees the cached ZUD. An enemy
-// template outside the zone and an explicit slot outside the actor slots
-// are refused and skipped; an untemplated enemy past the zone's templates
-// has no second body. The original read past its tables for these and
-// recorded 32 hidden flags whatever the placement count.
+// template outside the zone, a templated enemy whose placement index its
+// actor cannot keep (from kRoomPlacementIndexEnd) and an explicit slot
+// outside the actor slots are refused and skipped; an untemplated enemy past
+// the zone's templates has no second body. The original read past its tables
+// for these and recorded 32 hidden flags whatever the placement count.
 void SpawnRoomActors(RoomActorSpawnHost& host);
 
 // --- Ashley's entrance
@@ -497,7 +447,7 @@ struct HiddenFlag {
 };
 [[nodiscard]] std::vector<HiddenFlag> RestoreRoomEnemyCache(
     Actors::RoomEnemyMemory& memory, const CurrentRoom& room,
-    std::span<const RoomPlacement> placements);
+    std::span<const std::uint8_t> hidden);
 
 class RoomPlacementHost {
  public:
@@ -508,18 +458,18 @@ class RoomPlacementHost {
   RoomPlacementHost& operator=(RoomPlacementHost&&) = delete;
   virtual ~RoomPlacementHost() = default;
 
-  // An encounter's placements in place of the room's, or `room` unchanged.
-  [[nodiscard]] virtual std::span<const std::byte> EncounterPlacements(
-      std::span<const std::byte> room) = 0;
-  // Copies the records into the zone (a new low-end block); empty records
-  // clear them.
-  virtual void StorePlacements(std::span<const std::byte> records) = 0;
+  // The staged encounter's placements in place of the room's; nothing keeps
+  // the room's.
+  [[nodiscard]] virtual std::optional<std::vector<Content::RoomPlacement>>
+  EncounterPlacements() = 0;
+  // Replaces the current room's placements, with none hidden.
+  virtual void ReplacePlacements(
+      std::vector<Content::RoomPlacement> placements) = 0;
 };
 
 // decomp: BATTLE.PRG loadMpdEnemySection (src/BATTLE/BATTLE.PRG/146C.c:15108;
 // was _loadMpdEnemySection)
-void LoadRoomEnemyPlacements(RoomPlacementHost& host,
-                             std::span<const std::byte> section);
+void LoadRoomEnemyPlacements(RoomPlacementHost& host);
 
 // --- The room sections
 
@@ -819,9 +769,6 @@ class RoomUnloadHost : public RoomSectionHost, public RoomActorRemovalHost {
   virtual void UpdateWhileLoading() = 0;
   virtual void FreeRoomEventSections() = 0;
   virtual void MarkCurrentRoomVisited() = 0;
-  // Frees the room's placements and clears them (the original freed
-  // D_800F18E4, the placement view, and left it set).
-  virtual void FreePlacements() = 0;
   // Frees the scripted actor's (slot 1) AI state (the original's
   // D_800F192C view of the actor table).
   virtual void FreeScriptedActorAi() = 0;

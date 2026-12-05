@@ -185,8 +185,9 @@ struct EncounterSetup {
 inline constexpr int kAttractDemoCutscene1 = 3;
 inline constexpr int kAttractDemoCutscene2 = 4;
 
-// Reads the same extracted ZND/MPD definitions consumed by the room loader.
-// Does not initialize gameplay or modify content files.
+// Reads each extracted zone's ZND and its rooms' converted records, as the
+// room loader does; Release builds read zones on worker threads. The zones are
+// in id order. Does not initialize gameplay or modify content files.
 std::expected<std::vector<EncounterZone>, std::string> ReadEncounterCatalog(
     bool strict = false);
 std::vector<std::string> ValidateEncounter(const EncounterSetup& setup,

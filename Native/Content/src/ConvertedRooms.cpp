@@ -70,6 +70,53 @@ const ZoneRecord* ZoneHolding(std::span<const ZoneRecord> zones,
   return zone == zones.end() ? nullptr : &*zone;
 }
 
+std::span<const ItemDefinition> ItemsOf(const DataStore& store) {
+  const ItemCatalog* const items = store.Items();
+  return items != nullptr ? items->Definitions()
+                          : std::span<const ItemDefinition>{};
+}
+
+Result<std::vector<RoomBackgroundId>> BackgroundsOf(const DataStore& store,
+                                                    std::string_view room_id) {
+  const ConversionManifest* const manifest = store.Conversions();
+  if (manifest == nullptr) {
+    return std::unexpected(
+        std::format("{}: no conversion manifest{}", room_id, kRerunRooms));
+  }
+  return RoomBackgroundIdsOf(store.Entries(), *manifest);
+}
+
+// Room `room_id`'s room.json, checked against its conversion, and the reader
+// of the files beside it.
+struct RoomJsonFile {
+  JsonDocument json;
+  ImageFileReader read;
+  std::string where;
+};
+
+Result<RoomJsonFile> ReadRoomJson(const DataStore& store,
+                                  std::string_view room_id) {
+  auto location = RoomLocationOf(room_id);
+  if (!location) return std::unexpected(location.error());
+  if (auto source = RoomSource(store, *location, room_id); !source) {
+    return std::unexpected(source.error());
+  }
+  RoomJsonFile file{
+      .json = {},
+      .read = DirectoryFileReader(store.Root() /
+                                  Platform::Utf8Path(location->directory)),
+      .where = std::format("{}/{}", location->directory, kRoomFile)};
+  const ImageFileBytes text = file.read(std::string(kRoomFile));
+  if (!text) {
+    return std::unexpected(
+        std::format("cannot read {}{}", file.where, kRerunRooms));
+  }
+  auto json = ParseJsonText(*text, file.where);
+  if (!json) return std::unexpected(json.error());
+  file.json = *std::move(json);
+  return file;
+}
+
 }  // namespace
 
 Result<std::vector<RoomZoneTexture>> LoadZoneRoomTextures(
@@ -87,26 +134,14 @@ Result<std::vector<RoomZoneTexture>> LoadZoneRoomTextures(
 
 Result<SharedRoom> LoadConvertedRoom(const DataStore& store,
                                      std::string_view room_id) {
-  auto location = RoomLocationOf(room_id);
-  if (!location) return std::unexpected(location.error());
-  if (auto source = RoomSource(store, *location, room_id); !source) {
-    return std::unexpected(source.error());
-  }
-  const ConversionManifest* const manifest = store.Conversions();
-  if (manifest == nullptr) {
-    return std::unexpected(
-        std::format("{}: no conversion manifest{}", room_id, kRerunRooms));
-  }
+  auto file = ReadRoomJson(store, room_id);
+  if (!file) return std::unexpected(file.error());
   auto zones = LoadConvertedZoneTables(store);
   if (!zones) return std::unexpected(zones.error());
-  auto backgrounds = RoomBackgroundIdsOf(store.Entries(), *manifest);
+  auto backgrounds = BackgroundsOf(store, room_id);
   if (!backgrounds) return std::unexpected(backgrounds.error());
-  const ItemCatalog* const items = store.Items();
   auto references = RoomReferencesOf(
-      {.zones = **zones,
-       .items = items != nullptr ? items->Definitions()
-                                 : std::span<const ItemDefinition>{},
-       .backgrounds = *backgrounds},
+      {.zones = **zones, .items = ItemsOf(store), .backgrounds = *backgrounds},
       room_id);
   if (!references) {
     return std::unexpected(std::format("{}: {}", room_id, references.error()));
@@ -121,24 +156,53 @@ Result<SharedRoom> LoadConvertedRoom(const DataStore& store,
     }
     textures = *std::move(loaded);
   }
-  const ImageFileReader read = DirectoryFileReader(
-      store.Root() / Platform::Utf8Path(location->directory));
-  const std::string where =
-      std::format("{}/{}", location->directory, kRoomFile);
-  const ImageFileBytes text = read(std::string(kRoomFile));
-  if (!text) {
-    return std::unexpected(std::format("cannot read {}{}", where, kRerunRooms));
-  }
-  auto json = ParseJsonText(*text, where);
-  if (!json) return std::unexpected(json.error());
-  auto document = RoomOf(*json, *references, read, textures, where);
+  auto document =
+      RoomOf(file->json, *references, file->read, textures, file->where);
   if (!document) return std::unexpected(document.error());
   if (document->id != room_id) {
     return std::unexpected(
-        std::format("{} names {}, not {}", where, document->id, room_id));
+        std::format("{} names {}, not {}", file->where, document->id, room_id));
   }
   room.room = std::move(document->room);
   return std::make_shared<const ConvertedRoom>(std::move(room));
+}
+
+Result<RoomRecordsReader> RoomRecordsReader::Open(const DataStore& store) {
+  auto zones = LoadConvertedZoneTables(store);
+  if (!zones) return std::unexpected(zones.error());
+  auto backgrounds = BackgroundsOf(store, "room records");
+  if (!backgrounds) return std::unexpected(backgrounds.error());
+  return RoomRecordsReader(store, *std::move(zones), *std::move(backgrounds));
+}
+
+Result<ConvertedRoomRecords> RoomRecordsReader::Load(std::string_view room_id) {
+  auto file = ReadRoomJson(*store_, room_id);
+  if (!file) return std::unexpected(file.error());
+  const ZoneRecord* const zone = ZoneHolding(*zones_, room_id);
+  const std::string zone_id = zone != nullptr ? zone->id : std::string();
+  auto cached = references_.find(zone_id);
+  if (cached == references_.end()) {
+    auto references = RoomReferencesOf({.zones = *zones_,
+                                        .items = ItemsOf(*store_),
+                                        .backgrounds = backgrounds_},
+                                       room_id);
+    if (!references) {
+      return std::unexpected(
+          std::format("{}: {}", room_id, references.error()));
+    }
+    cached = references_.emplace(zone_id, *std::move(references)).first;
+  }
+  auto document =
+      RoomRecordsOf(file->json, cached->second, file->read, file->where);
+  if (!document) return std::unexpected(document.error());
+  if (document->id != room_id) {
+    return std::unexpected(
+        std::format("{} names {}, not {}", file->where, document->id, room_id));
+  }
+  return ConvertedRoomRecords{.id = std::string(room_id),
+                              .zone = zone_id,
+                              .navigation = std::move(document->navigation),
+                              .gameplay = std::move(document->gameplay)};
 }
 
 std::optional<std::string> LiveConvertedRoomId(DiscFileExtent file) {

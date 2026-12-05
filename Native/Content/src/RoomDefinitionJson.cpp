@@ -1,5 +1,7 @@
+#include <cstddef>
 #include <expected>
 #include <format>
+#include <limits>
 #include <span>
 #include <string>
 #include <string_view>
@@ -46,6 +48,35 @@ std::expected<FamilyMembers, std::string> FamiliesOf(
   return families;
 }
 
+struct RoomMembers {
+  std::string id;
+  FamilyMembers families;
+};
+
+// room.json's members, schema and id, and its families' objects.
+std::expected<RoomMembers, std::string> RoomMembersOf(
+    const JsonMembers& members, std::string_view where) {
+  if (auto only = members.Only({"schema", "schema_version", "id", "geometry",
+                                "navigation", "effects", "gameplay"});
+      !only) {
+    return std::unexpected(only.error());
+  }
+  if (auto schema =
+          CheckJsonSchema(members, where, kRoomSchema, kRoomSchemaVersion);
+      !schema) {
+    return std::unexpected(schema.error());
+  }
+  auto id = members.String("id");
+  if (!id) return std::unexpected(id.error());
+  if (!IsContentId(*id)) {
+    return std::unexpected(
+        std::format("{}: '{}' is not a content id", members.Where("id"), *id));
+  }
+  auto families = FamiliesOf(members);
+  if (!families) return std::unexpected(families.error());
+  return RoomMembers{.id = *std::move(id), .families = *families};
+}
+
 }  // namespace
 
 std::expected<JsonDocument, std::string> RoomJson(
@@ -81,41 +112,26 @@ std::expected<RoomDocument, std::string> RoomOf(
     const ImageFileReader& read, std::span<const RoomZoneTexture> textures,
     std::string_view where) {
   const JsonMembers members(json, std::string(where));
-  if (auto only = members.Only({"schema", "schema_version", "id", "geometry",
-                                "navigation", "effects", "gameplay"});
-      !only) {
-    return std::unexpected(only.error());
-  }
-  if (auto schema =
-          CheckJsonSchema(members, where, kRoomSchema, kRoomSchemaVersion);
-      !schema) {
-    return std::unexpected(schema.error());
-  }
-  auto id = members.String("id");
-  if (!id) return std::unexpected(id.error());
-  if (!IsContentId(*id)) {
-    return std::unexpected(
-        std::format("{}: '{}' is not a content id", members.Where("id"), *id));
-  }
-  auto families = FamiliesOf(members);
-  if (!families) return std::unexpected(families.error());
+  auto header = RoomMembersOf(members, where);
+  if (!header) return std::unexpected(header.error());
+  const FamilyMembers& families = header->families;
 
-  auto geometry = RoomGeometryOf(*families->geometry, references,
+  auto geometry = RoomGeometryOf(*families.geometry, references,
                                  members.Where("geometry"), read, textures);
   if (!geometry) return std::unexpected(geometry.error());
   auto navigation =
-      RoomNavigationOf(*families->navigation, references, read,
+      RoomNavigationOf(*families.navigation, references, read,
                        geometry->groups.size(), members.Where("navigation"));
   if (!navigation) return std::unexpected(navigation.error());
   auto effects =
-      RoomEffectsOf(*families->effects, references, members.Where("effects"));
+      RoomEffectsOf(*families.effects, references, members.Where("effects"));
   if (!effects) return std::unexpected(effects.error());
-  auto gameplay = RoomGameplayOf(*families->gameplay, references,
-                                 members.Where("gameplay"));
+  auto gameplay =
+      RoomGameplayOf(*families.gameplay, references, members.Where("gameplay"));
   if (!gameplay) return std::unexpected(gameplay.error());
 
   RoomDocument document{
-      .id = *std::move(id),
+      .id = std::move(header->id),
       .room = {.geometry = *std::move(geometry),
                .navigation = *std::move(navigation),
                .effects = *std::move(effects),
@@ -125,6 +141,28 @@ std::expected<RoomDocument, std::string> RoomOf(
     return std::unexpected(std::format("{}: {}", where, valid.error()));
   }
   return document;
+}
+
+std::expected<RoomRecordsDocument, std::string> RoomRecordsOf(
+    const JsonDocument& json, const RoomReferences& references,
+    const ImageFileReader& read, std::string_view where) {
+  const JsonMembers members(json, std::string(where));
+  auto header = RoomMembersOf(members, where);
+  if (!header) return std::unexpected(header.error());
+  const FamilyMembers& families = header->families;
+  // No geometry is read, so no group index is out of range here.
+  constexpr std::size_t kUncheckedGroups =
+      std::numeric_limits<std::size_t>::max();
+  auto navigation =
+      RoomNavigationOf(*families.navigation, references, read, kUncheckedGroups,
+                       members.Where("navigation"));
+  if (!navigation) return std::unexpected(navigation.error());
+  auto gameplay =
+      RoomGameplayOf(*families.gameplay, references, members.Where("gameplay"));
+  if (!gameplay) return std::unexpected(gameplay.error());
+  return RoomRecordsDocument{.id = std::move(header->id),
+                             .navigation = *std::move(navigation),
+                             .gameplay = *std::move(gameplay)};
 }
 
 std::expected<std::vector<ImageFile>, std::string> RoomFiles(

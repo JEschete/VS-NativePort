@@ -14,7 +14,7 @@
 #include "Content/RoomGameplayFormat.hpp"
 
 // Enemy and object placements (Field/Mpd.hpp MpdEnemySpawn and
-// MpdObjectSpawn; Field/RoomLoading.cpp DecodeRoomPlacements).
+// MpdObjectSpawn; the runtime reads the records in Field/RoomLoading.cpp).
 namespace VS::Content::room_gameplay {
 namespace {
 

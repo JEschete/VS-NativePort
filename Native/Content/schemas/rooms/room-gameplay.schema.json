@@ -16,7 +16,7 @@
     "triggers": {"type": "array", "items": {"$ref": "#/$defs/trigger"}, "description": "Cleared-room event triggers (Event/RoomTriggers.cpp)."},
     "entry_script": {"$ref": "#/$defs/script_or_null", "description": "The room entry event script."},
     "door_scripts": {"type": "array", "items": {"$ref": "#/$defs/script_or_null"}, "description": "Door event scripts by selector; null for an empty selector (the legacy encoder treats entry 0 as empty)."},
-    "placements": {"type": "array", "items": {"oneOf": [{"$ref": "#/$defs/enemy"}, {"$ref": "#/$defs/object"}]}, "description": "Enemy and object placements (Field::DecodeRoomPlacements)."},
+    "placements": {"type": "array", "items": {"oneOf": [{"$ref": "#/$defs/enemy"}, {"$ref": "#/$defs/object"}]}, "description": "Enemy and object placements, spawned in list order (Field/RoomLoading.cpp SpawnRoomActors)."},
     "loot": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/loot"}], "description": "Room battle loot (Items::BattleLoot); null when the room has none."}
   },
   "$defs": {

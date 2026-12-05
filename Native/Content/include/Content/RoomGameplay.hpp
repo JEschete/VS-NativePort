@@ -369,10 +369,10 @@ struct RoomEnemyPlacement {
   std::uint32_t tile_z = 0;
   std::uint32_t surface = 0;
   std::uint32_t facing_quadrant = 0;
-  RoomEnemyAi ai;
-  std::optional<RoomItemDrop> drop;
-  std::optional<RoomItemDrop> second_drop;
-  std::optional<RoomItemDrop> random_drop;
+  RoomEnemyAi ai{};
+  std::optional<RoomItemDrop> drop{};
+  std::optional<RoomItemDrop> second_drop{};
+  std::optional<RoomItemDrop> random_drop{};
   RoomDisposition disposition = RoomDisposition::kHostile;
   // Sets spawn flag 0x80.
   bool retain_after_defeat = false;
@@ -390,7 +390,7 @@ struct RoomObjectPlacement {
   std::uint32_t flag_min = 0;
   std::uint32_t flag_max = 0;
   // Nothing takes the first free slot (kAnyObjectSlot).
-  std::optional<std::uint32_t> slot;
+  std::optional<std::uint32_t> slot{};
   std::uint32_t tile_x = 0;
   std::uint32_t tile_z = 0;
   std::uint32_t surface = 0;

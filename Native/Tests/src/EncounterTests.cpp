@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <cstring>
 #include <span>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -148,17 +149,7 @@ TEST_CASE("Configured enemy placements belong only to their source room",
 
 TEST_CASE("Inactive encounter hooks preserve original room placements",
           "[combat][encounter][placements]") {
-  std::array<VS::Field::MpdEnemySpawn, 2> original{};
-  void* data = original.data();
-  unsigned int size = sizeof(original);
-  VS::Boot::EncounterRoomPlacements(&data, &size);
-  CHECK(data == original.data());
-  CHECK(size == sizeof(original));
-  data = nullptr;
-  size = 0;
-  VS::Boot::EncounterRoomPlacements(&data, &size);
-  CHECK(data == nullptr);
-  CHECK(size == 0);
+  CHECK_FALSE(VS::Boot::EncounterRoomPlacements().has_value());
 }
 
 TEST_CASE("Door queries preserve ordered tile and platform matches on repeat",
@@ -478,65 +469,60 @@ TEST_CASE("Independent encounter definitions retain per-instance positions",
 
 TEST_CASE("Encounter placement preserves source behavior and loot",
           "[combat][encounter]") {
-  VS::Field::MpdEnemySpawn source{};
-  source.enemy_id = 3;
-  source.facing = 2;
-  source.settings[0] = 0x10;
-  source.settings[1] = 0x20;
-  source.settings[2] = 0x3F;
-  source.settings[5] = 0x1D;
-  source.item_id = 10;
-  source.item2_id = 20;
-  source.item3_id = 30;
-  source.item_count = 1;
-  source.item2_count = 2;
-  source.item3_count = 3;
-  source.variant = 7;
-  source.combat_pose = 8;
-  source.flag_value = 9;
-  source.stat_value = 10;
-  source.slot = 3;
-  source.is_hidden = 1;
-  source.flag_test = 2;
-  source.stat_test = 3;
-  source.scene_test = 1;
+  using VS::Content::RoomItemDrop;
+  VS::Content::RoomEnemyPlacement source{
+      .enemy = 3,
+      .slot = 3,
+      .flag_test = VS::Content::RoomFlagTest::kAtMost,
+      .flag_value = 9,
+      .stat_test = VS::Content::RoomStatTest::kFlagEqual,
+      .stat_value = 10,
+      .stat_flag = 0x123,
+      .scene_test = VS::Content::RoomSceneTest::kFlag1Clear,
+      .ai = {.group = 0x10,
+             .decision = 2,
+             .wander_radius = 0x3F,
+             .saved_flags = 0x1D},
+      .drop = RoomItemDrop{.item = 10, .amount = 1},
+      .second_drop = RoomItemDrop{.item = 20, .amount = 2},
+      .random_drop = RoomItemDrop{.item = 30, .amount = 3},
+      .variant = 7,
+      .combat_pose = 8};
   SECTION("ordinary enemy") {}
   SECTION("boss retained for a story defeat event") {
-    source.retain_after_defeat = 1;
+    source.retain_after_defeat = true;
   }
-  SECTION("any nonzero retention byte") { source.retain_after_defeat = 255; }
   const auto original = source;
   CHECK(VS::Game::IsEncounterHostileSpawn(source));
   const auto prepared =
       VS::Game::PrepareEncounterSpawn(source, {3, {11, 12, 2, 1}}, 4);
   REQUIRE(prepared.has_value());
   auto expected = source;
-  expected.index = 4;
   expected.tile_x = 11;
   expected.tile_z = 12;
   expected.facing_quadrant = 2;
   expected.surface = 1;
   expected.slot = 0;
-  expected.is_hidden = 0;
-  expected.flag_test = 0;
-  expected.stat_test = 0;
-  expected.scene_test = 0;
-  expected.retain_after_defeat = 0;
-  CHECK(std::memcmp(&*prepared, &expected, sizeof(expected)) == 0);
-  CHECK(std::memcmp(&source, &original, sizeof(source)) == 0);
+  expected.flag_test = VS::Content::RoomFlagTest::kNone;
+  expected.stat_test = VS::Content::RoomStatTest::kNone;
+  expected.scene_test = VS::Content::RoomSceneTest::kNone;
+  expected.retain_after_defeat = false;
+  CHECK(*prepared == expected);
+  CHECK(source == original);
 }
 
 TEST_CASE("Encounter profiles reject nonhostile records and invalid encodings",
           "[combat][encounter]") {
-  VS::Field::MpdEnemySpawn source{};
-  source.facing = 2;
+  VS::Content::RoomEnemyPlacement source{};
   VS::Game::EncounterSpawn spawn{0, {1, 2, 0, 0}};
   std::size_t index = 0;
-  SECTION("object profile") { source.kind = 1; }
-  SECTION("neutral profile") { source.facing = 0; }
-  SECTION("friendly profile") { source.facing = 1; }
-  SECTION("script-only profile") { source.facing = 3; }
-  SECTION("wrong enemy") { source.enemy_id = 1; }
+  SECTION("peaceful profile") {
+    source.disposition = VS::Content::RoomDisposition::kPeaceful;
+  }
+  SECTION("neutral profile") {
+    source.disposition = VS::Content::RoomDisposition::kNeutral;
+  }
+  SECTION("wrong enemy") { source.enemy = 1; }
   SECTION("negative coordinate") { spawn.position.x = -1; }
   SECTION("coordinate overflow") { spawn.position.z = 256; }
   SECTION("facing overflow") { spawn.position.facing = 4; }
@@ -547,14 +533,14 @@ TEST_CASE("Encounter profiles reject nonhostile records and invalid encodings",
 
 TEST_CASE("Encounter catalog hostility is independent of defeat retention",
           "[combat][encounter]") {
-  VS::Field::MpdEnemySpawn source{};
-  source.retain_after_defeat = 1;
-  SECTION("neutral") { source.facing = 0; }
-  SECTION("friendly") { source.facing = 1; }
-  SECTION("script-only") { source.facing = 3; }
-  SECTION("object") {
-    source.facing = 2;
-    source.kind = 1;
+  VS::Content::RoomEnemyPlacement source{};
+  source.retain_after_defeat = true;
+  CHECK(VS::Game::IsEncounterHostileSpawn(source));
+  SECTION("peaceful") {
+    source.disposition = VS::Content::RoomDisposition::kPeaceful;
+  }
+  SECTION("neutral") {
+    source.disposition = VS::Content::RoomDisposition::kNeutral;
   }
   CHECK_FALSE(VS::Game::IsEncounterHostileSpawn(source));
 }
@@ -576,100 +562,128 @@ TEST_CASE("Direct entry and title share usable player menu defaults",
 }
 
 namespace {
+// A 2x2 room: every tile open and every floor sample at height code 0.
 struct FloorFixture {
-  static constexpr std::size_t kPatterns = 8 + 4 * 2 * 2;
-  std::vector<std::uint8_t> collision =
-      std::vector<std::uint8_t>(kPatterns + std::size_t{2} * 16);
-  std::array<VS::Field::MpdTileCell, 4> cells{};
+  static constexpr std::uint32_t kSide = 2;
+  static constexpr std::size_t kSamples = std::size_t{16} * kSide * kSide;
+  VS::Content::RoomNavigation navigation;
 
   FloorFixture() {
-    // The disc header contains a profile count, not the live cell count.
-    const VS::Field::MpdCollisionHeader header{2, 2, 0, 2};
-    std::memcpy(collision.data(), &header, sizeof(header));
-    std::fill(collision.begin() + kPatterns + 16, collision.end(), 0x80);
+    navigation.collision = VS::Content::RoomCollision{
+        .columns = kSide,
+        .rows = kSide,
+        .height_origin = 0,
+        .floor = std::vector<std::uint8_t>(kSamples),
+        .ceiling = std::vector<std::uint8_t>(kSamples, 0x80)};
+    navigation.tiles.resize(std::size_t{kSide} * kSide);
   }
 
-  auto Read() const {
-    const auto* bytes = reinterpret_cast<const std::uint8_t*>(cells.data());
-    return VS::Game::ReadEncounterFloor(collision, {bytes, sizeof(cells)});
+  [[nodiscard]] VS::Content::RoomCollision& Collision() {
+    REQUIRE(navigation.collision.has_value());
+    if (!navigation.collision) throw std::logic_error("no collision");
+    return *navigation.collision;
+  }
+
+  // Tile 0's floor sample at (x, z): samples run by sample z, then x.
+  std::uint8_t& FirstTileSample(std::size_t x, std::size_t z) {
+    return Collision().floor.at(z * kSide * 4 + x);
+  }
+
+  [[nodiscard]] auto Read() const {
+    return VS::Game::ReadEncounterFloor(navigation);
+  }
+};
+
+// The MPD collision bytes for the legacy sampler: a 2x2 header naming two
+// patterns, zero descriptors, a zero pattern and an all-invalid one.
+struct LegacyCollision {
+  static constexpr std::size_t kPatterns = 8 + 4 * 2 * 2;
+  std::vector<std::uint8_t> bytes =
+      std::vector<std::uint8_t>(kPatterns + std::size_t{2} * 16);
+
+  LegacyCollision() {
+    const VS::Field::MpdCollisionHeader header{2, 2, 0, 2};
+    std::memcpy(bytes.data(), &header, sizeof(header));
+    std::fill(bytes.begin() + kPatterns + 16, bytes.end(), 0x80);
   }
 };
 }  // namespace
 
-TEST_CASE("Encounter floor decoding normalizes only its private header",
+TEST_CASE("Encounter floor reads the room's collision records",
           "[combat][encounter][floor]") {
   FloorFixture fixture;
   SECTION("flat floor") {}
-  SECTION("raised floor with valid negative native height") {
-    const std::uint16_t descriptor = 0x800;
-    std::memcpy(fixture.collision.data() + 8, &descriptor, sizeof(descriptor));
-    std::fill_n(fixture.collision.begin() + FloorFixture::kPatterns, 16, 3);
+  SECTION("raised floor") {
+    std::ranges::fill(fixture.Collision().floor, std::uint8_t{3});
   }
-  const auto original = fixture.collision;
+  const auto original = fixture.navigation;
   const auto floor = fixture.Read();
   REQUIRE(floor.has_value());
   REQUIRE(floor->size() == 4);
   CHECK(std::ranges::all_of(*floor, [](const auto tile) {
     return tile == VS::Game::EncounterFloor::kSupported;
   }));
-  CHECK(fixture.collision == original);
+  CHECK(fixture.navigation == original);
 }
 
 TEST_CASE("Encounter floor rejects blocked partial pit and invalid samples",
           "[combat][encounter][floor]") {
   FloorFixture fixture;
   auto expected = VS::Game::EncounterFloor::kBlocked;
-  SECTION("blocked") { fixture.cells[0].passability = 5; }
-  SECTION("partial") { fixture.cells[0].passability = 1; }
-  SECTION("unsupported collision code") { fixture.cells[0].passability = 7; }
+  auto& first = fixture.navigation.tiles[0];
+  SECTION("blocked") {
+    first.passability = VS::Content::RoomPassability::kClosed;
+  }
+  SECTION("partial") {
+    first.passability = VS::Content::RoomPassability::kClosedAboveSum;
+  }
+  SECTION("toggled door code") {
+    first.passability = VS::Content::RoomPassability::kToggledAboveDifference;
+  }
   SECTION("pit") {
-    fixture.cells[0].is_pit = 1;
+    first.pit = true;
     expected = VS::Game::EncounterFloor::kPit;
   }
-  SECTION("invalid floor pattern") {
-    const std::uint16_t descriptor = 1;
-    std::memcpy(fixture.collision.data() + 8, &descriptor, sizeof(descriptor));
-    expected = VS::Game::EncounterFloor::kNoFloor;
-  }
-  SECTION("missing pattern") {
-    const std::uint16_t descriptor = 0x7FF;
-    std::memcpy(fixture.collision.data() + 8, &descriptor, sizeof(descriptor));
+  SECTION("no surface under the tile") {
+    for (std::size_t z = 0; z < 4; ++z) {
+      for (std::size_t x = 0; x < 4; ++x) {
+        fixture.FirstTileSample(x, z) = 0x80;
+      }
+    }
     expected = VS::Game::EncounterFloor::kNoFloor;
   }
   SECTION("invalid edge sample not just center") {
-    fixture.collision[FloorFixture::kPatterns] = 0x80;
+    fixture.FirstTileSample(3, 0) = 0x80;
     expected = VS::Game::EncounterFloor::kNoFloor;
   }
   const auto floor = fixture.Read();
   REQUIRE(floor.has_value());
   CHECK((*floor)[0] == expected);
+  CHECK((*floor)[1] == VS::Game::EncounterFloor::kSupported);
 }
 
 TEST_CASE("Encounter floor checks collision and tile record bounds",
           "[combat][encounter][floor]") {
   FloorFixture fixture;
-  SECTION("header") { fixture.collision.resize(7); }
-  SECTION("descriptor table") {
-    fixture.collision.resize(FloorFixture::kPatterns - 1);
+  SECTION("no collision") { fixture.navigation.collision.reset(); }
+  SECTION("empty grid") { fixture.Collision().columns = 0; }
+  SECTION("unsupported dimensions") { fixture.Collision().columns = 33; }
+  SECTION("tile cells short of the grid") {
+    fixture.navigation.tiles.pop_back();
   }
-  SECTION("unsupported dimensions") {
-    const std::int16_t width = 33;
-    std::memcpy(fixture.collision.data(), &width, sizeof(width));
-  }
+  SECTION("short floor layer") { fixture.Collision().floor.pop_back(); }
   CHECK_FALSE(fixture.Read().has_value());
-  CHECK_FALSE(
-      VS::Game::ReadEncounterFloor(FloorFixture{}.collision, {}).has_value());
 }
 
 TEST_CASE("Isolated collision sampling preserves layer bias and invalid bits",
           "[combat][encounter][floor]") {
-  FloorFixture fixture;
+  LegacyCollision fixture;
   const std::int16_t live_count = 4;
-  std::memcpy(fixture.collision.data() + 6, &live_count, sizeof(live_count));
+  std::memcpy(fixture.bytes.data() + 6, &live_count, sizeof(live_count));
   const std::uint16_t biased = 0x800;
-  std::memcpy(fixture.collision.data() + 8, &biased, sizeof(biased));
-  fixture.collision[FloorFixture::kPatterns] = 0x82;
-  const auto map = std::as_bytes(std::span(fixture.collision));
+  std::memcpy(fixture.bytes.data() + 8, &biased, sizeof(biased));
+  fixture.bytes[LegacyCollision::kPatterns] = 0x82;
+  const auto map = std::as_bytes(std::span(fixture.bytes));
   using VS::Field::SampleCollisionHeightCode;
   CHECK(SampleCollisionHeightCode(map, 0, 0, 0) == 0x86);
   CHECK(SampleCollisionHeightCode(map, 1, 0, 0) == 4);

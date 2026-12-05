@@ -13,6 +13,7 @@
 #include "Actors/BattleActorState.hpp"
 #include "Content/ActorAssets.hpp"
 #include "Content/CdDrive.hpp"
+#include "Content/RoomGameplay.hpp"
 
 // Actor spawning (BATTLE.PRG 146C.c:6064-6770 and 8924-9256, INITBTL.PRG
 // 18.c:304-460): gimmick actors, equipped actors and scripted actors, room
@@ -451,21 +452,6 @@ struct SpawnedState {
   friend bool operator==(const SpawnedState&, const SpawnedState&) = default;
 };
 
-// The eight settings bytes of a room spawn (VS::Field::MpdEnemySpawn.settings):
-// the AI group word and the word after it, little-endian.
-struct SpawnSettings {
-  std::uint8_t ai_group = 0;
-  std::uint8_t group_reserved = 0;
-  std::uint8_t ai_linked_group = 0;
-  std::uint32_t linked_reserved = 0;
-  std::int32_t extra = 0;
-
-  friend bool operator==(const SpawnSettings&, const SpawnSettings&) = default;
-};
-inline constexpr std::size_t kSpawnSettingsBytes = 8;
-[[nodiscard]] SpawnSettings DecodeSpawnSettings(
-    std::span<const std::uint8_t, kSpawnSettingsBytes> bytes);
-
 struct ItemDrop {
   std::uint16_t id = 0;
   std::uint8_t count = 0;
@@ -473,15 +459,19 @@ struct ItemDrop {
   friend bool operator==(const ItemDrop&, const ItemDrop&) = default;
 };
 
-// VS::Field::MpdEnemySpawn: the room's spawn record of an enemy.
+// A room's enemy placement as its spawn reads it.
 struct RoomSpawn {
+  // The placement's index in the room, which the room enemy memory keys.
   std::uint8_t index = 0;
+  // The tile, surface and facing quadrant (0..3).
   SpawnPlacement placement;
-  std::array<std::uint8_t, kSpawnSettingsBytes> settings{};
+  Content::RoomEnemyAi ai;
   ItemDrop drop;
   ItemDrop second_drop;
   // The random drop: the item and its drop rate.
   ItemDrop random_drop;
+  // The disposition code (Content::RoomDisposition), which the actor keeps
+  // in its facing byte.
   std::uint8_t facing = 0;
   std::uint8_t variant = 0;
   // The combat pose of an actor without an AI script, also
@@ -491,6 +481,11 @@ struct RoomSpawn {
   friend bool operator==(const RoomSpawn&, const RoomSpawn&) = default;
 };
 
+// Placement `index`'s spawn. Fields past the actor's bytes keep their low
+// bytes.
+[[nodiscard]] RoomSpawn RoomSpawnOf(std::uint8_t index,
+                                    const Content::RoomEnemyPlacement& enemy);
+
 // The battle actor and stats fields a room spawn sets after the template.
 struct SpawnDetails {
   std::uint8_t facing = 0;
@@ -499,7 +494,7 @@ struct SpawnDetails {
   ItemDrop drop;
   ItemDrop second_drop;
   ItemDrop random_drop;
-  SpawnSettings settings;
+  Content::RoomEnemyAi ai;
   std::int32_t ai_settings = 0;
 
   friend bool operator==(const SpawnDetails&, const SpawnDetails&) = default;

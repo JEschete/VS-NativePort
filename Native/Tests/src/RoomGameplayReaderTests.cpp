@@ -13,7 +13,6 @@
 #include "Event/RoomTriggers.hpp"
 #include "Field/MinimapScene.hpp"
 #include "Field/Mpd.hpp"
-#include "Field/RoomLoading.hpp"
 #include "Items/ChestLoot.hpp"
 #include "Items/ItemRecords.hpp"
 #include "TestSupport/ModelFixtures.hpp"
@@ -21,7 +20,7 @@
 
 // The gameplay records against the native readers' own views of the same
 // bytes (#198): the record structs Field/Mpd.hpp and Items/ItemRecords.hpp
-// lay over the sections, and Field/RoomLoading.cpp DecodeRoomPlacements.
+// lay over the sections.
 namespace {
 
 namespace content = VS::Content;
@@ -132,64 +131,100 @@ TEST_CASE("Gameplay doors and environments read as Field/Mpd.hpp lays them",
 
 namespace {
 
-// The placement's flag and scene tests; values past the known tests stay
-// raw in the file and are not compared.
+// The placement's tests; codes past the known tests read as none.
 void CheckEnemyTests(const content::RoomEnemyPlacement& enemy,
-                     const VS::Field::EnemyPlacement& native) {
+                     const VS::Field::MpdEnemySpawn& native) {
   CHECK(enemy.flag_value == native.flag_value);
   if (native.flag_test <= static_cast<int>(content::RoomFlagTest::kAtLeast)) {
     CHECK(static_cast<int>(enemy.flag_test) == native.flag_test);
+  } else {
+    CHECK(enemy.flag_test == content::RoomFlagTest::kNone);
   }
   if (native.scene_test <=
       static_cast<int>(content::RoomSceneTest::kFlag2Set)) {
     CHECK(static_cast<int>(enemy.scene_test) == native.scene_test);
+  } else {
+    CHECK(enemy.scene_test == content::RoomSceneTest::kNone);
+  }
+  if (native.stat_test <=
+      static_cast<int>(content::RoomStatTest::kFlagAtLeast)) {
+    CHECK(static_cast<int>(enemy.stat_test) == native.stat_test);
+  } else {
+    CHECK(enemy.stat_test == content::RoomStatTest::kNone);
   }
 }
 
+void CheckEnemyDrop(const content::RoomEnemyPlacement& enemy,
+                    const VS::Field::MpdEnemySpawn& native) {
+  CHECK(enemy.drop.has_value() ==
+        (native.item_id != 0 || native.item_count != 0));
+  if (enemy.drop) {
+    CHECK(enemy.drop->item == native.item_id);
+    CHECK(enemy.drop->amount == native.item_count);
+  }
+}
+
+void CheckEnemyPosition(const content::RoomEnemyPlacement& enemy,
+                        const VS::Field::MpdEnemySpawn& native) {
+  CHECK(enemy.tile_x == native.tile_x);
+  CHECK(enemy.tile_z == native.tile_z);
+  CHECK(enemy.surface == native.surface);
+  CHECK(enemy.facing_quadrant == native.facing_quadrant);
+}
+
 void CheckEnemy(const content::RoomEnemyPlacement& enemy,
-                const VS::Field::EnemyPlacement& native) {
+                const VS::Field::MpdEnemySpawn& native) {
+  CHECK(native.is_hidden == 0);
   CHECK(enemy.enemy == native.enemy_id);
   CHECK(enemy.slot == native.slot);
-  CHECK(enemy.tile_x == native.placement.tile_x);
-  CHECK(enemy.tile_z == native.placement.tile_z);
-  CHECK(enemy.surface == native.placement.surface);
-  CHECK(enemy.facing_quadrant == native.placement.facing);
-  CHECK(enemy.retain_after_defeat == native.retain_after_defeat);
+  CHECK(enemy.retain_after_defeat == (native.retain_after_defeat != 0));
+  CHECK(enemy.variant == native.variant);
+  CHECK(enemy.combat_pose == native.combat_pose);
+  CheckEnemyPosition(enemy, native);
+  CheckEnemyDrop(enemy, native);
   CheckEnemyTests(enemy, native);
 }
 
 void CheckObject(const content::RoomObjectPlacement& object,
-                 const VS::Field::ObjectPlacement& native) {
-  CHECK(object.flag == native.flag);
+                 const VS::Field::MpdObjectSpawn& native) {
+  constexpr std::uint32_t kFlagMask = 0x3FF;
+  constexpr std::uint8_t kAnySlot = 0xFF;
+  CHECK(object.flag == (native.flag & kFlagMask));
   CHECK(object.flag_min == native.flag_min);
   CHECK(object.flag_max == native.flag_max);
+  CHECK(object.slot.has_value() == (native.slot != kAnySlot));
+  if (object.slot) CHECK(*object.slot == native.slot);
   CHECK(object.tile_x == native.tile_x);
   CHECK(object.tile_z == native.tile_z);
   CHECK(object.surface == native.surface);
-  CHECK(object.facing_quadrant == native.facing);
+  CHECK(object.facing_quadrant == native.facing_quadrant);
 }
 
 }  // namespace
 
-TEST_CASE("Gameplay placements match Field DecodeRoomPlacements",
+TEST_CASE("Gameplay placements read as Field/Mpd.hpp lays them",
           "[content-tables][mpd][room-play][extract]") {
   if (ExtractedRooms().empty()) SKIP("Extracted Native/data is unavailable");
+  constexpr std::uint8_t kEnemyKind = 0;
   for (const ExtractedRoom& room : ExtractedRooms()) {
     CAPTURE(room.name);
     const content::RoomGameplay records = Records(room);
-    const auto native = VS::Field::DecodeRoomPlacements(room.file.placements);
-    REQUIRE(records.placements.size() == native.size());
-    for (std::size_t index = 0; index < native.size(); ++index) {
+    const std::span<const std::byte> bytes = room.file.placements;
+    REQUIRE(records.placements.size() * VS::Field::kMpdEnemySpawnBytes ==
+            bytes.size());
+    for (std::size_t index = 0; index < records.placements.size(); ++index) {
       CAPTURE(index);
       const auto& placement = records.placements[index];
+      const auto enemy_view = RecordAt<VS::Field::MpdEnemySpawn>(bytes, index);
+      CHECK(enemy_view.index == index);
       REQUIRE(std::holds_alternative<content::RoomEnemyPlacement>(placement) ==
-              native[index].IsEnemy());
+              (enemy_view.kind == kEnemyKind));
       if (const auto* enemy =
               std::get_if<content::RoomEnemyPlacement>(&placement)) {
-        CheckEnemy(*enemy, native[index].enemy);
+        CheckEnemy(*enemy, enemy_view);
       } else {
         CheckObject(std::get<content::RoomObjectPlacement>(placement),
-                    native[index].object);
+                    RecordAt<VS::Field::MpdObjectSpawn>(bytes, index));
       }
     }
   }

@@ -34,9 +34,9 @@
 #include "Content/ActorAssets.hpp"
 #include "Content/ActorAssetsLive.hpp"
 #include "Content/CdDrive.hpp"
+#include "Content/RoomGameplay.hpp"
 #include "Core/Memory/HeapLive.hpp"
 #include "Field/ActorCollisionLive.hpp"
-#include "Field/Mpd.hpp"
 #include "Legacy/Psx.hpp"
 #include "TestSupport/ChannelWarnings.hpp"
 
@@ -901,7 +901,17 @@ actors::RoomSpawn EnemySpawn() {
   actors::RoomSpawn spawn;
   spawn.index = 7;
   spawn.placement = {.tile_x = 5, .surface = 3, .tile_z = 6, .facing = 2};
-  spawn.settings = {0xAB, 0xCD, 0xEF, 0x12, 0x78, 0x56, 0x34, 0x92};
+  spawn.ai = {.group = 0xB,
+              .decision = 4,
+              .linked_group = 6,
+              .patrol_row = 3,
+              .wander_radius = 0x2F,
+              .wander_x = 0x11,
+              .wander_z = 0x1E,
+              .saved_flags = 0x7FF,
+              .special_mode = true,
+              .allow_fallback = false,
+              .patrol_rate = true};
   spawn.drop = {.id = 0x101, .count = 1};
   spawn.second_drop = {.id = 0x102, .count = 2};
   spawn.random_drop = {.id = 0x103, .count = 30};
@@ -1035,17 +1045,29 @@ TEST_CASE("Gimmick texture slots and room enemy placements follow the original",
         0x04030201U);
 }
 
-TEST_CASE("Spawn settings and ZUD headers decode within their bytes",
+TEST_CASE("A room spawn keeps the low bytes of its placement's fields",
           "[actors][actors-spawning]") {
-  const std::array<std::uint8_t, actors::kSpawnSettingsBytes> bytes{
-      0xAB, 0xCD, 0xEF, 0x12, 0x78, 0x56, 0x34, 0x92};
-  CHECK(actors::DecodeSpawnSettings(bytes) ==
-        actors::SpawnSettings{.ai_group = 0xB,
-                              .group_reserved = 0x1A,
-                              .ai_linked_group = 0x6,
-                              .linked_reserved = 0x4BBF,
-                              .extra = -1842063752});
+  // A placement's fields past the actor's bytes keep their low bytes.
+  VS::Content::RoomEnemyPlacement wide;
+  wide.tile_x = 0x1F1;
+  wide.surface = 0x102;
+  wide.tile_z = 0x2F3;
+  wide.facing_quadrant = 0x103;
+  wide.drop = VS::Content::RoomItemDrop{.item = 0x1'0101, .amount = 0x1FF};
+  wide.variant = 0x1AB;
+  wide.combat_pose = 0x1CD;
+  const actors::RoomSpawn narrowed = actors::RoomSpawnOf(0x7F, wide);
+  CHECK(narrowed.index == 0x7F);
+  CHECK(narrowed.placement ==
+        actors::SpawnPlacement{
+            .tile_x = 0xF1, .surface = 2, .tile_z = 0xF3, .facing = 3});
+  CHECK(narrowed.drop == actors::ItemDrop{.id = 0x101, .count = 0xFF});
+  CHECK(narrowed.variant == 0xAB);
+  CHECK(narrowed.combat_pose == 0xCD);
+}
 
+TEST_CASE("ZUD headers decode within their bytes",
+          "[actors][actors-spawning]") {
   const std::vector<std::byte> short_file(actors::kZudHeaderBytes - 1);
   CHECK_FALSE(actors::ParseZudHeader(short_file));
   const std::vector<std::byte> file = WellFormedZud();
@@ -1630,16 +1652,14 @@ TEST_CASE("A room enemy settles from its template and spawn record",
           "CombatPose 3 4"});
   // The template's stats are rolled; MP 0 draws no roll.
   CHECK(host.rolls == 4);
-  CHECK(host.details ==
-        actors::SpawnDetails{
-            .facing = 9,
-            .spawn_byte = 4,
-            .room_spawn_index = 7,
-            .drop = spawn.drop,
-            .second_drop = spawn.second_drop,
-            .random_drop = spawn.random_drop,
-            .settings = actors::DecodeSpawnSettings(spawn.settings),
-            .ai_settings = 0x1234});
+  CHECK(host.details == actors::SpawnDetails{.facing = 9,
+                                             .spawn_byte = 4,
+                                             .room_spawn_index = 7,
+                                             .drop = spawn.drop,
+                                             .second_drop = spawn.second_drop,
+                                             .random_drop = spawn.random_drop,
+                                             .ai = spawn.ai,
+                                             .ai_settings = 0x1234});
   const actors::TemplateIdentity& identity = Required(host.identity);
   CHECK_FALSE(identity.retain_after_defeat);
   CHECK(identity.blade_id == 5);
@@ -2370,38 +2390,37 @@ TEST_CASE("Live spawn codecs read the legacy records as unsigned bytes",
 }
 
 namespace {
-VS::Field::MpdEnemySpawn LegacyRoomSpawn() {
-  VS::Field::MpdEnemySpawn spawn{};
-  spawn.index = 6;
+VS::Content::RoomEnemyPlacement TypedRoomSpawn() {
+  VS::Content::RoomEnemyPlacement spawn;
+  spawn.enemy = 5;
   spawn.tile_x = 1;
-  spawn.surface = 0x81;
+  spawn.surface = 1;
   spawn.tile_z = 3;
-  spawn.facing_quadrant = 4;
-  spawn.settings[0] = 0xAB;
-  spawn.settings[7] = 0x92;
-  spawn.item_id = 0x101;
-  spawn.item_count = 2;
-  spawn.item2_id = 0x102;
-  spawn.item2_count = 3;
-  spawn.item3_id = 0x103;
-  spawn.item3_count = 40;
-  spawn.facing = 5;
+  spawn.facing_quadrant = 2;
+  spawn.ai = {.group = 0xB, .decision = 8, .wander_z = 0x12, .saved_flags = 3};
+  spawn.drop = VS::Content::RoomItemDrop{.item = 0x101, .amount = 2};
+  spawn.random_drop = VS::Content::RoomItemDrop{.item = 0x103, .amount = 40};
+  spawn.disposition = VS::Content::RoomDisposition::kNeutral;
+  spawn.retain_after_defeat = true;
   spawn.variant = 7;
   spawn.combat_pose = 9;
   return spawn;
 }
 
-void CheckDecodedRoomSpawn(const actors::RoomSpawn& room) {
+void CheckRoomSpawn(const actors::RoomSpawn& room) {
   CHECK(room.index == 6);
   CHECK(room.placement ==
         actors::SpawnPlacement{
-            .tile_x = 1, .surface = 0x81, .tile_z = 3, .facing = 4});
-  CHECK(room.settings == std::array<std::uint8_t, actors::kSpawnSettingsBytes>{
-                             0xAB, 0, 0, 0, 0, 0, 0, 0x92});
+            .tile_x = 1, .surface = 1, .tile_z = 3, .facing = 2});
+  CHECK(room.ai ==
+        VS::Content::RoomEnemyAi{
+            .group = 0xB, .decision = 8, .wander_z = 0x12, .saved_flags = 3});
   CHECK(room.drop == actors::ItemDrop{.id = 0x101, .count = 2});
-  CHECK(room.second_drop == actors::ItemDrop{.id = 0x102, .count = 3});
+  // A missing drop is item 0.
+  CHECK(room.second_drop == actors::ItemDrop{});
   CHECK(room.random_drop == actors::ItemDrop{.id = 0x103, .count = 40});
-  CHECK(room.facing == 5);
+  // The disposition's code: peaceful 0, neutral 1, hostile 2.
+  CHECK(room.facing == 1);
   CHECK(room.variant == 7);
   CHECK(room.combat_pose == 9);
 }
@@ -2439,7 +2458,7 @@ void CheckDecodedRememberedStats(const actors::RememberedSpawn& remembered) {
 
 TEST_CASE("Live spawn codecs decode room spawns, placements and memories",
           "[actors][actors-spawning]") {
-  CheckDecodedRoomSpawn(actors::DecodeRoomSpawn(LegacyRoomSpawn()));
+  CheckRoomSpawn(actors::RoomSpawnOf(6, TypedRoomSpawn()));
 
   constexpr std::uint32_t kPlacementWord = 0x80F302F1;
   constexpr actors::SpawnPlacement kPlacement{
@@ -2469,7 +2488,8 @@ TEST_CASE("Live spawn adapters report their refusals on the actors channel",
     CHECK(actors::CreateLiveAuxiliaryActor(2, 1, nullptr, 0, 0) == nullptr);
     CHECK(actors::CreateLiveActorWithEquipment(3, 1, 0, 0, 0, 0, nullptr, 0) ==
           nullptr);
-    CHECK(actors::SpawnLiveRoomEnemy(3, nullptr, nullptr, 0) == nullptr);
+    CHECK(actors::SpawnLiveRoomEnemy(3, actors::RoomSpawn{}, nullptr, 0) ==
+          nullptr);
     actors::LoadLiveActorEquipmentModels(-1, 1, 1);
     actors::RefreshLiveActorEquipmentModels(42);
     VS::Battle::characterState = nullptr;
@@ -2479,7 +2499,7 @@ TEST_CASE("Live spawn adapters report their refusals on the actors channel",
           std::vector<std::string>{
               Refused("CreateAuxiliaryActor", "no placement"),
               Refused("CreateActorWithEquipment", "no placement"),
-              Refused("SpawnRoomEnemy", "no spawn record or template"),
+              Refused("SpawnRoomEnemy", "no template"),
               Refused("LoadActorEquipmentModels",
                       "actor id outside the actor table"),
               Refused("RefreshActorEquipmentModels",

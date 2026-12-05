@@ -140,6 +140,22 @@ struct RoomDocument {
     const ImageFileReader& read, std::span<const RoomZoneTexture> textures,
     std::string_view where);
 
+// A room's navigation and gameplay records, read without its geometry and
+// effects.
+struct RoomRecordsDocument {
+  std::string id;
+  RoomNavigation navigation;
+  RoomGameplay gameplay;
+  bool operator==(const RoomRecordsDocument&) const = default;
+};
+// The navigation and gameplay room.json (`json`) and the collision images
+// `read` serves hold, checked as RoomOf checks them except against the
+// geometry, which is not read: view occlusion and platform group indices are
+// left to RoomOf. The other families must be objects.
+[[nodiscard]] std::expected<RoomRecordsDocument, std::string> RoomRecordsOf(
+    const JsonDocument& json, const RoomReferences& references,
+    const ImageFileReader& read, std::string_view where);
+
 // The files beside room.json: geometry.gltf and .bin (none without groups)
 // and the collision images (none without a collision map).
 [[nodiscard]] std::expected<std::vector<ImageFile>, std::string> RoomFiles(

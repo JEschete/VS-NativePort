@@ -12,6 +12,7 @@
 #include <string>
 #include <string_view>
 #include <utility>
+#include <variant>
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
@@ -52,6 +53,14 @@ class SavedGlobal {
 };
 
 using Bytes = std::vector<std::byte>;
+using Content::RoomDisposition;
+using Content::RoomEnemyPlacement;
+using Content::RoomFlagTest;
+using Content::RoomObjectPlacement;
+using Content::RoomPlacement;
+using Content::RoomSceneTest;
+using Content::RoomStatTest;
+using PlacementList = std::vector<RoomPlacement>;
 
 // Catch2's REQUIRE throws, but clang-tidy cannot see that; the explicit throw
 // lets bugprone-unchecked-optional-access prove the accesses through it.
@@ -253,41 +262,10 @@ constexpr std::size_t kRoomEnvironmentBytes = kMpdEnvironmentBytes;
   return environment;
 }
 
-// A placement record's bytes (VS::Field::MpdEnemySpawn).
-void PutEnemy(Bytes& records, std::size_t index, const EnemyPlacement& enemy,
-              std::uint8_t hidden = 0) {
-  const std::size_t at = index * kRoomPlacementBytes;
-  records.resize(std::max(records.size(), at + kRoomPlacementBytes));
-  Put<std::uint8_t>(records, at, 0);
-  Put(records, at + 0x02, hidden);
-  Put(records, at + 0x04, enemy.enemy_id);
-  Put(records, at + 0x05, enemy.slot);
-  Put(records, at + 0x06, enemy.flag_test);
-  Put(records, at + 0x07, enemy.stat_test);
-  Put(records, at + 0x08, enemy.flag_value);
-  Put(records, at + 0x0A, enemy.stat_value);
-  Put(records, at + 0x0C, enemy.placement);
-  Put(records, at + 0x23, enemy.facing);
-  Put<std::uint8_t>(records, at + 0x24, enemy.retain_after_defeat ? 1 : 0);
-  Put(records, at + 0x27, enemy.scene_test);
-}
-
-// A placement record's bytes (VS::Field::MpdObjectSpawn).
-void PutObject(Bytes& records, std::size_t index,
-               const ObjectPlacement& object) {
-  const std::size_t at = index * kRoomPlacementBytes;
-  records.resize(std::max(records.size(), at + kRoomPlacementBytes));
-  Put<std::uint8_t>(records, at, 1);
-  Put(records, at + 0x04, object.flag);
-  Put(records, at + 0x06, object.flag_min);
-  Put(records, at + 0x07, object.flag_max);
-  Put(records, at + 0x08, object.slot);
-  Put(records, at + 0x0A, object.tile_x);
-  Put(records, at + 0x0B, object.tile_z);
-  Put(records, at + 0x0C, object.surface);
-  Put(records, at + 0x0D, object.facing);
-  Put(records, at + 0x0E, object.model);
-}
+// A placement record's length, which the room file's enemy section still
+// lays out (VS::Field::MpdEnemySpawn). The recorders' typed placements,
+// not these bytes, give the room its actors.
+constexpr std::size_t kPlacementRecordBytes = kMpdEnemySpawnBytes;
 
 // A 16-bit TIM without a palette whose pixels count up from `first`.
 [[nodiscard]] Bytes Tim(const Render::ScreenRect& area, std::uint8_t first) {
@@ -380,11 +358,11 @@ struct RoomParts {
   return file;
 }
 
-// A room with an environment section and one enemy for any slot.
+// A room with an environment section and one placement record.
 [[nodiscard]] RoomParts StandardRoom() {
   RoomParts parts;
   parts.sections = SectionBlock({{RoomSectionId::kEnvironment, Environment()}});
-  PutEnemy(parts.enemies, 0, {});
+  parts.enemies = Bytes(kPlacementRecordBytes);
   return parts;
 }
 
@@ -862,133 +840,84 @@ class FlagHost : public PlacementTestHost {
   int hp = 100;
 };
 
-[[nodiscard]] RoomPlacement Enemy(const EnemyPlacement& enemy,
-                                  std::uint8_t hidden = 0) {
-  return {.kind = 0, .hidden = hidden, .enemy = enemy};
-}
-
-TEST_CASE("Room placement records decode their enemy and object fields",
-          "[field][field-room-loading]") {
-  const EnemyPlacement enemy{
-      .enemy_id = 3,
-      .slot = 4,
-      .flag_test = 1,
-      .stat_test = 2,
-      .flag_value = 0x1234,
-      .stat_value = 0x5678,
-      .placement = {.tile_x = 9, .surface = 10, .tile_z = 11, .facing = 12},
-      .facing = 2,
-      .retain_after_defeat = true,
-      .scene_test = 3};
-  const ObjectPlacement object{.flag = 0x2345,
-                               .flag_min = 1,
-                               .flag_max = 7,
-                               .slot = kAnyObjectSlot,
-                               .tile_x = 5,
-                               .tile_z = 6,
-                               .surface = 7,
-                               .facing = 8,
-                               .model = 0x3A60};
-  Bytes records;
-  PutEnemy(records, 0, enemy, 1);
-  PutObject(records, 1, object);
-  records.resize(records.size() + kRoomPlacementBytes - 1);
-
-  const auto placements = DecodeRoomPlacements(records);
-  REQUIRE(placements.size() == 2);
-  CHECK(placements[0].IsEnemy());
-  CHECK(placements[0].hidden == 1);
-  CHECK(placements[0].enemy == enemy);
-  CHECK(placements[0].NamedSlot() == 4);
-  CHECK_FALSE(placements[1].IsEnemy());
-  CHECK(placements[1].object == object);
-  CHECK(placements[1].NamedSlot() == kAnyObjectSlot);
-}
-
-TEST_CASE("A truncated room placement record is not decoded",
-          "[field][field-room-loading]") {
-  Bytes records;
-  PutEnemy(records, 0, {}, 0);
-  CHECK(DecodeRoomPlacements(std::span(records).first(kRoomPlacementBytes - 1))
-            .empty());
-}
-
 TEST_CASE("An enemy placement shows when its scene test passes",
           "[field][field-room-loading]") {
   FlagHost host;
-  CHECK(EnemyPlacementVisible(Enemy({}), host));
-  CHECK_FALSE(EnemyPlacementVisible(Enemy({}, 1), host));
-  CHECK(EnemyPlacementVisible(Enemy({.scene_test = 1}), host));
-  CHECK_FALSE(EnemyPlacementVisible(Enemy({.scene_test = 2}), host));
-  CHECK_FALSE(EnemyPlacementVisible(Enemy({.scene_test = 3}), host));
-  CHECK(EnemyPlacementVisible(Enemy({.scene_test = 9}), host));
+  const auto shows = [&host](RoomSceneTest test, std::uint8_t hidden = 0) {
+    return EnemyPlacementVisible({.scene_test = test}, hidden, host);
+  };
+  CHECK(shows(RoomSceneTest::kNone));
+  CHECK_FALSE(shows(RoomSceneTest::kNone, 1));
+  CHECK(shows(RoomSceneTest::kFlag1Clear));
+  CHECK_FALSE(shows(RoomSceneTest::kFlag1Set));
+  CHECK_FALSE(shows(RoomSceneTest::kFlag2Set));
   host.flags[1] = 1;
   host.flags[2] = 1;
-  CHECK_FALSE(EnemyPlacementVisible(Enemy({.scene_test = 1}), host));
-  CHECK(EnemyPlacementVisible(Enemy({.scene_test = 2}), host));
-  CHECK(EnemyPlacementVisible(Enemy({.scene_test = 3}), host));
+  CHECK_FALSE(shows(RoomSceneTest::kFlag1Clear));
+  CHECK(shows(RoomSceneTest::kFlag1Set));
+  CHECK(shows(RoomSceneTest::kFlag2Set));
 }
 
 TEST_CASE("An enemy placement shows when its flag test passes",
           "[field][field-room-loading]") {
   FlagHost host;
   host.flags[0x82] = 5;
-  CHECK(EnemyPlacementVisible(Enemy({.flag_test = 1, .flag_value = 5}), host));
-  CHECK_FALSE(
-      EnemyPlacementVisible(Enemy({.flag_test = 1, .flag_value = 4}), host));
-  CHECK(EnemyPlacementVisible(Enemy({.flag_test = 2, .flag_value = 5}), host));
-  CHECK_FALSE(
-      EnemyPlacementVisible(Enemy({.flag_test = 2, .flag_value = 4}), host));
-  CHECK(EnemyPlacementVisible(Enemy({.flag_test = 3, .flag_value = 5}), host));
-  CHECK_FALSE(
-      EnemyPlacementVisible(Enemy({.flag_test = 3, .flag_value = 6}), host));
-  CHECK(EnemyPlacementVisible(Enemy({.flag_test = 4, .flag_value = 6}), host));
+  const auto shows = [&host](RoomFlagTest test, std::uint32_t value) {
+    return EnemyPlacementVisible({.flag_test = test, .flag_value = value}, 0,
+                                 host);
+  };
+  CHECK(shows(RoomFlagTest::kEqual, 5));
+  CHECK_FALSE(shows(RoomFlagTest::kEqual, 4));
+  CHECK(shows(RoomFlagTest::kAtMost, 5));
+  CHECK_FALSE(shows(RoomFlagTest::kAtMost, 4));
+  CHECK(shows(RoomFlagTest::kAtLeast, 5));
+  CHECK_FALSE(shows(RoomFlagTest::kAtLeast, 6));
+  CHECK(shows(RoomFlagTest::kNone, 6));
 }
 
 TEST_CASE("An enemy placement's stat test reads Ashley's HP or a flag",
           "[field][field-room-loading]") {
   FlagHost host;
-  const auto shows = [&host](std::uint8_t test, int value) {
-    return EnemyPlacementVisible(
-        Enemy({.stat_test = test,
-               .stat_value = static_cast<std::uint16_t>(value)}),
-        host);
+  const auto shows = [&host](RoomStatTest test, std::uint32_t value) {
+    return EnemyPlacementVisible({.stat_test = test, .stat_value = value}, 0,
+                                 host);
   };
-  CHECK(shows(1, 100));
-  CHECK_FALSE(shows(1, 99));
-  CHECK(shows(2, 100));
-  CHECK_FALSE(shows(2, 101));
-  CHECK(shows(1, 0xFC00 | 100));
+  CHECK(shows(RoomStatTest::kHpAtMost, 100));
+  CHECK_FALSE(shows(RoomStatTest::kHpAtMost, 99));
+  CHECK(shows(RoomStatTest::kHpAtLeast, 100));
+  CHECK_FALSE(shows(RoomStatTest::kHpAtLeast, 101));
+  // The whole value is compared, past the MPD field's ten bits.
+  CHECK(shows(RoomStatTest::kHpAtMost, 0x464));
+  host.hp = 0x500;
+  CHECK(shows(RoomStatTest::kHpAtLeast, 0x464));
+  CHECK_FALSE(shows(RoomStatTest::kHpAtMost, 0x464));
 }
 
 TEST_CASE("An enemy placement's stat test can read a script flag",
           "[field][field-room-loading]") {
   FlagHost host;
-  const auto shows = [&host](std::uint8_t test, int value) {
+  const auto shows = [&host](RoomStatTest test, std::uint32_t value) {
     return EnemyPlacementVisible(
-        Enemy({.stat_test = test,
-               .stat_value = static_cast<std::uint16_t>(value)}),
-        host);
+        {.stat_test = test, .stat_value = value, .stat_flag = 0x123}, 0, host);
   };
   host.flags[0x123] = 3;
-  CHECK(shows(3, (3 << 10) | 0x123));
-  CHECK_FALSE(shows(3, (2 << 10) | 0x123));
-  CHECK(shows(4, (3 << 10) | 0x123));
-  CHECK_FALSE(shows(4, (2 << 10) | 0x123));
-  CHECK(shows(5, (3 << 10) | 0x123));
-  CHECK_FALSE(shows(5, (4 << 10) | 0x123));
-  CHECK(shows(6, 0));
+  CHECK(shows(RoomStatTest::kFlagEqual, 3));
+  CHECK_FALSE(shows(RoomStatTest::kFlagEqual, 2));
+  CHECK(shows(RoomStatTest::kFlagAtMost, 3));
+  CHECK_FALSE(shows(RoomStatTest::kFlagAtMost, 2));
+  CHECK(shows(RoomStatTest::kFlagAtLeast, 3));
+  CHECK_FALSE(shows(RoomStatTest::kFlagAtLeast, 4));
+  CHECK(shows(RoomStatTest::kNone, 9));
 }
 
 TEST_CASE("An object placement shows while its flag is in range",
           "[field][field-room-loading]") {
   FlagHost host;
   host.flags[0x45] = 3;
-  const auto shows = [&host](int flag, std::uint8_t low, std::uint8_t high) {
-    return ObjectPlacementVisible({.flag = static_cast<std::uint16_t>(flag),
-                                   .flag_min = low,
-                                   .flag_max = high},
-                                  host);
+  const auto shows = [&host](std::uint32_t flag, std::uint32_t low,
+                             std::uint32_t high) {
+    return ObjectPlacementVisible(
+        {.flag = flag, .flag_min = low, .flag_max = high}, host);
   };
   CHECK(shows(0x45, 3, 3));
   CHECK(shows(0x45, 0, 9));
@@ -998,15 +927,16 @@ TEST_CASE("An object placement shows while its flag is in range",
   CHECK(shows(0x46, 0, 0));
 }
 
-TEST_CASE(
-    "An enemy's spawn flags follow its facing and retain-after-defeat byte",
-    "[field][field-room-loading]") {
-  const std::array<int, 5> expected{6, 0, 1, 6, 6};
-  for (std::size_t index = 0; index < expected.size(); ++index) {
-    const auto facing = static_cast<std::uint8_t>(index);
-    CHECK(EnemySpawnFlags({.facing = facing}) == expected.at(index));
-    CHECK(EnemySpawnFlags({.facing = facing, .retain_after_defeat = true}) ==
-          (expected.at(index) | 0x80));
+TEST_CASE("An enemy's spawn flags follow its disposition and retention",
+          "[field][field-room-loading]") {
+  const std::array<std::pair<RoomDisposition, int>, 3> expected{
+      {{RoomDisposition::kPeaceful, 6},
+       {RoomDisposition::kNeutral, 0},
+       {RoomDisposition::kHostile, 1}}};
+  for (const auto& [disposition, flags] : expected) {
+    CHECK(EnemySpawnFlags({.disposition = disposition}) == flags);
+    CHECK(EnemySpawnFlags({.disposition = disposition,
+                           .retain_after_defeat = true}) == (flags | 0x80));
   }
 }
 
@@ -1040,8 +970,13 @@ struct RememberedFlag {
 
 class SpawnRecorder : public Recording<RoomActorSpawnHost> {
  public:
-  [[nodiscard]] std::span<const std::byte> PlacementRecords() const override {
-    return records;
+  [[nodiscard]] std::span<const RoomPlacement> Placements() const override {
+    return placements;
+  }
+  [[nodiscard]] std::uint8_t PlacementHidden(
+      std::size_t placement_index) const override {
+    return placement_index < hidden.size() ? hidden[placement_index]
+                                           : std::uint8_t{0};
   }
   [[nodiscard]] bool ActorSlotOccupied(int slot) const override {
     return occupied.at(static_cast<std::size_t>(slot));
@@ -1050,12 +985,12 @@ class SpawnRecorder : public Recording<RoomActorSpawnHost> {
   [[nodiscard]] bool TemplateUsesSecondaryBody(int enemy_id) const override {
     return enemy_id == secondary_template;
   }
-  void SpawnEnemy(int slot, std::size_t placement_index, int enemy_id,
-                  int flags) override {
+  void SpawnEnemy(int slot, std::size_t placement_index,
+                  const RoomEnemyPlacement& enemy, int flags) override {
     Occupy(slot);
     enemies.push_back({.slot = slot,
                        .placement_index = placement_index,
-                       .enemy_id = enemy_id,
+                       .enemy_id = static_cast<int>(enemy.enemy),
                        .flags = flags});
   }
   void SpawnUntemplatedEnemy(int slot, const Actors::SpawnPlacement& placement,
@@ -1071,8 +1006,8 @@ class SpawnRecorder : public Recording<RoomActorSpawnHost> {
                        .flags = material,
                        .model = model});
   }
-  void RememberHidden(int spawn_index, std::uint8_t hidden) override {
-    remembered.push_back({.spawn_index = spawn_index, .hidden = hidden});
+  void RememberHidden(int spawn_index, std::uint8_t hidden_flag) override {
+    remembered.push_back({.spawn_index = spawn_index, .hidden = hidden_flag});
   }
   void FreeCachedZud() override { ++zud_frees; }
   [[nodiscard]] std::uint8_t ScriptFlag(int /*flag*/) const override {
@@ -1080,7 +1015,8 @@ class SpawnRecorder : public Recording<RoomActorSpawnHost> {
   }
   [[nodiscard]] int AshleyCurrentHp() const override { return 1; }
 
-  Bytes records;
+  PlacementList placements;
+  std::vector<std::uint8_t> hidden;
   std::array<bool, kRoomActorSlots> occupied{};
   int templates = 1;
   int secondary_template = -1;
@@ -1094,39 +1030,46 @@ class SpawnRecorder : public Recording<RoomActorSpawnHost> {
   void Occupy(int slot) { occupied.at(static_cast<std::size_t>(slot)) = true; }
 };
 
+// An object hidden by its flag range: it takes no slot.
+constexpr RoomObjectPlacement kHiddenObject{.flag_min = 1, .flag_max = 1};
+
 TEST_CASE("Room actors spawn into named and free slots",
           "[field][field-room-loading]") {
   SpawnRecorder host;
   host.templates = 2;
   host.secondary_template = 1;
   host.occupied[2] = true;
-  PutEnemy(
-      host.records, 0,
-      {.enemy_id = 1, .slot = 0, .facing = 1, .retain_after_defeat = true});
-  PutEnemy(host.records, 1, {.enemy_id = 0, .slot = 3});
-  PutObject(host.records, 2,
-            {.slot = kAnyObjectSlot,
-             .tile_x = 7,
-             .tile_z = 8,
-             .surface = 5,
-             .facing = 1,
-             .model = 0x3A60});
-  PutEnemy(
-      host.records, 3,
-      {.enemy_id = kUntemplatedEnemyId,
-       .placement = {.tile_x = 4, .surface = 2, .tile_z = 6, .facing = 2}});
+  host.placements = {
+      RoomEnemyPlacement{.enemy = 1,
+                         .disposition = RoomDisposition::kNeutral,
+                         .retain_after_defeat = true},
+      RoomEnemyPlacement{
+          .enemy = 0, .slot = 3, .disposition = RoomDisposition::kPeaceful},
+      RoomObjectPlacement{.tile_x = 7,
+                          .tile_z = 8,
+                          .surface = 5,
+                          .facing_quadrant = 1,
+                          .model = 0xA03,
+                          .material = 3},
+      RoomEnemyPlacement{.enemy = Content::kRoomUntemplatedEnemy,
+                         .tile_x = 4,
+                         .tile_z = 6,
+                         .surface = 2,
+                         .facing_quadrant = 2,
+                         .disposition = RoomDisposition::kPeaceful}};
   SpawnRoomActors(host);
 
   CHECK(host.enemies ==
         std::vector<SpawnedEnemy>{
             {.slot = 4, .placement_index = 0, .enemy_id = 1, .flags = 0x80},
             {.slot = 3, .placement_index = 1, .enemy_id = 0, .flags = 6}});
+  // The material and facing quadrant share the object's argument.
   CHECK(
       host.objects ==
       std::vector<SpawnedActor>{
           {.slot = 5,
            .placement = {.tile_x = 7, .surface = 5, .tile_z = 8, .facing = 64},
-           .flags = 0x0D,
+           .flags = (3 << 2) | 1,
            .model = 0xA03}});
   CHECK(
       host.plain ==
@@ -1147,15 +1090,15 @@ TEST_CASE("A second body keeps the slot four on from the free slots",
           "[field][field-room-loading]") {
   SpawnRecorder host;
   host.secondary_template = 0;
-  PutEnemy(host.records, 0, {.enemy_id = 0});
+  host.placements.emplace_back(RoomEnemyPlacement{.enemy = 0});
   for (std::size_t index = 1; index <= 4; ++index) {
-    PutObject(host.records, index, {.slot = kAnyObjectSlot});
+    host.placements.emplace_back(RoomObjectPlacement{});
   }
-  PutEnemy(host.records, 5, {.enemy_id = 0, .slot = 3});
+  host.placements.emplace_back(RoomEnemyPlacement{.enemy = 0, .slot = 3});
   SpawnRoomActors(host);
 
   CHECK(host.enemies ==
-        std::vector<SpawnedEnemy>{{.slot = 2, .enemy_id = 0, .flags = 6}});
+        std::vector<SpawnedEnemy>{{.slot = 2, .enemy_id = 0, .flags = 1}});
   std::vector<int> object_slots;
   for (const SpawnedActor& object : host.objects) {
     object_slots.push_back(object.slot);
@@ -1171,11 +1114,12 @@ TEST_CASE("Placements naming a missing template or slot are refused",
           "[field][field-room-loading]") {
   SpawnRecorder host;
   host.secondary_template = 0;
-  PutEnemy(host.records, 0, {.enemy_id = 3});
-  PutEnemy(host.records, 1, {.enemy_id = 0, .slot = 20});
-  PutObject(host.records, 2, {.slot = 40});
-  PutEnemy(host.records, 3, {.enemy_id = 0, .slot = 13});
-  PutEnemy(host.records, 4, {.enemy_id = kUntemplatedEnemyId, .slot = 2});
+  host.placements = {
+      RoomEnemyPlacement{.enemy = 3},
+      RoomEnemyPlacement{.enemy = 0, .slot = 20},
+      RoomObjectPlacement{.slot = 40},
+      RoomEnemyPlacement{.enemy = 0, .slot = 13},
+      RoomEnemyPlacement{.enemy = Content::kRoomUntemplatedEnemy, .slot = 2}};
   SpawnRoomActors(host);
 
   CHECK(host.refusals ==
@@ -1186,8 +1130,27 @@ TEST_CASE("Placements naming a missing template or slot are refused",
             {.refusal = RoomLoadRefusal::kActorSlot, .value = 13}});
   CHECK(host.enemies.empty());
   CHECK(host.objects.empty());
-  CHECK(host.plain == std::vector<SpawnedActor>{{.slot = 2, .flags = 6}});
+  CHECK(host.plain == std::vector<SpawnedActor>{{.slot = 2, .flags = 1}});
   CHECK(host.remembered.size() == 5);
+  CHECK(host.zud_frees == 1);
+}
+
+TEST_CASE("A templated enemy past the actors' spawn indexes is refused",
+          "[field][field-room-loading]") {
+  SpawnRecorder host;
+  host.placements.assign(kRoomPlacementIndexEnd, kHiddenObject);
+  host.placements.emplace_back(RoomEnemyPlacement{.enemy = 0});
+  host.placements.emplace_back(
+      RoomEnemyPlacement{.enemy = Content::kRoomUntemplatedEnemy});
+  SpawnRoomActors(host);
+
+  constexpr auto kPastEnd = static_cast<int>(kRoomPlacementIndexEnd);
+  CHECK(host.refusals ==
+        std::vector<Refusal>{
+            {.refusal = RoomLoadRefusal::kPlacementIndex, .value = kPastEnd}});
+  CHECK(host.enemies.empty());
+  CHECK(host.plain == std::vector<SpawnedActor>{{.slot = 2, .flags = 1}});
+  CHECK(host.remembered.size() == kRememberedHiddenFlags);
   CHECK(host.zud_frees == 1);
 }
 
@@ -1195,8 +1158,8 @@ TEST_CASE("Spawning stops when no actor slot is free",
           "[field][field-room-loading]") {
   SpawnRecorder object_first;
   object_first.occupied.fill(true);
-  PutObject(object_first.records, 0, {.slot = kAnyObjectSlot});
-  PutEnemy(object_first.records, 1, {.enemy_id = 0});
+  object_first.placements = {RoomObjectPlacement{},
+                             RoomEnemyPlacement{.enemy = 0}};
   SpawnRoomActors(object_first);
   CHECK(object_first.diagnostics ==
         std::vector{RoomLoadDiagnostic::kNoFreeActorSlot});
@@ -1205,8 +1168,8 @@ TEST_CASE("Spawning stops when no actor slot is free",
 
   SpawnRecorder enemy_first;
   enemy_first.occupied.fill(true);
-  PutEnemy(enemy_first.records, 0, {.enemy_id = 0});
-  PutObject(enemy_first.records, 1, {.slot = kAnyObjectSlot});
+  enemy_first.placements = {RoomEnemyPlacement{.enemy = 0},
+                            RoomObjectPlacement{}};
   SpawnRoomActors(enemy_first);
   CHECK(enemy_first.diagnostics ==
         std::vector{RoomLoadDiagnostic::kNoFreeActorSlot});
@@ -1218,9 +1181,8 @@ TEST_CASE("Spawning stops when no actor slot is free",
 TEST_CASE("Spawning remembers at most 32 placements' hidden flags",
           "[field][field-room-loading]") {
   SpawnRecorder hidden;
-  for (std::size_t index = 0; index < 3; ++index) {
-    PutEnemy(hidden.records, index, {.enemy_id = 0}, 1);
-  }
+  hidden.placements.assign(3, RoomEnemyPlacement{.enemy = 0});
+  hidden.hidden.assign(3, 1);
   SpawnRoomActors(hidden);
   CHECK(hidden.enemies.empty());
   CHECK(hidden.remembered ==
@@ -1230,9 +1192,7 @@ TEST_CASE("Spawning remembers at most 32 placements' hidden flags",
   CHECK(hidden.zud_frees == 1);
 
   SpawnRecorder many;
-  for (std::size_t index = 0; index < 40; ++index) {
-    PutObject(many.records, index, {.flag_min = 1, .slot = kAnyObjectSlot});
-  }
+  many.placements.assign(40, kHiddenObject);
   SpawnRoomActors(many);
   CHECK(many.objects.empty());
   REQUIRE(many.remembered.size() == kRememberedHiddenFlags);
@@ -1327,11 +1287,10 @@ void Remember(Actors::RememberedEnemy& enemy, std::uint8_t spawn_tag,
 
 TEST_CASE("A remembered room restores its enemies' hidden flags",
           "[field][field-room-loading]") {
-  const std::vector<RoomPlacement> placements{Enemy({}, 1), Enemy({}, 0),
-                                              Enemy({}, 1)};
+  const std::vector<std::uint8_t> hidden{1, 0, 1};
   Actors::RoomEnemyMemory memory = CachedRooms();
   const auto flags =
-      RestoreRoomEnemyCache(memory, {.zone_id = 5, .room_id = 7}, placements);
+      RestoreRoomEnemyCache(memory, {.zone_id = 5, .room_id = 7}, hidden);
   CHECK(flags == std::vector<HiddenFlag>{{.placement_index = 0, .hidden = 1},
                                          {.placement_index = 1, .hidden = 1},
                                          {.placement_index = 2, .hidden = 0}});
@@ -1342,14 +1301,14 @@ TEST_CASE("A remembered room restores its enemies' hidden flags",
 
 TEST_CASE("A new room replaces the oldest remembered room",
           "[field][field-room-loading]") {
-  const std::vector<RoomPlacement> placements{Enemy({}, 1)};
+  const std::vector<std::uint8_t> hidden{1};
   Actors::RoomEnemyMemory memory = CachedRooms();
   memory.rooms[1].zone = 9;
   memory.rooms[1].map = 9;
   memory.rooms[1].recency = 0;
   memory.rooms[3].recency = 4;
   const auto flags =
-      RestoreRoomEnemyCache(memory, {.zone_id = 9, .room_id = 9}, placements);
+      RestoreRoomEnemyCache(memory, {.zone_id = 9, .room_id = 9}, hidden);
   CHECK(flags.empty());
   CHECK(memory.current_room == 1);
   CHECK(Recency(memory) == std::vector<std::uint8_t>{1, 4, 0, 3});
@@ -1359,9 +1318,9 @@ TEST_CASE("A new room replaces the oldest remembered room",
 
 TEST_CASE("A new room evicts the least recent room when the cache is full",
           "[field][field-room-loading]") {
-  const std::vector<RoomPlacement> placements{Enemy({}, 1)};
+  const std::vector<std::uint8_t> hidden{1};
   Actors::RoomEnemyMemory full = CachedRooms();
-  CHECK(RestoreRoomEnemyCache(full, {.zone_id = 9, .room_id = 9}, placements)
+  CHECK(RestoreRoomEnemyCache(full, {.zone_id = 9, .room_id = 9}, hidden)
             .empty());
   CHECK(full.current_room == 2);
   CHECK(Recency(full) == std::vector<std::uint8_t>{1, 3, 4, 2});
@@ -1371,27 +1330,33 @@ TEST_CASE("A new room evicts the least recent room when the cache is full",
 
 class PlacementRecorder : public RoomPlacementHost {
  public:
-  [[nodiscard]] std::span<const std::byte> EncounterPlacements(
-      std::span<const std::byte> room) override {
-    return encounter.empty() ? room : std::span<const std::byte>(encounter);
+  [[nodiscard]] std::optional<PlacementList> EncounterPlacements() override {
+    return encounter;
   }
-  void StorePlacements(std::span<const std::byte> records) override {
-    stored.assign(records.begin(), records.end());
+  void ReplacePlacements(PlacementList replacement) override {
+    replaced = std::move(replacement);
   }
 
-  Bytes encounter;
-  Bytes stored;
+  std::optional<PlacementList> encounter;
+  std::optional<PlacementList> replaced;
 };
 
-TEST_CASE("A room's placements are stored, or the encounter's in their place",
+TEST_CASE("A room keeps its placements unless an encounter replaces them",
           "[field][field-room-loading]") {
-  const Bytes room = Filled(kRoomPlacementBytes, 0x11);
   PlacementRecorder host;
-  LoadRoomEnemyPlacements(host, room);
-  CHECK(host.stored == room);
-  host.encounter = Filled(kRoomPlacementBytes * 2, 0x22);
-  LoadRoomEnemyPlacements(host, room);
-  CHECK(host.stored == host.encounter);
+  LoadRoomEnemyPlacements(host);
+  CHECK_FALSE(host.replaced.has_value());
+
+  const PlacementList encounter{RoomEnemyPlacement{.enemy = 2},
+                                RoomObjectPlacement{.model = 5}};
+  host.encounter = encounter;
+  LoadRoomEnemyPlacements(host);
+  CHECK(Required(host.replaced) == encounter);
+
+  host.encounter = PlacementList{};
+  LoadRoomEnemyPlacements(host);
+  const PlacementList& emptied = Required(host.replaced);
+  CHECK(emptied.empty());
 }
 
 // --- The room sections
@@ -1603,16 +1568,16 @@ TEST_CASE("A room file's sections decode within the file",
           "[field][field-room-loading]") {
   const Bytes file = RoomFileBytes(StandardRoom());
   const auto decoded = DecodeRoomFile(file);
-  CHECK(
-      Required(decoded) ==
-      RoomFileLayout{.room_sections = {.offset = 0x70,
-                                       .bytes = kRoomSectionHeaderBytes +
-                                                kRoomEnvironmentBytes},
-                     .cleared = {.offset = 0x30, .bytes = 4},
-                     .script = {.offset = 0x34, .bytes = 8},
-                     .doors = {.offset = 0x3C, .bytes = 4},
-                     .enemies = {.offset = 0x40, .bytes = kRoomPlacementBytes},
-                     .loot = {.offset = 0x68, .bytes = 8}});
+  CHECK(Required(decoded) ==
+        RoomFileLayout{
+            .room_sections = {.offset = 0x70,
+                              .bytes = kRoomSectionHeaderBytes +
+                                       kRoomEnvironmentBytes},
+            .cleared = {.offset = 0x30, .bytes = 4},
+            .script = {.offset = 0x34, .bytes = 8},
+            .doors = {.offset = 0x3C, .bytes = 4},
+            .enemies = {.offset = 0x40, .bytes = kPlacementRecordBytes},
+            .loot = {.offset = 0x68, .bytes = 8}});
 
   Bytes sections_at_end = file;
   Put(sections_at_end, 0x00, static_cast<std::int32_t>(file.size()));
@@ -1675,8 +1640,13 @@ class RoomLoadRecorder
     timer_scope = SceneTimerScope::kRoom;
   }
 
-  [[nodiscard]] std::span<const std::byte> PlacementRecords() const override {
-    return stored;
+  [[nodiscard]] std::span<const RoomPlacement> Placements() const override {
+    return placements;
+  }
+  [[nodiscard]] std::uint8_t PlacementHidden(
+      std::size_t placement_index) const override {
+    return placement_index < hidden.size() ? hidden[placement_index]
+                                           : std::uint8_t{0};
   }
   [[nodiscard]] bool ActorSlotOccupied(int slot) const override {
     return occupied.at(static_cast<std::size_t>(slot));
@@ -1686,8 +1656,8 @@ class RoomLoadRecorder
       int /*enemy_id*/) const override {
     return false;
   }
-  void SpawnEnemy(int slot, std::size_t /*placement_index*/, int /*enemy_id*/,
-                  int /*flags*/) override {
+  void SpawnEnemy(int slot, std::size_t /*placement_index*/,
+                  const RoomEnemyPlacement& /*enemy*/, int /*flags*/) override {
     occupied.at(static_cast<std::size_t>(slot)) = true;
     Log("SpawnEnemy " + std::to_string(slot));
   }
@@ -1717,13 +1687,13 @@ class RoomLoadRecorder
   void StepAshley(const EntryStep& /*step*/) override { Log("StepAshley"); }
   void SettleAshley() override { Log("SettleAshley"); }
 
-  [[nodiscard]] std::span<const std::byte> EncounterPlacements(
-      std::span<const std::byte> records) override {
-    return records;
+  [[nodiscard]] std::optional<PlacementList> EncounterPlacements() override {
+    return encounter;
   }
-  void StorePlacements(std::span<const std::byte> records) override {
-    Log("StorePlacements");
-    stored.assign(records.begin(), records.end());
+  void ReplacePlacements(PlacementList replacement) override {
+    Log("ReplacePlacements");
+    hidden.assign(replacement.size(), 0);
+    placements = std::move(replacement);
   }
 
   void ResetGameplayInspection() override { Log("ResetGameplayInspection"); }
@@ -1757,9 +1727,9 @@ class RoomLoadRecorder
     memory = updated;
   }
   void SetPlacementHidden(std::size_t placement_index,
-                          std::uint8_t hidden) override {
+                          std::uint8_t hidden_flag) override {
     Log("SetPlacementHidden " + std::to_string(placement_index));
-    stored.at(placement_index * kRoomPlacementBytes + 2) = std::byte{hidden};
+    hidden.at(placement_index) = hidden_flag;
   }
   void MarkRoomVisitPending() override { Log("MarkRoomVisitPending"); }
   [[nodiscard]] int CollisionMapDimensions() const override {
@@ -1836,7 +1806,10 @@ class RoomLoadRecorder
     Log("InvalidateControllerConnections");
   }
 
-  Bytes stored;
+  // The installed room's placements: one enemy for any slot.
+  PlacementList placements{RoomEnemyPlacement{}};
+  std::vector<std::uint8_t> hidden = std::vector<std::uint8_t>(1);
+  std::optional<PlacementList> encounter;
   std::array<bool, kRoomActorSlots> occupied{};
   std::vector<std::uint8_t> remembered;
   CurrentRoom destination{.zone_id = 5, .room_id = 2};
@@ -1936,7 +1909,6 @@ TEST_CASE("Finishing a room load enters the room and starts its play",
                                  "ClearRoomResetWords",
                                  "CaptureBackgroundColors",
                                  "LoadRoomEvents",
-                                 "StorePlacements",
                                  "FreeLoadedData",
                                  "StoreRoomEnemyMemory",
                                  "PlaceAshley",
@@ -1979,8 +1951,26 @@ TEST_CASE("Finishing a room load stores its events and enemies",
   CHECK(host.event_loads == 1);
   CHECK(host.first_entry);
   CHECK(host.entry_mode == kResumedNewGameEntryMode);
-  CHECK(host.stored == StandardRoom().enemies);
+  CHECK_FALSE(host.Called("ReplacePlacements"));
+  CHECK(host.placements == PlacementList{RoomEnemyPlacement{}});
   CHECK(host.remembered == std::vector<std::uint8_t>{0});
+}
+
+TEST_CASE("An encounter's placements replace the room's, none hidden",
+          "[field][field-room-loading]") {
+  RoomLoadRecorder host;
+  host.hidden = {1};
+  host.encounter = PlacementList{RoomEnemyPlacement{.enemy = 0},
+                                 RoomEnemyPlacement{.enemy = 0}};
+  FinishRoomLoad(host, 2);
+  CHECK(LogFrom(host.log, "LoadRoomEvents", 3) ==
+        std::vector<std::string>{"LoadRoomEvents", "ReplacePlacements",
+                                 "FreeLoadedData"});
+  CHECK(host.placements == host.encounter);
+  CHECK(host.hidden == std::vector<std::uint8_t>{0, 0});
+  CHECK(host.Called("SpawnEnemy 2"));
+  CHECK(host.Called("SpawnEnemy 3"));
+  CHECK(host.remembered == std::vector<std::uint8_t>{0, 0});
 }
 
 TEST_CASE("Finishing a room load remembers the room and frames the camera",
@@ -2083,7 +2073,7 @@ TEST_CASE("A remembered room hides the enemies it remembers hidden",
   CHECK(LogFrom(host.log, "StoreRoomEnemyMemory", 3) ==
         std::vector<std::string>{"StoreRoomEnemyMemory", "SetPlacementHidden 0",
                                  "PlaceAshley"});
-  CHECK(Get<std::uint8_t>(host.stored, 2) == 1);
+  CHECK(host.hidden == std::vector<std::uint8_t>{1});
   CHECK_FALSE(host.Called("SpawnEnemy 2"));
   CHECK(host.remembered == std::vector<std::uint8_t>{1});
   CHECK(host.memory.current_room == 1);
@@ -2126,12 +2116,13 @@ TEST_CASE("A room's started or triggered event runs in place of exploring",
 void CheckNoRoomActorStartup(const RoomLoadRecorder& host) {
   CHECK_FALSE(host.Called("PrepareCutsceneActors"));
   CHECK_FALSE(host.Called("PlaceAshley"));
-  CHECK_FALSE(host.Called("StorePlacements"));
+  CHECK_FALSE(host.Called("ReplacePlacements"));
 }
 
 TEST_CASE("A refused room event load cannot start room play",
           "[field][field-room-loading][room-event-failure]") {
   RoomLoadRecorder host;
+  host.encounter = PlacementList{RoomEnemyPlacement{}};
   host.event_result = std::unexpected(VS::Event::RoomEventLoadError{
       VS::Event::RoomEventRefusal::kAllocation, 8});
   CHECK_FALSE(FinishRoomLoad(host, 2));
@@ -2149,6 +2140,7 @@ TEST_CASE("A refused encounter event load cannot start room play",
           "[field][field-room-loading][room-event-failure]") {
   RoomLoadRecorder host;
   host.room_events = false;
+  host.encounter = PlacementList{RoomEnemyPlacement{}};
   host.event_result = std::unexpected(VS::Event::RoomEventLoadError{
       VS::Event::RoomEventRefusal::kAllocation, 8});
   CHECK_FALSE(FinishRoomLoad(host, 2));
@@ -2201,10 +2193,12 @@ TEST_CASE("An encounter room loads the encounter's events",
           "[field][field-room-loading]") {
   RoomLoadRecorder encounter;
   encounter.room_events = false;
+  encounter.encounter = PlacementList{RoomEnemyPlacement{}};
   FinishRoomLoad(encounter, 2);
   CHECK(LogFrom(encounter.log, "CaptureBackgroundColors", 3) ==
         std::vector<std::string>{"CaptureBackgroundColors",
-                                 "LoadEncounterRoomEvents", "StorePlacements"});
+                                 "LoadEncounterRoomEvents",
+                                 "ReplacePlacements"});
   CHECK(encounter.event_loads == 0);
   CHECK(encounter.entry_mode == kResumedNewGameEntryMode);
 }
@@ -2219,7 +2213,7 @@ TEST_CASE("A continued entry to a room without loot keeps its entry mode",
   FinishRoomLoad(continued, 2);
   CHECK_FALSE(continued.first_entry);
   CHECK(continued.entry_mode == 2);
-  CHECK(continued.Called("StorePlacements"));
+  CHECK(continued.Called("SpawnEnemy 2"));
 }
 
 TEST_CASE("A room load waits for an already pending read",
@@ -2246,7 +2240,6 @@ class UnloadRecorder : public SectionStore<Recording<RoomUnloadHost>> {
   void UpdateWhileLoading() override { Log("UpdateWhileLoading"); }
   void FreeRoomEventSections() override { Log("FreeRoomEventSections"); }
   void MarkCurrentRoomVisited() override { Log("MarkCurrentRoomVisited"); }
-  void FreePlacements() override { Log("FreePlacements"); }
   void FreeScriptedActorAi() override { Log("FreeScriptedActorAi"); }
   void ResetRoomActorState() override { Log("ResetRoomActorState"); }
   void FreePrimitiveBuffers() override { Log("FreePrimitiveBuffers"); }
@@ -2271,7 +2264,7 @@ TEST_CASE("Unloading the room frees it and removes the room's actors",
       "DrawTransitionFrame",     "UpdateWhileLoading",
       "FreeRoomEventSections",   "MarkCurrentRoomVisited",
       "ReleaseRoomResources",    "FreeRoom",
-      "FreePlacements",          "FreeScriptedActorAi"};
+      "FreeScriptedActorAi"};
   for (int slot = kFirstRoomActorSlot; slot < kRoomActorSlots; ++slot) {
     expected.push_back("RemoveActor " + std::to_string(slot));
   }

@@ -7,8 +7,11 @@
 #include <iterator>
 #include <optional>
 #include <span>
+#include <utility>
+#include <variant>
 #include <vector>
 
+#include "Content/RoomGameplay.hpp"
 #include "Field/RoomEffectsCore.hpp"
 #include "Render/TimImage.hpp"
 
@@ -59,69 +62,24 @@ constexpr std::size_t kEnemySizeAt = 0x24;
 constexpr std::size_t kLootOffsetAt = 0x28;
 constexpr std::size_t kLootSizeAt = 0x2C;
 
-// A placement record (VS::Field::MpdEnemySpawn and VS::Field::MpdObjectSpawn).
-constexpr std::size_t kPlacementKindAt = 0x00;
-constexpr std::size_t kPlacementHiddenAt = 0x02;
-constexpr std::size_t kEnemyIdAt = 0x04;
-constexpr std::size_t kEnemySlotAt = 0x05;
-constexpr std::size_t kEnemyFlagTestAt = 0x06;
-constexpr std::size_t kEnemyStatTestAt = 0x07;
-constexpr std::size_t kEnemyFlagValueAt = 0x08;
-constexpr std::size_t kEnemyStatValueAt = 0x0A;
-constexpr std::size_t kEnemyTileXAt = 0x0C;
-constexpr std::size_t kEnemySurfaceAt = 0x0D;
-constexpr std::size_t kEnemyTileZAt = 0x0E;
-constexpr std::size_t kEnemyFacingQuadrantAt = 0x0F;
-constexpr std::size_t kEnemyFacingAt = 0x23;
-constexpr std::size_t kEnemyRetainAfterDefeatAt = 0x24;
-constexpr std::size_t kEnemySceneTestAt = 0x27;
-constexpr std::size_t kObjectFlagAt = 0x04;
-constexpr std::size_t kObjectFlagMinAt = 0x06;
-constexpr std::size_t kObjectFlagMaxAt = 0x07;
-constexpr std::size_t kObjectSlotAt = 0x08;
-constexpr std::size_t kObjectTileXAt = 0x0A;
-constexpr std::size_t kObjectTileZAt = 0x0B;
-constexpr std::size_t kObjectSurfaceAt = 0x0C;
-constexpr std::size_t kObjectFacingQuadrantAt = 0x0D;
-constexpr std::size_t kObjectModelAt = 0x0E;
-
 // The placement tests (146C.c:14936-15016): the scene test reads script
 // flags 1 and 2, the flag test flag 0x82, and the stat test Ashley's hit
-// points or the flag in the stat value's low 10 bits against its top 6.
+// points or the placement's stat flag.
 constexpr int kSceneFirstFlag = 1;
 constexpr int kSceneSecondFlag = 2;
 constexpr int kPlacementFlag = 0x82;
-constexpr std::uint16_t kStatValueMask = 0x3FF;
-constexpr int kStatThresholdShift = 10;
-constexpr std::uint16_t kObjectFlagMask = 0x3FF;
-// The test codes; 0 and any other code pass.
-constexpr std::uint8_t kSceneFirstFlagClear = 1;
-constexpr std::uint8_t kSceneFirstFlagSet = 2;
-constexpr std::uint8_t kSceneSecondFlagSet = 3;
-constexpr std::uint8_t kFlagEqual = 1;
-constexpr std::uint8_t kFlagAtMost = 2;
-constexpr std::uint8_t kFlagAtLeast = 3;
-constexpr std::uint8_t kStatHpAtMost = 1;
-constexpr std::uint8_t kStatHpAtLeast = 2;
-constexpr std::uint8_t kStatFlagEqual = 3;
-constexpr std::uint8_t kStatFlagAtMost = 4;
-constexpr std::uint8_t kStatFlagAtLeast = 5;
+constexpr std::uint32_t kObjectFlagMask = 0x3FF;
 
-// The enemy spawn flags (146C.c:15020-15036): facing codes 1 and 2 pick
-// their own, every other code the default.
-constexpr std::uint8_t kFacingCodeOne = 1;
-constexpr std::uint8_t kFacingCodeTwo = 2;
-constexpr int kDefaultFacingSpawnFlags = 6;
-constexpr int kFacingOneSpawnFlags = 0;
-constexpr int kFacingTwoSpawnFlags = 1;
+// The enemy spawn flags (146C.c:15020-15036) of each disposition.
+constexpr int kPeacefulSpawnFlags = 6;
+constexpr int kNeutralSpawnFlags = 0;
+constexpr int kHostileSpawnFlags = 1;
 constexpr int kRetainAfterDefeatSpawnFlag = 0x80;
 
-// The object model word: the model in bits 12-15 and 8-11, the material in
-// bits 5-7 (as 2-4).
-constexpr int kObjectModelHighShift = 12;
-constexpr int kObjectModelLowMask = 0xF00;
-constexpr int kObjectMaterialShift = 3;
-constexpr int kObjectMaterialMask = 0x1C;
+// An object's material code takes bits 2-4 of its material, above the facing
+// quadrant.
+constexpr unsigned kObjectMaterialShift = 2;
+constexpr std::uint32_t kFacingQuadrantMask = 3;
 
 // The collision map header (VS::Field::MpdCollisionHeader).
 constexpr std::size_t kCollisionWidthAt = 0;
@@ -155,6 +113,11 @@ constexpr int kExploringStep = 4;
 [[nodiscard]] std::int32_t LoadWord(std::span<const std::byte> bytes,
                                     std::size_t offset) {
   return Load<std::int32_t>(bytes, offset);
+}
+
+[[nodiscard]] std::uint16_t LoadHalfword(std::span<const std::byte> bytes,
+                                         std::size_t offset) {
+  return Load<std::uint16_t>(bytes, offset);
 }
 
 [[nodiscard]] std::span<const std::byte> Section(
@@ -453,93 +416,76 @@ int ZoneSoundFileId(int zone_music_id) { return zone_music_id; }
 // --- Room placements
 
 namespace {
-[[nodiscard]] std::uint8_t LoadByte(std::span<const std::byte> bytes,
-                                    std::size_t offset) {
-  return Load<std::uint8_t>(bytes, offset);
-}
+using Content::RoomEnemyPlacement;
+using Content::RoomObjectPlacement;
+using Content::RoomPlacement;
 
-[[nodiscard]] std::uint16_t LoadHalfword(std::span<const std::byte> bytes,
-                                         std::size_t offset) {
-  return Load<std::uint16_t>(bytes, offset);
-}
-
-[[nodiscard]] EnemyPlacement DecodeEnemyPlacement(
-    std::span<const std::byte> record) {
-  return {
-      .enemy_id = LoadByte(record, kEnemyIdAt),
-      .slot = LoadByte(record, kEnemySlotAt),
-      .flag_test = LoadByte(record, kEnemyFlagTestAt),
-      .stat_test = LoadByte(record, kEnemyStatTestAt),
-      .flag_value = LoadHalfword(record, kEnemyFlagValueAt),
-      .stat_value = LoadHalfword(record, kEnemyStatValueAt),
-      .placement = {.tile_x = LoadByte(record, kEnemyTileXAt),
-                    .surface = LoadByte(record, kEnemySurfaceAt),
-                    .tile_z = LoadByte(record, kEnemyTileZAt),
-                    .facing = LoadByte(record, kEnemyFacingQuadrantAt)},
-      .facing = LoadByte(record, kEnemyFacingAt),
-      .retain_after_defeat = LoadByte(record, kEnemyRetainAfterDefeatAt) != 0,
-      .scene_test = LoadByte(record, kEnemySceneTestAt)};
-}
-
-[[nodiscard]] ObjectPlacement DecodeObjectPlacement(
-    std::span<const std::byte> record) {
-  return {.flag = LoadHalfword(record, kObjectFlagAt),
-          .flag_min = LoadByte(record, kObjectFlagMinAt),
-          .flag_max = LoadByte(record, kObjectFlagMaxAt),
-          .slot = LoadByte(record, kObjectSlotAt),
-          .tile_x = LoadByte(record, kObjectTileXAt),
-          .tile_z = LoadByte(record, kObjectTileZAt),
-          .surface = LoadByte(record, kObjectSurfaceAt),
-          .facing = LoadByte(record, kObjectFacingQuadrantAt),
-          .model = LoadHalfword(record, kObjectModelAt)};
-}
-
-[[nodiscard]] bool SceneTestPasses(std::uint8_t test,
+[[nodiscard]] bool SceneTestPasses(Content::RoomSceneTest test,
                                    const PlacementTestHost& host) {
   switch (test) {
-    case kSceneFirstFlagClear:
+    case Content::RoomSceneTest::kFlag1Clear:
       return host.ScriptFlag(kSceneFirstFlag) == 0;
-    case kSceneFirstFlagSet:
+    case Content::RoomSceneTest::kFlag1Set:
       return host.ScriptFlag(kSceneFirstFlag) == 1;
-    case kSceneSecondFlagSet:
+    case Content::RoomSceneTest::kFlag2Set:
       return host.ScriptFlag(kSceneSecondFlag) == 1;
-    default:
-      return true;
+    case Content::RoomSceneTest::kNone:
+      break;
   }
+  return true;
 }
 
-[[nodiscard]] bool FlagTestPasses(const EnemyPlacement& enemy,
+[[nodiscard]] bool FlagTestPasses(const RoomEnemyPlacement& enemy,
                                   const PlacementTestHost& host) {
+  const auto flag = [&host] {
+    return std::uint32_t{host.ScriptFlag(kPlacementFlag)};
+  };
   switch (enemy.flag_test) {
-    case kFlagEqual:
-      return host.ScriptFlag(kPlacementFlag) == enemy.flag_value;
-    case kFlagAtMost:
-      return host.ScriptFlag(kPlacementFlag) <= enemy.flag_value;
-    case kFlagAtLeast:
-      return host.ScriptFlag(kPlacementFlag) >= enemy.flag_value;
-    default:
-      return true;
+    case Content::RoomFlagTest::kEqual:
+      return flag() == enemy.flag_value;
+    case Content::RoomFlagTest::kAtMost:
+      return flag() <= enemy.flag_value;
+    case Content::RoomFlagTest::kAtLeast:
+      return flag() >= enemy.flag_value;
+    case Content::RoomFlagTest::kNone:
+      break;
   }
+  return true;
 }
 
-[[nodiscard]] bool StatTestPasses(const EnemyPlacement& enemy,
+[[nodiscard]] bool StatTestPasses(const RoomEnemyPlacement& enemy,
                                   const PlacementTestHost& host) {
-  const int value = enemy.stat_value & kStatValueMask;
-  const int threshold = enemy.stat_value >> kStatThresholdShift;
+  const auto hp = [&host] {
+    return static_cast<std::int64_t>(host.AshleyCurrentHp());
+  };
+  const auto flag = [&host, &enemy] {
+    return std::uint32_t{host.ScriptFlag(static_cast<int>(enemy.stat_flag))};
+  };
+  const auto value = static_cast<std::int64_t>(enemy.stat_value);
   switch (enemy.stat_test) {
-    case kStatHpAtMost:
-      return host.AshleyCurrentHp() <= value;
-    case kStatHpAtLeast:
-      return host.AshleyCurrentHp() >= value;
-    case kStatFlagEqual:
-      return host.ScriptFlag(value) == threshold;
-    case kStatFlagAtMost:
-      return host.ScriptFlag(value) <= threshold;
-    case kStatFlagAtLeast:
-      return host.ScriptFlag(value) >= threshold;
-    default:
-      return true;
+    case Content::RoomStatTest::kHpAtMost:
+      return hp() <= value;
+    case Content::RoomStatTest::kHpAtLeast:
+      return hp() >= value;
+    case Content::RoomStatTest::kFlagEqual:
+      return flag() == enemy.stat_value;
+    case Content::RoomStatTest::kFlagAtMost:
+      return flag() <= enemy.stat_value;
+    case Content::RoomStatTest::kFlagAtLeast:
+      return flag() >= enemy.stat_value;
+    case Content::RoomStatTest::kNone:
+      break;
   }
+  return true;
+}
+
+// The slot a placement names, which the free slot searches pass over; an
+// object without one names kAnyObjectSlot.
+[[nodiscard]] std::uint32_t NamedSlot(const RoomPlacement& placement) {
+  if (const auto* enemy = std::get_if<RoomEnemyPlacement>(&placement)) {
+    return enemy->slot;
+  }
+  return std::get<RoomObjectPlacement>(placement).slot.value_or(kAnyObjectSlot);
 }
 
 // The actor slots the room's placements name, which the free slot searches
@@ -582,38 +528,44 @@ struct EnemySlot {
 
 // decomp: BATTLE.PRG func_80089114 (src/BATTLE/BATTLE.PRG/146C.c:14772-15008)
 [[nodiscard]] EnemySlot ChooseEnemySlot(RoomActorSpawnHost& host,
-                                        ReservedSlots& reserved, int named,
-                                        bool secondary) {
+                                        ReservedSlots& reserved,
+                                        std::uint32_t named, bool secondary) {
   if (named == 0) {
     return FirstFreeEnemySlot(host, reserved, secondary);
   }
-  const int body = named + kSecondaryBodySlotOffset;
-  if (named >= kRoomActorSlots || (secondary && body >= kRoomActorSlots)) {
-    host.Refuse(RoomLoadRefusal::kActorSlot, named);
-    return {.choice = SlotChoice::kRefused, .slot = named};
+  const auto slot = static_cast<int>(named);
+  if (named >= kRoomActorSlots ||
+      (secondary && slot + kSecondaryBodySlotOffset >= kRoomActorSlots)) {
+    host.Refuse(RoomLoadRefusal::kActorSlot, slot);
+    return {.choice = SlotChoice::kRefused, .slot = slot};
   }
   if (secondary) {
+    const int body = slot + kSecondaryBodySlotOffset;
     if (!SlotFree(host, reserved, body)) {
-      return {.choice = SlotChoice::kNoFreeSlot, .slot = named};
+      return {.choice = SlotChoice::kNoFreeSlot, .slot = slot};
     }
     reserved.at(static_cast<std::size_t>(body)) = true;
   }
-  return {.choice = SlotChoice::kChosen, .slot = named};
+  return {.choice = SlotChoice::kChosen, .slot = slot};
 }
 
 // False when no slot is free, which ends the spawning.
 bool SpawnEnemyPlacement(RoomActorSpawnHost& host, ReservedSlots& reserved,
-                         const RoomPlacement& placement, std::size_t index) {
-  const EnemyPlacement& enemy = placement.enemy;
-  const int enemy_id = enemy.enemy_id;
-  const bool templated = enemy_id != kUntemplatedEnemyId;
-  const int templates = host.ZoneEnemyCount();
-  if (templated && enemy_id >= templates) {
+                         const RoomEnemyPlacement& enemy, std::size_t index) {
+  const bool templated = enemy.enemy != Content::kRoomUntemplatedEnemy;
+  const auto templates =
+      static_cast<std::uint32_t>(std::max(host.ZoneEnemyCount(), 0));
+  if (templated && enemy.enemy >= templates) {
     host.Refuse(RoomLoadRefusal::kEnemyTemplate, static_cast<int>(index));
     return true;
   }
+  if (templated && index >= kRoomPlacementIndexEnd) {
+    host.Refuse(RoomLoadRefusal::kPlacementIndex, static_cast<int>(index));
+    return true;
+  }
   const bool secondary =
-      enemy_id < templates && host.TemplateUsesSecondaryBody(enemy_id);
+      enemy.enemy < templates &&
+      host.TemplateUsesSecondaryBody(static_cast<int>(enemy.enemy));
   const EnemySlot slot = ChooseEnemySlot(host, reserved, enemy.slot, secondary);
   if (slot.choice == SlotChoice::kNoFreeSlot) {
     host.Diagnostic(RoomLoadDiagnostic::kNoFreeActorSlot);
@@ -621,21 +573,21 @@ bool SpawnEnemyPlacement(RoomActorSpawnHost& host, ReservedSlots& reserved,
     return false;
   }
   if (slot.choice == SlotChoice::kRefused ||
-      !EnemyPlacementVisible(placement, host)) {
+      !EnemyPlacementVisible(enemy, host.PlacementHidden(index), host)) {
     return true;
   }
   const int flags = EnemySpawnFlags(enemy);
   if (templated) {
-    host.SpawnEnemy(slot.slot, index, enemy_id, flags);
+    host.SpawnEnemy(slot.slot, index, enemy, flags);
     return true;
   }
-  const Actors::SpawnPlacement& at = enemy.placement;
   host.SpawnUntemplatedEnemy(
       slot.slot,
-      {.tile_x = at.tile_x,
-       .surface = at.surface,
-       .tile_z = at.tile_z,
-       .facing = static_cast<std::uint8_t>(at.facing * kFacingQuadrantUnits)},
+      {.tile_x = static_cast<std::uint8_t>(enemy.tile_x),
+       .surface = static_cast<std::uint8_t>(enemy.surface),
+       .tile_z = static_cast<std::uint8_t>(enemy.tile_z),
+       .facing = static_cast<std::uint8_t>(enemy.facing_quadrant *
+                                           kFacingQuadrantUnits)},
       flags);
   return true;
 }
@@ -643,13 +595,19 @@ bool SpawnEnemyPlacement(RoomActorSpawnHost& host, ReservedSlots& reserved,
 // False when no slot is free, which ends the spawning.
 bool SpawnObjectPlacement(RoomActorSpawnHost& host,
                           const ReservedSlots& reserved,
-                          const ObjectPlacement& object) {
+                          const RoomObjectPlacement& object) {
   if (!ObjectPlacementVisible(object, host)) {
     return true;
   }
-  int slot = object.slot;
-  if (object.slot == kAnyObjectSlot) {
-    slot = kRoomActorSlots;
+  int slot = kRoomActorSlots;
+  const std::optional<std::uint32_t> named = object.slot;
+  if (named.has_value()) {
+    if (*named >= kRoomActorSlots) {
+      host.Refuse(RoomLoadRefusal::kActorSlot, static_cast<int>(*named));
+      return true;
+    }
+    slot = static_cast<int>(*named);
+  } else {
     for (int free = kFirstRoomActorSlot; free < kRoomActorSlots; ++free) {
       if (SlotFree(host, reserved, free)) {
         slot = free;
@@ -660,67 +618,48 @@ bool SpawnObjectPlacement(RoomActorSpawnHost& host,
       host.Diagnostic(RoomLoadDiagnostic::kNoFreeActorSlot);
       return false;
     }
-  } else if (slot >= kRoomActorSlots) {
-    host.Refuse(RoomLoadRefusal::kActorSlot, slot);
-    return true;
   }
   // The object's surface and facing quadrant fill the placement's surface and
   // facing bytes (146C.c:14969-14970).
-  const Actors::SpawnPlacement at{.tile_x = object.tile_x,
-                                  .surface = object.surface,
-                                  .tile_z = object.tile_z,
-                                  .facing = static_cast<std::uint8_t>(
-                                      object.facing * kFacingQuadrantUnits)};
-  const int model = object.model;
+  const Actors::SpawnPlacement at{
+      .tile_x = static_cast<std::uint8_t>(object.tile_x),
+      .surface = static_cast<std::uint8_t>(object.surface),
+      .tile_z = static_cast<std::uint8_t>(object.tile_z),
+      .facing = static_cast<std::uint8_t>(object.facing_quadrant *
+                                          kFacingQuadrantUnits)};
   host.SpawnObject(
-      slot, (model >> kObjectModelHighShift) | (model & kObjectModelLowMask),
-      at,
-      ((model >> kObjectMaterialShift) & kObjectMaterialMask) |
-          (at.facing / kFacingQuadrantUnits));
+      slot, static_cast<int>(object.model), at,
+      static_cast<int>((object.material << kObjectMaterialShift) |
+                       (object.facing_quadrant & kFacingQuadrantMask)));
   return true;
 }
 
 void RememberHiddenFlags(RoomActorSpawnHost& host) {
-  const auto records = host.PlacementRecords();
   const std::size_t count =
-      std::min(records.size() / kRoomPlacementBytes, kRememberedHiddenFlags);
+      std::min(host.Placements().size(), kRememberedHiddenFlags);
   for (std::size_t index = 0; index < count; ++index) {
-    host.RememberHidden(
-        static_cast<int>(index),
-        LoadByte(records, (index * kRoomPlacementBytes) + kPlacementHiddenAt));
+    host.RememberHidden(static_cast<int>(index), host.PlacementHidden(index));
   }
 }
 }  // namespace
 
-std::vector<RoomPlacement> DecodeRoomPlacements(
-    std::span<const std::byte> records) {
-  const std::size_t count = records.size() / kRoomPlacementBytes;
-  std::vector<RoomPlacement> placements;
-  placements.reserve(count);
-  for (std::size_t index = 0; index < count; ++index) {
-    const auto record =
-        records.subspan(index * kRoomPlacementBytes, kRoomPlacementBytes);
-    placements.push_back({.kind = LoadByte(record, kPlacementKindAt),
-                          .hidden = LoadByte(record, kPlacementHiddenAt),
-                          .enemy = DecodeEnemyPlacement(record),
-                          .object = DecodeObjectPlacement(record)});
-  }
-  return placements;
-}
-
-bool EnemyPlacementVisible(const RoomPlacement& placement,
+bool EnemyPlacementVisible(const RoomEnemyPlacement& enemy, std::uint8_t hidden,
                            const PlacementTestHost& host) {
-  const EnemyPlacement& enemy = placement.enemy;
-  return placement.hidden == 0 && SceneTestPasses(enemy.scene_test, host) &&
+  return hidden == 0 && SceneTestPasses(enemy.scene_test, host) &&
          FlagTestPasses(enemy, host) && StatTestPasses(enemy, host);
 }
 
-int EnemySpawnFlags(const EnemyPlacement& enemy) {
-  int flags = kDefaultFacingSpawnFlags;
-  if (enemy.facing == kFacingCodeOne) {
-    flags = kFacingOneSpawnFlags;
-  } else if (enemy.facing == kFacingCodeTwo) {
-    flags = kFacingTwoSpawnFlags;
+int EnemySpawnFlags(const RoomEnemyPlacement& enemy) {
+  int flags = kPeacefulSpawnFlags;
+  switch (enemy.disposition) {
+    case Content::RoomDisposition::kNeutral:
+      flags = kNeutralSpawnFlags;
+      break;
+    case Content::RoomDisposition::kHostile:
+      flags = kHostileSpawnFlags;
+      break;
+    case Content::RoomDisposition::kPeaceful:
+      break;
   }
   if (enemy.retain_after_defeat) {
     flags |= kRetainAfterDefeatSpawnFlag;
@@ -728,29 +667,33 @@ int EnemySpawnFlags(const EnemyPlacement& enemy) {
   return flags;
 }
 
-bool ObjectPlacementVisible(const ObjectPlacement& object,
+bool ObjectPlacementVisible(const RoomObjectPlacement& object,
                             const PlacementTestHost& host) {
-  const int value = host.ScriptFlag(object.flag & kObjectFlagMask);
+  const std::uint32_t value =
+      host.ScriptFlag(static_cast<int>(object.flag & kObjectFlagMask));
   return value >= object.flag_min && value <= object.flag_max;
 }
 
 void SpawnRoomActors(RoomActorSpawnHost& host) {
-  const auto placements = DecodeRoomPlacements(host.PlacementRecords());
+  const std::span<const RoomPlacement> placements = host.Placements();
   if (placements.empty()) {
     return;
   }
   ReservedSlots reserved{};
   for (const RoomPlacement& placement : placements) {
-    if (placement.NamedSlot() < kRoomActorSlots) {
-      reserved.at(placement.NamedSlot()) = true;
+    const std::uint32_t named = NamedSlot(placement);
+    if (named < kRoomActorSlots) {
+      reserved.at(named) = true;
     }
   }
   for (std::size_t index = 0; index < placements.size(); ++index) {
     const RoomPlacement& placement = placements[index];
+    const auto* enemy = std::get_if<RoomEnemyPlacement>(&placement);
     const bool spawning =
-        placement.IsEnemy()
-            ? SpawnEnemyPlacement(host, reserved, placement, index)
-            : SpawnObjectPlacement(host, reserved, placement.object);
+        enemy != nullptr
+            ? SpawnEnemyPlacement(host, reserved, *enemy, index)
+            : SpawnObjectPlacement(host, reserved,
+                                   std::get<RoomObjectPlacement>(placement));
     if (!spawning) {
       return;
     }
@@ -786,7 +729,7 @@ void PlaceAshleyAtRoomEntrance(RoomEntranceHost& host) {
 
 std::vector<HiddenFlag> RestoreRoomEnemyCache(
     Actors::RoomEnemyMemory& memory, const CurrentRoom& room,
-    std::span<const RoomPlacement> placements) {
+    std::span<const std::uint8_t> hidden) {
   std::vector<HiddenFlag> flags;
   auto& rooms = memory.rooms;
   const auto remembered = std::find_if(
@@ -797,13 +740,13 @@ std::vector<HiddenFlag> RestoreRoomEnemyCache(
   if (remembered != rooms.end()) {
     memory.current_room =
         static_cast<std::int32_t>(std::distance(rooms.begin(), remembered));
-    flags.reserve(placements.size());
-    for (std::size_t index = 0; index < placements.size(); ++index) {
+    flags.reserve(hidden.size());
+    for (std::size_t index = 0; index < hidden.size(); ++index) {
       const Actors::RememberedEnemy* enemy =
           Actors::FindRememberedEnemy(memory, static_cast<int>(index));
-      flags.push_back({.placement_index = index,
-                       .hidden = enemy != nullptr ? enemy->hidden
-                                                  : placements[index].hidden});
+      flags.push_back(
+          {.placement_index = index,
+           .hidden = enemy != nullptr ? enemy->hidden : hidden[index]});
     }
   } else {
     const auto oldest =
@@ -829,9 +772,11 @@ std::vector<HiddenFlag> RestoreRoomEnemyCache(
   return flags;
 }
 
-void LoadRoomEnemyPlacements(RoomPlacementHost& host,
-                             std::span<const std::byte> section) {
-  host.StorePlacements(host.EncounterPlacements(section));
+void LoadRoomEnemyPlacements(RoomPlacementHost& host) {
+  auto encounter = host.EncounterPlacements();
+  if (encounter) {
+    host.ReplacePlacements(std::move(*encounter));
+  }
 }
 
 // --- The room sections
@@ -1080,15 +1025,18 @@ struct LoadedRoomFile {
     host.FreeLoadedData(LoadedFile::kRoom);
     return std::nullopt;
   }
-  LoadRoomEnemyPlacements(host, Section(file, layout->enemies));
+  LoadRoomEnemyPlacements(host);
   host.FreeLoadedData(LoadedFile::kRoom);
   return LoadedRoomFile{.room = room, .event_result = *event_result};
 }
 
 void RestoreRoomEnemies(RoomLoadHost& host, const CurrentRoom& room) {
   Actors::RoomEnemyMemory memory = host.LoadRoomEnemyMemory();
-  const auto placements = DecodeRoomPlacements(host.PlacementRecords());
-  const auto flags = RestoreRoomEnemyCache(memory, room, placements);
+  std::vector<std::uint8_t> hidden(host.Placements().size());
+  for (std::size_t index = 0; index < hidden.size(); ++index) {
+    hidden[index] = host.PlacementHidden(index);
+  }
+  const auto flags = RestoreRoomEnemyCache(memory, room, hidden);
   host.StoreRoomEnemyMemory(memory);
   for (const HiddenFlag& flag : flags) {
     host.SetPlacementHidden(flag.placement_index, flag.hidden);
@@ -1174,7 +1122,6 @@ void UnloadCurrentRoom(RoomUnloadHost& host) {
   host.FreeRoomEventSections();
   host.MarkCurrentRoomVisited();
   ReleaseOwnedRoomSections(host, kCurrentRoomOwner);
-  host.FreePlacements();
   host.FreeScriptedActorAi();
   RemoveRoomActors(host);
   host.ResetRoomActorState();
