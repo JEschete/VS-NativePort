@@ -33,6 +33,7 @@ struct InteractionTargetDomain {
   std::uint64_t generation = 1;
   std::size_t trap_count = 0;
   std::size_t chest_count = 0;
+  std::size_t room_object_count = 0;
 };
 
 struct RoomTriggerInfo {
@@ -91,6 +92,15 @@ inline std::optional<std::size_t> ResolveChestTarget(
     ChestTarget target, InteractionTargetDomain domain) {
   if (target.generation != domain.generation ||
       target.index >= domain.chest_count) {
+    return std::nullopt;
+  }
+  return target.index;
+}
+
+inline std::optional<std::size_t> ResolveRoomObjectTarget(
+    RoomObjectTarget target, InteractionTargetDomain domain) {
+  if (target.generation != domain.generation ||
+      target.index >= domain.room_object_count) {
     return std::nullopt;
   }
   return target.index;

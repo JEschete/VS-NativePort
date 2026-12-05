@@ -1470,7 +1470,7 @@ T00231.005,T00231,D_800F1BB0_t,5,unk6,1,short,,,tint enabled,is_active,Tint appl
 T00232.000,T00232,D_800F1D08_t,0,count,0,int,,,,count,Number of matches,med,source:146C.c:5449;use cited by sanity pass;source:146C.c:278
 T00232.001,T00232,D_800F1D08_t,1,values,0,_mpdRoomDoorSection_t *[0],,,,records,Matching door records,med,source:146C.c:5450;use cited by sanity pass;source:146C.c:279
 T00233.000,T00233,D_800F1D28_t,0,unk0,1,int,,,,job_kind,0 free 1 transition 2 countdown-then-apply 3 countdown-then-finish,med,native:Gimmicks.hpp VS::Field::GimmickAnimationJob::job_kind (#441);source:146C.c:16345;use cited by sanity pass;source:146C.c:247
-T00233.001,T00233,D_800F1D28_t,1,unk4,1,_mpdRoomSectionA *,,,,trigger,Trigger record the job acts on,med,native:Gimmicks.hpp VS::Field::GimmickAnimationJob::trigger (#441);source:146C.c:16347;use cited by sanity pass;source:146C.c:248
+T00233.001,T00233,D_800F1D28_t,1,unk4,1,_mpdRoomSectionA *,,,,target,Generation-checked door (RoomObjectTarget) or chest (ChestTarget) handle the job acts on,med,native:Gimmicks.hpp VS::Field::GimmickAnimationJob::target (#441; typed #198);source:146C.c:16347;use cited by sanity pass;source:146C.c:248
 T00234.000,T00234,D_800F1DD4_t,0,position,0,SVECTOR,,,,position,Named in the fork; see cited use,med,native:Weather.hpp VS::Field::WeatherParticleRecord::position (#441);source:146C.c:17750
 T00234.001,T00234,D_800F1DD4_t,1,unk8,1,short,,,,screen_x,Screen x of a screen-space particle; -1 when unused,med,native:Weather.hpp VS::Field::WeatherParticleRecord::screen_x (#441);source:146C.c:18165
 T00234.002,T00234,D_800F1DD4_t,2,unkA,1,short,,,,screen_y,Screen y of a screen-space particle,med,native:Weather.hpp VS::Field::WeatherParticleRecord::screen_y (#441);source:146C.c:18165

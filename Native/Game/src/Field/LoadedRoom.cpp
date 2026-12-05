@@ -88,18 +88,30 @@ std::vector<FloorTrigger> RoomFloorTriggers(
   return triggers;
 }
 
+// The room's locked doors, closed, each holding its record's lock.
+std::vector<LockTrigger> RoomLockTriggers(const Content::RoomDefinition& room) {
+  std::vector<LockTrigger> locks;
+  locks.reserve(room.navigation.lock_triggers.size());
+  for (const Content::RoomLockTrigger& record : room.navigation.lock_triggers) {
+    locks.push_back({.record = record, .lock = record.lock});
+  }
+  return locks;
+}
+
 RoomInstance& Install(Content::SharedRoom definition,
                       Content::RoomDefinition room) {
   std::unique_ptr<const Audio::SoundEffectBank> bank = RoomSoundBank(room);
   std::vector<Items::TreasureChest> chests = RoomChests(room);
   std::vector<FloorTrigger> floor_triggers = RoomFloorTriggers(room);
+  std::vector<LockTrigger> lock_triggers = RoomLockTriggers(room);
   return currentRoom.emplace(
       RoomInstance{.definition = std::move(definition),
                    .room = std::move(room),
                    .weather_area = std::nullopt,
                    .sound_bank = std::move(bank),
                    .chests = std::move(chests),
-                   .floor_triggers = std::move(floor_triggers)});
+                   .floor_triggers = std::move(floor_triggers),
+                   .lock_triggers = std::move(lock_triggers)});
 }
 }  // namespace
 
@@ -107,6 +119,14 @@ std::int16_t TriggerKind(const Content::RoomFloorTrigger& trigger) noexcept {
   return trigger.kind == Content::RoomFloorTriggerKind::kSavePoint
              ? kSavePointTriggerKind
              : static_cast<std::int16_t>(trigger.trap_kind);
+}
+
+std::int16_t DoorKind(const Content::RoomLockTrigger& lock) noexcept {
+  constexpr std::int16_t kCompanionBase = 3;
+  return lock.companion == Content::RoomDoorCompanion::kNone
+             ? 0
+             : static_cast<std::int16_t>(
+                   static_cast<std::int16_t>(lock.companion) + kCompanionBase);
 }
 
 const Content::ConvertedRoom* CurrentRoomDefinition() noexcept {

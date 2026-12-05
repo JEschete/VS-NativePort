@@ -43,6 +43,28 @@ struct FloorTrigger {
 [[nodiscard]] std::int16_t TriggerKind(
     const Content::RoomFloorTrigger& trigger) noexcept;
 
+// A locked door with the state the game keeps on it (Field/RoomSwitches.hpp,
+// Field/ChestInteractions.hpp), which the original wrote over the room file's
+// records.
+struct LockTrigger {
+  Content::RoomLockTrigger record;
+  // The lock still to open, starting from the record's: unlocking the door
+  // clears it.
+  Content::RoomLockKind lock = Content::RoomLockKind::kNone;
+  // Nonzero while the door stands open: each finished animation stores
+  // whether it was closed.
+  std::int16_t open = 0;
+  // Set while the door animates.
+  std::uint8_t busy = 0;
+  // The ticks before a closed door starts to open.
+  std::uint8_t delay = 0;
+};
+
+// The door kind the collision code reads: 0, or 4-7 for a door whose second
+// tile lies at -Z, +X, +Z or -X (Field/RoomSwitches.cpp CompanionDoorTile).
+[[nodiscard]] std::int16_t DoorKind(
+    const Content::RoomLockTrigger& lock) noexcept;
+
 struct RoomInstance {
   // The records the instance was built from; null for a test's room.
   Content::SharedRoom definition;
@@ -63,6 +85,8 @@ struct RoomInstance {
   std::vector<Items::TreasureChest> chests;
   // The traps and save points the records' floor triggers place, in order.
   std::vector<FloorTrigger> floor_triggers;
+  // The locked doors the records' lock triggers place, in order, closed.
+  std::vector<LockTrigger> lock_triggers;
 };
 
 // The current room's converted records; null when no room is loaded or its

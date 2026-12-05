@@ -84,7 +84,6 @@ constexpr std::int32_t kTrapActionOffset = 6;
 constexpr std::int32_t kTrapTickSpeed = 4;
 constexpr std::size_t kPoseWords = 4;
 constexpr std::size_t kWorldLabelCoordinates = 3;
-constexpr std::size_t kOriginalLockRecordBytes = 0x14;
 constexpr std::size_t kOriginalDoorRecordBytes = VS::Field::kMpdDoorRecordBytes;
 constexpr std::int32_t kRoomObjectSoundGroup = 0x7E;
 constexpr std::int32_t kTrapPrimaryTargetPosition = 3;
@@ -538,10 +537,10 @@ class LiveUnlockEffectHost final : public VS::Field::UnlockEffectHost {
       const VS::Field::UnlockEffectTarget& target) const override {
     if (const auto* door = std::get_if<VS::Field::RoomObjectTarget>(&target)) {
       const auto* record = VS::Field::ResolveLiveRoomObjectTarget(*door);
-      return record ? std::optional{VS::Field::UnlockEffectState{
-                          .lock_level = std::bit_cast<std::uint8_t>(
-                              record->trigger.lock_state.lock.state)}}
-                    : std::nullopt;
+      return record
+                 ? std::optional{VS::Field::UnlockEffectState{
+                       .lock_level = static_cast<std::uint8_t>(record->lock)}}
+                 : std::nullopt;
     }
     const auto* record = VS::Field::ResolveLiveChestTarget(
         std::get<VS::Field::ChestTarget>(target));
@@ -561,7 +560,7 @@ class LiveUnlockEffectHost final : public VS::Field::UnlockEffectHost {
     if (const auto* door = std::get_if<VS::Field::RoomObjectTarget>(&target)) {
       auto* record = VS::Field::ResolveLiveRoomObjectTarget(*door);
       if (record == nullptr) return false;
-      record->trigger.lock_state.lock.state = 0;
+      record->lock = VS::Content::RoomLockKind::kNone;
       return true;
     }
     auto* record = VS::Field::ResolveLiveChestTarget(
@@ -585,29 +584,22 @@ class LiveUnlockEffectHost final : public VS::Field::UnlockEffectHost {
 class LiveRoomObjectInteractionHost final
     : public VS::Field::RoomObjectInteractionHost {
  public:
-  explicit LiveRoomObjectInteractionHost(const void* address)
-      : generation_(VS::Field::LiveInteractionTargetDomain().generation) {
-    const auto records = Records();
-    for (std::size_t index = 0; index < records.size(); ++index) {
-      if (static_cast<const void*>(&records[index]) == address) {
-        index_ = index;
-        break;
-      }
-    }
-  }
+  explicit LiveRoomObjectInteractionHost(
+      std::optional<VS::Field::RoomObjectTarget> target)
+      : target_(target) {}
   std::optional<VS::Field::RoomObjectLockState> State() const override {
-    const auto* record = Record();
-    if (record == nullptr) {
+    const auto* door = Door();
+    if (door == nullptr) {
       return std::nullopt;
     }
+    const auto& record = door->record;
     return VS::Field::RoomObjectLockState{
-        .tile_x = record->trigger.tile_x,
-        .tile_z = record->trigger.tile_z,
-        .required_item = record->key_or_sigil,
-        .lock_state =
-            static_cast<std::uint8_t>(record->trigger.lock_state.lock.state),
-        .is_open = record->is_open != 0,
-        .is_triggered = record->is_triggered != 0};
+        .tile_x = static_cast<std::int16_t>(record.tile.x),
+        .tile_z = static_cast<std::int16_t>(record.tile.z),
+        .required_item = static_cast<std::int16_t>(record.item),
+        .lock_state = static_cast<std::uint8_t>(door->lock),
+        .is_open = door->open != 0,
+        .is_triggered = door->busy != 0};
   }
   bool HasItem(std::int16_t item) override {
     return VS::Items::CountLiveInventoryItem(item) != 0;
@@ -622,11 +614,11 @@ class LiveRoomObjectInteractionHost final
     VS::Items::ConsumeLiveMiscItem(item);
   }
   bool Unlock() override {
-    auto* record = Record();
-    if (record == nullptr) {
+    auto* door = Door();
+    if (door == nullptr) {
       return false;
     }
-    record->trigger.lock_state.lock.state = 0;
+    door->lock = VS::Content::RoomLockKind::kNone;
     return true;
   }
   void ShowNotification(std::int32_t kind, std::int16_t item) override {
@@ -643,8 +635,8 @@ class LiveRoomObjectInteractionHost final
     VS::Actors::PlayLiveActorActionPose(0, position.data(), pose);
   }
   void BeginToggle() override {
-    if (auto* record = Record()) {
-      static_cast<void>(VS::Field::BeginDoorToggleEntry(record));
+    if (target_) {
+      static_cast<void>(VS::Field::BeginLiveDoorToggle(*target_));
     }
   }
   void PlaySound(std::int32_t sound) override {
@@ -655,22 +647,11 @@ class LiveRoomObjectInteractionHost final
   }
 
  private:
-  std::span<VS::Field::MpdLockTrigger> Records() const {
-    if (generation_ != VS::Field::LiveInteractionTargetDomain().generation ||
-        VS::Field::roomData.lock_triggers == nullptr) {
-      return {};
-    }
-    return {VS::Field::roomData.lock_triggers,
-            VS::Field::roomData.header.lock_triggers_length /
-                kOriginalLockRecordBytes};
-  }
-  VS::Field::MpdLockTrigger* Record() const {
-    const auto records = Records();
-    return index_ && *index_ < records.size() ? &records[*index_] : nullptr;
+  VS::Field::LockTrigger* Door() const {
+    return target_ ? VS::Field::ResolveLiveRoomObjectTarget(*target_) : nullptr;
   }
 
-  std::uint64_t generation_ = 0;
-  std::optional<std::size_t> index_;
+  std::optional<VS::Field::RoomObjectTarget> target_;
 };
 
 class LiveChestInteractionHost final : public VS::Field::ChestInteractionHost {
@@ -993,23 +974,6 @@ ActorTileTriggerResult CheckLiveActorTrapAndFallTriggers(
   return CheckActorTrapAndFallTriggers(actor, placement, host);
 }
 
-VS::Field::MpdLockTrigger* ResolveLiveRoomObjectTarget(
-    RoomObjectTarget target) {
-  if (target.generation != LiveInteractionTargetDomain().generation ||
-      VS::Field::roomData.lock_triggers == nullptr ||
-      VS::Field::roomData.header.lock_triggers_length %
-              kOriginalLockRecordBytes !=
-          0 ||
-      reinterpret_cast<std::uintptr_t>(VS::Field::roomData.lock_triggers) %
-              alignof(VS::Field::MpdLockTrigger) !=
-          0 ||
-      target.index >= VS::Field::roomData.header.lock_triggers_length /
-                          kOriginalLockRecordBytes) {
-    return nullptr;
-  }
-  return &VS::Field::roomData.lock_triggers[target.index];
-}
-
 std::optional<RoomObjectTarget> FindLiveFacingRoomObject(std::int32_t actor) {
   LiveFacingResourceHost host;
   return FindFacingRoomObject(actor, host);
@@ -1021,7 +985,7 @@ std::optional<ChestTarget> FindLiveFacingUnlootedChest(std::int32_t actor) {
 }
 
 RoomObjectInteractionResult InteractLiveRoomObject(RoomObjectTarget target) {
-  LiveRoomObjectInteractionHost host(ResolveLiveRoomObjectTarget(target));
+  LiveRoomObjectInteractionHost host(target);
   return InteractWithLockedRoomObject(host);
 }
 
@@ -1151,9 +1115,8 @@ void VS::Field::EndObjectInteractionWaitEntry() {
 }
 
 // decomp: BATTLE.PRG func_80073AFC (src/BATTLE/BATTLE.PRG/146C.c:4566).
-int VS::Field::InteractWithLockedRoomObjectEntry(
-    VS::Field::MpdLockTrigger* address) {
-  LiveRoomObjectInteractionHost host(address);
+int VS::Field::InteractWithLockedRoomObjectEntry(VS::Field::LockTrigger* door) {
+  LiveRoomObjectInteractionHost host(VS::Field::FindLiveRoomObjectTarget(door));
   return VS::Field::InteractWithLockedRoomObject(host) ==
                  VS::Field::RoomObjectInteractionResult::kWait
              ? 0
@@ -1317,7 +1280,7 @@ int VS::Field::TryTriggerFacingTileEventEntry(int actor) {
 }
 
 // decomp: BATTLE.PRG func_800748B8 (src/BATTLE/BATTLE.PRG/146C.c:5001).
-VS::Field::MpdLockTrigger* VS::Field::FindFacingRoomObjectEntry(int actor) {
+VS::Field::LockTrigger* VS::Field::FindFacingRoomObjectEntry(int actor) {
   const auto target = VS::Field::FindLiveFacingRoomObject(actor);
   return target ? VS::Field::ResolveLiveRoomObjectTarget(*target) : nullptr;
 }

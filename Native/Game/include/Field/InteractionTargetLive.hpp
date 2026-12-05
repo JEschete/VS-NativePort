@@ -8,6 +8,7 @@
 
 namespace VS::Field {
 struct FloorTrigger;
+struct LockTrigger;
 }  // namespace VS::Field
 namespace VS::Core::Gte {
 struct SVECTOR;
@@ -15,8 +16,9 @@ struct SVECTOR;
 
 namespace VS::Field {
 
-// The current room instance's floor triggers (RoomInstance::floor_triggers)
-// and chests, addressed by targets that a room change invalidates.
+// The current room instance's floor triggers (RoomInstance::floor_triggers),
+// chests and locked doors (RoomInstance::lock_triggers), addressed by targets
+// that a room change invalidates.
 std::vector<RoomTriggerInfo> LiveActiveRoomTriggerInfo();
 std::optional<TrapTarget> FindLiveRoomTriggerAtTile(
     const RoomTriggerTile& tile);
@@ -28,8 +30,11 @@ std::optional<TrapTarget> FindLiveTrapTarget(
     const VS::Field::FloorTrigger* record);
 std::optional<ChestTarget> FindLiveChestTarget(
     const VS::Items::TreasureChest* record);
+std::optional<RoomObjectTarget> FindLiveRoomObjectTarget(
+    const VS::Field::LockTrigger* record);
 VS::Field::FloorTrigger* ResolveLiveTrapTarget(TrapTarget target);
 VS::Items::TreasureChest* ResolveLiveChestTarget(ChestTarget target);
+VS::Field::LockTrigger* ResolveLiveRoomObjectTarget(RoomObjectTarget target);
 InteractionTargetState& LiveInteractionTargetState();
 InteractionTargetDomain LiveInteractionTargetDomain();
 void InvalidateLiveInteractionTargets();

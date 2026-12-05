@@ -6,7 +6,7 @@
 
 namespace VS::Field {
 struct FloorTrigger;
-struct MpdLockTrigger;
+struct LockTrigger;
 }  // namespace VS::Field
 namespace VS::Actors {
 struct ActorLocation;
@@ -37,7 +37,7 @@ void FindEntranceDoorNearTileEntry(int tile_x, int tile_z, int layer);
 int CheckAshleyTileTriggersEntry(int actor, unsigned char* location);
 int CheckActorTrapAndFallTriggersEntry(int actor,
                                        VS::Actors::ActorLocation* location);
-VS::Field::MpdLockTrigger* FindFacingRoomObjectEntry(int actor);
+VS::Field::LockTrigger* FindFacingRoomObjectEntry(int actor);
 VS::Items::TreasureChest* FindFacingUnlootedChestEntry(int actor);
 int TryTriggerFacingTileEventEntry(int actor);
 int TileInFrontOfActorEntry(VS::Actors::ActorLocationQuery* actor,
@@ -50,7 +50,7 @@ void TriggerActorTrapEntry(VS::Field::FloorTrigger* trap,
                            VS::Actors::ActorLocationQuery* location, int actor);
 void BeginObjectInteractionWaitEntry();
 void EndObjectInteractionWaitEntry();
-int InteractWithLockedRoomObjectEntry(VS::Field::MpdLockTrigger* address);
+int InteractWithLockedRoomObjectEntry(VS::Field::LockTrigger* door);
 void TryOpenChestEntry(VS::Items::TreasureChest* chest, int actor);
 void BeginChestInteractionEntry(VS::Items::TreasureChest* chest, int actor);
 void FinishChestInteractionEntry();
@@ -80,6 +80,5 @@ Effects::LiveActionEffectRequest LiveTrapEffectRecord(
     const TrapEffectRequest& effect);
 std::optional<RoomObjectTarget> FindLiveFacingRoomObject(std::int32_t actor);
 std::optional<ChestTarget> FindLiveFacingUnlootedChest(std::int32_t actor);
-VS::Field::MpdLockTrigger* ResolveLiveRoomObjectTarget(RoomObjectTarget target);
 RoomObjectInteractionResult InteractLiveRoomObject(RoomObjectTarget target);
 }  // namespace VS::Field

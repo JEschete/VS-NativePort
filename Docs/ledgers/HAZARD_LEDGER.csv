@@ -87,7 +87,7 @@ ea6cd897af4c,CAPACITY,medium,pattern,,LootInventoryText,Native/Game/include/Menu
 d05a9859fc87,CAPACITY,medium,pattern,,actorAiStates,Native/Game/src/Battle/Ai/ActorState.hpp,58,actorAiStates[kActorAiStateSlots],57,23,open,
 a8d3fd050cf6,CAPACITY,medium,pattern,,actors,Native/Game/src/Battle/Damage.hpp,32,actors[kBattleActorSlotCount],56,24,open,
 99a9739f33e9,CAPACITY,medium,pattern,,previewWeaponModelAliases,Native/Game/src/Battle/StatusEffects.hpp,38,previewWeaponModelAliases[1],56,24,open,
-dcf910f6416b,CAPACITY,medium,pattern,,gimmickInstances,Native/Game/src/Field/Gimmicks.hpp,390,gimmickInstances[kGimmickInstanceCount],45,3,open,
+dcf910f6416b,CAPACITY,medium,pattern,,gimmickInstances,Native/Game/src/Field/Gimmicks.hpp,397,gimmickInstances[kGimmickInstanceCount],45,3,open,
 7515fc1e8e03,CAPACITY,medium,pattern,,InventoryStorage,Native/Game/src/Menu/Container/Storage.hpp,26,InventoryStorage.items_to_transfer[kPendingTransferSlots],60,34,open,
 f286f867bb37,DIV-ZERO,medium,pattern,,ParseActorTexture,Native/Content/src/ActorAssets.cpp,1590,static_cast,47,6,open,
 287776e0f26f,DIV-ZERO,medium,pattern,,FlatTableEntry,Native/Content/src/ActorAssetsLive.cpp,815,Columns,47,6,open,
@@ -200,18 +200,15 @@ d8302cd6db9a,DIV-ZERO,medium,pattern,,PlaceOnRing,Native/Game/src/Effects/TrailE
 e6d7a1ec1249,DIV-ZERO,medium,pattern,F01464,InterpolateTransformSpline,Native/Game/src/Effects/Transforms.cpp,578,Steps(definition),61,31,open,
 f258d1b5c0e8,DIV-ZERO,medium,pattern,F01464,InterpolateTransformSpline,Native/Game/src/Effects/Transforms.cpp,578,Steps(definition),61,31,open,
 a3f5f3fa4990,DIV-ZERO,low,pattern,F00645,QueueTiledBackgroundLoad,Native/Game/src/Field/Background.cpp,305,(kPageColumnMask + 1),45,3,guarded,kPageColumnMask is constexpr 0x3F; the divisor is the nonzero constant 64
-0ae4e407fcd9,DIV-ZERO,medium,pattern,,RefreshLiveAshleyInteractionTile,Native/Game/src/Field/ChestInteractionsLive.cpp,932,alignof(VS::Actors::ActorRecord),45,3,open,
-7816f427d773,DIV-ZERO,medium,pattern,,ResolveLiveRoomObjectTarget,Native/Game/src/Field/ChestInteractionsLive.cpp,1003,alignof(VS::Field::MpdLockTrigger),45,3,open,
+0ae4e407fcd9,DIV-ZERO,medium,pattern,,RefreshLiveAshleyInteractionTile,Native/Game/src/Field/ChestInteractionsLive.cpp,913,alignof(VS::Actors::ActorRecord),45,3,open,
 8541fd50a41f,DIV-ZERO,medium,pattern,,ParticleCount,Native/Game/src/Field/Environment.cpp,78,cells_per_particle,45,3,open,
 92cbbfea0a60,DIV-ZERO,medium,pattern,F00668,DrawRoomBackgroundTiles,Native/Game/src/Field/Environment.cpp,409,cell_units,45,3,guarded,CellsCoverRows accepts only 16/32/64-unit cells; division occurs only in the valid branch. Invalid layouts draw the backing fill. Native background cell size controls actual submitted geometry verifies 16-unit quads and refusal of zero units.
 d29ebfc3e3a8,DIV-ZERO,medium,pattern,F00668,DrawRoomBackgroundTiles,Native/Game/src/Field/Environment.cpp,409,cell_units,45,3,guarded,CellsCoverRows accepts only 16/32/64-unit cells; division occurs only in the valid branch. Invalid layouts draw the backing fill. Native background cell size controls actual submitted geometry verifies 16-unit quads and refusal of zero units.
 e8ba8616e5d1,DIV-ZERO,medium,pattern,F00668,DrawRoomBackgroundTiles,Native/Game/src/Field/Environment.cpp,426,layout.width,45,3,guarded,CellsCoverRows requires width 1..64 and enough cells before the modulo branch. Tiled background draws only a sized layout and Background cells refuse a layout missing cells cover the refusal path; Native background cell size controls actual submitted geometry exercises the native geometry path.
-d1d4b88b4f11,DIV-ZERO,medium,pattern,,ValidTarget,Native/Game/src/Field/GimmickAnimationQueueLive.cpp,35,alignof(VS::Field::MpdLockTrigger),45,3,open,
 f2844639754b,DIV-ZERO,medium,pattern,,CountdownMove,Native/Game/src/Field/GimmickDynamics.cpp,224,count,45,3,open,
 44b3a90fd1ac,DIV-ZERO,medium,pattern,,ReadableQueryRecord,Native/Game/src/Field/GimmickPlacementLive.cpp,57,alignof(VS::Field::GimmickInstance),45,3,open,
 6bf93f97f59e,DIV-ZERO,medium,pattern,,PlatformRecords,Native/Game/src/Field/PlatformPlacementLive.cpp,82,alignof(VS::Field::MpdMovingPlatform),45,3,open,
 695570146789,DIV-ZERO,medium,pattern,,GeometryGroupCount,Native/Game/src/Field/RoomRendering.cpp,81,room_effects,45,3,open,
-d150bb7f49e7,DIV-ZERO,medium,pattern,,RoomDoorRecords,Native/Game/src/Field/RoomSwitchesLive.cpp,42,alignof(VS::Field::MpdLockTrigger),45,3,open,
 254d310e4e9a,DIV-ZERO,medium,pattern,,QuarterPercent,Native/Game/src/Field/Traps.cpp,38,denominator,45,3,guarded,"all three callers (ApplyLimbDefense, ApplyShieldDefense) call QuarterPercent only after checking that the max DP or PP denominator is nonzero"
 e90dfbe21c21,DIV-ZERO,low,pattern,,PanelDefense,Native/Game/src/Field/Traps.cpp,100,((risk / 2) + kRiskDefenseBase),45,3,false-positive,"risk is an unsigned 16-bit value, so the divisor (risk / 2) + kRiskDefenseBase is at least 100"
 d621538737a1,DIV-ZERO,medium,pattern,F02624,DrawNextUnlockPoints,Native/Game/src/Menu/BreakArtsCore.cpp,280,static_cast,60,34,open,
@@ -278,7 +275,7 @@ daabfcafea33,NARROW-ID,medium,pattern,,InventoryIndices,Native/Game/include/Item
 8cba3692ef57,NARROW-ID,medium,pattern,,InventoryIndices,Native/Game/include/Items/ItemRecords.hpp,543,InventoryIndices.misc,58,15,open,
 d5425c450161,NARROW-ID,medium,pattern,,DefenderLimb,Native/Game/include/Items/ItemRecords.hpp,728,DefenderLimb.name_index,58,15,open,
 df324a572825,NULL-TABLE,medium,pattern,,UnlinkLiveActorFromRoomList,Native/Game/src/Actors/ActorRosterLive.cpp,203,actors[decision.slot],55,14,open,
-047b269efca1,NULL-TABLE,medium,pattern,,TriggerLiveActorTrap,Native/Game/src/Field/ChestInteractionsLive.cpp,1078,actors[actor],45,3,open,
+047b269efca1,NULL-TABLE,medium,pattern,,TriggerLiveActorTrap,Native/Game/src/Field/ChestInteractionsLive.cpp,1042,actors[actor],45,3,open,
 d426f31fcbb0,NULL-TABLE,medium,pattern,,SnapLiveRoomActorsToSupport,Native/Game/src/Field/CollisionMapLive.cpp,357,actorRecords[slot],57,23,guarded,"the write loop only touches slots whose optional was filled by the read loop, which skips null actor records; the typed core between the loops does not change the actor table"
 7ec5efb7dd69,POINTER-INT,high,compiler,,Report,Native/Engine/src/Audio/Cutscene/StreamBuffersLive.cpp,202,-Wshorten-64-to-32: implicit conversion loses integer precision: 'size_t' (aka 'unsigned long long') to 'unsigned long',253,30A,open,
 ecbe1cc8caba,POINTER-INT,high,compiler,,RefusalReason,Native/Engine/src/Audio/Driver/SoundDriverLive.cpp,97,-Wshorten-64-to-32: implicit conversion loses integer precision: 'size_t' (aka 'unsigned long long') to 'unsigned long',253,30A,open,

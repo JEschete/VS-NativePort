@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstddef>
+#include <cstdint>
 #include <utility>
 #include <vector>
 
@@ -17,6 +18,18 @@ namespace VS::test_support {
 [[nodiscard]] inline Content::RoomDefinition ContainerRoom(std::size_t count) {
   Content::RoomDefinition room;
   room.gameplay.containers.resize(count);
+  return room;
+}
+
+// A room of `count` enabled, unlocked doors with no companion, each on tile
+// (index, 0) of layer 0; a test sets the records' locks and links.
+[[nodiscard]] inline Content::RoomDefinition DoorRoom(std::size_t count) {
+  Content::RoomDefinition room;
+  room.navigation.lock_triggers.resize(count);
+  for (std::size_t index = 0; index < count; ++index) {
+    auto& door = room.navigation.lock_triggers[index];
+    door.tile.x = static_cast<std::int32_t>(index);
+  }
   return room;
 }
 
@@ -44,6 +57,10 @@ class ScopedRoomInstance {
   [[nodiscard]] std::vector<Field::FloorTrigger>& FloorTriggers()
       const noexcept {
     return instance_->floor_triggers;
+  }
+  // The locked doors the instance built from the room's records.
+  [[nodiscard]] std::vector<Field::LockTrigger>& LockTriggers() const noexcept {
+    return instance_->lock_triggers;
   }
 
  private:

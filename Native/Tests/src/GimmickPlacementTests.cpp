@@ -11,6 +11,7 @@
 #include <string>
 #include <type_traits>
 #include <utility>
+#include <variant>
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
@@ -35,6 +36,7 @@
 #include "Content/CdDriveLive.hpp"
 #include "Content/ModuleData.hpp"
 #include "Content/RoomGameplay.hpp"
+#include "Content/RoomNavigation.hpp"
 #include "Core/Memory/HeapLive.hpp"
 #include "Core/RandomLive.hpp"
 #include "Effects/Runtime.hpp"
@@ -61,6 +63,7 @@
 #include "Field/InteractionTarget.hpp"
 #include "Field/InteractionTargetLive.hpp"
 #include "Field/Interactions.hpp"
+#include "Field/LoadedRoom.hpp"
 #include "Field/Mpd.hpp"
 #include "Field/RoomLoadingLive.hpp"
 #include "Field/RoomLoadingLiveState.hpp"
@@ -1237,39 +1240,51 @@ struct RecordingRoomObjectInteractionHost final
   }
 };
 
-struct RoomObjectRecordFixture {
-  VS::Field::RoomDataRecord saved = VS::Field::roomData;
-  std::array<VS::Field::MpdLockTrigger, 2> locks{};
+// No room effect: the effect byte the original records' -1 read as.
+constexpr std::uint32_t kNoDoorEffect = 0xFF;
 
-  RoomObjectRecordFixture() {
-    VS::Field::roomData.lock_triggers = locks.data();
-    VS::Field::roomData.header.lock_triggers_length = 0x28;
+// The current room's locked doors (VS::test_support::DoorRoom by default).
+struct RoomObjectRecordFixture {
+  VS::test_support::ScopedRoomInstance room;
+  std::span<VS::Field::LockTrigger> locks{room.LockTriggers()};
+
+  explicit RoomObjectRecordFixture(std::size_t count = 2)
+      : room(VS::test_support::DoorRoom(count)) {}
+  explicit RoomObjectRecordFixture(VS::Content::RoomDefinition definition)
+      : room(std::move(definition)) {}
+  ~RoomObjectRecordFixture() { VS::Field::InvalidateLiveInteractionTargets(); }
+  RoomObjectRecordFixture(const RoomObjectRecordFixture&) = delete;
+  RoomObjectRecordFixture& operator=(const RoomObjectRecordFixture&) = delete;
+  RoomObjectRecordFixture(RoomObjectRecordFixture&&) = delete;
+  RoomObjectRecordFixture& operator=(RoomObjectRecordFixture&&) = delete;
+
+  [[nodiscard]] static VS::Field::RoomObjectTarget Target(std::size_t index) {
+    return {static_cast<std::uint32_t>(index),
+            VS::Field::LiveInteractionTargetDomain().generation};
   }
-  explicit RoomObjectRecordFixture(
-      std::span<VS::Field::MpdLockTrigger> records) {
-    VS::Field::roomData.lock_triggers = records.data();
-    VS::Field::roomData.header.lock_triggers_length =
-        static_cast<std::uint32_t>(records.size_bytes());
-  }
-  ~RoomObjectRecordFixture() {
-    VS::Field::roomData = saved;
-    VS::Field::InvalidateLiveInteractionTargets();
-  }
-  void CheckEightTickDoorCompletion() {
+  void CheckEightTickDoorCompletion() const {
     for (std::size_t tick = 0; tick < 7; ++tick) {
       VS::Field::UpdateGimmickAnimationQueueEntry();
-      CHECK(locks[0].is_open == 0);
+      CHECK(locks[0].open == 0);
     }
     VS::Field::UpdateGimmickAnimationQueueEntry();
     VS::Field::UpdateGimmickAnimationQueueEntry();
-    CHECK(locks[0].is_open == 1);
-    CHECK(locks[0].is_triggered == 0);
+    CHECK(locks[0].open == 1);
+    CHECK(locks[0].busy == 0);
     CHECK(VS::Field::pendingGimmickAnimationCount == 0);
   }
 };
 
+// Doors and chests in one room: one room is current at a time.
+VS::Content::RoomDefinition DoorAndChestRoom(std::size_t doors,
+                                             std::size_t chests) {
+  auto room = VS::test_support::DoorRoom(doors);
+  room.gameplay.containers.resize(chests);
+  return room;
+}
+
 struct UnlockEffectLiveFixture {
-  RoomObjectRecordFixture room;
+  RoomObjectRecordFixture room{DoorAndChestRoom(2, 1)};
   decltype(VS::Battle::characterState) saved_character =
       VS::Battle::characterState;
   decltype(VS::Battle::floatingLabels) saved_labels =
@@ -1283,8 +1298,6 @@ struct UnlockEffectLiveFixture {
       VS::Core::randomShuffleIndex;
   VS::Battle::Actor character{};
   VS::Battle::ActorStats stats{};
-  VS::test_support::ScopedRoomInstance chest_room{
-      VS::test_support::ContainerRoom(1)};
   std::remove_pointer_t<decltype(VS::Battle::floatingLabels)> labels{};
 
   UnlockEffectLiveFixture() {
@@ -1295,7 +1308,7 @@ struct UnlockEffectLiveFixture {
     VS::Battle::floatingLabels = &labels;
     VS::Battle::floatingLabelCount = 0;
     std::memset(&VS::State::stateFlags, 0, sizeof(VS::State::stateFlags));
-    room.locks[0].trigger.lock_state.lock.state = 2;
+    room.locks[0].lock = VS::Content::RoomLockKind::kMagic;
     Chest().lock_level = 3;
   }
   ~UnlockEffectLiveFixture() {
@@ -1312,7 +1325,7 @@ struct UnlockEffectLiveFixture {
   UnlockEffectLiveFixture(UnlockEffectLiveFixture&&) = delete;
   UnlockEffectLiveFixture& operator=(UnlockEffectLiveFixture&&) = delete;
   [[nodiscard]] VS::Items::TreasureChest& Chest() const {
-    return chest_room.Chests().front();
+    return room.room.Chests().front();
   }
 };
 
@@ -1698,7 +1711,6 @@ struct RecordingAnimationResetHost final
 struct AnimationQueueFixture {
   static constexpr std::size_t kSlots = 8;
   std::array<VS::Field::GimmickAnimationJob, kSlots> saved{};
-  VS::Field::RoomDataRecord saved_room = VS::Field::roomData;
   std::int16_t pending = VS::Field::pendingGimmickAnimationCount;
   std::uint16_t marker_ticks = VS::Field::triggerMarkerFrameTicks;
 
@@ -1707,7 +1719,6 @@ struct AnimationQueueFixture {
     VS::Field::ResetGimmickAnimationQueueEntry();
   }
   ~AnimationQueueFixture() {
-    VS::Field::roomData = saved_room;
     VS::Field::InvalidateLiveInteractionTargets();
     std::ranges::copy(saved, VS::Field::gimmickAnimationQueue.begin());
     VS::Field::pendingGimmickAnimationCount = pending;
@@ -1715,12 +1726,6 @@ struct AnimationQueueFixture {
   }
   AnimationQueueFixture(const AnimationQueueFixture&) = delete;
   AnimationQueueFixture& operator=(const AnimationQueueFixture&) = delete;
-  static void BindDoors(std::span<VS::Field::MpdLockTrigger> targets) {
-    VS::Field::roomData.lock_triggers = targets.data();
-    VS::Field::roomData.header.lock_triggers_length =
-        static_cast<std::uint32_t>(targets.size_bytes());
-    VS::Field::InvalidateLiveInteractionTargets();
-  }
 };
 
 struct ChestTargetFixture {
@@ -1756,42 +1761,66 @@ struct ChestTargetFixture {
   }
 };
 
-void ConfigureOneFrameDelayedDoor(VS::Field::MpdLockTrigger& target) {
-  target.trigger.tile_x = -1;
-  target.trigger.tile_z = -1;
-  target.trigger.floor_layer = -1;
-  target.trigger.lock_state.lock.room_effect = -1;
-  target.linked_lock_index = -1;
-  target.is_triggered = 1;
-  target.delay_frames = 1;
+void ConfigureOneFrameDelayedDoor(VS::Field::LockTrigger& door) {
+  door.record.tile = {.x = -1, .z = -1};
+  door.record.layer = -1;
+  door.record.open_effect = kNoDoorEffect;
+  door.record.linked_lock = std::nullopt;
+  door.busy = 1;
+  door.delay = 1;
 }
 
-void QueueOneFrameSwitchJobs(std::span<VS::Field::MpdLockTrigger> targets) {
-  for (std::size_t slot = 0; slot < AnimationQueueFixture::kSlots; ++slot) {
-    auto& target = targets[slot];
-    target.trigger.tile_x = -1;
-    target.trigger.tile_z = -1;
-    target.trigger.floor_layer = -1;
-    target.trigger.kind = -1;
-    target.trigger.activation = 1;
-    VS::Field::QueueGimmickAnimationEntry(2, &target);
+// A chest lid the toggle reaches on the next tick, with no effect or cell.
+void ConfigureOneFrameSwitch(VS::Items::TreasureChest& chest) {
+  chest.tile_x = -1;
+  chest.tile_z = -1;
+  chest.layer = -1;
+  chest.lid_rotation_id = -1;
+  chest.toggle_state = 1;
+}
+
+VS::Field::ChestTarget LiveChest(const VS::Items::TreasureChest& chest) {
+  const auto target = VS::Field::FindLiveChestTarget(&chest);
+  REQUIRE(target);
+  return target.value_or(VS::Field::ChestTarget{});
+}
+
+// Fills every queue slot with a finish job (1), one door per slot.
+void OccupyAnimationQueue(std::span<VS::Field::LockTrigger> doors) {
+  for (auto& door : doors) {
+    VS::Field::QueueGimmickAnimationEntry(1, &door);
   }
-  VS::Field::QueueGimmickAnimationEntry(2, &targets.back());
+  REQUIRE(VS::Field::pendingGimmickAnimationCount ==
+          static_cast<std::int16_t>(AnimationQueueFixture::kSlots));
 }
 
-void CheckDrainedSwitchJobs(
-    std::span<const VS::Field::MpdLockTrigger> targets) {
+void QueueOneFrameSwitchJobs(std::span<VS::Items::TreasureChest> chests) {
   for (std::size_t slot = 0; slot < AnimationQueueFixture::kSlots; ++slot) {
-    CHECK(targets[slot].trigger.activation == 0);
-    CHECK(targets[slot].trigger.lock_state.switch_value == 1);
+    ConfigureOneFrameSwitch(chests[slot]);
+    CHECK(VS::Field::QueueLiveGimmickAnimation(2, LiveChest(chests[slot])));
+  }
+  CHECK_FALSE(
+      VS::Field::QueueLiveGimmickAnimation(2, LiveChest(chests.back())));
+}
+
+void CheckDrainedSwitchJobs(std::span<const VS::Items::TreasureChest> chests) {
+  for (std::size_t slot = 0; slot < AnimationQueueFixture::kSlots; ++slot) {
+    CHECK(chests[slot].toggle_state == 0);
+    CHECK(chests[slot].is_open == 1);
     CHECK(VS::Field::gimmickAnimationQueue[slot].job_kind == 0);
-    CHECK(VS::Field::gimmickAnimationQueue[slot].trigger == nullptr);
+    CHECK(std::holds_alternative<std::monostate>(
+        VS::Field::gimmickAnimationQueue[slot].target));
   }
 }
 
-void CheckAnimationKindResets(VS::Field::MpdLockTrigger& target) {
+// A door queues its start (3) and finish (1), a chest lid its toggle (2).
+void CheckAnimationKindResets(VS::Field::RoomObjectTarget door,
+                              VS::Field::ChestTarget chest) {
   for (const auto kind : {1, 2, 3}) {
-    VS::Field::QueueGimmickAnimationEntry(kind, &target);
+    const bool queued = kind == 2
+                            ? VS::Field::QueueLiveGimmickAnimation(kind, chest)
+                            : VS::Field::QueueLiveGimmickAnimation(kind, door);
+    CHECK(queued);
     CHECK(VS::Field::pendingGimmickAnimationCount == 1);
     VS::Field::ResetGimmickAnimationQueueEntry();
     CHECK(VS::Field::pendingGimmickAnimationCount == 0);
@@ -3145,21 +3174,20 @@ TEST_CASE("Room object refused unlock cannot start pose or toggle",
 TEST_CASE("Native room object entry refuses null and foreign record addresses",
           "[room-object-interaction-live][field]") {
   RoomObjectRecordFixture fixture;
-  VS::Field::MpdLockTrigger foreign{};
+  VS::Field::LockTrigger foreign{};
   CHECK(VS::Field::InteractWithLockedRoomObjectEntry(nullptr) == 1);
   CHECK(VS::Field::InteractWithLockedRoomObjectEntry(&foreign) == 1);
   CHECK(VS::Field::InteractWithLockedRoomObjectEntry(
-            reinterpret_cast<VS::Field::MpdLockTrigger*>(std::uintptr_t{1})) ==
-        1);
+            reinterpret_cast<VS::Field::LockTrigger*>(std::uintptr_t{1})) == 1);
 }
 
 TEST_CASE("Native room object entry reads only its present busy lock record",
           "[room-object-interaction-live][field]") {
   RoomObjectRecordFixture fixture;
-  fixture.locks[1].is_open = 1;
+  fixture.locks[1].open = 1;
   CHECK(VS::Field::InteractWithLockedRoomObjectEntry(&fixture.locks[1]) == 1);
-  fixture.locks[1].is_open = 0;
-  fixture.locks[1].is_triggered = 1;
+  fixture.locks[1].open = 0;
+  fixture.locks[1].busy = 1;
   CHECK(VS::Field::InteractWithLockedRoomObjectEntry(&fixture.locks[1]) == 1);
 }
 
@@ -3303,7 +3331,8 @@ TEST_CASE("Typed chest animation never stores a lock-record alias",
   REQUIRE(VS::Field::BeginLiveChestSwitch(*target));
   CHECK(VS::Field::pendingGimmickAnimationCount == 1);
   CHECK(VS::Field::gimmickAnimationQueue[0].job_kind == 2);
-  CHECK(VS::Field::gimmickAnimationQueue[0].trigger == nullptr);
+  CHECK(VS::Field::gimmickAnimationQueue[0].target ==
+        VS::Field::GimmickAnimationTarget{*target});
   CHECK(static_cast<std::uint16_t>(fixture.Chest().toggle_state) == 0x0114);
   fixture.Chest().toggle_state = 0x0101;
   VS::Field::UpdateGimmickAnimationQueueEntry();
@@ -3475,10 +3504,8 @@ TEST_CASE("Sigil ranges and missing flags refuse without mutation",
 TEST_CASE("Live door lookup returns generation checked room identities",
           "[interactive-door-live][field]") {
   RoomObjectRecordFixture fixture;
-  fixture.locks[0].trigger.activation = 1;
-  fixture.locks[1].trigger.tile_x = 5;
-  fixture.locks[1].trigger.tile_z = 6;
-  fixture.locks[1].trigger.floor_layer = 2;
+  fixture.locks[1].record.tile = {.x = 5, .z = 6};
+  fixture.locks[1].record.layer = 2;
   const auto target = VS::Field::FindLiveInteractiveDoorAtTile(
       {.tile_x = 5, .tile_z = 6, .floor_layer = 2});
   REQUIRE(target);
@@ -3488,23 +3515,22 @@ TEST_CASE("Live door lookup returns generation checked room identities",
   CHECK(VS::Field::InteractiveDoorAtTileEntry(5, 6, 2) == &fixture.locks[1]);
   VS::Field::InvalidateLiveInteractionTargets();
   CHECK(VS::Field::ResolveLiveRoomObjectTarget(*target) == nullptr);
-  fixture.locks[0].trigger.activation = 0;
+  fixture.locks[0].record.enabled = false;
   CHECK(VS::Field::InteractiveDoorAtTileEntry(5, 6, 2) == nullptr);
 }
 
-TEST_CASE("Live door lookup refuses partial misaligned and absent records",
+TEST_CASE("Live door lookup refuses absent rooms and empty door lists",
           "[interactive-door-live][field]") {
-  RoomObjectRecordFixture fixture;
-  fixture.locks[0].trigger.activation = 1;
-  VS::Field::roomData.header.lock_triggers_length = sizeof fixture.locks - 1;
+  {
+    const RoomObjectRecordFixture fixture;
+    CHECK(VS::Field::InteractiveDoorAtTileEntry(0, 0, 0) == &fixture.locks[0]);
+    CHECK(VS::Field::InteractiveDoorAtTileEntry(1, 0, 0) == &fixture.locks[1]);
+  }
   CHECK(VS::Field::InteractiveDoorAtTileEntry(0, 0, 0) == nullptr);
-  VS::Field::roomData.header.lock_triggers_length = sizeof fixture.locks;
-  VS::Field::roomData.lock_triggers =
-      reinterpret_cast<VS::Field::MpdLockTrigger*>(
-          reinterpret_cast<std::byte*>(fixture.locks.data()) + 1);
+  CHECK_FALSE(VS::Field::FindLiveInteractiveDoorAtTile({}));
+  const RoomObjectRecordFixture empty(0);
   CHECK(VS::Field::InteractiveDoorAtTileEntry(0, 0, 0) == nullptr);
-  VS::Field::roomData.lock_triggers = nullptr;
-  CHECK(VS::Field::InteractiveDoorAtTileEntry(0, 0, 0) == nullptr);
+  CHECK(VS::Field::LiveInteractionTargetDomain().room_object_count == 0);
 }
 
 TEST_CASE("Native sigil lookup and marking preserve unsigned first-pair state",
@@ -3590,17 +3616,18 @@ TEST_CASE(
   RoomObjectRecordFixture room;
   const VS::Field::RoomObjectTarget target{
       0, VS::Field::LiveInteractionTargetDomain().generation};
-  room.locks[0].is_open = 2;
-  room.locks[0].delay_frames = 8;
+  room.locks[0].open = 2;
+  room.locks[0].delay = 8;
   REQUIRE(VS::Field::QueueLiveGimmickAnimation(3, target));
   CHECK(VS::Field::pendingGimmickAnimationCount == 1);
-  CHECK(VS::Field::gimmickAnimationQueue[0].trigger == &room.locks[0]);
+  CHECK(VS::Field::gimmickAnimationQueue[0].target ==
+        VS::Field::GimmickAnimationTarget{target});
   VS::Field::InvalidateLiveInteractionTargets();
   VS::Field::UpdateGimmickAnimationQueueEntry();
   CHECK(VS::Field::pendingGimmickAnimationCount == 0);
   CHECK(VS::Field::gimmickAnimationQueue[0].job_kind == 0);
-  CHECK(room.locks[0].delay_frames == 8);
-  CHECK(room.locks[0].is_open == 2);
+  CHECK(room.locks[0].delay == 8);
+  CHECK(room.locks[0].open == 2);
   CHECK_FALSE(VS::Field::QueueLiveGimmickAnimation(3, target));
 }
 
@@ -3615,10 +3642,11 @@ TEST_CASE("Typed door queue reset removes captured target metadata",
   CHECK(VS::Field::pendingGimmickAnimationCount == 0);
   REQUIRE(VS::Field::QueueLiveGimmickAnimation(
       3, VS::Field::RoomObjectTarget{1, generation}));
-  CHECK(VS::Field::gimmickAnimationQueue[0].trigger == &room.locks[1]);
-  room.locks[1].delay_frames = 2;
+  CHECK(VS::Field::gimmickAnimationQueue[0].target ==
+        VS::Field::GimmickAnimationTarget{room.Target(1)});
+  room.locks[1].delay = 2;
   VS::Field::UpdateGimmickAnimationQueueEntry();
-  CHECK(room.locks[1].delay_frames == 1);
+  CHECK(room.locks[1].delay == 1);
   CHECK(VS::Field::pendingGimmickAnimationCount == 1);
   VS::Field::ResetGimmickAnimationQueueEntry();
   CHECK(VS::Field::gimmickAnimationQueue[0].job_kind == 0);
@@ -3678,12 +3706,12 @@ TEST_CASE("Full door queue refusal keeps a closed door retryable",
   AnimationQueueFixture queue;
   RoomObjectRecordFixture room;
   for (std::size_t slot = 0; slot < VS::Field::kGimmickAnimationSlots; ++slot) {
-    REQUIRE(VS::Field::QueueLiveGimmickAnimation(1, &room.locks[1]));
+    REQUIRE(VS::Field::QueueLiveGimmickAnimation(1, room.Target(1)));
   }
-  room.locks[0].delay_frames = 7;
+  room.locks[0].delay = 7;
   CHECK(VS::Field::BeginDoorToggleEntry(&room.locks[0]) == 0);
-  CHECK(room.locks[0].is_triggered == 0);
-  CHECK(room.locks[0].delay_frames == 7);
+  CHECK(room.locks[0].busy == 0);
+  CHECK(room.locks[0].delay == 7);
   CHECK(VS::Field::pendingGimmickAnimationCount == 8);
   VS::Field::ResetGimmickAnimationQueueEntry();
 }
@@ -3780,6 +3808,7 @@ TEST_CASE(
 TEST_CASE("Native door collision preserves every packed cell field except XOR5",
           "[door-collision-live][field]") {
   RoomObjectRecordFixture room;
+  const VS::Field::RoomDataRecord saved = VS::Field::roomData;
   VS::Field::MpdCollisionHeader collision{
       .width = 2, .height = 2, .height_origin = 0, .cell_count = 4};
   std::array<VS::Field::MpdTileCell, 4> cells{};
@@ -3787,9 +3816,9 @@ TEST_CASE("Native door collision preserves every packed cell field except XOR5",
   VS::Field::roomData.tile_cells = cells.data();
   VS::Field::roomData.header.collision_map_length = sizeof collision;
   VS::Field::roomData.header.tile_cells_length = sizeof cells;
-  room.locks[0].trigger.tile_x = 0;
-  room.locks[0].trigger.tile_z = 1;
-  room.locks[0].trigger.kind = 4;
+  room.locks[0].record.tile = {.x = 0, .z = 1};
+  room.locks[0].record.companion = VS::Content::RoomDoorCompanion::kMinusZ;
+  REQUIRE(VS::Field::DoorKind(room.locks[0].record) == 4);
   for (std::uint32_t passability = 0; passability < 8; ++passability) {
     const auto word = (0xA5A5A5A5 & ~0x1C00u) | (passability << 10);
     for (auto& cell : cells) cell = std::bit_cast<VS::Field::MpdTileCell>(word);
@@ -3799,6 +3828,7 @@ TEST_CASE("Native door collision preserves every packed cell field except XOR5",
     CHECK(std::bit_cast<std::uint32_t>(cells[1]) == word);
     CHECK(std::bit_cast<std::uint32_t>(cells[3]) == word);
   }
+  VS::Field::roomData = saved;
 }
 
 TEST_CASE(
@@ -3807,15 +3837,14 @@ TEST_CASE(
     "[door-animation-live][door-begin-backpressure][field]") {
   AnimationQueueFixture queue;
   RoomObjectRecordFixture room;
-  room.locks[0].linked_lock_index = -1;
-  room.locks[0].trigger.lock_state.lock.room_effect = -1;
-  room.locks[0].delay_frames = 7;
+  room.locks[0].record.open_effect = kNoDoorEffect;
+  room.locks[0].delay = 7;
   for (std::size_t slot = 0; slot < VS::Field::kGimmickAnimationSlots; ++slot) {
-    REQUIRE(VS::Field::QueueLiveGimmickAnimation(1, &room.locks[1]));
+    REQUIRE(VS::Field::QueueLiveGimmickAnimation(1, room.Target(1)));
   }
   CHECK(VS::Field::BeginDoorToggleEntry(&room.locks[0]) == 0);
-  CHECK(room.locks[0].is_triggered == 0);
-  CHECK(room.locks[0].delay_frames == 7);
+  CHECK(room.locks[0].busy == 0);
+  CHECK(room.locks[0].delay == 7);
   VS::Field::ResetGimmickAnimationQueueEntry();
 }
 
@@ -3824,11 +3853,10 @@ TEST_CASE(
     "[door-animation-live][field]") {
   AnimationQueueFixture queue;
   RoomObjectRecordFixture room;
-  room.locks[0].linked_lock_index = -1;
-  room.locks[0].trigger.lock_state.lock.room_effect = -1;
+  room.locks[0].record.open_effect = kNoDoorEffect;
   REQUIRE(VS::Field::BeginDoorToggleEntry(&room.locks[0]) == 1);
-  CHECK(room.locks[0].is_triggered == 1);
-  CHECK(room.locks[0].delay_frames == 8);
+  CHECK(room.locks[0].busy == 1);
+  CHECK(room.locks[0].delay == 8);
   CHECK(VS::Field::pendingGimmickAnimationCount == 1);
   CHECK(VS::Field::gimmickAnimationQueue[0].job_kind == 3);
   room.CheckEightTickDoorCompletion();
@@ -3839,47 +3867,45 @@ TEST_CASE(
     "[door-animation-live][field]") {
   AnimationQueueFixture queue;
   RoomObjectRecordFixture room;
-  room.locks[0].trigger.lock_state.lock.room_effect = -1;
-  room.locks[0].linked_lock_index = 1;
-  room.locks[0].is_triggered = 1;
-  room.locks[1].trigger.activation = 1;
-  room.locks[1].is_open = 2;
-  room.locks[1].is_triggered = 1;
+  room.locks[0].record.open_effect = kNoDoorEffect;
+  room.locks[0].record.linked_lock = 1;
+  room.locks[0].busy = 1;
+  room.locks[1].open = 2;
+  room.locks[1].busy = 1;
   REQUIRE(VS::Field::FinishDoorAnimationEntry(&room.locks[0]) == 1);
-  CHECK(room.locks[0].is_open == 1);
-  CHECK(room.locks[0].is_triggered == 0);
-  CHECK(room.locks[1].is_open == 0);
-  CHECK(room.locks[1].is_triggered == 0);
+  CHECK(room.locks[0].open == 1);
+  CHECK(room.locks[0].busy == 0);
+  CHECK(room.locks[1].open == 0);
+  CHECK(room.locks[1].busy == 0);
 }
 
 TEST_CASE("Native self-linked active door toggles its state twice",
           "[door-animation-live][field]") {
   AnimationQueueFixture queue;
   RoomObjectRecordFixture room;
-  room.locks[0].trigger.lock_state.lock.room_effect = -1;
-  room.locks[0].is_open = 0;
-  room.locks[0].linked_lock_index = 0;
-  room.locks[0].trigger.activation = 1;
+  room.locks[0].record.open_effect = kNoDoorEffect;
+  room.locks[0].open = 0;
+  room.locks[0].record.linked_lock = 0;
   REQUIRE(VS::Field::FinishDoorAnimationEntry(&room.locks[0]) == 1);
-  CHECK(room.locks[0].is_open == 0);
+  CHECK(room.locks[0].open == 0);
 }
 
 TEST_CASE("Native disabled linked door remains unchanged",
           "[door-animation-live][field]") {
   AnimationQueueFixture queue;
   RoomObjectRecordFixture room;
-  room.locks[0].trigger.lock_state.lock.room_effect = -1;
-  room.locks[0].linked_lock_index = 1;
-  room.locks[1].trigger.activation = 0;
-  room.locks[1].is_open = -1;
+  room.locks[0].record.open_effect = kNoDoorEffect;
+  room.locks[0].record.linked_lock = 1;
+  room.locks[1].record.enabled = false;
+  room.locks[1].open = -1;
   REQUIRE(VS::Field::FinishDoorAnimationEntry(&room.locks[0]) == 1);
-  CHECK(room.locks[1].is_open == -1);
+  CHECK(room.locks[1].open == -1);
 }
 
 TEST_CASE("Native door entries refuse out of room and stale typed targets",
           "[door-animation-live][field]") {
   RoomObjectRecordFixture room;
-  VS::Field::MpdLockTrigger outsider{};
+  VS::Field::LockTrigger outsider{};
   CHECK(VS::Field::BeginDoorToggleEntry(nullptr) == 0);
   CHECK(VS::Field::StartDoorAnimationEntry(&outsider) == 0);
   CHECK(VS::Field::FinishDoorAnimationEntry(&outsider) == 0);
@@ -3909,18 +3935,15 @@ TEST_CASE("Door lifecycle entries retain every original module address",
         reinterpret_cast<const void*>(&VS::Field::FinishDoorAnimationEntry));
 }
 
-TEST_CASE(
-    "Queued door identities retire when the room record extent becomes partial",
-    "[door-queue-bounds][door-queue-target][field]") {
+TEST_CASE("Queued door identities retire when their door leaves the room",
+          "[door-queue-bounds][door-queue-target][field]") {
   AnimationQueueFixture queue;
-  RoomObjectRecordFixture room;
-  const VS::Field::RoomObjectTarget target{
-      0, VS::Field::LiveInteractionTargetDomain().generation};
-  room.locks[0].delay_frames = 8;
-  REQUIRE(VS::Field::QueueLiveGimmickAnimation(3, target));
-  VS::Field::roomData.header.lock_triggers_length = sizeof room.locks - 1;
+  const RoomObjectRecordFixture room;
+  room.locks[1].delay = 8;
+  REQUIRE(VS::Field::QueueLiveGimmickAnimation(3, room.Target(1)));
+  room.room.LockTriggers().pop_back();
   VS::Field::UpdateGimmickAnimationQueueEntry();
-  CHECK(room.locks[0].delay_frames == 8);
+  CHECK(room.room.LockTriggers().front().delay == 0);
   CHECK(VS::Field::pendingGimmickAnimationCount == 0);
   CHECK(VS::Field::gimmickAnimationQueue[0].job_kind == 0);
 }
@@ -4002,7 +4025,7 @@ TEST_CASE("Native unlock effect clears eligible doors and both chest tags",
   const auto original =
       std::bit_cast<std::array<std::byte, sizeof(point)>>(point);
   VS::Field::ApplyUnlockEffectToRoomObjectEntry(&point);
-  CHECK(fixture.room.locks[0].trigger.lock_state.lock.state == 0);
+  CHECK(fixture.room.locks[0].lock == VS::Content::RoomLockKind::kNone);
   CHECK(VS::Battle::floatingLabelCount == 0);
   CHECK(std::bit_cast<std::array<std::byte, sizeof(point)>>(point) == original);
   point.pad = 0x20;
@@ -4021,7 +4044,7 @@ TEST_CASE("Native unlock effect invalid indices label without reading a record",
   const auto saved_risk = VS::Core::randomShuffleIndex;
   VS::Field::ApplyUnlockEffectToRoomObjectEntry(&point);
   CHECK(VS::Battle::floatingLabelCount == 1);
-  CHECK(fixture.room.locks[0].trigger.lock_state.lock.state == 2);
+  CHECK(fixture.room.locks[0].lock == VS::Content::RoomLockKind::kMagic);
   CHECK(VS::Core::randomShuffleIndex == saved_risk);
   point.pad = 0x2F;
   VS::Field::ApplyUnlockEffectToRoomObjectEntry(&point);
@@ -4039,7 +4062,7 @@ TEST_CASE("Native unlock effect unknown and null targets remain no ops",
   VS::Field::ApplyUnlockEffectToRoomObjectEntry(nullptr);
   CHECK(VS::Battle::floatingLabelCount == 0);
   CHECK(VS::Core::randomShuffleIndex == saved_risk);
-  CHECK(fixture.room.locks[0].trigger.lock_state.lock.state == 2);
+  CHECK(fixture.room.locks[0].lock == VS::Content::RoomLockKind::kMagic);
   CHECK(fixture.Chest().lock_level == 3);
 }
 
@@ -4065,7 +4088,7 @@ TEST_CASE("Native unlock effect copies unaligned packed input without mutation",
   const auto saved = bytes;
   VS::Field::ApplyUnlockEffectToRoomObjectEntry(
       reinterpret_cast<SVECTOR*>(bytes.data() + 1));
-  CHECK(fixture.room.locks[0].trigger.lock_state.lock.state == 0);
+  CHECK(fixture.room.locks[0].lock == VS::Content::RoomLockKind::kNone);
   CHECK(bytes == saved);
 }
 
@@ -4334,18 +4357,18 @@ TEST_CASE(
                                           0x8008B6B4) ==
         reinterpret_cast<const void*>(
             &VS::Field::ResetGimmickAnimationQueueEntry));
-  std::array<VS::Field::MpdLockTrigger, AnimationQueueFixture::kSlots>
-      targets{};
-  for (auto& target : targets) {
-    VS::Field::QueueGimmickAnimationEntry(1, &target);
+  const RoomObjectRecordFixture room(AnimationQueueFixture::kSlots);
+  for (auto& door : room.locks) {
+    VS::Field::QueueGimmickAnimationEntry(1, &door);
   }
+  REQUIRE(VS::Field::pendingGimmickAnimationCount == 8);
   VS::Field::triggerMarkerFrameTicks = 0xFFFF;
   VS::Field::ResetGimmickAnimationQueueEntry();
   CHECK(VS::Field::pendingGimmickAnimationCount == 0);
   CHECK(VS::Field::triggerMarkerFrameTicks == 0);
   for (const auto& job : VS::Field::gimmickAnimationQueue) {
     CHECK(job.job_kind == 0);
-    CHECK(job.trigger == nullptr);
+    CHECK(std::holds_alternative<std::monostate>(job.target));
   }
   VS::Field::ResetGimmickAnimationQueueEntry();
   CHECK(VS::Field::pendingGimmickAnimationCount == 0);
@@ -4454,17 +4477,17 @@ TEST_CASE("Typed gimmick admission cannot drift when a full queue refuses",
 TEST_CASE("Gimmick animation queue does not count a refused ninth job",
           "[gimmick-animation-queue][field]") {
   const AnimationQueueFixture fixture;
-  std::array<VS::Field::MpdLockTrigger, AnimationQueueFixture::kSlots + 1>
-      targets{};
+  const RoomObjectRecordFixture room(AnimationQueueFixture::kSlots + 1);
   for (std::size_t slot = 0; slot < AnimationQueueFixture::kSlots; ++slot) {
-    VS::Field::QueueGimmickAnimationEntry(1, &targets[slot]);
+    VS::Field::QueueGimmickAnimationEntry(1, &room.locks[slot]);
   }
   REQUIRE(VS::Field::pendingGimmickAnimationCount == 8);
-  VS::Field::QueueGimmickAnimationEntry(1, &targets.back());
+  VS::Field::QueueGimmickAnimationEntry(1, &room.locks.back());
   CHECK(VS::Field::pendingGimmickAnimationCount == 8);
   for (std::size_t slot = 0; slot < AnimationQueueFixture::kSlots; ++slot) {
     CHECK(VS::Field::gimmickAnimationQueue[slot].job_kind == 1);
-    CHECK(VS::Field::gimmickAnimationQueue[slot].trigger == &targets[slot]);
+    CHECK(VS::Field::gimmickAnimationQueue[slot].target ==
+          VS::Field::GimmickAnimationTarget{room.Target(slot)});
   }
 }
 
@@ -4475,51 +4498,56 @@ TEST_CASE("Native gimmick admission refuses invalid calls and preserves module",
   CHECK(VS::Content::ResolveModuleAddress(symbols, "BATTLE/BATTLE.PRG",
                                           0x8008C070) ==
         reinterpret_cast<const void*>(&VS::Field::QueueGimmickAnimationEntry));
-  VS::Field::MpdLockTrigger target{};
+  const RoomObjectRecordFixture room(1);
   for (const auto kind :
        {-1, 0, 4, 257, std::numeric_limits<std::int32_t>::max()}) {
-    VS::Field::QueueGimmickAnimationEntry(kind, &target);
+    VS::Field::QueueGimmickAnimationEntry(kind, &room.locks[0]);
   }
+  // A switch toggle (2) moves a chest lid, never a door.
+  VS::Field::QueueGimmickAnimationEntry(2, &room.locks[0]);
+  VS::Field::LockTrigger outsider{};
+  VS::Field::QueueGimmickAnimationEntry(1, &outsider);
   VS::Field::QueueGimmickAnimationEntry(1, nullptr);
   VS::Field::QueueGimmickAnimationEntry(
-      1, reinterpret_cast<VS::Field::MpdLockTrigger*>(std::uintptr_t{1}));
+      1, reinterpret_cast<VS::Field::LockTrigger*>(std::uintptr_t{1}));
   CHECK(VS::Field::pendingGimmickAnimationCount == 0);
   for (const auto& job : VS::Field::gimmickAnimationQueue) {
     CHECK(job.job_kind == 0);
-    CHECK(job.trigger == nullptr);
+    CHECK(std::holds_alternative<std::monostate>(job.target));
   }
 }
 
 TEST_CASE("Native gimmick admission drains accepted jobs and resets cleanly",
           "[gimmick-animation-queue][field]") {
   const AnimationQueueFixture fixture;
-  std::array<VS::Field::MpdLockTrigger, AnimationQueueFixture::kSlots + 1>
-      targets{};
-  QueueOneFrameSwitchJobs(targets);
+  const RoomObjectRecordFixture room{
+      DoorAndChestRoom(1, AnimationQueueFixture::kSlots + 1)};
+  auto& chests = room.room.Chests();
+  QueueOneFrameSwitchJobs(chests);
   REQUIRE(VS::Field::pendingGimmickAnimationCount == 8);
   VS::Field::UpdateGimmickAnimationQueueEntry();
   CHECK(VS::Field::pendingGimmickAnimationCount == 0);
-  CheckDrainedSwitchJobs(targets);
-  CheckAnimationKindResets(targets.back());
+  CheckDrainedSwitchJobs(chests);
+  CheckAnimationKindResets(RoomObjectRecordFixture::Target(0),
+                           LiveChest(chests.back()));
 }
 
 TEST_CASE("Delayed door follow-up survives a saturated animation queue",
           "[gimmick-door-continuation][field]") {
   const AnimationQueueFixture fixture;
-  std::array<VS::Field::MpdLockTrigger, AnimationQueueFixture::kSlots>
-      targets{};
-  AnimationQueueFixture::BindDoors(targets);
-  for (auto& target : targets) {
-    ConfigureOneFrameDelayedDoor(target);
-    VS::Field::QueueGimmickAnimationEntry(3, &target);
+  const RoomObjectRecordFixture room(AnimationQueueFixture::kSlots);
+  for (auto& door : room.locks) {
+    ConfigureOneFrameDelayedDoor(door);
+    VS::Field::QueueGimmickAnimationEntry(3, &door);
   }
   REQUIRE(VS::Field::pendingGimmickAnimationCount == 8);
   VS::Field::UpdateGimmickAnimationQueueEntry();
   CHECK(VS::Field::pendingGimmickAnimationCount == 8);
-  for (const auto& target : targets) {
+  for (std::size_t index = 0; index < room.locks.size(); ++index) {
+    const VS::Field::GimmickAnimationTarget door{room.Target(index)};
     const auto found = std::ranges::find_if(
-        VS::Field::gimmickAnimationQueue, [&target](const auto& job) {
-          return job.job_kind == 1 && job.trigger == &target;
+        VS::Field::gimmickAnimationQueue, [&door](const auto& job) {
+          return job.job_kind == 1 && job.target == door;
         });
     CHECK(found != std::end(VS::Field::gimmickAnimationQueue));
   }
@@ -4528,36 +4556,35 @@ TEST_CASE("Delayed door follow-up survives a saturated animation queue",
 TEST_CASE("Saturated door continuations drain exactly on the following tick",
           "[gimmick-door-continuation][field]") {
   const AnimationQueueFixture fixture;
-  std::array<VS::Field::MpdLockTrigger, AnimationQueueFixture::kSlots>
-      targets{};
-  AnimationQueueFixture::BindDoors(targets);
-  for (auto& target : targets) {
-    ConfigureOneFrameDelayedDoor(target);
-    VS::Field::QueueGimmickAnimationEntry(3, &target);
+  const RoomObjectRecordFixture room(AnimationQueueFixture::kSlots);
+  for (auto& door : room.locks) {
+    ConfigureOneFrameDelayedDoor(door);
+    VS::Field::QueueGimmickAnimationEntry(3, &door);
   }
   VS::Field::UpdateGimmickAnimationQueueEntry();
   REQUIRE(VS::Field::pendingGimmickAnimationCount == 8);
   VS::Field::UpdateGimmickAnimationQueueEntry();
   CHECK(VS::Field::pendingGimmickAnimationCount == 0);
-  for (std::size_t slot = 0; slot < targets.size(); ++slot) {
-    CHECK(targets[slot].is_open == 1);
-    CHECK(targets[slot].is_triggered == 0);
+  for (std::size_t slot = 0; slot < room.locks.size(); ++slot) {
+    CHECK(room.locks[slot].open == 1);
+    CHECK(room.locks[slot].busy == 0);
     CHECK(VS::Field::gimmickAnimationQueue[slot].job_kind == 0);
-    CHECK(VS::Field::gimmickAnimationQueue[slot].trigger == nullptr);
+    CHECK(std::holds_alternative<std::monostate>(
+        VS::Field::gimmickAnimationQueue[slot].target));
   }
 }
 
 TEST_CASE("Unsaturated delayed doors retain original same-tick finish order",
           "[gimmick-door-continuation][field]") {
   const AnimationQueueFixture fixture;
-  VS::Field::MpdLockTrigger target{};
-  AnimationQueueFixture::BindDoors({&target, 1});
-  ConfigureOneFrameDelayedDoor(target);
-  VS::Field::QueueGimmickAnimationEntry(3, &target);
+  const RoomObjectRecordFixture room(1);
+  auto& door = room.locks[0];
+  ConfigureOneFrameDelayedDoor(door);
+  VS::Field::QueueGimmickAnimationEntry(3, &door);
   VS::Field::UpdateGimmickAnimationQueueEntry();
   CHECK(VS::Field::pendingGimmickAnimationCount == 0);
-  CHECK(target.is_open == 1);
-  CHECK(target.is_triggered == 0);
+  CHECK(door.open == 1);
+  CHECK(door.busy == 0);
 }
 
 TEST_CASE(
@@ -4569,55 +4596,54 @@ TEST_CASE(
                                           0x8008C0C0) ==
         reinterpret_cast<const void*>(
             &VS::Field::UpdateGimmickAnimationQueueEntry));
-  VS::Field::gimmickAnimationQueue[0] = {2, nullptr};
-  VS::Field::pendingGimmickAnimationCount = 1;
-  VS::Field::UpdateGimmickAnimationQueueEntry();
-  CHECK(VS::Field::pendingGimmickAnimationCount == 0);
-  CHECK(VS::Field::gimmickAnimationQueue[0].job_kind == 0);
-  VS::Field::MpdLockTrigger target{};
-  VS::Field::gimmickAnimationQueue[0] = {99, &target};
-  VS::Field::pendingGimmickAnimationCount = 1;
-  VS::Field::UpdateGimmickAnimationQueueEntry();
-  CHECK(VS::Field::pendingGimmickAnimationCount == 0);
-  CHECK(VS::Field::gimmickAnimationQueue[0].job_kind == 0);
+  const RoomObjectRecordFixture room(1);
+  const VS::Field::GimmickAnimationTarget door{room.Target(0)};
+  room.locks[0].delay = 5;
+  for (const auto& job : {VS::Field::GimmickAnimationJob{2, {}},
+                          VS::Field::GimmickAnimationJob{99, door},
+                          VS::Field::GimmickAnimationJob{2, door}}) {
+    VS::Field::gimmickAnimationQueue[0] = job;
+    VS::Field::pendingGimmickAnimationCount = 1;
+    VS::Field::UpdateGimmickAnimationQueueEntry();
+    CHECK(VS::Field::pendingGimmickAnimationCount == 0);
+    CHECK(VS::Field::gimmickAnimationQueue[0].job_kind == 0);
+  }
+  CHECK(room.locks[0].open == 0);
+  CHECK(room.locks[0].busy == 0);
+  CHECK(room.locks[0].delay == 5);
 }
 
 TEST_CASE("Refused switch start leaves its busy marker retryable",
           "[gimmick-switch-admission][field]") {
   const AnimationQueueFixture fixture;
-  std::array<VS::Field::MpdLockTrigger, AnimationQueueFixture::kSlots>
-      occupied{};
-  for (auto& target : occupied) {
-    VS::Field::QueueGimmickAnimationEntry(1, &target);
-  }
-  VS::Field::MpdLockTrigger rejected{};
-  rejected.trigger.activation = 7;
+  const RoomObjectRecordFixture room{
+      DoorAndChestRoom(AnimationQueueFixture::kSlots, 1)};
+  OccupyAnimationQueue(room.locks);
+  auto& rejected = room.room.Chests().front();
+  rejected.toggle_state = 7;
   VS::Field::BeginSwitchToggleEntry(&rejected);
   CHECK(VS::Field::pendingGimmickAnimationCount == 8);
-  CHECK(rejected.trigger.marker_fade == 0);
-  CHECK(rejected.trigger.activation == 7);
+  CHECK(rejected.toggle_state == 7);
 }
 
 TEST_CASE("Native switch start retries after queue capacity is freed",
           "[gimmick-switch-admission][field]") {
   const AnimationQueueFixture fixture;
-  std::array<VS::Field::MpdLockTrigger, AnimationQueueFixture::kSlots>
-      occupied{};
-  for (auto& target : occupied) {
-    VS::Field::QueueGimmickAnimationEntry(1, &target);
-  }
-  VS::Field::MpdLockTrigger target{};
-  target.trigger.activation = 7;
-  VS::Field::BeginSwitchToggleEntry(&target);
-  REQUIRE(target.trigger.marker_fade == 0);
+  const RoomObjectRecordFixture room{
+      DoorAndChestRoom(AnimationQueueFixture::kSlots, 1)};
+  OccupyAnimationQueue(room.locks);
+  auto& chest = room.room.Chests().front();
+  chest.toggle_state = 7;
+  VS::Field::BeginSwitchToggleEntry(&chest);
+  REQUIRE(chest.toggle_state == 7);
   VS::Field::ResetGimmickAnimationQueueEntry();
-  VS::Field::BeginSwitchToggleEntry(&target);
+  VS::Field::BeginSwitchToggleEntry(&chest);
   CHECK(VS::Field::pendingGimmickAnimationCount == 1);
-  CHECK(target.trigger.marker_fade == 1);
-  CHECK(target.trigger.activation == 20);
+  CHECK(static_cast<std::uint16_t>(chest.toggle_state) == 0x0114);
   CHECK(VS::Field::gimmickAnimationQueue[0].job_kind == 2);
-  CHECK(VS::Field::gimmickAnimationQueue[0].trigger == &target);
-  VS::Field::BeginSwitchToggleEntry(&target);
+  CHECK(VS::Field::gimmickAnimationQueue[0].target ==
+        VS::Field::GimmickAnimationTarget{LiveChest(chest)});
+  VS::Field::BeginSwitchToggleEntry(&chest);
   CHECK(VS::Field::pendingGimmickAnimationCount == 1);
 }
 
@@ -4630,18 +4656,18 @@ TEST_CASE("Native switch start preserves immediate state and original module",
         reinterpret_cast<const void*>(&VS::Field::BeginSwitchToggleEntry));
   VS::Field::BeginSwitchToggleEntry(nullptr);
   VS::Field::BeginSwitchToggleEntry(
-      reinterpret_cast<VS::Field::MpdLockTrigger*>(std::uintptr_t{1}));
+      reinterpret_cast<VS::Items::TreasureChest*>(std::uintptr_t{1}));
+  const VS::test_support::ScopedRoomInstance room{
+      VS::test_support::ContainerRoom(1)};
+  auto& chest = room.Chests().front();
   for (const auto value : {-1, 1, 32767, -32768}) {
-    VS::Field::MpdLockTrigger target{};
-    target.trigger.lock_state.switch_value = static_cast<std::int16_t>(value);
-    target.trigger.kind = -1;
-    target.trigger.tile_x = -1;
-    target.trigger.tile_z = -1;
-    target.trigger.floor_layer = -1;
-    VS::Field::BeginSwitchToggleEntry(&target);
+    ConfigureOneFrameSwitch(chest);
+    chest.is_open = static_cast<std::int16_t>(value);
+    chest.toggle_state = 0;
+    VS::Field::BeginSwitchToggleEntry(&chest);
     CHECK(VS::Field::pendingGimmickAnimationCount == 0);
-    CHECK(target.trigger.lock_state.switch_value == 0);
-    CHECK(target.trigger.marker_fade == 0);
+    CHECK(chest.is_open == 0);
+    CHECK(chest.toggle_state == 0);
   }
 }
 
@@ -4710,17 +4736,19 @@ TEST_CASE("Native switch entry preserves original module and signed word state",
                                           0x8008D658) ==
         reinterpret_cast<const void*>(&VS::Field::ToggleRoomSwitchEntry));
   VS::Field::ToggleRoomSwitchEntry(nullptr);
+  VS::Items::TreasureChest outsider{};
+  VS::Field::ToggleRoomSwitchEntry(&outsider);
+  CHECK(outsider.is_open == 0);
+  const VS::test_support::ScopedRoomInstance room{
+      VS::test_support::ContainerRoom(1)};
+  auto& chest = room.Chests().front();
   for (const auto value : {0, 1, 2, -1, -32768, 32767}) {
-    VS::Field::MpdLockTrigger record{};
-    record.trigger.tile_x = -1;
-    record.trigger.tile_z = -1;
-    record.trigger.floor_layer = -1;
-    record.trigger.kind = -1;
-    record.trigger.lock_state.switch_value = static_cast<std::int16_t>(value);
-    record.trigger.marker_fade = -1;
-    VS::Field::ToggleRoomSwitchEntry(&record);
-    CHECK(record.trigger.lock_state.switch_value == (value == 0 ? 1 : 0));
-    CHECK(record.trigger.marker_fade == 0);
+    ConfigureOneFrameSwitch(chest);
+    chest.is_open = static_cast<std::int16_t>(value);
+    chest.toggle_state = static_cast<std::int16_t>(0xFF00);
+    VS::Field::ToggleRoomSwitchEntry(&chest);
+    CHECK(chest.is_open == (value == 0 ? 1 : 0));
+    CHECK(chest.toggle_state == 0);
   }
 }
 

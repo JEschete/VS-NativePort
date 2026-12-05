@@ -7,12 +7,14 @@
 #include <vector>
 
 #include "Audio/SfxLive.hpp"
+#include "Content/RoomNavigation.hpp"
 #include "Field/ChestInteractionsLive.hpp"
 #include "Field/CollisionMapLive.hpp"
 #include "Field/Doors.hpp"
 #include "Field/GimmickAnimationQueueLive.hpp"
 #include "Field/Gimmicks.hpp"
 #include "Field/InteractionTargetLive.hpp"
+#include "Field/LoadedRoom.hpp"
 #include "Field/MinimapScene.hpp"
 #include "Field/Mpd.hpp"
 #include "Field/Room.hpp"
@@ -35,40 +37,14 @@ enum SigilPairByte : std::size_t {
   kSecondMap
 };
 
-std::span<VS::Field::MpdLockTrigger> RoomDoorRecords() {
-  const auto bytes = VS::Field::roomData.header.lock_triggers_length;
-  if (VS::Field::roomData.lock_triggers == nullptr ||
-      bytes % sizeof(VS::Field::MpdLockTrigger) != 0 ||
-      reinterpret_cast<std::uintptr_t>(VS::Field::roomData.lock_triggers) %
-              alignof(VS::Field::MpdLockTrigger) !=
-          0) {
-    return {};
-  }
-  return {VS::Field::roomData.lock_triggers,
-          bytes / sizeof(VS::Field::MpdLockTrigger)};
-}
-
-std::optional<VS::Field::RoomObjectTarget> RoomDoorTarget(
-    const VS::Field::MpdLockTrigger* record) {
-  const auto records = RoomDoorRecords();
-  for (std::size_t index = 0; index < records.size(); ++index) {
-    if (&records[index] == record) {
-      return VS::Field::RoomObjectTarget{
-          static_cast<std::uint32_t>(index),
-          VS::Field::LiveInteractionTargetDomain().generation};
-    }
-  }
-  return std::nullopt;
-}
-
-VS::Field::MpdLockTrigger* ResolveRoomDoor(VS::Field::RoomObjectTarget target) {
-  const auto records = RoomDoorRecords();
-  if (target.generation !=
-          VS::Field::LiveInteractionTargetDomain().generation ||
-      target.index >= records.size()) {
-    return nullptr;
-  }
-  return &records[target.index];
+// A door's placement: the activation byte only says whether it is enabled.
+VS::Field::RoomDoorPlacement DoorPlacement(const VS::Field::LockTrigger& door) {
+  const auto& record = door.record;
+  return {.tile_x = record.tile.x,
+          .tile_z = record.tile.z,
+          .floor_layer = record.layer,
+          .kind = VS::Field::DoorKind(record),
+          .activation = static_cast<std::uint8_t>(record.enabled ? 1 : 0)};
 }
 
 class LiveDoorCollisionHost final : public VS::Field::RoomDoorCollisionHost {
@@ -76,15 +52,9 @@ class LiveDoorCollisionHost final : public VS::Field::RoomDoorCollisionHost {
   explicit LiveDoorCollisionHost(VS::Field::RoomObjectTarget target)
       : target_(target) {}
   std::optional<VS::Field::RoomDoorPlacement> State() const override {
-    const auto* record = ResolveRoomDoor(target_);
-    if (record == nullptr) return std::nullopt;
-    const auto& trigger = record->trigger;
-    return VS::Field::RoomDoorPlacement{
-        .tile_x = trigger.tile_x,
-        .tile_z = trigger.tile_z,
-        .floor_layer = trigger.floor_layer,
-        .kind = trigger.kind,
-        .activation = static_cast<std::uint8_t>(trigger.activation)};
+    const auto* door = VS::Field::ResolveLiveRoomObjectTarget(target_);
+    if (door == nullptr) return std::nullopt;
+    return DoorPlacement(*door);
   }
   void ToggleCell(const VS::Field::RoomDoorTileQuery& query,
                   std::uint8_t xor_mask) override {
@@ -103,26 +73,23 @@ class LiveDoorAnimationHost final : public VS::Field::RoomDoorAnimationHost {
       : target_(target) {}
   std::optional<VS::Field::RoomDoorAnimationState> State(
       VS::Field::DoorMember member) const override {
-    const auto* record = Record(member);
-    if (record == nullptr) return std::nullopt;
-    const auto& trigger = record->trigger;
+    const auto* door = Door(member);
+    if (door == nullptr) return std::nullopt;
+    const auto& record = door->record;
     return VS::Field::RoomDoorAnimationState{
-        .placement = {.tile_x = trigger.tile_x,
-                      .tile_z = trigger.tile_z,
-                      .floor_layer = trigger.floor_layer,
-                      .kind = trigger.kind,
-                      .activation =
-                          static_cast<std::uint8_t>(trigger.activation)},
-        .key_or_sigil = std::bit_cast<std::uint16_t>(record->key_or_sigil),
-        .open_value = record->is_open,
-        .linked_index = record->linked_lock_index,
-        .effect =
-            std::bit_cast<std::uint8_t>(trigger.lock_state.lock.room_effect),
-        .busy = std::bit_cast<std::uint8_t>(record->is_triggered),
-        .delay = std::bit_cast<std::uint8_t>(record->delay_frames)};
+        .placement = DoorPlacement(*door),
+        .key_or_sigil =
+            static_cast<std::uint16_t>(static_cast<std::int16_t>(record.item)),
+        .open_value = door->open,
+        .linked_index = record.linked_lock
+                            ? static_cast<std::int16_t>(*record.linked_lock)
+                            : std::int16_t{-1},
+        .effect = static_cast<std::uint8_t>(record.open_effect),
+        .busy = door->busy,
+        .delay = door->delay};
   }
   bool QueueAvailable() const override {
-    return ResolveRoomDoor(target_) != nullptr &&
+    return VS::Field::ResolveLiveRoomObjectTarget(target_) != nullptr &&
            std::ranges::any_of(
                VS::Field::gimmickAnimationQueue,
                [](const auto& job) { return job.job_kind == 0; });
@@ -141,23 +108,23 @@ class LiveDoorAnimationHost final : public VS::Field::RoomDoorAnimationHost {
     return target && VS::Field::ToggleLiveDoorCollision(*target);
   }
   bool StoreBusy(VS::Field::DoorMember member, std::uint8_t busy) override {
-    auto* record = Record(member);
-    if (record == nullptr) return false;
-    record->is_triggered = std::bit_cast<char>(busy);
+    auto* door = Door(member);
+    if (door == nullptr) return false;
+    door->busy = busy;
     return true;
   }
   bool StoreDelay(std::uint8_t delay) override {
-    auto* record = ResolveRoomDoor(target_);
-    if (record == nullptr) return false;
-    record->delay_frames = std::bit_cast<char>(delay);
+    auto* door = VS::Field::ResolveLiveRoomObjectTarget(target_);
+    if (door == nullptr) return false;
+    door->delay = delay;
     return true;
   }
   bool StoreOpen(VS::Field::DoorMember member, std::int16_t value,
                  std::uint8_t busy) override {
-    auto* record = Record(member);
-    if (record == nullptr) return false;
-    record->is_triggered = std::bit_cast<char>(busy);
-    record->is_open = value;
+    auto* door = Door(member);
+    if (door == nullptr) return false;
+    door->busy = busy;
+    door->open = value;
     return true;
   }
   bool Queue(VS::Field::GimmickAnimationKind kind) override {
@@ -171,19 +138,19 @@ class LiveDoorAnimationHost final : public VS::Field::RoomDoorAnimationHost {
  private:
   std::optional<VS::Field::RoomObjectTarget> Target(
       VS::Field::DoorMember member) const {
-    const auto* primary = ResolveRoomDoor(target_);
+    const auto* primary = VS::Field::ResolveLiveRoomObjectTarget(target_);
     if (primary == nullptr) return std::nullopt;
     if (member == VS::Field::DoorMember::kPrimary) return target_;
-    if (primary->linked_lock_index < 0) return std::nullopt;
-    const VS::Field::RoomObjectTarget linked{
-        static_cast<std::uint32_t>(primary->linked_lock_index),
-        target_.generation};
-    return ResolveRoomDoor(linked) != nullptr ? std::optional{linked}
-                                              : std::nullopt;
+    const auto& link = primary->record.linked_lock;
+    if (!link) return std::nullopt;
+    const VS::Field::RoomObjectTarget linked{*link, target_.generation};
+    return VS::Field::ResolveLiveRoomObjectTarget(linked) != nullptr
+               ? std::optional{linked}
+               : std::nullopt;
   }
-  VS::Field::MpdLockTrigger* Record(VS::Field::DoorMember member) const {
+  VS::Field::LockTrigger* Door(VS::Field::DoorMember member) const {
     const auto target = Target(member);
-    return target ? ResolveRoomDoor(*target) : nullptr;
+    return target ? VS::Field::ResolveLiveRoomObjectTarget(*target) : nullptr;
   }
   VS::Field::RoomObjectTarget target_;
 };
@@ -203,91 +170,6 @@ SigilPairs LiveSigilPairs() {
   }
   return pairs;
 }
-
-class LiveRoomSwitchHost final : public VS::Field::RoomSwitchHost {
- public:
-  explicit LiveRoomSwitchHost(VS::Field::MpdLockTrigger* trigger)
-      : trigger_(trigger) {}
-
-  std::optional<VS::Field::RoomSwitchState> State() const override {
-    if (trigger_ == nullptr) {
-      return std::nullopt;
-    }
-    const auto& trigger = trigger_->trigger;
-    return VS::Field::RoomSwitchState{
-        .switch_value =
-            static_cast<std::uint16_t>(trigger.lock_state.switch_value),
-        .marker_fade = static_cast<std::uint8_t>(trigger.marker_fade),
-        .effect_kind = trigger.kind,
-        .tile_x = trigger.tile_x,
-        .tile_z = trigger.tile_z,
-        .floor_layer = trigger.floor_layer};
-  }
-  void PlaySound(std::int32_t sound) override {
-    VS::Audio::LivePlaySfxCentered(kSwitchSoundGroup, sound);
-  }
-  void StartEffect(std::int32_t kind) override {
-    VS::Field::LiveStartRoomEffect(kind);
-  }
-  void StoreSwitch(std::uint16_t value, std::uint8_t marker_fade) override {
-    trigger_->trigger.marker_fade =
-        static_cast<decltype(trigger_->trigger.marker_fade)>(marker_fade);
-    trigger_->trigger.lock_state.switch_value =
-        static_cast<decltype(trigger_->trigger.lock_state.switch_value)>(value);
-  }
-  void SetCellPassability(const VS::Field::RoomSwitchState& state,
-                          std::uint8_t passability) override {
-    auto* cell = VS::Field::LiveCollisionCellAt(state.tile_x, state.tile_z,
-                                                state.floor_layer);
-    if (cell != nullptr) {
-      cell->passability = passability;
-    }
-  }
-
- private:
-  VS::Field::MpdLockTrigger* trigger_ = nullptr;
-};
-
-class LiveRoomSwitchStartHost final : public VS::Field::RoomSwitchStartHost {
- public:
-  explicit LiveRoomSwitchStartHost(VS::Field::MpdLockTrigger* trigger)
-      : trigger_(trigger) {}
-  std::optional<VS::Field::RoomSwitchState> State() const override {
-    if (trigger_ == nullptr || reinterpret_cast<std::uintptr_t>(trigger_) %
-                                       alignof(VS::Field::MpdLockTrigger) !=
-                                   0) {
-      return std::nullopt;
-    }
-    return VS::Field::RoomSwitchState{
-        .switch_value = static_cast<std::uint16_t>(
-            trigger_->trigger.lock_state.switch_value),
-        .marker_fade = static_cast<std::uint8_t>(trigger_->trigger.marker_fade),
-        .activation = static_cast<std::uint8_t>(trigger_->trigger.activation)};
-  }
-  bool StoreStartState(std::uint8_t marker, std::uint8_t activation) override {
-    if (!State()) {
-      return false;
-    }
-    trigger_->trigger.marker_fade =
-        static_cast<decltype(trigger_->trigger.marker_fade)>(marker);
-    trigger_->trigger.activation =
-        static_cast<decltype(trigger_->trigger.activation)>(activation);
-    return true;
-  }
-  bool QueueToggle() override {
-    return VS::Field::QueueLiveGimmickAnimation(2, trigger_);
-  }
-  bool ToggleImmediately() override {
-    if (!State()) {
-      return false;
-    }
-    VS::Field::ToggleRoomSwitchEntry(trigger_);
-    return true;
-  }
-
- private:
-  VS::Field::MpdLockTrigger* trigger_ = nullptr;
-};
 
 class LiveChestSwitchHost final : public VS::Field::RoomSwitchHost,
                                   public VS::Field::RoomSwitchStartHost {
@@ -375,17 +257,12 @@ bool FinishLiveDoorAnimation(RoomObjectTarget target) {
 
 std::optional<RoomObjectTarget> FindLiveInteractiveDoorAtTile(
     const RoomDoorTileQuery& query) {
-  const auto records = RoomDoorRecords();
+  const RoomInstance* const room = CurrentRoomInstance();
+  if (room == nullptr) return std::nullopt;
   std::vector<RoomDoorPlacement> doors;
-  doors.reserve(records.size());
-  for (const auto& record : records) {
-    const auto& trigger = record.trigger;
-    doors.push_back(
-        {.tile_x = trigger.tile_x,
-         .tile_z = trigger.tile_z,
-         .floor_layer = trigger.floor_layer,
-         .kind = trigger.kind,
-         .activation = static_cast<std::uint8_t>(trigger.activation)});
+  doors.reserve(room->lock_triggers.size());
+  for (const auto& door : room->lock_triggers) {
+    doors.push_back(DoorPlacement(door));
   }
   const auto index = InteractiveDoorAtTile(doors, query);
   return index ? std::optional{RoomObjectTarget{
@@ -434,26 +311,27 @@ bool ToggleLiveChestSwitch(ChestTarget target) {
 }
 }  // namespace VS::Field
 
-void VS::Field::ToggleDoorCollisionEntry(VS::Field::MpdLockTrigger* door) {
-  const auto target = RoomDoorTarget(door);
+void VS::Field::ToggleDoorCollisionEntry(VS::Field::LockTrigger* door) {
+  const auto target = VS::Field::FindLiveRoomObjectTarget(door);
   if (target) static_cast<void>(VS::Field::ToggleLiveDoorCollision(*target));
 }
-int VS::Field::BeginDoorToggleEntry(VS::Field::MpdLockTrigger* door) {
-  const auto target = RoomDoorTarget(door);
+int VS::Field::BeginDoorToggleEntry(VS::Field::LockTrigger* door) {
+  const auto target = VS::Field::FindLiveRoomObjectTarget(door);
   return target && VS::Field::BeginLiveDoorToggle(*target);
 }
-int VS::Field::StartDoorAnimationEntry(VS::Field::MpdLockTrigger* door) {
-  const auto target = RoomDoorTarget(door);
+int VS::Field::StartDoorAnimationEntry(VS::Field::LockTrigger* door) {
+  const auto target = VS::Field::FindLiveRoomObjectTarget(door);
   return target && VS::Field::StartLiveDoorAnimation(*target);
 }
-int VS::Field::FinishDoorAnimationEntry(VS::Field::MpdLockTrigger* door) {
-  const auto target = RoomDoorTarget(door);
+int VS::Field::FinishDoorAnimationEntry(VS::Field::LockTrigger* door) {
+  const auto target = VS::Field::FindLiveRoomObjectTarget(door);
   return target && VS::Field::FinishLiveDoorAnimation(*target);
 }
 
 // decomp: BATTLE.PRG func_8008BC04 (src/BATTLE/BATTLE.PRG/146C.c:16086).
-VS::Field::MpdLockTrigger* VS::Field::InteractiveDoorAtTileEntry(
-    int tile_x, int tile_z, int floor_layer) {
+VS::Field::LockTrigger* VS::Field::InteractiveDoorAtTileEntry(int tile_x,
+                                                              int tile_z,
+                                                              int floor_layer) {
   const auto target = VS::Field::FindLiveInteractiveDoorAtTile(
       {.tile_x = tile_x, .tile_z = tile_z, .floor_layer = floor_layer});
   return target ? VS::Field::ResolveLiveRoomObjectTarget(*target) : nullptr;
@@ -473,15 +351,13 @@ int VS::Field::IsRoomSigilDoorUnlockedEntry(int zone_id, int map_id,
 }
 
 // decomp: BATTLE.PRG func_8008D658 (src/BATTLE/BATTLE.PRG/146C.c:16757).
-void VS::Field::ToggleRoomSwitchEntry(
-    VS::Field::MpdLockTrigger* switch_trigger) {
-  LiveRoomSwitchHost host(switch_trigger);
-  static_cast<void>(VS::Field::ToggleRoomSwitch(host));
+void VS::Field::ToggleRoomSwitchEntry(VS::Items::TreasureChest* chest) {
+  const auto target = VS::Field::FindLiveChestTarget(chest);
+  if (target) static_cast<void>(VS::Field::ToggleLiveChestSwitch(*target));
 }
 
 // decomp: BATTLE.PRG func_8008D5FC (src/BATTLE/BATTLE.PRG/146C.c:16744).
-void VS::Field::BeginSwitchToggleEntry(
-    VS::Field::MpdLockTrigger* switch_trigger) {
-  LiveRoomSwitchStartHost host(switch_trigger);
-  static_cast<void>(VS::Field::BeginSwitchToggle(host));
+void VS::Field::BeginSwitchToggleEntry(VS::Items::TreasureChest* chest) {
+  const auto target = VS::Field::FindLiveChestTarget(chest);
+  if (target) static_cast<void>(VS::Field::BeginLiveChestSwitch(*target));
 }

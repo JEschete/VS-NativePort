@@ -38,6 +38,14 @@ std::span<VS::Items::TreasureChest> ChestRecords() {
   return room->chests;
 }
 
+std::span<LockTrigger> LockRecords() {
+  RoomInstance* const room = CurrentRoomInstance();
+  if (room == nullptr) {
+    return {};
+  }
+  return room->lock_triggers;
+}
+
 // A converted room's tiles and layers fit 16 bits, as its room file encoding
 // checks before the room loads.
 RoomTriggerInfo TriggerInfo(const FloorTrigger& trigger, std::size_t index) {
@@ -159,6 +167,13 @@ std::optional<ChestTarget> FindLiveChestTarget(
                : std::nullopt;
 }
 
+std::optional<RoomObjectTarget> FindLiveRoomObjectTarget(
+    const LockTrigger* record) {
+  const auto index = RecordIndex(LockRecords(), record);
+  return index ? std::optional{RoomObjectTarget{*index, roomGeneration}}
+               : std::nullopt;
+}
+
 FloorTrigger* ResolveLiveTrapTarget(TrapTarget target) {
   const auto records = TrapRecords();
   const auto index = ResolveTrapTarget(target, LiveInteractionTargetDomain());
@@ -171,10 +186,18 @@ VS::Items::TreasureChest* ResolveLiveChestTarget(ChestTarget target) {
   return index ? &records[*index] : nullptr;
 }
 
+LockTrigger* ResolveLiveRoomObjectTarget(RoomObjectTarget target) {
+  const auto records = LockRecords();
+  const auto index =
+      ResolveRoomObjectTarget(target, LiveInteractionTargetDomain());
+  return index ? &records[*index] : nullptr;
+}
+
 InteractionTargetState& LiveInteractionTargetState() { return targetState; }
 
 InteractionTargetDomain LiveInteractionTargetDomain() {
-  return {roomGeneration, TrapRecords().size(), ChestRecords().size()};
+  return {roomGeneration, TrapRecords().size(), ChestRecords().size(),
+          LockRecords().size()};
 }
 
 void InvalidateLiveInteractionTargets() {

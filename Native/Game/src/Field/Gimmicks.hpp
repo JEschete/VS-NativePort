@@ -6,12 +6,14 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <variant>
 
 #include "Actors/ActorRecord.hpp"
 #include "Actors/Animation.hpp"
 #include "Actors/ModelInstance.hpp"
 #include "Actors/Shadow.hpp"
 #include "Core/Gte.hpp"
+#include "Field/InteractionTarget.hpp"
 #include "Field/Mpd.hpp"
 #include "Field/Room.hpp"
 #include "Items/ItemRecords.hpp"
@@ -51,10 +53,16 @@ struct GimmickTemplate {
 inline constexpr std::size_t kGimmickTemplateBytes = 0x10;
 static_assert(sizeof(GimmickTemplate) == kGimmickTemplateBytes);
 
+// What a queued gimmick animation moves: a locked door (finish 1, start 3) or
+// a chest lid (toggle 2), addressed by a target a room change retires.
+using GimmickAnimationTarget =
+    // NOLINTNEXTLINE(whitespace/indent_namespace): wrapped type alias.
+    std::variant<std::monostate, RoomObjectTarget, ChestTarget>;
+
 // decomp: D_800F1D28_t (src/BATTLE/BATTLE.PRG/146C.c:123-126)
 struct GimmickAnimationJob {
-  std::int32_t job_kind;
-  VS::Field::MpdLockTrigger* trigger;
+  std::int32_t job_kind = 0;
+  GimmickAnimationTarget target;
 };
 
 // decomp: D_800F4538_t2 (src/BATTLE/BATTLE.PRG/entity.h:7-20)

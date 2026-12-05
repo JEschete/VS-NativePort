@@ -3,38 +3,33 @@
 #include <algorithm>
 #include <array>
 #include <iterator>
+#include <variant>
 
-#include "Field/ChestInteractionsLive.hpp"
 #include "Field/GimmickAnimationQueue.hpp"
 #include "Field/Gimmicks.hpp"
 #include "Field/InteractionTargetLive.hpp"
-#include "Field/Mpd.hpp"
+#include "Field/LoadedRoom.hpp"
 #include "Field/RoomSwitchesLive.hpp"
 #include "Items/ItemRecords.hpp"
 
 namespace {
 
+using VS::Field::ChestTarget;
+using VS::Field::GimmickAnimationKind;
+using VS::Field::GimmickAnimationTarget;
+using VS::Field::RoomObjectTarget;
+
+constexpr std::uint16_t kCountdownMask = 0xFF;
+
 static_assert(std::size(VS::Field::gimmickAnimationQueue) ==
               VS::Field::kGimmickAnimationSlots);
 
 std::array<std::uint64_t, VS::Field::kGimmickAnimationSlots> jobSerials{};
-using ChestPayload = std::optional<VS::Field::ChestTarget>;
-using ChestJobs = std::array<ChestPayload, VS::Field::kGimmickAnimationSlots>;
-ChestJobs chestJobs{};
-using RoomPayload = std::optional<VS::Field::RoomObjectTarget>;
-using RoomJobs = std::array<RoomPayload, VS::Field::kGimmickAnimationSlots>;
-RoomJobs roomJobs{};
 
 void InvalidateJobSerial(std::size_t slot) {
   if (++jobSerials[slot] == 0) {
     ++jobSerials[slot];
   }
-}
-
-bool ValidTarget(const VS::Field::MpdLockTrigger* target) {
-  return target != nullptr && reinterpret_cast<std::uintptr_t>(target) %
-                                      alignof(VS::Field::MpdLockTrigger) ==
-                                  0;
 }
 
 VS::Field::GimmickAnimationOccupancy QueueOccupancy() {
@@ -45,41 +40,39 @@ VS::Field::GimmickAnimationOccupancy QueueOccupancy() {
   return occupied;
 }
 
+VS::Field::LockTrigger* Door(const GimmickAnimationTarget& target) {
+  const auto* door = std::get_if<RoomObjectTarget>(&target);
+  return door != nullptr ? VS::Field::ResolveLiveRoomObjectTarget(*door)
+                         : nullptr;
+}
+
+VS::Items::TreasureChest* Chest(const GimmickAnimationTarget& target) {
+  const auto* chest = std::get_if<ChestTarget>(&target);
+  return chest != nullptr ? VS::Field::ResolveLiveChestTarget(*chest) : nullptr;
+}
+
+bool Resolves(const GimmickAnimationTarget& target) {
+  return Door(target) != nullptr || Chest(target) != nullptr;
+}
+
 class LiveAnimationQueueHost final
     : public VS::Field::GimmickAnimationQueueHost {
  public:
-  explicit LiveAnimationQueueHost(VS::Field::MpdLockTrigger* target)
+  explicit LiveAnimationQueueHost(GimmickAnimationTarget target)
       : target_(target) {}
-  explicit LiveAnimationQueueHost(VS::Field::ChestTarget target)
-      : chest_target_(target) {}
-  explicit LiveAnimationQueueHost(VS::Field::RoomObjectTarget target)
-      : room_target_(target) {}
 
-  bool HasRequestedTarget() const override {
-    if (room_target_) {
-      return VS::Field::ResolveLiveRoomObjectTarget(*room_target_) != nullptr;
-    }
-    return chest_target_
-               ? VS::Field::ResolveLiveChestTarget(*chest_target_) != nullptr
-               : ValidTarget(target_);
-  }
+  bool HasRequestedTarget() const override { return Resolves(target_); }
   VS::Field::GimmickAnimationOccupancy Occupancy() const override {
     return QueueOccupancy();
   }
-  bool StoreRequestedJob(std::size_t slot,
-                         VS::Field::GimmickAnimationKind kind) override {
+  bool StoreRequestedJob(std::size_t slot, GimmickAnimationKind kind) override {
     if (slot >= std::size(VS::Field::gimmickAnimationQueue) ||
         VS::Field::gimmickAnimationQueue[slot].job_kind != 0 ||
         !HasRequestedTarget()) {
       return false;
     }
-    auto* target = room_target_
-                       ? VS::Field::ResolveLiveRoomObjectTarget(*room_target_)
-                       : target_;
-    VS::Field::gimmickAnimationQueue[slot] = {static_cast<std::int32_t>(kind),
-                                              target};
-    chestJobs[slot] = chest_target_;
-    roomJobs[slot] = room_target_;
+    VS::Field::gimmickAnimationQueue[slot] = {
+        .job_kind = static_cast<std::int32_t>(kind), .target = target_};
     InvalidateJobSerial(slot);
     return true;
   }
@@ -88,9 +81,7 @@ class LiveAnimationQueueHost final
   }
 
  private:
-  VS::Field::MpdLockTrigger* target_ = nullptr;
-  std::optional<VS::Field::ChestTarget> chest_target_;
-  std::optional<VS::Field::RoomObjectTarget> room_target_;
+  GimmickAnimationTarget target_;
 };
 
 class LiveAnimationDispatchHost final
@@ -102,6 +93,8 @@ class LiveAnimationDispatchHost final
   VS::Field::GimmickAnimationOccupancy Occupancy() const override {
     return QueueOccupancy();
   }
+  // A door moves on the door kinds, a chest lid on the toggle; any other
+  // pairing, or a target the room no longer holds, retires the job.
   std::optional<VS::Field::GimmickAnimationJobSnapshot> Job(
       std::size_t slot) const override {
     if (slot >= targets_.size() ||
@@ -109,34 +102,21 @@ class LiveAnimationDispatchHost final
       return std::nullopt;
     }
     const auto& entry = VS::Field::gimmickAnimationQueue[slot];
-    targets_[slot] = entry.trigger;
-    chest_targets_[slot] = chestJobs[slot];
-    room_targets_[slot] = roomJobs[slot];
-    const auto kind =
-        static_cast<VS::Field::GimmickAnimationKind>(entry.job_kind);
+    targets_[slot] = entry.target;
+    const auto kind = static_cast<GimmickAnimationKind>(entry.job_kind);
+    const bool toggle = kind == GimmickAnimationKind::kToggleSwitch;
     std::uint8_t countdown = 0;
-    if (chest_targets_[slot]) {
-      const auto* chest =
-          VS::Field::ResolveLiveChestTarget(*chest_targets_[slot]);
-      const bool valid_chest =
-          chest != nullptr &&
-          kind == VS::Field::GimmickAnimationKind::kToggleSwitch;
-      if (valid_chest) {
+    bool valid = false;
+    if (const auto* chest = Chest(entry.target)) {
+      valid = toggle;
+      if (valid) {
         countdown = static_cast<std::uint8_t>(chest->toggle_state);
       }
-      return VS::Field::GimmickAnimationJobSnapshot{
-          kind, countdown, jobSerials[slot], valid_chest};
-    }
-    const auto room = room_targets_[slot];
-    const bool valid =
-        room
-            ? entry.trigger != nullptr &&
-                  VS::Field::ResolveLiveRoomObjectTarget(*room) == entry.trigger
-            : ValidTarget(entry.trigger);
-    if (valid && kind == VS::Field::GimmickAnimationKind::kToggleSwitch) {
-      countdown = static_cast<std::uint8_t>(entry.trigger->trigger.activation);
-    } else if (valid && kind == VS::Field::GimmickAnimationKind::kStartDoor) {
-      countdown = static_cast<std::uint8_t>(entry.trigger->delay_frames);
+    } else if (const auto* door = Door(entry.target)) {
+      valid = !toggle;
+      if (kind == GimmickAnimationKind::kStartDoor) {
+        countdown = door->delay;
+      }
     }
     return VS::Field::GimmickAnimationJobSnapshot{kind, countdown,
                                                   jobSerials[slot], valid};
@@ -147,73 +127,47 @@ class LiveAnimationDispatchHost final
     if (!Matches(slot, job)) {
       return false;
     }
-    if (chest_targets_[slot]) {
-      auto* chest = VS::Field::ResolveLiveChestTarget(*chest_targets_[slot]);
-      if (chest == nullptr) {
-        return false;
-      }
-      const auto marker =
-          static_cast<std::uint16_t>(chest->toggle_state) & 0xFF00;
+    if (auto* chest = Chest(targets_[slot])) {
+      const auto marker = static_cast<std::uint16_t>(chest->toggle_state) &
+                          static_cast<std::uint16_t>(~kCountdownMask);
       chest->toggle_state = static_cast<std::int16_t>(marker | countdown);
       return true;
     }
-    auto& target = *targets_[slot];
-    if (job.kind == VS::Field::GimmickAnimationKind::kToggleSwitch) {
-      target.trigger.activation =
-          static_cast<decltype(target.trigger.activation)>(countdown);
-    } else {
-      target.delay_frames =
-          static_cast<decltype(target.delay_frames)>(countdown);
+    auto* door = Door(targets_[slot]);
+    if (door == nullptr) {
+      return false;
     }
+    door->delay = countdown;
     return true;
   }
   bool FinishDoor(std::size_t slot,
                   const VS::Field::GimmickAnimationJobSnapshot& job) override {
-    if (!Matches(slot, job)) return false;
-    const auto room = room_targets_[slot];
-    return room ? VS::Field::FinishLiveDoorAnimation(*room)
-                : VS::Field::FinishDoorAnimationEntry(targets_[slot]) != 0;
+    const auto* door = std::get_if<RoomObjectTarget>(&targets_[slot]);
+    return Matches(slot, job) && door != nullptr &&
+           VS::Field::FinishLiveDoorAnimation(*door);
   }
   void ToggleSwitch(
       std::size_t slot,
       const VS::Field::GimmickAnimationJobSnapshot& job) override {
-    if (Matches(slot, job)) {
-      if (chest_targets_[slot]) {
-        static_cast<void>(
-            VS::Field::ToggleLiveChestSwitch(*chest_targets_[slot]));
-      } else {
-        VS::Field::ToggleRoomSwitchEntry(targets_[slot]);
-      }
+    const auto* chest = std::get_if<ChestTarget>(&targets_[slot]);
+    if (Matches(slot, job) && chest != nullptr) {
+      static_cast<void>(VS::Field::ToggleLiveChestSwitch(*chest));
     }
   }
   void StartDoor(std::size_t slot,
                  const VS::Field::GimmickAnimationJobSnapshot& job) override {
-    if (CapturedValid(slot, job)) {
-      const auto room = room_targets_[slot];
-      if (room) {
-        static_cast<void>(VS::Field::StartLiveDoorAnimation(*room));
-      } else {
-        static_cast<void>(VS::Field::StartDoorAnimationEntry(targets_[slot]));
-      }
+    const auto* door = std::get_if<RoomObjectTarget>(&targets_[slot]);
+    if (CapturedValid(slot, job) && door != nullptr) {
+      static_cast<void>(VS::Field::StartLiveDoorAnimation(*door));
     }
   }
   bool RetireJob(std::size_t slot,
                  const VS::Field::GimmickAnimationJobSnapshot& job) override {
     if (slot >= targets_.size() || jobSerials[slot] != job.serial ||
-        VS::Field::gimmickAnimationQueue[slot].job_kind !=
-            static_cast<std::int32_t>(job.kind) ||
-        (chest_targets_[slot] ? chestJobs[slot] != chest_targets_[slot]
-         : room_targets_[slot]
-             ? roomJobs[slot] != room_targets_[slot] ||
-                   VS::Field::gimmickAnimationQueue[slot].trigger !=
-                       targets_[slot]
-             : VS::Field::gimmickAnimationQueue[slot].trigger !=
-                   targets_[slot])) {
+        !Holds(slot, job)) {
       return false;
     }
     VS::Field::gimmickAnimationQueue[slot] = {};
-    chestJobs[slot].reset();
-    roomJobs[slot].reset();
     const auto occupied = QueueOccupancy();
     VS::Field::pendingGimmickAnimationCount =
         static_cast<std::int16_t>(std::ranges::count(occupied, true));
@@ -221,40 +175,24 @@ class LiveAnimationDispatchHost final
   }
 
  private:
+  // The slot still holds the job the snapshot captured.
+  bool Holds(std::size_t slot,
+             const VS::Field::GimmickAnimationJobSnapshot& job) const {
+    const auto& entry = VS::Field::gimmickAnimationQueue[slot];
+    return entry.job_kind == static_cast<std::int32_t>(job.kind) &&
+           entry.target == targets_[slot];
+  }
   bool CapturedValid(std::size_t slot,
                      const VS::Field::GimmickAnimationJobSnapshot& job) const {
-    if (slot >= targets_.size() || jobSerials[slot] != job.serial) {
-      return false;
-    }
-    if (const auto room = room_targets_[slot]) {
-      return targets_[slot] != nullptr &&
-             VS::Field::ResolveLiveRoomObjectTarget(*room) == targets_[slot];
-    }
-    return chest_targets_[slot]
-               ? VS::Field::ResolveLiveChestTarget(*chest_targets_[slot]) !=
-                     nullptr
-               : ValidTarget(targets_[slot]);
+    return slot < targets_.size() && jobSerials[slot] == job.serial &&
+           Resolves(targets_[slot]);
   }
   bool Matches(std::size_t slot,
                const VS::Field::GimmickAnimationJobSnapshot& job) const {
-    return CapturedValid(slot, job) &&
-           VS::Field::gimmickAnimationQueue[slot].job_kind ==
-               static_cast<std::int32_t>(job.kind) &&
-           (chest_targets_[slot] ? chestJobs[slot] == chest_targets_[slot]
-            : room_targets_[slot]
-                ? roomJobs[slot] == room_targets_[slot] &&
-                      VS::Field::gimmickAnimationQueue[slot].trigger ==
-                          targets_[slot]
-                : VS::Field::gimmickAnimationQueue[slot].trigger ==
-                      targets_[slot]);
+    return CapturedValid(slot, job) && Holds(slot, job);
   }
-  mutable std::array<VS::Field::MpdLockTrigger*,
-                     VS::Field::kGimmickAnimationSlots>
+  mutable std::array<GimmickAnimationTarget, VS::Field::kGimmickAnimationSlots>
       targets_{};
-  mutable std::array<std::optional<VS::Field::ChestTarget>,
-                     VS::Field::kGimmickAnimationSlots>
-      chest_targets_{};
-  mutable RoomJobs room_targets_{};
 };
 
 class LiveAnimationResetHost final
@@ -266,8 +204,6 @@ class LiveAnimationResetHost final
   void ClearMarkerTicks() override { VS::Field::triggerMarkerFrameTicks = 0; }
   void ClearJob(std::size_t slot) override {
     VS::Field::gimmickAnimationQueue[slot] = {};
-    chestJobs[slot].reset();
-    roomJobs[slot].reset();
     InvalidateJobSerial(slot);
   }
 };
@@ -275,10 +211,6 @@ class LiveAnimationResetHost final
 }  // namespace
 
 namespace VS::Field {
-bool QueueLiveGimmickAnimation(int kind, VS::Field::MpdLockTrigger* target) {
-  LiveAnimationQueueHost host(target);
-  return QueueGimmickAnimation(static_cast<GimmickAnimationKind>(kind), host);
-}
 bool QueueLiveGimmickAnimation(int kind, ChestTarget target) {
   if (kind != static_cast<int>(GimmickAnimationKind::kToggleSwitch)) {
     return false;
@@ -287,16 +219,22 @@ bool QueueLiveGimmickAnimation(int kind, ChestTarget target) {
   return QueueGimmickAnimation(static_cast<GimmickAnimationKind>(kind), host);
 }
 bool QueueLiveGimmickAnimation(int kind, RoomObjectTarget target) {
+  if (kind == static_cast<int>(GimmickAnimationKind::kToggleSwitch)) {
+    return false;
+  }
   LiveAnimationQueueHost host(target);
   return QueueGimmickAnimation(static_cast<GimmickAnimationKind>(kind), host);
 }
 }  // namespace VS::Field
 
 // decomp: BATTLE.PRG func_8008C070 (src/BATTLE/BATTLE.PRG/146C.c:16209).
-void VS::Field::QueueGimmickAnimationEntry(
-    int queued_job_kind, VS::Field::MpdLockTrigger* lock_trigger) {
-  static_cast<void>(
-      VS::Field::QueueLiveGimmickAnimation(queued_job_kind, lock_trigger));
+void VS::Field::QueueGimmickAnimationEntry(int queued_job_kind,
+                                           VS::Field::LockTrigger* door) {
+  const auto target = VS::Field::FindLiveRoomObjectTarget(door);
+  if (target) {
+    static_cast<void>(
+        VS::Field::QueueLiveGimmickAnimation(queued_job_kind, *target));
+  }
 }
 
 // decomp: BATTLE.PRG func_8008C0C0 (src/BATTLE/BATTLE.PRG/146C.c:16224).
