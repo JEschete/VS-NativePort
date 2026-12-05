@@ -16,7 +16,8 @@ version 3 (`Extract/RoomConversion.hpp`) into `rooms\<MAP>\` (id `room.map.map00
   `navigation` holds collision, tiles, camera bounds, AI, floor and lock triggers, view occlusion and platforms;
   `effects` holds lighting, texture effects and effect scripts; `gameplay` holds doors, environment, minimap, tiled
   background, containers, sound, triggers, scripts, placements and loot. Doors name their target rooms, placements
-  their enemy templates, loot its items and traps their actions (6 to 21 of `catalogs\battle\actions.csv`) by id;
+  their enemy templates, loot its items, the tiled background its layout and traps their actions
+  (`catalogs\battle\actions.csv` 6-21) by id;
   without that table no room may hold a trap. A floor trigger needs a `room_trigger` tile cell; the game reads no
   record without it (#564). Scripts stay byte code until #202.
 - `geometry.gltf` + `geometry.bin` (`vs.room-geometry-gltf`): unlit, nearest-sampled materials with vertex colours;
@@ -43,7 +44,7 @@ reads the save point of the converted room its saved zone slot holds (`Content::
 checks a snapshot's location and room cache against that room's grid, area map scene and placement count.
 The loader never encodes a room: `Content::ValidateRoom` holds the runtime's domains (ids, counts and indices
 the game's tables accept), while `EncodeRoom`'s table and byte limits apply only to rebuilding an MPD, so a room
-edited past them (say, with 18 floor triggers) loads.
+edited past them loads.
 
 ### 6.9 Zones (ZND → CSV tables, #199, #517)
 

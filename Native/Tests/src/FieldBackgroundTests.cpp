@@ -103,7 +103,7 @@ class FakeBackgroundHost final : public fx::BackgroundHost {
                               std::string>
   LoadBackgroundLayout(
       const VS::Content::RoomTiledBackground& source) override {
-    calls.push_back(std::format("LoadBackgroundLayout {}", source.far_lba));
+    calls.push_back(std::format("LoadBackgroundLayout {}", source.id));
     return layout;
   }
   [[nodiscard]] std::optional<VS::Content::RoomTiledBackground>
@@ -159,7 +159,7 @@ class FakeBackgroundHost final : public fx::BackgroundHost {
 };
 
 VS::Content::RoomTiledBackground RoomBackground() {
-  return {.far_lba = 200, .far_bytes = 0x1000};
+  return {.id = "background.test.layout"};
 }
 
 fx::BackgroundTile Tile(fx::TextureRect texture) {
@@ -454,8 +454,8 @@ TEST_CASE(
   REQUIRE(state.layout);
   CHECK(state.layout->image_id == "image.test.background");
   CHECK(state.layout->width == 1);
-  CHECK(host.calls ==
-        Calls{"LoadBackgroundLayout 200", "ReserveTexturePages 21 1 5"});
+  CHECK(host.calls == Calls{"LoadBackgroundLayout background.test.layout",
+                            "ReserveTexturePages 21 1 5"});
 }
 
 TEST_CASE("Tiled background rejects invalid native data before reserving pages",
@@ -466,7 +466,7 @@ TEST_CASE("Tiled background rejects invalid native data before reserving pages",
   fx::RoomBackgroundState refused_state;
   CHECK(fx::QueueTiledBackgroundLoad(refused, refused_state, 0x15) == 0);
   CHECK_FALSE(refused_state.layout);
-  CHECK(refused.calls == Calls{"LoadBackgroundLayout 200"});
+  CHECK(refused.calls == Calls{"LoadBackgroundLayout background.test.layout"});
 }
 
 TEST_CASE("Tiled background load refusals leave no native layout",
@@ -480,8 +480,8 @@ TEST_CASE("Tiled background load refusals leave no native layout",
   host.background = RoomBackground();
   host.reserve_ok = false;
   CHECK(fx::QueueTiledBackgroundLoad(host, state, 0x15) == 0);
-  CHECK(host.calls ==
-        Calls{"LoadBackgroundLayout 200", "ReserveTexturePages 21 1 5"});
+  CHECK(host.calls == Calls{"LoadBackgroundLayout background.test.layout",
+                            "ReserveTexturePages 21 1 5"});
 }
 
 TEST_CASE("Tiled background uploads its converted image once",
@@ -557,7 +557,7 @@ TEST_CASE("Tiled background repeat entry retires the previous layout",
   REQUIRE(fx::QueueTiledBackgroundLoad(host, state, 0x16) == 1);
   CHECK(previous.expired());
   CHECK(host.calls == Calls{"RetireTexturePages 21 1 5",
-                            "LoadBackgroundLayout 200",
+                            "LoadBackgroundLayout background.test.layout",
                             "ReserveTexturePages 22 1 5"});
   fx::RoomWeatherState weather;
   fx::InitializeRoomBackground(host, state, weather);

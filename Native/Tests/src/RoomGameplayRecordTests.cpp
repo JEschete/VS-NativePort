@@ -1,5 +1,6 @@
 #include <cstddef>
 #include <cstdint>
+#include <expected>
 #include <format>
 #include <optional>
 #include <span>
@@ -37,6 +38,9 @@ constexpr std::uint32_t kDoorBytes = 12;
 // MpdDoorRecord reserved09 and MpdEnvironment reserved24.
 constexpr std::uint32_t kReservedDoorByte = 9;
 constexpr std::uint32_t kReservedEnvironmentByte = 0x24;
+constexpr std::uint32_t kFarSector = 0x1234;
+constexpr std::uint32_t kFarBytes = 0x800;
+constexpr std::string_view kBackgroundId = "background.test.layout";
 
 std::vector<std::byte> Bytes(std::initializer_list<int> values) {
   std::vector<std::byte> bytes;
@@ -211,7 +215,7 @@ content::RoomGameplay SampleGameplay() {
   records.environment = SampleEnvironment();
   records.minimap = {SampleMinimap()};
   records.tiled_background =
-      content::RoomTiledBackground{.far_lba = 0x1234, .far_bytes = 0x800};
+      content::RoomTiledBackground{.id = std::string(kBackgroundId)};
   records.containers = {SampleContainer()};
   records.sound_effects = {content::RoomSoundEffect{
       .sample_bank = 200, .entries = 1, .programs = Bytes({4, 0, 0, 0, 0xA0})}};
@@ -238,26 +242,47 @@ content::RoomReferences SampleReferences() {
   REQUIRE(references.Add("item", 96, "grip.short-hilt").has_value());
   REQUIRE(references.Add("item", 128, "shield.pelta-shield").has_value());
   REQUIRE(references.Add("enemy", 1, "enemy.map.zone009.01").has_value());
+  REQUIRE(references
+              .Add(content::kRoomBackgroundDomain,
+                   content::RoomBackgroundKey(kFarSector, kFarBytes),
+                   std::string(kBackgroundId))
+              .has_value());
   return references;
+}
+
+// The layout table the sample's MPD encoding maps its background by.
+std::span<const content::RoomBackgroundId> SampleTable() {
+  static const std::vector<content::RoomBackgroundId> table{
+      {content::RoomBackgroundKey(kFarSector, kFarBytes),
+       std::string(kBackgroundId)}};
+  return table;
 }
 
 content::MpdFile Encoded(const content::RoomGameplay& records,
                          const content::RoomGameplayImport* import) {
   content::MpdFile file;
-  INFO(ErrorOf(content::EncodeRoomGameplay(records, import, file)));
-  REQUIRE(content::EncodeRoomGameplay(records, import, file).has_value());
+  INFO(ErrorOf(
+      content::EncodeRoomGameplay(records, import, file, SampleTable())));
+  REQUIRE(content::EncodeRoomGameplay(records, import, file, SampleTable())
+              .has_value());
   return file;
 }
 
 std::string EncodeError(const content::RoomGameplay& records) {
   content::MpdFile file;
-  const auto encoded = content::EncodeRoomGameplay(records, nullptr, file);
+  const auto encoded =
+      content::EncodeRoomGameplay(records, nullptr, file, SampleTable());
   REQUIRE_FALSE(encoded.has_value());
   return encoded.error();
 }
 
+std::expected<content::RoomGameplayDecoded, std::string> Decode(
+    const content::MpdFile& file) {
+  return content::DecodeRoomGameplay(file, SampleTable());
+}
+
 std::string DecodeError(const content::MpdFile& file) {
-  const auto decoded = content::DecodeRoomGameplay(file);
+  const auto decoded = Decode(file);
   REQUIRE_FALSE(decoded.has_value());
   return decoded.error();
 }
@@ -277,7 +302,7 @@ TEST_CASE("Gameplay records encode canonically and decode back",
   REQUIRE(file.room.has_value());
   CHECK(content::MpdSection(file, content::MpdRoomSection::kDoors).size() ==
         kDoorBytes);
-  const auto decoded = Required(content::DecodeRoomGameplay(file));
+  const auto decoded = Required(Decode(file));
   CHECK(decoded.records == records);
   CHECK(decoded.import.sections.empty());
 }
@@ -290,12 +315,11 @@ TEST_CASE("A placeholder room holds only the file-level gameplay sections",
   records.placements = {SampleObject()};
   const content::MpdFile file = Encoded(records, nullptr);
   CHECK_FALSE(file.room.has_value());
-  CHECK(Required(content::DecodeRoomGameplay(file)).records == records);
+  CHECK(Required(Decode(file)).records == records);
   // Every MPD holds the 16-entry trigger table, even with no triggers.
   const content::MpdFile empty = Encoded(content::RoomGameplay{}, nullptr);
   CHECK_FALSE(empty.triggers.empty());
-  CHECK(Required(content::DecodeRoomGameplay(empty)).records ==
-        content::RoomGameplay{});
+  CHECK(Required(Decode(empty)).records == content::RoomGameplay{});
   CHECK(DecodeError(content::MpdFile{}) ==
         "triggers: the record offsets run past the section");
 }
@@ -309,7 +333,7 @@ TEST_CASE("The gameplay import rebuilds residue bytes exactly",
       std::byte{0x5A};
   RoomSection(file, content::MpdRoomSection::kEnvironment)
       .at(kReservedEnvironmentByte) = std::byte{1};
-  const auto decoded = Required(content::DecodeRoomGameplay(file));
+  const auto decoded = Required(Decode(file));
   CHECK(decoded.records == SampleGameplay());
   REQUIRE(decoded.import.sections.size() == 2);
   CHECK(decoded.import.sections.at(0).section ==
@@ -369,6 +393,12 @@ TEST_CASE("The gameplay JSON reader names the member at fault",
        "gameplay.placements[0].disposition must be one of"},
       {"/placements/0/slot", 1,
        "placements record 0: actor slot 1 is not 0 or 2 to 9"},
+      {"/tiled_background", "background.unknown",
+       "gameplay.tiled_background: unknown background id "
+       "\"background.unknown\""},
+      {"/tiled_background",
+       JsonDocument::parse(R"({"far_lba": 4660, "far_bytes": 2048})"),
+       "gameplay.tiled_background must be a background id or null"},
   };
   const content::RoomReferences references = SampleReferences();
   const JsonDocument json =
@@ -427,12 +457,14 @@ TEST_CASE("Gameplay decoding and import refusals name the section",
       .patches = {}};
   import.sections = {same, same};
   content::MpdFile out;
-  CHECK(ErrorOf(content::EncodeRoomGameplay(SampleGameplay(), &import, out)) ==
+  CHECK(ErrorOf(content::EncodeRoomGameplay(SampleGameplay(), &import, out,
+                                            SampleTable())) ==
         "import section 1 is out of order or repeated");
   import.sections = {{.section = content::RoomGameplaySection::kDoors,
                       .bytes = kDoorBytes,
                       .patches = {{.offset = kDoorBytes, .bits = 1}}}};
-  CHECK(ErrorOf(content::EncodeRoomGameplay(SampleGameplay(), &import, out)) ==
+  CHECK(ErrorOf(content::EncodeRoomGameplay(SampleGameplay(), &import, out,
+                                            SampleTable())) ==
         "doors: an import patch at 12 is past its 12 bytes");
 
   content::RoomGameplay records = SampleGameplay();
@@ -440,4 +472,31 @@ TEST_CASE("Gameplay decoding and import refusals name the section",
   CHECK(ErrorOf(content::ValidateRoomGameplay(records)) ==
         "containers record 0: key and sigil locks, and only they, name a "
         "required item");
+}
+
+TEST_CASE("A tiled background maps between its layout id and its FAR file",
+          "[content-tables][mpd][room-play]") {
+  const content::MpdFile file = Encoded(SampleGameplay(), nullptr);
+  const auto section =
+      content::MpdSection(file, content::MpdRoomSection::kTiledBackground);
+  REQUIRE(section.size() == 0x8C);
+  // The layout's FAR file goes in at 0x84: its sector, then its size.
+  CHECK(std::vector(section.begin() + 0x84, section.end()) ==
+        Bytes({0x34, 0x12, 0, 0, 0, 0x08, 0, 0}));
+
+  const auto unbound = content::DecodeRoomGameplay(file);
+  REQUIRE_FALSE(unbound.has_value());
+  CHECK(unbound.error() ==
+        "tiled_background: no converted layout is the FAR file at sector 4660 "
+        "(2048 bytes); run VS.Extract backgrounds");
+
+  content::RoomGameplay records = SampleGameplay();
+  records.tiled_background =
+      content::RoomTiledBackground{.id = "background.other"};
+  CHECK(EncodeError(records) ==
+        "tiled_background: background background.other is no converted FAR "
+        "file");
+  records.tiled_background = content::RoomTiledBackground{.id = "Not An Id"};
+  CHECK(ErrorOf(content::ValidateRoomGameplay(records)) ==
+        "tiled_background: 'Not An Id' is not a content id");
 }

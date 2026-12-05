@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <expected>
 #include <format>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -54,7 +55,8 @@ std::expected<void, std::string> Bind(RoomReferences& references,
 
 }  // namespace
 
-std::expected<RoomDecoded, std::string> DecodeRoom(const MpdFile& file) {
+std::expected<RoomDecoded, std::string> DecodeRoom(
+    const MpdFile& file, std::span<const RoomBackgroundId> backgrounds) {
   if (auto sections = CheckRoomSections(file); !sections) {
     return std::unexpected(sections.error());
   }
@@ -64,7 +66,7 @@ std::expected<RoomDecoded, std::string> DecodeRoom(const MpdFile& file) {
   if (!navigation) return std::unexpected(navigation.error());
   auto effects = DecodeRoomEffects(file);
   if (!effects) return std::unexpected(effects.error());
-  auto gameplay = DecodeRoomGameplay(file);
+  auto gameplay = DecodeRoomGameplay(file, backgrounds);
   if (!gameplay) return std::unexpected(gameplay.error());
   RoomDecoded decoded{
       .room = {.geometry = std::move(geometry->records),
@@ -98,8 +100,9 @@ std::expected<void, std::string> ValidateRoom(const RoomDefinition& room) {
   return ValidateRoomGameplay(room.gameplay);
 }
 
-std::expected<MpdFile, std::string> EncodeRoom(const RoomDefinition& room,
-                                               const RoomImport* import) {
+std::expected<MpdFile, std::string> EncodeRoom(
+    const RoomDefinition& room, const RoomImport* import,
+    std::span<const RoomBackgroundId> backgrounds) {
   if (auto valid = ValidateRoom(room); !valid) {
     return std::unexpected(valid.error());
   }
@@ -122,7 +125,8 @@ std::expected<MpdFile, std::string> EncodeRoom(const RoomDefinition& room,
     return std::unexpected(put.error());
   }
   if (auto put = EncodeRoomGameplay(
-          room.gameplay, import != nullptr ? &import->gameplay : nullptr, file);
+          room.gameplay, import != nullptr ? &import->gameplay : nullptr, file,
+          backgrounds);
       !put) {
     return std::unexpected(put.error());
   }

@@ -71,10 +71,14 @@ DecodeEnvironment(ByteSpan section);
 DecodeMinimap(ByteSpan section);
 [[nodiscard]] std::expected<Bytes, std::string> EncodeMinimap(
     std::span<const RoomMinimapRoom> rooms);
+// The tiled background names its FAR file's layout through `backgrounds`
+// (RoomBackgroundIdsOf); a file or id the table does not hold is refused.
 [[nodiscard]] std::expected<std::optional<RoomTiledBackground>, std::string>
-DecodeTiledBackground(ByteSpan section);
-[[nodiscard]] Bytes EncodeTiledBackground(
-    const std::optional<RoomTiledBackground>& background);
+DecodeTiledBackground(ByteSpan section,
+                      std::span<const RoomBackgroundId> backgrounds);
+[[nodiscard]] std::expected<Bytes, std::string> EncodeTiledBackground(
+    const std::optional<RoomTiledBackground>& background,
+    std::span<const RoomBackgroundId> backgrounds);
 [[nodiscard]] std::expected<std::vector<RoomContainer>, std::string>
 DecodeContainers(ByteSpan section);
 [[nodiscard]] std::expected<Bytes, std::string> EncodeContainers(

@@ -8,6 +8,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "Content/JsonText.hpp"
@@ -270,36 +271,26 @@ RoomContainer ContainerOf(JsonErrors& errors, const JsonDocument& json,
 }
 
 JsonDocument BackgroundJson(
-    const std::optional<RoomTiledBackground>& background,
-    const RoomReferences& references) {
+    const std::optional<RoomTiledBackground>& background) {
   if (!background) return nullptr;
-  const std::int64_t key =
-      RoomBackgroundKey(background->far_lba, background->far_bytes);
-  if (auto id = references.IdOf(kRoomBackgroundDomain, key)) return *id;
-  return {{"far_lba", background->far_lba},
-          {"far_bytes", background->far_bytes}};
+  return background->id;
 }
 
+// A layout id the references bind: one converted layout the room can draw.
 std::optional<RoomTiledBackground> BackgroundOf(
     JsonErrors& errors, const JsonDocument& json,
     const RoomReferences& references, const std::string& where) {
   if (json.is_null() || errors.Failed()) return std::nullopt;
-  if (json.is_string()) {
-    auto key =
-        references.LegacyOf(kRoomBackgroundDomain, json.get<std::string>());
-    if (!key) {
-      errors.Fail(std::format("{}: {}", where, key.error()));
-      return std::nullopt;
-    }
-    return RoomTiledBackground{
-        .far_lba = static_cast<std::uint32_t>(*key >> kRoomFarSectorShift),
-        .far_bytes = static_cast<std::uint32_t>(*key & kWordMax)};
+  if (!json.is_string()) {
+    errors.Fail(std::format("{} must be a background id or null", where));
+    return std::nullopt;
   }
-  JsonFields fields(errors, json, where, {"far_lba", "far_bytes"});
-  RoomTiledBackground background;
-  background.far_lba = fields.Unsigned("far_lba", kWordMax);
-  background.far_bytes = fields.Unsigned("far_bytes", kWordMax);
-  return background;
+  std::string id = json.get<std::string>();
+  if (auto bound = references.LegacyOf(kRoomBackgroundDomain, id); !bound) {
+    errors.Fail(std::format("{}: {}", where, bound.error()));
+    return std::nullopt;
+  }
+  return RoomTiledBackground{.id = std::move(id)};
 }
 
 void ReadMembers(JsonErrors& errors, JsonFields& fields,
@@ -466,8 +457,7 @@ JsonDocument GameplayJson(const RoomGameplay& records,
       {"doors", DoorsJson(records.doors, references)},
       {"environment", EnvironmentJson(records.environment, references)},
       {"minimap", MinimapJson(records.minimap, references)},
-      {"tiled_background",
-       BackgroundJson(records.tiled_background, references)},
+      {"tiled_background", BackgroundJson(records.tiled_background)},
       {"containers", ContainersJson(records.containers, references)},
       {"sound_effects", SoundJson(records.sound_effects)},
       {"triggers", TriggersJson(records.triggers)},

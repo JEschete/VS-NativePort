@@ -17,7 +17,6 @@
 #include <vector>
 
 #include "Content/BackgroundLayout.hpp"
-#include "Content/ConvertedImages.hpp"
 #include "Content/DataStore.hpp"
 #include "Content/DiscQueue.hpp"
 #include "Content/ImageFiles.hpp"
@@ -417,17 +416,10 @@ LiveBackgroundHost::LoadBackgroundLayout(
   if (store == nullptr) {
     return std::unexpected("no extracted-data store is open");
   }
-  if (background.far_lba == 0 || background.far_bytes == 0) {
-    return std::unexpected(
-        "room background layout has invalid source coordinates");
+  if (background.id.empty()) {
+    return std::unexpected("room background names no layout");
   }
-  auto source = Content::FindConvertedSource(
-      *store, {.lba = background.far_lba,
-               .rounded_size = background.far_bytes,
-               .extension = ".FAR",
-               .converter = Content::kFarConverterName});
-  if (!source) return std::unexpected(source.error());
-  auto document = Content::LoadConvertedBackground(*store, *source);
+  auto document = Content::LoadConvertedBackground(*store, background.id);
   if (!document) return std::unexpected(document.error());
   const auto* manifest = store->Conversions();
   if (manifest == nullptr) {

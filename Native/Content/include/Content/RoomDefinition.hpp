@@ -61,8 +61,10 @@ struct RoomDecoded {
 
 // The records of `file`. Refuses room sections no family owns that hold
 // bytes, any family's decoding error and a room ValidateRoom refuses.
+// `backgrounds` names the tiled background by its layout id
+// (DecodeRoomGameplay).
 [[nodiscard]] std::expected<RoomDecoded, std::string> DecodeRoom(
-    const MpdFile& file);
+    const MpdFile& file, std::span<const RoomBackgroundId> backgrounds = {});
 
 // Each family's checks, the navigation's and the effects' against the
 // geometry's groups and polygons.
@@ -71,10 +73,12 @@ struct RoomDecoded {
 
 // The MPD file `room` encodes to: with the decoded import its original bytes,
 // without one the canonical encoding. Refuses what the MPD sections cannot
-// hold, past the runtime's domains ValidateRoom checks. The game never encodes
-// a room: it loads the records (ConvertedRooms.hpp).
+// hold, past the runtime's domains ValidateRoom checks. `backgrounds` gives
+// the tiled background's FAR file. The game never encodes a room: it loads
+// the records (ConvertedRooms.hpp).
 [[nodiscard]] std::expected<MpdFile, std::string> EncodeRoom(
-    const RoomDefinition& room, const RoomImport* import);
+    const RoomDefinition& room, const RoomImport* import,
+    std::span<const RoomBackgroundId> backgrounds = {});
 
 // --- Room effect numbers
 
@@ -95,9 +99,6 @@ struct RoomEffectTarget {
                                                   std::uint32_t number);
 
 // --- References
-
-// A converted tiled background's RoomBackgroundKey and id.
-using RoomBackgroundId = std::pair<std::int64_t, std::string>;
 
 // The catalogs a room's references come from.
 struct RoomCatalogs {

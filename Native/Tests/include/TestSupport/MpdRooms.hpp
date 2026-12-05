@@ -14,7 +14,11 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include "Content/ConversionManifest.hpp"
+#include "Content/DataStore.hpp"
 #include "Content/MpdFile.hpp"
+#include "Content/RoomDefinition.hpp"
+#include "Content/RoomReferences.hpp"
 #include "TestSupport/ModelFixtures.hpp"
 
 // The extracted MAP\MAP*.MPD room files, for the room record family tests
@@ -86,6 +90,23 @@ struct ExtractedRoom {
     return read;
   }();
   return rooms;
+}
+
+// The converted layouts the room codec names tiled backgrounds by, keyed by
+// their FAR file; read once per run. Empty without extracted data.
+[[nodiscard]] inline const std::vector<Content::RoomBackgroundId>&
+ExtractedBackgroundIds() {
+  static const std::vector<Content::RoomBackgroundId> ids = [] {
+    const auto directory = ExtractedRoomFiles();
+    if (!directory) return std::vector<Content::RoomBackgroundId>{};
+    const std::filesystem::path root = directory->parent_path().parent_path();
+    const auto entries = Required(Content::DataStore::LoadManifest(root));
+    const auto manifest = Required(Content::LoadConversionManifest(root));
+    REQUIRE(manifest.has_value());
+    if (!manifest) return std::vector<Content::RoomBackgroundId>{};
+    return Required(Content::RoomBackgroundIdsOf(entries, *manifest));
+  }();
+  return ids;
 }
 
 }  // namespace VS::test_support

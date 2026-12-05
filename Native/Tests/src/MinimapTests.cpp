@@ -764,7 +764,9 @@ TEST_CASE("Every extracted room's minimap records draw within packet bounds",
     if (!extracted.file.room) continue;
     CAPTURE(extracted.name);
     VS::Content::RoomDefinition room =
-        VS::test_support::Required(VS::Content::DecodeRoom(extracted.file))
+        VS::test_support::Required(
+            VS::Content::DecodeRoom(extracted.file,
+                                    VS::test_support::ExtractedBackgroundIds()))
             .room;
     if (room.gameplay.minimap.empty()) continue;
     RenderFixture fixture;

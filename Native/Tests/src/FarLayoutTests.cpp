@@ -3,12 +3,14 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <expected>
 #include <filesystem>
 #include <fstream>
 #include <memory>
 #include <span>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -36,6 +38,7 @@ namespace Extract = VS::Extract;
 namespace fs = std::filesystem;
 using Bytes = std::vector<std::byte>;
 constexpr auto kLayoutFile = "backgrounds/castle-silhouette.background.json";
+constexpr auto kLayoutId = "background.castle-silhouette";
 
 template <typename T>
 T Required(std::expected<T, std::string> value) {
@@ -229,13 +232,6 @@ class FarData {
   Content::DataStore::ScopedOverride store_scope;
 };
 
-// The room record that names `far` as its tiled background.
-Content::RoomTiledBackground Background(const Content::DataStore::Entry& far) {
-  return {
-      .far_lba = far.lba,
-      .far_bytes = far.SectorCount() * Content::DataStore::kDataSectorBytes};
-}
-
 void CheckLoadedCells(const Content::BackgroundLayoutDocument& document,
                       const VS::Field::OwnedBackgroundLayout& loaded) {
   REQUIRE(loaded.tiles.size() == document.cells.size());
@@ -263,18 +259,20 @@ void CheckLoadedCells(const Content::BackgroundLayoutDocument& document,
 
 using LayoutPtr = std::shared_ptr<const VS::Field::OwnedBackgroundLayout>;
 
+// The layout `id` names, loaded the way a room's tiled background is.
 std::expected<LayoutPtr, std::string> LoadFixtureBackground(
-    const FarData& data) {
+    const FarData& data, std::string_view id = kLayoutId) {
   if (auto opened = Content::DataStore::Open(data.root); !opened) {
     return std::unexpected(opened.error());
   }
-  const auto* store = Content::DataStore::Get();
-  if (store == nullptr) return std::unexpected("fixture store missing");
-  const auto* far = store->Find("BG/001OP01A.FAR");
-  if (far == nullptr) return std::unexpected("fixture FAR missing");
   VS::Field::LiveBackgroundHost host;
-  return host.LoadBackgroundLayout(
-      {.far_lba = far->lba, .far_bytes = Content::DataStore::kDataSectorBytes});
+  return host.LoadBackgroundLayout({.id = std::string(id)});
+}
+
+std::string LoadError(const FarData& data, std::string_view id) {
+  const auto loaded = LoadFixtureBackground(data, id);
+  REQUIRE_FALSE(loaded.has_value());
+  return loaded.error();
 }
 }  // namespace
 
@@ -534,6 +532,21 @@ TEST_CASE("Semantic FAR aliases and repeated conversion keep one owned output",
   CHECK(Required(Extract::UpgradeBackgroundAuthoring(data.root)).files == 0);
 }
 
+TEST_CASE("A room naming a semantic FAR alias draws the layout it aliases",
+          "[far-layout][far-authoring]") {
+  FarData data;
+  Required(Extract::ConvertDiscBackgrounds(data.root, false));
+  data.MakeLegacyFiles();
+  Required(Extract::UpgradeBackgroundAuthoring(data.root));
+  const auto through_alias =
+      Required(LoadFixtureBackground(data, "background.import.bg.001op01a"));
+  const auto direct = Required(LoadFixtureBackground(data));
+  REQUIRE(through_alias);
+  REQUIRE(direct);
+  CHECK(through_alias->tiles.size() == direct->tiles.size());
+  CHECK(through_alias->image_id == direct->image_id);
+}
+
 TEST_CASE("Semantic FAR migration refuses destination and identity collisions",
           "[far-layout][far-authoring]") {
   FarData data;
@@ -637,17 +650,20 @@ TEST_CASE("Live FAR reader adopts native edits without FAR repacking",
   layout.cells.front().colors.front().red = 42;
   const auto text = Required(Content::WriteBackgroundLayout(layout));
   data.Write(kLayoutFile, BytesOf(text));
-  REQUIRE(Content::DataStore::Open(data.root));
-  const auto* store = Content::DataStore::Get();
-  REQUIRE(store != nullptr);
-  const auto* far = store->Find("BG/001OP01A.FAR");
-  REQUIRE(far != nullptr);
-  VS::Field::LiveBackgroundHost host;
-  const auto loaded = Required(host.LoadBackgroundLayout(Background(*far)));
+  const auto loaded = Required(LoadFixtureBackground(data));
   REQUIRE(loaded);
   CHECK(loaded->tiles.front().corners.front().red == 42);
   CHECK(loaded->tiles.front().texture.width == -4);
   CHECK(data.Read("disc/BG/001OP01A.FAR") == FarBytes());
+  // A room names a converted layout; an id the manifest does not register is
+  // refused.
+  CHECK(LoadError(data, "background.unknown") ==
+        "background layout 'background.unknown' is not registered (run "
+        "VS.Extract backgrounds <datadir>)");
+  CHECK(LoadError(data, "image.bg.001op01a") ==
+        "'image.bg.001op01a' is a tim-png output, not a background layout");
+  CHECK(LoadError(data, "../invalid") ==
+        "invalid background layout id '../invalid'");
 }
 
 namespace {
@@ -665,10 +681,11 @@ void VerifyCorpusEntry(const Content::DataStore& store,
               .extension = ".FAR",
               .converter = Content::kFarConverterName}));
   const auto document =
-      Required(Content::LoadConvertedBackground(store, source));
+      Required(Content::LoadConvertedBackground(store, source.files->id));
   CHECK(Required(Content::EncodeFar(document)) == bytes.bytes);
   VS::Field::LiveBackgroundHost host;
-  const auto loaded = Required(host.LoadBackgroundLayout(Background(entry)));
+  const auto loaded =
+      Required(host.LoadBackgroundLayout({.id = source.files->id}));
   REQUIRE(loaded);
   CheckLoadedCells(document, *loaded);
 }

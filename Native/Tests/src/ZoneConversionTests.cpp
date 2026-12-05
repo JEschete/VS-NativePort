@@ -307,12 +307,12 @@ void AddReservedColumns(std::vector<std::vector<std::string>>& rows,
 // The number version 5 wrote for the synthetic action `id`; 0 for none.
 std::string LegacyActionCell(const std::string& id) {
   if (id.empty()) return "0";
-  static const auto kDefinitions =
+  static const auto definitions =
       VS::test_support::SyntheticActions().definitions;
   const auto found =
-      std::ranges::find(kDefinitions.actions, id, &content::ActionRule::id);
-  REQUIRE(found != kDefinitions.actions.end());
-  return std::to_string(found - kDefinitions.actions.begin());
+      std::ranges::find(definitions.actions, id, &content::ActionRule::id);
+  REQUIRE(found != definitions.actions.end());
+  return std::to_string(found - definitions.actions.begin());
 }
 
 // The 48 hexadecimal digits version 11 wrote for the name `text`.
@@ -499,7 +499,9 @@ void CheckEditedTexture(const ModelRoot& root) {
   // The first word follows the id, flags and block header (20 bytes).
   expected.at(20) = std::byte{0xFF};
   expected.at(21) = std::byte{0x7F};
-  CHECK(zone->textures->at(1) == expected);
+  const auto& textures = zone->textures;
+  REQUIRE(textures.has_value());
+  if (textures) CHECK(textures->at(1) == expected);
 }
 
 void CheckRefusedLoads(const ModelRoot& root) {
@@ -607,7 +609,7 @@ void CheckZoneNameText(std::span<const std::byte> slot, std::string_view id,
 std::size_t CheckTextTable(const fs::path& path) {
   const auto source = ReadModel(path);
   REQUIRE(source.size() >= 2);
-  const auto halfword = [&source](std::size_t index) {
+  const auto halfword = [&source](std::size_t index) -> std::size_t {
     return std::to_integer<unsigned>(source.at(index * 2)) |
            (std::to_integer<unsigned>(source.at(index * 2 + 1)) << 8);
   };
@@ -624,6 +626,67 @@ std::size_t CheckTextTable(const fs::path& path) {
     CHECK(CheckNameSlot(std::span(source).subspan(begin, end - begin), id));
   }
   return count;
+}
+
+// The enemies, parts and limbs tables an old authoring upgraded.
+struct UpgradedTables {
+  std::string enemies;
+  std::string parts;
+  std::string limbs;
+};
+
+void CheckUpgradedStatusesAndShapes(const UpgradedTables& tables) {
+  // The negative immunity number became its status names.
+  CHECK(tables.enemies.contains("movement_class,"));
+  CHECK(tables.enemies.contains(
+      ",head-impaired|left-arm-impaired|body-impaired|"));
+  CHECK(tables.enemies.contains("|analyze|spell-immunity,"));
+  // The blade's packed shape byte split, and its codes became names.
+  CHECK(tables.parts.contains(",attack_shape,attack_angle,"));
+  CHECK_FALSE(tables.parts.contains("shape_bits"));
+  CHECK(tables.parts.contains(",blunt,hp,"));
+  // Version 4's reserved byte columns are gone.
+  CHECK_FALSE(tables.enemies.contains("raw_"));
+  CHECK_FALSE(tables.limbs.contains("raw_"));
+}
+
+void CheckUpgradedIndices(const UpgradedTables& tables) {
+  // Version 5's action numbers became action ids, and its index columns went.
+  CHECK(tables.limbs.contains(",action_1,action_1_special_sequence,"));
+  CHECK(tables.limbs.contains(",action.rend,"));
+  CHECK_FALSE(tables.limbs.contains("action_1_index"));
+  // Version 6's equipment index columns went.
+  CHECK_FALSE(tables.enemies.contains("weapon_index"));
+  CHECK_FALSE(tables.limbs.contains("armor_index"));
+  CHECK_FALSE(tables.parts.contains(",index"));
+  // Version 8's zud_index, which held each template's slot, went.
+  CHECK_FALSE(tables.enemies.contains("zud_index"));
+  // Version 9's signed ai_settings word split into its named columns.
+  CHECK_FALSE(tables.enemies.contains("ai_settings"));
+  CHECK(tables.enemies.contains(",facing_delay_preset,wander_preset,"));
+}
+
+void CheckUpgradedClassesAndNames(const UpgradedTables& tables) {
+  // The class and affinity tail columns went.
+  CHECK_FALSE(tables.parts.contains("class_8"));
+  CHECK_FALSE(tables.parts.contains("affinity_8"));
+  CHECK_FALSE(tables.limbs.contains("affinity_8"));
+  CHECK(tables.parts.contains(",class_evil,affinity_physical,"));
+  // Version 11's hexadecimal names became text.
+  CHECK(tables.enemies.contains(",Bb 1,"));
+  CHECK(tables.enemies.contains(",Cb 2,"));
+}
+
+void CheckUpgradedKinds(const ModelRoot& root, const UpgradedTables& tables) {
+  // Version 12's sub_type numbers became the enemy-kinds table's ids.
+  CHECK_FALSE(tables.enemies.contains("sub_type"));
+  CHECK(tables.enemies.contains(",enemy-kind.bb-1-"));
+  CHECK(ReadText(TableFile(root, ZoneTable::kKinds))
+            .starts_with("id,legacy_id\nenemy-kind."));
+  // Version 13's gem effect numbers became names (the blade holds code 21).
+  CHECK(tables.parts.contains(",evade-numbness,"));
+  // Version 14's category numbers became each part's names (the grip holds 1).
+  CHECK(tables.parts.contains(",short-grip,"));
 }
 
 }  // namespace
@@ -705,6 +768,14 @@ TEST_CASE("ZND zones convert to tables that load as their bytes",
   const auto before = OutputFiles(root);
   CHECK(Convert(root, true).converted == 1);
   CHECK(OutputFiles(root) == before);
+}
+
+TEST_CASE("Edited ZND zone tables load until --force replaces them",
+          "[content-tables][znd]") {
+  const Bytes source = Encoded(SampleZone());
+  const ModelRoot root(ZoneSources(source));
+  RecordArchetype(root.Root());
+  REQUIRE(Convert(root).converted == 1);
   CheckEditedTemplate(root, source);
   CheckEditedRoom(root);
   CheckEditedTexture(root);
@@ -848,50 +919,14 @@ TEST_CASE("Old zone authoring upgrades without overwriting native edits",
   LegacyTableHeaders(root);
   CHECK(Convert(root).unchanged == 1);
   CHECK(Loaded(root) == edited);
-  // The negative immunity number became its status names.
-  const auto enemies = ReadText(TableFile(root, ZoneTable::kEnemies));
-  CHECK(enemies.contains("movement_class,"));
-  CHECK(enemies.contains(",head-impaired|left-arm-impaired|body-impaired|"));
-  CHECK(enemies.contains("|analyze|spell-immunity,"));
-  // The blade's packed shape byte split, and its codes became names.
-  const auto parts = ReadText(TableFile(root, ZoneTable::kParts));
-  CHECK(parts.contains(",attack_shape,attack_angle,"));
-  CHECK_FALSE(parts.contains("shape_bits"));
-  CHECK(parts.contains(",blunt,hp,"));
-  // Version 4's reserved byte columns are gone.
-  CHECK_FALSE(enemies.contains("raw_"));
-  const auto limbs = ReadText(TableFile(root, ZoneTable::kLimbs));
-  CHECK_FALSE(limbs.contains("raw_"));
-  // Version 5's action numbers became action ids, and its index columns went.
-  CHECK(limbs.contains(",action_1,action_1_special_sequence,"));
-  CHECK(limbs.contains(",action.rend,"));
-  CHECK_FALSE(limbs.contains("action_1_index"));
-  // Version 6's equipment index columns went.
-  CHECK_FALSE(enemies.contains("weapon_index"));
-  CHECK_FALSE(limbs.contains("armor_index"));
-  CHECK_FALSE(parts.contains(",index"));
-  // Version 8's zud_index, which held each template's slot, went.
-  CHECK_FALSE(enemies.contains("zud_index"));
-  // Version 9's signed ai_settings word split into its named columns.
-  CHECK_FALSE(enemies.contains("ai_settings"));
-  CHECK(enemies.contains(",facing_delay_preset,wander_preset,"));
-  // The class and affinity tail columns went.
-  CHECK_FALSE(parts.contains("class_8"));
-  CHECK_FALSE(parts.contains("affinity_8"));
-  CHECK_FALSE(limbs.contains("affinity_8"));
-  CHECK(parts.contains(",class_evil,affinity_physical,"));
-  // Version 11's hexadecimal names became text.
-  CHECK(enemies.contains(",Bb 1,"));
-  CHECK(enemies.contains(",Cb 2,"));
-  // Version 12's sub_type numbers became the enemy-kinds table's ids.
-  CHECK_FALSE(enemies.contains("sub_type"));
-  CHECK(enemies.contains(",enemy-kind.bb-1-"));
-  CHECK(ReadText(TableFile(root, ZoneTable::kKinds))
-            .starts_with("id,legacy_id\nenemy-kind."));
-  // Version 13's gem effect numbers became names (the blade holds code 21).
-  CHECK(parts.contains(",evade-numbness,"));
-  // Version 14's category numbers became each part's names (the grip holds 1).
-  CHECK(parts.contains(",short-grip,"));
+  const UpgradedTables tables{
+      .enemies = ReadText(TableFile(root, ZoneTable::kEnemies)),
+      .parts = ReadText(TableFile(root, ZoneTable::kParts)),
+      .limbs = ReadText(TableFile(root, ZoneTable::kLimbs))};
+  CheckUpgradedStatusesAndShapes(tables);
+  CheckUpgradedIndices(tables);
+  CheckUpgradedClassesAndNames(tables);
+  CheckUpgradedKinds(root, tables);
   const auto repeat = extract::UpgradeZoneAuthoring(root.Root());
   if (!repeat) FAIL(repeat.error());
   CHECK(repeat->written == 0);

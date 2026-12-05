@@ -44,6 +44,9 @@ inline constexpr unsigned kRoomFarSectorShift = 32;
   return (static_cast<std::int64_t>(far_sector) << kRoomFarSectorShift) |
          far_bytes;
 }
+// A converted tiled background's RoomBackgroundKey and layout id: the table
+// the MPD codec maps a room's background through (RoomBackgroundIdsOf).
+using RoomBackgroundId = std::pair<std::int64_t, std::string>;
 
 class RoomReferences {
  public:

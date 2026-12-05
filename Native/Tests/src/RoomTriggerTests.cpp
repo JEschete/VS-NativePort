@@ -877,7 +877,8 @@ struct LeaseCounts {
 
 void CheckRoomLease(const ts::ExtractedRoom& room, LeaseCounts& counts) {
   CAPTURE(room.name);
-  const auto decoded = content::DecodeRoomGameplay(room.file);
+  const auto decoded =
+      content::DecodeRoomGameplay(room.file, ts::ExtractedBackgroundIds());
   if (!decoded) {
     FAIL_CHECK(decoded.error());
     return;

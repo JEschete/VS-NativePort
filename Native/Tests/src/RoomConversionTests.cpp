@@ -147,9 +147,10 @@ content::RoomDefinition SampleRoom() {
   return room;
 }
 
-Bytes RoomBytes(const content::RoomDefinition& room) {
-  return Required(
-      content::EncodeMpdFile(Required(content::EncodeRoom(room, nullptr))));
+Bytes RoomBytes(const content::RoomDefinition& room,
+                std::span<const content::RoomBackgroundId> backgrounds = {}) {
+  return Required(content::EncodeMpdFile(
+      Required(content::EncodeRoom(room, nullptr, backgrounds))));
 }
 
 // MAP001 in the zone's first slot, MAP002 (a placeholder) in no zone, then
@@ -290,9 +291,12 @@ void CheckExtractedRoom(const content::DataStore& store,
   const auto room = Required(content::LoadConvertedRoom(store, *id));
   // Only a room no zone holds loads without textures.
   CHECK(room->zone.empty() == output->unreferenced);
-  CHECK(room->room == Required(content::DecodeRoom(extracted.file)).room);
-  CHECK(Required(content::DecodeRoom(
-                     Required(content::DecodeMpdFile(RoomBytes(room->room)))))
+  const auto& backgrounds = VS::test_support::ExtractedBackgroundIds();
+  CHECK(room->room ==
+        Required(content::DecodeRoom(extracted.file, backgrounds)).room);
+  CHECK(Required(content::DecodeRoom(Required(content::DecodeMpdFile(
+                                         RoomBytes(room->room, backgrounds))),
+                                     backgrounds))
             .room == room->room);
 }
 

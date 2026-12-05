@@ -40,7 +40,9 @@ Record RecordAt(std::span<const std::byte> bytes, std::size_t index) {
 
 content::RoomGameplay Records(const ExtractedRoom& room) {
   CAPTURE(room.name);
-  return Required(content::DecodeRoomGameplay(room.file)).records;
+  return Required(content::DecodeRoomGameplay(
+                      room.file, VS::test_support::ExtractedBackgroundIds()))
+      .records;
 }
 
 void CheckDoorTarget(const content::RoomDoor& door,
@@ -289,7 +291,9 @@ TEST_CASE("Gameplay loot converts to the chest loot its canonical bytes hold",
     // The room loader's bytes: the canonical encoding, without the import.
     content::MpdFile canonical;
     REQUIRE(
-        content::EncodeRoomGameplay(records, nullptr, canonical).has_value());
+        content::EncodeRoomGameplay(records, nullptr, canonical,
+                                    VS::test_support::ExtractedBackgroundIds())
+            .has_value());
     REQUIRE(canonical.loot.size() == sizeof(VS::Items::BattleLoot));
     CHECK(VS::Items::ChestLoot(*records.loot) ==
           RecordAt<VS::Items::BattleLoot>(canonical.loot, 0));

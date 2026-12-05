@@ -5,6 +5,7 @@
 #include <bit>
 #include <format>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -498,7 +499,7 @@ std::expected<BackgroundLayoutDocument, std::string> ReadBackgroundLayout(
 }
 
 std::expected<BackgroundLayoutDocument, std::string> LoadConvertedBackground(
-    const DataStore& store, const ConvertedSource& source) {
+    const DataStore& store, std::string_view id) {
   const auto* manifest = store.Conversions();
   if (manifest == nullptr) {
     return std::unexpected("no background conversion manifest");
@@ -509,20 +510,36 @@ std::expected<BackgroundLayoutDocument, std::string> LoadConvertedBackground(
     return std::unexpected(valid.error() +
                            " (run VS.Extract backgrounds <datadir>)");
   }
-  if (source.conversion->converter != kFarConverterName ||
-      source.files->files.size() != 1) {
-    return std::unexpected(source.entry->path +
-                           ": no unique native background layout");
+  if (!IsContentId(id)) {
+    return std::unexpected(
+        std::format("invalid background layout id '{}'", id));
   }
-  const auto& file = source.files->files.front();
+  const ConversionOutput* const conversion = manifest->Find(id);
+  if (conversion == nullptr) {
+    return std::unexpected(std::format(
+        "background layout '{}' is not registered (run VS.Extract backgrounds "
+        "<datadir>)",
+        id));
+  }
+  if (conversion->converter != kFarConverterName) {
+    return std::unexpected(
+        std::format("'{}' is a {} output, not a background layout", id,
+                    conversion->converter));
+  }
+  const ConversionOutput* const files = manifest->FilesOf(*conversion);
+  if (files == nullptr || files->files.size() != 1) {
+    return std::unexpected(
+        std::format("{}: no unique native background layout", id));
+  }
+  const auto& file = files->files.front();
   auto bytes = DirectoryFileReader(store.Root())(file);
   if (!bytes) return std::unexpected("cannot read native background " + file);
   auto layout = ReadBackgroundLayout(*bytes, file);
   if (!layout) return std::unexpected(layout.error());
-  if (layout->id != source.files->id || layout->source != source.entry->path ||
-      layout->source_sha256 != source.conversion->source_sha256 ||
-      layout->unreferenced != source.conversion->unreferenced ||
-      source.conversion->dependencies !=
+  if (layout->id != files->id || layout->source != files->source ||
+      layout->source_sha256 != files->source_sha256 ||
+      layout->unreferenced != files->unreferenced ||
+      files->dependencies !=
           std::vector<SourceDependency>{
               {.source = layout->image_source,
                .source_sha256 = layout->image_source_sha256}}) {

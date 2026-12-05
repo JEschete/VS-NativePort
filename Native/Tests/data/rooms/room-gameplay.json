@@ -99,10 +99,7 @@
       ]
     }
   ],
-  "tiled_background": {
-    "far_lba": 4660,
-    "far_bytes": 2048
-  },
+  "tiled_background": "background.test.layout",
   "containers": [
     {
       "tile": {

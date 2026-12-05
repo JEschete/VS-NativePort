@@ -68,11 +68,13 @@ raw-FAR fallback.
 
 **Production.** `BackgroundLayoutDocument` loads into an owned `OwnedBackgroundLayout` whose cells are drawn
 directly. The authored `image_id` resolves through the shared native-image/manifest reader, including aliases and
-explicitly selected unreferenced artwork. The original MPD/TIM binding is import provenance/default only. The
-selected image's pixels and palette are owned with the cells and carried through upload; upload does not reopen the
-original TIM or re-resolve an ID after loading. Source/dependency hashes, canonical image metadata, sampled
-rectangles and material rules remain checked. The current sampler accepts even-width indexed-8 images up to 256×256
-with one 256-colour palette, transparent zero and semi-transparency off.
+explicitly selected unreferenced artwork. Rooms name their layout by ID: a room's `tiled_background` is the layout
+ID, which the field loads through the manifest (aliases resolve to their target). Only the MPD codec maps that ID to
+the FAR file's sector and size, through the converted layouts (#198); the original MPD/TIM binding is import
+provenance. The selected image's pixels and palette are owned with the cells and carried through upload; upload
+does not reopen the original TIM or re-resolve an ID after loading. Source/dependency hashes, canonical image
+metadata, sampled rectangles and material rules remain checked. The current sampler accepts even-width indexed-8
+images up to 256×256 with one 256-colour palette, transparent zero and semi-transparency off.
 
 **Page allocation.** Image dimensions determine the required page count. The event's original page number is a
 placement hint: the allocator keeps it when free, otherwise chooses another contiguous free range within lendable
@@ -83,4 +85,4 @@ session reset release native ownership and the actual page reservation.
 
 Open work: #210 (matched-reference placement/gradients/seams/parallax, production transitions/re-entry, dormant
 legacy module pointer declarations and image/page rendering compatibility). Artwork IDs do not claim exact room
-names; semantic room integration belongs to the MPD/ARM handoff. This slice does not complete #210 or EC-04.
+names. This slice does not complete #210 or EC-04.

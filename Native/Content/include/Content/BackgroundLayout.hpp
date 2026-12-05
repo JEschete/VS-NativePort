@@ -83,7 +83,9 @@ LoadBackgroundLayoutImage(const std::filesystem::path& root,
     const BackgroundLayoutDocument& layout);
 [[nodiscard]] std::expected<BackgroundLayoutDocument, std::string>
 ReadBackgroundLayout(std::span<const std::byte> bytes, std::string_view name);
-// Resolves the room's compatibility source once; all drawing uses native cells.
+// The converted layout `id` names, checked against the manifest: a
+// far-layout-json output (a compatibility alias loads its target), its
+// identity, provenance and source hashes. All drawing uses its native cells.
 [[nodiscard]] std::expected<BackgroundLayoutDocument, std::string>
-LoadConvertedBackground(const DataStore& store, const ConvertedSource& source);
+LoadConvertedBackground(const DataStore& store, std::string_view id);
 }  // namespace VS::Content

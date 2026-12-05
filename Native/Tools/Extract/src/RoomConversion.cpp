@@ -272,9 +272,10 @@ std::string UpToRoot(std::string_view directory) {
 }
 
 // The bytes the records and import encode back to must be the source's.
-Result<void> CheckRebuild(const SourceFile& source,
-                          const Content::RoomDecoded& decoded) {
-  auto file = Content::EncodeRoom(decoded.room, &decoded.import);
+Result<void> CheckRebuild(
+    const SourceFile& source, const Content::RoomDecoded& decoded,
+    std::span<const Content::RoomBackgroundId> backgrounds) {
+  auto file = Content::EncodeRoom(decoded.room, &decoded.import, backgrounds);
   if (!file) return std::unexpected(file.error());
   auto bytes = Content::EncodeMpdFile(*file);
   if (!bytes) return std::unexpected(bytes.error());
@@ -325,12 +326,13 @@ Result<ConvertedRoom> ConvertRoom(const SourceFile& source,
   if (!location) return std::unexpected(location.error());
   auto file = Content::DecodeMpdFile(source.bytes);
   if (!file) return std::unexpected(file.error());
-  auto decoded = Content::DecodeRoom(*file);
+  const Catalogs& catalogs = context.catalogs;
+  auto decoded = Content::DecodeRoom(*file, catalogs.backgrounds);
   if (!decoded) return std::unexpected(decoded.error());
-  if (auto rebuilt = CheckRebuild(source, *decoded); !rebuilt) {
+  if (auto rebuilt = CheckRebuild(source, *decoded, catalogs.backgrounds);
+      !rebuilt) {
     return std::unexpected(rebuilt.error());
   }
-  const Catalogs& catalogs = context.catalogs;
   auto references =
       Content::RoomReferencesOf({.zones = catalogs.zones,
                                  .items = catalogs.items,

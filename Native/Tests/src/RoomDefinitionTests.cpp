@@ -200,8 +200,8 @@ content::RoomGameplay SampleGameplay() {
   environment.sky.at(0) = {.red = 0x10, .green = 0x20, .blue = 0x30};
   environment.freeze_effect = 0;
   gameplay.environment = environment;
-  gameplay.tiled_background = content::RoomTiledBackground{
-      .far_lba = kFarSector, .far_bytes = kFarBytes};
+  gameplay.tiled_background =
+      content::RoomTiledBackground{.id = "background.test.layout"};
   return gameplay;
 }
 
@@ -239,6 +239,12 @@ using Backgrounds = std::vector<content::RoomBackgroundId>;
 Backgrounds SampleBackgrounds() {
   return {{content::RoomBackgroundKey(kFarSector, kFarBytes),
            "background.test.layout"}};
+}
+
+// The layout table the sample room's MPD encoding maps its background by.
+std::span<const content::RoomBackgroundId> SampleTable() {
+  static const Backgrounds table = SampleBackgrounds();
+  return table;
 }
 
 content::RoomReferences SampleReferences() {
@@ -292,16 +298,22 @@ content::JsonDocument SampleJson() {
   return Required(content::RoomJson(kRoomId, SampleRoom(), SampleReferences()));
 }
 
-content::MpdFile Encoded(const content::RoomDefinition& room,
-                         const content::RoomImport* import) {
-  const auto file = content::EncodeRoom(room, import);
+content::MpdFile Encoded(
+    const content::RoomDefinition& room, const content::RoomImport* import,
+    std::span<const content::RoomBackgroundId> backgrounds = SampleTable()) {
+  const auto file = content::EncodeRoom(room, import, backgrounds);
   INFO(ErrorOf(file));
   REQUIRE(file.has_value());
   return *file;
 }
 
+std::expected<content::RoomDecoded, std::string> Decode(
+    const content::MpdFile& file) {
+  return content::DecodeRoom(file, SampleTable());
+}
+
 std::string DecodeError(const content::MpdFile& file) {
-  const auto decoded = content::DecodeRoom(file);
+  const auto decoded = Decode(file);
   REQUIRE_FALSE(decoded.has_value());
   return decoded.error();
 }
@@ -320,7 +332,7 @@ TEST_CASE("A room encodes its four families and decodes back",
   REQUIRE(content::ValidateRoom(room).has_value());
   const content::MpdFile file = Encoded(room, nullptr);
   REQUIRE(file.room.has_value());
-  const auto decoded = Required(content::DecodeRoom(file));
+  const auto decoded = Required(Decode(file));
   CHECK(decoded.room == room);
   CHECK(Encoded(decoded.room, &decoded.import) == file);
   CHECK(Required(content::EncodeMpdFile(file)) ==
@@ -329,24 +341,24 @@ TEST_CASE("A room encodes its four families and decodes back",
   // An empty definition holds no room data.
   const content::MpdFile empty = Encoded({}, nullptr);
   CHECK_FALSE(empty.room.has_value());
-  CHECK(Required(content::DecodeRoom(empty)) == content::RoomDecoded{});
+  CHECK(Required(Decode(empty)) == content::RoomDecoded{});
 }
 
 TEST_CASE("A room's import rebuilds its original bytes",
           "[content-tables][mpd][room]") {
   content::RoomDecoded decoded =
-      Required(content::DecodeRoom(Encoded(SampleRoom(), nullptr)));
+      Required(Decode(Encoded(SampleRoom(), nullptr)));
   decoded.import.geometry.groups.at(1).flag_0200 = true;
   decoded.import.navigation.section7 = std::vector<std::byte>(256);
   decoded.import.navigation.section7->front() = std::byte{1};
   const content::MpdFile original = Encoded(decoded.room, &decoded.import);
-  const auto read = Required(content::DecodeRoom(original));
+  const auto read = Required(Decode(original));
   CHECK(read == decoded);
   // Without the import the encoding is the canonical one, with the same
   // records.
   const content::MpdFile canonical = Encoded(read.room, nullptr);
   CHECK(canonical != original);
-  CHECK(Required(content::DecodeRoom(canonical)).room == decoded.room);
+  CHECK(Required(Decode(canonical)).room == decoded.room);
 }
 
 TEST_CASE("A room writes and reads its fixture and files",
@@ -375,7 +387,7 @@ TEST_CASE("A room writes and reads its fixture and files",
 TEST_CASE("A room import writes and reads its fixture",
           "[content-tables][mpd][room]") {
   content::RoomDecoded decoded =
-      Required(content::DecodeRoom(Encoded(SampleRoom(), nullptr)));
+      Required(Decode(Encoded(SampleRoom(), nullptr)));
   decoded.import.geometry.groups.at(1).flag_0200 = true;
   const content::JsonDocument json =
       content::RoomImportJson(SampleSource(), decoded.import);
@@ -602,11 +614,7 @@ const ExtractedCatalogs& Catalogs() {
     const auto items = Required(
         content::ParseItems(TextOf(read.root / content::kItemTablePath)));
     read.items.assign(items.Definitions().begin(), items.Definitions().end());
-    const auto entries = Required(content::DataStore::LoadManifest(read.root));
-    const auto manifest = Required(content::LoadConversionManifest(read.root));
-    REQUIRE(manifest.has_value());
-    read.backgrounds =
-        Required(content::RoomBackgroundIdsOf(entries, *manifest));
+    read.backgrounds = VS::test_support::ExtractedBackgroundIds();
     read.actions = Required(
         content::ReadActionIds(TextOf(read.root / content::kActionsPath)));
     return read;
@@ -697,18 +705,22 @@ void CheckRoom(const ExtractedRoom& extracted, CorpusCounts& counts,
                std::map<std::string, std::vector<content::RoomZoneTexture>>&
                    zone_textures) {
   const ExtractedCatalogs& catalogs = Catalogs();
-  const auto decoded = Required(content::DecodeRoom(extracted.file));
+  const auto decoded =
+      Required(content::DecodeRoom(extracted.file, catalogs.backgrounds));
   ++counts.rooms;
   if (!extracted.file.room) ++counts.placeholders;
   if (decoded.room.gameplay.tiled_background) ++counts.backgrounds;
   CountEffects(decoded.room, counts);
 
   // The records and import rebuild the file; the records alone re-decode.
-  const content::MpdFile rebuilt = Encoded(decoded.room, &decoded.import);
+  const content::MpdFile rebuilt =
+      Encoded(decoded.room, &decoded.import, catalogs.backgrounds);
   CHECK(rebuilt == extracted.file);
   CHECK(Required(content::EncodeMpdFile(rebuilt)) == extracted.bytes);
-  CHECK(Required(content::DecodeRoom(Encoded(decoded.room, nullptr))).room ==
-        decoded.room);
+  CHECK(Required(content::DecodeRoom(
+                     Encoded(decoded.room, nullptr, catalogs.backgrounds),
+                     catalogs.backgrounds))
+            .room == decoded.room);
 
   // room.json and its files, then import/room.json.
   const std::string id = RoomIdOf(extracted.name);

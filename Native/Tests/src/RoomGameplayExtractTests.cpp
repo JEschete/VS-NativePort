@@ -28,6 +28,7 @@ namespace {
 namespace fs = std::filesystem;
 namespace content = VS::Content;
 using VS::test_support::ErrorOf;
+using VS::test_support::ExtractedBackgroundIds;
 using VS::test_support::ExtractedRoom;
 using VS::test_support::ExtractedRooms;
 using VS::test_support::Reparsed;
@@ -133,6 +134,10 @@ content::RoomReferences ReferencesFor(std::string_view room_name) {
   for (const auto& row : catalogs.items) {
     REQUIRE(references.Add("item", Number(row.at(1)), row.at(0)).has_value());
   }
+  for (const auto& [key, id] : ExtractedBackgroundIds()) {
+    REQUIRE(
+        references.Add(content::kRoomBackgroundDomain, key, id).has_value());
+  }
   std::string room_id = "room.map." + std::string(room_name);
   for (char& each : room_id) each = static_cast<char>(std::tolower(each));
   const auto zone = catalogs.zone_of_room.find(room_id);
@@ -195,14 +200,16 @@ void Count(const content::RoomGameplayDecoded& decoded, Counts& counts) {
 void CheckRebuilds(const ExtractedRoom& room,
                    const content::RoomGameplayDecoded& decoded) {
   content::MpdFile exact = room.file;
-  INFO(ErrorOf(
-      content::EncodeRoomGameplay(decoded.records, &decoded.import, exact)));
+  INFO(ErrorOf(content::EncodeRoomGameplay(decoded.records, &decoded.import,
+                                           exact, ExtractedBackgroundIds())));
   CHECK(content::EncodeMpdFile(exact) == room.bytes);
 
   content::MpdFile canonical = room.file;
-  REQUIRE(content::EncodeRoomGameplay(decoded.records, nullptr, canonical)
+  REQUIRE(content::EncodeRoomGameplay(decoded.records, nullptr, canonical,
+                                      ExtractedBackgroundIds())
               .has_value());
-  const auto again = content::DecodeRoomGameplay(canonical);
+  const auto again =
+      content::DecodeRoomGameplay(canonical, ExtractedBackgroundIds());
   if (!again) {
     FAIL_CHECK("canonical: " << again.error());
     return;
@@ -236,7 +243,8 @@ void CheckJson(const ExtractedRoom& room,
 
 void CheckRoom(const ExtractedRoom& room, Counts& counts) {
   CAPTURE(room.name);
-  const auto decoded = content::DecodeRoomGameplay(room.file);
+  const auto decoded =
+      content::DecodeRoomGameplay(room.file, ExtractedBackgroundIds());
   if (!decoded) {
     FAIL_CHECK(decoded.error());
     return;

@@ -10,6 +10,7 @@
 #include <utility>
 #include <variant>
 
+#include "Content/ConversionManifest.hpp"
 #include "Content/RoomGameplay.hpp"
 #include "Content/RoomGameplayFormat.hpp"
 
@@ -183,6 +184,10 @@ Result CheckObject(const RoomObjectPlacement& object, std::size_t index) {
 Result CheckSections(const RoomGameplay& records) {
   if (auto environment = CheckEnvironment(records.environment); !environment) {
     return environment;
+  }
+  if (records.tiled_background && !IsContentId(records.tiled_background->id)) {
+    return Fail(std::format("tiled_background: '{}' is not a content id",
+                            records.tiled_background->id));
   }
   for (std::size_t index = 0; index < records.minimap.size(); ++index) {
     if (auto room = CheckMinimapRoom(records.minimap[index], index); !room) {

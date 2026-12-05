@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <expected>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <variant>
@@ -23,8 +24,10 @@
 //
 // Cross-asset references keep their legacy numbers here; the JSON form names
 // them through RoomReferences in the domains RoomReferences.hpp lists:
-// zone-room (RoomZoneRoomKey, catalogs/world/zone-rooms.csv), item, enemy and
-// background (RoomBackgroundKey).
+// zone-room (RoomZoneRoomKey, catalogs/world/zone-rooms.csv), item and enemy.
+// The tiled background is named by its converted layout id; only the MPD
+// codec maps it to its FAR file (RoomBackgroundKey), through the table the
+// room converter passes.
 namespace VS::Content {
 
 // --- Doors (Field/Mpd.hpp MpdDoorRecord; Field/Doors.hpp)
@@ -196,11 +199,10 @@ struct RoomMinimapRoom {
 
 // --- Tiled background (Field/BackgroundLive.cpp LoadBackgroundLayout)
 
-// The converted FAR layout the room draws behind its geometry, by the disc
-// file the runtime looks it up by.
+// The converted layout the room draws behind its geometry, by its id
+// (backgrounds/*.background.json; Docs/pipeline/BACKGROUNDS.md).
 struct RoomTiledBackground {
-  std::uint32_t far_lba = 0;
-  std::uint32_t far_bytes = 0;
+  std::string id;
   friend bool operator==(const RoomTiledBackground&,
                          const RoomTiledBackground&) = default;
 };
@@ -615,8 +617,11 @@ struct RoomGameplayDecoded {
 
 // Decodes this family's sections of `file`; errors name the section and the
 // record ("doors record 3: ..."). A placeholder room has no room sections.
+// `backgrounds` names the tiled background's FAR file by its layout id; a
+// background the table does not hold is refused.
 [[nodiscard]] std::expected<RoomGameplayDecoded, std::string>
-DecodeRoomGameplay(const MpdFile& file);
+DecodeRoomGameplay(const MpdFile& file,
+                   std::span<const RoomBackgroundId> backgrounds = {});
 
 // The semantic rules the decoder and the JSON reader share: known enums and
 // flags, references inside the room, lock items and container kinds.
@@ -625,10 +630,11 @@ DecodeRoomGameplay(const MpdFile& file);
 
 // Writes this family's sections of `file`. With the import DecodeRoomGameplay
 // returned it rebuilds them byte for byte; with nullptr it writes the
-// canonical encoding. Refuses what the MPD fields cannot hold.
+// canonical encoding. `backgrounds` gives the tiled background's FAR file.
+// Refuses what the MPD fields cannot hold.
 [[nodiscard]] std::expected<void, std::string> EncodeRoomGameplay(
     const RoomGameplay& records, const RoomGameplayImport* import,
-    MpdFile& file);
+    MpdFile& file, std::span<const RoomBackgroundId> backgrounds = {});
 
 // The authored "gameplay" member of the room document.
 [[nodiscard]] std::expected<JsonDocument, std::string> RoomGameplayJson(

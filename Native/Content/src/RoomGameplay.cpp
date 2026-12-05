@@ -14,6 +14,7 @@
 
 #include "Content/MpdFile.hpp"
 #include "Content/RoomGameplayFormat.hpp"
+#include "Content/RoomReferences.hpp"
 
 namespace VS::Content {
 namespace {
@@ -61,7 +62,7 @@ std::array<ByteSpan, kRoomGameplaySections> SectionsOf(const MpdFile& file) {
 
 std::expected<void, std::string> DecodeRoomSections(
     const std::array<ByteSpan, kRoomGameplaySections>& sections,
-    RoomGameplay& records) {
+    std::span<const RoomBackgroundId> backgrounds, RoomGameplay& records) {
   using enum RoomGameplaySection;
   auto doors = room_gameplay::DecodeDoors(sections[At(kDoors)]);
   if (!doors) return std::unexpected(doors.error());
@@ -73,10 +74,10 @@ std::expected<void, std::string> DecodeRoomSections(
   auto minimap = room_gameplay::DecodeMinimap(sections[At(kMinimapScene)]);
   if (!minimap) return std::unexpected(minimap.error());
   records.minimap = std::move(*minimap);
-  auto background =
-      room_gameplay::DecodeTiledBackground(sections[At(kTiledBackground)]);
+  auto background = room_gameplay::DecodeTiledBackground(
+      sections[At(kTiledBackground)], backgrounds);
   if (!background) return std::unexpected(background.error());
-  records.tiled_background = *background;
+  records.tiled_background = std::move(*background);
   auto containers = room_gameplay::DecodeContainers(sections[At(kContainers)]);
   if (!containers) return std::unexpected(containers.error());
   records.containers = std::move(*containers);
@@ -131,15 +132,16 @@ class SectionWriter {
 };
 
 std::expected<Sections, std::string> CanonicalSections(
-    const RoomGameplay& records) {
+    const RoomGameplay& records,
+    std::span<const RoomBackgroundId> backgrounds) {
   using enum RoomGameplaySection;
   SectionWriter writer;
   writer.Put(kDoors, room_gameplay::EncodeDoors(records.doors));
   writer.Put(kEnvironment,
              room_gameplay::EncodeEnvironment(records.environment));
   writer.Put(kMinimapScene, room_gameplay::EncodeMinimap(records.minimap));
-  writer.Put(kTiledBackground,
-             room_gameplay::EncodeTiledBackground(records.tiled_background));
+  writer.Put(kTiledBackground, room_gameplay::EncodeTiledBackground(
+                                   records.tiled_background, backgrounds));
   writer.Put(kContainers, room_gameplay::EncodeContainers(records.containers));
   writer.Put(kSoundData,
              room_gameplay::EncodeSoundEffects(records.sound_effects));
@@ -289,10 +291,11 @@ std::string_view RoomGameplaySectionName(RoomGameplaySection section) {
 }
 
 std::expected<RoomGameplayDecoded, std::string> DecodeRoomGameplay(
-    const MpdFile& file) {
+    const MpdFile& file, std::span<const RoomBackgroundId> backgrounds) {
   const auto sections = SectionsOf(file);
   RoomGameplayDecoded decoded;
-  if (auto room = DecodeRoomSections(sections, decoded.records); !room) {
+  if (auto room = DecodeRoomSections(sections, backgrounds, decoded.records);
+      !room) {
     return std::unexpected(room.error());
   }
   if (auto rest = DecodeFileSections(sections, decoded.records); !rest) {
@@ -301,7 +304,7 @@ std::expected<RoomGameplayDecoded, std::string> DecodeRoomGameplay(
   if (auto valid = ValidateRoomGameplay(decoded.records); !valid) {
     return std::unexpected(valid.error());
   }
-  auto canonical = CanonicalSections(decoded.records);
+  auto canonical = CanonicalSections(decoded.records, backgrounds);
   if (!canonical) return std::unexpected(canonical.error());
   for (std::size_t index = 0; index < kRoomGameplaySections; ++index) {
     auto import = SectionImportOf(static_cast<RoomGameplaySection>(index),
@@ -314,11 +317,11 @@ std::expected<RoomGameplayDecoded, std::string> DecodeRoomGameplay(
 
 std::expected<void, std::string> EncodeRoomGameplay(
     const RoomGameplay& records, const RoomGameplayImport* import,
-    MpdFile& file) {
+    MpdFile& file, std::span<const RoomBackgroundId> backgrounds) {
   if (auto valid = ValidateRoomGameplay(records); !valid) {
     return valid;
   }
-  auto sections = CanonicalSections(records);
+  auto sections = CanonicalSections(records, backgrounds);
   if (!sections) return std::unexpected(sections.error());
   if (import != nullptr) {
     if (auto applied = ApplyImports(*import, *sections); !applied) {

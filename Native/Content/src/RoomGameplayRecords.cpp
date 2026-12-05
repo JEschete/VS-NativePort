@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -12,6 +13,7 @@
 #include "Content/MpdFields.hpp"
 #include "Content/RoomGameplay.hpp"
 #include "Content/RoomGameplayFormat.hpp"
+#include "Content/RoomReferences.hpp"
 
 // Doors, environment, containers and the tiled background: fixed-size
 // records (Field/Mpd.hpp, Items/ItemRecords.hpp TreasureChest).
@@ -90,6 +92,7 @@ constexpr std::size_t kContainerFields = 8;
 // The tiled background section: the FAR layout's disc file entry.
 constexpr std::size_t kTiledBackgroundBytes = 0x8C;
 constexpr std::size_t kFarFileAt = 0x84;
+constexpr std::int64_t kFarBytesMask = 0xFFFFFFFF;
 
 std::string DoorWhere(std::size_t index) {
   return std::format("doors record {}", index);
@@ -526,24 +529,43 @@ std::expected<Bytes, std::string> EncodeContainers(
 }
 
 std::expected<std::optional<RoomTiledBackground>, std::string>
-DecodeTiledBackground(ByteSpan section) {
+DecodeTiledBackground(ByteSpan section,
+                      std::span<const RoomBackgroundId> backgrounds) {
   if (section.empty()) return std::nullopt;
   if (section.size() != kTiledBackgroundBytes) {
     return std::unexpected(
         std::format("tiled_background: {} bytes are not one 0x8C-byte record",
                     section.size()));
   }
-  return RoomTiledBackground{
-      .far_lba = U32(section, kFarFileAt),
-      .far_bytes = U32(section, kFarFileAt + mpd::kWordBytes)};
+  const std::uint32_t sector = U32(section, kFarFileAt);
+  const std::uint32_t bytes = U32(section, kFarFileAt + mpd::kWordBytes);
+  const auto found = std::ranges::find(
+      backgrounds, RoomBackgroundKey(sector, bytes), &RoomBackgroundId::first);
+  if (found == backgrounds.end()) {
+    return std::unexpected(std::format(
+        "tiled_background: no converted layout is the FAR file at sector {} "
+        "({} bytes); run VS.Extract backgrounds",
+        sector, bytes));
+  }
+  return RoomTiledBackground{.id = found->second};
 }
 
-Bytes EncodeTiledBackground(
-    const std::optional<RoomTiledBackground>& background) {
-  if (!background) return {};
+std::expected<Bytes, std::string> EncodeTiledBackground(
+    const std::optional<RoomTiledBackground>& background,
+    std::span<const RoomBackgroundId> backgrounds) {
+  if (!background) return Bytes{};
+  const auto found =
+      std::ranges::find(backgrounds, background->id, &RoomBackgroundId::second);
+  if (found == backgrounds.end()) {
+    return std::unexpected(
+        std::format("tiled_background: background {} is no converted FAR file",
+                    background->id));
+  }
   Bytes section(kTiledBackgroundBytes);
-  PutU32(section, kFarFileAt, background->far_lba);
-  PutU32(section, kFarFileAt + mpd::kWordBytes, background->far_bytes);
+  PutU32(section, kFarFileAt,
+         static_cast<std::uint32_t>(found->first >> kRoomFarSectorShift));
+  PutU32(section, kFarFileAt + mpd::kWordBytes,
+         static_cast<std::uint32_t>(found->first & kFarBytesMask));
   return section;
 }
 
