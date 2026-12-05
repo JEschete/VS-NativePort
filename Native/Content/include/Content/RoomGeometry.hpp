@@ -278,7 +278,8 @@ struct RoomPaletteBinding {
 struct RoomTextureBinding {
   // The page TIM holding every texel the polygon samples; nothing when no
   // zone TIM holds them (the texture-uncovered diagnostic: MAP073's page 704
-  // polygons, which sample whatever VRAM holds).
+  // polygons). Those sample whatever the page holds, the texture an earlier
+  // zone left there; no door, script, fall or teleport enters MAP073.
   std::optional<std::uint32_t> image;
   std::uint32_t page = 0;  // the texture page column
   RoomPaletteBinding palette;

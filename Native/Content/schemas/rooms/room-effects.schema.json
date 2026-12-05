@@ -179,7 +179,7 @@
           "type": "object",
           "additionalProperties": false,
           "required": ["x", "y", "w", "h"],
-          "description": "The image sheet in zone texture (TIM) coordinates, as the record keeps it. Cell 0 is the visible one; each update also writes a half-size copy.",
+          "description": "The image sheet in zone texture (TIM) coordinates, as the record keeps it. Cell 0 is the visible one; each update also writes a half-size copy. A copy may lie wholly on texels the zone supplies no texture for (MAP146's page 704 cells, the half-size band at (464, 0) in MAP102 and MAP136); it then only moves those texels, which no room polygon samples.",
           "properties": {
             "x": { "$ref": "#/$defs/s16" },
             "y": { "$ref": "#/$defs/s16" },

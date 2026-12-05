@@ -142,7 +142,10 @@ struct RoomImageCells {
 
 // Kind 1 (AnimateRoomTextureImages): each time the delay passes, the next
 // cell (or, for a band, the right half scrolled `band_step` rows) is copied
-// over the sheet's first cell and its half-size copy.
+// over the sheet's first cell and its half-size copy. A copy lying wholly on
+// texels the zone supplies no texture for (MAP146's page 704 cells, the
+// half-size band at (464, 0) in MAP102 and MAP136) only moves those texels,
+// which no room polygon samples.
 struct RoomTextureImages {
   RoomEffectImageRect sheet;
   // Exactly one: cells, or a nonzero band step.

@@ -294,7 +294,7 @@
       "description": "What the material's polygons sample: a 4-bit zone texture page image through a 16-colour slice of a zone palette image.",
       "properties": {
         "image": {
-          "description": "The zone texture page image holding every texel the polygons sample (image.map.zoneNNN.NN); TEXCOORD_0 is relative to it. null when no zone texture holds them (MAP073's page 704 polygons), with page naming the texture page.",
+          "description": "The zone texture page image holding every texel the polygons sample (image.map.zoneNNN.NN); TEXCOORD_0 is relative to it. null when no zone texture holds them (MAP073's page 704 polygons), with page naming the texture page: the polygons then sample whatever texture an earlier zone left on that page. No door, script, fall or teleport enters MAP073.",
           "oneOf": [{ "$ref": "#/$defs/image_id" }, { "type": "null" }]
         },
         "page": {
