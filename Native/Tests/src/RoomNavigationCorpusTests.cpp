@@ -262,14 +262,21 @@ TEST_CASE("Extracted navigation re-decodes from the canonical encoding",
   CHECK(differences == std::vector<std::string>{});
 }
 
-// Binds every item the locks name to a stable id.
-content::RoomReferences ItemReferences(const RoomNavigation& records) {
+// Binds every item the locks name and every trap action to a stable id.
+content::RoomReferences StableReferences(const RoomNavigation& records) {
   content::RoomReferences references;
   for (const content::RoomLockTrigger& lock : records.lock_triggers) {
     if (lock.item == 0) continue;
     REQUIRE(Required(
         references.Add("item", lock.item, std::format("item-{}", lock.item))
             .transform([] { return true; })));
+  }
+  for (std::uint32_t kind = 0; kind < content::kRoomTrapKinds; ++kind) {
+    const std::uint32_t action = content::kRoomTrapActionBase + kind;
+    REQUIRE(Required(references
+                         .Add(content::kRoomActionDomain, action,
+                              std::format("action.trap-{}", action))
+                         .transform([] { return true; })));
   }
   return references;
 }
@@ -283,7 +290,8 @@ TEST_CASE("Extracted navigation round-trips through the authored form",
     CAPTURE(room.name);
     const RoomNavigationDecoded decoded =
         Required(content::DecodeRoomNavigation(room.file));
-    const content::RoomReferences references = ItemReferences(decoded.records);
+    const content::RoomReferences references =
+        StableReferences(decoded.records);
     const content::JsonDocument json = Reparsed(
         Required(content::RoomNavigationJson(decoded.records, references)));
     const std::vector<content::ImageFile> files =

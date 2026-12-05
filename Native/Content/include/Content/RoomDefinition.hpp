@@ -31,7 +31,7 @@
 namespace VS::Content {
 
 inline constexpr std::string_view kRoomSchema = "vs.room";
-inline constexpr std::uint32_t kRoomSchemaVersion = 1;
+inline constexpr std::uint32_t kRoomSchemaVersion = 2;
 inline constexpr std::string_view kRoomImportSchema = "vs.room-import";
 inline constexpr std::uint32_t kRoomImportSchemaVersion = 1;
 inline constexpr std::string_view kRoomFile = "room.json";
@@ -104,11 +104,13 @@ struct RoomCatalogs {
   std::span<const ZoneRecord> zones;
   std::span<const ItemDefinition> items;
   std::span<const RoomBackgroundId> backgrounds;
+  // Action ids by action number; an empty id binds nothing (ActionIds).
+  std::span<const std::string> actions;
 };
 // The references room `room_id` names: every zone's rooms by zone and slot,
-// every item and background, and the enemy templates and images of the zone
-// whose room table holds the room (none when no zone holds it). Refuses a
-// zone id without a zone number and ids bound twice.
+// every item, background and action, and the enemy templates and images of
+// the zone whose room table holds the room (none when no zone holds it).
+// Refuses a zone id without a zone number and ids bound twice.
 [[nodiscard]] std::expected<RoomReferences, std::string> RoomReferencesOf(
     const RoomCatalogs& catalogs, std::string_view room_id);
 // Each tiled background's id by RoomBackgroundKey: the canonical FAR layout
@@ -176,7 +178,7 @@ struct RoomImportDocument {
 
 // The converter that writes rooms (VS.Extract `rooms`) and its version.
 inline constexpr std::string_view kRoomConverterName = "mpd-room";
-inline constexpr std::uint32_t kRoomConverterVersion = 1;
+inline constexpr std::uint32_t kRoomConverterVersion = 2;
 inline constexpr std::string_view kRoomDirectory = "rooms";
 inline constexpr std::string_view kRoomBoundDirectory = "bound";
 

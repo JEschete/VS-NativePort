@@ -1308,26 +1308,13 @@ class ActionNames {
       return std::unexpected(
           std::format("naming limb actions: {}", text.error()));
     }
-    auto rows = ReadTable(ActionsSpec(), *text, kActionsPath);
-    if (!rows) return std::unexpected(rows.error());
-    const auto columns = ActionsSpec().columns;
-    const auto column = [&columns](std::string_view name) {
-      return static_cast<std::size_t>(
-          std::ranges::find(columns, name, &ColumnSpec::name) -
-          columns.begin());
-    };
-    const std::size_t id = column("id");
-    const std::size_t legacy = column("legacy_id");
-    for (const TableRow& row : *rows) {
-      const std::int64_t index = row.values.at(legacy);
-      std::string& name = ids_.at(static_cast<std::size_t>(index));
-      if (!name.empty()) {
-        return std::unexpected(
-            CellError(row.source, row.line, "legacy_id",
-                      std::format("{} also names action {}", name, index)));
+    auto ids = ReadActionIds(*text);
+    if (!ids) return std::unexpected(ids.error());
+    ids_ = *std::move(ids);
+    for (std::size_t index = 0; index < ids_.size(); ++index) {
+      if (!ids_[index].empty()) {
+        legacy_.emplace(ids_[index], static_cast<std::int64_t>(index));
       }
-      name = row.cells.at(id);
-      legacy_.emplace(name, index);
     }
     loaded_ = true;
     return {};
@@ -1354,7 +1341,7 @@ class ActionNames {
  private:
   const ZoneTableReader* read_;
   bool loaded_ = false;
-  std::array<std::string, kActionCount> ids_;
+  ActionIds ids_;
   std::map<std::string, std::int64_t, std::less<>> legacy_;
 };
 

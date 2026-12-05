@@ -25,6 +25,9 @@ inline constexpr std::string_view kRoomEnemyDomain = "enemy";
 inline constexpr std::string_view kRoomImageDomain = "image";
 inline constexpr std::string_view kRoomZoneRoomDomain = "zone-room";
 inline constexpr std::string_view kRoomBackgroundDomain = "background";
+// The action number; traps name actions kRoomTrapActionBase on
+// (RoomNavigation.hpp).
+inline constexpr std::string_view kRoomActionDomain = "action";
 
 inline constexpr unsigned kRoomZoneShift = 16;
 inline constexpr std::int64_t kRoomSlotLimit = 0xFFFF;

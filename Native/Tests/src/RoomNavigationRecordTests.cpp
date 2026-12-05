@@ -227,6 +227,18 @@ content::RoomReferences SampleReferences() {
       Required(references.Add("item", kIronKey, "key.iron-key").transform([] {
         return true;
       })));
+  // The sample traps' actions (kinds 3 and 12) and the two actions either
+  // side of the trap actions 6 to 21.
+  using Action = std::pair<std::int64_t, std::string_view>;
+  constexpr std::array<Action, 4> kActions{{{5, "action.bite-3"},
+                                            {9, "action.gust"},
+                                            {18, "action.heal-panel"},
+                                            {22, "action.heavy-shot"}}};
+  for (const auto& [number, id] : kActions) {
+    REQUIRE(Required(
+        references.Add(content::kRoomActionDomain, number, std::string(id))
+            .transform([] { return true; })));
+  }
   return references;
 }
 
@@ -679,7 +691,7 @@ struct FormRefusal {
   std::string_view error;
 };
 
-constexpr std::array<FormRefusal, 9> kFormRefusals{{
+constexpr std::array<FormRefusal, 13> kFormRefusals{{
     {[](content::JsonDocument& json) { json["extra"] = 1; },
      "navigation has an unknown member 'extra'"},
     {[](content::JsonDocument& json) { json.erase("locks"); },
@@ -701,6 +713,26 @@ constexpr std::array<FormRefusal, 9> kFormRefusals{{
        json["floor_triggers"][0].erase("trap");
      },
      "navigation.floor_triggers[0] must hold one of trap and save_point"},
+    // Schema 1's numbered trap kind.
+    {[](content::JsonDocument& json) {
+       json["floor_triggers"][0]["trap"]["kind"] = 3;
+     },
+     "navigation.floor_triggers[0].trap has an unknown member 'kind'"},
+    {[](content::JsonDocument& json) {
+       json["floor_triggers"][0]["trap"]["action"] = "action.unknown";
+     },
+     "navigation.floor_triggers[0].trap.action: unknown action id "
+     "\"action.unknown\""},
+    {[](content::JsonDocument& json) {
+       json["floor_triggers"][1]["trap"]["action"] = "action.heavy-shot";
+     },
+     "navigation.floor_triggers[1].trap.action: action.heavy-shot is action "
+     "22, not one of the trap actions 6 to 21"},
+    {[](content::JsonDocument& json) {
+       json["floor_triggers"][1]["trap"]["action"] = "action.bite-3";
+     },
+     "navigation.floor_triggers[1].trap.action: action.bite-3 is action 5, "
+     "not one of the trap actions 6 to 21"},
     {[](content::JsonDocument& json) {
        json["ai"]["routes"][1]["ends"][0]["step_length"] = 2;
      },
@@ -723,6 +755,14 @@ TEST_CASE("The navigation form refuses what the schema forbids",
   CHECK(ReadError([](content::JsonDocument& json) {
           json["tiles"][0][0]["passability"] = "half";
         }).starts_with("navigation.tiles[0][0].passability must be one of"));
+}
+
+TEST_CASE("A trap's action must be bound to be written",
+          "[content-tables][mpd][room-nav]") {
+  RoomNavigation navigation = SampleNavigation();
+  navigation.floor_triggers[1].trap_kind = 0;
+  CHECK(ErrorOf(content::RoomNavigationJson(navigation, SampleReferences())) ==
+        "navigation.floor_triggers 1: no action id names action 6");
 }
 
 TEST_CASE("The navigation form refuses unreadable collision images",

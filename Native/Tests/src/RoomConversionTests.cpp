@@ -19,6 +19,7 @@
 #include <catch2/matchers/catch_matchers_string.hpp>
 
 #include "Audio/SoundEffectBank.hpp"
+#include "Content/ActionCatalog.hpp"
 #include "Content/ConversionManifest.hpp"
 #include "Content/ConvertedRooms.hpp"
 #include "Content/DataStore.hpp"
@@ -30,6 +31,7 @@
 #include "Content/RoomGameplay.hpp"
 #include "Content/RoomGameplayFormat.hpp"
 #include "Content/RoomGeometry.hpp"
+#include "Content/RoomNavigation.hpp"
 #include "Content/TimFile.hpp"
 #include "Content/ZndFile.hpp"
 #include "Content/ZoneTables.hpp"
@@ -40,6 +42,7 @@
 #include "TestSupport/ActionRoot.hpp"
 #include "TestSupport/ModelFixtures.hpp"
 #include "TestSupport/MpdRooms.hpp"
+#include "TestSupport/RoomInstances.hpp"
 #include "TestSupport/ScratchDataRoot.hpp"
 
 // The mpd-room converter (#198): rooms convert whole from a data root whose
@@ -158,6 +161,31 @@ std::vector<extract::SourceFile> Sources(const content::ZndFile& zone) {
           {.path = "MAP/MAP002.MPD", .bytes = RoomBytes({})},
           {.path = "MAP/ZONE001.ZND",
            .bytes = Required(content::EncodeZndFile(zone))}};
+}
+
+// Sources() with a trap of kind 1 (action 7, action.rend) on MAP001's first
+// tile, and the action table's source the trap's action id depends on.
+std::vector<extract::SourceFile> TrapSources() {
+  content::RoomDefinition room = SampleRoom();
+  room.navigation = VS::test_support::CollisionRoom(
+                        VS::test_support::FlatCollision(2, 1, 0, 0, 0))
+                        .navigation;
+  room.navigation.floor_triggers = {
+      {.tile = {.x = 0, .z = 0},
+       .layer = 0,
+       .kind = content::RoomFloorTriggerKind::kTrap,
+       .trap_kind = 1,
+       .ai_mark = content::RoomTrapAiMark::kNone,
+       .disabled = false,
+       .save_point_id = 0}};
+  std::vector<extract::SourceFile> sources = Sources(SampleZone());
+  sources.at(0).bytes = RoomBytes(room);
+  REQUIRE(sources.at(0).bytes.size() <= static_cast<std::size_t>(kSector));
+  const std::string executable = VS::test_support::SyntheticActionExecutable();
+  const auto bytes = std::as_bytes(std::span(executable));
+  sources.push_back({.path = std::string(content::kActionSource),
+                     .bytes = {bytes.begin(), bytes.end()}});
+  return sources;
 }
 
 // The zone tables the rooms name, as VS.Extract tables writes them.
@@ -504,6 +532,44 @@ TEST_CASE("A room edited past the room file's tables loads",
                              .conditions = {}});
   CHECK(ErrorOf(content::EncodeRoom(room->room, nullptr)) ==
         "triggers: 17 records do not fit the 16-entry table");
+}
+
+TEST_CASE("A trap names its action by id and depends on the action table",
+          "[content-tables][mpd][room]") {
+  const ModelRoot root(TrapSources());
+  ConvertAll(root);
+  const content::ConversionManifest manifest = Manifest(root);
+  const content::ConversionOutput* output = manifest.Find("room.map.map001");
+  REQUIRE(output != nullptr);
+  std::vector<std::string> dependencies;
+  for (const content::SourceDependency& dependency : output->dependencies) {
+    dependencies.push_back(dependency.source);
+  }
+  CHECK(dependencies ==
+        std::vector<std::string>{"MAP/ZONE001.ZND",
+                                 std::string(content::kActionSource)});
+  const std::string json_path = std::string(kRoomDirectory) + "/room.json";
+  content::JsonDocument json = ReadJson(root, json_path);
+  content::JsonDocument& trap = json["navigation"]["floor_triggers"][0]["trap"];
+  CHECK(trap.at("action") == "action.rend");
+
+  // An author naming another trap action changes the trap's kind.
+  trap["action"] = "action.move-ag";
+  VS::test_support::WriteTestFile(root.Root(), json_path,
+                                  content::FormatJsonText(json));
+  content::DataStore::ScopedOverride restore;
+  const content::DataStore& store = OpenStore(root);
+  const auto edited =
+      Required(content::LoadConvertedRoom(store, "room.map.map001"));
+  REQUIRE(edited->room.navigation.floor_triggers.size() == 1);
+  CHECK(edited->room.navigation.floor_triggers.at(0).trap_kind == 0);
+  // A room may not name an action no trap runs.
+  trap["action"] = "action.move-ab";
+  VS::test_support::WriteTestFile(root.Root(), json_path,
+                                  content::FormatJsonText(json));
+  CHECK_THAT(ErrorOf(content::LoadConvertedRoom(store, "room.map.map001")),
+             ContainsSubstring("action.move-ab is action 1, not one of the "
+                               "trap actions 6 to 21"));
 }
 
 TEST_CASE("Converted room loads refuse missing or mismatched room files",

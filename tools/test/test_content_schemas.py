@@ -596,6 +596,10 @@ class RoomNavigationSchemaTests(SchemaChecks, unittest.TestCase):
             "an unknown AI mark": lambda d: d["floor_triggers"][0]["trap"].update(
                 ai_mark="flag_400"
             ),
+            "a numbered trap action": lambda d: d["floor_triggers"][0][
+                "trap"
+            ].update(action=9),
+            "a trap kind": lambda d: d["floor_triggers"][0]["trap"].update(kind=3),
             "an item lock without an item": lambda d: d["locks"][0].update(
                 item=None
             ),
@@ -807,7 +811,8 @@ class RoomSchemaTests(SchemaChecks, unittest.TestCase):
     def edits(self) -> dict:
         return {
             "another schema": lambda d: d.update(schema="vs.room-x"),
-            "a newer version": lambda d: d.update(schema_version=2),
+            "a newer version": lambda d: d.update(schema_version=3),
+            "the version before trap actions": lambda d: d.update(schema_version=1),
             "an unknown member": lambda d: d.update(extra=1),
             "an id with a space": lambda d: d.update(id="Room 25"),
             "no effects": lambda d: d.pop("effects"),

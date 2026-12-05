@@ -170,13 +170,18 @@ enum class RoomTrapAiMark : std::uint8_t { kFlag100, kFlag200, kNone };
 
 enum class RoomFloorTriggerKind : std::uint8_t { kTrap, kSavePoint };
 
+// A trap of kind k starts action and effect k + kRoomTrapActionBase
+// (ChestInteractions.cpp); room.json names that action by id.
+inline constexpr std::uint32_t kRoomTrapKinds = 16;
+inline constexpr std::uint32_t kRoomTrapActionBase = 6;
+
 // A floor trigger (Field/InteractionTarget.cpp FindRoomTriggerAtTile; the
 // first record on a tile wins).
 struct RoomFloorTrigger {
   RoomTile tile;
   std::int32_t layer = 0;
   RoomFloorTriggerKind kind = RoomFloorTriggerKind::kTrap;
-  // Trap: action and effect kind + 6 (ChestInteractions.cpp).
+  // Trap: 0 to kRoomTrapKinds - 1.
   std::uint32_t trap_kind = 0;
   RoomTrapAiMark ai_mark = RoomTrapAiMark::kNone;
   bool disabled = false;  // activation 1 (kDisabledTrapActivation)

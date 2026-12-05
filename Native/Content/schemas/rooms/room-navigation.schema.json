@@ -299,11 +299,12 @@
         "trap": {
           "type": "object",
           "additionalProperties": false,
-          "required": ["kind", "ai_mark", "disabled"],
+          "required": ["action", "ai_mark", "disabled"],
           "properties": {
-            "kind": {
-              "description": "Trap action and effect kind + 6 (ChestInteractions.cpp).",
-              "$ref": "#/$defs/uint32"
+            "action": {
+              "description": "The action and effect the trap starts: one of actions 6 to 21 in catalogs/battle/actions.csv, trap kind + 6 (ChestInteractions.cpp).",
+              "type": "string",
+              "pattern": "^action\\.[a-z0-9-]+$"
             },
             "ai_mark": {
               "description": "The AI flag the trap tile adds to the AI map (RoomAiMap.cpp). Enemies whose terrain_preset is 1-3 do not step on flag_100 traps, and those with preset 3 also avoid flag_200 traps (GroundNavigation.cpp); none marks nothing.",

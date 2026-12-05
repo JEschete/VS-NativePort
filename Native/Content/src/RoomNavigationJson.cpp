@@ -117,15 +117,20 @@ JsonDocument AiJson(const std::optional<RoomAiNavigation>& ai,
                                   [](std::uint8_t value) { return value; })}};
 }
 
-JsonDocument FloorJson(const RoomFloorTrigger& trigger) {
+std::expected<JsonDocument, std::string> FloorJson(
+    const RoomFloorTrigger& trigger, const RoomReferences& references) {
   JsonDocument json{{"tile", TileJson(trigger.tile)}, {"layer", trigger.layer}};
   if (trigger.kind == RoomFloorTriggerKind::kSavePoint) {
     json["save_point"] = trigger.save_point_id;
-  } else {
-    json["trap"] = {{"kind", trigger.trap_kind},
-                    {"ai_mark", NameOf(nav::kTrapAiMarkNames, trigger.ai_mark)},
-                    {"disabled", trigger.disabled}};
+    return json;
   }
+  auto action =
+      references.IdOf(kRoomActionDomain, std::int64_t{trigger.trap_kind} +
+                                             std::int64_t{kRoomTrapActionBase});
+  if (!action) return std::unexpected(action.error());
+  json["trap"] = {{"action", *std::move(action)},
+                  {"ai_mark", NameOf(nav::kTrapAiMarkNames, trigger.ai_mark)},
+                  {"disabled", trigger.disabled}};
   return json;
 }
 
@@ -216,6 +221,16 @@ std::expected<JsonDocument, std::string> RoomNavigationJson(
     const RoomNavigation& navigation, const RoomReferences& references) {
   const std::uint32_t columns =
       navigation.collision ? navigation.collision->columns : 0;
+  JsonDocument floors = JsonDocument::array();
+  for (std::size_t index = 0; index < navigation.floor_triggers.size();
+       ++index) {
+    auto floor = FloorJson(navigation.floor_triggers[index], references);
+    if (!floor) {
+      return std::unexpected(std::format("navigation.floor_triggers {}: {}",
+                                         index, floor.error()));
+    }
+    floors.push_back(*std::move(floor));
+  }
   JsonDocument locks = JsonDocument::array();
   for (std::size_t index = 0; index < navigation.lock_triggers.size();
        ++index) {
@@ -233,13 +248,10 @@ std::expected<JsonDocument, std::string> RoomNavigationJson(
                             ? BoundsJson(*navigation.camera_bounds)
                             : JsonDocument(nullptr)},
       {"ai", AiJson(navigation.ai, columns)},
-      {"floor_triggers", JsonDocument::array()},
+      {"floor_triggers", std::move(floors)},
       {"locks", std::move(locks)},
       {"view_occlusion", JsonDocument::array()},
       {"platforms", JsonDocument::array()}};
-  for (const RoomFloorTrigger& trigger : navigation.floor_triggers) {
-    json["floor_triggers"].push_back(FloorJson(trigger));
-  }
   for (const RoomViewOcclusion& view : navigation.view_occlusion) {
     json["view_occlusion"].push_back(ViewJson(view));
   }

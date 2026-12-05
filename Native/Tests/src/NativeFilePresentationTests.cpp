@@ -135,12 +135,18 @@ struct ContentFixture {
         .sector = static_cast<std::int32_t>(ModelRoot::kFirstLba),
         .bytes = static_cast<std::int32_t>(sectors * ModelRoot::kSectorBytes)};
     const auto arm_bytes = std::as_bytes(std::span(arm));
+    // The action table's source, which a trap's action id depends on.
+    const std::string executable =
+        VS::test_support::SyntheticActionExecutable();
+    const auto executable_bytes = std::as_bytes(std::span(executable));
     root.emplace(std::vector<VS::Extract::SourceFile>{
         {.path = "MAP/MAP014.MPD", .bytes = mpd},
         {.path = "SMALL/SCEN001.ARM",
          .bytes = {arm_bytes.begin(), arm_bytes.end()}},
         {.path = "MAP/ZONE009.ZND",
-         .bytes = Required(content::EncodeZndFile(zone))}});
+         .bytes = Required(content::EncodeZndFile(zone))},
+        {.path = std::string(content::kActionSource),
+         .bytes = {executable_bytes.begin(), executable_bytes.end()}}});
     VS::test_support::WriteTestFile(root->Root(), content::kActionsPath,
                                     VS::test_support::SyntheticActionsText());
     static_cast<void>(

@@ -180,6 +180,15 @@ std::expected<RoomReferences, std::string> RoomReferencesOf(
       return std::unexpected(bound.error());
     }
   }
+  for (std::size_t number = 0; number < catalogs.actions.size(); ++number) {
+    const std::string& id = catalogs.actions[number];
+    if (id.empty()) continue;
+    if (auto bound = Bind(references, kRoomActionDomain,
+                          static_cast<std::int64_t>(number), id);
+        !bound) {
+      return std::unexpected(bound.error());
+    }
+  }
   if (home == nullptr) return references;
   for (std::size_t slot = 0; slot < home->enemies.size(); ++slot) {
     if (auto bound =

@@ -5,15 +5,21 @@
 #include <cstddef>
 #include <cstdint>
 #include <expected>
+#include <filesystem>
 #include <format>
+#include <fstream>
+#include <iterator>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <span>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <utility>
 #include <vector>
 
+#include "Content/ActionCatalog.hpp"
 #include "Content/CdDrive.hpp"
 #include "Content/ConvertedImages.hpp"
 #include "Content/ConvertedZones.hpp"
@@ -31,6 +37,7 @@ namespace {
 
 template <typename T>
 using Result = std::expected<T, std::string>;
+namespace fs = std::filesystem;
 
 constexpr std::string_view kRerunRooms = " (run VS.Extract rooms <dir>)";
 
@@ -73,6 +80,53 @@ std::span<const ItemDefinition> ItemsOf(const DataStore& store) {
   const ItemCatalog* const items = store.Items();
   return items != nullptr ? items->Definitions()
                           : std::span<const ItemDefinition>{};
+}
+
+using SharedActionIds = std::shared_ptr<const ActionIds>;
+
+// The base action table's ids, read again only when its file changes: rooms
+// name trap actions from it as the converter did. Without the table no room
+// may hold a trap.
+class ActionIdCache {
+ public:
+  Result<SharedActionIds> Load(const fs::path& root) {
+    static const SharedActionIds none = std::make_shared<const ActionIds>();
+    const fs::path path = root / Platform::Utf8Path(kActionsPath);
+    std::error_code error;
+    const fs::file_time_type written = fs::last_write_time(path, error);
+    if (error) return none;
+    const std::uintmax_t size = fs::file_size(path, error);
+    if (error) return none;
+    const std::scoped_lock lock(mutex_);
+    if (ids_ && root == root_ && written == written_ && size == size_) {
+      return ids_;
+    }
+    std::ifstream file(path, std::ios::binary);
+    if (!file) {
+      return std::unexpected(
+          std::format("cannot read {}", Platform::PathText(path)));
+    }
+    const std::string text(std::istreambuf_iterator<char>(file), {});
+    auto ids = ReadActionIds(text);
+    if (!ids) return std::unexpected(ids.error());
+    root_ = root;
+    written_ = written;
+    size_ = size;
+    ids_ = std::make_shared<const ActionIds>(*std::move(ids));
+    return ids_;
+  }
+
+ private:
+  std::mutex mutex_;
+  fs::path root_;
+  fs::file_time_type written_;
+  std::uintmax_t size_ = 0;
+  SharedActionIds ids_;
+};
+
+Result<SharedActionIds> ActionIdsOf(const DataStore& store) {
+  static ActionIdCache cache;
+  return cache.Load(store.Root());
 }
 
 Result<std::vector<RoomBackgroundId>> BackgroundsOf(const DataStore& store,
@@ -139,9 +193,13 @@ Result<SharedRoom> LoadConvertedRoom(const DataStore& store,
   if (!zones) return std::unexpected(zones.error());
   auto backgrounds = BackgroundsOf(store, room_id);
   if (!backgrounds) return std::unexpected(backgrounds.error());
-  auto references = RoomReferencesOf(
-      {.zones = **zones, .items = ItemsOf(store), .backgrounds = *backgrounds},
-      room_id);
+  auto actions = ActionIdsOf(store);
+  if (!actions) return std::unexpected(actions.error());
+  auto references = RoomReferencesOf({.zones = **zones,
+                                      .items = ItemsOf(store),
+                                      .backgrounds = *backgrounds,
+                                      .actions = **actions},
+                                     room_id);
   if (!references) {
     return std::unexpected(std::format("{}: {}", room_id, references.error()));
   }
@@ -171,7 +229,10 @@ Result<RoomRecordsReader> RoomRecordsReader::Open(const DataStore& store) {
   if (!zones) return std::unexpected(zones.error());
   auto backgrounds = BackgroundsOf(store, "room records");
   if (!backgrounds) return std::unexpected(backgrounds.error());
-  return RoomRecordsReader(store, *std::move(zones), *std::move(backgrounds));
+  auto actions = ActionIdsOf(store);
+  if (!actions) return std::unexpected(actions.error());
+  return RoomRecordsReader(store, *std::move(zones), *std::move(backgrounds),
+                           *std::move(actions));
 }
 
 Result<ConvertedRoomRecords> RoomRecordsReader::Load(std::string_view room_id) {
@@ -183,7 +244,8 @@ Result<ConvertedRoomRecords> RoomRecordsReader::Load(std::string_view room_id) {
   if (cached == references_.end()) {
     auto references = RoomReferencesOf({.zones = *zones_,
                                         .items = ItemsOf(*store_),
-                                        .backgrounds = backgrounds_},
+                                        .backgrounds = backgrounds_,
+                                        .actions = *actions_},
                                        room_id);
     if (!references) {
       return std::unexpected(

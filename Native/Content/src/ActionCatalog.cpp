@@ -868,4 +868,21 @@ std::expected<ActionCatalog, std::string> LoadActionCatalog(
   if (!hits) return std::unexpected(hits.error());
   return FromRows(*actions, *hits);
 }
+
+std::expected<ActionIds, std::string> ReadActionIds(std::string_view actions) {
+  auto rows = ReadTable(kActionsSpec, actions, kActionsPath);
+  if (!rows) return std::unexpected(rows.error());
+  ActionIds ids;
+  for (const TableRow& row : *rows) {
+    const std::int64_t legacy = row.values[kLegacyIdColumn];
+    std::string& id = ids.at(static_cast<std::size_t>(legacy));
+    if (!id.empty()) {
+      return std::unexpected(
+          CellError(row.source, row.line, "legacy_id",
+                    std::format("{} also names action {}", id, legacy)));
+    }
+    id = row.cells[kIdColumn];
+  }
+  return ids;
+}
 }  // namespace VS::Content

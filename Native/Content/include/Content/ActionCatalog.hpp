@@ -121,4 +121,13 @@ using ActionNameBytes = std::array<std::byte, kActionNameBytes>;
 [[nodiscard]] std::expected<ActionCatalog, std::string> LoadActionCatalog(
     const CatalogDatabase& database);
 
+// Each action's id by its original index; empty where no row has the index.
+using ActionIds = std::array<std::string, kActionCount>;
+// The ids the base catalogs/battle/actions.csv text `actions` holds, read
+// without its hits or catalog layers, for the converted files that name
+// actions (zone limbs, room traps). Refuses a malformed table and two rows
+// with one index.
+[[nodiscard]] std::expected<ActionIds, std::string> ReadActionIds(
+    std::string_view actions);
+
 }  // namespace VS::Content

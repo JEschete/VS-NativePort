@@ -17,6 +17,7 @@
 #include <utility>
 #include <vector>
 
+#include "Content/ActionCatalog.hpp"
 #include "Content/ConversionManifest.hpp"
 #include "Content/DataStore.hpp"
 #include "Content/ImageFiles.hpp"
@@ -67,8 +68,9 @@ struct Catalogs {
   std::vector<Content::ZoneRecord> zones;
   std::vector<Content::ItemDefinition> items;
   std::vector<Content::RoomBackgroundId> backgrounds;
+  Content::ActionIds actions;
   // A zone's rooms, images and enemies by their zone's ZND, items by the item
-  // source and tiled backgrounds by their FAR file.
+  // source, actions by the executable and tiled backgrounds by their FAR file.
   std::map<std::string, std::string, std::less<>> sources;
   // The zone whose room table holds each room.
   std::map<std::string, std::string, std::less<>> zone_of;
@@ -121,6 +123,19 @@ Result<Catalogs> LoadCatalogs(const fs::path& root,
                           items->Definitions().end());
     for (const Content::ItemDefinition& item : catalogs.items) {
       catalogs.sources.emplace(item.id, Content::kItemSource);
+    }
+  }
+  // Without an action table no room may hold a trap.
+  if (fs::exists(root / Platform::Utf8Path(Content::kActionsPath))) {
+    auto text = ReadText(root, Content::kActionsPath);
+    if (!text) return std::unexpected(text.error());
+    auto actions = Content::ReadActionIds(*text);
+    if (!actions) return std::unexpected(actions.error());
+    catalogs.actions = *std::move(actions);
+    for (const std::string& action : catalogs.actions) {
+      if (!action.empty()) {
+        catalogs.sources.emplace(action, Content::kActionSource);
+      }
     }
   }
   auto backgrounds = Content::RoomBackgroundIdsOf(entries, previous);
@@ -319,7 +334,8 @@ Result<ConvertedRoom> ConvertRoom(const SourceFile& source,
   auto references =
       Content::RoomReferencesOf({.zones = catalogs.zones,
                                  .items = catalogs.items,
-                                 .backgrounds = catalogs.backgrounds},
+                                 .backgrounds = catalogs.backgrounds,
+                                 .actions = catalogs.actions},
                                 *id);
   if (!references) return std::unexpected(references.error());
   ConvertedRoom room;

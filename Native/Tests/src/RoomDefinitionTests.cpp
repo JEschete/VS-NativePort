@@ -17,6 +17,7 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_string.hpp>
 
+#include "Content/ActionCatalog.hpp"
 #include "Content/BackgroundLayout.hpp"
 #include "Content/ConversionManifest.hpp"
 #include "Content/DataStore.hpp"
@@ -244,8 +245,19 @@ content::RoomReferences SampleReferences() {
   const auto zones = SampleZones();
   const auto items = SampleItems();
   const auto backgrounds = SampleBackgrounds();
-  return Required(content::RoomReferencesOf(
-      {.zones = zones, .items = items, .backgrounds = backgrounds}, kRoomId));
+  // Action 9 alone is named; the empty ids bind nothing.
+  std::vector<std::string> actions(10);
+  actions[9] = "action.gust";
+  return Required(content::RoomReferencesOf({.zones = zones,
+                                             .items = items,
+                                             .backgrounds = backgrounds,
+                                             .actions = actions},
+                                            kRoomId));
+}
+
+// Catalogs holding `zones` and nothing else.
+content::RoomCatalogs ZonesOnly(std::span<const content::ZoneRecord> zones) {
+  return {.zones = zones, .items = {}, .backgrounds = {}, .actions = {}};
 }
 
 content::RoomGeometryGltfSpec Spec(
@@ -419,9 +431,12 @@ TEST_CASE("The room form refuses malformed documents",
   };
   const std::vector<Edit> edits{
       {"schema", [](auto& json) { json["schema"] = "vs.room-x"; },
-       "room.json is vs.room-x version 1; this build reads vs.room version 1"},
-      {"version", [](auto& json) { json["schema_version"] = 2; },
-       "room.json is vs.room version 2"},
+       "room.json is vs.room-x version 2; this build reads vs.room version 2"},
+      {"version", [](auto& json) { json["schema_version"] = 3; },
+       "room.json is vs.room version 3"},
+      // Schema 1 numbered its trap kinds.
+      {"trap kinds", [](auto& json) { json["schema_version"] = 1; },
+       "room.json is vs.room version 1"},
       {"unknown", [](auto& json) { json["extra"] = 1; }, "extra"},
       {"id", [](auto& json) { json["id"] = "Room 25"; },
        "room.json.id: 'Room 25' is not a content id"},
@@ -480,6 +495,9 @@ TEST_CASE("A room's references come from the catalogs",
                                  RoomZoneRoomKey(10, 0))) == "room.map.map030");
   CHECK(Required(references.IdOf(content::kRoomItemDomain, kIronKey)) ==
         "key.iron-key");
+  CHECK(Required(references.IdOf(content::kRoomActionDomain, 9)) ==
+        "action.gust");
+  CHECK_FALSE(references.IdOf(content::kRoomActionDomain, 8).has_value());
   CHECK(Required(references.IdOf(content::kRoomEnemyDomain, 0)) ==
         "enemy.map.zone009.00");
   // The images and enemies are the home zone's alone.
@@ -494,21 +512,19 @@ TEST_CASE("A room's references refuse zones that do not name it once",
           "[content-tables][mpd][room]") {
   using content::RoomZoneRoomKey;
   const auto zones = SampleZones();
-  const auto elsewhere = Required(content::RoomReferencesOf(
-      {.zones = zones, .items = {}, .backgrounds = {}}, "room.map.map999"));
+  const auto elsewhere =
+      Required(content::RoomReferencesOf(ZonesOnly(zones), "room.map.map999"));
   CHECK_FALSE(elsewhere.IdOf(content::kRoomEnemyDomain, 0).has_value());
   CHECK(Required(elsewhere.IdOf(content::kRoomZoneRoomDomain,
                                 RoomZoneRoomKey(kZone, kSlot))) == kRoomId);
 
   auto unnumbered = SampleZones();
   unnumbered[1].id = "zone.debug";
-  CHECK(ErrorOf(content::RoomReferencesOf(
-            {.zones = unnumbered, .items = {}, .backgrounds = {}}, kRoomId)) ==
+  CHECK(ErrorOf(content::RoomReferencesOf(ZonesOnly(unnumbered), kRoomId)) ==
         "zone zone.debug has no zone number");
   auto twice = SampleZones();
   twice[1].rooms = {std::string(kRoomId)};
-  CHECK_THAT(ErrorOf(content::RoomReferencesOf(
-                 {.zones = twice, .items = {}, .backgrounds = {}}, kRoomId)),
+  CHECK_THAT(ErrorOf(content::RoomReferencesOf(ZonesOnly(twice), kRoomId)),
              ContainsSubstring(std::string(kRoomId)));
 }
 
@@ -557,6 +573,7 @@ struct ExtractedCatalogs {
   std::vector<content::ZoneRecord> zones;
   std::vector<content::ItemDefinition> items;
   Backgrounds backgrounds;
+  content::ActionIds actions;
 };
 
 std::string TextOf(const fs::path& path) {
@@ -582,6 +599,8 @@ const ExtractedCatalogs& Catalogs() {
     REQUIRE(manifest.has_value());
     read.backgrounds =
         Required(content::RoomBackgroundIdsOf(entries, *manifest));
+    read.actions = Required(
+        content::ReadActionIds(TextOf(read.root / content::kActionsPath)));
     return read;
   }();
   return catalogs;
@@ -688,7 +707,8 @@ void CheckRoom(const ExtractedRoom& extracted, CorpusCounts& counts,
   const auto references =
       Required(content::RoomReferencesOf({.zones = catalogs.zones,
                                           .items = catalogs.items,
-                                          .backgrounds = catalogs.backgrounds},
+                                          .backgrounds = catalogs.backgrounds,
+                                          .actions = catalogs.actions},
                                          id));
   const auto textures = TexturesOf(catalogs, id, zone_textures);
   const auto json =

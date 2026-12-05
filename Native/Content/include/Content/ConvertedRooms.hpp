@@ -10,6 +10,7 @@
 #include <utility>
 #include <vector>
 
+#include "Content/ActionCatalog.hpp"
 #include "Content/CdDrive.hpp"
 #include "Content/ConvertedZones.hpp"
 #include "Content/DataStore.hpp"
@@ -21,10 +22,11 @@
 
 // Converted rooms the room loader reads in place of MAP\MAP*.MPD
 // (ASSET_PIPELINE.md §6.3, #198): room.json and its geometry, the references
-// it names resolved against the zone tables, the item catalog and the tiled
-// backgrounds, and the texture pages of the zone holding the room. Loading
-// never converts; the store's startup check refuses a stale or missing room
-// output, and a room that does not read back is an error naming its file.
+// it names resolved against the zone tables, the item catalog, the base action
+// table and the tiled backgrounds, and the texture pages of the zone holding
+// the room. Loading never converts; the store's startup check refuses a stale
+// or missing room output, and a room that does not read back is an error
+// naming its file.
 namespace VS::Content {
 
 struct ConvertedRoom {
@@ -71,14 +73,17 @@ class RoomRecordsReader {
 
  private:
   RoomRecordsReader(const DataStore& store, SharedZoneRecords zones,
-                    std::vector<RoomBackgroundId> backgrounds)
+                    std::vector<RoomBackgroundId> backgrounds,
+                    std::shared_ptr<const ActionIds> actions)
       : store_(&store),
         zones_(std::move(zones)),
-        backgrounds_(std::move(backgrounds)) {}
+        backgrounds_(std::move(backgrounds)),
+        actions_(std::move(actions)) {}
 
   const DataStore* store_;
   SharedZoneRecords zones_;
   std::vector<RoomBackgroundId> backgrounds_;
+  std::shared_ptr<const ActionIds> actions_;
   // RoomReferencesOf by the id of the zone holding the room ("" for none).
   std::map<std::string, RoomReferences, std::less<>> references_;
 };

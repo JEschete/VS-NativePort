@@ -353,26 +353,40 @@ Result<std::optional<RoomAiNavigation>> AiOf(const JsonDocument& json,
 
 Result<RoomFloorTrigger> TrapOf(const JsonDocument& json,
                                 const std::string& where,
+                                const RoomReferences& references,
                                 RoomFloorTrigger trigger) {
+  constexpr std::int64_t kFirstAction = kRoomTrapActionBase;
+  constexpr std::int64_t kLastAction = kFirstAction + kRoomTrapKinds - 1;
   const JsonMembers members(json, where);
-  if (auto only = members.Only({"kind", "ai_mark", "disabled"}); !only) {
+  if (auto only = members.Only({"action", "ai_mark", "disabled"}); !only) {
     return std::unexpected(only.error());
   }
-  auto kind = members.Unsigned("kind", kU32Max);
-  if (!kind) return std::unexpected(kind.error());
+  auto id = members.String("action");
+  if (!id) return std::unexpected(id.error());
+  auto action = references.LegacyOf(kRoomActionDomain, *id);
+  if (!action) {
+    return std::unexpected(
+        std::format("{}: {}", members.Where("action"), action.error()));
+  }
+  if (*action < kFirstAction || *action > kLastAction) {
+    return std::unexpected(std::format(
+        "{}: {} is action {}, not one of the trap actions {} to {}",
+        members.Where("action"), *id, *action, kFirstAction, kLastAction));
+  }
   auto mark =
       NamedMember<RoomTrapAiMark>(members, "ai_mark", nav::kTrapAiMarkNames);
   if (!mark) return std::unexpected(mark.error());
   auto disabled = members.Boolean("disabled");
   if (!disabled) return std::unexpected(disabled.error());
-  trigger.trap_kind = static_cast<std::uint32_t>(*kind);
+  trigger.trap_kind = static_cast<std::uint32_t>(*action - kFirstAction);
   trigger.ai_mark = *mark;
   trigger.disabled = *disabled;
   return trigger;
 }
 
 Result<RoomFloorTrigger> FloorOf(const JsonDocument& json,
-                                 const std::string& where) {
+                                 const std::string& where,
+                                 const RoomReferences& references) {
   const JsonMembers members(json, where);
   if (auto only = members.Only({"tile", "layer", "trap", "save_point"});
       !only) {
@@ -389,7 +403,9 @@ Result<RoomFloorTrigger> FloorOf(const JsonDocument& json,
     return std::unexpected(
         std::format("{} must hold one of trap and save_point", where));
   }
-  if (trap != nullptr) return TrapOf(*trap, members.Where("trap"), trigger);
+  if (trap != nullptr) {
+    return TrapOf(*trap, members.Where("trap"), references, trigger);
+  }
   auto id = members.Unsigned("save_point", kU32Max);
   if (!id) return std::unexpected(id.error());
   trigger.kind = RoomFloorTriggerKind::kSavePoint;
@@ -607,7 +623,11 @@ Status SectionsOf(const JsonMembers& members, const RoomReferences& references,
   if (!ai_json) return std::unexpected(ai_json.error());
   auto ai = AiOf(**ai_json, members.Where("ai"), columns);
   if (!ai) return std::unexpected(ai.error());
-  auto floor = ListOf<RoomFloorTrigger>(members, "floor_triggers", FloorOf);
+  auto floor = ListOf<RoomFloorTrigger>(
+      members, "floor_triggers",
+      [&](const JsonDocument& json, const std::string& where) {
+        return FloorOf(json, where, references);
+      });
   if (!floor) return std::unexpected(floor.error());
   auto locks = ListOf<RoomLockTrigger>(
       members, "locks",

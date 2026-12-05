@@ -11,12 +11,13 @@ All 512 `MAP\MAP*.MPD` files share one format (`Content/MpdFile.hpp`). A file st
 `Content/RoomDefinition.hpp` composes them.
 
 `VS.Extract rooms <datadir> [--force]` (and `extract`, after `tables`) converts every room with converter `mpd-room`
-version 1 (`Extract/RoomConversion.hpp`) into `rooms\<MAP>\` (id `room.map.map009`):
+version 2 (`Extract/RoomConversion.hpp`) into `rooms\<MAP>\` (id `room.map.map009`):
 - `room.json` (`vs.room`, [schema](../../Native/Content/schemas/rooms/room.schema.json)): `geometry` names the model;
   `navigation` holds collision, tiles, camera bounds, AI, floor and lock triggers, view occlusion and platforms;
   `effects` holds lighting, texture effects and effect scripts; `gameplay` holds doors, environment, minimap, tiled
   background, containers, sound, triggers, scripts, placements and loot. Doors name their target rooms, placements
-  their enemy templates and loot its items by id. Scripts stay byte code until #202.
+  their enemy templates, loot its items and traps their actions (6 to 21 of `catalogs\battle\actions.csv`) by id;
+  without that table no room may hold a trap. Scripts stay byte code until #202.
 - `geometry.gltf` + `geometry.bin` (`vs.room-geometry-gltf`): unlit, nearest-sampled materials with vertex colours;
   each primitive draws one texture page and palette with one blend mode (`extras.vs`). A room with no geometry
   (91 script-only rooms) has none.
@@ -27,14 +28,14 @@ version 1 (`Extract/RoomConversion.hpp`) into `rooms\<MAP>\` (id `room.map.map00
 The textures are the room's zone's (§6.9). Each page and palette a primitive uses becomes an indexed preview PNG in
 `textures\zone\<ZONE>\bound\<nn>-<clut>.png`, which the glTF references. Colour 0x0000 is transparent. A room no
 zone holds (`unreferenced` in the manifest) has no textures. A room's manifest output depends on its zone file and
-on every zone, background and item-name file its ids come from.
+on every zone, background, item-name and action file (`SLUS_010.40`) its ids come from.
 
 The converter writes nothing unless every room rebuilds its source byte for byte and reads back to the same
 definition. It refuses a room without zone tables ("convert the zones first"). A run where every room and dependency
 is unchanged writes nothing, so edits survive; any changed source or dependency reconverts every room and replaces
 edits, as `--force` does.
 
-The game requires `mpd-room` version 1 and loads each room it reads from `room.json` (`Content/ConvertedRooms.hpp`),
+The game requires `mpd-room` version 2 and loads each room it reads from `room.json` (`Content/ConvertedRooms.hpp`),
 never the disc file or `import\room.json`; the section loader installs the loaded definition as the current room's
 instance (`Field/LoadedRoom.hpp`). The room events load the instance's triggers and scripts, one script image per
 door entry with no offset table, and spawning reads the instance's typed placements. The save summary's artwork
