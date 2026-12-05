@@ -17,8 +17,6 @@
 #include "Event/ScriptStep.hpp"
 #include "Event/ScriptVmLiveState.hpp"
 #include "Field/DoorRecord.hpp"
-#include "Field/DoorRecordLive.hpp"
-#include "Field/Mpd.hpp"
 #include "Field/TransitionsLive.hpp"
 #include "Menu/Framework/Framework.hpp"
 #include "Menu/Framework/FrameworkLive.hpp"
@@ -29,12 +27,6 @@ namespace {
 [[noreturn]] void Refuse(const char* operation, const char* reason) {
   VS::Core::LogError("event.scene", "{} refused: {}", operation, reason);
   std::abort();
-}
-
-VS::Field::MpdDoorRecord PackedDoor(const Field::DoorRecord& door) {
-  VS::Field::MpdDoorRecord record{};
-  Field::StoreDoorRecord(door, record);
-  return record;
 }
 
 class LiveSceneTransitionServices final : public SceneTransitionHost {
@@ -92,14 +84,12 @@ class LiveSceneTransitionServices final : public SceneTransitionHost {
   void BeginScriptedRoomTransition(const Field::DoorRecord& door,
                                    std::uint8_t effect,
                                    std::uint8_t speed) override {
-    const VS::Field::MpdDoorRecord record = PackedDoor(door);
-    Field::LiveBeginScriptedRoomTransition(&record, effect, speed);
+    Field::LiveBeginScriptedRoomTransition(door, effect, speed);
   }
   void BeginScriptedZoneTransition(const Field::DoorRecord& door,
                                    std::uint8_t effect,
                                    std::uint8_t speed) override {
-    const VS::Field::MpdDoorRecord record = PackedDoor(door);
-    Field::LiveBeginScriptedZoneTransition(&record, effect, speed);
+    Field::LiveBeginScriptedZoneTransition(door, effect, speed);
   }
 };
 }  // namespace

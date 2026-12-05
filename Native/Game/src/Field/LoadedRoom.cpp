@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <memory>
 #include <optional>
+#include <span>
 #include <utility>
 #include <vector>
 
@@ -12,6 +13,7 @@
 #include "Content/RoomGameplay.hpp"
 #include "Content/RoomNavigation.hpp"
 #include "Core/Log.hpp"
+#include "Field/DoorRecord.hpp"
 #include "Items/ChestLoot.hpp"
 #include "Items/ItemRecords.hpp"
 #include "Items/Loot.hpp"
@@ -129,12 +131,43 @@ std::int16_t DoorKind(const Content::RoomLockTrigger& lock) noexcept {
                    static_cast<std::int16_t>(lock.companion) + kCompanionBase);
 }
 
+DoorRecord RoomDoorRecord(const Content::RoomDoor& door) noexcept {
+  return {
+      .destination_zone_id = static_cast<std::uint8_t>(door.target.zone),
+      .destination_room_id = static_cast<std::uint8_t>(door.target.slot),
+      .tile_x = static_cast<std::uint8_t>(door.tile_x & kDoorTileMask),
+      .tile_z = static_cast<std::uint8_t>(door.tile_z & kDoorTileMask),
+      .floor_layer =
+          static_cast<std::uint8_t>(door.floor_layer & kDoorFloorLayerMask),
+      .entry_surface =
+          static_cast<std::uint8_t>(door.entry_surface & kDoorEntrySurfaceMask),
+      .required_flag_value =
+          static_cast<std::uint8_t>(door.required_flag_value),
+      .required_flag_id = static_cast<std::uint16_t>(door.required_flag &
+                                                     kDoorRequiredFlagIdMask),
+      .entry_tile_x =
+          static_cast<std::uint8_t>(door.entry_tile_x & kDoorTileMask),
+      .entry_tile_z =
+          static_cast<std::uint8_t>(door.entry_tile_z & kDoorTileMask),
+      .entry_facing =
+          static_cast<std::uint8_t>(door.entry_facing & kDoorEntryFacingMask),
+      .has_entry_step = door.entry_step,
+      .walks_in = door.walks_in,
+      .door_id = static_cast<std::uint8_t>(door.minimap_door),
+  };
+}
+
 const Content::ConvertedRoom* CurrentRoomDefinition() noexcept {
   return currentRoom ? currentRoom->definition.get() : nullptr;
 }
 
 RoomInstance* CurrentRoomInstance() noexcept {
   return currentRoom ? &*currentRoom : nullptr;
+}
+
+std::span<const Content::RoomDoor> CurrentRoomDoors() noexcept {
+  if (!currentRoom) return {};
+  return currentRoom->room.gameplay.doors;
 }
 
 void SetCurrentRoomDefinition(Content::SharedRoom room) {

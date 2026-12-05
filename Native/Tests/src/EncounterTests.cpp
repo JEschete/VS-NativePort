@@ -1,10 +1,11 @@
 #include <algorithm>
 #include <array>
+#include <cstddef>
+#include <cstdint>
 #include <cstring>
 #include <span>
 #include <string>
 #include <string_view>
-#include <type_traits>
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
@@ -15,15 +16,20 @@
 #include "CombatLab/Editor.hpp"
 #include "CombatLab/Trace.hpp"
 #include "Content/DataStore.hpp"
+#include "Content/RoomDefinition.hpp"
+#include "Content/RoomGameplay.hpp"
 #include "Core/Random.hpp"
 #include "Core/RandomLive.hpp"
 #include "Field/CollisionSampling.hpp"
 #include "Field/DoorMatchesLive.hpp"
+#include "Field/DoorRecord.hpp"
 #include "Field/EncounterSpawnProfile.hpp"
 #include "Field/Gimmicks.hpp"
+#include "Field/LoadedRoom.hpp"
 #include "Field/Room.hpp"
 #include "Input/ControllerLiveState.hpp"
 #include "State/StateFlags.hpp"
+#include "TestSupport/RoomInstances.hpp"
 
 namespace {
 using VS::Game::EncounterSetup;
@@ -76,32 +82,41 @@ void EditorPress(VS::combat_lab::Editor& editor, std::uint32_t button,
   for (int index = 0; index < times; ++index) editor.Update(pad, false);
 }
 
-struct DoorQueryFixture {
-  VS::Field::RoomDataRecord saved_room = VS::Field::roomData;
-  std::uint8_t saved_random = VS::State::stateFlags.opaque_ac[7];
-  std::array<VS::Field::MpdDoorRecord, 40> doors{};
-
-  DoorQueryFixture() {
-    VS::Field::roomData = {};
-    VS::Field::roomData.doors = doors.data();
-    VS::Field::roomData.header.doors_length = sizeof(doors);
+// Forty doors on tile 0, 0 of layer 0, told apart by their target slots.
+VS::Content::RoomDefinition DoorQueryRoom() {
+  constexpr std::size_t kDoors = 40;
+  VS::Content::RoomDefinition room;
+  room.gameplay.doors.resize(kDoors);
+  for (std::size_t index = 0; index < kDoors; ++index) {
+    room.gameplay.doors[index].target.slot = static_cast<std::uint32_t>(index);
   }
+  return room;
+}
+
+struct DoorQueryFixture {
+  std::uint8_t saved_random = VS::State::stateFlags.opaque_ac[7];
+  VS::test_support::ScopedRoomInstance room{DoorQueryRoom()};
 
   ~DoorQueryFixture() {
-    VS::Field::roomData.doors = nullptr;
-    VS::Field::TransitionLiveDoorsAtTile(0, 0, 0);
-    VS::Field::roomData = saved_room;
+    VS::Field::matchingDoorRecords.doors.clear();
     VS::State::stateFlags.opaque_ac[7] = saved_random;
     VS::Core::SeedBiosRand(1);
   }
 
-  void Check(int x, int z, int layer, std::span<const int> expected) {
-    auto* result = VS::Field::TransitionLiveDoorsAtTile(x, z, layer);
-    REQUIRE(result == &VS::Field::matchingDoorRecords);
-    REQUIRE(result->count == static_cast<int>(expected.size()));
+  [[nodiscard]] std::vector<VS::Content::RoomDoor>& Doors() const {
+    return room.Room().gameplay.doors;
+  }
+
+  void Check(int x, int z, int layer, std::span<const int> expected) const {
+    const std::span<const VS::Field::DoorRecord> result =
+        VS::Field::TransitionLiveDoorsAtTile(x, z, layer);
+    REQUIRE(result.data() == VS::Field::matchingDoorRecords.doors.data());
+    REQUIRE(result.size() == expected.size());
     for (std::size_t index = 0; index < expected.size(); ++index) {
       CAPTURE(index);
-      CHECK(result->records[index] == &doors[expected[index]]);
+      CHECK(result[index] ==
+            VS::Field::RoomDoorRecord(
+                Doors()[static_cast<std::size_t>(expected[index])]));
     }
   }
 };
@@ -147,24 +162,17 @@ TEST_CASE("Inactive encounter hooks preserve original room placements",
   CHECK(size == 0);
 }
 
-TEST_CASE("Door query results have actual native pointer-list storage",
-          "[field][doors][storage]") {
-  CHECK(std::is_pointer_v<decltype(VS::Field::DoorMatchList::records)>);
-  CHECK(sizeof(VS::Field::DoorMatchList) >=
-        sizeof(int) + sizeof(VS::Field::MpdDoorRecord*));
-}
-
 TEST_CASE("Door queries preserve ordered tile and platform matches on repeat",
           "[field][doors][storage]") {
   DoorQueryFixture fixture;
-  fixture.doors[0].tile_location.tile_x =
-      fixture.doors[1].tile_location.tile_x = 4;
-  fixture.doors[0].tile_location.tile_z =
-      fixture.doors[1].tile_location.tile_z = 7;
-  fixture.doors[2].tile_location.tile_x = 8;
-  fixture.doors[2].tile_location.tile_z = 9;
-  fixture.doors[3].tile_location = fixture.doors[0].tile_location;
-  fixture.doors[3].tile_location.floor_layer = 1;
+  auto& doors = fixture.Doors();
+  doors[0].tile_x = doors[1].tile_x = 4;
+  doors[0].tile_z = doors[1].tile_z = 7;
+  doors[2].tile_x = 8;
+  doors[2].tile_z = 9;
+  doors[3].tile_x = doors[0].tile_x;
+  doors[3].tile_z = doors[0].tile_z;
+  doors[3].floor_layer = 1;
   for (int repeat = 0; repeat < 2; ++repeat) {
     fixture.Check(4, 7, 0, std::array{0, 1});
     fixture.Check(8, 9, 0, std::array{2});
@@ -172,11 +180,10 @@ TEST_CASE("Door queries preserve ordered tile and platform matches on repeat",
     fixture.Check(31, 31, 0, std::span<const int>{});
   }
   std::array<int, 40> expected{};
-  for (std::size_t index = 0; index < fixture.doors.size(); ++index) {
-    auto& tile = fixture.doors[index].tile_location;
-    tile.tile_x = static_cast<std::uint16_t>(index % 32);
-    tile.tile_z = static_cast<std::uint16_t>(index / 32);
-    tile.floor_layer = 2;
+  for (std::size_t index = 0; index < doors.size(); ++index) {
+    doors[index].tile_x = static_cast<std::uint32_t>(index % 32);
+    doors[index].tile_z = static_cast<std::uint32_t>(index / 32);
+    doors[index].floor_layer = 2;
     expected[index] = static_cast<int>(index);
   }
   fixture.Check(-1, -1, 2, expected);
@@ -184,25 +191,27 @@ TEST_CASE("Door queries preserve ordered tile and platform matches on repeat",
   fixture.Check(0, 0, 2, expected);
 }
 
-TEST_CASE("Door queries retain raw RNG semantics and reject malformed data",
+TEST_CASE("Door queries draw the raw random byte only in a room with doors",
           "[field][doors][storage]") {
   DoorQueryFixture fixture;
   VS::Core::SeedBiosRand(1234);
   VS::Core::Rand15 expected(1234);
-  SECTION("present room consumes one raw draw even without a match") {
+  SECTION("a room with doors draws once even without a match") {
     fixture.Check(31, 31, 0, std::span<const int>{});
     CHECK(static_cast<unsigned char>(VS::State::stateFlags.opaque_ac[7]) ==
           static_cast<unsigned char>(expected.Next()));
   }
-  SECTION("absent room consumes no raw draw") {
-    VS::Field::roomData.doors = nullptr;
-    CHECK(VS::Field::TransitionLiveDoorsAtTile(0, 0, 0) == nullptr);
-    CHECK(VS::Field::matchingDoorRecords.count == 0);
+  SECTION("a room without doors draws nothing and clears old matches") {
+    fixture.Doors().clear();
+    VS::Field::matchingDoorRecords.doors.emplace_back();
+    CHECK(VS::Field::TransitionLiveDoorsAtTile(0, 0, 0).empty());
+    CHECK(VS::Field::matchingDoorRecords.doors.empty());
   }
-  SECTION("partial record bytes are rejected before traversal") {
-    --VS::Field::roomData.header.doors_length;
-    CHECK(VS::Field::TransitionLiveDoorsAtTile(0, 0, 0) == nullptr);
-    CHECK(VS::Field::matchingDoorRecords.count == 0);
+  SECTION("no room draws nothing and clears old matches") {
+    VS::Field::ClearCurrentRoom();
+    VS::Field::matchingDoorRecords.doors.emplace_back();
+    CHECK(VS::Field::TransitionLiveDoorsAtTile(0, 0, 0).empty());
+    CHECK(VS::Field::matchingDoorRecords.doors.empty());
   }
   CHECK(VS::Core::NextBiosRand() == expected.Next());
 }

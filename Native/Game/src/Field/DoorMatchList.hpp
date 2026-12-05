@@ -1,16 +1,16 @@
 #pragma once
 
-namespace VS::Field {
-struct MpdDoorRecord;
-}  // namespace VS::Field
+#include <vector>
+
+#include "Field/DoorRecord.hpp"
 
 namespace VS::Field {
 
-// D_800F1D08_t, BATTLE/BATTLE.PRG/146C.c: native query view, not disc data.
-// Records are borrowed from the current room until the next query/room unload.
+// D_800F1D08_t, BATTLE/BATTLE.PRG/146C.c: the doors a tile or platform query
+// matched, in the room's order, as values the query copies from the current
+// room's door records (#198); kept until the next query.
 struct DoorMatchList {
-  int count;
-  VS::Field::MpdDoorRecord** records;
+  std::vector<DoorRecord> doors;
 };
 
 // Filled by VS::Field::TransitionLiveDoorsAtTile (Field/DoorMatchesLive.hpp).

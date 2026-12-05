@@ -11,12 +11,14 @@
 #include <span>
 #include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
 
 #include "Content/ModuleData.hpp"
+#include "Content/RoomDefinition.hpp"
 #include "Field/ChestInteractionsLive.hpp"
 #include "Field/Doors.hpp"
 #include "Field/Gimmicks.hpp"
@@ -30,6 +32,7 @@
 #include "Render/RoomDrawLive.hpp"
 #include "Render/UiPrimitives.hpp"
 #include "State/StateFlags.hpp"
+#include "TestSupport/RoomInstances.hpp"
 
 using VS::Core::Gte::SetGeomOffset;
 using VS::Core::Gte::SetGeomScreen;
@@ -454,25 +457,26 @@ TEST_CASE("Native entrance lookup accepts bounded scene index 128",
   CHECK(VS::Field::SceneDoorIdEntry(129) == -1);
 }
 
-TEST_CASE("Typed entrance live lookup keeps order upper layers and byte bounds",
+TEST_CASE("Typed entrance live lookup keeps order and upper layers",
           "[entrance-door-live][field]") {
   SceneDoorFixture fixture;
   fixture.words[25] = 0xFE00;
-  std::array<VS::Field::MpdDoorRecord, 2> doors{};
-  doors[0].tile_location.tile_x = 2;
-  doors[0].tile_location.tile_z = 3;
-  doors[1].tile_location.tile_x = 7;
-  doors[1].tile_location.tile_z = 7;
-  doors[1].tile_location.floor_layer = 2;
-  VS::Field::roomData.doors = doors.data();
-  VS::Field::roomData.header.doors_length = sizeof doors;
-  VS::Field::FindEntranceDoorNearTileEntry(3, 3, 0);
-  CHECK(VS::Field::enteredDoorId == 254);
-  CHECK(VS::Field::entranceDoorRecord.tile_location.tile_x == 2);
-  VS::Field::FindEntranceDoorNearTileEntry(50, 50, 2);
-  CHECK(VS::Field::enteredDoorId == 254);
-  CHECK(VS::Field::entranceDoorRecord.tile_location.tile_x == 7);
-  VS::Field::roomData.header.doors_length = sizeof doors - 1;
+  {
+    VS::Content::RoomDefinition room;
+    room.gameplay.doors.resize(2);
+    room.gameplay.doors[0].tile_x = 2;
+    room.gameplay.doors[0].tile_z = 3;
+    room.gameplay.doors[1].tile_x = 7;
+    room.gameplay.doors[1].tile_z = 7;
+    room.gameplay.doors[1].floor_layer = 2;
+    const VS::test_support::ScopedRoomInstance instance(std::move(room));
+    VS::Field::FindEntranceDoorNearTileEntry(3, 3, 0);
+    CHECK(VS::Field::enteredDoorId == 254);
+    CHECK(VS::Field::entranceDoorRecord.tile_location.tile_x == 2);
+    VS::Field::FindEntranceDoorNearTileEntry(50, 50, 2);
+    CHECK(VS::Field::enteredDoorId == 254);
+    CHECK(VS::Field::entranceDoorRecord.tile_location.tile_x == 7);
+  }
   VS::Field::FindEntranceDoorNearTileEntry(3, 3, 0);
   CHECK(VS::Field::enteredDoorId == -1);
   CHECK(VS::Field::entranceDoorRecord.door_id == 0);

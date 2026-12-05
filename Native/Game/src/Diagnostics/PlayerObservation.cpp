@@ -33,13 +33,16 @@
 #include "Battle/StatusCatalogLive.hpp"
 #include "Battle/TargetingLive.hpp"
 #include "Battle/TargetingState.hpp"
+#include "Content/RoomGameplay.hpp"
 #include "Core/Text/TextCode.hpp"
 #include "Diagnostics/GameplayTrace.hpp"
 #include "Event/ScriptVmLiveState.hpp"
 #include "Field/ChestInteractionsLive.hpp"
 #include "Field/CollisionMapLive.hpp"
+#include "Field/DoorRecord.hpp"
 #include "Field/Gimmicks.hpp"
 #include "Field/Interactions.hpp"
+#include "Field/LoadedRoom.hpp"
 #include "Field/Mpd.hpp"
 #include "Field/Room.hpp"
 #include "Input/ControllerLiveState.hpp"
@@ -466,30 +469,21 @@ EncounterReactionTimingState InspectReactionTiming(
 }
 
 void InspectRoomDoors(PlayerObservationState& state) {
-  if (VS::Field::roomData.doors == nullptr) return;
-  if (VS::Field::roomData.header.doors_length %
-          sizeof(VS::Field::MpdDoorRecord) !=
-      0) {
-    throw std::runtime_error(
-        "observed room door storage has an incomplete record");
-  }
-  const auto count = VS::Field::roomData.header.doors_length /
-                     sizeof(VS::Field::MpdDoorRecord);
-  for (unsigned index = 0; index < count; ++index) {
-    const auto& door = VS::Field::roomData.doors[index];
-    state.doors.push_back({static_cast<int>(index),
-                           door.destination_zone_id,
-                           door.destination_room_id,
-                           static_cast<int>(door.tile_location.tile_x),
-                           static_cast<int>(door.tile_location.tile_z),
-                           static_cast<int>(door.tile_location.floor_layer),
-                           {static_cast<int>(door.entry_tile_x),
-                            static_cast<int>(door.entry_tile_z),
-                            static_cast<int>(door.entry_facing), 0},
-                           static_cast<int>(door.required_flag_id),
-                           static_cast<int>(door.required_flag_value),
-                           door.door_id,
-                           door.has_entry_step != 0});
+  int index = 0;
+  for (const VS::Content::RoomDoor& room_door : VS::Field::CurrentRoomDoors()) {
+    const VS::Field::DoorRecord door = VS::Field::RoomDoorRecord(room_door);
+    state.doors.push_back(
+        {index++,
+         door.destination_zone_id,
+         door.destination_room_id,
+         door.tile_x,
+         door.tile_z,
+         door.floor_layer,
+         {door.entry_tile_x, door.entry_tile_z, door.entry_facing, 0},
+         door.required_flag_id,
+         door.required_flag_value,
+         door.door_id,
+         door.has_entry_step});
     state.door_flag_values.push_back(
         static_cast<unsigned char>(VS::State::LiveScriptFlag(
             static_cast<std::int16_t>(door.required_flag_id))));

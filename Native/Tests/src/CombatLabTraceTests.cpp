@@ -916,9 +916,6 @@ struct GameplayInspectionFixture {
   VS::Field::SphericalCamera saved_camera = VS::Field::sphericalCamera;
   decltype(VS::Battle::actionState) saved_action = VS::Battle::actionState;
   decltype(VS::Items::lootListHead) saved_loot = VS::Items::lootListHead;
-  decltype(VS::Field::roomData.doors) saved_doors = VS::Field::roomData.doors;
-  decltype(VS::Field::roomData.header.doors_length) saved_door_length =
-      VS::Field::roomData.header.doors_length;
   decltype(VS::Field::roomData) saved_room = VS::Field::roomData;
   std::span<VS::Menu::Framework::MenuRow> saved_menu_items =
       VS::Menu::Framework::SessionWorkspace().rows;
@@ -944,8 +941,6 @@ struct GameplayInspectionFixture {
     VS::Field::controlMode = 1;
     VS::Battle::actionState = nullptr;
     VS::Items::lootListHead = nullptr;
-    VS::Field::roomData.doors = nullptr;
-    VS::Field::roomData.header.doors_length = 0;
     VS::Field::roomData.collision_map = nullptr;
     VS::Field::roomData.tile_cells = nullptr;
     VS::Menu::Framework::SessionWorkspace().rows = {};
@@ -973,8 +968,6 @@ struct GameplayInspectionFixture {
     VS::Field::sphericalCamera = saved_camera;
     VS::Battle::actionState = saved_action;
     VS::Items::lootListHead = saved_loot;
-    VS::Field::roomData.doors = saved_doors;
-    VS::Field::roomData.header.doors_length = saved_door_length;
     VS::Field::roomData = saved_room;
     VS::Menu::Framework::SessionWorkspace().rows = saved_menu_items;
     VS::Menu::Framework::SessionItemRows() = saved_text;
@@ -1632,13 +1625,10 @@ TEST_CASE("Incoming effect observations distinguish damage and recovery",
 TEST_CASE("Observed door contracts preserve the current authored flags",
           "[player][diagnostics][inspection]") {
   GameplayInspectionFixture fixture;
-  VS::Field::MpdDoorRecord door{};
-  door.destination_zone_id = 9;
-  door.destination_room_id = 1;
-  door.tile_location.tile_x = 3;
-  door.tile_location.tile_z = 14;
-  VS::Field::roomData.doors = &door;
-  VS::Field::roomData.header.doors_length = sizeof(door);
+  VS::Content::RoomDefinition definition;
+  definition.gameplay.doors.push_back(
+      {.tile_x = 3, .tile_z = 14, .target = {.zone = 9, .slot = 1}});
+  const VS::test_support::ScopedRoomInstance room{std::move(definition)};
   VS::Boot::EncounterPollStop();
   const auto state =
       VS::Game::InspectPlayerObservation(VS::Game::InspectGameplay());

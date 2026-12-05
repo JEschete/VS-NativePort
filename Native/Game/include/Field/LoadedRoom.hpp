@@ -3,12 +3,15 @@
 #include <cstdint>
 #include <memory>
 #include <optional>
+#include <span>
 #include <vector>
 
 #include "Audio/SoundEffectBank.hpp"
 #include "Content/ConvertedRooms.hpp"
 #include "Content/RoomDefinition.hpp"
+#include "Content/RoomGameplay.hpp"
 #include "Content/RoomNavigation.hpp"
+#include "Field/DoorRecord.hpp"
 #include "Field/WeatherArea.hpp"
 #include "Items/ItemRecords.hpp"
 
@@ -65,6 +68,12 @@ struct LockTrigger {
 [[nodiscard]] std::int16_t DoorKind(
     const Content::RoomLockTrigger& lock) noexcept;
 
+// The transition door a room's door record describes, each field kept within
+// its width in the room file's record (Field/DoorRecord.hpp), so the door is
+// the one the room file encodes. The conversion keeps no reserved door bytes;
+// the door's reserved bytes are zero.
+[[nodiscard]] DoorRecord RoomDoorRecord(const Content::RoomDoor& door) noexcept;
+
 struct RoomInstance {
   // The records the instance was built from; null for a test's room.
   Content::SharedRoom definition;
@@ -94,6 +103,9 @@ struct RoomInstance {
 [[nodiscard]] const Content::ConvertedRoom* CurrentRoomDefinition() noexcept;
 // The current room's instance; null when no room is loaded.
 [[nodiscard]] RoomInstance* CurrentRoomInstance() noexcept;
+// The current room's transition doors in order, which the game only reads;
+// empty when no room is loaded. Valid until the room changes.
+[[nodiscard]] std::span<const Content::RoomDoor> CurrentRoomDoors() noexcept;
 // The room loader, as the room's sections store: builds the current room's
 // instance from `room`. A null room frees the instance.
 void SetCurrentRoomDefinition(Content::SharedRoom room);

@@ -84,7 +84,6 @@ constexpr std::int32_t kTrapActionOffset = 6;
 constexpr std::int32_t kTrapTickSpeed = 4;
 constexpr std::size_t kPoseWords = 4;
 constexpr std::size_t kWorldLabelCoordinates = 3;
-constexpr std::size_t kOriginalDoorRecordBytes = VS::Field::kMpdDoorRecordBytes;
 constexpr std::int32_t kRoomObjectSoundGroup = 0x7E;
 constexpr std::int32_t kTrapPrimaryTargetPosition = 3;
 constexpr std::uint16_t kTrapSourcePointType = 5;
@@ -293,13 +292,11 @@ class LiveAshleyFallHost final : public VS::Field::AshleyFallHost {
   }
   void BeginTransition(const VS::Field::DoorRecord& door,
                        VS::Field::AshleyTransitionRoute route) override {
-    VS::Field::MpdDoorRecord record{};
-    VS::Field::StoreDoorRecord(door, record);
     constexpr std::int32_t kFallTransitionSpeed = 8;
     if (route == VS::Field::AshleyTransitionRoute::kRoom) {
-      VS::Field::LiveBeginRoomTransition(&record, 0, kFallTransitionSpeed);
+      VS::Field::LiveBeginRoomTransition(door, 0, kFallTransitionSpeed);
     } else {
-      VS::Field::LiveBeginZoneTransition(&record, 0, kFallTransitionSpeed);
+      VS::Field::LiveBeginZoneTransition(door, 0, kFallTransitionSpeed);
     }
   }
   void ResetRunMomentum(std::int32_t actor) override {
@@ -364,22 +361,9 @@ class LiveAshleyTileHost final : public VS::Field::AshleyTileTriggerHost {
   }
   std::vector<VS::Field::DoorRecord> DoorsAt(
       const VS::Actors::PackedTile& tile) override {
-    const auto* matches =
+    const std::span<const VS::Field::DoorRecord> matches =
         VS::Field::TransitionLiveDoorsAtTile(tile.x, tile.z, tile.layer);
-    std::vector<VS::Field::DoorRecord> doors;
-    if (matches == nullptr || matches->records == nullptr ||
-        matches->count <= 0) {
-      return doors;
-    }
-    const auto count = static_cast<std::size_t>(matches->count);
-    if (count > VS::Field::roomData.header.doors_length /
-                    sizeof(VS::Field::MpdDoorRecord)) {
-      return doors;
-    }
-    for (const auto* record : std::span(matches->records, count)) {
-      if (record != nullptr) doors.push_back(VS::Field::DoorRecordOf(*record));
-    }
-    return doors;
+    return {matches.begin(), matches.end()};
   }
   std::uint8_t ScriptFlag(std::uint16_t flag) override {
     return VS::State::LiveScriptFlag(flag);
@@ -947,17 +931,8 @@ void SetLiveEntranceDoor(const std::optional<DoorRecord>& door) {
 void FindLiveEntranceDoorNearTile(std::int32_t tile_x, std::int32_t tile_z,
                                   std::int32_t layer) {
   std::vector<DoorRecord> doors;
-  if (VS::Field::roomData.doors != nullptr) {
-    const auto bytes = VS::Field::roomData.header.doors_length;
-    if (bytes % kOriginalDoorRecordBytes != 0) {
-      SetLiveEntranceDoor(std::nullopt);
-      return;
-    }
-    const auto count =
-        static_cast<std::size_t>(bytes / kOriginalDoorRecordBytes);
-    for (const auto& record : std::span(VS::Field::roomData.doors, count)) {
-      doors.push_back(DoorRecordOf(record));
-    }
+  for (const Content::RoomDoor& door : CurrentRoomDoors()) {
+    doors.push_back(RoomDoorRecord(door));
   }
   SetLiveEntranceDoor(FindEntranceDoorNearTile(doors, tile_x, tile_z, layer));
 }

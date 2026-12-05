@@ -139,14 +139,6 @@ void RunScreenTransition(Rule&& rule) {
   StoreLiveRoomTransition(state);
 }
 
-bool RefuseMissingDoor(const VS::Field::MpdDoorRecord* door, const char* what) {
-  if (door != nullptr) {
-    return false;
-  }
-  VS::Core::LogWarn(kChannel, "{} without a door", what);
-  return true;
-}
-
 void SetColor(POLY_F4& packet, const TransitionColor& color) {
   setRGB0(&packet, color.red, color.green, color.blue);
 }
@@ -261,49 +253,31 @@ void LiveBeginScreenFadeIn(int effect, int speed, int wipe_angle) {
   });
 }
 
-int LiveBeginRoomTransition(const VS::Field::MpdDoorRecord* door, int effect,
-                            int speed) {
-  if (RefuseMissingDoor(door, "room transition")) {
-    return 0;
-  }
-  const DoorRecord destination = DoorRecordOf(*door);
+int LiveBeginRoomTransition(const DoorRecord& door, int effect, int speed) {
   RunTransition([&](RoomTransitionState& state, TransitionHost& host) {
-    BeginRoomTransition(state, host, destination, effect, speed);
+    BeginRoomTransition(state, host, door, effect, speed);
   });
   return 1;
 }
 
-void LiveBeginScriptedRoomTransition(const VS::Field::MpdDoorRecord* door,
-                                     int effect, int speed) {
-  if (RefuseMissingDoor(door, "scripted room transition")) {
-    return;
-  }
-  const DoorRecord destination = DoorRecordOf(*door);
+void LiveBeginScriptedRoomTransition(const DoorRecord& door, int effect,
+                                     int speed) {
   RunTransition([&](RoomTransitionState& state, TransitionHost& host) {
-    BeginScriptedRoomTransition(state, host, destination, effect, speed);
+    BeginScriptedRoomTransition(state, host, door, effect, speed);
   });
 }
 
-int LiveBeginZoneTransition(const VS::Field::MpdDoorRecord* door, int effect,
-                            int speed) {
-  if (RefuseMissingDoor(door, "zone transition")) {
-    return 0;
-  }
-  const DoorRecord destination = DoorRecordOf(*door);
+int LiveBeginZoneTransition(const DoorRecord& door, int effect, int speed) {
   RunTransition([&](RoomTransitionState& state, TransitionHost& host) {
-    BeginZoneTransition(state, host, destination, effect, speed);
+    BeginZoneTransition(state, host, door, effect, speed);
   });
   return 1;
 }
 
-void LiveBeginScriptedZoneTransition(const VS::Field::MpdDoorRecord* door,
-                                     int effect, int speed) {
-  if (RefuseMissingDoor(door, "scripted zone transition")) {
-    return;
-  }
-  const DoorRecord destination = DoorRecordOf(*door);
+void LiveBeginScriptedZoneTransition(const DoorRecord& door, int effect,
+                                     int speed) {
   RunTransition([&](RoomTransitionState& state, TransitionHost& host) {
-    BeginScriptedZoneTransition(state, host, destination, effect, speed);
+    BeginScriptedZoneTransition(state, host, door, effect, speed);
   });
 }
 

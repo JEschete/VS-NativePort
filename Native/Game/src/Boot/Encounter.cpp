@@ -4,10 +4,12 @@
 #include <array>
 #include <atomic>
 #include <bit>
+#include <cstddef>
 #include <cstdint>
 #include <cstdlib>
 #include <format>
 #include <ranges>
+#include <span>
 #include <sstream>
 #include <stdexcept>
 #include <string>
@@ -44,6 +46,7 @@
 #include "Boot/SessionLive.hpp"
 #include "Content/DataStore.hpp"
 #include "Content/DiscLayout.hpp"
+#include "Content/RoomGameplay.hpp"
 #include "Core/Diagnostics.hpp"
 #include "Core/Log.hpp"
 #include "Core/RandomLive.hpp"
@@ -59,7 +62,7 @@
 #include "Event/TriggersLive.hpp"
 #include "Field/CameraLiveState.hpp"
 #include "Field/ChestInteractionsLive.hpp"
-#include "Field/DoorRecordLive.hpp"
+#include "Field/DoorRecord.hpp"
 #include "Field/EncounterSpawnProfile.hpp"
 #include "Field/Gimmicks.hpp"
 #include "Field/Interactions.hpp"
@@ -1063,16 +1066,14 @@ EncounterDoorRequest CheckDoorRequest(int index) {
     return {EncounterDoorRequestStatus::kBusy,
             "source event/transition still active"};
   }
-  if (VS::Field::roomData.header.doors_length %
-              sizeof(VS::Field::MpdDoorRecord) !=
-          0 ||
-      VS::Field::roomData.doors == nullptr || index < 0 ||
-      static_cast<unsigned>(index) >= VS::Field::roomData.header.doors_length /
-                                          sizeof(VS::Field::MpdDoorRecord)) {
+  const std::span<const VS::Content::RoomDoor> doors =
+      VS::Field::CurrentRoomDoors();
+  if (index < 0 || static_cast<std::size_t>(index) >= doors.size()) {
     return {EncounterDoorRequestStatus::kInvalid,
-            "door index/storage does not match inventory"};
+            "door index does not match inventory"};
   }
-  auto& door = VS::Field::roomData.doors[index];
+  const VS::Field::DoorRecord door =
+      VS::Field::RoomDoorRecord(doors[static_cast<std::size_t>(index)]);
   const auto value = static_cast<unsigned char>(VS::State::LiveScriptFlag(
       static_cast<std::int16_t>(door.required_flag_id)));
   if (value < door.required_flag_value) {
@@ -1102,7 +1103,8 @@ void ApplyPendingDoorRequest() {
                       checked.reason);
     return;
   }
-  auto& door = VS::Field::roomData.doors[index];
+  const VS::Field::DoorRecord door = VS::Field::RoomDoorRecord(
+      VS::Field::CurrentRoomDoors()[static_cast<std::size_t>(index)]);
   VS::Core::LogInfo("field.door-test",
                     "begin source={}/{} door={} destination={}/{}",
                     pendingDoorZone, pendingDoorRoom, index,
@@ -1110,12 +1112,12 @@ void ApplyPendingDoorRequest() {
   // Same handoff as Field_CheckActorTriggers (146C.c), after its door gate.
   constexpr int kTransitionSpeed = 8;
   if (door.destination_zone_id == VS::Field::zoneContext.zone_id) {
-    VS::Field::LiveBeginRoomTransition(&door, 0, kTransitionSpeed);
+    VS::Field::LiveBeginRoomTransition(door, 0, kTransitionSpeed);
   } else {
-    VS::Field::LiveBeginZoneTransition(&door, 0, kTransitionSpeed);
+    VS::Field::LiveBeginZoneTransition(door, 0, kTransitionSpeed);
   }
   VS::Actors::ResetLiveActorRunMomentum(0);
-  VS::Field::SetLiveEntranceDoor(VS::Field::DoorRecordOf(door));
+  VS::Field::SetLiveEntranceDoor(door);
 }
 }  // namespace
 

@@ -4978,7 +4978,9 @@ VS::Core::Memory::CopyAlignedWords(s1, VS::Field::gimmickInstances[arg0->dataAdd
         self.assertIn(".attraction = particle.attraction}", live)
         self.assertNotIn("Effects_ParticleAttractionView", live)
 
-    def test_door_queries_keep_owned_native_pointer_storage(self):
+    def test_door_queries_keep_typed_door_values(self):
+        # #198 slice 9: the query lists the current room instance's doors as typed values, not
+        # pointers into the room file's door section.
         root = Path(__file__).resolve().parents[2]
         with (root / "tools/port/owned.csv").open(newline="") as file:
             owned = {row["id"]: row for row in csv.DictReader(file)}
@@ -4993,23 +4995,23 @@ VS::Core::Memory::CopyAlignedWords(s1, VS::Field::gimmickInstances[arg0->dataAdd
         source = (root / "Native/Game/src/Field/Doors.cpp").read_text()
         caller = (root / "Native/Game/src/Field/ChestInteractionsLive.cpp").read_text()
         live_header = (root / "Native/Game/include/Field/DoorMatchesLive.hpp").read_text()
+        live = (root / "Native/Game/src/Field/DoorMatchesLive.cpp").read_text()
         self.assertIn('"Field/DoorMatchList.hpp"', live_header)
+        self.assertIn("std::span<const DoorRecord> TransitionLiveDoorsAtTile(", live_header)
         self.assertIn('#include "Field/DoorMatchesLive.hpp"', caller)
         self.assertNotIn("Field_TransitionDoorsAtTile(", caller)
         self.assertEqual(caller.count("VS::Field::TransitionLiveDoorsAtTile("), 1)
-        self.assertIn("std::span(matches->records, count)", caller)
-        self.assertRegex(
-            caller,
-            r"count\s*>\s*VS::Field::roomData\.header\.doors_length\s*/\s*sizeof\(VS::Field::MpdDoorRecord\)",
-        )
+        self.assertIn("CurrentRoomDoors()", live)
+        self.assertNotIn("roomData", live)
+        self.assertNotIn("MpdDoorRecord", live)
         core = (root / "Native/Game/src/Field/DoorMatches.cpp").read_text()
         self.assertNotIn("Legacy/", core)
         self.assertNotIn("VS::Field::roomData", core)
         self.assertNotRegex(source, r"DoorMatchList\s+(VS::Field::)?matchingDoorRecords\s*;")
         self.assertNotIn("Field_TransitionDoorsAtTile(int", source)
         owned_header = (root / "Native/Game/src/Field/DoorMatchList.hpp").read_text()
-        self.assertIn("VS::Field::MpdDoorRecord** records;", owned_header)
-        self.assertNotIn("records[0]", owned_header)
+        self.assertIn("std::vector<DoorRecord> doors;", owned_header)
+        self.assertNotIn("MpdDoorRecord", owned_header)
 
     def test_weapon_naming_draw_links_use_native_handles(self):
         # #276 slice 51: the naming screen is the typed Menu::Rename core; its frame and selection box hand

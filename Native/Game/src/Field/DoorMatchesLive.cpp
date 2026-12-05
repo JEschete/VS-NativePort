@@ -2,62 +2,48 @@
 #include "Field/DoorMatchesLive.hpp"
 
 #include <cstddef>
-#include <limits>
 #include <span>
 #include <vector>
 
-#include "Core/Log.hpp"
+#include "Content/RoomGameplay.hpp"
 #include "Core/RandomLive.hpp"
 #include "Field/DoorMatches.hpp"
-#include "Field/Gimmicks.hpp"
-#include "Field/Mpd.hpp"
-#include "Field/Room.hpp"
-#include "Legacy/Psx.hpp"
+#include "Field/DoorRecord.hpp"
+#include "Field/LoadedRoom.hpp"
 #include "State/StateFlags.hpp"
 
 namespace {
 constexpr int kDoorQueryRandomByteIndex = 7;
+std::vector<VS::Field::DoorRecord> doors;
 std::vector<VS::Field::DoorTile> tiles;
 std::vector<std::size_t> indices;
-std::vector<VS::Field::MpdDoorRecord*> matches;
-static_assert(std::numeric_limits<
-                  decltype(VS::Field::roomData.header.doors_length)>::max() /
-                  sizeof(VS::Field::MpdDoorRecord) <=
-              std::numeric_limits<int>::max());
 }  // namespace
 
-// D_800F1D08, BATTLE/BATTLE.PRG: owns no PS1-sized inline pointer tail.
+// D_800F1D08, BATTLE/BATTLE.PRG: the matched doors, as values.
 VS::Field::DoorMatchList VS::Field::matchingDoorRecords{};
 
 namespace VS::Field {
 // decomp: BATTLE.PRG func_8008BAC8 (src/BATTLE/BATTLE.PRG/146C.c:16057).
-DoorMatchList* TransitionLiveDoorsAtTile(int x, int z, int layer) {
-  matches.clear();
-  matchingDoorRecords = {};
-  if (VS::Field::roomData.doors == nullptr) return nullptr;
-  const auto bytes = VS::Field::roomData.header.doors_length;
-  if (bytes % sizeof(VS::Field::MpdDoorRecord) != 0) {
-    VS::Core::LogError("field.doors", "invalid transition record bytes={}",
-                       bytes);
-    return nullptr;
-  }
+std::span<const DoorRecord> TransitionLiveDoorsAtTile(int x, int z, int layer) {
+  matchingDoorRecords.doors.clear();
+  const std::span<const Content::RoomDoor> records = CurrentRoomDoors();
+  if (records.empty()) return {};
   VS::State::stateFlags.opaque_ac[kDoorQueryRandomByteIndex] =
       static_cast<char>(VS::Core::NextBiosRand());
-  const std::span records(VS::Field::roomData.doors,
-                          bytes / sizeof(VS::Field::MpdDoorRecord));
+  doors.clear();
   tiles.clear();
+  doors.reserve(records.size());
   tiles.reserve(records.size());
-  for (const VS::Field::MpdDoorRecord& door : records) {
-    const auto& tile = door.tile_location;
-    tiles.push_back({.x = static_cast<std::uint8_t>(tile.tile_x),
-                     .z = static_cast<std::uint8_t>(tile.tile_z),
-                     .layer = static_cast<std::uint8_t>(tile.floor_layer)});
+  for (const Content::RoomDoor& record : records) {
+    const DoorRecord& door = doors.emplace_back(RoomDoorRecord(record));
+    tiles.push_back(
+        {.x = door.tile_x, .z = door.tile_z, .layer = door.floor_layer});
   }
   TransitionDoorsAtTile(tiles, x, z, layer, indices);
-  matches.reserve(indices.size());
-  for (const std::size_t index : indices) matches.push_back(&records[index]);
-  matchingDoorRecords.count = static_cast<int>(matches.size());
-  matchingDoorRecords.records = matches.data();
-  return &matchingDoorRecords;
+  matchingDoorRecords.doors.reserve(indices.size());
+  for (const std::size_t index : indices) {
+    matchingDoorRecords.doors.push_back(doors.at(index));
+  }
+  return matchingDoorRecords.doors;
 }
 }  // namespace VS::Field
