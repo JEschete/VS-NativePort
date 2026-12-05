@@ -304,14 +304,15 @@ TEST_CASE("Extracted navigation round-trips through the authored form",
 
 // --- Cross-checks against the Game readers of the same bytes ---
 
-// The room loader first replaces the stored pattern count with the tile
-// count (ResolveCollisionCellCount); the sampler reads the result.
+// The runtime builds its heights from the records; the room file's sampler
+// reads the section after the loader replaces the stored pattern count with
+// the tile count (ResolveCollisionCellCount). Both must give every sample.
 void CheckCollision(const content::RoomCollision& collision,
                     std::span<const std::byte> section) {
   std::vector<std::byte> loaded(section.begin(), section.end());
   REQUIRE(VS::Field::ResolveCollisionCellCount(loaded));
   const auto map =
-      Required(VS::Field::CollisionHeightMap::ImportLegacy(loaded));
+      Required(VS::Field::CollisionHeightMap::FromRecords(collision));
   const auto& header = Engaged(map.Header());
   CHECK(header.width == static_cast<std::int16_t>(collision.columns));
   CHECK(header.height == static_cast<std::int16_t>(collision.rows));
@@ -323,14 +324,16 @@ void CheckCollision(const content::RoomCollision& collision,
   for (std::size_t at = 0; at < collision.floor.size(); ++at) {
     const auto x = static_cast<std::uint32_t>(at % width);
     const auto z = static_cast<int>(at / width);
-    mismatches +=
-        map.Sample(x, z, VS::Field::kCollisionFloorLayer) != collision.floor[at]
-            ? 1
-            : 0;
-    mismatches += map.Sample(x, z, VS::Field::kCollisionCeilingLayer) !=
-                          collision.ceiling[at]
-                      ? 1
-                      : 0;
+    for (const int layer :
+         {VS::Field::kCollisionFloorLayer, VS::Field::kCollisionCeilingLayer}) {
+      const std::uint8_t stored =
+          (layer == VS::Field::kCollisionFloorLayer ? collision.floor
+                                                    : collision.ceiling)[at];
+      const bool same =
+          map.Sample(x, z, layer) == stored &&
+          VS::Field::SampleCollisionHeightCode(loaded, x, z, layer) == stored;
+      mismatches += same ? 0 : 1;
+    }
   }
   CHECK(mismatches == 0);
 }
@@ -650,7 +653,7 @@ void CheckInitialPlatform(const content::RoomMovingPlatform& platform,
       };
   path_slots(runtime.waypoints, game.waypoints, waypoints);
   path_slots(runtime.segments, game.segment_velocities, segments);
-  CHECK(SameCell(platform.deck_cell, runtime.deck_cell));
+  CHECK(platform.deck_cell == runtime.deck_cell);
 }
 
 void CheckFileWaypoints(const content::RoomMovingPlatform& platform,

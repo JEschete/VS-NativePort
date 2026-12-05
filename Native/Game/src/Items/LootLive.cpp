@@ -20,6 +20,7 @@
 #include "Battle/RewardFlowLive.hpp"
 #include "Battle/Rewards.hpp"
 #include "Core/Memory/HeapLive.hpp"
+#include "Field/CollisionMap.hpp"
 #include "Field/CollisionMapLive.hpp"
 #include "Field/GameModeLive.hpp"
 #include "Field/Gimmicks.hpp"
@@ -157,7 +158,9 @@ class LiveChestStateHost final : public ChestStateHost {
     auto* const cell = VS::Field::LiveCollisionCellAt(
         static_cast<std::uint32_t>(chest.tile_x),
         static_cast<std::uint32_t>(chest.tile_z), chest.layer);
-    if (cell != nullptr) cell->passability = passability;
+    if (cell != nullptr) {
+      cell->passability = VS::Field::PassabilityField(passability);
+    }
   }
 };
 

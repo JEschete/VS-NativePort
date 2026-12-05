@@ -2046,9 +2046,6 @@
     <ClCompile Include="src\Field\CollisionSampling.cpp">
       <Filter>src\Field</Filter>
     </ClCompile>
-    <ClCompile Include="src\Field\CollisionSamplingBinding.cpp">
-      <Filter>src\Field</Filter>
-    </ClCompile>
     <ClCompile Include="src\Field\DoorMatches.cpp">
       <Filter>src\Field</Filter>
     </ClCompile>

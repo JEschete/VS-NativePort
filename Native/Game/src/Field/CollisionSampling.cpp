@@ -4,8 +4,10 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <expected>
 #include <span>
 #include <string>
+#include <utility>
 
 namespace VS::Field {
 namespace {
@@ -17,6 +19,8 @@ constexpr std::uint16_t kPatternIndexMask = 0x7FF;
 constexpr std::uint16_t kHeightBiasMask = 0xF800;
 constexpr int kHeightBiasShift = 9;
 constexpr int kByteRange = 0x100;
+constexpr auto kSide = static_cast<std::size_t>(kSamplesPerAxis);
+constexpr auto kLayers = static_cast<std::size_t>(kLayerCount);
 
 static_assert(sizeof(CollisionMapHeader) ==
               offsetof(CollisionMapHeader, cell_count) + sizeof(std::int16_t));
@@ -84,47 +88,44 @@ std::uint8_t SampleCollisionHeightCode(std::span<const std::byte> collision_map,
                       (descriptor & kHeightBiasMask) >> kHeightBiasShift);
 }
 
-std::expected<CollisionHeightMap, std::string> CollisionHeightMap::ImportLegacy(
-    std::span<const std::byte> collision_map) {
-  CollisionHeightMap result;
-  if (collision_map.empty()) return result;
-  if (collision_map.size() < sizeof(CollisionMapHeader)) {
-    return std::unexpected("collision height header is incomplete");
-  }
-  const auto header = ReadAt<CollisionMapHeader>(collision_map, 0);
-  if (header.width <= 0 || header.height <= 0 ||
-      header.cell_count < header.width * header.height) {
+std::expected<CollisionHeightMap, std::string> CollisionHeightMap::FromRecords(
+    const Content::RoomCollision& collision) {
+  const std::size_t columns = collision.columns;
+  const std::size_t rows = collision.rows;
+  const std::size_t tiles = columns * rows;
+  if (tiles == 0 || !std::in_range<std::int16_t>(columns) ||
+      !std::in_range<std::int16_t>(rows) ||
+      !std::in_range<std::int16_t>(tiles) ||
+      !std::in_range<std::int16_t>(collision.height_origin)) {
     return std::unexpected(
-        "collision height dimensions or cell count are invalid");
+        "collision grid, tile count or height origin does not fit the 16-bit "
+        "header");
   }
-  const auto cells = static_cast<std::size_t>(header.cell_count);
-  const std::size_t patterns =
-      sizeof(header) + cells * kLayerCount * sizeof(std::uint16_t);
-  if (patterns > collision_map.size()) {
-    return std::unexpected("collision height tile descriptors are incomplete");
+  const std::size_t samples = tiles * kCollisionSamplesPerTile;
+  if (collision.floor.size() != samples ||
+      collision.ceiling.size() != samples) {
+    return std::unexpected(
+        "collision floor or ceiling does not hold 16 samples per tile");
   }
-  result.header_ = header;
-  const auto tiles = static_cast<std::size_t>(header.width) * header.height;
-  result.tiles_.reserve(tiles * kLayerCount);
-  for (int layer = 0; layer < kLayerCount; ++layer) {
-    for (std::size_t tile = 0; tile < tiles; ++tile) {
-      const auto descriptor = ReadAt<std::uint16_t>(
-          collision_map,
-          sizeof(header) + (static_cast<std::size_t>(layer) * cells + tile) *
-                               sizeof(std::uint16_t));
-      const auto pattern =
-          patterns + (descriptor & kPatternIndexMask) * kPatternBytes;
-      if (pattern > collision_map.size() ||
-          collision_map.size() - pattern < kPatternBytes) {
-        return std::unexpected("collision height pattern is incomplete");
+  CollisionHeightMap result;
+  result.header_ = CollisionMapHeader{
+      .width = static_cast<std::int16_t>(columns),
+      .height = static_cast<std::int16_t>(rows),
+      .height_origin = static_cast<std::int16_t>(collision.height_origin),
+      .cell_count = static_cast<std::int16_t>(tiles)};
+  result.tiles_.reserve(tiles * kLayers);
+  const std::size_t row_samples = columns * kSide;
+  for (const auto* layer : {&collision.floor, &collision.ceiling}) {
+    for (std::size_t tile_z = 0; tile_z < rows; ++tile_z) {
+      for (std::size_t tile_x = 0; tile_x < columns; ++tile_x) {
+        std::array<std::uint8_t, kPatternBytes> pattern{};
+        for (std::size_t index = 0; index < pattern.size(); ++index) {
+          const std::size_t sample_x = (tile_x * kSide) + (index % kSide);
+          const std::size_t sample_z = (tile_z * kSide) + (index / kSide);
+          pattern[index] = (*layer)[(sample_z * row_samples) + sample_x];
+        }
+        result.tiles_.push_back(pattern);
       }
-      std::array<std::uint8_t, kPatternBytes> samples{};
-      for (std::size_t index = 0; index < samples.size(); ++index) {
-        samples[index] = DecodeSample(
-            std::to_integer<std::uint8_t>(collision_map[pattern + index]),
-            (descriptor & kHeightBiasMask) >> kHeightBiasShift);
-      }
-      result.tiles_.push_back(samples);
     }
   }
   return result;

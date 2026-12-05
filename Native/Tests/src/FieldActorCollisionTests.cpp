@@ -4,7 +4,6 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
-#include <cstring>
 #include <iterator>
 #include <map>
 #include <optional>
@@ -20,6 +19,8 @@
 #include "Battle/Ai/FrameUpdateLive.hpp"
 #include "Battle/Damage.hpp"
 #include "Content/ModuleData.hpp"
+#include "Content/RoomDefinition.hpp"
+#include "Content/RoomNavigation.hpp"
 #include "Field/ActorCollision.hpp"
 #include "Field/ActorCollisionLive.hpp"
 #include "Field/Collision.hpp"
@@ -28,8 +29,10 @@
 #include "Field/GimmickPlacementLive.hpp"
 #include "Field/Gimmicks.hpp"
 #include "Field/InteractionTargetLive.hpp"
-#include "Field/Mpd.hpp"
+#include "Field/LoadedRoom.hpp"
+#include "Field/Room.hpp"
 #include "Legacy/Psx.hpp"
+#include "TestSupport/RoomInstances.hpp"
 
 using VS::Core::Gte::SVECTOR;
 
@@ -955,26 +958,27 @@ struct LiveCollisionFixture {
   LiveCollisionFixture& operator=(LiveCollisionFixture&&) = delete;
 };
 
+// A 2x1 room whose floor and ceiling samples all hold code 1.
 struct OwnedRoomCollisionFixture : LiveCollisionFixture {
   decltype(VS::Field::gimmickInstances) saved_gimmicks =
       VS::Field::gimmickInstances;
-  struct Terrain {
-    VS::Field::MpdCollisionHeader header{
-        .width = 2, .height = 1, .height_origin = 0, .cell_count = 2};
-    std::array<std::uint16_t, 4> descriptors{};
-    std::array<std::uint8_t, 16> samples{};
-  } terrain;
-  std::array<VS::Field::MpdTileCell, 2> cells{};
+  VS::test_support::ScopedRoomInstance room{VS::test_support::CollisionRoom(
+      VS::test_support::FlatCollision(2, 1, 0, 1, 1))};
 
-  OwnedRoomCollisionFixture() {
-    VS::Field::gimmickInstances.fill(nullptr);
-    terrain.samples.fill(1);
-    VS::Field::roomData.collision_map = &terrain.header;
-    VS::Field::roomData.header.collision_map_length = sizeof(terrain);
-    VS::Field::roomData.tile_cells = cells.data();
-    VS::Field::roomData.header.tile_cells_length = sizeof(cells);
-  }
+  OwnedRoomCollisionFixture() { VS::Field::gimmickInstances.fill(nullptr); }
   ~OwnedRoomCollisionFixture() { VS::Field::gimmickInstances = saved_gimmicks; }
+  OwnedRoomCollisionFixture(const OwnedRoomCollisionFixture&) = delete;
+  OwnedRoomCollisionFixture& operator=(const OwnedRoomCollisionFixture&) =
+      delete;
+  OwnedRoomCollisionFixture(OwnedRoomCollisionFixture&&) = delete;
+  OwnedRoomCollisionFixture& operator=(OwnedRoomCollisionFixture&&) = delete;
+
+  // Sets every floor and ceiling sample to code and rebuilds the heights.
+  void SetSamples(std::uint8_t code) const {
+    room.Room().navigation.collision =
+        VS::test_support::FlatCollision(2, 1, 0, code, code);
+    room.RebuildHeights();
+  }
 };
 
 struct OwnedCollisionActorFixture : LiveCollisionFixture {
@@ -1041,13 +1045,12 @@ TEST_CASE(
     "[field-actor-collision][field][query-context][issue-57]") {
   OwnedRoomCollisionFixture fixture;
   auto first = VS::Field::CaptureLiveActorCollisionContext();
-  fixture.terrain.samples.fill(3);
+  fixture.SetSamples(3);
+  fixture.room.Cells()[0].no_gimmick = true;
   constexpr std::uint32_t kRejectedGimmickCell = 1U << 20;
-  std::memcpy(&fixture.cells[0], &kRejectedGimmickCell,
-              sizeof(kRejectedGimmickCell));
   auto second = VS::Field::CaptureLiveActorCollisionContext();
-  VS::Field::roomData = {};
-  fixture.terrain.samples.fill(7);
+  fixture.SetSamples(7);
+  VS::Field::ClearCurrentRoom();
   CHECK(VS::Field::LiveSampleSupportHeightAt(first, 64, 0, 64, 0, 0, 1) == -16);
   CHECK(VS::Field::LiveSampleSupportHeightAt(second, 64, 0, 64, 0, 0, 1) ==
         -48);
@@ -1183,8 +1186,11 @@ TEST_CASE("Actor occupancy does not consume malformed room sections",
   const LiveCollisionFixture fixture;
   VS::Actors::ActorRecord actor{};
   VS::Actors::actorRecords[2] = &actor;
-  VS::Field::roomData.header.collision_map_length = 8;
-  VS::Field::roomData.header.tile_cells_length = 3;
+  // Heights refused (a 1x1 grid with no samples) and three cells for it.
+  VS::Content::RoomDefinition malformed;
+  malformed.navigation.collision = VS::test_support::UnsampledCollision(1, 1);
+  malformed.navigation.tiles.resize(3);
+  const VS::test_support::ScopedRoomInstance room{std::move(malformed)};
   auto inputs = VS::Field::CaptureLiveCollisionRoomInputs();
   CHECK_FALSE(inputs.heights);
   CHECK_FALSE(inputs.cells);
@@ -1271,7 +1277,7 @@ TEST_CASE(
   room.platforms = VS::Field::MovingPlatformQueryInputs{
       .platforms = {{.x = 64 * 4096, .y = 64 * 4096, .z = 64 * 4096}},
       .bounce_offsets = {0}};
-  room.platform_cells = std::vector<std::uint32_t>{0};
+  room.platform_cells = std::vector<VS::Content::RoomTileCell>(1);
   const VS::Field::CollisionActorBindings bindings{
       .room_generation = VS::Field::LiveInteractionTargetDomain().generation};
   VS::Field::ActorCollisionContext first(room, bindings);

@@ -4,11 +4,13 @@
 #include <array>
 #include <bit>
 #include <span>
+#include <utility>
 #include <vector>
 
 #include "Audio/SfxLive.hpp"
 #include "Content/RoomNavigation.hpp"
 #include "Field/ChestInteractionsLive.hpp"
+#include "Field/CollisionMap.hpp"
 #include "Field/CollisionMapLive.hpp"
 #include "Field/Doors.hpp"
 #include "Field/GimmickAnimationQueueLive.hpp"
@@ -60,7 +62,10 @@ class LiveDoorCollisionHost final : public VS::Field::RoomDoorCollisionHost {
                   std::uint8_t xor_mask) override {
     auto* cell = VS::Field::LiveCollisionCellAt(query.tile_x, query.tile_z,
                                                 query.floor_layer);
-    if (cell != nullptr) cell->passability ^= xor_mask;
+    if (cell != nullptr) {
+      cell->passability = VS::Field::PassabilityField(
+          std::to_underlying(cell->passability) ^ xor_mask);
+    }
   }
 
  private:
@@ -212,7 +217,7 @@ class LiveChestSwitchHost final : public VS::Field::RoomSwitchHost,
     auto* cell = VS::Field::LiveCollisionCellAt(state.tile_x, state.tile_z,
                                                 state.floor_layer);
     if (cell != nullptr) {
-      cell->passability = passability;
+      cell->passability = VS::Field::PassabilityField(passability);
     }
   }
   bool StoreStartState(std::uint8_t marker, std::uint8_t activation) override {

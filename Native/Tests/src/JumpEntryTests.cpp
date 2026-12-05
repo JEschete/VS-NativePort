@@ -23,8 +23,8 @@
 #include "Event/ScriptVmLiveState.hpp"
 #include "Field/CollisionMapLive.hpp"
 #include "Field/Gimmicks.hpp"
-#include "Field/Mpd.hpp"
 #include "Field/Room.hpp"
+#include "TestSupport/RoomInstances.hpp"
 
 using VS::Core::Gte::SVECTOR;
 
@@ -98,11 +98,9 @@ struct JumpFixture {
   std::array<std::uint8_t, 6> saved_hang{};
   std::array<std::uint8_t, 6> saved_height{};
   VS::Actors::ActorRecord actor{};
-  struct {
-    VS::Field::MpdCollisionHeader header{32, 32, 0, 1024};
-    std::array<std::uint16_t, 2048> descriptors{};
-    std::array<std::uint8_t, 16> samples{};
-  } collision;
+  // A 32x32 room of open cells, every sample code 0.
+  VS::test_support::ScopedRoomInstance room{VS::test_support::CollisionRoom(
+      VS::test_support::FlatCollision(32, 32, 0, 0, 0))};
   std::array<std::uint32_t, 128> sequence{};
 
   JumpFixture() {
@@ -116,8 +114,6 @@ struct JumpFixture {
                 0);
     std::fill_n(VS::Field::gimmickInstances.begin(), saved_gimmicks.size(),
                 nullptr);
-    VS::Field::roomData.collision_map = &collision.header;
-    VS::Field::roomData.header.collision_map_length = sizeof(collision);
     VS::Event::playbackPhase = 0;
     actor.instance.position = {960, 128, 1216, 0x1234};
     actor.instance.root_motion = {5, -6, 7, 0x5678};

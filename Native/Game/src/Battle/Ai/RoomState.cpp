@@ -34,6 +34,7 @@
 #include "Core/Math/Distance.hpp"
 #include "Core/Memory/HeapLive.hpp"
 #include "Field/CollisionMapLive.hpp"
+#include "Field/CollisionSampling.hpp"
 #include "Field/Gimmicks.hpp"
 #include "Field/InteractionTargetLive.hpp"
 #include "Field/LoadedRoom.hpp"
@@ -75,13 +76,11 @@ void ClearRoomAiTables() {
 }
 
 std::optional<std::uint32_t> CollisionCell(TileCoordinate tile) {
-  const VS::Field::MpdTileCell* cell =
+  const VS::Content::RoomTileCell* cell =
       VS::Field::LiveCollisionCellAt(static_cast<std::uint32_t>(tile.x),
                                      static_cast<std::uint32_t>(tile.z), 0);
   if (cell == nullptr) return std::nullopt;
-  std::uint32_t bits = 0;
-  memcpy(&bits, cell, sizeof bits);
-  return bits;
+  return VS::Content::RoomTileCellWord(*cell);
 }
 
 // The AI mark of the trap the first trigger on the tile places, while floor
@@ -126,10 +125,12 @@ class BattleRuntime final : public VS::Battle::Ai::RoomAiRuntime {
 
   [[nodiscard]] RoomAiSource CurrentRoom() const override {
     RoomAiSource source;
-    if (const VS::Field::MpdCollisionHeader* extent =
-            VS::Field::roomData.collision_map) {
+    const VS::Field::RoomInstance* const room =
+        VS::Field::CurrentRoomInstance();
+    if (room != nullptr && room->heights && room->heights->Header()) {
+      const VS::Field::CollisionMapHeader& extent = *room->heights->Header();
       source.collision_extent =
-          VS::Battle::Ai::RoomCollisionExtent{extent->width, extent->height};
+          VS::Battle::Ai::RoomCollisionExtent{extent.width, extent.height};
     }
     source.collision_cell = CollisionCell;
     source.floor_height = [](int world_x, int world_z) {

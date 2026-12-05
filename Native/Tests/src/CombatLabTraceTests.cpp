@@ -29,6 +29,8 @@
 #include "Battle/EncounterHooks.hpp"
 #include "Boot/GameLoop.hpp"
 #include "CombatLab/Trace.hpp"
+#include "Content/RoomDefinition.hpp"
+#include "Content/RoomNavigation.hpp"
 #include "Core/RandomLive.hpp"
 #include "Diagnostics/PlayerObservation.hpp"
 #include "Diagnostics/SceneTrace.hpp"
@@ -39,7 +41,6 @@
 #include "Field/Collision.hpp"
 #include "Field/Gimmicks.hpp"
 #include "Field/Interactions.hpp"
-#include "Field/Mpd.hpp"
 #include "Input/ControllerLiveState.hpp"
 #include "Items/InventoryLive.hpp"
 #include "Items/LootLiveState.hpp"
@@ -941,8 +942,6 @@ struct GameplayInspectionFixture {
     VS::Field::controlMode = 1;
     VS::Battle::actionState = nullptr;
     VS::Items::lootListHead = nullptr;
-    VS::Field::roomData.collision_map = nullptr;
-    VS::Field::roomData.tile_cells = nullptr;
     VS::Menu::Framework::SessionWorkspace().rows = {};
     VS::Menu::Framework::SessionItemRows() = {};
     VS::Menu::Framework::SessionState().control.current_menu =
@@ -1662,26 +1661,25 @@ void CheckOrdinaryTraceSkipsPlayerInspection() {
 }  // namespace
 
 namespace {
+// A 3x3 room, floor samples code 0 and ceiling samples 127, whose tile 1, 0 is
+// closed and tile 2, 0 a pit.
+VS::Content::RoomDefinition NavigationRoom() {
+  constexpr std::uint8_t kCeilingCode = 127;
+  std::vector<VS::Content::RoomTileCell> cells(9);
+  cells[1].passability = VS::Content::RoomPassability::kClosed;
+  cells[2].pit = true;
+  return VS::test_support::CollisionRoom(
+      VS::test_support::FlatCollision(3, 3, 0, 0, kCeilingCode),
+      std::move(cells));
+}
+
 struct NavigationInspectionFixture : ReactionInspectionFixture {
   decltype(VS::Field::gimmickInstances) saved_gimmicks =
       VS::Field::gimmickInstances;
-  struct Samples {
-    VS::Field::MpdCollisionHeader header{3, 3, 0, 9};
-    std::array<std::uint16_t, 18> descriptors{};
-    std::array<unsigned char, 32> patterns{};
-  } samples;
-  std::array<VS::Field::MpdTileCell, 9> cells{};
+  VS::test_support::ScopedRoomInstance room{NavigationRoom()};
   NavigationInspectionFixture() {
     std::fill_n(VS::Field::gimmickInstances.begin(), saved_gimmicks.size(),
                 nullptr);
-    std::fill(samples.descriptors.begin() + 9, samples.descriptors.end(), 1);
-    std::fill(samples.patterns.begin() + 16, samples.patterns.end(), 127);
-    cells[1].passability = 5;
-    cells[2].is_pit = 1;
-    VS::Field::roomData.collision_map = &samples.header;
-    VS::Field::roomData.tile_cells = cells.data();
-    VS::Field::roomData.header.collision_map_length = sizeof(samples);
-    VS::Field::roomData.header.tile_cells_length = sizeof(cells);
     player_model.collision_height = 128;
     player_model.collision_radius = 48;
   }
@@ -1714,10 +1712,12 @@ TEST_CASE("Navigation observes bounded runtime terrain without changing it",
 TEST_CASE("Ordinary traces never collect opt-in player geometry",
           "[player][diagnostics][inspection]") {
   NavigationInspectionFixture fixture;
-  VS::Field::roomData.header.tile_cells_length = 0;
+  fixture.room.Cells().resize(1);
   CheckOrdinaryTraceSkipsPlayerInspection();
   CHECK_THROWS(VS::Game::InspectPlayerObservation(VS::Game::InspectGameplay()));
-  VS::Field::roomData.collision_map = nullptr;
+  fixture.room.Room().navigation.collision.reset();
+  fixture.room.Cells().clear();
+  fixture.room.RebuildHeights();
   CHECK_FALSE(VS::Game::InspectPlayerObservation(VS::Game::InspectGameplay())
                   .navigation.available);
 }

@@ -6,7 +6,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
-#include <cstring>
 #include <optional>
 #include <span>
 #include <utility>
@@ -17,8 +16,6 @@
 
 namespace VS::Field {
 namespace {
-constexpr std::uint32_t kPassabilityShift = 10;
-constexpr std::uint32_t kPassabilityMask = 7;
 constexpr int kSampleShift = 5;
 constexpr int kTileShift = 7;
 constexpr int kSamplesPerTileShift = kTileShift - kSampleShift;
@@ -47,14 +44,6 @@ constexpr std::int32_t kPlatformStepReach = 128;
 constexpr std::int32_t kPlatformTopOffset = 96;
 constexpr std::uint8_t kGroundLayers = 2;
 
-enum class Passability : std::uint32_t {
-  kOpen = 0,
-  kClosedAboveSum = 1,
-  kClosedAboveDifference = 2,
-  kClosedBelowSum = 3,
-  kClosedBelowDifference = 4,
-};
-
 // The original compares sign-extended halfwords against unsigned tile indices.
 std::uint32_t GridExtent(std::int16_t extent) {
   return static_cast<std::uint32_t>(static_cast<std::int32_t>(extent));
@@ -79,12 +68,6 @@ std::int32_t UnpackHeight(std::int16_t packed) {
   return (value & kPackedSignBit) != 0 ? value - kPackedRange : value;
 }
 
-std::uint8_t SampleCode(std::span<const std::byte> map, std::int32_t sample_x,
-                        std::int32_t sample_z, int layer) {
-  return SampleCollisionHeightCode(map, static_cast<std::uint32_t>(sample_x),
-                                   sample_z, layer);
-}
-
 std::uint8_t SampleCode(const CollisionHeightMap& map, std::int32_t sample_x,
                         std::int32_t sample_z, int layer) {
   return map.Sample(static_cast<std::uint32_t>(sample_x), sample_z, layer);
@@ -98,16 +81,15 @@ bool TileInGrid(const CollisionMapHeader& map, std::int32_t world_x,
              GridExtent(map.height);
 }
 
-template <class Sample>
-std::int16_t SampledFloorHeight(const std::optional<CollisionMapHeader>& header,
-                                std::int32_t world_x, std::int32_t world_z,
-                                Sample sample) {
+std::int16_t SampledFloorHeight(const CollisionHeightMap& map,
+                                std::int32_t world_x, std::int32_t world_z) {
+  const auto& header = map.Header();
   if (!header || !TileInGrid(*header, world_x, world_z)) {
     return kMissingFloorHeight;
   }
   const std::uint8_t code =
-      sample(static_cast<std::uint32_t>(world_x >> kSampleShift),
-             world_z >> kSampleShift, kCollisionFloorLayer);
+      SampleCode(map, world_x >> kSampleShift, world_z >> kSampleShift,
+                 kCollisionFloorLayer);
   return PackHeight(DecodedHeight(header->height_origin, code), code);
 }
 
@@ -119,7 +101,8 @@ std::optional<CollisionCellRef> PlatformCell(const CollisionCells& cells,
                           .index = index};
 }
 
-std::uint32_t CellWord(const CollisionCells& cells, CollisionCellRef cell) {
+const Content::RoomTileCell& CellOf(const CollisionCells& cells,
+                                    CollisionCellRef cell) {
   return cell.source == CollisionCellSource::kRoom
              ? cells.room[cell.index]
              : cells.platforms[cell.index];
@@ -127,8 +110,8 @@ std::uint32_t CellWord(const CollisionCells& cells, CollisionCellRef cell) {
 
 // A neighbouring sample's height, or `base` when the neighbour is off the
 // grid or more than a step away.
-template <class Map>
-std::int32_t SmoothedNeighbor(const Map& map, const CollisionMapHeader& header,
+std::int32_t SmoothedNeighbor(const CollisionHeightMap& map,
+                              const CollisionMapHeader& header,
                               std::int32_t base, bool in_grid,
                               std::int32_t sample_x, std::int32_t sample_z) {
   if (!in_grid) return base;
@@ -137,10 +120,9 @@ std::int32_t SmoothedNeighbor(const Map& map, const CollisionMapHeader& header,
   return std::abs(height - base) >= kNeighborSmoothingLimit ? base : height;
 }
 
-template <class Map>
-std::int16_t SmoothedFloorHeight(
-    const Map& map, const std::optional<CollisionMapHeader>& header,
-    std::int32_t world_x, std::int32_t world_z) {
+std::int16_t SmoothedFloorHeight(const CollisionHeightMap& map,
+                                 std::int32_t world_x, std::int32_t world_z) {
+  const auto& header = map.Header();
   if (!header) return kMissingFloorHeight;
   const std::int32_t offset_x = world_x & kSampleOffsetMask;
   const std::int32_t offset_z = world_z & kSampleOffsetMask;
@@ -179,10 +161,9 @@ std::int16_t SmoothedFloorHeight(
   return PackHeight(base, code);
 }
 
-template <class Map>
-std::int16_t SampledCeilingHeight(
-    const Map& map, const std::optional<CollisionMapHeader>& header,
-    std::int32_t world_x, std::int32_t world_z) {
+std::int16_t SampledCeilingHeight(const CollisionHeightMap& map,
+                                  std::int32_t world_x, std::int32_t world_z) {
+  const auto& header = map.Header();
   if (!header || !TileInGrid(*header, world_x, world_z)) return 0;
   const std::uint8_t code =
       SampleCode(map, world_x >> kSampleShift, world_z >> kSampleShift, 1);
@@ -203,23 +184,11 @@ std::int32_t GimmickTop(std::int32_t lowest_origin) {
 }
 }  // namespace
 
-std::optional<CollisionMapHeader> ReadCollisionMapHeader(
-    std::span<const std::byte> collision_map) {
-  if (collision_map.size() < sizeof(CollisionMapHeader)) return std::nullopt;
-  CollisionMapHeader header;
-  std::memcpy(&header, collision_map.data(), sizeof header);
-  return header;
-}
-
-std::uint32_t CellPassability(std::uint32_t cell_word) {
-  return (cell_word >> kPassabilityShift) & kPassabilityMask;
-}
-
 // decomp: BATTLE.PRG getRoomTileMap (src/BATTLE/BATTLE.PRG/146C.c:15929; was
 // func_8008B6EC)
-std::span<const std::uint32_t> RoomCollisionCells(const CollisionCells& cells) {
-  const std::span<const std::uint32_t> room = cells.room;
-  return room;
+std::span<const Content::RoomTileCell> RoomCollisionCells(
+    const CollisionCells& cells) {
+  return cells.room;
 }
 
 // decomp: BATTLE.PRG getCollisionMapDimensions
@@ -291,12 +260,6 @@ std::optional<CollisionCellRef> SetCollisionCellBlocked(
                           .index = static_cast<std::size_t>(index)};
 }
 
-std::uint32_t BlockedCellWord(std::uint32_t cell_word, std::int32_t blocked) {
-  const std::uint32_t passability = blocked != 0 ? kBlockedPassability : 0;
-  return (cell_word & ~(kPassabilityMask << kPassabilityShift)) |
-         (passability << kPassabilityShift);
-}
-
 // decomp: BATTLE.PRG func_800A8D64 (src/BATTLE/BATTLE.PRG/40564.c:75). The
 // unused passabilities 6 and 7 find no cell, as the jump table's bound does.
 std::optional<CollisionCellRef> FindCollisionCellAtPosition(
@@ -310,19 +273,19 @@ std::optional<CollisionCellRef> FindCollisionCellAtPosition(
   const std::int32_t local_x = world_x - (tile_x * kTileWorldSize);
   const std::int32_t local_z = world_z - (tile_z * kTileWorldSize);
   bool closed = false;
-  switch (static_cast<Passability>(CellPassability(CellWord(cells, *cell)))) {
-    case Passability::kOpen:
+  switch (CellOf(cells, *cell).passability) {
+    case Content::RoomPassability::kOpen:
       break;
-    case Passability::kClosedAboveSum:
+    case Content::RoomPassability::kClosedAboveSum:
       closed = local_x + local_z > kTileWorldSize;
       break;
-    case Passability::kClosedAboveDifference:
+    case Content::RoomPassability::kClosedAboveDifference:
       closed = local_x - local_z > 0;
       break;
-    case Passability::kClosedBelowSum:
+    case Content::RoomPassability::kClosedBelowSum:
       closed = local_x + local_z < kTileWorldSize;
       break;
-    case Passability::kClosedBelowDifference:
+    case Content::RoomPassability::kClosedBelowDifference:
       closed = local_x - local_z < 0;
       break;
     default:
@@ -335,58 +298,47 @@ std::optional<CollisionCellRef> FindCollisionCellAtPosition(
 
 // decomp: BATTLE.PRG func_8008DA24 (src/BATTLE/BATTLE.PRG/146C.c:16874). The
 // weights are the GTE NCLIP products 32 * |offset - 16| per axis.
-std::int16_t InterpolatedFloorHeight(std::span<const std::byte> collision_map,
+std::int16_t InterpolatedFloorHeight(const CollisionHeightMap& heights,
                                      std::int32_t world_x,
                                      std::int32_t world_z) {
-  return SmoothedFloorHeight(
-      collision_map, ReadCollisionMapHeader(collision_map), world_x, world_z);
+  return SmoothedFloorHeight(heights, world_x, world_z);
 }
 
 std::int16_t CollisionHeightMap::SmoothFloorHeight(std::int32_t world_x,
                                                    std::int32_t world_z) const {
-  return SmoothedFloorHeight(*this, header_, world_x, world_z);
+  return InterpolatedFloorHeight(*this, world_x, world_z);
 }
 
 // decomp: BATTLE.PRG func_8008DC7C (src/BATTLE/BATTLE.PRG/146C.c:16957)
-std::int16_t FloorHeightAt(std::span<const std::byte> collision_map,
+std::int16_t FloorHeightAt(const CollisionHeightMap& heights,
                            std::int32_t world_x, std::int32_t world_z) {
-  return SampledFloorHeight(
-      ReadCollisionMapHeader(collision_map), world_x, world_z,
-      [collision_map](std::uint32_t x, int z, int layer) {
-        return SampleCollisionHeightCode(collision_map, x, z, layer);
-      });
+  return SampledFloorHeight(heights, world_x, world_z);
 }
 
 std::int16_t CollisionHeightMap::FloorHeight(std::int32_t world_x,
                                              std::int32_t world_z) const {
-  return SampledFloorHeight(header_, world_x, world_z,
-                            [this](std::uint32_t x, int z, int layer) {
-                              return Sample(x, z, layer);
-                            });
+  return FloorHeightAt(*this, world_x, world_z);
 }
 
 // decomp: BATTLE.PRG func_8008DD0C (src/BATTLE/BATTLE.PRG/146C.c:16971)
-std::int16_t CeilingHeightAt(std::span<const std::byte> collision_map,
+std::int16_t CeilingHeightAt(const CollisionHeightMap& heights,
                              std::int32_t world_x, std::int32_t world_z) {
-  return SampledCeilingHeight(
-      collision_map, ReadCollisionMapHeader(collision_map), world_x, world_z);
+  return SampledCeilingHeight(heights, world_x, world_z);
 }
 
 std::int16_t CollisionHeightMap::CeilingHeight(std::int32_t world_x,
                                                std::int32_t world_z) const {
-  return SampledCeilingHeight(*this, header_, world_x, world_z);
+  return CeilingHeightAt(*this, world_x, world_z);
 }
 
 // decomp: BATTLE.PRG func_8008DDA8 (src/BATTLE/BATTLE.PRG/146C.c:16992)
-FloorAndCeiling FloorAndCeilingHeightsAt(
-    std::span<const std::byte> collision_map, std::int32_t world_x,
-    std::int32_t world_z) {
-  const auto header = ReadCollisionMapHeader(collision_map);
+FloorAndCeiling FloorAndCeilingHeightsAt(const CollisionHeightMap& heights,
+                                         std::int32_t world_x,
+                                         std::int32_t world_z) {
+  const auto& header = heights.Header();
   if (!header || !TileInGrid(*header, world_x, world_z)) return {};
-  FloorAndCeiling heights{
-      .floor = FloorHeightAt(collision_map, world_x, world_z),
-      .ceiling = CeilingHeightAt(collision_map, world_x, world_z)};
-  return heights;
+  return FloorAndCeiling{.floor = FloorHeightAt(heights, world_x, world_z),
+                         .ceiling = CeilingHeightAt(heights, world_x, world_z)};
 }
 
 std::int32_t ResolveRoomCeilingHeight(std::int16_t packed) {
@@ -394,19 +346,18 @@ std::int32_t ResolveRoomCeilingHeight(std::int16_t packed) {
 }
 
 // decomp: BATTLE.PRG func_800A3BC4 (src/BATTLE/BATTLE.PRG/3A1A0.c:640)
-std::int32_t RoomCeilingHeight(std::span<const std::byte> collision_map,
+std::int32_t RoomCeilingHeight(const CollisionHeightMap& heights,
                                std::int32_t world_x, std::int32_t world_z) {
-  return ResolveRoomCeilingHeight(
-      CeilingHeightAt(collision_map, world_x, world_z));
+  return ResolveRoomCeilingHeight(CeilingHeightAt(heights, world_x, world_z));
 }
 
 // decomp: BATTLE.PRG func_800A3500 (src/BATTLE/BATTLE.PRG/3A1A0.c:394)
-std::int32_t ActorSupportHeight(std::span<const std::byte> collision_map,
+std::int32_t ActorSupportHeight(const CollisionHeightMap& heights,
                                 GimmickSlots gimmicks, std::int32_t world_x,
                                 std::int32_t world_z) {
   return ResolveActorSupportHeight(
-      InterpolatedFloorHeight(collision_map, world_x, world_z), gimmicks,
-      world_x, world_z);
+      InterpolatedFloorHeight(heights, world_x, world_z), gimmicks, world_x,
+      world_z);
 }
 
 std::int32_t ResolveActorSupportHeight(std::int16_t packed_floor,
@@ -425,7 +376,7 @@ std::int32_t ResolveActorSupportHeight(std::int16_t packed_floor,
 
 // decomp: BATTLE.PRG func_800A35A8 (src/BATTLE/BATTLE.PRG/3A1A0.c:414)
 std::size_t SnapRoomActorsToSupport(
-    std::span<const std::byte> collision_map, GimmickSlots gimmicks,
+    const CollisionHeightMap& heights, GimmickSlots gimmicks,
     std::span<std::optional<RoomActorSupport>> actors) {
   std::size_t moved = 0;
   for (auto& actor : actors) {
@@ -434,7 +385,7 @@ std::size_t SnapRoomActorsToSupport(
       continue;
     }
     actor->y = static_cast<std::int16_t>(
-        ActorSupportHeight(collision_map, gimmicks, actor->x, actor->z));
+        ActorSupportHeight(heights, gimmicks, actor->x, actor->z));
     ++moved;
   }
   return moved;

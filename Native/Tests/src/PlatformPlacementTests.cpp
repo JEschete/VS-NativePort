@@ -59,8 +59,7 @@ using Platforms = std::vector<MovingPlatform>;
 bool SamePlatform(const MovingPlatform& a, const MovingPlatform& b) {
   return a.record == b.record && a.waypoints == b.waypoints &&
          a.segments == b.segments && a.path == b.path &&
-         std::bit_cast<std::uint32_t>(a.deck_cell) ==
-             std::bit_cast<std::uint32_t>(b.deck_cell);
+         a.deck_cell == b.deck_cell;
 }
 
 bool SamePlatforms(const Platforms& a, const Platforms& b) {

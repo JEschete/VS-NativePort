@@ -20,29 +20,31 @@
 // units with up negative; a packed height keeps its value in bits 0..14 and
 // sets bit 15 when the sample is invalid.
 namespace VS::Field {
-// The header of `collision_map`, or nullopt when the section is missing or
-// shorter than the header.
-[[nodiscard]] std::optional<CollisionMapHeader> ReadCollisionMapHeader(
-    std::span<const std::byte> collision_map);
-
 // Collision layers 0 and 1 are the room grid; layer 2 + n is the n-th moving
 // platform's single cell.
 inline constexpr std::int32_t kPlatformCollisionLayer = 2;
 inline constexpr std::int32_t kTileWorldSize = 128;
-// A passability of 5 blocks the whole tile.
-inline constexpr std::uint32_t kBlockedPassability = 5;
 inline constexpr std::int16_t kMissingFloorHeight = INT16_MIN;
 // The word an absent cell reads as: the original dereferences NULL, and PS1
 // RAM word 0 holds 3 after the BIOS boot (psx-spx "Garbage Area at Address
 // 00000000h"), so its surface kind reads 3 and every flag clear (#288).
 inline constexpr std::uint32_t kAbsentCellWord = 3;
 
-// The tile cell words the rules read: the room's cells (tileCells) and the
-// cell word of each authored moving platform, in platform order.
+// `value` as the tile cell's 3-bit passability field holds it, for the door,
+// switch and chest hosts that write it: a door toggle's XOR can make the
+// runtime-only kToggled states, which the rules read as closed.
+[[nodiscard]] constexpr Content::RoomPassability PassabilityField(
+    unsigned int value) noexcept {
+  constexpr unsigned int kFieldMask = 0x7;
+  return static_cast<Content::RoomPassability>(value & kFieldMask);
+}
+
+// The tile cells the rules read: the room's cells (row-major) and the deck
+// cell of each authored moving platform, in platform order.
 struct CollisionCells {
   std::optional<CollisionMapHeader> map;
-  std::span<const std::uint32_t> room;
-  std::span<const std::uint32_t> platforms;
+  std::span<const Content::RoomTileCell> room;
+  std::span<const Content::RoomTileCell> platforms;
 };
 
 enum class CollisionCellSource : std::uint8_t { kRoom, kPlatform };
@@ -56,12 +58,8 @@ struct CollisionCellRef {
                          const CollisionCellRef&) = default;
 };
 
-// A cell's door passability (bits 10..12 of its word): 0 open, 1..4 a
-// half-tile diagonal, 5 blocked.
-[[nodiscard]] std::uint32_t CellPassability(std::uint32_t cell_word);
-
 // The room's cell table (func_8008B6EC).
-[[nodiscard]] std::span<const std::uint32_t> RoomCollisionCells(
+[[nodiscard]] std::span<const Content::RoomTileCell> RoomCollisionCells(
     const CollisionCells& cells);
 
 // The grid size packed as the original returns it: height << 20 in the high
@@ -99,11 +97,6 @@ struct CameraBounds {
     const CollisionCells& cells, std::int32_t tile_x, std::int32_t tile_z,
     std::int32_t layer);
 
-// `cell_word` with its passability set to blocked (5) when `blocked` is
-// nonzero, or open (0).
-[[nodiscard]] std::uint32_t BlockedCellWord(std::uint32_t cell_word,
-                                            std::int32_t blocked);
-
 // The cell under a world position, unless the cell's passability closes
 // the half (or the whole) of the tile the position is in.
 [[nodiscard]] std::optional<CollisionCellRef> FindCollisionCellAtPosition(
@@ -114,20 +107,20 @@ struct CameraBounds {
 // nearest neighbouring samples within 64 units; kMissingFloorHeight off the
 // grid or without a map.
 [[nodiscard]] std::int16_t InterpolatedFloorHeight(
-    std::span<const std::byte> collision_map, std::int32_t world_x,
+    const CollisionHeightMap& heights, std::int32_t world_x,
     std::int32_t world_z);
 
 // The packed floor height at a world position; kMissingFloorHeight off the
 // grid or without a map.
-[[nodiscard]] std::int16_t FloorHeightAt(
-    std::span<const std::byte> collision_map, std::int32_t world_x,
-    std::int32_t world_z);
+[[nodiscard]] std::int16_t FloorHeightAt(const CollisionHeightMap& heights,
+                                         std::int32_t world_x,
+                                         std::int32_t world_z);
 
 // The packed ceiling height at a world position; a ceiling below the origin
 // reads as -2032 (0xF810); 0 off the grid or without a map.
-[[nodiscard]] std::int16_t CeilingHeightAt(
-    std::span<const std::byte> collision_map, std::int32_t world_x,
-    std::int32_t world_z);
+[[nodiscard]] std::int16_t CeilingHeightAt(const CollisionHeightMap& heights,
+                                           std::int32_t world_x,
+                                           std::int32_t world_z);
 
 struct FloorAndCeiling {
   std::int16_t floor = kMissingFloorHeight;
@@ -139,13 +132,13 @@ struct FloorAndCeiling {
 
 // Both packed heights; both kMissingFloorHeight off the grid or without a map.
 [[nodiscard]] FloorAndCeiling FloorAndCeilingHeightsAt(
-    std::span<const std::byte> collision_map, std::int32_t world_x,
+    const CollisionHeightMap& heights, std::int32_t world_x,
     std::int32_t world_z);
 
 // The ceiling height (bits 0..14 sign-extended), or 0 where none is packed.
-[[nodiscard]] std::int32_t RoomCeilingHeight(
-    std::span<const std::byte> collision_map, std::int32_t world_x,
-    std::int32_t world_z);
+[[nodiscard]] std::int32_t RoomCeilingHeight(const CollisionHeightMap& heights,
+                                             std::int32_t world_x,
+                                             std::int32_t world_z);
 [[nodiscard]] std::int32_t ResolveRoomCeilingHeight(std::int16_t packed);
 
 // One room gimmick slot's state the support rules read.
@@ -169,8 +162,8 @@ using GimmickSlots = std::span<const std::optional<GimmickSupportState>>;
 struct CollisionRoomInputs {
   std::optional<CollisionMapHeader> map;
   std::expected<CollisionHeightMap, std::string> heights;
-  std::expected<std::vector<std::uint32_t>, std::string> cells;
-  std::expected<std::vector<std::uint32_t>, std::string> platform_cells;
+  std::expected<std::vector<Content::RoomTileCell>, std::string> cells;
+  std::expected<std::vector<Content::RoomTileCell>, std::string> platform_cells;
   std::expected<MovingPlatformQueryInputs, std::string> platforms;
   std::array<std::optional<GimmickSupportState>, kGimmickSlotCount> gimmicks{};
   std::vector<std::uint8_t> surface_ids;
@@ -178,9 +171,10 @@ struct CollisionRoomInputs {
 
 // The interpolated floor height at a world position, raised to stand on any
 // gimmick placed exactly there (128 units above its origin).
-[[nodiscard]] std::int32_t ActorSupportHeight(
-    std::span<const std::byte> collision_map, GimmickSlots gimmicks,
-    std::int32_t world_x, std::int32_t world_z);
+[[nodiscard]] std::int32_t ActorSupportHeight(const CollisionHeightMap& heights,
+                                              GimmickSlots gimmicks,
+                                              std::int32_t world_x,
+                                              std::int32_t world_z);
 [[nodiscard]] std::int32_t ResolveActorSupportHeight(std::int16_t packed_floor,
                                                      GimmickSlots gimmicks,
                                                      std::int32_t world_x,
@@ -199,7 +193,7 @@ struct RoomActorSupport {
 // Puts each free-standing actor on the room grid (not motion locked, layer 0
 // or 1, no movement mode) at its support height. Returns how many moved.
 std::size_t SnapRoomActorsToSupport(
-    std::span<const std::byte> collision_map, GimmickSlots gimmicks,
+    const CollisionHeightMap& heights, GimmickSlots gimmicks,
     std::span<std::optional<RoomActorSupport>> actors);
 
 struct GimmickSupport {

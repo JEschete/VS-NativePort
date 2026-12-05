@@ -6,7 +6,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
-#include <cstring>
 #include <expected>
 #include <optional>
 #include <span>
@@ -19,16 +18,15 @@
 #include "Actors/ActorSpawningLive.hpp"
 #include "Actors/ModelInstance.hpp"
 #include "Actors/Movement.hpp"
+#include "Content/RoomNavigation.hpp"
 #include "Core/Log.hpp"
 #include "Field/Collision.hpp"
 #include "Field/CollisionMap.hpp"
 #include "Field/CollisionSampling.hpp"
 #include "Field/Gimmicks.hpp"
 #include "Field/LoadedRoom.hpp"
-#include "Field/Mpd.hpp"
 #include "Field/PlatformPlacement.hpp"
 #include "Field/PlatformPlacementLive.hpp"
-#include "Field/Room.hpp"
 #include "Legacy/Psx.hpp"
 
 using VS::Core::Gte::SVECTOR;
@@ -37,12 +35,15 @@ namespace {
 using VS::Field::CollisionCellRef;
 using VS::Field::CollisionCells;
 using VS::Field::CollisionCellSource;
+using VS::Field::CollisionHeightMap;
 using VS::Field::GimmickSupportState;
 using VS::Field::kGimmickSlotCount;
 using VS::Field::kMovingPlatformCapacity;
 using VS::Field::PlatformContact;
 
-using PlatformWords = std::array<std::uint32_t, kMovingPlatformCapacity>;
+using VS::Content::RoomTileCell;
+
+using PlatformCells = std::array<RoomTileCell, kMovingPlatformCapacity>;
 using GimmickState = std::optional<GimmickSupportState>;
 using GimmickStates = std::array<GimmickState, kGimmickSlotCount>;
 using ActorRecordTable = decltype(VS::Actors::actorRecords);
@@ -50,7 +51,6 @@ using ActorRecordTable = decltype(VS::Actors::actorRecords);
 constexpr std::size_t kActorSlotCount = std::tuple_size_v<ActorRecordTable>;
 constexpr std::size_t kFirstRoomActor = 2;
 
-static_assert(sizeof(VS::Field::MpdTileCell) == sizeof(std::uint32_t));
 static_assert(std::tuple_size_v<decltype(VS::Field::gimmickInstances)> ==
               kGimmickSlotCount);
 
@@ -66,31 +66,37 @@ std::span<VS::Field::MovingPlatform> LivePlatformRecords() {
   return platforms;
 }
 
-// The tile cell words are read in place; VS::Field::MpdTileCell is one word.
-std::span<VS::Field::MpdTileCell> LiveRoomCells() {
-  if (VS::Field::roomData.tile_cells == nullptr) return {};
-  return {VS::Field::roomData.tile_cells,
-          VS::Field::roomData.header.tile_cells_length /
-              sizeof(VS::Field::MpdTileCell)};
+// The room's tile cells, which the game changes in place: the room instance's
+// copy of the records.
+std::span<RoomTileCell> LiveRoomCells() {
+  VS::Field::RoomInstance* const instance = VS::Field::CurrentRoomInstance();
+  if (instance == nullptr) return {};
+  return instance->room.navigation.tiles;
 }
 
-CollisionCells LiveCells(PlatformWords& platform_words) {
-  const auto room = LiveRoomCells();
+// The room's height samples; an empty map without a room or when its records
+// were refused at load.
+const CollisionHeightMap& LiveHeights() {
+  static const CollisionHeightMap none;
+  const VS::Field::RoomInstance* const instance =
+      VS::Field::CurrentRoomInstance();
+  if (instance == nullptr || !instance->heights) return none;
+  return *instance->heights;
+}
+
+CollisionCells LiveCells(PlatformCells& platform_cells) {
   const auto platforms = LivePlatformRecords();
   for (std::size_t index = 0; index < platforms.size(); ++index) {
-    std::memcpy(&platform_words.at(index), &platforms[index].deck_cell,
-                sizeof(std::uint32_t));
+    platform_cells.at(index) = platforms[index].deck_cell;
   }
   return CollisionCells{
-      .map =
-          VS::Field::ReadCollisionMapHeader(VS::Field::LiveRoomCollisionMap()),
-      .room = {reinterpret_cast<const std::uint32_t*>(room.data()),
-               room.size()},
-      .platforms = std::span<const std::uint32_t>(platform_words)
+      .map = LiveHeights().Header(),
+      .room = LiveRoomCells(),
+      .platforms = std::span<const RoomTileCell>(platform_cells)
                        .first(platforms.size())};
 }
 
-VS::Field::MpdTileCell* CellPointer(std::optional<CollisionCellRef> cell) {
+RoomTileCell* CellPointer(std::optional<CollisionCellRef> cell) {
   if (!cell) return nullptr;
   if (cell->source == CollisionCellSource::kRoom) {
     return &LiveRoomCells()[cell->index];
@@ -183,20 +189,18 @@ class LiveActorCollisionFlags final : public VS::Field::ActorCollisionFlags {
 namespace VS::Field {
 CollisionRoomInputs CaptureLiveCollisionRoomInputs() {
   CollisionRoomInputs inputs;
-  const auto bytes = LiveRoomCollisionMap();
-  inputs.map = ReadCollisionMapHeader(bytes);
-  inputs.heights = roomData.collision_map == nullptr &&
-                           roomData.header.collision_map_length != 0
-                       ? std::unexpected("collision height section is missing")
-                       : CollisionHeightMap::ImportLegacy(bytes);
-  const auto cells = LiveRoomCells();
-  if (cells.size_bytes() != roomData.header.tile_cells_length) {
-    inputs.cells =
-        std::unexpected("room collision cells are missing or incomplete");
-  } else {
-    inputs.cells->resize(cells.size());
-    if (!cells.empty()) {
-      std::memcpy(inputs.cells->data(), cells.data(), cells.size_bytes());
+  if (const RoomInstance* const instance = CurrentRoomInstance()) {
+    inputs.heights = instance->heights;
+    if (inputs.heights) inputs.map = inputs.heights->Header();
+    const std::optional<Content::RoomCollision>& collision =
+        instance->room.navigation.collision;
+    const std::vector<RoomTileCell>& tiles = instance->room.navigation.tiles;
+    if (tiles.size() !=
+        (collision ? std::size_t{collision->columns} * collision->rows : 0)) {
+      inputs.cells =
+          std::unexpected("room collision cells do not match the grid");
+    } else {
+      inputs.cells = tiles;
     }
   }
   const auto records = LivePlatformRecords();
@@ -208,11 +212,12 @@ CollisionRoomInputs CaptureLiveCollisionRoomInputs() {
         std::unexpected(platforms ? "platform contacts exceed their capacity"
                                   : platforms.error());
   } else {
-    inputs.platform_cells->resize(records.size());
-    for (std::size_t index = 0; index < records.size(); ++index) {
-      std::memcpy(&inputs.platform_cells->at(index), &records[index].deck_cell,
-                  sizeof(std::uint32_t));
+    std::vector<RoomTileCell> decks;
+    decks.reserve(records.size());
+    for (const MovingPlatform& platform : records) {
+      decks.push_back(platform.deck_cell);
     }
+    inputs.platform_cells = std::move(decks);
     inputs.platforms = std::move(platforms);
   }
   inputs.gimmicks = LiveGimmicks();
@@ -220,14 +225,10 @@ CollisionRoomInputs CaptureLiveCollisionRoomInputs() {
   return inputs;
 }
 
-VS::Field::MpdTileCell* LiveRoomCollisionCells() {
-  PlatformWords words{};
-  if (RoomCollisionCells(LiveCells(words)).empty()) return nullptr;
-  return VS::Field::roomData.tile_cells;
-}
+std::span<RoomTileCell> LiveRoomCollisionCells() { return LiveRoomCells(); }
 
 int LiveCollisionMapDimensions(int /*unused*/) {
-  return CollisionMapDimensions(ReadCollisionMapHeader(LiveRoomCollisionMap()));
+  return CollisionMapDimensions(LiveHeights().Header());
 }
 
 std::optional<CameraBounds> LiveRoomCameraBounds() {
@@ -245,29 +246,24 @@ std::optional<CameraBounds> LiveRoomCameraBounds() {
   return bounds;
 }
 
-VS::Field::MpdTileCell* LiveCollisionCellAt(unsigned int tile_x,
-                                            unsigned int tile_z, int layer) {
-  PlatformWords words{};
-  return CellPointer(CollisionCellAt(LiveCells(words), tile_x, tile_z, layer));
+RoomTileCell* LiveCollisionCellAt(unsigned int tile_x, unsigned int tile_z,
+                                  int layer) {
+  PlatformCells platform_cells{};
+  return CellPointer(
+      CollisionCellAt(LiveCells(platform_cells), tile_x, tile_z, layer));
 }
 
-const VS::Field::MpdTileCell* LiveCollisionCellOrAbsent(unsigned int tile_x,
-                                                        unsigned int tile_z,
-                                                        int layer) {
-  static const VS::Field::MpdTileCell absent = [] {
-    VS::Field::MpdTileCell cell{};
-    std::memcpy(&cell, &kAbsentCellWord, sizeof cell);
-    return cell;
-  }();
-  const VS::Field::MpdTileCell* cell =
-      LiveCollisionCellAt(tile_x, tile_z, layer);
+const RoomTileCell* LiveCollisionCellOrAbsent(unsigned int tile_x,
+                                              unsigned int tile_z, int layer) {
+  static const RoomTileCell absent{.surface_kind = kAbsentCellWord};
+  const RoomTileCell* cell = LiveCollisionCellAt(tile_x, tile_z, layer);
   return cell != nullptr ? cell : &absent;
 }
 
 int SetLiveCollisionCellBlocked(int tile_x, int tile_z, int layer,
                                 int blocked) {
-  PlatformWords words{};
-  const CollisionCells cells = LiveCells(words);
+  PlatformCells platform_cells{};
+  const CollisionCells cells = LiveCells(platform_cells);
   if (cells.room.empty()) return 0;
   const auto target = SetCollisionCellBlocked(cells, tile_x, tile_z, layer);
   if (!target) {
@@ -277,41 +273,39 @@ int SetLiveCollisionCellBlocked(int tile_x, int tile_z, int layer,
         tile_z, layer);
     return 0;
   }
-  VS::Field::MpdTileCell* cell = CellPointer(target);
-  std::uint32_t word = 0;
-  std::memcpy(&word, cell, sizeof word);
-  word = BlockedCellWord(word, blocked);
-  std::memcpy(cell, &word, sizeof word);
+  CellPointer(target)->passability = blocked != 0
+                                         ? Content::RoomPassability::kClosed
+                                         : Content::RoomPassability::kOpen;
   return 1;
 }
 
-VS::Field::MpdTileCell* FindLiveCollisionCellAtPosition(const SVECTOR* position,
-                                                        int layer) {
+RoomTileCell* FindLiveCollisionCellAtPosition(const SVECTOR* position,
+                                              int layer) {
   if (position == nullptr) {
     VS::Core::LogWarn("field.collision",
                       "Cell lookup without a position refused");
     return nullptr;
   }
-  PlatformWords words{};
-  return CellPointer(FindCollisionCellAtPosition(LiveCells(words), position->vx,
-                                                 position->vz, layer));
+  PlatformCells platform_cells{};
+  return CellPointer(FindCollisionCellAtPosition(
+      LiveCells(platform_cells), position->vx, position->vz, layer));
 }
 
 std::int16_t LiveInterpolatedFloorHeight(int world_x, int world_z) {
-  return InterpolatedFloorHeight(LiveRoomCollisionMap(), world_x, world_z);
+  return InterpolatedFloorHeight(LiveHeights(), world_x, world_z);
 }
 
 std::int16_t LiveFloorHeightAt(int world_x, int world_z) {
-  return FloorHeightAt(LiveRoomCollisionMap(), world_x, world_z);
+  return FloorHeightAt(LiveHeights(), world_x, world_z);
 }
 
 std::int16_t LiveCeilingHeightAt(int world_x, int world_z) {
-  return CeilingHeightAt(LiveRoomCollisionMap(), world_x, world_z);
+  return CeilingHeightAt(LiveHeights(), world_x, world_z);
 }
 
 int LiveFloorAndCeilingHeightsAt(int world_x, int world_z) {
   const FloorAndCeiling heights =
-      FloorAndCeilingHeightsAt(LiveRoomCollisionMap(), world_x, world_z);
+      FloorAndCeilingHeightsAt(LiveHeights(), world_x, world_z);
   const auto floor = static_cast<std::uint16_t>(heights.floor);
   const auto ceiling =
       static_cast<std::uint32_t>(static_cast<std::uint16_t>(heights.ceiling));
@@ -320,12 +314,12 @@ int LiveFloorAndCeilingHeightsAt(int world_x, int world_z) {
 }
 
 int LiveRoomCeilingHeight(int world_x, int world_z) {
-  return RoomCeilingHeight(LiveRoomCollisionMap(), world_x, world_z);
+  return RoomCeilingHeight(LiveHeights(), world_x, world_z);
 }
 
 int LiveActorSupportHeight(int world_x, int world_z) {
   const GimmickStates gimmicks = LiveGimmicks();
-  return ActorSupportHeight(LiveRoomCollisionMap(), gimmicks, world_x, world_z);
+  return ActorSupportHeight(LiveHeights(), gimmicks, world_x, world_z);
 }
 
 void SnapLiveRoomActorsToSupport() {
@@ -343,7 +337,7 @@ void SnapLiveRoomActorsToSupport() {
                          .z = actor->instance.position.vz};
   }
   const GimmickStates gimmicks = LiveGimmicks();
-  SnapRoomActorsToSupport(LiveRoomCollisionMap(), gimmicks, actors);
+  SnapRoomActorsToSupport(LiveHeights(), gimmicks, actors);
   for (std::size_t slot = kFirstRoomActor; slot < kActorSlotCount; ++slot) {
     const auto& placed = actors.at(slot - kFirstRoomActor);
     if (placed) {

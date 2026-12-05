@@ -77,6 +77,23 @@ std::uint32_t Flag(bool value, unsigned bit) {
   return value ? (1U << bit) : 0U;
 }
 
+std::uint32_t MaskedCellWord(const RoomTileCell& cell) noexcept {
+  const auto passability =
+      static_cast<std::uint32_t>(cell.passability) & kPassabilityMask;
+  return (cell.surface_kind & kSurfaceKindMask) | Flag(cell.slope, kSlopeBit) |
+         Flag(cell.blocks_sphere, kBlocksSphereBit) |
+         (passability << kPassabilityShift) |
+         Flag(cell.event_trigger, kEventTriggerBit) |
+         Flag(cell.door, kDoorBit) | Flag(cell.room_trigger, kRoomTriggerBit) |
+         Flag(cell.pit, kPitBit) | Flag(cell.occludes_view, kOccludesViewBit) |
+         Flag(cell.sphere_floor, kSphereFloorBit) |
+         Flag(cell.no_gimmick, kNoGimmickBit) |
+         ((cell.ai_area & kAiAreaMask) << kAiAreaShift) |
+         Flag(cell.ai_no_walk, kAiNoWalkBit) |
+         Flag(cell.ai_no_flight, kAiNoFlightBit) |
+         ((cell.ai_terrain_classes & kAiTerrainMask) << kAiTerrainShift);
+}
+
 std::size_t SampleIndex(std::uint32_t columns, std::uint32_t tile_x,
                         std::uint32_t tile_z, std::uint32_t sample) {
   const std::uint32_t sample_x = tile_x * kSide + (sample % kSide);
@@ -314,17 +331,7 @@ std::expected<std::uint32_t, std::string> EncodeCell(const RoomTileCell& cell,
         "MPD's 5, 4 and 3 bits",
         where, cell.surface_kind, cell.ai_area, cell.ai_terrain_classes));
   }
-  return cell.surface_kind | Flag(cell.slope, kSlopeBit) |
-         Flag(cell.blocks_sphere, kBlocksSphereBit) |
-         (static_cast<std::uint32_t>(cell.passability) << kPassabilityShift) |
-         Flag(cell.event_trigger, kEventTriggerBit) |
-         Flag(cell.door, kDoorBit) | Flag(cell.room_trigger, kRoomTriggerBit) |
-         Flag(cell.pit, kPitBit) | Flag(cell.occludes_view, kOccludesViewBit) |
-         Flag(cell.sphere_floor, kSphereFloorBit) |
-         Flag(cell.no_gimmick, kNoGimmickBit) | (cell.ai_area << kAiAreaShift) |
-         Flag(cell.ai_no_walk, kAiNoWalkBit) |
-         Flag(cell.ai_no_flight, kAiNoFlightBit) |
-         (cell.ai_terrain_classes << kAiTerrainShift);
+  return MaskedCellWord(cell);
 }
 
 Status DecodeTiles(Section section, RoomNavigation& navigation,
@@ -415,3 +422,11 @@ Bytes CanonicalSection7(const RoomNavigation& navigation) {
 }
 
 }  // namespace VS::Content::room_navigation
+
+namespace VS::Content {
+
+std::uint32_t RoomTileCellWord(const RoomTileCell& cell) noexcept {
+  return room_navigation::MaskedCellWord(cell);
+}
+
+}  // namespace VS::Content

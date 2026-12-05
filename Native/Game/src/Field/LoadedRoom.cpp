@@ -3,9 +3,11 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <expected>
 #include <memory>
 #include <optional>
 #include <span>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -15,6 +17,7 @@
 #include "Content/RoomGameplay.hpp"
 #include "Content/RoomNavigation.hpp"
 #include "Core/Log.hpp"
+#include "Field/CollisionSampling.hpp"
 #include "Field/DoorRecord.hpp"
 #include "Field/Mpd.hpp"
 #include "Field/PlatformPlacement.hpp"
@@ -114,8 +117,21 @@ std::vector<MovingPlatform> RoomMovingPlatforms(
   return platforms;
 }
 
+// The room's height samples; a map with no header for a room without
+// collision.
+std::expected<CollisionHeightMap, std::string> RoomHeights(
+    const Content::RoomDefinition& room) {
+  if (!room.navigation.collision) return CollisionHeightMap{};
+  auto heights = CollisionHeightMap::FromRecords(*room.navigation.collision);
+  if (!heights) {
+    VS::Core::LogError("field", "room collision refused: {}", heights.error());
+  }
+  return heights;
+}
+
 RoomInstance& Install(Content::SharedRoom definition,
                       Content::RoomDefinition room) {
+  std::expected<CollisionHeightMap, std::string> heights = RoomHeights(room);
   std::unique_ptr<const Audio::SoundEffectBank> bank = RoomSoundBank(room);
   std::vector<Items::TreasureChest> chests = RoomChests(room);
   std::vector<FloorTrigger> floor_triggers = RoomFloorTriggers(room);
@@ -124,6 +140,7 @@ RoomInstance& Install(Content::SharedRoom definition,
   return currentRoom.emplace(
       RoomInstance{.definition = std::move(definition),
                    .room = std::move(room),
+                   .heights = std::move(heights),
                    .weather_area = std::nullopt,
                    .sound_bank = std::move(bank),
                    .chests = std::move(chests),
@@ -179,29 +196,6 @@ std::uint8_t PlatformGeometryGroup(
   return static_cast<std::uint8_t>(platform.group.value_or(kNoGroup));
 }
 
-MpdTileCell TileCellOf(const Content::RoomTileCell& cell) noexcept {
-  constexpr std::uint32_t kOccludesView = 1;
-  constexpr std::uint32_t kSphereFloor = 2;
-  const auto bit = [](bool value) { return value ? 1U : 0U; };
-  MpdTileCell tile{};
-  tile.surface_kind = cell.surface_kind;
-  tile.is_slope = bit(cell.slope);
-  tile.blocks_sphere_terrain = bit(cell.blocks_sphere);
-  tile.passability = static_cast<std::uint32_t>(cell.passability);
-  tile.has_event_trigger = bit(cell.event_trigger);
-  tile.is_platform_docked = bit(cell.door);
-  tile.has_room_trigger = bit(cell.room_trigger);
-  tile.is_pit = bit(cell.pit);
-  tile.occlusion_and_floor_flags = (cell.occludes_view ? kOccludesView : 0U) |
-                                   (cell.sphere_floor ? kSphereFloor : 0U);
-  tile.forbids_gimmick_placement = bit(cell.no_gimmick);
-  tile.ai_area = cell.ai_area;
-  tile.ai_no_walk = bit(cell.ai_no_walk);
-  tile.ai_no_flight = bit(cell.ai_no_flight);
-  tile.ai_terrain_classes = cell.ai_terrain_classes;
-  return tile;
-}
-
 MovingPlatform InitialMovingPlatform(
     const Content::RoomMovingPlatform& record) {
   constexpr std::uint8_t kNoRider = 127;
@@ -210,7 +204,7 @@ MovingPlatform InitialMovingPlatform(
                           .waypoints = {},
                           .segments = {},
                           .path = {},
-                          .deck_cell = TileCellOf(record.deck_cell)};
+                          .deck_cell = record.deck_cell};
   const std::size_t points =
       std::min(record.waypoints.size(), platform.waypoints.size());
   for (std::size_t index = 0; index < points; ++index) {

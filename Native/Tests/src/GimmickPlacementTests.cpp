@@ -35,6 +35,7 @@
 #include "Content/ActorAssetsLive.hpp"
 #include "Content/CdDriveLive.hpp"
 #include "Content/ModuleData.hpp"
+#include "Content/RoomDefinition.hpp"
 #include "Content/RoomGameplay.hpp"
 #include "Content/RoomNavigation.hpp"
 #include "Core/Memory/HeapLive.hpp"
@@ -47,6 +48,7 @@
 #include "Field/ActorCollisionLive.hpp"
 #include "Field/ChestInteractions.hpp"
 #include "Field/ChestInteractionsLive.hpp"
+#include "Field/CollisionMap.hpp"
 #include "Field/CollisionMapLive.hpp"
 #include "Field/Doors.hpp"
 #include "Field/GimmickAnimationQueue.hpp"
@@ -1414,6 +1416,15 @@ struct ActorTileTriggerLiveFixture {
   }
 };
 
+// A 2x2 room whose tile 1, 1 is a pit.
+VS::Content::RoomDefinition PitRoom() {
+  constexpr std::size_t kPitTile = 3;
+  std::vector<VS::Content::RoomTileCell> cells(kPitTile + 1);
+  cells[kPitTile].pit = true;
+  return VS::test_support::CollisionRoom(
+      VS::test_support::FlatCollision(2, 2, 0, 0, 0), std::move(cells));
+}
+
 struct ScriptedFallDoorFixture {
   ActorTileTriggerLiveFixture actors;
   alignas(VS::Core::Memory::kHeapUnitBytes)
@@ -1426,10 +1437,7 @@ struct ScriptedFallDoorFixture {
       VS::Field::LoadLiveRoomTransition();
   VS::Field::MpdDoorRecord saved_entrance = VS::Field::entranceDoorRecord;
   decltype(VS::Field::zoneContext) saved_zone = VS::Field::zoneContext;
-  VS::Field::MpdCollisionHeader collision{
-      .width = 2, .height = 2, .height_origin = 0, .cell_count = 4};
-  std::array<VS::Field::MpdTileCell, 4> cells{};
-  VS::test_support::ScopedRoomInstance room;
+  VS::test_support::ScopedRoomInstance room{PitRoom()};
 
   // The room environment's fall destination: slot 3 of `zone`.
   void FallTo(std::uint32_t zone) const {
@@ -1450,12 +1458,7 @@ struct ScriptedFallDoorFixture {
     VS::Field::StoreLiveRoomTransition({});
     VS::Field::zoneContext = {};
     VS::Field::zoneContext.zone_id = 9;
-    cells[3].is_pit = 1;
     FallTo(9);
-    VS::Field::roomData.collision_map = &collision;
-    VS::Field::roomData.tile_cells = cells.data();
-    VS::Field::roomData.header.collision_map_length = sizeof collision;
-    VS::Field::roomData.header.tile_cells_length = sizeof cells;
   }
   ~ScriptedFallDoorFixture() {
     if (VS::Field::zoneContext.zone_disc_request != nullptr) {
@@ -2725,7 +2728,7 @@ TEST_CASE("Scripted fall producer initializes the complete transition door",
   fixture.FallTo(destination_zone);
   REQUIRE(VS::Field::LiveRoomFallDestination() ==
           VS::Content::RoomSlotRef{.zone = destination_zone, .slot = 3});
-  REQUIRE(VS::Field::LiveCollisionCellOrAbsent(1, 1, 0)->is_pit == 1);
+  REQUIRE(VS::Field::LiveCollisionCellOrAbsent(1, 1, 0)->pit);
   VS::Actors::ActorLocation location{};
   location.packed_tile.word =
       std::bit_cast<std::int32_t>(std::uint32_t{0xC0010001});
@@ -3805,30 +3808,42 @@ TEST_CASE(
   CHECK_FALSE(VS::Field::FinishDoorAnimation(host));
 }
 
-TEST_CASE("Native door collision preserves every packed cell field except XOR5",
+TEST_CASE("Native door collision changes only its cells' passability by XOR5",
           "[door-collision-live][field]") {
   RoomObjectRecordFixture room;
-  const VS::Field::RoomDataRecord saved = VS::Field::roomData;
-  VS::Field::MpdCollisionHeader collision{
-      .width = 2, .height = 2, .height_origin = 0, .cell_count = 4};
-  std::array<VS::Field::MpdTileCell, 4> cells{};
-  VS::Field::roomData.collision_map = &collision;
-  VS::Field::roomData.tile_cells = cells.data();
-  VS::Field::roomData.header.collision_map_length = sizeof collision;
-  VS::Field::roomData.header.tile_cells_length = sizeof cells;
+  room.room.Room().navigation.collision =
+      VS::test_support::FlatCollision(2, 2, 0, 0, 0);
+  room.room.RebuildHeights();
+  // Every other field set, so a toggle that changed one shows.
+  const VS::Content::RoomTileCell marked{.surface_kind = 5,
+                                         .slope = true,
+                                         .event_trigger = true,
+                                         .room_trigger = true,
+                                         .occludes_view = true,
+                                         .no_gimmick = true,
+                                         .ai_area = 10,
+                                         .ai_no_flight = true,
+                                         .ai_terrain_classes = 5};
   room.locks[0].record.tile = {.x = 0, .z = 1};
   room.locks[0].record.companion = VS::Content::RoomDoorCompanion::kMinusZ;
   REQUIRE(VS::Field::DoorKind(room.locks[0].record) == 4);
-  for (std::uint32_t passability = 0; passability < 8; ++passability) {
-    const auto word = (0xA5A5A5A5 & ~0x1C00u) | (passability << 10);
-    for (auto& cell : cells) cell = std::bit_cast<VS::Field::MpdTileCell>(word);
+  constexpr unsigned int kFieldValues = 8;
+  constexpr unsigned int kOpenPassability = 5;
+  for (unsigned int passability = 0; passability < kFieldValues;
+       ++passability) {
+    VS::Content::RoomTileCell cell = marked;
+    cell.passability = VS::Field::PassabilityField(passability);
+    std::vector<VS::Content::RoomTileCell>& cells = room.room.Cells();
+    cells.assign(4, cell);
     VS::Field::ToggleDoorCollisionEntry(&room.locks[0]);
-    CHECK(std::bit_cast<std::uint32_t>(cells[0]) == (word ^ (5u << 10)));
-    CHECK(std::bit_cast<std::uint32_t>(cells[2]) == (word ^ (5u << 10)));
-    CHECK(std::bit_cast<std::uint32_t>(cells[1]) == word);
-    CHECK(std::bit_cast<std::uint32_t>(cells[3]) == word);
+    VS::Content::RoomTileCell toggled = cell;
+    toggled.passability =
+        VS::Field::PassabilityField(passability ^ kOpenPassability);
+    CHECK(cells[0] == toggled);
+    CHECK(cells[2] == toggled);
+    CHECK(cells[1] == cell);
+    CHECK(cells[3] == cell);
   }
-  VS::Field::roomData = saved;
 }
 
 TEST_CASE(
@@ -6993,31 +7008,37 @@ TEST_CASE(
 }
 
 namespace {
+// A 2x2 collision grid, every sample code 0 and every cell open, on the
+// current room: a test's own room fixture's, or a room of its own.
 struct GimmickPointLiveFixture : GimmickResourcesLiveFixture {
-  decltype(VS::Field::roomData) saved_room = VS::Field::roomData;
   decltype(VS::Actors::actorRecords) saved_actors = VS::Actors::actorRecords;
-  struct CollisionStorage {
-    VS::Field::MpdCollisionHeader header{
-        .width = 2, .height = 2, .height_origin = 0, .cell_count = 4};
-    std::array<std::uint16_t, 8> descriptors{};
-    std::array<std::uint8_t, 16> pattern{};
-  } collision;
-  std::array<VS::Field::MpdTileCell, 4> cells{};
+  std::optional<VS::test_support::ScopedRoomInstance> own_room;
   VS::Actors::ActorRecord actor{};
   GimmickPointLiveFixture() {
     std::fill_n(VS::Field::gimmickInstances.begin(), saved_instances.size(),
                 nullptr);
     std::fill_n(VS::Actors::actorRecords.begin(), saved_actors.size(), nullptr);
-    VS::Field::roomData = {};
-    VS::Field::roomData.collision_map = &collision.header;
-    VS::Field::roomData.tile_cells = cells.data();
-    VS::Field::roomData.header.collision_map_length = sizeof(collision);
-    VS::Field::roomData.header.tile_cells_length = sizeof(cells);
+    if (VS::Field::CurrentRoomInstance() == nullptr) own_room.emplace();
+    VS::Field::RoomInstance& room = Room();
+    room.room.navigation.collision =
+        VS::test_support::FlatCollision(2, 2, 0, 0, 0);
+    room.room.navigation.tiles.assign(4, VS::Content::RoomTileCell{});
+    VS::test_support::RebuildRoomHeights(room);
   }
   ~GimmickPointLiveFixture() {
-    VS::Field::roomData = saved_room;
     std::copy(saved_actors.begin(), saved_actors.end(),
               VS::Actors::actorRecords.begin());
+  }
+  GimmickPointLiveFixture(const GimmickPointLiveFixture&) = delete;
+  GimmickPointLiveFixture& operator=(const GimmickPointLiveFixture&) = delete;
+  GimmickPointLiveFixture(GimmickPointLiveFixture&&) = delete;
+  GimmickPointLiveFixture& operator=(GimmickPointLiveFixture&&) = delete;
+
+  [[nodiscard]] static VS::Field::RoomInstance& Room() {
+    return *VS::Field::CurrentRoomInstance();
+  }
+  [[nodiscard]] static std::vector<VS::Content::RoomTileCell>& Cells() {
+    return Room().room.navigation.tiles;
   }
 };
 }  // namespace
@@ -7044,10 +7065,8 @@ TEST_CASE(
 
 TEST_CASE("Native gimmick point placement rejects actual probe bit twenty",
           "[gimmick-placeability-live][field]") {
-  GimmickPointLiveFixture fixture;
-  const auto original = std::bit_cast<std::uint32_t>(fixture.cells[0]);
-  fixture.cells[0] =
-      std::bit_cast<VS::Field::MpdTileCell>(original | (1u << 20));
+  const GimmickPointLiveFixture fixture;
+  GimmickPointLiveFixture::Cells()[0].no_gimmick = true;
   auto queries = VS::Field::CaptureLiveActorCollisionContext();
   CHECK_FALSE(
       VS::Field::CanPlaceGimmickAtPointWithContext(queries, {64, 64, 0}));
@@ -7060,9 +7079,12 @@ TEST_CASE(
     "[gimmick-placeability-live][field]") {
   GimmickPointLiveFixture fixture;
   CHECK(VS::Field::CanPlaceGimmickAtPointEntry(INT32_MAX, INT32_MIN, 0) == 0);
-  VS::Field::roomData.collision_map = nullptr;
-  CHECK_FALSE(VS::Field::CaptureLiveCollisionRoomInputs().heights);
-  VS::Field::roomData.header.collision_map_length = 0;
+  // A room without collision has no cells either.
+  VS::Field::RoomInstance& room = GimmickPointLiveFixture::Room();
+  room.room.navigation.collision.reset();
+  room.room.navigation.tiles.clear();
+  VS::test_support::RebuildRoomHeights(room);
+  CHECK_FALSE(VS::Field::CaptureLiveCollisionRoomInputs().map);
   CHECK(VS::Field::CanPlaceGimmickAtPointEntry(64, 64, 0) == 0);
 }
 
@@ -7265,7 +7287,7 @@ TEST_CASE("Native save point query returns unsigned activation bytes",
   RoomTriggerLiveFixture room;
   GimmickPointLiveFixture placement;
   VS::Actors::actorRecords[0] = &placement.actor;
-  placement.cells[0].has_room_trigger = 1;
+  GimmickPointLiveFixture::Cells()[0].room_trigger = true;
   auto& trigger = room.Triggers()[0];
   trigger.record.kind = VS::Content::RoomFloorTriggerKind::kSavePoint;
   VS::State::stateFlags.floor_traps_disabled_20 = 0;
@@ -7300,7 +7322,7 @@ TEST_CASE("Native save point query refuses missing and suppressed trigger data",
   RoomTriggerLiveFixture room;
   GimmickPointLiveFixture placement;
   VS::Actors::actorRecords[0] = &placement.actor;
-  placement.cells[0].has_room_trigger = 1;
+  GimmickPointLiveFixture::Cells()[0].room_trigger = true;
   auto& trigger = room.Triggers()[0];
   trigger.record.kind = VS::Content::RoomFloorTriggerKind::kSavePoint;
   trigger.activation = 7;
@@ -7315,7 +7337,7 @@ TEST_CASE("Native save point query refuses missing and suppressed trigger data",
   CHECK(VS::Field::CurrentSavePointIdEntry() == 7);
   VS::Field::InvalidateLiveInteractionTargets();
   CHECK(VS::Field::CurrentSavePointIdEntry() == 7);
-  placement.cells[0].has_room_trigger = 0;
+  GimmickPointLiveFixture::Cells()[0].room_trigger = false;
   CHECK(VS::Field::CurrentSavePointIdEntry() == 0);
   VS::Actors::actorRecords[0] = nullptr;
   CHECK(VS::Field::CurrentSavePointIdEntry() == 0);

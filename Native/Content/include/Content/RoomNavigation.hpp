@@ -50,6 +50,11 @@ enum class RoomPassability : std::uint8_t {
   kClosedBelowSum,         // closed where local x + z < tile size
   kClosedBelowDifference,  // closed where local x < local z
   kClosed,
+  // Runtime only: a door's XOR 5 toggle turns kClosedBelowSum and
+  // kClosedAboveDifference into 6 and 7, which the rules read as kClosed.
+  // Room content refuses both.
+  kToggledBelowSum,
+  kToggledAboveDifference,
 };
 
 // A tile cell (Field/Mpd.hpp MpdTileCell; bit numbers in comments).
@@ -75,6 +80,11 @@ struct RoomTileCell {
   std::uint32_t ai_terrain_classes = 0;
   bool operator==(const RoomTileCell&) const = default;
 };
+
+// The cell as the MPD's tile cell word, each field masked to its bits and the
+// unread bits clear: the view the cell bit rules test (SphereDraw,
+// RoomAiMap). EncodeRoomNavigation refuses fields that do not fit instead.
+[[nodiscard]] std::uint32_t RoomTileCellWord(const RoomTileCell& cell) noexcept;
 
 // The camera look-at clamp in tiles (Field/Camera.cpp ClampCameraLookAtToZone).
 struct RoomCameraBounds {

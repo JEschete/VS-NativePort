@@ -2,9 +2,11 @@
 
 #include <array>
 #include <cstdint>
+#include <expected>
 #include <memory>
 #include <optional>
 #include <span>
+#include <string>
 #include <vector>
 
 #include "Audio/SoundEffectBank.hpp"
@@ -12,6 +14,7 @@
 #include "Content/RoomDefinition.hpp"
 #include "Content/RoomGameplay.hpp"
 #include "Content/RoomNavigation.hpp"
+#include "Field/CollisionSampling.hpp"
 #include "Field/DoorRecord.hpp"
 #include "Field/Mpd.hpp"
 #include "Field/PlatformPlacement.hpp"
@@ -89,20 +92,15 @@ struct MovingPlatform {
   std::array<MovingPlatformWaypoint, kMpdPlatformSegments> segments{};
   // Where it runs: from its first waypoint toward the second, with no rider.
   MovingPlatformWaypointState path;
-  // The deck's tile cell in the room file's layout until the room's cells are
-  // typed; its docked bit holds whether the platform is docked.
-  MpdTileCell deck_cell{};
+  // The deck's tile cell, starting from the record's; its door bit holds
+  // whether the platform is docked.
+  Content::RoomTileCell deck_cell;
 };
 
 // The geometry group the platform moves, 255 for none, as the room file
 // stores it.
 [[nodiscard]] std::uint8_t PlatformGeometryGroup(
     const Content::RoomMovingPlatform& platform) noexcept;
-
-// `cell` in the room file's tile cell layout. A converted room's fields fit
-// it, as its room file encoding checks before the room loads.
-[[nodiscard]] MpdTileCell TileCellOf(
-    const Content::RoomTileCell& cell) noexcept;
 
 // The platform as the room starts it.
 [[nodiscard]] MovingPlatform InitialMovingPlatform(
@@ -111,8 +109,13 @@ struct MovingPlatform {
 struct RoomInstance {
   // The records the instance was built from; null for a test's room.
   Content::SharedRoom definition;
-  // The game's copy of the records.
+  // The game's copy of the records. The game changes its tile cells
+  // (room.navigation.tiles: doors, chests and switches set passability).
   Content::RoomDefinition room;
+  // The collision height samples built from room.navigation.collision; a map
+  // with no header when the room has no collision, and the reason when its
+  // records do not fit the runtime's 16-bit grid header.
+  std::expected<CollisionHeightMap, std::string> heights;
   // The weather area in world units, once InitializeRoomBackgroundColors has
   // derived it from the environment's cells; the original wrote it over the
   // record.

@@ -8,6 +8,7 @@
 #include <span>
 
 #include "Battle/TargetingDraw.hpp"
+#include "Content/RoomNavigation.hpp"
 #include "Core/Math/ScalarMath.hpp"
 
 // The battle target sphere's per-frame drawing: the wire line primitive, the
@@ -179,9 +180,9 @@ class SphereTerrainSource {
 
   // Width in tiles << 4 in the low halfword, height in tiles from bit 20.
   [[nodiscard]] virtual std::int32_t MapDimensions() = 0;
-  // The collision cell word of an in-bounds tile.
-  [[nodiscard]] virtual std::uint32_t CellWord(std::int32_t tile_x,
-                                               std::int32_t tile_z) = 0;
+  // The collision cell of an in-bounds tile.
+  [[nodiscard]] virtual Content::RoomTileCell Cell(std::int32_t tile_x,
+                                                   std::int32_t tile_z) = 0;
   // The height of the gimmick stack on a tile, 0 for none.
   [[nodiscard]] virtual std::int32_t TileStackOffset(std::int32_t tile_x,
                                                      std::int32_t tile_z) = 0;

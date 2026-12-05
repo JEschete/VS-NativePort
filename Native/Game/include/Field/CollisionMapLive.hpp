@@ -2,40 +2,40 @@
 // Hand-maintained (tools/port/owned.csv).
 #include <cstdint>
 #include <optional>
+#include <span>
 
+#include "Content/RoomNavigation.hpp"
 #include "Field/CollisionMap.hpp"
 #include "Field/PlatformPlacement.hpp"
 
-namespace VS::Field {
-struct MpdTileCell;
-}  // namespace VS::Field
 namespace VS::Core::Gte {
 struct SVECTOR;
 }  // namespace VS::Core::Gte
 
-// Binds the typed room collision map rules (CollisionMap.hpp) to the loaded
-// room and the gimmick and actor tables, in the
-// shapes the copied callers use. Cells come back as pointers into the room's
-// tables so callers can change them; a missing cell is null.
+// Binds the typed room collision map rules (CollisionMap.hpp) to the current
+// room instance (its tile cells and height samples, LoadedRoom.hpp) and the
+// gimmick and actor tables. Cells come back as pointers into the instance's
+// tile cells or platform decks so callers can change them; a missing cell is
+// null.
 namespace VS::Field {
 [[nodiscard]] CollisionRoomInputs CaptureLiveCollisionRoomInputs();
 
-// The room's cell table; null when the room has none.
-VS::Field::MpdTileCell* LiveRoomCollisionCells();
+// The room instance's tile cells; empty when no room is loaded.
+std::span<Content::RoomTileCell> LiveRoomCollisionCells();
 int LiveCollisionMapDimensions(int unused);
 // The current room instance's camera bounds; nullopt when no room is loaded,
 // the room has none, or they do not fit the zone context (logged).
 std::optional<CameraBounds> LiveRoomCameraBounds();
-VS::Field::MpdTileCell* LiveCollisionCellAt(unsigned int tile_x,
-                                            unsigned int tile_z, int layer);
+Content::RoomTileCell* LiveCollisionCellAt(unsigned int tile_x,
+                                           unsigned int tile_z, int layer);
 // For the readers the original let dereference a missed lookup: never null,
 // a missing cell reads as a shared kAbsentCellWord cell (#288).
-const VS::Field::MpdTileCell* LiveCollisionCellOrAbsent(unsigned int tile_x,
-                                                        unsigned int tile_z,
-                                                        int layer);
+const Content::RoomTileCell* LiveCollisionCellOrAbsent(unsigned int tile_x,
+                                                       unsigned int tile_z,
+                                                       int layer);
 // Returns 1 when a cell was changed; a cell outside the tables is refused.
 int SetLiveCollisionCellBlocked(int tile_x, int tile_z, int layer, int blocked);
-VS::Field::MpdTileCell* FindLiveCollisionCellAtPosition(
+Content::RoomTileCell* FindLiveCollisionCellAtPosition(
     const VS::Core::Gte::SVECTOR* position, int layer);
 
 std::int16_t LiveInterpolatedFloorHeight(int world_x, int world_z);

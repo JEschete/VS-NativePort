@@ -71,11 +71,11 @@ class FakeCameraHost final : public fx::CameraHost {
   }
   [[nodiscard]] bool IsInteractionPaused() override { return paused; }
   [[nodiscard]] fx::CameraBounds ZoneBounds() override { return bounds; }
-  [[nodiscard]] std::optional<std::uint8_t> CollisionCellFlags(
-      int tile_x, int tile_z, int layer) override {
+  [[nodiscard]] std::optional<bool> CellOccludesView(int tile_x, int tile_z,
+                                                     int layer) override {
     calls.push_back(
-        std::format("CollisionCellFlags {} {} {}", tile_x, tile_z, layer));
-    return cell_flags;
+        std::format("CellOccludesView {} {} {}", tile_x, tile_z, layer));
+    return occludes_view;
   }
   void ApplyGeometryOcclusion(int tile_x, int tile_z, int layer,
                               bool far_camera) override {
@@ -156,7 +156,7 @@ class FakeCameraHost final : public fx::CameraHost {
   bool paused = false;
   fx::CameraBounds bounds{
       .min_x = -100, .min_z = -100, .max_x = 100, .max_z = 100};
-  std::optional<std::uint8_t> cell_flags = std::uint8_t{0};
+  std::optional<bool> occludes_view = false;
   std::uint32_t control_mode = 0;
   std::uint32_t flow_mode = 0;
   bool shoulder_pages = false;
@@ -518,7 +518,7 @@ TEST_CASE("Action camera without a battle action holds still",
     fx::TrackActionCameraTarget(host, state, 0);
   }
   CHECK(state.camera.look_at == fx::CameraVector{kOne, -kOne, kOne});
-  CHECK(host.Called("CollisionCellFlags 1 2 0"));
+  CHECK(host.Called("CellOccludesView 1 2 0"));
   CHECK(host.Called("ClearGeometryOcclusion"));
   host.placement.reset();
   host.flow_mode = 0;
@@ -562,23 +562,23 @@ TEST_CASE("Camera tile constraint toggles the geometry occlusion",
   FakeCameraHost host;
   fx::FieldCameraState state;
   const actors::PackedTile tile{.x = 1, .layer = 0, .z = 2, .spare = 0};
-  host.cell_flags = 1;
+  host.occludes_view = true;
   state.spherical.preferred_distance = fx::kFarCameraDistance;
   fx::UpdateCameraTileConstraint(host, state, 0, tile);
   state.spherical.preferred_distance = fx::kNearCameraDistance;
   fx::UpdateCameraTileConstraint(host, state, 0, tile);
-  host.cell_flags = 2;
+  host.occludes_view = false;
   fx::UpdateCameraTileConstraint(host, state, 0, tile);
   CHECK(host.calls ==
-        Calls{"CollisionCellFlags 1 2 0", "ApplyGeometryOcclusion 1 2 0 1",
-              "CollisionCellFlags 1 2 0", "ApplyGeometryOcclusion 1 2 0 0",
-              "CollisionCellFlags 1 2 0", "ClearGeometryOcclusion"});
+        Calls{"CellOccludesView 1 2 0", "ApplyGeometryOcclusion 1 2 0 1",
+              "CellOccludesView 1 2 0", "ApplyGeometryOcclusion 1 2 0 0",
+              "CellOccludesView 1 2 0", "ClearGeometryOcclusion"});
   host.calls.clear();
   host.state_flags = 0x30000;
-  host.cell_flags.reset();
+  host.occludes_view.reset();
   fx::UpdateCameraTileConstraint(host, state, 0, tile);
   CHECK(host.calls ==
-        Calls{"CollisionCellFlags 0 0 3", "ClearGeometryOcclusion"});
+        Calls{"CellOccludesView 0 0 3", "ClearGeometryOcclusion"});
   REQUIRE(warnings.messages.size() == 1);
   CHECK(warnings.messages[0] ==
         "camera tile has no authored collision cell: x=0 z=0 layer=3");

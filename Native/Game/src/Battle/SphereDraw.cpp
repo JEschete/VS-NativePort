@@ -6,8 +6,10 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <utility>
 
 #include "Battle/TargetingDraw.hpp"
+#include "Content/RoomNavigation.hpp"
 #include "Core/Math/ScalarMath.hpp"
 
 namespace VS::Battle {
@@ -124,11 +126,7 @@ constexpr unsigned kMapWidthShift = 4;
 constexpr unsigned kMapHeightShift = 20;
 constexpr std::int32_t kOpenTerrain = 0x10000;
 constexpr std::uint32_t kBlockedTerrain = 0xF0800000;
-constexpr unsigned kBlocksTerrainBit = 6;
-constexpr unsigned kPassabilityShift = 10;
-constexpr std::uint32_t kPassabilityMask = 7;
 constexpr std::uint32_t kBlockedPassability = 5;
-constexpr unsigned kFloorFlagBit = 19;
 constexpr std::uint8_t kGimmickObjectMask = 7;
 constexpr std::uint8_t kLowGimmickObjects = 2;
 constexpr std::int32_t kLowGimmickLift = 0x20;
@@ -143,10 +141,6 @@ constexpr unsigned kCeilingShift = 17;
 constexpr std::uint32_t kFloorFieldMask = 0x7FFF;
 constexpr unsigned kFloorFieldShift = 2;
 constexpr std::uint32_t kPassabilityFlagScale = 6;
-
-[[nodiscard]] constexpr bool Bit(std::uint32_t word, unsigned bit) noexcept {
-  return ((word >> bit) & 1U) != 0;
-}
 
 struct TerrainHeights {
   std::int32_t low = kHeightLimit;
@@ -181,15 +175,14 @@ struct TerrainHeights {
 
 // One tile's cache word; nullopt when its gimmick stack has no gimmick.
 [[nodiscard]] std::optional<std::int32_t> CacheTile(
-    std::int32_t tile_x, std::int32_t tile_z, std::uint32_t cell,
+    std::int32_t tile_x, std::int32_t tile_z, const Content::RoomTileCell& cell,
     std::uint8_t& flag, SphereTerrainSource& source) {
-  if (Bit(cell, kBlocksTerrainBit)) {
+  if (cell.blocks_sphere) {
     flag = 0;
     return static_cast<std::int32_t>(kBlockedTerrain);
   }
-  const std::uint32_t passability =
-      (cell >> kPassabilityShift) & kPassabilityMask;
-  if (passability >= kBlockedPassability && !Bit(cell, kFloorFlagBit)) {
+  const std::uint32_t passability = std::to_underlying(cell.passability);
+  if (passability >= kBlockedPassability && !cell.sphere_floor) {
     return kOpenTerrain;
   }
   std::int32_t value = kOpenTerrain;
@@ -346,7 +339,7 @@ SphereTerrainRow CacheSphereTerrainRow(std::int16_t x, std::int16_t z,
       continue;
     }
     const std::optional<std::int32_t> value =
-        CacheTile(tile_x, tile_z, source.CellWord(tile_x, tile_z),
+        CacheTile(tile_x, tile_z, source.Cell(tile_x, tile_z),
                   result.flags[column], source);
     if (!value.has_value()) {
       result.status = SphereTerrainRowStatus::kMissingGimmick;

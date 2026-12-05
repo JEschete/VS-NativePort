@@ -18,6 +18,7 @@
 #include "Actors/ActorRecord.hpp"
 #include "Actors/ActorSpawningLive.hpp"
 #include "Actors/ModelInstance.hpp"
+#include "Content/RoomNavigation.hpp"
 #include "Core/Log.hpp"
 #include "Core/Math/ScalarMath.hpp"
 #include "Field/ActorCollision.hpp"
@@ -228,7 +229,7 @@ std::optional<GimmickSupportState> ActorCollisionContext::GimmickState(
 std::optional<CollisionCellRef> ActorCollisionContext::CellAt(
     std::int16_t world_x, std::int16_t world_z, std::int32_t layer) const {
   const auto& cells = RequiredInput(room_.cells);
-  std::span<const std::uint32_t> platforms;
+  std::span<const Content::RoomTileCell> platforms;
   if (!cells.empty() && layer >= kPlatformCollisionLayer) {
     platforms = RequiredInput(room_.platform_cells);
   }
@@ -243,7 +244,7 @@ std::optional<std::uint32_t> ActorCollisionContext::CellWord(
                                         ? room_.cells
                                         : room_.platform_cells);
   if (cell.index >= cells.size()) return std::nullopt;
-  return cells[cell.index];
+  return Content::RoomTileCellWord(cells[cell.index]);
 }
 
 std::int16_t ActorCollisionContext::FloorHeight(std::int32_t x,

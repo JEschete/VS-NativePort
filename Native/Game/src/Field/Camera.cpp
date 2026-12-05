@@ -90,7 +90,6 @@ constexpr std::uint32_t kActorModelShownFlag = 2;
 // flag that marks a view trigger.
 constexpr std::uint32_t kPlatformLayerMask = 0x70000;
 constexpr int kPlatformLayerShift = 16;
-constexpr std::uint8_t kCellOccludesView = 1;
 
 // func_80069D78: the facing word keeps its low 15 bits.
 constexpr std::uint32_t kFacingKeepMask = 0x7FFF;
@@ -932,15 +931,15 @@ void UpdateCameraTileConstraint(CameraHost& host, const FieldCameraState& state,
     cell_z = tile.z;
     layer = tile.layer;
   }
-  const std::optional<std::uint8_t> flags =
-      host.CollisionCellFlags(cell_x, cell_z, layer);
-  if (!flags) {
+  const std::optional<bool> occludes =
+      host.CellOccludesView(cell_x, cell_z, layer);
+  if (!occludes) {
     VS::Core::LogWarn(kChannel,
                       "camera tile has no authored collision cell: x={} z={} "
                       "layer={}",
                       cell_x, cell_z, layer);
   }
-  if (flags && (*flags & kCellOccludesView) != 0) {
+  if (occludes.value_or(false)) {
     host.ApplyGeometryOcclusion(
         tile.x, tile.z, tile.layer,
         state.spherical.preferred_distance == kFarCameraDistance);

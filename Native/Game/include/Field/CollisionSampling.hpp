@@ -8,11 +8,14 @@
 #include <string>
 #include <vector>
 
-// The room collision map's height samples. The map is an MPD collision section
-// (an 8-byte width/height/origin/cell-count header, a floor and a ceiling
-// descriptor per tile, then 4x4 signed sample patterns); the sampler reads it
-// as checked bytes, so a short or malformed map reports no height instead of
-// reading past it.
+#include "Content/RoomNavigation.hpp"
+
+// The room collision map's height samples. The runtime builds them from the
+// room's typed collision records (Content::RoomCollision); the MPD collision
+// section decoder (an 8-byte width/height/origin/cell-count header, a floor
+// and a ceiling descriptor per tile, then 4x4 signed sample patterns) stays
+// for the legacy readers and reads checked bytes, so a short or malformed map
+// reports no height instead of reading past it.
 namespace VS::Field {
 struct CollisionMapHeader {
   std::int16_t width = 0;
@@ -27,9 +30,6 @@ inline constexpr int kCollisionFloorLayer = 0;
 inline constexpr int kCollisionCeilingLayer = 1;
 inline constexpr std::size_t kCollisionSamplesPerTile = 16;
 
-// The live room's collision map bytes; empty when no room is loaded.
-[[nodiscard]] std::span<const std::byte> LiveRoomCollisionMap();
-
 // Returns a sample's height code (func_80099514): the low 7 bits hold the
 // height and bit 7 the pattern's no-floor bit. A sample or layer outside the
 // map returns kCollisionHeightInvalid.
@@ -37,12 +37,15 @@ inline constexpr std::size_t kCollisionSamplesPerTile = 16;
     std::span<const std::byte> collision_map, std::uint32_t sample_x,
     int sample_z, int layer);
 
-// Owned native samples. Legacy descriptor offsets and height biases are
-// resolved at import; queries retain no source storage.
+// Owned native samples; queries retain no source storage. A default map has
+// no header: every height reads as off the grid.
 class CollisionHeightMap {
  public:
+  // The room's samples, refused when the grid, its tile count or the height
+  // origin does not fit the 16-bit header or a layer does not hold 16 samples
+  // per tile.
   [[nodiscard]] static std::expected<CollisionHeightMap, std::string>
-  ImportLegacy(std::span<const std::byte> collision_map);
+  FromRecords(const Content::RoomCollision& collision);
 
   [[nodiscard]] const std::optional<CollisionMapHeader>& Header() const {
     return header_;

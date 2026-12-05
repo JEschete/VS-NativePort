@@ -15,8 +15,8 @@
 #include "Content/RoomNavigation.hpp"
 #include "Core/Math/Distance.hpp"
 #include "Field/Gimmicks.hpp"
-#include "Field/Mpd.hpp"
 #include "Field/Room.hpp"
+#include "TestSupport/RoomInstances.hpp"
 
 namespace {
 using VS::Battle::Ai::BuildRoomAiMap;
@@ -241,10 +241,11 @@ TEST_CASE("The battle runtime reads the current room as a bounded source",
           "[ai][room]") {
   const VS::Field::RoomDataRecord saved = VS::Field::roomData;
   VS::Field::roomData = {};
-  VS::Field::MpdCollisionHeader dimensions = {2, 3, 0, 6};
+  const VS::test_support::ScopedRoomInstance room{
+      VS::test_support::CollisionRoom(
+          VS::test_support::FlatCollision(2, 3, 0, 0, 0))};
   std::array<std::byte, VS::Battle::Ai::kRoomAuxiliaryHeaderBytes + 6>
       auxiliary{};
-  VS::Field::roomData.collision_map = &dimensions;
   VS::Field::roomData.ai_navigation = auxiliary.data();
   VS::Field::roomData.header.ai_navigation_length = 0x497;
   const RoomAiSource source =

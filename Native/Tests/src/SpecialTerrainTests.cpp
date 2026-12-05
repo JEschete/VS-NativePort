@@ -13,10 +13,10 @@
 #include "Battle/Ai/SpecialTerrainLive.hpp"
 #include "Content/ModuleData.hpp"
 #include "Field/Gimmicks.hpp"
-#include "Field/Mpd.hpp"
 #include "Field/Room.hpp"
 #include "Legacy/Psx.hpp"
 #include "Platform/GameFiber.hpp"
+#include "TestSupport/RoomInstances.hpp"
 
 static_assert(std::is_same_v<
               decltype(&VS::Battle::Ai::BuildLiveAiTerrainHeightsWithWorkspace),
@@ -33,18 +33,14 @@ struct SpecialTerrainFixture {
   VS::Field::RoomDataRecord saved_room = VS::Field::roomData;
   std::uint16_t flags[32][32]{};
   std::uint16_t heights[32][32]{};
-  alignas(VS::Field::MpdCollisionHeader)
-      std::array<unsigned char, 4120> collision{};
+  // A 32x32 room of open cells, every sample code 0, its heights from 16.
+  VS::test_support::ScopedRoomInstance room{VS::test_support::CollisionRoom(
+      VS::test_support::FlatCollision(32, 32, 16, 0, 0))};
 
   SpecialTerrainFixture() {
     VS::Battle::Ai::tileFlagMap = flags;
     VS::Battle::Ai::specialTerrainHeights = heights;
     VS::Field::roomData = {};
-    const VS::Field::MpdCollisionHeader header{32, 32, 16, 1024};
-    std::memcpy(collision.data(), &header, sizeof header);
-    VS::Field::roomData.collision_map =
-        reinterpret_cast<VS::Field::MpdCollisionHeader*>(collision.data());
-    VS::Field::roomData.header.collision_map_length = collision.size();
     constexpr std::array<int, 8> kX{0, 1, 1, 1, 0, -1, -1, -1};
     constexpr std::array<int, 8> kZ{-1, -1, 0, 1, 1, 1, 0, -1};
     for (unsigned index = 0; index < 8; ++index) {

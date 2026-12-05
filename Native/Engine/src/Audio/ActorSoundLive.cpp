@@ -20,13 +20,13 @@
 #include "Audio/SurfaceSounds.hpp"
 #include "Battle/Actor.hpp"
 #include "Battle/Damage.hpp"
+#include "Content/RoomNavigation.hpp"
 #include "Core/RandomLive.hpp"
 #include "Effects/WeatherPoolLive.hpp"
 #include "Field/Collision.hpp"
 #include "Field/CollisionMapLive.hpp"
 #include "Field/GimmickPlacementLive.hpp"
 #include "Field/Gimmicks.hpp"
-#include "Field/Mpd.hpp"
 #include "Legacy/Psx.hpp"
 
 using VS::Core::Gte::SVECTOR;
@@ -195,7 +195,7 @@ class LiveActorSoundHost final : public ActorSoundHost {
   std::optional<std::uint8_t> TileSurfaceKind(std::uint8_t tile_x,
                                               std::uint8_t tile_z,
                                               std::uint8_t layer) override {
-    const VS::Field::MpdTileCell* cell =
+    const Content::RoomTileCell* cell =
         Field::LiveCollisionCellAt(tile_x, tile_z, layer);
     if (cell == nullptr) return std::nullopt;
     return static_cast<std::uint8_t>(cell->surface_kind);

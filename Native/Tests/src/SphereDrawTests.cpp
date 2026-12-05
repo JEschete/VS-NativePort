@@ -12,6 +12,7 @@
 
 #include "Battle/SphereDraw.hpp"
 #include "Battle/TargetingDraw.hpp"
+#include "Content/RoomNavigation.hpp"
 #include "Core/Math/ScalarMath.hpp"
 
 namespace {
@@ -101,10 +102,6 @@ battle::SphereCursorTables CursorTables() {
 
 // ---- Terrain cache ----
 
-constexpr std::uint32_t kDoorShift = 10;
-constexpr std::uint32_t kFloorFlag = 1U << 19U;
-constexpr std::uint32_t kBlocks = 1U << 6U;
-
 constexpr std::int32_t Sample(std::int32_t floor, std::int32_t ceiling) {
   return static_cast<std::int32_t>(
       (static_cast<std::uint32_t>(floor) & 0x7FFFU) |
@@ -122,7 +119,8 @@ constexpr std::int32_t Packed(std::int32_t flat, std::int32_t top,
 class FakeTerrain final : public battle::SphereTerrainSource {
  public:
   std::int32_t dimensions = (16 << 4) | (16 << 20);
-  std::map<std::pair<std::int32_t, std::int32_t>, std::uint32_t> cells;
+  std::map<std::pair<std::int32_t, std::int32_t>, VS::Content::RoomTileCell>
+      cells;
   std::map<std::pair<std::int32_t, std::int32_t>, std::int32_t> stacks;
   std::optional<std::uint8_t> object = 3;
   // Floor of the sample at world (x, z); the ceiling is fixed.
@@ -132,9 +130,10 @@ class FakeTerrain final : public battle::SphereTerrainSource {
   std::vector<std::pair<std::int32_t, std::int32_t>> samples;
 
   std::int32_t MapDimensions() override { return dimensions; }
-  std::uint32_t CellWord(std::int32_t tile_x, std::int32_t tile_z) override {
+  VS::Content::RoomTileCell Cell(std::int32_t tile_x,
+                                 std::int32_t tile_z) override {
     const auto found = cells.find({tile_x, tile_z});
-    return found == cells.end() ? 0U : found->second;
+    return found == cells.end() ? VS::Content::RoomTileCell{} : found->second;
   }
   std::int32_t TileStackOffset(std::int32_t tile_x,
                                std::int32_t tile_z) override {
@@ -383,10 +382,13 @@ TEST_CASE("Sphere terrain row blocks and flags doors",
           "[battle][sphere-draw]") {
   FakeTerrain terrain;
   terrain.uneven = true;
-  terrain.cells[{1, 5}] = kBlocks;
-  terrain.cells[{2, 5}] = 2U << kDoorShift;
-  terrain.cells[{3, 5}] = 5U << kDoorShift;
-  terrain.cells[{4, 5}] = (5U << kDoorShift) | kFloorFlag;
+  using VS::Content::RoomPassability;
+  terrain.cells[{1, 5}] = {.blocks_sphere = true};
+  terrain.cells[{2, 5}] = {.passability =
+                               RoomPassability::kClosedAboveDifference};
+  terrain.cells[{3, 5}] = {.passability = RoomPassability::kClosed};
+  terrain.cells[{4, 5}] = {.passability = RoomPassability::kClosed,
+                           .sphere_floor = true};
   const auto row = battle::CacheSphereTerrainRow(640, 640, 4, terrain);
   CHECK(row.heights[0] == static_cast<std::int32_t>(0xF0800000U));
   CHECK(row.flags[0] == 0);

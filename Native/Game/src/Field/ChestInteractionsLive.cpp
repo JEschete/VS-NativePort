@@ -137,7 +137,7 @@ class LiveSavePointQueryHost final : public VS::Field::SavePointQueryHost {
     if (!Valid()) return false;
     const auto* cell =
         VS::Field::LiveCollisionCellOrAbsent(tile.x, tile.z, tile.layer);
-    return Valid() && (cell->has_room_trigger & 1) != 0;
+    return Valid() && cell->room_trigger;
   }
   std::optional<VS::Field::SavePointTriggerState> Trigger(
       const VS::Actors::PackedTile& tile) override {
@@ -152,23 +152,14 @@ class LiveSavePointQueryHost final : public VS::Field::SavePointQueryHost {
   }
 
  private:
+  // Whether the room the host was made in is still the current one.
   bool Valid() const {
     return generation_ == VS::Field::LiveInteractionTargetDomain().generation &&
-           collision_ == VS::Field::roomData.collision_map &&
-           collision_bytes_ ==
-               VS::Field::roomData.header.collision_map_length &&
-           cells_ == VS::Field::roomData.tile_cells &&
-           cell_bytes_ == VS::Field::roomData.header.tile_cells_length;
+           room_ == VS::Field::CurrentRoomInstance();
   }
   std::uint64_t generation_ =
       VS::Field::LiveInteractionTargetDomain().generation;
-  decltype(VS::Field::roomData.collision_map) collision_ =
-      VS::Field::roomData.collision_map;
-  std::uint32_t collision_bytes_ =
-      VS::Field::roomData.header.collision_map_length;
-  decltype(VS::Field::roomData.tile_cells) cells_ =
-      VS::Field::roomData.tile_cells;
-  std::uint32_t cell_bytes_ = VS::Field::roomData.header.tile_cells_length;
+  const VS::Field::RoomInstance* room_ = VS::Field::CurrentRoomInstance();
 };
 
 class LiveActorTileTriggerHost final : public VS::Field::ActorTileTriggerHost {
@@ -180,8 +171,7 @@ class LiveActorTileTriggerHost final : public VS::Field::ActorTileTriggerHost {
       const VS::Actors::PackedTile& tile) override {
     const auto* cell =
         VS::Field::LiveCollisionCellOrAbsent(tile.x, tile.z, tile.layer);
-    return {.room_trigger = cell->has_room_trigger != 0,
-            .pit = cell->is_pit != 0};
+    return {.room_trigger = cell->room_trigger, .pit = cell->pit};
   }
   bool TransitionInProgress() override {
     return VS::Field::screenTransitionStep != 0;
@@ -316,10 +306,9 @@ class LiveAshleyTileHost final : public VS::Field::AshleyTileTriggerHost {
       const VS::Actors::PackedTile& tile) override {
     const auto* cell =
         VS::Field::LiveCollisionCellOrAbsent(tile.x, tile.z, tile.layer);
-    return {.actor = {.room_trigger = cell->has_room_trigger != 0,
-                      .pit = cell->is_pit != 0},
-            .event_trigger = cell->has_event_trigger != 0,
-            .docked_door = cell->is_platform_docked != 0};
+    return {.actor = {.room_trigger = cell->room_trigger, .pit = cell->pit},
+            .event_trigger = cell->event_trigger,
+            .docked_door = cell->door};
   }
   bool TransitionInProgress() override { return actor_.TransitionInProgress(); }
   std::optional<VS::Actors::PackedTile> LastTriggerTile(

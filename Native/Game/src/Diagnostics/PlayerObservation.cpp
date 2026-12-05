@@ -34,17 +34,17 @@
 #include "Battle/TargetingLive.hpp"
 #include "Battle/TargetingState.hpp"
 #include "Content/RoomGameplay.hpp"
+#include "Content/RoomNavigation.hpp"
 #include "Core/Text/TextCode.hpp"
 #include "Diagnostics/GameplayTrace.hpp"
 #include "Event/ScriptVmLiveState.hpp"
 #include "Field/ChestInteractionsLive.hpp"
 #include "Field/CollisionMapLive.hpp"
+#include "Field/CollisionSampling.hpp"
 #include "Field/DoorRecord.hpp"
 #include "Field/Gimmicks.hpp"
 #include "Field/Interactions.hpp"
 #include "Field/LoadedRoom.hpp"
-#include "Field/Mpd.hpp"
-#include "Field/Room.hpp"
 #include "Input/ControllerLiveState.hpp"
 #include "Items/InventoryLive.hpp"
 #include "Items/LootLive.hpp"
@@ -73,8 +73,23 @@ using VS::Battle::kWarlockSpellThunderburst;
 
 namespace VS::Game {
 namespace {
-constexpr unsigned kFullyBlockedPassability = 5;
 constexpr int kFootprintClearFlag = 4;
+
+// The current room's collision grid; null when no room is loaded, it has no
+// collision or its records were refused.
+const VS::Field::CollisionMapHeader* LiveCollisionGrid() {
+  const VS::Field::RoomInstance* const room = VS::Field::CurrentRoomInstance();
+  if (room == nullptr || !room->heights || !room->heights->Header()) {
+    return nullptr;
+  }
+  return &*room->heights->Header();
+}
+
+// Whether a cell's passability is one room content can author: a door toggle
+// can also leave the runtime-only kToggled states.
+bool KnownPassability(const VS::Content::RoomTileCell& cell) {
+  return cell.passability <= VS::Content::RoomPassability::kClosed;
+}
 void InspectActorActions(const VS::Battle::ActorStats& stats,
                          PlayerActorObservation& snapshot) {
   for (const auto& limb : stats.limb_actions) {
@@ -539,16 +554,15 @@ int NavigationSupportHeight(int x, int z) {
 }
 
 bool NavigationPointClear(int x, int z, int floor_height, int body_height) {
-  const auto* map = VS::Field::roomData.collision_map;
+  const auto* map = LiveCollisionGrid();
   constexpr int kTileSize = 128, kHeightSign = 0x4000, kHeightMask = 0x7FFF;
-  if (x < 0 || z < 0 || x >= map->width * kTileSize ||
+  if (map == nullptr || x < 0 || z < 0 || x >= map->width * kTileSize ||
       z >= map->height * kTileSize) {
     return false;
   }
   const auto* cell =
       VS::Field::LiveCollisionCellAt(x / kTileSize, z / kTileSize, 0);
-  if (cell == nullptr || cell->passability > kFullyBlockedPassability ||
-      cell->is_pit) {
+  if (cell == nullptr || !KnownPassability(*cell) || cell->pit) {
     return false;
   }
   SVECTOR point{static_cast<std::int16_t>(x), 0, static_cast<std::int16_t>(z),
@@ -594,10 +608,10 @@ bool NavigationFootprintClear(int x, int z, int radius, int body_height) {
 
 EncounterNavigationState InspectNavigation() {
   EncounterNavigationState result;
-  const auto* map = VS::Field::roomData.collision_map;
+  const auto* map = LiveCollisionGrid();
   const auto* player = VS::Actors::actorRecords[0];
-  if (map == nullptr || player == nullptr ||
-      VS::Field::roomData.tile_cells == nullptr) {
+  const std::size_t tiles = VS::Field::LiveRoomCollisionCells().size();
+  if (map == nullptr || player == nullptr || tiles == 0) {
     return result;
   }
   constexpr int kPatchSide = 13, kHalfPatch = kPatchSide / 2;
@@ -605,11 +619,8 @@ EncounterNavigationState InspectNavigation() {
   const int cells = map->width * map->height;
   if (map->width <= 0 || map->height <= 0 ||
       map->width > EncounterLimits::kTiles ||
-      map->height > EncounterLimits::kTiles ||
-      VS::Field::roomData.header.collision_map_length < sizeof(*map) ||
-      map->cell_count != cells ||
-      VS::Field::roomData.header.tile_cells_length <
-          cells * sizeof(VS::Field::MpdTileCell)) {
+      map->height > EncounterLimits::kTiles || map->cell_count != cells ||
+      tiles < static_cast<std::size_t>(cells)) {
     throw std::runtime_error("invalid runtime navigation storage");
   }
   VS::Actors::ActorLocationQuery placement{};
@@ -644,9 +655,9 @@ EncounterNavigationState InspectNavigation() {
       SVECTOR point{static_cast<std::int16_t>(world_x), 0,
                     static_cast<std::int16_t>(world_z), 0};
       const bool passable =
-          cell != nullptr && cell->passability <= kFullyBlockedPassability &&
+          cell != nullptr && KnownPassability(*cell) &&
           VS::Field::FindLiveCollisionCellAtPosition(&point, 0) != nullptr;
-      const bool pit = cell != nullptr && cell->is_pit;
+      const bool pit = cell != nullptr && cell->pit;
       result.samples.push_back(
           {NavigationSupportHeight(world_x, world_z),
            VS::Field::LiveCeilingHeightAt(world_x, world_z),
@@ -744,8 +755,8 @@ nlohmann::json EncodePlayerDoors(const PlayerObservationState& state) {
 nlohmann::json EncodeRoomTiles() {
   static const void* last_map = nullptr;
   static unsigned calls = 0;
-  const auto* map = VS::Field::roomData.collision_map;
-  if (map == nullptr || VS::Field::roomData.tile_cells == nullptr ||
+  const auto* map = LiveCollisionGrid();
+  if (map == nullptr || VS::Field::LiveRoomCollisionCells().empty() ||
       map->width <= 0 || map->height <= 0 ||
       map->width > EncounterLimits::kTiles ||
       map->height > EncounterLimits::kTiles) {
@@ -768,9 +779,9 @@ nlohmann::json EncodeRoomTiles() {
       SVECTOR point{static_cast<std::int16_t>(world_x), 0,
                     static_cast<std::int16_t>(world_z), 0};
       const bool passable =
-          cell != nullptr && cell->passability <= kFullyBlockedPassability &&
+          cell != nullptr && KnownPassability(*cell) &&
           VS::Field::FindLiveCollisionCellAtPosition(&point, 0) != nullptr;
-      const bool pit = cell != nullptr && cell->is_pit;
+      const bool pit = cell != nullptr && cell->pit;
       floors.push_back(VS::Field::LiveFloorHeightAt(world_x, world_z));
       ceilings.push_back(VS::Field::LiveCeilingHeightAt(world_x, world_z));
       flags.push_back((passable ? 1 : 0) | (pit ? 2 : 0));

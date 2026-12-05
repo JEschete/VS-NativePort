@@ -6,6 +6,8 @@
 #include <vector>
 
 #include "Content/RoomDefinition.hpp"
+#include "Content/RoomNavigation.hpp"
+#include "Field/CollisionSampling.hpp"
 #include "Field/LoadedRoom.hpp"
 #include "Items/ItemRecords.hpp"
 
@@ -42,6 +44,72 @@ namespace VS::test_support {
     platform.group = 0;
   }
   return room;
+}
+
+// A collision grid of columns x rows tiles whose floor samples all hold
+// floor_code and whose ceiling samples all hold ceiling_code.
+[[nodiscard]] inline Content::RoomCollision FlatCollision(
+    std::uint32_t columns, std::uint32_t rows, std::int32_t height_origin,
+    std::uint8_t floor_code, std::uint8_t ceiling_code) {
+  constexpr std::size_t kSide = Content::kRoomCollisionSamplesPerTileSide;
+  const std::size_t samples = std::size_t{columns} * rows * kSide * kSide;
+  return Content::RoomCollision{
+      .columns = columns,
+      .rows = rows,
+      .height_origin = height_origin,
+      .floor = std::vector<std::uint8_t>(samples, floor_code),
+      .ceiling = std::vector<std::uint8_t>(samples, ceiling_code)};
+}
+
+// A collision grid of columns x rows tiles with no samples, which the room's
+// heights refuse.
+[[nodiscard]] inline Content::RoomCollision UnsampledCollision(
+    std::uint32_t columns, std::uint32_t rows) {
+  Content::RoomCollision collision;
+  collision.columns = columns;
+  collision.rows = rows;
+  return collision;
+}
+
+// Sets every sample of tile (tile_x, tile_z) in layer, the grid's floor or
+// ceiling, to code.
+inline void SetTileSamples(const Content::RoomCollision& collision,
+                           std::vector<std::uint8_t>& layer,
+                           std::uint32_t tile_x, std::uint32_t tile_z,
+                           std::uint8_t code) {
+  constexpr std::size_t kSide = Content::kRoomCollisionSamplesPerTileSide;
+  const std::size_t row_samples = std::size_t{collision.columns} * kSide;
+  for (std::size_t z = 0; z < kSide; ++z) {
+    for (std::size_t x = 0; x < kSide; ++x) {
+      layer.at(((tile_z * kSide + z) * row_samples) + (tile_x * kSide) + x) =
+          code;
+    }
+  }
+}
+
+// A room on collision with cells as its tile cells, or an open cell for
+// every tile when none are given.
+[[nodiscard]] inline Content::RoomDefinition CollisionRoom(
+    Content::RoomCollision collision,
+    std::vector<Content::RoomTileCell> cells = {}) {
+  if (cells.empty()) {
+    cells.resize(std::size_t{collision.columns} * collision.rows);
+  }
+  Content::RoomDefinition room;
+  room.navigation.collision = std::move(collision);
+  room.navigation.tiles = std::move(cells);
+  return room;
+}
+
+// Rebuilds an instance's height samples from its collision records after a
+// test changed them, as installing the room does.
+inline void RebuildRoomHeights(Field::RoomInstance& instance) {
+  const auto& collision = instance.room.navigation.collision;
+  if (collision) {
+    instance.heights = Field::CollisionHeightMap::FromRecords(*collision);
+  } else {
+    instance.heights = Field::CollisionHeightMap{};
+  }
 }
 
 // Replaces an instance's platforms with `count` all-zero platforms: visible,
@@ -85,6 +153,12 @@ class ScopedRoomInstance {
   [[nodiscard]] std::vector<Field::MovingPlatform>& Platforms() const noexcept {
     return instance_->moving_platforms;
   }
+  // The room's tile cells, which the game changes in place.
+  [[nodiscard]] std::vector<Content::RoomTileCell>& Cells() const noexcept {
+    return instance_->room.navigation.tiles;
+  }
+  // Rebuilds the height samples after a test changed the room's collision.
+  void RebuildHeights() const { RebuildRoomHeights(*instance_); }
 
  private:
   Field::RoomInstance* instance_;

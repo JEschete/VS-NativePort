@@ -1,10 +1,13 @@
 #include <algorithm>
 #include <array>
 #include <bit>
+#include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <optional>
 #include <span>
 #include <type_traits>
+#include <utility>
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
@@ -17,9 +20,9 @@
 #include "Actors/ShpModel.hpp"
 #include "Actors/SkeletonLiveState.hpp"
 #include "Content/ModuleData.hpp"
+#include "Content/RoomNavigation.hpp"
 #include "Field/ActorCollisionLive.hpp"
 #include "Field/Gimmicks.hpp"
-#include "Field/Mpd.hpp"
 #include "Legacy/Psx.hpp"
 #include "Render/Camera.hpp"
 #include "Render/Display.hpp"
@@ -29,6 +32,7 @@
 #include "Render/ModelWorkspace.hpp"
 #include "Render/Render.hpp"
 #include "Render/UiPrimitives.hpp"
+#include "TestSupport/RoomInstances.hpp"
 
 using VS::Core::Gte::MATRIX;
 using VS::Core::Gte::SetGeomOffset;
@@ -58,9 +62,7 @@ struct ActorShadowFixture {
   std::array<unsigned int, 32> model_bytes{};
   VS::Actors::ActorRecord actor{};
   MATRIX camera{};
-  alignas(
-      VS::Field::MpdCollisionHeader) std::array<unsigned char, 188> terrain{};
-  std::array<VS::Field::MpdTileCell, 9> cells{};
+  std::optional<VS::test_support::ScopedRoomInstance> room;
 
   ActorShadowFixture() {
     std::copy_n(VS::Content::battleShadowVertices, saved_vertices.size(),
@@ -169,30 +171,23 @@ struct ActorShadowFixture {
         actor, camera, VS::Render::ModelWorkspace()->root_offset);
   }
 
+  // A 3x3 room of open cells whose floor and ceiling codes rise by one step
+  // per sample along z or x: 8, then 9 (or 12 when steep), and so on.
   void SetTerrain(bool along_z, bool steep) {
-    const VS::Field::MpdCollisionHeader header{
-        3, 3, static_cast<std::int16_t>(steep ? 64 : 32), 9};
-    std::memcpy(terrain.data(), &header, sizeof header);
-    for (unsigned tile = 0; tile < 9; ++tile) {
-      const auto descriptor = static_cast<std::uint16_t>(tile);
-      for (unsigned layer = 0; layer < 2; ++layer) {
-        std::memcpy(terrain.data() + 8 + (std::size_t{layer} * 9 + tile) * 2,
-                    &descriptor, sizeof descriptor);
-      }
-      for (unsigned z = 0; z < 4; ++z) {
-        for (unsigned x = 0; x < 4; ++x) {
-          const unsigned sample =
-              along_z ? (tile / 3) * 4 + z : (tile % 3) * 4 + x;
-          terrain[44 + tile * 16 + z * 4 + x] =
-              static_cast<unsigned char>(8 + sample * (steep ? 4 : 1));
-        }
+    constexpr std::uint32_t kTiles = 3;
+    constexpr std::size_t kSamples =
+        std::size_t{kTiles} * VS::Content::kRoomCollisionSamplesPerTileSide;
+    VS::Content::RoomCollision collision =
+        VS::test_support::FlatCollision(kTiles, kTiles, steep ? 64 : 32, 0, 0);
+    for (std::size_t z = 0; z < kSamples; ++z) {
+      for (std::size_t x = 0; x < kSamples; ++x) {
+        const std::size_t step = along_z ? z : x;
+        const auto code = static_cast<std::uint8_t>(8 + step * (steep ? 4 : 1));
+        collision.floor.at((z * kSamples) + x) = code;
+        collision.ceiling.at((z * kSamples) + x) = code;
       }
     }
-    VS::Field::roomData.collision_map =
-        reinterpret_cast<VS::Field::MpdCollisionHeader*>(terrain.data());
-    VS::Field::roomData.tile_cells = cells.data();
-    VS::Field::roomData.header.collision_map_length = terrain.size();
-    VS::Field::roomData.header.tile_cells_length = sizeof cells;
+    room.emplace(VS::test_support::CollisionRoom(std::move(collision)));
     std::fill_n(VS::Field::gimmickInstances.begin(), saved_gimmicks.size(),
                 nullptr);
     const std::int16_t coordinate = steep ? 176 : 160;

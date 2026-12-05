@@ -1,4 +1,5 @@
 #include <array>
+#include <cstddef>
 #include <string>
 #include <utility>
 #include <vector>
@@ -12,7 +13,6 @@
 #include "Field/CameraLive.hpp"
 #include "Field/CameraLiveState.hpp"
 #include "Field/Gimmicks.hpp"
-#include "Field/Mpd.hpp"
 #include "Field/Room.hpp"
 #include "Legacy/Psx.hpp"
 #include "Render/Render.hpp"
@@ -25,17 +25,14 @@ struct CameraConstraintFixture {
   VS::Actors::ActorRecord* saved_actor = VS::Actors::actorRecords[0];
   VS::Core::LogObserver saved_observer = VS::Core::SetLogObserver({});
   VS::Actors::ActorRecord actor{};
-  VS::Field::MpdCollisionHeader header{3, 3, 0, 9};
-  std::array<VS::Field::MpdTileCell, 9> cells{};
+  // A 3x3 room of open cells, every sample code 0.
+  VS::test_support::ScopedRoomInstance room{VS::test_support::CollisionRoom(
+      VS::test_support::FlatCollision(3, 3, 0, 0, 0))};
   std::array<int, 17> geometry{};
   std::vector<std::string> warnings;
 
   CameraConstraintFixture() {
     VS::Field::roomData = {};
-    VS::Field::roomData.collision_map = &header;
-    VS::Field::roomData.tile_cells = cells.data();
-    VS::Field::roomData.header.collision_map_length = sizeof header;
-    VS::Field::roomData.header.tile_cells_length = sizeof cells;
     VS::Field::roomData.geometry = geometry.data();
     VS::Field::roomData.header.geometry_length = sizeof geometry;
     geometry[0] = 1;
@@ -87,13 +84,13 @@ TEST_CASE("Valid authored view triggers still hide the selected geometry group",
   CameraConstraintFixture fixture;
   const auto saved_yaw = VS::Render::FrameScratchpad().camera.angles.vy;
   VS::Render::FrameScratchpad().camera.angles.vy = 0;
-  const VS::test_support::ScopedRoomInstance room;
-  room.Room().navigation.view_occlusion = {
+  fixture.room.Room().navigation.view_occlusion = {
       {.tile = {.x = 1, .z = 1},
        .facing = 4,
        .far_camera = VS::Field::sphericalCamera.preferred_distance == 0x900,
        .hide_groups = {0}}};
-  fixture.cells[4].occlusion_and_floor_flags = 1;
+  constexpr std::size_t kCenterTile = 4;
+  fixture.room.Cells()[kCenterTile].occludes_view = true;
   fixture.geometry[1] = 0;
   VS::Actors::TileTarget target{};
   target.tile_x = 1;

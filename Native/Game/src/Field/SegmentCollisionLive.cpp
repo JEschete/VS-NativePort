@@ -15,10 +15,10 @@
 #include "Battle/Actor.hpp"
 #include "Battle/Damage.hpp"
 #include "Core/Log.hpp"
+#include "Field/CollisionSampling.hpp"
 #include "Field/Gimmicks.hpp"
-#include "Field/Mpd.hpp"
+#include "Field/LoadedRoom.hpp"
 #include "Field/PlatformPlacementLive.hpp"
-#include "Field/Room.hpp"
 #include "Field/SegmentCollision.hpp"
 
 using VS::Core::Gte::SVECTOR;
@@ -96,12 +96,8 @@ SegmentCollisionInputs CaptureInputs(bool owned) {
     inputs.actors[slot] = CaptureCollider(slot, owned);
   }
   inputs.platforms = CaptureLiveMovingPlatformQueryInputs();
-  if (roomData.collision_map == nullptr &&
-      roomData.header.collision_map_length != 0) {
-    inputs.terrain = std::unexpected("collision height section is missing");
-  } else {
-    inputs.terrain = CollisionHeightMap::ImportLegacy(LiveRoomCollisionMap());
-  }
+  const RoomInstance* const room = CurrentRoomInstance();
+  inputs.terrain = room != nullptr ? room->heights : CollisionHeightMap{};
   return inputs;
 }
 }  // namespace

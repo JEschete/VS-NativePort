@@ -11,6 +11,7 @@
 #include <string_view>
 #include <vector>
 
+#include "Content/RoomNavigation.hpp"
 #include "Core/Gte.hpp"
 #include "Core/Log.hpp"
 #include "Effects/WeatherPool.hpp"
@@ -20,7 +21,6 @@
 #include "Field/BackgroundLiveState.hpp"
 #include "Field/CollisionMapLive.hpp"
 #include "Field/EnvironmentLiveState.hpp"
-#include "Field/Mpd.hpp"
 #include "Field/RoomRenderingLiveState.hpp"
 #include "Field/Weather.hpp"
 #include "Legacy/Psx.hpp"
@@ -120,7 +120,7 @@ class LiveRenderHost final : public WeatherRenderHost {
 
   std::optional<std::uint8_t> CollisionSurface(std::int32_t tile_x,
                                                std::int32_t tile_z) override {
-    const VS::Field::MpdTileCell* const cell = Field::LiveCollisionCellAt(
+    const Content::RoomTileCell* const cell = Field::LiveCollisionCellAt(
         static_cast<unsigned int>(tile_x), static_cast<unsigned int>(tile_z),
         kCollisionLayer);
     if (cell == nullptr) return std::nullopt;

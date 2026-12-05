@@ -2454,7 +2454,7 @@ int func_800F9800(void) {
             self.assertNotIn("InvalidateLivePlanningStatsSnapshot", source)
             self.assertNotIn("liveStatsSnapshot", source)
 
-    def test_collision_samples_read_the_live_room_map_as_bytes(self):
+    def test_collision_samples_read_the_room_instance_heights(self):
         owned = self.owned_items()
         self.assertEqual(owned["F00772"]["name"], "VS::Field::SampleCollisionHeightCode")
         root = Path(__file__).resolve().parents[2]
@@ -2462,16 +2462,20 @@ int func_800F9800(void) {
             encoding="utf-8"
         )
         self.assertNotIn("Field_SampleCollisionHeightCode(", collision)
-        # #276 row 23: the floor and ceiling readers moved to the typed collision map core, which samples through
-        # the owned sampler; its Live binding hands the cores the current room's map as bytes.
+        # #276 row 23: the floor and ceiling readers moved to the typed collision map core. #198: the core samples
+        # the typed height map the room instance owns, and its Live binding hands it the current room's heights
+        # instead of the MPD bytes.
         field = root / r"Native\Game\src\Field"
         core = (field / "CollisionMap.cpp").read_text(encoding="utf-8")
         self.assertIn('#include "Field/CollisionSampling.hpp"', core)
-        self.assertIn("SampleCollisionHeightCode(map, ", core)
+        self.assertIn("map.Sample(", core)
+        self.assertNotIn("SampleCollisionHeightCode(", core)
         live = (field / "CollisionMapLive.cpp").read_text(encoding="utf-8")
         for reader in ("InterpolatedFloorHeight", "FloorHeightAt", "CeilingHeightAt", "FloorAndCeilingHeightsAt",
                        "RoomCeilingHeight"):
-            self.assertIn(f" {reader}(LiveRoomCollisionMap(), world_x, world_z);", live)
+            self.assertIn(f" {reader}(LiveHeights(), world_x, world_z);", live)
+        self.assertNotIn("LiveRoomCollisionMap", live)
+        self.assertNotIn("roomData", live)
 
     def test_saved_music_voice_release_uses_the_live_sequencer_binding(self):
         owned = self.owned_items()

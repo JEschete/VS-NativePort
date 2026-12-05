@@ -24,7 +24,9 @@
 #include "Battle/Actor.hpp"
 #include "Battle/Damage.hpp"
 #include "Content/ModuleData.hpp"
+#include "Content/RoomNavigation.hpp"
 #include "Field/Gimmicks.hpp"
+#include "Field/LoadedRoom.hpp"
 #include "Field/PlatformPlacement.hpp"
 #include "Field/Room.hpp"
 #include "Field/SegmentCollision.hpp"
@@ -160,20 +162,15 @@ struct OwnedSegmentFixture : SegmentFixture {
   }
 };
 
-struct SegmentRoomMap {
-  static constexpr std::size_t kPatterns = 8 + 4 * 2 * 2;
-  std::array<std::byte, kPatterns + 16> bytes{};
-
-  explicit SegmentRoomMap(std::uint8_t floor) {
-    const std::array<std::int16_t, 4> header{2, 2, 0, 4};
-    std::memcpy(bytes.data(), header.data(), sizeof(header));
-    std::fill(bytes.begin() + kPatterns, bytes.end(),
-              static_cast<std::byte>(floor));
-    VS::Field::roomData.collision_map =
-        reinterpret_cast<VS::Field::MpdCollisionHeader*>(bytes.data());
-    VS::Field::roomData.header.collision_map_length = bytes.size();
-  }
-};
+// Gives the room a 2x2 grid of open cells whose floor and ceiling samples all
+// hold code.
+void SetRoomFloor(const VS::test_support::ScopedRoomInstance& room,
+                  std::uint8_t code) {
+  room.Room().navigation.collision =
+      VS::test_support::FlatCollision(2, 2, 0, code, code);
+  room.Cells().assign(4, VS::Content::RoomTileCell{});
+  room.RebuildHeights();
+}
 
 void CheckVolumePoint(const VS::Field::PlatformContact& volume,
                       const std::array<int, 3>& delta) {
@@ -500,13 +497,12 @@ TEST_CASE(
     "[field][segment-collision][query-context][issue-57]") {
   OwnedSegmentFixture fixture;
   fixture.models.at(1).animation_locked = 1;
-  SegmentRoomMap source(0);
+  SetRoomFloor(fixture.room, 0);
   auto first = VS::Field::CaptureLiveSegmentCollisionContext();
-  std::fill(source.bytes.begin() + SegmentRoomMap::kPatterns,
-            source.bytes.end(), std::byte{4});
+  SetRoomFloor(fixture.room, 4);
   auto second = VS::Field::CaptureLiveSegmentCollisionContext();
-  source.bytes.fill(std::byte{});
-  VS::Field::roomData = {};
+  SetRoomFloor(fixture.room, 0);
+  VS::Field::ClearCurrentRoom();
   CHECK_FALSE(
       VS::Field::TraceActorAndTerrainCollision(kTypedFrom, kTypedTo, 0, first));
   const auto hit = RequireHit(VS::Field::TraceActorAndTerrainCollision(
@@ -575,7 +571,10 @@ TEST_CASE("An immediate actor hit does not consume invalid later query inputs",
   fixture.models.at(1).instance.position.vx = 8;
   VS::test_support::ZeroPlatforms(
       fixture.room.Platforms(), std::size(VS::Field::platformBounceFrames) + 1);
-  VS::Field::roomData.header.collision_map_length = 8;
+  // A grid with no samples, which the heights refuse.
+  fixture.room.Room().navigation.collision =
+      VS::test_support::UnsampledCollision(2, 2);
+  fixture.room.RebuildHeights();
   VS::Battle::Actor unpublished{};
   VS::Battle::actors[15] = &unpublished;
   auto context = VS::Field::CaptureLiveSegmentCollisionContext();

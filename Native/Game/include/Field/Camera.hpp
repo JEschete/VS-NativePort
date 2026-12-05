@@ -200,10 +200,11 @@ class CameraHost {
   // The room.
   [[nodiscard]] virtual bool IsInteractionPaused() = 0;
   [[nodiscard]] virtual CameraBounds ZoneBounds() = 0;
-  // The collision cell's occlusion and floor flags; nothing for a tile with
-  // no authored cell.
-  [[nodiscard]] virtual std::optional<std::uint8_t> CollisionCellFlags(
-      int tile_x, int tile_z, int layer) = 0;
+  // Whether the collision cell occludes the view; nothing for a tile with no
+  // authored cell.
+  [[nodiscard]] virtual std::optional<bool> CellOccludesView(int tile_x,
+                                                             int tile_z,
+                                                             int layer) = 0;
   virtual void ApplyGeometryOcclusion(int tile_x, int tile_z, int layer,
                                       bool far_camera) = 0;
   virtual void ClearGeometryOcclusion() = 0;

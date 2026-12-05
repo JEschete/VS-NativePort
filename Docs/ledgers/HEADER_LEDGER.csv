@@ -818,7 +818,7 @@ S0381,source,Native/Game/src/Field/CameraLive.cpp,owned,no,,0,,,,,,,,,done,
 S0382,source,Native/Game/src/Field/ChestInteractionsLive.cpp,owned,no,,0,,,,,,,,,done,
 S0383,source,Native/Game/src/Field/Collision.cpp,generated,no,,0,,,,,,,,,done,
 S0384,source,Native/Game/src/Field/CollisionMapLive.cpp,owned,no,,0,,,,,,,,,done,
-S0385,source,Native/Game/src/Field/CollisionSamplingBinding.cpp,owned,no,,0,,,,,,,,,done,
+S0385,source,Native/Game/src/Field/CollisionSamplingBinding.cpp,owned,no,,0,,,,,,,,,retired,the live byte binding is gone: the field samples the room instance's typed heights through Native/Game/src/Field/CollisionMapLive.cpp (#198)
 S0386,source,Native/Game/src/Field/DoorMatchesLive.cpp,owned,no,,0,,,,,,,,,done,
 S0387,source,Native/Game/src/Field/DoorRecordLive.cpp,owned,no,,0,,,,,,,,,done,
 S0388,source,Native/Game/src/Field/Doors.cpp,generated,no,,0,,,,,,,,,done,

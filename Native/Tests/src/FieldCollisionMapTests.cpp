@@ -28,8 +28,6 @@
 #include "Field/Map.hpp"
 #include "Field/MapLive.hpp"
 #include "Field/Minimap.hpp"
-#include "Field/Mpd.hpp"
-#include "Field/Room.hpp"
 #include "Field/Traps.hpp"
 #include "Field/TrapsLive.hpp"
 #include "Legacy/Psx.hpp"
@@ -67,31 +65,32 @@ class SavedGlobal {
   std::vector<std::byte> bytes_;
 };
 
-// A 2x1 collision map with height origin 100. Floors: tile 0 code 10
-// (height 640), tile 1 code 12 (608) with an invalid sample at its far corner.
-// Ceilings: tile 0 code 100 (-800), tile 1 code 20 (480, below the origin).
-struct GridMap {
-  static constexpr std::size_t kPatterns = 8 + 2 * 2 * 2;
-  std::array<std::byte, kPatterns + std::size_t{4} * 16> bytes{};
+using VS::Content::RoomPassability;
+using VS::Content::RoomTileCell;
+using VS::Field::CollisionHeightMap;
 
-  GridMap() {
-    const std::array<std::int16_t, 4> header{2, 1, 100, 2};
-    std::memcpy(bytes.data(), header.data(), sizeof header);
-    const std::array<std::uint16_t, 4> descriptors{0, 1, 2, 3};
-    std::memcpy(bytes.data() + 8, descriptors.data(), sizeof descriptors);
-    const std::array<std::uint8_t, 4> codes{10, 12, 100, 20};
-    for (std::size_t pattern = 0; pattern < codes.size(); ++pattern) {
-      std::memset(bytes.data() + kPatterns + (pattern * 16), codes.at(pattern),
-                  16);
-    }
-    bytes[kPatterns + 16 + 15] = std::byte{0x8C};
-  }
+// A 2x1 collision grid with height origin 100. Floors: tile 0 code 10
+// (height 640), tile 1 code 12 (608) with an invalid sample at its far corner
+// (sample 7, 3). Ceilings: tile 0 code 100 (-800), tile 1 code 20 (480, below
+// the origin).
+VS::Content::RoomCollision GridCollision() {
+  constexpr std::size_t kFarCorner = (3 * 8) + 7;
+  auto collision = VS::test_support::FlatCollision(2, 1, 100, 10, 100);
+  VS::test_support::SetTileSamples(collision, collision.floor, 1, 0, 12);
+  VS::test_support::SetTileSamples(collision, collision.ceiling, 1, 0, 20);
+  collision.floor.at(kFarCorner) = 0x8C;
+  return collision;
+}
+
+struct GridMap {
+  CollisionHeightMap heights = CollisionHeightMap::FromRecords(GridCollision())
+                                   .value_or(CollisionHeightMap{});
 };
 
 // A 2x2 grid on two layers, and two platform cells.
 struct CellTables {
-  std::array<std::uint32_t, 8> room{};
-  std::array<std::uint32_t, 2> platforms{};
+  std::array<RoomTileCell, 8> room{};
+  std::array<RoomTileCell, 2> platforms{};
 
   [[nodiscard]] CollisionCells Cells() const {
     return {
@@ -103,8 +102,8 @@ struct CellTables {
   }
 };
 
-constexpr std::uint32_t PassabilityWord(std::uint32_t passability) {
-  return passability << 10;
+constexpr RoomTileCell PassabilityCell(std::uint32_t passability) {
+  return RoomTileCell{.passability = VS::Field::PassabilityField(passability)};
 }
 
 class FixedRandom final : public VS::Field::TrapRandom {
@@ -187,7 +186,7 @@ VS::Field::RoomActorSupport StandingActor() {
 }
 
 CollisionCells WithRoom(CollisionCells cells,
-                        std::span<const std::uint32_t> room) {
+                        std::span<const RoomTileCell> room) {
   cells.room = room;
   return cells;
 }
@@ -195,7 +194,7 @@ CollisionCells WithRoom(CollisionCells cells,
 // Whether a position on tile 0 finds its cell under a door passability.
 bool OpenAt(CellTables& tables, std::uint32_t passability, std::int16_t x,
             std::int16_t z) {
-  tables.room[0] = PassabilityWord(passability);
+  tables.room[0] = PassabilityCell(passability);
   return VS::Field::FindCollisionCellAtPosition(tables.Cells(), x, z, 0)
       .has_value();
 }
@@ -261,23 +260,17 @@ VS::Content::RoomDefinition BoundedRoom() {
   return room;
 }
 
-// The live room record pointed at a GridMap and two tile cells (tile 1 half
-// closed), and a room instance with camera bounds; the previous record comes
-// back afterwards.
-struct LiveRoom {
-  SavedGlobal saved_room{VS::Field::roomData};
-  GridMap map;
-  std::array<std::uint32_t, 2> cells{0, PassabilityWord(1)};
-  VS::test_support::ScopedRoomInstance instance{BoundedRoom()};
+// A room instance on GridCollision with camera bounds and two tile cells,
+// tile 1 half closed.
+VS::Content::RoomDefinition GridRoom() {
+  VS::Content::RoomDefinition room = VS::test_support::CollisionRoom(
+      GridCollision(), {RoomTileCell{}, PassabilityCell(1)});
+  room.navigation.camera_bounds = BoundedRoom().navigation.camera_bounds;
+  return room;
+}
 
-  LiveRoom() {
-    VS::Field::roomData.collision_map =
-        reinterpret_cast<VS::Field::MpdCollisionHeader*>(map.bytes.data());
-    VS::Field::roomData.header.collision_map_length = sizeof map.bytes;
-    VS::Field::roomData.tile_cells =
-        reinterpret_cast<VS::Field::MpdTileCell*>(cells.data());
-    VS::Field::roomData.header.tile_cells_length = sizeof cells;
-  }
+struct LiveRoom {
+  VS::test_support::ScopedRoomInstance instance{GridRoom()};
 };
 
 // Battle actor 0 with PanelTarget's stats on limb 1, a room of trap level 2
@@ -310,15 +303,15 @@ struct LiveTrap {
 };
 }  // namespace
 
-TEST_CASE("Collision map headers and dimensions decode bytes",
+TEST_CASE("Collision map dimensions pack the room grid's size",
           "[field-collision-map][field]") {
   const GridMap map;
-  const auto header = VS::Field::ReadCollisionMapHeader(map.bytes).value_or(
-      VS::Field::CollisionMapHeader{});
+  const auto header =
+      map.heights.Header().value_or(VS::Field::CollisionMapHeader{});
   CHECK(header.width == 2);
   CHECK(header.height_origin == 100);
-  CHECK_FALSE(VS::Field::ReadCollisionMapHeader(std::span(map.bytes).first(7))
-                  .has_value());
+  CHECK(VS::Field::CollisionMapDimensions(map.heights.Header()) ==
+        ((1 << 20) | 32));
   CHECK(VS::Field::CollisionMapDimensions(VS::Field::CollisionMapHeader{
             .width = 3, .height = 5, .height_origin = 0, .cell_count = 15}) ==
         0x500030);
@@ -400,15 +393,6 @@ TEST_CASE("Blocking a cell addresses each layer grid and refuses other cells",
           .has_value());
 }
 
-TEST_CASE("Blocked cell words change only the passability bits",
-          "[field-collision-map][field]") {
-  CHECK(VS::Field::BlockedCellWord(0xFFFFFFFFU, 0) == 0xFFFFE3FFU);
-  CHECK(VS::Field::BlockedCellWord(0, 1) == PassabilityWord(5));
-  CHECK(VS::Field::BlockedCellWord(PassabilityWord(7), 9) ==
-        PassabilityWord(5));
-  CHECK(VS::Field::CellPassability(PassabilityWord(5) | 0x3FFU) == 5);
-}
-
 TEST_CASE("Door passability 1 and 2 close one half of a tile",
           "[field-collision-map][field]") {
   CellTables tables;
@@ -417,7 +401,7 @@ TEST_CASE("Door passability 1 and 2 close one half of a tile",
   CHECK(OpenAt(tables, 1, 50, 50));
   CHECK_FALSE(OpenAt(tables, 2, 60, 50));
   CHECK(OpenAt(tables, 2, 50, 60));
-  tables.platforms[1] = PassabilityWord(0);
+  tables.platforms[1] = PassabilityCell(0);
   CHECK(VS::Field::FindCollisionCellAtPosition(tables.Cells(), 10, 10, 3) ==
         CollisionCellRef{.source = CollisionCellSource::kPlatform, .index = 1});
 }
@@ -439,13 +423,13 @@ TEST_CASE("Floor heights decode and pack, keeping invalid samples' heights",
           "[field-collision-map][field]") {
   const GridMap map;
   using VS::Field::kMissingFloorHeight;
-  CHECK(VS::Field::FloorHeightAt(map.bytes, 10, 10) == 640);
-  CHECK(VS::Field::FloorHeightAt(map.bytes, 200, 10) == 608);
+  CHECK(VS::Field::FloorHeightAt(map.heights, 10, 10) == 640);
+  CHECK(VS::Field::FloorHeightAt(map.heights, 200, 10) == 608);
   // The invalid sample keeps its height and sets bit 15.
-  CHECK(VS::Field::FloorHeightAt(map.bytes, 255, 127) == 608 - 0x8000);
-  CHECK(VS::Field::FloorHeightAt(map.bytes, 256, 0) == kMissingFloorHeight);
-  CHECK(VS::Field::FloorHeightAt(map.bytes, -1, 0) == kMissingFloorHeight);
-  CHECK(VS::Field::FloorHeightAt(std::span<const std::byte>{}, 10, 10) ==
+  CHECK(VS::Field::FloorHeightAt(map.heights, 255, 127) == 608 - 0x8000);
+  CHECK(VS::Field::FloorHeightAt(map.heights, 256, 0) == kMissingFloorHeight);
+  CHECK(VS::Field::FloorHeightAt(map.heights, -1, 0) == kMissingFloorHeight);
+  CHECK(VS::Field::FloorHeightAt(CollisionHeightMap{}, 10, 10) ==
         kMissingFloorHeight);
 }
 
@@ -453,33 +437,33 @@ TEST_CASE("Interpolated floor heights smooth toward close neighbours",
           "[field-collision-map][field]") {
   const GridMap map;
   using VS::Field::kMissingFloorHeight;
-  CHECK(VS::Field::InterpolatedFloorHeight(map.bytes, 16, 16) == 640);
+  CHECK(VS::Field::InterpolatedFloorHeight(map.heights, 16, 16) == 640);
   // A quarter tile from tile 1's floor, weighted 480 of 1024.
-  CHECK(VS::Field::InterpolatedFloorHeight(map.bytes, 127, 16) == 625);
-  CHECK(VS::Field::InterpolatedFloorHeight(map.bytes, 16, 128) ==
+  CHECK(VS::Field::InterpolatedFloorHeight(map.heights, 127, 16) == 625);
+  CHECK(VS::Field::InterpolatedFloorHeight(map.heights, 16, 128) ==
         kMissingFloorHeight);
-  CHECK(VS::Field::InterpolatedFloorHeight(std::span(map.bytes).first(7), 16,
-                                           16) == kMissingFloorHeight);
+  CHECK(VS::Field::InterpolatedFloorHeight(CollisionHeightMap{}, 16, 16) ==
+        kMissingFloorHeight);
 }
 
 TEST_CASE("Ceiling heights pack, unpack and read below the origin as -2032",
           "[field-collision-map][field]") {
   const GridMap map;
-  CHECK(VS::Field::CeilingHeightAt(map.bytes, 10, 10) == (-800 & 0x7FFF));
-  CHECK(VS::Field::CeilingHeightAt(map.bytes, 200, 10) == -2032);
-  CHECK(VS::Field::CeilingHeightAt(map.bytes, 300, 10) == 0);
-  CHECK(VS::Field::CeilingHeightAt({}, 10, 10) == 0);
-  CHECK(VS::Field::RoomCeilingHeight(map.bytes, 10, 10) == -800);
-  CHECK(VS::Field::RoomCeilingHeight(map.bytes, 200, 10) == -2032);
-  CHECK(VS::Field::RoomCeilingHeight(map.bytes, 300, 10) == 0);
+  CHECK(VS::Field::CeilingHeightAt(map.heights, 10, 10) == (-800 & 0x7FFF));
+  CHECK(VS::Field::CeilingHeightAt(map.heights, 200, 10) == -2032);
+  CHECK(VS::Field::CeilingHeightAt(map.heights, 300, 10) == 0);
+  CHECK(VS::Field::CeilingHeightAt(CollisionHeightMap{}, 10, 10) == 0);
+  CHECK(VS::Field::RoomCeilingHeight(map.heights, 10, 10) == -800);
+  CHECK(VS::Field::RoomCeilingHeight(map.heights, 200, 10) == -2032);
+  CHECK(VS::Field::RoomCeilingHeight(map.heights, 300, 10) == 0);
 }
 
 TEST_CASE("Floor and ceiling heights pack together inside the map",
           "[field-collision-map][field]") {
   const GridMap map;
-  CHECK(VS::Field::FloorAndCeilingHeightsAt(map.bytes, 10, 10) ==
+  CHECK(VS::Field::FloorAndCeilingHeightsAt(map.heights, 10, 10) ==
         VS::Field::FloorAndCeiling{.floor = 640, .ceiling = -800 & 0x7FFF});
-  CHECK(VS::Field::FloorAndCeilingHeightsAt(map.bytes, 10, 200) ==
+  CHECK(VS::Field::FloorAndCeilingHeightsAt(map.heights, 10, 200) ==
         VS::Field::FloorAndCeiling{});
 }
 
@@ -487,16 +471,16 @@ TEST_CASE("Actor support prefers a gimmick placed exactly at the position",
           "[field-collision-map][field]") {
   const GridMap map;
   std::array<std::optional<GimmickSupportState>, 2> gimmicks{};
-  CHECK(VS::Field::ActorSupportHeight(map.bytes, gimmicks, 16, 16) == 640);
+  CHECK(VS::Field::ActorSupportHeight(map.heights, gimmicks, 16, 16) == 640);
   auto resting = Gimmick(300);
   resting.x = 16;
   resting.z = 16;
   gimmicks[1] = resting;
-  CHECK(VS::Field::ActorSupportHeight(map.bytes, gimmicks, 16, 16) == 172);
-  CHECK(VS::Field::ActorSupportHeight(map.bytes, gimmicks, 17, 16) != 172);
+  CHECK(VS::Field::ActorSupportHeight(map.heights, gimmicks, 16, 16) == 172);
+  CHECK(VS::Field::ActorSupportHeight(map.heights, gimmicks, 17, 16) != 172);
   resting.y = 900;
   gimmicks[1] = resting;
-  CHECK(VS::Field::ActorSupportHeight(map.bytes, gimmicks, 16, 16) == 640);
+  CHECK(VS::Field::ActorSupportHeight(map.heights, gimmicks, 16, 16) == 640);
 }
 
 TEST_CASE("Snapping moves only free-standing room actors to their support",
@@ -511,7 +495,7 @@ TEST_CASE("Snapping moves only free-standing room actors to their support",
   moving.movement_mode = 1;
   std::array<std::optional<VS::Field::RoomActorSupport>, 5> actors{
       StandingActor(), locked, on_platform, moving, std::nullopt};
-  CHECK(VS::Field::SnapRoomActorsToSupport(map.bytes, gimmicks, actors) == 1);
+  CHECK(VS::Field::SnapRoomActorsToSupport(map.heights, gimmicks, actors) == 1);
   CHECK(HeightOf(actors[0]) == 640);
   CHECK(HeightOf(actors[1]) == -5);
   CHECK(HeightOf(actors[2]) == -5);
@@ -755,7 +739,9 @@ TEST_CASE("A raised shield's type bytes add as unsigned ratings",
 TEST_CASE("The live collision binding reads the current room's sections",
           "[field-collision-map][field]") {
   const LiveRoom room;
-  CHECK(VS::Field::LiveRoomCollisionCells() == VS::Field::roomData.tile_cells);
+  CHECK(VS::Field::LiveRoomCollisionCells().data() ==
+        room.instance.Cells().data());
+  CHECK(VS::Field::LiveRoomCollisionCells().size() == 2);
   CHECK(VS::Field::LiveCollisionMapDimensions(0) == ((1 << 20) | 32));
   const std::optional<VS::Field::CameraBounds> live_bounds =
       VS::Field::LiveRoomCameraBounds();
@@ -766,8 +752,7 @@ TEST_CASE("The live collision binding reads the current room's sections",
 TEST_CASE("The live collision binding reads cells inside the room's table",
           "[field-collision-map][field]") {
   const LiveRoom room;
-  CHECK(VS::Field::LiveCollisionCellAt(1, 0, 0) ==
-        VS::Field::roomData.tile_cells + 1);
+  CHECK(VS::Field::LiveCollisionCellAt(1, 0, 0) == &room.instance.Cells()[1]);
   CHECK(VS::Field::LiveCollisionCellAt(0, 1, 0) == nullptr);
   CHECK(VS::Field::LiveCollisionCellAt(0, 0, 2) == nullptr);
 }
@@ -776,31 +761,25 @@ TEST_CASE("Unchecked cell readers see a missing cell as the absent word",
           "[field-collision-map][field][issue-288]") {
   const LiveRoom room;
   CHECK(VS::Field::LiveCollisionCellOrAbsent(1, 0, 0) ==
-        VS::Field::roomData.tile_cells + 1);
-  const VS::Field::MpdTileCell* off_grid =
-      VS::Field::LiveCollisionCellOrAbsent(0, 1, 0);
+        &room.instance.Cells()[1]);
+  const RoomTileCell* off_grid = VS::Field::LiveCollisionCellOrAbsent(0, 1, 0);
   REQUIRE(off_grid != nullptr);
+  if (off_grid == nullptr) return;
   CHECK(VS::Field::LiveCollisionCellOrAbsent(0, 0, 2) == off_grid);
-  std::uint32_t word = 0;
-  std::memcpy(&word, off_grid, sizeof word);
-  CHECK(word == VS::Field::kAbsentCellWord);
-  CHECK(off_grid->surface_kind == 3);
-  const bool any_flag =
-      off_grid->is_pit || off_grid->has_event_trigger ||
-      off_grid->has_room_trigger || off_grid->blocks_sphere_terrain ||
-      off_grid->passability != 0 || off_grid->occlusion_and_floor_flags != 0;
-  CHECK_FALSE(any_flag);
+  CHECK(VS::Content::RoomTileCellWord(*off_grid) == VS::Field::kAbsentCellWord);
+  // Surface kind 3 and every flag clear.
+  CHECK(*off_grid == RoomTileCell{.surface_kind = 3});
 }
 
 TEST_CASE("The live collision binding blocks and finds the room's cells",
           "[field-collision-map][field]") {
   LiveRoom room;
   CHECK(VS::Field::SetLiveCollisionCellBlocked(0, 0, 0, 1) == 1);
-  CHECK(room.cells[0] == PassabilityWord(5));
+  CHECK(room.instance.Cells()[0].passability == RoomPassability::kClosed);
   CHECK(VS::Field::SetLiveCollisionCellBlocked(0, 0, 1, 1) == 0);
   const SVECTOR position{.vx = 200, .vy = 0, .vz = 10, .pad = 0};
   CHECK(VS::Field::FindLiveCollisionCellAtPosition(&position, 0) ==
-        VS::Field::roomData.tile_cells + 1);
+        &room.instance.Cells()[1]);
   CHECK(VS::Field::FindLiveCollisionCellAtPosition(nullptr, 0) == nullptr);
 }
 

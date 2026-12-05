@@ -28,12 +28,11 @@
 #include "Core/Log.hpp"
 #include "Core/Math/ScalarMath.hpp"
 #include "Field/BackgroundLiveState.hpp"
+#include "Field/CollisionSampling.hpp"
 #include "Field/Environment.hpp"
 #include "Field/EnvironmentLive.hpp"
 #include "Field/Gimmicks.hpp"
 #include "Field/LoadedRoom.hpp"
-#include "Field/Mpd.hpp"
-#include "Field/Room.hpp"
 #include "Field/RoomRenderingLive.hpp"
 #include "Render/PaletteAnimationLive.hpp"
 #include "Render/Render.hpp"
@@ -330,9 +329,10 @@ void LiveBackgroundHost::StoreWeatherArea(const WeatherArea& area) {
 }
 
 std::optional<CollisionMapExtent> LiveBackgroundHost::CollisionMapSize() {
-  const VS::Field::MpdCollisionHeader* const map =
-      VS::Field::roomData.collision_map;
-  if (map == nullptr) return std::nullopt;
+  const RoomInstance* const instance = CurrentRoomInstance();
+  if (instance == nullptr || !instance->heights) return std::nullopt;
+  const std::optional<CollisionMapHeader> map = instance->heights->Header();
+  if (!map) return std::nullopt;
   return CollisionMapExtent{.width = map->width, .height = map->height};
 }
 

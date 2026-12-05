@@ -23,6 +23,7 @@
 #include "Battle/SphereLifecycleLive.hpp"
 #include "Battle/TargetPages.hpp"
 #include "Battle/TargetingState.hpp"
+#include "Content/RoomNavigation.hpp"
 #include "Core/Gte.hpp"
 #include "Core/Log.hpp"
 #include "Core/Math/ScalarMath.hpp"
@@ -34,7 +35,6 @@
 #include "Field/Gimmicks.hpp"
 #include "Field/Interactions.hpp"
 #include "Field/MapLive.hpp"
-#include "Field/Mpd.hpp"
 #include "Field/PlatformPlacementLive.hpp"
 #include "Field/RoomLoadingLiveState.hpp"
 #include "Field/RoomRenderingLive.hpp"
@@ -285,14 +285,13 @@ CameraBounds LiveCameraHost::ZoneBounds() {
           .max_z = bounds.max_z};
 }
 
-std::optional<std::uint8_t> LiveCameraHost::CollisionCellFlags(int tile_x,
-                                                               int tile_z,
-                                                               int layer) {
-  const VS::Field::MpdTileCell* const cell =
+std::optional<bool> LiveCameraHost::CellOccludesView(int tile_x, int tile_z,
+                                                     int layer) {
+  const VS::Content::RoomTileCell* const cell =
       LiveCollisionCellAt(static_cast<unsigned int>(tile_x),
                           static_cast<unsigned int>(tile_z), layer);
   if (cell == nullptr) return std::nullopt;
-  return static_cast<std::uint8_t>(cell->occlusion_and_floor_flags);
+  return cell->occludes_view;
 }
 
 void LiveCameraHost::ApplyGeometryOcclusion(int tile_x, int tile_z, int layer,

@@ -19,6 +19,7 @@
 #include "Battle/TargetVolume.hpp"
 #include "Battle/TargetingDraw.hpp"
 #include "Battle/TargetingDrawLive.hpp"
+#include "Content/RoomNavigation.hpp"
 #include "Core/Gte.hpp"
 #include "Core/Log.hpp"
 #include "Core/Math/ScalarMath.hpp"
@@ -27,7 +28,6 @@
 #include "Field/GimmickLookup.hpp"
 #include "Field/GimmickPlacementLive.hpp"
 #include "Field/Gimmicks.hpp"
-#include "Field/Mpd.hpp"
 #include "Legacy/Psx.hpp"
 #include "Menu/Framework/Menus.hpp"
 #include "Render/Render.hpp"
@@ -63,7 +63,6 @@ constexpr unsigned kHalfwordBits = 16;
 static_assert(kBasisCosineAgain < kSphereCameraBasisHalfwords);
 constexpr std::size_t kTargetVolumeBytes = 16;
 static_assert(sizeof(TargetVolume) == kTargetVolumeBytes);
-static_assert(sizeof(VS::Field::MpdTileCell) == sizeof(std::uint32_t));
 static_assert(std::size(VS::Battle::TargetSphereRecord{}.terrain_heights) ==
               kSphereTerrainRows * kSphereTerrainColumns);
 static_assert(std::size(VS::Battle::TargetSphereRecord{}.terrain_row_flags) ==
@@ -205,9 +204,10 @@ class LiveTerrainSource final : public SphereTerrainSource {
     return VS::Field::LiveCollisionMapDimensions(0);
   }
 
-  std::uint32_t CellWord(std::int32_t tile_x, std::int32_t tile_z) override {
-    return std::bit_cast<std::uint32_t>(*VS::Field::LiveCollisionCellOrAbsent(
-        static_cast<unsigned>(tile_x), static_cast<unsigned>(tile_z), 0));
+  VS::Content::RoomTileCell Cell(std::int32_t tile_x,
+                                 std::int32_t tile_z) override {
+    return *VS::Field::LiveCollisionCellOrAbsent(
+        static_cast<unsigned>(tile_x), static_cast<unsigned>(tile_z), 0);
   }
 
   std::int32_t TileStackOffset(std::int32_t tile_x,

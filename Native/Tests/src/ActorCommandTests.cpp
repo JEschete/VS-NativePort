@@ -30,6 +30,7 @@
 #include "Battle/Ai/RoomAiMapLive.hpp"
 #include "Battle/Ai/WaypointsLive.hpp"
 #include "Battle/Damage.hpp"
+#include "Content/RoomNavigation.hpp"
 #include "Core/Memory/HeapLive.hpp"
 #include "Field/Gimmicks.hpp"
 #include "Field/PlatformPlacementLive.hpp"
@@ -274,7 +275,9 @@ struct RoomCommandFixture : CommandFixture {
       VS::Field::platformBounceFrames;
   decltype(VS::Field::platformFreezeFrames) saved_platform_freeze =
       VS::Field::platformFreezeFrames;
-  VS::Field::MpdCollisionHeader dimensions{2, 2, 0, 4};
+  // A 2x2 room of open cells, every sample code 0.
+  VS::test_support::ScopedRoomInstance room{VS::test_support::CollisionRoom(
+      VS::test_support::FlatCollision(2, 2, 0, 0, 0))};
   alignas(VS::Core::Memory::kHeapUnitBytes)
       std::array<std::byte, VS::Core::Memory::kHeapUnitBytes * 3072> arena{};
   VS::Core::Memory::ScopedLiveGameHeap heap{arena};
@@ -292,9 +295,19 @@ struct RoomCommandFixture : CommandFixture {
     VS::Battle::Ai::roomWaypoints = nullptr;
     VS::Battle::Ai::routeGates = nullptr;
     VS::Field::roomData = {};
-    VS::Field::roomData.collision_map = &dimensions;
     state.next_tile.word = 0x00010001;
     VS::Battle::Ai::savedMovementRandomState = 0x12345678;
+  }
+
+  // Replaces the room's collision with a columns x rows grid of open cells,
+  // every sample code 0.
+  void SetGrid(std::uint32_t columns, std::uint32_t rows,
+               std::int32_t height_origin = 0) const {
+    room.Room().navigation.collision =
+        VS::test_support::FlatCollision(columns, rows, height_origin, 0, 0);
+    room.Cells().assign(std::size_t{columns} * rows,
+                        VS::Content::RoomTileCell{});
+    room.RebuildHeights();
   }
 
   void InitializeRoom(std::span<std::uint8_t> auxiliary) {
@@ -331,17 +344,10 @@ TEST_CASE(
     "Room entry prepares special heights before actor commands and reentry",
     "[ai][special-terrain][room-context][room-navigation]") {
   RoomCommandFixture fixture;
-  alignas(VS::Field::MpdCollisionHeader) std::array<unsigned char, 40>
-      collision{};
-  const VS::Field::MpdCollisionHeader header{2, 2, 16, 4};
-  std::memcpy(collision.data(), &header, sizeof header);
-  std::array<VS::Field::MpdTileCell, 4> cells{};
-  cells[3].is_pit = 1;
-  VS::Field::roomData.collision_map =
-      reinterpret_cast<VS::Field::MpdCollisionHeader*>(collision.data());
-  VS::Field::roomData.header.collision_map_length = collision.size();
-  VS::Field::roomData.tile_cells = cells.data();
-  VS::Field::roomData.header.tile_cells_length = sizeof cells;
+  constexpr std::int32_t kHeightOrigin = 16;
+  fixture.SetGrid(2, 2, kHeightOrigin);
+  constexpr std::size_t kPitTile = 3;
+  fixture.room.Cells()[kPitTile].pit = true;
   constexpr std::array<int, 4> kX{0, 1, 0, -1};
   constexpr std::array<int, 4> kZ{-1, 0, 1, 0};
   for (std::size_t index = 0; index < kX.size(); ++index) {
@@ -418,8 +424,7 @@ TEST_CASE("Original cutscene rooms allow shorter AI direction payloads",
           "[ai][room-map169]") {
   RoomCommandFixture fixture;
   const int shape = GENERATE(0, 1);
-  fixture.dimensions.width = shape == 0 ? 32 : 13;
-  fixture.dimensions.height = shape == 0 ? 32 : 25;
+  fixture.SetGrid(shape == 0 ? 32 : 13, shape == 0 ? 32 : 25);
   std::array<std::uint8_t, 0x498 + 308> auxiliary{};
   auxiliary[0x494] = 17;
   auxiliary[0x495] = 16;
@@ -431,7 +436,9 @@ TEST_CASE("Original cutscene rooms allow shorter AI direction payloads",
   const VS::Battle::Ai::RoomAiGrid& map = Required(grid);
   CHECK(map.settings.max_tile_x == 17);
   CHECK(map.settings.max_tile_z == 16);
-  CHECK(map.flags[31][31] == 0x8000);
+  // The last tile is an open cell of the 32x32 grid and lies past the 13x25
+  // one, which blocks it.
+  CHECK(map.flags[31][31] == (shape == 0 ? 0 : 0x8000));
   CHECK(auxiliary == original);
 }
 
@@ -637,7 +644,7 @@ void CaptureIndependentPlatformFrames(VS::Battle::Ai::FrameContext& first,
       auxiliary{};
   RoomCommandFixture fixture;
   fixture.InitializeRoom(auxiliary);
-  const VS::test_support::ScopedRoomInstance room;
+  const VS::test_support::ScopedRoomInstance& room = fixture.room;
   VS::test_support::ZeroPlatforms(room.Platforms(), 1);
   VS::Field::platformBounceFrames[0] = 7;
   VS::Field::platformFreezeFrames = 0;
@@ -689,7 +696,7 @@ TEST_CASE("AI platform captures preserve distinct consumer capacities",
                std::size(VS::Field::platformBounceFrames));
   RoomCommandFixture fixture;
   fixture.InitializeRoom({});
-  const VS::test_support::ScopedRoomInstance room;
+  const VS::test_support::ScopedRoomInstance& room = fixture.room;
   VS::test_support::ZeroPlatforms(room.Platforms(), count);
   std::fill(VS::Field::platformBounceFrames.begin(),
             VS::Field::platformBounceFrames.end(), 7);
@@ -717,7 +724,7 @@ TEST_CASE("AI capture retains oversized platform errors without eager use",
           "[ai][frame-platform][room-context][issue-57]") {
   RoomCommandFixture fixture;
   fixture.InitializeRoom({});
-  const VS::test_support::ScopedRoomInstance room;
+  const VS::test_support::ScopedRoomInstance& room = fixture.room;
   VS::test_support::ZeroPlatforms(
       room.Platforms(), std::size(VS::Field::platformBounceFrames) + 1);
   VS::Battle::Ai::FrameContext frame;

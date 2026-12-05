@@ -302,7 +302,6 @@ def needs_c_headers(project: str, path: str) -> bool:
                 r"src\Actors\SoundTransitionBinding.cpp",
                 r"src\Actors\MovementCommandBinding.cpp",
                 r"src\Battle\Ai\ConditionSnapshotBinding.cpp",
-                r"src\Field\CollisionSamplingBinding.cpp",
                 r"src\Event\WeaponModeLive.cpp",
                 r"src\Event\ScriptActorCommandsLive.cpp",
                 r"src\Event\ScriptAudioCommandsLive.cpp",

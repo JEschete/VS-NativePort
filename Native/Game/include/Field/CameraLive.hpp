@@ -38,8 +38,8 @@ class LiveCameraHost final : public CameraHost {
 
   [[nodiscard]] bool IsInteractionPaused() override;
   [[nodiscard]] CameraBounds ZoneBounds() override;
-  [[nodiscard]] std::optional<std::uint8_t> CollisionCellFlags(
-      int tile_x, int tile_z, int layer) override;
+  [[nodiscard]] std::optional<bool> CellOccludesView(int tile_x, int tile_z,
+                                                     int layer) override;
   void ApplyGeometryOcclusion(int tile_x, int tile_z, int layer,
                               bool far_camera) override;
   void ClearGeometryOcclusion() override;

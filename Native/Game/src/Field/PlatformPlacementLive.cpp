@@ -219,7 +219,7 @@ class LivePlatformShadowHost final
         platform.x / kFixedTileScale, platform.z / kFixedTileScale, 0);
     return {
         .geometry_present = true,
-        .pit = cell->is_pit != 0,
+        .pit = cell->pit,
         .surface_kind = static_cast<std::uint8_t>(cell->surface_kind),
         .floor_height = static_cast<std::uint16_t>(
             VS::Field::LiveFloorHeightAt(platform.x / kFixedPositionScale,
@@ -273,7 +273,7 @@ VS::Field::MovingPlatformMotionState MotionStateOf(
   return {.waypoint = platform.path,
           .bounce_frame = VS::Field::platformBounceFrames[index],
           .needs_rider = platform.record.needs_rider,
-          .docked = platform.deck_cell.is_platform_docked != 0};
+          .docked = platform.deck_cell.door};
 }
 
 class LivePlatformUpdateHost final
@@ -317,7 +317,7 @@ class LivePlatformUpdateHost final
     if (!Valid() || index >= records_.size()) return false;
     MovingPlatform& platform = records_[index];
     platform.path = state.waypoint;
-    platform.deck_cell.is_platform_docked = state.docked ? 1U : 0U;
+    platform.deck_cell.door = state.docked;
     VS::Field::platformBounceFrames[index] = state.bounce_frame;
     return true;
   }

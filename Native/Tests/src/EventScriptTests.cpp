@@ -680,13 +680,9 @@ int Tests_CollisionHeightPatterns(void) {
   collision.patterns[0][4] = 7;
   collision.patterns[1][0] = 8;
   collision.patterns[1][15] = -16;
-  const VS::Field::RoomDataRecord saved = VS::Field::roomData;
-  memset(&VS::Field::roomData, 0, sizeof VS::Field::roomData);
-  VS::Field::roomData.collision_map = &collision.header;
-  VS::Field::roomData.header.collision_map_length = sizeof collision;
-  const auto sample = [](uint32_t x, int z, int layer) {
-    return VS::Field::SampleCollisionHeightCode(
-        VS::Field::LiveRoomCollisionMap(), x, z, layer);
+  std::span<const std::byte> map = std::as_bytes(std::span(&collision, 1));
+  const auto sample = [&map](uint32_t x, int z, int layer) {
+    return VS::Field::SampleCollisionHeightCode(map, x, z, layer);
   };
   int passed = sample(0, 0, 0) == 0x82 && sample(1, 0, 0) == 9 &&
                sample(0, 1, 0) == 11 && sample(4, 0, 0) == 20 &&
@@ -694,9 +690,8 @@ int Tests_CollisionHeightPatterns(void) {
                sample(4, 0, 1) == 0xFA && sample(8, 0, 0) == 0x80 &&
                sample(0, 4, 0) == 0x80 && sample(0, -1, 0) == 0x80 &&
                sample(0, 0, 2) == 0x80;
-  VS::Field::roomData.header.collision_map_length--;
+  map = map.first(map.size() - 1);
   passed = passed && sample(7, 3, 0) == 0x80;
-  VS::Field::roomData = saved;
   return passed;
 }
 
