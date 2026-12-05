@@ -162,8 +162,10 @@ struct RoomAiNavigation {
 [[nodiscard]] std::expected<std::uint16_t, std::string> RoomAiWaypointWord(
     const RoomTile& tile);
 
-// The AI flag a trap tile adds to the AI map (Battle/Ai/RoomAiMap.cpp); no
-// reader of either flag is known.
+// The AI flag a trap tile adds to the AI map (Battle/Ai/RoomAiMap.cpp). Ground
+// navigation refuses a tile whose flags meet the actor's terrain reject mask
+// (Battle::Ai::kTerrainRejectMasks 4, 5, 5, 7, shifted up a byte): terrain
+// presets 1-3 avoid flag_100 traps and preset 3 also avoids flag_200 traps.
 enum class RoomTrapAiMark : std::uint8_t { kFlag100, kFlag200, kNone };
 
 enum class RoomFloorTriggerKind : std::uint8_t { kTrap, kSavePoint };

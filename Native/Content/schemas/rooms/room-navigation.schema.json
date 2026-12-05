@@ -306,7 +306,7 @@
               "$ref": "#/$defs/uint32"
             },
             "ai_mark": {
-              "description": "The AI flag the trap tile adds to the AI map (RoomAiMap.cpp); no reader of either flag is known.",
+              "description": "The AI flag the trap tile adds to the AI map (RoomAiMap.cpp). Enemies whose terrain_preset is 1-3 do not step on flag_100 traps, and those with preset 3 also avoid flag_200 traps (GroundNavigation.cpp); none marks nothing.",
               "enum": ["flag_100", "flag_200", "none"]
             },
             "disabled": {
