@@ -11,10 +11,11 @@
 #include <vector>
 
 // The MAP\MAP*.MPD room files, split strictly into their sections for the
-// asset pipeline (ASSET_PIPELINE.md §6.3, #198). The room loader reads a room
-// file when the room changes (Field/RoomLoading.hpp DecodeRoomFile and
-// LoadRoomSections); the typed section families (RoomNavigation.hpp,
-// RoomGeometry.hpp, RoomGameplay.hpp) decode the sections this codec splits.
+// asset pipeline (ASSET_PIPELINE.md §6.3, #198). The original room loader read
+// a room file when the room changed; the native one loads the room's
+// converted records (ConvertedRooms.hpp) instead. The typed section families
+// (RoomNavigation.hpp, RoomGeometry.hpp, RoomGameplay.hpp) decode the sections
+// this codec splits.
 //
 // A file is a 0x30-byte header of six (offset, size) little-endian word pairs,
 // for the room data, the event triggers, the entry script, the door scripts,
@@ -34,8 +35,7 @@ inline constexpr std::size_t kMpdPlaceholderRoomBytes = 64;
 // The largest trigger, entry script and door script section the game reads.
 inline constexpr std::size_t kMpdHalfwordSectionMax = 0xFFFF;
 
-// The room data's sections in file order (Field/RoomLoading.hpp
-// RoomSectionId names the same slots).
+// The room data's sections in file order.
 enum class MpdRoomSection : std::uint8_t {
   kGeometry,
   kCollisionMap,

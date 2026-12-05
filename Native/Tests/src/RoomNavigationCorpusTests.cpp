@@ -306,11 +306,11 @@ TEST_CASE("Extracted navigation round-trips through the authored form",
 
 // The runtime builds its heights from the records; the room file's sampler
 // reads the section after the loader replaces the stored pattern count with
-// the tile count (ResolveCollisionCellCount). Both must give every sample.
+// the tile count. Both must give every sample.
 void CheckCollision(const content::RoomCollision& collision,
                     std::span<const std::byte> section) {
   std::vector<std::byte> loaded(section.begin(), section.end());
-  REQUIRE(VS::Field::ResolveCollisionCellCount(loaded));
+  VS::test_support::ResolveCollisionCellCount(loaded);
   const auto map =
       Required(VS::Field::CollisionHeightMap::FromRecords(collision));
   const auto& header = Engaged(map.Header());

@@ -46,8 +46,8 @@ std::span<LockTrigger> LockRecords() {
   return room->lock_triggers;
 }
 
-// A converted room's tiles and layers fit 16 bits, as its room file encoding
-// checks before the room loads.
+// A converted room's tiles and layers fit 16 bits, as its validation
+// (Content::ValidateRoom) checks before the room loads.
 RoomTriggerInfo TriggerInfo(const FloorTrigger& trigger, std::size_t index) {
   const Content::RoomFloorTrigger& record = trigger.record;
   return {.target = {static_cast<std::uint32_t>(index), roomGeneration},

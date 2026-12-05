@@ -440,8 +440,8 @@ std::expected<Bytes, std::string> EncodeCameraBounds(
   return bytes;
 }
 
-// Section 7 has no reader (RoomLoading.cpp RoomSupplementalRecord is test
-// only); every disc room with collision holds 256 zero bytes.
+// Section 7 has no reader; every disc room with collision holds 256 zero
+// bytes.
 Bytes CanonicalSection7(const RoomNavigation& navigation) {
   return navigation.collision ? Bytes(kSection7Bytes) : Bytes{};
 }

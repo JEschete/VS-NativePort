@@ -196,8 +196,6 @@ void RefuseCall(std::string_view entry, std::string_view reason) {
       return "malformed zone enemy section";
     case RoomLoadRefusal::kMalformedZoneTextures:
       return "malformed zone texture section";
-    case RoomLoadRefusal::kMalformedRoomFile:
-      return "malformed room file";
     case RoomLoadRefusal::kUnconvertedRoom:
       return "room without converted records";
     case RoomLoadRefusal::kEnemyTemplate:
@@ -288,40 +286,27 @@ void BeginConvertedZoneRead(Content::DiscFileExtent extent) {
       loaded ? DiscReadState::kLoaded : DiscReadState::kFailed;
 }
 
-// Native (#198): the records of the room read that loaded from its
-// conversion, which become the current room's instance when it installs.
+// Native (#198): the records of the room read, which become the current
+// room's instance when it installs.
 Content::SharedRoom readRoom;
 
-// Native (#198): an extracted room loads from its conversion in place of the
-// disc read: its records, and the room file the section loader still parses
-// (EC-04-T-MPD), in a block of that file's size.
-void BeginConvertedRoomRead(std::string_view room_id) {
+// Native (#198): a room loads from its conversion in place of the disc read,
+// as its records alone; no block holds a room file. A read that starts no
+// extracted room, or whose room does not load, fails.
+void BeginRoomRead(Content::DiscFileExtent extent) {
   RecordOf(LoadedFile::kRoom) = {};
   DataOf(LoadedFile::kRoom) = nullptr;
   RequestOf(LoadedFile::kRoom) = nullptr;
   readRoom.reset();
-  ConvertedOf(LoadedFile::kRoom) = DiscReadState::kFailed;
-  auto room = Content::LoadConvertedRoom(*Content::DataStore::Get(), room_id);
+  auto room = Content::ReadLiveConvertedRoom(extent);
   if (!room) {
-    VS::Core::LogError(kChannel, "room {}: {}", room_id, room.error());
+    VS::Core::LogError(kChannel, "room read: {}", room.error());
+    ConvertedOf(LoadedFile::kRoom) = DiscReadState::kFailed;
     return;
   }
-  auto bytes = Content::RoomFileBytes((*room)->room);
-  if (!bytes) {
-    VS::Core::LogError(kChannel, "room {}: {}", room_id, bytes.error());
-    return;
-  }
-  void* data = Core::Memory::AllocateLiveFromHighEnd(bytes->size());
-  if (data == nullptr) {
-    return;
-  }
-  std::ranges::copy(*bytes, static_cast<std::byte*>(data));
-  DataOf(LoadedFile::kRoom) = data;
-  RecordOf(LoadedFile::kRoom) = {.data = data, .bytes = bytes->size()};
   readRoom = *std::move(room);
   ConvertedOf(LoadedFile::kRoom) = DiscReadState::kLoaded;
-  VS::Core::LogDebug(kChannel, "room {}: {} converted bytes", room_id,
-                     bytes->size());
+  VS::Core::LogDebug(kChannel, "room {}: converted records", readRoom->id);
 }
 
 // decomp: BATTLE.PRG _loadZnd and loadMpd
@@ -330,16 +315,13 @@ void BeginConvertedRoomRead(std::string_view room_id) {
 // original read into a null block.
 void BeginLiveRead(LoadedFile file, Content::DiscFileExtent extent) {
   ConvertedOf(file).reset();
-  if (file == LoadedFile::kZone && Content::IsLiveConvertedZone(extent)) {
-    BeginConvertedZoneRead(extent);
+  if (file == LoadedFile::kRoom) {
+    BeginRoomRead(extent);
     return;
   }
-  if (file == LoadedFile::kRoom) {
-    readRoom.reset();
-    if (const auto room_id = Content::LiveConvertedRoomId(extent)) {
-      BeginConvertedRoomRead(*room_id);
-      return;
-    }
+  if (Content::IsLiveConvertedZone(extent)) {
+    BeginConvertedZoneRead(extent);
+    return;
   }
   VS::Content::DiscQueueSlot* request =
       Content::AllocateLiveDiscRequest(extent);

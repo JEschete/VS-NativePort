@@ -14,7 +14,7 @@
 #include "Content/RoomNavigationCodec.hpp"
 #include "Field/CollisionMap.hpp"
 #include "Field/CollisionSampling.hpp"
-#include "Field/RoomLoading.hpp"
+#include "TestSupport/MpdRooms.hpp"
 #include "TestSupport/RoomInstances.hpp"
 
 namespace {
@@ -63,11 +63,11 @@ CollisionHeightMap Built(const RoomCollision& collision) {
 }
 
 // The records as the room file stores them, after the loader replaces the
-// pattern count with the tile count (ResolveCollisionCellCount).
+// pattern count with the tile count.
 std::vector<std::byte> LoadedBytes(const RoomCollision& collision) {
   auto bytes = VS::Content::room_navigation::CanonicalCollision(collision);
   if (!bytes) FAIL(bytes.error());
-  REQUIRE(VS::Field::ResolveCollisionCellCount(*bytes));
+  VS::test_support::ResolveCollisionCellCount(*bytes);
   return std::move(*bytes);
 }
 

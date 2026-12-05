@@ -1,6 +1,5 @@
 #pragma once
 
-#include <cstddef>
 #include <expected>
 #include <functional>
 #include <map>
@@ -89,10 +88,11 @@ class RoomRecordsReader {
 [[nodiscard]] std::optional<std::string> LiveConvertedRoomId(
     DiscFileExtent file);
 
-// EC-04-T-MPD (#198, Docs/plan/EC_REGISTER_2.md): the room file the
-// section loader still parses, encoded from the records. Deleted once every
-// room consumer reads the records.
-[[nodiscard]] std::expected<std::vector<std::byte>, std::string> RoomFileBytes(
-    const RoomDefinition& room);
+// The room the room loader's read of `file` loads: the converted room of the
+// extracted MAP\MAP*.MPD the read starts (LoadConvertedRoom). The game never
+// reads a room file; a read that starts none, or whose room does not load,
+// is an error naming the read or the room.
+[[nodiscard]] std::expected<SharedRoom, std::string> ReadLiveConvertedRoom(
+    DiscFileExtent file);
 
 }  // namespace VS::Content

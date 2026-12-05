@@ -55,8 +55,8 @@ std::unique_ptr<const Audio::SoundEffectBank> RoomSoundBank(
 
 // The chests the room's containers place, closed, the first holding the room's
 // loot: the room load then opens those whose flags are set. A converted room's
-// fields fit the chest's 16-bit fields, as its room file encoding
-// (Content::RoomFileBytes) checks before the room loads.
+// fields fit the chest's 16-bit fields, as its validation
+// (Content::ValidateRoom) checks before the room loads.
 std::vector<Items::TreasureChest> RoomChests(
     const Content::RoomDefinition& room) {
   const auto half = [](auto value) { return static_cast<std::int16_t>(value); };
@@ -82,7 +82,7 @@ std::vector<Items::TreasureChest> RoomChests(
 
 // The room's floor triggers as the game starts them, each holding its
 // record's activation. A converted room's save point ids fit the byte, as its
-// room file encoding checks before the room loads.
+// validation checks before the room loads.
 std::vector<FloorTrigger> RoomFloorTriggers(
     const Content::RoomDefinition& room) {
   std::vector<FloorTrigger> triggers;

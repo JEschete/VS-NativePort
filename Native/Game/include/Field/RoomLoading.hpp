@@ -19,13 +19,13 @@
 
 // The zone and room loading rules (BATTLE.PRG 146C.c:14766-15774 and
 // 16031-17331): reading a zone file (ZND) for its room file table, enemy
-// templates, textures and music; reading a room file (MPD) for its room
-// sections, events, loot and actor placements; spawning the room's enemies
-// and objects, placing Ashley at the entrance, setting up the room's camera
-// and play, and unloading the room again. Each file is read through a
-// bounded span and each record is decoded from its little-endian bytes;
-// RoomLoadingLive.cpp binds the session's zone context, room record and
-// heap.
+// templates, textures and music; reading a room's converted records (its
+// instance, events, loot and actor placements; the original read a room
+// file, MPD); spawning the room's enemies and objects, placing Ashley at the
+// entrance, setting up the room's camera and play, and unloading the room
+// again. The zone file is read through a bounded span and each record is
+// decoded from its little-endian bytes; RoomLoadingLive.cpp binds the
+// session's zone context, room record and heap.
 namespace VS::Field {
 // The zone files the location table names (Field/Locations.hpp).
 inline constexpr int kZoneCount = 256;
@@ -57,12 +57,6 @@ struct ZoneEnemyTemplate {
   std::array<std::uint8_t, kZoneEnemyTemplateBytes> bytes;
 };
 static_assert(sizeof(ZoneEnemyTemplate) == kZoneEnemyTemplateBytes);
-// The room file header: the room, cleared, script, door, enemy and loot
-// sections, each as offset and size.
-inline constexpr std::size_t kRoomFileHeaderBytes = 0x30;
-// The room sections: a header of 24 byte lengths, then the sections.
-inline constexpr std::size_t kRoomSectionCount = 24;
-inline constexpr std::size_t kRoomSectionHeaderBytes = kRoomSectionCount * 4;
 // The actor slots a room fills: 0 is Ashley and 1 a scripted actor; the
 // room's enemies take 2-9 (a second body four slots on) and its objects
 // 2-15.
@@ -98,7 +92,6 @@ enum class RoomLoadRefusal : std::uint8_t {
   kMalformedZoneFile,
   kMalformedZoneEnemies,
   kMalformedZoneTextures,
-  kMalformedRoomFile,
   kUnconvertedRoom,
   kEnemyTemplate,
   kActorSlot,
@@ -144,7 +137,8 @@ class RoomFileReadHost : public virtual RoomLoadReporter {
   [[nodiscard]] virtual bool DataHeld(LoadedFile file) const = 0;
   // Takes the file's block from the heap's high end and starts its read, or
   // reads it at once when the disc queue is full. A pending request or held
-  // block is replaced, as the original replaced it.
+  // block is replaced, as the original replaced it. A room read loads the
+  // room's converted records (ReadRoom) and holds no block.
   virtual void BeginRead(LoadedFile file, Content::DiscFileExtent extent) = 0;
   [[nodiscard]] virtual DiscReadState PollRead(LoadedFile file) const = 0;
   // Runs the play clock and the disc queue while a read waits.
@@ -153,6 +147,7 @@ class RoomFileReadHost : public virtual RoomLoadReporter {
   // The read file's bytes, bounded by its size; empty when none is held.
   [[nodiscard]] virtual std::span<const std::byte> LoadedData(
       LoadedFile file) const = 0;
+  // Frees the file's block; for the room, the records the read loaded.
   virtual void FreeLoadedData(LoadedFile file) = 0;
   [[nodiscard]] virtual SceneTimerScope SceneTimerResetScope() const = 0;
   virtual void ResetSceneTimer() = 0;
@@ -473,41 +468,6 @@ void LoadRoomEnemyPlacements(RoomPlacementHost& host);
 
 // --- The room sections
 
-// The room file's 24 room sections (Content MpdFile.hpp kMpdRoomSectionCount
-// names the same slots).
-enum class RoomSectionId : std::uint8_t {
-  kGeometry,
-  kCollisionMap,
-  kTileCells,
-  kDoors,
-  kLighting,
-  kAuxiliary,
-  kSupplemental,
-  kSection8,
-  kFloorTriggers,
-  kLockTriggers,
-  kEnvironment,
-  kTextureEffects,
-  kEffectScripts,
-  kSectionE,
-  kMinimapScene,
-  kTiledBackground,
-  kViewTriggers,
-  kMovingPlatforms,
-  kContainers,
-  kSoundData,
-  kSection15,
-  kSection16,
-  kSection17,
-  kZoneBounds,
-};
-
-// Writes the collision map's cell count (width x height, 16 bits) over the
-// stored pattern count, as the original's loader did, giving the form the
-// room file's collision sampler reads (CollisionSampling.hpp); false when
-// the header is short.
-bool ResolveCollisionCellCount(std::span<std::byte> collision_map);
-
 class RoomSectionHost : public virtual RoomLoadReporter {
  public:
   virtual void ClearRoomTint() = 0;
@@ -548,17 +508,6 @@ bool LoadRoomSections(RoomSectionHost& host, int owner_room_index);
 // decomp: BATTLE.PRG func_8008ABF0 (src/BATTLE/BATTLE.PRG/146C.c:15644)
 bool ReleaseOwnedRoomSections(RoomSectionHost& host, int owner_room_index);
 
-// A room file's sections, each bounded by its length.
-using RoomSections = std::array<std::span<std::byte>, kRoomSectionCount>;
-
-// decomp: BATTLE.PRG func_8008B6FC (src/BATTLE/BATTLE.PRG/146C.c:15931)
-[[nodiscard]] std::span<std::byte> RoomAuxiliaryData(
-    const RoomSections& sections);
-// decomp: BATTLE.PRG func_8008C478 (src/BATTLE/BATTLE.PRG/146C.c:16341)
-// The 8-byte record `index`; empty when it lies outside the section.
-inline constexpr std::size_t kSupplementalRecordBytes = 8;
-[[nodiscard]] std::span<std::byte> RoomSupplementalRecord(
-    const RoomSections& sections, int index);
 // decomp: BATTLE.PRG func_8008E470 (src/BATTLE/BATTLE.PRG/146C.c:17200)
 // Whether the room has no sound effects (the room instance's typed records,
 // #198); the original tested the length of the room file's sound section,
@@ -592,23 +541,6 @@ inline constexpr std::size_t kSupplementalRecordBytes = 8;
     const std::optional<Content::RoomEnvironment>& environment);
 
 // --- Loading and unloading the room
-
-struct RoomFileLayout {
-  // From the section's offset to the file's end.
-  ByteRange room_sections{};
-  ByteRange cleared{};
-  ByteRange script{};
-  ByteRange doors{};
-  ByteRange enemies{};
-  ByteRange loot{};
-
-  friend bool operator==(const RoomFileLayout&,
-                         const RoomFileLayout&) = default;
-};
-
-// Nothing when the header or a section lies outside the file.
-[[nodiscard]] std::optional<RoomFileLayout> DecodeRoomFile(
-    std::span<const std::byte> file);
 
 // The zone's tile extent from the collision map's packed dimensions
 // (146C.c:15318-15334).
@@ -735,12 +667,13 @@ void BeginSceneActorTransition(RoomLoadHost& host);
 // An id outside the zone's room file table is refused (false).
 bool QueueRoomLoad(RoomLoadHost& host, int room_id);
 // decomp: BATTLE.PRG func_80089DC0 (src/BATTLE/BATTLE.PRG/146C.c:15272)
-// A room id outside the table, a failed read or a malformed file is refused
-// once the primitive buffers are taken (so the unload stays balanced) and
-// leaves the room unloaded. A room without an environment section is
-// refused and keeps the loaded scene. A refused event load frees the room
-// sections and file without advancing game-entry state or starting play.
-// False tells the gameplay loop to reset rather than run an unloaded room.
+// A room id outside the table, a failed read or a read without converted
+// records is refused once the primitive buffers are taken (so the unload
+// stays balanced) and leaves the room unloaded. A room without an
+// environment section is refused and keeps the loaded scene. A refused event
+// load frees the room sections and records without advancing game-entry
+// state or starting play. False tells the gameplay loop to reset rather than
+// run an unloaded room.
 bool FinishRoomLoad(RoomLoadHost& host, int room_id);
 
 class RoomActorRemovalHost {

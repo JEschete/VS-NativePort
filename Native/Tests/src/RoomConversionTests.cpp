@@ -4,6 +4,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <expected>
 #include <filesystem>
 #include <map>
 #include <memory>
@@ -26,6 +27,7 @@
 #include "Content/MpdFile.hpp"
 #include "Content/NativeImage.hpp"
 #include "Content/RoomDefinition.hpp"
+#include "Content/RoomGameplay.hpp"
 #include "Content/RoomGameplayFormat.hpp"
 #include "Content/RoomGeometry.hpp"
 #include "Content/TimFile.hpp"
@@ -240,7 +242,7 @@ IndexedImage DecodeIndexed(std::span<const std::byte> png) {
   return image;
 }
 
-// The disc file's records, and the bridge's bytes decode to them.
+// The disc file's records, which encode back to a room file holding them.
 void CheckExtractedRoom(const content::DataStore& store,
                         const VS::test_support::ExtractedRoom& extracted) {
   CAPTURE(extracted.name);
@@ -260,8 +262,8 @@ void CheckExtractedRoom(const content::DataStore& store,
   // Only a room no zone holds loads without textures.
   CHECK(room->zone.empty() == output->unreferenced);
   CHECK(room->room == Required(content::DecodeRoom(extracted.file)).room);
-  CHECK(Required(content::DecodeRoom(Required(content::DecodeMpdFile(
-                     Required(content::RoomFileBytes(room->room))))))
+  CHECK(Required(content::DecodeRoom(
+                     Required(content::DecodeMpdFile(RoomBytes(room->room)))))
             .room == room->room);
 }
 
@@ -420,12 +422,11 @@ TEST_CASE("Converted rooms load in place of their room files",
       Required(content::LoadConvertedRoom(store, "room.map.map001"));
   CHECK(room->id == "room.map.map001");
   CHECK(room->zone == "zone.map.zone001");
-  CHECK(Required(content::RoomFileBytes(room->room)) ==
-        RoomBytes(SampleRoom()));
+  CHECK(RoomBytes(room->room) == RoomBytes(SampleRoom()));
   const auto placeholder =
       Required(content::LoadConvertedRoom(store, "room.map.map002"));
   CHECK(placeholder->zone.empty());
-  CHECK(Required(content::RoomFileBytes(placeholder->room)) == RoomBytes({}));
+  CHECK(RoomBytes(placeholder->room) == RoomBytes({}));
 }
 
 TEST_CASE("A read starting at a room file names its converted room",
@@ -442,6 +443,67 @@ TEST_CASE("A read starting at a room file names its converted room",
   CHECK(read(kRoomSector + 1) == "room.map.map002");
   CHECK_FALSE(read(kRoomSector + 2).has_value());  // the zone
   CHECK_FALSE(read(0).has_value());
+}
+
+// The room loader's read of the room file at `sector`.
+std::expected<content::SharedRoom, std::string> ReadRoomAt(
+    std::int32_t sector) {
+  return content::ReadLiveConvertedRoom(
+      {.sector = sector, .bytes = kSector, .asset = {}});
+}
+
+TEST_CASE("The room loader's read loads the converted room it starts",
+          "[content-tables][mpd][room]") {
+  const ModelRoot root(Sources(SampleZone()));
+  ConvertAll(root);
+  content::DataStore::ScopedOverride restore;
+  CHECK(ErrorOf(ReadRoomAt(kRoomSector)) ==
+        "the read of sector 100 (2048 bytes) starts no extracted room file "
+        "(run VS.Extract rooms <dir>)");
+  const content::DataStore& store = OpenStore(root);
+  const auto room = Required(ReadRoomAt(kRoomSector));
+  CHECK(*room ==
+        *Required(content::LoadConvertedRoom(store, "room.map.map001")));
+  CHECK(Required(ReadRoomAt(kRoomSector + 1))->id == "room.map.map002");
+  CHECK(ErrorOf(ReadRoomAt(kRoomSector + 2)) ==
+        "the read of sector 102 (2048 bytes) starts no extracted room file "
+        "(run VS.Extract rooms <dir>)");
+  CHECK(ErrorOf(ReadRoomAt(0)) ==
+        "the read of sector 0 (2048 bytes) starts no extracted room file "
+        "(run VS.Extract rooms <dir>)");
+  fs::remove(root.Root() /
+             fs::path(std::string(kRoomDirectory) + "/room.json"));
+  CHECK(ErrorOf(ReadRoomAt(kRoomSector)) ==
+        "cannot read rooms/MAP001/room.json (run VS.Extract rooms <dir>)");
+}
+
+TEST_CASE("A room edited past the room file's tables loads",
+          "[content-tables][mpd][room]") {
+  const ModelRoot root(Sources(SampleZone()));
+  ConvertAll(root);
+  // 17 triggers: the runtime holds them; the MPD table holds 16.
+  const std::string json_path = std::string(kRoomDirectory) + "/room.json";
+  content::JsonDocument json = ReadJson(root, json_path);
+  const content::JsonDocument trigger = {
+      {"on", {"room-entry"}},
+      {"run", {{"event", 5}}},
+      {"when", content::JsonDocument::array()}};
+  content::JsonDocument& triggers = json["gameplay"]["triggers"];
+  triggers = content::JsonDocument::array();
+  for (int index = 0; index < 17; ++index) triggers.push_back(trigger);
+  VS::test_support::WriteTestFile(root.Root(), json_path,
+                                  content::FormatJsonText(json));
+  content::DataStore::ScopedOverride restore;
+  static_cast<void>(OpenStore(root));
+  const auto room = Required(ReadRoomAt(kRoomSector));
+  REQUIRE(room->room.gameplay.triggers.size() == 17);
+  CHECK(room->room.gameplay.triggers.at(16) ==
+        content::RoomTrigger{.requests = content::kTriggerOnRoomEntry,
+                             .run = content::RoomTriggerRun::kEventFile,
+                             .target = 5,
+                             .conditions = {}});
+  CHECK(ErrorOf(content::EncodeRoom(room->room, nullptr)) ==
+        "triggers: 17 records do not fit the 16-entry table");
 }
 
 TEST_CASE("Converted room loads refuse missing or mismatched room files",

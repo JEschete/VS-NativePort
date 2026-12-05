@@ -19,7 +19,6 @@ namespace VS::Field {
 namespace {
 using room_effects::Fits;
 using room_effects::Load;
-using room_effects::Store;
 
 constexpr std::size_t kWordBytes = 4;
 constexpr std::size_t kHalfwordBytes = 2;
@@ -48,20 +47,6 @@ constexpr std::size_t kFileEntrySizeAt = 4;
 constexpr std::size_t kTextureTableCount = 4;
 constexpr std::size_t kTextureTablesAt = kTextureTableCount * kWordBytes;
 
-// The room file header (VS::Field::MpdHeader): word offsets, then halfword
-// sizes for the first four sections and word sizes for the last two.
-constexpr std::size_t kRoomSectionsOffsetAt = 0x00;
-constexpr std::size_t kClearedOffsetAt = 0x08;
-constexpr std::size_t kClearedSizeAt = 0x0C;
-constexpr std::size_t kScriptOffsetAt = 0x10;
-constexpr std::size_t kScriptSizeAt = 0x14;
-constexpr std::size_t kDoorOffsetAt = 0x18;
-constexpr std::size_t kDoorSizeAt = 0x1C;
-constexpr std::size_t kEnemyOffsetAt = 0x20;
-constexpr std::size_t kEnemySizeAt = 0x24;
-constexpr std::size_t kLootOffsetAt = 0x28;
-constexpr std::size_t kLootSizeAt = 0x2C;
-
 // The placement tests (146C.c:14936-15016): the scene test reads script
 // flags 1 and 2, the flag test flag 0x82, and the stat test Ashley's hit
 // points or the placement's stat flag.
@@ -80,11 +65,6 @@ constexpr int kRetainAfterDefeatSpawnFlag = 0x80;
 // quadrant.
 constexpr unsigned kObjectMaterialShift = 2;
 constexpr std::uint32_t kFacingQuadrantMask = 3;
-
-// The collision map header (VS::Field::MpdCollisionHeader).
-constexpr std::size_t kCollisionWidthAt = 0;
-constexpr std::size_t kCollisionHeightAt = 2;
-constexpr std::size_t kCollisionCellCountAt = 6;
 
 // The collision map's packed dimensions: the width in tile units (16 per
 // tile) in the low half, the rows in the top 12 bits. The original's
@@ -113,11 +93,6 @@ constexpr int kExploringStep = 4;
 [[nodiscard]] std::int32_t LoadWord(std::span<const std::byte> bytes,
                                     std::size_t offset) {
   return Load<std::int32_t>(bytes, offset);
-}
-
-[[nodiscard]] std::uint16_t LoadHalfword(std::span<const std::byte> bytes,
-                                         std::size_t offset) {
-  return Load<std::uint16_t>(bytes, offset);
 }
 
 [[nodiscard]] std::span<const std::byte> Section(
@@ -781,18 +756,6 @@ void LoadRoomEnemyPlacements(RoomPlacementHost& host) {
 
 // --- The room sections
 
-bool ResolveCollisionCellCount(std::span<std::byte> collision_map) {
-  if (collision_map.size() < kCollisionCellCountAt + kHalfwordBytes) {
-    return false;
-  }
-  const std::span<const std::byte> header = collision_map;
-  const int cells = Load<std::int16_t>(header, kCollisionWidthAt) *
-                    Load<std::int16_t>(header, kCollisionHeightAt);
-  Store<std::int16_t>(collision_map, kCollisionCellCountAt,
-                      static_cast<std::int16_t>(cells));
-  return true;
-}
-
 namespace {
 void MarkMinimapEntrance(RoomSectionHost& host) {
   host.PrepareMinimapScene();
@@ -803,11 +766,6 @@ void MarkMinimapEntrance(RoomSectionHost& host) {
   }
   host.MarkEntranceDoor(door - 1);
   host.ClearPendingEnteredDoor();
-}
-
-[[nodiscard]] std::span<std::byte> SectionOf(const RoomSections& sections,
-                                             RoomSectionId section) {
-  return sections.at(static_cast<std::size_t>(section));
 }
 }  // namespace
 
@@ -839,24 +797,6 @@ bool ReleaseOwnedRoomSections(RoomSectionHost& host, int owner_room_index) {
   return true;
 }
 
-std::span<std::byte> RoomAuxiliaryData(const RoomSections& sections) {
-  return SectionOf(sections, RoomSectionId::kAuxiliary);
-}
-
-std::span<std::byte> RoomSupplementalRecord(const RoomSections& sections,
-                                            int index) {
-  const auto section = SectionOf(sections, RoomSectionId::kSupplemental);
-  if (index < 0) {
-    return {};
-  }
-  const std::size_t at =
-      static_cast<std::size_t>(index) * kSupplementalRecordBytes;
-  if (!Fits(section.size(), at, kSupplementalRecordBytes)) {
-    return {};
-  }
-  return section.subspan(at, kSupplementalRecordBytes);
-}
-
 bool IsRoomAudioSequenceAbsent(
     std::span<const Content::RoomSoundEffect> sound_effects) {
   return sound_effects.empty();
@@ -886,34 +826,6 @@ int RoomTrapLevel(const std::optional<Content::RoomEnvironment>& environment) {
 }
 
 // --- Loading and unloading the room
-
-std::optional<RoomFileLayout> DecodeRoomFile(std::span<const std::byte> file) {
-  if (file.size() < kRoomFileHeaderBytes) {
-    return std::nullopt;
-  }
-  const std::size_t size = file.size();
-  const auto room_sections =
-      RangeToEnd(size, LoadWord(file, kRoomSectionsOffsetAt));
-  const auto cleared = SizedRange(size, LoadWord(file, kClearedOffsetAt),
-                                  LoadHalfword(file, kClearedSizeAt));
-  const auto script = SizedRange(size, LoadWord(file, kScriptOffsetAt),
-                                 LoadHalfword(file, kScriptSizeAt));
-  const auto doors = SizedRange(size, LoadWord(file, kDoorOffsetAt),
-                                LoadHalfword(file, kDoorSizeAt));
-  const auto enemies = SizedRange(size, LoadWord(file, kEnemyOffsetAt),
-                                  LoadWord(file, kEnemySizeAt));
-  const auto loot = SizedRange(size, LoadWord(file, kLootOffsetAt),
-                               LoadWord(file, kLootSizeAt));
-  if (!room_sections || !cleared || !script || !doors || !enemies || !loot) {
-    return std::nullopt;
-  }
-  return RoomFileLayout{.room_sections = *room_sections,
-                        .cleared = *cleared,
-                        .script = *script,
-                        .doors = *doors,
-                        .enemies = *enemies,
-                        .loot = *loot};
-}
 
 ZoneTileExtent ZoneTileExtentFromDimensions(int dimensions) {
   const std::uint32_t width =
@@ -996,14 +908,13 @@ struct LoadedRoomFile {
 };
 
 // Loads the read room's instance, scene, extent, events and placements, then
-// frees the read; nothing when the room file is malformed (refused). The
-// room's chests and their loot come with its instance (Field/LoadedRoom.hpp).
+// frees the read; nothing when the read loaded no converted records
+// (refused). The room's chests and their loot come with its instance
+// (Field/LoadedRoom.hpp).
 [[nodiscard]] std::optional<LoadedRoomFile> LoadRoomFileContents(
     RoomLoadHost& host, int room_id) {
-  const auto file = host.LoadedData(LoadedFile::kRoom);
-  const auto layout = DecodeRoomFile(file);
-  if (!layout) {
-    host.Refuse(RoomLoadRefusal::kMalformedRoomFile, room_id);
+  if (host.ReadRoom() == nullptr) {
+    host.Refuse(RoomLoadRefusal::kUnconvertedRoom, room_id);
     host.FreeLoadedData(LoadedFile::kRoom);
     return std::nullopt;
   }

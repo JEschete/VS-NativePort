@@ -21,7 +21,6 @@
 #include "Content/ImageFiles.hpp"
 #include "Content/ItemCatalog.hpp"
 #include "Content/JsonText.hpp"
-#include "Content/MpdFile.hpp"
 #include "Content/RoomDefinition.hpp"
 #include "Content/RoomGeometry.hpp"
 #include "Content/ZoneTables.hpp"
@@ -219,10 +218,15 @@ std::optional<std::string> LiveConvertedRoomId(DiscFileExtent file) {
   return *std::move(id);
 }
 
-Result<std::vector<std::byte>> RoomFileBytes(const RoomDefinition& room) {
-  auto file = EncodeRoom(room, nullptr);
-  if (!file) return std::unexpected(file.error());
-  return EncodeMpdFile(*file);
+Result<SharedRoom> ReadLiveConvertedRoom(DiscFileExtent file) {
+  const DataStore* const store = DataStore::Get();
+  const auto room_id = LiveConvertedRoomId(file);
+  if (store == nullptr || !room_id) {
+    return std::unexpected(std::format(
+        "the read of sector {} ({} bytes) starts no extracted room file{}",
+        file.sector, file.bytes, kRerunRooms));
+  }
+  return LoadConvertedRoom(*store, *room_id);
 }
 
 }  // namespace VS::Content

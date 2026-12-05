@@ -23,7 +23,6 @@
 #include "Content/RoomDefinition.hpp"
 #include "Content/RoomGameplay.hpp"
 #include "Field/Gimmicks.hpp"
-#include "Field/Mpd.hpp"
 #include "Field/RoomLoading.hpp"
 #include "Field/RoomLoadingLive.hpp"
 #include "Field/RoomLoadingLiveState.hpp"
@@ -81,13 +80,6 @@ void Put(Bytes& bytes, std::size_t at, T value) {
     bytes.resize(at + sizeof value);
   }
   std::memcpy(bytes.data() + at, &value, sizeof value);
-}
-
-template <typename T>
-[[nodiscard]] T Get(std::span<const std::byte> bytes, std::size_t at) {
-  T value{};
-  std::memcpy(&value, bytes.subspan(at, sizeof value).data(), sizeof value);
-  return value;
 }
 
 void Append(Bytes& bytes, std::span<const std::byte> more) {
@@ -230,42 +222,12 @@ class SectionStore : public Base {
   RoomDisplay room;
 };
 
-// The room sections block: the 24 lengths, then each section's bytes.
-[[nodiscard]] Bytes SectionBlock(
-    const std::vector<std::pair<RoomSectionId, Bytes>>& sections) {
-  std::array<Bytes, kRoomSectionCount> parts{};
-  for (const auto& [section, bytes] : sections) {
-    parts.at(static_cast<std::size_t>(section)) = bytes;
-  }
-  Bytes block;
-  for (std::size_t index = 0; index < kRoomSectionCount; ++index) {
-    Put<std::uint32_t>(block, index * 4,
-                       static_cast<std::uint32_t>(parts.at(index).size()));
-  }
-  for (const Bytes& part : parts) {
-    Append(block, part);
-  }
-  return block;
-}
-
-// The environment section's length, which the room section layout still
-// carries (VS::Field::MpdEnvironment). The recorder's typed environment, not
-// these bytes, gives the room its scene.
-constexpr std::size_t kRoomEnvironmentBytes = kMpdEnvironmentBytes;
-
-[[nodiscard]] Bytes Environment() { return Bytes(kRoomEnvironmentBytes); }
-
 // A room environment in the given scene.
 [[nodiscard]] Content::RoomEnvironment SceneEnvironment(int scene_id) {
   Content::RoomEnvironment environment;
   environment.area_map_scene = scene_id;
   return environment;
 }
-
-// A placement record's length, which the room file's enemy section still
-// lays out (VS::Field::MpdEnemySpawn). The recorders' typed placements,
-// not these bytes, give the room its actors.
-constexpr std::size_t kPlacementRecordBytes = kMpdEnemySpawnBytes;
 
 // A 16-bit TIM without a palette whose pixels count up from `first`.
 [[nodiscard]] Bytes Tim(const Render::ScreenRect& area, std::uint8_t first) {
@@ -321,49 +283,6 @@ constexpr std::size_t kZoneTexturesAt = kZoneEnemiesAt + kZoneEnemyTablesBytes;
   Put<std::int32_t>(file, kZoneEnemiesAt + 4, 200);
   Put<std::int32_t>(file, kZoneEnemiesAt + 8, 8192);
   return file;
-}
-
-// A room file's parts; the room sections are placed last.
-struct RoomParts {
-  Bytes sections{};
-  Bytes cleared = Filled(4, 0xC1);
-  Bytes script = Filled(8, 0x5C);
-  Bytes doors = Filled(4, 0xD0);
-  Bytes enemies{};
-  Bytes loot = Filled(8, 0x10);
-};
-
-[[nodiscard]] Bytes RoomFileBytes(const RoomParts& parts) {
-  Bytes file(kRoomFileHeaderBytes);
-  const auto place = [&file](std::size_t offset_at,
-                             std::span<const std::byte> part) {
-    Put<std::int32_t>(file, offset_at, static_cast<std::int32_t>(file.size()));
-    Append(file, part);
-  };
-  place(0x08, parts.cleared);
-  Put<std::uint16_t>(file, 0x0C,
-                     static_cast<std::uint16_t>(parts.cleared.size()));
-  place(0x10, parts.script);
-  Put<std::uint16_t>(file, 0x14,
-                     static_cast<std::uint16_t>(parts.script.size()));
-  place(0x18, parts.doors);
-  Put<std::uint16_t>(file, 0x1C,
-                     static_cast<std::uint16_t>(parts.doors.size()));
-  place(0x20, parts.enemies);
-  Put<std::int32_t>(file, 0x24,
-                    static_cast<std::int32_t>(parts.enemies.size()));
-  place(0x28, parts.loot);
-  Put<std::int32_t>(file, 0x2C, static_cast<std::int32_t>(parts.loot.size()));
-  place(0x00, parts.sections);
-  return file;
-}
-
-// A room with an environment section and one placement record.
-[[nodiscard]] RoomParts StandardRoom() {
-  RoomParts parts;
-  parts.sections = SectionBlock({{RoomSectionId::kEnvironment, Environment()}});
-  parts.enemies = Bytes(kPlacementRecordBytes);
-  return parts;
 }
 
 // --- Zone hosts
@@ -1363,26 +1282,6 @@ TEST_CASE("A room keeps its placements unless an encounter replaces them",
 
 using SectionRecorder = SectionStore<Recording<RoomSectionHost>>;
 
-[[nodiscard]] Bytes CollisionHeader(std::int16_t width, std::int16_t height) {
-  Bytes header(8);
-  Put(header, 0, width);
-  Put(header, 2, height);
-  return header;
-}
-
-TEST_CASE("The collision map's cell count resolves from its extent",
-          "[field][field-room-loading]") {
-  Bytes collision = CollisionHeader(3, 5);
-  CHECK(ResolveCollisionCellCount(collision));
-  CHECK(Get<std::int16_t>(collision, 6) == 15);
-  Bytes wide = CollisionHeader(300, 300);
-  CHECK(ResolveCollisionCellCount(wide));
-  CHECK(Get<std::int16_t>(wide, 6) == static_cast<std::int16_t>(90000 - 65536));
-  Bytes short_map = Filled(7, 0x55);
-  CHECK_FALSE(ResolveCollisionCellCount(short_map));
-  CHECK(short_map == Filled(7, 0x55));
-}
-
 TEST_CASE("Loading the room sections installs the read's records",
           "[field][field-room-loading]") {
   SectionRecorder host;
@@ -1455,34 +1354,12 @@ TEST_CASE("Only the owning room releases the room sections",
   CHECK_FALSE(ReleaseOwnedRoomSections(host, 0));
 }
 
-TEST_CASE("The room's auxiliary section is bounded",
-          "[field][field-room-loading]") {
-  Bytes auxiliary = Filled(4, 6);
-  RoomSections sections{};
-  sections[static_cast<std::size_t>(RoomSectionId::kAuxiliary)] = auxiliary;
-  CHECK(RoomAuxiliaryData(sections).data() == auxiliary.data());
-  CHECK(RoomAuxiliaryData(sections).size() == 4);
-}
-
 TEST_CASE("A room's audio sequence is its sound effects",
           "[field][field-room-loading]") {
   CHECK(IsRoomAudioSequenceAbsent({}));
   const std::array effects{Content::RoomSoundEffect{
       .sample_bank = 200, .entries = 1, .programs = {}}};
   CHECK_FALSE(IsRoomAudioSequenceAbsent(effects));
-}
-
-TEST_CASE("The room's supplemental records are bounded",
-          "[field][field-room-loading]") {
-  Bytes supplemental = Counting(20, 0);
-  RoomSections sections{};
-  sections[static_cast<std::size_t>(RoomSectionId::kSupplemental)] =
-      supplemental;
-  CHECK(RoomSupplementalRecord(sections, 0).data() == supplemental.data());
-  CHECK(RoomSupplementalRecord(sections, 1).data() == supplemental.data() + 8);
-  CHECK(RoomSupplementalRecord(sections, 1).size() == 8);
-  CHECK(RoomSupplementalRecord(sections, 2).empty());
-  CHECK(RoomSupplementalRecord(sections, -1).empty());
 }
 
 // A room environment with every field the room queries read.
@@ -1564,51 +1441,6 @@ TEST_CASE("The live environment reads the room instance's records",
 
 // --- Loading and unloading the room
 
-TEST_CASE("A room file's sections decode within the file",
-          "[field][field-room-loading]") {
-  const Bytes file = RoomFileBytes(StandardRoom());
-  const auto decoded = DecodeRoomFile(file);
-  CHECK(Required(decoded) ==
-        RoomFileLayout{
-            .room_sections = {.offset = 0x70,
-                              .bytes = kRoomSectionHeaderBytes +
-                                       kRoomEnvironmentBytes},
-            .cleared = {.offset = 0x30, .bytes = 4},
-            .script = {.offset = 0x34, .bytes = 8},
-            .doors = {.offset = 0x3C, .bytes = 4},
-            .enemies = {.offset = 0x40, .bytes = kPlacementRecordBytes},
-            .loot = {.offset = 0x68, .bytes = 8}});
-
-  Bytes sections_at_end = file;
-  Put(sections_at_end, 0x00, static_cast<std::int32_t>(file.size()));
-  const auto at_end = DecodeRoomFile(sections_at_end);
-  CHECK(Required(at_end).room_sections ==
-        ByteRange{.offset = file.size(), .bytes = 0});
-
-  RoomParts no_doors = StandardRoom();
-  no_doors.doors.clear();
-  Bytes bogus_doors = RoomFileBytes(no_doors);
-  Put<std::int32_t>(bogus_doors, 0x18, -5);
-  const auto empty_doors = DecodeRoomFile(bogus_doors);
-  CHECK(Required(empty_doors).doors == ByteRange{});
-}
-
-TEST_CASE("A room file whose sections leave the file is refused",
-          "[field][field-room-loading]") {
-  const Bytes file = RoomFileBytes(StandardRoom());
-  CHECK_FALSE(DecodeRoomFile(std::span(file).first(kRoomFileHeaderBytes - 1))
-                  .has_value());
-  Bytes long_enemies = file;
-  Put<std::int32_t>(long_enemies, 0x24, 0x1000);
-  CHECK_FALSE(DecodeRoomFile(long_enemies).has_value());
-  Bytes negative_sections = file;
-  Put<std::int32_t>(negative_sections, 0x00, -1);
-  CHECK_FALSE(DecodeRoomFile(negative_sections).has_value());
-  Bytes past_end = file;
-  Put(past_end, 0x00, static_cast<std::int32_t>(file.size() + 1));
-  CHECK_FALSE(DecodeRoomFile(past_end).has_value());
-}
-
 TEST_CASE("The zone's tile extent and the entry camera follow the room",
           "[field][field-room-loading]") {
   CHECK(ZoneTileExtentFromDimensions((3 << 20) | 0x40) ==
@@ -1630,15 +1462,12 @@ TEST_CASE("The zone's tile extent and the entry camera follow the room",
             .pitch == kDefaultEntryCameraPitch);
 }
 
-// The room load's host: the room file's read, its sections and placements,
-// and a log of the steps the load takes.
+// The room load's host: the room's read, its records and placements, and a
+// log of the steps the load takes.
 class RoomLoadRecorder
     : public FileReads<SectionStore<Recording<RoomLoadHost>>> {
  public:
-  RoomLoadRecorder() {
-    file = RoomFileBytes(StandardRoom());
-    timer_scope = SceneTimerScope::kRoom;
-  }
+  RoomLoadRecorder() { timer_scope = SceneTimerScope::kRoom; }
 
   [[nodiscard]] std::span<const RoomPlacement> Placements() const override {
     return placements;
@@ -1997,7 +1826,7 @@ TEST_CASE("A refused room id loads nothing", "[field][field-room-loading]") {
   }
 }
 
-TEST_CASE("A failed read or malformed room file loads nothing",
+TEST_CASE("A failed read or a read without records loads nothing",
           "[field][field-room-loading]") {
   RoomLoadRecorder failed;
   failed.read_result = DiscReadState::kFailed;
@@ -2009,17 +1838,17 @@ TEST_CASE("A failed read or malformed room file loads nothing",
                           "ResetGameplayInspection", "BeginRead", "ReleaseRead",
                           "FreeLoadedData", "AllocatePrimitiveBuffers"});
 
-  RoomLoadRecorder malformed;
-  malformed.file = Filled(16, 0);
-  FinishRoomLoad(malformed, 2);
-  CHECK(malformed.refusals ==
+  RoomLoadRecorder unconverted;
+  unconverted.read_room.reset();
+  FinishRoomLoad(unconverted, 2);
+  CHECK(unconverted.refusals ==
         std::vector<Refusal>{
-            {.refusal = RoomLoadRefusal::kMalformedRoomFile, .value = 2}});
-  CHECK(malformed.log == std::vector<std::string>{"ResetGameplayInspection",
-                                                  "BeginRead", "ReleaseRead",
-                                                  "AllocatePrimitiveBuffers",
-                                                  "FreeLoadedData"});
-  CHECK_FALSE(malformed.room.loaded);
+            {.refusal = RoomLoadRefusal::kUnconvertedRoom, .value = 2}});
+  CHECK(unconverted.log == std::vector<std::string>{"ResetGameplayInspection",
+                                                    "BeginRead", "ReleaseRead",
+                                                    "AllocatePrimitiveBuffers",
+                                                    "FreeLoadedData"});
+  CHECK_FALSE(unconverted.room.loaded);
 }
 
 TEST_CASE("A room without an environment keeps the scene",
@@ -2207,9 +2036,6 @@ TEST_CASE("A continued entry to a room without loot keeps its entry mode",
           "[field][field-room-loading]") {
   RoomLoadRecorder continued;
   continued.entry_mode = 2;
-  RoomParts no_loot = StandardRoom();
-  no_loot.loot.clear();
-  continued.file = RoomFileBytes(no_loot);
   FinishRoomLoad(continued, 2);
   CHECK_FALSE(continued.first_entry);
   CHECK(continued.entry_mode == 2);

@@ -156,8 +156,7 @@ actor and room:
   base + offset when read (once through the `VS_ONDISC` macro, retired in #441), and the in-place relocation
   loops are deleted.
 - **Signatures that carry pointers.** `SIG_RETYPE` (plus hazard `return:`/`param:` rows) makes such returns and
-  parameters `intptr_t`/`uintptr_t`, in definitions, stubs and view casts (e.g. `Actors::FindActorAnimationHeader`,
-  `Field::RoomAuxiliaryData`).
+  parameters `intptr_t`/`uintptr_t`, in definitions, stubs and view casts (e.g. `Actors::FindActorAnimationHeader`).
 - **Dispatch must agree end to end.** Event opcodes return either control codes or script pointers. Retyping only
   branch functions left `int` in the dispatch tables and interpreter, truncating the address at tick 5485.
   All 179 distinct normal/skip handlers (182 catalog rows) now return `intptr_t` with compatible arguments, as do their table slots;

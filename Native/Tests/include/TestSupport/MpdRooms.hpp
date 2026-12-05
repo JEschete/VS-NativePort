@@ -2,8 +2,11 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <cstdint>
+#include <cstring>
 #include <filesystem>
 #include <optional>
+#include <span>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -30,6 +33,24 @@ template <class Optional>
 [[nodiscard]] inline std::vector<std::byte>& RoomSection(
     Content::MpdFile& file, Content::MpdRoomSection section) {
   return Engaged(file.room).at(static_cast<std::size_t>(section));
+}
+
+// A collision section as the original loader held it: the stored pattern
+// count (offset 6) replaced by the tile count, the width (offset 0) times the
+// height (offset 2) truncated to 16 bits. The room file's sampler
+// (Field/CollisionSampling.hpp) reads the section so.
+inline void ResolveCollisionCellCount(std::vector<std::byte>& collision) {
+  constexpr std::size_t kCellCountAt = 6;
+  REQUIRE(collision.size() >= kCellCountAt + sizeof(std::int16_t));
+  const std::span<std::byte> header(collision);
+  std::int16_t width = 0;
+  std::int16_t height = 0;
+  std::memcpy(&width, header.first(sizeof width).data(), sizeof width);
+  std::memcpy(&height, header.subspan(sizeof width, sizeof height).data(),
+              sizeof height);
+  const auto cells = static_cast<std::int16_t>(width * height);
+  std::memcpy(header.subspan(kCellCountAt, sizeof cells).data(), &cells,
+              sizeof cells);
 }
 
 struct ExtractedRoom {

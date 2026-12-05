@@ -107,8 +107,8 @@ void DrawLiveRoomTriggerMarkers() {
   std::vector<FloorTrigger>& records = room->floor_triggers;
   std::vector<FloorTriggerMarker> triggers;
   triggers.reserve(records.size());
-  // A converted room's tiles fit 16 bits, as its room file encoding checks
-  // before the room loads.
+  // A converted room's tiles fit 16 bits, as its validation
+  // (Content::ValidateRoom) checks before the room loads.
   for (const FloorTrigger& record : records) {
     triggers.push_back(
         FloorTriggerMarker{static_cast<std::int16_t>(record.record.tile.x),

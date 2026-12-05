@@ -37,6 +37,7 @@
 #include "Content/Disc.hpp"
 #include "Content/DiscLayout.hpp"
 #include "Content/ModuleData.hpp"
+#include "Content/MpdFile.hpp"
 #include "Content/OverlayWorkspaceLive.hpp"
 #include "Content/PFile.hpp"
 #include "Core/Log.hpp"
@@ -93,7 +94,6 @@
 #include "Effects/PurgeTables.hpp"
 #include "Effects/TrailEmitterLive.hpp"
 #include "Effects/Transforms.hpp"
-#include "Field/RoomLoading.hpp"
 #include "Legacy/Psx.hpp"
 #include "Movie/MoviePlayer.hpp"
 #include "Render/PageSpace.hpp"
@@ -437,58 +437,23 @@ constexpr std::size_t kFloorTriggerRecordBytes = 12;
 constexpr std::size_t kFloorTriggerKindOffset = 6;
 constexpr std::uint16_t kNonTrapFloorTriggerKind = 0x10;
 
-std::uint32_t TrapAuditWord(std::span<const std::byte> bytes,
-                            std::size_t offset) {
-  return std::to_integer<std::uint8_t>(bytes[offset]) |
-         (static_cast<std::uint32_t>(
-              std::to_integer<std::uint8_t>(bytes[offset + 1]))
-          << 8) |
-         (static_cast<std::uint32_t>(
-              std::to_integer<std::uint8_t>(bytes[offset + 2]))
-          << 16) |
-         (static_cast<std::uint32_t>(
-              std::to_integer<std::uint8_t>(bytes[offset + 3]))
-          << 24);
-}
-
-std::span<const std::byte> TrapAuditFloorRecords(
-    std::span<const std::byte> file, std::size_t& empty_rooms) {
-  const auto layout = VS::Field::DecodeRoomFile(file);
-  if (!layout) {
-    FAIL("Room file must have bounded section ranges");
+// The original room file's floor trigger records; none for a placeholder
+// room.
+std::vector<std::byte> TrapAuditFloorRecords(std::span<const std::byte> file,
+                                             std::size_t& empty_rooms) {
+  const auto room = Content::DecodeMpdFile(file);
+  if (!room) {
+    FAIL(room.error());
     return {};
   }
-  REQUIRE(layout);
-  if (layout->room_sections.bytes == 0) {
+  if (!room->room) {
     ++empty_rooms;
-    return {};
-  }
-  const auto declared_bytes = TrapAuditWord(file, 4);
-  REQUIRE(declared_bytes <= layout->room_sections.bytes);
-  const auto room = file.subspan(layout->room_sections.offset, declared_bytes);
-  if (room.size() < VS::Field::kRoomSectionHeaderBytes) {
-    REQUIRE(std::ranges::all_of(
-        room, [](std::byte value) { return value == std::byte{}; }));
-    ++empty_rooms;
-    return {};
-  }
-  // The header's lengths place each section after the ones before it.
-  const auto section =
-      static_cast<std::size_t>(VS::Field::RoomSectionId::kFloorTriggers);
-  const std::size_t body = room.size() - VS::Field::kRoomSectionHeaderBytes;
-  std::size_t offset = 0;
-  for (std::size_t index = 0; index < section; ++index) {
-    offset += TrapAuditWord(room, index * 4);
-  }
-  const std::size_t length = TrapAuditWord(room, section * 4);
-  if (offset > body || length > body - offset) {
-    FAIL("Nonempty room sections must be bounded");
     return {};
   }
   const auto records =
-      room.subspan(VS::Field::kRoomSectionHeaderBytes + offset, length);
+      Content::MpdSection(*room, Content::MpdRoomSection::kFloorTriggers);
   REQUIRE(records.size() % kFloorTriggerRecordBytes == 0);
-  return records;
+  return {records.begin(), records.end()};
 }
 
 void CollectRoomTrapKinds(const Content::DataStore& store,
