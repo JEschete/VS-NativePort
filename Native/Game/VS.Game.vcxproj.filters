@@ -2307,6 +2307,9 @@
     <ClInclude Include="src\Items\Categories.hpp">
       <Filter>src\Items</Filter>
     </ClInclude>
+    <ClCompile Include="src\Items\ChestLoot.cpp">
+      <Filter>src\Items</Filter>
+    </ClCompile>
     <ClCompile Include="src\Items\ContainerGemCounts.cpp">
       <Filter>src\Items</Filter>
     </ClCompile>
@@ -4274,6 +4277,9 @@
     </ClInclude>
     <ClInclude Include="include\Field\WeatherArea.hpp">
       <Filter>include\Field</Filter>
+    </ClInclude>
+    <ClInclude Include="include\Items\ChestLoot.hpp">
+      <Filter>include\Items</Filter>
     </ClInclude>
     <ClInclude Include="include\Items\ContainerGemCounts.hpp">
       <Filter>include\Items</Filter>

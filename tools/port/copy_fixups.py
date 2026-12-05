@@ -150,8 +150,8 @@ _SAVE_SNAPSHOT_LIVE = {
 }
 
 # #276 slice 18 (items): Live adapters keeping the original call shape over the typed VS::Items cores, by header
-# and owned row. Rows absent here (F00024-F00026, F00036, F00037, F00039-F00044, F00395, F00400-F00402, F02505,
-# F02507) have no generated callers outside their own cores.
+# and owned row. Rows absent here (F00024-F00026, F00036, F00037, F00039-F00044, F00395, F00400-F00402, F00631,
+# F02505, F02507) have no generated callers outside their own cores.
 _ITEMS_LIVE = {
     r"Native\Game\include\Items\EquipmentLive.hpp": (
         ("BuildLiveWeaponStatsFromParts", "F00011"), ("BuildLiveShieldStatsFromParts", "F00012"),
@@ -173,7 +173,7 @@ _ITEMS_LIVE = {
         ("QueueLiveEnemyLoot", "F00045"), ("OpenLivePendingEnemyLoot", "F00095"),
         ("PresentLiveScriptedLoot", "F00230"), ("ClearLiveRoomLootList", "F00549"),
         ("FindLiveTreasureChestAtTile", "F00603"), ("RestoreLiveRoomChestStates", "F00608"),
-        ("LiveRoomTreasureChests", "F00622"), ("LoadLiveRoomChestLoot", "F00631")),
+        ("LiveRoomTreasureChests", "F00622")),
     r"Native\Game\include\Items\InventoryLive.hpp": (
         ("CountLiveInventoryItem", "F00338"), ("ConsumeLiveMiscItem", "F01400"),
         ("Inventory::UnequipLiveWeapon", "F02500"), ("Inventory::UnequipLiveShield", "F02501"),

@@ -27,7 +27,4 @@ VS::Items::TreasureChest* FindLiveTreasureChestAtTile(int tile_x, int tile_z,
 void RestoreLiveRoomChestStates();
 // The room's chests; none without a room.
 std::span<VS::Items::TreasureChest> LiveRoomTreasureChests();
-// Copies a room's MPD loot section (one VS::Items::BattleLoot) into its first
-// chest; a room without chests ignores it.
-void LoadLiveRoomChestLoot(const void* loot_section);
 }  // namespace VS::Items

@@ -34,8 +34,9 @@ struct RoomInstance {
   // the room has none.
   std::unique_ptr<const Audio::SoundEffectBank> sound_bank;
   // The chests the records' containers place, one per container in order,
-  // with the state the game keeps on them (open, the lid toggle, the first
-  // chest's loot), which the original wrote over the room file's records.
+  // the first holding the records' loot (Items/ChestLoot.hpp) for its loot
+  // menu, with the state the game keeps on them (open, the lid toggle), which
+  // the original wrote over the room file's records.
   std::vector<Items::TreasureChest> chests;
 };
 

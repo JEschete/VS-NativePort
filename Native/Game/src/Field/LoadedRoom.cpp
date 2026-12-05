@@ -11,7 +11,9 @@
 #include "Content/RoomDefinition.hpp"
 #include "Content/RoomGameplay.hpp"
 #include "Core/Log.hpp"
+#include "Items/ChestLoot.hpp"
 #include "Items/ItemRecords.hpp"
+#include "Items/Loot.hpp"
 
 namespace VS::Field {
 namespace {
@@ -39,9 +41,9 @@ std::unique_ptr<const Audio::SoundEffectBank> RoomSoundBank(
   return built;
 }
 
-// The chests the room's containers place, closed and empty: the room load then
-// opens those whose flags are set and gives the first its loot. A converted
-// room's fields fit the chest's 16-bit fields, as its room file encoding
+// The chests the room's containers place, closed, the first holding the room's
+// loot: the room load then opens those whose flags are set. A converted room's
+// fields fit the chest's 16-bit fields, as its room file encoding
 // (Content::RoomFileBytes) checks before the room loads.
 std::vector<Items::TreasureChest> RoomChests(
     const Content::RoomDefinition& room) {
@@ -57,6 +59,11 @@ std::vector<Items::TreasureChest> RoomChests(
                       .required_item = half(container.required_item),
                       .opened_flag = half(container.opened_flag),
                       .facing = half(container.facing)});
+  }
+  if (room.gameplay.loot) {
+    // Rooms such as MAP416 hold loot but no container, so nothing offers it.
+    static_cast<void>(Items::LoadRoomChestLoot(
+        chests, Items::ChestLoot(*room.gameplay.loot)));
   }
   return chests;
 }

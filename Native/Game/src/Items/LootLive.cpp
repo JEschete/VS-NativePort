@@ -8,7 +8,6 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
-#include <cstring>
 #include <new>
 #include <optional>
 #include <span>
@@ -242,19 +241,5 @@ void RestoreLiveRoomChestStates() {
 // decomp: BATTLE.PRG func_8008E370 (src/BATTLE/BATTLE.PRG/146C.c:17164)
 std::span<TreasureChest> LiveRoomTreasureChests() {
   return LiveRoomChestRecords();
-}
-
-// decomp: BATTLE.PRG loadMpdLootSection (src/BATTLE/BATTLE.PRG/146C.c:17268;
-// was _loadMpdLootSection)
-void LoadLiveRoomChestLoot(const void* loot_section) {
-  if (loot_section == nullptr) {
-    WarnNullRecord("LoadRoomChestLoot");
-    return;
-  }
-  BattleLoot section{};
-  std::memcpy(&section, loot_section, sizeof section);
-  // A room without chests ignores the loot, as the original ignored a room
-  // without a chest section.
-  static_cast<void>(LoadRoomChestLoot(LiveRoomChestRecords(), section));
 }
 }  // namespace VS::Items

@@ -2,6 +2,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <optional>
 #include <span>
 #include <string>
@@ -13,11 +14,14 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include "Content/ModuleData.hpp"
+#include "Content/MpdFile.hpp"
+#include "Content/RoomGameplay.hpp"
 #include "Core/Log.hpp"
 #include "Event/ScriptVmLive.hpp"
 #include "Field/Gimmicks.hpp"
 #include "Field/Room.hpp"
 #include "Items/Categories.hpp"
+#include "Items/ChestLoot.hpp"
 #include "Items/EquipmentAffinity.hpp"
 #include "Items/EquipmentLive.hpp"
 #include "Items/EquipmentStats.hpp"
@@ -2801,9 +2805,11 @@ VS::Content::RoomDefinition ChestRoom() {
   return room;
 }
 
-items::BattleLoot RoomLoot() {
-  items::BattleLoot loot{};
-  loot.misc[0] = {0x150, items::kLootDropped, 2};
+// One item, 0x150 x2, offered on every difficulty.
+VS::Content::RoomLoot RoomLoot() {
+  VS::Content::RoomLoot loot;
+  loot.items = {VS::Content::RoomLootItem{
+      .item = 0x150, .difficulty_flags = items::kLootDropped, .count = 2}};
   return loot;
 }
 
@@ -2838,12 +2844,17 @@ TEST_CASE("The live room chests are the room instance's container records",
 TEST_CASE("The live room's first chest takes the room's loot",
           "[items-slice][items]") {
   LiveItemsState state;
-  const VS::test_support::ScopedRoomInstance room{ChestRoom()};
+  VS::Content::RoomDefinition records = ChestRoom();
+  records.gameplay.loot = RoomLoot();
+  const VS::test_support::ScopedRoomInstance room{std::move(records)};
   ItemsWarnings warnings;
 
-  const items::BattleLoot loot = RoomLoot();
-  items::LoadLiveRoomChestLoot(&loot);
-  CHECK(room.Chests()[0].loot == loot);
+  const items::BattleLoot& loot = room.Chests()[0].loot;
+  CHECK(loot.misc[0] ==
+        items::LootedItem{.item_id = 0x150,
+                          .difficulty_flags = items::kLootDropped,
+                          .count = 2});
+  CHECK(loot == items::ChestLoot(RoomLoot()));
   CHECK(room.Chests()[1].loot == items::BattleLoot{});
   CHECK(warnings.messages.empty());
 }
@@ -2852,24 +2863,117 @@ TEST_CASE("A live room without chests ignores chest loot",
           "[items-slice][items]") {
   LiveItemsState state;
   ItemsWarnings warnings;
-  const items::BattleLoot loot = RoomLoot();
   {
     // Original rooms such as MAP416 carry loot but no container.
-    const VS::test_support::ScopedRoomInstance room;
+    VS::Content::RoomDefinition records;
+    records.gameplay.loot = RoomLoot();
+    const VS::test_support::ScopedRoomInstance room{std::move(records)};
     CHECK(items::LiveRoomTreasureChests().empty());
-    items::LoadLiveRoomChestLoot(&loot);
   }
   // No room is current.
   CHECK(items::LiveRoomTreasureChests().empty());
   CHECK(items::FindLiveTreasureChestAtTile(1, 2, 0) == nullptr);
-  items::LoadLiveRoomChestLoot(&loot);
 
-  items::LoadLiveRoomChestLoot(nullptr);
   items::QueueLiveEnemyLoot(nullptr);
   CHECK(warnings.messages == std::vector<std::string>{
-                                 "LoadRoomChestLoot refused: null record",
                                  "QueueEnemyLoot refused: null record",
                              });
+}
+
+namespace {
+namespace content = VS::Content;
+
+// Loot in every slot kind, with a gap in each list: signed statistics, the
+// blade's packed type and shape bits and a weapon name.
+content::RoomLoot FullRoomLoot() {
+  content::RoomLootBlade blade;
+  blade.item = 1;
+  blade.max_dp = 300;
+  blade.dp = 250;
+  blade.strength = -4;
+  blade.damage_type = 2;
+  blade.cost_type = 5;
+  blade.recovery_delay = 0x123;
+  blade.range = 3;
+  blade.attack_shape = 3;
+  blade.attack_angle = 17;
+  blade.classes.at(1) = -7;
+  blade.material = 4;
+  content::RoomLootGrip grip;
+  grip.item = 96;
+  grip.gem_slots = 2;
+  grip.types.at(2) = -3;
+  grip.index = 0x101;
+  content::RoomLootGem gem;
+  gem.item = 0xC0;
+  gem.agility = -2;
+  gem.affinities.at(7) = 5;
+  gem.index = -1;
+  content::RoomLootArmor armor;
+  armor.item = 128;
+  armor.max_dp = 50;
+  armor.types.at(0) = -1;
+  armor.limb = 2;
+  content::RoomLoot loot;
+  loot.weapon = content::RoomLootWeapon{.difficulty_flags = 7,
+                                        .blade = blade,
+                                        .grip = grip,
+                                        .gems = {std::nullopt, gem},
+                                        .name = {0x0B, 0x24, 0x37}};
+  loot.blade = content::RoomLootPart<content::RoomLootBlade>{
+      .difficulty_flags = 1, .record = blade};
+  loot.grip = content::RoomLootPart<content::RoomLootGrip>{
+      .difficulty_flags = 2, .record = grip};
+  loot.shield = content::RoomLootShield{
+      .difficulty_flags = 4, .shield = armor, .gems = {gem}};
+  loot.armor = {std::nullopt, content::RoomLootPart<content::RoomLootArmor>{
+                                  .difficulty_flags = 3, .record = armor}};
+  loot.accessory = content::RoomLootPart<content::RoomLootArmor>{
+      .difficulty_flags = 5, .record = armor};
+  loot.gem = content::RoomLootPart<content::RoomLootGem>{.difficulty_flags = 6,
+                                                         .record = gem};
+  loot.items = {
+      std::nullopt,
+      content::RoomLootItem{.item = 0x150, .difficulty_flags = 3, .count = 2}};
+  return loot;
+}
+
+// The weapon slot keeps signed statistics, the blade's packed bits, gem gaps
+// and the name.
+void CheckChestWeapon(const items::LootedWeapon& weapon) {
+  CHECK(weapon.blade.strength == -4);
+  CHECK(weapon.blade.DamageType() == 2);
+  CHECK(weapon.blade.CostType() == 5);
+  CHECK(weapon.blade.range.AttackShapeAngle() == 17);
+  CHECK(weapon.gems[0] == items::InventoryGem{});
+  CHECK(weapon.gems[1].index == -1);
+  CHECK(std::string_view(weapon.name.data()) == "\x0B\x24\x37");
+}
+
+// Empty list entries stay zero records in their slots.
+void CheckChestGaps(const items::BattleLoot& loot) {
+  CHECK(loot.armor[0] == items::LootedArmor{});
+  CHECK(loot.armor[1].header.difficulty_flags == 3);
+  CHECK(loot.misc[0] == items::LootedItem{});
+  CHECK(loot.misc[1] ==
+        items::LootedItem{.item_id = 0x150, .difficulty_flags = 3, .count = 2});
+}
+}  // namespace
+
+TEST_CASE("A room's typed loot is the loot record its room file holds",
+          "[items-slice][items]") {
+  content::RoomGameplay records;
+  records.loot = FullRoomLoot();
+  content::MpdFile file;
+  REQUIRE(content::EncodeRoomGameplay(records, nullptr, file).has_value());
+  REQUIRE(file.loot.size() == sizeof(items::BattleLoot));
+  items::BattleLoot encoded{};
+  std::memcpy(&encoded, file.loot.data(), sizeof encoded);
+
+  const items::BattleLoot loot = items::ChestLoot(*records.loot);
+  CHECK(loot == encoded);
+  CheckChestWeapon(loot.weapon);
+  CheckChestGaps(loot);
 }
 
 TEST_CASE("Items native bindings retire the module entries they replace",

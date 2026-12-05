@@ -1073,6 +1073,7 @@
     <ClCompile Include="src\Field\TriggerMarkers.cpp" />
     <ClCompile Include="src\Field\Weather.cpp" />
     <ClCompile Include="src\Items\Categories.cpp" />
+    <ClCompile Include="src\Items\ChestLoot.cpp" />
     <ClCompile Include="src\Items\ContainerGemCounts.cpp" />
     <ClCompile Include="src\Items\ContainerGemCountsLive.cpp">
       <AdditionalIncludeDirectories>$(VSCopiedCIncludes);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
@@ -2149,6 +2150,7 @@
     <ClInclude Include="include\Field\Traps.hpp" />
     <ClInclude Include="include\Field\TrapsLive.hpp" />
     <ClInclude Include="include\Field\WeatherArea.hpp" />
+    <ClInclude Include="include\Items\ChestLoot.hpp" />
     <ClInclude Include="include\Items\ContainerGemCounts.hpp" />
     <ClInclude Include="include\Items\ContainerGemCountsLive.hpp" />
     <ClInclude Include="include\Items\ContainerIndexing.hpp" />

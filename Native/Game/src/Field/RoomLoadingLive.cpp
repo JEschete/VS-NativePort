@@ -1142,10 +1142,6 @@ class LiveRoomLoadHost final
     Render::CaptureLiveRoomBackgroundColors();
   }
 
-  void LoadChestLoot(std::span<const std::byte> loot) override {
-    Items::LoadLiveRoomChestLoot(loot.data());
-  }
-
   [[nodiscard]] bool EncounterUsesRoomEvents() const override {
     return VS::Boot::EncounterUsesRoomEvents() != 0;
   }

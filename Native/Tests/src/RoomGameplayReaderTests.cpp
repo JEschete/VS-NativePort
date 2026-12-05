@@ -14,6 +14,7 @@
 #include "Field/MinimapScene.hpp"
 #include "Field/Mpd.hpp"
 #include "Field/RoomLoading.hpp"
+#include "Items/ChestLoot.hpp"
 #include "Items/ItemRecords.hpp"
 #include "TestSupport/ModelFixtures.hpp"
 #include "TestSupport/MpdRooms.hpp"
@@ -43,6 +44,32 @@ content::RoomGameplay Records(const ExtractedRoom& room) {
   return Required(content::DecodeRoomGameplay(room.file)).records;
 }
 
+void CheckDoorTarget(const content::RoomDoor& door,
+                     const VS::Field::MpdDoorRecord& native) {
+  CHECK(door.target.zone == native.destination_zone_id);
+  CHECK(door.target.slot == native.destination_room_id);
+  CHECK(door.required_flag == native.required_flag_id);
+  CHECK(door.required_flag_value == native.required_flag_value);
+  CHECK(door.minimap_door == native.door_id);
+}
+
+void CheckDoorTiles(const content::RoomDoor& door,
+                    const VS::Field::MpdDoorRecord& native) {
+  CHECK(door.tile_x == native.tile_location.tile_x);
+  CHECK(door.tile_z == native.tile_location.tile_z);
+  CHECK(door.floor_layer == native.tile_location.floor_layer);
+  CHECK(door.entry_surface == native.tile_location.entry_surface);
+  CHECK(door.entry_tile_x == native.entry_tile_x);
+  CHECK(door.entry_tile_z == native.entry_tile_z);
+}
+
+void CheckDoorEntry(const content::RoomDoor& door,
+                    const VS::Field::MpdDoorRecord& native) {
+  CHECK(door.entry_facing == native.entry_facing);
+  CHECK(door.entry_step == (native.has_entry_step != 0));
+  CHECK(door.walks_in == (native.walks_in != 0));
+}
+
 void CheckDoors(const ExtractedRoom& room,
                 const content::RoomGameplay& records) {
   const auto bytes =
@@ -51,22 +78,23 @@ void CheckDoors(const ExtractedRoom& room,
           bytes.size());
   for (std::size_t index = 0; index < records.doors.size(); ++index) {
     const auto native = RecordAt<VS::Field::MpdDoorRecord>(bytes, index);
-    const content::RoomDoor& door = records.doors[index];
-    CHECK(door.target.zone == native.destination_zone_id);
-    CHECK(door.target.slot == native.destination_room_id);
-    CHECK(door.tile_x == native.tile_location.tile_x);
-    CHECK(door.tile_z == native.tile_location.tile_z);
-    CHECK(door.floor_layer == native.tile_location.floor_layer);
-    CHECK(door.entry_surface == native.tile_location.entry_surface);
-    CHECK(door.required_flag == native.required_flag_id);
-    CHECK(door.required_flag_value == native.required_flag_value);
-    CHECK(door.entry_tile_x == native.entry_tile_x);
-    CHECK(door.entry_tile_z == native.entry_tile_z);
-    CHECK(door.entry_facing == native.entry_facing);
-    CHECK(door.entry_step == (native.has_entry_step != 0));
-    CHECK(door.walks_in == (native.walks_in != 0));
-    CHECK(door.minimap_door == native.door_id);
+    CheckDoorTarget(records.doors[index], native);
+    CheckDoorTiles(records.doors[index], native);
+    CheckDoorEntry(records.doors[index], native);
   }
+}
+
+void CheckFall(const content::RoomEnvironment& environment,
+               const VS::Field::MpdEnvironment& native) {
+  const bool falls =
+      native.fall_destination_room != kNoFallRoom &&
+      (native.fall_destination_zone != 0 || native.fall_destination_room != 0);
+  REQUIRE(environment.fall_to.has_value() == falls);
+  if (!environment.fall_to) return;
+  CHECK(environment.fall_to->zone ==
+        static_cast<std::uint32_t>(native.fall_destination_zone));
+  CHECK(environment.fall_to->slot ==
+        static_cast<std::uint32_t>(native.fall_destination_room));
 }
 
 void CheckEnvironment(const ExtractedRoom& room,
@@ -74,7 +102,7 @@ void CheckEnvironment(const ExtractedRoom& room,
   const auto bytes =
       content::MpdSection(room.file, content::MpdRoomSection::kEnvironment);
   REQUIRE(records.environment.has_value() == !bytes.empty());
-  if (bytes.empty()) return;
+  if (!records.environment) return;
   const auto native = RecordAt<VS::Field::MpdEnvironment>(bytes, 0);
   const content::RoomEnvironment& environment = *records.environment;
   CHECK(static_cast<int>(environment.weather) == native.weather_kind);
@@ -83,16 +111,7 @@ void CheckEnvironment(const ExtractedRoom& room,
   CHECK(environment.area_map_scene == native.scene_id);
   CHECK(environment.freeze_effect.has_value() ==
         (native.freeze_effect_id > kNoFreezeEffect));
-  const bool falls =
-      native.fall_destination_room != kNoFallRoom &&
-      (native.fall_destination_zone != 0 || native.fall_destination_room != 0);
-  REQUIRE(environment.fall_to.has_value() == falls);
-  if (falls) {
-    CHECK(environment.fall_to->zone ==
-          static_cast<std::uint32_t>(native.fall_destination_zone));
-    CHECK(environment.fall_to->slot ==
-          static_cast<std::uint32_t>(native.fall_destination_room));
-  }
+  CheckFall(environment, native);
   CHECK(environment.intensity.base == native.weather_intensity);
   CHECK(environment.wind_strength.limit == native.wind_strength_limit);
 }
@@ -113,6 +132,20 @@ TEST_CASE("Gameplay doors and environments read as Field/Mpd.hpp lays them",
 
 namespace {
 
+// The placement's flag and scene tests; values past the known tests stay
+// raw in the file and are not compared.
+void CheckEnemyTests(const content::RoomEnemyPlacement& enemy,
+                     const VS::Field::EnemyPlacement& native) {
+  CHECK(enemy.flag_value == native.flag_value);
+  if (native.flag_test <= static_cast<int>(content::RoomFlagTest::kAtLeast)) {
+    CHECK(static_cast<int>(enemy.flag_test) == native.flag_test);
+  }
+  if (native.scene_test <=
+      static_cast<int>(content::RoomSceneTest::kFlag2Set)) {
+    CHECK(static_cast<int>(enemy.scene_test) == native.scene_test);
+  }
+}
+
 void CheckEnemy(const content::RoomEnemyPlacement& enemy,
                 const VS::Field::EnemyPlacement& native) {
   CHECK(enemy.enemy == native.enemy_id);
@@ -122,14 +155,7 @@ void CheckEnemy(const content::RoomEnemyPlacement& enemy,
   CHECK(enemy.surface == native.placement.surface);
   CHECK(enemy.facing_quadrant == native.placement.facing);
   CHECK(enemy.retain_after_defeat == native.retain_after_defeat);
-  CHECK(enemy.flag_value == native.flag_value);
-  if (native.flag_test <= static_cast<int>(content::RoomFlagTest::kAtLeast)) {
-    CHECK(static_cast<int>(enemy.flag_test) == native.flag_test);
-  }
-  if (native.scene_test <=
-      static_cast<int>(content::RoomSceneTest::kFlag2Set)) {
-    CHECK(static_cast<int>(enemy.scene_test) == native.scene_test);
-  }
+  CheckEnemyTests(enemy, native);
 }
 
 void CheckObject(const content::RoomObjectPlacement& object,
@@ -169,6 +195,36 @@ TEST_CASE("Gameplay placements match Field DecodeRoomPlacements",
   }
 }
 
+namespace {
+
+void CheckLootParts(const content::RoomLoot& loot,
+                    const VS::Items::BattleLoot& native) {
+  REQUIRE(loot.weapon.has_value() ==
+          (native.weapon.header.difficulty_flags != 0));
+  if (loot.weapon) {
+    CHECK(loot.weapon->blade.item == native.weapon.blade.id);
+    CHECK(loot.weapon->blade.max_dp == native.weapon.blade.max_dp);
+  }
+  REQUIRE(loot.shield.has_value() ==
+          (native.shield.header.difficulty_flags != 0));
+  if (loot.shield) CHECK(loot.shield->shield.item == native.shield.shield.id);
+}
+
+void CheckLootItems(const content::RoomLoot& loot,
+                    const VS::Items::BattleLoot& native) {
+  for (std::size_t slot = 0; slot < native.misc.size(); ++slot) {
+    const auto& item = native.misc.at(slot);
+    const std::optional<content::RoomLootItem> held =
+        slot < loot.items.size() ? loot.items[slot] : std::nullopt;
+    REQUIRE(held.has_value() == (item.difficulty_flags != 0));
+    if (!held) continue;
+    CHECK(held->item == item.item_id);
+    CHECK(held->count == item.count);
+  }
+}
+
+}  // namespace
+
 TEST_CASE("Gameplay loot matches Items BattleLoot",
           "[content-tables][mpd][room-play][extract]") {
   if (ExtractedRooms().empty()) SKIP("Extracted Native/data is unavailable");
@@ -179,25 +235,31 @@ TEST_CASE("Gameplay loot matches Items BattleLoot",
     if (!records.loot) continue;
     REQUIRE(room.file.loot.size() == sizeof(VS::Items::BattleLoot));
     const auto native = RecordAt<VS::Items::BattleLoot>(room.file.loot, 0);
-    const content::RoomLoot& loot = *records.loot;
-    REQUIRE(loot.weapon.has_value() ==
-            (native.weapon.header.difficulty_flags != 0));
-    if (loot.weapon) {
-      CHECK(loot.weapon->blade.item == native.weapon.blade.id);
-      CHECK(loot.weapon->blade.max_dp == native.weapon.blade.max_dp);
-    }
-    REQUIRE(loot.shield.has_value() ==
-            (native.shield.header.difficulty_flags != 0));
-    if (loot.shield) CHECK(loot.shield->shield.item == native.shield.shield.id);
-    for (std::size_t slot = 0; slot < native.misc.size(); ++slot) {
-      const auto& item = native.misc.at(slot);
-      const bool held = slot < loot.items.size() && loot.items[slot];
-      REQUIRE(held == (item.difficulty_flags != 0));
-      if (!held) continue;
-      CHECK(loot.items[slot]->item == item.item_id);
-      CHECK(loot.items[slot]->count == item.count);
-    }
+    CheckLootParts(*records.loot, native);
+    CheckLootItems(*records.loot, native);
   }
+}
+
+TEST_CASE("Gameplay loot converts to the chest loot its canonical bytes hold",
+          "[content-tables][mpd][room-play][extract]") {
+  if (ExtractedRooms().empty()) SKIP("Extracted Native/data is unavailable");
+  // The rooms whose files carry a loot section.
+  constexpr std::size_t kLootRooms = 144;
+  std::size_t loot_rooms = 0;
+  for (const ExtractedRoom& room : ExtractedRooms()) {
+    CAPTURE(room.name);
+    const content::RoomGameplay records = Records(room);
+    if (!records.loot) continue;
+    ++loot_rooms;
+    // The room loader's bytes: the canonical encoding, without the import.
+    content::MpdFile canonical;
+    REQUIRE(
+        content::EncodeRoomGameplay(records, nullptr, canonical).has_value());
+    REQUIRE(canonical.loot.size() == sizeof(VS::Items::BattleLoot));
+    CHECK(VS::Items::ChestLoot(*records.loot) ==
+          RecordAt<VS::Items::BattleLoot>(canonical.loot, 0));
+  }
+  CHECK(loot_rooms == kLootRooms);
 }
 
 namespace {
@@ -234,11 +296,13 @@ void CheckMinimap(const ExtractedRoom& room,
     return;
   }
   REQUIRE(VS::Field::IsValidMapScene(scene));
+  REQUIRE_FALSE(records.minimap.empty());
   const auto address = VS::Field::CurrentSceneRoomAddress(scene);
   REQUIRE(address.has_value());
-  REQUIRE_FALSE(records.minimap.empty());
-  CHECK(static_cast<int>(records.minimap.front().zone) == address->zone_id);
-  CHECK(records.minimap.front().slot + 1 == address->map_id);
+  const VS::Field::SceneRoomAddress found =
+      address.value_or(VS::Field::SceneRoomAddress{});
+  CHECK(static_cast<int>(records.minimap.front().zone) == found.zone_id);
+  CHECK(records.minimap.front().slot + 1 == found.map_id);
 }
 
 }  // namespace

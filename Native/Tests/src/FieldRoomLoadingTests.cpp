@@ -1855,10 +1855,6 @@ class RoomLoadRecorder
   }
   void ClearRoomResetWords() override { Log("ClearRoomResetWords"); }
   void CaptureBackgroundColors() override { Log("CaptureBackgroundColors"); }
-  void LoadChestLoot(std::span<const std::byte> loot) override {
-    Log("LoadChestLoot");
-    loot_bytes = loot.size();
-  }
 
   [[nodiscard]] bool EncounterUsesRoomEvents() const override {
     return room_events;
@@ -1934,7 +1930,6 @@ class RoomLoadRecorder
   std::optional<ZoneBounds> camera_bounds;
   ZoneTileExtent extent;
   ZoneBounds bounds;
-  std::size_t loot_bytes = 0;
   bool room_events = true;
   VS::Event::RoomEventLoad event_result =
       VS::Event::RoomEventLoadResult::kReady;
@@ -2022,7 +2017,6 @@ TEST_CASE("Finishing a room load enters the room and starts its play",
                                  "MarkRoomVisitPending",
                                  "ClearRoomResetWords",
                                  "CaptureBackgroundColors",
-                                 "LoadChestLoot",
                                  "LoadRoomEvents",
                                  "StorePlacements",
                                  "FreeLoadedData",
@@ -2060,11 +2054,10 @@ TEST_CASE("Finishing a room load reads the room and lays out the zone",
         ZoneBounds{.min_x = 0, .min_z = 0, .max_x = 4, .max_z = 3});
 }
 
-TEST_CASE("Finishing a room load stores its loot, events and enemies",
+TEST_CASE("Finishing a room load stores its events and enemies",
           "[field][field-room-loading]") {
   RoomLoadRecorder host;
   FinishRoomLoad(host, 2);
-  CHECK(host.loot_bytes == 8);
   CHECK(host.event_sizes == std::vector<std::size_t>{4, 8, 4});
   CHECK(host.first_entry);
   CHECK(host.entry_mode == kResumedNewGameEntryMode);
@@ -2293,14 +2286,14 @@ TEST_CASE("An encounter room loads the encounter's events",
   RoomLoadRecorder encounter;
   encounter.room_events = false;
   FinishRoomLoad(encounter, 2);
-  CHECK(LogFrom(encounter.log, "LoadChestLoot", 3) ==
-        std::vector<std::string>{"LoadChestLoot", "LoadEncounterRoomEvents",
-                                 "StorePlacements"});
+  CHECK(LogFrom(encounter.log, "CaptureBackgroundColors", 3) ==
+        std::vector<std::string>{"CaptureBackgroundColors",
+                                 "LoadEncounterRoomEvents", "StorePlacements"});
   CHECK(encounter.event_sizes.empty());
   CHECK(encounter.entry_mode == kResumedNewGameEntryMode);
 }
 
-TEST_CASE("A continued room entry without loot loads no chest loot",
+TEST_CASE("A continued entry to a room without loot keeps its entry mode",
           "[field][field-room-loading]") {
   RoomLoadRecorder continued;
   continued.entry_mode = 2;
@@ -2310,7 +2303,7 @@ TEST_CASE("A continued room entry without loot loads no chest loot",
   FinishRoomLoad(continued, 2);
   CHECK_FALSE(continued.first_entry);
   CHECK(continued.entry_mode == 2);
-  CHECK_FALSE(continued.Called("LoadChestLoot"));
+  CHECK(continued.Called("StorePlacements"));
 }
 
 TEST_CASE("A room load waits for an already pending read",

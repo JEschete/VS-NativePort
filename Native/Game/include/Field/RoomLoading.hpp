@@ -762,7 +762,6 @@ class RoomLoadHost : public RoomFileReadHost,
   // view): the words at 0x48 and 0x50 and the low halves at 0x4C and 0x54.
   virtual void ClearRoomResetWords() = 0;
   virtual void CaptureBackgroundColors() = 0;
-  virtual void LoadChestLoot(std::span<const std::byte> loot) = 0;
 
   // The room's events: the encounter's, or the room file's.
   [[nodiscard]] virtual bool EncounterUsesRoomEvents() const = 0;

@@ -1128,8 +1128,9 @@ struct LoadedRoomFile {
   Event::RoomEventLoadResult event_result = Event::RoomEventLoadResult::kReady;
 };
 
-// Loads the read room file's sections, scene, extent, loot, events and
-// placements, then frees it; nothing when it is malformed (refused).
+// Loads the read room file's sections, scene, extent, events and placements,
+// then frees it; nothing when it is malformed (refused). The room's chests and
+// their loot come with its instance (Field/LoadedRoom.hpp).
 [[nodiscard]] std::optional<LoadedRoomFile> LoadRoomFileContents(
     RoomLoadHost& host, int room_id) {
   const auto file = host.LoadedData(LoadedFile::kRoom);
@@ -1151,9 +1152,6 @@ struct LoadedRoomFile {
   SetRoomExtent(host);
   host.ClearRoomResetWords();
   host.CaptureBackgroundColors();
-  if (layout->loot.bytes != 0) {
-    host.LoadChestLoot(Section(file, layout->loot));
-  }
   const auto event_result = LoadRoomFileEvents(host, file, *layout);
   if (!event_result) {
     host.Refuse(RoomLoadRefusal::kRoomEventLoad, room_id);
