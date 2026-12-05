@@ -2,7 +2,7 @@
 
 ## Current state
 
-Source revision: `d377e1c39` on `main`. Work in progress: [#198](https://github.com/JEschete/VS-NativePort/issues/198) (rooms, #217 step 29). Its evidence is in the #198 comments, one per slice.
+Source revision: `86165792b` on `main`. Work in progress: [#198](https://github.com/JEschete/VS-NativePort/issues/198) (rooms, #217 step 29). Its evidence is in the #198 comments, one per slice.
 
 - **Converted rooms.** `VS.Extract rooms` (also run by `extract`) converts all 512 `MAP\*.MPD` rooms into `rooms\<MAP>\`:
   - `room.json` and its navigation, gameplay and effect families;
@@ -15,16 +15,14 @@ Source revision: `d377e1c39` on `main`. Work in progress: [#198](https://github.
 - **Consumers.** Every room consumer reads typed records: camera bounds, lighting, environment, tiled background, view occlusion, effects, sounds, chests and loot, floor and lock triggers, doors, platforms, collision and tile cells, AI navigation, geometry, the minimap, lifecycle, events, placements, the save summary artwork and snapshot validation.
 - **Trap AI marks.** `RoomTrapAiMark` flag_100 and flag_200 are read by ground navigation through `Battle::Ai::kTerrainRejectMasks`.
 - **Authored ids.** Traps name their action by id (`cade0aae6`). A floor trigger needs a `room_trigger` tile cell ([#564](https://github.com/JEschete/VS-NativePort/issues/564), closed). The lighting fallback's unread top byte is import provenance (`d377e1c39`, blocker B1): room schema 3, room import schema 2, `mpd-room` 3.
+- **Unsupplied texels (B2, B3).** MAP073's page 704 polygons sample whatever an earlier zone left there, and nothing in the game enters MAP073. Three image effects (MAP146, MAP102, MAP136) copy only texels their zone supplies no texture for and no room polygon samples (`86165792b`). Those three rooms are reached in normal play.
 - **Edited rooms in play.** A glTF vertex move, 17 floor triggers, rejection diagnostics, re-entry and save/load are shown on #198.
 
 ## Next
 
-1. **DuckStation evidence** ([ASSET_PIPELINE.md §7.2](ASSET_PIPELINE.md)): matched states and a lighting trace against the native run.
-2. **Open #198 items:**
-   - B2: MAP073's texture page x=704, which needs a reference capture;
-   - B3: image effects that copy texture data no zone TIM supplies (MAP146, MAP102, MAP136).
-3. **D26 audit and cold read.** Semantic room ids depend on the ARM room names ([#201](https://github.com/JEschete/VS-NativePort/issues/201)) and the stable id migration ([#199](https://github.com/JEschete/VS-NativePort/issues/199)). Events stay bytecode until [#202](https://github.com/JEschete/VS-NativePort/issues/202). The flag and audio catalogs and [#210](https://github.com/JEschete/VS-NativePort/issues/210) are the other cross-issue handoffs.
-4. Full Debug and Release suites and `regression.py check` before closing.
+1. **Background by id.** The typed room record and `LiveBackgroundHost::LoadBackgroundLayout` still find the tiled background by its FAR disc sector and size. The room should name it by layout id, the runtime should load that id through the manifest, and the disc address should stay in the offline MPD codec ([BACKGROUNDS.md](pipeline/BACKGROUNDS.md): semantic room integration is the MPD side's).
+2. **D26 audit and cold read.** Semantic room ids depend on the ARM room names ([#201](https://github.com/JEschete/VS-NativePort/issues/201)) and the stable id migration ([#199](https://github.com/JEschete/VS-NativePort/issues/199)). Events stay bytecode until [#202](https://github.com/JEschete/VS-NativePort/issues/202). The flag and audio catalogs and [#210](https://github.com/JEschete/VS-NativePort/issues/210) are the other cross-issue handoffs.
+3. Full Debug and Release suites and `regression.py check` before closing.
 
 After #198, follow #217's order. The other open steps before the final cross-system checkpoint are:
 - 16-22: [#203](https://github.com/JEschete/VS-NativePort/issues/203), #204, #205, #206, #207, #200, #199;
@@ -36,6 +34,7 @@ Follow-ups, each with its own issue: [#556](https://github.com/JEschete/VS-Nativ
 
 ## Open limits
 
+- Matched DuckStation states ([ASSET_PIPELINE.md §7.2](ASSET_PIPELINE.md)) are left to owner playtesting; the owner ruled them out as a #198 closing prerequisite.
 - An unconverted room no longer loads from the disc: run `VS.Extract rooms` (or `extract`) after extraction.
 - The event VM still runs script bytecode; typed event scripts are [#202](https://github.com/JEschete/VS-NativePort/issues/202).
 - Data trees converted before `d377e1c39` need `VS.Extract rooms` again (`mpd-room` 3).
