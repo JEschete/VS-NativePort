@@ -2,7 +2,7 @@
 
 ## Current state
 
-Source revision: `ddacef042` on `main`. Work in progress: [#198](https://github.com/JEschete/VS-NativePort/issues/198) (rooms, #217 step 29). Its evidence is in the #198 comments, one per slice.
+Source revision: `c0f33c99b` on `main`. Work in progress: [#198](https://github.com/JEschete/VS-NativePort/issues/198) (rooms, #217 step 29). Its evidence is in the #198 comments, one per slice.
 
 - **Converted rooms.** `VS.Extract rooms` (also run by `extract`) converts all 512 `MAP\*.MPD` rooms into `rooms\<MAP>\`:
   - `room.json` and its navigation, gameplay and effect families;
@@ -12,6 +12,7 @@ Source revision: `ddacef042` on `main`. Work in progress: [#198](https://github.
   Every room rebuilds its MPD byte for byte ([ROOMS_AND_ZONES.md §6.3](pipeline/ROOMS_AND_ZONES.md)). The content ledger records the round trips (VR-ROOM-MPD-CONVERSION).
 - **Runtime.** The field loads each room it enters from `room.json` (`Content::LoadConvertedRoom`) and installs a `Field::RoomInstance` (`Field/LoadedRoom.hpp`, `CurrentRoomInstance()`). The instance holds the definition plus the state the game keeps on it: lifecycle, chests, floor and lock triggers, moving platforms, group states, collision heights, minimap visits, placement hidden flags, sound bank and weather area. A room is loaded while it has an instance.
 - **Consumers on typed records:** every room section consumer reads typed records (slices 1-17): camera bounds, lighting, environment, tiled background, view occlusion, room effects, sounds, chests and loot, floor and lock triggers, doors, moving platforms, collision and tile cells, AI navigation, geometry, the minimap, the room lifecycle, the room events and the enemy and object placements.
+- **Save summary artwork (slice 18).** `Save/NativeFilePresentation.cpp` finds the saved zone slot's converted room (`Content::ZoneSlotRoomId`) and reads its typed save point through `Content::RoomRecordsReader`. The first summary in a process loads the converted zone tables (Release about 42 ms, Debug about 0.77 s on the title Continue screen); the zone load that follows reuses them. Each later summary costs about 2.5 ms in Release.
 - **Encounter catalog.** The encounter catalog (CombatLab, door and scene inventories) reads the converted room records too. Release reads zones on worker threads. Debug reads them in order, and its catalog stage takes about 12 s ([#562](https://github.com/JEschete/VS-NativePort/issues/562)).
 
 ## The bridge left (EC-04-T-MPD)
@@ -22,28 +23,26 @@ Gameplay no longer reads MPD bytes from the room block. What remains:
 | --- | --- | --- |
 | encode and check | `BeginConvertedRoomRead` encodes the definition's canonical MPD (`Content::RoomFileBytes`) into the room block; `LoadRoomFileContents` checks it with `DecodeRoomFile` and frees it | a room the encoding cannot hold does not load |
 | disc fallback | `BeginLiveRead` reads the disc MPD when `LiveConvertedRoomId` finds no conversion | unconverted data still loads from the disc |
-| save summary artwork | `Save/NativeFilePresentation.cpp` reads the disc MPD's floor triggers | 1 file |
 | snapshot validation | `Save/RuntimeSnapshot.cpp::ReadRoom` checks a snapshot against the disc MPD's collision, environment and placement sections | 1 file |
 | test-only byte helpers | `ResolveCollisionCellCount`, `RoomAuxiliaryData`, `RoomSupplementalRecord`, `Field/Mpd.hpp`'s spawn records | used only by tests and corpus checks |
 
 ## Next
 
-1. **Slice 18:** draw the save summary artwork from the converted room's typed floor triggers.
-2. **Slice 19:** check runtime snapshots against the converted room's typed collision, environment and placements.
-3. **Retire EC-04-T-MPD:**
+1. **Slice 19:** check runtime snapshots against the converted room's typed collision, environment and placements.
+2. **Retire EC-04-T-MPD:**
    - delete the encode and check, `DecodeRoomFile` and the test-only byte helpers;
    - decide the disc fallback against the plan's asset decisions (D25, [ASSET_PIPELINE.md](ASSET_PIPELINE.md)).
 
-   This lifts the encoding's sixteen-door-script limit. Before editing, copy the Release exes to `build\s18_before_exe` for the before/after comparison.
-4. Run the full Debug and Release suites and the replays (`regression.py check`).
-5. Collect the production evidence:
+   This lifts the encoding's sixteen-door-script limit. Before editing, copy the Release exes to `build\s19_before_exe` for the before/after comparison.
+3. Run the full Debug and Release suites and the replays (`regression.py check`).
+4. Collect the production evidence:
    - an edited room's geometry and gameplay in play;
    - content past the MPD limits;
    - rejection diagnostics;
    - re-entry and save/load;
    - lighting at matched states;
    - the D26 readability gate ([ASSET_PIPELINE.md §7.2](ASSET_PIPELINE.md)).
-6. Resolve, or split into their own issues, the items the #198 comments leave open: the lighting code byte, the MAP073 capture, non-zone image effects, AI flags 0x100/0x200 and typed event scripts ([#202](https://github.com/JEschete/VS-NativePort/issues/202)).
+5. Resolve, or split into their own issues, the items the #198 comments leave open: the lighting code byte, the MAP073 capture, non-zone image effects, AI flags 0x100/0x200 and typed event scripts ([#202](https://github.com/JEschete/VS-NativePort/issues/202)).
 
 After #198, follow #217's order. The other open steps before the final cross-system checkpoint are:
 - 16-22: [#203](https://github.com/JEschete/VS-NativePort/issues/203), #204, #205, #206, #207, #200, #199;
