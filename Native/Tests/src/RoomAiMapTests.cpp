@@ -15,7 +15,6 @@
 #include "Content/RoomNavigation.hpp"
 #include "Core/Math/Distance.hpp"
 #include "Field/Gimmicks.hpp"
-#include "Field/Room.hpp"
 #include "TestSupport/RoomInstances.hpp"
 
 namespace {
@@ -321,8 +320,6 @@ TEST_CASE("Room navigation entry builds and publishes the room AI map",
 
 TEST_CASE("The battle runtime reads the current room's typed AI record",
           "[ai][room]") {
-  const VS::Field::RoomDataRecord saved = VS::Field::roomData;
-  VS::Field::roomData = {};
   VS::Content::RoomDefinition definition = VS::test_support::CollisionRoom(
       VS::test_support::FlatCollision(2, 3, 0, 0, 0));
   VS::Content::RoomAiNavigation& ai = definition.navigation.ai.emplace();
@@ -341,5 +338,4 @@ TEST_CASE("The battle runtime reads the current room's typed AI record",
   CHECK(Required(grid).settings.default_action_delay == 40);
   CHECK(Required(Required(grid).navigation).waypoints[0] ==
         (0x8000 | 1 | (2 << 5)));
-  VS::Field::roomData = saved;
 }

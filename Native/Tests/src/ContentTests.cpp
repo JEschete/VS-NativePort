@@ -472,17 +472,21 @@ std::span<const std::byte> TrapAuditFloorRecords(
     ++empty_rooms;
     return {};
   }
-  const auto sections = VS::Field::DecodeRoomSectionLayout(room);
-  if (!sections) {
+  // The header's lengths place each section after the ones before it.
+  const auto section =
+      static_cast<std::size_t>(VS::Field::RoomSectionId::kFloorTriggers);
+  const std::size_t body = room.size() - VS::Field::kRoomSectionHeaderBytes;
+  std::size_t offset = 0;
+  for (std::size_t index = 0; index < section; ++index) {
+    offset += TrapAuditWord(room, index * 4);
+  }
+  const std::size_t length = TrapAuditWord(room, section * 4);
+  if (offset > body || length > body - offset) {
     FAIL("Nonempty room sections must be bounded");
     return {};
   }
-  REQUIRE(sections);
-  const auto section =
-      static_cast<std::size_t>(VS::Field::RoomSectionId::kFloorTriggers);
-  const auto records = room.subspan(
-      VS::Field::kRoomSectionHeaderBytes + sections->offsets[section],
-      sections->lengths[section]);
+  const auto records =
+      room.subspan(VS::Field::kRoomSectionHeaderBytes + offset, length);
   REQUIRE(records.size() % kFloorTriggerRecordBytes == 0);
   return records;
 }

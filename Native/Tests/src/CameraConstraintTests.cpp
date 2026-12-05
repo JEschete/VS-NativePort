@@ -13,7 +13,6 @@
 #include "Field/CameraLive.hpp"
 #include "Field/CameraLiveState.hpp"
 #include "Field/Gimmicks.hpp"
-#include "Field/Room.hpp"
 #include "Legacy/Psx.hpp"
 #include "Render/Render.hpp"
 #include "Render/RoomDraw.hpp"
@@ -22,7 +21,6 @@
 
 namespace {
 struct CameraConstraintFixture {
-  VS::Field::RoomDataRecord saved_room = VS::Field::roomData;
   VS::Actors::ActorRecord* saved_actor = VS::Actors::actorRecords[0];
   VS::Core::LogObserver saved_observer = VS::Core::SetLogObserver({});
   VS::Actors::ActorRecord actor{};
@@ -32,7 +30,6 @@ struct CameraConstraintFixture {
   std::vector<std::string> warnings;
 
   CameraConstraintFixture() {
-    VS::Field::roomData = {};
     // One geometry group, disabled as a previous view trigger left it.
     room.Room().geometry.groups.resize(1);
     room.Instance().group_states.resize(1);
@@ -46,7 +43,6 @@ struct CameraConstraintFixture {
     });
   }
   ~CameraConstraintFixture() {
-    VS::Field::roomData = saved_room;
     VS::Actors::actorRecords[0] = saved_actor;
     VS::Core::SetLogObserver(std::move(saved_observer));
   }

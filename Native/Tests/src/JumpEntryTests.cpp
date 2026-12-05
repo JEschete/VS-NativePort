@@ -23,7 +23,6 @@
 #include "Event/ScriptVmLiveState.hpp"
 #include "Field/CollisionMapLive.hpp"
 #include "Field/Gimmicks.hpp"
-#include "Field/Room.hpp"
 #include "TestSupport/RoomInstances.hpp"
 
 using VS::Core::Gte::SVECTOR;
@@ -90,7 +89,6 @@ void CheckGroundedSnapshot(VS::Actors::ActorRecord& actor) {
 
 struct JumpFixture {
   VS::Actors::ActorRecord* saved_actor = VS::Actors::actorRecords[0];
-  VS::Field::RoomDataRecord saved_room = VS::Field::roomData;
   decltype(VS::Field::gimmickInstances) saved_gimmicks =
       VS::Field::gimmickInstances;
   char saved_sequence = VS::Actors::lastResolvedSequenceIndex;
@@ -138,7 +136,6 @@ struct JumpFixture {
   ~JumpFixture() {
     VS::Actors::ForgetSequenceBanks(sequence.data(), sizeof sequence);
     VS::Actors::actorRecords[0] = saved_actor;
-    VS::Field::roomData = saved_room;
     std::copy(saved_gimmicks.begin(), saved_gimmicks.end(),
               VS::Field::gimmickInstances.begin());
     VS::Actors::lastResolvedSequenceIndex = saved_sequence;

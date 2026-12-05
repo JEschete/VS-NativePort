@@ -260,7 +260,6 @@ struct RoomCommandFixture : CommandFixture {
       VS::Battle::Ai::specialTerrainHeights;
   VS::test_support::ScopedRoomAiTables saved_tables{std::nullopt};
   int saved_random = VS::Battle::Ai::savedMovementRandomState;
-  VS::Field::RoomDataRecord saved_data = VS::Field::roomData;
   decltype(VS::Battle::Ai::directionDeltas) saved_directions =
       VS::Battle::Ai::directionDeltas;
   decltype(VS::Battle::Ai::routeStepDirections) saved_route_steps =
@@ -284,7 +283,6 @@ struct RoomCommandFixture : CommandFixture {
     VS::Battle::Ai::roomAiState = nullptr;
     VS::Battle::Ai::tileFlagMap = nullptr;
     VS::Battle::Ai::specialTerrainHeights = nullptr;
-    VS::Field::roomData = {};
     state.next_tile.word = 0x00010001;
     VS::Battle::Ai::savedMovementRandomState = 0x12345678;
   }
@@ -329,7 +327,6 @@ struct RoomCommandFixture : CommandFixture {
     VS::Battle::Ai::roomAiState = saved_room;
     VS::Battle::Ai::specialTerrainHeights = saved_heights;
     VS::Battle::Ai::savedMovementRandomState = saved_random;
-    VS::Field::roomData = saved_data;
     std::copy(saved_directions.begin(), saved_directions.end(),
               VS::Battle::Ai::directionDeltas.begin());
     VS::Battle::Ai::routeStepDirections = saved_route_steps;

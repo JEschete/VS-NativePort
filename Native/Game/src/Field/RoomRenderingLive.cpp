@@ -29,6 +29,7 @@
 #include "Field/Room.hpp"
 #include "Field/RoomEffectsLive.hpp"
 #include "Field/RoomRenderingLiveState.hpp"
+#include "Field/RoomStateLive.hpp"
 #include "Field/RoomTriggerMarkersLive.hpp"
 #include "Input/ControllerLiveState.hpp"
 #include "Legacy/Psx.hpp"
@@ -283,8 +284,8 @@ class LiveSceneHost final : public RoomSceneHost {
   void UpdateWeather() override { LiveUpdateRoomWeather(); }
   // 146C.c:15791 compares isLoaded and displayFlag as one halfword to 0x101.
   bool RoomShown() override {
-    return VS::Field::roomData.is_loaded == 1 &&
-           VS::Field::roomData.is_displayed == 1;
+    const RoomDisplay display = LiveRoomDisplay();
+    return display.loaded && display.displayed;
   }
   bool HasGeometry() override {
     const RoomInstance* const instance = CurrentRoomInstance();
@@ -406,12 +407,9 @@ void LiveAdvanceRoomAnimationClock() {
 }
 
 void LiveSetRoomRenderingEnabled(int enabled) {
-  RoomDisplay display{.loaded = VS::Field::roomData.is_loaded != 0,
-                      .displayed = VS::Field::roomData.is_displayed != 0,
-                      .owner_room_index = VS::Field::roomData.room_index};
+  RoomDisplay display = LiveRoomDisplay();
   if (SetRoomRenderingEnabled(display, enabled != 0)) {
-    VS::Field::roomData.is_displayed =
-        static_cast<char>(display.displayed ? 1 : 0);
+    LiveStoreRoomDisplayed(display.displayed);
   }
 }
 

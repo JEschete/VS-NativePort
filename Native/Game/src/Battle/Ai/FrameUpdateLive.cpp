@@ -45,7 +45,6 @@
 #include "Field/GimmickPlacementLive.hpp"
 #include "Field/Gimmicks.hpp"
 #include "Field/PlatformPlacementLive.hpp"
-#include "Field/Room.hpp"
 #include "Items/ItemRecords.hpp"
 #include "Legacy/Psx.hpp"
 #include "Render/Palette.hpp"

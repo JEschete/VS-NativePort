@@ -49,7 +49,6 @@ struct ActorShadowFixture {
   VS::Render::ModelScratchpad saved_workspace = *VS::Render::ModelWorkspace();
   VS::Actors::ModelRenderContext saved_context = VS::Actors::modelRenderContext;
   VS::Actors::SkeletonPose saved_pose = VS::Actors::skeletonPose;
-  VS::Field::RoomDataRecord saved_room = VS::Field::roomData;
   int saved_framebuffer = VS::Render::frameBuf;
   void* saved_buffer = VS::Render::legacyPrimitiveBuffers[0];
   decltype(VS::Field::gimmickInstances) saved_gimmicks =
@@ -70,7 +69,6 @@ struct ActorShadowFixture {
     std::copy_n(VS::Content::battleShadowFaces, saved_faces.size(),
                 saved_faces.begin());
     SetMesh();
-    VS::Field::roomData = {};
     VS::Render::frameBuf = 0;
     VS::Render::legacyPrimitiveBuffers[0] = storage.data() + 1;
     VS::Render::FrameScratchpad() = {};
@@ -111,7 +109,6 @@ struct ActorShadowFixture {
               VS::Content::battleShadowVertices);
     std::copy(saved_faces.begin(), saved_faces.end(),
               VS::Content::battleShadowFaces);
-    VS::Field::roomData = saved_room;
     std::copy(saved_gimmicks.begin(), saved_gimmicks.end(),
               VS::Field::gimmickInstances.begin());
     VS::Render::FrameScratchpad() = saved_frame;

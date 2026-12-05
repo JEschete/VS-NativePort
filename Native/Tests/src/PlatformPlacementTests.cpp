@@ -26,7 +26,6 @@
 #include "Field/Gimmicks.hpp"
 #include "Field/PlatformPlacement.hpp"
 #include "Field/PlatformPlacementLive.hpp"
-#include "Field/Room.hpp"
 #include "Field/RoomEffects.hpp"
 #include "Field/RoomEffectsLive.hpp"
 #include "Field/RoomRenderingLiveState.hpp"
@@ -269,7 +268,6 @@ struct RecordingPlatformUpdateHost final : VS::Field::MovingPlatformUpdateHost {
 };
 
 struct PlatformPlacementFixture {
-  VS::Field::RoomDataRecord saved_room = VS::Field::roomData;
   decltype(VS::Field::platformFreezeFrames) saved_freeze =
       VS::Field::platformFreezeFrames;
   decltype(VS::Field::areMovingPlatformsPaused) saved_pause =
@@ -284,7 +282,6 @@ struct PlatformPlacementFixture {
   Platforms& platforms = room.Platforms();
 
   PlatformPlacementFixture() {
-    VS::Field::roomData = {};
     std::fill_n(VS::Field::platformBounceFrames.begin(), saved_bounce.size(),
                 7);
     for (MovingPlatform& platform : platforms) {
@@ -297,7 +294,6 @@ struct PlatformPlacementFixture {
   }
 
   ~PlatformPlacementFixture() {
-    VS::Field::roomData = saved_room;
     VS::Field::platformFreezeFrames = saved_freeze;
     VS::Field::areMovingPlatformsPaused = saved_pause;
     VS::Field::isPlatformFreezeTintActive = saved_tint;

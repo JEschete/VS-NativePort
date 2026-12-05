@@ -5,10 +5,15 @@
 
 // Binding from the field locations catalog (LocationCatalogLive.hpp), the visit
 // records (VS::State::roomVisitProgress and VS::Field::isRoomVisitPending), the
-// loaded room (VS::Field::roomData) and the session's room globals to the typed
-// room bookkeeping rules (RoomState.hpp). Each adapter keeps the original call
-// shape for the generated callers (copy_fixups.py OWNED_CALL_BINDINGS).
+// loaded room (its instance, Field/LoadedRoom.hpp) and the session's room
+// globals to the typed room bookkeeping rules (RoomState.hpp). Each adapter
+// keeps the original call shape for the generated callers (copy_fixups.py
+// OWNED_CALL_BINDINGS).
 namespace VS::Field {
+// The current room's display, kept on its instance: not loaded without one.
+[[nodiscard]] RoomDisplay LiveRoomDisplay();
+// Stores whether the current room draws; nothing when no room is loaded.
+void LiveStoreRoomDisplayed(bool displayed);
 // decomp: BATTLE.PRG setRoomSeen (src/BATTLE/BATTLE.PRG/146C.c:2908; was
 // _setRoomSeen)
 void LiveMarkCurrentRoomVisited();

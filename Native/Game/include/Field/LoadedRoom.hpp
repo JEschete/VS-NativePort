@@ -26,10 +26,10 @@
 // own instance of the room from its converted records: a copy the room's
 // consumers read, and change where the game changes the room (opened chests,
 // docked platforms, map door marks, moving and hidden geometry), in place of
-// the room file's sections (VS::Field::roomData, EC-04-T-MPD, retired as the
-// consumers migrate). The definition the instance was built from never
-// changes, so the next load starts from the authored records again, as the
-// original started from a fresh read of the room file.
+// the room file's sections the original copied into its room record. A room
+// is loaded while it has an instance. The definition the instance was built
+// from never changes, so the next load starts from the authored records
+// again, as the original started from a fresh read of the room file.
 namespace VS::Field {
 
 // The kind the trap and save point code reads from a floor trigger: a trap's
@@ -154,10 +154,15 @@ struct RoomInstance {
   // current room) always. The minimap draws only visited records, and the
   // entered door's mark lives in room.gameplay.minimap[0].doors[i].state.
   std::vector<bool> minimap_visited;
+  // The room the loader loaded the instance for (Field/RoomState.hpp
+  // kPrimaryRoomOwner), which alone shows, hides and releases it.
+  int owner_room_index = 0;
+  // Whether the room draws; each load starts it hidden.
+  bool displayed = false;
 };
 
-// The current room's converted records; null when no room is loaded or its
-// sections came from bytes alone (tests' synthetic rooms).
+// The current room's converted records; null when no room is loaded or it has
+// no definition (tests' synthetic rooms).
 [[nodiscard]] const Content::ConvertedRoom* CurrentRoomDefinition() noexcept;
 // The current room's instance; null when no room is loaded.
 [[nodiscard]] RoomInstance* CurrentRoomInstance() noexcept;
@@ -167,13 +172,13 @@ struct RoomInstance {
 // The current room's moving platforms in order; empty when no room is loaded.
 // Valid until the room changes.
 [[nodiscard]] std::span<MovingPlatform> CurrentRoomPlatforms() noexcept;
-// The room loader, as the room's sections store: builds the current room's
-// instance from `room`, its texture pages moved by kRoomTexturePageOffset. A
+// The room loader: builds the current room's instance from `room`, owned by
+// room 0 and hidden, its texture pages moved by kRoomTexturePageOffset. A
 // null room frees the instance.
 void SetCurrentRoomDefinition(Content::SharedRoom room);
-// Makes `room` the current room's instance as it is, with no definition
-// (tests' synthetic rooms).
+// Makes `room` the current room's instance as it is, with no definition,
+// owned by room 0 and hidden (tests' synthetic rooms).
 RoomInstance& InstallCurrentRoom(Content::RoomDefinition room);
-// Frees the current room's instance, as the room's sections free.
+// Frees the current room's instance: no room is loaded.
 void ClearCurrentRoom() noexcept;
 }  // namespace VS::Field

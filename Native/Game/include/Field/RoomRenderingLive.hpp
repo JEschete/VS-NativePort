@@ -8,9 +8,8 @@ struct ColorCode;
 }  // namespace VS::Render
 
 // Binding from the session's room rendering globals
-// (RoomRenderingLiveState.hpp), the room instance (LoadedRoom.hpp) and the
-// loaded room's minimap scene (VS::Field::roomData), the frame scratch and the
-// frame's primitive buffer to the typed room rendering rules
+// (RoomRenderingLiveState.hpp), the room instance (LoadedRoom.hpp), the frame
+// scratch and the frame's primitive buffer to the typed room rendering rules
 // (RoomRendering.hpp). Each adapter keeps the original call shape for the
 // generated callers (copy_fixups.py OWNED_CALL_BINDINGS).
 namespace VS::Field {

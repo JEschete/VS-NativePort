@@ -27,7 +27,6 @@
 #include "Field/Interactions.hpp"
 #include "Field/LoadedRoom.hpp"
 #include "Field/Mpd.hpp"
-#include "Field/Room.hpp"
 #include "Field/RoomEffectsLive.hpp"
 #include "Items/ItemRecords.hpp"
 #include "Items/ItemRecordsLive.hpp"

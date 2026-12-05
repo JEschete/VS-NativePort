@@ -64,7 +64,6 @@
 #include "Field/LoadedRoom.hpp"
 #include "Field/MapLive.hpp"
 #include "Field/PlatformPlacementLive.hpp"
-#include "Field/Room.hpp"
 #include "Field/RoomRenderingLive.hpp"
 #include "Input/Controller.hpp"
 #include "Input/ControllerLiveState.hpp"

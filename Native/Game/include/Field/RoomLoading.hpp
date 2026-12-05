@@ -11,6 +11,7 @@
 #include "Actors/ActorSpawning.hpp"
 #include "Actors/RoomEnemyMemory.hpp"
 #include "Content/CdDrive.hpp"
+#include "Content/RoomDefinition.hpp"
 #include "Content/RoomGameplay.hpp"
 #include "Event/RoomTriggers.hpp"
 #include "Field/RoomState.hpp"
@@ -101,7 +102,7 @@ enum class RoomLoadRefusal : std::uint8_t {
   kMalformedZoneEnemies,
   kMalformedZoneTextures,
   kMalformedRoomFile,
-  kMalformedRoomSections,
+  kUnconvertedRoom,
   kEnemyTemplate,
   kActorSlot,
   kNoEnvironment,
@@ -522,6 +523,8 @@ void LoadRoomEnemyPlacements(RoomPlacementHost& host,
 
 // --- The room sections
 
+// The room file's 24 room sections (Content MpdFile.hpp kMpdRoomSectionCount
+// names the same slots).
 enum class RoomSectionId : std::uint8_t {
   kGeometry,
   kCollisionMap,
@@ -549,42 +552,21 @@ enum class RoomSectionId : std::uint8_t {
   kZoneBounds,
 };
 
-struct RoomSectionLayout {
-  std::array<std::uint32_t, kRoomSectionCount> lengths{};
-  // Each section's offset in the section block (the lengths before it).
-  std::array<std::size_t, kRoomSectionCount> offsets{};
-  std::size_t total_bytes = 0;
-
-  friend bool operator==(const RoomSectionLayout&,
-                         const RoomSectionLayout&) = default;
-};
-
-// Nothing when the header is short, a length is negative as the original's
-// signed read, or the sections leave the data.
-[[nodiscard]] std::optional<RoomSectionLayout> DecodeRoomSectionLayout(
-    std::span<const std::byte> data);
-
-// The section-E header's array offsets (146C.c:15697-15705).
-inline constexpr std::size_t kSectionEHeaderBytes = 0x14;
-// Writes section E's array offsets; false when the header is short.
-bool ResolveSectionEArrays(std::span<std::byte> section_e);
-// Writes the collision map's cell count (width x height, 16 bits); false
-// when the header is short.
+// Writes the collision map's cell count (width x height, 16 bits) over the
+// stored pattern count, as the original's loader did, giving the form the
+// room file's collision sampler reads (CollisionSampling.hpp); false when
+// the header is short.
 bool ResolveCollisionCellCount(std::span<std::byte> collision_map);
 
 class RoomSectionHost : public virtual RoomLoadReporter {
  public:
   virtual void ClearRoomTint() = 0;
-  // Copies the section lengths and sections into the room record (a new
-  // low-end block), marks it loaded by `owner_room_index`, undisplayed, and
-  // installs the room's instance (texture pages relocated, as the original's
-  // texture id offset did next); false when the block cannot be taken.
-  virtual bool StoreRoomSections(int owner_room_index,
-                                 const RoomSectionLayout& layout,
-                                 std::span<const std::byte> sections) = 0;
-  // The loaded room's section, bounded by its length; empty when absent.
-  [[nodiscard]] virtual std::span<std::byte> RoomSection(
-      RoomSectionId section) = 0;
+  // The converted records the room read loaded; null when it loaded none.
+  [[nodiscard]] virtual const Content::RoomDefinition* ReadRoom() const = 0;
+  // Builds the room's instance from the read's records (texture pages
+  // relocated, as the original's texture id offset did next), owned by
+  // `owner_room_index` and hidden.
+  virtual void InstallReadRoom(int owner_room_index) = 0;
   // Whether the loaded room has a minimap.
   [[nodiscard]] virtual bool HasMinimap() = 0;
   // Restores the minimap's room visits and marks its first room visited.
@@ -598,26 +580,25 @@ class RoomSectionHost : public virtual RoomLoadReporter {
   // platforms, floating labels, weather particles, background colours and
   // palettes, in the original's order, then clears the reserved byte.
   virtual void InitializeRoomSystems() = 0;
-  virtual void WaitForOverlayReady() = 0;
 
   [[nodiscard]] virtual RoomDisplay LoadedRoom() const = 0;
   // Releases the tiled background, the weather particles and the room
   // effects.
   virtual void ReleaseRoomResources() = 0;
-  // Frees the section block and clears the room record.
-  virtual void FreeRoomSections() = 0;
+  // Frees the room's instance.
+  virtual void FreeRoom() = 0;
 };
 
 // decomp: BATTLE.PRG loadMpdRoomSection (src/BATTLE/BATTLE.PRG/146C.c:15533;
-// was _loadMpdRoomSection) False when every section is empty or the sections
-// are malformed (refused). A short section-E or collision map header is refused
-// and left unresolved.
-bool LoadRoomSections(RoomSectionHost& host, int owner_room_index,
-                      std::span<const std::byte> data);
+// was _loadMpdRoomSection) Native (#198): installs the room's instance from
+// the read's converted records. False when the read loaded no records
+// (refused) or a room without any, as the original failed when every section
+// of the room file was empty.
+bool LoadRoomSections(RoomSectionHost& host, int owner_room_index);
 // decomp: BATTLE.PRG func_8008ABF0 (src/BATTLE/BATTLE.PRG/146C.c:15644)
 bool ReleaseOwnedRoomSections(RoomSectionHost& host, int owner_room_index);
 
-// The loaded room's sections, each bounded by its length.
+// A room file's sections, each bounded by its length.
 using RoomSections = std::array<std::span<std::byte>, kRoomSectionCount>;
 
 // decomp: BATTLE.PRG func_8008B6FC (src/BATTLE/BATTLE.PRG/146C.c:15931)

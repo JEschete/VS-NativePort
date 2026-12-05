@@ -35,9 +35,9 @@ is unchanged writes nothing, so edits survive; any changed source or dependency 
 edits, as `--force` does.
 
 The game requires `mpd-room` version 1 and loads each room it reads from `room.json` (`Content/ConvertedRooms.hpp`),
-never the disc file or `import\room.json`; the loaded definition is the current room's (`Field/LoadedRoom.hpp`). Its
-section loader still parses the definition's canonical MPD encoding (EC-04-T-MPD) until each consumer reads the
-records (#198).
+never the disc file or `import\room.json`; the section loader installs the loaded definition as the current room's
+instance (`Field/LoadedRoom.hpp`). The room events and placements still read the definition's canonical MPD encoding
+(EC-04-T-MPD) until they read the records (#198).
 
 ### 6.9 Zones (ZND → CSV tables, #199, #517)
 

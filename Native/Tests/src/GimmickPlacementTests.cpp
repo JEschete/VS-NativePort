@@ -1390,7 +1390,6 @@ struct SnapshotFixture {
 struct ActorTileTriggerLiveFixture {
   VS::Battle::Actor* saved_actor = VS::Battle::actors[2];
   VS::Actors::ActorRecord* saved_record = VS::Actors::actorRecords[2];
-  decltype(VS::Field::roomData) saved_room = VS::Field::roomData;
   decltype(VS::Field::controlMode) saved_control = VS::Field::controlMode;
   std::unique_ptr<VS::Battle::Actor> actor =
       std::make_unique<VS::Battle::Actor>();
@@ -1400,13 +1399,11 @@ struct ActorTileTriggerLiveFixture {
   ActorTileTriggerLiveFixture() {
     VS::Battle::actors[2] = actor.get();
     VS::Actors::actorRecords[2] = record.get();
-    VS::Field::roomData = {};
     VS::Field::controlMode = 3;
   }
   ~ActorTileTriggerLiveFixture() {
     VS::Battle::actors[2] = saved_actor;
     VS::Actors::actorRecords[2] = saved_record;
-    VS::Field::roomData = saved_room;
     VS::Field::controlMode = saved_control;
   }
 };
@@ -1467,7 +1464,6 @@ struct ScriptedFallDoorFixture {
     VS::Field::StoreLiveRoomTransition(saved_transition);
     VS::Field::entranceDoorRecord = saved_entrance;
     VS::Field::zoneContext = saved_zone;
-    VS::Field::roomData = actors.saved_room;
     std::ranges::copy(saved_actors, VS::Battle::actors.begin());
     std::ranges::copy(saved_records, VS::Actors::actorRecords.begin());
   }
@@ -1727,7 +1723,6 @@ struct AnimationQueueFixture {
 };
 
 struct ChestTargetFixture {
-  VS::Field::RoomDataRecord saved = VS::Field::roomData;
   std::uint32_t control_mode = VS::Field::controlMode;
   decltype(VS::Battle::actionFlowMode) action_flow = VS::Battle::actionFlowMode;
   VS::Actors::ActorLocationQuery actor_query =
@@ -1744,7 +1739,6 @@ struct ChestTargetFixture {
     Chest().lid_rotation_id = -1;
   }
   ~ChestTargetFixture() {
-    VS::Field::roomData = saved;
     VS::Field::InvalidateLiveInteractionTargets();
     VS::Field::controlMode = control_mode;
     VS::Battle::actionFlowMode = action_flow;
@@ -8072,7 +8066,6 @@ struct GimmickCreationLiveFixture : GimmickReleaseLiveFixture {
       VS::Field::gimmickTemplateIndices;
   decltype(VS::Field::gimmickPaletteParameters) saved_uv =
       VS::Field::gimmickPaletteParameters;
-  decltype(VS::Field::roomData) saved_room = VS::Field::roomData;
   VS::Render::PaletteAnimation saved_animation =
       VS::Render::LivePaletteAnimation();
   std::vector<std::byte> arena = std::vector<std::byte>(65536);
@@ -8084,7 +8077,6 @@ struct GimmickCreationLiveFixture : GimmickReleaseLiveFixture {
                 saved_templates.size(), nullptr);
     std::fill_n(VS::Field::gimmickTemplateIndices.begin(), saved_indices.size(),
                 0);
-    VS::Field::roomData = {};
   }
   ~GimmickCreationLiveFixture() {
     VS::Field::ResetLiveGimmickResources();
@@ -8094,7 +8086,6 @@ struct GimmickCreationLiveFixture : GimmickReleaseLiveFixture {
               VS::Field::gimmickTemplateIndices.begin());
     std::copy(saved_uv.begin(), saved_uv.end(),
               VS::Field::gimmickPaletteParameters.begin());
-    VS::Field::roomData = saved_room;
     const_cast<VS::Render::PaletteAnimation&>(
         VS::Render::LivePaletteAnimation()) = saved_animation;
   }

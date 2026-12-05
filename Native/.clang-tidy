@@ -33,7 +33,7 @@ CheckOptions:
   readability-identifier-naming.GlobalVariableIgnoredRegexp: '^(Actors|Audio|Battle|Boot|Content|Core|Diagnostics|Effects|Ending|Event|Field|Input|Items|Menu|Movie|Platform|Render|Save|State|Title)_[A-Za-z0-9_]+$'
   readability-identifier-naming.ParameterCase: lower_case
   readability-identifier-naming.MemberCase: lower_case
-  readability-identifier-naming.MemberIgnoredRegexp: '^(nativeSize|sourceElementSize|nativeElementSize|polygonOffset|firstFrame|lastFrame|heightMap|tileFlags|terrainRegions|movementResult|roomBounds|roomData|randomState|lastBudgetTick)$'
+  readability-identifier-naming.MemberIgnoredRegexp: '^(nativeSize|sourceElementSize|nativeElementSize|polygonOffset|firstFrame|lastFrame|heightMap|tileFlags|terrainRegions|movementResult|roomBounds|randomState|lastBudgetTick)$'
   readability-identifier-naming.EnumConstantCase: CamelCase
   readability-identifier-naming.EnumConstantPrefix: k
   readability-identifier-naming.EnumConstantIgnoredRegexp: '^(Trace|Debug|Info|Warn|Error|Off|L1|L2|L3|R1|R2|R3|Triangle|Circle|Cross|Square|Select|Start|Up|Right|Down|Left)$'

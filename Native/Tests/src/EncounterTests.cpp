@@ -26,7 +26,6 @@
 #include "Field/EncounterSpawnProfile.hpp"
 #include "Field/Gimmicks.hpp"
 #include "Field/LoadedRoom.hpp"
-#include "Field/Room.hpp"
 #include "Input/ControllerLiveState.hpp"
 #include "State/StateFlags.hpp"
 #include "TestSupport/RoomInstances.hpp"

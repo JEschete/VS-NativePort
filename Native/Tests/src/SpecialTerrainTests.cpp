@@ -13,7 +13,6 @@
 #include "Battle/Ai/SpecialTerrainLive.hpp"
 #include "Content/ModuleData.hpp"
 #include "Field/Gimmicks.hpp"
-#include "Field/Room.hpp"
 #include "Legacy/Psx.hpp"
 #include "Platform/GameFiber.hpp"
 #include "TestSupport/RoomInstances.hpp"
@@ -30,7 +29,6 @@ struct SpecialTerrainFixture {
       VS::Battle::Ai::specialTerrainHeights;
   decltype(VS::Battle::Ai::directionDeltas) saved_directions =
       VS::Battle::Ai::directionDeltas;
-  VS::Field::RoomDataRecord saved_room = VS::Field::roomData;
   std::uint16_t flags[32][32]{};
   std::uint16_t heights[32][32]{};
   // A 32x32 room of open cells, every sample code 0, its heights from 16.
@@ -40,7 +38,6 @@ struct SpecialTerrainFixture {
   SpecialTerrainFixture() {
     VS::Battle::Ai::tileFlagMap = flags;
     VS::Battle::Ai::specialTerrainHeights = heights;
-    VS::Field::roomData = {};
     constexpr std::array<int, 8> kX{0, 1, 1, 1, 0, -1, -1, -1};
     constexpr std::array<int, 8> kZ{-1, -1, 0, 1, 1, 1, 0, -1};
     for (unsigned index = 0; index < 8; ++index) {
@@ -61,7 +58,6 @@ struct SpecialTerrainFixture {
     VS::Battle::Ai::specialTerrainHeights = saved_heights;
     std::copy(saved_directions.begin(), saved_directions.end(),
               VS::Battle::Ai::directionDeltas.begin());
-    VS::Field::roomData = saved_room;
   }
 };
 }  // namespace

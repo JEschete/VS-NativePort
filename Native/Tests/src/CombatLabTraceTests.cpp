@@ -917,7 +917,6 @@ struct GameplayInspectionFixture {
   VS::Field::SphericalCamera saved_camera = VS::Field::sphericalCamera;
   decltype(VS::Battle::actionState) saved_action = VS::Battle::actionState;
   decltype(VS::Items::lootListHead) saved_loot = VS::Items::lootListHead;
-  decltype(VS::Field::roomData) saved_room = VS::Field::roomData;
   std::span<VS::Menu::Framework::MenuRow> saved_menu_items =
       VS::Menu::Framework::SessionWorkspace().rows;
   VS::Menu::Framework::TrackedItems saved_text =
@@ -967,7 +966,6 @@ struct GameplayInspectionFixture {
     VS::Field::sphericalCamera = saved_camera;
     VS::Battle::actionState = saved_action;
     VS::Items::lootListHead = saved_loot;
-    VS::Field::roomData = saved_room;
     VS::Menu::Framework::SessionWorkspace().rows = saved_menu_items;
     VS::Menu::Framework::SessionItemRows() = saved_text;
     VS::Event::isMenuTransitionActive = saved_event_menu;

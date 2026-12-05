@@ -206,7 +206,6 @@
 #include "Field/MinimapSceneLive.hpp"
 #include "Field/Mpd.hpp"
 #include "Field/PlatformPlacementLive.hpp"
-#include "Field/Room.hpp"
 #include "Field/RoomLoadingLiveState.hpp"
 #include "Field/RoomRenderingLiveState.hpp"
 #include "Field/RoomStateLiveState.hpp"
@@ -883,8 +882,6 @@ const VS::Content::ModuleSymbol VS::Content::kModuleSymbols[] = {
      sizeof VS::Field::manualDisplayState, 1u, 1u},
     {"BATTLE/BATTLE.PRG", 0x800F1BF0u, 8u, &VS::Battle::menu9CursorMemory,
      sizeof VS::Battle::menu9CursorMemory, 1u, 1u},
-    {"BATTLE/BATTLE.PRG", 0x800F1BF8u, 196u, &VS::Field::roomData,
-     sizeof VS::Field::roomData, 0u, 0u},
     {"BATTLE/BATTLE.PRG", 0x800F1CBCu, 4u,
      static_cast<void*>(&VS::Battle::placedLabelPositions),
      sizeof(decltype(VS::Battle::placedLabelPositions)), 0u, 0u},

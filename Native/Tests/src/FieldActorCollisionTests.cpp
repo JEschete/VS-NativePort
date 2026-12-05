@@ -30,7 +30,6 @@
 #include "Field/Gimmicks.hpp"
 #include "Field/InteractionTargetLive.hpp"
 #include "Field/LoadedRoom.hpp"
-#include "Field/Room.hpp"
 #include "Legacy/Psx.hpp"
 #include "TestSupport/RoomInstances.hpp"
 
@@ -939,16 +938,13 @@ TEST_CASE("A wall at the edge refuses the ledge offset",
 namespace {
 // Saves the source bindings; each query owns its probe and samples.
 struct LiveCollisionFixture {
-  VS::Field::RoomDataRecord saved_room = VS::Field::roomData;
   decltype(VS::Actors::actorRecords) saved_records = VS::Actors::actorRecords;
 
   LiveCollisionFixture() {
-    VS::Field::roomData = {};
     std::fill(std::begin(VS::Actors::actorRecords),
               std::end(VS::Actors::actorRecords), nullptr);
   }
   ~LiveCollisionFixture() {
-    VS::Field::roomData = saved_room;
     std::copy(saved_records.begin(), saved_records.end(),
               std::begin(VS::Actors::actorRecords));
   }

@@ -22,7 +22,6 @@
 #include "Field/EnvironmentLiveState.hpp"
 #include "Field/Gimmicks.hpp"
 #include "Field/Mpd.hpp"
-#include "Field/Room.hpp"
 #include "Field/RoomLoadingLive.hpp"
 #include "Field/Weather.hpp"
 

@@ -39,7 +39,6 @@
 #include "Field/MinimapScene.hpp"
 #include "Field/MinimapSceneLive.hpp"
 #include "Field/Mpd.hpp"
-#include "Field/Room.hpp"
 #include "Field/RoomRenderingLive.hpp"
 #include "Field/RoomRenderingLiveState.hpp"
 #include "Field/RoomStateLive.hpp"
@@ -127,7 +126,6 @@ struct LiveWorld {
   ArrayRestore<void*, 2> saved_buffers{VS::Render::legacyPrimitiveBuffers};
   ArrayRestore<void*, 2> saved_tables{VS::Render::legacyOrderingTables};
   ValueRestore<int> saved_framebuffer{VS::Render::frameBuf};
-  ValueRestore<decltype(VS::Field::roomData)> saved_room{VS::Field::roomData};
   ValueRestore<decltype(VS::State::stateFlags)> saved_progress{
       VS::State::stateFlags};
   ValueRestore<decltype(VS::State::roomVisitProgress)> saved_visits{

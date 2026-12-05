@@ -86,9 +86,6 @@ GimmickBytes<kSquashScaleYBytes> kGimmickSquashScaleY;
 // (ModuleData.cpp)
 GimmickBytes<kSquashScaleZBytes> kGimmickSquashScaleZ;
 
-// decomp: vs_battle_roomData (vs_battle_roomData@BATTLE/BATTLE.PRG)
-RoomDataRecord roomData;
-
 // decomp: D_800F1CDC (D_800F1CDC@BATTLE/BATTLE.PRG)
 std::uint16_t roomAnimationTicks;
 

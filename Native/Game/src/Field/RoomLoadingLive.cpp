@@ -10,7 +10,6 @@
 #include <optional>
 #include <span>
 #include <string_view>
-#include <type_traits>
 #include <utility>
 
 #include "Actors/ActorCommandsLiveState.hpp"
@@ -81,7 +80,6 @@
 #include "Field/MinimapSceneLive.hpp"
 #include "Field/Mpd.hpp"
 #include "Field/PlatformPlacementLive.hpp"
-#include "Field/Room.hpp"
 #include "Field/RoomEffectsLive.hpp"
 #include "Field/RoomLoading.hpp"
 #include "Field/RoomLoadingLiveState.hpp"
@@ -130,8 +128,6 @@ static_assert(sizeof(VS::Field::MpdEnemySpawn) ==
 static_assert(sizeof(VS::Actors::CharacterInit) ==
               VS::Field::kZoneEnemyTemplateBytes);
 static_assert(sizeof(VS::Content::DiscFile) == VS::Field::kRoomFileEntryBytes);
-static_assert(sizeof(VS::Field::roomData.header) ==
-              VS::Field::kRoomSectionHeaderBytes);
 static_assert(sizeof(std::uint32_t) == kOrderingEntryBytes);
 
 namespace VS::Field {
@@ -203,8 +199,8 @@ void RefuseCall(std::string_view entry, std::string_view reason) {
       return "malformed zone texture section";
     case RoomLoadRefusal::kMalformedRoomFile:
       return "malformed room file";
-    case RoomLoadRefusal::kMalformedRoomSections:
-      return "malformed room sections";
+    case RoomLoadRefusal::kUnconvertedRoom:
+      return "room without converted records";
     case RoomLoadRefusal::kEnemyTemplate:
       return "enemy template outside the zone";
     case RoomLoadRefusal::kActorSlot:
@@ -292,7 +288,7 @@ void BeginConvertedZoneRead(Content::DiscFileExtent extent) {
 }
 
 // Native (#198): the records of the room read that loaded from its
-// conversion, which become the current room's when its sections store.
+// conversion, which become the current room's instance when it installs.
 Content::SharedRoom readRoom;
 
 // Native (#198): an extracted room loads from its conversion in place of the
@@ -379,93 +375,6 @@ void BeginLiveRead(LoadedFile file, Content::DiscFileExtent extent) {
     bytes = *capacity;
   }
   return {static_cast<const std::byte*>(data), bytes};
-}
-
-// --- The room record's sections (VS::Field::roomData)
-
-template <typename Visit>
-void VisitSectionPointer(RoomSectionId section, Visit&& visit) {
-  VS::Field::RoomDataRecord& room = VS::Field::roomData;
-  switch (section) {
-    case RoomSectionId::kGeometry:
-      return visit(room.geometry);
-    case RoomSectionId::kCollisionMap:
-      return visit(room.collision_map);
-    case RoomSectionId::kTileCells:
-      return visit(room.tile_cells);
-    case RoomSectionId::kDoors:
-      return visit(room.doors);
-    case RoomSectionId::kLighting:
-      return visit(room.lighting);
-    case RoomSectionId::kAuxiliary:
-      return visit(room.ai_navigation);
-    case RoomSectionId::kSupplemental:
-      return visit(room.section7);
-    case RoomSectionId::kSection8:
-      return visit(room.section8);
-    case RoomSectionId::kFloorTriggers:
-      return visit(room.floor_triggers);
-    case RoomSectionId::kLockTriggers:
-      return visit(room.lock_triggers);
-    case RoomSectionId::kEnvironment:
-      return visit(room.environment);
-    case RoomSectionId::kTextureEffects:
-      return visit(room.texture_effects);
-    case RoomSectionId::kEffectScripts:
-      return visit(room.effect_scripts);
-    case RoomSectionId::kSectionE:
-      return visit(room.room_code);
-    case RoomSectionId::kMinimapScene:
-      return visit(room.minimap_scene);
-    case RoomSectionId::kTiledBackground:
-      return visit(room.tiled_background);
-    case RoomSectionId::kViewTriggers:
-      return visit(room.view_triggers);
-    case RoomSectionId::kMovingPlatforms:
-      return visit(room.moving_platforms);
-    case RoomSectionId::kContainers:
-      return visit(room.containers);
-    case RoomSectionId::kSoundData:
-      return visit(room.sound_data);
-    case RoomSectionId::kSection15:
-      return visit(room.section15);
-    case RoomSectionId::kSection16:
-      return visit(room.section16);
-    case RoomSectionId::kSection17:
-      return visit(room.section17);
-    case RoomSectionId::kZoneBounds:
-      return visit(room.zone_bounds);
-  }
-}
-
-[[nodiscard]] void* SectionData(RoomSectionId section) {
-  void* data = nullptr;
-  VisitSectionPointer(section, [&data](auto*& field) { data = field; });
-  return data;
-}
-
-void SetSectionData(RoomSectionId section, std::byte* data) {
-  VisitSectionPointer(section, [data](auto*& field) {
-    field = reinterpret_cast<std::remove_reference_t<decltype(field)>>(data);
-  });
-}
-
-[[nodiscard]] std::array<std::uint32_t, kRoomSectionCount> SectionLengths() {
-  std::array<std::uint32_t, kRoomSectionCount> lengths{};
-  std::memcpy(lengths.data(), &VS::Field::roomData.header, sizeof lengths);
-  return lengths;
-}
-
-// The section, bounded by its length; empty when absent or its length is
-// not positive.
-[[nodiscard]] std::span<std::byte> LiveRoomSection(RoomSectionId section) {
-  const auto length = static_cast<std::int32_t>(
-      SectionLengths().at(static_cast<std::size_t>(section)));
-  auto* data = static_cast<std::byte*>(SectionData(section));
-  if (data == nullptr || length <= 0) {
-    return {};
-  }
-  return {data, static_cast<std::size_t>(length)};
 }
 
 // --- The zone's tables (low-end blocks the zone context points at)
@@ -590,35 +499,19 @@ class LiveSections : public Host {
 
   // decomp: BATTLE.PRG loadMpdRoomSection
   // (src/BATTLE/BATTLE.PRG/146C.c:15551-15573; was _loadMpdRoomSection)
-  bool StoreRoomSections(int owner_room_index, const RoomSectionLayout& layout,
-                         std::span<const std::byte> sections) override {
-    auto* block = static_cast<std::byte*>(
-        Core::Memory::AllocateLiveFromLowEnd(layout.total_bytes));
-    if (block == nullptr) {
-      return false;
-    }
-    InvalidateLiveInteractionTargets();
-    std::memcpy(&VS::Field::roomData.header, layout.lengths.data(),
-                sizeof layout.lengths);
-    std::ranges::copy(
-        sections.first(std::min(sections.size(), layout.total_bytes)), block);
-    for (std::size_t index = 0; index < kRoomSectionCount; ++index) {
-      SetSectionData(static_cast<RoomSectionId>(index),
-                     layout.lengths.at(index) > 0
-                         ? block + layout.offsets.at(index)
-                         : nullptr);
-    }
-    VS::Field::roomData.is_loaded = 1;
-    VS::Field::roomData.is_displayed = 0;
-    VS::Field::roomData.room_index =
-        static_cast<std::int16_t>(owner_room_index);
-    SetCurrentRoomDefinition(std::exchange(readRoom, nullptr));
-    return true;
+  // Native (#198): the room is its instance, built from the read's records;
+  // the original copied the room file's sections into a low-end block.
+  [[nodiscard]] const Content::RoomDefinition* ReadRoom() const override {
+    return readRoom ? &readRoom->room : nullptr;
   }
 
-  [[nodiscard]] std::span<std::byte> RoomSection(
-      RoomSectionId section) override {
-    return LiveRoomSection(section);
+  void InstallReadRoom(int owner_room_index) override {
+    InvalidateLiveInteractionTargets();
+    SetCurrentRoomDefinition(std::exchange(readRoom, nullptr));
+    if (RoomInstance* const instance = CurrentRoomInstance()) {
+      instance->owner_room_index = owner_room_index;
+      instance->displayed = false;
+    }
   }
 
   [[nodiscard]] bool HasMinimap() override {
@@ -668,12 +561,8 @@ class LiveSections : public Host {
     // The original also cleared the write-only D_800F1BBC (146C.c:15613).
   }
 
-  void WaitForOverlayReady() override { Boot::WaitForOverlayReadyLive(); }
-
   [[nodiscard]] RoomDisplay LoadedRoom() const override {
-    return {.loaded = VS::Field::roomData.is_loaded == 1,
-            .displayed = VS::Field::roomData.is_displayed != 0,
-            .owner_room_index = VS::Field::roomData.room_index};
+    return LiveRoomDisplay();
   }
 
   void ReleaseRoomResources() override {
@@ -683,22 +572,10 @@ class LiveSections : public Host {
   }
 
   // decomp: BATTLE.PRG func_8008ABF0 (src/BATTLE/BATTLE.PRG/146C.c:15650-15654)
-  // #311: the block starts at the first present section; the original freed
-  // the geometry and leaked the block of a room without one. A section the
-  // heap did not give (a test's own record) is not freed.
-  void FreeRoomSections() override {
+  // Native (#198): frees the room's instance; the original freed the section
+  // block and cleared the room record.
+  void FreeRoom() override {
     InvalidateLiveInteractionTargets();
-    for (std::size_t index = 0; index < kRoomSectionCount; ++index) {
-      void* data = SectionData(static_cast<RoomSectionId>(index));
-      if (data == nullptr) {
-        continue;
-      }
-      if (Core::Memory::LivePayloadCapacity(data).has_value()) {
-        Core::Memory::FreeLiveFromLowEnd(data);
-      }
-      break;
-    }
-    VS::Field::roomData = VS::Field::RoomDataRecord{};
     ClearCurrentRoom();
   }
 };

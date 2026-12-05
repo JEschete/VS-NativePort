@@ -23,7 +23,6 @@
 #include "Field/Manual.hpp"
 #include "Field/Minimap.hpp"
 #include "Field/Mpd.hpp"
-#include "Field/Room.hpp"
 #include "Field/RoomLoadingLive.hpp"
 #include "Field/RoomLoadingLiveState.hpp"
 #include "Field/RoomRenderingLiveState.hpp"
@@ -101,25 +100,14 @@ class LiveRoomVisitHost final : public RoomVisitHost {
   }
 };
 
-RoomDisplay LoadRoomDisplay() {
-  return RoomDisplay{.loaded = VS::Field::roomData.is_loaded == 1,
-                     .displayed = VS::Field::roomData.is_displayed != 0,
-                     .owner_room_index = VS::Field::roomData.room_index};
-}
-
-// The display flag is written only when the owner check passed (146C.c:15756
-// stores 1 or 0 then); the room keeps its load state and owner.
-void StoreRoomDisplayed(const RoomDisplay& display) {
-  VS::Field::roomData.is_displayed =
-      static_cast<char>(display.displayed ? 1 : 0);
-}
-
 template <typename Rule>
 bool RunRoomDisplay(Rule&& rule) {
-  RoomDisplay display = LoadRoomDisplay();
+  RoomDisplay display = LiveRoomDisplay();
   const bool owned = rule(display);
+  // The display flag is written only when the owner check passed
+  // (146C.c:15756 stores 1 or 0 then); the room keeps its owner.
   if (owned) {
-    StoreRoomDisplayed(display);
+    LiveStoreRoomDisplayed(display.displayed);
   }
   return owned;
 }
@@ -134,8 +122,6 @@ class LiveRoomRuntimeHost final : public RoomRuntimeHost {
                                      sizeof backgroundReferenceVectors);
         return;
       case RoomRecord::kRoomData:
-        Memory::ZeroLiveAlignedWords(&VS::Field::roomData,
-                                     sizeof VS::Field::roomData);
         ClearCurrentRoom();
         return;
       case RoomRecord::kEntranceDoor:
@@ -203,6 +189,20 @@ class LiveRoomRuntimeHost final : public RoomRuntimeHost {
   }
 };
 }  // namespace
+
+RoomDisplay LiveRoomDisplay() {
+  const RoomInstance* const instance = CurrentRoomInstance();
+  if (instance == nullptr) return {};
+  return {.loaded = true,
+          .displayed = instance->displayed,
+          .owner_room_index = instance->owner_room_index};
+}
+
+void LiveStoreRoomDisplayed(bool displayed) {
+  if (RoomInstance* const instance = CurrentRoomInstance()) {
+    instance->displayed = displayed;
+  }
+}
 
 void LiveMarkCurrentRoomVisited() {
   RoomVisitState state = LoadRoomVisit();

@@ -50,7 +50,6 @@
 #include "Field/CollisionSampling.hpp"
 #include "Field/Gimmicks.hpp"
 #include "Field/Mpd.hpp"
-#include "Field/Room.hpp"
 #include "Field/RoomLightingLive.hpp"
 #include "Field/RoomLoadingLive.hpp"
 #include "Field/RoomLoadingLiveState.hpp"

@@ -1,7 +1,7 @@
 #pragma once
 // The room gimmicks: the pushable, breakable and animated objects a room
-// places, their animation queue and the moving-platform frame state, plus the
-// active room's section pointers (roomData). Gimmicks.cpp defines the globals.
+// places, their animation queue and the moving-platform frame state.
+// Gimmicks.cpp defines the globals.
 
 #include <array>
 #include <cstddef>
@@ -15,7 +15,6 @@
 #include "Core/Gte.hpp"
 #include "Field/InteractionTarget.hpp"
 #include "Field/Mpd.hpp"
-#include "Field/Room.hpp"
 #include "Items/ItemRecords.hpp"
 #include "Render/Palette.hpp"
 
@@ -385,7 +384,6 @@ extern GimmickBytes<kSquashHeightStepsBytes> kGimmickSquashHeightSteps;
 extern GimmickBytes<kSquashScaleXBytes> kGimmickSquashScaleX;
 extern GimmickBytes<kSquashScaleYBytes> kGimmickSquashScaleY;
 extern GimmickBytes<kSquashScaleZBytes> kGimmickSquashScaleZ;
-extern RoomDataRecord roomData;
 extern std::uint16_t roomAnimationTicks;
 extern std::array<GimmickAnimationJob, kGimmickJobCount> gimmickAnimationQueue;
 extern std::int16_t platformFreezeFrames;

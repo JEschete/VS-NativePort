@@ -41,7 +41,6 @@
 #include "Field/Gimmicks.hpp"
 #include "Field/LoadedRoom.hpp"
 #include "Field/PlatformPlacementLive.hpp"
-#include "Field/Room.hpp"
 #include "Legacy/Psx.hpp"
 
 namespace VS::Battle::Ai {

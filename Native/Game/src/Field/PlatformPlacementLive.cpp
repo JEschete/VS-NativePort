@@ -22,7 +22,6 @@
 #include "Field/InteractionTargetLive.hpp"
 #include "Field/LoadedRoom.hpp"
 #include "Field/PlatformPlacement.hpp"
-#include "Field/Room.hpp"
 #include "Field/RoomEffectsLive.hpp"
 #include "Field/RoomLoadingLive.hpp"
 #include "Field/RoomRenderingLiveState.hpp"

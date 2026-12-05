@@ -19,7 +19,6 @@
 #include "Core/Log.hpp"
 #include "Event/ScriptVmLive.hpp"
 #include "Field/Gimmicks.hpp"
-#include "Field/Room.hpp"
 #include "Items/Categories.hpp"
 #include "Items/ChestLoot.hpp"
 #include "Items/EquipmentAffinity.hpp"
@@ -203,7 +202,6 @@ struct LiveItemsState {
   VS::Items::InventoryContents saved_inventory = VS::Items::inventory;
   VS::Items::InventoryIndices saved_indices = VS::Items::inventoryIndices;
   unsigned char saved_invoked = VS::Items::miscItemInvoked;
-  VS::Field::RoomDataRecord saved_room = VS::Field::roomData;
   VS::Battle::Actor* saved_character = VS::Battle::characterState;
   std::array<std::uint32_t, 8> saved_upper_ids{};
   VS::Battle::Actor actor{};
@@ -218,7 +216,6 @@ struct LiveItemsState {
     VS::Items::inventory = {};
     VS::Items::inventoryIndices = {};
     VS::Items::miscItemInvoked = 0;
-    VS::Field::roomData = {};
     actor.stats = &stats;
     VS::Battle::characterState = &actor;
   }
@@ -230,7 +227,6 @@ struct LiveItemsState {
     VS::Items::inventory = saved_inventory;
     VS::Items::inventoryIndices = saved_indices;
     VS::Items::miscItemInvoked = saved_invoked;
-    VS::Field::roomData = saved_room;
     VS::Battle::characterState = saved_character;
     std::copy(saved_upper_ids.begin(), saved_upper_ids.end(),
               std::begin(VS::Items::itemCategoryUpperIds));

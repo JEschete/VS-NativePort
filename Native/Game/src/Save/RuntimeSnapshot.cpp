@@ -43,8 +43,8 @@
 #include "Field/GameModeLiveState.hpp"
 #include "Field/Gimmicks.hpp"
 #include "Field/Interactions.hpp"
+#include "Field/LoadedRoom.hpp"
 #include "Field/Mpd.hpp"
-#include "Field/Room.hpp"
 #include "Field/RoomLoading.hpp"
 #include "Field/RoomLoadingLive.hpp"
 #include "Field/RoomLoadingLiveState.hpp"
@@ -1140,7 +1140,8 @@ std::expected<Snapshot, std::string> Capture(
       VS::Battle::characterState !=
           VS::Actors::ResolveLiveActorInstance(identity) ||
       !components.has_value() || components->stats == nullptr ||
-      components->body == nullptr || !VS::Field::roomData.is_loaded ||
+      components->body == nullptr ||
+      VS::Field::CurrentRoomInstance() == nullptr ||
       !VS::Field::CurrentRoomEnvironment() ||
       VS::Field::LiveFileReadPending()) {
     return std::unexpected("gameplay is not ready for a semantic capture");
@@ -1331,8 +1332,9 @@ std::expected<void, std::string> FinishResume() {
       VS::Battle::characterState !=
           VS::Actors::ResolveLiveActorInstance(identity) ||
       !components.has_value() || components->stats == nullptr ||
-      components->body == nullptr || !VS::Field::roomData.is_loaded ||
-      !environment || VS::Field::zoneContext.zone_id != state.location.zone ||
+      components->body == nullptr ||
+      VS::Field::CurrentRoomInstance() == nullptr || !environment ||
+      VS::Field::zoneContext.zone_id != state.location.zone ||
       VS::Field::zoneContext.room_id != state.location.room ||
       VS::Field::zoneContext.scene_id != state.location.scene ||
       environment->area_map_scene != state.location.scene ||

@@ -39,7 +39,6 @@
 #include "Field/Gimmicks.hpp"
 #include "Field/InteractionTargetLive.hpp"
 #include "Field/LoadedRoom.hpp"
-#include "Field/Room.hpp"
 #include "Field/RoomLoadingLive.hpp"
 #include "Field/RoomLoadingLiveState.hpp"
 #include "Items/ItemRecords.hpp"

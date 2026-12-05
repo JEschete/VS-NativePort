@@ -37,7 +37,6 @@
 #include "Field/GimmickResourcesLive.hpp"
 #include "Field/Gimmicks.hpp"
 #include "Field/Mpd.hpp"
-#include "Field/Room.hpp"
 #include "Legacy/Psx.hpp"
 #include "Platform/CrashHandler.hpp"
 #include "TestSupport/RoomInstances.hpp"

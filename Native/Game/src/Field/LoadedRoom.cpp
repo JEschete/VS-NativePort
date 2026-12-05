@@ -178,7 +178,9 @@ RoomInstance& Install(Content::SharedRoom definition,
                    .floor_triggers = std::move(floor_triggers),
                    .lock_triggers = std::move(lock_triggers),
                    .moving_platforms = std::move(platforms),
-                   .minimap_visited = std::move(minimap_visited)});
+                   .minimap_visited = std::move(minimap_visited),
+                   .owner_room_index = 0,
+                   .displayed = false});
 }
 }  // namespace
 

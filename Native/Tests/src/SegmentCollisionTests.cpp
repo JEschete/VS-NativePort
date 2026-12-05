@@ -28,7 +28,6 @@
 #include "Field/Gimmicks.hpp"
 #include "Field/LoadedRoom.hpp"
 #include "Field/PlatformPlacement.hpp"
-#include "Field/Room.hpp"
 #include "Field/SegmentCollision.hpp"
 #include "Field/SegmentCollisionLive.hpp"
 #include "Legacy/Psx.hpp"
@@ -58,7 +57,6 @@ struct SegmentFixture {
   decltype(VS::Actors::actorRecords) saved_models = VS::Actors::actorRecords;
   decltype(VS::Field::gimmickInstances) saved_gimmicks =
       VS::Field::gimmickInstances;
-  VS::Field::RoomDataRecord saved_room = VS::Field::roomData;
   std::array<VS::Battle::Actor, 2> actors{};
   std::array<VS::Actors::ActorRecord, 2> models{};
   std::array<VS::Battle::ActorStats, 2> stats{};
@@ -72,7 +70,6 @@ struct SegmentFixture {
     std::fill_n(VS::Actors::actorRecords.begin(), saved_models.size(), nullptr);
     std::fill_n(VS::Field::gimmickInstances.begin(), saved_gimmicks.size(),
                 nullptr);
-    VS::Field::roomData = {};
     for (unsigned index = 0; index < actors.size(); ++index) {
       VS::Battle::actors[index] = &actors[index];
       VS::Actors::actorRecords[index] = &models[index];
@@ -95,7 +92,6 @@ struct SegmentFixture {
               VS::Actors::actorRecords.begin());
     std::copy(saved_gimmicks.begin(), saved_gimmicks.end(),
               VS::Field::gimmickInstances.begin());
-    VS::Field::roomData = saved_room;
   }
 };
 

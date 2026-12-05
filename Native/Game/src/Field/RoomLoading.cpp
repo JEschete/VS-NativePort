@@ -127,11 +127,6 @@ constexpr int kObjectMaterialMask = 0x1C;
 constexpr std::size_t kCollisionWidthAt = 0;
 constexpr std::size_t kCollisionHeightAt = 2;
 constexpr std::size_t kCollisionCellCountAt = 6;
-// Section E (VS::Field::MpdSectionE).
-constexpr std::size_t kSecondArrayOffsetAt = 4;
-constexpr std::size_t kHasSecondArrayAt = 8;
-constexpr std::size_t kFirstArrayAt = 0x0C;
-constexpr std::size_t kSecondArrayAt = 0x10;
 
 // The collision map's packed dimensions: the width in tile units (16 per
 // tile) in the low half, the rows in the top 12 bits. The original's
@@ -139,8 +134,6 @@ constexpr std::size_t kSecondArrayAt = 0x10;
 constexpr std::uint32_t kDimensionWidthMask = 0xFFFF;
 constexpr std::uint32_t kTileUnits = 16;
 constexpr int kDimensionRowsUnit = 0x100000;
-// Section E's second array offset, rounded down to a word.
-constexpr std::uint32_t kWordAlignMask = ~std::uint32_t{kWordBytes - 1};
 // The room record the field loads its room into.
 constexpr int kCurrentRoomOwner = 0;
 // The entrance facing quadrants that take a step (0-3): even ones step along
@@ -843,46 +836,6 @@ void LoadRoomEnemyPlacements(RoomPlacementHost& host,
 
 // --- The room sections
 
-std::optional<RoomSectionLayout> DecodeRoomSectionLayout(
-    std::span<const std::byte> data) {
-  if (data.size() < kRoomSectionHeaderBytes) {
-    return std::nullopt;
-  }
-  RoomSectionLayout layout;
-  for (std::size_t index = 0; index < kRoomSectionCount; ++index) {
-    const std::int32_t length = LoadWord(data, index * kWordBytes);
-    if (length < 0) {
-      return std::nullopt;
-    }
-    layout.lengths.at(index) = static_cast<std::uint32_t>(length);
-    layout.offsets.at(index) = layout.total_bytes;
-    layout.total_bytes += static_cast<std::size_t>(length);
-  }
-  if (!Fits(data.size(), kRoomSectionHeaderBytes, layout.total_bytes)) {
-    return std::nullopt;
-  }
-  return layout;
-}
-
-bool ResolveSectionEArrays(std::span<std::byte> section_e) {
-  if (section_e.size() < kSectionEHeaderBytes) {
-    return false;
-  }
-  const std::span<const std::byte> header = section_e;
-  constexpr auto kHeaderBytes =
-      static_cast<std::uint32_t>(kSectionEHeaderBytes);
-  std::uint32_t second_array = 0;
-  if (LoadWord(header, kHasSecondArrayAt) > 0) {
-    second_array =
-        kHeaderBytes +
-        (static_cast<std::uint32_t>(LoadWord(header, kSecondArrayOffsetAt)) &
-         kWordAlignMask);
-  }
-  Store<std::uint32_t>(section_e, kFirstArrayAt, kHeaderBytes);
-  Store<std::uint32_t>(section_e, kSecondArrayAt, second_array);
-  return true;
-}
-
 bool ResolveCollisionCellCount(std::span<std::byte> collision_map) {
   if (collision_map.size() < kCollisionCellCountAt + kHalfwordBytes) {
     return false;
@@ -896,19 +849,6 @@ bool ResolveCollisionCellCount(std::span<std::byte> collision_map) {
 }
 
 namespace {
-void ResolveRoomSectionHeaders(RoomSectionHost& host) {
-  const auto section_e = host.RoomSection(RoomSectionId::kSectionE);
-  if (!section_e.empty() && !ResolveSectionEArrays(section_e)) {
-    host.Refuse(RoomLoadRefusal::kMalformedRoomSections,
-                static_cast<int>(RoomSectionId::kSectionE));
-  }
-  const auto collision_map = host.RoomSection(RoomSectionId::kCollisionMap);
-  if (!collision_map.empty() && !ResolveCollisionCellCount(collision_map)) {
-    host.Refuse(RoomLoadRefusal::kMalformedRoomSections,
-                static_cast<int>(RoomSectionId::kCollisionMap));
-  }
-}
-
 void MarkMinimapEntrance(RoomSectionHost& host) {
   host.PrepareMinimapScene();
   const int door = host.PendingEnteredDoor();
@@ -926,30 +866,21 @@ void MarkMinimapEntrance(RoomSectionHost& host) {
 }
 }  // namespace
 
-bool LoadRoomSections(RoomSectionHost& host, int owner_room_index,
-                      std::span<const std::byte> data) {
+bool LoadRoomSections(RoomSectionHost& host, int owner_room_index) {
   host.ClearRoomTint();
-  const auto layout = DecodeRoomSectionLayout(data);
-  if (!layout) {
-    host.Refuse(RoomLoadRefusal::kMalformedRoomSections, owner_room_index);
+  const Content::RoomDefinition* const room = host.ReadRoom();
+  if (room == nullptr) {
+    host.Refuse(RoomLoadRefusal::kUnconvertedRoom, owner_room_index);
     return false;
   }
-  if (layout->total_bytes == 0) {
+  if (*room == Content::RoomDefinition{}) {
     return false;
   }
-  if (!host.StoreRoomSections(
-          owner_room_index, *layout,
-          data.subspan(kRoomSectionHeaderBytes, layout->total_bytes))) {
-    return false;
-  }
-  ResolveRoomSectionHeaders(host);
+  host.InstallReadRoom(owner_room_index);
   if (host.HasMinimap()) {
     MarkMinimapEntrance(host);
   }
   host.InitializeRoomSystems();
-  if (!host.RoomSection(RoomSectionId::kSectionE).empty()) {
-    host.WaitForOverlayReady();
-  }
   return true;
 }
 
@@ -959,7 +890,7 @@ bool ReleaseOwnedRoomSections(RoomSectionHost& host, int owner_room_index) {
     return false;
   }
   host.ReleaseRoomResources();
-  host.FreeRoomSections();
+  host.FreeRoom();
   return true;
 }
 
@@ -1125,9 +1056,9 @@ struct LoadedRoomFile {
   Event::RoomEventLoadResult event_result = Event::RoomEventLoadResult::kReady;
 };
 
-// Loads the read room file's sections, scene, extent, events and placements,
-// then frees it; nothing when it is malformed (refused). The room's chests and
-// their loot come with its instance (Field/LoadedRoom.hpp).
+// Loads the read room's instance, scene, extent, events and placements, then
+// frees the read; nothing when the room file is malformed (refused). The
+// room's chests and their loot come with its instance (Field/LoadedRoom.hpp).
 [[nodiscard]] std::optional<LoadedRoomFile> LoadRoomFileContents(
     RoomLoadHost& host, int room_id) {
   const auto file = host.LoadedData(LoadedFile::kRoom);
@@ -1137,8 +1068,7 @@ struct LoadedRoomFile {
     host.FreeLoadedData(LoadedFile::kRoom);
     return std::nullopt;
   }
-  LoadRoomSections(host, kCurrentRoomOwner,
-                   Section(file, layout->room_sections));
+  LoadRoomSections(host, kCurrentRoomOwner);
   const CurrentRoom room = host.PendingDestination();
   host.SetCurrentRoom(room);
   EnterRoomScene(host, room_id);

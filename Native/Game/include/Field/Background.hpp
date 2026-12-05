@@ -207,7 +207,8 @@ class BackgroundHost {
   [[nodiscard]] virtual std::optional<RoomEnvironment> Environment() = 0;
   // Keeps the world-unit weather area for the rest of the room's stay.
   virtual void StoreWeatherArea(const WeatherArea& area) = 0;
-  // vs_battle_roomData.collisionMap's size, absent without one.
+  // The room's collision map size (its instance's collision heights),
+  // absent without one.
   [[nodiscard]] virtual std::optional<CollisionMapExtent>
   CollisionMapSize() = 0;
   // Writes the 34 vertex colour words into the sky dome.

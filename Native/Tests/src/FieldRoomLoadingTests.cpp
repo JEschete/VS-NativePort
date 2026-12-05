@@ -19,10 +19,10 @@
 #include "Actors/ActorSpawning.hpp"
 #include "Actors/RoomEnemyMemory.hpp"
 #include "Content/CdDrive.hpp"
+#include "Content/RoomDefinition.hpp"
 #include "Content/RoomGameplay.hpp"
 #include "Field/Gimmicks.hpp"
 #include "Field/Mpd.hpp"
-#include "Field/Room.hpp"
 #include "Field/RoomLoading.hpp"
 #include "Field/RoomLoadingLive.hpp"
 #include "Field/RoomLoadingLiveState.hpp"
@@ -173,33 +173,29 @@ class FileReads : public Base {
   SceneTimerScope timer_scope = SceneTimerScope::kNone;
 };
 
-// The room record: the sections the last store copied.
+// A room with records: any converted room but the placeholders.
+[[nodiscard]] Content::RoomDefinition RoomWithRecords() {
+  Content::RoomDefinition room;
+  room.gameplay.environment = Content::RoomEnvironment{};
+  return room;
+}
+
+// The room's instance: the read's records it installs from and the display
+// the last install gave it.
 template <typename Base>
 class SectionStore : public Base {
  public:
   void ClearRoomTint() override { this->Log("ClearRoomTint"); }
-  bool StoreRoomSections(int owner_room_index, const RoomSectionLayout& layout,
-                         std::span<const std::byte> sections) override {
-    this->Log("StoreRoomSections");
-    if (!store_succeeds) {
-      return false;
-    }
-    layout_ = layout;
-    sections_.assign(sections.begin(), sections.end());
+  [[nodiscard]] const Content::RoomDefinition* ReadRoom() const override {
+    return read_room ? &*read_room : nullptr;
+  }
+  void InstallReadRoom(int owner_room_index) override {
+    this->Log("InstallReadRoom");
     room = {.loaded = true,
             .displayed = false,
             .owner_room_index = owner_room_index};
-    return true;
   }
-  [[nodiscard]] std::span<std::byte> RoomSection(
-      RoomSectionId section) override {
-    const auto index = static_cast<std::size_t>(section);
-    return std::span<std::byte>(sections_).subspan(layout_.offsets.at(index),
-                                                   layout_.lengths.at(index));
-  }
-  [[nodiscard]] bool HasMinimap() override {
-    return !RoomSection(RoomSectionId::kMinimapScene).empty();
-  }
+  [[nodiscard]] bool HasMinimap() override { return has_minimap; }
   void PrepareMinimapScene() override { this->Log("PrepareMinimapScene"); }
   [[nodiscard]] int PendingEnteredDoor() const override { return pending_door; }
   void ClearPendingEnteredDoor() override {
@@ -211,22 +207,18 @@ class SectionStore : public Base {
     this->Log("MarkEntranceDoor " + std::to_string(door));
   }
   void InitializeRoomSystems() override { this->Log("InitializeRoomSystems"); }
-  void WaitForOverlayReady() override { this->Log("WaitForOverlayReady"); }
   [[nodiscard]] RoomDisplay LoadedRoom() const override { return room; }
   void ReleaseRoomResources() override { this->Log("ReleaseRoomResources"); }
-  void FreeRoomSections() override {
-    this->Log("FreeRoomSections");
+  void FreeRoom() override {
+    this->Log("FreeRoom");
     room = {};
   }
 
-  bool store_succeeds = true;
+  std::optional<Content::RoomDefinition> read_room = RoomWithRecords();
+  bool has_minimap = false;
   int pending_door = 0;
   int entered_door = 0;
   RoomDisplay room;
-
- private:
-  RoomSectionLayout layout_;
-  Bytes sections_;
 };
 
 // The room sections block: the 24 lengths, then each section's bytes.
@@ -1413,65 +1405,6 @@ using SectionRecorder = SectionStore<Recording<RoomSectionHost>>;
   return header;
 }
 
-[[nodiscard]] Bytes SectionE(std::int32_t second_array,
-                             std::int32_t has_second) {
-  Bytes header(kSectionEHeaderBytes);
-  Put(header, 4, second_array);
-  Put(header, 8, has_second);
-  return header;
-}
-
-[[nodiscard]] Bytes LaidOutBlock() {
-  return SectionBlock({{RoomSectionId::kGeometry, Filled(4, 1)},
-                       {RoomSectionId::kCollisionMap, Filled(8, 2)},
-                       {RoomSectionId::kEnvironment, Environment()}});
-}
-
-TEST_CASE("The room section header lays out each section",
-          "[field][field-room-loading]") {
-  const Bytes block = LaidOutBlock();
-  const auto decoded = DecodeRoomSectionLayout(block);
-  const RoomSectionLayout& layout = Required(decoded);
-  CHECK(layout.lengths[0] == 4);
-  CHECK(layout.lengths[1] == 8);
-  CHECK(layout.lengths[10] == kRoomEnvironmentBytes);
-  CHECK(layout.offsets[1] == 4);
-  CHECK(layout.offsets[2] == 12);
-  CHECK(layout.offsets[10] == 12);
-  CHECK(layout.offsets[11] == 12 + kRoomEnvironmentBytes);
-  CHECK(layout.total_bytes == 12 + kRoomEnvironmentBytes);
-}
-
-TEST_CASE("A room section header that leaves the block is refused",
-          "[field][field-room-loading]") {
-  const Bytes block = LaidOutBlock();
-  CHECK_FALSE(DecodeRoomSectionLayout(
-                  std::span(block).first(kRoomSectionHeaderBytes - 1))
-                  .has_value());
-  CHECK_FALSE(DecodeRoomSectionLayout(std::span(block).first(block.size() - 1))
-                  .has_value());
-  Bytes negative = block;
-  Put<std::int32_t>(negative, 12, -1);
-  CHECK_FALSE(DecodeRoomSectionLayout(negative).has_value());
-}
-
-TEST_CASE("Section E's arrays resolve within the section",
-          "[field][field-room-loading]") {
-  Bytes section_e = SectionE(0x23, 1);
-  CHECK(ResolveSectionEArrays(section_e));
-  CHECK(Get<std::uint32_t>(section_e, 0x0C) == 0x14);
-  CHECK(Get<std::uint32_t>(section_e, 0x10) == 0x34);
-  for (const std::int32_t has_second : {0, -1}) {
-    Bytes single = SectionE(0x23, has_second);
-    CHECK(ResolveSectionEArrays(single));
-    CHECK(Get<std::uint32_t>(single, 0x0C) == 0x14);
-    CHECK(Get<std::uint32_t>(single, 0x10) == 0);
-  }
-  Bytes short_e = Filled(kSectionEHeaderBytes - 1, 0x77);
-  CHECK_FALSE(ResolveSectionEArrays(short_e));
-  CHECK(short_e == Filled(kSectionEHeaderBytes - 1, 0x77));
-}
-
 TEST_CASE("The collision map's cell count resolves from its extent",
           "[field][field-room-loading]") {
   Bytes collision = CollisionHeader(3, 5);
@@ -1485,28 +1418,18 @@ TEST_CASE("The collision map's cell count resolves from its extent",
   CHECK(short_map == Filled(7, 0x55));
 }
 
-TEST_CASE("Loading the room sections stores and resolves them",
+TEST_CASE("Loading the room sections installs the read's records",
           "[field][field-room-loading]") {
   SectionRecorder host;
   host.pending_door = 3;
-  const Bytes block =
-      SectionBlock({{RoomSectionId::kGeometry, Filled(4, 1)},
-                    {RoomSectionId::kCollisionMap, CollisionHeader(2, 3)},
-                    {RoomSectionId::kSectionE, SectionE(8, 1)},
-                    {RoomSectionId::kMinimapScene, Filled(4, 3)}});
-  CHECK(LoadRoomSections(host, 0, block));
+  host.has_minimap = true;
+  CHECK(LoadRoomSections(host, 0));
   CHECK(host.log == std::vector<std::string>{
-                        "ClearRoomTint", "StoreRoomSections",
+                        "ClearRoomTint", "InstallReadRoom",
                         "PrepareMinimapScene", "MarkEntranceDoor 2",
-                        "ClearPendingEnteredDoor", "InitializeRoomSystems",
-                        "WaitForOverlayReady"});
+                        "ClearPendingEnteredDoor", "InitializeRoomSystems"});
   CHECK(host.room == RoomDisplay{.loaded = true, .owner_room_index = 0});
   CHECK(host.pending_door == 0);
-  CHECK(Get<std::int16_t>(host.RoomSection(RoomSectionId::kCollisionMap), 6) ==
-        6);
-  const auto section_e = host.RoomSection(RoomSectionId::kSectionE);
-  CHECK(Get<std::uint32_t>(section_e, 0x0C) == 0x14);
-  CHECK(Get<std::uint32_t>(section_e, 0x10) == 0x1C);
   CHECK(host.refusals.empty());
 }
 
@@ -1514,49 +1437,44 @@ TEST_CASE("Room sections loaded through a door mark the door entered",
           "[field][field-room-loading]") {
   SectionRecorder entered;
   entered.entered_door = 5;
-  CHECK(LoadRoomSections(
-      entered, 1,
-      SectionBlock({{RoomSectionId::kMinimapScene, Filled(4, 3)}})));
+  entered.has_minimap = true;
+  CHECK(LoadRoomSections(entered, 1));
   CHECK(entered.log ==
-        std::vector<std::string>{"ClearRoomTint", "StoreRoomSections",
+        std::vector<std::string>{"ClearRoomTint", "InstallReadRoom",
                                  "PrepareMinimapScene", "MarkEntranceDoor 5",
                                  "InitializeRoomSystems"});
   CHECK(entered.room.owner_room_index == 1);
 }
 
-TEST_CASE("Malformed or empty room sections are refused or skipped",
+TEST_CASE("A room without a minimap marks no door",
           "[field][field-room-loading]") {
-  SectionRecorder short_headers;
-  CHECK(LoadRoomSections(
-      short_headers, 0,
-      SectionBlock({{RoomSectionId::kCollisionMap, Filled(4, 0)},
-                    {RoomSectionId::kSectionE, Filled(0x10, 0)}})));
-  CHECK(short_headers.refusals ==
-        std::vector<Refusal>{
-            {.refusal = RoomLoadRefusal::kMalformedRoomSections, .value = 13},
-            {.refusal = RoomLoadRefusal::kMalformedRoomSections, .value = 1}});
-  CHECK(short_headers.Called("InitializeRoomSystems"));
+  SectionRecorder host;
+  host.pending_door = 3;
+  CHECK(LoadRoomSections(host, 0));
+  CHECK(host.log == std::vector<std::string>{"ClearRoomTint", "InstallReadRoom",
+                                             "InitializeRoomSystems"});
+  CHECK(host.pending_door == 3);
 }
 
-TEST_CASE("Empty, malformed or unstorable room sections are not loaded",
+TEST_CASE("A room read without records is refused and an empty one skipped",
           "[field][field-room-loading]") {
-  SectionRecorder empty;
-  CHECK_FALSE(LoadRoomSections(empty, 0, SectionBlock({})));
-  CHECK(empty.log == std::vector<std::string>{"ClearRoomTint"});
-  CHECK_FALSE(empty.room.loaded);
-
-  SectionRecorder malformed;
-  CHECK_FALSE(LoadRoomSections(malformed, 3, Filled(10, 0)));
-  CHECK(malformed.refusals ==
+  SectionRecorder unconverted;
+  unconverted.read_room.reset();
+  CHECK_FALSE(LoadRoomSections(unconverted, 3));
+  CHECK(unconverted.refusals ==
         std::vector<Refusal>{
-            {.refusal = RoomLoadRefusal::kMalformedRoomSections, .value = 3}});
+            {.refusal = RoomLoadRefusal::kUnconvertedRoom, .value = 3}});
+  CHECK(unconverted.log == std::vector<std::string>{"ClearRoomTint"});
+  CHECK_FALSE(unconverted.room.loaded);
 
-  SectionRecorder full;
-  full.store_succeeds = false;
-  CHECK_FALSE(LoadRoomSections(
-      full, 0, SectionBlock({{RoomSectionId::kGeometry, Filled(4, 1)}})));
-  CHECK(full.log ==
-        std::vector<std::string>{"ClearRoomTint", "StoreRoomSections"});
+  // The placeholder rooms (MAP416-426, 431-505, 507-511) convert to no
+  // records.
+  SectionRecorder placeholder;
+  placeholder.read_room = Content::RoomDefinition{};
+  CHECK_FALSE(LoadRoomSections(placeholder, 0));
+  CHECK(placeholder.refusals.empty());
+  CHECK(placeholder.log == std::vector<std::string>{"ClearRoomTint"});
+  CHECK_FALSE(placeholder.room.loaded);
 }
 
 TEST_CASE("Only the owning room releases the room sections",
@@ -1567,7 +1485,7 @@ TEST_CASE("Only the owning room releases the room sections",
   CHECK(host.log.empty());
   CHECK(ReleaseOwnedRoomSections(host, 0));
   CHECK(host.log ==
-        std::vector<std::string>{"ReleaseRoomResources", "FreeRoomSections"});
+        std::vector<std::string>{"ReleaseRoomResources", "FreeRoom"});
   CHECK(host.room == RoomDisplay{});
   CHECK_FALSE(ReleaseOwnedRoomSections(host, 0));
 }
@@ -2010,7 +1928,7 @@ TEST_CASE("Finishing a room load enters the room and starts its play",
                                  "ReleaseRead",
                                  "AllocatePrimitiveBuffers",
                                  "ClearRoomTint",
-                                 "StoreRoomSections",
+                                 "InstallReadRoom",
                                  "InitializeRoomSystems",
                                  "SetCurrentRoom",
                                  "SetLoadedSceneId 17",
@@ -2119,15 +2037,13 @@ TEST_CASE("A failed read or malformed room file loads nothing",
 TEST_CASE("A room without an environment keeps the scene",
           "[field][field-room-loading]") {
   RoomLoadRecorder no_environment;
-  RoomParts parts = StandardRoom();
-  parts.sections = SectionBlock({});
-  no_environment.file = RoomFileBytes(parts);
+  no_environment.read_room = Content::RoomDefinition{};
   no_environment.environment.reset();
   FinishRoomLoad(no_environment, 2);
   CHECK(no_environment.refusals ==
         std::vector<Refusal>{
             {.refusal = RoomLoadRefusal::kNoEnvironment, .value = 2}});
-  CHECK_FALSE(no_environment.Called("StoreRoomSections"));
+  CHECK_FALSE(no_environment.Called("InstallReadRoom"));
   CHECK_FALSE(no_environment.Called("ClearRoomEnemyMemory"));
   CHECK(no_environment.loaded_scene == 3);
   CHECK(no_environment.Called("SetCurrentRoom"));
@@ -2356,7 +2272,7 @@ TEST_CASE("Unloading the room frees it and removes the room's actors",
       "ResetGameplayInspection", "DrawTransitionFrame",
       "DrawTransitionFrame",     "UpdateWhileLoading",
       "FreeRoomEventSections",   "MarkCurrentRoomVisited",
-      "ReleaseRoomResources",    "FreeRoomSections",
+      "ReleaseRoomResources",    "FreeRoom",
       "FreePlacements",          "FreeScriptedActorAi"};
   for (int slot = kFirstRoomActorSlot; slot < kRoomActorSlots; ++slot) {
     expected.push_back("RemoveActor " + std::to_string(slot));
@@ -2373,7 +2289,7 @@ TEST_CASE("Unloading keeps another room record's sections loaded",
   other.room.owner_room_index = 1;
   UnloadCurrentRoom(other);
   CHECK_FALSE(other.Called("ReleaseRoomResources"));
-  CHECK_FALSE(other.Called("FreeRoomSections"));
+  CHECK_FALSE(other.Called("FreeRoom"));
   CHECK(other.room.loaded);
   CHECK(other.Called("FreePrimitiveBuffers"));
 }

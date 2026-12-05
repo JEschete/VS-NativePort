@@ -52,8 +52,8 @@
 #include "Field/GameModeLiveState.hpp"
 #include "Field/Gimmicks.hpp"
 #include "Field/Interactions.hpp"
+#include "Field/LoadedRoom.hpp"
 #include "Field/Mpd.hpp"
-#include "Field/Room.hpp"
 #include "Field/RoomLoading.hpp"
 #include "Field/RoomLoadingLiveState.hpp"
 #include "Input/ControllerLiveState.hpp"
@@ -267,7 +267,6 @@ struct RuntimeFixture {
   decltype(VS::State::playTime) time = VS::State::playTime;
   decltype(VS::State::sceneTimer) timer = VS::State::sceneTimer;
   decltype(VS::Field::zoneContext) zone = VS::Field::zoneContext;
-  decltype(VS::Field::roomData) room = VS::Field::roomData;
   decltype(VS::Field::sphericalCamera) camera = VS::Field::sphericalCamera;
   decltype(VS::Render::FrameScratchpad().camera) rendered_camera =
       VS::Render::FrameScratchpad().camera;
@@ -422,8 +421,6 @@ struct RuntimeFixture {
     VS::Content::RoomEnvironment environment;
     environment.area_map_scene = 37;
     instance.Room().gameplay.environment = environment;
-    VS::Field::roomData = {};
-    VS::Field::roomData.is_loaded = 1;
     VS::Field::sphericalCamera = {};
     VS::Field::sphericalCamera.values.yaw = 1027;
     VS::Field::sphericalCamera.values.pitch = -384;
@@ -665,7 +662,6 @@ struct RuntimeFixture {
     VS::State::playTime = time;
     VS::State::sceneTimer = timer;
     VS::Field::zoneContext = zone;
-    VS::Field::roomData = room;
     VS::Field::sphericalCamera = camera;
     VS::Render::FrameScratchpad().camera = rendered_camera;
     std::copy(caches.begin(), caches.end(), VS::State::recentRoomEnemyStates);
@@ -732,7 +728,12 @@ std::vector<std::uint8_t> LiveFingerprint(const RuntimeFixture& fixture) {
   Append(bytes, VS::Field::sphericalCamera);
   Append(bytes, VS::Render::FrameScratchpad().camera);
   Append(bytes, VS::Field::zoneContext);
-  Append(bytes, VS::Field::roomData);
+  const VS::Field::RoomInstance* room = VS::Field::CurrentRoomInstance();
+  Append(bytes, room != nullptr);
+  if (room != nullptr) {
+    Append(bytes, room->owner_room_index);
+    Append(bytes, room->displayed);
+  }
   Append(bytes, VS::Field::isFirstPersonViewEnabled);
   Append(bytes, VS::Field::controlMode);
   Append(bytes, VS::Field::isInteractionPaused);
@@ -1705,7 +1706,7 @@ TEST_CASE("Wrong room or unfinished spawn cannot partially finish a resume",
   if (defect == 0) VS::State::ashleySnapshot.stats.is_pending = 1;
   if (defect == 1) VS::Field::zoneContext.room_id = 1;
   if (defect == 2) VS::Field::zoneContext.scene_id = 38;
-  if (defect == 3) VS::Field::roomData.is_loaded = 0;
+  if (defect == 3) VS::Field::ClearCurrentRoom();
   if (defect == 4) VS::Boot::isGameplayActive = 0;
   const auto before = LiveFingerprint(fixture);
   CHECK_FALSE(Save::FinishResume().has_value());
@@ -1760,7 +1761,7 @@ TEST_CASE("Ending component capture preserves carryover without live actors",
   VS::Battle::characterState = nullptr;
   VS::Battle::actors[0] = nullptr;
   VS::Actors::actorRecords[0] = nullptr;
-  VS::Field::roomData = {};
+  VS::Field::ClearCurrentRoom();
   const auto before = LiveFingerprint(fixture);
   const auto captured = Save::CaptureClearGame(fixture.clear_offer);
   REQUIRE(captured);

@@ -90,8 +90,9 @@ void MarkCurrentRoomVisited(RoomVisitState& state, RoomVisitHost& host);
 // decomp: BATTLE.PRG func_8007C4D4 (src/BATTLE/BATTLE.PRG/146C.c:8760)
 void CancelPendingRoomVisit(RoomVisitState& state);
 
-// The loaded room's display (VS::Field::roomData isLoaded, displayFlag and
-// roomIndex).
+// The loaded room's display: whether it draws and the room that owns it,
+// kept on its instance (Field/LoadedRoom.hpp; the original's room record
+// isLoaded, displayFlag and roomIndex).
 inline constexpr int kPrimaryRoomOwner = 0;
 
 struct RoomDisplay {

@@ -26,7 +26,6 @@
 #include "Core/Memory/HeapLive.hpp"
 #include "Field/Gimmicks.hpp"
 #include "Field/Mpd.hpp"
-#include "Field/Room.hpp"
 #include "Input/Actions.hpp"
 #include "Input/Buttons.hpp"
 #include "Input/ControllerLiveState.hpp"
