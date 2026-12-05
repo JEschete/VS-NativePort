@@ -100,7 +100,7 @@ std::vector<std::uint16_t> PageWords() {
 // `shift` changes every opaque colour but black.
 std::array<std::uint16_t, 16> PaletteWords(std::uint16_t shift = 0) {
   std::array<std::uint16_t, 16> words{0x0000, 0x8000};
-  for (std::uint16_t entry = 2; entry < words.size(); ++entry) {
+  for (std::size_t entry = 2; entry < words.size(); ++entry) {
     words.at(entry) = static_cast<std::uint16_t>((entry + shift) * 0x0421U);
   }
   return words;
@@ -170,6 +170,20 @@ extract::RoomConversionReport Convert(const ModelRoot& root,
   return Required(extract::ConvertDiscRooms(root.Root(), force));
 }
 
+// The zones, then the rooms.
+void ConvertAll(const ModelRoot& root) {
+  ConvertZones(root);
+  static_cast<void>(Convert(root));
+}
+
+// The root as the data store; the caller holds a ScopedOverride.
+const content::DataStore& OpenStore(const ModelRoot& root) {
+  REQUIRE(content::DataStore::Open(root.Root()).has_value());
+  const content::DataStore* const store = content::DataStore::Get();
+  REQUIRE(store != nullptr);
+  return *store;
+}
+
 content::ConversionManifest Manifest(const ModelRoot& root) {
   return Required(extract::StartRun(root.Root())).previous;
 }
@@ -226,13 +240,37 @@ IndexedImage DecodeIndexed(std::span<const std::byte> png) {
   return image;
 }
 
+// The disc file's records, and the bridge's bytes decode to them.
+void CheckExtractedRoom(const content::DataStore& store,
+                        const VS::test_support::ExtractedRoom& extracted) {
+  CAPTURE(extracted.name);
+  const std::string source = "MAP/" + extracted.name + ".MPD";
+  const content::DataStore::Entry* const entry = store.Find(source);
+  REQUIRE(entry != nullptr);
+  const auto id = content::LiveConvertedRoomId(
+      {.sector = static_cast<std::int32_t>(entry->lba),
+       .bytes = static_cast<std::int32_t>(entry->size),
+       .asset = {}});
+  REQUIRE(id.has_value());
+  if (!id) return;
+  const content::ConversionOutput* const output =
+      store.Conversions()->Find(*id);
+  REQUIRE(output != nullptr);
+  const auto room = Required(content::LoadConvertedRoom(store, *id));
+  // Only a room no zone holds loads without textures.
+  CHECK(room->zone.empty() == output->unreferenced);
+  CHECK(room->room == Required(content::DecodeRoom(extracted.file)).room);
+  CHECK(Required(content::DecodeRoom(Required(content::DecodeMpdFile(
+                     Required(content::RoomFileBytes(room->room))))))
+            .room == room->room);
+}
+
 }  // namespace
 
 TEST_CASE("Room bound images show their page through the palette",
           "[content-tables][mpd][room]") {
-  const content::ZndFile zone = SampleZone();
-  const IndexedImage image =
-      DecodeIndexed(Required(content::RoomBoundImagePng(zone, 0, kClut)));
+  const IndexedImage image = DecodeIndexed(
+      Required(content::RoomBoundImagePng(SampleZone(), 0, kClut)));
   CHECK(image.width == kPageWords * 4U);
   CHECK(image.height == kPageRows);
   std::vector<content::ImageColor> expected;
@@ -242,14 +280,23 @@ TEST_CASE("Room bound images show their page through the palette",
   CHECK(image.palette == expected);
   CHECK(image.palette.at(0).alpha == 0);
   CHECK(image.palette.at(1).alpha == 255);
-  // Two texels to a byte, the first in the high bits: texel x of row y is
-  // (x + y) % 16.
+}
+
+TEST_CASE("Room bound images pack two texels to a byte",
+          "[content-tables][mpd][room]") {
+  const IndexedImage image = DecodeIndexed(
+      Required(content::RoomBoundImagePng(SampleZone(), 0, kClut)));
+  // The first texel in the high bits: texel x of row y is (x + y) % 16.
   REQUIRE(image.rows.size() == std::size_t{kPageWords} * 2 * kPageRows);
   CHECK(image.rows.at(0) == 0x01);
   CHECK(image.rows.at(7) == 0xEF);
   CHECK(image.rows.at(8) == 0x12);
   CHECK(image.rows.at(15) == 0xF0);
+}
 
+TEST_CASE("Room bound images refuse a palette or texture the zone lacks",
+          "[content-tables][mpd][room]") {
+  const content::ZndFile zone = SampleZone();
   // A palette word no palette TIM holds and a texture the zone lacks.
   CHECK_THAT(ErrorOf(content::RoomBoundImagePng(zone, 0, 0x0001)),
              ContainsSubstring("00-0001.png"));
@@ -257,18 +304,24 @@ TEST_CASE("Room bound images show their page through the palette",
         "05-3830.png: the zone has no texture 5");
 }
 
-TEST_CASE("Rooms convert to definitions that read back and keep edits",
+TEST_CASE("Rooms convert under the room converter's version",
           "[content-tables][mpd][room]") {
   const ModelRoot root(Sources(SampleZone()));
   ConvertZones(root);
   const auto first = Convert(root);
   CHECK(first.converted == 2);
   CHECK(first.unchanged == 0);
-
   const content::ConversionManifest manifest = Manifest(root);
   REQUIRE(manifest.converters.contains(content::kRoomConverterName));
   CHECK(manifest.converters.at(std::string(content::kRoomConverterName)) ==
         content::kRoomConverterVersion);
+}
+
+TEST_CASE("A converted room lists its files and its zone",
+          "[content-tables][mpd][room]") {
+  const ModelRoot root(Sources(SampleZone()));
+  ConvertAll(root);
+  const content::ConversionManifest manifest = Manifest(root);
   const content::ConversionOutput* room = manifest.Find("room.map.map001");
   REQUIRE(room != nullptr);
   CHECK(room->source == "MAP/MAP001.MPD");
@@ -280,6 +333,13 @@ TEST_CASE("Rooms convert to definitions that read back and keep edits",
                                                 std::string(kBound)});
   REQUIRE(room->dependencies.size() == 1);
   CHECK(room->dependencies.at(0).source == "MAP/ZONE001.ZND");
+}
+
+TEST_CASE("A room no zone holds converts as an unreferenced placeholder",
+          "[content-tables][mpd][room]") {
+  const ModelRoot root(Sources(SampleZone()));
+  ConvertAll(root);
+  const content::ConversionManifest manifest = Manifest(root);
   const content::ConversionOutput* placeholder =
       manifest.Find("room.map.map002");
   REQUIRE(placeholder != nullptr);
@@ -288,8 +348,12 @@ TEST_CASE("Rooms convert to definitions that read back and keep edits",
   CHECK(placeholder->files ==
         std::vector<std::string>{"rooms/MAP002/import/room.json",
                                  "rooms/MAP002/room.json"});
+}
 
-  // room.json names the room by id and the glTF shows the zone's page.
+TEST_CASE("A converted room names its id and shows the zone's page",
+          "[content-tables][mpd][room]") {
+  const ModelRoot root(Sources(SampleZone()));
+  ConvertAll(root);
   const content::JsonDocument json =
       ReadJson(root, std::string(kRoomDirectory) + "/room.json");
   CHECK(json.at("id") == "room.map.map001");
@@ -299,7 +363,12 @@ TEST_CASE("Rooms convert to definitions that read back and keep edits",
         "../../textures/zone/ZONE001/bound/00-3830.png");
   CHECK(DecodeIndexed(ReadModel(root.Root() / fs::path(kBound))).width ==
         kPageWords * 4U);
+}
 
+TEST_CASE("Converting rooms again keeps edits until forced",
+          "[content-tables][mpd][room]") {
+  const ModelRoot root(Sources(SampleZone()));
+  ConvertAll(root);
   // A second run is unchanged and writes nothing, so edits survive it.
   const auto files = RoomFiles(root);
   const auto second = Convert(root);
@@ -320,8 +389,7 @@ TEST_CASE("Rooms convert to definitions that read back and keep edits",
 TEST_CASE("A changed zone converts its rooms again",
           "[content-tables][mpd][room]") {
   const ModelRoot root(Sources(SampleZone()));
-  ConvertZones(root);
-  static_cast<void>(Convert(root));
+  ConvertAll(root);
   const Bytes image = ReadModel(root.Root() / fs::path(kBound));
   const std::string hash =
       Manifest(root).Find("room.map.map001")->dependencies.at(0).source_sha256;
@@ -344,26 +412,28 @@ TEST_CASE("A changed zone converts its rooms again",
 TEST_CASE("Converted rooms load in place of their room files",
           "[content-tables][mpd][room]") {
   const ModelRoot root(Sources(SampleZone()));
-  ConvertZones(root);
-  static_cast<void>(Convert(root));
+  ConvertAll(root);
   content::DataStore::ScopedOverride restore;
-  REQUIRE(content::DataStore::Open(root.Root()).has_value());
-  const content::DataStore* const store = content::DataStore::Get();
-  REQUIRE(store != nullptr);
-
+  const content::DataStore& store = OpenStore(root);
   // Each room reads back and encodes the file it came from.
   const auto room =
-      Required(content::LoadConvertedRoom(*store, "room.map.map001"));
+      Required(content::LoadConvertedRoom(store, "room.map.map001"));
   CHECK(room->id == "room.map.map001");
   CHECK(room->zone == "zone.map.zone001");
   CHECK(Required(content::RoomFileBytes(room->room)) ==
         RoomBytes(SampleRoom()));
   const auto placeholder =
-      Required(content::LoadConvertedRoom(*store, "room.map.map002"));
+      Required(content::LoadConvertedRoom(store, "room.map.map002"));
   CHECK(placeholder->zone.empty());
   CHECK(Required(content::RoomFileBytes(placeholder->room)) == RoomBytes({}));
+}
 
-  // A read starting at a room file names its room.
+TEST_CASE("A read starting at a room file names its converted room",
+          "[content-tables][mpd][room]") {
+  const ModelRoot root(Sources(SampleZone()));
+  ConvertAll(root);
+  content::DataStore::ScopedOverride restore;
+  static_cast<void>(OpenStore(root));
   const auto read = [](std::int32_t sector) {
     return content::LiveConvertedRoomId(
         {.sector = sector, .bytes = kSector, .asset = {}});
@@ -372,27 +442,34 @@ TEST_CASE("Converted rooms load in place of their room files",
   CHECK(read(kRoomSector + 1) == "room.map.map002");
   CHECK_FALSE(read(kRoomSector + 2).has_value());  // the zone
   CHECK_FALSE(read(0).has_value());
+}
 
-  CHECK(ErrorOf(content::LoadConvertedRoom(*store, "room.map.map999")) ==
+TEST_CASE("Converted room loads refuse missing or mismatched room files",
+          "[content-tables][mpd][room]") {
+  const ModelRoot root(Sources(SampleZone()));
+  ConvertAll(root);
+  content::DataStore::ScopedOverride restore;
+  const content::DataStore& store = OpenStore(root);
+  CHECK(ErrorOf(content::LoadConvertedRoom(store, "room.map.map999")) ==
         "room.map.map999: its room file MAP/MAP999.MPD is not in the "
         "extracted data");
   const std::string json_path = std::string(kRoomDirectory) + "/room.json";
   const fs::path json_file = root.Root() / fs::path(json_path);
   const std::string json = ReadTestFile(json_file);
   fs::remove(json_file);
-  CHECK(ErrorOf(content::LoadConvertedRoom(*store, "room.map.map001")) ==
+  CHECK(ErrorOf(content::LoadConvertedRoom(store, "room.map.map001")) ==
         "cannot read rooms/MAP001/room.json (run VS.Extract rooms <dir>)");
   VS::test_support::WriteTestFile(root.Root(), json_path, "{");
-  CHECK_THAT(ErrorOf(content::LoadConvertedRoom(*store, "room.map.map001")),
+  CHECK_THAT(ErrorOf(content::LoadConvertedRoom(store, "room.map.map001")),
              ContainsSubstring("rooms/MAP001/room.json"));
   VS::test_support::WriteTestFile(
       root.Root(), json_path,
       VS::test_support::ReplacedOnce(json, "\"room.map.map001\"",
                                      "\"room.map.map002\""));
-  CHECK_THAT(ErrorOf(content::LoadConvertedRoom(*store, "room.map.map001")),
+  CHECK_THAT(ErrorOf(content::LoadConvertedRoom(store, "room.map.map001")),
              ContainsSubstring("room.map.map002"));
   VS::test_support::WriteTestFile(root.Root(), json_path, json);
-  CHECK(content::LoadConvertedRoom(*store, "room.map.map001").has_value());
+  CHECK(content::LoadConvertedRoom(store, "room.map.map001").has_value());
 }
 
 TEST_CASE("A room's instance is the game's own copy of its records",
@@ -419,6 +496,15 @@ TEST_CASE("A room's instance is the game's own copy of its records",
   if (instance != nullptr) {
     CHECK(instance->room.gameplay.containers.front().tile_x == 3);
   }
+  VS::Field::ClearCurrentRoom();
+}
+
+TEST_CASE("Clearing the room drops its instance and a test room has none",
+          "[content-tables][mpd][room]") {
+  content::ConvertedRoom converted;
+  converted.id = "room.map.map009";
+  VS::Field::SetCurrentRoomDefinition(
+      std::make_shared<const content::ConvertedRoom>(converted));
   VS::Field::ClearCurrentRoom();
   CHECK(VS::Field::CurrentRoomInstance() == nullptr);
   CHECK(VS::Field::CurrentRoomDefinition() == nullptr);
@@ -482,26 +568,7 @@ TEST_CASE("Every extracted room loads from its conversion",
   REQUIRE(store != nullptr);
   REQUIRE(store->Conversions() != nullptr);
   for (const auto& extracted : VS::test_support::ExtractedRooms()) {
-    CAPTURE(extracted.name);
-    const std::string source = "MAP/" + extracted.name + ".MPD";
-    const content::DataStore::Entry* const entry = store->Find(source);
-    REQUIRE(entry != nullptr);
-    const auto id = content::LiveConvertedRoomId(
-        {.sector = static_cast<std::int32_t>(entry->lba),
-         .bytes = static_cast<std::int32_t>(entry->size),
-         .asset = {}});
-    REQUIRE(id.has_value());
-    const content::ConversionOutput* const output =
-        store->Conversions()->Find(*id);
-    REQUIRE(output != nullptr);
-    const auto room = Required(content::LoadConvertedRoom(*store, *id));
-    // Only a room no zone holds loads without textures.
-    CHECK(room->zone.empty() == output->unreferenced);
-    // The records are the disc file's, and the bridge's bytes decode to them.
-    CHECK(room->room == Required(content::DecodeRoom(extracted.file)).room);
-    CHECK(Required(content::DecodeRoom(Required(content::DecodeMpdFile(
-                       Required(content::RoomFileBytes(room->room))))))
-              .room == room->room);
+    CheckExtractedRoom(*store, extracted);
   }
 }
 
