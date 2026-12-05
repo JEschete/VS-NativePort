@@ -7,6 +7,7 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
@@ -373,14 +374,14 @@ TEST_CASE("Extracted collision, cells and bounds match the Game readers",
   }
 }
 
-// The Game's AI map source over the raw room sections.
-VS::Battle::Ai::RoomAiSource GameAiSource(const content::MpdFile& file,
-                                          const content::RoomCollision& grid) {
+// The Game's AI map source over the raw room sections and, as RoomState reads
+// the room instance, the typed floor triggers.
+VS::Battle::Ai::RoomAiSource GameAiSource(
+    const content::MpdFile& file, const content::RoomCollision& grid,
+    std::vector<content::RoomFloorTrigger> triggers) {
   namespace ai = VS::Battle::Ai;
   using VS::Core::Math::TileCoordinate;
   const auto cells = content::MpdSection(file, MpdRoomSection::kTileCells);
-  const auto triggers =
-      content::MpdSection(file, MpdRoomSection::kFloorTriggers);
   const auto columns = grid.columns;
   const auto rows = grid.rows;
   ai::RoomAiSource source;
@@ -394,21 +395,17 @@ VS::Battle::Ai::RoomAiSource GameAiSource(const content::MpdFile& file,
                                         content::mpd::kWordBytes);
   };
   source.floor_height = [](int, int) { return 0; };
-  source.floor_trigger =
-      [triggers](TileCoordinate tile) -> std::optional<ai::RoomFloorTrigger> {
-    for (std::size_t at = 0;
-         at + VS::Field::kMpdFloorTriggerBytes <= triggers.size();
-         at += VS::Field::kMpdFloorTriggerBytes) {
-      VS::Field::MpdFloorTrigger game{};
-      std::memcpy(&game, triggers.data() + at, sizeof game);
-      if (game.tile_x == tile.x && game.tile_z == tile.z) {
-        return ai::RoomFloorTrigger{
-            .kind = static_cast<std::uint16_t>(game.kind),
-            .switch_value =
-                static_cast<std::uint16_t>(game.lock_state.switch_value)};
-      }
+  source.trap_ai_mark = [triggers = std::move(triggers)](TileCoordinate tile) {
+    const auto first = std::ranges::find_if(
+        triggers, [tile](const content::RoomFloorTrigger& trigger) {
+          return std::cmp_equal(trigger.tile.x, tile.x) &&
+                 std::cmp_equal(trigger.tile.z, tile.z);
+        });
+    if (first == triggers.end() ||
+        first->kind != content::RoomFloorTriggerKind::kTrap) {
+      return content::RoomTrapAiMark::kNone;
     }
-    return std::nullopt;
+    return first->ai_mark;
   };
   source.auxiliary = content::MpdSection(file, MpdRoomSection::kAiNavigation);
   return source;
@@ -441,8 +438,8 @@ std::uint16_t RecordFlags(const RoomNavigation& records, std::uint32_t x,
 }
 
 void CheckAiMap(const content::MpdFile& file, const RoomNavigation& records) {
-  const auto grid =
-      VS::Battle::Ai::BuildRoomAiMap(GameAiSource(file, *records.collision));
+  const auto grid = VS::Battle::Ai::BuildRoomAiMap(
+      GameAiSource(file, *records.collision, records.floor_triggers));
   REQUIRE(grid.has_value());
   const VS::Battle::Ai::RoomAiSettings& settings = grid->settings;
   const content::RoomAiNavigation& ai = *records.ai;
@@ -492,6 +489,13 @@ void CheckFloorTriggers(const RoomNavigation& records,
             trigger.save_point_id);
     } else {
       CHECK(game.kind == static_cast<std::int16_t>(trigger.trap_kind));
+      constexpr std::array kMarks{content::RoomTrapAiMark::kFlag100,
+                                  content::RoomTrapAiMark::kFlag200};
+      const auto switch_value = game.lock_state.switch_value;
+      CHECK(trigger.ai_mark ==
+            (switch_value == 0 || switch_value == 1
+                 ? kMarks.at(static_cast<std::size_t>(switch_value))
+                 : content::RoomTrapAiMark::kNone));
     }
   }
 }

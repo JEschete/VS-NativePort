@@ -48,6 +48,7 @@
 #include "Field/InteractionFocusLive.hpp"
 #include "Field/InteractionTargetLive.hpp"
 #include "Field/Interactions.hpp"
+#include "Field/LoadedRoom.hpp"
 #include "Field/MinimapSceneLive.hpp"
 #include "Field/Mpd.hpp"
 #include "Field/RoomLoadingLive.hpp"
@@ -149,7 +150,7 @@ class LiveSavePointQueryHost final : public VS::Field::SavePointQueryHost {
         target ? VS::Field::ResolveLiveTrapTarget(*target) : nullptr;
     if (!Valid() || record == nullptr) return std::nullopt;
     return VS::Field::SavePointTriggerState{
-        record->kind, std::bit_cast<std::uint8_t>(record->activation)};
+        VS::Field::TriggerKind(record->record), record->activation};
   }
 
  private:
@@ -159,9 +160,7 @@ class LiveSavePointQueryHost final : public VS::Field::SavePointQueryHost {
            collision_bytes_ ==
                VS::Field::roomData.header.collision_map_length &&
            cells_ == VS::Field::roomData.tile_cells &&
-           cell_bytes_ == VS::Field::roomData.header.tile_cells_length &&
-           triggers_ == VS::Field::roomData.floor_triggers &&
-           trigger_bytes_ == VS::Field::roomData.header.floor_triggers_length;
+           cell_bytes_ == VS::Field::roomData.header.tile_cells_length;
   }
   std::uint64_t generation_ =
       VS::Field::LiveInteractionTargetDomain().generation;
@@ -172,10 +171,6 @@ class LiveSavePointQueryHost final : public VS::Field::SavePointQueryHost {
   decltype(VS::Field::roomData.tile_cells) cells_ =
       VS::Field::roomData.tile_cells;
   std::uint32_t cell_bytes_ = VS::Field::roomData.header.tile_cells_length;
-  decltype(VS::Field::roomData.floor_triggers) triggers_ =
-      VS::Field::roomData.floor_triggers;
-  std::uint32_t trigger_bytes_ =
-      VS::Field::roomData.header.floor_triggers_length;
 };
 
 class LiveActorTileTriggerHost final : public VS::Field::ActorTileTriggerHost {
@@ -213,7 +208,8 @@ class LiveActorTileTriggerHost final : public VS::Field::ActorTileTriggerHost {
     const auto* record =
         target ? VS::Field::ResolveLiveTrapTarget(*target) : nullptr;
     if (!target || record == nullptr) return std::nullopt;
-    return VS::Field::ActorTileTrap{.target = *target, .kind = record->kind};
+    return VS::Field::ActorTileTrap{
+        .target = *target, .kind = VS::Field::TriggerKind(record->record)};
   }
   void BeginTrap(VS::Field::TrapTarget target,
                  const VS::Actors::ActorPlacementView& placement,
@@ -493,7 +489,9 @@ class LiveTrapActionHost final : public VS::Field::TrapActionHost {
   std::optional<std::int16_t> Kind(
       VS::Field::TrapTarget target) const override {
     const auto* record = VS::Field::ResolveLiveTrapTarget(target);
-    return record ? std::optional<std::int16_t>{record->kind} : std::nullopt;
+    return record ? std::optional<std::int16_t>{VS::Field::TriggerKind(
+                        record->record)}
+                  : std::nullopt;
   }
   bool StageVictim(const VS::Field::TrapActionInput& input) override {
     if (!HasActionState(input)) {
@@ -844,7 +842,8 @@ class LiveTrapFinishHost final : public VS::Field::TrapFinishHost {
     if (trap == nullptr) {
       return false;
     }
-    VS::Battle::Ai::MarkLiveAiTileDynamicObstacle(trap->tile_x, trap->tile_z);
+    VS::Battle::Ai::MarkLiveAiTileDynamicObstacle(trap->record.tile.x,
+                                                  trap->record.tile.z);
     return true;
   }
   void FinishFlow() override {
@@ -884,8 +883,9 @@ class LiveTrapSelectionHost final : public VS::Field::TrapSelectionHost {
   void ShowInformation(VS::Field::TrapTarget target) override {
     const auto* trap = VS::Field::ResolveLiveTrapTarget(target);
     if (trap != nullptr && VS::Input::settings.information != 0) {
-      VS::Menu::ShowLiveSceneNotification(kTrapNotification,
-                                          trap->kind + kTrapActionOffset, 1);
+      VS::Menu::ShowLiveSceneNotification(
+          kTrapNotification,
+          VS::Field::TriggerKind(trap->record) + kTrapActionOffset, 1);
     }
   }
   void ResetActionSelection() override {
@@ -1081,17 +1081,17 @@ bool TriggerLiveActorTrap(TrapTarget target, const TrapPosition& point,
 }  // namespace VS::Field
 
 // decomp: BATTLE.PRG func_80073E30 (src/BATTLE/BATTLE.PRG/146C.c:4665).
-void VS::Field::TryOpenChestEntry(VS::Field::MpdLockTrigger* address, int) {
-  const auto target = VS::Field::FindLiveChestTargetAddress(address);
+void VS::Field::TryOpenChestEntry(VS::Items::TreasureChest* chest, int) {
+  const auto target = VS::Field::FindLiveChestTarget(chest);
   if (target) {
     static_cast<void>(VS::Field::TryOpenLiveChest(*target));
   }
 }
 
 // decomp: BATTLE.PRG func_80074050 (src/BATTLE/BATTLE.PRG/146C.c:4723).
-void VS::Field::BeginChestInteractionEntry(VS::Field::MpdLockTrigger* address,
+void VS::Field::BeginChestInteractionEntry(VS::Items::TreasureChest* chest,
                                            int actor) {
-  const auto target = VS::Field::FindLiveChestTargetAddress(address);
+  const auto target = VS::Field::FindLiveChestTarget(chest);
   if (target) {
     static_cast<void>(VS::Field::BeginLiveChestInteraction(*target, actor));
   }
@@ -1123,9 +1123,9 @@ void VS::Field::DispatchTrapOrChestInteractionEntry() {
 
 // decomp: BATTLE.PRG func_80073F7C (src/BATTLE/BATTLE.PRG/146C.c:4703).
 void VS::Field::BeginTrapInteractionEntry(
-    VS::Field::MpdLockTrigger* address,
-    VS::Actors::ActorLocation* victim_location, int actor) {
-  const auto target = VS::Field::FindLiveTrapTargetAddress(address);
+    VS::Field::FloorTrigger* trap, VS::Actors::ActorLocation* victim_location,
+    int actor) {
+  const auto target = VS::Field::FindLiveTrapTarget(trap);
   if (target) {
     LiveTrapSelectionHost host(victim_location);
     static_cast<void>(VS::Field::BeginTrapInteraction(*target, actor, host));
@@ -1161,10 +1161,10 @@ int VS::Field::InteractWithLockedRoomObjectEntry(
 }
 
 // decomp: BATTLE.PRG func_80073D30 (src/BATTLE/BATTLE.PRG/146C.c:4639).
-void VS::Field::TriggerActorTrapEntry(VS::Field::MpdLockTrigger* address,
+void VS::Field::TriggerActorTrapEntry(VS::Field::FloorTrigger* trap,
                                       VS::Actors::ActorLocationQuery* location,
                                       int actor) {
-  const auto target = VS::Field::FindLiveTrapTargetAddress(address);
+  const auto target = VS::Field::FindLiveTrapTarget(trap);
   if (target && location != nullptr) {
     const auto& point = location->location.position;
     static_cast<void>(VS::Field::TriggerLiveActorTrap(

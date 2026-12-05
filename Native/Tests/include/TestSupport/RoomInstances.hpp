@@ -40,6 +40,11 @@ class ScopedRoomInstance {
   [[nodiscard]] std::vector<Items::TreasureChest>& Chests() const noexcept {
     return instance_->chests;
   }
+  // The floor triggers the instance built from the room's records.
+  [[nodiscard]] std::vector<Field::FloorTrigger>& FloorTriggers()
+      const noexcept {
+    return instance_->floor_triggers;
+  }
 
  private:
   Field::RoomInstance* instance_;

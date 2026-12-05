@@ -5,8 +5,9 @@
 #include "Items/ItemRecords.hpp"
 
 namespace VS::Field {
+struct FloorTrigger;
 struct MpdLockTrigger;
-}
+}  // namespace VS::Field
 namespace VS::Actors {
 struct ActorLocation;
 }
@@ -45,19 +46,19 @@ int WaitForChestCameraFocusEntry();
 int StepTrapCameraFocusEntry();
 int IsChestAnimationReadyEntry();
 int TrackInteractionCameraToAshleyEntry();
-void TriggerActorTrapEntry(VS::Field::MpdLockTrigger* address,
+void TriggerActorTrapEntry(VS::Field::FloorTrigger* trap,
                            VS::Actors::ActorLocationQuery* location, int actor);
 void BeginObjectInteractionWaitEntry();
 void EndObjectInteractionWaitEntry();
 int InteractWithLockedRoomObjectEntry(VS::Field::MpdLockTrigger* address);
-void TryOpenChestEntry(VS::Field::MpdLockTrigger* address, int actor);
-void BeginChestInteractionEntry(VS::Field::MpdLockTrigger* address, int actor);
+void TryOpenChestEntry(VS::Items::TreasureChest* chest, int actor);
+void BeginChestInteractionEntry(VS::Items::TreasureChest* chest, int actor);
 void FinishChestInteractionEntry();
 void OpenChestContentsEntry();
 int UpdateChestContentsSelectionEntry();
 void DispatchTrapOrChestInteractionEntry();
 void FinishTrapInteractionEntry();
-void BeginTrapInteractionEntry(VS::Field::MpdLockTrigger* address,
+void BeginTrapInteractionEntry(VS::Field::FloorTrigger* trap,
                                VS::Actors::ActorLocation* location, int actor);
 std::uint8_t LiveCurrentSavePointId();
 bool RefreshLiveAshleyInteractionTile(const VS::Actors::ActorRecord* record);

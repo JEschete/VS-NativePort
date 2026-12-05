@@ -8,6 +8,7 @@
 #include <span>
 
 #include "Battle/Ai/TileHeightSampling.hpp"
+#include "Content/RoomNavigation.hpp"
 #include "Core/Math/Distance.hpp"
 
 // The room AI map: per-tile movement flags and navigation heights built from a
@@ -25,12 +26,6 @@ struct RoomCollisionExtent {
   int height = 0;
 };
 
-// The floor trigger on a tile, as stored in the room (both fields unchecked).
-struct RoomFloorTrigger {
-  std::uint16_t kind = 0;
-  std::uint16_t switch_value = 0;
-};
-
 // Everything the room AI map reads about the current room.
 struct RoomAiSource {
   // Collision grid size, absent when the room has no collision map.
@@ -39,8 +34,10 @@ struct RoomAiSource {
   std::function<std::optional<std::uint32_t>(Core::Math::TileCoordinate)>
       collision_cell;
   FloorHeightQuery floor_height;
-  std::function<std::optional<RoomFloorTrigger>(Core::Math::TileCoordinate)>
-      floor_trigger;
+  // The AI mark of the trap the tile's floor trigger places; kNone when the
+  // tile has no trap.
+  std::function<Content::RoomTrapAiMark(Core::Math::TileCoordinate)>
+      trap_ai_mark;
   // Room environment height parameter, absent when the room has none.
   std::optional<int> environment_parameter;
   // The room's auxiliary AI section, absent when the room has none.

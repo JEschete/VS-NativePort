@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstdint>
 #include <memory>
 #include <optional>
 #include <vector>
@@ -7,6 +8,7 @@
 #include "Audio/SoundEffectBank.hpp"
 #include "Content/ConvertedRooms.hpp"
 #include "Content/RoomDefinition.hpp"
+#include "Content/RoomNavigation.hpp"
 #include "Field/WeatherArea.hpp"
 #include "Items/ItemRecords.hpp"
 
@@ -19,6 +21,27 @@
 // changes, so the next load starts from the authored records again, as the
 // original started from a fresh read of the room file.
 namespace VS::Field {
+
+// The kind the trap and save point code reads from a floor trigger: a trap's
+// kind (0-15), or this for a save point.
+inline constexpr std::int16_t kSavePointTriggerKind = 16;
+
+// A floor trigger with the state the game keeps on it, which the original
+// wrote over the room file's records.
+struct FloorTrigger {
+  Content::RoomFloorTrigger record;
+  // The value the game's scripts set (SetRoomTriggerEnabled), starting from
+  // the record's: a trap is armed at 0 and disarmed at 1, and a save point
+  // holds its id. Setting every trigger's value overwrites a save point's id,
+  // as in the original.
+  std::uint8_t activation = 0;
+  // The trap marker's fade (DrawLiveRoomTriggerMarkers).
+  std::uint8_t marker_fade = 0;
+};
+
+// The trigger's kind: its trap kind, or kSavePointTriggerKind.
+[[nodiscard]] std::int16_t TriggerKind(
+    const Content::RoomFloorTrigger& trigger) noexcept;
 
 struct RoomInstance {
   // The records the instance was built from; null for a test's room.
@@ -38,6 +61,8 @@ struct RoomInstance {
   // menu, with the state the game keeps on them (open, the lid toggle), which
   // the original wrote over the room file's records.
   std::vector<Items::TreasureChest> chests;
+  // The traps and save points the records' floor triggers place, in order.
+  std::vector<FloorTrigger> floor_triggers;
 };
 
 // The current room's converted records; null when no room is loaded or its

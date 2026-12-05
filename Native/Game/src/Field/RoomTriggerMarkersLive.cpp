@@ -12,6 +12,7 @@
 #include "Field/CameraLiveState.hpp"
 #include "Field/CollisionMapLive.hpp"
 #include "Field/Gimmicks.hpp"
+#include "Field/LoadedRoom.hpp"
 #include "Field/Mpd.hpp"
 #include "Field/RoomTriggerMarkers.hpp"
 #include "Field/TriggerMarkers.hpp"
@@ -114,16 +115,19 @@ class LiveTriggerMarkerRenderer final
 
 namespace VS::Field {
 void DrawLiveRoomTriggerMarkers() {
-  if (VS::Field::roomData.floor_triggers == nullptr) return;
-  const std::span records(VS::Field::roomData.floor_triggers,
-                          VS::Field::roomData.header.floor_triggers_length /
-                              sizeof *VS::Field::roomData.floor_triggers);
+  RoomInstance* const room = CurrentRoomInstance();
+  if (room == nullptr) return;
+  std::vector<FloorTrigger>& records = room->floor_triggers;
   std::vector<FloorTriggerMarker> triggers;
   triggers.reserve(records.size());
-  for (const auto& record : records) {
-    triggers.push_back(FloorTriggerMarker{
-        record.tile_x, record.tile_z, record.kind, record.activation != 0,
-        static_cast<std::uint8_t>(record.marker_fade)});
+  // A converted room's tiles fit 16 bits, as its room file encoding checks
+  // before the room loads.
+  for (const FloorTrigger& record : records) {
+    triggers.push_back(
+        FloorTriggerMarker{static_cast<std::int16_t>(record.record.tile.x),
+                           static_cast<std::int16_t>(record.record.tile.z),
+                           TriggerKind(record.record), record.activation != 0,
+                           record.marker_fade});
   }
   const TriggerMarkerFrame frame{
       VS::State::tickSpeed,
@@ -135,7 +139,7 @@ void DrawLiveRoomTriggerMarkers() {
   DrawRoomTriggerMarkers(triggers, frame, animation, renderer);
   VS::Field::triggerMarkerFrameTicks = animation.pending_ticks;
   for (std::size_t index = 0; index < records.size(); ++index) {
-    records[index].marker_fade = static_cast<char>(triggers[index].fade);
+    records[index].marker_fade = triggers[index].fade;
   }
 }
 

@@ -1,6 +1,5 @@
 #include "Field/InteractionTargetLive.hpp"
 
-#include <bit>
 #include <cstddef>
 #include <cstdint>
 #include <span>
@@ -8,10 +7,10 @@
 
 #include "Battle/Ai/Navigation.hpp"
 #include "Battle/Ai/NavigationPrimitivesLive.hpp"
+#include "Content/RoomNavigation.hpp"
 #include "Field/Gimmicks.hpp"
 #include "Field/Interactions.hpp"
 #include "Field/LoadedRoom.hpp"
-#include "Field/Mpd.hpp"
 #include "Items/ItemRecords.hpp"
 #include "State/StateFlags.hpp"
 
@@ -22,21 +21,13 @@ namespace {
 
 InteractionTargetState targetState;
 std::uint64_t roomGeneration = 1;
-constexpr std::size_t kOriginalFloorRecordBytes = 12;
 
-std::span<VS::Field::MpdFloorTrigger> TrapRecords() {
-  if (VS::Field::roomData.floor_triggers == nullptr ||
-      VS::Field::roomData.header.floor_triggers_length %
-              kOriginalFloorRecordBytes !=
-          0 ||
-      reinterpret_cast<std::uintptr_t>(VS::Field::roomData.floor_triggers) %
-              alignof(VS::Field::MpdFloorTrigger) !=
-          0) {
+std::span<FloorTrigger> TrapRecords() {
+  RoomInstance* const room = CurrentRoomInstance();
+  if (room == nullptr) {
     return {};
   }
-  return {VS::Field::roomData.floor_triggers,
-          VS::Field::roomData.header.floor_triggers_length /
-              kOriginalFloorRecordBytes};
+  return room->floor_triggers;
 }
 
 std::span<VS::Items::TreasureChest> ChestRecords() {
@@ -45,6 +36,17 @@ std::span<VS::Items::TreasureChest> ChestRecords() {
     return {};
   }
   return room->chests;
+}
+
+// A converted room's tiles and layers fit 16 bits, as its room file encoding
+// checks before the room loads.
+RoomTriggerInfo TriggerInfo(const FloorTrigger& trigger, std::size_t index) {
+  const Content::RoomFloorTrigger& record = trigger.record;
+  return {.target = {static_cast<std::uint32_t>(index), roomGeneration},
+          .kind = TriggerKind(record),
+          .tile_x = static_cast<std::int16_t>(record.tile.x),
+          .tile_z = static_cast<std::int16_t>(record.tile.z),
+          .floor_layer = static_cast<std::int16_t>(record.layer)};
 }
 
 template <class Record>
@@ -60,23 +62,14 @@ std::optional<std::uint32_t> RecordIndex(std::span<Record> records,
 
 class LiveRoomTriggerActivationHost final : public TrapDisableHost {
  public:
-  LiveRoomTriggerActivationHost()
-      : records_(TrapRecords()),
-        generation_(roomGeneration),
-        pointer_(VS::Field::roomData.floor_triggers),
-        length_(VS::Field::roomData.header.floor_triggers_length) {}
   InteractionTargetDomain Domain() override {
     return {generation_, records_.size(), 0};
   }
   bool StoreActivation(TrapTarget target, std::uint8_t activation) override {
-    if (generation_ != roomGeneration ||
-        pointer_ != VS::Field::roomData.floor_triggers ||
-        length_ != VS::Field::roomData.header.floor_triggers_length) {
-      return false;
-    }
+    if (!Valid()) return false;
     const auto index = ResolveTrapTarget(target, Domain());
     if (!index) return false;
-    records_[*index].activation = std::bit_cast<char>(activation);
+    records_[*index].activation = activation;
     return true;
   }
   std::optional<TrapTarget> Find(const RoomTriggerTile& tile) override {
@@ -87,8 +80,8 @@ class LiveRoomTriggerActivationHost final : public TrapDisableHost {
     if (!Valid()) return std::nullopt;
     const auto index = ResolveTrapTarget(target, Domain());
     if (!index) return std::nullopt;
-    const auto& record = records_[*index];
-    return RoomTriggerTile{record.tile_x, record.tile_z, record.floor_layer};
+    const Content::RoomFloorTrigger& record = records_[*index].record;
+    return RoomTriggerTile{record.tile.x, record.tile.z, record.layer};
   }
   bool MarkObstacle(const RoomTriggerTile& tile) override {
     constexpr auto kGridSide = VS::Battle::Ai::kNavigationGridSide;
@@ -102,15 +95,14 @@ class LiveRoomTriggerActivationHost final : public TrapDisableHost {
   }
 
  private:
+  // The room the host was made for is still the current one.
   bool Valid() const {
-    return generation_ == roomGeneration &&
-           pointer_ == VS::Field::roomData.floor_triggers &&
-           length_ == VS::Field::roomData.header.floor_triggers_length;
+    const std::span<FloorTrigger> current = TrapRecords();
+    return generation_ == roomGeneration && records_.data() == current.data() &&
+           records_.size() == current.size();
   }
-  std::span<VS::Field::MpdFloorTrigger> records_;
-  std::uint64_t generation_;
-  VS::Field::MpdFloorTrigger* pointer_;
-  std::uint32_t length_;
+  std::span<FloorTrigger> records_ = TrapRecords();
+  std::uint64_t generation_ = roomGeneration;
 };
 
 }  // namespace
@@ -124,13 +116,7 @@ std::vector<RoomTriggerInfo> LiveActiveRoomTriggerInfo() {
   std::vector<RoomTriggerInfo> result;
   result.reserve(records.size());
   for (std::size_t index = 0; index < records.size(); ++index) {
-    const auto& record = records[index];
-    result.push_back(
-        {.target = {static_cast<std::uint32_t>(index), roomGeneration},
-         .kind = record.kind,
-         .tile_x = record.tile_x,
-         .tile_z = record.tile_z,
-         .floor_layer = record.floor_layer});
+    result.push_back(TriggerInfo(records[index], index));
   }
   return result;
 }
@@ -141,12 +127,7 @@ std::optional<TrapTarget> FindLiveRoomTriggerAtTile(
   std::vector<RoomTriggerInfo> values;
   values.reserve(records.size());
   for (std::size_t index = 0; index < records.size(); ++index) {
-    const auto& record = records[index];
-    values.push_back({{static_cast<std::uint32_t>(index), roomGeneration},
-                      record.kind,
-                      record.tile_x,
-                      record.tile_z,
-                      record.floor_layer});
+    values.push_back(TriggerInfo(records[index], index));
   }
   return FindRoomTriggerAtTile(
       values, tile,
@@ -156,10 +137,6 @@ std::optional<TrapTarget> FindLiveRoomTriggerAtTile(
 
 bool SetLiveRoomTriggerEnabled(std::optional<TrapTarget> target,
                                std::int32_t activation) {
-  if (VS::Field::roomData.floor_triggers != nullptr && TrapRecords().empty() &&
-      VS::Field::roomData.header.floor_triggers_length != 0) {
-    return false;
-  }
   LiveRoomTriggerActivationHost host;
   return SetRoomTriggerEnabled(target, activation, host);
 }
@@ -169,21 +146,10 @@ bool DisableLiveTrapAtPosition(TrapWorldPosition position) {
   return DisableTrapAtPosition(position, host);
 }
 
-std::optional<TrapTarget> FindLiveTrapTarget(
-    const VS::Field::MpdFloorTrigger* record) {
+std::optional<TrapTarget> FindLiveTrapTarget(const FloorTrigger* record) {
   const auto index = RecordIndex(TrapRecords(), record);
   return index ? std::optional{TrapTarget{*index, roomGeneration}}
                : std::nullopt;
-}
-
-std::optional<TrapTarget> FindLiveTrapTargetAddress(const void* address) {
-  const auto records = TrapRecords();
-  for (std::size_t index = 0; index < records.size(); ++index) {
-    if (static_cast<const void*>(&records[index]) == address) {
-      return TrapTarget{static_cast<std::uint32_t>(index), roomGeneration};
-    }
-  }
-  return std::nullopt;
 }
 
 std::optional<ChestTarget> FindLiveChestTarget(
@@ -193,17 +159,7 @@ std::optional<ChestTarget> FindLiveChestTarget(
                : std::nullopt;
 }
 
-std::optional<ChestTarget> FindLiveChestTargetAddress(const void* address) {
-  const auto records = ChestRecords();
-  for (std::size_t index = 0; index < records.size(); ++index) {
-    if (static_cast<const void*>(&records[index]) == address) {
-      return ChestTarget{static_cast<std::uint32_t>(index), roomGeneration};
-    }
-  }
-  return std::nullopt;
-}
-
-VS::Field::MpdFloorTrigger* ResolveLiveTrapTarget(TrapTarget target) {
+FloorTrigger* ResolveLiveTrapTarget(TrapTarget target) {
   const auto records = TrapRecords();
   const auto index = ResolveTrapTarget(target, LiveInteractionTargetDomain());
   return index ? &records[*index] : nullptr;
@@ -231,13 +187,13 @@ void InvalidateLiveInteractionTargets() {
 
 }  // namespace VS::Field
 
-VS::Field::MpdFloorTrigger* VS::Field::RoomTriggerAtTileEntry(int x, int z,
-                                                              int layer) {
+VS::Field::FloorTrigger* VS::Field::RoomTriggerAtTileEntry(int x, int z,
+                                                           int layer) {
   const auto target = VS::Field::FindLiveRoomTriggerAtTile({x, z, layer});
   return target ? VS::Field::ResolveLiveTrapTarget(*target) : nullptr;
 }
 
-void VS::Field::SetRoomTriggerEnabledEntry(VS::Field::MpdFloorTrigger* selected,
+void VS::Field::SetRoomTriggerEnabledEntry(VS::Field::FloorTrigger* selected,
                                            int activation) {
   if (selected == nullptr) {
     static_cast<void>(

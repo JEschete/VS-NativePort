@@ -11,8 +11,11 @@
 #include <catch2/generators/catch_generators.hpp>
 
 #include "Content/ModuleData.hpp"
+#include "Content/RoomDefinition.hpp"
+#include "Content/RoomNavigation.hpp"
 #include "Field/CameraLiveState.hpp"
 #include "Field/Gimmicks.hpp"
+#include "Field/LoadedRoom.hpp"
 #include "Field/Mpd.hpp"
 #include "Field/RoomTriggerMarkers.hpp"
 #include "Field/RoomTriggerMarkersLive.hpp"
@@ -28,6 +31,7 @@
 #include "Render/RoomDrawLive.hpp"
 #include "State/StateFlags.hpp"
 #include "State/Timers.hpp"
+#include "TestSupport/RoomInstances.hpp"
 
 using VS::Core::Gte::SetGeomOffset;
 using VS::Core::Gte::SetGeomScreen;
@@ -61,6 +65,14 @@ void EditGroup(MarkerDefinition& definition, Edit edit) {
   definition.group_count = count;
 }
 
+// Two kind 3 traps on tile 0, 0.
+VS::Content::RoomDefinition MarkerRoom() {
+  VS::Content::RoomDefinition room;
+  room.navigation.floor_triggers.resize(2);
+  for (auto& trigger : room.navigation.floor_triggers) trigger.trap_kind = 3;
+  return room;
+}
+
 struct TriggerMarkerFixture {
   VS::Render::FrameScratch saved_frame = VS::Render::FrameScratchpad();
   VS::Field::RoomDataRecord saved_room = VS::Field::roomData;
@@ -78,8 +90,12 @@ struct TriggerMarkerFixture {
   std::vector<std::uint32_t> storage = std::vector<std::uint32_t>(
       0x20000 / sizeof(std::uint32_t) + 2, 0xDEADBEEF);
   std::array<std::uint32_t, 2048> ordering{};
-  std::array<VS::Field::MpdFloorTrigger, 2> triggers{};
+  VS::test_support::ScopedRoomInstance room{MarkerRoom()};
   MarkerDefinition definition;
+
+  [[nodiscard]] std::vector<VS::Field::FloorTrigger>& Triggers() const {
+    return room.FloorTriggers();
+  }
 
   TriggerMarkerFixture() {
     std::memcpy(saved_definition.data(), VS::Content::battleTriggerMarkerBytes,
@@ -106,9 +122,6 @@ struct TriggerMarkerFixture {
     definition.quad.texture_id = 0x15;
     StoreDefinition();
     VS::Field::roomData = {};
-    VS::Field::roomData.floor_triggers = triggers.data();
-    VS::Field::roomData.header.floor_triggers_length = sizeof triggers;
-    for (auto& trigger : triggers) trigger.kind = 3;
     VS::State::stateFlags = {};
     VS::State::tickSpeed = 1;
     VS::Field::roomGeometryDrawMode = 0;
@@ -324,41 +337,33 @@ TEST_CASE(
                                FadeCase{128, 0, false, false, false, 128},
                                FadeCase{0, -1, true, false, false, 0});
   TriggerMarkerFixture fixture;
-  auto& trigger = fixture.triggers[0];
-  trigger.kind = 16;
-  trigger.activation = static_cast<char>(sample.active);
-  trigger.marker_fade = static_cast<char>(sample.initial);
+  auto& trigger = fixture.Triggers()[0];
+  trigger.record.kind = VS::Content::RoomFloorTriggerKind::kSavePoint;
+  trigger.activation = static_cast<std::uint8_t>(sample.active);
+  trigger.marker_fade = static_cast<std::uint8_t>(sample.initial);
   VS::State::tickSpeed = sample.ticks;
   VS::State::stateFlags.floor_traps_disabled_20 =
       static_cast<char>(sample.gate20);
   VS::State::stateFlags.floor_traps_disabled_40 =
       static_cast<char>(sample.gate40);
   VS::Field::DrawLiveRoomTriggerMarkers();
-  CHECK(static_cast<unsigned char>(trigger.marker_fade) == sample.expected);
+  CHECK(trigger.marker_fade == sample.expected);
   CHECK(VS::Field::triggerMarkerFrameTicks == 0);
   fixture.CheckPackets(0);
 }
 
-TEST_CASE("Room trigger marker iteration ignores absent and partial records",
+TEST_CASE("Room trigger marker iteration skips an absent room",
           "[field][trigger-marker]") {
   TriggerMarkerFixture fixture;
-  for (auto& trigger : fixture.triggers) {
+  for (auto& trigger : fixture.Triggers()) {
     trigger.activation = 1;
-    trigger.kind = 16;
+    trigger.record.kind = VS::Content::RoomFloorTriggerKind::kSavePoint;
   }
-  VS::Field::roomData.floor_triggers = nullptr;
   VS::Field::DrawLiveRoomTriggerMarkers();
-  CHECK(fixture.triggers[0].marker_fade == 0);
-  VS::Field::roomData.floor_triggers = fixture.triggers.data();
-  VS::Field::roomData.header.floor_triggers_length =
-      sizeof(VS::Field::MpdFloorTrigger) - 1;
+  CHECK(fixture.Triggers()[0].marker_fade == 2);
+  CHECK(fixture.Triggers()[1].marker_fade == 2);
+  VS::Field::ClearCurrentRoom();
   VS::Field::DrawLiveRoomTriggerMarkers();
-  CHECK(fixture.triggers[0].marker_fade == 0);
-  VS::Field::roomData.header.floor_triggers_length =
-      sizeof fixture.triggers - 1;
-  VS::Field::DrawLiveRoomTriggerMarkers();
-  CHECK(fixture.triggers[0].marker_fade == 2);
-  CHECK(fixture.triggers[1].marker_fade == 0);
   fixture.CheckPackets(0);
 }
 
@@ -371,7 +376,7 @@ TEST_CASE("Visible room trigger markers share the original animation update",
   VS::Field::roomAnimationTicks = 24;
   VS::Field::triggerMarkerFrameTicks = 7;
   VS::State::tickSpeed = 3;
-  for (auto& trigger : fixture.triggers) trigger.activation = 1;
+  for (auto& trigger : fixture.Triggers()) trigger.activation = 1;
   VS::Field::DrawLiveRoomTriggerMarkers();
   fixture.CheckPackets(2);
   pixels.CheckAnimation(2, 3);
@@ -396,15 +401,13 @@ TEST_CASE("Room trigger marker entry uses fresh placement shade and view",
   CHECK(moved.corners[0].y == 56);
   TriggerMarkerFixture::CheckShade(moved, 7);
   fixture.ResetPackets();
-  VS::Field::roomData.floor_triggers = nullptr;
   VS::Field::DrawLiveRoomTriggerMarkers();
   fixture.CheckPackets(0);
-  VS::Field::roomData.floor_triggers = fixture.triggers.data();
   VS::Field::triggerMarkerFrameTicks = 0;
-  fixture.triggers[0].activation = 1;
+  fixture.Triggers()[0].activation = 1;
   VS::Field::DrawLiveRoomTriggerMarkers();
   fixture.CheckPackets(1);
-  CHECK(fixture.triggers[0].marker_fade == 2);
+  CHECK(fixture.Triggers()[0].marker_fade == 2);
   CHECK(VS::Field::triggerMarkerFrameTicks == 1);
   TriggerMarkerFixture::CheckShade(render_tests::ListedItemAt(0).polygon, 2);
 }
@@ -425,7 +428,7 @@ TEST_CASE("Room trigger marker animation retains wrap and single-step timing",
   AnimationPixels pixels;
   VS::Field::triggerMarkerTextureSource = {0, 10, 1, 1};
   VS::Field::triggerMarkerPaletteSource = {0, 20, 1, 1};
-  fixture.triggers[1].activation = 1;
+  fixture.Triggers()[1].activation = 1;
   VS::Field::roomAnimationTicks = 40;
   VS::State::tickSpeed = 17;
   VS::Field::DrawLiveRoomTriggerMarkers();

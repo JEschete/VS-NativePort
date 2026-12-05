@@ -12,6 +12,7 @@
 
 #include "Battle/Ai/RoomAiMap.hpp"
 #include "Battle/Ai/TileHeightSampling.hpp"
+#include "Content/RoomNavigation.hpp"
 #include "Core/Math/Distance.hpp"
 #include "Field/Gimmicks.hpp"
 #include "Field/Mpd.hpp"
@@ -21,6 +22,7 @@ namespace {
 using VS::Battle::Ai::BuildRoomAiMap;
 using VS::Battle::Ai::RoomAiGrid;
 using VS::Battle::Ai::RoomAiSource;
+using VS::Content::RoomTrapAiMark;
 using VS::Core::Math::TileCoordinate;
 
 constexpr int kFlatFloor = 128;
@@ -105,12 +107,10 @@ RoomAiGrid TriggeredRoom() {
     if (tile.x >= 2 || tile.z >= 3) return std::nullopt;
     return tile.x == 1 && tile.z == 2 ? (1u << 17) : 0u;
   };
-  source.floor_trigger = [](TileCoordinate tile)
-      -> std::optional<VS::Battle::Ai::RoomFloorTrigger> {
-    if (tile.x == 0 && tile.z == 1) return {{3, 1}};
-    if (tile.x == 1 && tile.z == 1) return {{16, 0}};
-    if (tile.x == 0 && tile.z == 2) return {{2, 2}};
-    return std::nullopt;
+  source.trap_ai_mark = [](TileCoordinate tile) {
+    if (tile.x == 1 && tile.z == 0) return RoomTrapAiMark::kFlag100;
+    if (tile.x == 0 && tile.z == 1) return RoomTrapAiMark::kFlag200;
+    return RoomTrapAiMark::kNone;
   };
   source.environment_parameter = 3;
   return Required(BuildRoomAiMap(source));
@@ -132,13 +132,18 @@ TEST_CASE("Room AI maps take tiles only from the source they are given",
   const RoomAiGrid grid = TriggeredRoom();
   CHECK(grid.flags[0][0] == 0);
   CHECK(grid.flags[2][1] == 0x20);
-  CHECK(grid.flags[1][0] == 0x200);
-  CHECK(grid.flags[1][1] == 0);
   CHECK(grid.flags[2][0] == 0);
   CHECK(grid.flags[0][2] == VS::Battle::Ai::kBlockedTileFlag);
   CHECK(grid.flags[31][31] == VS::Battle::Ai::kBlockedTileFlag);
   CHECK(grid.heights[0][0] == kFlatFloor >> 6);
   CHECK(grid.heights[0][2] == 0);
+}
+
+TEST_CASE("Room AI maps add each trap tile's AI mark", "[ai][room]") {
+  const RoomAiGrid grid = TriggeredRoom();
+  CHECK(grid.flags[0][1] == 0x100);
+  CHECK(grid.flags[1][0] == 0x200);
+  CHECK(grid.flags[1][1] == 0);
 }
 
 TEST_CASE("Room AI maps read settings from the auxiliary section",

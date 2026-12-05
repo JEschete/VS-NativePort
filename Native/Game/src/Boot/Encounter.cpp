@@ -63,6 +63,7 @@
 #include "Field/EncounterSpawnProfile.hpp"
 #include "Field/Gimmicks.hpp"
 #include "Field/Interactions.hpp"
+#include "Field/LoadedRoom.hpp"
 #include "Field/Mpd.hpp"
 #include "Field/RoomLoadingLiveState.hpp"
 #include "Field/RoomRenderingLive.hpp"
@@ -880,14 +881,12 @@ void InspectPendingLoot(EncounterState& state) {
 }
 
 void InspectFloorTriggers(EncounterState& state) {
-  if (VS::Field::roomData.floor_triggers == nullptr) return;
-  const auto count = VS::Field::roomData.header.floor_triggers_length /
-                     sizeof(*VS::Field::roomData.floor_triggers);
-  for (std::size_t i = 0; i < count; ++i) {
-    const auto& trigger = VS::Field::roomData.floor_triggers[i];
+  const VS::Field::RoomInstance* const room = VS::Field::CurrentRoomInstance();
+  if (room == nullptr) return;
+  for (const VS::Field::FloorTrigger& trigger : room->floor_triggers) {
     state.floor_triggers.push_back(
-        {trigger.kind, trigger.tile_x, trigger.tile_z, trigger.activation,
-         static_cast<unsigned char>(trigger.marker_fade)});
+        {VS::Field::TriggerKind(trigger.record), trigger.record.tile.x,
+         trigger.record.tile.z, trigger.activation, trigger.marker_fade});
   }
 }
 }  // namespace

@@ -10,6 +10,7 @@
 #include "Content/ConvertedRooms.hpp"
 #include "Content/RoomDefinition.hpp"
 #include "Content/RoomGameplay.hpp"
+#include "Content/RoomNavigation.hpp"
 #include "Core/Log.hpp"
 #include "Items/ChestLoot.hpp"
 #include "Items/ItemRecords.hpp"
@@ -68,17 +69,45 @@ std::vector<Items::TreasureChest> RoomChests(
   return chests;
 }
 
+// The room's floor triggers as the game starts them, each holding its
+// record's activation. A converted room's save point ids fit the byte, as its
+// room file encoding checks before the room loads.
+std::vector<FloorTrigger> RoomFloorTriggers(
+    const Content::RoomDefinition& room) {
+  std::vector<FloorTrigger> triggers;
+  triggers.reserve(room.navigation.floor_triggers.size());
+  for (const Content::RoomFloorTrigger& record :
+       room.navigation.floor_triggers) {
+    const bool save_point =
+        record.kind == Content::RoomFloorTriggerKind::kSavePoint;
+    const std::uint32_t activation =
+        save_point ? record.save_point_id : (record.disabled ? 1U : 0U);
+    triggers.push_back({.record = record,
+                        .activation = static_cast<std::uint8_t>(activation)});
+  }
+  return triggers;
+}
+
 RoomInstance& Install(Content::SharedRoom definition,
                       Content::RoomDefinition room) {
   std::unique_ptr<const Audio::SoundEffectBank> bank = RoomSoundBank(room);
   std::vector<Items::TreasureChest> chests = RoomChests(room);
-  return currentRoom.emplace(RoomInstance{.definition = std::move(definition),
-                                          .room = std::move(room),
-                                          .weather_area = std::nullopt,
-                                          .sound_bank = std::move(bank),
-                                          .chests = std::move(chests)});
+  std::vector<FloorTrigger> floor_triggers = RoomFloorTriggers(room);
+  return currentRoom.emplace(
+      RoomInstance{.definition = std::move(definition),
+                   .room = std::move(room),
+                   .weather_area = std::nullopt,
+                   .sound_bank = std::move(bank),
+                   .chests = std::move(chests),
+                   .floor_triggers = std::move(floor_triggers)});
 }
 }  // namespace
+
+std::int16_t TriggerKind(const Content::RoomFloorTrigger& trigger) noexcept {
+  return trigger.kind == Content::RoomFloorTriggerKind::kSavePoint
+             ? kSavePointTriggerKind
+             : static_cast<std::int16_t>(trigger.trap_kind);
+}
 
 const Content::ConvertedRoom* CurrentRoomDefinition() noexcept {
   return currentRoom ? currentRoom->definition.get() : nullptr;

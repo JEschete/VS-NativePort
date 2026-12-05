@@ -916,8 +916,6 @@ struct GameplayInspectionFixture {
   VS::Field::SphericalCamera saved_camera = VS::Field::sphericalCamera;
   decltype(VS::Battle::actionState) saved_action = VS::Battle::actionState;
   decltype(VS::Items::lootListHead) saved_loot = VS::Items::lootListHead;
-  decltype(VS::Field::roomData.floor_triggers) saved_triggers =
-      VS::Field::roomData.floor_triggers;
   decltype(VS::Field::roomData.doors) saved_doors = VS::Field::roomData.doors;
   decltype(VS::Field::roomData.header.doors_length) saved_door_length =
       VS::Field::roomData.header.doors_length;
@@ -946,7 +944,6 @@ struct GameplayInspectionFixture {
     VS::Field::controlMode = 1;
     VS::Battle::actionState = nullptr;
     VS::Items::lootListHead = nullptr;
-    VS::Field::roomData.floor_triggers = nullptr;
     VS::Field::roomData.doors = nullptr;
     VS::Field::roomData.header.doors_length = 0;
     VS::Field::roomData.collision_map = nullptr;
@@ -976,7 +973,6 @@ struct GameplayInspectionFixture {
     VS::Field::sphericalCamera = saved_camera;
     VS::Battle::actionState = saved_action;
     VS::Items::lootListHead = saved_loot;
-    VS::Field::roomData.floor_triggers = saved_triggers;
     VS::Field::roomData.doors = saved_doors;
     VS::Field::roomData.header.doors_length = saved_door_length;
     VS::Field::roomData = saved_room;

@@ -3276,19 +3276,11 @@ TEST_CASE("Interaction target domain refuses stale and out-of-range identities",
 
 TEST_CASE("Live interaction target indexes refuse room-generation replacement",
           "[interaction-target][field]") {
-  const auto saved = VS::Field::roomData;
-  struct RestoreRoom {
-    VS::Field::RoomDataRecord record;
-    ~RestoreRoom() {
-      VS::Field::roomData = record;
-      VS::Field::InvalidateLiveInteractionTargets();
-    }
-  } restore{saved};
-  std::array<VS::Field::MpdFloorTrigger, 2> traps{};
-  VS::test_support::ScopedRoomInstance room{VS::test_support::ContainerRoom(2)};
+  VS::Content::RoomDefinition definition = VS::test_support::ContainerRoom(2);
+  definition.navigation.floor_triggers.resize(2);
+  VS::test_support::ScopedRoomInstance room{std::move(definition)};
   auto& chests = room.Chests();
-  VS::Field::roomData.floor_triggers = traps.data();
-  VS::Field::roomData.header.floor_triggers_length = 24;
+  auto& traps = room.FloorTriggers();
   VS::Field::InvalidateLiveInteractionTargets();
   const auto trap = VS::Field::FindLiveTrapTarget(&traps[1]);
   const auto chest = VS::Field::FindLiveChestTarget(&chests[1]);
@@ -4089,45 +4081,60 @@ TEST_CASE("Unlock effect keeps its original module entry address",
 TEST_CASE("Active room trigger values preserve order and current identities",
           "[active-trigger-view][field]") {
   SigilDoorLiveFixture state;
-  std::array<VS::Field::MpdFloorTrigger, 2> triggers{};
-  triggers[0].kind = 128;
-  triggers[0].tile_x = -1;
-  triggers[0].tile_z = 31;
-  triggers[1].kind = -1;
-  triggers[1].tile_x = 15;
-  triggers[1].tile_z = 7;
-  VS::Field::roomData.floor_triggers = triggers.data();
-  VS::Field::roomData.header.floor_triggers_length = sizeof triggers;
+  VS::Content::RoomDefinition definition;
+  auto& records = definition.navigation.floor_triggers;
+  records.resize(2);
+  records[0].trap_kind = 15;
+  records[0].tile = {.x = -1, .z = 31};
+  records[1].kind = VS::Content::RoomFloorTriggerKind::kSavePoint;
+  records[1].tile = {.x = 15, .z = 7};
+  VS::test_support::ScopedRoomInstance room{std::move(definition)};
   const auto values = VS::Field::LiveActiveRoomTriggerInfo();
   REQUIRE(values.size() == 2);
-  CHECK(values[0].kind == 128);
+  CHECK(values[0].kind == 15);
   CHECK(values[0].tile_x == -1);
   CHECK(values[0].tile_z == 31);
-  CHECK(values[1].kind == -1);
+  CHECK(values[1].kind == VS::Field::kSavePointTriggerKind);
   CHECK(values[1].target.index == 1);
-  CHECK(VS::Field::ResolveLiveTrapTarget(values[1].target) == &triggers[1]);
+  CHECK(VS::Field::ResolveLiveTrapTarget(values[1].target) ==
+        &room.FloorTriggers()[1]);
   VS::Field::InvalidateLiveInteractionTargets();
   CHECK(VS::Field::ResolveLiveTrapTarget(values[1].target) == nullptr);
 }
 
 namespace {
+// A kind 15 trap and a save point on tile 0, 0, then a kind 0 trap on -1, 0.
+VS::Content::RoomDefinition TriggerRoom() {
+  VS::Content::RoomDefinition room;
+  auto& triggers = room.navigation.floor_triggers;
+  triggers.resize(3);
+  triggers[0].trap_kind = 15;
+  triggers[1].kind = VS::Content::RoomFloorTriggerKind::kSavePoint;
+  triggers[1].save_point_id = 7;
+  triggers[2].tile.x = -1;
+  return room;
+}
+
 struct RoomTriggerLiveFixture : SigilDoorLiveFixture {
   decltype(VS::Battle::Ai::tileFlagMap) saved_flags =
       VS::Battle::Ai::tileFlagMap;
   using FlagRow = std::uint16_t[32];
   std::array<FlagRow, 32> flags{};
-  std::array<VS::Field::MpdFloorTrigger, 3> triggers{};
+  VS::test_support::ScopedRoomInstance room{TriggerRoom()};
   RoomTriggerLiveFixture() {
-    VS::Field::roomData.floor_triggers = triggers.data();
-    VS::Field::roomData.header.floor_triggers_length = sizeof(triggers);
+    VS::Field::InvalidateLiveInteractionTargets();
     VS::Battle::Ai::tileFlagMap = flags.data();
-    triggers[0].kind = 15;
-    triggers[1].kind = 16;
-    triggers[2].tile_x = -1;
-    for (auto& trigger : triggers) trigger.activation = 7;
+    for (auto& trigger : Triggers()) trigger.activation = 7;
     flags[0][0] = 0x80;
   }
   ~RoomTriggerLiveFixture() { VS::Battle::Ai::tileFlagMap = saved_flags; }
+  RoomTriggerLiveFixture(const RoomTriggerLiveFixture&) = delete;
+  RoomTriggerLiveFixture& operator=(const RoomTriggerLiveFixture&) = delete;
+  RoomTriggerLiveFixture(RoomTriggerLiveFixture&&) = delete;
+  RoomTriggerLiveFixture& operator=(RoomTriggerLiveFixture&&) = delete;
+  [[nodiscard]] std::vector<VS::Field::FloorTrigger>& Triggers() const {
+    return room.FloorTriggers();
+  }
 };
 }  // namespace
 
@@ -4136,15 +4143,16 @@ TEST_CASE(
     "query",
     "[room-trigger-live][field]") {
   RoomTriggerLiveFixture fixture;
-  CHECK(VS::Field::RoomTriggerAtTileEntry(0, 0, 0) == &fixture.triggers[0]);
+  auto& triggers = fixture.Triggers();
+  CHECK(VS::Field::RoomTriggerAtTileEntry(0, 0, 0) == triggers.data());
   VS::State::stateFlags.floor_traps_disabled_20 =
       std::bit_cast<char>(std::uint8_t{128});
   CHECK(VS::Field::RoomTriggerAtTileEntry(0, 0, 0) == nullptr);
-  fixture.triggers[0].kind = 16;
-  CHECK(VS::Field::RoomTriggerAtTileEntry(0, 0, 0) == &fixture.triggers[0]);
+  triggers[0].record.kind = VS::Content::RoomFloorTriggerKind::kSavePoint;
+  CHECK(VS::Field::RoomTriggerAtTileEntry(0, 0, 0) == triggers.data());
   CHECK(VS::Field::RoomTriggerAtTileEntry(-1, 0, 0) == nullptr);
   VS::State::stateFlags.floor_traps_disabled_20 = 0;
-  CHECK(VS::Field::RoomTriggerAtTileEntry(-1, 0, 0) == &fixture.triggers[2]);
+  CHECK(VS::Field::RoomTriggerAtTileEntry(-1, 0, 0) == &triggers[2]);
   CHECK(VS::Field::RoomTriggerAtTileEntry(65535, 0, 0) == nullptr);
 }
 
@@ -4152,17 +4160,17 @@ TEST_CASE(
     "Native room trigger activation mutates only low-byte activation fields",
     "[room-trigger-live][field]") {
   RoomTriggerLiveFixture fixture;
-  const auto before = fixture.triggers;
-  VS::Field::SetRoomTriggerEnabledEntry(&fixture.triggers[1], -1);
-  CHECK(static_cast<std::uint8_t>(fixture.triggers[0].activation) == 7);
-  CHECK(static_cast<std::uint8_t>(fixture.triggers[1].activation) == 255);
+  auto& triggers = fixture.Triggers();
+  const std::vector<VS::Field::FloorTrigger> before = triggers;
+  VS::Field::SetRoomTriggerEnabledEntry(&triggers[1], -1);
+  CHECK(triggers[0].activation == 7);
+  CHECK(triggers[1].activation == 255);
   VS::Field::SetRoomTriggerEnabledEntry(nullptr, 257);
-  const auto prior = std::as_bytes(std::span(before));
-  const auto after = std::as_bytes(std::span(fixture.triggers));
-  for (std::size_t offset = 0; offset < after.size(); ++offset) {
-    const auto activation = offset % sizeof(VS::Field::MpdFloorTrigger) ==
-                            offsetof(VS::Field::MpdFloorTrigger, activation);
-    CHECK(after[offset] == (activation ? std::byte{1} : prior[offset]));
+  REQUIRE(triggers.size() == before.size());
+  for (std::size_t index = 0; index < triggers.size(); ++index) {
+    CHECK(triggers[index].activation == 1);
+    CHECK(triggers[index].record == before[index].record);
+    CHECK(triggers[index].marker_fade == before[index].marker_fade);
   }
 }
 
@@ -4170,19 +4178,18 @@ TEST_CASE(
     "Native room trigger activation refuses stale partial and foreign targets",
     "[room-trigger-live][field]") {
   RoomTriggerLiveFixture fixture;
-  const auto target = VS::Field::FindLiveTrapTarget(&fixture.triggers[0]);
+  auto& triggers = fixture.Triggers();
+  const auto target = VS::Field::FindLiveTrapTarget(triggers.data());
   REQUIRE(target);
   VS::Field::InvalidateLiveInteractionTargets();
   CHECK_FALSE(VS::Field::SetLiveRoomTriggerEnabled(target, 1));
-  VS::Field::MpdFloorTrigger foreign{};
-  foreign.activation = 9;
+  VS::Field::FloorTrigger foreign{.record = {}, .activation = 9};
   VS::Field::SetRoomTriggerEnabledEntry(&foreign, 1);
   CHECK(foreign.activation == 9);
-  VS::Field::roomData.header.floor_triggers_length =
-      sizeof(fixture.triggers) - 1;
-  CHECK(VS::Field::RoomTriggerAtTileEntry(0, 0, 0) == nullptr);
-  CHECK_FALSE(VS::Field::SetLiveRoomTriggerEnabled(std::nullopt, 1));
-  CHECK(fixture.triggers[0].activation == 7);
+  const VS::Field::TrapTarget past{
+      3, VS::Field::LiveInteractionTargetDomain().generation};
+  CHECK_FALSE(VS::Field::SetLiveRoomTriggerEnabled(past, 1));
+  CHECK(triggers[0].activation == 7);
 }
 
 TEST_CASE(
@@ -4193,8 +4200,8 @@ TEST_CASE(
   position.vx = -127;
   position.vz = -1;
   VS::Field::DisableTrapAtPositionEntry(&position);
-  CHECK(fixture.triggers[0].activation == 1);
-  CHECK(fixture.triggers[1].activation == 7);
+  CHECK(fixture.Triggers()[0].activation == 1);
+  CHECK(fixture.Triggers()[1].activation == 7);
   CHECK(fixture.flags[0][0] == 0x480);
   VS::Field::DisableTrapAtPositionEntry(nullptr);
 }
@@ -4218,9 +4225,9 @@ TEST_CASE(
 TEST_CASE("Active room triggers preserve both unsigned suppression flags",
           "[active-trigger-view][field]") {
   SigilDoorLiveFixture state;
-  std::array<VS::Field::MpdFloorTrigger, 1> triggers{};
-  VS::Field::roomData.floor_triggers = triggers.data();
-  VS::Field::roomData.header.floor_triggers_length = sizeof triggers;
+  VS::Content::RoomDefinition definition;
+  definition.navigation.floor_triggers.resize(1);
+  VS::test_support::ScopedRoomInstance room{std::move(definition)};
   VS::State::stateFlags.floor_traps_disabled_20 =
       std::bit_cast<char>(std::uint8_t{128});
   CHECK(VS::Field::LiveActiveRoomTriggerInfo().empty());
@@ -4232,21 +4239,42 @@ TEST_CASE("Active room triggers preserve both unsigned suppression flags",
   CHECK(VS::Field::LiveActiveRoomTriggerInfo().size() == 1);
 }
 
-TEST_CASE("Active trigger views and identities reject incomplete record tables",
+TEST_CASE("Active trigger views and identities are empty without a room",
           "[active-trigger-view][field]") {
   SigilDoorLiveFixture state;
-  std::array<VS::Field::MpdFloorTrigger, 1> triggers{};
-  VS::Field::roomData.floor_triggers = triggers.data();
-  VS::Field::roomData.header.floor_triggers_length = sizeof triggers - 1;
+  VS::Field::ClearCurrentRoom();
+  VS::Field::FloorTrigger trigger;
   CHECK(VS::Field::LiveActiveRoomTriggerInfo().empty());
-  CHECK_FALSE(VS::Field::FindLiveTrapTarget(&triggers[0]));
-  VS::Field::roomData.header.floor_triggers_length = sizeof triggers;
-  VS::Field::roomData.floor_triggers =
-      reinterpret_cast<VS::Field::MpdFloorTrigger*>(
-          reinterpret_cast<std::byte*>(triggers.data()) + 1);
-  CHECK(VS::Field::LiveActiveRoomTriggerInfo().empty());
-  VS::Field::roomData.floor_triggers = nullptr;
-  CHECK(VS::Field::LiveActiveRoomTriggerInfo().empty());
+  CHECK_FALSE(VS::Field::FindLiveTrapTarget(&trigger));
+  CHECK(VS::Field::RoomTriggerAtTileEntry(0, 0, 0) == nullptr);
+  CHECK(VS::Field::SetLiveRoomTriggerEnabled(std::nullopt, 1));
+}
+
+TEST_CASE("Room floor triggers start from their records' activation",
+          "[active-trigger-view][field]") {
+  VS::Content::RoomDefinition definition;
+  auto& records = definition.navigation.floor_triggers;
+  records.resize(3);
+  records[0].trap_kind = 4;
+  records[0].ai_mark = VS::Content::RoomTrapAiMark::kFlag200;
+  records[1].disabled = true;
+  records[1].tile = {.x = 2, .z = 3};
+  records[2].kind = VS::Content::RoomFloorTriggerKind::kSavePoint;
+  records[2].save_point_id = 12;
+  const VS::test_support::ScopedRoomInstance room{std::move(definition)};
+  const auto& triggers = room.FloorTriggers();
+  REQUIRE(triggers.size() == 3);
+  CHECK(triggers[0].activation == 0);
+  CHECK(VS::Field::TriggerKind(triggers[0].record) == 4);
+  CHECK(triggers[1].activation == 1);
+  CHECK(triggers[2].activation == 12);
+  CHECK(VS::Field::TriggerKind(triggers[2].record) ==
+        VS::Field::kSavePointTriggerKind);
+  for (std::size_t index = 0; index < triggers.size(); ++index) {
+    CHECK(triggers[index].record ==
+          room.Room().navigation.floor_triggers[index]);
+    CHECK(triggers[index].marker_fade == 0);
+  }
 }
 
 TEST_CASE("Typed switch start restores state on refused delayed admission",
@@ -7210,16 +7238,14 @@ TEST_CASE("Native save point query returns unsigned activation bytes",
   GimmickPointLiveFixture placement;
   VS::Actors::actorRecords[0] = &placement.actor;
   placement.cells[0].has_room_trigger = 1;
-  VS::Field::roomData.floor_triggers = room.triggers.data();
-  VS::Field::roomData.header.floor_triggers_length = sizeof(room.triggers);
-  room.triggers[0].kind = 16;
+  auto& trigger = room.Triggers()[0];
+  trigger.record.kind = VS::Content::RoomFloorTriggerKind::kSavePoint;
   VS::State::stateFlags.floor_traps_disabled_20 = 0;
   VS::State::stateFlags.floor_traps_disabled_40 = 0;
-  room.triggers[0].activation = 1;
+  trigger.activation = 1;
   REQUIRE(VS::Field::CurrentSavePointIdEntry() == 1);
   for (const auto value : {127, 128, 255}) {
-    room.triggers[0].activation =
-        std::bit_cast<char>(static_cast<std::uint8_t>(value));
+    trigger.activation = static_cast<std::uint8_t>(value);
     CHECK(VS::Field::CurrentSavePointIdEntry() == value);
   }
 }
@@ -7247,22 +7273,20 @@ TEST_CASE("Native save point query refuses missing and suppressed trigger data",
   GimmickPointLiveFixture placement;
   VS::Actors::actorRecords[0] = &placement.actor;
   placement.cells[0].has_room_trigger = 1;
-  VS::Field::roomData.floor_triggers = room.triggers.data();
-  VS::Field::roomData.header.floor_triggers_length = sizeof(room.triggers);
-  room.triggers[0].kind = 16;
-  room.triggers[0].activation = 7;
+  auto& trigger = room.Triggers()[0];
+  trigger.record.kind = VS::Content::RoomFloorTriggerKind::kSavePoint;
+  trigger.activation = 7;
   VS::State::stateFlags.floor_traps_disabled_20 = 0;
   VS::State::stateFlags.floor_traps_disabled_40 = 0;
   REQUIRE(VS::Field::CurrentSavePointIdEntry() == 7);
-  room.triggers[0].kind = 15;
+  trigger.record.kind = VS::Content::RoomFloorTriggerKind::kTrap;
   CHECK(VS::Field::CurrentSavePointIdEntry() == 0);
   VS::State::stateFlags.floor_traps_disabled_20 = 1;
   CHECK(VS::Field::CurrentSavePointIdEntry() == 0);
-  room.triggers[0].kind = 16;
+  trigger.record.kind = VS::Content::RoomFloorTriggerKind::kSavePoint;
   CHECK(VS::Field::CurrentSavePointIdEntry() == 7);
-  VS::Field::roomData.header.floor_triggers_length = sizeof(room.triggers) - 1;
-  CHECK(VS::Field::CurrentSavePointIdEntry() == 0);
-  VS::Field::roomData.header.floor_triggers_length = sizeof(room.triggers);
+  VS::Field::InvalidateLiveInteractionTargets();
+  CHECK(VS::Field::CurrentSavePointIdEntry() == 7);
   placement.cells[0].has_room_trigger = 0;
   CHECK(VS::Field::CurrentSavePointIdEntry() == 0);
   VS::Actors::actorRecords[0] = nullptr;

@@ -29,12 +29,14 @@
 #include "Battle/Ai/ReactionDelay.hpp"
 #include "Battle/Ai/RoomAiMap.hpp"
 #include "Battle/Damage.hpp"
+#include "Content/RoomNavigation.hpp"
 #include "Core/Diagnostics.hpp"
 #include "Core/Math/Distance.hpp"
 #include "Core/Memory/HeapLive.hpp"
 #include "Field/CollisionMapLive.hpp"
 #include "Field/Gimmicks.hpp"
 #include "Field/InteractionTargetLive.hpp"
+#include "Field/LoadedRoom.hpp"
 #include "Field/Mpd.hpp"
 #include "Field/Room.hpp"
 #include "Field/RoomLoadingLive.hpp"
@@ -82,15 +84,17 @@ std::optional<std::uint32_t> CollisionCell(TileCoordinate tile) {
   return bits;
 }
 
-std::optional<VS::Battle::Ai::RoomFloorTrigger> FloorTrigger(
-    TileCoordinate tile) {
+// The AI mark of the trap the first trigger on the tile places, while floor
+// traps are live.
+VS::Content::RoomTrapAiMark TrapAiMark(TileCoordinate tile) {
   const auto target = VS::Field::FindLiveRoomTriggerAtTile({tile.x, tile.z, 0});
-  const auto* trigger =
+  const VS::Field::FloorTrigger* trigger =
       target ? VS::Field::ResolveLiveTrapTarget(*target) : nullptr;
-  if (trigger == nullptr) return std::nullopt;
-  return VS::Battle::Ai::RoomFloorTrigger{
-      static_cast<std::uint16_t>(trigger->kind),
-      static_cast<std::uint16_t>(trigger->lock_state.switch_value)};
+  if (trigger == nullptr ||
+      trigger->record.kind != VS::Content::RoomFloorTriggerKind::kTrap) {
+    return VS::Content::RoomTrapAiMark::kNone;
+  }
+  return trigger->record.ai_mark;
 }
 
 // The battle runtime: VS::Field::roomData is the source and the AI frame
@@ -131,7 +135,7 @@ class BattleRuntime final : public VS::Battle::Ai::RoomAiRuntime {
     source.floor_height = [](int world_x, int world_z) {
       return static_cast<int>(VS::Field::LiveFloorHeightAt(world_x, world_z));
     };
-    source.floor_trigger = FloorTrigger;
+    source.trap_ai_mark = TrapAiMark;
     if (const std::optional<std::int16_t> ceiling =
             VS::Field::LiveRoomEnvironmentParameter()) {
       source.environment_parameter = *ceiling;

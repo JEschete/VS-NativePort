@@ -7,8 +7,7 @@
 #include "Items/ItemRecords.hpp"
 
 namespace VS::Field {
-struct MpdLockTrigger;
-struct MpdFloorTrigger;
+struct FloorTrigger;
 }  // namespace VS::Field
 namespace VS::Core::Gte {
 struct SVECTOR;
@@ -16,6 +15,8 @@ struct SVECTOR;
 
 namespace VS::Field {
 
+// The current room instance's floor triggers (RoomInstance::floor_triggers)
+// and chests, addressed by targets that a room change invalidates.
 std::vector<RoomTriggerInfo> LiveActiveRoomTriggerInfo();
 std::optional<TrapTarget> FindLiveRoomTriggerAtTile(
     const RoomTriggerTile& tile);
@@ -24,20 +25,18 @@ bool SetLiveRoomTriggerEnabled(std::optional<TrapTarget> target,
 bool DisableLiveTrapAtPosition(TrapWorldPosition position);
 
 std::optional<TrapTarget> FindLiveTrapTarget(
-    const VS::Field::MpdFloorTrigger* record);
-std::optional<TrapTarget> FindLiveTrapTargetAddress(const void* address);
+    const VS::Field::FloorTrigger* record);
 std::optional<ChestTarget> FindLiveChestTarget(
     const VS::Items::TreasureChest* record);
-std::optional<ChestTarget> FindLiveChestTargetAddress(const void* address);
-VS::Field::MpdFloorTrigger* ResolveLiveTrapTarget(TrapTarget target);
+VS::Field::FloorTrigger* ResolveLiveTrapTarget(TrapTarget target);
 VS::Items::TreasureChest* ResolveLiveChestTarget(ChestTarget target);
 InteractionTargetState& LiveInteractionTargetState();
 InteractionTargetDomain LiveInteractionTargetDomain();
 void InvalidateLiveInteractionTargets();
 
 // The original BATTLE.PRG entries over the typed queries above.
-VS::Field::MpdFloorTrigger* RoomTriggerAtTileEntry(int x, int z, int layer);
-void SetRoomTriggerEnabledEntry(VS::Field::MpdFloorTrigger* selected,
+VS::Field::FloorTrigger* RoomTriggerAtTileEntry(int x, int z, int layer);
+void SetRoomTriggerEnabledEntry(VS::Field::FloorTrigger* selected,
                                 int activation);
 void DisableTrapAtPositionEntry(VS::Core::Gte::SVECTOR* position);
 

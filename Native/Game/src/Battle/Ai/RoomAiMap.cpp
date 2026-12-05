@@ -9,6 +9,7 @@
 #include <span>
 
 #include "Battle/Ai/TileHeightSampling.hpp"
+#include "Content/RoomNavigation.hpp"
 #include "Core/Diagnostics.hpp"
 #include "Core/Math/Distance.hpp"
 
@@ -18,9 +19,8 @@ constexpr std::size_t kRoomSettingsOffset = 0x450;
 constexpr std::size_t kRoomBoundsOffset = 0x494;
 constexpr int kHeightFractionBits = 6;
 constexpr int kStoredHeightMask = 0x3FF;
-constexpr std::uint16_t kTriggerKindCount = 16;
-constexpr std::uint16_t kTriggerSwitchCount = 2;
-constexpr unsigned kTriggerFlag = 0x100;
+constexpr unsigned kTrapFlag100 = 0x100;
+constexpr unsigned kTrapFlag200 = 0x200;
 constexpr unsigned kActionDelayShift = 21;
 constexpr unsigned kNonSpellActionsShift = 20;
 constexpr unsigned kEngagementLimitShift = 29;
@@ -46,11 +46,13 @@ bool ExtentFits(const std::optional<RoomCollisionExtent>& extent) {
 std::uint16_t TileFlags(const RoomAiSource& source,
                         Core::Math::TileCoordinate tile, std::uint32_t cell) {
   unsigned flags = DecodeCollisionFlags(cell);
-  const std::optional<RoomFloorTrigger> trigger =
-      source.floor_trigger ? source.floor_trigger(tile) : std::nullopt;
-  if (trigger && trigger->kind < kTriggerKindCount &&
-      trigger->switch_value < kTriggerSwitchCount) {
-    flags |= kTriggerFlag << trigger->switch_value;
+  const Content::RoomTrapAiMark mark = source.trap_ai_mark
+                                           ? source.trap_ai_mark(tile)
+                                           : Content::RoomTrapAiMark::kNone;
+  if (mark == Content::RoomTrapAiMark::kFlag100) {
+    flags |= kTrapFlag100;
+  } else if (mark == Content::RoomTrapAiMark::kFlag200) {
+    flags |= kTrapFlag200;
   }
   return static_cast<std::uint16_t>(flags);
 }
