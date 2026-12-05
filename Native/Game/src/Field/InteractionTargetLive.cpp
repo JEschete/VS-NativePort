@@ -10,6 +10,7 @@
 #include "Battle/Ai/NavigationPrimitivesLive.hpp"
 #include "Field/Gimmicks.hpp"
 #include "Field/Interactions.hpp"
+#include "Field/LoadedRoom.hpp"
 #include "Field/Mpd.hpp"
 #include "Items/ItemRecords.hpp"
 #include "State/StateFlags.hpp"
@@ -22,7 +23,6 @@ namespace {
 InteractionTargetState targetState;
 std::uint64_t roomGeneration = 1;
 constexpr std::size_t kOriginalFloorRecordBytes = 12;
-constexpr std::size_t kOriginalChestRecordBytes = 0x234;
 
 std::span<VS::Field::MpdFloorTrigger> TrapRecords() {
   if (VS::Field::roomData.floor_triggers == nullptr ||
@@ -40,12 +40,11 @@ std::span<VS::Field::MpdFloorTrigger> TrapRecords() {
 }
 
 std::span<VS::Items::TreasureChest> ChestRecords() {
-  if (VS::Field::roomData.containers == nullptr) {
+  RoomInstance* const room = CurrentRoomInstance();
+  if (room == nullptr) {
     return {};
   }
-  return {
-      VS::Field::roomData.containers,
-      VS::Field::roomData.header.containers_length / kOriginalChestRecordBytes};
+  return room->chests;
 }
 
 template <class Record>

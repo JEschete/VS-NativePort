@@ -1,7 +1,8 @@
 // Hand-maintained (tools/port/owned.csv).
 // Live binding for the loot rules (Loot.hpp): the battle loot list
 // (VS::Items::lootListHead, nodes on the game heap), the battle flow around the
-// loot menu and the treasure chests of the loaded room (VS::Field::roomData).
+// loot menu and the treasure chests of the loaded room (its instance,
+// Field/LoadedRoom.hpp).
 #include "Items/LootLive.hpp"
 
 #include <array>
@@ -24,6 +25,7 @@
 #include "Field/GameModeLive.hpp"
 #include "Field/Gimmicks.hpp"
 #include "Field/Interactions.hpp"
+#include "Field/LoadedRoom.hpp"
 #include "Field/Mpd.hpp"
 #include "Field/Room.hpp"
 #include "Field/RoomEffectsLive.hpp"
@@ -41,7 +43,6 @@ VS::Items::LootListNode* VS::Items::lootListHead = nullptr;
 namespace VS::Items {
 namespace {
 using Live::WarnNullRecord;
-using Live::WarnRefusal;
 
 // The script flag holding the reward stage (LootFlowHost::RewardStage).
 constexpr std::int16_t kRewardStageFlag = 0xAB;
@@ -177,11 +178,11 @@ std::optional<EnemyDrops> ToEnemyDrops(const VS::Battle::Actor* enemy) {
   return drops;
 }
 
-// The room's chest records; none without a loot section.
+// The current room's chests; none without a room.
 std::span<TreasureChest> LiveRoomChestRecords() {
-  if (VS::Field::roomData.containers == nullptr) return {};
-  return {VS::Field::roomData.containers,
-          RoomTreasureChests(VS::Field::roomData.header.containers_length)};
+  VS::Field::RoomInstance* const room = VS::Field::CurrentRoomInstance();
+  if (room == nullptr) return {};
+  return room->chests;
 }
 }  // namespace
 
@@ -239,16 +240,8 @@ void RestoreLiveRoomChestStates() {
 }
 
 // decomp: BATTLE.PRG func_8008E370 (src/BATTLE/BATTLE.PRG/146C.c:17164)
-// A room with a chest section of less than one record keeps its (non-null)
-// records with a count of 0, as the original returned.
-TreasureChest* LiveRoomTreasureChests(int* chest_count_out) {
-  if (chest_count_out == nullptr) {
-    WarnNullRecord("RoomTreasureChests");
-    return nullptr;
-  }
-  const auto chests = LiveRoomChestRecords();
-  *chest_count_out = static_cast<int>(chests.size());
-  return chests.data();
+std::span<TreasureChest> LiveRoomTreasureChests() {
+  return LiveRoomChestRecords();
 }
 
 // decomp: BATTLE.PRG loadMpdLootSection (src/BATTLE/BATTLE.PRG/146C.c:17268;
@@ -260,13 +253,8 @@ void LoadLiveRoomChestLoot(const void* loot_section) {
   }
   BattleLoot section{};
   std::memcpy(&section, loot_section, sizeof section);
-  const auto status = LoadRoomChestLoot(LiveRoomChestRecords(), section);
-  if (status != ItemsStatus::kOk) {
-    // A room without a chest section ignores the loot, as the original did;
-    // one too short for a chest refuses it.
-    if (VS::Field::roomData.containers != nullptr) {
-      WarnRefusal("LoadRoomChestLoot", status);
-    }
-  }
+  // A room without chests ignores the loot, as the original ignored a room
+  // without a chest section.
+  static_cast<void>(LoadRoomChestLoot(LiveRoomChestRecords(), section));
 }
 }  // namespace VS::Items

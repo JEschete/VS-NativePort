@@ -33,6 +33,7 @@
 #include "Items/Recovery.hpp"
 #include "Legacy/Psx.hpp"
 #include "State/ScriptFlagsLive.hpp"
+#include "TestSupport/RoomInstances.hpp"
 
 using VS::Battle::ActionDefinition;
 
@@ -192,7 +193,7 @@ struct ItemsWarnings {
   ~ItemsWarnings() { VS::Core::SetLogObserver(std::move(saved)); }
 };
 
-// Ashley's inventory, its display order, her battle actor, the room's chests
+// Ashley's inventory, its display order, her battle actor, the room record
 // and the item id categories, cleared for one test and then restored.
 struct LiveItemsState {
   VS::Items::InventoryContents saved_inventory = VS::Items::inventory;
@@ -2783,76 +2784,92 @@ TEST_CASE("The live item recovery reads the action's hit stat factor",
 }
 
 namespace {
-struct LiveRoomChests {
-  std::array<VS::Items::TreasureChest, 3> legacy{};
-  items::BattleLoot loot{};
-  VS::Items::BattleLoot section{};
+// Two containers on tile 1, 2: a plain loot chest on layer 0 and a keyed one
+// on layer 1.
+VS::Content::RoomDefinition ChestRoom() {
+  VS::Content::RoomDefinition room = VS::test_support::ContainerRoom(2);
+  room.gameplay.containers[0] = {
+      .tile_x = 1, .tile_z = 2, .lid_rotation = 101, .opened_flag = 0x20};
+  room.gameplay.containers[1] = {.tile_x = 1,
+                                 .tile_z = 2,
+                                 .layer = 1,
+                                 .lid_rotation = 102,
+                                 .lock = VS::Content::RoomContainerLock::kKey,
+                                 .required_item = 0x1A3,
+                                 .opened_flag = 0x21,
+                                 .facing = 3};
+  return room;
+}
 
-  LiveRoomChests() {
-    const std::array<items::TreasureChest, 3> typed{
-        Chest({1, 2, 0, 0}), Chest({1, 2, 1, 0}), Chest({5, 6, 1, 0})};
-    for (std::size_t i = 0; i < legacy.size(); ++i) {
-      legacy[i] = typed[i];
-    }
-    VS::Field::roomData.containers = legacy.data();
-    VS::Field::roomData.header.containers_length =
-        static_cast<std::uint32_t>(sizeof(VS::Items::TreasureChest) * 2 + 5);
-    loot.misc[0] = {0x150, items::kLootDropped, 2};
-    section = loot;
-  }
-};
+items::BattleLoot RoomLoot() {
+  items::BattleLoot loot{};
+  loot.misc[0] = {0x150, items::kLootDropped, 2};
+  return loot;
+}
+
+// ChestRoom's second container as the instance builds it: closed.
+void CheckKeyedChest(const VS::Items::TreasureChest& keyed) {
+  CHECK(keyed.layer == 1);
+  CHECK(keyed.lid_rotation_id == 102);
+  CHECK(keyed.lock_level == 1);
+  CHECK(keyed.required_item == 0x1A3);
+  CHECK(keyed.opened_flag == 0x21);
+  CHECK(keyed.facing == 3);
+  CHECK(keyed.is_open == 0);
+}
 }  // namespace
 
-TEST_CASE("The live room chests are the room's whole chest records",
+TEST_CASE("The live room chests are the room instance's container records",
           "[items-slice][items]") {
   LiveItemsState state;
-  LiveRoomChests room;
+  const VS::test_support::ScopedRoomInstance room{ChestRoom()};
   ItemsWarnings warnings;
 
-  int count = -1;
-  CHECK(items::LiveRoomTreasureChests(&count) == room.legacy.data());
-  CHECK(count == 2);
-  CHECK(items::FindLiveTreasureChestAtTile(1, 2, 1) == &room.legacy[1]);
-  // The third record lies past the room's chest section.
+  const std::span<VS::Items::TreasureChest> chests =
+      items::LiveRoomTreasureChests();
+  REQUIRE(chests.size() == 2);
+  CHECK(chests.data() == room.Chests().data());
+  CheckKeyedChest(chests[1]);
+  CHECK(items::FindLiveTreasureChestAtTile(1, 2, 1) == &chests[1]);
   CHECK(items::FindLiveTreasureChestAtTile(5, 6, 1) == nullptr);
-
-  items::LoadLiveRoomChestLoot(&room.section);
-  CHECK(room.legacy[0].loot == room.loot);
-  CHECK(room.legacy[1].loot == items::BattleLoot{});
   CHECK(warnings.messages.empty());
 }
 
-TEST_CASE("A live room without a whole chest record refuses chest loot",
+TEST_CASE("The live room's first chest takes the room's loot",
           "[items-slice][items]") {
   LiveItemsState state;
-  LiveRoomChests room;
-  auto& section = room.section;
+  const VS::test_support::ScopedRoomInstance room{ChestRoom()};
   ItemsWarnings warnings;
-  int count = -1;
 
-  // A section shorter than one chest refuses the loot.
-  VS::Field::roomData.header.containers_length =
-      static_cast<std::uint32_t>(sizeof(VS::Items::TreasureChest) - 1);
-  CHECK(items::LiveRoomTreasureChests(&count) == room.legacy.data());
-  CHECK(count == 0);
-  items::LoadLiveRoomChestLoot(&section);
-  // A room without a chest section ignores it.
-  VS::Field::roomData.containers = nullptr;
-  CHECK(items::LiveRoomTreasureChests(&count) == nullptr);
-  CHECK(count == 0);
+  const items::BattleLoot loot = RoomLoot();
+  items::LoadLiveRoomChestLoot(&loot);
+  CHECK(room.Chests()[0].loot == loot);
+  CHECK(room.Chests()[1].loot == items::BattleLoot{});
+  CHECK(warnings.messages.empty());
+}
+
+TEST_CASE("A live room without chests ignores chest loot",
+          "[items-slice][items]") {
+  LiveItemsState state;
+  ItemsWarnings warnings;
+  const items::BattleLoot loot = RoomLoot();
+  {
+    // Original rooms such as MAP416 carry loot but no container.
+    const VS::test_support::ScopedRoomInstance room;
+    CHECK(items::LiveRoomTreasureChests().empty());
+    items::LoadLiveRoomChestLoot(&loot);
+  }
+  // No room is current.
+  CHECK(items::LiveRoomTreasureChests().empty());
   CHECK(items::FindLiveTreasureChestAtTile(1, 2, 0) == nullptr);
-  items::LoadLiveRoomChestLoot(&section);
+  items::LoadLiveRoomChestLoot(&loot);
 
-  CHECK(items::LiveRoomTreasureChests(nullptr) == nullptr);
   items::LoadLiveRoomChestLoot(nullptr);
   items::QueueLiveEnemyLoot(nullptr);
-  CHECK(warnings.messages ==
-        std::vector<std::string>{
-            Refused("LoadRoomChestLoot", "room has no treasure chest"),
-            "RoomTreasureChests refused: null record",
-            "LoadRoomChestLoot refused: null record",
-            "QueueEnemyLoot refused: null record",
-        });
+  CHECK(warnings.messages == std::vector<std::string>{
+                                 "LoadRoomChestLoot refused: null record",
+                                 "QueueEnemyLoot refused: null record",
+                             });
 }
 
 TEST_CASE("Items native bindings retire the module entries they replace",

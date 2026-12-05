@@ -639,21 +639,11 @@ class LiveActionTargetingHost final : public battle::ActionTargetingHost {
     return CollectPlatformPoints();
   }
   [[nodiscard]] std::vector<battle::TargetChest> RoomChests() const override {
-    int count = 0;
-    const VS::Items::TreasureChest* chests =
-        VS::Items::LiveRoomTreasureChests(&count);
-    if (count <= 0) {
-      return {};
-    }
-    if (chests == nullptr) {
-      VS::Core::LogError("battle.targeting", "{} room chests without a table",
-                         count);
-      return {};
-    }
+    const std::span<const VS::Items::TreasureChest> chests =
+        VS::Items::LiveRoomTreasureChests();
     std::vector<battle::TargetChest> result;
-    result.reserve(static_cast<std::size_t>(count));
-    for (const VS::Items::TreasureChest& chest :
-         std::span(chests, static_cast<std::size_t>(count))) {
+    result.reserve(chests.size());
+    for (const VS::Items::TreasureChest& chest : chests) {
       result.push_back({.tile_x = chest.tile_x,
                         .tile_z = chest.tile_z,
                         .opened_flag = chest.opened_flag,

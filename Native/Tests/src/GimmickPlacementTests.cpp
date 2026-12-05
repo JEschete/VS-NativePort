@@ -1283,7 +1283,8 @@ struct UnlockEffectLiveFixture {
       VS::Core::randomShuffleIndex;
   VS::Battle::Actor character{};
   VS::Battle::ActorStats stats{};
-  std::array<VS::Items::TreasureChest, 1> chests{};
+  VS::test_support::ScopedRoomInstance chest_room{
+      VS::test_support::ContainerRoom(1)};
   std::remove_pointer_t<decltype(VS::Battle::floatingLabels)> labels{};
 
   UnlockEffectLiveFixture() {
@@ -1293,11 +1294,9 @@ struct UnlockEffectLiveFixture {
     stats.risk = std::numeric_limits<decltype(stats.risk)>::max();
     VS::Battle::floatingLabels = &labels;
     VS::Battle::floatingLabelCount = 0;
-    VS::Field::roomData.containers = chests.data();
-    VS::Field::roomData.header.containers_length = sizeof chests;
     std::memset(&VS::State::stateFlags, 0, sizeof(VS::State::stateFlags));
     room.locks[0].trigger.lock_state.lock.state = 2;
-    chests[0].lock_level = 3;
+    Chest().lock_level = 3;
   }
   ~UnlockEffectLiveFixture() {
     VS::Battle::characterState = saved_character;
@@ -1307,6 +1306,13 @@ struct UnlockEffectLiveFixture {
     VS::Core::BiosRand() = saved_rand;
     std::ranges::copy(saved_shuffle, std::begin(VS::Core::randomShuffleTable));
     VS::Core::randomShuffleIndex = saved_index;
+  }
+  UnlockEffectLiveFixture(const UnlockEffectLiveFixture&) = delete;
+  UnlockEffectLiveFixture& operator=(const UnlockEffectLiveFixture&) = delete;
+  UnlockEffectLiveFixture(UnlockEffectLiveFixture&&) = delete;
+  UnlockEffectLiveFixture& operator=(UnlockEffectLiveFixture&&) = delete;
+  [[nodiscard]] VS::Items::TreasureChest& Chest() const {
+    return chest_room.Chests().front();
   }
 };
 
@@ -1724,16 +1730,15 @@ struct ChestTargetFixture {
   VS::Actors::ActorLocationQuery actor_query =
       VS::Field::interactionFocus.actor_query;
   AnimationQueueFixture queue;
-  std::array<VS::Items::TreasureChest, 1> chests{};
+  VS::test_support::ScopedRoomInstance chest_room{
+      VS::test_support::ContainerRoom(1)};
 
   ChestTargetFixture() {
-    VS::Field::roomData.containers = chests.data();
-    VS::Field::roomData.header.containers_length = 0x234;
     VS::Field::InvalidateLiveInteractionTargets();
-    chests[0].tile_x = -1;
-    chests[0].tile_z = -1;
-    chests[0].layer = -1;
-    chests[0].lid_rotation_id = -1;
+    Chest().tile_x = -1;
+    Chest().tile_z = -1;
+    Chest().layer = -1;
+    Chest().lid_rotation_id = -1;
   }
   ~ChestTargetFixture() {
     VS::Field::roomData = saved;
@@ -1741,6 +1746,13 @@ struct ChestTargetFixture {
     VS::Field::controlMode = control_mode;
     VS::Battle::actionFlowMode = action_flow;
     VS::Field::interactionFocus.actor_query = actor_query;
+  }
+  ChestTargetFixture(const ChestTargetFixture&) = delete;
+  ChestTargetFixture& operator=(const ChestTargetFixture&) = delete;
+  ChestTargetFixture(ChestTargetFixture&&) = delete;
+  ChestTargetFixture& operator=(ChestTargetFixture&&) = delete;
+  [[nodiscard]] VS::Items::TreasureChest& Chest() const {
+    return chest_room.Chests().front();
   }
 };
 
@@ -3273,11 +3285,11 @@ TEST_CASE("Live interaction target indexes refuse room-generation replacement",
     }
   } restore{saved};
   std::array<VS::Field::MpdFloorTrigger, 2> traps{};
-  std::array<VS::Items::TreasureChest, 2> chests{};
+  VS::test_support::ScopedRoomInstance room{VS::test_support::ContainerRoom(2)};
+  auto& chests = room.Chests();
   VS::Field::roomData.floor_triggers = traps.data();
   VS::Field::roomData.header.floor_triggers_length = 24;
-  VS::Field::roomData.containers = chests.data();
-  VS::Field::roomData.header.containers_length = 0x468;
+  VS::Field::InvalidateLiveInteractionTargets();
   const auto trap = VS::Field::FindLiveTrapTarget(&traps[1]);
   const auto chest = VS::Field::FindLiveChestTarget(&chests[1]);
   REQUIRE(trap);
@@ -3294,38 +3306,38 @@ TEST_CASE("Live interaction target indexes refuse room-generation replacement",
 TEST_CASE("Typed chest animation never stores a lock-record alias",
           "[interaction-target][field]") {
   ChestTargetFixture fixture;
-  const auto target = VS::Field::FindLiveChestTarget(&fixture.chests[0]);
+  const auto target = VS::Field::FindLiveChestTarget(&fixture.Chest());
   REQUIRE(target);
   REQUIRE(VS::Field::BeginLiveChestSwitch(*target));
   CHECK(VS::Field::pendingGimmickAnimationCount == 1);
   CHECK(VS::Field::gimmickAnimationQueue[0].job_kind == 2);
   CHECK(VS::Field::gimmickAnimationQueue[0].trigger == nullptr);
-  CHECK(static_cast<std::uint16_t>(fixture.chests[0].toggle_state) == 0x0114);
-  fixture.chests[0].toggle_state = 0x0101;
+  CHECK(static_cast<std::uint16_t>(fixture.Chest().toggle_state) == 0x0114);
+  fixture.Chest().toggle_state = 0x0101;
   VS::Field::UpdateGimmickAnimationQueueEntry();
-  CHECK(fixture.chests[0].is_open == 1);
-  CHECK(fixture.chests[0].toggle_state == 0);
+  CHECK(fixture.Chest().is_open == 1);
+  CHECK(fixture.Chest().toggle_state == 0);
   CHECK(VS::Field::pendingGimmickAnimationCount == 0);
 }
 
 TEST_CASE("Typed chest animation refuses a stale room-generation target",
           "[interaction-target][field]") {
   ChestTargetFixture fixture;
-  const auto target = VS::Field::FindLiveChestTarget(&fixture.chests[0]);
+  const auto target = VS::Field::FindLiveChestTarget(&fixture.Chest());
   REQUIRE(target);
   REQUIRE(VS::Field::BeginLiveChestSwitch(*target));
   VS::Field::InvalidateLiveInteractionTargets();
-  const auto before = fixture.chests[0].toggle_state;
+  const auto before = fixture.Chest().toggle_state;
   VS::Field::UpdateGimmickAnimationQueueEntry();
   CHECK(VS::Field::pendingGimmickAnimationCount == 0);
-  CHECK(fixture.chests[0].toggle_state == before);
+  CHECK(fixture.Chest().toggle_state == before);
   CHECK_FALSE(VS::Field::BeginLiveChestSwitch(*target));
 }
 
 TEST_CASE("Native chest focus selects typed record and refuses stale dispatch",
           "[interaction-target][field]") {
   ChestTargetFixture fixture;
-  const auto target = VS::Field::FindLiveChestTarget(&fixture.chests[0]);
+  const auto target = VS::Field::FindLiveChestTarget(&fixture.Chest());
   REQUIRE(target);
   CHECK(VS::Field::BeginLiveChestInteraction(*target, 0));
   const auto* selected = VS::Field::LiveInteractionTargetState().Chest(
@@ -4003,11 +4015,11 @@ TEST_CASE("Native unlock effect clears eligible doors and both chest tags",
   CHECK(std::bit_cast<std::array<std::byte, sizeof(point)>>(point) == original);
   point.pad = 0x20;
   VS::Field::ApplyUnlockEffectToRoomObjectEntry(&point);
-  CHECK(fixture.chests[0].lock_level == 0);
-  fixture.chests[0].lock_level = 2;
+  CHECK(fixture.Chest().lock_level == 0);
+  fixture.Chest().lock_level = 2;
   point.pad = 0x100;
   VS::Field::ApplyUnlockEffectToRoomObjectEntry(&point);
-  CHECK(fixture.chests[0].lock_level == 0);
+  CHECK(fixture.Chest().lock_level == 0);
 }
 
 TEST_CASE("Native unlock effect invalid indices label without reading a record",
@@ -4022,7 +4034,7 @@ TEST_CASE("Native unlock effect invalid indices label without reading a record",
   point.pad = 0x2F;
   VS::Field::ApplyUnlockEffectToRoomObjectEntry(&point);
   CHECK(VS::Battle::floatingLabelCount == 2);
-  CHECK(fixture.chests[0].lock_level == 3);
+  CHECK(fixture.Chest().lock_level == 3);
   CHECK(VS::Core::randomShuffleIndex == saved_risk);
 }
 
@@ -4036,18 +4048,18 @@ TEST_CASE("Native unlock effect unknown and null targets remain no ops",
   CHECK(VS::Battle::floatingLabelCount == 0);
   CHECK(VS::Core::randomShuffleIndex == saved_risk);
   CHECK(fixture.room.locks[0].trigger.lock_state.lock.state == 2);
-  CHECK(fixture.chests[0].lock_level == 3);
+  CHECK(fixture.Chest().lock_level == 3);
 }
 
 TEST_CASE("Native opened chest unlock effect skips risk and preserves its lock",
           "[unlock-effect-live][field]") {
   UnlockEffectLiveFixture fixture;
-  fixture.chests[0].opened_flag = 1;
+  fixture.Chest().opened_flag = 1;
   VS::State::SetLiveScriptFlag(0x3C1, 1);
   const auto saved_risk = VS::Core::randomShuffleIndex;
   SVECTOR point{.vx = 1, .vy = -2, .vz = 3, .pad = 0x20};
   VS::Field::ApplyUnlockEffectToRoomObjectEntry(&point);
-  CHECK(fixture.chests[0].lock_level == 3);
+  CHECK(fixture.Chest().lock_level == 3);
   CHECK(VS::Battle::floatingLabelCount == 1);
   CHECK(VS::Core::randomShuffleIndex == saved_risk);
 }

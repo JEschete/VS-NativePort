@@ -496,23 +496,17 @@ void InspectRoomDoors(PlayerObservationState& state) {
   }
 }
 
-// Mirrors VS::Items::RoomTreasureChests (func_8008E370) and the opened-flag
-// test in Field_FindFacingUnlootedChest (func_80074950): openedFlag + 0x3C0.
+// Reads the room's chests (VS::Items::LiveRoomTreasureChests) and the
+// opened-flag test in Field_FindFacingUnlootedChest (func_80074950):
+// openedFlag + 0x3C0.
 void InspectRoomChests(PlayerObservationState& state) {
-  int count = 0;
-  const auto* chests = VS::Items::LiveRoomTreasureChests(&count);
-  if (chests == nullptr) return;
-  if (VS::Field::roomData.header.containers_length %
-          sizeof(VS::Items::TreasureChest) !=
-      0) {
-    throw std::runtime_error(
-        "observed room container storage has an incomplete record");
-  }
+  const std::span<const VS::Items::TreasureChest> chests =
+      VS::Items::LiveRoomTreasureChests();
   constexpr int kChestOpenedFlagBase = 0x3C0;
-  for (int index = 0; index < count; ++index) {
+  for (std::size_t index = 0; index < chests.size(); ++index) {
     const auto& chest = chests[index];
     EncounterChestState snapshot;
-    snapshot.index = index;
+    snapshot.index = static_cast<int>(index);
     snapshot.tile_x = chest.tile_x;
     snapshot.tile_z = chest.tile_z;
     snapshot.layer = chest.layer;

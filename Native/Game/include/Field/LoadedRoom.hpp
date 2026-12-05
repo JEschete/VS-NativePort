@@ -2,11 +2,13 @@
 
 #include <memory>
 #include <optional>
+#include <vector>
 
 #include "Audio/SoundEffectBank.hpp"
 #include "Content/ConvertedRooms.hpp"
 #include "Content/RoomDefinition.hpp"
 #include "Field/WeatherArea.hpp"
+#include "Items/ItemRecords.hpp"
 
 // The loaded room (#198, ASSET_PIPELINE.md §6.3). Each load builds the game's
 // own instance of the room from its converted records: a copy the room's
@@ -31,6 +33,10 @@ struct RoomInstance {
   // effect scripts play in place of the room file's sound section; null when
   // the room has none.
   std::unique_ptr<const Audio::SoundEffectBank> sound_bank;
+  // The chests the records' containers place, one per container in order,
+  // with the state the game keeps on them (open, the lid toggle, the first
+  // chest's loot), which the original wrote over the room file's records.
+  std::vector<Items::TreasureChest> chests;
 };
 
 // The current room's converted records; null when no room is loaded or its

@@ -10,6 +10,7 @@
 #include <string>
 #include <string_view>
 #include <type_traits>
+#include <utility>
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
@@ -57,6 +58,7 @@
 #include "State/StateFlags.hpp"
 #include "State/Timers.hpp"
 #include "TestSupport/BattleCatalogRoot.hpp"
+#include "TestSupport/RoomInstances.hpp"
 #include "TestSupport/ScriptSources.hpp"
 
 using VS::Battle::ActionState;
@@ -1422,26 +1424,22 @@ void CheckFirstEncodedChest(const nlohmann::json& chest) {
 TEST_CASE("Player observations expose original room chests and opened flags",
           "[player][diagnostics][inspection]") {
   ReactionInspectionFixture fixture;
-  struct RoomGuard {
-    decltype(VS::Field::roomData) room = VS::Field::roomData;
+  struct FlagGuard {
     int flag = VS::State::LiveScriptFlag(0x3C6);
-    ~RoomGuard() {
-      VS::Field::roomData = room;
+    ~FlagGuard() {
       VS::State::SetLiveScriptFlag(0x3C6, static_cast<char>(flag));
     }
   } guard;
-  std::array<VS::Items::TreasureChest, 2> chests{};
-  chests[0].tile_x = 4;
-  chests[0].tile_z = 7;
-  chests[0].facing = 2;
-  chests[0].opened_flag = 5;
-  chests[0].loot.misc[2].item_id = 472;
-  chests[0].loot.misc[2].count = 1;
-  chests[1].tile_x = 9;
-  chests[1].lock_level = 3;
-  chests[1].opened_flag = 6;
-  VS::Field::roomData.containers = chests.data();
-  VS::Field::roomData.header.containers_length = sizeof(chests);
+  VS::Content::RoomDefinition definition = VS::test_support::ContainerRoom(2);
+  definition.gameplay.containers[0] = {
+      .tile_x = 4, .tile_z = 7, .opened_flag = 5, .facing = 2};
+  definition.gameplay.containers[1] = {
+      .tile_x = 9,
+      .lock = VS::Content::RoomContainerLock::kSigil,
+      .opened_flag = 6};
+  const VS::test_support::ScopedRoomInstance room{std::move(definition)};
+  room.Chests()[0].loot.misc[2].item_id = 472;
+  room.Chests()[0].loot.misc[2].count = 1;
   VS::State::SetLiveScriptFlag(0x3C6, 1);
   const auto state =
       VS::Game::InspectPlayerObservation(VS::Game::InspectGameplay());

@@ -1,4 +1,6 @@
 #pragma once
+#include <span>
+
 #include "Items/ItemRecords.hpp"
 // Hand-maintained (tools/port/owned.csv).
 
@@ -8,8 +10,8 @@ struct Actor;
 
 // Binds the loot rules (Loot.hpp) to the battle loot list
 // (VS::Items::lootListHead, whose nodes live on the game heap), the battle flow
-// around the loot menu and the treasure chests of the loaded room
-// (VS::Field::roomData), in the shapes the copied callers use.
+// around the loot menu and the treasure chests of the loaded room (its
+// instance, Field/LoadedRoom.hpp), in the shapes the copied callers use.
 namespace VS::Items {
 // Rolls the drops of a defeated enemy (its battle actor statistics) into a
 // new loot list entry.
@@ -23,9 +25,9 @@ void ClearLiveRoomLootList();
 VS::Items::TreasureChest* FindLiveTreasureChestAtTile(int tile_x, int tile_z,
                                                       int tile_layer);
 void RestoreLiveRoomChestStates();
-// The room's chests and their count; null and 0 without a loot section.
-VS::Items::TreasureChest* LiveRoomTreasureChests(int* chest_count_out);
+// The room's chests; none without a room.
+std::span<VS::Items::TreasureChest> LiveRoomTreasureChests();
 // Copies a room's MPD loot section (one VS::Items::BattleLoot) into its first
-// chest.
+// chest; a room without chests ignores it.
 void LoadLiveRoomChestLoot(const void* loot_section);
 }  // namespace VS::Items

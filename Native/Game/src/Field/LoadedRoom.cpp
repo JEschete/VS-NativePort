@@ -1,5 +1,6 @@
 #include "Field/LoadedRoom.hpp"
 
+#include <cstdint>
 #include <memory>
 #include <optional>
 #include <utility>
@@ -10,6 +11,7 @@
 #include "Content/RoomDefinition.hpp"
 #include "Content/RoomGameplay.hpp"
 #include "Core/Log.hpp"
+#include "Items/ItemRecords.hpp"
 
 namespace VS::Field {
 namespace {
@@ -37,13 +39,37 @@ std::unique_ptr<const Audio::SoundEffectBank> RoomSoundBank(
   return built;
 }
 
+// The chests the room's containers place, closed and empty: the room load then
+// opens those whose flags are set and gives the first its loot. A converted
+// room's fields fit the chest's 16-bit fields, as its room file encoding
+// (Content::RoomFileBytes) checks before the room loads.
+std::vector<Items::TreasureChest> RoomChests(
+    const Content::RoomDefinition& room) {
+  const auto half = [](auto value) { return static_cast<std::int16_t>(value); };
+  std::vector<Items::TreasureChest> chests;
+  chests.reserve(room.gameplay.containers.size());
+  for (const Content::RoomContainer& container : room.gameplay.containers) {
+    chests.push_back({.tile_x = half(container.tile_x),
+                      .tile_z = half(container.tile_z),
+                      .layer = half(container.layer),
+                      .lid_rotation_id = half(container.lid_rotation),
+                      .lock_level = half(container.lock),
+                      .required_item = half(container.required_item),
+                      .opened_flag = half(container.opened_flag),
+                      .facing = half(container.facing)});
+  }
+  return chests;
+}
+
 RoomInstance& Install(Content::SharedRoom definition,
                       Content::RoomDefinition room) {
   std::unique_ptr<const Audio::SoundEffectBank> bank = RoomSoundBank(room);
+  std::vector<Items::TreasureChest> chests = RoomChests(room);
   return currentRoom.emplace(RoomInstance{.definition = std::move(definition),
                                           .room = std::move(room),
                                           .weather_area = std::nullopt,
-                                          .sound_bank = std::move(bank)});
+                                          .sound_bank = std::move(bank),
+                                          .chests = std::move(chests)});
 }
 }  // namespace
 
