@@ -1159,16 +1159,7 @@ int VS::Boot::EncounterUsesRoomEvents() {
 }
 
 VS::Event::RoomEventLoad VS::Game::LoadEncounterRoomEvents() {
-  // _mpdClearedSection is a terminated offset table, not a nullable list.
-  // Provenance: BATTLE/4A0A8.c:4302, func_800BEC58.
-  constexpr std::size_t kTriggerSlots = 16;
-  constexpr std::uint16_t kEndOfTriggers = 0xFFFF;
-  std::array<std::uint16_t, kTriggerSlots> empty_triggers;
-  empty_triggers.fill(kEndOfTriggers);
-  return Event::LoadLiveRoomEventSections(
-      {.triggers = {
-           reinterpret_cast<const std::uint8_t*>(empty_triggers.data()),
-           sizeof(empty_triggers)}});
+  return Event::LoadLiveRoomEventSections({});
 }
 
 void VS::Boot::EncounterPollStop() {
@@ -1215,13 +1206,8 @@ void VS::Boot::EncounterPollStop() {
                  !VS::Game::roomLocalEventStarted && configured_room_ready) {
         const int selector = *VS::Game::configuration.room_local_event;
         const auto room = VS::Event::LiveRoomScriptSections();
-        const auto locals = room ? room->Doors() : VS::Event::ScriptCommand{};
-        constexpr std::size_t kDoorOffsetBytes = sizeof(std::int16_t);
-        if (selector < 0 ||
-            static_cast<std::size_t>(selector) >=
-                locals.size() / kDoorOffsetBytes ||
-            VS::Event::OperandHalf(locals, static_cast<std::size_t>(selector) *
-                                               kDoorOffsetBytes) == 0) {
+        if (selector < 0 || !room ||
+            !room->HasDoorScript(static_cast<std::size_t>(selector))) {
           VS::Core::Errorf("encounter.event",
                            "Room %d/%d has no local event %d",
                            VS::Field::zoneContext.zone_id,

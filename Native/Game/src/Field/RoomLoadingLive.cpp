@@ -1017,18 +1017,20 @@ class LiveRoomLoadHost final
     return Game::LoadEncounterRoomEvents();
   }
 
-  [[nodiscard]] Event::RoomEventLoad LoadRoomEvents(
-      const RoomEventSections& sections) override {
-    const auto data = [](std::span<const std::byte> section) {
-      return Event::ScriptCommand{
-          reinterpret_cast<const std::uint8_t*>(section.data()),
-          section.size()};
-    };
+  // Native (#198): the installed room instance's trigger and script records;
+  // a room without an instance loads no events.
+  [[nodiscard]] Event::RoomEventLoad LoadRoomEvents(bool first_entry) override {
+    const RoomInstance* const instance = CurrentRoomInstance();
+    if (instance == nullptr) {
+      return Event::LoadLiveRoomEventSections({.first_entry = first_entry});
+    }
+    const Content::RoomGameplay& gameplay = instance->room.gameplay;
     return Event::LoadLiveRoomEventSections(
-        {.triggers = data(sections.cleared),
-         .entry_script = data(sections.script),
-         .doors = data(sections.doors),
-         .first_entry = sections.first_entry});
+        {.triggers = gameplay.triggers,
+         .entry_script =
+             gameplay.entry_script ? &*gameplay.entry_script : nullptr,
+         .door_scripts = gameplay.door_scripts,
+         .first_entry = first_entry});
   }
 
   [[nodiscard]] int GameEntryMode() const override {

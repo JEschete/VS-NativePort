@@ -323,10 +323,11 @@ class LiveVmHost final : public ScriptVmHost {
   void ClearScriptControlledActors() override {
     std::fill_n(scriptControlledActors, kScriptControlledActorCount, 0);
   }
-  bool BindRoomDoorSource() override {
-    const auto mounted = sources.MountRoom(ScriptRegion::kDoorEvents, room);
+  bool BindRoomDoorSource(std::size_t entry) override {
+    const auto mounted = sources.MountRoomDoor(room, entry);
     if (!mounted) {
-      VS::Core::Warnf("event", "Door source binding refused: reason=%d",
+      VS::Core::Warnf("event",
+                      "Door source binding refused: entry=%zu reason=%d", entry,
                       static_cast<int>(mounted.error()));
     }
     return mounted.has_value();
@@ -1025,8 +1026,7 @@ std::expected<void, ScriptSourceError> MountLiveScriptSource(
 
 std::expected<PreparedScriptSource, ScriptSourceError>
 PrepareLiveRoomEntrySource(RoomEventLease room) {
-  return liveHost.sources.PrepareRoom(ScriptRegion::kEventScript,
-                                      std::move(room));
+  return liveHost.sources.PrepareRoomEntry(std::move(room));
 }
 
 std::expected<void, ScriptSourceError> PublishLiveScriptSource(

@@ -79,6 +79,7 @@
 #include "State/PlayTime.hpp"
 #include "State/ScriptFlagsLive.hpp"
 #include "State/StateFlags.hpp"
+#include "TestSupport/RoomEvents.hpp"
 #include "TestSupport/RoomInstances.hpp"
 
 using VS::Core::Gte::MATRIX;
@@ -1493,9 +1494,9 @@ struct TriggerFixture {
   }
 };
 
-void PublishTrigger(std::initializer_list<std::uint8_t> bytes) {
-  const std::vector<std::uint8_t> data(bytes);
-  const auto room = VS::Event::RoomEventSections::Copy({.triggers = data});
+void PublishTrigger(const VS::Content::RoomTrigger& trigger) {
+  const std::vector triggers{trigger};
+  const auto room = VS::Event::RoomEventSections::Copy({.triggers = triggers});
   REQUIRE(room);
   VS::Event::PublishLiveRoomScriptSections(*room);
 }
@@ -4876,7 +4877,8 @@ TEST_CASE(
   object.tile_x = 5;
   object.tile_z = 9;
   VS::Field::gimmickInstances[0] = &object;
-  PublishTrigger({4, 0, 255, 255, 2, 9, 0, 11, 0, 5, 9, 0, 0, 255});
+  PublishTrigger(VS::test_support::Trigger(
+      {VS::test_support::If(11, {0, 5, 9, 0, 0})}, 9, 2));
   const VS::Event::RoomTriggerQuery query{
       .request = VS::Event::RoomTriggerRequest::kPlayerTile};
   CHECK(VS::Event::EvaluateLiveRoomEventTriggers(query) ==
@@ -4896,7 +4898,8 @@ TEST_CASE(
 TEST_CASE("Native room trigger contexts preserve signed reference semantics",
           "[room-triggers][event-vm-live]") {
   TriggerFixture fixture;
-  PublishTrigger({4, 0, 255, 255, 8, 7, 0, 6, 0, 128, 0, 32, 255});
+  PublishTrigger(
+      VS::test_support::Trigger({VS::test_support::If(6, {0, 128, 0, 32})}, 7));
   const VS::Event::RoomTriggerQuery query{
       .request = VS::Event::RoomTriggerRequest::kActorState,
       .context = VS::Event::TriggerActorPair{-32768, 8192}};
@@ -4922,7 +4925,8 @@ TEST_CASE(
     "C trigger entry preserves tile contexts and refuses missing contexts",
     "[room-triggers][event-vm-live]") {
   TriggerFixture fixture;
-  PublishTrigger({4, 0, 255, 255, 4, 12, 0, 8, 7, 9, 255});
+  PublishTrigger(
+      VS::test_support::Trigger({VS::test_support::If(8, {7, 9})}, 12, 4));
   std::array<std::uint8_t, 4> tile{7, 0, 9, 0};
   CHECK(VS::Event::EvaluateRoomEventTriggersEntry(4, 0, tile.data(), 1) == 1);
   CHECK(VS::Event::LiveScriptVm().EventId() == 12);
@@ -4937,7 +4941,8 @@ TEST_CASE("Facing event entry dispatches adjacent tile through native triggers",
   object.tile_x = 7;
   object.tile_z = 10;
   VS::Field::gimmickInstances[0] = &object;
-  PublishTrigger({4, 0, 255, 255, 4, 12, 0, 8, 7, 9, 255});
+  PublishTrigger(
+      VS::test_support::Trigger({VS::test_support::If(8, {7, 9})}, 12, 4));
   CHECK(VS::Field::TryTriggerFacingTileEventEntry(0) == 1);
   CHECK(VS::Event::LiveScriptVm().EventId() == 12);
   CHECK(VS::Event::LiveScriptVm().Phase() ==

@@ -1,10 +1,13 @@
 #include <algorithm>
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <expected>
+#include <iterator>
 #include <limits>
 #include <memory>
 #include <optional>
+#include <span>
 #include <tuple>
 #include <utility>
 #include <vector>
@@ -12,18 +15,27 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
 
+#include "Content/RoomGameplay.hpp"
 #include "Event/RoomTriggers.hpp"
 #include "Event/ScriptVmLive.hpp"
 #include "Event/ScriptVmLiveState.hpp"
 #include "Event/Triggers.hpp"
 #include "Event/TriggersLive.hpp"
 #include "State/ScriptFlagsLive.hpp"
+#include "TestSupport/MpdRooms.hpp"
+#include "TestSupport/RoomEvents.hpp"
 
 namespace {
 namespace event = VS::Event;
+namespace content = VS::Content;
+namespace ts = VS::test_support;
 using Result = event::RoomTriggerResult;
 using Request = event::RoomTriggerRequest;
 using Bytes = std::vector<std::uint8_t>;
+using Triggers = std::vector<content::RoomTrigger>;
+using ts::If;
+using ts::Not;
+using ts::Trigger;
 
 struct LiveRoomImportFixture {
   std::int16_t transition = event::roomChangeState;
@@ -80,10 +92,8 @@ class TriggerHost final : public event::RoomTriggerHost,
   event::RoomEventCopy CopySections(
       const event::RoomEventInput& input) override {
     if (fail_copy) {
-      return std::unexpected(event::RoomEventLoadError{
-          event::RoomEventRefusal::kAllocation, input.triggers.size() +
-                                                    input.entry_script.size() +
-                                                    input.doors.size()});
+      return std::unexpected(
+          event::RoomEventLoadError{event::RoomEventRefusal::kAllocation, 7});
     }
     return event::RoomEventSections::Copy(input);
   }
@@ -148,23 +158,20 @@ class TriggerHost final : public event::RoomTriggerHost,
   int GimmickSupportHeight(event::TriggerTile) override { return height; }
 };
 
-Bytes Section(Bytes conditions, std::uint16_t event_id = 37,
-              std::uint8_t mask = 8) {
-  Bytes bytes(32, 0xFF);
-  bytes[0] = 32;
-  bytes[1] = 0;
-  bytes.push_back(mask);
-  bytes.push_back(static_cast<std::uint8_t>(event_id));
-  bytes.push_back(static_cast<std::uint8_t>(event_id >> 8));
-  bytes.insert(bytes.end(), conditions.begin(), conditions.end());
-  return bytes;
-}
-
-Result Run(TriggerHost& host, const Bytes& bytes,
+Result Run(TriggerHost& host, const Triggers& triggers,
            event::RoomTriggerContext context = event::TriggerActorPair{}) {
   return event::EvaluateRoomEventTriggers(
-      {Request::kActorState, 0, std::move(context)}, bytes, host);
+      {Request::kActorState, 0, std::move(context)}, triggers, host);
 }
+
+// One actor-state trigger of `conditions` for event file 37.
+Result Run(TriggerHost& host, content::RoomTriggerCondition condition,
+           event::RoomTriggerContext context = event::TriggerActorPair{}) {
+  return Run(host, Triggers{Trigger({std::move(condition)})},
+             std::move(context));
+}
+
+using RefusalAt = std::pair<event::RoomTriggerRefusal, std::size_t>;
 }  // namespace
 
 TEST_CASE("Room trigger control requests do not require a section",
@@ -200,90 +207,124 @@ TEST_CASE("Direct playback blocks ordinary triggers before section access",
   TriggerHost host;
   host.phase = event::PlaybackPhase::kLoading;
   host.direct = true;
-  CHECK(Run(host, {}) == Result::kBusy);
+  CHECK(event::EvaluateRoomEventTriggers({Request::kActorState}, std::nullopt,
+                                         host) == Result::kBusy);
   CHECK(host.refusals.empty());
 }
 
-TEST_CASE(
-    "Room trigger tables allow an early sentinel and reject short offsets",
-    "[room-triggers]") {
-  TriggerHost host;
-  CHECK(Run(host, {0xFF, 0xFF}) == Result::kNoMatch);
-  CHECK(host.refusals.empty());
-  CHECK(Run(host, {0}) == Result::kRefused);
-  REQUIRE(host.refusals.size() == 1);
-  CHECK(host.refusals.back().first == event::RoomTriggerRefusal::kOffsetTable);
-}
-
-TEST_CASE(
-    "Room trigger offsets and matching headers remain inside their section",
-    "[room-triggers]") {
-  TriggerHost host;
-  CHECK(Run(host, {0xFE, 0xFF}) == Result::kRefused);
-  CHECK(host.refusals.back().first == event::RoomTriggerRefusal::kRecordOffset);
-  CHECK(Run(host, {2, 0, 8}) == Result::kRefused);
-  CHECK(host.refusals.back().first == event::RoomTriggerRefusal::kRecordHeader);
-}
-
-TEST_CASE("Room trigger match markers select event files or masked door ids",
+TEST_CASE("Room triggers need a loaded room and an empty list matches nothing",
           "[room-triggers]") {
   TriggerHost host;
-  const auto id = GENERATE(std::uint16_t{123}, std::uint16_t{0xABCD});
-  REQUIRE(Run(host, Section({0xFF}, id)) == Result::kStarted);
-  CHECK(host.event_id == (id & 0x8000 ? id & 15 : id));
-  CHECK(std::get<0>(host.queued.front()) ==
-        (id & 0x8000 ? event::EventSource::kDoorScript
-                     : event::EventSource::kEventFile));
+  CHECK(event::EvaluateRoomEventTriggers({Request::kActorState}, std::nullopt,
+                                         host) == Result::kRefused);
+  CHECK(host.refusals == std::vector<RefusalAt>{
+                             {event::RoomTriggerRefusal::kMissingSection, 0}});
+  host.refusals.clear();
+  CHECK(Run(host, Triggers{}) == Result::kNoMatch);
+  CHECK(host.refusals.empty());
+}
+
+TEST_CASE("Room triggers start their event file or door script",
+          "[room-triggers]") {
+  TriggerHost host;
+  const auto run = GENERATE(content::RoomTriggerRun::kDoorScript,
+                            content::RoomTriggerRun::kEventFile);
+  REQUIRE(Run(host, Triggers{Trigger({}, 12, 8, run)}) == Result::kStarted);
+  CHECK(host.queued.front() ==
+        std::tuple{run == content::RoomTriggerRun::kDoorScript
+                       ? event::EventSource::kDoorScript
+                       : event::EventSource::kEventFile,
+                   std::int16_t{12}, false});
   CHECK_FALSE(host.direct);
 }
 
-TEST_CASE("Unmatched trigger masks do not read condition or event operands",
+TEST_CASE("A holding trigger refuses a target beyond the signed event id",
           "[room-triggers]") {
   TriggerHost host;
-  CHECK(Run(host, {4, 0, 0xFF, 0xFF, 1}) == Result::kNoMatch);
+  const auto run = GENERATE(content::RoomTriggerRun::kDoorScript,
+                            content::RoomTriggerRun::kEventFile);
+  CHECK(Run(host, Triggers{Trigger({}, 0x7FFF, 8, run)}) == Result::kStarted);
+  CHECK(host.event_id == 0x7FFF);
+  host.phase = event::PlaybackPhase::kIdle;
+  const Triggers beyond{Trigger({}, 1, 4), Trigger({}, 0x8000, 8, run)};
+  CHECK(Run(host, beyond) == Result::kRefused);
+  CHECK(host.refusals ==
+        std::vector<RefusalAt>{{event::RoomTriggerRefusal::kTarget, 1}});
+  host.refusals.clear();
+  host.actor_flags = 0x104000;
+  CHECK(Run(host, Triggers{Trigger({If(9)}, 0x8000, 8, run)}) ==
+        Result::kNoMatch);
+  CHECK(host.refusals.empty());
+  CHECK(host.queued.size() == 1);
+}
+
+TEST_CASE("Unmatched trigger masks do not read their conditions",
+          "[room-triggers]") {
+  TriggerHost host;
+  CHECK(Run(host, Triggers{Trigger({If(0)}, 37, 4)}) == Result::kNoMatch);
   CHECK(host.refusals.empty());
 }
 
-TEST_CASE("Room trigger scans finish after sixteen nonmatching records",
-          "[room-triggers]") {
-  TriggerHost host;
-  Bytes bytes(33, 0);
-  for (std::size_t index = 0; index < 32; index += 2) {
-    bytes[index] = 32;
-  }
-  bytes.back() = 1;
-  CHECK(Run(host, bytes) == Result::kNoMatch);
-  CHECK(host.refusals.empty());
-}
-
-TEST_CASE(
-    "Malformed and negated unknown conditions are refused without looping",
-    "[room-triggers]") {
-  TriggerHost host;
-  const auto bytes = GENERATE(Bytes{0}, Bytes{0xFE, 0}, Bytes{0xFE},
-                              Bytes{0xFE, 0xFE}, Bytes{7, 0});
-  CHECK(Run(host, Section(bytes)) == Result::kRefused);
-  REQUIRE(host.refusals.size() == 1);
-  CHECK(host.queued.empty());
-}
-
-TEST_CASE("Negation applies once and repeated negate bytes do not toggle",
+TEST_CASE("Room triggers are not limited to the MPD's sixteen records",
           "[room-triggers]") {
   TriggerHost host;
   host.actor_flags = 0x104000;
-  CHECK(Run(host, Section({0xFE, 0xFE, 9, 0xFF})) == Result::kStarted);
+  Triggers triggers(20, Trigger({If(9)}));
+  triggers.push_back(Trigger({}, 99));
+  CHECK(Run(host, triggers) == Result::kStarted);
+  CHECK(host.event_id == 99);
+  CHECK(host.refusals.empty());
+}
+
+TEST_CASE("Unknown trigger conditions are refused at their trigger",
+          "[room-triggers]") {
+  TriggerHost host;
+  const auto type = GENERATE(0U, 17U, 255U);
+  const bool negated = GENERATE(false, true);
+  const content::RoomTriggerCondition condition{
+      .type = type, .negated = negated, .operands = {}};
+  CHECK(Run(host, Triggers{Trigger({}, 1, 4), Trigger({condition})}) ==
+        Result::kRefused);
+  CHECK(host.refusals ==
+        std::vector<RefusalAt>{{event::RoomTriggerRefusal::kCondition, 1}});
+  CHECK(host.queued.empty());
+}
+
+TEST_CASE("Each trigger condition refuses a wrong operand count",
+          "[room-triggers]") {
+  constexpr std::array<std::size_t, 17> kSizes{0, 3, 5, 4, 3, 4, 5, 5, 3,
+                                               1, 5, 6, 5, 5, 7, 4, 3};
+  for (std::uint32_t type = 1; type < kSizes.size(); ++type) {
+    for (std::size_t count = 0; count <= kSizes[type]; ++count) {
+      if (count + 1 == kSizes[type]) {
+        continue;
+      }
+      TriggerHost host;
+      CHECK(Run(host, If(type, Bytes(count, 0))) == Result::kRefused);
+      CHECK(host.refusals ==
+            std::vector<RefusalAt>{
+                {event::RoomTriggerRefusal::kConditionOperands, 0}});
+      CHECK(host.queued.empty());
+    }
+  }
+}
+
+TEST_CASE("Negation applies to its own condition only", "[room-triggers]") {
+  TriggerHost host;
+  host.actor_flags = 0x104000;
+  CHECK(Run(host, Not(9)) == Result::kStarted);
   host.phase = event::PlaybackPhase::kIdle;
-  CHECK(Run(host, Section({0xFE, 9, 9, 0xFF})) == Result::kNoMatch);
+  CHECK(Run(host, Triggers{Trigger({Not(9), If(9)})}) == Result::kNoMatch);
 }
 
 TEST_CASE("Actor and tile trigger contexts do not reinterpret one another",
           "[room-triggers]") {
   TriggerHost host;
-  const auto pair = Section({6, 2, 0x10, 2, 0x10, 0xFF});
+  const auto pair = If(6, {2, 0x10, 2, 0x10});
   CHECK(Run(host, pair, event::TriggerActorPair{2, 2}) == Result::kStarted);
   CHECK(Run(host, pair, event::TriggerTile{2, 2}) == Result::kNoMatch);
   CHECK(Run(host, pair, std::monostate{}) == Result::kNoMatch);
-  const auto tile = Section({8, 2, 3, 0xFF});
+  const auto tile = If(8, {2, 3});
   CHECK(Run(host, tile, event::TriggerTile{2, 3}) == Result::kStarted);
   CHECK(Run(host, tile, event::TriggerActorPair{2, 3}) == Result::kNoMatch);
 }
@@ -292,12 +333,9 @@ TEST_CASE("Unresolved actors cannot satisfy a negated actor predicate",
           "[room-triggers]") {
   TriggerHost host;
   host.resolved.reset();
-  const auto predicate = GENERATE(Bytes{7, 0, 0, 0, 0}, Bytes{13, 0, 0, 0, 0},
-                                  Bytes{14, 0, 0, 0, 0, 1, 1}, Bytes{16, 0, 0});
-  Bytes conditions{0xFE};
-  conditions.insert(conditions.end(), predicate.begin(), predicate.end());
-  conditions.push_back(0xFF);
-  CHECK(Run(host, Section(conditions)) == Result::kNoMatch);
+  const auto predicate = GENERATE(Not(7, {0, 0, 0, 0}), Not(13, {0, 0, 0, 0}),
+                                  Not(14, {0, 0, 0, 0, 1, 1}), Not(16, {0, 0}));
+  CHECK(Run(host, predicate) == Result::kNoMatch);
   CHECK(host.queued.empty());
   CHECK(host.refusals.empty());
 }
@@ -306,19 +344,19 @@ TEST_CASE("Player tile conditions use exclusive rectangle edges",
           "[room-triggers]") {
   TriggerHost host;
   host.actors[0] = event::TriggerPlacement{{3, 4}, 0, 0};
-  CHECK(Run(host, Section({1, 3, 4, 0xFF})) == Result::kStarted);
-  CHECK(Run(host, Section({2, 3, 4, 1, 1, 0xFF})) == Result::kStarted);
-  CHECK(Run(host, Section({2, 2, 4, 1, 1, 0xFF})) == Result::kNoMatch);
-  CHECK(Run(host, Section({2, 3, 3, 1, 1, 0xFF})) == Result::kNoMatch);
+  CHECK(Run(host, If(1, {3, 4})) == Result::kStarted);
+  CHECK(Run(host, If(2, {3, 4, 1, 1})) == Result::kStarted);
+  CHECK(Run(host, If(2, {2, 4, 1, 1})) == Result::kNoMatch);
+  CHECK(Run(host, If(2, {3, 3, 1, 1})) == Result::kNoMatch);
 }
 
 TEST_CASE("Missing placement refuses even a negated position predicate",
           "[room-triggers]") {
   TriggerHost host;
-  CHECK(Run(host, Section({0xFE, 1, 0, 0, 0xFF})) == Result::kRefused);
-  REQUIRE(host.refusals.size() == 1);
-  CHECK(host.refusals.front().first ==
-        event::RoomTriggerRefusal::kMissingPlacement);
+  CHECK(Run(host, Not(1, {0, 0})) == Result::kRefused);
+  CHECK(host.refusals ==
+        std::vector<RefusalAt>{
+            {event::RoomTriggerRefusal::kMissingPlacement, 0}});
   CHECK(host.queued.empty());
 }
 
@@ -326,7 +364,7 @@ TEST_CASE("Trigger counters write narrowed values before negation",
           "[room-triggers]") {
   TriggerHost host;
   host.count = 0xFFFF;
-  CHECK(Run(host, Section({0xFE, 5, 4, 7, 0, 0xFF})) == Result::kNoMatch);
+  CHECK(Run(host, Not(5, {4, 7, 0})) == Result::kNoMatch);
   CHECK(host.writes == std::vector<std::pair<int, std::int16_t>>{{7, -1}});
 }
 
@@ -334,7 +372,7 @@ TEST_CASE("Trigger support height handles the lowest native integer",
           "[room-triggers]") {
   TriggerHost host;
   host.height = std::numeric_limits<int>::min();
-  CHECK(Run(host, Section({12, 1, 2, 7, 0, 0xFF})) == Result::kStarted);
+  CHECK(Run(host, If(12, {1, 2, 7, 0})) == Result::kStarted);
   CHECK(host.writes == std::vector<std::pair<int, std::int16_t>>{{7, 0}});
 }
 
@@ -342,29 +380,29 @@ TEST_CASE("Trigger flag comparisons keep values above the signed-byte boundary",
           "[room-triggers]") {
   TriggerHost host;
   host.flags[0] = 255;
-  CHECK(Run(host, Section({3, 0x40, 0, 128, 0xFF})) == Result::kNoMatch);
-  CHECK(Run(host, Section({3, 0x50, 0, 128, 0xFF})) == Result::kStarted);
+  CHECK(Run(host, If(3, {0x40, 0, 128})) == Result::kNoMatch);
+  CHECK(Run(host, If(3, {0x50, 0, 128})) == Result::kStarted);
   host.flags[3] = 255;
-  CHECK(Run(host, Section({15, 0x20, 0, 3, 0xFF})) == Result::kStarted);
+  CHECK(Run(host, If(15, {0x20, 0, 3})) == Result::kStarted);
 }
 
 TEST_CASE("Actor presence distinguishes direct slots from signed model ids",
           "[room-triggers]") {
   TriggerHost host;
   host.actors[31] = event::TriggerPlacement{};
-  CHECK(Run(host, Section({4, 31, 0x10, 0xFF})) == Result::kStarted);
+  CHECK(Run(host, If(4, {31, 0x10})) == Result::kStarted);
   CHECK(host.model_queries.empty());
-  CHECK(Run(host, Section({4, 0, 0x80, 0xFF})) == Result::kStarted);
+  CHECK(Run(host, If(4, {0, 0x80})) == Result::kStarted);
   CHECK(host.model_queries == std::vector<int>{-32768});
   host.model.reset();
-  CHECK(Run(host, Section({4, 7, 0, 0xFF})) == Result::kNoMatch);
+  CHECK(Run(host, If(4, {7, 0})) == Result::kNoMatch);
 }
 
 TEST_CASE("Default trigger context preserves the legacy player pair",
           "[room-triggers]") {
   TriggerHost host;
   host.resolved = 0;
-  CHECK(Run(host, Section({6, 0, 0x10, 0, 0x10, 0xFF})) == Result::kStarted);
+  CHECK(Run(host, If(6, {0, 0x10, 0, 0x10})) == Result::kStarted);
   CHECK(host.references == std::vector<std::uint16_t>{0x1000, 0x1000});
 }
 
@@ -374,13 +412,12 @@ TEST_CASE("Resolved actor predicates evaluate health placement and retention",
   host.hp = 75;
   host.actors[2] = event::TriggerPlacement{{8, 9}, 0, 0};
   host.retained = true;
-  CHECK(Run(host, Section({7, 2, 0x10, 0, 0, 0xFF})) == Result::kStarted);
-  CHECK(Run(host, Section({13, 2, 0x10, 8, 9, 0xFF})) == Result::kStarted);
-  CHECK(Run(host, Section({14, 2, 0x10, 8, 9, 1, 1, 0xFF})) ==
-        Result::kStarted);
-  CHECK(Run(host, Section({16, 2, 0x10, 0xFF})) == Result::kStarted);
+  CHECK(Run(host, If(7, {2, 0x10, 0, 0})) == Result::kStarted);
+  CHECK(Run(host, If(13, {2, 0x10, 8, 9})) == Result::kStarted);
+  CHECK(Run(host, If(14, {2, 0x10, 8, 9, 1, 1})) == Result::kStarted);
+  CHECK(Run(host, If(16, {2, 0x10})) == Result::kStarted);
   host.retained = false;
-  CHECK(Run(host, Section({16, 2, 0x10, 0xFF})) == Result::kNoMatch);
+  CHECK(Run(host, If(16, {2, 0x10})) == Result::kNoMatch);
 }
 
 TEST_CASE(
@@ -388,39 +425,39 @@ TEST_CASE(
     "[room-triggers]") {
   TriggerHost host;
   host.items = 65535;
-  CHECK(Run(host, Section({10, 0xFF, 0xFF, 32, 0, 0xFF})) == Result::kStarted);
+  CHECK(Run(host, If(10, {0xFF, 0xFF, 32, 0})) == Result::kStarted);
   CHECK(host.item_query == -1);
   CHECK(host.writes == std::vector<std::pair<int, std::int16_t>>{{32, -1}});
   host.items = 65536;
-  CHECK(Run(host, Section({10, 1, 0, 0, 0, 0xFF})) == Result::kNoMatch);
+  CHECK(Run(host, If(10, {1, 0, 0, 0})) == Result::kNoMatch);
 }
 
 TEST_CASE("Gimmick trigger position height and facing use source conventions",
           "[room-triggers]") {
   TriggerHost host;
   host.gimmick = event::TriggerPlacement{{3, 4}, -255, 12};
-  CHECK(Run(host, Section({11, 0, 3, 4, 2, 4, 0xFF})) == Result::kStarted);
-  CHECK(Run(host, Section({11, 0, 3, 4, 0, 0, 0xFF})) == Result::kStarted);
-  CHECK(Run(host, Section({11, 0, 3, 4, 3, 4, 0xFF})) == Result::kNoMatch);
-  CHECK(Run(host, Section({11, 0, 3, 4, 2, 5, 0xFF})) == Result::kNoMatch);
+  CHECK(Run(host, If(11, {0, 3, 4, 2, 4})) == Result::kStarted);
+  CHECK(Run(host, If(11, {0, 3, 4, 0, 0})) == Result::kStarted);
+  CHECK(Run(host, If(11, {0, 3, 4, 3, 4})) == Result::kNoMatch);
+  CHECK(Run(host, If(11, {0, 3, 4, 2, 5})) == Result::kNoMatch);
   host.gimmick.reset();
-  CHECK(Run(host, Section({11, 0, 3, 4, 0, 0, 0xFF})) == Result::kNoMatch);
+  CHECK(Run(host, If(11, {0, 3, 4, 0, 0})) == Result::kNoMatch);
 }
 
 TEST_CASE("Trigger comparisons decode all packed flag index bits",
           "[room-triggers]") {
   TriggerHost host;
-  const unsigned left = GENERATE(0u, 63u, 64u, 255u, 256u, 1023u);
-  const unsigned right = left ^ 512u;
+  const unsigned left = GENERATE(0U, 63U, 64U, 255U, 256U, 1023U);
+  const unsigned right = left ^ 512U;
   host.flags[left] = 201;
   host.flags[right] = 201;
-  const Bytes condition{
-      15, static_cast<std::uint8_t>(0x20 | (left >> 6)),
-      static_cast<std::uint8_t>(((left & 63) << 2) | (right >> 8)),
-      static_cast<std::uint8_t>(right), 0xFF};
-  CHECK(Run(host, Section(condition)) == Result::kStarted);
+  const auto condition =
+      If(15, {static_cast<std::uint8_t>(0x20U | (left >> 6U)),
+              static_cast<std::uint8_t>(((left & 63U) << 2U) | (right >> 8U)),
+              static_cast<std::uint8_t>(right)});
+  CHECK(Run(host, condition) == Result::kStarted);
   host.flags[right] = 200;
-  CHECK(Run(host, Section(condition)) == Result::kNoMatch);
+  CHECK(Run(host, condition) == Result::kNoMatch);
 }
 
 TEST_CASE("Trigger comparison operators preserve equal and unequal boundaries",
@@ -435,37 +472,18 @@ TEST_CASE("Trigger comparison operators preserve equal and unequal boundaries",
                                      left == right, left != right,
                                      left<right, left> right};
   for (std::size_t op = 0; op < expected.size(); ++op) {
-    const auto result = Run(
-        host, Section({3, static_cast<std::uint8_t>(op << 4), 0, right, 0xFF}));
+    const auto result =
+        Run(host, If(3, {static_cast<std::uint8_t>(op << 4U), 0, right}));
     CHECK((result == Result::kStarted) == expected[op]);
   }
 }
 
-TEST_CASE("Each trigger condition refuses every incomplete operand prefix",
-          "[room-triggers]") {
-  constexpr std::array<std::size_t, 17> kSizes{0, 3, 5, 4, 3, 4, 5, 5, 3,
-                                               1, 5, 6, 5, 5, 7, 4, 3};
-  for (std::size_t opcode = 1; opcode < kSizes.size(); ++opcode) {
-    for (std::size_t size = 1; size < kSizes[opcode]; ++size) {
-      TriggerHost host;
-      Bytes command(size, 0);
-      command[0] = static_cast<std::uint8_t>(opcode);
-      CHECK(Run(host, Section(command)) == Result::kRefused);
-      CHECK(host.queued.empty());
-    }
-  }
-}
-
-TEST_CASE("A failed trigger record can fall through to the next record",
+TEST_CASE("A failed trigger can fall through to the next trigger",
           "[room-triggers]") {
   TriggerHost host;
   host.actor_flags = 0x104000;
-  auto bytes = Section({9, 0xFF});
-  const auto second = bytes.size();
-  bytes[2] = static_cast<std::uint8_t>(second);
-  bytes[3] = 0;
-  bytes.insert(bytes.end(), {8, 99, 0, 0xFF});
-  CHECK(Run(host, bytes) == Result::kStarted);
+  CHECK(Run(host, Triggers{Trigger({If(9)}), Trigger({}, 99)}) ==
+        Result::kStarted);
   CHECK(host.event_id == 99);
 }
 
@@ -476,49 +494,115 @@ TEST_CASE("Trigger masks keep their full halfword before special dispatch",
   // NOLINTNEXTLINE(clang-analyzer-optin.core.EnumCastOutOfRange)
   const event::RoomTriggerQuery query{static_cast<Request>(0x1FF), 0,
                                       std::monostate{}};
-  CHECK(event::EvaluateRoomEventTriggers(query, Section({0xFF}), host) ==
+  const Triggers triggers{Trigger({})};
+  CHECK(event::EvaluateRoomEventTriggers(query, triggers, host) ==
         Result::kStarted);
 }
 
-TEST_CASE("Room section snapshots own exact copies of all imported bytes",
+TEST_CASE("Room event leases own copies of the triggers and script images",
           "[room-triggers][room-event-sections]") {
-  Bytes triggers{0xFF, 0xFF};
-  Bytes script{1, 2, 3};
-  Bytes doors{4, 5, 6, 7};
-  auto copy = event::RoomEventSections::Copy({triggers, script, doors});
+  Triggers triggers{Trigger({If(9)}, 5)};
+  content::RoomEventScript entry{.code = ts::ScriptBytes({1, 2, 3}),
+                                 .dialog_strings = ts::ScriptBytes({4, 5}),
+                                 .frame_styles = ts::ScriptBytes({6}),
+                                 .vibrations = ts::ScriptBytes({7, 8})};
+  auto doors = ts::DoorScripts({{9}});
+  auto copy = event::RoomEventSections::Copy({triggers, &entry, doors});
   REQUIRE(copy.has_value());
   REQUIRE(*copy);
-  triggers[0] = script[0] = doors[0] = 0;
-  CHECK(std::ranges::equal((*copy)->Triggers(), Bytes{0xFF, 0xFF}));
-  CHECK(std::ranges::equal((*copy)->EntryScript(), Bytes{1, 2, 3}));
-  CHECK(std::ranges::equal((*copy)->Doors(), Bytes{4, 5, 6, 7}));
+  triggers.front().target = 6;
+  entry.code.front() = std::byte{0};
+  auto& door = doors.front();
+  REQUIRE(door);
+  if (door) {
+    door->code.front() = std::byte{0};
+  }
+  CHECK(std::ranges::equal((*copy)->Triggers(), Triggers{Trigger({If(9)}, 5)}));
+  CHECK(std::ranges::equal(
+      (*copy)->EntryScript(),
+      Bytes{0x18, 0, 0x13, 0, 0x15, 0, 0x16, 0, 0, 0, 0, 0,
+            0,    0, 0,    0, 1,    2, 3,    4, 5, 6, 7, 8}));
+  CHECK(std::ranges::equal((*copy)->DoorScript(0), ts::ScriptImage({9})));
 }
 
-TEST_CASE("Room section imports accept the exact legacy extent limits",
+TEST_CASE("Door scripts keep one image for each entry",
           "[room-triggers][room-event-sections]") {
-  const Bytes triggers(65535, 1);
-  const Bytes script(event::kEventScriptBytes, 2);
-  const Bytes doors(65535, 3);
-  auto copy = event::RoomEventSections::Copy({triggers, script, doors});
+  const auto first = ts::ScriptWithCode({1, 2});
+  const auto second = ts::ScriptWithCode({3});
+  const content::RoomDoorScripts doors{std::nullopt, first, first, second};
+  const auto copy = event::RoomEventSections::Copy({.door_scripts = doors});
   REQUIRE(copy.has_value());
   REQUIRE(*copy);
-  CHECK(std::ranges::equal((*copy)->Triggers(), triggers));
-  CHECK(std::ranges::equal((*copy)->EntryScript(), script));
-  CHECK(std::ranges::equal((*copy)->Doors(), doors));
+  // Entry 4 is past the room's scripts.
+  const std::array<Bytes, 5> expected{Bytes{}, ts::ScriptImage({1, 2}),
+                                      ts::ScriptImage({1, 2}),
+                                      ts::ScriptImage({3}), Bytes{}};
+  for (std::size_t entry = 0; entry < expected.size(); ++entry) {
+    CAPTURE(entry);
+    CHECK(std::ranges::equal((*copy)->DoorScript(entry), expected.at(entry)));
+    CHECK((*copy)->HasDoorScript(entry) == !expected.at(entry).empty());
+  }
 }
 
-TEST_CASE("Room section imports refuse oversized sections instead of narrowing",
+TEST_CASE("Door scripts exceed the MPD's sixteen entries and halfword offsets",
           "[room-triggers][room-event-sections]") {
-  const auto section = GENERATE(0u, 1u, 2u);
-  std::array<Bytes, 3> input;
-  input[section].resize(section == 1 ? event::kEventScriptBytes + 1 : 65536);
-  auto copy = event::RoomEventSections::Copy({input[0], input[1], input[2]});
-  REQUIRE_FALSE(copy.has_value());
-  const std::array reasons{event::RoomEventRefusal::kTriggerExtent,
-                           event::RoomEventRefusal::kEntryScriptExtent,
-                           event::RoomEventRefusal::kDoorExtent};
-  CHECK(copy.error() ==
-        event::RoomEventLoadError{reasons[section], input[section].size()});
+  constexpr std::uint8_t kEntries = 20;
+  content::RoomDoorScripts doors;
+  for (std::uint8_t fill = 0; fill < kEntries; ++fill) {
+    doors.emplace_back(ts::ScriptOfImageSize(0x1000, fill));
+  }
+  const auto copy = event::RoomEventSections::Copy({.door_scripts = doors});
+  REQUIRE(copy.has_value());
+  REQUIRE(*copy);
+  for (std::uint8_t entry = 0; entry < kEntries; ++entry) {
+    CAPTURE(entry);
+    const auto script = (*copy)->DoorScript(entry);
+    REQUIRE(script.size() == 0x1000);
+    CHECK(script[ts::kScriptCodeAt] == entry);
+  }
+  CHECK_FALSE((*copy)->HasDoorScript(kEntries));
+}
+
+TEST_CASE("Room event leases accept script images up to the VM buffer",
+          "[room-triggers][room-event-sections]") {
+  const auto fits = ts::ScriptOfImageSize(event::kEventScriptBytes);
+  const auto over = ts::ScriptOfImageSize(event::kEventScriptBytes + 1);
+  const content::RoomDoorScripts fitting_doors{fits};
+  const auto copy = event::RoomEventSections::Copy(
+      {.entry_script = &fits, .door_scripts = fitting_doors});
+  REQUIRE(copy.has_value());
+  REQUIRE(*copy);
+  CHECK((*copy)->EntryScript().size() == event::kEventScriptBytes);
+  CHECK((*copy)->DoorScript(0).size() == event::kEventScriptBytes);
+  const auto entry = event::RoomEventSections::Copy({.entry_script = &over});
+  REQUIRE_FALSE(entry.has_value());
+  CHECK(entry.error() ==
+        event::RoomEventLoadError{event::RoomEventRefusal::kEntryScriptExtent,
+                                  event::kEventScriptBytes + 1});
+  const content::RoomDoorScripts over_doors{std::nullopt, over};
+  const auto door =
+      event::RoomEventSections::Copy({.door_scripts = over_doors});
+  REQUIRE_FALSE(door.has_value());
+  CHECK(door.error() ==
+        event::RoomEventLoadError{event::RoomEventRefusal::kDoorExtent,
+                                  event::kEventScriptBytes + 1});
+}
+
+TEST_CASE("A room without events still has an event lease",
+          "[room-triggers][room-event-sections]") {
+  const auto copy = event::RoomEventSections::Copy({});
+  REQUIRE(copy.has_value());
+  REQUIRE(*copy);
+  CHECK((*copy)->Triggers().empty());
+  CHECK((*copy)->EntryScript().empty());
+  CHECK_FALSE((*copy)->HasDoorScript(0));
+  const content::RoomDoorScripts absent(3);
+  const auto doors = event::RoomEventSections::Copy({.door_scripts = absent});
+  REQUIRE(doors.has_value());
+  REQUIRE(*doors);
+  for (std::size_t entry = 0; entry < 4; ++entry) {
+    CHECK_FALSE((*doors)->HasDoorScript(entry));
+  }
 }
 
 TEST_CASE("Room loading clears its flags except on the first game entry",
@@ -526,8 +610,9 @@ TEST_CASE("Room loading clears its flags except on the first game entry",
   TriggerHost host;
   host.flags[0xA9] = host.flags[32] = 9;
   const bool first = GENERATE(false, true);
-  const Bytes script{1, 2, 3};
-  auto loaded = event::LoadRoomEventSections({{}, script, {}, first}, host);
+  const auto script = ts::ScriptWithCode({1, 2, 3});
+  auto loaded = event::LoadRoomEventSections(
+      {.entry_script = &script, .first_entry = first}, host);
   REQUIRE(loaded.has_value());
   CHECK(*loaded == event::RoomEventLoadResult::kReady);
   CHECK(host.flags[0xA9] == 0);
@@ -542,14 +627,14 @@ TEST_CASE(
     "Room continuation replaces room sections but retains the main script",
     "[room-triggers][room-event-sections]") {
   TriggerHost host;
-  const Bytes old_script{11, 12};
-  REQUIRE(event::LoadRoomEventSections({{}, old_script, {}}, host));
+  const auto old_script = ts::ScriptWithCode({11, 12});
+  REQUIRE(event::LoadRoomEventSections({.entry_script = &old_script}, host));
   const auto old_main = host.main_script;
   host.room_change = 1;
   host.phase = event::PlaybackPhase::kRunning;
   host.confirmed = true;
-  const Bytes ignored_script(event::kEventScriptBytes + 1);
-  auto loaded = event::LoadRoomEventSections({{}, ignored_script, {}}, host);
+  const auto ignored = ts::ScriptOfImageSize(event::kEventScriptBytes + 1);
+  auto loaded = event::LoadRoomEventSections({.entry_script = &ignored}, host);
   REQUIRE(loaded.has_value());
   CHECK(*loaded == event::RoomEventLoadResult::kContinuingEvent);
   CHECK(std::make_tuple(host.room_change, host.phase, host.confirmed,
@@ -559,21 +644,22 @@ TEST_CASE(
   CHECK(host.section_refusals.empty());
 }
 
-TEST_CASE("Room continuation copies only new trigger and door bytes",
+TEST_CASE("Room continuation copies only new triggers and door scripts",
           "[room-triggers][room-event-sections]") {
   TriggerHost host;
   host.room_change = 1;
-  const Bytes ignored_script(event::kEventScriptBytes + 1);
-  const Bytes triggers{0xFF, 0xFF};
-  const Bytes doors{21, 22};
+  const auto ignored = ts::ScriptOfImageSize(event::kEventScriptBytes + 1);
+  const Triggers triggers{Trigger({}, 5)};
+  const auto doors = ts::DoorScripts({{21, 22}});
   const auto loaded =
-      event::LoadRoomEventSections({triggers, ignored_script, doors}, host);
+      event::LoadRoomEventSections({triggers, &ignored, doors, false}, host);
   REQUIRE(loaded.has_value());
   CHECK(*loaded == event::RoomEventLoadResult::kContinuingEvent);
   REQUIRE(host.sections);
   CHECK(host.sections->EntryScript().empty());
   CHECK(std::ranges::equal(host.sections->Triggers(), triggers));
-  CHECK(std::ranges::equal(host.sections->Doors(), doors));
+  CHECK(std::ranges::equal(host.sections->DoorScript(0),
+                           ts::ScriptImage({21, 22})));
 }
 
 TEST_CASE(
@@ -583,8 +669,8 @@ TEST_CASE(
   host.room_change = 3;
   host.phase = event::PlaybackPhase::kRunning;
   host.confirmed = true;
-  const Bytes script{1};
-  REQUIRE(event::LoadRoomEventSections({{}, script, {}}, host));
+  const auto script = ts::ScriptWithCode({1});
+  REQUIRE(event::LoadRoomEventSections({.entry_script = &script}, host));
   CHECK(host.room_change == 0);
   CHECK(host.phase == event::PlaybackPhase::kIdle);
   CHECK_FALSE(host.confirmed);
@@ -594,8 +680,8 @@ TEST_CASE(
 TEST_CASE("Room section allocation failure preserves every published owner",
           "[room-triggers][room-event-sections]") {
   TriggerHost host;
-  const Bytes old_script{1};
-  REQUIRE(event::LoadRoomEventSections({{}, old_script, {}}, host));
+  const auto old_script = ts::ScriptWithCode({1});
+  REQUIRE(event::LoadRoomEventSections({.entry_script = &old_script}, host));
   const auto old_sections = host.sections;
   const auto old_main = host.main_script;
   host.writes.clear();
@@ -603,11 +689,11 @@ TEST_CASE("Room section allocation failure preserves every published owner",
   host.phase = event::PlaybackPhase::kRunning;
   host.confirmed = true;
   host.fail_copy = true;
-  const Bytes new_doors{2, 3};
-  auto loaded = event::LoadRoomEventSections({{}, {}, new_doors}, host);
+  const auto new_doors = ts::DoorScripts({{2, 3}});
+  auto loaded = event::LoadRoomEventSections({.door_scripts = new_doors}, host);
   REQUIRE_FALSE(loaded.has_value());
   CHECK(loaded.error() ==
-        event::RoomEventLoadError{event::RoomEventRefusal::kAllocation, 2});
+        event::RoomEventLoadError{event::RoomEventRefusal::kAllocation, 7});
   CHECK(host.section_refusals ==
         std::vector<event::RoomEventLoadError>{loaded.error()});
   CHECK(host.sections == old_sections);
@@ -622,8 +708,9 @@ TEST_CASE("Room section extent failure cannot look like event continuation",
           "[room-triggers][room-event-sections]") {
   TriggerHost host;
   host.room_change = 1;
-  const Bytes doors(65536);
-  auto loaded = event::LoadRoomEventSections({{}, {}, doors}, host);
+  const content::RoomDoorScripts doors{
+      ts::ScriptOfImageSize(event::kEventScriptBytes + 1)};
+  auto loaded = event::LoadRoomEventSections({.door_scripts = doors}, host);
   REQUIRE_FALSE(loaded.has_value());
   CHECK(loaded.error().reason == event::RoomEventRefusal::kDoorExtent);
   CHECK(host.room_change == 1);
@@ -635,20 +722,21 @@ TEST_CASE("Room section extent failure cannot look like event continuation",
 TEST_CASE("An executing door lease survives room replacement and repeated free",
           "[room-triggers][room-event-sections]") {
   TriggerHost host;
-  const Bytes old_doors{7, 8, 9};
-  REQUIRE(event::LoadRoomEventSections({{}, {}, old_doors}, host));
+  const auto old_doors = ts::DoorScripts({{7, 8, 9}});
+  REQUIRE(event::LoadRoomEventSections({.door_scripts = old_doors}, host));
   auto executing = host.sections;
   std::weak_ptr<const event::RoomEventSections> old_owner = executing;
-  const Bytes new_doors{10, 11};
-  REQUIRE(event::LoadRoomEventSections({{}, {}, new_doors}, host));
+  const auto new_doors = ts::DoorScripts({{10, 11}});
+  REQUIRE(event::LoadRoomEventSections({.door_scripts = new_doors}, host));
   REQUIRE(host.sections);
   CHECK(host.sections != executing);
-  CHECK(host.sections->Doors().front() == 10);
+  CHECK(host.sections->DoorScript(0)[ts::kScriptCodeAt] == 10);
   event::FreeRoomEventSections(host);
   event::FreeRoomEventSections(host);
   CHECK_FALSE(host.sections);
   CHECK_FALSE(old_owner.expired());
-  CHECK(std::ranges::equal(executing->Doors(), old_doors));
+  CHECK(
+      std::ranges::equal(executing->DoorScript(0), ts::ScriptImage({7, 8, 9})));
   executing.reset();
   CHECK(old_owner.expired());
 }
@@ -656,88 +744,187 @@ TEST_CASE("An executing door lease survives room replacement and repeated free",
 TEST_CASE("Room section copying permits input borrowed from the previous owner",
           "[room-triggers][room-event-sections]") {
   TriggerHost host;
-  const Bytes doors{7, 8, 9};
-  REQUIRE(event::LoadRoomEventSections({{}, {}, doors}, host));
+  const Triggers triggers{Trigger({}, 5), Trigger({If(9)}, 6)};
+  REQUIRE(event::LoadRoomEventSections({.triggers = triggers}, host));
   std::weak_ptr<const event::RoomEventSections> old_owner = host.sections;
-  const auto borrowed = host.sections->Doors();
-  REQUIRE(event::LoadRoomEventSections({{}, {}, borrowed}, host));
+  const auto borrowed = host.sections->Triggers();
+  REQUIRE(event::LoadRoomEventSections({.triggers = borrowed}, host));
   CHECK(old_owner.expired());
   REQUIRE(host.sections);
-  CHECK(host.sections->Doors().size() == 3);
-  CHECK(host.sections->Doors().front() == 7);
+  CHECK(std::ranges::equal(host.sections->Triggers(), triggers));
 }
 
 TEST_CASE(
     "Freeing room sections preserves the separately retained entry script",
     "[room-triggers][room-event-sections]") {
   TriggerHost host;
-  const Bytes script{1, 2};
-  REQUIRE(event::LoadRoomEventSections({{}, script, {}}, host));
+  const auto script = ts::ScriptWithCode({1, 2});
+  REQUIRE(event::LoadRoomEventSections({.entry_script = &script}, host));
   host.room_change = 3;
   event::FreeRoomEventSections(host);
   CHECK_FALSE(host.sections);
   CHECK(host.actor_releases == 1);
   REQUIRE(host.main_script);
-  CHECK(host.main_script->EntryScript().front() == 1);
+  CHECK(host.main_script->EntryScript()[ts::kScriptCodeAt] == 1);
   CHECK(host.entry);
   event::ReleaseZoneEventResources();
-  CHECK(std::ranges::equal(host.main_script->EntryScript(), script));
+  CHECK(std::ranges::equal(host.main_script->EntryScript(),
+                           ts::ScriptImage({1, 2})));
 }
 
-TEST_CASE("Empty room loading clears entry presence but retains the main bytes",
-          "[room-triggers][room-event-sections]") {
+TEST_CASE(
+    "Empty room loading clears entry presence but retains the main script",
+    "[room-triggers][room-event-sections]") {
   TriggerHost host;
-  const Bytes script{1, 2};
-  REQUIRE(event::LoadRoomEventSections({{}, script, {}}, host));
+  const auto script = ts::ScriptWithCode({1, 2});
+  REQUIRE(event::LoadRoomEventSections({.entry_script = &script}, host));
+  const auto main = host.main_script;
   REQUIRE(event::LoadRoomEventSections({}, host));
-  CHECK_FALSE(host.sections);
+  REQUIRE(host.sections);
+  CHECK(host.sections != main);
+  CHECK(host.sections->Triggers().empty());
+  CHECK(host.sections->EntryScript().empty());
   CHECK_FALSE(host.entry);
-  REQUIRE(host.main_script);
-  CHECK(std::ranges::equal(host.main_script->EntryScript(), script));
+  CHECK(host.main_script == main);
+  CHECK(std::ranges::equal(host.main_script->EntryScript(),
+                           ts::ScriptImage({1, 2})));
 }
 
-TEST_CASE("Live room import refuses oversized sections before narrowing",
+TEST_CASE("Live room import refuses oversized scripts before publishing",
           "[room-triggers][room-event-sections][room-event-failure]") {
   const LiveRoomImportFixture fixture;
-  const Bytes oversized(65536, 0x7F);
-  const std::array inputs{event::RoomEventInput{.triggers = oversized},
-                          event::RoomEventInput{.entry_script = oversized},
-                          event::RoomEventInput{.doors = oversized}};
-  const std::array reasons{event::RoomEventRefusal::kTriggerExtent,
-                           event::RoomEventRefusal::kEntryScriptExtent,
+  const auto oversized = ts::ScriptOfImageSize(event::kEventScriptBytes + 1);
+  const content::RoomDoorScripts doors{oversized};
+  const std::array inputs{event::RoomEventInput{.entry_script = &oversized},
+                          event::RoomEventInput{.door_scripts = doors}};
+  const std::array reasons{event::RoomEventRefusal::kEntryScriptExtent,
                            event::RoomEventRefusal::kDoorExtent};
   for (std::size_t index = 0; index < inputs.size(); ++index) {
     const auto loaded = event::LoadLiveRoomEventSections(inputs[index]);
     REQUIRE_FALSE(loaded);
-    CHECK(loaded.error() ==
-          event::RoomEventLoadError{reasons[index], oversized.size()});
+    CHECK(loaded.error() == event::RoomEventLoadError{
+                                reasons[index], event::kEventScriptBytes + 1});
     CHECK(event::LiveRoomScriptSections() == fixture.room);
     CHECK(VS::State::LiveScriptFlag(0xA9) == fixture.load_flag);
     CHECK(event::roomChangeState == 0);
   }
 }
 
-TEST_CASE("Live room import refuses entry data beyond the VM buffer",
+TEST_CASE("Live continuation does not refuse or consume unused entry data",
           "[room-triggers][room-event-sections][room-event-failure]") {
   const LiveRoomImportFixture fixture;
-  const Bytes oversized(event::kEventScriptBytes + 1);
-  const auto loaded =
-      event::LoadLiveRoomEventSections({.entry_script = oversized});
-  REQUIRE_FALSE(loaded);
-  CHECK(loaded.error() ==
-        event::RoomEventLoadError{event::RoomEventRefusal::kEntryScriptExtent,
-                                  oversized.size()});
-  CHECK(event::LiveRoomScriptSections() == fixture.room);
-}
-
-TEST_CASE("Live continuation does not narrow or consume unused entry data",
-          "[room-triggers][room-event-sections][room-event-failure]") {
-  const LiveRoomImportFixture fixture;
-  const Bytes unused(65536, 0x7F);
+  const auto unused = ts::ScriptOfImageSize(event::kEventScriptBytes + 1);
   event::roomChangeState = 1;
   const auto loaded = event::LoadLiveRoomEventSections(
-      {.entry_script = unused, .first_entry = true});
+      {.entry_script = &unused, .first_entry = true});
   REQUIRE(loaded);
   CHECK(*loaded == event::RoomEventLoadResult::kContinuingEvent);
   CHECK(event::roomChangeState == 2);
+}
+
+namespace {
+
+Bytes BytesOf(std::span<const std::byte> bytes) {
+  Bytes values;
+  std::ranges::transform(
+      bytes, std::back_inserter(values),
+      [](std::byte value) { return std::to_integer<std::uint8_t>(value); });
+  return values;
+}
+
+// The disc door section's script at `entry`: from its table offset to the
+// next greater offset or the section's end. Empty for an entry whose offset
+// is 0 or the section's end, which name no script.
+Bytes DiscDoorScript(const Bytes& section, std::size_t entry) {
+  constexpr std::size_t kTableEntries = 16;
+  const auto half = [&section](std::size_t at) -> std::size_t {
+    return section[at] | (static_cast<std::size_t>(section[at + 1]) << 8U);
+  };
+  const std::size_t offset = half(entry * 2);
+  if (offset == 0 || offset >= section.size()) return {};
+  std::size_t end = section.size();
+  for (std::size_t other = 0; other < kTableEntries; ++other) {
+    const std::size_t next = half(other * 2);
+    if (next > offset && next < end) end = next;
+  }
+  return {section.begin() + static_cast<std::ptrdiff_t>(offset),
+          section.begin() + static_cast<std::ptrdiff_t>(end)};
+}
+
+// Checks each door entry's image against the disc section and returns how
+// many entries have a script.
+std::size_t CheckDoorScripts(const event::RoomEventSections& lease,
+                             const content::MpdFile& file,
+                             std::size_t entries) {
+  const Bytes section = BytesOf(file.door_scripts);
+  std::size_t present = 0;
+  for (std::size_t entry = 0; entry < entries; ++entry) {
+    CAPTURE(entry);
+    const Bytes script = BytesOf(std::as_bytes(lease.DoorScript(entry)));
+    CHECK(script == DiscDoorScript(section, entry));
+    present += script.empty() ? 0 : 1;
+  }
+  CHECK_FALSE(lease.HasDoorScript(entries));
+  return present;
+}
+
+struct LeaseCounts {
+  std::size_t rooms = 0;
+  std::size_t rooms_with_doors = 0;
+  std::size_t door_scripts = 0;
+  std::size_t door_triggers = 0;
+};
+
+void CheckRoomLease(const ts::ExtractedRoom& room, LeaseCounts& counts) {
+  CAPTURE(room.name);
+  const auto decoded = content::DecodeRoomGameplay(room.file);
+  if (!decoded) {
+    FAIL_CHECK(decoded.error());
+    return;
+  }
+  const content::RoomGameplay& records = decoded->records;
+  const auto& entry = records.entry_script;
+  const auto lease =
+      event::RoomEventSections::Copy({.triggers = records.triggers,
+                                      .entry_script = entry ? &*entry : nullptr,
+                                      .door_scripts = records.door_scripts});
+  if (!lease || !*lease) {
+    FAIL_CHECK("the room's events have no lease");
+    return;
+  }
+  ++counts.rooms;
+  CHECK(std::ranges::equal((*lease)->Triggers(), records.triggers));
+  CHECK(BytesOf(std::as_bytes((*lease)->EntryScript())) ==
+        BytesOf(room.file.entry_script));
+  const std::size_t present =
+      CheckDoorScripts(**lease, room.file, records.door_scripts.size());
+  counts.rooms_with_doors += present == 0 ? 0 : 1;
+  counts.door_scripts += present;
+  for (const auto& trigger : records.triggers) {
+    if (trigger.run != content::RoomTriggerRun::kDoorScript) continue;
+    ++counts.door_triggers;
+    CHECK((*lease)->HasDoorScript(trigger.target));
+  }
+}
+
+}  // namespace
+
+TEST_CASE("Extracted rooms' event leases hold the disc's triggers and scripts",
+          "[room-triggers][room-event-sections][extract]") {
+  if (ts::ExtractedRooms().empty()) {
+    SKIP("Extracted Native/data is unavailable");
+  }
+  LeaseCounts counts;
+  for (const auto& room : ts::ExtractedRooms()) {
+    CheckRoomLease(room, counts);
+  }
+  CAPTURE(counts.rooms, counts.rooms_with_doors, counts.door_scripts,
+          counts.door_triggers);
+  CHECK(counts.rooms == 512);
+  CHECK(counts.rooms_with_doors == 201);
+  // Two of the entries name the script another entry also names.
+  CHECK(counts.door_scripts == 317);
+  // Each names a door entry that has a script, so no disc trigger reaches an
+  // entry without one.
+  CHECK(counts.door_triggers == 494);
 }

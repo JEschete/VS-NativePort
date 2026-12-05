@@ -5,23 +5,26 @@
 #include <expected>
 #include <memory>
 #include <optional>
+#include <span>
 #include <variant>
 #include <vector>
 
+#include "Content/RoomGameplay.hpp"
 #include "Event/ScriptCommand.hpp"
 #include "Event/ScriptVm.hpp"
 
 namespace VS::Event {
 
+// The room's trigger and script records (Content::RoomGameplay), borrowed
+// while the room's events load.
 struct RoomEventInput {
-  ScriptCommand triggers{};
-  ScriptCommand entry_script{};
-  ScriptCommand doors{};
+  std::span<const Content::RoomTrigger> triggers = {};
+  const Content::RoomEventScript* entry_script = nullptr;
+  std::span<const std::optional<Content::RoomEventScript>> door_scripts = {};
   bool first_entry = false;
 };
 
 enum class RoomEventRefusal : std::uint8_t {
-  kTriggerExtent,
   kEntryScriptExtent,
   kDoorExtent,
   kAllocation,
@@ -39,13 +42,14 @@ class RoomEventSections;
 using RoomEventLease = std::shared_ptr<const RoomEventSections>;
 using RoomEventCopy = std::expected<RoomEventLease, RoomEventLoadError>;
 
-[[nodiscard]] std::optional<RoomEventLoadError> ValidateRoomEventInput(
-    const RoomEventInput& input);
-
-// Immutable imported bytes. The current room and an executing door script can
-// retain independent leases, including while the next room replaces its data.
+// A loaded room's immutable events: its triggers, and its entry and door
+// scripts as the images the script VM runs. The current room and an executing
+// door script can retain independent leases, including while the next room
+// replaces them.
 class RoomEventSections {
  public:
+  // A lease even for a room without events; a null lease is no loaded room.
+  // Refuses a script image over kEventScriptBytes.
   [[nodiscard]] static RoomEventCopy Copy(const RoomEventInput& input);
   RoomEventSections(const RoomEventSections&) = delete;
   RoomEventSections& operator=(const RoomEventSections&) = delete;
@@ -53,18 +57,28 @@ class RoomEventSections {
   RoomEventSections& operator=(RoomEventSections&&) = delete;
   ~RoomEventSections() = default;
 
-  [[nodiscard]] ScriptCommand Triggers() const { return triggers_; }
+  [[nodiscard]] std::span<const Content::RoomTrigger> Triggers() const {
+    return triggers_;
+  }
+  [[nodiscard]] bool HasDoorScript(std::size_t entry) const {
+    return !DoorScript(entry).empty();
+  }
+  // The entry script's image: a 0x10-byte header holding the image size and
+  // the dialog, frame-style and vibration offsets, then the code and those
+  // regions. Empty without an entry script.
   [[nodiscard]] ScriptCommand EntryScript() const { return entry_script_; }
-  [[nodiscard]] ScriptCommand Doors() const { return doors_; }
+  // The image of the door script at a door event's entry, as EntryScript().
+  // Empty for an entry without a script.
+  [[nodiscard]] ScriptCommand DoorScript(std::size_t entry) const {
+    return entry < door_scripts_.size() ? ScriptCommand{door_scripts_[entry]}
+                                        : ScriptCommand{};
+  }
 
  private:
-  explicit RoomEventSections(const RoomEventInput& input)
-      : triggers_(input.triggers.begin(), input.triggers.end()),
-        entry_script_(input.entry_script.begin(), input.entry_script.end()),
-        doors_(input.doors.begin(), input.doors.end()) {}
-  std::vector<std::uint8_t> triggers_;
+  RoomEventSections() = default;
+  std::vector<Content::RoomTrigger> triggers_;
   std::vector<std::uint8_t> entry_script_;
-  std::vector<std::uint8_t> doors_;
+  std::vector<std::vector<std::uint8_t>> door_scripts_;
 };
 
 enum class RoomEventLoadResult : std::uint8_t {
@@ -156,12 +170,9 @@ struct TriggerPlacement {
 
 enum class RoomTriggerRefusal : std::uint8_t {
   kMissingSection,
-  kOffsetTable,
-  kRecordOffset,
-  kRecordHeader,
   kCondition,
-  kShortCondition,
-  kUnterminatedRecord,
+  kConditionOperands,
+  kTarget,
   kMissingPlacement,
 };
 
@@ -203,10 +214,13 @@ class RoomTriggerHost {
 };
 
 // decomp: BATTLE.PRG func_800BEC58 (src/BATTLE/BATTLE.PRG/4DEA8.c:4945)
-// The imported offset table has at most sixteen records. Each read is bounded
-// by the supplied section, including a short table with an early sentinel.
+// Starts the first trigger answering the request whose conditions all hold,
+// in the room's order and without the MPD table's sixteen-record limit.
+// `triggers` is nothing without a loaded room. Refuses a trigger, once its
+// conditions hold, whose target exceeds the signed event id.
 [[nodiscard]] RoomTriggerResult EvaluateRoomEventTriggers(
-    const RoomTriggerQuery& query, ScriptCommand section,
+    const RoomTriggerQuery& query,
+    std::optional<std::span<const Content::RoomTrigger>> triggers,
     RoomTriggerHost& host);
 
 }  // namespace VS::Event

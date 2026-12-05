@@ -682,14 +682,6 @@ struct ZoneBounds {
   friend bool operator==(const ZoneBounds&, const ZoneBounds&) = default;
 };
 
-// The sections the room's events load from (Event_LoadRoomEventSections).
-struct RoomEventSections {
-  std::span<const std::byte> cleared{};
-  std::span<const std::byte> script{};
-  std::span<const std::byte> doors{};
-  bool first_entry = false;
-};
-
 // The orbit camera a room starts with (VS::Field::sphericalCamera).
 struct RoomEntryCamera {
   int pitch = 0;
@@ -745,11 +737,12 @@ class RoomLoadHost : public RoomFileReadHost,
   virtual void ClearRoomResetWords() = 0;
   virtual void CaptureBackgroundColors() = 0;
 
-  // The room's events: the encounter's, or the room file's.
+  // The room's events: the encounter's, or the installed room instance's
+  // triggers and scripts (Event::LoadRoomEventSections).
   [[nodiscard]] virtual bool EncounterUsesRoomEvents() const = 0;
   [[nodiscard]] virtual Event::RoomEventLoad LoadEncounterRoomEvents() = 0;
   [[nodiscard]] virtual Event::RoomEventLoad LoadRoomEvents(
-      const RoomEventSections& sections) = 0;
+      bool first_entry) = 0;
   [[nodiscard]] virtual int GameEntryMode() const = 0;
   virtual void SetGameEntryMode(int mode) = 0;
 

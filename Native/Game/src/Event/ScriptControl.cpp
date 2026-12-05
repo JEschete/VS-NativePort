@@ -273,11 +273,6 @@ enum class CurveFamily : std::uint8_t {
   return static_cast<std::uint16_t>(OperandHalf(region, offset));
 }
 
-[[nodiscard]] bool HalfFits(std::span<const std::uint8_t> region,
-                            std::uint32_t offset) {
-  return offset <= region.size() && region.size() - offset >= kHalfBytes;
-}
-
 [[nodiscard]] bool IsCurrent(ScriptLocation location, ScriptVmHost& host) {
   if (location.generation == host.RegionGeneration(location.region)) {
     return true;
@@ -733,25 +728,6 @@ struct Step {
   return false;
 }
 
-// The script of a door event: an offset from the door event section, at the
-// event id's entry of the section's leading table.
-[[nodiscard]] ScriptLocation DoorScript(ScriptVmHost& host) {
-  const std::span<const std::uint8_t> doors =
-      host.Region(ScriptRegion::kDoorEvents);
-  const int event_id = host.EventId();
-  const auto entry = static_cast<std::uint32_t>(event_id) * kHalfBytes;
-  if (event_id >= 0 && HalfFits(doors, entry)) {
-    const std::int16_t offset = OperandHalf(doors, entry);
-    if (offset >= 0 && static_cast<std::size_t>(offset) < doors.size()) {
-      return {.region = ScriptRegion::kDoorEvents,
-              .offset = static_cast<std::uint32_t>(offset),
-              .generation = host.RegionGeneration(ScriptRegion::kDoorEvents)};
-    }
-  }
-  host.Refuse(ScriptVmRefusal::kDoorScript, event_id);
-  return {};
-}
-
 [[nodiscard]] int ConfirmRequestedEvent(ScriptVmHost& host) {
   if (!host.StartConfirmed()) {
     return 0;
@@ -800,12 +776,15 @@ void StartEventScript(ScriptVmHost& host) {
       }
       break;
     case EventSource::kDoorScript: {
-      if (!host.BindRoomDoorSource()) {
-        host.Refuse(ScriptVmRefusal::kDoorScript, host.EventId());
+      // The door event's entry names its script in the room's door scripts.
+      const int entry = host.EventId();
+      if (entry < 0 ||
+          !host.BindRoomDoorSource(static_cast<std::size_t>(entry))) {
+        host.Refuse(ScriptVmRefusal::kDoorScript, entry);
         break;
       }
-      const ScriptLocation door = DoorScript(host);
-      if (door.Present() && InitializeEventScriptData(door, host)) {
+      if (InitializeEventScriptData(StartOf(ScriptRegion::kDoorEvents, host),
+                                    host)) {
         host.SetPhase(PlaybackPhase::kRunning);
         return;
       }

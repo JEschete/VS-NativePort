@@ -13,9 +13,11 @@
 #include <catch2/generators/catch_generators.hpp>
 
 #include "Event/ScriptSources.hpp"
+#include "TestSupport/RoomEvents.hpp"
 
 namespace {
 namespace event = VS::Event;
+namespace test_support = VS::test_support;
 using Buffer = std::vector<std::uint8_t>;
 
 std::shared_ptr<const Buffer> MakeBuffer() {
@@ -173,25 +175,25 @@ TEST_CASE("Script source offsets and region identities are bounded",
   CHECK_FALSE(source->View(outside));
 }
 
-TEST_CASE("Room script leases retain their original door and entry bytes",
+TEST_CASE("Room script leases retain their original door and entry images",
           "[event-vm][script-sources]") {
-  const std::array<std::uint8_t, 2> entry{0x11, 0x22};
-  const std::array<std::uint8_t, 3> doors{0x33, 0x44, 0x55};
-  auto room =
-      event::RoomEventSections::Copy({.entry_script = entry, .doors = doors});
+  const auto entry = test_support::ScriptWithCode({0x11, 0x22});
+  const auto doors = test_support::DoorScripts({{0x33, 0x44, 0x55}});
+  auto room = event::RoomEventSections::Copy(
+      {.entry_script = &entry, .door_scripts = doors});
   REQUIRE(room);
   const std::weak_ptr<const event::RoomEventSections> owner = *room;
   std::uint64_t serial = 0;
-  auto script = event::ScriptSource::FromRoom(event::ScriptRegion::kEventScript,
-                                              *room, serial);
-  auto door = event::ScriptSource::FromRoom(event::ScriptRegion::kDoorEvents,
-                                            *room, serial);
+  auto script = event::ScriptSource::FromRoomEntry(*room, serial);
+  auto door = event::ScriptSource::FromRoomDoor(*room, 0, serial);
   REQUIRE(script);
   REQUIRE(door);
+  CHECK(Required(script->At(0)).region == event::ScriptRegion::kEventScript);
+  CHECK(Required(door->At(0)).region == event::ScriptRegion::kDoorEvents);
   room->reset();
   CHECK_FALSE(owner.expired());
-  CheckBytes(script->Bytes(), entry);
-  CheckBytes(door->Bytes(), doors);
+  CheckBytes(script->Bytes(), test_support::ScriptImage({0x11, 0x22}));
+  CheckBytes(door->Bytes(), test_support::ScriptImage({0x33, 0x44, 0x55}));
   script = event::ScriptSource{};
   CHECK_FALSE(owner.expired());
   door = event::ScriptSource{};
@@ -225,14 +227,24 @@ TEST_CASE("Invalid script source preparation does not consume a generation",
       event::ScriptRegion::kEventScript, {}, serial);
   REQUIRE_FALSE(no_buffer);
   CHECK(no_buffer.error() == event::ScriptSourceError::kMissingOwner);
-  const auto no_room = event::ScriptSource::FromRoom(
-      event::ScriptRegion::kDoorEvents, {}, serial);
+  CHECK(serial == 7);
+}
+
+TEST_CASE("Invalid room script sources do not consume a generation",
+          "[event-vm][script-sources]") {
+  std::uint64_t serial = 7;
+  const auto no_room = event::ScriptSource::FromRoomEntry({}, serial);
   REQUIRE_FALSE(no_room);
   CHECK(no_room.error() == event::ScriptSourceError::kMissingOwner);
-  const auto not_a_room_region = event::ScriptSource::FromRoom(
-      event::ScriptRegion::kSubroutine, {}, serial);
-  REQUIRE_FALSE(not_a_room_region);
-  CHECK(not_a_room_region.error() == event::ScriptSourceError::kRegion);
+  const auto no_door_room = event::ScriptSource::FromRoomDoor({}, 0, serial);
+  REQUIRE_FALSE(no_door_room);
+  CHECK(no_door_room.error() == event::ScriptSourceError::kMissingOwner);
+  const auto doors = test_support::DoorScripts({{0x33}});
+  const auto room = event::RoomEventSections::Copy({.door_scripts = doors});
+  REQUIRE(room);
+  const auto absent = event::ScriptSource::FromRoomDoor(*room, 1, serial);
+  REQUIRE_FALSE(absent);
+  CHECK(absent.error() == event::ScriptSourceError::kMissingScript);
   CHECK(serial == 7);
 }
 
@@ -335,8 +347,11 @@ TEST_CASE("Rejected script mounts preserve the current owner and generation",
              event::ScriptSourceError::kMissingOwner);
   CheckError(mounts.MountBuffer(event::ScriptRegion::kNone, MakeBuffer()),
              event::ScriptSourceError::kRegion);
-  CheckError(mounts.MountRoom(event::ScriptRegion::kSubroutine, {}),
-             event::ScriptSourceError::kRegion);
+  CheckError(mounts.MountRoomEntry({}),
+             event::ScriptSourceError::kMissingOwner);
+  const auto room = Required(event::RoomEventSections::Copy({}));
+  CheckError(mounts.MountRoomDoor(room, 0),
+             event::ScriptSourceError::kMissingScript);
   CHECK(Required(mounts.Lease(region)).Generation() == first.Generation());
   REQUIRE(mounts.MountBuffer(region, MakeBuffer()));
   CHECK(Required(mounts.Lease(region)).Generation() == first.Generation() + 1);
@@ -363,18 +378,18 @@ TEST_CASE("Script mount abandonment releases uses without resetting serials",
 
 TEST_CASE("Mounted room sources keep independent entry and door leases",
           "[event-vm][script-sources]") {
-  const std::array<std::uint8_t, 2> entry{0x11, 0x22};
-  const std::array<std::uint8_t, 3> doors{0x33, 0x44, 0x55};
-  auto room = Required(
-      event::RoomEventSections::Copy({.entry_script = entry, .doors = doors}));
+  const auto entry = test_support::ScriptWithCode({0x11, 0x22});
+  const auto doors = test_support::DoorScripts({{0x33, 0x44, 0x55}});
+  auto room = Required(event::RoomEventSections::Copy(
+      {.entry_script = &entry, .door_scripts = doors}));
   const std::weak_ptr<const event::RoomEventSections> owner = room;
   event::ScriptSourceMounts mounts;
-  REQUIRE(mounts.MountRoom(event::ScriptRegion::kEventScript, room));
-  REQUIRE(mounts.MountRoom(event::ScriptRegion::kDoorEvents, room));
+  REQUIRE(mounts.MountRoomEntry(room));
+  REQUIRE(mounts.MountRoomDoor(room, 0));
   room.reset();
   auto door = Required(mounts.Lease(event::ScriptRegion::kDoorEvents));
   REQUIRE(mounts.Clear(event::ScriptRegion::kEventScript));
-  CheckBytes(door.Bytes(), doors);
+  CheckBytes(door.Bytes(), test_support::ScriptImage({0x33, 0x44, 0x55}));
   mounts.Reset();
   CHECK_FALSE(owner.expired());
   door = {};
@@ -501,18 +516,20 @@ TEST_CASE("Prepared script moves transfer the single publication right",
 
 TEST_CASE("Room source preparation can precede nonallocating publication",
           "[event-vm][script-sources]") {
-  const std::array<std::uint8_t, 2> entry{0x11, 0x22};
-  auto room = Required(event::RoomEventSections::Copy({.entry_script = entry}));
+  const auto entry = test_support::ScriptWithCode({0x11, 0x22});
+  auto room =
+      Required(event::RoomEventSections::Copy({.entry_script = &entry}));
   const std::weak_ptr<const event::RoomEventSections> owner = room;
   event::ScriptSourceMounts mounts;
   const auto region = event::ScriptRegion::kEventScript;
-  auto prepared = mounts.PrepareRoom(region, room);
+  auto prepared = mounts.PrepareRoomEntry(room);
   REQUIRE(prepared);
   room.reset();
   CHECK_FALSE(owner.expired());
   CheckError(mounts.Lease(region), event::ScriptSourceError::kMissingOwner);
   REQUIRE(mounts.Publish(std::move(*prepared)));
-  CheckBytes(Required(mounts.Lease(region)).Bytes(), entry);
+  CheckBytes(Required(mounts.Lease(region)).Bytes(),
+             test_support::ScriptImage({0x11, 0x22}));
   mounts.Reset();
   CHECK(owner.expired());
 }

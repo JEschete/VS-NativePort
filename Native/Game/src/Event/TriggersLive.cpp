@@ -108,7 +108,7 @@ class LiveRoomSectionHost final : public RoomEventSectionHost {
   }
   RoomEventCopy CopySections(const RoomEventInput& input) override {
     auto sections = RoomEventSections::Copy(input);
-    if (!sections || input.entry_script.empty()) {
+    if (!sections || input.entry_script == nullptr) {
       return sections;
     }
     auto source = PrepareLiveRoomEntrySource(*sections);
@@ -116,8 +116,9 @@ class LiveRoomSectionHost final : public RoomEventSectionHost {
       VS::Core::Warnf("event",
                       "Room entry source preparation refused: reason=%d",
                       static_cast<int>(source.error()));
-      return std::unexpected(RoomEventLoadError{
-          RoomEventRefusal::kSourcePreparation, input.entry_script.size()});
+      return std::unexpected(
+          RoomEventLoadError{RoomEventRefusal::kSourcePreparation,
+                             (*sections)->EntryScript().size()});
     }
     prepared_source_ = std::move(*source);
     prepared_room_ = *sections;
@@ -171,7 +172,10 @@ RoomTriggerResult EvaluateLiveRoomEventTriggers(const RoomTriggerQuery& query) {
   const auto room = LiveRoomScriptSections();
   LiveRoomTriggerHost host;
   return EvaluateRoomEventTriggers(
-      query, room ? room->Triggers() : ScriptCommand{}, host);
+      query,
+      room ? std::optional{room->Triggers()}
+           : std::optional<std::span<const Content::RoomTrigger>>{},
+      host);
 }
 
 RoomEventLoad LoadLiveRoomEventSections(RoomEventInput input) {

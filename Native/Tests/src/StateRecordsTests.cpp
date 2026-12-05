@@ -2,7 +2,6 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
-#include <span>
 #include <string>
 #include <vector>
 
@@ -30,6 +29,7 @@
 #include "State/StateFlags.hpp"
 #include "State/Timers.hpp"
 #include "TestSupport/ChannelWarnings.hpp"
+#include "TestSupport/RoomEvents.hpp"
 
 using VS::Battle::ActionState;
 
@@ -127,26 +127,15 @@ struct LiveTimerState {
 
 struct LiveTimerExpiry {
   LiveTimerState saved;
-  static constexpr std::size_t kTriggerSlots = 16;
-  static constexpr std::uint16_t kNoTrigger = 0xFFFF;
-  static constexpr std::uint8_t kPlayEvent = 0xFF;
   static constexpr std::uint8_t kExpiryEvent = 9;
 
-  struct TriggerTable {
-    std::array<std::uint16_t, kTriggerSlots> offsets{};
-    std::array<std::uint8_t, 4> trigger{};
-  } table;
-
+  // One unconditional trigger playing event file 9 on timer expiry.
   LiveTimerExpiry() {
-    table.offsets.fill(kNoTrigger);
-    table.offsets[0] =
-        static_cast<std::uint16_t>(offsetof(TriggerTable, trigger));
-    table.trigger = {static_cast<std::uint8_t>(state::kSceneTimerExpiryTrigger),
-                     kExpiryEvent, 0, kPlayEvent};
-    const auto bytes = std::as_bytes(std::span(&table, 1));
-    const auto room = VS::Event::RoomEventSections::Copy(
-        {.triggers = {reinterpret_cast<const std::uint8_t*>(bytes.data()),
-                      bytes.size()}});
+    const std::vector triggers{VS::test_support::Trigger(
+        {}, kExpiryEvent,
+        static_cast<std::uint32_t>(state::kSceneTimerExpiryTrigger))};
+    const auto room =
+        VS::Event::RoomEventSections::Copy({.triggers = triggers});
     REQUIRE(room);
     VS::Event::PublishLiveRoomScriptSections(*room);
     VS::Event::playbackPhase = 0;

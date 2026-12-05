@@ -1030,20 +1030,14 @@ void SetRoomExtent(RoomLoadHost& host) {
                                             .max_z = extent.rows}));
 }
 
-// The room's events: the encounter's, or the room file's sections. A new
-// game's first room is then marked entered.
-[[nodiscard]] Event::RoomEventLoad LoadRoomFileEvents(
-    RoomLoadHost& host, std::span<const std::byte> file,
-    const RoomFileLayout& layout) {
+// The room's events: the encounter's, or the installed room's. A new game's
+// first room is then marked entered.
+[[nodiscard]] Event::RoomEventLoad LoadRoomFileEvents(RoomLoadHost& host) {
   Event::RoomEventLoad result;
   if (!host.EncounterUsesRoomEvents()) {
     result = host.LoadEncounterRoomEvents();
   } else {
-    result = host.LoadRoomEvents(
-        {.cleared = Section(file, layout.cleared),
-         .script = Section(file, layout.script),
-         .doors = Section(file, layout.doors),
-         .first_entry = host.GameEntryMode() == kNewGameEntryMode});
+    result = host.LoadRoomEvents(host.GameEntryMode() == kNewGameEntryMode);
   }
   if (result && host.GameEntryMode() == kNewGameEntryMode) {
     host.SetGameEntryMode(kResumedNewGameEntryMode);
@@ -1079,7 +1073,7 @@ struct LoadedRoomFile {
   SetRoomExtent(host);
   host.ClearRoomResetWords();
   host.CaptureBackgroundColors();
-  const auto event_result = LoadRoomFileEvents(host, file, *layout);
+  const auto event_result = LoadRoomFileEvents(host);
   if (!event_result) {
     host.Refuse(RoomLoadRefusal::kRoomEventLoad, room_id);
     ReleaseOwnedRoomSections(host, kCurrentRoomOwner);

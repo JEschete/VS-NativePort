@@ -7,6 +7,7 @@
 #include <span>
 #include <stdexcept>
 #include <string>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -49,6 +50,7 @@
 #include "State/SceneTimerLive.hpp"
 #include "State/ScriptFlagsLive.hpp"
 #include "State/Timers.hpp"
+#include "TestSupport/RoomEvents.hpp"
 #include "TestSupport/ScriptOpcodes.hpp"
 #include "nlohmann/json.hpp"
 
@@ -56,6 +58,7 @@ using VS::Legacy::ClearOTagR;
 
 namespace {
 namespace event = VS::Event;
+namespace test_support = VS::test_support;
 namespace content = VS::Content;
 using Bytes = std::vector<std::uint8_t>;
 using Handler = event::ScriptOpcode;
@@ -769,6 +772,14 @@ void CheckMountedByte(std::uint8_t value, std::uint64_t generation) {
   CHECK(source.Generation() == generation);
   REQUIRE_FALSE(source.Bytes().empty());
   CHECK(source.Bytes().front() == value);
+}
+
+// The main region holds the image of a room entry script of only `code`.
+void CheckMountedEntryCode(std::uint8_t code, std::uint64_t generation) {
+  const auto source =
+      event::LeaseLiveScriptSource(event::ScriptRegion::kEventScript).value();
+  CHECK(source.Generation() == generation);
+  CHECK(std::ranges::equal(source.Bytes(), test_support::ScriptImage({code})));
 }
 
 std::array<event::ScriptLocation, 2> observed{};
@@ -1748,7 +1759,7 @@ void CheckContinuingRoomSources(std::uint64_t main_generation,
   if (room) {
     CHECK(room->EntryScript().empty());
   }
-  CheckMountedByte(0x11, main_generation);
+  CheckMountedEntryCode(0x11, main_generation);
   CHECK(event::LeaseLiveScriptSource(event::ScriptRegion::kDoorEvents)
             .value()
             .Generation() == door_generation);
@@ -1761,51 +1772,64 @@ struct MountedRoomSources {
 };
 
 MountedRoomSources ImportTestRoomSources() {
-  Bytes entry{0x11};
-  const Bytes doors{0x22};
+  auto entry = test_support::ScriptWithCode({0x11});
+  const auto doors = test_support::DoorScripts({{0x22}});
   VS::State::SetLiveScriptFlag(32, 0x7F);
-  REQUIRE(event::ImportLiveRoomScripts(
-              {.entry_script = entry, .doors = doors, .first_entry = true}) ==
+  REQUIRE(event::ImportLiveRoomScripts({.entry_script = &entry,
+                                        .door_scripts = doors,
+                                        .first_entry = true}) ==
           event::RoomEventLoadResult::kReady);
   CHECK(VS::State::LiveScriptFlag(32) == 0x7F);
   const auto main_generation =
       event::LeaseLiveScriptSource(event::ScriptRegion::kEventScript)
           .value()
           .Generation();
-  entry.front() = 0x99;
-  CheckMountedByte(0x11, main_generation);
-  REQUIRE(event::LiveScriptVm().BindRoomDoorSource());
+  entry.code.front() = std::byte{0x99};
+  CheckMountedEntryCode(0x11, main_generation);
+  REQUIRE(event::LiveScriptVm().BindRoomDoorSource(0));
   const auto door_generation =
       event::LeaseLiveScriptSource(event::ScriptRegion::kDoorEvents)
           .value()
           .Generation();
   return {event::LiveRoomScriptSections(), main_generation, door_generation};
 }
+
+// The live room's door entries 0 and 1 hold code 0x22 and 0x33; entry 2 has
+// no script to bind.
+void CheckLiveDoorScripts(const event::RoomEventSections& room) {
+  CHECK(std::ranges::equal(room.DoorScript(0),
+                           test_support::ScriptImage({0x22})));
+  CHECK(std::ranges::equal(room.DoorScript(1),
+                           test_support::ScriptImage({0x33})));
+  CHECK_FALSE(event::LiveScriptVm().BindRoomDoorSource(2));
+}
 }  // namespace
 
 TEST_CASE("Production room event boundary publishes exact owned script sources",
           "[event-vm-live][room-triggers]") {
   LiveRoomFixture fixture;
-  Bytes entry{0x55, 0x66};
-  const Bytes triggers{0xFF, 0xFF};
-  const Bytes doors{0x22, 0x33};
+  auto entry = test_support::ScriptWithCode({0x55, 0x66});
+  const std::vector triggers{test_support::Trigger({}, 9)};
+  const auto doors = test_support::DoorScripts({{0x22}, {0x33}});
   const auto loaded = event::LoadLiveRoomEventSections({.triggers = triggers,
-                                                        .entry_script = entry,
-                                                        .doors = doors,
+                                                        .entry_script = &entry,
+                                                        .door_scripts = doors,
                                                         .first_entry = true});
   REQUIRE(loaded);
   CHECK(*loaded == event::RoomEventLoadResult::kReady);
   const auto source =
       event::LeaseLiveScriptSource(event::ScriptRegion::kEventScript);
   REQUIRE(source);
-  CHECK(source->Bytes().size() == entry.size());
-  entry[0] = 0;
-  CHECK(source->Bytes().front() == 0x55);
+  const auto image = test_support::ScriptImage({0x55, 0x66});
+  CHECK(std::ranges::equal(source->Bytes(), image));
+  entry.code[0] = std::byte{0};
+  CHECK(source->Bytes()[test_support::kScriptCodeAt] == 0x55);
   const auto room = event::LiveRoomScriptSections();
   REQUIRE(room);
-  CHECK(std::ranges::equal(room->Doors(), doors));
+  CHECK(std::ranges::equal(room->Triggers(), triggers));
+  CheckLiveDoorScripts(*room);
   event::FreeLiveRoomScripts();
-  CHECK(source->Bytes().front() == 0x55);
+  CHECK(std::ranges::equal(source->Bytes(), image));
 }
 
 TEST_CASE("Native immediate flag arithmetic matches actual safe original cases",
@@ -3675,10 +3699,11 @@ TEST_CASE("Live room import owns entry data and preserves ongoing room scripts",
   const LiveRoomFixture fixture;
   const auto mounted = ImportTestRoomSources();
   event::roomChangeState = 1;
-  const Bytes ignored_entry(event::kEventScriptBytes + 1, 0x55);
-  const Bytes next_doors{0x33};
+  const auto ignored_entry =
+      test_support::ScriptOfImageSize(event::kEventScriptBytes + 1, 0x55);
+  const auto next_doors = test_support::DoorScripts({{0x33}});
   REQUIRE(event::ImportLiveRoomScripts(
-              {.entry_script = ignored_entry, .doors = next_doors}) ==
+              {.entry_script = &ignored_entry, .door_scripts = next_doors}) ==
           event::RoomEventLoadResult::kContinuingEvent);
   CHECK(VS::State::LiveScriptFlag(32) == 0);
   CheckRoomEntryState(event::PlaybackPhase::kIdle, 2, false);
@@ -3695,8 +3720,8 @@ TEST_CASE("Live room import owns entry data and preserves ongoing room scripts",
 TEST_CASE("Live room import rejects invalid entry before changing state",
           "[event-vm-live][room-triggers][script-sources]") {
   const LiveRoomFixture fixture;
-  const Bytes entry{0x11};
-  REQUIRE(event::ImportLiveRoomScripts({.entry_script = entry}) ==
+  const auto entry = test_support::ScriptWithCode({0x11});
+  REQUIRE(event::ImportLiveRoomScripts({.entry_script = &entry}) ==
           event::RoomEventLoadResult::kReady);
   const auto room = event::LiveRoomScriptSections();
   const auto generation =
@@ -3704,16 +3729,17 @@ TEST_CASE("Live room import rejects invalid entry before changing state",
           .value()
           .Generation();
   MarkRoomStopPending();
-  const Bytes oversized(event::kEventScriptBytes + 1, 0);
+  const auto oversized =
+      test_support::ScriptOfImageSize(event::kEventScriptBytes + 1);
   const auto refused =
-      event::ImportLiveRoomScripts({.entry_script = oversized});
+      event::ImportLiveRoomScripts({.entry_script = &oversized});
   REQUIRE_FALSE(refused.has_value());
   if (!refused) {
     CHECK(refused.error().reason ==
           event::RoomEventRefusal::kEntryScriptExtent);
   }
   CHECK(event::LiveRoomScriptSections() == room);
-  CheckMountedByte(0x11, generation);
+  CheckMountedEntryCode(0x11, generation);
   CheckRoomEntryState(event::PlaybackPhase::kRunning, 3, true);
   CHECK(VS::State::LiveScriptFlag(32) == 0x55);
   CHECK(VS::State::LiveScriptFlag(0xA9) == 0x66);
@@ -3725,17 +3751,21 @@ TEST_CASE("Live room import commits stop transitions and accepts empty rooms",
   std::weak_ptr<const Bytes> previous;
   const auto old_source = MountScript({0x11}, &previous);
   MarkRoomStopPending();
-  const Bytes entry{0x22};
-  REQUIRE(event::ImportLiveRoomScripts({.entry_script = entry}) ==
+  const auto entry = test_support::ScriptWithCode({0x22});
+  REQUIRE(event::ImportLiveRoomScripts({.entry_script = &entry}) ==
           event::RoomEventLoadResult::kReady);
   CHECK(previous.expired());
-  CheckMountedByte(0x22, old_source.generation + 1);
+  CheckMountedEntryCode(0x22, old_source.generation + 1);
   CheckRoomEntryState(event::PlaybackPhase::kIdle, 0, false);
   CHECK(VS::State::LiveScriptFlag(32) == 0);
   CHECK(VS::State::LiveScriptFlag(0xA9) == 0);
   REQUIRE(event::ImportLiveRoomScripts({}) ==
           event::RoomEventLoadResult::kReady);
-  CHECK_FALSE(event::LiveRoomScriptSections());
+  const auto empty = event::LiveRoomScriptSections();
+  REQUIRE(empty);
+  CHECK(std::make_tuple(empty->Triggers().empty(), empty->EntryScript().empty(),
+                        empty->HasDoorScript(0)) ==
+        std::make_tuple(true, true, false));
   CHECK(event::hasRoomEntryScript == 0);
-  CheckMountedByte(0x22, old_source.generation + 1);
+  CheckMountedEntryCode(0x22, old_source.generation + 1);
 }

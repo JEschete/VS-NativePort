@@ -1783,12 +1783,10 @@ class RoomLoadRecorder
     Log("LoadEncounterRoomEvents");
     return event_result;
   }
-  [[nodiscard]] VS::Event::RoomEventLoad LoadRoomEvents(
-      const RoomEventSections& sections) override {
+  [[nodiscard]] VS::Event::RoomEventLoad LoadRoomEvents(bool first) override {
     Log("LoadRoomEvents");
-    event_sizes = {sections.cleared.size(), sections.script.size(),
-                   sections.doors.size()};
-    first_entry = sections.first_entry;
+    ++event_loads;
+    first_entry = first;
     return event_result;
   }
   [[nodiscard]] int GameEntryMode() const override { return entry_mode; }
@@ -1853,7 +1851,7 @@ class RoomLoadRecorder
   bool room_events = true;
   VS::Event::RoomEventLoad event_result =
       VS::Event::RoomEventLoadResult::kReady;
-  std::vector<std::size_t> event_sizes;
+  int event_loads = 0;
   bool first_entry = false;
   int entry_mode = kNewGameEntryMode;
   int cleared_statuses = 0;
@@ -1978,7 +1976,7 @@ TEST_CASE("Finishing a room load stores its events and enemies",
           "[field][field-room-loading]") {
   RoomLoadRecorder host;
   FinishRoomLoad(host, 2);
-  CHECK(host.event_sizes == std::vector<std::size_t>{4, 8, 4});
+  CHECK(host.event_loads == 1);
   CHECK(host.first_entry);
   CHECK(host.entry_mode == kResumedNewGameEntryMode);
   CHECK(host.stored == StandardRoom().enemies);
@@ -2207,7 +2205,7 @@ TEST_CASE("An encounter room loads the encounter's events",
   CHECK(LogFrom(encounter.log, "CaptureBackgroundColors", 3) ==
         std::vector<std::string>{"CaptureBackgroundColors",
                                  "LoadEncounterRoomEvents", "StorePlacements"});
-  CHECK(encounter.event_sizes.empty());
+  CHECK(encounter.event_loads == 0);
   CHECK(encounter.entry_mode == kResumedNewGameEntryMode);
 }
 

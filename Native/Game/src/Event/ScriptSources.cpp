@@ -83,12 +83,8 @@ std::expected<ScriptSource, ScriptSourceError> ScriptSource::FromBuffer(
   return ScriptSource(region, bytes, std::move(owner), *generation);
 }
 
-std::expected<ScriptSource, ScriptSourceError> ScriptSource::FromRoom(
-    ScriptRegion region, RoomEventLease room, std::uint64_t& serial) noexcept {
-  if (region != ScriptRegion::kEventScript &&
-      region != ScriptRegion::kDoorEvents) {
-    return std::unexpected(ScriptSourceError::kRegion);
-  }
+std::expected<ScriptSource, ScriptSourceError> ScriptSource::FromRoomEntry(
+    RoomEventLease room, std::uint64_t& serial) noexcept {
   if (!room) {
     return std::unexpected(ScriptSourceError::kMissingOwner);
   }
@@ -96,11 +92,28 @@ std::expected<ScriptSource, ScriptSourceError> ScriptSource::FromRoom(
   if (!generation) {
     return std::unexpected(generation.error());
   }
-  const ScriptCommand bytes = region == ScriptRegion::kEventScript
-                                  ? room->EntryScript()
-                                  : room->Doors();
+  const ScriptCommand bytes = room->EntryScript();
   std::shared_ptr<const std::uint8_t> owner(room, bytes.data());
-  return ScriptSource(region, bytes, std::move(owner), *generation);
+  return ScriptSource(ScriptRegion::kEventScript, bytes, std::move(owner),
+                      *generation);
+}
+
+std::expected<ScriptSource, ScriptSourceError> ScriptSource::FromRoomDoor(
+    RoomEventLease room, std::size_t entry, std::uint64_t& serial) noexcept {
+  if (!room) {
+    return std::unexpected(ScriptSourceError::kMissingOwner);
+  }
+  const ScriptCommand bytes = room->DoorScript(entry);
+  if (bytes.empty()) {
+    return std::unexpected(ScriptSourceError::kMissingScript);
+  }
+  const auto generation = NextScriptSourceGeneration(serial);
+  if (!generation) {
+    return std::unexpected(generation.error());
+  }
+  std::shared_ptr<const std::uint8_t> owner(room, bytes.data());
+  return ScriptSource(ScriptRegion::kDoorEvents, bytes, std::move(owner),
+                      *generation);
 }
 
 std::optional<ScriptLocation> ScriptSource::At(
@@ -156,13 +169,13 @@ ScriptSourceMounts::PrepareBuffer(
 }
 
 std::expected<PreparedScriptSource, ScriptSourceError>
-ScriptSourceMounts::PrepareRoom(ScriptRegion region,
-                                RoomEventLease room) noexcept {
-  auto source = ScriptSource::FromRoom(region, std::move(room), serial_);
+ScriptSourceMounts::PrepareRoomEntry(RoomEventLease room) noexcept {
+  auto source = ScriptSource::FromRoomEntry(std::move(room), serial_);
   if (!source) {
     return std::unexpected(source.error());
   }
-  return PreparedScriptSource(this, region, std::move(*source));
+  return PreparedScriptSource(this, ScriptRegion::kEventScript,
+                              std::move(*source));
 }
 
 std::expected<void, ScriptSourceError> ScriptSourceMounts::Publish(
@@ -188,13 +201,23 @@ std::expected<void, ScriptSourceError> ScriptSourceMounts::MountBuffer(
   return Publish(std::move(*prepared));
 }
 
-std::expected<void, ScriptSourceError> ScriptSourceMounts::MountRoom(
-    ScriptRegion region, RoomEventLease room) noexcept {
-  auto prepared = PrepareRoom(region, std::move(room));
+std::expected<void, ScriptSourceError> ScriptSourceMounts::MountRoomEntry(
+    RoomEventLease room) noexcept {
+  auto prepared = PrepareRoomEntry(std::move(room));
   if (!prepared) {
     return std::unexpected(prepared.error());
   }
   return Publish(std::move(*prepared));
+}
+
+std::expected<void, ScriptSourceError> ScriptSourceMounts::MountRoomDoor(
+    RoomEventLease room, std::size_t entry) noexcept {
+  auto source = ScriptSource::FromRoomDoor(std::move(room), entry, serial_);
+  if (!source) {
+    return std::unexpected(source.error());
+  }
+  return Publish(PreparedScriptSource(this, ScriptRegion::kDoorEvents,
+                                      std::move(*source)));
 }
 
 std::expected<ScriptSource, ScriptSourceError> ScriptSourceMounts::Lease(

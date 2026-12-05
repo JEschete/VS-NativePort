@@ -21,6 +21,7 @@ enum class ScriptSourceError : std::uint8_t {
   kUseDepth,
   kRetentionAllocation,
   kPreparedSource,
+  kMissingScript,
 };
 
 // Keep this counter outside resettable module data; clearing a mount does not
@@ -46,8 +47,14 @@ class ScriptSource {
   FromBuffer(ScriptRegion region,
              std::shared_ptr<const std::vector<std::uint8_t>> buffer,
              std::uint64_t& serial) noexcept;
-  [[nodiscard]] static std::expected<ScriptSource, ScriptSourceError> FromRoom(
-      ScriptRegion region, RoomEventLease room, std::uint64_t& serial) noexcept;
+  // The room's entry script, in kEventScript.
+  [[nodiscard]] static std::expected<ScriptSource, ScriptSourceError>
+  FromRoomEntry(RoomEventLease room, std::uint64_t& serial) noexcept;
+  // The room's door script at `entry`, in kDoorEvents; refuses an entry
+  // without one.
+  [[nodiscard]] static std::expected<ScriptSource, ScriptSourceError>
+  FromRoomDoor(RoomEventLease room, std::size_t entry,
+               std::uint64_t& serial) noexcept;
 
   [[nodiscard]] ScriptCommand Bytes() const noexcept { return bytes_; }
   [[nodiscard]] std::uint64_t Generation() const noexcept {
@@ -111,14 +118,16 @@ class ScriptSourceMounts {
       ScriptRegion region,
       std::shared_ptr<const std::vector<std::uint8_t>> buffer) noexcept;
   [[nodiscard]] std::expected<PreparedScriptSource, ScriptSourceError>
-  PrepareRoom(ScriptRegion region, RoomEventLease room) noexcept;
+  PrepareRoomEntry(RoomEventLease room) noexcept;
   [[nodiscard]] std::expected<void, ScriptSourceError> Publish(
       PreparedScriptSource&& prepared) noexcept;
   [[nodiscard]] std::expected<void, ScriptSourceError> MountBuffer(
       ScriptRegion region,
       std::shared_ptr<const std::vector<std::uint8_t>> buffer) noexcept;
-  [[nodiscard]] std::expected<void, ScriptSourceError> MountRoom(
-      ScriptRegion region, RoomEventLease room) noexcept;
+  [[nodiscard]] std::expected<void, ScriptSourceError> MountRoomEntry(
+      RoomEventLease room) noexcept;
+  [[nodiscard]] std::expected<void, ScriptSourceError> MountRoomDoor(
+      RoomEventLease room, std::size_t entry) noexcept;
   // A persistent lease for UI/data consumers, not an automatic callback guard.
   [[nodiscard]] std::expected<ScriptSource, ScriptSourceError> Lease(
       ScriptRegion region) const noexcept;

@@ -47,7 +47,8 @@ enum class ScriptThreadId : std::int32_t {
   kContext3 = 3,
 };
 
-// Where a script lies.
+// Where a script lies: the event script (an event file or the room's entry
+// script), the door script being run, or the subroutine.
 enum class ScriptRegion : std::uint8_t {
   kNone,
   kEventScript,
@@ -403,10 +404,11 @@ class ScriptVmHost {
   virtual void ClearScriptControlledActors() = 0;
 
   // Event files and the script buffers.
-  // Select the current room's door source only when starting a new door
-  // event. Room replacement must not rebind an already executing source.
-  // Failure preserves the previous mount.
-  [[nodiscard]] virtual bool BindRoomDoorSource() = 0;
+  // Mount the current room's door script at `entry` only when starting a new
+  // door event. Room replacement must not rebind an already executing source.
+  // Failure, including an entry without a script, preserves the previous
+  // mount.
+  [[nodiscard]] virtual bool BindRoomDoorSource(std::size_t entry) = 0;
   [[nodiscard]] virtual EventFileStatus EventFile() const = 0;
   // False leaves no request or outstanding write to the destination.
   [[nodiscard]] virtual bool QueueEventFileLoad(int event_id,

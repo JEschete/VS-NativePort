@@ -36,8 +36,9 @@ edits, as `--force` does.
 
 The game requires `mpd-room` version 1 and loads each room it reads from `room.json` (`Content/ConvertedRooms.hpp`),
 never the disc file or `import\room.json`; the section loader installs the loaded definition as the current room's
-instance (`Field/LoadedRoom.hpp`). The room events and placements still read the definition's canonical MPD encoding
-(EC-04-T-MPD) until they read the records (#198).
+instance (`Field/LoadedRoom.hpp`). The room events load the instance's triggers and scripts, one script image per
+door entry with no offset table. The placements still read the definition's canonical MPD encoding (EC-04-T-MPD),
+which limits a room to sixteen door scripts, until they read the records (#198).
 
 ### 6.9 Zones (ZND → CSV tables, #199, #517)
 

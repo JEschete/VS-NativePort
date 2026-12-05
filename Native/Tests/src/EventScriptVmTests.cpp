@@ -23,9 +23,11 @@
 #include "Event/ScriptSources.hpp"
 #include "Event/ScriptSplashCommands.hpp"
 #include "Event/ScriptVm.hpp"
+#include "TestSupport/RoomEvents.hpp"
 
 namespace {
 namespace event = VS::Event;
+namespace test_support = VS::test_support;
 using Bytes = std::vector<std::uint8_t>;
 using Location = event::ScriptLocation;
 using Region = event::ScriptRegion;
@@ -86,6 +88,7 @@ class RecordingHost final : public event::ScriptVmHost {
   bool owns_chained = false;
   bool door_binding_succeeds = true;
   int door_bindings = 0;
+  std::size_t door_entry = 0;
   event::ScriptSourceMounts* source_mounts = nullptr;
   event::RoomEventLease current_room;
   std::int16_t event_id = 0;
@@ -278,15 +281,14 @@ class RecordingHost final : public event::ScriptVmHost {
     return controlled.at(static_cast<std::size_t>(actor));
   }
   void ClearScriptControlledActors() override { controlled.fill(false); }
-  bool BindRoomDoorSource() override {
+  bool BindRoomDoorSource(std::size_t entry) override {
     ++door_bindings;
+    door_entry = entry;
     if (!door_binding_succeeds) {
       return false;
     }
     return source_mounts == nullptr ||
-           source_mounts
-               ->MountRoom(event::ScriptRegion::kDoorEvents, current_room)
-               .has_value();
+           source_mounts->MountRoomDoor(current_room, entry).has_value();
   }
   event::EventFileStatus EventFile() const override { return file; }
   bool QueueEventFileLoad(int id, event::EventBuffer destination) override {
@@ -2187,22 +2189,40 @@ TEST_CASE(
   event::UpdateEventPlayback(host);
   CHECK(host.cursors[0] == At(16));
   host.regions[2] = host.regions[1];
-  Half(host.regions[2], 0, 0);
   host.source = event::EventSource::kDoorScript;
   host.phase = event::PlaybackPhase::kStarting;
   event::UpdateEventPlayback(host);
   CHECK(host.cursors[0] == At(16, Region::kDoorEvents));
-  for (int selector : {-1, 64, 32767}) {
-    host.event_id = static_cast<std::int16_t>(selector);
-    host.phase = event::PlaybackPhase::kStarting;
-    event::UpdateEventPlayback(host);
-    CHECK_FALSE(host.cursors[0].Present());
-  }
   host.phase = event::PlaybackPhase::kLoading;
   host.file = event::EventFileStatus::kNone;
   event::UpdateEventPlayback(host);
   CHECK(host.refusals.back().first == Refusal::kMissingEventFile);
   CHECK(host.phase == event::PlaybackPhase::kIdle);
+}
+
+TEST_CASE(
+    "VM door playback binds the selected entry and refuses a negative one",
+    "[event-vm]") {
+  RecordingHost host;
+  Header(host);
+  host.regions[2] = host.regions[1];
+  host.source = event::EventSource::kDoorScript;
+  // Any entry the selector names is bound as the door script; no table
+  // limits it.
+  for (const std::int16_t selector : {std::int16_t{64}, std::int16_t{32767}}) {
+    host.event_id = selector;
+    host.phase = event::PlaybackPhase::kStarting;
+    event::UpdateEventPlayback(host);
+    CHECK(host.door_entry == static_cast<std::size_t>(selector));
+    CHECK(host.cursors[0] == At(16, Region::kDoorEvents));
+  }
+  host.event_id = -1;
+  host.phase = event::PlaybackPhase::kStarting;
+  event::UpdateEventPlayback(host);
+  CHECK_FALSE(host.cursors[0].Present());
+  CHECK(host.door_bindings == 2);
+  CHECK(host.refusals ==
+        std::vector<std::pair<Refusal, int>>{{Refusal::kDoorScript, -1}});
 }
 
 TEST_CASE("VM finished playback waits for the camera before releasing actors",
@@ -3063,9 +3083,12 @@ void RequireSourceChange(std::expected<void, event::ScriptSourceError> result) {
   REQUIRE(result.has_value());
 }
 
+// A door script's code follows its 16-byte header.
+constexpr int kDoorCode = test_support::kScriptCodeAt;
+
 void CheckDoorInstruction(RecordingHost& host, Location cursor,
                           std::uint64_t generation, std::uint8_t opcode) {
-  CHECK(cursor == At(16, Region::kDoorEvents, generation));
+  CHECK(cursor == At(kDoorCode, Region::kDoorEvents, generation));
   CHECK(host.Region(Region::kDoorEvents)[cursor.offset] == opcode);
 }
 }  // namespace
@@ -3111,21 +3134,24 @@ TEST_CASE("VM keeps executing old room doors until a new door event starts",
           "[event-vm][event-vm-lifetime][script-sources]") {
   RecordingHost host;
   Header(host);
-  auto doors = host.regions[1];
-  doors[16] = 0x22;
-  auto old_room = event::RoomEventSections::Copy({.doors = doors}).value();
+  const VS::Content::RoomDoorScripts old_doors{
+      test_support::PlayableScript({0x22})};
+  auto old_room =
+      event::RoomEventSections::Copy({.door_scripts = old_doors}).value();
   const std::weak_ptr<const event::RoomEventSections> old_owner = old_room;
   event::ScriptSourceMounts mounts;
-  RequireSourceChange(mounts.MountRoom(Region::kDoorEvents, old_room));
+  RequireSourceChange(mounts.MountRoomDoor(old_room, 0));
   const auto old_generation =
       mounts.Lease(Region::kDoorEvents).value().Generation();
   old_room.reset();
-  doors[16] = 0x33;
-  host.current_room = event::RoomEventSections::Copy({.doors = doors}).value();
+  const VS::Content::RoomDoorScripts new_doors{
+      test_support::PlayableScript({0x33})};
+  host.current_room =
+      event::RoomEventSections::Copy({.door_scripts = new_doors}).value();
   host.source_mounts = &mounts;
   host.source = event::EventSource::kDoorScript;
   host.phase = event::PlaybackPhase::kRunning;
-  host.cursors[0] = At(16, Region::kDoorEvents, old_generation);
+  host.cursors[0] = At(kDoorCode, Region::kDoorEvents, old_generation);
   host.dispatch = [&](Location cursor, int) {
     CheckDoorInstruction(host, cursor, old_generation, 0x22);
     return Flow::Of(Kind::kHold);
@@ -3140,4 +3166,30 @@ TEST_CASE("VM keeps executing old room doors until a new door event starts",
   RequireSourceChange(mounts.EndUse());
   CHECK(old_owner.expired());
   CHECK(host.refusals.empty());
+}
+
+TEST_CASE("VM refuses a door event whose entry has no script",
+          "[event-vm][event-vm-lifetime][script-sources]") {
+  const VS::Content::RoomDoorScripts doors{test_support::PlayableScript({0x22}),
+                                           std::nullopt};
+  const auto room =
+      event::RoomEventSections::Copy({.door_scripts = doors}).value();
+  // An absent entry the room names, and one past its scripts.
+  for (const std::int16_t entry : {std::int16_t{1}, std::int16_t{15}}) {
+    CAPTURE(entry);
+    RecordingHost host;
+    Header(host);
+    host.current_room = room;
+    event::ScriptSourceMounts mounts;
+    host.source_mounts = &mounts;
+    host.source = event::EventSource::kDoorScript;
+    host.event_id = entry;
+    host.phase = event::PlaybackPhase::kStarting;
+    RequireSourceChange(mounts.BeginUse());
+    CheckDoorPlaybackStep(host, event::PlaybackPhase::kIdle, 1);
+    RequireSourceChange(mounts.EndUse());
+    CheckStoppedDoorStartup(host);
+    CHECK(host.refusals ==
+          std::vector<std::pair<Refusal, int>>{{Refusal::kDoorScript, entry}});
+  }
 }

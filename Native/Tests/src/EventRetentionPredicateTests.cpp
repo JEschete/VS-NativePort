@@ -1,6 +1,8 @@
 #include <algorithm>
 #include <array>
 #include <type_traits>
+#include <utility>
+#include <vector>
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -8,19 +10,20 @@
 #include "Battle/Actor.hpp"
 #include "Battle/Damage.hpp"
 #include "Battle/Encounter.hpp"
+#include "Content/RoomGameplay.hpp"
 #include "Event/RoomTriggerEntryLive.hpp"
 #include "Event/ScriptVmLive.hpp"
 #include "Event/ScriptVmLiveState.hpp"
 #include "Event/Triggers.hpp"
 #include "Legacy/Psx.hpp"
+#include "TestSupport/RoomEvents.hpp"
 
 static_assert(
     std::is_same_v<decltype(&VS::Actors::IsLiveActorRetainedAfterDefeat),
                    char (*)(int)>);
 
 namespace {
-constexpr int kActorSlot = 2;
-constexpr unsigned kTriggerOffset = 32;
+constexpr std::uint8_t kActorSlot = 2;
 
 struct RetentionPredicateFixture {
   VS::Battle::Actor* saved_actor = VS::Battle::actors[kActorSlot];
@@ -30,26 +33,19 @@ struct RetentionPredicateFixture {
   decltype(VS::Event::eventSource) saved_source = VS::Event::eventSource;
   decltype(VS::Event::isDirectEventRequest) saved_direct =
       VS::Event::isDirectEventRequest;
-  std::array<std::uint8_t, 64> triggers{};
   VS::Battle::Actor actor{};
   VS::Battle::ActorStats stats{};
 
+  // Door script 0 when the actor is retained (and, testing health, dead).
   explicit RetentionPredicateFixture(bool test_health = false) {
-    triggers.fill(0xFF);
-    triggers[0] = kTriggerOffset;
-    triggers[1] = 0;
-    const std::array<std::uint8_t, 7> retained{8,          0,    0x80, 16,
-                                               kActorSlot, 0x10, 0xFF};
-    const std::array<std::uint8_t, 13> retained_dead{
-        8, 0,          0x80, 16, kActorSlot, 0x10, 0xFE,
-        7, kActorSlot, 0x10, 0,  0,          0xFF};
+    namespace ts = VS::test_support;
+    std::vector<VS::Content::RoomTriggerCondition> conditions{
+        ts::If(16, {kActorSlot, 0x10})};
     if (test_health) {
-      std::copy(retained_dead.begin(), retained_dead.end(),
-                triggers.begin() + kTriggerOffset);
-    } else {
-      std::copy(retained.begin(), retained.end(),
-                triggers.begin() + kTriggerOffset);
+      conditions.push_back(ts::Not(7, {kActorSlot, 0x10, 0, 0}));
     }
+    const std::vector triggers{ts::Trigger(
+        std::move(conditions), 0, 8, VS::Content::RoomTriggerRun::kDoorScript)};
     const auto room =
         VS::Event::RoomEventSections::Copy({.triggers = triggers});
     REQUIRE(room);

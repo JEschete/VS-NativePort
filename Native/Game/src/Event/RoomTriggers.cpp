@@ -1,31 +1,39 @@
 #include "Event/RoomTriggers.hpp"
 
+#include <algorithm>
 #include <array>
+#include <iterator>
 #include <limits>
+#include <memory>
 #include <new>
+#include <utility>
+#include <vector>
 
 namespace VS::Event {
 namespace {
 
-constexpr std::size_t kTriggerSlots = 16;
-constexpr std::size_t kOffsetBytes = 2;
-constexpr std::size_t kRecordHeaderBytes = 3;
-constexpr std::uint16_t kEndOfOffsets = 0xFFFF;
-constexpr std::uint16_t kDoorEventBit = 0x8000;
-constexpr std::uint16_t kDoorEventMask = 0xF;
+using Operands = std::span<const std::uint8_t>;
+using Image = std::vector<std::uint8_t>;
+using EventIdLimits = std::numeric_limits<std::int16_t>;
+
 constexpr std::uint16_t kDirectActorBit = 0x1000;
 constexpr std::uint16_t kActorSlotMask = 0x1F;
 constexpr std::uint32_t kPlayerTriggerBlockFlags = 0x104000;
-constexpr std::uint8_t kNegate = 0xFE;
-constexpr std::uint8_t kMatch = 0xFF;
 constexpr int kWorldUnitsPerHeight = 128;
 constexpr int kFacingQuarterShift = 2;
+// Each condition's MPD size: its type byte and then its operands.
 constexpr auto kConditionBytes = std::to_array<std::size_t>(
     {0, 3, 5, 4, 3, 4, 5, 5, 3, 1, 5, 6, 5, 5, 7, 4, 3});
-constexpr std::size_t kFirstOperand = 1;
-constexpr std::size_t kFollowingHalfwordOperand = 3;
+constexpr std::size_t kFollowingHalfwordOperand = 2;
+constexpr std::uint32_t kLargestEventId = EventIdLimits::max();
 
-enum class Condition : std::uint8_t {
+// The script VM's image of one event script (ScriptControl.cpp header).
+constexpr std::size_t kScriptHeaderBytes = 0x10;
+constexpr std::size_t kDialogAt = 2;
+constexpr std::size_t kFrameStylesAt = 4;
+constexpr std::size_t kVibrationsAt = 6;
+
+enum class ConditionType : std::uint8_t {
   kPlayerTile = 1,
   kPlayerRectangle = 2,
   kFlagImmediate = 3,
@@ -64,28 +72,28 @@ ConditionResult Result(bool matches) {
   return matches ? ConditionResult::kMatch : ConditionResult::kNoMatch;
 }
 
-bool AtTile(const TriggerPlacement& placement, ScriptCommand command,
-            std::size_t offset) {
-  return placement.tile.x == OperandByte(command, offset) &&
-         placement.tile.z == OperandByte(command, offset + 1);
+bool AtTile(const TriggerPlacement& placement, Operands operands,
+            std::size_t index) {
+  return placement.tile.x == OperandByte(operands, index) &&
+         placement.tile.z == OperandByte(operands, index + 1);
 }
 
-bool InRectangle(const TriggerPlacement& placement, ScriptCommand command,
-                 std::size_t offset) {
+bool InRectangle(const TriggerPlacement& placement, Operands operands,
+                 std::size_t index) {
   constexpr std::size_t kRectangleHeightOffset = 3;
-  const int left = OperandByte(command, offset);
-  const int top = OperandByte(command, offset + 1);
+  const int left = OperandByte(operands, index);
+  const int top = OperandByte(operands, index + 1);
   return placement.tile.x >= left &&
-         placement.tile.x < left + OperandByte(command, offset + 2) &&
+         placement.tile.x < left + OperandByte(operands, index + 2) &&
          placement.tile.z >= top &&
          placement.tile.z <
-             top + OperandByte(command, offset + kRectangleHeightOffset);
+             top + OperandByte(operands, index + kRectangleHeightOffset);
 }
 
-ConditionResult StoreOrTest(RoomTriggerHost& host, ScriptCommand command,
-                            std::size_t flag_offset, int value) {
+ConditionResult StoreOrTest(RoomTriggerHost& host, Operands operands,
+                            std::size_t flag_index, int value) {
   const std::int16_t narrowed = static_cast<std::int16_t>(value);
-  const std::int16_t flag = OperandHalf(command, flag_offset);
+  const std::int16_t flag = OperandHalf(operands, flag_index);
   if (flag != 0) {
     host.SetFlag(flag, narrowed);
     return ConditionResult::kMatch;
@@ -93,7 +101,7 @@ ConditionResult StoreOrTest(RoomTriggerHost& host, ScriptCommand command,
   return Result(narrowed != 0);
 }
 
-ConditionResult CompareFlags(RoomTriggerHost& host, ScriptCommand command,
+ConditionResult CompareFlags(RoomTriggerHost& host, Operands operands,
                              bool flag_pair) {
   constexpr int kFlagHighMask = 0xF;
   constexpr int kFlagHighShift = 6;
@@ -102,15 +110,15 @@ ConditionResult CompareFlags(RoomTriggerHost& host, ScriptCommand command,
   constexpr int kByteBits = 8;
   constexpr int kComparisonMask = 0xF0;
   const int left_id =
-      ((OperandByte(command, 1) & kFlagHighMask) << kFlagHighShift) |
-      (OperandByte(command, 2) >> kFlagLowShift);
+      ((OperandByte(operands, 0) & kFlagHighMask) << kFlagHighShift) |
+      (OperandByte(operands, 1) >> kFlagLowShift);
   const int left = host.Flag(left_id);
   const int right =
-      flag_pair ? host.Flag(((OperandByte(command, 2) & kSecondFlagHighMask)
+      flag_pair ? host.Flag(((OperandByte(operands, 1) & kSecondFlagHighMask)
                              << kByteBits) |
-                            OperandByte(command, 3))
-                : OperandByte(command, 3);
-  switch (static_cast<Comparison>(OperandByte(command, 1) & kComparisonMask)) {
+                            OperandByte(operands, 2))
+                : OperandByte(operands, 2);
+  switch (static_cast<Comparison>(OperandByte(operands, 0) & kComparisonMask)) {
     case Comparison::kLessOrEqual:
       return Result(left <= right);
     case Comparison::kGreaterOrEqual:
@@ -129,124 +137,128 @@ ConditionResult CompareFlags(RoomTriggerHost& host, ScriptCommand command,
 }
 
 ConditionResult ActorPosition(RoomTriggerHost& host, int actor,
-                              ScriptCommand command, std::size_t offset,
+                              Operands operands, std::size_t index,
                               bool rectangle, std::size_t location) {
   const auto placement = host.ActorPlacement(actor);
   if (!placement) {
     host.Refuse(RoomTriggerRefusal::kMissingPlacement, location);
     return ConditionResult::kRefused;
   }
-  return Result(rectangle ? InRectangle(*placement, command, offset)
-                          : AtTile(*placement, command, offset));
+  return Result(rectangle ? InRectangle(*placement, operands, index)
+                          : AtTile(*placement, operands, index));
 }
 
-ConditionResult ReferencedActor(RoomTriggerHost& host, ScriptCommand command,
-                                std::size_t location) {
+ConditionResult ReferencedActor(RoomTriggerHost& host, ConditionType type,
+                                Operands operands, std::size_t location) {
   const auto actor =
-      host.ResolveActor(static_cast<std::uint16_t>(OperandHalf(command, 1)));
+      host.ResolveActor(static_cast<std::uint16_t>(OperandHalf(operands, 0)));
   if (!actor) {
     return ConditionResult::kUnresolvedActor;
   }
-  constexpr std::size_t kActorPositionOffset = 3;
-  switch (static_cast<Condition>(command.front())) {
-    case Condition::kActorHp:
-      return StoreOrTest(host, command, kActorPositionOffset,
+  constexpr std::size_t kActorPositionIndex = 2;
+  switch (type) {
+    case ConditionType::kActorHp:
+      return StoreOrTest(host, operands, kActorPositionIndex,
                          host.ActorHpPercentage(*actor));
-    case Condition::kActorTile:
-      return ActorPosition(host, *actor, command, kActorPositionOffset, false,
+    case ConditionType::kActorTile:
+      return ActorPosition(host, *actor, operands, kActorPositionIndex, false,
                            location);
-    case Condition::kActorRectangle:
-      return ActorPosition(host, *actor, command, kActorPositionOffset, true,
+    case ConditionType::kActorRectangle:
+      return ActorPosition(host, *actor, operands, kActorPositionIndex, true,
                            location);
-    case Condition::kActorRetention:
+    case ConditionType::kActorRetention:
       return Result(host.ActorRetainedAfterDefeat(*actor));
     default:
       return ConditionResult::kNoMatch;
   }
 }
 
-ConditionResult ActorPair(RoomTriggerHost& host, ScriptCommand command,
+ConditionResult ActorPair(RoomTriggerHost& host, Operands operands,
                           const RoomTriggerContext& context) {
   const auto* pair = std::get_if<TriggerActorPair>(&context);
   if (pair == nullptr) {
     return ConditionResult::kNoMatch;
   }
   const auto actor =
-      host.ResolveActor(static_cast<std::uint16_t>(OperandHalf(command, 1)));
-  constexpr std::size_t kOtherActorOffset = 3;
+      host.ResolveActor(static_cast<std::uint16_t>(OperandHalf(operands, 0)));
+  constexpr std::size_t kOtherActorIndex = 2;
   const auto other = host.ResolveActor(
-      static_cast<std::uint16_t>(OperandHalf(command, kOtherActorOffset)));
+      static_cast<std::uint16_t>(OperandHalf(operands, kOtherActorIndex)));
   return Result(actor && other && *actor == pair->actor &&
                 *other == pair->other);
 }
 
-ConditionResult GimmickPosition(RoomTriggerHost& host, ScriptCommand command) {
-  const auto placement = host.GimmickPlacement(OperandByte(command, 1));
+ConditionResult GimmickPosition(RoomTriggerHost& host, Operands operands) {
+  const auto placement = host.GimmickPlacement(OperandByte(operands, 0));
   if (!placement) {
     return ConditionResult::kNoMatch;
   }
-  constexpr std::size_t kTileOffset = 2;
-  constexpr std::size_t kHeightOffset = 4;
-  constexpr std::size_t kFacingOffset = 5;
-  const int height = OperandByte(command, kHeightOffset);
-  const int facing = OperandByte(command, kFacingOffset);
-  return Result(AtTile(*placement, command, kTileOffset) &&
+  constexpr std::size_t kTileIndex = 1;
+  constexpr std::size_t kHeightIndex = 3;
+  constexpr std::size_t kFacingIndex = 4;
+  const int height = OperandByte(operands, kHeightIndex);
+  const int facing = OperandByte(operands, kFacingIndex);
+  return Result(AtTile(*placement, operands, kTileIndex) &&
                 (height == 0 ||
                  -(placement->world_y / kWorldUnitsPerHeight) + 1 == height) &&
                 (facing == 0 ||
                  (placement->facing >> kFacingQuarterShift) + 1 == facing));
 }
 
-ConditionResult CheckCondition(RoomTriggerHost& host, ScriptCommand command,
+// The condition's type and operand count were checked against
+// kConditionBytes.
+ConditionResult CheckCondition(RoomTriggerHost& host,
+                               const Content::RoomTriggerCondition& condition,
                                const RoomTriggerContext& context,
                                std::size_t location) {
-  const auto condition = static_cast<Condition>(command.front());
-  switch (condition) {
-    case Condition::kPlayerTile:
-    case Condition::kPlayerRectangle:
-      return ActorPosition(host, 0, command, kFirstOperand,
-                           condition == Condition::kPlayerRectangle, location);
-    case Condition::kFlagImmediate:
-    case Condition::kFlagPair:
-      return CompareFlags(host, command, condition == Condition::kFlagPair);
-    case Condition::kActorPresence: {
+  const auto type = static_cast<ConditionType>(condition.type);
+  const Operands operands = condition.operands;
+  switch (type) {
+    case ConditionType::kPlayerTile:
+    case ConditionType::kPlayerRectangle:
+      return ActorPosition(host, 0, operands, 0,
+                           type == ConditionType::kPlayerRectangle, location);
+    case ConditionType::kFlagImmediate:
+    case ConditionType::kFlagPair:
+      return CompareFlags(host, operands, type == ConditionType::kFlagPair);
+    case ConditionType::kActorPresence: {
       const auto reference =
-          static_cast<std::uint16_t>(OperandHalf(command, 1));
+          static_cast<std::uint16_t>(OperandHalf(operands, 0));
       return Result(
           (reference & kDirectActorBit) != 0
               ? host.ActorPresent(reference & kActorSlotMask)
               : host.FindActorByModel(static_cast<std::int16_t>(reference))
                     .has_value());
     }
-    case Condition::kDispositionCount:
+    case ConditionType::kDispositionCount:
       return StoreOrTest(
-          host, command, 2,
-          host.CountActorsByDisposition(OperandByte(command, 1)));
-    case Condition::kActorPair:
-      return ActorPair(host, command, context);
-    case Condition::kActorHp:
-    case Condition::kActorTile:
-    case Condition::kActorRectangle:
-    case Condition::kActorRetention:
-      return ReferencedActor(host, command, location);
-    case Condition::kContextTile: {
+          host, operands, 1,
+          host.CountActorsByDisposition(OperandByte(operands, 0)));
+    case ConditionType::kActorPair:
+      return ActorPair(host, operands, context);
+    case ConditionType::kActorHp:
+    case ConditionType::kActorTile:
+    case ConditionType::kActorRectangle:
+    case ConditionType::kActorRetention:
+      return ReferencedActor(host, type, operands, location);
+    case ConditionType::kContextTile: {
       const auto* tile = std::get_if<TriggerTile>(&context);
-      return Result(tile != nullptr && tile->x == OperandByte(command, 1) &&
-                    tile->z == OperandByte(command, 2));
+      return Result(tile != nullptr && tile->x == OperandByte(operands, 0) &&
+                    tile->z == OperandByte(operands, 1));
     }
-    case Condition::kPlayerState:
+    case ConditionType::kPlayerState:
       return Result((host.ActorStateFlags(0) & kPlayerTriggerBlockFlags) == 0);
-    case Condition::kInventoryCount:
-      return StoreOrTest(host, command, kFollowingHalfwordOperand,
-                         host.CountInventoryItem(OperandHalf(command, 1)));
-    case Condition::kGimmickPosition:
-      return GimmickPosition(host, command);
-    case Condition::kGimmickHeight:
+    case ConditionType::kInventoryCount:
+      return StoreOrTest(host, operands, kFollowingHalfwordOperand,
+                         host.CountInventoryItem(OperandHalf(operands, 0)));
+    case ConditionType::kGimmickPosition:
+      return GimmickPosition(host, operands);
+    case ConditionType::kGimmickHeight:
       // Narrow only after division; negating INT_MIN directly is undefined.
       return StoreOrTest(
-          host, command, kFollowingHalfwordOperand,
+          host, operands, kFollowingHalfwordOperand,
           -(host.GimmickSupportHeight(
-                {OperandByte(command, 1), OperandByte(command, 2)}) /
+                {OperandByte(operands, 0), OperandByte(operands, 1)}) /
             kWorldUnitsPerHeight));
     default:
       host.Refuse(RoomTriggerRefusal::kCondition, location);
@@ -254,101 +266,128 @@ ConditionResult CheckCondition(RoomTriggerHost& host, ScriptCommand command,
   }
 }
 
-RoomTriggerResult StartRecordEvent(RoomTriggerHost& host, std::uint16_t event) {
-  const bool door = (event & kDoorEventBit) != 0;
-  host.QueueEvent(
-      door ? EventSource::kDoorScript : EventSource::kEventFile,
-      static_cast<std::int16_t>(door ? event & kDoorEventMask : event), false);
+RoomTriggerResult StartTriggerEvent(RoomTriggerHost& host,
+                                    const Content::RoomTrigger& trigger,
+                                    std::size_t index) {
+  if (trigger.target > kLargestEventId) {
+    host.Refuse(RoomTriggerRefusal::kTarget, index);
+    return RoomTriggerResult::kRefused;
+  }
+  host.QueueEvent(trigger.run == Content::RoomTriggerRun::kDoorScript
+                      ? EventSource::kDoorScript
+                      : EventSource::kEventFile,
+                  static_cast<std::int16_t>(trigger.target), false);
   return RoomTriggerResult::kStarted;
 }
 
-RoomTriggerResult EvaluateRecord(RoomTriggerHost& host, ScriptCommand section,
-                                 std::size_t offset,
-                                 const RoomTriggerContext& context) {
-  if (offset >= section.size()) {
-    host.Refuse(RoomTriggerRefusal::kRecordOffset, offset);
-    return RoomTriggerResult::kRefused;
-  }
-  if (section.size() - offset < kRecordHeaderBytes) {
-    host.Refuse(RoomTriggerRefusal::kRecordHeader, offset);
-    return RoomTriggerResult::kRefused;
-  }
-  const auto event =
-      static_cast<std::uint16_t>(OperandHalf(section, offset + 1));
-  std::size_t cursor = offset + kRecordHeaderBytes;
-  bool negate = false;
-  while (cursor < section.size()) {
-    const std::uint8_t opcode = section[cursor];
-    if (opcode == kMatch) {
-      return StartRecordEvent(host, event);
-    }
-    if (opcode == kNegate) {
-      negate = true;
-      ++cursor;
-      continue;
-    }
-    if (opcode >= kConditionBytes.size() || kConditionBytes[opcode] == 0) {
-      host.Refuse(RoomTriggerRefusal::kCondition, cursor);
+RoomTriggerResult EvaluateTrigger(RoomTriggerHost& host,
+                                  const Content::RoomTrigger& trigger,
+                                  std::size_t index,
+                                  const RoomTriggerContext& context) {
+  for (const auto& condition : trigger.conditions) {
+    if (condition.type == 0 || condition.type >= kConditionBytes.size()) {
+      host.Refuse(RoomTriggerRefusal::kCondition, index);
       return RoomTriggerResult::kRefused;
     }
-    const std::size_t size = kConditionBytes[opcode];
-    if (section.size() - cursor < size) {
-      host.Refuse(RoomTriggerRefusal::kShortCondition, cursor);
+    if (condition.operands.size() + 1 != kConditionBytes[condition.type]) {
+      host.Refuse(RoomTriggerRefusal::kConditionOperands, index);
       return RoomTriggerResult::kRefused;
     }
-    const auto result =
-        CheckCondition(host, section.subspan(cursor, size), context, cursor);
+    const auto result = CheckCondition(host, condition, context, index);
     if (result == ConditionResult::kRefused) {
       return RoomTriggerResult::kRefused;
     }
     if (result == ConditionResult::kUnresolvedActor ||
-        (result == ConditionResult::kMatch) == negate) {
+        (result == ConditionResult::kMatch) == condition.negated) {
       return RoomTriggerResult::kNoMatch;
     }
-    cursor += size;
-    negate = false;
   }
-  host.Refuse(RoomTriggerRefusal::kUnterminatedRecord, cursor);
-  return RoomTriggerResult::kRefused;
+  return StartTriggerEvent(host, trigger, index);
+}
+
+std::size_t ScriptImageBytes(const Content::RoomEventScript& script) {
+  return kScriptHeaderBytes + script.code.size() +
+         script.dialog_strings.size() + script.frame_styles.size() +
+         script.vibrations.size();
+}
+
+void PutHalf(Image& image, std::size_t at, std::size_t value) {
+  constexpr std::size_t kByteMask = 0xFF;
+  constexpr unsigned kByteBits = 8;
+  image[at] = static_cast<std::uint8_t>(value & kByteMask);
+  image[at + 1] = static_cast<std::uint8_t>((value >> kByteBits) & kByteMask);
+}
+
+// The script's image: its header and then its code, dialog strings, frame
+// styles and vibrations.
+Image ScriptImage(const Content::RoomEventScript& script) {
+  const std::size_t dialog = kScriptHeaderBytes + script.code.size();
+  const std::size_t styles = dialog + script.dialog_strings.size();
+  const std::size_t vibrations = styles + script.frame_styles.size();
+  Image image(kScriptHeaderBytes);
+  image.reserve(ScriptImageBytes(script));
+  PutHalf(image, 0, ScriptImageBytes(script));
+  PutHalf(image, kDialogAt, dialog);
+  PutHalf(image, kFrameStylesAt, styles);
+  PutHalf(image, kVibrationsAt, vibrations);
+  for (const auto* region : {&script.code, &script.dialog_strings,
+                             &script.frame_styles, &script.vibrations}) {
+    std::ranges::transform(
+        *region, std::back_inserter(image),
+        [](std::byte value) { return std::to_integer<std::uint8_t>(value); });
+  }
+  return image;
+}
+
+// The room's script image bytes, without allocating. Refuses an image over
+// the VM's script buffer.
+std::expected<std::size_t, RoomEventLoadError> ScriptImagesBytes(
+    const RoomEventInput& input) {
+  std::size_t total = 0;
+  if (input.entry_script != nullptr) {
+    const std::size_t bytes = ScriptImageBytes(*input.entry_script);
+    if (bytes > kEventScriptBytes) {
+      return std::unexpected(
+          RoomEventLoadError{RoomEventRefusal::kEntryScriptExtent, bytes});
+    }
+    total += bytes;
+  }
+  for (const auto& script : input.door_scripts) {
+    if (!script) {
+      continue;
+    }
+    const std::size_t bytes = ScriptImageBytes(*script);
+    if (bytes > kEventScriptBytes) {
+      return std::unexpected(
+          RoomEventLoadError{RoomEventRefusal::kDoorExtent, bytes});
+    }
+    total += bytes;
+  }
+  return total;
 }
 
 }  // namespace
 
-std::optional<RoomEventLoadError> ValidateRoomEventInput(
-    const RoomEventInput& input) {
-  // The legacy importer passed unsigned-halfword lengths, not truncated spans.
-  constexpr auto kImportedSectionBytes =
-      std::numeric_limits<std::uint16_t>::max();
-  if (input.triggers.size() > kImportedSectionBytes) {
-    return RoomEventLoadError{RoomEventRefusal::kTriggerExtent,
-                              input.triggers.size()};
-  }
-  if (input.entry_script.size() > kEventScriptBytes) {
-    return RoomEventLoadError{RoomEventRefusal::kEntryScriptExtent,
-                              input.entry_script.size()};
-  }
-  if (input.doors.size() > kImportedSectionBytes) {
-    return RoomEventLoadError{RoomEventRefusal::kDoorExtent,
-                              input.doors.size()};
-  }
-  return std::nullopt;
-}
-
 RoomEventCopy RoomEventSections::Copy(const RoomEventInput& input) {
-  if (const auto error = ValidateRoomEventInput(input)) {
-    return std::unexpected(*error);
-  }
-  if (input.triggers.empty() && input.entry_script.empty() &&
-      input.doors.empty()) {
-    return RoomEventLease{};
+  const auto bytes = ScriptImagesBytes(input);
+  if (!bytes) {
+    return std::unexpected(bytes.error());
   }
   try {
-    return RoomEventLease(new RoomEventSections(input));
+    std::unique_ptr<RoomEventSections> sections(new RoomEventSections());
+    sections->triggers_.assign(input.triggers.begin(), input.triggers.end());
+    if (input.entry_script != nullptr) {
+      sections->entry_script_ = ScriptImage(*input.entry_script);
+    }
+    std::ranges::transform(input.door_scripts,
+                           std::back_inserter(sections->door_scripts_),
+                           [](const auto& script) {
+                             return script ? ScriptImage(*script) : Image{};
+                           });
+    return RoomEventLease(std::move(sections));
   } catch (const std::bad_alloc&) {
-    return std::unexpected(RoomEventLoadError{RoomEventRefusal::kAllocation,
-                                              input.triggers.size() +
-                                                  input.entry_script.size() +
-                                                  input.doors.size()});
+    return std::unexpected(
+        RoomEventLoadError{RoomEventRefusal::kAllocation, *bytes});
   }
 }
 
@@ -364,7 +403,7 @@ RoomEventLoad LoadRoomEventSections(RoomEventInput input,
   constexpr int kRoomFlagEnd = 64;
   const std::int16_t transition = host.RoomChangeState();
   if (transition == kWaitingForRoom) {
-    input.entry_script = {};
+    input.entry_script = nullptr;
   }
   const auto prepared = host.CopySections(input);
   if (!prepared) {
@@ -387,8 +426,8 @@ RoomEventLoad LoadRoomEventSections(RoomEventInput input,
     host.SetRoomChangeState(0);
     host.SetStartConfirmed(false);
   }
-  host.SetRoomEntryPending(!input.entry_script.empty());
-  if (!input.entry_script.empty()) {
+  host.SetRoomEntryPending(input.entry_script != nullptr);
+  if (input.entry_script != nullptr) {
     host.BindEntryScript(*prepared);
   }
   return RoomEventLoadResult::kReady;
@@ -407,9 +446,10 @@ void FreeRoomEventSections(RoomEventSectionHost& host) {
 void ReleaseZoneEventResources() {}
 
 // decomp: BATTLE.PRG func_800BEC58 (src/BATTLE/BATTLE.PRG/4DEA8.c:4945)
-RoomTriggerResult EvaluateRoomEventTriggers(const RoomTriggerQuery& query,
-                                            ScriptCommand section,
-                                            RoomTriggerHost& host) {
+RoomTriggerResult EvaluateRoomEventTriggers(
+    const RoomTriggerQuery& query,
+    std::optional<std::span<const Content::RoomTrigger>> triggers,
+    RoomTriggerHost& host) {
   if (query.request == RoomTriggerRequest::kPlaybackStatus) {
     return host.Phase() == PlaybackPhase::kIdle ? RoomTriggerResult::kNoMatch
                                                 : RoomTriggerResult::kBusy;
@@ -427,28 +467,17 @@ RoomTriggerResult EvaluateRoomEventTriggers(const RoomTriggerQuery& query,
   if (host.Phase() != PlaybackPhase::kIdle && host.DirectRequest()) {
     return RoomTriggerResult::kBusy;
   }
-  if (section.empty()) {
+  if (!triggers) {
     host.Refuse(RoomTriggerRefusal::kMissingSection, 0);
     return RoomTriggerResult::kRefused;
   }
-  for (std::size_t index = 0; index < kTriggerSlots; ++index) {
-    const std::size_t entry = index * kOffsetBytes;
-    if (entry > section.size() || section.size() - entry < kOffsetBytes) {
-      host.Refuse(RoomTriggerRefusal::kOffsetTable, entry);
-      return RoomTriggerResult::kRefused;
-    }
-    const auto offset = static_cast<std::uint16_t>(OperandHalf(section, entry));
-    if (offset == kEndOfOffsets) {
-      return RoomTriggerResult::kNoMatch;
-    }
-    if (offset >= section.size()) {
-      host.Refuse(RoomTriggerRefusal::kRecordOffset, offset);
-      return RoomTriggerResult::kRefused;
-    }
-    if ((section[offset] & static_cast<std::uint16_t>(query.request)) == 0) {
+  const auto request = static_cast<std::uint16_t>(query.request);
+  for (std::size_t index = 0; index < triggers->size(); ++index) {
+    const Content::RoomTrigger& trigger = (*triggers)[index];
+    if ((trigger.requests & request) == 0) {
       continue;
     }
-    const auto result = EvaluateRecord(host, section, offset, query.context);
+    const auto result = EvaluateTrigger(host, trigger, index, query.context);
     if (result != RoomTriggerResult::kNoMatch) {
       return result;
     }
