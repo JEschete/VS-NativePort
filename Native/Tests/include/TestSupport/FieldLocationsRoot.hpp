@@ -141,15 +141,14 @@ inline void WriteFieldLocationZones(const std::filesystem::path& root,
   }
 }
 
-// Publishes the field locations and the zone tables they name under `root`
-// and registers their conversion.
-inline void AddFieldLocationsCatalog(const std::filesystem::path& root,
-                                     const FieldLocationTables& tables,
-                                     Content::ConversionManifest& manifest) {
-  WriteTestFile(root, Content::kFieldLocationsPath, tables.locations);
+// Publishes the field locations table `locations` under `root` and registers
+// its conversion; the zone tables it names come from elsewhere.
+inline void AddFieldLocationsTable(const std::filesystem::path& root,
+                                   const std::string& locations,
+                                   Content::ConversionManifest& manifest) {
+  WriteTestFile(root, Content::kFieldLocationsPath, locations);
   WriteTestFile(root, "catalogs/world/field-locations.schema.json",
                 Content::FormatTableSchema(Content::FieldLocationsSpec()));
-  WriteFieldLocationZones(root, tables);
   manifest.converters.emplace(Content::kFieldLocationsConverter.name,
                               Content::kFieldLocationsConverter.version);
   manifest.outputs.push_back(
@@ -161,6 +160,15 @@ inline void AddFieldLocationsCatalog(const std::filesystem::path& root,
        .dependencies = {},
        .note = {},
        .alias_of = {}});
+}
+
+// Publishes the field locations and the zone tables they name under `root`
+// and registers their conversion.
+inline void AddFieldLocationsCatalog(const std::filesystem::path& root,
+                                     const FieldLocationTables& tables,
+                                     Content::ConversionManifest& manifest) {
+  AddFieldLocationsTable(root, tables.locations, manifest);
+  WriteFieldLocationZones(root, tables);
 }
 
 // The active store for tests of the field's location consumers: the sample

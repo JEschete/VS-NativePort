@@ -7,13 +7,13 @@
 #include <cstdint>
 #include <cstring>
 #include <format>
+#include <functional>
 #include <limits>
+#include <map>
 #include <optional>
 #include <set>
-#include <span>
 #include <string>
 #include <utility>
-#include <vector>
 
 #include "Actors/ActorRecord.hpp"
 #include "Actors/ActorSpawningLive.hpp"
@@ -33,6 +33,8 @@
 #include "Battle/Ai/Movement.hpp"
 #include "Battle/Damage.hpp"
 #include "Boot/GameLoop.hpp"
+#include "Content/ConvertedRooms.hpp"
+#include "Content/ConvertedZones.hpp"
 #include "Content/DataStore.hpp"
 #include "Content/MaterialCatalog.hpp"
 #include "Core/Log.hpp"
@@ -45,7 +47,6 @@
 #include "Field/Interactions.hpp"
 #include "Field/LoadedRoom.hpp"
 #include "Field/Mpd.hpp"
-#include "Field/RoomLoading.hpp"
 #include "Field/RoomLoadingLive.hpp"
 #include "Field/RoomLoadingLiveState.hpp"
 #include "Input/ControllerLiveState.hpp"
@@ -71,17 +72,14 @@ using VS::Core::Math::kQ12Unit;
 namespace VS::Game::Save {
 namespace {
 using Result = std::expected<void, std::string>;
-using Bytes = std::span<const std::uint8_t>;
 constexpr int kClockRadix = 60;
 constexpr int kMaximumHours = 100;
 constexpr std::uint64_t kTicksPerHour = 60ull * 60 * 60;
 constexpr std::uint64_t kMaximumTicks = 101 * kTicksPerHour - 1;
-constexpr std::size_t kSectionCount = 24;
 constexpr int kLastLocation = 255;
 constexpr int kLastScene = 1023;
 constexpr int kLastAngle = kQ12Unit - 1;
 constexpr int kTileUnits = 128;
-constexpr int kTileLimit = 32;
 constexpr unsigned kNoRoomSpawn = 0x80;
 constexpr unsigned kAccessoryLimb = 7;
 constexpr unsigned kLearnedBitsPerByte = 8;
@@ -159,177 +157,77 @@ VS::Input::SoundOutput SavedSoundOutput(const VS::Input::Settings& settings) {
   return VS::Input::DecodeSoundOutput(settings.mono_sound);
 }
 
-template <typename T>
-std::expected<T, std::string> Read(Bytes bytes, std::size_t offset = 0) {
-  if (offset > bytes.size() || sizeof(T) > bytes.size() - offset) {
-    return std::unexpected("content record is outside its file");
-  }
-  T value{};
-  std::memcpy(&value, bytes.data() + offset, sizeof(value));
-  return value;
-}
-
-std::expected<Bytes, std::string> Section(Bytes bytes, std::uint64_t offset,
-                                          std::uint64_t size) {
-  if (offset > bytes.size() || size > bytes.size() - offset) {
-    return std::unexpected("content section is outside its file");
-  }
-  return bytes.subspan(static_cast<std::size_t>(offset),
-                       static_cast<std::size_t>(size));
-}
-
-struct RoomContent {
-  std::vector<std::uint8_t> bytes;
-  std::array<std::uint32_t, kSectionCount> lengths{};
-  std::array<std::size_t, kSectionCount> offsets{};
-  VS::Field::MpdCollisionHeader collision{};
-  VS::Field::MpdEnvironment environment{};
-  std::size_t spawn_count = 0;
+// The facts of a converted room a snapshot is checked against (#198).
+struct RoomFacts {
+  std::uint32_t columns = 0;
+  std::uint32_t rows = 0;
+  std::int32_t area_map_scene = 0;
+  std::size_t placements = 0;
 };
 
-Result ValidateCollision(Bytes bytes,
-                         const VS::Field::MpdCollisionHeader& collision) {
-  // _loadMpdRoomSection (146C.c:15663) replaces cellCount with width*height.
-  // section2 is a compact region/direction table, NOT width*height cells
-  // (MAP212 and MAP214 deliberately have fewer region bytes).
-  if (collision.width <= 0 || collision.width > kTileLimit ||
-      collision.height <= 0 || collision.height > kTileLimit) {
-    return std::unexpected("unsupported room collision dimensions");
-  }
-  const auto cells = static_cast<std::size_t>(collision.width) *
-                     static_cast<std::size_t>(collision.height);
-  const auto descriptor_size = cells * 2 * sizeof(std::uint16_t);
-  const auto descriptors = Section(bytes, sizeof(collision), descriptor_size);
-  if (!descriptors) return std::unexpected(descriptors.error());
-  constexpr unsigned kPatternIndexMask = 0x7FF;
-  constexpr unsigned kPatternBytes = 16;
-  for (std::size_t index = 0; index < cells * 2; ++index) {
-    const auto descriptor =
-        Read<std::uint16_t>(*descriptors, index * sizeof(std::uint16_t));
-    if (!descriptor) return std::unexpected(descriptor.error());
-    const auto pattern_offset =
-        sizeof(collision) + descriptor_size +
-        static_cast<std::size_t>(*descriptor & kPatternIndexMask) *
-            kPatternBytes;
-    if (!Section(bytes, pattern_offset, kPatternBytes)) {
-      return std::unexpected(
-          "collision descriptor references a missing pattern");
+// Reads the facts of the converted rooms zone slots hold, each room once.
+class RoomFactsReader {
+ public:
+  explicit RoomFactsReader(const Content::DataStore& store) : store_(&store) {}
+
+  std::expected<RoomFacts, std::string> Read(unsigned zone, unsigned slot) {
+    auto id = Content::ZoneSlotRoomId(*store_, zone, slot);
+    if (!id) return std::unexpected(id.error());
+    if (const auto found = rooms_.find(*id); found != rooms_.end()) {
+      return found->second;
     }
+    if (!records_) {
+      auto opened = Content::RoomRecordsReader::Open(*store_);
+      if (!opened) return std::unexpected(opened.error());
+      records_.emplace(std::move(*opened));
+    }
+    const auto records = records_->Load(*id);
+    if (!records) return std::unexpected(records.error());
+    const auto& collision = records->navigation.collision;
+    if (!collision) {
+      return std::unexpected(std::format("{} has no collision grid", *id));
+    }
+    const auto& environment = records->gameplay.environment;
+    if (!environment) {
+      return std::unexpected(std::format("{} has no environment", *id));
+    }
+    const RoomFacts facts{.columns = collision->columns,
+                          .rows = collision->rows,
+                          .area_map_scene = environment->area_map_scene,
+                          .placements = records->gameplay.placements.size()};
+    rooms_.emplace(std::move(*id), facts);
+    return facts;
   }
-  return {};
+
+ private:
+  const Content::DataStore* store_;
+  std::optional<Content::RoomRecordsReader> records_;
+  std::map<std::string, RoomFacts, std::less<>> rooms_;
+};
+
+bool InRoom(std::int32_t coordinate, std::uint32_t tiles) {
+  return coordinate >= 0 &&
+         std::int64_t{coordinate} < std::int64_t{tiles} * kTileUnits;
 }
 
-std::expected<const Content::DataStore::Entry*, std::string> ResolveRoomEntry(
-    const Content::DataStore& store, unsigned zone, unsigned room) {
-  const auto* zone_entry = store.Find(std::format("MAP/ZONE{:03}.ZND", zone));
-  if (zone_entry == nullptr) return std::unexpected("zone asset is missing");
-  const auto zone_bytes = store.ReadAll(*zone_entry);
-  if (!zone_bytes) return std::unexpected(zone_bytes.error());
-  const auto zone_header = Read<VS::Field::ZoneFileHeader>(*zone_bytes);
-  if (!zone_header) return std::unexpected(zone_header.error());
-  const auto rooms = Section(*zone_bytes, zone_header->room_files_offset,
-                             zone_header->room_files_size);
-  if (!rooms) return std::unexpected(rooms.error());
-  constexpr std::size_t kFileRecordSize = 8;
-  if (rooms->size() % kFileRecordSize != 0 ||
-      room >= rooms->size() / kFileRecordSize) {
-    return std::unexpected("room is outside the zone room table");
-  }
-  const auto sector = Read<std::uint32_t>(*rooms, room * kFileRecordSize);
-  const auto size = Read<std::uint32_t>(
-      *rooms, room * kFileRecordSize + sizeof(std::uint32_t));
-  if (!sector || !size) return std::unexpected("invalid zone room record");
-  const auto* entry = store.FindBySector(*sector);
-  if (entry == nullptr || entry->lba != *sector ||
-      !entry->path.ends_with(".MPD")) {
+Result ValidateLocation(const Location& location, const RoomFacts& room) {
+  if (std::int32_t{location.scene} != room.area_map_scene) {
     return std::unexpected(
-        std::format("zone {}/room {}: sector {} does not identify an MPD start",
-                    zone, room, *sector));
-  }
-  // _loadMpd (146C.c:15254) submits the ZND's allocation-sized byte request.
-  // MAP014 is 65904 file bytes but ZONE009 room5 requests 33 sectors/67584.
-  // VS::Content::ReadDiscBytes zero-fills the last sector; that allocation
-  // padding is not part of the MPD's defined sections, which remain
-  // file-bounded below.
-  const auto allocation = static_cast<std::uint64_t>(entry->SectorCount()) *
-                          Content::DataStore::kDataSectorBytes;
-  if (*size == 0 || entry->size == 0 ||
-      (*size != entry->size && *size != allocation)) {
-    return std::unexpected(std::format(
-        "zone {}/room {}: {} request {} bytes does not match file {} or "
-        "sector allocation {}",
-        zone, room, entry->path, *size, entry->size, allocation));
-  }
-  return entry;
-}
-
-std::expected<RoomContent, std::string> ReadRoom(
-    const Content::DataStore& store, unsigned zone, unsigned room) {
-  const auto entry = ResolveRoomEntry(store, zone, room);
-  if (!entry) return std::unexpected(entry.error());
-  auto bytes = store.ReadAll(**entry);
-  if (!bytes) return std::unexpected(bytes.error());
-  const auto header = Read<VS::Field::MpdHeader>(*bytes);
-  if (!header) return std::unexpected(header.error());
-  const auto lengths = Read<std::array<std::uint32_t, kSectionCount>>(
-      *bytes, static_cast<std::size_t>(header->room_section_offset));
-  if (!lengths) return std::unexpected(lengths.error());
-  RoomContent result;
-  result.bytes = std::move(*bytes);
-  result.lengths = *lengths;
-  std::uint64_t offset =
-      static_cast<std::uint64_t>(header->room_section_offset) +
-      sizeof(*lengths);
-  for (std::size_t index = 0; index < kSectionCount; ++index) {
-    const auto section = Section(result.bytes, offset, (*lengths)[index]);
-    if (!section) return std::unexpected(section.error());
-    result.offsets[index] = static_cast<std::size_t>(offset);
-    offset += (*lengths)[index];
-  }
-  const auto collision_section =
-      Section(result.bytes, result.offsets[1], result.lengths[1]);
-  const auto environment_section =
-      Section(result.bytes, result.offsets[10], result.lengths[10]);
-  if (!collision_section || !environment_section) {
-    return std::unexpected("room collision or environment section is missing");
-  }
-  const auto collision =
-      Read<VS::Field::MpdCollisionHeader>(*collision_section);
-  const auto environment =
-      Read<VS::Field::MpdEnvironment>(*environment_section);
-  if (!collision || !environment) {
-    return std::unexpected("room collision or environment header is truncated");
-  }
-  result.collision = *collision;
-  result.environment = *environment;
-  const auto valid_collision =
-      ValidateCollision(*collision_section, *collision);
-  if (!valid_collision) return std::unexpected(valid_collision.error());
-  const auto spawns = Section(result.bytes, header->enemy_section_offset,
-                              header->enemy_section_size);
-  if (!spawns || spawns->size() % sizeof(VS::Field::MpdEnemySpawn) != 0) {
-    return std::unexpected("invalid room actor placement table");
-  }
-  result.spawn_count = spawns->size() / sizeof(VS::Field::MpdEnemySpawn);
-  return result;
-}
-
-Result ValidateLocation(const Location& location, const RoomContent& room) {
-  if (location.scene != room.environment.scene_id) {
-    return std::unexpected("location.scene does not match the MPD actor area");
+        "location.scene does not match the room's area map scene");
   }
   const auto& position = location.position;
   // Dynamic support, lifts and airborne placements need not equal static
   // ground height. Preserve Y exactly; only enforce the native SVECTOR domain.
-  if (position[0] < 0 || position[0] >= room.collision.width * kTileUnits ||
-      position[2] < 0 || position[2] >= room.collision.height * kTileUnits ||
-      !std::in_range<std::int16_t>(position[1])) {
+  if (!std::ranges::all_of(position,
+                           [](std::int32_t coordinate) {
+                             return std::in_range<std::int16_t>(coordinate);
+                           }) ||
+      !InRoom(position[0], room.columns) || !InRoom(position[2], room.rows)) {
     return std::unexpected(
         "location.position is outside the room/native domain");
   }
   const auto valid_tile = [&](const TileAddress& tile) {
-    return tile.layer <= 1 && tile.x < room.collision.width &&
-           tile.z < room.collision.height;
+    return tile.layer <= 1 && tile.x < room.columns && tile.z < room.rows;
   };
   if (location.floor_layer > 1 || !valid_tile(location.previous_tile) ||
       !valid_tile(location.saved_placement.tile)) {
@@ -974,10 +872,11 @@ Result ValidateContentImpl(const Snapshot& state,
   if (!valid) return valid;
   valid = ValidateModels(state, *store);
   if (!valid) return valid;
-  const auto room = ReadRoom(*store, state.location.zone, state.location.room);
+  RoomFactsReader rooms(*store);
+  const auto room = rooms.Read(state.location.zone, state.location.room);
   if (!room) return std::unexpected(room.error());
-  if (new_game && (new_game->entry_tile_x >= room->collision.width ||
-                   new_game->entry_tile_z >= room->collision.height ||
+  if (new_game && (new_game->entry_tile_x >= room->columns ||
+                   new_game->entry_tile_z >= room->rows ||
                    new_game->tile_location.entry_surface > 1)) {
     return std::unexpected(
         "clear-game entry requires an in-bounds static starting-room tile");
@@ -1009,17 +908,17 @@ Result ValidateContentImpl(const Snapshot& state,
     if (!cached_rooms.emplace(cache.zone, cache.map).second) {
       return std::unexpected("duplicate active room-cache identity");
     }
-    const auto cached_room = ReadRoom(*store, cache.zone, cache.map);
+    const auto cached_room = rooms.Read(cache.zone, cache.map);
     if (!cached_room) {
       return std::unexpected("room cache: " + cached_room.error());
     }
     std::set<unsigned> spawns;
     for (const auto& actor : cache.actors) {
       if (actor.spawn_slot == 0) continue;
-      if (actor.spawn_slot > cached_room->spawn_count ||
+      if (actor.spawn_slot > cached_room->placements ||
           !spawns.insert(actor.spawn_slot).second ||
-          actor.tile_x >= cached_room->collision.width ||
-          actor.tile_z >= cached_room->collision.height) {
+          actor.tile_x >= cached_room->columns ||
+          actor.tile_z >= cached_room->rows) {
         return std::unexpected(
             "room cache contains an invalid actor reference");
       }
@@ -1247,11 +1146,16 @@ std::expected<void, std::string> PrepareResume(const Document& document) {
     if (store == nullptr) {
       return std::unexpected("extracted content is not open");
     }
-    const auto room = ReadRoom(*store, staged.state.location.zone,
-                               staged.state.location.room);
+    const auto room = RoomFactsReader(*store).Read(staged.state.location.zone,
+                                                   staged.state.location.room);
     if (!room) return std::unexpected(room.error());
+    if (room->area_map_scene < 0 || room->area_map_scene > kLastScene) {
+      return std::unexpected(
+          std::format("the starting room's area map scene {} is outside 0-{}",
+                      room->area_map_scene, kLastScene));
+    }
     staged.state.location.scene =
-        static_cast<std::uint16_t>(room->environment.scene_id);
+        static_cast<std::uint16_t>(room->area_map_scene);
   }
   CapturePersistent(staged.previous.state);
   staged.previous.inventory = LiveInventory();

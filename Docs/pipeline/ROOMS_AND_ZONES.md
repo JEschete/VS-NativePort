@@ -38,9 +38,11 @@ The game requires `mpd-room` version 1 and loads each room it reads from `room.j
 never the disc file or `import\room.json`; the section loader installs the loaded definition as the current room's
 instance (`Field/LoadedRoom.hpp`). The room events load the instance's triggers and scripts, one script image per
 door entry with no offset table, and spawning reads the instance's typed placements. The save summary's artwork
-reads the save point of the converted room its saved zone slot holds (`Content::ZoneSlotRoomId`). The loader still encodes the
-definition as its canonical MPD and checks that layout before freeing it (EC-04-T-MPD), so a room that encoding
-cannot hold, such as one with more than sixteen door scripts, does not load until that bridge is retired (#198).
+reads the save point of the converted room its saved zone slot holds (`Content::ZoneSlotRoomId`), and save validation
+checks a snapshot's location and room cache against that room's collision grid, area map scene and placement count.
+The loader still encodes the definition as its canonical MPD and checks that layout before freeing it (EC-04-T-MPD),
+so a room that encoding cannot hold, such as one with more than sixteen door scripts, does not load until that bridge
+is retired (#198).
 
 ### 6.9 Zones (ZND → CSV tables, #199, #517)
 

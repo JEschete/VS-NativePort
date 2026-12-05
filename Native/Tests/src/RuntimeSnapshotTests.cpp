@@ -7,18 +7,22 @@
 #include <cstdint>
 #include <cstring>
 #include <filesystem>
+#include <format>
 #include <fstream>
 #include <limits>
 #include <memory>
+#include <optional>
 #include <span>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <system_error>
 #include <type_traits>
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
+#include <catch2/matchers/catch_matchers_string.hpp>
 
 #include "Actors/ActorMotionLive.hpp"
 #include "Actors/ActorRecord.hpp"
@@ -41,11 +45,18 @@
 #include "Boot/GameLoop.hpp"
 #include "Boot/Session.hpp"
 #include "Content/DataStore.hpp"
+#include "Content/FieldLocationCatalog.hpp"
 #include "Content/ModuleData.hpp"
+#include "Content/MpdFile.hpp"
+#include "Content/RoomDefinition.hpp"
 #include "Content/RoomGameplay.hpp"
+#include "Content/ZndFile.hpp"
+#include "Content/ZoneTables.hpp"
 #include "Core/Math/ScalarMath.hpp"
 #include "Core/RandomLive.hpp"
 #include "Ending/EndingLive.hpp"
+#include "Extract/RoomConversion.hpp"
+#include "Extract/ZndConversion.hpp"
 #include "Field/CameraLive.hpp"
 #include "Field/CameraLiveState.hpp"
 #include "Field/Doors.hpp"
@@ -53,8 +64,6 @@
 #include "Field/Gimmicks.hpp"
 #include "Field/Interactions.hpp"
 #include "Field/LoadedRoom.hpp"
-#include "Field/Mpd.hpp"
-#include "Field/RoomLoading.hpp"
 #include "Field/RoomLoadingLiveState.hpp"
 #include "Input/ControllerLiveState.hpp"
 #include "Items/Categories.hpp"
@@ -72,13 +81,17 @@
 #include "State/ScriptFlagsLive.hpp"
 #include "State/StateFlags.hpp"
 #include "State/Timers.hpp"
+#include "TestSupport/ActionRoot.hpp"
 #include "TestSupport/BattleCatalogRoot.hpp"
 #include "TestSupport/EndingResultsRoot.hpp"
 #include "TestSupport/FieldLocationsRoot.hpp"
 #include "TestSupport/ItemCatalogRoot.hpp"
+#include "TestSupport/ModelFixtures.hpp"
 #include "TestSupport/RoomInstances.hpp"
+#include "TestSupport/ScratchDataRoot.hpp"
 #include "Title/NewGame.hpp"
 
+using Catch::Matchers::ContainsSubstring;
 using VS::Core::Math::kQ12Unit;
 
 namespace {
@@ -103,16 +116,8 @@ std::filesystem::path CreateFixtureRoot() {
   }
 }
 
-template <typename T>
-void Put(std::vector<std::uint8_t>& bytes, std::size_t offset, const T& value) {
-  if (bytes.size() < offset + sizeof(value)) {
-    bytes.resize(offset + sizeof(value));
-  }
-  std::memcpy(bytes.data() + offset, &value, sizeof(value));
-}
-
 void Write(const std::filesystem::path& path,
-           std::span<const std::uint8_t> bytes) {
+           std::span<const std::byte> bytes) {
   std::filesystem::create_directories(path.parent_path());
   std::ofstream file(path, std::ios::binary | std::ios::trunc);
   REQUIRE(file.good());
@@ -121,20 +126,50 @@ void Write(const std::filesystem::path& path,
   REQUIRE(file.good());
 }
 
+constexpr std::string_view kRoomJson = "rooms/MAP009/room.json";
+// Zone kZones[i]'s ZND is at sector 100 + i and its room MAP0nn.MPD, nn the
+// zone, at kRoomLba + i.
+constexpr std::array<unsigned, 5> kZones{9, 1, 10, 11, 12};
+constexpr unsigned kZoneLba = 100;
+constexpr unsigned kRoomLba = 200;
+
+// The room the fixture zones hold: a 4 x 4 grid in area map scene 37 with
+// eight enemy placements.
+Content::RoomDefinition FixtureRoom() {
+  auto room = VS::test_support::CollisionRoom(
+      VS::test_support::FlatCollision(4, 4, 0, 0, 0));
+  room.gameplay.environment.emplace().area_map_scene = 37;
+  room.gameplay.placements.assign(
+      8, Content::RoomPlacement{Content::RoomEnemyPlacement{
+             .enemy = Content::kRoomUntemplatedEnemy}});
+  return room;
+}
+
+// Location 0 leads to zone 9's room slot 0 and counts toward completion.
+std::string FixtureLocations() {
+  const auto room = VS::test_support::Required(
+      Content::DiscFileId(Content::kRoomIdKind, "MAP/MAP009.MPD"));
+  Content::FieldLocationCatalog catalog;
+  catalog.locations.push_back({.id = Content::FieldLocationIdentity(room),
+                               .location = 0,
+                               .zone = VS::test_support::SampleZoneId(9),
+                               .room = room,
+                               .zone_number = 9,
+                               .room_slot = 0,
+                               .counted = true});
+  return Content::FormatFieldLocations(catalog);
+}
+
+// Zones 1 and 9-12 each hold their own room, converted from `room`, in room
+// slot 0 (zone 9's is MAP009); their slot 1 is empty.
 struct ContentFixture {
   Content::DataStore::ScopedOverride service;
   std::filesystem::path root = CreateFixtureRoot();
-  std::vector<std::uint8_t> room;
-  std::size_t collision_offset = 0;
-  std::size_t environment_offset = 0;
   std::size_t categories_offset = 0;
   std::string categories_module;
-  std::size_t minimum_room_bytes = 0;
 
-  explicit ContentFixture(std::size_t minimum_bytes = 0)
-      : minimum_room_bytes(minimum_bytes) {
-    BuildRoom();
-    BuildIndex();
+  explicit ContentFixture(const Content::RoomDefinition& room = FixtureRoom()) {
+    BuildIndex(room);
     Content::ConversionManifest conversions;
     VS::test_support::AddStatusCatalog(
         root, VS::test_support::DefaultStatusCatalog(), conversions);
@@ -144,45 +179,22 @@ struct ContentFixture {
                                      conversions);
     VS::test_support::AddEndingResultsCatalog(
         root, VS::test_support::SampleEndingResults(), conversions);
-    VS::test_support::AddFieldLocationsCatalog(
-        root,
-        VS::test_support::FieldLocationTablesFor(
-            VS::test_support::SampleFieldLocations()),
-        conversions);
+    VS::test_support::AddFieldLocationsTable(root, FixtureLocations(),
+                                             conversions);
     const auto written =
         VS::Extract::WriteConversionManifest(root, conversions);
     INFO((written ? "conversions written" : written.error()));
     REQUIRE(written.has_value());
+    VS::test_support::WriteTestFile(root, Content::kActionsPath,
+                                    VS::test_support::SyntheticActionsText());
+    static_cast<void>(
+        VS::test_support::Required(VS::Extract::ConvertDiscZones(root, false)));
+    static_cast<void>(
+        VS::test_support::Required(VS::Extract::ConvertDiscRooms(root, false)));
     REQUIRE(Content::DataStore::Open(root).has_value());
   }
 
-  void BuildRoom() {
-    std::array<std::uint32_t, 24> lengths{};
-    constexpr std::size_t kSide = 4;
-    lengths[1] = sizeof(VS::Field::MpdCollisionHeader) + kSide * kSide * 4 + 16;
-    // A short region table is valid, independent of collision grid area.
-    lengths[2] = 3;
-    lengths[10] = sizeof(VS::Field::MpdEnvironment);
-    VS::Field::MpdHeader header{};
-    header.room_section_offset = sizeof(header);
-    Put(room, sizeof(header), lengths);
-    collision_offset = sizeof(header) + sizeof(lengths);
-    VS::Field::MpdCollisionHeader collision{kSide, kSide, 0, 1};
-    Put(room, collision_offset, collision);
-    room.resize(collision_offset + lengths[1] + lengths[2], 0);
-    environment_offset = room.size();
-    VS::Field::MpdEnvironment environment{};
-    environment.scene_id = 37;
-    Put(room, environment_offset, environment);
-    header.enemy_section_offset = static_cast<int>(room.size());
-    header.enemy_section_size = 8 * sizeof(VS::Field::MpdEnemySpawn);
-    room.resize(room.size() + header.enemy_section_size);
-    Put(room, 0, header);
-    if (room.size() < minimum_room_bytes) room.resize(minimum_room_bytes);
-    WriteRoom();
-  }
-
-  void BuildIndex() {
+  void BuildIndex(const Content::RoomDefinition& room) {
     for (const auto& slice : VS::Content::ModuleDataEntries()) {
       if (slice.target != &VS::Items::itemCategoryUpperIds) continue;
       categories_offset = slice.offset;
@@ -190,57 +202,46 @@ struct ContentFixture {
       break;
     }
     REQUIRE_FALSE(categories_module.empty());
-    std::vector<std::uint8_t> battle;
-    Put(battle, categories_offset, kBounds);
+    std::vector<std::byte> battle(categories_offset + sizeof(kBounds));
+    std::memcpy(battle.data() + categories_offset, kBounds.data(),
+                sizeof(kBounds));
     Write(root / "disc" / categories_module, battle);
 
-    VS::Field::ZoneFileHeader zone{};
-    zone.room_files_offset = sizeof(zone);
-    zone.room_files_size = 8;
-    std::vector<std::uint8_t> zone_bytes;
-    Put(zone_bytes, 0, zone);
-    Put(zone_bytes, sizeof(zone), std::uint32_t{200});
+    const auto mpd = VS::test_support::Required(Content::EncodeMpdFile(
+        VS::test_support::Required(Content::EncodeRoom(room, nullptr))));
     const auto sector_bytes = Content::DataStore::kDataSectorBytes;
-    const auto allocation =
-        ((room.size() + sector_bytes - 1) / sector_bytes) * sector_bytes;
-    Put(zone_bytes, sizeof(zone) + 4, static_cast<std::uint32_t>(allocation));
-    for (const auto name : {"ZONE001.ZND", "ZONE009.ZND", "ZONE010.ZND",
-                            "ZONE011.ZND", "ZONE012.ZND"}) {
-      Write(root / "disc" / "MAP" / name, zone_bytes);
-    }
-    const std::array<std::uint8_t, 4> model{1, 2, 3, 4};
-    Write(root / "disc" / "OBJ" / "01.WEP", model);
-    Write(root / "disc" / "OBJ" / "02.WEP", model);
-    Write(root / "disc" / "OBJ" / "10.WEP", model);
     std::ofstream manifest(root / Content::DataStore::ManifestName);
     REQUIRE(manifest.good());
     manifest << "lba\tsize\tform\tpath\n";
-    unsigned sector = 100;
-    for (const auto name : {"ZONE001.ZND", "ZONE009.ZND", "ZONE010.ZND",
-                            "ZONE011.ZND", "ZONE012.ZND"}) {
-      manifest << sector++ << '\t' << zone_bytes.size() << "\traw\tMAP/" << name
-               << '\n';
+    for (unsigned index = 0; index < kZones.size(); ++index) {
+      const auto zone_path = std::format("MAP/ZONE{:03}.ZND", kZones[index]);
+      const auto room_path = std::format("MAP/MAP{:03}.MPD", kZones[index]);
+      Content::ZndFile zone;
+      zone.rooms.resize(2);
+      zone.rooms[0] = {
+          .sector = static_cast<std::int32_t>(kRoomLba + index),
+          .bytes = static_cast<std::int32_t>(
+              ((mpd.size() + sector_bytes - 1) / sector_bytes) * sector_bytes)};
+      const auto zone_bytes =
+          VS::test_support::Required(Content::EncodeZndFile(zone));
+      Write(root / "disc" / zone_path, zone_bytes);
+      Write(root / "disc" / room_path, mpd);
+      manifest << kZoneLba + index << '\t' << zone_bytes.size() << "\traw\t"
+               << zone_path << '\n';
+      manifest << kRoomLba + index << '\t' << mpd.size() << "\traw\t"
+               << room_path << '\n';
     }
-    manifest << "200\t" << room.size() << "\traw\tMAP/MAP009.MPD\n";
+    const std::array<std::byte, 4> model{std::byte{1}, std::byte{2},
+                                         std::byte{3}, std::byte{4}};
+    Write(root / "disc" / "OBJ" / "01.WEP", model);
+    Write(root / "disc" / "OBJ" / "02.WEP", model);
+    Write(root / "disc" / "OBJ" / "10.WEP", model);
     manifest << "10000\t" << battle.size() << "\traw\t" << categories_module
              << "\n";
     manifest << "20000\t4\traw\tOBJ/01.WEP\n";
     manifest << "20001\t4\traw\tOBJ/02.WEP\n";
     manifest << "20002\t4\traw\tOBJ/10.WEP\n";
     manifest.close();
-  }
-
-  void WriteRoom() { Write(root / "disc" / "MAP" / "MAP009.MPD", room); }
-
-  void WriteZoneRequest(std::uint32_t sector, std::uint32_t bytes) {
-    VS::Field::ZoneFileHeader zone{};
-    zone.room_files_offset = sizeof(zone);
-    zone.room_files_size = 8;
-    std::vector<std::uint8_t> data;
-    Put(data, 0, zone);
-    Put(data, sizeof(zone), sector);
-    Put(data, sizeof(zone) + sizeof(sector), bytes);
-    Write(root / "disc" / "MAP" / "ZONE009.ZND", data);
   }
 
   ~ContentFixture() noexcept(false) {
@@ -1020,39 +1021,33 @@ TEST_CASE(
   CHECK(Content::DataStore::Get() == previous);
 }
 
-TEST_CASE("ZND room requests accept exact or sector-rounded MPD byte counts",
+TEST_CASE("Runtime validation refuses a location without a converted room",
           "[save][runtime-snapshot]") {
   RuntimeFixture fixture;
-  const auto state = fixture.Capture();
-  ContentFixture content(65904);
-  const auto request = GENERATE(std::uint32_t{65904}, std::uint32_t{67584});
-  content.WriteZoneRequest(200, request);
-  const auto valid = Save::ValidateContent(state);
-  INFO((valid ? "" : valid.error()));
-  CHECK(valid.has_value());
-}
-
-TEST_CASE(
-    "ZND allocation padding cannot hide truncated or invalid MPD references",
-    "[save][runtime-snapshot]") {
-  RuntimeFixture fixture;
-  const auto state = fixture.Capture();
-  const auto invalid = GENERATE(0, 1, 2, 3, 4);
-  const auto file_size =
-      static_cast<std::uint32_t>(fixture.content.room.size());
-  if (invalid == 0) fixture.content.WriteZoneRequest(200, 0);
-  if (invalid == 1) fixture.content.WriteZoneRequest(200, file_size - 1);
-  if (invalid == 2) fixture.content.WriteZoneRequest(200, 4096);
-  if (invalid == 3) fixture.content.WriteZoneRequest(201, 2048);
-  if (invalid == 4) {
-    Put(fixture.content.room,
-        sizeof(VS::Field::MpdHeader) + 23 * sizeof(std::uint32_t),
-        std::uint32_t{1024});
-    fixture.content.WriteRoom();
+  auto state = fixture.Capture();
+  std::string error;
+  SECTION("The zone tables must hold the saved zone") {
+    state.location.zone = 13;
+    error = "the zone tables hold no zone.map.zone013";
+  }
+  SECTION("The saved zone must have the saved slot") {
+    state.location.room = 2;
+    error = "zone.map.zone009 has no room slot 2";
+  }
+  SECTION("The saved slot must hold a room") {
+    state.location.room = 1;
+    error = "zone.map.zone009 room slot 1 is empty";
+  }
+  SECTION("The room must read from its conversion") {
+    REQUIRE(std::filesystem::remove(fixture.content.root / kRoomJson));
+    error = "rooms/MAP009/room.json";
   }
   const auto before = LiveFingerprint(fixture);
   const auto valid = Save::ValidateContent(state);
   REQUIRE_FALSE(valid.has_value());
+  CHECK_THAT(valid.error(), ContainsSubstring(error));
+  CHECK_FALSE(Save::PrepareResume({1, 0, state}).has_value());
+  CHECK_FALSE(Save::ResumePending());
   CHECK(LiveFingerprint(fixture) == before);
 }
 
@@ -1177,29 +1172,48 @@ TEST_CASE("Runtime validation resolves only referenced content and is atomic",
   CHECK(LiveFingerprint(fixture) == before);
 }
 
-TEST_CASE("Runtime validation checks content extents without mutating globals",
-          "[save][runtime-snapshot]") {
+TEST_CASE(
+    "Runtime validation checks the converted room without mutating globals",
+    "[save][runtime-snapshot]") {
   RuntimeFixture fixture;
+  fixture.AddEnemy();
   const auto state = fixture.Capture();
-  const auto defect = GENERATE(0, 1, 2, 3);
-  if (defect == 0) {
-    Put(fixture.content.room, sizeof(VS::Field::MpdHeader) + 4,
-        std::uint32_t{0xFFFFFFFF});
+  auto room = FixtureRoom();
+  std::string error;
+  SECTION("The room must have a collision grid") {
+    room.navigation.collision.reset();
+    room.navigation.tiles.clear();
+    error = "has no collision grid";
   }
-  if (defect == 1) {
-    Put(fixture.content.room, fixture.content.collision_offset + 8,
-        std::uint16_t{0x7FF});
+  SECTION("The room must have an environment") {
+    room.gameplay.environment.reset();
+    error = "has no environment";
   }
-  if (defect == 2) {
-    std::filesystem::remove(fixture.content.root / "disc" / "OBJ" / "01.WEP");
+  SECTION("The saved scene must be the room's area map scene") {
+    room.gameplay.environment.emplace().area_map_scene = 38;
+    error = "does not match the room's area map scene";
   }
-  if (defect == 3) {
-    auto collision = VS::Field::MpdCollisionHeader{33, 4, 0, 1};
-    Put(fixture.content.room, fixture.content.collision_offset, collision);
+  SECTION("The saved position must lie inside the room's grid") {
+    room.navigation = VS::test_support::CollisionRoom(
+                          VS::test_support::FlatCollision(1, 1, 0, 0, 0))
+                          .navigation;
+    error = "outside the room";
   }
-  fixture.content.WriteRoom();
+  SECTION("Cached actors must name one of the room's placements") {
+    room.gameplay.placements.resize(0);
+    error = "invalid actor reference";
+  }
+  SECTION("Equipped models must be extracted") {
+    REQUIRE(std::filesystem::remove(fixture.content.root / "disc" / "OBJ" /
+                                    "01.WEP"));
+    error = "required equipment model is unavailable";
+  }
+  std::optional<ContentFixture> variant;
+  if (room != FixtureRoom()) variant.emplace(room);
   const auto before = LiveFingerprint(fixture);
-  CHECK_FALSE(Save::ValidateContent(state).has_value());
+  const auto valid = Save::ValidateContent(state);
+  REQUIRE_FALSE(valid.has_value());
+  CHECK_THAT(valid.error(), ContainsSubstring(error));
   CHECK(LiveFingerprint(fixture) == before);
 }
 
@@ -1878,8 +1892,8 @@ TEST_CASE("Clear-game validation rejects unreset state and missing content",
   if (defect == 5) Engaged(document.new_game_entry).destination_zone_id = 9;
   if (defect == 6) document.state.visits.room_flags[0] = 1;
   if (defect == 7) {
-    REQUIRE(std::filesystem::remove(fixture.content.root / "disc" / "MAP" /
-                                    "ZONE001.ZND"));
+    REQUIRE(std::filesystem::remove(fixture.content.root / "rooms" / "MAP001" /
+                                    "room.json"));
   }
   if (defect == 8) Engaged(document.new_game_entry).entry_tile_x = 31;
   if (defect == 9) {
