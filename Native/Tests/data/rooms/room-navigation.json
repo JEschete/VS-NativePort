@@ -35,6 +35,7 @@
       {
         "blocks_sphere": true,
         "passability": "closed_below_sum",
+        "room_trigger": true,
         "pit": true,
         "sphere_floor": true
       },

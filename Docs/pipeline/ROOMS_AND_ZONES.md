@@ -17,13 +17,13 @@ version 2 (`Extract/RoomConversion.hpp`) into `rooms\<MAP>\` (id `room.map.map00
   `effects` holds lighting, texture effects and effect scripts; `gameplay` holds doors, environment, minimap, tiled
   background, containers, sound, triggers, scripts, placements and loot. Doors name their target rooms, placements
   their enemy templates, loot its items and traps their actions (6 to 21 of `catalogs\battle\actions.csv`) by id;
-  without that table no room may hold a trap. Scripts stay byte code until #202.
+  without that table no room may hold a trap. A floor trigger needs a `room_trigger` tile cell; the game reads no
+  record without it (#564). Scripts stay byte code until #202.
 - `geometry.gltf` + `geometry.bin` (`vs.room-geometry-gltf`): unlit, nearest-sampled materials with vertex colours;
-  each primitive draws one texture page and palette with one blend mode (`extras.vs`). A room with no geometry
-  (91 script-only rooms) has none.
+  each primitive draws one texture page and palette with one blend mode (`extras.vs`). The 91 script-only rooms have
+  none.
 - `collision.floor.png` and `collision.ceiling.png`: the height grids.
-- `import\room.json` (`vs.room-import`): the bytes the definition does not express, so the room rebuilds its MPD byte
-  for byte.
+- `import\room.json` (`vs.room-import`): the bytes the definition omits, for an exact MPD rebuild.
 
 The textures are the room's zone's (§6.9). Each page and palette a primitive uses becomes an indexed preview PNG in
 `textures\zone\<ZONE>\bound\<nn>-<clut>.png`, which the glTF references. Colour 0x0000 is transparent. A room no
@@ -40,10 +40,10 @@ never the disc file or `import\room.json`; the section loader installs the loade
 instance (`Field/LoadedRoom.hpp`). The room events load the instance's triggers and scripts, one script image per
 door entry with no offset table, and spawning reads the instance's typed placements. The save summary's artwork
 reads the save point of the converted room its saved zone slot holds (`Content::ZoneSlotRoomId`), and save validation
-checks a snapshot's location and room cache against that room's collision grid, area map scene and placement count.
+checks a snapshot's location and room cache against that room's grid, area map scene and placement count.
 The loader never encodes a room: `Content::ValidateRoom` holds the runtime's domains (ids, counts and indices
 the game's tables accept), while `EncodeRoom`'s table and byte limits apply only to rebuilding an MPD, so a room
-edited past them, such as one with more than sixteen floor triggers, loads (#198).
+edited past them (say, with 18 floor triggers) loads.
 
 ### 6.9 Zones (ZND → CSV tables, #199, #517)
 

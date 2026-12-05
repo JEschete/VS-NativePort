@@ -76,10 +76,12 @@ content::RoomFloorTrigger SavePoint(std::uint32_t id, std::int32_t x = 0) {
   return trigger;
 }
 
-// A two-tile room with save point kSaveId on its first tile.
+// A two-tile room with save point kSaveId on its first tile; both tiles are
+// trigger cells.
 content::RoomDefinition SavePointRoom() {
   content::RoomDefinition room = VS::test_support::CollisionRoom(
-      VS::test_support::FlatCollision(2, 1, 0, 0, 0));
+      VS::test_support::FlatCollision(2, 1, 0, 0, 0),
+      {{.room_trigger = true}, {.room_trigger = true}});
   room.navigation.floor_triggers = {SavePoint(kSaveId)};
   return room;
 }

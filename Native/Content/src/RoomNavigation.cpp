@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <format>
+#include <optional>
 #include <set>
 #include <span>
 #include <string>
@@ -23,6 +24,8 @@ using Status = nav::Status;
 constexpr std::uint32_t kStepKinds = 4;
 constexpr std::uint32_t kFacings = 8;
 constexpr std::uint32_t kPlatformLinks = 2;
+// Field/PlatformLayers.hpp kFirstPlatformLayer.
+constexpr std::int32_t kFirstPlatformLayer = 2;
 // The sections this family writes.
 constexpr std::size_t kSections = 9;
 
@@ -31,6 +34,14 @@ bool InGrid(const RoomNavigation& navigation, const RoomTile& tile) {
   return tile.x >= 0 && tile.z >= 0 &&
          std::cmp_less(tile.x, navigation.collision->columns) &&
          std::cmp_less(tile.z, navigation.collision->rows);
+}
+
+// The tile's row-major index in navigation.tiles, if the tile is on the grid.
+std::optional<std::size_t> GridCell(const RoomNavigation& navigation,
+                                    const RoomTile& tile) {
+  if (!navigation.collision || !InGrid(navigation, tile)) return std::nullopt;
+  return (static_cast<std::size_t>(tile.z) * navigation.collision->columns) +
+         static_cast<std::size_t>(tile.x);
 }
 
 Status ValidateGrid(const RoomNavigation& navigation) {
@@ -146,10 +157,30 @@ Status ValidateFloorTriggers(const RoomNavigation& navigation) {
     const RoomFloorTrigger& trigger = navigation.floor_triggers[index];
     const std::string where =
         std::format("navigation.floor_triggers {}", index);
-    if (!InGrid(navigation, trigger.tile)) {
+    const std::optional<std::size_t> grid_cell =
+        GridCell(navigation, trigger.tile);
+    if (!grid_cell) {
       return std::unexpected(
           std::format("{}: tile ({}, {}) is outside the grid", where,
                       trigger.tile.x, trigger.tile.z));
+    }
+    // The trigger checks test the cell bit before they look for a record
+    // (ChestInteractions.cpp TryAshleyTileTrap), so without it the record
+    // never fires. Layers from 2 up read the platform's deck cell
+    // (Field/CollisionMap.cpp CollisionCellAt).
+    const RoomTileCell* cell = nullptr;
+    if (trigger.layer < kFirstPlatformLayer) {
+      cell = &navigation.tiles[*grid_cell];
+    } else if (const auto platform = static_cast<std::size_t>(
+                   trigger.layer - kFirstPlatformLayer);
+               platform < navigation.platforms.size()) {
+      cell = &navigation.platforms[platform].deck_cell;
+    }
+    if (cell == nullptr || !cell->room_trigger) {
+      return std::unexpected(std::format(
+          "{}: tile ({}, {}) layer {} has no room_trigger cell, so the "
+          "trigger could never fire",
+          where, trigger.tile.x, trigger.tile.z, trigger.layer));
     }
     if (trigger.kind == RoomFloorTriggerKind::kSavePoint &&
         (trigger.save_point_id == 0 ||

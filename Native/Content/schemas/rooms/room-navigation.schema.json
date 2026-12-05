@@ -70,7 +70,7 @@
       "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/ai" }]
     },
     "floor_triggers": {
-      "description": "Traps and save points; the first record on a tile wins (FindRoomTriggerAtTile).",
+      "description": "Traps and save points; the first record on a tile wins (FindRoomTriggerAtTile). Each record's tile cell (on layers 2 and up, the moving platform's deck cell) must set room_trigger.",
       "type": "array",
       "items": { "$ref": "#/$defs/floor_trigger" }
     },
@@ -148,7 +148,7 @@
           "type": "boolean"
         },
         "room_trigger": {
-          "description": "A floor trigger sits on the tile.",
+          "description": "The game looks for a floor trigger on the tile; a record on a tile without it never fires. A set bit with no record is inert.",
           "type": "boolean"
         },
         "pit": { "description": "AI flag 0x20.", "type": "boolean" },

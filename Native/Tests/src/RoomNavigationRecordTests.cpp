@@ -96,6 +96,7 @@ std::vector<RoomTileCell> SampleTiles() {
   tiles[3] = {.room_trigger = true, .occludes_view = true, .no_gimmick = true};
   tiles[4] = {.blocks_sphere = true,
               .passability = content::RoomPassability::kClosedBelowSum,
+              .room_trigger = true,
               .pit = true,
               .sphere_floor = true};
   tiles[5] = {.occludes_view = true, .ai_terrain_classes = 1};
@@ -457,7 +458,8 @@ TEST_CASE("Navigation validation refuses what the runtime does not hold",
   const std::size_t tiles = std::size_t{kWide} * kWide;
   collision.floor.assign(tiles * kSamplesPerTile, 0x10);
   collision.ceiling.assign(tiles * kSamplesPerTile, 0x9F);
-  navigation.tiles.assign(tiles, RoomTileCell{.ai_area = 3});
+  navigation.tiles.assign(tiles,
+                          RoomTileCell{.room_trigger = true, .ai_area = 3});
   Engaged(navigation.ai).blocked_directions.assign(tiles, 0x01);
   const std::string grid =
       "collision: the grid is 40x40; the runtime holds 1 to 32 tiles a side";
@@ -636,6 +638,35 @@ TEST_CASE("Navigation validation refuses inconsistent grids and AI",
     refusal.edit(navigation);
     CHECK(ValidateError(navigation) == refusal.error);
   }
+}
+
+// A trap or save point fires only from a tile whose cell sets room_trigger
+// (Field/ChestInteractions.cpp TryAshleyTileTrap, #564).
+TEST_CASE("Navigation validation refuses floor triggers that could not fire",
+          "[content-tables][mpd][room-nav]") {
+  RoomNavigation navigation = SampleNavigation();
+  navigation.floor_triggers[1].tile = {.x = 2, .z = 1};
+  CHECK(ValidateError(navigation) ==
+        "navigation.floor_triggers 1: tile (2, 1) layer 0 has no room_trigger "
+        "cell, so the trigger could never fire");
+  navigation = SampleNavigation();
+  navigation.tiles[3].room_trigger = false;
+  CHECK(ValidateError(navigation) ==
+        "navigation.floor_triggers 2: tile (0, 1) layer 0 has no room_trigger "
+        "cell, so the trigger could never fire");
+  // Layers from 2 up read the moving platform's deck cell, not the grid.
+  navigation = SampleNavigation();
+  navigation.floor_triggers[1].layer = 2;
+  CHECK(ValidateError(navigation) ==
+        "navigation.floor_triggers 1: tile (1, 1) layer 2 has no room_trigger "
+        "cell, so the trigger could never fire");
+  navigation.platforms[0].deck_cell.room_trigger = true;
+  navigation.tiles[4].room_trigger = false;
+  CHECK(ValidateError(navigation).empty());
+  navigation.floor_triggers[1].layer = 3;
+  CHECK(ValidateError(navigation) ==
+        "navigation.floor_triggers 1: tile (1, 1) layer 3 has no room_trigger "
+        "cell, so the trigger could never fire");
 }
 
 TEST_CASE("Navigation validation refuses inconsistent triggers and platforms",

@@ -168,7 +168,8 @@ std::vector<extract::SourceFile> Sources(const content::ZndFile& zone) {
 std::vector<extract::SourceFile> TrapSources() {
   content::RoomDefinition room = SampleRoom();
   room.navigation = VS::test_support::CollisionRoom(
-                        VS::test_support::FlatCollision(2, 1, 0, 0, 0))
+                        VS::test_support::FlatCollision(2, 1, 0, 0, 0),
+                        {{.room_trigger = true}, {}})
                         .navigation;
   room.navigation.floor_triggers = {
       {.tile = {.x = 0, .z = 0},
