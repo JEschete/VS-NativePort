@@ -740,6 +740,26 @@ TEST_CASE("A converted zone read stays in flight until it is released",
   CHECK(VS::Field::zoneContext.zone_data == nullptr);
 }
 
+// A saved location's zone number and room slot name the room the zone's room
+// table holds there (the save summary's room, #198).
+TEST_CASE("A zone's room slots name their converted rooms",
+          "[content-tables][znd]") {
+  const ModelRoot root(ZoneSources(Encoded(SampleZone())));
+  RecordArchetype(root.Root());
+  CHECK(Convert(root).converted == 1);
+  content::DataStore::ScopedOverride restore;
+  REQUIRE(content::DataStore::Open(root.Root()).has_value());
+  const content::DataStore& store = *content::DataStore::Get();
+  CHECK(content::ZoneSlotRoomId(store, 1, 0) == "room.map.map001");
+  CHECK(content::ZoneSlotRoomId(store, 1, 2) == "room.map.map002");
+  CHECK(ErrorOf(content::ZoneSlotRoomId(store, 1, 1)) ==
+        "zone.map.zone001 room slot 1 is empty");
+  CHECK(ErrorOf(content::ZoneSlotRoomId(store, 1, 3)) ==
+        "zone.map.zone001 has no room slot 3");
+  CHECK(ErrorOf(content::ZoneSlotRoomId(store, 2, 0)) ==
+        "the zone tables hold no zone.map.zone002");
+}
+
 TEST_CASE("The zone converter names the read it cannot resolve",
           "[content-tables][znd]") {
   struct Refused {

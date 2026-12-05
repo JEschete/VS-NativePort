@@ -233,7 +233,7 @@ c57b48071396,DIV-ZERO,medium,pattern,,HeapRows,Native/Game/src/Menu/Inventory/It
 88465dfd39ee,DIV-ZERO,medium,pattern,,DrawOutline,Native/Game/src/Menu/TextBoxFrames.cpp,122,frame.base_vertices,60,34,open,
 3a18e2a82364,DIV-ZERO,low,pattern,F01414,DrawInformationBoxBackdrop,Native/Game/src/Menu/TextBoxFrames.cpp,239,(count + 1),60,34,open,
 e8cd5a414e5c,DIV-ZERO,medium,pattern,F01330,SelectTextBoxChoice,Native/Game/src/Menu/TextBoxState.cpp,251,count,60,34,open,
-3871d5c13bc4,DIV-ZERO,low,pattern,,Stats,Native/Game/src/Save/NativeFilePresentation.cpp,490,(kClockRadix * kClockRadix),45,3,open,
+3871d5c13bc4,DIV-ZERO,low,pattern,,Stats,Native/Game/src/Save/NativeFilePresentation.cpp,444,(kClockRadix * kClockRadix),45,3,open,
 047be567d8a3,GUARD-AFTER-READ,medium,pattern,,RelocateTable,Native/Content/src/ModuleLoader.cpp,234,samples,47,6,open,
 533e06691dc7,NARROW-ID,medium,pattern,,InventoryWeaponView,Native/Game/include/Actors/ActorSpawning.hpp,598,InventoryWeaponView.blade,55,14,open,
 46fcd307899b,NARROW-ID,medium,pattern,,ShieldItem,Native/Game/include/Items/InventoryModel.hpp,139,ShieldItem.legacy_index,58,15,accepted,"A source byte kept so the record adapter round-trips it; instances are identified by slot and generation-checked ItemHandle, never by this byte (#58)."

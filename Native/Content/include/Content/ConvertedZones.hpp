@@ -76,6 +76,13 @@ using SharedZoneRecords = std::shared_ptr<const std::vector<ZoneRecord>>;
 [[nodiscard]] std::expected<SharedZoneRecords, std::string>
 LoadConvertedZoneTables(const DataStore& store);
 
+// The room in room slot `slot` of zone `zone`, the zone file
+// MAP/ZONE<zone, three digits>.ZND, from the zone tables under `store`'s
+// root: the room a saved (zone, room) location names. Refuses a zone the
+// tables lack and a slot the zone lacks or leaves empty.
+[[nodiscard]] std::expected<std::string, std::string> ZoneSlotRoomId(
+    const DataStore& store, std::uint32_t zone, std::size_t slot);
+
 // The zone file's bytes rebuilt from the znd-tables output of the extracted
 // zone file starting at `lba`. The tables are read once while their files are
 // unchanged.

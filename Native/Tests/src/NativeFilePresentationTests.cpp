@@ -1,35 +1,58 @@
 #include <algorithm>
 #include <array>
-#include <atomic>
-#include <chrono>
 #include <cstddef>
 #include <cstdint>
-#include <cstdlib>
 #include <cstring>
 #include <filesystem>
-#include <fstream>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
-#include <system_error>
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/matchers/catch_matchers_string.hpp>
 
+#include "Content/ActionCatalog.hpp"
 #include "Content/DataStore.hpp"
+#include "Content/MpdFile.hpp"
+#include "Content/RoomDefinition.hpp"
+#include "Content/RoomNavigation.hpp"
+#include "Content/ZndFile.hpp"
 #include "Core/Text/TextCode.hpp"
+#include "Extract/ConverterBatch.hpp"
+#include "Extract/RoomConversion.hpp"
+#include "Extract/ZndConversion.hpp"
 #include "Field/MinimapScene.hpp"
-#include "Field/Mpd.hpp"
-#include "Field/RoomLoading.hpp"
 #include "Menu/FilesLive.hpp"
 #include "Menu/FilesLiveState.hpp"
 #include "Save/MenuAssetsLive.hpp"
 #include "Save/NativeFilePresentation.hpp"
+#include "TestSupport/ActionRoot.hpp"
+#include "TestSupport/ModelFixtures.hpp"
+#include "TestSupport/RoomInstances.hpp"
+#include "TestSupport/ScratchDataRoot.hpp"
 #include "Title/SaveFiles.hpp"
 
+// The save summary's room name, from the scene's ARM, and its artwork, from
+// the save point of the converted room the saved zone slot holds (#198).
 namespace {
 namespace fs = std::filesystem;
 namespace Save = VS::Game::Save;
+namespace content = VS::Content;
+using Catch::Matchers::ContainsSubstring;
+using VS::test_support::ModelRoot;
+using VS::test_support::Required;
+
+constexpr std::uint16_t kZone = 9;
+constexpr std::uint16_t kRoomSlot = 5;
+constexpr std::size_t kZoneSlots = 6;
+constexpr std::uint32_t kSaveId = 2;
+constexpr int kSaveArtwork = 1;  // kSaveId - 1
+constexpr std::string_view kRoomJson = "rooms/MAP014/room.json";
+// The first ARM room record's zone and map (slot + 1) fields.
+constexpr std::size_t kArmZoneAt = 12;
+constexpr std::size_t kArmMapAt = 14;
 
 template <typename T>
 void Append(std::vector<std::uint8_t>& bytes, const T& value) {
@@ -45,26 +68,35 @@ void Replace(std::vector<std::uint8_t>& bytes, std::size_t offset,
   std::memcpy(bytes.data() + offset, &value, sizeof(value));
 }
 
+content::RoomFloorTrigger SavePoint(std::uint32_t id, std::int32_t x = 0) {
+  content::RoomFloorTrigger trigger;
+  trigger.tile.x = x;
+  trigger.kind = content::RoomFloorTriggerKind::kSavePoint;
+  trigger.save_point_id = id;
+  return trigger;
+}
+
+// A two-tile room with save point kSaveId on its first tile.
+content::RoomDefinition SavePointRoom() {
+  content::RoomDefinition room = VS::test_support::CollisionRoom(
+      VS::test_support::FlatCollision(2, 1, 0, 0, 0));
+  room.navigation.floor_triggers = {SavePoint(kSaveId)};
+  return room;
+}
+
+// Zone 9's room slot 5 holds MAP014, converted from `room`, as the save's
+// location; scene 1's ARM names it.
 struct ContentFixture {
-  VS::Content::DataStore::ScopedOverride restore;
-  fs::path root;
+  std::optional<ModelRoot> root;
+  content::DataStore::ScopedOverride restore;
   Save::Document document;
   std::array<char, 32> name{};
   std::vector<std::uint8_t> arm;
-  std::vector<std::uint8_t> zone;
-  std::vector<std::uint8_t> mpd;
+  content::RoomDefinition room = SavePointRoom();
 
   ContentFixture() {
-    static std::atomic<unsigned> counter = 0;
-    const auto tick =
-        std::chrono::steady_clock::now().time_since_epoch().count();
-    root = fs::current_path() / "build" / "quality" /
-           ("native-file-presentation-" + std::to_string(tick) + "-" +
-            std::to_string(counter.fetch_add(1)));
-    fs::create_directories(root / "disc" / "SMALL");
-    fs::create_directories(root / "disc" / "MAP");
-    document.state.location.zone = 9;
-    document.state.location.room = 5;
+    document.state.location.zone = kZone;
+    document.state.location.room = kRoomSlot;
     document.state.location.scene = 1;
     // Real ARM text framing, embedded zero digit, spacing and high-bit glyph.
     const std::array<unsigned char, 14> encoded{
@@ -74,70 +106,49 @@ struct ContentFixture {
         [](unsigned char value) { return static_cast<char>(value); });
     Append(arm, std::uint32_t{1});
     // Empty room geometry: vertex count and five primitive counts.
-    Append(arm, VS::Field::MapRoomRecord{0, 24, 9, 6});
+    Append(arm, VS::Field::MapRoomRecord{0, 24, kZone, kRoomSlot + 1});
     for (int index = 0; index < 6; ++index) Append(arm, std::uint32_t{0});
     VS::Field::MapRoomName room_name{};
     std::copy(name.begin(), name.end(), room_name.name.begin());
     room_name.previous = -1;
     room_name.next = -1;
     Append(arm, room_name);
-    Append(zone, VS::Field::ZoneFileHeader{28, 48, 0, 0, 0, 0, 0});
-    for (int index = 0; index < 6; ++index) {
-      Append(zone, std::uint32_t{300});
-      Append(zone, std::uint32_t{0});
-    }
-    VS::Field::MpdHeader header{};
-    header.room_section_offset = sizeof(header);
-    Append(mpd, header);
-    std::array<std::uint32_t, 24> lengths{};
-    lengths[8] = sizeof(VS::Field::MpdFloorTrigger);
-    Append(mpd, lengths);
-    VS::Field::MpdFloorTrigger trigger{};
-    trigger.kind = 16;
-    trigger.activation = 2;
-    Append(mpd, trigger);
   }
 
-  ~ContentFixture() {
-    try {
-      restore.Restore();
-      std::error_code error;
-      fs::remove_all(root, error);
-      if (error) std::abort();
-    } catch (...) {
-      std::abort();
-    }
+  // The save, and the ARM record naming it, at `zone`'s room slot `slot`.
+  void MoveTo(std::uint16_t zone, std::uint16_t slot) {
+    document.state.location.zone = zone;
+    document.state.location.room = slot;
+    Replace(arm, kArmZoneAt, static_cast<std::int16_t>(zone));
+    Replace(arm, kArmMapAt, static_cast<std::int16_t>(slot + 1));
   }
 
-  void Write(std::string_view path, std::span<const std::uint8_t> bytes) {
-    std::ofstream output(root / "disc" / fs::path(path), std::ios::binary);
-    REQUIRE(output);
-    output.write(reinterpret_cast<const char*>(bytes.data()),
-                 static_cast<std::streamsize>(bytes.size()));
-    REQUIRE(output);
-  }
-
+  // Converts the zone and the room, then opens the root as the data store.
   void Open() {
-    Replace(zone, sizeof(VS::Field::ZoneFileHeader) + 5ull * 8 + 4,
-            static_cast<std::uint32_t>(mpd.size()));
-    Write("SMALL/SCEN001.ARM", arm);
-    Write("MAP/ZONE009.ZND", zone);
-    Write("MAP/MAP014.MPD", mpd);
-    {
-      std::ofstream manifest(root / "files.tsv");
-      REQUIRE(manifest);
-      manifest << "lba\tsize\tform\tpath\n"
-               << "100\t" << arm.size() << "\traw\tSMALL/SCEN001.ARM\n"
-               << "200\t" << zone.size() << "\traw\tMAP/ZONE009.ZND\n"
-               << "300\t" << mpd.size() << "\traw\tMAP/MAP014.MPD\n";
-      REQUIRE(manifest);
-    }
-    const auto opened = VS::Content::DataStore::Open(root);
-    REQUIRE(opened.has_value());
-    const auto* store = VS::Content::DataStore::Get();
-    REQUIRE(store != nullptr);
-    REQUIRE(store->Entries().size() == 3);
-    REQUIRE(store->Find("SMALL/SCEN001.ARM") != nullptr);
+    const auto mpd = Required(
+        content::EncodeMpdFile(Required(content::EncodeRoom(room, nullptr))));
+    const auto sectors =
+        (mpd.size() + ModelRoot::kSectorBytes - 1) / ModelRoot::kSectorBytes;
+    content::ZndFile zone;
+    zone.rooms.resize(kZoneSlots);
+    zone.rooms.at(kRoomSlot) = {
+        .sector = static_cast<std::int32_t>(ModelRoot::kFirstLba),
+        .bytes = static_cast<std::int32_t>(sectors * ModelRoot::kSectorBytes)};
+    const auto arm_bytes = std::as_bytes(std::span(arm));
+    root.emplace(std::vector<VS::Extract::SourceFile>{
+        {.path = "MAP/MAP014.MPD", .bytes = mpd},
+        {.path = "SMALL/SCEN001.ARM",
+         .bytes = {arm_bytes.begin(), arm_bytes.end()}},
+        {.path = "MAP/ZONE009.ZND",
+         .bytes = Required(content::EncodeZndFile(zone))}});
+    VS::test_support::WriteTestFile(root->Root(), content::kActionsPath,
+                                    VS::test_support::SyntheticActionsText());
+    static_cast<void>(
+        Required(VS::Extract::ConvertDiscZones(root->Root(), false)));
+    static_cast<void>(
+        Required(VS::Extract::ConvertDiscRooms(root->Root(), false)));
+    REQUIRE(content::DataStore::Open(root->Root()).has_value());
+    REQUIRE(content::DataStore::Get() != nullptr);
   }
 };
 }  // namespace
@@ -150,9 +161,9 @@ TEST_CASE("Native file summary owns original ARM glyph bytes and artwork",
   INFO("DescribeNativeFile: " << (described ? "success" : described.error()));
   REQUIRE(described.has_value());
   CHECK(described->room_name == fixture.name);
-  CHECK(described->location_artwork == 1);
-  CHECK(fixture.document.state.location.zone == 9);
-  CHECK(fixture.document.state.location.room == 5);
+  CHECK(described->location_artwork == kSaveArtwork);
+  CHECK(fixture.document.state.location.zone == kZone);
+  CHECK(fixture.document.state.location.room == kRoomSlot);
   CHECK(fixture.document.state.location.scene == 1);
   const auto repeated = Save::DescribeNativeFile(fixture.document);
   INFO("Repeated DescribeNativeFile: " << (repeated ? "success"
@@ -165,10 +176,18 @@ TEST_CASE("Native file summary owns original ARM glyph bytes and artwork",
 TEST_CASE("Native file summary does not invent artwork for arbitrary rooms",
           "[save-presentation]") {
   ContentFixture fixture;
-  VS::Field::MpdFloorTrigger trigger{};
-  trigger.kind = 2;
-  trigger.activation = 2;
-  Replace(fixture.mpd, sizeof(VS::Field::MpdHeader) + 24ull * 4, trigger);
+  auto& triggers = fixture.room.navigation.floor_triggers;
+  SECTION("A trap is not a save point") {
+    triggers.at(0).kind = content::RoomFloorTriggerKind::kTrap;
+    triggers.at(0).save_point_id = 0;
+    triggers.at(0).trap_kind = 2;
+  }
+  SECTION("Save points naming different artwork name none") {
+    triggers.push_back(SavePoint(kSaveId + 1, 1));
+  }
+  SECTION("A save point past the artwork has none") {
+    triggers.at(0).save_point_id = 49;
+  }
   fixture.Open();
   const auto described = Save::DescribeNativeFile(fixture.document);
   INFO("DescribeNativeFile: " << (described ? "success" : described.error()));
@@ -209,25 +228,36 @@ TEST_CASE("Native file summary rejects missing or inconsistent names",
   CHECK_FALSE(described.error().empty());
 }
 
-TEST_CASE("Native file summary bounds original artwork content tables",
+TEST_CASE("Native file summary refuses a location without a converted room",
           "[save-presentation]") {
   ContentFixture fixture;
-  SECTION("ZND room arrays require complete records") {
-    Replace(fixture.zone, 4, std::int32_t{47});
+  bool remove_room = false;
+  std::string error;
+  SECTION("The zone tables must hold the saved zone") {
+    fixture.MoveTo(kZone + 1U, kRoomSlot);
+    error = "the zone tables hold no zone.map.zone010";
   }
-  SECTION("MPD sections stay within the file") {
-    Replace(fixture.mpd, sizeof(VS::Field::MpdHeader) + 8ull * 4,
-            std::uint32_t{0xFFFFFFFF});
+  SECTION("The saved zone must have the saved slot") {
+    fixture.MoveTo(kZone, static_cast<std::uint16_t>(kZoneSlots));
+    error = "zone.map.zone009 has no room slot 6";
   }
-  SECTION("Floor-trigger arrays require complete records") {
-    Replace(fixture.mpd, sizeof(VS::Field::MpdHeader) + 8ull * 4,
-            std::uint32_t{sizeof(VS::Field::MpdFloorTrigger) - 1});
+  SECTION("The saved slot must hold a room") {
+    fixture.MoveTo(kZone, kRoomSlot - 1U);
+    error = "zone.map.zone009 room slot 4 is empty";
+  }
+  SECTION("The room must read from its conversion") {
+    remove_room = true;
+    error = "cannot read rooms/MAP014/room.json";
   }
   fixture.Open();
+  REQUIRE(fixture.root.has_value());
+  if (remove_room && fixture.root) {
+    REQUIRE(fs::remove(fixture.root->Root() / fs::path(kRoomJson)));
+  }
   const auto described = Save::DescribeNativeFile(fixture.document);
-  INFO("DescribeNativeFile: " << (described ? "success" : described.error()));
   REQUIRE_FALSE(described.has_value());
-  CHECK_FALSE(described.error().empty());
+  CHECK_THAT(described.error(), ContainsSubstring("save summary: "));
+  CHECK_THAT(described.error(), ContainsSubstring(error));
 }
 
 TEST_CASE("Native file drawing is inert outside the original asset lifetime",

@@ -248,6 +248,27 @@ std::expected<SharedZoneRecords, std::string> LoadConvertedZoneTables(
   return Tables().Load(store.Root());
 }
 
+std::expected<std::string, std::string> ZoneSlotRoomId(const DataStore& store,
+                                                       std::uint32_t zone,
+                                                       std::size_t slot) {
+  auto id = DiscFileId(kZoneIdKind,
+                       std::format("MAP/ZONE{:03}{}", zone, kZndExtension));
+  if (!id) return std::unexpected(id.error());
+  auto zones = LoadConvertedZoneTables(store);
+  if (!zones) return std::unexpected(zones.error());
+  const auto found = std::ranges::find(**zones, *id, &ZoneRecord::id);
+  if (found == (*zones)->end()) {
+    return std::unexpected(std::format("the zone tables hold no {}", *id));
+  }
+  if (slot >= found->rooms.size()) {
+    return std::unexpected(std::format("{} has no room slot {}", *id, slot));
+  }
+  if (found->rooms[slot].empty()) {
+    return std::unexpected(std::format("{} room slot {} is empty", *id, slot));
+  }
+  return found->rooms[slot];
+}
+
 std::expected<ZndFile, std::string> ZndFileOf(const ZoneRecord& zone,
                                               const ZoneFileResolver& resolve) {
   ZndFile file;

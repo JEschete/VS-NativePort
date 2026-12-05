@@ -13,13 +13,14 @@
 #include <vector>
 
 #include "Battle/Feedback.hpp"
+#include "Content/ConvertedRooms.hpp"
+#include "Content/ConvertedZones.hpp"
 #include "Content/DataStore.hpp"
+#include "Content/RoomNavigation.hpp"
 #include "Content/StringTables.hpp"
 #include "Core/Text/TextCode.hpp"
 #include "Field/LocationCatalogLive.hpp"
 #include "Field/MinimapScene.hpp"
-#include "Field/Mpd.hpp"
-#include "Field/RoomLoading.hpp"
 #include "Menu/FilesLive.hpp"
 #include "Menu/FilesLiveState.hpp"
 #include "Render/UiPackets.hpp"
@@ -39,9 +40,6 @@ using FileLabel = VS::Menu::Files::Label;
 using FileStat = VS::Menu::Files::Stat;
 using FileState = VS::Menu::Files::State;
 constexpr std::size_t kMaximumContentBytes = 4ull * 1024 * 1024;
-constexpr std::size_t kRoomSectionCount = 24;
-constexpr std::size_t kFloorTriggerSection = 8;
-constexpr unsigned kSavePointKind = 16;
 constexpr unsigned kArtworkCount = 48;
 constexpr unsigned kLastScene = 31;
 constexpr int kVisibleRows = 3;
@@ -204,75 +202,31 @@ std::expected<EncodedRoomName, std::string> RoomName(
   return name;
 }
 
-std::expected<std::vector<std::uint8_t>, std::string> RoomAsset(
-    const Content::DataStore& store, const Location& location) {
-  const auto zone =
-      ReadAsset(store, std::format("MAP/ZONE{:03}.ZND", location.zone));
-  if (!zone) return std::unexpected(zone.error());
-  const auto zone_header = Record<VS::Field::ZoneFileHeader>(*zone);
-  if (!zone_header) return std::unexpected(zone_header.error());
-  if (zone_header->room_files_offset < 0 || zone_header->room_files_size < 0) {
-    return std::unexpected("save summary: invalid zone room table");
-  }
-  const auto rooms = Slice(*zone, zone_header->room_files_offset,
-                           zone_header->room_files_size);
-  if (!rooms) return std::unexpected(rooms.error());
-  using DiscFile = std::array<std::uint32_t, 2>;
-  if (rooms->size() % sizeof(DiscFile) != 0) {
-    return std::unexpected("save summary: invalid zone room stride");
-  }
-  const auto file = Record<DiscFile>(*rooms, location.room * sizeof(DiscFile));
-  if (!file) return std::unexpected(file.error());
-  const auto* entry = store.FindBySector((*file)[0]);
-  if (entry == nullptr || entry->lba != (*file)[0] ||
-      !entry->path.ends_with(".MPD")) {
-    return std::unexpected("save summary: room does not identify an MPD");
-  }
-  const auto allocation = static_cast<std::uint64_t>(entry->SectorCount()) *
-                          Content::DataStore::kDataSectorBytes;
-  if ((*file)[1] == 0 ||
-      ((*file)[1] != entry->size && (*file)[1] != allocation)) {
-    return std::unexpected("save summary: invalid MPD request size");
-  }
-  return ReadAsset(store, entry->path);
-}
-
 std::expected<int, std::string> LocationArtwork(const Content::DataStore& store,
                                                 const Location& location) {
-  const auto mpd = RoomAsset(store, location);
-  if (!mpd) return std::unexpected(mpd.error());
-  const auto header = Record<VS::Field::MpdHeader>(*mpd);
-  if (!header) return std::unexpected(header.error());
-  if (header->room_section_offset < 0) {
-    return std::unexpected("save summary: invalid MPD room section");
+  const auto room_id =
+      Content::ZoneSlotRoomId(store, location.zone, location.room);
+  if (!room_id) {
+    return std::unexpected(std::format("save summary: {}", room_id.error()));
   }
-  using Lengths = std::array<std::uint32_t, kRoomSectionCount>;
-  const auto lengths = Record<Lengths>(*mpd, header->room_section_offset);
-  if (!lengths) return std::unexpected(lengths.error());
-  std::size_t cursor =
-      static_cast<std::size_t>(header->room_section_offset) + sizeof(Lengths);
-  Bytes triggers;
-  for (std::size_t section = 0; section < lengths->size(); ++section) {
-    const auto data = Slice(*mpd, cursor, (*lengths)[section]);
-    if (!data) return std::unexpected(data.error());
-    if (section == kFloorTriggerSection) triggers = *data;
-    cursor += data->size();
+  auto reader = Content::RoomRecordsReader::Open(store);
+  if (!reader) {
+    return std::unexpected(std::format("save summary: {}", reader.error()));
   }
-  if (triggers.size() % sizeof(VS::Field::MpdFloorTrigger) != 0) {
-    return std::unexpected("save summary: invalid floor-trigger stride");
+  const auto records = reader->Load(*room_id);
+  if (!records) {
+    return std::unexpected(std::format("save summary: {}", records.error()));
   }
   int artwork = -1;
   // F00547 Field_CurrentSavePointId, BATTLE/146C.c:15530: kind16 activation is
   // the original saveLocations/artwork ID. F02756/F03623 subtract one; chest
   // IDs and arbitrary rooms have no image.
-  for (std::size_t offset = 0; offset < triggers.size();
-       offset += sizeof(VS::Field::MpdFloorTrigger)) {
-    const auto trigger = Record<VS::Field::MpdFloorTrigger>(triggers, offset);
-    if (!trigger) return std::unexpected(trigger.error());
-    if (trigger->kind != kSavePointKind) continue;
-    const auto id = static_cast<unsigned char>(trigger->activation);
+  for (const Content::RoomFloorTrigger& trigger :
+       records->navigation.floor_triggers) {
+    if (trigger.kind != Content::RoomFloorTriggerKind::kSavePoint) continue;
+    const std::uint32_t id = trigger.save_point_id;
     if (id == 0 || id > kArtworkCount) continue;
-    const int candidate = id - 1;
+    const int candidate = static_cast<int>(id) - 1;
     if (artwork != -1 && artwork != candidate) return -1;
     artwork = candidate;
   }
