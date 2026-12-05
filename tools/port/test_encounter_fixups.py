@@ -3947,7 +3947,8 @@ int func_800F9800(void) {
         background_tests = (root / r"Native\Tests\src\FieldBackgroundTests.cpp").read_text(encoding="utf-8")
         self.assertIn("Tiled background rejects invalid native data before reserving pages", background_tests)
         self.assertIn(
-            'CHECK(refused.calls==Calls{"LoadBackgroundLayout200"});', "".join(background_tests.split())
+            'CHECK(refused.calls==Calls{"LoadBackgroundLayoutbackground.test.layout"});',
+            "".join(background_tests.split()),
         )
         self.assertNotIn("CompleteRefusedRead", background_tests)
         effects = "".join((root / r"Native\Game\src\Effects\EffectResources.cpp").read_text(encoding="utf-8").split())
