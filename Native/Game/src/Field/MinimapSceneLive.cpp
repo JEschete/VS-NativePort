@@ -11,8 +11,8 @@
 #include "Core/Log.hpp"
 #include "Field/Doors.hpp"
 #include "Field/Gimmicks.hpp"
+#include "Field/LoadedRoom.hpp"
 #include "Field/MinimapScene.hpp"
-#include "Field/Room.hpp"
 #include "Render/Display.hpp"
 #include "Render/Frame.hpp"
 #include "Render/Render.hpp"
@@ -226,33 +226,39 @@ MapRoomName* ResolveLiveSceneRoomData(void* data, std::size_t size) {
   return reinterpret_cast<MapRoomName*>(bytes + names);
 }
 
-void DrawLiveMinimapScene(const void* data, std::size_t size) {
-  if (data == nullptr) {
-    VS::Core::LogError("minimap", "Invalid scene at byte 0: null scene");
+void DrawLiveMinimapScene() {
+  const RoomInstance* instance = CurrentRoomInstance();
+  if (instance == nullptr || instance->room.gameplay.minimap.empty()) {
+    VS::Core::LogError("minimap", "No room minimap to draw");
     throw std::runtime_error("Missing minimap scene");
   }
   LiveMinimapRenderer renderer;
-  DrawMinimapScene({static_cast<const std::byte*>(data), size},
+  DrawMinimapScene(instance->room.gameplay.minimap, instance->minimap_visited,
                    (VS::Field::roomAnimationTicks & kDoorPulseMask) != 0,
                    renderer);
+}
+
+std::optional<SceneRoomAddress> LiveCurrentSceneRoomAddress() {
+  const RoomInstance* instance = CurrentRoomInstance();
+  if (instance == nullptr) return std::nullopt;
+  return CurrentSceneRoomAddress(instance->room.gameplay.minimap);
 }
 
 }  // namespace VS::Field
 
 int VS::Field::SceneDoorIdEntry(int door_index) {
-  if (VS::Field::roomData.minimap_scene == nullptr) return -1;
-  const auto* data =
-      reinterpret_cast<const std::byte*>(VS::Field::roomData.minimap_scene);
-  const auto id = VS::Field::SceneDoorId(
-      {data, VS::Field::roomData.header.minimap_scene_length}, door_index);
+  const RoomInstance* instance = CurrentRoomInstance();
+  if (instance == nullptr) return -1;
+  const auto id =
+      VS::Field::SceneDoorId(instance->room.gameplay.minimap, door_index);
   return id ? static_cast<int>(*id) : -1;
 }
 
 void VS::Field::MarkEntranceDoorOnSceneMapEntry(int door_index) {
   VS::Field::enteredDoorId =
       std::bit_cast<std::int16_t>(static_cast<std::uint16_t>(door_index));
-  if (VS::Field::roomData.minimap_scene == nullptr) return;
-  auto* data = reinterpret_cast<std::byte*>(VS::Field::roomData.minimap_scene);
+  RoomInstance* instance = CurrentRoomInstance();
+  if (instance == nullptr) return;
   static_cast<void>(VS::Field::MarkEntranceDoorOnSceneMap(
-      {data, VS::Field::roomData.header.minimap_scene_length}, door_index));
+      instance->room.gameplay.minimap, door_index));
 }

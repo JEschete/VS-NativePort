@@ -299,10 +299,12 @@ class LiveSceneHost final : public RoomSceneHost {
   }
   void DrawGeometry() override { LiveDrawRoomGeometry(); }
   MinimapSettings Minimap() override {
+    const RoomInstance* instance = CurrentRoomInstance();
     return MinimapSettings{
         .shown = (VS::Input::settings.simple_map & 1) != 0,
         .framed = (VS::Input::settings.simple_map & 2) != 0,
-        .has_scene = VS::Field::roomData.minimap_scene != nullptr};
+        .has_scene =
+            instance != nullptr && !instance->room.gameplay.minimap.empty()};
   }
   bool MinimapVisible() override { return isMinimapVisible != 0; }
   std::int16_t MinimapSlideFrame() override { return minimapSlideFrame; }
@@ -352,8 +354,7 @@ void LiveSceneHost::DrawMinimap(const MinimapLayout& layout) {
   {
     const ProjectionOffsetScope scope(
         VS::Render::ScreenOffset{.x = layout.offset_x, .y = layout.offset_y});
-    DrawLiveMinimapScene(VS::Field::roomData.minimap_scene,
-                         VS::Field::roomData.header.minimap_scene_length);
+    DrawLiveMinimapScene();
   }
   Field::LoadViewTransform();
   LinkDrawArea(RECT{.x = layout.area.x,

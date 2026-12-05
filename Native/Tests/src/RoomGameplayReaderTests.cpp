@@ -297,12 +297,17 @@ void CheckMinimap(const ExtractedRoom& room,
   }
   REQUIRE(VS::Field::IsValidMapScene(scene));
   REQUIRE_FALSE(records.minimap.empty());
-  const auto address = VS::Field::CurrentSceneRoomAddress(scene);
+  REQUIRE(scene.size() >=
+          VS::Field::kMapSceneHeaderBytes + sizeof(VS::Field::MapRoomRecord));
+  VS::Field::MapRoomRecord first{};
+  std::memcpy(&first, scene.subspan(VS::Field::kMapSceneHeaderBytes).data(),
+              sizeof first);
+  const auto address = VS::Field::CurrentSceneRoomAddress(records.minimap);
   REQUIRE(address.has_value());
   const VS::Field::SceneRoomAddress found =
       address.value_or(VS::Field::SceneRoomAddress{});
-  CHECK(static_cast<int>(records.minimap.front().zone) == found.zone_id);
-  CHECK(records.minimap.front().slot + 1 == found.map_id);
+  CHECK(found.zone_id == first.zone_id);
+  CHECK(found.map_id == first.map_id);
 }
 
 }  // namespace

@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <cstring>
 #include <span>
+#include <vector>
 
 #include "Core/Math/ScalarMath.hpp"
 
@@ -32,6 +33,14 @@ T ReadScalar(std::span<const std::byte> bytes, std::size_t offset) {
   T value{};
   std::memcpy(&value, bytes.subspan(offset, sizeof(T)).data(), sizeof(T));
   return value;
+}
+
+std::uint32_t VisitBit(std::int32_t location,
+                       const RoomVisitFlags& room_flags) {
+  if (location <= 0 || location >= kRoomLocationCount) return 0;
+  const auto word = static_cast<std::size_t>(location >> kVisitWordShift);
+  const auto bit = static_cast<std::uint32_t>(location) & kVisitBitMask;
+  return room_flags.at(word) & (std::uint32_t{1} << bit);
 }
 
 std::int16_t Q12(std::int32_t value) {
@@ -66,15 +75,23 @@ bool RestoreSceneRoomVisits(std::span<std::byte> scene,
     const std::int32_t map_id =
         ReadScalar<std::int16_t>(record, kRoomMapOffset);
     const std::int32_t location = locations.LocationId(zone_id, map_id - 1);
-    std::uint32_t visited = 0;
-    if (location > 0 && location < kRoomLocationCount) {
-      const auto word = static_cast<std::size_t>(location >> kVisitWordShift);
-      const auto bit = static_cast<std::uint32_t>(location) & kVisitBitMask;
-      visited = room_flags.at(word) & (std::uint32_t{1} << bit);
-    }
+    const std::uint32_t visited = VisitBit(location, room_flags);
     std::memcpy(record.data(), &visited, sizeof(visited));
   }
   return true;
+}
+
+std::vector<bool> MinimapRoomVisits(
+    std::span<const Content::RoomMinimapRoom> rooms,
+    const RoomVisitFlags& room_flags, RoomLocationIndex& locations) {
+  std::vector<bool> visited;
+  visited.reserve(rooms.size());
+  for (const Content::RoomMinimapRoom& room : rooms) {
+    const std::int32_t zone_id = static_cast<std::int16_t>(room.zone);
+    const std::int32_t location = locations.LocationId(zone_id, room.slot);
+    visited.push_back(VisitBit(location, room_flags) != 0);
+  }
+  return visited;
 }
 
 // decomp: BATTLE.PRG func_8008B590 (src/BATTLE/BATTLE.PRG/146C.c:15903)

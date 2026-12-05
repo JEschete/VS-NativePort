@@ -9,6 +9,7 @@
 #include "Battle/Ai/RoomAiMap.hpp"
 #include "Battle/Ai/RoomAiMapLive.hpp"
 #include "Content/RoomDefinition.hpp"
+#include "Content/RoomGameplay.hpp"
 #include "Content/RoomNavigation.hpp"
 #include "Field/CollisionSampling.hpp"
 #include "Field/LoadedRoom.hpp"
@@ -46,6 +47,18 @@ namespace VS::test_support {
   for (Content::RoomMovingPlatform& platform : room.navigation.platforms) {
     platform.group = 0;
   }
+  return room;
+}
+
+// A room whose minimap names only itself, `zone` room `slot` (its map number
+// - 1), with no geometry; the minimap's current room address.
+[[nodiscard]] inline Content::RoomDefinition MinimapRoomAt(std::uint32_t zone,
+                                                           std::int32_t slot) {
+  Content::RoomDefinition room;
+  Content::RoomMinimapRoom record;
+  record.zone = zone;
+  record.slot = slot;
+  room.gameplay.minimap.push_back(std::move(record));
   return room;
 }
 
@@ -159,6 +172,15 @@ class ScopedRoomInstance {
   // The room's tile cells, which the game changes in place.
   [[nodiscard]] std::vector<Content::RoomTileCell>& Cells() const noexcept {
     return instance_->room.navigation.tiles;
+  }
+  // The room's minimap records, whose doors the game marks entered.
+  [[nodiscard]] std::vector<Content::RoomMinimapRoom>& Minimap()
+      const noexcept {
+    return instance_->room.gameplay.minimap;
+  }
+  // Whether each minimap record is visited, as the room loader sets them.
+  [[nodiscard]] std::vector<bool>& MinimapVisited() const noexcept {
+    return instance_->minimap_visited;
   }
   // Rebuilds the height samples after a test changed the room's collision.
   void RebuildHeights() const { RebuildRoomHeights(*instance_); }

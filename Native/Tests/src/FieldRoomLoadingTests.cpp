@@ -197,6 +197,9 @@ class SectionStore : public Base {
     return std::span<std::byte>(sections_).subspan(layout_.offsets.at(index),
                                                    layout_.lengths.at(index));
   }
+  [[nodiscard]] bool HasMinimap() override {
+    return !RoomSection(RoomSectionId::kMinimapScene).empty();
+  }
   void PrepareMinimapScene() override { this->Log("PrepareMinimapScene"); }
   [[nodiscard]] int PendingEnteredDoor() const override { return pending_door; }
   void ClearPendingEnteredDoor() override {

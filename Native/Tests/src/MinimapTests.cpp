@@ -18,13 +18,14 @@
 #include <catch2/generators/catch_generators.hpp>
 
 #include "Content/ModuleData.hpp"
+#include "Content/MpdFile.hpp"
 #include "Content/RoomDefinition.hpp"
+#include "Content/RoomGameplay.hpp"
 #include "Field/ChestInteractionsLive.hpp"
 #include "Field/Doors.hpp"
 #include "Field/Gimmicks.hpp"
 #include "Field/MinimapScene.hpp"
 #include "Field/MinimapSceneLive.hpp"
-#include "Field/Room.hpp"
 #include "Field/Transitions.hpp"
 #include "Render/Display.hpp"
 #include "Render/Frame.hpp"
@@ -32,6 +33,8 @@
 #include "Render/RoomDrawLive.hpp"
 #include "Render/UiPrimitives.hpp"
 #include "State/StateFlags.hpp"
+#include "TestSupport/ModelFixtures.hpp"
+#include "TestSupport/MpdRooms.hpp"
 #include "TestSupport/RoomInstances.hpp"
 
 using VS::Core::Gte::SetGeomOffset;
@@ -135,25 +138,69 @@ std::filesystem::path ExtractedRoot() {
   return root;
 }
 
-struct SceneDoorFixture {
-  decltype(VS::Field::roomData) saved_room = VS::Field::roomData;
+using MinimapRooms = std::vector<VS::Content::RoomMinimapRoom>;
+
+// Scene() as records: record 0 (zone 9, map 1) is a 32-unit square with a
+// triangle, a quad, a bright and a dim line and a plain door on vertex 0
+// linking to door 0; record 1 (zone 9, map 2) is the same square with one
+// bright line.
+MinimapRooms TypedScene() {
+  const std::vector<VS::Content::RoomMinimapVertex> square{
+      {.x = -16, .y = -16, .z = 0},
+      {.x = 16, .y = -16, .z = 0},
+      {.x = 16, .y = 16, .z = 0},
+      {.x = -16, .y = 16, .z = 0}};
+  VS::Content::RoomMinimapRoom current;
+  current.zone = 9;
+  current.slot = 0;
+  current.vertices = square;
+  current.triangles = {{0, 1, 2}};
+  current.quads = {{0, 1, 2, 3}};
+  current.bright_lines = {{0, 1}};
+  current.dim_lines = {{2, 3}};
+  current.doors = {VS::Content::RoomMinimapDoor{
+      .vertex = 0, .links_to = 0, .state = 0, .gate = 0}};
+  VS::Content::RoomMinimapRoom next;
+  next.zone = 9;
+  next.slot = 1;
+  next.vertices = square;
+  next.bright_lines = {{0, 1}};
+  return {current, next};
+}
+
+// A room whose minimap is `rooms`.
+VS::Content::RoomDefinition SceneRoomDefinition(MinimapRooms rooms) {
+  VS::Content::RoomDefinition room;
+  room.gameplay.minimap = std::move(rooms);
+  return room;
+}
+
+// Restores the entrance door state a test changes.
+struct EntranceSaves {
   decltype(VS::Field::enteredDoorId) saved_id = VS::Field::enteredDoorId;
   decltype(VS::Field::entranceDoorRecord) saved_entrance =
       VS::Field::entranceDoorRecord;
-  std::vector<std::uint32_t> words = Scene();
 
-  SceneDoorFixture() {
-    VS::Field::roomData = {};
-    VS::Field::roomData.minimap_scene =
-        reinterpret_cast<VS::Field::MapScene*>(words.data());
-    VS::Field::roomData.header.minimap_scene_length =
-        static_cast<std::uint32_t>(words.size() * sizeof(std::uint32_t));
-  }
-
-  ~SceneDoorFixture() {
-    VS::Field::roomData = saved_room;
+  ~EntranceSaves() {
     VS::Field::enteredDoorId = saved_id;
     VS::Field::entranceDoorRecord = saved_entrance;
+  }
+};
+
+// The typed scene as the current room's minimap, every record visited.
+struct SceneDoorFixture {
+  EntranceSaves saves;
+  VS::test_support::ScopedRoomInstance instance;
+
+  explicit SceneDoorFixture(MinimapRooms rooms = TypedScene())
+      : instance(SceneRoomDefinition(std::move(rooms))) {
+    instance.MinimapVisited().assign(instance.Minimap().size(), true);
+  }
+
+  // Door `index` of the current room's minimap record.
+  [[nodiscard]] VS::Content::RoomMinimapDoor& Door(
+      std::size_t index = 0) const {
+    return instance.Minimap().front().doors.at(index);
   }
 };
 
@@ -262,108 +309,96 @@ TEST_CASE("Malformed map counts, payloads and indices fail without mutation",
 
 TEST_CASE("Current scene room address preserves every signed halfword",
           "[scene-room-address][minimap]") {
-  std::array<std::uint32_t, 4> scene{1, 0, 0, 0};
+  MinimapRooms rooms(1);
   for (std::uint32_t value = 0; value <= UINT16_MAX; ++value) {
-    const auto other = UINT16_MAX - value;
-    scene[3] = value | (other << 16);
-    const auto room =
-        VS::Field::CurrentSceneRoomAddress(std::as_bytes(std::span(scene)));
+    const auto map = std::bit_cast<std::int16_t>(
+        static_cast<std::uint16_t>(UINT16_MAX - value));
+    rooms.front().zone = value;
+    rooms.front().slot = map - 1;
+    const auto room = VS::Field::CurrentSceneRoomAddress(rooms);
     REQUIRE(room);
     if (!room) throw std::bad_optional_access();
     CHECK(room->zone_id ==
           std::bit_cast<std::int16_t>(static_cast<std::uint16_t>(value)));
-    CHECK(room->map_id ==
-          std::bit_cast<std::int16_t>(static_cast<std::uint16_t>(other)));
+    CHECK(room->map_id == map);
   }
 }
 
-TEST_CASE(
-    "Current scene room address rejects missing and malformed record extents",
-    "[scene-room-address][minimap][bounds]") {
-  std::array<std::uint32_t, 4> scene{1, 0, 0, 0x8000FFFF};
-  const auto bytes = std::as_bytes(std::span(scene));
-  for (std::size_t length = 0; length < bytes.size(); ++length) {
-    CHECK_FALSE(VS::Field::CurrentSceneRoomAddress(bytes.first(length)));
-  }
-  CHECK(VS::Field::CurrentSceneRoomAddress(bytes) ==
+TEST_CASE("Current scene room address reads only the first minimap record",
+          "[scene-room-address][minimap]") {
+  CHECK_FALSE(VS::Field::CurrentSceneRoomAddress({}));
+  MinimapRooms rooms = TypedScene();
+  rooms.front().zone = UINT16_MAX;
+  rooms.front().slot = INT16_MIN - 1;
+  CHECK(VS::Field::CurrentSceneRoomAddress(rooms) ==
         VS::Field::SceneRoomAddress{-1, INT16_MIN});
-  scene[0] = 0;
-  CHECK_FALSE(VS::Field::CurrentSceneRoomAddress(bytes));
-  scene[0] = 2;
-  CHECK_FALSE(VS::Field::CurrentSceneRoomAddress(bytes));
-  scene[0] = UINT32_MAX;
-  CHECK_FALSE(VS::Field::CurrentSceneRoomAddress(bytes));
+  rooms.erase(rooms.begin());
+  CHECK(VS::Field::CurrentSceneRoomAddress(rooms) ==
+        VS::Field::SceneRoomAddress{9, 2});
 }
 
 TEST_CASE("Scene door identifiers preserve every unsigned byte",
           "[scene-door-core][minimap]") {
-  auto words = Scene();
-  auto bytes = std::as_writable_bytes(std::span(words));
-  VS::Field::ResolveSceneRoomData(bytes);
-  for (std::uint32_t id = 0; id <= UINT8_MAX; ++id) {
-    words[25] = id << 8;
-    CHECK(VS::Field::SceneDoorId(bytes, 0) == id);
+  MinimapRooms rooms = TypedScene();
+  auto& door = rooms.front().doors.front();
+  for (std::uint32_t id = 0; id < UINT8_MAX; ++id) {
+    door.links_to = id;
+    CHECK(VS::Field::SceneDoorId(rooms, 0) == id);
   }
-  CHECK_FALSE(VS::Field::SceneDoorId(bytes, -1));
-  CHECK_FALSE(VS::Field::SceneDoorId(bytes, 1));
-  CHECK_FALSE(VS::Field::SceneDoorId(bytes, INT32_MAX));
+  door.links_to.reset();
+  CHECK(VS::Field::SceneDoorId(rooms, 0) == UINT8_MAX);
+  door.links_to = std::uint32_t{UINT8_MAX + 1};
+  CHECK_FALSE(VS::Field::SceneDoorId(rooms, 0));
+  CHECK_FALSE(VS::Field::SceneDoorId(rooms, -1));
+  CHECK_FALSE(VS::Field::SceneDoorId(rooms, 1));
+  CHECK_FALSE(VS::Field::SceneDoorId(rooms, INT32_MAX));
+  CHECK_FALSE(VS::Field::SceneDoorId({}, 0));
 }
 
-TEST_CASE("Scene door bounds reject truncated and overflowing tables",
+TEST_CASE("Scene doors are only the first record's and refuse without change",
           "[scene-door-core][minimap][bounds]") {
-  const auto words = Scene();
-  const auto bytes = std::as_bytes(std::span(words));
-  for (std::size_t length = 0; length < 26 * sizeof(std::uint32_t); ++length) {
-    CHECK_FALSE(VS::Field::SceneDoorId(bytes.first(length), 0));
-  }
-  for (const std::size_t count : {0, 7, 16, 18, 20, 22, 24}) {
-    auto bad = words;
-    bad[count] = UINT32_MAX;
-    auto mutable_bytes = std::as_writable_bytes(std::span(bad));
-    const auto saved = bad;
-    CHECK_FALSE(VS::Field::SceneDoorId(mutable_bytes, 0));
-    CHECK_FALSE(VS::Field::MarkEntranceDoorOnSceneMap(mutable_bytes, 0));
-    CHECK(bad == saved);
-  }
+  MinimapRooms rooms = TypedScene();
+  rooms.back().doors = rooms.front().doors;
+  rooms.front().doors.clear();
+  const auto saved = rooms;
+  CHECK_FALSE(VS::Field::SceneDoorId(rooms, 0));
+  CHECK_FALSE(VS::Field::MarkEntranceDoorOnSceneMap(rooms, 0));
+  CHECK(rooms == saved);
+  MinimapRooms none;
+  CHECK_FALSE(VS::Field::MarkEntranceDoorOnSceneMap(none, 0));
 }
 
-TEST_CASE("Scene entrance marking changes only the selected flag byte",
+TEST_CASE("Scene entrance marking sets only the selected door's entered state",
           "[scene-door-core][minimap]") {
-  auto words = Scene();
-  auto bytes = std::as_writable_bytes(std::span(words));
-  VS::Field::ResolveSceneRoomData(bytes);
-  words[25] = 0xAB04FE00;
-  auto expected = words;
-  expected[25] |= 0x00100000;
-  CHECK(VS::Field::MarkEntranceDoorOnSceneMap(bytes, 0));
-  CHECK(words == expected);
-  CHECK(VS::Field::SceneDoorId(bytes, 0) == 254);
-  CHECK(VS::Field::MarkEntranceDoorOnSceneMap(bytes, 0));
-  CHECK(words == expected);
-  CHECK_FALSE(VS::Field::MarkEntranceDoorOnSceneMap(bytes, -1));
-  CHECK_FALSE(VS::Field::MarkEntranceDoorOnSceneMap(bytes, 1));
-  CHECK(words == expected);
+  MinimapRooms rooms = TypedScene();
+  rooms.front().doors.push_back(rooms.front().doors.front());
+  rooms.front().doors.front() = {.vertex = 0,
+                                 .links_to = 254,
+                                 .state = VS::Content::kMinimapDoorSpecial,
+                                 .gate = 0xAB};
+  auto expected = rooms;
+  expected.front().doors.front().state |= VS::Content::kMinimapDoorEntered;
+  CHECK(VS::Field::MarkEntranceDoorOnSceneMap(rooms, 0));
+  CHECK(rooms == expected);
+  CHECK(VS::Field::SceneDoorId(rooms, 0) == 254);
+  CHECK(VS::Field::MarkEntranceDoorOnSceneMap(rooms, 0));
+  CHECK(rooms == expected);
+  CHECK_FALSE(VS::Field::MarkEntranceDoorOnSceneMap(rooms, -1));
+  CHECK_FALSE(VS::Field::MarkEntranceDoorOnSceneMap(rooms, 2));
+  CHECK(rooms == expected);
 }
 
-TEST_CASE("Scene room address reads bounded signed original halfwords",
+TEST_CASE("Live scene room address reads the current room's minimap",
           "[sigil-door-live][minimap]") {
-  const std::array<std::uint32_t, 4> words{1, 1, 0, 0x8000FFFF};
-  const auto bytes = std::as_bytes(std::span(words));
-  const auto room = VS::Field::CurrentSceneRoomAddress(bytes);
-  REQUIRE(room);
-  if (!room) return;
-  CHECK(room->zone_id == -1);
-  CHECK(room->map_id == -32768);
-  for (std::size_t length = 0; length < bytes.size(); ++length) {
-    CHECK_FALSE(VS::Field::CurrentSceneRoomAddress(bytes.first(length)));
+  CHECK_FALSE(VS::Field::LiveCurrentSceneRoomAddress());
+  {
+    const VS::test_support::ScopedRoomInstance instance(
+        VS::test_support::MinimapRoomAt(UINT16_MAX, INT16_MIN - 1));
+    CHECK(VS::Field::LiveCurrentSceneRoomAddress() ==
+          VS::Field::SceneRoomAddress{-1, INT16_MIN});
   }
-  auto bad = words;
-  bad[0] = 0;
-  CHECK_FALSE(
-      VS::Field::CurrentSceneRoomAddress(std::as_bytes(std::span(bad))));
-  bad[0] = UINT32_MAX;
-  CHECK_FALSE(
-      VS::Field::CurrentSceneRoomAddress(std::as_bytes(std::span(bad))));
+  const VS::test_support::ScopedRoomInstance instance;
+  CHECK_FALSE(VS::Field::LiveCurrentSceneRoomAddress());
 }
 
 TEST_CASE("Entrance state copies complete door and unsigned scene identifier",
@@ -435,19 +470,10 @@ TEST_CASE("Entrance lookup upper layers ignore coordinates but keep layer",
 
 TEST_CASE("Native entrance lookup accepts bounded scene index 128",
           "[entrance-door-live][scene-door-live][field]") {
-  SceneDoorFixture fixture;
-  fixture.words.assign(141, 0);
-  fixture.words[0] = 1;
-  fixture.words[1] = 1;
-  fixture.words[2] = (141 - 4) * sizeof(std::uint32_t);
-  fixture.words[4] = 1;
-  fixture.words[11] = 129;
-  fixture.words[140] = 0xFE00;
-  VS::Field::roomData.minimap_scene =
-      reinterpret_cast<VS::Field::MapScene*>(fixture.words.data());
-  VS::Field::roomData.header.minimap_scene_length =
-      static_cast<std::uint32_t>(fixture.words.size() * sizeof(std::uint32_t));
-  CHECK(VS::Field::IsValidMapScene(std::as_bytes(std::span(fixture.words))));
+  MinimapRooms rooms = TypedScene();
+  rooms.front().doors.resize(129);
+  rooms.front().doors.back().links_to = 254;
+  const SceneDoorFixture fixture(std::move(rooms));
   CHECK(VS::Field::SceneDoorIdEntry(128) == 254);
   VS::Field::MpdDoorRecord door{};
   door.door_id = 128;
@@ -459,10 +485,10 @@ TEST_CASE("Native entrance lookup accepts bounded scene index 128",
 
 TEST_CASE("Typed entrance live lookup keeps order and upper layers",
           "[entrance-door-live][field]") {
-  SceneDoorFixture fixture;
-  fixture.words[25] = 0xFE00;
+  const EntranceSaves saves;
   {
-    VS::Content::RoomDefinition room;
+    VS::Content::RoomDefinition room = SceneRoomDefinition(TypedScene());
+    room.gameplay.minimap.front().doors.front().links_to = 254;
     room.gameplay.doors.resize(2);
     room.gameplay.doors[0].tile_x = 2;
     room.gameplay.doors[0].tile_z = 3;
@@ -484,7 +510,7 @@ TEST_CASE("Typed entrance live lookup keeps order and upper layers",
 
 TEST_CASE("Reload door native store writes only its packed state byte",
           "[entrance-reload-live][field]") {
-  SceneDoorFixture fixture;
+  const EntranceSaves saves;
   const auto saved = VS::State::stateFlags;
   struct RestoreFlags {
     decltype(VS::State::stateFlags) value;
@@ -531,21 +557,24 @@ TEST_CASE("Scene door native entries retain original module addresses",
             &VS::Field::MarkEntranceDoorOnSceneMapEntry));
 }
 
-TEST_CASE("Native entrance lookup uses bounded unsigned scene bytes",
+TEST_CASE("Native entrance lookup uses the bounded unsigned door link",
           "[scene-door-live][minimap]") {
-  SceneDoorFixture fixture;
+  const SceneDoorFixture fixture;
   VS::Field::MpdDoorRecord door{};
   door.required_flag_id = 321;
   for (std::uint32_t id = 0; id <= UINT8_MAX; ++id) {
-    fixture.words[25] = id << 8;
-    CHECK(VS::Field::SceneDoorIdEntry(0) == id);
+    if (id == UINT8_MAX) {
+      fixture.Door().links_to.reset();
+    } else {
+      fixture.Door().links_to = id;
+    }
+    CHECK(VS::Field::SceneDoorIdEntry(0) == static_cast<int>(id));
     VS::Field::SetEntranceDoorRecordEntry(
         reinterpret_cast<char (*)[12]>(&door));
-    CHECK(VS::Field::enteredDoorId == id);
+    CHECK(VS::Field::enteredDoorId == static_cast<std::int16_t>(id));
     CHECK(VS::Field::entranceDoorRecord.required_flag_id == 321);
   }
-  VS::Field::roomData.header.minimap_scene_length =
-      26 * sizeof(std::uint32_t) - 1;
+  fixture.Door().links_to = std::uint32_t{UINT8_MAX + 1};
   CHECK(VS::Field::SceneDoorIdEntry(0) == -1);
   VS::Field::SetEntranceDoorRecordEntry(reinterpret_cast<char (*)[12]>(&door));
   CHECK(VS::Field::enteredDoorId == -1);
@@ -554,19 +583,24 @@ TEST_CASE("Native entrance lookup uses bounded unsigned scene bytes",
   CHECK(VS::Field::entranceDoorRecord.required_flag_id == 0);
 }
 
-TEST_CASE("Scene native marking preserves scene and halfword store semantics",
+TEST_CASE("Scene native marking preserves records and halfword store semantics",
           "[scene-door-live][minimap]") {
-  SceneDoorFixture fixture;
-  fixture.words[25] = 0xAB04FE00;
-  auto expected = fixture.words;
-  expected[25] |= 0x00100000;
-  VS::Field::MarkEntranceDoorOnSceneMapEntry(0);
-  CHECK(VS::Field::enteredDoorId == 0);
-  CHECK(fixture.words == expected);
-  VS::Field::MarkEntranceDoorOnSceneMapEntry(-1);
-  CHECK(VS::Field::enteredDoorId == -1);
-  CHECK(fixture.words == expected);
-  VS::Field::roomData.minimap_scene = nullptr;
+  const EntranceSaves saves;
+  {
+    const SceneDoorFixture fixture;
+    fixture.Door() = {.vertex = 0,
+                      .links_to = 254,
+                      .state = VS::Content::kMinimapDoorSpecial,
+                      .gate = 0xAB};
+    auto expected = fixture.instance.Minimap();
+    expected.front().doors.front().state |= VS::Content::kMinimapDoorEntered;
+    VS::Field::MarkEntranceDoorOnSceneMapEntry(0);
+    CHECK(VS::Field::enteredDoorId == 0);
+    CHECK(fixture.instance.Minimap() == expected);
+    VS::Field::MarkEntranceDoorOnSceneMapEntry(-1);
+    CHECK(VS::Field::enteredDoorId == -1);
+    CHECK(fixture.instance.Minimap() == expected);
+  }
   CHECK(VS::Field::SceneDoorIdEntry(0) == -1);
   for (std::uint32_t bits = 0; bits <= UINT16_MAX; ++bits) {
     VS::Field::MarkEntranceDoorOnSceneMapEntry(static_cast<std::int32_t>(bits));
@@ -574,17 +608,13 @@ TEST_CASE("Scene native marking preserves scene and halfword store semantics",
     CHECK(VS::Field::EnteredDoorReloadByte(VS::Field::enteredDoorId) ==
           static_cast<std::uint8_t>((bits & UINT8_MAX) + 1));
   }
-  CHECK(fixture.words == expected);
 }
 
 TEST_CASE("Minimap geometry, visited connections and markers use native links",
           "[render][minimap]") {
   RenderFixture fixture(GENERATE(0, 1));
-  auto bytes = Scene();
-  VS::Field::ResolveLiveSceneRoomData(bytes.data(),
-                                      bytes.size() * sizeof(std::uint32_t));
-  VS::Field::DrawLiveMinimapScene(bytes.data(),
-                                  bytes.size() * sizeof(std::uint32_t));
+  const SceneDoorFixture scene;
+  VS::Field::DrawLiveMinimapScene();
   const auto packets = fixture.Commands();
   REQUIRE(packets.size() == 9);
   const std::array<int, 9> commands{0xE1, 0x42, 0x42, 0x42, 0x2A,
@@ -607,23 +637,25 @@ TEST_CASE("Minimap geometry, visited connections and markers use native links",
 TEST_CASE(
     "Minimap door gates, entry blinking and visited rooms retain semantics",
     "[render][minimap][doors]") {
-  const auto door = GENERATE(0u, 0x00100000u, 0x01000000u);
+  enum class Door : std::uint8_t { kPlain, kEntered, kGated };
+  const auto door = GENERATE(Door::kPlain, Door::kEntered, Door::kGated);
   const auto ticks = GENERATE(std::uint16_t{0}, std::uint16_t{32});
   const auto gate = GENERATE(char{0}, char{1});
   RenderFixture fixture;
-  auto bytes = Scene();
-  bytes[4] = 0;
-  bytes[25] = door;
+  const SceneDoorFixture scene;
+  scene.instance.MinimapVisited().back() = false;
+  if (door == Door::kEntered) {
+    scene.Door().state = VS::Content::kMinimapDoorEntered;
+  }
+  if (door == Door::kGated) scene.Door().gate = 1;
   VS::Field::roomAnimationTicks = ticks;
   VS::State::stateFlags.door_lock_states[1] = gate;
-  VS::Field::ResolveLiveSceneRoomData(bytes.data(),
-                                      bytes.size() * sizeof(std::uint32_t));
-  VS::Field::DrawLiveMinimapScene(bytes.data(),
-                                  bytes.size() * sizeof(std::uint32_t));
+  VS::Field::DrawLiveMinimapScene();
   const auto packets = fixture.Commands();
-  const bool locked = door == 0x01000000u && gate == 0;
-  const bool hidden = door == 0x00100000u && ticks == 0;
-  CAPTURE(door, ticks, gate);
+  const bool locked = door == Door::kGated && gate == 0;
+  const bool hidden = door == Door::kEntered && ticks == 0;
+  const int door_kind = static_cast<int>(door);
+  CAPTURE(door_kind, ticks, gate);
   REQUIRE(packets.size() == (hidden ? 6 : locked ? 7 : 8));
   if (!hidden) CHECK(packets.back()->code == (locked ? 0x74 : 0x60));
 }
@@ -631,17 +663,32 @@ TEST_CASE(
 TEST_CASE("Minimap capacity errors do not overwrite packets or ordering links",
           "[render][minimap][bounds]") {
   RenderFixture fixture;
-  auto bytes = Scene();
-  VS::Field::ResolveLiveSceneRoomData(bytes.data(),
-                                      bytes.size() * sizeof(std::uint32_t));
+  const SceneDoorFixture scene;
   VS::Render::FrameScratchpad().primitive_cursor =
       fixture.packets.data() + 0x20000 / 4 - 1;
   const auto saved = fixture.ordering;
-  CHECK_THROWS_AS(VS::Field::DrawLiveMinimapScene(
-                      bytes.data(), bytes.size() * sizeof(std::uint32_t)),
-                  std::runtime_error);
+  CHECK_THROWS_AS(VS::Field::DrawLiveMinimapScene(), std::runtime_error);
   CHECK(fixture.ordering == saved);
   CHECK(fixture.packets.back() == 0xDEADBEEF);
+}
+
+TEST_CASE("Live minimap draws refuse a missing room or minimap before drawing",
+          "[render][minimap][bounds]") {
+  RenderFixture fixture;
+  const auto saved = fixture.ordering;
+  CHECK_THROWS_AS(VS::Field::DrawLiveMinimapScene(), std::runtime_error);
+  {
+    const VS::test_support::ScopedRoomInstance instance;
+    CHECK_THROWS_AS(VS::Field::DrawLiveMinimapScene(), std::runtime_error);
+  }
+  {
+    const SceneDoorFixture scene;
+    scene.instance.MinimapVisited().pop_back();
+    CHECK_THROWS_AS(VS::Field::DrawLiveMinimapScene(), std::runtime_error);
+  }
+  CHECK(fixture.ordering == saved);
+  CHECK(VS::Render::FrameScratchpad().primitive_cursor ==
+        fixture.packets.data());
 }
 
 TEST_CASE(
@@ -706,34 +753,23 @@ TEST_CASE("Every extracted ARM scene decodes packed rooms and its name table",
   CHECK(arm_count == 31);
 }
 
-TEST_CASE("Every extracted MPD minimap decodes and draws within packet bounds",
+TEST_CASE("Every extracted room's minimap records draw within packet bounds",
           "[content][minimap][disc]") {
-  const auto root = ExtractedRoot();
+  if (VS::test_support::ExtractedRooms().empty()) {
+    SKIP("Extracted game data is not configured");
+  }
   size_t scene_count = 0;
-  for (const auto& entry : std::filesystem::directory_iterator(root / "MAP")) {
-    if (entry.path().extension() != ".MPD") continue;
-    auto bytes = FileBytes(entry.path());
-    if (bytes.empty()) continue;
-    const size_t header = FileWord(bytes, 0);
-    const size_t size = FileWord(bytes, header + 14 * sizeof(std::uint32_t));
-    if (size == 0) continue;
-    size_t offset = header + 24 * sizeof(std::uint32_t);
-    for (size_t section = 0; section < 14; ++section) {
-      offset += FileWord(bytes, header + section * sizeof(std::uint32_t));
-    }
-    CAPTURE(entry.path().filename().string(), offset, size);
-    REQUIRE(offset <= bytes.size());
-    REQUIRE(size <= bytes.size() - offset);
-    REQUIRE(
-        VS::Field::IsValidMapScene(SceneBytes(bytes.data() + offset, size)));
-    VS::Field::ResolveLiveSceneRoomData(bytes.data() + offset, size);
+  for (const VS::test_support::ExtractedRoom& extracted :
+       VS::test_support::ExtractedRooms()) {
+    if (!extracted.file.room) continue;
+    CAPTURE(extracted.name);
+    VS::Content::RoomDefinition room =
+        VS::test_support::Required(VS::Content::DecodeRoom(extracted.file))
+            .room;
+    if (room.gameplay.minimap.empty()) continue;
     RenderFixture fixture;
-    auto* scene = bytes.data() + offset;
-    const std::int32_t visited = 1;
-    std::memcpy(scene + SceneRoomOffset(0) +
-                    offsetof(VS::Field::MapRoomRecord, visited),
-                &visited, sizeof(visited));
-    VS::Field::DrawLiveMinimapScene(scene, size);
+    const SceneDoorFixture scene(std::move(room.gameplay.minimap));
+    VS::Field::DrawLiveMinimapScene();
     CHECK(fixture.packets.back() == 0xDEADBEEF);
     ++scene_count;
   }
@@ -791,19 +827,22 @@ struct RecordingMinimapRenderer final : VS::Field::MinimapRenderer {
   void Finish() override { calls.emplace_back("finish"); }
 };
 
-std::vector<std::byte> ResolvedScene(std::vector<std::uint32_t> words) {
-  const auto view = std::as_bytes(std::span(words));
-  std::vector<std::byte> bytes(view.begin(), view.end());
-  CHECK(VS::Field::ResolveSceneRoomData(bytes) == bytes.size());
-  return bytes;
+std::vector<bool> AllVisited(const MinimapRooms& rooms) {
+  return std::vector<bool>(rooms.size(), true);
 }
+
+// A change that makes a minimap record malformed.
+struct BrokenRecord {
+  const char* name;
+  void (*breaks)(MinimapRooms& rooms);
+};
 }  // namespace
 
 TEST_CASE("Typed minimap scenes draw rooms in order through a renderer",
           "[render][minimap][typed]") {
-  const auto bytes = ResolvedScene(Scene());
+  const MinimapRooms rooms = TypedScene();
   RecordingMinimapRenderer renderer;
-  VS::Field::DrawMinimapScene(bytes, false, renderer);
+  VS::Field::DrawMinimapScene(rooms, AllVisited(rooms), false, renderer);
   CHECK(renderer.begins == 1);
   CHECK(renderer.counts == MinimapPrimitiveCounts{1, 1, 3, 1});
   const std::vector<std::string> calls{"triangle", "quad", "line",  "line",
@@ -819,47 +858,126 @@ TEST_CASE("Typed minimap scenes draw rooms in order through a renderer",
   CHECK(renderer.quads[0] == strip);
 }
 
+TEST_CASE("Typed minimap draws skip unvisited records",
+          "[render][minimap][typed]") {
+  const MinimapRooms rooms = TypedScene();
+  RecordingMinimapRenderer renderer;
+  VS::Field::DrawMinimapScene(rooms, {false, true}, false, renderer);
+  CHECK(renderer.counts == MinimapPrimitiveCounts{0, 0, 1, 0});
+  const std::vector<std::string> calls{"line", "finish"};
+  CHECK(renderer.calls == calls);
+  CHECK(renderer.colors == std::vector<MinimapColor>{{0, 127, 255}});
+}
+
 TEST_CASE("Typed minimap doors follow gates, entry pulses and special flags",
           "[render][minimap][typed][doors]") {
-  auto words = Scene();
-  words[25] = 0x01000000u;
-  auto bytes = ResolvedScene(words);
+  MinimapRooms rooms = TypedScene();
+  const std::vector<bool> visited = AllVisited(rooms);
+  VS::Content::RoomMinimapDoor& door = rooms.front().doors.front();
+  door.gate = 1;
   RecordingMinimapRenderer locked;
   locked.locked = true;
-  VS::Field::DrawMinimapScene(bytes, false, locked);
+  VS::Field::DrawMinimapScene(rooms, visited, false, locked);
   REQUIRE(locked.markers.size() == 1);
   CHECK(locked.markers[0] == MinimapScreenPoint{-16 - 3, -16 - 4});
 
-  words[25] = 0x00100000u;
-  bytes = ResolvedScene(words);
+  door.gate = 0;
+  door.state = VS::Content::kMinimapDoorEntered;
   RecordingMinimapRenderer hidden;
-  VS::Field::DrawMinimapScene(bytes, false, hidden);
+  VS::Field::DrawMinimapScene(rooms, visited, false, hidden);
   CHECK(hidden.markers.empty());
   RecordingMinimapRenderer pulsing;
-  VS::Field::DrawMinimapScene(bytes, true, pulsing);
+  VS::Field::DrawMinimapScene(rooms, visited, true, pulsing);
   REQUIRE(pulsing.markers.size() == 1);
   CHECK(pulsing.colors[4] == MinimapColor{255, 0, 127});
 
-  words[25] = 0x00040000u;
-  bytes = ResolvedScene(words);
+  door.state = VS::Content::kMinimapDoorSpecial;
   RecordingMinimapRenderer special;
-  VS::Field::DrawMinimapScene(bytes, false, special);
+  VS::Field::DrawMinimapScene(rooms, visited, false, special);
   CHECK(special.colors[4] == MinimapColor{0, 127, 255});
 
-  words[25] = 0x00010000u;
-  bytes = ResolvedScene(words);
+  door.state = VS::Content::kMinimapDoorHidden1;
   RecordingMinimapRenderer other;
-  VS::Field::DrawMinimapScene(bytes, false, other);
+  VS::Field::DrawMinimapScene(rooms, visited, false, other);
   CHECK(other.markers.empty());
 }
 
-TEST_CASE("Typed minimap draws reject unresolved scenes before rendering",
+TEST_CASE(
+    "Typed minimap door markers color open gates and hide every hidden state",
+    "[render][minimap][typed][doors]") {
+  MinimapRooms rooms = TypedScene();
+  const std::vector<bool> visited = AllVisited(rooms);
+  VS::Content::RoomMinimapDoor& door = rooms.front().doors.front();
+  door.gate = 1;
+  RecordingMinimapRenderer open;
+  VS::Field::DrawMinimapScene(rooms, visited, false, open);
+  REQUIRE(open.markers.size() == 1);
+  CHECK(open.colors[4] == MinimapColor{127, 127, 127});
+
+  door.gate = 0;
+  for (const std::uint32_t state :
+       {VS::Content::kMinimapDoorHidden1, VS::Content::kMinimapDoorHidden2,
+        VS::Content::kMinimapDoorHidden8}) {
+    CAPTURE(state);
+    door.state = state;
+    RecordingMinimapRenderer other;
+    VS::Field::DrawMinimapScene(rooms, visited, true, other);
+    CHECK(other.markers.empty());
+  }
+}
+
+TEST_CASE("Typed minimap draws refuse malformed records before rendering",
           "[render][minimap][typed][bounds]") {
-  const auto words = Scene();
+  const std::array<BrokenRecord, 9> broken{{
+      {"triangle index",
+       [](MinimapRooms& rooms) { rooms.front().triangles.front()[2] = 4; }},
+      {"quad index",
+       [](MinimapRooms& rooms) { rooms.front().quads.front()[3] = 4; }},
+      {"unvisited bright line index",
+       [](MinimapRooms& rooms) { rooms.back().bright_lines.front()[1] = 4; }},
+      {"dim line index",
+       [](MinimapRooms& rooms) { rooms.front().dim_lines.front()[0] = 4; }},
+      {"door vertex",
+       [](MinimapRooms& rooms) { rooms.front().doors.front().vertex = 4; }},
+      {"door gate",
+       [](MinimapRooms& rooms) { rooms.front().doors.front().gate = 256; }},
+      {"vertex count",
+       [](MinimapRooms& rooms) { rooms.back().vertices.resize(257); }},
+      {"vertex x",
+       [](MinimapRooms& rooms) {
+         rooms.front().vertices.front().x =
+             std::numeric_limits<std::int16_t>::max() + 1;
+       }},
+      {"vertex z",
+       [](MinimapRooms& rooms) {
+         rooms.back().vertices.back().z =
+             std::numeric_limits<std::int16_t>::min() - 1;
+       }},
+  }};
+  for (const BrokenRecord& record : broken) {
+    CAPTURE(record.name);
+    MinimapRooms rooms = TypedScene();
+    record.breaks(rooms);
+    RecordingMinimapRenderer renderer;
+    CHECK_THROWS_AS(
+        VS::Field::DrawMinimapScene(rooms, {true, false}, false, renderer),
+        std::runtime_error);
+    CHECK(renderer.begins == 0);
+    CHECK(renderer.calls.empty());
+  }
+}
+
+TEST_CASE("Typed minimap draws refuse no records or unmatched visit marks",
+          "[render][minimap][typed][bounds]") {
+  const MinimapRooms rooms = TypedScene();
   RecordingMinimapRenderer renderer;
-  CHECK_THROWS_AS(VS::Field::DrawMinimapScene(std::as_bytes(std::span(words)),
-                                              false, renderer),
+  CHECK_THROWS_AS(VS::Field::DrawMinimapScene({}, {}, false, renderer),
                   std::runtime_error);
+  CHECK_THROWS_AS(VS::Field::DrawMinimapScene(rooms, {true}, false, renderer),
+                  std::runtime_error);
+  CHECK_THROWS_AS(
+      VS::Field::DrawMinimapScene(rooms, {true, true, true}, false, renderer),
+      std::runtime_error);
   CHECK(renderer.begins == 0);
   CHECK(renderer.calls.empty());
 }

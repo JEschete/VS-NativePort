@@ -27,8 +27,8 @@ void LiveDrawVisitedRooms(Field::MapScene* scene);
 // `context` is the owned screen's framework context for the labels' row.
 void LiveDrawVisitedRoomsOwned(Field::MapScene* scene, const SceneMapView& view,
                                Framework::Context* context = nullptr);
-// `room_data` must lie in the ARM scene the menu loaded or the current
-// room's minimap scene; 1 when drawn, 0 otherwise.
+// `room_data` must lie in the ARM scene the menu loaded; 1 when drawn, 0
+// otherwise.
 int LiveDrawRoom(int room_index, void* room_data, int zone_id, int map_id);
 void LiveDrawControlBackdrop(int x, int y, int w, int h);
 void LiveDrawControls();

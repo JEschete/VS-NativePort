@@ -19,8 +19,6 @@
 #include "Core/Math/ScalarMath.hpp"
 #include "Core/Memory/HeapLive.hpp"
 #include "Field/Gimmicks.hpp"
-#include "Field/MinimapScene.hpp"
-#include "Field/Room.hpp"
 #include "Legacy/Psx.hpp"
 #include "Menu/Results/CubePuzzleLifecycle.hpp"
 #include "Menu/Results/CubePuzzleLifecycleLive.hpp"
@@ -33,6 +31,7 @@
 #include "Render/TexturePagesLive.hpp"
 #include "State/Progress.hpp"
 #include "State/StateFlags.hpp"
+#include "TestSupport/RoomInstances.hpp"
 
 using VS::Legacy::LoadImage;
 using VS::Legacy::RECT;
@@ -550,7 +549,8 @@ struct LiveReadArena {
 };
 
 // Swaps in a heap with room for IQ.DIS, an idle disc queue, fresh texture
-// pages and a one-room minimap scene; restores them and the image VRAM.
+// pages and a room whose minimap names only itself; restores them and the
+// image VRAM.
 struct LiveReadFixture {
   std::unique_ptr<LiveReadArena> arena = std::make_unique<LiveReadArena>();
   VS::Core::Memory::ScopedLiveGameHeap heap{arena->bytes};
@@ -559,15 +559,11 @@ struct LiveReadFixture {
       VS::Content::discRequestSlots;
   VS::Content::DiscRequestCounts saved_counts = VS::Content::discRequestCounts;
   VS::Content::DiscDrive saved_drive = VS::Content::discDriveState;
-  VS::Field::MapScene* saved_scene = VS::Field::roomData.minimap_scene;
-  std::uint32_t saved_scene_length =
-      VS::Field::roomData.header.minimap_scene_length;
   RECT images{r::kCubePuzzleImageX, r::kCubePuzzleImageY, kImageAreaWidth,
               r::kCubePuzzleImageRows};
   std::vector<std::uint16_t> saved_vram =
       std::vector<std::uint16_t>(kImageAreaPixels);
-  // The room count, then the first room: visited, data address, zone and map.
-  std::array<std::uint32_t, 4> scene{1, 0, 0, 0};
+  std::optional<VS::test_support::ScopedRoomInstance> room;
 
   LiveReadFixture() {
     render::InitializeLiveTexturePages();
@@ -579,8 +575,6 @@ struct LiveReadFixture {
   }
   ~LiveReadFixture() {
     LoadImage(&images, reinterpret_cast<std::uint32_t*>(saved_vram.data()));
-    VS::Field::roomData.minimap_scene = saved_scene;
-    VS::Field::roomData.header.minimap_scene_length = saved_scene_length;
     std::ranges::copy(saved_slots, std::begin(VS::Content::discRequestSlots));
     VS::Content::discRequestCounts = saved_counts;
     VS::Content::discDriveState = saved_drive;
@@ -591,12 +585,9 @@ struct LiveReadFixture {
   LiveReadFixture(LiveReadFixture&&) = delete;
   LiveReadFixture& operator=(LiveReadFixture&&) = delete;
 
-  void UseRoom(std::int16_t zone_id, std::int16_t map_id) {
-    scene[3] = static_cast<std::uint16_t>(zone_id) |
-               (std::uint32_t{static_cast<std::uint16_t>(map_id)} << 16);
-    VS::Field::roomData.minimap_scene =
-        reinterpret_cast<VS::Field::MapScene*>(scene.data());
-    VS::Field::roomData.header.minimap_scene_length = sizeof scene;
+  VS::test_support::ScopedRoomInstance& UseRoom(std::uint32_t zone_id,
+                                                std::int32_t map_id) {
+    return room.emplace(VS::test_support::MinimapRoomAt(zone_id, map_id - 1));
   }
   // The one request the initializer queued.
   [[nodiscard]] static VS::Content::DiscQueueSlot* Pending() {
@@ -722,8 +713,7 @@ TEST_CASE(
     "[cube-lifecycle-live]") {
   LiveScreenFixture screen;
   LiveReadFixture read;
-  read.UseRoom(4, 12);
-  read.scene[0] = 0;
+  read.UseRoom(4, 12).Minimap().clear();
   VS::Battle::submenuState = 0;
   CHECK(r::LiveInitializeCubePuzzleStartFor(screen.owned) == 0);
   VS::Content::DiscQueueSlot* const request = LiveReadFixture::Pending();

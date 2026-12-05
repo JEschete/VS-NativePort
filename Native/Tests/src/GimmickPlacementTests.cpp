@@ -1332,14 +1332,15 @@ struct UnlockEffectLiveFixture {
 };
 
 struct SigilDoorLiveFixture {
-  decltype(VS::Field::roomData) saved_room = VS::Field::roomData;
   decltype(VS::State::stateFlags) saved_flags = VS::State::stateFlags;
   std::array<std::int16_t, std::size(VS::Field::lockedDoorIndexRanges)>
       saved_ranges{};
   using Pairs = std::array<std::array<char, 4>,
                            std::size(VS::Field::lockedDoorRoomPairs)>;
   Pairs saved_pairs{};
-  std::array<std::uint32_t, 4> scene{1, 1, 0, 9 | (247u << 16)};
+  // The current room: zone 9 map 247.
+  VS::test_support::ScopedRoomInstance room{
+      VS::test_support::MinimapRoomAt(9, 246)};
 
   SigilDoorLiveFixture() {
     std::ranges::copy(VS::Field::lockedDoorIndexRanges, saved_ranges.begin());
@@ -1358,11 +1359,6 @@ struct SigilDoorLiveFixture {
       VS::Field::lockedDoorRoomPairs[index][2] = static_cast<char>(10 + index);
       VS::Field::lockedDoorRoomPairs[index][3] = static_cast<char>(1 + index);
     }
-    VS::Field::roomData = {};
-    VS::Field::roomData.minimap_scene =
-        reinterpret_cast<decltype(VS::Field::roomData.minimap_scene)>(
-            scene.data());
-    VS::Field::roomData.header.minimap_scene_length = sizeof scene;
   }
 
   ~SigilDoorLiveFixture() {
@@ -1373,7 +1369,6 @@ struct SigilDoorLiveFixture {
                         std::begin(VS::Field::lockedDoorRoomPairs[index]));
     }
     VS::State::stateFlags = saved_flags;
-    VS::Field::roomData = saved_room;
   }
 };
 
@@ -3557,7 +3552,7 @@ TEST_CASE("Native sigil lookup and marking preserve unsigned first-pair state",
 }
 
 TEST_CASE(
-    "Native sigil marking refuses malformed ranges and missing room headers",
+    "Native sigil marking refuses malformed ranges and a missing room minimap",
     "[sigil-door-live][field]") {
   SigilDoorLiveFixture fixture;
   const auto expected = VS::State::stateFlags;
@@ -3574,9 +3569,9 @@ TEST_CASE(
   }
   VS::Field::lockedDoorIndexRanges[0] = 0;
   VS::Field::lockedDoorIndexRanges[1] = 2;
-  VS::Field::roomData.header.minimap_scene_length = sizeof fixture.scene - 1;
+  fixture.room.Minimap().clear();
   CHECK_FALSE(VS::Field::MarkLiveSigilDoorUnlocked(0));
-  VS::Field::roomData.minimap_scene = nullptr;
+  VS::Field::ClearCurrentRoom();
   CHECK_FALSE(VS::Field::MarkLiveSigilDoorUnlocked(0));
   VS::Field::MarkSigilDoorUnlockedEntry(-1);
   CHECK(VS::Field::IsRoomSigilDoorUnlockedEntry(9, 247, UINT32_MAX) == 0);

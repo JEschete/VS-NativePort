@@ -18,8 +18,8 @@
 #include "Field/InteractionTargetLive.hpp"
 #include "Field/LoadedRoom.hpp"
 #include "Field/MinimapScene.hpp"
+#include "Field/MinimapSceneLive.hpp"
 #include "Field/Mpd.hpp"
-#include "Field/Room.hpp"
 #include "Field/RoomEffectsLive.hpp"
 #include "Field/RoomSwitches.hpp"
 #include "Items/ItemRecords.hpp"
@@ -277,11 +277,7 @@ std::optional<RoomObjectTarget> FindLiveInteractiveDoorAtTile(
 }
 
 bool MarkLiveSigilDoorUnlocked(std::uint32_t sigil_index) {
-  if (VS::Field::roomData.minimap_scene == nullptr) return false;
-  const auto* scene =
-      reinterpret_cast<const std::byte*>(VS::Field::roomData.minimap_scene);
-  const auto room = CurrentSceneRoomAddress(
-      {scene, VS::Field::roomData.header.minimap_scene_length});
+  const auto room = LiveCurrentSceneRoomAddress();
   if (!room) return false;
   const auto pairs = LiveSigilPairs();
   const SigilDoorTables tables{

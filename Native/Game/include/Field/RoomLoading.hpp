@@ -585,8 +585,9 @@ class RoomSectionHost : public virtual RoomLoadReporter {
   // The loaded room's section, bounded by its length; empty when absent.
   [[nodiscard]] virtual std::span<std::byte> RoomSection(
       RoomSectionId section) = 0;
-  // Resolves the minimap scene, restores its visits and marks its first
-  // room visited.
+  // Whether the loaded room has a minimap.
+  [[nodiscard]] virtual bool HasMinimap() = 0;
+  // Restores the minimap's room visits and marks its first room visited.
   virtual void PrepareMinimapScene() = 0;
   // The door the last transition entered through plus one, or 0.
   [[nodiscard]] virtual int PendingEnteredDoor() const = 0;

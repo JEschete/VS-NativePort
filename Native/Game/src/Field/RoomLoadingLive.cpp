@@ -166,13 +166,6 @@ constexpr std::size_t kColorBytes = 2;
 constexpr int kRoomTimerScope = 0;
 constexpr int kZoneTimerScope = 1;
 constexpr int kSceneTimerScope = 2;
-// The minimap scene's first room's visited word.
-constexpr std::size_t kMapSceneBytes = sizeof(MapScene);
-constexpr std::size_t kMapRoomBytes = sizeof(MapRoomRecord);
-constexpr std::size_t kVisitedAt = offsetof(MapRoomRecord, visited);
-constexpr std::size_t kFirstMapRoomVisitedAt = kMapSceneBytes + kVisitedAt;
-constexpr std::size_t kFirstMapRoomEnd = kMapSceneBytes + kMapRoomBytes;
-constexpr std::int32_t kVisited = 1;
 // The zone context's reset block (D_800F18C8) clears these words' low
 // halves only (146C.c:15338-15344).
 constexpr std::uint32_t kHighHalfMask = 0xFFFF0000U;
@@ -628,15 +621,20 @@ class LiveSections : public Host {
     return LiveRoomSection(section);
   }
 
+  [[nodiscard]] bool HasMinimap() override {
+    const RoomInstance* instance = CurrentRoomInstance();
+    return instance != nullptr && !instance->room.gameplay.minimap.empty();
+  }
+
   // decomp: BATTLE.PRG loadMpdRoomSection
   // (src/BATTLE/BATTLE.PRG/146C.c:15533-15619; was _loadMpdRoomSection)
   void PrepareMinimapScene() override {
-    const auto scene = LiveRoomSection(RoomSectionId::kMinimapScene);
-    ResolveLiveSceneRoomData(scene.data(), scene.size());
-    RestoreLiveSceneRoomVisits(scene.data(), scene.size());
-    if (scene.size() >= kFirstMapRoomEnd) {
-      std::memcpy(scene.subspan(kFirstMapRoomVisitedAt).data(), &kVisited,
-                  sizeof kVisited);
+    RoomInstance* instance = CurrentRoomInstance();
+    if (instance == nullptr) return;
+    instance->minimap_visited =
+        LiveMinimapRoomVisits(instance->room.gameplay.minimap);
+    if (!instance->minimap_visited.empty()) {
+      instance->minimap_visited.front() = true;
     }
   }
 

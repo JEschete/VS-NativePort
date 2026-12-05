@@ -165,8 +165,8 @@ struct LiveWorld {
       std::vector<std::uint32_t>(kPrimitiveWords + 2, kUnwritten);
   std::array<std::uint32_t, 2084> ordering{};
   std::array<VS::Menu::Framework::MenuRow, framework::kRowCount> rows{};
-  std::vector<std::uint8_t> minimap;
-  // With data, a room instance whose environment shows area map scene 1.
+  // With data, a room instance whose environment shows area map scene 1 and
+  // whose minimap's current room is that scene's first room.
   std::optional<VS::test_support::ScopedRoomInstance> room;
   std::array<std::uint32_t, 0x180> sound_offsets{};
   std::array<std::uint16_t, 0x180> sound_banks{};
@@ -218,14 +218,7 @@ struct LiveWorld {
           *entry, 0x5BFC,
           {reinterpret_cast<std::uint8_t*>(map::mapNames),
            sizeof(map::mapNames)}));
-      minimap = SceneFile(1);
-      VS::Field::roomData.minimap_scene =
-          reinterpret_cast<VS::Field::MapScene*>(minimap.data());
-      VS::Field::roomData.header.minimap_scene_length =
-          static_cast<std::uint32_t>(minimap.size());
-      VS::Content::RoomEnvironment environment;
-      environment.area_map_scene = 1;
-      room.emplace().Room().gameplay.environment = environment;
+      room.emplace(SceneFirstRoom(1));
     }
   }
 
@@ -258,6 +251,22 @@ struct LiveWorld {
     const auto bytes = data->ReadAll(*entry);
     REQUIRE(bytes.has_value());
     return *bytes;
+  }
+
+  // A room whose environment shows the area map scene and whose minimap's
+  // current room is that scene's first room.
+  static VS::Content::RoomDefinition SceneFirstRoom(int scene) {
+    const std::vector<std::uint8_t> file = SceneFile(scene);
+    VS::Field::MapRoomRecord first{};
+    REQUIRE(file.size() >= VS::Field::kMapSceneHeaderBytes + sizeof first);
+    std::memcpy(&first, file.data() + VS::Field::kMapSceneHeaderBytes,
+                sizeof first);
+    VS::Content::RoomDefinition definition = VS::test_support::MinimapRoomAt(
+        static_cast<std::uint16_t>(first.zone_id), first.map_id - 1);
+    VS::Content::RoomEnvironment environment;
+    environment.area_map_scene = scene;
+    definition.gameplay.environment = environment;
+    return definition;
   }
 
   void LoadScene(int scene) {
@@ -1548,7 +1557,7 @@ TEST_CASE(
   CheckNoSceneOwners();
   CHECK_FALSE(map::BoundLiveMapScene(scene));
   CHECK_FALSE(memory::LivePayloadCapacity(scene));
-  CHECK(VS::Field::roomData.minimap_scene == nullptr);
+  CHECK(VS::Field::CurrentRoomInstance() == nullptr);
   CHECK(VS::Field::roomPalettes != nullptr);
   CHECK(VS::Battle::floatingLabels != nullptr);
   CHECK(VS::Battle::placedLabelPositions != nullptr);

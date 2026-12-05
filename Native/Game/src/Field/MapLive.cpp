@@ -5,7 +5,9 @@
 #include <cstddef>
 #include <cstdint>
 #include <span>
+#include <vector>
 
+#include "Content/RoomGameplay.hpp"
 #include "Core/Log.hpp"
 #include "Field/LocationCatalogLive.hpp"
 #include "Field/Map.hpp"
@@ -59,6 +61,13 @@ void RestoreLiveSceneRoomVisits(void* scene, std::size_t size) {
     VS::Core::LogError("field.map",
                        "Map scene of {} bytes cannot hold its rooms", size);
   }
+}
+
+std::vector<bool> LiveMinimapRoomVisits(
+    std::span<const Content::RoomMinimapRoom> rooms) {
+  LiveRoomLocationIndex locations;
+  return MinimapRoomVisits(
+      rooms, ToVisitFlags(VS::State::roomVisitProgress.room_flags), locations);
 }
 
 void BuildLiveMinimapRotation(MATRIX* rotation, int yaw_angle) {

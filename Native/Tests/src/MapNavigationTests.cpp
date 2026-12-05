@@ -12,11 +12,12 @@
 #include "Content/DiscQueue.hpp"
 #include "Field/Gimmicks.hpp"
 #include "Field/MinimapScene.hpp"
-#include "Field/Room.hpp"
 #include "Legacy/Psx.hpp"
 #include "Menu/Map.hpp"
 #include "Menu/MapNavigation.hpp"
 #include "Menu/MapNavigationLive.hpp"
+#include "Menu/MapSceneStorageLive.hpp"
+#include "TestSupport/RoomInstances.hpp"
 
 using VS::Core::Gte::SVECTOR;
 
@@ -265,13 +266,11 @@ MapVertex VertexAt(const SceneImage& image, std::size_t offset) {
           .z = Get<std::int16_t>(image.bytes, offset + 4)};
 }
 
-// Points the minimap scene and the ARM scene buffer at test images and
-// restores the map globals.
+// Binds test images as the menu's loaded scene, points the ARM scene buffer
+// at them and restores the map globals.
 struct LiveMapState {
   LiveMapState()
-      : minimap(VS::Field::roomData.minimap_scene),
-        minimap_length(VS::Field::roomData.header.minimap_scene_length),
-        arm(VS::Battle::sceneBuffer),
+      : arm(VS::Battle::sceneBuffer),
         scene(nav::AreaMap().current_scene),
         center(nav::AreaMap().center_point),
         room(nav::AreaMap().current_room_index),
@@ -282,8 +281,7 @@ struct LiveMapState {
   LiveMapState(LiveMapState&&) = delete;
   LiveMapState& operator=(LiveMapState&&) = delete;
   ~LiveMapState() {
-    VS::Field::roomData.minimap_scene = minimap;
-    VS::Field::roomData.header.minimap_scene_length = minimap_length;
+    nav::ForgetLiveMapScene(bound);
     VS::Battle::sceneBuffer = arm;
     nav::AreaMap().current_scene = scene;
     nav::AreaMap().center_point = center;
@@ -291,15 +289,14 @@ struct LiveMapState {
     nav::AreaMap().is_current_scene = current;
     nav::AreaMap().room_names_table = names;
   }
-  static void UseMinimap(SceneImage& image) {
-    VS::Field::roomData.minimap_scene =
-        reinterpret_cast<VS::Field::MapScene*>(image.bytes.data());
-    VS::Field::roomData.header.minimap_scene_length =
-        static_cast<std::uint32_t>(image.bytes.size());
+  // Binds image as the loaded scene; returns the scene the map calls take.
+  VS::Field::MapScene* UseScene(SceneImage& image) {
+    bound = image.bytes.data();
+    nav::BindLiveMapScene(image.bytes.data(), image.bytes.size());
+    return reinterpret_cast<VS::Field::MapScene*>(image.bytes.data());
   }
 
-  VS::Field::MapScene* minimap;
-  std::uint32_t minimap_length;
+  const void* bound = nullptr;
   void* arm;
   int scene;
   SVECTOR center;
@@ -316,33 +313,30 @@ SceneImage TwoRoomScene() {
                    {{.visited = 0}, {.visited = 0}}, {}, kSceneBytes);
 }
 
-struct InitialRoomScenes {
-  SceneImage minimap;
-  SceneImage arm;
-};
+// The current room for the initial room tests: zone 7 map 9 (slot 8), the
+// ARM scene's third room.
+VS::Content::RoomDefinition InitialRoom() {
+  return VS::test_support::MinimapRoomAt(7, 8);
+}
 
-InitialRoomScenes MakeInitialRoomScenes() {
+SceneImage InitialRoomArmScene() {
   const auto size = static_cast<std::size_t>(nav::kSceneArmFiles[1].size);
   REQUIRE(size >= kSceneBytes);
-  return {
-      .minimap = MakeScene({{}}, {{.visited = 1, .zone_id = 7, .map_id = 9}},
-                           {}, kSceneBytes),
-      .arm = MakeScene({{}, {}, {}},
-                       {{.visited = 0, .zone_id = 7, .map_id = 8},
-                        {.visited = 1, .zone_id = 1, .map_id = 1},
-                        {.visited = 0, .zone_id = 7, .map_id = 9}},
-                       {}, size)};
+  return MakeScene({{}, {}, {}},
+                   {{.visited = 0, .zone_id = 7, .map_id = 8},
+                    {.visited = 1, .zone_id = 1, .map_id = 1},
+                    {.visited = 0, .zone_id = 7, .map_id = 9}},
+                   {}, size);
 }
 
 constexpr std::size_t kFirstVertex = 4 + (2 * kRecord) + 4;
 constexpr std::size_t kSecondVertex = kFirstVertex + (2 * kVertex) + 4;
 
-TEST_CASE("The live map centers on a minimap scene room",
+TEST_CASE("The live map centers on a loaded scene room",
           "[map-navigation][map-navigation-live]") {
   LiveMapState state;
   SceneImage image = TwoRoomScene();
-  LiveMapState::UseMinimap(image);
-  auto* scene = VS::Field::roomData.minimap_scene;
+  auto* scene = state.UseScene(image);
 
   nav::LiveSetRoomCenterTarget(scene, 1);
   CHECK(nav::AreaMap().center_point.vx == 100);
@@ -355,12 +349,11 @@ TEST_CASE("The live map centers on a minimap scene room",
   CHECK(Get<std::int16_t>(image.bytes, kSecondVertex + 6) == 0x5A5A);
 }
 
-TEST_CASE("The live map eases scales and marks a minimap scene",
+TEST_CASE("The live map eases scales and marks a loaded scene",
           "[map-navigation][map-navigation-live]") {
   LiveMapState state;
   SceneImage image = TwoRoomScene();
-  LiveMapState::UseMinimap(image);
-  auto* scene = VS::Field::roomData.minimap_scene;
+  auto* scene = state.UseScene(image);
 
   nav::AreaMap().center_point = {.vx = 15, .vy = 0, .vz = 0, .pad = 0};
   nav::LiveAnimateCentering(scene);
@@ -378,8 +371,7 @@ TEST_CASE("Owned live map centering keeps its target on the screen view",
           "[map-navigation][map-navigation-live]") {
   LiveMapState state;
   SceneImage image = TwoRoomScene();
-  LiveMapState::UseMinimap(image);
-  auto* scene = VS::Field::roomData.minimap_scene;
+  auto* scene = state.UseScene(image);
   nav::AreaMap().center_point = {.vx = 1, .vy = 2, .vz = 3, .pad = 0};
 
   nav::MapPoint target{};
@@ -404,40 +396,40 @@ TEST_CASE("The live map refuses unknown scenes rooms and blocks",
   SceneImage image = MakeScene({{{.x = 10, .y = 4, .z = -6}}}, {{.visited = 0}},
                                {}, kSceneBytes);
   SceneImage other = image;
-  LiveMapState::UseMinimap(image);
+  auto* scene = state.UseScene(image);
   nav::AreaMap().center_point = {.vx = 1, .vy = 2, .vz = 3, .pad = 0};
 
   nav::LiveCenterOnRoom(
       reinterpret_cast<VS::Field::MapScene*>(other.bytes.data()), 0);
-  nav::LiveCenterOnRoom(VS::Field::roomData.minimap_scene, 1);
-  nav::LiveSetRoomCenterTarget(VS::Field::roomData.minimap_scene, -1);
+  nav::LiveCenterOnRoom(scene, 1);
+  nav::LiveSetRoomCenterTarget(scene, -1);
   CHECK(nav::AreaMap().center_point.vx == 1);
   CHECK(nav::AreaMap().center_point.vz == 3);
 
   // The vertex block's count runs past the scene.
   Put(image.bytes, 4 + kRecord, std::int32_t{0x100});
-  nav::LiveScaleRoomVertices(VS::Field::roomData.minimap_scene, 2);
+  nav::LiveScaleRoomVertices(scene, 2);
   CHECK(VertexAt(image, 4 + kRecord + 4) ==
         MapVertex{.x = 10, .y = 4, .z = -6});
 }
 
-TEST_CASE("The live initial room matches the minimap scene's first room",
+TEST_CASE("The live initial room matches the room's first minimap record",
           "[map-navigation][map-navigation-live]") {
   LiveMapState state;
-  InitialRoomScenes scenes = MakeInitialRoomScenes();
-  LiveMapState::UseMinimap(scenes.minimap);
-  VS::Battle::sceneBuffer = scenes.arm.bytes.data();
+  SceneImage arm = InitialRoomArmScene();
+  const VS::test_support::ScopedRoomInstance room(InitialRoom());
+  VS::Battle::sceneBuffer = arm.bytes.data();
   nav::AreaMap().current_scene = 1;
   auto* data = static_cast<VS::Field::MapScene*>(VS::Battle::sceneBuffer);
   CHECK(nav::LiveInitialRoomIndex(data) == 2);
   CHECK(nav::AreaMap().is_current_scene == 2);
 
   // The minimap's first room moves to map 4, which the scene lacks.
-  Put(scenes.minimap.bytes, 4 + 10, std::int16_t{4});
+  room.Minimap().front().slot = 3;
   CHECK(nav::LiveInitialRoomIndex(data) == 1);
   CHECK(nav::AreaMap().is_current_scene == -1);
 
-  VS::Field::roomData.minimap_scene = nullptr;
+  room.Minimap().clear();
   nav::AreaMap().is_current_scene = 5;
   CHECK(nav::LiveInitialRoomIndex(data) == 1);
   CHECK(nav::AreaMap().is_current_scene == -1);
@@ -446,9 +438,9 @@ TEST_CASE("The live initial room matches the minimap scene's first room",
 TEST_CASE("Owned live initial room keeps its scene match in caller state",
           "[map-navigation][map-navigation-live]") {
   LiveMapState state;
-  InitialRoomScenes scenes = MakeInitialRoomScenes();
-  LiveMapState::UseMinimap(scenes.minimap);
-  VS::Battle::sceneBuffer = scenes.arm.bytes.data();
+  SceneImage arm = InitialRoomArmScene();
+  const VS::test_support::ScopedRoomInstance room(InitialRoom());
+  VS::Battle::sceneBuffer = arm.bytes.data();
   nav::AreaMap().current_scene = 1;
   auto* const data = static_cast<VS::Field::MapScene*>(VS::Battle::sceneBuffer);
   nav::AreaMap().is_current_scene = 5;
@@ -499,13 +491,13 @@ TEST_CASE(
   SceneImage scene = MakeScene(
       {{}, {}}, {{.visited = 1}, {.visited = 1}},
       {{.previous = 0, .next = 0}, {.previous = 1, .next = 1}}, kSceneBytes);
-  LiveMapState::UseMinimap(scene);
+  auto* scene_data = state.UseScene(scene);
   nav::AreaMap().current_room_index = 1;
   auto* const room_names = reinterpret_cast<VS::Field::MapRoomName*>(
       scene.bytes.data() + scene.names);
 
-  const auto selected = nav::LiveSelectAdjacentVisitedRoomOwned(
-      VS::Field::roomData.minimap_scene, 0, 1, room_names);
+  const auto selected =
+      nav::LiveSelectAdjacentVisitedRoomOwned(scene_data, 0, 1, room_names);
 
   REQUIRE(selected.has_value());
   CHECK(*selected == 0);

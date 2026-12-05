@@ -1,14 +1,15 @@
 #pragma once
 // Hand-maintained (tools/port/owned.csv).
 // Binds MapNavigation.hpp to the generated map menu: the ARM scene buffer
-// (VS::Battle::sceneBuffer, sized by kSceneArmFiles) or the room's
-// minimap scene and the area map's center_point, current_room_index,
-// is_current_scene and legacy room_names_table (Menu/Map.hpp). Owned Map
-// navigation receives its center offset, current room and room-name records
-// from its screen instance. Each legacy entry keeps its original call shape. A
-// scene that is neither buffer, a room record or vertex block outside it and a
-// room index outside the scene are refused and logged, where the original
-// reads or writes unchecked.
+// (VS::Battle::sceneBuffer, sized by kSceneArmFiles, or the bound extent of
+// the loaded ARM file), the current room's minimap address and the area
+// map's center_point, current_room_index, is_current_scene and legacy
+// room_names_table (Menu/Map.hpp). Owned Map navigation receives its center
+// offset, current room and room-name records from its screen instance. Each
+// legacy entry keeps its original call shape. A scene that is not the loaded
+// ARM scene, a room record or vertex block outside it and a room index
+// outside the scene are refused and logged, where the original reads or
+// writes unchecked.
 
 #include <optional>
 
@@ -30,7 +31,7 @@ void LiveSetRoomCenterTargetOwned(Field::MapScene* scene, int room_id,
 void LiveAnimateCentering(Field::MapScene* scene);
 void LiveAnimateCenteringOwned(Field::MapScene* scene, MapPoint& center);
 void LiveScaleRoomVertices(Field::MapScene* scene, int factor);
-// A missing or empty minimap scene is refused and matches no room.
+// A room without a minimap is refused and matches no room.
 int LiveInitialRoomIndex(Field::MapScene* scene);
 // The owned result leaves the current-scene room match in caller state.
 [[nodiscard]] std::int32_t LiveInitialRoomIndexOwned(

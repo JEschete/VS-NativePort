@@ -943,7 +943,7 @@ bool LoadRoomSections(RoomSectionHost& host, int owner_room_index,
     return false;
   }
   ResolveRoomSectionHeaders(host);
-  if (!host.RoomSection(RoomSectionId::kMinimapScene).empty()) {
+  if (host.HasMinimap()) {
     MarkMinimapEntrance(host);
   }
   host.InitializeRoomSystems();

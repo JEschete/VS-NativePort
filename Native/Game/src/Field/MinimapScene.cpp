@@ -1,6 +1,7 @@
 // Hand-maintained (tools/port/owned.csv).
 #include "Field/MinimapScene.hpp"
 
+#include <algorithm>
 #include <climits>
 #include <limits>
 #include <stdexcept>
@@ -13,11 +14,8 @@ namespace {
 
 constexpr std::size_t kWordBytes = sizeof(std::uint32_t);
 constexpr std::size_t kVertexBytes = 8;
-constexpr std::size_t kHalfBytes = sizeof(std::int16_t);
 constexpr unsigned kByteBits = CHAR_BIT;
 constexpr std::uint32_t kByteMask = std::numeric_limits<std::uint8_t>::max();
-constexpr std::size_t kRoomZoneOffset = 8;
-constexpr std::size_t kRoomMapOffset = 10;
 enum Table : std::size_t {
   kTriangles,
   kQuads,
@@ -31,11 +29,6 @@ constexpr std::size_t kTri = kMinimapTriangleCorners;
 constexpr std::size_t kQuad = kMinimapQuadCorners;
 constexpr IndexCounts kIndexCounts{kTri, kQuad, 2, 2, 1};
 constexpr std::size_t kQuadLastCorner = kMinimapQuadCorners - 1;
-constexpr std::uint32_t kEntryDoorFlag = 0x10;
-constexpr std::uint32_t kSpecialDoorFlag = 4;
-constexpr std::uint32_t kDoorStateMask = 0x1F;
-constexpr unsigned kDoorStateShift = 16;
-constexpr unsigned kDoorGateShift = 24;
 constexpr std::int16_t kLockedDoorLeft = 3;
 constexpr std::int16_t kLockedDoorTop = 4;
 constexpr std::uint8_t kHalfIntensity = 127;
@@ -47,8 +40,11 @@ constexpr std::uint8_t kGrey = kHalfIntensity;
 constexpr MinimapColor kPlainDoorColor{kGrey, kGrey, kGrey};
 constexpr MinimapColor kEntryDoorColor{kFullIntensity, 0, kHalfIntensity};
 constexpr MinimapColor kSpecialDoorColor{0, kHalfIntensity, kFullIntensity};
+// The MPD door word's link byte for a door without one.
+constexpr std::uint32_t kNoDoorLink = kByteMask;
 
 using Bytes = std::span<const std::byte>;
+using MinimapRooms = std::span<const Content::RoomMinimapRoom>;
 
 std::uint32_t Word(Bytes bytes, std::size_t offset) {
   std::uint32_t value = 0;
@@ -57,13 +53,6 @@ std::uint32_t Word(Bytes bytes, std::size_t offset) {
              << (index * kByteBits);
   }
   return value;
-}
-
-std::int16_t Half(Bytes bytes, std::size_t offset) {
-  const auto low = std::to_integer<std::uint16_t>(bytes[offset]);
-  const auto high = std::to_integer<std::uint16_t>(bytes[offset + 1]);
-  return static_cast<std::int16_t>(
-      static_cast<std::uint16_t>(low | (high << kByteBits)));
 }
 
 bool Invalid(const char* reason, std::size_t offset) {
@@ -76,7 +65,7 @@ struct Room {
   std::array<Bytes, kTableCount> tables;
 };
 
-bool ReadRoom(Bytes bytes, Room& room, bool exact_length = true) {
+bool ReadRoom(Bytes bytes, Room& room) {
   if (bytes.size() < kWordBytes) return Invalid("missing vertex count", 0);
   const std::size_t count = Word(bytes, 0);
   if (count > kMinimapMaximumVertices ||
@@ -105,30 +94,14 @@ bool ReadRoom(Bytes bytes, Room& room, bool exact_length = true) {
     }
     cursor += entries * kWordBytes;
   }
-  return !exact_length || cursor == bytes.size() ||
-         Invalid("room payload length", cursor);
+  return cursor == bytes.size() || Invalid("room payload length", cursor);
 }
 
 std::size_t RecordOffset(std::size_t index) {
   return kWordBytes + index * kMapSceneRoomRecordBytes;
 }
 
-std::optional<Bytes> CurrentRoomDoors(Bytes bytes) {
-  if (bytes.size() < kWordBytes) return std::nullopt;
-  const std::size_t count = Word(bytes, 0);
-  if (count == 0 ||
-      count > (bytes.size() - kWordBytes) / kMapSceneRoomRecordBytes) {
-    return std::nullopt;
-  }
-  Room room;
-  if (!ReadRoom(bytes.subspan(RecordOffset(count)), room, false)) {
-    return std::nullopt;
-  }
-  return room.tables[kDoors];
-}
-
-bool ReadScene(Bytes bytes, bool resolved, std::vector<Room>& rooms,
-               std::size_t& names) {
+bool ReadScene(Bytes bytes, std::vector<Room>& rooms, std::size_t& names) {
   if (bytes.size() < kWordBytes) return Invalid("missing room count", 0);
   const std::size_t count = Word(bytes, 0);
   if (count == 0 ||
@@ -139,21 +112,7 @@ bool ReadScene(Bytes bytes, bool resolved, std::vector<Room>& rooms,
   rooms.resize(count);
   for (std::size_t index = 0; index < count; ++index) {
     const std::size_t record = RecordOffset(index);
-    std::size_t length = Word(bytes, record + kWordBytes);
-    if (resolved) {
-      if (length != cursor - record) {
-        return Invalid("resolved room offset", record + kWordBytes);
-      }
-      const std::size_t end =
-          index + 1 < count
-              ? RecordOffset(index + 1) +
-                    Word(bytes, RecordOffset(index + 1) + kWordBytes)
-              : bytes.size();
-      if (end < cursor || end > bytes.size()) {
-        return Invalid("resolved room extent", record + kWordBytes);
-      }
-      length = end - cursor;
-    }
+    const std::size_t length = Word(bytes, record + kWordBytes);
     if (length > bytes.size() - cursor ||
         !ReadRoom(bytes.subspan(cursor, length), rooms[index])) {
       return Invalid("room payload", cursor);
@@ -168,89 +127,121 @@ bool ReadScene(Bytes bytes, bool resolved, std::vector<Room>& rooms,
   return true;
 }
 
-bool Visited(Bytes bytes, std::size_t index) {
-  return Word(bytes, RecordOffset(index)) != 0;
+bool InvalidMinimapRoom(std::size_t room, const char* reason) {
+  VS::Core::LogError("minimap", "Invalid minimap record {}: {}", room, reason);
+  return false;
 }
 
-std::size_t Entries(Bytes table) { return table.size() / kWordBytes; }
+template <typename Entries>
+bool IndicesFit(const Entries& entries, std::size_t vertices) {
+  return std::ranges::all_of(entries, [vertices](const auto& entry) {
+    return std::ranges::all_of(
+        entry, [vertices](std::uint32_t index) { return index < vertices; });
+  });
+}
 
-MinimapPrimitiveCounts CountPrimitives(Bytes bytes,
-                                       const std::vector<Room>& rooms) {
+bool CoordinateFits(std::int32_t value) {
+  return value >= std::numeric_limits<std::int16_t>::min() &&
+         value <= std::numeric_limits<std::int16_t>::max();
+}
+
+bool ValidMinimapRoom(const Content::RoomMinimapRoom& room, std::size_t index) {
+  const std::size_t vertices = room.vertices.size();
+  if (vertices > kMinimapMaximumVertices) {
+    return InvalidMinimapRoom(index, "vertex count");
+  }
+  if (!std::ranges::all_of(room.vertices, [](const auto& vertex) {
+        return CoordinateFits(vertex.x) && CoordinateFits(vertex.y) &&
+               CoordinateFits(vertex.z);
+      })) {
+    return InvalidMinimapRoom(index, "vertex coordinate");
+  }
+  if (!IndicesFit(room.triangles, vertices) ||
+      !IndicesFit(room.quads, vertices) ||
+      !IndicesFit(room.bright_lines, vertices) ||
+      !IndicesFit(room.dim_lines, vertices)) {
+    return InvalidMinimapRoom(index, "vertex index");
+  }
+  for (const Content::RoomMinimapDoor& door : room.doors) {
+    if (door.vertex >= vertices) {
+      return InvalidMinimapRoom(index, "door vertex index");
+    }
+    if (door.gate > kByteMask) return InvalidMinimapRoom(index, "door gate");
+  }
+  return true;
+}
+
+MinimapPrimitiveCounts CountPrimitives(MinimapRooms rooms,
+                                       const std::vector<bool>& visited) {
   MinimapPrimitiveCounts counts;
   for (std::size_t index = 0; index < rooms.size(); ++index) {
-    if (!Visited(bytes, index)) continue;
-    const auto& tables = rooms[index].tables;
+    if (!visited[index]) continue;
+    const Content::RoomMinimapRoom& room = rooms[index];
     if (index == 0) {
-      counts.triangles += Entries(tables[kTriangles]);
-      counts.quads += Entries(tables[kQuads]);
-      counts.lines += Entries(tables[kDimLines]);
-      counts.doors += Entries(tables[kDoors]);
+      counts.triangles += room.triangles.size();
+      counts.quads += room.quads.size();
+      counts.lines += room.dim_lines.size();
+      counts.doors += room.doors.size();
     }
-    counts.lines += Entries(tables[kBrightLines]);
+    counts.lines += room.bright_lines.size();
   }
   return counts;
 }
 
-void DrawDoor(std::uint32_t entry, MinimapScreenPoint position,
+void DrawDoor(const Content::RoomMinimapDoor& door, MinimapScreenPoint position,
               bool entry_door_pulse_visible, MinimapRenderer& renderer) {
-  const auto gate = static_cast<std::uint8_t>(entry >> kDoorGateShift);
+  const auto gate = static_cast<std::uint8_t>(door.gate);
   if (gate != 0 && renderer.IsDoorGateLocked(gate)) {
     renderer.DrawLockedDoor(
         {static_cast<std::int16_t>(position.x - kLockedDoorLeft),
          static_cast<std::int16_t>(position.y - kLockedDoorTop)});
     return;
   }
-  const std::uint32_t state = (entry >> kDoorStateShift) & kByteMask;
   MinimapColor color = kPlainDoorColor;
-  if ((state & kEntryDoorFlag) != 0) {
+  if ((door.state & Content::kMinimapDoorEntered) != 0) {
     if (!entry_door_pulse_visible) return;
     color = kEntryDoorColor;
-  } else if ((state & kSpecialDoorFlag) != 0) {
+  } else if ((door.state & Content::kMinimapDoorSpecial) != 0) {
     color = kSpecialDoorColor;
-  } else if ((state & kDoorStateMask) != 0) {
+  } else if ((door.state & Content::kMinimapDoorStates) != 0) {
     return;
   }
   renderer.DrawDoorCross(position, color);
 }
 
-void DrawRoom(const Room& room, bool current, bool entry_door_pulse_visible,
-              MinimapRenderer& renderer) {
+void DrawRoom(const Content::RoomMinimapRoom& room, bool current,
+              bool entry_door_pulse_visible, MinimapRenderer& renderer) {
   std::array<MinimapScreenPoint, kMinimapMaximumVertices> points{};
-  const std::size_t count = room.vertices.size() / kVertexBytes;
-  for (std::size_t vertex = 0; vertex < count; ++vertex) {
-    const std::size_t offset = vertex * kVertexBytes;
-    points[vertex] = renderer.Project(
-        {Half(room.vertices, offset), Half(room.vertices, offset + kHalfBytes),
-         Half(room.vertices, offset + 2 * kHalfBytes)});
+  for (std::size_t vertex = 0; vertex < room.vertices.size(); ++vertex) {
+    const Content::RoomMinimapVertex& at = room.vertices[vertex];
+    points.at(vertex) = renderer.Project({static_cast<std::int16_t>(at.x),
+                                          static_cast<std::int16_t>(at.y),
+                                          static_cast<std::int16_t>(at.z)});
   }
-  for (std::size_t table = 0; table < kTableCount; ++table) {
-    if (!current && table != kBrightLines) continue;
-    for (std::size_t item = 0; item < room.tables[table].size();
-         item += kWordBytes) {
-      const std::uint32_t entry = Word(room.tables[table], item);
-      MinimapQuad xy{};
-      for (std::size_t corner = 0; corner < kIndexCounts[table]; ++corner) {
-        xy[corner] = points[(entry >> (corner * kByteBits)) & kByteMask];
-      }
-      switch (table) {
-        case kTriangles:
-          renderer.DrawTriangle({xy[0], xy[1], xy[2]}, kFillColor);
-          break;
-        case kQuads:
-          renderer.DrawQuad({xy[0], xy[1], xy[kQuadLastCorner], xy[2]},
-                            kFillColor);
-          break;
-        case kBrightLines:
-          renderer.DrawLine(xy[0], xy[1], kBrightLineColor);
-          break;
-        case kDimLines:
-          renderer.DrawLine(xy[0], xy[1], kDimLineColor);
-          break;
-        default:
-          DrawDoor(entry, xy[0], entry_door_pulse_visible, renderer);
-          break;
-      }
+  const auto point = [&points](std::uint32_t index) {
+    return points.at(index);
+  };
+  if (current) {
+    for (const auto& corners : room.triangles) {
+      renderer.DrawTriangle(
+          {point(corners[0]), point(corners[1]), point(corners[2])},
+          kFillColor);
     }
+    for (const auto& corners : room.quads) {
+      renderer.DrawQuad({point(corners[0]), point(corners[1]),
+                         point(corners[kQuadLastCorner]), point(corners[2])},
+                        kFillColor);
+    }
+  }
+  for (const auto& ends : room.bright_lines) {
+    renderer.DrawLine(point(ends[0]), point(ends[1]), kBrightLineColor);
+  }
+  if (!current) return;
+  for (const auto& ends : room.dim_lines) {
+    renderer.DrawLine(point(ends[0]), point(ends[1]), kDimLineColor);
+  }
+  for (const Content::RoomMinimapDoor& door : room.doors) {
+    DrawDoor(door, point(door.vertex), entry_door_pulse_visible, renderer);
   }
 }
 
@@ -259,45 +250,40 @@ void DrawRoom(const Room& room, bool current, bool entry_door_pulse_visible,
 bool IsValidMapScene(std::span<const std::byte> scene) {
   std::vector<Room> rooms;
   std::size_t names = 0;
-  return ReadScene(scene, false, rooms, names);
+  return ReadScene(scene, rooms, names);
 }
 
 // decomp: F00633 func_8008E6DC, CPU8008E700-8008E714 (146C.c:17399).
 std::optional<SceneRoomAddress> CurrentSceneRoomAddress(
-    std::span<const std::byte> scene) {
-  if (scene.size() < kWordBytes) return std::nullopt;
-  const auto count = Word(scene, 0);
-  if (count == 0 ||
-      count > (scene.size() - kWordBytes) / kMapSceneRoomRecordBytes) {
-    return std::nullopt;
-  }
-  const auto first_room = RecordOffset(0);
-  return SceneRoomAddress{Half(scene, first_room + kRoomZoneOffset),
-                          Half(scene, first_room + kRoomMapOffset)};
+    std::span<const Content::RoomMinimapRoom> rooms) {
+  if (rooms.empty()) return std::nullopt;
+  const Content::RoomMinimapRoom& room = rooms.front();
+  return SceneRoomAddress{static_cast<std::int16_t>(room.zone),
+                          static_cast<std::int16_t>(room.slot + 1)};
 }
 
 // decomp: BATTLE.PRG getDoorId (src/BATTLE/BATTLE.PRG/146C.c:16828; was
 // _getDoorId).
-std::optional<std::uint8_t> SceneDoorId(std::span<const std::byte> scene,
-                                        std::int32_t door_index) {
-  if (door_index < 0) return std::nullopt;
-  const auto doors = CurrentRoomDoors(scene);
+std::optional<std::uint8_t> SceneDoorId(
+    std::span<const Content::RoomMinimapRoom> rooms, std::int32_t door_index) {
+  if (door_index < 0 || rooms.empty()) return std::nullopt;
+  const std::vector<Content::RoomMinimapDoor>& doors = rooms.front().doors;
   const auto index = static_cast<std::size_t>(door_index);
-  if (!doors || index >= Entries(*doors)) return std::nullopt;
-  return std::to_integer<std::uint8_t>((*doors)[index * kWordBytes + 1]);
+  if (index >= doors.size()) return std::nullopt;
+  const std::uint32_t link = doors[index].links_to.value_or(kNoDoorLink);
+  if (link > kByteMask) return std::nullopt;
+  return static_cast<std::uint8_t>(link);
 }
 
 // decomp: BATTLE.PRG setDoorEntered2 (src/BATTLE/BATTLE.PRG/146C.c:16848; was
 // vs_battle_setDoorEntered2).
-bool MarkEntranceDoorOnSceneMap(std::span<std::byte> scene,
+bool MarkEntranceDoorOnSceneMap(std::span<Content::RoomMinimapRoom> rooms,
                                 std::int32_t door_index) {
-  if (door_index < 0) return false;
-  const auto doors = CurrentRoomDoors(scene);
+  if (door_index < 0 || rooms.empty()) return false;
+  std::vector<Content::RoomMinimapDoor>& doors = rooms.front().doors;
   const auto index = static_cast<std::size_t>(door_index);
-  if (!doors || index >= Entries(*doors)) return false;
-  const auto offset = static_cast<std::size_t>(doors->data() - scene.data()) +
-                      index * kWordBytes + 2;
-  scene[offset] |= static_cast<std::byte>(kEntryDoorFlag);
+  if (index >= doors.size()) return false;
+  doors[index].state |= Content::kMinimapDoorEntered;
   return true;
 }
 
@@ -306,7 +292,7 @@ bool MarkEntranceDoorOnSceneMap(std::span<std::byte> scene,
 std::size_t ResolveSceneRoomData(std::span<std::byte> scene) {
   std::vector<Room> rooms;
   std::size_t names = 0;
-  if (!ReadScene(scene, false, rooms, names)) {
+  if (!ReadScene(scene, rooms, names)) {
     throw std::runtime_error("Invalid map scene");
   }
   const Bytes read_only = scene;
@@ -324,17 +310,23 @@ std::size_t ResolveSceneRoomData(std::span<std::byte> scene) {
 }
 
 // decomp: BATTLE.PRG func_80098F8C (src/BATTLE/BATTLE.PRG/2EA3C.s:1995).
-void DrawMinimapScene(std::span<const std::byte> scene,
+void DrawMinimapScene(std::span<const Content::RoomMinimapRoom> rooms,
+                      const std::vector<bool>& visited,
                       bool entry_door_pulse_visible,
                       MinimapRenderer& renderer) {
-  std::vector<Room> rooms;
-  std::size_t names = 0;
-  if (!ReadScene(scene, true, rooms, names)) {
-    throw std::runtime_error("Invalid resolved minimap scene");
+  if (rooms.empty() || visited.size() != rooms.size()) {
+    VS::Core::LogError("minimap", "Minimap of {} records with {} visit marks",
+                       rooms.size(), visited.size());
+    throw std::runtime_error("Invalid minimap scene");
   }
-  renderer.Begin(CountPrimitives(scene, rooms));
   for (std::size_t index = 0; index < rooms.size(); ++index) {
-    if (!Visited(scene, index)) continue;
+    if (!ValidMinimapRoom(rooms[index], index)) {
+      throw std::runtime_error("Invalid minimap scene");
+    }
+  }
+  renderer.Begin(CountPrimitives(rooms, visited));
+  for (std::size_t index = 0; index < rooms.size(); ++index) {
+    if (!visited[index]) continue;
     DrawRoom(rooms[index], index == 0, entry_door_pulse_visible, renderer);
   }
   renderer.Finish();

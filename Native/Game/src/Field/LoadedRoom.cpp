@@ -166,6 +166,7 @@ RoomInstance& Install(Content::SharedRoom definition,
   std::vector<FloorTrigger> floor_triggers = RoomFloorTriggers(room);
   std::vector<LockTrigger> lock_triggers = RoomLockTriggers(room);
   std::vector<MovingPlatform> platforms = RoomMovingPlatforms(room);
+  std::vector<bool> minimap_visited(room.gameplay.minimap.size());
   return currentRoom.emplace(
       RoomInstance{.definition = std::move(definition),
                    .room = std::move(room),
@@ -176,7 +177,8 @@ RoomInstance& Install(Content::SharedRoom definition,
                    .chests = std::move(chests),
                    .floor_triggers = std::move(floor_triggers),
                    .lock_triggers = std::move(lock_triggers),
-                   .moving_platforms = std::move(platforms)});
+                   .moving_platforms = std::move(platforms),
+                   .minimap_visited = std::move(minimap_visited)});
 }
 }  // namespace
 

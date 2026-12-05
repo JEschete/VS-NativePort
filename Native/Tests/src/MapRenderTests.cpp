@@ -9,11 +9,13 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
 
+#include "Battle/StatusEffects.hpp"
 #include "Field/Gimmicks.hpp"
 #include "Field/MinimapScene.hpp"
 #include "Field/MinimapSceneLive.hpp"
 #include "Menu/Map.hpp"
 #include "Menu/MapDrawingLive.hpp"
+#include "Menu/MapSceneStorageLive.hpp"
 #include "Menu/MapTerminalLive.hpp"
 #include "Render/DepthCueLive.hpp"
 #include "Render/Display.hpp"
@@ -56,9 +58,7 @@ struct MapFixture {
                                      VS::Render::legacyPrimitiveBuffers[1]};
   std::array<void*, 2> saved_tables{VS::Render::legacyOrderingTables[0],
                                     VS::Render::legacyOrderingTables[1]};
-  VS::Field::MapScene* saved_minimap = VS::Field::roomData.minimap_scene;
-  std::uint32_t saved_minimap_length =
-      VS::Field::roomData.header.minimap_scene_length;
+  void* saved_scene_buffer = VS::Battle::sceneBuffer;
   int saved_framebuffer = VS::Render::frameBuf;
   int saved_room = VS::Menu::map::AreaMap().current_room_index;
   std::vector<std::uint32_t> storage = std::vector<std::uint32_t>(
@@ -88,24 +88,23 @@ struct MapFixture {
     VS::Render::legacyPrimitiveBuffers[1] = saved_buffers[1];
     VS::Render::legacyOrderingTables[0] = saved_tables[0];
     VS::Render::legacyOrderingTables[1] = saved_tables[1];
-    VS::Field::roomData.minimap_scene = saved_minimap;
-    VS::Field::roomData.header.minimap_scene_length = saved_minimap_length;
+    VS::Menu::map::ForgetLiveMapScene(VS::Battle::sceneBuffer);
+    VS::Battle::sceneBuffer = saved_scene_buffer;
     VS::Menu::map::ResetMapDrawingLive();
     VS::Render::frameBuf = saved_framebuffer;
     VS::Menu::map::AreaMap().current_room_index = saved_room;
     VS::Core::Gte::Reset();
   }
 
-  // Loads scene as the room's minimap scene, the buffer room data must lie in.
-  static void LoadMinimap(std::vector<std::uint32_t>& scene) {
-    VS::Field::roomData.minimap_scene =
-        reinterpret_cast<VS::Field::MapScene*>(scene.data());
-    VS::Field::roomData.header.minimap_scene_length =
-        static_cast<std::uint32_t>(scene.size() * sizeof(std::uint32_t));
+  // Loads scene as the menu's map scene, the buffer room data must lie in.
+  static void LoadScene(std::vector<std::uint32_t>& scene) {
+    VS::Battle::sceneBuffer = scene.data();
+    VS::Menu::map::BindLiveMapScene(scene.data(),
+                                    scene.size() * sizeof(std::uint32_t));
   }
 
   // A one-room scene around room, validated, resolved and loaded as the
-  // minimap scene.
+  // menu's map scene.
   static std::vector<std::uint32_t> LoadRoomScene(
       const std::vector<std::uint32_t>& room) {
     std::vector<std::uint32_t> scene{
@@ -116,7 +115,7 @@ struct MapFixture {
         SceneBytes(scene.data(), scene.size() * sizeof(std::uint32_t))));
     VS::Field::ResolveLiveSceneRoomData(scene.data(),
                                         scene.size() * sizeof(std::uint32_t));
-    LoadMinimap(scene);
+    LoadScene(scene);
     return scene;
   }
 

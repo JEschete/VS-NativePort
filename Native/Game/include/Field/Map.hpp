@@ -5,8 +5,10 @@
 #include <cstddef>
 #include <cstdint>
 #include <span>
+#include <vector>
 
 #include "Content/FieldLocationCatalog.hpp"
+#include "Content/RoomGameplay.hpp"
 
 // Map progress rules: the minimap's visibility byte, the visit marks a loaded
 // map scene shows, the tilted minimap rotation and the map completion share.
@@ -44,6 +46,12 @@ class RoomLocationIndex {
 bool RestoreSceneRoomVisits(std::span<std::byte> scene,
                             const RoomVisitFlags& room_flags,
                             RoomLocationIndex& locations);
+
+// Whether each of a room's minimap records names a visited room, in order: the
+// visit bit of the record's location, none for a location outside 1..511.
+[[nodiscard]] std::vector<bool> MinimapRoomVisits(
+    std::span<const Content::RoomMinimapRoom> rooms,
+    const RoomVisitFlags& room_flags, RoomLocationIndex& locations);
 
 inline constexpr std::size_t kMinimapRotationOrder = 3;
 using MinimapRotationRow = std::array<std::int16_t, kMinimapRotationOrder>;

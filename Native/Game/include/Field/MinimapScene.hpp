@@ -1,15 +1,19 @@
 #pragma once
 // Hand-maintained (tools/port/owned.csv).
-// The ARM/MPD map scene: a room count, 12-byte room records, per-room vertex
-// and primitive tables and a trailing room-name table. Resolving rewrites
-// each record's payload length as its offset from that record, the form the
-// minimap and the map menu read.
+// The ARM map scene: a room count, 12-byte room records, per-room vertex and
+// primitive tables and a trailing room-name table. Resolving rewrites each
+// record's payload length as its offset from that record, the form the map
+// menu reads. The field minimap draws the room's typed minimap records
+// (Content::RoomMinimapRoom, #198) instead, record 0 being the current room.
 
 #include <array>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <span>
+#include <vector>
+
+#include "Content/RoomGameplay.hpp"
 
 namespace VS::Field {
 
@@ -122,12 +126,19 @@ struct SceneRoomAddress {
                          const SceneRoomAddress&) = default;
 };
 
+// The current room's address: the first minimap record's zone and map number
+// (its slot + 1); nothing for a room without a minimap.
 [[nodiscard]] std::optional<SceneRoomAddress> CurrentSceneRoomAddress(
-    std::span<const std::byte> scene);
+    std::span<const Content::RoomMinimapRoom> rooms);
 
+// The link of the current room's minimap door `door_index`, 0xFF for a door
+// without one; nothing for a door the current room lacks or a link a byte
+// cannot hold.
 [[nodiscard]] std::optional<std::uint8_t> SceneDoorId(
-    std::span<const std::byte> scene, std::int32_t door_index);
-bool MarkEntranceDoorOnSceneMap(std::span<std::byte> scene,
+    std::span<const Content::RoomMinimapRoom> rooms, std::int32_t door_index);
+// Sets the entered state on the current room's minimap door `door_index`;
+// false when the current room lacks the door.
+bool MarkEntranceDoorOnSceneMap(std::span<Content::RoomMinimapRoom> rooms,
                                 std::int32_t door_index);
 
 // Validates an unresolved scene, rewrites its room payload lengths as
@@ -135,8 +146,14 @@ bool MarkEntranceDoorOnSceneMap(std::span<std::byte> scene,
 // Throws std::runtime_error for a malformed scene, leaving it unchanged.
 std::size_t ResolveSceneRoomData(std::span<std::byte> scene);
 
-// Draws a resolved scene; throws std::runtime_error when it is malformed.
-void DrawMinimapScene(std::span<const std::byte> scene,
+// Draws the visited rooms of a room's minimap, one visit mark per record:
+// record 0's fills, lines and doors and the other records' bright lines.
+// Throws std::runtime_error, before drawing, for no records, a visit mark
+// count unlike the records', more than kMinimapMaximumVertices vertices, a
+// coordinate outside 16 bits, an index past the vertices or a door gate past
+// a byte.
+void DrawMinimapScene(std::span<const Content::RoomMinimapRoom> rooms,
+                      const std::vector<bool>& visited,
                       bool entry_door_pulse_visible, MinimapRenderer& renderer);
 
 }  // namespace VS::Field

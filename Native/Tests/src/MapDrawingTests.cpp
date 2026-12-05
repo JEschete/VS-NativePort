@@ -12,15 +12,16 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
 
+#include "Battle/StatusEffects.hpp"
 #include "Core/Gte.hpp"
 #include "Field/Doors.hpp"
 #include "Field/Gimmicks.hpp"
 #include "Field/MinimapScene.hpp"
-#include "Field/Room.hpp"
 #include "Menu/Framework/TextBoxes.hpp"
 #include "Menu/Map.hpp"
 #include "Menu/MapDrawing.hpp"
 #include "Menu/MapDrawingLive.hpp"
+#include "Menu/MapSceneStorageLive.hpp"
 #include "Menu/TextBoxStateLive.hpp"
 #include "Render/Display.hpp"
 #include "Render/Frame.hpp"
@@ -909,6 +910,7 @@ class LiveMap {
       *box = saved_box_;
     }
     map::ResetMapDrawingLive();
+    map::ForgetLiveMapScene(VS::Battle::sceneBuffer);
     VS::Core::Gte::Reset();
   }
 
@@ -965,9 +967,7 @@ class LiveMap {
   Restore<void*> primitive_buffer_{VS::Render::legacyPrimitiveBuffers[0]};
   Restore<map::AreaMapState> area_{map::AreaMap()};
   Restore<std::int16_t> door_{VS::Field::enteredDoorId};
-  Restore<VS::Field::MapScene*> minimap_{VS::Field::roomData.minimap_scene};
-  Restore<std::uint32_t> minimap_length_{
-      VS::Field::roomData.header.minimap_scene_length};
+  Restore<void*> scene_buffer_{VS::Battle::sceneBuffer};
   VS::State::StateFlags saved_flags_{};
   std::array<std::uint8_t, sizeof(VS::Render::compactGlyphLeftTrim)>
       saved_trims_{};
@@ -978,7 +978,7 @@ class LiveMap {
   VS::Menu::TextBoxState saved_box_{};
 };
 
-// A one-room minimap scene whose room has a triangle, a quad, an outline, a
+// A one-room map scene whose room has a triangle, a quad, an outline, a
 // dim edge and a plain marker; the room data follows the record, 12 bytes on.
 std::vector<std::uint32_t> OneRoomScene(std::int32_t visited) {
   const auto room =
@@ -996,11 +996,10 @@ std::vector<std::uint32_t> OneRoomScene(std::int32_t visited) {
   return scene;
 }
 
-void LoadMinimap(std::vector<std::uint32_t>& scene) {
-  VS::Field::roomData.minimap_scene =
-      reinterpret_cast<VS::Field::MapScene*>(scene.data());
-  VS::Field::roomData.header.minimap_scene_length =
-      static_cast<std::uint32_t>(scene.size() * sizeof(std::uint32_t));
+// Loads scene as the menu's map scene, as the map loader does.
+void LoadScene(std::vector<std::uint32_t>& scene) {
+  VS::Battle::sceneBuffer = scene.data();
+  map::BindLiveMapScene(scene.data(), scene.size() * sizeof(std::uint32_t));
 }
 
 // The four compass corners the drawing leaves in _compassBounds.
@@ -1252,7 +1251,7 @@ TEST_CASE("The live current room links glowing polygons and its marker",
           "[map-drawing-live]") {
   LiveMap frame;
   auto scene = OneRoomScene(1);
-  LoadMinimap(scene);
+  LoadScene(scene);
   CHECK(map::LiveDrawRoom(0, scene.data() + 4, 1, 2) == 1);
   CHECK(frame.UsedWords() == 54);
   const auto chain = frame.Chain();
@@ -1269,7 +1268,7 @@ TEST_CASE("The live room outside the current one draws no marker",
           "[map-drawing-live]") {
   LiveMap frame;
   auto scene = OneRoomScene(1);
-  LoadMinimap(scene);
+  LoadScene(scene);
   map::AreaMap().current_room_index = 1;
   CHECK(map::LiveDrawRoom(0, scene.data() + 4, 1, 2) == 1);
   CHECK(frame.UsedWords() == 46);
@@ -1280,12 +1279,13 @@ TEST_CASE("The live room refuses data outside the loaded scene",
           "[map-drawing-live]") {
   LiveMap frame;
   auto scene = OneRoomScene(1);
-  LoadMinimap(scene);
+  LoadScene(scene);
   std::vector<std::uint32_t> stray = scene;
   CHECK(map::LiveDrawRoom(0, stray.data() + 4, 1, 2) == 0);
   CHECK(map::LiveDrawRoom(0, nullptr, 1, 2) == 0);
   // The marker table reaches past the scene's end.
-  VS::Field::roomData.header.minimap_scene_length -= 4;
+  map::BindLiveMapScene(scene.data(),
+                        (scene.size() * sizeof(std::uint32_t)) - 4);
   CHECK(map::LiveDrawRoom(0, scene.data() + 4, 1, 2) == 0);
   CHECK(frame.UsedWords() == 0);
 }
@@ -1295,7 +1295,7 @@ TEST_CASE("Live visited rooms draw centred and clear the label queue",
   LiveMap frame;
   const std::int32_t visited = GENERATE(0, 1);
   auto scene = OneRoomScene(visited);
-  LoadMinimap(scene);
+  LoadScene(scene);
   map::AreaMap().geom_offset_x = -20;
   map::AreaMap().geom_offset_y = 8;
   map::AreaMap().map_label_count = 5;
@@ -1321,12 +1321,11 @@ TEST_CASE("Live visited rooms refuse a scene the menu did not load",
           "[map-drawing-live]") {
   LiveMap frame;
   auto scene = OneRoomScene(1);
-  VS::Field::roomData.minimap_scene = nullptr;
   map::AreaMap().map_label_count = 5;
   map::LiveDrawVisitedRooms(
       reinterpret_cast<VS::Field::MapScene*>(scene.data()));
   CHECK(map::AreaMap().map_label_count == 5);
-  LoadMinimap(scene);
+  LoadScene(scene);
   scene[0] = 100;
   map::LiveDrawVisitedRooms(
       reinterpret_cast<VS::Field::MapScene*>(scene.data()));

@@ -20,7 +20,6 @@
 #include "Field/Doors.hpp"
 #include "Field/Gimmicks.hpp"
 #include "Field/MinimapScene.hpp"
-#include "Field/Room.hpp"
 #include "Legacy/Psx.hpp"
 #include "Menu/Framework/Framework.hpp"
 #include "Menu/Framework/FrameworkLive.hpp"
@@ -150,8 +149,8 @@ void StoreCompassBounds(const CompassCorners& corners) {
   std::ranges::copy(corners, AreaMap().compass_bounds.begin());
 }
 
-// The buffer `scene` was loaded into: the ARM scene the menu loaded or the
-// current room's minimap scene (MapNavigationLive.cpp).
+// The buffer `scene` was loaded into: the ARM scene the menu loaded
+// (MapNavigationLive.cpp).
 [[nodiscard]] std::optional<std::span<const std::byte>> SceneBytes(
     const void* scene) {
   if (scene == nullptr) return std::nullopt;
@@ -165,33 +164,23 @@ void StoreCompassBounds(const CompassCorners& corners) {
     return std::span{static_cast<const std::byte*>(VS::Battle::sceneBuffer),
                      static_cast<std::size_t>(size)};
   }
-  if (scene == VS::Field::roomData.minimap_scene) {
-    return std::span{
-        reinterpret_cast<const std::byte*>(VS::Field::roomData.minimap_scene),
-        static_cast<std::size_t>(
-            VS::Field::roomData.header.minimap_scene_length)};
-  }
   return std::nullopt;
 }
 
-// The bytes from `data` to the end of the loaded scene that holds it.
+// The bytes from `data` to the end of the menu's loaded scene that holds it.
 [[nodiscard]] std::optional<std::span<const std::byte>> RoomBytes(
     const void* data) {
-  for (const void* scene :
-       {static_cast<const void*>(VS::Battle::sceneBuffer),
-        static_cast<const void*>(VS::Field::roomData.minimap_scene)}) {
-    const auto bytes = SceneBytes(scene);
-    if (!bytes || bytes->empty()) continue;
-    const std::less_equal<const void*> not_after;
-    const std::less<const void*> before;
-    if (not_after(bytes->data(), data) &&
-        before(data, bytes->data() + bytes->size())) {
-      const auto offset = static_cast<std::size_t>(
-          static_cast<const std::byte*>(data) - bytes->data());
-      return bytes->subspan(offset);
-    }
+  const auto bytes = SceneBytes(VS::Battle::sceneBuffer);
+  if (!bytes || bytes->empty()) return std::nullopt;
+  const std::less_equal<const void*> not_after;
+  const std::less<const void*> before;
+  if (!not_after(bytes->data(), data) ||
+      !before(data, bytes->data() + bytes->size())) {
+    return std::nullopt;
   }
-  return std::nullopt;
+  const auto offset = static_cast<std::size_t>(
+      static_cast<const std::byte*>(data) - bytes->data());
+  return bytes->subspan(offset);
 }
 
 class LiveRoomHost final : public RoomDrawHost {

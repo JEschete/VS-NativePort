@@ -21,7 +21,7 @@
 #include "Core/Memory/HeapLive.hpp"
 #include "Field/Gimmicks.hpp"
 #include "Field/MinimapScene.hpp"
-#include "Field/Room.hpp"
+#include "Field/MinimapSceneLive.hpp"
 #include "Input/Actions.hpp"
 #include "Input/ControllerLiveState.hpp"
 #include "Legacy/Psx.hpp"
@@ -133,15 +133,8 @@ class LiveCubePuzzleLoad final : public CubePuzzleLoadHost {
   }
   // The original read the scene's first room without checking the scene.
   std::optional<CubePuzzleRoom> CurrentRoom() override {
-    if (VS::Field::roomData.minimap_scene == nullptr) {
-      return std::nullopt;
-    }
-    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
-    const auto* const scene =
-        reinterpret_cast<const std::byte*>(VS::Field::roomData.minimap_scene);
     const std::optional<Field::SceneRoomAddress> room =
-        Field::CurrentSceneRoomAddress(
-            {scene, VS::Field::roomData.header.minimap_scene_length});
+        Field::LiveCurrentSceneRoomAddress();
     if (!room.has_value()) {
       return std::nullopt;
     }

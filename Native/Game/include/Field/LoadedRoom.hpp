@@ -149,6 +149,11 @@ struct RoomInstance {
   // The moving platforms the records place, in order, each at its first
   // waypoint.
   std::vector<MovingPlatform> moving_platforms;
+  // Whether each room.gameplay.minimap record's room has been visited, in
+  // order; the room loader sets them from the visit progress, record 0 (the
+  // current room) always. The minimap draws only visited records, and the
+  // entered door's mark lives in room.gameplay.minimap[0].doors[i].state.
+  std::vector<bool> minimap_visited;
 };
 
 // The current room's converted records; null when no room is loaded or its

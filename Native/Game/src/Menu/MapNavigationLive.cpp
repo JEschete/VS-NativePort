@@ -18,7 +18,7 @@
 #include "Core/Log.hpp"
 #include "Field/Gimmicks.hpp"
 #include "Field/MinimapScene.hpp"
-#include "Field/Room.hpp"
+#include "Field/MinimapSceneLive.hpp"
 #include "Legacy/Psx.hpp"
 #include "Menu/Map.hpp"
 #include "Menu/MapNavigation.hpp"
@@ -72,8 +72,7 @@ void Write(std::span<std::byte> bytes, std::size_t offset, T value) {
   return kWordBytes + (room * Field::kMapSceneRoomRecordBytes);
 }
 
-// The buffer `scene` was loaded into: the ARM scene the menu loaded or the
-// current room's minimap scene.
+// The buffer `scene` was loaded into: the ARM scene the menu loaded.
 [[nodiscard]] std::optional<std::span<std::byte>> SceneBytes(
     const void* scene) {
   if (scene == nullptr) return std::nullopt;
@@ -86,12 +85,6 @@ void Write(std::span<std::byte> bytes, std::size_t offset, T value) {
     if (size < 0) return std::nullopt;
     return std::span{static_cast<std::byte*>(VS::Battle::sceneBuffer),
                      static_cast<std::size_t>(size)};
-  }
-  if (scene == VS::Field::roomData.minimap_scene) {
-    return std::span{
-        reinterpret_cast<std::byte*>(VS::Field::roomData.minimap_scene),
-        static_cast<std::size_t>(
-            VS::Field::roomData.header.minimap_scene_length)};
   }
   return std::nullopt;
 }
@@ -206,7 +199,7 @@ struct LiveScene {
                                                    const void* scene) {
   const auto bytes = SceneBytes(scene);
   if (!bytes.has_value()) {
-    Refuse(call, "not the ARM or minimap scene");
+    Refuse(call, "not the menu's ARM scene");
     return std::nullopt;
   }
   const auto count = RoomCountOf(*bytes);
@@ -350,15 +343,9 @@ std::int32_t LiveInitialRoomIndexOwned(Field::MapScene* scene,
   constexpr std::string_view kCall = "InitialRoomIndex";
   const auto live = LiveSceneOf(kCall, scene);
   if (!live.has_value()) return 0;
-  std::optional<Field::SceneRoomAddress> current;
-  if (VS::Field::roomData.minimap_scene == nullptr) {
-    Refuse(kCall, "no minimap scene");
-  } else {
-    current = Field::CurrentSceneRoomAddress(
-        {reinterpret_cast<const std::byte*>(VS::Field::roomData.minimap_scene),
-         VS::Field::roomData.header.minimap_scene_length});
-    if (!current.has_value()) Refuse(kCall, "empty minimap scene");
-  }
+  const std::optional<Field::SceneRoomAddress> current =
+      Field::LiveCurrentSceneRoomAddress();
+  if (!current.has_value()) Refuse(kCall, "no minimap scene");
   const InitialRoom initial =
       InitialRoomOf(RoomsOf(live->bytes, live->room_count), current);
   current_scene_room = initial.current;

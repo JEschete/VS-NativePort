@@ -660,6 +660,28 @@ TEST_CASE("Scene rooms are left alone when the room count does not fit",
   CHECK(locations.queries.empty());
 }
 
+TEST_CASE("Minimap records read their location's visit bit",
+          "[field-collision-map][field]") {
+  // Locations 34, 35, 0, 511, 512, past 511 (zone 9) and -31 (zone -1).
+  constexpr std::array<std::pair<std::uint32_t, std::int32_t>, 7> kRooms{
+      {{1, 2}, {1, 3}, {0, 0}, {15, 31}, {16, 0}, {9, 4}, {0xFFFF, 1}}};
+  std::vector<VS::Content::RoomMinimapRoom> rooms(kRooms.size());
+  for (std::size_t i = 0; i < kRooms.size(); ++i) {
+    rooms[i].zone = kRooms[i].first;
+    rooms[i].slot = kRooms[i].second;
+  }
+  VS::Field::RoomVisitFlags visits{};
+  visits[0] = 0x1;
+  visits[1] = 0x4;
+  visits[15] = 0x80000000U;
+  FakeLocations locations;
+  CHECK(VS::Field::MinimapRoomVisits(rooms, visits, locations) ==
+        std::vector<bool>{true, false, false, true, false, false, false});
+  CHECK(locations.queries.back() ==
+        std::pair<std::int32_t, std::int32_t>{-1, 1});
+  CHECK(VS::Field::MinimapRoomVisits({}, visits, locations).empty());
+}
+
 TEST_CASE("Risk rolls break locks below the risk-derived percent",
           "[field-collision-map][field]") {
   // Risk 0: (150 * 100 / 256) + 20 = 78.
