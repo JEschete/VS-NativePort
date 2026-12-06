@@ -16,6 +16,7 @@
 #include "Input/ControllerLiveState.hpp"
 #include "Items/InventoryLive.hpp"
 #include "Items/ItemRecords.hpp"
+#include "Menu/Container/ItemView.hpp"
 #include "Menu/Container/Storage.hpp"
 #include "Menu/FilesLive.hpp"
 #include "Menu/FilesLiveState.hpp"
@@ -306,6 +307,10 @@ class LiveContainerSave final : public ContainerSaveHost {
     VS::Core::Memory::FreeLiveFromHighEnd(
         VS::Menu::Framework::SessionContainer().storage);
     VS::Menu::Framework::SessionContainer().storage = nullptr;
+    // The browsed storages point into the freed storage; the next session
+    // starts with none, as each MENUD.PRG load did.
+    VS::Menu::container::containerData = nullptr;
+    VS::Menu::container::otherStorage = nullptr;
     VS::Game::Save::ReleaseContainer();
   }
 

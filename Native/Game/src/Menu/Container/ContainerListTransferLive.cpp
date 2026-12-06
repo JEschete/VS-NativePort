@@ -364,9 +364,11 @@ class LiveTransferWorld final : public TransferWorld {
             std::span<std::uint16_t>(storage.items_to_transfer)),
         sizeof storage.items_to_transfer);
   }
+  // No storage is browsed until the direction choice selects one
+  // (SelectStorages); until then there is nothing to publish.
   void PublishActiveRecords() override {
     auto* const container = containerData;
-    if (container == nullptr) Refuse("missing active container");
+    if (container == nullptr) return;
     VS::Menu::Framework::SessionShownItems().Show(container->items);
   }
   void StoreContainerSnapshot() override {

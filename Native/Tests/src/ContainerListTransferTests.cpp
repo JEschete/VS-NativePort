@@ -11,7 +11,9 @@
 
 #include "Content/DiscLayout.hpp"
 #include "Core/Memory/HeapLive.hpp"
+#include "Input/Actions.hpp"
 #include "Items/ItemRecordsLive.hpp"
+#include "Menu/Container/ContainerDetailHelpersLive.hpp"
 #include "Menu/Container/ContainerListTransfer.hpp"
 #include "Menu/Container/ContainerListTransferLive.hpp"
 #include "Menu/Container/ItemView.hpp"
@@ -1243,12 +1245,6 @@ TEST_CASE("F02985 F02987 live entries refuse missing storage and steps",
   VS::Menu::Framework::SessionContainer().storage = nullptr;
   REQUIRE(transfer::LiveUpdateItemList(1) == 0);
   REQUIRE(transfer::LiveUpdateScreen(nullptr) == 0);
-  live::equipment::ValueRestore<VS::Items::Container*> active{
-      VS::Menu::container::containerData};
-  std::uint8_t step = 6;
-  VS::Menu::container::containerData = nullptr;
-  REQUIRE(transfer::LiveUpdateScreen(&step) == 0);
-  REQUIRE(step == 6);
   ReloadMenud();
 }
 
@@ -1265,6 +1261,8 @@ struct ContainerOwnerFixture : LiveFixture {
   static constexpr std::uint8_t kOpen = 0;
   static constexpr std::uint8_t kOpenDirection = 2;
   static constexpr std::uint8_t kDirection = 3;
+  static constexpr std::uint8_t kOpenList = 4;
+  static constexpr std::uint8_t kList = 5;
   static constexpr std::uint8_t kClose = 6;
   static constexpr std::uint16_t kRemembered = 2;
 
@@ -1288,9 +1286,9 @@ struct ContainerOwnerFixture : LiveFixture {
   ContainerOwnerFixture(ContainerOwnerFixture&&) = delete;
   ContainerOwnerFixture& operator=(ContainerOwnerFixture&&) = delete;
 
-  // One framework frame from `step`.
-  std::uint8_t Run(std::uint8_t step) {
-    Frame();
+  // One framework frame from `step` with `buttons` held.
+  std::uint8_t Run(std::uint8_t step, std::uint32_t buttons = 0) {
+    Frame(buttons);
     VS::Menu::Framework::SessionState().submenu_states[kStateIndex] =
         static_cast<char>(step);
     REQUIRE(VS::Menu::Framework::RunLiveSubmenu(
@@ -1355,6 +1353,50 @@ TEST_CASE("The framework container screen owns its transfer controllers",
   REQUIRE(fixture.Run(ContainerOwnerFixture::kOpenDirection) ==
           ContainerOwnerFixture::kOpenDirection);
   CHECK(owned.screen.reopen_delay == 1);
+  fixture.CheckOwned(owned);
+}
+
+// MENUD browses no storage until a direction is chosen, so the screen's first
+// frames run without one; they once refused every frame (#565).
+TEST_CASE("The framework container screen opens before a storage is browsed",
+          "[container-transfer-live][container-owner][F02987]") {
+  ContainerOwnerFixture fixture;
+  live::equipment::ValueRestore<VS::Items::Container*> active{
+      VS::Menu::container::containerData};
+  live::equipment::ValueRestore<VS::Items::Container*> other{
+      VS::Menu::container::otherStorage};
+  live::equipment::ValueRestore<std::uint8_t> title{
+      VS::Menu::container::categoryTitleVisible};
+  live::equipment::ValueRestore<std::uint8_t> icons{
+      VS::Menu::container::categoryIconsVisible};
+  live::equipment::ValueRestore<std::uint8_t> controls{
+      VS::Menu::container::controlsPanelMode};
+  live::equipment::ValueRestore<std::uint8_t> title_slide{
+      VS::Menu::container::categoryTitleSlideStep};
+  live::equipment::ValueRestore<std::uint8_t> icons_slide{
+      VS::Menu::container::categoryIconsSlideStep};
+  live::equipment::ValueRestore<std::uint8_t> controls_slide{
+      VS::Menu::container::controlsPanelSlideStep};
+  VS::Menu::container::containerData = nullptr;
+  VS::Menu::container::otherStorage = nullptr;
+  // The panels as the screen's open step leaves them.
+  VS::Menu::container::SetLivePanelVisibility(0);
+  VS::Menu::container::categoryTitleSlideStep = 0;
+  VS::Menu::container::categoryIconsSlideStep = 0;
+  VS::Menu::container::controlsPanelSlideStep = 0;
+  transfer::TransferScreenState& owned = fixture.Enter();
+  fixture.RunDirectionFrames(live::kSettleFrames);
+  CHECK(VS::Menu::container::containerData == nullptr);
+  REQUIRE(fixture.Run(ContainerOwnerFixture::kDirection, VS::Input::Circle) ==
+          ContainerOwnerFixture::kOpenList);
+  std::uint8_t step = ContainerOwnerFixture::kOpenList;
+  for (int frame = 0;
+       frame < live::kSettleFrames && step == ContainerOwnerFixture::kOpenList;
+       ++frame) {
+    step = fixture.Run(step);
+  }
+  CHECK(step == ContainerOwnerFixture::kList);
+  CHECK(VS::Menu::container::containerData != nullptr);
   fixture.CheckOwned(owned);
 }
 
