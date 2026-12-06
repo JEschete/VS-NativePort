@@ -586,11 +586,12 @@ std::expected<TableRow, std::string> ReadTableRow(
   return row;
 }
 
-std::expected<std::vector<TableRow>, std::string> ExpandTableInheritance(
+std::expected<TableInheritance, std::string> ResolveTableInheritance(
     const TableSpec& spec, std::span<const TableRow> rows) {
   auto columns = InheritedColumns(spec);
   if (!columns) return std::unexpected(columns.error());
-  std::vector<TableRow> expanded;
+  TableInheritance result;
+  auto& expanded = result.rows;
   expanded.reserve(rows.size());
   for (const auto& row : rows) {
     auto validated = ReadTableRow(spec, row.cells, row.source, row.line);
@@ -608,7 +609,21 @@ std::expected<std::vector<TableRow>, std::string> ExpandTableInheritance(
                                 expanded[index]);
     if (!inherited) return std::unexpected(inherited.error());
   }
-  return expanded;
+  result.order = std::move(*order);
+  result.parents.reserve(parents->size());
+  for (const auto parent : *parents) {
+    result.parents.push_back(parent == kNotFound
+                                 ? std::nullopt
+                                 : std::optional<std::size_t>{parent});
+  }
+  return result;
+}
+
+std::expected<std::vector<TableRow>, std::string> ExpandTableInheritance(
+    const TableSpec& spec, std::span<const TableRow> rows) {
+  auto resolved = ResolveTableInheritance(spec, rows);
+  if (!resolved) return std::unexpected(resolved.error());
+  return std::move(resolved->rows);
 }
 
 std::expected<std::vector<TableRow>, std::string> ReadTable(

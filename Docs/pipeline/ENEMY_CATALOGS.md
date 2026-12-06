@@ -70,6 +70,43 @@ same typed rules as programmatic construction; errors retain CSV source location
 Dense references are catalog-owned, and part lookup refuses foreign or invalid plan references.
 Validate the typed catalog and its graph before calling `PublishCache`.
 
+## Loadout composition
+
+`Content::LoadoutCatalog` owns fully expanded equipment references and named-part armor maps.
+This is the composition layer, not the complete equipment-template payloads, source converter or
+production instance builder. Those remain #199 work; mutable equipment must still use the player's
+equipment system rather than a separate enemy-only model.
+
+| Table | Columns | Contract |
+|---|---|---|
+| `catalogs/enemies/loadouts.csv` | `id,extends,weapon,shield,accessory` | Stable loadout identity, optional parent, and clearable equipment-template references. |
+| `catalogs/enemies/loadout-armor.csv` | `id,loadout,part,armor` | Stable patch identity, owning loadout, semantic body-part key, and clearable armor-template reference. |
+
+Layers merge before inheritance. Blank equipment cells inherit; `none` explicitly removes a
+reference. A root with neither a value nor a parent has no equipment in that slot. Armor maps merge
+by local `part`: a present template replaces that part, blank retains the inherited value, and `none`
+removes it. Removing an override row in a patch restores the parent's binding rather than removing
+the equipment. Duplicate authored part keys within a loadout are errors even when row IDs differ.
+
+`ResolveTableInheritance` exposes the same validated graph used by `ExpandTableInheritance`, so
+scalar and joined-map expansion share cycle/missing-parent checks and parent-first traversal.
+Source row order need not be topological. Resolved maps sort by semantic part key, not by combat
+or loot-roll order; the body plan and loot definition own those orders. There is no six-part map cap.
+
+`weapon`, `shield`, and armor/accessory references target `weapon-loadouts`, `shield-loadouts`, and
+`armor-loadouts`, respectively. Their complete template producers are not yet implemented.
+`LoadoutEquipmentResolver` is required and must validate the template payload, dependencies and
+requested equipment kind, including armor versus accessory. Validation runs on every catalog load,
+including SQL cache hits, with reuse only for identical kind/ID pairs within that load. SQL identity
+existence alone does not establish equipment compatibility.
+
+Each enemy binding must call `ValidateLoadoutBodyPlan` with its species' resolved body plan.
+The composition catalog cannot validate body-part names in isolation because loadouts may be shared
+by different species. Missing owners, duplicate IDs, cycles, wrong equipment kinds and unresolved
+references fail without publishing a partial catalog. Dense references are catalog-scoped, and
+reloading layers does not mutate earlier catalog snapshots. Complete typed/graph validation must
+succeed before `PublishCache`.
+
 ## Equipment loot
 
 `Content::EnemyLootCatalog` implements the shareable equipment-loot definitions for

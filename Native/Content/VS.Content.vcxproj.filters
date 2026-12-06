@@ -147,6 +147,9 @@
     <ClCompile Include="src\LearningCatalog.cpp">
       <Filter>src</Filter>
     </ClCompile>
+    <ClCompile Include="src\LoadoutCatalog.cpp">
+      <Filter>src</Filter>
+    </ClCompile>
     <ClCompile Include="src\MaterialCatalog.cpp">
       <Filter>src</Filter>
     </ClCompile>
@@ -472,6 +475,9 @@
       <Filter>include\Content</Filter>
     </ClInclude>
     <ClInclude Include="include\Content\LearningCatalog.hpp">
+      <Filter>include\Content</Filter>
+    </ClInclude>
+    <ClInclude Include="include\Content\LoadoutCatalog.hpp">
       <Filter>include\Content</Filter>
     </ClInclude>
     <ClInclude Include="include\Content\MaterialCatalog.hpp">

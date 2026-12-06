@@ -162,6 +162,9 @@ it is not another authored field. A listed empty patch cell resets an explicit r
 An opted-in `extends` column may likewise use `none` to remove its parent. Existing columns do not
 opt in implicitly, and their emitted schemas are unchanged.
 
+For joined maps, `ResolveTableInheritance` also exposes validated parents and traversal order;
+see [loadout composition](ENEMY_CATALOGS.md#loadout-composition).
+
 **Inherited definitions.** After layers merge, `ExpandTableInheritance` resolves a table's optional `extends`
 self-reference by its `id` key. Empty optional cells inherit; present values replace, including zero/`none`
 and references to complete list definitions. IDs and parent links never inherit. Expansion preserves row order

@@ -2,7 +2,7 @@
 
 ## Current state
 
-Verified code revision: `main` at `75a0d78dbc97c76150494ea7b505921734dc720b`.
+Verified code revision: `main` at `101377cbd9a66cd33e5b646f08713a87629c5422`.
 The owner authorized work through closure of
 [#199](https://github.com/JEschete/VS-NativePort/issues/199), including its blockers.
 It remains open: catalog prerequisites do not establish production enemy or typed zone adoption.
@@ -44,13 +44,20 @@ validation. It owns resolved body plans and revalidates external bodies/text eve
 See the [catalog contracts](pipeline/ENEMY_CATALOGS.md).
 No new source producer or runtime adoption is claimed.
 
-The current package adds opt-in explicit `none` reference overrides. Empty cells mean inheritance;
+The [reference-removal checkpoint](https://github.com/JEschete/VS-NativePort/issues/199#issuecomment-7467155289)
+adds opt-in explicit `none` reference overrides. Empty cells mean inheritance;
 equipment removal is a distinct value preserved through SQL `NULL` and checked metadata.
 Cache integrity checks run on the query-only memory snapshot, because a read-only SQLite file
-connection skips CHECK validation. Next: finish the enemy/loadout models and their producers.
+connection skips CHECK validation.
 The [loadout observations](https://github.com/JEschete/VS-NativePort/issues/199#issuecomment-7466802012)
 also require preserving appearance separately from item identity and supporting nondropping,
 blade-only cinematic equipment without inventing grips.
+
+The current package is `LoadoutCatalog`: inherited weapon/shield/accessory references and named-part armor
+maps, sharing the scalar inheritance validator's graph. It requires equipment-kind validation on
+every load and body-plan compatibility at enemy binding. Next: implement the complete
+equipment-template payloads/producers and EnemyDef/Spawn models.
+No production equipment-template producer or runtime adoption is claimed.
 
 The remaining core work is complete EnemyDef / Loadout / Spawn catalogs and integrated typed loading,
 including semantic definition and persisted spawn identities, complete source-variant reconciliation,
@@ -69,8 +76,8 @@ CombatLab's encounter catalog also still reads raw zone templates and must adopt
   untagged limbs' bone-zero/name-zero fallback and all stats/actions where the native rule applies.
 - Room references and saves still retain positional zone/template/spawn identity. Migrate persisted
   identities with the new definitions, without introducing a parallel identity framework.
-- The inheritance primitive handles scalar fields and list references, not join-table map expansion or
-  final typed completeness. Native loaders must enforce those contracts after expansion.
+- Joined armor maps are handled by the current loadout composition slice. Full equipment-template
+  payloads, action-list replacement and final enemy graph completeness remain outstanding.
 - #200's archetype handoff still rebuilds ZUD archives; #58's semantic inventory persistence does not
   retire live equipment consumers (#542).
 - Exact equipment values, rational drop probabilities and RNG order, similarly named variants,

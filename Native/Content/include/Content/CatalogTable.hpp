@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <expected>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -154,6 +155,16 @@ struct TableRow {
 // responsibility.
 [[nodiscard]] std::expected<std::vector<TableRow>, std::string>
 ExpandTableInheritance(const TableSpec& spec, std::span<const TableRow> rows);
+
+// The same expansion with its validated graph, for joined-map inheritance.
+// All indices refer to rows in input order; order visits parents first.
+struct TableInheritance {
+  std::vector<TableRow> rows;
+  std::vector<std::optional<std::size_t>> parents;
+  std::vector<std::size_t> order;
+};
+[[nodiscard]] std::expected<TableInheritance, std::string>
+ResolveTableInheritance(const TableSpec& spec, std::span<const TableRow> rows);
 // `rows` (cells in the spec's column order) under the spec's header.
 [[nodiscard]] std::string FormatTable(
     const TableSpec& spec, std::span<const std::vector<std::string>> rows);

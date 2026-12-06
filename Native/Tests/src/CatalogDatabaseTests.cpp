@@ -21,6 +21,7 @@
 #include "Content/DataStore.hpp"
 #include "Content/EnemyLootCatalog.hpp"
 #include "Content/JsonText.hpp"
+#include "Content/LoadoutCatalog.hpp"
 #include "Content/NativeText.hpp"
 #include "Content/SpeciesCatalog.hpp"
 #include "Content/WorkshopRecipes.hpp"
@@ -560,7 +561,262 @@ std::string ReferencedArchetype(const content::CatalogDatabase& database) {
   if (!rows) FAIL(rows.error());
   return rows->at(0).cells.at(1);
 }
+
+constexpr std::string_view kLoadoutRows{
+    R"(id,extends,weapon,shield,accessory
+loadout.child,loadout.base,,none,
+loadout.base,,weapon.training,shield.training,armor.charm
+loadout.grandchild,loadout.child,none,,
+loadout.rearmed,loadout.grandchild,weapon.training,shield.training,none
+loadout.bare,none,none,none,none
+)",
+};
+constexpr std::string_view kArmorRows = R"(id,loadout,part,armor
+binding.base.head,loadout.base,head,armor.helm
+binding.base.body,loadout.base,body,armor.coat
+binding.child.head,loadout.child,head,armor.crown
+binding.child.body,loadout.child,body,none
+binding.child.legs,loadout.child,legs,armor.greaves
+binding.grandchild.head,loadout.grandchild,head,
+binding.grandchild.legs,loadout.grandchild,legs,none
+binding.rearmed.legs,loadout.rearmed,legs,armor.greaves
+)";
+
+std::expected<void, std::string> LoadoutEquipment(
+    content::LoadoutEquipmentKind kind, std::string_view id) {
+  using enum content::LoadoutEquipmentKind;
+  switch (kind) {
+    case kWeapon:
+      if (id == "weapon.training") return {};
+      break;
+    case kShield:
+      if (id == "shield.training") return {};
+      break;
+    case kAccessory:
+      if (id == "armor.charm") return {};
+      break;
+    case kArmor:
+      if (id == "armor.helm" || id == "armor.coat" || id == "armor.crown" ||
+          id == "armor.greaves") {
+        return {};
+      }
+      break;
+  }
+  return std::unexpected("missing template or wrong equipment kind");
+}
+
+content::LoadoutCatalog Loadouts() {
+  auto catalog = content::LoadoutCatalog::Parse(kLoadoutRows, kArmorRows,
+                                                LoadoutEquipment);
+  if (!catalog) FAIL(catalog.error());
+  return std::move(*catalog);
+}
+
+const content::LoadoutDefinition& Loadout(
+    const content::LoadoutCatalog& catalog, std::string_view id) {
+  const auto reference = catalog.Find(id);
+  if (!reference) FAIL("Missing loadout");
+  const auto* definition = catalog.Get(*reference);
+  if (definition == nullptr) FAIL("Invalid loadout reference");
+  return *definition;
+}
+
+void WriteLoadouts(const WorkshopRecipeRoot& root) {
+  const auto sources = content::LoadoutCatalogSources();
+  const std::array texts{kLoadoutRows, kArmorRows};
+  for (std::size_t index = 0; index < sources.size(); ++index) {
+    auto path = root.Root() / sources[index].file;
+    Write(path, std::string(texts[index]));
+    path.replace_extension(".schema.json");
+    Write(path, content::FormatTableSchema(sources[index].spec));
+  }
+}
+
+content::CatalogDatabase LoadLoadoutDatabase(const WorkshopRecipeRoot& root) {
+  const std::array identities{
+      content::CatalogIdentitySource{.table = "weapon-loadouts",
+                                     .ids = {"weapon.training"}},
+      content::CatalogIdentitySource{.table = "shield-loadouts",
+                                     .ids = {"shield.training"}},
+      content::CatalogIdentitySource{
+          .table = "armor-loadouts",
+          .ids = {"armor.charm", "armor.helm", "armor.coat", "armor.crown",
+                  "armor.greaves"}}};
+  auto database = content::CatalogDatabase::Load(
+      root.Root(), content::LoadoutCatalogSources(), true, identities);
+  if (!database) FAIL(database.error());
+  return std::move(*database);
+}
+
+content::LoadoutCatalog LoadoutsFromDatabase(
+    const content::CatalogDatabase& database) {
+  auto catalog = content::LoadoutCatalog::Load(database, LoadoutEquipment);
+  if (!catalog) FAIL(catalog.error());
+  return std::move(*catalog);
+}
 }  // namespace
+
+TEST_CASE("Loadouts inherit scalars and merge named armor maps",
+          "[loadout-catalog][catalog-inheritance]") {
+  const auto catalog = Loadouts();
+  const auto& base = Loadout(catalog, "loadout.base");
+  const auto& child = Loadout(catalog, "loadout.child");
+  const auto& grandchild = Loadout(catalog, "loadout.grandchild");
+  CHECK(child.weapon == base.weapon);
+  CHECK_FALSE(child.shield);
+  CHECK(child.accessory == base.accessory);
+  CHECK(child.armor == std::vector<content::LoadoutArmorBinding>{
+                           {"head", "armor.crown"}, {"legs", "armor.greaves"}});
+  CHECK(base.armor == std::vector<content::LoadoutArmorBinding>{
+                          {"body", "armor.coat"}, {"head", "armor.helm"}});
+  CHECK_FALSE(grandchild.weapon);
+  CHECK(grandchild.armor ==
+        std::vector<content::LoadoutArmorBinding>{{"head", "armor.crown"}});
+}
+
+TEST_CASE("Loadouts can restore equipment after inherited removal",
+          "[loadout-catalog]") {
+  const auto catalog = Loadouts();
+  const auto& rearmed = Loadout(catalog, "loadout.rearmed");
+  const auto& bare = Loadout(catalog, "loadout.bare");
+  CHECK(rearmed.weapon == "weapon.training");
+  CHECK(rearmed.shield == "shield.training");
+  CHECK_FALSE(rearmed.accessory);
+  CHECK(rearmed.armor.size() == 2);
+  CHECK_FALSE(bare.weapon);
+  CHECK_FALSE(bare.shield);
+  CHECK_FALSE(bare.accessory);
+  CHECK(bare.armor.empty());
+}
+
+TEST_CASE("Loadout references and equipment validation are catalog scoped",
+          "[loadout-catalog]") {
+  int resolutions = 0;
+  auto catalog = content::LoadoutCatalog::Parse(
+      kLoadoutRows, kArmorRows, [&](auto kind, std::string_view id) {
+        ++resolutions;
+        return LoadoutEquipment(kind, id);
+      });
+  if (!catalog) FAIL(catalog.error());
+  CHECK(resolutions == 7);
+  const auto reference = catalog->Find("loadout.base");
+  if (!reference) FAIL("Missing loadout");
+  CHECK(catalog->Get(*reference) != nullptr);
+  CHECK(Loadouts().Get(*reference) == nullptr);
+  CHECK(catalog->Get({}) == nullptr);
+  CHECK_FALSE(catalog->Find("loadout.missing"));
+  CHECK_FALSE(content::LoadoutCatalog::Parse(kLoadoutRows, kArmorRows, {}));
+}
+
+TEST_CASE("Loadouts reject invalid inheritance and armor ownership",
+          "[loadout-catalog]") {
+  std::string loadouts(kLoadoutRows);
+  std::string armor(kArmorRows);
+  SECTION("Cycle") { loadouts += "loadout.loop,loadout.loop,,,\n"; }
+  SECTION("Missing parent") {
+    loadouts += "loadout.orphan,loadout.missing,,,\n";
+  }
+  SECTION("Duplicate identity") { loadouts += "loadout.bare,,,,\n"; }
+  SECTION("Duplicate semantic part") {
+    armor += "binding.duplicate,loadout.child,head,armor.helm\n";
+  }
+  SECTION("Missing armor owner") {
+    armor += "binding.orphan,loadout.missing,head,armor.helm\n";
+  }
+  const auto refused =
+      content::LoadoutCatalog::Parse(loadouts, armor, LoadoutEquipment);
+  if (refused) FAIL("Invalid loadout composition was accepted");
+  CHECK(refused.error().contains(".csv:"));
+}
+
+TEST_CASE("Loadouts validate equipment kinds with source diagnostics",
+          "[loadout-catalog]") {
+  const auto loadouts =
+      GENERATE("loadout.bad,,weapon.missing,,",
+               "loadout.bad,,,weapon.training,", "loadout.bad,,,,armor.helm");
+  const auto refused = content::LoadoutCatalog::Parse(
+      std::string(kLoadoutRows) + loadouts + "\n", kArmorRows,
+      LoadoutEquipment);
+  if (refused) FAIL("Invalid equipment was accepted");
+  CHECK(refused.error().contains("loadouts.csv:"));
+  CHECK(refused.error().contains("missing template or wrong equipment kind"));
+  const auto armor = content::LoadoutCatalog::Parse(
+      kLoadoutRows,
+      std::string(kArmorRows) + "binding.wrong,loadout.bare,head,armor.charm\n",
+      LoadoutEquipment);
+  CHECK_FALSE(armor);
+}
+
+TEST_CASE("Loadout armor binding checks semantic body parts without a slot cap",
+          "[loadout-catalog]") {
+  constexpr std::array kParts{"head", "body", "left-arm",  "right-arm",
+                              "legs", "tail", "left-wing", "right-wing"};
+  content::BodyPlanDefinition plan{.id = "bodyplan.synthetic", .parts = {}};
+  std::string armor = "id,loadout,part,armor\n";
+  for (const auto* part : kParts) {
+    plan.parts.push_back(
+        {.id = std::string("part.") + part,
+         .part = part,
+         .order = static_cast<std::uint32_t>(plan.parts.size()),
+         .name = part});
+    armor += std::string("binding.") + part + ",loadout.bare," + part +
+             ",armor.helm\n";
+  }
+  const auto catalog =
+      content::LoadoutCatalog::Parse(kLoadoutRows, armor, LoadoutEquipment);
+  if (!catalog) FAIL(catalog.error());
+  const auto& loadout = Loadout(*catalog, "loadout.bare");
+  CHECK(loadout.armor.size() == kParts.size());
+  CHECK(content::ValidateLoadoutBodyPlan(loadout, plan));
+  plan.parts.pop_back();
+  const auto refused = content::ValidateLoadoutBodyPlan(loadout, plan);
+  if (refused) FAIL("Missing body part was accepted");
+  CHECK(refused.error().contains("right-wing"));
+}
+
+TEST_CASE("Loadout layers preserve inherited maps and independent snapshots",
+          "[loadout-catalog][catalog-layers][catalog-cache]") {
+  WorkshopRecipeRoot root;
+  WriteLoadouts(root);
+  const auto database = LoadLoadoutDatabase(root);
+  const auto original = LoadoutsFromDatabase(database);
+  Publish(database);
+  const auto cached = LoadLoadoutDatabase(root);
+  CHECK(cached.CacheHit());
+  CHECK(Loadout(LoadoutsFromDatabase(cached), "loadout.child") ==
+        Loadout(original, "loadout.child"));
+  Layers(root);
+  const auto patch =
+      root.Root() / "mod" / VS::Platform::Utf8Path(content::kLoadoutArmorPath);
+  Write(patch, "id,armor\nbinding.child.head,none\n");
+  const auto cleared = LoadLoadoutDatabase(root);
+  CHECK_FALSE(cleared.CacheHit());
+  CHECK(Loadout(LoadoutsFromDatabase(cleared), "loadout.grandchild")
+            .armor.empty());
+  Write(patch, "id,_op\nbinding.child.head,remove\n");
+  const auto restored = LoadoutsFromDatabase(LoadLoadoutDatabase(root));
+  CHECK(Loadout(restored, "loadout.grandchild").armor ==
+        std::vector<content::LoadoutArmorBinding>{{"head", "armor.helm"}});
+  CHECK(Loadout(original, "loadout.grandchild").armor ==
+        std::vector<content::LoadoutArmorBinding>{{"head", "armor.crown"}});
+}
+
+TEST_CASE("Loadouts revalidate equipment producers even on cache hits",
+          "[loadout-catalog][catalog-cache]") {
+  WorkshopRecipeRoot root;
+  WriteLoadouts(root);
+  const auto database = LoadLoadoutDatabase(root);
+  Publish(database);
+  const auto cached = LoadLoadoutDatabase(root);
+  CHECK(cached.CacheHit());
+  const auto refused = content::LoadoutCatalog::Load(
+      cached, [](auto, std::string_view) -> std::expected<void, std::string> {
+        return std::unexpected("equipment dependency was deleted");
+      });
+  if (refused) FAIL("Stale equipment producer was accepted");
+  CHECK(refused.error().contains("equipment dependency was deleted"));
+  CHECK(refused.error().contains(".csv:"));
+}
 
 TEST_CASE("Explicit none references replace rather than inherit",
           "[catalog-none][catalog-inheritance]") {
