@@ -134,6 +134,16 @@ struct TableRow {
 [[nodiscard]] std::expected<TableRow, std::string> ReadTableRow(
     const TableSpec& spec, std::span<const std::string> cells,
     std::string_view file, std::size_t line);
+// Expands a table keyed by `id`, with an optional self-reference `extends`.
+// Empty optional fields inherit; present scalars (including zero/none and
+// references to whole lists) replace. IDs and parent links never inherit.
+// Call after layer merging, before typed validation/cache publication.
+// Refuses duplicate IDs, missing parents, cycles and invalid merged rows.
+// Keeps input order and child source locations; does not modify its inputs.
+// Required final fields and join-table/map merges remain the typed loader's
+// responsibility.
+[[nodiscard]] std::expected<std::vector<TableRow>, std::string>
+ExpandTableInheritance(const TableSpec& spec, std::span<const TableRow> rows);
 // `rows` (cells in the spec's column order) under the spec's header.
 [[nodiscard]] std::string FormatTable(
     const TableSpec& spec, std::span<const std::vector<std::string>> rows);

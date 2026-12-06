@@ -145,9 +145,18 @@ required. An absent integer, enum or flag set is distinct from an explicit `0` o
 definitions can distinguish "inherit" from "replace with zero". Present cells still undergo all domain/range
 checks. The table header must still name every column. Layer merges replace fields listed in the patch header:
 a listed empty optional cell clears that override, while an omitted column retains it. Normalization and compiled
-SQLite preserve the distinction; absent integers are SQL `NULL`, named values retain empty text. Typed consumers
-must check cell presence before using numeric values. This is catalog support for #199, not an inheritance
-resolver or production enemy adoption.
+SQLite preserve the distinction; absent integers and references are SQL `NULL`, while named values retain
+empty text. An absent optional reference names no target; present references must resolve. Typed consumers must
+check cell presence before using numeric values.
+
+**Inherited definitions.** After layers merge, `ExpandTableInheritance` resolves a table's optional `extends`
+self-reference by its `id` key. Empty optional cells inherit; present values replace, including zero/`none`
+and references to complete list definitions. IDs and parent links never inherit. Expansion preserves row order
+and child source locations, leaves authoritative rows unchanged, and refuses duplicate IDs, unknown parents,
+cycles and invalid merged values. Traversal does not consume the call stack with inheritance depth. Typed
+loaders still enforce required final fields, other references and join-table/map relationships before cache
+publication. These are shared catalog primitives for [#199](https://github.com/JEschete/VS-NativePort/issues/199),
+not production enemy adoption.
 
 ### 4.1 Lossless "extras"
 If a value has no clean meaning yet, it is **kept**, not dropped. In a CSV table it is a `raw.<field>` column; in JSON it goes under `"_raw": { "<field>": value }`. Either way it is listed in `TYPE_LEDGER` as unnamed. Unnamed fields block the 1a gate, so no raw field may remain at the end of Phase 1.

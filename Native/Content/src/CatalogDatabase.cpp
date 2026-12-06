@@ -35,7 +35,7 @@ using Statement = std::unique_ptr<sqlite3_stmt, decltype(&sqlite3_finalize)>;
 using Aliases = std::map<std::string, std::map<std::string, std::string>>;
 using InputFiles = std::map<fs::path, std::string>;
 // Bump when compiler behavior changes independently of the serialized schemas.
-constexpr int kCatalogCompilerVersion = 2;
+constexpr int kCatalogCompilerVersion = 3;
 constexpr int kConflictsParameter = 3;
 
 struct CatalogInputs {
@@ -406,7 +406,10 @@ std::expected<void, std::string> NormalizeReferences(
       TableRow& row = *entry;
       for (std::size_t c = 0; c < spec.columns.size(); ++c) {
         const auto& column = spec.columns[c];
-        if (column.type != ColumnType::kReference) continue;
+        if (column.type != ColumnType::kReference ||
+            (column.optional && row.cells[c].empty())) {
+          continue;
+        }
         // JSON text has one separate producer, not a duplicate CSV/SQL table.
         // DataStore validates this external reference before cache publication.
         if (column.references == kNativeTextCatalogId) continue;
@@ -636,14 +639,17 @@ std::expected<Statement, std::string> Prepare(sqlite3* db,
   return statement;
 }
 
+bool NullableCell(const ColumnSpec& column) {
+  return column.optional && (column.type == ColumnType::kInteger ||
+                             column.type == ColumnType::kReference);
+}
+
 std::string CreateTableSql(const TableSpec& spec) {
   std::string sql = "CREATE TABLE " + Quoted(spec.name) + '(';
   for (const auto& column : spec.columns) {
     sql += Quoted(column.name);
     sql += column.type == ColumnType::kInteger ? " INTEGER" : " TEXT";
-    if (column.type != ColumnType::kInteger || !column.optional) {
-      sql += " NOT NULL";
-    }
+    if (!NullableCell(column)) sql += " NOT NULL";
     sql += ',';
   }
   sql += "\"__source\" TEXT NOT NULL,\"__line\" INTEGER NOT NULL,PRIMARY KEY(";
@@ -670,11 +676,11 @@ bool BindText(sqlite3_stmt* statement, int index, const std::string& value) {
 
 bool BindCell(sqlite3_stmt* statement, int index, const ColumnSpec& column,
               const std::string& cell, std::int64_t value) {
+  if (NullableCell(column) && cell.empty()) {
+    return sqlite3_bind_null(statement, index) == SQLITE_OK;
+  }
   if (column.type != ColumnType::kInteger) {
     return BindText(statement, index, cell);
-  }
-  if (column.optional && cell.empty()) {
-    return sqlite3_bind_null(statement, index) == SQLITE_OK;
   }
   return sqlite3_bind_int64(statement, index, value) == SQLITE_OK;
 }
@@ -1006,8 +1012,7 @@ std::expected<std::vector<TableRow>, std::string> CatalogDatabase::Read(
   while ((result = sqlite3_step(statement->get())) == SQLITE_ROW) {
     std::vector<std::string> cells;
     for (std::size_t c = 0; c < spec.columns.size(); ++c) {
-      if (spec.columns[c].type == ColumnType::kInteger &&
-          spec.columns[c].optional &&
+      if (NullableCell(spec.columns[c]) &&
           sqlite3_column_type(statement->get(), static_cast<int>(c)) ==
               SQLITE_NULL) {
         cells.emplace_back();

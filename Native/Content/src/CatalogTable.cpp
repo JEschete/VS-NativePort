@@ -6,6 +6,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <format>
+#include <ranges>
 #include <string>
 #include <system_error>
 #include <unordered_map>
@@ -378,6 +379,108 @@ RowKey KeyOf(const TableSpec& spec, const std::vector<std::size_t>& columns,
   return key;
 }
 
+struct InheritanceColumns {
+  std::size_t id = 0;
+  std::size_t parent = 0;
+};
+
+std::expected<InheritanceColumns, std::string> InheritedColumns(
+    const TableSpec& spec) {
+  const auto id = std::ranges::find(spec.columns, "id", &ColumnSpec::name);
+  const auto parent =
+      std::ranges::find(spec.columns, "extends", &ColumnSpec::name);
+  if (spec.key.size() != 1 || spec.key.front() != "id" ||
+      id == spec.columns.end() || id->type != ColumnType::kId ||
+      parent == spec.columns.end() || parent->type != ColumnType::kReference ||
+      !parent->optional || parent->references != spec.name) {
+    return std::unexpected(std::format(
+        "table {}: inheritance requires an id key and an optional extends "
+        "reference to the same table",
+        spec.name));
+  }
+  return InheritanceColumns{
+      .id = static_cast<std::size_t>(id - spec.columns.begin()),
+      .parent = static_cast<std::size_t>(parent - spec.columns.begin())};
+}
+
+std::expected<std::vector<std::size_t>, std::string> InheritanceParents(
+    std::span<const TableRow> rows, InheritanceColumns columns) {
+  std::unordered_map<std::string_view, std::size_t> by_id;
+  for (std::size_t index = 0; index < rows.size(); ++index) {
+    const auto& row = rows[index];
+    const auto& id = row.cells[columns.id];
+    if (!by_id.emplace(id, index).second) {
+      return std::unexpected(CellError(row.source, row.line, "id",
+                                       std::format("duplicate id '{}'", id)));
+    }
+  }
+  std::vector<std::size_t> parents(rows.size(), kNotFound);
+  for (std::size_t index = 0; index < rows.size(); ++index) {
+    const auto& row = rows[index];
+    const auto& parent = row.cells[columns.parent];
+    if (parent.empty()) continue;
+    const auto found = by_id.find(parent);
+    if (found == by_id.end()) {
+      return std::unexpected(
+          CellError(row.source, row.line, "extends",
+                    std::format("unknown parent '{}'", parent)));
+    }
+    parents[index] = found->second;
+  }
+  return parents;
+}
+
+enum class InheritanceState { kUnseen, kVisiting, kResolved };
+
+std::expected<std::vector<std::size_t>, std::string> InheritanceOrder(
+    std::span<const TableRow> rows, InheritanceColumns columns,
+    std::span<const std::size_t> parents) {
+  std::vector<InheritanceState> states(rows.size(), InheritanceState::kUnseen);
+  std::vector<std::size_t> order;
+  order.reserve(rows.size());
+  std::vector<std::size_t> chain;
+  for (std::size_t start = 0; start < rows.size(); ++start) {
+    chain.clear();
+    auto current = start;
+    while (current != kNotFound &&
+           states[current] == InheritanceState::kUnseen) {
+      states[current] = InheritanceState::kVisiting;
+      chain.push_back(current);
+      current = parents[current];
+    }
+    if (current != kNotFound &&
+        states[current] == InheritanceState::kVisiting) {
+      const auto& row = rows[current];
+      return std::unexpected(
+          CellError(row.source, row.line, "extends",
+                    std::format("inheritance cycle reaches '{}'",
+                                row.cells[columns.id])));
+    }
+    for (const auto index : std::views::reverse(chain)) {
+      states[index] = InheritanceState::kResolved;
+      order.push_back(index);
+    }
+  }
+  return order;
+}
+
+std::expected<void, std::string> InheritRow(const TableSpec& spec,
+                                            InheritanceColumns columns,
+                                            const TableRow& parent,
+                                            TableRow& child) {
+  auto cells = child.cells;
+  for (std::size_t column = 0; column < spec.columns.size(); ++column) {
+    if (column != columns.id && column != columns.parent &&
+        spec.columns[column].optional && cells[column].empty()) {
+      cells[column] = parent.cells[column];
+    }
+  }
+  auto validated = ReadTableRow(spec, cells, child.source, child.line);
+  if (!validated) return std::unexpected(validated.error());
+  child = std::move(*validated);
+  return {};
+}
+
 }  // namespace
 
 std::expected<std::vector<CsvRecord>, std::string> ParseCsv(
@@ -472,6 +575,30 @@ std::expected<TableRow, std::string> ReadTableRow(
     row.values.push_back(*value);
   }
   return row;
+}
+
+std::expected<std::vector<TableRow>, std::string> ExpandTableInheritance(
+    const TableSpec& spec, std::span<const TableRow> rows) {
+  auto columns = InheritedColumns(spec);
+  if (!columns) return std::unexpected(columns.error());
+  std::vector<TableRow> expanded;
+  expanded.reserve(rows.size());
+  for (const auto& row : rows) {
+    auto validated = ReadTableRow(spec, row.cells, row.source, row.line);
+    if (!validated) return std::unexpected(validated.error());
+    expanded.push_back(std::move(*validated));
+  }
+  auto parents = InheritanceParents(expanded, *columns);
+  if (!parents) return std::unexpected(parents.error());
+  auto order = InheritanceOrder(expanded, *columns, *parents);
+  if (!order) return std::unexpected(order.error());
+  for (const auto index : *order) {
+    if ((*parents)[index] == kNotFound) continue;
+    auto inherited = InheritRow(spec, *columns, expanded[(*parents)[index]],
+                                expanded[index]);
+    if (!inherited) return std::unexpected(inherited.error());
+  }
+  return expanded;
 }
 
 std::expected<std::vector<TableRow>, std::string> ReadTable(

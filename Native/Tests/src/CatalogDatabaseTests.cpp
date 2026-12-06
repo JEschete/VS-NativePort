@@ -79,6 +79,29 @@ enemy.inherited,,,
 enemy.cleared,0,none,none
 )";
 
+constexpr std::array kInheritedColumns{
+    kOverrideColumns[0],
+    kOverrideColumns[1],
+    kOverrideColumns[2],
+    kOverrideColumns[3],
+    content::ColumnSpec{.name = "extends",
+                        .type = content::ColumnType::kReference,
+                        .references = "enemy-variants",
+                        .description = "Parent definition",
+                        .optional = true},
+};
+constexpr content::TableSpec kInheritedSpec{
+    .name = "enemy-variants",
+    .description = "Synthetic inherited enemy definitions",
+    .columns = kInheritedColumns,
+    .key = kOverrideKey,
+};
+constexpr std::string_view kInheritedRows = R"(id,hp,mode,flags,extends
+enemy.child,,,,enemy.base
+enemy.zero,0,none,none,enemy.child
+enemy.base,17,enabled,enabled,
+)";
+
 void Write(const fs::path& path, const std::string& text) {
   fs::create_directories(path.parent_path());
   std::ofstream file(path, std::ios::binary | std::ios::trunc);
@@ -137,11 +160,15 @@ content::WorkshopRecipeCatalog Recipes(
   return std::move(*recipes);
 }
 
+void Publish(const content::CatalogDatabase& database) {
+  const auto published = database.PublishCache();
+  if (!published) FAIL(published.error());
+}
+
 void Persist(const content::CatalogDatabase& database) {
   const auto validated = content::LoadWorkshopRecipes(database);
   if (!validated) FAIL(validated.error());
-  const auto published = database.PublishCache();
-  if (!published) FAIL(published.error());
+  Publish(database);
 }
 
 using SqlDatabase = std::unique_ptr<sqlite3, decltype(&sqlite3_close_v2)>;
@@ -193,7 +220,210 @@ std::vector<content::TableRow> OverrideRows(
   if (!rows) FAIL(rows.error());
   return std::move(*rows);
 }
+
+std::vector<content::TableRow> InheritedRows(std::string_view text) {
+  auto rows = content::ReadTable(kInheritedSpec, text, "enemy-variants.csv");
+  if (!rows) FAIL(rows.error());
+  return std::move(*rows);
+}
+
+void WriteInherited(const WorkshopRecipeRoot& root) {
+  Write(root.Root() / "enemy-variants.csv", std::string(kInheritedRows));
+  Write(root.Root() / "enemy-variants.schema.json",
+        content::FormatTableSchema(kInheritedSpec));
+}
+
+content::CatalogDatabase LoadInherited(const WorkshopRecipeRoot& root) {
+  const std::array sources{
+      content::CatalogTableSource{kInheritedSpec, "enemy-variants.csv"}};
+  auto database = content::CatalogDatabase::Load(root.Root(), sources);
+  if (!database) FAIL(database.error());
+  return std::move(*database);
+}
+
+std::vector<content::TableRow> ExpandedRows(
+    const content::CatalogDatabase& database) {
+  auto rows = database.Read(kInheritedSpec);
+  if (!rows) FAIL(rows.error());
+  auto expanded = content::ExpandTableInheritance(kInheritedSpec, *rows);
+  if (!expanded) FAIL(expanded.error());
+  return std::move(*expanded);
+}
 }  // namespace
+
+TEST_CASE(
+    "Inherited definitions expand forward references without sharing state",
+    "[catalog-inheritance][catalog-layers]") {
+  const auto rows = InheritedRows(kInheritedRows);
+  auto expanded = content::ExpandTableInheritance(kInheritedSpec, rows);
+  if (!expanded) FAIL(expanded.error());
+  CHECK(expanded->at(0).cells == std::vector<std::string>{"enemy.child", "17",
+                                                          "enabled", "enabled",
+                                                          "enemy.base"});
+  CHECK(expanded->at(1).cells == std::vector<std::string>{"enemy.zero", "0",
+                                                          "none", "none",
+                                                          "enemy.child"});
+  CHECK(expanded->at(0).values.at(1) == 17);
+  CHECK(expanded->at(2).cells.at(4).empty());
+  CHECK(expanded->at(0).source == "enemy-variants.csv");
+  CHECK(expanded->at(0).line == 2);
+  expanded->at(0).cells.at(1) = "23";
+  CHECK(expanded->at(2).cells.at(1) == "17");
+  CHECK(rows.at(0).cells.at(1).empty());
+}
+
+TEST_CASE("Inherited definitions refuse cycles and missing parents",
+          "[catalog-inheritance][catalog-layers]") {
+  const auto data = GENERATE(
+      "enemy.a,,,,enemy.a\n", "enemy.a,,,,enemy.b\nenemy.b,,,,enemy.a\n",
+      "enemy.a,,,,enemy.b\nenemy.b,,,,enemy.c\nenemy.c,,,,enemy.b\n",
+      "enemy.a,,,,enemy.missing\n");
+  const auto rows =
+      InheritedRows(std::string("id,hp,mode,flags,extends\n") + data);
+  const auto expanded = content::ExpandTableInheritance(kInheritedSpec, rows);
+  if (expanded) FAIL("Invalid inheritance was accepted");
+  CHECK(expanded.error().contains("enemy-variants.csv:"));
+  CHECK(expanded.error().contains("column 'extends':"));
+  CHECK((expanded.error().contains("inheritance cycle") ||
+         expanded.error().contains("unknown parent 'enemy.missing'")));
+}
+
+TEST_CASE("Inherited definitions reject duplicate IDs and malformed input rows",
+          "[catalog-inheritance][catalog-layers]") {
+  auto rows = InheritedRows(kInheritedRows);
+  const auto malformed = GENERATE(0, 1, 2);
+  if (malformed == 0) {
+    rows.push_back(rows.back());
+  } else if (malformed == 1) {
+    rows.front().cells.pop_back();
+  } else {
+    rows.front().cells.at(1) = "1001";
+  }
+  const auto expanded = content::ExpandTableInheritance(kInheritedSpec, rows);
+  if (expanded) FAIL("Malformed definition was accepted");
+  CHECK(expanded.error().contains("enemy-variants.csv:"));
+  CHECK((expanded.error().contains("duplicate id") ||
+         expanded.error().contains("expected 5 cells") ||
+         expanded.error().contains("column 'hp'")));
+}
+
+TEST_CASE("Inherited definitions revalidate selector-dependent merged values",
+          "[catalog-inheritance][catalog-layers]") {
+  const std::array<std::string_view, 1> weapon{"weapon"};
+  const std::array<std::string_view, 1> shield{"shield"};
+  const std::array variants{
+      content::EnumVariant{.when = weapon, .values = kOverrideModes},
+      content::EnumVariant{.when = shield,
+                           .values = std::span(kOverrideModes).first(1)},
+  };
+  std::vector<content::ColumnSpec> columns(kInheritedColumns.begin(),
+                                           kInheritedColumns.end());
+  columns.push_back({.name = "part",
+                     .type = content::ColumnType::kText,
+                     .references = {},
+                     .description = "Selector",
+                     .optional = true});
+  columns[2].selector = "part";
+  columns[2].variants = variants;
+  auto spec = kInheritedSpec;
+  spec.columns = columns;
+  const auto rows = content::ReadTable(spec,
+                                       "id,hp,mode,flags,extends,part\n"
+                                       "enemy.base,17,enabled,none,,weapon\n"
+                                       "enemy.child,,,,enemy.base,shield\n",
+                                       "selected-variants.csv");
+  if (!rows) FAIL(rows.error());
+  const auto expanded = content::ExpandTableInheritance(spec, *rows);
+  if (expanded) FAIL("Merged value outside its selected domain was accepted");
+  CHECK(expanded.error().contains("selected-variants.csv:3: column 'mode'"));
+}
+
+TEST_CASE("Inheritance chains use heap traversal rather than recursive calls",
+          "[catalog-inheritance][catalog-layers]") {
+  constexpr std::size_t kCount = 4096;
+  std::vector<std::vector<std::string>> cells;
+  cells.reserve(kCount);
+  for (std::size_t index = 0; index < kCount; ++index) {
+    const bool root = index + 1 == kCount;
+    cells.push_back({"enemy." + std::to_string(index), root ? "17" : "",
+                     root ? "enabled" : "", root ? "none" : "",
+                     root ? "" : "enemy." + std::to_string(index + 1)});
+  }
+  const auto rows = InheritedRows(content::FormatTable(kInheritedSpec, cells));
+  const auto expanded = content::ExpandTableInheritance(kInheritedSpec, rows);
+  if (!expanded) FAIL(expanded.error());
+  REQUIRE(expanded->size() == kCount);
+  CHECK(expanded->front().values.at(1) == 17);
+  CHECK(expanded->front().cells.at(2) == "enabled");
+  CHECK(expanded->back().cells.at(4).empty());
+}
+
+TEST_CASE(
+    "Layered inherited definitions and cache reload use the patched parent",
+    "[catalog-inheritance][catalog-cache]") {
+  WorkshopRecipeRoot root;
+  WriteInherited(root);
+  Layers(root);
+  Write(root.Root() / "mod" / "enemy-variants.csv", "id,hp\nenemy.base,43\n");
+  auto database = LoadInherited(root);
+  const auto expanded = ExpandedRows(database);
+  CHECK(expanded.at(0).values.at(1) == 43);
+  CHECK(expanded.at(1).values.at(1) == 0);
+  Publish(database);
+  database = LoadInherited(root);
+  CHECK(database.CacheHit());
+  const auto rows = database.Read(kInheritedSpec);
+  if (!rows) FAIL(rows.error());
+  CHECK(ExpandedRows(database).at(0).values.at(1) == 43);
+  CHECK(rows->at(0).cells.at(1).empty());
+  CHECK(Read(root.Root() / "enemy-variants.csv") == kInheritedRows);
+}
+
+TEST_CASE(
+    "Optional references can be cleared and omitted through cached layers",
+    "[catalog-references][catalog-cache][catalog-layers]") {
+  WorkshopRecipeRoot root;
+  WriteInherited(root);
+  Layers(root);
+  Write(root.Root() / "patch" / "enemy-variants.csv",
+        "id,extends\nenemy.child,\n");
+  Write(root.Root() / "mod" / "enemy-variants.csv", "id,hp\nenemy.child,31\n");
+  auto database = LoadInherited(root);
+  const auto expanded = ExpandedRows(database);
+  CHECK(expanded.at(0).cells.at(4).empty());
+  CHECK(expanded.at(0).values.at(1) == 31);
+  CHECK(expanded.at(1).cells.at(4) == "enemy.child");
+  Publish(database);
+  database = LoadInherited(root);
+  CHECK(database.CacheHit());
+  CHECK(ExpandedRows(database).at(0).cells.at(4).empty());
+  CHECK(CacheInteger(root.Root() / ".cache" / "catalog.sqlite",
+                     "SELECT \"extends\" IS NULL FROM \"enemy-variants\" "
+                     "WHERE id='enemy.child'") == 1);
+  CHECK(Read(root.Root() / "enemy-variants.csv") == kInheritedRows);
+}
+
+TEST_CASE(
+    "Catalog references still refuse missing targets and required empties",
+    "[catalog-references][catalog-layers]") {
+  WorkshopRecipeRoot root;
+  const bool required = GENERATE(false, true);
+  auto columns = kInheritedColumns;
+  columns[4].optional = !required;
+  auto spec = kInheritedSpec;
+  spec.columns = columns;
+  Write(root.Root() / "enemy-variants.csv",
+        std::string("id,hp,mode,flags,extends\nenemy.base,17,enabled,none,") +
+            (required ? "\n" : "enemy.missing\n"));
+  Write(root.Root() / "enemy-variants.schema.json",
+        content::FormatTableSchema(spec));
+  const std::array sources{
+      content::CatalogTableSource{spec, "enemy-variants.csv"}};
+  const auto database = content::CatalogDatabase::Load(root.Root(), sources);
+  if (database) FAIL("Invalid reference was accepted");
+  CHECK(database.error().contains("enemy-variants.csv:2: column 'extends':"));
+  CHECK_FALSE(fs::exists(root.Root() / ".cache" / "catalog.sqlite"));
+}
 
 TEST_CASE("Optional catalog scalars retain absence during normalization",
           "[catalog-optionals][catalog-layers]") {
