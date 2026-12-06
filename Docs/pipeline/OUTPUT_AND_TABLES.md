@@ -140,6 +140,15 @@ mod layers compile through the layered SQLite/cache (§6.8) into immutable typed
 instance state. A missing or invalid catalog refuses as each section states; it never yields an all-zero rule or
 falls back to a legacy read.
 
+**Optional overrides.** A schema column with `optional: true` accepts an empty cell as absent; IDs remain
+required. An absent integer, enum or flag set is distinct from an explicit `0` or `none`, so inherited enemy
+definitions can distinguish "inherit" from "replace with zero". Present cells still undergo all domain/range
+checks. The table header must still name every column. Layer merges replace fields listed in the patch header:
+a listed empty optional cell clears that override, while an omitted column retains it. Normalization and compiled
+SQLite preserve the distinction; absent integers are SQL `NULL`, named values retain empty text. Typed consumers
+must check cell presence before using numeric values. This is catalog support for #199, not an inheritance
+resolver or production enemy adoption.
+
 ### 4.1 Lossless "extras"
 If a value has no clean meaning yet, it is **kept**, not dropped. In a CSV table it is a `raw.<field>` column; in JSON it goes under `"_raw": { "<field>": value }`. Either way it is listed in `TYPE_LEDGER` as unnamed. Unnamed fields block the 1a gate, so no raw field may remain at the end of Phase 1.
 

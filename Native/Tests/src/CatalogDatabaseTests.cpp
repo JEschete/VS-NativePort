@@ -1,10 +1,13 @@
 #include <sqlite3.h>
 
+#include <array>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
 #include <memory>
+#include <span>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -29,6 +32,52 @@ namespace fs = std::filesystem;
 using content::WorkshopKind;
 using content::WorkshopTablePart;
 using VS::test_support::WorkshopRecipeRoot;
+
+constexpr std::array<content::EnumValue, 2> kOverrideModes{{
+    {0, "none"},
+    {1, "enabled"},
+}};
+constexpr std::array<content::ColumnSpec, 4> kOverrideColumns{{
+    {.name = "id",
+     .type = content::ColumnType::kId,
+     .references = {},
+     .description = "Synthetic enemy identity"},
+    {.name = "hp",
+     .type = content::ColumnType::kInteger,
+     .minimum = 0,
+     .maximum = 1000,
+     .references = {},
+     .description = "Hit point override",
+     .optional = true},
+    {.name = "mode",
+     .type = content::ColumnType::kEnum,
+     .minimum = 0,
+     .maximum = 1,
+     .references = {},
+     .description = "Synthetic mode override",
+     .enumeration = kOverrideModes,
+     .optional = true},
+    {.name = "flags",
+     .type = content::ColumnType::kFlags,
+     .minimum = 0,
+     .maximum = 1,
+     .references = {},
+     .description = "Synthetic flag override",
+     .enumeration = std::span(kOverrideModes).subspan(1),
+     .optional = true},
+}};
+constexpr std::array<std::string_view, 1> kOverrideKey{"id"};
+constexpr content::TableSpec kOverrideSpec{
+    .name = "enemy-overrides",
+    .description = "Synthetic inherited scalar overrides",
+    .columns = kOverrideColumns,
+    .key = kOverrideKey,
+};
+constexpr std::string_view kOverrideRows = R"(id,hp,mode,flags
+enemy.base,17,enabled,enabled
+enemy.inherited,,,
+enemy.cleared,0,none,none
+)";
 
 void Write(const fs::path& path, const std::string& text) {
   fs::create_directories(path.parent_path());
@@ -95,17 +144,163 @@ void Persist(const content::CatalogDatabase& database) {
   if (!published) FAIL(published.error());
 }
 
-void EditCache(const fs::path& path, const char* sql) {
+using SqlDatabase = std::unique_ptr<sqlite3, decltype(&sqlite3_close_v2)>;
+
+SqlDatabase OpenCache(const fs::path& path, int flags) {
   sqlite3* raw = nullptr;
   const auto opened = sqlite3_open_v2(VS::Platform::PathText(path).c_str(),
-                                      &raw, SQLITE_OPEN_READWRITE, nullptr);
-  const std::unique_ptr<sqlite3, decltype(&sqlite3_close_v2)> database(
-      raw, sqlite3_close_v2);
+                                      &raw, flags, nullptr);
+  SqlDatabase database(raw, sqlite3_close_v2);
   REQUIRE(opened == SQLITE_OK);
+  return database;
+}
+
+void EditCache(const fs::path& path, const char* sql) {
+  const auto database = OpenCache(path, SQLITE_OPEN_READWRITE);
   REQUIRE(sqlite3_exec(database.get(), sql, nullptr, nullptr, nullptr) ==
           SQLITE_OK);
 }
+
+int CacheInteger(const fs::path& path, const char* sql) {
+  const auto database = OpenCache(path, SQLITE_OPEN_READONLY);
+  sqlite3_stmt* raw = nullptr;
+  const int prepared =
+      sqlite3_prepare_v2(database.get(), sql, -1, &raw, nullptr);
+  const std::unique_ptr<sqlite3_stmt, decltype(&sqlite3_finalize)> statement(
+      raw, sqlite3_finalize);
+  REQUIRE(prepared == SQLITE_OK);
+  REQUIRE(sqlite3_step(statement.get()) == SQLITE_ROW);
+  return sqlite3_column_int(statement.get(), 0);
+}
+
+void WriteOverrides(const WorkshopRecipeRoot& root) {
+  Write(root.Root() / "enemy-overrides.csv", std::string(kOverrideRows));
+  Write(root.Root() / "enemy-overrides.schema.json",
+        content::FormatTableSchema(kOverrideSpec));
+}
+
+content::CatalogDatabase LoadOverrides(const WorkshopRecipeRoot& root) {
+  const std::array sources{
+      content::CatalogTableSource{kOverrideSpec, "enemy-overrides.csv"}};
+  auto database = content::CatalogDatabase::Load(root.Root(), sources);
+  if (!database) FAIL(database.error());
+  return std::move(*database);
+}
+
+std::vector<content::TableRow> OverrideRows(
+    const content::CatalogDatabase& database) {
+  auto rows = database.Read(kOverrideSpec);
+  if (!rows) FAIL(rows.error());
+  return std::move(*rows);
+}
 }  // namespace
+
+TEST_CASE("Optional catalog scalars retain absence during normalization",
+          "[catalog-optionals][catalog-layers]") {
+  const auto normalized = content::NormalizeTableText(
+      kOverrideSpec,
+      "id,hp,mode,flags\nenemy.inherited,,,\nenemy.cleared,0,0,none\n",
+      "enemy-overrides.csv");
+  if (!normalized) FAIL(normalized.error());
+  CHECK(normalized->text ==
+        "id,hp,mode,flags\nenemy.inherited,,,\nenemy.cleared,0,none,none\n");
+  const auto text = content::FormatTableSchema(kOverrideSpec);
+  const auto schema = content::ParseJsonText(std::as_bytes(std::span(text)),
+                                             "enemy-overrides.schema.json");
+  if (!schema) FAIL(schema.error());
+  for (std::size_t column = 1; column < kOverrideColumns.size(); ++column) {
+    CHECK(schema->at("columns").at(column).at("optional") == true);
+  }
+}
+
+TEST_CASE("Optional catalog scalars reject present invalid values",
+          "[catalog-optionals][catalog-layers]") {
+  const auto row = GENERATE("enemy.bad,1001,,\n", "enemy.bad, ,, \n",
+                            "enemy.bad,,unknown,\n", "enemy.bad,,,unknown\n",
+                            ",0,none,none\n");
+  const auto parsed =
+      content::ReadTable(kOverrideSpec, std::string("id,hp,mode,flags\n") + row,
+                         "enemy-overrides.csv");
+  if (parsed) FAIL("Invalid optional scalar was accepted");
+  CHECK(parsed.error().contains("enemy-overrides.csv:2: column"));
+}
+
+TEST_CASE("Required catalog scalars still reject empty cells",
+          "[catalog-optionals][catalog-layers]") {
+  const auto column = GENERATE(1U, 2U, 3U);
+  auto columns = kOverrideColumns;
+  columns[column].optional = false;
+  auto spec = kOverrideSpec;
+  spec.columns = columns;
+  const auto parsed = content::ReadTable(
+      spec, "id,hp,mode,flags\nenemy.inherited,,,\n", "enemy-overrides.csv");
+  if (parsed) FAIL("Required scalar was accepted as absent");
+  CHECK(parsed.error().contains(std::string("column '") +
+                                std::string(columns[column].name) + "'"));
+}
+
+TEST_CASE("Absent selected enums need no selector until a value is supplied",
+          "[catalog-optionals][catalog-layers]") {
+  const std::array<std::string_view, 1> when{"weapon"};
+  const std::array variants{
+      content::EnumVariant{.when = when, .values = kOverrideModes}};
+  std::vector<content::ColumnSpec> columns(kOverrideColumns.begin(),
+                                           kOverrideColumns.end());
+  columns.push_back({.name = "part",
+                     .type = content::ColumnType::kText,
+                     .references = {},
+                     .description = "Optional selector",
+                     .optional = true});
+  columns[2].selector = "part";
+  columns[2].variants = variants;
+  auto spec = kOverrideSpec;
+  spec.columns = columns;
+  CHECK(content::ReadTable(spec, "id,hp,mode,flags,part\nenemy.inherited,,,,\n",
+                           "overrides.csv"));
+  CHECK(content::ReadTable(
+      spec, "id,hp,mode,flags,part\nenemy.child,,enabled,,weapon\n",
+      "overrides.csv"));
+  CHECK_FALSE(content::ReadTable(
+      spec, "id,hp,mode,flags,part\nenemy.child,,enabled,,\n",
+      "overrides.csv"));
+}
+
+TEST_CASE("SQLite and cache reload preserve absent and explicit zero overrides",
+          "[catalog-optionals][catalog-cache]") {
+  WorkshopRecipeRoot root;
+  WriteOverrides(root);
+  const auto first = LoadOverrides(root);
+  const auto rows = OverrideRows(first);
+  CHECK(rows.at(1).cells ==
+        std::vector<std::string>{"enemy.inherited", "", "", ""});
+  CHECK(rows.at(2).cells ==
+        std::vector<std::string>{"enemy.cleared", "0", "none", "none"});
+  const auto published = first.PublishCache();
+  if (!published) FAIL(published.error());
+  const auto second = LoadOverrides(root);
+  CHECK(second.CacheHit());
+  CHECK(OverrideRows(second).at(1).cells == rows.at(1).cells);
+  CHECK(CacheInteger(root.Root() / ".cache" / "catalog.sqlite",
+                     "SELECT hp IS NULL FROM \"enemy-overrides\" "
+                     "WHERE id='enemy.inherited'") == 1);
+}
+
+TEST_CASE(
+    "Layers can set and clear typed scalar overrides without touching base",
+    "[catalog-optionals][catalog-layers]") {
+  WorkshopRecipeRoot root;
+  WriteOverrides(root);
+  Layers(root);
+  Write(root.Root() / "patch" / "enemy-overrides.csv",
+        "id,hp,mode,flags\nenemy.inherited,23,enabled,enabled\n");
+  Write(root.Root() / "mod" / "enemy-overrides.csv",
+        "id,hp,flags\nenemy.inherited,,none\n");
+  const auto database = LoadOverrides(root);
+  CHECK(OverrideRows(database).at(1).cells ==
+        std::vector<std::string>{"enemy.inherited", "", "enabled", "none"});
+  CHECK(database.Conflicts().size() == 1);
+  CHECK(Read(root.Root() / "enemy-overrides.csv") == kOverrideRows);
+}
 
 TEST_CASE(
     "Bestiary text references resolve shared IDs and identify bad layer cells",

@@ -254,6 +254,9 @@ std::expected<std::vector<std::size_t>, std::string> HeaderOrder(
 std::expected<std::int64_t, std::string> ReadCell(
     const ColumnSpec& column, std::span<const EnumValue> domain,
     std::string_view cell, std::string_view file, std::size_t line) {
+  if (cell.empty() && column.optional && column.type != ColumnType::kId) {
+    return 0;
+  }
   if (column.type == ColumnType::kFlags) {
     return ReadFlags(column, cell, file, line);
   }
@@ -280,7 +283,6 @@ std::expected<std::int64_t, std::string> ReadCell(
                               cell, column.maximum)));
   }
   if (column.type == ColumnType::kText) {
-    if (cell.empty() && column.optional) return 0;
     if (cell.empty() || std::ranges::any_of(cell, [](char value) {
           const auto byte = static_cast<unsigned char>(value);
           return byte < kSpace || byte == kDelete;
@@ -293,10 +295,6 @@ std::expected<std::int64_t, std::string> ReadCell(
   }
   if (column.type != ColumnType::kInteger && column.type != ColumnType::kEnum) {
     if (IsContentId(cell)) return 0;
-    if (cell.empty() && column.optional &&
-        column.type == ColumnType::kReference) {
-      return 0;
-    }
     return std::unexpected(CellError(
         file, line, column.name,
         std::format("'{}' is not an id (lowercase letters, digits, '.', '_' "
@@ -456,17 +454,18 @@ std::expected<TableRow, std::string> ReadTableRow(
       .line = line, .cells = {}, .values = {}, .source = std::string(file)};
   for (std::size_t column = 0; column < cells.size(); ++column) {
     const ColumnSpec& spec_column = spec.columns[column];
+    const bool absent = spec_column.optional && cells[column].empty();
     const auto domain = RowDomain(spec.columns, spec_column, cells);
-    if (!spec_column.variants.empty() && domain.empty()) {
+    if (!absent && !spec_column.variants.empty() && domain.empty()) {
       return std::unexpected(
           SelectorError(spec.columns, spec_column, cells, file, line));
     }
     auto value = ReadCell(spec_column, domain, cells[column], file, line);
     if (!value) return std::unexpected(value.error());
-    row.cells.emplace_back(spec_column.type == ColumnType::kEnum
+    row.cells.emplace_back(!absent && spec_column.type == ColumnType::kEnum
                                ? EnumName(spec_column, domain, *value)
                                : std::string_view(cells[column]));
-    if (spec_column.type == ColumnType::kFlags) {
+    if (!absent && spec_column.type == ColumnType::kFlags) {
       row.cells.back() = FormatFlags(spec_column.enumeration,
                                      static_cast<std::uint32_t>(*value));
     }
@@ -567,8 +566,7 @@ JsonDocument ColumnSchema(const ColumnSpec& column) {
   if (column.type == ColumnType::kReference) {
     entry["references"] = std::string(column.references);
   }
-  if (column.optional && (column.type == ColumnType::kReference ||
-                          column.type == ColumnType::kText)) {
+  if (column.optional && column.type != ColumnType::kId) {
     entry["optional"] = true;
   }
   if (column.type == ColumnType::kBytes) {

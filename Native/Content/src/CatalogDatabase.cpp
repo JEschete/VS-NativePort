@@ -35,7 +35,7 @@ using Statement = std::unique_ptr<sqlite3_stmt, decltype(&sqlite3_finalize)>;
 using Aliases = std::map<std::string, std::map<std::string, std::string>>;
 using InputFiles = std::map<fs::path, std::string>;
 // Bump when compiler behavior changes independently of the serialized schemas.
-constexpr int kCatalogCompilerVersion = 1;
+constexpr int kCatalogCompilerVersion = 2;
 constexpr int kConflictsParameter = 3;
 
 struct CatalogInputs {
@@ -640,8 +640,11 @@ std::string CreateTableSql(const TableSpec& spec) {
   std::string sql = "CREATE TABLE " + Quoted(spec.name) + '(';
   for (const auto& column : spec.columns) {
     sql += Quoted(column.name);
-    sql += column.type == ColumnType::kInteger ? " INTEGER NOT NULL,"
-                                               : " TEXT NOT NULL,";
+    sql += column.type == ColumnType::kInteger ? " INTEGER" : " TEXT";
+    if (column.type != ColumnType::kInteger || !column.optional) {
+      sql += " NOT NULL";
+    }
+    sql += ',';
   }
   sql += "\"__source\" TEXT NOT NULL,\"__line\" INTEGER NOT NULL,PRIMARY KEY(";
   for (std::size_t i = 0; i < spec.key.size(); ++i) {
@@ -665,6 +668,17 @@ bool BindText(sqlite3_stmt* statement, int index, const std::string& value) {
                              SQLITE_TRANSIENT, SQLITE_UTF8) == SQLITE_OK;
 }
 
+bool BindCell(sqlite3_stmt* statement, int index, const ColumnSpec& column,
+              const std::string& cell, std::int64_t value) {
+  if (column.type != ColumnType::kInteger) {
+    return BindText(statement, index, cell);
+  }
+  if (column.optional && cell.empty()) {
+    return sqlite3_bind_null(statement, index) == SQLITE_OK;
+  }
+  return sqlite3_bind_int64(statement, index, value) == SQLITE_OK;
+}
+
 std::expected<void, std::string> InsertTable(sqlite3* db,
                                              const SourceTable& table) {
   const auto& spec = table.source.spec;
@@ -681,11 +695,8 @@ std::expected<void, std::string> InsertTable(sqlite3* db,
     int parameter = 1;
     bool bound = true;
     for (std::size_t c = 0; c < spec.columns.size(); ++c, ++parameter) {
-      bound =
-          bound && (spec.columns[c].type == ColumnType::kInteger
-                        ? sqlite3_bind_int64(statement->get(), parameter,
-                                             row.values[c]) == SQLITE_OK
-                        : BindText(statement->get(), parameter, row.cells[c]));
+      bound = bound && BindCell(statement->get(), parameter, spec.columns[c],
+                                row.cells[c], row.values[c]);
     }
     bound = bound && BindText(statement->get(), parameter++, row.source);
     bound = bound && sqlite3_bind_int64(statement->get(), parameter,
@@ -995,6 +1006,13 @@ std::expected<std::vector<TableRow>, std::string> CatalogDatabase::Read(
   while ((result = sqlite3_step(statement->get())) == SQLITE_ROW) {
     std::vector<std::string> cells;
     for (std::size_t c = 0; c < spec.columns.size(); ++c) {
+      if (spec.columns[c].type == ColumnType::kInteger &&
+          spec.columns[c].optional &&
+          sqlite3_column_type(statement->get(), static_cast<int>(c)) ==
+              SQLITE_NULL) {
+        cells.emplace_back();
+        continue;
+      }
       auto cell = TextAt(statement->get(), static_cast<int>(c));
       if (!cell) return std::unexpected(cell.error());
       cells.push_back(std::move(*cell));

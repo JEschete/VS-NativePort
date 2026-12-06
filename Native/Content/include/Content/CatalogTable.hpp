@@ -53,8 +53,8 @@ struct ColumnSpec {
   std::string_view description;
   std::span<const EnumValue> enumeration{};
   std::string_view legacy_name{};
-  // kReference: an empty cell names no row. kText: an empty cell holds no
-  // text.
+  // An empty value is absent, distinct from numeric zero or named "none".
+  // IDs remain required. For references/text, absence means no row/text.
   bool optional = false;
   // kEnum: earlier names of renamed values, by code. Cells may still spell
   // them; they read, and authoring normalizes them, as the current name.
@@ -101,9 +101,10 @@ struct CsvRecord {
 [[nodiscard]] std::string FormatCsv(
     std::span<const std::vector<std::string>> records);
 
-// One data row in the spec's column order. Integer columns' values are in
-// `values`; other columns hold 0 there. Optional display_name metadata is not
-// part of these cells, so it cannot change a consumer's column positions.
+// One data row in the spec's column order. Numeric/enum/flags values are in
+// `values`, meaningful only for nonempty cells; absent and textual cells hold
+// 0 there. Optional display_name metadata is not part of these cells, so it
+// cannot change a consumer's column positions.
 struct TableRow {
   std::size_t line = 0;
   std::vector<std::string> cells;
