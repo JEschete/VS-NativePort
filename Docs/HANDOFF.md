@@ -2,7 +2,7 @@
 
 ## Current state
 
-Source revision: `main` at `282c97e45`. The owner authorized work through closure of
+Verified code revision: `main` at `572468d9b`. The owner authorized work through closure of
 [#199](https://github.com/JEschete/VS-NativePort/issues/199), including its blockers.
 The issue remains open; conversion or quality checkpoints are not native enemy adoption.
 
@@ -12,6 +12,12 @@ The issue remains open; conversion or quality checkpoints are not native enemy a
   composite source dependencies before reuse or publication, preserving authored files during metadata
   adoption and requiring explicit forced reimport for changed inputs. See [ZONES.md](pipeline/ZONES.md)
   for the contract and the issue for fixing revisions, tests and CI.
+- [#568](https://github.com/JEschete/VS-NativePort/issues/568) is closed: runtime table reuse compares
+  captured authoring content rather than timestamps or sizes, and failed reloads return errors.
+- #199's movement fields now have named capability domains and lossless authoring migration. Their
+  exact-class placement/script comparisons and masked AI behavior are documented in the pipeline.
+  The [verified checkpoint](https://github.com/JEschete/VS-NativePort/issues/199#issuecomment-7464490345)
+  includes production room-load compatibility, not edited-enemy combat or relational adoption.
 - [#198](https://github.com/JEschete/VS-NativePort/issues/198) is closed: rooms use semantic IDs,
   schema-backed editable records and glTF geometry. The production room loader owns a typed
   `RoomInstance`; EC-04-T-MPD is retired. Its acceptance evidence and limits remain on the issue.
@@ -34,10 +40,14 @@ reference validation, semantic definition and persisted spawn identities, SQLite
 complete reset/unload/reentry behavior, and actual edited-enemy combat/equipment/drop/bestiary
 evidence. Preserve all distinct source variants and exact rational drop probabilities.
 
-Resolve the consumed `movement_class`/`gait_class` meanings from native C++ and its history before
-claiming the readability gate. The current trace passes through actor placement, AI creation,
-command dispatch and ground/flight navigation. The CombatLab encounter catalog still reads raw
-zone templates and must follow native adoption. Do not report a rebuilt-byte wrapper as retirement.
+The next bounded change is typed scalar overrides for inherited CSV definitions: distinguish an
+absent override from an explicit zero or `none` through schema validation, patch layers and SQLite.
+Use the existing catalog compiler, not a parallel loader. Then introduce the relational enemy
+definitions and replace the production byte path. The approved archived enemy design remains linked
+from plan section 9; its illustrative values are not source facts.
+
+The CombatLab encounter catalog still reads raw zone templates and must follow native adoption.
+Do not report a rebuilt-byte wrapper as retirement.
 
 ## Open limits
 
