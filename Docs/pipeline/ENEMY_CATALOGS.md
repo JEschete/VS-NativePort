@@ -2,6 +2,41 @@
 
 [Zone pipeline, section 6.9](ZONES.md)
 
+## Body plans
+
+`Content::BodyPlanCatalog` owns ordered semantic part definitions for species. This is a native
+catalog contract, not yet a source converter or production actor binding. Species must resolve
+their actual archetype body and call `ValidateBodyPlanSkeleton` before publication.
+
+| Table | Columns | Contract |
+|---|---|---|
+| `catalogs/enemies/body-plans.csv` | `id` | Stable body-plan identity. |
+| `catalogs/enemies/body-parts.csv` | `id,body_plan,part,order,bone,name` | Stable patch identity, owning plan, local semantic part key, evaluation order, skeleton anchor, and authored display text. |
+
+`part` is the key referenced by enemy limb statistics, armor, actions and loot, not the display
+text or an implicit row position. It is unique within its plan; the row's `id` is globally unique.
+Parts sort by `order`, which must be contiguous from zero. Imported plans must retain source limb
+order, including parts with no anatomical label. Display text may be empty without discarding
+the part or its binding. The original `ActorSpawning.cpp` retains stats and actions even when a
+limb has no matching tagged bone.
+
+`bone` is a zero-based index in the resolved body's skeleton bone array, not a byte offset or a
+glTF scene-node index. Different parts may intentionally share an anchor, including bone zero.
+The species/archetype loader must reject an index outside that body's bone count. Missing
+informational labels alone do not prove a missing bone: import must inspect actual model bindings
+and preserve the native fallback only where it applies.
+
+The catalog does not impose the old six-part, byte-sized bone-index or fixed display-name limits.
+That does not establish that current combat supports an arbitrary body plan. Empty plans are
+structurally valid; an enemy's target, mobility, action, armor and loot references still require
+validation against its plan. Production policy and cross-catalog validation remain #199 work.
+
+`BodyPlanCatalogSources` registers the tables with the existing layer/SQLite compiler, and their
+`TableSpec` functions emit versioned schemas. `ParseBodyPlans` and `LoadBodyPlans` enforce the
+same typed rules as programmatic construction; errors retain CSV source locations after patches.
+Dense references are catalog-owned, and part lookup refuses foreign or invalid plan references.
+Validate the typed catalog and its graph before calling `PublishCache`.
+
 ## Equipment loot
 
 `Content::EnemyLootCatalog` implements the shareable equipment-loot definitions for

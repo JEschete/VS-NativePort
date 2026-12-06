@@ -2,22 +2,21 @@
 
 ## Current state
 
-Verified code revision: `main` at `51850f84d2ee5d75e4e9dbbab2681fe7b73dbbed`.
+Verified code revision: `main` at `fcd887a753d0f7bcdb523ca9ba4843f10b635216`.
 The owner authorized work through closure of
 [#199](https://github.com/JEschete/VS-NativePort/issues/199), including its blockers.
-It remains open: the shared prerequisites below do not establish relational enemy or typed zone adoption.
+It remains open: catalog prerequisites do not establish production enemy or typed zone adoption.
 
 - The maintained-code prerequisites #559 and #531 are closed.
 - #567 and #568 are closed. Offline conversion tracks composite dependencies, and runtime zone-table
   reuse compares captured authoring content rather than timestamps or sizes. Failed reloads report errors.
-- #199's movement and gait capabilities have named domains with lossless authoring migration.
-  [Movement checkpoint](https://github.com/JEschete/VS-NativePort/issues/199#issuecomment-7464490345).
-- Optional scalar overrides now distinguish absence from explicit zero or `none` through layers and SQLite.
-  [Override checkpoint](https://github.com/JEschete/VS-NativePort/issues/199#issuecomment-7464850590).
-- Field-level inheritance expands after layers merge, rejects cycles and missing parents, and revalidates
-  merged rows. #569 is closed: optional references remain absent through alias resolution and SQL NULL
-  storage without disabling foreign keys.
+- Movement/gait capabilities have named domains. Optional scalar overrides distinguish absence from zero
+  or `none`. Inheritance expands after layers merge and rejects missing parents, cycles and invalid rows.
+  #569 is closed: optional references remain absent through alias resolution and SQL NULL storage.
   [Inheritance checkpoint](https://github.com/JEschete/VS-NativePort/issues/199#issuecomment-7465179175).
+- External identity snapshots now let CSV catalogs reference separately validated JSON/manifest producers
+  without duplicate authored tables. They participate in cache invalidation and SQL foreign keys.
+  [Identity checkpoint](https://github.com/JEschete/VS-NativePort/issues/199#issuecomment-7466134195).
 - #198 is closed. Production room loading owns a typed `RoomInstance`; EC-04-T-MPD is retired.
 
 ## Work in progress and next step
@@ -35,10 +34,11 @@ The [relational equipment-loot checkpoint](https://github.com/JEschete/VS-Native
 adds exact rational chances and explicitly ordered rolls through the existing catalog compiler.
 These catalogs are not yet emitted from source data or consumed by production death/drop handling.
 
-The current work adds immutable external identity snapshots to the catalog compiler so forthcoming enemy
-definitions can reference JSON/manifest-owned archetypes and rooms without duplicate authored CSV tables.
-Verify cache invalidation and SQL reference enforcement, publish that interface, then implement the native
-species/body-plan and complete enemy/loadout definitions and their producers.
+The current model slice adds `BodyPlanCatalog`: ordered semantic part keys, authored display text and
+explicit skeleton anchors, with schema/layer loading and catalog-owned references. It does not impose
+six-part, byte-index or fixed-name storage limits. Verify and publish this slice, then integrate it into
+species and complete enemy/loadout definitions, source conversion and actual actor bindings. See the
+[catalog contracts](pipeline/ENEMY_CATALOGS.md). No new source producer or runtime adoption is claimed.
 
 The remaining core work is Species / EnemyDef / Loadout / Loot / Spawn catalogs and typed loading,
 including semantic definition and persisted spawn identities, complete source-variant reconciliation,
@@ -52,7 +52,9 @@ CombatLab's encounter catalog also still reads raw zone templates and must adopt
 
 ## Open limits
 
-- EC-04-T-ZND remains active. No complete native enemy catalog has been implemented.
+- EC-04-T-ZND remains active. Complete species, enemy and loadout catalogs are still missing.
+- Missing informational limb labels do not establish unused limbs or absent bone bindings. Preserve
+  untagged limbs' bone-zero/name-zero fallback and all stats/actions where the native rule applies.
 - Room references and saves still retain positional zone/template/spawn identity. Migrate persisted
   identities with the new definitions, without introducing a parallel identity framework.
 - The inheritance primitive handles scalar fields and list references, not join-table map expansion or

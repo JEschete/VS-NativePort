@@ -15,6 +15,7 @@
 #include <catch2/generators/catch_generators.hpp>
 
 #include "Content/BestiaryCatalog.hpp"
+#include "Content/BodyPlanCatalog.hpp"
 #include "Content/CatalogDatabase.hpp"
 #include "Content/DataStore.hpp"
 #include "Content/EnemyLootCatalog.hpp"
@@ -308,6 +309,63 @@ content::EnemyLootCatalog LoadLoot(const content::CatalogDatabase& database) {
   return std::move(*catalog);
 }
 
+constexpr std::string_view kBodyPlans = R"(id
+bodyplan.training
+bodyplan.empty
+)";
+constexpr std::string_view kBodyPartHeader{
+    "id,body_plan,part,order,bone,name\n",
+};
+constexpr std::string_view kBodyPartRows = R"(
+bodypart.training.head,bodyplan.training,head,2,257,Head
+bodypart.training.core,bodyplan.training,core,0,0,Core
+bodypart.training.sense,bodyplan.training,sense,1,0,
+)";
+
+content::BodyPlanCatalog BodyPlans() {
+  auto catalog = content::ParseBodyPlans(
+      kBodyPlans, std::string(kBodyPartHeader) + std::string(kBodyPartRows));
+  if (!catalog) FAIL(catalog.error());
+  return std::move(*catalog);
+}
+
+const content::BodyPlanDefinition& BodyPlan(
+    const content::BodyPlanCatalog& catalog, std::string_view id) {
+  const auto reference = catalog.Find(id);
+  if (!reference) FAIL("Missing body plan");
+  const auto* definition = catalog.Get(*reference);
+  if (definition == nullptr) FAIL("Invalid body-plan reference");
+  return *definition;
+}
+
+void WriteBodyPlans(const WorkshopRecipeRoot& root) {
+  const auto sources = content::BodyPlanCatalogSources();
+  const std::array texts{
+      std::string(kBodyPlans),
+      std::string(kBodyPartHeader) + std::string(kBodyPartRows)};
+  for (std::size_t index = 0; index < sources.size(); ++index) {
+    const auto file = root.Root() / sources[index].file;
+    Write(file, texts[index]);
+    auto schema = file;
+    schema.replace_extension(".schema.json");
+    Write(schema, content::FormatTableSchema(sources[index].spec));
+  }
+}
+
+content::CatalogDatabase LoadBodyPlanDatabase(const WorkshopRecipeRoot& root) {
+  auto database = content::CatalogDatabase::Load(
+      root.Root(), content::BodyPlanCatalogSources());
+  if (!database) FAIL(database.error());
+  return std::move(*database);
+}
+
+content::BodyPlanCatalog BodyPlansFromDatabase(
+    const content::CatalogDatabase& database) {
+  auto catalog = content::LoadBodyPlans(database);
+  if (!catalog) FAIL(catalog.error());
+  return std::move(*catalog);
+}
+
 constexpr std::array kAssetReferenceColumns{
     kOverrideColumns[0],
     content::ColumnSpec{.name = "archetype",
@@ -456,6 +514,149 @@ TEST_CASE("Catalog layers can reference but cannot author external identities",
                                                AssetReferenceSources(), true,
                                                AssetIdentities())
                     .has_value());
+  }
+}
+
+TEST_CASE("Body plans retain ordered semantic parts and explicit root bindings",
+          "[body-plan-catalog]") {
+  const auto catalog = BodyPlans();
+  const auto& plan = BodyPlan(catalog, "bodyplan.training");
+  REQUIRE(plan.parts.size() == 3);
+  CHECK(plan.parts[0].part == "core");
+  CHECK(plan.parts[1].part == "sense");
+  CHECK(plan.parts[1].name.empty());
+  CHECK(plan.parts[1].bone == plan.parts[0].bone);
+  CHECK(plan.parts[2].bone == 257);
+  CHECK(BodyPlan(catalog, "bodyplan.empty").parts.empty());
+}
+
+TEST_CASE("Body-plan references and part lookup are catalog-owned",
+          "[body-plan-catalog]") {
+  const auto catalog = BodyPlans();
+  const auto other = BodyPlans();
+  const auto reference = catalog.Find("bodyplan.training");
+  if (!reference) FAIL("Missing body plan");
+  CHECK(catalog.FindPart(*reference, "sense") != nullptr);
+  CHECK(catalog.FindPart(*reference, "absent") == nullptr);
+  CHECK(other.FindPart(*reference, "sense") == nullptr);
+  CHECK(other.Get(*reference) == nullptr);
+  CHECK(catalog.Get({}) == nullptr);
+  CHECK(catalog.Get({.index = 2, .catalog = reference->catalog}) == nullptr);
+}
+
+TEST_CASE("Body plans validate bindings against the selected skeleton",
+          "[body-plan-catalog]") {
+  const auto catalog = BodyPlans();
+  const auto& plan = BodyPlan(catalog, "bodyplan.training");
+  CHECK(content::ValidateBodyPlanSkeleton(plan, 258).has_value());
+  const auto boundary = content::ValidateBodyPlanSkeleton(plan, 257);
+  if (boundary) FAIL("Out-of-bounds bone was accepted");
+  CHECK(boundary.error().contains("bodyplan.training/part head: bone 257"));
+  const auto absent = content::ValidateBodyPlanSkeleton(plan, 0);
+  if (absent) FAIL("Absent body was accepted");
+  CHECK(absent.error().contains("part core: bone 0"));
+}
+
+TEST_CASE("Native body plans own more than six parts without truncating text",
+          "[body-plan-catalog]") {
+  content::BodyPlanDefinition definition{.id = "bodyplan.branching",
+                                         .parts = {}};
+  for (std::uint32_t index = 0; index < 8; ++index) {
+    const auto key = "branch-" + std::to_string(index);
+    definition.parts.push_back(
+        {.id = "bodypart.branching." + key,
+         .part = key,
+         .order = index,
+         .bone = 0,
+         .name = "A deliberately long branch display name"});
+  }
+  auto catalog = content::BodyPlanCatalog::Create({definition});
+  if (!catalog) FAIL(catalog.error());
+  definition.parts.clear();
+  const auto& owned = BodyPlan(*catalog, "bodyplan.branching");
+  REQUIRE(owned.parts.size() == 8);
+  CHECK(owned.parts.back().part == "branch-7");
+  CHECK(owned.parts.back().name == "A deliberately long branch display name");
+  CHECK(content::ValidateBodyPlanSkeleton(owned, 1).has_value());
+}
+
+TEST_CASE("Body plans refuse malformed parts with source diagnostics",
+          "[body-plan-catalog][catalog-layers]") {
+  const auto row =
+      GENERATE("part.bad,bodyplan.training,Head?,0,0,Head\n",
+               "part.bad,bodyplan.missing,head,0,0,Head\n",
+               "part.bad,bodyplan.training,head,0,-1,Head\n",
+               "part.bad,bodyplan.training,head,0,4294967296,Head\n",
+               "part.bad,bodyplan.training,head,1,0,Head\n",
+               "part.bad,bodyplan.training,head,0,0,Head\tname\n");
+  const auto catalog =
+      content::ParseBodyPlans(kBodyPlans, std::string(kBodyPartHeader) + row);
+  if (catalog) FAIL("Invalid body part was accepted");
+  CHECK(catalog.error().contains("body-parts.csv:2: column"));
+}
+
+TEST_CASE("Body plans refuse duplicate keys orders and global identities",
+          "[body-plan-catalog]") {
+  const auto rows = GENERATE(
+      "part.same,bodyplan.training,head,0,0,Head\n"
+      "part.same,bodyplan.training,core,1,0,Core\n",
+      "part.a,bodyplan.training,head,0,0,Head\n"
+      "part.b,bodyplan.training,head,1,0,Head\n",
+      "part.a,bodyplan.training,head,0,0,Head\n"
+      "part.b,bodyplan.training,core,0,0,Core\n");
+  CHECK_FALSE(
+      content::ParseBodyPlans(kBodyPlans, std::string(kBodyPartHeader) + rows)
+          .has_value());
+  const auto catalog = BodyPlans();
+  auto plan = BodyPlan(catalog, "bodyplan.training");
+  auto duplicate = plan;
+  duplicate.id = "bodyplan.other";
+  CHECK_FALSE(content::BodyPlanCatalog::Create({plan, duplicate}).has_value());
+  plan.parts.clear();
+  CHECK_FALSE(content::BodyPlanCatalog::Create({plan, plan}).has_value());
+  plan.parts.push_back({.id = "part.bad", .part = "head", .name = "Bad\nname"});
+  CHECK_FALSE(content::BodyPlanCatalog::Create({plan}).has_value());
+}
+
+TEST_CASE("Body-plan layers preserve named bindings through SQLite",
+          "[body-plan-catalog][catalog-layers][catalog-cache]") {
+  WorkshopRecipeRoot root;
+  WriteBodyPlans(root);
+  Layers(root);
+  Write(root.Root() / "patch" / content::kBodyPartsPath,
+        "id,bone,name\nbodypart.training.head,300,Crown\n");
+  const auto database = LoadBodyPlanDatabase(root);
+  const auto catalog = BodyPlansFromDatabase(database);
+  const auto& plan = BodyPlan(catalog, "bodyplan.training");
+  CHECK(plan.parts.at(2).bone == 300);
+  CHECK(plan.parts.at(2).name == "Crown");
+  Publish(database);
+  const auto cached = LoadBodyPlanDatabase(root);
+  CHECK(cached.CacheHit());
+  const auto reloaded = BodyPlansFromDatabase(cached);
+  CHECK(BodyPlan(reloaded, "bodyplan.training") == plan);
+}
+
+TEST_CASE("Body-plan layers refuse orphan parts and invalid merged order",
+          "[body-plan-catalog][catalog-layers]") {
+  WorkshopRecipeRoot root;
+  WriteBodyPlans(root);
+  Layers(root);
+  SECTION("Removing a referenced plan preserves foreign-key enforcement") {
+    Write(root.Root() / "mod" / content::kBodyPlansPath,
+          "id,_op\nbodyplan.training,remove\n");
+    CHECK_FALSE(content::CatalogDatabase::Load(
+                    root.Root(), content::BodyPlanCatalogSources())
+                    .has_value());
+  }
+  SECTION("The typed loader validates merged order before cache publication") {
+    Write(root.Root() / "mod" / content::kBodyPartsPath,
+          "id,order\nbodypart.training.head,4\n");
+    const auto database = LoadBodyPlanDatabase(root);
+    const auto catalog = content::LoadBodyPlans(database);
+    if (catalog) FAIL("Gapped body-part order was accepted");
+    CHECK(catalog.error().contains("body-parts.csv:2: column 'order'"));
+    CHECK(catalog.error().contains("order must be contiguous from zero"));
   }
 }
 
