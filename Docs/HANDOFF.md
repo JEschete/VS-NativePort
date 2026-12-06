@@ -2,7 +2,7 @@
 
 ## Current state
 
-Source revision: `main` at the #198 close-out (`mpd-room` 9, `vs.room-geometry-gltf` 2). [#198](https://github.com/JEschete/VS-NativePort/issues/198) (rooms, #217 step 29) is closed; its criteria map to their evidence in the close-out comment there, and each slice has its own comment.
+Source revision: `main` at `6cfdcf0dd` (`mpd-room` 9, `vs.room-geometry-gltf` 2). [#198](https://github.com/JEschete/VS-NativePort/issues/198) (rooms, #217 step 29) is closed. Its criteria map to their evidence in the close-out comment there, and each slice has its own comment. Since then, [#565](https://github.com/JEschete/VS-NativePort/issues/565) is fixed and closed: the container screen deadlocked on first entry, as found in the owner's Debug playthrough.
 
 - **Converted rooms.** `VS.Extract rooms` (also run by `extract`) converts all 512 `MAP\*.MPD` rooms into `rooms\<name>\`: `room.json` and its navigation, gameplay and effect families, glTF geometry bound to the zone texture pages, and an exact `import\room.json` for the bytes no family holds. Every room rebuilds its MPD byte for byte ([ROOMS.md §6.3](pipeline/ROOMS.md)); the content ledger records the round trips (VR-ROOM-MPD-CONVERSION). A second run leaves every room unchanged, a changed zone converts its rooms again, and a missing dependency fails the run without publishing.
 - **Room ids.** A room's id is the first area-map name among its (zone, slot) placements, numbered when repeated (`room.wine-cellar-2`); rooms no area map names are `room.untitled-NNN`. The disc-file ids (`room.map.mapNNN`) stay only as manifest aliases.
@@ -21,7 +21,7 @@ Follow #217's order and #4's priorities. The next world step is [#201](https://g
 
 Rooms reference other domains by those domains' current ids: enemies and zones (`enemy.map.zoneNNN.SS`, `zone.map.zoneNNN`) are #199, area scenes #201, events #202, sample banks #253, background layouts #210. Script flags stay numbers and saves keep (zone, slot).
 
-Follow-ups, each with its own issue: [#556](https://github.com/JEschete/VS-NativePort/issues/556), [#557](https://github.com/JEschete/VS-NativePort/issues/557), [#558](https://github.com/JEschete/VS-NativePort/issues/558), [#559](https://github.com/JEschete/VS-NativePort/issues/559), [#552](https://github.com/JEschete/VS-NativePort/issues/552), [#554](https://github.com/JEschete/VS-NativePort/issues/554), [#562](https://github.com/JEschete/VS-NativePort/issues/562) (CombatLab's Debug encounter catalog stage since typed room records).
+Follow-ups, each with its own issue: [#556](https://github.com/JEschete/VS-NativePort/issues/556), [#557](https://github.com/JEschete/VS-NativePort/issues/557), [#558](https://github.com/JEschete/VS-NativePort/issues/558), [#559](https://github.com/JEschete/VS-NativePort/issues/559), [#552](https://github.com/JEschete/VS-NativePort/issues/552), [#554](https://github.com/JEschete/VS-NativePort/issues/554), [#562](https://github.com/JEschete/VS-NativePort/issues/562) (CombatLab's Debug encounter catalog stage since typed room records), and [#566](https://github.com/JEschete/VS-NativePort/issues/566) (the MAP172 weapon attach-bone lookup fails and its draw refusal floods the log).
 
 ## Open limits
 
