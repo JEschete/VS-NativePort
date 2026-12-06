@@ -766,9 +766,12 @@ int ConvertTables(const fs::path& root, bool force) {
     VS::Core::LogError("extract", "{}", zones.error());
     return 1;
   }
-  VS::Core::LogInfo("extract",
-                    "zones: {} converted, {} unchanged, {} stale files removed",
-                    zones->converted, zones->unchanged, zones->removed);
+  VS::Core::LogInfo(
+      "extract",
+      "zones: {} converted, {} unchanged, {} stale files removed, "
+      "{} dependency records adopted",
+      zones->converted, zones->unchanged, zones->removed,
+      zones->dependencies_recorded);
   return UpgradeAuthoring(root);
 }
 

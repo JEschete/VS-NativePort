@@ -200,10 +200,10 @@ std::vector<extract::SourceFile> TrapSources() {
 }
 
 // The zone tables the rooms name, as VS.Extract tables writes them.
-void ConvertZones(const ModelRoot& root) {
+void ConvertZones(const ModelRoot& root, bool force = false) {
   VS::test_support::WriteTestFile(root.Root(), content::kActionsPath,
                                   VS::test_support::SyntheticActionsText());
-  static_cast<void>(Required(extract::ConvertDiscZones(root.Root(), false)));
+  static_cast<void>(Required(extract::ConvertDiscZones(root.Root(), force)));
 }
 
 extract::RoomConversionReport Convert(const ModelRoot& root,
@@ -441,7 +441,7 @@ TEST_CASE("A changed zone converts its rooms again",
   // New palette colours, the same size.
   Write(root, "disc/MAP/ZONE001.ZND",
         Required(content::EncodeZndFile(SampleZone(1))));
-  ConvertZones(root);
+  ConvertZones(root, true);
   const auto report = Convert(root);
   CHECK(report.converted == 2);
   CHECK(report.unchanged == 0);

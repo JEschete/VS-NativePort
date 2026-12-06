@@ -145,6 +145,18 @@ std::string HashOf(const SourceFile& source) {
   return Core::Sha256Hex(source.bytes);
 }
 
+SourceHashes::SourceHashes(fs::path root) : root_(std::move(root)) {}
+
+std::expected<std::string, std::string> SourceHashes::Of(
+    std::string_view path) {
+  if (const auto found = hashes_.find(path); found != hashes_.end()) {
+    return found->second;
+  }
+  auto source = ReadSource(root_, path);
+  if (!source) return std::unexpected(source.error());
+  return hashes_.emplace(std::string(path), HashOf(*source)).first->second;
+}
+
 const ConversionOutput* PresentOutput(const fs::path& root,
                                       const ConversionOutput* output) {
   std::error_code error;

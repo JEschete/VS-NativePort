@@ -146,6 +146,7 @@ std::vector<extract::SourceFile> ZoneSources(const Bytes& zone) {
 void RecordArchetype(const fs::path& root) {
   VS::test_support::WriteTestFile(root, content::kActionsPath,
                                   VS::test_support::SyntheticActionsText());
+  VS::test_support::WriteTestFile(root, "models/zud/Z001U00.json", "{}");
   const auto output = [&root](std::string_view id, std::string_view source,
                               std::string_view converter,
                               std::vector<std::string> files) {
@@ -209,6 +210,18 @@ void WriteText(const fs::path& path, std::string_view text) {
   std::ofstream file(path, std::ios::binary | std::ios::trunc);
   file << text;
   REQUIRE(file.good());
+}
+
+void RemoveSourceEntry(const ModelRoot& root, std::string_view source) {
+  const fs::path index = root.Root() / "files.tsv";
+  std::string text = ReadText(index);
+  const auto at = text.find(source);
+  REQUIRE(at != std::string::npos);
+  const auto previous = text.rfind('\n', at);
+  const auto begin = previous == std::string::npos ? 0 : previous + 1;
+  const auto end = text.find('\n', at);
+  text.erase(begin, end == std::string::npos ? end : end - begin + 1);
+  WriteText(index, text);
 }
 
 fs::path TableFile(const ModelRoot& root, ZoneTable table) {
@@ -468,6 +481,37 @@ std::map<std::string, Bytes> OutputFiles(const ModelRoot& root) {
     }
   }
   return files;
+}
+
+struct ZoneSnapshot {
+  std::map<std::string, Bytes> files;
+  std::string manifest;
+
+  explicit ZoneSnapshot(const ModelRoot& root)
+      : files(OutputFiles(root)),
+        manifest(ReadText(root.Root() / "manifest.json")) {}
+
+  void CheckUnchanged(const ModelRoot& root) const {
+    CHECK(OutputFiles(root) == files);
+    CHECK(ReadText(root.Root() / "manifest.json") == manifest);
+  }
+};
+
+void CheckRefusedConversion(const ModelRoot& root, std::string_view reason,
+                            const ZoneSnapshot& before, bool force = false) {
+  const auto converted = extract::ConvertDiscZones(root.Root(), force);
+  REQUIRE_FALSE(converted.has_value());
+  CHECK(converted.error().contains(reason));
+  before.CheckUnchanged(root);
+}
+
+template <typename Edit>
+void EditManifest(const ModelRoot& root, const Edit& edit) {
+  auto manifest = content::LoadConversionManifest(root.Root());
+  if (!manifest || !*manifest) FAIL("fixture conversion manifest missing");
+  edit(**manifest);
+  REQUIRE(
+      extract::WriteConversionManifest(root.Root(), **manifest).has_value());
 }
 
 std::optional<fs::path> RepositoryPath(const fs::path& relative) {
@@ -807,6 +851,132 @@ TEST_CASE("Edited ZND zone tables load until --force replaces them",
   CHECK(Loaded(root) == source);
   CheckRefusedLoads(root);
   CheckLiveReads(root, source);
+}
+
+TEST_CASE("Zone conversion invalidates changed room dependencies",
+          "[content-tables][znd][zone-dependencies]") {
+  const ModelRoot root(ZoneSources(Encoded(SampleZone())));
+  RecordArchetype(root.Root());
+  REQUIRE(Convert(root).converted == 1);
+  const auto original = OutputFiles(root);
+  const auto manifest = ReadText(root.Root() / "manifest.json");
+  const fs::path room = root.Root() / "disc" / "MAP" / "MAP001.MPD";
+  const auto timestamp = fs::last_write_time(room);
+  WriteText(room, std::string(3000, 'x'));
+  fs::last_write_time(room, timestamp);
+  const auto invalidated = extract::ConvertDiscZones(root.Root(), false);
+  REQUIRE_FALSE(invalidated.has_value());
+  CHECK(invalidated.error().contains("dependencies changed"));
+  CHECK(OutputFiles(root) == original);
+  CHECK(ReadText(root.Root() / "manifest.json") == manifest);
+  CHECK(Convert(root, true).converted == 1);
+  const auto before = OutputFiles(root);
+  CHECK(Convert(root).unchanged == 1);
+  CHECK(OutputFiles(root) == before);
+}
+
+TEST_CASE("Zone conversion refuses missing and stale archetypes atomically",
+          "[content-tables][znd][zone-dependencies]") {
+  const ModelRoot root(ZoneSources(Encoded(SampleZone())));
+  RecordArchetype(root.Root());
+  REQUIRE(Convert(root).converted == 1);
+  const ZoneSnapshot before(root);
+  std::string reason;
+  SECTION("deleted source") {
+    REQUIRE(fs::remove(root.Root() / "disc" / fs::path(kZudPath)));
+    reason = "Z001U00.ZUD";
+  }
+  SECTION("deleted files.tsv entry") {
+    RemoveSourceEntry(root, kZudPath);
+    reason = "no extracted .ZUD file";
+  }
+  SECTION("changed source with stale archetype output") {
+    WriteText(root.Root() / "disc" / fs::path(kZudPath),
+              std::string(5000, 'x'));
+    reason = "convert the models first";
+  }
+  SECTION("deleted converted archetype") {
+    REQUIRE(fs::remove(root.Root() / "models/zud/Z001U00.json"));
+    reason = "archetype output files are missing";
+  }
+  for (const bool force : {false, true}) {
+    CheckRefusedConversion(root, reason, before, force);
+  }
+}
+
+TEST_CASE("Zone dependency adoption preserves authored tables",
+          "[content-tables][znd][zone-dependencies]") {
+  const Bytes source = Encoded(SampleZone());
+  const ModelRoot root(ZoneSources(source));
+  RecordArchetype(root.Root());
+  REQUIRE(Convert(root).converted == 1);
+  CheckEditedTemplate(root, source);
+  EditManifest(root, [](content::ConversionManifest& manifest) {
+    for (auto& output : manifest.outputs) {
+      if (output.converter == content::kZndTableConverterName) {
+        output.dependencies.clear();
+      }
+    }
+  });
+  const auto authored = OutputFiles(root);
+  const auto adopted = Convert(root);
+  CHECK(adopted.unchanged == 1);
+  CHECK(adopted.dependencies_recorded == 1);
+  CHECK(OutputFiles(root) == authored);
+  const auto recorded = ReadText(root.Root() / "manifest.json");
+  CHECK(Convert(root).dependencies_recorded == 0);
+  CHECK(ReadText(root.Root() / "manifest.json") == recorded);
+  CHECK(OutputFiles(root) == authored);
+}
+
+TEST_CASE("Zone conversion tracks transitive archetype sources",
+          "[content-tables][znd][zone-dependencies]") {
+  const extract::SourceFile bank{.path = "OBJ/TEST.SEQ",
+                                 .bytes = Bytes(16, std::byte{1})};
+  auto sources = ZoneSources(Encoded(SampleZone()));
+  sources.push_back(bank);
+  const ModelRoot root(sources);
+  RecordArchetype(root.Root());
+  EditManifest(root, [&bank](content::ConversionManifest& manifest) {
+    for (auto& output : manifest.outputs) {
+      if (output.id == kArchetypeId) {
+        output.dependencies.push_back(
+            {.source = bank.path, .source_sha256 = extract::HashOf(bank)});
+      }
+    }
+  });
+  REQUIRE(Convert(root).converted == 1);
+  const ZoneSnapshot before(root);
+  SECTION("deleted source") {
+    REQUIRE(fs::remove(root.Root() / "disc" / fs::path(bank.path)));
+  }
+  SECTION("deleted source index entry") { RemoveSourceEntry(root, bank.path); }
+  SECTION("changed source") {
+    WriteText(root.Root() / "disc" / fs::path(bank.path), std::string(16, 'x'));
+  }
+  CheckRefusedConversion(root, "TEST.SEQ", before);
+}
+
+TEST_CASE("Zone conversion tracks removed room naming sources",
+          "[content-tables][znd][zone-dependencies]") {
+  constexpr std::string_view kSource = "SMALL/SCEN001.ARM";
+  auto sources = ZoneSources(Encoded(SampleZone()));
+  sources.push_back({.path = std::string(kSource), .bytes = Bytes(4)});
+  const ModelRoot root(sources);
+  RecordArchetype(root.Root());
+  REQUIRE(Convert(root).converted == 1);
+  const auto before = OutputFiles(root);
+  const auto recorded = ReadText(root.Root() / "manifest.json");
+  SECTION("deleted file") {
+    REQUIRE(fs::remove(root.Root() / "disc" / fs::path(kSource)));
+  }
+  SECTION("removed from the source inventory") {
+    RemoveSourceEntry(root, kSource);
+  }
+  const auto converted = extract::ConvertDiscZones(root.Root(), false);
+  REQUIRE_FALSE(converted.has_value());
+  CHECK(OutputFiles(root) == before);
+  CHECK(ReadText(root.Root() / "manifest.json") == recorded);
 }
 
 // A zone read that loaded from its conversion has no disc request, yet stays

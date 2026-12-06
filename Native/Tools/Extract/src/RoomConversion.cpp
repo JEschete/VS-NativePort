@@ -149,25 +149,6 @@ Result<Catalogs> LoadCatalogs(const fs::path& root,
   return catalogs;
 }
 
-// Each disc file's hash, read once.
-class SourceHashes {
- public:
-  explicit SourceHashes(fs::path root) : root_(std::move(root)) {}
-
-  Result<std::string> Of(std::string_view path) {
-    if (const auto found = hashes_.find(path); found != hashes_.end()) {
-      return found->second;
-    }
-    auto source = ReadSource(root_, path);
-    if (!source) return std::unexpected(source.error());
-    return hashes_.emplace(std::string(path), HashOf(*source)).first->second;
-  }
-
- private:
-  fs::path root_;
-  std::map<std::string, std::string, std::less<>> hashes_;
-};
-
 // A zone's decoded file and texture pages, read once.
 struct ZoneTextures {
   Content::ZndFile file;

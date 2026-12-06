@@ -8,8 +8,10 @@
 #include <expected>
 #include <filesystem>
 #include <format>
+#include <functional>
 #include <map>
 #include <optional>
+#include <set>
 #include <span>
 #include <string>
 #include <string_view>
@@ -42,6 +44,7 @@ using Content::ConversionOutput;
 using Content::DataStore;
 using Content::ImageDocument;
 using Content::ImageFile;
+using Content::SourceDependency;
 using Content::ZndFileEntry;
 using Content::ZoneRecord;
 using Content::ZoneTable;
@@ -175,26 +178,206 @@ std::vector<std::string> TableFiles() {
   return files;
 }
 
-// Whether every zone's output is unchanged and its files exist.
-bool AllUnchanged(const ConversionManifest& previous, const fs::path& root,
-                  std::span<const SourceFile> zones,
-                  std::vector<ConversionOutput>& kept) {
-  for (const SourceFile& zone : zones) {
-    auto id = Content::DiscFileId(Content::kZoneIdKind, zone.path);
-    if (!id) return false;
-    const ConversionOutput expected{
+class ZoneDependencies {
+ public:
+  ZoneDependencies(const fs::path& root,
+                   std::span<const DataStore::Entry> entries,
+                   const ConversionManifest& previous)
+      : root_(root), entries_(entries), previous_(previous), hashes_(root) {
+    for (const auto& entry : entries) {
+      if (entry.form != kRawForm) continue;
+      sources_.insert(entry.path);
+      if (entry.path.ends_with(Content::kZndExtension) ||
+          (entry.path.starts_with("SMALL/") && entry.path.ends_with(".ARM"))) {
+        room_naming_.insert(entry.path);
+      }
+    }
+  }
+
+  std::expected<std::vector<SourceDependency>, std::string> Of(
+      const SourceFile& source, std::string_view zone_id) {
+    auto zone = Content::DecodeZndFile(source.bytes);
+    if (!zone) {
+      return std::unexpected(std::format("{}: {}", source.path, zone.error()));
+    }
+    std::set<std::string, std::less<>> paths;
+    for (std::size_t slot = 0; slot < zone->rooms.size(); ++slot) {
+      const auto& room = zone->rooms[slot];
+      if (room.sector == 0 && room.bytes == 0) continue;
+      auto file = ZoneFileRead(entries_, room, Content::kRoomExtension);
+      if (!file) {
+        return std::unexpected(
+            std::format("room slot {}: {}", slot, file.error()));
+      }
+      paths.insert((*file)->path);
+    }
+    // Room ids use global placement/name order, including collision suffixes.
+    if (!paths.empty()) paths.insert(room_naming_.begin(), room_naming_.end());
+    for (std::size_t slot = 0; slot < zone->enemies.size(); ++slot) {
+      const auto& enemy = zone->enemies[slot];
+      auto file = ZoneFileRead(entries_, enemy.zud, ".ZUD");
+      if (!file) {
+        return std::unexpected(
+            std::format("enemy {}'s ZUD: {}", slot, file.error()));
+      }
+      auto id = Content::DiscFileId(Content::kArchetypeIdKind, (*file)->path);
+      if (!id) return std::unexpected(id.error());
+      auto added = AddArchetype(*id, (*file)->path,
+                                Content::ZoneEnemyId(zone_id, slot), paths);
+      if (!added) return std::unexpected(added.error());
+    }
+    paths.erase(source.path);
+    std::vector<SourceDependency> dependencies;
+    for (const auto& path : paths) {
+      auto hash = Hash(path);
+      if (!hash) return std::unexpected(hash.error());
+      dependencies.push_back({.source = path, .source_sha256 = *hash});
+    }
+    return dependencies;
+  }
+
+ private:
+  std::expected<std::string, std::string> Hash(std::string_view path) {
+    if (!sources_.contains(path)) {
+      return std::unexpected(
+          std::format("{}: dependency is not a raw files.tsv entry", path));
+    }
+    return hashes_.Of(path);
+  }
+
+  std::expected<void, std::string> AddArchetype(
+      std::string_view id, std::string_view path, std::string_view enemy_id,
+      std::set<std::string, std::less<>>& paths) {
+    const ConversionOutput* output = previous_.Find(id);
+    if (output == nullptr ||
+        output->converter != Content::kZudArchetypeConverterName ||
+        output->source != path) {
+      return std::unexpected(std::format(
+          "{} loads {}, which the {} converter has not recorded (convert "
+          "the models first)",
+          enemy_id, id, Content::kZudArchetypeConverterName));
+    }
+    const auto* files = previous_.FilesOf(*output);
+    if (files == nullptr || files->files.empty() ||
+        PresentOutput(root_, files) == nullptr) {
+      return std::unexpected(
+          std::format("{}: archetype output files are missing", id));
+    }
+    auto checked = CheckRecordedSource(path, output->source_sha256, paths);
+    if (!checked) return checked;
+    for (const auto& dependency : output->dependencies) {
+      checked = CheckRecordedSource(dependency.source, dependency.source_sha256,
+                                    paths);
+      if (!checked) return checked;
+    }
+    return {};
+  }
+
+  std::expected<void, std::string> CheckRecordedSource(
+      std::string_view path, std::string_view recorded,
+      std::set<std::string, std::less<>>& paths) {
+    auto hash = Hash(path);
+    if (!hash) return std::unexpected(hash.error());
+    if (*hash != recorded) {
+      return std::unexpected(std::format(
+          "{}: archetype dependency changed; convert the models first", path));
+    }
+    paths.insert(std::string(path));
+    return {};
+  }
+
+  const fs::path& root_;
+  std::span<const DataStore::Entry> entries_;
+  const ConversionManifest& previous_;
+  SourceHashes hashes_;
+  std::set<std::string, std::less<>> sources_;
+  std::set<std::string, std::less<>> room_naming_;
+};
+
+struct ZoneInput {
+  SourceFile source;
+  ConversionOutput expected;
+};
+
+std::expected<std::vector<ZoneInput>, std::string> ReadZoneInputs(
+    const fs::path& root, const RunStart& start) {
+  ZoneDependencies dependencies(root, start.entries, start.previous);
+  std::vector<ZoneInput> inputs;
+  for (const auto& entry : start.entries) {
+    if (entry.form != kRawForm ||
+        !entry.path.ends_with(Content::kZndExtension)) {
+      continue;
+    }
+    auto source = ReadSource(root, entry.path);
+    if (!source) return std::unexpected(source.error());
+    auto id = Content::DiscFileId(Content::kZoneIdKind, source->path);
+    if (!id) return std::unexpected(id.error());
+    auto related = dependencies.Of(*source, *id);
+    if (!related) {
+      return std::unexpected(
+          std::format("{}: {}", source->path, related.error()));
+    }
+    ConversionOutput expected{
         .id = *id,
-        .source = zone.path,
-        .source_sha256 = HashOf(zone),
+        .source = source->path,
+        .source_sha256 = HashOf(*source),
         .converter = std::string(Content::kZndTableConverterName),
         .files = {},
-        .dependencies = {},
+        .dependencies = *std::move(related),
         .unreferenced = false,
         .note = {},
         .alias_of = {}};
+    inputs.push_back(
+        {.source = *std::move(source), .expected = std::move(expected)});
+  }
+  return inputs;
+}
+
+std::expected<void, std::string> CheckChangedInputs(
+    const ConversionManifest& previous, std::span<const ZoneInput> inputs) {
+  const auto recorded_count =
+      std::ranges::count(previous.outputs, Content::kZndTableConverterName,
+                         &ConversionOutput::converter);
+  if (recorded_count > 0 &&
+      static_cast<std::size_t>(recorded_count) != inputs.size()) {
+    return std::unexpected(
+        "zone source set changed; preserve authored edits or explicitly use "
+        "--force");
+  }
+  for (const auto& recorded : previous.outputs) {
+    if (recorded.converter != Content::kZndTableConverterName) continue;
+    const auto input =
+        std::ranges::find_if(inputs, [&](const ZoneInput& value) {
+          return value.expected.id == recorded.id;
+        });
+    if (input == inputs.end() ||
+        recorded.source_sha256 != input->expected.source_sha256 ||
+        (!recorded.dependencies.empty() &&
+         recorded.dependencies != input->expected.dependencies)) {
+      return std::unexpected(std::format(
+          "{}: source or dependencies changed; preserve authored edits or "
+          "explicitly use --force",
+          recorded.id));
+    }
+  }
+  return {};
+}
+
+bool AllUnchanged(const ConversionManifest& previous, const fs::path& root,
+                  std::span<const ZoneInput> inputs,
+                  std::vector<ConversionOutput>& kept,
+                  ZoneConversionReport& report) {
+  for (const auto& input : inputs) {
+    ConversionOutput expected = input.expected;
+    const ConversionOutput* recorded = previous.Find(expected.id);
+    const bool adopt = recorded != nullptr && recorded->dependencies.empty() &&
+                       !expected.dependencies.empty();
+    if (adopt) expected.dependencies.clear();
     const ConversionOutput* output = MatchingOutput(previous, root, expected);
     if (output == nullptr) return false;
     kept.push_back(*output);
+    kept.back().dependencies = input.expected.dependencies;
+    if (adopt) ++report.dependencies_recorded;
   }
   return true;
 }
@@ -400,24 +583,14 @@ std::expected<Content::ZoneTableText, std::string> CheckedZoneTables(
 }
 
 std::expected<std::vector<ConvertedZone>, std::string> ConvertZoneSources(
-    std::span<const SourceFile> sources,
-    std::span<const DataStore::Entry> entries, const RoomIdentities& rooms,
-    const ConversionManifest& previous) {
+    std::span<const ZoneInput> inputs,
+    std::span<const DataStore::Entry> entries, const RoomIdentities& rooms) {
   std::vector<ConvertedZone> zones;
-  for (const SourceFile& source : sources) {
-    auto zone = ConvertZone({.znd = source, .files = entries, .rooms = &rooms});
+  for (const auto& input : inputs) {
+    auto zone =
+        ConvertZone({.znd = input.source, .files = entries, .rooms = &rooms});
     if (!zone) return std::unexpected(zone.error());
-    for (const Content::ZoneEnemyRecord& enemy : zone->record.enemies) {
-      const ConversionOutput* archetype = previous.Find(enemy.archetype);
-      if (archetype == nullptr ||
-          archetype->converter != Content::kZudArchetypeConverterName) {
-        return std::unexpected(std::format(
-            "{}: {} loads {}, which the {} converter has not recorded (convert "
-            "the models first)",
-            source.path, enemy.id, enemy.archetype,
-            Content::kZudArchetypeConverterName));
-      }
-    }
+    zone->output.dependencies = input.expected.dependencies;
     zones.push_back(std::move(*zone));
   }
   return zones;
@@ -472,6 +645,14 @@ std::expected<ZoneConversionReport, std::string> ConvertDiscZones(
     const fs::path& root, bool force) {
   auto start = StartRun(root);
   if (!start) return std::unexpected(start.error());
+  const auto inputs = ReadZoneInputs(root, *start);
+  if (!inputs) return std::unexpected(inputs.error());
+  const auto rooms = ReadRoomIdentities(root, start->entries);
+  if (!rooms) return std::unexpected(rooms.error());
+  if (!force) {
+    auto checked = CheckChangedInputs(start->previous, *inputs);
+    if (!checked) return std::unexpected(checked.error());
+  }
   const auto version =
       start->previous.converters.find(Content::kZndTableConverterName);
   if (!force && version != start->previous.converters.end() &&
@@ -485,16 +666,6 @@ std::expected<ZoneConversionReport, std::string> ConvertDiscZones(
   const ConversionManifest& previous = start->previous;
   ConverterBatch batch = StartBatch(previous, Content::kZndTableConverterName,
                                     Content::kZndTableConverterVersion, force);
-  std::vector<SourceFile> sources;
-  for (const DataStore::Entry& entry : start->entries) {
-    if (entry.form != kRawForm ||
-        !entry.path.ends_with(Content::kZndExtension)) {
-      continue;
-    }
-    auto source = ReadSource(root, entry.path);
-    if (!source) return std::unexpected(source.error());
-    sources.push_back(std::move(*source));
-  }
   ZoneConversionReport report;
   const bool tables_present =
       std::ranges::all_of(TableFiles(), [&root](const std::string& file) {
@@ -502,16 +673,15 @@ std::expected<ZoneConversionReport, std::string> ConvertDiscZones(
       });
   std::vector<ConversionOutput> kept;
   if (batch.reuse && tables_present &&
-      AllUnchanged(previous, root, sources, kept)) {
+      AllUnchanged(previous, root, *inputs, kept, report)) {
     report.unchanged = kept.size();
     auto removed = PublishUnchanged(root, previous, batch, std::move(kept));
     if (!removed) return std::unexpected(removed.error());
     report.removed = *removed;
     return report;
   }
-  const auto rooms = ReadRoomIdentities(root, start->entries);
-  if (!rooms) return std::unexpected(rooms.error());
-  auto zones = ConvertZoneSources(sources, start->entries, *rooms, previous);
+  report.dependencies_recorded = 0;
+  auto zones = ConvertZoneSources(*inputs, start->entries, *rooms);
   if (!zones) return std::unexpected(zones.error());
   const auto tables = CheckedZoneTables(root, *zones);
   if (!tables) return std::unexpected(tables.error());

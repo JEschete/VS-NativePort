@@ -5,6 +5,7 @@
 #include <expected>
 #include <filesystem>
 #include <functional>
+#include <map>
 #include <optional>
 #include <span>
 #include <string>
@@ -32,6 +33,18 @@ struct SourceFile {
     const std::filesystem::path& root, std::string_view path);
 // Its bytes' SHA-256, as manifest.json records it.
 [[nodiscard]] std::string HashOf(const SourceFile& source);
+
+// Content fingerprints shared by a conversion batch, never cached across runs.
+class SourceHashes {
+ public:
+  explicit SourceHashes(std::filesystem::path root);
+  [[nodiscard]] std::expected<std::string, std::string> Of(
+      std::string_view path);
+
+ private:
+  std::filesystem::path root_;
+  std::map<std::string, std::string, std::less<>> hashes_;
+};
 
 // Reads one disc file by its '/'-separated path.
 using SourceRead = std::expected<SourceFile, std::string>;

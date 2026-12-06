@@ -143,12 +143,27 @@ definitions.
 offset. They are 16-bit: room palette rows and texture pages, kept as the words the zone uploads. Each room's glTF
 material binds a page's packed 4- or 8-bit indices to a palette row, with an indexed preview under `bound\` (§6.3).
 
-**Manifest and reruns.** The manifest has one output per zone (`zone.map.zone009`), listing the fourteen table files it shares with every zone and its own images; an authoring upgrade adds a new table's files to every zone's list. The tables hold every zone, so a run that converts any zone writes them all. A run whose zones are all unchanged writes nothing, so edits survive; `--force` rewrites everything.
+**Manifest and reruns.** The manifest has one output per zone (`zone.map.zone009`), listing the fourteen table files it shares with every zone and its own images; an authoring upgrade adds a new table's files to every zone's list. The tables hold every zone, so a run that converts any zone writes them all.
+
+[#567](https://github.com/JEschete/VS-NativePort/issues/567) adds composite source tracking without changing the
+version-16 table format. A zone records its room and archetype source hashes, including the archetype's transitive
+source dependencies. Zones with rooms also depend on every ZND placement table and `SMALL\*.ARM` naming source:
+semantic names and collision suffixes use global ordering. Each run fingerprints content, not timestamps, and
+checks the current source inventory before authoring upgrades or publication. Changed inputs require `--force`
+to protect authored tables; missing sources, absent archetype outputs and stale archetype conversions are errors
+even with `--force`. Convert the models first when their inputs changed.
+
+An unchanged run leaves authored files untouched. Older outputs with no dependency list acquire the newly
+validated hashes in the manifest only; the command reports how many records it adopted. This establishes
+tracking from that run, not evidence that previously untracked dependencies were historically unchanged.
+`--force` regenerates every zone's tables and images from valid current sources.
 
 **Refusals.** The converter writes nothing unless every zone's rows and images rebuild the source file byte for byte and the tables read back to the same rows. It refuses:
 - a room or ZUD entry whose sector starts no extracted MPD or ZUD, or whose size is not that file's read;
 - an empty texture table;
-- an archetype that the `zud-json` converter has not recorded ("convert the models first").
+- an archetype that the `zud-json` converter has not recorded, whose output files are missing, or whose source
+  hashes are stale ("convert the models first");
+- a required dependency missing from the extracted files or the raw source inventory.
 
 **Runtime.** The room loader's zone read (`RoomLoadingLive`, `BeginConvertedZoneRead`) fills the block the disc read
 would have filled from `Content::LoadConvertedZone` and never reads the zone file. It completes in the requesting

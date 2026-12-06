@@ -51,16 +51,20 @@ struct ConvertedZone {
 
 struct ZoneConversionReport {
   std::size_t converted = 0;
-  std::size_t unchanged = 0;  // source and converter version match
-  std::size_t removed = 0;    // files no current output lists
+  std::size_t unchanged = 0;              // source and converter version match
+  std::size_t removed = 0;                // files no current output lists
+  std::size_t dependencies_recorded = 0;  // previously untracked outputs
 };
 
 // Converts every ZND files.tsv lists under `root` and records them in
 // root\manifest.json. The zud-json outputs of the archetypes the zones name
 // must already be recorded. When every zone's source and the converter
-// version are unchanged and the files exist, nothing is written (so edits to
-// the tables survive) unless `force`. Every zone converts and the tables read
-// back to the same rows before anything is written.
+// version and source dependencies are unchanged and the files exist, the
+// authored files stay untouched. Changed inputs require `force`; missing or
+// stale archetype inputs fail even then. Older untracked outputs acquire
+// validated dependency hashes without replacing authored files.
+// Every zone converts and the tables read back to the same rows before
+// anything is written.
 [[nodiscard]] std::expected<ZoneConversionReport, std::string> ConvertDiscZones(
     const std::filesystem::path& root, bool force);
 
