@@ -76,6 +76,7 @@ must still be usable; gameplay policy and file-format limits are different.
 | 6.2.5 | [WEAPONS_AND_ARCHETYPES](pipeline/WEAPONS_AND_ARCHETYPES.md#625-enemy-archetypes-zud--json-200-516) | Enemy archetypes (ZUD → JSON, #200, #516) |
 | 6.2.6 | [SHP_FIELDS](pipeline/SHP_FIELDS.md#626-shp-layout-and-bone-fields-520) | SHP layout and bone fields (#520) |
 | 6.3 | [ROOMS](pipeline/ROOMS.md#63-rooms-mpd--room-json--gltf-198) | Rooms (MPD → room JSON + glTF, #198) |
+| 6.3.1 | [ROOMS_COLD_READ](pipeline/ROOMS_COLD_READ.md#631-seeded-room-cold-read) | Seeded room cold read (#198) |
 | 6.4 | [IMAGES](pipeline/IMAGES.md#64-textures-and-images-timgimfbtfbcbin-art--png--imagejson) | Textures and images (TIM/GIM/FBT/FBC/BIN art → PNG + `.image.json`) |
 | 6.4.1 | [BACKGROUNDS](pipeline/BACKGROUNDS.md#641-far-background-layouts) | FAR background layouts |
 | 6.4.2 | [ENDING_ART](pipeline/ENDING_ART.md#642-ending-staff-roll-art-62-498) | Ending staff-roll art (#62, #498) |

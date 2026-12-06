@@ -2,6 +2,7 @@
 
 import copy
 import json
+import random
 import re
 import unittest
 from pathlib import Path
@@ -20,6 +21,19 @@ def load(path: Path) -> dict:
     return json.loads(path.read_text(encoding="utf-8"))
 
 
+def schema_validator(
+    schema_file: str, referenced: tuple[str, ...] = ()
+) -> Draft202012Validator:
+    """A validator of schema_file, resolving the schemas it references."""
+    schema = load(SCHEMAS / schema_file)
+    Draft202012Validator.check_schema(schema)
+    registry = Registry()
+    for name in referenced:
+        other = load(SCHEMAS / name)
+        registry = registry.with_resource(other["$id"], Resource.from_contents(other))
+    return Draft202012Validator(schema, registry=registry)
+
+
 class SchemaChecks:
     """Checks one schema against its native header and writer's fixture."""
 
@@ -32,16 +46,8 @@ class SchemaChecks:
 
     @classmethod
     def setUpClass(cls) -> None:
-        schema = load(SCHEMAS / cls.schema_file)
-        Draft202012Validator.check_schema(schema)
-        registry = Registry()
-        for name in cls.referenced:
-            other = load(SCHEMAS / name)
-            registry = registry.with_resource(
-                other["$id"], Resource.from_contents(other)
-            )
-        cls.schema = schema
-        cls.validator = Draft202012Validator(schema, registry=registry)
+        cls.validator = schema_validator(cls.schema_file, cls.referenced)
+        cls.schema = cls.validator.schema
         cls.sample = load(FIXTURES / cls.fixture_directory / cls.fixture)
 
     def edits(self) -> dict:
@@ -849,12 +855,6 @@ class RoomGameplaySchemaTests(SchemaChecks, unittest.TestCase):
             "the numbered object surface": lambda d: d["placements"][1].update(
                 surface=0
             ),
-            "a blade without its evil class": lambda d: d["loot"]["weapon"][
-                "blade"
-            ]["classes"].pop("evil"),
-            "a blade class past the six": lambda d: d["loot"]["weapon"]["blade"][
-                "classes"
-            ].update(class_7=0),
             "a numbered gimmick": lambda d: d["placements"][1].update(gimmick=1),
             "an unknown gimmick": lambda d: d["placements"][1].update(
                 gimmick="crate"
@@ -869,6 +869,12 @@ class RoomGameplaySchemaTests(SchemaChecks, unittest.TestCase):
                 1
             ].update(gimmick="sliding"),
             "durability 16": lambda d: d["placements"][1].update(durability=16),
+            "a blade without its evil class": lambda d: d["loot"]["weapon"][
+                "blade"
+            ]["classes"].pop("evil"),
+            "a blade class past the six": lambda d: d["loot"]["weapon"]["blade"][
+                "classes"
+            ].update(class_7=0),
             "a numbered blade category": lambda d: d["loot"]["weapon"][
                 "blade"
             ].update(category=1),
@@ -1051,6 +1057,211 @@ class RoomSchemaDescriptionTests(unittest.TestCase):
             for at in undescribed(load(path))
         ]
         self.assertEqual(missing, [])
+
+
+EXTRACTED_ROOMS = ROOT / "Native" / "data" / "rooms"
+COLD_READ_FAMILIES = ("geometry", "navigation", "effects", "gameplay")
+AI_LISTS = ("routes", "patrol_routes", "platform_links", "blocked_directions")
+ROOM_MEMBERS = {
+    "navigation": {
+        "lists": ("tiles", "floor_triggers", "locks", "view_occlusion", "platforms"),
+        "records": ("collision", "camera_bounds"),
+    },
+    "gameplay": {
+        "lists": (
+            "doors",
+            "minimap",
+            "containers",
+            "sound_effects",
+            "triggers",
+            "door_scripts",
+            "placements",
+        ),
+        "records": ("environment", "entry_script", "tiled_background"),
+    },
+}
+
+
+def cold_read_pools(rooms: Path) -> dict[str, dict[str, list[tuple[str, str, str]]]]:
+    """Each family's records by kind, as (room id, file, JSON pointer)."""
+    pools: dict[str, dict[str, list[tuple[str, str, str]]]] = {
+        family: {} for family in COLD_READ_FAMILIES
+    }
+
+    def add(family: str, kind: str, room: str, file: str, pointer: str) -> None:
+        pools[family].setdefault(kind, []).append((room, file, pointer))
+
+    for directory in sorted(path for path in rooms.iterdir() if path.is_dir()):
+        if not (directory / "room.json").exists():
+            continue
+        room = load(directory / "room.json")
+        rid = room["id"]
+        if (directory / "geometry.gltf").exists():
+            gltf = load(directory / "geometry.gltf")
+            for index in range(1, len(gltf["nodes"])):
+                add(
+                    "geometry", "group", rid, "geometry.gltf", f"/nodes/{index}/extras/vs"
+                )
+            for index in range(len(gltf.get("materials", []))):
+                add(
+                    "geometry",
+                    "material",
+                    rid,
+                    "geometry.gltf",
+                    f"/materials/{index}/extras/vs",
+                )
+            for index, mesh in enumerate(gltf.get("meshes", [])):
+                for primitive in range(len(mesh["primitives"])):
+                    add(
+                        "geometry",
+                        "primitive",
+                        rid,
+                        "geometry.gltf",
+                        f"/meshes/{index}/primitives/{primitive}/extras/vs",
+                    )
+        for family, members in ROOM_MEMBERS.items():
+            records = room[family]
+            if not isinstance(records, dict) or not records:
+                continue
+            for key in members["lists"]:
+                for index in range(len(records.get(key) or [])):
+                    add(family, key, rid, "room.json", f"/{family}/{key}/{index}")
+            for key in members["records"]:
+                if records.get(key) is not None:
+                    add(family, key, rid, "room.json", f"/{family}/{key}")
+        ai = (room["navigation"] or {}).get("ai")
+        if ai is not None:
+            add("navigation", "ai", rid, "room.json", "/navigation/ai")
+            for key in AI_LISTS:
+                for index in range(len(ai.get(key) or [])):
+                    add(
+                        "navigation",
+                        f"ai.{key}",
+                        rid,
+                        "room.json",
+                        f"/navigation/ai/{key}/{index}",
+                    )
+        effects = room["effects"]
+        if isinstance(effects, dict) and effects:
+            lighting = effects.get("lighting")
+            if lighting is not None:
+                add(
+                    "effects",
+                    "lighting.fallback",
+                    rid,
+                    "room.json",
+                    "/effects/lighting/fallback",
+                )
+                for index in range(len(lighting["floor"])):
+                    add(
+                        "effects",
+                        "lighting.floor",
+                        rid,
+                        "room.json",
+                        f"/effects/lighting/floor/{index}",
+                    )
+            for key in ("texture_effects", "effect_scripts"):
+                for index in range(len(effects.get(key) or [])):
+                    add("effects", key, rid, "room.json", f"/effects/{key}/{index}")
+        loot = (room["gameplay"] or {}).get("loot")
+        if loot is not None:
+            for key in ("items", "armor"):
+                for index in range(len(loot.get(key) or [])):
+                    add(
+                        "gameplay",
+                        f"loot.{key}",
+                        rid,
+                        "room.json",
+                        f"/gameplay/loot/{key}/{index}",
+                    )
+    return pools
+
+
+def cold_read_sample(
+    family: str, kinds: dict[str, list[tuple[str, str, str]]]
+) -> list[tuple[str, str, str, str]]:
+    """Five records: the kinds in a seeded order, a seeded record of each."""
+    rng = random.Random(f"198:room-{family}:1")
+    order = rng.sample(sorted(kinds), len(kinds))
+    picked = []
+    for index in range(5):
+        kind = order[index % len(order)]
+        picked.append((kind, *rng.choice(kinds[kind])))
+    return picked
+
+
+def pointer_parts(pointer: str) -> list[str]:
+    parts = pointer.split("/")[1:]
+    return [part.replace("~1", "/").replace("~0", "~") for part in parts]
+
+
+def at_pointer(document, pointer: str):
+    value = document
+    for part in pointer_parts(pointer):
+        value = value[int(part)] if isinstance(value, list) else value[part]
+    return value
+
+
+def set_at_pointer(document, pointer: str, value) -> None:
+    *parents, last = pointer_parts(pointer)
+    parent = at_pointer(document, "".join(f"/{part}" for part in parents))
+    parent[int(last) if isinstance(parent, list) else last] = value
+
+
+class RoomColdReadTests(unittest.TestCase):
+    """The seeded room cold read (#198, ROOMS_COLD_READ.md) on the extracted rooms.
+
+    RoomColdReadTests.cpp reads, writes back, encodes and loads the same edits.
+    """
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        if not EXTRACTED_ROOMS.is_dir():
+            raise unittest.SkipTest("Extracted Native/data is unavailable")
+        cls.fixture = load(FIXTURES / "rooms" / "cold-read-edits.json")
+        cls.validators = {
+            "room.json": schema_validator(
+                "rooms/room.schema.json", RoomSchemaTests.referenced
+            ),
+            "geometry.gltf": schema_validator("rooms/room-geometry-gltf.schema.json"),
+        }
+
+    def test_the_seed_selects_the_recorded_records(self) -> None:
+        pools = cold_read_pools(EXTRACTED_ROOMS)
+        sampled = [
+            (family, *record)
+            for family in COLD_READ_FAMILIES
+            for record in cold_read_sample(family, pools[family])
+        ]
+        recorded = [
+            (each["family"], each["kind"], each["room"], each["file"], each["record"])
+            for each in self.fixture["records"]
+        ]
+        self.assertEqual(recorded, sampled)
+
+    def test_each_edit_changes_its_record_and_stays_valid(self) -> None:
+        for record in self.fixture["records"]:
+            with self.subTest(record["room"], record=record["record"]):
+                directory = EXTRACTED_ROOMS / record["room"].removeprefix("room.")
+                document = load(directory / record["file"])
+                owner = record["record"].removesuffix("/extras/vs")
+                before = copy.deepcopy(at_pointer(document, owner))
+                for edit in record["edits"]:
+                    self.assertTrue(edit["pointer"].startswith(owner))
+                    value = at_pointer(document, edit["pointer"])
+                    if "at" in edit:
+                        data = bytearray.fromhex(value)
+                        start, end = edit["at"], edit["at"] + len(edit["from"]) // 2
+                        self.assertEqual(data[start:end].hex(), edit["from"])
+                        data[start:end] = bytes.fromhex(edit["to"])
+                        self.assertEqual(len(data), len(value) // 2)
+                        set_at_pointer(document, edit["pointer"], data.hex())
+                    else:
+                        self.assertEqual(value, edit["from"])
+                        set_at_pointer(document, edit["pointer"], edit["to"])
+                self.assertNotEqual(at_pointer(document, owner), before)
+                errors = self.validators[record["file"]].iter_errors(document)
+                self.assertEqual([error.message for error in errors], [])
 
 
 if __name__ == "__main__":

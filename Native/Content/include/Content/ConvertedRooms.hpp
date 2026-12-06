@@ -14,10 +14,13 @@
 #include "Content/CdDrive.hpp"
 #include "Content/ConvertedZones.hpp"
 #include "Content/DataStore.hpp"
+#include "Content/ImageFiles.hpp"
+#include "Content/JsonText.hpp"
 #include "Content/RoomDefinition.hpp"
 #include "Content/RoomGameplay.hpp"
 #include "Content/RoomGeometry.hpp"
 #include "Content/RoomNavigation.hpp"
+#include "Content/RoomReferences.hpp"
 #include "Content/ZoneTables.hpp"
 
 // Converted rooms the room loader reads in place of MAP\MAP*.MPD
@@ -48,7 +51,32 @@ using SharedRoom = std::shared_ptr<const ConvertedRoom>;
 [[nodiscard]] std::expected<std::vector<RoomZoneTexture>, std::string>
 LoadZoneRoomTextures(const DataStore& store, const ZoneRecord& zone);
 
-// Room `room_id` read from its mpd-room output.
+// A converted room as its author edits it: room.json, the reader of the files
+// beside it (geometry.gltf and .bin, the collision images), and the
+// references and zone texture pages they read against. An authoring tool
+// reads the source, changes the JSON or serves changed files, and reads the
+// result with ConvertedRoomOf, as the game loads it.
+struct ConvertedRoomSource {
+  std::string id;
+  std::string zone;  // as ConvertedRoom::zone
+  JsonDocument json;
+  ImageFileReader read;
+  std::string where;  // rooms/<slug>/room.json, for errors
+  RoomReferences references;
+  std::vector<RoomZoneTexture> textures;
+};
+
+// Room `room_id`'s source from its mpd-room output, checked against its
+// conversion; its records are not read.
+[[nodiscard]] std::expected<ConvertedRoomSource, std::string>
+ReadConvertedRoomSource(const DataStore& store, std::string_view room_id);
+
+// The room `source` holds (RoomOf). Refuses a room.json naming another room.
+[[nodiscard]] std::expected<SharedRoom, std::string> ConvertedRoomOf(
+    const ConvertedRoomSource& source);
+
+// Room `room_id` read from its mpd-room output: ConvertedRoomOf its
+// ReadConvertedRoomSource.
 [[nodiscard]] std::expected<SharedRoom, std::string> LoadConvertedRoom(
     const DataStore& store, std::string_view room_id);
 

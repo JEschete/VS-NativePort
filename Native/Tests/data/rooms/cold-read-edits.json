@@ -1,0 +1,206 @@
+{
+  "seed": "198:room-<family>:1",
+  "records": [
+    {
+      "family": "geometry",
+      "kind": "material",
+      "room": "room.natures-womb",
+      "file": "geometry.gltf",
+      "record": "/materials/2/extras/vs",
+      "edits": [
+        {"pointer": "/materials/2/extras/vs/blend", "from": "opaque", "to": "average"},
+        {"pointer": "/materials/2/alphaMode", "from": "MASK", "to": "BLEND"}
+      ]
+    },
+    {
+      "family": "geometry",
+      "kind": "group",
+      "room": "room.untitled-135",
+      "file": "geometry.gltf",
+      "record": "/nodes/33/extras/vs",
+      "edits": [
+        {"pointer": "/nodes/33/extras/vs/culled_camera_yaws", "from": [0, 45, 90, 135, 315], "to": [0, 45, 90, 135]}
+      ]
+    },
+    {
+      "family": "geometry",
+      "kind": "primitive",
+      "room": "room.the-reapers-victims",
+      "file": "geometry.gltf",
+      "record": "/meshes/26/primitives/0/extras/vs",
+      "edits": [
+        {"pointer": "/meshes/26/primitives/0/material", "from": 10, "to": 9}
+      ]
+    },
+    {
+      "family": "geometry",
+      "kind": "material",
+      "room": "room.the-fallen-hall",
+      "file": "geometry.gltf",
+      "record": "/materials/4/extras/vs",
+      "edits": [
+        {"pointer": "/materials/4/extras/vs/row", "from": 0, "to": 1}
+      ]
+    },
+    {
+      "family": "geometry",
+      "kind": "group",
+      "room": "room.parting-regrets",
+      "file": "geometry.gltf",
+      "record": "/nodes/17/extras/vs",
+      "edits": [
+        {"pointer": "/nodes/17/extras/vs/hidden", "from": false, "to": true}
+      ]
+    },
+    {
+      "family": "navigation",
+      "kind": "ai.patrol_routes",
+      "room": "room.untitled-000",
+      "file": "room.json",
+      "record": "/navigation/ai/patrol_routes/0",
+      "edits": [
+        {"pointer": "/navigation/ai/patrol_routes/0/3", "from": [13, 14], "to": [7, 7]}
+      ]
+    },
+    {
+      "family": "navigation",
+      "kind": "camera_bounds",
+      "room": "room.untitled-136",
+      "file": "room.json",
+      "record": "/navigation/camera_bounds",
+      "edits": [
+        {"pointer": "/navigation/camera_bounds/max", "from": [22, 22], "to": [20, 22]}
+      ]
+    },
+    {
+      "family": "navigation",
+      "kind": "platforms",
+      "room": "room.into-holy-battle",
+      "file": "room.json",
+      "record": "/navigation/platforms/0",
+      "edits": [
+        {"pointer": "/navigation/platforms/0/waypoints/1/wait_ticks", "from": 60, "to": 90}
+      ]
+    },
+    {
+      "family": "navigation",
+      "kind": "view_occlusion",
+      "room": "room.rue-volnac",
+      "file": "room.json",
+      "record": "/navigation/view_occlusion/69",
+      "edits": [
+        {"pointer": "/navigation/view_occlusion/69/hide_groups", "from": [12, 19, 22, 25, 26, 39, 40, 41, 42], "to": [12, 19, 22, 25, 26, 39, 40, 41]}
+      ]
+    },
+    {
+      "family": "navigation",
+      "kind": "floor_triggers",
+      "room": "room.the-colds-bridle",
+      "file": "room.json",
+      "record": "/navigation/floor_triggers/2",
+      "edits": [
+        {"pointer": "/navigation/floor_triggers/2/trap/action", "from": "action.poison-panel", "to": "action.paralysis-panel"}
+      ]
+    },
+    {
+      "family": "effects",
+      "kind": "lighting.floor",
+      "room": "room.the-oven-at-neisse",
+      "file": "room.json",
+      "record": "/effects/lighting/floor/7",
+      "edits": [
+        {"pointer": "/effects/lighting/floor/7/colors/0", "from": [71, 87, 67], "to": [110, 87, 67]}
+      ]
+    },
+    {
+      "family": "effects",
+      "kind": "lighting.fallback",
+      "room": "room.traitors-parting",
+      "file": "room.json",
+      "record": "/effects/lighting/fallback",
+      "edits": [
+        {"pointer": "/effects/lighting/fallback/rgb", "from": [45, 43, 41], "to": [90, 86, 82]}
+      ]
+    },
+    {
+      "family": "effects",
+      "kind": "texture_effects",
+      "room": "room.noble-gold-and-silk",
+      "file": "room.json",
+      "record": "/effects/texture_effects/1",
+      "edits": [
+        {"pointer": "/effects/texture_effects/1/active", "from": false, "to": true}
+      ]
+    },
+    {
+      "family": "effects",
+      "kind": "effect_scripts",
+      "room": "room.untitled-004",
+      "file": "room.json",
+      "record": "/effects/effect_scripts/2",
+      "edits": [
+        {"pointer": "/effects/effect_scripts/2/commands/0/spin", "from": [0, 42, 0], "to": [0, 84, 0]}
+      ]
+    },
+    {
+      "family": "effects",
+      "kind": "lighting.floor",
+      "room": "room.the-lunatic-veins",
+      "file": "room.json",
+      "record": "/effects/lighting/floor/23",
+      "edits": [
+        {"pointer": "/effects/lighting/floor/23/colors/1", "from": [60, 60, 100], "to": [60, 60, 160]}
+      ]
+    },
+    {
+      "family": "gameplay",
+      "kind": "minimap",
+      "room": "room.corridor-of-tales",
+      "file": "room.json",
+      "record": "/gameplay/minimap/0",
+      "edits": [
+        {"pointer": "/gameplay/minimap/0/doors/1/state", "from": ["hidden-1"], "to": []}
+      ]
+    },
+    {
+      "family": "gameplay",
+      "kind": "placements",
+      "room": "room.untitled-055",
+      "file": "room.json",
+      "record": "/gameplay/placements/8",
+      "edits": [
+        {"pointer": "/gameplay/placements/8/tile/x", "from": 5, "to": 6}
+      ]
+    },
+    {
+      "family": "gameplay",
+      "kind": "entry_script",
+      "room": "room.untitled-218",
+      "file": "room.json",
+      "record": "/gameplay/entry_script",
+      "edits": [
+        {"pointer": "/gameplay/entry_script/code", "at": 1, "from": "07", "to": "08"}
+      ]
+    },
+    {
+      "family": "gameplay",
+      "kind": "loot.items",
+      "room": "room.bandits-hideout",
+      "file": "room.json",
+      "record": "/gameplay/loot/items/1",
+      "edits": [
+        {"pointer": "/gameplay/loot/items/1/count", "from": 3, "to": 5}
+      ]
+    },
+    {
+      "family": "gameplay",
+      "kind": "door_scripts",
+      "room": "room.the-end-of-the-line",
+      "file": "room.json",
+      "record": "/gameplay/door_scripts/0",
+      "edits": [
+        {"pointer": "/gameplay/door_scripts/0/dialog_strings", "at": 21, "from": "2f32262e2827", "to": "3628242f2827"}
+      ]
+    }
+  ]
+}

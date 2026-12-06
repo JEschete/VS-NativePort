@@ -404,6 +404,7 @@
     <ClCompile Include="src\RewardFlowLiveTests.cpp" />
     <ClCompile Include="src\RewardFlowTests.cpp" />
     <ClCompile Include="src\RoomAiMapTests.cpp" />
+    <ClCompile Include="src\RoomColdReadTests.cpp" />
     <ClCompile Include="src\RoomConversionTests.cpp" />
     <ClCompile Include="src\RoomDefinitionTests.cpp" />
     <ClCompile Include="src\RoomDrawTests.cpp" />

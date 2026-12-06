@@ -191,8 +191,8 @@ Result<std::vector<RoomZoneTexture>> LoadZoneRoomTextures(
   return textures;
 }
 
-Result<SharedRoom> LoadConvertedRoom(const DataStore& store,
-                                     std::string_view room_id) {
+Result<ConvertedRoomSource> ReadConvertedRoomSource(const DataStore& store,
+                                                    std::string_view room_id) {
   auto file = ReadRoomJson(store, room_id);
   if (!file) return std::unexpected(file.error());
   auto zones = LoadConvertedZoneTables(store);
@@ -209,25 +209,41 @@ Result<SharedRoom> LoadConvertedRoom(const DataStore& store,
   if (!references) {
     return std::unexpected(std::format("{}: {}", room_id, references.error()));
   }
-  ConvertedRoom room{.id = std::string(room_id), .zone = {}, .room = {}};
-  std::vector<RoomZoneTexture> textures;
+  ConvertedRoomSource source{.id = std::string(room_id),
+                             .zone = {},
+                             .json = std::move(file->json),
+                             .read = std::move(file->read),
+                             .where = std::move(file->where),
+                             .references = *std::move(references),
+                             .textures = {}};
   if (const ZoneRecord* const zone = ZoneHolding(**zones, room_id)) {
-    room.zone = zone->id;
+    source.zone = zone->id;
     auto loaded = LoadZoneRoomTextures(store, *zone);
     if (!loaded) {
       return std::unexpected(std::format("{}: {}", room_id, loaded.error()));
     }
-    textures = *std::move(loaded);
+    source.textures = *std::move(loaded);
   }
-  auto document =
-      RoomOf(file->json, *references, file->read, textures, file->where);
+  return source;
+}
+
+Result<SharedRoom> ConvertedRoomOf(const ConvertedRoomSource& source) {
+  auto document = RoomOf(source.json, source.references, source.read,
+                         source.textures, source.where);
   if (!document) return std::unexpected(document.error());
-  if (document->id != room_id) {
-    return std::unexpected(
-        std::format("{} names {}, not {}", file->where, document->id, room_id));
+  if (document->id != source.id) {
+    return std::unexpected(std::format("{} names {}, not {}", source.where,
+                                       document->id, source.id));
   }
-  room.room = std::move(document->room);
-  return std::make_shared<const ConvertedRoom>(std::move(room));
+  return std::make_shared<const ConvertedRoom>(ConvertedRoom{
+      .id = source.id, .zone = source.zone, .room = std::move(document->room)});
+}
+
+Result<SharedRoom> LoadConvertedRoom(const DataStore& store,
+                                     std::string_view room_id) {
+  auto source = ReadConvertedRoomSource(store, room_id);
+  if (!source) return std::unexpected(source.error());
+  return ConvertedRoomOf(*source);
 }
 
 Result<RoomRecordsReader> RoomRecordsReader::Open(const DataStore& store) {
