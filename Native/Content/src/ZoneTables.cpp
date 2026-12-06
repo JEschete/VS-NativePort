@@ -82,6 +82,16 @@ constexpr std::array<EnumValue, 4> kTileStepLimits{{
     {2, "three-tiles"},
     {3, "four-tiles"},
 }};
+constexpr std::array<EnumValue, 8> kMovementFlags{{
+    {0x01, "stationary-marker"},
+    {0x02, "walk"},
+    {0x04, "run"},
+    {0x08, "fixed-distance"},
+    {0x10, "flight-walk"},
+    {0x20, "flight-run"},
+    {0x40, "drop-walk"},
+    {0x80, "drop-run"},
+}};
 // A part's category names a different list for each kind of part: blades
 // kBladeCategories, grips kGripTypes, shields, armour and accessories
 // kWornCategories, and gems none.
@@ -421,7 +431,8 @@ struct TableLayout {
 
   // An unsigned set of named bits; `domain` must name every bit.
   void Flags(std::string_view name, std::size_t offset, std::size_t size,
-             std::string_view description, std::span<const EnumValue> domain) {
+             std::string_view description, std::span<const EnumValue> domain,
+             std::string_view legacy_name = {}) {
     fields.push_back({.column = name,
                       .offset = offset,
                       .size = size,
@@ -436,7 +447,8 @@ struct TableLayout {
                        .maximum = (std::int64_t{1} << width) - 1,
                        .references = {},
                        .description = description,
-                       .enumeration = domain});
+                       .enumeration = domain,
+                       .legacy_name = legacy_name});
   }
 
   // A name slot as optional text (ZoneNameText).
@@ -561,19 +573,26 @@ void AddEnemyIdentityFields(TableLayout& table) {
   table.Add("recovery_delay_bonus", enemy_layout::kRecoveryDelay, 1, false,
             "added to the recovery delay of each action the enemy takes but "
             "actions 22-53; the runtime keeps its low six bits");
-  table.Add("movement_class", enemy_layout::kMovement, 1, false,
-            "movement/body-load selector, not equipment material; packed "
-            "semantics remain under investigation",
-            {}, "material");
+  table.Flags(
+      "movement_class", enemy_layout::kMovement, 1,
+      "movement capabilities using walk_speed; none or stationary-marker "
+      "alone grants no locomotion capability. Exact flight-walk/flight-run "
+      "starts airborne; exact drop-walk/drop-run starts jumping. Combinations "
+      "do not select those initial placements. Not equipment material",
+      kMovementFlags, "material");
   table.Add("walk_speed", enemy_layout::kWalkSpeed, 1, false,
             "walking speed; the enemy walks at 9/10 of it");
   // decomp: func_800E6178 (src/BATTLE/BATTLE.PRG/7CD68.c:342) packs this
   // byte above movement_class in the AI's locomotion flags.
-  table.Add("gait_class", enemy_layout::kGait, 1, false,
-            "locomotion flags beside movement_class: 8 makes the AI's moves "
-            "one run step long; scripted moves run, not walk, at 2 or 64 (to "
-            "a tile), 4 or 128 (facing), 16 or 32 (the two flights); packed "
-            "semantics remain under investigation");
+  table.Flags(
+      "gait_class", enemy_layout::kGait, 1,
+      "alternate movement capabilities using run_speed, not initial "
+      "placement; tile-walking uses walk/drop-walk, running uses run/drop-run, "
+      "vertical walk/run uses flight-walk/flight-run. Direction-walking "
+      "retains its walk_speed bit test instead. fixed-distance "
+      "fixes the AI move distance to this step unless movement_class already "
+      "selects fixed-distance. none or stationary-marker grants no capability",
+      kMovementFlags);
   table.Add("run_speed", enemy_layout::kRunSpeed, 1, false,
             "running speed; the enemy runs at 9/10 of it");
   // decomp: applyStatus (src/BATTLE/BATTLE.PRG/146C.c:11129) masks the
@@ -1834,9 +1853,8 @@ std::expected<void, std::string> SplitColumn(const TableLayout& layout,
   return {};
 }
 
-// A flags cell written as a number (in either the signed or the unsigned form
-// of its bytes) as its member names; nothing for a cell that is not a number,
-// which the schema then reads as names.
+// Numeric flags become member names. Old status immunities also accepted a
+// signed word; movement capabilities have always been unsigned bytes.
 std::expected<std::optional<std::string>, std::string> NamedFlagsCell(
     const ColumnSpec& column, std::string_view cell, std::string_view file,
     std::size_t line) {
@@ -1847,7 +1865,8 @@ std::expected<std::optional<std::string>, std::string> NamedFlagsCell(
       parsed.ptr != first + cell.size()) {
     return std::nullopt;
   }
-  const std::int64_t lowest = -((column.maximum + 1) / 2);
+  const std::int64_t lowest =
+      column.name == "status_immunities" ? -((column.maximum + 1) / 2) : 0;
   if (parsed.ec != std::errc() || value < lowest || value > column.maximum) {
     return std::unexpected(CellError(
         file, line, column.name,
@@ -1873,7 +1892,10 @@ std::expected<std::size_t, std::string> NameFlagsCells(
   const auto& header = records.front().fields;
   for (const ColumnSpec& column : layout.columns) {
     if (column.type != ColumnType::kFlags) continue;
-    const auto found = std::ranges::find(header, column.name);
+    auto found = std::ranges::find(header, column.name);
+    if (found == header.end() && !column.legacy_name.empty()) {
+      found = std::ranges::find(header, column.legacy_name);
+    }
     if (found == header.end()) continue;
     const auto at = static_cast<std::size_t>(found - header.begin());
     for (std::size_t row = 1; row < records.size(); ++row) {

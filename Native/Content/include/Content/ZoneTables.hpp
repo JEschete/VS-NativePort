@@ -52,7 +52,7 @@
 namespace VS::Content {
 
 inline constexpr std::string_view kZndTableConverterName = "znd-tables";
-inline constexpr std::uint32_t kZndTableConverterVersion = 16;
+inline constexpr std::uint32_t kZndTableConverterVersion = 17;
 
 enum class ZoneTable : std::uint8_t {
   kZones,     // catalogs/world/zones: music and room slot count
@@ -198,8 +198,9 @@ struct ZoneColumnMigration {
 // they cannot hold and a table with both forms. Drops version 4's raw_<offset>
 // columns for reserved bytes and version 5's action_N_index columns, refusing a
 // cell that differs from the value the tables now give its byte. Names a flags
-// cell written as a number (version 3's status_immunities), refusing a number
-// its bytes cannot hold, and an action cell written as a number (version 5's
+// cell written as a number (version 3's status_immunities, version 16's
+// movement_class and gait_class), refusing a number its bytes cannot hold,
+// and an action cell written as a number (version 5's
 // action_N_id) by the id `read` serves for it in the action catalog, refusing
 // one the catalog does not hold; 0 becomes an empty cell. Rewrites a limb's
 // agility_defense_bonus of 128-255, which version 7 wrote unsigned, as the

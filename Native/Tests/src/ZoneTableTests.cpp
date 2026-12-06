@@ -8,11 +8,15 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <utility>
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
 
+#include "Actors/ActorPlacement.hpp"
+#include "Battle/Ai/FrameUpdate.hpp"
+#include "Battle/Ai/GroundNavigation.hpp"
 #include "Content/ActionCatalog.hpp"
 #include "Content/CatalogTable.hpp"
 #include "Content/ZoneTables.hpp"
@@ -665,6 +669,94 @@ TEST_CASE("Numeric status immunities migrate to status names",
   if (!again) FAIL(again.error());
   CHECK(again->named_values == 0);
   CHECK(again->text == migrated->text);
+}
+
+TEST_CASE(
+    "Numeric movement capabilities migrate without changing authored cells",
+    "[zone-movement][zone-authoring][content-tables][znd]") {
+  const auto migrated = Required(content::MigrateZoneColumns(
+      ZoneTable::kEnemies,
+      "id,material,gait_class,hp\nbat,16,32,301\nwalker,2,4,450\n"
+      "jumper,64,128,123\nfixed,8,1,87\nempty,0,0,0\n"
+      "edited,walk|flight-walk,run,999\n",
+      "enemies.csv"));
+  CHECK(migrated.named_values == 10);
+  CHECK(migrated.text ==
+        "id,material,gait_class,hp\nbat,flight-walk,flight-run,301\n"
+        "walker,walk,run,450\njumper,drop-walk,drop-run,123\n"
+        "fixed,fixed-distance,stationary-marker,87\nempty,none,none,0\n"
+        "edited,walk|flight-walk,run,999\n");
+  const auto again = Required(content::MigrateZoneColumns(
+      ZoneTable::kEnemies, migrated.text, "enemies.csv"));
+  CHECK(again.named_values == 0);
+  CHECK(again.text == migrated.text);
+}
+
+TEST_CASE("Named movement edits preserve the selected capability bits",
+          "[zone-movement][zone-authoring][content-tables][znd]") {
+  auto texts = SampleTexts();
+  SetCell(texts, ZoneTable::kEnemies, 1, "movement_class", "walk|flight-walk");
+  SetCell(texts, ZoneTable::kEnemies, 1, "gait_class", "drop-run");
+  auto expected = SampleZones();
+  expected[0].enemies[0].data[0x24] = std::byte{0x12};
+  expected[0].enemies[0].data[0x26] = std::byte{0x80};
+  CHECK(ReadBack(texts) == expected);
+  SetCell(texts, ZoneTable::kEnemies, 1, "gait_class", "flying");
+  CHECK(ErrorOf(content::ReadZoneTables(ReaderOf(texts)))
+            .contains("column 'gait_class'"));
+}
+
+TEST_CASE("Every movement capability combination remains exactly preservable",
+          "[zone-movement][zone-authoring][content-tables][znd]") {
+  auto zones = SampleZones();
+  for (unsigned bits = 0; bits <= 255; ++bits) {
+    CAPTURE(bits);
+    zones[0].enemies[0].data[0x24] = static_cast<std::byte>(bits);
+    zones[0].enemies[0].data[0x26] = static_cast<std::byte>(255 - bits);
+    CHECK(ReadBack(Formatted(zones)) == zones);
+  }
+}
+
+TEST_CASE("Named flight capabilities reach native placement and navigation",
+          "[zone-movement][zone-authoring][content-tables][znd]") {
+  namespace ai = VS::Battle::Ai;
+  auto texts = SampleTexts();
+  SetCell(texts, ZoneTable::kEnemies, 1, "movement_class", "flight-walk");
+  SetCell(texts, ZoneTable::kEnemies, 1, "gait_class", "flight-run");
+  const auto data = ReadBack(texts)[0].enemies[0].data;
+  const unsigned movement = std::to_integer<unsigned>(data[0x24]);
+  const unsigned gait = std::to_integer<unsigned>(data[0x26]);
+  const auto flags = static_cast<std::uint16_t>(movement | (gait << 8));
+  ai::LocomotionState state{.locomotion_flags = flags};
+  ai::InitializeActorLocomotionMode(state);
+  CHECK(state.mode == 1);
+  CHECK(VS::Actors::IsFlightClass(static_cast<int>(movement)));
+  ai::GroundNavigator navigator{
+      .locomotion_flags = flags, .walk_step = 12, .run_step = 24};
+  const auto walking = ai::SelectActorVerticalMovementStep(navigator);
+  if (!walking) FAIL("Named flight-walk did not select a vertical step");
+  CHECK(std::make_tuple(walking->selected, walking->value, walking->code) ==
+        std::make_tuple(true, 12, 9));
+  navigator.gait = 1;
+  const auto running = ai::SelectActorVerticalMovementStep(navigator);
+  if (!running) FAIL("Named flight-run did not select a vertical step");
+  CHECK(std::make_tuple(running->selected, running->value, running->code) ==
+        std::make_tuple(true, 24, 10));
+}
+
+TEST_CASE(
+    "Movement migration rejects numbers outside the original unsigned byte",
+    "[zone-movement][zone-authoring][content-tables][znd]") {
+  const auto migrate = [](const std::string& text) {
+    return ErrorOf(
+        content::MigrateZoneColumns(ZoneTable::kEnemies, text, "enemies.csv"));
+  };
+  CHECK(migrate("movement_class\n256\n") ==
+        "enemies.csv:2: column 'movement_class': 256 is outside 0..255");
+  CHECK(migrate("gait_class\n-1\n") ==
+        "enemies.csv:2: column 'gait_class': -1 is outside 0..255");
+  CHECK(migrate("material\n-128\n") ==
+        "enemies.csv:2: column 'movement_class': -128 is outside 0..255");
 }
 
 TEST_CASE("Signed and unsigned status immunity numbers name the same flags",

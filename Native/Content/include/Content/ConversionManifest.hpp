@@ -92,7 +92,7 @@ inline constexpr std::array kRequiredConverters{
     ConverterVersion{.name = "esq-json", .version = 2},
     ConverterVersion{.name = "etm-png", .version = 1},
     ConverterVersion{.name = "zud-json", .version = 2},
-    ConverterVersion{.name = "znd-tables", .version = 16},
+    ConverterVersion{.name = "znd-tables", .version = 17},
     ConverterVersion{.name = "mpd-room", .version = 9},
     ConverterVersion{.name = "wave-bank", .version = 1},
     ConverterVersion{.name = "xa-flac", .version = 1},

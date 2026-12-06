@@ -118,11 +118,22 @@
     },
     {
       "name": "movement_class",
-      "type": "integer",
+      "type": "flags",
       "legacy_name": "material",
-      "minimum": 0,
-      "maximum": 255,
-      "description": "movement/body-load selector, not equipment material; packed semantics remain under investigation"
+      "enum": {
+        "1": "stationary-marker",
+        "2": "walk",
+        "4": "run",
+        "8": "fixed-distance",
+        "16": "flight-walk",
+        "32": "flight-run",
+        "64": "drop-walk",
+        "128": "drop-run"
+      },
+      "legacy_numeric_aliases": false,
+      "separator": "|",
+      "empty_set": "none",
+      "description": "movement capabilities using walk_speed; none or stationary-marker alone grants no locomotion capability. Exact flight-walk/flight-run starts airborne; exact drop-walk/drop-run starts jumping. Combinations do not select those initial placements. Not equipment material"
     },
     {
       "name": "walk_speed",
@@ -133,10 +144,21 @@
     },
     {
       "name": "gait_class",
-      "type": "integer",
-      "minimum": 0,
-      "maximum": 255,
-      "description": "locomotion flags beside movement_class: 8 makes the AI's moves one run step long; scripted moves run, not walk, at 2 or 64 (to a tile), 4 or 128 (facing), 16 or 32 (the two flights); packed semantics remain under investigation"
+      "type": "flags",
+      "enum": {
+        "1": "stationary-marker",
+        "2": "walk",
+        "4": "run",
+        "8": "fixed-distance",
+        "16": "flight-walk",
+        "32": "flight-run",
+        "64": "drop-walk",
+        "128": "drop-run"
+      },
+      "legacy_numeric_aliases": false,
+      "separator": "|",
+      "empty_set": "none",
+      "description": "alternate movement capabilities using run_speed, not initial placement; tile-walking uses walk/drop-walk, running uses run/drop-run, vertical walk/run uses flight-walk/flight-run. Direction-walking retains its walk_speed bit test instead. fixed-distance fixes the AI move distance to this step unless movement_class already selects fixed-distance. none or stationary-marker grants no capability"
     },
     {
       "name": "run_speed",

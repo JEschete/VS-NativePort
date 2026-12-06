@@ -277,7 +277,7 @@ struct CharacterTemplate {
   std::uint8_t intelligence = 0;
   std::uint8_t agility = 0;
   std::uint8_t recovery_delay_bonus = 0;
-  // The model material, which is also the movement class.
+  // Movement capabilities, passed through the body request for placement.
   std::uint8_t material = 0;
   std::uint8_t walk_speed = 0;
   std::uint8_t gait_class = 0;

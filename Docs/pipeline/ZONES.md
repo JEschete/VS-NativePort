@@ -9,7 +9,7 @@ A `MAP\ZONE*.ZND` is what the room loader reads when the zone changes (`Content/
 - **Enemy section:** a count, that many ZUD (sector, read size) entries, then that many 0x464-byte templates (`vs_CharInitData`, `Actors/CharacterInit.hpp`).
 - **Texture section:** either 32 zero bytes, or four table sizes of which only the first is used, followed by that table: a count and that many TIMs, each after its byte size.
 
-`VS.Extract tables <datadir>` (and `extract`) converts every zone with converter `znd-tables` version 16
+`VS.Extract tables <datadir>` (and `extract`) converts every zone with converter `znd-tables` version 17
 (`Extract/ZndConversion.hpp`, `Content/ZoneTables.hpp`). `tables` runs after `models`, because the zones name the
 enemy archetypes (§6.2.5), and after the action catalog, because limbs name actions. It writes seven CSV tables, each with a committed schema that is written beside it and must
 match (a test checks this). Columns are described in the schemas; the rules they do not express are:
@@ -31,7 +31,7 @@ kind's first template name and number (`Zombie (kind 3)`).
 model's first bone whose low limb nibble is the limb plus 1, as the spawn picks it, indexing BATTLE.PRG's limb names.
 `labels` replaces the older `Enemy - limb N` captions it generated but keeps edited ones.
 
-**Named fields and domains (versions 2-16).** Enemy class, equipment materials (the shared material domain),
+**Named fields and domains (versions 2-17).** Enemy class, equipment materials (the shared material domain),
 physical types, class ratings and affinities use the named domains in the schemas, and the schemas describe every
 template column from its upstream consumer. Rules beyond the schemas:
 - Version 3 names the parts' `damage_type`, `cost_type` (the resource the base attack spends) and `material`, and
@@ -82,18 +82,45 @@ template column from its upstream consumer. Rules beyond the schemas:
 - Version 16 names `zone-rooms.csv`'s rooms by their semantic ids (§6.3) instead of the disc file's
   (`room.map.map009`). Every `authoring` and `tables` run renames such ids in place, along with the
   `Room room.map.map009` captions it generated, and keeps every other edit.
+- Version 17 names `movement_class` (formerly `material`) and `gait_class` as capability flags, described below.
+  Numeric cells migrate without changing their unsigned bytes or other authored cells.
 - DP splash columns identify their zero-based destination limb and percent units. A limb index is topology, not a
   universal head/arm/leg name; actual body-part names depend on the model.
 - Units (descriptions only, no version change): drop rates are chances in 255 (0 never, 255 always); range and reach
   steps are 32 world units (a room tile is 128); angles are pitch in 11.25° steps. Equipment ratings add 1% attack
   per 4 points and 1% defense per point, and the blades' `attack_shape` is stored but unread: base attacks use their
   action's ellipsoid with the equipped blade's extents and angle.
-- The old enemy `material` column becomes `movement_class`. It feeds both gait/movement and body-load selection,
-  **not** the equipment material enum. Its packed semantics, and those of `gait_class` (its locomotion high byte),
-  remain an explicit blocker rather than guessed names; their schemas list only the bits consumers test.
 - Mappings follow `StringTables.hpp`'s status indices, `Targeting.cpp`, `EquipmentStats.cpp`,
   `EquipmentAffinity.cpp` and `ActorSpawning.cpp`, with upstream structures/consumers in `BATTLE.PRG/charInit.h`
   and `146C.c`.
+
+**Movement capabilities.** These are dispatch capabilities, not equipment materials or model selection.
+`ActorAssets.cpp` uses the body's `material` argument only for placement.
+`Battle\Ai\ActorCreation.cpp::ApplyStats` packs `movement_class` in the low byte (`walk_speed`) and `gait_class`
+in the high byte (`run_speed`). `ActorSpawning.cpp` scales both speeds to 9/10 for room enemies.
+
+| Name | Imported bit | Native meaning |
+|---|---:|---|
+| `none` | 0 | No capability bits |
+| `stationary-marker` | 1 | No standalone capability; does not disable other bits |
+| `walk` | 2 | Walking command capability |
+| `run` | 4 | Running command capability, when running is enabled |
+| `fixed-distance` | 8 | AI move distance uses this set's speed; low byte takes priority |
+| `flight-walk` | 16 | Vertical movement with the walking opcode |
+| `flight-run` | 32 | Vertical movement with the running opcode |
+| `drop-walk` | 64 | Walking capability with the drop/extended-step path |
+| `drop-run` | 128 | Running capability with the drop/extended-step path |
+
+`|` joins flags; every byte remains representable. Native comparison rules:
+- `Actors\ActorPlacement.cpp::PlaceActorInRoom` starts airborne for exact `movement_class` flight-walk/flight-run,
+  jumping for exact drop-walk/drop-run. Combinations and `gait_class` do not select these initial placements.
+- `Battle\Ai\FrameUpdate.cpp::InitializeActorLocomotionMode` folds both bytes together: either flight flag selects
+  mode 1, otherwise `fixed-distance` selects mode 2, otherwise mode 0.
+- `Battle\Ai\ActorCommands.cpp::SelectGait` selects low-byte capabilities before high-byte ones, and running
+  before walking when enabled. Tile walking tests high-byte walk/drop-walk flags. Direction walking instead
+  checks walk-step bits 1/6 (`0x420000` in the packed speed word), unchanged.
+- Scripted commands in `Actors\ActorCommands.cpp` choose the alternate speed by *exact* `gait_class` equality:
+  walk-to-tile uses walk/drop-walk, facing movement uses run/drop-run, and vertical movement its flight capability.
 
 Schemas expose each renamed column's `legacy_name`. Readers accept either name, but refuse both names for one
 column; enum numeric aliases remain supported. `VS.Extract authoring <datadir>` upgrades existing headers and enum
@@ -112,11 +139,8 @@ unsigned), refusing a value outside 32 bits or one with bits 0-1 set. It drops v
 11's 48-digit hexadecimal names to text, refusing a slot the text cannot rebuild. It names version 12's numeric
 `sub_type` cells as `kind` ids and writes `enemy-kinds.csv`, refusing a table with both columns or numeric kinds
 beside an existing kinds table.
-A normal `tables` run upgrades version 1-12 tables before considering
+A normal `tables` run upgrades older supported tables before considering
 source reconversion, preserving existing native edits. Unknown enum codes remain preservable by the raw ZND codec, but are refused as native authoring values.
-This does not resolve the remaining part categories, strings, semantic identities or relational enemy
-definitions.
-
 **Exactness.**
 - Every bit of a template is in exactly one column or is a reserved byte, and a test checks the coverage.
 - Reserved bytes have no column (version 4's `raw_<offset>` columns). The enemy's +0x33, +0x236 and +0x237 and
