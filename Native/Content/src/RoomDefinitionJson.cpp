@@ -81,7 +81,7 @@ std::expected<RoomMembers, std::string> RoomMembersOf(
 
 std::expected<JsonDocument, std::string> RoomJson(
     std::string_view id, const RoomDefinition& room,
-    const RoomReferences& references) {
+    const RoomReferences& references, std::string_view display_name) {
   if (!IsContentId(id)) {
     return std::unexpected(std::format("'{}' is not a content id", id));
   }
@@ -100,6 +100,7 @@ std::expected<JsonDocument, std::string> RoomJson(
   json["schema"] = kRoomSchema;
   json["schema_version"] = kRoomSchemaVersion;
   json["id"] = id;
+  if (!display_name.empty()) json[std::string(kDisplayName)] = display_name;
   json["geometry"] = *std::move(geometry);
   json["navigation"] = *std::move(navigation);
   json["effects"] = *std::move(effects);

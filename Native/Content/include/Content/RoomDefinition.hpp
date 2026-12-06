@@ -125,10 +125,11 @@ RoomBackgroundIdsOf(std::span<const DataStore::Entry> entries,
 
 // --- Files
 
-// room.json: schema, schema_version, id and the four families' members.
+// room.json: schema, schema_version, id, the room's name when it has one
+// (`display_name`, empty for none) and the four families' members.
 [[nodiscard]] std::expected<JsonDocument, std::string> RoomJson(
     std::string_view id, const RoomDefinition& room,
-    const RoomReferences& references);
+    const RoomReferences& references, std::string_view display_name = {});
 
 struct RoomDocument {
   std::string id;
@@ -179,17 +180,17 @@ struct RoomImportDocument {
 
 // The converter that writes rooms (VS.Extract `rooms`) and its version.
 inline constexpr std::string_view kRoomConverterName = "mpd-room";
-inline constexpr std::uint32_t kRoomConverterVersion = 3;
+inline constexpr std::uint32_t kRoomConverterVersion = 4;
 inline constexpr std::string_view kRoomDirectory = "rooms";
 inline constexpr std::string_view kRoomBoundDirectory = "bound";
+inline constexpr std::string_view kRoomIdPrefix = "room.";
 
-struct RoomLocation {
-  std::string directory;  // rooms/MAP009: room.json and its files
-  std::string source;     // the room file, MAP/MAP009.MPD
-  bool operator==(const RoomLocation&) const = default;
-};
-// Where room `room_id` (room.map.map009) converts to.
-[[nodiscard]] std::expected<RoomLocation, std::string> RoomLocationOf(
+// Where room `room_id` converts to: rooms/<slug> for room.<slug>, the
+// semantic id VS.Extract names it by (Extract/RoomNaming.hpp), e.g.
+// rooms/entrance-to-darkness. A slug is lowercase letters, digits and inner
+// hyphens; the disc-file ids of version 3 rooms (room.map.map009) are
+// refused. The manifest output of the id names the room file.
+[[nodiscard]] std::expected<std::string, std::string> RoomDirectoryOf(
     std::string_view room_id);
 // The directory of zone `zone_id`'s bound preview images (RoomBoundImagePng),
 // textures/zone/ZONE009/bound, which the zone's rooms share.

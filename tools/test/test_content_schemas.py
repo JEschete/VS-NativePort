@@ -822,6 +822,7 @@ class RoomSchemaTests(SchemaChecks, unittest.TestCase):
             "the version before trap actions": lambda d: d.update(schema_version=1),
             "an unknown member": lambda d: d.update(extra=1),
             "an id with a space": lambda d: d.update(id="Room 25"),
+            "the id its disc file suggests": lambda d: d.update(id="room.map.map025"),
             "no effects": lambda d: d.pop("effects"),
             "gameplay as a number": lambda d: d.update(gameplay=1),
             "lighting as a word": lambda d: d["effects"].update(lighting="dim"),

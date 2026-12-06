@@ -361,9 +361,9 @@ build\Debug\VS.Extract.exe bestiary Native\data
   See [ASSET_PIPELINE.md §6.4.1](pipeline/BACKGROUNDS.md#641-far-background-layouts)
   for the format, proven room bindings and remaining authoring gates.
 - `rooms <datadir> [--force]` (also run by `extract`) converts every `MAP\*.MPD`
-  into `rooms\<MAP>\` room JSON and glTF (`mpd-room` version 3) after the
+  into `rooms\<slug>\` room JSON and glTF (`mpd-room` version 4) after the
   zones and action catalog; unchanged sources keep edits.
-  The game loads them; see [ASSET_PIPELINE.md §6.3](pipeline/ROOMS_AND_ZONES.md).
+  The game loads them; see [ASSET_PIPELINE.md §6.3](pipeline/ROOMS.md).
 - Other successful conversion commands also add optional, informational `display_name`
   labels to native CSV/JSON/glTF metadata. For an existing tree, use `labels`:
   it preserves the original fields and existing custom labels. Only

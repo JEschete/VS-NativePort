@@ -6,8 +6,11 @@
 #include <string>
 
 // The mpd-room converter (ASSET_PIPELINE.md §6.3, #198): every MAP\*.MPD
-// becomes rooms\<MAP>\room.json, its glTF geometry, collision images and
+// becomes rooms\<slug>\room.json, its glTF geometry, collision images and
 // import\room.json (Content/RoomDefinition.hpp), recorded in manifest.json.
+// A room is named by its semantic id, room.<slug> (Extract/RoomNaming.hpp),
+// and room.json carries its area-map name as display_name; the id of its disc
+// file (room.map.map009) stays in the manifest as a compatibility alias.
 // The glTF's materials show the zone texture pages through their palettes as
 // preview images under textures\zone\<ZONE>\bound\, which every room of the
 // zone shares and nothing reads back.
@@ -26,7 +29,8 @@ struct RoomConversionReport {
 };
 
 // Converts every MPD files.tsv lists under `root` and records them in
-// root\manifest.json. The zone tables must already be converted. Every room
+// root\manifest.json. The zone tables must already be converted, and name
+// their rooms by the ids this converter gives them. Every room
 // must decode strictly, rebuild its exact bytes from its records and import,
 // and read back from its written files to the same records before anything
 // is written. When every room's source, dependencies and the converter

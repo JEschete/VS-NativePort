@@ -244,10 +244,10 @@ TEST_CASE("Field locations import names each room and its table reads back",
   const auto& catalog = imported->definitions;
   REQUIRE(catalog.locations.size() == 3);
   CHECK(catalog.locations[0] ==
-        content::FieldLocation{.id = "location.test.zone009-slot000",
+        content::FieldLocation{.id = "location.zone009-slot000",
                                .location = 0,
                                .zone = "zone.map.zone009",
-                               .room = "room.test.zone009-slot000",
+                               .room = "room.zone009-slot000",
                                .zone_number = 9,
                                .room_slot = 0,
                                .counted = true});
@@ -277,12 +277,12 @@ TEST_CASE("Field locations table text formats each row and parses back",
   if (!imported) return;
   const auto& catalog = imported->definitions;
   const auto text = content::FormatFieldLocations(catalog);
-  CHECK(text.starts_with(
-      "id,display_name,location,zone,room,map_completion\n"
-      "location.test.zone009-slot000,Location 0 (zone 9 room 0),0,"
-      "zone.map.zone009,room.test.zone009-slot000,counted\n"));
   CHECK(
-      text.contains(",2,zone.map.zone012,room.test.zone012-slot000,"
+      text.starts_with("id,display_name,location,zone,room,map_completion\n"
+                       "location.zone009-slot000,Location 0 (zone 9 room 0),0,"
+                       "zone.map.zone009,room.zone009-slot000,counted\n"));
+  CHECK(
+      text.contains(",2,zone.map.zone012,room.zone012-slot000,"
                     "not-counted\n"));
   const auto tables = SampleTables();
   CHECK(text == tables.locations);
@@ -302,9 +302,9 @@ TEST_CASE("Committed field locations schema matches the authoring contract",
 TEST_CASE("Field locations tables refuse rows the field cannot reach",
           "[field-locations]") {
   CHECK(Refusal(SampleTables()).empty());
-  CHECK(EditedRefusal(kLocations, "\nlocation.test.zone009-slot001,",
-                      "\nlocation.test.zone009-slot000,")
-            .contains("repeats the key (id=location.test.zone009-slot000)"));
+  CHECK(EditedRefusal(kLocations, "\nlocation.zone009-slot001,",
+                      "\nlocation.zone009-slot000,")
+            .contains("repeats the key (id=location.zone009-slot000)"));
   CHECK(
       EditedRefusal(kLocations, ",1,zone.map.zone009,", ",0,zone.map.zone009,")
           .contains("0 repeats the location of line 2"));
@@ -318,13 +318,13 @@ TEST_CASE("Field locations tables refuse unknown zones and misplaced rooms",
   CHECK(EditedRefusal(kLocations, ",zone.map.zone012,room",
                       ",zone.map.zone013,room")
             .contains("'zone.map.zone013' names no row of zones"));
-  CHECK(EditedRefusal(kLocations, ",zone.map.zone009,room.test.zone009-slot001",
-                      ",zone.map.zone012,room.test.zone009-slot001")
-            .contains("room.test.zone009-slot001 is not in zone.map.zone012's "
+  CHECK(EditedRefusal(kLocations, ",zone.map.zone009,room.zone009-slot001",
+                      ",zone.map.zone012,room.zone009-slot001")
+            .contains("room.zone009-slot001 is not in zone.map.zone012's "
                       "room table (zone-rooms)"));
-  CHECK(EditedRefusal(kLocations, ",room.test.zone009-slot001,",
-                      ",room.test.zone009-slot000,")
-            .contains("room.test.zone009-slot000 is already the room of line "
+  CHECK(EditedRefusal(kLocations, ",room.zone009-slot001,",
+                      ",room.zone009-slot000,")
+            .contains("room.zone009-slot000 is already the room of line "
                       "2"));
   CHECK_FALSE(
       EditedRefusal(kLocations, ",not-counted\n", ",sometimes\n").empty());
@@ -389,8 +389,8 @@ TEST_CASE(
   const auto csv = data / content::kFieldLocationsPath;
   // An authored edit survives a rerun and reaches the loaded catalog.
   const auto authored =
-      ReplacedOnce(ReadTestFile(csv), "room.test.zone009-slot001,counted",
-                   "room.test.zone009-slot001,not-counted");
+      ReplacedOnce(ReadTestFile(csv), "room.zone009-slot001,counted",
+                   "room.zone009-slot001,not-counted");
   root.Write("source/" + std::string(content::kFieldLocationsPath), authored);
   REQUIRE(extract::ConvertDiscFieldLocations(data, false));
   CHECK(ReadTestFile(csv) == authored);

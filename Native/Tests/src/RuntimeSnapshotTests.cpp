@@ -126,7 +126,8 @@ void Write(const std::filesystem::path& path,
   REQUIRE(file.good());
 }
 
-constexpr std::string_view kRoomJson = "rooms/MAP009/room.json";
+// The room file of zone 9's room slot 0.
+constexpr std::string_view kZone9Room = "MAP/MAP009.MPD";
 // Zone kZones[i]'s ZND is at sector 100 + i and its room MAP0nn.MPD, nn the
 // zone, at kRoomLba + i.
 constexpr std::array<unsigned, 5> kZones{9, 1, 10, 11, 12};
@@ -145,10 +146,10 @@ Content::RoomDefinition FixtureRoom() {
   return room;
 }
 
-// Location 0 leads to zone 9's room slot 0 and counts toward completion.
-std::string FixtureLocations() {
-  const auto room = VS::test_support::Required(
-      Content::DiscFileId(Content::kRoomIdKind, "MAP/MAP009.MPD"));
+// Location 0 leads to zone 9's room slot 0 and counts toward completion; the
+// room id is the one room naming gives the room file under `root`.
+std::string FixtureLocations(const std::filesystem::path& root) {
+  const std::string room = VS::test_support::NamedRoomId(root, kZone9Room);
   Content::FieldLocationCatalog catalog;
   catalog.locations.push_back({.id = Content::FieldLocationIdentity(room),
                                .location = 0,
@@ -179,7 +180,7 @@ struct ContentFixture {
                                      conversions);
     VS::test_support::AddEndingResultsCatalog(
         root, VS::test_support::SampleEndingResults(), conversions);
-    VS::test_support::AddFieldLocationsTable(root, FixtureLocations(),
+    VS::test_support::AddFieldLocationsTable(root, FixtureLocations(root),
                                              conversions);
     const auto written =
         VS::Extract::WriteConversionManifest(root, conversions);
@@ -1039,8 +1040,8 @@ TEST_CASE("Runtime validation refuses a location without a converted room",
     error = "zone.map.zone009 room slot 1 is empty";
   }
   SECTION("The room must read from its conversion") {
-    REQUIRE(std::filesystem::remove(fixture.content.root / kRoomJson));
-    error = "rooms/MAP009/room.json";
+    error = VS::test_support::NamedRoomJson(fixture.content.root, kZone9Room);
+    REQUIRE(std::filesystem::remove(fixture.content.root / error));
   }
   const auto before = LiveFingerprint(fixture);
   const auto valid = Save::ValidateContent(state);
@@ -1892,8 +1893,9 @@ TEST_CASE("Clear-game validation rejects unreset state and missing content",
   if (defect == 5) Engaged(document.new_game_entry).destination_zone_id = 9;
   if (defect == 6) document.state.visits.room_flags[0] = 1;
   if (defect == 7) {
-    REQUIRE(std::filesystem::remove(fixture.content.root / "rooms" / "MAP001" /
-                                    "room.json"));
+    REQUIRE(std::filesystem::remove(
+        fixture.content.root / VS::test_support::NamedRoomJson(
+                                   fixture.content.root, "MAP/MAP001.MPD")));
   }
   if (defect == 8) Engaged(document.new_game_entry).entry_tile_x = 31;
   if (defect == 9) {

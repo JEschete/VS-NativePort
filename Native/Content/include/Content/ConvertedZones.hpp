@@ -45,6 +45,10 @@ struct ZoneFileResolver {
   std::function<std::expected<ZndFileEntry, std::string>(
       std::string_view disc_path)>
       file;
+  // The same for the room file a room id names.
+  std::function<std::expected<ZndFileEntry, std::string>(
+      std::string_view room_id)>
+      room;
   // The TIM bytes of a zone texture image.
   std::function<std::expected<std::vector<std::byte>, std::string>(
       std::string_view image_id)>
@@ -56,8 +60,10 @@ struct ZoneFileResolver {
 [[nodiscard]] std::expected<ZndFile, std::string> ZndFileOf(
     const ZoneRecord& zone, const ZoneFileResolver& resolve);
 
-// The resolver the runtime uses: extracted files from `store`, and texture
-// images from their files, each checked against its zone's manifest output.
+// The resolver the runtime uses: extracted files from `store`, rooms by
+// their mpd-room manifest outputs (an alias names its room's file too), and
+// texture images from their files, each checked against its zone's manifest
+// output.
 [[nodiscard]] ZoneFileResolver StoreZoneResolver(const DataStore& store);
 
 // Zone texture `image_id`'s image, checked against its zone's manifest

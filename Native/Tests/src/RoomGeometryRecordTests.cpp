@@ -6,7 +6,6 @@
 #include <expected>
 #include <filesystem>
 #include <format>
-#include <fstream>
 #include <functional>
 #include <map>
 #include <optional>
@@ -705,26 +704,23 @@ constexpr std::array<ExpectedCount, 10> kExpectedCounts{{
     {"native_mismatches", &CorpusCounts::native_mismatches, 0},
 }};
 
-// Each room's zone number, from the zone-rooms catalog.
-std::map<std::string, int> ZoneOfRoom(const fs::path& rooms) {
-  const fs::path catalog = rooms.parent_path().parent_path() / "catalogs" /
-                           "world" / "zone-rooms.csv";
-  std::ifstream input(catalog);
-  REQUIRE(input.good());
-  std::map<std::string, int> zones;
-  std::string line;
-  std::getline(input, line);
+// Each room file's zone number (MAP009 -> 9), from the zone-rooms catalog;
+// a room in several zones takes the first.
+std::map<std::string, int> ZoneOfRoom() {
+  std::map<std::string, int, std::less<>> zone_of_id;
   constexpr std::string_view kZonePrefix = "zone.map.zone";
-  constexpr std::string_view kRoomPrefix = "room.map.map";
-  while (std::getline(input, line)) {
-    const std::size_t comma = line.find(',');
-    const std::size_t last = line.rfind(',');
-    REQUIRE(line.starts_with(kZonePrefix));
-    REQUIRE(line.substr(last + 1).starts_with(kRoomPrefix));
-    const int zone =
-        std::stoi(line.substr(kZonePrefix.size(), comma - kZonePrefix.size()));
-    const std::string room = "MAP" + line.substr(last + 1 + kRoomPrefix.size());
-    zones.emplace(room, zone);
+  constexpr std::size_t kRoomColumn = 3;
+  for (const auto& row :
+       VS::test_support::ExtractedCatalogRows("world/zone-rooms.csv")) {
+    REQUIRE(row.size() > kRoomColumn);
+    REQUIRE(row[0].starts_with(kZonePrefix));
+    zone_of_id.emplace(row[kRoomColumn],
+                       std::stoi(row[0].substr(kZonePrefix.size())));
+  }
+  std::map<std::string, int> zones;
+  for (const auto& [name, id] : VS::test_support::ExtractedRoomIds()) {
+    const auto zone = zone_of_id.find(id);
+    if (zone != zone_of_id.end()) zones.emplace(name, zone->second);
   }
   return zones;
 }
@@ -894,7 +890,7 @@ TEST_CASE("Every extracted room's geometry decodes, rebuilds and binds",
           "[content-tables][mpd][room-geom][extract]") {
   const auto directory = ExtractedRoomFiles();
   if (!directory) SKIP("Extracted Native/data is unavailable");
-  const std::map<std::string, int> zones = ZoneOfRoom(*directory);
+  const std::map<std::string, int> zones = ZoneOfRoom();
   std::map<int, std::vector<content::RoomZoneTexture>> zone_textures;
   CorpusCounts counts;
   for (const VS::test_support::ExtractedRoom& room : ExtractedRooms()) {

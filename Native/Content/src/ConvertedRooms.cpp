@@ -41,15 +41,23 @@ namespace fs = std::filesystem;
 
 constexpr std::string_view kRerunRooms = " (run VS.Extract rooms <dir>)";
 
-// The extracted room file's sole mpd-room output, which must be the room's.
+// Room `room_id`'s mpd-room output, which must be the canonical output of its
+// room file (an alias names no room.json).
 Result<ConvertedSource> RoomSource(const DataStore& store,
-                                   const RoomLocation& location,
                                    std::string_view room_id) {
-  const DataStore::Entry* const entry = store.Find(location.source);
+  const ConversionManifest* const manifest = store.Conversions();
+  const ConversionOutput* const output =
+      manifest == nullptr ? nullptr : manifest->Find(room_id);
+  if (output == nullptr || output->converter != kRoomConverterName ||
+      !output->alias_of.empty()) {
+    return std::unexpected(std::format(
+        "no {} output is {}{}", kRoomConverterName, room_id, kRerunRooms));
+  }
+  const DataStore::Entry* const entry = store.Find(output->source);
   if (entry == nullptr) {
     return std::unexpected(
         std::format("{}: its room file {} is not in the extracted data",
-                    room_id, location.source));
+                    room_id, output->source));
   }
   auto source = FindConvertedSource(
       store, {.lba = entry->lba,
@@ -60,8 +68,7 @@ Result<ConvertedSource> RoomSource(const DataStore& store,
   if (!source) {
     return std::unexpected(std::format("{}{}", source.error(), kRerunRooms));
   }
-  if (source->conversion->id != room_id ||
-      source->files != source->conversion) {
+  if (source->conversion != output || source->files != source->conversion) {
     return std::unexpected(std::format(
         "{} does not match its conversion manifest{}", room_id, kRerunRooms));
   }
@@ -149,16 +156,15 @@ struct RoomJsonFile {
 
 Result<RoomJsonFile> ReadRoomJson(const DataStore& store,
                                   std::string_view room_id) {
-  auto location = RoomLocationOf(room_id);
-  if (!location) return std::unexpected(location.error());
-  if (auto source = RoomSource(store, *location, room_id); !source) {
+  auto directory = RoomDirectoryOf(room_id);
+  if (!directory) return std::unexpected(directory.error());
+  if (auto source = RoomSource(store, room_id); !source) {
     return std::unexpected(source.error());
   }
-  RoomJsonFile file{
-      .json = {},
-      .read = DirectoryFileReader(store.Root() /
-                                  Platform::Utf8Path(location->directory)),
-      .where = std::format("{}/{}", location->directory, kRoomFile)};
+  RoomJsonFile file{.json = {},
+                    .read = DirectoryFileReader(store.Root() /
+                                                Platform::Utf8Path(*directory)),
+                    .where = std::format("{}/{}", *directory, kRoomFile)};
   const ImageFileBytes text = file.read(std::string(kRoomFile));
   if (!text) {
     return std::unexpected(
@@ -266,28 +272,56 @@ Result<ConvertedRoomRecords> RoomRecordsReader::Load(std::string_view room_id) {
                               .gameplay = std::move(document->gameplay)};
 }
 
-std::optional<std::string> LiveConvertedRoomId(DiscFileExtent file) {
-  const DataStore* const store = DataStore::Get();
-  if (store == nullptr || file.sector <= 0) return std::nullopt;
+Result<std::string> ConvertedRoomIdOf(const DataStore& store,
+                                      const DataStore::Entry& entry) {
+  auto source = FindConvertedSource(
+      store, {.lba = entry.lba,
+              .rounded_size = std::uint64_t{entry.SectorCount()} *
+                              DataStore::kDataSectorBytes,
+              .extension = kRoomExtension,
+              .converter = kRoomConverterName});
+  if (!source) {
+    return std::unexpected(std::format("{}{}", source.error(), kRerunRooms));
+  }
+  return source->conversion->id;
+}
+
+namespace {
+
+// The extracted room file a read of `file` starts, or null.
+const DataStore::Entry* LiveRoomFile(const DataStore* store,
+                                     DiscFileExtent file) {
+  if (store == nullptr || file.sector <= 0) return nullptr;
   const auto sector = static_cast<std::uint32_t>(file.sector);
   const DataStore::Entry* const entry = store->FindBySector(sector);
   if (entry == nullptr || entry->lba != sector ||
       !entry->path.ends_with(kRoomExtension)) {
-    return std::nullopt;
+    return nullptr;
   }
-  auto id = DiscFileId(kRoomIdKind, entry->path);
+  return entry;
+}
+
+}  // namespace
+
+std::optional<std::string> LiveConvertedRoomId(DiscFileExtent file) {
+  const DataStore* const store = DataStore::Get();
+  const DataStore::Entry* const entry = LiveRoomFile(store, file);
+  if (entry == nullptr) return std::nullopt;
+  auto id = ConvertedRoomIdOf(*store, *entry);
   if (!id) return std::nullopt;
   return *std::move(id);
 }
 
 Result<SharedRoom> ReadLiveConvertedRoom(DiscFileExtent file) {
   const DataStore* const store = DataStore::Get();
-  const auto room_id = LiveConvertedRoomId(file);
-  if (store == nullptr || !room_id) {
+  const DataStore::Entry* const entry = LiveRoomFile(store, file);
+  if (entry == nullptr) {
     return std::unexpected(std::format(
         "the read of sector {} ({} bytes) starts no extracted room file{}",
         file.sector, file.bytes, kRerunRooms));
   }
+  auto room_id = ConvertedRoomIdOf(*store, *entry);
+  if (!room_id) return std::unexpected(room_id.error());
   return LoadConvertedRoom(*store, *room_id);
 }
 

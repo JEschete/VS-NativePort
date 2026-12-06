@@ -561,6 +561,7 @@
     <ClCompile Include="..\Tools\Extract\src\WorkshopAuthoring.cpp" />
     <ClCompile Include="..\Tools\Extract\src\ZndConversion.cpp" />
     <ClCompile Include="..\Tools\Extract\src\RoomConversion.cpp" />
+    <ClCompile Include="..\Tools\Extract\src\RoomNaming.cpp" />
     <ClCompile Include="..\Tools\Extract\src\ZoneAuthoring.cpp" />
     <ClCompile Include="..\Tools\Extract\src\ZudConversion.cpp" />
     <ClCompile Include="..\Tools\Launcher\src\Setup.cpp" />

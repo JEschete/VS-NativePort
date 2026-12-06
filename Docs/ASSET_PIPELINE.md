@@ -75,7 +75,7 @@ must still be usable; gameplay policy and file-format limits are different.
 | 6.2.4 | [WEAPONS_AND_ARCHETYPES](pipeline/WEAPONS_AND_ARCHETYPES.md#624-weapon-models-wep--gltf-204) | Weapon models (WEP → glTF, #204) |
 | 6.2.5 | [WEAPONS_AND_ARCHETYPES](pipeline/WEAPONS_AND_ARCHETYPES.md#625-enemy-archetypes-zud--json-200-516) | Enemy archetypes (ZUD → JSON, #200, #516) |
 | 6.2.6 | [SHP_FIELDS](pipeline/SHP_FIELDS.md#626-shp-layout-and-bone-fields-520) | SHP layout and bone fields (#520) |
-| 6.3 | [ROOMS_AND_ZONES](pipeline/ROOMS_AND_ZONES.md#63-rooms-mpd--gltf--room-json) | Rooms (MPD → glTF + room JSON) |
+| 6.3 | [ROOMS](pipeline/ROOMS.md#63-rooms-mpd--room-json--gltf-198) | Rooms (MPD → room JSON + glTF, #198) |
 | 6.4 | [IMAGES](pipeline/IMAGES.md#64-textures-and-images-timgimfbtfbcbin-art--png--imagejson) | Textures and images (TIM/GIM/FBT/FBC/BIN art → PNG + `.image.json`) |
 | 6.4.1 | [BACKGROUNDS](pipeline/BACKGROUNDS.md#641-far-background-layouts) | FAR background layouts |
 | 6.4.2 | [ENDING_ART](pipeline/ENDING_ART.md#642-ending-staff-roll-art-62-498) | Ending staff-roll art (#62, #498) |
@@ -87,7 +87,7 @@ must still be usable; gameplay policy and file-format limits are different.
 | 6.6.1 | [ENDING_MUSIC](pipeline/ENDING_MUSIC.md#661-ending-music-by-semantic-id-62) | Ending music by semantic id (#62) |
 | 6.7 | [AUDIO_VIDEO](pipeline/AUDIO_VIDEO.md#67-movies-str--av1-matroska-owner-choice-av1) | Movies (STR → AV1 Matroska) (owner choice: **AV1**) |
 | 6.8 | [WORKSHOP_RECIPES](pipeline/WORKSHOP_RECIPES.md#68-workshop-recipes-syd--csv-tables-499) | Workshop recipes (SYD → CSV tables, #499) |
-| 6.9 | [ROOMS_AND_ZONES](pipeline/ROOMS_AND_ZONES.md#69-zones-znd--csv-tables-199-517) | Zones (ZND → CSV tables, #199, #517) |
+| 6.9 | [ZONES](pipeline/ZONES.md#69-zones-znd--csv-tables-199-517) | Zones (ZND → CSV tables, #199, #517) |
 | 7 | [VALIDATION](pipeline/VALIDATION.md#7-round-trip-and-validation-per-converter) | Round-trip and validation (per converter) |
 | 7.1 | [VALIDATION](pipeline/VALIDATION.md#71-separate-preservation-preview-and-playback-acceptance) | Separate preservation, preview and playback acceptance |
 | 7.2 | [VALIDATION](pipeline/VALIDATION.md#72-authoring-readability-gate-d26-owner-chose-4) | Authoring readability gate (D26, owner chose §4) |
@@ -164,7 +164,7 @@ and does not label a shared native text catalog with the name of one contributin
 
 Current name sources:
 - Enemy and weapon display names decode the ZND name fields, which zone-enemies.csv's `name` and `weapon_name`
-  hold as exact game-glyph text since converter version 12 ([§6.9](pipeline/ROOMS_AND_ZONES.md)). Accents and
+  hold as exact game-glyph text since converter version 12 ([§6.9](pipeline/ZONES.md)). Accents and
   punctuation are preserved. The label omits layout controls; unknown glyphs/controls remain visible markers.
   Localized string IDs remain #500.
 - Equipment parts and workshop results use `MENU/ITEMNAME.BIN` where a name is available. Ingredient pairs and
@@ -179,7 +179,7 @@ Current name sources:
 | Work | Name requirement still to apply/refine |
 |---|---|
 | #199 relational species, variants, loadouts and loot | Early names on definitions and useful join rows; keep distinct variants and encoded/string-ID authority. |
-| #198 MPD and #201 ARM | Resolve actual room/area names and introduce semantic room/area IDs with an explicit mapping from old keys; update exits, events, saves and other references together. |
+| #201 ARM | Resolve actual area names and introduce semantic area IDs with an explicit mapping from old keys; update their references together. Rooms already carry the area maps' names: `room.<slug>` ids with `room.map.mapNNN` aliases ([§6.3](pipeline/ROOMS.md), #198). |
 | #499 items, actions, status, bestiary and other tables | Early labels from source names/string IDs; recipes keep their ingredient/result descriptions. |
 | #500 text and #202 EVT | Readable string/event labels alongside stable IDs and lossless markup/provenance, not a competing authoritative text field. |
 | #209 GIM, #210 FAR, #211 DIS, #498 embedded/UI art | Label artwork, layers/layouts and challenge/result rows by source purpose and verified associations. |

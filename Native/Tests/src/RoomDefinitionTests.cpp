@@ -59,7 +59,7 @@ constexpr std::uint32_t kFarBytes = 0x800;
 constexpr std::uint16_t kPage = 8;  // zone texture 0
 constexpr std::uint16_t kClut = 0x3830;
 constexpr std::uint8_t kExtent = 255;
-constexpr std::string_view kRoomId = "room.map.map025";
+constexpr std::string_view kRoomId = "room.the-heros-winehall";
 
 // --------------------------------------------------------------- sample room
 
@@ -217,13 +217,13 @@ std::vector<content::ZoneRecord> SampleZones() {
   zone.id = "zone.map.zone009";
   zone.rooms.assign(kSlot + 2, "");
   zone.rooms[kSlot] = std::string(kRoomId);
-  zone.rooms[kSlot + 1] = "room.map.map026";
+  zone.rooms[kSlot + 1] = "room.the-gallows";
   zone.textures = {"image.map.zone009.00", "image.map.zone009.01"};
   zone.enemies.resize(1);
   zone.enemies[0].id = "enemy.map.zone009.00";
   content::ZoneRecord other;
   other.id = "zone.map.zone010";
-  other.rooms = {"room.map.map030"};
+  other.rooms = {"room.the-weeping-corridor"};
   other.textures = {"image.map.zone010.00"};
   return {zone, other};
 }
@@ -371,7 +371,7 @@ TEST_CASE("A room writes and reads its fixture and files",
 
   // The references name what the catalogs hold.
   CHECK(json.at("gameplay").at("doors").at(0).at("target") ==
-        "room.map.map026");
+        "room.the-gallows");
   CHECK(json.at("gameplay").at("tiled_background") == "background.test.layout");
   CHECK(json.at("navigation").at("locks").at(0).at("item") == "key.iron-key");
 
@@ -512,7 +512,8 @@ TEST_CASE("A room's references come from the catalogs",
   CHECK(Required(references.IdOf(content::kRoomZoneRoomDomain,
                                  RoomZoneRoomKey(kZone, kSlot))) == kRoomId);
   CHECK(Required(references.IdOf(content::kRoomZoneRoomDomain,
-                                 RoomZoneRoomKey(10, 0))) == "room.map.map030");
+                                 RoomZoneRoomKey(10, 0))) ==
+        "room.the-weeping-corridor");
   CHECK(Required(references.IdOf(content::kRoomItemDomain, kIronKey)) ==
         "key.iron-key");
   CHECK(Required(references.IdOf(content::kRoomActionDomain, 9)) ==
@@ -532,8 +533,8 @@ TEST_CASE("A room's references refuse zones that do not name it once",
           "[content-tables][mpd][room]") {
   using content::RoomZoneRoomKey;
   const auto zones = SampleZones();
-  const auto elsewhere =
-      Required(content::RoomReferencesOf(ZonesOnly(zones), "room.map.map999"));
+  const auto elsewhere = Required(
+      content::RoomReferencesOf(ZonesOnly(zones), "room.untitled-999"));
   CHECK_FALSE(elsewhere.IdOf(content::kRoomEnemyDomain, 0).has_value());
   CHECK(Required(elsewhere.IdOf(content::kRoomZoneRoomDomain,
                                 RoomZoneRoomKey(kZone, kSlot))) == kRoomId);
@@ -654,14 +655,6 @@ constexpr std::array<ExpectedCount, 8> kExpectedCounts{{
     {"materials", &CorpusCounts::materials, 7255},
 }};
 
-std::string RoomIdOf(std::string_view name) {
-  std::string id = "room.map." + std::string(name);
-  for (char& each : id) {
-    if (each >= 'A' && each <= 'Z') each = static_cast<char>(each - 'A' + 'a');
-  }
-  return id;
-}
-
 // The zone texture pages of the zone whose room table holds `room_id`.
 std::vector<content::RoomZoneTexture> TexturesOf(
     const ExtractedCatalogs& catalogs, std::string_view room_id,
@@ -723,7 +716,7 @@ void CheckRoom(const ExtractedRoom& extracted, CorpusCounts& counts,
             .room == decoded.room);
 
   // room.json and its files, then import/room.json.
-  const std::string id = RoomIdOf(extracted.name);
+  const std::string id = VS::test_support::ExtractedRoomId(extracted.name);
   const auto references =
       Required(content::RoomReferencesOf({.zones = catalogs.zones,
                                           .items = catalogs.items,

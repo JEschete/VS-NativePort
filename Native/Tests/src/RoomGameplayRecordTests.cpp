@@ -235,9 +235,9 @@ content::RoomReferences SampleReferences() {
     REQUIRE(references.Add("zone-room", (std::int64_t{kZone} << 16) | slot, id)
                 .has_value());
   };
-  room(2, "room.map.map011");
-  room(kRoomSlot, "room.map.map025");
-  room(kRoomSlot + 1, "room.map.map026");
+  room(2, "room.room-of-cheap-white-wine");
+  room(kRoomSlot, "room.the-heros-winehall");
+  room(kRoomSlot + 1, "room.the-gallows");
   REQUIRE(references.Add("item", 1, "blade.battle-knife").has_value());
   REQUIRE(references.Add("item", 96, "grip.short-hilt").has_value());
   REQUIRE(references.Add("item", 128, "shield.pelta-shield").has_value());
@@ -375,7 +375,7 @@ TEST_CASE("The gameplay JSON reader names the member at fault",
   };
   const std::vector<Edit> edits{
       {"/doors/0/extra", 1, "gameplay.doors[0] has an unknown member 'extra'"},
-      {"/doors/0/target", "room.map.map999", "gameplay.doors[0].target"},
+      {"/doors/0/target", "room.untitled-999", "gameplay.doors[0].target"},
       {"/environment/sky/zenith", "red",
        "gameplay.environment.sky.zenith must be a colour #rrggbb"},
       {"/environment/weather/kind", "hail",

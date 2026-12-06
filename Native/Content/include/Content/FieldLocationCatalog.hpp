@@ -48,10 +48,10 @@ inline constexpr std::uint32_t kFieldLocationByteLimit = 255;
 using FieldLocationBits = std::array<std::uint32_t, kFieldLocationWords>;
 
 struct FieldLocation {
-  std::string id;  // location.map.map027
+  std::string id;  // location.workers-breakroom
   std::uint16_t location = 0;
   std::string zone;  // zone.map.zone009
-  std::string room;  // room.map.map027
+  std::string room;  // room.workers-breakroom
   std::uint8_t zone_number = 0;
   std::uint8_t room_slot = 0;  // the room's slot in its zone's room table
   bool counted = false;
@@ -93,8 +93,8 @@ struct FieldLocationCatalog {
 [[nodiscard]] std::vector<CatalogTableSource> FieldLocationCatalogSources();
 [[nodiscard]] std::string FormatFieldLocations(
     const FieldLocationCatalog& catalog);
-// location.<room id without its kind>: room.map.map027 is
-// location.map.map027.
+// location.<room id without its kind>: room.workers-breakroom is
+// location.workers-breakroom.
 [[nodiscard]] std::string FieldLocationIdentity(std::string_view room);
 // The zone number a zone id names (zone.map.zone009 is 9); nothing for an id
 // without one that fits a byte.

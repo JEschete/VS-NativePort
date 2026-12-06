@@ -26,7 +26,7 @@
     {
       "name": "room",
       "type": "id",
-      "description": "the room file (room.map.map009)"
+      "description": "the room: its definition in rooms/ (room.entrance-to-darkness)"
     }
   ]
 }

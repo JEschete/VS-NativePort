@@ -96,6 +96,9 @@
     <ClCompile Include="src\RoomConversion.cpp">
       <Filter>src</Filter>
     </ClCompile>
+    <ClCompile Include="src\RoomNaming.cpp">
+      <Filter>src</Filter>
+    </ClCompile>
     <ClCompile Include="src\SaveScreenConversion.cpp">
       <Filter>src</Filter>
     </ClCompile>
@@ -214,6 +217,9 @@
       <Filter>include\Extract</Filter>
     </ClInclude>
     <ClInclude Include="include\Extract\RoomConversion.hpp">
+      <Filter>include\Extract</Filter>
+    </ClInclude>
+    <ClInclude Include="include\Extract\RoomNaming.hpp">
       <Filter>include\Extract</Filter>
     </ClInclude>
     <ClInclude Include="include\Extract\SaveScreenConversion.hpp">

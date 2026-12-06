@@ -45,7 +45,7 @@ inline std::string SampleZoneId(std::uint8_t zone) {
 }
 
 inline std::string SampleRoomId(std::uint8_t zone, std::uint8_t slot) {
-  return std::format("room.test.zone{:03}-slot{:03}", zone, slot);
+  return std::format("room.zone{:03}-slot{:03}", zone, slot);
 }
 
 // Zone and room tables holding exactly the rooms `samples` lead to, and the

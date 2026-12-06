@@ -1,7 +1,7 @@
 {
   "schema": "vs.room",
   "schema_version": 3,
-  "id": "room.map.map025",
+  "id": "room.the-heros-winehall",
   "geometry": {
     "model": "geometry.gltf"
   },
@@ -130,7 +130,7 @@
           "z": 0,
           "layer": 0
         },
-        "target": "room.map.map026",
+        "target": "room.the-gallows",
         "gate": null,
         "entry": {
           "tile": {

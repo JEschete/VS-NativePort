@@ -71,7 +71,7 @@ Json ReadJson(const fs::path& root, std::string_view path) {
 content::ZoneRecord Zone() {
   content::ZoneRecord zone{.id = "zone.map.zone009",
                            .music_id = 7,
-                           .rooms = {"room.map.map009"},
+                           .rooms = {"room.entrance-to-darkness"},
                            .textures = {"image.map.zone009.00"},
                            .enemies = {}};
   content::ZoneEnemyRecord enemy{.id = "enemy.map.zone009.00",

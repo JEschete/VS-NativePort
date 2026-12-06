@@ -1,10 +1,7 @@
 #include <array>
-#include <cctype>
 #include <charconv>
 #include <cstddef>
 #include <cstdint>
-#include <filesystem>
-#include <fstream>
 #include <map>
 #include <span>
 #include <string>
@@ -25,7 +22,6 @@
 // canonical encodings and the JSON form, with the corpus counts.
 namespace {
 
-namespace fs = std::filesystem;
 namespace content = VS::Content;
 using VS::test_support::ErrorOf;
 using VS::test_support::ExtractedBackgroundIds;
@@ -57,20 +53,6 @@ constexpr SectionCounts kPatchedBytes{
     0, 41, 0, 597, 0, 85, 0, 0, 127, 14, 1120,
 };
 
-// One CSV row split at commas; the catalogs read here quote nothing in the
-// columns they use.
-std::vector<std::string> Cells(const std::string& line) {
-  std::vector<std::string> cells;
-  std::size_t start = 0;
-  while (true) {
-    const std::size_t comma = line.find(',', start);
-    cells.push_back(line.substr(start, comma - start));
-    if (comma == std::string::npos) break;
-    start = comma + 1;
-  }
-  return cells;
-}
-
 std::int64_t Number(std::string_view text) {
   std::int64_t value = -1;
   std::from_chars(text.data(), text.data() + text.size(), value);
@@ -82,22 +64,9 @@ std::int64_t ZoneNumber(std::string_view id) {
   return Number(id.substr(id.rfind("zone") + 4));
 }
 
-std::vector<std::vector<std::string>> Catalog(const fs::path& catalogs,
-                                              std::string_view name) {
-  std::ifstream file(catalogs / name);
-  std::vector<std::vector<std::string>> rows;
-  std::string line;
-  std::getline(file, line);
-  while (std::getline(file, line)) {
-    if (!line.empty() && line.back() == '\r') line.pop_back();
-    if (!line.empty()) rows.push_back(Cells(line));
-  }
-  return rows;
-}
-
 // NOLINTNEXTLINE(bugprone-exception-escape): std::map's noexcept move.
 struct Catalogs {
-  // room.map.mapNNN -> zone number.
+  // room id -> zone number.
   std::map<std::string, std::int64_t> zone_of_room;
   std::vector<std::vector<std::string>> rooms;
   std::vector<std::vector<std::string>> enemies;
@@ -107,12 +76,10 @@ struct Catalogs {
 const Catalogs& ReadCatalogs() {
   static const Catalogs catalogs = [] {
     Catalogs read;
-    const auto models = VS::test_support::ExtractedModels();
-    if (!models) return read;
-    const fs::path root = models->parent_path().parent_path() / "catalogs";
-    read.rooms = Catalog(root, "world/zone-rooms.csv");
-    read.enemies = Catalog(root, "enemies/zone-enemies.csv");
-    read.items = Catalog(root, "items/items.csv");
+    using VS::test_support::ExtractedCatalogRows;
+    read.rooms = ExtractedCatalogRows("world/zone-rooms.csv");
+    read.enemies = ExtractedCatalogRows("enemies/zone-enemies.csv");
+    read.items = ExtractedCatalogRows("items/items.csv");
     for (const auto& row : read.rooms) {
       read.zone_of_room[row.at(3)] = ZoneNumber(row.at(0));
     }
@@ -138,9 +105,8 @@ content::RoomReferences ReferencesFor(std::string_view room_name) {
     REQUIRE(
         references.Add(content::kRoomBackgroundDomain, key, id).has_value());
   }
-  std::string room_id = "room.map." + std::string(room_name);
-  for (char& each : room_id) each = static_cast<char>(std::tolower(each));
-  const auto zone = catalogs.zone_of_room.find(room_id);
+  const auto zone =
+      catalogs.zone_of_room.find(VS::test_support::ExtractedRoomId(room_name));
   if (zone == catalogs.zone_of_room.end()) return references;
   for (const auto& row : catalogs.enemies) {
     if (ZoneNumber(row.at(2)) == zone->second) {

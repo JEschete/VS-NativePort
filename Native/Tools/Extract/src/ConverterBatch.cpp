@@ -27,9 +27,33 @@ namespace fs = std::filesystem;
 constexpr std::string_view kDiscDirectory = "disc";
 constexpr std::string_view kTemporarySuffix = ".tmp";
 
+// Removes the directories of `file` (a '/'-separated path under root) that are
+// left empty, deepest first.
+std::expected<void, std::string> RemoveEmptyDirectories(const fs::path& root,
+                                                        std::string_view file) {
+  for (auto slash = file.rfind('/'); slash != std::string_view::npos;
+       slash = file.rfind('/', slash - 1)) {
+    const fs::path directory = root / Platform::Utf8Path(file.substr(0, slash));
+    std::error_code error;
+    if (!fs::is_directory(directory, error) ||
+        !fs::is_empty(directory, error) || error) {
+      return {};
+    }
+    fs::remove(directory, error);
+    if (error) {
+      return std::unexpected(std::format("cannot remove {}: {}",
+                                         Platform::PathText(directory),
+                                         error.message()));
+    }
+    if (slash == 0) return {};
+  }
+  return {};
+}
+
 // Removes the files that previous outputs of the `published` converters listed
-// and no output of `manifest` does. Converters can share files (each SEQ bank's
-// output lists its owner's glTF), so a file stays while any output lists it.
+// and no output of `manifest` does, with the directories that leaves empty.
+// Converters can share files (each SEQ bank's output lists its owner's glTF),
+// so a file stays while any output lists it.
 std::expected<std::size_t, std::string> RemoveStaleFiles(
     const fs::path& root, const ConversionManifest& previous,
     const ConversionManifest& manifest,
@@ -55,6 +79,9 @@ std::expected<std::size_t, std::string> RemoveStaleFiles(
       if (error) {
         return std::unexpected(
             std::format("cannot remove {}: {}", file, error.message()));
+      }
+      if (auto pruned = RemoveEmptyDirectories(root, file); !pruned) {
+        return std::unexpected(pruned.error());
       }
     }
   }

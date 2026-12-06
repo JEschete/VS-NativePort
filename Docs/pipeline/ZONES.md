@@ -1,50 +1,6 @@
-# Asset Pipeline: rooms and zones
+# Asset Pipeline: zones
 
 [Asset pipeline index](../ASSET_PIPELINE.md)
-
-### 6.3 Rooms (MPD → room JSON + glTF, #198)
-
-All 512 `MAP\MAP*.MPD` files share one format (`Content/MpdFile.hpp`). A file starts with a 0x30-byte header of six
-(offset, size) pairs: room data, event triggers, entry script, door scripts, placements and loot. The room data is
-24 section lengths followed by those sections, or 64 zero bytes in a placeholder room. The four typed families
-(`RoomGeometry.hpp`, `RoomNavigation.hpp`, `RoomEffects.hpp`, `RoomGameplay.hpp`) decode the sections, and
-`Content/RoomDefinition.hpp` composes them.
-
-`VS.Extract rooms <datadir> [--force]` (and `extract`, after `tables`) converts every room with converter `mpd-room`
-version 3 (`Extract/RoomConversion.hpp`) into `rooms\<MAP>\` (id `room.map.map009`):
-- `room.json` (`vs.room`, [schema](../../Native/Content/schemas/rooms/room.schema.json)): `geometry` names the model;
-  `navigation` holds collision, tiles, camera bounds, AI, floor and lock triggers, view occlusion and platforms;
-  `effects` holds lighting, texture effects and effect scripts; `gameplay` holds doors, environment, minimap, tiled
-  background, containers, sound, triggers, scripts, placements and loot. Doors name their target rooms, placements
-  their enemy templates, loot its items, the tiled background its layout and traps their actions
-  (`catalogs\battle\actions.csv` 6-21) by id;
-  without that table no room may hold a trap. A floor trigger needs a `room_trigger` tile cell; the game reads no
-  record without it (#564). Scripts stay byte code until #202.
-- `geometry.gltf` + `geometry.bin` (`vs.room-geometry-gltf`): unlit, nearest-sampled materials with vertex colours;
-  each primitive draws one texture page and palette with one blend mode (`extras.vs`). The 91 script-only rooms have
-  none.
-- `collision.floor.png` and `collision.ceiling.png`: the height grids.
-- `import\room.json` (`vs.room-import`): the bytes the definition omits, for an exact MPD rebuild.
-
-The textures are the room's zone's (§6.9). Each page and palette a primitive uses becomes an indexed preview PNG in
-`textures\zone\<ZONE>\bound\<nn>-<clut>.png`, which the glTF references. Colour 0x0000 is transparent. A room no
-zone holds (`unreferenced` in the manifest) has no textures. A room's manifest output depends on its zone file and
-on every zone, background, item-name and action file (`SLUS_010.40`) its ids come from.
-
-The converter writes nothing unless every room rebuilds its source byte for byte and reads back to the same
-definition. It refuses a room without zone tables ("convert the zones first"). A run where every room and dependency
-is unchanged writes nothing, so edits survive; any changed source or dependency reconverts every room and replaces
-edits, as `--force` does.
-
-The game requires `mpd-room` version 3 and loads each room it reads from `room.json` (`Content/ConvertedRooms.hpp`),
-never the disc file or `import\room.json`; the section loader installs the loaded definition as the current room's
-instance (`Field/LoadedRoom.hpp`). The room events load the instance's triggers and scripts, one script image per
-door entry with no offset table, and spawning reads the instance's typed placements. The save summary's artwork
-reads the save point of the converted room its saved zone slot holds (`Content::ZoneSlotRoomId`), and save validation
-checks a snapshot's location and room cache against that room's grid, area map scene and placement count.
-The loader never encodes a room: `Content::ValidateRoom` holds the runtime's domains (ids, counts and indices
-the game's tables accept), while `EncodeRoom`'s table and byte limits apply only to rebuilding an MPD, so a room
-edited past them loads.
 
 ### 6.9 Zones (ZND → CSV tables, #199, #517)
 
@@ -53,7 +9,7 @@ A `MAP\ZONE*.ZND` is what the room loader reads when the zone changes (`Content/
 - **Enemy section:** a count, that many ZUD (sector, read size) entries, then that many 0x464-byte templates (`vs_CharInitData`, `Actors/CharacterInit.hpp`).
 - **Texture section:** either 32 zero bytes, or four table sizes of which only the first is used, followed by that table: a count and that many TIMs, each after its byte size.
 
-`VS.Extract tables <datadir>` (and `extract`) converts every zone with converter `znd-tables` version 15
+`VS.Extract tables <datadir>` (and `extract`) converts every zone with converter `znd-tables` version 16
 (`Extract/ZndConversion.hpp`, `Content/ZoneTables.hpp`). `tables` runs after `models`, because the zones name the
 enemy archetypes (§6.2.5), and after the action catalog, because limbs name actions. It writes seven CSV tables, each with a committed schema that is written beside it and must
 match (a test checks this). Columns are described in the schemas; the rules they do not express are:
@@ -61,7 +17,7 @@ match (a test checks this). Columns are described in the schemas; the rules they
 | Table ([schema](../../Native/Content/schemas/catalogs/)) | Rows and identities |
 |---|---|
 | `world\zones.csv` ([schema](../../Native/Content/schemas/catalogs/world/zones.schema.json)) | `id` `zone.map.zone009`; `room_slots` is the room table's length, used or not |
-| `world\zone-rooms.csv` ([schema](../../Native/Content/schemas/catalogs/world/zone-rooms.schema.json)) | one row per used slot, naming the room by id (`room.map.map009`) |
+| `world\zone-rooms.csv` ([schema](../../Native/Content/schemas/catalogs/world/zone-rooms.schema.json)) | one row per used slot, naming the room by its semantic id (`room.entrance-to-darkness`, [§6.3](ROOMS.md#63-rooms-mpd--room-json--gltf-198)) |
 | `world\zone-textures.csv` ([schema](../../Native/Content/schemas/catalogs/world/zone-textures.schema.json)) | the texture table's images by id, in upload order |
 | `enemies\zone-enemies.csv` ([schema](../../Native/Content/schemas/catalogs/enemies/zone-enemies.schema.json)) | one row per template: `id` `enemy.map.zone009.00`, `zone`, `slot`, the `archetype` it loads (`archetype.map.z009u00`) and its `kind`; `name` and `weapon_name` are text (below) |
 | `enemies\enemy-kinds.csv` ([schema](../../Native/Content/schemas/catalogs/enemies/enemy-kinds.schema.json)) | one row per enemy kind: `id` `enemy-kind.ghast`, `legacy_id` the number the game stores (below) |
@@ -75,7 +31,7 @@ kind's first template name and number (`Zombie (kind 3)`).
 model's first bone whose low limb nibble is the limb plus 1, as the spawn picks it, indexing BATTLE.PRG's limb names.
 `labels` replaces the older `Enemy - limb N` captions it generated but keeps edited ones.
 
-**Named fields and domains (versions 2-15).** Enemy class, equipment materials (the shared material domain),
+**Named fields and domains (versions 2-16).** Enemy class, equipment materials (the shared material domain),
 physical types, class ratings and affinities use the named domains in the schemas, and the schemas describe every
 template column from its upstream consumer. Rules beyond the schemas:
 - Version 3 names the parts' `damage_type`, `cost_type` (the resource the base attack spends) and `material`, and
@@ -123,6 +79,9 @@ template column from its upstream consumer. Rules beyond the schemas:
   schema writes such a column with `selected_by` (here `part`) and one `variants` entry per list (`when` names the
   parts, `enum` the codes); a code outside the row's list is refused. On the disc each of the 233 grips holds the
   blade categories `kGripBladeCategories` allows it.
+- Version 16 names `zone-rooms.csv`'s rooms by their semantic ids (§6.3) instead of the disc file's
+  (`room.map.map009`). Every `authoring` and `tables` run renames such ids in place, along with the
+  `Room room.map.map009` captions it generated, and keeps every other edit.
 - DP splash columns identify their zero-based destination limb and percent units. A limb index is topology, not a
   universal head/arm/leg name; actual body-part names depend on the model.
 - Units (descriptions only, no version change): drop rates are chances in 255 (0 never, 255 always); range and reach

@@ -12,6 +12,7 @@
 #include "Content/ImageFiles.hpp"
 #include "Content/ZoneTables.hpp"
 #include "Extract/ConverterBatch.hpp"
+#include "Extract/RoomNaming.hpp"
 
 // The znd-tables converter (ASSET_PIPELINE.md §6.9, #517): every
 // MAP\ZONE*.ZND becomes rows of the zone and enemy tables under
@@ -20,16 +21,18 @@
 // (Content/ConvertedZones.hpp), recorded in manifest.json.
 //
 // A zone names files by sector and read size; the converter names each by its
-// extracted file's id instead (a room's MPD, an enemy's ZUD archetype), and
-// refuses a sector that starts no such file or a size that is not its read.
-// The tables are shared by every zone, so a run that converts any zone writes
-// them all.
+// id instead (a room's semantic id, RoomNaming.hpp; an enemy's ZUD archetype
+// by its extracted file), and refuses a sector that starts no such file or a
+// size that is not its read. The tables are shared by every zone, so a run
+// that converts any zone writes them all.
 namespace VS::Extract {
 
 struct ZoneConversion {
   SourceFile znd;
   // The extracted disc files, which name the sectors the zone reads.
   std::span<const Content::DataStore::Entry> files;
+  // Every room file's id.
+  const RoomIdentities* rooms = nullptr;
 };
 
 struct ConvertedZone {

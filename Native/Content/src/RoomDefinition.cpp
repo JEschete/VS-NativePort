@@ -235,18 +235,21 @@ std::expected<std::vector<RoomBackgroundId>, std::string> RoomBackgroundIdsOf(
   return ids;
 }
 
-std::expected<RoomLocation, std::string> RoomLocationOf(
+std::expected<std::string, std::string> RoomDirectoryOf(
     std::string_view room_id) {
-  auto source = DiscPathOfFileId(kRoomIdKind, room_id, kRoomExtension);
-  if (!source) {
+  const std::string_view slug = room_id.starts_with(kRoomIdPrefix)
+                                    ? room_id.substr(kRoomIdPrefix.size())
+                                    : std::string_view{};
+  const bool valid = !slug.empty() && slug.front() != '-' &&
+                     slug.back() != '-' &&
+                     std::ranges::all_of(slug, [](char value) {
+                       return (value >= 'a' && value <= 'z') ||
+                              (value >= '0' && value <= '9') || value == '-';
+                     });
+  if (!valid) {
     return std::unexpected(std::format("'{}' is not a room id", room_id));
   }
-  const std::string_view path = *source;
-  const std::size_t slash = path.rfind('/');
-  const std::string_view stem =
-      path.substr(slash + 1, path.size() - slash - 1 - kRoomExtension.size());
-  return RoomLocation{.directory = std::format("{}/{}", kRoomDirectory, stem),
-                      .source = *std::move(source)};
+  return std::format("{}/{}", kRoomDirectory, slug);
 }
 
 std::expected<std::string, std::string> RoomBoundImageDirectory(

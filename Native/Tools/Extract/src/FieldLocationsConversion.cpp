@@ -6,13 +6,17 @@
 #include <functional>
 #include <map>
 #include <optional>
+#include <span>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
+#include "Content/FieldLocationCatalog.hpp"
 #include "Content/JsonText.hpp"
 #include "Content/ZoneTables.hpp"
 #include "Extract/ConverterBatch.hpp"
+#include "Extract/RoomNaming.hpp"
 #include "Platform/Paths.hpp"
 
 namespace VS::Extract {
@@ -90,6 +94,31 @@ std::expected<void, std::string> Write(const std::filesystem::path& root,
   for (const auto& file : files) {
     if (!preserve || !std::filesystem::exists(root / file.name)) {
       pending.push_back(file);
+    }
+  }
+  // Version 1 named rooms by their disc file; an authored table keeps its
+  // rows with the rooms (and the ids made from them) renamed.
+  std::optional<std::string> renamed;
+  if (preserve && std::ranges::none_of(pending, [](const OutputBytes& file) {
+        return file.name == Content::kFieldLocationsPath;
+      })) {
+    auto text = ReadText(root, Content::kFieldLocationsPath);
+    if (!text) return std::unexpected(text.error());
+    auto upgraded = RenameLegacyRooms(
+        root, *text, Content::kFieldLocationsPath,
+        [](std::span<const std::string> header, std::span<std::string> fields,
+           std::string_view legacy, std::string_view id) {
+          const auto at = static_cast<std::size_t>(
+              std::ranges::find(header, "id") - header.begin());
+          if (at < fields.size() &&
+              fields[at] == Content::FieldLocationIdentity(legacy)) {
+            fields[at] = Content::FieldLocationIdentity(id);
+          }
+        });
+    if (!upgraded) return std::unexpected(upgraded.error());
+    renamed = *std::move(upgraded);
+    if (renamed) {
+      pending.push_back({Content::kFieldLocationsPath, bytes(*renamed)});
     }
   }
   return WriteOutputFiles(root, pending);

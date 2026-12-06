@@ -5,15 +5,21 @@
 #include <cstdint>
 #include <cstring>
 #include <filesystem>
+#include <fstream>
+#include <functional>
+#include <iterator>
+#include <map>
 #include <optional>
 #include <span>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
 
+#include "Content/CatalogTable.hpp"
 #include "Content/ConversionManifest.hpp"
 #include "Content/DataStore.hpp"
 #include "Content/MpdFile.hpp"
@@ -107,6 +113,60 @@ ExtractedBackgroundIds() {
     return Required(Content::RoomBackgroundIdsOf(entries, *manifest));
   }();
   return ids;
+}
+
+// The data rows of extracted catalog `name` (world/zone-rooms.csv) as RFC 4180
+// records, without the header. Empty without extracted data.
+[[nodiscard]] inline std::vector<std::vector<std::string>> ExtractedCatalogRows(
+    std::string_view name) {
+  std::vector<std::vector<std::string>> rows;
+  const auto directory = ExtractedRoomFiles();
+  if (!directory) return rows;
+  const std::filesystem::path path = directory->parent_path().parent_path() /
+                                     "catalogs" / std::filesystem::path(name);
+  std::ifstream input(path, std::ios::binary);
+  REQUIRE(input.good());
+  const std::string text{std::istreambuf_iterator<char>(input), {}};
+  auto records = Required(Content::ParseCsv(text, path.string()));
+  for (std::size_t index = 1; index < records.size(); ++index) {
+    rows.push_back(std::move(records[index].fields));
+  }
+  return rows;
+}
+
+// Each converted room's id keyed by its room file's name (MAP009 ->
+// room.entrance-to-darkness), from the conversion manifest; read once per
+// run. Empty without extracted data.
+[[nodiscard]] inline const std::map<std::string, std::string, std::less<>>&
+ExtractedRoomIds() {
+  static const std::map<std::string, std::string, std::less<>> ids = [] {
+    std::map<std::string, std::string, std::less<>> read;
+    const auto directory = ExtractedRoomFiles();
+    if (!directory) return read;
+    const auto manifest = Required(Content::LoadConversionManifest(
+        directory->parent_path().parent_path()));
+    REQUIRE(manifest.has_value());
+    if (!manifest) return read;
+    for (const Content::ConversionOutput& output : manifest->outputs) {
+      if (output.converter != Content::kRoomConverterName ||
+          !output.alias_of.empty()) {
+        continue;
+      }
+      read.emplace(std::filesystem::path(output.source).stem().string(),
+                   output.id);
+    }
+    return read;
+  }();
+  return ids;
+}
+
+// The id of extracted room file `name` (MAP009); the rooms must be converted.
+[[nodiscard]] inline std::string ExtractedRoomId(std::string_view name) {
+  const auto& ids = ExtractedRoomIds();
+  const auto found = ids.find(name);
+  INFO(name << " has no converted room (run VS.Extract rooms <dir>)");
+  REQUIRE(found != ids.end());
+  return found == ids.end() ? std::string{} : found->second;
 }
 
 }  // namespace VS::test_support

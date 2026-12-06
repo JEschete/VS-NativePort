@@ -6,7 +6,7 @@
         "z": 4,
         "layer": 1
       },
-      "target": "room.map.map026",
+      "target": "room.the-gallows",
       "gate": {
         "flag": 18,
         "at_least": 1
@@ -59,12 +59,12 @@
       }
     },
     "area_map_scene": 7,
-    "fall_to": "room.map.map011",
+    "fall_to": "room.room-of-cheap-white-wine",
     "flight_ceiling": 4
   },
   "minimap": [
     {
-      "room": "room.map.map025",
+      "room": "room.the-heros-winehall",
       "vertices": [
         [0, -8, 0],
         [64, -8, 0],

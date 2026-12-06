@@ -1029,7 +1029,9 @@ void BuildLayouts(std::array<TableLayout, kZoneTableCount>& layouts) {
   rooms.Lead(ReferenceColumn("zone", "zones", "the zone"));
   rooms.Lead(IntegerColumn("slot", 0, kMaxRoomSlots - 1,
                            "the slot in the zone's room table"));
-  rooms.Lead(IdColumn("room", "the room file (room.map.map009)"));
+  rooms.Lead(IdColumn("room",
+                      "the room: its definition in rooms/ "
+                      "(room.entrance-to-darkness)"));
   rooms.key = {"zone", "slot"};
   rooms.Finish("zone-rooms",
                "The rooms in each zone's room table; unlisted slots are "

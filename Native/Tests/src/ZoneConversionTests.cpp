@@ -23,8 +23,10 @@
 #include "Content/ConversionManifest.hpp"
 #include "Content/ConvertedZones.hpp"
 #include "Content/DataStore.hpp"
+#include "Content/FieldLocationCatalog.hpp"
 #include "Content/GameTextCodec.hpp"
 #include "Content/ImageFiles.hpp"
+#include "Content/RoomDefinition.hpp"
 #include "Content/TimFile.hpp"
 #include "Content/ZndFile.hpp"
 #include "Content/ZoneTables.hpp"
@@ -32,6 +34,7 @@
 #include "Core/Memory/HeapLive.hpp"
 #include "Extract/ConversionManifestWriter.hpp"
 #include "Extract/ConverterBatch.hpp"
+#include "Extract/FieldLocationsConversion.hpp"
 #include "Extract/ImageFilesWriter.hpp"
 #include "Extract/ZndConversion.hpp"
 #include "Extract/ZoneAuthoring.hpp"
@@ -67,6 +70,9 @@ constexpr std::string_view kZonePath = "MAP/ZONE001.ZND";
 constexpr std::string_view kZudPath = "MAP/Z001U00.ZUD";
 constexpr std::string_view kArchetypeId = "archetype.map.z001u00";
 constexpr std::string_view kEnemyId = "enemy.map.zone001.00";
+// No area map names the fixture's rooms.
+constexpr std::string_view kRoomId = "room.untitled-001";
+constexpr std::string_view kSmallRoomId = "room.untitled-002";
 // The hp field of a template: an int16 at 0x1C.
 constexpr std::size_t kHpAt = 0x1C;
 
@@ -135,24 +141,38 @@ std::vector<extract::SourceFile> ZoneSources(const Bytes& zone) {
 }
 
 // Records the archetype the zone names, as the zud-json converter would, and
-// publishes the synthetic action catalog the template's limbs name.
+// the rooms its slots hold, as the mpd-room converter would; publishes the
+// synthetic action catalog the template's limbs name.
 void RecordArchetype(const fs::path& root) {
   VS::test_support::WriteTestFile(root, content::kActionsPath,
                                   VS::test_support::SyntheticActionsText());
-  const auto bytes = ReadModel(root / "disc" / fs::path(kZudPath));
-  content::ConversionManifest manifest;
-  extract::ReplaceConverterOutputs(
-      manifest, content::kZudArchetypeConverterName, 1,
-      {{.id = std::string(kArchetypeId),
-        .source = std::string(kZudPath),
-        .source_sha256 =
-            extract::HashOf({.path = std::string(kZudPath), .bytes = bytes}),
-        .converter = std::string(content::kZudArchetypeConverterName),
-        .files = {"models/zud/Z001U00.json"},
+  const auto output = [&root](std::string_view id, std::string_view source,
+                              std::string_view converter,
+                              std::vector<std::string> files) {
+    const std::string path(source);
+    return content::ConversionOutput{
+        .id = std::string(id),
+        .source = path,
+        .source_sha256 = extract::HashOf(
+            {.path = path, .bytes = ReadModel(root / "disc" / fs::path(path))}),
+        .converter = std::string(converter),
+        .files = std::move(files),
         .dependencies = {},
         .unreferenced = false,
         .note = {},
-        .alias_of = {}}});
+        .alias_of = {}};
+  };
+  content::ConversionManifest manifest;
+  extract::ReplaceConverterOutputs(
+      manifest, content::kZudArchetypeConverterName, 1,
+      {output(kArchetypeId, kZudPath, content::kZudArchetypeConverterName,
+              {"models/zud/Z001U00.json"})});
+  extract::ReplaceConverterOutputs(
+      manifest, content::kRoomConverterName, content::kRoomConverterVersion,
+      {output(kRoomId, "MAP/MAP001.MPD", content::kRoomConverterName,
+              {"rooms/untitled-001/room.json"}),
+       output(kSmallRoomId, "MAP/MAP002.MPD", content::kRoomConverterName,
+              {"rooms/untitled-002/room.json"})});
   REQUIRE(extract::WriteConversionManifest(root, manifest).has_value());
 }
 
@@ -476,8 +496,9 @@ void CheckEditedTemplate(const ModelRoot& root, const Bytes& source) {
 }
 
 void CheckEditedRoom(const ModelRoot& root) {
-  EditTable(root, ZoneTable::kRooms, "zone.map.zone001,2,room.map.map002",
-            "zone.map.zone001,2,room.map.map001");
+  EditTable(root, ZoneTable::kRooms,
+            std::format("zone.map.zone001,2,{}", kSmallRoomId),
+            std::format("zone.map.zone001,2,{}", kRoomId));
   const auto zone = content::DecodeZndFile(Loaded(root));
   REQUIRE(zone.has_value());
   CHECK(zone->rooms.at(2) ==
@@ -505,11 +526,13 @@ void CheckEditedTexture(const ModelRoot& root) {
 }
 
 void CheckRefusedLoads(const ModelRoot& root) {
-  EditTable(root, ZoneTable::kRooms, "room.map.map001", "room.map.map999");
-  CHECK(ErrorOf(Load(root))
-            .contains("MAP/MAP999.MPD is not in the extracted "
-                      "data"));
-  EditTable(root, ZoneTable::kRooms, "room.map.map999", "room.map.map001");
+  EditTable(root, ZoneTable::kRooms, std::format(",{}\n", kRoomId),
+            ",room.untitled-999\n");
+  CHECK(ErrorOf(Load(root)) ==
+        "zone.map.zone001 room slot 0: no mpd-room output is "
+        "room.untitled-999 (run VS.Extract rooms <dir>)");
+  EditTable(root, ZoneTable::kRooms, ",room.untitled-999\n",
+            std::format(",{}\n", kRoomId));
   EditTable(root, ZoneTable::kZones, "zone.map.zone001,7,",
             "zone.map.zone001,x,");
   CHECK(ErrorOf(Load(root)) ==
@@ -821,8 +844,8 @@ TEST_CASE("A zone's room slots name their converted rooms",
   content::DataStore::ScopedOverride restore;
   REQUIRE(content::DataStore::Open(root.Root()).has_value());
   const content::DataStore& store = *content::DataStore::Get();
-  CHECK(content::ZoneSlotRoomId(store, 1, 0) == "room.map.map001");
-  CHECK(content::ZoneSlotRoomId(store, 1, 2) == "room.map.map002");
+  CHECK(content::ZoneSlotRoomId(store, 1, 0) == kRoomId);
+  CHECK(content::ZoneSlotRoomId(store, 1, 2) == kSmallRoomId);
   CHECK(ErrorOf(content::ZoneSlotRoomId(store, 1, 1)) ==
         "zone.map.zone001 room slot 1 is empty");
   CHECK(ErrorOf(content::ZoneSlotRoomId(store, 1, 3)) ==
@@ -961,6 +984,100 @@ TEST_CASE("Zone authoring refuses numeric kinds beside an enemy-kinds table",
   CHECK(ErrorOf(extract::UpgradeZoneAuthoring(root.Root())) ==
         "catalogs/enemies/enemy-kinds.csv exists, but the enemies table names "
         "kinds by number (sub_type)");
+}
+
+// Version 15 named each room by its disc file, and the labels pass captioned
+// an unnamed room by that id; both follow the room's id.
+TEST_CASE("Zone room tables that name rooms by disc file upgrade to room ids",
+          "[zone-authoring][content-tables][znd]") {
+  const Bytes source = Encoded(SampleZone());
+  const ModelRoot root(ZoneSources(source));
+  RecordArchetype(root.Root());
+  REQUIRE(Convert(root).converted == 1);
+  const fs::path rooms = TableFile(root, ZoneTable::kRooms);
+  WriteText(rooms,
+            "zone,display_name,slot,room\n"
+            "zone.map.zone001,Room room.map.map001,0,room.map.map001\n"
+            "zone.map.zone001,Cellar,2,room.map.map002\n");
+  const auto upgraded = extract::UpgradeZoneAuthoring(root.Root());
+  if (!upgraded) FAIL(upgraded.error());
+  CHECK(ReadText(rooms) ==
+        "zone,display_name,slot,room\n"
+        "zone.map.zone001,Room room.untitled-001,0,room.untitled-001\n"
+        "zone.map.zone001,Cellar,2,room.untitled-002\n");
+  CHECK(Loaded(root) == source);
+  // A disc file the data does not hold names no room.
+  WriteText(rooms, "zone,slot,room\nzone.map.zone001,0,room.map.map009\n");
+  CHECK(ErrorOf(extract::UpgradeZoneAuthoring(root.Root())) ==
+        "catalogs/world/zone-rooms.csv line 2: room.map.map009 is no "
+        "extracted room");
+}
+
+namespace {
+// Zone 1's sources with field location destinations 0 and 1 leading to its
+// rooms 0 and 2.
+std::vector<extract::SourceFile> FieldLocationZoneSources() {
+  extract::FieldLocationsSource original;
+  original.destinations[0] = {.zone = 1, .room = 0};
+  original.destinations[1] = {.zone = 1, .room = 2};
+  const auto padded = [](std::size_t offset, const Bytes& records) {
+    Bytes bytes(offset);
+    bytes.insert(bytes.end(), records.begin(), records.end());
+    return bytes;
+  };
+  std::vector<extract::SourceFile> sources = ZoneSources(Encoded(SampleZone()));
+  sources.push_back(
+      {.path = "SLUS_010.40",
+       .bytes = padded(extract::kFieldLocationsSourceOffset,
+                       extract::ReconstructFieldLocationsSource(original))});
+  sources.push_back(
+      {.path = "BATTLE/BATTLE.PRG",
+       .bytes = padded(extract::kCountableRoomsSourceOffset,
+                       extract::ReconstructCountableRoomsSource(original))});
+  return sources;
+}
+
+// Writes `table` as version 1 recorded it, naming rooms by disc file, and
+// marks the field locations converted by that version.
+void RecordDiscFileLocations(const ModelRoot& root, const fs::path& table,
+                             std::string legacy) {
+  for (std::size_t at = legacy.find("untitled-00"); at != std::string::npos;
+       at = legacy.find("untitled-00")) {
+    legacy.replace(at, std::string_view("untitled-00").size(), "map.map00");
+  }
+  WriteText(table, legacy);
+  auto manifest =
+      VS::test_support::Required(content::LoadConversionManifest(root.Root()));
+  REQUIRE(manifest.has_value());
+  if (!manifest) return;
+  manifest->converters[std::string(content::kFieldLocationsConverter.name)] =
+      content::kFieldLocationsConverter.version - 1;
+  REQUIRE(extract::WriteConversionManifest(root.Root(), *manifest).has_value());
+}
+}  // namespace
+
+// Version 1 named each field location, and the room it leads to, by the
+// room's disc file; an authored table keeps its edits with the rooms renamed.
+TEST_CASE("Field locations that name rooms by disc file upgrade to room ids",
+          "[field-locations][content-tables][znd]") {
+  const ModelRoot root(FieldLocationZoneSources());
+  RecordArchetype(root.Root());
+  REQUIRE(Convert(root).converted == 1);
+  REQUIRE(extract::ConvertDiscFieldLocations(root.Root(), false).has_value());
+  const fs::path table = root.Root() / fs::path(content::kFieldLocationsPath);
+  const std::string converted = ReadText(table);
+  const std::string_view caption = "Location 1 (zone 1 room 2)";
+  REQUIRE(converted.contains(
+      std::format("location.untitled-002,{},1,zone.map.zone001,"
+                  "room.untitled-002,",
+                  caption)));
+  std::string edited = converted;
+  edited.replace(edited.find(caption), caption.size(), "Cellar door");
+  RecordDiscFileLocations(root, table, edited);
+  const auto upgraded = extract::ConvertDiscFieldLocations(root.Root(), false);
+  if (!upgraded) FAIL(upgraded.error());
+  CHECK(upgraded->converted == 1);
+  CHECK(ReadText(table) == edited);
 }
 
 TEST_CASE("Committed zone table schemas match the converter's",

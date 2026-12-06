@@ -30,13 +30,18 @@
 namespace VS::Content {
 
 struct ConvertedRoom {
-  std::string id;    // room.map.map009
+  std::string id;    // room.entrance-to-darkness
   std::string zone;  // the zone whose room table holds it; empty for none
   RoomDefinition room;
 
   bool operator==(const ConvertedRoom&) const = default;
 };
 using SharedRoom = std::shared_ptr<const ConvertedRoom>;
+
+// The id of the room extracted room file `entry` converts to: its mpd-room
+// output's id (the canonical id over an alias).
+[[nodiscard]] std::expected<std::string, std::string> ConvertedRoomIdOf(
+    const DataStore& store, const DataStore::Entry& entry);
 
 // The texture pages of `zone`'s images by table index, from the source TIM
 // rectangle each image's sidecar records; no zone file or PNG is read.

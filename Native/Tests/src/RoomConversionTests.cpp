@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <expected>
 #include <filesystem>
+#include <format>
 #include <map>
 #include <memory>
 #include <optional>
@@ -22,7 +23,9 @@
 #include "Content/ActionCatalog.hpp"
 #include "Content/ConversionManifest.hpp"
 #include "Content/ConvertedRooms.hpp"
+#include "Content/ConvertedZones.hpp"
 #include "Content/DataStore.hpp"
+#include "Content/GameTextCodec.hpp"
 #include "Content/ImageFiles.hpp"
 #include "Content/JsonText.hpp"
 #include "Content/MpdFile.hpp"
@@ -35,8 +38,10 @@
 #include "Content/TimFile.hpp"
 #include "Content/ZndFile.hpp"
 #include "Content/ZoneTables.hpp"
+#include "Extract/ConversionManifestWriter.hpp"
 #include "Extract/ConverterBatch.hpp"
 #include "Extract/RoomConversion.hpp"
+#include "Extract/RoomNaming.hpp"
 #include "Extract/ZndConversion.hpp"
 #include "Field/LoadedRoom.hpp"
 #include "TestSupport/ActionRoot.hpp"
@@ -46,8 +51,9 @@
 #include "TestSupport/ScratchDataRoot.hpp"
 
 // The mpd-room converter (#198): rooms convert whole from a data root whose
-// zones are converted, keep native edits while nothing changed, convert again
-// when a zone they name does, and refuse bad input before writing anything.
+// zones are converted, under the names the area maps give them, keep native
+// edits while nothing changed, convert again when a zone they name does, and
+// refuse bad input before writing anything.
 namespace {
 
 namespace fs = std::filesystem;
@@ -74,7 +80,10 @@ constexpr std::int16_t kPaletteY = 224;
 constexpr std::uint16_t kClut = 0x3830;
 constexpr std::uint8_t kRightTexel = 15;
 constexpr std::uint8_t kBottomTexel = 3;
-constexpr std::string_view kRoomDirectory = "rooms/MAP001";
+constexpr std::string_view kRoomDirectory = "rooms/untitled-001";
+// No area map names the fixture's rooms, so they are untitled.
+constexpr std::string_view kRoomId = "room.untitled-001";
+constexpr std::string_view kPlaceholderId = "room.untitled-002";
 constexpr std::string_view kBound = "textures/zone/ZONE001/bound/00-3830.png";
 
 Bytes Tim(content::TimRect rect, std::span<const std::uint16_t> words) {
@@ -357,15 +366,16 @@ TEST_CASE("A converted room lists its files and its zone",
   const ModelRoot root(Sources(SampleZone()));
   ConvertAll(root);
   const content::ConversionManifest manifest = Manifest(root);
-  const content::ConversionOutput* room = manifest.Find("room.map.map001");
+  const content::ConversionOutput* room = manifest.Find(kRoomId);
   REQUIRE(room != nullptr);
   CHECK(room->source == "MAP/MAP001.MPD");
   CHECK_FALSE(room->unreferenced);
-  CHECK(room->files == std::vector<std::string>{"rooms/MAP001/geometry.bin",
-                                                "rooms/MAP001/geometry.gltf",
-                                                "rooms/MAP001/import/room.json",
-                                                "rooms/MAP001/room.json",
-                                                std::string(kBound)});
+  CHECK(room->files ==
+        std::vector<std::string>{"rooms/untitled-001/geometry.bin",
+                                 "rooms/untitled-001/geometry.gltf",
+                                 "rooms/untitled-001/import/room.json",
+                                 "rooms/untitled-001/room.json",
+                                 std::string(kBound)});
   REQUIRE(room->dependencies.size() == 1);
   CHECK(room->dependencies.at(0).source == "MAP/ZONE001.ZND");
 }
@@ -375,14 +385,13 @@ TEST_CASE("A room no zone holds converts as an unreferenced placeholder",
   const ModelRoot root(Sources(SampleZone()));
   ConvertAll(root);
   const content::ConversionManifest manifest = Manifest(root);
-  const content::ConversionOutput* placeholder =
-      manifest.Find("room.map.map002");
+  const content::ConversionOutput* placeholder = manifest.Find(kPlaceholderId);
   REQUIRE(placeholder != nullptr);
   CHECK(placeholder->unreferenced);
   CHECK(placeholder->dependencies.empty());
   CHECK(placeholder->files ==
-        std::vector<std::string>{"rooms/MAP002/import/room.json",
-                                 "rooms/MAP002/room.json"});
+        std::vector<std::string>{"rooms/untitled-002/import/room.json",
+                                 "rooms/untitled-002/room.json"});
 }
 
 TEST_CASE("A converted room names its id and shows the zone's page",
@@ -391,7 +400,7 @@ TEST_CASE("A converted room names its id and shows the zone's page",
   ConvertAll(root);
   const content::JsonDocument json =
       ReadJson(root, std::string(kRoomDirectory) + "/room.json");
-  CHECK(json.at("id") == "room.map.map001");
+  CHECK(json.at("id").get<std::string>() == kRoomId);
   const content::JsonDocument gltf =
       ReadJson(root, std::string(kRoomDirectory) + "/geometry.gltf");
   CHECK(gltf.at("images").at(0).at("uri") ==
@@ -427,7 +436,7 @@ TEST_CASE("A changed zone converts its rooms again",
   ConvertAll(root);
   const Bytes image = ReadModel(root.Root() / fs::path(kBound));
   const std::string hash =
-      Manifest(root).Find("room.map.map001")->dependencies.at(0).source_sha256;
+      Manifest(root).Find(kRoomId)->dependencies.at(0).source_sha256;
 
   // New palette colours, the same size.
   Write(root, "disc/MAP/ZONE001.ZND",
@@ -437,10 +446,7 @@ TEST_CASE("A changed zone converts its rooms again",
   CHECK(report.converted == 2);
   CHECK(report.unchanged == 0);
   CHECK(ReadModel(root.Root() / fs::path(kBound)) != image);
-  CHECK(Manifest(root)
-            .Find("room.map.map001")
-            ->dependencies.at(0)
-            .source_sha256 != hash);
+  CHECK(Manifest(root).Find(kRoomId)->dependencies.at(0).source_sha256 != hash);
   CHECK(Convert(root).unchanged == 2);
 }
 
@@ -451,13 +457,12 @@ TEST_CASE("Converted rooms load in place of their room files",
   content::DataStore::ScopedOverride restore;
   const content::DataStore& store = OpenStore(root);
   // Each room reads back and encodes the file it came from.
-  const auto room =
-      Required(content::LoadConvertedRoom(store, "room.map.map001"));
-  CHECK(room->id == "room.map.map001");
+  const auto room = Required(content::LoadConvertedRoom(store, kRoomId));
+  CHECK(room->id == kRoomId);
   CHECK(room->zone == "zone.map.zone001");
   CHECK(RoomBytes(room->room) == RoomBytes(SampleRoom()));
   const auto placeholder =
-      Required(content::LoadConvertedRoom(store, "room.map.map002"));
+      Required(content::LoadConvertedRoom(store, kPlaceholderId));
   CHECK(placeholder->zone.empty());
   CHECK(RoomBytes(placeholder->room) == RoomBytes({}));
 }
@@ -472,8 +477,8 @@ TEST_CASE("A read starting at a room file names its converted room",
     return content::LiveConvertedRoomId(
         {.sector = sector, .bytes = kSector, .asset = {}});
   };
-  CHECK(read(kRoomSector) == "room.map.map001");
-  CHECK(read(kRoomSector + 1) == "room.map.map002");
+  CHECK(read(kRoomSector) == kRoomId);
+  CHECK(read(kRoomSector + 1) == kPlaceholderId);
   CHECK_FALSE(read(kRoomSector + 2).has_value());  // the zone
   CHECK_FALSE(read(0).has_value());
 }
@@ -495,9 +500,8 @@ TEST_CASE("The room loader's read loads the converted room it starts",
         "(run VS.Extract rooms <dir>)");
   const content::DataStore& store = OpenStore(root);
   const auto room = Required(ReadRoomAt(kRoomSector));
-  CHECK(*room ==
-        *Required(content::LoadConvertedRoom(store, "room.map.map001")));
-  CHECK(Required(ReadRoomAt(kRoomSector + 1))->id == "room.map.map002");
+  CHECK(*room == *Required(content::LoadConvertedRoom(store, kRoomId)));
+  CHECK(Required(ReadRoomAt(kRoomSector + 1))->id == kPlaceholderId);
   CHECK(ErrorOf(ReadRoomAt(kRoomSector + 2)) ==
         "the read of sector 102 (2048 bytes) starts no extracted room file "
         "(run VS.Extract rooms <dir>)");
@@ -507,7 +511,8 @@ TEST_CASE("The room loader's read loads the converted room it starts",
   fs::remove(root.Root() /
              fs::path(std::string(kRoomDirectory) + "/room.json"));
   CHECK(ErrorOf(ReadRoomAt(kRoomSector)) ==
-        "cannot read rooms/MAP001/room.json (run VS.Extract rooms <dir>)");
+        "cannot read rooms/untitled-001/room.json (run VS.Extract rooms "
+        "<dir>)");
 }
 
 TEST_CASE("A room edited past the room file's tables loads",
@@ -544,7 +549,7 @@ TEST_CASE("A trap names its action by id and depends on the action table",
   const ModelRoot root(TrapSources());
   ConvertAll(root);
   const content::ConversionManifest manifest = Manifest(root);
-  const content::ConversionOutput* output = manifest.Find("room.map.map001");
+  const content::ConversionOutput* output = manifest.Find(kRoomId);
   REQUIRE(output != nullptr);
   std::vector<std::string> dependencies;
   for (const content::SourceDependency& dependency : output->dependencies) {
@@ -564,15 +569,14 @@ TEST_CASE("A trap names its action by id and depends on the action table",
                                   content::FormatJsonText(json));
   content::DataStore::ScopedOverride restore;
   const content::DataStore& store = OpenStore(root);
-  const auto edited =
-      Required(content::LoadConvertedRoom(store, "room.map.map001"));
+  const auto edited = Required(content::LoadConvertedRoom(store, kRoomId));
   REQUIRE(edited->room.navigation.floor_triggers.size() == 1);
   CHECK(edited->room.navigation.floor_triggers.at(0).trap_kind == 0);
   // A room may not name an action no trap runs.
   trap["action"] = "action.move-ab";
   VS::test_support::WriteTestFile(root.Root(), json_path,
                                   content::FormatJsonText(json));
-  CHECK_THAT(ErrorOf(content::LoadConvertedRoom(store, "room.map.map001")),
+  CHECK_THAT(ErrorOf(content::LoadConvertedRoom(store, kRoomId)),
              ContainsSubstring("action.move-ab is action 1, not one of the "
                                "trap actions 6 to 21"));
 }
@@ -583,32 +587,242 @@ TEST_CASE("Converted room loads refuse missing or mismatched room files",
   ConvertAll(root);
   content::DataStore::ScopedOverride restore;
   const content::DataStore& store = OpenStore(root);
-  CHECK(ErrorOf(content::LoadConvertedRoom(store, "room.map.map999")) ==
-        "room.map.map999: its room file MAP/MAP999.MPD is not in the "
-        "extracted data");
+  CHECK(ErrorOf(content::LoadConvertedRoom(store, "room.untitled-999")) ==
+        "no mpd-room output is room.untitled-999 (run VS.Extract rooms "
+        "<dir>)");
+  // The id the disc file suggests is no room id; the manifest keeps it only
+  // as an alias of the room's output.
+  CHECK(ErrorOf(content::LoadConvertedRoom(store, "room.map.map001")) ==
+        "'room.map.map001' is not a room id");
   const std::string json_path = std::string(kRoomDirectory) + "/room.json";
   const fs::path json_file = root.Root() / fs::path(json_path);
   const std::string json = ReadTestFile(json_file);
   fs::remove(json_file);
-  CHECK(ErrorOf(content::LoadConvertedRoom(store, "room.map.map001")) ==
-        "cannot read rooms/MAP001/room.json (run VS.Extract rooms <dir>)");
+  CHECK(ErrorOf(content::LoadConvertedRoom(store, kRoomId)) ==
+        "cannot read rooms/untitled-001/room.json (run VS.Extract rooms "
+        "<dir>)");
   VS::test_support::WriteTestFile(root.Root(), json_path, "{");
-  CHECK_THAT(ErrorOf(content::LoadConvertedRoom(store, "room.map.map001")),
-             ContainsSubstring("rooms/MAP001/room.json"));
+  CHECK_THAT(ErrorOf(content::LoadConvertedRoom(store, kRoomId)),
+             ContainsSubstring("rooms/untitled-001/room.json"));
   VS::test_support::WriteTestFile(
       root.Root(), json_path,
-      VS::test_support::ReplacedOnce(json, "\"room.map.map001\"",
-                                     "\"room.map.map002\""));
-  CHECK_THAT(ErrorOf(content::LoadConvertedRoom(store, "room.map.map001")),
-             ContainsSubstring("room.map.map002"));
+      VS::test_support::ReplacedOnce(json, std::format("\"{}\"", kRoomId),
+                                     std::format("\"{}\"", kPlaceholderId)));
+  CHECK_THAT(ErrorOf(content::LoadConvertedRoom(store, kRoomId)),
+             ContainsSubstring(std::string(kPlaceholderId)));
   VS::test_support::WriteTestFile(root.Root(), json_path, json);
-  CHECK(content::LoadConvertedRoom(store, "room.map.map001").has_value());
+  CHECK(content::LoadConvertedRoom(store, kRoomId).has_value());
+}
+
+namespace {
+// An area map room record: zone `zone`'s map `map` (room slot + 1) with a
+// `payload`-byte geometry payload and the 32 name bytes `name`.
+struct AreaMapRoom {
+  std::int16_t zone = 0;
+  std::int16_t map = 0;
+  Bytes name;
+  std::uint32_t payload = 0;
+};
+
+void PutLittle(Bytes& bytes, std::uint32_t value, std::size_t size) {
+  for (std::size_t index = 0; index < size; ++index) {
+    bytes.push_back(static_cast<std::byte>((value >> (8U * index)) & 0xFFU));
+  }
+}
+
+// The area map of `rooms`, with its room-name table when `names`.
+Bytes AreaMap(std::span<const AreaMapRoom> rooms, bool names = true) {
+  Bytes bytes;
+  PutLittle(bytes, static_cast<std::uint32_t>(rooms.size()), 4);
+  for (const AreaMapRoom& room : rooms) {
+    PutLittle(bytes, 0, 4);
+    PutLittle(bytes, room.payload, 4);
+    PutLittle(bytes, static_cast<std::uint16_t>(room.zone), 2);
+    PutLittle(bytes, static_cast<std::uint16_t>(room.map), 2);
+  }
+  for (const AreaMapRoom& room : rooms) {
+    bytes.insert(bytes.end(), room.payload, std::byte{});
+  }
+  if (!names) return bytes;
+  for (const AreaMapRoom& room : rooms) {
+    Bytes name = room.name;
+    REQUIRE(name.size() <= 32);
+    name.resize(32);
+    bytes.insert(bytes.end(), name.begin(), name.end());
+    PutLittle(bytes, 0xFFFF, 2);  // no previous room
+    PutLittle(bytes, 0xFFFF, 2);  // no next room
+  }
+  return bytes;
+}
+
+// `text` as an area map writes a room name: a chunk-size control, then the
+// game text.
+Bytes RoomName(std::string_view text) {
+  Bytes name{std::byte{0xF8}, std::byte{0}};
+  const Bytes encoded =
+      Required(content::EncodeGameText(text, "test.room-name"));
+  name.insert(name.end(), encoded.begin(), encoded.end());
+  return name;
+}
+
+// Sources() with an area map naming zone 1's room slot 0 (MAP001) `name`.
+std::vector<extract::SourceFile> NamedSources(std::string_view name) {
+  std::vector<extract::SourceFile> sources = Sources(SampleZone());
+  const std::array rooms{
+      AreaMapRoom{.zone = 1, .map = 1, .name = RoomName(name), .payload = 24}};
+  sources.push_back({.path = "SMALL/SCEN001.ARM", .bytes = AreaMap(rooms)});
+  return sources;
+}
+}  // namespace
+
+TEST_CASE("Area maps name the rooms of their zone room slots",
+          "[content-tables][mpd][room]") {
+  const std::array rooms{
+      AreaMapRoom{.zone = 1, .map = 1, .name = RoomName("Wine Cellar")},
+      // No name, no room slot, a name that ends at once: placeholders.
+      AreaMapRoom{.zone = 1, .map = 2, .name = {}},
+      AreaMapRoom{.zone = 1, .map = 0, .name = RoomName("No Slot")},
+      AreaMapRoom{.zone = 2, .map = 1, .name = {std::byte{0xE7}}}};
+  CHECK(Required(extract::DecodeAreaRoomNames(AreaMap(rooms))) ==
+        std::vector<extract::AreaRoomName>{
+            {.zone = 1, .slot = 0, .name = "Wine Cellar"}});
+  // An area map with nothing after its payloads names nothing.
+  CHECK(Required(extract::DecodeAreaRoomNames(AreaMap(rooms, false))).empty());
+  Bytes short_table = AreaMap(rooms);
+  short_table.resize(short_table.size() - 36);
+  CHECK(ErrorOf(extract::DecodeAreaRoomNames(short_table)) ==
+        "the room-name table holds fewer than 4 names");
+  // Room 0 claims a payload past the end of the file.
+  Bytes long_payload = AreaMap(rooms);
+  for (std::size_t at = 8; at < 12; ++at) long_payload.at(at) = std::byte{0xFF};
+  CHECK(ErrorOf(extract::DecodeAreaRoomNames(long_payload)) ==
+        "room 0's 4294967295-byte payload does not fit");
+}
+
+TEST_CASE("Rooms take the first name of their placements, numbered if repeated",
+          "[content-tables][mpd][room]") {
+  const std::vector<std::string> files{"MAP/MAP003.MPD", "MAP/MAP001.MPD",
+                                       "MAP/MAP002.MPD", "MAP/MAP004.MPD"};
+  const std::vector<extract::RoomPlacement> placements{
+      {.room = "MAP/MAP001.MPD", .zone = 3, .slot = 0},
+      {.room = "MAP/MAP002.MPD", .zone = 2, .slot = 0},
+      {.room = "MAP/MAP001.MPD", .zone = 1, .slot = 0},
+      {.room = "MAP/MAP004.MPD", .zone = 2, .slot = 1}};
+  const std::vector<extract::AreaRoomName> names{
+      {.zone = 2, .slot = 0, .name = "Wine Cellar"},
+      {.zone = 1, .slot = 0, .name = "Wine Cellar"},
+      {.zone = 1, .slot = 0, .name = "A Later Entry"},
+      {.zone = 3, .slot = 0, .name = "A Later Placement"}};
+  const extract::RoomIdentities identities =
+      Required(extract::NameRooms(files, placements, names));
+  CHECK(
+      identities ==
+      extract::RoomIdentities{
+          {"MAP/MAP001.MPD",
+           {.id = "room.wine-cellar", .display_name = "Wine Cellar"}},
+          {"MAP/MAP002.MPD",
+           {.id = "room.wine-cellar-2", .display_name = "Wine Cellar"}},
+          {"MAP/MAP003.MPD", {.id = "room.untitled-003", .display_name = {}}},
+          {"MAP/MAP004.MPD", {.id = "room.untitled-004", .display_name = {}}}});
+  const std::string* const file =
+      extract::RoomFileOf(identities, "room.wine-cellar-2");
+  REQUIRE(file != nullptr);
+  CHECK(*file == "MAP/MAP002.MPD");
+  CHECK(extract::RoomFileOf(identities, "room.map.map002") == nullptr);
+}
+
+TEST_CASE("A room an area map names converts under its name",
+          "[content-tables][mpd][room]") {
+  const ModelRoot root(NamedSources("Wine Cellar"));
+  ConvertAll(root);
+  const content::ConversionManifest manifest = Manifest(root);
+  const content::ConversionOutput* room = manifest.Find("room.wine-cellar");
+  REQUIRE(room != nullptr);
+  CHECK(room->source == "MAP/MAP001.MPD");
+  CHECK(room->files.at(0) == "rooms/wine-cellar/geometry.bin");
+  // The id the disc file suggests stays an alias of the room's output.
+  const content::ConversionOutput* alias = manifest.Find("room.map.map001");
+  REQUIRE(alias != nullptr);
+  CHECK(alias->alias_of == "room.wine-cellar");
+  CHECK(alias->files.empty());
+  content::DataStore::ScopedOverride restore;
+  const content::DataStore& store = OpenStore(root);
+  CHECK(content::ZoneSlotRoomId(store, 1, 0) == "room.wine-cellar");
+  CHECK(Required(content::LoadConvertedRoom(store, "room.wine-cellar"))->id ==
+        "room.wine-cellar");
+  CHECK(Required(ReadRoomAt(kRoomSector))->id == "room.wine-cellar");
+}
+
+TEST_CASE("Zones and rooms refuse an area map they cannot read",
+          "[content-tables][mpd][room]") {
+  std::vector<extract::SourceFile> sources = Sources(SampleZone());
+  const std::array rooms{AreaMapRoom{
+      .zone = 1, .map = 1, .name = RoomName("Wine Cellar"), .payload = 99}};
+  Bytes arm = AreaMap(rooms);
+  arm.resize(20);  // into the payload
+  sources.push_back({.path = "SMALL/SCEN001.ARM", .bytes = arm});
+  const ModelRoot root(sources);
+  VS::test_support::WriteTestFile(root.Root(), content::kActionsPath,
+                                  VS::test_support::SyntheticActionsText());
+  CHECK_THAT(ErrorOf(extract::ConvertDiscZones(root.Root(), false)),
+             ContainsSubstring(
+                 "SMALL/SCEN001.ARM: room 0's 99-byte payload does not fit"));
+}
+
+namespace {
+// Rewrites `root`'s converted rooms as version 3 recorded them: no aliases,
+// each under the id and in the directory its disc file suggests.
+void RecordDiscFileRoomIds(const ModelRoot& root) {
+  content::ConversionManifest manifest = Manifest(root);
+  std::erase_if(manifest.outputs, [](const content::ConversionOutput& output) {
+    return !output.alias_of.empty();
+  });
+  for (content::ConversionOutput& output : manifest.outputs) {
+    if (output.converter != content::kRoomConverterName) continue;
+    const std::string directory = Required(content::RoomDirectoryOf(output.id));
+    const std::string legacy =
+        std::format("{}/{}", content::kRoomDirectory,
+                    fs::path(output.source).stem().string());
+    for (std::string& file : output.files) {
+      if (file.starts_with(directory + "/")) {
+        file.replace(0, directory.size(), legacy);
+      }
+    }
+    output.id =
+        Required(content::DiscFileId(content::kRoomIdKind, output.source));
+    fs::rename(root.Root() / fs::path(directory),
+               root.Root() / fs::path(legacy));
+  }
+  manifest.converters[std::string(content::kRoomConverterName)] =
+      content::kRoomConverterVersion - 1;
+  REQUIRE(extract::WriteConversionManifest(root.Root(), manifest).has_value());
+}
+}  // namespace
+
+TEST_CASE("Rooms converted under their disc file ids move to their names",
+          "[content-tables][mpd][room]") {
+  const ModelRoot root(Sources(SampleZone()));
+  ConvertAll(root);
+  RecordDiscFileRoomIds(root);
+  // The new version converts again and removes the old files with their
+  // directories; the zone texture both versions list stays.
+  const auto report = Convert(root);
+  CHECK(report.converted == 2);
+  CHECK(report.removed == 6);
+  CHECK_FALSE(fs::exists(root.Root() / "rooms" / "MAP001"));
+  CHECK_FALSE(fs::exists(root.Root() / "rooms" / "MAP002"));
+  CHECK(fs::exists(root.Root() / fs::path(kRoomDirectory) / "room.json"));
+  CHECK(fs::exists(root.Root() / fs::path(kBound)));
+  const content::ConversionManifest upgraded = Manifest(root);
+  const content::ConversionOutput* alias = upgraded.Find("room.map.map001");
+  REQUIRE(alias != nullptr);
+  CHECK(alias->alias_of == kRoomId);
 }
 
 TEST_CASE("A room's instance is the game's own copy of its records",
           "[content-tables][mpd][room]") {
   content::ConvertedRoom converted;
-  converted.id = "room.map.map009";
+  converted.id = "room.entrance-to-darkness";
   converted.room.gameplay.containers.push_back({.tile_x = 3});
   const auto definition =
       std::make_shared<const content::ConvertedRoom>(converted);
@@ -654,7 +868,7 @@ TEST_CASE("A room's instance moves every polygon's texture page as loads did",
   constexpr std::uint16_t kLastPages = 0xFFF8;
   constexpr std::uint16_t kWrappedPage = 0x0003;  // the halfword add wraps
   content::ConvertedRoom converted;
-  converted.id = "room.map.map009";
+  converted.id = "room.entrance-to-darkness";
   content::RoomGeometryGroup first;
   first.triangles.push_back({.texture_page = kPage});
   first.quads.push_back({.texture_page = kLastPages});
@@ -689,7 +903,7 @@ TEST_CASE("A room's instance moves every polygon's texture page as loads did",
 TEST_CASE("Clearing the room drops its instance and a test room has none",
           "[content-tables][mpd][room]") {
   content::ConvertedRoom converted;
-  converted.id = "room.map.map009";
+  converted.id = "room.entrance-to-darkness";
   VS::Field::SetCurrentRoomDefinition(
       std::make_shared<const content::ConvertedRoom>(converted));
   VS::Field::ClearCurrentRoom();
@@ -707,7 +921,7 @@ TEST_CASE("Clearing the room drops its instance and a test room has none",
 TEST_CASE("A room's sound bank holds its sound effects as the room file did",
           "[content-tables][mpd][room]") {
   content::ConvertedRoom converted;
-  converted.id = "room.map.map014";
+  converted.id = "room.wine-guild-hall";
   converted.room.gameplay.sound_effects = {
       {.sample_bank = 200,
        .entries = 1,

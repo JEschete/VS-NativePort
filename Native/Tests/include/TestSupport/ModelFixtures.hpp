@@ -23,6 +23,7 @@
 #include "Content/ConvertedModels.hpp"
 #include "Content/DataStore.hpp"
 #include "Content/JsonText.hpp"
+#include "Content/RoomDefinition.hpp"
 #include "Content/SeqFile.hpp"
 #include "Content/ShpFile.hpp"
 #include "Content/ShpModelFiles.hpp"
@@ -32,6 +33,7 @@
 #include "Extract/EtmConversion.hpp"
 #include "Extract/ImageConversion.hpp"
 #include "Extract/RoomConversion.hpp"
+#include "Extract/RoomNaming.hpp"
 #include "Extract/ShpModelConversion.hpp"
 #include "Extract/WepModelConversion.hpp"
 #include "Extract/WorkshopRecipeConversion.hpp"
@@ -74,6 +76,28 @@ struct PolygonSpec {
   INFO(ErrorOf(result));
   REQUIRE(result.has_value());
   return *std::move(result);
+}
+
+// The semantic id room naming gives room file `source` (MAP/MAP009.MPD) from
+// the extracted files under `root`.
+[[nodiscard]] inline std::string NamedRoomId(const std::filesystem::path& root,
+                                             std::string_view source) {
+  const auto entries = Required(Content::DataStore::LoadManifest(root));
+  const auto rooms = Required(Extract::ReadRoomIdentities(root, entries));
+  const auto found = rooms.find(source);
+  if (found == rooms.end()) {
+    FAIL(std::format("no room is named for {}", source));
+    return {};
+  }
+  return found->second.id;
+}
+
+// The room.json room file `source` converts to under `root`, relative to it.
+[[nodiscard]] inline std::string NamedRoomJson(
+    const std::filesystem::path& root, std::string_view source) {
+  return std::format(
+      "{}/{}", Required(Content::RoomDirectoryOf(NamedRoomId(root, source))),
+      Content::kRoomFile);
 }
 
 // The little-endian 32-bit word at `at`.

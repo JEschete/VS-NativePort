@@ -29,6 +29,7 @@
 #include "Content/ZndFile.hpp"
 #include "Content/ZoneTables.hpp"
 #include "Extract/ConverterBatch.hpp"
+#include "Extract/RoomNaming.hpp"
 #include "Platform/Paths.hpp"
 
 namespace VS::Extract {
@@ -319,11 +320,11 @@ Result<void> CheckReadBack(const ConvertedRoom& room,
 }
 
 Result<ConvertedRoom> ConvertRoom(const SourceFile& source,
+                                  const RoomIdentity& identity,
                                   RoomContext& context) {
-  auto id = Content::DiscFileId(Content::kRoomIdKind, source.path);
-  if (!id) return std::unexpected(id.error());
-  auto location = Content::RoomLocationOf(*id);
-  if (!location) return std::unexpected(location.error());
+  const std::string& id = identity.id;
+  auto directory = Content::RoomDirectoryOf(id);
+  if (!directory) return std::unexpected(directory.error());
   auto file = Content::DecodeMpdFile(source.bytes);
   if (!file) return std::unexpected(file.error());
   const Catalogs& catalogs = context.catalogs;
@@ -338,14 +339,14 @@ Result<ConvertedRoom> ConvertRoom(const SourceFile& source,
                                  .items = catalogs.items,
                                  .backgrounds = catalogs.backgrounds,
                                  .actions = catalogs.actions},
-                                *id);
+                                id);
   if (!references) return std::unexpected(references.error());
   ConvertedRoom room;
-  room.directory = location->directory;
+  room.directory = *std::move(directory);
   // A room no zone holds binds no texture page.
   std::span<const Content::RoomZoneTexture> textures;
   Content::RoomGeometryGltfSpec spec;
-  const auto zone = catalogs.zone_of.find(*id);
+  const auto zone = catalogs.zone_of.find(id);
   if (zone != catalogs.zone_of.end()) {
     auto cached = context.zones.Of(zone->second);
     if (!cached) return std::unexpected(cached.error());
@@ -361,11 +362,12 @@ Result<ConvertedRoom> ConvertRoom(const SourceFile& source,
     };
   }
   spec.textures = textures;
-  auto json = Content::RoomJson(*id, decoded->room, *references);
+  auto json =
+      Content::RoomJson(id, decoded->room, *references, identity.display_name);
   if (!json) return std::unexpected(json.error());
   auto files = Content::RoomFiles(decoded->room, *references, spec);
   if (!files) return std::unexpected(files.error());
-  room.output = {.id = *id,
+  room.output = {.id = id,
                  .source = source.path,
                  .source_sha256 = HashOf(source),
                  .converter = std::string(Content::kRoomConverterName),
@@ -388,7 +390,7 @@ Result<ConvertedRoom> ConvertRoom(const SourceFile& source,
   if (auto read = CheckReadBack(room, *decoded, *references, textures); !read) {
     return std::unexpected(read.error());
   }
-  auto dependencies = DependenciesOf(*json, catalogs, *id, context.hashes);
+  auto dependencies = DependenciesOf(*json, catalogs, id, context.hashes);
   if (!dependencies) return std::unexpected(dependencies.error());
   room.output.dependencies = *std::move(dependencies);
   for (const ImageFile& each : room.files) {
@@ -475,24 +477,54 @@ Result<void> WriteRooms(const fs::path& root,
   return {};
 }
 
-// Whether every room's output is unchanged, its dependencies too, and its
-// files exist.
+// The compatibility alias of a room under the id of its disc file
+// (room.map.map009), the id version 3 rooms had: an explicit mapping from the
+// old key (ASSET_PIPELINE.md §6.3).
+Result<ConversionOutput> LegacyAliasOf(const ConversionOutput& canonical) {
+  auto legacy = Content::DiscFileId(Content::kRoomIdKind, canonical.source);
+  if (!legacy) return std::unexpected(legacy.error());
+  ConversionOutput alias = canonical;
+  alias.id = *std::move(legacy);
+  alias.files.clear();
+  alias.alias_of = canonical.id;
+  alias.note = "Compatibility alias of " + canonical.id;
+  return alias;
+}
+
+// Every room id the zone tables name must be a room file's id.
+Result<void> CheckZoneRooms(const Catalogs& catalogs,
+                            const RoomIdentities& identities) {
+  for (const auto& [room, zone] : catalogs.zone_of) {
+    if (RoomFileOf(identities, room) == nullptr) {
+      return std::unexpected(std::format(
+          "{} names room {}, which is no room file's id (VS.Extract authoring "
+          "upgrades older room ids)",
+          zone, room));
+    }
+  }
+  return {};
+}
+
+// Whether every room's output and alias are unchanged, its dependencies too,
+// and its files exist.
 bool AllUnchanged(const ConversionManifest& previous, const fs::path& root,
-                  std::span<const SourceFile> sources, const Catalogs& catalogs,
+                  std::span<const SourceFile> sources,
+                  const RoomIdentities& identities, const Catalogs& catalogs,
                   SourceHashes& hashes, std::vector<ConversionOutput>& kept) {
   for (const SourceFile& source : sources) {
-    auto id = Content::DiscFileId(Content::kRoomIdKind, source.path);
-    if (!id) return false;
-    const ConversionOutput* recorded = previous.Find(*id);
+    const auto identity = identities.find(source.path);
+    if (identity == identities.end()) return false;
+    const std::string& id = identity->second.id;
+    const ConversionOutput* recorded = previous.Find(id);
     if (recorded == nullptr) return false;
     ConversionOutput expected{
-        .id = *id,
+        .id = id,
         .source = source.path,
         .source_sha256 = HashOf(source),
         .converter = std::string(Content::kRoomConverterName),
         .files = {},
         .dependencies = recorded->dependencies,
-        .unreferenced = !catalogs.zone_of.contains(*id),
+        .unreferenced = !catalogs.zone_of.contains(id),
         .note = {},
         .alias_of = {}};
     for (SourceDependency& dependency : expected.dependencies) {
@@ -502,7 +534,12 @@ bool AllUnchanged(const ConversionManifest& previous, const fs::path& root,
     }
     const ConversionOutput* output = MatchingOutput(previous, root, expected);
     if (output == nullptr) return false;
+    auto alias = LegacyAliasOf(*output);
+    const ConversionOutput* recorded_alias =
+        alias ? previous.Find(alias->id) : nullptr;
+    if (recorded_alias == nullptr || *recorded_alias != *alias) return false;
     kept.push_back(*output);
+    kept.push_back(*recorded_alias);
   }
   return true;
 }
@@ -531,12 +568,18 @@ std::expected<RoomConversionReport, std::string> ConvertDiscRooms(
                       ? Result<Catalogs>(Catalogs{})
                       : LoadCatalogs(root, start->entries, previous);
   if (!catalogs) return std::unexpected(catalogs.error());
+  auto identities = sources.empty() ? Result<RoomIdentities>(RoomIdentities{})
+                                    : ReadRoomIdentities(root, start->entries);
+  if (!identities) return std::unexpected(identities.error());
+  if (auto named = CheckZoneRooms(*catalogs, *identities); !named) {
+    return std::unexpected(named.error());
+  }
   SourceHashes hashes(root);
   RoomConversionReport report;
   std::vector<ConversionOutput> kept;
-  if (batch.reuse &&
-      AllUnchanged(previous, root, sources, *catalogs, hashes, kept)) {
-    report.unchanged = kept.size();
+  if (batch.reuse && AllUnchanged(previous, root, sources, *identities,
+                                  *catalogs, hashes, kept)) {
+    report.unchanged = sources.size();
     auto removed = PublishUnchanged(root, previous, batch, std::move(kept));
     if (!removed) return std::unexpected(removed.error());
     report.removed = *removed;
@@ -546,7 +589,7 @@ std::expected<RoomConversionReport, std::string> ConvertDiscRooms(
   RoomContext context{.catalogs = *catalogs, .zones = zones, .hashes = hashes};
   std::vector<ConvertedRoom> rooms;
   for (const SourceFile& source : sources) {
-    auto room = ConvertRoom(source, context);
+    auto room = ConvertRoom(source, identities->at(source.path), context);
     if (!room) {
       return std::unexpected(std::format("{}: {}", source.path, room.error()));
     }
@@ -556,7 +599,10 @@ std::expected<RoomConversionReport, std::string> ConvertDiscRooms(
   if (!bound) return std::unexpected(bound.error());
   for (ConvertedRoom& room : rooms) {
     std::ranges::sort(room.output.files);
+    auto alias = LegacyAliasOf(room.output);
+    if (!alias) return std::unexpected(alias.error());
     batch.outputs.push_back(room.output);
+    batch.outputs.push_back(*std::move(alias));
   }
   if (auto owned = CheckOwnership(previous, rooms); !owned) {
     return std::unexpected(owned.error());

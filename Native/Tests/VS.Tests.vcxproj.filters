@@ -1857,6 +1857,9 @@
     <ClCompile Include="..\Tools\Extract\src\RoomConversion.cpp">
       <Filter>..\Tools\Extract\src</Filter>
     </ClCompile>
+    <ClCompile Include="..\Tools\Extract\src\RoomNaming.cpp">
+      <Filter>..\Tools\Extract\src</Filter>
+    </ClCompile>
     <ClCompile Include="..\Tools\Extract\src\ZoneAuthoring.cpp">
       <Filter>..\Tools\Extract\src</Filter>
     </ClCompile>

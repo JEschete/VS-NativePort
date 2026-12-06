@@ -163,7 +163,7 @@ EncounterRoom ReadRoom(const Content::DataStore& store,
     return room;
   }
   room.asset = entry->path;
-  const auto id = Content::DiscFileId(Content::kRoomIdKind, entry->path);
+  const auto id = Content::ConvertedRoomIdOf(store, *entry);
   if (!id) {
     room.unavailable_reason = id.error();
     return room;
@@ -407,7 +407,12 @@ ReadEncounterSpawnProfile(const EncounterEnemy& enemy) {
   if (store == nullptr || enemy.spawn_asset.empty() || enemy.spawn_index < 0) {
     return std::unexpected("source spawn profile is missing");
   }
-  const auto id = Content::DiscFileId(Content::kRoomIdKind, enemy.spawn_asset);
+  const auto* const entry = store->Find(enemy.spawn_asset);
+  if (entry == nullptr) {
+    return std::unexpected(
+        std::format("{} is not in the extracted data", enemy.spawn_asset));
+  }
+  const auto id = Content::ConvertedRoomIdOf(*store, *entry);
   if (!id) return std::unexpected(id.error());
   auto reader = Content::RoomRecordsReader::Open(*store);
   if (!reader) return std::unexpected(reader.error());

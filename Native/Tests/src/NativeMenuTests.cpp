@@ -282,11 +282,11 @@ struct MenuContentFixture {
   }
 
   // Locations 0 and 1 lead to the rooms of zones 9 and 1; both count.
-  static std::string Locations() {
+  [[nodiscard]] std::string Locations() const {
     VS::Content::FieldLocationCatalog catalog;
     for (const std::uint8_t zone : {std::uint8_t{9}, std::uint8_t{1}}) {
-      const auto room = VS::test_support::Required(VS::Content::DiscFileId(
-          VS::Content::kRoomIdKind, std::format("MAP/MAP{:03}.MPD", zone)));
+      const std::string room = VS::test_support::NamedRoomId(
+          root, std::format("MAP/MAP{:03}.MPD", zone));
       catalog.locations.push_back(
           {.id = VS::Content::FieldLocationIdentity(room),
            .location = static_cast<std::uint16_t>(catalog.locations.size()),
@@ -1314,7 +1314,8 @@ TEST_CASE("Native cached previews cannot conceal missing load content",
   content.Store(MenuContentFixture::Document());
   BeginPicker(VS::Menu::UpdateLiveLoadMenu, 2);
   REQUIRE(Screen().files[0].status == Save::FileStatus::kValid);
-  REQUIRE(fs::remove(content.root / "rooms" / "MAP009" / "room.json"));
+  REQUIRE(fs::remove(content.root / VS::test_support::NamedRoomJson(
+                                        content.root, "MAP/MAP009.MPD")));
   ChooseYes(VS::Menu::UpdateLiveLoadMenu);
   Press(0, VS::Menu::UpdateLiveLoadMenu);
   CHECK(VS::Menu::LiveFileMenuStatusId() == "text.save.changed");

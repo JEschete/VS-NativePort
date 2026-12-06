@@ -1,0 +1,62 @@
+# Asset Pipeline: rooms
+
+[Asset pipeline index](../ASSET_PIPELINE.md)
+
+### 6.3 Rooms (MPD → room JSON + glTF, #198)
+
+All 512 `MAP\MAP*.MPD` files share one format (`Content/MpdFile.hpp`). A file starts with a 0x30-byte header of six
+(offset, size) pairs: room data, event triggers, entry script, door scripts, placements and loot. The room data is
+24 section lengths followed by those sections, or 64 zero bytes in a placeholder room. The four typed families
+(`RoomGeometry.hpp`, `RoomNavigation.hpp`, `RoomEffects.hpp`, `RoomGameplay.hpp`) decode the sections, and
+`Content/RoomDefinition.hpp` composes them.
+
+`VS.Extract rooms <datadir> [--force]` (and `extract`, after `tables`) converts every room with converter `mpd-room`
+version 4 (`Extract/RoomConversion.hpp`) into `rooms\<slug>\`:
+- `room.json` (`vs.room`, [schema](../../Native/Content/schemas/rooms/room.schema.json)): `geometry` names the model;
+  `navigation` holds collision, tiles, camera bounds, AI, floor and lock triggers, view occlusion and platforms;
+  `effects` holds lighting, texture effects and effect scripts; `gameplay` holds doors, environment, minimap, tiled
+  background, containers, sound, triggers, scripts, placements and loot. Doors name their target rooms, placements
+  their enemy templates, loot its items, the tiled background its layout and traps their actions
+  (`catalogs\battle\actions.csv` 6-21) by id;
+  without that table no room may hold a trap. A floor trigger needs a `room_trigger` tile cell; the game reads no
+  record without it (#564). Scripts stay byte code until #202.
+- `geometry.gltf` + `geometry.bin` (`vs.room-geometry-gltf`): unlit, nearest-sampled materials with vertex colours;
+  each primitive draws one texture page and palette with one blend mode (`extras.vs`). The 91 script-only rooms have
+  none.
+- `collision.floor.png` and `collision.ceiling.png`: the height grids.
+- `import\room.json` (`vs.room-import`): the bytes the definition omits, for an exact MPD rebuild.
+
+**Room ids.** A room is `room.<slug>`, named after the English name the area maps (`SMALL\*.ARM`) give the zone
+room slot that loads it (`Extract/RoomNaming.hpp`): `MAP009.MPD` is `room.entrance-to-darkness` in
+`rooms\entrance-to-darkness\`, and `room.json`'s `display_name` holds the name. The slug keeps lowercase ASCII
+letters and digits, drops apostrophes and turns every other run into one `-`, as item ids do. A room in several
+slots takes the name of its first named slot in zone and slot order. A room no area map names is
+`room.untitled-<nnn>` after its file. A repeated slug takes `-2`, `-3` in file order. On the disc 359 of the 512
+rooms are named. The ids follow from the disc files alone, so the zone tables, field locations and rooms agree, and
+they stay stable when a `display_name` is edited. Area map conversion and area ids remain #201.
+
+The id the disc file suggests (`room.map.map009`) stays in `manifest.json` as an alias output (`alias_of`, no files)
+that nothing loads; `Content::RoomDirectoryOf` refuses it. Upgrading needs no hand edits: `tables` and `authoring`
+rename the old ids in `zone-rooms.csv` (§6.9), `field-locations` renames them in `field-locations.csv` (§4.9), and the
+version 4 conversion removes the old `rooms\MAP*` directories with their files. Saves keep their zone and room slot,
+and event scripts still name rooms by number until #202.
+
+The textures are the room's zone's (§6.9, [ZONES](ZONES.md)). Each page and palette a primitive uses becomes an indexed preview PNG in
+`textures\zone\<ZONE>\bound\<nn>-<clut>.png`, which the glTF references. Colour 0x0000 is transparent. A room no
+zone holds (`unreferenced` in the manifest) has no textures. A room's manifest output depends on its zone file and
+on every zone, background, item-name and action file (`SLUS_010.40`) its ids come from.
+
+The converter writes nothing unless every room rebuilds its source byte for byte and reads back to the same
+definition. It refuses a room without zone tables ("convert the zones first"). A run where every room and dependency
+is unchanged writes nothing, so edits survive; any changed source or dependency reconverts every room and replaces
+edits, as `--force` does.
+
+The game requires `mpd-room` version 4 and loads each room it reads from `room.json` (`Content/ConvertedRooms.hpp`),
+never the disc file or `import\room.json`; the section loader installs the loaded definition as the current room's
+instance (`Field/LoadedRoom.hpp`). The room events load the instance's triggers and scripts, one script image per
+door entry with no offset table, and spawning reads the instance's typed placements. The save summary's artwork
+reads the save point of the converted room its saved zone slot holds (`Content::ZoneSlotRoomId`), and save validation
+checks a snapshot's location and room cache against that room's grid, area map scene and placement count.
+The loader never encodes a room: `Content::ValidateRoom` holds the runtime's domains (ids, counts and indices
+the game's tables accept), while `EncodeRoom`'s table and byte limits apply only to rebuilding an MPD, so a room
+edited past them loads.

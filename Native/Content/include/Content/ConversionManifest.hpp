@@ -71,7 +71,8 @@ inline constexpr std::array kSaveScreenConverters{
     ConverterVersion{.name = "save-screen", .version = 1},
 };
 inline constexpr std::array kFieldLocationsCatalogConverters{
-    ConverterVersion{.name = "field-locations-csv", .version = 1},
+    // Version 2: rooms by semantic id (RoomNaming.hpp).
+    ConverterVersion{.name = "field-locations-csv", .version = 2},
 };
 
 // The converters whose outputs this build reads, at the oldest version it
@@ -91,8 +92,8 @@ inline constexpr std::array kRequiredConverters{
     ConverterVersion{.name = "esq-json", .version = 2},
     ConverterVersion{.name = "etm-png", .version = 1},
     ConverterVersion{.name = "zud-json", .version = 2},
-    ConverterVersion{.name = "znd-tables", .version = 11},
-    ConverterVersion{.name = "mpd-room", .version = 3},
+    ConverterVersion{.name = "znd-tables", .version = 16},
+    ConverterVersion{.name = "mpd-room", .version = 4},
     ConverterVersion{.name = "wave-bank", .version = 1},
     ConverterVersion{.name = "xa-flac", .version = 1},
     ConverterVersion{.name = "str-mkv", .version = 1},

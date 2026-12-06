@@ -71,23 +71,9 @@ std::uint64_t RoundedSize(const DataStore::Entry& entry) {
   return std::uint64_t{entry.SectorCount()} * DataStore::kDataSectorBytes;
 }
 
-// The extracted file a zone reads at `read`: it must start at that sector,
-// have `extension`, and be read as its whole sectors.
-std::expected<const DataStore::Entry*, std::string> FileRead(
-    std::span<const DataStore::Entry> files, const ZndFileEntry& read,
-    std::string_view extension) {
-  const auto found = std::ranges::find_if(files, [&](const auto& entry) {
-    return entry.form == kRawForm &&
-           entry.lba == static_cast<std::uint32_t>(read.sector) &&
-           entry.path.ends_with(extension);
-  });
-  if (found == files.end() || read.bytes < 0 ||
-      RoundedSize(*found) != static_cast<std::uint64_t>(read.bytes)) {
-    return std::unexpected(
-        std::format("sector {} ({} bytes) is no extracted {} file's read",
-                    read.sector, read.bytes, extension));
-  }
-  return &*found;
+ZndFileEntry ReadOf(const DataStore::Entry& entry) {
+  return {.sector = static_cast<std::int32_t>(entry.lba),
+          .bytes = static_cast<std::int32_t>(RoundedSize(entry))};
 }
 
 std::expected<Content::ImageDepth, std::string> DepthOf(
@@ -269,18 +255,23 @@ std::expected<ConvertedZone, std::string> ConvertZone(
       record.rooms.emplace_back();
       continue;
     }
-    auto file = FileRead(conversion.files, room, Content::kRoomExtension);
+    auto file = ZoneFileRead(conversion.files, room, Content::kRoomExtension);
     if (!file) {
       return std::unexpected(
           std::format("{}: room slot {}: {}", source.path, slot, file.error()));
     }
-    auto room_id = Content::DiscFileId(Content::kRoomIdKind, (*file)->path);
-    if (!room_id) return std::unexpected(room_id.error());
-    record.rooms.push_back(std::move(*room_id));
+    const auto identity = conversion.rooms == nullptr
+                              ? RoomIdentities::const_iterator{}
+                              : conversion.rooms->find((*file)->path);
+    if (conversion.rooms == nullptr || identity == conversion.rooms->end()) {
+      return std::unexpected(std::format("{}: room slot {}: {} has no room id",
+                                         source.path, slot, (*file)->path));
+    }
+    record.rooms.push_back(identity->second.id);
   }
   for (std::size_t slot = 0; slot < zone->enemies.size(); ++slot) {
     const Content::ZndEnemy& enemy = zone->enemies[slot];
-    auto file = FileRead(conversion.files, enemy.zud, ".ZUD");
+    auto file = ZoneFileRead(conversion.files, enemy.zud, ".ZUD");
     if (!file) {
       return std::unexpected(std::format("{}: enemy {}'s ZUD: {}", source.path,
                                          slot, file.error()));
@@ -319,17 +310,25 @@ std::expected<ConvertedZone, std::string> ConvertZone(
     }
   }
   // The rows and images must rebuild the zone byte for byte.
+  const auto file_of =
+      [&conversion](
+          std::string_view path) -> std::expected<ZndFileEntry, std::string> {
+    const auto found =
+        std::ranges::find(conversion.files, path, &DataStore::Entry::path);
+    if (found == conversion.files.end()) {
+      return std::unexpected(std::format("{} is not extracted", path));
+    }
+    return ReadOf(*found);
+  };
   const Content::ZoneFileResolver resolve{
-      .file = [&conversion](std::string_view path)
+      .file = file_of,
+      .room = [&conversion, &file_of](std::string_view room_id)
           -> std::expected<ZndFileEntry, std::string> {
-        const auto found =
-            std::ranges::find(conversion.files, path, &DataStore::Entry::path);
-        if (found == conversion.files.end()) {
-          return std::unexpected(std::format("{} is not extracted", path));
+        const std::string* const path = RoomFileOf(*conversion.rooms, room_id);
+        if (path == nullptr) {
+          return std::unexpected(std::format("no room file is {}", room_id));
         }
-        return ZndFileEntry{
-            .sector = static_cast<std::int32_t>(found->lba),
-            .bytes = static_cast<std::int32_t>(RoundedSize(*found))};
+        return file_of(*path);
       },
       .texture = [&textures](std::string_view image_id)
           -> std::expected<std::vector<std::byte>, std::string> {
@@ -411,9 +410,12 @@ std::expected<ZoneConversionReport, std::string> ConvertDiscZones(
     report.removed = *removed;
     return report;
   }
+  const auto rooms = ReadRoomIdentities(root, start->entries);
+  if (!rooms) return std::unexpected(rooms.error());
   std::vector<ConvertedZone> zones;
   for (const SourceFile& source : sources) {
-    auto zone = ConvertZone({.znd = source, .files = start->entries});
+    auto zone =
+        ConvertZone({.znd = source, .files = start->entries, .rooms = &*rooms});
     if (!zone) return std::unexpected(zone.error());
     for (const Content::ZoneEnemyRecord& enemy : zone->record.enemies) {
       const ConversionOutput* archetype = previous.Find(enemy.archetype);

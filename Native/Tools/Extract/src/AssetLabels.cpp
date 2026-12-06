@@ -33,6 +33,7 @@
 #include "Content/ZoneTables.hpp"
 #include "Core/Arena.hpp"
 #include "Extract/ConverterBatch.hpp"
+#include "Extract/RoomNaming.hpp"
 #include "Extract/ShpModelConversion.hpp"
 #include "Platform/Paths.hpp"
 #include "Render/EncodedText.hpp"
@@ -179,6 +180,8 @@ struct LabelIndex {
   std::map<std::string, std::string, std::less<>> kinds;
   std::map<std::string, std::vector<BoneLabels>, std::less<>> bodies;
   std::map<std::string, std::string, std::less<>> results;
+  // Each named room's area-map name, by room id.
+  std::map<std::string, std::string, std::less<>> rooms;
   NameMap ids;
   NameMap weapons;
   NameMap shields;
@@ -218,6 +221,10 @@ struct LabelIndex {
   std::string Result(std::string_view id) const {
     const auto found = results.find(id);
     return found == results.end() ? std::string(id) : found->second;
+  }
+  std::string Room(std::string_view id) const {
+    const auto found = rooms.find(id);
+    return found == rooms.end() ? std::format("Room {}", id) : found->second;
   }
 };
 
@@ -287,6 +294,18 @@ Check LoadLimbNames(const fs::path& root, const RunStart& run,
     loaded.push_back(std::move(name));
   }
   names.limb_names = std::move(loaded);
+  return {};
+}
+
+Check IndexRooms(const fs::path& root, const RunStart& run, LabelIndex& names) {
+  auto rooms = ReadRoomIdentities(root, run.entries);
+  if (!rooms) return std::unexpected(rooms.error());
+  for (auto& [file, room] : *rooms) {
+    if (!room.display_name.empty()) {
+      names.sources[file].insert(room.display_name);
+      names.rooms.emplace(std::move(room.id), std::move(room.display_name));
+    }
+  }
   return {};
 }
 
@@ -501,7 +520,7 @@ std::string RowLabel(const Table& table, std::size_t row,
                        names.Item(table.Number(row, "item_id")));
   }
   if (kind == "zones") return "Zone " + table.Cell(row, "id");
-  if (kind == "zone-rooms") return "Room " + table.Cell(row, "room");
+  if (kind == "zone-rooms") return names.Room(table.Cell(row, "room"));
   if (kind == "zone-textures") return "Texture " + table.Cell(row, "image");
   if (kind == kKinds) {
     const std::int64_t legacy = table.Number(row, "legacy_id");
@@ -530,8 +549,8 @@ std::string RowLabel(const Table& table, std::size_t row,
 }
 
 // The caption earlier versions generated for a row whose RowLabel has since
-// changed (material rules once showed category numbers, limbs no body part),
-// or empty.
+// changed (material rules once showed category numbers, limbs no body part,
+// rooms no area-map name), or empty.
 std::string RetiredRowLabel(const Table& table, std::size_t row,
                             const LabelIndex& names) {
   const std::string_view kind = table.spec->name;
@@ -539,6 +558,7 @@ std::string RetiredRowLabel(const Table& table, std::size_t row,
     return std::format("{} - limb {}", names.Enemy(table.Cell(row, "enemy")),
                        table.Number(row, "limb"));
   }
+  if (kind == "zone-rooms") return "Room " + table.Cell(row, "room");
   if (!kind.ends_with("-materials") || kind == "combination-shield-materials") {
     return {};
   }
@@ -779,8 +799,10 @@ Check LabelJsonFile(const fs::path& root, std::string_view file,
   const auto schema = StringMember(*document, "schema");
   // These native definitions and preservation records have their own semantic
   // owners; a containing executable is not their display identity (#526).
+  // A room's display_name is its area-map name, which its converter writes.
   if (schema == "vs.strings" || schema == "vs.font" ||
-      schema == "vs.text-contributions" || schema.ends_with("-import")) {
+      schema == "vs.text-contributions" || schema == "vs.room" ||
+      schema.ends_with("-import")) {
     ++report.unchanged;
     return {};
   }
@@ -919,6 +941,9 @@ std::expected<AssetLabelReport, std::string> LabelNativeAssets(
   }
   if (auto limbs = LoadLimbNames(root, run, names); !limbs) {
     return std::unexpected(limbs.error());
+  }
+  if (auto rooms = IndexRooms(root, run, names); !rooms) {
+    return std::unexpected(rooms.error());
   }
   if (auto enemies = IndexEnemies(*tables, names); !enemies) {
     return std::unexpected(enemies.error());

@@ -26,6 +26,7 @@
 #include "Content/DataStore.hpp"
 #include "Content/ImageFiles.hpp"
 #include "Content/NativeImage.hpp"
+#include "Content/RoomDefinition.hpp"
 #include "Content/TimFile.hpp"
 #include "Content/ZndFile.hpp"
 #include "Content/ZoneTables.hpp"
@@ -279,12 +280,7 @@ std::expected<ZndFile, std::string> ZndFileOf(const ZoneRecord& zone,
       file.rooms.push_back({});
       continue;
     }
-    auto path = DiscPathOfFileId(kRoomIdKind, room, kRoomExtension);
-    if (!path) {
-      return std::unexpected(
-          std::format("{} room slot {}: {}", zone.id, slot, path.error()));
-    }
-    auto entry = resolve.file(*path);
+    auto entry = resolve.room(room);
     if (!entry) {
       return std::unexpected(
           std::format("{} room slot {}: {}", zone.id, slot, entry.error()));
@@ -316,17 +312,31 @@ std::expected<ZndFile, std::string> ZndFileOf(const ZoneRecord& zone,
 }
 
 ZoneFileResolver StoreZoneResolver(const DataStore& store) {
-  return {.file = [&store](std::string_view path)
+  const auto file =
+      [&store](
+          std::string_view path) -> std::expected<ZndFileEntry, std::string> {
+    const DataStore::Entry* const entry = store.Find(path);
+    if (entry == nullptr) {
+      return std::unexpected(
+          std::format("{} is not in the extracted data", path));
+    }
+    return ZndFileEntry{
+        .sector = static_cast<std::int32_t>(entry->lba),
+        .bytes = static_cast<std::int32_t>(entry->SectorCount() *
+                                           DataStore::kDataSectorBytes)};
+  };
+  return {.file = file,
+          .room = [&store, file](std::string_view room_id)
               -> std::expected<ZndFileEntry, std::string> {
-            const DataStore::Entry* const entry = store.Find(path);
-            if (entry == nullptr) {
+            const ConversionManifest* const manifest = store.Conversions();
+            const ConversionOutput* const output =
+                manifest == nullptr ? nullptr : manifest->Find(room_id);
+            if (output == nullptr || output->converter != kRoomConverterName) {
               return std::unexpected(
-                  std::format("{} is not in the extracted data", path));
+                  std::format("no {} output is {} (run VS.Extract rooms <dir>)",
+                              kRoomConverterName, room_id));
             }
-            return ZndFileEntry{
-                .sector = static_cast<std::int32_t>(entry->lba),
-                .bytes = static_cast<std::int32_t>(
-                    entry->SectorCount() * DataStore::kDataSectorBytes)};
+            return file(output->source);
           },
           .texture =
               [&store](std::string_view image_id) {

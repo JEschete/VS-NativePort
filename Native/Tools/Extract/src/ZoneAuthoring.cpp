@@ -2,7 +2,10 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <expected>
+#include <format>
 #include <map>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -13,9 +16,11 @@
 #include "Content/ActionCatalog.hpp"
 #include "Content/CatalogTable.hpp"
 #include "Content/ConversionManifest.hpp"
+#include "Content/JsonText.hpp"
 #include "Content/ZoneTables.hpp"
 #include "Extract/ConversionManifestWriter.hpp"
 #include "Extract/ConverterBatch.hpp"
+#include "Extract/RoomNaming.hpp"
 #include "Platform/Paths.hpp"
 
 namespace VS::Extract {
@@ -92,6 +97,27 @@ std::expected<void, std::string> PrepareSchema(const fs::path& root,
   return {};
 }
 
+// Version 15 names each room by its disc file (room.map.map009); later
+// versions by its semantic id (RoomNaming.hpp). A display_name made from the
+// old id follows it.
+std::expected<std::string, std::string> RenameRooms(const fs::path& root,
+                                                    const std::string& text,
+                                                    std::string_view path) {
+  auto renamed = RenameLegacyRooms(
+      root, text, path,
+      [](std::span<const std::string> header, std::span<std::string> fields,
+         std::string_view legacy, std::string_view id) {
+        const auto label = static_cast<std::size_t>(
+            std::ranges::find(header, Content::kDisplayName) - header.begin());
+        if (label < fields.size() &&
+            fields[label] == std::format("Room {}", legacy)) {
+          fields[label] = std::format("Room {}", id);
+        }
+      });
+  if (!renamed) return std::unexpected(renamed.error());
+  return renamed->value_or(text);
+}
+
 std::expected<void, std::string> PrepareFiles(const fs::path& root,
                                               Texts& pending,
                                               ZoneAuthoringReport& report) {
@@ -116,10 +142,16 @@ std::expected<void, std::string> PrepareFiles(const fs::path& root,
     const auto path = Content::ZoneTablePath(table);
     auto text = TableText(root, table, kinds, pending);
     if (!text) return std::unexpected(text.error());
+    std::string current = *text;
+    if (table == Content::ZoneTable::kRooms) {
+      auto renamed = RenameRooms(root, *text, path);
+      if (!renamed) return std::unexpected(renamed.error());
+      current = *std::move(renamed);
+    }
     // The migration is checked to be lossless; the records check below
     // compares its result with the normalized tables.
     auto migrated =
-        Content::MigrateZoneColumns(table, *text, path, read_original);
+        Content::MigrateZoneColumns(table, current, path, read_original);
     if (!migrated) return std::unexpected(migrated.error());
     if (!migrated->kinds.empty()) kinds = migrated->kinds;
     report.split_columns += migrated->split_columns;
@@ -205,8 +237,9 @@ std::expected<ZoneAuthoringReport, std::string> UpgradeZoneAuthoring(
       // the zud_index column, version 9 the packed ai_settings, version 10
       // the class and affinity storage columns, version 11 hexadecimal
       // names, version 12 numeric sub_type kinds without the enemy-kinds
-      // table, version 13 numeric gem effects and version 14 numeric part
-      // categories; all upgrade in place.
+      // table, version 13 numeric gem effects, version 14 numeric part
+      // categories and version 15 rooms named by their disc file; all
+      // upgrade in place.
       if (found->second < 1 ||
           found->second > Content::kZndTableConverterVersion) {
         return std::unexpected(

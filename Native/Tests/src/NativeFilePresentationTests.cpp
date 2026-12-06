@@ -49,7 +49,8 @@ constexpr std::uint16_t kRoomSlot = 5;
 constexpr std::size_t kZoneSlots = 6;
 constexpr std::uint32_t kSaveId = 2;
 constexpr int kSaveArtwork = 1;  // kSaveId - 1
-constexpr std::string_view kRoomJson = "rooms/MAP014/room.json";
+constexpr std::string_view kRoomFile = "MAP/MAP014.MPD";
+constexpr std::string_view kArmFile = "SMALL/SCEN001.ARM";
 // The first ARM room record's zone and map (slot + 1) fields.
 constexpr std::size_t kArmZoneAt = 12;
 constexpr std::size_t kArmMapAt = 14;
@@ -142,8 +143,8 @@ struct ContentFixture {
         VS::test_support::SyntheticActionExecutable();
     const auto executable_bytes = std::as_bytes(std::span(executable));
     root.emplace(std::vector<VS::Extract::SourceFile>{
-        {.path = "MAP/MAP014.MPD", .bytes = mpd},
-        {.path = "SMALL/SCEN001.ARM",
+        {.path = std::string(kRoomFile), .bytes = mpd},
+        {.path = std::string(kArmFile),
          .bytes = {arm_bytes.begin(), arm_bytes.end()}},
         {.path = "MAP/ZONE009.ZND",
          .bytes = Required(content::EncodeZndFile(zone))},
@@ -157,6 +158,18 @@ struct ContentFixture {
         Required(VS::Extract::ConvertDiscRooms(root->Root(), false)));
     REQUIRE(content::DataStore::Open(root->Root()).has_value());
     REQUIRE(content::DataStore::Get() != nullptr);
+  }
+
+  // Rewrites the extracted ARM from `arm` after Open, past room naming,
+  // which reads it at conversion; the same size keeps files.tsv valid.
+  void RewriteArm() const {
+    REQUIRE(root.has_value());
+    if (!root) return;
+    std::ofstream output(root->Root() / "disc" / fs::path(kArmFile),
+                         std::ios::binary | std::ios::trunc);
+    output.write(reinterpret_cast<const char*>(arm.data()),
+                 static_cast<std::streamsize>(arm.size()));
+    REQUIRE(output.good());
   }
 };
 }  // namespace
@@ -207,6 +220,9 @@ TEST_CASE("Native file summary does not invent artwork for arbitrary rooms",
 TEST_CASE("Native file summary rejects missing or inconsistent names",
           "[save-presentation]") {
   ContentFixture fixture;
+  // Room naming refuses a malformed ARM at conversion, so a defect the save
+  // summary must catch on its own is written after it.
+  bool corrupt_after_open = false;
   SECTION("The selected room must occur in its scene") {
     fixture.document.state.location.room = 4;
   }
@@ -227,9 +243,13 @@ TEST_CASE("Native file summary rejects missing or inconsistent names",
     fixture.document.state.location.scene = 2;
   }
   SECTION("Malformed room payloads are rejected by the existing ARM parser") {
-    Replace(fixture.arm, 8, std::uint32_t{0xFFFFFFFF});
+    corrupt_after_open = true;
   }
   fixture.Open();
+  if (corrupt_after_open) {
+    Replace(fixture.arm, 8, std::uint32_t{0xFFFFFFFF});
+    fixture.RewriteArm();
+  }
   const auto described = Save::DescribeNativeFile(fixture.document);
   INFO("DescribeNativeFile: " << (described ? "success" : described.error()));
   REQUIRE_FALSE(described.has_value());
@@ -253,14 +273,14 @@ TEST_CASE("Native file summary refuses a location without a converted room",
     fixture.MoveTo(kZone, kRoomSlot - 1U);
     error = "zone.map.zone009 room slot 4 is empty";
   }
-  SECTION("The room must read from its conversion") {
-    remove_room = true;
-    error = "cannot read rooms/MAP014/room.json";
-  }
+  SECTION("The room must read from its conversion") { remove_room = true; }
   fixture.Open();
   REQUIRE(fixture.root.has_value());
   if (remove_room && fixture.root) {
-    REQUIRE(fs::remove(fixture.root->Root() / fs::path(kRoomJson)));
+    const std::string room_json =
+        VS::test_support::NamedRoomJson(fixture.root->Root(), kRoomFile);
+    REQUIRE(fs::remove(fixture.root->Root() / fs::path(room_json)));
+    error = "cannot read " + room_json;
   }
   const auto described = Save::DescribeNativeFile(fixture.document);
   REQUIRE_FALSE(described.has_value());

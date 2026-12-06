@@ -24,12 +24,12 @@ constexpr std::int64_t kShortSword = 2;
 TEST_CASE("Room references map legacy numbers and ids both ways per domain",
           "[content-tables][mpd]") {
   RoomReferences references = Items();
-  REQUIRE(references.Add("room", kDagger, "room.map.map001").has_value());
+  REQUIRE(references.Add("room", kDagger, "room.untitled-001").has_value());
 
   CHECK(references.IdOf("item", kShortSword) ==
         std::string{"item.short-sword"});
   CHECK(references.LegacyOf("item", "item.dagger") == kDagger);
-  CHECK(references.IdOf("room", kDagger) == std::string{"room.map.map001"});
+  CHECK(references.IdOf("room", kDagger) == std::string{"room.untitled-001"});
   // Rebinding the same pair is accepted.
   CHECK(references.Add("item", kDagger, "item.dagger").has_value());
 }
