@@ -14,6 +14,7 @@
 #include "Content/ActorAssets.hpp"
 #include "Content/CdDrive.hpp"
 #include "Content/RoomGameplay.hpp"
+#include "Items/ItemRecords.hpp"
 
 // Actor spawning (BATTLE.PRG 146C.c:6064-6770 and 8924-9256, INITBTL.PRG
 // 18.c:304-460): gimmick actors, equipped actors and scripted actors, room
@@ -25,10 +26,6 @@
 // address. ActorSpawningLive binds VS::Battle::actors, the actor allocations,
 // the zone context, the room enemy memory, Ashley's snapshot and the inventory.
 namespace VS::Actors {
-// The host's handle to a template's equipment parts, which the Items
-// builders read (VS::Actors::CharacterInit.weapon, shield, accessory and
-// armor).
-enum class TemplateEquipment : std::uintptr_t { kNone = 0 };
 // Gimmick actors take the first free slot from here when asked for any.
 inline constexpr std::size_t kFirstAuxiliarySlot = 2;
 inline constexpr int kAnyAuxiliarySlot = 0xFF;
@@ -264,6 +261,15 @@ struct LimbTemplate {
   friend bool operator==(const LimbTemplate&, const LimbTemplate&) = default;
 };
 
+struct TemplateEquipment {
+  Items::WeaponSpawnLoadout weapon{};
+  Items::ShieldSpawnLoadout shield{};
+  Items::AccessoryInit accessory{};
+  std::array<Items::ArmorInit, kActorLimbs> armor{};
+
+  bool operator==(const TemplateEquipment&) const = default;
+};
+
 struct CharacterTemplate {
   std::uint16_t sub_type = 0;
   // The actor's model id (characterKind).
@@ -295,7 +301,7 @@ struct CharacterTemplate {
   std::array<LimbTemplate, kActorLimbs> limbs{};
   // The zone enemy (ZND record and ZUD file) of a room enemy.
   std::int32_t zud_index = 0;
-  TemplateEquipment equipment = TemplateEquipment::kNone;
+  std::optional<TemplateEquipment> equipment{};
 
   friend bool operator==(const CharacterTemplate&,
                          const CharacterTemplate&) = default;
@@ -780,7 +786,7 @@ class ActorSpawnHost {
   // Builds the weapon, shield, accessory and limb armor from the template's
   // parts and returns the weapon's range.
   [[nodiscard]] virtual WeaponRange BuildTemplateEquipment(
-      std::size_t slot, TemplateEquipment equipment) = 0;
+      std::size_t slot, const std::optional<TemplateEquipment>& equipment) = 0;
   // Also sets the current attack shape to kInitialAttackShape.
   virtual void WriteAttackReach(std::size_t slot, const AttackReach& reach) = 0;
   [[nodiscard]] virtual SpawnedState State(std::size_t slot) const = 0;

@@ -129,7 +129,7 @@ int QueueLiveActorOwnedAsset(const VS::Battle::Actor* actor,
                                                     VS::Battle::Actor* actor,
                                                     ActorShape shape);
 
-// The typed records of the legacy layouts.
+// The decoded template owns its equipment values, independent of `init`.
 [[nodiscard]] CharacterTemplate DecodeCharacterTemplate(
     const CharacterInit& init);
 [[nodiscard]] RememberedSpawn DecodeRemembered(const RoomActorRecord& record);

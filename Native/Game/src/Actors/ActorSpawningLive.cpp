@@ -16,6 +16,7 @@
 #include <optional>
 #include <span>
 #include <type_traits>
+#include <utility>
 
 #include "Actors/ActorAllocation.hpp"
 #include "Actors/ActorLoads.hpp"
@@ -555,18 +556,21 @@ class LiveActorSpawnHost final : public ActorSpawnHost {
   }
 
   [[nodiscard]] WeaponRange BuildTemplateEquipment(
-      std::size_t slot, TemplateEquipment equipment) override {
+      std::size_t slot,
+      const std::optional<TemplateEquipment>& equipment) override {
+    if (!equipment) return {};
     VS::Battle::ActorStats* stats = SlotStats(slot);
-    const auto* init = PointerOf<const VS::Actors::CharacterInit>(equipment);
-    if (stats == nullptr || init == nullptr) {
+    if (stats == nullptr) {
+      WarnActorRefused(operation_, "template equipment has no actor stats");
       return {};
     }
-    Items::BuildLiveWeaponStatsFromParts(&stats->weapon, &init->weapon);
-    Items::BuildLiveShieldStatsFromParts(&stats->shield, &init->shield);
-    Items::BuildLiveAccessoryStatsFromPart(&stats->accessory, &init->accessory);
+    Items::BuildLiveWeaponStatsFromParts(&stats->weapon, &equipment->weapon);
+    Items::BuildLiveShieldStatsFromParts(&stats->shield, &equipment->shield);
+    Items::BuildLiveAccessoryStatsFromPart(&stats->accessory,
+                                           &equipment->accessory);
     for (std::size_t limb = 0; limb < kActorLimbs; ++limb) {
       Items::BuildLiveArmorStatsFromPart(&stats->limbs[limb].armor,
-                                         &init->limbs[limb].armor);
+                                         &equipment->armor[limb]);
     }
     return RangeOf(stats->weapon.range);
   }
@@ -1449,6 +1453,9 @@ void DiscardLiveActorInstance(SpawnedActor actor) {
 
 CharacterTemplate DecodeCharacterTemplate(
     const VS::Actors::CharacterInit& init) {
+  TemplateEquipment equipment{.weapon = init.weapon,
+                              .shield = init.shield,
+                              .accessory = init.accessory};
   CharacterTemplate decoded{
       .sub_type = init.sub_type,
       .model_id = init.model_id,
@@ -1475,14 +1482,15 @@ CharacterTemplate DecodeCharacterTemplate(
       .shield_model =
           static_cast<std::uint8_t>(init.shield.base.weapon_model_id),
       .shield_material = init.shield.material,
-      .zud_index = init.zud_index,
-      .equipment = IdOf<TemplateEquipment>(&init)};
+      .zud_index = init.zud_index};
   for (std::size_t i = 0; i < kActorNameBytes; ++i) {
     decoded.name.at(i) = Byte(init.name[i]);
   }
   for (std::size_t limb = 0; limb < kActorLimbs; ++limb) {
     decoded.limbs.at(limb) = DecodeLimb(init.limbs[limb]);
+    equipment.armor.at(limb) = init.limbs[limb].armor;
   }
+  decoded.equipment = std::move(equipment);
   return decoded;
 }
 

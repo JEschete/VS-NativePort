@@ -332,6 +332,7 @@ struct WeaponSpawnLoadout {
   std::uint8_t drop_rate{};
   std::int16_t index{};
   ItemName name{};
+  bool operator==(const WeaponSpawnLoadout&) const = default;
 };
 
 struct ShieldSpawnLoadout {
@@ -340,6 +341,7 @@ struct ShieldSpawnLoadout {
   std::uint8_t material{};
   std::uint8_t drop_rate{};
   std::int16_t index{};
+  bool operator==(const ShieldSpawnLoadout&) const = default;
 };
 
 // decomp: _armorIntermediate (src/BATTLE/BATTLE.PRG/146C.h:826)
@@ -349,6 +351,7 @@ struct ArmorInit {
   std::uint8_t drop_rate{};
   std::uint8_t opaque32{};
   std::uint8_t index{};
+  bool operator==(const ArmorInit&) const = default;
 };
 
 // decomp: _accessoryIntermediate (src/BATTLE/BATTLE.PRG/146C.h:834)
@@ -358,6 +361,7 @@ struct AccessoryInit {
   std::uint8_t index{};
   std::uint8_t reserved32{};
   std::uint8_t reserved33{};
+  bool operator==(const AccessoryInit&) const = default;
 };
 
 // Inventory records (decomp: vs_Inventory* in src/SLUS_010.40/inventory.h).

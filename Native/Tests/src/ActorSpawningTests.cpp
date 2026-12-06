@@ -37,6 +37,7 @@
 #include "Content/RoomGameplay.hpp"
 #include "Core/Memory/HeapLive.hpp"
 #include "Field/ActorCollisionLive.hpp"
+#include "Items/EquipmentLive.hpp"
 #include "Legacy/Psx.hpp"
 #include "TestSupport/ChannelWarnings.hpp"
 
@@ -462,6 +463,7 @@ struct FakeSpawnHost final : actors::ActorSpawnHost {
   std::optional<actors::ActorDefaults> defaults;
   std::optional<actors::TemplateIdentity> identity;
   std::optional<actors::InitialStats> initial;
+  std::optional<actors::TemplateEquipment> built_equipment;
   std::optional<actors::AttackReach> reach;
   std::optional<actors::SpawnDetails> details;
   std::optional<actors::RememberedSpawn> restored;
@@ -569,7 +571,9 @@ struct FakeSpawnHost final : actors::ActorSpawnHost {
     Log(std::format("InitialStats {}", slot));
   }
   actors::WeaponRange BuildTemplateEquipment(
-      std::size_t slot, actors::TemplateEquipment /*equipment*/) override {
+      std::size_t slot,
+      const std::optional<actors::TemplateEquipment>& equipment) override {
+    built_equipment = equipment;
     Log(std::format("BuildEquipment {}", slot));
     return weapon_range;
   }
@@ -2376,9 +2380,72 @@ void CheckDecodedShieldAndLimbs(const actors::CharacterTemplate& decoded) {
             .action_id = 0x55, .effect_model = 0x9A, .index = 0x0B});
   CHECK(decoded.limbs.at(2).dp_splash.at(5) == 0xEE);
   CHECK(decoded.zud_index == 9);
-  CHECK(decoded.equipment != actors::TemplateEquipment::kNone);
+  CHECK(decoded.equipment.has_value());
+}
+
+actors::CharacterTemplate OwnedEquipmentTemplate() {
+  auto init = LegacyCharacterInit();
+  init.weapon.blade.current_dp = 321;
+  init.weapon.gems[1].id = 270;
+  init.weapon.drop_rate = 77;
+  init.weapon.name[0] = 'X';
+  init.shield.base.current_dp = 322;
+  init.accessory.equipment.strength = 9;
+  init.limbs[5].armor.equipment.current_dp = 323;
+  init.limbs[5].armor.drop_rate = 123;
+  return actors::DecodeCharacterTemplate(init);
 }
 }  // namespace
+
+TEST_CASE("Decoded spawn equipment outlives its source template",
+          "[actors][actors-spawning][spawn-equipment]") {
+  const auto character = OwnedEquipmentTemplate();
+  const auto& equipment = Required(character.equipment);
+  CHECK(equipment.weapon.blade.current_dp == 321);
+  CHECK(equipment.weapon.gems[1].id == 270);
+  CHECK(equipment.weapon.drop_rate == 77);
+  CHECK(equipment.weapon.name[0] == 'X');
+  CHECK(equipment.shield.base.current_dp == 322);
+  CHECK(equipment.accessory.equipment.strength == 9);
+  CHECK(equipment.armor[5].equipment.current_dp == 323);
+  CHECK(equipment.armor[5].drop_rate == 123);
+}
+
+TEST_CASE("Spawn initialization receives independent owned equipment values",
+          "[actors][actors-spawning][spawn-equipment]") {
+  const auto original = OwnedEquipmentTemplate();
+  auto changed = original;
+  Required(changed.equipment).weapon.blade.current_dp = 12;
+  Required(changed.equipment).armor[5].equipment.current_dp = 14;
+  FakeSpawnHost host;
+  host.table.at(3) = Handle(0x30);
+  host.table.at(4) = Handle(0x40);
+  actors::ApplyActorInitialStats(host, 3, original, false);
+  CHECK(host.built_equipment == original.equipment);
+  actors::ApplyActorInitialStats(host, 4, changed, false);
+  CHECK(host.built_equipment == changed.equipment);
+  CHECK(Required(original.equipment).weapon.blade.current_dp == 321);
+  CHECK(Required(original.equipment).armor[5].equipment.current_dp == 323);
+  actors::ApplyActorInitialStats(host, 4, actors::CharacterTemplate{}, false);
+  CHECK_FALSE(host.built_equipment.has_value());
+}
+
+TEST_CASE("Owned spawn equipment builds independent live weapon state",
+          "[actors][actors-spawning][spawn-equipment][items]") {
+  const auto character = OwnedEquipmentTemplate();
+  const auto& equipment = Required(character.equipment);
+  VS::Items::WeaponLoadout first;
+  VS::Items::WeaponLoadout second;
+  VS::Items::BuildLiveWeaponStatsFromParts(&first, &equipment.weapon);
+  VS::Items::BuildLiveWeaponStatsFromParts(&second, &equipment.weapon);
+  CHECK(first == second);
+  CHECK(first.current_dp == 321);
+  first.current_dp = 7;
+  first.blade.current_dp = 7;
+  CHECK(second.current_dp == 321);
+  CHECK(second.blade.current_dp == 321);
+  CHECK(equipment.weapon.blade.current_dp == 321);
+}
 
 TEST_CASE("Live spawn codecs read the legacy records as unsigned bytes",
           "[actors][actors-spawning]") {
