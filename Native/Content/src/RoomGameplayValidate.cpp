@@ -169,6 +169,14 @@ Result CheckEnemy(const RoomEnemyPlacement& enemy, std::size_t index) {
     return Fail(
         std::format("{}: decision {} is not 0 to 8", where, enemy.ai.decision));
   }
+  if (enemy.ai.linked_group > kRoomNoLinkedGroup) {
+    return Fail(std::format("{}: linked group {} is not 0 to 16", where,
+                            enemy.ai.linked_group));
+  }
+  if (enemy.ai.wander_radius == kRoomWanderRoams &&
+      (enemy.ai.wander_x != 0 || enemy.ai.wander_z != 0)) {
+    return Fail(std::format("{}: a roaming wander has no centre", where));
+  }
   return {};
 }
 

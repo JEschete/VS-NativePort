@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -77,8 +78,10 @@ constexpr unsigned kLinkedBits = 5;
 constexpr unsigned kPatrolRowBits = 2;
 constexpr unsigned kWanderRadiusBits = 6;
 constexpr unsigned kWanderBits = 5;
-constexpr unsigned kSavedFlagsShift = 1;
-constexpr unsigned kSavedFlagsBits = 11;
+// The AI settings word (RoomEnemyAiSettingsWord).
+constexpr std::uint32_t kOverrideFlag = 1;
+constexpr unsigned kOverrideShift = 1;
+constexpr unsigned kOverrideBits = 11;
 constexpr unsigned kSpecialModeShift = 12;
 constexpr unsigned kAllowFallbackShift = 13;
 constexpr unsigned kPatrolRateShift = 14;
@@ -118,21 +121,30 @@ std::optional<RoomItemDrop> DropAt(ByteSpan record, std::size_t drop) {
   return RoomItemDrop{.item = item, .amount = amount};
 }
 
+// The form holds what the runtime reads: the import keeps a linked group past
+// kRoomNoLinkedGroup, a roaming wander's centre and the override bits without
+// their flag.
 RoomEnemyAi AiAt(ByteSpan record) {
   const std::uint32_t settings = U32(record, kSettingsAt);
   const std::uint32_t ai = U32(record, kAiSettingsAt);
-  return {
-      .group = Field(settings, 0, kGroupBits),
-      .decision = Field(settings, kDecisionShift, kDecisionBits),
-      .linked_group = Field(settings, kLinkedShift, kLinkedBits),
-      .patrol_row = Field(settings, kPatrolRowShift, kPatrolRowBits),
-      .wander_radius = Field(settings, kWanderRadiusShift, kWanderRadiusBits),
-      .wander_x = Field(settings, kWanderXShift, kWanderBits),
-      .wander_z = Field(settings, kWanderZShift, kWanderBits),
-      .saved_flags = Field(ai, kSavedFlagsShift, kSavedFlagsBits),
-      .special_mode = Field(ai, kSpecialModeShift, 1) != 0,
-      .allow_fallback = Field(ai, kAllowFallbackShift, 1) != 0,
-      .patrol_rate = Field(ai, kPatrolRateShift, 1) != 0};
+  const std::uint32_t radius =
+      Field(settings, kWanderRadiusShift, kWanderRadiusBits);
+  const bool roams = radius == kRoomWanderRoams;
+  return {.group = Field(settings, 0, kGroupBits),
+          .decision = Field(settings, kDecisionShift, kDecisionBits),
+          .linked_group = std::min(Field(settings, kLinkedShift, kLinkedBits),
+                                   kRoomNoLinkedGroup),
+          .patrol_row = Field(settings, kPatrolRowShift, kPatrolRowBits),
+          .wander_radius = radius,
+          .wander_x = roams ? 0 : Field(settings, kWanderXShift, kWanderBits),
+          .wander_z = roams ? 0 : Field(settings, kWanderZShift, kWanderBits),
+          .settings_override =
+              (ai & kOverrideFlag) != 0
+                  ? std::optional(Field(ai, kOverrideShift, kOverrideBits))
+                  : std::nullopt,
+          .special_mode = Field(ai, kSpecialModeShift, 1) != 0,
+          .allow_fallback = Field(ai, kAllowFallbackShift, 1) != 0,
+          .patrol_rate = Field(ai, kPatrolRateShift, 1) != 0};
 }
 
 RoomDisposition DispositionOf(std::uint8_t code) {
@@ -268,6 +280,18 @@ std::uint32_t SettingsWord(const RoomEnemyAi& ai) {
   return word;
 }
 
+std::uint32_t AiSettingsWord(const RoomEnemyAi& ai) {
+  const std::uint32_t override_bits =
+      ai.settings_override
+          ? kOverrideFlag | (*ai.settings_override << kOverrideShift)
+          : 0;
+  return override_bits |
+         (static_cast<std::uint32_t>(ai.special_mode) << kSpecialModeShift) |
+         (static_cast<std::uint32_t>(ai.allow_fallback)
+          << kAllowFallbackShift) |
+         (static_cast<std::uint32_t>(ai.patrol_rate) << kPatrolRateShift);
+}
+
 bool FlagStat(const RoomEnemyPlacement& enemy) {
   return enemy.stat_test >= RoomStatTest::kFlagEqual;
 }
@@ -343,21 +367,15 @@ std::expected<void, std::string> CheckEnemy(const RoomEnemyPlacement& enemy,
       return fits;
     }
   }
-  return CheckFits(where, "saved flags", enemy.ai.saved_flags, 0,
-                   (1 << kSavedFlagsBits) - 1);
+  if (!enemy.ai.settings_override) return {};
+  return CheckFits(where, "template override", *enemy.ai.settings_override, 0,
+                   kRoomSettingsOverrideMask);
 }
 
 void PutEnemy(const RoomEnemyPlacement& enemy, std::span<std::byte> record) {
   PutFields(EnemyFields(enemy), record);
   PutU32(record, kSettingsAt, SettingsWord(enemy.ai));
-  PutU32(record, kAiSettingsAt,
-         (enemy.ai.saved_flags << kSavedFlagsShift) |
-             (static_cast<std::uint32_t>(enemy.ai.special_mode)
-              << kSpecialModeShift) |
-             (static_cast<std::uint32_t>(enemy.ai.allow_fallback)
-              << kAllowFallbackShift) |
-             (static_cast<std::uint32_t>(enemy.ai.patrol_rate)
-              << kPatrolRateShift));
+  PutU32(record, kAiSettingsAt, AiSettingsWord(enemy.ai));
 }
 
 // The object record's fields past its index byte.
@@ -473,3 +491,11 @@ std::expected<Bytes, std::string> EncodePlacements(
 }
 
 }  // namespace VS::Content::room_gameplay
+
+namespace VS::Content {
+
+std::uint32_t RoomEnemyAiSettingsWord(const RoomEnemyAi& ai) {
+  return room_gameplay::AiSettingsWord(ai);
+}
+
+}  // namespace VS::Content

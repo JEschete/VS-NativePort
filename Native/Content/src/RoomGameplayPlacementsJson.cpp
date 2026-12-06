@@ -52,6 +52,39 @@ constexpr std::array<std::string_view, 3> kDispositions{
     "hostile",
 };
 constexpr std::array<std::string_view, 2> kPlacementKinds{"enemy", "object"};
+// The decision table's entries in order (Battle/Ai/Decisions.hpp; the
+// BATTLE.PRG table at 0x800F1790).
+constexpr std::array<std::string_view, kRoomEnemyDecisions> kDecisions{
+    "flee-or-wander", "adaptive-pursuit", "support-follow",
+    "close-follow",   "enemy-pursuit",    "guard-movement",
+    "patrol-combat",  "escort-combat",    "engagement-approach",
+};
+constexpr std::string_view kRoams = "roam";
+// The chance of turning back per patrol update, by the patrol rate bit
+// (Battle/Ai/ActorState.cpp kPatrolRates 9 and 7: 1 in 2^rate).
+constexpr std::array<std::uint32_t, 2> kTurnBackOneIn{512, 128};
+
+// The template override's fields: AI settings bits 21-31 from bit 0
+// (ZoneTables.cpp describes each).
+constexpr std::array<std::string_view, 4> kRelationNames =
+    // NOLINTNEXTLINE(whitespace/indent_namespace): wrapped constant.
+    NamesOf(kRelationCategories);
+constexpr std::array<std::string_view, 4> kFleeNames = NamesOf(kFleeRules);
+constexpr std::uint32_t kTwoBits = 3;
+constexpr unsigned kRelationShift = 0;
+constexpr unsigned kFleeShift = 7;
+constexpr unsigned kTerrainShift = 9;
+struct OverrideFlag {
+  std::string_view name;
+  unsigned shift;
+};
+constexpr std::array<OverrideFlag, 5> kOverrideFlags{{
+    {"decays_hostility", 2},
+    {"shares_ally_hostility", 3},
+    {"hostile_on_harm", 4},
+    {"hostile_on_unprovoked_harm", 5},
+    {"can_ally_with_ashley", 6},
+}};
 
 std::string Named(std::span<const std::string_view> names, std::size_t index) {
   return std::string(names[index]);
@@ -79,40 +112,106 @@ std::optional<RoomItemDrop> DropOf(JsonErrors& errors, const JsonDocument& json,
   return drop;
 }
 
+JsonDocument WanderJson(const RoomEnemyAi& ai) {
+  if (ai.wander_radius == kRoomWanderRoams) return std::string(kRoams);
+  return {{"center", {{"x", ai.wander_x}, {"z", ai.wander_z}}},
+          {"radius", ai.wander_radius}};
+}
+
+void WanderOf(JsonErrors& errors, const JsonDocument& json,
+              const std::string& where, RoomEnemyAi& ai) {
+  if (json.is_string()) {
+    if (json.get_ref<const std::string&>() == kRoams) {
+      ai.wander_radius = kRoomWanderRoams;
+    } else {
+      errors.Fail(
+          std::format("{} must be \"{}\" or an object with center and radius",
+                      where, kRoams));
+    }
+    return;
+  }
+  JsonFields wander(errors, json, where, {"center", "radius"});
+  JsonFields center(errors, wander.Member("center"), wander.Where("center"),
+                    {"x", "z"});
+  ai.wander_x = center.Unsigned("x", kWordMax);
+  ai.wander_z = center.Unsigned("z", kWordMax);
+  ai.wander_radius = wander.Unsigned("radius", kRoomWanderRoams - 1);
+}
+
+JsonDocument OverrideJson(const std::optional<std::uint32_t>& bits) {
+  if (!bits) return nullptr;
+  const auto two = [&](unsigned shift) { return (*bits >> shift) & kTwoBits; };
+  JsonDocument json{
+      {"relation_category", Named(kRelationNames, two(kRelationShift))}};
+  for (const OverrideFlag& flag : kOverrideFlags) {
+    json[std::string(flag.name)] = ((*bits >> flag.shift) & 1) != 0;
+  }
+  json["flee_rule"] = Named(kFleeNames, two(kFleeShift));
+  json["terrain_preset"] = two(kTerrainShift);
+  return json;
+}
+
+std::optional<std::uint32_t> OverrideOf(JsonErrors& errors,
+                                        JsonFields& fields) {
+  if (fields.IsNull("template_override")) return std::nullopt;
+  JsonFields named(
+      errors, fields.Member("template_override"),
+      fields.Where("template_override"),
+      {"relation_category", "decays_hostility", "shares_ally_hostility",
+       "hostile_on_harm", "hostile_on_unprovoked_harm", "can_ally_with_ashley",
+       "flee_rule", "terrain_preset"});
+  std::uint32_t bits = static_cast<std::uint32_t>(
+                           named.Name("relation_category", kRelationNames))
+                       << kRelationShift;
+  for (const OverrideFlag& flag : kOverrideFlags) {
+    bits |= static_cast<std::uint32_t>(named.Boolean(flag.name)) << flag.shift;
+  }
+  bits |= static_cast<std::uint32_t>(named.Name("flee_rule", kFleeNames))
+          << kFleeShift;
+  bits |= named.Unsigned("terrain_preset", kTwoBits) << kTerrainShift;
+  return bits;
+}
+
 JsonDocument AiJson(const RoomEnemyAi& ai) {
-  return {
-      {"group", ai.group},
-      {"decision", ai.decision},
-      {"linked_group", ai.linked_group},
-      {"patrol_row", ai.patrol_row},
-      {"wander",
-       {{"radius", ai.wander_radius}, {"x", ai.wander_x}, {"z", ai.wander_z}}},
-      {"saved_flags", ai.saved_flags},
-      {"special_mode", ai.special_mode},
-      {"allow_fallback", ai.allow_fallback},
-      {"patrol_rate", ai.patrol_rate}};
+  return {{"group", ai.group},
+          {"decision", Named(kDecisions, ai.decision)},
+          {"follows_group", ai.linked_group >= kRoomNoLinkedGroup
+                                ? JsonDocument(nullptr)
+                                : JsonDocument(ai.linked_group)},
+          {"patrol_row", ai.patrol_row},
+          {"wander", WanderJson(ai)},
+          {"template_override", OverrideJson(ai.settings_override)},
+          {"special_mode", ai.special_mode},
+          {"allow_fallback", ai.allow_fallback},
+          {"patrol_turn_back_one_in",
+           kTurnBackOneIn.at(static_cast<std::size_t>(ai.patrol_rate))}};
 }
 
 RoomEnemyAi AiOf(JsonErrors& errors, const JsonDocument& json,
                  const std::string& where) {
-  JsonFields fields(
-      errors, json, where,
-      {"group", "decision", "linked_group", "patrol_row", "wander",
-       "saved_flags", "special_mode", "allow_fallback", "patrol_rate"});
+  JsonFields fields(errors, json, where,
+                    {"group", "decision", "follows_group", "patrol_row",
+                     "wander", "template_override", "special_mode",
+                     "allow_fallback", "patrol_turn_back_one_in"});
   RoomEnemyAi ai;
   ai.group = fields.Unsigned("group", kWordMax);
-  ai.decision = fields.Unsigned("decision", kWordMax);
-  ai.linked_group = fields.Unsigned("linked_group", kWordMax);
+  ai.decision = static_cast<std::uint32_t>(fields.Name("decision", kDecisions));
+  ai.linked_group =
+      fields.IsNull("follows_group")
+          ? kRoomNoLinkedGroup
+          : fields.Unsigned("follows_group", kRoomNoLinkedGroup - 1);
   ai.patrol_row = fields.Unsigned("patrol_row", kWordMax);
-  JsonFields wander(errors, fields.Member("wander"), fields.Where("wander"),
-                    {"radius", "x", "z"});
-  ai.wander_radius = wander.Unsigned("radius", kWordMax);
-  ai.wander_x = wander.Unsigned("x", kWordMax);
-  ai.wander_z = wander.Unsigned("z", kWordMax);
-  ai.saved_flags = fields.Unsigned("saved_flags", kWordMax);
+  WanderOf(errors, fields.Member("wander"), fields.Where("wander"), ai);
+  ai.settings_override = OverrideOf(errors, fields);
   ai.special_mode = fields.Boolean("special_mode");
   ai.allow_fallback = fields.Boolean("allow_fallback");
-  ai.patrol_rate = fields.Boolean("patrol_rate");
+  const std::uint32_t one_in =
+      fields.Unsigned("patrol_turn_back_one_in", kWordMax);
+  ai.patrol_rate = one_in == kTurnBackOneIn[1];
+  if (!errors.Failed() && one_in != kTurnBackOneIn[0] && !ai.patrol_rate) {
+    errors.Fail(std::format("{} must be 512 or 128",
+                            fields.Where("patrol_turn_back_one_in")));
+  }
   return ai;
 }
 
@@ -134,7 +233,7 @@ JsonDocument EnemyJson(const RoomEnemyPlacement& enemy,
       {"variant", enemy.variant},
       {"combat_pose", enemy.combat_pose},
       {"spawn_if",
-       {{"flag_0x82",
+       {{"story_progress",
          {{"test", Named(kFlagTests, index(enemy.flag_test))},
           {"value", enemy.flag_value}}},
         {"stat",
@@ -150,9 +249,9 @@ JsonDocument EnemyJson(const RoomEnemyPlacement& enemy,
 
 void SpawnIfOf(JsonErrors& errors, const JsonDocument& json,
                const std::string& where, RoomEnemyPlacement& enemy) {
-  JsonFields fields(errors, json, where, {"flag_0x82", "stat", "scene"});
-  JsonFields flag(errors, fields.Member("flag_0x82"), fields.Where("flag_0x82"),
-                  {"test", "value"});
+  JsonFields fields(errors, json, where, {"story_progress", "stat", "scene"});
+  JsonFields flag(errors, fields.Member("story_progress"),
+                  fields.Where("story_progress"), {"test", "value"});
   enemy.flag_test = static_cast<RoomFlagTest>(flag.Name("test", kFlagTests));
   enemy.flag_value = flag.Unsigned("value", kWordMax);
   JsonFields stat(errors, fields.Member("stat"), fields.Where("stat"),

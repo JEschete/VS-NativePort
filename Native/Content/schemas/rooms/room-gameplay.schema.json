@@ -220,26 +220,53 @@
         "variant": {"$ref": "#/$defs/word"},
         "combat_pose": {"$ref": "#/$defs/word"},
         "spawn_if": {
-          "type": "object", "additionalProperties": false, "required": ["flag_0x82", "stat", "scene"],
+          "type": "object", "additionalProperties": false, "required": ["story_progress", "stat", "scene"],
+          "description": "The enemy spawns only when all three tests pass; a test of none passes.",
           "properties": {
-            "flag_0x82": {"type": "object", "additionalProperties": false, "required": ["test", "value"], "properties": {"test": {"$ref": "#/$defs/flag_test"}, "value": {"$ref": "#/$defs/word"}}},
+            "story_progress": {"type": "object", "additionalProperties": false, "required": ["test", "value"], "properties": {"test": {"$ref": "#/$defs/flag_test"}, "value": {"$ref": "#/$defs/word"}}, "description": "Compares script flag 0x82, the story progress counter, with value."},
             "stat": {"type": "object", "additionalProperties": false, "required": ["test", "value", "flag"], "properties": {"test": {"enum": ["none", "hp-at-most", "hp-at-least", "flag-equal", "flag-at-most", "flag-at-least"]}, "value": {"$ref": "#/$defs/word"}, "flag": {"$ref": "#/$defs/flag_id"}}},
             "scene": {"enum": ["none", "flag-1-clear", "flag-1-set", "flag-2-set"]}
           }
         },
         "ai": {
           "type": "object", "additionalProperties": false,
-          "required": ["group", "decision", "linked_group", "patrol_row", "wander", "saved_flags", "special_mode", "allow_fallback", "patrol_rate"],
+          "required": ["group", "decision", "follows_group", "patrol_row", "wander", "template_override", "special_mode", "allow_fallback", "patrol_turn_back_one_in"],
+          "description": "The placement's AI settings, which the actor takes at spawn (Battle/Ai/ActorSettings.cpp).",
           "properties": {
-            "group": {"$ref": "#/$defs/word"},
-            "decision": {"type": "integer", "minimum": 0, "maximum": 8},
-            "linked_group": {"$ref": "#/$defs/word"},
-            "patrol_row": {"$ref": "#/$defs/word"},
-            "wander": {"type": "object", "additionalProperties": false, "required": ["radius", "x", "z"], "properties": {"radius": {"$ref": "#/$defs/word"}, "x": {"$ref": "#/$defs/word"}, "z": {"$ref": "#/$defs/word"}}},
-            "saved_flags": {"$ref": "#/$defs/word"},
-            "special_mode": {"type": "boolean"},
-            "allow_fallback": {"type": "boolean"},
-            "patrol_rate": {"type": "boolean"}
+            "group": {"type": "integer", "minimum": 0, "maximum": 15, "description": "The enemy's AI group, which another placement's follows_group names."},
+            "decision": {"enum": ["flee-or-wander", "adaptive-pursuit", "support-follow", "close-follow", "enemy-pursuit", "guard-movement", "patrol-combat", "escort-combat", "engagement-approach"], "description": "The decision table entry the enemy runs each AI update (Battle/Ai/Decisions.hpp), in the table's order 0 to 8."},
+            "follows_group": {"oneOf": [{"type": "null"}, {"type": "integer", "minimum": 0, "maximum": 15}], "description": "The AI group whose first listed actor this one follows and escorts (Battle/Ai/Relations.cpp ResolveAiLinkedActors); null follows no one."},
+            "patrol_row": {"type": "integer", "minimum": 0, "maximum": 3, "description": "The navigation.ai.patrol_routes entry (8 waypoint slots) the enemy patrols."},
+            "wander": {
+              "oneOf": [
+                {"const": "roam", "description": "Walks random headings within the room's AI bounds."},
+                {"type": "object", "additionalProperties": false, "required": ["center", "radius"], "properties": {"center": {"type": "object", "additionalProperties": false, "required": ["x", "z"], "properties": {"x": {"type": "integer", "minimum": 0, "maximum": 31}, "z": {"type": "integer", "minimum": 0, "maximum": 31}}, "description": "A room tile."}, "radius": {"type": "integer", "minimum": 0, "maximum": 62, "description": "Each walk ends radius + 1 random open steps from the centre tile; 0 never walks."}}}
+              ],
+              "description": "Where the enemy wanders when its decision wanders (Battle/Ai/Wander.cpp)."
+            },
+            "template_override": {
+              "oneOf": [
+                {"type": "null"},
+                {
+                  "type": "object", "additionalProperties": false,
+                  "required": ["relation_category", "decays_hostility", "shares_ally_hostility", "hostile_on_harm", "hostile_on_unprovoked_harm", "can_ally_with_ashley", "flee_rule", "terrain_preset"],
+                  "properties": {
+                    "relation_category": {"enum": ["hostile", "neutral", "passive", "ashley-ally"]},
+                    "decays_hostility": {"type": "boolean"},
+                    "shares_ally_hostility": {"type": "boolean"},
+                    "hostile_on_harm": {"type": "boolean"},
+                    "hostile_on_unprovoked_harm": {"type": "boolean"},
+                    "can_ally_with_ashley": {"type": "boolean"},
+                    "flee_rule": {"enum": ["never", "below-quarter-hp", "below-half-hp", "on-sight-of-hostile"]},
+                    "terrain_preset": {"type": "integer", "minimum": 0, "maximum": 3}
+                  }
+                }
+              ],
+              "description": "Replaces the zone template's columns of these names (catalogs/enemies/zone-enemies.csv describes each) for this enemy; null keeps the template's."
+            },
+            "special_mode": {"type": "boolean", "description": "True: an action flagged special_mode_action takes candidate weight 40 instead of its simulated hit weight (Battle/Ai/PlanningPrimitives.cpp)."},
+            "allow_fallback": {"type": "boolean", "description": "True: when no planning pass yields a candidate, the planner takes its cached fallback candidates at weight 128 (Battle/Ai/PlanningWorkspace.cpp)."},
+            "patrol_turn_back_one_in": {"enum": [512, 128], "description": "Once the arrival wait has run out, the chance per AI update that a patrolling enemy turns back before reaching its waypoint: 1 in this (Battle/Ai/Waypoints.cpp)."}
           }
         },
         "drop": {"$ref": "#/$defs/drop"},

@@ -6,12 +6,14 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <variant>
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_string.hpp>
 
 #include "Content/JsonText.hpp"
+#include "Content/MpdFields.hpp"
 #include "Content/MpdFile.hpp"
 #include "Content/RoomGameplay.hpp"
 #include "Content/RoomReferences.hpp"
@@ -159,6 +161,10 @@ content::RoomEnemyPlacement SampleEnemy() {
   enemy.ai.group = 1;
   enemy.ai.decision = 4;
   enemy.ai.wander_radius = 2;
+  // passive (2), shares_ally_hostility (bit 3), flee below half HP (2 at bit
+  // 7) and terrain preset 1 (bit 9).
+  constexpr std::uint32_t kOverride = 2u | (1u << 3) | (2u << 7) | (1u << 9);
+  enemy.ai.settings_override = kOverride;
   enemy.ai.allow_fallback = true;
   enemy.drop = content::RoomItemDrop{.item = 1, .amount = 1};
   enemy.random_drop = content::RoomItemDrop{.item = kKeyItem, .amount = 50};
@@ -359,6 +365,64 @@ TEST_CASE("The gameplay import rebuilds residue bytes exactly",
         decoded.import);
 }
 
+TEST_CASE("Placement AI words decode to what the runtime reads",
+          "[content-tables][mpd][room-play]") {
+  // The first placement record's settings and AI words (MpdEnemySpawn).
+  constexpr std::size_t kSettingsWord = 0x10;
+  constexpr std::size_t kAiWord = 0x14;
+  constexpr unsigned kLinkedShift = 9;
+  constexpr unsigned kRadiusShift = 16;
+  constexpr unsigned kWanderXShift = 22;
+  constexpr std::uint32_t kPastGroups = 17;
+  constexpr std::uint32_t kStaleX = 5;
+  constexpr std::uint32_t kOverride = 0x155;
+  // Override bits without their flag, as every shipped enemy holds.
+  constexpr std::uint32_t kInertBits = 0x680;
+  content::RoomGameplay records = SampleGameplay();
+  auto& enemy = std::get<content::RoomEnemyPlacement>(records.placements.at(0));
+  enemy.ai.settings_override.reset();
+  const content::RoomEnemyAi plain = enemy.ai;
+  content::RoomEnemyAi follows_none = plain;
+  follows_none.linked_group = content::kRoomNoLinkedGroup;
+  content::RoomEnemyAi roams = plain;
+  roams.wander_radius = content::kRoomWanderRoams;
+  content::RoomEnemyAi overridden = plain;
+  overridden.settings_override = kOverride;
+  struct Case {
+    std::string_view name;
+    std::size_t word;
+    std::uint32_t bits;
+    content::RoomEnemyAi ai;
+    bool patched;
+  };
+  const std::vector<Case> cases{
+      {"a linked group past 16 follows none", kSettingsWord,
+       kPastGroups << kLinkedShift, follows_none, true},
+      {"a roaming wander keeps no centre", kSettingsWord,
+       (content::kRoomWanderRoams << kRadiusShift) | (kStaleX << kWanderXShift),
+       roams, true},
+      {"the override flag carries its bits", kAiWord, 1u | (kOverride << 1),
+       overridden, false},
+      {"override bits without the flag are inert", kAiWord, kInertBits, plain,
+       true},
+  };
+  for (const Case& entry : cases) {
+    CAPTURE(entry.name);
+    content::MpdFile file = Encoded(records, nullptr);
+    const std::span<std::byte> bytes(file.placements);
+    content::mpd::PutU32(bytes, entry.word,
+                         content::mpd::U32(bytes, entry.word) | entry.bits);
+    const auto decoded = Required(Decode(file));
+    const auto* read = std::get_if<content::RoomEnemyPlacement>(
+        &decoded.records.placements.at(0));
+    REQUIRE(read != nullptr);
+    CHECK(read->ai == entry.ai);
+    CHECK(decoded.import.sections.empty() != entry.patched);
+    CHECK(content::EncodeMpdFile(Encoded(decoded.records, &decoded.import)) ==
+          content::EncodeMpdFile(file));
+  }
+}
+
 TEST_CASE("The gameplay JSON form matches its fixture and reads back",
           "[content-tables][mpd][room-play]") {
   const content::RoomReferences references = SampleReferences();
@@ -399,6 +463,21 @@ TEST_CASE("The gameplay JSON reader names the member at fault",
        "gameplay.placements[0].disposition must be one of"},
       {"/placements/0/slot", 1,
        "placements record 0: actor slot 1 is not 0 or 2 to 9"},
+      {"/placements/0/ai/decision", "chase",
+       "gameplay.placements[0].ai.decision must be one of"},
+      {"/placements/0/ai/follows_group", 16,
+       "gameplay.placements[0].ai.follows_group must be a whole number from 0 "
+       "to 15"},
+      {"/placements/0/ai/wander", "stand",
+       "gameplay.placements[0].ai.wander must be \"roam\" or an object with "
+       "center and radius"},
+      {"/placements/0/ai/wander/radius", 63,
+       "gameplay.placements[0].ai.wander.radius must be a whole number from 0 "
+       "to 62"},
+      {"/placements/0/ai/template_override/flee_rule", "always",
+       "gameplay.placements[0].ai.template_override.flee_rule must be one of"},
+      {"/placements/0/ai/patrol_turn_back_one_in", 100,
+       "gameplay.placements[0].ai.patrol_turn_back_one_in must be 512 or 128"},
       {"/tiled_background", "background.unknown",
        "gameplay.tiled_background: unknown background id "
        "\"background.unknown\""},
@@ -460,6 +539,24 @@ TEST_CASE("Gameplay validation refuses what the runtime does not hold",
   const auto read = content::RoomGameplayOf(json, references, "gameplay");
   REQUIRE_FALSE(read.has_value());
   CHECK_THAT(read.error(), ContainsSubstring(std::string(kDoor)));
+
+  // The placement AI holds only what its JSON form names.
+  const auto enemy_error = [](const auto& edit) {
+    content::RoomGameplay placed = SampleGameplay();
+    edit(std::get<content::RoomEnemyPlacement>(placed.placements.at(0)).ai);
+    return ErrorOf(content::ValidateRoomGameplay(placed));
+  };
+  CHECK(enemy_error([](content::RoomEnemyAi& ai) {
+          ai.linked_group = content::kRoomNoLinkedGroup + 1;
+        }) == "placements record 0: linked group 17 is not 0 to 16");
+  CHECK(enemy_error([](content::RoomEnemyAi& ai) {
+          ai.wander_radius = content::kRoomWanderRoams;
+          ai.wander_x = 1;
+        }) == "placements record 0: a roaming wander has no centre");
+  CHECK_THAT(enemy_error([](content::RoomEnemyAi& ai) {
+               ai.settings_override = content::kRoomSettingsOverrideMask + 1;
+             }),
+             ContainsSubstring("template override"));
 }
 
 TEST_CASE("Gameplay decoding and import refusals name the section",

@@ -908,7 +908,7 @@ actors::RoomSpawn EnemySpawn() {
               .wander_radius = 0x2F,
               .wander_x = 0x11,
               .wander_z = 0x1E,
-              .saved_flags = 0x7FF,
+              .settings_override = 0x7FF,
               .special_mode = true,
               .allow_fallback = false,
               .patrol_rate = true};
@@ -2397,7 +2397,8 @@ VS::Content::RoomEnemyPlacement TypedRoomSpawn() {
   spawn.surface = 1;
   spawn.tile_z = 3;
   spawn.facing_quadrant = 2;
-  spawn.ai = {.group = 0xB, .decision = 8, .wander_z = 0x12, .saved_flags = 3};
+  spawn.ai = {
+      .group = 0xB, .decision = 8, .wander_z = 0x12, .settings_override = 3};
   spawn.drop = VS::Content::RoomItemDrop{.item = 0x101, .amount = 2};
   spawn.random_drop = VS::Content::RoomItemDrop{.item = 0x103, .amount = 40};
   spawn.disposition = VS::Content::RoomDisposition::kNeutral;
@@ -2412,9 +2413,10 @@ void CheckRoomSpawn(const actors::RoomSpawn& room) {
   CHECK(room.placement ==
         actors::SpawnPlacement{
             .tile_x = 1, .surface = 1, .tile_z = 3, .facing = 2});
-  CHECK(room.ai ==
-        VS::Content::RoomEnemyAi{
-            .group = 0xB, .decision = 8, .wander_z = 0x12, .saved_flags = 3});
+  CHECK(room.ai == VS::Content::RoomEnemyAi{.group = 0xB,
+                                            .decision = 8,
+                                            .wander_z = 0x12,
+                                            .settings_override = 3});
   CHECK(room.drop == actors::ItemDrop{.id = 0x101, .count = 2});
   // A missing drop is item 0.
   CHECK(room.second_drop == actors::ItemDrop{});

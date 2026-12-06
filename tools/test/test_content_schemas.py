@@ -742,7 +742,35 @@ class RoomGameplaySchemaTests(SchemaChecks, unittest.TestCase):
                 code="0A"
             ),
             "actor slot 1": lambda d: enemy(d).update(slot=1),
-            "decision 9": lambda d: enemy(d)["ai"].update(decision=9),
+            "a numbered decision": lambda d: enemy(d)["ai"].update(decision=4),
+            "an unknown decision": lambda d: enemy(d)["ai"].update(
+                decision="chase"
+            ),
+            "follows group 16": lambda d: enemy(d)["ai"].update(follows_group=16),
+            "a wander radius of 63": lambda d: enemy(d)["ai"]["wander"].update(
+                radius=63
+            ),
+            "a wander centre past the room": lambda d: enemy(d)["ai"]["wander"][
+                "center"
+            ].update(x=32),
+            "an unknown wander word": lambda d: enemy(d)["ai"].update(
+                wander="stand"
+            ),
+            "an override without its flee rule": lambda d: enemy(d)["ai"][
+                "template_override"
+            ].pop("flee_rule"),
+            "a numbered relation category": lambda d: enemy(d)["ai"][
+                "template_override"
+            ].update(relation_category=2),
+            "a turn back chance of 1 in 100": lambda d: enemy(d)["ai"].update(
+                patrol_turn_back_one_in=100
+            ),
+            "the old patrol rate": lambda d: enemy(d)["ai"].update(
+                patrol_rate=False
+            ),
+            "the numbered story flag": lambda d: enemy(d)["spawn_if"].update(
+                flag_0x82=enemy(d)["spawn_if"].pop("story_progress")
+            ),
             "an unknown disposition": lambda d: enemy(d).update(
                 disposition="angry"
             ),
@@ -842,7 +870,10 @@ class RoomSchemaTests(SchemaChecks, unittest.TestCase):
     def edits(self) -> dict:
         return {
             "another schema": lambda d: d.update(schema="vs.room-x"),
-            "a newer version": lambda d: d.update(schema_version=5),
+            "a newer version": lambda d: d.update(schema_version=6),
+            "the version before placement names": lambda d: d.update(
+                schema_version=4
+            ),
             "the version before loot names": lambda d: d.update(schema_version=3),
             "the version with a fallback code": lambda d: d.update(schema_version=2),
             "the version before trap actions": lambda d: d.update(schema_version=1),

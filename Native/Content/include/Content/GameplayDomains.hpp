@@ -134,6 +134,22 @@ inline constexpr std::array<EnumValue, 7> kPartAffinities{{
     {6, "dark"},
 }};
 
+// An enemy's AI settings bits 21-22 and 28-29 (Battle/Ai/ActorSettings.cpp):
+// the zone template columns relation_category and flee_rule, which
+// ZoneTables.cpp describes, and a room placement's template override.
+inline constexpr std::array<EnumValue, 4> kRelationCategories{{
+    {0, "hostile"},
+    {1, "neutral"},
+    {2, "passive"},
+    {3, "ashley-ally"},
+}};
+inline constexpr std::array<EnumValue, 4> kFleeRules{{
+    {0, "never"},
+    {1, "below-quarter-hp"},
+    {2, "below-half-hp"},
+    {3, "on-sight-of-hostile"},
+}};
+
 // The names of a domain whose codes count from 0, in code order: the column
 // or member names of a rating per damage type, class or affinity.
 template <std::size_t kCount>

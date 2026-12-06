@@ -36,6 +36,7 @@
 #include "Battle/Ai/PlanningWorkspaceLive.hpp"
 #include "Battle/Damage.hpp"
 #include "Content/ModuleData.hpp"
+#include "Content/RoomGameplay.hpp"
 #include "Core/Math/ScalarMath.hpp"
 #include "Core/Memory/HeapLive.hpp"
 #include "Platform/App.hpp"
@@ -409,6 +410,32 @@ TEST_CASE("AI creation decodes the saved settings flags when enabled",
   CHECK(host.steps[1] == "allocate");
   CHECK(host.steps[2] == "settings");
   CHECK(host.steps[3] == "relations");
+}
+
+TEST_CASE("A room placement's template override reaches the AI settings",
+          "[ai][actor-creation][settings]") {
+  constexpr std::uint32_t kTemplate = 0x12345678u;
+  // passive, flee below half HP, terrain preset 1.
+  static constexpr std::uint32_t kOverride = 2u | (2u << 7) | (1u << 9);
+  constexpr unsigned kTemplateBitsShift = 21;
+  const std::optional<std::uint32_t> override_bits = GENERATE(
+      std::optional<std::uint32_t>{}, std::optional<std::uint32_t>{kOverride});
+  VS::Content::RoomEnemyAi ai;
+  ai.settings_override = override_bits;
+  FakeCreationHost host;
+  CreationActor actor = AiActor();
+  REQUIRE(actor.settings == kTemplate);
+  // The actor's spawn AI word, as WriteSpawnDetails stores it and
+  // ActorCreationLive reads its low half.
+  actor.saved_settings_flags =
+      static_cast<std::uint16_t>(VS::Content::RoomEnemyAiSettingsWord(ai));
+  REQUIRE(CreateActorAiState(host, actor, -1).has_value());
+  const std::uint32_t expected =
+      override_bits.has_value()
+          ? (kTemplate & ~VS::Battle::Ai::kSavedAiSettingsMask) |
+                (kOverride << kTemplateBitsShift)
+          : kTemplate;
+  CHECK(host.decoded_settings == std::optional(expected));
 }
 
 TEST_CASE("AI creation keeps the move distance within the far range",

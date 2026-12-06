@@ -31,7 +31,7 @@
 namespace VS::Content {
 
 inline constexpr std::string_view kRoomSchema = "vs.room";
-inline constexpr std::uint32_t kRoomSchemaVersion = 4;
+inline constexpr std::uint32_t kRoomSchemaVersion = 5;
 inline constexpr std::string_view kRoomImportSchema = "vs.room-import";
 inline constexpr std::uint32_t kRoomImportSchemaVersion = 2;
 inline constexpr std::string_view kRoomFile = "room.json";
@@ -180,7 +180,7 @@ struct RoomImportDocument {
 
 // The converter that writes rooms (VS.Extract `rooms`) and its version.
 inline constexpr std::string_view kRoomConverterName = "mpd-room";
-inline constexpr std::uint32_t kRoomConverterVersion = 5;
+inline constexpr std::uint32_t kRoomConverterVersion = 6;
 inline constexpr std::string_view kRoomDirectory = "rooms";
 inline constexpr std::string_view kRoomBoundDirectory = "bound";
 inline constexpr std::string_view kRoomIdPrefix = "room.";

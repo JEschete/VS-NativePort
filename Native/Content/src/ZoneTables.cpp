@@ -72,19 +72,8 @@ constexpr std::array<std::string_view, 6> kSplashFields{
     "limb_0_percent", "limb_1_percent", "limb_2_percent",
     "limb_3_percent", "limb_4_percent", "limb_5_percent",
 };
-// The AI settings' domains; AddEnemyFields' descriptions give each meaning.
-constexpr std::array<EnumValue, 4> kRelationCategories{{
-    {0, "hostile"},
-    {1, "neutral"},
-    {2, "passive"},
-    {3, "ashley-ally"},
-}};
-constexpr std::array<EnumValue, 4> kFleeRules{{
-    {0, "never"},
-    {1, "below-quarter-hp"},
-    {2, "below-half-hp"},
-    {3, "on-sight-of-hostile"},
-}};
+// The AI settings' step limits (GameplayDomains.hpp holds the other domains);
+// AddEnemyFields' descriptions give each meaning.
 constexpr std::array<EnumValue, 4> kTileStepLimits{{
     {0, "one-tile"},
     {1, "two-tiles"},

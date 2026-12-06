@@ -302,7 +302,7 @@ struct RoomEventScript {
 // --- Placements (Field/Mpd.hpp MpdEnemySpawn and MpdObjectSpawn;
 // Field/RoomLoading.cpp placement tests)
 
-// Compares script flag 0x82 with the value.
+// Compares script flag 0x82, the story progress counter, with the value.
 enum class RoomFlagTest : std::uint8_t { kNone, kEqual, kAtMost, kAtLeast };
 // Ashley's HP, or script flag `stat_flag` against the value.
 enum class RoomStatTest : std::uint8_t {
@@ -330,6 +330,15 @@ inline constexpr std::uint32_t kRoomFirstEnemySlot = 2;
 inline constexpr std::uint32_t kRoomLastEnemySlot = 9;
 // Battle/Ai decision table entries (Decisions.hpp).
 inline constexpr std::uint32_t kRoomEnemyDecisions = 9;
+// The linked group no AI group (0 to 15) matches, so the enemy follows no
+// actor (Battle/Ai/Relations.cpp ResolveAiLinkedActors); the record's 17 to
+// 31 read the same.
+inline constexpr std::uint32_t kRoomNoLinkedGroup = 16;
+// The wander radius at which the enemy roams the room and the centre goes
+// unread (Battle/Ai/Wander.cpp kRoamingRange).
+inline constexpr std::uint32_t kRoomWanderRoams = 63;
+// The template override's 11 bits.
+inline constexpr std::uint32_t kRoomSettingsOverrideMask = 0x7FF;
 
 struct RoomItemDrop {
   std::uint32_t item = 0;
@@ -341,19 +350,29 @@ struct RoomItemDrop {
 // The settings words (ActorSpawning.cpp, ActorSettings.cpp).
 struct RoomEnemyAi {
   std::uint32_t group = 0;
+  // The decision table entry (Battle/Ai/Decisions.hpp).
   std::uint32_t decision = 0;
+  // The group whose actor this one follows, or kRoomNoLinkedGroup.
   std::uint32_t linked_group = 0;
   std::uint32_t patrol_row = 0;
+  // kRoomWanderRoams roams the room, with the centre 0.
   std::uint32_t wander_radius = 0;
   std::uint32_t wander_x = 0;
   std::uint32_t wander_z = 0;
-  // The saved AI flags (bits 21-31 of the actor's AI settings).
-  std::uint32_t saved_flags = 0;
+  // Replaces the zone template's AI settings bits 21-31, from bit 0
+  // (Battle/Ai/ActorSettings.cpp ApplySavedAiSettingsFlags).
+  std::optional<std::uint32_t> settings_override{};
   bool special_mode = false;
   bool allow_fallback = false;
   bool patrol_rate = false;
   friend bool operator==(const RoomEnemyAi&, const RoomEnemyAi&) = default;
 };
+
+// The placement's AI settings word: the template override flag (bit 0) and
+// its bits (1 to 11), the special mode (12), the fallback (13) and the patrol
+// rate (14). The record holds it; the actor's spawn AI settings take its low
+// half.
+[[nodiscard]] std::uint32_t RoomEnemyAiSettingsWord(const RoomEnemyAi& ai);
 
 struct RoomEnemyPlacement {
   // The zone template slot, or kRoomUntemplatedEnemy.

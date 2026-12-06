@@ -193,7 +193,7 @@
       "variant": 1,
       "combat_pose": 0,
       "spawn_if": {
-        "flag_0x82": {
+        "story_progress": {
           "test": "at-least",
           "value": 3
         },
@@ -206,18 +206,29 @@
       },
       "ai": {
         "group": 1,
-        "decision": 4,
-        "linked_group": 0,
+        "decision": "enemy-pursuit",
+        "follows_group": 0,
         "patrol_row": 0,
         "wander": {
-          "radius": 2,
-          "x": 0,
-          "z": 0
+          "center": {
+            "x": 0,
+            "z": 0
+          },
+          "radius": 2
         },
-        "saved_flags": 0,
+        "template_override": {
+          "relation_category": "passive",
+          "decays_hostility": false,
+          "shares_ally_hostility": true,
+          "hostile_on_harm": false,
+          "hostile_on_unprovoked_harm": false,
+          "can_ally_with_ashley": false,
+          "flee_rule": "below-half-hp",
+          "terrain_preset": 1
+        },
         "special_mode": false,
         "allow_fallback": true,
-        "patrol_rate": false
+        "patrol_turn_back_one_in": 512
       },
       "drop": {
         "item": "blade.battle-knife",

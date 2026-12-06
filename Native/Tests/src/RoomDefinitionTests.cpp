@@ -443,9 +443,12 @@ TEST_CASE("The room form refuses malformed documents",
   };
   const std::vector<Edit> edits{
       {"schema", [](auto& json) { json["schema"] = "vs.room-x"; },
-       "room.json is vs.room-x version 4; this build reads vs.room version 4"},
-      {"version", [](auto& json) { json["schema_version"] = 5; },
-       "room.json is vs.room version 5"},
+       "room.json is vs.room-x version 5; this build reads vs.room version 5"},
+      {"version", [](auto& json) { json["schema_version"] = 6; },
+       "room.json is vs.room version 6"},
+      // Schema 4 numbered its placement AI fields.
+      {"placement numbers", [](auto& json) { json["schema_version"] = 4; },
+       "room.json is vs.room version 4"},
       // Schema 3 numbered its loot fields and difficulty flags.
       {"loot numbers", [](auto& json) { json["schema_version"] = 3; },
        "room.json is vs.room version 3"},

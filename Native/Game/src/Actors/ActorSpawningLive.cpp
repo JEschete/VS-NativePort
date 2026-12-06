@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cinttypes>
 #include <cstddef>
 #include <cstdint>
@@ -47,6 +48,7 @@
 #include "Content/CdDrive.hpp"
 #include "Content/CdDriveLive.hpp"
 #include "Content/DiscQueue.hpp"
+#include "Content/RoomGameplay.hpp"
 #include "Core/Diagnostics.hpp"
 #include "Core/Memory/HeapLive.hpp"
 #include "Core/RandomLive.hpp"
@@ -98,26 +100,14 @@ static_assert(std::size(VS::Actors::RoomActorRecord{}.limb_hp) == kActorLimbs);
 
 // The actor's packed spawn AI fields (Battle/Actor.hpp): the settings word's
 // bits past the linked group (the patrol row, wander radius and wander x and
-// z, from bit 0), and the AI settings word.
+// z, from bit 0), and the AI settings word (Content::RoomEnemyAiSettingsWord).
 constexpr unsigned kWanderRadiusShift = 2;
 constexpr unsigned kWanderXShift = 8;
 constexpr unsigned kWanderZShift = 13;
-constexpr unsigned kSavedFlagsShift = 1;
-constexpr unsigned kSpecialModeShift = 12;
-constexpr unsigned kAllowFallbackShift = 13;
-constexpr unsigned kPatrolRateShift = 14;
 
 [[nodiscard]] std::uint32_t WanderWord(const Content::RoomEnemyAi& ai) {
   return ai.patrol_row | (ai.wander_radius << kWanderRadiusShift) |
          (ai.wander_x << kWanderXShift) | (ai.wander_z << kWanderZShift);
-}
-
-[[nodiscard]] std::int32_t AiSettingsWord(const Content::RoomEnemyAi& ai) {
-  return static_cast<std::int32_t>(
-      (ai.saved_flags << kSavedFlagsShift) |
-      (static_cast<std::uint32_t>(ai.special_mode) << kSpecialModeShift) |
-      (static_cast<std::uint32_t>(ai.allow_fallback) << kAllowFallbackShift) |
-      (static_cast<std::uint32_t>(ai.patrol_rate) << kPatrolRateShift));
 }
 
 template <typename Id, typename T>
@@ -622,7 +612,8 @@ class LiveActorSpawnHost final : public ActorSpawnHost {
     actor->reserved30_bit4 = details.ai.decision;
     actor->ai_linked_group = details.ai.linked_group;
     actor->reserved31_bit6 = WanderWord(details.ai);
-    actor->spawn_ai_settings = AiSettingsWord(details.ai);
+    actor->spawn_ai_settings = std::bit_cast<std::int32_t>(
+        Content::RoomEnemyAiSettingsWord(details.ai));
     actor->ai_settings = details.ai_settings;
     VS::Battle::ActorStats* stats = actor->stats;
     if (stats == nullptr) {
