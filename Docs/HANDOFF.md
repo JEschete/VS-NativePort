@@ -2,7 +2,7 @@
 
 ## Current state
 
-Verified code revision: `main` at `fcd887a753d0f7bcdb523ca9ba4843f10b635216`.
+Verified code revision: `main` at `5ac94929e65777fca6211a934f4f9378efe8481a`.
 The owner authorized work through closure of
 [#199](https://github.com/JEschete/VS-NativePort/issues/199), including its blockers.
 It remains open: catalog prerequisites do not establish production enemy or typed zone adoption.
@@ -34,11 +34,15 @@ The [relational equipment-loot checkpoint](https://github.com/JEschete/VS-Native
 adds exact rational chances and explicitly ordered rolls through the existing catalog compiler.
 These catalogs are not yet emitted from source data or consumed by production death/drop handling.
 
-The current model slice adds `BodyPlanCatalog`: ordered semantic part keys, authored display text and
-explicit skeleton anchors, with schema/layer loading and catalog-owned references. It does not impose
-six-part, byte-index or fixed-name storage limits. Verify and publish this slice, then integrate it into
-species and complete enemy/loadout definitions, source conversion and actual actor bindings. See the
-[catalog contracts](pipeline/ENEMY_CATALOGS.md). No new source producer or runtime adoption is claimed.
+The [body-plan checkpoint](https://github.com/JEschete/VS-NativePort/issues/199#issuecomment-7466302317)
+provides ordered semantic part keys, display text and explicit skeleton anchors through schema/layer
+loading and catalog-owned references, without six-part, byte-index or fixed-name storage limits.
+The current slice integrates those definitions into `SpeciesCatalog`, with native-text references,
+the shared bestiary/combat class domain, optional source-kind provenance and required archetype-body
+validation. It owns resolved body plans and revalidates external bodies/text even on a SQL cache hit.
+Verify and publish this slice, then implement complete enemy/loadout definitions, source conversion
+and actual actor bindings. See the [catalog contracts](pipeline/ENEMY_CATALOGS.md).
+No new source producer or runtime adoption is claimed.
 
 The remaining core work is Species / EnemyDef / Loadout / Loot / Spawn catalogs and typed loading,
 including semantic definition and persisted spawn identities, complete source-variant reconciliation,
@@ -52,7 +56,7 @@ CombatLab's encounter catalog also still reads raw zone templates and must adopt
 
 ## Open limits
 
-- EC-04-T-ZND remains active. Complete species, enemy and loadout catalogs are still missing.
+- EC-04-T-ZND remains active. Species source conversion and complete enemy/loadout catalogs are missing.
 - Missing informational limb labels do not establish unused limbs or absent bone bindings. Preserve
   untagged limbs' bone-zero/name-zero fallback and all stats/actions where the native rule applies.
 - Room references and saves still retain positional zone/template/spawn identity. Migrate persisted

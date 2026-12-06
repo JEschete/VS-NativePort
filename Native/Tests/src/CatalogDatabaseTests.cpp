@@ -1,6 +1,7 @@
 #include <sqlite3.h>
 
 #include <array>
+#include <expected>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
@@ -21,6 +22,7 @@
 #include "Content/EnemyLootCatalog.hpp"
 #include "Content/JsonText.hpp"
 #include "Content/NativeText.hpp"
+#include "Content/SpeciesCatalog.hpp"
 #include "Content/WorkshopRecipes.hpp"
 #include "Menu/Setup/Combination.hpp"
 #include "Menu/Setup/SetupLive.hpp"
@@ -366,6 +368,76 @@ content::BodyPlanCatalog BodyPlansFromDatabase(
   return std::move(*catalog);
 }
 
+constexpr std::string_view kSpeciesHeader{
+    "id,name,class,body_plan,archetype,legacy_kind\n",
+};
+constexpr std::string_view kSpeciesRows = R"(
+species.training,text.species.training,beast,bodyplan.training,archetype.training,0
+species.split,text.species.training,phantom,bodyplan.training,archetype.altered,0
+species.new,text.species.training,dragon,bodyplan.training,archetype.training,
+)";
+
+content::NativeTextCatalog SpeciesNames() {
+  auto name =
+      content::ParseNativeText("Training creature", "text.species.training");
+  if (!name) FAIL(name.error());
+  content::NativeTextCatalog names;
+  names.strings.emplace("text.species.training", std::move(*name));
+  return names;
+}
+
+std::expected<std::size_t, std::string> SpeciesBody(std::string_view id) {
+  if (id == "archetype.training" || id == "archetype.altered") return 258;
+  return std::unexpected("missing validated archetype");
+}
+
+content::SpeciesCatalog Species() {
+  auto catalog = content::SpeciesCatalog::Parse(
+      std::string(kSpeciesHeader) + std::string(kSpeciesRows), BodyPlans(),
+      SpeciesBody, SpeciesNames());
+  if (!catalog) FAIL(catalog.error());
+  return std::move(*catalog);
+}
+
+const content::SpeciesDefinition& SpeciesDefinition(
+    const content::SpeciesCatalog& catalog, std::string_view id) {
+  const auto reference = catalog.Find(id);
+  if (!reference) FAIL("Missing species");
+  const auto* definition = catalog.Get(*reference);
+  if (definition == nullptr) FAIL("Invalid species reference");
+  return *definition;
+}
+
+void WriteSpecies(const WorkshopRecipeRoot& root) {
+  WriteBodyPlans(root);
+  const auto source = content::SpeciesCatalogSource();
+  auto path = root.Root() / source.file;
+  Write(path, std::string(kSpeciesHeader) + std::string(kSpeciesRows));
+  path.replace_extension(".schema.json");
+  Write(path, content::FormatTableSchema(source.spec));
+}
+
+content::CatalogDatabase LoadSpeciesDatabase(const WorkshopRecipeRoot& root) {
+  const auto plans = content::BodyPlanCatalogSources();
+  std::vector<content::CatalogTableSource> sources(plans.begin(), plans.end());
+  sources.push_back(content::SpeciesCatalogSource());
+  const std::array identities{content::CatalogIdentitySource{
+      .table = "archetypes",
+      .ids = {"archetype.training", "archetype.altered"}}};
+  auto database =
+      content::CatalogDatabase::Load(root.Root(), sources, true, identities);
+  if (!database) FAIL(database.error());
+  return std::move(*database);
+}
+
+content::SpeciesCatalog SpeciesFromDatabase(
+    const content::CatalogDatabase& database) {
+  auto catalog = content::SpeciesCatalog::Load(
+      database, BodyPlansFromDatabase(database), SpeciesBody, SpeciesNames());
+  if (!catalog) FAIL(catalog.error());
+  return std::move(*catalog);
+}
+
 constexpr std::array kAssetReferenceColumns{
     kOverrideColumns[0],
     content::ColumnSpec{.name = "archetype",
@@ -515,6 +587,182 @@ TEST_CASE("Catalog layers can reference but cannot author external identities",
                                                AssetIdentities())
                     .has_value());
   }
+}
+
+TEST_CASE(
+    "Species retain distinct identity despite shared names and source kinds",
+    "[species-catalog]") {
+  const auto catalog = Species();
+  const auto& original = SpeciesDefinition(catalog, "species.training");
+  const auto& split = SpeciesDefinition(catalog, "species.split");
+  CHECK(catalog.Definitions().size() == 3);
+  CHECK(original.name == split.name);
+  CHECK(original.legacy_kind == 0);
+  CHECK(original.legacy_kind == split.legacy_kind);
+  CHECK(original.archetype != split.archetype);
+  CHECK(original.enemy_class == content::EnemyClass::kBeast);
+  CHECK(split.enemy_class == content::EnemyClass::kPhantom);
+  CHECK_FALSE(
+      SpeciesDefinition(catalog, "species.new").legacy_kind.has_value());
+}
+
+TEST_CASE("Species own resolved body plans and catalog-scoped references",
+          "[species-catalog]") {
+  const auto catalog = Species();
+  const auto other = Species();
+  const auto reference = catalog.Find("species.training");
+  if (!reference) FAIL("Missing species");
+  const auto& definition = SpeciesDefinition(catalog, "species.training");
+  const auto* plan = catalog.BodyPlans().Get(definition.body_plan);
+  if (plan == nullptr) FAIL("Resolved plan did not survive its input lifetime");
+  CHECK(plan->id == "bodyplan.training");
+  CHECK(plan->parts.at(2).bone == 257);
+  CHECK(other.BodyPlans().Get(definition.body_plan) == nullptr);
+  CHECK(other.Get(*reference) == nullptr);
+  CHECK(catalog.Get({}) == nullptr);
+  CHECK(catalog.Get({.index = 3, .catalog = reference->catalog}) == nullptr);
+}
+
+TEST_CASE("Species validate each shared archetype once per load",
+          "[species-catalog]") {
+  std::size_t calls = 0;
+  const auto resolve = [&](std::string_view id) {
+    ++calls;
+    return SpeciesBody(id);
+  };
+  const auto catalog = content::SpeciesCatalog::Parse(
+      std::string(kSpeciesHeader) + std::string(kSpeciesRows), BodyPlans(),
+      resolve, SpeciesNames());
+  if (!catalog) FAIL(catalog.error());
+  CHECK(calls == 2);
+  CHECK(catalog->Definitions().size() == 3);
+}
+
+TEST_CASE("Species reject unresolved references and unknown class names",
+          "[species-catalog]") {
+  const auto row = GENERATE(
+      "species.bad,text.species.training,beast,bodyplan.absent,archetype."
+      "training,\n",
+      "species.bad,text.species.training,beast,bodyplan.training,archetype."
+      "absent,\n",
+      "species.bad,text.species.absent,beast,bodyplan.training,archetype."
+      "training,\n",
+      "species.bad,text.species.training,unknown,bodyplan.training,archetype."
+      "training,\n",
+      "species.bad,text.species.training,beast,bodyplan.training,archetype."
+      "training,65536\n");
+  const auto catalog =
+      content::SpeciesCatalog::Parse(std::string(kSpeciesHeader) + row,
+                                     BodyPlans(), SpeciesBody, SpeciesNames());
+  if (catalog) FAIL("Invalid species was accepted");
+  CHECK(catalog.error().contains("species.csv:2: column"));
+}
+
+TEST_CASE("Species reject incompatible bodies and propagate producer failures",
+          "[species-catalog]") {
+  content::SpeciesBodyResolver resolve;
+  SECTION("A resolved body must contain every part's anchor") {
+    resolve = [](std::string_view) -> std::expected<std::size_t, std::string> {
+      return 257;
+    };
+  }
+  SECTION("A stale producer must not become an empty or default body") {
+    resolve = [](std::string_view) -> std::expected<std::size_t, std::string> {
+      return std::unexpected("stale body model");
+    };
+  }
+  const auto catalog = content::SpeciesCatalog::Parse(
+      std::string(kSpeciesHeader) + std::string(kSpeciesRows), BodyPlans(),
+      resolve, SpeciesNames());
+  if (catalog) FAIL("Invalid body was accepted");
+  CHECK(catalog.error().contains("species.csv:"));
+  CHECK(catalog.error().contains("archetype.training"));
+  CHECK((catalog.error().contains("bone 257") ||
+         catalog.error().contains("stale body model")));
+}
+
+TEST_CASE("Species reject duplicate identities and an absent body producer",
+          "[species-catalog]") {
+  constexpr std::string_view kRow{
+      "species.same,text.species.training,beast,bodyplan.training,archetype."
+      "training,\n",
+  };
+  const auto duplicate = content::SpeciesCatalog::Parse(
+      std::string(kSpeciesHeader) + std::string(kRow) + std::string(kRow),
+      BodyPlans(), SpeciesBody, SpeciesNames());
+  CHECK_FALSE(duplicate.has_value());
+  const auto unconfigured = content::SpeciesCatalog::Parse(
+      std::string(kSpeciesHeader) + std::string(kSpeciesRows), BodyPlans(), {},
+      SpeciesNames());
+  if (unconfigured) FAIL("Missing producer was accepted");
+  CHECK(unconfigured.error() == "species: missing body resolver");
+}
+
+TEST_CASE(
+    "Species layers resolve body plans and external identities from SQLite",
+    "[species-catalog][catalog-layers][catalog-cache]") {
+  WorkshopRecipeRoot root;
+  WriteSpecies(root);
+  Layers(root);
+  Write(root.Root() / "mod" / content::kSpeciesPath,
+        "id,class,archetype,legacy_kind\n"
+        "species.training,evil,archetype.altered,\n");
+  const auto database = LoadSpeciesDatabase(root);
+  const auto catalog = SpeciesFromDatabase(database);
+  const auto& definition = SpeciesDefinition(catalog, "species.training");
+  CHECK(definition.enemy_class == content::EnemyClass::kEvil);
+  CHECK(definition.archetype == "archetype.altered");
+  CHECK_FALSE(definition.legacy_kind.has_value());
+  Publish(database);
+  const auto cached = LoadSpeciesDatabase(root);
+  CHECK(cached.CacheHit());
+  const auto reloaded = SpeciesFromDatabase(cached);
+  CHECK(SpeciesDefinition(reloaded, "species.training").enemy_class ==
+        definition.enemy_class);
+}
+
+TEST_CASE(
+    "Species revalidate bodies and text even when the SQL cache is current",
+    "[species-catalog][catalog-cache]") {
+  WorkshopRecipeRoot root;
+  WriteSpecies(root);
+  const auto database = LoadSpeciesDatabase(root);
+  const auto catalog = SpeciesFromDatabase(database);
+  CHECK(catalog.Definitions().size() == 3);
+  Publish(database);
+  const auto cached = LoadSpeciesDatabase(root);
+  CHECK(cached.CacheHit());
+  SECTION("An archetype can retain its ID while its body changes") {
+    const auto changed = content::SpeciesCatalog::Load(
+        cached, BodyPlansFromDatabase(cached),
+        [](std::string_view) -> std::expected<std::size_t, std::string> {
+          return 257;
+        },
+        SpeciesNames());
+    if (changed) FAIL("Incompatible updated body was accepted");
+    CHECK(changed.error().contains("bone 257"));
+  }
+  SECTION("Deleted name text must not survive through cached rows") {
+    const auto changed = content::SpeciesCatalog::Load(
+        cached, BodyPlansFromDatabase(cached), SpeciesBody, {});
+    if (changed) FAIL("Missing updated text was accepted");
+    CHECK(changed.error().contains("column 'name'"));
+  }
+}
+
+TEST_CASE("Species report patched binding failures at the authoring row",
+          "[species-catalog][catalog-layers]") {
+  WorkshopRecipeRoot root;
+  WriteSpecies(root);
+  Layers(root);
+  Write(root.Root() / "mod" / content::kSpeciesPath,
+        "id,name\nspecies.training,text.species.absent\n");
+  const auto database = LoadSpeciesDatabase(root);
+  const auto catalog = content::SpeciesCatalog::Load(
+      database, BodyPlansFromDatabase(database), SpeciesBody, SpeciesNames());
+  if (catalog) FAIL("Missing patched text was accepted");
+  CHECK(catalog.error().contains("species.csv:2: column 'name'"));
+  CHECK(catalog.error().contains("mod"));
 }
 
 TEST_CASE("Body plans retain ordered semantic parts and explicit root bindings",

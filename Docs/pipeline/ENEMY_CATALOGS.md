@@ -2,11 +2,44 @@
 
 [Zone pipeline, section 6.9](ZONES.md)
 
+## Species
+
+`Content::SpeciesCatalog` binds species identities to owned body plans and validated archetypes.
+It is not yet emitted by source conversion or registered in production `DataStore`; enemy definitions,
+spawn/kill/save identities and bestiary adoption remain #199 work.
+
+| Table | Columns | Contract |
+|---|---|---|
+| `catalogs/enemies/species.csv` | `id,name,class,body_plan,archetype,legacy_kind` | Stable species identity, native-text name reference, enemy class, body-plan reference, default archetype, optional original actor kind. |
+
+`class` uses the shared `EnemyClass` / `kEnemyClasses` domain (`human`, `beast`, `undead`, `phantom`,
+`dragon`, `evil`), also used by bestiary definitions. `name` references the existing native-text
+catalog; it is not an identity or a deduplication key. Different species may have the same displayed
+name and original kind, including source-kind splits with different bodies.
+
+`legacy_kind` is the original 16-bit actor `sub_type` solely for import/compatibility. An empty cell
+means absent, not zero; zero remains a real source value. Native species do not require a source
+kind, and catalog identity/count is not limited by the old 256 defeat flags.
+
+`SpeciesCatalogSource` registers the table alongside `BodyPlanCatalogSources`. The separately
+validated JSON/manifest producer supplies `archetypes` via `CatalogIdentitySource`; do not create
+a duplicate authored archetype CSV. `SpeciesCatalog::Parse` and `Load` resolve every name and
+body-plan reference and invoke the required `SpeciesBodyResolver` for each distinct archetype.
+That producer must validate the archetype, dependencies and resolved body before returning its
+bone count. The catalog checks every part's skeleton anchor and owns the body-plan catalog backing
+its dense references. A producer failure aborts the whole species load with source-row context.
+
+Archetype bodies and name references are revalidated even on a compiled SQL cache hit: retaining
+an asset ID does not prove that its current payload is compatible. Producer results are shared
+only within one catalog load. `PublishCache` remains gated on successful typed/graph validation.
+The species interface does not invent a behavior registry or replace the pending enemy AI-parameter,
+equipment, mutable-instance and source-provenance contracts.
+
 ## Body plans
 
 `Content::BodyPlanCatalog` owns ordered semantic part definitions for species. This is a native
-catalog contract, not yet a source converter or production actor binding. Species must resolve
-their actual archetype body and call `ValidateBodyPlanSkeleton` before publication.
+catalog contract, not yet a source converter or production actor binding. `SpeciesCatalog` resolves
+its actual archetype bodies and calls `ValidateBodyPlanSkeleton` before publication.
 
 | Table | Columns | Contract |
 |---|---|---|
@@ -17,7 +50,7 @@ their actual archetype body and call `ValidateBodyPlanSkeleton` before publicati
 text or an implicit row position. It is unique within its plan; the row's `id` is globally unique.
 Parts sort by `order`, which must be contiguous from zero. Imported plans must retain source limb
 order, including parts with no anatomical label. Display text may be empty without discarding
-the part or its binding. The original `ActorSpawning.cpp` retains stats and actions even when a
+the part or its binding. The native `ActorSpawning.cpp` retains stats and actions even when a
 limb has no matching tagged bone.
 
 `bone` is a zero-based index in the resolved body's skeleton bone array, not a byte offset or a

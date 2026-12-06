@@ -8,6 +8,7 @@
 
 #include "Content/CatalogDatabase.hpp"
 #include "Content/ConversionManifest.hpp"
+#include "Content/GameplayDomains.hpp"
 
 namespace VS::Content {
 inline constexpr std::string_view kBestiarySource = "SMALL/MON.BIN";
@@ -28,7 +29,7 @@ inline constexpr std::size_t kBestiaryMaximumEntries = 999;
 // Enemy kinds below this have a saved defeat flag.
 inline constexpr std::uint32_t kBestiaryFlaggedKinds = 256;
 
-enum class BestiaryClass { kHuman, kBeast, kUndead, kPhantom, kDragon, kEvil };
+using BestiaryClass = EnemyClass;
 enum class BestiaryUnlock { kDefeatedKindRange, kAlways };
 
 struct BestiaryDefinition {

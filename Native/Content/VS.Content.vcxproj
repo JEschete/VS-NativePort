@@ -139,6 +139,7 @@
     <ClCompile Include="src\ShpFile.cpp" />
     <ClCompile Include="src\ShpModelFiles.cpp" />
     <ClCompile Include="src\SourceStampCache.cpp" />
+    <ClCompile Include="src\SpeciesCatalog.cpp" />
     <ClCompile Include="src\StatusCatalog.cpp" />
     <ClCompile Include="src\SystemResources.cpp" />
     <ClCompile Include="src\SystemResourcesLive.cpp">
@@ -236,6 +237,7 @@
     <ClInclude Include="include\Content\ShpFile.hpp" />
     <ClInclude Include="include\Content\ShpModelFiles.hpp" />
     <ClInclude Include="include\Content\SourceStampCache.hpp" />
+    <ClInclude Include="include\Content\SpeciesCatalog.hpp" />
     <ClInclude Include="include\Content\StatusCatalog.hpp" />
     <ClInclude Include="include\Content\StringTables.hpp" />
     <ClInclude Include="include\Content\SystemResources.hpp" />

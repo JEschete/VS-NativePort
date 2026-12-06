@@ -114,6 +114,7 @@ inline constexpr std::array<EnumValue, 5> kCostResources{{
     {4, "weapon-pp"},
 }};
 // Targeting.cpp selects status strings as enemy_class + Human (51).
+enum class EnemyClass { kHuman, kBeast, kUndead, kPhantom, kDragon, kEvil };
 inline constexpr std::array<EnumValue, 6> kEnemyClasses{{
     {0, "human"},
     {1, "beast"},

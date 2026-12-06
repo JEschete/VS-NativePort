@@ -14,14 +14,6 @@
 
 namespace VS::Content {
 namespace {
-constexpr auto kClasses = std::to_array<EnumValue>({
-    {0, "human"},
-    {1, "beast"},
-    {2, "undead"},
-    {3, "phantom"},
-    {4, "dragon"},
-    {5, "evil"},
-});
 constexpr auto kUnlocks = std::to_array<EnumValue>({
     {0, "defeated-kind-range"},
     {1, "always"},
@@ -83,7 +75,7 @@ constexpr std::array kColumns{
                .maximum = 5,
                .references = {},
                .description = "Displayed enemy class.",
-               .enumeration = kClasses},
+               .enumeration = kEnemyClasses},
     ColumnSpec{
         .name = "preview_archetype",
         .type = ColumnType::kEnum,
@@ -183,7 +175,8 @@ std::string FormatBestiary(const BestiaryCatalog& catalog) {
         {entry.id, std::to_string(entry.legacy_id),
          std::to_string(entry.display_order),
          std::string(
-             kClasses.at(static_cast<std::size_t>(entry.enemy_class)).name),
+             kEnemyClasses.at(static_cast<std::size_t>(entry.enemy_class))
+                 .name),
          PreviewCell(entry.preview_table_index),
          std::string(kUnlocks.at(static_cast<std::size_t>(entry.unlock)).name),
          std::to_string(entry.first_defeated_kind),
