@@ -508,17 +508,7 @@ void OverwriteFile(const fs::path& path, const Bytes& bytes) {
   REQUIRE(output.good());
 }
 
-// Converts root's images and records its workshop recipe tables, character
-// models, weapons, animation sets, actor textures, archetypes, sound banks, XA
-// tracks and movies (none in these stores), so the store's conversion check
-// covers the images alone.
-Extract::ImageConversionReport RequiredConversion(const fs::path& root,
-                                                  bool force) {
-  auto report = Extract::ConvertDiscImages(root, force);
-  REQUIRE(report.has_value());
-  const auto tables = Extract::ConvertDiscTables(root, force);
-  INFO((tables ? std::string{} : tables.error()));
-  REQUIRE(tables.has_value());
+void RequiredActorConversions(const fs::path& root, bool force) {
   const auto models = Extract::ConvertDiscModels(root, force);
   INFO((models ? std::string{} : models.error()));
   REQUIRE(models.has_value());
@@ -534,6 +524,20 @@ Extract::ImageConversionReport RequiredConversion(const fs::path& root,
   const auto archetypes = Extract::ConvertDiscArchetypes(root, force);
   INFO((archetypes ? std::string{} : archetypes.error()));
   REQUIRE(archetypes.has_value());
+}
+
+// Converts root's images and records its workshop recipe tables, character
+// models, weapons, animation sets, actor textures, archetypes, sound banks, XA
+// tracks and movies (none in these stores), so the store's conversion check
+// covers the images alone.
+Extract::ImageConversionReport RequiredConversion(const fs::path& root,
+                                                  bool force) {
+  auto report = Extract::ConvertDiscImages(root, force);
+  REQUIRE(report.has_value());
+  const auto tables = Extract::ConvertDiscTables(root, force);
+  INFO((tables ? std::string{} : tables.error()));
+  REQUIRE(tables.has_value());
+  RequiredActorConversions(root, force);
   const auto zones = Extract::ConvertDiscZones(root, force);
   INFO((zones ? std::string{} : zones.error()));
   REQUIRE(zones.has_value());
@@ -1786,8 +1790,9 @@ TEST_CASE(
   REQUIRE(Extract::ConvertDiscImages(data.Root(), false).has_value());
   auto manifest = RequiredManifest(data.Root());
   for (auto& output : manifest.outputs) {
-    if (output.id == "image.bg.castle-silhouette")
+    if (output.id == "image.bg.castle-silhouette") {
       output.files.push_back("textures/bg/obsolete.png");
+    }
   }
   REQUIRE(Extract::WriteConversionManifest(data.Root(), manifest).has_value());
   const Bytes stale{std::byte{0x01}};
