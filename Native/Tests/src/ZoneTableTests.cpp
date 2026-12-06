@@ -782,6 +782,10 @@ TEST_CASE("Class and affinity tail columns retire when they hold zero",
   if (!again) FAIL(again.error());
   CHECK(again->retired_columns == 0);
   CHECK(again->text == parts->text);
+}
+
+TEST_CASE("Numbered class and limb affinity tail columns retire",
+          "[zone-authoring][content-tables][znd]") {
   const auto numbered = content::MigrateZoneColumns(
       ZoneTable::kParts, "item_id,class_7,class_8,affinity_8\n5,0,0,0\n",
       "parts.csv");
@@ -820,6 +824,13 @@ TEST_CASE("Reserved byte columns unlike their bytes' values are refused",
   CHECK(retire(ZoneTable::kLimbs, "limb,affinity_8\n0,-1\n") ==
         "t.csv:2: column 'affinity_8': '-1' is not 0; byte 0x0F always "
         "holds 0 now");
+}
+
+TEST_CASE("Derived byte columns must match their source columns",
+          "[zone-authoring][content-tables][znd]") {
+  const auto retire = [](ZoneTable table, const std::string& text) {
+    return ErrorOf(content::MigrateZoneColumns(table, text, "t.csv"));
+  };
   CHECK(retire(ZoneTable::kLimbs, "armor_material,raw_52\niron,0\n") ==
         "t.csv:2: column 'raw_52': '0' is not 1; armor_material sets byte "
         "0x52 now");

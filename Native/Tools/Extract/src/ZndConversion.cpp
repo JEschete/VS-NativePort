@@ -48,6 +48,7 @@ using Content::ZoneTable;
 
 constexpr std::string_view kRawForm = "raw";
 constexpr std::size_t kWordBytes = 4;
+constexpr unsigned kByteBits = 8;
 // The texture section's offset word in the zone header, and the bytes before
 // its first TIM: the four table sizes, the count and the TIM's size word.
 constexpr std::size_t kTexturesOffsetAt = 0x10;
@@ -62,7 +63,8 @@ std::string ZoneTextureNote() {
 std::uint32_t ReadWord(std::span<const std::byte> data, std::size_t at) {
   std::uint32_t word = 0;
   for (std::size_t index = 0; index < kWordBytes; ++index) {
-    word |= std::to_integer<std::uint32_t>(data[at + index]) << (8 * index);
+    word |= std::to_integer<std::uint32_t>(data[at + index])
+            << (kByteBits * index);
   }
   return word;
 }
@@ -112,11 +114,13 @@ std::expected<ConvertedTexture, std::string> ConvertTexture(
                                        payload.size() - decoded->bytes));
   }
   auto depth = DepthOf(decoded->tim);
-  if (!depth)
+  if (!depth) {
     return std::unexpected(std::format("{}: {}", where, depth.error()));
+  }
   auto image = ImageFromTim(decoded->tim, *depth);
-  if (!image)
+  if (!image) {
     return std::unexpected(std::format("{}: {}", where, image.error()));
+  }
   const std::string id = Content::ZoneTextureId(zone_id, index);
   auto location = Content::ZoneTextureLocationOf(id);
   if (!location) return std::unexpected(location.error());
@@ -134,8 +138,9 @@ std::expected<ConvertedTexture, std::string> ConvertTexture(
                      .dependencies = {},
                      .note = ZoneTextureNote()}};
   auto files = EncodeImageFiles(document, location->stem);
-  if (!files)
+  if (!files) {
     return std::unexpected(std::format("{}: {}", where, files.error()));
+  }
   const SourceFile tim{.path = where,
                        .bytes = {payload.begin(), payload.end()}};
   auto read_back = DecodeConvertedFiles(document, location->stem, *files, tim);
@@ -155,8 +160,9 @@ std::expected<std::vector<std::byte>, std::string> TextureBytesOf(
     return std::unexpected(std::format("{} records no source TIM", texture.id));
   }
   auto tim = Content::TimFromImage(document->image, *document->provenance.tim);
-  if (!tim)
+  if (!tim) {
     return std::unexpected(std::format("{}: {}", texture.id, tim.error()));
+  }
   return Content::EncodeTim(*tim);
 }
 
@@ -235,22 +241,12 @@ std::expected<void, std::string> WriteZones(
   return {};
 }
 
-}  // namespace
-
-std::expected<ConvertedZone, std::string> ConvertZone(
-    const ZoneConversion& conversion) {
+std::expected<void, std::string> ConvertMembership(
+    const ZoneConversion& conversion, const Content::ZndFile& zone,
+    ZoneRecord& record) {
   const SourceFile& source = conversion.znd;
-  auto zone = Content::DecodeZndFile(source.bytes);
-  if (!zone)
-    return std::unexpected(std::format("{}: {}", source.path, zone.error()));
-  auto id = Content::DiscFileId(Content::kZoneIdKind, source.path);
-  if (!id) return std::unexpected(id.error());
-  ConvertedZone converted;
-  ZoneRecord& record = converted.record;
-  record.id = *id;
-  record.music_id = zone->music_id;
-  for (std::size_t slot = 0; slot < zone->rooms.size(); ++slot) {
-    const ZndFileEntry& room = zone->rooms[slot];
+  for (std::size_t slot = 0; slot < zone.rooms.size(); ++slot) {
+    const ZndFileEntry& room = zone.rooms[slot];
     if (room.sector == 0 && room.bytes == 0) {
       record.rooms.emplace_back();
       continue;
@@ -269,8 +265,8 @@ std::expected<ConvertedZone, std::string> ConvertZone(
     }
     record.rooms.push_back(identity->second.id);
   }
-  for (std::size_t slot = 0; slot < zone->enemies.size(); ++slot) {
-    const Content::ZndEnemy& enemy = zone->enemies[slot];
+  for (std::size_t slot = 0; slot < zone.enemies.size(); ++slot) {
+    const Content::ZndEnemy& enemy = zone.enemies[slot];
     auto file = ZoneFileRead(conversion.files, enemy.zud, ".ZUD");
     if (!file) {
       return std::unexpected(std::format("{}: enemy {}'s ZUD: {}", source.path,
@@ -290,17 +286,23 @@ std::expected<ConvertedZone, std::string> ConvertZone(
                               .archetype = std::move(*archetype),
                               .data = enemy.data});
   }
+  return {};
+}
+
+std::expected<std::vector<ConvertedTexture>, std::string> ConvertTextures(
+    const SourceFile& source, const Content::ZndFile& zone,
+    ZoneRecord& record) {
   std::vector<ConvertedTexture> textures;
-  if (zone->textures) {
-    if (zone->textures->empty()) {
+  if (zone.textures) {
+    if (zone.textures->empty()) {
       return std::unexpected(std::format(
           "{}: an empty texture table has no native form", source.path));
     }
     // Each TIM follows the table sizes, the count and its own size word.
     std::size_t offset = ReadWord(source.bytes, kTexturesOffsetAt) +
                          kTextureTableAt + kWordBytes;
-    for (std::size_t index = 0; index < zone->textures->size(); ++index) {
-      const std::vector<std::byte>& payload = zone->textures->at(index);
+    for (std::size_t index = 0; index < zone.textures->size(); ++index) {
+      const std::vector<std::byte>& payload = zone.textures->at(index);
       offset += kWordBytes;
       auto texture = ConvertTexture(source, record.id, index, payload, offset);
       if (!texture) return std::unexpected(texture.error());
@@ -309,6 +311,13 @@ std::expected<ConvertedZone, std::string> ConvertZone(
       offset += payload.size();
     }
   }
+  return textures;
+}
+
+std::expected<void, std::string> CheckZoneRebuild(
+    const ZoneConversion& conversion, const ZoneRecord& record,
+    std::span<const ConvertedTexture> textures) {
+  const SourceFile& source = conversion.znd;
   // The rows and images must rebuild the zone byte for byte.
   const auto file_of =
       [&conversion](
@@ -342,20 +351,110 @@ std::expected<ConvertedZone, std::string> ConvertZone(
   auto rebuilt = Content::ZndFileOf(record, resolve);
   if (!rebuilt) return std::unexpected(rebuilt.error());
   auto bytes = Content::EncodeZndFile(*rebuilt);
-  if (!bytes)
+  if (!bytes) {
     return std::unexpected(std::format("{}: {}", source.path, bytes.error()));
+  }
   if (*bytes != source.bytes) {
     return std::unexpected(
         std::format("{}: the converted rows and images do not rebuild the zone",
                     source.path));
   }
+  return {};
+}
+
+std::expected<Content::ZoneTableText, std::string> CheckedZoneTables(
+    const fs::path& root, std::span<const ConvertedZone> zones) {
+  std::vector<ZoneRecord> records;
+  for (const ConvertedZone& zone : zones) records.push_back(zone.record);
+  std::ranges::sort(records, {}, &ZoneRecord::id);
+  // The limbs name their actions from the action catalog, which converts
+  // before the zones.
+  const auto read_catalog =
+      [&root](
+          std::string_view path) -> std::expected<std::string, std::string> {
+    auto bytes = ReadFileBytes(root / Platform::Utf8Path(path));
+    if (!bytes) return std::unexpected(bytes.error());
+    std::string text(bytes->size(), '\0');
+    std::ranges::transform(*bytes, text.begin(), [](std::byte value) {
+      return static_cast<char>(value);
+    });
+    return text;
+  };
+  const auto tables = Content::FormatZoneTables(records, read_catalog);
+  if (!tables) return std::unexpected(tables.error());
+  auto read_back = Content::ReadZoneTables(
+      [&tables, &read_catalog](
+          std::string_view path) -> std::expected<std::string, std::string> {
+        for (const ZoneTable table : Content::kZoneTables) {
+          if (Content::ZoneTablePath(table) == path) {
+            return tables->at(static_cast<std::size_t>(table));
+          }
+        }
+        return read_catalog(path);
+      });
+  if (!read_back) return std::unexpected(read_back.error());
+  if (*read_back != records) {
+    return std::unexpected("the zone tables do not read back to their zones");
+  }
+  return tables;
+}
+
+std::expected<std::vector<ConvertedZone>, std::string> ConvertZoneSources(
+    std::span<const SourceFile> sources,
+    std::span<const DataStore::Entry> entries, const RoomIdentities& rooms,
+    const ConversionManifest& previous) {
+  std::vector<ConvertedZone> zones;
+  for (const SourceFile& source : sources) {
+    auto zone = ConvertZone({.znd = source, .files = entries, .rooms = &rooms});
+    if (!zone) return std::unexpected(zone.error());
+    for (const Content::ZoneEnemyRecord& enemy : zone->record.enemies) {
+      const ConversionOutput* archetype = previous.Find(enemy.archetype);
+      if (archetype == nullptr ||
+          archetype->converter != Content::kZudArchetypeConverterName) {
+        return std::unexpected(std::format(
+            "{}: {} loads {}, which the {} converter has not recorded (convert "
+            "the models first)",
+            source.path, enemy.id, enemy.archetype,
+            Content::kZudArchetypeConverterName));
+      }
+    }
+    zones.push_back(std::move(*zone));
+  }
+  return zones;
+}
+
+}  // namespace
+
+std::expected<ConvertedZone, std::string> ConvertZone(
+    const ZoneConversion& conversion) {
+  const SourceFile& source = conversion.znd;
+  auto zone = Content::DecodeZndFile(source.bytes);
+  if (!zone) {
+    return std::unexpected(std::format("{}: {}", source.path, zone.error()));
+  }
+  auto id = Content::DiscFileId(Content::kZoneIdKind, source.path);
+  if (!id) return std::unexpected(id.error());
+  ConvertedZone converted;
+  ZoneRecord& record = converted.record;
+  record.id = *id;
+  record.music_id = zone->music_id;
+  if (auto membership = ConvertMembership(conversion, *zone, record);
+      !membership) {
+    return std::unexpected(membership.error());
+  }
+  auto textures = ConvertTextures(source, *zone, record);
+  if (!textures) return std::unexpected(textures.error());
+  if (auto rebuilt = CheckZoneRebuild(conversion, record, *textures);
+      !rebuilt) {
+    return std::unexpected(rebuilt.error());
+  }
   auto location =
-      textures.empty()
+      textures->empty()
           ? std::expected<Content::ZoneTextureLocation, std::string>{}
-          : Content::ZoneTextureLocationOf(textures.front().id);
+          : Content::ZoneTextureLocationOf(textures->front().id);
   if (!location) return std::unexpected(location.error());
   converted.image_directory = location->directory;
-  for (ConvertedTexture& texture : textures) {
+  for (ConvertedTexture& texture : *textures) {
     for (ImageFile& file : texture.files) {
       converted.output.files.push_back(
           std::format("{}/{}", converted.image_directory, file.name));
@@ -412,68 +511,22 @@ std::expected<ZoneConversionReport, std::string> ConvertDiscZones(
   }
   const auto rooms = ReadRoomIdentities(root, start->entries);
   if (!rooms) return std::unexpected(rooms.error());
-  std::vector<ConvertedZone> zones;
-  for (const SourceFile& source : sources) {
-    auto zone =
-        ConvertZone({.znd = source, .files = start->entries, .rooms = &*rooms});
-    if (!zone) return std::unexpected(zone.error());
-    for (const Content::ZoneEnemyRecord& enemy : zone->record.enemies) {
-      const ConversionOutput* archetype = previous.Find(enemy.archetype);
-      if (archetype == nullptr ||
-          archetype->converter != Content::kZudArchetypeConverterName) {
-        return std::unexpected(std::format(
-            "{}: {} loads {}, which the {} converter has not recorded (convert "
-            "the models first)",
-            source.path, enemy.id, enemy.archetype,
-            Content::kZudArchetypeConverterName));
-      }
-    }
-    zones.push_back(std::move(*zone));
-  }
-  std::vector<ZoneRecord> records;
-  for (const ConvertedZone& zone : zones) records.push_back(zone.record);
-  std::ranges::sort(records, {}, &ZoneRecord::id);
-  // The limbs name their actions from the action catalog, which converts
-  // before the zones.
-  const auto read_catalog =
-      [&root](
-          std::string_view path) -> std::expected<std::string, std::string> {
-    auto bytes = ReadFileBytes(root / Platform::Utf8Path(path));
-    if (!bytes) return std::unexpected(bytes.error());
-    std::string text(bytes->size(), '\0');
-    std::ranges::transform(*bytes, text.begin(), [](std::byte value) {
-      return static_cast<char>(value);
-    });
-    return text;
-  };
-  const auto tables = Content::FormatZoneTables(records, read_catalog);
+  auto zones = ConvertZoneSources(sources, start->entries, *rooms, previous);
+  if (!zones) return std::unexpected(zones.error());
+  const auto tables = CheckedZoneTables(root, *zones);
   if (!tables) return std::unexpected(tables.error());
-  auto read_back = Content::ReadZoneTables(
-      [&tables, &read_catalog](
-          std::string_view path) -> std::expected<std::string, std::string> {
-        for (const ZoneTable table : Content::kZoneTables) {
-          if (Content::ZoneTablePath(table) == path) {
-            return tables->at(static_cast<std::size_t>(table));
-          }
-        }
-        return read_catalog(path);
-      });
-  if (!read_back) return std::unexpected(read_back.error());
-  if (*read_back != records) {
-    return std::unexpected("the zone tables do not read back to their zones");
-  }
   const std::vector<std::string> table_files = TableFiles();
-  for (ConvertedZone& zone : zones) {
+  for (ConvertedZone& zone : *zones) {
     ConversionOutput output = zone.output;
     output.files.insert(output.files.end(), table_files.begin(),
                         table_files.end());
     std::ranges::sort(output.files);
     batch.outputs.push_back(std::move(output));
   }
-  auto removed = PublishBatch(root, previous, batch,
-                              [&] { return WriteZones(root, zones, *tables); });
+  auto removed = PublishBatch(
+      root, previous, batch, [&] { return WriteZones(root, *zones, *tables); });
   if (!removed) return std::unexpected(removed.error());
-  report.converted = zones.size();
+  report.converted = zones->size();
   report.removed = *removed;
   return report;
 }

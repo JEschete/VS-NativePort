@@ -66,8 +66,9 @@ std::expected<std::vector<std::byte>, std::string> TextureBytes(
   auto document = LoadZoneTexture(store, image_id);
   if (!document) return std::unexpected(document.error());
   auto tim = TimFromImage(document->image, *document->provenance.tim);
-  if (!tim)
+  if (!tim) {
     return std::unexpected(std::format("{}: {}", image_id, tim.error()));
+  }
   auto bytes = EncodeTim(*tim);
   if (!bytes) {
     return std::unexpected(std::format("{}: {}", image_id, bytes.error()));
@@ -289,8 +290,9 @@ std::expected<ZndFile, std::string> ZndFileOf(const ZoneRecord& zone,
   }
   for (const ZoneEnemyRecord& enemy : zone.enemies) {
     auto path = DiscPathOfFileId(kArchetypeIdKind, enemy.archetype, ".ZUD");
-    if (!path)
+    if (!path) {
       return std::unexpected(std::format("{}: {}", enemy.id, path.error()));
+    }
     auto entry = resolve.file(*path);
     if (!entry) {
       return std::unexpected(std::format("{}: {}", enemy.id, entry.error()));

@@ -1100,6 +1100,17 @@ void NudgeBoneNode(const ModelRoot& root, double by) {
       });
 }
 
+void CheckMovedVertex(const ModelRoot& root, const content::ShpFile& original) {
+  const auto moved = LoadShp(root.Root(), root.Read(0));
+  INFO(ErrorOf(moved));
+  REQUIRE(moved.has_value());
+  const auto shp = content::DecodeShp(*moved);
+  INFO(ErrorOf(shp));
+  REQUIRE(shp.has_value());
+  CHECK(shp->vertices.at(2).x == original.vertices.at(2).x + 1);
+  CHECK(shp->vertices.at(1) == original.vertices.at(1));
+}
+
 TEST_CASE("Model geometry edits load when every corner of a vertex agrees",
           "[content-models][shp]") {
   // Vertex 2 is a corner of polygons in every part, so of several primitives.
@@ -1110,14 +1121,7 @@ TEST_CASE("Model geometry edits load when every corner of a vertex agrees",
   const std::size_t corners =
       MoveCorners(root, kShared, std::numeric_limits<std::size_t>::max());
   REQUIRE(corners >= 3);
-  const auto moved = LoadShp(root.Root(), root.Read(0));
-  INFO(ErrorOf(moved));
-  REQUIRE(moved.has_value());
-  const auto shp = content::DecodeShp(*moved);
-  INFO(ErrorOf(shp));
-  REQUIRE(shp.has_value());
-  CHECK(shp->vertices.at(2).x == original.vertices.at(2).x + 1);
-  CHECK(shp->vertices.at(1) == original.vertices.at(1));
+  CheckMovedVertex(root, original);
   // The joints are derived from the payload's bones; a node edit is refused.
   NudgeBoneNode(root, 1.0);
   const auto node = LoadShp(root.Root(), root.Read(0));
@@ -1150,6 +1154,15 @@ TEST_CASE("SEQ banks load from their owner's converted glTF",
   CHECK(rerun.removed == 0);
   CHECK(LoadSeq(root.Root(), root.Read(0)) == bank);
   CheckEditedBankLoads(root);
+}
+
+TEST_CASE("Removing a SEQ bank retains its owner's model files",
+          "[content-models][shp][seq]") {
+  const ModelRoot root(
+      {{.path = std::string(kBankPath), .bytes = SampleSeq()},
+       {.path = "OBJ/4F.SHP", .bytes = OwningShp(ModelRoot::kFirstLba)}});
+  CHECK(root.Convert().characters.converted == 1);
+  CheckEditedBankLoads(root);
   // The model's files outlive the bank output that also listed them.
   DropBank(root);
   const extract::ModelConversionReport dropped = root.Convert().characters;
@@ -1175,17 +1188,7 @@ TEST_CASE("SHP layout references must resolve to owned sequence banks",
   CHECK(loaded.error().contains("references missing sequence bank"));
 }
 
-TEST_CASE("Authoring adds stable sequence-bank IDs to existing model files",
-          "[content-models][shp][seq]") {
-  const Bytes bank = SampleSeq();
-  const ModelRoot root(
-      {{.path = std::string(kBankPath), .bytes = bank},
-       {.path = "OBJ/4F.SHP", .bytes = OwningShp(ModelRoot::kFirstLba)}});
-  CHECK(root.Convert().characters.converted == 1);
-  content::JsonDocument expected = ParseGltf(ReadModel(SampleGltf(root)));
-  auto& payload = expected["asset"]["extras"]["vs"];
-  payload["sequences"][0]["animation"]["bank"]["clips"][0]["length"] = 1000;
-
+void WriteLegacySequenceBanks(const ModelRoot& root) {
   root.EditGltf(
       content::kShpModelDirectory, "4F", [](content::JsonDocument& gltf) {
         auto& legacy = gltf["asset"]["extras"]["vs"];
@@ -1200,7 +1203,28 @@ TEST_CASE("Authoring adds stable sequence-bank IDs to existing model files",
         legacy.erase("sequence_bank_ids");
       });
   RecordShpVersion(root.Root(), content::kShpModelConverterVersion - 1);
+}
 
+void CheckModelAuthoringRerun(const ModelRoot& root) {
+  const auto rerun = extract::UpgradeModelAuthoring(root.Root());
+  INFO(ErrorOf(rerun));
+  REQUIRE(rerun.has_value());
+  CHECK(rerun->models == 0);
+  CHECK(rerun->written == 0);
+  CheckEditedBankLoads(root);
+}
+
+TEST_CASE("Authoring adds stable sequence-bank IDs to existing model files",
+          "[content-models][shp][seq]") {
+  const Bytes bank = SampleSeq();
+  const ModelRoot root(
+      {{.path = std::string(kBankPath), .bytes = bank},
+       {.path = "OBJ/4F.SHP", .bytes = OwningShp(ModelRoot::kFirstLba)}});
+  CHECK(root.Convert().characters.converted == 1);
+  content::JsonDocument expected = ParseGltf(ReadModel(SampleGltf(root)));
+  auto& payload = expected["asset"]["extras"]["vs"];
+  payload["sequences"][0]["animation"]["bank"]["clips"][0]["length"] = 1000;
+  WriteLegacySequenceBanks(root);
   const auto upgraded = extract::UpgradeModelAuthoring(root.Root());
   INFO(ErrorOf(upgraded));
   REQUIRE(upgraded.has_value());
@@ -1209,12 +1233,7 @@ TEST_CASE("Authoring adds stable sequence-bank IDs to existing model files",
   CHECK(upgraded->written == 2);
   CHECK(ParseGltf(ReadModel(SampleGltf(root))) == expected);
   CHECK(RecordedShpVersion(root.Root()) == content::kShpModelConverterVersion);
-  const auto rerun = extract::UpgradeModelAuthoring(root.Root());
-  INFO(ErrorOf(rerun));
-  REQUIRE(rerun.has_value());
-  CHECK(rerun->models == 0);
-  CHECK(rerun->written == 0);
-  CheckEditedBankLoads(root);
+  CheckModelAuthoringRerun(root);
 }
 
 TEST_CASE("Every SEQ bank needs the one model that loads it",

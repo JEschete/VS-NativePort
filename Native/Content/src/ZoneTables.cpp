@@ -63,6 +63,8 @@ constexpr std::string_view kSpace = " ";
 // A name slot written as hexadecimal (version 11) holds two digits a byte.
 constexpr std::size_t kHexNameDigits = 2 * kZoneNameBytes;
 constexpr unsigned kHexDigitBits = 4U;
+constexpr unsigned kDecimalDigits = 10;
+constexpr std::size_t kArchetypeColumn = 3;
 // EquipmentStats.cpp uses classes[0..5] and affinities[0..6]; the arrays'
 // tail bytes are reserved (AddPartFields).
 constexpr auto kTypeFields = NamesOf(kDamageTypes);
@@ -109,6 +111,102 @@ constexpr std::size_t kLimbArmorAt = 0x20;
 constexpr std::size_t kPartBytes = 0x30;
 constexpr std::size_t kPartCategoryAt = 0x04;
 constexpr std::size_t kLimbActionSlots = 4;
+constexpr std::size_t kWordBytes = 4;
+
+namespace enemy_layout {
+constexpr std::size_t kReachAndClass = 0x03;
+constexpr std::uint8_t kReachBits = 5;
+constexpr std::uint8_t kClassBits = 3;
+constexpr std::size_t kName = 0x04;
+constexpr std::size_t kHp = 0x1C;
+constexpr std::size_t kMp = 0x1E;
+constexpr std::size_t kStrength = 0x20;
+constexpr std::size_t kIntelligence = 0x21;
+constexpr std::size_t kAgility = 0x22;
+constexpr std::size_t kRecoveryDelay = 0x23;
+constexpr std::size_t kMovement = 0x24;
+constexpr std::size_t kWalkSpeed = 0x25;
+constexpr std::size_t kGait = 0x26;
+constexpr std::size_t kRunSpeed = 0x27;
+constexpr std::size_t kImmunities = 0x28;
+constexpr std::size_t kAiTiming = 0x2C;
+constexpr std::size_t kAiMovement = 0x2D;
+constexpr std::size_t kAiPerception = 0x2E;
+constexpr std::size_t kAiHostility = 0x2F;
+constexpr std::uint8_t kAiPaddingMask = 0x03;
+constexpr std::uint8_t kWanderBit = 4;
+constexpr std::uint8_t kWanderBits = 3;
+constexpr std::uint8_t kApproachBit = 7;
+constexpr std::uint8_t kWaypointBit = 4;
+constexpr std::uint8_t kChaseBit = 5;
+constexpr std::uint8_t kAreaLockBit = 6;
+constexpr std::uint8_t kIgnoreSightBit = 7;
+constexpr std::uint8_t kPerceptionBits = 3;
+constexpr std::uint8_t kRelationBit = 5;
+constexpr std::uint8_t kDecayBit = 7;
+constexpr std::uint8_t kAllianceBit = 3;
+constexpr std::uint8_t kFleeBit = 4;
+constexpr std::uint8_t kTerrainBit = 6;
+constexpr std::size_t kMobilityLimb1 = 0x30;
+constexpr std::size_t kMobilityLimb2 = 0x31;
+constexpr std::size_t kTargetLimb = 0x32;
+constexpr std::size_t kPadding = 0x33;
+constexpr std::size_t kWeaponMaterial = 0x124;
+constexpr std::size_t kWeaponDrop = 0x125;
+constexpr std::size_t kWeaponIndex = 0x126;
+constexpr std::size_t kWeaponName = 0x128;
+constexpr std::size_t kShieldMaterial = 0x200;
+constexpr std::size_t kShieldDrop = 0x201;
+constexpr std::size_t kShieldIndex = 0x202;
+constexpr std::size_t kAccessoryDrop = 0x234;
+constexpr std::size_t kAccessoryIndex = 0x235;
+constexpr std::size_t kAccessoryPadding = 0x236;
+}  // namespace enemy_layout
+
+namespace limb_layout {
+constexpr std::size_t kChainEvasion = 0x03;
+constexpr std::size_t kTypes = 0x04;
+constexpr std::size_t kAffinities = 0x08;
+constexpr std::size_t kAffinityTail = 0x0F;
+constexpr std::size_t kActions = 0x10;
+constexpr std::size_t kActionIndex = 3;
+constexpr std::size_t kArmorMaterial = 0x50;
+constexpr std::size_t kArmorDrop = 0x51;
+constexpr std::size_t kArmorPresent = 0x52;
+constexpr std::size_t kArmorIndex = 0x53;
+constexpr std::size_t kDpSplash = 0x54;
+constexpr std::size_t kPadding = 0x5A;
+}  // namespace limb_layout
+
+namespace part_layout {
+constexpr std::size_t kModel = 0x03;
+constexpr std::size_t kStrength = 0x05;
+constexpr std::size_t kIntelligence = 0x06;
+constexpr std::size_t kAgility = 0x07;
+constexpr std::size_t kCurrentDp = 0x08;
+constexpr std::size_t kMaxDp = 0x0A;
+constexpr std::size_t kCurrentPp = 0x0C;
+constexpr std::size_t kMaxPp = 0x0E;
+constexpr std::size_t kDamageType = 0x10;
+constexpr std::size_t kCostType = 0x11;
+constexpr std::size_t kCost = 0x12;
+constexpr std::size_t kMaterial = 0x13;
+constexpr std::size_t kRecoveryDelay = 0x14;
+constexpr std::size_t kGemSlots = 0x15;
+constexpr std::size_t kGemEffects = 0x16;
+constexpr std::size_t kInventoryIndex = 0x17;
+constexpr std::size_t kRangeX = 0x18;
+constexpr std::size_t kRangeY = 0x19;
+constexpr std::size_t kRangeZ = 0x1A;
+constexpr std::size_t kShape = 0x1B;
+constexpr std::uint8_t kShapeBits = 3;
+constexpr std::uint8_t kAngleBits = 5;
+constexpr std::size_t kTypes = 0x1C;
+constexpr std::size_t kClasses = 0x20;
+constexpr std::size_t kAffinities = 0x28;
+constexpr std::size_t kClassTail = 0x26;
+constexpr std::size_t kAffinityTail = 0x2F;
+}  // namespace part_layout
 
 // One column's bytes in its record: a little-endian integer of `size` bytes,
 // `bits` bits of one byte from `bit` up, or a name slot of `size` bytes as
@@ -413,7 +511,7 @@ constexpr std::array<PartSlot, 16> kPartSlots{{
     {"limb5.armor", kLimbsAt + (5 * kLimbBytes) + kLimbArmorAt},
 }};
 
-void AddEnemyFields(TableLayout& table) {
+void AddEnemyIdentityFields(TableLayout& table) {
   // decomp: updateEnemyKills (src/BATTLE/BATTLE.PRG/146C.c:1414) sets the
   // kind's kill bit, which the bestiary's first_defeated_kind ranges test.
   // decomp: func_800E5A9C (src/BATTLE/BATTLE.PRG/7CD68.c:205)
@@ -435,56 +533,62 @@ void AddEnemyFields(TableLayout& table) {
             "from the archetype");
   // decomp: func_80076784 (src/BATTLE/BATTLE.PRG/146C.c:5941)
   // decomp: vs_battle_equipWeapon (src/BATTLE/BATTLE.PRG/146C.c:1035)
-  table.Bits("reach", 0x03, 0, 5,
+  table.Bits("reach", enemy_layout::kReachAndClass, 0, enemy_layout::kReachBits,
              "added to each of the weapon's three range extents (32 world "
              "units a step)");
-  table.Bits("enemy_class", 0x03, 5, 3, "the class (human .. evil)",
-             kEnemyClasses);
+  table.Bits("enemy_class", enemy_layout::kReachAndClass,
+             enemy_layout::kReachBits, enemy_layout::kClassBits,
+             "the class (human .. evil)", kEnemyClasses);
   // decomp: func_80076784 (src/BATTLE/BATTLE.PRG/146C.c:5941) copies the name
   // into the actor's stats.
-  table.Text("name", 0x04,
+  table.Text("name", enemy_layout::kName,
              "the actor's name: text of at most 23 bytes in the game's glyph "
              "set (one byte a glyph; a {token} one or more), a space being a "
              "word gap ({spacing:6}); empty for none");
-  table.Add("hp", 0x1C, 2, true, "hit points");
-  table.Add("mp", 0x1E, 2, true, "magic points");
+  table.Add("hp", enemy_layout::kHp, 2, true, "hit points");
+  table.Add("mp", enemy_layout::kMp, 2, true, "magic points");
   // decomp: func_80076784 (src/BATTLE/BATTLE.PRG/146C.c:5941) varies a room
   // enemy's HP, MP (unless 0) and attributes by -10..+10, keeps the recovery
   // delay bonus's low six bits and gives the enemy 9/10 of each speed.
-  table.Add("strength", 0x20, 1, false,
+  table.Add("strength", enemy_layout::kStrength, 1, false,
             "base strength; a room enemy spawns with up to 10 more or less");
-  table.Add("intelligence", 0x21, 1, false,
+  table.Add("intelligence", enemy_layout::kIntelligence, 1, false,
             "base intelligence; a room enemy spawns with up to 10 more or "
             "less");
-  table.Add("agility", 0x22, 1, false,
+  table.Add("agility", enemy_layout::kAgility, 1, false,
             "base agility; a room enemy spawns with up to 10 more or less");
   // decomp: func_800859B4 (src/BATTLE/BATTLE.PRG/146C.c:13010)
-  table.Add("recovery_delay_bonus", 0x23, 1, false,
+  table.Add("recovery_delay_bonus", enemy_layout::kRecoveryDelay, 1, false,
             "added to the recovery delay of each action the enemy takes but "
             "actions 22-53; the runtime keeps its low six bits");
-  table.Add("movement_class", 0x24, 1, false,
+  table.Add("movement_class", enemy_layout::kMovement, 1, false,
             "movement/body-load selector, not equipment material; packed "
             "semantics remain under investigation",
             {}, "material");
-  table.Add("walk_speed", 0x25, 1, false,
+  table.Add("walk_speed", enemy_layout::kWalkSpeed, 1, false,
             "walking speed; the enemy walks at 9/10 of it");
   // decomp: func_800E6178 (src/BATTLE/BATTLE.PRG/7CD68.c:342) packs this
   // byte above movement_class in the AI's locomotion flags.
-  table.Add("gait_class", 0x26, 1, false,
+  table.Add("gait_class", enemy_layout::kGait, 1, false,
             "locomotion flags beside movement_class: 8 makes the AI's moves "
             "one run step long; scripted moves run, not walk, at 2 or 64 (to "
             "a tile), 4 or 128 (facing), 16 or 32 (the two flights); packed "
             "semantics remain under investigation");
-  table.Add("run_speed", 0x27, 1, false,
+  table.Add("run_speed", enemy_layout::kRunSpeed, 1, false,
             "running speed; the enemy runs at 9/10 of it");
   // decomp: applyStatus (src/BATTLE/BATTLE.PRG/146C.c:11129) masks the
   // status-rule bits with these.
   // decomp: func_80076784 (src/BATTLE/BATTLE.PRG/146C.c:5941) starts an enemy
   // immune to spell-immunity (bit 31) with that status.
-  table.Flags("status_immunities", 0x28, 4,
+  table.Flags("status_immunities", enemy_layout::kImmunities, kWordBytes,
               "statuses the enemy cannot receive; immunity to spell-immunity "
               "also starts it with that status",
               StatusFlags());
+}
+
+void AddEnemyPerceptionFields(TableLayout& table);
+
+void AddEnemyAiFields(TableLayout& table) {
   // The AI settings word. The presets index tables loaded with the battle
   // program (Battle/Ai/ActorState.hpp), so the descriptions name them.
   // decomp: func_800E5A9C (src/BATTLE/BATTLE.PRG/7CD68.c:205) decodes it
@@ -492,8 +596,9 @@ void AddEnemyFields(TableLayout& table) {
   // template holds zero.
   // decomp: func_800E5A74 (src/BATTLE/BATTLE.PRG/7CD68.c:200) replaces bits
   // 21-31 with a room placement's saved flags when the placement sets them.
-  table.Padding("ai_settings", 0x2C, 0x03);
-  table.Bits("facing_delay_preset", 0x2C, 2, 2,
+  table.Padding("ai_settings", enemy_layout::kAiTiming,
+                enemy_layout::kAiPaddingMask);
+  table.Bits("facing_delay_preset", enemy_layout::kAiTiming, 2, 2,
              "picks a scale from Battle::Ai::facingDelayScales: the delay "
              "before the enemy turns to face its target is the scale times 8 "
              "(times 2 above a collision radius of 128); at 0 it never turns "
@@ -502,7 +607,8 @@ void AddEnemyFields(TableLayout& table) {
   // (40, 30, 6), (240, 60, 7), (90, 15, 10), (300, 300, 7), (0, 0, 0),
   // (70, 71, 72), (0, 1, 70); disc templates use 0-3 and 7.
   // decomp: func_800E1EAC (src/BATTLE/BATTLE.PRG/770A4.c:1092)
-  table.Bits("wander_preset", 0x2C, 4, 3,
+  table.Bits("wander_preset", enemy_layout::kAiTiming, enemy_layout::kWanderBit,
+             enemy_layout::kWanderBits,
              "how it wanders while idle, from "
              "Battle::Ai::kWanderTimingPresets: it walks for the move period "
              "and rests for the rest period, counted in AI updates, and at "
@@ -511,41 +617,52 @@ void AddEnemyFields(TableLayout& table) {
              "walk. 0: moves 40, rests 5400, rate 6 (hardly wanders); 1: 40, "
              "30, 6; 2: 240, 60, 7; 3: 90, 15, 10; 4: 300, 300, 7; 5 and 7 "
              "never walk; 6: 70, 71, 72 (read as rate 8)");
-  table.Bits("approaches_target_point", 0x2C, 7, 1,
+  table.Bits("approaches_target_point", enemy_layout::kAiTiming,
+             enemy_layout::kApproachBit, 1,
              "1: closing on a near target steps to the point where it stands "
              "rather than following the target");
-  table.Bits("step_height_preset", 0x2D, 0, 2,
+  table.Bits("step_height_preset", enemy_layout::kAiMovement, 0, 2,
              "picks the highest rise or drop one step may take from "
              "Battle::Ai::stepHeights");
-  table.Bits("tile_step_limit", 0x2D, 2, 2,
+  table.Bits("tile_step_limit", enemy_layout::kAiMovement, 2, 2,
              "how many tiles (x plus z) one move step spans, which is also how "
              "far it reaches across a gap",
              kTileStepLimits);
-  table.Bits("walks_to_waypoints", 0x2D, 4, 1,
+  table.Bits("walks_to_waypoints", enemy_layout::kAiMovement,
+             enemy_layout::kWaypointBit, 1,
              "1: in a room with an active waypoint, a best action whose "
              "candidate flags have bit 0 walks to the nearest active waypoint "
              "instead of moving in place, unless it runs the patrol combat "
              "behavior");
-  table.Bits("chases_lost_target", 0x2D, 5, 1,
+  table.Bits("chases_lost_target", enemy_layout::kAiMovement,
+             enemy_layout::kChaseBit, 1,
              "1: chases a lost target to its last tile instead of looking "
              "around for it");
-  table.Bits("area_lock", 0x2D, 6, 1,
+  table.Bits("area_lock", enemy_layout::kAiMovement, enemy_layout::kAreaLockBit,
+             1,
              "1: keeps its ground moves in its current area unless it is "
              "stuck");
-  table.Bits("ignores_line_of_sight", 0x2D, 7, 1,
+  table.Bits("ignores_line_of_sight", enemy_layout::kAiMovement,
+             enemy_layout::kIgnoreSightBit, 1,
              "1: perceives actors in range and in view without a clear line "
              "to them at body height");
-  table.Bits("view_angle_preset", 0x2E, 0, 2,
+  table.Bits("view_angle_preset", enemy_layout::kAiPerception, 0, 2,
              "picks the field of view, in degrees, from "
              "Battle::Ai::viewAngles");
   table.Bits(
-      "perception_range_preset", 0x2E, 2, 3,
+      "perception_range_preset", enemy_layout::kAiPerception, 2,
+      enemy_layout::kPerceptionBits,
       "picks the squared perception range from "
       "Battle::Ai::kPerceptionRangesSquared; the near range is the same, "
       "capped at 1536 squared");
+  AddEnemyPerceptionFields(table);
+}
+
+void AddEnemyPerceptionFields(TableLayout& table) {
   // decomp: func_800E7370 (src/BATTLE/BATTLE.PRG/7CD68.c:62) classifies the
   // room's actors by category; Ashley and category 3 are not combatants.
-  table.Bits("relation_category", 0x2E, 5, 2,
+  table.Bits("relation_category", enemy_layout::kAiPerception,
+             enemy_layout::kRelationBit, 2,
              "how it holds the room's actors: hostile is hostile to Ashley "
              "and ashley-ally enemies and allied with the rest, neutral is "
              "neutral to all, passive is neutral to Ashley and ashley-ally "
@@ -553,26 +670,28 @@ void AddEnemyFields(TableLayout& table) {
              "Ashley and ashley-ally enemies and hostile to the rest; a room "
              "placement can override it",
              kRelationCategories);
-  table.Bits("decays_hostility", 0x2E, 7, 1,
+  table.Bits("decays_hostility", enemy_layout::kAiPerception,
+             enemy_layout::kDecayBit, 1,
              "1: an actor it holds hostile turns neutral once it has gone 121 "
              "perception updates unperceived; a room placement can override "
              "it");
-  table.Bits("shares_ally_hostility", 0x2F, 0, 1,
+  table.Bits("shares_ally_hostility", enemy_layout::kAiHostility, 0, 1,
              "1: takes on its allies' hostilities; a room placement can "
              "override it");
-  table.Bits("hostile_on_harm", 0x2F, 1, 1,
+  table.Bits("hostile_on_harm", enemy_layout::kAiHostility, 1, 1,
              "1: turns hostile to an actor that harms it (only to Ashley when "
              "hostile_on_unprovoked_harm is also 1); a room placement can "
              "override it");
-  table.Bits("hostile_on_unprovoked_harm", 0x2F, 2, 1,
+  table.Bits("hostile_on_unprovoked_harm", enemy_layout::kAiHostility, 2, 1,
              "1: turns hostile to an actor that harms it other than in return "
              "for its own earlier harm; a room placement can override it");
-  table.Bits("can_ally_with_ashley", 0x2F, 3, 1,
+  table.Bits("can_ally_with_ashley", enemy_layout::kAiHostility,
+             enemy_layout::kAllianceBit, 1,
              "1: a beneficial action from Ashley may make it her ally, and "
              "harm from Ashley ends the alliance; a room placement can "
              "override it");
   // decomp: func_800D8EF4 (src/BATTLE/BATTLE.PRG/6FC00.c:324)
-  table.Bits("flee_rule", 0x2F, 4, 2,
+  table.Bits("flee_rule", enemy_layout::kAiHostility, enemy_layout::kFleeBit, 2,
              "when it flees; on-sight-of-hostile also flees while its flee "
              "timer runs, and any rule but never also flees while its action "
              "status is fleeing; a room placement can override it",
@@ -584,7 +703,8 @@ void AddEnemyFields(TableLayout& table) {
   // decomp: func_800E6F9C (src/BATTLE/BATTLE.PRG/7CD68.c:338)
   // decomp: func_800E68EC (src/BATTLE/BATTLE.PRG/7DDDC.s:226)
   // decomp: BATTLE.PRG func_80074314 (src/BATTLE/BATTLE.PRG/146C.c:4810)
-  table.Bits("terrain_preset", 0x2F, 6, 2,
+  table.Bits("terrain_preset", enemy_layout::kAiHostility,
+             enemy_layout::kTerrainBit, 2,
              "the floor traps it will not step on, from "
              "Battle::Ai::kTerrainRejectMasks: 0 avoids traps that have gone "
              "off or been disabled; 1 and 2 also avoid live traps whose room "
@@ -594,8 +714,8 @@ void AddEnemyFields(TableLayout& table) {
              "room placement can override it");
   table.packed.push_back(
       {.legacy = "ai_settings",
-       .offset = 0x2C,
-       .size = 4,
+       .offset = enemy_layout::kAiTiming,
+       .size = kWordBytes,
        .is_signed = true,
        .columns = {
            "facing_delay_preset", "wander_preset", "approaches_target_point",
@@ -605,25 +725,29 @@ void AddEnemyFields(TableLayout& table) {
            "decays_hostility", "shares_ally_hostility", "hostile_on_harm",
            "hostile_on_unprovoked_harm", "can_ally_with_ashley", "flee_rule",
            "terrain_preset"}});
+}
+
+void AddEnemyLoadoutFields(TableLayout& table) {
   // decomp: func_80085008 (src/BATTLE/BATTLE.PRG/146C.c:12767)
-  table.Add("mobility_limb_1", 0x30, 1, false,
+  table.Add("mobility_limb_1", enemy_layout::kMobilityLimb1, 1, false,
             "a limb (1-5 in the limbs table; 0 for none) the enemy moves "
             "on: while no listed limb has 2 HP or more it is legs-impaired");
-  table.Add("mobility_limb_2", 0x31, 1, false,
+  table.Add("mobility_limb_2", enemy_layout::kMobilityLimb2, 1, false,
             "a second mobility limb, as mobility_limb_1");
-  table.Add("default_target_limb", 0x32, 1, false,
+  table.Add("default_target_limb", enemy_layout::kTargetLimb, 1, false,
             "the limb (0-5 in the limbs table) a hit aimed at the whole "
             "enemy strikes");
   // decomp: func_80076784 (src/BATTLE/BATTLE.PRG/146C.c:5941) and
   // applyAccessoryStats (src/BATTLE/BATTLE.PRG/146C.c:734) read neither this
   // byte nor the accessory's last two; every disc template holds zero there.
-  table.Reserve("raw_33", 0x33);
-  table.Add("weapon_material", 0x124, 1, false, "weapon material", kMaterials);
+  table.Reserve("raw_33", enemy_layout::kPadding);
+  table.Add("weapon_material", enemy_layout::kWeaponMaterial, 1, false,
+            "weapon material", kMaterials);
   // A drop rolls a number from 0 to 254 and drops when it is below the rate.
   // Each drop rolls on its own.
   // decomp: dropWeaponRand (src/BATTLE/BATTLE.PRG/146C.c:1251)
   // decomp: dropLoot (src/BATTLE/BATTLE.PRG/146C.c:1363)
-  table.Add("weapon_drop_rate", 0x125, 1, false,
+  table.Add("weapon_drop_rate", enemy_layout::kWeaponDrop, 1, false,
             "the chance that a defeat drops the weapon (blade, grip, gems "
             "and name): rate / 255, rolled apart from the other drops; 0 "
             "never, 16 about 6%, 128 about 50%, 255 always");
@@ -635,26 +759,27 @@ void AddEnemyFields(TableLayout& table) {
   // decomp: vs_battle_applyWeaponStats (src/BATTLE/BATTLE.PRG/146C.c:624)
   // decomp: vs_battle_applyShieldStats (src/BATTLE/BATTLE.PRG/146C.c:683)
   // decomp: vs_mainMenu_initInventory (src/MENU/MAINMENU.PRG/C48.c:51)
-  table.Zeros("weapon_index", 0x126, 2);
+  table.Zeros("weapon_index", enemy_layout::kWeaponIndex, 2);
   // vs_battle_applyWeaponStats gives the actor's weapon this name, and
   // dropWeaponRand gives it to the weapon a defeat drops.
   // decomp: dropWeaponRand (src/BATTLE/BATTLE.PRG/146C.c:1251)
-  table.Text("weapon_name", 0x128,
+  table.Text("weapon_name", enemy_layout::kWeaponName,
              "the weapon's name, which a weapon a defeat drops keeps: text "
              "as name");
-  table.Add("shield_material", 0x200, 1, false, "shield material", kMaterials);
+  table.Add("shield_material", enemy_layout::kShieldMaterial, 1, false,
+            "shield material", kMaterials);
   // decomp: dropShieldRand (src/BATTLE/BATTLE.PRG/146C.c:1275)
-  table.Add("shield_drop_rate", 0x201, 1, false,
+  table.Add("shield_drop_rate", enemy_layout::kShieldDrop, 1, false,
             "the chance that a defeat drops the shield with its gems: rate "
             "/ 255, as weapon_drop_rate");
-  table.Zeros("shield_index", 0x202, 2);
+  table.Zeros("shield_index", enemy_layout::kShieldIndex, 2);
   // decomp: dropAccessoryRand (src/BATTLE/BATTLE.PRG/146C.c:1295)
-  table.Add("accessory_drop_rate", 0x234, 1, false,
+  table.Add("accessory_drop_rate", enemy_layout::kAccessoryDrop, 1, false,
             "the chance that a defeat drops the accessory: rate / 255, as "
             "weapon_drop_rate");
-  table.Zeros("accessory_index", 0x235, 1);
-  table.Reserve("raw_236", 0x236);
-  table.Reserve("raw_237", 0x237);
+  table.Zeros("accessory_index", enemy_layout::kAccessoryIndex, 1);
+  table.Reserve("raw_236", enemy_layout::kAccessoryPadding);
+  table.Reserve("raw_237", enemy_layout::kAccessoryPadding + 1);
   // The ZUD index picks the zone's ZUD entry the enemy loads. The zone holds
   // one entry per template, and every disc template picks its own, which the
   // row's archetype names; so the tables give it the template's slot.
@@ -663,8 +788,14 @@ void AddEnemyFields(TableLayout& table) {
   table.Slot("zud_index", kZudIndexAt, kZudIndexBytes);
 }
 
+void AddEnemyFields(TableLayout& table) {
+  AddEnemyIdentityFields(table);
+  AddEnemyAiFields(table);
+  AddEnemyLoadoutFields(table);
+}
+
 // Offsets from the limb's start.
-void AddLimbFields(TableLayout& table) {
+void AddLimbStatsFields(TableLayout& table) {
   table.Add("hp", 0x00, 2, false, "the limb's hit points");
   // The runtime limb's byte is signed (vs_UiEquipment_limb); version 7 wrote
   // it unsigned, so 251 was -5.
@@ -681,7 +812,7 @@ void AddLimbFields(TableLayout& table) {
             "ASSET_PIPELINE 4.7.1");
   table.resigned.push_back("agility_defense_bonus");
   // decomp: getChainEvasionModifier (src/BATTLE/BATTLE.PRG/146C.c:10042)
-  table.Add("chain_evasion", 0x03, 1, false,
+  table.Add("chain_evasion", limb_layout::kChainEvasion, 1, false,
             "how well the limb evades Ashley's chain abilities (hit_function "
             "chain-evasion): they land (255 - value) * 100 / 255 percent of "
             "the time, plus her hidden 10, so 0 always lands, 128 lands 59% "
@@ -692,25 +823,28 @@ void AddLimbFields(TableLayout& table) {
   // Types count for physical hits and typed spells.
   // decomp: getPhysicalAttackDamage (src/BATTLE/BATTLE.PRG/146C.c:11202)
   // decomp: getMagicAttackDamage (src/BATTLE/BATTLE.PRG/146C.c:11404)
-  table.Run("type", 0x04, kTypeFields, 1, true,
+  table.Run("type", limb_layout::kTypes, kTypeFields, 1, true,
             "signed; each point adds 1% to the defense the enemy's own "
             "strength (intelligence for spells) gives this limb against hits "
             "of this type");
-  table.Run("affinity", 0x08, kAffinityFields, 1, true,
+  table.Run("affinity", limb_layout::kAffinities, kAffinityFields, 1, true,
             "signed; each point adds 1% to the defense the enemy's own "
             "strength (intelligence for spells) gives this limb against hits "
             "of this affinity");
   // The affinities' tail byte, zero on the disc, as in the parts (see
   // AddPartFields): the limb's init copies only affinities 0-6.
   // decomp: func_80076784 (src/BATTLE/BATTLE.PRG/146C.c:5941)
-  table.Tail("affinity_storage_7", "affinity_8", 0x0F);
+  table.Tail("affinity_storage_7", "affinity_8", limb_layout::kAffinityTail);
+}
+
+void AddLimbEquipmentFields(TableLayout& table) {
   // decomp: func_80076784 (src/BATTLE/BATTLE.PRG/146C.c:5941) copies each
   // slot's id, sequence and index into the actor's stats; no code reads the
   // index, and every disc limb holds the slot's position there.
   // decomp: func_8007138C (src/BATTLE/BATTLE.PRG/146C.c:3618) loads the
   // sequence for actions 141-223.
   for (std::size_t action = 0; action < kLimbActionSlots; ++action) {
-    const std::size_t at = 0x10 + (action * 4);
+    const std::size_t at = limb_layout::kActions + (action * kWordBytes);
     table.Reference(table.Name(std::format("action_{}", action + 1)), at, 2,
                     kActionsTable, "the action in this slot; empty for none",
                     table.Name(std::format("action_{}_id", action + 1)));
@@ -722,13 +856,14 @@ void AddLimbFields(TableLayout& table) {
               {},
               table.Name(std::format("action_{}_effect_model", action + 1)));
     table.Constant(table.Name(std::format("action_{}_index", action + 1)),
-                   at + 3, static_cast<std::uint8_t>(action));
+                   at + limb_layout::kActionIndex,
+                   static_cast<std::uint8_t>(action));
   }
-  table.Add("armor_material", 0x50, 1, false, "limb armor material",
-            kMaterials);
+  table.Add("armor_material", limb_layout::kArmorMaterial, 1, false,
+            "limb armor material", kMaterials);
   // Limbs with armour roll in limb order into the loot's two armour slots.
   // decomp: dropArmorRand (src/BATTLE/BATTLE.PRG/146C.c:1308)
-  table.Add("armor_drop_rate", 0x51, 1, false,
+  table.Add("armor_drop_rate", limb_layout::kArmorDrop, 1, false,
             "the chance that a defeat drops this limb's armour: rate / 255, "
             "rolled for each limb with armour (0 never, 128 about 50%, 255 "
             "always). Only the first two pieces that drop, in limb order, "
@@ -737,10 +872,15 @@ void AddLimbFields(TableLayout& table) {
   // byte to vs_UiArmor.unk99, which no code reads. Every disc limb holds 1
   // exactly when it has an armour material, as INITBTL.PRG's init of Ashley
   // does.
-  table.Reserve("raw_52", 0x52, "armor_material");
+  table.Reserve("raw_52", limb_layout::kArmorPresent, "armor_material");
   // An equipment index (AddEnemyFields), zero on the disc.
   // decomp: applyArmorStats (src/BATTLE/BATTLE.PRG/146C.c:759)
-  table.Zeros("armor_index", 0x53, 1);
+  table.Zeros("armor_index", limb_layout::kArmorIndex, 1);
+}
+
+void AddLimbFields(TableLayout& table) {
+  AddLimbStatsFields(table);
+  AddLimbEquipmentFields(table);
   // Actions of categories 5, 7 and 14 spread a hit on this limb by these
   // shares; categories 0-4 spread it evenly over the limbs with HP, and 6, 8,
   // 11 and 12 put it all on the limb hit. The enemy's own HP still loses the
@@ -750,7 +890,7 @@ void AddLimbFields(TableLayout& table) {
   // decomp: func_80080000 (src/BATTLE/BATTLE.PRG/146C.c:10547)
   // decomp: adjustDpPp (src/BATTLE/BATTLE.PRG/146C.c:10624)
   // decomp: func_80084B70 (src/BATTLE/BATTLE.PRG/146C.c:12641)
-  table.Run("dp_splash", 0x54, kSplashFields, 1, false,
+  table.Run("dp_splash", limb_layout::kDpSplash, kSplashFields, 1, false,
             "when an action aimed at one limb (categories direct-limb, "
             "direct-limb-including-user and direct-limb-or-object) hits this "
             "row's limb, the percent of the hit that this column's limb "
@@ -763,22 +903,22 @@ void AddLimbFields(TableLayout& table) {
             "numbers limbs as the limb column does");
   // decomp: vs_CharInitData (src/BATTLE/BATTLE.PRG/charInit.h:24-51):
   // LimbInit's unk5A padding, zero on the disc and read by no code.
-  table.Reserve("raw_5a", 0x5A);
-  table.Reserve("raw_5b", 0x5B);
+  table.Reserve("raw_5a", limb_layout::kPadding);
+  table.Reserve("raw_5b", limb_layout::kPadding + 1);
 }
 
 // Offsets from the part's start (vs_battle_uiEquipment, 0x30 bytes).
 // decomp: vs_battle_applyWeaponStats (src/BATTLE/BATTLE.PRG/146C.c:624)
 // decomp: vs_battle_applyShieldStats (src/BATTLE/BATTLE.PRG/146C.c:683)
 // decomp: applyArmorStats (src/BATTLE/BATTLE.PRG/146C.c:759)
-void AddPartFields(TableLayout& table) {
+void AddPartStatsFields(TableLayout& table) {
   table.Add("item_id", 0x00, 2, false,
             "the global item id, which names the part");
   table.Add("sub_id", 0x02, 1, true,
             "the item's number within its own list, counted from 1: item_id "
             "for a blade, item_id - 95 for a grip, item_id - 126 for a "
             "shield, armour or accessory, item_id - 260 for a gem");
-  table.Add("weapon_model_id", 0x03, 1, true,
+  table.Add("weapon_model_id", part_layout::kModel, 1, true,
             "a blade's or shield's WEP model (OBJ/<two hex digits>.WEP, "
             "converted to models/weapons/<two hex digits>.gltf; the file "
             "names the number in hex, so 22 is models/weapons/16.gltf); 0 "
@@ -792,26 +932,31 @@ void AddPartFields(TableLayout& table) {
                  "shield's, armour piece's or accessory's (shield, helm, "
                  "breast-armor, leggings, glove, accessory); none for a gem",
                  "part", kPartCategories);
-  table.Add("strength", 0x05, 1, true,
+  table.Add("strength", part_layout::kStrength, 1, true,
             "strength the part adds; a weapon sums its blade, grip and gems, "
             "a shield its base and gems");
-  table.Add("intelligence", 0x06, 1, true,
+  table.Add("intelligence", part_layout::kIntelligence, 1, true,
             "intelligence the part adds; summed as strength");
-  table.Add("agility", 0x07, 1, true,
+  table.Add("agility", part_layout::kAgility, 1, true,
             "agility the part adds; summed as strength");
-  table.Add("current_dp", 0x08, 2, false,
+  table.Add("current_dp", part_layout::kCurrentDp, 2, false,
             "current DP (equal to max_dp on the disc)");
-  table.Add("max_dp", 0x0A, 2, false,
+  table.Add("max_dp", part_layout::kMaxDp, 2, false,
             "maximum DP of a blade, shield or armour piece");
-  table.Add("current_pp", 0x0C, 2, false, "current PP (zero on the disc)");
-  table.Add("max_pp", 0x0E, 2, false, "maximum PP of a blade or shield");
-  table.Add("damage_type", 0x10, 1, false, "the blade's damage type",
-            kDamageTypes);
-  table.Add("cost_type", 0x11, 1, false,
+  table.Add("current_pp", part_layout::kCurrentPp, 2, false,
+            "current PP (zero on the disc)");
+  table.Add("max_pp", part_layout::kMaxPp, 2, false,
+            "maximum PP of a blade or shield");
+}
+
+void AddPartAttackFields(TableLayout& table) {
+  table.Add("damage_type", part_layout::kDamageType, 1, false,
+            "the blade's damage type", kDamageTypes);
+  table.Add("cost_type", part_layout::kCostType, 1, false,
             "the resource the blade's base attack costs", kCostResources);
-  table.Add("cost", 0x12, 1, false,
+  table.Add("cost", part_layout::kCost, 1, false,
             "how much each of the blade's attacks costs");
-  table.Add("material", 0x13, 1, false,
+  table.Add("material", part_layout::kMaterial, 1, false,
             "the part's material (zero on the disc: templates keep weapon, "
             "shield and armour materials in their own columns)",
             kMaterials);
@@ -819,18 +964,18 @@ void AddPartFields(TableLayout& table) {
   // update.
   // decomp: func_800859B4 (src/BATTLE/BATTLE.PRG/146C.c:13010)
   // decomp: func_80088554 (src/BATTLE/BATTLE.PRG/146C.c:14560)
-  table.Add("recovery_delay", 0x14, 1, false,
+  table.Add("recovery_delay", part_layout::kRecoveryDelay, 1, false,
             "the blade's recovery delay: after an action that takes the "
             "weapon's delay, the wielder waits (this + the enemy's "
             "recovery_delay_bonus) * 256 / 35 battle updates to act again");
-  table.Add("gem_slots", 0x15, 1, false,
+  table.Add("gem_slots", part_layout::kGemSlots, 1, false,
             "how many gems a grip or shield holds");
   // Hit-chance points add to or take from the hit's percent chance.
   // decomp: getAttackGemBuff (src/BATTLE/BATTLE.PRG/146C.c:9702)
   // decomp: getDefenseGemBuff (src/BATTLE/BATTLE.PRG/146C.c:9731)
   // decomp: func_8007FE5C (src/BATTLE/BATTLE.PRG/146C.c:10469)
   // decomp: func_800803A4 (src/BATTLE/BATTLE.PRG/146C.c:10656)
-  table.Add("gem_effects", 0x16, 1, false,
+  table.Add("gem_effects", part_layout::kGemEffects, 1, false,
             "a gem's effect, which works only in the equipment that reads it. "
             "In a weapon: physical-hit-chance-up and spell-hit-chance-up add "
             "20 points of hit chance to the wielder's non-spell and spell "
@@ -848,7 +993,10 @@ void AddPartFields(TableLayout& table) {
   // The part's inventory slot, zero on the disc: an equipment index
   // (AddEnemyFields). Loot copies of parts skip it.
   // decomp: copyUiEquipmentStats (src/BATTLE/BATTLE.PRG/146C.c:1156)
-  table.Zeros("index", 0x17, 1);
+  table.Zeros("index", part_layout::kInventoryIndex, 1);
+}
+
+void AddPartRangeFields(TableLayout& table) {
   // Extents are 32 world units a step (a room tile is 128): x and z are
   // horizontal radii, half-widths or half-diagonals; y is the vertical radius
   // of an ellipsoid or centered cylinder and the height above the origin of
@@ -857,27 +1005,34 @@ void AddPartFields(TableLayout& table) {
   // own shape to ellipsoid.
   // decomp: func_80071F68 (src/BATTLE/BATTLE.PRG/146C.c:3898)
   // decomp: func_800C1564 (src/BATTLE/BATTLE.PRG/58578.c:360)
-  table.Add("range", 0x18, 1, false,
+  table.Add("range", part_layout::kRangeX, 1, false,
             "the blade's horizontal x extent, 32 world units a step; the "
             "enemy's reach is added to it and to the other two extents");
-  table.Add("range_y", 0x19, 1, false,
+  table.Add("range_y", part_layout::kRangeY, 1, false,
             "the blade's vertical extent, 32 world units a step (the "
             "vertical radius of the ellipsoid the base attacks use)");
-  table.Add("range_z", 0x1A, 1, false,
+  table.Add("range_z", part_layout::kRangeZ, 1, false,
             "the blade's horizontal z extent, 32 world units a step");
   // decomp: vs_Range (src/SLUS_010.40/inventory.h:4)
-  table.Bits("attack_shape", 0x1B, 0, 3,
+  table.Bits("attack_shape", part_layout::kShape, 0, part_layout::kShapeBits,
              "the volume shape stored with the blade; targeting ignores it "
              "(an attack takes the action's range_shape, ellipsoid for the "
              "base attacks), and every disc blade holds ellipsoid",
              kVolumeShapes);
-  table.Bits("attack_angle", 0x1B, 3, 5,
+  table.Bits("attack_angle", part_layout::kShape, part_layout::kShapeBits,
+             part_layout::kAngleBits,
              "the attack volume's pitch, in 11.25-degree steps (1/32 turn)");
   table.packed.push_back({.legacy = "shape_bits",
-                          .offset = 0x1B,
+                          .offset = part_layout::kShape,
                           .size = 1,
                           .is_signed = false,
                           .columns = {"attack_shape", "attack_angle"}});
+}
+
+void AddPartFields(TableLayout& table) {
+  AddPartStatsFields(table);
+  AddPartAttackFields(table);
+  AddPartRangeFields(table);
   // Attack = stat * (100 + (weapon affinity + grip type + weapon class - DP% +
   // PP bonus + accessory ratings) / 4) / 100: 4 points are 1%. In defense
   // (AddLimbFields) armour and shield values scale the piece's own strength
@@ -885,17 +1040,17 @@ void AddPartFields(TableLayout& table) {
   // counts while the weapon is drawn. Classes count for physical hits only.
   // decomp: getPhysicalAttackDamage (src/BATTLE/BATTLE.PRG/146C.c:11202)
   // decomp: getMagicAttackDamage (src/BATTLE/BATTLE.PRG/146C.c:11404)
-  table.Run("type", 0x1C, kTypeFields, 1, true,
+  table.Run("type", part_layout::kTypes, kTypeFields, 1, true,
             "signed rating against hits of this type: a grip's, for its "
             "blade's type, and an accessory's add 1% attack per 4 points; "
             "armour's, a shield's and an accessory's add 1% defense per "
             "point");
-  table.Run("class", 0x20, kClassFields, 1, true,
+  table.Run("class", part_layout::kClasses, kClassFields, 1, true,
             "signed rating against the opponent's class, physical hits "
             "only: a weapon's and an accessory's add 1% attack per 4 points; "
             "armour's, a shield's and an accessory's add 1% defense per "
             "point");
-  table.Run("affinity", 0x28, kAffinityFields, 1, true,
+  table.Run("affinity", part_layout::kAffinities, kAffinityFields, 1, true,
             "signed rating for hits of this affinity (a plain attack takes "
             "the weapon's highest): a weapon's and an accessory's add 1% "
             "attack per 4 points; armour's, a shield's and an accessory's "
@@ -909,9 +1064,9 @@ void AddPartFields(TableLayout& table) {
   // decomp: vs_battle_applyWeaponStats (src/BATTLE/BATTLE.PRG/146C.c:624)
   // decomp: vs_battle_copyUiBladeStats (src/BATTLE/BATTLE.PRG/146C.c:1084)
   // decomp: setClassAffinities (src/MENU/MENUC.PRG/168.c:4763)
-  table.Tail("class_storage_6", "class_7", 0x26);
-  table.Tail("class_storage_7", "class_8", 0x27);
-  table.Tail("affinity_storage_7", "affinity_8", 0x2F);
+  table.Tail("class_storage_6", "class_7", part_layout::kClassTail);
+  table.Tail("class_storage_7", "class_8", part_layout::kClassTail + 1);
+  table.Tail("affinity_storage_7", "affinity_8", part_layout::kAffinityTail);
 }
 
 ColumnSpec IdColumn(std::string_view name, std::string_view description) {
@@ -1134,7 +1289,7 @@ std::string NameTextOf(std::string_view markup) {
 
 unsigned HexDigit(char digit) {
   return digit <= '9' ? static_cast<unsigned>(digit - '0')
-                      : static_cast<unsigned>(digit - 'a') + 10;
+                      : static_cast<unsigned>(digit - 'a') + kDecimalDigits;
 }
 
 // `name` with each Latin-1 letter (UTF-8 C3 80-BF) as its base ASCII letter;
@@ -2270,18 +2425,14 @@ std::expected<ZoneTableText, std::string> FormatZoneTables(
   return texts;
 }
 
-std::expected<std::vector<ZoneRecord>, std::string> ReadZoneTables(
-    const ZoneTableReader& read) {
-  auto tables = ReadAll(read);
-  if (!tables) return std::unexpected(tables.error());
-  KindNames kinds;
-  if (auto read_kinds = ReadKinds(*tables, kinds); !read_kinds) {
-    return std::unexpected(read_kinds.error());
-  }
-  ActionNames actions(read);
-  const ZoneReferences refs{.actions = actions, .kinds = kinds};
-  std::map<std::string, ZoneRecord, std::less<>> zones;
-  for (const TableRow& row : tables->Rows(ZoneTable::kZones)) {
+namespace {
+
+using ZoneRecordsById = std::map<std::string, ZoneRecord, std::less<>>;
+
+std::expected<ZoneRecordsById, std::string> ReadZoneMembership(
+    const ReadTables& tables) {
+  ZoneRecordsById zones;
+  for (const TableRow& row : tables.Rows(ZoneTable::kZones)) {
     ZoneRecord& zone = zones[row.cells.at(0)];
     zone.id = row.cells.at(0);
     zone.music_id = static_cast<std::int32_t>(row.values.at(1));
@@ -2293,19 +2444,19 @@ std::expected<std::vector<ZoneRecord>, std::string> ReadZoneTables(
     const auto found = zones.find(row.cells.at(0));
     if (found == zones.end()) {
       return std::unexpected(CellError(
-          tables->Path(table), row.line, ZoneTableSpec(table).columns[0].name,
+          tables.Path(table), row.line, ZoneTableSpec(table).columns[0].name,
           std::format("no zone '{}' in {}", row.cells.at(0),
                       ZoneTablePath(ZoneTable::kZones))));
     }
     return &found->second;
   };
-  for (const TableRow& row : tables->Rows(ZoneTable::kRooms)) {
+  for (const TableRow& row : tables.Rows(ZoneTable::kRooms)) {
     auto zone = zone_of(row, ZoneTable::kRooms);
     if (!zone) return std::unexpected(zone.error());
     const auto slot = static_cast<std::size_t>(row.values.at(1));
     if (slot >= (*zone)->rooms.size()) {
       return std::unexpected(
-          CellError(tables->Path(ZoneTable::kRooms), row.line, "slot",
+          CellError(tables.Path(ZoneTable::kRooms), row.line, "slot",
                     std::format("{} is past {}'s {} room slots", slot,
                                 (*zone)->id, (*zone)->rooms.size())));
     }
@@ -2313,7 +2464,7 @@ std::expected<std::vector<ZoneRecord>, std::string> ReadZoneTables(
   }
   std::map<std::string, std::map<std::int64_t, std::string>, std::less<>>
       textures;
-  for (const TableRow& row : tables->Rows(ZoneTable::kTextures)) {
+  for (const TableRow& row : tables.Rows(ZoneTable::kTextures)) {
     auto zone = zone_of(row, ZoneTable::kTextures);
     if (!zone) return std::unexpected(zone.error());
     textures[(*zone)->id][row.values.at(1)] = row.cells.at(2);
@@ -2322,19 +2473,25 @@ std::expected<std::vector<ZoneRecord>, std::string> ReadZoneTables(
     auto dense = Dense(entries, "texture", id);
     if (!dense) {
       return std::unexpected(std::format(
-          "{}: {}", tables->Path(ZoneTable::kTextures), dense.error()));
+          "{}: {}", tables.Path(ZoneTable::kTextures), dense.error()));
     }
     zones.at(id).textures = std::move(*dense);
   }
+  return zones;
+}
+
+std::expected<void, std::string> ReadZoneEnemies(const ReadTables& tables,
+                                                 const ZoneReferences& refs,
+                                                 ZoneRecordsById& zones) {
   // Templates by enemy id, built from their rows in table order.
   std::map<std::string, ZoneEnemyRecord, std::less<>> enemies;
   std::map<std::string, std::map<std::int64_t, std::string>, std::less<>> slots;
   const TableLayout& enemy_layout = LayoutOf(ZoneTable::kEnemies);
-  for (const TableRow& row : tables->Rows(ZoneTable::kEnemies)) {
+  for (const TableRow& row : tables.Rows(ZoneTable::kEnemies)) {
     const std::string& zone_id = row.cells.at(1);
     if (!zones.contains(zone_id)) {
       return std::unexpected(
-          CellError(tables->Path(ZoneTable::kEnemies), row.line, "zone",
+          CellError(tables.Path(ZoneTable::kEnemies), row.line, "zone",
                     std::format("no zone '{}' in {}", zone_id,
                                 ZoneTablePath(ZoneTable::kZones))));
     }
@@ -2342,13 +2499,13 @@ std::expected<std::vector<ZoneRecord>, std::string> ReadZoneTables(
         slots[zone_id].try_emplace(row.values.at(2), row.cells.at(0));
     if (!added) {
       return std::unexpected(
-          CellError(tables->Path(ZoneTable::kEnemies), row.line, "slot",
+          CellError(tables.Path(ZoneTable::kEnemies), row.line, "slot",
                     std::format("{} already has a template in slot {}", zone_id,
                                 row.values.at(2))));
     }
     ZoneEnemyRecord& enemy = enemies[row.cells.at(0)];
     enemy.id = row.cells.at(0);
-    enemy.archetype = row.cells.at(3);
+    enemy.archetype = row.cells.at(kArchetypeColumn);
     if (auto done = ApplyRow(enemy.data, enemy_layout, row, refs); !done) {
       return std::unexpected(done.error());
     }
@@ -2359,13 +2516,13 @@ std::expected<std::vector<ZoneRecord>, std::string> ReadZoneTables(
     const auto found = enemies.find(row.cells.at(0));
     if (found == enemies.end()) {
       return std::unexpected(
-          CellError(tables->Path(table), row.line, "enemy",
+          CellError(tables.Path(table), row.line, "enemy",
                     std::format("no template '{}' in {}", row.cells.at(0),
                                 ZoneTablePath(ZoneTable::kEnemies))));
     }
     return &found->second;
   };
-  for (const TableRow& row : tables->Rows(ZoneTable::kLimbs)) {
+  for (const TableRow& row : tables.Rows(ZoneTable::kLimbs)) {
     auto enemy = enemy_of(row, ZoneTable::kLimbs);
     if (!enemy) return std::unexpected(enemy.error());
     const auto limb = static_cast<std::size_t>(row.values.at(1));
@@ -2377,13 +2534,13 @@ std::expected<std::vector<ZoneRecord>, std::string> ReadZoneTables(
       return std::unexpected(done.error());
     }
   }
-  for (const TableRow& row : tables->Rows(ZoneTable::kParts)) {
+  for (const TableRow& row : tables.Rows(ZoneTable::kParts)) {
     auto enemy = enemy_of(row, ZoneTable::kParts);
     if (!enemy) return std::unexpected(enemy.error());
     const auto offset = PartOffset(row.cells.at(1));
     if (!offset) {
       return std::unexpected(CellError(
-          tables->Path(ZoneTable::kParts), row.line, "part",
+          tables.Path(ZoneTable::kParts), row.line, "part",
           std::format("'{}' is not an equipment part", row.cells.at(1))));
     }
     if (auto done =
@@ -2397,13 +2554,34 @@ std::expected<std::vector<ZoneRecord>, std::string> ReadZoneTables(
     auto dense = Dense(entries, "template", zone_id);
     if (!dense) {
       return std::unexpected(std::format(
-          "{}: {}", tables->Path(ZoneTable::kEnemies), dense.error()));
+          "{}: {}", tables.Path(ZoneTable::kEnemies), dense.error()));
     }
     for (std::size_t slot = 0; slot < dense->size(); ++slot) {
       const std::string& id = dense->at(slot);
       DeriveReservedBytes(enemies.at(id).data, slot);
       zones.at(zone_id).enemies.push_back(std::move(enemies.at(id)));
     }
+  }
+  return {};
+}
+
+}  // namespace
+
+std::expected<std::vector<ZoneRecord>, std::string> ReadZoneTables(
+    const ZoneTableReader& read) {
+  auto tables = ReadAll(read);
+  if (!tables) return std::unexpected(tables.error());
+  KindNames kinds;
+  if (auto read_kinds = ReadKinds(*tables, kinds); !read_kinds) {
+    return std::unexpected(read_kinds.error());
+  }
+  ActionNames actions(read);
+  const ZoneReferences refs{.actions = actions, .kinds = kinds};
+  auto membership = ReadZoneMembership(*tables);
+  if (!membership) return std::unexpected(membership.error());
+  ZoneRecordsById& zones = *membership;
+  if (auto enemies = ReadZoneEnemies(*tables, refs, zones); !enemies) {
+    return std::unexpected(enemies.error());
   }
   std::vector<ZoneRecord> records;
   for (auto& [id, zone] : zones) records.push_back(std::move(zone));

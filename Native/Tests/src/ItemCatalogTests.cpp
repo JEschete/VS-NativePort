@@ -65,6 +65,25 @@ std::vector<std::byte> NameFile(
   return bytes;
 }
 
+void CheckPublishedItems(const content::DataStore& store) {
+  const auto* items = store.Items();
+  REQUIRE(items != nullptr);
+  if (items == nullptr) return;
+  CHECK(items->Definitions().size() == 2);
+  const auto shield = items->Find("shield.b");
+  REQUIRE(shield.has_value());
+  if (shield) CHECK(items->Get(*shield)->legacy_id == 127);
+  CHECK(store.ItemsShared().get() == items);
+}
+
+void CheckItemConversionStable(const fs::path& root) {
+  const auto again = RequireValue(extract::ConvertDiscItems(root, false));
+  CHECK(again.unchanged == 1);
+  CHECK(again.converted == 0);
+  const auto provenance = Read(root / content::kItemImportPath);
+  CHECK(provenance.find("\"definitions\": 2") != std::string::npos);
+}
+
 }  // namespace
 
 TEST_CASE("Item catalog resolves ids and legacy numbers it issued",
@@ -81,7 +100,14 @@ TEST_CASE("Item catalog resolves ids and legacy numbers it issued",
   CHECK_FALSE(catalog.Find("shield.missing").has_value());
   CHECK_FALSE(catalog.FindLegacy(2).has_value());
   CHECK_FALSE(catalog.FindLegacy(content::kLegacyItemEnd).has_value());
+}
 
+TEST_CASE("Item references reject foreign catalogs and invalid slots",
+          "[item-catalog]") {
+  const auto catalog = Sample();
+  const auto buckler = catalog.Find("shield.buckler");
+  REQUIRE(buckler.has_value());
+  if (!buckler) return;
   // Another catalog's reference, even to the same index, resolves to nothing.
   const auto other = Sample();
   CHECK(other.Token() != catalog.Token());
@@ -129,7 +155,12 @@ TEST_CASE("Item import names definitions by kind and skips unused rows",
                                       &extract::SkippedItemName::legacy_id);
   REQUIRE(wood != imported.skipped.end());
   if (wood != imported.skipped.end()) CHECK(wood->display_name == "Wood");
+}
 
+TEST_CASE("Item import refuses names that collide without an override",
+          "[item-catalog]") {
+  std::vector<std::string> names(content::kLegacyItemEnd, "untitled");
+  names[1] = "Battle Knife";
   // Two other rows that would share an id need an explicit override.
   names[2] = "Battle Knife";
   const auto collided = extract::ImportItemNames(names);
@@ -176,25 +207,13 @@ TEST_CASE("Item conversion publishes definitions the data store requires",
   const auto first =
       RequireValue(extract::ConvertDiscItems(root.Root(), false));
   CHECK(first.converted == 1);
-  const auto again =
-      RequireValue(extract::ConvertDiscItems(root.Root(), false));
-  CHECK(again.unchanged == 1);
-  CHECK(again.converted == 0);
-  const auto provenance = Read(root.Root() / content::kItemImportPath);
-  CHECK(provenance.find("\"definitions\": 2") != std::string::npos);
+  CheckItemConversionStable(root.Root());
 
   const auto opened = content::DataStore::Open(root.Root());
   if (!opened) FAIL(opened.error());
   const auto* store = content::DataStore::Get();
   REQUIRE(store != nullptr);
-  const auto* items = store == nullptr ? nullptr : store->Items();
-  REQUIRE(items != nullptr);
-  if (items == nullptr) return;
-  CHECK(items->Definitions().size() == 2);
-  const auto shield = items->Find("shield.b");
-  REQUIRE(shield.has_value());
-  if (shield) CHECK(items->Get(*shield)->legacy_id == 127);
-  CHECK(store->ItemsShared().get() == items);
+  if (store != nullptr) CheckPublishedItems(*store);
 }
 
 TEST_CASE("Extracted item definitions keep the workshop result ids",

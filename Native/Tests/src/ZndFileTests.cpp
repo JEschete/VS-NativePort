@@ -1,3 +1,4 @@
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
@@ -63,22 +64,56 @@ void PutWord(Bytes& bytes, std::size_t at, std::uint32_t word) {
 }
 
 // A zone file with these sections, its header pointing at each in turn.
-Bytes Packed(const Bytes& rooms, const Bytes& enemies, const Bytes& textures) {
+Bytes Packed(std::span<const std::byte> rooms,
+             std::span<const std::byte> enemies,
+             std::span<const std::byte> textures) {
   Bytes bytes(content::kZndHeaderBytes);
   std::size_t at = bytes.size();
   std::size_t word = 0;
-  for (const Bytes* section : {&rooms, &enemies, &textures}) {
+  for (const auto section : {rooms, enemies, textures}) {
     PutWord(bytes, word, static_cast<std::uint32_t>(at));
-    PutWord(bytes, word + 4, static_cast<std::uint32_t>(section->size()));
-    bytes.insert(bytes.end(), section->begin(), section->end());
-    at += section->size();
+    PutWord(bytes, word + 4, static_cast<std::uint32_t>(section.size()));
+    bytes.insert(bytes.end(), section.begin(), section.end());
+    at += section.size();
     word += 8;
   }
   return bytes;
 }
 
-const Bytes kNoEnemies(4);
-const Bytes kNoTextures(content::kZndEmptyTexturesBytes);
+constexpr std::array<std::byte, 4> kNoEnemies{};
+constexpr std::array<std::byte, content::kZndEmptyTexturesBytes> kNoTextures{};
+
+content::ZndFile CheckedZone(const fs::path& path) {
+  CAPTURE(path.filename().string());
+  const Bytes bytes = ReadModel(path);
+  const auto zone = content::DecodeZndFile(bytes);
+  INFO(ErrorOf(zone));
+  REQUIRE(zone.has_value());
+  CHECK(Encoded(*zone) == bytes);
+  return *zone;
+}
+
+struct ZoneCounts {
+  std::size_t zones = 0;
+  std::size_t enemies = 0;
+  std::size_t rooms = 0;
+  std::size_t empty_rooms = 0;
+  std::size_t textured = 0;
+  std::size_t textures = 0;
+
+  void Add(const content::ZndFile& zone) {
+    ++zones;
+    enemies += zone.enemies.size();
+    for (const content::ZndFileEntry& room : zone.rooms) {
+      const bool empty = room.sector == 0 && room.bytes == 0;
+      ++(empty ? empty_rooms : rooms);
+    }
+    if (zone.textures) {
+      ++textured;
+      textures += zone.textures->size();
+    }
+  }
+};
 
 }  // namespace
 
@@ -109,7 +144,10 @@ TEST_CASE("ZND files round-trip their rooms, enemies and texture table",
   CHECK(LittleWord(bytes, textures_at) == kTextures - 16);
   CHECK(LittleWord(bytes, textures_at + 16) == 2);
   CHECK(content::DecodeZndFile(bytes) == zone);
+}
 
+TEST_CASE("ZND files preserve empty sections and empty texture tables",
+          "[content-tables][znd]") {
   // A zone with nothing is its header, a zero count and the empty texture
   // section: 68 bytes, as ZONE207 on the disc.
   const content::ZndFile empty;
@@ -145,7 +183,7 @@ TEST_CASE("ZND decoding names the bytes it rejects", "[content-tables][znd]") {
   PutWord(overrun, textures_at + 16 + 4 + 12, 5);
   Bytes untextured = Packed({}, kNoEnemies, kNoTextures);
   untextured.back() = std::byte{1};
-  Bytes long_empty = kNoTextures;
+  Bytes long_empty(kNoTextures.begin(), kNoTextures.end());
   long_empty.push_back(std::byte{0});
   Bytes miscounted = Packed({}, kNoEnemies, kNoTextures);
   PutWord(miscounted, content::kZndHeaderBytes, 1);
@@ -178,38 +216,18 @@ TEST_CASE("Extracted ZND files decode and rebuild their exact bytes",
           "[content-tables][znd][extract]") {
   const auto models = ExtractedModels();
   if (!models) SKIP("Extracted Native/data is unavailable");
-  std::size_t zones = 0;
-  std::size_t enemies = 0;
-  std::size_t rooms = 0;
-  std::size_t empty_rooms = 0;
-  std::size_t textured = 0;
-  std::size_t textures = 0;
+  ZoneCounts counts;
   for (const auto& entry :
        fs::directory_iterator(models->parent_path() / "MAP")) {
     if (entry.path().extension() != fs::path(content::kZndExtension)) {
       continue;
     }
-    CAPTURE(entry.path().filename().string());
-    const Bytes bytes = ReadModel(entry.path());
-    const auto zone = content::DecodeZndFile(bytes);
-    INFO(ErrorOf(zone));
-    REQUIRE(zone.has_value());
-    CHECK(Encoded(*zone) == bytes);
-    ++zones;
-    enemies += zone->enemies.size();
-    for (const content::ZndFileEntry& room : zone->rooms) {
-      const bool empty = room.sector == 0 && room.bytes == 0;
-      ++(empty ? empty_rooms : rooms);
-    }
-    if (zone->textures) {
-      ++textured;
-      textures += zone->textures->size();
-    }
+    counts.Add(CheckedZone(entry.path()));
   }
-  CHECK(zones == kExtractedZoneCount);
-  CHECK(enemies == kExtractedEnemyCount);
-  CHECK(rooms == kExtractedRoomCount);
-  CHECK(empty_rooms == kExtractedEmptyRoomSlots);
-  CHECK(textured == kExtractedTexturedZones);
-  CHECK(textures == kExtractedTextureCount);
+  CHECK(counts.zones == kExtractedZoneCount);
+  CHECK(counts.enemies == kExtractedEnemyCount);
+  CHECK(counts.rooms == kExtractedRoomCount);
+  CHECK(counts.empty_rooms == kExtractedEmptyRoomSlots);
+  CHECK(counts.textured == kExtractedTexturedZones);
+  CHECK(counts.textures == kExtractedTextureCount);
 }

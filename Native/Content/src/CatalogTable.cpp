@@ -22,6 +22,8 @@ constexpr std::string_view kByteOrderMark = "\xEF\xBB\xBF";
 constexpr std::size_t kNotFound = std::string_view::npos;
 // Separates key cells; ids and integers never hold it.
 constexpr char kKeySeparator = '\x1f';
+constexpr unsigned char kSpace = 0x20;
+constexpr unsigned char kDelete = 0x7F;
 
 // Where ParseCsv is in the text.
 struct CsvCursor {
@@ -281,7 +283,7 @@ std::expected<std::int64_t, std::string> ReadCell(
     if (cell.empty() && column.optional) return 0;
     if (cell.empty() || std::ranges::any_of(cell, [](char value) {
           const auto byte = static_cast<unsigned char>(value);
-          return byte < 0x20 || byte == 0x7f;
+          return byte < kSpace || byte == kDelete;
         })) {
       return std::unexpected(
           CellError(file, line, column.name,
@@ -549,70 +551,78 @@ std::expected<NormalizedTable, std::string> NormalizeTableText(
   return normalized;
 }
 
+namespace {
+
+JsonDocument ColumnSchema(const ColumnSpec& column) {
+  JsonDocument entry = JsonDocument::object();
+  entry["name"] = std::string(column.name);
+  entry["type"] = std::string(TypeName(column.type));
+  if (!column.legacy_name.empty()) {
+    entry["legacy_name"] = std::string(column.legacy_name);
+  }
+  if (column.type == ColumnType::kInteger) {
+    entry["minimum"] = column.minimum;
+    entry["maximum"] = column.maximum;
+  }
+  if (column.type == ColumnType::kReference) {
+    entry["references"] = std::string(column.references);
+  }
+  if (column.optional && (column.type == ColumnType::kReference ||
+                          column.type == ColumnType::kText)) {
+    entry["optional"] = true;
+  }
+  if (column.type == ColumnType::kBytes) {
+    entry["bytes"] = column.maximum;
+  }
+  if (column.type == ColumnType::kEnum || column.type == ColumnType::kFlags) {
+    const auto named = [&column](std::span<const EnumValue> domain) {
+      JsonDocument values = JsonDocument::object();
+      for (const auto& value : domain) {
+        if (value.code >= column.minimum && value.code <= column.maximum) {
+          values[std::to_string(value.code)] = value.name;
+        }
+      }
+      return values;
+    };
+    if (column.variants.empty()) {
+      entry["enum"] = named(column.enumeration);
+    } else {
+      entry["selected_by"] = std::string(column.selector);
+      JsonDocument variants = JsonDocument::array();
+      for (const EnumVariant& variant : column.variants) {
+        JsonDocument when = JsonDocument::array();
+        for (const std::string_view cell : variant.when) {
+          when.push_back(std::string(cell));
+        }
+        variants.push_back(
+            {{"when", std::move(when)}, {"enum", named(variant.values)}});
+      }
+      entry["variants"] = std::move(variants);
+    }
+    entry["legacy_numeric_aliases"] = column.type == ColumnType::kEnum;
+    if (!column.legacy_values.empty()) {
+      JsonDocument legacy = JsonDocument::object();
+      for (const auto& value : column.legacy_values) {
+        legacy[std::to_string(value.code)] = value.name;
+      }
+      entry["legacy_values"] = std::move(legacy);
+    }
+    if (column.type == ColumnType::kFlags) {
+      entry["separator"] = "|";
+      entry["empty_set"] = "none";
+    }
+  }
+
+  entry["description"] = std::string(column.description);
+  return entry;
+}
+
+}  // namespace
+
 std::string FormatTableSchema(const TableSpec& spec) {
   JsonDocument columns = JsonDocument::array();
   for (const ColumnSpec& column : spec.columns) {
-    JsonDocument entry = JsonDocument::object();
-    entry["name"] = std::string(column.name);
-    entry["type"] = std::string(TypeName(column.type));
-    if (!column.legacy_name.empty()) {
-      entry["legacy_name"] = std::string(column.legacy_name);
-    }
-    if (column.type == ColumnType::kInteger) {
-      entry["minimum"] = column.minimum;
-      entry["maximum"] = column.maximum;
-    }
-    if (column.type == ColumnType::kReference) {
-      entry["references"] = std::string(column.references);
-    }
-    if (column.optional && (column.type == ColumnType::kReference ||
-                            column.type == ColumnType::kText)) {
-      entry["optional"] = true;
-    }
-    if (column.type == ColumnType::kBytes) {
-      entry["bytes"] = column.maximum;
-    }
-    if (column.type == ColumnType::kEnum || column.type == ColumnType::kFlags) {
-      const auto named = [&column](std::span<const EnumValue> domain) {
-        JsonDocument values = JsonDocument::object();
-        for (const auto& value : domain) {
-          if (value.code >= column.minimum && value.code <= column.maximum) {
-            values[std::to_string(value.code)] = value.name;
-          }
-        }
-        return values;
-      };
-      if (column.variants.empty()) {
-        entry["enum"] = named(column.enumeration);
-      } else {
-        entry["selected_by"] = std::string(column.selector);
-        JsonDocument variants = JsonDocument::array();
-        for (const EnumVariant& variant : column.variants) {
-          JsonDocument when = JsonDocument::array();
-          for (const std::string_view cell : variant.when) {
-            when.push_back(std::string(cell));
-          }
-          variants.push_back(
-              {{"when", std::move(when)}, {"enum", named(variant.values)}});
-        }
-        entry["variants"] = std::move(variants);
-      }
-      entry["legacy_numeric_aliases"] = column.type == ColumnType::kEnum;
-      if (!column.legacy_values.empty()) {
-        JsonDocument legacy = JsonDocument::object();
-        for (const auto& value : column.legacy_values) {
-          legacy[std::to_string(value.code)] = value.name;
-        }
-        entry["legacy_values"] = std::move(legacy);
-      }
-      if (column.type == ColumnType::kFlags) {
-        entry["separator"] = "|";
-        entry["empty_set"] = "none";
-      }
-    }
-
-    entry["description"] = std::string(column.description);
-    columns.push_back(std::move(entry));
+    columns.push_back(ColumnSchema(column));
     if (columns.size() == 1) {
       columns.push_back(
           {{"name", kDisplayName},
