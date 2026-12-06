@@ -82,38 +82,53 @@ std::expected<std::string, std::string> ReadText(const fs::path& path) {
     return std::unexpected(
         std::format("cannot read {}", Platform::PathText(path)));
   }
-  return std::string(std::istreambuf_iterator<char>(file), {});
+  std::string text(std::istreambuf_iterator<char>(file), {});
+  if (file.bad()) {
+    return std::unexpected(
+        std::format("cannot read {}", Platform::PathText(path)));
+  }
+  return text;
 }
 
-// A table file as it was when the tables were read.
-struct FileStamp {
-  fs::file_time_type written;
-  std::uintmax_t size = 0;
+struct TableSnapshot {
+  std::array<std::string, kZoneTableCount> tables;
+  std::optional<std::string> actions;
 
-  bool operator==(const FileStamp&) const = default;
+  bool operator==(const TableSnapshot&) const = default;
+
+  std::expected<std::string, std::string> Read(std::string_view path) const {
+    for (const ZoneTable table : kZoneTables) {
+      if (path == ZoneTablePath(table)) {
+        return tables.at(static_cast<std::size_t>(table));
+      }
+    }
+    if (path == kActionsPath && actions) return *actions;
+    return std::unexpected(
+        std::format("no captured zone table input {}", path));
+  }
 };
-// The zone tables', then the action catalog's, which limbs name actions from.
-using TableStamps = std::array<FileStamp, kZoneTableCount + 1>;
 
-std::optional<TableStamps> StampsOf(const fs::path& root) {
-  TableStamps stamps{};
+std::expected<TableSnapshot, std::string> SnapshotOf(const fs::path& root) {
+  TableSnapshot snapshot;
   for (const ZoneTable table : kZoneTables) {
     const fs::path path = root / Platform::Utf8Path(ZoneTablePath(table));
-    FileStamp& stamp = stamps.at(static_cast<std::size_t>(table));
-    std::error_code error;
-    stamp.written = fs::last_write_time(path, error);
-    if (!error) stamp.size = fs::file_size(path, error);
-    if (error) return std::nullopt;
+    auto text = ReadText(path);
+    if (!text) return std::unexpected(text.error());
+    snapshot.tables.at(static_cast<std::size_t>(table)) = *std::move(text);
   }
-  // Tables whose limbs name no action read without a catalog, so a missing
-  // one stamps as empty.
   const fs::path actions = root / Platform::Utf8Path(kActionsPath);
-  FileStamp& stamp = stamps.back();
   std::error_code error;
-  stamp.written = fs::last_write_time(actions, error);
-  if (!error) stamp.size = fs::file_size(actions, error);
-  if (error) stamp = {};
-  return stamps;
+  const bool has_actions = fs::exists(actions, error);
+  if (error) {
+    return std::unexpected(
+        std::format("{}: {}", Platform::PathText(actions), error.message()));
+  }
+  if (has_actions) {
+    auto text = ReadText(actions);
+    if (!text) return std::unexpected(text.error());
+    snapshot.actions = *std::move(text);
+  }
+  return snapshot;
 }
 
 // The zone tables last read, kept while their files are unchanged: a zone
@@ -121,30 +136,27 @@ std::optional<TableStamps> StampsOf(const fs::path& root) {
 class ZoneTableCache {
  public:
   std::expected<SharedZoneRecords, std::string> Load(const fs::path& root) {
-    const std::optional<TableStamps> stamps = StampsOf(root);
+    auto snapshot = SnapshotOf(root);
+    if (!snapshot) return std::unexpected(snapshot.error());
     const std::scoped_lock lock(mutex_);
-    if (stamps && zones_ && root == root_ && *stamps == stamps_) {
+    if (zones_ && root == root_ && *snapshot == snapshot_) {
       return zones_;
     }
-    auto zones = ReadZoneTables([&root](std::string_view path)
-                                    -> std::expected<std::string, std::string> {
-      return ReadText(root / Platform::Utf8Path(path));
-    });
+    auto zones = ReadZoneTables(
+        [&snapshot](std::string_view path) { return snapshot->Read(path); });
     if (!zones) return std::unexpected(zones.error());
     auto shared =
         std::make_shared<const std::vector<ZoneRecord>>(std::move(*zones));
-    if (stamps) {
-      root_ = root;
-      stamps_ = *stamps;
-      zones_ = shared;
-    }
+    root_ = root;
+    snapshot_ = *std::move(snapshot);
+    zones_ = shared;
     return shared;
   }
 
  private:
   std::mutex mutex_;
   fs::path root_;
-  TableStamps stamps_{};
+  TableSnapshot snapshot_;
   SharedZoneRecords zones_;
 };
 

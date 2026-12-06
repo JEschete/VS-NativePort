@@ -77,8 +77,9 @@ struct ZoneFileResolver {
 
 using SharedZoneRecords = std::shared_ptr<const std::vector<ZoneRecord>>;
 
-// The zone tables under `store`'s root, read once while their files are
-// unchanged.
+// The zone tables under `store`'s root. Reuses immutable records only when
+// the captured CSV contents (including the action catalog) are identical;
+// a changed snapshot is validated before replacing the cached records.
 [[nodiscard]] std::expected<SharedZoneRecords, std::string>
 LoadConvertedZoneTables(const DataStore& store);
 

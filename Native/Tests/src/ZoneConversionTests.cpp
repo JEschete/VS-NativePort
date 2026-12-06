@@ -193,6 +193,15 @@ std::expected<Bytes, std::string> Load(const ModelRoot& root) {
   return content::LoadConvertedZone(*content::DataStore::Get(), kZoneSector);
 }
 
+std::expected<content::SharedZoneRecords, std::string> LoadTables(
+    const ModelRoot& root) {
+  content::DataStore::ScopedOverride restore;
+  if (auto opened = content::DataStore::Open(root.Root()); !opened) {
+    return std::unexpected(opened.error());
+  }
+  return content::LoadConvertedZoneTables(*content::DataStore::Get());
+}
+
 Bytes Loaded(const ModelRoot& root) {
   auto bytes = Load(root);
   INFO(ErrorOf(bytes));
@@ -977,6 +986,86 @@ TEST_CASE("Zone conversion tracks removed room naming sources",
   REQUIRE_FALSE(converted.has_value());
   CHECK(OutputFiles(root) == before);
   CHECK(ReadText(root.Root() / "manifest.json") == recorded);
+}
+
+TEST_CASE("Zone runtime reloads same-size same-timestamp authoring edits",
+          "[content-tables][znd][zone-cache]") {
+  auto zone = SampleZone();
+  zone.enemies.at(0).data.at(kHpAt) = std::byte{0x2C};
+  zone.enemies.at(0).data.at(kHpAt + 1) = std::byte{0x01};
+  const ModelRoot root(ZoneSources(Encoded(zone)));
+  RecordArchetype(root.Root());
+  REQUIRE(Convert(root).converted == 1);
+  CHECK(Loaded(root) == Encoded(zone));
+  const auto previous = LoadTables(root);
+  if (!previous) FAIL(previous.error());
+  const fs::path path = TableFile(root, ZoneTable::kEnemies);
+  const auto stamp = fs::last_write_time(path);
+  EditTable(root, ZoneTable::kEnemies, ",300,", ",301,");
+  fs::last_write_time(path, stamp);
+  zone.enemies.at(0).data.at(kHpAt) = std::byte{0x2D};
+  CHECK(Loaded(root) == Encoded(zone));
+  const auto current = LoadTables(root);
+  if (!current) FAIL(current.error());
+  CHECK(*current != *previous);
+  CHECK((*previous)->at(0).enemies.at(0).data.at(kHpAt) == std::byte{0x2C});
+}
+
+TEST_CASE("Failed zone table reloads preserve the last valid snapshot",
+          "[content-tables][znd][zone-cache]") {
+  const ModelRoot root(ZoneSources(Encoded(SampleZone())));
+  RecordArchetype(root.Root());
+  REQUIRE(Convert(root).converted == 1);
+  const auto previous = LoadTables(root);
+  if (!previous) FAIL(previous.error());
+  fs::path path;
+  SECTION("missing required table") {
+    path = TableFile(root, ZoneTable::kEnemies);
+  }
+  SECTION("missing referenced actions") {
+    path = root.Root() / fs::path(content::kActionsPath);
+  }
+  const std::string valid = ReadText(path);
+  const auto stamp = fs::last_write_time(path);
+  REQUIRE(fs::remove(path));
+  CHECK_FALSE(LoadTables(root).has_value());
+  WriteText(path, valid);
+  fs::last_write_time(path, stamp);
+  CHECK(LoadTables(root) == previous);
+}
+
+TEST_CASE("Zone runtime rejects metadata-preserving invalid edits",
+          "[content-tables][znd][zone-cache]") {
+  const ModelRoot root(ZoneSources(Encoded(SampleZone())));
+  RecordArchetype(root.Root());
+  REQUIRE(Convert(root).converted == 1);
+  const auto previous = LoadTables(root);
+  if (!previous) FAIL(previous.error());
+  fs::path path;
+  std::string from;
+  std::string to;
+  SECTION("malformed zone field") {
+    path = TableFile(root, ZoneTable::kZones);
+    from = ",7,";
+    to = ",x,";
+  }
+  SECTION("missing action identity") {
+    path = root.Root() / fs::path(content::kActionsPath);
+    from = "action.rend,";
+    to = "action.xxxx,";
+  }
+  const auto stamp = fs::last_write_time(path);
+  const std::string valid = ReadText(path);
+  std::string edited = valid;
+  const auto at = edited.find(from);
+  REQUIRE(at != std::string::npos);
+  edited.replace(at, from.size(), to);
+  WriteText(path, edited);
+  fs::last_write_time(path, stamp);
+  CHECK_FALSE(LoadTables(root).has_value());
+  WriteText(path, valid);
+  fs::last_write_time(path, stamp);
+  CHECK(LoadTables(root) == previous);
 }
 
 // A zone read that loaded from its conversion has no disc request, yet stays

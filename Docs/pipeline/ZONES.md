@@ -170,7 +170,9 @@ would have filled from `Content::LoadConvertedZone` and never reads the zone fil
 update. This is **EC-04-T-ZND**, not completion of #199: the native input is still repacked in memory for an
 original-layout consumer. Replace that path with typed zone/enemy definitions; do not make its byte-sized block the
 native authoring or allocation limit.
-- The tables are read once and kept while their files and `battle\actions.csv` are unchanged.
+- The cache compares captured CSV contents, including `battle\actions.csv`, not timestamps or sizes.
+  Changed inputs are parsed from that same snapshot; a failed reload returns an error without replacing
+  the last valid immutable records ([#568](https://github.com/JEschete/VS-NativePort/issues/568)).
 - Each texture image must name its zone and that zone's manifest hash, and is rebuilt into its TIM (`Content::TimFromImage` and `EncodeTim`, shared with the importer).
 - A table error names the file, line and column. An unknown room, archetype, action, kind or image, a stale image, or a zone rebuilt larger than the read's block is refused with the cause logged. The loader then refuses the zone as a failed read.
 - `RequireConversions` refuses to start without a current `znd-tables` output for every zone.
