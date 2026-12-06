@@ -114,7 +114,7 @@ void CheckEnvironment(const ExtractedRoom& room,
         (native.freeze_effect_id > kNoFreezeEffect));
   CheckFall(environment, native);
   CHECK(environment.intensity.base == native.weather_intensity);
-  CHECK(environment.wind_strength.limit == native.wind_strength_limit);
+  CHECK(environment.wind_elevation.limit == native.wind_strength_limit);
 }
 
 }  // namespace
@@ -170,7 +170,10 @@ void CheckEnemyPosition(const content::RoomEnemyPlacement& enemy,
                         const VS::Field::MpdEnemySpawn& native) {
   CHECK(enemy.tile_x == native.tile_x);
   CHECK(enemy.tile_z == native.tile_z);
-  CHECK(enemy.surface == native.surface);
+  // Templated enemies read the layer bit; untemplated ones the whole byte.
+  const bool untemplated = native.enemy_id == content::kRoomUntemplatedEnemy;
+  const std::uint32_t surface = native.surface;
+  CHECK(enemy.surface == (untemplated ? surface : surface & 1U));
   CHECK(enemy.facing_quadrant == native.facing_quadrant);
 }
 
@@ -180,7 +183,7 @@ void CheckEnemy(const content::RoomEnemyPlacement& enemy,
   CHECK(enemy.enemy == native.enemy_id);
   CHECK(enemy.slot == native.slot);
   CHECK(enemy.retain_after_defeat == (native.retain_after_defeat != 0));
-  CHECK(enemy.variant == native.variant);
+  CHECK(enemy.variant == (native.variant & 1U));
   CHECK(enemy.combat_pose == native.combat_pose);
   CheckEnemyPosition(enemy, native);
   CheckEnemyDrop(enemy, native);
@@ -198,7 +201,7 @@ void CheckObject(const content::RoomObjectPlacement& object,
   if (object.slot) CHECK(*object.slot == native.slot);
   CHECK(object.tile_x == native.tile_x);
   CHECK(object.tile_z == native.tile_z);
-  CHECK(object.surface == native.surface);
+  CHECK(object.surface == (native.surface & content::kRoomObjectSurfaceBits));
   CHECK(object.facing_quadrant == native.facing_quadrant);
 }
 

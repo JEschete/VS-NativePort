@@ -2,7 +2,7 @@
 
 ## Current state
 
-Source revision: `main` at the placement AI names slice (`mpd-room` 6). Work in progress: [#198](https://github.com/JEschete/VS-NativePort/issues/198) (rooms, #217 step 29). Its evidence is in the #198 comments, one per slice.
+Source revision: `main` at the D26 room names slice (`mpd-room` 7). Work in progress: [#198](https://github.com/JEschete/VS-NativePort/issues/198) (rooms, #217 step 29). Its evidence is in the #198 comments, one per slice.
 
 - **Converted rooms.** `VS.Extract rooms` (also run by `extract`) converts all 512 `MAP\*.MPD` rooms into `rooms\<name>\`:
   - `room.json` and its navigation, gameplay and effect families;
@@ -15,15 +15,15 @@ Source revision: `main` at the placement AI names slice (`mpd-room` 6). Work in 
 - **The MPD bridge is retired (slice 20b).** EC-04-T-MPD is retired in the EC register. F00572 and F00590 are retired by `Field::RoomInstance`. The MPD encoders keep only the container limits, and validation holds the runtime's domains (slice 20a). A room past the MPD tables, such as a 17th floor trigger, loads.
 - **Consumers.** Every room consumer reads typed records: camera bounds, lighting, environment, tiled background, view occlusion, effects, sounds, chests and loot, floor and lock triggers, doors, platforms, collision and tile cells, AI navigation, geometry, the minimap, lifecycle, events, placements, the save summary artwork and snapshot validation.
 - **Named loot and placements (`mpd-room` 5 and 6).** Room loot names its categories, damage, costs and difficulties as the zone tables do (`e1c20e61d`). An enemy placement names its `story_progress` spawn test (script flag 0x82), AI `decision`, the group it `follows_group`, its `wander` (`roam` or a centre and radius) and its `template_override`, which now reaches the actor's AI settings with its flag ([ROOMS.md §6.3](pipeline/ROOMS.md)). Override bits without their flag, which the game never reads, are import patches.
+- **D26 names (`mpd-room` 7).** Every one of the 676 properties and `$defs` in the 11 room schemas has a description, and `RoomSchemaDescriptionTests` keeps them described. Placements and door entries give a tile `layer` and `drops_in`, enemies a `palette_set` and named `combat_pose`, objects `raised_tiles`; tile cells name the three AI detour and exposure bits, and the weather its `wind_elevation`. Placement bits the game never reads are import patches.
 - **Authored ids.** Traps name their action by id (`cade0aae6`). A floor trigger needs a `room_trigger` tile cell ([#564](https://github.com/JEschete/VS-NativePort/issues/564), closed). The lighting fallback's unread top byte is import provenance (`d377e1c39`, blocker B1). A room's `tiled_background` is a converted layout id (`10e398f5c`, [BACKGROUNDS.md](pipeline/BACKGROUNDS.md)).
 - **Unsupplied texels (B2, B3).** MAP073's page 704 polygons sample whatever an earlier zone left there, and nothing in the game enters MAP073. Three image effects (MAP146, MAP102, MAP136) copy only texels their zone supplies no texture for and no room polygon samples (`86165792b`). Those three rooms are reached in normal play.
 - **Edited rooms in play.** A glTF vertex move, 17 floor triggers, rejection diagnostics, re-entry and save/load are shown on #198.
 
 ## Next
 
-1. **D26 audit.** 387 of the 676 named properties and `$defs` in the 11 room schemas have no description; describe each with its unit, role and consumer (most meanings are in `Content/RoomGameplay.hpp`), and add a check that keeps them described. Describe the minimap `hidden-*` door bits (each hides the door; `entered` is runtime state).
-2. **Cold read.** Five seeded records per room family, in the [FIELD_LOCATIONS.md §4.9.1](pipeline/FIELD_LOCATIONS.md) form, with each edit checked by schema, consumer and round trip.
-3. **Close-out.** Walk each #198 criterion against its evidence; run the full Debug and Release suites and `regression.py record`/`check` (the new test names enter the baseline).
+1. **Cold read.** Five seeded records per room family, in the [FIELD_LOCATIONS.md §4.9.1](pipeline/FIELD_LOCATIONS.md) form, with each edit checked by schema, consumer and round trip.
+2. **Close-out.** Walk each #198 criterion against its evidence; run the full Debug and Release suites and `regression.py record`/`check` (the new test names enter the baseline).
 
 References into other domains keep those domains' current ids: enemies and zones (`enemy.map.zoneNNN.SS`, `zone.map.zoneNNN`) are [#199](https://github.com/JEschete/VS-NativePort/issues/199), area scenes [#201](https://github.com/JEschete/VS-NativePort/issues/201), events [#202](https://github.com/JEschete/VS-NativePort/issues/202), sample banks #253. Script flags stay numbers and saves keep (zone, slot).
 
@@ -38,7 +38,7 @@ Follow-ups, each with its own issue: [#556](https://github.com/JEschete/VS-Nativ
 ## Open limits
 
 - Matched DuckStation states ([ASSET_PIPELINE.md §7.2](ASSET_PIPELINE.md)) are left to owner playtesting; the owner ruled them out as a #198 closing prerequisite.
-- An unconverted room no longer loads from the disc: run `VS.Extract rooms` (or `extract`) after extraction. Data trees converted by an older build need `VS.Extract extract` (or `rooms`) again (`mpd-room` 6).
+- An unconverted room no longer loads from the disc: run `VS.Extract rooms` (or `extract`) after extraction. Data trees converted by an older build need `VS.Extract extract` (or `rooms`) again (`mpd-room` 7).
 - The event VM still runs script bytecode; typed event scripts are [#202](https://github.com/JEschete/VS-NativePort/issues/202).
 - A full-scope `--tidy` (any `gen_solution.py` change) reports 148 older findings: the zone, ZND, catalog and test files of [#559](https://github.com/JEschete/VS-NativePort/issues/559), and two baselined `LegacyGpuTests.cpp` function-size findings whose Catch2 numbers moved (`17a50b4b0`). Scoped `--tidy` also reports older findings in `ContentTests.cpp` and `EventScriptTests.cpp` when a header they include changes.
 - The Debug suite takes about 28 minutes, 20 of them in `[extract]`; `regression.py` runs the two parts as separate processes. Run `[extract]` in Release.

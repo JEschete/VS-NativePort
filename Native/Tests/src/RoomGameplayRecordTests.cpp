@@ -78,7 +78,7 @@ content::RoomEnvironment SampleEnvironment() {
   environment.weather = content::RoomWeatherKind::kRain;
   environment.wind_direction = {.base = 0x100, .limit = 0x200, .interval = 1};
   environment.intensity = {.base = 4, .limit = 8, .interval = 2};
-  environment.wind_strength = {.base = 1, .limit = 3, .interval = 3};
+  environment.wind_elevation = {.base = 1, .limit = 3, .interval = 3};
   environment.weather_area = {
       .origin_x = 1, .origin_z = 2, .end_x = 10, .end_z = 12};
   environment.area_map_scene = 7;
@@ -171,6 +171,7 @@ content::RoomEnemyPlacement SampleEnemy() {
   enemy.disposition = content::RoomDisposition::kNeutral;
   enemy.retain_after_defeat = true;
   enemy.variant = 1;
+  enemy.combat_pose = 2;
   return enemy;
 }
 
@@ -181,6 +182,8 @@ content::RoomObjectPlacement SampleObject() {
   object.flag_max = 2;
   object.tile_x = 4;
   object.tile_z = 5;
+  // Layer 1, raised two tiles.
+  object.surface = 0x21;
   object.facing_quadrant = 1;
   object.model = 0x102;
   object.material = 2;
@@ -423,6 +426,79 @@ TEST_CASE("Placement AI words decode to what the runtime reads",
   }
 }
 
+TEST_CASE("Placement bits the game does not read stay in the import",
+          "[content-tables][mpd][room-play]") {
+  // The enemy record's surface and variant bytes and the object record's
+  // surface byte (0x28-byte placement records).
+  constexpr std::size_t kEnemySurface = 0xD;
+  constexpr std::size_t kVariant = 0x25;
+  constexpr std::size_t kObjectSurface = 0x28 + 0xC;
+  const content::RoomGameplay records = SampleGameplay();
+  content::MpdFile file = Encoded(records, nullptr);
+  const std::span<std::byte> bytes(file.placements);
+  bytes[kEnemySurface] |= std::byte{0x02};
+  bytes[kVariant] |= std::byte{0x04};
+  bytes[kObjectSurface] |= std::byte{0x0E};
+  const auto decoded = Required(Decode(file));
+  CHECK(decoded.records == records);
+  REQUIRE(decoded.import.sections.size() == 1);
+  CHECK(decoded.import.sections.at(0).section ==
+        content::RoomGameplaySection::kPlacements);
+  CHECK(content::EncodeMpdFile(Encoded(decoded.records, &decoded.import)) ==
+        content::EncodeMpdFile(file));
+}
+
+TEST_CASE("An untemplated enemy places on its whole surface byte",
+          "[content-tables][mpd][room-play]") {
+  content::RoomGameplay dropped = SampleGameplay();
+  auto& enemy = std::get<content::RoomEnemyPlacement>(dropped.placements.at(0));
+  enemy.enemy = content::kRoomUntemplatedEnemy;
+  enemy.surface = content::kRoomDropInLayer;
+  const auto decoded_drop = Required(Decode(Encoded(dropped, nullptr)));
+  CHECK(decoded_drop.records == dropped);
+  CHECK(decoded_drop.import.sections.empty());
+  const content::RoomReferences references = SampleReferences();
+  const auto json = Required(content::RoomGameplayJson(dropped, references));
+  const content::JsonDocument& placed = json.at("placements").at(0);
+  CHECK(placed.at("drops_in") == true);
+  CHECK(placed.at("tile").at("layer") == 0);
+  CHECK(Required(content::RoomGameplayOf(Reparsed(json), references,
+                                         "gameplay")) == dropped);
+  content::JsonDocument platform = json;
+  platform["placements"][0]["drops_in"] = false;
+  platform["placements"][0]["tile"]["layer"] = 3;
+  enemy.surface = 3;
+  CHECK(Required(content::RoomGameplayOf(platform, references, "gameplay")) ==
+        dropped);
+  platform["placements"][0].erase("drops_in");
+  CHECK_THAT(ErrorOf(content::RoomGameplayOf(platform, references, "gameplay")),
+             ContainsSubstring("gameplay.placements[0].drops_in"));
+}
+
+TEST_CASE("Placement validation refuses values the game's records do not hold",
+          "[content-tables][mpd][room-play]") {
+  const auto placed_error = [](const auto& edit) {
+    content::RoomGameplay edited = SampleGameplay();
+    edit(edited);
+    return ErrorOf(content::ValidateRoomGameplay(edited));
+  };
+  CHECK(
+      placed_error([](content::RoomGameplay& edited) {
+        std::get<content::RoomEnemyPlacement>(edited.placements.at(0)).surface =
+            2;
+      }) == "placements record 0: layer 2 is past 1 or palette set 1 past 1");
+  CHECK(placed_error([](content::RoomGameplay& edited) {
+          std::get<content::RoomEnemyPlacement>(edited.placements.at(0))
+              .combat_pose = content::kRoomCombatPoses;
+        }) == "placements record 0: combat pose 3 is not 0 to 2");
+  CHECK(placed_error([](content::RoomGameplay& edited) {
+          std::get<content::RoomObjectPlacement>(edited.placements.at(1))
+              .surface = 0x23;
+        }) ==
+        "placements record 1: surface 0x23 is not a layer and raised "
+        "tiles");
+}
+
 TEST_CASE("The gameplay JSON form matches its fixture and reads back",
           "[content-tables][mpd][room-play]") {
   const content::RoomReferences references = SampleReferences();
@@ -445,6 +521,12 @@ TEST_CASE("The gameplay JSON reader names the member at fault",
   };
   const std::vector<Edit> edits{
       {"/doors/0/extra", 1, "gameplay.doors[0] has an unknown member 'extra'"},
+      {"/doors/0/entry/drops_in", true,
+       "gameplay.doors[0].entry.tile: a drop in lands on layer 0, not 2"},
+      {"/doors/0/entry/tile/layer", 7,
+       "gameplay.doors[0].entry.tile.layer must be a whole number from 0 to 6"},
+      {"/doors/0/entry/surface", 2,
+       "gameplay.doors[0].entry has an unknown member 'surface'"},
       {"/doors/0/target", "room.untitled-999", "gameplay.doors[0].target"},
       {"/environment/sky/zenith", "red",
        "gameplay.environment.sky.zenith must be a colour #rrggbb"},
@@ -463,6 +545,21 @@ TEST_CASE("The gameplay JSON reader names the member at fault",
        "gameplay.placements[0].disposition must be one of"},
       {"/placements/0/slot", 1,
        "placements record 0: actor slot 1 is not 0 or 2 to 9"},
+      {"/placements/0/tile/layer", 2,
+       "gameplay.placements[0].tile.layer must be a whole number from 0 to 1"},
+      {"/placements/0/drops_in", false,
+       "gameplay.placements[0] has an unknown member 'drops_in'"},
+      {"/placements/0/palette_set", 2,
+       "gameplay.placements[0].palette_set must be a whole number from 0 to 1"},
+      {"/placements/0/combat_pose", "crouching",
+       "gameplay.placements[0].combat_pose must be one of idle, ready, "
+       "alternate-ready"},
+      {"/placements/0/combat_pose", 1, "gameplay.placements[0].combat_pose"},
+      {"/placements/1/tile/layer", 2,
+       "gameplay.placements[1].tile.layer must be a whole number from 0 to 1"},
+      {"/placements/1/raised_tiles", 16,
+       "gameplay.placements[1].raised_tiles must be a whole number from 0 to "
+       "15"},
       {"/placements/0/ai/decision", "chase",
        "gameplay.placements[0].ai.decision must be one of"},
       {"/placements/0/ai/follows_group", 16,

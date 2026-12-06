@@ -40,6 +40,11 @@ struct RoomSlotRef {
   friend bool operator==(const RoomSlotRef&, const RoomSlotRef&) = default;
 };
 
+// The tile layer of a drop in: the actor falls onto layer 0 from above
+// (Actors/ActorPlacement.hpp kDropPlacementLayer). Layers 0 and 1 are the
+// room's; 2 + n is moving platform n.
+inline constexpr std::uint32_t kRoomDropInLayer = 7;
+
 struct RoomDoor {
   // The trigger tile in 128-unit tiles; layers 2 and up match any tile on the
   // layer (Field/DoorMatches.cpp, PlatformLayers.hpp kFirstPlatformLayer).
@@ -52,8 +57,9 @@ struct RoomDoor {
   std::uint32_t required_flag = 0;
   std::uint32_t required_flag_value = 0;
   // Ashley's arrival in the target room (RoomLoading.cpp
-  // PlaceAshleyAtRoomEntrance): tile, collision surface, facing quadrant
-  // (x 64 of 256), a 0x40-unit step inward, and the walk-in facing rule
+  // PlaceAshleyAtRoomEntrance): tile, tile layer (0 and 1 the room's layers,
+  // 2 + n moving platform n, or kRoomDropInLayer), facing quadrant (x 64 of
+  // 256), a 0x40-unit step inward, and the walk-in facing rule
   // (ActorCommandsLive.cpp DoorEntryFacing).
   std::uint32_t entry_tile_x = 0;
   std::uint32_t entry_tile_z = 0;
@@ -131,11 +137,14 @@ struct RoomEnvironment {
   // Trap damage input (TrapsLive.cpp).
   std::uint32_t trap_level = 0;
   RoomWeatherKind weather = RoomWeatherKind::kNone;
-  // Angles 4096 = 360 degrees.
+  // The particle velocity's azimuth, 4096 = 360 degrees (Effects/WeatherPool
+  // WeatherVelocityOf).
   RoomWeatherDrift wind_direction;
   // Volume through a 16-entry table (Environment.cpp ApplyWeatherIntensity).
   RoomWeatherDrift intensity;
-  RoomWeatherDrift wind_strength;
+  // The particle velocity's elevation angle, 4096 = 360 degrees: its sine
+  // gives the vertical speed and its cosine scales the x and z speed.
+  RoomWeatherDrift wind_elevation;
   RoomWeatherArea weather_area;
   // The SMALL/SCENnnn.ARM area map (MapLoading.cpp); the scene id scheme
   // waits on #201.
@@ -388,6 +397,10 @@ struct RoomEnemyPlacement {
   RoomSceneTest scene_test = RoomSceneTest::kNone;
   std::uint32_t tile_x = 0;
   std::uint32_t tile_z = 0;
+  // The tile layer. A templated enemy reads bit 0 (ActorSpawning.cpp
+  // RoomEnemyPlacement; the import keeps the others); an untemplated one
+  // places on the whole byte, a platform layer or kRoomDropInLayer
+  // (Field/RoomLoading.cpp SpawnEnemyPlacement).
   std::uint32_t surface = 0;
   std::uint32_t facing_quadrant = 0;
   RoomEnemyAi ai{};
@@ -397,13 +410,28 @@ struct RoomEnemyPlacement {
   RoomDisposition disposition = RoomDisposition::kHostile;
   // Sets spawn flag 0x80.
   bool retain_after_defeat = false;
-  // Bit 0 requests a model (ActorSpawning.cpp).
+  // The body model's palette set, 0 or 1 (ActorSpawning.cpp reads bit 0; the
+  // import keeps the others).
   std::uint32_t variant = 0;
-  // Applied without a remembered AI state (ActorSpawning.cpp).
+  // The pose a spawn without a remembered AI state takes, a kRoomCombatPoses
+  // index (Battle/ActionAnimations.cpp SetEnemyCombatPose).
   std::uint32_t combat_pose = 0;
   friend bool operator==(const RoomEnemyPlacement&,
                          const RoomEnemyPlacement&) = default;
 };
+
+// RoomEnemyPlacement::combat_pose: idle, ready and alternate ready.
+inline constexpr std::uint32_t kRoomCombatPoses = 3;
+
+// RoomObjectPlacement::surface: the tile layer in bit 0 and, in bits 4-7, the
+// 128-unit tiles the gimmick sits above its support height
+// (Field/GimmickResources.cpp). The game reads no other bit.
+inline constexpr std::uint32_t kRoomObjectLayerMask = 1;
+inline constexpr unsigned kRoomObjectRaisedShift = 4;
+inline constexpr std::uint32_t kRoomObjectRaisedMax = 15;
+inline constexpr std::uint32_t kRoomObjectSurfaceBits =
+    // NOLINTNEXTLINE(whitespace/indent_namespace): wrapped constant.
+    kRoomObjectLayerMask | (kRoomObjectRaisedMax << kRoomObjectRaisedShift);
 
 struct RoomObjectPlacement {
   // Visible while flag_min <= script flag `flag` <= flag_max.
@@ -414,6 +442,7 @@ struct RoomObjectPlacement {
   std::optional<std::uint32_t> slot{};
   std::uint32_t tile_x = 0;
   std::uint32_t tile_z = 0;
+  // The layer and raised tiles (kRoomObjectLayerMask, kRoomObjectRaisedShift).
   std::uint32_t surface = 0;
   std::uint32_t facing_quadrant = 0;
   std::uint32_t model = 0;

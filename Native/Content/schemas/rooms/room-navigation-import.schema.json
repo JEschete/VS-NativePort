@@ -73,7 +73,7 @@
         "additionalProperties": false,
         "required": ["record", "freeze_tint_value", "unused_slots"],
         "properties": {
-          "record": { "$ref": "#/$defs/uint32" },
+          "record": { "$ref": "#/$defs/uint32", "description": "The platform's index in navigation.platforms (its MPD platform record)." },
           "freeze_tint_value": {
             "description": "The nonzero freeze tint field when it is not 3, or null.",
             "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/uint32" }]
@@ -87,16 +87,18 @@
     }
   },
   "$defs": {
-    "uint32": { "type": "integer", "minimum": 0, "maximum": 4294967295 },
+    "uint32": { "type": "integer", "minimum": 0, "maximum": 4294967295, "description": "An unsigned 32-bit integer." },
     "bytes": {
       "description": "Bytes as lowercase hexadecimal, two digits a byte.",
       "type": "string",
       "pattern": "^([0-9a-f]{2})*$"
     },
     "optional_bytes": {
+      "description": "Stored bytes, or null when the canonical encoding rebuilds them.",
       "oneOf": [{ "type": "null" }, { "$ref": "#/$defs/bytes" }]
     },
     "record_values": {
+      "description": "Records whose stored value is not the canonical one, by record index.",
       "type": "array",
       "items": {
         "type": "object",

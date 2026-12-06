@@ -679,31 +679,34 @@ Result<RoomTileCell> CellOf(const JsonDocument& json,
           {"surface_kind", "slope", "blocks_sphere", "passability",
            "event_trigger", "door", "room_trigger", "pit", "occludes_view",
            "sphere_floor", "no_gimmick", "ai_area", "ai_no_walk",
-           "ai_no_flight", "ai_terrain_classes"});
+           "ai_no_flight", "ai_target_exposed", "ai_flight_detour_stop",
+           "ai_walk_detour_stop"});
       !only) {
     return std::unexpected(only.error());
   }
   RoomTileCell cell;
-  for (auto [key, field] :
-       {std::pair{"surface_kind", &cell.surface_kind},
-        std::pair{"ai_area", &cell.ai_area},
-        std::pair{"ai_terrain_classes", &cell.ai_terrain_classes}}) {
+  for (auto [key, field] : {std::pair{"surface_kind", &cell.surface_kind},
+                            std::pair{"ai_area", &cell.ai_area}}) {
     if (members.Find(key) == nullptr) continue;
     auto value = members.Unsigned(key, kU32Max);
     if (!value) return std::unexpected(value.error());
     *field = static_cast<std::uint32_t>(*value);
   }
-  for (auto [key, field] : {std::pair{"slope", &cell.slope},
-                            std::pair{"blocks_sphere", &cell.blocks_sphere},
-                            std::pair{"event_trigger", &cell.event_trigger},
-                            std::pair{"door", &cell.door},
-                            std::pair{"room_trigger", &cell.room_trigger},
-                            std::pair{"pit", &cell.pit},
-                            std::pair{"occludes_view", &cell.occludes_view},
-                            std::pair{"sphere_floor", &cell.sphere_floor},
-                            std::pair{"no_gimmick", &cell.no_gimmick},
-                            std::pair{"ai_no_walk", &cell.ai_no_walk},
-                            std::pair{"ai_no_flight", &cell.ai_no_flight}}) {
+  for (auto [key, field] :
+       {std::pair{"slope", &cell.slope},
+        std::pair{"blocks_sphere", &cell.blocks_sphere},
+        std::pair{"event_trigger", &cell.event_trigger},
+        std::pair{"door", &cell.door},
+        std::pair{"room_trigger", &cell.room_trigger},
+        std::pair{"pit", &cell.pit},
+        std::pair{"occludes_view", &cell.occludes_view},
+        std::pair{"sphere_floor", &cell.sphere_floor},
+        std::pair{"no_gimmick", &cell.no_gimmick},
+        std::pair{"ai_no_walk", &cell.ai_no_walk},
+        std::pair{"ai_no_flight", &cell.ai_no_flight},
+        std::pair{"ai_target_exposed", &cell.ai_target_exposed},
+        std::pair{"ai_flight_detour_stop", &cell.ai_flight_detour_stop},
+        std::pair{"ai_walk_detour_stop", &cell.ai_walk_detour_stop}}) {
     if (members.Find(key) == nullptr) continue;
     auto value = members.Boolean(key);
     if (!value) return std::unexpected(value.error());

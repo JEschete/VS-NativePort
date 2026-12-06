@@ -48,7 +48,7 @@ Result CheckEnvironment(const std::optional<RoomEnvironment>& environment) {
   if (auto drift = CheckDrift(environment->intensity, "intensity"); !drift) {
     return drift;
   }
-  return CheckDrift(environment->wind_strength, "wind strength");
+  return CheckDrift(environment->wind_elevation, "wind elevation");
 }
 
 template <std::size_t kCorners>
@@ -177,6 +177,16 @@ Result CheckEnemy(const RoomEnemyPlacement& enemy, std::size_t index) {
       (enemy.ai.wander_x != 0 || enemy.ai.wander_z != 0)) {
     return Fail(std::format("{}: a roaming wander has no centre", where));
   }
+  const std::uint32_t layers =
+      enemy.enemy == kRoomUntemplatedEnemy ? kRoomDropInLayer : 1;
+  if (enemy.surface > layers || enemy.variant > 1) {
+    return Fail(std::format("{}: layer {} is past {} or palette set {} past 1",
+                            where, enemy.surface, layers, enemy.variant));
+  }
+  if (enemy.combat_pose >= kRoomCombatPoses) {
+    return Fail(std::format("{}: combat pose {} is not 0 to 2", where,
+                            enemy.combat_pose));
+  }
   return {};
 }
 
@@ -185,6 +195,11 @@ Result CheckObject(const RoomObjectPlacement& object, std::size_t index) {
   if (object.material >= kMaterialCodes) {
     return Fail(std::format("placements record {}: material {} is unknown",
                             index, object.material));
+  }
+  if ((object.surface & ~kRoomObjectSurfaceBits) != 0) {
+    return Fail(std::format(
+        "placements record {}: surface {:#x} is not a layer and raised tiles",
+        index, object.surface));
   }
   return {};
 }

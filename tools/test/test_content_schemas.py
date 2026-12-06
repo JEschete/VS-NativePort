@@ -627,6 +627,8 @@ class RoomNavigationSchemaTests(SchemaChecks, unittest.TestCase):
             "a docked deck": lambda d: d["platforms"][0]["deck_cell"].update(
                 door=True
             ),
+            "the old terrain classes": tile_cell(ai_terrain_classes=1),
+            "a numbered exposed flag": tile_cell(ai_target_exposed=1),
         }
 
 
@@ -686,11 +688,30 @@ class RoomGameplaySchemaTests(SchemaChecks, unittest.TestCase):
         def enemy(d: dict) -> dict:
             return d["placements"][0]
 
+        def untemplated(**changes):
+            def edit(d: dict) -> None:
+                enemy(d).update(template=None, **changes)
+
+            return edit
+
+        def entry(d: dict) -> dict:
+            return door(d)["entry"]
+
+        def weather(d: dict) -> dict:
+            return d["environment"]["weather"]
+
         return {
             "an unknown member": lambda d: d.update(extra=1),
             "no loot member": lambda d: d.pop("loot"),
             "a door without a gate member": lambda d: door(d).pop("gate"),
             "a negative door tile": lambda d: door(d)["tile"].update(x=-1),
+            "a drop in on layer 2": lambda d: entry(d).update(drops_in=True),
+            "an entry on layer 7": lambda d: entry(d)["tile"].update(layer=7),
+            "an entry without drops_in": lambda d: entry(d).pop("drops_in"),
+            "the numbered entry surface": lambda d: entry(d).update(surface=2),
+            "the old wind strength": lambda d: weather(d).update(
+                wind_strength=weather(d).pop("wind_elevation")
+            ),
             "an uppercase colour": lambda d: d["environment"]["sky"].update(
                 zenith="#ABCDEF"
             ),
@@ -742,6 +763,27 @@ class RoomGameplaySchemaTests(SchemaChecks, unittest.TestCase):
                 code="0A"
             ),
             "actor slot 1": lambda d: enemy(d).update(slot=1),
+            "a templated enemy on layer 2": lambda d: enemy(d)["tile"].update(
+                layer=2
+            ),
+            "a templated enemy dropping in": lambda d: enemy(d).update(
+                drops_in=False
+            ),
+            "an untemplated enemy without drops_in": untemplated(),
+            "an untemplated drop in on layer 1": untemplated(drops_in=True),
+            "an untemplated enemy on layer 7": lambda d: (
+                untemplated(drops_in=False)(d),
+                enemy(d)["tile"].update(layer=7),
+            ),
+            "the numbered surface": lambda d: enemy(d).update(surface=1),
+            "palette set 2": lambda d: enemy(d).update(palette_set=2),
+            "the old variant": lambda d: enemy(d).update(
+                variant=enemy(d).pop("palette_set")
+            ),
+            "a numbered combat pose": lambda d: enemy(d).update(combat_pose=2),
+            "an unknown combat pose": lambda d: enemy(d).update(
+                combat_pose="crouching"
+            ),
             "a numbered decision": lambda d: enemy(d)["ai"].update(decision=4),
             "an unknown decision": lambda d: enemy(d)["ai"].update(
                 decision="chase"
@@ -783,6 +825,15 @@ class RoomGameplaySchemaTests(SchemaChecks, unittest.TestCase):
             ].update(material=3),
             "an unknown placement kind": lambda d: d["placements"][1].update(
                 kind="npc"
+            ),
+            "an object on layer 2": lambda d: d["placements"][1]["tile"].update(
+                layer=2
+            ),
+            "an object raised 16 tiles": lambda d: d["placements"][1].update(
+                raised_tiles=16
+            ),
+            "the numbered object surface": lambda d: d["placements"][1].update(
+                surface=0
             ),
             "a blade without its evil class": lambda d: d["loot"]["weapon"][
                 "blade"
@@ -828,6 +879,16 @@ class RoomGameplaySchemaTests(SchemaChecks, unittest.TestCase):
         }
 
 
+    def test_an_untemplated_enemy_drops_in_or_stands_on_any_layer(self) -> None:
+        for drops_in, layer in ((True, 0), (False, 0), (False, 6)):
+            with self.subTest(drops_in=drops_in, layer=layer):
+                document = copy.deepcopy(self.sample)
+                enemy = document["placements"][0]
+                enemy.update(template=None, drops_in=drops_in)
+                enemy["tile"].update(layer=layer)
+                self.assertEqual(self.errors(document), [])
+
+
 class RoomGameplayImportSchemaTests(SchemaChecks, unittest.TestCase):
     """The room import "gameplay" member (Content/RoomGameplay.hpp)."""
 
@@ -870,7 +931,10 @@ class RoomSchemaTests(SchemaChecks, unittest.TestCase):
     def edits(self) -> dict:
         return {
             "another schema": lambda d: d.update(schema="vs.room-x"),
-            "a newer version": lambda d: d.update(schema_version=6),
+            "a newer version": lambda d: d.update(schema_version=7),
+            "the version before placement layers": lambda d: d.update(
+                schema_version=5
+            ),
             "the version before placement names": lambda d: d.update(
                 schema_version=4
             ),
@@ -922,6 +986,37 @@ class RoomImportSchemaTests(SchemaChecks, unittest.TestCase):
                 flag_0200=1
             ),
         }
+
+
+def undescribed(node, pointer: str = "") -> list[str]:
+    """The members and definitions under node with no description."""
+    missing = []
+    if isinstance(node, dict):
+        for key, value in node.items():
+            here = f"{pointer}/{key}"
+            if key in ("properties", "$defs") and isinstance(value, dict):
+                missing += [
+                    f"{here}/{name}"
+                    for name, child in value.items()
+                    if isinstance(child, dict) and "description" not in child
+                ]
+            missing += undescribed(value, here)
+    elif isinstance(node, list):
+        for index, value in enumerate(node):
+            missing += undescribed(value, f"{pointer}/{index}")
+    return missing
+
+
+class RoomSchemaDescriptionTests(unittest.TestCase):
+    """Every room member and definition says what it means (plan D26)."""
+
+    def test_every_room_member_and_definition_is_described(self) -> None:
+        missing = [
+            f"{path.name}#{at}"
+            for path in sorted((SCHEMAS / "rooms").glob("*.schema.json"))
+            for at in undescribed(load(path))
+        ]
+        self.assertEqual(missing, [])
 
 
 if __name__ == "__main__":

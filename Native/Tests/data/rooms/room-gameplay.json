@@ -14,9 +14,10 @@
       "entry": {
         "tile": {
           "x": 5,
-          "z": 6
+          "z": 6,
+          "layer": 2
         },
-        "surface": 2,
+        "drops_in": false,
         "facing_quadrant": 3,
         "step": true,
         "walks_in": false
@@ -52,7 +53,7 @@
         "limit": 512,
         "interval": 1
       },
-      "wind_strength": {
+      "wind_elevation": {
         "base": 1,
         "limit": 3,
         "interval": 3
@@ -184,14 +185,14 @@
       "slot": 2,
       "tile": {
         "x": 10,
-        "z": 11
+        "z": 11,
+        "layer": 1
       },
-      "surface": 1,
       "facing_quadrant": 2,
       "disposition": "neutral",
       "retain_after_defeat": true,
-      "variant": 1,
-      "combat_pose": 0,
+      "palette_set": 1,
+      "combat_pose": "alternate-ready",
       "spawn_if": {
         "story_progress": {
           "test": "at-least",
@@ -252,9 +253,10 @@
       "slot": null,
       "tile": {
         "x": 4,
-        "z": 5
+        "z": 5,
+        "layer": 1
       },
-      "surface": 0,
+      "raised_tiles": 2,
       "facing_quadrant": 1
     }
   ],

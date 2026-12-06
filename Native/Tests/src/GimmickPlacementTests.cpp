@@ -3813,7 +3813,8 @@ TEST_CASE("Native door collision changes only its cells' passability by XOR5",
                                          .no_gimmick = true,
                                          .ai_area = 10,
                                          .ai_no_flight = true,
-                                         .ai_terrain_classes = 5};
+                                         .ai_target_exposed = true,
+                                         .ai_walk_detour_stop = true};
   room.locks[0].record.tile = {.x = 0, .z = 1};
   room.locks[0].record.companion = VS::Content::RoomDoorCompanion::kMinusZ;
   REQUIRE(VS::Field::DoorKind(room.locks[0].record) == 4);

@@ -20,51 +20,54 @@
     "loot": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/loot"}], "description": "Room battle loot (Items::BattleLoot); null when the room has none."}
   },
   "$defs": {
-    "id": {"type": "string", "pattern": "^[a-z0-9._-]+$"},
+    "id": {"type": "string", "pattern": "^[a-z0-9._-]+$", "description": "A content id (a catalog domain id or a converted asset id): lowercase letters, digits, '.', '_' and '-' (Content/RoomReferences.hpp)."},
     "hex": {"type": "string", "pattern": "^([0-9a-f]{2})*$", "description": "Lowercase hex byte pairs."},
-    "word": {"type": "integer", "minimum": 0, "maximum": 4294967295},
-    "signed": {"type": "integer", "minimum": -2147483648, "maximum": 2147483647},
-    "byte": {"type": "integer", "minimum": 0, "maximum": 255},
+    "word": {"type": "integer", "minimum": 0, "maximum": 4294967295, "description": "An unsigned integer; the native reader refuses a value past its record field's width."},
+    "signed": {"type": "integer", "minimum": -2147483648, "maximum": 2147483647, "description": "A signed integer; the native reader refuses a value past its record field's width."},
+    "byte": {"type": "integer", "minimum": 0, "maximum": 255, "description": "One byte, 0 to 255."},
     "flag_id": {"$ref": "#/$defs/word", "description": "A legacy game flag number (no flag catalog yet)."},
     "room_ref": {
       "description": "A \"zone-room\" domain id, or the legacy zone and room slot.",
       "oneOf": [
         {"$ref": "#/$defs/id"},
         {"type": "object", "additionalProperties": false, "required": ["zone", "slot"],
-         "properties": {"zone": {"type": "integer", "minimum": 0, "maximum": 65535}, "slot": {"type": "integer", "minimum": -1, "maximum": 65535}}}
+         "properties": {"zone": {"type": "integer", "minimum": 0, "maximum": 65535, "description": "The zone number (catalogs/world/zone-rooms.csv; Content/RoomGameplay.hpp RoomSlotRef)."}, "slot": {"type": "integer", "minimum": -1, "maximum": 65535, "description": "The room's slot in its zone (zone-rooms.csv). Only a minimap record holds -1, its slot being its map number - 1 (Content/RoomGameplay.hpp RoomMinimapRoom)."}}}
       ]
     },
     "item_ref": {"oneOf": [{"$ref": "#/$defs/id"}, {"$ref": "#/$defs/word"}], "description": "An \"item\" domain id (items.csv legacy_id) or the legacy item number."},
     "loot_item": {"oneOf": [{"$ref": "#/$defs/id"}, {"$ref": "#/$defs/signed"}], "description": "An \"item\" domain id or the raw item value of a loot record."},
     "material": {"enum": ["none", "wood", "leather", "bronze", "iron", "hagane", "silver", "damascus"], "description": "Item material (Content/GameplayDomains.hpp kMaterials)."},
-    "tile": {"type": "object", "additionalProperties": false, "required": ["x", "z"], "properties": {"x": {"$ref": "#/$defs/word"}, "z": {"$ref": "#/$defs/word"}}},
-    "layered_tile": {"type": "object", "additionalProperties": false, "required": ["x", "z", "layer"], "properties": {"x": {"$ref": "#/$defs/word"}, "z": {"$ref": "#/$defs/word"}, "layer": {"$ref": "#/$defs/word", "description": "Floor layer."}}},
+    "layered_tile": {"type": "object", "additionalProperties": false, "required": ["x", "z", "layer"], "properties": {"x": {"$ref": "#/$defs/word", "description": "Tile column along x, 128 world units a tile."}, "z": {"$ref": "#/$defs/word", "description": "Tile row along z, 128 world units a tile."}, "layer": {"$ref": "#/$defs/word", "description": "Floor layer."}}, "description": "A room tile, 128 world units a tile, and its floor layer."},
+    "placed_tile": {"type": "object", "additionalProperties": false, "required": ["x", "z", "layer"], "properties": {"x": {"$ref": "#/$defs/word", "description": "Tile column along x, 128 world units a tile."}, "z": {"$ref": "#/$defs/word", "description": "Tile row along z, 128 world units a tile."}, "layer": {"type": "integer", "minimum": 0, "maximum": 6, "description": "The layer the actor stands on: 0 and 1 are the room's floor layers, 2 + n is moving platform n (Actors/ActorPlacement.cpp PlaceOnLayer). A drop in lands on layer 0."}}, "description": "A tile an actor is placed on, 128 world units a tile, and its layer (Actors/ActorPlacement.cpp PlaceActorInRoom)."},
+    "drops_in": {"type": "boolean", "description": "True: the actor falls from above onto layer 0 of its tile instead of standing on it (Actors/ActorPlacement.cpp PlaceOnLayer, kDropPlacementLayer); its tile's layer is then 0."},
     "door": {
       "type": "object", "additionalProperties": false,
       "required": ["tile", "target", "gate", "entry", "minimap_door"],
       "properties": {
         "tile": {"$ref": "#/$defs/layered_tile", "description": "The door tile in this room (legacy: 5-bit x and z, 3-bit layer)."},
         "target": {"$ref": "#/$defs/room_ref", "description": "The room the door leads to."},
-        "gate": {"oneOf": [{"type": "null"}, {"type": "object", "additionalProperties": false, "required": ["flag", "at_least"], "properties": {"flag": {"$ref": "#/$defs/flag_id"}, "at_least": {"$ref": "#/$defs/word", "description": "The door opens when the flag holds at least this value."}}}], "description": "The flag gate; null for an ungated door."},
+        "gate": {"oneOf": [{"type": "null"}, {"type": "object", "additionalProperties": false, "required": ["flag", "at_least"], "properties": {"flag": {"$ref": "#/$defs/flag_id", "description": "The script flag the gate compares (Field/ChestInteractions.cpp TryAshleyTileDoor)."}, "at_least": {"$ref": "#/$defs/word", "description": "The door opens when the flag holds at least this value."}}}], "description": "The flag gate; null for an ungated door."},
         "entry": {
           "type": "object", "additionalProperties": false,
-          "required": ["tile", "surface", "facing_quadrant", "step", "walks_in"],
+          "required": ["tile", "drops_in", "facing_quadrant", "step", "walks_in"],
           "description": "Where and how the player enters the target room.",
           "properties": {
-            "tile": {"$ref": "#/$defs/tile"},
-            "surface": {"$ref": "#/$defs/word"},
+            "tile": {"$ref": "#/$defs/placed_tile", "description": "The tile Ashley is placed on in the target room (Field/RoomLoading.cpp PlaceAshleyAtRoomEntrance)."},
+            "drops_in": {"$ref": "#/$defs/drops_in", "description": "True: Ashley drops into the target room onto the tile."},
             "facing_quadrant": {"$ref": "#/$defs/word", "description": "Facing in quarter turns."},
-            "step": {"type": "boolean"},
-            "walks_in": {"type": "boolean"}
-          }
+            "step": {"type": "boolean", "description": "True: after placement Ashley steps 0x40 world units, along x for an even facing quadrant and along z for an odd one; a facing past 3 takes no step (Field/RoomLoading.cpp EntranceStep)."},
+            "walks_in": {"type": "boolean", "description": "True: during the door transition Ashley walks in at half walk speed along her entry facing; false keeps her still (Actors/ActorCommands.cpp UpdateAshleyMovementInput, DoorEntryFacing)."}
+          },
+          "if": {"properties": {"drops_in": {"const": true, "description": "A drop in."}}},
+          "then": {"properties": {"tile": {"properties": {"layer": {"const": 0, "description": "A drop in lands on layer 0."}}, "description": "The drop in's tile."}}}
         },
         "minimap_door": {"$ref": "#/$defs/word", "description": "The minimap door this door marks."}
-      }
+      }, "description": "A door: Ashley takes it from its tile, when its gate allows, to the target room's entry (Field/ChestInteractions.cpp TryAshleyTileDoor; Field/RoomLoading.cpp PlaceAshleyAtRoomEntrance)."
     },
-    "color": {"type": "string", "pattern": "^#[0-9a-f]{6}$"},
+    "color": {"type": "string", "pattern": "^#[0-9a-f]{6}$", "description": "A #rrggbb colour."},
     "drift": {
       "type": "object", "additionalProperties": false, "required": ["base", "limit", "interval"],
-      "properties": {"base": {"$ref": "#/$defs/signed"}, "limit": {"$ref": "#/$defs/signed"}, "interval": {"type": "integer", "minimum": 0, "maximum": 3, "description": "Update interval code 0 to 3."}}
+      "properties": {"base": {"$ref": "#/$defs/signed", "description": "The starting value and one bound."}, "limit": {"$ref": "#/$defs/signed", "description": "The other bound."}, "interval": {"type": "integer", "minimum": 0, "maximum": 3, "description": "Update interval code 0 to 3."}}, "description": "A weather value that starts at base and moves one step at a time, kept between base and limit; each step may turn back, 3 times in 8 (Field/Environment.cpp UpdateRoomWeather)."
     },
     "point": {"type": "array", "items": {"$ref": "#/$defs/signed"}, "minItems": 2, "maxItems": 2, "description": "[x, z]."},
     "environment": {
@@ -76,53 +79,53 @@
           "required": ["zenith", "upper", "middle", "lower", "horizon", "rotation"],
           "description": "Sky gradient bands, top to bottom, and the sky rotation angles.",
           "properties": {
-            "zenith": {"$ref": "#/$defs/color"}, "upper": {"$ref": "#/$defs/color"}, "middle": {"$ref": "#/$defs/color"},
-            "lower": {"$ref": "#/$defs/color"}, "horizon": {"$ref": "#/$defs/color"},
-            "rotation": {"type": "array", "items": {"$ref": "#/$defs/signed"}, "minItems": 3, "maxItems": 3}
+            "zenith": {"$ref": "#/$defs/color", "description": "Colour of the sky dome's zenith vertex (Field/Background.cpp). When all five colours are equal and not black the room draws a solid backdrop instead of the dome."}, "upper": {"$ref": "#/$defs/color", "description": "Colour of the dome's upper ring of 8 vertices."}, "middle": {"$ref": "#/$defs/color", "description": "Colour of the dome's middle ring of 16 vertices."},
+            "lower": {"$ref": "#/$defs/color", "description": "Colour of the dome's lower ring of 8 vertices."}, "horizon": {"$ref": "#/$defs/color", "description": "Colour of the dome's horizon vertex."},
+            "rotation": {"type": "array", "items": {"$ref": "#/$defs/signed"}, "minItems": 3, "maxItems": 3, "description": "The dome's [x, y, z] rotation angles, 4096 a full turn (Field/Background.cpp DrawSkyDome)."}
           }
         },
         "freeze_effect": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/word"}], "description": "The freeze effect id; null for none (legacy -1)."},
         "workshop": {"type": "integer", "minimum": 0, "maximum": 6, "description": "Workshop kind 0 to 6; 0 is no workshop."},
-        "trap_level": {"$ref": "#/$defs/word"},
+        "trap_level": {"$ref": "#/$defs/word", "description": "Adds (trap_level + 1) x 10 to the attack of the room's traps (Field/Traps.cpp kAttackPerTrapLevel)."},
         "weather": {
           "type": "object", "additionalProperties": false,
-          "required": ["kind", "area", "intensity", "wind_direction", "wind_strength"],
+          "required": ["kind", "area", "intensity", "wind_direction", "wind_elevation"],
           "properties": {
-            "kind": {"enum": ["none", "rain", "snow", "screen", "embers"]},
-            "area": {"type": "object", "additionalProperties": false, "required": ["origin", "end"], "properties": {"origin": {"$ref": "#/$defs/point"}, "end": {"$ref": "#/$defs/point"}}},
-            "intensity": {"$ref": "#/$defs/drift"},
-            "wind_direction": {"$ref": "#/$defs/drift"},
-            "wind_strength": {"$ref": "#/$defs/drift"}
-          }
+            "kind": {"enum": ["none", "rain", "snow", "screen", "embers"], "description": "none; rain, which also plays ambient sound 21; snow; screen, screen-space particles; embers, rising particles (Field/Environment.cpp SetRoomWeather)."},
+            "area": {"type": "object", "additionalProperties": false, "required": ["origin", "end"], "properties": {"origin": {"$ref": "#/$defs/point", "description": "The area's first corner, [x, z] in 128-unit cells."}, "end": {"$ref": "#/$defs/point", "description": "The area's far corner, [x, z] in 128-unit cells."}}, "description": "The particle area in 128-unit cells, one particle per 4 cells (embers: 2), 4 to 128 particles. All zero takes the collision map's extent, 4 cells a collision tile, or 32 cells without a map (Field/Background.cpp InitializeRoomBackgroundColors)."},
+            "intensity": {"$ref": "#/$defs/drift", "description": "Intensity level 0 to 15: eight active particles a level (at least four), a particle scale of 6 a level (12 to 90) and the ambient volume through a 16-entry table (Field/Environment.cpp ApplyWeatherIntensity)."},
+            "wind_direction": {"$ref": "#/$defs/drift", "description": "The particles' heading, 4096 a full turn, wrapped to 12 bits (Effects/WeatherPool.cpp WeatherVelocityOf)."},
+            "wind_elevation": {"$ref": "#/$defs/drift", "description": "The elevation angle of the particle velocity, 4096 a full turn: its sine gives the vertical speed and its cosine scales the x and z speed (Effects/WeatherPool.cpp WeatherVelocityOf)."}
+          }, "description": "The room's weather particles and their drifting values (Field/Environment.cpp SetRoomWeather, UpdateRoomWeather)."
         },
         "area_map_scene": {"$ref": "#/$defs/signed", "description": "The area map scene number (scene ids belong to #201)."},
         "fall_to": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/room_ref"}], "description": "The room a fall lands in; null for none."},
-        "flight_ceiling": {"$ref": "#/$defs/signed"}
-      }
+        "flight_ceiling": {"$ref": "#/$defs/signed", "description": "Flying actors are kept below world y = -value x 64 (y grows downward; Battle/Ai/RoomAiMap.cpp)."}
+      }, "description": "The room environment (Content/RoomGameplay.hpp RoomEnvironment): sky, freeze effect, workshop, trap level, weather, area map, fall target and flight ceiling."
     },
-    "index_tuple": {"type": "array", "items": {"$ref": "#/$defs/word"}},
+    "index_tuple": {"type": "array", "items": {"$ref": "#/$defs/word"}, "description": "Indices into the minimap room's vertices."},
     "minimap_room": {
       "type": "object", "additionalProperties": false,
       "required": ["room", "vertices", "triangles", "quads", "bright_lines", "dim_lines", "doors"],
       "description": "One room of the minimap scene. Every index names one of the room's vertices (checked by the native reader).",
       "properties": {
-        "room": {"$ref": "#/$defs/room_ref"},
+        "room": {"$ref": "#/$defs/room_ref", "description": "The room this record draws; its slot is the record's map number - 1. Record 0 is the current room (Field/MinimapScene.cpp)."},
         "vertices": {"type": "array", "items": {"type": "array", "items": {"$ref": "#/$defs/signed"}, "minItems": 3, "maxItems": 3}, "description": "[x, y, z] vertices."},
-        "triangles": {"type": "array", "items": {"$ref": "#/$defs/index_tuple", "minItems": 3, "maxItems": 3}},
-        "quads": {"type": "array", "items": {"$ref": "#/$defs/index_tuple", "minItems": 4, "maxItems": 4}},
-        "bright_lines": {"type": "array", "items": {"$ref": "#/$defs/index_tuple", "minItems": 2, "maxItems": 2}},
-        "dim_lines": {"type": "array", "items": {"$ref": "#/$defs/index_tuple", "minItems": 2, "maxItems": 2}},
+        "triangles": {"type": "array", "items": {"$ref": "#/$defs/index_tuple", "minItems": 3, "maxItems": 3}, "description": "Filled triangles (colour 0,127,63), drawn for record 0 only."},
+        "quads": {"type": "array", "items": {"$ref": "#/$defs/index_tuple", "minItems": 4, "maxItems": 4}, "description": "Filled quads (colour 0,127,63), corners drawn in the order 0, 1, 3, 2; drawn for record 0 only."},
+        "bright_lines": {"type": "array", "items": {"$ref": "#/$defs/index_tuple", "minItems": 2, "maxItems": 2}, "description": "Bright line segments (colour 0,127,255), drawn for every visited record."},
+        "dim_lines": {"type": "array", "items": {"$ref": "#/$defs/index_tuple", "minItems": 2, "maxItems": 2}, "description": "Dim line segments (colour 0,95,47), drawn for record 0 only."},
         "doors": {
           "type": "array",
           "items": {
             "type": "object", "additionalProperties": false, "required": ["vertex", "links_to", "state", "gate"],
             "properties": {
-              "vertex": {"$ref": "#/$defs/word"},
+              "vertex": {"$ref": "#/$defs/word", "description": "Index of the vertex the door marker sits on."},
               "links_to": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/word"}], "description": "The linked minimap room; null for none."},
-              "state": {"type": "array", "uniqueItems": true, "items": {"enum": ["hidden-1", "hidden-2", "special", "hidden-8", "entered"]}},
-              "gate": {"$ref": "#/$defs/word"}
+              "state": {"type": "array", "uniqueItems": true, "items": {"enum": ["hidden-1", "hidden-2", "special", "hidden-8", "entered"]}, "description": "Door state flags, read after the gate in this order: entered draws the pulsing entry colour (255,0,127); special the special colour (0,127,255); any of hidden-1, hidden-2 and hidden-8 hides the door; with none the door is a grey cross (Field/MinimapScene.cpp DrawDoor). The game sets entered when Ashley arrives through the door (MarkEntranceDoorOnSceneMap)."},
+              "gate": {"$ref": "#/$defs/word", "description": "Non-zero: the door draws locked while stateFlags.door_lock_states[gate] is 0; 0 for no gate. It must fit a byte."}
             }
-          }
+          }, "description": "Door markers, drawn for record 0 only (Field/MinimapScene.cpp DrawDoor)."
         }
       }
     },
@@ -130,48 +133,48 @@
       "type": "object", "additionalProperties": false,
       "required": ["tile", "facing", "lid_rotation", "lock", "required_item", "contents"],
       "properties": {
-        "tile": {"type": "object", "additionalProperties": false, "required": ["x", "z", "layer"], "properties": {"x": {"$ref": "#/$defs/signed"}, "z": {"$ref": "#/$defs/signed"}, "layer": {"$ref": "#/$defs/signed"}}},
-        "facing": {"$ref": "#/$defs/signed"},
-        "lid_rotation": {"$ref": "#/$defs/word"},
-        "lock": {"enum": ["none", "key", "breakable", "sigil"]},
+        "tile": {"type": "object", "additionalProperties": false, "required": ["x", "z", "layer"], "properties": {"x": {"$ref": "#/$defs/signed", "description": "Tile column along x, 128 world units a tile."}, "z": {"$ref": "#/$defs/signed", "description": "Tile row along z, 128 world units a tile."}, "layer": {"$ref": "#/$defs/signed", "description": "Floor layer."}}, "description": "The container's tile and floor layer."},
+        "facing": {"$ref": "#/$defs/signed", "description": "The direction Ashley must face it from, her heading rounded to quarter turns: 0 -z, 1 -x, 2 +z, 3 +x (Field/ChestInteractions.cpp FindFacingUnlootedChest)."},
+        "lid_rotation": {"$ref": "#/$defs/word", "description": "The room tilt rotation animated as the lid when it opens (Items/Loot.cpp FinishLidRotation)."},
+        "lock": {"enum": ["none", "key", "breakable", "sigil"], "description": "none opens. key and sigil open while required_item is held or once unlocked (script flag 0x1B6 + item, set by the first unlock, which consumes items 0x1D2 and up); breakable and sigil locks can also be cleared by an unlock effect's chance roll (Field/ChestInteractions.cpp TryOpenChest, ApplyUnlockEffectToRoomObject)."},
         "required_item": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/item_ref"}], "description": "The key or sigil; key and sigil locks, and only they, name one."},
         "contents": {
           "type": "object", "additionalProperties": false, "required": ["kind", "flag"],
           "description": "Loot chests take opened flags below 0x40, storage locations 0x40 and up.",
-          "properties": {"kind": {"enum": ["loot", "storage"]}, "flag": {"$ref": "#/$defs/word"}},
+          "properties": {"kind": {"enum": ["loot", "storage"], "description": "loot opens the room loot; storage opens the Data menu at a save location (Field/ChestInteractions.cpp OpenChestContents)."}, "flag": {"$ref": "#/$defs/word", "description": "Loot: accepting the loot sets script flag 0x3C0 + flag. Storage: the save location is flag - 0x40."}},
           "oneOf": [
-            {"properties": {"kind": {"const": "loot"}, "flag": {"maximum": 63}}},
-            {"properties": {"kind": {"const": "storage"}, "flag": {"minimum": 64}}}
+            {"properties": {"kind": {"const": "loot", "description": "A loot chest."}, "flag": {"maximum": 63, "description": "A loot chest's flag, 0 to 63; accepting the loot sets script flag 0x3C0 + flag."}}},
+            {"properties": {"kind": {"const": "storage", "description": "A storage location."}, "flag": {"minimum": 64, "description": "A storage location's flag, 64 and up; the Data menu opens at save location flag - 0x40."}}}
           ]
         }
       },
-      "if": {"properties": {"lock": {"enum": ["key", "sigil"]}}},
-      "then": {"properties": {"required_item": {"not": {"type": "null"}}}},
-      "else": {"properties": {"required_item": {"type": "null"}}}
+      "if": {"properties": {"lock": {"enum": ["key", "sigil"], "description": "Key and sigil locks."}}},
+      "then": {"properties": {"required_item": {"not": {"type": "null"}, "description": "Key and sigil locks name their key or sigil."}}},
+      "else": {"properties": {"required_item": {"type": "null", "description": "Other locks name none."}}}, "description": "A chest or storage location (Items::TreasureChest; Field/ChestInteractions.cpp)."
     },
     "sound_effect": {
       "type": "object", "additionalProperties": false, "required": ["sample_bank", "entries", "programs"],
       "properties": {
         "sample_bank": {"$ref": "#/$defs/word", "description": "Legacy sample bank number (no audio id catalog yet)."},
-        "entries": {"$ref": "#/$defs/word"},
+        "entries": {"$ref": "#/$defs/word", "description": "The blob's program entry count (its word 1), 0 to 4 (Audio/SoundEffectPrograms.hpp kBlobCountWord)."},
         "programs": {"$ref": "#/$defs/hex", "description": "The sound programs, kept as bytes."}
-      }
+      }, "description": "One room sound effect blob, played as a room sound group by its index (Field/RoomEffectsLive.cpp)."
     },
     "condition": {
       "type": "object", "additionalProperties": false, "required": ["condition", "not", "operands"],
       "description": "One trigger condition (RoomTriggers.cpp conditions 1-16). Operands stay raw bytes until #202 names them.",
       "properties": {
-        "condition": {"enum": ["player-tile", "player-rectangle", "flag-immediate", "actor-presence", "disposition-count", "actor-pair", "actor-hp", "context-tile", "player-state", "inventory-count", "gimmick-position", "gimmick-height", "actor-tile", "actor-rectangle", "flag-pair", "actor-retention"]},
-        "not": {"type": "boolean"},
-        "operands": {"type": "array", "items": {"$ref": "#/$defs/byte"}}
+        "condition": {"enum": ["player-tile", "player-rectangle", "flag-immediate", "actor-presence", "disposition-count", "actor-pair", "actor-hp", "context-tile", "player-state", "inventory-count", "gimmick-position", "gimmick-height", "actor-tile", "actor-rectangle", "flag-pair", "actor-retention"], "description": "The test (Event/RoomTriggers.cpp ConditionType 1 to 16): Ashley's tile or tile rectangle; a flag against a constant or another flag; an actor's presence; the count of actors of a disposition; the request's actor pair; an actor's HP percentage, tile, tile rectangle or retention after defeat; the request's tile; Ashley free to act; an inventory count; a gimmick's position or support height."},
+        "not": {"type": "boolean", "description": "True: the condition holds when its test fails."},
+        "operands": {"type": "array", "items": {"$ref": "#/$defs/byte"}, "description": "The operand bytes as the MPD stores them; their count depends on the condition."}
       },
       "allOf": [
-        {"if": {"properties": {"condition": {"const": "player-state"}}}, "then": {"properties": {"operands": {"maxItems": 0}}}},
-        {"if": {"properties": {"condition": {"enum": ["player-tile", "actor-presence", "context-tile", "actor-retention"]}}}, "then": {"properties": {"operands": {"minItems": 2, "maxItems": 2}}}},
-        {"if": {"properties": {"condition": {"enum": ["flag-immediate", "disposition-count", "flag-pair"]}}}, "then": {"properties": {"operands": {"minItems": 3, "maxItems": 3}}}},
-        {"if": {"properties": {"condition": {"enum": ["player-rectangle", "actor-pair", "actor-hp", "inventory-count", "gimmick-height", "actor-tile"]}}}, "then": {"properties": {"operands": {"minItems": 4, "maxItems": 4}}}},
-        {"if": {"properties": {"condition": {"const": "gimmick-position"}}}, "then": {"properties": {"operands": {"minItems": 5, "maxItems": 5}}}},
-        {"if": {"properties": {"condition": {"const": "actor-rectangle"}}}, "then": {"properties": {"operands": {"minItems": 6, "maxItems": 6}}}}
+        {"if": {"properties": {"condition": {"const": "player-state", "description": "player-state."}}}, "then": {"properties": {"operands": {"maxItems": 0, "description": "player-state takes no operands; it holds while Ashley's state flags 0x104000 are clear."}}}},
+        {"if": {"properties": {"condition": {"enum": ["player-tile", "actor-presence", "context-tile", "actor-retention"], "description": "The conditions with two operand bytes."}}}, "then": {"properties": {"operands": {"minItems": 2, "maxItems": 2, "description": "Two bytes: player-tile and context-tile the tile x and z; actor-presence and actor-retention an actor reference halfword."}}}},
+        {"if": {"properties": {"condition": {"enum": ["flag-immediate", "disposition-count", "flag-pair"], "description": "The conditions with three operand bytes."}}}, "then": {"properties": {"operands": {"minItems": 3, "maxItems": 3, "description": "Three bytes. flag-immediate and flag-pair: byte 0's high nibble is the comparison (0 <=, 1 >=, 2 ==, 3 !=, 4 <, 5 >), then the 10-bit flag and a constant (immediate) or a second flag (pair). disposition-count: the disposition and a halfword store flag."}}}},
+        {"if": {"properties": {"condition": {"enum": ["player-rectangle", "actor-pair", "actor-hp", "inventory-count", "gimmick-height", "actor-tile"], "description": "The conditions with four operand bytes."}}}, "then": {"properties": {"operands": {"minItems": 4, "maxItems": 4, "description": "Four bytes: player-rectangle left, top, width and height tiles; actor-pair two actor reference halfwords; actor-hp an actor reference and a store flag halfword; actor-tile an actor reference and the tile x and z; inventory-count an item halfword and a store flag halfword; gimmick-height a tile x and z and a store flag halfword. A non-zero store flag takes the value and the condition holds; 0 holds when the value is non-zero."}}}},
+        {"if": {"properties": {"condition": {"const": "gimmick-position", "description": "gimmick-position."}}}, "then": {"properties": {"operands": {"minItems": 5, "maxItems": 5, "description": "Five bytes: the gimmick, its tile x and z, its height (0 any, else -y / 128 + 1) and its facing (0 any, else facing / 4 + 1)."}}}},
+        {"if": {"properties": {"condition": {"const": "actor-rectangle", "description": "actor-rectangle."}}}, "then": {"properties": {"operands": {"minItems": 6, "maxItems": 6, "description": "Six bytes: an actor reference halfword, then the left, top, width and height tiles."}}}}
       ]
     },
     "trigger": {
@@ -182,50 +185,50 @@
           "oneOf": [
             {"type": "object", "additionalProperties": false, "required": ["door_script"], "properties": {"door_script": {"$ref": "#/$defs/word", "description": "A non-empty entry of door_scripts."}}},
             {"type": "object", "additionalProperties": false, "required": ["event"], "properties": {"event": {"$ref": "#/$defs/word", "description": "Legacy event file number (the event id scheme belongs to #202)."}}}
-          ]
+          ], "description": "What the trigger starts: a door script or an event file (Event/RoomTriggers.cpp StartTriggerEvent)."
         },
         "when": {"type": "array", "items": {"$ref": "#/$defs/condition"}, "description": "All conditions must hold."}
-      }
+      }, "description": "A trigger: when a listed request is checked and all its conditions hold, in order, it starts its script (Event/RoomTriggers.cpp EvaluateTrigger)."
     },
     "script": {
       "type": "object", "additionalProperties": false, "required": ["code", "dialog_strings", "frame_styles", "vibrations"],
       "description": "An event script container. Its regions stay bytes until #202 provides the typed script form.",
       "properties": {
         "code": {"$ref": "#/$defs/hex", "description": "Script bytecode."},
-        "dialog_strings": {"$ref": "#/$defs/hex"},
-        "frame_styles": {"$ref": "#/$defs/hex"},
-        "vibrations": {"$ref": "#/$defs/hex"}
+        "dialog_strings": {"$ref": "#/$defs/hex", "description": "The dialog strings region, at header offset 2 (Event/ScriptControl.cpp)."},
+        "frame_styles": {"$ref": "#/$defs/hex", "description": "The text box frame style table, at header offset 4; frame style 9 is its entry 1 (Event/ScriptControl.cpp)."},
+        "vibrations": {"$ref": "#/$defs/hex", "description": "The vibration pattern table, at header offset 6 (Event/ScriptControl.cpp)."}
       }
     },
-    "script_or_null": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/script"}]},
-    "flag_test": {"enum": ["none", "equal", "at-most", "at-least"]},
+    "script_or_null": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/script"}], "description": "An event script, or null for none."},
+    "flag_test": {"enum": ["none", "equal", "at-most", "at-least"], "description": "How a spawn test compares its flag with value: none passes; equal, at-most and at-least (Field/RoomLoading.cpp)."},
     "drop": {
       "oneOf": [
         {"type": "null"},
-        {"type": "object", "additionalProperties": false, "required": ["item", "count"], "properties": {"item": {"$ref": "#/$defs/item_ref"}, "count": {"$ref": "#/$defs/word"}}}
-      ]
+        {"type": "object", "additionalProperties": false, "required": ["item", "count"], "properties": {"item": {"$ref": "#/$defs/item_ref", "description": "The dropped item."}, "count": {"$ref": "#/$defs/word", "description": "How many of the item drop."}}}
+      ], "description": "A guaranteed enemy drop, or null for none; the enemy's loot always holds it (Items/Loot.cpp CopyGuaranteedEnemyItemDrops)."
     },
     "enemy": {
       "type": "object", "additionalProperties": false,
-      "required": ["kind", "template", "slot", "tile", "surface", "facing_quadrant", "disposition", "retain_after_defeat", "variant", "combat_pose", "spawn_if", "ai", "drop", "second_drop", "random_drop"],
+      "required": ["kind", "template", "slot", "tile", "facing_quadrant", "disposition", "retain_after_defeat", "palette_set", "combat_pose", "spawn_if", "ai", "drop", "second_drop", "random_drop"],
       "properties": {
-        "kind": {"const": "enemy"},
+        "kind": {"const": "enemy", "description": "Marks an enemy placement."},
         "template": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/id"}, {"$ref": "#/$defs/word"}], "description": "An \"enemy\" domain template (enemy.map.zoneNNN.SS) or legacy number; null for an untemplated enemy."},
         "slot": {"oneOf": [{"type": "null"}, {"type": "integer", "minimum": 2, "maximum": 9}], "description": "Actor slot 2 to 9; null for none."},
-        "tile": {"$ref": "#/$defs/tile"},
-        "surface": {"$ref": "#/$defs/word"},
-        "facing_quadrant": {"$ref": "#/$defs/word"},
-        "disposition": {"enum": ["peaceful", "neutral", "hostile"]},
-        "retain_after_defeat": {"type": "boolean"},
-        "variant": {"$ref": "#/$defs/word"},
-        "combat_pose": {"$ref": "#/$defs/word"},
+        "tile": {"$ref": "#/$defs/placed_tile", "description": "The spawn tile. A templated enemy stands on floor layer 0 or 1 (Actors/ActorSpawning.cpp RoomEnemyPlacement); an untemplated one on any layer (Field/RoomLoading.cpp SpawnEnemyPlacement)."},
+        "drops_in": {"$ref": "#/$defs/drops_in", "description": "Untemplated enemies only: true drops the enemy onto the tile."},
+        "facing_quadrant": {"$ref": "#/$defs/word", "description": "Facing in quarter turns, x 64 of 256 (Field/RoomLoading.cpp kFacingQuadrantUnits)."},
+        "disposition": {"enum": ["peaceful", "neutral", "hostile"], "description": "Spawn flags: peaceful 6, neutral 0, hostile 1 (weapon drawn) (Field/RoomLoading.cpp EnemySpawnFlags); the actor keeps the code in its facing byte."},
+        "retain_after_defeat": {"type": "boolean", "description": "True: sets spawn flag 0x80."},
+        "palette_set": {"type": "integer", "minimum": 0, "maximum": 1, "description": "The body model's palette set: its palettes are copied from this set's offset in the model (Actors/ActorSpawning.cpp SpawnRoomEnemy; Content/ActorAssets.cpp SetupActorPalettes)."},
+        "combat_pose": {"enum": ["idle", "ready", "alternate-ready"], "description": "The pose the enemy takes at spawn when it gets no remembered AI state (otherwise idle): idle plays its idle animation; ready and alternate-ready play its two ready animations, issue a stop command and start its behaviour mode (Battle/ActionAnimations.cpp SetEnemyCombatPose; Battle/Ai/ActorCreation.cpp). It is also kept as the actor's spawn byte."},
         "spawn_if": {
           "type": "object", "additionalProperties": false, "required": ["story_progress", "stat", "scene"],
           "description": "The enemy spawns only when all three tests pass; a test of none passes.",
           "properties": {
-            "story_progress": {"type": "object", "additionalProperties": false, "required": ["test", "value"], "properties": {"test": {"$ref": "#/$defs/flag_test"}, "value": {"$ref": "#/$defs/word"}}, "description": "Compares script flag 0x82, the story progress counter, with value."},
-            "stat": {"type": "object", "additionalProperties": false, "required": ["test", "value", "flag"], "properties": {"test": {"enum": ["none", "hp-at-most", "hp-at-least", "flag-equal", "flag-at-most", "flag-at-least"]}, "value": {"$ref": "#/$defs/word"}, "flag": {"$ref": "#/$defs/flag_id"}}},
-            "scene": {"enum": ["none", "flag-1-clear", "flag-1-set", "flag-2-set"]}
+            "story_progress": {"type": "object", "additionalProperties": false, "required": ["test", "value"], "properties": {"test": {"$ref": "#/$defs/flag_test", "description": "How the story progress flag compares with value."}, "value": {"$ref": "#/$defs/word", "description": "The story progress value compared."}}, "description": "Compares script flag 0x82, the story progress counter, with value."},
+            "stat": {"type": "object", "additionalProperties": false, "required": ["test", "value", "flag"], "properties": {"test": {"enum": ["none", "hp-at-most", "hp-at-least", "flag-equal", "flag-at-most", "flag-at-least"], "description": "none passes; hp-at-most and hp-at-least compare Ashley's current HP with value; flag-equal, flag-at-most and flag-at-least compare script flag flag with value."}, "value": {"$ref": "#/$defs/word", "description": "The HP or flag value compared."}, "flag": {"$ref": "#/$defs/flag_id", "description": "The script flag the flag tests read."}}, "description": "The stat or flag test (Field/RoomLoading.cpp StatTestPasses)."},
+            "scene": {"enum": ["none", "flag-1-clear", "flag-1-set", "flag-2-set"], "description": "none passes; flag-1-clear needs script flag 1 = 0, flag-1-set flag 1 = 1, flag-2-set flag 2 = 1 (Field/RoomLoading.cpp SceneTestPasses)."}
           }
         },
         "ai": {
@@ -240,7 +243,7 @@
             "wander": {
               "oneOf": [
                 {"const": "roam", "description": "Walks random headings within the room's AI bounds."},
-                {"type": "object", "additionalProperties": false, "required": ["center", "radius"], "properties": {"center": {"type": "object", "additionalProperties": false, "required": ["x", "z"], "properties": {"x": {"type": "integer", "minimum": 0, "maximum": 31}, "z": {"type": "integer", "minimum": 0, "maximum": 31}}, "description": "A room tile."}, "radius": {"type": "integer", "minimum": 0, "maximum": 62, "description": "Each walk ends radius + 1 random open steps from the centre tile; 0 never walks."}}}
+                {"type": "object", "additionalProperties": false, "required": ["center", "radius"], "properties": {"center": {"type": "object", "additionalProperties": false, "required": ["x", "z"], "properties": {"x": {"type": "integer", "minimum": 0, "maximum": 31, "description": "Tile column 0 to 31."}, "z": {"type": "integer", "minimum": 0, "maximum": 31, "description": "Tile row 0 to 31."}}, "description": "A room tile."}, "radius": {"type": "integer", "minimum": 0, "maximum": 62, "description": "Each walk ends radius + 1 random open steps from the centre tile; 0 never walks."}}}
               ],
               "description": "Where the enemy wanders when its decision wanders (Battle/Ai/Wander.cpp)."
             },
@@ -251,14 +254,14 @@
                   "type": "object", "additionalProperties": false,
                   "required": ["relation_category", "decays_hostility", "shares_ally_hostility", "hostile_on_harm", "hostile_on_unprovoked_harm", "can_ally_with_ashley", "flee_rule", "terrain_preset"],
                   "properties": {
-                    "relation_category": {"enum": ["hostile", "neutral", "passive", "ashley-ally"]},
-                    "decays_hostility": {"type": "boolean"},
-                    "shares_ally_hostility": {"type": "boolean"},
-                    "hostile_on_harm": {"type": "boolean"},
-                    "hostile_on_unprovoked_harm": {"type": "boolean"},
-                    "can_ally_with_ashley": {"type": "boolean"},
-                    "flee_rule": {"enum": ["never", "below-quarter-hp", "below-half-hp", "on-sight-of-hostile"]},
-                    "terrain_preset": {"type": "integer", "minimum": 0, "maximum": 3}
+                    "relation_category": {"enum": ["hostile", "neutral", "passive", "ashley-ally"], "description": "How it holds the room's actors: hostile is hostile to Ashley and ashley-ally enemies and allied with the rest, neutral is neutral to all, passive is neutral to Ashley and ashley-ally enemies and allied with the rest, ashley-ally is allied with Ashley and ashley-ally enemies and hostile to the rest."},
+                    "decays_hostility": {"type": "boolean", "description": "True: an actor it holds hostile turns neutral once it has gone 121 perception updates unperceived."},
+                    "shares_ally_hostility": {"type": "boolean", "description": "True: takes on its allies' hostilities."},
+                    "hostile_on_harm": {"type": "boolean", "description": "True: turns hostile to an actor that harms it (only to Ashley when hostile_on_unprovoked_harm is also true)."},
+                    "hostile_on_unprovoked_harm": {"type": "boolean", "description": "True: turns hostile to an actor that harms it other than in return for its own earlier harm."},
+                    "can_ally_with_ashley": {"type": "boolean", "description": "True: a beneficial action from Ashley may make it her ally, and harm from Ashley ends the alliance."},
+                    "flee_rule": {"enum": ["never", "below-quarter-hp", "below-half-hp", "on-sight-of-hostile"], "description": "When it flees; on-sight-of-hostile also flees while its flee timer runs, and any rule but never also flees while its action status is fleeing."},
+                    "terrain_preset": {"type": "integer", "minimum": 0, "maximum": 3, "description": "The floor traps it will not step on (Battle::Ai::kTerrainRejectMasks): 0 avoids traps that have gone off or been disabled; 1 and 2 also avoid live traps whose room record holds state word 0; 3 also avoids those holding 1."}
                   }
                 }
               ],
@@ -269,33 +272,38 @@
             "patrol_turn_back_one_in": {"enum": [512, 128], "description": "Once the arrival wait has run out, the chance per AI update that a patrolling enemy turns back before reaching its waypoint: 1 in this (Battle/Ai/Waypoints.cpp)."}
           }
         },
-        "drop": {"$ref": "#/$defs/drop"},
-        "second_drop": {"$ref": "#/$defs/drop"},
+        "drop": {"$ref": "#/$defs/drop", "description": "The first guaranteed drop."},
+        "second_drop": {"$ref": "#/$defs/drop", "description": "The second guaranteed drop."},
         "random_drop": {
           "oneOf": [
             {"type": "null"},
-            {"type": "object", "additionalProperties": false, "required": ["item", "rate"], "properties": {"item": {"$ref": "#/$defs/item_ref"}, "rate": {"$ref": "#/$defs/word"}}}
-          ]
+            {"type": "object", "additionalProperties": false, "required": ["item", "rate"], "properties": {"item": {"$ref": "#/$defs/item_ref", "description": "The item; one drops."}, "rate": {"$ref": "#/$defs/word", "description": "Drop chance: the item drops when a draw from 0 to 254 is below rate, a chance of rate/255 (Items/Loot.cpp DrawDrops, kDropRateDraw)."}}}
+          ], "description": "A random drop, or null for none (Items/Loot.cpp RollEnemyItemDrop)."
         }
-      }
+      },
+      "allOf": [
+        {"if": {"properties": {"template": {"type": "null", "description": "An untemplated enemy."}}}, "then": {"required": ["drops_in"]}, "else": {"not": {"required": ["drops_in"]}, "properties": {"tile": {"properties": {"layer": {"maximum": 1, "description": "A templated enemy reads floor layer 0 or 1."}}, "description": "A templated enemy's tile."}}}},
+        {"if": {"required": ["drops_in"], "properties": {"drops_in": {"const": true, "description": "A drop in."}}}, "then": {"properties": {"tile": {"properties": {"layer": {"const": 0, "description": "A drop in lands on layer 0."}}, "description": "The drop in's tile."}}}}
+      ],
+      "description": "An enemy placement, spawned when its spawn tests pass (Field/RoomLoading.cpp SpawnRoomActors)."
     },
     "object": {
       "type": "object", "additionalProperties": false,
-      "required": ["kind", "model", "material", "visible_if", "slot", "tile", "surface", "facing_quadrant"],
+      "required": ["kind", "model", "material", "visible_if", "slot", "tile", "raised_tiles", "facing_quadrant"],
       "properties": {
-        "kind": {"const": "object"},
-        "model": {"$ref": "#/$defs/word"},
-        "material": {"$ref": "#/$defs/material"},
-        "visible_if": {"type": "object", "additionalProperties": false, "required": ["flag", "min", "max"], "properties": {"flag": {"$ref": "#/$defs/flag_id"}, "min": {"$ref": "#/$defs/word"}, "max": {"$ref": "#/$defs/word"}}},
-        "slot": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/word"}]},
-        "tile": {"$ref": "#/$defs/tile"},
-        "surface": {"$ref": "#/$defs/word"},
-        "facing_quadrant": {"$ref": "#/$defs/word"}
-      }
+        "kind": {"const": "object", "description": "Marks an object placement."},
+        "model": {"$ref": "#/$defs/word", "description": "The gimmick model id the object spawns as (Field/RoomLoading.cpp SpawnObjectPlacement)."},
+        "material": {"$ref": "#/$defs/material", "description": "The object's material, passed with its facing quadrant as (material << 2) | quadrant (Field/RoomLoading.cpp SpawnObjectPlacement)."},
+        "visible_if": {"type": "object", "additionalProperties": false, "required": ["flag", "min", "max"], "properties": {"flag": {"$ref": "#/$defs/flag_id", "description": "The script flag tested."}, "min": {"$ref": "#/$defs/word", "description": "The lowest flag value that shows the object."}, "max": {"$ref": "#/$defs/word", "description": "The highest flag value that shows the object."}}, "description": "The object spawns only while min <= the script flag <= max."},
+        "slot": {"oneOf": [{"type": "null"}, {"$ref": "#/$defs/word"}], "description": "The actor slot; null takes the first free slot."},
+        "tile": {"$ref": "#/$defs/placed_tile", "description": "The object's tile; the game reads floor layer 0 or 1 (Actors/ActorSpawning.cpp CreateAuxiliaryActor).", "properties": {"layer": {"maximum": 1, "description": "Floor layer 0 or 1."}}},
+        "raised_tiles": {"type": "integer", "minimum": 0, "maximum": 15, "description": "The gimmick sits this many 128-unit tiles above its support height (Actors/ActorSpawning.cpp CreateAuxiliaryActor; Field/GimmickResources.cpp)."},
+        "facing_quadrant": {"$ref": "#/$defs/word", "description": "Facing in quarter turns, x 64 of 256 (Field/RoomLoading.cpp kFacingQuadrantUnits)."}
+      }, "description": "A room object (gimmick) placement (Field/RoomLoading.cpp SpawnObjectPlacement)."
     },
-    "type_ratings": {"type": "object", "additionalProperties": false, "required": ["none", "blunt", "edged", "piercing"], "properties": {"none": {"$ref": "#/$defs/signed"}, "blunt": {"$ref": "#/$defs/signed"}, "edged": {"$ref": "#/$defs/signed"}, "piercing": {"$ref": "#/$defs/signed"}}, "description": "Signed rating against hits of each damage type (Content/GameplayDomains.hpp kDamageTypes): a grip's, for its blade's type, and an accessory's add 1% attack per 4 points; armour's, a shield's and an accessory's add 1% defense per point."},
-    "class_ratings": {"type": "object", "additionalProperties": false, "required": ["human", "beast", "undead", "phantom", "dragon", "evil"], "properties": {"human": {"$ref": "#/$defs/signed"}, "beast": {"$ref": "#/$defs/signed"}, "undead": {"$ref": "#/$defs/signed"}, "phantom": {"$ref": "#/$defs/signed"}, "dragon": {"$ref": "#/$defs/signed"}, "evil": {"$ref": "#/$defs/signed"}}, "description": "Signed rating against the opponent's class (kEnemyClasses), physical hits only: a weapon's and an accessory's add 1% attack per 4 points; armour's, a shield's and an accessory's add 1% defense per point."},
-    "affinity_ratings": {"type": "object", "additionalProperties": false, "required": ["physical", "air", "fire", "earth", "water", "light", "dark"], "properties": {"physical": {"$ref": "#/$defs/signed"}, "air": {"$ref": "#/$defs/signed"}, "fire": {"$ref": "#/$defs/signed"}, "earth": {"$ref": "#/$defs/signed"}, "water": {"$ref": "#/$defs/signed"}, "light": {"$ref": "#/$defs/signed"}, "dark": {"$ref": "#/$defs/signed"}}, "description": "Signed rating for hits of each affinity (kPartAffinities; a plain attack takes the weapon's highest): a weapon's and an accessory's add 1% attack per 4 points; armour's, a shield's and an accessory's add 1% defense per point."},
+    "type_ratings": {"type": "object", "additionalProperties": false, "required": ["none", "blunt", "edged", "piercing"], "properties": {"none": {"$ref": "#/$defs/signed", "description": "Rating against hits of no damage type."}, "blunt": {"$ref": "#/$defs/signed", "description": "Rating against blunt hits."}, "edged": {"$ref": "#/$defs/signed", "description": "Rating against edged hits."}, "piercing": {"$ref": "#/$defs/signed", "description": "Rating against piercing hits."}}, "description": "Signed rating against hits of each damage type (Content/GameplayDomains.hpp kDamageTypes): a grip's, for its blade's type, and an accessory's add 1% attack per 4 points; armour's, a shield's and an accessory's add 1% defense per point."},
+    "class_ratings": {"type": "object", "additionalProperties": false, "required": ["human", "beast", "undead", "phantom", "dragon", "evil"], "properties": {"human": {"$ref": "#/$defs/signed", "description": "Rating against human opponents."}, "beast": {"$ref": "#/$defs/signed", "description": "Rating against beast opponents."}, "undead": {"$ref": "#/$defs/signed", "description": "Rating against undead opponents."}, "phantom": {"$ref": "#/$defs/signed", "description": "Rating against phantom opponents."}, "dragon": {"$ref": "#/$defs/signed", "description": "Rating against dragon opponents."}, "evil": {"$ref": "#/$defs/signed", "description": "Rating against evil opponents."}}, "description": "Signed rating against the opponent's class (kEnemyClasses), physical hits only: a weapon's and an accessory's add 1% attack per 4 points; armour's, a shield's and an accessory's add 1% defense per point."},
+    "affinity_ratings": {"type": "object", "additionalProperties": false, "required": ["physical", "air", "fire", "earth", "water", "light", "dark"], "properties": {"physical": {"$ref": "#/$defs/signed", "description": "Rating for physical hits."}, "air": {"$ref": "#/$defs/signed", "description": "Rating for air hits."}, "fire": {"$ref": "#/$defs/signed", "description": "Rating for fire hits."}, "earth": {"$ref": "#/$defs/signed", "description": "Rating for earth hits."}, "water": {"$ref": "#/$defs/signed", "description": "Rating for water hits."}, "light": {"$ref": "#/$defs/signed", "description": "Rating for light hits."}, "dark": {"$ref": "#/$defs/signed", "description": "Rating for dark hits."}}, "description": "Signed rating for hits of each affinity (kPartAffinities; a plain attack takes the weapon's highest): a weapon's and an accessory's add 1% attack per 4 points; armour's, a shield's and an accessory's add 1% defense per point."},
     "blade_category": {"enum": ["none", "dagger", "sword", "great-sword", "axe-mace", "great-axe", "staff", "heavy-mace", "polearm", "crossbow"], "description": "A blade's category (kBladeCategories)."},
     "grip_type": {"enum": ["none", "short-grip", "long-grip", "polearm-grip", "crossbow-grip"], "description": "A grip's type (kGripTypes), which says the blades it holds: short-grip daggers, swords and great swords; long-grip axes, maces and staves; polearm-grip polearms; crossbow-grip crossbows."},
     "worn_category": {"enum": ["none", "shield", "helm", "breast-armor", "leggings", "glove", "accessory"], "description": "A shield's, armour piece's or accessory's category (kWornCategories)."},
@@ -307,54 +315,54 @@
       "type": "object",
       "required": ["item", "sub_id", "weapon_model", "category", "max_dp", "max_pp", "dp", "pp", "strength", "intelligence", "agility", "cost", "damage_type", "cost_type", "recovery_delay", "range", "range_y", "range_z", "attack_shape", "attack_angle", "classes", "affinities", "material"],
       "properties": {
-        "item": {"$ref": "#/$defs/loot_item"}, "sub_id": {"$ref": "#/$defs/signed", "description": "The item's number within its own list, counted from 1: item for a blade, item - 95 for a grip, item - 126 for a shield, armour piece or accessory, item - 260 for a gem."}, "weapon_model": {"$ref": "#/$defs/signed", "description": "A blade's or shield's WEP model (models/weapons/<two hex digits>.gltf; 22 is models/weapons/16.gltf); 0 for other parts."}, "category": {"$ref": "#/$defs/blade_category"},
-        "max_dp": {"$ref": "#/$defs/signed"}, "max_pp": {"$ref": "#/$defs/signed"}, "dp": {"$ref": "#/$defs/signed", "description": "Current DP."}, "pp": {"$ref": "#/$defs/signed", "description": "Current PP."},
+        "item": {"$ref": "#/$defs/loot_item", "description": "The blade's item."}, "sub_id": {"$ref": "#/$defs/signed", "description": "The item's number within its own list, counted from 1: item for a blade, item - 95 for a grip, item - 126 for a shield, armour piece or accessory, item - 260 for a gem."}, "weapon_model": {"$ref": "#/$defs/signed", "description": "A blade's or shield's WEP model (models/weapons/<two hex digits>.gltf; 22 is models/weapons/16.gltf); 0 for other parts."}, "category": {"$ref": "#/$defs/blade_category", "description": "The blade's category."},
+        "max_dp": {"$ref": "#/$defs/signed", "description": "Maximum DP."}, "max_pp": {"$ref": "#/$defs/signed", "description": "Maximum PP."}, "dp": {"$ref": "#/$defs/signed", "description": "Current DP."}, "pp": {"$ref": "#/$defs/signed", "description": "Current PP."},
         "strength": {"$ref": "#/$defs/signed", "description": "Strength the part adds; a weapon sums its blade, grip and gems, a shield its base and gems."}, "intelligence": {"$ref": "#/$defs/signed", "description": "Intelligence the part adds; summed as strength."}, "agility": {"$ref": "#/$defs/signed", "description": "Agility the part adds; summed as strength."},
-        "cost": {"$ref": "#/$defs/signed", "description": "How much each of the blade's attacks costs."}, "damage_type": {"$ref": "#/$defs/damage_type"}, "cost_type": {"$ref": "#/$defs/cost_resource"},
+        "cost": {"$ref": "#/$defs/signed", "description": "How much each of the blade's attacks costs."}, "damage_type": {"$ref": "#/$defs/damage_type", "description": "The blade's damage type."}, "cost_type": {"$ref": "#/$defs/cost_resource", "description": "The resource the blade's base attack costs."},
         "recovery_delay": {"$ref": "#/$defs/signed", "description": "After an action that takes the weapon's delay, the wielder waits (this + the enemy's recovery delay bonus) * 256 / 35 battle updates to act again."},
         "range": {"$ref": "#/$defs/signed", "description": "The blade's horizontal x extent, 32 world units a step (a room tile is 128)."}, "range_y": {"$ref": "#/$defs/signed", "description": "The blade's vertical extent, 32 world units a step."}, "range_z": {"$ref": "#/$defs/signed", "description": "The blade's horizontal z extent, 32 world units a step."},
-        "attack_shape": {"$ref": "#/$defs/volume_shape"}, "attack_angle": {"$ref": "#/$defs/signed", "description": "The attack volume's pitch, in 11.25-degree steps (1/32 turn)."},
-        "classes": {"$ref": "#/$defs/class_ratings"}, "affinities": {"$ref": "#/$defs/affinity_ratings"},
+        "attack_shape": {"$ref": "#/$defs/volume_shape", "description": "The volume shape stored with the blade; targeting ignores it."}, "attack_angle": {"$ref": "#/$defs/signed", "description": "The attack volume's pitch, in 11.25-degree steps (1/32 turn)."},
+        "classes": {"$ref": "#/$defs/class_ratings", "description": "The blade's class ratings."}, "affinities": {"$ref": "#/$defs/affinity_ratings", "description": "The blade's affinity ratings."},
         "material": {"$ref": "#/$defs/material", "description": "The part's material."}
-      }
+      }, "description": "A blade's loot fields (Content/RoomGameplay.hpp RoomLootBlade)."
     },
     "grip_fields": {
       "type": "object",
       "required": ["item", "sub_id", "category", "gem_slots", "strength", "intelligence", "agility", "types"],
       "properties": {
-        "item": {"$ref": "#/$defs/loot_item"}, "sub_id": {"$ref": "#/$defs/signed", "description": "The item's number within its own list, counted from 1: item for a blade, item - 95 for a grip, item - 126 for a shield, armour piece or accessory, item - 260 for a gem."}, "category": {"$ref": "#/$defs/grip_type"}, "gem_slots": {"$ref": "#/$defs/signed", "description": "How many gems the grip holds."},
+        "item": {"$ref": "#/$defs/loot_item", "description": "The grip's item."}, "sub_id": {"$ref": "#/$defs/signed", "description": "The item's number within its own list, counted from 1: item for a blade, item - 95 for a grip, item - 126 for a shield, armour piece or accessory, item - 260 for a gem."}, "category": {"$ref": "#/$defs/grip_type", "description": "The grip's type."}, "gem_slots": {"$ref": "#/$defs/signed", "description": "How many gems the grip holds."},
         "strength": {"$ref": "#/$defs/signed", "description": "Strength the part adds; a weapon sums its blade, grip and gems, a shield its base and gems."}, "intelligence": {"$ref": "#/$defs/signed", "description": "Intelligence the part adds; summed as strength."}, "agility": {"$ref": "#/$defs/signed", "description": "Agility the part adds; summed as strength."},
-        "types": {"$ref": "#/$defs/type_ratings"}
-      }
+        "types": {"$ref": "#/$defs/type_ratings", "description": "The grip's damage-type ratings."}
+      }, "description": "A grip's loot fields (Content/RoomGameplay.hpp RoomLootGrip)."
     },
     "gem_fields": {
       "type": "object",
       "required": ["item", "sub_id", "gem_effects", "strength", "intelligence", "agility", "classes", "affinities"],
       "properties": {
-        "item": {"$ref": "#/$defs/loot_item"}, "sub_id": {"$ref": "#/$defs/signed", "description": "The item's number within its own list, counted from 1: item for a blade, item - 95 for a grip, item - 126 for a shield, armour piece or accessory, item - 260 for a gem."}, "gem_effects": {"$ref": "#/$defs/gem_effect"},
+        "item": {"$ref": "#/$defs/loot_item", "description": "The gem's item."}, "sub_id": {"$ref": "#/$defs/signed", "description": "The item's number within its own list, counted from 1: item for a blade, item - 95 for a grip, item - 126 for a shield, armour piece or accessory, item - 260 for a gem."}, "gem_effects": {"$ref": "#/$defs/gem_effect", "description": "The gem's effect."},
         "strength": {"$ref": "#/$defs/signed", "description": "Strength the part adds; a weapon sums its blade, grip and gems, a shield its base and gems."}, "intelligence": {"$ref": "#/$defs/signed", "description": "Intelligence the part adds; summed as strength."}, "agility": {"$ref": "#/$defs/signed", "description": "Agility the part adds; summed as strength."},
-        "classes": {"$ref": "#/$defs/class_ratings"}, "affinities": {"$ref": "#/$defs/affinity_ratings"}
-      }
+        "classes": {"$ref": "#/$defs/class_ratings", "description": "The gem's class ratings."}, "affinities": {"$ref": "#/$defs/affinity_ratings", "description": "The gem's affinity ratings."}
+      }, "description": "A gem's loot fields (Content/RoomGameplay.hpp RoomLootGem)."
     },
     "armor_fields": {
       "type": "object",
       "required": ["item", "sub_id", "weapon_model", "category", "max_dp", "max_pp", "dp", "pp", "gem_slots", "strength", "intelligence", "agility", "types", "classes", "affinities", "material"],
       "properties": {
-        "item": {"$ref": "#/$defs/loot_item"}, "sub_id": {"$ref": "#/$defs/signed", "description": "The item's number within its own list, counted from 1: item for a blade, item - 95 for a grip, item - 126 for a shield, armour piece or accessory, item - 260 for a gem."}, "weapon_model": {"$ref": "#/$defs/signed", "description": "A blade's or shield's WEP model (models/weapons/<two hex digits>.gltf; 22 is models/weapons/16.gltf); 0 for other parts."}, "category": {"$ref": "#/$defs/worn_category"},
-        "max_dp": {"$ref": "#/$defs/signed"}, "max_pp": {"$ref": "#/$defs/signed"}, "dp": {"$ref": "#/$defs/signed", "description": "Current DP."}, "pp": {"$ref": "#/$defs/signed", "description": "Current PP."}, "gem_slots": {"$ref": "#/$defs/signed", "description": "How many gems a shield holds."},
+        "item": {"$ref": "#/$defs/loot_item", "description": "The shield's, armour piece's or accessory's item."}, "sub_id": {"$ref": "#/$defs/signed", "description": "The item's number within its own list, counted from 1: item for a blade, item - 95 for a grip, item - 126 for a shield, armour piece or accessory, item - 260 for a gem."}, "weapon_model": {"$ref": "#/$defs/signed", "description": "A blade's or shield's WEP model (models/weapons/<two hex digits>.gltf; 22 is models/weapons/16.gltf); 0 for other parts."}, "category": {"$ref": "#/$defs/worn_category", "description": "The shield's, armour piece's or accessory's category."},
+        "max_dp": {"$ref": "#/$defs/signed", "description": "Maximum DP of a shield or armour piece."}, "max_pp": {"$ref": "#/$defs/signed", "description": "Maximum PP of a shield."}, "dp": {"$ref": "#/$defs/signed", "description": "Current DP."}, "pp": {"$ref": "#/$defs/signed", "description": "Current PP."}, "gem_slots": {"$ref": "#/$defs/signed", "description": "How many gems a shield holds."},
         "strength": {"$ref": "#/$defs/signed", "description": "Strength the part adds; a weapon sums its blade, grip and gems, a shield its base and gems."}, "intelligence": {"$ref": "#/$defs/signed", "description": "Intelligence the part adds; summed as strength."}, "agility": {"$ref": "#/$defs/signed", "description": "Agility the part adds; summed as strength."},
-        "types": {"$ref": "#/$defs/type_ratings"}, "classes": {"$ref": "#/$defs/class_ratings"}, "affinities": {"$ref": "#/$defs/affinity_ratings"},
+        "types": {"$ref": "#/$defs/type_ratings", "description": "The part's damage-type ratings."}, "classes": {"$ref": "#/$defs/class_ratings", "description": "The part's class ratings."}, "affinities": {"$ref": "#/$defs/affinity_ratings", "description": "The part's affinity ratings."},
         "material": {"$ref": "#/$defs/material", "description": "The part's material."}
-      }
+      }, "description": "A shield's, armour piece's or accessory's loot fields (Content/RoomGameplay.hpp RoomLootArmor)."
     },
     "difficulties": {"type": "array", "items": {"enum": ["difficulty-0", "normal"]}, "minItems": 1, "uniqueItems": true,
       "description": "The difficulties the slot drops in: normal is the difficulty every new game and every clear plays at; difficulty-0 is the one below it, which no shipped path sets."},
-    "difficulty": {"type": "object", "required": ["difficulties"], "properties": {"difficulties": {"$ref": "#/$defs/difficulties"}}},
+    "difficulty": {"type": "object", "required": ["difficulties"], "properties": {"difficulties": {"$ref": "#/$defs/difficulties", "description": "The difficulties the slot drops in."}}, "description": "The difficulties a loot part is offered in."},
     "gems": {"type": "array", "items": {"oneOf": [{"type": "null"}, {"allOf": [{"$ref": "#/$defs/gem_fields"}], "unevaluatedProperties": false}]}, "description": "Socketed gems; null for an empty socket."},
-    "blade_part": {"oneOf": [{"type": "null"}, {"allOf": [{"$ref": "#/$defs/difficulty"}, {"$ref": "#/$defs/blade_fields"}], "unevaluatedProperties": false}]},
-    "grip_part": {"oneOf": [{"type": "null"}, {"allOf": [{"$ref": "#/$defs/difficulty"}, {"$ref": "#/$defs/grip_fields"}], "unevaluatedProperties": false}]},
-    "gem_part": {"oneOf": [{"type": "null"}, {"allOf": [{"$ref": "#/$defs/difficulty"}, {"$ref": "#/$defs/gem_fields"}], "unevaluatedProperties": false}]},
-    "armor_part": {"oneOf": [{"type": "null"}, {"allOf": [{"$ref": "#/$defs/difficulty"}, {"$ref": "#/$defs/armor_fields"}], "unevaluatedProperties": false}]},
+    "blade_part": {"oneOf": [{"type": "null"}, {"allOf": [{"$ref": "#/$defs/difficulty"}, {"$ref": "#/$defs/blade_fields"}], "unevaluatedProperties": false}], "description": "A loose blade loot slot, or null for an empty slot."},
+    "grip_part": {"oneOf": [{"type": "null"}, {"allOf": [{"$ref": "#/$defs/difficulty"}, {"$ref": "#/$defs/grip_fields"}], "unevaluatedProperties": false}], "description": "A loose grip loot slot, or null for an empty slot."},
+    "gem_part": {"oneOf": [{"type": "null"}, {"allOf": [{"$ref": "#/$defs/difficulty"}, {"$ref": "#/$defs/gem_fields"}], "unevaluatedProperties": false}], "description": "A loose gem loot slot, or null for an empty slot."},
+    "armor_part": {"oneOf": [{"type": "null"}, {"allOf": [{"$ref": "#/$defs/difficulty"}, {"$ref": "#/$defs/armor_fields"}], "unevaluatedProperties": false}], "description": "An armour or accessory loot slot, or null for an empty slot."},
     "loot": {
       "type": "object", "additionalProperties": false,
       "required": ["weapon", "blade", "grip", "shield", "armor", "accessory", "gem", "items"],
@@ -365,22 +373,22 @@
             {"type": "null"},
             {"type": "object", "additionalProperties": false, "required": ["difficulties", "blade", "grip", "gems", "name"],
              "properties": {
-               "difficulties": {"$ref": "#/$defs/difficulties"},
-               "blade": {"allOf": [{"$ref": "#/$defs/blade_fields"}], "unevaluatedProperties": false},
-               "grip": {"allOf": [{"$ref": "#/$defs/grip_fields"}], "unevaluatedProperties": false},
-               "gems": {"$ref": "#/$defs/gems"},
+               "difficulties": {"$ref": "#/$defs/difficulties", "description": "The difficulties the weapon drops in."},
+               "blade": {"allOf": [{"$ref": "#/$defs/blade_fields"}], "unevaluatedProperties": false, "description": "The weapon's blade."},
+               "grip": {"allOf": [{"$ref": "#/$defs/grip_fields"}], "unevaluatedProperties": false, "description": "The weapon's grip."},
+               "gems": {"$ref": "#/$defs/gems", "description": "The weapon's gems, by socket."},
                "name": {"type": "string", "description": "The weapon name as text in the game's glyph set with Content::GameTextCodec {token} markup, as zone templates write theirs (Docs/pipeline/ZONES.md, version 12): a space is the word gap FA 06, and the text encodes to at most 23 bytes before the E7 end mark."}}}
-          ]
+          ], "description": "The assembled weapon slot, or null."
         },
-        "blade": {"$ref": "#/$defs/blade_part"},
-        "grip": {"$ref": "#/$defs/grip_part"},
-        "shield": {"oneOf": [{"type": "null"}, {"allOf": [{"$ref": "#/$defs/difficulty"}, {"$ref": "#/$defs/armor_fields"}], "required": ["gems"], "properties": {"gems": {"$ref": "#/$defs/gems"}}, "unevaluatedProperties": false}]},
+        "blade": {"$ref": "#/$defs/blade_part", "description": "A loose blade."},
+        "grip": {"$ref": "#/$defs/grip_part", "description": "A loose grip."},
+        "shield": {"oneOf": [{"type": "null"}, {"allOf": [{"$ref": "#/$defs/difficulty"}, {"$ref": "#/$defs/armor_fields"}], "required": ["gems"], "properties": {"gems": {"$ref": "#/$defs/gems", "description": "The shield's gems, by socket."}}, "unevaluatedProperties": false}], "description": "The shield slot with its gems, or null."},
         "armor": {"type": "array", "items": {"$ref": "#/$defs/armor_part"}, "description": "Armor slots."},
-        "accessory": {"$ref": "#/$defs/armor_part"},
-        "gem": {"$ref": "#/$defs/gem_part"},
+        "accessory": {"$ref": "#/$defs/armor_part", "description": "The accessory slot."},
+        "gem": {"$ref": "#/$defs/gem_part", "description": "A loose gem."},
         "items": {
           "type": "array", "description": "Item slots; null for an empty slot.",
-          "items": {"oneOf": [{"type": "null"}, {"type": "object", "additionalProperties": false, "required": ["item", "difficulties", "count"], "properties": {"item": {"$ref": "#/$defs/item_ref"}, "difficulties": {"$ref": "#/$defs/difficulties"}, "count": {"$ref": "#/$defs/word"}}}]}
+          "items": {"oneOf": [{"type": "null"}, {"type": "object", "additionalProperties": false, "required": ["item", "difficulties", "count"], "properties": {"item": {"$ref": "#/$defs/item_ref", "description": "The item."}, "difficulties": {"$ref": "#/$defs/difficulties", "description": "The difficulties the item drops in."}, "count": {"$ref": "#/$defs/word", "description": "How many of the item."}}}]}
         }
       }
     }

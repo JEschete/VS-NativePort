@@ -8,6 +8,7 @@
   "required": ["sections"],
   "properties": {
     "sections": {
+      "description": "The sections the canonical encoding does not rebuild exactly, each with its original length and XOR patches (Content/RoomGameplay.hpp RoomGameplaySectionImport).",
       "type": "array",
       "items": {
         "type": "object",

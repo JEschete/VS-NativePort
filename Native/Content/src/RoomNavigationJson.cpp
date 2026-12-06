@@ -211,7 +211,9 @@ JsonDocument CellJson(const RoomTileCell& cell) {
   number("ai_area", cell.ai_area);
   flag("ai_no_walk", cell.ai_no_walk);
   flag("ai_no_flight", cell.ai_no_flight);
-  number("ai_terrain_classes", cell.ai_terrain_classes);
+  flag("ai_target_exposed", cell.ai_target_exposed);
+  flag("ai_flight_detour_stop", cell.ai_flight_detour_stop);
+  flag("ai_walk_detour_stop", cell.ai_walk_detour_stop);
   return json;
 }
 

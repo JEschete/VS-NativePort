@@ -91,7 +91,8 @@ std::vector<RoomTileCell> SampleTiles() {
               .event_trigger = true,
               .door = true,
               .ai_no_walk = true,
-              .ai_terrain_classes = 6};
+              .ai_flight_detour_stop = true,
+              .ai_walk_detour_stop = true};
   tiles[2] = {.slope = true, .room_trigger = true, .ai_area = 2};
   tiles[3] = {.room_trigger = true, .occludes_view = true, .no_gimmick = true};
   tiles[4] = {.blocks_sphere = true,
@@ -99,7 +100,7 @@ std::vector<RoomTileCell> SampleTiles() {
               .room_trigger = true,
               .pit = true,
               .sphere_floor = true};
-  tiles[5] = {.occludes_view = true, .ai_terrain_classes = 1};
+  tiles[5] = {.occludes_view = true, .ai_target_exposed = true};
   return tiles;
 }
 

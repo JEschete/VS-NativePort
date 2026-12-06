@@ -176,12 +176,15 @@ struct MpdTileCell {
   // Zero in every disc cell and never read.
   std::uint32_t padding00_bits21 : 2;
   // The AI navigation map (func_800E6F9C) copies bits 23-31 into its tile
-  // flags: the area (flags & 15), no-walk (0x10), no-flight (0x40) and three
-  // terrain classes that actor reject masks test (0x2000, 0x1000, 0x800).
+  // flags: the area (flags & 15), no-walk (0x10), no-flight (0x40), the
+  // exposed target tile (0x2000) and the flight and walking detour stops
+  // (0x1000, 0x800).
   std::uint32_t ai_area : 4;
   std::uint32_t ai_no_walk : 1;
   std::uint32_t ai_no_flight : 1;
-  std::uint32_t ai_terrain_classes : 3;
+  std::uint32_t ai_target_exposed : 1;
+  std::uint32_t ai_flight_detour_stop : 1;
+  std::uint32_t ai_walk_detour_stop : 1;
 };
 inline constexpr std::size_t kMpdTileCellBytes = 0x4;
 static_assert(sizeof(MpdTileCell) == kMpdTileCellBytes);

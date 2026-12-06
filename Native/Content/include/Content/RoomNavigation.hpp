@@ -76,9 +76,15 @@ struct RoomTileCell {
   std::uint32_t ai_area = 0;   // bits 23-26 (RoomAiMap DecodeCollisionFlags)
   bool ai_no_walk = false;     // bit 27: AI flag 0x10
   bool ai_no_flight = false;   // bit 28: AI flag 0x40
-  // Bits 29-31 as bits 0-2: AI flags 0x2000, 0x1000 and 0x800, the terrain
-  // classes actor reject masks test.
-  std::uint32_t ai_terrain_classes = 0;
+  // Bit 29, AI flag 0x2000: an actor standing here stays a ready target for
+  // AI decisions even when its observer is not engaged with it.
+  bool ai_target_exposed = false;
+  // Bit 30, AI flag 0x1000: a flying actor's obstacle detour ends instead of
+  // turning onto this tile.
+  bool ai_flight_detour_stop = false;
+  // Bit 31, AI flag 0x800: a walking actor's obstacle detour ends instead of
+  // turning onto this tile, and a wanderer turns away from it.
+  bool ai_walk_detour_stop = false;
   bool operator==(const RoomTileCell&) const = default;
 };
 

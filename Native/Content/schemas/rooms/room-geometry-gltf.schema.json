@@ -8,23 +8,26 @@
   "required": ["asset", "scene", "scenes", "nodes"],
   "properties": {
     "asset": {
+      "description": "The glTF asset header and the payload identity (ShpModelFiles.cpp CheckAsset, ModelGltfPayload).",
       "type": "object",
       "required": ["version", "extras"],
       "properties": {
-        "version": { "const": "2.0" },
-        "generator": { "type": "string" },
+        "version": { "const": "2.0", "description": "The glTF version; the reader takes only 2.0." },
+        "generator": { "type": "string", "description": "The writing tool, VS.Content room-geometry 1; not read by the native reader (RoomGeometryGltf.cpp ReadGeometry)." },
         "extras": {
+          "description": "Holds only the vs payload.",
           "type": "object",
           "additionalProperties": false,
           "required": ["vs"],
           "properties": {
             "vs": {
+              "description": "The payload identity: its schema and version.",
               "type": "object",
               "additionalProperties": false,
               "required": ["schema", "schema_version"],
               "properties": {
-                "schema": { "const": "vs.room-geometry-gltf" },
-                "schema_version": { "const": 1 }
+                "schema": { "const": "vs.room-geometry-gltf", "description": "The payload type (Content/RoomGeometry.hpp kRoomGeometryGltfSchema)." },
+                "schema_version": { "const": 1, "description": "The payload format version (kRoomGeometryGltfSchemaVersion)." }
               }
             }
           }
@@ -32,11 +35,12 @@
       }
     },
     "extensionsUsed": {
+      "description": "KHR_materials_unlit when the model has materials, for glTF viewers; not read by the native reader (RoomGeometryGltf.cpp ReadGeometry).",
       "type": "array",
       "items": { "const": "KHR_materials_unlit" }
     },
-    "scene": { "const": 0 },
-    "scenes": { "type": "array", "minItems": 1, "maxItems": 1 },
+    "scene": { "const": 0, "description": "The default scene; not read by the native reader (RoomGeometryGltf.cpp ReadGeometry)." },
+    "scenes": { "type": "array", "minItems": 1, "maxItems": 1, "description": "One scene whose root is the room node; not read by the native reader (RoomGeometryGltf.cpp ReadGeometry)." },
     "nodes": {
       "type": "array",
       "description": "The room node, then one node per group in group order.",
@@ -44,43 +48,47 @@
       "prefixItems": [{ "$ref": "#/$defs/room_node" }],
       "items": { "$ref": "#/$defs/group_node" }
     },
-    "meshes": { "type": "array", "items": { "$ref": "#/$defs/mesh" } },
-    "materials": { "type": "array", "items": { "$ref": "#/$defs/material" } },
-    "textures": { "type": "array" },
-    "samplers": { "type": "array" },
-    "images": { "type": "array" },
-    "accessors": { "type": "array" },
-    "bufferViews": { "type": "array" },
+    "meshes": { "type": "array", "items": { "$ref": "#/$defs/mesh" }, "description": "One mesh per group with polygons, named by its group node's mesh." },
+    "materials": { "type": "array", "items": { "$ref": "#/$defs/material" }, "description": "One material per distinct texture binding and draw mode, named by the primitives." },
+    "textures": { "type": "array", "description": "The preview image textures for glTF viewers; not read by the native reader (RoomGeometryGltf.cpp ReadGeometry)." },
+    "samplers": { "type": "array", "description": "One nearest-filter, repeating sampler for the preview textures; not read by the native reader (RoomGeometryGltf.cpp ReadGeometry)." },
+    "images": { "type": "array", "description": "The URIs of the preview images, a zone page through one palette (Content/RoomGeometry.hpp RoomBoundImagePng); nothing reads them back." },
+    "accessors": { "type": "array", "description": "Typed views of geometry.bin the primitives read (RoomGeometryGltf.cpp ReadAccessor)." },
+    "bufferViews": { "type": "array", "description": "Byte ranges of geometry.bin the accessors read (ShpModelFiles.cpp ReadViews)." },
     "buffers": {
+      "description": "Exactly one buffer, geometry.bin (ShpModelFiles.cpp ReadBuffer).",
       "type": "array",
       "minItems": 1,
       "maxItems": 1,
       "items": {
         "type": "object",
         "required": ["uri", "byteLength"],
-        "properties": { "uri": { "const": "geometry.bin" } }
+        "properties": { "uri": { "const": "geometry.bin", "description": "The buffer file beside geometry.gltf (Content/RoomGeometry.hpp kRoomGeometryBuffer)." } }
       }
     }
   },
   "$defs": {
     "whole_triple": {
+      "description": "Three whole numbers [x, y, z].",
       "type": "array",
       "minItems": 3,
       "maxItems": 3,
       "items": { "type": "integer" }
     },
     "vs_extras": {
+      "description": "An extras object whose only member is the vs payload (RoomGeometryGltf.cpp VsExtras).",
       "type": "object",
       "additionalProperties": false,
       "required": ["vs"],
       "properties": { "vs": true }
     },
     "room_node": {
+      "description": "nodes[0], the root that holds every group node (RoomGeometryGltf.cpp CheckRoot).",
       "type": "object",
       "additionalProperties": false,
       "required": ["rotation", "children"],
       "properties": {
-        "name": { "type": "string" },
+        "name": { "type": "string", "description": "The node name; the writer writes room and the native reader does not read it." },
         "rotation": {
           "const": [1.0, 0.0, 0.0, 0.0],
           "description": "180 degrees about X: the game's Y points down."
@@ -93,11 +101,12 @@
       }
     },
     "group_node": {
+      "description": "A group's node: nodes[n] holds group n - 1 (RoomGeometryGltf.cpp ReadGroup).",
       "type": "object",
       "additionalProperties": false,
       "required": ["translation", "extras"],
       "properties": {
-        "name": { "type": "string" },
+        "name": { "type": "string", "description": "The node name; the writer writes group N and the native reader does not read it." },
         "translation": {
           "$ref": "#/$defs/whole_triple",
           "description": "The group origin, raw units. The room file holds -32768 to 32767."
@@ -115,12 +124,14 @@
           "description": "The group's polygons; absent for a group without any."
         },
         "extras": {
+          "description": "The group's values under extras.vs.",
           "$ref": "#/$defs/vs_extras",
-          "properties": { "vs": { "$ref": "#/$defs/group" } }
+          "properties": { "vs": { "$ref": "#/$defs/group", "description": "The group's values (Content/RoomGeometry.hpp RoomGeometryGroup)." } }
         }
       }
     },
     "group": {
+      "description": "A group's values in its node's extras.vs (Content/RoomGeometry.hpp RoomGeometryGroup; RoomGeometryGltf.cpp ReadGroupValues).",
       "type": "object",
       "additionalProperties": false,
       "required": [
@@ -177,12 +188,14 @@
       }
     },
     "mesh": {
+      "description": "A group's polygons, one primitive per material (RoomGeometryGltf.cpp ReadMesh).",
       "type": "object",
       "additionalProperties": false,
       "required": ["primitives"],
       "properties": {
-        "name": { "type": "string" },
+        "name": { "type": "string", "description": "The mesh name; the writer writes group N and the native reader does not read it." },
         "primitives": {
+          "description": "One primitive per material the group's polygons use, in material order.",
           "type": "array",
           "minItems": 1,
           "items": { "$ref": "#/$defs/primitive" }
@@ -196,22 +209,25 @@
       "description": "The group's polygons that use one material. Each polygon is one triangle (corners 0, 2, 1) or two (0, 2, 1 and 1, 2, 3) over its own corner vertices.",
       "properties": {
         "attributes": {
+          "description": "The per-corner vertex accessors; only these three.",
           "type": "object",
           "additionalProperties": false,
           "required": ["POSITION", "TEXCOORD_0", "COLOR_0"],
           "properties": {
-            "POSITION": { "type": "integer", "minimum": 0 },
-            "TEXCOORD_0": { "type": "integer", "minimum": 0 },
-            "COLOR_0": { "type": "integer", "minimum": 0 }
+            "POSITION": { "type": "integer", "minimum": 0, "description": "Index into accessors of the corner positions: VEC3 floats holding whole raw units." },
+            "TEXCOORD_0": { "type": "integer", "minimum": 0, "description": "Index into accessors of the corner texture coordinates: VEC2 floats relative to the material's image, or to the whole 256 x 256 texel page without one." },
+            "COLOR_0": { "type": "integer", "minimum": 0, "description": "Index into accessors of the corner colours: normalized unsigned-byte VEC4 holding the raw colour bytes (128 is the game's 1.0) and alpha 255." }
           }
         },
-        "indices": { "type": "integer", "minimum": 0 },
-        "material": { "type": "integer", "minimum": 0 },
-        "mode": { "const": 4 },
+        "indices": { "type": "integer", "minimum": 0, "description": "Index into accessors of the triangle corner indices: SCALAR unsigned short, or unsigned int past 65535 vertices." },
+        "material": { "type": "integer", "minimum": 0, "description": "Index into materials." },
+        "mode": { "const": 4, "description": "Triangles; the reader takes only 4 and assumes it when absent." },
         "extras": {
+          "description": "The primitive's polygon list under extras.vs.",
           "$ref": "#/$defs/vs_extras",
           "properties": {
             "vs": {
+              "description": "The primitive's payload: its polygons.",
               "type": "object",
               "additionalProperties": false,
               "required": ["polygons"],
@@ -236,37 +252,41 @@
       }
     },
     "material": {
+      "description": "A texture binding and draw mode of polygons (RoomGeometryGltf.cpp ReadMaterial).",
       "type": "object",
       "additionalProperties": false,
       "required": ["alphaMode", "extras"],
       "properties": {
-        "name": { "type": "string" },
-        "pbrMetallicRoughness": { "type": "object" },
-        "extensions": { "type": "object" },
+        "name": { "type": "string", "description": "An optional material name; the native reader does not read it." },
+        "pbrMetallicRoughness": { "type": "object", "description": "Viewer shading: metallic 0, roughness 1 and the preview texture when there is one; not read by the native reader (RoomGeometryGltf.cpp ReadGeometry)." },
+        "extensions": { "type": "object", "description": "KHR_materials_unlit for glTF viewers; not read by the native reader (RoomGeometryGltf.cpp ReadGeometry)." },
         "alphaMode": {
           "enum": ["MASK", "BLEND"],
           "description": "BLEND for semi-transparent polygons; MASK draws texels of colour 0 transparent."
         },
-        "alphaCutoff": { "type": "number" },
+        "alphaCutoff": { "type": "number", "description": "Accepted from glTF tools but not read (RoomGeometryGltf.cpp ReadMaterial); the writer leaves it out." },
         "doubleSided": {
           "type": "boolean",
           "description": "Polygons the game never culls by winding."
         },
         "extras": {
+          "description": "The material's texture binding under extras.vs.",
           "$ref": "#/$defs/vs_extras",
-          "properties": { "vs": { "$ref": "#/$defs/texture" } }
+          "properties": { "vs": { "$ref": "#/$defs/texture", "description": "The texture binding (RoomGeometryGltf.cpp ReadTextureExtras)." } }
         }
       },
       "if": {
-        "properties": { "alphaMode": { "const": "BLEND" } }
+        "properties": { "alphaMode": { "const": "BLEND", "description": "A semi-transparent material." } }
       },
       "then": {
         "properties": {
           "extras": {
+            "description": "A BLEND material's texture binding.",
             "properties": {
               "vs": {
+                "description": "A BLEND material's binding takes a blend mode.",
                 "properties": {
-                  "blend": { "enum": ["average", "add", "subtract", "add_quarter"] }
+                  "blend": { "enum": ["average", "add", "subtract", "add_quarter"], "description": "A BLEND material blends average, add, subtract or add_quarter (RoomGeometryGltf.cpp ReadTextureExtras)." }
                 }
               }
             }
@@ -276,14 +296,16 @@
       "else": {
         "properties": {
           "extras": {
+            "description": "A MASK material's texture binding.",
             "properties": {
-              "vs": { "properties": { "blend": { "const": "opaque" } } }
+              "vs": { "properties": { "blend": { "const": "opaque", "description": "A MASK material's blend is opaque (RoomGeometryGltf.cpp ReadTextureExtras)." } }, "description": "A MASK material's binding is opaque." }
             }
           }
         }
       }
     },
     "image_id": {
+      "description": "An id of the room image domain, as the room references bind them (Content/RoomReferences.hpp kRoomImageDomain).",
       "type": "string",
       "pattern": "^image\\.[a-z0-9_]+(\\.[a-z0-9_]+)*$"
     },
@@ -323,7 +345,7 @@
         }
       },
       "if": {
-        "properties": { "image": { "type": "null" } }
+        "properties": { "image": { "type": "null", "description": "A material without a zone image, which must give page." } }
       },
       "then": { "required": ["page"] },
       "else": { "not": { "required": ["page"] } }

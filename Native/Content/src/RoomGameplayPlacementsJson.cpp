@@ -52,6 +52,12 @@ constexpr std::array<std::string_view, 3> kDispositions{
     "hostile",
 };
 constexpr std::array<std::string_view, 2> kPlacementKinds{"enemy", "object"};
+// The enemy combat poses (Battle/ActionAnimations.cpp SetEnemyCombatPose).
+constexpr std::array<std::string_view, kRoomCombatPoses> kCombatPoses{
+    "idle",
+    "ready",
+    "alternate-ready",
+};
 // The decision table's entries in order (Battle/Ai/Decisions.hpp; the
 // BATTLE.PRG table at 0x800F1790).
 constexpr std::array<std::string_view, kRoomEnemyDecisions> kDecisions{
@@ -218,33 +224,38 @@ RoomEnemyAi AiOf(JsonErrors& errors, const JsonDocument& json,
 JsonDocument EnemyJson(const RoomEnemyPlacement& enemy,
                        const RoomReferences& references) {
   const auto index = [](auto value) { return static_cast<std::size_t>(value); };
-  return {
+  const bool untemplated = enemy.enemy == kRoomUntemplatedEnemy;
+  const bool drops_in = untemplated && enemy.surface == kRoomDropInLayer;
+  JsonDocument json = {
       {"kind", "enemy"},
-      {"template", enemy.enemy == kRoomUntemplatedEnemy
+      {"template", untemplated
                        ? JsonDocument(nullptr)
                        : RefJson(references, kRoomEnemyDomain, enemy.enemy)},
       {"slot",
        enemy.slot == 0 ? JsonDocument(nullptr) : JsonDocument(enemy.slot)},
-      {"tile", {{"x", enemy.tile_x}, {"z", enemy.tile_z}}},
-      {"surface", enemy.surface},
-      {"facing_quadrant", enemy.facing_quadrant},
-      {"disposition", Named(kDispositions, index(enemy.disposition))},
-      {"retain_after_defeat", enemy.retain_after_defeat},
-      {"variant", enemy.variant},
-      {"combat_pose", enemy.combat_pose},
-      {"spawn_if",
-       {{"story_progress",
-         {{"test", Named(kFlagTests, index(enemy.flag_test))},
-          {"value", enemy.flag_value}}},
-        {"stat",
-         {{"test", Named(kStatTests, index(enemy.stat_test))},
-          {"value", enemy.stat_value},
-          {"flag", enemy.stat_flag}}},
-        {"scene", Named(kSceneTests, index(enemy.scene_test))}}},
-      {"ai", AiJson(enemy.ai)},
-      {"drop", DropJson(enemy.drop, references, "count")},
-      {"second_drop", DropJson(enemy.second_drop, references, "count")},
-      {"random_drop", DropJson(enemy.random_drop, references, "rate")}};
+      {"tile",
+       {{"x", enemy.tile_x},
+        {"z", enemy.tile_z},
+        {"layer", drops_in ? 0U : enemy.surface}}}};
+  if (untemplated) json["drops_in"] = drops_in;
+  json["facing_quadrant"] = enemy.facing_quadrant;
+  json["disposition"] = Named(kDispositions, index(enemy.disposition));
+  json["retain_after_defeat"] = enemy.retain_after_defeat;
+  json["palette_set"] = enemy.variant;
+  json["combat_pose"] = Named(kCombatPoses, index(enemy.combat_pose));
+  json["spawn_if"] = {{"story_progress",
+                       {{"test", Named(kFlagTests, index(enemy.flag_test))},
+                        {"value", enemy.flag_value}}},
+                      {"stat",
+                       {{"test", Named(kStatTests, index(enemy.stat_test))},
+                        {"value", enemy.stat_value},
+                        {"flag", enemy.stat_flag}}},
+                      {"scene", Named(kSceneTests, index(enemy.scene_test))}};
+  json["ai"] = AiJson(enemy.ai);
+  json["drop"] = DropJson(enemy.drop, references, "count");
+  json["second_drop"] = DropJson(enemy.second_drop, references, "count");
+  json["random_drop"] = DropJson(enemy.random_drop, references, "rate");
+  return json;
 }
 
 void SpawnIfOf(JsonErrors& errors, const JsonDocument& json,
@@ -274,16 +285,27 @@ RoomEnemyPlacement EnemyOf(JsonErrors& errors, JsonFields& fields,
                       kRoomEnemyDomain, fields.Where("template"), kWordMax));
   enemy.slot = fields.IsNull("slot") ? 0 : fields.Unsigned("slot", kWordMax);
   JsonFields tile(errors, fields.Member("tile"), fields.Where("tile"),
-                  {"x", "z"});
+                  {"x", "z", "layer"});
   enemy.tile_x = tile.Unsigned("x", kWordMax);
   enemy.tile_z = tile.Unsigned("z", kWordMax);
-  enemy.surface = fields.Unsigned("surface", kWordMax);
+  if (enemy.enemy == kRoomUntemplatedEnemy) {
+    const std::uint32_t layer = tile.Unsigned("layer", kRoomDropInLayer - 1);
+    const bool drops_in = fields.Boolean("drops_in");
+    if (drops_in && layer != 0 && !errors.Failed()) {
+      errors.Fail(std::format("{}: a drop in lands on layer 0, not {}",
+                              fields.Where("tile"), layer));
+    }
+    enemy.surface = drops_in ? kRoomDropInLayer : layer;
+  } else {
+    enemy.surface = tile.Unsigned("layer", 1);
+  }
   enemy.facing_quadrant = fields.Unsigned("facing_quadrant", kWordMax);
   enemy.disposition =
       static_cast<RoomDisposition>(fields.Name("disposition", kDispositions));
   enemy.retain_after_defeat = fields.Boolean("retain_after_defeat");
-  enemy.variant = fields.Unsigned("variant", kWordMax);
-  enemy.combat_pose = fields.Unsigned("combat_pose", kWordMax);
+  enemy.variant = fields.Unsigned("palette_set", 1);
+  enemy.combat_pose =
+      static_cast<std::uint32_t>(fields.Name("combat_pose", kCombatPoses));
   SpawnIfOf(errors, fields.Member("spawn_if"), fields.Where("spawn_if"), enemy);
   enemy.ai = AiOf(errors, fields.Member("ai"), fields.Where("ai"));
   enemy.drop = DropOf(errors, fields.Member("drop"), references,
@@ -347,8 +369,11 @@ JsonDocument ObjectJson(const RoomObjectPlacement& object) {
             {"max", object.flag_max}}},
           {"slot",
            object.slot ? JsonDocument(*object.slot) : JsonDocument(nullptr)},
-          {"tile", {{"x", object.tile_x}, {"z", object.tile_z}}},
-          {"surface", object.surface},
+          {"tile",
+           {{"x", object.tile_x},
+            {"z", object.tile_z},
+            {"layer", object.surface & kRoomObjectLayerMask}}},
+          {"raised_tiles", object.surface >> kRoomObjectRaisedShift},
           {"facing_quadrant", object.facing_quadrant}};
 }
 
@@ -364,10 +389,12 @@ RoomObjectPlacement ObjectOf(JsonErrors& errors, JsonFields& fields) {
   object.flag_max = visible.Unsigned("max", kWordMax);
   if (!fields.IsNull("slot")) object.slot = fields.Unsigned("slot", kWordMax);
   JsonFields tile(errors, fields.Member("tile"), fields.Where("tile"),
-                  {"x", "z"});
+                  {"x", "z", "layer"});
   object.tile_x = tile.Unsigned("x", kWordMax);
   object.tile_z = tile.Unsigned("z", kWordMax);
-  object.surface = fields.Unsigned("surface", kWordMax);
+  object.surface = tile.Unsigned("layer", kRoomObjectLayerMask) |
+                   (fields.Unsigned("raised_tiles", kRoomObjectRaisedMax)
+                    << kRoomObjectRaisedShift);
   object.facing_quadrant = fields.Unsigned("facing_quadrant", kWordMax);
   return object;
 }
@@ -375,19 +402,37 @@ RoomObjectPlacement ObjectOf(JsonErrors& errors, JsonFields& fields) {
 RoomPlacement PlacementOf(JsonErrors& errors, const JsonDocument& json,
                           const RoomReferences& references,
                           const std::string& where) {
-  const bool enemy = json.is_object() && json.contains("kind") &&
-                     json.at("kind").is_string() &&
-                     json.at("kind").get<std::string>() == kPlacementKinds[0];
+  const auto is = [&json](std::string_view key, auto&& test) {
+    return json.is_object() && json.contains(key) && test(json.at(key));
+  };
+  const bool enemy = is("kind", [](const JsonDocument& kind) {
+    return kind.is_string() && kind.get<std::string>() == kPlacementKinds[0];
+  });
+  // Only an untemplated enemy names a drop in (RoomEnemyPlacement::surface).
+  const bool untemplated =
+      is("template", [](const JsonDocument& name) { return name.is_null(); });
+  constexpr std::array<std::string_view, 14> kEnemyKeys{"kind",
+                                                        "template",
+                                                        "slot",
+                                                        "tile",
+                                                        "facing_quadrant",
+                                                        "disposition",
+                                                        "retain_after_defeat",
+                                                        "palette_set",
+                                                        "combat_pose",
+                                                        "spawn_if",
+                                                        "ai",
+                                                        "drop",
+                                                        "second_drop",
+                                                        "random_drop"};
+  std::vector<std::string_view> enemy_keys(kEnemyKeys.begin(),
+                                           kEnemyKeys.end());
+  if (untemplated) enemy_keys.emplace_back("drops_in");
   JsonFields fields =
-      enemy
-          ? JsonFields(errors, json, where,
-                       {"kind", "template", "slot", "tile", "surface",
-                        "facing_quadrant", "disposition", "retain_after_defeat",
-                        "variant", "combat_pose", "spawn_if", "ai", "drop",
-                        "second_drop", "random_drop"})
-          : JsonFields(errors, json, where,
-                       {"kind", "model", "material", "visible_if", "slot",
-                        "tile", "surface", "facing_quadrant"});
+      enemy ? JsonFields(errors, json, where, enemy_keys)
+            : JsonFields(errors, json, where,
+                         {"kind", "model", "material", "visible_if", "slot",
+                          "tile", "raised_tiles", "facing_quadrant"});
   if (fields.Name("kind", kPlacementKinds) == 0) {
     return EnemyOf(errors, fields, references);
   }

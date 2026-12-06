@@ -51,6 +51,7 @@ JsonDocument DoorJson(const RoomDoor& door, const RoomReferences& references) {
     gate = {{"flag", door.required_flag},
             {"at_least", door.required_flag_value}};
   }
+  const bool drops_in = door.entry_surface == kRoomDropInLayer;
   return {
       {"tile",
        {{"x", door.tile_x}, {"z", door.tile_z}, {"layer", door.floor_layer}}},
@@ -58,8 +59,11 @@ JsonDocument DoorJson(const RoomDoor& door, const RoomReferences& references) {
                              static_cast<std::int32_t>(door.target.slot))},
       {"gate", gate},
       {"entry",
-       {{"tile", {{"x", door.entry_tile_x}, {"z", door.entry_tile_z}}},
-        {"surface", door.entry_surface},
+       {{"tile",
+         {{"x", door.entry_tile_x},
+          {"z", door.entry_tile_z},
+          {"layer", drops_in ? 0U : door.entry_surface}}},
+        {"drops_in", drops_in},
         {"facing_quadrant", door.entry_facing},
         {"step", door.entry_step},
         {"walks_in", door.walks_in}}},
@@ -87,12 +91,19 @@ RoomDoor DoorOf(JsonErrors& errors, const JsonDocument& json,
     door.required_flag_value = gate.Unsigned("at_least", kWordMax);
   }
   JsonFields entry(errors, fields.Member("entry"), fields.Where("entry"),
-                   {"tile", "surface", "facing_quadrant", "step", "walks_in"});
+                   {"tile", "drops_in", "facing_quadrant", "step", "walks_in"});
   JsonFields entry_tile(errors, entry.Member("tile"), entry.Where("tile"),
-                        {"x", "z"});
+                        {"x", "z", "layer"});
   door.entry_tile_x = entry_tile.Unsigned("x", kWordMax);
   door.entry_tile_z = entry_tile.Unsigned("z", kWordMax);
-  door.entry_surface = entry.Unsigned("surface", kWordMax);
+  const std::uint32_t layer =
+      entry_tile.Unsigned("layer", kRoomDropInLayer - 1);
+  const bool drops_in = entry.Boolean("drops_in");
+  if (drops_in && layer != 0 && !errors.Failed()) {
+    errors.Fail(std::format("{}: a drop in lands on layer 0, not {}",
+                            entry.Where("tile"), layer));
+  }
+  door.entry_surface = drops_in ? kRoomDropInLayer : layer;
   door.entry_facing = entry.Unsigned("facing_quadrant", kWordMax);
   door.entry_step = entry.Boolean("step");
   door.walks_in = entry.Boolean("walks_in");
@@ -178,7 +189,7 @@ JsonDocument WeatherJson(const RoomEnvironment& environment) {
             {"end", {area.end_x, area.end_z}}}},
           {"intensity", DriftJson(environment.intensity)},
           {"wind_direction", DriftJson(environment.wind_direction)},
-          {"wind_strength", DriftJson(environment.wind_strength)}};
+          {"wind_elevation", DriftJson(environment.wind_elevation)}};
 }
 
 std::array<std::int32_t, 2> PointOf(JsonErrors& errors,
@@ -199,7 +210,7 @@ void WeatherOf(JsonErrors& errors, const JsonDocument& json,
                const std::string& where, RoomEnvironment& environment) {
   JsonFields fields(
       errors, json, where,
-      {"kind", "area", "intensity", "wind_direction", "wind_strength"});
+      {"kind", "area", "intensity", "wind_direction", "wind_elevation"});
   environment.weather =
       static_cast<RoomWeatherKind>(fields.Name("kind", kWeatherKinds));
   JsonFields area(errors, fields.Member("area"), fields.Where("area"),
@@ -215,8 +226,8 @@ void WeatherOf(JsonErrors& errors, const JsonDocument& json,
       DriftOf(errors, fields.Member("intensity"), fields.Where("intensity"));
   environment.wind_direction = DriftOf(errors, fields.Member("wind_direction"),
                                        fields.Where("wind_direction"));
-  environment.wind_strength = DriftOf(errors, fields.Member("wind_strength"),
-                                      fields.Where("wind_strength"));
+  environment.wind_elevation = DriftOf(errors, fields.Member("wind_elevation"),
+                                       fields.Where("wind_elevation"));
 }
 
 JsonDocument ContainerJson(const RoomContainer& container,

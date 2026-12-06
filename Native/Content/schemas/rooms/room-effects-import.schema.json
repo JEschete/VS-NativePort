@@ -19,7 +19,7 @@
         "additionalProperties": false,
         "required": ["layer", "triangle", "tags"],
         "properties": {
-          "layer": { "enum": ["floor", "ceiling"] },
+          "layer": { "enum": ["floor", "ceiling"], "description": "The light triangle layer that holds the triangle." },
           "triangle": { "$ref": "#/$defs/u32", "description": "The triangle's index in its layer." },
           "tags": {
             "type": "array",
@@ -64,8 +64,8 @@
             "required": ["frames", "columns"],
             "description": "A band's cell count and columns, which bands never read (canonically 0, 0).",
             "properties": {
-              "frames": { "$ref": "#/$defs/u8" },
-              "columns": { "$ref": "#/$defs/u8" }
+              "frames": { "$ref": "#/$defs/u8", "description": "The band record's cell count byte, which bands never read (Field/RoomEffects.cpp NextImageBand)." },
+              "columns": { "$ref": "#/$defs/u8", "description": "The band record's columns byte, which bands never read." }
             }
           }
         }
@@ -79,10 +79,11 @@
         "additionalProperties": false,
         "required": ["script", "command", "rotation_high"],
         "properties": {
-          "script": { "$ref": "#/$defs/u32" },
-          "command": { "$ref": "#/$defs/u32" },
+          "script": { "$ref": "#/$defs/u32", "description": "The script's index in the room's effect scripts." },
+          "command": { "$ref": "#/$defs/u32", "description": "The set-transform command's index in that script." },
           "rotation_high": {
             "type": "array",
+            "description": "The high halfwords of the x, y and z rotation words, which SetRoomEffectTransform does not read.",
             "items": { "$ref": "#/$defs/u16" },
             "minItems": 3,
             "maxItems": 3
@@ -92,9 +93,9 @@
     }
   },
   "$defs": {
-    "u8": { "type": "integer", "minimum": 0, "maximum": 255 },
-    "u16": { "type": "integer", "minimum": 0, "maximum": 65535 },
-    "u32": { "type": "integer", "minimum": 0, "maximum": 4294967295 },
-    "s32": { "type": "integer", "minimum": -2147483648, "maximum": 2147483647 }
+    "u8": { "type": "integer", "minimum": 0, "maximum": 255, "description": "An unsigned byte, 0 to 255." },
+    "u16": { "type": "integer", "minimum": 0, "maximum": 65535, "description": "An unsigned halfword, 0 to 65535." },
+    "u32": { "type": "integer", "minimum": 0, "maximum": 4294967295, "description": "An unsigned 32-bit integer, 0 to 4294967295." },
+    "s32": { "type": "integer", "minimum": -2147483648, "maximum": 2147483647, "description": "A signed 32-bit integer." }
   }
 }

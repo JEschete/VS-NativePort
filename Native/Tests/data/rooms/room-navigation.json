@@ -18,7 +18,8 @@
         "event_trigger": true,
         "door": true,
         "ai_no_walk": true,
-        "ai_terrain_classes": 6
+        "ai_flight_detour_stop": true,
+        "ai_walk_detour_stop": true
       },
       {
         "slope": true,
@@ -41,7 +42,7 @@
       },
       {
         "occludes_view": true,
-        "ai_terrain_classes": 1
+        "ai_target_exposed": true
       }
     ]
   ],

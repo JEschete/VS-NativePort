@@ -362,7 +362,9 @@ bool SameCell(const content::RoomTileCell& cell,
          cell.ai_area == game.ai_area &&
          cell.ai_no_walk == (game.ai_no_walk != 0) &&
          cell.ai_no_flight == (game.ai_no_flight != 0) &&
-         cell.ai_terrain_classes == game.ai_terrain_classes;
+         cell.ai_target_exposed == (game.ai_target_exposed != 0) &&
+         cell.ai_flight_detour_stop == (game.ai_flight_detour_stop != 0) &&
+         cell.ai_walk_detour_stop == (game.ai_walk_detour_stop != 0);
 }
 
 void CheckTiles(const RoomNavigation& records,
@@ -453,14 +455,11 @@ std::uint16_t RecordFlags(const RoomNavigation& records, std::uint32_t columns,
                           std::uint32_t x, std::uint32_t z) {
   const content::RoomTileCell& cell =
       records.tiles[(std::size_t{z} * columns) + x];
-  constexpr std::array<std::uint16_t, 3> kTerrainFlags{0x2000, 0x1000, 0x800};
   unsigned flags = cell.ai_area | (cell.ai_no_walk ? 0x10U : 0U) |
-                   (cell.pit ? 0x20U : 0U) | (cell.ai_no_flight ? 0x40U : 0U);
-  for (std::size_t bit = 0; bit < kTerrainFlags.size(); ++bit) {
-    if (((cell.ai_terrain_classes >> bit) & 1U) != 0) {
-      flags |= kTerrainFlags[bit];
-    }
-  }
+                   (cell.pit ? 0x20U : 0U) | (cell.ai_no_flight ? 0x40U : 0U) |
+                   (cell.ai_walk_detour_stop ? 0x800U : 0U) |
+                   (cell.ai_flight_detour_stop ? 0x1000U : 0U) |
+                   (cell.ai_target_exposed ? 0x2000U : 0U);
   const auto trigger = std::ranges::find_if(
       records.floor_triggers, [&](const content::RoomFloorTrigger& found) {
         return std::cmp_equal(found.tile.x, x) &&

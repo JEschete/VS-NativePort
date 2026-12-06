@@ -64,7 +64,7 @@ constexpr std::size_t kTrapLevelAt = 0x32;
 constexpr std::size_t kWeatherKindAt = 0x34;
 constexpr std::size_t kWindDirectionAt = 0x36;
 constexpr std::size_t kIntensityAt = 0x3C;
-constexpr std::size_t kWindStrengthAt = 0x42;
+constexpr std::size_t kWindElevationAt = 0x42;
 // Origin x, origin z, end x and end z.
 constexpr std::size_t kWeatherAreaAt = 0x48;
 constexpr std::size_t kWeatherOriginZAt = kWeatherAreaAt + mpd::kHalfBytes;
@@ -237,7 +237,7 @@ std::expected<RoomEnvironment, std::string> EnvironmentAt(ByteSpan section) {
   environment.weather = static_cast<RoomWeatherKind>(weather);
   environment.wind_direction = DriftAt(section, kWindDirectionAt);
   environment.intensity = DriftAt(section, kIntensityAt);
-  environment.wind_strength = DriftAt(section, kWindStrengthAt);
+  environment.wind_elevation = DriftAt(section, kWindElevationAt);
   environment.weather_area = {.origin_x = S16(section, kWeatherAreaAt),
                               .origin_z = S16(section, kWeatherOriginZAt),
                               .end_x = S16(section, kWeatherEndXAt),
@@ -297,7 +297,7 @@ std::expected<void, std::string> CheckEnvironment(
   if (auto drift = CheckDrift(environment.intensity, "intensity"); !drift) {
     return drift;
   }
-  return CheckDrift(environment.wind_strength, "wind strength");
+  return CheckDrift(environment.wind_elevation, "wind elevation");
 }
 
 void PutEnvironment(const RoomEnvironment& environment,
@@ -323,7 +323,7 @@ void PutEnvironment(const RoomEnvironment& environment,
          static_cast<std::uint16_t>(environment.weather));
   PutDrift(environment.wind_direction, section, kWindDirectionAt);
   PutDrift(environment.intensity, section, kIntensityAt);
-  PutDrift(environment.wind_strength, section, kWindStrengthAt);
+  PutDrift(environment.wind_elevation, section, kWindElevationAt);
   const RoomWeatherArea& area = environment.weather_area;
   PutU16(section, kWeatherAreaAt, static_cast<std::uint16_t>(area.origin_x));
   PutU16(section, kWeatherOriginZAt, static_cast<std::uint16_t>(area.origin_z));

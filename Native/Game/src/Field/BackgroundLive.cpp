@@ -295,9 +295,9 @@ std::optional<RoomEnvironment> LiveRoomEnvironment() {
       .weather_intensity = half(record.intensity.base),
       .weather_intensity_limit = half(record.intensity.limit),
       .weather_intensity_interval = drift_interval(record.intensity),
-      .wind_strength = half(record.wind_strength.base),
-      .wind_strength_limit = half(record.wind_strength.limit),
-      .wind_strength_interval = drift_interval(record.wind_strength),
+      .wind_strength = half(record.wind_elevation.base),
+      .wind_strength_limit = half(record.wind_elevation.limit),
+      .wind_strength_interval = drift_interval(record.wind_elevation),
       .weather_area = InstanceWeatherArea(*instance, record)};
   for (std::size_t band = 0; band < kGradientColorCount; ++band) {
     const Content::RoomSkyColor& color = record.sky.at(band);

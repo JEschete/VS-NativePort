@@ -53,6 +53,9 @@ constexpr std::size_t kRetainAt = 0x24;
 constexpr std::size_t kVariantAt = 0x25;
 constexpr std::size_t kCombatPoseAt = 0x26;
 constexpr std::size_t kSceneTestAt = 0x27;
+// The game reads bit 0 of the enemy's surface and variant bytes; the import
+// keeps the others.
+constexpr std::uint32_t kEnemyReadBit = 1;
 constexpr std::size_t kSettingsFields = 7;
 constexpr std::size_t kEnemyFields = 21;
 constexpr std::size_t kObjectFields = 10;
@@ -165,6 +168,12 @@ std::uint8_t DispositionCode(RoomDisposition disposition) {
   return kPeacefulCode;
 }
 
+// A templated enemy reads bit 0 of its surface byte; an untemplated one places
+// on all of it (RoomEnemyPlacement::surface).
+std::uint32_t EnemySurface(std::uint8_t enemy, std::uint8_t surface) {
+  return enemy == kRoomUntemplatedEnemy ? surface : surface & kEnemyReadBit;
+}
+
 std::expected<RoomEnemyPlacement, std::string> EnemyAt(ByteSpan record,
                                                        std::size_t index) {
   if (U8(record, kHiddenAt) != 0) {
@@ -194,7 +203,8 @@ std::expected<RoomEnemyPlacement, std::string> EnemyAt(ByteSpan record,
                         : RoomSceneTest::kNone,
       .tile_x = U8(record, kEnemyTileXAt),
       .tile_z = U8(record, kEnemyTileZAt),
-      .surface = U8(record, kEnemySurfaceAt),
+      .surface =
+          EnemySurface(U8(record, kEnemyIdAt), U8(record, kEnemySurfaceAt)),
       .facing_quadrant = U8(record, kEnemyFacingAt),
       .ai = AiAt(record),
       .drop = DropAt(record, 0),
@@ -202,7 +212,7 @@ std::expected<RoomEnemyPlacement, std::string> EnemyAt(ByteSpan record,
       .random_drop = DropAt(record, 2),
       .disposition = DispositionOf(U8(record, kDispositionAt)),
       .retain_after_defeat = U8(record, kRetainAt) != 0,
-      .variant = U8(record, kVariantAt),
+      .variant = U8(record, kVariantAt) & kEnemyReadBit,
       .combat_pose = U8(record, kCombatPoseAt)};
   return enemy;
 }
@@ -217,7 +227,7 @@ RoomObjectPlacement ObjectAt(ByteSpan record) {
                                          : std::optional<std::uint32_t>(slot),
           .tile_x = U8(record, kObjectTileXAt),
           .tile_z = U8(record, kObjectTileZAt),
-          .surface = U8(record, kObjectSurfaceAt),
+          .surface = U8(record, kObjectSurfaceAt) & kRoomObjectSurfaceBits,
           .facing_quadrant = U8(record, kObjectFacingAt),
           .model = (model >> kModelHighShift) | (model & kModelMidMask),
           .material = Field(model, kMaterialShift, kMaterialBits)};

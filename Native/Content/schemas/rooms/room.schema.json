@@ -7,8 +7,8 @@
   "additionalProperties": false,
   "required": ["schema", "schema_version", "id", "geometry", "navigation", "effects", "gameplay"],
   "properties": {
-    "schema": {"const": "vs.room"},
-    "schema_version": {"const": 5},
+    "schema": {"const": "vs.room", "description": "The document type (Content/RoomDefinition.hpp kRoomSchema)."},
+    "schema_version": {"const": 6, "description": "The document format version (kRoomSchemaVersion)."},
     "id": {"type": "string", "pattern": "^room\\.[a-z0-9]+(-[a-z0-9]+)*$", "description": "The room's semantic id, room.<slug>: the slug of the name the area maps give the room (room.entrance-to-darkness), or room.untitled-<MPD number> when none does; the directory under rooms/ is the slug. A zone's room table names it; the id the disc file suggests (room.map.map009) stays a compatibility alias in manifest.json."},
     "display_name": {"type": "string", "minLength": 1, "description": "The room's name as the area maps show it (Entrance to Darkness); absent when no area map names the room."},
     "geometry": {"$ref": "room-geometry.schema.json", "description": "The room model (Content/RoomGeometry.hpp)."},

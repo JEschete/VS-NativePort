@@ -25,12 +25,12 @@
     }
   },
   "$defs": {
-    "u8": { "type": "integer", "minimum": 0, "maximum": 255 },
-    "s8": { "type": "integer", "minimum": -128, "maximum": 127 },
-    "u16": { "type": "integer", "minimum": 0, "maximum": 65535 },
-    "s16": { "type": "integer", "minimum": -32768, "maximum": 32767 },
-    "u32": { "type": "integer", "minimum": 0, "maximum": 4294967295 },
-    "s32": { "type": "integer", "minimum": -2147483648, "maximum": 2147483647 },
+    "u8": { "type": "integer", "minimum": 0, "maximum": 255, "description": "An unsigned byte, 0 to 255." },
+    "s8": { "type": "integer", "minimum": -128, "maximum": 127, "description": "A signed byte, -128 to 127." },
+    "u16": { "type": "integer", "minimum": 0, "maximum": 65535, "description": "An unsigned halfword, 0 to 65535." },
+    "s16": { "type": "integer", "minimum": -32768, "maximum": 32767, "description": "A signed halfword, -32768 to 32767." },
+    "u32": { "type": "integer", "minimum": 0, "maximum": 4294967295, "description": "An unsigned 32-bit integer, 0 to 4294967295." },
+    "s32": { "type": "integer", "minimum": -2147483648, "maximum": 2147483647, "description": "A signed 32-bit integer." },
     "rgb": {
       "type": "array",
       "description": "A red, green, blue triple from 0 to 255.",
@@ -56,6 +56,7 @@
       "type": "object",
       "additionalProperties": false,
       "required": ["fallback", "floor", "ceiling"],
+      "description": "The lighting section (MPD room section 4): a fallback colour and the floor and ceiling light triangles; for a point, the first triangle of a layer that holds it gives its colour (Render/RoomLighting.hpp SampleRoomLighting).",
       "properties": {
         "fallback": {
           "type": "object",
@@ -63,7 +64,7 @@
           "required": ["rgb"],
           "description": "The colour an actor takes where no light triangle covers it. The fallback word's top byte is not authored: nothing reads it, and the room import document keeps it where it is not 0x30 (room-effects-import.schema.json, lighting_fallback_code).",
           "properties": {
-            "rgb": { "$ref": "#/$defs/rgb" }
+            "rgb": { "$ref": "#/$defs/rgb", "description": "The colour, 0-255 components, that SampleRoomLighting returns where no light triangle holds the point." }
           }
         },
         "floor": {
@@ -73,7 +74,7 @@
         },
         "ceiling": {
           "type": "array",
-          "description": "Light triangles on the ceiling plane (no room on the disc has one).",
+          "description": "Light triangles on the ceiling plane, read only through the ceiling layer, which no live caller asks for; no extracted room has one (RoomEffectsRecordTests kExtractedCeilingTriangles).",
           "items": { "$ref": "#/$defs/light_triangle" }
         }
       }
@@ -82,6 +83,7 @@
       "type": "object",
       "additionalProperties": false,
       "required": ["corners", "colors"],
+      "description": "A light triangle whose corner colours SampleRoomLighting interpolates for a point inside it; a triangle whose NCLIP(c0, c2, c1) is not positive never matches (Content/RoomEffects.hpp RoomLightingTriangle).",
       "properties": {
         "corners": {
           "type": "array",
@@ -97,7 +99,7 @@
         },
         "colors": {
           "type": "array",
-          "description": "The colour at each corner.",
+          "description": "Three corner colours, not in corner order: InterpolateRoomLightTriangle weights colour 0 by the first corner, colour 2 by the second and colour 1 by the third.",
           "minItems": 3,
           "maxItems": 3,
           "items": { "$ref": "#/$defs/rgb" }
@@ -111,9 +113,9 @@
       "required": ["group"],
       "oneOf": [{ "required": ["triangle"] }, { "required": ["quad"] }],
       "properties": {
-        "group": { "$ref": "#/$defs/u32" },
-        "triangle": { "$ref": "#/$defs/u32" },
-        "quad": { "$ref": "#/$defs/u32" }
+        "group": { "$ref": "#/$defs/u32", "description": "The geometry group's index in the room's geometry (Content/RoomGeometryLayout.hpp RoomPolygonRef)." },
+        "triangle": { "$ref": "#/$defs/u32", "description": "The polygon's index among the group's triangles, in record order." },
+        "quad": { "$ref": "#/$defs/u32", "description": "The polygon's index among the group's quads, in record order." }
       }
     },
     "corners": {
@@ -124,13 +126,15 @@
       "items": { "$ref": "#/$defs/uv" }
     },
     "corners_fit_the_polygon": {
-      "if": { "properties": { "polygon": { "required": ["triangle"] } } },
-      "then": { "properties": { "corners": { "maxItems": 3 } } },
-      "else": { "properties": { "corners": { "minItems": 4 } } }
+      "description": "A rule that corners holds three texture coordinates for a triangle and four for a quad, the corners WritePolygonUv rewrites (Field/RoomEffects.cpp WritePolygonUv).",
+      "if": { "properties": { "polygon": { "required": ["triangle"], "description": "A polygon that names a triangle." } } },
+      "then": { "properties": { "corners": { "maxItems": 3, "description": "A triangle's corners: three." } } },
+      "else": { "properties": { "corners": { "minItems": 4, "description": "A quad's corners: four." } } }
     },
     "texture_effect": {
       "type": "object",
       "required": ["kind", "active"],
+      "description": "One texture effect; its index in texture_effects is its effect slot, which start-effect commands name (Content/RoomEffects.hpp RoomTextureEffect). kind selects the record's branch.",
       "properties": {
         "kind": {
           "enum": ["frames", "images", "scroll", "swing"],
@@ -152,11 +156,12 @@
       "type": "object",
       "additionalProperties": false,
       "required": ["kind", "active", "polygon", "base", "frame_size", "frames", "columns", "delay", "tick", "frame", "corners"],
+      "description": "Record kind 0: each time the delay passes, the frame advances, wrapping at frames, and the polygon's corners become corners plus the frame's cell (Field/RoomEffects.cpp AdvanceRoomTextureFrames).",
       "allOf": [{ "$ref": "#/$defs/corners_fit_the_polygon" }],
       "properties": {
-        "kind": { "const": "frames" },
-        "active": { "type": "boolean" },
-        "polygon": { "$ref": "#/$defs/polygon" },
+        "kind": { "const": "frames", "description": "Selects the frames record (kind 0)." },
+        "active": { "type": "boolean", "description": "Whether the effect runs from room load (Field/RoomEffects.cpp SetUpTextureEffects)." },
+        "polygon": { "$ref": "#/$defs/polygon", "description": "The polygon whose texture coordinates the effect rewrites." },
         "base": { "$ref": "#/$defs/uv", "description": "The first frame's top-left texel." },
         "frame_size": { "$ref": "#/$defs/uv", "description": "One frame's width and height in texels." },
         "frames": { "$ref": "#/$defs/u8", "description": "How many frames the grid holds." },
@@ -164,27 +169,28 @@
         "delay": { "$ref": "#/$defs/u8", "description": "Ticks per frame." },
         "tick": { "$ref": "#/$defs/u8", "description": "The tick counter at room load." },
         "frame": { "$ref": "#/$defs/u8", "description": "The frame at room load." },
-        "corners": { "$ref": "#/$defs/corners" }
+        "corners": { "$ref": "#/$defs/corners", "description": "Each corner's texel offset from the current frame's cell." }
       }
     },
     "images": {
       "type": "object",
       "additionalProperties": false,
       "required": ["kind", "active", "sheet", "delay", "tick", "frame"],
+      "description": "Record kind 1: each time the delay passes, the next cell, or for a band the sheet's right half scrolled by band_step rows, is copied over the sheet's first cell and its half-size copy (Field/RoomEffects.cpp AnimateRoomTextureImages).",
       "oneOf": [{ "required": ["cells"] }, { "required": ["band_step"] }],
       "properties": {
-        "kind": { "const": "images" },
-        "active": { "type": "boolean" },
+        "kind": { "const": "images", "description": "Selects the images record (kind 1)." },
+        "active": { "type": "boolean", "description": "Whether the effect runs from room load (Field/RoomEffects.cpp SetUpTextureEffects)." },
         "sheet": {
           "type": "object",
           "additionalProperties": false,
           "required": ["x", "y", "w", "h"],
           "description": "The image sheet in zone texture (TIM) coordinates, as the record keeps it. Cell 0 is the visible one; each update also writes a half-size copy. A copy may lie wholly on texels the zone supplies no texture for (MAP146's page 704 cells, the half-size band at (464, 0) in MAP102 and MAP136); it then only moves those texels, which no room polygon samples.",
           "properties": {
-            "x": { "$ref": "#/$defs/s16" },
-            "y": { "$ref": "#/$defs/s16" },
-            "w": { "$ref": "#/$defs/s16" },
-            "h": { "$ref": "#/$defs/s16" }
+            "x": { "$ref": "#/$defs/s16", "description": "Cell 0's left column in the zone TIM frame, in VRAM pixels; AnimateRoomTextureImages subtracts 320 to reach VRAM." },
+            "y": { "$ref": "#/$defs/s16", "description": "Cell 0's top row in the zone TIM frame, in VRAM pixels; AnimateRoomTextureImages adds 256 to reach VRAM." },
+            "w": { "$ref": "#/$defs/s16", "description": "One cell's width in VRAM pixels, the column stride between cells; for a band, the sheet's width, whose right half scrolls." },
+            "h": { "$ref": "#/$defs/s16", "description": "One cell's height in VRAM pixels, the row stride between cell rows; for a band, its height in rows, where the band row wraps." }
           }
         },
         "cells": {
@@ -193,8 +199,8 @@
           "required": ["frames", "columns"],
           "description": "A grid of cells in the sheet; each update copies the next of cells 1 to frames onto cell 0.",
           "properties": {
-            "frames": { "$ref": "#/$defs/u8" },
-            "columns": { "type": "integer", "minimum": 1, "maximum": 255 }
+            "frames": { "$ref": "#/$defs/u8", "description": "The number of cells after cell 0; updates copy cells 1 to frames in turn (NextImageCell)." },
+            "columns": { "type": "integer", "minimum": 1, "maximum": 255, "description": "Cells per sheet row (NextImageCell)." }
           }
         },
         "band_step": {
@@ -210,11 +216,12 @@
       "type": "object",
       "additionalProperties": false,
       "required": ["kind", "active", "polygon", "base", "extent", "position", "window", "step", "delay", "tick", "corners"],
+      "description": "Record kind 2: each time the delay passes, the window moves by step inside the base rectangle, wrapping at its edges, and the polygon's corners become corners plus the window position (Field/RoomEffects.cpp ScrollRoomTextureCoordinates).",
       "allOf": [{ "$ref": "#/$defs/corners_fit_the_polygon" }],
       "properties": {
-        "kind": { "const": "scroll" },
-        "active": { "type": "boolean" },
-        "polygon": { "$ref": "#/$defs/polygon" },
+        "kind": { "const": "scroll", "description": "Selects the scroll record (kind 2)." },
+        "active": { "type": "boolean", "description": "Whether the effect runs from room load (Field/RoomEffects.cpp SetUpTextureEffects)." },
+        "polygon": { "$ref": "#/$defs/polygon", "description": "The polygon whose texture coordinates the effect rewrites." },
         "base": { "$ref": "#/$defs/uv", "description": "The scrolled area's top-left texel." },
         "extent": { "$ref": "#/$defs/uv", "description": "The scrolled area's size; the position wraps inside it." },
         "position": { "$ref": "#/$defs/uv", "description": "The scroll position at room load." },
@@ -228,22 +235,23 @@
         },
         "delay": { "$ref": "#/$defs/u8", "description": "Ticks per update." },
         "tick": { "$ref": "#/$defs/u8", "description": "The tick counter at room load." },
-        "corners": { "$ref": "#/$defs/corners" }
+        "corners": { "$ref": "#/$defs/corners", "description": "Each corner's texel offset from the window position." }
       }
     },
     "swing": {
       "type": "object",
       "additionalProperties": false,
       "required": ["kind", "active", "group", "axis", "start", "rest", "initial_velocity", "acceleration", "damping_shift"],
+      "description": "Record kind 6: a geometry group swinging toward the rest angle; angles are 1/4096 turns. At rest the swing stops and swaps start and rest, negating velocity and acceleration (Field/RoomEffects.cpp UpdateRoomRotationEffect).",
       "properties": {
-        "kind": { "const": "swing" },
-        "active": { "type": "boolean" },
+        "kind": { "const": "swing", "description": "Selects the swing record (kind 6)." },
+        "active": { "type": "boolean", "description": "Whether the swing runs from room load (Field/RoomEffects.cpp SetUpTextureEffects)." },
         "group": { "$ref": "#/$defs/u32", "description": "The geometry group that swings." },
         "axis": { "enum": ["y", "x", "z"], "description": "The rotation axis (record axis 1, 2 or 3)." },
         "start": { "$ref": "#/$defs/s32", "description": "The angle the swing starts from." },
         "rest": { "$ref": "#/$defs/s32", "description": "The angle the swing settles at." },
-        "initial_velocity": { "$ref": "#/$defs/s32" },
-        "acceleration": { "$ref": "#/$defs/s32" },
+        "initial_velocity": { "$ref": "#/$defs/s32", "description": "The angle change per tick at each start, in 1/4096 turns." },
+        "acceleration": { "$ref": "#/$defs/s32", "description": "Each tick adds eight times this to the velocity, in 1/4096 turns per tick." },
         "damping_shift": { "$ref": "#/$defs/s32", "description": "The right shift that damps the velocity each update." }
       }
     },
@@ -251,6 +259,7 @@
       "type": "object",
       "additionalProperties": false,
       "required": ["active", "objects", "commands"],
+      "description": "One effect script; its index in effect_scripts is the script a start-effect or stop-script names. Every object runs the commands from the first with its own cursor (Field/RoomEffects.cpp CreateRoomEffectObjects).",
       "properties": {
         "active": { "type": "boolean", "description": "Whether the script runs from room load." },
         "objects": {
@@ -267,6 +276,7 @@
     },
     "command": {
       "type": "object",
+      "description": "One effect script command; op selects the branch that holds its operands (Field/RoomEffects.cpp ExecuteRoomEffectCommands).",
       "required": ["op"],
       "properties": {
         "op": {
@@ -286,11 +296,11 @@
           "description": "Opcode 0: pushes every object away from a centre.",
           "required": ["op", "centre", "speed", "damping"],
           "properties": {
-            "op": { "const": "radial-velocity" },
+            "op": { "const": "radial-velocity", "description": "Selects opcode 0 (Field/RoomEffects.cpp SetRoomEffectRadialVelocity)." },
             "label": true,
-            "centre": { "$ref": "#/$defs/vector" },
-            "speed": { "$ref": "#/$defs/u16" },
-            "damping": { "$ref": "#/$defs/u16" }
+            "centre": { "$ref": "#/$defs/vector", "description": "The [x, y, z] point the objects are pushed from, in world units." },
+            "speed": { "$ref": "#/$defs/u16", "description": "The push's reach in world units: on each axis an object gets the speed less its distance from the centre, a quarter of that per tick in 1/16 world units, and nothing past the reach." },
+            "damping": { "$ref": "#/$defs/u16", "description": "The velocity loses (damping + 1)/16 of itself each moving tick." }
           }
         },
         {
@@ -298,12 +308,12 @@
           "description": "Opcode 1: gives every object a velocity and a spin.",
           "required": ["op", "velocity", "damping", "spin", "spin_damping"],
           "properties": {
-            "op": { "const": "velocity" },
+            "op": { "const": "velocity", "description": "Selects opcode 1 (Field/RoomEffects.cpp SetRoomEffectVelocity)." },
             "label": true,
-            "velocity": { "$ref": "#/$defs/vector" },
-            "damping": { "$ref": "#/$defs/s16" },
-            "spin": { "$ref": "#/$defs/vector" },
-            "spin_damping": { "$ref": "#/$defs/s16" }
+            "velocity": { "$ref": "#/$defs/vector", "description": "The [x, y, z] velocity in 1/16 world units per tick; y points down (gravity adds 16 a tick)." },
+            "damping": { "$ref": "#/$defs/s16", "description": "The velocity loses damping/16 of itself each moving tick (0 does not damp; gravity damps only x and z). Under gravity, 0 or less ends the motion at the first floor contact instead of bouncing (StepRoomEffectGravity)." },
+            "spin": { "$ref": "#/$defs/vector", "description": "The [x, y, z] turn rate in 1/4096 turns per tick." },
+            "spin_damping": { "$ref": "#/$defs/s16", "description": "The spin loses spin_damping/16 of itself each moving tick (0 does not damp)." }
           }
         },
         {
@@ -311,7 +321,7 @@
           "description": "Opcode 2 (skip) or 3 (hide-object): no operands.",
           "required": ["op"],
           "properties": {
-            "op": { "enum": ["skip", "hide-object"] },
+            "op": { "enum": ["skip", "hide-object"], "description": "skip does nothing (SkipRoomEffectCommand); hide-object hides the object's geometry group (Field/RoomEffects.cpp HideRoomEffectObject)." },
             "label": true
           }
         },
@@ -320,23 +330,23 @@
           "description": "Opcode 4 (show-group) or 10 (hide-group): shows or hides a geometry group.",
           "required": ["op", "group"],
           "properties": {
-            "op": { "enum": ["show-group", "hide-group"] },
+            "op": { "enum": ["show-group", "hide-group"], "description": "Selects opcode 4 (ShowRoomGeometryGroup) or 10 (HideRoomGeometryGroup)." },
             "label": true,
-            "group": { "$ref": "#/$defs/u32" }
+            "group": { "$ref": "#/$defs/u32", "description": "The geometry group's index in the room's geometry." }
           }
         },
         {
           "additionalProperties": false,
-          "description": "Opcode 5: moves the objects for a number of ticks, or until they stop.",
+          "description": "Opcode 5: moves the objects for a number of ticks, or with until-still while a step reports movement; only gravity reports it (damped and none advance after one update).",
           "required": ["op", "duration", "motion"],
           "properties": {
-            "op": { "const": "advance-motion" },
+            "op": { "const": "advance-motion", "description": "Selects opcode 5 (Field/RoomEffects.cpp AdvanceRoomEffectMotion)." },
             "label": true,
             "duration": {
               "oneOf": [{ "$ref": "#/$defs/u32" }, { "const": "until-still" }],
               "description": "Ticks (the legacy section holds up to 32767), or until-still."
             },
-            "motion": { "enum": ["none", "gravity", "damped"] }
+            "motion": { "enum": ["none", "gravity", "damped"], "description": "none holds still; gravity falls and bounces off the floor up to three times (StepRoomEffectGravity); damped moves with damping (StepRoomEffectDampedMotion)." }
           }
         },
         {
@@ -344,10 +354,10 @@
           "description": "Opcode 6: plays a room sound.",
           "required": ["op", "sound", "mode"],
           "properties": {
-            "op": { "const": "play-sound" },
+            "op": { "const": "play-sound", "description": "Selects opcode 6 (Field/RoomEffects.cpp ExecuteRoomEffectPlaySound)." },
             "label": true,
-            "sound": { "$ref": "#/$defs/u16" },
-            "mode": { "enum": ["centred", "silent"] }
+            "sound": { "$ref": "#/$defs/u16", "description": "The sound's index in the room's sound bank (RoomGameplay.hpp RoomSoundEffect); it becomes the room's current sound. Nothing plays without a sound bank." },
+            "mode": { "enum": ["centred", "silent"], "description": "centred plays the sound at the centre; silent plays it at the centre pan at volume 0 until the room's sound is restored." }
           }
         },
         {
@@ -355,9 +365,9 @@
           "description": "Opcode 7: stops a room sound.",
           "required": ["op", "sound"],
           "properties": {
-            "op": { "const": "stop-sound" },
+            "op": { "const": "stop-sound", "description": "Selects opcode 7 (Field/RoomEffects.cpp ExecuteRoomEffectStopSound)." },
             "label": true,
-            "sound": { "$ref": "#/$defs/u16" }
+            "sound": { "$ref": "#/$defs/u16", "description": "The sound's index in the room's sound bank; the room is left with no current sound." }
           }
         },
         {
@@ -365,15 +375,16 @@
           "description": "Opcode 8: places the objects.",
           "required": ["op", "position", "rotation"],
           "properties": {
-            "op": { "const": "set-transform" },
+            "op": { "const": "set-transform", "description": "Selects opcode 8 (Field/RoomEffects.cpp SetRoomEffectTransform)." },
             "label": true,
             "position": {
               "type": "array",
+              "description": "The objects' [x, y, z] position in 1/16 world units; each group is placed at it divided by 16 (Field/RoomEffects.cpp WriteRoomEffectTransform).",
               "items": { "$ref": "#/$defs/s32" },
               "minItems": 3,
               "maxItems": 3
             },
-            "rotation": { "$ref": "#/$defs/vector" }
+            "rotation": { "$ref": "#/$defs/vector", "description": "The objects' [x, y, z] rotation in 1/4096 turns, written to each group's angles." }
           }
         },
         {
@@ -382,10 +393,10 @@
           "required": ["op"],
           "oneOf": [{ "required": ["texture_effect"] }, { "required": ["script"] }],
           "properties": {
-            "op": { "const": "start-effect" },
+            "op": { "const": "start-effect", "description": "Selects opcode 9 (Field/RoomEffects.cpp ExecuteRoomEffectStartEffect)." },
             "label": true,
-            "texture_effect": { "$ref": "#/$defs/u32" },
-            "script": { "$ref": "#/$defs/u32" }
+            "texture_effect": { "$ref": "#/$defs/u32", "description": "The texture effect's index in this room's texture_effects." },
+            "script": { "$ref": "#/$defs/u32", "description": "The script's index in this room's effect_scripts; starting it rebuilds its objects." }
           }
         },
         {
@@ -393,9 +404,9 @@
           "description": "Opcode 11: continues at a labelled command, or ends the script with end.",
           "required": ["op", "to"],
           "properties": {
-            "op": { "const": "jump" },
+            "op": { "const": "jump", "description": "Selects opcode 11 (RunObjectScript moves the cursor)." },
             "label": true,
-            "to": { "type": "string", "minLength": 1 }
+            "to": { "type": "string", "minLength": 1, "description": "The label of the command to continue at, or end to end the script." }
           }
         },
         {
@@ -403,9 +414,9 @@
           "description": "Opcode 12: stops a script, by its index in this room.",
           "required": ["op", "script"],
           "properties": {
-            "op": { "const": "stop-script" },
+            "op": { "const": "stop-script", "description": "Selects opcode 12 (Field/RoomEffects.cpp ExecuteRoomEffectStopScript)." },
             "label": true,
-            "script": { "$ref": "#/$defs/u32" }
+            "script": { "$ref": "#/$defs/u32", "description": "The script's index in this room's effect_scripts; stopping it frees its objects." }
           }
         }
       ]

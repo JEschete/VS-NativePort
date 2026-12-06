@@ -53,8 +53,9 @@ constexpr unsigned kAiAreaShift = 23;
 constexpr std::uint32_t kAiAreaMask = 0xF;
 constexpr unsigned kAiNoWalkBit = 27;
 constexpr unsigned kAiNoFlightBit = 28;
-constexpr unsigned kAiTerrainShift = 29;
-constexpr std::uint32_t kAiTerrainMask = 7;
+constexpr unsigned kAiTargetExposedBit = 29;
+constexpr unsigned kAiFlightDetourStopBit = 30;
+constexpr unsigned kAiWalkDetourStopBit = 31;
 // Bits 7-9, 15 and 21-22: never read (Mpd.hpp, #347).
 constexpr std::uint32_t kUnreadCellBits = 0x00608380;
 constexpr std::size_t kCellBytes = 4;
@@ -91,7 +92,9 @@ std::uint32_t MaskedCellWord(const RoomTileCell& cell) noexcept {
          ((cell.ai_area & kAiAreaMask) << kAiAreaShift) |
          Flag(cell.ai_no_walk, kAiNoWalkBit) |
          Flag(cell.ai_no_flight, kAiNoFlightBit) |
-         ((cell.ai_terrain_classes & kAiTerrainMask) << kAiTerrainShift);
+         Flag(cell.ai_target_exposed, kAiTargetExposedBit) |
+         Flag(cell.ai_flight_detour_stop, kAiFlightDetourStopBit) |
+         Flag(cell.ai_walk_detour_stop, kAiWalkDetourStopBit);
 }
 
 std::size_t SampleIndex(std::uint32_t columns, std::uint32_t tile_x,
@@ -328,33 +331,33 @@ std::expected<CellBits, std::string> DecodeCell(std::uint32_t word,
     return std::unexpected(
         std::format("{}: passability {} is not 0 to 5", where, passability));
   }
-  RoomTileCell cell{
-      .surface_kind = word & kSurfaceKindMask,
-      .slope = Bit(word, kSlopeBit),
-      .blocks_sphere = Bit(word, kBlocksSphereBit),
-      .passability = static_cast<RoomPassability>(passability),
-      .event_trigger = Bit(word, kEventTriggerBit),
-      .door = Bit(word, kDoorBit),
-      .room_trigger = Bit(word, kRoomTriggerBit),
-      .pit = Bit(word, kPitBit),
-      .occludes_view = Bit(word, kOccludesViewBit),
-      .sphere_floor = Bit(word, kSphereFloorBit),
-      .no_gimmick = Bit(word, kNoGimmickBit),
-      .ai_area = (word >> kAiAreaShift) & kAiAreaMask,
-      .ai_no_walk = Bit(word, kAiNoWalkBit),
-      .ai_no_flight = Bit(word, kAiNoFlightBit),
-      .ai_terrain_classes = (word >> kAiTerrainShift) & kAiTerrainMask};
+  RoomTileCell cell{.surface_kind = word & kSurfaceKindMask,
+                    .slope = Bit(word, kSlopeBit),
+                    .blocks_sphere = Bit(word, kBlocksSphereBit),
+                    .passability = static_cast<RoomPassability>(passability),
+                    .event_trigger = Bit(word, kEventTriggerBit),
+                    .door = Bit(word, kDoorBit),
+                    .room_trigger = Bit(word, kRoomTriggerBit),
+                    .pit = Bit(word, kPitBit),
+                    .occludes_view = Bit(word, kOccludesViewBit),
+                    .sphere_floor = Bit(word, kSphereFloorBit),
+                    .no_gimmick = Bit(word, kNoGimmickBit),
+                    .ai_area = (word >> kAiAreaShift) & kAiAreaMask,
+                    .ai_no_walk = Bit(word, kAiNoWalkBit),
+                    .ai_no_flight = Bit(word, kAiNoFlightBit),
+                    .ai_target_exposed = Bit(word, kAiTargetExposedBit),
+                    .ai_flight_detour_stop = Bit(word, kAiFlightDetourStopBit),
+                    .ai_walk_detour_stop = Bit(word, kAiWalkDetourStopBit)};
   return CellBits{.cell = cell, .unread = word & kUnreadCellBits};
 }
 
 std::expected<std::uint32_t, std::string> EncodeCell(const RoomTileCell& cell,
                                                      std::string_view where) {
-  if (cell.surface_kind > kSurfaceKindMask || cell.ai_area > kAiAreaMask ||
-      cell.ai_terrain_classes > kAiTerrainMask) {
-    return std::unexpected(std::format(
-        "{}: surface kind {}, AI area {} or terrain classes {} do not fit the "
-        "cell word's 5, 4 and 3 bits",
-        where, cell.surface_kind, cell.ai_area, cell.ai_terrain_classes));
+  if (cell.surface_kind > kSurfaceKindMask || cell.ai_area > kAiAreaMask) {
+    return std::unexpected(
+        std::format("{}: surface kind {} or AI area {} do not fit the cell "
+                    "word's 5 and 4 bits",
+                    where, cell.surface_kind, cell.ai_area));
   }
   return MaskedCellWord(cell);
 }
