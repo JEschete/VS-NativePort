@@ -102,9 +102,11 @@ constexpr std::size_t kObjectFacingAt = 0xD;
 constexpr std::size_t kModelAt = 0xE;
 constexpr std::uint8_t kAnyObjectSlot = 0xFF;
 constexpr unsigned kObjectFlagBits = 10;
-constexpr unsigned kModelHighShift = 12;
-constexpr std::uint32_t kModelLowMask = 0xF;
-constexpr std::uint32_t kModelMidMask = 0xF00;
+// The model halfword: the gimmick kind in bits 12-15, the durability in 8-11
+// and the material in 5-7.
+constexpr unsigned kGimmickShift = 12;
+constexpr unsigned kDurabilityShift = 8;
+constexpr unsigned kNibbleBits = 4;
 constexpr unsigned kMaterialShift = 5;
 constexpr unsigned kMaterialBits = 3;
 // The unread low five model bits; 3 in every corpus record.
@@ -217,20 +219,38 @@ std::expected<RoomEnemyPlacement, std::string> EnemyAt(ByteSpan record,
   return enemy;
 }
 
-RoomObjectPlacement ObjectAt(ByteSpan record) {
+// The game builds no model for a kind past kFixed, and a breakable gimmick
+// with no durability would break after 255 landings; the form refuses both.
+// Durability bits on any other kind are unread and stay in the import.
+std::expected<RoomObjectPlacement, std::string> ObjectAt(ByteSpan record,
+                                                         std::size_t index) {
   const std::uint32_t model = U16(record, kModelAt);
+  const std::uint32_t kind = model >> kGimmickShift;
+  const std::uint32_t durability = Field(model, kDurabilityShift, kNibbleBits);
+  if (kind >= kRoomGimmickKinds) {
+    return std::unexpected(std::format("{}: gimmick kind {} has no model",
+                                       PlacementWhere(index), kind));
+  }
+  const auto gimmick = static_cast<RoomGimmickKind>(kind);
+  const bool breakable = gimmick == RoomGimmickKind::kBreakable;
+  if (breakable && durability == 0) {
+    return std::unexpected(std::format(
+        "{}: a breakable gimmick has no durability", PlacementWhere(index)));
+  }
   const std::uint8_t slot = U8(record, kObjectSlotAt);
-  return {.flag = Field(U16(record, kObjectFlagAt), 0, kObjectFlagBits),
-          .flag_min = U8(record, kFlagMinAt),
-          .flag_max = U8(record, kFlagMaxAt),
-          .slot = slot == kAnyObjectSlot ? std::nullopt
-                                         : std::optional<std::uint32_t>(slot),
-          .tile_x = U8(record, kObjectTileXAt),
-          .tile_z = U8(record, kObjectTileZAt),
-          .surface = U8(record, kObjectSurfaceAt) & kRoomObjectSurfaceBits,
-          .facing_quadrant = U8(record, kObjectFacingAt),
-          .model = (model >> kModelHighShift) | (model & kModelMidMask),
-          .material = Field(model, kMaterialShift, kMaterialBits)};
+  return RoomObjectPlacement{
+      .flag = Field(U16(record, kObjectFlagAt), 0, kObjectFlagBits),
+      .flag_min = U8(record, kFlagMinAt),
+      .flag_max = U8(record, kFlagMaxAt),
+      .slot = slot == kAnyObjectSlot ? std::nullopt
+                                     : std::optional<std::uint32_t>(slot),
+      .tile_x = U8(record, kObjectTileXAt),
+      .tile_z = U8(record, kObjectTileZAt),
+      .surface = U8(record, kObjectSurfaceAt) & kRoomObjectSurfaceBits,
+      .facing_quadrant = U8(record, kObjectFacingAt),
+      .gimmick = gimmick,
+      .durability = breakable ? durability : 0,
+      .material = Field(model, kMaterialShift, kMaterialBits)};
 }
 
 struct ByteField {
@@ -408,9 +428,20 @@ std::array<ByteField, kObjectFields> ObjectFields(
 
 std::expected<void, std::string> CheckObject(const RoomObjectPlacement& object,
                                              const std::string& where) {
-  if ((object.model & ~(kModelLowMask | kModelMidMask)) != 0) {
-    return std::unexpected(std::format(
-        "{}: model {:#x} has bits outside 0-3 and 8-11", where, object.model));
+  const auto kind = static_cast<std::uint32_t>(object.gimmick);
+  if (kind >= kRoomGimmickKinds) {
+    return std::unexpected(
+        std::format("{}: gimmick kind {} is not 0 to 7", where, kind));
+  }
+  if (object.gimmick == RoomGimmickKind::kBreakable) {
+    if (auto fits = CheckFits(where, "durability", object.durability, 1,
+                              kRoomGimmickDurabilityMax);
+        !fits) {
+      return fits;
+    }
+  } else if (object.durability != 0) {
+    return std::unexpected(
+        std::format("{}: only a breakable gimmick has durability", where));
   }
   if (auto fits = CheckFields(ObjectFields(object), where); !fits) {
     return fits;
@@ -423,8 +454,8 @@ void PutObject(const RoomObjectPlacement& object, std::span<std::byte> record) {
   PutFields(ObjectFields(object), record);
   PutU16(record, kModelAt,
          static_cast<std::uint16_t>(
-             ((object.model & kModelLowMask) << kModelHighShift) |
-             (object.model & kModelMidMask) |
+             (static_cast<std::uint32_t>(object.gimmick) << kGimmickShift) |
+             (object.durability << kDurabilityShift) |
              (object.material << kMaterialShift) | kModelFiller));
 }
 
@@ -465,7 +496,9 @@ std::expected<std::vector<RoomPlacement>, std::string> DecodePlacements(
       if (!enemy) return std::unexpected(enemy.error());
       placements.emplace_back(*enemy);
     } else if (kind == kObjectKind) {
-      placements.emplace_back(ObjectAt(record));
+      auto object = ObjectAt(record, index);
+      if (!object) return std::unexpected(object.error());
+      placements.emplace_back(*object);
     } else {
       return std::unexpected(
           std::format("{}: kind {} is unknown", PlacementWhere(index), kind));
@@ -506,6 +539,11 @@ namespace VS::Content {
 
 std::uint32_t RoomEnemyAiSettingsWord(const RoomEnemyAi& ai) {
   return room_gameplay::AiSettingsWord(ai);
+}
+
+std::uint32_t RoomObjectActorId(const RoomObjectPlacement& object) {
+  return static_cast<std::uint32_t>(object.gimmick) |
+         (object.durability << room_gameplay::kDurabilityShift);
 }
 
 }  // namespace VS::Content

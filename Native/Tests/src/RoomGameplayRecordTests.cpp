@@ -185,7 +185,8 @@ content::RoomObjectPlacement SampleObject() {
   // Layer 1, raised two tiles.
   object.surface = 0x21;
   object.facing_quadrant = 1;
-  object.model = 0x102;
+  object.gimmick = content::RoomGimmickKind::kBreakable;
+  object.durability = 3;
   object.material = 2;
   return object;
 }
@@ -448,6 +449,35 @@ TEST_CASE("Placement bits the game does not read stay in the import",
         content::EncodeMpdFile(file));
 }
 
+TEST_CASE("Only a breakable gimmick reads its durability",
+          "[content-tables][mpd][room-play]") {
+  // The object record's model halfword, high byte: the gimmick kind in bits
+  // 4-7 and the durability in bits 0-3.
+  constexpr std::size_t kGimmickByte = 0x28 + 0xF;
+  content::RoomGameplay records = SampleGameplay();
+  auto& object =
+      std::get<content::RoomObjectPlacement>(records.placements.at(1));
+  CHECK(content::RoomObjectActorId(object) == 0x301);
+  object.gimmick = content::RoomGimmickKind::kSliding;
+  object.durability = 0;
+  CHECK(content::RoomObjectActorId(object) == 2);
+  content::MpdFile file = Encoded(records, nullptr);
+  const std::span<std::byte> bytes(file.placements);
+  CHECK(bytes[kGimmickByte] == std::byte{0x20});
+  bytes[kGimmickByte] = std::byte{0x25};
+  const auto decoded = Required(Decode(file));
+  CHECK(decoded.records == records);
+  CHECK(decoded.import.sections.size() == 1);
+  CHECK(content::EncodeMpdFile(Encoded(decoded.records, &decoded.import)) ==
+        content::EncodeMpdFile(file));
+  bytes[kGimmickByte] = std::byte{0x10};
+  CHECK(DecodeError(file) ==
+        "placements record 1: a breakable gimmick has no durability");
+  bytes[kGimmickByte] = std::byte{0x80};
+  CHECK(DecodeError(file) ==
+        "placements record 1: gimmick kind 8 has no model");
+}
+
 TEST_CASE("An untemplated enemy places on its whole surface byte",
           "[content-tables][mpd][room-play]") {
   content::RoomGameplay dropped = SampleGameplay();
@@ -497,6 +527,19 @@ TEST_CASE("Placement validation refuses values the game's records do not hold",
         }) ==
         "placements record 1: surface 0x23 is not a layer and raised "
         "tiles");
+  CHECK(placed_error([](content::RoomGameplay& edited) {
+          std::get<content::RoomObjectPlacement>(edited.placements.at(1))
+              .gimmick =
+              static_cast<content::RoomGimmickKind>(content::kRoomGimmickKinds);
+        }) == "placements record 1: gimmick kind 8 is not 0 to 7");
+  CHECK(placed_error([](content::RoomGameplay& edited) {
+          std::get<content::RoomObjectPlacement>(edited.placements.at(1))
+              .durability = content::kRoomGimmickDurabilityMax + 1;
+        }) == "placements record 1: durability 16 is outside 1 to 15");
+  CHECK(placed_error([](content::RoomGameplay& edited) {
+          std::get<content::RoomObjectPlacement>(edited.placements.at(1))
+              .gimmick = content::RoomGimmickKind::kCarried;
+        }) == "placements record 1: only a breakable gimmick has durability");
 }
 
 TEST_CASE("The gameplay JSON form matches its fixture and reads back",
@@ -511,15 +554,36 @@ TEST_CASE("The gameplay JSON form matches its fixture and reads back",
   CHECK(json.at("loot").at("items").at(0).at("item") == kKeyItem);
 }
 
+namespace {
+
+struct ReaderEdit {
+  std::string_view pointer;
+  content::JsonDocument value;
+  std::string_view error;
+};
+
+// Each edit alone makes the reader refuse the sample and name the error.
+void CheckReaderEdits(const std::vector<ReaderEdit>& edits) {
+  const content::RoomReferences references = SampleReferences();
+  const content::JsonDocument json =
+      Required(content::RoomGameplayJson(SampleGameplay(), references));
+  for (const ReaderEdit& edit : edits) {
+    CAPTURE(edit.pointer);
+    content::JsonDocument edited = json;
+    edited[content::JsonDocument::json_pointer(std::string(edit.pointer))] =
+        edit.value;
+    const auto read = content::RoomGameplayOf(edited, references, "gameplay");
+    REQUIRE_FALSE(read.has_value());
+    CHECK_THAT(read.error(), ContainsSubstring(std::string(edit.error)));
+  }
+}
+
+}  // namespace
+
 TEST_CASE("The gameplay JSON reader names the member at fault",
           "[content-tables][mpd][room-play]") {
   using content::JsonDocument;
-  struct Edit {
-    std::string_view pointer;
-    JsonDocument value;
-    std::string_view error;
-  };
-  const std::vector<Edit> edits{
+  CheckReaderEdits({
       {"/doors/0/extra", 1, "gameplay.doors[0] has an unknown member 'extra'"},
       {"/doors/0/entry/drops_in", true,
        "gameplay.doors[0].entry.tile: a drop in lands on layer 0, not 2"},
@@ -555,11 +619,6 @@ TEST_CASE("The gameplay JSON reader names the member at fault",
        "gameplay.placements[0].combat_pose must be one of idle, ready, "
        "alternate-ready"},
       {"/placements/0/combat_pose", 1, "gameplay.placements[0].combat_pose"},
-      {"/placements/1/tile/layer", 2,
-       "gameplay.placements[1].tile.layer must be a whole number from 0 to 1"},
-      {"/placements/1/raised_tiles", 16,
-       "gameplay.placements[1].raised_tiles must be a whole number from 0 to "
-       "15"},
       {"/placements/0/ai/decision", "chase",
        "gameplay.placements[0].ai.decision must be one of"},
       {"/placements/0/ai/follows_group", 16,
@@ -594,18 +653,28 @@ TEST_CASE("The gameplay JSON reader names the member at fault",
        "or 3 (both)"},
       {"/loot/weapon/name", "A name longer than its slot",
        "bytes with its E7; a name holds 24"},
-  };
-  const content::RoomReferences references = SampleReferences();
-  const JsonDocument json =
-      Required(content::RoomGameplayJson(SampleGameplay(), references));
-  for (const Edit& edit : edits) {
-    CAPTURE(edit.pointer);
-    JsonDocument edited = json;
-    edited[JsonDocument::json_pointer(std::string(edit.pointer))] = edit.value;
-    const auto read = content::RoomGameplayOf(edited, references, "gameplay");
-    REQUIRE_FALSE(read.has_value());
-    CHECK_THAT(read.error(), ContainsSubstring(std::string(edit.error)));
-  }
+  });
+}
+
+TEST_CASE("The gameplay JSON reader names the object member at fault",
+          "[content-tables][mpd][room-play]") {
+  CheckReaderEdits({
+      {"/placements/1/tile/layer", 2,
+       "gameplay.placements[1].tile.layer must be a whole number from 0 to 1"},
+      {"/placements/1/raised_tiles", 16,
+       "gameplay.placements[1].raised_tiles must be a whole number from 0 to "
+       "15"},
+      {"/placements/1/gimmick", 2, "gameplay.placements[1].gimmick"},
+      {"/placements/1/gimmick", "crate",
+       "gameplay.placements[1].gimmick must be one of rolling, breakable"},
+      {"/placements/1/gimmick", "sliding",
+       "gameplay.placements[1].durability: only a breakable gimmick has "
+       "durability"},
+      {"/placements/1/durability", 0,
+       "placements record 1: durability 0 is outside 1 to 15"},
+      {"/placements/1/model", 2,
+       "gameplay.placements[1] has an unknown member 'model'"},
+  });
 }
 
 TEST_CASE("Gameplay records past the MPD fields validate but do not encode",

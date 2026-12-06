@@ -52,6 +52,11 @@ constexpr std::array<std::string_view, 3> kDispositions{
     "hostile",
 };
 constexpr std::array<std::string_view, 2> kPlacementKinds{"enemy", "object"};
+// The gimmick kinds in RoomGimmickKind order.
+constexpr std::array<std::string_view, kRoomGimmickKinds> kGimmicks{
+    "rolling", "breakable",  "sliding",    "gliding",
+    "carried", "stacking-a", "stacking-b", "fixed",
+};
 // The enemy combat poses (Battle/ActionAnimations.cpp SetEnemyCombatPose).
 constexpr std::array<std::string_view, kRoomCombatPoses> kCombatPoses{
     "idle",
@@ -360,26 +365,37 @@ std::uint32_t DifficultiesOf(JsonErrors& errors, JsonFields& fields) {
 }
 
 JsonDocument ObjectJson(const RoomObjectPlacement& object) {
-  return {{"kind", "object"},
-          {"model", object.model},
-          {"material", NameJson(kMaterials, object.material)},
-          {"visible_if",
-           {{"flag", object.flag},
-            {"min", object.flag_min},
-            {"max", object.flag_max}}},
-          {"slot",
-           object.slot ? JsonDocument(*object.slot) : JsonDocument(nullptr)},
-          {"tile",
-           {{"x", object.tile_x},
-            {"z", object.tile_z},
-            {"layer", object.surface & kRoomObjectLayerMask}}},
-          {"raised_tiles", object.surface >> kRoomObjectRaisedShift},
-          {"facing_quadrant", object.facing_quadrant}};
+  JsonDocument json = {
+      {"kind", "object"},
+      {"gimmick", Named(kGimmicks, static_cast<std::size_t>(object.gimmick))}};
+  if (object.gimmick == RoomGimmickKind::kBreakable) {
+    json["durability"] = object.durability;
+  }
+  json["material"] = NameJson(kMaterials, object.material);
+  json["visible_if"] = {{"flag", object.flag},
+                        {"min", object.flag_min},
+                        {"max", object.flag_max}};
+  json["slot"] =
+      object.slot ? JsonDocument(*object.slot) : JsonDocument(nullptr);
+  json["tile"] = {{"x", object.tile_x},
+                  {"z", object.tile_z},
+                  {"layer", object.surface & kRoomObjectLayerMask}};
+  json["raised_tiles"] = object.surface >> kRoomObjectRaisedShift;
+  json["facing_quadrant"] = object.facing_quadrant;
+  return json;
 }
 
-RoomObjectPlacement ObjectOf(JsonErrors& errors, JsonFields& fields) {
+RoomObjectPlacement ObjectOf(JsonErrors& errors, JsonFields& fields,
+                             bool names_durability) {
   RoomObjectPlacement object;
-  object.model = fields.Unsigned("model", kWordMax);
+  object.gimmick =
+      static_cast<RoomGimmickKind>(fields.Name("gimmick", kGimmicks));
+  if (object.gimmick == RoomGimmickKind::kBreakable) {
+    object.durability = fields.Unsigned("durability", kWordMax);
+  } else if (names_durability && !errors.Failed()) {
+    errors.Fail(std::format("{}: only a breakable gimmick has durability",
+                            fields.Where("durability")));
+  }
   object.material = static_cast<std::uint32_t>(CodeOf(
       errors, fields.Member("material"), kMaterials, fields.Where("material")));
   JsonFields visible(errors, fields.Member("visible_if"),
@@ -430,13 +446,16 @@ RoomPlacement PlacementOf(JsonErrors& errors, const JsonDocument& json,
   if (untemplated) enemy_keys.emplace_back("drops_in");
   JsonFields fields =
       enemy ? JsonFields(errors, json, where, enemy_keys)
-            : JsonFields(errors, json, where,
-                         {"kind", "model", "material", "visible_if", "slot",
-                          "tile", "raised_tiles", "facing_quadrant"});
+            : JsonFields(
+                  errors, json, where,
+                  {"kind", "gimmick", "durability", "material", "visible_if",
+                   "slot", "tile", "raised_tiles", "facing_quadrant"});
   if (fields.Name("kind", kPlacementKinds) == 0) {
     return EnemyOf(errors, fields, references);
   }
-  return ObjectOf(errors, fields);
+  // Only a breakable gimmick names its durability.
+  return ObjectOf(errors, fields,
+                  json.is_object() && json.contains("durability"));
 }
 
 // --- Loot records through the shared field descriptors.

@@ -243,7 +243,8 @@
     },
     {
       "kind": "object",
-      "model": 258,
+      "gimmick": "breakable",
+      "durability": 3,
       "material": "leather",
       "visible_if": {
         "flag": 48,

@@ -11,7 +11,7 @@ All 512 `MAP\MAP*.MPD` files share one format (`Content/MpdFile.hpp`). A file st
 `Content/RoomDefinition.hpp` composes them.
 
 `VS.Extract rooms <datadir> [--force]` (and `extract`, after `tables`) converts every room with converter `mpd-room`
-version 8 (`Extract/RoomConversion.hpp`) into `rooms\<slug>\`:
+version 9 (`Extract/RoomConversion.hpp`) into `rooms\<slug>\`:
 - `room.json` (`vs.room`, [schema](../../Native/Content/schemas/rooms/room.schema.json)): `geometry` names the model;
   `navigation` holds collision, tiles, camera bounds, AI, floor and lock triggers, view occlusion and platforms;
   `effects` holds lighting, texture effects and effect scripts; `gameplay` holds doors, environment, minimap, tiled
@@ -27,7 +27,9 @@ version 8 (`Extract/RoomConversion.hpp`) into `rooms\<slug>\`:
   game never reads, stay in the import. Placements and door entries give their tile's `layer` (0 and 1 are the
   room's, 2 + n is moving platform n); a door entry or untemplated enemy that `drops_in` falls onto layer 0, and a
   templated enemy stands on layer 0 or 1. An enemy names its `palette_set` (0 or 1) and `combat_pose` (`idle`,
-  `ready`, `alternate-ready`), and an object the `raised_tiles` it sits above its tile; placement bits the game never
+  `ready`, `alternate-ready`), and an object its `gimmick` (`rolling`, `breakable`, `sliding`, `gliding`, `carried`,
+  `stacking-a`, `stacking-b` or `fixed`: how Ashley moves it and how it lands), a breakable one its `durability`
+  (landings before it breaks, 1 to 15), and the `raised_tiles` it sits above its tile; placement bits the game never
   reads stay in the import. Tile cells name the AI's `ai_target_exposed`, `ai_flight_detour_stop` and
   `ai_walk_detour_stop` tiles, and the weather its `wind_elevation`. Enemy and door entry `facing_quadrant` 0 faces
   -z, 1 -x, 2 +z and 3 +x. View occlusion names the `camera_yaw` it applies to in degrees (0, 45, ..., 315, a
@@ -65,7 +67,7 @@ definition. It refuses a room without zone tables ("convert the zones first"). A
 is unchanged writes nothing, so edits survive; any changed source or dependency reconverts every room and replaces
 edits, as `--force` does.
 
-The game requires `mpd-room` version 8 and loads each room it reads from `room.json` (`Content/ConvertedRooms.hpp`),
+The game requires `mpd-room` version 9 and loads each room it reads from `room.json` (`Content/ConvertedRooms.hpp`),
 never the disc file or `import\room.json`; the section loader installs the loaded definition as the current room's
 instance (`Field/LoadedRoom.hpp`). The room events load the instance's triggers and scripts, one script image per
 door entry with no offset table, and spawning reads the instance's typed placements. The save summary's artwork

@@ -603,7 +603,7 @@ bool SpawnObjectPlacement(RoomActorSpawnHost& host,
       .facing = static_cast<std::uint8_t>(object.facing_quadrant *
                                           kFacingQuadrantUnits)};
   host.SpawnObject(
-      slot, static_cast<int>(object.model), at,
+      slot, static_cast<int>(Content::RoomObjectActorId(object)), at,
       static_cast<int>((object.material << kObjectMaterialShift) |
                        (object.facing_quadrant & kFacingQuadrantMask)));
   return true;

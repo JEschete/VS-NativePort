@@ -433,6 +433,34 @@ inline constexpr std::uint32_t kRoomObjectSurfaceBits =
     // NOLINTNEXTLINE(whitespace/indent_namespace): wrapped constant.
     kRoomObjectLayerMask | (kRoomObjectRaisedMax << kRoomObjectRaisedShift);
 
+// The gimmick an object spawns as; its kind sets how Ashley moves it and how
+// it lands (Field/GimmickPlacement.cpp, Field/GimmickDynamics.cpp). The game
+// builds no model for a kind past kFixed (Field/GimmickResources.cpp).
+enum class RoomGimmickKind : std::uint8_t {
+  // Pushed, rolls a tile.
+  kRolling,
+  // Pushed, rolls a tile; each landing costs one durability, and it breaks at
+  // none.
+  kBreakable,
+  // Pushed, slides a tile.
+  kSliding,
+  // Pushed, glides on tile after tile until the next is blocked or not level,
+  // and tilts as it stops.
+  kGliding,
+  // Lifted, carried and set down.
+  kCarried,
+  // Carried; one landing on a gimmick of its own kind spins, one landing on
+  // the other stacking kind (or kFixed) settles with another sound.
+  kStackingA,
+  kStackingB,
+  // Neither pushed nor carried.
+  kFixed,
+};
+inline constexpr std::uint32_t kRoomGimmickKinds = 8;
+// A breakable gimmick's landings, 1 to 15: the actor id keeps it in bits 8-11
+// (Actors/ActorSpawning.cpp AuxiliaryTextureSlot).
+inline constexpr std::uint32_t kRoomGimmickDurabilityMax = 15;
+
 struct RoomObjectPlacement {
   // Visible while flag_min <= script flag `flag` <= flag_max.
   std::uint32_t flag = 0;
@@ -445,12 +473,20 @@ struct RoomObjectPlacement {
   // The layer and raised tiles (kRoomObjectLayerMask, kRoomObjectRaisedShift).
   std::uint32_t surface = 0;
   std::uint32_t facing_quadrant = 0;
-  std::uint32_t model = 0;
+  RoomGimmickKind gimmick = RoomGimmickKind::kRolling;
+  // The breakable gimmick's landings; 0 for every other kind, whose record
+  // bits the game does not read (the import keeps them).
+  std::uint32_t durability = 0;
   // materials.csv code.
   std::uint32_t material = 0;
   friend bool operator==(const RoomObjectPlacement&,
                          const RoomObjectPlacement&) = default;
 };
+
+// The actor id the object spawns with: its kind in the low byte and its
+// durability in the next (Actors/ActorSpawning.cpp CreateAuxiliaryActor).
+[[nodiscard]] std::uint32_t RoomObjectActorId(
+    const RoomObjectPlacement& object);
 
 using RoomPlacement = std::variant<RoomEnemyPlacement, RoomObjectPlacement>;
 

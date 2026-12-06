@@ -855,6 +855,20 @@ class RoomGameplaySchemaTests(SchemaChecks, unittest.TestCase):
             "a blade class past the six": lambda d: d["loot"]["weapon"]["blade"][
                 "classes"
             ].update(class_7=0),
+            "a numbered gimmick": lambda d: d["placements"][1].update(gimmick=1),
+            "an unknown gimmick": lambda d: d["placements"][1].update(
+                gimmick="crate"
+            ),
+            "the numbered gimmick model": lambda d: d["placements"][1].update(
+                model=258
+            ),
+            "a breakable gimmick without durability": lambda d: d["placements"][
+                1
+            ].pop("durability"),
+            "durability on a sliding gimmick": lambda d: d["placements"][
+                1
+            ].update(gimmick="sliding"),
+            "durability 16": lambda d: d["placements"][1].update(durability=16),
             "a numbered blade category": lambda d: d["loot"]["weapon"][
                 "blade"
             ].update(category=1),
@@ -945,7 +959,10 @@ class RoomSchemaTests(SchemaChecks, unittest.TestCase):
     def edits(self) -> dict:
         return {
             "another schema": lambda d: d.update(schema="vs.room-x"),
-            "a newer version": lambda d: d.update(schema_version=8),
+            "a newer version": lambda d: d.update(schema_version=9),
+            "the version with numbered gimmick models": lambda d: d.update(
+                schema_version=7
+            ),
             "the version with numbered view facings": lambda d: d.update(
                 schema_version=6
             ),

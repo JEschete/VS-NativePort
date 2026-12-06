@@ -968,7 +968,8 @@ TEST_CASE("Room actors spawn into named and free slots",
                           .tile_z = 8,
                           .surface = 5,
                           .facing_quadrant = 1,
-                          .model = 0xA03,
+                          .gimmick = Content::RoomGimmickKind::kBreakable,
+                          .durability = 10,
                           .material = 3},
       RoomEnemyPlacement{.enemy = Content::kRoomUntemplatedEnemy,
                          .tile_x = 4,
@@ -982,14 +983,15 @@ TEST_CASE("Room actors spawn into named and free slots",
         std::vector<SpawnedEnemy>{
             {.slot = 4, .placement_index = 0, .enemy_id = 1, .flags = 0x80},
             {.slot = 3, .placement_index = 1, .enemy_id = 0, .flags = 6}});
-  // The material and facing quadrant share the object's argument.
+  // The material and facing quadrant share the object's argument; its actor id
+  // is the gimmick kind with the durability in the next byte.
   CHECK(
       host.objects ==
       std::vector<SpawnedActor>{
           {.slot = 5,
            .placement = {.tile_x = 7, .surface = 5, .tile_z = 8, .facing = 64},
            .flags = (3 << 2) | 1,
-           .model = 0xA03}});
+           .model = 0xA01}});
   CHECK(
       host.plain ==
       std::vector<SpawnedActor>{
@@ -1266,8 +1268,9 @@ TEST_CASE("A room keeps its placements unless an encounter replaces them",
   LoadRoomEnemyPlacements(host);
   CHECK_FALSE(host.replaced.has_value());
 
-  const PlacementList encounter{RoomEnemyPlacement{.enemy = 2},
-                                RoomObjectPlacement{.model = 5}};
+  const PlacementList encounter{
+      RoomEnemyPlacement{.enemy = 2},
+      RoomObjectPlacement{.gimmick = Content::RoomGimmickKind::kStackingA}};
   host.encounter = encounter;
   LoadRoomEnemyPlacements(host);
   CHECK(Required(host.replaced) == encounter);

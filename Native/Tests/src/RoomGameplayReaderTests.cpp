@@ -190,6 +190,21 @@ void CheckEnemy(const content::RoomEnemyPlacement& enemy,
   CheckEnemyTests(enemy, native);
 }
 
+// The model halfword: the gimmick kind in bits 12-15 and, for a breakable
+// gimmick, its durability in bits 8-11.
+void CheckGimmick(const content::RoomObjectPlacement& object,
+                  const VS::Field::MpdObjectSpawn& native) {
+  constexpr unsigned kGimmickShift = 12;
+  constexpr unsigned kDurabilityShift = 8;
+  constexpr std::uint32_t kNibble = 0xF;
+  CHECK(static_cast<std::uint32_t>(object.gimmick) ==
+        static_cast<std::uint32_t>(native.model >> kGimmickShift));
+  CHECK(object.durability ==
+        (object.gimmick == content::RoomGimmickKind::kBreakable
+             ? (native.model >> kDurabilityShift) & kNibble
+             : 0U));
+}
+
 void CheckObject(const content::RoomObjectPlacement& object,
                  const VS::Field::MpdObjectSpawn& native) {
   constexpr std::uint32_t kFlagMask = 0x3FF;
@@ -203,6 +218,7 @@ void CheckObject(const content::RoomObjectPlacement& object,
   CHECK(object.tile_z == native.tile_z);
   CHECK(object.surface == (native.surface & content::kRoomObjectSurfaceBits));
   CHECK(object.facing_quadrant == native.facing_quadrant);
+  CheckGimmick(object, native);
 }
 
 }  // namespace

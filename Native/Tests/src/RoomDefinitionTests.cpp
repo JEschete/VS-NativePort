@@ -443,9 +443,12 @@ TEST_CASE("The room form refuses malformed documents",
   };
   const std::vector<Edit> edits{
       {"schema", [](auto& json) { json["schema"] = "vs.room-x"; },
-       "room.json is vs.room-x version 7; this build reads vs.room version 7"},
-      {"version", [](auto& json) { json["schema_version"] = 8; },
-       "room.json is vs.room version 8"},
+       "room.json is vs.room-x version 8; this build reads vs.room version 8"},
+      {"version", [](auto& json) { json["schema_version"] = 9; },
+       "room.json is vs.room version 9"},
+      // Schema 7 numbered its gimmick models.
+      {"gimmick models", [](auto& json) { json["schema_version"] = 7; },
+       "room.json is vs.room version 7"},
       // Schema 6 numbered its view occlusion facings.
       {"view facings", [](auto& json) { json["schema_version"] = 6; },
        "room.json is vs.room version 6"},
