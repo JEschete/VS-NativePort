@@ -37,7 +37,6 @@
     "item_ref": {"oneOf": [{"$ref": "#/$defs/id"}, {"$ref": "#/$defs/word"}], "description": "An \"item\" domain id (items.csv legacy_id) or the legacy item number."},
     "loot_item": {"oneOf": [{"$ref": "#/$defs/id"}, {"$ref": "#/$defs/signed"}], "description": "An \"item\" domain id or the raw item value of a loot record."},
     "material": {"enum": ["none", "wood", "leather", "bronze", "iron", "hagane", "silver", "damascus"], "description": "Item material (Content/GameplayDomains.hpp kMaterials)."},
-    "loot_material": {"oneOf": [{"$ref": "#/$defs/material"}, {"$ref": "#/$defs/signed"}], "description": "A material name, or the raw value when it names none."},
     "tile": {"type": "object", "additionalProperties": false, "required": ["x", "z"], "properties": {"x": {"$ref": "#/$defs/word"}, "z": {"$ref": "#/$defs/word"}}},
     "layered_tile": {"type": "object", "additionalProperties": false, "required": ["x", "z", "layer"], "properties": {"x": {"$ref": "#/$defs/word"}, "z": {"$ref": "#/$defs/word"}, "layer": {"$ref": "#/$defs/word", "description": "Floor layer."}}},
     "door": {
@@ -267,52 +266,63 @@
         "facing_quadrant": {"$ref": "#/$defs/word"}
       }
     },
-    "values4": {"type": "array", "items": {"$ref": "#/$defs/signed"}, "minItems": 4, "maxItems": 4},
-    "values8": {"type": "array", "items": {"$ref": "#/$defs/signed"}, "minItems": 8, "maxItems": 8},
+    "type_ratings": {"type": "object", "additionalProperties": false, "required": ["none", "blunt", "edged", "piercing"], "properties": {"none": {"$ref": "#/$defs/signed"}, "blunt": {"$ref": "#/$defs/signed"}, "edged": {"$ref": "#/$defs/signed"}, "piercing": {"$ref": "#/$defs/signed"}}, "description": "Signed rating against hits of each damage type (Content/GameplayDomains.hpp kDamageTypes): a grip's, for its blade's type, and an accessory's add 1% attack per 4 points; armour's, a shield's and an accessory's add 1% defense per point."},
+    "class_ratings": {"type": "object", "additionalProperties": false, "required": ["human", "beast", "undead", "phantom", "dragon", "evil"], "properties": {"human": {"$ref": "#/$defs/signed"}, "beast": {"$ref": "#/$defs/signed"}, "undead": {"$ref": "#/$defs/signed"}, "phantom": {"$ref": "#/$defs/signed"}, "dragon": {"$ref": "#/$defs/signed"}, "evil": {"$ref": "#/$defs/signed"}}, "description": "Signed rating against the opponent's class (kEnemyClasses), physical hits only: a weapon's and an accessory's add 1% attack per 4 points; armour's, a shield's and an accessory's add 1% defense per point."},
+    "affinity_ratings": {"type": "object", "additionalProperties": false, "required": ["physical", "air", "fire", "earth", "water", "light", "dark"], "properties": {"physical": {"$ref": "#/$defs/signed"}, "air": {"$ref": "#/$defs/signed"}, "fire": {"$ref": "#/$defs/signed"}, "earth": {"$ref": "#/$defs/signed"}, "water": {"$ref": "#/$defs/signed"}, "light": {"$ref": "#/$defs/signed"}, "dark": {"$ref": "#/$defs/signed"}}, "description": "Signed rating for hits of each affinity (kPartAffinities; a plain attack takes the weapon's highest): a weapon's and an accessory's add 1% attack per 4 points; armour's, a shield's and an accessory's add 1% defense per point."},
+    "blade_category": {"enum": ["none", "dagger", "sword", "great-sword", "axe-mace", "great-axe", "staff", "heavy-mace", "polearm", "crossbow"], "description": "A blade's category (kBladeCategories)."},
+    "grip_type": {"enum": ["none", "short-grip", "long-grip", "polearm-grip", "crossbow-grip"], "description": "A grip's type (kGripTypes), which says the blades it holds: short-grip daggers, swords and great swords; long-grip axes, maces and staves; polearm-grip polearms; crossbow-grip crossbows."},
+    "worn_category": {"enum": ["none", "shield", "helm", "breast-armor", "leggings", "glove", "accessory"], "description": "A shield's, armour piece's or accessory's category (kWornCategories)."},
+    "damage_type": {"enum": ["none", "blunt", "edged", "piercing"], "description": "A blade's damage type (kDamageTypes)."},
+    "cost_resource": {"enum": ["none", "mp", "risk", "hp", "weapon-pp"], "description": "The resource a blade's base attack costs (kCostResources)."},
+    "volume_shape": {"enum": ["none", "ellipsoid", "centered-cylinder", "cylinder", "cone", "reversed-cone", "rectangle", "diamond"], "description": "The volume shape stored with a blade (kVolumeShapes); targeting ignores it (an attack takes the action's range_shape, ellipsoid for the base attacks)."},
+    "gem_effect": {"enum": ["none", "physical-hit-chance-up", "spell-hit-chance-up", "physical-damage-up", "spell-damage-up", "physical-evasion-up", "spell-evasion-up", "physical-damage-taken-down", "spell-damage-taken-down", "weapon-pp-up-shield-pp-down", "evade-strength-down", "evade-intelligence-down", "evade-agility-down", "evade-legs-impaired", "evade-silence", "evade-paralysis", "evade-poison", "evade-numbness"], "description": "A gem's effect (kGemEffects), which works only in the equipment that reads it. In a weapon: physical-hit-chance-up and spell-hit-chance-up add 20 points of hit chance to the wielder's non-spell and spell hits, physical-damage-up and spell-damage-up 5% to their damage. In a shield: physical-evasion-up and spell-evasion-up take 20 points from non-spell hits (except actions 40-53 and the items, 224-255) and spell hits on the holder, physical-damage-taken-down and spell-damage-taken-down 5% from their damage, and each evade-<status> 20 points from hits that apply that status. weapon-pp-up-shield-pp-down: a weapon gains 5% more PP a non-spell hit, a shield 5% less. Hit-chance points count on gem-modifier hits while the holder's weapon is drawn; several gems with one effect count once."},
     "blade_fields": {
       "type": "object",
-      "required": ["item", "sub_id", "weapon_model", "category", "max_dp", "max_pp", "dp", "pp", "strength", "intelligence", "agility", "cost", "damage_type", "cost_type", "recovery_delay", "range", "range_y", "range_z", "attack_shape", "attack_angle", "classes", "affinities", "material", "assembled_weapon", "index"],
+      "required": ["item", "sub_id", "weapon_model", "category", "max_dp", "max_pp", "dp", "pp", "strength", "intelligence", "agility", "cost", "damage_type", "cost_type", "recovery_delay", "range", "range_y", "range_z", "attack_shape", "attack_angle", "classes", "affinities", "material"],
       "properties": {
-        "item": {"$ref": "#/$defs/loot_item"}, "sub_id": {"$ref": "#/$defs/signed"}, "weapon_model": {"$ref": "#/$defs/signed"}, "category": {"$ref": "#/$defs/signed"},
-        "max_dp": {"$ref": "#/$defs/signed"}, "max_pp": {"$ref": "#/$defs/signed"}, "dp": {"$ref": "#/$defs/signed"}, "pp": {"$ref": "#/$defs/signed"},
-        "strength": {"$ref": "#/$defs/signed"}, "intelligence": {"$ref": "#/$defs/signed"}, "agility": {"$ref": "#/$defs/signed"},
-        "cost": {"$ref": "#/$defs/signed"}, "damage_type": {"$ref": "#/$defs/signed"}, "cost_type": {"$ref": "#/$defs/signed"}, "recovery_delay": {"$ref": "#/$defs/signed"},
-        "range": {"$ref": "#/$defs/signed"}, "range_y": {"$ref": "#/$defs/signed"}, "range_z": {"$ref": "#/$defs/signed"},
-        "attack_shape": {"$ref": "#/$defs/signed"}, "attack_angle": {"$ref": "#/$defs/signed"},
-        "classes": {"$ref": "#/$defs/values8"}, "affinities": {"$ref": "#/$defs/values8"},
-        "material": {"$ref": "#/$defs/loot_material"}, "assembled_weapon": {"$ref": "#/$defs/signed"}, "index": {"$ref": "#/$defs/signed"}
+        "item": {"$ref": "#/$defs/loot_item"}, "sub_id": {"$ref": "#/$defs/signed", "description": "The item's number within its own list, counted from 1: item for a blade, item - 95 for a grip, item - 126 for a shield, armour piece or accessory, item - 260 for a gem."}, "weapon_model": {"$ref": "#/$defs/signed", "description": "A blade's or shield's WEP model (models/weapons/<two hex digits>.gltf; 22 is models/weapons/16.gltf); 0 for other parts."}, "category": {"$ref": "#/$defs/blade_category"},
+        "max_dp": {"$ref": "#/$defs/signed"}, "max_pp": {"$ref": "#/$defs/signed"}, "dp": {"$ref": "#/$defs/signed", "description": "Current DP."}, "pp": {"$ref": "#/$defs/signed", "description": "Current PP."},
+        "strength": {"$ref": "#/$defs/signed", "description": "Strength the part adds; a weapon sums its blade, grip and gems, a shield its base and gems."}, "intelligence": {"$ref": "#/$defs/signed", "description": "Intelligence the part adds; summed as strength."}, "agility": {"$ref": "#/$defs/signed", "description": "Agility the part adds; summed as strength."},
+        "cost": {"$ref": "#/$defs/signed", "description": "How much each of the blade's attacks costs."}, "damage_type": {"$ref": "#/$defs/damage_type"}, "cost_type": {"$ref": "#/$defs/cost_resource"},
+        "recovery_delay": {"$ref": "#/$defs/signed", "description": "After an action that takes the weapon's delay, the wielder waits (this + the enemy's recovery delay bonus) * 256 / 35 battle updates to act again."},
+        "range": {"$ref": "#/$defs/signed", "description": "The blade's horizontal x extent, 32 world units a step (a room tile is 128)."}, "range_y": {"$ref": "#/$defs/signed", "description": "The blade's vertical extent, 32 world units a step."}, "range_z": {"$ref": "#/$defs/signed", "description": "The blade's horizontal z extent, 32 world units a step."},
+        "attack_shape": {"$ref": "#/$defs/volume_shape"}, "attack_angle": {"$ref": "#/$defs/signed", "description": "The attack volume's pitch, in 11.25-degree steps (1/32 turn)."},
+        "classes": {"$ref": "#/$defs/class_ratings"}, "affinities": {"$ref": "#/$defs/affinity_ratings"},
+        "material": {"$ref": "#/$defs/material", "description": "The part's material."}
       }
     },
     "grip_fields": {
       "type": "object",
-      "required": ["item", "sub_id", "category", "gem_slots", "strength", "intelligence", "agility", "types", "assembled_weapon", "index"],
+      "required": ["item", "sub_id", "category", "gem_slots", "strength", "intelligence", "agility", "types"],
       "properties": {
-        "item": {"$ref": "#/$defs/loot_item"}, "sub_id": {"$ref": "#/$defs/signed"}, "category": {"$ref": "#/$defs/signed"}, "gem_slots": {"$ref": "#/$defs/signed"},
-        "strength": {"$ref": "#/$defs/signed"}, "intelligence": {"$ref": "#/$defs/signed"}, "agility": {"$ref": "#/$defs/signed"},
-        "types": {"$ref": "#/$defs/values4"}, "assembled_weapon": {"$ref": "#/$defs/signed"}, "index": {"$ref": "#/$defs/signed"}
+        "item": {"$ref": "#/$defs/loot_item"}, "sub_id": {"$ref": "#/$defs/signed", "description": "The item's number within its own list, counted from 1: item for a blade, item - 95 for a grip, item - 126 for a shield, armour piece or accessory, item - 260 for a gem."}, "category": {"$ref": "#/$defs/grip_type"}, "gem_slots": {"$ref": "#/$defs/signed", "description": "How many gems the grip holds."},
+        "strength": {"$ref": "#/$defs/signed", "description": "Strength the part adds; a weapon sums its blade, grip and gems, a shield its base and gems."}, "intelligence": {"$ref": "#/$defs/signed", "description": "Intelligence the part adds; summed as strength."}, "agility": {"$ref": "#/$defs/signed", "description": "Agility the part adds; summed as strength."},
+        "types": {"$ref": "#/$defs/type_ratings"}
       }
     },
     "gem_fields": {
       "type": "object",
-      "required": ["item", "sub_id", "gem_effects", "strength", "intelligence", "agility", "classes", "affinities", "set_item", "index"],
+      "required": ["item", "sub_id", "gem_effects", "strength", "intelligence", "agility", "classes", "affinities"],
       "properties": {
-        "item": {"$ref": "#/$defs/loot_item"}, "sub_id": {"$ref": "#/$defs/signed"}, "gem_effects": {"$ref": "#/$defs/signed"},
-        "strength": {"$ref": "#/$defs/signed"}, "intelligence": {"$ref": "#/$defs/signed"}, "agility": {"$ref": "#/$defs/signed"},
-        "classes": {"$ref": "#/$defs/values8"}, "affinities": {"$ref": "#/$defs/values8"}, "set_item": {"$ref": "#/$defs/signed"}, "index": {"$ref": "#/$defs/signed"}
+        "item": {"$ref": "#/$defs/loot_item"}, "sub_id": {"$ref": "#/$defs/signed", "description": "The item's number within its own list, counted from 1: item for a blade, item - 95 for a grip, item - 126 for a shield, armour piece or accessory, item - 260 for a gem."}, "gem_effects": {"$ref": "#/$defs/gem_effect"},
+        "strength": {"$ref": "#/$defs/signed", "description": "Strength the part adds; a weapon sums its blade, grip and gems, a shield its base and gems."}, "intelligence": {"$ref": "#/$defs/signed", "description": "Intelligence the part adds; summed as strength."}, "agility": {"$ref": "#/$defs/signed", "description": "Agility the part adds; summed as strength."},
+        "classes": {"$ref": "#/$defs/class_ratings"}, "affinities": {"$ref": "#/$defs/affinity_ratings"}
       }
     },
     "armor_fields": {
       "type": "object",
-      "required": ["item", "sub_id", "weapon_model", "category", "max_dp", "max_pp", "dp", "pp", "gem_slots", "strength", "intelligence", "agility", "types", "classes", "affinities", "material", "limb", "index"],
+      "required": ["item", "sub_id", "weapon_model", "category", "max_dp", "max_pp", "dp", "pp", "gem_slots", "strength", "intelligence", "agility", "types", "classes", "affinities", "material"],
       "properties": {
-        "item": {"$ref": "#/$defs/loot_item"}, "sub_id": {"$ref": "#/$defs/signed"}, "weapon_model": {"$ref": "#/$defs/signed"}, "category": {"$ref": "#/$defs/signed"},
-        "max_dp": {"$ref": "#/$defs/signed"}, "max_pp": {"$ref": "#/$defs/signed"}, "dp": {"$ref": "#/$defs/signed"}, "pp": {"$ref": "#/$defs/signed"}, "gem_slots": {"$ref": "#/$defs/signed"},
-        "strength": {"$ref": "#/$defs/signed"}, "intelligence": {"$ref": "#/$defs/signed"}, "agility": {"$ref": "#/$defs/signed"},
-        "types": {"$ref": "#/$defs/values4"}, "classes": {"$ref": "#/$defs/values8"}, "affinities": {"$ref": "#/$defs/values8"},
-        "material": {"$ref": "#/$defs/loot_material"}, "limb": {"$ref": "#/$defs/signed"}, "index": {"$ref": "#/$defs/signed"}
+        "item": {"$ref": "#/$defs/loot_item"}, "sub_id": {"$ref": "#/$defs/signed", "description": "The item's number within its own list, counted from 1: item for a blade, item - 95 for a grip, item - 126 for a shield, armour piece or accessory, item - 260 for a gem."}, "weapon_model": {"$ref": "#/$defs/signed", "description": "A blade's or shield's WEP model (models/weapons/<two hex digits>.gltf; 22 is models/weapons/16.gltf); 0 for other parts."}, "category": {"$ref": "#/$defs/worn_category"},
+        "max_dp": {"$ref": "#/$defs/signed"}, "max_pp": {"$ref": "#/$defs/signed"}, "dp": {"$ref": "#/$defs/signed", "description": "Current DP."}, "pp": {"$ref": "#/$defs/signed", "description": "Current PP."}, "gem_slots": {"$ref": "#/$defs/signed", "description": "How many gems a shield holds."},
+        "strength": {"$ref": "#/$defs/signed", "description": "Strength the part adds; a weapon sums its blade, grip and gems, a shield its base and gems."}, "intelligence": {"$ref": "#/$defs/signed", "description": "Intelligence the part adds; summed as strength."}, "agility": {"$ref": "#/$defs/signed", "description": "Agility the part adds; summed as strength."},
+        "types": {"$ref": "#/$defs/type_ratings"}, "classes": {"$ref": "#/$defs/class_ratings"}, "affinities": {"$ref": "#/$defs/affinity_ratings"},
+        "material": {"$ref": "#/$defs/material", "description": "The part's material."}
       }
     },
-    "difficulty": {"type": "object", "required": ["difficulty_flags"], "properties": {"difficulty_flags": {"$ref": "#/$defs/word", "description": "The difficulties the slot drops in."}}},
+    "difficulties": {"type": "array", "items": {"enum": ["difficulty-0", "normal"]}, "minItems": 1, "uniqueItems": true,
+      "description": "The difficulties the slot drops in: normal is the difficulty every new game and every clear plays at; difficulty-0 is the one below it, which no shipped path sets."},
+    "difficulty": {"type": "object", "required": ["difficulties"], "properties": {"difficulties": {"$ref": "#/$defs/difficulties"}}},
     "gems": {"type": "array", "items": {"oneOf": [{"type": "null"}, {"allOf": [{"$ref": "#/$defs/gem_fields"}], "unevaluatedProperties": false}]}, "description": "Socketed gems; null for an empty socket."},
     "blade_part": {"oneOf": [{"type": "null"}, {"allOf": [{"$ref": "#/$defs/difficulty"}, {"$ref": "#/$defs/blade_fields"}], "unevaluatedProperties": false}]},
     "grip_part": {"oneOf": [{"type": "null"}, {"allOf": [{"$ref": "#/$defs/difficulty"}, {"$ref": "#/$defs/grip_fields"}], "unevaluatedProperties": false}]},
@@ -321,18 +331,18 @@
     "loot": {
       "type": "object", "additionalProperties": false,
       "required": ["weapon", "blade", "grip", "shield", "armor", "accessory", "gem", "items"],
-      "description": "Loot by slot; null for an empty slot (legacy flags 0).",
+      "description": "Loot by slot; null for a slot no difficulty offers.",
       "properties": {
         "weapon": {
           "oneOf": [
             {"type": "null"},
-            {"type": "object", "additionalProperties": false, "required": ["difficulty_flags", "blade", "grip", "gems", "name"],
+            {"type": "object", "additionalProperties": false, "required": ["difficulties", "blade", "grip", "gems", "name"],
              "properties": {
-               "difficulty_flags": {"$ref": "#/$defs/word"},
+               "difficulties": {"$ref": "#/$defs/difficulties"},
                "blade": {"allOf": [{"$ref": "#/$defs/blade_fields"}], "unevaluatedProperties": false},
                "grip": {"allOf": [{"$ref": "#/$defs/grip_fields"}], "unevaluatedProperties": false},
                "gems": {"$ref": "#/$defs/gems"},
-               "name": {"$ref": "#/$defs/hex", "description": "The weapon name in game text encoding (the legacy encoder takes 24 bytes)."}}}
+               "name": {"type": "string", "description": "The weapon name as text in the game's glyph set with Content::GameTextCodec {token} markup, as zone templates write theirs (Docs/pipeline/ZONES.md, version 12): a space is the word gap FA 06, and the text encodes to at most 23 bytes before the E7 end mark."}}}
           ]
         },
         "blade": {"$ref": "#/$defs/blade_part"},
@@ -343,7 +353,7 @@
         "gem": {"$ref": "#/$defs/gem_part"},
         "items": {
           "type": "array", "description": "Item slots; null for an empty slot.",
-          "items": {"oneOf": [{"type": "null"}, {"type": "object", "additionalProperties": false, "required": ["item", "difficulty_flags", "count"], "properties": {"item": {"$ref": "#/$defs/item_ref"}, "difficulty_flags": {"$ref": "#/$defs/word"}, "count": {"$ref": "#/$defs/word"}}}]}
+          "items": {"oneOf": [{"type": "null"}, {"type": "object", "additionalProperties": false, "required": ["item", "difficulties", "count"], "properties": {"item": {"$ref": "#/$defs/item_ref"}, "difficulties": {"$ref": "#/$defs/difficulties"}, "count": {"$ref": "#/$defs/word"}}}]}
         }
       }
     }

@@ -63,20 +63,11 @@ constexpr std::string_view kSpace = " ";
 // A name slot written as hexadecimal (version 11) holds two digits a byte.
 constexpr std::size_t kHexNameDigits = 2 * kZoneNameBytes;
 constexpr unsigned kHexDigitBits = 4U;
-constexpr std::array<std::string_view, 4> kTypeFields{
-    "none",
-    "blunt",
-    "edged",
-    "piercing",
-};
 // EquipmentStats.cpp uses classes[0..5] and affinities[0..6]; the arrays'
 // tail bytes are reserved (AddPartFields).
-constexpr std::array<std::string_view, 6> kClassFields{
-    "human", "beast", "undead", "phantom", "dragon", "evil",
-};
-constexpr std::array<std::string_view, 7> kAffinityFields{
-    "physical", "air", "fire", "earth", "water", "light", "dark",
-};
+constexpr auto kTypeFields = NamesOf(kDamageTypes);
+constexpr auto kClassFields = NamesOf(kEnemyClasses);
+constexpr auto kAffinityFields = NamesOf(kPartAffinities);
 constexpr std::array<std::string_view, 6> kSplashFields{
     "limb_0_percent", "limb_1_percent", "limb_2_percent",
     "limb_3_percent", "limb_4_percent", "limb_5_percent",
@@ -100,32 +91,9 @@ constexpr std::array<EnumValue, 4> kTileStepLimits{{
     {2, "three-tiles"},
     {3, "four-tiles"},
 }};
-// A part's gem effect, as AddPartFields' gem_effects describes; no code reads
-// 10, 15, 17, 20 or above 21, so they have no name.
-constexpr std::array<EnumValue, 18> kGemEffects{{
-    {0, "none"},
-    {1, "physical-hit-chance-up"},
-    {2, "spell-hit-chance-up"},
-    {3, "physical-damage-up"},
-    {4, "spell-damage-up"},
-    {5, "physical-evasion-up"},
-    {6, "spell-evasion-up"},
-    {7, "physical-damage-taken-down"},
-    {8, "spell-damage-taken-down"},
-    {9, "weapon-pp-up-shield-pp-down"},
-    {11, "evade-strength-down"},
-    {12, "evade-intelligence-down"},
-    {13, "evade-agility-down"},
-    {14, "evade-legs-impaired"},
-    {16, "evade-silence"},
-    {18, "evade-paralysis"},
-    {19, "evade-poison"},
-    {21, "evade-numbness"},
-}};
 // A part's category names a different list for each kind of part: blades
-// kBladeCategories, grips kGripTypes, shields, armour and accessories the
-// worn list (kArmorCategories and 7, the accessory: Combination.cpp's
-// kAccessoryCategory), and gems none.
+// kBladeCategories, grips kGripTypes, shields, armour and accessories
+// kWornCategories, and gems none.
 constexpr std::array<std::string_view, 1> kBladePart{"weapon.blade"};
 constexpr std::array<std::string_view, 1> kGripPart{"weapon.grip"};
 constexpr std::array<std::string_view, 6> kGemParts{
@@ -137,15 +105,6 @@ constexpr std::array<std::string_view, 8> kWornParts{
     "limb2.armor", "limb3.armor", "limb4.armor", "limb5.armor",
 };
 constexpr std::array<EnumValue, 1> kGemCategories{{{0, "none"}}};
-constexpr std::array<EnumValue, 7> kWornCategories{{
-    {0, "none"},
-    {1, "shield"},
-    {2, "helm"},
-    {3, "breast-armor"},
-    {4, "leggings"},
-    {5, "glove"},
-    {7, "accessory"},
-}};
 constexpr std::array<EnumVariant, 4> kPartCategories{{
     {.when = kBladePart, .values = kBladeCategories},
     {.when = kGripPart, .values = kGripTypes},

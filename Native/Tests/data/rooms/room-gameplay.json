@@ -249,12 +249,12 @@
   ],
   "loot": {
     "weapon": {
-      "difficulty_flags": 7,
+      "difficulties": ["difficulty-0", "normal"],
       "blade": {
         "item": "blade.battle-knife",
         "sub_id": 0,
         "weapon_model": 0,
-        "category": 0,
+        "category": "none",
         "max_dp": 100,
         "max_pp": 0,
         "dp": 100,
@@ -263,56 +263,85 @@
         "intelligence": 0,
         "agility": 0,
         "cost": 0,
-        "damage_type": 0,
-        "cost_type": 0,
+        "damage_type": "none",
+        "cost_type": "none",
         "recovery_delay": 0,
         "range": 0,
         "range_y": 0,
         "range_z": 0,
-        "attack_shape": 0,
+        "attack_shape": "none",
         "attack_angle": 0,
-        "classes": [3, 0, 0, 0, 0, 0, 0, 0],
-        "affinities": [0, 0, 0, 0, 0, 0, 0, 0],
-        "material": "none",
-        "assembled_weapon": 0,
-        "index": 0
+        "classes": {
+          "human": 3,
+          "beast": 0,
+          "undead": 0,
+          "phantom": 0,
+          "dragon": 0,
+          "evil": 0
+        },
+        "affinities": {
+          "physical": 0,
+          "air": 0,
+          "fire": 0,
+          "earth": 0,
+          "water": 0,
+          "light": 0,
+          "dark": 0
+        },
+        "material": "none"
       },
       "grip": {
         "item": "grip.short-hilt",
         "sub_id": 0,
-        "category": 0,
+        "category": "none",
         "gem_slots": 1,
         "strength": 0,
         "intelligence": 0,
         "agility": 0,
-        "types": [0, 0, 0, 0],
-        "assembled_weapon": 0,
-        "index": 0
+        "types": {
+          "none": 0,
+          "blunt": 0,
+          "edged": 0,
+          "piercing": 0
+        }
       },
       "gems": [
         {
           "item": 192,
           "sub_id": 0,
-          "gem_effects": 0,
+          "gem_effects": "none",
           "strength": 2,
           "intelligence": 0,
           "agility": 0,
-          "classes": [0, 0, 0, 0, 0, 0, 0, 0],
-          "affinities": [0, 0, 0, 0, 0, 0, 0, 0],
-          "set_item": 0,
-          "index": 0
+          "classes": {
+            "human": 0,
+            "beast": 0,
+            "undead": 0,
+            "phantom": 0,
+            "dragon": 0,
+            "evil": 0
+          },
+          "affinities": {
+            "physical": 0,
+            "air": 0,
+            "fire": 0,
+            "earth": 0,
+            "water": 0,
+            "light": 0,
+            "dark": 0
+          }
         }
       ],
-      "name": "0b2437"
+      "name": "Bat"
     },
     "blade": null,
     "grip": null,
     "shield": {
-      "difficulty_flags": 1,
+      "difficulties": ["difficulty-0"],
       "item": "shield.pelta-shield",
       "sub_id": 0,
       "weapon_model": 0,
-      "category": 0,
+      "category": "none",
       "max_dp": 50,
       "max_pp": 0,
       "dp": 0,
@@ -321,22 +350,40 @@
       "strength": 0,
       "intelligence": 0,
       "agility": 0,
-      "types": [0, 0, 0, 0],
-      "classes": [0, 0, 0, 0, 0, 0, 0, 0],
-      "affinities": [0, 0, 0, 0, 0, 0, 0, 0],
+      "types": {
+        "none": 0,
+        "blunt": 0,
+        "edged": 0,
+        "piercing": 0
+      },
+      "classes": {
+        "human": 0,
+        "beast": 0,
+        "undead": 0,
+        "phantom": 0,
+        "dragon": 0,
+        "evil": 0
+      },
+      "affinities": {
+        "physical": 0,
+        "air": 0,
+        "fire": 0,
+        "earth": 0,
+        "water": 0,
+        "light": 0,
+        "dark": 0
+      },
       "material": "none",
-      "limb": 0,
-      "index": 0,
       "gems": []
     },
     "armor": [
       null,
       {
-        "difficulty_flags": 2,
+        "difficulties": ["normal"],
         "item": "shield.pelta-shield",
         "sub_id": 0,
         "weapon_model": 0,
-        "category": 0,
+        "category": "none",
         "max_dp": 50,
         "max_pp": 0,
         "dp": 0,
@@ -345,12 +392,30 @@
         "strength": 0,
         "intelligence": 0,
         "agility": 0,
-        "types": [0, 0, 0, 0],
-        "classes": [0, 0, 0, 0, 0, 0, 0, 0],
-        "affinities": [0, 0, 0, 0, 0, 0, 0, 0],
-        "material": "none",
-        "limb": 0,
-        "index": 0
+        "types": {
+          "none": 0,
+          "blunt": 0,
+          "edged": 0,
+          "piercing": 0
+        },
+        "classes": {
+          "human": 0,
+          "beast": 0,
+          "undead": 0,
+          "phantom": 0,
+          "dragon": 0,
+          "evil": 0
+        },
+        "affinities": {
+          "physical": 0,
+          "air": 0,
+          "fire": 0,
+          "earth": 0,
+          "water": 0,
+          "light": 0,
+          "dark": 0
+        },
+        "material": "none"
       }
     ],
     "accessory": null,
@@ -358,7 +423,7 @@
     "items": [
       {
         "item": 28,
-        "difficulty_flags": 7,
+        "difficulties": ["difficulty-0", "normal"],
         "count": 2
       }
     ]

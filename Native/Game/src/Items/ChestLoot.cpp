@@ -13,9 +13,9 @@
 
 namespace VS::Items {
 namespace {
-static_assert(Content::kRoomLootClasses == kPartClassSlots);
-static_assert(Content::kRoomLootAffinities == kPartAffinitySlots);
-static_assert(Content::kRoomLootTypes == kPartTypeSlots);
+static_assert(Content::kRoomLootClasses <= kPartClassSlots);
+static_assert(Content::kRoomLootAffinities <= kPartAffinitySlots);
+static_assert(Content::kRoomLootTypes <= kPartTypeSlots);
 
 template <typename To, typename From>
 constexpr To Low(From value) {
@@ -31,10 +31,13 @@ void Fill(const std::vector<From>& from, std::array<To, kSlots>& slots,
                          slots.begin(), convert);
 }
 
-template <std::size_t kCount>
-std::array<std::int8_t, kCount> SignedBytes(
+// The ratings in the first slots of a record's array; the rest, which
+// EquipmentStats.cpp does not read, stay 0.
+template <std::size_t kSlots, std::size_t kCount>
+std::array<std::int8_t, kSlots> SignedBytes(
     const std::array<std::int32_t, kCount>& values) {
-  std::array<std::int8_t, kCount> bytes{};
+  static_assert(kCount <= kSlots);
+  std::array<std::int8_t, kSlots> bytes{};
   std::ranges::transform(values, bytes.begin(), Low<std::int8_t, std::int32_t>);
   return bytes;
 }
@@ -61,11 +64,9 @@ InventoryBlade BladeRecord(const Content::RoomLootBlade& from) {
       .range = {.range = Low<std::uint8_t>(from.range),
                 .range_y = Low<std::uint8_t>(from.range_y),
                 .range_z = Low<std::uint8_t>(from.range_z)},
-      .classes = SignedBytes(from.classes),
-      .affinities = SignedBytes(from.affinities),
-      .material = Low<std::uint16_t>(from.material),
-      .assembled_weapon_index = Low<std::uint8_t>(from.assembled_weapon),
-      .index = Low<std::uint8_t>(from.index)};
+      .classes = SignedBytes<kPartClassSlots>(from.classes),
+      .affinities = SignedBytes<kPartAffinitySlots>(from.affinities),
+      .material = Low<std::uint16_t>(from.material)};
   blade.SetDamageType(Low<std::uint8_t>(from.damage_type));
   blade.SetCostType(Low<std::uint8_t>(from.cost_type));
   blade.range.SetAttackShape(Low<std::uint8_t>(from.attack_shape));
@@ -81,9 +82,7 @@ InventoryGrip GripRecord(const Content::RoomLootGrip& from) {
           .strength = Low<std::int8_t>(from.strength),
           .intelligence = Low<std::int8_t>(from.intelligence),
           .agility = Low<std::int8_t>(from.agility),
-          .types = SignedBytes(from.types),
-          .assembled_weapon_index = Low<std::uint16_t>(from.assembled_weapon),
-          .index = Low<std::uint16_t>(from.index)};
+          .types = SignedBytes<kPartTypeSlots>(from.types)};
 }
 
 InventoryGem GemRecord(const Content::RoomLootGem& from) {
@@ -93,10 +92,8 @@ InventoryGem GemRecord(const Content::RoomLootGem& from) {
           .strength = Low<std::int8_t>(from.strength),
           .intelligence = Low<std::int8_t>(from.intelligence),
           .agility = Low<std::int8_t>(from.agility),
-          .classes = SignedBytes(from.classes),
-          .affinities = SignedBytes(from.affinities),
-          .set_item_index = Low<std::uint16_t>(from.set_item),
-          .index = Low<std::int16_t>(from.index)};
+          .classes = SignedBytes<kPartClassSlots>(from.classes),
+          .affinities = SignedBytes<kPartAffinitySlots>(from.affinities)};
 }
 
 InventoryArmor ArmorRecord(const Content::RoomLootArmor& from) {
@@ -112,12 +109,10 @@ InventoryArmor ArmorRecord(const Content::RoomLootArmor& from) {
           .strength = Low<std::int8_t>(from.strength),
           .intelligence = Low<std::int8_t>(from.intelligence),
           .agility = Low<std::int8_t>(from.agility),
-          .types = SignedBytes(from.types),
-          .classes = SignedBytes(from.classes),
-          .affinities = SignedBytes(from.affinities),
-          .material = Low<std::uint16_t>(from.material),
-          .limb = Low<std::uint8_t>(from.limb),
-          .index = Low<std::uint8_t>(from.index)};
+          .types = SignedBytes<kPartTypeSlots>(from.types),
+          .classes = SignedBytes<kPartClassSlots>(from.classes),
+          .affinities = SignedBytes<kPartAffinitySlots>(from.affinities),
+          .material = Low<std::uint16_t>(from.material)};
 }
 
 std::array<InventoryGem, kWeaponGemCount> Gems(

@@ -756,18 +756,43 @@ class RoomGameplaySchemaTests(SchemaChecks, unittest.TestCase):
             "an unknown placement kind": lambda d: d["placements"][1].update(
                 kind="npc"
             ),
-            "seven blade classes": lambda d: d["loot"]["weapon"]["blade"][
+            "a blade without its evil class": lambda d: d["loot"]["weapon"][
+                "blade"
+            ]["classes"].pop("evil"),
+            "a blade class past the six": lambda d: d["loot"]["weapon"]["blade"][
                 "classes"
-            ].pop(),
-            "a weapon blade with difficulty flags": lambda d: d["loot"][
-                "weapon"
-            ]["blade"].update(difficulty_flags=1),
+            ].update(class_7=0),
+            "a numbered blade category": lambda d: d["loot"]["weapon"][
+                "blade"
+            ].update(category=1),
+            "an unknown grip type": lambda d: d["loot"]["weapon"]["grip"].update(
+                category="rapier-grip"
+            ),
+            "a weapon blade with difficulties": lambda d: d["loot"]["weapon"][
+                "blade"
+            ].update(difficulties=["normal"]),
             "a gem with an unknown member": lambda d: d["loot"]["weapon"][
                 "gems"
             ][0].update(extra=0),
-            "armor without its difficulty flags": lambda d: d["loot"]["armor"][
+            "a gem with its set item": lambda d: d["loot"]["weapon"]["gems"][
+                0
+            ].update(set_item=0),
+            "armor without its difficulties": lambda d: d["loot"]["armor"][
                 1
-            ].pop("difficulty_flags"),
+            ].pop("difficulties"),
+            "armor with its limb": lambda d: d["loot"]["armor"][1].update(limb=0),
+            "an item in no difficulty": lambda d: d["loot"]["items"][0].update(
+                difficulties=[]
+            ),
+            "an unknown difficulty": lambda d: d["loot"]["items"][0].update(
+                difficulties=["hard"]
+            ),
+            "a repeated difficulty": lambda d: d["loot"]["items"][0].update(
+                difficulties=["normal", "normal"]
+            ),
+            "a weapon name as bytes": lambda d: d["loot"]["weapon"].update(
+                name=[11, 36, 55]
+            ),
             "a shield without gems": lambda d: d["loot"]["shield"].pop("gems"),
             "an unknown loot material": lambda d: d["loot"]["shield"].update(
                 material="mithril"
@@ -817,7 +842,8 @@ class RoomSchemaTests(SchemaChecks, unittest.TestCase):
     def edits(self) -> dict:
         return {
             "another schema": lambda d: d.update(schema="vs.room-x"),
-            "a newer version": lambda d: d.update(schema_version=4),
+            "a newer version": lambda d: d.update(schema_version=5),
+            "the version before loot names": lambda d: d.update(schema_version=3),
             "the version with a fallback code": lambda d: d.update(schema_version=2),
             "the version before trap actions": lambda d: d.update(schema_version=1),
             "an unknown member": lambda d: d.update(extra=1),

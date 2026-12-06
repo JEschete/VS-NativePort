@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <expected>
@@ -9,6 +10,7 @@
 #include <string_view>
 #include <vector>
 
+#include "Content/CatalogTable.hpp"
 #include "Content/RoomGameplay.hpp"
 
 // The section codecs behind RoomGameplay.hpp. Each Decode* is strict about
@@ -121,8 +123,10 @@ DecodePlacements(ByteSpan section);
 // kConditionBytes less the type byte); 0 for an unknown type.
 [[nodiscard]] std::size_t TriggerOperandBytes(std::uint32_t type);
 
-// Loot record fields, shared by the codec and the JSON form.
-enum class LootFieldRole : std::uint8_t { kNumber, kItem, kMaterial };
+// Loot record fields, shared by the codec and the JSON form. An enum field
+// takes only the values its `domain` names, and its JSON form is the name; a
+// field of several values names value i by `keys[i]` (codes count from 0).
+enum class LootFieldRole : std::uint8_t { kNumber, kItem, kEnum };
 template <typename Record>
 struct LootField {
   std::string_view name;
@@ -133,10 +137,18 @@ struct LootField {
   unsigned width;  // bits
   LootFieldRole role;
   std::span<std::int32_t> (*values)(Record&);
+  std::span<const EnumValue> domain{};
+  std::span<const EnumValue> keys{};
 };
 [[nodiscard]] std::span<const LootField<RoomLootBlade>> BladeFields();
 [[nodiscard]] std::span<const LootField<RoomLootGrip>> GripFields();
 [[nodiscard]] std::span<const LootField<RoomLootGem>> GemFields();
 [[nodiscard]] std::span<const LootField<RoomLootArmor>> ArmorFields();
+
+// The weapon's 24-byte name slot (ZoneTables.hpp ZoneNameText): its name
+// bytes, which CheckLootDomains limits to 24, and zero padding.
+inline constexpr std::size_t kLootNameBytes = 24;
+[[nodiscard]] std::array<std::byte, kLootNameBytes> LootNameSlot(
+    std::span<const std::uint8_t> name);
 
 }  // namespace VS::Content::room_gameplay

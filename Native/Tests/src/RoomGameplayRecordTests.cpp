@@ -184,7 +184,7 @@ content::RoomObjectPlacement SampleObject() {
 content::RoomLoot SampleLoot() {
   content::RoomLoot loot;
   content::RoomLootWeapon weapon;
-  weapon.difficulty_flags = 7;
+  weapon.difficulty_flags = content::kRoomLootDifficulties;
   weapon.blade.item = 1;
   weapon.blade.max_dp = 100;
   weapon.blade.dp = 100;
@@ -195,17 +195,23 @@ content::RoomLoot SampleLoot() {
   gem.item = 0xC0;
   gem.strength = 2;
   weapon.gems = {gem};
-  weapon.name = {0x0B, 0x24, 0x37};
+  // "Bat" and the end mark.
+  weapon.name = {0x0B, 0x24, 0x37, 0xE7};
   loot.weapon = weapon;
   content::RoomLootArmor shield;
   shield.item = 128;
   shield.max_dp = 50;
-  loot.shield = content::RoomLootShield{
-      .difficulty_flags = 1, .shield = shield, .gems = {}};
+  loot.shield =
+      content::RoomLootShield{.difficulty_flags = content::kRoomLootDifficulty0,
+                              .shield = shield,
+                              .gems = {}};
   loot.armor = {std::nullopt, content::RoomLootPart<content::RoomLootArmor>{
-                                  .difficulty_flags = 2, .record = shield}};
-  loot.items = {content::RoomLootItem{
-      .item = kKeyItem, .difficulty_flags = 7, .count = 2}};
+                                  .difficulty_flags = content::kRoomLootNormal,
+                                  .record = shield}};
+  loot.items = {
+      content::RoomLootItem{.item = kKeyItem,
+                            .difficulty_flags = content::kRoomLootDifficulties,
+                            .count = 2}};
   return loot;
 }
 
@@ -399,6 +405,19 @@ TEST_CASE("The gameplay JSON reader names the member at fault",
       {"/tiled_background",
        JsonDocument::parse(R"({"far_lba": 4660, "far_bytes": 2048})"),
        "gameplay.tiled_background must be a background id or null"},
+      {"/loot/weapon/blade/category", "rapier",
+       "gameplay.loot.weapon.blade.category must be one of none, dagger"},
+      {"/loot/weapon/blade/category", 1,
+       "gameplay.loot.weapon.blade.category must be one of"},
+      {"/loot/shield/classes", JsonDocument::parse(R"({"human": 0})"),
+       "gameplay.loot.shield.classes.beast is missing"},
+      {"/loot/items/0/difficulties", JsonDocument::parse(R"(["hard"])"),
+       "gameplay.loot.items[0].difficulties[0] is not a known flag"},
+      {"/loot/items/0/difficulties", JsonDocument::array(),
+       "loot item 0: difficulty flags 0 are not 1 (difficulty 0), 2 (normal) "
+       "or 3 (both)"},
+      {"/loot/weapon/name", "A name longer than its slot",
+       "bytes with its E7; a name holds 24"},
   };
   const content::RoomReferences references = SampleReferences();
   const JsonDocument json =
@@ -472,6 +491,71 @@ TEST_CASE("Gameplay decoding and import refusals name the section",
   CHECK(ErrorOf(content::ValidateRoomGameplay(records)) ==
         "containers record 0: key and sigil locks, and only they, name a "
         "required item");
+}
+
+TEST_CASE("Loot keeps the bytes staging overwrites as import provenance",
+          "[content-tables][mpd][room-play]") {
+  // Loot offsets: the weapon blade's assembled weapon, the first item's
+  // flags, the shield's index and the second armour slot's limb.
+  constexpr std::size_t kBladeAssembled = 4 + 42;
+  constexpr std::size_t kItemFlags = 0x214 + 2;
+  constexpr std::size_t kShieldIndex = 0xF0 + 4 + 39;
+  constexpr std::size_t kArmorLimb = 0x170 + 0x2C + 4 + 38;
+  content::MpdFile file = Encoded(SampleGameplay(), nullptr);
+  file.loot.at(kBladeAssembled) = std::byte{3};
+  file.loot.at(kItemFlags) |= std::byte{0xFC};
+  const auto decoded = Required(Decode(file));
+  CHECK(decoded.records == SampleGameplay());
+  CHECK(content::EncodeMpdFile(Encoded(decoded.records, &decoded.import)) ==
+        content::EncodeMpdFile(file));
+
+  // Flag bits only past the difficulties the game sets leave the slot empty.
+  file.loot.at(kItemFlags) = std::byte{4};
+  const auto empty = Required(Decode(file));
+  content::RoomLoot no_items = SampleLoot();
+  no_items.items.clear();
+  CHECK(empty.records.loot == no_items);
+  CHECK(content::EncodeMpdFile(Encoded(empty.records, &empty.import)) ==
+        content::EncodeMpdFile(file));
+
+  // Staging keeps a shield's index and a worn piece's limb, which the form
+  // leaves out.
+  content::MpdFile kept = Encoded(SampleGameplay(), nullptr);
+  kept.loot.at(kShieldIndex) = std::byte{2};
+  CHECK(DecodeError(kept) ==
+        "loot shield: the index byte 2 is not 0, which the room form cannot "
+        "hold");
+  kept = Encoded(SampleGameplay(), nullptr);
+  kept.loot.at(kArmorLimb) = std::byte{1};
+  CHECK(DecodeError(kept) ==
+        "loot armor 1: the limb byte 1 is not 0, which the room form cannot "
+        "hold");
+}
+
+TEST_CASE("Loot validation refuses values its names and difficulties miss",
+          "[content-tables][mpd][room-play]") {
+  const auto error = [](const content::RoomLoot& loot) {
+    content::RoomGameplay records = SampleGameplay();
+    records.loot = loot;
+    return ErrorOf(content::ValidateRoomGameplay(records));
+  };
+  content::RoomLoot loot = SampleLoot();
+  content::RoomLootWeapon weapon =
+      loot.weapon.value_or(content::RoomLootWeapon{});
+  weapon.blade.category = 99;
+  loot.weapon = weapon;
+  CHECK(error(loot) == "loot weapon: category 99 has no name");
+  // The name lacks its end mark.
+  weapon = SampleLoot().weapon.value_or(content::RoomLootWeapon{});
+  weapon.name = {0x0B, 0x24, 0x37};
+  loot.weapon = weapon;
+  CHECK_THAT(error(loot), ContainsSubstring("loot weapon name"));
+  loot = SampleLoot();
+  loot.items = {content::RoomLootItem{
+      .item = kKeyItem, .difficulty_flags = 4, .count = 1}};
+  CHECK(error(loot) ==
+        "loot item 0: difficulty flags 4 are not 1 (difficulty 0), 2 (normal) "
+        "or 3 (both)");
 }
 
 TEST_CASE("A tiled background maps between its layout id and its FAR file",

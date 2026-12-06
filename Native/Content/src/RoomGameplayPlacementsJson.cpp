@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -16,6 +17,7 @@
 #include "Content/RoomGameplayFormat.hpp"
 #include "Content/RoomGameplayJsonFormat.hpp"
 #include "Content/RoomReferences.hpp"
+#include "Content/ZoneTables.hpp"
 
 // The placement and loot members of the JSON form.
 namespace VS::Content::room_gameplay_json {
@@ -194,32 +196,52 @@ RoomEnemyPlacement EnemyOf(JsonErrors& errors, JsonFields& fields,
   return enemy;
 }
 
-JsonDocument MaterialJson(std::int64_t code) {
-  for (const EnumValue& material : kMaterials) {
-    if (material.code == code) return std::string(material.name);
-  }
+// The name of `code` in `domain`. Validation refuses a value with no name
+// before the JSON form is written, so the number is never written.
+JsonDocument NameJson(std::span<const EnumValue> domain, std::int64_t code) {
+  const auto found = std::ranges::find(domain, code, &EnumValue::code);
+  if (found != domain.end()) return std::string(found->name);
   return code;
 }
 
-std::int32_t MaterialOf(JsonErrors& errors, const JsonDocument& json,
-                        const std::string& where) {
+std::int32_t CodeOf(JsonErrors& errors, const JsonDocument& json,
+                    std::span<const EnumValue> domain,
+                    const std::string& where) {
   if (errors.Failed()) return 0;
-  if (json.is_string()) {
-    for (const EnumValue& material : kMaterials) {
-      if (material.name == json.get<std::string>()) {
-        return static_cast<std::int32_t>(material.code);
-      }
+  const auto found =
+      json.is_string()
+          ? std::ranges::find(
+                domain, std::string_view(json.get_ref<const std::string&>()),
+                &EnumValue::name)
+          : domain.end();
+  if (found == domain.end()) {
+    std::string known;
+    for (const EnumValue& each : domain) {
+      known += known.empty() ? "" : ", ";
+      known += each.name;
     }
-    errors.Fail(std::format("{} is not a known material", where));
+    errors.Fail(std::format("{} must be one of {}", where, known));
     return 0;
   }
-  return IntegerOf(errors, json, where, kSignedWordMin, kSignedWordMax);
+  return static_cast<std::int32_t>(found->code);
+}
+
+// A loot slot's difficulties (kRoomLootDifficulties), bit i named
+// kDifficultyNames[i].
+constexpr std::array<std::string_view, 2> kDifficultyNames{
+    "difficulty-0",
+    "normal",
+};
+
+std::uint32_t DifficultiesOf(JsonErrors& errors, JsonFields& fields) {
+  return FlagsOf(errors, fields.Member("difficulties"),
+                 fields.Where("difficulties"), kDifficultyNames);
 }
 
 JsonDocument ObjectJson(const RoomObjectPlacement& object) {
   return {{"kind", "object"},
           {"model", object.model},
-          {"material", MaterialJson(object.material)},
+          {"material", NameJson(kMaterials, object.material)},
           {"visible_if",
            {{"flag", object.flag},
             {"min", object.flag_min},
@@ -234,13 +256,8 @@ JsonDocument ObjectJson(const RoomObjectPlacement& object) {
 RoomObjectPlacement ObjectOf(JsonErrors& errors, JsonFields& fields) {
   RoomObjectPlacement object;
   object.model = fields.Unsigned("model", kWordMax);
-  const std::int32_t material =
-      MaterialOf(errors, fields.Member("material"), fields.Where("material"));
-  if (!errors.Failed() && material < 0) {
-    errors.Fail(
-        std::format("{} must not be negative", fields.Where("material")));
-  }
-  object.material = static_cast<std::uint32_t>(material);
+  object.material = static_cast<std::uint32_t>(CodeOf(
+      errors, fields.Member("material"), kMaterials, fields.Where("material")));
   JsonFields visible(errors, fields.Member("visible_if"),
                      fields.Where("visible_if"), {"flag", "min", "max"});
   object.flag = visible.Unsigned("flag", kWordMax);
@@ -280,26 +297,32 @@ RoomPlacement PlacementOf(JsonErrors& errors, const JsonDocument& json,
 
 // --- Loot records through the shared field descriptors.
 
-JsonDocument LootValueJson(std::int32_t value, LootFieldRole role,
+template <typename Record>
+JsonDocument LootValueJson(std::int32_t value, const LootField<Record>& field,
                            const RoomReferences& references) {
-  if (role == LootFieldRole::kItem && value >= 0) {
+  if (field.role == LootFieldRole::kItem && value >= 0) {
     return RefJson(references, kRoomItemDomain, value);
   }
-  if (role == LootFieldRole::kMaterial) return MaterialJson(value);
+  if (field.role == LootFieldRole::kEnum) return NameJson(field.domain, value);
   return value;
 }
 
+template <typename Record>
 std::int32_t LootValueOf(JsonErrors& errors, const JsonDocument& json,
-                         LootFieldRole role, const RoomReferences& references,
+                         const LootField<Record>& field,
+                         const RoomReferences& references,
                          const std::string& where) {
-  if (role == LootFieldRole::kMaterial) return MaterialOf(errors, json, where);
-  if (role == LootFieldRole::kItem && json.is_string()) {
+  if (field.role == LootFieldRole::kEnum) {
+    return CodeOf(errors, json, field.domain, where);
+  }
+  if (field.role == LootFieldRole::kItem && json.is_string()) {
     return static_cast<std::int32_t>(RefOf(
         errors, json, references, kRoomItemDomain, where, kSignedWordMax));
   }
   return IntegerOf(errors, json, where, kSignedWordMin, kSignedWordMax);
 }
 
+// A field of several values is an object with one member per key.
 template <typename Record>
 void PutRecordJson(const Record& record,
                    std::span<const LootField<Record>> descriptors,
@@ -307,16 +330,16 @@ void PutRecordJson(const Record& record,
   Record copy = record;
   for (const LootField<Record>& field : descriptors) {
     const std::span<std::int32_t> values = field.values(copy);
-    if (values.size() == 1) {
+    if (field.keys.empty()) {
       json[std::string(field.name)] =
-          LootValueJson(values[0], field.role, references);
+          LootValueJson(values[0], field, references);
       continue;
     }
-    JsonDocument array = JsonDocument::array();
-    for (const std::int32_t value : values) {
-      array.push_back(LootValueJson(value, field.role, references));
+    JsonDocument members = JsonDocument::object();
+    for (std::size_t index = 0; index < values.size(); ++index) {
+      members[std::string(field.keys[index].name)] = values[index];
     }
-    json[std::string(field.name)] = array;
+    json[std::string(field.name)] = members;
   }
 }
 
@@ -338,18 +361,16 @@ Record RecordOf(JsonErrors& errors, JsonFields& fields,
     const std::span<std::int32_t> values = field.values(record);
     const JsonDocument& member = fields.Member(field.name);
     const std::string where = fields.Where(field.name);
-    if (values.size() == 1) {
-      values[0] = LootValueOf(errors, member, field.role, references, where);
+    if (field.keys.empty()) {
+      values[0] = LootValueOf(errors, member, field, references, where);
       continue;
     }
-    const auto array = ArrayOf(errors, member, where);
-    if (!errors.Failed() && array.size() != values.size()) {
-      errors.Fail(std::format("{} must hold {} values", where, values.size()));
-    }
-    for (std::size_t index = 0; index < array.size() && !errors.Failed();
-         ++index) {
-      values[index] = LootValueOf(errors, array[index], field.role, references,
-                                  At(where, index));
+    std::vector<std::string_view> keys;
+    for (const EnumValue& key : field.keys) keys.push_back(key.name);
+    JsonFields members(errors, member, where, std::span(keys));
+    for (std::size_t index = 0; index < values.size(); ++index) {
+      values[index] =
+          members.Integer(keys[index], kSignedWordMin, kSignedWordMax);
     }
   }
   return record;
@@ -360,7 +381,8 @@ JsonDocument PartJson(const std::optional<RoomLootPart<Record>>& part,
                       std::span<const LootField<Record>> descriptors,
                       const RoomReferences& references) {
   if (!part) return nullptr;
-  JsonDocument json{{"difficulty_flags", part->difficulty_flags}};
+  JsonDocument json{
+      {"difficulties", FlagsJson(part->difficulty_flags, kDifficultyNames)}};
   PutRecordJson(part->record, descriptors, references, json);
   return json;
 }
@@ -371,10 +393,10 @@ std::optional<RoomLootPart<Record>> PartOf(
     std::span<const LootField<Record>> descriptors,
     const RoomReferences& references, const std::string& where) {
   if (json.is_null() || errors.Failed()) return std::nullopt;
-  const auto keys = KeysOf(descriptors, {"difficulty_flags"});
+  const auto keys = KeysOf(descriptors, {"difficulties"});
   JsonFields fields(errors, json, where, std::span(keys));
   RoomLootPart<Record> part;
-  part.difficulty_flags = fields.Unsigned("difficulty_flags", kWordMax);
+  part.difficulty_flags = DifficultiesOf(errors, fields);
   part.record = RecordOf(errors, fields, descriptors, references);
   return part;
 }
@@ -452,12 +474,14 @@ JsonDocument WeaponJson(const std::optional<RoomLootWeapon>& weapon,
   PutRecordJson(weapon->blade, room_gameplay::BladeFields(), references, blade);
   JsonDocument grip = JsonDocument::object();
   PutRecordJson(weapon->grip, room_gameplay::GripFields(), references, grip);
+  const auto name = ZoneNameText(room_gameplay::LootNameSlot(weapon->name),
+                                 "loot weapon name");
   return {
-      {"difficulty_flags", weapon->difficulty_flags},
+      {"difficulties", FlagsJson(weapon->difficulty_flags, kDifficultyNames)},
       {"blade", blade},
       {"grip", grip},
       {"gems", GemsJson(weapon->gems, references)},
-      {"name", room_gameplay::HexOf(std::as_bytes(std::span(weapon->name)))}};
+      {"name", name.value_or(std::string())}};
 }
 
 std::optional<RoomLootWeapon> WeaponOf(JsonErrors& errors,
@@ -466,9 +490,9 @@ std::optional<RoomLootWeapon> WeaponOf(JsonErrors& errors,
                                        const std::string& where) {
   if (json.is_null() || errors.Failed()) return std::nullopt;
   JsonFields fields(errors, json, where,
-                    {"difficulty_flags", "blade", "grip", "gems", "name"});
+                    {"difficulties", "blade", "grip", "gems", "name"});
   RoomLootWeapon weapon;
-  weapon.difficulty_flags = fields.Unsigned("difficulty_flags", kWordMax);
+  weapon.difficulty_flags = DifficultiesOf(errors, fields);
   const auto blade_keys = KeysOf(room_gameplay::BladeFields(), {});
   JsonFields blade(errors, fields.Member("blade"), fields.Where("blade"),
                    std::span(blade_keys));
@@ -480,8 +504,18 @@ std::optional<RoomLootWeapon> WeaponOf(JsonErrors& errors,
   weapon.grip = RecordOf(errors, grip, room_gameplay::GripFields(), references);
   weapon.gems =
       GemsOf(errors, fields.Member("gems"), references, fields.Where("gems"));
-  for (const std::byte each : fields.Hex("name")) {
-    weapon.name.push_back(static_cast<std::uint8_t>(each));
+  const std::string text = fields.String("name");
+  if (errors.Failed()) return weapon;
+  const auto name = EncodeZoneName(text, fields.Where("name"));
+  if (!name) {
+    errors.Fail(name.error());
+    return weapon;
+  }
+  for (const std::byte each : *name) {
+    weapon.name.push_back(std::to_integer<std::uint8_t>(each));
+  }
+  while (!weapon.name.empty() && weapon.name.back() == 0) {
+    weapon.name.pop_back();
   }
   return weapon;
 }
@@ -489,7 +523,8 @@ std::optional<RoomLootWeapon> WeaponOf(JsonErrors& errors,
 JsonDocument ShieldJson(const std::optional<RoomLootShield>& shield,
                         const RoomReferences& references) {
   if (!shield) return nullptr;
-  JsonDocument json{{"difficulty_flags", shield->difficulty_flags}};
+  JsonDocument json{
+      {"difficulties", FlagsJson(shield->difficulty_flags, kDifficultyNames)}};
   PutRecordJson(shield->shield, room_gameplay::ArmorFields(), references, json);
   json["gems"] = GemsJson(shield->gems, references);
   return json;
@@ -501,10 +536,10 @@ std::optional<RoomLootShield> ShieldOf(JsonErrors& errors,
                                        const std::string& where) {
   if (json.is_null() || errors.Failed()) return std::nullopt;
   const auto keys =
-      KeysOf(room_gameplay::ArmorFields(), {"difficulty_flags", "gems"});
+      KeysOf(room_gameplay::ArmorFields(), {"difficulties", "gems"});
   JsonFields fields(errors, json, where, std::span(keys));
   RoomLootShield shield;
-  shield.difficulty_flags = fields.Unsigned("difficulty_flags", kWordMax);
+  shield.difficulty_flags = DifficultiesOf(errors, fields);
   shield.shield =
       RecordOf(errors, fields, room_gameplay::ArmorFields(), references);
   shield.gems =
@@ -520,9 +555,10 @@ JsonDocument ItemsJson(std::span<const std::optional<RoomLootItem>> items,
       json.push_back(nullptr);
       continue;
     }
-    json.push_back({{"item", RefJson(references, kRoomItemDomain, item->item)},
-                    {"difficulty_flags", item->difficulty_flags},
-                    {"count", item->count}});
+    json.push_back(
+        {{"item", RefJson(references, kRoomItemDomain, item->item)},
+         {"difficulties", FlagsJson(item->difficulty_flags, kDifficultyNames)},
+         {"count", item->count}});
   }
   return json;
 }
@@ -539,12 +575,12 @@ std::vector<std::optional<RoomLootItem>> ItemsOf(
       continue;
     }
     JsonFields fields(errors, array[index], At(where, index),
-                      {"item", "difficulty_flags", "count"});
+                      {"item", "difficulties", "count"});
     RoomLootItem item;
     item.item = static_cast<std::uint32_t>(
         RefOf(errors, fields.Member("item"), references, kRoomItemDomain,
               fields.Where("item"), kWordMax));
-    item.difficulty_flags = fields.Unsigned("difficulty_flags", kWordMax);
+    item.difficulty_flags = DifficultiesOf(errors, fields);
     item.count = fields.Unsigned("count", kWordMax);
     items.emplace_back(item);
   }

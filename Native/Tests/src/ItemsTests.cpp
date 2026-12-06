@@ -2888,7 +2888,7 @@ content::RoomLoot FullRoomLoot() {
   blade.dp = 250;
   blade.strength = -4;
   blade.damage_type = 2;
-  blade.cost_type = 5;
+  blade.cost_type = 4;
   blade.recovery_delay = 0x123;
   blade.range = 3;
   blade.attack_shape = 3;
@@ -2899,34 +2899,31 @@ content::RoomLoot FullRoomLoot() {
   grip.item = 96;
   grip.gem_slots = 2;
   grip.types.at(2) = -3;
-  grip.index = 0x101;
   content::RoomLootGem gem;
   gem.item = 0xC0;
   gem.agility = -2;
-  gem.affinities.at(7) = 5;
-  gem.index = -1;
+  gem.affinities.at(6) = 5;
   content::RoomLootArmor armor;
   armor.item = 128;
   armor.max_dp = 50;
   armor.types.at(0) = -1;
-  armor.limb = 2;
   content::RoomLoot loot;
-  loot.weapon = content::RoomLootWeapon{.difficulty_flags = 7,
+  loot.weapon = content::RoomLootWeapon{.difficulty_flags = 3,
                                         .blade = blade,
                                         .grip = grip,
                                         .gems = {std::nullopt, gem},
-                                        .name = {0x0B, 0x24, 0x37}};
+                                        .name = {0x0B, 0x24, 0x37, 0xE7}};
   loot.blade = content::RoomLootPart<content::RoomLootBlade>{
       .difficulty_flags = 1, .record = blade};
   loot.grip = content::RoomLootPart<content::RoomLootGrip>{
       .difficulty_flags = 2, .record = grip};
   loot.shield = content::RoomLootShield{
-      .difficulty_flags = 4, .shield = armor, .gems = {gem}};
+      .difficulty_flags = 1, .shield = armor, .gems = {gem}};
   loot.armor = {std::nullopt, content::RoomLootPart<content::RoomLootArmor>{
                                   .difficulty_flags = 3, .record = armor}};
   loot.accessory = content::RoomLootPart<content::RoomLootArmor>{
-      .difficulty_flags = 5, .record = armor};
-  loot.gem = content::RoomLootPart<content::RoomLootGem>{.difficulty_flags = 6,
+      .difficulty_flags = 2, .record = armor};
+  loot.gem = content::RoomLootPart<content::RoomLootGem>{.difficulty_flags = 3,
                                                          .record = gem};
   loot.items = {
       std::nullopt,
@@ -2939,11 +2936,10 @@ content::RoomLoot FullRoomLoot() {
 void CheckChestWeapon(const items::LootedWeapon& weapon) {
   CHECK(weapon.blade.strength == -4);
   CHECK(weapon.blade.DamageType() == 2);
-  CHECK(weapon.blade.CostType() == 5);
+  CHECK(weapon.blade.CostType() == 4);
   CHECK(weapon.blade.range.AttackShapeAngle() == 17);
   CHECK(weapon.gems[0] == items::InventoryGem{});
-  CHECK(weapon.gems[1].index == -1);
-  CHECK(std::string_view(weapon.name.data()) == "\x0B\x24\x37");
+  CHECK(std::string_view(weapon.name.data()) == "\x0B\x24\x37\xE7");
 }
 
 // Empty list entries stay zero records in their slots.

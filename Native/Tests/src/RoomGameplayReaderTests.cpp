@@ -234,16 +234,21 @@ TEST_CASE("Gameplay placements read as Field/Mpd.hpp lays them",
 
 namespace {
 
+// A slot is present when a difficulty the game sets offers it.
+bool Offered(std::uint32_t flags) {
+  return (flags & content::kRoomLootDifficulties) != 0;
+}
+
 void CheckLootParts(const content::RoomLoot& loot,
                     const VS::Items::BattleLoot& native) {
   REQUIRE(loot.weapon.has_value() ==
-          (native.weapon.header.difficulty_flags != 0));
+          Offered(native.weapon.header.difficulty_flags));
   if (loot.weapon) {
     CHECK(loot.weapon->blade.item == native.weapon.blade.id);
     CHECK(loot.weapon->blade.max_dp == native.weapon.blade.max_dp);
   }
   REQUIRE(loot.shield.has_value() ==
-          (native.shield.header.difficulty_flags != 0));
+          Offered(native.shield.header.difficulty_flags));
   if (loot.shield) CHECK(loot.shield->shield.item == native.shield.shield.id);
 }
 
@@ -253,7 +258,7 @@ void CheckLootItems(const content::RoomLoot& loot,
     const auto& item = native.misc.at(slot);
     const std::optional<content::RoomLootItem> held =
         slot < loot.items.size() ? loot.items[slot] : std::nullopt;
-    REQUIRE(held.has_value() == (item.difficulty_flags != 0));
+    REQUIRE(held.has_value() == Offered(item.difficulty_flags));
     if (!held) continue;
     CHECK(held->item == item.item_id);
     CHECK(held->count == item.count);

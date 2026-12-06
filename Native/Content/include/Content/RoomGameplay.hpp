@@ -407,11 +407,18 @@ struct RoomObjectPlacement {
 using RoomPlacement = std::variant<RoomEnemyPlacement, RoomObjectPlacement>;
 
 // --- Loot (Items/ItemRecords.hpp BattleLoot): complete inventory records,
-// copied verbatim into the chest (LootStaging.cpp), so every field is read.
+// which LootStaging.cpp copies into the chest. Staging overwrites each part's
+// inventory index (but a shield's own), the assembled weapon of a blade or
+// grip, a gem's set item and a shield's limb (Inventory.cpp CopyPart,
+// LootStaging.cpp StageShield), so those bytes are import provenance. It
+// keeps an armour piece's or accessory's limb, which would mark it worn, and
+// a shield's index, so loot holds 0 there. Ratings past the classes and
+// affinities EquipmentStats.cpp reads are import provenance too.
 
-// Signed per-class, per-affinity and per-damage-type values.
-inline constexpr std::size_t kRoomLootClasses = 8;
-inline constexpr std::size_t kRoomLootAffinities = 8;
+// Signed ratings per class (kEnemyClasses), affinity (kPartAffinities) and
+// damage type (kDamageTypes).
+inline constexpr std::size_t kRoomLootClasses = 6;
+inline constexpr std::size_t kRoomLootAffinities = 7;
 inline constexpr std::size_t kRoomLootTypes = 4;
 
 struct RoomLootBlade {
@@ -438,8 +445,6 @@ struct RoomLootBlade {
   std::array<std::int32_t, kRoomLootClasses> classes{};
   std::array<std::int32_t, kRoomLootAffinities> affinities{};
   std::int32_t material = 0;
-  std::int32_t assembled_weapon = 0;
-  std::int32_t index = 0;
   friend bool operator==(const RoomLootBlade&, const RoomLootBlade&) = default;
 };
 
@@ -452,8 +457,6 @@ struct RoomLootGrip {
   std::int32_t intelligence = 0;
   std::int32_t agility = 0;
   std::array<std::int32_t, kRoomLootTypes> types{};
-  std::int32_t assembled_weapon = 0;
-  std::int32_t index = 0;
   friend bool operator==(const RoomLootGrip&, const RoomLootGrip&) = default;
 };
 
@@ -466,8 +469,6 @@ struct RoomLootGem {
   std::int32_t agility = 0;
   std::array<std::int32_t, kRoomLootClasses> classes{};
   std::array<std::int32_t, kRoomLootAffinities> affinities{};
-  std::int32_t set_item = 0;
-  std::int32_t index = 0;
   friend bool operator==(const RoomLootGem&, const RoomLootGem&) = default;
 };
 
@@ -489,20 +490,29 @@ struct RoomLootArmor {
   std::array<std::int32_t, kRoomLootClasses> classes{};
   std::array<std::int32_t, kRoomLootAffinities> affinities{};
   std::int32_t material = 0;
-  std::int32_t limb = 0;
-  std::int32_t index = 0;
   friend bool operator==(const RoomLootArmor&, const RoomLootArmor&) = default;
 };
 
-// An item is offered when difficulty_flags & (difficulty + 1) is non-zero
-// (Menu/Loot/LootRows.cpp); the difficulty names wait on the owner.
+// A slot is offered at difficulty d when difficulty_flags & (d + 1) is
+// non-zero (Menu/Loot/LootRows.cpp). Every new game and every clear plays at
+// difficulty 1 (TitleMenu.cpp InitializeSettings, ClearResultsCore.cpp), which
+// kRoomLootNormal serves; kRoomLootDifficulty0 serves difficulty 0, which no
+// shipped path sets. A slot holds one or both; a slot with neither is empty,
+// and the other bits, read only at difficulty 3 and up, are import provenance.
+inline constexpr std::uint32_t kRoomLootDifficulty0 = 1;
+inline constexpr std::uint32_t kRoomLootNormal = 2;
+inline constexpr std::uint32_t kRoomLootDifficulties =
+    // NOLINTNEXTLINE(whitespace/indent_namespace): wrapped constant.
+    kRoomLootDifficulty0 | kRoomLootNormal;
+
 struct RoomLootWeapon {
   std::uint32_t difficulty_flags = 0;
   RoomLootBlade blade;
   RoomLootGrip grip;
   // Gem slots in order; nothing for an empty slot.
   std::vector<std::optional<RoomLootGem>> gems;
-  // The weapon name in game text bytes, without trailing zeros.
+  // The weapon name in game text bytes, without trailing zeros; its JSON form
+  // is the text (ZoneTables.hpp ZoneNameText).
   std::vector<std::uint8_t> name;
   friend bool operator==(const RoomLootWeapon&,
                          const RoomLootWeapon&) = default;

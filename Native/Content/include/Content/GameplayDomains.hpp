@@ -1,6 +1,8 @@
 #pragma once
 
 #include <array>
+#include <cstddef>
+#include <string_view>
 
 #include "Content/CatalogTable.hpp"
 
@@ -51,6 +53,39 @@ inline constexpr std::array<EnumValue, 6> kArmorCategories{{
     {4, "leggings"},
     {5, "glove"},
 }};
+// The category of a shield, armour piece or accessory: kArmorCategories and
+// the accessory (Combination.cpp's kAccessoryCategory).
+inline constexpr std::array<EnumValue, 7> kWornCategories{{
+    {0, "none"},
+    {1, "shield"},
+    {2, "helm"},
+    {3, "breast-armor"},
+    {4, "leggings"},
+    {5, "glove"},
+    {7, "accessory"},
+}};
+// A part's gem effect, as ZoneTables.cpp AddPartFields' gem_effects
+// describes; no code reads 10, 15, 17, 20 or above 21, so they have no name.
+inline constexpr std::array<EnumValue, 18> kGemEffects{{
+    {0, "none"},
+    {1, "physical-hit-chance-up"},
+    {2, "spell-hit-chance-up"},
+    {3, "physical-damage-up"},
+    {4, "spell-damage-up"},
+    {5, "physical-evasion-up"},
+    {6, "spell-evasion-up"},
+    {7, "physical-damage-taken-down"},
+    {8, "spell-damage-taken-down"},
+    {9, "weapon-pp-up-shield-pp-down"},
+    {11, "evade-strength-down"},
+    {12, "evade-intelligence-down"},
+    {13, "evade-agility-down"},
+    {14, "evade-legs-impaired"},
+    {16, "evade-silence"},
+    {18, "evade-paralysis"},
+    {19, "evade-poison"},
+    {21, "evade-numbness"},
+}};
 // The volume kinds the targeting code implements; 0 is no volume.
 // decomp: VolumeKind (Native/Game/src/Battle/SphereContainment.cpp:28)
 inline constexpr std::array<EnumValue, 8> kVolumeShapes{{
@@ -87,5 +122,28 @@ inline constexpr std::array<EnumValue, 6> kEnemyClasses{{
     {4, "dragon"},
     {5, "evil"},
 }};
+// A part's affinity ratings: damage indexes them by the hit's affinity
+// (ActionCatalog.cpp, 0 for the drawn weapon's) less one.
+inline constexpr std::array<EnumValue, 7> kPartAffinities{{
+    {0, "physical"},
+    {1, "air"},
+    {2, "fire"},
+    {3, "earth"},
+    {4, "water"},
+    {5, "light"},
+    {6, "dark"},
+}};
+
+// The names of a domain whose codes count from 0, in code order: the column
+// or member names of a rating per damage type, class or affinity.
+template <std::size_t kCount>
+consteval std::array<std::string_view, kCount> NamesOf(
+    const std::array<EnumValue, kCount>& values) {
+  std::array<std::string_view, kCount> names{};
+  for (std::size_t code = 0; code < kCount; ++code) {
+    names[code] = values[code].name;
+  }
+  return names;
+}
 
 }  // namespace VS::Content

@@ -1,6 +1,6 @@
 {
   "schema": "vs.room",
-  "schema_version": 3,
+  "schema_version": 4,
   "id": "room.the-heros-winehall",
   "geometry": {
     "model": "geometry.gltf"
