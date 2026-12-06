@@ -81,6 +81,7 @@
     </ClCompile>
     <ClCompile Include="src\EndingArt.cpp" />
     <ClCompile Include="src\EndingResultsCatalog.cpp" />
+    <ClCompile Include="src\EnemyLootCatalog.cpp" />
     <ClCompile Include="src\EsqFile.cpp" />
     <ClCompile Include="src\EtmFile.cpp" />
     <ClCompile Include="src\FieldLocationCatalog.cpp" />
@@ -194,6 +195,7 @@
     <ClInclude Include="include\Content\EffectPackages.hpp" />
     <ClInclude Include="include\Content\EndingArt.hpp" />
     <ClInclude Include="include\Content\EndingResultsCatalog.hpp" />
+    <ClInclude Include="include\Content\EnemyLootCatalog.hpp" />
     <ClInclude Include="include\Content\EnemyPreviews.hpp" />
     <ClInclude Include="include\Content\EsqFile.hpp" />
     <ClInclude Include="include\Content\EtmFile.hpp" />

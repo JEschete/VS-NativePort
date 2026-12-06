@@ -2,66 +2,63 @@
 
 ## Current state
 
-Verified code revision: `main` at `572468d9b`. The owner authorized work through closure of
+Verified code revision: `main` at `c6ee374287343f4a73dd0fe7af00fca48c68d071`.
+The owner authorized work through closure of
 [#199](https://github.com/JEschete/VS-NativePort/issues/199), including its blockers.
-The issue remains open; conversion or quality checkpoints are not native enemy adoption.
+It remains open: the shared prerequisites below do not establish relational enemy or typed zone adoption.
 
-- The zone/catalog quality prerequisites [#559](https://github.com/JEschete/VS-NativePort/issues/559)
-  and [#531](https://github.com/JEschete/VS-NativePort/issues/531) are closed.
-- [#567](https://github.com/JEschete/VS-NativePort/issues/567) is closed: zone conversion now validates
-  composite source dependencies before reuse or publication, preserving authored files during metadata
-  adoption and requiring explicit forced reimport for changed inputs. See [ZONES.md](pipeline/ZONES.md)
-  for the contract and the issue for fixing revisions, tests and CI.
-- [#568](https://github.com/JEschete/VS-NativePort/issues/568) is closed: runtime table reuse compares
-  captured authoring content rather than timestamps or sizes, and failed reloads return errors.
-- #199's movement fields now have named capability domains and lossless authoring migration. Their
-  exact-class placement/script comparisons and masked AI behavior are documented in the pipeline.
-  The [verified checkpoint](https://github.com/JEschete/VS-NativePort/issues/199#issuecomment-7464490345)
-  includes production room-load compatibility, not edited-enemy combat or relational adoption.
-- [#198](https://github.com/JEschete/VS-NativePort/issues/198) is closed: rooms use semantic IDs,
-  schema-backed editable records and glTF geometry. The production room loader owns a typed
-  `RoomInstance`; EC-04-T-MPD is retired. Its acceptance evidence and limits remain on the issue.
-- [#565](https://github.com/JEschete/VS-NativePort/issues/565) is closed: the container screen's
-  first-entry deadlock found in the owner's playthrough is fixed.
+- The maintained-code prerequisites #559 and #531 are closed.
+- #567 and #568 are closed. Offline conversion tracks composite dependencies, and runtime zone-table
+  reuse compares captured authoring content rather than timestamps or sizes. Failed reloads report errors.
+- #199's movement and gait capabilities have named domains with lossless authoring migration.
+  [Movement checkpoint](https://github.com/JEschete/VS-NativePort/issues/199#issuecomment-7464490345).
+- Optional scalar overrides now distinguish absence from explicit zero or `none` through layers and SQLite.
+  [Override checkpoint](https://github.com/JEschete/VS-NativePort/issues/199#issuecomment-7464850590).
+- Field-level inheritance expands after layers merge, rejects cycles and missing parents, and revalidates
+  merged rows. #569 is closed: optional references remain absent through alias resolution and SQL NULL
+  storage without disabling foreign keys.
+  [Inheritance checkpoint](https://github.com/JEschete/VS-NativePort/issues/199#issuecomment-7465179175).
+- #198 is closed. Production room loading owns a typed `RoomInstance`; EC-04-T-MPD is retired.
 
 ## Work in progress and next step
 
-Continue #199, following its verified #200/#58/#47 handoffs and the
+Continue #199, using its bounded #200/#58/#47 handoffs and the
 [data contracts](plan/DATA_CONTRACTS.md). Do not substitute full neighboring-issue closure for a
-bounded handoff, or silently weaken #199's own gates.
+verified shared contract or weaken #199's own gates.
 
-The current zone tables still build `ZndTemplate` bytes. `ConvertedZones` rebuilds a ZND container
-for `RoomLoadingLive`, and enemy spawning copies it into `CharacterInit`. This is EC-04-T-ZND,
-not the destination. Replace that production path with immutable native zone/enemy definitions
-and owned mutable instances, leaving exact legacy encoding offline.
+The verified ownership slice replaces the spawn template's encoded equipment pointer with owned values.
+`CharacterTemplate` owns its optional weapon, shield, accessory and limb armor payload; decoding no
+longer borrows `CharacterInit`. The live host still calls the existing Items builders. These values
+retain the existing Items layouts and widths; this is not completion of live inventory migration (#542).
+See the [ownership checkpoint](https://github.com/JEschete/VS-NativePort/issues/199#issuecomment-7465533493).
+The current work introduces actual relational equipment-loot definitions with exact rational chances
+and explicitly ordered rolls, using the existing catalog compiler.
 
-The remaining package includes relational species/variant/loadout/loot definitions, inheritance and
-reference validation, semantic definition and persisted spawn identities, SQLite/layer integration,
-complete reset/unload/reentry behavior, and actual edited-enemy combat/equipment/drop/bestiary
-evidence. Preserve all distinct source variants and exact rational drop probabilities.
+The remaining core work is Species / EnemyDef / Loadout / Loot / Spawn catalogs and typed loading,
+including semantic definition and persisted spawn identities, complete source-variant reconciliation,
+named body-part references, inheritance of joined maps, and validation of all shared references.
+The approved archived enemy scheme is linked from plan section 9. Its illustrative values are not source facts.
 
-The next bounded change is typed scalar overrides for inherited CSV definitions: distinguish an
-absent override from an explicit zero or `none` through schema validation, patch layers and SQLite.
-Use the existing catalog compiler, not a parallel loader. Then introduce the relational enemy
-definitions and replace the production byte path. The approved archived enemy design remains linked
-from plan section 9; its illustrative values are not source facts.
-
-The CombatLab encounter catalog still reads raw zone templates and must follow native adoption.
-Do not report a rebuilt-byte wrapper as retirement.
+The current zone tables still build `ZndTemplate` bytes. `ConvertedZones` rebuilds a ZND container for
+`RoomLoadingLive`, and enemy spawning starts from `CharacterInit`. Replace this production path with
+immutable native definitions and independently owned instances; keep exact legacy encoding offline.
+CombatLab's encounter catalog also still reads raw zone templates and must adopt the same definitions.
 
 ## Open limits
 
-- Room references to zones/enemies remain positional; room saves retain zone/slot and spawn-index
-  identity. Their migration belongs with #199, not a separate identity framework.
-- #200's verified archetype handoff still rebuilds ZUD archives; #58's semantic inventory save slice
-  does not retire all live equipment consumers (#542).
-- Existing schema/codec preservation is not inherited-variant, native-runtime or gameplay evidence.
-  The seed-based cold read and a real consumer exceeding an old file limit remain #199 gates.
-- Room scripts and the event VM still run bytecode (#202). Persistent-state migration, PS1 save import
-  and full-story/NG+ round trips remain EC-09 work.
-- Matched DuckStation room states and the lighting trace rest on owner playtesting; the owner ruled
-  them out as a #198 closing prerequisite. That does not waive #199's gameplay evidence.
-- Other tracked follow-ups remain #556, #557, #558, #552, #554, #562 (Debug encounter-catalog startup)
-  and #566 (MAP172 weapon attach-bone lookup/log flooding). Do not revive the now-closed #559.
-- Run one heavy job at a time. Use focused Debug selections and Release for disc-backed `[extract]`
-  coverage; no promotion-check tooling. Deterministic replays use `--fixed-frame-ticks 7`.
+- EC-04-T-ZND remains active. No complete native enemy catalog has been implemented.
+- Room references and saves still retain positional zone/template/spawn identity. Migrate persisted
+  identities with the new definitions, without introducing a parallel identity framework.
+- The inheritance primitive handles scalar fields and list references, not join-table map expansion or
+  final typed completeness. Native loaders must enforce those contracts after expansion.
+- #200's archetype handoff still rebuilds ZUD archives; #58's semantic inventory persistence does not
+  retire live equipment consumers (#542).
+- Exact equipment values, rational drop probabilities and RNG order, similarly named variants,
+  actual authored combat/drop/bestiary behavior, and reset/cancel/unload/reentry/save restoration remain gates.
+- All-zone reconciliation, seeded cold reads and a real native consumer exceeding an old file limit
+  remain required. Synthetic capacity tests and successful process exits are not substitutes.
+- Room scripts and the event VM still run bytecode (#202). PS1 save import and complete story/NG+
+  round trips remain EC-09 work.
+- Other tracked follow-ups include #556, #557, #558, #552, #554, #562 and #566.
+- Run one heavy job at a time. Use focused Debug selections and Release for disc-backed tests.
+  Do not run retired promotion tooling. Deterministic replays use `--fixed-frame-ticks 7`.

@@ -201,6 +201,8 @@ native authoring or allocation limit.
 - A table error names the file, line and column. An unknown room, archetype, action, kind or image, a stale image, or a zone rebuilt larger than the read's block is refused with the cause logged. The loader then refuses the zone as a failed read.
 - `RequireConversions` refuses to start without a current `znd-tables` output for every zone.
 
-Open work: #199 (relational species, variant, loadout and loot tables; part references to the item catalog; SQLite
-and patch/mod layers; production spawn, combat, drop and bestiary evidence for edited enemies; a zone rebuilt larger
-than its original read).
+The [relational equipment-loot contract](ENEMY_CATALOGS.md) is implemented independently of this byte bridge;
+its source conversion and production adoption remain part of #199.
+
+Remaining #199 gates: relational import, semantic references and saves, typed zone/spawn/combat/drop/bestiary
+consumers, lifecycle checks and beyond-legacy-limit evidence.

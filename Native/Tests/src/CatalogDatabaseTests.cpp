@@ -17,6 +17,7 @@
 #include "Content/BestiaryCatalog.hpp"
 #include "Content/CatalogDatabase.hpp"
 #include "Content/DataStore.hpp"
+#include "Content/EnemyLootCatalog.hpp"
 #include "Content/JsonText.hpp"
 #include "Content/NativeText.hpp"
 #include "Content/WorkshopRecipes.hpp"
@@ -249,7 +250,194 @@ std::vector<content::TableRow> ExpandedRows(
   if (!expanded) FAIL(expanded.error());
   return std::move(*expanded);
 }
+
+constexpr std::string_view kLootTables = R"(id
+loot.training
+loot.empty
+)";
+constexpr std::string_view kLootRollHeader{
+    "id,loot,order,source,limb,chance_num,chance_den\n",
+};
+constexpr std::string_view kLootRollRows = R"(
+loot.training.head,loot.training,3,equipped-armor,head,255,255
+loot.training.shield,loot.training,1,equipped-shield,,0,255
+loot.training.weapon,loot.training,0,equipped-weapon,,37,255
+loot.training.accessory,loot.training,2,equipped-accessory,,128,255
+)";
+
+content::EnemyLootCatalog LootCatalog() {
+  auto catalog = content::ParseEnemyLoot(
+      kLootTables, std::string(kLootRollHeader) + std::string(kLootRollRows));
+  if (!catalog) FAIL(catalog.error());
+  return std::move(*catalog);
+}
+
+const content::EnemyLootDefinition& LootDefinition(
+    const content::EnemyLootCatalog& catalog, std::string_view id) {
+  const auto reference = catalog.Find(id);
+  if (!reference) FAIL("Missing loot definition");
+  const auto* definition = catalog.Get(*reference);
+  if (definition == nullptr) FAIL("Invalid loot reference");
+  return *definition;
+}
+
+void WriteLoot(const WorkshopRecipeRoot& root) {
+  const auto sources = content::EnemyLootCatalogSources();
+  const std::array texts{
+      std::string(kLootTables),
+      std::string(kLootRollHeader) + std::string(kLootRollRows)};
+  for (std::size_t index = 0; index < sources.size(); ++index) {
+    const auto file = root.Root() / sources[index].file;
+    Write(file, texts[index]);
+    auto schema = file;
+    schema.replace_extension(".schema.json");
+    Write(schema, content::FormatTableSchema(sources[index].spec));
+  }
+}
+
+content::CatalogDatabase LoadLootDatabase(const WorkshopRecipeRoot& root) {
+  auto database = content::CatalogDatabase::Load(
+      root.Root(), content::EnemyLootCatalogSources());
+  if (!database) FAIL(database.error());
+  return std::move(*database);
+}
+
+content::EnemyLootCatalog LoadLoot(const content::CatalogDatabase& database) {
+  auto catalog = content::LoadEnemyLoot(database);
+  if (!catalog) FAIL(catalog.error());
+  return std::move(*catalog);
+}
 }  // namespace
+
+TEST_CASE("Enemy loot retains exact probabilities in explicit draw order",
+          "[enemy-loot-catalog][catalog-layers]") {
+  const auto catalog = LootCatalog();
+  const auto& definition = LootDefinition(catalog, "loot.training");
+  CHECK(definition.rolls.size() == 4);
+  CHECK(definition.rolls.at(0).id == "loot.training.weapon");
+  CHECK(definition.rolls.at(0).chance == content::DropProbability{37, 255});
+  CHECK(definition.rolls.at(1).chance == content::DropProbability{0, 255});
+  CHECK(definition.rolls.at(3).chance == content::DropProbability{255, 255});
+  CHECK(definition.rolls.at(3).limb == "head");
+  CHECK(definition.rolls.at(3).source == content::EnemyLootSource::kArmor);
+  CHECK(LootDefinition(catalog, "loot.empty").rolls.empty());
+}
+
+TEST_CASE("Enemy loot references belong to their immutable catalog",
+          "[enemy-loot-catalog]") {
+  const auto catalog = LootCatalog();
+  const auto other = LootCatalog();
+  const auto reference = catalog.Find("loot.training");
+  if (!reference) FAIL("Missing loot definition");
+  CHECK(catalog.Get(*reference) != nullptr);
+  CHECK(other.Get(*reference) == nullptr);
+  CHECK(catalog.Get({}) == nullptr);
+  CHECK(catalog.Get({.index = 2, .catalog = reference->catalog}) == nullptr);
+  CHECK_FALSE(catalog.Find("loot.missing").has_value());
+}
+
+TEST_CASE(
+    "Programmatic enemy loot validates chances and global roll identities",
+    "[enemy-loot-catalog]") {
+  const auto catalog = LootCatalog();
+  auto definition = LootDefinition(catalog, "loot.training");
+  SECTION("Invalid draw bounds cannot bypass CSV validation") {
+    definition.rolls[0].chance =
+        GENERATE(content::DropProbability{1, 0}, content::DropProbability{2, 1},
+                 content::DropProbability{0, 0x80000000U});
+    CHECK_FALSE(content::EnemyLootCatalog::Create({definition}).has_value());
+  }
+  SECTION("Sharing a roll identity across tables is refused") {
+    auto duplicate = definition;
+    duplicate.id = "loot.other";
+    CHECK_FALSE(
+        content::EnemyLootCatalog::Create({definition, duplicate}).has_value());
+  }
+  SECTION("Sharing a table identity is refused even without rolls") {
+    CHECK_FALSE(
+        content::EnemyLootCatalog::Create({{.id = "loot.same", .rolls = {}},
+                                           {.id = "loot.same", .rolls = {}}})
+            .has_value());
+  }
+}
+
+TEST_CASE("Enemy loot rejects invalid probabilities and equipment references",
+          "[enemy-loot-catalog][catalog-layers]") {
+  const auto row =
+      GENERATE("roll.bad,loot.training,0,equipped-weapon,,1,0\n",
+               "roll.bad,loot.training,0,equipped-weapon,,256,255\n",
+               "roll.bad,loot.training,0,equipped-weapon,head,1,255\n",
+               "roll.bad,loot.training,0,equipped-armor,,1,255\n",
+               "roll.bad,loot.training,0,equipped-armor,Head?,1,255\n",
+               "roll.bad,loot.training,0,missing-source,,1,255\n",
+               "roll.bad,loot.missing,0,equipped-weapon,,1,255\n",
+               "roll.bad,loot.training,1,equipped-weapon,,1,255\n");
+  const auto catalog =
+      content::ParseEnemyLoot(kLootTables, std::string(kLootRollHeader) + row);
+  if (catalog) FAIL("Invalid loot was accepted");
+  CHECK((catalog.error().contains("roll.bad") ||
+         catalog.error().contains("loot-rolls.csv:2:")));
+}
+
+TEST_CASE("Enemy loot rejects duplicate identities and draw positions",
+          "[enemy-loot-catalog][catalog-layers]") {
+  const auto rows = GENERATE(
+      "roll.same,loot.training,0,equipped-weapon,,1,255\n"
+      "roll.same,loot.training,1,equipped-shield,,1,255\n",
+      "roll.a,loot.training,0,equipped-weapon,,1,255\n"
+      "roll.b,loot.training,0,equipped-shield,,1,255\n");
+  CHECK_FALSE(
+      content::ParseEnemyLoot(kLootTables, std::string(kLootRollHeader) + rows)
+          .has_value());
+  CHECK_FALSE(
+      content::ParseEnemyLoot("id\nloot.same\nloot.same\n", kLootRollHeader)
+          .has_value());
+}
+
+TEST_CASE("Enemy loot patches validate and round trip through SQLite",
+          "[enemy-loot-catalog][catalog-layers][catalog-cache]") {
+  WorkshopRecipeRoot root;
+  WriteLoot(root);
+  Layers(root);
+  Write(root.Root() / "patch" / content::kEnemyLootRollsPath,
+        "id,chance_num\nloot.training.weapon,128\n");
+  Write(root.Root() / "mod" / content::kEnemyLootRollsPath,
+        "id,chance_num,chance_den\nloot.training.weapon,1024,2048\n");
+  const auto database = LoadLootDatabase(root);
+  const auto catalog = LoadLoot(database);
+  CHECK(LootDefinition(catalog, "loot.training").rolls.at(0).chance ==
+        content::DropProbability{1024, 2048});
+  CHECK(database.Conflicts().size() == 1);
+  Publish(database);
+  const auto cached = LoadLootDatabase(root);
+  CHECK(cached.CacheHit());
+  const auto reloaded = LoadLoot(cached);
+  CHECK(LootDefinition(reloaded, "loot.training") ==
+        LootDefinition(catalog, "loot.training"));
+}
+
+TEST_CASE("Enemy loot layers refuse missing tables and invalid typed chances",
+          "[enemy-loot-catalog][catalog-layers]") {
+  WorkshopRecipeRoot root;
+  WriteLoot(root);
+  Layers(root);
+  SECTION("A removed table cannot leave orphan rolls") {
+    Write(root.Root() / "mod" / content::kEnemyLootPath,
+          "id,_op\nloot.training,remove\n");
+    CHECK_FALSE(content::CatalogDatabase::Load(
+                    root.Root(), content::EnemyLootCatalogSources())
+                    .has_value());
+  }
+  SECTION("Cross-column validation runs after merging") {
+    Write(root.Root() / "mod" / content::kEnemyLootRollsPath,
+          "id,chance_num\nloot.training.weapon,256\n");
+    const auto database = LoadLootDatabase(root);
+    const auto catalog = content::LoadEnemyLoot(database);
+    if (catalog) FAIL("Out-of-range rational chance was accepted");
+    CHECK(catalog.error().contains("chance numerator exceeds its denominator"));
+    CHECK(catalog.error().contains("loot-rolls.csv:2: column 'chance_num'"));
+  }
+}
 
 TEST_CASE(
     "Inherited definitions expand forward references without sharing state",
