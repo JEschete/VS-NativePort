@@ -3,6 +3,7 @@
 #include <sqlite3.h>
 
 #include <algorithm>
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <format>
@@ -19,6 +20,7 @@
 #include <utility>
 #include <vector>
 
+#include "Content/ConversionManifest.hpp"
 #include "Content/JsonText.hpp"
 #include "Content/TextCatalogRegistration.hpp"
 #include "Core/Log.hpp"
@@ -35,8 +37,16 @@ using Statement = std::unique_ptr<sqlite3_stmt, decltype(&sqlite3_finalize)>;
 using Aliases = std::map<std::string, std::map<std::string, std::string>>;
 using InputFiles = std::map<fs::path, std::string>;
 // Bump when compiler behavior changes independently of the serialized schemas.
-constexpr int kCatalogCompilerVersion = 3;
+constexpr int kCatalogCompilerVersion = 4;
 constexpr int kConflictsParameter = 3;
+constexpr std::array kIdentityColumns{
+    ColumnSpec{
+        .name = "id",
+        .type = ColumnType::kId,
+        .references = {},
+        .description = "Identity owned by a separately validated producer."},
+};
+constexpr std::array<std::string_view, 1> kIdentityKey{"id"};
 
 struct CatalogInputs {
   fs::path root;
@@ -50,6 +60,68 @@ struct SourceTable {
   std::vector<std::optional<TableRow>> rows;
   std::map<std::string, std::string> writers;
 };
+
+std::expected<std::vector<CatalogIdentitySource>, std::string>
+SnapshotIdentities(std::span<const CatalogTableSource> sources,
+                   std::span<const CatalogIdentitySource> identities) {
+  std::set<std::string> names;
+  for (const auto& source : sources) names.emplace(source.spec.name);
+  std::vector<CatalogIdentitySource> snapshot(identities.begin(),
+                                              identities.end());
+  std::ranges::sort(snapshot, {}, &CatalogIdentitySource::table);
+  for (auto& source : snapshot) {
+    if (!IsContentId(source.table) || source.table.starts_with("__") ||
+        source.table.starts_with("sqlite_") ||
+        source.table == kNativeTextCatalogId) {
+      return std::unexpected(
+          std::format("catalog identities '{}': invalid/reserved table name",
+                      source.table));
+    }
+    if (!names.insert(source.table).second) {
+      return std::unexpected(
+          std::format("catalog identities '{}': table already has a producer",
+                      source.table));
+    }
+    std::ranges::sort(source.ids);
+    for (const auto& id : source.ids) {
+      if (!IsContentId(id)) {
+        return std::unexpected(
+            std::format("catalog identities '{}': '{}' is not a content id",
+                        source.table, id));
+      }
+    }
+    const auto duplicate = std::ranges::adjacent_find(source.ids);
+    if (duplicate != source.ids.end()) {
+      return std::unexpected(
+          std::format("catalog identities '{}': duplicate id '{}'",
+                      source.table, *duplicate));
+    }
+  }
+  return snapshot;
+}
+
+void AppendIdentityTables(std::vector<SourceTable>& tables,
+                          std::span<const CatalogIdentitySource> identities) {
+  for (const auto& source : identities) {
+    SourceTable table{
+        .source = {.spec = {.name = source.table,
+                            .description =
+                                "Externally owned content identities.",
+                            .columns = kIdentityColumns,
+                            .key = kIdentityKey},
+                   .file = {}},
+        .rows = {},
+        .writers = {}};
+    const auto context = std::format("catalog identities '{}'", source.table);
+    for (const auto& id : source.ids) {
+      table.rows.emplace_back(TableRow{.line = table.rows.size() + 1,
+                                       .cells = {id},
+                                       .values = {0},
+                                       .source = context});
+    }
+    tables.push_back(std::move(table));
+  }
+}
 
 std::expected<std::string, std::string> ReadText(
     const fs::path& path, const InputFiles* snapshot = nullptr) {
@@ -547,7 +619,8 @@ std::expected<std::string, std::string> InputFingerprint(
 }
 
 std::expected<CatalogInputs, std::string> DescribeInputs(
-    const fs::path& root, std::span<const CatalogTableSource> sources) {
+    const fs::path& root, std::span<const CatalogTableSource> sources,
+    std::span<const CatalogIdentitySource> identities) {
   std::error_code error;
   CatalogInputs inputs{.root = fs::absolute(root, error).lexically_normal(),
                        .tables = {},
@@ -560,12 +633,21 @@ std::expected<CatalogInputs, std::string> DescribeInputs(
     const auto schema = FormatTableSchema(source.spec);
     inputs.contract += std::format("{}:{}", schema.size(), schema);
   }
+  inputs.contract += std::format("identities:{}:", identities.size());
+  for (const auto& source : identities) {
+    inputs.contract += std::format("{}:{}:{}:", source.table.size(),
+                                   source.table, source.ids.size());
+    for (const auto& id : source.ids) {
+      inputs.contract += std::format("{}:{}", id.size(), id);
+    }
+  }
   return inputs;
 }
 
 std::expected<std::vector<SourceTable>, std::string> ReadLayers(
     const fs::path& root, std::span<const CatalogTableSource> sources,
-    std::vector<CatalogConflict>& conflicts, const InputFiles& snapshot) {
+    std::vector<CatalogConflict>& conflicts, const InputFiles& snapshot,
+    std::span<const CatalogIdentitySource> identities) {
   auto layers = LayerRoots(root, &snapshot);
   if (!layers) return std::unexpected(layers.error());
   std::vector<SourceTable> tables;
@@ -593,6 +675,7 @@ std::expected<std::vector<SourceTable>, std::string> ReadLayers(
       }
     }
   }
+  AppendIdentityTables(tables, identities);
   auto aliases = BuildAliases(tables);
   if (!aliases) return std::unexpected(aliases.error());
   if (auto normalized = NormalizeReferences(tables, *aliases); !normalized) {
@@ -904,9 +987,11 @@ CatalogDatabase& CatalogDatabase::operator=(CatalogDatabase&&) noexcept =
 
 std::expected<CatalogDatabase, std::string> CatalogDatabase::Load(
     const fs::path& root, std::span<const CatalogTableSource> sources,
-    bool use_cache) {
+    bool use_cache, std::span<const CatalogIdentitySource> identities) {
   auto state = std::make_unique<State>();
-  auto inputs = DescribeInputs(root, sources);
+  auto identity_snapshot = SnapshotIdentities(sources, identities);
+  if (!identity_snapshot) return std::unexpected(identity_snapshot.error());
+  auto inputs = DescribeInputs(root, sources, *identity_snapshot);
   if (!inputs) return std::unexpected(inputs.error());
   state->inputs = std::move(*inputs);
   InputFiles snapshot;
@@ -926,8 +1011,8 @@ std::expected<CatalogDatabase, std::string> CatalogDatabase::Load(
       return CatalogDatabase(std::move(state));
     }
   }
-  auto tables =
-      ReadLayers(state->inputs.root, sources, state->conflicts, snapshot);
+  auto tables = ReadLayers(state->inputs.root, sources, state->conflicts,
+                           snapshot, *identity_snapshot);
   if (!tables) return std::unexpected(tables.error());
   sqlite3* raw = nullptr;
   const int opened = sqlite3_open(":memory:", &raw);

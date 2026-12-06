@@ -307,7 +307,157 @@ content::EnemyLootCatalog LoadLoot(const content::CatalogDatabase& database) {
   if (!catalog) FAIL(catalog.error());
   return std::move(*catalog);
 }
+
+constexpr std::array kAssetReferenceColumns{
+    kOverrideColumns[0],
+    content::ColumnSpec{.name = "archetype",
+                        .type = content::ColumnType::kReference,
+                        .references = "archetypes",
+                        .description = "An externally authored archetype."},
+};
+constexpr content::TableSpec kAssetReferenceSpec{
+    .name = "enemy-assets",
+    .description = "Synthetic native enemy asset references.",
+    .columns = kAssetReferenceColumns,
+    .key = kOverrideKey,
+};
+
+auto AssetReferenceSources() {
+  return std::array{content::CatalogTableSource{kAssetReferenceSpec,
+                                                "catalogs/enemy-assets.csv"}};
+}
+
+std::vector<content::CatalogIdentitySource> AssetIdentities() {
+  return {{"archetypes", {"archetype.wolf", "archetype.dragon"}}};
+}
+
+void WriteAssetReferences(const WorkshopRecipeRoot& root) {
+  Write(root.Root() / "catalogs/enemy-assets.csv",
+        "id,archetype\nenemy.wolf,archetype.wolf\n");
+  Write(root.Root() / "catalogs/enemy-assets.schema.json",
+        content::FormatTableSchema(kAssetReferenceSpec));
+}
+
+content::CatalogDatabase LoadAssetReferences(
+    const WorkshopRecipeRoot& root,
+    std::span<const content::CatalogIdentitySource> identities) {
+  auto database = content::CatalogDatabase::Load(
+      root.Root(), AssetReferenceSources(), true, identities);
+  if (!database) FAIL(database.error());
+  return std::move(*database);
+}
+
+std::string ReferencedArchetype(const content::CatalogDatabase& database) {
+  auto rows = database.Read(kAssetReferenceSpec);
+  if (!rows) FAIL(rows.error());
+  return rows->at(0).cells.at(1);
+}
 }  // namespace
+
+TEST_CASE(
+    "Catalog external identities retain SQL foreign keys and own snapshots",
+    "[catalog-identities][catalog-layers][catalog-cache]") {
+  WorkshopRecipeRoot root;
+  WriteAssetReferences(root);
+  auto identities = AssetIdentities();
+  const auto database = LoadAssetReferences(root, identities);
+  identities.clear();
+  CHECK(ReferencedArchetype(database) == "archetype.wolf");
+  Publish(database);
+  const auto cache = root.Root() / ".cache/catalog.sqlite";
+  CHECK(CacheInteger(cache, "SELECT count(*) FROM archetypes") == 2);
+  CHECK(CacheInteger(
+            cache,
+            "SELECT count(*) FROM pragma_foreign_key_list('enemy-assets') "
+            "WHERE \"table\"='archetypes'") == 1);
+  CHECK(CacheInteger(cache, "SELECT count(*) FROM pragma_foreign_key_check") ==
+        0);
+  const auto reloaded = LoadAssetReferences(root, AssetIdentities());
+  CHECK(reloaded.CacheHit());
+}
+
+TEST_CASE(
+    "Catalog identity fingerprints ignore ordering but detect new identities",
+    "[catalog-identities][catalog-cache]") {
+  WorkshopRecipeRoot root;
+  WriteAssetReferences(root);
+  auto identities = AssetIdentities();
+  identities.push_back({"rooms", {"room.training"}});
+  const auto database = LoadAssetReferences(root, identities);
+  Publish(database);
+  auto reordered = identities;
+  std::swap(reordered[0].ids[0], reordered[0].ids[1]);
+  std::swap(reordered[0], reordered[1]);
+  CHECK(LoadAssetReferences(root, reordered).CacheHit());
+  reordered[1].ids.push_back("archetype.new-native-variant");
+  const auto changed = LoadAssetReferences(root, reordered);
+  CHECK_FALSE(changed.CacheHit());
+  CHECK(ReferencedArchetype(changed) == "archetype.wolf");
+}
+
+TEST_CASE("Deleting external identities cannot reuse a valid old catalog cache",
+          "[catalog-identities][catalog-cache]") {
+  WorkshopRecipeRoot root;
+  WriteAssetReferences(root);
+  const auto database = LoadAssetReferences(root, AssetIdentities());
+  Publish(database);
+  const std::array removed{
+      content::CatalogIdentitySource{"archetypes", {"archetype.dragon"}}};
+  const auto changed = content::CatalogDatabase::Load(
+      root.Root(), AssetReferenceSources(), true, removed);
+  if (changed) FAIL("A deleted referenced identity was accepted");
+  CHECK(changed.error().contains("enemy-assets.csv:2: column 'archetype'"));
+  CHECK(
+      changed.error().contains("'archetype.wolf' names no row of archetypes"));
+  CHECK(ReferencedArchetype(database) == "archetype.wolf");
+  CHECK(LoadAssetReferences(root, AssetIdentities()).CacheHit());
+}
+
+TEST_CASE("External identity sets have one validated producer per table",
+          "[catalog-identities]") {
+  using Sets = std::vector<content::CatalogIdentitySource>;
+  const auto identities =
+      GENERATE(Sets{{"archetypes", {"archetype.wolf", "archetype.wolf"}}},
+               Sets{{"archetypes", {"Archetype Invalid"}}},
+               Sets{{"enemy-assets", {"archetype.wolf"}}},
+               Sets{{"archetypes", {}}, {"archetypes", {}}},
+               Sets{{"__catalog_cache", {}}}, Sets{{"sqlite_master", {}}},
+               Sets{{"invalid table", {}}});
+  WorkshopRecipeRoot root;
+  WriteAssetReferences(root);
+  const auto database = content::CatalogDatabase::Load(
+      root.Root(), AssetReferenceSources(), true, identities);
+  if (database) FAIL("Invalid external identities were accepted");
+  CHECK(database.error().contains("catalog identities"));
+}
+
+TEST_CASE("Catalog layers can reference but cannot author external identities",
+          "[catalog-identities][catalog-layers]") {
+  WorkshopRecipeRoot root;
+  WriteAssetReferences(root);
+  Layers(root);
+  SECTION("A valid reference can be changed by a mod") {
+    Write(root.Root() / "mod/catalogs/enemy-assets.csv",
+          "id,archetype\nenemy.wolf,archetype.dragon\n");
+    const auto database = LoadAssetReferences(root, AssetIdentities());
+    CHECK(ReferencedArchetype(database) == "archetype.dragon");
+  }
+  SECTION("A missing reference names the patch location") {
+    Write(root.Root() / "mod/catalogs/enemy-assets.csv",
+          "id,archetype\nenemy.wolf,archetype.missing\n");
+    const auto database = content::CatalogDatabase::Load(
+        root.Root(), AssetReferenceSources(), true, AssetIdentities());
+    if (database) FAIL("An unknown patch reference was accepted");
+    CHECK(database.error().contains("enemy-assets.csv:2: column 'archetype'"));
+  }
+  SECTION("External producers cannot be shadowed by another CSV table") {
+    Write(root.Root() / "mod/catalogs/archetypes.csv", "id\narchetype.new\n");
+    CHECK_FALSE(content::CatalogDatabase::Load(root.Root(),
+                                               AssetReferenceSources(), true,
+                                               AssetIdentities())
+                    .has_value());
+  }
+}
 
 TEST_CASE("Enemy loot retains exact probabilities in explicit draw order",
           "[enemy-loot-catalog][catalog-layers]") {

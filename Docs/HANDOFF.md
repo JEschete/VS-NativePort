@@ -2,7 +2,7 @@
 
 ## Current state
 
-Verified code revision: `main` at `c6ee374287343f4a73dd0fe7af00fca48c68d071`.
+Verified code revision: `main` at `51850f84d2ee5d75e4e9dbbab2681fe7b73dbbed`.
 The owner authorized work through closure of
 [#199](https://github.com/JEschete/VS-NativePort/issues/199), including its blockers.
 It remains open: the shared prerequisites below do not establish relational enemy or typed zone adoption.
@@ -31,8 +31,14 @@ The verified ownership slice replaces the spawn template's encoded equipment poi
 longer borrows `CharacterInit`. The live host still calls the existing Items builders. These values
 retain the existing Items layouts and widths; this is not completion of live inventory migration (#542).
 See the [ownership checkpoint](https://github.com/JEschete/VS-NativePort/issues/199#issuecomment-7465533493).
-The current work introduces actual relational equipment-loot definitions with exact rational chances
-and explicitly ordered rolls, using the existing catalog compiler.
+The [relational equipment-loot checkpoint](https://github.com/JEschete/VS-NativePort/issues/199#issuecomment-7465734359)
+adds exact rational chances and explicitly ordered rolls through the existing catalog compiler.
+These catalogs are not yet emitted from source data or consumed by production death/drop handling.
+
+The current work adds immutable external identity snapshots to the catalog compiler so forthcoming enemy
+definitions can reference JSON/manifest-owned archetypes and rooms without duplicate authored CSV tables.
+Verify cache invalidation and SQL reference enforcement, publish that interface, then implement the native
+species/body-plan and complete enemy/loadout definitions and their producers.
 
 The remaining core work is Species / EnemyDef / Loadout / Loot / Spawn catalogs and typed loading,
 including semantic definition and persisted spawn identities, complete source-variant reconciliation,

@@ -158,6 +158,19 @@ loaders still enforce required final fields, other references and join-table/map
 publication. These are shared catalog primitives for [#199](https://github.com/JEschete/VS-NativePort/issues/199),
 not production enemy adoption.
 
+**External identities.** `CatalogDatabase::Load` accepts optional `CatalogIdentitySource` snapshots
+from separately validated producers, such as archetype or room JSON. A reference column names the snapshot's
+table; the compiler creates a read-only identity table and retains normal SQL foreign keys. This is not a
+second authored CSV catalog, and patch layers cannot edit those identity tables. The original producer remains
+responsible for validating its payloads, versions, dependencies and identity aliases before supplying canonical IDs.
+
+Snapshots are copied, sorted and included in the compiled-cache contract. Producer enumeration order does not
+invalidate the cache; adding/removing IDs or changing a table name does. Invalid/duplicate IDs, duplicate
+producers, collisions with CSV tables and reserved table names are refused before cache reuse. Changing the
+caller's containers after loading cannot change the frozen database or its publication fingerprint.
+Native text retains its existing separate typed validation path, rather than being duplicated in these tables.
+Enemy-catalog integration must still resolve each reference to the expected typed resource before publication.
+
 ### 4.1 Lossless "extras"
 If a value has no clean meaning yet, it is **kept**, not dropped. In a CSV table it is a `raw.<field>` column; in JSON it goes under `"_raw": { "<field>": value }`. Either way it is listed in `TYPE_LEDGER` as unnamed. Unnamed fields block the 1a gate, so no raw field may remain at the end of Phase 1.
 

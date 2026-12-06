@@ -19,6 +19,14 @@ struct CatalogTableSource {
   std::filesystem::path file;  // Relative to each data/layer root.
 };
 
+// Identities from a separately validated producer (for example archetype
+// JSON), not a second authored CSV table. Load snapshots these sets into
+// read-only SQL identity tables and includes them in the cache contract.
+struct CatalogIdentitySource {
+  std::string table;
+  std::vector<std::string> ids;
+};
+
 struct CatalogConflict {
   std::string table;
   std::string key;
@@ -40,7 +48,8 @@ class CatalogDatabase {
 
   [[nodiscard]] static std::expected<CatalogDatabase, std::string> Load(
       const std::filesystem::path& root,
-      std::span<const CatalogTableSource> sources, bool use_cache = true);
+      std::span<const CatalogTableSource> sources, bool use_cache = true,
+      std::span<const CatalogIdentitySource> identities = {});
   [[nodiscard]] std::expected<std::vector<TableRow>, std::string> Read(
       const TableSpec& spec) const;
   [[nodiscard]] std::span<const CatalogConflict> Conflicts() const;
