@@ -255,6 +255,12 @@ std::expected<std::vector<std::size_t>, std::string> HeaderOrder(
 std::expected<std::int64_t, std::string> ReadCell(
     const ColumnSpec& column, std::span<const EnumValue> domain,
     std::string_view cell, std::string_view file, std::size_t line) {
+  if (column.allow_none &&
+      (!column.optional || column.type != ColumnType::kReference)) {
+    return std::unexpected(CellError(
+        file, line, column.name, "allow_none requires an optional reference"));
+  }
+  if (IsExplicitNoneReference(column, cell)) return 0;
   if (cell.empty() && column.optional && column.type != ColumnType::kId) {
     return 0;
   }
@@ -404,7 +410,8 @@ std::expected<InheritanceColumns, std::string> InheritedColumns(
 }
 
 std::expected<std::vector<std::size_t>, std::string> InheritanceParents(
-    std::span<const TableRow> rows, InheritanceColumns columns) {
+    std::span<const TableRow> rows, InheritanceColumns columns,
+    const ColumnSpec& parent_column) {
   std::unordered_map<std::string_view, std::size_t> by_id;
   for (std::size_t index = 0; index < rows.size(); ++index) {
     const auto& row = rows[index];
@@ -418,7 +425,9 @@ std::expected<std::vector<std::size_t>, std::string> InheritanceParents(
   for (std::size_t index = 0; index < rows.size(); ++index) {
     const auto& row = rows[index];
     const auto& parent = row.cells[columns.parent];
-    if (parent.empty()) continue;
+    if (parent.empty() || IsExplicitNoneReference(parent_column, parent)) {
+      continue;
+    }
     const auto found = by_id.find(parent);
     if (found == by_id.end()) {
       return std::unexpected(
@@ -588,7 +597,8 @@ std::expected<std::vector<TableRow>, std::string> ExpandTableInheritance(
     if (!validated) return std::unexpected(validated.error());
     expanded.push_back(std::move(*validated));
   }
-  auto parents = InheritanceParents(expanded, *columns);
+  auto parents =
+      InheritanceParents(expanded, *columns, spec.columns[columns->parent]);
   if (!parents) return std::unexpected(parents.error());
   auto order = InheritanceOrder(expanded, *columns, *parents);
   if (!order) return std::unexpected(order.error());
@@ -696,6 +706,7 @@ JsonDocument ColumnSchema(const ColumnSpec& column) {
   if (column.optional && column.type != ColumnType::kId) {
     entry["optional"] = true;
   }
+  if (column.allow_none) entry["allow_none"] = true;
   if (column.type == ColumnType::kBytes) {
     entry["bytes"] = column.maximum;
   }

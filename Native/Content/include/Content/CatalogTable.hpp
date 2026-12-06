@@ -63,7 +63,17 @@ struct ColumnSpec {
   // picks the variant whose values the cell names; `enumeration` is unused.
   std::string_view selector{};
   std::span<const EnumVariant> variants{};
+  // Optional references only: "none" explicitly clears an inherited value,
+  // while an empty cell still means no override. Opt-in per column.
+  bool allow_none = false;
 };
+
+inline constexpr std::string_view kNoneReference = "none";
+[[nodiscard]] constexpr bool IsExplicitNoneReference(const ColumnSpec& column,
+                                                     std::string_view cell) {
+  return column.type == ColumnType::kReference && column.optional &&
+         column.allow_none && cell == kNoneReference;
+}
 
 // An enum column over values coded 0 to size - 1.
 constexpr ColumnSpec EnumColumn(std::string_view name,

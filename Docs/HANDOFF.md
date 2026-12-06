@@ -2,7 +2,7 @@
 
 ## Current state
 
-Verified code revision: `main` at `5ac94929e65777fca6211a934f4f9378efe8481a`.
+Verified code revision: `main` at `75a0d78dbc97c76150494ea7b505921734dc720b`.
 The owner authorized work through closure of
 [#199](https://github.com/JEschete/VS-NativePort/issues/199), including its blockers.
 It remains open: catalog prerequisites do not establish production enemy or typed zone adoption.
@@ -37,14 +37,22 @@ These catalogs are not yet emitted from source data or consumed by production de
 The [body-plan checkpoint](https://github.com/JEschete/VS-NativePort/issues/199#issuecomment-7466302317)
 provides ordered semantic part keys, display text and explicit skeleton anchors through schema/layer
 loading and catalog-owned references, without six-part, byte-index or fixed-name storage limits.
-The current slice integrates those definitions into `SpeciesCatalog`, with native-text references,
+The [species checkpoint](https://github.com/JEschete/VS-NativePort/issues/199#issuecomment-7466537695)
+integrates those definitions into `SpeciesCatalog`, with native-text references,
 the shared bestiary/combat class domain, optional source-kind provenance and required archetype-body
 validation. It owns resolved body plans and revalidates external bodies/text even on a SQL cache hit.
-Verify and publish this slice, then implement complete enemy/loadout definitions, source conversion
-and actual actor bindings. See the [catalog contracts](pipeline/ENEMY_CATALOGS.md).
+See the [catalog contracts](pipeline/ENEMY_CATALOGS.md).
 No new source producer or runtime adoption is claimed.
 
-The remaining core work is Species / EnemyDef / Loadout / Loot / Spawn catalogs and typed loading,
+The current package adds opt-in explicit `none` reference overrides. Empty cells mean inheritance;
+equipment removal is a distinct value preserved through SQL `NULL` and checked metadata.
+Cache integrity checks run on the query-only memory snapshot, because a read-only SQLite file
+connection skips CHECK validation. Next: finish the enemy/loadout models and their producers.
+The [loadout observations](https://github.com/JEschete/VS-NativePort/issues/199#issuecomment-7466802012)
+also require preserving appearance separately from item identity and supporting nondropping,
+blade-only cinematic equipment without inventing grips.
+
+The remaining core work is complete EnemyDef / Loadout / Spawn catalogs and integrated typed loading,
 including semantic definition and persisted spawn identities, complete source-variant reconciliation,
 named body-part references, inheritance of joined maps, and validation of all shared references.
 The approved archived enemy scheme is linked from plan section 9. Its illustrative values are not source facts.

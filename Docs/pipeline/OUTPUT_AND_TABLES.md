@@ -149,6 +149,19 @@ SQLite preserve the distinction; absent integers and references are SQL `NULL`, 
 empty text. An absent optional reference names no target; present references must resolve. Typed consumers must
 check cell presence before using numeric values.
 
+**Explicitly empty references.** Optional reference columns may opt in to `allow_none: true`.
+For these columns, an empty cell is still an absent override, `none` explicitly removes an inherited
+reference, and any other value is an ordinary reference that must resolve. The bare spelling `none`
+is reserved only in opted-in columns; other reference columns keep their existing ID semantics.
+Typed consumers use `IsExplicitNoneReference` rather than interpreting every nonempty cell as a
+target. This option is invalid on required references or other column types.
+
+Both absence and explicit removal use SQL `NULL`, retaining normal foreign keys on the reference
+column. Private, checked `__none_<column>` metadata preserves the distinction on read/cache reload;
+it is not another authored field. A listed empty patch cell resets an explicit removal to inheritance.
+An opted-in `extends` column may likewise use `none` to remove its parent. Existing columns do not
+opt in implicitly, and their emitted schemas are unchanged.
+
 **Inherited definitions.** After layers merge, `ExpandTableInheritance` resolves a table's optional `extends`
 self-reference by its `id` key. Empty optional cells inherit; present values replace, including zero/`none`
 and references to complete list definitions. IDs and parent links never inherit. Expansion preserves row order

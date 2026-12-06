@@ -438,6 +438,84 @@ content::SpeciesCatalog SpeciesFromDatabase(
   return std::move(*catalog);
 }
 
+constexpr std::array kClearReferenceColumns{
+    kOverrideColumns[0],
+    content::ColumnSpec{.name = "extends",
+                        .type = content::ColumnType::kReference,
+                        .references = "reference-overrides",
+                        .description = "Optional parent",
+                        .optional = true,
+                        .allow_none = true},
+    content::ColumnSpec{.name = "gear",
+                        .type = content::ColumnType::kReference,
+                        .references = "loot",
+                        .description = "Clearable inherited reference",
+                        .optional = true,
+                        .allow_none = true},
+    content::ColumnSpec{.name = "extra",
+                        .type = content::ColumnType::kReference,
+                        .references = "loot",
+                        .description = "Ordinary optional reference",
+                        .optional = true},
+    content::ColumnSpec{.name = "second",
+                        .type = content::ColumnType::kReference,
+                        .references = "loot",
+                        .description = "Another clearable reference",
+                        .optional = true,
+                        .allow_none = true},
+};
+constexpr content::TableSpec kClearReferenceSpec{
+    .name = "reference-overrides",
+    .description = "Synthetic loadout reference inheritance",
+    .columns = kClearReferenceColumns,
+    .key = kOverrideKey,
+};
+constexpr std::string_view kClearRows = R"(id,extends,gear,extra,second
+loadout.base,,loot.training,none,loot.empty
+loadout.inherit,loadout.base,,,
+loadout.clear,loadout.base,none,,none
+loadout.reinherit,loadout.clear,,,
+loadout.replace,loadout.clear,loot.empty,,loot.training
+loadout.standalone,none,,,
+)";
+
+auto ClearReferenceSources() {
+  return std::array{content::CatalogTableSource{
+                        content::EnemyLootTableSpec(),
+                        VS::Platform::Utf8Path(content::kEnemyLootPath)},
+                    content::CatalogTableSource{kClearReferenceSpec,
+                                                "reference-overrides.csv"}};
+}
+
+void WriteClearReferences(const WorkshopRecipeRoot& root) {
+  const auto sources = ClearReferenceSources();
+  const std::array texts{std::string(kLootTables) + "none\n",
+                         std::string(kClearRows)};
+  for (std::size_t index = 0; index < sources.size(); ++index) {
+    auto path = root.Root() / sources[index].file;
+    Write(path, texts[index]);
+    path.replace_extension(".schema.json");
+    Write(path, content::FormatTableSchema(sources[index].spec));
+  }
+}
+
+content::CatalogDatabase LoadClearReferences(const WorkshopRecipeRoot& root) {
+  auto database =
+      content::CatalogDatabase::Load(root.Root(), ClearReferenceSources());
+  if (!database) FAIL(database.error());
+  return std::move(*database);
+}
+
+std::vector<content::TableRow> ClearReferenceRows(
+    const content::CatalogDatabase& database, bool expand) {
+  auto rows = database.Read(kClearReferenceSpec);
+  if (!rows) FAIL(rows.error());
+  if (!expand) return std::move(*rows);
+  auto expanded = content::ExpandTableInheritance(kClearReferenceSpec, *rows);
+  if (!expanded) FAIL(expanded.error());
+  return std::move(*expanded);
+}
+
 constexpr std::array kAssetReferenceColumns{
     kOverrideColumns[0],
     content::ColumnSpec{.name = "archetype",
@@ -483,6 +561,129 @@ std::string ReferencedArchetype(const content::CatalogDatabase& database) {
   return rows->at(0).cells.at(1);
 }
 }  // namespace
+
+TEST_CASE("Explicit none references replace rather than inherit",
+          "[catalog-none][catalog-inheritance]") {
+  auto rows = content::ReadTable(kClearReferenceSpec, kClearRows,
+                                 "reference-overrides.csv");
+  if (!rows) FAIL(rows.error());
+  const auto expanded =
+      content::ExpandTableInheritance(kClearReferenceSpec, *rows);
+  if (!expanded) FAIL(expanded.error());
+  CHECK(expanded->at(1).cells.at(2) == "loot.training");
+  CHECK(expanded->at(2).cells.at(2) == "none");
+  CHECK(expanded->at(3).cells.at(2) == "none");
+  CHECK(expanded->at(4).cells.at(2) == "loot.empty");
+  CHECK(expanded->at(5).cells.at(2).empty());
+  CHECK(rows->at(1).cells.at(2).empty());
+}
+
+TEST_CASE("Explicit none survives SQL NULL and cache reloads",
+          "[catalog-none][catalog-cache]") {
+  WorkshopRecipeRoot root;
+  WriteClearReferences(root);
+  const auto database = LoadClearReferences(root);
+  CHECK(ClearReferenceRows(database, false).at(1).cells.at(2).empty());
+  CHECK(ClearReferenceRows(database, false).at(2).cells.at(2) == "none");
+  Publish(database);
+  const auto cached = LoadClearReferences(root);
+  CHECK(cached.CacheHit());
+  CHECK(ClearReferenceRows(cached, true).at(3).cells.at(2) == "none");
+  const auto path = root.Root() / ".cache" / "catalog.sqlite";
+  CHECK(CacheInteger(path, R"(SELECT count(*) FROM "reference-overrides"
+                             WHERE gear IS NULL)") == 4);
+  CHECK(CacheInteger(path, R"(SELECT sum(__none_gear + __none_second +
+                             __none_extends) FROM "reference-overrides")") ==
+        3);
+  CHECK(CacheInteger(path, "SELECT count(*) FROM pragma_foreign_key_check") ==
+        0);
+  CHECK(CacheInteger(path,
+                     "SELECT count(*) FROM "
+                     "pragma_foreign_key_list('reference-overrides')") == 4);
+}
+
+TEST_CASE(
+    "Reference none syntax is opt-in and does not disable real references",
+    "[catalog-none][catalog-layers]") {
+  WorkshopRecipeRoot root;
+  WriteClearReferences(root);
+  const auto database = LoadClearReferences(root);
+  Publish(database);
+  const auto path = root.Root() / ".cache" / "catalog.sqlite";
+  CHECK(CacheInteger(path, R"(SELECT count(*) FROM "reference-overrides"
+                             WHERE extra='none')") == 1);
+  Layers(root);
+  SECTION("A nonexistent present reference is refused") {
+    Write(root.Root() / "mod" / "reference-overrides.csv",
+          "id,gear\nloadout.clear,loot.missing\n");
+  }
+  SECTION("An ordinary reference named none still needs a real target") {
+    Write(root.Root() / "mod" / content::kEnemyLootPath,
+          "id,_op\nnone,remove\n");
+  }
+  const auto refused =
+      content::CatalogDatabase::Load(root.Root(), ClearReferenceSources());
+  if (refused) FAIL("Dangling reference was accepted");
+  CHECK(refused.error().contains("reference-overrides.csv"));
+}
+
+TEST_CASE("Layers can switch explicit removal back to inheritance",
+          "[catalog-none][catalog-layers][catalog-cache]") {
+  WorkshopRecipeRoot root;
+  WriteClearReferences(root);
+  Layers(root);
+  const auto patch = root.Root() / "mod" / "reference-overrides.csv";
+  Write(patch, "id,gear\nloadout.inherit,none\n");
+  const auto removed = LoadClearReferences(root);
+  CHECK(ClearReferenceRows(removed, true).at(1).cells.at(2) == "none");
+  Publish(removed);
+  const auto cached = LoadClearReferences(root);
+  CHECK(cached.CacheHit());
+  CHECK(ClearReferenceRows(cached, false).at(1).cells.at(2) == "none");
+  Write(patch, "id,gear\nloadout.inherit,\n");
+  const auto restored = LoadClearReferences(root);
+  CHECK_FALSE(restored.CacheHit());
+  CHECK(ClearReferenceRows(restored, true).at(1).cells.at(2) ==
+        "loot.training");
+  CHECK(ClearReferenceRows(removed, true).at(1).cells.at(2) == "none");
+}
+
+TEST_CASE("Explicit none requires an optional reference schema",
+          "[catalog-none]") {
+  auto columns = kClearReferenceColumns;
+  SECTION("Required references cannot be cleared") {
+    columns[2].optional = false;
+  }
+  SECTION("Text columns cannot opt in to reference syntax") {
+    columns[2].type = content::ColumnType::kText;
+  }
+  auto spec = kClearReferenceSpec;
+  spec.columns = columns;
+  const auto rows =
+      content::ReadTable(spec, kClearRows, "reference-overrides.csv");
+  if (rows) FAIL("Invalid clearable column schema was accepted");
+  CHECK(rows.error().contains("allow_none requires an optional reference"));
+}
+
+TEST_CASE("Corrupt explicit-none metadata cannot change authored references",
+          "[catalog-none][catalog-cache]") {
+  WorkshopRecipeRoot root;
+  WriteClearReferences(root);
+  const auto original = LoadClearReferences(root);
+  Publish(original);
+  const auto sql = GENERATE(
+      R"(UPDATE "reference-overrides" SET __none_gear=2
+         WHERE id='loadout.base')",
+      R"(UPDATE "reference-overrides" SET __none_gear=1
+         WHERE id='loadout.base')");
+  EditCache(root.Root() / ".cache" / "catalog.sqlite",
+            ("PRAGMA ignore_check_constraints=ON;" + std::string(sql)).c_str());
+  const auto reloaded = LoadClearReferences(root);
+  CHECK_FALSE(reloaded.CacheHit());
+  CHECK(ClearReferenceRows(reloaded, true).at(0).cells.at(2) ==
+        "loot.training");
+  CHECK(ClearReferenceRows(reloaded, true).at(2).cells.at(2) == "none");
+}
 
 TEST_CASE(
     "Catalog external identities retain SQL foreign keys and own snapshots",

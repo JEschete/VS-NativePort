@@ -37,7 +37,7 @@ using Statement = std::unique_ptr<sqlite3_stmt, decltype(&sqlite3_finalize)>;
 using Aliases = std::map<std::string, std::map<std::string, std::string>>;
 using InputFiles = std::map<fs::path, std::string>;
 // Bump when compiler behavior changes independently of the serialized schemas.
-constexpr int kCatalogCompilerVersion = 4;
+constexpr int kCatalogCompilerVersion = 5;
 constexpr int kConflictsParameter = 3;
 constexpr std::array kIdentityColumns{
     ColumnSpec{
@@ -479,7 +479,8 @@ std::expected<void, std::string> NormalizeReferences(
       for (std::size_t c = 0; c < spec.columns.size(); ++c) {
         const auto& column = spec.columns[c];
         if (column.type != ColumnType::kReference ||
-            (column.optional && row.cells[c].empty())) {
+            (column.optional && row.cells[c].empty()) ||
+            IsExplicitNoneReference(column, row.cells[c])) {
           continue;
         }
         // JSON text has one separate producer, not a duplicate CSV/SQL table.
@@ -693,11 +694,23 @@ std::string Quoted(std::string_view name) {
   return result + '"';
 }
 
+std::string NoneColumn(const ColumnSpec& column) {
+  return Quoted("__none_" + std::string(column.name));
+}
+
+std::size_t NoneColumnCount(const TableSpec& spec) {
+  return static_cast<std::size_t>(
+      std::ranges::count(spec.columns, true, &ColumnSpec::allow_none));
+}
+
 std::string Columns(const TableSpec& spec) {
   std::string columns;
   for (const auto& column : spec.columns) {
     if (!columns.empty()) columns += ',';
     columns += Quoted(column.name);
+  }
+  for (const auto& column : spec.columns) {
+    if (column.allow_none) columns += ',' + NoneColumn(column);
   }
   return columns;
 }
@@ -735,6 +748,12 @@ std::string CreateTableSql(const TableSpec& spec) {
     if (!NullableCell(column)) sql += " NOT NULL";
     sql += ',';
   }
+  for (const auto& column : spec.columns) {
+    if (!column.allow_none) continue;
+    const auto marker = NoneColumn(column);
+    sql += marker + " INTEGER NOT NULL CHECK(" + marker + " IN (0,1) AND (" +
+           marker + "=0 OR " + Quoted(column.name) + " IS NULL)),";
+  }
   sql += "\"__source\" TEXT NOT NULL,\"__line\" INTEGER NOT NULL,PRIMARY KEY(";
   for (std::size_t i = 0; i < spec.key.size(); ++i) {
     if (i != 0) sql += ',';
@@ -759,7 +778,8 @@ bool BindText(sqlite3_stmt* statement, int index, const std::string& value) {
 
 bool BindCell(sqlite3_stmt* statement, int index, const ColumnSpec& column,
               const std::string& cell, std::int64_t value) {
-  if (NullableCell(column) && cell.empty()) {
+  if ((NullableCell(column) && cell.empty()) ||
+      IsExplicitNoneReference(column, cell)) {
     return sqlite3_bind_null(statement, index) == SQLITE_OK;
   }
   if (column.type != ColumnType::kInteger) {
@@ -772,7 +792,8 @@ std::expected<void, std::string> InsertTable(sqlite3* db,
                                              const SourceTable& table) {
   const auto& spec = table.source.spec;
   std::string sql = "INSERT INTO " + Quoted(spec.name) + " VALUES(";
-  for (std::size_t i = 0; i < spec.columns.size() + 2; ++i) {
+  for (std::size_t i = 0; i < spec.columns.size() + NoneColumnCount(spec) + 2;
+       ++i) {
     if (i != 0) sql += ',';
     sql += '?';
   }
@@ -787,6 +808,14 @@ std::expected<void, std::string> InsertTable(sqlite3* db,
       bound = bound && BindCell(statement->get(), parameter, spec.columns[c],
                                 row.cells[c], row.values[c]);
     }
+    for (std::size_t c = 0; c < spec.columns.size(); ++c) {
+      const auto& column = spec.columns[c];
+      if (!column.allow_none) continue;
+      const int marker = IsExplicitNoneReference(column, row.cells[c]) ? 1 : 0;
+      bound = bound && sqlite3_bind_int(statement->get(), parameter, marker) ==
+                           SQLITE_OK;
+      ++parameter;
+    }
     bound = bound && BindText(statement->get(), parameter++, row.source);
     bound = bound && sqlite3_bind_int64(statement->get(), parameter,
                                         static_cast<sqlite3_int64>(row.line)) ==
@@ -797,6 +826,28 @@ std::expected<void, std::string> InsertTable(sqlite3* db,
                                          row.source, row.line,
                                          sqlite3_errmsg(db)));
     }
+  }
+  return {};
+}
+
+std::expected<void, std::string> RestoreNoneReferences(
+    sqlite3_stmt* statement, const TableSpec& spec,
+    std::vector<std::string>& cells) {
+  int marker_column = static_cast<int>(spec.columns.size());
+  for (std::size_t c = 0; c < spec.columns.size(); ++c) {
+    const auto& column = spec.columns[c];
+    if (!column.allow_none) continue;
+    const auto marker = sqlite3_column_int64(statement, marker_column);
+    const bool absent =
+        sqlite3_column_type(statement, static_cast<int>(c)) == SQLITE_NULL;
+    if (sqlite3_column_type(statement, marker_column) != SQLITE_INTEGER ||
+        marker < 0 || marker > 1 || (marker == 1 && !absent)) {
+      return std::unexpected(
+          std::format("catalog {}/column {}: invalid explicit-none metadata",
+                      spec.name, column.name));
+    }
+    if (marker == 1) cells[c] = kNoneReference;
+    ++marker_column;
   }
   return {};
 }
@@ -943,7 +994,11 @@ std::expected<std::optional<CachedCatalog>, std::string> ReadCachedCatalog(
   }
   auto conflicts = ReadConflicts(*text);
   if (!conflicts) return std::unexpected(conflicts.error());
-  auto check = Prepare(raw, "PRAGMA quick_check");
+  // SQLite omits CHECK constraints on a SQLITE_OPEN_READONLY connection.
+  // Validate the query-only snapshot, whose connection can parse them.
+  auto snapshot = ReadonlySnapshot(raw);
+  if (!snapshot) return std::unexpected(snapshot.error());
+  auto check = Prepare(snapshot->get(), "PRAGMA quick_check");
   if (!check) return std::unexpected(check.error());
   if (sqlite3_step(check->get()) != SQLITE_ROW) {
     return std::unexpected("cannot check compiled catalog integrity");
@@ -955,8 +1010,6 @@ std::expected<std::optional<CachedCatalog>, std::string> ReadCachedCatalog(
   }
   // Release the disk handle so Windows can replace the cache while an older
   // immutable catalog generation is still alive.
-  auto snapshot = ReadonlySnapshot(raw);
-  if (!snapshot) return std::unexpected(snapshot.error());
   cached.db = std::move(*snapshot);
   cached.conflicts = std::move(*conflicts);
   return std::move(cached);
@@ -1107,7 +1160,12 @@ std::expected<std::vector<TableRow>, std::string> CatalogDatabase::Read(
       if (!cell) return std::unexpected(cell.error());
       cells.push_back(std::move(*cell));
     }
-    const auto metadata = static_cast<int>(spec.columns.size());
+    if (auto restored = RestoreNoneReferences(statement->get(), spec, cells);
+        !restored) {
+      return std::unexpected(restored.error());
+    }
+    const auto metadata =
+        static_cast<int>(spec.columns.size() + NoneColumnCount(spec));
     const auto source = TextAt(statement->get(), metadata);
     if (!source) return std::unexpected(source.error());
     const auto line = sqlite3_column_int64(statement->get(), metadata + 1);
