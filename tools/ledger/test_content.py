@@ -227,6 +227,14 @@ class ContentLedgerTests(unittest.TestCase):
                           "image.bg.002op01a (alias of image.bg.001op01a)"))
         self.assertEqual(self.fixture.rules(), [])
 
+    def test_an_alias_from_its_targets_file_lists_the_files_once(self) -> None:
+        alias = {**OUTPUT, "id": "image.bg.legacy", "files": [], "dependencies": [], "alias_of": OUTPUT["id"]}
+        self.fixture.data(FILES, [OUTPUT, alias])
+        content.sync(self.fixture.root)
+        self.assertEqual(self.fixture.rows()["BG/001OP01A.TIM"]["output"],
+                         "textures/bg/001OP01A.png;textures/bg/001OP01A.image.json")
+        self.assertEqual(self.fixture.rules(), [])
+
     def test_sync_refuses_a_file_no_rule_covers(self) -> None:
         self.fixture.data([*FILES, ("NEW/THING.XYZ", 4, "raw")], [OUTPUT])
         with self.assertRaises(SystemExit):

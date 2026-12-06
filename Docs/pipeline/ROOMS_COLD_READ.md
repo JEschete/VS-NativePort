@@ -77,4 +77,5 @@ converter change that moves the sampled records fails it, and the records are re
 - Scripts stay byte code until #202, so the two script edits need the opcode and glyph tables cited above.
 - A material edit leaves the glTF preview behind: the game reads `extras.vs` and ignores the material's image URI, so a
   standard viewer still shows the preview bound to the old palette.
-- No controller run has used an edited room yet; the owner covers runtime behaviour by playtesting.
+- No controller run has used these cold-read edits; the MAP027 production edit on #198 did play an edited room. The
+  owner covers runtime behaviour by playtesting.

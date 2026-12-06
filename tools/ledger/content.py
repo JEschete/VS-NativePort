@@ -442,9 +442,9 @@ def expected_rows(root: Path, evidence: Evidence) -> list[dict[str, str]]:
                 notes.insert(0, output["id"] + (" (unreferenced)" if output.get("unreferenced") else "")
                              + (f" (alias of {output['alias_of']})" if output.get("alias_of") else "")
                              + (f": {output['note']}" if output.get("note") else ""))
-            # An alias's files are its target's (ASSET_PIPELINE section 8).
-            files = [file for output in outputs[path]
-                     for file in (by_id[output["alias_of"]] if output.get("alias_of") else output)["files"]]
+            # An alias's files are its target's (ASSET_PIPELINE section 8), listed once when both share the file.
+            files = list(dict.fromkeys(file for output in outputs[path] for file in
+                                       (by_id[output["alias_of"]] if output.get("alias_of") else output)["files"]))
             row.update(decoder=DECODERS[converter], converter=converter, round_trip=evidence.round_trip(converter),
                        status="converted", output=";".join(files))
         elif (reason := DROPPED.get(path) or placeholder_reason(data, entry)) is not None:

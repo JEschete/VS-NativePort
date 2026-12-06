@@ -450,6 +450,25 @@ TEST_CASE("A changed zone converts its rooms again",
   CHECK(Convert(root).unchanged == 2);
 }
 
+TEST_CASE("A deleted dependency refuses its rooms and keeps the last ones",
+          "[content-tables][mpd][room]") {
+  const ModelRoot root(TrapSources());
+  ConvertAll(root);
+  const auto files = RoomFiles(root);
+  const auto manifest = Manifest(root);
+  const fs::path table =
+      root.Root() / "disc" / fs::path(content::kActionSource);
+  const std::string executable = ReadTestFile(table);
+  fs::remove(table);
+  CHECK_THAT(ErrorOf(extract::ConvertDiscRooms(root.Root(), false)),
+             ContainsSubstring(std::string(content::kActionSource)));
+  CHECK(RoomFiles(root) == files);
+  CHECK(Manifest(root) == manifest);
+  VS::test_support::WriteTestFile(
+      root.Root(), "disc/" + std::string(content::kActionSource), executable);
+  CHECK(Convert(root).unchanged == 2);
+}
+
 TEST_CASE("Converted rooms load in place of their room files",
           "[content-tables][mpd][room]") {
   const ModelRoot root(Sources(SampleZone()));
