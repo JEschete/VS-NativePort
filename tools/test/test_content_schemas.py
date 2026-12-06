@@ -528,13 +528,21 @@ class RoomGeometryGltfSchemaTests(SchemaChecks, unittest.TestCase):
 
         return {
             "a newer version": lambda d: d["asset"]["extras"]["vs"].update(
-                schema_version=2
+                schema_version=3
             ),
+            "the numbered facing mask version": lambda d: d["asset"]["extras"][
+                "vs"
+            ].update(schema_version=1),
             "an unturned room": lambda d: d["nodes"][0].update(
                 rotation=[0.0, 0.0, 0.0, 1.0]
             ),
             "subdivision 4": group(subdivision=4),
-            "facing mask 256": group(facing_mask=256),
+            "a culled yaw of 30": group(culled_camera_yaws=[30]),
+            "a repeated culled yaw": group(culled_camera_yaws=[0, 0]),
+            "the old facing mask": lambda d: (
+                d["nodes"][1]["extras"]["vs"].pop("culled_camera_yaws"),
+                group(facing_mask=15)(d),
+            ),
             "an unknown group member": group(extra=1),
             "a fractional origin": lambda d: d["nodes"][1].update(
                 translation=[0.5, 0, 0]
@@ -613,7 +621,13 @@ class RoomNavigationSchemaTests(SchemaChecks, unittest.TestCase):
             "an unknown companion": lambda d: d["locks"][0].update(
                 companion="up"
             ),
-            "facing 8": lambda d: d["view_occlusion"][0].update(facing=8),
+            "a camera yaw of 30": lambda d: d["view_occlusion"][0].update(
+                camera_yaw=30
+            ),
+            "the numbered facing": lambda d: (
+                d["view_occlusion"][0].pop("camera_yaw"),
+                d["view_occlusion"][0].update(facing=5),
+            ),
             "a middle camera": lambda d: d["view_occlusion"][0].update(
                 camera="middle"
             ),
@@ -931,7 +945,10 @@ class RoomSchemaTests(SchemaChecks, unittest.TestCase):
     def edits(self) -> dict:
         return {
             "another schema": lambda d: d.update(schema="vs.room-x"),
-            "a newer version": lambda d: d.update(schema_version=7),
+            "a newer version": lambda d: d.update(schema_version=8),
+            "the version with numbered view facings": lambda d: d.update(
+                schema_version=6
+            ),
             "the version before placement layers": lambda d: d.update(
                 schema_version=5
             ),

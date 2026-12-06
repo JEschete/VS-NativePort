@@ -54,7 +54,7 @@
           "properties": {
             "tile": {"$ref": "#/$defs/placed_tile", "description": "The tile Ashley is placed on in the target room (Field/RoomLoading.cpp PlaceAshleyAtRoomEntrance)."},
             "drops_in": {"$ref": "#/$defs/drops_in", "description": "True: Ashley drops into the target room onto the tile."},
-            "facing_quadrant": {"$ref": "#/$defs/word", "description": "Facing in quarter turns."},
+            "facing_quadrant": {"$ref": "#/$defs/word", "description": "Facing in quarter turns: 0 faces -z, 1 -x, 2 +z, 3 +x. Placement turns Ashley to it x 64 of 256 (Field/RoomLoading.cpp kFacingQuadrantUnits), the heading TileInFrontOfActor reads back (Field/ChestInteractions.hpp CardinalFacing)."},
             "step": {"type": "boolean", "description": "True: after placement Ashley steps 0x40 world units, along x for an even facing quadrant and along z for an odd one; a facing past 3 takes no step (Field/RoomLoading.cpp EntranceStep)."},
             "walks_in": {"type": "boolean", "description": "True: during the door transition Ashley walks in at half walk speed along her entry facing; false keeps her still (Actors/ActorCommands.cpp UpdateAshleyMovementInput, DoorEntryFacing)."}
           },
@@ -217,7 +217,7 @@
         "slot": {"oneOf": [{"type": "null"}, {"type": "integer", "minimum": 2, "maximum": 9}], "description": "Actor slot 2 to 9; null for none."},
         "tile": {"$ref": "#/$defs/placed_tile", "description": "The spawn tile. A templated enemy stands on floor layer 0 or 1 (Actors/ActorSpawning.cpp RoomEnemyPlacement); an untemplated one on any layer (Field/RoomLoading.cpp SpawnEnemyPlacement)."},
         "drops_in": {"$ref": "#/$defs/drops_in", "description": "Untemplated enemies only: true drops the enemy onto the tile."},
-        "facing_quadrant": {"$ref": "#/$defs/word", "description": "Facing in quarter turns, x 64 of 256 (Field/RoomLoading.cpp kFacingQuadrantUnits)."},
+        "facing_quadrant": {"$ref": "#/$defs/word", "description": "Facing in quarter turns: 0 faces -z, 1 -x, 2 +z, 3 +x. Placement turns the enemy to it x 64 of 256 (Field/RoomLoading.cpp kFacingQuadrantUnits), the heading TileInFrontOfActor reads back (Field/ChestInteractions.hpp CardinalFacing)."},
         "disposition": {"enum": ["peaceful", "neutral", "hostile"], "description": "Spawn flags: peaceful 6, neutral 0, hostile 1 (weapon drawn) (Field/RoomLoading.cpp EnemySpawnFlags); the actor keeps the code in its facing byte."},
         "retain_after_defeat": {"type": "boolean", "description": "True: sets spawn flag 0x80."},
         "palette_set": {"type": "integer", "minimum": 0, "maximum": 1, "description": "The body model's palette set: its palettes are copied from this set's offset in the model (Actors/ActorSpawning.cpp SpawnRoomEnemy; Content/ActorAssets.cpp SetupActorPalettes)."},

@@ -27,7 +27,7 @@
               "required": ["schema", "schema_version"],
               "properties": {
                 "schema": { "const": "vs.room-geometry-gltf", "description": "The payload type (Content/RoomGeometry.hpp kRoomGeometryGltfSchema)." },
-                "schema_version": { "const": 1, "description": "The payload format version (kRoomGeometryGltfSchemaVersion)." }
+                "schema_version": { "const": 2, "description": "The payload format version (kRoomGeometryGltfSchemaVersion); version 1 numbered the facing mask." }
               }
             }
           }
@@ -68,6 +68,10 @@
     }
   },
   "$defs": {
+    "camera_yaw": {
+      "description": "A camera yaw in whole degrees, an eighth of a turn: the camera's angles.vy, 4096 to the turn, where a script camera facing f is f * 45 (Content/RoomGeometry.hpp RoomCameraYaw).",
+      "enum": [0, 45, 90, 135, 180, 225, 270, 315]
+    },
     "whole_triple": {
       "description": "Three whole numbers [x, y, z].",
       "type": "array",
@@ -135,7 +139,7 @@
       "type": "object",
       "additionalProperties": false,
       "required": [
-        "group", "facing_mask", "depth_bias", "angles", "hidden",
+        "group", "culled_camera_yaws", "depth_bias", "angles", "hidden",
         "camera_facing", "full_precision", "disabled", "subdivision",
         "third_person_only"
       ],
@@ -145,11 +149,11 @@
           "minimum": 0,
           "description": "The group's index, which effect scripts, events, view triggers and moving platforms name it by; node n holds group n - 1."
         },
-        "facing_mask": {
-          "type": "integer",
-          "minimum": 0,
-          "maximum": 255,
-          "description": "The camera facing octants the group is drawn for outside first-person view; 255 is always drawn."
+        "culled_camera_yaws": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": { "$ref": "#/$defs/camera_yaw" },
+          "description": "The camera yaws the group is not drawn at outside first-person view, ascending; empty is always drawn, all eight only in first-person view. The game tests the camera's yaw and the yaws 192/4096 of a turn (about 17 degrees) either side, and skips the group when any falls in a listed yaw's eighth of a turn (Field/RoomRendering.cpp RoomViewFacingMask, Render/RoomDraw.cpp IsGroupSkipped); the yaw 0 eighth runs from -255 to 256 in 4096ths. The room file holds the drawn eighths as a mask whose bit (4 - yaw / 45) & 7 is set (Content/RoomGeometry.hpp RoomGeometryGroup facing_mask)."
         },
         "depth_bias": {
           "type": "integer",

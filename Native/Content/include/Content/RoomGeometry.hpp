@@ -53,7 +53,7 @@ inline constexpr std::string_view kRoomGeometryBuffer = "geometry.bin";
 inline constexpr std::string_view kRoomGeometryGltfSchema =
     // NOLINTNEXTLINE(whitespace/indent_namespace): wrapped constant.
     "vs.room-geometry-gltf";
-inline constexpr std::uint32_t kRoomGeometryGltfSchemaVersion = 1;
+inline constexpr std::uint32_t kRoomGeometryGltfSchemaVersion = 2;
 
 inline constexpr std::size_t kRoomTriangleCornerCount = 3;
 inline constexpr std::size_t kRoomQuadCornerCount = 4;
@@ -138,10 +138,29 @@ struct RoomGroupFlags {
 // A facing mask naming every camera octant: the group is always drawn.
 inline constexpr std::uint8_t kRoomAllFacings = 0xFF;
 
+// The authored form names the camera's eighths of a turn by their yaw in
+// whole degrees, 0, 45, ..., 315: the yaw is the camera's angles.vy, 4096 to
+// the turn (RoomViewFacingMask, CameraViewDirection RR), and a script camera
+// facing f turns it to f * 45 degrees (kOrbitStepAngle CAM).
+inline constexpr std::uint32_t kRoomCameraYawStep = 45;
+inline constexpr std::uint32_t kRoomCameraEighths = 8;
+
+// The yaw of camera eighth `eighth`, in degrees.
+[[nodiscard]] constexpr std::uint32_t RoomCameraYaw(
+    std::uint32_t eighth) noexcept {
+  return eighth % kRoomCameraEighths * kRoomCameraYawStep;
+}
+
+// The camera eighth the yaw `value` names; an error naming `where` for
+// anything but 0, 45, ..., 315.
+[[nodiscard]] std::expected<std::uint32_t, std::string> RoomCameraEighthOf(
+    const JsonDocument& value, std::string_view where);
+
 struct RoomGeometryGroup {
   // Camera facing octants (RoomViewFacingMask RR) the group is drawn for
   // outside first-person view: skipped when the camera faces an octant not
-  // in the mask (IsGroupSkipped RD).
+  // in the mask (IsGroupSkipped RD). Bit (4 - e) & 7 is camera eighth e;
+  // the authored form lists the eighths whose bit is clear.
   std::uint8_t facing_mask = kRoomAllFacings;
   RoomGroupFlags flags;
   // Added to every polygon's projected depth (ResolveRoomPolygonDepth RD);

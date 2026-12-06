@@ -11,7 +11,7 @@ All 512 `MAP\MAP*.MPD` files share one format (`Content/MpdFile.hpp`). A file st
 `Content/RoomDefinition.hpp` composes them.
 
 `VS.Extract rooms <datadir> [--force]` (and `extract`, after `tables`) converts every room with converter `mpd-room`
-version 7 (`Extract/RoomConversion.hpp`) into `rooms\<slug>\`:
+version 8 (`Extract/RoomConversion.hpp`) into `rooms\<slug>\`:
 - `room.json` (`vs.room`, [schema](../../Native/Content/schemas/rooms/room.schema.json)): `geometry` names the model;
   `navigation` holds collision, tiles, camera bounds, AI, floor and lock triggers, view occlusion and platforms;
   `effects` holds lighting, texture effects and effect scripts; `gameplay` holds doors, environment, minimap, tiled
@@ -29,10 +29,13 @@ version 7 (`Extract/RoomConversion.hpp`) into `rooms\<slug>\`:
   templated enemy stands on layer 0 or 1. An enemy names its `palette_set` (0 or 1) and `combat_pose` (`idle`,
   `ready`, `alternate-ready`), and an object the `raised_tiles` it sits above its tile; placement bits the game never
   reads stay in the import. Tile cells name the AI's `ai_target_exposed`, `ai_flight_detour_stop` and
-  `ai_walk_detour_stop` tiles, and the weather its `wind_elevation`. A floor trigger needs a `room_trigger` tile cell; the game reads no
+  `ai_walk_detour_stop` tiles, and the weather its `wind_elevation`. Enemy and door entry `facing_quadrant` 0 faces
+  -z, 1 -x, 2 +z and 3 +x. View occlusion names the `camera_yaw` it applies to in degrees (0, 45, ..., 315, a
+  script camera facing times 45). A floor trigger needs a `room_trigger` tile cell; the game reads no
   record without it (#564). Scripts stay byte code until #202.
-- `geometry.gltf` + `geometry.bin` (`vs.room-geometry-gltf`): unlit, nearest-sampled materials with vertex colours;
-  each primitive draws one texture page and palette with one blend mode (`extras.vs`). The 91 script-only rooms have
+- `geometry.gltf` + `geometry.bin` (`vs.room-geometry-gltf` 2): unlit, nearest-sampled materials with vertex colours;
+  each primitive draws one texture page and palette with one blend mode (`extras.vs`). A group lists the
+  `culled_camera_yaws` it is not drawn at outside first-person view. The 91 script-only rooms have
   none.
 - `collision.floor.png` and `collision.ceiling.png`: the height grids.
 - `import\room.json` (`vs.room-import`): the bytes the definition omits, for an exact MPD rebuild.
@@ -62,7 +65,7 @@ definition. It refuses a room without zone tables ("convert the zones first"). A
 is unchanged writes nothing, so edits survive; any changed source or dependency reconverts every room and replaces
 edits, as `--force` does.
 
-The game requires `mpd-room` version 7 and loads each room it reads from `room.json` (`Content/ConvertedRooms.hpp`),
+The game requires `mpd-room` version 8 and loads each room it reads from `room.json` (`Content/ConvertedRooms.hpp`),
 never the disc file or `import\room.json`; the section loader installs the loaded definition as the current room's
 instance (`Field/LoadedRoom.hpp`). The room events load the instance's triggers and scripts, one script image per
 door entry with no offset table, and spawning reads the instance's typed placements. The save summary's artwork

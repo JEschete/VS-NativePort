@@ -128,6 +128,16 @@ inline constexpr std::array<std::string_view, 5> kCompanionNames{
 };
 inline constexpr std::array<std::string_view, 2> kCameraNames{"near", "far"};
 
+// A view occlusion facing is CameraViewDirection (Field/RoomRendering.cpp),
+// ((yaw + 0x900) & 0xFFF) >> 9 of the camera's yaw in 4096ths: the eighth
+// half a turn from the yaw's own (RoomGeometry.hpp RoomCameraYaw). Half a
+// turn twice is none, so this maps either way.
+inline constexpr std::uint32_t kViewFacings = 8;
+[[nodiscard]] constexpr std::uint32_t HalfTurnEighth(
+    std::uint32_t eighth) noexcept {
+  return (eighth + kViewFacings / 2) % kViewFacings;
+}
+
 // 20.12 fixed point per world unit in platform positions.
 inline constexpr double kFixedOne = 4096.0;
 

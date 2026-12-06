@@ -22,7 +22,6 @@ namespace nav = room_navigation;
 using Status = nav::Status;
 
 constexpr std::uint32_t kStepKinds = 4;
-constexpr std::uint32_t kFacings = 8;
 constexpr std::uint32_t kPlatformLinks = 2;
 // Field/PlatformLayers.hpp kFirstPlatformLayer.
 constexpr std::int32_t kFirstPlatformLayer = 2;
@@ -225,7 +224,7 @@ Status ValidateViews(const RoomNavigation& navigation,
     const RoomViewOcclusion& view = navigation.view_occlusion[index];
     const std::string where =
         std::format("navigation.view_occlusion {}", index);
-    if (view.facing >= kFacings) {
+    if (view.facing >= nav::kViewFacings) {
       return std::unexpected(
           std::format("{}: facing {} is not 0 to 7", where, view.facing));
     }

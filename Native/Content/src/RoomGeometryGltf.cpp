@@ -53,6 +53,9 @@ constexpr std::uint32_t kTexelsPerColumn = 4;
 constexpr std::uint32_t kPageTexels = 256;
 constexpr std::uint32_t kMaxPageColumn = 15;
 constexpr std::uint64_t kSubdivisionMax = 3;
+// RoomViewFacingMask RR sets bit ((0x900 - yaw) & 0xFFF) >> 9: camera eighth
+// e is facing mask bit (4 - e) & 7.
+constexpr std::uint32_t kYawZeroFacingBit = 4;
 constexpr std::uint64_t kMaxElements = std::uint64_t{1} << 24;
 // The rotation a group's angles give, 4096 units to a turn.
 constexpr double kAngleUnits = 4096.0;
@@ -353,9 +356,25 @@ Quaternion QuaternionOf(const RoomVector& angles) {
           aw * cz - az * sz};
 }
 
+std::uint32_t FacingBit(std::uint32_t eighth) {
+  return std::uint32_t{1} << ((kYawZeroFacingBit - eighth) %
+                              kRoomCameraEighths);
+}
+
+// The camera yaws whose facing mask bit is clear, ascending.
+Json CulledCameraYaws(std::uint8_t facing_mask) {
+  Json yaws = Json::array();
+  for (std::uint32_t eighth = 0; eighth < kRoomCameraEighths; ++eighth) {
+    if ((facing_mask & FacingBit(eighth)) == 0) {
+      yaws.push_back(RoomCameraYaw(eighth));
+    }
+  }
+  return yaws;
+}
+
 Json GroupExtras(const RoomGeometryGroup& group, std::uint32_t number) {
   return Json{{"group", number},
-              {"facing_mask", group.facing_mask},
+              {"culled_camera_yaws", CulledCameraYaws(group.facing_mask)},
               {"depth_bias", group.depth_bias},
               {"angles", group.angles},
               {"hidden", group.flags.hidden},
@@ -1169,13 +1188,37 @@ Check ReadGroupFlags(const JsonMembers& vs, RoomGroupFlags& flags) {
   return {};
 }
 
+Result<std::uint8_t> FacingMaskOf(const JsonMembers& vs) {
+  constexpr std::string_view kKey = "culled_camera_yaws";
+  auto value = vs.Get(kKey);
+  if (!value) return std::unexpected(value.error());
+  const std::string where = vs.Where(kKey);
+  if (!(*value)->is_array()) {
+    return std::unexpected(
+        std::format("{} must be a list of camera yaws", where));
+  }
+  std::uint32_t mask = kRoomAllFacings;
+  for (std::size_t index = 0; index < (*value)->size(); ++index) {
+    const std::string item = std::format("{}[{}]", where, index);
+    auto eighth = RoomCameraEighthOf((**value)[index], item);
+    if (!eighth) return std::unexpected(eighth.error());
+    if ((mask & FacingBit(*eighth)) == 0) {
+      return std::unexpected(std::format("{} repeats camera yaw {}", item,
+                                         RoomCameraYaw(*eighth)));
+    }
+    mask &= ~FacingBit(*eighth);
+  }
+  return static_cast<std::uint8_t>(mask);
+}
+
 Check ReadGroupValues(const JsonMembers& node, std::uint32_t number,
                       RoomGeometryGroup& group) {
   auto vs = VsExtras(node);
   if (!vs) return std::unexpected(vs.error());
-  if (auto only = vs->Only({"group", "facing_mask", "depth_bias", "angles",
-                            "hidden", "camera_facing", "full_precision",
-                            "disabled", "subdivision", "third_person_only"});
+  if (auto only =
+          vs->Only({"group", "culled_camera_yaws", "depth_bias", "angles",
+                    "hidden", "camera_facing", "full_precision", "disabled",
+                    "subdivision", "third_person_only"});
       !only) {
     return only;
   }
@@ -1185,8 +1228,7 @@ Check ReadGroupValues(const JsonMembers& node, std::uint32_t number,
     return std::unexpected(std::format("{} must be {}, the node's group",
                                        vs->Where("group"), number));
   }
-  auto mask =
-      vs->Unsigned("facing_mask", std::numeric_limits<std::uint8_t>::max());
+  auto mask = FacingMaskOf(*vs);
   auto bias =
       vs->Integer("depth_bias", std::numeric_limits<std::int32_t>::min(),
                   std::numeric_limits<std::int32_t>::max());
@@ -1194,7 +1236,7 @@ Check ReadGroupValues(const JsonMembers& node, std::uint32_t number,
   if (!mask) return std::unexpected(mask.error());
   if (!bias) return std::unexpected(bias.error());
   if (!angles) return std::unexpected(angles.error());
-  group.facing_mask = static_cast<std::uint8_t>(*mask);
+  group.facing_mask = *mask;
   group.depth_bias = static_cast<std::int32_t>(*bias);
   group.angles = *angles;
   return ReadGroupFlags(*vs, group.flags);

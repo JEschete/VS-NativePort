@@ -228,7 +228,9 @@ struct RoomLockTrigger {
 struct RoomViewOcclusion {
   RoomTile tile;
   std::uint32_t layer = 0;
-  std::uint32_t facing = 0;                // the camera's eighth of a turn
+  // CameraViewDirection of the camera's yaw (RoomNavigationCodec.hpp
+  // HalfTurnEighth): 4 is yaw 0, and each step adds an eighth of a turn.
+  std::uint32_t facing = 0;
   bool far_camera = false;                 // the camera's distance mode
   std::vector<std::uint32_t> hide_groups;  // geometry group indexes
   bool operator==(const RoomViewOcclusion&) const = default;

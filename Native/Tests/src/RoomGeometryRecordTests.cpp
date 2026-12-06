@@ -26,6 +26,7 @@
 #include "Content/RoomGeometryLayout.hpp"
 #include "Content/RoomReferences.hpp"
 #include "Content/ZndFile.hpp"
+#include "Field/RoomRendering.hpp"
 #include "Render/RoomDraw.hpp"
 #include "TestSupport/ModelFixtures.hpp"
 #include "TestSupport/MpdRooms.hpp"
@@ -479,6 +480,30 @@ TEST_CASE("The room geometry glTF model writes and reads the sample",
   CHECK(Required(ReadBack(files, textures)) == geometry);
 }
 
+// At an eighth's own yaw the game's facing mask is that eighth's bit alone, so
+// a group culled there is the one whose model lists that yaw.
+TEST_CASE("A culled camera yaw is the eighth the game tests at that yaw",
+          "[content-tables][mpd][room-geom]") {
+  constexpr int kEighthOfTurn = 512;
+  const auto textures = Textures();
+  const content::RoomReferences references = References(textures);
+  for (std::uint32_t eighth = 0; eighth < content::kRoomCameraEighths;
+       ++eighth) {
+    CAPTURE(eighth);
+    content::RoomGeometry geometry = SampleGeometry();
+    geometry.groups.at(0).facing_mask = static_cast<std::uint8_t>(
+        content::kRoomAllFacings ^
+        VS::Field::RoomViewFacingMask(static_cast<int>(eighth) *
+                                      kEighthOfTurn));
+    const auto files = Required(
+        content::RoomGeometryFiles(geometry, references, Spec(textures)));
+    const content::JsonDocument gltf = ParseGltf(files[0].bytes);
+    CHECK(gltf["nodes"][1]["extras"]["vs"]["culled_camera_yaws"] ==
+          content::JsonDocument::array({content::RoomCameraYaw(eighth)}));
+    CHECK(Required(ReadBack(files, textures)) == geometry);
+  }
+}
+
 TEST_CASE("The room geometry import form writes and reads the sample",
           "[content-tables][mpd][room-geom]") {
   const content::RoomGeometryImport import = SampleImport();
@@ -555,10 +580,14 @@ struct GltfRefusal {
   std::string_view error;
 };
 
-constexpr std::array<GltfRefusal, 17> kGltfRefusals{{
-    {[](JsonDocument& g) { g["asset"]["extras"]["vs"]["schema_version"] = 2; },
-     "geometry.gltf is vs.room-geometry-gltf version 2; this build reads "
-     "vs.room-geometry-gltf version 1"},
+constexpr std::array<GltfRefusal, 20> kGltfRefusals{{
+    {[](JsonDocument& g) { g["asset"]["extras"]["vs"]["schema_version"] = 3; },
+     "geometry.gltf is vs.room-geometry-gltf version 3; this build reads "
+     "vs.room-geometry-gltf version 2"},
+    // Version 1 numbered the facing mask.
+    {[](JsonDocument& g) { g["asset"]["extras"]["vs"]["schema_version"] = 1; },
+     "geometry.gltf is vs.room-geometry-gltf version 1; this build reads "
+     "vs.room-geometry-gltf version 2"},
     {[](JsonDocument& g) { g["nodes"][0]["rotation"] = {0.0, 0.0, 0.0, 1.0}; },
      "geometry.gltf.nodes[0].rotation must turn the room 180 degrees about X "
      "([1, 0, 0, 0]) and list every group node in order"},
@@ -611,10 +640,21 @@ constexpr std::array<GltfRefusal, 17> kGltfRefusals{{
      "geometry.gltf.meshes[0].primitives[0].attributes.COLOR_0 is "
      "missing"},
     {[](JsonDocument& g) {
-       g["nodes"][1]["extras"]["vs"]["facing_mask"] = 256;
+       g["nodes"][1]["extras"]["vs"]["culled_camera_yaws"] = {0, 30};
      },
-     "geometry.gltf.nodes[1].extras.vs.facing_mask must be a whole "
-     "number from 0 to 255"},
+     "geometry.gltf.nodes[1].extras.vs.culled_camera_yaws[1] must be a "
+     "camera yaw: 0, 45, 90, 135, 180, 225, 270 or 315"},
+    {[](JsonDocument& g) {
+       g["nodes"][1]["extras"]["vs"]["culled_camera_yaws"] = {270, 0, 270};
+     },
+     "geometry.gltf.nodes[1].extras.vs.culled_camera_yaws[2] repeats camera "
+     "yaw 270"},
+    {[](JsonDocument& g) {
+       auto& vs = g["nodes"][1]["extras"]["vs"];
+       vs.erase("culled_camera_yaws");
+       vs["facing_mask"] = 15;
+     },
+     "geometry.gltf.nodes[1].extras.vs has an unknown member 'facing_mask'"},
     {[](JsonDocument& g) { g["nodes"][1]["translation"] = {0.5, 0, 0}; },
      "geometry.gltf.nodes[1].translation must be 3 whole numbers"},
     {[](JsonDocument& g) { g["extra"] = 1; },

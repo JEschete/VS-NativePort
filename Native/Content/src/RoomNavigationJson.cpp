@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "Content/JsonText.hpp"
+#include "Content/RoomGeometry.hpp"
 #include "Content/RoomNavigation.hpp"
 #include "Content/RoomNavigationCodec.hpp"
 #include "Content/RoomReferences.hpp"
@@ -157,7 +158,7 @@ std::expected<JsonDocument, std::string> LockJson(
 JsonDocument ViewJson(const RoomViewOcclusion& view) {
   return {{"tile", TileJson(view.tile)},
           {"layer", view.layer},
-          {"facing", view.facing},
+          {"camera_yaw", RoomCameraYaw(nav::HalfTurnEighth(view.facing))},
           {"camera", NameOf(nav::kCameraNames, view.far_camera)},
           {"hide_groups", view.hide_groups}};
 }

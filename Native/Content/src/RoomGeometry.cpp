@@ -811,4 +811,17 @@ std::expected<RoomPaletteBinding, std::string> RoomPaletteOf(
   return PaletteOf(clut, textures);
 }
 
+std::expected<std::uint32_t, std::string> RoomCameraEighthOf(
+    const JsonDocument& value, std::string_view where) {
+  const std::optional<std::int64_t> degrees = JsonWholeNumber(value);
+  if (!degrees || *degrees < 0 ||
+      *degrees >= std::int64_t{kRoomCameraYawStep} * kRoomCameraEighths ||
+      *degrees % kRoomCameraYawStep != 0) {
+    return std::unexpected(std::format(
+        "{} must be a camera yaw: 0, 45, 90, 135, 180, 225, 270 or 315",
+        where));
+  }
+  return static_cast<std::uint32_t>(*degrees / kRoomCameraYawStep);
+}
+
 }  // namespace VS::Content

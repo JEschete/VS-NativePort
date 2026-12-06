@@ -161,14 +161,14 @@
     {
       "tile": [1, 1],
       "layer": 0,
-      "facing": 5,
+      "camera_yaw": 45,
       "camera": "far",
       "hide_groups": [0, 2]
     },
     {
       "tile": [2, 1],
       "layer": 1,
-      "facing": 0,
+      "camera_yaw": 180,
       "camera": "near",
       "hide_groups": [1, 0, 2, 1, 0]
     }

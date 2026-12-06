@@ -5,7 +5,7 @@
     "extras": {
       "vs": {
         "schema": "vs.room-geometry-gltf",
-        "schema_version": 1
+        "schema_version": 2
       }
     }
   },
@@ -30,7 +30,7 @@
       "extras": {
         "vs": {
           "group": 0,
-          "facing_mask": 15,
+          "culled_camera_yaws": [0, 225, 270, 315],
           "depth_bias": -5,
           "angles": [0, 1024, 0],
           "hidden": false,
@@ -50,7 +50,7 @@
       "extras": {
         "vs": {
           "group": 1,
-          "facing_mask": 255,
+          "culled_camera_yaws": [],
           "depth_bias": 300,
           "angles": [-100, 200, 4095],
           "hidden": true,
@@ -68,7 +68,7 @@
       "extras": {
         "vs": {
           "group": 2,
-          "facing_mask": 255,
+          "culled_camera_yaws": [],
           "depth_bias": 0,
           "angles": [0, 0, 0],
           "hidden": false,

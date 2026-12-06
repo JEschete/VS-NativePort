@@ -13,6 +13,7 @@
 
 #include "Content/ImageFiles.hpp"
 #include "Content/JsonText.hpp"
+#include "Content/RoomGeometry.hpp"
 #include "Content/RoomNavigation.hpp"
 #include "Content/RoomNavigationCodec.hpp"
 #include "Content/RoomReferences.hpp"
@@ -488,8 +489,8 @@ Result<RoomLockTrigger> LockOf(const JsonDocument& json,
 Result<RoomViewOcclusion> ViewOf(const JsonDocument& json,
                                  const std::string& where) {
   const JsonMembers members(json, where);
-  if (auto only =
-          members.Only({"tile", "layer", "facing", "camera", "hide_groups"});
+  if (auto only = members.Only(
+          {"tile", "layer", "camera_yaw", "camera", "hide_groups"});
       !only) {
     return std::unexpected(only.error());
   }
@@ -497,8 +498,10 @@ Result<RoomViewOcclusion> ViewOf(const JsonDocument& json,
   if (!tile) return std::unexpected(tile.error());
   auto layer = members.Unsigned("layer", kU32Max);
   if (!layer) return std::unexpected(layer.error());
-  auto facing = members.Unsigned("facing", kU32Max);
-  if (!facing) return std::unexpected(facing.error());
+  auto yaw = members.Get("camera_yaw");
+  if (!yaw) return std::unexpected(yaw.error());
+  auto eighth = RoomCameraEighthOf(**yaw, members.Where("camera_yaw"));
+  if (!eighth) return std::unexpected(eighth.error());
   auto camera = NamedMember<std::size_t>(members, "camera", nav::kCameraNames);
   if (!camera) return std::unexpected(camera.error());
   auto groups = ListOf<std::uint32_t>(
@@ -509,7 +512,7 @@ Result<RoomViewOcclusion> ViewOf(const JsonDocument& json,
   if (!groups) return std::unexpected(groups.error());
   return RoomViewOcclusion{.tile = *tile,
                            .layer = static_cast<std::uint32_t>(*layer),
-                           .facing = static_cast<std::uint32_t>(*facing),
+                           .facing = nav::HalfTurnEighth(*eighth),
                            .far_camera = *camera != 0,
                            .hide_groups = std::move(*groups)};
 }

@@ -16,9 +16,11 @@
 #include "Content/JsonText.hpp"
 #include "Content/MpdFields.hpp"
 #include "Content/MpdFile.hpp"
+#include "Content/RoomGeometry.hpp"
 #include "Content/RoomGeometryLayout.hpp"
 #include "Content/RoomNavigation.hpp"
 #include "Content/RoomReferences.hpp"
+#include "Field/RoomRendering.hpp"
 #include "TestSupport/ModelFixtures.hpp"
 #include "TestSupport/MpdRooms.hpp"
 
@@ -412,6 +414,26 @@ TEST_CASE("The navigation form writes and reads the sample",
   CHECK(*read == sample);
 }
 
+// The facing a record matches is CameraViewDirection of the camera's yaw, so
+// a record written for the facing at an eighth's yaw names that yaw.
+TEST_CASE("A view occlusion camera yaw is the yaw the game matches it at",
+          "[content-tables][mpd][room-nav]") {
+  constexpr int kEighthOfTurn = 512;
+  for (std::uint32_t eighth = 0; eighth < content::kRoomCameraEighths;
+       ++eighth) {
+    CAPTURE(eighth);
+    RoomNavigation navigation = SampleNavigation();
+    navigation.view_occlusion[0].facing =
+        static_cast<std::uint32_t>(VS::Field::CameraViewDirection(
+            static_cast<int>(eighth) * kEighthOfTurn));
+    const content::JsonDocument json = Reparsed(
+        Required(content::RoomNavigationJson(navigation, SampleReferences())));
+    CHECK(json["view_occlusion"][0]["camera_yaw"] ==
+          content::RoomCameraYaw(eighth));
+    CHECK(Required(Read(json, navigation)) == navigation);
+  }
+}
+
 TEST_CASE("The navigation import form writes and reads provenance",
           "[content-tables][mpd][room-nav]") {
   const auto decoded =
@@ -723,7 +745,7 @@ struct FormRefusal {
   std::string_view error;
 };
 
-constexpr std::array<FormRefusal, 13> kFormRefusals{{
+constexpr std::array<FormRefusal, 15> kFormRefusals{{
     {[](content::JsonDocument& json) { json["extra"] = 1; },
      "navigation has an unknown member 'extra'"},
     {[](content::JsonDocument& json) { json.erase("locks"); },
@@ -741,6 +763,16 @@ constexpr std::array<FormRefusal, 13> kFormRefusals{{
      },
      "navigation.view_occlusion[0].camera must be one of near, far, not "
      "\"middle\""},
+    {[](content::JsonDocument& json) {
+       json["view_occlusion"][0]["camera_yaw"] = 30;
+     },
+     "navigation.view_occlusion[0].camera_yaw must be a camera yaw: 0, 45, "
+     "90, 135, 180, 225, 270 or 315"},
+    // Schema 6's numbered view facing.
+    {[](content::JsonDocument& json) {
+       json["view_occlusion"][0]["facing"] = 5;
+     },
+     "navigation.view_occlusion[0] has an unknown member 'facing'"},
     {[](content::JsonDocument& json) {
        json["floor_triggers"][0].erase("trap");
      },

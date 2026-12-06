@@ -80,7 +80,7 @@
       "items": { "$ref": "#/$defs/lock" }
     },
     "view_occlusion": {
-      "description": "Which geometry groups to hide for a camera tile and facing (ApplyCameraGeometryOcclusion); the first match wins.",
+      "description": "Which geometry groups to hide for a camera tile and yaw (ApplyCameraGeometryOcclusion); the first match wins.",
       "type": "array",
       "items": { "$ref": "#/$defs/view" }
     },
@@ -392,15 +392,13 @@
       "description": "A view occlusion record (Content/RoomNavigation.hpp RoomViewOcclusion; Field/RoomRendering.cpp ApplyCameraGeometryOcclusion).",
       "type": "object",
       "additionalProperties": false,
-      "required": ["tile", "layer", "facing", "camera", "hide_groups"],
+      "required": ["tile", "layer", "camera_yaw", "camera", "hide_groups"],
       "properties": {
         "tile": { "$ref": "#/$defs/tile", "description": "The camera tile [x, z] the record applies to." },
         "layer": { "$ref": "#/$defs/uint32", "description": "The floor layer of the camera query, matched exactly (Field/RoomRendering.cpp OcclusionQuery floor_layer)." },
-        "facing": {
-          "description": "The camera's eighth of a turn.",
-          "type": "integer",
-          "minimum": 0,
-          "maximum": 7
+        "camera_yaw": {
+          "description": "The camera yaw in whole degrees the record applies to: the camera's angles.vy, 4096 to the turn, where a script camera facing f is f * 45. It matches the eighth of a turn the yaw rounds to; yaw 0 covers -256 to 255 in 4096ths. The room file holds the eighth half a turn away, (yaw / 45 + 4) & 7 (Field/RoomRendering.cpp CameraViewDirection; Content/RoomNavigationCodec.hpp HalfTurnEighth).",
+          "enum": [0, 45, 90, 135, 180, 225, 270, 315]
         },
         "camera": {
           "description": "The camera's distance mode.",
