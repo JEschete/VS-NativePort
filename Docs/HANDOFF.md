@@ -2,7 +2,7 @@
 
 ## Current state
 
-Verified code revision: `main` at `1d194ac2f93affbf39f322a62e6de5d25303cd7f`.
+Verified code revision: `main` at `69073daa85b7d182671f9b9515247300a6965df8`.
 The owner authorized work through closure of
 [#199](https://github.com/JEschete/VS-NativePort/issues/199), including its blockers.
 It remains open: catalog prerequisites do not establish production enemy or typed zone adoption.
@@ -69,10 +69,15 @@ The [assembly checkpoint](https://github.com/JEschete/VS-NativePort/issues/199#i
 provides `EquipmentTemplateCatalog`: owned weapon/shield assemblies, replaceable ordered
 socket arrays, native-text names and the real equipment-kind resolver for loadouts. Blade/grip
 compatibility shares the menu's table. Blade-only assemblies retain no grip/sockets.
-Current work adds `ValidateEnemyBinding`: actual equipment-snapshot revalidation, named-part
+The [binding checkpoint](https://github.com/JEschete/VS-NativePort/issues/199#issuecomment-7468775435)
+adds `ValidateEnemyBinding`: actual equipment-snapshot revalidation, named-part
 checks and refusal of positive drops from absent equipment or blade-only weapons. Zero-chance
 absent slots remain valid. This validator does not execute loot or provide production adoption.
-Next integrate it into complete EnemyDef/Spawn loading, then source producers and adoption.
+Current work is `EnemyCatalog`, which integrates the validator with owned species/loadout/loot/
+equipment dependencies and inherited initial stats, movement and status scalars, native-text
+name overrides and body-validated archetype overrides. It is not the complete EnemyDef model:
+part stats, mobility/target references, actions/animations, DP-splash maps and AI parameters remain.
+Next complete those models and Spawn loading, then source producers and adoption.
 Final supplied part stats must not receive material bonuses again. Mutable instances belong to the existing
 player equipment system.
 

@@ -82,16 +82,6 @@ constexpr std::array<EnumValue, 4> kTileStepLimits{{
     {2, "three-tiles"},
     {3, "four-tiles"},
 }};
-constexpr std::array<EnumValue, 8> kMovementFlags{{
-    {0x01, "stationary-marker"},
-    {0x02, "walk"},
-    {0x04, "run"},
-    {0x08, "fixed-distance"},
-    {0x10, "flight-walk"},
-    {0x20, "flight-run"},
-    {0x40, "drop-walk"},
-    {0x80, "drop-run"},
-}};
 // A part's category names a different list for each kind of part: blades
 // kBladeCategories, grips kGripTypes, shields, armour and accessories
 // kWornCategories, and gems none.
@@ -579,7 +569,7 @@ void AddEnemyIdentityFields(TableLayout& table) {
       "alone grants no locomotion capability. Exact flight-walk/flight-run "
       "starts airborne; exact drop-walk/drop-run starts jumping. Combinations "
       "do not select those initial placements. Not equipment material",
-      kMovementFlags, "material");
+      kEnemyMovementFlags, "material");
   table.Add("walk_speed", enemy_layout::kWalkSpeed, 1, false,
             "walking speed; the enemy walks at 9/10 of it");
   // decomp: func_800E6178 (src/BATTLE/BATTLE.PRG/7CD68.c:342) packs this
@@ -592,7 +582,7 @@ void AddEnemyIdentityFields(TableLayout& table) {
       "retains its walk_speed bit test instead. fixed-distance "
       "fixes the AI move distance to this step unless movement_class already "
       "selects fixed-distance. none or stationary-marker grants no capability",
-      kMovementFlags);
+      kEnemyMovementFlags);
   table.Add("run_speed", enemy_layout::kRunSpeed, 1, false,
             "running speed; the enemy runs at 9/10 of it");
   // decomp: applyStatus (src/BATTLE/BATTLE.PRG/146C.c:11129) masks the

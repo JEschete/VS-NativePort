@@ -151,6 +151,19 @@ inline constexpr std::array<EnumValue, 4> kFleeRules{{
     {3, "on-sight-of-hostile"},
 }};
 
+// ActorSpawning and the AI locomotion rules use these independent capabilities
+// for the walking and alternate gaits; they are not equipment materials.
+inline constexpr std::array<EnumValue, 8> kEnemyMovementFlags{{
+    {0x01, "stationary-marker"},
+    {0x02, "walk"},
+    {0x04, "run"},
+    {0x08, "fixed-distance"},
+    {0x10, "flight-walk"},
+    {0x20, "flight-run"},
+    {0x40, "drop-walk"},
+    {0x80, "drop-run"},
+}};
+
 // The names of a domain whose codes count from 0, in code order: the column
 // or member names of a rating per damage type, class or affinity.
 template <std::size_t kCount>

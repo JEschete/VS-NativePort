@@ -21,6 +21,7 @@
 #include "Content/BodyPlanCatalog.hpp"
 #include "Content/CatalogDatabase.hpp"
 #include "Content/DataStore.hpp"
+#include "Content/EnemyCatalog.hpp"
 #include "Content/EnemyLootCatalog.hpp"
 #include "Content/EquipmentTemplateCatalog.hpp"
 #include "Content/JsonText.hpp"
@@ -1060,7 +1061,237 @@ content::LoadoutCatalog AssemblyLoadouts(
   if (!loadouts) FAIL(loadouts.error());
   return std::move(*loadouts);
 }
+
+content::EnemyCatalogDependencies EnemyDependencies() {
+  auto equipment = Assemblies();
+  auto loadouts = AssemblyLoadouts(equipment);
+  return {.species = Species(),
+          .equipment = std::move(equipment),
+          .loadouts = std::move(loadouts),
+          .loot = LootCatalog()};
+}
+
+void SetEnemyCell(ArmorCells& cells, std::string_view name,
+                  std::string_view value) {
+  SetTemplateCell(content::EnemyTableSpec(), cells, name, value);
+}
+
+std::vector<ArmorCells> EnemyRows() {
+  ArmorCells base(content::EnemyTableSpec().columns.size(), "0");
+  SetEnemyCell(base, "id", "enemy.training");
+  SetEnemyCell(base, "extends", "");
+  SetEnemyCell(base, "species", "species.training");
+  SetEnemyCell(base, "name", "");
+  SetEnemyCell(base, "archetype", "");
+  SetEnemyCell(base, "loadout", "loadout.training");
+  SetEnemyCell(base, "loot", "loot.training");
+  SetEnemyCell(base, "hp", "70000");
+  SetEnemyCell(base, "mp", "17");
+  SetEnemyCell(base, "strength", "400");
+  SetEnemyCell(base, "reach", "33");
+  SetEnemyCell(base, "movement_class", "walk|flight-walk");
+  SetEnemyCell(base, "walk_speed", "300");
+  SetEnemyCell(base, "gait_class", "run");
+  SetEnemyCell(base, "status_immunities", "poison|spell-immunity");
+  ArmorCells child(base.size());
+  SetEnemyCell(child, "id", "enemy.child");
+  SetEnemyCell(child, "extends", "enemy.training");
+  SetEnemyCell(child, "hp", "0");
+  SetEnemyCell(child, "mp", "0");
+  SetEnemyCell(child, "name", "none");
+  SetEnemyCell(child, "movement_class", "none");
+  SetEnemyCell(child, "status_immunities", "none");
+  return {std::move(child), std::move(base)};
+}
+
+content::EnemyCatalog Enemies(std::span<const ArmorCells> rows) {
+  auto catalog = content::EnemyCatalog::Parse(
+      content::FormatTable(content::EnemyTableSpec(), rows),
+      EnemyDependencies(), SpeciesNames(), SpeciesBody);
+  if (!catalog) FAIL(catalog.error());
+  return std::move(*catalog);
+}
+
+const content::EnemyDefinition& Enemy(const content::EnemyCatalog& catalog,
+                                      std::string_view id) {
+  const auto ref = catalog.Find(id);
+  const auto* definition = ref ? catalog.Get(*ref) : nullptr;
+  if (definition == nullptr) FAIL("Missing enemy definition");
+  return *definition;
+}
+
+void WriteEnemies(const WorkshopRecipeRoot& root) {
+  const auto source = content::EnemyCatalogSource();
+  auto path = root.Root() / source.file;
+  Write(path, content::FormatTable(source.spec, EnemyRows()));
+  path.replace_extension(".schema.json");
+  Write(path, content::FormatTableSchema(source.spec));
+}
+
+content::CatalogDatabase EnemyDatabase(const WorkshopRecipeRoot& root) {
+  const std::array sources{content::EnemyCatalogSource()};
+  const std::array identities{
+      content::CatalogIdentitySource{"species", {"species.training"}},
+      content::CatalogIdentitySource{"loadouts", {"loadout.training"}},
+      content::CatalogIdentitySource{"loot", {"loot.training", "loot.empty"}},
+      content::CatalogIdentitySource{
+          "archetypes", {"archetype.training", "archetype.altered"}},
+      content::CatalogIdentitySource{"native-text", {"text.species.training"}},
+  };
+  auto database =
+      content::CatalogDatabase::Load(root.Root(), sources, true, identities);
+  if (!database) FAIL(database.error());
+  return std::move(*database);
+}
+
+content::EnemyCatalog EnemiesFromDatabase(
+    const content::CatalogDatabase& database) {
+  auto catalog = content::EnemyCatalog::Load(database, EnemyDependencies(),
+                                             SpeciesNames(), SpeciesBody);
+  if (!catalog) FAIL(catalog.error());
+  return std::move(*catalog);
+}
 }  // namespace
+
+TEST_CASE(
+    "Enemy scalars inherit without narrow storage and preserve explicit zeros",
+    "[enemy-catalog]") {
+  const auto catalog = Enemies(EnemyRows());
+  const auto& base = Enemy(catalog, "enemy.training");
+  const auto& child = Enemy(catalog, "enemy.child");
+  CHECK(base.stats.hp == 70000);
+  CHECK(base.stats.reach == 33);
+  CHECK(base.movement.walk_speed == 300);
+  CHECK(child.stats.hp == 0);
+  CHECK(child.stats.mp == 0);
+  CHECK(child.stats.strength == 400);
+  CHECK(child.movement.walk_speed == base.movement.walk_speed);
+}
+
+TEST_CASE("Enemy names archetypes and flags resolve after inheritance",
+          "[enemy-catalog]") {
+  const auto catalog = Enemies(EnemyRows());
+  const auto& base = Enemy(catalog, "enemy.training");
+  const auto& child = Enemy(catalog, "enemy.child");
+  CHECK(base.name == "text.species.training");
+  CHECK_FALSE(child.name);
+  CHECK(base.archetype == "archetype.training");
+  CHECK(base.movement.movement_class == 0x12);
+  CHECK(child.movement.movement_class == 0);
+  CHECK(child.movement.gait_class == 4);
+  CHECK(base.status_immunities == 0x80004000U);
+  CHECK(child.status_immunities == 0);
+}
+
+TEST_CASE("Enemy definitions own their relational catalogs and scoped handles",
+          "[enemy-catalog]") {
+  const auto catalog = Enemies(EnemyRows());
+  const auto copy = catalog;
+  const auto other = Enemies(EnemyRows());
+  const auto ref = catalog.Find("enemy.training");
+  if (!ref) FAIL("Missing enemy");
+  CHECK(copy.Get(*ref) != nullptr);
+  CHECK(other.Get(*ref) == nullptr);
+  CHECK(catalog.Get({}) == nullptr);
+  const auto& definition = Enemy(copy, "enemy.training");
+  CHECK(copy.Dependencies().species.Get(definition.species) != nullptr);
+  CHECK(copy.Dependencies().loadouts.Get(definition.loadout) != nullptr);
+  CHECK(copy.Dependencies().loot.Get(definition.loot) != nullptr);
+}
+
+TEST_CASE("Enemy loading rejects incomplete invalid and missing dependencies",
+          "[enemy-catalog]") {
+  const auto [column, value] = GENERATE(table<std::string, std::string>({
+      {"hp", ""},
+      {"hp", "-1"},
+      {"hp", "4294967296"},
+      {"extends", "enemy.training"},
+      {"extends", "enemy.deleted"},
+      {"id", "enemy.child"},
+      {"species", "species.deleted"},
+      {"loadout", "loadout.deleted"},
+      {"loot", "loot.deleted"},
+      {"name", "text.deleted"},
+      {"archetype", "archetype.deleted"},
+      {"movement_class", "missing-capability"},
+      {"status_immunities", "missing-status"},
+  }));
+  auto rows = EnemyRows();
+  SetEnemyCell(rows[1], column, value);
+  const auto refused = content::EnemyCatalog::Parse(
+      content::FormatTable(content::EnemyTableSpec(), rows),
+      EnemyDependencies(), SpeciesNames(), SpeciesBody);
+  if (refused) FAIL("Invalid enemy was accepted");
+  CHECK(refused.error().contains(column));
+  CHECK(refused.error().contains("enemies.csv"));
+}
+
+TEST_CASE("Enemy binding validates the current body and equipment graph",
+          "[enemy-catalog]") {
+  auto rows = EnemyRows();
+  SetEnemyCell(rows[0], "archetype", "archetype.altered");
+  const auto overridden = Enemies(rows);
+  CHECK(Enemy(overridden, "enemy.child").archetype == "archetype.altered");
+  const auto refused = content::EnemyCatalog::Parse(
+      content::FormatTable(content::EnemyTableSpec(), rows),
+      EnemyDependencies(), SpeciesNames(),
+      [](std::string_view id) -> std::expected<std::size_t, std::string> {
+        if (id == "archetype.altered") return 2;
+        return SpeciesBody(id);
+      });
+  if (refused) FAIL("Incompatible archetype override was accepted");
+  CHECK(refused.error().contains("archetype"));
+  auto dependencies = EnemyDependencies();
+  auto texts = AssemblyFixture();
+  texts[0].replace(texts[0].find("weapon.training"),
+                   std::string_view("weapon.training").size(), "weapon.other");
+  dependencies.equipment = Assemblies(texts);
+  const auto stale = content::EnemyCatalog::Parse(
+      content::FormatTable(content::EnemyTableSpec(), EnemyRows()),
+      std::move(dependencies), SpeciesNames(), SpeciesBody);
+  if (stale) FAIL("Stale loadout was accepted by the enemy loader");
+  CHECK(stale.error().contains("weapon.training"));
+}
+
+TEST_CASE(
+    "Enemy SQL layers expand before typed publication and keep old snapshots",
+    "[enemy-catalog][catalog-layers]") {
+  const WorkshopRecipeRoot root;
+  WriteEnemies(root);
+  Layers(root);
+  auto first_database = EnemyDatabase(root);
+  const auto first = EnemiesFromDatabase(first_database);
+  Publish(first_database);
+  Write(root.Root() / "mod" / content::kEnemiesPath,
+        "id,hp\nenemy.training,90000\nenemy.child,1200\n");
+  const auto second_database = EnemyDatabase(root);
+  const auto second = EnemiesFromDatabase(second_database);
+  CHECK(Enemy(first, "enemy.training").stats.hp == 70000);
+  CHECK(Enemy(second, "enemy.training").stats.hp == 90000);
+  CHECK(Enemy(second, "enemy.child").stats.hp == 1200);
+}
+
+TEST_CASE("Cached enemy scalars still require current text and body validation",
+          "[enemy-catalog][catalog-cache]") {
+  const WorkshopRecipeRoot root;
+  WriteEnemies(root);
+  auto database = EnemyDatabase(root);
+  static_cast<void>(EnemiesFromDatabase(database));
+  Publish(database);
+  const auto cached = EnemyDatabase(root);
+  CHECK(cached.CacheHit());
+  const auto names_missing =
+      content::EnemyCatalog::Load(cached, EnemyDependencies(), {}, SpeciesBody);
+  if (names_missing) FAIL("Cached enemy accepted missing name");
+  CHECK(names_missing.error().contains("name"));
+  const auto body_missing = content::EnemyCatalog::Load(
+      cached, EnemyDependencies(), SpeciesNames(),
+      [](std::string_view) -> std::expected<std::size_t, std::string> {
+        return std::unexpected("body dependency deleted");
+      });
+  if (body_missing) FAIL("Cached enemy accepted missing body");
+  CHECK(body_missing.error().contains("body dependency deleted"));
+}
 
 TEST_CASE("Enemy equipment binding retains zero-chance absent slots",
           "[enemy-equipment-binding]") {

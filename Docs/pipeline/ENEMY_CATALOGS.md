@@ -2,6 +2,47 @@
 
 [Zone pipeline, section 6.9](ZONES.md)
 
+## Enemy scalar graph
+
+`Content::EnemyCatalog` owns inherited scalar enemy definitions and their species/body-plan,
+equipment, loadout and loot catalogs. This is a partial EnemyDef implementation under
+[#199](https://github.com/JEschete/VS-NativePort/issues/199): part statistics, mobility/target
+part references, action/animation bindings, DP-splash maps and AI parameters are still pending.
+It is not yet a source converter, production `DataStore` registration or actor builder.
+
+`catalogs/enemies/enemies.csv` has these columns:
+
+| Columns | Contract |
+|---|---|
+| `id,extends` | Stable enemy identity and optional parent; `none` clears the parent. |
+| `species,loadout,loot` | Required after inheritance, including explicit empty loadout/loot definitions when appropriate. |
+| `name` | Optional native-text override. A blank root uses the species name; `none` explicitly makes the enemy unnamed. |
+| `archetype` | Optional appearance override. A blank root uses the species archetype. |
+| `hp,mp,strength,intelligence,agility` | Initial values before the existing spawn variance and stat clamp. Zero MP consumes no variance draw in the native rule. |
+| `reach` | Added to each weapon range extent, in 32-world-unit steps. |
+| `recovery_delay_bonus` | Added to applicable action delays before their 256/35 battle-update scaling. |
+| `movement_class,walk_speed,gait_class,run_speed` | Named walking/alternate capability sets and speeds before the existing 9/10 spawn scaling. Exact flight/drop walking gaits also control initial placement; alternate gaits do not. |
+| `status_immunities` | Shared named status flags; spell-immunity also starts active under the native spawn rule. |
+
+Layers merge before scalar inheritance; blank values inherit, explicit zero/`none` overrides.
+Species name/archetype defaults resolve after inheritance. All numeric/capability/status fields
+must be complete afterward. Quantities have unsigned 32-bit storage rather than the original
+byte/halfword limits. This is a storage contract, not wider live arithmetic or changed gameplay
+clamps. Movement uses the same eight named capabilities as the import tables; status names
+come from `StatusFlags`.
+
+`Parse` and `Load` resolve species, loadout and loot handles into the owned dependency snapshot,
+then call `EquipmentTemplateCatalog::ValidateEnemyBinding`. Both default and overridden
+archetypes must pass the required body producer and species body-plan skeleton check. Native-text
+and body dependencies revalidate even on a SQL cache hit; body resolution is reused only within
+one load. Missing references, incomplete rows, cycles, incompatible bodies and equipment/loot
+graphs fail with source-row context before publication.
+
+`EnemyCatalogSource` registers the schema with the existing layer/SQLite compiler. Dense enemy
+handles are catalog-owned; copying a snapshot retains its handles, unrelated catalogs reject
+them, and loading new layers does not mutate an earlier snapshot. The future complete enemy
+loader must finish the pending graph checks before production cache publication/adoption.
+
 ## Species
 
 `Content::SpeciesCatalog` binds species identities to owned body plans and validated archetypes.
