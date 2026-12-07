@@ -2,7 +2,7 @@
 
 ## Current state
 
-Verified base revision: `main` at `546e8c5e7e851c4195b9ea4151e3b7d2b7dcc043`.
+Verified base revision: `main` at `55f395f327b8a52a60c17061e1dfa13b1a1ea575`.
 The owner authorized work through closure of
 [#199](https://github.com/JEschete/VS-NativePort/issues/199), including its blockers.
 It remains open: catalog prerequisites do not establish production enemy or typed zone adoption.
@@ -21,6 +21,9 @@ It remains open: catalog prerequisites do not establish production enemy or type
   and actual action dependencies. Special animation banks require producer validation against
   each resolved archetype, including cache hits.
   [Catalog checkpoint](https://github.com/JEschete/VS-NativePort/issues/199#issuecomment-7470456266).
+- Optional per-enemy import provenance records source identity/hash/location and original selectors.
+  It never inherits onto an authored child and is not a gameplay fallback;
+  [provenance checkpoint](https://github.com/JEschete/VS-NativePort/issues/199#issuecomment-7472533779).
 - Stable-ID model and bank readers are published;
   [producer checkpoint](https://github.com/JEschete/VS-NativePort/issues/199#issuecomment-7471299728).
   Typed archetype assembly now owns all declared components without reconstructing a ZUD.
@@ -34,13 +37,18 @@ Continue #199 using its bounded #200/#58/#47 handoffs and the
 [data contracts](plan/DATA_CONTRACTS.md). Do not substitute full neighboring-issue closure
 for a verified shared contract or weaken #199's own gates.
 
-The archetype checkpoint's exact-revision CI passed. Current work verifies the concrete enemy
-animation resolver: actual archetype and bank producers feed the typed compatibility check even
-when SQL rows come from cache;
+The archetype and concrete enemy-animation checkpoints have passed exact-revision CI.
+Actual archetype and bank producers feed the typed compatibility check even when SQL rows come from cache;
 [binding checkpoint](https://github.com/JEschete/VS-NativePort/issues/199#issuecomment-7472106836).
-Confirm its exact-revision CI, then implement complete resource/catalog
-registration, import provenance and Spawn loading, source conversion, all-zone reconciliation and
-production adoption.
+Current work publishes the verified provenance relation and confirms its exact-revision CI.
+Next implement the remaining consumed definition fields and native resource/catalog registration,
+room-owned Spawn loading, source conversion, all-zone reconciliation and production adoption.
+
+Do not replace a template's actor/model selector with the archetype header's visual model ID.
+Allocation, secondary-body policy and script actor lookup consume the template identity.
+`ZoneEnemyModel(zud)` also reads the selected template's model byte, not the ZUD header.
+Original selectors are now preserved as provenance, but their native runtime binding remains pending;
+[identity trace](https://github.com/JEschete/VS-NativePort/issues/199#issuecomment-7472322895).
 
 Archetype assembly preserves declared banks separately from playback binding. Native
 `ParseBattleSequence` deliberately ignores a nonzero bone-count mismatch; do not reject a whole

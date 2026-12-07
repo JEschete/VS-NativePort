@@ -2830,7 +2830,8 @@ std::vector<content::CatalogTableSource> WriteArchetypeEnemies(
       std::string("id\nactions.fixture\n"),
       std::string(
           "id,set,order,action,animation\n"
-          "binding.fixture,actions.fixture,0,none,animation.obj.4f_bt1\n")};
+          "binding.fixture,actions.fixture,0,none,animation.obj.4f_bt1\n"),
+      content::FormatTable(enemies[7].spec, {})};
   for (std::size_t index = 0; index < enemies.size(); ++index) {
     WriteSpeciesTable(root, enemies[index], texts[index]);
     tables.push_back(enemies[index]);

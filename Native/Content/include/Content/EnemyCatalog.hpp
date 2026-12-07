@@ -38,7 +38,10 @@ inline constexpr std::string_view kEnemyActionSetsPath{
 inline constexpr std::string_view kEnemyActionsPath{
     "catalogs/enemies/enemy-actions.csv",
 };
-inline constexpr std::size_t kEnemyCatalogTableCount = 7;
+inline constexpr std::string_view kEnemyImportsPath{
+    "catalogs/enemies/enemy-imports.csv",
+};
+inline constexpr std::size_t kEnemyCatalogTableCount = 8;
 using EnemyCatalogTexts =
     // NOLINTNEXTLINE(whitespace/indent_namespace): wrapped array alias.
     std::array<std::string_view, kEnemyCatalogTableCount>;
@@ -120,6 +123,19 @@ struct EnemyAiParameters {
   bool operator==(const EnemyAiParameters&) const = default;
 };
 
+// Original source values, not inherited gameplay settings or native identity.
+struct EnemyImportProvenance {
+  std::string source;
+  std::string source_sha256;
+  std::uint32_t zone_index = 0;
+  std::uint32_t template_index = 0;
+  std::uint32_t template_offset = 0;
+  std::uint16_t sub_type = 0;
+  std::uint8_t model_id = 0;
+  std::uint32_t ai_settings = 0;
+  bool operator==(const EnemyImportProvenance&) const = default;
+};
+
 struct EnemyDefinition {
   std::string id;
   SpeciesRef species;
@@ -134,6 +150,7 @@ struct EnemyDefinition {
   std::vector<EnemyPartDefinition> parts;
   std::vector<EnemyMobilityPart> mobility;
   std::string default_target_part;
+  std::optional<EnemyImportProvenance> import;
 };
 
 struct EnemyRef {
@@ -161,7 +178,7 @@ using EnemyAnimationResolver =
 class EnemyCatalog {
  public:
   // Texts follow EnemyCatalogSources: enemies, part stats, damage shares,
-  // mobility sets/bindings and action sets/bindings.
+  // mobility sets/bindings, action sets/bindings and import provenance.
   [[nodiscard]] static std::expected<EnemyCatalog, std::string> Parse(
       const EnemyCatalogTexts& texts, EnemyCatalogDependencies dependencies,
       const NativeTextCatalog& names, const SpeciesBodyResolver& resolve_body,
@@ -199,6 +216,7 @@ class EnemyCatalog {
 [[nodiscard]] const TableSpec& EnemyMobilityPartTableSpec();
 [[nodiscard]] const TableSpec& EnemyActionSetTableSpec();
 [[nodiscard]] const TableSpec& EnemyActionTableSpec();
+[[nodiscard]] const TableSpec& EnemyImportTableSpec();
 [[nodiscard]] std::array<CatalogTableSource, kEnemyCatalogTableCount>
 EnemyCatalogSources();
 

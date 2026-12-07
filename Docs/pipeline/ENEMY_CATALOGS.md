@@ -7,7 +7,7 @@
 `Content::EnemyCatalog` owns inherited enemy scalars/part maps, AI parameters, mobility/target/action
 bindings and their species/body-plan, equipment, loadout, loot and action catalogs.
 This is a partial EnemyDef implementation under
-[#199](https://github.com/JEschete/VS-NativePort/issues/199): complete import provenance is still pending.
+[#199](https://github.com/JEschete/VS-NativePort/issues/199), including optional original-record provenance.
 It is not yet a source converter, production `DataStore` registration or actor builder.
 
 `catalogs/enemies/enemies.csv` has these columns:
@@ -40,11 +40,39 @@ and body dependencies revalidate even on a SQL cache hit; body resolution is reu
 one load. Missing references, incomplete rows, cycles, incompatible bodies and equipment/loot
 graphs fail with source-row context before publication.
 
-`EnemyCatalogSources` registers the enemy, part, damage-share, mobility and action schemas with the existing
+`EnemyCatalogSources` registers the enemy, part, damage-share, mobility, action and import schemas with the existing
 layer/SQLite compiler. Dense enemy
 handles are catalog-owned; copying a snapshot retains its handles, unrelated catalogs reject
 them, and loading new layers does not mutate an earlier snapshot. The future complete enemy
 loader must finish the pending graph checks before production cache publication/adoption.
+
+### Original-record provenance
+
+`catalogs/enemies/enemy-imports.csv` has at most one row per enemy, keyed by the enemy's `id`.
+Its other columns are `source,source_sha256,zone_index,template_index,template_offset,sub_type,model_id,ai_settings`.
+The source is a canonical data-relative ZND path and its lowercase SHA-256 digest. The zone selector,
+zero-based template index and byte offset from the ZND start identify the original record.
+The remaining fields retain its original 16-bit actor subtype, 8-bit actor/model selector and
+32-bit packed AI settings, including preset distinctions which resolved native values can share.
+These source widths do not constrain native definition identities or quantities.
+
+An imported record's provenance is independent of authored gameplay values. It is **not inherited**:
+a native variant may inherit all gameplay fields without claiming to be its parent's original record.
+An absent row means no original record, not source index zero. Zero is valid in every numeric source field.
+Layers may explicitly add, patch or remove a provenance row; SQL cache invalidation and typed validation
+apply as for the other enemy tables. Missing owners, duplicate owners, malformed hashes, unsafe paths
+and out-of-range source fields fail before a catalog is returned. Earlier snapshots keep their owned values.
+
+This table records provenance; it does not authenticate an original file or re-read disc data at runtime.
+The converter/manifest boundary must validate source contents, record offsets and dependency hashes.
+Source emission and full corpus comparison remain pending.
+
+The template `model_id` is not interchangeable with the ZUD header's visual model ID.
+`SpawnRoomEnemy` uses the former for allocation, secondary-body policy and actor identity, but
+`ZoneEnemyModel` for its body request. That method reads the selected zone template's model byte,
+not the ZUD header. `FindActorByModelId` and event actor references also consume
+the actor identity. Native runtime adoption must preserve that distinction explicitly; it must not
+infer actor identity from appearance or use this original-record table as a gameplay-settings fallback.
 
 ### Named-part statistics and directed damage shares
 

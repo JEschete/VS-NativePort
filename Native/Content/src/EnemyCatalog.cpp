@@ -13,8 +13,10 @@
 #include <utility>
 #include <vector>
 
+#include "Content/ConversionManifest.hpp"
 #include "Content/EquipmentTemplateFields.hpp"
 #include "Content/GameplayDomains.hpp"
+#include "Content/JsonText.hpp"
 #include "Content/StatusCatalog.hpp"
 #include "Content/TextCatalogRegistration.hpp"
 #include "Platform/Paths.hpp"
@@ -106,6 +108,54 @@ constexpr std::array<EnumValue, 3> kTrapMarks{{
 }};
 constexpr std::uint32_t kMaxWanderRestartExponent = 30;
 constexpr std::uint32_t kFullViewAngleDegrees = 360;
+constexpr std::size_t kImportTable = 7;
+enum ImportColumn : std::size_t {
+  kImportSource = 1,
+  kImportHash,
+  kImportZone,
+  kImportIndex,
+  kImportOffset,
+  kImportSubType,
+  kImportModel,
+  kImportAi,
+};
+using Imports = std::map<std::string, EnemyImportProvenance, std::less<>>;
+
+std::expected<Imports, std::string> ReadImports(
+    std::span<const TableRow> rows, std::span<const TableRow> enemies) {
+  std::set<std::string_view> owners;
+  for (const auto& enemy : enemies) owners.insert(enemy.cells[kId]);
+  Imports imports;
+  for (const auto& row : rows) {
+    if (!owners.contains(row.cells[kId])) {
+      return std::unexpected(
+          CellError(row.source, row.line, "id",
+                    "missing enemy '" + row.cells[kId] + "'"));
+    }
+    if (!IsDataRelativePath(row.cells[kImportSource])) {
+      return std::unexpected(CellError(row.source, row.line, "source",
+                                       "expected a data-relative source path"));
+    }
+    if (!IsLowercaseSha256(row.cells[kImportHash])) {
+      return std::unexpected(CellError(row.source, row.line, "source_sha256",
+                                       "expected a lowercase SHA-256 digest"));
+    }
+    imports.emplace(
+        row.cells[kId],
+        EnemyImportProvenance{
+            .source = row.cells[kImportSource],
+            .source_sha256 = row.cells[kImportHash],
+            .zone_index = static_cast<std::uint32_t>(row.values[kImportZone]),
+            .template_index =
+                static_cast<std::uint32_t>(row.values[kImportIndex]),
+            .template_offset =
+                static_cast<std::uint32_t>(row.values[kImportOffset]),
+            .sub_type = static_cast<std::uint16_t>(row.values[kImportSubType]),
+            .model_id = static_cast<std::uint8_t>(row.values[kImportModel]),
+            .ai_settings = static_cast<std::uint32_t>(row.values[kImportAi])});
+  }
+  return imports;
+}
 
 constexpr ColumnSpec Ref(std::string_view name, std::string_view target,
                          std::string_view description, bool clearable = false) {
@@ -598,7 +648,8 @@ std::expected<EnemyDefinition, std::string> ResolveEnemy(
       .ai = ReadAi(row),
       .parts = {},
       .mobility = {},
-      .default_target_part = {}};
+      .default_target_part = {},
+      .import = {}};
   if (IsExplicitNoneReference(EnemyTableSpec().columns[kName],
                               row.cells[kName])) {
     definition.name.reset();
@@ -979,6 +1030,61 @@ const TableSpec& EnemyActionTableSpec() {
   return kSpec;
 }
 
+const TableSpec& EnemyImportTableSpec() {
+  static constexpr std::array kColumns{
+      ColumnSpec{.name = "id",
+                 .type = ColumnType::kReference,
+                 .references = "enemies",
+                 .description = "Enemy owning this non-inherited provenance."},
+      ColumnSpec{.name = "source",
+                 .type = ColumnType::kText,
+                 .references = {},
+                 .description = "Original ZND path relative to the data root."},
+      ColumnSpec{.name = "source_sha256",
+                 .type = ColumnType::kText,
+                 .references = {},
+                 .description = "Lowercase SHA-256 of the original ZND."},
+      ColumnSpec{
+          .name = "zone_index",
+          .maximum = std::numeric_limits<std::uint32_t>::max(),
+          .references = {},
+          .description = "Original zone selector, not a native zone ID."},
+      ColumnSpec{
+          .name = "template_index",
+          .maximum = std::numeric_limits<std::uint32_t>::max(),
+          .references = {},
+          .description = "Zero-based enemy template index in the source."},
+      ColumnSpec{
+          .name = "template_offset",
+          .maximum = std::numeric_limits<std::uint32_t>::max(),
+          .references = {},
+          .description = "Byte offset of the template from the ZND start."},
+      ColumnSpec{
+          .name = "sub_type",
+          .maximum = std::numeric_limits<std::uint16_t>::max(),
+          .references = {},
+          .description = "Original actor sub_type, not a native species ID."},
+      ColumnSpec{.name = "model_id",
+                 .maximum = std::numeric_limits<std::uint8_t>::max(),
+                 .references = {},
+                 .description = "Original template actor selector, not the "
+                                "archetype's visual model ID."},
+      ColumnSpec{.name = "ai_settings",
+                 .maximum = std::numeric_limits<std::uint32_t>::max(),
+                 .references = {},
+                 .description = "Original packed AI selectors and flags, "
+                                "not the native resolved AI parameters."},
+  };
+  static constexpr TableSpec kSpec{
+      .name = "enemy-imports",
+      .description =
+          "Optional original enemy record provenance. Never inherited "
+          "or used as authored gameplay settings.",
+      .columns = kColumns,
+      .key = kKey};
+  return kSpec;
+}
+
 std::expected<EnemyCatalog, std::string> EnemyCatalog::FromRows(
     const Rows& rows, EnemyCatalogDependencies dependencies,
     const NativeTextCatalog& names, const SpeciesBodyResolver& resolve_body,
@@ -989,6 +1095,8 @@ std::expected<EnemyCatalog, std::string> EnemyCatalog::FromRows(
   }
   auto expanded = ResolveTableInheritance(EnemyTableSpec(), rows[0]);
   if (!expanded) return std::unexpected(expanded.error());
+  auto imports = ReadImports(rows[kImportTable], expanded->rows);
+  if (!imports) return std::unexpected(imports.error());
   auto joined = InheritJoinedRows(*expanded, rows[1], rows[2]);
   if (!joined) return std::unexpected(joined.error());
   const auto mobility = ReadOrderedSets(rows[3], rows[4]);
@@ -1008,6 +1116,10 @@ std::expected<EnemyCatalog, std::string> EnemyCatalog::FromRows(
         ResolveEnemy(expanded->rows[index], catalog.m_dependencies_, names,
                      resolve_body, bodies, (*joined)[index], *mobility);
     if (!definition) return std::unexpected(definition.error());
+    if (const auto source = imports->find(definition->id);
+        source != imports->end()) {
+      definition->import = std::move(source->second);
+    }
     if (auto valid = BindPartActions(*definition, (*joined)[index].parts,
                                      *actions, resolve_animation, animations);
         !valid) {
@@ -1084,6 +1196,7 @@ std::array<CatalogTableSource, kEnemyCatalogTableCount> EnemyCatalogSources() {
        Platform::Utf8Path(kEnemyMobilityPartsPath)},
       {EnemyActionSetTableSpec(), Platform::Utf8Path(kEnemyActionSetsPath)},
       {EnemyActionTableSpec(), Platform::Utf8Path(kEnemyActionsPath)},
+      {EnemyImportTableSpec(), Platform::Utf8Path(kEnemyImportsPath)},
   }};
 }
 
