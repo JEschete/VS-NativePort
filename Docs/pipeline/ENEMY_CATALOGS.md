@@ -71,6 +71,10 @@ This table records provenance; it does not authenticate an original file or re-r
 The converter/manifest boundary must validate source contents, record offsets and dependency hashes.
 Source emission and full corpus comparison remain pending.
 
+`DecodeZoneEnemyFields` reads checked import rows without CSV serialization.
+It retains all six limbs and sixteen equipment slots, including zeros, refusing
+unpreserved bytes or unresolved actions. These are not native definitions.
+
 The template `model_id` is not interchangeable with the ZUD header's visual model ID.
 `SpawnRoomEnemy` uses the former for allocation, secondary-body policy and actor identity, but
 `ZoneEnemyModel` for its body request. That method reads the selected zone template's model byte,

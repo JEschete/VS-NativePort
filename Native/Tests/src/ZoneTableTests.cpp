@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <expected>
+#include <filesystem>
 #include <format>
 #include <map>
 #include <span>
@@ -20,6 +21,8 @@
 #include "Content/ActionCatalog.hpp"
 #include "Content/CatalogTable.hpp"
 #include "Content/ZoneTables.hpp"
+#include "Extract/ConverterBatch.hpp"
+#include "Extract/RoomNaming.hpp"
 #include "TestSupport/ActionRoot.hpp"
 #include "TestSupport/ModelFixtures.hpp"
 #include "TestSupport/ZoneTemplates.hpp"
@@ -115,6 +118,63 @@ std::vector<content::ZoneRecord> SampleZones() {
 }
 
 Texts SampleTexts() { return Formatted(SampleZones()); }
+
+Texts CompleteFieldTexts(std::span<const content::ZoneRecord> zones,
+                         const content::ZoneTableReader& read) {
+  auto texts = Required(content::FormatZoneTables(zones, read));
+  const auto decoded = Required(content::DecodeZoneEnemyFields(zones, read));
+  std::vector<std::vector<std::string>> enemies;
+  std::vector<std::vector<std::string>> limbs;
+  std::vector<std::vector<std::string>> parts;
+  for (const auto& fields : decoded) {
+    enemies.push_back(fields.enemy.cells);
+    for (const auto& limb : fields.limbs) limbs.push_back(limb.cells);
+    for (const auto& part : fields.parts) parts.push_back(part.cells);
+  }
+  for (const auto& [table, rows] : {std::pair{ZoneTable::kEnemies, &enemies},
+                                    std::pair{ZoneTable::kLimbs, &limbs},
+                                    std::pair{ZoneTable::kParts, &parts}}) {
+    TextOf(texts, table) =
+        content::FormatTable(content::ZoneTableSpec(table), *rows);
+  }
+  return texts;
+}
+
+std::int64_t FieldValue(ZoneTable table, const content::TableRow& row,
+                        std::string_view name) {
+  const auto columns = content::ZoneTableSpec(table).columns;
+  const auto column =
+      std::ranges::find(columns, name, &content::ColumnSpec::name);
+  REQUIRE(column != columns.end());
+  return row.values.at(static_cast<std::size_t>(column - columns.begin()));
+}
+
+std::vector<content::ZoneRecord> SourceEnemyZones(
+    const std::filesystem::path& root) {
+  const auto entries = Required(content::DataStore::LoadManifest(root));
+  std::vector<content::ZoneRecord> zones;
+  for (const auto& entry : entries) {
+    if (entry.form != "raw" || !entry.path.ends_with(content::kZndExtension)) {
+      continue;
+    }
+    const auto source = Required(VS::Extract::ReadSource(root, entry.path));
+    const auto decoded = Required(content::DecodeZndFile(source.bytes));
+    content::ZoneRecord zone;
+    zone.id = Required(content::DiscFileId(content::kZoneIdKind, entry.path));
+    for (const auto& enemy : decoded.enemies) {
+      const auto* file =
+          Required(VS::Extract::ZoneFileRead(entries, enemy.zud, ".ZUD"));
+      zone.enemies.push_back(
+          {.id = content::ZoneEnemyId(zone.id, zone.enemies.size()),
+           .archetype = Required(
+               content::DiscFileId(content::kArchetypeIdKind, file->path)),
+           .data = enemy.data});
+    }
+    zones.push_back(std::move(zone));
+  }
+  std::ranges::sort(zones, {}, &content::ZoneRecord::id);
+  return zones;
+}
 
 std::vector<content::ZoneRecord> ReadBack(const Texts& texts) {
   auto zones = content::ReadZoneTables(ReaderOf(texts));
@@ -243,6 +303,92 @@ TEST_CASE("Zone tables round-trip every template byte",
   CHECK(limbs.find("enemy.map.zone009.01,1,") != std::string::npos);
   // A second formatting of what was read writes the same text.
   CHECK(Formatted(ReadBack(texts)) == texts);
+}
+
+TEST_CASE("Direct enemy source fields retain empty limbs and equipment",
+          "[enemy-fields-import][znd]") {
+  const auto decoded =
+      Required(content::DecodeZoneEnemyFields(SampleZones(), ActionReader()));
+  REQUIRE(decoded.size() == 2);
+  const auto& zeroed = decoded.at(1);
+  CHECK(zeroed.limbs.size() == 6);
+  REQUIRE(zeroed.parts.size() == 16);
+  CHECK(FieldValue(ZoneTable::kLimbs, zeroed.limbs.at(0), "hp") == 0);
+  CHECK(zeroed.parts.at(5).cells.at(1) == "shield.base");
+  CHECK(FieldValue(ZoneTable::kParts, zeroed.parts.at(5), "item_id") == 0);
+  CHECK(FieldValue(ZoneTable::kLimbs, decoded.at(0).limbs.at(0),
+                   "agility_defense_bonus") == -106);
+}
+
+TEST_CASE("Direct enemy source fields round-trip every template byte",
+          "[enemy-fields-import][znd]") {
+  auto zones = SampleZones();
+  auto other = zones.front();
+  other.id = "zone.map.zone001";
+  for (std::size_t slot = 0; slot < other.enemies.size(); ++slot) {
+    other.enemies.at(slot).id = content::ZoneEnemyId(other.id, slot);
+  }
+  zones.push_back(std::move(other));
+  const auto texts = CompleteFieldTexts(zones, ActionReader());
+  std::ranges::sort(zones, {}, &content::ZoneRecord::id);
+  CHECK(ReadBack(texts) == zones);
+  CHECK(CompleteFieldTexts(zones, ActionReader()) == texts);
+  CHECK(CompleteFieldTexts(ReadBack(texts), ActionReader()) == texts);
+}
+
+TEST_CASE("Direct enemy source fields refuse unpreserved or unresolved data",
+          "[enemy-fields-import][znd]") {
+  auto zones = SampleZones();
+  auto& data = zones.front().enemies.front().data;
+  SECTION("reserved bytes") {
+    data.at(0x33) = std::byte{1};
+    CHECK(ErrorOf(content::DecodeZoneEnemyFields(zones, ActionReader()))
+              .contains("enemy.map.zone009.00: reserved byte 0x033"));
+  }
+  SECTION("source class") {
+    data.at(3) = std::byte{0xFF};
+    CHECK(ErrorOf(content::DecodeZoneEnemyFields(zones, ActionReader()))
+              .contains("column 'enemy_class'"));
+  }
+  SECTION("missing action") {
+    data.at(0x238 + 0x11) = std::byte{1};
+    CHECK(ErrorOf(content::DecodeZoneEnemyFields(zones, ActionReader()))
+              .contains("action_1 names action 256"));
+  }
+  SECTION("missing catalog") {
+    CHECK(
+        ErrorOf(content::DecodeZoneEnemyFields(zones, {}))
+            .contains("naming limb actions needs catalogs/battle/actions.csv"));
+  }
+}
+
+TEST_CASE("Direct enemy fields preserve every original source template",
+          "[enemy-fields-import][extract]") {
+  const auto models = VS::test_support::ExtractedModels();
+  if (!models) SKIP("Extracted Native/data is unavailable");
+  const auto root = models->parent_path().parent_path();
+  const auto bytes = VS::test_support::ReadModel(
+      root / std::filesystem::path(content::kActionsPath));
+  const std::string actions(reinterpret_cast<const char*>(bytes.data()),
+                            bytes.size());
+  const content::ZoneTableReader read =
+      [&actions](
+          std::string_view path) -> std::expected<std::string, std::string> {
+    if (path == content::kActionsPath) return actions;
+    return std::unexpected(std::format("unexpected table {}", path));
+  };
+  const auto zones = SourceEnemyZones(root);
+  const auto fields = Required(content::DecodeZoneEnemyFields(zones, read));
+  CHECK(zones.size() == 256);
+  CHECK(fields.size() == 455);
+  const auto texts = CompleteFieldTexts(zones, read);
+  const content::ZoneTableReader reload =
+      [&texts, &read](
+          std::string_view path) -> std::expected<std::string, std::string> {
+    if (path == content::kActionsPath) return read(path);
+    return ReaderOf(texts)(path);
+  };
+  CHECK(Required(content::ReadZoneTables(reload)) == zones);
 }
 
 TEST_CASE("Zone table edits reach the rebuilt template",

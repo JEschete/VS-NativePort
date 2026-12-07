@@ -2202,11 +2202,12 @@ std::expected<std::size_t, std::string> NameKindCells(
 std::expected<void, std::string> AppendLimbAndPartRows(
     const ZoneEnemyRecord& enemy, const ZoneReferences& refs,
     std::vector<std::vector<std::string>>& limb_rows,
-    std::vector<std::vector<std::string>>& part_rows) {
+    std::vector<std::vector<std::string>>& part_rows,
+    bool include_empty = false) {
   for (std::size_t limb = 0; limb < static_cast<std::size_t>(kLimbCount);
        ++limb) {
     const auto bytes = LimbOf(enemy.data, limb);
-    if (LimbFieldsZero(bytes)) continue;
+    if (!include_empty && LimbFieldsZero(bytes)) continue;
     std::vector<std::string> limb_cells{enemy.id, std::format("{}", limb)};
     if (auto done =
             AppendCells(limb_cells, LayoutOf(ZoneTable::kLimbs), bytes, refs);
@@ -2218,7 +2219,7 @@ std::expected<void, std::string> AppendLimbAndPartRows(
   }
   for (const PartSlot& part : kPartSlots) {
     const auto bytes = std::span(enemy.data).subspan(part.offset, kPartBytes);
-    if (AllZero(bytes)) continue;
+    if (!include_empty && AllZero(bytes)) continue;
     std::vector<std::string> part_cells{enemy.id, std::string(part.id)};
     if (auto done =
             AppendCells(part_cells, LayoutOf(ZoneTable::kParts), bytes, refs);
@@ -2229,6 +2230,59 @@ std::expected<void, std::string> AppendLimbAndPartRows(
     part_rows.push_back(std::move(part_cells));
   }
   return {};
+}
+
+std::expected<std::vector<std::string>, std::string> EnemyCells(
+    const ZoneRecord& zone, std::size_t slot, const ZoneReferences& refs) {
+  const auto& enemy = zone.enemies.at(slot);
+  std::vector<std::string> cells{enemy.id, zone.id, std::format("{}", slot),
+                                 enemy.archetype};
+  if (auto done =
+          AppendCells(cells, LayoutOf(ZoneTable::kEnemies), enemy.data, refs);
+      !done) {
+    return std::unexpected(std::format("{}: {}", enemy.id, done.error()));
+  }
+  return cells;
+}
+
+std::expected<std::vector<TableRow>, std::string> FieldRows(
+    ZoneTable table, std::span<const std::vector<std::string>> cells,
+    std::string_view source) {
+  std::vector<TableRow> rows;
+  for (const auto& fields : cells) {
+    auto row =
+        ReadTableRow(ZoneTableSpec(table), fields, source, rows.size() + 1);
+    if (!row) return std::unexpected(row.error());
+    rows.push_back(std::move(*row));
+  }
+  return rows;
+}
+
+std::expected<ZoneEnemyFields, std::string> DecodeEnemyFields(
+    const ZoneRecord& zone, std::size_t slot, const ZoneReferences& refs) {
+  const auto& enemy = zone.enemies.at(slot);
+  if (auto valid = CheckZoneReservedBytes(enemy.data, slot); !valid) {
+    return std::unexpected(std::format("{}: {}", enemy.id, valid.error()));
+  }
+  auto cells = EnemyCells(zone, slot, refs);
+  if (!cells) return std::unexpected(cells.error());
+  auto scalar =
+      ReadTableRow(ZoneTableSpec(ZoneTable::kEnemies), *cells, enemy.id, 1);
+  if (!scalar) return std::unexpected(scalar.error());
+  std::vector<std::vector<std::string>> limb_cells;
+  std::vector<std::vector<std::string>> part_cells;
+  if (auto done =
+          AppendLimbAndPartRows(enemy, refs, limb_cells, part_cells, true);
+      !done) {
+    return std::unexpected(done.error());
+  }
+  auto limbs = FieldRows(ZoneTable::kLimbs, limb_cells, enemy.id);
+  if (!limbs) return std::unexpected(limbs.error());
+  auto parts = FieldRows(ZoneTable::kParts, part_cells, enemy.id);
+  if (!parts) return std::unexpected(parts.error());
+  return ZoneEnemyFields{.enemy = std::move(*scalar),
+                         .limbs = std::move(*limbs),
+                         .parts = std::move(*parts)};
 }
 
 }  // namespace
@@ -2384,6 +2438,27 @@ std::map<std::int64_t, std::string> EnemyKindIds(
   return ids;
 }
 
+std::expected<std::vector<ZoneEnemyFields>, std::string> DecodeZoneEnemyFields(
+    std::span<const ZoneRecord> zones, const ZoneTableReader& read) {
+  ActionNames actions(read);
+  std::vector<const ZoneRecord*> sorted;
+  for (const auto& zone : zones) sorted.push_back(&zone);
+  std::ranges::sort(sorted, {}, &ZoneRecord::id);
+  auto names = KindNamesOf(sorted);
+  if (!names) return std::unexpected(names.error());
+  const KindNames kinds(*names);
+  const ZoneReferences refs{.actions = actions, .kinds = kinds};
+  std::vector<ZoneEnemyFields> fields;
+  for (const auto* zone : sorted) {
+    for (std::size_t slot = 0; slot < zone->enemies.size(); ++slot) {
+      auto decoded = DecodeEnemyFields(*zone, slot, refs);
+      if (!decoded) return std::unexpected(decoded.error());
+      fields.push_back(std::move(*decoded));
+    }
+  }
+  return fields;
+}
+
 std::expected<ZoneTableText, std::string> FormatZoneTables(
     std::span<const ZoneRecord> zones, const ZoneTableReader& read) {
   ActionNames actions(read);
@@ -2416,14 +2491,9 @@ std::expected<ZoneTableText, std::string> FormatZoneTables(
     }
     for (std::size_t slot = 0; slot < zone->enemies.size(); ++slot) {
       const ZoneEnemyRecord& enemy = zone->enemies[slot];
-      std::vector<std::string> cells{enemy.id, zone->id,
-                                     std::format("{}", slot), enemy.archetype};
-      if (auto done = AppendCells(cells, LayoutOf(ZoneTable::kEnemies),
-                                  enemy.data, refs);
-          !done) {
-        return std::unexpected(std::format("{}: {}", enemy.id, done.error()));
-      }
-      enemy_rows.push_back(std::move(cells));
+      auto cells = EnemyCells(*zone, slot, refs);
+      if (!cells) return std::unexpected(cells.error());
+      enemy_rows.push_back(std::move(*cells));
       if (auto done = AppendLimbAndPartRows(enemy, refs, limb_rows, part_rows);
           !done) {
         return std::unexpected(done.error());

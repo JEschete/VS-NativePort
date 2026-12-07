@@ -143,6 +143,21 @@ using ZoneTableReader = std::function<std::expected<std::string, std::string>(
 
 using ZoneTableText = std::array<std::string, kZoneTableCount>;
 
+struct ZoneEnemyFields {
+  TableRow enemy;
+  std::vector<TableRow> limbs;
+  std::vector<TableRow> parts;
+};
+
+// Import-only field decoding through the original table layouts, without
+// serializing CSV. Rows use the enemies/limbs/parts specs, retaining every
+// limb and equipment slot, including zeros. Refuses unpreserved source
+// bytes, invalid fields and unresolved actions. Results follow zone ID,
+// then slot. Archetype resources are validated by the destination graph.
+[[nodiscard]] std::expected<std::vector<ZoneEnemyFields>, std::string>
+DecodeZoneEnemyFields(std::span<const ZoneRecord> zones,
+                      const ZoneTableReader& read);
+
 // The tables' text for `zones`, in kZoneTables order. Zones are written by
 // id, their rooms, textures and enemies by position. `read` serves the action
 // catalog the limbs' action ids are named from; a limb action the catalog

@@ -2,11 +2,11 @@
 
 ## Current state
 
-Starting revision: `main` at `4a265502291738ade336ff049a6cc2c6a95937d9`.
+Starting revision: `main` at `6f22aeca7e3d65636c71edba6501f541aa697f74`.
 The owner authorized work through closure of
 [#199](https://github.com/JEschete/VS-NativePort/issues/199), including blockers.
-It remains open. Publication and exact-revision CI for actor source bindings
-are recorded in the [issue evidence](https://github.com/JEschete/VS-NativePort/issues/199#issuecomment-7476338694).
+It remains open. Publication and exact-revision CI for complete source-field decoding
+are recorded in the [issue evidence](https://github.com/JEschete/VS-NativePort/issues/199#issuecomment-7477014445).
 
 - Maintained-code prerequisites #559/#531/#572, dependency tracking #567,
   zone/model freshness #568/#571 and optional-reference preservation #569 are closed.
@@ -29,6 +29,10 @@ are recorded in the [issue evidence](https://github.com/JEschete/VS-NativePort/i
   resolves secondary body reads through BATTLE and the extracted file manifest.
   It preserves the template compatibility selector independently of the resolved
   model and returns the SHP source path for dependency ownership.
+- `DecodeZoneEnemyFields` reuses the original zone layouts without an intermediate
+  CSV round trip. It retains every limb/equipment slot, including zeros, with
+  source-domain/action/reserved-byte checks. These are import rows, not native
+  definitions; source byte reconstruction is not native graph reload evidence.
 - Text/resource identities load before graph validation. Cache hits revalidate
   resources; failed loads publish neither cache nor store. Retained snapshots
   survive store replacement. Typed model/bank/archetype readers need no live
@@ -41,11 +45,12 @@ Continue #199 using its bounded #200/#58/#47 handoffs and the
 closure where a verified shared contract suffices, or weaken #199's own gates.
 
 Build and emit the complete source enemy/equipment/body-plan graph through the
-existing conversion/manifest pipeline. Reuse the AI and actor-policy importers.
+existing conversion/manifest pipeline. Reuse the complete field decoder and
+the AI and actor-policy importers; do not duplicate source field offsets.
 Preserve every consumed field, semantic identities, distinct source variants,
 authored edits, complete hashes and stable repeat conversion. Compare expanded
-native reloads against source records before publication. Source AI and body-read
-comparisons are not complete enemy preservation or gameplay evidence.
+native reloads against source records before publication. Source codec, AI and
+body-read comparisons are not complete native enemy preservation or gameplay evidence.
 
 The actor importer assumes an original template's trailing ZUD index names its
 own slot; validate that source precondition. Do not substitute the ZUD visual
