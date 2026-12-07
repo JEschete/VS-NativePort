@@ -2,12 +2,12 @@
 
 ## Current state
 
-Starting revision: `main` at `75f9aedb9c32054e95dcaca13d40954d610ff6e4`.
+Starting revision: `main` at `eb6e7db9371ea1d89533efd29f468ed64ff6b96a`.
 The owner authorized work through closure of
 [#199](https://github.com/JEschete/VS-NativePort/issues/199), including blockers.
 It remains open. Publication, exact-revision CI and verification evidence belong
 on [the issue](https://github.com/JEschete/VS-NativePort/issues/199).
-The [equipment-sharing checkpoint](https://github.com/JEschete/VS-NativePort/issues/199#issuecomment-7486411555)
+The [complete-definition grouping checkpoint](https://github.com/JEschete/VS-NativePort/issues/199#issuecomment-7486959291)
 is published.
 
 - Maintained-code prerequisites #559/#531/#572, dependency tracking #567,
@@ -79,6 +79,10 @@ is published.
 - `PrepareTextContributions` prepares multiple source owners through the
   sole shared text writer, preserving per-source authored edits and complete
   pending base text. Duplicate owners/IDs and inconsistent source hashes fail.
+- [#576](https://github.com/JEschete/VS-NativePort/issues/576) adds bounded
+  `WriteOutputFiles` rollback, preserving previous files and refusing Windows
+  path/staging collisions. It does not make separate graph/text/manifest calls
+  transactional or provide crash recovery.
 
 ## Work in progress and next step
 
@@ -94,14 +98,9 @@ pipeline. Preserve authored edits, complete dependency hashes and stable repeat
 conversion. Validate prepared tables, text and real resources together before
 transactional publication. Preflight must declare all relevant shared catalog
 families when current layers patch them.
-The archived extraction scheme shares byte-identical originals, then derives
-variants from each species' most common base. Multi-origin provenance now permits
-that sharing without dropping source records. Use `CanonicalEnemyArchetypes`
-for resource-aware comparison. Composition now checks complete emitted
-enemy/equipment/drop equality for a supplied shared ID, then selects weighted
-species bases and minimizes scalar/part/share/actor overrides. Complete immutable
-equipment/loadout sharing and opt-in complete-definition grouping are implemented.
-Names or appearance alone must never merge distinct enemies. Before publication,
+Grouping retains every original and derives variants from the most common
+species base. Names or appearance alone must never merge distinct enemies.
+Before publication,
 preserve authored changes when source equivalence or canonical owners change:
 retaining an edited but newly unreferenced row is not preservation of its behavior.
 

@@ -7,6 +7,7 @@
 #include <fstream>
 #include <limits>
 #include <optional>
+#include <ranges>
 #include <set>
 #include <string>
 #include <system_error>
@@ -15,6 +16,7 @@
 
 #include "Core/Sha256.hpp"
 #include "Extract/ConversionManifestWriter.hpp"
+#include "Platform/AtomicFile.hpp"
 #include "Platform/Paths.hpp"
 
 namespace VS::Extract {
@@ -26,6 +28,7 @@ namespace fs = std::filesystem;
 
 constexpr std::string_view kDiscDirectory = "disc";
 constexpr std::string_view kTemporarySuffix = ".tmp";
+constexpr std::string_view kBackupSuffix = ".bak";
 
 // Removes the directories of `file` (a '/'-separated path under root) that are
 // left empty, deepest first.
@@ -97,6 +100,175 @@ std::expected<void, std::string> MakeDirectories(const fs::path& directory) {
                                        error.message()));
   }
   return {};
+}
+
+struct OutputFileState {
+  fs::path target;
+  fs::path temporary;
+  fs::path backup;
+  bool existed = false;
+  bool staged = false;
+  bool preserved = false;
+  bool published = false;
+};
+
+bool IsOutputPath(std::string_view path) {
+  if (!Content::IsDataRelativePath(path)) return false;
+  for (const auto part : std::views::split(path, '/')) {
+    const std::string_view name(part.begin(), part.end());
+    if (name.ends_with('.') || name.ends_with(' ')) return false;
+  }
+  return true;
+}
+
+std::expected<fs::file_status, std::string> OutputStatus(const fs::path& path) {
+  std::error_code error;
+  const auto status = fs::symlink_status(path, error);
+  if (error && error != std::errc::no_such_file_or_directory) {
+    return std::unexpected(std::format(
+        "cannot inspect {}: {}", Platform::PathText(path), error.message()));
+  }
+  return status;
+}
+
+struct OutputPathLess {
+  bool operator()(const fs::path& left, const fs::path& right) const {
+    return Platform::CompareFilePaths(left, right) < 0;
+  }
+};
+
+std::expected<void, std::string> ReserveOutputPath(
+    const fs::path& path, std::set<fs::path, OutputPathLess>& paths) {
+  const auto conflict = std::unexpected("overlapping output/staging path " +
+                                        Platform::PathText(path));
+  const auto key = path.lexically_normal().make_preferred();
+  try {
+    if (!paths.insert(key).second) return conflict;
+    const fs::path prefix(key.native() + fs::path::preferred_separator);
+    const auto child = paths.lower_bound(prefix);
+    if (child != paths.end() &&
+        Platform::CompareFilePaths(
+            fs::path(child->native().substr(0, prefix.native().size())),
+            prefix) == 0) {
+      return conflict;
+    }
+    for (auto parent = key.parent_path(); parent != parent.root_path();
+         parent = parent.parent_path()) {
+      if (paths.contains(parent)) return conflict;
+    }
+  } catch (const std::system_error& error) {
+    return std::unexpected(Platform::PathText(path) + ": " + error.what());
+  }
+  return {};
+}
+
+std::expected<std::vector<OutputFileState>, std::string> PlanOutputFiles(
+    const fs::path& directory, std::span<const OutputBytes> files) {
+  std::vector<OutputFileState> planned;
+  std::set<fs::path, OutputPathLess> paths;
+  for (const auto& file : files) {
+    if (!IsOutputPath(file.name)) {
+      return std::unexpected("invalid output path " + std::string(file.name));
+    }
+    OutputFileState state;
+    state.target = directory / Platform::Utf8Path(file.name);
+    state.temporary = state.target;
+    state.temporary += kTemporarySuffix;
+    state.backup = state.target;
+    state.backup += kBackupSuffix;
+    for (const auto& path : {state.target, state.temporary, state.backup}) {
+      if (auto reserved = ReserveOutputPath(path, paths); !reserved) {
+        return std::unexpected(reserved.error());
+      }
+      auto status = OutputStatus(path);
+      if (!status) return std::unexpected(status.error());
+      if (path == state.target) {
+        state.existed = fs::exists(*status);
+        if (state.existed && !fs::is_regular_file(*status)) {
+          return std::unexpected("output is not a regular file: " +
+                                 Platform::PathText(path));
+        }
+      } else if (fs::exists(*status)) {
+        return std::unexpected("output staging path already exists: " +
+                               Platform::PathText(path));
+      }
+    }
+    planned.push_back(std::move(state));
+  }
+  return planned;
+}
+
+std::expected<void, std::string> StageOutputFiles(
+    std::span<OutputFileState> states, std::span<const OutputBytes> files) {
+  for (std::size_t at = 0; at < files.size(); ++at) {
+    auto& state = states[at];
+    if (auto created = MakeDirectories(state.temporary.parent_path());
+        !created) {
+      return created;
+    }
+    const auto bytes = files[at].bytes;
+    const std::string_view text(reinterpret_cast<const char*>(bytes.data()),
+                                bytes.size());
+    if (auto written = Platform::WriteFileAtomically(state.temporary, text);
+        !written) {
+      return written;
+    }
+    state.staged = true;
+  }
+  return {};
+}
+
+std::expected<void, std::string> ReplaceOutputFiles(
+    std::span<OutputFileState> states) {
+  for (auto& state : states) {
+    std::error_code error;
+    if (state.existed) {
+      fs::rename(state.target, state.backup, error);
+      if (error) {
+        return std::unexpected(std::format("cannot preserve {}: {}",
+                                           Platform::PathText(state.target),
+                                           error.message()));
+      }
+      state.preserved = true;
+    }
+    fs::rename(state.temporary, state.target, error);
+    if (error) {
+      return std::unexpected(std::format("cannot replace {}: {}",
+                                         Platform::PathText(state.target),
+                                         error.message()));
+    }
+    state.staged = false;
+    state.published = true;
+  }
+  return {};
+}
+
+void RemoveOutputFile(const fs::path& path, std::string& errors) {
+  std::error_code error;
+  fs::remove(path, error);
+  if (error) {
+    errors += std::format("; cannot remove {}: {}", Platform::PathText(path),
+                          error.message());
+  }
+}
+
+std::string RollBackOutputFiles(std::span<OutputFileState> states,
+                                std::string failure) {
+  for (auto at = states.rbegin(); at != states.rend(); ++at) {
+    if (at->preserved) {
+      std::error_code error;
+      fs::rename(at->backup, at->target, error);
+      if (error) {
+        failure += std::format("; cannot restore {} from {}: {}",
+                               Platform::PathText(at->target),
+                               Platform::PathText(at->backup), error.message());
+      }
+    } else if (at->published) {
+      RemoveOutputFile(at->target, failure);
+    }
+    if (at->staged) RemoveOutputFile(at->temporary, failure);
+  }
+  return failure;
 }
 
 }  // namespace
@@ -271,39 +443,20 @@ std::expected<void, std::string> WriteOutputFiles(
   if (auto created = MakeDirectories(directory); !created) {
     return created;
   }
-  std::vector<fs::path> staged;
-  const auto discard = [&staged] {
-    std::error_code ignored;
-    for (const fs::path& path : staged) fs::remove(path, ignored);
-  };
-  for (const OutputBytes& file : files) {
-    fs::path temporary = directory / Platform::Utf8Path(std::format(
-                                         "{}{}", file.name, kTemporarySuffix));
-    // A name may hold '/'-separated directories of its own.
-    if (auto created = MakeDirectories(temporary.parent_path()); !created) {
-      discard();
-      return created;
-    }
-    std::ofstream output(temporary, std::ios::binary | std::ios::trunc);
-    staged.push_back(temporary);
-    output.write(reinterpret_cast<const char*>(file.bytes.data()),
-                 static_cast<std::streamsize>(file.bytes.size()));
-    output.close();
-    if (!output) {
-      discard();
-      return std::unexpected(
-          std::format("cannot write {}", Platform::PathText(temporary)));
-    }
+  auto states = PlanOutputFiles(directory, files);
+  if (!states) return std::unexpected(states.error());
+  if (auto staged = StageOutputFiles(*states, files); !staged) {
+    return std::unexpected(RollBackOutputFiles(*states, staged.error()));
   }
-  for (std::size_t index = 0; index < files.size(); ++index) {
-    const fs::path target = directory / Platform::Utf8Path(files[index].name);
-    std::error_code error;
-    fs::rename(staged[index], target, error);
-    if (error) {
-      return std::unexpected(std::format("cannot replace {}: {}",
-                                         Platform::PathText(target),
-                                         error.message()));
-    }
+  if (auto replaced = ReplaceOutputFiles(*states); !replaced) {
+    return std::unexpected(RollBackOutputFiles(*states, replaced.error()));
+  }
+  std::string errors;
+  for (const auto& state : *states) {
+    if (state.preserved) RemoveOutputFile(state.backup, errors);
+  }
+  if (!errors.empty()) {
+    return std::unexpected("outputs committed, backup cleanup failed" + errors);
   }
   return {};
 }

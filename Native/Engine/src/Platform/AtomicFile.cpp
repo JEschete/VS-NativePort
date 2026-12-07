@@ -1,5 +1,7 @@
 #include "Platform/AtomicFile.hpp"
 
+#include <Windows.h>
+
 #include <atomic>
 #include <chrono>
 #include <cstdint>
@@ -24,6 +26,24 @@ std::string CleanTemporary(const std::filesystem::path& temporary,
   return error;
 }
 }  // namespace
+
+std::strong_ordering CompareFilePaths(const std::filesystem::path& left,
+                                      const std::filesystem::path& right) {
+  const int compared =
+      CompareStringOrdinal(left.c_str(), -1, right.c_str(), -1, TRUE);
+  switch (compared) {
+    case CSTR_LESS_THAN:
+      return std::strong_ordering::less;
+    case CSTR_EQUAL:
+      return std::strong_ordering::equal;
+    case CSTR_GREATER_THAN:
+      return std::strong_ordering::greater;
+    default:
+      throw std::system_error(static_cast<int>(GetLastError()),
+                              std::system_category(),
+                              "cannot compare file paths");
+  }
+}
 
 std::expected<void, std::string> WriteFileAtomically(
     const std::filesystem::path& path, std::string_view contents) {

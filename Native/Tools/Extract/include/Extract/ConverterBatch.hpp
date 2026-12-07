@@ -151,7 +151,13 @@ void Append(std::vector<std::byte>& bytes, std::uint32_t value,
 }  // namespace source_bytes
 
 // Writes every file under `directory` (created if needed) through a temporary
-// file, replacing each only after all are written.
+// file, replacing each only after all are written. Requires nonconcurrent
+// publication. Refuses overlapping paths, trailing-dot/space path components
+// or pre-existing .tmp/.bak entries. Path ordering follows Windows case rules.
+// A failed replacement restores previous files and removes newly added ones;
+// failed rollback retains backups and reports their paths. Cleanup failure
+// after commit is reported explicitly with the complete new file set retained.
+// This is not crash recovery or atomic visibility to concurrent readers.
 [[nodiscard]] std::expected<void, std::string> WriteOutputFiles(
     const std::filesystem::path& directory, std::span<const OutputBytes> files);
 

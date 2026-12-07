@@ -46,6 +46,16 @@
 - **Composite dependencies:** an output entry retains its primary `source` and adds a sorted `dependencies` array of `{ "source", "source_sha256" }` records for every other consumed input. Character outputs include the resolved SEQ/ESQ/ETM files and palette sources, not just SHP. A changed/deleted dependency or contributing converter/schema version invalidates the output; a missing dependency is an error, never a reason to reuse a stale model.
 - **Character contract changes:** version ESQ/ETM conversion alongside the model converter and `asset.extras.vs.schemaVersion` (or its explicitly migrated extension equivalent). Runtime requirements must include the VS payload version; successful generic glTF loading is not an acceptable fallback for incompatible gameplay data.
 - **Wrong disc:** the disc hash is checked against the known SLUS-01040 hashes; another release or a modified disc gives a warning, not a failure.
+- **File-batch publication** ([#576](https://github.com/JEschete/VS-NativePort/issues/576)):
+  `WriteOutputFiles` validates and stages the complete bounded batch before
+  replacing files. Windows case aliases, trailing-dot/space path components,
+  overlapping target/staging paths and pre-existing `.tmp`/`.bak` entries are
+  refused. Replacement failure restores old files and removes additions; a
+  rollback failure reports and retains recoverable backups. Post-commit backup
+  cleanup failure is reported separately, with the complete new outputs retained.
+  Publication must be nonconcurrent. This is not crash recovery or atomic
+  visibility to readers, and does not make separate graph, text and manifest
+  calls one transaction; #199 still requires their coordinated publication.
 
 ---
 

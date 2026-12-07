@@ -1,3 +1,5 @@
+#include <Windows.h>
+
 #include <algorithm>
 #include <array>
 #include <climits>
@@ -31,6 +33,7 @@
 #include "Extract/EnemyDefinitionSource.hpp"
 #include "Extract/WorkshopAuthoring.hpp"
 #include "Extract/WorkshopRecipeConversion.hpp"
+#include "Platform/Paths.hpp"
 #include "TestSupport/ModelFixtures.hpp"
 #include "TestSupport/WorkshopRecipeRoot.hpp"
 #include "TestSupport/ZoneTemplates.hpp"
@@ -64,7 +67,8 @@ void Write(const fs::path& root, std::string_view path, std::string_view text) {
 }
 
 std::string Read(const fs::path& root, std::string_view path) {
-  const auto bytes = Required(extract::ReadFileBytes(root / fs::path(path)));
+  const auto bytes =
+      Required(extract::ReadFileBytes(root / VS::Platform::Utf8Path(path)));
   return {reinterpret_cast<const char*>(bytes.data()), bytes.size()};
 }
 
@@ -306,6 +310,152 @@ content::WorkshopRecipeTable WriteRawColumns(const fs::path& root) {
 }
 
 }  // namespace
+
+TEST_CASE("Failed output replacement preserves the previous complete file set",
+          "[converter-publication]") {
+  ModelRoot root({});
+  Write(root.Root(), "first.txt", "before");
+  fs::create_directory(root.Root() / "blocked.txt");
+  constexpr std::string_view kAfter = "after";
+  const auto bytes = std::as_bytes(std::span(kAfter.data(), kAfter.size()));
+  const std::array files{extract::OutputBytes{"first.txt", bytes},
+                         extract::OutputBytes{"created.txt", bytes},
+                         extract::OutputBytes{"blocked.txt", bytes}};
+  const auto result = extract::WriteOutputFiles(root.Root(), files);
+  if (result) FAIL("Directory accepted as an output file");
+  CHECK(result.error().contains("blocked.txt"));
+  CHECK(Read(root.Root(), "first.txt") == "before");
+  CHECK_FALSE(fs::exists(root.Root() / "created.txt"));
+  CHECK_FALSE(fs::exists(root.Root() / "blocked.txt.tmp"));
+}
+
+TEST_CASE(
+    "Locked output rollback restores existing files and removes additions",
+    "[converter-publication]") {
+  ModelRoot root({});
+  Write(root.Root(), "first.txt", "before");
+  Write(root.Root(), "locked.txt", "locked before");
+  constexpr std::string_view kAfter = "after";
+  const auto bytes = std::as_bytes(std::span(kAfter.data(), kAfter.size()));
+  const std::array files{extract::OutputBytes{"first.txt", bytes},
+                         extract::OutputBytes{"created.txt", bytes},
+                         extract::OutputBytes{"locked.txt", bytes}};
+  const auto path = root.Root() / "locked.txt";
+  const HANDLE lock =
+      CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr,
+                  OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+  REQUIRE(lock != INVALID_HANDLE_VALUE);
+  const auto result = extract::WriteOutputFiles(root.Root(), files);
+  CloseHandle(lock);
+  if (result) FAIL("Locked output replacement succeeded");
+  CHECK(result.error().contains("locked.txt"));
+  CHECK(Read(root.Root(), "first.txt") == "before");
+  CHECK(Read(root.Root(), "locked.txt") == "locked before");
+  CHECK_FALSE(fs::exists(root.Root() / "created.txt"));
+  for (const auto& file : files) {
+    CHECK_FALSE(fs::exists(root.Root() / (std::string(file.name) + ".tmp")));
+    CHECK_FALSE(fs::exists(root.Root() / (std::string(file.name) + ".bak")));
+  }
+}
+
+TEST_CASE("Output batches refuse overlapping paths before publishing",
+          "[converter-publication]") {
+  ModelRoot root({});
+  const std::string second = GENERATE("first.txt", "FIRST.TXT", "first.txt.tmp",
+                                      "FIRST.TXT.bak", "first.txt/child");
+  constexpr std::string_view kText = "new";
+  const auto bytes = std::as_bytes(std::span(kText.data(), kText.size()));
+  std::array files{extract::OutputBytes{"first.txt", bytes},
+                   extract::OutputBytes{second, bytes}};
+  if (GENERATE(false, true)) std::ranges::reverse(files);
+  CAPTURE(second);
+  CHECK_FALSE(extract::WriteOutputFiles(root.Root(), files));
+  CHECK_FALSE(fs::exists(root.Root() / "first.txt"));
+  CHECK_FALSE(fs::exists(root.Root() / "first.txt.tmp"));
+}
+
+TEST_CASE("Output batches never overwrite pre-existing staging or backup data",
+          "[converter-publication]") {
+  ModelRoot root({});
+  const std::string retained = GENERATE("first.txt.tmp", "first.txt.bak");
+  Write(root.Root(), "first.txt", "before");
+  Write(root.Root(), retained, "retained");
+  constexpr std::string_view kText = "new";
+  const extract::OutputBytes output{"first.txt",
+                                    std::as_bytes(std::span(kText))};
+  CHECK_FALSE(extract::WriteOutputFiles(root.Root(), std::span(&output, 1)));
+  CHECK(Read(root.Root(), "first.txt") == "before");
+  CHECK(Read(root.Root(), retained) == "retained");
+}
+
+TEST_CASE("Output reservations recognize Windows Unicode case aliases",
+          "[converter-publication]") {
+  ModelRoot root({});
+  constexpr std::string_view kFirst = "caf\xC3\xA9.txt";
+  const std::string second =
+      GENERATE("CAF\xC3\x89.TXT", "CAF\xC3\x89.TXT.tmp", "CAF\xC3\x89.TXT.bak",
+               "CAF\xC3\x89.TXT/child");
+  Write(root.Root(), kFirst, "before");
+  constexpr std::string_view kText = "new";
+  const auto bytes = std::as_bytes(std::span(kText));
+  std::array files{extract::OutputBytes{kFirst, bytes},
+                   extract::OutputBytes{second, bytes}};
+  if (GENERATE(false, true)) std::ranges::reverse(files);
+  CAPTURE(second);
+  CHECK_FALSE(extract::WriteOutputFiles(root.Root(), files));
+  CHECK(Read(root.Root(), kFirst) == "before");
+}
+
+TEST_CASE("Output staging failure leaves existing files unchanged",
+          "[converter-publication]") {
+  ModelRoot root({});
+  Write(root.Root(), "first.txt", "before");
+  Write(root.Root(), "parent", "not a directory");
+  constexpr std::string_view kText = "new";
+  const auto bytes = std::as_bytes(std::span(kText));
+  const std::array files{extract::OutputBytes{"first.txt", bytes},
+                         extract::OutputBytes{"parent/second.txt", bytes}};
+  CHECK_FALSE(extract::WriteOutputFiles(root.Root(), files));
+  CHECK(Read(root.Root(), "first.txt") == "before");
+  CHECK(Read(root.Root(), "parent") == "not a directory");
+  CHECK_FALSE(fs::exists(root.Root() / "first.txt.tmp"));
+}
+
+TEST_CASE("Output reservations refuse Windows trailing-dot and space aliases",
+          "[converter-publication]") {
+  ModelRoot root({});
+  Write(root.Root(), "first.txt", "before");
+  const std::string second =
+      GENERATE("first.txt.", "first.txt ", "first.txt.bak.", "first.txt.tmp ",
+               "nested. /child");
+  constexpr std::string_view kText = "new";
+  const auto bytes = std::as_bytes(std::span(kText));
+  std::array files{extract::OutputBytes{"first.txt", bytes},
+                   extract::OutputBytes{second, bytes}};
+  if (GENERATE(false, true)) std::ranges::reverse(files);
+  CAPTURE(second);
+  CHECK_FALSE(extract::WriteOutputFiles(root.Root(), files));
+  CHECK(Read(root.Root(), "first.txt") == "before");
+}
+
+TEST_CASE(
+    "Output batches replace complete file sets repeatedly without leftovers",
+    "[converter-publication]") {
+  ModelRoot root({});
+  Write(root.Root(), "first.txt", "before");
+  constexpr std::string_view kText = "new";
+  const auto bytes = std::as_bytes(std::span(kText));
+  const std::array files{extract::OutputBytes{"first.txt", bytes},
+                         extract::OutputBytes{"nested/second.txt", bytes}};
+  for (int repeat = 0; repeat < 2; ++repeat) {
+    REQUIRE(extract::WriteOutputFiles(root.Root(), files));
+    for (const auto& file : files) {
+      CHECK(Read(root.Root(), file.name) == kText);
+      CHECK_FALSE(fs::exists(root.Root() / (std::string(file.name) + ".tmp")));
+      CHECK_FALSE(fs::exists(root.Root() / (std::string(file.name) + ".bak")));
+    }
+  }
+}
 
 TEST_CASE("Readable names stop before terminator padding", "[asset-labels]") {
   CHECK(Required(extract::DecodeAssetName(
