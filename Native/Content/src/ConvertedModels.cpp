@@ -15,7 +15,6 @@
 #include <span>
 #include <string>
 #include <string_view>
-#include <system_error>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -47,6 +46,8 @@ constexpr std::string_view kJsonSuffix = ".json";
 struct ModelFileLocation {
   std::filesystem::path directory;
   std::string stem;
+
+  bool operator==(const ModelFileLocation&) const = default;
 };
 
 // The directory and stem of the one glTF file an output lists.
@@ -132,30 +133,23 @@ std::expected<std::vector<std::byte>, std::string> RebuiltBytes(
   return bytes;
 }
 
-// A file of a decoded model as it was when the model was read.
-struct FileStamp {
-  fs::path path;
-  fs::file_time_type written;
-  std::uintmax_t size = 0;
-
-  bool operator==(const FileStamp&) const = default;
-};
-
-// The stamps of the files `output` lists, or nothing when one cannot be read.
-std::optional<std::vector<FileStamp>> StampsOf(const DataStore& store,
-                                               const ConversionOutput& output) {
-  std::vector<FileStamp> stamps;
+std::expected<std::vector<ImageFile>, std::string> CaptureModelFiles(
+    const DataStore& store, const ConversionOutput& output,
+    const ModelFileLocation& location) {
+  std::vector<ImageFile> inputs;
+  const auto read = DirectoryFileReader(store.Root());
   for (const std::string& file : output.files) {
-    FileStamp stamp{.path = store.Root() / Platform::Utf8Path(file),
-                    .written = {},
-                    .size = 0};
-    std::error_code error;
-    stamp.written = fs::last_write_time(stamp.path, error);
-    if (!error) stamp.size = fs::file_size(stamp.path, error);
-    if (error) return std::nullopt;
-    stamps.push_back(std::move(stamp));
+    auto bytes = read(file);
+    if (!bytes) {
+      return std::unexpected(std::format("cannot read model input {}", file));
+    }
+    const auto name = (store.Root() / Platform::Utf8Path(file))
+                          .lexically_relative(location.directory)
+                          .generic_u8string();
+    inputs.push_back(
+        {.name = {name.begin(), name.end()}, .bytes = std::move(*bytes)});
   }
-  return stamps;
+  return inputs;
 }
 
 // The last few character models decoded. Decoding reads and checks a model's
@@ -167,31 +161,29 @@ class ShpModelCache {
       const DataStore& store, const ConversionOutput& files,
       const ModelFileLocation& location,
       std::span<const std::uint8_t> event_lengths) {
-    std::optional<std::vector<FileStamp>> stamps = StampsOf(store, files);
+    auto inputs = CaptureModelFiles(store, files, location);
+    if (!inputs) return std::unexpected(inputs.error());
     const std::scoped_lock lock(mutex_);
-    if (stamps) {
-      const auto found =
-          std::ranges::find_if(models_, [&](const CachedModel& model) {
-            return model.stamps == *stamps &&
-                   std::ranges::equal(model.event_lengths, event_lengths);
-          });
-      if (found != models_.end()) {
-        std::rotate(models_.begin(), found, std::next(found));
-        return models_.front().document;
-      }
+    const auto found =
+        std::ranges::find_if(models_, [&](const CachedModel& model) {
+          return model.location == location && model.inputs == *inputs &&
+                 std::ranges::equal(model.event_lengths, event_lengths);
+        });
+    if (found != models_.end()) {
+      std::rotate(models_.begin(), found, std::next(found));
+      return models_.front().document;
     }
-    auto decoded =
-        LoadShpModelFiles(location.directory, location.stem, event_lengths);
+    auto decoded = DecodeShpModelFiles(location.stem, FileListReader(*inputs),
+                                       event_lengths);
     if (!decoded) return std::unexpected(decoded.error());
     auto document =
         std::make_shared<const ShpModelDocument>(std::move(*decoded));
-    if (stamps) {
-      models_.insert(models_.begin(), {.stamps = std::move(*stamps),
-                                       .event_lengths = {event_lengths.begin(),
-                                                         event_lengths.end()},
-                                       .document = document});
-      if (models_.size() > kCachedModels) models_.pop_back();
-    }
+    models_.insert(models_.begin(), {.location = location,
+                                     .inputs = std::move(*inputs),
+                                     .event_lengths = {event_lengths.begin(),
+                                                       event_lengths.end()},
+                                     .document = document});
+    if (models_.size() > kCachedModels) models_.pop_back();
     return document;
   }
 
@@ -199,7 +191,8 @@ class ShpModelCache {
   static constexpr std::size_t kCachedModels = 4;
 
   struct CachedModel {
-    std::vector<FileStamp> stamps;
+    ModelFileLocation location;
+    std::vector<ImageFile> inputs;
     std::vector<std::uint8_t> event_lengths;
     std::shared_ptr<const ShpModelDocument> document;
   };

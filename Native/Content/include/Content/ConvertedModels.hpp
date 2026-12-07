@@ -16,7 +16,8 @@
 // texture sheets (§6.2.1, #207) and the MAP\*.ZUD enemy archetypes (§6.2.5,
 // #200).
 // Loading never converts; a missing or mismatched output is an error naming
-// the file.
+// the file. Cached character models compare captured output contents and
+// event strides; decoding uses those same contents, not a second file read.
 namespace VS::Content {
 
 // What a read of a model file names: its first sector and its size rounded

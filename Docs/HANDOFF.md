@@ -2,7 +2,7 @@
 
 ## Current state
 
-Verified code revision: `main` at `56e12913ca6d82e2fc7839c99e37eaee516ecada`.
+Verified code revision: `main` at `d81640c50f540661ddc7f5dd0c6813290f916711`.
 The owner authorized work through closure of
 [#199](https://github.com/JEschete/VS-NativePort/issues/199), including its blockers.
 It remains open: catalog prerequisites do not establish production enemy or typed zone adoption.
@@ -15,10 +15,10 @@ It remains open: catalog prerequisites do not establish production enemy or type
 - Typed, inherited catalogs now cover body plans, species, weapon components, armor, equipment
   assemblies, loadouts, loot and enemy scalars/part statistics. They use validated semantic
   references, shared layer/SQLite compilation and immutable owned dependency snapshots.
-- Enemy definitions own replaceable mobility and per-part action arrays, named default targets,
+- Enemy definitions own explicit inherited AI parameters, replaceable mobility and per-part action arrays, named default targets,
   and actual action dependencies. Special animation banks require producer validation against
   each resolved archetype, including cache hits.
-  [Latest verified checkpoint](https://github.com/JEschete/VS-NativePort/issues/199#issuecomment-7469782360).
+  [Latest verified checkpoint](https://github.com/JEschete/VS-NativePort/issues/199#issuecomment-7470456266).
 
 ## Work in progress and next step
 
@@ -26,13 +26,12 @@ Continue #199 using its bounded #200/#58/#47 handoffs and the
 [data contracts](plan/DATA_CONTRACTS.md). Do not substitute full neighboring-issue closure
 for a verified shared contract or weaken #199's own gates.
 
-Current work adds individually inherited AI quantities and named policies, replacing preset
-indices in the native enemy model. The native facing quantity is an angular step, not a delay;
-the new field is `facing_turn_scale`. Misleading legacy descriptions are corrected through
-the edit-preserving `znd-tables` version-18 authoring upgrade.
-[Facing-unit finding](https://github.com/JEschete/VS-NativePort/issues/199#issuecomment-7469919687).
-Finish validation/publication, then complete import provenance and Spawn loading, source
-producers, all-zone reconciliation and production adoption.
+Current work resolves [#571](https://github.com/JEschete/VS-NativePort/issues/571), a prerequisite
+for real model/animation producer validation: the existing model cache returned stale data and hid
+invalid edits when file size/time stayed unchanged. The fix captures all declared model inputs,
+compares their contents and decodes that same snapshot. Finish model/sequence/archetype validation
+and publication, then integrate the real producers, complete import provenance and Spawn loading,
+source conversion, all-zone reconciliation and production adoption.
 
 The current zone tables still build `ZndTemplate` bytes. `ConvertedZones` rebuilds a ZND container
 for `RoomLoadingLive`, and enemy spawning starts from `CharacterInit`. Replace this production path

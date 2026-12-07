@@ -18,6 +18,7 @@
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 
 #include "Content/ActorArchetype.hpp"
 #include "Content/ActorAssetsLive.hpp"
@@ -930,6 +931,48 @@ TEST_CASE("Converted models load in place of their SHP files, edits included",
   CheckRefusedLoads(root);
 }
 
+void CheckReloadedRadius(const ModelRoot& root, int radius) {
+  const auto loaded = LoadShp(root.Root(), root.Read(0));
+  if (radius < 0) {
+    CHECK_FALSE(loaded.has_value());
+    if (!loaded) CHECK(loaded.error().contains("collision_radius"));
+  } else {
+    if (!loaded) FAIL(loaded.error());
+    const auto shp = VS::test_support::Required(content::DecodeShp(*loaded));
+    CHECK(content::ShpLayoutJson(shp.layout)["collision_radius"] == radius);
+  }
+}
+
+TEST_CASE("Model cache validates edits that preserve file metadata",
+          "[content-models][shp][model-cache]") {
+  const int radius = GENERATE(112, -11);
+  const ModelRoot root(
+      {{.path = "OBJ/4F.SHP", .bytes = Encoded(SampleShp(false))}});
+  REQUIRE(root.Convert().characters.converted == 1);
+  root.EditGltf(
+      content::kShpModelDirectory, "4F",
+      [](content::JsonDocument& gltf) { SetCollisionRadius(gltf, 111); });
+  const auto original =
+      VS::test_support::Required(LoadShp(root.Root(), root.Read(0)));
+  const auto path = SampleGltf(root);
+  const auto size = fs::file_size(path);
+  const auto stamp = fs::last_write_time(path);
+  root.EditGltf(
+      content::kShpModelDirectory, "4F", [radius](content::JsonDocument& gltf) {
+        gltf["asset"]["extras"]["vs"]["layout"]["collision_radius"] = radius;
+      });
+  REQUIRE(fs::file_size(path) == size);
+  fs::last_write_time(path, stamp);
+  REQUIRE(fs::last_write_time(path) == stamp);
+
+  CheckReloadedRadius(root, radius);
+  root.EditGltf(
+      content::kShpModelDirectory, "4F",
+      [](content::JsonDocument& gltf) { SetCollisionRadius(gltf, 111); });
+  fs::last_write_time(path, stamp);
+  CHECK(LoadShp(root.Root(), root.Read(0)) == original);
+}
+
 constexpr std::string_view kBankPath = "OBJ/4F_BT1.SEQ";
 
 // The sample model, whose first battle sequence names the one-sector bank at
@@ -1111,6 +1154,28 @@ void CheckMovedVertex(const ModelRoot& root, const content::ShpFile& original) {
   CHECK(shp->vertices.at(1) == original.vertices.at(1));
 }
 
+TEST_CASE("Model cache captures binary edits and refuses missing inputs",
+          "[content-models][shp][model-cache]") {
+  const auto source = SampleShp(false);
+  const auto original = Encoded(source);
+  const ModelRoot root({{.path = "OBJ/4F.SHP", .bytes = original}});
+  REQUIRE(root.Convert().characters.converted == 1);
+  REQUIRE(LoadShp(root.Root(), root.Read(0)) == original);
+  const auto path = SampleGltf(root).replace_extension(".bin");
+  const auto stamp = fs::last_write_time(path);
+  const auto bytes = ReadModel(path);
+  REQUIRE(MoveCorners(root, 2, std::numeric_limits<std::size_t>::max()) >= 3);
+  CHECK(fs::file_size(path) == bytes.size());
+  fs::last_write_time(path, stamp);
+  CheckMovedVertex(root, source);
+
+  REQUIRE(fs::remove(path));
+  CHECK_FALSE(LoadShp(root.Root(), root.Read(0)).has_value());
+  WriteFile(path, bytes);
+  fs::last_write_time(path, stamp);
+  CHECK(LoadShp(root.Root(), root.Read(0)) == original);
+}
+
 TEST_CASE("Model geometry edits load when every corner of a vertex agrees",
           "[content-models][shp]") {
   // Vertex 2 is a corner of polygons in every part, so of several primitives.
@@ -1154,6 +1219,26 @@ TEST_CASE("SEQ banks load from their owner's converted glTF",
   CHECK(rerun.removed == 0);
   CHECK(LoadSeq(root.Root(), root.Read(0)) == bank);
   CheckEditedBankLoads(root);
+}
+
+TEST_CASE("Shared model banks reload metadata-preserving animation edits",
+          "[content-models][shp][seq][model-cache]") {
+  const ModelRoot root(
+      {{.path = std::string(kBankPath), .bytes = SampleSeq()},
+       {.path = "OBJ/4F.SHP", .bytes = OwningShp(ModelRoot::kFirstLba)}});
+  REQUIRE(root.Convert().characters.converted == 1);
+  CheckEditedBankLoads(root);
+  const auto path = SampleGltf(root);
+  const auto size = fs::file_size(path);
+  const auto stamp = fs::last_write_time(path);
+  root.EditGltf(content::kShpModelDirectory, "4F",
+                [](content::JsonDocument& gltf) {
+                  gltf["asset"]["extras"]["vs"]["sequences"][0]["animation"]
+                      ["bank"]["clips"][0]["length"] = 1001;
+                });
+  REQUIRE(fs::file_size(path) == size);
+  fs::last_write_time(path, stamp);
+  CHECK(LoadSeq(root.Root(), root.Read(0)) == SampleSeq(1001));
 }
 
 TEST_CASE("Removing a SEQ bank retains its owner's model files",
