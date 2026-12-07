@@ -652,6 +652,12 @@ class GraphImporter {
       return std::unexpected(id + ": missing collected archetype");
     }
     const auto& archetype = *resource->second;
+    if ((archetype.weapon != nullptr) !=
+            archetype.weapon_model_id.has_value() ||
+        (archetype.shield != nullptr) !=
+            archetype.shield_model_id.has_value()) {
+      return std::unexpected(id + ": incomplete named equipment bindings");
+    }
     auto body = ImportEnemyBodyPlan(identity.body_plan, *archetype.body,
                                     resources_.limb_names);
     if (!body) return std::unexpected(body.error());
@@ -665,8 +671,8 @@ class GraphImporter {
     }
     auto equipment = ImportEnemyEquipment(
         record.fields,
-        {identity.enemy, archetype.weapon ? archetype.weapon->id : "",
-         archetype.shield ? archetype.shield->id : ""},
+        {identity.enemy, archetype.weapon_model_id.value_or(""),
+         archetype.shield_model_id.value_or("")},
         *body, resources_.items);
     if (!equipment) return std::unexpected(equipment.error());
     auto definition = ImportEnemyDefinition(

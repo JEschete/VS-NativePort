@@ -5246,6 +5246,9 @@ std::shared_ptr<Archetype> SharingArchetype(std::string id) {
   weapon->id = "model.fixture-weapon";
   archetype->weapon = weapon;
   archetype->shield = weapon;
+  archetype->body_model_id = "model.fixture-body";
+  archetype->weapon_model_id = weapon->id;
+  archetype->shield_model_id = weapon->id;
   auto animation = std::make_shared<content::SeqFile>();
   animation->bones = 1;
   archetype->common_animation = animation;
@@ -5253,6 +5256,18 @@ std::shared_ptr<Archetype> SharingArchetype(std::string id) {
   archetype->common_animation_id = "animation.fixture-common";
   archetype->battle_animation_id = "animation.fixture-battle";
   return archetype;
+}
+
+void ChangeSharingIdentity(Archetype& archetype, std::string_view change) {
+  if (change == "body-alias") archetype.body_model_id = "model.alias";
+  if (change == "weapon-alias") archetype.weapon_model_id = "model.alias";
+  if (change == "shield-alias") archetype.shield_model_id = "model.alias";
+  if (change == "common-reference") {
+    archetype.common_animation_id = "animation.other";
+  }
+  if (change == "battle-reference") {
+    archetype.battle_animation_id = "animation.other";
+  }
 }
 
 void ChangeSharingResource(Archetype& archetype, std::string_view change) {
@@ -5265,6 +5280,7 @@ void ChangeSharingResource(Archetype& archetype, std::string_view change) {
   auto shield = std::make_shared<content::WepModelDocument>(*archetype.shield);
   auto animation =
       std::make_shared<content::SeqFile>(*archetype.common_animation);
+  ChangeSharingIdentity(archetype, change);
   if (change == "body-reference") body->id = "model.other";
   if (change == "body-payload") body->shp.bones.at(0).tag = 1;
   if (change == "special-bank") {
@@ -5282,14 +5298,14 @@ void ChangeSharingResource(Archetype& archetype, std::string_view change) {
   ++animation->bones;
   if (change == "common-animation") archetype.common_animation = animation;
   if (change == "battle-animation") archetype.battle_animation = animation;
-  if (change == "common-reference") {
-    archetype.common_animation_id = "animation.other";
+  if (change == "weapon-presence") {
+    archetype.weapon.reset();
+    archetype.weapon_model_id.reset();
   }
-  if (change == "battle-reference") {
-    archetype.battle_animation_id = "animation.other";
+  if (change == "shield-presence") {
+    archetype.shield.reset();
+    archetype.shield_model_id.reset();
   }
-  if (change == "weapon-presence") archetype.weapon.reset();
-  if (change == "shield-presence") archetype.shield.reset();
   if (change == "common-presence") {
     archetype.common_animation.reset();
     archetype.common_animation_id.reset();
@@ -5486,7 +5502,8 @@ TEST_CASE("Enemy archetype sharing preserves every distinct resource binding",
       "weapon-payload", "shield-reference", "shield-payload", "header",
       "material", "common-animation", "battle-animation", "weapon-presence",
       "shield-presence", "common-presence", "battle-presence",
-      "common-reference", "battle-reference");
+      "common-reference", "battle-reference", "body-alias", "weapon-alias",
+      "shield-alias");
   CAPTURE(change);
   ChangeSharingResource(*second, change);
   const Archetypes inputs{first, second};
@@ -6104,12 +6121,14 @@ TEST_CASE("Source equipment sharing retains payload and armor-map distinctions",
 
 TEST_CASE("Source equipment sharing retains distinct appearance identities",
           "[enemy-graph-import]") {
+  const bool alias = GENERATE(false, true);
   SourceGraphFixture fixture;
   fixture.identities.back().enemy = "enemy.variant";
   auto archetype = SharingArchetype("archetype.variant");
   if (!archetype->weapon) FAIL("Missing weapon fixture");
   auto weapon = std::make_shared<content::WepModelDocument>(*archetype->weapon);
-  weapon->id = "model.variant-weapon";
+  if (!alias) weapon->id = "model.variant-weapon";
+  archetype->weapon_model_id = "model.variant-weapon";
   archetype->weapon = std::move(weapon);
   BindLastGraphArchetype(fixture, archetype);
   const auto graph = VS::test_support::Required(fixture.Import());
@@ -6119,6 +6138,22 @@ TEST_CASE("Source equipment sharing retains distinct appearance identities",
       VS::test_support::Required(VS::Extract::CanonicalEnemyGraphIdentities(
           fixture.sources, fixture.identities, fixture.Resources()));
   CHECK(identities.front().enemy != identities.back().enemy);
+}
+
+TEST_CASE("Source equipment refuses inconsistent declared binding snapshots",
+          "[enemy-graph-import]") {
+  const bool missing_id = GENERATE(false, true);
+  SourceGraphFixture fixture;
+  auto archetype = SharingArchetype("archetype.variant");
+  if (missing_id) {
+    archetype->weapon_model_id.reset();
+  } else {
+    archetype->shield.reset();
+  }
+  BindLastGraphArchetype(fixture, archetype);
+  const auto refused = fixture.Import();
+  if (refused) FAIL("Incomplete equipment snapshot accepted");
+  CHECK(refused.error().contains("incomplete named equipment bindings"));
 }
 
 TEST_CASE("Complete enemy grouping retains origins and combined base frequency",
@@ -6245,7 +6280,7 @@ void CheckSourceGraphAppearance(
     const auto& weapon = AssembledWeapon(equipment, *loadout.weapon);
     const auto* blade = equipment.Components().Blade(weapon.blade);
     if (blade == nullptr || !archetype.weapon) FAIL("Missing source weapon");
-    CHECK(blade->model == archetype.weapon->id);
+    CHECK(blade->model == archetype.weapon_model_id);
   }
   if (loadout.shield) {
     const auto ref =
@@ -6257,7 +6292,7 @@ void CheckSourceGraphAppearance(
     }
     const auto* armor = equipment.ArmorTemplates().Get(shield->base);
     if (armor == nullptr) FAIL("Missing source shield template");
-    CHECK(armor->model == archetype.shield->id);
+    CHECK(armor->model == archetype.shield_model_id);
   }
 }
 

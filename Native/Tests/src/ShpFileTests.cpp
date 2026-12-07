@@ -2601,6 +2601,43 @@ TEST_CASE("Archetype sharing distinguishes owned banks from equal named banks",
   CHECK(aliases.at(first->id) != aliases.at(second->id));
 }
 
+TEST_CASE("Archetype sharing retains the declared model alias identity",
+          "[archetype-definitions][enemy-archetype-sharing]") {
+  const auto bytes = EncodedZud(SampleZud());
+  const ModelRoot root(
+      ZudSources({{.path = std::string(kZudPath), .bytes = bytes},
+                  {.path = std::string(kBorrowingZudPath), .bytes = bytes}}));
+  REQUIRE(root.Convert().archetypes.converted == 2);
+  auto manifest =
+      VS::test_support::Required(content::LoadConversionManifest(root.Root()));
+  if (!manifest) FAIL("Missing model fixture manifest");
+  const auto* model = manifest->Find("model.obj.4f");
+  if (model == nullptr) FAIL("Missing model fixture output");
+  auto alias = *model;
+  alias.id = "model.fixture-alias";
+  alias.files.clear();
+  alias.alias_of = model->id;
+  manifest->outputs.push_back(std::move(alias));
+  REQUIRE(extract::WriteConversionManifest(root.Root(), *manifest));
+  const auto path = root.Root() / content::kArchetypeDirectory / "Z001U01.json";
+  auto json = VS::test_support::Required(
+      content::ParseJsonText(ReadModel(path), "second archetype"));
+  json["body"] = {{"model", "model.fixture-alias"}};
+  const auto text = content::FormatJsonText(json);
+  WriteFile(path, std::as_bytes(std::span(text)));
+  const auto store = VS::test_support::Required(
+      content::DataStore::LoadResources(root.Root()));
+  const auto first = VS::test_support::Required(
+      content::LoadActorArchetypeDefinition(*store, "archetype.map.z001u00"));
+  const auto second = VS::test_support::Required(
+      content::LoadActorArchetypeDefinition(*store, "archetype.map.z001u01"));
+  CHECK(first->body == second->body);
+  const std::array inputs{first, second};
+  const auto aliases =
+      VS::test_support::Required(extract::CanonicalEnemyArchetypes(inputs));
+  CHECK(aliases.at(first->id) != aliases.at(second->id));
+}
+
 TEST_CASE("Typed archetype failures leave earlier snapshots intact",
           "[content-models][archetype-definitions]") {
   const ModelRoot root(ZudSources(

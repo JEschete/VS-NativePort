@@ -2,7 +2,7 @@
 
 ## Current state
 
-Starting revision: `main` at `ca39e4280dc0226b9e2f75e1cd948070f05e7af7`.
+Starting revision: `main` at `d14787dcfcfb31006c2dde90c0d30ac9690374ee`.
 The owner authorized work through closure of
 [#199](https://github.com/JEschete/VS-NativePort/issues/199), including blockers.
 It remains open. Publication, exact-revision CI and verification evidence belong
@@ -86,8 +86,8 @@ is published.
   with metadata checks and post-commit stale removal. Save-text and bestiary use
   it; older callback-based converters are unchanged.
 - [#579](https://github.com/JEschete/VS-NativePort/issues/579) preserves
-  common/battle bank reference identities in typed archetypes and recipe sharing.
-  Full transitive graph source collection remains next.
+  bank reference identities; [#580](https://github.com/JEschete/VS-NativePort/issues/580)
+  preserves declared model IDs across file aliases. Full source collection is next.
 
 ## Work in progress and next step
 

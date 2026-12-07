@@ -440,13 +440,16 @@ LoadArchetypeAnimation(const DataStore& store,
 std::expected<void, std::string> ResolveArchetypeComponents(
     const DataStore& store, const ActorArchetypeDocument& document,
     ActorArchetypeDefinition& definition) {
-  for (const auto& [reference, destination] :
-       {std::pair{&document.weapon, &definition.weapon},
-        std::pair{&document.shield, &definition.shield}}) {
+  for (const auto& [reference, destination, identity] :
+       {std::tuple{&document.weapon, &definition.weapon,
+                   &definition.weapon_model_id},
+        std::tuple{&document.shield, &definition.shield,
+                   &definition.shield_model_id}}) {
     if (!*reference) continue;
     auto weapon = LoadWeaponModelDefinition(store, (*reference)->id);
     if (!weapon) return std::unexpected(weapon.error());
     *destination = std::move(*weapon);
+    *identity = (*reference)->id;
   }
   for (const auto& [animation, destination, identity, name] :
        {std::tuple{&document.common_animation, &definition.common_animation,
@@ -642,6 +645,10 @@ LoadActorArchetypeDefinition(const DataStore& store, std::string_view id) {
   definition->source_sha256 = source->conversion->source_sha256;
   definition->header = document->header;
   definition->body = std::move(*body);
+  if (const auto* reference =
+          std::get_if<ArchetypeReference>(&document->body)) {
+    definition->body_model_id = reference->id;
+  }
   if (auto valid = ResolveArchetypeComponents(store, *document, *definition);
       !valid) {
     return std::unexpected(valid.error());

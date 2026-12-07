@@ -42,6 +42,9 @@ bool SameResource(const std::shared_ptr<const T>& left,
 bool SameArchetypeResources(const Content::ActorArchetypeDefinition& left,
                             const Content::ActorArchetypeDefinition& right) {
   return left.header == right.header && SameResource(left.body, right.body) &&
+         left.body_model_id == right.body_model_id &&
+         left.weapon_model_id == right.weapon_model_id &&
+         left.shield_model_id == right.shield_model_id &&
          SameResource(left.weapon, right.weapon) &&
          SameResource(left.shield, right.shield) &&
          left.common_animation_id == right.common_animation_id &&

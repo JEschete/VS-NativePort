@@ -78,7 +78,11 @@ bank must match, including optional presence, model identities, model-owned
 special-bank references and payloads. Common/battle banks also retain their
 named resource IDs: equal payloads do not make different names, or named and
 inline-owned bindings, interchangeable
-([#579](https://github.com/JEschete/VS-NativePort/issues/579)).
+([#579](https://github.com/JEschete/VS-NativePort/issues/579)). Body, weapon and
+shield bindings retain their declared model IDs, not just the resolved physical
+file owner's identity ([#580](https://github.com/JEschete/VS-NativePort/issues/580)).
+Equipment row composition uses those declared IDs too and refuses inconsistent
+payload/reference snapshots instead of substituting a physical owner's ID.
 Similar names or appearance are not proof
 of equivalence. Distinct model identities stay distinct even when their geometry
 looks identical.
