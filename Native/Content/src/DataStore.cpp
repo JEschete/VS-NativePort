@@ -31,6 +31,7 @@
 #include "Content/CreditsTimeline.hpp"
 #include "Content/DataAccess.hpp"
 #include "Content/EndingArt.hpp"
+#include "Content/EnemyCatalogLoading.hpp"
 #include "Content/EsqFile.hpp"
 #include "Content/EtmFile.hpp"
 #include "Content/MovieEncoder.hpp"
@@ -415,6 +416,7 @@ struct CatalogRecords {
   std::optional<EndingResultsCatalog> ending_results;
   std::optional<CreditsFont> credits_font;
   std::optional<FieldLocationCatalog> field_locations;
+  std::shared_ptr<const EnemyCatalog> enemies;
 };
 
 struct LoadedCatalogs {
@@ -435,11 +437,12 @@ struct CatalogFamilies {
   bool ending_results = false;
   bool credits_font = false;
   bool field_locations = false;
+  bool enemies = false;
 
   [[nodiscard]] bool Any() const {
     return recipes || materials || items || bestiary || learning || status ||
            action_categories || actions || ending_results || credits_font ||
-           field_locations;
+           field_locations || enemies;
   }
 };
 
@@ -504,6 +507,26 @@ std::expected<CatalogRecords, std::string> ReadCatalogRecords(
   return records;
 }
 
+std::expected<CatalogRecords, std::string> ReadCatalogGraph(
+    const CatalogDatabase& database, const CatalogFamilies& families,
+    const DataStore& store) {
+  auto records = ReadCatalogRecords(database, families);
+  if (!records) return std::unexpected(records.error());
+  if (!families.enemies) return records;
+  const auto* text = store.SaveText();
+  if (!records->items || !records->materials || !records->actions ||
+      text == nullptr) {
+    return std::unexpected(
+        "enemy catalogs require items, materials, actions and native text");
+  }
+  auto enemies =
+      LoadEnemyCatalogGraph(database, store, text->catalog, *records->items,
+                            *records->materials, *records->actions);
+  if (!enemies) return std::unexpected(enemies.error());
+  records->enemies = std::make_shared<const EnemyCatalog>(std::move(*enemies));
+  return records;
+}
+
 // One conversion registration: the single output a converter may publish, with
 // the converter version the manifest must record for it.
 struct CatalogRegistration {
@@ -545,6 +568,11 @@ std::expected<CatalogFamilies, std::string> ReadCatalogFamilies(
     const ConversionManifest& manifest) {
   CatalogFamilies families;
   const std::array registrations{
+      std::pair{CatalogRegistration{
+                    kEnemyCatalogConverter.name, kEnemyCatalogConverter.version,
+                    kEnemyCatalogOutputId, kEnemyCatalogSource,
+                    "invalid enemy catalog conversion registration"},
+                &families.enemies},
       std::pair{
           CatalogRegistration{
               kActionCategoryConverter.name, kActionCategoryConverter.version,
@@ -606,6 +634,10 @@ std::expected<CatalogFamilies, std::string> ReadCatalogFamilies(
                                     "(run VS.Extract tables <dir>)"},
                 &families.items}};
   for (const auto& output : manifest.outputs) {
+    if (output.id == kEnemyCatalogOutputId &&
+        output.converter != kEnemyCatalogConverter.name) {
+      return std::unexpected("invalid enemy catalog conversion registration");
+    }
     for (const auto& [registration, family] : registrations) {
       if (auto marked = RegisterFamily(manifest, output, registration, *family);
           !marked) {
@@ -619,14 +651,57 @@ std::expected<CatalogFamilies, std::string> ReadCatalogFamilies(
         "the action catalog names action categories, but none are published "
         "(run VS.Extract action-categories <dir>)");
   }
+  if (families.enemies &&
+      (!families.items || !families.materials || !families.actions)) {
+    return std::unexpected(
+        "enemy catalogs require published item, material and action catalogs");
+  }
   return families;
+}
+
+std::expected<void, std::string> AppendEnemySources(
+    const DataStore& store, std::vector<CatalogTableSource>& sources) {
+  const auto* manifest = store.Conversions();
+  const auto* output =
+      manifest == nullptr ? nullptr : manifest->Find(kEnemyCatalogOutputId);
+  if (output == nullptr) {
+    return std::unexpected("missing enemy catalog conversion registration");
+  }
+  if (auto valid = store.RequireConversion(kEnemyCatalogOutputId,
+                                           kEnemyCatalogConverter);
+      !valid) {
+    return valid;
+  }
+  auto tables = EnemyCatalogGraphSources();
+  for (const auto& table : tables) {
+    auto schema = table.file;
+    schema.replace_extension(".schema.json");
+    for (const auto& path : {table.file, schema}) {
+      const auto file = path.generic_string();
+      if (std::ranges::find(output->files, file) == output->files.end()) {
+        return std::unexpected(
+            std::format("enemy catalogs: unregistered table file {}", file));
+      }
+      for (const auto& owner : manifest->outputs) {
+        if (owner.id != output->id &&
+            std::ranges::find(owner.files, file) != owner.files.end()) {
+          return std::unexpected(std::format(
+              "enemy catalogs: {} is also claimed by {}", file, owner.id));
+        }
+      }
+    }
+  }
+  AppendSources(sources, std::move(tables));
+  return {};
 }
 
 // Select only published families: the extractor can open raw/synthetic stores
 // before generating their tables. All selected consumers share one cache.
 std::expected<std::optional<LoadedCatalogs>, std::string> LoadListedCatalogs(
-    const fs::path& root, const std::optional<ConversionManifest>& manifest) {
-  if (!manifest) return std::nullopt;
+    const DataStore& store) {
+  const auto& root = store.Root();
+  const auto* manifest = store.Conversions();
+  if (manifest == nullptr) return std::nullopt;
   const auto listed = ReadCatalogFamilies(*manifest);
   if (!listed) return std::unexpected(listed.error());
   const CatalogFamilies& families = *listed;
@@ -651,7 +726,16 @@ std::expected<std::optional<LoadedCatalogs>, std::string> LoadListedCatalogs(
     AppendSources(sources, ActionCategoryCatalogSources());
   }
   if (families.actions) AppendSources(sources, ActionCatalogSources());
-  auto database = CatalogDatabase::Load(root, sources);
+  std::vector<CatalogIdentitySource> identities;
+  if (families.enemies) {
+    if (auto appended = AppendEnemySources(store, sources); !appended) {
+      return std::unexpected(appended.error());
+    }
+    auto resources = EnemyCatalogResourceIdentities(store);
+    if (!resources) return std::unexpected(resources.error());
+    identities = std::move(*resources);
+  }
+  auto database = CatalogDatabase::Load(root, sources, true, identities);
   if (!database) {
     return std::unexpected(
         database.error() +
@@ -659,13 +743,13 @@ std::expected<std::optional<LoadedCatalogs>, std::string> LoadListedCatalogs(
         "re-run VS.Extract tables " +
         Platform::PathText(root) + ")");
   }
-  auto records = ReadCatalogRecords(*database, families);
+  auto records = ReadCatalogGraph(*database, families, store);
   if (!records && database->CacheHit()) {
     Core::LogWarn("content", "compiled catalog rejected; recompiling CSVs: {}",
                   records.error());
-    database = CatalogDatabase::Load(root, sources, false);
+    database = CatalogDatabase::Load(root, sources, false, identities);
     if (!database) return std::unexpected(database.error());
-    records = ReadCatalogRecords(*database, families);
+    records = ReadCatalogGraph(*database, families, store);
   }
   if (!records) {
     return std::unexpected(records.error() +
@@ -811,7 +895,16 @@ std::expected<void, std::string> DataStore::Open(const fs::path& root) {
   auto conversions = LoadConversionManifest(root);
   if (!conversions) return std::unexpected(conversions.error());
   store->m_conversion_manifest_ = std::move(*conversions);
-  auto tables = LoadListedCatalogs(root, store->m_conversion_manifest_);
+  auto catalog = LoadWrittenAssetCatalog(root);
+  if (!catalog) return std::unexpected(catalog.error());
+  store->m_catalog_ = std::move(*catalog);
+  if (store->m_conversion_manifest_ &&
+      store->m_conversion_manifest_->Find(kSaveTextId) != nullptr) {
+    auto text = LoadSaveTextAssets(*store);
+    if (!text) return std::unexpected(text.error());
+    store->m_save_text_ = std::move(*text);
+  }
+  auto tables = LoadListedCatalogs(*store);
   if (!tables) return std::unexpected(tables.error());
   if (*tables) {
     store->m_workshop_recipes_ = std::move((**tables).records.recipes);
@@ -828,21 +921,13 @@ std::expected<void, std::string> DataStore::Open(const fs::path& root) {
     store->m_ending_results_ = std::move((**tables).records.ending_results);
     store->m_credits_font_ = std::move((**tables).records.credits_font);
     store->m_field_locations_ = std::move((**tables).records.field_locations);
+    store->m_enemies_ = std::move((**tables).records.enemies);
     store->m_catalog_tables_ = std::move((**tables).database);
   }
-  auto catalog = LoadWrittenAssetCatalog(root);
-  if (!catalog) return std::unexpected(catalog.error());
-  store->m_catalog_ = std::move(*catalog);
   if (store->m_conversion_manifest_) {
     auto timeline = LoadCreditsTimeline(root, *store->m_conversion_manifest_);
     if (!timeline) return std::unexpected(timeline.error());
     store->m_credits_timeline_ = std::move(*timeline);
-  }
-  if (store->m_conversion_manifest_ &&
-      store->m_conversion_manifest_->Find(kSaveTextId) != nullptr) {
-    auto text = LoadSaveTextAssets(*store);
-    if (!text) return std::unexpected(text.error());
-    store->m_save_text_ = std::move(*text);
   }
   if (*tables && (**tables).records.bestiary) {
     if (!store->m_save_text_) {

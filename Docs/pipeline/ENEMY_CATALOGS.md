@@ -8,11 +8,11 @@
 bindings and their species/body-plan, equipment, loadout, loot and action catalogs.
 This is a partial EnemyDef implementation under
 [#199](https://github.com/JEschete/VS-NativePort/issues/199), including optional original-record provenance.
-It is not yet a source converter, production `DataStore` registration or actor builder.
+It is not yet a source converter or actor builder.
 
 The [complete graph loader](MODEL_READERS.md#enemy-catalog-graph) composes these
-catalogs with concrete resource bindings. Registration/emission and runtime adoption
-remain separate gates.
+catalogs with concrete resource bindings and optional transactional `DataStore`
+registration. Source emission and actor adoption remain separate gates.
 
 `catalogs/enemies/enemies.csv` has these columns:
 
@@ -47,8 +47,8 @@ graphs fail with source-row context before publication.
 `EnemyCatalogSources` registers the enemy, part, damage-share, mobility, action and import schemas with the existing
 layer/SQLite compiler. Dense enemy
 handles are catalog-owned; copying a snapshot retains its handles, unrelated catalogs reject
-them, and loading new layers does not mutate an earlier snapshot. The future complete enemy
-loader must finish the pending graph checks before production cache publication/adoption.
+them, and loading new layers does not mutate an earlier snapshot. The graph loader validates
+all owned catalogs and resources before store/cache publication; actor adoption remains open.
 
 ### Original-record provenance
 
@@ -114,7 +114,7 @@ AI/status/targeting/action adoption.
 ## Species
 
 `Content::SpeciesCatalog` binds species identities to owned body plans and validated archetypes.
-It is not yet emitted by source conversion or registered in production `DataStore`; enemy definitions,
+It is not yet emitted by source conversion; enemy definitions,
 spawn/kill/save identities and bestiary adoption remain #199 work.
 
 | Table | Columns | Contract |

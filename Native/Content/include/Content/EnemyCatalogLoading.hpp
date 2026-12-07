@@ -2,13 +2,19 @@
 
 #include <expected>
 #include <string>
+#include <string_view>
 #include <vector>
 
+#include "Content/ConversionManifest.hpp"
 #include "Content/EnemyCatalog.hpp"
 
 namespace VS::Content {
 
 class DataStore;
+
+inline constexpr ConverterVersion kEnemyCatalogConverter{"enemy-csv", 1};
+inline constexpr std::string_view kEnemyCatalogOutputId = "catalog.enemies";
+inline constexpr std::string_view kEnemyCatalogSource = "BATTLE/BATTLE.PRG";
 
 // All enemy-owned tables; items, materials and actions remain shared catalogs.
 [[nodiscard]] std::vector<CatalogTableSource> EnemyCatalogGraphSources();

@@ -29,6 +29,8 @@
 
 namespace VS::Content {
 
+class EnemyCatalog;
+
 enum class SourceVerification { kCached, kFull };
 
 struct SourceVerificationStats {
@@ -149,6 +151,10 @@ class DataStore {
   [[nodiscard]] std::shared_ptr<const ItemCatalog> ItemsShared() const {
     return m_items_;
   }
+  [[nodiscard]] const EnemyCatalog* Enemies() const { return m_enemies_.get(); }
+  [[nodiscard]] std::shared_ptr<const EnemyCatalog> EnemiesShared() const {
+    return m_enemies_;
+  }
   [[nodiscard]] const LearningCatalog* Learning() const {
     return m_learning_ ? &*m_learning_ : nullptr;
   }
@@ -201,6 +207,7 @@ class DataStore {
   std::optional<WorkshopRecipeCatalog> m_workshop_recipes_;
   std::optional<MaterialCatalog> m_materials_;
   std::shared_ptr<const ItemCatalog> m_items_;
+  std::shared_ptr<const EnemyCatalog> m_enemies_;
   std::optional<LearningCatalog> m_learning_;
   std::optional<StatusCatalog> m_status_;
   std::optional<ActionCategoryCatalog> m_action_categories_;

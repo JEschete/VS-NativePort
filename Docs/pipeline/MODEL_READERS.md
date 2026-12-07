@@ -82,8 +82,8 @@ These readers do not reconstruct a container and parse it again. The shared
 SHP and WEP decoders still use legacy encoders for geometry validation,
 however. Named and embedded SEQ banks no longer require that encoding
 when loaded as typed resources; explicit offline byte reconstruction retains
-its format limits. Removing the remaining constraints, DataStore catalog
-registration and production playback adoption remain open.
+its format limits. Removing the remaining constraints and production playback
+adoption remain open.
 The native inline/named/embedded-bank capacity fixtures are not production beyond-limit evidence.
 The new APIs do not retire the SHP, SEQ or ZUD compatibility bridges or complete
 [#200](https://github.com/JEschete/VS-NativePort/issues/200),
@@ -120,5 +120,26 @@ It returns an owned immutable graph without publishing the SQL cache.
 from conversion registrations, validating source/dependency freshness and file presence.
 The graph loader validates referenced payloads separately, including on SQL-cache hits.
 Native text keeps its existing separate producer and typed reference checks; it is not
-duplicated as a SQL identity table. Complete graph loading still does not register a
-new converter, emit source tables or adopt runtime actors.
+duplicated as a SQL identity table.
+
+### Store registration
+
+The optional `enemy-csv` version 1 family has one `catalog.enemies` output, anchored
+to `BATTLE/BATTLE.PRG`; every other consumed source belongs in its hashed composite
+dependencies. The global family owns all enemy graph CSV/schema files, rather than
+publishing separate competing owners for shared species, equipment or loadouts.
+Every graph table and schema must be listed in the output. Alias ownership,
+wrong IDs/sources/versions, missing files and stale recorded sources are refused.
+Source emission remains pending; existing data without this family retains its
+current loading path.
+
+`DataStore` requires the shared item, material and action families and native text
+when the enemy family is registered. Text/assets load before graph validation.
+All selected tables share the existing SQL cache; typed graph validation, including
+resource callbacks, also runs on a cache hit. A rejected cached graph is rebuilt
+from authoritative CSVs using the same identity inputs before final refusal.
+Neither the cache nor the active store is published on a failed load.
+`EnemiesShared` retains the immutable graph across store replacement.
+
+Registration is not source conversion, complete consumed-field coverage, actor
+construction, save migration or gameplay adoption.

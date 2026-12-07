@@ -2,38 +2,34 @@
 
 ## Current state
 
-Verified starting revision: `main` at `d7e7d730b03a7d26b23e56751d64e4d8d85ddc2d`.
+Verified starting revision: `main` at `d76f71ab30a370bde32b0ec6a0fa50023e0ed469`.
 The owner authorized work through closure of
 [#199](https://github.com/JEschete/VS-NativePort/issues/199), including blockers.
-It remains open: catalog/resource checkpoints are not production adoption.
-Publication and exact-revision CI are recorded on the issue.
+It remains open. Publication and exact-revision CI for transactional enemy
+registration are recorded in the [issue checkpoint](https://github.com/JEschete/VS-NativePort/issues/199#issuecomment-7474771295).
 
 - Maintained-code prerequisites #559/#531, dependency tracking #567,
   zone/model freshness #568/#571 and optional-reference preservation #569 are closed.
 - #198 is closed: production room loading owns a typed `RoomInstance`;
   EC-04-T-MPD is retired.
-- Typed inherited catalogs cover body plans, species, weapon components, armor,
+- Inherited catalogs cover body plans, species, weapon components, armor,
   equipment assemblies, loadouts, loot and enemy scalars/part/AI/action data.
-  `LoadEnemyCatalogGraph` now composes their SQL loaders with concrete body,
-  animation and equipment-appearance bindings, returning owned definitions without
-  publishing the cache; [graph checkpoint](https://github.com/JEschete/VS-NativePort/issues/199#issuecomment-7474203403).
-- External resource identities come from validated manifest registrations.
-  Native text keeps separate typed checks: `text.catalog.en` is reserved by
+- `LoadEnemyCatalogGraph` composes the complete graph with concrete body,
+  special-animation and weapon/material producers. The optional `enemy-csv` v1
+  family now publishes owned immutable graphs through transactional `DataStore`
+  registration; source emission and production actors are not implemented.
+- `catalog.enemies` is one global output anchored to `BATTLE/BATTLE.PRG`, with
+  other consumed sources recorded as hashed dependencies. It owns every graph
+  CSV/schema file. Items/materials/actions remain shared catalogs.
+- Native text and resource identities load before graph validation. Cache hits
+  revalidate concrete resources; failed loads publish neither cache nor store.
+  `EnemiesShared` retains earlier snapshots.
+- Native text keeps typed checks: `text.catalog.en` is reserved by
   `CatalogDatabase`, not an SQL identity table.
-- Original enemy provenance is optional, non-inherited and never a gameplay fallback;
-  [provenance checkpoint](https://github.com/JEschete/VS-NativePort/issues/199#issuecomment-7472533779).
-- Stable-ID model/bank readers and archetype assembly own their components.
-  Enemy animation validation resolves the actual body and bank, even on SQL-cache hits;
-  [binding checkpoint](https://github.com/JEschete/VS-NativePort/issues/199#issuecomment-7472106836).
-- Named and embedded banks have typed ownership without discarded SEQ encoding;
-  [named](https://github.com/JEschete/VS-NativePort/issues/199#issuecomment-7472665629) and
-  [embedded](https://github.com/JEschete/VS-NativePort/issues/199#issuecomment-7473236956) checkpoints.
-  Native readers validate events with named forms, not live Game stride tables;
-  [event checkpoint](https://github.com/JEschete/VS-NativePort/issues/199#issuecomment-7473505575).
-  Explicit legacy reconstruction still validates source strides.
-- Typed weapon loading binds semantic materials to actual palette rows, including
-  explicit `material.none`/iron compatibility;
-  [weapon checkpoint](https://github.com/JEschete/VS-NativePort/issues/199#issuecomment-7473806121).
+- Typed model/bank/archetype readers own their components and need no live Game
+  event-stride table. Explicit legacy reconstruction still validates source strides.
+  Typed weapon loading binds materials to real palette rows, including the
+  explicit `material.none`/iron compatibility policy.
 
 ## Work in progress and next step
 
@@ -41,59 +37,53 @@ Continue #199 using its bounded #200/#58/#47 handoffs and the
 [data contracts](plan/DATA_CONTRACTS.md). Do not require whole neighboring-issue
 closure where a verified shared contract suffices, or weaken #199's own gates.
 
-Wire the complete graph loader into transactional `DataStore` registration, then
-source emission using the existing manifest and layer/SQLite compiler.
-Items/materials/actions remain shared dependencies, not duplicate enemy catalogs.
-Native text and resources must be ready before typed graph validation; cache and
-global store publication must remain after it. Native readers do not require Game
-initialization. Keep failed loads from replacing earlier owned snapshots.
+Finish the native identity/consumed-field contract and emit the graph from source
+through the existing manifest and layer/SQLite pipeline. Reuse native code,
+existing zone codecs and Git history. Preserve authored edits, complete hashed
+dependency ownership and stable repeat conversion. The registration fixture has
+a converted synthetic archetype and a nonempty enemy graph; it is not corpus
+conversion or production gameplay evidence.
 
-No new enemy converter registration or global source-ownership policy has been
-implemented. Inspect the shared ZND conversion contract before choosing one.
-`EnemyCatalogGraphSources` covers the existing partial definition contracts,
-not all consumed fields or runtime adoption.
+The template `model_id` is not the ZUD visual model ID. Allocation, secondary-body
+policy, actor identity and script lookup consume the former; `ZoneEnemyModel`
+also reads the template byte. Native identity must preserve this explicitly and
+must not fall back to the optional, non-inherited original-record provenance.
+See the [identity trace](https://github.com/JEschete/VS-NativePort/issues/199#issuecomment-7472322895).
 
-Then finish consumed definition fields and actor identity, room-owned Spawn
-loading, all-zone reconciliation and production adoption. Current zone tables
-still build `ZndTemplate` bytes, `ConvertedZones` rebuilds ZND for
-`RoomLoadingLive`, and spawning starts from `CharacterInit`. CombatLab also reads
-raw templates. Replace these with immutable definitions and independent instances;
-keep original reconstruction offline.
-
-Do not substitute a ZUD visual model ID for the template actor selector.
-Allocation, secondary-body policy, actor identity and script lookup consume the
-latter; `ZoneEnemyModel(zud)` also reads the template byte. Native identity binding
-is pending; [identity trace](https://github.com/JEschete/VS-NativePort/issues/199#issuecomment-7472322895).
-
-Archetypes retain declared banks even when a battle bank has a different bone count:
-`ParseBattleSequence` skips a nonzero mismatch. Special-action binding separately
-requires compatible counts. See [model readers](pipeline/MODEL_READERS.md).
+Then integrate native Zone membership/environment, room-owned Spawn bindings,
+all-zone reconciliation and real consumers. Current zone tables still build
+`ZndTemplate` bytes, `ConvertedZones` rebuilds ZND for `RoomLoadingLive`, and
+spawning starts from `CharacterInit`. CombatLab also reads raw templates.
+Replace these with immutable definitions and independent instances; keep original
+reconstruction offline.
 
 ## Contracts to preserve
 
 - Follow [enemy catalogs](pipeline/ENEMY_CATALOGS.md),
-  [behavior bindings](pipeline/ENEMY_BINDINGS.md) and
-  [equipment templates](pipeline/EQUIPMENT_TEMPLATES.md).
-  Archived scheme examples are not source facts.
-- Preserve unnamed and zero-HP parts and untagged bone-zero/name-zero fallbacks.
-  Mobility zero retains a first-part planning reference with live status checking
-  disabled rather than removing the binding.
-- Preserve sparse directed damage shares, exact equipment stats, rational loot
+  [behavior bindings](pipeline/ENEMY_BINDINGS.md),
+  [equipment templates](pipeline/EQUIPMENT_TEMPLATES.md) and
+  [model readers](pipeline/MODEL_READERS.md). Archived examples are not source facts.
+- Preserve unnamed/zero-HP parts and untagged bone-zero/name-zero fallbacks.
+  Mobility zero retains a first-part planning reference with status checks disabled.
+- Preserve directed damage shares, exact equipment stats, rational loot
   denominators and RNG order. Do not reapply material bonuses to final stats.
   Mutable equipment uses the player's equipment system.
 - Appearance is separate from item identity. Blade-only cinematic weapons are
   nondropping; absent special animation means no new bank, not stop animation.
+- Keep declared battle banks whose bone counts differ from the body:
+  `ParseBattleSequence` deliberately skips a nonzero mismatch. Special-action
+  binding separately requires compatible counts.
 - Preserve saved room settings, waypoint/movement gates, preset distinctions and
   unused source bits. Wider native storage does not imply wider live arithmetic.
 
 ## Open limits
 
-- EC-04-T-ZND remains active. Source producers, native zone membership/environment,
-  Spawn catalogs and integrated loading are incomplete.
+- EC-04-T-ZND remains active. Source emission, complete actor identity, native
+  zone/environment and room-owned Spawn contracts are incomplete.
 - Room references and saves retain positional identities; migrate persisted
   identities alongside definitions, without a parallel identity framework.
-- Native catalogs are not source-emitted or adopted by production spawning,
-  mutable equipment, AI, actions, death/drop, bestiary or CombatLab.
+- Catalogs are not adopted by production spawning, mutable equipment, AI,
+  actions, death/drop, bestiary or CombatLab.
 - Production archetypes still rebuild ZUD. SHP/WEP geometry validation still uses
   encoders; typed banks do not establish playback or #200/#203/#205 completion.
 - `CharacterTemplate` owns equipment values but uses Items layouts/builders;

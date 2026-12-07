@@ -8,23 +8,33 @@
 #include <filesystem>
 #include <fstream>
 #include <limits>
+#include <map>
+#include <optional>
 #include <span>
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 
+#include "Content/ActorArchetype.hpp"
 #include "Content/DataStore.hpp"
+#include "Content/EnemyCatalogLoading.hpp"
 #include "Content/GameTextCodec.hpp"
 #include "Content/JsonText.hpp"
 #include "Content/NativeText.hpp"
+#include "Extract/ImageFilesWriter.hpp"
 #include "Extract/SaveTextConversion.hpp"
 #include "Extract/TextContribution.hpp"
+#include "Extract/ZudConversion.hpp"
 #include "Render/NativeTextDraw.hpp"
 #include "Render/NativeTextLayout.hpp"
 #include "Save/NativeFileText.hpp"
+#include "TestSupport/ActionRoot.hpp"
+#include "TestSupport/ItemCatalogRoot.hpp"
 
 namespace {
 namespace text = VS::Content;
@@ -460,4 +470,293 @@ TEST_CASE(
       fixture.root, start->previous, contribution, false));
   CHECK_FALSE(text::DataStore::Open(fixture.root));
   CHECK(text::DataStore::Get() == original);
+}
+
+namespace {
+void WriteEnemyStoreTable(const ImportedTextFixture& fixture,
+                          const text::CatalogTableSource& source,
+                          std::string_view csv) {
+  fixture.Write(source.file.generic_string(), Bytes(csv));
+  auto schema = source.file;
+  schema.replace_extension(".schema.json");
+  fixture.Write(schema.generic_string(),
+                Bytes(text::FormatTableSchema(source.spec)));
+}
+
+void AddEnemySharedCatalogs(const ImportedTextFixture& fixture,
+                            text::ConversionManifest& manifest) {
+  VS::test_support::AddItemCatalog(fixture.root,
+                                   VS::test_support::AllItemRows(), manifest);
+  VS::test_support::AddActionCategoryCatalog(
+      fixture.root, VS::test_support::OriginalActionCategories(), manifest);
+  VS::test_support::AddActionCatalog(
+      fixture.root, VS::test_support::SyntheticActions().definitions, manifest);
+  text::MaterialCatalog materials{};
+  for (std::size_t index = 0; index < materials.size(); ++index) {
+    materials[index].id = text::kMaterialIds[index];
+    materials[index].legacy_id = static_cast<std::uint32_t>(index);
+  }
+  WriteEnemyStoreTable(fixture, text::MaterialCatalogSource(),
+                       text::FormatMaterials(materials));
+  manifest.converters.emplace(text::kMaterialConverterName,
+                              text::kMaterialConverterVersion);
+  manifest.outputs.push_back(
+      {.id = std::string(text::kMaterialOutputId),
+       .source = std::string(text::kMaterialSource),
+       .source_sha256 = std::string(64, 'a'),
+       .converter = std::string(text::kMaterialConverterName),
+       .files = {std::string(text::kMaterialTablePath)},
+       .dependencies = {},
+       .note = {},
+       .alias_of = {}});
+}
+
+VS::Extract::SourceFile EnemyStoreArchetype() {
+  text::ShpFile shape;
+  shape.bones = {{.parent = 0x2F}};
+  shape.groups = {{.bone = 0, .end = 3}};
+  shape.vertices = {{0, 0, 0}, {10, 0, 0}, {0, 10, 0}};
+  shape.parts.front() = {{.flags = 4, .vertices = {0, 1, 2, 0}}};
+  shape.limb_ranges.front() = 1;
+  shape.texture = text::ShpTexture{.flags = text::kShp8BitTexture,
+                                   .width_byte = 1,
+                                   .height_byte = 1,
+                                   .palette_words = 16,
+                                   .palettes = std::vector<std::uint16_t>(32),
+                                   .pixels = std::vector<std::uint8_t>(4)};
+  auto body = text::EncodeShp(shape);
+  if (!body) FAIL(body.error());
+  text::ZudFile archetype;
+  archetype.identity[2] = text::kBareHandsWeaponCategory;
+  archetype.sections.front() = std::move(*body);
+  auto bytes = text::EncodeZudFile(archetype);
+  if (!bytes) FAIL(bytes.error());
+  return {.path = "MAP/Z001U00.ZUD", .bytes = std::move(*bytes)};
+}
+
+text::SourceDependency AddEnemyStoreArchetype(
+    const ImportedTextFixture& fixture, text::ConversionManifest& manifest,
+    const VS::Extract::SourceFile& program) {
+  const auto source = EnemyStoreArchetype();
+  auto converted = VS::Extract::ConvertZudArchetype(
+      {.zud = source,
+       .parts = std::vector<std::optional<VS::Extract::ZudPart>>(
+           text::kZudSectionCount),
+       .lender = std::nullopt,
+       .events = {
+           .source = program.path,
+           .source_sha256 = VS::Extract::HashOf(program),
+           .lengths = std::vector<std::uint8_t>(text::kSeqEventLengthCount)}});
+  if (!converted) FAIL(converted.error());
+  fixture.Write("disc/" + source.path, source.bytes);
+  fixture.Write("files.tsv", Bytes(fixture.Read("files.tsv") + "2000\t" +
+                                   std::to_string(source.bytes.size()) +
+                                   "\traw\t" + source.path + "\n"));
+  REQUIRE(VS::Extract::WriteImageFiles(fixture.root / text::kArchetypeDirectory,
+                                       converted->files));
+  manifest.converters.emplace(text::kZudArchetypeConverterName,
+                              text::kZudArchetypeConverterVersion);
+  manifest.outputs.push_back(std::move(converted->output));
+  return {.source = source.path, .source_sha256 = VS::Extract::HashOf(source)};
+}
+
+std::string EnemyStoreRow(
+    const text::TableSpec& spec,
+    const std::map<std::string_view, std::string_view>& values) {
+  std::vector<std::string> cells;
+  for (const auto& column : spec.columns) {
+    const auto found = values.find(column.name);
+    cells.emplace_back(found == values.end() ? "0" : found->second);
+  }
+  const std::array rows{cells};
+  return text::FormatTable(spec, rows);
+}
+
+void WriteStoreEnemy(const ImportedTextFixture& fixture, std::uint32_t hp) {
+  const auto source = text::EnemyCatalogSources().front();
+  const auto health = std::to_string(hp);
+  WriteEnemyStoreTable(
+      fixture, source,
+      EnemyStoreRow(source.spec, {{"id", "enemy.fixture"},
+                                  {"extends", ""},
+                                  {"species", "species.fixture"},
+                                  {"name", ""},
+                                  {"archetype", ""},
+                                  {"loadout", "loadout.fixture"},
+                                  {"loot", "loot.fixture"},
+                                  {"hp", health},
+                                  {"movement_class", "walk"},
+                                  {"gait_class", "none"},
+                                  {"status_immunities", "none"},
+                                  {"mobility", "none"},
+                                  {"default_target_part", "head"},
+                                  {"tile_step_limit", "1"},
+                                  {"relation_category", "passive"},
+                                  {"flee_rule", "below-quarter-hp"},
+                                  {"avoided_trap_marks", "none"}}));
+}
+
+void WriteEnemyStoreDefinitions(const ImportedTextFixture& fixture) {
+  const auto plans = text::BodyPlanCatalogSources();
+  WriteEnemyStoreTable(fixture, plans.front(), "id\nbody.fixture\n");
+  WriteEnemyStoreTable(fixture, plans.back(),
+                       "id,body_plan,part,order,bone,name\n"
+                       "part.fixture,body.fixture,head,0,0,Head\n");
+  WriteEnemyStoreTable(fixture, text::SpeciesCatalogSource(),
+                       "id,name,class,body_plan,archetype,legacy_kind\n"
+                       "species.fixture,text.save.select,beast,body.fixture,"
+                       "archetype.map.z001u00,\n");
+  WriteEnemyStoreTable(
+      fixture, text::LoadoutCatalogSources().front(),
+      "id,extends,weapon,shield,accessory\nloadout.fixture,,,,\n");
+  WriteEnemyStoreTable(fixture, text::EnemyLootCatalogSources().front(),
+                       "id\nloot.fixture\n");
+  const auto parts = text::EnemyCatalogSources()[1];
+  WriteEnemyStoreTable(fixture, parts,
+                       EnemyStoreRow(parts.spec, {{"id", "part.enemy.fixture"},
+                                                  {"enemy", "enemy.fixture"},
+                                                  {"part", "head"},
+                                                  {"actions", "none"}}));
+  WriteStoreEnemy(fixture, 123);
+}
+
+text::ConversionManifest PublishEnemyStore(const ImportedTextFixture& fixture) {
+  auto loaded = text::LoadConversionManifest(fixture.root);
+  if (!loaded || !*loaded) FAIL("missing fixture conversion manifest");
+  auto manifest = std::move(**loaded);
+  AddEnemySharedCatalogs(fixture, manifest);
+  const VS::Extract::SourceFile source{
+      .path = std::string(text::kEnemyCatalogSource),
+      .bytes = std::vector<std::byte>(text::kSeqEventLengthsAt +
+                                      text::kSeqEventLengthCount)};
+  fixture.Write("disc/" + source.path, source.bytes);
+  fixture.Write("files.tsv", Bytes(fixture.Read("files.tsv") + "1000\t" +
+                                   std::to_string(source.bytes.size()) +
+                                   "\traw\t" + source.path + "\n"));
+  const auto archetype = AddEnemyStoreArchetype(fixture, manifest, source);
+  text::ConversionOutput output{
+      .id = std::string(text::kEnemyCatalogOutputId),
+      .source = source.path,
+      .source_sha256 = VS::Extract::HashOf(source),
+      .converter = std::string(text::kEnemyCatalogConverter.name),
+      .files = {},
+      .dependencies = {archetype},
+      .note = {},
+      .alias_of = {}};
+  for (const auto& table : text::EnemyCatalogGraphSources()) {
+    WriteEnemyStoreTable(fixture, table, text::FormatTable(table.spec, {}));
+    output.files.push_back(table.file.generic_string());
+    auto schema = table.file;
+    schema.replace_extension(".schema.json");
+    output.files.push_back(schema.generic_string());
+  }
+  WriteEnemyStoreDefinitions(fixture);
+  manifest.converters.emplace(text::kEnemyCatalogConverter.name,
+                              text::kEnemyCatalogConverter.version);
+  manifest.outputs.push_back(std::move(output));
+  REQUIRE(VS::Extract::WriteConversionManifest(fixture.root, manifest));
+  return manifest;
+}
+
+void WriteIncompatibleEnemyEquipment(const ImportedTextFixture& fixture) {
+  const auto armor = text::ArmorTemplateCatalogSource();
+  const std::map<std::string_view, std::string_view> fields{
+      {"id", "armor.fixture"},
+      {"extends", ""},
+      {"item", "accessory.item-207"},
+      {"material", "material.iron"},
+      {"model", "none"}};
+  WriteEnemyStoreTable(fixture, armor, EnemyStoreRow(armor.spec, fields));
+  WriteEnemyStoreTable(fixture, text::LoadoutCatalogSources().back(),
+                       "id,loadout,part,armor\n"
+                       "binding.fixture,loadout.fixture,head,armor.fixture\n");
+}
+
+const text::DataStore& OpenEnemyStore(const ImportedTextFixture& fixture) {
+  const auto opened = text::DataStore::Open(fixture.root);
+  if (!opened) FAIL(opened.error());
+  return *text::DataStore::Get();
+}
+
+void BreakEnemyStore(const ImportedTextFixture& fixture,
+                     text::ConversionManifest& manifest,
+                     std::string_view failure) {
+  if (failure == "converter") {
+    manifest.converters[std::string(text::kEnemyCatalogConverter.name)] = 2;
+  } else if (failure == "converter-name") {
+    manifest.outputs.back().converter = "fixture-csv";
+    manifest.converters.emplace("fixture-csv", 1);
+  } else if (failure == "schema") {
+    manifest.outputs.back().files.pop_back();
+  } else if (failure == "owner") {
+    auto other = manifest.outputs.back();
+    other.id = "catalog.enemy-overlap";
+    other.converter = "fixture-csv";
+    other.files.resize(1);
+    manifest.converters.emplace(other.converter, 1);
+    manifest.outputs.push_back(std::move(other));
+  } else if (failure == "dependency") {
+    std::erase_if(manifest.outputs, [](const text::ConversionOutput& output) {
+      return output.id == text::kMaterialOutputId;
+    });
+  } else if (failure == "text") {
+    std::erase_if(manifest.outputs, [](const text::ConversionOutput& output) {
+      return output.id == text::kSaveTextId;
+    });
+  } else if (failure == "source") {
+    const std::array bytes{std::byte{1}};
+    fixture.Write("disc/" + std::string(text::kEnemyCatalogSource), bytes);
+  } else if (failure == "equipment") {
+    WriteIncompatibleEnemyEquipment(fixture);
+  } else if (failure == "body") {
+    const std::string file = "models/zud/Z001U00.json";
+    auto archetype = text::JsonDocument::parse(fixture.Read(file));
+    archetype["body"] = {{"model", "model.missing"}};
+    fixture.Write(file, Bytes(text::FormatJsonText(archetype)));
+  } else {
+    FAIL("unknown registration failure fixture");
+  }
+}
+}  // namespace
+
+TEST_CASE("Data stores publish owned enemy graphs and reload shared SQL caches",
+          "[native-text][enemy-store]") {
+  ImportedTextFixture fixture;
+  static_cast<void>(PublishEnemyStore(fixture));
+  const auto original = OpenEnemyStore(fixture).EnemiesShared();
+  if (original == nullptr) FAIL("missing owned enemy graph");
+  const auto* cached = OpenEnemyStore(fixture).CatalogTables();
+  if (cached == nullptr) FAIL("missing compiled catalogs");
+  CHECK(cached->CacheHit());
+  WriteStoreEnemy(fixture, 456);
+  const auto* current = OpenEnemyStore(fixture).Enemies();
+  if (current == nullptr) FAIL("missing enemy graph");
+  if (current->Definitions().size() != 1 ||
+      original->Definitions().size() != 1) {
+    FAIL("missing enemy definition");
+  }
+  CHECK(current->Definitions().front().stats.hp == 456);
+  CHECK(original->Definitions().front().stats.hp == 123);
+  CHECK(current->Definitions().front().name == "text.save.select");
+}
+
+TEST_CASE(
+    "Failed enemy registration leaves the active store and SQL cache intact",
+    "[native-text][enemy-store]") {
+  ImportedTextFixture fixture;
+  auto manifest = PublishEnemyStore(fixture);
+  const auto* original = &OpenEnemyStore(fixture);
+  const auto cache = fixture.Read(".cache/catalog.sqlite");
+  if (cache.empty()) FAIL("missing published catalog cache");
+  const auto failure =
+      GENERATE("converter", "converter-name", "schema", "owner", "dependency",
+               "text", "source", "equipment", "body");
+  CAPTURE(failure);
+  BreakEnemyStore(fixture, manifest, failure);
+  REQUIRE(VS::Extract::WriteConversionManifest(fixture.root, manifest));
+  const auto refused = text::DataStore::Open(fixture.root);
+  REQUIRE_FALSE(refused.has_value());
+  CHECK_FALSE(refused.error().empty());
+  CHECK(text::DataStore::Get() == original);
+  CHECK(fixture.Read(".cache/catalog.sqlite") == cache);
 }
