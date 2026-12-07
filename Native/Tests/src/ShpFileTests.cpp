@@ -2963,7 +2963,9 @@ std::vector<content::CatalogTableSource> WriteArchetypeEnemies(
       std::string(
           "id,set,order,action,animation\n"
           "binding.fixture,actions.fixture,0,none,animation.obj.4f_bt1\n"),
-      content::FormatTable(enemies[7].spec, {})};
+      content::FormatTable(enemies[7].spec, {}),
+      std::string("id,legacy_model_id,secondary_body,model_less\n"
+                  "enemy.fixture,196,,disabled\n")};
   for (std::size_t index = 0; index < enemies.size(); ++index) {
     WriteSpeciesTable(root, enemies[index], texts[index]);
     tables.push_back(enemies[index]);
@@ -3011,6 +3013,7 @@ content::CatalogDatabase ArchetypeEnemyDatabase(
                                      .ids = {"archetype.map.z001u00"}},
       content::CatalogIdentitySource{.table = "animations",
                                      .ids = {"animation.obj.4f_bt1"}},
+      content::CatalogIdentitySource{.table = "character-models", .ids = {}},
       content::CatalogIdentitySource{.table = "actions", .ids = {}},
       content::CatalogIdentitySource{.table = "loadouts",
                                      .ids = {"loadout.empty"}},
@@ -3049,6 +3052,9 @@ TEST_CASE(
 
 void WriteEnemyGraph(const ModelRoot& root) {
   static_cast<void>(WriteArchetypeEnemies(root));
+  WriteSpeciesTable(root, content::EnemyCatalogSources().back(),
+                    "id,legacy_model_id,secondary_body,model_less\n"
+                    "enemy.fixture,196,model.obj.51,disabled\n");
   for (const auto& table : content::EnemyCatalogGraphSources()) {
     if (!fs::exists(root.Root() / table.file)) {
       WriteSpeciesTable(root, table, content::FormatTable(table.spec, {}));
@@ -3141,6 +3147,15 @@ TEST_CASE("Complete enemy graphs own SQL-resolved equipment and loot",
   CHECK(loot->rolls.front().chance.denominator == 255);
 }
 
+TEST_CASE(
+    "Owned enemy graphs retain explicit actor and secondary model bindings",
+    "[content-models][enemy-catalog-graph][enemy-actor-bindings]") {
+  const auto graph = OwnedEnemyGraph();
+  const auto& definition = graph.Definitions().front();
+  CHECK(definition.actor.legacy_model_id == 196);
+  CHECK(definition.actor.secondary_body == "model.obj.51");
+}
+
 TEST_CASE("Cached complete enemy graphs revalidate concrete dependencies",
           "[content-models][enemy-catalog-graph][catalog-cache]") {
   const ModelRoot root(ArchetypeSpeciesSources());
@@ -3164,6 +3179,12 @@ TEST_CASE("Cached complete enemy graphs revalidate concrete dependencies",
   }
   SECTION("removed native text") { names.strings.clear(); }
   SECTION("changed item kind") { accessory = true; }
+  SECTION("invalid secondary body payload") {
+    root.EditGltf(content::kShpModelDirectory, "51",
+                  [](content::JsonDocument& gltf) {
+                    gltf["asset"]["extras"]["vs"]["schema_version"] = 999;
+                  });
+  }
   const auto refused = content::LoadEnemyCatalogGraph(
       cached, store, names, EnemyGraphItems(accessory), EnemyGraphMaterials(),
       {});

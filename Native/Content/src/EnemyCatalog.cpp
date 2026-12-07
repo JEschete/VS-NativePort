@@ -109,6 +109,12 @@ constexpr std::array<EnumValue, 3> kTrapMarks{{
 constexpr std::uint32_t kMaxWanderRestartExponent = 30;
 constexpr std::uint32_t kFullViewAngleDegrees = 360;
 constexpr std::size_t kImportTable = 7;
+constexpr std::size_t kActorBindingTable = 8;
+enum ActorBindingColumn : std::size_t {
+  kLegacyModel = 1,
+  kSecondaryBody,
+  kModelLess,
+};
 enum ImportColumn : std::size_t {
   kImportSource = 1,
   kImportHash,
@@ -120,6 +126,74 @@ enum ImportColumn : std::size_t {
   kImportAi,
 };
 using Imports = std::map<std::string, EnemyImportProvenance, std::less<>>;
+
+std::expected<EnemyActorBinding, std::string> ReadActorBinding(
+    const TableRow& row, const EnemySecondaryBodyResolver& resolve,
+    std::set<std::string>& verified) {
+  EnemyActorBinding binding;
+  if (!row.cells[kLegacyModel].empty()) {
+    binding.legacy_model_id =
+        static_cast<std::uint8_t>(row.values[kLegacyModel]);
+  }
+  binding.model_less = row.values[kModelLess] != 0;
+  const auto& model = row.cells[kSecondaryBody];
+  if (!model.empty() &&
+      !IsExplicitNoneReference(
+          EnemyActorBindingTableSpec().columns[kSecondaryBody], model)) {
+    if (!verified.contains(model)) {
+      if (!resolve) {
+        return std::unexpected(CellError(row.source, row.line, "secondary_body",
+                                         "missing secondary body resolver"));
+      }
+      auto valid = resolve(model);
+      if (!valid) {
+        return std::unexpected(
+            CellError(row.source, row.line, "secondary_body",
+                      std::format("{}: {}", model, valid.error())));
+      }
+      verified.insert(model);
+    }
+    binding.secondary_body = model;
+  }
+  return binding;
+}
+
+std::expected<std::vector<EnemyActorBinding>, std::string> InheritActorBindings(
+    const TableInheritance& enemies, std::span<const TableRow> rows,
+    const EnemySecondaryBodyResolver& resolve) {
+  std::map<std::string_view, std::size_t> owners;
+  for (std::size_t index = 0; index < enemies.rows.size(); ++index) {
+    owners.emplace(enemies.rows[index].cells[kId], index);
+  }
+  std::vector<const TableRow*> bindings(enemies.rows.size());
+  for (const auto& row : rows) {
+    const auto owner = owners.find(row.cells[kId]);
+    if (owner == owners.end()) {
+      return std::unexpected(
+          CellError(row.source, row.line, "id", "missing enemy owner"));
+    }
+    bindings[owner->second] = &row;
+  }
+  std::vector<EnemyActorBinding> result(enemies.rows.size());
+  std::set<std::string> verified;
+  for (const auto index : enemies.order) {
+    if (bindings[index] == nullptr) {
+      if (const auto parent = enemies.parents[index]) {
+        bindings[index] = bindings[*parent];
+      }
+    }
+    if (bindings[index] == nullptr) {
+      const auto& enemy = enemies.rows[index];
+      return std::unexpected(
+          CellError(enemy.source, enemy.line, "id",
+                    "missing actor binding after enemy inheritance"));
+    }
+    auto binding = ReadActorBinding(*bindings[index], resolve, verified);
+    if (!binding) return std::unexpected(binding.error());
+    result[index] = std::move(*binding);
+  }
+  return result;
+}
 
 std::expected<Imports, std::string> ReadImports(
     std::span<const TableRow> rows, std::span<const TableRow> enemies) {
@@ -646,6 +720,7 @@ std::expected<EnemyDefinition, std::string> ResolveEnemy(
       .stats = {},
       .movement = {},
       .ai = ReadAi(row),
+      .actor = {},
       .parts = {},
       .mobility = {},
       .default_target_part = {},
@@ -1085,10 +1160,45 @@ const TableSpec& EnemyImportTableSpec() {
   return kSpec;
 }
 
+const TableSpec& EnemyActorBindingTableSpec() {
+  static constexpr std::array kColumns{
+      ColumnSpec{.name = "id",
+                 .type = ColumnType::kReference,
+                 .references = "enemies",
+                 .description = "Enemy owning this complete actor binding."},
+      ColumnSpec{
+          .name = "legacy_model_id",
+          .maximum = std::numeric_limits<std::uint8_t>::max(),
+          .references = {},
+          .description =
+              "Optional original actor selector for copied script/model "
+              "consumers, not native identity or the visual ZUD header ID. "
+              "Empty means no compatibility mapping; zero is valid.",
+          .optional = true},
+      Ref("secondary_body", "character-models",
+          "Separate character model used as a second body, not a weapon. "
+          "Empty or none means no second body.",
+          true),
+      EnumColumn("model_less", kStatusChecks,
+                 "Place the actor without model geometry, equipment models "
+                 "or animation banks; independent of compatibility mapping."),
+  };
+  static constexpr TableSpec kSpec{
+      .name = "enemy-actor-bindings",
+      .description =
+          "Explicit actor policy and compatibility mapping. An absent row "
+          "inherits the complete parent binding; a present row replaces it, "
+          "including empty optional fields.",
+      .columns = kColumns,
+      .key = kKey};
+  return kSpec;
+}
+
 std::expected<EnemyCatalog, std::string> EnemyCatalog::FromRows(
     const Rows& rows, EnemyCatalogDependencies dependencies,
     const NativeTextCatalog& names, const SpeciesBodyResolver& resolve_body,
-    const EnemyAnimationResolver& resolve_animation) {
+    const EnemyAnimationResolver& resolve_animation,
+    const EnemySecondaryBodyResolver& resolve_secondary_body) {
   if (!resolve_body) return std::unexpected("enemies: missing body resolver");
   if (rows[0].size() > std::numeric_limits<std::uint32_t>::max()) {
     return std::unexpected("enemy catalog exceeds the native handle range");
@@ -1097,6 +1207,9 @@ std::expected<EnemyCatalog, std::string> EnemyCatalog::FromRows(
   if (!expanded) return std::unexpected(expanded.error());
   auto imports = ReadImports(rows[kImportTable], expanded->rows);
   if (!imports) return std::unexpected(imports.error());
+  auto bindings = InheritActorBindings(*expanded, rows[kActorBindingTable],
+                                       resolve_secondary_body);
+  if (!bindings) return std::unexpected(bindings.error());
   auto joined = InheritJoinedRows(*expanded, rows[1], rows[2]);
   if (!joined) return std::unexpected(joined.error());
   const auto mobility = ReadOrderedSets(rows[3], rows[4]);
@@ -1116,6 +1229,7 @@ std::expected<EnemyCatalog, std::string> EnemyCatalog::FromRows(
         ResolveEnemy(expanded->rows[index], catalog.m_dependencies_, names,
                      resolve_body, bodies, (*joined)[index], *mobility);
     if (!definition) return std::unexpected(definition.error());
+    definition->actor = std::move((*bindings)[index]);
     if (const auto source = imports->find(definition->id);
         source != imports->end()) {
       definition->import = std::move(source->second);
@@ -1139,7 +1253,8 @@ std::expected<EnemyCatalog, std::string> EnemyCatalog::FromRows(
 std::expected<EnemyCatalog, std::string> EnemyCatalog::Parse(
     const EnemyCatalogTexts& texts, EnemyCatalogDependencies dependencies,
     const NativeTextCatalog& names, const SpeciesBodyResolver& resolve_body,
-    const EnemyAnimationResolver& resolve_animation) {
+    const EnemyAnimationResolver& resolve_animation,
+    const EnemySecondaryBodyResolver& resolve_secondary_body) {
   Rows rows;
   const auto sources = EnemyCatalogSources();
   for (std::size_t table = 0; table < sources.size(); ++table) {
@@ -1149,13 +1264,14 @@ std::expected<EnemyCatalog, std::string> EnemyCatalog::Parse(
     rows[table] = std::move(*parsed);
   }
   return FromRows(rows, std::move(dependencies), names, resolve_body,
-                  resolve_animation);
+                  resolve_animation, resolve_secondary_body);
 }
 
 std::expected<EnemyCatalog, std::string> EnemyCatalog::Load(
     const CatalogDatabase& database, EnemyCatalogDependencies dependencies,
     const NativeTextCatalog& names, const SpeciesBodyResolver& resolve_body,
-    const EnemyAnimationResolver& resolve_animation) {
+    const EnemyAnimationResolver& resolve_animation,
+    const EnemySecondaryBodyResolver& resolve_secondary_body) {
   Rows rows;
   const auto sources = EnemyCatalogSources();
   for (std::size_t table = 0; table < sources.size(); ++table) {
@@ -1164,7 +1280,7 @@ std::expected<EnemyCatalog, std::string> EnemyCatalog::Load(
     rows[table] = std::move(*parsed);
   }
   return FromRows(rows, std::move(dependencies), names, resolve_body,
-                  resolve_animation);
+                  resolve_animation, resolve_secondary_body);
 }
 
 std::optional<EnemyRef> EnemyCatalog::Find(std::string_view id) const {
@@ -1197,6 +1313,8 @@ std::array<CatalogTableSource, kEnemyCatalogTableCount> EnemyCatalogSources() {
       {EnemyActionSetTableSpec(), Platform::Utf8Path(kEnemyActionSetsPath)},
       {EnemyActionTableSpec(), Platform::Utf8Path(kEnemyActionsPath)},
       {EnemyImportTableSpec(), Platform::Utf8Path(kEnemyImportsPath)},
+      {EnemyActorBindingTableSpec(),
+       Platform::Utf8Path(kEnemyActorBindingsPath)},
   }};
 }
 

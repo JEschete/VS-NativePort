@@ -1161,6 +1161,8 @@ EnemyTexts EnemyFixture(std::span<const ArmorCells> rows) {
       "action.first,actions.training,0,action.training,none\n"
       "action.empty,actions.training,1,none,none\n",
       content::FormatTable(content::EnemyImportTableSpec(), {}),
+      "id,legacy_model_id,secondary_body,model_less\n"
+      "enemy.training,27,,disabled\n",
   };
 }
 
@@ -1170,9 +1172,12 @@ content::EnemyCatalogTexts EnemyViews(const EnemyTexts& texts) {
   return views;
 }
 
-content::EnemyCatalog Enemies(const EnemyTexts& texts) {
-  auto catalog = content::EnemyCatalog::Parse(
-      EnemyViews(texts), EnemyDependencies(), SpeciesNames(), SpeciesBody);
+content::EnemyCatalog Enemies(
+    const EnemyTexts& texts,
+    const content::EnemySecondaryBodyResolver& secondary = {}) {
+  auto catalog =
+      content::EnemyCatalog::Parse(EnemyViews(texts), EnemyDependencies(),
+                                   SpeciesNames(), SpeciesBody, {}, secondary);
   if (!catalog) FAIL(catalog.error());
   return std::move(*catalog);
 }
@@ -1221,6 +1226,7 @@ content::CatalogDatabase EnemyDatabase(const WorkshopRecipeRoot& root) {
       content::CatalogIdentitySource{"native-text", {"text.species.training"}},
       content::CatalogIdentitySource{"actions", {"action.training"}},
       content::CatalogIdentitySource{"animations", {"animation.training"}},
+      content::CatalogIdentitySource{"character-models", {"model.secondary"}},
   };
   auto database =
       content::CatalogDatabase::Load(root.Root(), sources, true, identities);
@@ -1229,9 +1235,11 @@ content::CatalogDatabase EnemyDatabase(const WorkshopRecipeRoot& root) {
 }
 
 content::EnemyCatalog EnemiesFromDatabase(
-    const content::CatalogDatabase& database) {
-  auto catalog = content::EnemyCatalog::Load(database, EnemyDependencies(),
-                                             SpeciesNames(), SpeciesBody);
+    const content::CatalogDatabase& database,
+    const content::EnemySecondaryBodyResolver& secondary = {}) {
+  auto catalog =
+      content::EnemyCatalog::Load(database, EnemyDependencies(), SpeciesNames(),
+                                  SpeciesBody, {}, secondary);
   if (!catalog) FAIL(catalog.error());
   return std::move(*catalog);
 }
@@ -1260,6 +1268,98 @@ const content::EnemyImportProvenance& EnemyImport(
   return *source;
 }
 }  // namespace
+
+TEST_CASE("Enemy actor bindings inherit independently of import provenance",
+          "[enemy-actor-bindings][enemy-catalog]") {
+  auto texts = EnemyFixture(EnemyRows());
+  texts[7] = EnemyImportText(EnemyImportRow());
+  const auto catalog = Enemies(texts);
+  const auto& base = Enemy(catalog, "enemy.training");
+  const auto& child = Enemy(catalog, "enemy.child");
+  CHECK(base.actor.legacy_model_id == 27);
+  CHECK(EnemyImport(catalog, "enemy.training").model_id == 196);
+  CHECK(child.actor == base.actor);
+  CHECK_FALSE(child.import.has_value());
+}
+
+TEST_CASE("Complete actor overrides clear optional compatibility and models",
+          "[enemy-actor-bindings][enemy-catalog]") {
+  auto texts = EnemyFixture(EnemyRows());
+  texts.back() =
+      "id,legacy_model_id,secondary_body,model_less\n"
+      "enemy.training,127,model.secondary,disabled\n"
+      "enemy.child,,,enabled\n";
+  std::vector<std::string> requested;
+  const auto catalog = Enemies(
+      texts, [&](std::string_view id) -> std::expected<void, std::string> {
+        requested.emplace_back(id);
+        return {};
+      });
+  const auto& child = Enemy(catalog, "enemy.child").actor;
+  CHECK_FALSE(child.legacy_model_id.has_value());
+  CHECK_FALSE(child.secondary_body.has_value());
+  CHECK(child.model_less);
+  CHECK_FALSE(Enemy(catalog, "enemy.training").actor.model_less);
+  CHECK(requested == std::vector<std::string>{"model.secondary"});
+}
+
+TEST_CASE("Actor bindings reject missing owners policies and invalid selectors",
+          "[enemy-actor-bindings][enemy-catalog]") {
+  const auto row = GENERATE(
+      "", "enemy.missing,0,,disabled\n", "enemy.training,256,,disabled\n",
+      "enemy.training,-1,,disabled\n", "enemy.training,0,,\n",
+      "enemy.training,0,,unknown\n");
+  auto texts = EnemyFixture(EnemyRows());
+  texts.back() =
+      "id,legacy_model_id,secondary_body,model_less\n" + std::string(row);
+  const auto result = content::EnemyCatalog::Parse(
+      EnemyViews(texts), EnemyDependencies(), SpeciesNames(), SpeciesBody);
+  REQUIRE_FALSE(result.has_value());
+  CHECK_FALSE(result.error().empty());
+}
+
+TEST_CASE("Secondary body bindings require validated character models",
+          "[enemy-actor-bindings][enemy-catalog]") {
+  const bool resolver = GENERATE(false, true);
+  auto texts = EnemyFixture(EnemyRows());
+  texts.back() =
+      "id,legacy_model_id,secondary_body,model_less\n"
+      "enemy.training,0,model.secondary,disabled\n";
+  content::EnemySecondaryBodyResolver secondary;
+  if (resolver) {
+    secondary = [](std::string_view) -> std::expected<void, std::string> {
+      return std::unexpected("invalid character model payload");
+    };
+  }
+  const auto result =
+      content::EnemyCatalog::Parse(EnemyViews(texts), EnemyDependencies(),
+                                   SpeciesNames(), SpeciesBody, {}, secondary);
+  REQUIRE_FALSE(result.has_value());
+  CHECK(result.error().contains("secondary_body"));
+  CHECK(result.error().contains(resolver ? "invalid character model payload"
+                                         : "missing secondary body resolver"));
+}
+
+TEST_CASE(
+    "Layered actor bindings preserve zero and earlier snapshots",
+    "[enemy-actor-bindings][enemy-catalog][catalog-layers][catalog-cache]") {
+  const WorkshopRecipeRoot root;
+  WriteEnemies(root);
+  Layers(root);
+  const auto database = EnemyDatabase(root);
+  const auto original = EnemiesFromDatabase(database);
+  REQUIRE(database.PublishCache().has_value());
+  Write(root.Root() / "mod" / content::kEnemyActorBindingsPath,
+        "id,legacy_model_id,secondary_body,model_less\n"
+        "enemy.child,0,,enabled\n");
+  const auto changed = EnemyDatabase(root);
+  CHECK_FALSE(changed.CacheHit());
+  const auto current = EnemiesFromDatabase(changed);
+  CHECK(Enemy(current, "enemy.child").actor.legacy_model_id == 0);
+  CHECK(Enemy(current, "enemy.child").actor.model_less);
+  CHECK(Enemy(original, "enemy.child").actor.legacy_model_id == 27);
+  CHECK_FALSE(Enemy(original, "enemy.child").actor.model_less);
+}
 
 TEST_CASE("Enemy import provenance is exact and never inherited",
           "[enemy-imports][enemy-catalog]") {

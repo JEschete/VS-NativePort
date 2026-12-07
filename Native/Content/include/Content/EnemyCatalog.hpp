@@ -41,7 +41,10 @@ inline constexpr std::string_view kEnemyActionsPath{
 inline constexpr std::string_view kEnemyImportsPath{
     "catalogs/enemies/enemy-imports.csv",
 };
-inline constexpr std::size_t kEnemyCatalogTableCount = 8;
+inline constexpr std::string_view kEnemyActorBindingsPath{
+    "catalogs/enemies/enemy-actor-bindings.csv",
+};
+inline constexpr std::size_t kEnemyCatalogTableCount = 9;
 using EnemyCatalogTexts =
     // NOLINTNEXTLINE(whitespace/indent_namespace): wrapped array alias.
     std::array<std::string_view, kEnemyCatalogTableCount>;
@@ -136,6 +139,14 @@ struct EnemyImportProvenance {
   bool operator==(const EnemyImportProvenance&) const = default;
 };
 
+struct EnemyActorBinding {
+  // Copied script/model consumers only; the enemy ID remains native identity.
+  std::optional<std::uint8_t> legacy_model_id;
+  std::optional<std::string> secondary_body;
+  bool model_less = false;
+  bool operator==(const EnemyActorBinding&) const = default;
+};
+
 struct EnemyDefinition {
   std::string id;
   SpeciesRef species;
@@ -146,6 +157,7 @@ struct EnemyDefinition {
   EnemyInitialStats stats;
   EnemyMovement movement;
   EnemyAiParameters ai;
+  EnemyActorBinding actor;
   std::uint32_t status_immunities = 0;
   std::vector<EnemyPartDefinition> parts;
   std::vector<EnemyMobilityPart> mobility;
@@ -175,18 +187,25 @@ using EnemyAnimationResolver =
     std::function<std::expected<void, std::string>(std::string_view archetype,
                                                    std::string_view animation)>;
 
+using EnemySecondaryBodyResolver =
+    // NOLINTNEXTLINE(whitespace/indent_namespace): wrapped callback alias.
+    std::function<std::expected<void, std::string>(std::string_view model)>;
+
 class EnemyCatalog {
  public:
   // Texts follow EnemyCatalogSources: enemies, part stats, damage shares,
-  // mobility sets/bindings, action sets/bindings and import provenance.
+  // mobility sets/bindings, action sets/bindings, provenance and actor
+  // bindings.
   [[nodiscard]] static std::expected<EnemyCatalog, std::string> Parse(
       const EnemyCatalogTexts& texts, EnemyCatalogDependencies dependencies,
       const NativeTextCatalog& names, const SpeciesBodyResolver& resolve_body,
-      const EnemyAnimationResolver& resolve_animation = {});
+      const EnemyAnimationResolver& resolve_animation = {},
+      const EnemySecondaryBodyResolver& resolve_secondary_body = {});
   [[nodiscard]] static std::expected<EnemyCatalog, std::string> Load(
       const CatalogDatabase& database, EnemyCatalogDependencies dependencies,
       const NativeTextCatalog& names, const SpeciesBodyResolver& resolve_body,
-      const EnemyAnimationResolver& resolve_animation = {});
+      const EnemyAnimationResolver& resolve_animation = {},
+      const EnemySecondaryBodyResolver& resolve_secondary_body = {});
   [[nodiscard]] const EnemyCatalogDependencies& Dependencies() const {
     return m_dependencies_;
   }
@@ -201,7 +220,8 @@ class EnemyCatalog {
   [[nodiscard]] static std::expected<EnemyCatalog, std::string> FromRows(
       const Rows& rows, EnemyCatalogDependencies dependencies,
       const NativeTextCatalog& names, const SpeciesBodyResolver& resolve_body,
-      const EnemyAnimationResolver& resolve_animation);
+      const EnemyAnimationResolver& resolve_animation,
+      const EnemySecondaryBodyResolver& resolve_secondary_body);
 
   EnemyCatalogDependencies m_dependencies_;
   std::vector<EnemyDefinition> m_definitions_;
@@ -217,6 +237,7 @@ class EnemyCatalog {
 [[nodiscard]] const TableSpec& EnemyActionSetTableSpec();
 [[nodiscard]] const TableSpec& EnemyActionTableSpec();
 [[nodiscard]] const TableSpec& EnemyImportTableSpec();
+[[nodiscard]] const TableSpec& EnemyActorBindingTableSpec();
 [[nodiscard]] std::array<CatalogTableSource, kEnemyCatalogTableCount>
 EnemyCatalogSources();
 

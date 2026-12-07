@@ -82,6 +82,9 @@ EnemyCatalogResourceIdentities(const DataStore& store) {
                                                kZudArchetypeConverterVersion}},
       std::pair{"animations", ConverterVersion{kSeqAnimationConverterName,
                                                kSeqAnimationConverterVersion}},
+      std::pair{
+          "character-models",
+          ConverterVersion{kShpModelConverterName, kShpModelConverterVersion}},
       std::pair{"weapon-models", ConverterVersion{kWepModelConverterName,
                                                   kWepModelConverterVersion}}};
   std::vector<CatalogIdentitySource> identities;
@@ -133,6 +136,11 @@ std::expected<EnemyCatalog, std::string> LoadEnemyCatalogGraph(
       names, body,
       [&store](std::string_view archetype, std::string_view animation) {
         return ValidateAnimation(store, archetype, animation);
+      },
+      [&store](std::string_view model) -> std::expected<void, std::string> {
+        auto definition = LoadCharacterModelDefinition(store, model);
+        if (!definition) return std::unexpected(definition.error());
+        return {};
       });
 }
 

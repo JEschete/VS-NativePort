@@ -5,6 +5,42 @@
 These are validated catalog contracts under
 [#199](https://github.com/JEschete/VS-NativePort/issues/199), not production runtime adoption.
 
+## Actor identity and body policy
+
+`catalogs/enemies/enemy-actor-bindings.csv` has one complete binding per owning
+enemy, keyed by `id`. An absent row inherits the parent's whole binding. A present
+row replaces it, including empty optional fields; roots need an explicit row.
+Layer merging precedes this inheritance.
+
+| Column | Contract |
+|---|---|
+| `id` | Owning semantic enemy ID; no parallel actor-identity registry. |
+| `legacy_model_id` | Optional 8-bit compatibility selector for copied script/model consumers. Empty means unmapped; zero is valid. It is neither native identity nor the visual ZUD header model ID. |
+| `secondary_body` | Optional stable character-model ID; empty or `none` clears it. This is a separately loaded SHP, not the archetype's weapon. |
+| `model_less` | Named `enabled`/`disabled` policy for placement without model geometry, equipment models or animation banks. It is not derived from the compatibility selector. |
+
+The resolved `EnemyActorBinding` belongs to the immutable enemy definition.
+Native identity remains its semantic ID/catalog handle, with the species'
+existing optional `legacy_kind` mapping kept separately. Original-record
+provenance does not supply any missing binding field and is never inherited.
+A native variant can inherit or replace actor policy without claiming an original
+record or requiring a compatibility selector.
+
+Source emission must preserve the actual distinction in `SpawnRoomEnemy`:
+the current template model selects allocation and the secondary-body policy;
+the template selected by its ZUD index supplies the body request's model selector.
+`QueueRoomEnemyParts` loads the secondary character model at that latter selector
+plus one, rather than reading the ZUD weapon section. Model-less policy comes
+from the template's special selector. These are import rules, not runtime
+fallbacks from optional provenance or appearance.
+
+The `character-models` SQL identity source comes from validated `shp-gltf`
+registrations. `EnemySecondaryBodyResolver` must validate each named payload;
+the concrete graph loader uses `LoadCharacterModelDefinition`. Missing producers
+and malformed/stale models fail before publication, including on SQL-cache hits.
+Checks are shared only within one load. This binding is not yet adopted by
+allocation, script lookup, model queues or saved actor state.
+
 ## Mobility and default target
 
 | Table | Columns | Contract |
@@ -66,8 +102,7 @@ It requires matching actual body/bank bone counts and validates the bank's typed
 references, tracks and events. This is not general skeleton retargeting. Retaining
 a mismatched imported battle bank in an archetype is a separate operation from
 accepting it as a special-action replacement; see [typed resource readers](MODEL_READERS.md).
-This path is covered through the enemy catalog's SQLite cache but is not yet
-registered in production `DataStore`.
+This path is included in optional transactional `DataStore` registration.
 
 Model glTF already owns named banks in `ShpModelDocument::sequences`, with original special slots
 mapped through `sequence_bank_ids.special`. Source conversion must resolve special selections

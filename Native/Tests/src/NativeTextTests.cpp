@@ -618,6 +618,9 @@ void WriteEnemyStoreDefinitions(const ImportedTextFixture& fixture) {
                                                   {"part", "head"},
                                                   {"actions", "none"}}));
   WriteStoreEnemy(fixture, 123);
+  WriteEnemyStoreTable(fixture, text::EnemyCatalogSources().back(),
+                       "id,legacy_model_id,secondary_body,model_less\n"
+                       "enemy.fixture,196,,disabled\n");
 }
 
 text::ConversionManifest PublishEnemyStore(const ImportedTextFixture& fixture) {
@@ -682,7 +685,8 @@ void BreakEnemyStore(const ImportedTextFixture& fixture,
                      text::ConversionManifest& manifest,
                      std::string_view failure) {
   if (failure == "converter") {
-    manifest.converters[std::string(text::kEnemyCatalogConverter.name)] = 2;
+    manifest.converters[std::string(text::kEnemyCatalogConverter.name)] =
+        text::kEnemyCatalogConverter.version + 1;
   } else if (failure == "converter-name") {
     manifest.outputs.back().converter = "fixture-csv";
     manifest.converters.emplace("fixture-csv", 1);

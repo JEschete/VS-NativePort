@@ -5,7 +5,7 @@
 ## Enemy definitions
 
 `Content::EnemyCatalog` owns inherited enemy scalars/part maps, AI parameters, mobility/target/action
-bindings and their species/body-plan, equipment, loadout, loot and action catalogs.
+bindings, explicit actor policy and their species/body-plan, equipment, loadout, loot and action catalogs.
 This is a partial EnemyDef implementation under
 [#199](https://github.com/JEschete/VS-NativePort/issues/199), including optional original-record provenance.
 It is not yet a source converter or actor builder.
@@ -44,7 +44,7 @@ and body dependencies revalidate even on a SQL cache hit; body resolution is reu
 one load. Missing references, incomplete rows, cycles, incompatible bodies and equipment/loot
 graphs fail with source-row context before publication.
 
-`EnemyCatalogSources` registers the enemy, part, damage-share, mobility, action and import schemas with the existing
+`EnemyCatalogSources` registers the enemy, part, damage-share, mobility, action, import and actor-binding schemas with the existing
 layer/SQLite compiler. Dense enemy
 handles are catalog-owned; copying a snapshot retains its handles, unrelated catalogs reject
 them, and loading new layers does not mutate an earlier snapshot. The graph loader validates
@@ -75,8 +75,9 @@ The template `model_id` is not interchangeable with the ZUD header's visual mode
 `SpawnRoomEnemy` uses the former for allocation, secondary-body policy and actor identity, but
 `ZoneEnemyModel` for its body request. That method reads the selected zone template's model byte,
 not the ZUD header. `FindActorByModelId` and event actor references also consume
-the actor identity. Native runtime adoption must preserve that distinction explicitly; it must not
-infer actor identity from appearance or use this original-record table as a gameplay-settings fallback.
+the actor identity. The [explicit actor binding](ENEMY_BINDINGS.md#actor-identity-and-body-policy)
+preserves a separate compatibility selector and named body policy. Production adoption remains open;
+it must not infer actor identity from appearance or use this original-record table as a gameplay fallback.
 
 ### Named-part statistics and directed damage shares
 

@@ -116,7 +116,8 @@ catalogs and native text. Its callbacks resolve actual archetype bodies, special
 animation banks and weapon/material appearances through the typed resource producers.
 It returns an owned immutable graph without publishing the SQL cache.
 
-`EnemyCatalogResourceIdentities` derives the three external resource identity tables
+`EnemyCatalogResourceIdentities` derives the external archetype, animation, character-model
+and weapon-model identity tables
 from conversion registrations, validating source/dependency freshness and file presence.
 The graph loader validates referenced payloads separately, including on SQL-cache hits.
 Native text keeps its existing separate producer and typed reference checks; it is not
@@ -124,7 +125,7 @@ duplicated as a SQL identity table.
 
 ### Store registration
 
-The optional `enemy-csv` version 1 family has one `catalog.enemies` output, anchored
+The optional `enemy-csv` version 2 family has one `catalog.enemies` output, anchored
 to `BATTLE/BATTLE.PRG`; every other consumed source belongs in its hashed composite
 dependencies. The global family owns all enemy graph CSV/schema files, rather than
 publishing separate competing owners for shared species, equipment or loadouts.
@@ -132,6 +133,8 @@ Every graph table and schema must be listed in the output. Alias ownership,
 wrong IDs/sources/versions, missing files and stale recorded sources are refused.
 Source emission remains pending; existing data without this family retains its
 current loading path.
+Version 2 requires explicit actor-binding rows and validates their separate character
+models; version 1 registrations are not silently upgraded or given inferred defaults.
 
 `DataStore` requires the shared item, material and action families and native text
 when the enemy family is registered. Text/assets load before graph validation.

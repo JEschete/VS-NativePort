@@ -12,14 +12,14 @@ namespace VS::Content {
 
 class DataStore;
 
-inline constexpr ConverterVersion kEnemyCatalogConverter{"enemy-csv", 1};
+inline constexpr ConverterVersion kEnemyCatalogConverter{"enemy-csv", 2};
 inline constexpr std::string_view kEnemyCatalogOutputId = "catalog.enemies";
 inline constexpr std::string_view kEnemyCatalogSource = "BATTLE/BATTLE.PRG";
 
 // All enemy-owned tables; items, materials and actions remain shared catalogs.
 [[nodiscard]] std::vector<CatalogTableSource> EnemyCatalogGraphSources();
 
-// Registered archetypes, animations and weapon models.
+// Registered archetypes, animations, character models and weapon models.
 // Typed graph loading separately validates each referenced resource payload.
 [[nodiscard]] std::expected<std::vector<CatalogIdentitySource>, std::string>
 EnemyCatalogResourceIdentities(const DataStore& store);
