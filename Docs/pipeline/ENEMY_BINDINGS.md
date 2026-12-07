@@ -137,6 +137,7 @@ zone-table domains; switches use `enabled`/`disabled`.
 | `decays_hostility,shares_ally_hostility` | Neutralize hostility after 121 unperceived perception updates; adopt allies' hostilities. |
 | `hostile_on_harm,hostile_on_unprovoked_harm` | Become hostile to an attacker (only Ashley when both are enabled); become hostile on harm not retaliating for own earlier harm. |
 | `can_ally_with_ashley` | Ashley's beneficial action may form an alliance; harm from Ashley ends it. |
+| `orbiting_boss` | Use the orbiting-boss state instead of the room decision state. This explicit policy is independent of optional original subtype mappings. |
 
 Room saved settings still override relationship, hostility, flee and terrain policy: original
 saved bits 1..11 replace settings bits 21..31, leaving bits 0..20 template-owned. Movement flags
@@ -145,6 +146,22 @@ Source terrain selectors 1 and 2 share an effective mask but remain distinct imp
 Collision radius, waypoint availability and selected room decision remain runtime inputs.
 
 These meanings follow `ActorSettings`, `Wander`, `TargetApproach`, `ActorCommands`,
-`DecisionPrimitives` and the existing room trap-mark contract. This catalog does not select
-room decisions or allocate the orbiting-boss state: spawn binding and lifecycle adoption remain
-open. Wider catalog storage does not establish wider live arithmetic or changed gameplay policy.
+`DecisionPrimitives` and the existing room trap-mark contract. The catalog defines orbiting
+policy but does not allocate its state or select a room decision: runtime binding and lifecycle
+adoption remain open. Wider storage does not establish wider live arithmetic.
+
+### Source preset import
+
+`Extract::ImportEnemyAiParameters` bounds-checks the original BATTLE image and
+resolves the packed template settings into explicit native parameters. It reads
+the first halfword of each view/height pair, six-byte wander records, the four
+facing scales and terrain masks, and eight squared perception ranges. Wander
+restart uses the rate's low five bits. It imports orbiting policy from original
+subtypes `0xAC`/`0xAD`, rather than requiring a native consumer to recover it from
+compatibility data.
+
+This importer does not apply room saved flags, collision-radius scaling,
+waypoint availability, near-distance capping or view-cosine calculation; those
+remain runtime operations on the imported parameters. Graph emission must retain
+the packed word and module source in provenance/dependency ownership. This is a bounded
+source decoder, not complete graph emission or a publishing converter.

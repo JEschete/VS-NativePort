@@ -60,6 +60,9 @@
     <ClCompile Include="src\EndingResultsConversion.cpp">
       <Filter>src</Filter>
     </ClCompile>
+    <ClCompile Include="src\EnemySource.cpp">
+      <Filter>src</Filter>
+    </ClCompile>
     <ClCompile Include="src\EsqConversion.cpp">
       <Filter>src</Filter>
     </ClCompile>
@@ -184,6 +187,9 @@
       <Filter>include\Extract</Filter>
     </ClInclude>
     <ClInclude Include="include\Extract\EndingResultsConversion.hpp">
+      <Filter>include\Extract</Filter>
+    </ClInclude>
+    <ClInclude Include="include\Extract\EnemySource.hpp">
       <Filter>include\Extract</Filter>
     </ClInclude>
     <ClInclude Include="include\Extract\EsqConversion.hpp">

@@ -123,6 +123,7 @@ struct EnemyAiParameters {
   bool hostile_on_harm = false;
   bool hostile_on_unprovoked_harm = false;
   bool can_ally_with_ashley = false;
+  bool orbiting_boss = false;
   bool operator==(const EnemyAiParameters&) const = default;
 };
 

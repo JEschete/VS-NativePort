@@ -68,6 +68,7 @@ enum Column : std::size_t {
   kHostileOnHarm,
   kHostileOnUnprovokedHarm,
   kCanAllyWithAshley,
+  kOrbitingBoss,
 };
 using BodyCounts = std::map<std::string, std::size_t, std::less<>>;
 constexpr std::size_t kOwner = 1;
@@ -668,6 +669,7 @@ EnemyAiParameters ReadAi(const TableRow& row) {
       .hostile_on_unprovoked_harm =
           Quantity(row, kHostileOnUnprovokedHarm) != 0,
       .can_ally_with_ashley = Quantity(row, kCanAllyWithAshley) != 0,
+      .orbiting_boss = Quantity(row, kOrbitingBoss) != 0,
   };
 }
 
@@ -896,6 +898,9 @@ void AddEnemyAiColumns(std::vector<ColumnSpec>& columns) {
           Switch("can_ally_with_ashley",
                  "Ashley's beneficial action may form an alliance; harm from "
                  "Ashley ends it. Room saved settings can override."),
+          Switch("orbiting_boss",
+                 "Use the orbiting-boss state instead of the room decision "
+                 "state, independently of any original kind mapping."),
       });
 }
 

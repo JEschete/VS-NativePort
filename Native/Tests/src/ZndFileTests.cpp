@@ -9,8 +9,12 @@
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 
+#include "Battle/Ai/ActorSettings.hpp"
+#include "Content/EnemyCatalog.hpp"
 #include "Content/ZndFile.hpp"
+#include "Extract/EnemySource.hpp"
 #include "TestSupport/ModelFixtures.hpp"
 
 namespace {
@@ -230,4 +234,151 @@ TEST_CASE("Extracted ZND files decode and rebuild their exact bytes",
   CHECK(counts.empty_rooms == kExtractedEmptyRoomSlots);
   CHECK(counts.textured == kExtractedTexturedZones);
   CHECK(counts.textures == kExtractedTextureCount);
+}
+
+VS::Extract::SourceFile AiSourceFixture() {
+  VS::Extract::SourceFile source{.path = "BATTLE/BATTLE.PRG",
+                                 .bytes = Bytes(0x88FDC)};
+  for (std::size_t index = 0; index < 8; ++index) {
+    PutWord(source.bytes, 0x141C + index * 4,
+            static_cast<std::uint32_t>(0x10000 * (index + 1)));
+    PutWord(source.bytes, 0x143C + index * 6,
+            static_cast<std::uint32_t>((400 + index * 7) << 16U) |
+                static_cast<std::uint32_t>(100 + index));
+    source.bytes[0x1440 + index * 6] =
+        static_cast<std::byte>(0xE0U | (index + 1));
+    source.bytes[0x1441 + index * 6] = std::byte{0xAA};
+  }
+  for (std::size_t index = 0; index < 4; ++index) {
+    PutWord(source.bytes, 0x88FB8 + index * 4,
+            0xFFFF0000U | static_cast<std::uint32_t>(60 + index * 61));
+    PutWord(source.bytes, 0x88FC8 + index * 4,
+            0xFFFF0000U | static_cast<std::uint32_t>(128 + index * 32));
+    source.bytes[0x88FD8 + index] = static_cast<std::byte>(index * 9);
+    source.bytes[0x1418 + index] = static_cast<std::byte>(index + 1);
+  }
+  return source;
+}
+
+VS::Battle::Ai::ActorAiSettingsTables SourceSettingsTables(const Bytes& bytes) {
+  if (bytes.size() < 0x88FDC) FAIL("missing source AI tables");
+  VS::Battle::Ai::ActorAiSettingsTables tables;
+  for (std::size_t index = 0; index < tables.wander_presets.size(); ++index) {
+    const auto periods = LittleWord(bytes, 0x143C + index * 6);
+    tables.wander_presets[index] = {
+        .move_period = static_cast<std::uint16_t>(periods),
+        .rest_period = static_cast<std::uint16_t>(periods >> 16U),
+        .rate = std::to_integer<std::uint8_t>(bytes[0x1440 + index * 6])};
+    tables.perception_ranges_squared[index] =
+        LittleWord(bytes, 0x141C + index * 4);
+  }
+  for (std::size_t index = 0; index < tables.view_angles.size(); ++index) {
+    tables.view_angles[index] =
+        static_cast<std::uint16_t>(LittleWord(bytes, 0x88FB8 + index * 4));
+    tables.step_heights[index] =
+        static_cast<std::uint16_t>(LittleWord(bytes, 0x88FC8 + index * 4));
+    tables.facing_delay_scales[index] =
+        std::to_integer<std::uint8_t>(bytes[0x88FD8 + index]);
+    tables.terrain_reject_masks[index] =
+        std::to_integer<std::uint8_t>(bytes[0x1418 + index]);
+  }
+  return tables;
+}
+
+content::EnemyAiParameters NativeParameters(
+    const VS::Battle::Ai::ActorAiSettings& state) {
+  if (!state.terrain_reject_mask) FAIL("missing native terrain policy");
+  return {.facing_turn_scale = state.facing_delay / 8U,
+          .wander_move_period = state.wander.move_period,
+          .wander_rest_period = state.wander.rest_period,
+          .wander_restart_exponent = state.wander.rate & 31U,
+          .step_height = state.step_height,
+          .tile_step_limit = state.tile_step_limit,
+          .view_angle = state.view_angle,
+          .perception_range_squared = state.far_distance_squared,
+          .relation_category = state.relation_category,
+          .flee_rule = state.settings_bits28,
+          .avoided_trap_marks = *state.terrain_reject_mask,
+          .approaches_target_point = state.settings_bit7,
+          .walks_to_waypoints = state.action_movement_mask != 0,
+          .chases_lost_target = state.settings_bit13,
+          .area_lock = state.area_lock,
+          .ignores_line_of_sight = state.settings_bit15,
+          .decays_hostility = state.settings_bit23,
+          .shares_ally_hostility = state.settings_bit24,
+          .hostile_on_harm = state.settings_bit25,
+          .hostile_on_unprovoked_harm = state.settings_bit26,
+          .can_ally_with_ashley = state.settings_bit27,
+          .orbiting_boss = state.orbiting_boss};
+}
+
+void CheckAiImport(const VS::Extract::SourceFile& battle,
+                   const VS::Battle::Ai::ActorAiSettingsTables& tables,
+                   std::uint32_t settings, std::uint16_t kind) {
+  CAPTURE(settings, kind);
+  const auto parameters =
+      VS::Extract::ImportEnemyAiParameters(battle, settings, kind);
+  if (!parameters) FAIL(parameters.error());
+  VS::Battle::Ai::ActorAiSettingsSource source{
+      .settings = settings,
+      .sub_type = kind,
+      .collision_radius = 128,
+      .room_waypoints =
+          std::array<std::uint16_t, VS::Battle::Ai::kRoomWaypointCount>{
+              0x8000}};
+  const auto applied = VS::Battle::Ai::ApplyActorAiSettings(source, tables);
+  CHECK(*parameters == NativeParameters(applied));
+}
+
+TEST_CASE("Enemy AI import agrees with native settings for every selector bit",
+          "[enemy-ai-import]") {
+  const auto kind = GENERATE(std::uint16_t{0xAB}, std::uint16_t{0xAC},
+                             std::uint16_t{0xAD}, std::uint16_t{0xAE});
+  const auto battle = AiSourceFixture();
+  const auto tables = SourceSettingsTables(battle.bytes);
+  CheckAiImport(battle, tables, 0, kind);
+  CheckAiImport(battle, tables, 0xFFFFFFFFU, kind);
+  for (unsigned bit = 0; bit < 32; ++bit) {
+    const auto settings = std::uint32_t{1} << bit;
+    CheckAiImport(battle, tables, settings, kind);
+    CheckAiImport(battle, tables, ~settings, kind);
+  }
+}
+
+TEST_CASE("Enemy AI import refuses truncated module tables",
+          "[enemy-ai-import]") {
+  const auto size = GENERATE(0U, 0x146CU, 0x88FDBU);
+  auto battle = AiSourceFixture();
+  battle.bytes.resize(size);
+  const auto result = VS::Extract::ImportEnemyAiParameters(battle, 0, 0);
+  REQUIRE_FALSE(result.has_value());
+  CHECK(result.error().contains("BATTLE/BATTLE.PRG"));
+  CHECK(result.error().contains("too short"));
+}
+
+TEST_CASE("Every original zone enemy imports its actual native AI parameters",
+          "[enemy-ai-import][extract]") {
+  const auto models = ExtractedModels();
+  if (!models) SKIP("Extracted Native/data is unavailable");
+  const VS::Extract::SourceFile battle{
+      .path = "BATTLE/BATTLE.PRG",
+      .bytes = ReadModel(models->parent_path() / "BATTLE" / "BATTLE.PRG")};
+  const auto tables = SourceSettingsTables(battle.bytes);
+  std::size_t zones = 0;
+  std::size_t enemies = 0;
+  for (const auto& entry :
+       fs::directory_iterator(models->parent_path() / "MAP")) {
+    if (entry.path().extension() != fs::path(content::kZndExtension)) continue;
+    CAPTURE(entry.path().filename().string());
+    const auto zone = VS::test_support::Required(
+        content::DecodeZndFile(ReadModel(entry.path())));
+    ++zones;
+    for (const auto& enemy : zone.enemies) {
+      ++enemies;
+      CheckAiImport(battle, tables, LittleWord(enemy.data, 0x2C),
+                    static_cast<std::uint16_t>(LittleWord(enemy.data, 0)));
+    }
+  }
+  CHECK(zones == kExtractedZoneCount);
+  CHECK(enemies == kExtractedEnemyCount);
 }

@@ -1111,6 +1111,7 @@ std::vector<ArmorCells> EnemyRows() {
   SetEnemyCell(base, "avoided_trap_marks", "flag_100|disabled");
   SetEnemyCell(base, "walks_to_waypoints", "enabled");
   SetEnemyCell(base, "hostile_on_harm", "enabled");
+  SetEnemyCell(base, "orbiting_boss", "enabled");
   ArmorCells child(base.size());
   SetEnemyCell(child, "id", "enemy.child");
   SetEnemyCell(child, "extends", "enemy.training");
@@ -1969,6 +1970,18 @@ TEST_CASE("Enemy AI overrides keep zero and disabled distinct from inheritance",
   CHECK(ai.wander_rest_period == 30);
 }
 
+TEST_CASE("Orbiting AI policy is explicit without original subtype provenance",
+          "[enemy-ai][enemy-catalog]") {
+  auto rows = EnemyRows();
+  const auto original = Enemies(rows);
+  CHECK(Enemy(original, "enemy.child").ai.orbiting_boss);
+  CHECK_FALSE(Enemy(original, "enemy.child").import.has_value());
+  SetEnemyCell(rows[0], "orbiting_boss", "disabled");
+  const auto changed = Enemies(rows);
+  CHECK_FALSE(Enemy(changed, "enemy.child").ai.orbiting_boss);
+  CHECK(Enemy(changed, "enemy.training").ai.orbiting_boss);
+}
+
 TEST_CASE("Enemy AI requires complete meaningful domains",
           "[enemy-ai][enemy-catalog]") {
   const auto [column, value] = GENERATE(table<std::string, std::string>({
@@ -1983,6 +1996,8 @@ TEST_CASE("Enemy AI requires complete meaningful domains",
       {"avoided_trap_marks", "flag_400"},
       {"walks_to_waypoints", "sometimes"},
       {"can_ally_with_ashley", ""},
+      {"orbiting_boss", ""},
+      {"orbiting_boss", "sometimes"},
   }));
   auto rows = EnemyRows();
   SetEnemyCell(rows[1], column, value);

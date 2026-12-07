@@ -12,7 +12,7 @@ namespace VS::Content {
 
 class DataStore;
 
-inline constexpr ConverterVersion kEnemyCatalogConverter{"enemy-csv", 2};
+inline constexpr ConverterVersion kEnemyCatalogConverter{"enemy-csv", 3};
 inline constexpr std::string_view kEnemyCatalogOutputId = "catalog.enemies";
 inline constexpr std::string_view kEnemyCatalogSource = "BATTLE/BATTLE.PRG";
 
