@@ -4848,6 +4848,26 @@ std::uint32_t CheckedTemplateOffset(const VS::Extract::SourceFile& source,
   return offset;
 }
 
+void CheckSourceRecord(const VS::Extract::EnemySourceRecord& record,
+                       const VS::Extract::SourceFile& znd,
+                       const content::ZndFile& original, std::size_t index,
+                       std::uint32_t zone_index, std::string_view hash) {
+  const auto& bytes = original.enemies.at(index).data;
+  const auto source = std::bit_cast<VS::Actors::CharacterInit>(bytes);
+  const auto offset = CheckedTemplateOffset(znd, original, index);
+  CHECK(record.original == bytes);
+  CHECK(record.import ==
+        content::EnemyImportProvenance{
+            .source = znd.path,
+            .source_sha256 = std::string(hash),
+            .zone_index = zone_index,
+            .template_index = static_cast<std::uint32_t>(index),
+            .template_offset = offset,
+            .sub_type = source.sub_type,
+            .model_id = source.model_id,
+            .ai_settings = std::bit_cast<std::uint32_t>(source.ai_settings)});
+}
+
 content::BodyPlanDefinition OriginalBodyPlan(
     const content::ActorArchetypeDefinition& archetype,
     std::span<const std::string> names) {
@@ -4873,8 +4893,9 @@ std::size_t CheckZoneEquipmentImport(const content::DataStore& store,
       VS::test_support::Required(content::DecodeZndFile(znd.bytes));
   const auto hash = VS::Extract::HashOf(znd);
   REQUIRE(original.enemies.size() == zone.enemies.size());
-  const auto fields = VS::test_support::Required(
-      content::DecodeZoneEnemyFields(std::span(&zone, 1), read));
+  const auto records =
+      VS::test_support::Required(VS::Extract::ReadEnemySourceRecords(
+          znd, zone_index, store.Entries(), read));
   const auto* items = store.Items();
   const auto* materials = store.Materials();
   const auto* actions = store.Actions();
@@ -4890,10 +4911,12 @@ std::size_t CheckZoneEquipmentImport(const content::DataStore& store,
     if (!palette) return std::unexpected(palette.error());
     return {};
   };
-  for (std::size_t at = 0; at < fields.size(); ++at) {
+  for (std::size_t at = 0; at < records.size(); ++at) {
     const auto& record = zone.enemies.at(at);
+    const auto& imported_source = records.at(at);
     CAPTURE(record.id);
     CHECK(record.data == original.enemies.at(at).data);
+    CheckSourceRecord(imported_source, znd, original, at, zone_index, hash);
     const auto archetype = VS::test_support::Required(
         content::LoadActorArchetypeDefinition(store, record.archetype));
     const auto body = OriginalBodyPlan(*archetype, limb_names);
@@ -4903,33 +4926,24 @@ std::size_t CheckZoneEquipmentImport(const content::DataStore& store,
         .shield_model = archetype->shield ? archetype->shield->id : ""};
     const auto imported =
         VS::test_support::Required(VS::Extract::ImportEnemyEquipment(
-            fields.at(at), binding, body, *items));
+            imported_source.fields, binding, body, *items));
     const auto equipment =
         ReadImportedEquipment(imported, *items, *materials, appearance);
     const auto source =
         std::bit_cast<VS::Actors::CharacterInit>(original.enemies.at(at).data);
     CheckImportedEquipmentGraph(imported, equipment, source, body);
     CheckSourceEquipmentModels(equipment, source);
-    const auto offset = CheckedTemplateOffset(znd, original, at);
     const VS::Extract::EnemyDefinitionBinding definition{
         .enemy = binding.enemy,
         .species = "species.fixture",
         .loadout = imported.loadout,
         .loot = imported.loot,
-        .import = {
-            .source = path,
-            .source_sha256 = hash,
-            .zone_index = zone_index,
-            .template_index = static_cast<std::uint32_t>(at),
-            .template_offset = offset,
-            .sub_type = source.sub_type,
-            .model_id = source.model_id,
-            .ai_settings = std::bit_cast<std::uint32_t>(source.ai_settings)}};
+        .import = imported_source.import};
     CheckOriginalDefinition(
-        store, fields.at(at), definition, imported, equipment, source,
+        store, imported_source.fields, definition, imported, equipment, source,
         {battle, executable, store.Entries(), *archetype, *actions}, body);
   }
-  return fields.size();
+  return records.size();
 }
 
 }  // namespace
@@ -5124,19 +5138,38 @@ struct DefinitionResourcesFixture {
     return {battle, executable, {}, archetype, actions};
   }
 
+  std::expected<std::string, std::string> Read(std::string_view path) const {
+    if (path != content::kActionsPath) {
+      return std::unexpected("unexpected fixture table");
+    }
+    return content::FormatActions(actions);
+  }
+
   content::ZoneEnemyFields Fields(
       const VS::Actors::CharacterInit& source) const {
     return EquipmentSourceFields(
-        source,
-        [this](
-            std::string_view path) -> std::expected<std::string, std::string> {
-          if (path != content::kActionsPath) {
-            return std::unexpected("unexpected fixture table");
-          }
-          return content::FormatActions(actions);
-        });
+        source, [this](std::string_view path) { return Read(path); });
   }
 };
+
+content::ZndFile DefinitionSourceZone() {
+  content::ZndFile zone;
+  zone.rooms.resize(7, {.sector = 99, .bytes = 2048});
+  zone.textures = std::vector<std::vector<std::byte>>{{std::byte{1}}};
+  for (std::size_t at = 0; at < 2; ++at) {
+    auto source = DefinitionImportFixture();
+    source.hp = static_cast<std::int16_t>(300 + at);
+    auto bytes = std::bit_cast<content::ZndTemplate>(source);
+    VS::test_support::UseReservedBytes(bytes, at);
+    zone.enemies.push_back(
+        {.zud = {.sector = 100, .bytes = 2048}, .data = bytes});
+  }
+  return zone;
+}
+
+std::vector<content::DataStore::Entry> DefinitionSourceFiles() {
+  return {{.path = "MAP/Z001U00.ZUD", .lba = 100, .size = 1200, .form = "raw"}};
+}
 
 VS::Extract::EnemyDefinitionBinding DefinitionBinding(
     const VS::Actors::CharacterInit& source) {
@@ -5179,6 +5212,73 @@ content::EnemyCatalog ReadFixtureDefinition(
       });
 }
 }  // namespace
+
+TEST_CASE("Enemy source records authenticate original fields and provenance",
+          "[enemy-source-records]") {
+  const DefinitionResourcesFixture fixture;
+  const auto zone = DefinitionSourceZone();
+  const VS::Extract::SourceFile source{
+      "MAP/ZONE001.ZND",
+      VS::test_support::Required(content::EncodeZndFile(zone))};
+  const auto records =
+      VS::test_support::Required(VS::Extract::ReadEnemySourceRecords(
+          source, 1, DefinitionSourceFiles(),
+          [&fixture](std::string_view path) { return fixture.Read(path); }));
+  REQUIRE(records.size() == zone.enemies.size());
+  for (std::size_t at = 0; at < records.size(); ++at) {
+    const auto& record = records.at(at);
+    auto expected = DefinitionBinding(DefinitionImportFixture()).import;
+    expected.source_sha256 = VS::Extract::HashOf(source);
+    expected.template_index = static_cast<std::uint32_t>(at);
+    expected.template_offset = CheckedTemplateOffset(source, zone, at);
+    CHECK(record.import == expected);
+    CHECK(record.original == zone.enemies.at(at).data);
+    const auto fields = VS::test_support::Required(
+        VS::Extract::enemy_source::ReadSourceFields(record.fields));
+    CHECK(fields.enemy.at("hp").value == 300 + at);
+    CHECK(fields.enemy.at("archetype").text == "archetype.map.z001u00");
+  }
+}
+
+TEST_CASE("Enemy source records refuse inconsistent or unresolved originals",
+          "[enemy-source-records]") {
+  const DefinitionResourcesFixture fixture;
+  auto zone = DefinitionSourceZone();
+  auto files = DefinitionSourceFiles();
+  const std::string failure =
+      GENERATE("selector", "truncated", "zud", "size", "reserved", "actions");
+  CAPTURE(failure);
+  if (failure == "reserved") {
+    VS::test_support::UseReservedBytes(zone.enemies.at(1).data, 0);
+  }
+  VS::Extract::SourceFile source{
+      "MAP/ZONE001.ZND",
+      VS::test_support::Required(content::EncodeZndFile(zone))};
+  if (failure == "selector") source.path = "MAP/ZONE002.ZND";
+  if (failure == "truncated") source.bytes.pop_back();
+  if (failure == "zud") files.clear();
+  if (failure == "size") files.front().size = 4096;
+  const auto records = VS::Extract::ReadEnemySourceRecords(
+      source, 1, files,
+      [&fixture, &failure](
+          std::string_view path) -> std::expected<std::string, std::string> {
+        if (failure == "actions") {
+          return std::unexpected("fixture actions unavailable");
+        }
+        return fixture.Read(path);
+      });
+  CHECK_FALSE(records);
+}
+
+TEST_CASE("Enemy source import retains an empty original zone",
+          "[enemy-source-records]") {
+  const VS::Extract::SourceFile source{
+      "MAP/ZONE000.ZND",
+      VS::test_support::Required(content::EncodeZndFile({}))};
+  const auto records = VS::test_support::Required(
+      VS::Extract::ReadEnemySourceRecords(source, 0, {}, {}));
+  CHECK(records.empty());
+}
 
 TEST_CASE(
     "Enemy definitions reload complete source values and ordered bindings",

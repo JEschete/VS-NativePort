@@ -5,11 +5,13 @@
 #include <filesystem>
 #include <span>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "Content/ConversionManifest.hpp"
 #include "Content/DataStore.hpp"
 #include "Content/ImageFiles.hpp"
+#include "Content/ZndFile.hpp"
 #include "Content/ZoneTables.hpp"
 #include "Extract/ConverterBatch.hpp"
 #include "Extract/RoomNaming.hpp"
@@ -43,6 +45,12 @@ struct ConvertedZone {
   std::string image_directory;  // textures/zone/<ZONE>
   std::vector<Content::ImageFile> image_files;
 };
+
+// Import-only records with checked ZUD reads and original slot/reserved bytes.
+// Does not read authored zone tables or convert textures and room membership.
+[[nodiscard]] std::expected<std::vector<Content::ZoneEnemyRecord>, std::string>
+DecodeZoneEnemyRecords(std::string_view source, const Content::ZndFile& zone,
+                       std::span<const Content::DataStore::Entry> files);
 
 // One zone's rows, images and manifest entry. The zone must decode strictly;
 // its rows and images must rebuild the exact source bytes.

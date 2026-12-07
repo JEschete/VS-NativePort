@@ -68,9 +68,9 @@ Layers add, patch or remove individual rows without changing the owner's other o
 Missing owners, duplicate row IDs or repeated `(enemy,source,template_index)` keys, malformed hashes,
 unsafe paths and invalid source widths fail.
 
-This table records provenance; it does not authenticate an original file or re-read disc data at runtime.
-The converter/manifest boundary must validate source contents, record offsets and dependency hashes.
-Aggregate conversion/authentication remains pending.
+Provenance is not re-read at runtime. `ReadEnemySourceRecords` authenticates original
+ZND records ([source binding](ENEMY_BINDINGS.md#definition-row-emission)).
+Aggregate conversion and complete dependency authentication remain pending.
 
 `DecodeZoneEnemyFields` emits checked rows for every limb/equipment slot,
 rejecting unpreserved bytes and unresolved actions. Original kind and unsigned

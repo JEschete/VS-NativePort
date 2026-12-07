@@ -2,12 +2,12 @@
 
 ## Current state
 
-Starting revision: `main` at `b6057b207fcd34bd9936719716a9adc98cccff4e`.
+Starting revision: `main` at `b92ae4abbea1a2f433c5855fcd419c9f59290a27`.
 The owner authorized work through closure of
 [#199](https://github.com/JEschete/VS-NativePort/issues/199), including blockers.
 It remains open. Publication, exact-revision CI and verification evidence belong
 on [the issue](https://github.com/JEschete/VS-NativePort/issues/199).
-The [definition/body-plan checkpoint](https://github.com/JEschete/VS-NativePort/issues/199#issuecomment-7481949712)
+The [multi-origin checkpoint](https://github.com/JEschete/VS-NativePort/issues/199#issuecomment-7482565503)
 is published.
 
 - Maintained-code prerequisites #559/#531/#572, dependency tracking #567,
@@ -41,8 +41,11 @@ is published.
   final stats, socket holes, ordered rational drops and consumed unarmed labels.
 - `ImportEnemyDefinition` emits the complete enemy-family rows, names and
   dependency paths, preserving source values and validated body-plan order.
-  `ZndTemplateOffset` supplies checked original record positions. The aggregate
-  converter must still authenticate provenance and publish the complete graph.
+  `ReadEnemySourceRecords` authenticates source filename/zone selectors,
+  hashes and offsets from actual ZND input and retains original templates.
+  It shares exact ZUD read/reserved-byte checks with the zone converter and
+  requires no authored legacy zone/enemy tables, room resolution or texture
+  conversion. Complete dependency authentication and graph publication remain.
 - `ImportEnemyBodyPlan` uses typed SHP bone tags and the shared BATTLE limb-name
   reader, preserving first-match anchors, duplicate labels and untagged fallback.
   The body-plan identity is still supplied by its caller.
@@ -68,7 +71,7 @@ Emit the complete source enemy/body-plan graph through the existing
 conversion/manifest pipeline. Reuse checked field projection and the
 AI/actor/equipment/animation importers; do not duplicate source offsets. Finish
 semantic identities and species/body plans, then compose the definition and
-equipment emitters with authenticated source provenance. Preserve distinct
+equipment emitters with `ReadEnemySourceRecords`. Preserve distinct
 variants, authored edits, complete
 dependency hashes and stable repeat conversion. Validate prepared tables, text
 and real resources together before transactional publication. Preflight must
@@ -91,7 +94,8 @@ verification did not demonstrate offensive combat.
 
 Compare expanded native reloads against all original records. Definition and
 equipment corpus checks use real imported body bindings in isolated per-record
-catalogs; they do not establish aggregate semantic identities or runtime adoption.
+catalogs, now read directly from originals with authenticated provenance; they
+do not establish aggregate semantic identities or runtime adoption.
 Retain consumed unarmed names when constructing native instances.
 
 Then integrate native Zone membership/environment and room-owned Spawn

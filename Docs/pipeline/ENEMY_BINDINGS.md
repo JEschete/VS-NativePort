@@ -220,10 +220,15 @@ Action names must identify exactly one nonzero entry in the supplied source
 catalog. Invalid source rows, body order/bones, part indices, provenance
 kind/model/AI/template-index mismatches and inconsistent archetypes fail.
 
-`Content::ZndTemplateOffset` supplies original record positions from the ZND
-codec's checked packed layout. The graph converter must authenticate the source
-path/hash/zone/offset and retain all original bytes through existing source
-provenance. A row emitter alone does not authenticate those inputs.
+`ReadEnemySourceRecords` authenticates original ZND filename/zone selectors,
+derives SHA-256 and `ZndTemplateOffset` positions from the actual source, and
+retains each original template beside its checked fields and provenance.
+It reuses `DecodeZoneEnemyRecords` for exact ZUD read extents and reserved/slot
+checks, as does the existing zone converter. It reads no authored zone/enemy CSVs,
+requires only the shared action table for field projection, and neither resolves
+room membership nor converts textures. Empty zones remain valid; malformed
+containers, inconsistent selectors and unresolved ZUD/actions fail. A row emitter
+alone still does not authenticate caller-supplied provenance.
 
 Returned dependencies include BATTLE, SLUS, ZND, the archetype/body and selected
 secondary SHP/special SEQ sources. Before publication, the aggregate converter

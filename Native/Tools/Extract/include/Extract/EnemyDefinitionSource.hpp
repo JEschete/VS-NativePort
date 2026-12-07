@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstdint>
 #include <expected>
 #include <functional>
 #include <map>
@@ -12,6 +13,19 @@
 #include "Extract/EnemySource.hpp"
 
 namespace VS::Extract {
+
+struct EnemySourceRecord {
+  Content::ZoneEnemyFields fields;
+  Content::EnemyImportProvenance import;
+  Content::ZndTemplate original{};
+};
+
+// Authenticates the original zone filename/selector and derives hashes and
+// offsets from the decoded source, never from authored provenance or CSVs.
+[[nodiscard]] std::expected<std::vector<EnemySourceRecord>, std::string>
+ReadEnemySourceRecords(const SourceFile& source, std::uint32_t zone_index,
+                       std::span<const Content::DataStore::Entry> files,
+                       const Content::ZoneTableReader& read);
 
 // First low-limb bone match and native bone/name-zero fallback, in source
 // limb order. Keys derive from actual labels; unlabeled parts remain present.

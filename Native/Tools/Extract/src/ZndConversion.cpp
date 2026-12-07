@@ -448,27 +448,9 @@ std::expected<void, std::string> ConvertMembership(
     }
     record.rooms.push_back(identity->second.id);
   }
-  for (std::size_t slot = 0; slot < zone.enemies.size(); ++slot) {
-    const Content::ZndEnemy& enemy = zone.enemies[slot];
-    auto file = ZoneFileRead(conversion.files, enemy.zud, ".ZUD");
-    if (!file) {
-      return std::unexpected(std::format("{}: enemy {}'s ZUD: {}", source.path,
-                                         slot, file.error()));
-    }
-    auto archetype =
-        Content::DiscFileId(Content::kArchetypeIdKind, (*file)->path);
-    if (!archetype) return std::unexpected(archetype.error());
-    const std::string enemy_id = Content::ZoneEnemyId(record.id, slot);
-    // The tables keep no reserved byte, so they could not rebuild another.
-    if (auto reserved = Content::CheckZoneReservedBytes(enemy.data, slot);
-        !reserved) {
-      return std::unexpected(
-          std::format("{}: {}: {}", source.path, enemy_id, reserved.error()));
-    }
-    record.enemies.push_back({.id = enemy_id,
-                              .archetype = std::move(*archetype),
-                              .data = enemy.data});
-  }
+  auto enemies = DecodeZoneEnemyRecords(source.path, zone, conversion.files);
+  if (!enemies) return std::unexpected(enemies.error());
+  record.enemies = std::move(*enemies);
   return {};
 }
 
@@ -597,6 +579,36 @@ std::expected<std::vector<ConvertedZone>, std::string> ConvertZoneSources(
 }
 
 }  // namespace
+
+std::expected<std::vector<Content::ZoneEnemyRecord>, std::string>
+DecodeZoneEnemyRecords(std::string_view source, const Content::ZndFile& zone,
+                       std::span<const Content::DataStore::Entry> files) {
+  auto id = Content::DiscFileId(Content::kZoneIdKind, source);
+  if (!id) return std::unexpected(id.error());
+  std::vector<Content::ZoneEnemyRecord> records;
+  for (std::size_t slot = 0; slot < zone.enemies.size(); ++slot) {
+    const Content::ZndEnemy& enemy = zone.enemies[slot];
+    auto file = ZoneFileRead(files, enemy.zud, ".ZUD");
+    if (!file) {
+      return std::unexpected(
+          std::format("{}: enemy {}'s ZUD: {}", source, slot, file.error()));
+    }
+    auto archetype =
+        Content::DiscFileId(Content::kArchetypeIdKind, (*file)->path);
+    if (!archetype) return std::unexpected(archetype.error());
+    const std::string enemy_id = Content::ZoneEnemyId(*id, slot);
+    // The tables keep no reserved byte, so they could not rebuild another.
+    if (auto reserved = Content::CheckZoneReservedBytes(enemy.data, slot);
+        !reserved) {
+      return std::unexpected(
+          std::format("{}: {}: {}", source, enemy_id, reserved.error()));
+    }
+    records.push_back({.id = enemy_id,
+                       .archetype = std::move(*archetype),
+                       .data = enemy.data});
+  }
+  return records;
+}
 
 std::expected<ConvertedZone, std::string> ConvertZone(
     const ZoneConversion& conversion) {

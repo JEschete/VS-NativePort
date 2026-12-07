@@ -10,9 +10,11 @@
 #include <string>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 #include "Content/NativeText.hpp"
 #include "Content/ShpModelFiles.hpp"
+#include "Extract/ZndConversion.hpp"
 
 namespace VS::Extract {
 namespace {
@@ -329,6 +331,54 @@ class DefinitionImporter {
 };
 
 }  // namespace
+
+std::expected<std::vector<EnemySourceRecord>, std::string>
+ReadEnemySourceRecords(const SourceFile& source, std::uint32_t zone_index,
+                       std::span<const Content::DataStore::Entry> files,
+                       const Content::ZoneTableReader& read) {
+  if (source.path != std::format("MAP/ZONE{:03}.ZND", zone_index)) {
+    return std::unexpected(source.path +
+                           ": inconsistent original zone selector");
+  }
+  auto original = Content::DecodeZndFile(source.bytes);
+  if (!original) return std::unexpected(source.path + ": " + original.error());
+  auto enemies = DecodeZoneEnemyRecords(source.path, *original, files);
+  if (!enemies) return std::unexpected(enemies.error());
+  auto id = Content::DiscFileId(Content::kZoneIdKind, source.path);
+  if (!id) return std::unexpected(id.error());
+  const Content::ZoneRecord zone{.id = std::move(*id),
+                                 .rooms = {},
+                                 .textures = {},
+                                 .enemies = std::move(*enemies)};
+  auto fields = Content::DecodeZoneEnemyFields(std::span(&zone, 1), read);
+  if (!fields) return std::unexpected(fields.error());
+  if (fields->size() != original->enemies.size()) {
+    return std::unexpected(source.path +
+                           ": incomplete source enemy projection");
+  }
+  const auto hash = HashOf(source);
+  std::vector<EnemySourceRecord> records;
+  for (std::size_t at = 0; at < fields->size(); ++at) {
+    auto offset = Content::ZndTemplateOffset(*original, at);
+    if (!offset) return std::unexpected(source.path + ": " + offset.error());
+    auto values = enemy_source::ReadSourceFields(fields->at(at));
+    if (!values) return std::unexpected(values.error());
+    const Content::EnemyImportProvenance origin{
+        .source = source.path,
+        .source_sha256 = hash,
+        .zone_index = zone_index,
+        .template_index = static_cast<std::uint32_t>(at),
+        .template_offset = *offset,
+        .sub_type = fields->at(at).source_kind,
+        .model_id =
+            static_cast<std::uint8_t>(values->enemy.at("model_id").value),
+        .ai_settings = fields->at(at).source_ai_settings};
+    records.push_back({.fields = std::move(fields->at(at)),
+                       .import = origin,
+                       .original = original->enemies.at(at).data});
+  }
+  return records;
+}
 
 std::expected<Content::BodyPlanDefinition, std::string> ImportEnemyBodyPlan(
     std::string_view id, const Content::ShpModelDocument& body,
