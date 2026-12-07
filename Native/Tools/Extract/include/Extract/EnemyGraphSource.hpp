@@ -41,7 +41,8 @@ struct ImportedEnemyGraph {
 // enemy IDs require identical complete emitted definitions and equipment;
 // each original remains a separate provenance row. Publishes nothing.
 // Variants extend their species' most frequent original definition; equal
-// ordered action, mobility and loot tables share an immutable owner.
+// equipment/loadouts and ordered action, mobility and loot tables share
+// immutable owners. Mutable actor instances are constructed separately.
 // The caller authenticates transitive dependencies and validates the complete
 // pending graph/text/resources before transactional publication.
 [[nodiscard]] std::expected<ImportedEnemyGraph, std::string> ImportEnemyGraph(

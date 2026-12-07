@@ -4,8 +4,7 @@
 
 Source graph composition is a partial
 [#199](https://github.com/JEschete/VS-NativePort/issues/199) contract.
-Identity assignment, equipment/loadout sharing, publication and production
-adoption remain open.
+Identity assignment, publication and production adoption remain open.
 
 ## Definition row emission
 
@@ -116,7 +115,23 @@ order. Dependencies retain all original roots and zones, including empty zones.
 Composition produces no files, cache or active store. The pending output still
 requires whole-graph validation against native resource producers and complete
 transitive hash ownership before publication. Composition does not select
-semantic identities or deduplicate equipment/loadouts across distinct enemies.
+semantic identities.
+
+## Equipment and loadout sharing
+
+The composer shares immutable components, complete gem-socket arrays, weapon and
+shield assemblies, then complete loadouts. Equality retains every payload field,
+including model identity, final stats, durability, capacity, empty sockets and
+their positions. Loadouts compare both their header and complete named-part armor
+map. Equal text values can share despite different generated text IDs; absent
+and explicit-none references remain distinct. Names alone never establish
+equipment equality.
+
+The lexically first existing ID owns equal payloads. Every declared table
+reference is updated through its schema, including loot targets and assembly
+components. Sharing precedes enemy inheritance, so equal loadouts can inherit.
+This is source-definition reduction, not mutable-instance sharing: production
+construction must still create independent equipment through the player system.
 
 ## Inherited variants and ordered sharing
 
@@ -140,4 +155,3 @@ blank and wholly unchanged rows omitted. Directed damage shares inherit by both
 endpoints; changed zero values explicitly clear a parent's contribution.
 Identical whole actor bindings are omitted in children; any difference retains
 the full replacing binding. Original-record rows never inherit or disappear.
-Equipment/loadout references remain explicit until their separate sharing pass.

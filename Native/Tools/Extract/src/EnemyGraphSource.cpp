@@ -17,8 +17,10 @@
 
 #include "Content/EnemyCatalogLoading.hpp"
 #include "Content/EnemyLootCatalog.hpp"
+#include "Content/EquipmentTemplateCatalog.hpp"
 #include "Content/ShpModelFiles.hpp"
 #include "Content/SpeciesCatalog.hpp"
+#include "Content/TextCatalogRegistration.hpp"
 #include "Content/WepModelFiles.hpp"
 #include "Extract/EnemyEquipmentSource.hpp"
 
@@ -98,23 +100,21 @@ class GraphReduction {
       : tables_(tables), strings_(strings) {}
 
   std::expected<void, std::string> Run() {
-    const auto actions = ShareSets(Content::EnemyActionSetTableSpec(),
-                                   Content::EnemyActionTableSpec(), "set");
-    if (auto done =
-            References(Content::EnemyPartTableSpec(), "actions", actions);
+    if (auto done = Equipment(); !done) {
+      return done;
+    }
+    if (auto done = ShareGroups(Content::EnemyActionSetTableSpec(),
+                                Content::EnemyActionTableSpec(), "set");
         !done) {
       return done;
     }
-    const auto mobility =
-        ShareSets(Content::EnemyMobilitySetTableSpec(),
-                  Content::EnemyMobilityPartTableSpec(), "set");
-    if (auto done = References(Content::EnemyTableSpec(), "mobility", mobility);
+    if (auto done = ShareGroups(Content::EnemyMobilitySetTableSpec(),
+                                Content::EnemyMobilityPartTableSpec(), "set");
         !done) {
       return done;
     }
-    const auto loot = ShareSets(Content::EnemyLootTableSpec(),
+    if (auto done = ShareGroups(Content::EnemyLootTableSpec(),
                                 Content::EnemyLootRollTableSpec(), "loot");
-    if (auto done = References(Content::EnemyTableSpec(), "loot", loot);
         !done) {
       return done;
     }
@@ -134,25 +134,87 @@ class GraphReduction {
     return tables_[std::string(spec.name)];
   }
 
-  Aliases ShareSets(const Content::TableSpec& sets,
-                    const Content::TableSpec& members, std::string_view owner) {
+  std::expected<enemy_source::Cells, std::string> Payload(
+      const Content::TableSpec& spec, const enemy_source::Cells& row,
+      std::string_view owner = {}) const {
+    enemy_source::Cells payload;
+    for (std::size_t at = 0; at < spec.columns.size(); ++at) {
+      const auto& column = spec.columns[at];
+      if (column.name == "id" || column.name == owner) continue;
+      auto value = row.at(at);
+      if (column.references == Content::kNativeTextCatalogId &&
+          !value.empty() && !Content::IsExplicitNoneReference(column, value)) {
+        const auto text = strings_.find(value);
+        if (text == strings_.end()) {
+          return std::unexpected(std::format("{} {}: missing imported text {}",
+                                             spec.name, row.front(), value));
+        }
+        value = "text:" + text->second;
+      }
+      payload.push_back(std::move(value));
+    }
+    return payload;
+  }
+
+  std::expected<void, std::string> ShareRows(const Content::TableSpec& spec) {
+    std::map<enemy_source::Cells, std::string> owners;
+    Aliases aliases;
+    for (const auto& [id, row] : Of(spec)) {
+      auto payload = Payload(spec, row);
+      if (!payload) return std::unexpected(payload.error());
+      const auto [found, added] = owners.emplace(std::move(*payload), id);
+      aliases.emplace(id, found->second);
+    }
+    std::erase_if(Of(spec), [&aliases](const auto& entry) {
+      return aliases.at(entry.first) != entry.first;
+    });
+    return ReferencesTo(spec.name, aliases);
+  }
+
+  std::expected<void, std::string> Equipment() {
+    const std::array components{
+        Content::BladeTemplateTableSpec(), Content::GripTemplateTableSpec(),
+        Content::GemTemplateTableSpec(), Content::ArmorTemplateTableSpec()};
+    for (const auto& spec : components) {
+      if (auto done = ShareRows(spec); !done) {
+        return done;
+      }
+    }
+    const auto tables = Content::EquipmentTemplateCatalogSources();
+    enum Table : std::size_t { kWeapons, kShields, kGemSets, kSockets };
+    if (auto done =
+            ShareGroups(tables[kGemSets].spec, tables[kSockets].spec, "set");
+        !done) {
+      return done;
+    }
+    for (const auto table : {kWeapons, kShields}) {
+      if (auto done = ShareRows(tables[table].spec); !done) {
+        return done;
+      }
+    }
+    return ShareGroups(Content::LoadoutTableSpec(),
+                       Content::LoadoutArmorTableSpec(), "loadout");
+  }
+
+  std::expected<void, std::string> ShareGroups(
+      const Content::TableSpec& sets, const Content::TableSpec& members,
+      std::string_view owner) {
     const auto columns = Columns(members);
     const auto owner_at = columns.at(owner);
     std::map<std::string, Rows> payloads;
     for (const auto& [id, row] : Of(members)) {
-      enemy_source::Cells payload;
-      for (std::size_t at = 0; at < row.size(); ++at) {
-        if (at != columns.at("id") && at != owner_at) {
-          payload.push_back(row[at]);
-        }
-      }
-      payloads[row.at(owner_at)].push_back(std::move(payload));
+      auto payload = Payload(members, row, owner);
+      if (!payload) return std::unexpected(payload.error());
+      payloads[row.at(owner_at)].push_back(std::move(*payload));
     }
     std::map<Rows, std::string> owners;
     Aliases aliases;
     for (const auto& [id, row] : Of(sets)) {
       auto& payload = payloads[id];
       std::ranges::sort(payload);
+      auto header = Payload(sets, row);
+      if (!header) return std::unexpected(header.error());
+      payload.insert(payload.begin(), std::move(*header));
       const auto [found, added] = owners.emplace(payload, id);
       aliases.emplace(id, found->second);
     }
@@ -163,7 +225,23 @@ class GraphReduction {
       const auto& id = entry.second.at(owner_at);
       return aliases.at(id) != id;
     });
-    return aliases;
+    return ReferencesTo(sets.name, aliases);
+  }
+
+  std::expected<void, std::string> ReferencesTo(std::string_view table,
+                                                const Aliases& aliases) {
+    for (const auto& source : Content::EnemyCatalogGraphSources()) {
+      for (const auto& column : source.spec.columns) {
+        if (column.type != Content::ColumnType::kReference ||
+            column.references != table) {
+          continue;
+        }
+        if (auto done = References(source.spec, column.name, aliases); !done) {
+          return done;
+        }
+      }
+    }
+    return {};
   }
 
   std::expected<void, std::string> References(const Content::TableSpec& spec,
@@ -172,6 +250,10 @@ class GraphReduction {
     const auto at = Columns(spec).at(column);
     for (auto& [id, row] : Of(spec)) {
       auto& value = row.at(at);
+      if (value.empty() ||
+          Content::IsExplicitNoneReference(spec.columns[at], value)) {
+        continue;
+      }
       const auto found = aliases.find(value);
       if (found == aliases.end()) {
         return std::unexpected(std::format("{} {}: missing imported {} {}",

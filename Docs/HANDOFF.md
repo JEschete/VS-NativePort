@@ -2,12 +2,12 @@
 
 ## Current state
 
-Starting revision: `main` at `a41552e7a062fc7d7e82e4b8c742dc288e8330e3`.
+Starting revision: `main` at `2d9d0714722d3f7e54e26d5309fac419d7b34ad4`.
 The owner authorized work through closure of
 [#199](https://github.com/JEschete/VS-NativePort/issues/199), including blockers.
 It remains open. Publication, exact-revision CI and verification evidence belong
 on [the issue](https://github.com/JEschete/VS-NativePort/issues/199).
-The [graph-composition checkpoint](https://github.com/JEschete/VS-NativePort/issues/199#issuecomment-7485209554)
+The [graph-inheritance checkpoint](https://github.com/JEschete/VS-NativePort/issues/199#issuecomment-7485805193)
 is published.
 
 - Maintained-code prerequisites #559/#531/#572, dependency tracking #567,
@@ -66,7 +66,10 @@ is published.
   ordered action/mobility/loot arrays and derives direct inherited variants from
   each species' most frequent original definition, with lexical ties. Part/share
   overrides and whole actor replacements preserve explicit zeros and original
-  provenance. It does not assign identities, share equipment/loadouts or publish.
+  provenance. It also shares complete components, gem-socket arrays, assemblies
+  and loadouts, including text values, model identities and named-part armor maps.
+  Schema-declared references are rewritten together before enemy inheritance.
+  It does not assign identities, publish or construct mutable instances.
   Shared species require matching class/body/kind; their first sorted original
   supplies default name/appearance, while enemies retain explicit overrides.
 - `ImportEnemyAnimationBinding` resolves the copied low nibble through actual
@@ -100,8 +103,9 @@ variants from each species' most common base. Multi-origin provenance now permit
 that sharing without dropping source records. Use `CanonicalEnemyArchetypes`
 for resource-aware comparison. Composition now checks complete emitted
 enemy/equipment/drop equality for a supplied shared ID, then selects weighted
-species bases and minimizes scalar/part/share/actor overrides. Automatic
-definition grouping and equipment/loadout sharing remain open. Names or
+species bases and minimizes scalar/part/share/actor overrides. Complete immutable
+equipment/loadout sharing is implemented; automatic definition grouping remains
+open. Names or
 appearance alone must never merge distinct enemies.
 
 [#573](https://github.com/JEschete/VS-NativePort/issues/573) tracks the original

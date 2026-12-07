@@ -5870,6 +5870,24 @@ void AddGraphVariant(SourceGraphFixture& fixture,
   identity.enemy = enemy;
   fixture.identities.push_back(std::move(identity));
 }
+
+void BindLastGraphArchetype(SourceGraphFixture& fixture,
+                            const std::shared_ptr<Archetype>& archetype) {
+  fixture.sources.archetypes.emplace(archetype->id, archetype);
+  Archetypes resources;
+  for (const auto& [id, resource] : fixture.sources.archetypes) {
+    resources.push_back(resource);
+  }
+  fixture.sources.canonical_archetypes = VS::test_support::Required(
+      VS::Extract::CanonicalEnemyArchetypes(resources));
+  const auto columns =
+      content::ZoneTableSpec(content::ZoneTable::kEnemies).columns;
+  const auto column =
+      std::ranges::find(columns, "archetype", &content::ColumnSpec::name);
+  if (column == columns.end()) FAIL("Missing source archetype column");
+  fixture.sources.records.back().fields.enemy.cells.at(
+      static_cast<std::size_t>(column - columns.begin())) = archetype->id;
+}
 }  // namespace
 
 TEST_CASE("Source graphs share complete definitions without losing originals",
@@ -5952,15 +5970,7 @@ TEST_CASE("Source graph body sharing compares complete ordered part sets",
   body->shp.bones.at(0).limb_ids = 1;
   body->shp.bones.at(0).tag = 1;
   archetype->body = std::move(body);
-  fixture.sources.archetypes.emplace(archetype->id, archetype);
-  fixture.sources.canonical_archetypes.emplace(archetype->id, archetype->id);
-  const auto columns =
-      content::ZoneTableSpec(content::ZoneTable::kEnemies).columns;
-  const auto column =
-      std::ranges::find(columns, "archetype", &content::ColumnSpec::name);
-  if (column == columns.end()) FAIL("Missing source archetype column");
-  fixture.sources.records.back().fields.enemy.cells.at(
-      static_cast<std::size_t>(column - columns.begin())) = archetype->id;
+  BindLastGraphArchetype(fixture, archetype);
   const auto refused = fixture.Import();
   if (refused) FAIL("Conflicting shared body plan accepted");
   CHECK(refused.error().contains("conflicting complete body plans"));
@@ -6026,6 +6036,70 @@ TEST_CASE("Source graph base ties use stable enemy identity order",
         GraphTables(VS::test_support::Required(fixture.Import())));
 }
 
+TEST_CASE("Source graphs share complete equipment across distinct enemies",
+          "[enemy-graph-import]") {
+  SourceGraphFixture fixture;
+  auto changed = DefinitionImportFixture();
+  ++changed.hp;
+  AddGraphVariant(fixture, changed, "enemy.variant");
+  const auto graph = VS::test_support::Required(fixture.Import());
+  CHECK(GraphRows(graph, content::BladeTemplateTableSpec()).size() == 1);
+  CHECK(GraphRows(graph, content::GripTemplateTableSpec()).size() == 1);
+  CHECK(GraphRows(graph, content::GemTemplateTableSpec()).size() == 1);
+  const auto equipment = content::EquipmentTemplateCatalogSources();
+  CHECK(GraphRows(graph, equipment.front().spec).size() == 1);
+  CHECK(GraphRows(graph, content::LoadoutTableSpec()).size() == 1);
+  CHECK(GraphRows(graph, content::LoadoutArmorTableSpec()).size() == 1);
+  CHECK(GraphCell(graph, content::EnemyTableSpec(), "enemy.variant", "loadout")
+            .empty());
+}
+
+TEST_CASE("Source equipment sharing retains payload and armor-map distinctions",
+          "[enemy-graph-import]") {
+  SourceGraphFixture fixture;
+  auto changed = DefinitionImportFixture();
+  const std::string difference = GENERATE("stats", "durability", "socket",
+                                          "armor-part", "armor-value", "name");
+  if (difference == "stats") ++changed.weapon.blade.strength;
+  if (difference == "durability") ++changed.weapon.blade.current_dp;
+  if (difference == "socket") {
+    std::swap(changed.weapon.gems[0], changed.weapon.gems[1]);
+  }
+  if (difference == "armor-part") {
+    std::swap(changed.limbs[0].armor, changed.limbs[2].armor);
+  }
+  if (difference == "armor-value") {
+    ++changed.limbs[2].armor.equipment.current_dp;
+  }
+  if (difference == "name") {
+    changed.weapon.name =
+        std::bit_cast<decltype(changed.weapon.name)>(VS::test_support::Required(
+            content::EncodeZoneName("Other Sword", "name")));
+  }
+  AddGraphVariant(fixture, changed, "enemy.variant");
+  CAPTURE(difference);
+  const auto graph = VS::test_support::Required(fixture.Import());
+  CHECK(GraphRows(graph, content::LoadoutTableSpec()).size() == 2);
+  CHECK_FALSE(
+      GraphCell(graph, content::EnemyTableSpec(), "enemy.variant", "loadout")
+          .empty());
+}
+
+TEST_CASE("Source equipment sharing retains distinct appearance identities",
+          "[enemy-graph-import]") {
+  SourceGraphFixture fixture;
+  fixture.identities.back().enemy = "enemy.variant";
+  auto archetype = SharingArchetype("archetype.variant");
+  if (!archetype->weapon) FAIL("Missing weapon fixture");
+  auto weapon = std::make_shared<content::WepModelDocument>(*archetype->weapon);
+  weapon->id = "model.variant-weapon";
+  archetype->weapon = std::move(weapon);
+  BindLastGraphArchetype(fixture, archetype);
+  const auto graph = VS::test_support::Required(fixture.Import());
+  CHECK(GraphRows(graph, content::BladeTemplateTableSpec()).size() == 2);
+  CHECK(GraphRows(graph, content::LoadoutTableSpec()).size() == 2);
+}
+
 namespace {
 std::vector<VS::Extract::EnemyGraphIdentity> CorpusGraphIdentities(
     const VS::Extract::EnemySourceCollection& sources) {
@@ -6086,6 +6160,30 @@ content::EnemyCatalog ReloadSourceGraph(
       VS::test_support::Required(content::LoadActionCatalog(database))));
 }
 
+void CheckSourceGraphAppearance(
+    const content::EquipmentTemplateCatalog& equipment,
+    const content::LoadoutDefinition& loadout,
+    const content::ActorArchetypeDefinition& archetype) {
+  if (loadout.weapon) {
+    const auto& weapon = AssembledWeapon(equipment, *loadout.weapon);
+    const auto* blade = equipment.Components().Blade(weapon.blade);
+    if (blade == nullptr || !archetype.weapon) FAIL("Missing source weapon");
+    CHECK(blade->model == archetype.weapon->id);
+  }
+  if (loadout.shield) {
+    const auto ref =
+        equipment.Find(content::LoadoutEquipmentKind::kShield, *loadout.shield);
+    if (!ref) FAIL("Missing source shield");
+    const auto* shield = equipment.Shield(*ref);
+    if (shield == nullptr || !archetype.shield) {
+      FAIL("Missing source shield body");
+    }
+    const auto* armor = equipment.ArmorTemplates().Get(shield->base);
+    if (armor == nullptr) FAIL("Missing source shield template");
+    CHECK(armor->model == archetype.shield->id);
+  }
+}
+
 void CheckSourceGraphRecord(
     const content::EnemyCatalog& graph,
     const VS::Extract::EnemySourceRecord& record,
@@ -6110,6 +6208,7 @@ void CheckSourceGraphRecord(
   CheckImportedArmor(equipment, *loadout, source, *body);
   CheckImportedDropDefinition(*loot, equipment, *loadout, source, *body);
   CheckImportedWeaponName(strings, equipment, *loadout, source);
+  CheckSourceGraphAppearance(equipment, *loadout, resources.archetype);
   CHECK(enemy.imports ==
         std::vector<content::EnemyImportProvenance>{record.import});
   CHECK(species->enemy_class ==
