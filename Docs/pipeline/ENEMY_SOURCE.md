@@ -117,6 +117,23 @@ requires whole-graph validation against native resource producers and complete
 transitive hash ownership before publication. Composition does not select
 semantic identities.
 
+## Complete enemy grouping
+
+`CanonicalEnemyGraphIdentities` is an opt-in pass before composition. It checks
+the same complete input/binding contracts, then compares unreduced enemy,
+equipment, loadout, action, AI, actor, mobility and drop tables with their text.
+Only generated local row/text IDs and their declared references are normalized
+for comparison; original-record rows are excluded. Scalar values, local part
+keys, array order, names, explicit-none presence and external resource identities
+remain exact. Supplied species identities remain distinct.
+
+An equal group takes the lexically first supplied enemy ID, independently of
+input order. Every source binding remains, ordered by source and template slot;
+subsequent composition emits all their provenance rows and counts all originals
+when selecting the species base. The pass neither invents semantic names nor
+merges species/body plans. These import-time aliases are not a migration policy
+for published authored rows, patch references or saved identities.
+
 ## Equipment and loadout sharing
 
 The composer shares immutable components, complete gem-socket arrays, weapon and

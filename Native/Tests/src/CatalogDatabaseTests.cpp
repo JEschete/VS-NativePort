@@ -5960,6 +5960,8 @@ TEST_CASE("Source graphs refuse incomplete identity and resource assignments",
   }
   CAPTURE(failure);
   CHECK_FALSE(fixture.Import());
+  CHECK_FALSE(VS::Extract::CanonicalEnemyGraphIdentities(
+      fixture.sources, fixture.identities, fixture.Resources()));
 }
 
 TEST_CASE("Source graph body sharing compares complete ordered part sets",
@@ -6098,6 +6100,66 @@ TEST_CASE("Source equipment sharing retains distinct appearance identities",
   const auto graph = VS::test_support::Required(fixture.Import());
   CHECK(GraphRows(graph, content::BladeTemplateTableSpec()).size() == 2);
   CHECK(GraphRows(graph, content::LoadoutTableSpec()).size() == 2);
+  const auto identities =
+      VS::test_support::Required(VS::Extract::CanonicalEnemyGraphIdentities(
+          fixture.sources, fixture.identities, fixture.Resources()));
+  CHECK(identities.front().enemy != identities.back().enemy);
+}
+
+TEST_CASE("Complete enemy grouping retains origins and combined base frequency",
+          "[enemy-graph-import]") {
+  SourceGraphFixture fixture;
+  fixture.identities.front().enemy = "enemy.z-base";
+  fixture.identities.back().enemy = "enemy.z-duplicate";
+  auto changed = DefinitionImportFixture();
+  ++changed.hp;
+  AddGraphVariant(fixture, changed, "enemy.a-variant");
+  const auto identities =
+      VS::test_support::Required(VS::Extract::CanonicalEnemyGraphIdentities(
+          fixture.sources, fixture.identities, fixture.Resources()));
+  CHECK(identities.size() == 3);
+  CHECK(identities.at(0).enemy == "enemy.z-base");
+  CHECK(identities.at(1).enemy == "enemy.z-base");
+  fixture.identities = identities;
+  const auto graph = VS::test_support::Required(fixture.Import());
+  CHECK(GraphRows(graph, content::EnemyTableSpec()).size() == 2);
+  CHECK(GraphRows(graph, content::EnemyImportTableSpec()).size() == 3);
+  CHECK(GraphCell(graph, content::EnemyTableSpec(), "enemy.a-variant",
+                  "extends") == "enemy.z-base");
+  std::ranges::reverse(fixture.sources.records);
+  std::ranges::reverse(fixture.identities);
+  CHECK(VS::test_support::Required(VS::Extract::CanonicalEnemyGraphIdentities(
+            fixture.sources, fixture.identities, fixture.Resources())) ==
+        identities);
+}
+
+TEST_CASE("Complete enemy grouping preserves same-name payload distinctions",
+          "[enemy-graph-import]") {
+  auto changed = DefinitionImportFixture();
+  const std::string difference =
+      GENERATE("stats", "drop", "action", "name", "socket", "actor", "species");
+  if (difference == "stats") ++changed.hp;
+  if (difference == "drop") changed.weapon.drop_rate = 0;
+  if (difference == "action") changed.limbs[0].actions[0].action_id = 1;
+  if (difference == "socket") {
+    std::swap(changed.weapon.gems[0], changed.weapon.gems[1]);
+  }
+  if (difference == "actor") ++changed.model_id;
+  if (difference == "name") {
+    changed.name =
+        std::bit_cast<decltype(changed.name)>(VS::test_support::Required(
+            content::EncodeZoneName("Other Guard", "name")));
+  }
+  SourceGraphFixture fixture(changed);
+  fixture.identities.back().enemy = "enemy.variant";
+  if (difference == "species") {
+    fixture.identities.back().species = "species.variant";
+  }
+  CAPTURE(difference);
+  const auto identities =
+      VS::test_support::Required(VS::Extract::CanonicalEnemyGraphIdentities(
+          fixture.sources, fixture.identities, fixture.Resources()));
+  CHECK(identities == fixture.identities);
 }
 
 namespace {
@@ -6209,8 +6271,7 @@ void CheckSourceGraphRecord(
   CheckImportedDropDefinition(*loot, equipment, *loadout, source, *body);
   CheckImportedWeaponName(strings, equipment, *loadout, source);
   CheckSourceGraphAppearance(equipment, *loadout, resources.archetype);
-  CHECK(enemy.imports ==
-        std::vector<content::EnemyImportProvenance>{record.import});
+  CHECK(std::ranges::find(enemy.imports, record.import) != enemy.imports.end());
   CHECK(species->enemy_class ==
         static_cast<content::EnemyClass>(source.enemy_class));
   const auto expected = VS::test_support::Required(content::ZoneNameText(
@@ -6228,7 +6289,6 @@ TEST_CASE("Complete original source graphs reload through native producers",
   const auto store =
       VS::test_support::Required(content::DataStore::LoadResources(root));
   const auto sources = OriginalEnemySources(root);
-  const auto identities = CorpusGraphIdentities(sources);
   const auto battle = VS::test_support::Required(
       VS::Extract::ReadSource(root, "BATTLE/BATTLE.PRG"));
   const auto executable =
@@ -6240,12 +6300,16 @@ TEST_CASE("Complete original source graphs reload through native producers",
   const auto actions = VS::test_support::Required(content::ParseActionCatalog(
       Read(root / VS::Platform::Utf8Path(content::kActionsPath)),
       Read(root / VS::Platform::Utf8Path(content::kActionHitsPath))));
-  const auto imported =
-      VS::test_support::Required(VS::Extract::ImportEnemyGraph(
-          sources, identities,
-          {battle, executable, store->Entries(), items, actions, limb_names}));
+  const VS::Extract::EnemyGraphResources resources{
+      battle, executable, store->Entries(), items, actions, limb_names};
+  const auto identities =
+      VS::test_support::Required(VS::Extract::CanonicalEnemyGraphIdentities(
+          sources, CorpusGraphIdentities(sources), resources));
+  const auto imported = VS::test_support::Required(
+      VS::Extract::ImportEnemyGraph(sources, identities, resources));
   const auto graph = ReloadSourceGraph(*store, imported);
-  CHECK(graph.Definitions().size() == 455);
+  CHECK(graph.Definitions().size() < 455);
+  CHECK(GraphRows(imported, content::EnemyImportTableSpec()).size() == 455);
   CHECK(sources.zones.size() == 256);
   CHECK(graph.Dependencies().species.Definitions().size() < 455);
   for (std::size_t at = 0; at < sources.records.size(); ++at) {

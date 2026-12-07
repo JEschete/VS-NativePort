@@ -2,12 +2,12 @@
 
 ## Current state
 
-Starting revision: `main` at `2d9d0714722d3f7e54e26d5309fac419d7b34ad4`.
+Starting revision: `main` at `75f9aedb9c32054e95dcaca13d40954d610ff6e4`.
 The owner authorized work through closure of
 [#199](https://github.com/JEschete/VS-NativePort/issues/199), including blockers.
 It remains open. Publication, exact-revision CI and verification evidence belong
 on [the issue](https://github.com/JEschete/VS-NativePort/issues/199).
-The [graph-inheritance checkpoint](https://github.com/JEschete/VS-NativePort/issues/199#issuecomment-7485805193)
+The [equipment-sharing checkpoint](https://github.com/JEschete/VS-NativePort/issues/199#issuecomment-7486411555)
 is published.
 
 - Maintained-code prerequisites #559/#531/#572, dependency tracking #567,
@@ -31,22 +31,12 @@ is published.
 - `catalog.enemies` is one output anchored to BATTLE, owning every graph CSV
   and schema; other consumed sources must be hashed dependencies.
   Items/materials/actions remain shared.
-- `DecodeZoneEnemyFields` reuses original layouts without a CSV round trip.
-  It retains every limb/equipment slot with source-domain/action/reserved-byte
-  checks, plus original kind and packed AI metadata for preset/provenance use.
-  Shared `Extract::enemy_source` validation/projection is reused by equipment
-  and definition emission. These are import rows, not
-  native definitions.
-- AI, actor-policy and equipment importers emit explicit native values using
-  supplied semantic identities and concrete resource bindings. Equipment retains
-  final stats, socket holes, ordered rational drops and consumed unarmed labels.
-- `ImportEnemyDefinition` emits the complete enemy-family rows, names and
-  dependency paths, preserving source values and validated body-plan order.
-  `ReadEnemySourceRecords` authenticates source filename/zone selectors,
-  hashes and offsets from actual ZND input and retains original templates.
-  It shares exact ZUD read/reserved-byte checks with the zone converter and
-  requires no authored legacy zone/enemy tables, room resolution or texture
-  conversion. Complete dependency authentication and graph publication remain.
+- Source decoding, validation/projection and AI/actor/equipment/definition
+  importers preserve consumed values and original provenance without a CSV
+  round trip. `ReadEnemySourceRecords` authenticates original ZND selectors,
+  hashes and offsets, sharing exact ZUD checks with the existing converter.
+  It needs no authored legacy catalogs, room resolution or texture conversion.
+  See [source composition](pipeline/ENEMY_SOURCE.md) for the complete contracts.
 - `ImportEnemyBodyPlan` uses typed SHP bone tags and the shared BATTLE limb-name
   reader, preserving first-match anchors, duplicate labels and untagged fallback.
   The body-plan identity is still supplied by its caller.
@@ -72,6 +62,12 @@ is published.
   It does not assign identities, publish or construct mutable instances.
   Shared species require matching class/body/kind; their first sorted original
   supplies default name/appearance, while enemies retain explicit overrides.
+- `CanonicalEnemyGraphIdentities` compares complete unreduced enemy/equipment
+  graphs and text, normalizing only generated local identities/references.
+  Equal definitions within a supplied species select the lexical first supplied
+  enemy ID; every original binding remains and contributes to base frequency.
+  External resource identities and all payload distinctions remain exact.
+  This is import-time grouping, not a naming or persisted-identity migration policy.
 - `ImportEnemyAnimationBinding` resolves the copied low nibble through actual
   body-bank identities or the template-model-2 weapon-category table.
   Unused nonempty-action selectors remain provenance; valid empty-action bank
@@ -104,9 +100,10 @@ that sharing without dropping source records. Use `CanonicalEnemyArchetypes`
 for resource-aware comparison. Composition now checks complete emitted
 enemy/equipment/drop equality for a supplied shared ID, then selects weighted
 species bases and minimizes scalar/part/share/actor overrides. Complete immutable
-equipment/loadout sharing is implemented; automatic definition grouping remains
-open. Names or
-appearance alone must never merge distinct enemies.
+equipment/loadout sharing and opt-in complete-definition grouping are implemented.
+Names or appearance alone must never merge distinct enemies. Before publication,
+preserve authored changes when source equivalence or canonical owners change:
+retaining an edited but newly unreferenced row is not preservation of its behavior.
 
 [#573](https://github.com/JEschete/VS-NativePort/issues/573) tracks the original
 zone-97 Gremlin's consumed Numbing Hook requests with no source special bank.

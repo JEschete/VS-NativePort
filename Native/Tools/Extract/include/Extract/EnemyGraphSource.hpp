@@ -19,6 +19,8 @@ struct EnemyGraphIdentity {
   std::string enemy;
   std::string species;
   std::string body_plan;
+
+  bool operator==(const EnemyGraphIdentity&) const = default;
 };
 
 struct EnemyGraphResources {
@@ -49,5 +51,14 @@ struct ImportedEnemyGraph {
     const EnemySourceCollection& sources,
     std::span<const EnemyGraphIdentity> identities,
     const EnemyGraphResources& resources);
+
+// Opt-in sharing of complete definitions within supplied species. Ignores only
+// generated local identities and original-record provenance, never payloads or
+// external resource identities. Selects the lexical first supplied enemy ID,
+// retaining every source binding in source/slot order. Does not invent names.
+[[nodiscard]] std::expected<std::vector<EnemyGraphIdentity>, std::string>
+CanonicalEnemyGraphIdentities(const EnemySourceCollection& sources,
+                              std::span<const EnemyGraphIdentity> identities,
+                              const EnemyGraphResources& resources);
 
 }  // namespace VS::Extract

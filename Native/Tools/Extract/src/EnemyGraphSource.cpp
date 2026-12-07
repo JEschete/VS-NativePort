@@ -34,6 +34,7 @@ using Strings = std::map<std::string, std::string, std::less<>>;
 using IndexedRows = std::map<std::string, enemy_source::Cells>;
 using GraphRows = std::map<std::string, IndexedRows>;
 using Aliases = std::map<std::string, std::string>;
+using EnemyValue = std::pair<Tables, Strings>;
 constexpr std::size_t kSpeciesArchetypeColumn = 4;
 
 // NOLINTNEXTLINE(bugprone-exception-escape): std::map's noexcept move.
@@ -83,6 +84,50 @@ std::expected<EnemyRows, std::string> DefinitionRows(
     }
   }
   return result;
+}
+
+std::expected<EnemyValue, std::string> ComparisonValue(
+    const EnemyRows& source) {
+  // Producer-order IDs are comparison-only; they are never emitted.
+  std::map<std::string, Aliases, std::less<>> ids;
+  for (const auto& [table, rows] : source.tables) {
+    for (std::size_t at = 0; at < rows.size(); ++at) {
+      ids[table].emplace(rows[at].front(), std::to_string(at));
+    }
+  }
+  auto& text_ids = ids[std::string(Content::kNativeTextCatalogId)];
+  Strings text;
+  for (const auto& [id, value] : source.strings) {
+    const auto key = std::to_string(text_ids.size());
+    text_ids.emplace(id, key);
+    text.emplace(key, value);
+  }
+  auto tables = source.tables;
+  for (const auto& table : Content::EnemyCatalogGraphSources()) {
+    const auto found = tables.find(std::string(table.spec.name));
+    if (found == tables.end()) continue;
+    for (auto& row : found->second) {
+      row.front() = ids.at(found->first).at(row.front());
+      for (std::size_t at = 1; at < table.spec.columns.size(); ++at) {
+        const auto& column = table.spec.columns[at];
+        auto& cell = row.at(at);
+        if (column.type != Content::ColumnType::kReference || cell.empty() ||
+            Content::IsExplicitNoneReference(column, cell)) {
+          continue;
+        }
+        const auto targets = ids.find(column.references);
+        if (targets == ids.end()) continue;
+        const auto target = targets->second.find(cell);
+        if (target == targets->second.end()) {
+          return std::unexpected(
+              std::format("{}: unowned comparison reference {} in {}",
+                          table.spec.name, cell, column.name));
+        }
+        cell = target->second;
+      }
+    }
+  }
+  return EnemyValue{std::move(tables), std::move(text)};
 }
 
 std::map<std::string_view, std::size_t> Columns(
@@ -390,14 +435,8 @@ class GraphImporter {
 
   std::expected<ImportedEnemyGraph, std::string> Run(
       std::span<const EnemyGraphIdentity> identities) {
-    if (auto checked = Index(identities); !checked) {
+    if (auto checked = Read(identities); !checked) {
       return std::unexpected(checked.error());
-    }
-    for (const auto& [key, record] : records_) {
-      if (auto added = Record(*record, *identities_.at(key)); !added) {
-        return std::unexpected(std::format("{} record {}: {}", key.first,
-                                           key.second, added.error()));
-      }
     }
     if (auto reduced = GraphReduction(rows_, strings_).Run(); !reduced) {
       return std::unexpected(reduced.error());
@@ -415,7 +454,43 @@ class GraphImporter {
     return result;
   }
 
+  std::expected<std::vector<EnemyGraphIdentity>, std::string> Identities(
+      std::span<const EnemyGraphIdentity> identities) {
+    if (auto checked = Read(identities); !checked) {
+      return std::unexpected(checked.error());
+    }
+    std::map<EnemyValue, std::string> owners;
+    Aliases aliases;
+    for (const auto& [id, rows] : enemies_) {
+      auto value = ComparisonValue(rows);
+      if (!value) return std::unexpected(value.error());
+      const auto [found, added] = owners.emplace(std::move(*value), id);
+      aliases.emplace(id, found->second);
+    }
+    std::vector<EnemyGraphIdentity> result;
+    for (const auto& [key, identity] : identities_) {
+      auto copy = *identity;
+      copy.enemy = aliases.at(copy.enemy);
+      result.push_back(std::move(copy));
+    }
+    return result;
+  }
+
  private:
+  std::expected<void, std::string> Read(
+      std::span<const EnemyGraphIdentity> identities) {
+    if (auto checked = Index(identities); !checked) {
+      return checked;
+    }
+    for (const auto& [key, record] : records_) {
+      if (auto added = Record(*record, *identities_.at(key)); !added) {
+        return std::unexpected(std::format("{} record {}: {}", key.first,
+                                           key.second, added.error()));
+      }
+    }
+    return {};
+  }
+
   std::expected<void, std::string> Index(
       std::span<const EnemyGraphIdentity> identities) {
     for (const auto& identity : identities) {
@@ -625,6 +700,13 @@ std::expected<ImportedEnemyGraph, std::string> ImportEnemyGraph(
     std::span<const EnemyGraphIdentity> identities,
     const EnemyGraphResources& resources) {
   return GraphImporter(sources, resources).Run(identities);
+}
+
+std::expected<std::vector<EnemyGraphIdentity>, std::string>
+CanonicalEnemyGraphIdentities(const EnemySourceCollection& sources,
+                              std::span<const EnemyGraphIdentity> identities,
+                              const EnemyGraphResources& resources) {
+  return GraphImporter(sources, resources).Identities(identities);
 }
 
 }  // namespace VS::Extract
