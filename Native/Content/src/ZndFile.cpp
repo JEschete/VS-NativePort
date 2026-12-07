@@ -19,6 +19,7 @@ namespace VS::Content {
 namespace {
 
 constexpr std::size_t kWordBytes = 4;
+constexpr std::size_t kPerEnemy = kZndFileEntryBytes + kZndTemplateBytes;
 constexpr std::uint32_t kByteBits = 8;
 // decomp: ZndHeader (src/BATTLE/BATTLE.PRG/146C.c:155): each section's offset
 // and size words, then the music id; the reserved word follows.
@@ -94,7 +95,6 @@ std::expected<std::vector<ZndEnemy>, std::string> DecodeEnemies(
         "the enemy section's {} bytes hold no count", section.size()));
   }
   const std::int32_t count = ReadSigned(section, 0);
-  constexpr std::size_t kPerEnemy = kZndFileEntryBytes + kZndTemplateBytes;
   if (count < 0 ||
       (section.size() - kWordBytes) / kPerEnemy !=
           static_cast<std::size_t>(count) ||
@@ -192,8 +192,7 @@ std::expected<std::uint32_t, std::string> ZndTemplateOffset(const ZndFile& zone,
         "ZND provenance: template index outside enemy table");
   }
   if (zone.rooms.size() > kMaxWord / kZndFileEntryBytes ||
-      zone.enemies.size() >
-          (kMaxWord - kWordBytes) / (kZndFileEntryBytes + kZndTemplateBytes)) {
+      zone.enemies.size() > (kMaxWord - kWordBytes) / kPerEnemy) {
     return std::unexpected("ZND provenance: source tables exceed file limits");
   }
   const std::uint64_t offset =
