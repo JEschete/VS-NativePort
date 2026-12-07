@@ -102,8 +102,10 @@ The new APIs do not retire the SHP, SEQ or ZUD compatibility bridges or complete
 
 ## Typed mesh renderer handoff
 
-`Content::BuildModelMesh` compiles validated character or weapon geometry into
-owned `Render::ModelMesh` arrays. It preserves vertex groups, polygon parts,
+`Render::BuildModelMesh` compiles decoded Content geometry into owned
+`Render::ModelMesh` arrays. Content does not depend on rendering mechanisms;
+the compiler belongs to Engine.Render under plan section 3.
+It preserves vertex groups, polygon parts,
 per-corner UVs/colours, drawing flags and limb-palette ownership without writing
 source headers, offsets or polygon records. Source-only metadata remains in the
 authoring document. Invalid geometry or limb ownership returns an error.

@@ -642,6 +642,9 @@
     <ClCompile Include="src\Render\ModelGeometryLive.cpp">
       <Filter>src\Render</Filter>
     </ClCompile>
+    <ClCompile Include="src\Render\ModelMesh.cpp">
+      <Filter>src\Render</Filter>
+    </ClCompile>
     <ClCompile Include="src\Render\ModelWorkspace.cpp">
       <Filter>src\Render</Filter>
     </ClCompile>
@@ -1165,6 +1168,9 @@
       <Filter>include\Render</Filter>
     </ClInclude>
     <ClInclude Include="include\Render\ModelGeometryLive.hpp">
+      <Filter>include\Render</Filter>
+    </ClInclude>
+    <ClInclude Include="include\Render\ModelMesh.hpp">
       <Filter>include\Render</Filter>
     </ClInclude>
     <ClInclude Include="include\Render\ModelWorkspace.hpp">

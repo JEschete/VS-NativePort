@@ -2,7 +2,7 @@
 
 ## Current state
 
-Implementation worktree based on `7819899827aa7e76b20f6e3e5bf787677429dcc3`.
+Implementation worktree based on `e1f2830481a9607b676932557ab4390c4fcf580f`.
 The owner authorized work through closure of
 [#199](https://github.com/JEschete/VS-NativePort/issues/199), including blockers.
 It remains open. Fixing revisions and verification evidence belong on
@@ -55,7 +55,8 @@ independent native adoption work.
   encoders retain their header/offset and weapon buffer limits. Native group
   counts and weapon geometry/bones can exceed those encoder limits. Current
   field/reader domains and production asset consumers still need migration.
-- `BuildModelMesh` compiles typed geometry into owned renderer arrays.
+- `Render::BuildModelMesh` compiles typed Content geometry into owned renderer
+  arrays. Its Engine.Render placement preserves the layer direction (#582).
   Native projection uses caller-sized workspaces; polygon emission shares the
   existing packet writer with checked legacy input adapters. Adaptive splitting
   no longer packs source triangles or narrows native vertex indices. Live actor

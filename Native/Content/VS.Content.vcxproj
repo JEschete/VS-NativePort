@@ -98,7 +98,6 @@
     <ClCompile Include="src\LearningCatalog.cpp" />
     <ClCompile Include="src\LoadoutCatalog.cpp" />
     <ClCompile Include="src\MaterialCatalog.cpp" />
-    <ClCompile Include="src\ModelMesh.cpp" />
     <ClCompile Include="src\ModuleLoader.cpp" />
     <ClCompile Include="src\MovieEncoder.cpp" />
     <ClCompile Include="src\MpdFile.cpp" />
@@ -229,7 +228,6 @@
     <ClInclude Include="include\Content\LearningCatalog.hpp" />
     <ClInclude Include="include\Content\LoadoutCatalog.hpp" />
     <ClInclude Include="include\Content\MaterialCatalog.hpp" />
-    <ClInclude Include="include\Content\ModelMesh.hpp" />
     <ClInclude Include="include\Content\ModuleData.hpp" />
     <ClInclude Include="include\Content\MovieEncoder.hpp" />
     <ClInclude Include="include\Content\MpdFields.hpp" />

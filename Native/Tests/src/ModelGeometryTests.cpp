@@ -14,10 +14,10 @@
 #include "Actors/WeaponModel.hpp"
 #include "Content/ActorArchetype.hpp"
 #include "Content/ConvertedModels.hpp"
-#include "Content/ModelMesh.hpp"
 #include "Field/Gimmicks.hpp"
 #include "Render/ModelGeometry.hpp"
 #include "Render/ModelGeometryLive.hpp"
+#include "Render/ModelMesh.hpp"
 #include "TestSupport/ModelFixtures.hpp"
 
 namespace {
@@ -283,7 +283,7 @@ VS::Content::ShpModel NativeTriangleModel(std::uint16_t groups = 1) {
 }
 
 Render::ModelMesh CompileMesh(const VS::Content::ShpModel& model) {
-  auto mesh = VS::Content::BuildModelMesh(model);
+  auto mesh = Render::BuildModelMesh(model);
   INFO((mesh ? "" : mesh.error()));
   REQUIRE(mesh.has_value());
   return *std::move(mesh);
@@ -487,7 +487,7 @@ TEST_CASE("Native mesh compilation rejects invalid limb ownership",
           "[render][model-geometry][native-model-rendering]") {
   auto model = NativeTriangleModel();
   model.limb_ranges.front() = 2;
-  const auto refused = VS::Content::BuildModelMesh(model);
+  const auto refused = Render::BuildModelMesh(model);
   REQUIRE_FALSE(refused.has_value());
   CHECK(refused.error() == "part 0 limb ranges exceed its polygon count");
 }
