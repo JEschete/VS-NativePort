@@ -127,6 +127,11 @@ class DataStore {
   [[nodiscard]] std::expected<void, std::string> RequireConversions(
       SourceVerification verification = SourceVerification::kCached,
       SourceVerificationStats* statistics = nullptr) const;
+  // Validate one stable-ID output, including its physical alias owner.
+  // Rehash original sources/dependencies without using or publishing stamps;
+  // callers still decode and validate the current authored payload.
+  [[nodiscard]] std::expected<void, std::string> RequireConversion(
+      std::string_view id, ConverterVersion converter) const;
   [[nodiscard]] const ConversionManifest* Conversions() const {
     return m_conversion_manifest_ ? &*m_conversion_manifest_ : nullptr;
   }

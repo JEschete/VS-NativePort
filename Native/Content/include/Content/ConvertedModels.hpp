@@ -3,8 +3,10 @@
 #include <cstddef>
 #include <cstdint>
 #include <expected>
+#include <memory>
 #include <span>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "Content/DataStore.hpp"
@@ -19,6 +21,21 @@
 // the file. Cached character models compare captured output contents and
 // event strides; decoding uses those same contents, not a second file read.
 namespace VS::Content {
+
+struct ShpModelDocument;
+struct ShpSequenceBankDocument;
+
+// Stable-ID typed readers. Validate converter/source/dependency registration
+// and current authored inputs; immutable results outlive the store and cache.
+[[nodiscard]]
+std::expected<std::shared_ptr<const ShpModelDocument>, std::string>
+LoadCharacterModelDefinition(const DataStore& store, std::string_view id,
+                             std::span<const std::uint8_t> event_lengths);
+
+[[nodiscard]]
+std::expected<std::shared_ptr<const ShpSequenceBankDocument>, std::string>
+LoadCharacterAnimationDefinition(const DataStore& store, std::string_view id,
+                                 std::span<const std::uint8_t> event_lengths);
 
 // What a read of a model file names: its first sector and its size rounded
 // up to whole sectors, as the disc read requested it.

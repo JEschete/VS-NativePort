@@ -897,6 +897,53 @@ std::expected<void, std::string> DataStore::RequireCatalog() const {
       ", or prepare the disc again with VS.Launcher)");
 }
 
+std::expected<void, std::string> DataStore::RequireConversion(
+    std::string_view id, ConverterVersion converter) const {
+  if (!IsContentId(id)) {
+    return std::unexpected(
+        std::format("invalid conversion output id '{}'", id));
+  }
+  if (!m_conversion_manifest_) {
+    return std::unexpected("no conversion manifest is loaded");
+  }
+  const ConversionManifest& manifest = *m_conversion_manifest_;
+  if (auto required = CheckRequiredConverters(
+          manifest, std::span<const ConverterVersion>(&converter, 1));
+      !required) {
+    return std::unexpected(required.error() + std::string(kRerun));
+  }
+  const ConversionOutput* const output = manifest.Find(id);
+  if (output == nullptr || output->converter != converter.name) {
+    return std::unexpected(
+        std::format("{} is not a registered {} output", id, converter.name));
+  }
+  SourceStampCache cache(m_root_);
+  SourceVerificationStats statistics;
+  SourceHashes hashes{.values = {},
+                      .cache = cache,
+                      .verification = SourceVerification::kFull,
+                      .statistics = statistics};
+  const auto require =
+      [&](const ConversionOutput& current) -> std::expected<void, std::string> {
+    const Entry* const source = Find(current.source);
+    if (source == nullptr) {
+      return std::unexpected(
+          std::format("{}: source {} is not in the extracted data", current.id,
+                      current.source));
+    }
+    return RequireConvertedSource(*this, manifest, hashes, *source, current);
+  };
+  if (auto valid = require(*output); !valid) {
+    return valid;
+  }
+  const ConversionOutput* const files = manifest.FilesOf(*output);
+  if (files == nullptr) {
+    return std::unexpected(
+        std::format("{}: alias target is not registered", id));
+  }
+  return files == output ? std::expected<void, std::string>{} : require(*files);
+}
+
 std::expected<void, std::string> DataStore::RequireConversions(
     SourceVerification verification,
     SourceVerificationStats* statistics) const {

@@ -1,9 +1,11 @@
+#include <algorithm>
 #include <cstddef>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
@@ -42,7 +44,8 @@ std::string Read(const fs::path& path) {
           std::istreambuf_iterator<char>()};
 }
 
-void Prepare(const ModelRoot& root) {
+void Prepare(const ModelRoot& root,
+             std::vector<content::SourceDependency> dependencies = {}) {
   content::ConversionManifest manifest;
   for (const auto& converter : content::kRequiredConverters) {
     manifest.converters.emplace(converter.name, converter.version);
@@ -54,7 +57,7 @@ void Prepare(const ModelRoot& root) {
        .source_sha256 = VS::Core::Sha256Hex(source.bytes),
        .converter = "tim-png",
        .files = {"test.png"},
-       .dependencies = {},
+       .dependencies = std::move(dependencies),
        .unreferenced = false,
        .note = {},
        .alias_of = {}});
@@ -93,6 +96,97 @@ TEST_CASE("Unchanged original sources reuse validated stamps without hashing",
   CHECK(second.cache_hits == 1);
   CHECK(fs::last_write_time(CacheFile(root)) == before);
   CHECK(Verify(content::SourceVerification::kFull).files_hashed == 1);
+}
+
+TEST_CASE("Stable-ID verification checks only the requested conversion",
+          "[source-verification][conversion-id]") {
+  content::DataStore::ScopedOverride restore;
+  auto sources = Sources();
+  sources.push_back(
+      {.path = "UNCONVERTED.TIM", .bytes = sources.front().bytes});
+  const ModelRoot root(sources);
+  Prepare(root);
+  const auto& store = *content::DataStore::Get();
+  const content::ConverterVersion converter{.name = "tim-png", .version = 2};
+  CHECK(store.RequireConversion("image.test", converter).has_value());
+  CHECK_FALSE(store.RequireConversions().has_value());
+  CHECK_FALSE(store.RequireConversion("image.missing", converter).has_value());
+  CHECK_FALSE(store.RequireConversion("Invalid ID", converter).has_value());
+  CHECK_FALSE(
+      store.RequireConversion("image.test", {.name = "tim-png", .version = 3})
+          .has_value());
+  CHECK_FALSE(
+      store.RequireConversion("image.test", {.name = "shp-gltf", .version = 3})
+          .has_value());
+}
+
+TEST_CASE("Stable-ID verification rehashes sources despite matching stamps",
+          "[source-verification][conversion-id]") {
+  content::DataStore::ScopedOverride restore;
+  const ModelRoot root(Sources());
+  Prepare(root);
+  Verify(content::SourceVerification::kCached);
+  const auto file = root.Root() / "disc" / kSource;
+  const auto stamp = fs::last_write_time(file);
+  Write(file, "EDIT");
+  fs::last_write_time(file, stamp);
+  const auto rejected = content::DataStore::Get()->RequireConversion(
+      "image.test", {.name = "tim-png", .version = 2});
+  REQUIRE_FALSE(rejected.has_value());
+  CHECK(rejected.error().contains("stale tim-png source hash"));
+}
+
+TEST_CASE("Stable-ID verification checks dependencies and missing outputs",
+          "[source-verification][conversion-id]") {
+  content::DataStore::ScopedOverride restore;
+  auto sources = Sources();
+  sources.push_back({.path = "DEPENDENCY.BIN", .bytes = sources.front().bytes});
+  const ModelRoot root(sources);
+  Prepare(root, {{.source = "DEPENDENCY.BIN",
+                  .source_sha256 = VS::Core::Sha256Hex(sources.back().bytes)}});
+  const auto& store = *content::DataStore::Get();
+  const content::ConverterVersion converter{.name = "tim-png", .version = 2};
+  REQUIRE(store.RequireConversion("image.test", converter).has_value());
+  SECTION("Stale dependency") {
+    Write(root.Root() / "disc" / "DEPENDENCY.BIN", "EDIT");
+    const auto refused = store.RequireConversion("image.test", converter);
+    REQUIRE_FALSE(refused.has_value());
+    CHECK(refused.error().contains("stale tim-png dependency DEPENDENCY.BIN"));
+  }
+  SECTION("Missing output") {
+    REQUIRE(fs::remove(root.Root() / "test.png"));
+    const auto refused = store.RequireConversion("image.test", converter);
+    REQUIRE_FALSE(refused.has_value());
+    CHECK(refused.error().contains("missing tim-png output"));
+  }
+}
+
+TEST_CASE("Stable-ID aliases validate their physical source owner",
+          "[source-verification][conversion-id]") {
+  content::DataStore::ScopedOverride restore;
+  auto sources = Sources();
+  sources.push_back({.path = "ALIAS.TIM", .bytes = sources.front().bytes});
+  const ModelRoot root(sources);
+  Prepare(root);
+  auto manifest = content::LoadConversionManifest(root.Root());
+  if (!manifest || !*manifest) FAIL("missing fixture manifest");
+  auto alias = (**manifest).outputs.front();
+  alias.id = "image.alias";
+  alias.source = "ALIAS.TIM";
+  alias.files.clear();
+  alias.alias_of = "image.test";
+  (**manifest).outputs.push_back(alias);
+  std::ranges::sort((**manifest).outputs, {}, &content::ConversionOutput::id);
+  REQUIRE(VS::Extract::WriteConversionManifest(root.Root(), **manifest)
+              .has_value());
+  REQUIRE(content::DataStore::Open(root.Root()).has_value());
+  const auto& store = *content::DataStore::Get();
+  const content::ConverterVersion converter{.name = "tim-png", .version = 2};
+  REQUIRE(store.RequireConversion("image.alias", converter).has_value());
+  Write(root.Root() / "disc" / kSource, "EDIT");
+  const auto refused = store.RequireConversion("image.alias", converter);
+  REQUIRE_FALSE(refused.has_value());
+  CHECK(refused.error().contains("stale tim-png source hash for TEST.TIM"));
 }
 
 TEST_CASE("Source verification rejects appended and truncated physical files",

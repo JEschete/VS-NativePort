@@ -1241,6 +1241,141 @@ TEST_CASE("Shared model banks reload metadata-preserving animation edits",
   CHECK(LoadSeq(root.Root(), root.Read(0)) == SampleSeq(1001));
 }
 
+TEST_CASE("Stable-ID model and animation readers share immutable definitions",
+          "[content-models][model-definitions]") {
+  const Bytes owner = OwningShp(ModelRoot::kFirstLba);
+  const ModelRoot root({{.path = std::string(kBankPath), .bytes = SampleSeq()},
+                        {.path = "OBJ/4F.SHP", .bytes = owner}});
+  REQUIRE(root.Convert().characters.converted == 1);
+  content::DataStore::ScopedOverride restore;
+  REQUIRE(content::DataStore::Open(root.Root()).has_value());
+  const auto& store = *content::DataStore::Get();
+  const auto model = VS::test_support::Required(
+      content::LoadCharacterModelDefinition(store, "model.obj.4f", {}));
+  const auto animation =
+      VS::test_support::Required(content::LoadCharacterAnimationDefinition(
+          store, "animation.obj.4f_bt1", {}));
+  CHECK(model->shp == VS::test_support::Required(content::DecodeShp(owner)));
+  REQUIRE(model->sequences.size() == 1);
+  CHECK(animation.get() == &model->sequences.front());
+  const content::SeqFile expected{.bones = kSampleBones, .bank = SampleBank()};
+  CHECK(animation->animation.file == expected);
+}
+
+TEST_CASE("Typed animation snapshots outlive edited inputs and the store",
+          "[content-models][model-definitions]") {
+  const auto original = [] {
+    const ModelRoot root(
+        {{.path = std::string(kBankPath), .bytes = SampleSeq()},
+         {.path = "OBJ/4F.SHP", .bytes = OwningShp(ModelRoot::kFirstLba)}});
+    REQUIRE(root.Convert().characters.converted == 1);
+    content::DataStore::ScopedOverride restore;
+    REQUIRE(content::DataStore::Open(root.Root()).has_value());
+    const auto& store = *content::DataStore::Get();
+    auto bank =
+        VS::test_support::Required(content::LoadCharacterAnimationDefinition(
+            store, "animation.obj.4f_bt1", {}));
+    root.EditGltf(content::kShpModelDirectory, "4F",
+                  [](content::JsonDocument& gltf) {
+                    gltf["asset"]["extras"]["vs"]["sequences"][0]["animation"]
+                        ["bank"]["clips"][0]["length"] = 1001;
+                  });
+    const auto changed =
+        VS::test_support::Required(content::LoadCharacterAnimationDefinition(
+            store, "animation.obj.4f_bt1", {}));
+    CHECK(changed != bank);
+    CHECK(changed->animation.file ==
+          VS::test_support::Required(
+              content::DecodeSeqFile(SampleSeq(1001), {})));
+    return bank;
+  }();
+  const content::SeqFile expected{.bones = kSampleBones, .bank = SampleBank()};
+  CHECK(original->animation.file == expected);
+}
+
+TEST_CASE("Typed model readers refuse missing identities and wrong producers",
+          "[content-models][model-definitions]") {
+  const ModelRoot root(
+      {{.path = "OBJ/4F.SHP", .bytes = Encoded(SampleShp(false))}});
+  REQUIRE(root.Convert().characters.converted == 1);
+  content::DataStore::ScopedOverride restore;
+  REQUIRE(content::DataStore::Open(root.Root()).has_value());
+  const auto& store = *content::DataStore::Get();
+  const auto missing =
+      content::LoadCharacterModelDefinition(store, "model.missing", {});
+  REQUIRE_FALSE(missing.has_value());
+  CHECK(missing.error().contains("not a registered shp-gltf output"));
+  const auto wrong =
+      content::LoadCharacterAnimationDefinition(store, "model.obj.4f", {});
+  REQUIRE_FALSE(wrong.has_value());
+  CHECK(wrong.error().contains("not a registered seq-gltf output"));
+}
+
+TEST_CASE("Typed models reject stale sources and authored provenance",
+          "[content-models][model-definitions]") {
+  const Bytes source = Encoded(SampleShp(false));
+  const ModelRoot root({{.path = "OBJ/4F.SHP", .bytes = source}});
+  REQUIRE(root.Convert().characters.converted == 1);
+  content::DataStore::ScopedOverride restore;
+  REQUIRE(content::DataStore::Open(root.Root()).has_value());
+  const auto& store = *content::DataStore::Get();
+  REQUIRE(content::LoadCharacterModelDefinition(store, "model.obj.4f", {})
+              .has_value());
+  std::string error;
+  SECTION("Changed source behind a cached model") {
+    Bytes edited = source;
+    edited.front() ^= std::byte{1};
+    WriteFile(root.Root() / "disc" / "OBJ" / "4F.SHP", edited);
+    error = "stale shp-gltf source hash";
+  }
+  SECTION("Changed authored provenance") {
+    root.EditGltf(
+        content::kShpModelDirectory, "4F", [](content::JsonDocument& gltf) {
+          gltf["asset"]["extras"]["vs"]["source_sha256"] = std::string(64, '0');
+        });
+    error = "4F.image.json comes from";
+  }
+  SECTION("Changed authored model identity") {
+    root.EditGltf(content::kShpModelDirectory, "4F",
+                  [](content::JsonDocument& gltf) {
+                    gltf["asset"]["extras"]["vs"]["id"] = "model.changed";
+                  });
+    error = "does not match its conversion manifest";
+  }
+  const auto refused =
+      content::LoadCharacterModelDefinition(store, "model.obj.4f", {});
+  INFO(ErrorOf(refused));
+  REQUIRE_FALSE(refused.has_value());
+  CHECK(refused.error().contains(error));
+}
+
+TEST_CASE("Typed banks validate registered identity and actual owner bones",
+          "[content-models][model-definitions]") {
+  const bool wrong_bones = GENERATE(false, true);
+  const ModelRoot root(
+      {{.path = std::string(kBankPath), .bytes = SampleSeq()},
+       {.path = "OBJ/4F.SHP", .bytes = OwningShp(ModelRoot::kFirstLba)}});
+  REQUIRE(root.Convert().characters.converted == 1);
+  content::DataStore::ScopedOverride restore;
+  REQUIRE(content::DataStore::Open(root.Root()).has_value());
+  root.EditGltf(content::kShpModelDirectory, "4F",
+                [wrong_bones](content::JsonDocument& gltf) {
+                  auto& payload = gltf["asset"]["extras"]["vs"];
+                  if (wrong_bones) {
+                    payload["sequences"][0]["animation"]["bones"] = 1;
+                  } else {
+                    payload["sequences"][0]["id"] = "animation.changed";
+                    payload["sequence_bank_ids"]["battle"][0] =
+                        "animation.changed";
+                  }
+                });
+  const auto refused = content::LoadCharacterAnimationDefinition(
+      *content::DataStore::Get(), "animation.obj.4f_bt1", {});
+  REQUIRE_FALSE(refused.has_value());
+  CHECK(refused.error().contains(wrong_bones ? "the model has 2 bones"
+                                             : "registered bank id"));
+}
+
 TEST_CASE("Removing a SEQ bank retains its owner's model files",
           "[content-models][shp][seq]") {
   const ModelRoot root(
@@ -1557,6 +1692,69 @@ TEST_CASE("Extracted SHP models load from their conversions as exact bytes",
             *models, content::kShpExtension, content::LoadConvertedModel,
             VS::test_support::ExtractedEventLengths(*models)) ==
         kExtractedModelCount);
+}
+
+void CheckTypedModelOutput(const content::DataStore& store,
+                           const content::ConversionOutput& output,
+                           std::span<const std::uint8_t> event_lengths) {
+  CAPTURE(output.id);
+  const auto* entry = store.Find(output.source);
+  if (entry == nullptr) FAIL("missing source entry");
+  const auto bytes = VS::test_support::Required(store.ReadAll(*entry));
+  if (output.converter == content::kShpModelConverterName) {
+    const auto model = VS::test_support::Required(
+        content::LoadCharacterModelDefinition(store, output.id, event_lengths));
+    const auto source = VS::test_support::Required(
+        content::PeekShpTexture(std::as_bytes(std::span(bytes))));
+    std::optional<bool> colored;
+    if (source.lender) {
+      colored = VS::test_support::LenderColored(
+          store.FileOf(*entry).parent_path(), *source.lender);
+    }
+    const auto original = VS::test_support::Required(
+        content::DecodeShp(std::as_bytes(std::span(bytes)), colored));
+    CHECK(model->shp == original);
+  } else {
+    const auto animation =
+        VS::test_support::Required(content::LoadCharacterAnimationDefinition(
+            store, output.id, event_lengths));
+    CHECK(animation->animation.file ==
+          VS::test_support::Required(content::DecodeSeqFile(
+              std::as_bytes(std::span(bytes)), event_lengths)));
+  }
+}
+
+TEST_CASE("Stable-ID model producers preserve the complete extracted corpus",
+          "[content-models][model-definitions][extract]") {
+  const auto models = ExtractedModels();
+  if (!models) SKIP("Extracted Native/data is unavailable");
+  content::DataStore::ScopedOverride restore;
+  REQUIRE(content::DataStore::OpenShared(models->parent_path().parent_path())
+              .has_value());
+  const auto* store = content::DataStore::Get();
+  if (store == nullptr || store->Conversions() == nullptr) {
+    FAIL("missing model conversion manifest");
+  }
+  const auto events = VS::test_support::ExtractedEventLengths(*models);
+  std::size_t bodies = 0;
+  std::size_t banks = 0;
+  for (const auto& output : store->Conversions()->outputs) {
+    if (output.converter == content::kShpModelConverterName) {
+      ++bodies;
+    } else if (output.converter == content::kSeqAnimationConverterName) {
+      ++banks;
+    } else {
+      continue;
+    }
+    CheckTypedModelOutput(*store, output, events);
+  }
+  CHECK(bodies == kExtractedModelCount);
+  CHECK(banks ==
+        std::ranges::count_if(
+            store->Entries(), [](const content::DataStore::Entry& entry) {
+              return entry.form == "raw" &&
+                     entry.path.ends_with(content::kSeqExtension);
+            }));
 }
 
 // --- ETM actor effect texture sheets.

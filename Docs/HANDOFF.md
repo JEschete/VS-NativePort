@@ -2,13 +2,15 @@
 
 ## Current state
 
-Verified code revision: `main` at `d81640c50f540661ddc7f5dd0c6813290f916711`.
+Verified base revision: `main` at `19a54743dbf1e50d1ffa1c6c52d96a1e91f8061e`.
 The owner authorized work through closure of
 [#199](https://github.com/JEschete/VS-NativePort/issues/199), including its blockers.
 It remains open: catalog prerequisites do not establish production enemy or typed zone adoption.
 
 - Maintained-code prerequisites #559 and #531, composite dependency tracking #567,
   content-sensitive zone cache invalidation #568 and optional-reference preservation #569 are closed.
+- The content-sensitive model cache prerequisite #571 is closed;
+  [verification and CI evidence](https://github.com/JEschete/VS-NativePort/issues/571#issuecomment-7470818665).
 - #198 is closed. Production room loading owns a typed `RoomInstance`; EC-04-T-MPD is retired.
 - `CharacterTemplate` owns decoded equipment values but still uses existing Items layouts/builders.
   This is not completion of live inventory migration (#542).
@@ -26,12 +28,17 @@ Continue #199 using its bounded #200/#58/#47 handoffs and the
 [data contracts](plan/DATA_CONTRACTS.md). Do not substitute full neighboring-issue closure
 for a verified shared contract or weaken #199's own gates.
 
-Current work resolves [#571](https://github.com/JEschete/VS-NativePort/issues/571), a prerequisite
-for real model/animation producer validation: the existing model cache returned stale data and hid
-invalid edits when file size/time stayed unchanged. The fix captures all declared model inputs,
-compares their contents and decodes that same snapshot. Finish model/sequence/archetype validation
-and publication, then integrate the real producers, complete import provenance and Spawn loading,
-source conversion, all-zone reconciliation and production adoption.
+Current work adds stable-ID typed character-model and animation-bank readers. They validate
+converter registration, original source/dependency hashes, current authored payloads and bank
+ownership, and retain immutable resources independently of store/cache lifetime. Finish this
+checkpoint's verification and publication, then complete typed archetype assembly and real
+species/enemy resolver integration. Follow with import provenance and Spawn loading, source
+conversion, all-zone reconciliation and production adoption.
+
+The shared SHP/SEQ decoders still use encoders for internal validation and embedded-bank storage.
+The typed readers avoid reconstructing a container and parsing it again, but do not retire those
+constraints or the model/animation compatibility bridges. Complete that separation before claiming
+native model/playback adoption; do not treat the new APIs alone as #200/#203/#205 completion.
 
 The current zone tables still build `ZndTemplate` bytes. `ConvertedZones` rebuilds a ZND container
 for `RoomLoadingLive`, and enemy spawning starts from `CharacterInit`. Replace this production path

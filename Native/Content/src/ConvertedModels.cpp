@@ -84,6 +84,35 @@ struct ModelKind {
   std::string_view converter;
 };
 
+std::expected<ConvertedSource, std::string> FindNamedSource(
+    const DataStore& store, std::string_view id, const ModelKind& kind,
+    std::uint32_t version) {
+  if (auto valid = store.RequireConversion(
+          id, {.name = kind.converter, .version = version});
+      !valid) {
+    return std::unexpected(valid.error());
+  }
+  const ConversionManifest* const manifest = store.Conversions();
+  if (manifest == nullptr) {
+    return std::unexpected("no conversion manifest is loaded");
+  }
+  const ConversionOutput* const output = manifest->Find(id);
+  if (output == nullptr) {
+    return std::unexpected(std::format("{} is not registered", id));
+  }
+  const DataStore::Entry* const entry = store.Find(output->source);
+  if (entry == nullptr || entry->form != "raw" ||
+      !entry->path.ends_with(kind.extension)) {
+    return std::unexpected(
+        std::format("{} does not name a raw {} source", id, kind.extension));
+  }
+  const ConversionOutput* const files = manifest->FilesOf(*output);
+  if (files == nullptr) {
+    return std::unexpected(std::format("{} has no output files", id));
+  }
+  return ConvertedSource{.entry = entry, .conversion = output, .files = files};
+}
+
 // The output a read names and where its glTF model is.
 struct FoundModel {
   ConvertedSource source;
@@ -253,6 +282,39 @@ std::expected<ConvertedSource, std::string> OwnerOf(
                                        owner->source, model->alias_of));
   }
   return ConvertedSource{.entry = entry, .conversion = &*model, .files = files};
+}
+
+std::expected<std::shared_ptr<const ShpSequenceBankDocument>, std::string>
+LoadSequenceDocument(const DataStore& store, const ConvertedSource& bank,
+                     const ConvertedSource& owner,
+                     std::span<const std::uint8_t> event_lengths) {
+  const std::string& path = bank.entry->path;
+  auto location = ModelFilesOf(store, owner);
+  if (!location) return std::unexpected(location.error());
+  auto listed = ModelFilesOf(store, bank);
+  if (!listed) return std::unexpected(listed.error());
+  if (*listed != *location) {
+    return std::unexpected(
+        std::format("{} lists a glTF model that its owner {} does not", path,
+                    owner.entry->path));
+  }
+  auto document = LoadShpModel(store, owner, *location, event_lengths);
+  if (!document) return std::unexpected(document.error());
+  if (auto recorded = CheckRecorded(owner, **document); !recorded) {
+    return std::unexpected(recorded.error());
+  }
+  const auto& sequences = (*document)->sequences;
+  const auto found = std::ranges::find_if(
+      sequences, [&](const ShpSequenceBankDocument& owned) {
+        return owned.animation.source == bank.files->source &&
+               owned.animation.source_sha256 == bank.files->source_sha256;
+      });
+  if (found == sequences.end()) {
+    return std::unexpected(
+        std::format("{}'s model holds no {} at the hash its output records",
+                    owner.entry->path, path));
+  }
+  return std::shared_ptr<const ShpSequenceBankDocument>(*document, &*found);
 }
 
 // The depth the model `region` names draws its texture at: a model that
@@ -425,6 +487,49 @@ std::expected<std::vector<std::byte>, std::string> AnimationBytes(
 
 }  // namespace
 
+std::expected<std::shared_ptr<const ShpModelDocument>, std::string>
+LoadCharacterModelDefinition(const DataStore& store, std::string_view id,
+                             std::span<const std::uint8_t> event_lengths) {
+  auto source = FindNamedSource(
+      store, id,
+      {.extension = kShpExtension, .converter = kShpModelConverterName},
+      kShpModelConverterVersion);
+  if (!source) return std::unexpected(source.error());
+  auto location = ModelFilesOf(store, *source);
+  if (!location) return std::unexpected(location.error());
+  auto document = LoadShpModel(store, *source, *location, event_lengths);
+  if (!document) return std::unexpected(document.error());
+  if (auto recorded = CheckRecorded(*source, **document); !recorded) {
+    return std::unexpected(recorded.error());
+  }
+  return document;
+}
+
+std::expected<std::shared_ptr<const ShpSequenceBankDocument>, std::string>
+LoadCharacterAnimationDefinition(const DataStore& store, std::string_view id,
+                                 std::span<const std::uint8_t> event_lengths) {
+  auto bank = FindNamedSource(
+      store, id,
+      {.extension = kSeqExtension, .converter = kSeqAnimationConverterName},
+      kSeqAnimationConverterVersion);
+  if (!bank) return std::unexpected(bank.error());
+  auto owner = OwnerOf(store, *bank);
+  if (!owner) return std::unexpected(owner.error());
+  if (auto valid = store.RequireConversion(
+          owner->conversion->id, {.name = kShpModelConverterName,
+                                  .version = kShpModelConverterVersion});
+      !valid) {
+    return std::unexpected(valid.error());
+  }
+  auto document = LoadSequenceDocument(store, *bank, *owner, event_lengths);
+  if (!document) return std::unexpected(document.error());
+  if ((*document)->id != bank->files->id) {
+    return std::unexpected(
+        std::format("{} does not match its registered bank id", id));
+  }
+  return document;
+}
+
 std::expected<std::vector<std::byte>, std::string> LoadConvertedModel(
     const DataStore& store, const ConvertedModelRead& read) {
   auto found = FindModel(
@@ -467,33 +572,10 @@ std::expected<std::vector<std::byte>, std::string> LoadConvertedSequence(
   const std::string& path = bank->entry->path;
   auto owner = OwnerOf(store, *bank);
   if (!owner) return std::unexpected(owner.error());
-  auto location = ModelFilesOf(store, *owner);
-  if (!location) return std::unexpected(location.error());
-  auto listed = ModelFilesOf(store, *bank);
-  if (!listed) return std::unexpected(listed.error());
-  if (listed->directory != location->directory ||
-      listed->stem != location->stem) {
-    return std::unexpected(
-        std::format("{} lists a glTF model that its owner {} does not", path,
-                    owner->entry->path));
-  }
-  auto document = LoadShpModel(store, *owner, *location, read.event_lengths);
+  auto document =
+      LoadSequenceDocument(store, *bank, *owner, read.event_lengths);
   if (!document) return std::unexpected(document.error());
-  if (auto recorded = CheckRecorded(*owner, **document); !recorded) {
-    return std::unexpected(recorded.error());
-  }
-  const auto& sequences = (*document)->sequences;
-  const auto found = std::ranges::find_if(
-      sequences, [&](const ShpSequenceBankDocument& owned) {
-        return owned.animation.source == path &&
-               owned.animation.source_sha256 == bank->conversion->source_sha256;
-      });
-  if (found == sequences.end()) {
-    return std::unexpected(
-        std::format("{}'s model holds no {} at the hash its output records",
-                    owner->entry->path, path));
-  }
-  auto bytes = EncodeSeqFile(found->animation.file, read.event_lengths);
+  auto bytes = EncodeSeqFile((*document)->animation.file, read.event_lengths);
   if (!bytes) {
     return std::unexpected(std::format("{}: {}", path, bytes.error()));
   }

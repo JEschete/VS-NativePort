@@ -91,7 +91,6 @@ converter `shp-gltf` version 5 (`Extract/ShpModelConversion.hpp`, `Content/ShpMo
   refused rather than repaired. Adding or removing vertices or polygons, and Blender re-export, are untested and
   unsupported.
 
-Open work: #205, #206 (glTF preview clips for SEQ banks and ESQ sets), #207 (ETM references and texture tracks).
 Weapons are §6.2.4 and ZUD enemy archetypes §6.2.5.
 
 #### 6.2.1 Container, schema and optional extension
@@ -112,6 +111,7 @@ Weapons are §6.2.4 and ZUD enemy archetypes §6.2.5.
     - The extractor refuses a bank that no model or two models load, and a layout entry that names no listed SEQ.
     - Every bank gets a `seq-gltf` output (id `animation.obj.<bank>`) that lists its owner's `.gltf` and `.bin`. Its dependencies are `BATTLE\BATTLE.PRG` (the event lengths) and the owner SHP at the hash the model output records. A bank with a changed source or owner reconverts its owner.
     - At runtime, `Content::LoadConvertedSequence` serves the animation bank read (`ActorAssetsLive` `BeginFileRead`, `kSequence`) of an `OBJ\*.SEQ` without reading the bank from disc. It finds the bank by LBA and sector-rounded size and rebuilds its bytes from the owner's glTF. The four-entry model cache compares captured output contents, location and event strides, then decodes that same snapshot; file size/time alone never authorizes reuse ([#571](https://github.com/JEschete/VS-NativePort/issues/571)).
+    - [Stable-ID typed readers and adoption limits](MODEL_READERS.md) form the #199 producer handoff.
     - An edited bank is validated and loaded, or refused with the file and member named. It must fit the original sector-rounded read; a larger one is refused and leaves an empty bank. `RequireConversions` refuses to start without the `seq-gltf` batch or with a bank that has no current output.
   - **ESQ shared animation sets (#206):** converter `esq-json` writes each `OBJ\E*.ESQ` as `models\animation-sets\<ESQ>.json` (id `animation-set.obj.<stem>`) in schema `vs.animation-set` version 2 (`Content/AnimationSet.hpp`, [animation-set.schema.json](../../Native/Content/schemas/animation-set.schema.json)).
     - A set holds up to 15 entries in the order the game searches them. Each entry has a selector (a model number or a model kind), a texture row or `null`, the bone count and its bank in the `vs.actor-animation` form. A set is its own file because several models play it.
