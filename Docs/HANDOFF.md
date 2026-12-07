@@ -2,7 +2,7 @@
 
 ## Current state
 
-Verified code revision: `main` at `fb112687a17bee3382d17e3dd76d3b1bd308c1cb`.
+Verified code revision: `main` at `1d194ac2f93affbf39f322a62e6de5d25303cd7f`.
 The owner authorized work through closure of
 [#199](https://github.com/JEschete/VS-NativePort/issues/199), including its blockers.
 It remains open: catalog prerequisites do not establish production enemy or typed zone adoption.
@@ -65,11 +65,14 @@ semantic item/material/model references, inherited overrides, item-kind-derived 
 appearance validation. The [component checkpoint](https://github.com/JEschete/VS-NativePort/issues/199#issuecomment-7468142683)
 adds complete blade/grip/gem values through `WeaponComponentCatalog`, sharing numeric/material
 validation with armor and retaining distinct component shapes, named domains and field units.
-Current work is `EquipmentTemplateCatalog`: owned weapon/shield assemblies, replaceable ordered
+The [assembly checkpoint](https://github.com/JEschete/VS-NativePort/issues/199#issuecomment-7468452034)
+provides `EquipmentTemplateCatalog`: owned weapon/shield assemblies, replaceable ordered
 socket arrays, native-text names and the real equipment-kind resolver for loadouts. Blade/grip
-compatibility shares the menu's table. Blade-only assemblies retain no grip/sockets; their nonzero
-drop chances must be rejected at enemy/loot graph binding.
-Next complete EnemyDef/Spawn models and integrated graph validation, source producers and adoption.
+compatibility shares the menu's table. Blade-only assemblies retain no grip/sockets.
+Current work adds `ValidateEnemyBinding`: actual equipment-snapshot revalidation, named-part
+checks and refusal of positive drops from absent equipment or blade-only weapons. Zero-chance
+absent slots remain valid. This validator does not execute loot or provide production adoption.
+Next integrate it into complete EnemyDef/Spawn loading, then source producers and adoption.
 Final supplied part stats must not receive material bonuses again. Mutable instances belong to the existing
 player equipment system.
 

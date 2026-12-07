@@ -14,6 +14,7 @@
 #include <utility>
 #include <vector>
 
+#include "Content/EnemyLootCatalog.hpp"
 #include "Content/EquipmentAssembly.hpp"
 #include "Content/TextCatalogRegistration.hpp"
 #include "Platform/Paths.hpp"
@@ -240,6 +241,58 @@ std::expected<ShieldTemplateDefinition, std::string> ReadShield(
                                   std::move(*gems)};
 }
 
+std::expected<void, std::string> CheckEquipmentReferences(
+    const LoadoutDefinition& loadout,
+    const EquipmentTemplateCatalog& equipment) {
+  const std::array bindings{
+      std::pair{LoadoutEquipmentKind::kWeapon, &loadout.weapon},
+      std::pair{LoadoutEquipmentKind::kShield, &loadout.shield},
+      std::pair{LoadoutEquipmentKind::kAccessory, &loadout.accessory},
+  };
+  for (const auto& [kind, pointer] : bindings) {
+    if (const auto& id = *pointer; id) {
+      if (auto valid = equipment.Validate(kind, *id); !valid) {
+        return valid;
+      }
+    }
+  }
+  for (const auto& binding : loadout.armor) {
+    if (auto valid =
+            equipment.Validate(LoadoutEquipmentKind::kArmor, binding.armor);
+        !valid) {
+      return valid;
+    }
+  }
+  return {};
+}
+
+struct LootSlot {
+  LoadoutEquipmentKind kind;
+  const std::string* id = nullptr;
+};
+
+std::optional<LootSlot> EquipmentForRoll(const LoadoutDefinition& loadout,
+                                         const EnemyLootRoll& roll) {
+  switch (roll.source) {
+    case EnemyLootSource::kWeapon:
+      return LootSlot{LoadoutEquipmentKind::kWeapon,
+                      loadout.weapon ? &*loadout.weapon : nullptr};
+    case EnemyLootSource::kShield:
+      return LootSlot{LoadoutEquipmentKind::kShield,
+                      loadout.shield ? &*loadout.shield : nullptr};
+    case EnemyLootSource::kAccessory:
+      return LootSlot{LoadoutEquipmentKind::kAccessory,
+                      loadout.accessory ? &*loadout.accessory : nullptr};
+    case EnemyLootSource::kArmor: {
+      const auto found = std::ranges::find(loadout.armor, roll.limb,
+                                           &LoadoutArmorBinding::part);
+      return LootSlot{LoadoutEquipmentKind::kArmor,
+                      found == loadout.armor.end() ? nullptr : &found->armor};
+    }
+  }
+  return std::nullopt;
+}
+
 }  // namespace
 
 std::expected<EquipmentTemplateCatalog, std::string>
@@ -399,6 +452,51 @@ std::expected<void, std::string> EquipmentTemplateCatalog::Validate(
   if (!Find(kind, id)) {
     return std::unexpected(
         std::format("missing or wrong-kind equipment template '{}'", id));
+  }
+  return {};
+}
+
+std::expected<void, std::string> EquipmentTemplateCatalog::ValidateEnemyBinding(
+    const LoadoutDefinition& loadout, const BodyPlanDefinition& plan,
+    const EnemyLootDefinition& loot) const {
+  if (auto valid = ValidateLoadoutBodyPlan(loadout, plan); !valid) {
+    return valid;
+  }
+  if (auto valid = CheckEquipmentReferences(loadout, *this); !valid) {
+    return std::unexpected(
+        std::format("loadout {}: {}", loadout.id, valid.error()));
+  }
+  for (const auto& roll : loot.rolls) {
+    const auto context = std::format("loadout {}, loot {}, roll {}", loadout.id,
+                                     loot.id, roll.id);
+    if (roll.source == EnemyLootSource::kArmor &&
+        std::ranges::find(plan.parts, roll.limb, &BodyPartDefinition::part) ==
+            plan.parts.end()) {
+      return std::unexpected(
+          std::format("{}: part '{}' is absent from body plan {}", context,
+                      roll.limb, plan.id));
+    }
+    const auto slot = EquipmentForRoll(loadout, roll);
+    if (!slot) {
+      return std::unexpected(std::format("{}: unknown loot source", context));
+    }
+    if (roll.chance.numerator == 0) continue;
+    if (slot->id == nullptr) {
+      return std::unexpected(std::format(
+          "{}: positive drop chance from absent equipment", context));
+    }
+    if (slot->kind == LoadoutEquipmentKind::kWeapon) {
+      const auto ref = Find(slot->kind, *slot->id);
+      const auto* weapon = ref ? Weapon(*ref) : nullptr;
+      if (weapon == nullptr) {
+        return std::unexpected(
+            std::format("{}: invalid weapon template reference", context));
+      }
+      if (!weapon->grip) {
+        return std::unexpected(std::format(
+            "{}: positive drop chance from blade-only weapon", context));
+      }
+    }
   }
   return {};
 }

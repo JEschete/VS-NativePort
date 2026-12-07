@@ -101,7 +101,10 @@ requested equipment kind, including armor versus accessory. Validation runs on e
 including SQL cache hits, with reuse only for identical kind/ID pairs within that load. SQL identity
 existence alone does not establish equipment compatibility.
 
-Each enemy binding must call `ValidateLoadoutBodyPlan` with its species' resolved body plan.
+Each enemy binding must call `EquipmentTemplateCatalog::ValidateEnemyBinding` with its
+loadout, species' resolved body plan and loot definition. It calls `ValidateLoadoutBodyPlan`
+and rechecks all equipment identities/kinds against the actual equipment snapshot, including
+slots with no loot rolls. A prior loadout callback or SQL cache hit is not sufficient.
 The composition catalog cannot validate body-part names in isolation because loadouts may be shared
 by different species. Missing owners, duplicate IDs, cycles, wrong equipment kinds and unresolved
 references fail without publishing a partial catalog. Dense references are catalog-scoped, and
@@ -124,9 +127,13 @@ machine-readable schemas. Validate with `LoadEnemyLoot` before publishing a comp
 | `catalogs/enemies/loot-rolls.csv` | `id,loot,order,source,limb,chance_num,chance_den` | Each stable roll belongs to an existing loot definition. Order is contiguous from zero within that definition, independent of CSV row order. |
 
 `source` is `equipped-weapon`, `equipped-shield`, `equipped-accessory`, or `equipped-armor`.
-Only armor names a `limb`, using the body plan's semantic part identity. The enemy loader must validate
-that part against the specific enemy's body plan; this equipment-only catalog cannot validate it in
-isolation. Items and their mutable durability/affinities belong to the actor, not the shared loot table.
+Only armor names a `limb`, using the body plan's semantic part identity.
+`EquipmentTemplateCatalog::ValidateEnemyBinding` checks that part against the specific body's
+plan even for a zero chance. It rejects positive chances for absent weapon, shield, accessory
+or part armor, and for blade-only cinematic weapons. Zero-chance absent slots remain valid;
+this is graph validation, not a change to roll execution. Inputs must already be structurally
+validated by their respective catalogs. The complete EnemyDef loader and production caller
+remain pending. Items and their mutable durability/affinities belong to the actor, not the shared loot table.
 Carried-item drops remain part of room spawn definitions.
 
 Probabilities are exact integer fractions: `0 <= chance_num <= chance_den`, with a positive denominator
@@ -147,6 +154,6 @@ Malformed identities, duplicate table/roll IDs, missing owner tables, invalid pr
 inappropriate limb fields and duplicate/gapped draw positions are refused.
 
 Remaining #199 work includes conversion and deduplication of actual source loot, inherited enemy
-references to whole loot definitions, body-plan validation, native actor/drop adoption, and the
+references to whole loot definitions, integrated enemy binding, native actor/drop adoption, and the
 required corpus, lifecycle and actual combat/drop evidence. Passing the catalog tests does not
 establish those gates.

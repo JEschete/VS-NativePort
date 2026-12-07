@@ -1045,7 +1045,129 @@ content::EquipmentTemplateCatalog AssembliesFromDatabase(
   if (!catalog) FAIL(catalog.error());
   return std::move(*catalog);
 }
+
+content::LoadoutCatalog AssemblyLoadouts(
+    const content::EquipmentTemplateCatalog& equipment,
+    std::string_view weapon = "weapon.training") {
+  auto loadouts = content::LoadoutCatalog::Parse(
+      "id,extends,weapon,shield,accessory\nloadout.training,," +
+          std::string(weapon) + ",shield.training,accessory.training\n",
+      "id,loadout,part,armor\nbinding.head,loadout.training,head,armor."
+      "training\n",
+      [&](content::LoadoutEquipmentKind kind, std::string_view id) {
+        return equipment.Validate(kind, id);
+      });
+  if (!loadouts) FAIL(loadouts.error());
+  return std::move(*loadouts);
+}
 }  // namespace
+
+TEST_CASE("Enemy equipment binding retains zero-chance absent slots",
+          "[enemy-equipment-binding]") {
+  const auto equipment = Assemblies();
+  const auto plans = BodyPlans();
+  const auto loadouts = AssemblyLoadouts(equipment);
+  const auto loot_catalog = LootCatalog();
+  auto loadout = Loadout(loadouts, "loadout.training");
+  auto loot = LootDefinition(loot_catalog, "loot.training");
+  CHECK(equipment
+            .ValidateEnemyBinding(loadout, BodyPlan(plans, "bodyplan.training"),
+                                  loot)
+            .has_value());
+  loadout.weapon.reset();
+  loadout.shield.reset();
+  loadout.accessory.reset();
+  loadout.armor.clear();
+  for (auto& roll : loot.rolls) roll.chance.numerator = 0;
+  CHECK(equipment
+            .ValidateEnemyBinding(loadout, BodyPlan(plans, "bodyplan.training"),
+                                  loot)
+            .has_value());
+}
+
+TEST_CASE(
+    "Enemy binding refuses positive drops from each absent equipment family",
+    "[enemy-equipment-binding]") {
+  const auto source = GENERATE(
+      content::EnemyLootSource::kWeapon, content::EnemyLootSource::kShield,
+      content::EnemyLootSource::kAccessory, content::EnemyLootSource::kArmor);
+  const auto equipment = Assemblies();
+  const auto plans = BodyPlans();
+  const auto loot_catalog = LootCatalog();
+  auto loot = LootDefinition(loot_catalog, "loot.training");
+  for (auto& roll : loot.rolls) {
+    roll.chance.numerator = roll.source == source ? 1 : 0;
+  }
+  const content::LoadoutDefinition empty{.id = "loadout.empty",
+                                         .weapon = {},
+                                         .shield = {},
+                                         .accessory = {},
+                                         .armor = {}};
+  const auto refused = equipment.ValidateEnemyBinding(
+      empty, BodyPlan(plans, "bodyplan.training"), loot);
+  if (refused) FAIL("Positive absent-equipment drop was accepted");
+  CHECK(refused.error().contains("positive drop chance from absent equipment"));
+  CHECK(refused.error().contains("loot.training"));
+}
+
+TEST_CASE("Enemy binding validates loadout and zero-chance loot body parts",
+          "[enemy-equipment-binding]") {
+  const bool invalid_armor_binding = GENERATE(false, true);
+  const auto equipment = Assemblies();
+  const auto plans = BodyPlans();
+  const auto loadouts = AssemblyLoadouts(equipment);
+  const auto loot_catalog = LootCatalog();
+  auto loadout = Loadout(loadouts, "loadout.training");
+  auto loot = LootDefinition(loot_catalog, "loot.training");
+  if (invalid_armor_binding) {
+    loadout.armor.front().part = "missing-part";
+  } else {
+    loot.rolls.back().limb = "missing-part";
+  }
+  loot.rolls.back().chance.numerator = 0;
+  const auto refused = equipment.ValidateEnemyBinding(
+      loadout, BodyPlan(plans, "bodyplan.training"), loot);
+  if (refused) FAIL("Unknown loot part was accepted");
+  CHECK(refused.error().contains("missing-part"));
+  CHECK(refused.error().contains("bodyplan.training"));
+}
+
+TEST_CASE("Blade-only cinematic equipment requires a zero weapon-drop chance",
+          "[enemy-equipment-binding]") {
+  auto texts = AssemblyFixture();
+  texts[0] += "weapon.cinematic,weapon.training,,none,none,none\n";
+  const auto equipment = Assemblies(texts);
+  const auto plans = BodyPlans();
+  const auto loadouts = AssemblyLoadouts(equipment, "weapon.cinematic");
+  const auto loot_catalog = LootCatalog();
+  auto loot = LootDefinition(loot_catalog, "loot.training");
+  const auto& loadout = Loadout(loadouts, "loadout.training");
+  const auto& plan = BodyPlan(plans, "bodyplan.training");
+  const auto refused = equipment.ValidateEnemyBinding(loadout, plan, loot);
+  if (refused) FAIL("Dropping blade-only weapon was accepted");
+  CHECK(refused.error().contains("blade-only weapon"));
+  loot.rolls.front().chance.numerator = 0;
+  CHECK(equipment.ValidateEnemyBinding(loadout, plan, loot).has_value());
+}
+
+TEST_CASE("Enemy binding refuses stale loadouts against replacement equipment",
+          "[enemy-equipment-binding]") {
+  const auto original = Assemblies();
+  const auto loadouts = AssemblyLoadouts(original);
+  auto texts = AssemblyFixture();
+  texts[0].replace(texts[0].find("weapon.training"),
+                   std::string_view("weapon.training").size(), "weapon.other");
+  const auto replacement = Assemblies(texts);
+  const auto plans = BodyPlans();
+  const auto loot_catalog = LootCatalog();
+  const auto refused = replacement.ValidateEnemyBinding(
+      Loadout(loadouts, "loadout.training"),
+      BodyPlan(plans, "bodyplan.training"),
+      LootDefinition(loot_catalog, "loot.empty"));
+  if (refused) FAIL("Stale loadout was accepted without loot rolls");
+  CHECK(refused.error().contains("weapon.training"));
+  CHECK(refused.error().contains("loadout.training"));
+}
 
 TEST_CASE(
     "Weapon and shield assemblies own resolved components and ordered sockets",
@@ -1153,18 +1275,8 @@ TEST_CASE(
     "Equipment resolver connects real assembly and armor catalogs to loadouts",
     "[equipment-template-catalog][loadout-catalog]") {
   const auto equipment = Assemblies();
-  const auto resolver = [&](content::LoadoutEquipmentKind kind,
-                            std::string_view id) {
-    return equipment.Validate(kind, id);
-  };
-  const auto loadouts = content::LoadoutCatalog::Parse(
-      "id,extends,weapon,shield,accessory\n"
-      "loadout.training,,weapon.training,shield.training,accessory.training\n",
-      "id,loadout,part,armor\nbinding.head,loadout.training,head,armor."
-      "training\n",
-      resolver);
-  if (!loadouts) FAIL(loadouts.error());
-  CHECK(loadouts->Find("loadout.training").has_value());
+  const auto loadouts = AssemblyLoadouts(equipment);
+  CHECK(loadouts.Find("loadout.training").has_value());
   CHECK_FALSE(equipment.Validate(content::LoadoutEquipmentKind::kArmor,
                                  "accessory.training"));
   CHECK_FALSE(equipment.Validate(content::LoadoutEquipmentKind::kAccessory,

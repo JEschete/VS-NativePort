@@ -17,6 +17,8 @@
 
 namespace VS::Content {
 
+struct EnemyLootDefinition;
+
 using TemplateGemSockets = std::vector<std::optional<WeaponComponentRef>>;
 
 struct WeaponTemplateDefinition {
@@ -77,6 +79,11 @@ class EquipmentTemplateCatalog {
       EquipmentTemplateRef ref) const;
   [[nodiscard]] std::expected<void, std::string> Validate(
       LoadoutEquipmentKind kind, std::string_view id) const;
+  // Bind structurally validated catalogs for one enemy. Zero-chance absent
+  // slots remain valid; this checks the graph, not RNG execution.
+  [[nodiscard]] std::expected<void, std::string> ValidateEnemyBinding(
+      const LoadoutDefinition& loadout, const BodyPlanDefinition& plan,
+      const EnemyLootDefinition& loot) const;
 
  private:
   using Rows = std::array<std::vector<TableRow>, kEquipmentTemplateTableCount>;
